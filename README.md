@@ -1,8 +1,10 @@
-# WUST Algo Tracker
+# JUXFE Algo Backend
 
-WUST Algo Tracker 是 WUST ACM 算法训练数据平台的后端仓库，包含用户服务、核心数据服务、网关、AI 总结服务以及一套适用于 Ubuntu 服务器的部署脚本。
+JUXFE Algo 是校队算法训练数据平台的后端仓库，包含用户服务、核心数据服务、网关、AI 总结服务以及一套适用于 Ubuntu 服务器的部署脚本。
 
-前端仓库：`https://github.com/WUSTACM/WUST-Algo-Frontend`
+前端仓库：`https://github.com/Mrldr184/juxfe-algo-frontend`
+
+> 本项目基于 [WUSTACM/WUST-Algo-tracker](https://github.com/WUSTACM/WUST-Algo-tracker)（MIT License）修改，源自 CWXU-Algo 开源项目。原始版权声明见 [LICENSE](./LICENSE)。
 
 当前稳定版本：`v1.1.5`。版本变更记录见 [CHANGELOG.md](./CHANGELOG.md)。
 

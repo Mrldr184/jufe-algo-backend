@@ -20,7 +20,7 @@ import (
 
 const (
 	registerInviteCodeKey     = "register_invite_code"
-	defaultRegisterInviteCode = "wustacm666"
+	defaultRegisterInviteCode = "juxfe2026"
 )
 
 type AuthService struct {

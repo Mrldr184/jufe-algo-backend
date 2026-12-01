@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -180,7 +181,11 @@ func (lg *NewLuoGu) isSessionValid() bool {
 	if lg.client == nil {
 		return false
 	}
-	resp, err := lg.client.Get("https://www.luogu.com.cn/api/user/search?user=sanenchen")
+	probeUser := strings.TrimSpace(os.Getenv("LUOGU_USERNAME"))
+	if probeUser == "" {
+		return false
+	}
+	resp, err := lg.client.Get("https://www.luogu.com.cn/api/user/search?user=" + url.QueryEscape(probeUser))
 	if err != nil {
 		return false
 	}
@@ -215,7 +220,11 @@ func (lg *NewLuoGu) getClient() (*http.Client, error) {
 		return lg.client, nil
 	}
 
-	client, err := lg.login("sanenchen", "sanenchen123")
+	username, password := os.Getenv("LUOGU_USERNAME"), os.Getenv("LUOGU_PASSWORD")
+	if username == "" || password == "" {
+		return nil, fmt.Errorf("洛谷爬虫账号未配置，请在 conf/oj.env 中设置 LUOGU_USERNAME / LUOGU_PASSWORD")
+	}
+	client, err := lg.login(username, password)
 	if err != nil {
 		return nil, err
 	}

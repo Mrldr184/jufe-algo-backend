@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -175,7 +176,11 @@ func (q *NewQOJ) getClient() (*http.Client, error) {
 		return q.client, nil
 	}
 
-	client, err := q.login("sanenchen", "Sanenchen123")
+	username, password := os.Getenv("QOJ_USERNAME"), os.Getenv("QOJ_PASSWORD")
+	if username == "" || password == "" {
+		return nil, fmt.Errorf("QOJ 爬虫账号未配置，请在 conf/oj.env 中设置 QOJ_USERNAME / QOJ_PASSWORD")
+	}
+	client, err := q.login(username, password)
 	if err != nil {
 		return nil, err
 	}

@@ -1,3 +1,15 @@
+.*
+!.gitignore
+!.github/
+!deploy/.env.example
+
+deploy/.env
+.ssh/
+id_rsa*
+id_ed25519*
+algo_deploy*
+*.pem
+
 # Reference https://github.com/github/gitignore/blob/master/Go.gitignore
 # Binaries for programs and plugins
 *.exe
