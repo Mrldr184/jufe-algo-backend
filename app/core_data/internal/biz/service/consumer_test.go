@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"cwxu-algo/app/common/event"
+	"cwxu-algo/app/core_data/task"
 	"errors"
 	"fmt"
 	"sync"
@@ -56,6 +57,9 @@ type fakeJobStore struct {
 	requeued     bool
 	requeueErr   error
 	requeueCalls int
+	source       string
+	sourceErr    error
+	sourceCalls  int
 }
 
 func (f *fakeJobStore) Status(jobId int64) (string, error) {
@@ -69,6 +73,45 @@ func (f *fakeJobStore) RequeueFailed(jobId int64) (bool, error) {
 	defer f.mu.Unlock()
 	f.requeueCalls++
 	return f.requeued, f.requeueErr
+}
+
+func (f *fakeJobStore) Source(jobId int64) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.sourceCalls++
+	return f.source, f.sourceErr
+}
+
+// fakeFollowupDispatcher 记录 bind_followup 补投调用（生产实现 task.BindFollowupDispatcher）。
+type fakeFollowupDispatcher struct {
+	mu       sync.Mutex
+	calls    int
+	userIds  []int64
+	jobId    int64
+	err      error
+	closed   int
+	closeErr error
+}
+
+func (f *fakeFollowupDispatcher) DispatchPendingFullSync(userId int64) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	f.userIds = append(f.userIds, userId)
+	return f.jobId, f.err
+}
+
+func (f *fakeFollowupDispatcher) Close() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.closed++
+	return f.closeErr
+}
+
+func (f *fakeFollowupDispatcher) stats() (calls int, userIds []int64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.calls, append([]int64(nil), f.userIds...)
 }
 
 func newFakeConsumer(spider SpiderLoader, jobs spiderJobStore, retryCount int) *Consumer {
@@ -288,4 +331,107 @@ func TestStart_FailsFastWhenRedisUnreachable(t *testing.T) {
 	}
 	// 失败后 server 不能残留在 Consumer 上，允许调用方重试或直接退出。
 	c.Shutdown()
+}
+
+// newFakeConsumerWithFollowup 构造带 bind_followup 投递器 fake 的消费者。
+func newFakeConsumerWithFollowup(spider SpiderLoader, jobs spiderJobStore, retryCount int, followup PendingFullSyncDispatcher) *Consumer {
+	c := newFakeConsumer(spider, jobs, retryCount)
+	c.followup = followup
+	return c
+}
+
+// TestHandleSpiderRefresh_DispatchesPendingFullSyncOnSuccess：
+// 主任务成功（finishJob 已释放活跃索引键）后必须检查 pending_full_sync 并补投全量任务（docs/06 §4B）。
+func TestHandleSpiderRefresh_DispatchesPendingFullSyncOnSuccess(t *testing.T) {
+	jobs := &fakeJobStore{status: jobStatusQueued, source: "bind"}
+	followup := &fakeFollowupDispatcher{jobId: 88}
+	c := newFakeConsumerWithFollowup(&fakeSpiderLoader{}, jobs, 0, followup)
+
+	if err := c.HandleSpiderRefresh(context.Background(), mustSpiderTask(t, 21)); err != nil {
+		t.Fatalf("HandleSpiderRefresh() error = %v", err)
+	}
+	calls, userIds := followup.stats()
+	if calls != 1 {
+		t.Fatalf("DispatchPendingFullSync calls = %d, want 1", calls)
+	}
+	if len(userIds) != 1 || userIds[0] != 1 {
+		t.Fatalf("DispatchPendingFullSync userIds = %v, want [1]", userIds)
+	}
+	if jobs.sourceCalls != 1 {
+		t.Fatalf("Source calls = %d, want 1", jobs.sourceCalls)
+	}
+}
+
+// TestHandleSpiderRefresh_SkipsFollowupForFollowupJob：
+// bind_followup 任务自身成功时不再递归补投（避免 pending_full_sync 未复位时的紧密重投循环）。
+func TestHandleSpiderRefresh_SkipsFollowupForFollowupJob(t *testing.T) {
+	jobs := &fakeJobStore{status: jobStatusQueued, source: task.SourceBindFollowup}
+	followup := &fakeFollowupDispatcher{jobId: 89}
+	c := newFakeConsumerWithFollowup(&fakeSpiderLoader{}, jobs, 0, followup)
+
+	if err := c.HandleSpiderRefresh(context.Background(), mustSpiderTask(t, 22)); err != nil {
+		t.Fatalf("HandleSpiderRefresh() error = %v", err)
+	}
+	if calls, _ := followup.stats(); calls != 0 {
+		t.Fatalf("DispatchPendingFullSync calls = %d, want 0（补跑任务自身不得递归补投）", calls)
+	}
+}
+
+// TestHandleSpiderRefresh_FollowupErrorDoesNotFailJob：补投失败只记日志，主任务仍算成功。
+func TestHandleSpiderRefresh_FollowupErrorDoesNotFailJob(t *testing.T) {
+	jobs := &fakeJobStore{status: jobStatusQueued, source: "manual"}
+	followup := &fakeFollowupDispatcher{err: errors.New("redis down")}
+	c := newFakeConsumerWithFollowup(&fakeSpiderLoader{}, jobs, 0, followup)
+
+	if err := c.HandleSpiderRefresh(context.Background(), mustSpiderTask(t, 23)); err != nil {
+		t.Fatalf("HandleSpiderRefresh() error = %v, want nil（补投失败不得影响主任务）", err)
+	}
+	if calls, _ := followup.stats(); calls != 1 {
+		t.Fatalf("DispatchPendingFullSync calls = %d, want 1", calls)
+	}
+}
+
+// TestHandleSpiderRefresh_NoFollowupOnJobFailure：主任务失败时由 asynq 重试，不做补投。
+func TestHandleSpiderRefresh_NoFollowupOnJobFailure(t *testing.T) {
+	jobs := &fakeJobStore{status: jobStatusQueued}
+	followup := &fakeFollowupDispatcher{}
+	c := newFakeConsumerWithFollowup(&fakeSpiderLoader{err: errors.New("dial tcp: i/o timeout")}, jobs, 0, followup)
+
+	if err := c.HandleSpiderRefresh(context.Background(), mustSpiderTask(t, 24)); err == nil {
+		t.Fatal("HandleSpiderRefresh() error = nil, want transient error")
+	}
+	if calls, _ := followup.stats(); calls != 0 {
+		t.Fatalf("DispatchPendingFullSync calls = %d, want 0（失败任务不补投）", calls)
+	}
+	if jobs.sourceCalls != 0 {
+		t.Fatalf("Source calls = %d, want 0（失败路径不查询 source）", jobs.sourceCalls)
+	}
+}
+
+// TestHandleSpiderRefresh_SourceLookupErrorSkipsFollowup：读 source 失败时安全跳过补投，主任务仍成功。
+func TestHandleSpiderRefresh_SourceLookupErrorSkipsFollowup(t *testing.T) {
+	jobs := &fakeJobStore{status: jobStatusQueued, sourceErr: errors.New("db down")}
+	followup := &fakeFollowupDispatcher{}
+	c := newFakeConsumerWithFollowup(&fakeSpiderLoader{}, jobs, 0, followup)
+
+	if err := c.HandleSpiderRefresh(context.Background(), mustSpiderTask(t, 25)); err != nil {
+		t.Fatalf("HandleSpiderRefresh() error = %v, want nil", err)
+	}
+	if calls, _ := followup.stats(); calls != 0 {
+		t.Fatalf("DispatchPendingFullSync calls = %d, want 0", calls)
+	}
+}
+
+// TestConsumerShutdown_ClosesFollowupDispatcher：停机时释放补跑投递器的连接（幂等委托）。
+func TestConsumerShutdown_ClosesFollowupDispatcher(t *testing.T) {
+	followup := &fakeFollowupDispatcher{}
+	c := &Consumer{followup: followup}
+	c.Shutdown()
+	c.Shutdown()
+	followup.mu.Lock()
+	closed := followup.closed
+	followup.mu.Unlock()
+	if closed < 1 {
+		t.Fatalf("Close calls = %d, want >= 1", closed)
+	}
 }

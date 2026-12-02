@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/PuerkitoBio/goquery"
+	"github.com/go-kratos/kratos/v2/log"
 )
 
 type Submission struct {
@@ -34,6 +35,13 @@ type NewNowCoder struct{}
 
 var nowCoderProblemPathRe = regexp.MustCompile(`/acm/problem/([^/?#]+)`)
 var nowCoderNumericUserIDRe = regexp.MustCompile(`^\d+$`)
+
+// 牛客相关 URL 提为包级变量，单测可用 httptest 替换，避免真的联网。
+var (
+	nowCoderProfileURLFormat  = "https://ac.nowcoder.com/acm/contest/profile/%s/practice-coding?pageSize=100&page=%d"
+	nowCoderTrainingAPIURL    = "https://gw-c.nowcoder.com/api/sparta/user/question-training/submission-history"
+	nowCoderContestHistoryURL = "https://ac.nowcoder.com/acm-heavy/acm/contest/profile/contest-joined-history"
+)
 
 func normalizeNowCoderProblem(problemID, title string) string {
 	problemID = strings.TrimSpace(problemID)
@@ -59,10 +67,10 @@ func extractNowCoderProblemID(problemCell *goquery.Selection) string {
 	return matches[1]
 }
 
-// getSubLogResp 获取submissionLog信息
-func getSubLogResp(url string) (*goquery.Document, error) {
+// getSubLogResp 获取submissionLog信息（统一使用带 30s 超时的 client，禁止 http.Get）。
+func getSubLogResp(client *http.Client, url string) (*goquery.Document, error) {
 	// 发起 Get 请求
-	resp, err := http.Get(url)
+	resp, err := client.Get(url)
 	if err != nil {
 		return nil, fmt.Errorf("发起http请求失败: %s", err.Error())
 	}
@@ -133,13 +141,13 @@ func (nc NewNowCoder) fetchSub(userId int64, username string, needAll bool) ([]m
 		} `json:"data"`
 	}
 
-	const api = "https://gw-c.nowcoder.com/api/sparta/user/question-training/submission-history"
-
 	pageSize := 50
 	limit := 150
 	if needAll {
 		limit = math.MaxInt
 	}
+
+	client := spider.NewHTTPClient(nil)
 
 	doReq := func(page int) (*Resp, error) {
 		body, err := json.Marshal(map[string]interface{}{
@@ -150,13 +158,13 @@ func (nc NewNowCoder) fetchSub(userId int64, username string, needAll bool) ([]m
 		if err != nil {
 			return nil, err
 		}
-		req, err := http.NewRequest("POST", api, bytes.NewReader(body))
+		req, err := http.NewRequest(http.MethodPost, nowCoderTrainingAPIURL, bytes.NewReader(body))
 		if err != nil {
 			return nil, err
 		}
 		req.Header.Set("Content-Type", "application/json")
 
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := client.Do(req)
 		if err != nil {
 			return nil, err
 		}
@@ -234,11 +242,9 @@ func (nc NewNowCoder) FetchSubmitLog(userId int64, username string, needAll bool
 	if username == "" {
 		return nil, fmt.Errorf("NowCoder 用户 ID 不能为空")
 	}
-	profileURL := fmt.Sprintf(
-		"https://ac.nowcoder.com/acm/contest/profile/%s/practice-coding?pageSize=100&page=1",
-		url.QueryEscape(username),
-	)
-	doc, err := getSubLogResp(profileURL)
+	client := spider.NewHTTPClient(nil)
+	profileURL := fmt.Sprintf(nowCoderProfileURLFormat, url.QueryEscape(username), 1)
+	doc, err := getSubLogResp(client, profileURL)
 	if err != nil {
 		return nil, err
 	}
@@ -263,11 +269,8 @@ func (nc NewNowCoder) FetchSubmitLog(userId int64, username string, needAll bool
 			totPage = 10000
 		}
 		for i := 2; i <= totPage; i++ {
-			pageURL := fmt.Sprintf(
-				"https://ac.nowcoder.com/acm/contest/profile/%s/practice-coding?pageSize=100&page=%d",
-				url.QueryEscape(username), i,
-			)
-			doc, err := getSubLogResp(pageURL)
+			pageURL := fmt.Sprintf(nowCoderProfileURLFormat, url.QueryEscape(username), i)
+			doc, err := getSubLogResp(client, pageURL)
 			if err != nil {
 				return nil, err
 			}
@@ -278,15 +281,22 @@ func (nc NewNowCoder) FetchSubmitLog(userId int64, username string, needAll bool
 			subs = append(subs, pageSubs...)
 		}
 	}
-	// 转为model类型
-	res := make([]model.SubmitLog, 0)
+
+	// 单行时间解析失败只跳过该行并计数，不允许丢掉整批（SPIDER-04）
+	loc, locErr := time.LoadLocation("Asia/Shanghai")
+	if locErr != nil {
+		loc = time.FixedZone("CST", 8*3600)
+	}
+	res := make([]model.SubmitLog, 0, len(subs))
+	skipped := 0
 	for _, v := range subs {
-		loc, _ := time.LoadLocation("Asia/Shanghai")
 		timeParse, err := time.ParseInLocation("2006-01-02 15:04:05", v.SubmitTime, loc)
 		if err != nil {
-			return nil, fmt.Errorf("解析 NowCoder 提交时间失败 runID=%s time=%q: %w", v.RunID, v.SubmitTime, err)
+			skipped++
+			log.Warnf("NowCoder 提交时间解析失败，已跳过该行: runID=%s", v.RunID)
+			continue
 		}
-		tmp := model.SubmitLog{
+		res = append(res, model.SubmitLog{
 			UserID:    userId,
 			Platform:  spider.NowCoder,
 			SubmitID:  v.RunID,
@@ -295,8 +305,14 @@ func (nc NewNowCoder) FetchSubmitLog(userId int64, username string, needAll bool
 			Lang:      v.Language,
 			RawStatus: v.Result,
 			Time:      timeParse,
-		}
-		res = append(res, tmp)
+		})
+	}
+	// 原始抓取非空但全部解析失败：显式报错，不能静默当成"没有提交"
+	if len(subs) > 0 && len(res) == 0 {
+		return nil, fmt.Errorf("NowCoder 抓取到 %d 条提交记录但提交时间全部解析失败，请检查页面结构是否变更", len(subs))
+	}
+	if skipped > 0 {
+		log.Warnf("NowCoder 抓取完成，跳过 %d 条无法解析的提交记录: user=%s", skipped, username)
 	}
 	trainingLogs, err := nc.fetchSub(userId, username, needAll)
 	if err != nil {
@@ -345,17 +361,16 @@ type ResponseContest struct {
 
 // FetchContestLog 获取比赛日志
 func (nc NewNowCoder) FetchContestLog(userId int64, username string, needAll bool) ([]model.ContestLog, error) {
-	const baseURL = "https://ac.nowcoder.com/acm-heavy/acm/contest/profile/contest-joined-history"
-
 	result := make([]model.ContestLog, 0)
+	client := spider.NewHTTPClient(nil)
 
 	page := 1
 
 	for {
-		url := fmt.Sprintf("%s?token=&uid=%s&page=%d&onlyJoinedFilter=true&searchContestName=&onlyRatingFilter=false&contestEndFilter=true",
-			baseURL, username, page)
+		contestURL := fmt.Sprintf("%s?token=&uid=%s&page=%d&onlyJoinedFilter=true&searchContestName=&onlyRatingFilter=false&contestEndFilter=true",
+			nowCoderContestHistoryURL, username, page)
 
-		resp, err := http.Get(url)
+		resp, err := client.Get(contestURL)
 		if err != nil {
 			return nil, err
 		}
@@ -363,6 +378,9 @@ func (nc NewNowCoder) FetchContestLog(userId int64, username string, needAll boo
 		_ = resp.Body.Close()
 		if err != nil {
 			return nil, err
+		}
+		if resp.StatusCode != http.StatusOK {
+			return nil, fmt.Errorf("nowcoder contest api http %d", resp.StatusCode)
 		}
 
 		var contestResp ResponseContest

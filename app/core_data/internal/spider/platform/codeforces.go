@@ -214,7 +214,7 @@ func (p NewCodeforces) FetchSubmitLog(userId int64, username string, needAll boo
 	if username == "" {
 		return nil, fmt.Errorf("CodeForces 用户名不能为空")
 	}
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := spider.NewHTTPClient(nil)
 	pageSize := codeforcesPageSize
 	from := 1
 	for {
@@ -243,14 +243,18 @@ func currentCodeforcesAPIBaseURL() string {
 func (p NewCodeforces) FetchContestLog(userId int64, username string, needAll bool) ([]model.ContestLog, error) {
 	var contestLogs []model.ContestLog
 
-	url := fmt.Sprintf("https://codeforces.com/contests/with/%s?type=all", username)
+	contestURL := fmt.Sprintf("https://codeforces.com/contests/with/%s?type=all", username)
 
 	// ⚠️ 注意：标准 http.Get 极易触发 Cloudflare 5秒盾，导致返回 403/503
-	// 生产环境中建议替换为 http.Client 配合特定的 Headers 或代理
-	req, _ := http.NewRequest("GET", url, nil)
+	// 必须使用带 Timeout 的 client + 浏览器 UA。
+	req, err := http.NewRequest(http.MethodGet, contestURL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("构建 CodeForces 比赛页面请求失败: %w", err)
+	}
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
 
-	resp, err := http.DefaultClient.Do(req)
+	client := spider.NewHTTPClient(nil)
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}

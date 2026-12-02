@@ -205,3 +205,11 @@ func TestBuildCodeforcesProblemKeyUsesProblemsetName(t *testing.T) {
 		t.Fatalf("buildCodeforcesProblemKey(row) = %q", got)
 	}
 }
+
+func TestCodeforcesFetchContestLogRejectsInvalidRequestURL(t *testing.T) {
+	// 用户名含非法控制字符时 http.NewRequest 会失败；历史实现忽略了该错误，
+	// 会在 req 为 nil 时 panic（SPIDER-13）。
+	if _, err := (NewCodeforces{}).FetchContestLog(1, "bad\nhandle", false); err == nil {
+		t.Fatal("expected invalid contest URL to return error")
+	}
+}

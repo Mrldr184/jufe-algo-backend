@@ -40,8 +40,14 @@ func TestNormalizeQOJStatus(t *testing.T) {
 		"ML":                  "MLE",
 		"0":                   "WA",
 		"100 ✓":               "AC",
-		"":                    "UNKNOWN",
-		"Judging":             "Judging",
+		"100 PTS":             "AC",
+		// IOI/部分分：不是满分通过，必须保留原始文本交给上层归一化为 UNKNOWN
+		"100/200": "100/200",
+		"50/100":  "50/100",
+		"0/100":   "0/100",
+		"100/100": "AC",
+		"":        "UNKNOWN",
+		"Judging": "Judging",
 	}
 	for input, want := range cases {
 		if got := normalizeQOJStatus(input); got != want {

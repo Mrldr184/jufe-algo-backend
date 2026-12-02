@@ -7,6 +7,7 @@ import (
 	"cwxu-algo/app/core_data/internal/spider"
 	stderrors "errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -33,6 +34,161 @@ func NewSpiderUseCase(data *data.Data) *SpiderUseCase {
 	return &SpiderUseCase{
 		data: data,
 	}
+}
+
+// ---------------------------------------------------------------------------
+// user_solved_problems 物化表写入（docs/05 §1.2、docs/06 §4B 第 3 点）
+//
+// 口径：
+//   - 只有至少出现过一次 verdict='AC' 的 problem_key 才进入物化表；
+//   - first_ac_at = MIN(time) FILTER (WHERE verdict='AC')（首次 AC 时间）；
+//   - last_ac_at  = MAX(time) FILTER (WHERE verdict='AC')（最近 AC 时间）；
+//   - ac_submits  = verdict='AC' 的提交次数；total_submits = 该题全部提交次数；
+//   - problem_name 取 AC 提交中最小的非空 problem，与 PlatformDetail 的 MIN(problem) 口径一致。
+//
+// 一致性与幂等：物化表完全由 submit_logs 派生，两者写在同一个事务里，失败一起回滚；
+// At-Least-Once 重复投递只会重算出相同结果，不会产生重复行或漂移计数。
+// ---------------------------------------------------------------------------
+
+// solvedProblemInsertHead 物化表 INSERT 列表头，全量与增量共用。
+const solvedProblemInsertHead = `INSERT INTO user_solved_problems (
+	user_id, platform, problem_key, problem_name, first_ac_at, last_ac_at, ac_submits, total_submits)`
+
+// solvedProblemAggregate 按 problem_key 聚合 submit_logs 的公共 SELECT 体。
+const solvedProblemAggregate = `
+SELECT
+	user_id,
+	platform,
+	problem_key,
+	COALESCE(MIN(NULLIF(problem, '')) FILTER (WHERE verdict = 'AC'), '') AS problem_name,
+	MIN(time) FILTER (WHERE verdict = 'AC') AS first_ac_at,
+	MAX(time) FILTER (WHERE verdict = 'AC') AS last_ac_at,
+	COUNT(*) FILTER (WHERE verdict = 'AC') AS ac_submits,
+	COUNT(*) AS total_submits
+FROM submit_logs`
+
+// solvedProblemGroupBy 聚合键：与物化表主键 (user_id, platform, problem_key) 口径一致。
+const solvedProblemGroupBy = `
+GROUP BY user_id, platform, problem_key`
+
+// solvedProblemOnlyAccepted 只保留至少一次 AC 的题目。
+const solvedProblemOnlyAccepted = `
+HAVING COUNT(*) FILTER (WHERE verdict = 'AC') > 0`
+
+// solvedProblemsDeleteByPlatformSQL 全量重建前清空该 (user_id, platform) 的旧物化行。
+const solvedProblemsDeleteByPlatformSQL = `DELETE FROM user_solved_problems WHERE user_id = ? AND platform = ?`
+
+// solvedProblemsFullRebuildSQL 全量重建：按 submit_logs 一次 GROUP BY 重建（抓回 0 条即清空）。
+const solvedProblemsFullRebuildSQL = solvedProblemInsertHead + solvedProblemAggregate + `
+WHERE user_id = ? AND platform = ?` + solvedProblemGroupBy + solvedProblemOnlyAccepted
+
+// solvedProblemUpsertTail 增量重算的冲突更新：用本次从 submit_logs 精确重算出的值覆盖旧值，
+// 因此平台重判（WA→AC、AC→WA）也能收敛到事实表，而不是在旧值上做近似累加。
+const solvedProblemUpsertTail = `
+ON CONFLICT (user_id, platform, problem_key) DO UPDATE SET
+	problem_name = EXCLUDED.problem_name,
+	first_ac_at = EXCLUDED.first_ac_at,
+	last_ac_at = EXCLUDED.last_ac_at,
+	ac_submits = EXCLUDED.ac_submits,
+	total_submits = EXCLUDED.total_submits`
+
+// resetPendingFullSyncSQL 抓取成功且 binding_version 未变时复位待补全量标记。
+// 抓取期间若用户又换绑，binding_version 已 +1，本语句不命中，标记保留给 2B-E1 的
+// bind_followup 自动补跑，绝不会把“新绑定还没全量抓过”的状态误清掉。
+const resetPendingFullSyncSQL = `UPDATE platforms SET pending_full_sync = FALSE
+WHERE user_id = ? AND platform = ? AND binding_version = ?`
+
+// execStatement 是一条待执行 SQL 与参数。
+// 语句生成抽成纯函数，便于单测在不连 PostgreSQL 的情况下断言生成结果。
+type execStatement struct {
+	SQL  string
+	Args []any
+}
+
+// solvedProblemKeyPlaceholders 生成 n 个 ? 占位符（problem_key IN (...) 用）。
+func solvedProblemKeyPlaceholders(n int) string {
+	if n <= 0 {
+		return ""
+	}
+	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
+}
+
+// solvedProblemsStaleDeleteSQL 增量模式清掉“本批涉及但已无 AC”的物化行（平台重判 AC→WA 等）。
+func solvedProblemsStaleDeleteSQL(problemKeyCount int) string {
+	return `DELETE FROM user_solved_problems
+WHERE user_id = ? AND platform = ?
+  AND problem_key IN (` + solvedProblemKeyPlaceholders(problemKeyCount) + `)
+  AND NOT EXISTS (
+	SELECT 1 FROM submit_logs sl
+	WHERE sl.user_id = user_solved_problems.user_id
+	  AND sl.platform = user_solved_problems.platform
+	  AND sl.problem_key = user_solved_problems.problem_key
+	  AND sl.verdict = 'AC'
+)`
+}
+
+// solvedProblemsIncrementalSQL 只对本次抓取涉及的 problem_key 精确重算。
+func solvedProblemsIncrementalSQL(problemKeyCount int) string {
+	return solvedProblemInsertHead + solvedProblemAggregate + `
+WHERE user_id = ? AND platform = ? AND problem_key IN (` +
+		solvedProblemKeyPlaceholders(problemKeyCount) + `)` +
+		solvedProblemGroupBy + solvedProblemOnlyAccepted + solvedProblemUpsertTail
+}
+
+// solvedProblemsFullRebuildStatements 全量重建语句序列：先删后插，顺序有意义。
+func solvedProblemsFullRebuildStatements(userID int64, platform string) []execStatement {
+	return []execStatement{
+		{SQL: solvedProblemsDeleteByPlatformSQL, Args: []any{userID, platform}},
+		{SQL: solvedProblemsFullRebuildSQL, Args: []any{userID, platform}},
+	}
+}
+
+// solvedProblemsIncrementalStatements 增量重算语句序列：先清失效行，再 upsert 精确重算行。
+func solvedProblemsIncrementalStatements(userID int64, platform string, problemKeys []string) []execStatement {
+	args := make([]any, 0, 2+len(problemKeys))
+	args = append(args, userID, platform)
+	for _, key := range problemKeys {
+		args = append(args, key)
+	}
+	return []execStatement{
+		{SQL: solvedProblemsStaleDeleteSQL(len(problemKeys)), Args: args},
+		{SQL: solvedProblemsIncrementalSQL(len(problemKeys)), Args: args},
+	}
+}
+
+// affectedProblemKeys 返回本批抓取涉及的 problem_key 集合（去重 + 排序，保证 SQL 稳定可测）。
+func affectedProblemKeys(logs []model.SubmitLog) []string {
+	if len(logs) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(logs))
+	keys := make([]string, 0, len(logs))
+	for _, item := range logs {
+		key := strings.TrimSpace(item.ProblemKey)
+		if key == "" {
+			key = strings.TrimSpace(item.SubmitID)
+		}
+		if key == "" {
+			continue
+		}
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// execStatementsTx 在调用方事务内顺序执行语句，任一失败立即返回以触发整体回滚。
+func execStatementsTx(tx *gorm.DB, statements []execStatement) error {
+	for _, stmt := range statements {
+		if err := tx.Exec(stmt.SQL, stmt.Args...).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // LoadData 加载数据。targetPlatform 为空时刷新全部绑定平台。
@@ -174,30 +330,61 @@ func (uc *SpiderUseCase) fetchAndSave(userId int64, plat model.Platform, needAll
 		}
 	}
 
-	err = uc.data.DB.Transaction(func(tx *gorm.DB) error {
+	err = uc.persistFetchedSubmitLogs(userId, plat, tmp, needAll)
+	return len(tmp), skipped, err
+}
+
+// persistFetchedSubmitLogs 抓取结果的唯一写入事务边界（docs/06 §4A 幂等 + §4B 第 3 点）：
+// submit_logs、user_solved_problems 与 platforms.pending_full_sync 在同一事务内提交。
+//
+//   - needAll=true：先删旧 submit_logs，再 upsert 本批，最后按 submit_logs 全量重建物化表
+//     （抓回 0 条时物化表一并清空），并复位 pending_full_sync；
+//   - needAll=false：只 upsert 本批，仅对本批涉及的 problem_key 精确重算物化行。
+//
+// 任一步失败整体回滚，绝不出现“提交写进去了但物化表没更新”的半截状态；
+// 重复投递重跑同一事务只会得到相同结果，满足 At-Least-Once 幂等要求。
+func (uc *SpiderUseCase) persistFetchedSubmitLogs(userId int64, plat model.Platform, logs []model.SubmitLog, needAll bool) error {
+	return uc.data.DB.Transaction(func(tx *gorm.DB) error {
 		if needAll {
 			if err := tx.Where("user_id = ? AND platform = ?", userId, plat.Platform).Delete(&model.SubmitLog{}).Error; err != nil {
 				return err
 			}
 		}
-		if len(tmp) == 0 {
+		if len(logs) > 0 {
+			if err := tx.Clauses(clause.OnConflict{
+				Columns: []clause.Column{{Name: "user_id"}, {Name: "platform"}, {Name: "submit_id"}},
+				DoUpdates: clause.AssignmentColumns([]string{
+					"contest",
+					"problem",
+					"problem_key",
+					"lang",
+					"verdict",
+					"raw_status",
+					"time",
+				}),
+			}).CreateInBatches(&logs, spiderInsertBatchSize).Error; err != nil {
+				return err
+			}
+		}
+		if needAll {
+			if err := execStatementsTx(tx, solvedProblemsFullRebuildStatements(userId, plat.Platform)); err != nil {
+				return fmt.Errorf("重建 user_solved_problems 失败: %w", err)
+			}
+			if err := execStatementsTx(tx, []execStatement{{
+				SQL:  resetPendingFullSyncSQL,
+				Args: []any{userId, plat.Platform, plat.BindingVersion},
+			}}); err != nil {
+				return fmt.Errorf("复位 platforms.pending_full_sync 失败: %w", err)
+			}
 			return nil
 		}
-		return tx.Clauses(clause.OnConflict{
-			Columns: []clause.Column{{Name: "user_id"}, {Name: "platform"}, {Name: "submit_id"}},
-			DoUpdates: clause.AssignmentColumns([]string{
-				"contest",
-				"problem",
-				"problem_key",
-				"lang",
-				"verdict",
-				"raw_status",
-				"time",
-			}),
-		}).
-			CreateInBatches(&tmp, spiderInsertBatchSize).Error
+		if keys := affectedProblemKeys(logs); len(keys) > 0 {
+			if err := execStatementsTx(tx, solvedProblemsIncrementalStatements(userId, plat.Platform, keys)); err != nil {
+				return fmt.Errorf("增量重算 user_solved_problems 失败: %w", err)
+			}
+		}
+		return nil
 	})
-	return len(tmp), skipped, err
 }
 
 func rejectIncompleteFullFetch(platform string, fetchedCount int, existingCount int64, needAll bool) error {
@@ -212,7 +399,7 @@ func rejectIncompleteFullFetch(platform string, fetchedCount int, existingCount 
 	)
 }
 
-func (uc *SpiderUseCase) fetchAndSaveContest(userId int64, plat model.Platform, needAll bool) error {
+func (uc *SpiderUseCase) fetchAndSaveContest(userId int64, plat model.Platform, needAll bool, allowShrink bool) error {
 	p, ok := spider.Get(plat.Platform)
 	if !ok {
 		return fmt.Errorf("平台插件不存在")
@@ -290,8 +477,11 @@ func (uc *SpiderUseCase) fetchAndSaveContest(userId int64, plat model.Platform, 
 			refIDByContestID[item.ContestId] = item.ID
 		}
 
-		// 3. 全量刷新先清空该用户该平台的旧参赛记录，再按本次抓取结果重建。
-		if needAll {
+		// 3. 只有换绑场景（needAll && allowShrink）才先清空旧参赛记录：
+		//    新账号的参赛历史天然可能比旧账号少，必须清掉旧账号残留；
+		//    普通全量刷新不清，避免平台接口分页/抓取波动导致历史比赛记录被误删。
+		//    重复导入的旧记录仍由下方 ON CONFLICT (contest_ref_id, user_id) upsert 收敛。
+		if shouldReplaceContestParticipations(needAll, allowShrink) {
 			if err := tx.Exec(
 				`DELETE FROM contest_participations cp USING contests c `+
 					`WHERE cp.contest_ref_id = c.id AND cp.user_id = ? AND c.platform = ?`,
@@ -328,6 +518,13 @@ func (uc *SpiderUseCase) fetchAndSaveContest(userId int64, plat model.Platform, 
 	})
 }
 
+// shouldReplaceContestParticipations 判定是否先清空旧参赛记录再重建（docs/06 §4B 第 3 点）：
+// 仅“换绑后的全量抓取”（needAll && allowShrink）需要清掉旧账号残留；
+// 普通全量刷新绝不清，避免平台接口分页/抓取波动导致历史比赛记录被误删。
+func shouldReplaceContestParticipations(needAll bool, allowShrink bool) bool {
+	return needAll && allowShrink
+}
+
 // contestTimePointer 把抓取结果里的零值时间转为 NULL，便于 contests 的 COALESCE 合并。
 func contestTimePointer(value time.Time) *time.Time {
 	if value.IsZero() {
@@ -347,7 +544,7 @@ func (uc *SpiderUseCase) loadOnePlatform(userId int64, plat model.Platform, need
 	var lastErr error
 	for i := 0; i < maxRetries; i++ {
 		count, skipped, err := uc.fetchAndSave(userId, plat, needAll, allowShrink)
-		if contestErr := uc.fetchAndSaveContest(userId, plat, needAll); contestErr != nil {
+		if contestErr := uc.fetchAndSaveContest(userId, plat, needAll, allowShrink); contestErr != nil {
 			log.Errorf("Spider: fetchAndSaveContest %s %s 失败: %v", plat.Platform, plat.Username, contestErr)
 		}
 		if err == nil {
