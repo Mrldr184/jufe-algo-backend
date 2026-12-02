@@ -3,26 +3,15 @@ package core_data
 import (
 	"context"
 	"cwxu-algo/api/core/v1/submit_log"
+	"cwxu-algo/app/common/contracts"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
 
 	"github.com/go-kratos/kratos/v2/log"
-	"github.com/go-kratos/kratos/v2/registry"
-	"github.com/go-kratos/kratos/v2/transport/grpc"
 	"github.com/volcengine/volcengine-go-sdk/service/arkruntime/model"
-	grpc2 "google.golang.org/grpc"
 )
-
-func (c *SubmitLog) coreDataRPC() (*grpc2.ClientConn, error) {
-	return grpc.DialInsecure(
-		context.Background(),
-		grpc.WithEndpoint("discovery:///core-data"),
-		grpc.WithDiscovery((*c.reg).(registry.Discovery)),
-		grpc.WithTimeout(20*time.Second),
-	)
-}
 
 type SubmitLogParms struct {
 	StartDate string `json:"startDate"`
@@ -32,14 +21,15 @@ type SubmitLogParms struct {
 }
 
 type SubmitLog struct {
-	reg *registry.Registrar
+	core contracts.AgentCoreBridge
 }
 
-func NewSubmitLog(reg *registry.Registrar) *SubmitLog {
+func NewSubmitLog(core contracts.AgentCoreBridge) *SubmitLog {
 	return &SubmitLog{
-		reg: reg,
+		core: core,
 	}
 }
+
 func (c *SubmitLog) Description() *model.Tool {
 	return &model.Tool{
 		Type: model.ToolTypeFunction,
@@ -81,17 +71,16 @@ func (c *SubmitLog) AiInterface(jsonStr string) string {
 }
 
 func (c *SubmitLog) Handle(endDate string, userId int, limit int) (string, error) {
-	conn, err := c.coreDataRPC()
-	if err != nil {
-		return "", err
+	if c == nil || c.core == nil {
+		return "", errors.New("core_data 模块未就绪")
 	}
-	sb := submit_log.NewSubmitClient(conn)
 	t, err := time.Parse("20060102", endDate)
 	if err != nil {
 		return "", errors.New("时间解析错误")
 	}
 	t = t.AddDate(0, 0, 1)
-	res, err := sb.GetSubmitLog(
+	// 进程内直调 core_data 提交日志服务，替代旧的 grpc.DialInsecure。
+	res, err := c.core.GetSubmitLog(
 		context.Background(),
 		&submit_log.GetSubmitLogReq{Limit: int64(limit), Cursor: t.Unix(), UserId: int64(userId)},
 	)

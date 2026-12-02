@@ -670,7 +670,8 @@ func (s *StatisticService) OperationLogs(ctx context.Context, page int64, pageSi
 	if pageSize <= 0 || pageSize > 100 {
 		pageSize = 30
 	}
-	query := s.data.DB.Model(&model.OperationLog{})
+	// 单库合并后 operation_logs 由 user / core_data 共用，本接口只返回 core_data 模块的日志。
+	query := s.data.DB.Model(&model.OperationLog{}).Where("service = ?", model.OperationLogServiceCoreData)
 	if strings.TrimSpace(action) != "" {
 		query = query.Where("action = ?", strings.TrimSpace(action))
 	}
@@ -684,6 +685,7 @@ func (s *StatisticService) OperationLogs(ctx context.Context, page int64, pageSi
 	}
 	items := make([]OperationLogItem, 0, len(rows))
 	for _, row := range rows {
+		// 库里 service 列存 "core_data"，对外 JSON 仍返回 "core-data"，保持前端既有格式不变。
 		items = append(items, OperationLogItem{
 			ID:           row.ID,
 			Service:      "core-data",

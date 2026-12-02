@@ -9,7 +9,7 @@ import (
 	"cwxu-algo/app/agent/internal/agent/tool/utils"
 	"cwxu-algo/app/agent/internal/data"
 	"cwxu-algo/app/common/conf"
-	"cwxu-algo/app/common/discovery"
+	"cwxu-algo/app/common/contracts"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -18,19 +18,18 @@ import (
 	profile2 "cwxu-algo/api/user/v1/profile"
 
 	"github.com/go-kratos/kratos/v2/log"
-	"github.com/go-kratos/kratos/v2/registry"
-	"github.com/go-kratos/kratos/v2/transport/grpc"
 	"github.com/redis/go-redis/v9"
 	"github.com/volcengine/volcengine-go-sdk/service/arkruntime/model"
 	"github.com/volcengine/volcengine-go-sdk/volcengine"
-	grpc2 "google.golang.org/grpc"
 )
 
 type SummaryUseCase struct {
 	chat     *agent.Chat
 	mailConf *conf.SMTP
-	reg      *registry.Registrar
 	redis    *redis.Client
+	// userBridge / coreBridge 由模块装配注入，进程内直调，替代旧的 userRPC / coreDataRPC。
+	userBridge contracts.UserBridge
+	coreBridge contracts.AgentCoreBridge
 
 	now                    func() time.Time
 	userProfileFn          func(userId int64) *profile2.GetByIdRes
@@ -40,12 +39,23 @@ type SummaryUseCase struct {
 	redisSetFn             func(ctx context.Context, key string, value string) error
 }
 
-func NewSummaryUseCase(chat *agent.Chat, mailConf *conf.SMTP, reg *discovery.Register, redis *data.Data) *SummaryUseCase {
+func NewSummaryUseCase(
+	chat *agent.Chat,
+	mailConf *conf.SMTP,
+	userBridge contracts.UserBridge,
+	coreBridge contracts.AgentCoreBridge,
+	redis *data.Data,
+) *SummaryUseCase {
+	// agent 默认关闭；启用但未配置 SMTP 时给出空配置对象，避免 nil deref（发送邮件时才会暴露配置缺失）。
+	if mailConf == nil {
+		mailConf = &conf.SMTP{}
+	}
 	return &SummaryUseCase{
-		chat:     chat,
-		mailConf: mailConf,
-		reg:      &reg.Reg,
-		redis:    redis.RDB,
+		chat:       chat,
+		mailConf:   mailConf,
+		userBridge: userBridge,
+		coreBridge: coreBridge,
+		redis:      redis.RDB,
 	}
 }
 
@@ -110,7 +120,7 @@ func (uc *SummaryUseCase) PersonalLastDay(userId int64) error {
 		uc.mailConf.Username,
 		uc.mailConf.Password,
 		uc.mailConf.From)
-	r, err := uc.runChat(msg, core_data.NewSubmitCnt(uc.reg), core_data.NewGetProfileById(uc.reg), core_data.NewSubmitLog(uc.reg), emailTool)
+	r, err := uc.runChat(msg, core_data.NewSubmitCnt(uc.coreBridge), core_data.NewGetProfileById(uc.userBridge, uc.coreBridge), core_data.NewSubmitLog(uc.coreBridge), emailTool)
 	if err != nil {
 		log.Errorf("生成用户 %d 日报失败: %v", userId, err)
 		return err
@@ -139,7 +149,7 @@ func (uc *SummaryUseCase) PersonalRecent(userId int64) error {
 			},
 		},
 	}
-	r, err := uc.runChat(msg, core_data.NewStatisticPeriod(uc.reg), data2.NewRedisSet(uc.redis))
+	r, err := uc.runChat(msg, core_data.NewStatisticPeriod(uc.coreBridge), data2.NewRedisSet(uc.redis))
 	if err != nil {
 		log.Errorf("生成用户 %d 近期 AI 总结失败: %v", userId, err)
 		return err
@@ -221,15 +231,6 @@ func normalizeRecentSummaryJSON(raw string) string {
 	return string(fallback)
 }
 
-func (uc *SummaryUseCase) userRPC() (*grpc2.ClientConn, error) {
-	return grpc.DialInsecure(
-		context.Background(),
-		grpc.WithEndpoint("discovery:///user"),
-		grpc.WithDiscovery((*uc.reg).(registry.Discovery)),
-		grpc.WithTimeout(20*time.Second),
-	)
-}
-
 func (uc *SummaryUseCase) currentTime() time.Time {
 	if uc.now != nil {
 		return uc.now()
@@ -244,22 +245,29 @@ func (uc *SummaryUseCase) weeklyReportForCoach(coachUserId int64) error {
 	return uc.WeeklyReportForCoach(coachUserId)
 }
 
-// userProfile 获取用户完整profile（内部复用RPC）
+// userProfile 获取用户完整 profile。userProfileFn 仍是单测注入点；
+// 生产路径改为进程内直调 user 模块，替代旧的 userRPC。
 func (uc *SummaryUseCase) userProfile(userId int64) *profile2.GetByIdRes {
 	if uc.userProfileFn != nil {
 		return uc.userProfileFn(userId)
 	}
-	conn, err := uc.userRPC()
-	if err != nil {
+	if uc.userBridge == nil {
 		return nil
 	}
-	defer conn.Close()
-	p := profile2.NewProfileClient(conn)
-	res, err := p.GetById(context.Background(), &profile2.GetByIdReq{UserId: userId})
-	if err != nil {
+	brief, err := uc.userBridge.GetUserBrief(context.Background(), userId)
+	if err != nil || brief == nil {
 		return nil
 	}
-	return res
+	return &profile2.GetByIdRes{
+		UserId:       uint64(brief.UserID),
+		Username:     brief.Username,
+		Name:         brief.Name,
+		Email:        brief.Email,
+		Avatar:       brief.Avatar,
+		GroupId:      brief.GroupID,
+		RoleId:       int32(brief.RoleID),
+		EmailEnabled: brief.EmailEnabled,
+	}
 }
 
 // checkRoleId 获取用户角色ID
@@ -278,41 +286,6 @@ func (uc *SummaryUseCase) checkEmailEnabled(userId int64) bool {
 		return true
 	}
 	return p.EmailEnabled
-}
-
-func (uc *SummaryUseCase) getUserIds() []int64 {
-	userRpc, err := uc.userRPC()
-	if err != nil {
-		return make([]int64, 0)
-	}
-	defer userRpc.Close()
-	profile := profile2.NewProfileClient(userRpc)
-	getUsers := func(pageNum int) (*profile2.GetListRes, error) {
-		return profile.GetList(context.Background(), &profile2.GetListReq{
-			PageSize: 100,
-			PageNum:  int64(pageNum),
-		})
-	}
-	res, err := getUsers(1)
-	if err != nil {
-		return make([]int64, 0)
-	}
-	rList := []*profile2.GetListRes{res}
-	totalPage := (res.Total + 99) / 100
-	for i := 2; i <= int(totalPage); i++ {
-		r, err := getUsers(i)
-		if err != nil {
-			continue
-		}
-		rList = append(rList, r)
-	}
-	var userIds []int64
-	for _, v := range rList {
-		for _, u := range v.List {
-			userIds = append(userIds, int64(u.UserId))
-		}
-	}
-	return userIds
 }
 
 func (uc *SummaryUseCase) WeeklyReportForCoach(coachUserId int64) error {
@@ -363,9 +336,9 @@ func (uc *SummaryUseCase) WeeklyReportForCoach(coachUserId int64) error {
 		uc.mailConf.Password,
 		uc.mailConf.From)
 	r, err := uc.runChat(msg,
-		core_data.NewSubmitCnt(uc.reg),
-		core_data.NewGetProfileById(uc.reg),
-		core_data.NewStatisticPeriod(uc.reg),
+		core_data.NewSubmitCnt(uc.coreBridge),
+		core_data.NewGetProfileById(uc.userBridge, uc.coreBridge),
+		core_data.NewStatisticPeriod(uc.coreBridge),
 		emailTool)
 	if err != nil {
 		log.Errorf("生成教练 %d 周报失败: %v", coachUserId, err)

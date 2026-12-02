@@ -13,6 +13,7 @@ DB_BACKUP_KEEP_RECENT="${DB_BACKUP_KEEP_RECENT:-30}"
 DB_BACKUP_TIMER_ON_CALENDAR="${DB_BACKUP_TIMER_ON_CALENDAR:-daily}"
 export DB_BACKUP_DIR DB_BACKUP_RETENTION_DAYS DB_BACKUP_KEEP_RECENT DB_BACKUP_TIMER_ON_CALENDAR
 
+require_command curl
 require_command docker
 require_command envsubst
 require_command go
@@ -27,60 +28,75 @@ echo "Installing infrastructure compose file..."
 install -m 0644 "${deploy_dir}/docker-compose.infra.yml" "${APP_ROOT}/infra/docker-compose.yml"
 install -m 0600 "${deploy_dir}/.env" "${APP_ROOT}/infra/.env"
 
-echo "Starting PostgreSQL, Redis, RabbitMQ and Consul..."
+# 1A 起 compose 只剩 PostgreSQL / Redis / RabbitMQ（过渡），Consul 服务定义已删除。
+echo "Starting PostgreSQL, Redis and RabbitMQ..."
 docker compose --env-file "${APP_ROOT}/infra/.env" -f "${APP_ROOT}/infra/docker-compose.yml" up -d
+
+# Consul 容器可删：它的配置在 compose 文件里，回滚 pre-1a 时用旧 compose 重建即可。
+if docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx 'wust-algo-consul'; then
+  echo "Removing legacy Consul container..."
+  docker rm -f wust-algo-consul >/dev/null
+fi
 
 echo "Waiting for PostgreSQL..."
 until PGPASSWORD="${POSTGRES_PASSWORD}" psql -h "${POSTGRES_HOST}" -p "${POSTGRES_PORT}" -U "${POSTGRES_USER}" -d postgres -c "select 1" >/dev/null 2>&1; do
   sleep 2
 done
 
-echo "Creating databases if needed..."
+# 单库 algo（POSTGRES_DB 缺省 algo）。旧库 algo_user / algo_core_data 保留不动：
+# 业务表为空，回滚 pre-1a 时旧服务仍指向它们。
+echo "Creating database ${POSTGRES_DB} if needed..."
 PGPASSWORD="${POSTGRES_PASSWORD}" psql -h "${POSTGRES_HOST}" -p "${POSTGRES_PORT}" -U "${POSTGRES_USER}" -d postgres \
-  -tc "SELECT 1 FROM pg_database WHERE datname = '${POSTGRES_USER_DB}'" | grep -q 1 || \
-  PGPASSWORD="${POSTGRES_PASSWORD}" psql -h "${POSTGRES_HOST}" -p "${POSTGRES_PORT}" -U "${POSTGRES_USER}" -d postgres -c "CREATE DATABASE ${POSTGRES_USER_DB}"
-
-PGPASSWORD="${POSTGRES_PASSWORD}" psql -h "${POSTGRES_HOST}" -p "${POSTGRES_PORT}" -U "${POSTGRES_USER}" -d postgres \
-  -tc "SELECT 1 FROM pg_database WHERE datname = '${POSTGRES_CORE_DB}'" | grep -q 1 || \
-  PGPASSWORD="${POSTGRES_PASSWORD}" psql -h "${POSTGRES_HOST}" -p "${POSTGRES_PORT}" -U "${POSTGRES_USER}" -d postgres -c "CREATE DATABASE ${POSTGRES_CORE_DB}"
+  -tc "SELECT 1 FROM pg_database WHERE datname = '${POSTGRES_DB}'" | grep -q 1 || \
+  PGPASSWORD="${POSTGRES_PASSWORD}" psql -h "${POSTGRES_HOST}" -p "${POSTGRES_PORT}" -U "${POSTGRES_USER}" -d postgres -c "CREATE DATABASE ${POSTGRES_DB}"
 
 "${script_dir}/render-configs.sh"
 
-echo "Building backend services..."
+echo "Building juxfe-algo (single monolith binary)..."
 cd "${repo_dir}"
 go mod download
-go build -o "${APP_ROOT}/bin/user" ./app/user/cmd/user
-go build -o "${APP_ROOT}/bin/core_data" ./app/core_data/cmd/core_data
-go build -o "${APP_ROOT}/bin/agent" ./app/agent/cmd/agent
-
-cd "${repo_dir}/app/gateway"
-go mod download
-go build -o "${APP_ROOT}/bin/gateway" ./cmd/gateway
+# 只覆盖 bin/juxfe-algo；旧二进制 bin/wust-user、bin/wust-core-data 保留（回滚依赖，勿删）。
+go build -o "${APP_ROOT}/bin/juxfe-algo" ./cmd/server
 
 echo "Installing systemd units..."
-sudo_write_template "${deploy_dir}/systemd/wust-user.service.tpl" /etc/systemd/system/wust-user.service
-sudo_write_template "${deploy_dir}/systemd/wust-core-data.service.tpl" /etc/systemd/system/wust-core-data.service
-sudo_write_template "${deploy_dir}/systemd/wust-agent.service.tpl" /etc/systemd/system/wust-agent.service
-sudo_write_template "${deploy_dir}/systemd/wust-gateway.service.tpl" /etc/systemd/system/wust-gateway.service
+# 只安装新单服务单元；旧 wust-*.service.tpl 模板保留在 deploy/systemd/ 供回滚重装。
+sudo_write_template "${deploy_dir}/systemd/juxfe-algo.service.tpl" /etc/systemd/system/juxfe-algo.service
 sudo_write_template "${deploy_dir}/systemd/wust-db-backup.service.tpl" /etc/systemd/system/wust-db-backup.service
 sudo_write_template "${deploy_dir}/systemd/wust-db-backup.timer.tpl" /etc/systemd/system/wust-db-backup.timer
 
 run_sudo systemctl daemon-reload
-run_sudo systemctl enable wust-user.service
-run_sudo systemctl enable wust-core-data.service
-run_sudo systemctl enable wust-gateway.service
 run_sudo systemctl enable --now wust-db-backup.timer
-run_sudo systemctl restart wust-user.service
-run_sudo systemctl restart wust-core-data.service
-run_sudo systemctl restart wust-gateway.service
 
-if [[ "${ENABLE_AGENT}" == "1" ]]; then
-  run_sudo systemctl enable wust-agent.service
-  run_sudo systemctl restart wust-agent.service
+# 端口切换顺序（重要）：旧 wust-user 与新单体同用 127.0.0.1:8000，
+# 必须先停旧再起新。只 disable 不删除：旧 unit 与旧二进制保留一个版本周期。
+echo "Stopping legacy wust-* services (disable only, units are kept for rollback)..."
+for old_unit in wust-user.service wust-core-data.service wust-gateway.service wust-agent.service; do
+  run_sudo systemctl disable --now "${old_unit}" >/dev/null 2>&1 || true
+done
+
+echo "Starting juxfe-algo..."
+run_sudo systemctl enable juxfe-algo.service
+run_sudo systemctl restart juxfe-algo.service
+
+health_addr="127.0.0.1:$(server_http_port)"
+echo "Waiting up to 30s for juxfe-algo to answer on ${health_addr}..."
+echo "(the 15~30s window right after stopping the old services is expected: nginx returns 502)"
+ready=0
+code=""
+for _ in $(seq 1 30); do
+  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "http://${health_addr}/v1/user/profile/list" || true)"
+  if [[ -n "${code}" && "${code}" != "000" ]]; then
+    ready=1
+    break
+  fi
+  sleep 1
+done
+if (( ready == 1 )); then
+  echo "juxfe-algo is answering (HTTP ${code})."
 else
-  run_sudo systemctl disable --now wust-agent.service >/dev/null 2>&1 || true
-  echo "Agent service skipped because ENABLE_AGENT=${ENABLE_AGENT}."
+  echo "WARN: juxfe-algo did not answer within 30s. Check: systemctl status juxfe-algo; journalctl -u juxfe-algo -n 100"
+  run_sudo journalctl -u juxfe-algo.service -n 40 --no-pager || true
 fi
 
 echo "Backend deployment finished."
-systemctl --no-pager --full status wust-user.service wust-core-data.service wust-gateway.service || true
+systemctl --no-pager --full status juxfe-algo.service || true

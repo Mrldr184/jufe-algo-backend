@@ -8,12 +8,19 @@ import (
 
 func TestNormalizeVerdict(t *testing.T) {
 	cases := map[string]string{
-		"OK":                    "AC",
-		"AC":                    "AC",
-		"Accepted":              "AC",
-		"100":                   "AC",
-		"100 ✓":                 "AC",
-		"答案正确":                  "AC",
+		"OK":       "AC",
+		"AC":       "AC",
+		"Accepted": "AC",
+		"100":      "AC",
+		"100 ✓":    "AC",
+		"100/100":  "AC",
+		"100 PTS":  "AC",
+		"100 分":    "AC",
+		"100分":     "AC",
+		"答案正确":     "AC",
+		// 100 前缀历史上被整体误判为 AC；"100/200" 只是部分分，绝不能算过题。
+		"100/200":               "UNKNOWN",
+		"100分/200分":             "UNKNOWN",
 		"WA":                    "WA",
 		"Wrong Answer":          "WA",
 		"WRONG_ANSWER":          "WA",

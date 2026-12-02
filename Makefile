@@ -23,7 +23,6 @@ init:
 	go install github.com/go-kratos/kratos/cmd/kratos/v2@latest
 	go install github.com/go-kratos/kratos/cmd/protoc-gen-go-http/v2@latest
 	go install github.com/google/gnostic/cmd/protoc-gen-openapi@latest
-	go install github.com/google/wire/cmd/wire@latest
 
 .PHONY: config
 # generate internal proto
@@ -45,22 +44,19 @@ api:
 	       $(API_PROTO_FILES)
 
 .PHONY: build
-# build
+# build the single monolith binary (cmd/server -> bin/juxfe-algo)
 build:
-	mkdir -p bin/ && go build -ldflags "-X main.Version=$(VERSION)" -o ./bin/ ./...
-	cd app/gateway && go build -o ../../bin/gateway ./cmd/gateway
+	mkdir -p bin/ && go build -ldflags "-X main.Version=$(VERSION)" -o ./bin/juxfe-algo ./cmd/server
 
 .PHONY: test
 # run tests
 test:
 	go test ./...
-	cd app/gateway && go test ./...
 
 .PHONY: vet
 # run go vet
 vet:
 	go vet ./...
-	cd app/gateway && go vet ./...
 
 .PHONY: ci
 # run local CI checks

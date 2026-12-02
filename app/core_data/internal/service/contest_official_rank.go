@@ -36,9 +36,15 @@ func (c ContestLogService) applyAtCoderOfficialRanks(ctx context.Context, contes
 		return
 	}
 
+	// 平台名先归一为 PascalCase 再等值匹配，避免 LOWER(platform) 导致索引失效。
+	platform, ok := spider.CanonicalPlatform(spider.AtCoder)
+	if !ok {
+		log.Errorf("applyAtCoderOfficialRanks: invalid platform constant %q", spider.AtCoder)
+		return
+	}
 	var platforms []model.Platform
 	if err := c.db.WithContext(ctx).
-		Where("LOWER(platform) = LOWER(?) AND user_id IN ?", spider.AtCoder, userIDs).
+		Where("platform = ? AND user_id IN ?", platform, userIDs).
 		Find(&platforms).Error; err != nil {
 		log.Errorf("load atcoder bindings failed: %v", err)
 		return
@@ -85,9 +91,15 @@ func (c ContestLogService) applyCodeforcesOfficialRanks(ctx context.Context, con
 		return
 	}
 
+	// 平台名先归一为 PascalCase 再等值匹配，避免 LOWER(platform) 导致索引失效。
+	platform, ok := spider.CanonicalPlatform(spider.CodeForces)
+	if !ok {
+		log.Errorf("applyCodeforcesOfficialRanks: invalid platform constant %q", spider.CodeForces)
+		return
+	}
 	var platforms []model.Platform
 	if err := c.db.WithContext(ctx).
-		Where("LOWER(platform) = LOWER(?) AND user_id IN ?", spider.CodeForces, userIDs).
+		Where("platform = ? AND user_id IN ?", platform, userIDs).
 		Find(&platforms).Error; err != nil {
 		log.Errorf("load codeforces bindings failed: %v", err)
 		return

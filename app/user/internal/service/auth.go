@@ -223,7 +223,8 @@ func (s *AuthService) OperationLogs(ctx context.Context, req *UserOperationLogRe
 	if pageSize <= 0 || pageSize > 100 {
 		pageSize = 30
 	}
-	query := s.db.Model(&model.OperationLog{})
+	// 单库合并后 operation_logs 由 user / core_data 共用，本接口只返回 user 模块的日志。
+	query := s.db.Model(&model.OperationLog{}).Where("service = ?", model.OperationLogServiceUser)
 	action := strings.TrimSpace(req.Action)
 	if action != "" {
 		query = query.Where("action = ?", action)
@@ -240,7 +241,7 @@ func (s *AuthService) OperationLogs(ctx context.Context, req *UserOperationLogRe
 	for _, row := range rows {
 		items = append(items, UserOperationLogItem{
 			ID:           row.ID,
-			Service:      "user",
+			Service:      model.OperationLogServiceUser,
 			OperatorID:   row.OperatorID,
 			OperatorRole: row.OperatorRole,
 			Action:       row.Action,

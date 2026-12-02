@@ -3,8 +3,7 @@ package service
 import (
 	"context"
 	"cwxu-algo/api/core/v1/contest_log"
-	"cwxu-algo/api/user/v1/profile"
-	"cwxu-algo/app/common/discovery"
+	"cwxu-algo/app/common/contracts"
 	"cwxu-algo/app/core_data/internal/data"
 	"cwxu-algo/app/core_data/internal/data/dal"
 	"cwxu-algo/app/core_data/internal/data/model"
@@ -17,10 +16,7 @@ import (
 
 	"github.com/go-kratos/kratos/v2/errors"
 	"github.com/go-kratos/kratos/v2/log"
-	"github.com/go-kratos/kratos/v2/registry"
-	"github.com/go-kratos/kratos/v2/transport/grpc"
 	"github.com/redis/go-redis/v9"
-	grpc2 "google.golang.org/grpc"
 	"gorm.io/gorm"
 )
 
@@ -29,16 +25,8 @@ type ContestLogService struct {
 	sbDal *dal.SpiderDal
 	db    *gorm.DB
 	rdb   *redis.Client
-	reg   *registry.Registrar
-}
-
-func (c ContestLogService) userRPC() (*grpc2.ClientConn, error) {
-	return grpc.DialInsecure(
-		context.Background(),
-		grpc.WithEndpoint("discovery:///user"),
-		grpc.WithDiscovery((*c.reg).(registry.Discovery)),
-		grpc.WithTimeout(20*time.Second),
-	)
+	// userBridge 由 user 模块注入，进程内直调，替代旧的 userRPC。
+	userBridge contracts.UserBridge
 }
 
 func (c ContestLogService) GetContestList(ctx context.Context, req *contest_log.GetContestListReq) (*contest_log.GetContestListRes, error) {
@@ -93,29 +81,18 @@ func (c ContestLogService) GetContestRanking(ctx context.Context, req *contest_l
 		EndTime:     unixOrZeroPtr(contest.EndTime),
 	}
 
-	// 建立到 user 服务的共享连接，避免 N+1 连接开销
-	conn, err := c.userRPC()
-	if err != nil {
-		log.Errorf("userRPC failed: %v", err)
-		// 连接失败降级：仍然返回排名数据，只是没有用户信息
-		conn = nil
-	} else {
-		defer conn.Close()
-	}
-
-	var userClient profile.ProfileClient
-	if conn != nil {
-		userClient = profile.NewProfileClient(conn)
-	}
-
+	// 进程内直调 user 模块，替代旧的 userRPC（不再建立跨服务连接）。
 	var userIds []int64
-	if req.GroupId != nil && userClient != nil {
-		res, err := userClient.GetUserIdsByGroup(ctx, &profile.GetUserIdsByGroupReq{GroupId: *req.GroupId})
+	if req.GroupId != nil {
+		if c.userBridge == nil {
+			return nil, errors.InternalServer("内部服务器错误", "user 模块未就绪")
+		}
+		ids, err := c.userBridge.GetUserIdsByGroup(ctx, *req.GroupId)
 		if err != nil {
 			log.Errorf("GetUserIdsByGroup failed: %v", err)
 			return nil, errors.InternalServer("内部服务器错误", "获取用户组信息失败")
 		}
-		userIds = res.UserIds
+		userIds = ids
 		if len(userIds) == 0 {
 			return &contest_log.GetContestRankingRes{
 				Code:     0,
@@ -149,8 +126,8 @@ func (c ContestLogService) GetContestRanking(ctx context.Context, req *contest_l
 		}
 	}
 
-	// 批量获取用户信息，一次 RPC 替代原来的 N 次 GetById
-	nameMap := c.fetchUserNames(ctx, userClient, logs)
+	// 批量获取用户信息，一次桥接调用替代原来的 N 次 GetById
+	nameMap := c.fetchUserNames(ctx, logs)
 	matrix := c.buildContestMatrix(ctx, contest, logs, allLogs)
 	if len(matrix.Problems) > 0 {
 		contestProto.TotalCount = int32(len(matrix.Problems))
@@ -239,10 +216,10 @@ type userInfo struct {
 	GroupID  int64
 }
 
-// fetchUserNames 批量获取用户姓名和头像，一次 RPC 调用
-func (c ContestLogService) fetchUserNames(ctx context.Context, client profile.ProfileClient, logs []model.ContestLog) map[int64]userInfo {
+// fetchUserNames 批量获取用户姓名和头像，一次桥接调用。
+func (c ContestLogService) fetchUserNames(ctx context.Context, logs []model.ContestLog) map[int64]userInfo {
 	result := map[int64]userInfo{}
-	if client == nil || len(logs) == 0 {
+	if c.userBridge == nil || len(logs) == 0 {
 		return result
 	}
 
@@ -258,13 +235,13 @@ func (c ContestLogService) fetchUserNames(ctx context.Context, client profile.Pr
 		userIds = append(userIds, id)
 	}
 
-	res, err := client.GetByIds(ctx, &profile.GetByIdsReq{UserIds: userIds})
+	profiles, err := c.userBridge.GetUsersByIDs(ctx, userIds)
 	if err != nil {
-		log.Errorf("GetByIds batch failed: %v", err)
+		log.Errorf("GetUsersByIDs batch failed: %v", err)
 		return result
 	}
-	for _, p := range res.Profiles {
-		result[p.UserId] = userInfo{Name: p.Name, Username: p.Username, Avatar: p.Avatar, GroupID: p.GroupId}
+	for id, p := range profiles {
+		result[id] = userInfo{Name: p.Name, Username: p.Username, Avatar: p.Avatar, GroupID: p.GroupID}
 	}
 	return result
 }
@@ -313,11 +290,11 @@ func unixOrZeroPtr(value *time.Time) int64 {
 	return unixOrZero(*value)
 }
 
-func NewContestLogService(sbDal *dal.SpiderDal, data *data.Data, reg *discovery.Register) *ContestLogService {
+func NewContestLogService(sbDal *dal.SpiderDal, data *data.Data, userBridge contracts.UserBridge) *ContestLogService {
 	return &ContestLogService{
-		sbDal: sbDal,
-		db:    data.DB,
-		rdb:   data.RDB,
-		reg:   &reg.Reg,
+		sbDal:      sbDal,
+		db:         data.DB,
+		rdb:        data.RDB,
+		userBridge: userBridge,
 	}
 }

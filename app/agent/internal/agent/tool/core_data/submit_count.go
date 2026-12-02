@@ -3,25 +3,14 @@ package core_data
 import (
 	"context"
 	"cwxu-algo/api/core/v1/statistic"
+	"cwxu-algo/app/common/contracts"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"time"
 
 	"github.com/go-kratos/kratos/v2/log"
-	"github.com/go-kratos/kratos/v2/registry"
-	"github.com/go-kratos/kratos/v2/transport/grpc"
 	"github.com/volcengine/volcengine-go-sdk/service/arkruntime/model"
-	grpc2 "google.golang.org/grpc"
 )
-
-func (c *SubmitCnt) coreDataRPC() (*grpc2.ClientConn, error) {
-	return grpc.DialInsecure(
-		context.Background(),
-		grpc.WithEndpoint("discovery:///core-data"),
-		grpc.WithDiscovery((*c.reg).(registry.Discovery)),
-		grpc.WithTimeout(20*time.Second),
-	)
-}
 
 type SubmitCntParms struct {
 	StartDate string `json:"startDate"`
@@ -30,14 +19,15 @@ type SubmitCntParms struct {
 }
 
 type SubmitCnt struct {
-	reg *registry.Registrar
+	core contracts.AgentCoreBridge
 }
 
-func NewSubmitCnt(reg *registry.Registrar) *SubmitCnt {
+func NewSubmitCnt(core contracts.AgentCoreBridge) *SubmitCnt {
 	return &SubmitCnt{
-		reg: reg,
+		core: core,
 	}
 }
+
 func (c *SubmitCnt) Description() *model.Tool {
 	return &model.Tool{
 		Type: model.ToolTypeFunction,
@@ -78,12 +68,11 @@ func (c *SubmitCnt) AiInterface(jsonStr string) string {
 }
 
 func (c *SubmitCnt) Handle(startDate, endDate string, userId int) (string, error) {
-	conn, err := c.coreDataRPC()
-	if err != nil {
-		return "", err
+	if c == nil || c.core == nil {
+		return "", errors.New("core_data 模块未就绪")
 	}
-	sb := statistic.NewStatisticClient(conn)
-	res, err := sb.Heatmap(
+	// 进程内直调 core_data 统计服务，替代旧的 grpc.DialInsecure。
+	res, err := c.core.Heatmap(
 		context.Background(),
 		&statistic.HeatmapReq{StartDate: startDate, EndDate: endDate, UserId: int64(userId)},
 	)

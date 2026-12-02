@@ -7,20 +7,20 @@ import (
 	"cwxu-algo/api/core/v1/spider"
 	statistic2 "cwxu-algo/api/core/v1/statistic"
 	"cwxu-algo/api/core/v1/submit_log"
-	"cwxu-algo/app/common/conf"
-	authutil "cwxu-algo/app/common/utils/auth"
 	"cwxu-algo/app/core_data/internal/service"
 	"encoding/json"
+	stderrors "errors"
+	"io"
 	nethttp "net/http"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	kerrors "github.com/go-kratos/kratos/v2/errors"
-	"github.com/go-kratos/kratos/v2/log"
 	"github.com/go-kratos/kratos/v2/middleware/auth/jwt"
 	"github.com/go-kratos/kratos/v2/middleware/recovery"
 	"github.com/go-kratos/kratos/v2/middleware/selector"
-	"github.com/go-kratos/kratos/v2/transport/http"
+	khttp "github.com/go-kratos/kratos/v2/transport/http"
 	jwt2 "github.com/golang-jwt/jwt/v5"
 )
 
@@ -46,67 +46,85 @@ const (
 	operationSpiderHealth              = "/v1/core/spider/health"
 	operationSpiderRetry               = "/v1/core/spider/retry"
 	operationSpiderRebuildAll          = "/v1/core/spider/rebuild-all"
+	operationSpiderUnbind              = "/v1/core/spider/unbind"
 	operationOperationLogs             = "/v1/core/operation-logs"
 	operationSnapshot                  = "/v1/core/snapshot"
 )
 
-// NewHTTPServer new an HTTP server.
-func NewHTTPServer(c *conf.Server, logger log.Logger, submitService *service.SubmitLogService, spiderService *service.SpiderService, statisticService *service.StatisticService, contestLogService *service.ContestLogService, bulletinService *service.BulletinService) *http.Server {
-	jwtSecret, err := authutil.JWTSecretBytes(c)
-	if err != nil {
-		panic(err)
+// CoreServices 汇总 core_data 模块对外暴露的 HTTP 服务实现。
+// 由 app/core_data/module.go 装配完成后交给 BindCoreServices，再由 RegisterHTTP 注册路由。
+type CoreServices struct {
+	SubmitLog  *service.SubmitLogService
+	Spider     *service.SpiderService
+	Statistic  *service.StatisticService
+	ContestLog *service.ContestLogService
+	Bulletin   *service.BulletinService
+}
+
+// boundCoreServices 保存模块装配好的 HTTP 服务集合，供单体启动时调用 RegisterHTTP 使用。
+var boundCoreServices atomic.Pointer[CoreServices]
+
+// BindCoreServices 登记 core_data 的 HTTP 服务集合；必须在 RegisterHTTP 之前调用。
+// 它是 RegisterHTTP(s *khttp.Server) 固定签名下注入服务实例的唯一入口。
+func BindCoreServices(services CoreServices) {
+	boundCoreServices.Store(&services)
+}
+
+// RegisterHTTP 在单体唯一的 Kratos HTTP Server 上注册 core_data 的全部路由
+// （proto 生成路由 + 全部手写路由，含新增的 POST /v1/core/spider/unbind），
+// 路径与 1A 之前完全一致，供 app/core_data/module.go 调用。
+//
+// 中间件（recovery + JWT）由 cmd/server 创建 Server 时统一挂载，本函数只负责路由注册。
+func RegisterHTTP(s *khttp.Server) {
+	services := boundCoreServices.Load()
+	if services == nil {
+		panic("core_data: 调用 server.RegisterHTTP 之前必须先 server.BindCoreServices(server.CoreServices{...})")
 	}
-	var opts = []http.ServerOption{
-		http.Middleware(
-			recovery.Recovery(),
-			selector.Server(jwt.Server(func(token *jwt2.Token) (interface{}, error) {
-				return jwtSecret, nil
-			},
-				jwt.WithSigningMethod(jwt2.SigningMethodHS256),
-				jwt.WithClaims(func() jwt2.Claims { return jwt2.MapClaims{} }),
-			)).Match(NewWhiteListMatcher()).Build(),
-		),
-	}
-	if c.Http.Network != "" {
-		opts = append(opts, http.Network(c.Http.Network))
-	}
-	if c.Http.Addr != "" {
-		opts = append(opts, http.Address(c.Http.Addr))
-	}
-	if c.Http.Timeout != nil {
-		opts = append(opts, http.Timeout(c.Http.Timeout.AsDuration()))
-	}
-	srv := http.NewServer(opts...)
-	submit_log.RegisterSubmitHTTPServer(srv, submitService)
-	spider.RegisterSpiderHTTPServer(srv, spiderService)
-	statistic2.RegisterStatisticHTTPServer(srv, statisticService)
-	contest_log.RegisterContestHTTPServer(srv, contestLogService)
-	bulletin.RegisterBulletinHTTPServer(srv, bulletinService)
-	registerStatisticExtraHTTPServer(srv, statisticService)
-	registerSpiderExtraHTTPServer(srv, spiderService)
-	return srv
+	registerCoreHTTPRoutes(s, *services)
+}
+
+// registerCoreHTTPRoutes 注册 proto 生成路由与全部手写路由。
+func registerCoreHTTPRoutes(s *khttp.Server, services CoreServices) {
+	submit_log.RegisterSubmitHTTPServer(s, services.SubmitLog)
+	spider.RegisterSpiderHTTPServer(s, services.Spider)
+	statistic2.RegisterStatisticHTTPServer(s, services.Statistic)
+	contest_log.RegisterContestHTTPServer(s, services.ContestLog)
+	bulletin.RegisterBulletinHTTPServer(s, services.Bulletin)
+	registerStatisticExtraHTTPServer(s, services.Statistic)
+	registerSpiderExtraHTTPServer(s, services.Spider)
+}
+
+// withCoreHTTPMiddleware 返回 core_data 单服务模式的中间件选项（recovery + JWT 验签）。
+// 单体模式由 cmd/server 统一挂载同一套中间件，模块侧只调用 RegisterHTTP 注册路由。
+func withCoreHTTPMiddleware(jwtSecret []byte) khttp.ServerOption {
+	return khttp.Middleware(
+		recovery.Recovery(),
+		selector.Server(jwt.Server(func(token *jwt2.Token) (interface{}, error) {
+			return jwtSecret, nil
+		},
+			jwt.WithSigningMethod(jwt2.SigningMethodHS256),
+			jwt.WithClaims(func() jwt2.Claims { return jwt2.MapClaims{} }),
+		)).Match(NewWhiteListMatcher()).Build(),
+	)
 }
 
 // registerStatisticExtraHTTPServer 注册统计/成就/操作日志/快照等手动路由。
-// 全部走 ctx.Middleware，经 recovery + jwt 中间件后再进入 service。
-func registerStatisticExtraHTTPServer(s *http.Server, statisticService *service.StatisticService) {
+//
+// 全部参数解析都放在 ctx.Middleware(...) 回调内部：未登录时 JWT 中间件先返回 401，
+// 不会因为非法参数提前返回 400；解析/解码过程中即便 panic 也处在 recovery 中间件保护范围内。
+func registerStatisticExtraHTTPServer(s *khttp.Server, statisticService *service.StatisticService) {
 	r := s.Route("/")
-	r.GET("/v1/core/statistic/platform-period", func(ctx http.Context) error {
-		http.SetOperation(ctx, operationStatisticPlatformPeriod)
-		userId := int64(-1)
-		if raw := ctx.Query().Get("userId"); raw != "" {
-			parsed, err := strconv.ParseInt(raw, 10, 64)
+	r.GET("/v1/core/statistic/platform-period", func(c khttp.Context) error {
+		khttp.SetOperation(c, operationStatisticPlatformPeriod)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
+			userId, err := parseQueryInt64(c, "userId", -1)
 			if err != nil {
-				writeHTTPError(ctx.Response(), nethttp.StatusBadRequest, "userId参数错误")
-				return nil
+				return nil, err
 			}
-			userId = parsed
-		}
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
 			return statisticService.PlatformPeriod(ctx, userId)
 		})
-		out, err := h(ctx, nil)
-		w := ctx.Response()
+		out, err := h(c, nil)
+		w := c.Response()
 		if err != nil {
 			writeHTTPJSON(w, nil, err)
 			return nil
@@ -115,210 +133,233 @@ func registerStatisticExtraHTTPServer(s *http.Server, statisticService *service.
 		_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "data": out})
 		return nil
 	})
-	r.GET("/v1/core/statistic/team-period", func(ctx http.Context) error {
-		http.SetOperation(ctx, operationStatisticTeamPeriod)
-		userIds, err := parseIntCSVQuery(ctx.Request(), "userIds")
-		if err != nil || len(userIds) == 0 {
-			writeHTTPError(ctx.Response(), nethttp.StatusBadRequest, "userIds参数错误")
-			return nil
-		}
-		if len(userIds) > 100 {
-			writeHTTPError(ctx.Response(), nethttp.StatusBadRequest, "团队成员数量过多")
-			return nil
-		}
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+	r.GET("/v1/core/statistic/team-period", func(c khttp.Context) error {
+		khttp.SetOperation(c, operationStatisticTeamPeriod)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
+			userIds, err := parseQueryInt64CSV(c, "userIds")
+			if err != nil || len(userIds) == 0 {
+				return nil, kerrors.BadRequest("参数错误", "userIds参数错误")
+			}
+			if len(userIds) > 100 {
+				return nil, kerrors.BadRequest("参数错误", "团队成员数量过多")
+			}
 			return statisticService.TeamPeriod(ctx, userIds)
 		})
-		out, err := h(ctx, nil)
-		writeHTTPJSON(ctx.Response(), out, err)
+		out, err := h(c, nil)
+		writeHTTPJSON(c.Response(), out, err)
 		return nil
 	})
-	r.GET("/v1/core/statistic/explanation", func(ctx http.Context) error {
-		http.SetOperation(ctx, operationStatisticExplanation)
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+	r.GET("/v1/core/statistic/explanation", func(c khttp.Context) error {
+		khttp.SetOperation(c, operationStatisticExplanation)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
 			return statisticService.Explanation(), nil
 		})
-		out, err := h(ctx, nil)
-		writeHTTPJSON(ctx.Response(), out, err)
+		out, err := h(c, nil)
+		writeHTTPJSON(c.Response(), out, err)
 		return nil
 	})
-	r.GET("/v1/core/statistic/platform-detail", func(ctx http.Context) error {
-		http.SetOperation(ctx, operationStatisticPlatformDetail)
-		userId, err := parseIntQuery(ctx.Request(), "userId", 0)
-		if err != nil {
-			writeHTTPError(ctx.Response(), nethttp.StatusBadRequest, "userId参数错误")
-			return nil
-		}
-		page, err := parseIntQuery(ctx.Request(), "page", 1)
-		if err != nil {
-			writeHTTPError(ctx.Response(), nethttp.StatusBadRequest, "page参数错误")
-			return nil
-		}
-		pageSize, err := parseIntQuery(ctx.Request(), "pageSize", 30)
-		if err != nil {
-			writeHTTPError(ctx.Response(), nethttp.StatusBadRequest, "pageSize参数错误")
-			return nil
-		}
-		platform := ctx.Query().Get("platform")
-		mode := ctx.Query().Get("mode")
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+	r.GET("/v1/core/statistic/platform-detail", func(c khttp.Context) error {
+		khttp.SetOperation(c, operationStatisticPlatformDetail)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
+			userId, err := parseQueryInt64(c, "userId", 0)
+			if err != nil {
+				return nil, err
+			}
+			page, err := parseQueryInt64(c, "page", 1)
+			if err != nil {
+				return nil, err
+			}
+			pageSize, err := parseQueryInt64(c, "pageSize", 30)
+			if err != nil {
+				return nil, err
+			}
+			platform := c.Query().Get("platform")
+			mode := c.Query().Get("mode")
 			return statisticService.PlatformDetail(ctx, userId, platform, mode, page, pageSize)
 		})
-		out, err := h(ctx, nil)
-		writeHTTPJSON(ctx.Response(), out, err)
+		out, err := h(c, nil)
+		writeHTTPJSON(c.Response(), out, err)
 		return nil
 	})
-	r.GET("/v1/core/achievement/global-snapshot", func(ctx http.Context) error {
-		http.SetOperation(ctx, operationAchievementGlobalSnapshot)
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+	r.GET("/v1/core/achievement/global-snapshot", func(c khttp.Context) error {
+		khttp.SetOperation(c, operationAchievementGlobalSnapshot)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
 			return statisticService.GetAchievementGlobalSnapshot(ctx)
 		})
-		out, err := h(ctx, nil)
-		writeHTTPJSON(ctx.Response(), out, err)
+		out, err := h(c, nil)
+		writeHTTPJSON(c.Response(), out, err)
 		return nil
 	})
-	r.GET("/v1/core/spider/audit", func(ctx http.Context) error {
-		http.SetOperation(ctx, operationSpiderAudit)
-		userId, err := parseIntQuery(ctx.Request(), "userId", 0)
-		if err != nil {
-			writeHTTPError(ctx.Response(), nethttp.StatusBadRequest, "userId参数错误")
-			return nil
-		}
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+	r.GET("/v1/core/spider/audit", func(c khttp.Context) error {
+		khttp.SetOperation(c, operationSpiderAudit)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
+			userId, err := parseQueryInt64(c, "userId", 0)
+			if err != nil {
+				return nil, err
+			}
 			return statisticService.SpiderAudit(ctx, userId)
 		})
-		out, err := h(ctx, nil)
-		writeHTTPJSON(ctx.Response(), out, err)
+		out, err := h(c, nil)
+		writeHTTPJSON(c.Response(), out, err)
 		return nil
 	})
-	r.GET("/v1/core/statistic/cache-status", func(ctx http.Context) error {
-		http.SetOperation(ctx, operationStatisticCacheStatus)
-		userId, err := parseIntQuery(ctx.Request(), "userId", -1)
-		if err != nil {
-			writeHTTPError(ctx.Response(), nethttp.StatusBadRequest, "userId参数错误")
-			return nil
-		}
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+	r.GET("/v1/core/statistic/cache-status", func(c khttp.Context) error {
+		khttp.SetOperation(c, operationStatisticCacheStatus)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
+			userId, err := parseQueryInt64(c, "userId", -1)
+			if err != nil {
+				return nil, err
+			}
 			return statisticService.CacheStatus(ctx, userId)
 		})
-		out, err := h(ctx, nil)
-		writeHTTPJSON(ctx.Response(), out, err)
+		out, err := h(c, nil)
+		writeHTTPJSON(c.Response(), out, err)
 		return nil
 	})
-	r.POST("/v1/core/statistic/cache-clear", func(ctx http.Context) error {
-		http.SetOperation(ctx, operationStatisticCacheClear)
-		var req struct {
-			UserID int64 `json:"userId"`
-		}
-		_ = json.NewDecoder(ctx.Request().Body).Decode(&req)
-		h := ctx.Middleware(func(ctx context.Context, in interface{}) (interface{}, error) {
+	r.POST("/v1/core/statistic/cache-clear", func(c khttp.Context) error {
+		khttp.SetOperation(c, operationStatisticCacheClear)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
+			var req struct {
+				UserID int64 `json:"userId"`
+			}
+			// 空 body 视为清全站缓存（userId=0），保持 1A 之前的行为。
+			if err := json.NewDecoder(c.Request().Body).Decode(&req); err != nil && !stderrors.Is(err, io.EOF) {
+				return nil, kerrors.BadRequest("参数错误", "请求参数错误")
+			}
 			return statisticService.ClearCache(ctx, req.UserID)
 		})
-		out, err := h(ctx, nil)
-		writeHTTPJSON(ctx.Response(), out, err)
+		out, err := h(c, nil)
+		writeHTTPJSON(c.Response(), out, err)
 		return nil
 	})
-	r.GET("/v1/core/operation-logs", func(ctx http.Context) error {
-		http.SetOperation(ctx, operationOperationLogs)
-		page, err := parseIntQuery(ctx.Request(), "page", 1)
-		if err != nil {
-			writeHTTPError(ctx.Response(), nethttp.StatusBadRequest, "page参数错误")
-			return nil
-		}
-		pageSize, err := parseIntQuery(ctx.Request(), "pageSize", 30)
-		if err != nil {
-			writeHTTPError(ctx.Response(), nethttp.StatusBadRequest, "pageSize参数错误")
-			return nil
-		}
-		action := ctx.Query().Get("action")
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+	r.GET("/v1/core/operation-logs", func(c khttp.Context) error {
+		khttp.SetOperation(c, operationOperationLogs)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
+			page, err := parseQueryInt64(c, "page", 1)
+			if err != nil {
+				return nil, err
+			}
+			pageSize, err := parseQueryInt64(c, "pageSize", 30)
+			if err != nil {
+				return nil, err
+			}
+			action := c.Query().Get("action")
 			return statisticService.OperationLogs(ctx, page, pageSize, action)
 		})
-		out, err := h(ctx, nil)
-		writeHTTPJSON(ctx.Response(), out, err)
+		out, err := h(c, nil)
+		writeHTTPJSON(c.Response(), out, err)
 		return nil
 	})
-	r.GET("/v1/core/snapshot", func(ctx http.Context) error {
-		http.SetOperation(ctx, operationSnapshot)
-		userId, err := parseIntQuery(ctx.Request(), "userId", 0)
-		if err != nil {
-			writeHTTPError(ctx.Response(), nethttp.StatusBadRequest, "userId参数错误")
-			return nil
-		}
-		kind := ctx.Query().Get("kind")
-		sourceHash := ctx.Query().Get("sourceHash")
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+	r.GET("/v1/core/snapshot", func(c khttp.Context) error {
+		khttp.SetOperation(c, operationSnapshot)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
+			userId, err := parseQueryInt64(c, "userId", 0)
+			if err != nil {
+				return nil, err
+			}
+			kind := c.Query().Get("kind")
+			sourceHash := c.Query().Get("sourceHash")
 			return statisticService.GetFeatureSnapshot(ctx, userId, kind, sourceHash)
 		})
-		out, err := h(ctx, nil)
-		writeHTTPJSON(ctx.Response(), out, err)
+		out, err := h(c, nil)
+		writeHTTPJSON(c.Response(), out, err)
 		return nil
 	})
-	r.POST("/v1/core/snapshot", func(ctx http.Context) error {
-		http.SetOperation(ctx, operationSnapshot)
-		var in service.SaveFeatureSnapshotRequest
-		if err := json.NewDecoder(ctx.Request().Body).Decode(&in); err != nil {
-			writeHTTPError(ctx.Response(), nethttp.StatusBadRequest, "请求参数错误")
-			return nil
-		}
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
-			return statisticService.SaveFeatureSnapshot(ctx, *req.(*service.SaveFeatureSnapshotRequest))
+	r.POST("/v1/core/snapshot", func(c khttp.Context) error {
+		khttp.SetOperation(c, operationSnapshot)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
+			var in service.SaveFeatureSnapshotRequest
+			if err := json.NewDecoder(c.Request().Body).Decode(&in); err != nil {
+				return nil, kerrors.BadRequest("参数错误", "请求参数错误")
+			}
+			return statisticService.SaveFeatureSnapshot(ctx, in)
 		})
-		out, err := h(ctx, &in)
-		writeHTTPJSON(ctx.Response(), out, err)
+		out, err := h(c, nil)
+		writeHTTPJSON(c.Response(), out, err)
 		return nil
 	})
 }
 
-// registerSpiderExtraHTTPServer 注册爬虫健康检查/重试/全量重建手动路由。
-func registerSpiderExtraHTTPServer(s *http.Server, spiderService *service.SpiderService) {
+// registerSpiderExtraHTTPServer 注册爬虫健康检查/重试/全量重建/解绑手动路由。
+func registerSpiderExtraHTTPServer(s *khttp.Server, spiderService *service.SpiderService) {
 	r := s.Route("/")
-	r.GET("/v1/core/spider/health", func(ctx http.Context) error {
-		http.SetOperation(ctx, operationSpiderHealth)
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+	r.GET("/v1/core/spider/health", func(c khttp.Context) error {
+		khttp.SetOperation(c, operationSpiderHealth)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
 			return spiderService.Health(ctx)
 		})
-		out, err := h(ctx, nil)
-		writeHTTPJSON(ctx.Response(), out, err)
+		out, err := h(c, nil)
+		writeHTTPJSON(c.Response(), out, err)
 		return nil
 	})
-	r.POST("/v1/core/spider/retry", func(ctx http.Context) error {
-		http.SetOperation(ctx, operationSpiderRetry)
-		var req struct {
-			JobId int64 `json:"jobId"`
-		}
-		if err := json.NewDecoder(ctx.Request().Body).Decode(&req); err != nil {
-			writeHTTPError(ctx.Response(), nethttp.StatusBadRequest, "请求参数错误")
-			return nil
-		}
-		h := ctx.Middleware(func(ctx context.Context, in interface{}) (interface{}, error) {
+	r.POST("/v1/core/spider/retry", func(c khttp.Context) error {
+		khttp.SetOperation(c, operationSpiderRetry)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
+			var req struct {
+				JobId int64 `json:"jobId"`
+			}
+			if err := json.NewDecoder(c.Request().Body).Decode(&req); err != nil {
+				return nil, kerrors.BadRequest("参数错误", "请求参数错误")
+			}
 			return spiderService.Retry(ctx, req.JobId)
 		})
-		out, err := h(ctx, nil)
-		writeHTTPJSON(ctx.Response(), out, err)
+		out, err := h(c, nil)
+		writeHTTPJSON(c.Response(), out, err)
 		return nil
 	})
-	r.POST("/v1/core/spider/rebuild-all", func(ctx http.Context) error {
-		http.SetOperation(ctx, operationSpiderRebuildAll)
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+	r.POST("/v1/core/spider/rebuild-all", func(c khttp.Context) error {
+		khttp.SetOperation(c, operationSpiderRebuildAll)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
 			return spiderService.RebuildAll(ctx)
 		})
-		out, err := h(ctx, nil)
-		writeHTTPJSON(ctx.Response(), out, err)
+		out, err := h(c, nil)
+		writeHTTPJSON(c.Response(), out, err)
+		return nil
+	})
+	// 解绑：本人或教练/管理员可调（权限在 service.Unbind 内校验）。
+	// 支持 JSON body {"userId":1,"platform":"CodeForces"}，缺省字段回退 query 参数。
+	r.POST("/v1/core/spider/unbind", func(c khttp.Context) error {
+		khttp.SetOperation(c, operationSpiderUnbind)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
+			var in service.UnbindRequest
+			if err := json.NewDecoder(c.Request().Body).Decode(&in); err != nil && !stderrors.Is(err, io.EOF) {
+				return nil, kerrors.BadRequest("参数错误", "请求参数错误")
+			}
+			if in.Platform == "" {
+				in.Platform = c.Query().Get("platform")
+			}
+			if in.UserID <= 0 {
+				userId, err := parseQueryInt64(c, "userId", 0)
+				if err != nil {
+					return nil, err
+				}
+				in.UserID = userId
+			}
+			return spiderService.Unbind(ctx, in)
+		})
+		out, err := h(c, nil)
+		writeHTTPJSON(c.Response(), out, err)
 		return nil
 	})
 }
 
-func parseIntQuery(r *nethttp.Request, key string, fallback int64) (int64, error) {
-	raw := r.URL.Query().Get(key)
+// parseQueryInt64 读取整型 query 参数，解析失败返回 400 参数错误。
+// 只允许在 ctx.Middleware(...) 回调内部调用，确保未登录时先返回 401。
+func parseQueryInt64(c khttp.Context, key string, fallback int64) (int64, error) {
+	raw := strings.TrimSpace(c.Query().Get(key))
 	if raw == "" {
 		return fallback, nil
 	}
-	return strconv.ParseInt(raw, 10, 64)
+	value, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil {
+		return 0, kerrors.BadRequest("参数错误", key+"参数错误")
+	}
+	return value, nil
 }
 
-func parseIntCSVQuery(r *nethttp.Request, key string) ([]int64, error) {
-	raw := strings.TrimSpace(r.URL.Query().Get(key))
+// parseQueryInt64CSV 读取逗号分隔的 id 列表 query 参数（去重、要求正整数）。
+func parseQueryInt64CSV(c khttp.Context, key string) ([]int64, error) {
+	raw := strings.TrimSpace(c.Query().Get(key))
 	if raw == "" {
 		return nil, nil
 	}
@@ -331,7 +372,7 @@ func parseIntCSVQuery(r *nethttp.Request, key string) ([]int64, error) {
 		}
 		value, err := strconv.ParseInt(part, 10, 64)
 		if err != nil || value <= 0 {
-			return nil, err
+			return nil, kerrors.BadRequest("参数错误", key+"参数错误")
 		}
 		if seen[value] {
 			continue
@@ -342,21 +383,20 @@ func parseIntCSVQuery(r *nethttp.Request, key string) ([]int64, error) {
 	return result, nil
 }
 
-func writeHTTPError(w nethttp.ResponseWriter, statusCode int, message string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(statusCode)
-	_ = json.NewEncoder(w).Encode(map[string]any{"code": statusCode, "message": message})
-}
-
+// writeHTTPJSON 统一写出 JSON 响应：kratos 错误用其 code 与干净 message，未知错误按 500 处理。
 func writeHTTPJSON(w nethttp.ResponseWriter, data any, err error) {
 	w.Header().Set("Content-Type", "application/json")
 	if err != nil {
 		statusCode := nethttp.StatusInternalServerError
+		message := err.Error()
 		if se := kerrors.FromError(err); se != nil {
 			statusCode = int(se.Code)
+			if se.Message != "" {
+				message = se.Message
+			}
 		}
 		w.WriteHeader(statusCode)
-		_ = json.NewEncoder(w).Encode(map[string]any{"code": statusCode, "message": err.Error()})
+		_ = json.NewEncoder(w).Encode(map[string]any{"code": statusCode, "message": message})
 		return
 	}
 	_ = json.NewEncoder(w).Encode(data)

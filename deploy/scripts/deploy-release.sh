@@ -15,7 +15,9 @@ BACKUP_RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"
 BACKUP_KEEP_RECENT="${BACKUP_KEEP_RECENT:-10}"
 BACKUP_MAX_SIZE_MB="${BACKUP_MAX_SIZE_MB:-2048}"
 BACKUP_EMERGENCY_KEEP_RECENT="${BACKUP_EMERGENCY_KEEP_RECENT:-5}"
-HEALTH_URL="${HEALTH_URL:-http://${DOMAIN:-127.0.0.1}:${NGINX_PORT:-8088}/}"
+# 1A 起后端只监听 127.0.0.1:8000（SERVER_HTTP_ADDR），不再依赖明文 8088。
+# 直连后端拿到任意 HTTP 响应（含未登录 401）即代表进程已就绪；HTTPS 入口作为兜底。
+HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:$(server_http_port)/v1/user/profile/list}"
 STAMP="$(date +%Y%m%d%H%M%S)"
 BACKUP_DIR="${BACKUP_ROOT}/release-${STAMP}"
 
@@ -40,7 +42,7 @@ fi
 
 if [[ ! -d "${FRONTEND_DIR}" ]]; then
   echo "Frontend directory not found: ${FRONTEND_DIR}"
-  echo "Set FRONTEND_DIR=/path/to/WUST-Algo-Frontend or keep the default ${APP_ROOT}/frontend."
+  echo "Set FRONTEND_DIR=/path/to/juxfe-algo-frontend or keep the default ${APP_ROOT}/frontend."
   exit 1
 fi
 
@@ -71,7 +73,7 @@ cleanup_backups() {
     fi
   done
 
-  mapfile -t frontend_backups < <(find "${BACKUP_ROOT}" -maxdepth 1 -type f -name 'frontend-dist-*.tgz' -printf '%T@ %p\n' | sort -rn | cut -d' ' -f2-)
+  mapfile -t frontend_backups < <(find "${BACKUP_ROOT}" -maxdepth 1 -mindepth 1 -type f -name 'frontend-dist-*.tgz' -printf '%T@ %p\n' | sort -rn | cut -d' ' -f2-)
   index=0
   for path in "${frontend_backups[@]}"; do
     index=$((index + 1))
@@ -115,6 +117,32 @@ cleanup_backups() {
   done
 }
 
+# 健康检查：先直连单体（8000），失败再试本机 HTTPS 入口（IP 证书需要 -k）。
+# 401/403/404 都代表后端进程已就绪（未登录访问受保护接口就该是 401）。
+check_health() {
+  local code
+  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "${HEALTH_URL}" || true)"
+  case "${code}" in
+    2?? | 3?? | 401 | 403 | 404)
+      echo "OK: ${HEALTH_URL} -> HTTP ${code}"
+      return 0
+      ;;
+  esac
+
+  local https_code
+  https_code="$(curl -s -k -o /dev/null -w '%{http_code}' --max-time 10 "https://127.0.0.1/" || true)"
+  case "${https_code}" in
+    200 | 301 | 302)
+      echo "OK: https://127.0.0.1/ -> HTTP ${https_code}"
+      HEALTH_URL="https://127.0.0.1/"
+      return 0
+      ;;
+  esac
+
+  echo "ERROR: health check failed: ${HEALTH_URL} -> HTTP ${code}; https://127.0.0.1/ -> HTTP ${https_code}"
+  return 1
+}
+
 echo "Creating release backup at ${BACKUP_DIR}..."
 mkdir -p "${BACKUP_DIR}/tracker" "${BACKUP_DIR}/frontend" "${BACKUP_DIR}/systemd" "${BACKUP_DIR}/nginx"
 backup_path "${APP_ROOT}/bin" "${BACKUP_DIR}/bin"
@@ -122,11 +150,12 @@ backup_path "${APP_ROOT}/conf" "${BACKUP_DIR}/conf"
 backup_path "${APP_ROOT}/infra/docker-compose.yml" "${BACKUP_DIR}/infra/docker-compose.yml"
 backup_path "${FRONTEND_DIR}/dist" "${BACKUP_DIR}/frontend/dist"
 backup_path "/etc/nginx/sites-available/${NGINX_SITE_NAME:-wust-algo}" "${BACKUP_DIR}/nginx/${NGINX_SITE_NAME:-wust-algo}"
-for unit in wust-user.service wust-core-data.service wust-gateway.service wust-agent.service wust-db-backup.service wust-db-backup.timer; do
+# 旧 wust-* unit 在 1A 被 disable 但仍留在磁盘上，一起备份便于回滚比对。
+for unit in juxfe-algo.service wust-user.service wust-core-data.service wust-gateway.service wust-agent.service wust-db-backup.service wust-db-backup.timer; do
   backup_path "/etc/systemd/system/${unit}" "${BACKUP_DIR}/systemd/${unit}"
 done
 
-echo "Deploying backend services..."
+echo "Deploying backend (juxfe-algo monolithic service)..."
 bash "${script_dir}/deploy-backend.sh"
 
 echo "Deploying frontend..."
@@ -136,12 +165,9 @@ echo "Deploying frontend..."
 )
 
 echo "Running health checks..."
-run_sudo systemctl --no-pager --full status wust-user.service wust-core-data.service wust-gateway.service >/dev/null
-if [[ "${ENABLE_AGENT}" == "1" ]]; then
-  run_sudo systemctl --no-pager --full status wust-agent.service >/dev/null
-fi
+run_sudo systemctl --no-pager --full status juxfe-algo.service >/dev/null
 run_sudo nginx -t >/dev/null
-curl -fsS --max-time 10 -o /dev/null "${HEALTH_URL}"
+check_health
 
 echo "Release deployment finished."
 echo "Backup: ${BACKUP_DIR}"

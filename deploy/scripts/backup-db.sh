@@ -43,6 +43,8 @@ else
   require_command pg_restore
 fi
 
+# 1A 起只有单库 ${POSTGRES_DB:-algo}；旧库 algo_user / algo_core_data 为空库，
+# 保留供 3A.5 回滚，不纳入日常备份。
 dump_database() {
   local db_name="$1"
   local dump_file="${backup_dir}/${db_name}.dump"
@@ -71,8 +73,7 @@ dump_database() {
   sha256sum "${dump_file}" >> "${backup_dir}/SHA256SUMS"
 }
 
-dump_database "${POSTGRES_USER_DB}"
-dump_database "${POSTGRES_CORE_DB}"
+dump_database "${POSTGRES_DB}"
 
 ln -sfn "${backup_dir}" "${DB_BACKUP_DIR}/latest"
 

@@ -3,37 +3,26 @@ package core_data
 import (
 	"context"
 	"cwxu-algo/api/core/v1/statistic"
+	"cwxu-algo/app/common/contracts"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"time"
 
 	"github.com/go-kratos/kratos/v2/log"
-	"github.com/go-kratos/kratos/v2/registry"
-	"github.com/go-kratos/kratos/v2/transport/grpc"
 	"github.com/volcengine/volcengine-go-sdk/service/arkruntime/model"
-	grpc2 "google.golang.org/grpc"
 )
-
-func (c *StatisticPeriod) coreDataRPC() (*grpc2.ClientConn, error) {
-	return grpc.DialInsecure(
-		context.Background(),
-		grpc.WithEndpoint("discovery:///core-data"),
-		grpc.WithDiscovery((*c.reg).(registry.Discovery)),
-		grpc.WithTimeout(20*time.Second),
-	)
-}
 
 type StatisticPeriodParams struct {
 	UserId int `json:"userId"`
 }
 
 type StatisticPeriod struct {
-	reg *registry.Registrar
+	core contracts.AgentCoreBridge
 }
 
-func NewStatisticPeriod(reg *registry.Registrar) *StatisticPeriod {
+func NewStatisticPeriod(core contracts.AgentCoreBridge) *StatisticPeriod {
 	return &StatisticPeriod{
-		reg: reg,
+		core: core,
 	}
 }
 
@@ -69,12 +58,11 @@ func (c *StatisticPeriod) AiInterface(jsonStr string) string {
 }
 
 func (c *StatisticPeriod) Handle(userId int) (string, error) {
-	conn, err := c.coreDataRPC()
-	if err != nil {
-		return "", err
+	if c == nil || c.core == nil {
+		return "", errors.New("core_data 模块未就绪")
 	}
-	sb := statistic.NewStatisticClient(conn)
-	res, err := sb.PeriodCount(
+	// 进程内直调 core_data 统计服务，替代旧的 grpc.DialInsecure。
+	res, err := c.core.PeriodCount(
 		context.Background(),
 		&statistic.PeriodCountReq{UserId: int64(userId)},
 	)

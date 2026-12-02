@@ -5,7 +5,6 @@ import (
 	"errors"
 	"sync"
 
-	"github.com/google/wire"
 	"github.com/streadway/amqp"
 )
 
@@ -23,8 +22,6 @@ func NewRabbitMQ(data *conf.Server) (*RabbitMQ, func(), error) {
 	}
 	return rabbitMQ, rabbitMQ.Close, nil
 }
-
-var ProviderSet = wire.NewSet(NewRabbitMQ)
 
 func (r *RabbitMQ) Channel() (*amqp.Channel, error) {
 	r.mu.Lock()

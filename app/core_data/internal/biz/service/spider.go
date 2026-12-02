@@ -5,6 +5,7 @@ import (
 	"cwxu-algo/app/core_data/internal/data"
 	"cwxu-algo/app/core_data/internal/data/model"
 	"cwxu-algo/app/core_data/internal/spider"
+	stderrors "errors"
 	"fmt"
 	"strings"
 	"time"
@@ -13,6 +14,11 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
+
+// ErrRebindEmptyFetch 换绑后全量抓取返回 0 条。
+// 这属于需要用户自己处理的明确错误（确认新账号公开性，或先解绑再重绑），
+// 重试既不会产生数据，也不该把旧数据清空，因此必须立即失败并保留旧数据。
+var ErrRebindEmptyFetch = stderrors.New("换绑后全量抓取为空，已保留旧数据")
 
 type SpiderUseCase struct {
 	data *data.Data
@@ -154,10 +160,17 @@ func (uc *SpiderUseCase) fetchAndSave(userId int64, plat model.Platform, needAll
 				return 0, skipped, err
 			}
 		}
-		// 换绑场景抓回 0 条更可能是抓取异常而非账号真空：宁可保留旧数据，也不静默清空
+		// 换绑场景抓回 0 条更可能是抓取异常而非账号真空：宁可保留旧数据，也不静默清空。
+		// 注意：不能静默返回 nil（任务会被标记成功，用户以为已换绑且数据正常），
+		// 必须返回可操作错误，让用户在任务详情里看到原因并自行处理。
 		if allowShrink && len(tmp) == 0 && existingCount > 0 {
-			log.Warnf("Spider: %s %s 全量抓取返回 0 条且为换绑场景，保留旧数据等待人工/后续任务校验", plat.Platform, plat.Username)
-			return 0, skipped, nil
+			return 0, skipped, fmt.Errorf(
+				"%w：%s 账号 %s 全量抓取返回 0 条，已保留原有 %d 条旧数据，请确认新账号的提交记录是否公开，或先解绑该平台再重新绑定",
+				ErrRebindEmptyFetch,
+				plat.Platform,
+				plat.Username,
+				existingCount,
+			)
 		}
 	}
 
@@ -343,7 +356,8 @@ func (uc *SpiderUseCase) loadOnePlatform(userId int64, plat model.Platform, need
 			return count, skipped, nil
 		}
 		lastErr = err
-		if strings.Contains(err.Error(), "平台") {
+		// 需要用户处理的明确错误（换绑抓回 0 条 / 平台插件缺失）重试无意义，直接失败。
+		if stderrors.Is(err, ErrRebindEmptyFetch) || strings.Contains(err.Error(), "平台") {
 			log.Errorf(
 				"Spider: %s %s 失败: %v",
 				plat.Platform,
