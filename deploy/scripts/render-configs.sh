@@ -79,6 +79,15 @@ config_file="${conf_dir}/config.yaml"
 
 mkdir -p "${conf_dir}"
 
+# 本脚本开头设了 umask 077：以 root 执行时 mkdir 会得到 0700 root:root 的目录，
+# 而 systemd 服务以 User=${APP_USER} 启动，连目录都打不开
+# （进程报 open /opt/wust-algo/conf/server: permission denied，1A 首次发布已踩）。
+# 因此目录显式 0755 并交给服务账号；配置文件本身仍保持 0600。
+chmod 0755 "${conf_dir}"
+if [[ "${EUID}" -eq 0 && -n "${APP_USER:-}" ]]; then
+  chown "${APP_USER}:${APP_USER}" "${conf_dir}"
+fi
+
 tmp_config="$(mktemp)"
 envsubst < "${deploy_dir}/config/server.config.yaml.tpl" > "${tmp_config}"
 install -m 0600 "${tmp_config}" "${config_file}"
