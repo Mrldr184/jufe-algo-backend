@@ -26,7 +26,8 @@ jobs:
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: "1.25.11"
+          # 1.25 分支已停止安全维护，GO-2026-6859（net/http）仅在 1.26.11+ 修复。
+          go-version: "1.26.11"
           cache: true
 
       - name: Secret scan
