@@ -687,7 +687,103 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/api.user.v1.role.SetUserRoleRes'
+    # ------------------------------------------------------------------
+    # 以下 4 条为手写路由（proto 未生成，见 app/user/internal/server/http.go
+    # 与 app/core_data/internal/server/http.go）：GET /v1/user/auth/me、
+    # POST /v1/user/auth/logout、POST /v1/core/spider/unbind、
+    # GET /v1/core/statistic/ranking。重新执行 make api 后需按本段手工补回。
+    # 鉴权：除登录/注册/登出外的接口均要求 HttpOnly Cookie 会话（juxfe_sid）。
+    # ------------------------------------------------------------------
+    /v1/user/auth/me:
+        get:
+            tags:
+                - Auth
+            summary: 获取当前登录用户资料（Cookie Session）
+            operationId: Auth_Me
+            security:
+                - cookieAuth: []
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/JuxfeMeReply'
+                "401":
+                    description: 未登录或会话已失效
+    /v1/user/auth/logout:
+        post:
+            tags:
+                - Auth
+            summary: 退出登录（销毁服务端会话，幂等且允许匿名调用）
+            operationId: Auth_Logout
+            security: []
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/JuxfeLogoutReply'
+    /v1/core/spider/unbind:
+        post:
+            tags:
+                - Spider
+            summary: 解绑 OJ 账号并清理该平台抓取数据（本人或教练/管理员）
+            operationId: Spider_Unbind
+            security:
+                - cookieAuth: []
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/JuxfeUnbindReq'
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/JuxfeUnbindReply'
+    /v1/core/statistic/ranking:
+        get:
+            tags:
+                - Statistic
+            summary: 批量排行榜（用户/团队；单次聚合替代前端逐用户请求）
+            operationId: Statistic_Ranking
+            security:
+                - cookieAuth: []
+            parameters:
+                - name: mode
+                  in: query
+                  description: user（默认）或 team
+                  schema:
+                      type: string
+                - name: page
+                  in: query
+                  schema:
+                      type: integer
+                      format: int64
+                - name: pageSize
+                  in: query
+                  schema:
+                      type: integer
+                      format: int64
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/JuxfeRankingResponse'
 components:
+    securitySchemes:
+        cookieAuth:
+            type: apiKey
+            in: cookie
+            name: juxfe_sid
+            description: 登录成功后下发的 HttpOnly 会话 Cookie（服务端 Redis Session，30 天绝对有效期 / 7 天滑动有效期）。
     schemas:
         api.agent.v1.summary.GetSummaryReply:
             type: object
@@ -1454,6 +1550,158 @@ components:
                     type: string
                 message:
                     type: string
+        JuxfeMeReply:
+            type: object
+            properties:
+                code:
+                    type: integer
+                    format: int64
+                message:
+                    type: string
+                data:
+                    $ref: '#/components/schemas/JuxfeMeData'
+        JuxfeMeData:
+            type: object
+            properties:
+                userId:
+                    type: integer
+                    format: int64
+                username:
+                    type: string
+                name:
+                    type: string
+                email:
+                    type: string
+                avatar:
+                    type: string
+                groupId:
+                    type: integer
+                    format: int64
+                roleId:
+                    type: integer
+                    format: int32
+                emailEnabled:
+                    type: boolean
+        JuxfeLogoutReply:
+            type: object
+            properties:
+                success:
+                    type: boolean
+                message:
+                    type: string
+        JuxfeUnbindReq:
+            type: object
+            required:
+                - userId
+                - platform
+            properties:
+                userId:
+                    type: integer
+                    format: int64
+                platform:
+                    type: string
+                    enum:
+                        - CodeForces
+                        - AtCoder
+                        - NowCoder
+                        - LuoGu
+                        - QOJ
+        JuxfeUnbindReply:
+            type: object
+            properties:
+                code:
+                    type: integer
+                    format: int32
+                message:
+                    type: string
+                userId:
+                    type: integer
+                    format: int64
+                platform:
+                    type: string
+                removed:
+                    type: boolean
+        JuxfeRankingResponse:
+            type: object
+            properties:
+                code:
+                    type: integer
+                    format: int64
+                message:
+                    type: string
+                data:
+                    $ref: '#/components/schemas/JuxfeRankingData'
+        JuxfeRankingData:
+            type: object
+            properties:
+                mode:
+                    type: string
+                    description: user 或 team
+                page:
+                    type: integer
+                    format: int64
+                pageSize:
+                    type: integer
+                    format: int64
+                total:
+                    type: integer
+                    format: int64
+                list:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/JuxfeRankingRow'
+        JuxfeRankingRow:
+            type: object
+            properties:
+                id:
+                    type: integer
+                    format: int64
+                userId:
+                    type: integer
+                    format: int64
+                username:
+                    type: string
+                name:
+                    type: string
+                avatar:
+                    type: string
+                groupId:
+                    type: integer
+                    format: int64
+                groupName:
+                    type: string
+                describe:
+                    type: string
+                acCount:
+                    type: integer
+                    format: int64
+                submitCount:
+                    type: integer
+                    format: int64
+                lastSubmitTime:
+                    type: integer
+                    format: int64
+                members:
+                    type: integer
+                    format: int64
+                period:
+                    type: object
+                    properties:
+                        submit:
+                            $ref: '#/components/schemas/JuxfeRankingCount'
+                        ac:
+                            $ref: '#/components/schemas/JuxfeRankingCount'
+        JuxfeRankingCount:
+            type: object
+            properties:
+                today: {type: integer, format: int64}
+                thisWeek: {type: integer, format: int64}
+                lastWeek: {type: integer, format: int64}
+                thisMonth: {type: integer, format: int64}
+                lastMonth: {type: integer, format: int64}
+                thisYear: {type: integer, format: int64}
+                lastYear: {type: integer, format: int64}
+                total: {type: integer, format: int64}
 tags:
     - name: Auth
       description: Auth 认证服务
