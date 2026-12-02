@@ -1,6 +1,6 @@
-# WUST Algo Tracker Deployment
+# JUXFE Algo Backend Deployment
 
-This repository contains the backend services and infrastructure deployment files for WUST Algo.
+This repository contains the backend services and infrastructure deployment files for JUXFE Algo.
 
 ## Server Layout
 
