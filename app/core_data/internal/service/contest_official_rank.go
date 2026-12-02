@@ -10,10 +10,26 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-kratos/kratos/v2/log"
+	"golang.org/x/sync/errgroup"
 )
+
+const (
+	// atCoderOfficialRankConcurrency AtCoder 用户 history 拉取并发度（API-06/07 限速）。
+	atCoderOfficialRankConcurrency = 4
+	// atCoderOfficialRankRequestTimeout 单个用户 history 请求超时。
+	atCoderOfficialRankRequestTimeout = 8 * time.Second
+)
+
+// atCoderOfficialRankTimeout 是一场比赛全部参赛者官方名次拉取的整体超时。
+// 变量而非常量：单测下调以覆盖超时分支。
+var atCoderOfficialRankTimeout = 10 * time.Second
+
+// fetchAtCoderRankFn 拉取单个 AtCoder 用户在指定比赛中的官方名次；单测可替换以免真实网络。
+var fetchAtCoderRankFn = fetchAtCoderOfficialRank
 
 var (
 	atCoderUserHistoryCache     = newTTLCache[[]atCoderUserHistoryItem](6 * time.Hour)
@@ -60,18 +76,7 @@ func (c ContestLogService) applyAtCoderOfficialRanks(ctx context.Context, contes
 		return
 	}
 
-	rankByUser := map[int64]int{}
-	client := &http.Client{Timeout: 8 * time.Second}
-	for _, userID := range userIDs {
-		username := usernameByUser[userID]
-		if username == "" {
-			continue
-		}
-		rank, ok := fetchAtCoderOfficialRank(client, contestID, username)
-		if ok {
-			rankByUser[userID] = rank
-		}
-	}
+	rankByUser := fetchAtCoderRanksConcurrently(ctx, contestID, usernameByUser)
 	if len(rankByUser) == 0 {
 		return
 	}
@@ -80,6 +85,46 @@ func (c ContestLogService) applyAtCoderOfficialRanks(ctx context.Context, contes
 			logs[i].Rank = rank
 		}
 	}
+}
+
+// fetchAtCoderRanksConcurrently 并发拉取参赛用户的 AtCoder 官方名次。
+//
+// AtCoder 只能按用户逐个请求 history/json，串行 N 个用户会把尾延迟放大到 8s*N（API-06/07）：
+//   - 并发度固定 4（SetLimit），在明显压低耗时同时不给 AtCoder 造成过大压力；
+//   - 整体 10s 超时（atCoderOfficialRankTimeout），超时通过 context 取消在途 HTTP 请求；
+//   - 单用户失败（网络错误 / 404 / 解析失败）只记录日志并跳过，不影响其他用户与整体响应。
+func fetchAtCoderRanksConcurrently(ctx context.Context, contestID string, usernameByUser map[int64]string) map[int64]int {
+	rankByUser := make(map[int64]int, len(usernameByUser))
+	if len(usernameByUser) == 0 {
+		return rankByUser
+	}
+
+	timeoutCtx, cancel := context.WithTimeout(ctx, atCoderOfficialRankTimeout)
+	defer cancel()
+	g, gctx := errgroup.WithContext(timeoutCtx)
+	g.SetLimit(atCoderOfficialRankConcurrency)
+	client := &http.Client{Timeout: atCoderOfficialRankRequestTimeout}
+
+	var mu sync.Mutex
+	for userID, username := range usernameByUser {
+		userID, username := userID, username
+		g.Go(func() error {
+			rank, ok := fetchAtCoderRankFn(gctx, client, contestID, username)
+			if !ok {
+				// 未参赛 / 请求失败都返回 false：请求错误已在 fetchAtCoderOfficialRank 内 Errorf 记录，
+				// 这里是"未取到名次"的常规跳过，用 Debug 避免每场比赛刷大量告警日志。
+				log.Debugf("AtCoder 未取到官方名次，跳过 user=%d contest=%s", userID, contestID)
+				return nil
+			}
+			mu.Lock()
+			rankByUser[userID] = rank
+			mu.Unlock()
+			return nil
+		})
+	}
+	// 所有任务恒返回 nil，因此 Wait 只在全部完成或整体超时后返回；超时由 gctx 取消在途请求。
+	_ = g.Wait()
+	return rankByUser
 }
 
 func (c ContestLogService) applyCodeforcesOfficialRanks(ctx context.Context, contestID string, logs []model.ContestLog) {
@@ -168,8 +213,8 @@ func normalizeCodeforcesHandle(handle string) string {
 	return strings.ToLower(strings.TrimSpace(handle))
 }
 
-func fetchAtCoderOfficialRank(client *http.Client, contestID string, username string) (int, bool) {
-	history, err := fetchAtCoderUserHistory(client, username)
+func fetchAtCoderOfficialRank(ctx context.Context, client *http.Client, contestID string, username string) (int, bool) {
+	history, err := fetchAtCoderUserHistory(ctx, client, username)
 	if err != nil {
 		log.Errorf("fetch atcoder user history failed user=%s: %v", username, err)
 		return 0, false
@@ -185,13 +230,13 @@ func fetchAtCoderOfficialRank(client *http.Client, contestID string, username st
 	return 0, false
 }
 
-func fetchAtCoderUserHistory(client *http.Client, username string) ([]atCoderUserHistoryItem, error) {
+func fetchAtCoderUserHistory(ctx context.Context, client *http.Client, username string) ([]atCoderUserHistoryItem, error) {
 	cacheKey := strings.ToLower(strings.TrimSpace(username))
 	if cached, ok := atCoderUserHistoryCache.Get(cacheKey); ok {
 		return cached, nil
 	}
 	u := "https://atcoder.jp/users/" + url.PathEscape(username) + "/history/json"
-	req, err := http.NewRequest(http.MethodGet, u, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return nil, err
 	}

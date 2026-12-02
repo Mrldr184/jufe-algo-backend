@@ -2,6 +2,7 @@ package service
 
 import (
 	"cwxu-algo/app/core_data/internal/data/model"
+	"strings"
 	"testing"
 	"time"
 )
@@ -115,5 +116,32 @@ func TestUnixOrZeroTreatsYearOneSentinelAsZero(t *testing.T) {
 	realTime := time.Date(2026, 6, 28, 20, 0, 0, 0, time.UTC)
 	if got := unixOrZero(realTime); got != realTime.Unix() {
 		t.Fatalf("unixOrZero(real time) = %d, want %d", got, realTime.Unix())
+	}
+}
+
+// TestLegacyContestWindowWhereRequiresEmptyContest 锁定时间窗回退条件：
+// 必须带 contest = ”，否则窗口内其它比赛的提交会被混进本场矩阵。
+func TestLegacyContestWindowWhereRequiresEmptyContest(t *testing.T) {
+	start := time.Date(2026, 6, 28, 20, 0, 0, 0, time.UTC)
+	end := start.Add(100 * time.Minute)
+	where, args := legacyContestWindowWhere("NowCoder", []int64{1, 2}, start, end)
+
+	if !strings.Contains(where, "contest = ''") {
+		t.Fatalf("回退条件缺少 contest = '': %q", where)
+	}
+	if strings.Contains(where, "contest <> ") || strings.Contains(where, "contest = ?") {
+		t.Fatalf("回退条件不应按具体比赛过滤: %q", where)
+	}
+	if len(args) != 4 {
+		t.Fatalf("args 数量 = %d, want 4: %#v", len(args), args)
+	}
+	if args[0] != "NowCoder" {
+		t.Fatalf("args[0] = %#v, want NowCoder", args[0])
+	}
+	if ids, ok := args[1].([]int64); !ok || len(ids) != 2 {
+		t.Fatalf("args[1] = %#v, want []int64{1,2}", args[1])
+	}
+	if args[2] != start || args[3] != end {
+		t.Fatalf("时间窗参数 = %#v %#v, want %v %v", args[2], args[3], start, end)
 	}
 }

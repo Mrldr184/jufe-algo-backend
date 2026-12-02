@@ -691,45 +691,34 @@ func (uc *SpiderUseCase) markPlatformFailed(userId int64, plat model.Platform, e
 		"consecutive_failure": gorm.Expr("spider_sync_statuses.consecutive_failure + 1"),
 	})
 }
-func (uc *SpiderUseCase) invalidateCache(userId int64) {
-	ctx := context.Background()
-	rdb := uc.data.RDB
 
-	// log.Infof("清理缓存")
-
-	// 1. 精确 key，直接删
-	_ = rdb.Del(
-		ctx,
+// spiderCacheKeys 返回抓取完成后必须精准失效的 Redis key（按用户 + 全站聚合视图）。
+//
+// 3 批（DATA-12/SPIDER-10）起不再执行任何 SCAN：
+//   - 提交记录 / 比赛记录的 ZSet + detail 明细缓存已随 SpiderDal 下线，不存在需要按前缀清理的脏 key；
+//   - heatmap 等聚合缓存 TTL 只有 1 分钟（statisticCacheTTL），有限时间自愈即可，
+//     没必要为每次抓取做 O(keyspace) 的全库 SCAN（Redis 单线程，SCAN 会阻塞线上请求）。
+func spiderCacheKeys(userId int64) []string {
+	return []string{
+		// 提交列表（全站列表 -1 也依赖用户数据）
 		fmt.Sprintf("core:submit_log:user:%d", userId),
 		"core:submit_log:user:-1",
+		// LastSubmitTime 接口的精准失效（含全站视图 -1，补齐 API-05 的遗漏）
 		fmt.Sprintf("user:%d:lastSubmitTime", userId),
-		fmt.Sprintf("statistic:period:%d", userId), // 用户统计缓存
-		fmt.Sprintf("statistic:period:-1"),         // 全局统计缓存
+		"user:-1:lastSubmitTime",
+		// 周期统计（用户 + 全站）
+		fmt.Sprintf("statistic:period:%d", userId),
+		"statistic:period:-1",
 		fmt.Sprintf("statistic:platform-period:%d", userId),
 		"statistic:platform-period:-1",
-		// Contest log 精确 key
+		// 3 批前的比赛 ZSet 缓存 key（SetContestCache 已删除；旧 key 无 TTL，需随抓取顺带清理，防内存泄漏）
 		fmt.Sprintf("core:contest_log:user:%d", userId),
-	).Err()
-
-	// 2. 模糊前缀，必须 SCAN
-	patterns := []string{
-		"core:submit_log:detail:*",
-		fmt.Sprintf("statistic:heatmap:%d:*:*:*", userId),
-		"statistic:heatmap:0:*:*:*",
-		// Contest log 相关的模糊 key
-		fmt.Sprintf("core:contest_log:user:%d:*", userId),
-		"core:contest_log:detail:*",
 	}
+}
 
-	for _, pattern := range patterns {
-		iter := rdb.Scan(ctx, 0, pattern, 200).Iterator()
-		for iter.Next(ctx) {
-			key := iter.Val()
-			// 用 UNLINK，异步删除，不阻塞
-			_ = rdb.Unlink(ctx, key).Err()
-		}
-		if err := iter.Err(); err != nil {
-			log.Errorf("scan pattern %s failed: %v", pattern, err)
-		}
+func (uc *SpiderUseCase) invalidateCache(userId int64) {
+	ctx := context.Background()
+	if err := uc.data.RDB.Del(ctx, spiderCacheKeys(userId)...).Err(); err != nil {
+		log.Errorf("Spider: 清理用户 %d 缓存失败: %v", userId, err)
 	}
 }

@@ -7,9 +7,10 @@ source "${script_dir}/lib.sh"
 
 load_env
 
+# 3 批：备份保留收紧为最近 5 份 / 7 天（backup-db.sh 里再按上限收敛旧 .env 的 14/30）。
 DB_BACKUP_DIR="${DB_BACKUP_DIR:-${APP_ROOT}/backups/database}"
-DB_BACKUP_RETENTION_DAYS="${DB_BACKUP_RETENTION_DAYS:-14}"
-DB_BACKUP_KEEP_RECENT="${DB_BACKUP_KEEP_RECENT:-30}"
+DB_BACKUP_RETENTION_DAYS="${DB_BACKUP_RETENTION_DAYS:-7}"
+DB_BACKUP_KEEP_RECENT="${DB_BACKUP_KEEP_RECENT:-5}"
 DB_BACKUP_TIMER_ON_CALENDAR="${DB_BACKUP_TIMER_ON_CALENDAR:-daily}"
 export DB_BACKUP_DIR DB_BACKUP_RETENTION_DAYS DB_BACKUP_KEEP_RECENT DB_BACKUP_TIMER_ON_CALENDAR
 
@@ -45,10 +46,24 @@ if docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx 'wust-algo-rabbitmq
   docker rm -f wust-algo-rabbitmq >/dev/null
 fi
 
-echo "Waiting for PostgreSQL..."
-until PGPASSWORD="${POSTGRES_PASSWORD}" psql -h "${POSTGRES_HOST}" -p "${POSTGRES_PORT}" -U "${POSTGRES_USER}" -d postgres -c "select 1" >/dev/null 2>&1; do
+# 3 批（OPS-03）：等待 PostgreSQL 就绪必须有上限，否则 PG 起不来时部署脚本永远挂住。
+# 默认 60s；PG_WAIT_TIMEOUT 仅供本地/测试覆盖，生产无需设置。
+PG_WAIT_TIMEOUT="${PG_WAIT_TIMEOUT:-60}"
+echo "Waiting up to ${PG_WAIT_TIMEOUT}s for PostgreSQL..."
+pg_ready=0
+pg_deadline=$((SECONDS + PG_WAIT_TIMEOUT))
+while (( SECONDS < pg_deadline )); do
+  if PGPASSWORD="${POSTGRES_PASSWORD}" psql -h "${POSTGRES_HOST}" -p "${POSTGRES_PORT}" -U "${POSTGRES_USER}" -d postgres -c "select 1" >/dev/null 2>&1; then
+    pg_ready=1
+    break
+  fi
   sleep 2
 done
+if (( pg_ready != 1 )); then
+  echo "ERROR: PostgreSQL is not ready after ${PG_WAIT_TIMEOUT}s (${POSTGRES_HOST}:${POSTGRES_PORT})" >&2
+  docker logs --tail 40 wust-algo-postgres 2>&1 | sed 's/^/  pg| /' || true
+  exit 1
+fi
 
 # 单库 algo（POSTGRES_DB 缺省 algo）。旧库 algo_user / algo_core_data 保留不动：
 # 业务表为空，回滚 pre-1a 时旧服务仍指向它们。
@@ -70,9 +85,13 @@ echo "Installing systemd units..."
 sudo_write_template "${deploy_dir}/systemd/juxfe-algo.service.tpl" /etc/systemd/system/juxfe-algo.service
 sudo_write_template "${deploy_dir}/systemd/wust-db-backup.service.tpl" /etc/systemd/system/wust-db-backup.service
 sudo_write_template "${deploy_dir}/systemd/wust-db-backup.timer.tpl" /etc/systemd/system/wust-db-backup.timer
+# 3 批：Redis 水位/服务健康巡检 timer（status.sh --cron，每 10 分钟；发现问题写 journal）。
+sudo_write_template "${deploy_dir}/systemd/juxfe-algo-healthcheck.service.tpl" /etc/systemd/system/juxfe-algo-healthcheck.service
+sudo_write_template "${deploy_dir}/systemd/juxfe-algo-healthcheck.timer.tpl" /etc/systemd/system/juxfe-algo-healthcheck.timer
 
 run_sudo systemctl daemon-reload
 run_sudo systemctl enable --now wust-db-backup.timer
+run_sudo systemctl enable --now juxfe-algo-healthcheck.timer
 
 # 端口切换顺序（重要）：旧 wust-user 与新单体同用 127.0.0.1:8000，
 # 必须先停旧再起新。只 disable 不删除：旧 unit 与旧二进制保留一个版本周期。

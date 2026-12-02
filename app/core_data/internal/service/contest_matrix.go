@@ -175,8 +175,11 @@ func (c ContestLogService) loadContestSubmissions(ctx context.Context, platform 
 
 	// Some legacy NowCoder submissions do not carry contest_id. Fall back to the
 	// official contest window so those contests can still render a usable matrix.
+	// 只回退"没有 contest_id"的历史提交（contest = ''）：否则同一时间窗内用户参加的
+	// 其它比赛提交也会被扫进来，污染逐题矩阵与罚时统计。
+	where, args := legacyContestWindowWhere(canonicalPlatform, userIDs, start, end)
 	err := c.db.WithContext(ctx).
-		Where("platform = ? AND user_id IN ? AND time >= ? AND time < ?", canonicalPlatform, userIDs, start, end).
+		Where(where, args...).
 		Order("time ASC").
 		Find(&submissions).Error
 	if err != nil {
@@ -184,6 +187,14 @@ func (c ContestLogService) loadContestSubmissions(ctx context.Context, platform 
 		return nil
 	}
 	return submissions
+}
+
+// legacyContestWindowWhere 返回"缺 contest_id 的历史提交"时间窗回退条件。
+// submit_logs.contest 为 NOT NULL DEFAULT ”，因此用 contest = ” 精确限定回退集合；
+// 该条件可命中 idx_submit_logs_user_time (user_id, time DESC)，不会退化为全表扫描。
+func legacyContestWindowWhere(platform string, userIDs []int64, start time.Time, end time.Time) (string, []interface{}) {
+	return "platform = ? AND user_id IN ? AND contest = '' AND time >= ? AND time < ?",
+		[]interface{}{platform, userIDs, start, end}
 }
 
 type atCoderMatrixMeta struct {
