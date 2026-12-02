@@ -160,3 +160,18 @@ bash deploy/scripts/preflight.sh                    # 发布前环境自检
 - 缓存或登录随机失败：检查 Redis 是否 noeviction 且内存水位低于 80%（`status.sh` 会告警）。
 - 抓取任务堆积：查看 `status.sh` 的 asynq 队列计数与 `journalctl -u juxfe-algo` 中的抓取日志。
 - 发布失败：脚本已自动回滚；按输出的备份路径人工核对，仍异常时 `systemctl restart juxfe-algo` 并检查 `nginx -t`。
+
+## 8. 已知风险与建议（未完全闭环）
+
+以下两项是终验收审计（docs/04 的 OPS-04 / OPS-05）确认仍未闭环的风险，**当前按风险接受处理，不代表已解决**：
+
+- **服务账号权限过大（OPS-05）**：部署账号 acm_tracker 仍在 sudo 与 docker 组中。
+  docker 组等价于宿主机 root，因此该账号一旦泄露即等同 root 失守。当前为单管理员自维服务器，
+  接受该风险以换取部署便利；**更换服务器 / 增加协作者 / 开放注册前**应按最小权限收紧：
+  - 把服务账号移出 docker 组，容器操作改用受限 helper（或由 root 执行 compose 相关单元）；
+  - 用 /etc/sudoers.d/ 白名单替换全量 sudo（仅保留 nginx -t、systemctl、部署脚本所需命令）；
+  - 部署目录与备份目录按最小可写范围授权，不要整盘 chown。
+- **备份未异地（OPS-04）**：数据库备份默认写入 DB_BACKUP_DIR（缺省 /opt/wust-algo/backups/database），
+  与生产数据同盘；OS/磁盘故障会同时丢生产与备份。OSS_BUCKET 上传只是可选钩子且当前未配置。
+  建议后续接入**同地域对象存储**（开启版本化 + 生命周期），并给 status.sh 增加"最近一次备份时间/大小"检查；
+  在完成异地备份前，应把该风险视为灾备缺口。

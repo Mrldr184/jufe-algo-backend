@@ -24,7 +24,7 @@ Redis 7（统计缓存 + `scs` 服务端 Cookie Session + `hibiken/asynq` 任务
 ```text
 cmd/server/                  # 唯一入口：装配 DB/Redis、执行迁移、构造模块、HTTP 中间件、后台 Worker
 migrations/                  # goose/v3 版本化 SQL 迁移（embed.go 内嵌进二进制）
-api/                         # Protobuf 定义的 HTTP 契约（openapi.yaml 由此生成 + 少量手写路由）
+api/                         # Protobuf 定义的 HTTP 契约（openapi.yaml 覆盖 proto 生成 + 手写扩展全部路由）
 app/
 ├── common/                  # 配置、DB/Redis、迁移执行、asynq 事件、鉴权/会话、跨模块契约
 │   └── contracts/           # 模块间接口契约与 boundary_test.go（CI 强制模块边界）
@@ -146,6 +146,6 @@ CI 单次运行约 3-5 分钟，不要用它当调试器。
 | `CLAUDE.md` | Claude Code | 仅指针，指向本文 |
 | `README.md` | 人类 | 项目定位、架构概览、快速开始、环境变量、SPDX 许可 |
 | `deploy/QUICKSTART.md` | 人类 | 完整部署、HTTPS + Cookie 巡检、备份恢复、故障排查 |
-| `openapi.yaml` | 人类 + 前端 | HTTP API 契约（Cookie Session 鉴权，含手写路由） |
+| `openapi.yaml` | 人类 + 前端 | HTTP API 契约（覆盖全部注册路由，Cookie Session 鉴权） |
 | `DEPLOYMENT.md` | 人类 | 部署速览（详细步骤以 QUICKSTART 为准） |
 | `CHANGELOG.md` | 人类 | 版本变更记录 |
