@@ -3,6 +3,9 @@ package service
 import "testing"
 
 func TestValidateRegisterInviteCode(t *testing.T) {
+	// 用测试专用值，避免和站点默认邀请码耦合
+	const testCode = "TEST-CODE"
+
 	tests := []struct {
 		name     string
 		input    string
@@ -10,10 +13,10 @@ func TestValidateRegisterInviteCode(t *testing.T) {
 		wantOK   bool
 		wantMsg  string
 	}{
-		{name: "empty", input: " ", expected: "wustacm666", wantOK: false, wantMsg: "请输入邀请码"},
-		{name: "wrong", input: "abc", expected: "wustacm666", wantOK: false, wantMsg: "邀请码错误"},
-		{name: "trimmed", input: " wustacm666 ", expected: "wustacm666", wantOK: true},
-		{name: "fallback default", input: "wustacm666", expected: " ", wantOK: true},
+		{name: "empty", input: " ", expected: testCode, wantOK: false, wantMsg: "请输入邀请码"},
+		{name: "wrong", input: "abc", expected: testCode, wantOK: false, wantMsg: "邀请码错误"},
+		{name: "trimmed", input: " TEST-CODE ", expected: testCode, wantOK: true},
+		{name: "fallback default", input: defaultRegisterInviteCode, expected: " ", wantOK: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
