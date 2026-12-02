@@ -2,7 +2,6 @@ package service
 
 import (
 	"context"
-	"cwxu-algo/app/common/utils/auth"
 	"cwxu-algo/app/core_data/internal/data/model"
 	"encoding/json"
 	stderrors "errors"
@@ -339,6 +338,14 @@ func (s *StatisticService) PlatformDetail(ctx context.Context, userId int64, pla
 	if userId <= 0 {
 		return nil, errors.BadRequest("参数错误", "userId不能为空")
 	}
+	// SEC-12：平台明细涉及用户提交记录，必须校验本人或教练/管理员。
+	sess, err := requireSession(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !sess.CanOperateUser(userId) {
+		return nil, errors.Forbidden("权限错误", "无权查看该用户平台统计明细")
+	}
 	platform = strings.TrimSpace(platform)
 	if platform == "" {
 		return nil, errors.BadRequest("参数错误", "platform不能为空")
@@ -366,7 +373,7 @@ func (s *StatisticService) PlatformDetail(ctx context.Context, userId int64, pla
 		WHERE user_id = ? AND platform = ?
 	`, statisticAcSQL, problemDistinctExpr(), statisticAcSQL, problemDistinctExpr(), problemDistinctExpr())
 	if err := s.data.DB.Raw(summarySQL, userId, platform).Scan(&summary).Error; err != nil {
-		return nil, err
+		return nil, internalError("查询失败", "StatisticService.PlatformDetail.summary", err)
 	}
 
 	resp := &StatisticPlatformDetail{
@@ -384,11 +391,11 @@ func (s *StatisticService) PlatformDetail(ctx context.Context, userId int64, pla
 	if mode == "submit" {
 		query := s.data.DB.Model(&model.SubmitLog{}).Where("user_id = ? AND platform = ?", userId, platform)
 		if err := query.Count(&resp.Total).Error; err != nil {
-			return nil, err
+			return nil, internalError("查询失败", "StatisticService.PlatformDetail.count", err)
 		}
 		var rows []model.SubmitLog
 		if err := query.Order("time DESC").Offset(int((page - 1) * pageSize)).Limit(int(pageSize)).Find(&rows).Error; err != nil {
-			return nil, err
+			return nil, internalError("查询失败", "StatisticService.PlatformDetail.records", err)
 		}
 		resp.Records = make([]StatisticDetailRecord, 0, len(rows))
 		for _, row := range rows {
@@ -416,7 +423,7 @@ func (s *StatisticService) PlatformDetail(ctx context.Context, userId int64, pla
 		GROUP BY problem_key
 	) t`, problemDistinctExpr(), statisticAcSQL)
 	if err := s.data.DB.Raw(countSQL, userId, platform).Scan(&resp.Total).Error; err != nil {
-		return nil, err
+		return nil, internalError("查询失败", "StatisticService.PlatformDetail.ac_count", err)
 	}
 	type problemRow struct {
 		ProblemKey      string
@@ -452,7 +459,7 @@ func (s *StatisticService) PlatformDetail(ctx context.Context, userId int64, pla
 		ORDER BY ac.first_ac_at DESC
 	`, problemDistinctExpr(), statisticAcSQL, problemDistinctExprWithAlias("sl"))
 	if err := s.data.DB.Raw(detailSQL, userId, platform, (page-1)*pageSize, pageSize, userId, platform).Scan(&rows).Error; err != nil {
-		return nil, err
+		return nil, internalError("查询失败", "StatisticService.PlatformDetail.problems", err)
 	}
 	resp.Problems = make([]StatisticProblemRecord, 0, len(rows))
 	for _, row := range rows {
@@ -476,16 +483,20 @@ func (s *StatisticService) SpiderAudit(ctx context.Context, userId int64) (*Spid
 	if userId <= 0 {
 		return nil, errors.BadRequest("参数错误", "userId不能为空")
 	}
-	if !canViewUserDetail(ctx, userId) {
+	sess, err := requireSession(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !sess.CanOperateUser(userId) {
 		return nil, errors.Forbidden("权限错误", "无权查看该用户抓取审计")
 	}
 	var platforms []model.Platform
 	if err := s.data.DB.Where("user_id = ?", userId).Find(&platforms).Error; err != nil {
-		return nil, err
+		return nil, internalError("查询失败", "StatisticService.SpiderAudit.platforms", err)
 	}
 	var statuses []model.SpiderSyncStatus
 	if err := s.data.DB.Where("user_id = ?", userId).Find(&statuses).Error; err != nil {
-		return nil, err
+		return nil, internalError("查询失败", "StatisticService.SpiderAudit.statuses", err)
 	}
 	statusByPlatform := make(map[string]model.SpiderSyncStatus, len(statuses))
 	for _, item := range statuses {
@@ -569,7 +580,11 @@ func (s *StatisticService) CacheStatus(ctx context.Context, userId int64) (*Cach
 	if userId <= 0 {
 		userId = -1
 	}
-	if !isCoachOrAdmin(ctx) {
+	sess, err := requireSession(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !sess.IsCoachOrAdmin() {
 		return nil, errors.Forbidden("权限错误", "无权查看缓存状态")
 	}
 	keys := statisticCacheKeys(userId)
@@ -611,8 +626,11 @@ func (s *StatisticService) ClearCache(ctx context.Context, userId int64) (*Cache
 	if userId <= 0 {
 		userId = -1
 	}
-	current := auth.GetCurrentUser(ctx)
-	if current == nil || !canManageCoreOps(current.RoleID) {
+	sess, err := requireSession(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !sess.IsCoachOrAdmin() {
 		return nil, errors.Forbidden("权限错误", "无权清理统计缓存")
 	}
 	deleted := int64(0)
@@ -660,8 +678,11 @@ func operationDetailJSON(detail string) json.RawMessage {
 }
 
 func (s *StatisticService) OperationLogs(ctx context.Context, page int64, pageSize int64, action string) (*OperationLogResponse, error) {
-	current := auth.GetCurrentUser(ctx)
-	if current == nil || !canManageCoreOps(current.RoleID) {
+	sess, err := requireSession(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !sess.IsCoachOrAdmin() {
 		return nil, errors.Forbidden("权限错误", "无权查看操作日志")
 	}
 	if page <= 0 {
@@ -677,11 +698,11 @@ func (s *StatisticService) OperationLogs(ctx context.Context, page int64, pageSi
 	}
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
-		return nil, err
+		return nil, internalError("查询失败", "StatisticService.OperationLogs.count", err)
 	}
 	var rows []model.OperationLog
 	if err := query.Order("created_at DESC").Offset(int((page - 1) * pageSize)).Limit(int(pageSize)).Find(&rows).Error; err != nil {
-		return nil, err
+		return nil, internalError("查询失败", "StatisticService.OperationLogs.rows", err)
 	}
 	items := make([]OperationLogItem, 0, len(rows))
 	for _, row := range rows {
@@ -782,7 +803,7 @@ func (s *StatisticService) achievementUserMetrics() (map[int64]*achievementUserM
 		FROM submit_logs
 		GROUP BY user_id
 	`).Scan(&rows).Error; err != nil {
-		return nil, err
+		return nil, internalError("查询失败", "StatisticService.achievementUserMetrics.total", err)
 	}
 	metrics := make(map[int64]*achievementUserMetric, len(rows))
 	for _, row := range rows {
@@ -807,7 +828,7 @@ func (s *StatisticService) achievementUserMetrics() (map[int64]*achievementUserM
 		WHERE verdict = 'WA'
 		GROUP BY user_id, DATE(time)
 	`).Scan(&dailyWaRows).Error; err != nil {
-		return nil, err
+		return nil, internalError("查询失败", "StatisticService.achievementUserMetrics.daily_wa", err)
 	}
 	for _, row := range dailyWaRows {
 		if metric := metrics[row.UserID]; metric != nil && row.Count > metric.MaxDailyWa {
@@ -826,7 +847,7 @@ func (s *StatisticService) achievementUserMetrics() (map[int64]*achievementUserM
 		FROM submit_logs
 		GROUP BY user_id, EXTRACT(HOUR FROM time)::int
 	`).Scan(&hourRows).Error; err != nil {
-		return nil, err
+		return nil, internalError("查询失败", "StatisticService.achievementUserMetrics.hourly", err)
 	}
 	hourTotals := map[int64]float64{}
 	for _, row := range hourRows {
@@ -846,7 +867,7 @@ func (s *StatisticService) achievementUserMetrics() (map[int64]*achievementUserM
 func (s *StatisticService) buildAchievementGlobalSnapshot() (*AchievementGlobalSnapshot, error) {
 	var snapshots []model.FeatureSnapshot
 	if err := s.data.DB.Where("kind = ? AND user_id > 0", "achievement").Find(&snapshots).Error; err != nil {
-		return nil, err
+		return nil, internalError("查询失败", "StatisticService.buildAchievementGlobalSnapshot.snapshots", err)
 	}
 	counts := map[string]int64{}
 	total := int64(0)
@@ -919,7 +940,7 @@ func (s *StatisticService) buildAchievementGlobalSnapshot() (*AchievementGlobalS
 		FROM submit_logs
 		WHERE ` + statisticAcSQL + `
 	`).Scan(&minuteRows).Error; err != nil {
-		return nil, err
+		return nil, internalError("查询失败", "StatisticService.buildAchievementGlobalSnapshot.minutes", err)
 	}
 	minuteOwners := map[string]map[int64]struct{}{}
 	for _, row := range minuteRows {
@@ -996,7 +1017,7 @@ func (s *StatisticService) GetAchievementGlobalSnapshot(ctx context.Context) (*A
 		}
 	}
 	if err != nil && !stderrors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, err
+		return nil, internalError("查询失败", "StatisticService.GetAchievementGlobalSnapshot.load", err)
 	}
 	payload, err := s.buildAchievementGlobalSnapshot()
 	if err != nil {
@@ -1004,7 +1025,7 @@ func (s *StatisticService) GetAchievementGlobalSnapshot(ctx context.Context) (*A
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
-		return nil, err
+		return nil, internalError("生成快照失败", "StatisticService.GetAchievementGlobalSnapshot.marshal", err)
 	}
 	now := time.Now()
 	record := model.FeatureSnapshot{UserID: -1, Kind: "achievement_global"}
@@ -1013,7 +1034,7 @@ func (s *StatisticService) GetAchievementGlobalSnapshot(ctx context.Context) (*A
 		Payload:     string(raw),
 		GeneratedAt: now,
 	}).FirstOrCreate(&record).Error; err != nil {
-		return nil, err
+		return nil, internalError("保存快照失败", "StatisticService.GetAchievementGlobalSnapshot.save", err)
 	}
 	payload.GeneratedAt = now.Unix()
 	return payload, nil
@@ -1038,8 +1059,11 @@ func (s *StatisticService) GetFeatureSnapshot(ctx context.Context, userId int64,
 	if err != nil {
 		return nil, err
 	}
-	current := auth.GetCurrentUser(ctx)
-	if current == nil || !canOperateUserDetail(int64(current.UserID), current.RoleID, userId) {
+	sess, err := requireSession(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !sess.CanOperateUser(userId) {
 		return nil, errors.Forbidden("权限错误", "无权查看该用户快照")
 	}
 	var snapshot model.FeatureSnapshot
@@ -1056,7 +1080,7 @@ func (s *StatisticService) GetFeatureSnapshot(ctx context.Context, userId int64,
 		}, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, internalError("查询失败", "StatisticService.GetFeatureSnapshot.load", err)
 	}
 	stale := sourceHash != "" && snapshot.SourceHash != sourceHash
 	payload := json.RawMessage(snapshot.Payload)
@@ -1085,8 +1109,11 @@ func (s *StatisticService) SaveFeatureSnapshot(ctx context.Context, req SaveFeat
 	if err != nil {
 		return nil, err
 	}
-	current := auth.GetCurrentUser(ctx)
-	if current == nil || !canOperateUserDetail(int64(current.UserID), current.RoleID, req.UserID) {
+	sess, err := requireSession(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !sess.CanOperateUser(req.UserID) {
 		return nil, errors.Forbidden("权限错误", "无权保存该用户快照")
 	}
 	payload := strings.TrimSpace(string(req.Payload))
@@ -1103,7 +1130,7 @@ func (s *StatisticService) SaveFeatureSnapshot(ctx context.Context, req SaveFeat
 		Payload:     payload,
 		GeneratedAt: now,
 	}).FirstOrCreate(&snapshot).Error; err != nil {
-		return nil, err
+		return nil, internalError("保存快照失败", "StatisticService.SaveFeatureSnapshot", err)
 	}
 	recordCoreOperation(ctx, s.data.DB, "snapshot.save", "user", req.UserID, map[string]any{
 		"kind":       normalizedKind,

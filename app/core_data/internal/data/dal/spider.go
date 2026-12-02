@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/go-kratos/kratos/v2/log"
 	"github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
 )
@@ -98,7 +97,6 @@ func (s *SpiderDal) GetByUserId(ctx context.Context, userId int64, lastTimeUnix 
 
 		sbLog = append(sbLog, l)
 	}
-	log.Info(sbLog)
 	return sbLog, nil
 }
 

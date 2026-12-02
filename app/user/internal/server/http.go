@@ -2,12 +2,14 @@ package server
 
 import (
 	"context"
+	"sync/atomic"
+
 	"cwxu-algo/api/user/v1/auth"
 	"cwxu-algo/api/user/v1/group"
 	"cwxu-algo/api/user/v1/profile"
 	"cwxu-algo/api/user/v1/role"
+	authutil "cwxu-algo/app/common/utils/auth"
 	"cwxu-algo/app/user/internal/service"
-	"sync/atomic"
 
 	"github.com/go-kratos/kratos/v2/transport/http"
 )
@@ -31,7 +33,7 @@ func BindServices(services Services) {
 }
 
 // RegisterHTTP 把 user 模块全部 /v1/user/* 路由注册到单体唯一 HTTP Server。
-// recovery 与 JWT 中间件由 cmd/server 统一挂载（白名单见 app/user/module.go HTTPMiddleware），
+// recovery 与 Session 鉴权中间件由 cmd/server 统一挂载（白名单见 cmd/server/app.go），
 // 因此本函数只负责路由，不重复创建 Server，也不改变任何既有路径。
 func RegisterHTTP(s *http.Server) {
 	services := boundServices.Load()
@@ -39,6 +41,7 @@ func RegisterHTTP(s *http.Server) {
 		panic("user: 调用 server.RegisterHTTP 之前必须先 server.BindServices(server.Services{...})")
 	}
 	auth.RegisterAuthHTTPServer(s, services.Auth)
+	registerAuthExtraHTTPServer(s, services.Auth)
 	profile.RegisterProfileHTTPServer(s, services.Profile)
 	group.RegisterGroupHTTPServer(s, services.Group)
 	role.RegisterRoleHTTPServer(s, services.Role)
@@ -46,6 +49,35 @@ func RegisterHTTP(s *http.Server) {
 	registerSystemHTTPServer(s, services.Auth)
 	registerTeamHTTPServer(s, services.Group)
 	registerMessageHTTPServer(s, services.Message)
+}
+
+// registerAuthExtraHTTPServer 注册 1B 新增的登录态路由（proto 未变，不重新生成代码）：
+//   - GET  /v1/user/auth/me      返回当前登录用户资料（未登录 401）
+//   - POST /v1/user/auth/logout  销毁服务端会话（幂等，匿名可调用）
+func registerAuthExtraHTTPServer(s *http.Server, srv *service.AuthService) {
+	r := s.Route("/")
+	r.GET("/v1/user/auth/me", func(ctx http.Context) error {
+		http.SetOperation(ctx, authutil.OperationMe)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.Me(ctx)
+		})
+		out, err := h(ctx, nil)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
+	r.POST("/v1/user/auth/logout", func(ctx http.Context) error {
+		http.SetOperation(ctx, authutil.OperationLogout)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.Logout(ctx)
+		})
+		out, err := h(ctx, nil)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
 }
 
 const (

@@ -4,7 +4,6 @@ import (
 	"context"
 	"cwxu-algo/api/user/v1/group"
 	"cwxu-algo/app/common/contracts"
-	"cwxu-algo/app/common/permission"
 	"cwxu-algo/app/common/utils/auth"
 	"cwxu-algo/app/user/internal/biz"
 	"cwxu-algo/app/user/internal/data/dal"
@@ -15,6 +14,21 @@ import (
 	"github.com/go-kratos/kratos/v2/log"
 )
 
+// maxGroupListSize 分组列表单页上限（API-05）。
+const maxGroupListSize = 100
+
+// normalizeGroupListSize 把分组列表单页大小收敛到 [1, maxGroupListSize]；
+// 非正数回落到默认 10，超限按上限截断。
+func normalizeGroupListSize(size int64) int64 {
+	if size < 1 {
+		return 10
+	}
+	if size > maxGroupListSize {
+		return maxGroupListSize
+	}
+	return size
+}
+
 type GroupService struct {
 	group.UnimplementedGroupServer
 	// coreBridge 由 core_data 模块注入，进程内直调，替代旧的 coreDataRPC。
@@ -23,8 +37,29 @@ type GroupService struct {
 	groupDal     *dal.GroupDal
 }
 
+// requireSession 从请求上下文取当前登录会话。
+// 全局 SessionAuthMiddleware 已强制登录，这里兜底处理上下文缺失（直接调用 service 的单测等）。
+func requireSession(ctx context.Context) (*auth.Session, error) {
+	sess, err := auth.FromContext(ctx)
+	if err != nil || sess == nil {
+		return nil, errors.Unauthorized("未登录", "请先登录")
+	}
+	return sess, nil
+}
+
+// internalError 只把通用中文提示返回给前端，DB/内部原始错误仅写入内部日志（SEC-17）。
+func internalError(reason, operation string, cause error) error {
+	log.Errorf("%s failed: %v", operation, cause)
+	return errors.InternalServer(reason, "服务器内部错误，请稍后重试")
+}
+
 func (g *GroupService) Create(ctx context.Context, request *group.CreateRequest) (*group.CreateReply, error) {
-	if !auth.VerifyMinRole(ctx, permission.RoleAdmin) {
+	sess, err := requireSession(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// 分组管理归教练/管理员（强类型能力方法，禁止风马牛不相及的数字比较）。
+	if !sess.CanManageGroup() {
 		return nil, errors.Forbidden("权限不足", "需要教练或管理员权限操作")
 	}
 	if request.Name == "" {
@@ -32,7 +67,7 @@ func (g *GroupService) Create(ctx context.Context, request *group.CreateRequest)
 	}
 	id, err := g.groupUseCase.Create(ctx, request.Name, request.Describe)
 	if err != nil {
-		return nil, errors.InternalServer("创建失败", err.Error())
+		return nil, internalError("创建失败", "GroupService.Create", err)
 	}
 	recordUserOperation(ctx, g.groupDal, "group.create", "group", id, map[string]any{
 		"name": request.Name,
@@ -44,15 +79,19 @@ func (g *GroupService) Create(ctx context.Context, request *group.CreateRequest)
 }
 
 func (g *GroupService) Delete(ctx context.Context, request *group.DeleteRequest) (*group.DeleteReply, error) {
-	if !auth.VerifyMinRole(ctx, permission.RoleAdmin) {
+	sess, err := requireSession(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !sess.CanManageGroup() {
 		return nil, errors.Forbidden("权限不足", "需要教练或管理员权限操作")
 	}
 	if request.Id == 0 {
 		return nil, errors.BadRequest("参数错误", "组ID不能为空")
 	}
-	err := g.groupUseCase.Delete(ctx, request.Id)
+	err = g.groupUseCase.Delete(ctx, request.Id)
 	if err != nil {
-		return nil, errors.InternalServer("删除失败", err.Error())
+		return nil, internalError("删除失败", "GroupService.Delete", err)
 	}
 	recordUserOperation(ctx, g.groupDal, "group.delete", "group", request.Id, nil)
 	return &group.DeleteReply{Success: true}, nil
@@ -61,7 +100,7 @@ func (g *GroupService) Delete(ctx context.Context, request *group.DeleteRequest)
 func (g *GroupService) Get(ctx context.Context, request *group.GetRequest) (*group.GetReply, error) {
 	groupModel, users, err := g.groupUseCase.GetWithUsers(ctx, request.Id)
 	if err != nil {
-		return nil, errors.InternalServer("查询失败", err.Error())
+		return nil, internalError("查询失败", "GroupService.Get", err)
 	}
 
 	name := ""
@@ -86,7 +125,7 @@ func (g *GroupService) Get(ctx context.Context, request *group.GetRequest) (*gro
 		if g.coreBridge != nil {
 			timeMap, err = g.coreBridge.GetLastSubmitTimes(ctx, userIds)
 			if err != nil {
-				log.Info(err.Error())
+				log.Errorf("GroupService.Get: get last submit times failed: %v", err)
 			}
 		}
 		for _, u := range users {
@@ -113,13 +152,11 @@ func (g *GroupService) List(ctx context.Context, request *group.ListRequest) (*g
 	if page < 1 {
 		page = 1
 	}
-	size := request.Size
-	if size < 1 {
-		size = 10
-	}
+	// API-05：分组列表 size 上限 100，超限按 100 处理，避免一次拉全表。
+	size := normalizeGroupListSize(request.Size)
 	list, total, err := g.groupUseCase.List(ctx, page, size)
 	if err != nil {
-		return nil, errors.InternalServer("查询失败", err.Error())
+		return nil, internalError("查询失败", "GroupService.List", err)
 	}
 	reply := &group.ListReply{List: make([]*group.GetReply, 0), Total: total}
 	for _, g := range list {
@@ -152,7 +189,11 @@ func groupUsers(users []dalModel.User) []*group.User {
 }
 
 func (g *GroupService) Update(ctx context.Context, request *group.UpdateRequest) (*group.UpdateReply, error) {
-	if !auth.VerifyMinRole(ctx, permission.RoleAdmin) {
+	sess, err := requireSession(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !sess.CanManageGroup() {
 		return nil, errors.Forbidden("权限不足", "需要教练或管理员权限操作")
 	}
 	if request.Id == 0 {
@@ -161,9 +202,9 @@ func (g *GroupService) Update(ctx context.Context, request *group.UpdateRequest)
 	if request.Name == "" && request.Describe == "" {
 		return nil, errors.BadRequest("参数错误", "至少更新一个字段")
 	}
-	err := g.groupUseCase.Update(ctx, request.Id, request.Name, request.Describe)
+	err = g.groupUseCase.Update(ctx, request.Id, request.Name, request.Describe)
 	if err != nil {
-		return nil, errors.InternalServer("更新失败", err.Error())
+		return nil, internalError("更新失败", "GroupService.Update", err)
 	}
 	recordUserOperation(ctx, g.groupDal, "group.update", "group", request.Id, map[string]any{
 		"name": request.Name,

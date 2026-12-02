@@ -17,6 +17,24 @@ import (
 	"gorm.io/gorm"
 )
 
+// 提交记录接口单页上限（API-05 / SEC-13）：防止一次拉取全量提交记录。
+const (
+	maxSubmitLogLimit     = 200
+	defaultSubmitLogLimit = 20
+)
+
+// normalizeSubmitLogLimit 将调用方传入的 limit 收敛到 [1, maxSubmitLogLimit]，
+// 非正数回落到默认值，超限按上限截断。
+func normalizeSubmitLogLimit(limit int64) int64 {
+	if limit <= 0 {
+		return defaultSubmitLogLimit
+	}
+	if limit > maxSubmitLogLimit {
+		return maxSubmitLogLimit
+	}
+	return limit
+}
+
 type SubmitLogService struct {
 	submit_log.UnimplementedSubmitServer
 	sbDal *dal.SpiderDal
@@ -25,10 +43,11 @@ type SubmitLogService struct {
 }
 
 func (s SubmitLogService) GetSubmitLog(ctx context.Context, req *submit_log.GetSubmitLogReq) (*submit_log.GetSubmitLogRes, error) {
-	d, err := s.sbDal.GetByUserId(ctx, req.UserId, req.Cursor, req.Limit)
-	log.Info(d)
+	// 整页提交记录属于敏感体量数据，禁止整对象 INFO 日志（SEC-10）。
+	d, err := s.sbDal.GetByUserId(ctx, req.UserId, req.Cursor, normalizeSubmitLogLimit(req.Limit))
 	if err != nil {
-		return nil, errors.InternalServer("内部服务器错误", err.Error())
+		log.Errorf("GetSubmitLog: query user=%d failed: %v", req.UserId, err)
+		return nil, errors.InternalServer("内部错误", "服务器内部错误，请稍后重试")
 	}
 	r := make([]*submit_log.SubmitLog, 0)
 	for _, v := range d {
@@ -81,7 +100,8 @@ func (s SubmitLogService) LastSubmitTime(ctx context.Context, req *submit_log.La
 			Order("user_id, time DESC").
 			Scan(&d).Error
 		if err != nil {
-			return nil, errors.InternalServer("内部错误", "数据库查询错误")
+			log.Errorf("LastSubmitTime: query failed: %v", err)
+			return nil, errors.InternalServer("内部错误", "服务器内部错误，请稍后重试")
 		}
 		for _, v := range d {
 			timesMap[v.UserID] = v.Time.Unix()

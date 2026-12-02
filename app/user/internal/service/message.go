@@ -8,6 +8,7 @@ import (
 	"cwxu-algo/app/user/internal/data/dal"
 
 	"github.com/go-kratos/kratos/v2/errors"
+	"github.com/go-kratos/kratos/v2/log"
 )
 
 type MessageService struct {
@@ -111,11 +112,11 @@ func NewMessageService(messageDal *dal.MessageDal, profileDal *dal.ProfileDal) *
 }
 
 func currentUserId(ctx context.Context) (int64, error) {
-	current := auth.GetCurrentUser(ctx)
-	if current == nil || current.UserID == 0 {
+	sess, err := auth.FromContext(ctx)
+	if err != nil || sess == nil || sess.UserID == 0 {
 		return 0, errors.Unauthorized("未登录", "请先登录")
 	}
-	return int64(current.UserID), nil
+	return sess.UserID, nil
 }
 
 func normalizePage(page, pageSize int64) (int64, int64) {
@@ -176,11 +177,13 @@ func (s *MessageService) Conversations(ctx context.Context, req *ConversationLis
 	page, pageSize := normalizePage(req.Page, req.PageSize)
 	rows, total, err := s.messageDal.ListConversations(ctx, userId, page, pageSize)
 	if err != nil {
-		return nil, errors.InternalServer("查询失败", err.Error())
+		log.Errorf("MessageService.Conversations: list failed user=%d: %v", userId, err)
+		return nil, errors.InternalServer("查询失败", "服务器内部错误，请稍后重试")
 	}
 	unread, err := s.messageDal.UnreadCount(ctx, userId)
 	if err != nil {
-		return nil, errors.InternalServer("查询失败", err.Error())
+		log.Errorf("MessageService.Conversations: unread failed user=%d: %v", userId, err)
+		return nil, errors.InternalServer("查询失败", "服务器内部错误，请稍后重试")
 	}
 	reply := &ConversationListReply{
 		Success:     true,
@@ -217,7 +220,8 @@ func (s *MessageService) Thread(ctx context.Context, req *ThreadMessagesRequest)
 	page, pageSize := normalizePage(req.Page, req.PageSize)
 	rows, total, other, err := s.messageDal.ListThreadMessages(ctx, userId, req.UserId, page, pageSize)
 	if err != nil {
-		return nil, errors.BadRequest("查询失败", err.Error())
+		log.Errorf("MessageService.Thread: list failed user=%d other=%d: %v", userId, req.UserId, err)
+		return nil, errors.InternalServer("查询失败", "服务器内部错误，请稍后重试")
 	}
 	reply := &ThreadMessagesReply{
 		Success:   true,
@@ -251,7 +255,8 @@ func (s *MessageService) Send(ctx context.Context, req *SendMessageRequest) (*Se
 	}
 	created, err := s.messageDal.Send(ctx, userId, req.ReceiverId, content)
 	if err != nil {
-		return nil, errors.BadRequest("发送失败", err.Error())
+		log.Errorf("MessageService.Send: send failed from=%d to=%d: %v", userId, req.ReceiverId, err)
+		return nil, errors.InternalServer("发送失败", "服务器内部错误，请稍后重试")
 	}
 	item := replyMessage(created)
 	return &SendMessageReply{
@@ -273,7 +278,8 @@ func (s *MessageService) MarkRead(ctx context.Context, req *MarkMessageReadReque
 		return nil, errors.BadRequest("参数错误", "不能和自己私信")
 	}
 	if err := s.messageDal.MarkThreadRead(ctx, userId, req.UserId); err != nil {
-		return nil, errors.InternalServer("标记失败", err.Error())
+		log.Errorf("MessageService.MarkRead: mark failed user=%d other=%d: %v", userId, req.UserId, err)
+		return nil, errors.InternalServer("标记失败", "服务器内部错误，请稍后重试")
 	}
 	return &MessageSuccessReply{Success: true, Message: "已读"}, nil
 }
@@ -285,21 +291,18 @@ func (s *MessageService) UnreadCount(ctx context.Context) (*UnreadCountReply, er
 	}
 	unread, err := s.messageDal.UnreadCount(ctx, userId)
 	if err != nil {
-		return nil, errors.InternalServer("查询失败", err.Error())
+		log.Errorf("MessageService.UnreadCount: failed user=%d: %v", userId, err)
+		return nil, errors.InternalServer("查询失败", "服务器内部错误，请稍后重试")
 	}
 	return &UnreadCountReply{Success: true, UnreadCount: unread}, nil
 }
 
 func (s *MessageService) Broadcast(ctx context.Context, req *BroadcastMessageRequest) (*BroadcastMessageReply, error) {
-	current := auth.GetCurrentUser(ctx)
-	if current == nil || current.UserID == 0 {
+	sess, err := auth.FromContext(ctx)
+	if err != nil || sess == nil || sess.UserID == 0 {
 		return nil, errors.Unauthorized("未登录", "请先登录")
 	}
-	sender, err := s.profileDal.GetById(ctx, int64(current.UserID))
-	if err != nil {
-		return nil, errors.Forbidden("权限不足", "用户不存在或已被禁用")
-	}
-	if !canBroadcastMessage(sender.RoleID) {
+	if !sess.IsCoachOrAdmin() {
 		return nil, errors.Forbidden("权限不足", "仅管理员或教练可以群发消息")
 	}
 	content, contentErr := normalizeMessageContent(req.Content)
@@ -308,16 +311,18 @@ func (s *MessageService) Broadcast(ctx context.Context, req *BroadcastMessageReq
 	}
 	ids, err := s.messageDal.ListActiveUserIds(ctx)
 	if err != nil {
-		return nil, errors.InternalServer("查询失败", err.Error())
+		log.Errorf("MessageService.Broadcast: list users failed: %v", err)
+		return nil, errors.InternalServer("查询失败", "服务器内部错误，请稍后重试")
 	}
 	var sent int64
-	senderId := int64(current.UserID)
+	senderId := sess.UserID
 	for _, receiverId := range ids {
 		if receiverId == senderId {
 			continue
 		}
 		if _, err := s.messageDal.Send(ctx, senderId, receiverId, content); err != nil {
-			return nil, errors.InternalServer("群发失败", err.Error())
+			log.Errorf("MessageService.Broadcast: send failed to=%d: %v", receiverId, err)
+			return nil, errors.InternalServer("群发失败", "服务器内部错误，请稍后重试")
 		}
 		sent++
 	}

@@ -10,13 +10,15 @@ package main
 //  5. coreModule.BindUserBridge(userModule.UserBridge())；
 //  6. ENABLE_AGENT=1 时才构造可选 agent 模块；
 //  7. 启动自检（任一核心依赖缺失即失败并打印名称）；
-//  8. 唯一 Kratos HTTP Server：recovery + 现有 JWT 中间件（1B 换 Session），
+//  8. 唯一 Kratos HTTP Server：recovery + Session 鉴权中间件（1B 路线 A：
+//     HttpOnly Cookie + Redis 会话，全站白名单仅登录/注册/登出），
 //     依次注册 user / core_data /（可选）agent 路由；
 //  9. 启动后台 Worker，BeforeStop 统一优雅关闭。
 
 import (
 	"context"
 	"fmt"
+	nethttp "net/http"
 	"os"
 	"reflect"
 	"sort"
@@ -29,14 +31,18 @@ import (
 	redisdata "cwxu-algo/app/common/data/redis"
 	"cwxu-algo/app/common/event"
 	authutil "cwxu-algo/app/common/utils/auth"
+	"cwxu-algo/app/common/utils/session"
 	coredata "cwxu-algo/app/core_data"
 	"cwxu-algo/app/user"
 	"cwxu-algo/migrations"
 
+	"github.com/alexedwards/scs/v2"
 	"github.com/go-kratos/kratos/v2"
 	"github.com/go-kratos/kratos/v2/log"
 	"github.com/go-kratos/kratos/v2/middleware/recovery"
+	"github.com/go-kratos/kratos/v2/middleware/selector"
 	khttp "github.com/go-kratos/kratos/v2/transport/http"
+	"github.com/redis/go-redis/v9"
 )
 
 // newApp 装配模块化单体并返回 Kratos App 与资源清理函数。
@@ -56,11 +62,6 @@ func newApp(bc *conf.Bootstrap, logger log.Logger) (*kratos.App, func(), error) 
 	if bc.Data.Redis == nil {
 		return nil, func() {}, fmt.Errorf("配置缺失：data.redis")
 	}
-	jwtSecret, err := authutil.JWTSecretBytes(bc.Server)
-	if err != nil {
-		return nil, func() {}, fmt.Errorf("JWT 配置无效: %w", err)
-	}
-
 	// 1. 唯一 gorm.DB / 底层 sql.DB。
 	db := gormdata.InitGorm(bc.Data)
 	sqlDB, err := db.DB()
@@ -85,6 +86,9 @@ func newApp(bc *conf.Bootstrap, logger log.Logger) (*kratos.App, func(), error) 
 	rdb := redisdata.InitRedis(bc.Data)
 	cleanups = append(cleanups, func() { _ = rdb.Close() })
 
+	// 2.5 单体唯一的服务端会话管理器（存储复用同一个 Redis 客户端，前缀 auth:sess:）。
+	sm := session.NewSessionManager(rdb)
+
 	rabbitMQ, mqCleanup, err := event.NewRabbitMQ(bc.Server)
 	if err != nil {
 		cleanup()
@@ -99,8 +103,8 @@ func newApp(bc *conf.Bootstrap, logger log.Logger) (*kratos.App, func(), error) 
 		return nil, func() {}, err
 	}
 
-	// 4. user 注入 coreBridge。
-	userModule, err := user.NewModule(db, rdb, bc.Server, coreModule.CoreBridge())
+	// 4. user 注入 coreBridge 与会话管理器。
+	userModule, err := user.NewModule(db, rdb, sm, coreModule.CoreBridge())
 	if err != nil {
 		cleanup()
 		return nil, func() {}, err
@@ -131,6 +135,7 @@ func newApp(bc *conf.Bootstrap, logger log.Logger) (*kratos.App, func(), error) 
 	deps := []dependency{
 		{name: "db", value: db},
 		{name: "rdb", value: rdb},
+		{name: "sessionManager", value: sm},
 		{name: "rabbitmq", value: rabbitMQ},
 		{name: "coreModule", value: coreModule},
 		{name: "userModule", value: userModule},
@@ -146,8 +151,8 @@ func newApp(bc *conf.Bootstrap, logger log.Logger) (*kratos.App, func(), error) 
 		return nil, func() {}, fmt.Errorf("启动自检失败：核心依赖缺失 %s", strings.Join(missing, ", "))
 	}
 
-	// 8. 唯一 HTTP Server（recovery + JWT）。
-	srv := newHTTPServer(bc, jwtSecret)
+	// 8. 唯一 HTTP Server（recovery + Session 鉴权）。
+	srv := newHTTPServer(bc, sm, rdb)
 	userModule.RegisterHTTP(srv)
 	coreModule.RegisterHTTP(srv)
 	if agentModule != nil {
@@ -187,13 +192,23 @@ func newApp(bc *conf.Bootstrap, logger log.Logger) (*kratos.App, func(), error) 
 
 // newHTTPServer 构造单体唯一 Kratos HTTP Server。
 // 默认监听 127.0.0.1:8000（安全默认值）；实际地址由 server.http.addr 决定。
-func newHTTPServer(bc *conf.Bootstrap, jwtSecret []byte) *khttp.Server {
+//
+// 1B 路线 A 挂载顺序：
+//  1. http.Filter(csrfProt.Handler, sm.LoadAndSave)：CSRF（Go 标准库 Fetch Metadata/Origin
+//     校验）+ 从 Cookie 加载/保存服务端会话（scs，Redis 存储）；
+//  2. http.Middleware(recovery, selector(SessionAuthMiddleware))：全站强制登录，
+//     白名单仅 Login/Register/Logout 三个 operation。
+func newHTTPServer(bc *conf.Bootstrap, sm *scs.SessionManager, rdb *redis.Client) *khttp.Server {
 	addr := "127.0.0.1:8000"
 	var network string
+	// Go 1.25+ 标准库 CSRF 防护：安全方法（GET/HEAD/OPTIONS）一律放行，
+	// 浏览器跨站请求按 Sec-Fetch-Site / Origin 拒绝，非浏览器客户端（curl 等）无跨站语义照常放行。
+	csrfProt := nethttp.NewCrossOriginProtection()
 	opts := []khttp.ServerOption{
+		khttp.Filter(csrfProt.Handler, sm.LoadAndSave),
 		khttp.Middleware(
 			recovery.Recovery(),
-			user.HTTPMiddleware(jwtSecret),
+			selector.Server(authutil.SessionAuthMiddleware(sm, rdb)).Match(authWhiteListMatcher()).Build(),
 		),
 	}
 	if httpConf := bc.Server.GetHttp(); httpConf != nil {
@@ -212,6 +227,22 @@ func newHTTPServer(bc *conf.Bootstrap, jwtSecret []byte) *khttp.Server {
 	}
 	opts = append(opts, khttp.Address(addr))
 	return khttp.NewServer(opts...)
+}
+
+// authWhiteListMatcher 返回全站鉴权白名单匹配器。
+// 白名单只放行 3 个 operation：登录、注册、登出（登出幂等清 Cookie，允许匿名调用）；
+// 其余 /v1/user/*、/v1/core/*、/v1/agent/* 路由全部要求有效会话。
+// 注意：匹配依据是 http.SetOperation 写入的 operation 名，不是 URL 路径。
+func authWhiteListMatcher() selector.MatchFunc {
+	whiteList := map[string]struct{}{
+		authutil.OperationLogin:    {},
+		authutil.OperationRegister: {},
+		authutil.OperationLogout:   {},
+	}
+	return func(_ context.Context, operation string) bool {
+		_, ok := whiteList[operation]
+		return !ok
+	}
 }
 
 // enableAgent 开关只认环境变量 ENABLE_AGENT（默认关闭）。

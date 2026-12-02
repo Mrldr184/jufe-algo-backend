@@ -17,23 +17,10 @@ import (
 	"sync/atomic"
 
 	kerrors "github.com/go-kratos/kratos/v2/errors"
-	"github.com/go-kratos/kratos/v2/middleware/auth/jwt"
-	"github.com/go-kratos/kratos/v2/middleware/recovery"
-	"github.com/go-kratos/kratos/v2/middleware/selector"
 	khttp "github.com/go-kratos/kratos/v2/transport/http"
-	jwt2 "github.com/golang-jwt/jwt/v5"
 )
 
-func NewWhiteListMatcher() selector.MatchFunc {
-	// 0B：core_data 不再保留匿名接口，白名单为空，所有路由统一经过 jwt.Server 验签。
-	whiteList := map[string]string{}
-	return func(ctx context.Context, operation string) bool {
-		_, ok := whiteList[operation]
-		return !ok
-	}
-}
-
-// 手动路由（未由 proto 生成）的 operation 常量，供 selector / jwt 中间件识别。
+// 手动路由（未由 proto 生成）的 operation 常量，供 selector / 会话中间件识别。
 const (
 	operationStatisticPlatformPeriod   = "/v1/core/statistic/platform-period"
 	operationStatisticTeamPeriod       = "/v1/core/statistic/team-period"
@@ -92,20 +79,6 @@ func registerCoreHTTPRoutes(s *khttp.Server, services CoreServices) {
 	bulletin.RegisterBulletinHTTPServer(s, services.Bulletin)
 	registerStatisticExtraHTTPServer(s, services.Statistic)
 	registerSpiderExtraHTTPServer(s, services.Spider)
-}
-
-// withCoreHTTPMiddleware 返回 core_data 单服务模式的中间件选项（recovery + JWT 验签）。
-// 单体模式由 cmd/server 统一挂载同一套中间件，模块侧只调用 RegisterHTTP 注册路由。
-func withCoreHTTPMiddleware(jwtSecret []byte) khttp.ServerOption {
-	return khttp.Middleware(
-		recovery.Recovery(),
-		selector.Server(jwt.Server(func(token *jwt2.Token) (interface{}, error) {
-			return jwtSecret, nil
-		},
-			jwt.WithSigningMethod(jwt2.SigningMethodHS256),
-			jwt.WithClaims(func() jwt2.Claims { return jwt2.MapClaims{} }),
-		)).Match(NewWhiteListMatcher()).Build(),
-	)
 }
 
 // registerStatisticExtraHTTPServer 注册统计/成就/操作日志/快照等手动路由。
