@@ -42,39 +42,20 @@ services:
     container_name: wust-algo-redis
     restart: unless-stopped
     # 严禁 allkeys-lru：session/缓存被挤掉会造成登录态随机失效与统计缓存穿透。
-    # noeviction 下写满会报错而不是静默丢数据；1A 给 384mb/512m，2A 下线 RabbitMQ 后提到 512mb/640m。
-    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD} --maxmemory 384mb --maxmemory-policy noeviction
+    # 2A 起 Redis 同时承载统计缓存 / SCS 会话 / Asynq 任务队列（RabbitMQ 已下线），
+    # noeviction 下写满会报错而不是静默丢数据，故上限提到 512mb（mem_limit 640m）；
+    # 内存水位由 deploy/scripts/status.sh 巡检（used_memory/maxmemory 超 80% 输出 WARN）。
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD} --maxmemory 512mb --maxmemory-policy noeviction
     ports:
       - "127.0.0.1:${REDIS_PORT}:6379"
     volumes:
       - ./data/redis:/data
-    mem_limit: 512m
+    mem_limit: 640m
     healthcheck:
       test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
       interval: 10s
       timeout: 5s
       retries: 10
 
-  # RabbitMQ 过渡期保留（2A 换 Asynq 后下线），只加内存上限，避免抢 Redis/PG 的内存。
-  rabbitmq:
-    image: rabbitmq:3-management
-    container_name: wust-algo-rabbitmq
-    restart: unless-stopped
-    environment:
-      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD}
-      RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_VHOST}
-      TZ: Asia/Shanghai
-    ports:
-      - "127.0.0.1:${RABBITMQ_PORT}:5672"
-      - "127.0.0.1:${RABBITMQ_MANAGEMENT_PORT}:15672"
-    volumes:
-      - ./data/rabbitmq:/var/lib/rabbitmq
-    mem_limit: 512m
-    healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-
-# Consul 已于 1A 下线（单进程无需服务发现）。回滚 pre-1a 时用旧 compose 重建即可。
+# 2A 终态：只有 PostgreSQL + Redis 两个容器（RabbitMQ 已下线，队列改走 Redis + Asynq；
+# Consul 已于 1A 下线，单进程无需服务发现）。回滚 pre-1a 时用旧 compose 重建即可。

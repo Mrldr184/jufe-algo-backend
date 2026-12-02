@@ -388,18 +388,26 @@ func (uc *SpiderUseCase) loadOnePlatform(userId int64, plat model.Platform, need
 	return 0, 0, lastErr
 }
 
+// 任务状态机（docs/06 §4A）：asynq 是 At-Least-Once，同一 job 可能被重复投递/重试，
+// 所有中间态写回都带 WHERE status IN ('queued','running') 条件，
+// 保证迟到的写入不会把已经到达终态（success/failed）的任务覆盖回中间态。
+// 重试路径由 consumer 先 CAS 把 failed 置回 queued 再调用 LoadData，因此不会误伤正常重试。
+const activeJobStatuses = "status IN ('queued','running')"
+
 func (uc *SpiderUseCase) startJob(jobId int64, totalPlatforms int) {
 	if jobId <= 0 {
 		return
 	}
 	now := time.Now()
-	_ = uc.data.DB.Model(&model.SpiderRefreshJob{}).Where("id = ?", jobId).Updates(map[string]interface{}{
-		"status":             "running",
-		"started_at":         &now,
-		"total_platforms":    int32(totalPlatforms),
-		"finished_platforms": int32(0),
-		"error":              "",
-	}).Error
+	_ = uc.data.DB.Model(&model.SpiderRefreshJob{}).
+		Where("id = ? AND "+activeJobStatuses, jobId).
+		Updates(map[string]interface{}{
+			"status":             "running",
+			"started_at":         &now,
+			"total_platforms":    int32(totalPlatforms),
+			"finished_platforms": int32(0),
+			"error":              "",
+		}).Error
 }
 
 func (uc *SpiderUseCase) finishJob(jobId int64, status string, errText string) {
@@ -407,28 +415,34 @@ func (uc *SpiderUseCase) finishJob(jobId int64, status string, errText string) {
 		return
 	}
 	now := time.Now()
-	_ = uc.data.DB.Model(&model.SpiderRefreshJob{}).Where("id = ?", jobId).Updates(map[string]interface{}{
-		"status":      status,
-		"error":       errText,
-		"finished_at": &now,
-	}).Error
+	_ = uc.data.DB.Model(&model.SpiderRefreshJob{}).
+		Where("id = ? AND "+activeJobStatuses, jobId).
+		Updates(map[string]interface{}{
+			"status":      status,
+			"error":       errText,
+			"finished_at": &now,
+		}).Error
 }
 
 func (uc *SpiderUseCase) finishPlatform(jobId int64, platform string) {
 	if jobId <= 0 {
 		return
 	}
-	_ = uc.data.DB.Model(&model.SpiderRefreshJob{}).Where("id = ?", jobId).Updates(map[string]interface{}{
-		"current_platform":   platform,
-		"finished_platforms": gorm.Expr("finished_platforms + 1"),
-	}).Error
+	_ = uc.data.DB.Model(&model.SpiderRefreshJob{}).
+		Where("id = ? AND "+activeJobStatuses, jobId).
+		Updates(map[string]interface{}{
+			"current_platform":   platform,
+			"finished_platforms": gorm.Expr("finished_platforms + 1"),
+		}).Error
 }
 
 func (uc *SpiderUseCase) setCurrentPlatform(jobId int64, platform string) {
 	if jobId <= 0 {
 		return
 	}
-	_ = uc.data.DB.Model(&model.SpiderRefreshJob{}).Where("id = ?", jobId).Update("current_platform", platform).Error
+	_ = uc.data.DB.Model(&model.SpiderRefreshJob{}).
+		Where("id = ? AND "+activeJobStatuses, jobId).
+		Update("current_platform", platform).Error
 }
 
 func (uc *SpiderUseCase) upsertPlatformStatus(userId int64, plat model.Platform, updates map[string]interface{}) {

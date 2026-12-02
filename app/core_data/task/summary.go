@@ -2,48 +2,37 @@ package task
 
 import (
 	"cwxu-algo/app/common/event"
-	"encoding/json"
-	"fmt"
 
 	"github.com/go-kratos/kratos/v2/log"
+	"github.com/hibiken/asynq"
 )
 
+// SummaryTask 是 AI 总结任务的生产者（summary 队列，低权重）。
 type SummaryTask struct {
-	rabbitMQ *event.RabbitMQ
+	client *asynq.Client
 }
 
-func NewSummaryTask(rabbitMQ *event.RabbitMQ) *SummaryTask {
+func NewSummaryTask(client *asynq.Client) *SummaryTask {
 	return &SummaryTask{
-		rabbitMQ: rabbitMQ,
+		client: client,
 	}
 }
 
 func (t *SummaryTask) Do(userId int64, typ string) {
-	e := event.SummaryEvent{UserId: userId, Type: typ}
-	body, err := json.Marshal(e)
+	task, err := event.NewSummaryGenerateTask(event.SummaryGeneratePayload{UserId: userId, Type: typ})
 	if err != nil {
-		log.Errorf("SummaryTask: json.Marshal failed: %v", err)
+		log.Errorf("SummaryTask: 构造任务失败: %v", err)
 		return
 	}
-	if err := t.publish(body); err != nil {
-		log.Errorf("SummaryTask: publish summary event failed: %v", err)
+	if t.client == nil {
+		log.Errorf("SummaryTask: asynq client 为 nil，跳过投递 user=%d type=%s", userId, typ)
+		return
 	}
-}
-
-func (t *SummaryTask) publish(body []byte) error {
-	ch, err := t.rabbitMQ.Channel()
-	if err == nil {
-		if err = publishToQueue(ch, "summary", body); err == nil {
-			return nil
+	if _, err := t.client.Enqueue(task); err != nil {
+		if isDuplicateEnqueueErr(err) {
+			log.Infof("SummaryTask: user=%d type=%s 的任务已在队列中", userId, typ)
+			return
 		}
+		log.Errorf("SummaryTask: 投递 summary 任务失败: %v", err)
 	}
-	log.Warnf("SummaryTask: rabbitmq publish failed, reconnecting: %v", err)
-	ch, reconnectErr := t.rabbitMQ.Reconnect()
-	if reconnectErr != nil {
-		if err != nil {
-			return fmt.Errorf("%w; reconnect failed: %v", err, reconnectErr)
-		}
-		return reconnectErr
-	}
-	return publishToQueue(ch, "summary", body)
 }

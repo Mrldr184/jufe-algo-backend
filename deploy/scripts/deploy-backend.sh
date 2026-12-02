@@ -28,14 +28,21 @@ echo "Installing infrastructure compose file..."
 install -m 0644 "${deploy_dir}/docker-compose.infra.yml" "${APP_ROOT}/infra/docker-compose.yml"
 install -m 0600 "${deploy_dir}/.env" "${APP_ROOT}/infra/.env"
 
-# 1A 起 compose 只剩 PostgreSQL / Redis / RabbitMQ（过渡），Consul 服务定义已删除。
-echo "Starting PostgreSQL, Redis and RabbitMQ..."
+# 2A 终态：compose 只剩 PostgreSQL / Redis（RabbitMQ 已下线，队列改走 Redis + Asynq）。
+echo "Starting PostgreSQL and Redis (RabbitMQ 已下线，队列走 Redis + Asynq)..."
 docker compose --env-file "${APP_ROOT}/infra/.env" -f "${APP_ROOT}/infra/docker-compose.yml" up -d
 
 # Consul 容器可删：它的配置在 compose 文件里，回滚 pre-1a 时用旧 compose 重建即可。
 if docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx 'wust-algo-consul'; then
   echo "Removing legacy Consul container..."
   docker rm -f wust-algo-consul >/dev/null
+fi
+
+# 2A 幂等清理 RabbitMQ：compose 删除该服务后旧容器会变成 orphan，up -d 不会自动删除。
+# 容器不存在时 grep 不命中，脚本保持幂等；数据卷 ./data/rabbitmq 保留供回滚，不删除。
+if docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx 'wust-algo-rabbitmq'; then
+  echo "Removing legacy RabbitMQ container (2A 已下线 RabbitMQ，队列改走 Redis + Asynq)..."
+  docker rm -f wust-algo-rabbitmq >/dev/null
 fi
 
 echo "Waiting for PostgreSQL..."

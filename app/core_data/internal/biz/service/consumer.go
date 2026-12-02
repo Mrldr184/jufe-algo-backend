@@ -1,77 +1,306 @@
 package service
 
+// consumer.go 是 core_data 的后台任务消费者（2A 起由 asynq + Redis 承载，替代 RabbitMQ）。
+//
+// At-Least-Once 语义（docs/06 §4A）：
+//   - asynq 会把任务重复投递（重试 / 可见性超时），因此 handler 必须幂等：
+//     同一 job 在进程内串行执行，且只对终态（success / 已失败的重复投递）安全跳过；
+//   - 永久错误返回 asynq.SkipRetry（直接进 archived 死信），瞬态错误原样返回 error，
+//     由 asynq 按指数退避重试（MaxRetry 见 event.SpiderRefreshMaxRetry）。
+
 import (
+	"context"
 	"cwxu-algo/app/common/event"
-	"encoding/json"
-	"errors"
+	"cwxu-algo/app/core_data/internal/data/model"
+	stderrors "errors"
+	"fmt"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-kratos/kratos/v2/log"
-	"github.com/streadway/amqp"
+	"github.com/hibiken/asynq"
+	"gorm.io/gorm"
 )
 
+const (
+	// spiderConsumerConcurrency asynq 并发 worker 数（2A 红线：Concurrency 2）。
+	spiderConsumerConcurrency = 2
+	// spiderQueueWeight spider 队列权重（与 summary 队列分服务器消费；这里只消费 spider）。
+	spiderQueueWeight = 6
+	// spiderShutdownTimeout 优雅停机时等待在途任务的时长。
+	spiderShutdownTimeout = 30 * time.Second
+)
+
+// spider_refresh_jobs.status 取值。
+const (
+	jobStatusQueued  = "queued"
+	jobStatusRunning = "running"
+	jobStatusSuccess = "success"
+	jobStatusFailed  = "failed"
+)
+
+// SpiderLoader 是消费者对抓取用例的最小依赖（单测可替换为 fake）。
+type SpiderLoader interface {
+	LoadData(jobId int64, userId int64, needAll bool, targetPlatform string, allowShrink bool) error
+}
+
+// spiderJobStore 是消费者对 spider_refresh_jobs 状态机的最小依赖（单测可替换为 fake）。
+type spiderJobStore interface {
+	Status(jobId int64) (string, error)
+	RequeueFailed(jobId int64) (bool, error)
+}
+
+type spiderJobStoreDB struct {
+	db *gorm.DB
+}
+
+// Status 读取任务当前状态；任务不存在时返回 gorm.ErrRecordNotFound。
+func (s spiderJobStoreDB) Status(jobId int64) (string, error) {
+	var row struct {
+		Status string
+	}
+	if err := s.db.Model(&model.SpiderRefreshJob{}).
+		Select("status").
+		Where("id = ?", jobId).
+		Take(&row).Error; err != nil {
+		return "", err
+	}
+	return row.Status, nil
+}
+
+// RequeueFailed 用 CAS 把失败任务重新置回 queued（asynq 重试场景），返回是否真正更新到行。
+// 带 status 条件避免覆盖已经到达终态（例如被另一次执行成功）的任务。
+func (s spiderJobStoreDB) RequeueFailed(jobId int64) (bool, error) {
+	result := s.db.Model(&model.SpiderRefreshJob{}).
+		Where("id = ? AND status = ?", jobId, jobStatusFailed).
+		Updates(map[string]interface{}{
+			"status":      jobStatusQueued,
+			"error":       "",
+			"started_at":  nil,
+			"finished_at": nil,
+		})
+	if result.Error != nil {
+		return false, result.Error
+	}
+	return result.RowsAffected > 0, nil
+}
+
+// Consumer 持有 core_data 的 asynq.Server（spider 队列）。
 type Consumer struct {
-	rabbitMQ *event.RabbitMQ
-	spider   *SpiderUseCase
+	redisOpt asynq.RedisClientOpt
+	spider   SpiderLoader
+	jobs     spiderJobStore
+	locks    jobLocks
+
+	// retryCountFn 读取 asynq 当前投递的重试次数；asynq 只在自己的私有 context key 中携带，
+	// 抽成函数字段便于单测覆盖"asynq 重试"分支。
+	retryCountFn func(ctx context.Context) int
+
+	mu     sync.Mutex
+	server *asynq.Server
 }
 
-func NewConsumer(ch *event.RabbitMQ, spider *SpiderUseCase) *Consumer {
+// NewConsumer 构造消费者；server 延迟到 Start 时创建，保证模块构造阶段没有后台协程。
+func NewConsumer(redisOpt asynq.RedisClientOpt, spider SpiderLoader, db *gorm.DB) *Consumer {
 	return &Consumer{
-		rabbitMQ: ch,
-		spider:   spider,
+		redisOpt:     redisOpt,
+		spider:       spider,
+		jobs:         spiderJobStoreDB{db: db},
+		retryCountFn: taskRetryCount,
 	}
 }
 
-func (c *Consumer) Consume() {
-	for {
-		if err := c.consumeOnce(); err != nil {
-			log.Errorf("RabbitMQ(Spider): consumer stopped: %v", err)
+// Start 启动 asynq.Server（幂等）；启动失败由 cmd/server 转 fatal。
+func (c *Consumer) Start() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.server != nil {
+		return nil
+	}
+	if c.spider == nil || c.jobs == nil {
+		return fmt.Errorf("core_data: asynq spider 消费者依赖缺失")
+	}
+	srv := asynq.NewServer(c.redisOpt, asynq.Config{
+		Concurrency:     spiderConsumerConcurrency,
+		Queues:          map[string]int{event.QueueSpider: spiderQueueWeight},
+		ShutdownTimeout: spiderShutdownTimeout,
+	})
+	mux := asynq.NewServeMux()
+	mux.HandleFunc(event.TypeSpiderRefresh, c.HandleSpiderRefresh)
+	if err := srv.Start(mux); err != nil {
+		return fmt.Errorf("core_data: 启动 asynq spider 消费者失败: %w", err)
+	}
+	// asynq 的连接是懒建立的，Start 成功不代表 Redis 可用；启动阶段 Ping 一次，
+	// 让"Redis 不可用"在进程启动时直接 fatal，而不是带病监听 HTTP。
+	if err := srv.Ping(); err != nil {
+		srv.Shutdown()
+		return fmt.Errorf("core_data: asynq 连接 Redis 失败: %w", err)
+	}
+	c.server = srv
+	log.Infof("core_data: asynq spider 消费者已启动（concurrency=%d queue=%s）", spiderConsumerConcurrency, event.QueueSpider)
+	return nil
+}
+
+// Shutdown 优雅停机（幂等）：等待在途任务完成，超时后任务回到 Redis。
+func (c *Consumer) Shutdown() {
+	c.mu.Lock()
+	srv := c.server
+	c.server = nil
+	c.mu.Unlock()
+	if srv == nil {
+		return
+	}
+	log.Info("core_data: asynq spider 消费者优雅停机中...")
+	srv.Shutdown()
+}
+
+// HandleSpiderRefresh 是 spider:refresh 任务的 asynq handler（导出便于单测）。
+func (c *Consumer) HandleSpiderRefresh(ctx context.Context, t *asynq.Task) error {
+	payload, err := event.DecodeSpiderRefreshPayload(t.Payload())
+	if err != nil {
+		// payload 非法属于永久错误：重试不可能变好，直接进 archived 等人工处理。
+		log.Errorf("asynq(Spider): 丢弃非法 payload（job 字段缺失或 JSON 损坏）: %v", err)
+		return fmt.Errorf("%w: %v", asynq.SkipRetry, err)
+	}
+
+	// 同一 job 在进程内串行执行：asynq 可能重复投递，串行化后第二个执行能看到第一个的终态。
+	release := c.locks.acquire(payload.JobId)
+	defer release()
+
+	status, err := c.jobs.Status(payload.JobId)
+	if err != nil {
+		if stderrors.Is(err, gorm.ErrRecordNotFound) {
+			log.Errorf("asynq(Spider): job %d 不存在，跳过（永久错误）", payload.JobId)
+			return fmt.Errorf("%w: job %d 不存在", asynq.SkipRetry, payload.JobId)
 		}
-		time.Sleep(3 * time.Second)
-		if _, err := c.rabbitMQ.Reconnect(); err != nil {
-			log.Errorf("RabbitMQ(Spider): reconnect failed: %v", err)
-			time.Sleep(5 * time.Second)
+		// 读状态失败视为瞬态（DB 抖动），交给 asynq 退避重试。
+		return fmt.Errorf("asynq(Spider): 读取 job %d 状态失败: %w", payload.JobId, err)
+	}
+	if skip, reason := shouldSkipSpiderJob(status, c.isRetried(ctx)); skip {
+		log.Infof("asynq(Spider): job %d 状态=%s，跳过本次投递（%s）", payload.JobId, status, reason)
+		return nil
+	}
+	if status == jobStatusFailed {
+		// asynq 重试：把 job 从 failed CAS 回 queued，后续 startJob/finishJob 的条件更新才有中间态可用。
+		requeued, err := c.jobs.RequeueFailed(payload.JobId)
+		if err != nil {
+			return fmt.Errorf("asynq(Spider): 重排队 job %d 失败: %w", payload.JobId, err)
 		}
+		if !requeued {
+			// 状态已被其他执行推进，重新读一次，避免覆盖终态。
+			latest, err := c.jobs.Status(payload.JobId)
+			if err != nil {
+				return fmt.Errorf("asynq(Spider): 重读 job %d 状态失败: %w", payload.JobId, err)
+			}
+			if latest == jobStatusSuccess {
+				return nil
+			}
+		}
+	}
+
+	err = c.spider.LoadData(payload.JobId, payload.UserId, payload.NeedAll, payload.Platform, payload.AllowShrink)
+	if err == nil {
+		return nil
+	}
+	if isPermanentSpiderError(err) {
+		log.Errorf("asynq(Spider): job %d 永久错误，跳过重试: %v", payload.JobId, err)
+		return fmt.Errorf("%w: %v", asynq.SkipRetry, err)
+	}
+	log.Errorf("asynq(Spider): job %d 抓取失败，交由 asynq 指数退避重试: %v", payload.JobId, err)
+	return err
+}
+
+// shouldSkipSpiderJob 判定重复投递是否应跳过（At-Least-Once 幂等）。
+//
+//   - success：抓取已完成，任何重复投递都跳过（重跑只会覆盖成功结果）；
+//   - failed：首次投递（retried=false）视为重复投递跳过；asynq 重试（retried=true）
+//     允许重跑（先 CAS 回 queued），否则 MaxRetry 形同虚设；
+//   - queued / running / 未知状态：正常执行。
+func shouldSkipSpiderJob(status string, retried bool) (bool, string) {
+	switch status {
+	case jobStatusSuccess:
+		return true, "任务已成功"
+	case jobStatusFailed:
+		if !retried {
+			return true, "任务已失败，等待用户手动重试"
+		}
+		return false, ""
+	default:
+		return false, ""
 	}
 }
 
-func (c *Consumer) consumeOnce() error {
-	ch, err := c.rabbitMQ.Channel()
-	if err != nil {
-		return err
+// isRetried 判断当前投递是否为 asynq 的显式重试。
+func (c *Consumer) isRetried(ctx context.Context) bool {
+	if c.retryCountFn == nil {
+		return taskRetryCount(ctx) > 0
 	}
-	q, err := ch.QueueDeclare("spider", true, false, false, false, nil)
-	if err != nil {
-		return err
+	return c.retryCountFn(ctx) > 0
+}
+
+// taskRetryCount 返回当前投递已被重试的次数；非 asynq 上下文（如单测）视为 0。
+func taskRetryCount(ctx context.Context) int {
+	if ctx == nil {
+		return 0
 	}
-	_ = ch.Qos(2, 0, false)
-	msgs, err := ch.Consume(q.Name, "", false, false, false, false, nil)
-	if err != nil {
-		return err
+	n, ok := asynq.GetRetryCount(ctx)
+	if !ok {
+		return 0
 	}
-	for d := range msgs {
-		go func(d amqp.Delivery) {
-			defer func() {
-				if r := recover(); r != nil {
-					log.Errorf("RabbitMQ(Spider): panic recovered: %v", r)
-					_ = d.Nack(false, false)
-				}
-			}()
-			msg := event.SpiderEvent{}
-			err := json.Unmarshal(d.Body, &msg)
-			if err != nil {
-				log.Errorf("RabbitMQ(Spider): 解析json出错 %s", err.Error())
-				_ = d.Nack(false, false)
-				return
-			}
-			err = c.spider.LoadData(msg.JobId, msg.UserId, msg.NeedAll, msg.Platform, msg.AllowShrink)
-			if err != nil {
-				log.Errorf("RabbitMQ(Spider): %v", err)
-				_ = d.Nack(false, false)
-				return
-			}
-			_ = d.Ack(false)
-		}(d)
+	return n
+}
+
+// isPermanentSpiderError 判定抓取错误是否需要用户/管理员处理后才能恢复（重试无意义）。
+func isPermanentSpiderError(err error) bool {
+	if err == nil {
+		return false
 	}
-	return errors.New("spider consume channel closed")
+	if stderrors.Is(err, ErrRebindEmptyFetch) {
+		return true
+	}
+	text := err.Error()
+	for _, marker := range []string{"未绑定", "平台插件不存在", "平台未实现"} {
+		if strings.Contains(text, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// jobLocks 是进程内按 jobId 的互斥锁（带引用计数，避免无限增长）。
+type jobLocks struct {
+	mu    sync.Mutex
+	locks map[int64]*jobLock
+}
+
+type jobLock struct {
+	mu   sync.Mutex
+	refs int
+}
+
+// acquire 获取某 job 的互斥锁，返回释放函数。
+func (l *jobLocks) acquire(id int64) func() {
+	l.mu.Lock()
+	if l.locks == nil {
+		l.locks = make(map[int64]*jobLock)
+	}
+	entry := l.locks[id]
+	if entry == nil {
+		entry = &jobLock{}
+		l.locks[id] = entry
+	}
+	entry.refs++
+	l.mu.Unlock()
+
+	entry.mu.Lock()
+	return func() {
+		entry.mu.Unlock()
+		l.mu.Lock()
+		entry.refs--
+		if entry.refs == 0 {
+			delete(l.locks, id)
+		}
+		l.mu.Unlock()
+	}
 }

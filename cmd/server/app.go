@@ -89,15 +89,12 @@ func newApp(bc *conf.Bootstrap, logger log.Logger) (*kratos.App, func(), error) 
 	// 2.5 单体唯一的服务端会话管理器（存储复用同一个 Redis 客户端，前缀 auth:sess:）。
 	sm := session.NewSessionManager(rdb)
 
-	rabbitMQ, mqCleanup, err := event.NewRabbitMQ(bc.Server)
-	if err != nil {
-		cleanup()
-		return nil, func() {}, fmt.Errorf("RabbitMQ 初始化失败: %w", err)
-	}
-	cleanups = append(cleanups, mqCleanup)
+	// 2.6 asynq（Redis 队列）连接参数：与业务缓存复用同一个 Redis（DB 0），替代 RabbitMQ。
+	// asynq client / server 均由模块内部按需创建，StopWorkers 负责释放连接。
+	asynqRedisOpt := event.RedisOptFromConf(bc.Data)
 
 	// 3. core_data 先构造（不启动 Worker）。
-	coreModule, err := coredata.NewModule(db, rdb, rabbitMQ)
+	coreModule, err := coredata.NewModule(db, rdb, asynqRedisOpt)
 	if err != nil {
 		cleanup()
 		return nil, func() {}, err
@@ -120,7 +117,7 @@ func newApp(bc *conf.Bootstrap, logger log.Logger) (*kratos.App, func(), error) 
 	var agentModule *agent.Module
 	if enableAgent() {
 		agentModule, err = agent.NewModule(
-			db, rdb, rabbitMQ,
+			db, rdb, asynqRedisOpt,
 			userModule.UserBridge(),
 			coreModule.AgentCoreBridge(),
 			bc.Smtp, bc.Agent,
@@ -136,7 +133,6 @@ func newApp(bc *conf.Bootstrap, logger log.Logger) (*kratos.App, func(), error) 
 		{name: "db", value: db},
 		{name: "rdb", value: rdb},
 		{name: "sessionManager", value: sm},
-		{name: "rabbitmq", value: rabbitMQ},
 		{name: "coreModule", value: coreModule},
 		{name: "userModule", value: userModule},
 		{name: "coreModule.CoreBridge()", value: coreModule.CoreBridge()},
@@ -159,15 +155,24 @@ func newApp(bc *conf.Bootstrap, logger log.Logger) (*kratos.App, func(), error) 
 		agentModule.RegisterHTTP(srv)
 	}
 
-	// 9. 后台 Worker。
-	coreModule.StartWorkers()
-	if agentModule != nil {
-		agentModule.StartWorkers()
+	// 9. 后台 Worker。asynq.Server 启动失败必须 fatal：
+	//    否则 HTTP 已经对外服务但队列无人消费，健康检查会误判为正常。
+	if err := coreModule.StartWorkers(); err != nil {
+		cleanup()
+		return nil, func() {}, err
 	}
+	if agentModule != nil {
+		if err := agentModule.StartWorkers(); err != nil {
+			coreModule.StopWorkers()
+			cleanup()
+			return nil, func() {}, err
+		}
+	}
+	// cleanup 在 app.Run 返回后执行：此时 worker 已由 BeforeStop 优雅停止，这里只释放 asynq 连接。
 	cleanups = append(cleanups, func() {
-		coreModule.StopWorkers()
+		coreModule.Close()
 		if agentModule != nil {
-			agentModule.StopWorkers()
+			agentModule.Close()
 		}
 	})
 

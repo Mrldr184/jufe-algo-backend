@@ -1,8 +1,8 @@
 package agent
 
 // app/agent/module.go 是可选 agent 模块（AI 总结）对 cmd/server 暴露的唯一装配入口。
-// 默认 ENABLE_AGENT=0 时本模块不会被构造；ENABLE_AGENT=1 时挂载 /v1/agent/* 路由与
-// RabbitMQ summary 消费者。全部代码仍随 go build ./... 编译，保证编译兼容。
+// 默认 ENABLE_AGENT=0 时本模块不会被构造（零 asynq 连接/协程）；ENABLE_AGENT=1 时挂载
+// /v1/agent/* 路由与 asynq summary 消费者。全部代码仍随 go build ./... 编译，保证编译兼容。
 
 import (
 	"fmt"
@@ -19,6 +19,7 @@ import (
 
 	"github.com/go-kratos/kratos/v2/log"
 	khttp "github.com/go-kratos/kratos/v2/transport/http"
+	"github.com/hibiken/asynq"
 	"github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
 )
@@ -27,16 +28,20 @@ import (
 type Module struct {
 	summaryService *agentsvc.SummaryService
 	consumer       *agentbiz.Consumer
+	asynq          *asynq.Client
 
 	mu      sync.Mutex
 	started bool
+	stopped bool
+	closed  bool
 }
 
 // NewModule 构造 agent 模块。userBridge / coreBridge 为进程内只读依赖，nil 直接报错。
+// asynq client 在此创建（summary 生产端），server 只在 StartWorkers 启动；StopWorkers 负责释放。
 func NewModule(
 	db *gorm.DB,
 	rdb *redis.Client,
-	mq *event.RabbitMQ,
+	redisOpt asynq.RedisClientOpt,
 	userBridge contracts.UserBridge,
 	coreBridge contracts.AgentCoreBridge,
 	smtp *conf.SMTP,
@@ -48,9 +53,6 @@ func NewModule(
 	if rdb == nil {
 		return nil, fmt.Errorf("agent.NewModule: rdb 为 nil")
 	}
-	if mq == nil {
-		return nil, fmt.Errorf("agent.NewModule: rabbitmq 为 nil")
-	}
 	if userBridge == nil {
 		return nil, fmt.Errorf("agent.NewModule: UserBridge 为 nil")
 	}
@@ -61,11 +63,13 @@ func NewModule(
 	dataSet := &agentdata.Data{DB: db, RDB: rdb}
 	chat := agent.NewChat(agentConf)
 	summaryUseCase := agentbiz.NewSummaryUseCase(chat, smtp, userBridge, coreBridge, dataSet)
-	summaryService := agentsvc.NewSummaryService(dataSet, mq)
+	asynqClient := event.NewAsynqClient(redisOpt)
+	summaryService := agentsvc.NewSummaryService(dataSet, asynqClient)
 
 	return &Module{
 		summaryService: summaryService,
-		consumer:       agentbiz.NewConsumer(mq, summaryUseCase),
+		consumer:       agentbiz.NewConsumer(redisOpt, summaryUseCase),
+		asynq:          asynqClient,
 	}, nil
 }
 
@@ -75,26 +79,66 @@ func (m *Module) RegisterHTTP(s *khttp.Server) {
 	agentserver.RegisterHTTP(s)
 }
 
-// StartWorkers 启动 summary 消费者（幂等）。
-func (m *Module) StartWorkers() {
+// StartWorkers 启动 asynq summary 消费者（幂等）；失败返回给 cmd/server 转 fatal。
+func (m *Module) StartWorkers() error {
+	if m == nil {
+		return nil
+	}
+	m.mu.Lock()
+	if m.started || m.stopped {
+		m.mu.Unlock()
+		return nil
+	}
+	m.started = true
+	m.mu.Unlock()
+
+	if err := m.consumer.Start(); err != nil {
+		m.mu.Lock()
+		m.started = false
+		m.mu.Unlock()
+		return err
+	}
+	return nil
+}
+
+// StopWorkers 优雅停机（幂等）：关闭 asynq consumer（等待在途 AI 任务完成）。
+// 由 Kratos BeforeStop 调用；连接释放见 Close。
+func (m *Module) StopWorkers() {
 	if m == nil {
 		return
 	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.started {
+	if m.stopped {
+		m.mu.Unlock()
 		return
 	}
-	m.started = true
-	go func() {
-		defer func() {
-			if r := recover(); r != nil {
-				log.Errorf("agent: consumer panic recovered: %v", r)
-			}
-		}()
-		m.consumer.Consume()
-	}()
+	m.stopped = true
+	started := m.started
+	m.mu.Unlock()
+
+	if started && m.consumer != nil {
+		m.consumer.Shutdown()
+	}
 }
 
-// StopWorkers 为对称接口；summary 消费者没有优雅停止通道，随进程退出结束。
-func (m *Module) StopWorkers() {}
+// Close 释放 asynq client（幂等）。由 cmd/server 的 resources cleanup 在 app.Run 返回后调用。
+func (m *Module) Close() {
+	if m == nil {
+		return
+	}
+	m.StopWorkers()
+
+	m.mu.Lock()
+	if m.closed {
+		m.mu.Unlock()
+		return
+	}
+	m.closed = true
+	m.mu.Unlock()
+
+	if m.asynq != nil {
+		if err := m.asynq.Close(); err != nil {
+			log.Errorf("agent: 关闭 asynq client 失败: %v", err)
+		}
+	}
+}
