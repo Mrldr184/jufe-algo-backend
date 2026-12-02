@@ -29,7 +29,7 @@ getent group docker >/dev/null && sudo usermod -aG docker acm_tracker
 
 ```bash
 cd /opt/wust-algo
-git clone https://github.com/WUSTACM/WUST-Algo-tracker.git tracker
+git clone https://github.com/Mrldr184/juxfe-algo-backend.git tracker
 cd /opt/wust-algo/tracker
 
 cp deploy/.env.example deploy/.env
@@ -92,7 +92,8 @@ bash deploy/scripts/status.sh
 
 ## Notes
 
-- The backend code currently uses a hard-coded JWT secret in `app/common/const/const.go`; change it before exposing the service publicly.
+- The JWT secret comes from `JWT_SECRET` in `deploy/.env` and must be **at least 32 characters**;
+  the service refuses to start otherwise. Always use a random value in production.
 - Agent features require valid OpenAI-compatible AI settings, for example DeepSeek:
   `AI_BASE_URL=https://api.deepseek.com`, `AI_MODEL=deepseek-chat`, and `AI_API_KEY=...`.
   Leave `ENABLE_AGENT=0` until those values and SMTP settings are ready.

@@ -1,4 +1,4 @@
-# WUST Algo Server Quickstart
+# JUXFE Algo Server Quickstart
 
 This quickstart assumes Ubuntu 22.04 and the default deployment root `/opt/wust-algo`.
 
@@ -49,8 +49,8 @@ sudo chown -R acm_tracker:acm_tracker /opt/wust-algo
 
 sudo -iu acm_tracker
 cd /opt/wust-algo
-git clone https://github.com/WUSTACM/WUST-Algo-tracker.git tracker
-git clone https://github.com/WUSTACM/WUST-Algo-Frontend.git frontend
+git clone https://github.com/Mrldr184/juxfe-algo-backend.git tracker
+git clone https://github.com/Mrldr184/juxfe-algo-frontend.git frontend
 ```
 
 ## 3. Deploy Backend
