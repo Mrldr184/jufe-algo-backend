@@ -12,6 +12,7 @@ import (
 	"database/sql"
 	stderrors "errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -358,7 +359,16 @@ func (s *SpiderService) Health(ctx context.Context) (*HealthReply, error) {
 	if s.inspector == nil {
 		infoErr = fmt.Errorf("asynq inspector 未初始化")
 	} else {
-		queueInfo, infoErr = s.inspector.GetQueueInfo(event.QueueSpider)
+		// asynq v0.26 的 Inspector.GetQueueInfo 在队列从未创建时返回的是
+		// internal/errors.QueueNotFoundError（internal 包类型，无法 errors.Is(asynq.ErrQueueNotFound) 命中），
+		// 直接调用会把「空队列」误判为故障。这里先用 Queues() 判断队列是否存在：
+		// 不存在 = 空队列（全新部署 / 清理过 asynq 键），指标全 0 且状态 ok。
+		queues, listErr := s.inspector.Queues()
+		if listErr == nil && !slices.Contains(queues, event.QueueSpider) {
+			queueInfo = &asynq.QueueInfo{Queue: event.QueueSpider}
+		} else {
+			queueInfo, infoErr = s.inspector.GetQueueInfo(event.QueueSpider)
+		}
 		servers, serversErr = s.inspector.Servers()
 	}
 
