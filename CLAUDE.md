@@ -1,11 +1,8 @@
 # CLAUDE.md
 
-本仓库对 AI 助手的说明已统一到 [AGENTS.md](./AGENTS.md)，**请以该文件为准**。
-本文件只保留 Claude Code 特有的提示，避免与 AGENTS.md 重复维护而漂移。
+这个仓库给 AI 看的完整说明都在 [AGENTS.md](./AGENTS.md)，**一切以那边为准**。这里只留 4 句最关键的提醒，免得两份文档写重了对不上：
 
-## Claude Code 使用提示
-
-- 改动前先读 `AGENTS.md` 的「协作与发布约定」
-- 部署只允许走 `deploy/scripts/deploy-release.sh`，不要手工改服务器上的脚本或 nginx/配置
-- 判断是否可合并以 GitHub 上 `Backend CI` 的结果为准，不要凭本地印象
-- 合并后确认远端只剩 `main`：`git ls-remote --heads origin`
+- 动代码前先看 [AGENTS.md](./AGENTS.md) 里的「协作和发版的 3 条死规矩」
+- 上线只许走 `deploy/scripts/deploy-release.sh`，别在服务器上直接改脚本、Nginx 或配置文件
+- 能不能合并看 GitHub 上 `Backend CI` 有没有全绿，别凭感觉判断
+- 合并完顺手确认远端只剩 `main`：`git ls-remote --heads origin`

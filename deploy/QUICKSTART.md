@@ -1,17 +1,17 @@
-# JUXFE Algo 后端部署与运维 Quickstart
+# JUXFE Algo 后端部署与运维实战手册
 
-> 适用于 Ubuntu 22.04+，默认部署根目录 `/opt/wust-algo`，运行用户 `acm_tracker`。
-> 终态架构：Nginx + 单进程 `juxfe-algo`（`127.0.0.1:8000`）+ 2 个容器（PostgreSQL 16 / Redis 7）。
-> 服务器上的变更一律走本仓库脚本，不要手工改 `/etc/nginx`、systemd 单元或 `deploy/.env` 以外的配置。
+> 适用于 Ubuntu 22.04+，默认安装在 `/opt/wust-algo`，运行用户 `acm_tracker`。
+> 线上只需要：**Nginx + 1 个后端程序 `juxfe-algo`（`127.0.0.1:8000`）+ 2 个容器（PostgreSQL 16 和 Redis 7）**。
+> **死规矩**：服务器上的所有改动都走仓库脚本，不要手工改 `/etc/nginx` 或 systemd 服务文件。
 
-## 1. 前置条件
+## 1. 先把基础环境装好
 
 ```bash
 sudo apt update
 sudo apt install -y git curl nginx gettext-base postgresql-client build-essential
-docker compose version    # 需要 Docker 与 Compose 插件
+docker compose version    # 确认 Docker 和 Compose 插件已装好
 
-# Go 1.26+（与 go.mod 对齐）
+# 安装 Go 1.26+（与 go.mod 一致）
 cd /tmp
 wget https://go.dev/dl/go1.26.11.linux-amd64.tar.gz
 sudo rm -rf /usr/local/go
@@ -20,7 +20,7 @@ echo 'export PATH=/usr/local/go/bin:$PATH' >> ~/.bashrc
 source ~/.bashrc
 ```
 
-创建部署用户并准备目录：
+建一个专门的部署账号并拉下前后端代码：
 
 ```bash
 sudo adduser acm_tracker
@@ -43,16 +43,19 @@ cp deploy/.env.example deploy/.env
 nano deploy/.env
 ```
 
-`.env` 至少确认：`POSTGRES_PASSWORD`、`REDIS_PASSWORD`、`JWT_SECRET`（≥32 字符随机串）、`REGISTER_INVITE_CODE`。
-`SERVER_HTTP_ADDR` 默认 `127.0.0.1:8000`；`ENABLE_AGENT=0` 直到 AI/SMTP 配置就绪。
+打开 `.env` 后至少把这 4 项改成自己的值：`POSTGRES_PASSWORD`、`REDIS_PASSWORD`、`JWT_SECRET`（至少 32 位随机字符）、`REGISTER_INVITE_CODE`（校队注册邀请码）。
+其余保持默认即可（`SERVER_HTTP_ADDR=127.0.0.1:8000`，AI 模块 `ENABLE_AGENT=0` 先关着）。
+
+然后先自检、再部署：
 
 ```bash
 bash deploy/scripts/preflight.sh
 bash deploy/scripts/deploy-backend.sh
 ```
 
-脚本会依次：安装并启动 PostgreSQL/Redis 容器 → 创建单库 `algo` → 渲染 `conf/server/config.yaml` →
-编译 `bin/juxfe-algo` → 安装 `juxfe-algo.service` 与备份/巡检 timer → 停用旧单元 → 启动并等待健康应答。
+脚本会自动帮你做完：启动 PostgreSQL 和 Redis 容器 → 建单库 `algo` → 渲染 `conf/server/config.yaml` → 编译 `bin/juxfe-algo` → 安装 systemd 服务和备份/巡检定时器 → 启动并等程序就绪。
+
+部署完看一眼状态：
 
 ```bash
 systemctl status juxfe-algo --no-pager
@@ -60,71 +63,72 @@ journalctl -u juxfe-algo -n 100 --no-pager
 bash deploy/scripts/status.sh
 ```
 
-## 3. 首次部署前端与 HTTPS + Cookie 巡检
+## 3. 首次部署前端 & 检查 HTTPS 登录链路
 
 ```bash
 cd /opt/wust-algo/frontend
 cp deploy/.env.example deploy/.env
-nano deploy/.env      # 至少配置 DOMAIN；启用 HTTPS 时填 SSL_CERT_PATH / SSL_KEY_PATH
+nano deploy/.env      # 填 DOMAIN；上 HTTPS 时填 SSL_CERT_PATH 和 SSL_KEY_PATH
 bash deploy/scripts/deploy-frontend.sh
 ```
 
-HTTPS 就绪后确认后端 `deploy/.env` 中 `SESSION_COOKIE_SECURE=true`（生产必须），然后巡检：
+确认后端 `deploy/.env` 里 `SESSION_COOKIE_SECURE=true`（线上 HTTPS 必须开），然后按顺序验一下链路通没通：
 
 ```bash
 sudo nginx -t
 
-# 后端进程：未登录访问受保护接口必须 401（不是 502/500）
+# 直接问后端：没登录返回 401 就说明后端活着（不是 502/500）
 curl -i http://127.0.0.1:8000/v1/user/auth/me
 
-# Nginx 入口（HTTPS）：同样应返回 401，说明反代与鉴权链路正常
+# 经 Nginx HTTPS 问：同样应该返回 401
 curl -i https://<你的域名或IP>/api/user/auth/me
 
-# 登录后检查 Cookie 属性（HttpOnly / Secure / SameSite=Lax / Path=/）
+# 试着登录一次，确认下发了 juxfe_sid 且带有 HttpOnly / Secure / SameSite=Lax
 curl -i -c /tmp/juxfe-cookie.txt -H 'Content-Type: application/json' \
   -d '{"username":"<用户名>","password":"<密码>"}' \
   https://<你的域名或IP>/api/user/auth/login
 grep juxfe_sid /tmp/juxfe-cookie.txt
 ```
 
-## 4. 创建首位管理员
+## 4. 把第一个注册账号升成管理员
 
-先在前端注册普通账号，然后执行：
+先在网页上用邀请码注册好你的普通账号，然后上服务器跑一句：
 
 ```bash
 cd /opt/wust-algo/tracker
 bash deploy/scripts/init-admin.sh your_username
 ```
 
-退出登录再重新登录，即可获得管理员权限。
+网页上退出登录再重新登进来，管理后台就会出现。
 
-## 5. 日常发布（自动备份 + 失败回滚）
+## 5. 以后日常发版（自动备份，出事自动回滚）
 
 ```bash
 cd /opt/wust-algo/tracker && git pull
 cd /opt/wust-algo/frontend && git pull
 cd /opt/wust-algo/tracker
 
-bash deploy/scripts/preflight.sh      # 提前检查命令、变量、目录、端口
-bash deploy/scripts/deploy-release.sh # 备份 → 构建 → 部署后端/前端 → nginx -t → 401 探针
+bash deploy/scripts/preflight.sh      # 先查环境变量、命令和端口
+bash deploy/scripts/deploy-release.sh # 备份 → 构建 → 部署前后端 → nginx -t → 401 探活
 ```
 
-- 发布前备份写入 `/opt/wust-algo/backups/release-<时间戳>/`（bin / conf / 前端 dist / nginx / systemd）。
-- 任一步失败会自动回滚到该备份并重启服务；备份保留供人工核对。
+- 每次发布前都会自动备份到 `/opt/wust-algo/backups/release-<时间戳>/`。
+- 中途只要任何一步失败，脚本会自动还原备份并重启服务。
 
-## 6. 数据库备份与恢复（单库 algo）
+## 6. 数据库备份与恢复（单库 `algo`）
 
-备份由 `wust-db-backup.timer` 定时执行，也可手动触发：
+系统配了每天自动备份的定时器 `wust-db-backup.timer`，你也可以随时手动备一次：
 
 ```bash
 cd /opt/wust-algo/tracker
 bash deploy/scripts/backup-db.sh
 systemctl list-timers wust-db-backup.timer
-ls -l /opt/wust-algo/backups/database/latest   # 指向 db-<时间戳>.tar.gz
+ls -l /opt/wust-algo/backups/database/latest   # 指向最新的 db-<时间戳>.tar.gz
 ```
 
-保留策略：最近 5 份且不超过 7 天；配置 `OSS_BUCKET` 时会额外上传对象存储（未配置只保留本地归档）。
-归档内容为 `db-<时间戳>/algo.dump`（pg_dump custom 格式）与 `SHA256SUMS`。恢复步骤：
+默认留最近 **5 份**且不超过 **7 天**；如果你在 `.env` 里填了 `OSS_BUCKET`，脚本会顺手往同地域对象存储也传一份。
+
+真要恢复数据库时，照下面做：
 
 ```bash
 cd /opt/wust-algo/tracker
@@ -132,10 +136,11 @@ set -a && . deploy/.env && set +a
 cd /opt/wust-algo/backups/database
 tar -xzf latest -C /tmp
 
-# 校验：与备份时记录的 SHA256SUMS 人工比对
+# 先核对文件没损坏
 sha256sum /tmp/db-<时间戳>/algo.dump
 cat /tmp/db-<时间戳>/SHA256SUMS
 
+# 停后端 → 重建空库 → 导入备份 → 重启后端
 sudo systemctl stop juxfe-algo
 docker exec -i wust-algo-postgres psql -U "$POSTGRES_USER" -d postgres \
   -c "DROP DATABASE IF EXISTS \"$POSTGRES_DB\";" -c "CREATE DATABASE \"$POSTGRES_DB\";"
@@ -144,34 +149,26 @@ docker exec -i wust-algo-postgres pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_D
 sudo systemctl start juxfe-algo
 ```
 
-## 7. 巡检与故障排查速查
+## 7. 平时巡检与常见问题排查
 
 ```bash
-systemctl status juxfe-algo --no-pager              # 单元状态
-journalctl -u juxfe-algo -n 200 --no-pager          # 应用日志
-journalctl -u juxfe-algo-healthcheck -n 100 --no-pager  # 定时巡检告警（默认每 10 分钟）
-bash deploy/scripts/status.sh                       # 单元/容器/端口/Redis 水位/asynq 队列
-bash deploy/scripts/preflight.sh                    # 发布前环境自检
+systemctl status juxfe-algo --no-pager                  # 看后端进程状态
+journalctl -u juxfe-algo -n 200 --no-pager              # 看后端最近 200 行日志
+journalctl -u juxfe-algo-healthcheck -n 100 --no-pager  # 看每 10 分钟定时巡检有没有报警
+bash deploy/scripts/status.sh                           # 一键看服务、容器、端口、Redis 内存水位和队列
+bash deploy/scripts/preflight.sh                        # 发布前环境体检
 ```
 
-常见问题：
+**常见状况怎么查：**
+- **登录后一刷新就掉线**：八成是没走 HTTPS 或者后端 `.env` 里 `SESSION_COOKIE_SECURE` 配反了，检查浏览器有没有收到并回传 `juxfe_sid`。
+- **突然登录不了或缓存报错**：跑 `bash deploy/scripts/status.sh` 看 Redis 是不是 `noeviction` 且内存快顶满 80% 了。
+- **爬虫任务一直排队不动**：看 `status.sh` 里的 asynq 队列数量，再翻 `journalctl -u juxfe-algo` 里的抓取报错。
+- **洛谷或 QOJ 抓不到**：检查 `/opt/wust-algo/conf/oj.env` 有没有填这两个平台的抓取账号（模板见 `deploy/oj.env.example`）。
+- **发版失败**：脚本会自动退回上一版；如果还不正常，看它打印出的备份目录核对文件，再跑 `systemctl restart juxfe-algo` 和 `nginx -t`。
 
-- 登录后立刻掉线：确认 HTTPS 已启用、`SESSION_COOKIE_SECURE=true`，浏览器正常回传 `juxfe_sid`。
-- 缓存或登录随机失败：检查 Redis 是否 noeviction 且内存水位低于 80%（`status.sh` 会告警）。
-- 抓取任务堆积：查看 `status.sh` 的 asynq 队列计数与 `journalctl -u juxfe-algo` 中的抓取日志。
-- 发布失败：脚本已自动回滚；按输出的备份路径人工核对，仍异常时 `systemctl restart juxfe-algo` 并检查 `nginx -t`。
+## 8. 坦诚说明：目前还没彻底解决的 2 个运维风险
 
-## 8. 已知风险与建议（未完全闭环）
+下面两件事现在先按“个人自维护可接受”搁着，不假装已经修完，心里要有数：
 
-以下两项是终验收审计（docs/04 的 OPS-04 / OPS-05）确认仍未闭环的风险，**当前按风险接受处理，不代表已解决**：
-
-- **服务账号权限过大（OPS-05）**：部署账号 acm_tracker 仍在 sudo 与 docker 组中。
-  docker 组等价于宿主机 root，因此该账号一旦泄露即等同 root 失守。当前为单管理员自维服务器，
-  接受该风险以换取部署便利；**更换服务器 / 增加协作者 / 开放注册前**应按最小权限收紧：
-  - 把服务账号移出 docker 组，容器操作改用受限 helper（或由 root 执行 compose 相关单元）；
-  - 用 /etc/sudoers.d/ 白名单替换全量 sudo（仅保留 nginx -t、systemctl、部署脚本所需命令）；
-  - 部署目录与备份目录按最小可写范围授权，不要整盘 chown。
-- **备份未异地（OPS-04）**：数据库备份默认写入 DB_BACKUP_DIR（缺省 /opt/wust-algo/backups/database），
-  与生产数据同盘；OS/磁盘故障会同时丢生产与备份。OSS_BUCKET 上传只是可选钩子且当前未配置。
-  建议后续接入**同地域对象存储**（开启版本化 + 生命周期），并给 status.sh 增加"最近一次备份时间/大小"检查；
-  在完成异地备份前，应把该风险视为灾备缺口。
+- **服务账号权限偏大（`OPS-05`）**：部署账号 `acm_tracker` 目前在 `sudo` 和 `docker` 组里（进 `docker` 组基本就等同于 `root`）。一个人自己管机器图省事还能接受；**如果以后换新服务器、拉别人一起维护或准备大范围开放**，建议收紧：把 `acm_tracker` 移出 `docker` 组，用 `/etc/sudoers.d/` 白名单只放行 `nginx -t` 和 `systemctl` 等必要命令。
+- **备份还和数据库在同一块云盘（`OPS-04`）**：目前备份默认写在 `/opt/wust-algo/backups/database`，万一这块云盘坏了，生产数据和备份会一起丢。脚本里已经留好了 `OSS_BUCKET` 上传钩子，建议正式开放学生注册前配一个同地域阿里云 OSS（走内网免费传，开启版本控制防误删）。
