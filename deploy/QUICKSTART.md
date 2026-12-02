@@ -1,38 +1,17 @@
-# JUXFE Algo Server Quickstart
+# JUXFE Algo 后端部署与运维 Quickstart
 
-This quickstart assumes Ubuntu 22.04 and the default deployment root `/opt/wust-algo`.
+> 适用于 Ubuntu 22.04+，默认部署根目录 `/opt/wust-algo`，运行用户 `acm_tracker`。
+> 终态架构：Nginx + 单进程 `juxfe-algo`（`127.0.0.1:8000`）+ 2 个容器（PostgreSQL 16 / Redis 7）。
+> 服务器上的变更一律走本仓库脚本，不要手工改 `/etc/nginx`、systemd 单元或 `deploy/.env` 以外的配置。
 
-## 1. Prepare System Packages
+## 1. 前置条件
 
 ```bash
 sudo apt update
 sudo apt install -y git curl nginx gettext-base postgresql-client build-essential
-```
+docker compose version    # 需要 Docker 与 Compose 插件
 
-Create the deployment user:
-
-```bash
-sudo adduser acm_tracker
-sudo usermod -aG sudo acm_tracker
-getent group docker >/dev/null && sudo usermod -aG docker acm_tracker
-```
-
-Install Docker with the Compose plugin if it is not already available:
-
-```bash
-docker compose version
-```
-
-Install Node.js 22 for frontend builds:
-
-```bash
-curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
-sudo apt install -y nodejs
-```
-
-Install Go matching `go.mod`:
-
-```bash
+# Go 1.26+（与 go.mod 对齐）
 cd /tmp
 wget https://go.dev/dl/go1.26.11.linux-amd64.tar.gz
 sudo rm -rf /usr/local/go
@@ -41,95 +20,143 @@ echo 'export PATH=/usr/local/go/bin:$PATH' >> ~/.bashrc
 source ~/.bashrc
 ```
 
-## 2. Clone Repositories
+创建部署用户并准备目录：
 
 ```bash
+sudo adduser acm_tracker
+sudo usermod -aG sudo acm_tracker
+getent group docker >/dev/null && sudo usermod -aG docker acm_tracker
+
 sudo mkdir -p /opt/wust-algo
 sudo chown -R acm_tracker:acm_tracker /opt/wust-algo
-
 sudo -iu acm_tracker
 cd /opt/wust-algo
 git clone https://github.com/Mrldr184/juxfe-algo-backend.git tracker
 git clone https://github.com/Mrldr184/juxfe-algo-frontend.git frontend
 ```
 
-## 3. Deploy Backend
+## 2. 首次部署后端
 
 ```bash
 cd /opt/wust-algo/tracker
 cp deploy/.env.example deploy/.env
 nano deploy/.env
+```
+
+`.env` 至少确认：`POSTGRES_PASSWORD`、`REDIS_PASSWORD`、`JWT_SECRET`（≥32 字符随机串）、`REGISTER_INVITE_CODE`。
+`SERVER_HTTP_ADDR` 默认 `127.0.0.1:8000`；`ENABLE_AGENT=0` 直到 AI/SMTP 配置就绪。
+
+```bash
+bash deploy/scripts/preflight.sh
 bash deploy/scripts/deploy-backend.sh
 ```
 
-Keep `ENABLE_AGENT=0` until OpenAI-compatible AI settings are real.
-For DeepSeek, set `AI_BASE_URL=https://api.deepseek.com`, `AI_MODEL=deepseek-chat`, and `AI_API_KEY`.
-Set `SMTP_*` to real values before enabling email delivery; missing or placeholder SMTP values do not need to block the in-page AI summary service.
-Set `JWT_SECRET` to a random value of at least 32 characters before starting the services.
-
-The backend deploy installs `wust-db-backup.timer`, which runs PostgreSQL dumps into `/opt/wust-algo/backups/database` by default. Run a backup manually with:
+脚本会依次：安装并启动 PostgreSQL/Redis 容器 → 创建单库 `algo` → 渲染 `conf/server/config.yaml` →
+编译 `bin/juxfe-algo` → 安装 `juxfe-algo.service` 与备份/巡检 timer → 停用旧单元 → 启动并等待健康应答。
 
 ```bash
-cd /opt/wust-algo/tracker
-bash deploy/scripts/backup-db.sh
-systemctl list-timers wust-db-backup.timer
+systemctl status juxfe-algo --no-pager
+journalctl -u juxfe-algo -n 100 --no-pager
+bash deploy/scripts/status.sh
 ```
 
-To verify a dump before a restore window:
-
-```bash
-pg_restore --list /opt/wust-algo/backups/database/latest/algo_user.dump >/dev/null
-pg_restore --list /opt/wust-algo/backups/database/latest/algo_core_data.dump >/dev/null
-```
-
-To restore, stop the app services, create fresh target databases, then run `pg_restore --clean --if-exists --no-owner --no-privileges -d <database> <dump-file>` for each dump.
-
-## 4. Deploy Frontend
+## 3. 首次部署前端与 HTTPS + Cookie 巡检
 
 ```bash
 cd /opt/wust-algo/frontend
 cp deploy/.env.example deploy/.env
-nano deploy/.env
+nano deploy/.env      # 至少配置 DOMAIN；启用 HTTPS 时填 SSL_CERT_PATH / SSL_KEY_PATH
 bash deploy/scripts/deploy-frontend.sh
 ```
 
-Set `DOMAIN` in `deploy/.env` before running the frontend script.
-
-For routine releases after both repositories already exist on the server, use the full release wrapper:
+HTTPS 就绪后确认后端 `deploy/.env` 中 `SESSION_COOKIE_SECURE=true`（生产必须），然后巡检：
 
 ```bash
-cd /opt/wust-algo/tracker
-git pull
-cd /opt/wust-algo/frontend
-git pull
-cd /opt/wust-algo/tracker
-bash deploy/scripts/preflight.sh
-bash deploy/scripts/deploy-release.sh
+sudo nginx -t
+
+# 后端进程：未登录访问受保护接口必须 401（不是 502/500）
+curl -i http://127.0.0.1:8000/v1/user/auth/me
+
+# Nginx 入口（HTTPS）：同样应返回 401，说明反代与鉴权链路正常
+curl -i https://<你的域名或IP>/api/user/auth/me
+
+# 登录后检查 Cookie 属性（HttpOnly / Secure / SameSite=Lax / Path=/）
+curl -i -c /tmp/juxfe-cookie.txt -H 'Content-Type: application/json' \
+  -d '{"username":"<用户名>","password":"<密码>"}' \
+  https://<你的域名或IP>/api/user/auth/login
+grep juxfe_sid /tmp/juxfe-cookie.txt
 ```
 
-The wrapper runs the same preflight checks automatically, creates a backup under `/opt/wust-algo/backups`, deploys backend and frontend, reloads services, tests Nginx, and checks the configured health URL.
-Run `deploy/scripts/preflight.sh` by itself when you want to verify commands, required environment variables, writable deployment directories, frontend path, and obvious port conflicts before a release window.
+## 4. 创建首位管理员
 
-## 5. Create First Admin
-
-Register a normal account from the website, then run:
+先在前端注册普通账号，然后执行：
 
 ```bash
 cd /opt/wust-algo/tracker
 bash deploy/scripts/init-admin.sh your_username
 ```
 
-## 6. Check Status
+退出登录再重新登录，即可获得管理员权限。
+
+## 5. 日常发布（自动备份 + 失败回滚）
+
+```bash
+cd /opt/wust-algo/tracker && git pull
+cd /opt/wust-algo/frontend && git pull
+cd /opt/wust-algo/tracker
+
+bash deploy/scripts/preflight.sh      # 提前检查命令、变量、目录、端口
+bash deploy/scripts/deploy-release.sh # 备份 → 构建 → 部署后端/前端 → nginx -t → 401 探针
+```
+
+- 发布前备份写入 `/opt/wust-algo/backups/release-<时间戳>/`（bin / conf / 前端 dist / nginx / systemd）。
+- 任一步失败会自动回滚到该备份并重启服务；备份保留供人工核对。
+
+## 6. 数据库备份与恢复（单库 algo）
+
+备份由 `wust-db-backup.timer` 定时执行，也可手动触发：
 
 ```bash
 cd /opt/wust-algo/tracker
-bash deploy/scripts/status.sh
-curl http://127.0.0.1:18080/v1/user/group/list
+bash deploy/scripts/backup-db.sh
+systemctl list-timers wust-db-backup.timer
+ls -l /opt/wust-algo/backups/database/latest   # 指向 db-<时间戳>.tar.gz
 ```
 
-Check spider jobs when users report stale OJ data:
+保留策略：最近 5 份且不超过 7 天；配置 `OSS_BUCKET` 时会额外上传对象存储（未配置只保留本地归档）。
+归档内容为 `db-<时间戳>/algo.dump`（pg_dump custom 格式）与 `SHA256SUMS`。恢复步骤：
 
 ```bash
-curl -H "Authorization: Bearer <jwt>" 'http://127.0.0.1:8088/api/core/spider/jobs?scope=all&page=1&pageSize=20'
-curl -H "Authorization: Bearer <jwt>" 'http://127.0.0.1:8088/api/core/spider/status?userId=4'
+cd /opt/wust-algo/tracker
+set -a && . deploy/.env && set +a
+cd /opt/wust-algo/backups/database
+tar -xzf latest -C /tmp
+
+# 校验：与备份时记录的 SHA256SUMS 人工比对
+sha256sum /tmp/db-<时间戳>/algo.dump
+cat /tmp/db-<时间戳>/SHA256SUMS
+
+sudo systemctl stop juxfe-algo
+docker exec -i wust-algo-postgres psql -U "$POSTGRES_USER" -d postgres \
+  -c "DROP DATABASE IF EXISTS \"$POSTGRES_DB\";" -c "CREATE DATABASE \"$POSTGRES_DB\";"
+docker exec -i wust-algo-postgres pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+  --clean --if-exists --no-owner --no-privileges < /tmp/db-<时间戳>/algo.dump
+sudo systemctl start juxfe-algo
 ```
+
+## 7. 巡检与故障排查速查
+
+```bash
+systemctl status juxfe-algo --no-pager              # 单元状态
+journalctl -u juxfe-algo -n 200 --no-pager          # 应用日志
+journalctl -u juxfe-algo-healthcheck -n 100 --no-pager  # 定时巡检告警（默认每 10 分钟）
+bash deploy/scripts/status.sh                       # 单元/容器/端口/Redis 水位/asynq 队列
+bash deploy/scripts/preflight.sh                    # 发布前环境自检
+```
+
+常见问题：
+
+- 登录后立刻掉线：确认 HTTPS 已启用、`SESSION_COOKIE_SECURE=true`，浏览器正常回传 `juxfe_sid`。
+- 缓存或登录随机失败：检查 Redis 是否 noeviction 且内存水位低于 80%（`status.sh` 会告警）。
+- 抓取任务堆积：查看 `status.sh` 的 asynq 队列计数与 `journalctl -u juxfe-algo` 中的抓取日志。
+- 发布失败：脚本已自动回滚；按输出的备份路径人工核对，仍异常时 `systemctl restart juxfe-algo` 并检查 `nginx -t`。

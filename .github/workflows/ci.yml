@@ -41,6 +41,10 @@ jobs:
       - name: Lint shell scripts
         run: shellcheck -x -P deploy/scripts deploy/scripts/*.sh
 
+      # 文档防回潮门禁（docs/07 第六节）：README 与 deploy/*.md 禁词/代码块语言/相对链接校验。
+      - name: Documentation guardrails
+        run: bash .github/scripts/check-docs.sh
+
       - name: Run tests
         run: make test
 
