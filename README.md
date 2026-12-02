@@ -131,8 +131,8 @@ cd /opt/wust-algo
 ### 3. 获取代码
 
 ```bash
-git clone https://github.com/WUSTACM/WUST-Algo-tracker.git tracker
-git clone https://github.com/WUSTACM/WUST-Algo-Frontend.git frontend
+git clone https://github.com/Mrldr184/juxfe-algo-backend.git tracker
+git clone https://github.com/Mrldr184/juxfe-algo-frontend.git frontend
 ```
 
 也可以将打包好的源码传到服务器后解压到 `tracker` 和 `frontend`。
@@ -247,10 +247,10 @@ AI_API_KEY=replace-with-your-api-key
 
 ## 注册和管理员
 
-注册默认需要邀请码，默认值在后端系统配置中初始化为：
+注册默认需要邀请码，默认值由 `defaultRegisterInviteCode` 决定：
 
 ```text
-wustacm666
+juxfe2026
 ```
 
 管理员可在后台系统设置中修改邀请码。
