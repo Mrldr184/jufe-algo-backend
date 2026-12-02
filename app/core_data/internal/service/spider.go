@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"cwxu-algo/api/core/v1/spider"
-	"cwxu-algo/app/common/permission"
 	"cwxu-algo/app/common/utils/auth"
 	"cwxu-algo/app/core_data/internal/data"
 	"cwxu-algo/app/core_data/internal/data/model"
@@ -123,12 +122,12 @@ func (s *SpiderService) platformRefreshStartedWithin(userId int64, platform stri
 }
 
 func (s *SpiderService) Update(ctx context.Context, req *spider.UpdateReq) (*spider.UpdateRes, error) {
-	// 鉴权：仅本人、教练或管理员可触发刷新
-	current := auth.GetCurrentUser(ctx)
-	if current == nil {
-		return nil, errors.Unauthorized("未登录", "请先登录")
+	// 鉴权：本人或教练/管理员可触发刷新（CanOperateUser 能力方法）。
+	sess, err := requireSession(ctx)
+	if err != nil {
+		return nil, err
 	}
-	if !canViewUserDetail(ctx, req.UserId) {
+	if !sess.CanOperateUser(req.UserId) {
 		return nil, UpdateForbidden
 	}
 	platform := strings.TrimSpace(req.GetPlatform())
@@ -155,7 +154,7 @@ func (s *SpiderService) Update(ctx context.Context, req *spider.UpdateReq) (*spi
 		}
 		return nil, RateLimitError
 	}
-	requesterId := int64(current.UserID)
+	requesterId := sess.UserID
 	jobId, err := s.spider.Do(req.UserId, true, "manual", requesterId, platform, false) // 全量或单平台更新
 	if err != nil {
 		if stderrors.Is(err, task.ErrActiveRefreshJob) {
@@ -208,28 +207,20 @@ func toUnix(t *time.Time) int64 {
 	return t.Unix()
 }
 
-func isCoachOrAdmin(ctx context.Context) bool {
-	current := auth.GetCurrentUser(ctx)
-	if current == nil {
-		return false
+// requireSession 从请求上下文取当前登录会话；全局 SessionAuthMiddleware 已强制登录，
+// 这里兜底处理直接调用 service 的场景（单测等）。
+func requireSession(ctx context.Context) (*auth.Session, error) {
+	sess, err := auth.FromContext(ctx)
+	if err != nil || sess == nil {
+		return nil, errors.Unauthorized("未登录", "请先登录")
 	}
-	return canManageCoreOps(current.RoleID)
+	return sess, nil
 }
 
-func canViewUserDetail(ctx context.Context, userId int64) bool {
-	current := auth.GetCurrentUser(ctx)
-	if current == nil {
-		return false
-	}
-	return canOperateUserDetail(int64(current.UserID), current.RoleID, userId)
-}
-
-func canManageCoreOps(roleID int) bool {
-	return roleID == permission.RoleAdmin || roleID == permission.RoleCoach
-}
-
-func canOperateUserDetail(currentUserID int64, roleID int, targetUserID int64) bool {
-	return currentUserID == targetUserID || canManageCoreOps(roleID)
+// internalError 记录内部原始错误，对外仅返回通用中文提示（SEC-17）。
+func internalError(reason, operation string, cause error) error {
+	log.Errorf("%s failed: %v", operation, cause)
+	return errors.InternalServer(reason, "服务器内部错误，请稍后重试")
 }
 
 func jobToPb(job model.SpiderRefreshJob, canViewError bool) *spider.JobInfo {
@@ -259,11 +250,15 @@ func (s *SpiderService) Job(ctx context.Context, req *spider.JobReq) (*spider.Jo
 	if req.JobId <= 0 {
 		return nil, errors.BadRequest("参数错误", "jobId不能为空")
 	}
+	sess, err := requireSession(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var job model.SpiderRefreshJob
 	if err := s.db.Where("id = ?", req.JobId).First(&job).Error; err != nil {
 		return nil, errors.NotFound("任务不存在", "未找到抓取任务")
 	}
-	if !canViewUserDetail(ctx, job.UserID) {
+	if !sess.CanOperateUser(job.UserID) {
 		return nil, errors.Forbidden("权限错误", "无权查看该任务")
 	}
 	return &spider.JobRes{
@@ -282,9 +277,9 @@ func (s *SpiderService) Jobs(ctx context.Context, req *spider.JobsReq) (*spider.
 	if pageSize <= 0 || pageSize > 100 {
 		pageSize = 20
 	}
-	current := auth.GetCurrentUser(ctx)
-	if current == nil {
-		return nil, errors.Unauthorized("未登录", "请先登录")
+	sess, err := requireSession(ctx)
+	if err != nil {
+		return nil, err
 	}
 
 	query := s.db.Model(&model.SpiderRefreshJob{})
@@ -293,14 +288,14 @@ func (s *SpiderService) Jobs(ctx context.Context, req *spider.JobsReq) (*spider.
 		scope = "mine"
 	}
 	if scope == "all" {
-		if !isCoachOrAdmin(ctx) {
+		if !sess.IsCoachOrAdmin() {
 			return nil, errors.Forbidden("权限错误", "无权查看全站抓取任务")
 		}
 		if req.UserId > 0 {
 			query = query.Where("user_id = ?", req.UserId)
 		}
 	} else {
-		query = query.Where("user_id = ? OR requester_id = ?", current.UserID, current.UserID)
+		query = query.Where("user_id = ? OR requester_id = ?", sess.UserID, sess.UserID)
 	}
 	if req.Status != "" {
 		query = query.Where("status = ?", req.Status)
@@ -316,7 +311,7 @@ func (s *SpiderService) Jobs(ctx context.Context, req *spider.JobsReq) (*spider.
 	}
 	list := make([]*spider.JobInfo, 0, len(jobs))
 	for _, job := range jobs {
-		list = append(list, jobToPb(job, canViewUserDetail(ctx, job.UserID)))
+		list = append(list, jobToPb(job, sess.CanOperateUser(job.UserID)))
 	}
 	return &spider.JobsRes{
 		Code:    0,
@@ -327,8 +322,8 @@ func (s *SpiderService) Jobs(ctx context.Context, req *spider.JobsReq) (*spider.
 }
 
 func (s *SpiderService) Health(ctx context.Context) (*HealthReply, error) {
-	if auth.GetCurrentUser(ctx) == nil {
-		return nil, errors.Unauthorized("未登录", "请先登录")
+	if _, err := requireSession(ctx); err != nil {
+		return nil, err
 	}
 
 	countByStatus := func(status string) (int64, error) {
@@ -369,9 +364,9 @@ func (s *SpiderService) Retry(ctx context.Context, jobId int64) (*RetryJobReply,
 	if jobId <= 0 {
 		return nil, errors.BadRequest("参数错误", "jobId不能为空")
 	}
-	current := auth.GetCurrentUser(ctx)
-	if current == nil {
-		return nil, errors.Unauthorized("未登录", "请先登录")
+	sess, err := requireSession(ctx)
+	if err != nil {
+		return nil, err
 	}
 	var job model.SpiderRefreshJob
 	if err := s.db.Where("id = ?", jobId).First(&job).Error; err != nil {
@@ -380,14 +375,14 @@ func (s *SpiderService) Retry(ctx context.Context, jobId int64) (*RetryJobReply,
 	if job.Status != "failed" {
 		return nil, errors.BadRequest("状态错误", "只能重试失败任务")
 	}
-	if !canViewUserDetail(ctx, job.UserID) {
+	if !sess.CanOperateUser(job.UserID) {
 		return nil, errors.Forbidden("权限错误", "无权重试该任务")
 	}
 	platform := job.CurrentPlatform
 	if job.TotalPlatforms != 1 {
 		platform = ""
 	}
-	newJobId, err := s.spider.Do(job.UserID, job.NeedAll, "retry", int64(current.UserID), platform, false)
+	newJobId, err := s.spider.Do(job.UserID, job.NeedAll, "retry", sess.UserID, platform, false)
 	if err != nil {
 		if stderrors.Is(err, task.ErrActiveRefreshJob) {
 			return &RetryJobReply{
@@ -411,11 +406,11 @@ func (s *SpiderService) Retry(ctx context.Context, jobId int64) (*RetryJobReply,
 }
 
 func (s *SpiderService) RebuildAll(ctx context.Context) (*RebuildAllReply, error) {
-	current := auth.GetCurrentUser(ctx)
-	if current == nil {
-		return nil, errors.Unauthorized("未登录", "请先登录")
+	sess, err := requireSession(ctx)
+	if err != nil {
+		return nil, err
 	}
-	if !canManageCoreOps(current.RoleID) {
+	if !sess.IsCoachOrAdmin() {
 		return nil, errors.Forbidden("权限错误", "只有管理员和教练可以触发全站重爬")
 	}
 
@@ -434,7 +429,7 @@ func (s *SpiderService) RebuildAll(ctx context.Context) (*RebuildAllReply, error
 		JobIds:     make([]int64, 0, len(userIds)),
 	}
 	for _, userId := range userIds {
-		jobId, err := s.spider.Do(userId, true, "admin_rebuild", int64(current.UserID), "", false)
+		jobId, err := s.spider.Do(userId, true, "admin_rebuild", sess.UserID, "", false)
 		if err != nil {
 			if stderrors.Is(err, task.ErrActiveRefreshJob) {
 				reply.Skipped++
@@ -460,7 +455,11 @@ func (s *SpiderService) Status(ctx context.Context, req *spider.StatusReq) (*spi
 	if req.UserId <= 0 {
 		return nil, errors.BadRequest("参数错误", "userId不能为空")
 	}
-	if !auth.VerifySelfOrAbove(ctx, uint(req.UserId)) && !isCoachOrAdmin(ctx) {
+	sess, err := requireSession(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !sess.CanOperateUser(req.UserId) {
 		return nil, errors.Forbidden("权限错误", "无权查看该用户抓取状态")
 	}
 
@@ -478,7 +477,7 @@ func (s *SpiderService) Status(ctx context.Context, req *spider.StatusReq) (*spi
 	}
 
 	now := time.Now()
-	canViewError := canViewUserDetail(ctx, req.UserId)
+	canViewError := sess.CanOperateUser(req.UserId)
 	result := make([]*spider.SyncStatusInfo, 0, len(platforms))
 	for _, plat := range platforms {
 		item, ok := statusByPlatform[plat.Platform]
@@ -527,8 +526,12 @@ func (s *SpiderService) Status(ctx context.Context, req *spider.StatusReq) (*spi
 }
 
 func (s *SpiderService) SetSpider(ctx context.Context, req *spider.SetSpiderReq) (*spider.SetSpiderRep, error) {
-	// 校验JWT：只能设置自己的 spider，或者管理员可以设置任何人
-	if !auth.VerifySelfOrAbove(ctx, uint(req.UserId)) {
+	// 绑定 OJ 账号属于改资料写操作：本人或管理员（CanEditProfile）。
+	sess, err := requireSession(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !sess.CanEditProfile(req.UserId) {
 		return nil, SetForbidden
 	}
 	platform, ok := spiderpkg.CanonicalPlatform(req.Platform)
@@ -569,7 +572,7 @@ func (s *SpiderService) SetSpider(ctx context.Context, req *spider.SetSpiderReq)
 	// 注意：这里绝不能提前删除 submit_logs（旧数据由全量抓取事务内替换），否则抓取失败会丢历史数据
 	s.invalidateUserStatisticCache(ctx, req.UserId)
 	// 换号（changed）时才允许抓取结果少于旧数据，避免新账号小号被 rejectIncompleteFullFetch 拦住
-	if _, err := s.spider.Do(req.UserId, true, "bind", int64(auth.GetCurrentUserId(ctx)), platform, changed); err != nil {
+	if _, err := s.spider.Do(req.UserId, true, "bind", sess.UserID, platform, changed); err != nil {
 		recordCoreOperation(ctx, s.db, "spider.set_binding", "user", req.UserId, map[string]any{
 			"platform":    req.Platform,
 			"enqueueFail": err.Error(),
@@ -704,14 +707,14 @@ type UnbindReply struct {
 // 单事务内删除 platforms（级联 spider_sync_statuses）、submit_logs、
 // user_solved_problems 与 contest_participations，提交后再清该用户缓存。
 func (s *SpiderService) Unbind(ctx context.Context, req UnbindRequest) (*UnbindReply, error) {
-	current := auth.GetCurrentUser(ctx)
-	if current == nil {
-		return nil, errors.Unauthorized("未登录", "请先登录")
+	sess, err := requireSession(ctx)
+	if err != nil {
+		return nil, err
 	}
 	if req.UserID <= 0 {
 		return nil, errors.BadRequest("参数错误", "userId不能为空")
 	}
-	if !canViewUserDetail(ctx, req.UserID) {
+	if !sess.CanOperateUser(req.UserID) {
 		return nil, errors.Forbidden("权限错误", "无权解绑该用户的 OJ 账号")
 	}
 	platform, ok := spiderpkg.CanonicalPlatform(req.Platform)
@@ -720,7 +723,7 @@ func (s *SpiderService) Unbind(ctx context.Context, req UnbindRequest) (*UnbindR
 	}
 
 	removed := false
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// 1. platforms：外键 ON DELETE CASCADE 同时删掉 spider_sync_statuses
 		result := tx.Where("user_id = ? AND platform = ?", req.UserID, platform).Delete(&model.Platform{})
 		if result.Error != nil {

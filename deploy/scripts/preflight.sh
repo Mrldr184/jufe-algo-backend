@@ -182,6 +182,17 @@ if [[ -n "${JWT_SECRET:-}" ]]; then
   fi
 fi
 
+# 1B 注册加固：必须配置 REGISTER_INVITE_CODE 且不能是示例占位符（不再有硬编码默认邀请码）。
+require_env_value REGISTER_INVITE_CODE
+if [[ "${REGISTER_INVITE_CODE:-}" == replace-with-* ]]; then
+  fail "REGISTER_INVITE_CODE is still a placeholder; set a real invite code before deploying"
+fi
+
+# 1B 会话 Cookie：生产（HTTPS）必须 Secure；仅本地 HTTP 联调允许显式 false。
+if [[ "${SESSION_COOKIE_SECURE:-true}" != "true" ]]; then
+  fail "SESSION_COOKIE_SECURE must be true in production (only local HTTP debugging may set false)"
+fi
+
 case "${ENABLE_AGENT:-}" in
   0 | 1) ok "ENABLE_AGENT=${ENABLE_AGENT} (agent routes mounted only when 1)" ;;
   *) fail "ENABLE_AGENT must be 0 or 1, got ${ENABLE_AGENT:-<unset>}" ;;

@@ -32,7 +32,8 @@ type ContestLogService struct {
 func (c ContestLogService) GetContestList(ctx context.Context, req *contest_log.GetContestListReq) (*contest_log.GetContestListRes, error) {
 	logs, total, err := c.sbDal.GetContestList(ctx, req.UserId, req.Offset, req.Limit, req.Platform)
 	if err != nil {
-		return nil, errors.InternalServer("内部服务器错误", err.Error())
+		log.Errorf("contest: 查询比赛数据失败: %v", err)
+		return nil, errors.InternalServer("内部服务器错误", "服务暂时不可用，请稍后重试")
 	}
 
 	items := make([]*contest_log.ContestLog, 0, len(logs))
@@ -67,7 +68,8 @@ func (c ContestLogService) GetContestRanking(ctx context.Context, req *contest_l
 		if stderrors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, errors.NotFound("比赛不存在", "未找到比赛")
 		}
-		return nil, errors.InternalServer("内部服务器错误", err.Error())
+		log.Errorf("contest: 查询比赛数据失败: %v", err)
+		return nil, errors.InternalServer("内部服务器错误", "服务暂时不可用，请稍后重试")
 	}
 
 	contestProto := &contest_log.ContestLog{
@@ -107,7 +109,8 @@ func (c ContestLogService) GetContestRanking(ctx context.Context, req *contest_l
 
 	allLogs, err := c.sbDal.GetContestParticipants(ctx, contest.ContestId, contest.Platform, userIds)
 	if err != nil {
-		return nil, errors.InternalServer("内部服务器错误", err.Error())
+		log.Errorf("contest: 查询比赛数据失败: %v", err)
+		return nil, errors.InternalServer("内部服务器错误", "服务暂时不可用，请稍后重试")
 	}
 	var logs []model.ContestLog
 	total := int64(len(allLogs))
@@ -122,7 +125,8 @@ func (c ContestLogService) GetContestRanking(ctx context.Context, req *contest_l
 	} else {
 		logs, total, err = c.sbDal.GetContestRanking(ctx, contest.ContestId, contest.Platform, req.Offset, req.Limit, userIds)
 		if err != nil {
-			return nil, errors.InternalServer("内部服务器错误", err.Error())
+			log.Errorf("contest: 查询比赛数据失败: %v", err)
+			return nil, errors.InternalServer("内部服务器错误", "服务暂时不可用，请稍后重试")
 		}
 	}
 
@@ -249,7 +253,8 @@ func (c ContestLogService) fetchUserNames(ctx context.Context, logs []model.Cont
 func (c ContestLogService) GetUserContestHistory(ctx context.Context, req *contest_log.GetUserContestHistoryReq) (*contest_log.GetUserContestHistoryRes, error) {
 	logs, err := c.sbDal.GetContestByUserId(ctx, req.UserId, req.Cursor, req.Limit, req.Platform)
 	if err != nil {
-		return nil, errors.InternalServer("内部服务器错误", err.Error())
+		log.Errorf("contest: 查询比赛数据失败: %v", err)
+		return nil, errors.InternalServer("内部服务器错误", "服务暂时不可用，请稍后重试")
 	}
 
 	items := make([]*contest_log.ContestLog, 0, len(logs))

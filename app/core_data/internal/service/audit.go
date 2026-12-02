@@ -15,12 +15,11 @@ func recordCoreOperation(ctx context.Context, db *gorm.DB, action, targetType st
 	if db == nil {
 		return
 	}
-	current := auth.GetCurrentUser(ctx)
 	operatorID := int64(0)
 	operatorRole := 0
-	if current != nil {
-		operatorID = int64(current.UserID)
-		operatorRole = current.RoleID
+	if sess, err := auth.FromContext(ctx); err == nil && sess != nil {
+		operatorID = sess.UserID
+		operatorRole = sess.RoleID
 	}
 	detailJSON := "{}"
 	if len(detail) > 0 {

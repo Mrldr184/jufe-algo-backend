@@ -3,12 +3,12 @@ package service
 import (
 	"context"
 	"cwxu-algo/api/core/v1/bulletin"
-	"cwxu-algo/app/common/permission"
 	"cwxu-algo/app/common/utils/auth"
 	"cwxu-algo/app/core_data/internal/data/dal"
 	"cwxu-algo/app/core_data/internal/data/model"
 
 	"github.com/go-kratos/kratos/v2/errors"
+	"github.com/go-kratos/kratos/v2/log"
 	"github.com/microcosm-cc/bluemonday"
 	"gorm.io/gorm"
 )
@@ -28,6 +28,21 @@ func NewBulletinService(bulletinDal *dal.BulletinDal) *BulletinService {
 	return &BulletinService{bulletinDal: bulletinDal}
 }
 
+// bulletinSession 读取当前登录会话；缺失时返回 nil（接口按既有 Code 语义返回权限不足）。
+func bulletinSession(ctx context.Context) *auth.Session {
+	sess, err := auth.FromContext(ctx)
+	if err != nil {
+		return nil
+	}
+	return sess
+}
+
+// bulletinError 内部记录原始错误，对外仅返回通用中文提示（SEC-17）。
+func bulletinError(reason, operation string, cause error) error {
+	log.Errorf("%s failed: %v", operation, cause)
+	return errors.InternalServer(reason, "服务器内部错误，请稍后重试")
+}
+
 // modelToProto 将 GORM 模型转换为 proto 消息
 func (s *BulletinService) modelToProto(m *model.Bulletin) *bulletin.BulletinInfo {
 	return &bulletin.BulletinInfo{
@@ -44,8 +59,9 @@ func (s *BulletinService) modelToProto(m *model.Bulletin) *bulletin.BulletinInfo
 
 // Create 创建公告（教练/管理员）
 func (s *BulletinService) Create(ctx context.Context, req *bulletin.CreateBulletinReq) (*bulletin.CreateBulletinRes, error) {
-	// 权限校验：至少教练
-	if !auth.VerifyMinRole(ctx, permission.RoleCoach) {
+	// 权限校验：公告管理归教练/管理员（CanManageBulletin，避免 RoleCoach=2 数字比较漏掉管理员）。
+	sess := bulletinSession(ctx)
+	if sess == nil || !sess.CanManageBulletin() {
 		return &bulletin.CreateBulletinRes{
 			Code:    1,
 			Message: "权限不足，仅教练和管理员可发布公告",
@@ -82,24 +98,15 @@ func (s *BulletinService) Create(ctx context.Context, req *bulletin.CreateBullet
 		}, nil
 	}
 
-	// 获取当前用户信息
-	user := auth.GetCurrentUser(ctx)
-	if user == nil {
-		return &bulletin.CreateBulletinRes{
-			Code:    1,
-			Message: "未获取到用户信息",
-		}, nil
-	}
-
 	m := &model.Bulletin{
 		Title:      title,
 		Content:    content,
-		AuthorID:   int64(user.UserID),
-		AuthorName: user.Name,
+		AuthorID:   sess.UserID,
+		AuthorName: sess.Name,
 		IsPinned:   req.IsPinned,
 	}
 	if err := s.bulletinDal.Create(m); err != nil {
-		return nil, errors.InternalServer("创建失败", err.Error())
+		return nil, bulletinError("创建失败", "BulletinService.Create", err)
 	}
 
 	return &bulletin.CreateBulletinRes{
@@ -112,7 +119,7 @@ func (s *BulletinService) Create(ctx context.Context, req *bulletin.CreateBullet
 // Update 更新公告（教练/管理员）
 func (s *BulletinService) Update(ctx context.Context, req *bulletin.UpdateBulletinReq) (*bulletin.UpdateBulletinRes, error) {
 	// 权限校验
-	if !auth.VerifyMinRole(ctx, permission.RoleCoach) {
+	if sess := bulletinSession(ctx); sess == nil || !sess.CanManageBulletin() {
 		return &bulletin.UpdateBulletinRes{
 			Code:    1,
 			Message: "权限不足",
@@ -128,7 +135,7 @@ func (s *BulletinService) Update(ctx context.Context, req *bulletin.UpdateBullet
 				Message: "公告不存在",
 			}, nil
 		}
-		return nil, errors.InternalServer("查询失败", err.Error())
+		return nil, bulletinError("查询失败", "BulletinService.Update.GetById", err)
 	}
 
 	// 构建更新字段（落库前做 XSS 清洗）
@@ -163,13 +170,13 @@ func (s *BulletinService) Update(ctx context.Context, req *bulletin.UpdateBullet
 	}
 
 	if err := s.bulletinDal.Update(req.Id, updates); err != nil {
-		return nil, errors.InternalServer("更新失败", err.Error())
+		return nil, bulletinError("更新失败", "BulletinService.Update", err)
 	}
 
 	// 重新查询获取最新数据
 	updated, err := s.bulletinDal.GetById(req.Id)
 	if err != nil {
-		return nil, errors.InternalServer("查询失败", err.Error())
+		return nil, bulletinError("查询失败", "BulletinService.Update.Reload", err)
 	}
 
 	return &bulletin.UpdateBulletinRes{
@@ -182,7 +189,7 @@ func (s *BulletinService) Update(ctx context.Context, req *bulletin.UpdateBullet
 // Delete 删除公告（教练/管理员）
 func (s *BulletinService) Delete(ctx context.Context, req *bulletin.DeleteBulletinReq) (*bulletin.DeleteBulletinRes, error) {
 	// 权限校验
-	if !auth.VerifyMinRole(ctx, permission.RoleCoach) {
+	if sess := bulletinSession(ctx); sess == nil || !sess.CanManageBulletin() {
 		return &bulletin.DeleteBulletinRes{
 			Code:    1,
 			Message: "权限不足",
@@ -198,11 +205,11 @@ func (s *BulletinService) Delete(ctx context.Context, req *bulletin.DeleteBullet
 				Message: "公告不存在",
 			}, nil
 		}
-		return nil, errors.InternalServer("查询失败", err.Error())
+		return nil, bulletinError("查询失败", "BulletinService.Delete.GetById", err)
 	}
 
 	if err := s.bulletinDal.Delete(req.Id); err != nil {
-		return nil, errors.InternalServer("删除失败", err.Error())
+		return nil, bulletinError("删除失败", "BulletinService.Delete", err)
 	}
 
 	return &bulletin.DeleteBulletinRes{
@@ -221,7 +228,7 @@ func (s *BulletinService) Get(ctx context.Context, req *bulletin.GetBulletinReq)
 				Message: "公告不存在",
 			}, nil
 		}
-		return nil, errors.InternalServer("查询失败", err.Error())
+		return nil, bulletinError("查询失败", "BulletinService.Get", err)
 	}
 
 	return &bulletin.GetBulletinRes{
@@ -247,7 +254,7 @@ func (s *BulletinService) List(ctx context.Context, req *bulletin.ListBulletinRe
 
 	bulletins, total, err := s.bulletinDal.List(page, pageSize)
 	if err != nil {
-		return nil, errors.InternalServer("查询失败", err.Error())
+		return nil, bulletinError("查询失败", "BulletinService.List", err)
 	}
 
 	data := make([]*bulletin.BulletinInfo, 0, len(bulletins))

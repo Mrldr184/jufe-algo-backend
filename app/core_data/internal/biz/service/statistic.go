@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"cwxu-algo/api/core/v1/statistic"
@@ -10,10 +11,38 @@ import (
 	"cwxu-algo/app/core_data/internal/data/dal"
 
 	"github.com/go-kratos/kratos/v2/errors"
+	"github.com/go-kratos/kratos/v2/log"
 	"github.com/redis/go-redis/v9"
 )
 
 const statisticCacheTTL = time.Minute
+
+const (
+	// heatmapDateLayout 热力图日期参数格式。
+	heatmapDateLayout = "2006-01-02"
+	// maxHeatmapDays 热力图允许的最大日期跨度（含首尾），SEC-13 / API-05。
+	maxHeatmapDays = 400
+)
+
+// parseHeatmapRange 校验热力图日期区间：格式必须为 YYYY-MM-DD、开始不得晚于结束，
+// 且跨度不超过 400 天；返回归一化后的日期字符串供缓存 key 与查询复用。
+func parseHeatmapRange(startDate, endDate string) (string, string, error) {
+	start, err := time.Parse(heatmapDateLayout, strings.TrimSpace(startDate))
+	if err != nil {
+		return "", "", errors.BadRequest("参数错误", "日期格式错误，应为 YYYY-MM-DD")
+	}
+	end, err := time.Parse(heatmapDateLayout, strings.TrimSpace(endDate))
+	if err != nil {
+		return "", "", errors.BadRequest("参数错误", "日期格式错误，应为 YYYY-MM-DD")
+	}
+	if start.After(end) {
+		return "", "", errors.BadRequest("参数错误", "开始日期不能晚于结束日期")
+	}
+	if days := int(end.Sub(start).Hours()/24) + 1; days > maxHeatmapDays {
+		return "", "", errors.BadRequest("参数错误", "日期跨度不能超过400天")
+	}
+	return start.Format(heatmapDateLayout), end.Format(heatmapDateLayout), nil
+}
 
 // StatisticUseCase 统计业务逻辑层
 type StatisticUseCase struct {
@@ -39,15 +68,21 @@ func (uc *StatisticUseCase) Heatmap(ctx context.Context, req *statistic.HeatmapR
 	if req.StartDate == "" || req.EndDate == "" {
 		return nil, errors.BadRequest("参数错误", "日期参数错误")
 	}
+	// SEC-13 / API-05：日期格式与跨度上限校验，避免超大范围扫描。
+	startDate, endDate, err := parseHeatmapRange(req.StartDate, req.EndDate)
+	if err != nil {
+		return nil, err
+	}
 
-	cacheKey := fmt.Sprintf("statistic:heatmap:%d:%s:%s:%t", req.UserId, req.StartDate, req.EndDate, req.IsAc)
+	cacheKey := fmt.Sprintf("statistic:heatmap:%d:%s:%s:%t", req.UserId, startDate, endDate, req.IsAc)
 	result, _, err := data2.GetCacheDalWithTTL[[]dal.DailyCount](ctx, uc.rdb, cacheKey, statisticCacheTTL, func(data *[]dal.DailyCount) error {
 		var err error
-		*data, err = uc.dal.HeatmapQuery(ctx, req.StartDate, req.EndDate, req.UserId, req.IsAc)
+		*data, err = uc.dal.HeatmapQuery(ctx, startDate, endDate, req.UserId, req.IsAc)
 		return err
 	})
 	if err != nil {
-		return nil, errors.InternalServer("内部错误", err.Error())
+		log.Errorf("StatisticUseCase.Heatmap: %v", err)
+		return nil, errors.InternalServer("内部错误", "服务器内部错误，请稍后重试")
 	}
 
 	items := make([]*statistic.HeatmapResp_HeatmapItem, len(*result))
@@ -81,7 +116,8 @@ func (uc *StatisticUseCase) PeriodCount(ctx context.Context, req *statistic.Peri
 		return err
 	})
 	if err != nil {
-		return nil, errors.InternalServer("内部错误", err.Error())
+		log.Errorf("StatisticUseCase.PeriodCount: %v", err)
+		return nil, errors.InternalServer("内部错误", "服务器内部错误，请稍后重试")
 	}
 
 	return &statistic.PeriodCountResp{
@@ -121,7 +157,8 @@ func (uc *StatisticUseCase) PlatformPeriodCount(ctx context.Context, userId int6
 		return err
 	})
 	if err != nil {
-		return nil, errors.InternalServer("内部错误", err.Error())
+		log.Errorf("StatisticUseCase.PlatformPeriodCount: %v", err)
+		return nil, errors.InternalServer("内部错误", "服务器内部错误，请稍后重试")
 	}
 
 	return *result, nil
@@ -133,7 +170,8 @@ func (uc *StatisticUseCase) TeamPeriodCount(ctx context.Context, userIds []int64
 	}
 	result, err := uc.dal.GetTeamPeriodCount(userIds)
 	if err != nil {
-		return nil, errors.InternalServer("内部错误", err.Error())
+		log.Errorf("StatisticUseCase.TeamPeriodCount: %v", err)
+		return nil, errors.InternalServer("内部错误", "服务器内部错误，请稍后重试")
 	}
 	return result, nil
 }

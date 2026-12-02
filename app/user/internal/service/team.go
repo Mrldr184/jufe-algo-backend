@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"cwxu-algo/api/user/v1/group"
-	"cwxu-algo/app/common/utils/auth"
 	"cwxu-algo/app/user/internal/data/model"
 
 	"github.com/go-kratos/kratos/v2/errors"
@@ -133,14 +132,14 @@ func (g *GroupService) TeamDetail(ctx context.Context, req *TeamDetailRequest) (
 }
 
 func (g *GroupService) CreateTeam(ctx context.Context, req *TeamCreateRequest) (*TeamCreateReply, error) {
-	current := auth.GetCurrentUser(ctx)
-	if current == nil || current.UserID == 0 {
-		return nil, errors.Unauthorized("未登录", "请先登录")
+	sess, err := requireSession(ctx)
+	if err != nil {
+		return nil, err
 	}
 	if req.Name == "" {
 		return nil, errors.BadRequest("参数错误", "团队名称不能为空")
 	}
-	created, err := g.groupDal.CreateTeamForUser(ctx, int64(current.UserID), req.Name, req.Avatar, req.Describe)
+	created, err := g.groupDal.CreateTeamForUser(ctx, sess.UserID, req.Name, req.Avatar, req.Describe)
 	if err != nil {
 		return nil, errors.BadRequest("创建失败", err.Error())
 	}
@@ -160,9 +159,9 @@ func (g *GroupService) CreateTeam(ctx context.Context, req *TeamCreateRequest) (
 }
 
 func (g *GroupService) UpdateTeam(ctx context.Context, req *TeamUpdateRequest) (*TeamSuccessReply, error) {
-	current := auth.GetCurrentUser(ctx)
-	if current == nil || current.UserID == 0 {
-		return nil, errors.Unauthorized("未登录", "请先登录")
+	sess, err := requireSession(ctx)
+	if err != nil {
+		return nil, err
 	}
 	if req.Id == 0 {
 		return nil, errors.BadRequest("参数错误", "团队ID不能为空")
@@ -170,7 +169,7 @@ func (g *GroupService) UpdateTeam(ctx context.Context, req *TeamUpdateRequest) (
 	if req.Name == "" {
 		return nil, errors.BadRequest("参数错误", "团队名称不能为空")
 	}
-	if err := g.groupDal.UpdateTeam(ctx, int64(current.UserID), req.Id, req.Name, req.Avatar, req.Describe); err != nil {
+	if err := g.groupDal.UpdateTeam(ctx, sess.UserID, req.Id, sess.IsAdmin(), req.Name, req.Avatar, req.Describe); err != nil {
 		return nil, errors.BadRequest("更新失败", err.Error())
 	}
 	recordUserOperation(ctx, g.groupDal, "team.update", "team", req.Id, map[string]any{
@@ -181,14 +180,14 @@ func (g *GroupService) UpdateTeam(ctx context.Context, req *TeamUpdateRequest) (
 }
 
 func (g *GroupService) InviteTeamMember(ctx context.Context, req *TeamInviteRequest) (*TeamInviteReply, error) {
-	current := auth.GetCurrentUser(ctx)
-	if current == nil || current.UserID == 0 {
-		return nil, errors.Unauthorized("未登录", "请先登录")
+	sess, err := requireSession(ctx)
+	if err != nil {
+		return nil, err
 	}
 	if req.InviteeId == 0 {
 		return nil, errors.BadRequest("参数错误", "请选择邀请用户")
 	}
-	invite, err := g.groupDal.InviteUser(ctx, int64(current.UserID), req.InviteeId)
+	invite, err := g.groupDal.InviteUser(ctx, sess.UserID, req.InviteeId)
 	if err != nil {
 		return nil, errors.BadRequest("邀请失败", err.Error())
 	}
@@ -199,14 +198,14 @@ func (g *GroupService) InviteTeamMember(ctx context.Context, req *TeamInviteRequ
 }
 
 func (g *GroupService) RemoveTeamMember(ctx context.Context, req *TeamRemoveMemberRequest) (*TeamSuccessReply, error) {
-	current := auth.GetCurrentUser(ctx)
-	if current == nil || current.UserID == 0 {
-		return nil, errors.Unauthorized("未登录", "请先登录")
+	sess, err := requireSession(ctx)
+	if err != nil {
+		return nil, err
 	}
 	if req.UserId == 0 {
 		return nil, errors.BadRequest("参数错误", "成员ID不能为空")
 	}
-	if err := g.groupDal.RemoveTeamMember(ctx, int64(current.UserID), req.UserId); err != nil {
+	if err := g.groupDal.RemoveTeamMember(ctx, sess.UserID, req.UserId); err != nil {
 		return nil, errors.BadRequest("移除失败", err.Error())
 	}
 	recordUserOperation(ctx, g.groupDal, "team.remove_member", "user", req.UserId, nil)
@@ -214,14 +213,14 @@ func (g *GroupService) RemoveTeamMember(ctx context.Context, req *TeamRemoveMemb
 }
 
 func (g *GroupService) TransferTeamOwner(ctx context.Context, req *TeamTransferOwnerRequest) (*TeamSuccessReply, error) {
-	current := auth.GetCurrentUser(ctx)
-	if current == nil || current.UserID == 0 {
-		return nil, errors.Unauthorized("未登录", "请先登录")
+	sess, err := requireSession(ctx)
+	if err != nil {
+		return nil, err
 	}
 	if req.UserId == 0 {
 		return nil, errors.BadRequest("参数错误", "新队长ID不能为空")
 	}
-	if err := g.groupDal.TransferTeamOwner(ctx, int64(current.UserID), req.UserId); err != nil {
+	if err := g.groupDal.TransferTeamOwner(ctx, sess.UserID, req.UserId); err != nil {
 		return nil, errors.BadRequest("转移失败", err.Error())
 	}
 	recordUserOperation(ctx, g.groupDal, "team.transfer_owner", "user", req.UserId, nil)
@@ -229,35 +228,35 @@ func (g *GroupService) TransferTeamOwner(ctx context.Context, req *TeamTransferO
 }
 
 func (g *GroupService) LeaveTeam(ctx context.Context) (*TeamSuccessReply, error) {
-	current := auth.GetCurrentUser(ctx)
-	if current == nil || current.UserID == 0 {
-		return nil, errors.Unauthorized("未登录", "请先登录")
+	sess, err := requireSession(ctx)
+	if err != nil {
+		return nil, err
 	}
-	if err := g.groupDal.LeaveTeam(ctx, int64(current.UserID)); err != nil {
+	if err := g.groupDal.LeaveTeam(ctx, sess.UserID); err != nil {
 		return nil, errors.BadRequest("退出失败", err.Error())
 	}
-	recordUserOperation(ctx, g.groupDal, "team.leave", "user", int64(current.UserID), nil)
+	recordUserOperation(ctx, g.groupDal, "team.leave", "user", sess.UserID, nil)
 	return &TeamSuccessReply{Success: true, Message: "已退出团队"}, nil
 }
 
 func (g *GroupService) DisbandTeam(ctx context.Context) (*TeamSuccessReply, error) {
-	current := auth.GetCurrentUser(ctx)
-	if current == nil || current.UserID == 0 {
-		return nil, errors.Unauthorized("未登录", "请先登录")
+	sess, err := requireSession(ctx)
+	if err != nil {
+		return nil, err
 	}
-	if err := g.groupDal.DisbandTeam(ctx, int64(current.UserID)); err != nil {
+	if err := g.groupDal.DisbandTeam(ctx, sess.UserID); err != nil {
 		return nil, errors.BadRequest("解散失败", err.Error())
 	}
-	recordUserOperation(ctx, g.groupDal, "team.disband", "user", int64(current.UserID), nil)
+	recordUserOperation(ctx, g.groupDal, "team.disband", "user", sess.UserID, nil)
 	return &TeamSuccessReply{Success: true, Message: "团队已解散"}, nil
 }
 
 func (g *GroupService) ListTeamInvites(ctx context.Context) (*TeamInviteListReply, error) {
-	current := auth.GetCurrentUser(ctx)
-	if current == nil || current.UserID == 0 {
-		return nil, errors.Unauthorized("未登录", "请先登录")
+	sess, err := requireSession(ctx)
+	if err != nil {
+		return nil, err
 	}
-	rows, err := g.groupDal.ListPendingInvites(ctx, int64(current.UserID))
+	rows, err := g.groupDal.ListPendingInvites(ctx, sess.UserID)
 	if err != nil {
 		return nil, errors.InternalServer("查询失败", err.Error())
 	}
@@ -278,14 +277,14 @@ func (g *GroupService) ListTeamInvites(ctx context.Context) (*TeamInviteListRepl
 }
 
 func (g *GroupService) RespondTeamInvite(ctx context.Context, req *TeamRespondInviteRequest) (*TeamSuccessReply, error) {
-	current := auth.GetCurrentUser(ctx)
-	if current == nil || current.UserID == 0 {
-		return nil, errors.Unauthorized("未登录", "请先登录")
+	sess, err := requireSession(ctx)
+	if err != nil {
+		return nil, err
 	}
 	if req.InviteId == 0 {
 		return nil, errors.BadRequest("参数错误", "邀请ID不能为空")
 	}
-	if err := g.groupDal.RespondInvite(ctx, int64(current.UserID), req.InviteId, req.Accept); err != nil {
+	if err := g.groupDal.RespondInvite(ctx, sess.UserID, req.InviteId, req.Accept); err != nil {
 		return nil, errors.BadRequest("处理失败", err.Error())
 	}
 	if req.Accept {

@@ -5,10 +5,8 @@ package user
 // 因此由本文件在模块内部完成构造，只向外部暴露 *Module。
 
 import (
-	"context"
 	"fmt"
 
-	"cwxu-algo/app/common/conf"
 	"cwxu-algo/app/common/contracts"
 	"cwxu-algo/app/user/internal/biz"
 	"cwxu-algo/app/user/internal/data"
@@ -16,12 +14,8 @@ import (
 	"cwxu-algo/app/user/internal/server"
 	"cwxu-algo/app/user/internal/service"
 
-	"github.com/go-kratos/kratos/v2/log"
-	"github.com/go-kratos/kratos/v2/middleware"
-	"github.com/go-kratos/kratos/v2/middleware/auth/jwt"
-	"github.com/go-kratos/kratos/v2/middleware/selector"
+	"github.com/alexedwards/scs/v2"
 	khttp "github.com/go-kratos/kratos/v2/transport/http"
-	jwt2 "github.com/golang-jwt/jwt/v5"
 	"github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
 )
@@ -36,17 +30,18 @@ type Module struct {
 	bridge         *userBridge
 }
 
-// NewModule 使用进程内共享的 *gorm.DB / *redis.Client 构造 user 模块。
+// NewModule 使用进程内共享的 *gorm.DB / *redis.Client / *scs.SessionManager 构造 user 模块。
 // coreBridge 由 core_data 模块提供（删除用户数据时必须走它）。
-func NewModule(db *gorm.DB, rdb *redis.Client, confServer *conf.Server, coreBridge contracts.CoreBridge) (*Module, error) {
+// 会话管理器由 cmd/server 统一构造（单体唯一），登录/登出/me 直接读写它。
+func NewModule(db *gorm.DB, rdb *redis.Client, sm *scs.SessionManager, coreBridge contracts.CoreBridge) (*Module, error) {
 	if db == nil {
 		return nil, fmt.Errorf("user.NewModule: db 为 nil")
 	}
 	if rdb == nil {
 		return nil, fmt.Errorf("user.NewModule: rdb 为 nil")
 	}
-	if confServer == nil {
-		return nil, fmt.Errorf("user.NewModule: server 配置为 nil")
+	if sm == nil {
+		return nil, fmt.Errorf("user.NewModule: sessionManager 为 nil")
 	}
 	if coreBridge == nil {
 		return nil, fmt.Errorf("user.NewModule: coreBridge 为 nil")
@@ -60,7 +55,7 @@ func NewModule(db *gorm.DB, rdb *redis.Client, confServer *conf.Server, coreBrid
 	groupUseCase := biz.NewGroupUseCase(groupDal)
 
 	return &Module{
-		authService: service.NewAuthService(dataSet, confServer),
+		authService: service.NewAuthService(dataSet, sm),
 		profileService: service.NewProfileService(
 			profileDal, coreBridge, profileUseCase, db, rdb,
 		),
@@ -86,29 +81,4 @@ func (m *Module) RegisterHTTP(s *khttp.Server) {
 // UserBridge 返回供 core_data / agent 进程内调用的用户能力。
 func (m *Module) UserBridge() contracts.UserBridge {
 	return m.bridge
-}
-
-// HTTPMiddleware 返回单体 HTTP Server 的 JWT 校验中间件（1B 替换为 Session 中间件）。
-// 白名单与旧 user 服务保持一致：仅登录 / 注册匿名可达。
-func HTTPMiddleware(jwtSecret []byte) middleware.Middleware {
-	return selector.Server(jwt.Server(func(token *jwt2.Token) (interface{}, error) {
-		return jwtSecret, nil
-	},
-		jwt.WithSigningMethod(jwt2.SigningMethodHS256),
-		jwt.WithClaims(func() jwt2.Claims { return jwt2.MapClaims{} }),
-	)).Match(newWhiteListMatcher()).Build()
-}
-
-func newWhiteListMatcher() selector.MatchFunc {
-	whiteList := map[string]string{
-		"/api.user.v1.Auth/Login":    "",
-		"/api.user.v1.Auth/Register": "",
-	}
-	return func(ctx context.Context, operation string) bool {
-		log.Info(operation)
-		if _, ok := whiteList[operation]; ok {
-			return false
-		}
-		return true
-	}
 }

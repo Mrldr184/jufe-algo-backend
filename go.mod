@@ -4,10 +4,11 @@ go 1.26.0
 
 require (
 	github.com/PuerkitoBio/goquery v1.11.0
+	github.com/alexedwards/scs/goredisstore v0.0.0-20261119174900-ed2e92329119
+	github.com/alexedwards/scs/v2 v2.9.0
 	github.com/go-kratos/blades v0.3.1
 	github.com/go-kratos/blades/contrib/openai v0.3.0
 	github.com/go-kratos/kratos/v2 v2.9.2
-	github.com/golang-jwt/jwt/v5 v5.3.1
 	github.com/microcosm-cc/bluemonday v1.0.27
 	github.com/pressly/goose/v3 v3.30.2
 	github.com/redis/go-redis/v9 v9.17.2
