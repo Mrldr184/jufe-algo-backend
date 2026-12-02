@@ -269,13 +269,13 @@ func (q *NewQOJ) FetchSubmitLog(userId int64, username string, needAll bool) ([]
 			}
 
 			res = append(res, model.SubmitLog{
-				UserID:   userId,
-				Platform: "QOJ",
-				SubmitID: submitID,
-				Problem:  problem,
-				Lang:     lang,
-				Status:   status,
-				Time:     t,
+				UserID:    userId,
+				Platform:  "QOJ",
+				SubmitID:  submitID,
+				Problem:   problem,
+				Lang:      lang,
+				RawStatus: status,
+				Time:      t,
 			})
 		}
 

@@ -186,14 +186,14 @@ func (nc NewNowCoder) fetchSub(userId int64, username string, needAll bool) ([]m
 	handle := func(records []Record) bool {
 		for _, it := range records {
 			result = append(result, model.SubmitLog{
-				UserID:   userId,
-				Platform: spider.NowCoder,
-				SubmitID: strconv.FormatInt(it.Submission.ID, 10),
-				Contest:  "main|" + username,
-				Problem:  normalizeNowCoderProblem(it.Problem.QuestionNum, it.Problem.Title),
-				Lang:     it.Language,
-				Status:   it.Status.Desc,
-				Time:     time.Unix(it.Submission.CreatedDate/1000, 0),
+				UserID:    userId,
+				Platform:  spider.NowCoder,
+				SubmitID:  strconv.FormatInt(it.Submission.ID, 10),
+				Contest:   "main|" + username,
+				Problem:   normalizeNowCoderProblem(it.Problem.QuestionNum, it.Problem.Title),
+				Lang:      it.Language,
+				RawStatus: it.Status.Desc,
+				Time:      time.Unix(it.Submission.CreatedDate/1000, 0),
 			})
 			if len(result) >= limit {
 				return false
@@ -287,14 +287,14 @@ func (nc NewNowCoder) FetchSubmitLog(userId int64, username string, needAll bool
 			return nil, fmt.Errorf("解析 NowCoder 提交时间失败 runID=%s time=%q: %w", v.RunID, v.SubmitTime, err)
 		}
 		tmp := model.SubmitLog{
-			UserID:   userId,
-			Platform: spider.NowCoder,
-			SubmitID: v.RunID,
-			Contest:  "",
-			Problem:  normalizeNowCoderProblem(v.ProblemID, v.Problem),
-			Lang:     v.Language,
-			Status:   v.Result,
-			Time:     timeParse,
+			UserID:    userId,
+			Platform:  spider.NowCoder,
+			SubmitID:  v.RunID,
+			Contest:   "",
+			Problem:   normalizeNowCoderProblem(v.ProblemID, v.Problem),
+			Lang:      v.Language,
+			RawStatus: v.Result,
+			Time:      timeParse,
 		}
 		res = append(res, tmp)
 	}

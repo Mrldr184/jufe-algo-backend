@@ -2,17 +2,18 @@ package auth
 
 import (
 	"context"
-	"strings"
+	"encoding/json"
+	"math"
 
 	"cwxu-algo/app/common/permission"
 
-	"github.com/go-kratos/kratos/v2/transport"
+	kjwt "github.com/go-kratos/kratos/v2/middleware/auth/jwt"
 	jwt5 "github.com/golang-jwt/jwt/v5"
 )
 
 // JwtPayload JWT载荷结构体
-// 嵌入 jwt5.RegisteredClaims 以满足 jwt5.Claims 接口，
-// 并让 jwt5 在解析时自动校验 exp / nbf。
+// 嵌入 jwt5.RegisteredClaims 以保留既有对外结构；
+// 字段值来自 Kratos JWT 中间件写入上下文的已验签 Claims。
 type JwtPayload struct {
 	jwt5.RegisteredClaims
 	UserID   uint   `json:"userId"`   // 用户ID
@@ -22,43 +23,119 @@ type JwtPayload struct {
 	RoleID   int    `json:"roleId"`   // 角色ID：0=普通用户 1=管理员 2=教练
 }
 
-func praseJwtToken(ctx context.Context) string {
-	tr, ok := transport.FromServerContext(ctx)
-	if !ok || tr == nil {
-		return ""
+// parsePayload 从 Kratos JWT 中间件写入的上下文读取已验签 Claims。
+// 签名、算法（HS256）以及 exp / nbf 均已由 jwt.Server 中间件校验，
+// 这里只做类型安全提取；上下文无 Claims、Claims 类型不符、
+// 缺少 userId / roleId 或字段类型异常时一律返回 nil。
+func parsePayload(ctx context.Context) *JwtPayload {
+	claims, ok := kjwt.FromContext(ctx)
+	if !ok || claims == nil {
+		return nil
 	}
-	auths := strings.SplitN(tr.RequestHeader().Get("Authorization"), " ", 2)
-	if len(auths) < 2 {
-		return ""
+	mc, ok := claims.(jwt5.MapClaims)
+	if !ok {
+		return nil
 	}
-	return auths[1]
+	userID, ok := claimUint(mc, "userId")
+	if !ok || userID == 0 {
+		return nil
+	}
+	roleID, ok := claimInt(mc, "roleId")
+	if !ok {
+		return nil
+	}
+	return &JwtPayload{
+		UserID:   userID,
+		Username: claimString(mc, "username"),
+		Name:     claimString(mc, "name"),
+		Email:    claimString(mc, "email"),
+		RoleID:   roleID,
+	}
 }
 
-// parsePayload 从请求头取出 Bearer Token 并做 HS256 真验签。
-// 未初始化密钥、签名错误、算法不符（含 alg:none）、过期（exp）
-// 或尚未生效（nbf）一律返回 nil。
-func parsePayload(ctx context.Context) *JwtPayload {
-	tokenString := praseJwtToken(ctx)
-	if tokenString == "" {
-		return nil
+// claimString 安全提取字符串字段，非字符串（缺失、数字、对象等）返回空串。
+func claimString(claims jwt5.MapClaims, key string) string {
+	value, ok := claims[key]
+	if !ok {
+		return ""
 	}
-	secret := currentJWTSecret()
-	if len(secret) == 0 {
-		return nil
+	switch v := value.(type) {
+	case string:
+		return v
+	case json.Number:
+		return v.String()
+	default:
+		return ""
 	}
-	pd := JwtPayload{}
-	token, err := jwt5.ParseWithClaims(
-		tokenString,
-		&pd,
-		func(*jwt5.Token) (interface{}, error) {
-			return secret, nil
-		},
-		jwt5.WithValidMethods([]string{jwt5.SigningMethodHS256.Alg()}),
-	)
-	if err != nil || token == nil || !token.Valid {
-		return nil
+}
+
+// claimUint 安全提取无符号整数字段。
+// 兼容 jwt5.MapClaims 经 JSON 反序列化后的 float64、json.Number，
+// 以及签发方直接写入的 uint / uint64 / int / int64。
+func claimUint(claims jwt5.MapClaims, key string) (uint, bool) {
+	raw, ok := claims[key]
+	if !ok || raw == nil {
+		return 0, false
 	}
-	return &pd
+	switch v := raw.(type) {
+	case uint:
+		return v, true
+	case uint64:
+		if v > uint64(^uint(0)) {
+			return 0, false
+		}
+		return uint(v), true
+	case int:
+		if v < 0 {
+			return 0, false
+		}
+		return uint(v), true
+	case int64:
+		if v < 0 {
+			return 0, false
+		}
+		return uint(v), true
+	case float64:
+		if v < 0 || v != math.Trunc(v) || v > math.MaxUint32 {
+			return 0, false
+		}
+		return uint(v), true
+	case json.Number:
+		parsed, err := v.Int64()
+		if err != nil || parsed < 0 {
+			return 0, false
+		}
+		return uint(parsed), true
+	default:
+		return 0, false
+	}
+}
+
+// claimInt 安全提取整数字段（roleId），兼容 float64 / json.Number / int / int64。
+func claimInt(claims jwt5.MapClaims, key string) (int, bool) {
+	raw, ok := claims[key]
+	if !ok || raw == nil {
+		return 0, false
+	}
+	switch v := raw.(type) {
+	case int:
+		return v, true
+	case int64:
+		return int(v), true
+	case float64:
+		if v != math.Trunc(v) || v > math.MaxInt32 || v < math.MinInt32 {
+			return 0, false
+		}
+		return int(v), true
+	case json.Number:
+		parsed, err := v.Int64()
+		if err != nil {
+			return 0, false
+		}
+		return int(parsed), true
+	default:
+		return 0, false
+	}
 }
 
 // VerifyMinRole 校验调用者角色等级是否 >= minRole

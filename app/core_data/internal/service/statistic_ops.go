@@ -177,8 +177,8 @@ type AchievementGlobalSnapshot struct {
 	GeneratedAt      int64                            `json:"generatedAt"`
 }
 
-const statisticAcSQL = "(status ILIKE '%AC%' OR status ILIKE '%正确%' OR status ILIKE '%OK%')"
-const statisticProblemKeySQL = "platform || '|' || COALESCE(NULLIF(BTRIM(problem), ''), submit_id)"
+const statisticAcSQL = "verdict = 'AC'"
+const statisticProblemKeySQL = "platform || '|' || problem_key"
 const statisticStaleAfter = 24 * time.Hour
 const achievementGlobalSnapshotTTL = 30 * time.Minute
 const featureSnapshotRetention = 30 * 24 * time.Hour
@@ -258,18 +258,18 @@ func (s *StatisticService) Explanation() StatisticExplanation {
 }
 
 func problemDistinctExpr() string {
-	return "COALESCE(NULLIF(BTRIM(problem), ''), submit_id)"
+	return "problem_key"
 }
 
 func problemDistinctExprWithAlias(alias string) string {
-	return fmt.Sprintf("COALESCE(NULLIF(BTRIM(%s.problem), ''), %s.submit_id)", alias, alias)
+	return fmt.Sprintf("%s.problem_key", alias)
 }
 
 func statisticCountPolicy(platform string) []string {
 	policy := []string{
 		"原始提交：数据库中保留的该平台提交记录总数。",
 		"去重提交：按 problem key 去重后的提交题目数。",
-		"AC 提交：状态识别为 AC/Accepted/正确/OK 的提交次数。",
+		"AC 提交：归一化 verdict = AC 的提交次数（各平台原始状态见 raw_status）。",
 		"去重 AC：最终展示 AC 数，按 platform + problem key 去重。",
 		"problem key：优先使用题目标识，缺失时回退 submit_id；跨平台同名题不合并。",
 	}
@@ -294,7 +294,7 @@ func auditReason(row model.SubmitLog) string {
 	if problem == "" {
 		keySource = "submit_id 回退"
 	}
-	if isAcceptedStatus(row.Status) {
+	if isAcceptedVerdict(row.Verdict) {
 		return fmt.Sprintf("AC 状态，进入 AC 候选；最终按 %s 去重。", keySource)
 	}
 	return fmt.Sprintf("非 AC 状态，仅计入原始提交和提交题，AC 统计不计入；problem key 来源：%s。", keySource)
@@ -392,21 +392,17 @@ func (s *StatisticService) PlatformDetail(ctx context.Context, userId int64, pla
 		}
 		resp.Records = make([]StatisticDetailRecord, 0, len(rows))
 		for _, row := range rows {
-			problemKey := strings.TrimSpace(row.Problem)
-			if problemKey == "" {
-				problemKey = row.SubmitID
-			}
 			resp.Records = append(resp.Records, StatisticDetailRecord{
 				ID:           row.ID,
 				SubmitID:     row.SubmitID,
 				Platform:     row.Platform,
 				Problem:      row.Problem,
-				ProblemKey:   row.Platform + "|" + problemKey,
+				ProblemKey:   row.Platform + "|" + row.ProblemKey,
 				Contest:      row.Contest,
 				Lang:         row.Lang,
-				Status:       row.Status,
+				Status:       row.Verdict,
 				Time:         row.Time.Unix(),
-				IncludedInAc: isAcceptedStatus(row.Status),
+				IncludedInAc: isAcceptedVerdict(row.Verdict),
 				AuditReason:  auditReason(row),
 			})
 		}
@@ -471,9 +467,9 @@ func (s *StatisticService) PlatformDetail(ctx context.Context, userId int64, pla
 	return resp, nil
 }
 
-func isAcceptedStatus(status string) bool {
-	status = strings.ToLower(strings.TrimSpace(status))
-	return strings.Contains(status, "ac") || strings.Contains(status, "accepted") || strings.Contains(status, "正确") || strings.Contains(status, "ok")
+// isAcceptedVerdict 判断归一化后的 verdict 是否为 AC，不再依赖平台原始文本。
+func isAcceptedVerdict(verdict string) bool {
+	return strings.EqualFold(strings.TrimSpace(verdict), "AC")
 }
 
 func (s *StatisticService) SpiderAudit(ctx context.Context, userId int64) (*SpiderAuditResponse, error) {
@@ -806,7 +802,7 @@ func (s *StatisticService) achievementUserMetrics() (map[int64]*achievementUserM
 	if err := s.data.DB.Raw(`
 		SELECT user_id, COUNT(*) AS count
 		FROM submit_logs
-		WHERE status ILIKE '%WA%' OR status ILIKE '%Wrong Answer%' OR status ILIKE '%答案错误%'
+		WHERE verdict = 'WA'
 		GROUP BY user_id, DATE(time)
 	`).Scan(&dailyWaRows).Error; err != nil {
 		return nil, err

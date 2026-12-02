@@ -15,13 +15,13 @@ func TestCalculateContestProblemMatrix(t *testing.T) {
 		{Key: "abc001_c", Index: "C", Name: "C"},
 	}
 	submissions := []model.SubmitLog{
-		{UserID: 1, Problem: "abc001_a", Status: "WA", Time: start.Add(4 * time.Minute)},
-		{UserID: 1, Problem: "abc001_a", Status: "AC", Time: start.Add(10 * time.Minute)},
-		{UserID: 1, Problem: "abc001_b", Status: "WA", Time: start.Add(20 * time.Minute)},
-		{UserID: 1, Problem: "abc001_b", Status: "WA", Time: start.Add(21 * time.Minute)},
-		{UserID: 1, Problem: "abc001_b", Status: "AC", Time: end.Add(5 * time.Minute)},
-		{UserID: 2, Problem: "abc001_a", Status: "AC", Time: start.Add(8 * time.Minute)},
-		{UserID: 2, Problem: "abc001_c", Status: "WA", Time: start.Add(30 * time.Minute)},
+		{UserID: 1, Problem: "abc001_a", Verdict: "WA", Time: start.Add(4 * time.Minute)},
+		{UserID: 1, Problem: "abc001_a", Verdict: "AC", Time: start.Add(10 * time.Minute)},
+		{UserID: 1, Problem: "abc001_b", Verdict: "WA", Time: start.Add(20 * time.Minute)},
+		{UserID: 1, Problem: "abc001_b", Verdict: "WA", Time: start.Add(21 * time.Minute)},
+		{UserID: 1, Problem: "abc001_b", Verdict: "AC", Time: end.Add(5 * time.Minute)},
+		{UserID: 2, Problem: "abc001_a", Verdict: "AC", Time: start.Add(8 * time.Minute)},
+		{UserID: 2, Problem: "abc001_c", Verdict: "WA", Time: start.Add(30 * time.Minute)},
 	}
 
 	got := calculateContestProblemMatrix(start, end, true, problems, submissions, []int64{1, 2}, []int64{1, 2})
@@ -72,7 +72,7 @@ func TestProblemAliasesMatchSubmissionTitles(t *testing.T) {
 		},
 	}
 	submissions := []model.SubmitLog{
-		{UserID: 1, Problem: "签到题", Status: "AC", Time: start.Add(3 * time.Minute)},
+		{UserID: 1, Problem: "签到题", Verdict: "AC", Time: start.Add(3 * time.Minute)},
 	}
 
 	got := calculateContestProblemMatrix(start, start.Add(time.Hour), true, problems, submissions, []int64{1}, []int64{1})
@@ -94,5 +94,26 @@ func TestSynthesizeNowCoderProblemsKeepsTotalCount(t *testing.T) {
 	}
 	if problems[2].Index != "C" || problems[2].URL == "" {
 		t.Fatalf("third problem = %+v, want synthesized C with URL", problems[2])
+	}
+}
+
+func TestUnixOrZeroTreatsYearOneSentinelAsZero(t *testing.T) {
+	shanghai := time.FixedZone("CST", 8*3600)
+	sentinel := time.Date(1, 1, 1, 0, 0, 0, 0, shanghai)
+	if sentinel.IsZero() {
+		t.Fatal("fixture should be a non-zero instant in a non-UTC location")
+	}
+	if got := unixOrZero(sentinel); got != 0 {
+		t.Fatalf("unixOrZero(year-one sentinel) = %d, want 0", got)
+	}
+	if got := unixOrZeroPtr(&sentinel); got != 0 {
+		t.Fatalf("unixOrZeroPtr(year-one sentinel) = %d, want 0", got)
+	}
+	if got := unixOrZero(time.Time{}); got != 0 {
+		t.Fatalf("unixOrZero(zero time) = %d, want 0", got)
+	}
+	realTime := time.Date(2026, 6, 28, 20, 0, 0, 0, time.UTC)
+	if got := unixOrZero(realTime); got != realTime.Unix() {
+		t.Fatalf("unixOrZero(real time) = %d, want %d", got, realTime.Unix())
 	}
 }

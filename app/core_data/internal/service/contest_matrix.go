@@ -56,7 +56,7 @@ var (
 	nowCoderMatrixMetaCache   = newTTLCache[atCoderMatrixMeta](6 * time.Hour)
 )
 
-func (c ContestLogService) buildContestMatrix(ctx context.Context, contest model.ContestLog, pageLogs []model.ContestLog, allLogs []model.ContestLog) contestMatrixResult {
+func (c ContestLogService) buildContestMatrix(ctx context.Context, contest model.Contest, pageLogs []model.ContestLog, allLogs []model.ContestLog) contestMatrixResult {
 	result := contestMatrixResult{
 		ResultsByUser:        make(map[int64][]*contest_log.ProblemResult),
 		PenaltyByUser:        make(map[int64]int32),
@@ -66,8 +66,8 @@ func (c ContestLogService) buildContestMatrix(ctx context.Context, contest model
 		return result
 	}
 
-	start := contest.Time
-	end := contest.EndTime
+	start := timeOrZero(contest.Time)
+	end := timeOrZero(contest.EndTime)
 	metaProblems := make([]contestProblemMeta, 0)
 
 	if isContestPlatform(contest.Platform, spider.AtCoder) {
@@ -834,7 +834,7 @@ func calculateContestProblemMatrix(start time.Time, end time.Time, hasReliableWi
 			continue
 		}
 		state := ensureState(sub.UserID, key)
-		accepted := dal.IsAcceptedStatus(sub.Status)
+		accepted := dal.IsAcceptedStatus(sub.Verdict)
 		inContest := true
 		afterContest := false
 		if hasReliableWindow {
@@ -922,4 +922,12 @@ func elapsedMinute(start time.Time, submitTime time.Time) int32 {
 		return 0
 	}
 	return int32(submitTime.Sub(start).Minutes())
+}
+
+// timeOrZero 把可空比赛时间转为 time.Time，nil 返回零值（表示未知）。
+func timeOrZero(value *time.Time) time.Time {
+	if value == nil {
+		return time.Time{}
+	}
+	return *value
 }

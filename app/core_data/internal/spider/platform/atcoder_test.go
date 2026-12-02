@@ -57,8 +57,8 @@ func TestAtCoderFetchSubmitLogPaginatesAndDeduplicatesBoundary(t *testing.T) {
 	if len(logs) != 501 {
 		t.Fatalf("logs length = %d, want 501", len(logs))
 	}
-	if logs[500].SubmitID != "501" || logs[500].Status != "WA" {
-		t.Fatalf("last log = (%s,%s), want (501,WA)", logs[500].SubmitID, logs[500].Status)
+	if logs[500].SubmitID != "501" || logs[500].RawStatus != "WA" {
+		t.Fatalf("last log = (%s,%s), want (501,WA)", logs[500].SubmitID, logs[500].RawStatus)
 	}
 }
 

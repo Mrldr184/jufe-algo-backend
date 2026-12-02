@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/go-kratos/kratos/v2/log"
@@ -123,203 +122,132 @@ func (s *SpiderDal) SetCache(ctx context.Context, log []model.SubmitLog, userId 
 	_, _ = pipe.Exec(ctx)
 }
 
-// GetContestByUserId 获取用户比赛历史
+// 比赛查询使用的公共 SELECT 片段：contests 与 contest_participations JOIN。
+const (
+	// contestParticipationSelect 比赛主体 + 用户参赛记录列。
+	contestParticipationSelect = `c.id AS id, c.platform AS platform, cp.user_id AS user_id,
+		c.contest_id AS contest_id, c.contest_name AS contest_name, c.contest_url AS contest_url,
+		cp.rank AS rank, cp.ac_count AS ac_count, cp.total_count AS total_count`
+	// contestListSelect 仅比赛主体列（不 JOIN 参赛记录时使用）。
+	contestListSelect = `c.id AS id, c.platform AS platform, c.contest_id AS contest_id,
+		c.contest_name AS contest_name, c.contest_url AS contest_url, c.total_count AS total_count`
+	// contestTimeSelect 把可空的比赛时间归一化为 Go time.Time 零值语义（NULL -> 零值）。
+	contestTimeSelect = `COALESCE(c.time, TIMESTAMPTZ '0001-01-01 00:00:00+00') AS time, COALESCE(c.end_time, TIMESTAMPTZ '0001-01-01 00:00:00+00') AS end_time`
+)
+
+// GetContestByUserId 获取用户比赛历史（contests + contest_participations JOIN，时间游标分页）。
 func (s *SpiderDal) GetContestByUserId(ctx context.Context, userId int64, cursor int64, limit int64, platform string) ([]model.ContestLog, error) {
 	if cursor == 0 {
 		cursor = 33325619029
 	}
-
-	cacheKey := fmt.Sprintf("core:contest_log:user:%d", userId)
-	if platform != "" {
-		cacheKey = fmt.Sprintf("core:contest_log:user:%d:%s", userId, platform)
-	}
-
-	res := s.rdb.ZRevRangeByScore(ctx, cacheKey, &redis.ZRangeBy{
-		Max:   fmt.Sprintf("(%d", cursor),
-		Min:   "-inf",
-		Count: limit,
-	})
-	var contestLogs []model.ContestLog
-	ids, err := res.Result()
 	t := time.Unix(cursor, 0)
 
-	q := s.db.Order("time DESC")
-	if userId != -1 {
-		q = q.Where("user_id = ? AND time < ?", userId, t)
+	base := s.db.WithContext(ctx).Table("contests AS c")
+	var query *gorm.DB
+	if userId == -1 {
+		query = base.
+			Select(contestListSelect+", "+contestTimeSelect).
+			Where("c.time < ?", t)
 	} else {
-		q = q.Where("time < ?", t)
+		query = base.
+			Joins("JOIN contest_participations cp ON cp.contest_ref_id = c.id").
+			Select(contestParticipationSelect+", "+contestTimeSelect).
+			Where("cp.user_id = ? AND c.time < ?", userId, t)
 	}
 	if platform != "" {
-		q = q.Where("platform = ?", platform)
+		query = query.Where("c.platform = ?", platform)
 	}
 
-	dbFunc := func() ([]model.ContestLog, error) {
-		err := q.Limit(int(limit)).Find(&contestLogs).Error
-		go func() {
-			ctx2, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			defer cancel()
-			s.SetContestCache(ctx2, contestLogs, userId, platform)
-		}()
-		return contestLogs, err
-	}
-
-	if err != nil {
-		return dbFunc()
-	}
-
-	err = q.Limit(1).Find(&contestLogs).Error
-	if err != nil || len(ids) < int(limit) || (len(contestLogs) > 0 && strconv.Itoa(int(contestLogs[0].ID)) != ids[0]) {
-		return dbFunc()
-	}
-
-	cacheKeys := make([]string, len(ids))
-	for i, id := range ids {
-		cacheKeys[i] = fmt.Sprintf("core:contest_log:detail:%s", id)
-	}
-	r := s.rdb.MGet(ctx, cacheKeys...)
-	rVal, err := r.Result()
-
-	if err != nil || slices.Contains(rVal, nil) {
-		return dbFunc()
-	}
-
-	contestLogs = make([]model.ContestLog, 0)
-	for _, v := range rVal {
-		var l model.ContestLog
-		s, ok := v.(string)
-		if !ok {
-			return dbFunc()
-		}
-		_ = utils.GobDecoder([]byte(s), &l)
-		contestLogs = append(contestLogs, l)
+	var contestLogs []model.ContestLog
+	if err := query.
+		Order("c.time DESC, c.id DESC").
+		Limit(int(limit)).
+		Scan(&contestLogs).Error; err != nil {
+		return nil, err
 	}
 	return contestLogs, nil
 }
 
-// GetContestList 获取比赛列表（按 platform + contest_id 去重）
-func (s *SpiderDal) GetContestList(_ context.Context, userId int64, offset int64, limit int64, platform string) ([]model.ContestLog, int64, error) {
-	// 先构建基础条件
-	baseQuery := s.db.Model(&model.ContestLog{})
+// GetContestList 获取比赛列表（contests 表分页；userId != -1 时按参赛记录过滤）。
+func (s *SpiderDal) GetContestList(ctx context.Context, userId int64, offset int64, limit int64, platform string) ([]model.ContestLog, int64, error) {
+	base := s.db.WithContext(ctx).Table("contests AS c")
 	if userId != -1 {
-		baseQuery = baseQuery.Where("user_id = ?", userId)
+		base = base.Joins("JOIN contest_participations cp ON cp.contest_ref_id = c.id AND cp.user_id = ?", userId)
 	}
 	if platform != "" {
-		baseQuery = baseQuery.Where("platform = ?", platform)
+		base = base.Where("c.platform = ?", platform)
 	}
 
-	// 1. 计算去重后的总数
 	var total int64
-	countQuery := baseQuery.Select("COUNT(DISTINCT platform || E'\\x1f' || contest_id)")
-	if err := countQuery.Scan(&total).Error; err != nil {
+	if err := base.Session(&gorm.Session{}).Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
-
-	// 2. 使用窗口函数获取每个 contest_id 最新的记录
-	// 先获取去重且分页后的 platform + contest_id 列表
-	type ContestKeyWithTime struct {
-		Platform  string
-		ContestId string
-		MaxTime   time.Time
-	}
-	var contestKeyItems []ContestKeyWithTime
-
-	// 构建子查询：按 platform + contest_id 分组，取最新的 time，然后分页
-	paginateQuery := baseQuery.
-		Select("platform, contest_id, MAX(time) as max_time").
-		Group("platform, contest_id").
-		Order("max_time DESC, platform ASC, contest_id DESC").
-		Offset(int(offset)).
-		Limit(int(limit))
-
-	if err := paginateQuery.Scan(&contestKeyItems).Error; err != nil {
-		return nil, 0, err
+	if total == 0 {
+		return []model.ContestLog{}, 0, nil
 	}
 
-	if len(contestKeyItems) == 0 {
-		return []model.ContestLog{}, total, nil
-	}
-
-	// 3. 根据 contest_id 列表获取完整记录
 	var contestLogs []model.ContestLog
-	finalQuery := s.db.Model(&model.ContestLog{})
-	keyConditions := make([]string, 0, len(contestKeyItems))
-	keyArgs := make([]interface{}, 0, len(contestKeyItems)*2)
-	for _, item := range contestKeyItems {
-		keyConditions = append(keyConditions, "(platform = ? AND contest_id = ?)")
-		keyArgs = append(keyArgs, item.Platform, item.ContestId)
-	}
-	finalQuery = finalQuery.Where("("+strings.Join(keyConditions, " OR ")+")", keyArgs...)
-	if userId != -1 {
-		finalQuery = finalQuery.Where("user_id = ?", userId)
-	}
-	if platform != "" {
-		finalQuery = finalQuery.Where("platform = ?", platform)
-	}
-
-	if err := finalQuery.Find(&contestLogs).Error; err != nil {
-		return nil, 0, err
-	}
-
-	// 4. 按照分页查询的顺序重新排列结果
-	logMap := make(map[string]model.ContestLog)
-	for _, item := range contestLogs {
-		logMap[item.Platform+"\x1f"+item.ContestId] = item
-	}
-
-	result := make([]model.ContestLog, 0, len(contestKeyItems))
-	for _, item := range contestKeyItems {
-		if contestLog, ok := logMap[item.Platform+"\x1f"+item.ContestId]; ok {
-			result = append(result, contestLog)
-		}
-	}
-
-	return result, total, nil
-}
-
-// GetContestRanking 获取比赛排行榜
-func (s *SpiderDal) GetContestRanking(_ context.Context, contestId string, platform string, offset int64, limit int64, userIds []int64) ([]model.ContestLog, int64, error) {
-	var contestLogs []model.ContestLog
-	var total int64
-
-	q := s.db.Model(&model.ContestLog{}).Where("contest_id = ? and platform = ?", contestId, platform)
-
-	if len(userIds) > 0 {
-		q = q.Where("user_id IN ?", userIds)
-	}
-
-	if err := q.Count(&total).Error; err != nil {
-		return nil, 0, err
-	}
-
-	if err := q.
-		Order("CASE WHEN rank > 0 THEN 0 ELSE 1 END ASC").
-		Order("rank ASC").
-		Order("ac_count DESC").
-		Order("total_count DESC").
-		Order("user_id ASC").
+	if err := base.
+		Select(contestListSelect + ", " + contestTimeSelect).
+		Order("c.time DESC NULLS LAST, c.id DESC").
 		Offset(int(offset)).
 		Limit(int(limit)).
-		Find(&contestLogs).Error; err != nil {
+		Scan(&contestLogs).Error; err != nil {
+		return nil, 0, err
+	}
+	return contestLogs, total, nil
+}
+
+// GetContestRanking 获取比赛排行榜（contests + contest_participations JOIN）。
+func (s *SpiderDal) GetContestRanking(ctx context.Context, contestId string, platform string, offset int64, limit int64, userIds []int64) ([]model.ContestLog, int64, error) {
+	base := s.db.WithContext(ctx).
+		Table("contests AS c").
+		Joins("JOIN contest_participations cp ON cp.contest_ref_id = c.id").
+		Where("c.contest_id = ? AND c.platform = ?", contestId, platform)
+	if len(userIds) > 0 {
+		base = base.Where("cp.user_id IN ?", userIds)
+	}
+
+	var total int64
+	if err := base.Session(&gorm.Session{}).Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
 
+	var contestLogs []model.ContestLog
+	if err := base.
+		Select(contestParticipationSelect + ", " + contestTimeSelect).
+		Order("CASE WHEN cp.rank > 0 THEN 0 ELSE 1 END ASC").
+		Order("cp.rank ASC").
+		Order("cp.ac_count DESC").
+		Order("cp.total_count DESC").
+		Order("cp.user_id ASC").
+		Offset(int(offset)).
+		Limit(int(limit)).
+		Scan(&contestLogs).Error; err != nil {
+		return nil, 0, err
+	}
 	return contestLogs, total, nil
 }
 
 // GetContestParticipants 获取比赛全部参赛记录，用于构建逐题矩阵和表头统计。
-func (s *SpiderDal) GetContestParticipants(_ context.Context, contestId string, platform string, userIds []int64) ([]model.ContestLog, error) {
-	var contestLogs []model.ContestLog
-	q := s.db.Model(&model.ContestLog{}).Where("contest_id = ? and platform = ?", contestId, platform)
+func (s *SpiderDal) GetContestParticipants(ctx context.Context, contestId string, platform string, userIds []int64) ([]model.ContestLog, error) {
+	base := s.db.WithContext(ctx).
+		Table("contests AS c").
+		Joins("JOIN contest_participations cp ON cp.contest_ref_id = c.id").
+		Where("c.contest_id = ? AND c.platform = ?", contestId, platform)
 	if len(userIds) > 0 {
-		q = q.Where("user_id IN ?", userIds)
+		base = base.Where("cp.user_id IN ?", userIds)
 	}
-	if err := q.
-		Order("CASE WHEN rank > 0 THEN 0 ELSE 1 END ASC").
-		Order("rank ASC").
-		Order("ac_count DESC").
-		Order("total_count DESC").
-		Order("user_id ASC").
-		Find(&contestLogs).Error; err != nil {
+
+	var contestLogs []model.ContestLog
+	if err := base.
+		Select(contestParticipationSelect + ", " + contestTimeSelect).
+		Order("CASE WHEN cp.rank > 0 THEN 0 ELSE 1 END ASC").
+		Order("cp.rank ASC").
+		Order("cp.ac_count DESC").
+		Order("cp.total_count DESC").
+		Order("cp.user_id ASC").
+		Scan(&contestLogs).Error; err != nil {
 		return nil, err
 	}
 	return contestLogs, nil

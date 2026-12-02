@@ -50,6 +50,8 @@ func (t *SpiderTask) Do(userId int64, needAll bool, source string, requesterId i
 		Source:          source,
 		Status:          "queued",
 		NeedAll:         needAll,
+		AllowShrink:     allowShrink,
+		TargetPlatform:  platform,
 		CurrentPlatform: platform,
 		TotalPlatforms:  totalPlatforms,
 	}

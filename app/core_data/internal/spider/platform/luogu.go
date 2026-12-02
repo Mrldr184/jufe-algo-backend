@@ -297,13 +297,13 @@ func (lg *NewLuoGu) FetchSubmitLog(userId int64, username string, needAll bool) 
 			lang = "Others"
 		}
 		res = append(res, model.SubmitLog{
-			UserID:   userId,
-			Platform: spider.LuoGu,
-			SubmitID: fmt.Sprint(sub.ID),
-			Problem:  sub.Problem.Pid + " " + sub.Problem.Title,
-			Lang:     lang,
-			Status:   status,
-			Time:     time.Unix(sub.SubmitTime, 0),
+			UserID:    userId,
+			Platform:  spider.LuoGu,
+			SubmitID:  fmt.Sprint(sub.ID),
+			Problem:   sub.Problem.Pid + " " + sub.Problem.Title,
+			Lang:      lang,
+			RawStatus: status,
+			Time:      time.Unix(sub.SubmitTime, 0),
 		})
 	}
 	return res, nil

@@ -9,7 +9,10 @@ import (
 	"cwxu-algo/app/core_data/internal/data/dal"
 	"cwxu-algo/app/core_data/internal/data/model"
 	"cwxu-algo/app/core_data/internal/spider"
+	stderrors "errors"
 	"sort"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-kratos/kratos/v2/errors"
@@ -67,8 +70,17 @@ func (c ContestLogService) GetContestList(ctx context.Context, req *contest_log.
 }
 
 func (c ContestLogService) GetContestRanking(ctx context.Context, req *contest_log.GetContestRankingReq) (*contest_log.GetContestRankingRes, error) {
-	contest := model.ContestLog{}
-	_ = c.db.Where("id = ?", req.ContestId).First(&contest)
+	contestRefID, err := strconv.ParseInt(strings.TrimSpace(req.ContestId), 10, 64)
+	if err != nil || contestRefID <= 0 {
+		return nil, errors.NotFound("比赛不存在", "未找到比赛")
+	}
+	var contest model.Contest
+	if err := c.db.WithContext(ctx).Where("id = ?", contestRefID).First(&contest).Error; err != nil {
+		if stderrors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, errors.NotFound("比赛不存在", "未找到比赛")
+		}
+		return nil, errors.InternalServer("内部服务器错误", err.Error())
+	}
 
 	contestProto := &contest_log.ContestLog{
 		Id:          uint32(contest.ID),
@@ -77,8 +89,8 @@ func (c ContestLogService) GetContestRanking(ctx context.Context, req *contest_l
 		ContestName: contest.ContestName,
 		ContestUrl:  contest.ContestUrl,
 		TotalCount:  int32(contest.TotalCount),
-		Time:        unixOrZero(contest.Time),
-		EndTime:     unixOrZero(contest.EndTime),
+		Time:        unixOrZeroPtr(contest.Time),
+		EndTime:     unixOrZeroPtr(contest.EndTime),
 	}
 
 	// 建立到 user 服务的共享连接，避免 N+1 连接开销
@@ -285,10 +297,20 @@ func (c ContestLogService) GetUserContestHistory(ctx context.Context, req *conte
 }
 
 func unixOrZero(value time.Time) int64 {
-	if value.IsZero() {
+	// COALESCE 的 year-1 是 SQL 侧 NULL 的哨兵；驱动按 time.Local 解析时 IsZero 可能为 false，
+	// 这里按年份兜底，避免把 NULL 时间输出成 1970 之前的异常时间戳。
+	if value.IsZero() || value.Year() <= 1 {
 		return 0
 	}
 	return value.Unix()
+}
+
+// unixOrZeroPtr 把可空时间转为 Unix 秒，nil 或零值返回 0。
+func unixOrZeroPtr(value *time.Time) int64 {
+	if value == nil {
+		return 0
+	}
+	return unixOrZero(*value)
 }
 
 func NewContestLogService(sbDal *dal.SpiderDal, data *data.Data, reg *discovery.Register) *ContestLogService {
