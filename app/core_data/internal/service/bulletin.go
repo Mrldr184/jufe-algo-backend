@@ -9,7 +9,14 @@ import (
 	"cwxu-algo/app/core_data/internal/data/model"
 
 	"github.com/go-kratos/kratos/v2/errors"
+	"github.com/microcosm-cc/bluemonday"
 	"gorm.io/gorm"
+)
+
+// 公告正文/标题 XSS 清洗策略：正文允许 UGC 常见标签，标题按纯文本处理
+var (
+	bulletinSanitizer      = bluemonday.UGCPolicy()
+	bulletinTitleSanitizer = bluemonday.StrictPolicy()
 )
 
 type BulletinService struct {
@@ -59,6 +66,22 @@ func (s *BulletinService) Create(ctx context.Context, req *bulletin.CreateBullet
 		}, nil
 	}
 
+	// XSS 清洗：标题按纯文本（去标签），正文按 UGC 白名单
+	title := bulletinTitleSanitizer.Sanitize(req.Title)
+	content := bulletinSanitizer.Sanitize(req.Content)
+	if title == "" {
+		return &bulletin.CreateBulletinRes{
+			Code:    2,
+			Message: "标题不能为空",
+		}, nil
+	}
+	if content == "" {
+		return &bulletin.CreateBulletinRes{
+			Code:    3,
+			Message: "内容不能为空",
+		}, nil
+	}
+
 	// 获取当前用户信息
 	user := auth.GetCurrentUser(ctx)
 	if user == nil {
@@ -69,8 +92,8 @@ func (s *BulletinService) Create(ctx context.Context, req *bulletin.CreateBullet
 	}
 
 	m := &model.Bulletin{
-		Title:      req.Title,
-		Content:    req.Content,
+		Title:      title,
+		Content:    content,
 		AuthorID:   int64(user.UserID),
 		AuthorName: user.Name,
 		IsPinned:   req.IsPinned,
@@ -108,13 +131,27 @@ func (s *BulletinService) Update(ctx context.Context, req *bulletin.UpdateBullet
 		return nil, errors.InternalServer("查询失败", err.Error())
 	}
 
-	// 构建更新字段
+	// 构建更新字段（落库前做 XSS 清洗）
 	updates := make(map[string]interface{})
 	if req.Title != "" {
-		updates["title"] = req.Title
+		title := bulletinTitleSanitizer.Sanitize(req.Title)
+		if title == "" {
+			return &bulletin.UpdateBulletinRes{
+				Code:    3,
+				Message: "标题不能为空",
+			}, nil
+		}
+		updates["title"] = title
 	}
 	if req.Content != "" {
-		updates["content"] = req.Content
+		content := bulletinSanitizer.Sanitize(req.Content)
+		if content == "" {
+			return &bulletin.UpdateBulletinRes{
+				Code:    3,
+				Message: "内容不能为空",
+			}, nil
+		}
+		updates["content"] = content
 	}
 	updates["is_pinned"] = req.IsPinned
 

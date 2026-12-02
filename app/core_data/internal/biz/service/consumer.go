@@ -64,7 +64,7 @@ func (c *Consumer) consumeOnce() error {
 				_ = d.Nack(false, false)
 				return
 			}
-			err = c.spider.LoadData(msg.JobId, msg.UserId, msg.NeedAll, msg.Platform)
+			err = c.spider.LoadData(msg.JobId, msg.UserId, msg.NeedAll, msg.Platform, msg.AllowShrink)
 			if err != nil {
 				log.Errorf("RabbitMQ(Spider): %v", err)
 				_ = d.Nack(false, false)

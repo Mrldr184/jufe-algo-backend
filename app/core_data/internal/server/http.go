@@ -55,12 +55,17 @@ func NewHTTPServer(c *conf.Server, logger log.Logger, submitService *service.Sub
 	if err != nil {
 		panic(err)
 	}
+	// 0A：把密钥注入 auth 包，供 parsePayload 做 HS256 真验签。
+	authutil.InitJWTSecret(jwtSecret)
 	var opts = []http.ServerOption{
 		http.Middleware(
 			recovery.Recovery(),
 			selector.Server(jwt.Server(func(token *jwt2.Token) (interface{}, error) {
 				return jwtSecret, nil
-			})).Match(NewWhiteListMatcher()).Build(),
+			},
+				jwt.WithSigningMethod(jwt2.SigningMethodHS256),
+				jwt.WithClaims(func() jwt2.Claims { return jwt2.MapClaims{} }),
+			)).Match(NewWhiteListMatcher()).Build(),
 		),
 	}
 	if c.Http.Network != "" {
@@ -81,6 +86,11 @@ func NewHTTPServer(c *conf.Server, logger log.Logger, submitService *service.Sub
 	srv.HandleFunc("/v1/core/statistic/platform-period", func(w nethttp.ResponseWriter, r *nethttp.Request) {
 		if r.Method != nethttp.MethodGet {
 			w.WriteHeader(nethttp.StatusMethodNotAllowed)
+			return
+		}
+		// 0A：该路由是裸 HandleFunc，不经过 jwt.Server，需显式要求已登录（真验签）。
+		if authutil.GetCurrentUser(r.Context()) == nil {
+			writeHTTPError(w, nethttp.StatusUnauthorized, "请先登录")
 			return
 		}
 
@@ -109,6 +119,11 @@ func NewHTTPServer(c *conf.Server, logger log.Logger, submitService *service.Sub
 			w.WriteHeader(nethttp.StatusMethodNotAllowed)
 			return
 		}
+		// 0A：该路由是裸 HandleFunc，不经过 jwt.Server，需显式要求已登录（真验签）。
+		if authutil.GetCurrentUser(r.Context()) == nil {
+			writeHTTPError(w, nethttp.StatusUnauthorized, "请先登录")
+			return
+		}
 		userIds, err := parseIntCSVQuery(r, "userIds")
 		if err != nil || len(userIds) == 0 {
 			writeHTTPError(w, nethttp.StatusBadRequest, "userIds参数错误")
@@ -126,12 +141,22 @@ func NewHTTPServer(c *conf.Server, logger log.Logger, submitService *service.Sub
 			w.WriteHeader(nethttp.StatusMethodNotAllowed)
 			return
 		}
+		// 0A：该路由是裸 HandleFunc，不经过 jwt.Server，需显式要求已登录（真验签）。
+		if authutil.GetCurrentUser(r.Context()) == nil {
+			writeHTTPError(w, nethttp.StatusUnauthorized, "请先登录")
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(statisticService.Explanation())
 	})
 	srv.HandleFunc("/v1/core/statistic/platform-detail", func(w nethttp.ResponseWriter, r *nethttp.Request) {
 		if r.Method != nethttp.MethodGet {
 			w.WriteHeader(nethttp.StatusMethodNotAllowed)
+			return
+		}
+		// 0A：该路由是裸 HandleFunc，不经过 jwt.Server，需显式要求已登录（真验签）。
+		if authutil.GetCurrentUser(r.Context()) == nil {
+			writeHTTPError(w, nethttp.StatusUnauthorized, "请先登录")
 			return
 		}
 		userId, err := parseIntQuery(r, "userId", 0)
@@ -157,12 +182,22 @@ func NewHTTPServer(c *conf.Server, logger log.Logger, submitService *service.Sub
 			w.WriteHeader(nethttp.StatusMethodNotAllowed)
 			return
 		}
+		// 0A：该路由是裸 HandleFunc，不经过 jwt.Server，需显式要求已登录（真验签）。
+		if authutil.GetCurrentUser(r.Context()) == nil {
+			writeHTTPError(w, nethttp.StatusUnauthorized, "请先登录")
+			return
+		}
 		res, err := statisticService.GetAchievementGlobalSnapshot(r.Context())
 		writeHTTPJSON(w, res, err)
 	})
 	srv.HandleFunc("/v1/core/spider/audit", func(w nethttp.ResponseWriter, r *nethttp.Request) {
 		if r.Method != nethttp.MethodGet {
 			w.WriteHeader(nethttp.StatusMethodNotAllowed)
+			return
+		}
+		// 0A：该路由是裸 HandleFunc，不经过 jwt.Server，需显式要求已登录（真验签）。
+		if authutil.GetCurrentUser(r.Context()) == nil {
+			writeHTTPError(w, nethttp.StatusUnauthorized, "请先登录")
 			return
 		}
 		userId, err := parseIntQuery(r, "userId", 0)
@@ -178,6 +213,11 @@ func NewHTTPServer(c *conf.Server, logger log.Logger, submitService *service.Sub
 			w.WriteHeader(nethttp.StatusMethodNotAllowed)
 			return
 		}
+		// 0A：该路由是裸 HandleFunc，不经过 jwt.Server，需显式要求已登录（真验签）。
+		if authutil.GetCurrentUser(r.Context()) == nil {
+			writeHTTPError(w, nethttp.StatusUnauthorized, "请先登录")
+			return
+		}
 		userId, err := parseIntQuery(r, "userId", -1)
 		if err != nil {
 			writeHTTPError(w, nethttp.StatusBadRequest, "userId参数错误")
@@ -189,6 +229,11 @@ func NewHTTPServer(c *conf.Server, logger log.Logger, submitService *service.Sub
 	srv.HandleFunc("/v1/core/statistic/cache-clear", func(w nethttp.ResponseWriter, r *nethttp.Request) {
 		if r.Method != nethttp.MethodPost {
 			w.WriteHeader(nethttp.StatusMethodNotAllowed)
+			return
+		}
+		// 0A：该路由是裸 HandleFunc，不经过 jwt.Server，需显式要求已登录（真验签）。
+		if authutil.GetCurrentUser(r.Context()) == nil {
+			writeHTTPError(w, nethttp.StatusUnauthorized, "请先登录")
 			return
 		}
 		var req struct {
@@ -203,12 +248,22 @@ func NewHTTPServer(c *conf.Server, logger log.Logger, submitService *service.Sub
 			w.WriteHeader(nethttp.StatusMethodNotAllowed)
 			return
 		}
+		// 0A：该路由是裸 HandleFunc，不经过 jwt.Server，需显式要求已登录（真验签）。
+		if authutil.GetCurrentUser(r.Context()) == nil {
+			writeHTTPError(w, nethttp.StatusUnauthorized, "请先登录")
+			return
+		}
 		res, err := spiderService.Health(r.Context())
 		writeHTTPJSON(w, res, err)
 	})
 	srv.HandleFunc("/v1/core/spider/retry", func(w nethttp.ResponseWriter, r *nethttp.Request) {
 		if r.Method != nethttp.MethodPost {
 			w.WriteHeader(nethttp.StatusMethodNotAllowed)
+			return
+		}
+		// 0A：该路由是裸 HandleFunc，不经过 jwt.Server，需显式要求已登录（真验签）。
+		if authutil.GetCurrentUser(r.Context()) == nil {
+			writeHTTPError(w, nethttp.StatusUnauthorized, "请先登录")
 			return
 		}
 		var req struct {
@@ -237,6 +292,11 @@ func NewHTTPServer(c *conf.Server, logger log.Logger, submitService *service.Sub
 			w.WriteHeader(nethttp.StatusMethodNotAllowed)
 			return
 		}
+		// 0A：该路由是裸 HandleFunc，不经过 jwt.Server，需显式要求已登录（真验签）。
+		if authutil.GetCurrentUser(r.Context()) == nil {
+			writeHTTPError(w, nethttp.StatusUnauthorized, "请先登录")
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		res, err := spiderService.RebuildAll(r.Context())
 		if err != nil {
@@ -255,6 +315,11 @@ func NewHTTPServer(c *conf.Server, logger log.Logger, submitService *service.Sub
 			w.WriteHeader(nethttp.StatusMethodNotAllowed)
 			return
 		}
+		// 0A：该路由是裸 HandleFunc，不经过 jwt.Server，需显式要求已登录（真验签）。
+		if authutil.GetCurrentUser(r.Context()) == nil {
+			writeHTTPError(w, nethttp.StatusUnauthorized, "请先登录")
+			return
+		}
 		page, err := parseIntQuery(r, "page", 1)
 		if err != nil {
 			writeHTTPError(w, nethttp.StatusBadRequest, "page参数错误")
@@ -269,6 +334,11 @@ func NewHTTPServer(c *conf.Server, logger log.Logger, submitService *service.Sub
 		writeHTTPJSON(w, res, err)
 	})
 	srv.HandleFunc("/v1/core/snapshot", func(w nethttp.ResponseWriter, r *nethttp.Request) {
+		// 0A：该路由是裸 HandleFunc，不经过 jwt.Server，需显式要求已登录（真验签）。
+		if authutil.GetCurrentUser(r.Context()) == nil {
+			writeHTTPError(w, nethttp.StatusUnauthorized, "请先登录")
+			return
+		}
 		switch r.Method {
 		case nethttp.MethodGet:
 			userId, err := parseIntQuery(r, "userId", 0)

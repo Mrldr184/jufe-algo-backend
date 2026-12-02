@@ -243,6 +243,10 @@ func (p *ProfileService) DeleteUser(ctx context.Context, req *DeleteUserRequest)
 }
 
 func (p *ProfileService) GetById(ctx context.Context, req *profile.GetByIdReq) (*profile.GetByIdRes, error) {
+	current := auth.GetCurrentUser(ctx)
+	if current == nil {
+		return nil, errors.Unauthorized("未登录", "请先登录")
+	}
 	pf, err := p.profileDal.GetById(ctx, req.UserId)
 	if err != nil {
 		return nil, errors.InternalServer("内部错误", err.Error())
@@ -265,15 +269,22 @@ func (p *ProfileService) GetById(ctx context.Context, req *profile.GetByIdReq) (
 			Username: v.Username,
 		})
 	}
+	// PII 脱敏：仅本人或管理员可见 email / emailEnabled
+	email := ""
+	emailEnabled := false
+	if int64(current.UserID) == req.UserId || current.RoleID == permission.RoleAdmin {
+		email = pf.Email
+		emailEnabled = pf.EmailEnabled
+	}
 	return &profile.GetByIdRes{
 		UserId:       uint64(pf.ID),
 		Username:     pf.Username,
 		Name:         pf.Name,
-		Email:        pf.Email,
+		Email:        email,
 		Avatar:       pf.Avatar,
 		GroupId:      pf.GroupId,
 		Spiders:      spiders,
-		EmailEnabled: pf.EmailEnabled,
+		EmailEnabled: emailEnabled,
 		RoleId:       int32(pf.RoleID),
 	}, nil
 }

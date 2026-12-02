@@ -105,7 +105,7 @@ func (t *CronTask) Do() {
 		// 获取所有platform表中存在的userid
 		userIds := t.getUserIds()
 		for _, v := range userIds {
-			_, _ = t.spider.Do(v, false, "cron", 0, "")
+			_, _ = t.spider.Do(v, false, "cron", 0, "", false)
 		}
 	})
 	_, _ = t.cron.AddFunc("30 7 * * *", func() {

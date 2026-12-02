@@ -29,7 +29,9 @@ func NewSpiderTask(rabbitMQ *event.RabbitMQ, data *data.Data) *SpiderTask {
 	}
 }
 
-func (t *SpiderTask) Do(userId int64, needAll bool, source string, requesterId int64, platform string) (int64, error) {
+// Do 投递抓取任务。allowShrink=true 表示允许本次全量结果少于旧数据（用于换绑新账号），
+// 传 false 时仍由 fetchAndSave 的 rejectIncompleteFullFetch 拦截疑似不完整结果。
+func (t *SpiderTask) Do(userId int64, needAll bool, source string, requesterId int64, platform string, allowShrink bool) (int64, error) {
 	activeJob, err := t.findActiveJob(userId, platform)
 	if err != nil {
 		return 0, err
@@ -56,7 +58,7 @@ func (t *SpiderTask) Do(userId int64, needAll bool, source string, requesterId i
 		return 0, err
 	}
 
-	e := event.SpiderEvent{UserId: userId, NeedAll: needAll, JobId: int64(job.ID), Platform: platform}
+	e := event.SpiderEvent{UserId: userId, NeedAll: needAll, JobId: int64(job.ID), Platform: platform, AllowShrink: allowShrink}
 	body, err := json.Marshal(e)
 	if err != nil {
 		log.Errorf("SpiderTask: json.Marshal failed: %v", err)
