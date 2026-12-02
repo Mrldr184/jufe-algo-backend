@@ -29,6 +29,8 @@ func recordCoreOperation(ctx context.Context, db *gorm.DB, action, targetType st
 		}
 	}
 	if err := db.WithContext(ctx).Create(&model.OperationLog{
+		// 单库合并后 operation_logs 由两个模块共用，写入必须标明归属模块。
+		Service:      model.OperationLogServiceCoreData,
 		OperatorID:   operatorID,
 		OperatorRole: operatorRole,
 		Action:       action,

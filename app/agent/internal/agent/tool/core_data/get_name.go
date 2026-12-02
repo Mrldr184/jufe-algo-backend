@@ -2,41 +2,31 @@ package core_data
 
 import (
 	"context"
-	"cwxu-algo/api/user/v1/profile"
+	"cwxu-algo/app/common/contracts"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/go-kratos/kratos/v2/log"
-	"github.com/go-kratos/kratos/v2/registry"
-	"github.com/go-kratos/kratos/v2/transport/grpc"
 	"github.com/volcengine/volcengine-go-sdk/service/arkruntime/model"
-	grpc2 "google.golang.org/grpc"
 )
-
-func (c *GetNameById) userRPC() (*grpc2.ClientConn, error) {
-	return grpc.DialInsecure(
-		context.Background(),
-		grpc.WithEndpoint("discovery:///user"),
-		grpc.WithDiscovery((*c.reg).(registry.Discovery)),
-		grpc.WithTimeout(20*time.Second),
-	)
-}
 
 type GetNameByIdJson struct {
 	UserId int `json:"userId"`
 }
 
 type GetNameById struct {
-	reg *registry.Registrar
+	users contracts.UserBridge
+	core  contracts.AgentCoreBridge
 }
 
-func NewGetProfileById(reg *registry.Registrar) *GetNameById {
+func NewGetProfileById(users contracts.UserBridge, core contracts.AgentCoreBridge) *GetNameById {
 	return &GetNameById{
-		reg: reg,
+		users: users,
+		core:  core,
 	}
 }
+
 func (c *GetNameById) Description() *model.Tool {
 	return &model.Tool{
 		Type: model.ToolTypeFunction,
@@ -74,21 +64,41 @@ func (c *GetNameById) Handle(userId int) (string, error) {
 	if userId == 0 {
 		return "用户id不可以为0", errors.New("用户id不可以为0")
 	}
-	conn, err := c.userRPC()
-	if err != nil {
-		return "", err
+	if c == nil || c.users == nil {
+		return "", errors.New("user 模块未就绪")
 	}
-	defer conn.Close()
-	sb := profile.NewProfileClient(conn)
-	res, err := sb.GetById(
-		context.Background(),
-		&profile.GetByIdReq{UserId: int64(userId)},
-	)
+	// 进程内直调 user 模块，替代旧的 grpc.DialInsecure。
+	brief, err := c.users.GetUserBrief(context.Background(), int64(userId))
 	if err != nil {
 		log.Error(err)
 		return "", err
 	}
-	respJson, err := json.Marshal(res)
+	spiders := make([]map[string]string, 0)
+	if c.core != nil {
+		accounts, err := c.core.GetUserSpiders(context.Background(), int64(userId))
+		if err != nil {
+			log.Errorf("GetUserSpiders failed: %v", err)
+		} else {
+			for _, account := range accounts {
+				spiders = append(spiders, map[string]string{
+					"platform": account.Platform,
+					"username": account.Username,
+				})
+			}
+		}
+	}
+	payload := map[string]any{
+		"userId":       brief.UserID,
+		"username":     brief.Username,
+		"name":         brief.Name,
+		"email":        brief.Email,
+		"avatar":       brief.Avatar,
+		"groupId":      brief.GroupID,
+		"spiders":      spiders,
+		"roleId":       brief.RoleID,
+		"emailEnabled": brief.EmailEnabled,
+	}
+	respJson, err := json.Marshal(payload)
 	if err != nil {
 		return "", err
 	}

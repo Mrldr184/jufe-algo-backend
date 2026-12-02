@@ -7,7 +7,9 @@ import (
 	"cwxu-algo/app/common/utils/auth"
 	"cwxu-algo/app/core_data/internal/data"
 	"cwxu-algo/app/core_data/internal/data/model"
+	spiderpkg "cwxu-algo/app/core_data/internal/spider"
 	"cwxu-algo/app/core_data/task"
+	"database/sql"
 	stderrors "errors"
 	"fmt"
 	"strings"
@@ -28,6 +30,8 @@ var (
 	UpdateForbidden          = errors.Forbidden("权限错误", "权限不允许，不允许手动申请全量更新他人数据")
 	RateLimitError           = errors.New(429, "TOO_MANY_REQUESTS", "请求过于频繁，请稍后再试")
 	CodeforcesRateLimitError = errors.New(429, "TOO_MANY_REQUESTS", "Codeforces 官方 API 限流较严格，请不要频繁刷新，建议 30 分钟后再试")
+	// DuplicateBindingError 对应 PG 23505（uq_platforms_platform_username）：该 OJ 账号已被他人绑定。
+	DuplicateBindingError = errors.BadRequest("OJ 账号已被绑定", "该 OJ 账号已被其他同学绑定，如有误绑请联系教练或管理员处理")
 )
 
 const (
@@ -527,45 +531,45 @@ func (s *SpiderService) SetSpider(ctx context.Context, req *spider.SetSpiderReq)
 	if !auth.VerifySelfOrAbove(ctx, uint(req.UserId)) {
 		return nil, SetForbidden
 	}
-	req.Platform = strings.TrimSpace(req.Platform)
-	req.Username = strings.TrimSpace(req.Username)
+	platform, ok := spiderpkg.CanonicalPlatform(req.Platform)
+	if !ok {
+		return nil, errors.BadRequest("平台参数错误", "不支持的 OJ 平台")
+	}
+	username := strings.TrimSpace(req.Username)
+	if username == "" {
+		return nil, errors.BadRequest("用户名不能为空", "OJ 用户名不能为空")
+	}
+	req.Platform = platform
+	req.Username = username
 	// Rate limit
 	limiter := s.getLimiter(req.UserId, 30*time.Second)
 	if !limiter.Allow() {
 		return nil, RateLimitError
 	}
 	var existing model.Platform
-	hasExistingBinding := s.db.Where("user_id = ? AND platform = ?", req.UserId, req.Platform).First(&existing).Error == nil
-	isSameBinding := hasExistingBinding && samePlatformUsername(req.Platform, existing.Username, req.Username)
-	if isCodeforcesPlatform(req.Platform) && isSameBinding && s.platformRefreshStartedWithin(req.UserId, req.Platform, codeforcesManualRefreshWindow) {
+	hasExistingBinding := s.db.Where("user_id = ? AND platform = ?", req.UserId, platform).First(&existing).Error == nil
+	isSameBinding := hasExistingBinding && samePlatformUsername(platform, existing.Username, username)
+	if isCodeforcesPlatform(platform) && isSameBinding && s.platformRefreshStartedWithin(req.UserId, platform, codeforcesManualRefreshWindow) {
 		return &spider.SetSpiderRep{
 			Code:    0,
 			Message: "Codeforces 官方 API 限流较严格，该账号最近已刷新过，请 30 分钟后再试",
 		}, nil
 	}
-	// 直接设置进去 构建Platform
-	platform := model.Platform{
-		UserID:   req.UserId,
-		Platform: req.Platform,
-		Username: req.Username,
-	}
-	if isCodeforcesPlatform(req.Platform) && hasExistingBinding && !isSameBinding {
-		if err := s.db.Where("user_id = ? AND platform = ?", req.UserId, req.Platform).Delete(&model.SpiderSyncStatus{}).Error; err != nil {
-			log.Errorf("SetSpider: delete Codeforces sync status failed: %v", err)
+	// 单事务原子 Upsert：绝不事务外先 Delete 再 Save（那会在抓取失败时丢绑定/丢历史）。
+	// changed 表示绑定用户名是否发生变化（与 SQL 内 LOWER(...) 判定一致）。
+	changed, err := s.upsertPlatformBinding(ctx, req.UserId, platform, username)
+	if err != nil {
+		if isDuplicateBindingError(err) {
+			// 事务已回滚：原绑定与历史数据完好，仅提示账号已被他人绑定
+			return nil, DuplicateBindingError
 		}
-	}
-	if err := s.db.Where("user_id = ? AND platform = ?", req.UserId, req.Platform).Delete(&model.Platform{}).Error; err != nil {
-		log.Errorf("SetSpider: delete platform failed: %v", err)
+		log.Errorf("SetSpider: upsert platform binding failed: %v", err)
+		return nil, InternalError
 	}
 	// 注意：这里绝不能提前删除 submit_logs（旧数据由全量抓取事务内替换），否则抓取失败会丢历史数据
 	s.invalidateUserStatisticCache(ctx, req.UserId)
-	err := s.db.Save(&platform).Error
-	if err != nil {
-		log.Errorf("SetSpider: save platform failed: %v", err)
-		return nil, InternalError
-	}
-	// 换号（!isSameBinding）时才允许抓取结果少于旧数据，避免新账号小号被 rejectIncompleteFullFetch 拦住
-	if _, err := s.spider.Do(req.UserId, true, "bind", int64(auth.GetCurrentUserId(ctx)), req.Platform, !isSameBinding); err != nil {
+	// 换号（changed）时才允许抓取结果少于旧数据，避免新账号小号被 rejectIncompleteFullFetch 拦住
+	if _, err := s.spider.Do(req.UserId, true, "bind", int64(auth.GetCurrentUserId(ctx)), platform, changed); err != nil {
 		recordCoreOperation(ctx, s.db, "spider.set_binding", "user", req.UserId, map[string]any{
 			"platform":    req.Platform,
 			"enqueueFail": err.Error(),
@@ -583,11 +587,178 @@ func (s *SpiderService) SetSpider(ctx context.Context, req *spider.SetSpiderReq)
 		}, nil
 	}
 	recordCoreOperation(ctx, s.db, "spider.set_binding", "user", req.UserId, map[string]any{
-		"platform": req.Platform,
+		"platform":        req.Platform,
+		"usernameChanged": changed,
 	})
 	return &spider.SetSpiderRep{
 		Code:    0,
 		Message: "设置成功，请稍等片刻，您的全量OJ数据正在更新",
+	}, nil
+}
+
+// platformBindingUpsertSQL 单事务原子 Upsert 绑定。
+//
+//	ON CONFLICT (user_id, platform) 保证同一用户同一平台永远只有一行，并发重复绑定不会出现
+//	"先删后插"造成的绑定丢失；用户名变化时 binding_version + 1 且 pending_full_sync = TRUE，
+//	用户名未变化（大小写不敏感，与唯一索引 uq_platforms_platform_username 的 LOWER(username) 口径一致）
+//	则保持原版本号与待同步标记。
+const platformBindingUpsertSQL = `
+INSERT INTO platforms (user_id, platform, username, binding_version, pending_full_sync, created_at, updated_at)
+VALUES (?, ?, ?, 1, TRUE, NOW(), NOW())
+ON CONFLICT (user_id, platform) DO UPDATE SET
+  username = EXCLUDED.username,
+  binding_version = CASE WHEN LOWER(platforms.username) = LOWER(EXCLUDED.username) THEN platforms.binding_version ELSE platforms.binding_version + 1 END,
+  pending_full_sync = CASE WHEN LOWER(platforms.username) = LOWER(EXCLUDED.username) THEN platforms.pending_full_sync ELSE TRUE END,
+  updated_at = NOW()`
+
+// platformSyncStatusResetSQL 换号后同事务把该 (user_id, platform) 的抓取状态重置为 never，
+// 避免新账号继承旧账号的 last_success_at / consecutive_failure。
+const platformSyncStatusResetSQL = `
+INSERT INTO spider_sync_statuses (user_id, platform, username, status, last_error, last_fetched_count, last_skipped_count, consecutive_failure, created_at, updated_at)
+VALUES (?, ?, ?, 'never', '', 0, 0, 0, NOW(), NOW())
+ON CONFLICT (user_id, platform) DO UPDATE SET
+  username = EXCLUDED.username,
+  status = 'never',
+  last_started_at = NULL,
+  last_finished_at = NULL,
+  last_success_at = NULL,
+  last_error = '',
+  last_fetched_count = 0,
+  last_skipped_count = 0,
+  consecutive_failure = 0,
+  updated_at = NOW()`
+
+// upsertPlatformBinding 在单个事务内完成绑定写入，并按需重置同步状态。
+//
+// 返回的 changed 表示"用户名是否发生变化"（首次绑定也算变化），供调用方决定
+// 是否允许抓取结果缩水（allowShrink）以及是否需要向用户说明"已换绑"。
+func (s *SpiderService) upsertPlatformBinding(ctx context.Context, userId int64, platform string, username string) (bool, error) {
+	changed := false
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// 行锁住旧绑定，保证并发 SetSpider 时 changed 判定与随后 Upsert 之间没有竞态窗口。
+		var previous string
+		row := tx.Raw("SELECT username FROM platforms WHERE user_id = ? AND platform = ? FOR UPDATE", userId, platform).Row()
+		switch scanErr := row.Scan(&previous); {
+		case scanErr == nil:
+			changed = bindingUsernameChanged(previous, username)
+		case stderrors.Is(scanErr, sql.ErrNoRows):
+			changed = true
+		default:
+			return scanErr
+		}
+		if result := tx.Exec(platformBindingUpsertSQL, userId, platform, username); result.Error != nil {
+			return result.Error
+		}
+		if !changed {
+			return nil
+		}
+		if result := tx.Exec(platformSyncStatusResetSQL, userId, platform, username); result.Error != nil {
+			return result.Error
+		}
+		return nil
+	})
+	return changed, err
+}
+
+// bindingUsernameChanged 与 platformBindingUpsertSQL 内的 LOWER(a) = LOWER(b) 判定保持一致：
+// 大小写不敏感，且忽略首尾空格（username 已在入口 TrimSpace）。
+func bindingUsernameChanged(previous, next string) bool {
+	return !strings.EqualFold(strings.TrimSpace(previous), strings.TrimSpace(next))
+}
+
+// isDuplicateBindingError 识别 PG 唯一索引冲突（SQLSTATE 23505）。
+// 优先用 pgx/libpq 提供的 SQLState() 接口（零驱动依赖），再兜底匹配错误文本。
+func isDuplicateBindingError(err error) bool {
+	if err == nil {
+		return false
+	}
+	var sqlState interface{ SQLState() string }
+	if stderrors.As(err, &sqlState) && sqlState.SQLState() == "23505" {
+		return true
+	}
+	text := strings.ToLower(err.Error())
+	return strings.Contains(text, "23505") ||
+		strings.Contains(text, "uq_platforms_platform_username") ||
+		strings.Contains(text, "duplicate key value violates unique constraint")
+}
+
+// UnbindRequest 解绑 OJ 账号请求。
+// 走手写路由 POST /v1/core/spider/unbind（免重编 proto），字段同时支持 JSON body 与 query。
+type UnbindRequest struct {
+	UserID   int64  `json:"userId"`
+	Platform string `json:"platform"`
+}
+
+// UnbindReply 解绑结果，直接作为 POST /v1/core/spider/unbind 的响应体。
+type UnbindReply struct {
+	Code     int    `json:"code"`
+	Message  string `json:"message"`
+	UserID   int64  `json:"userId"`
+	Platform string `json:"platform"`
+	Removed  bool   `json:"removed"`
+}
+
+// Unbind 解绑（彻底删除）某用户某平台的 OJ 账号及该平台的全部抓取数据。
+//
+// 权限：本人或教练/管理员（沿用 0B 现有 auth 上下文方式，1B 才强类型化）。
+// 单事务内删除 platforms（级联 spider_sync_statuses）、submit_logs、
+// user_solved_problems 与 contest_participations，提交后再清该用户缓存。
+func (s *SpiderService) Unbind(ctx context.Context, req UnbindRequest) (*UnbindReply, error) {
+	current := auth.GetCurrentUser(ctx)
+	if current == nil {
+		return nil, errors.Unauthorized("未登录", "请先登录")
+	}
+	if req.UserID <= 0 {
+		return nil, errors.BadRequest("参数错误", "userId不能为空")
+	}
+	if !canViewUserDetail(ctx, req.UserID) {
+		return nil, errors.Forbidden("权限错误", "无权解绑该用户的 OJ 账号")
+	}
+	platform, ok := spiderpkg.CanonicalPlatform(req.Platform)
+	if !ok {
+		return nil, errors.BadRequest("平台参数错误", "不支持的 OJ 平台")
+	}
+
+	removed := false
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// 1. platforms：外键 ON DELETE CASCADE 同时删掉 spider_sync_statuses
+		result := tx.Where("user_id = ? AND platform = ?", req.UserID, platform).Delete(&model.Platform{})
+		if result.Error != nil {
+			return result.Error
+		}
+		removed = result.RowsAffected > 0
+		// 2. 提交记录
+		if err := tx.Where("user_id = ? AND platform = ?", req.UserID, platform).Delete(&model.SubmitLog{}).Error; err != nil {
+			return err
+		}
+		// 3. 去重过题物化表
+		if err := tx.Where("user_id = ? AND platform = ?", req.UserID, platform).Delete(&model.UserSolvedProblem{}).Error; err != nil {
+			return err
+		}
+		// 4. 该平台比赛的参赛记录（contest_participations 无 platform 列，经 contests 关联）
+		contestIDs := tx.Model(&model.Contest{}).Select("id").Where("platform = ?", platform)
+		return tx.Where("user_id = ? AND contest_ref_id IN (?)", req.UserID, contestIDs).Delete(&model.ContestParticipation{}).Error
+	})
+	if err != nil {
+		log.Errorf("Unbind: delete spider data failed user=%d platform=%s: %v", req.UserID, platform, err)
+		return nil, InternalError
+	}
+
+	s.invalidateUserStatisticCache(ctx, req.UserID)
+	recordCoreOperation(ctx, s.db, "spider.unbind", "user", req.UserID, map[string]any{
+		"platform": platform,
+		"removed":  removed,
+	})
+	message := "已解绑该 OJ 账号，相关抓取数据已清理；如需继续统计请重新绑定"
+	if !removed {
+		message = "该 OJ 账号原本未绑定，已清理残留数据"
+	}
+	return &UnbindReply{
+		Code:     0,
+		Message:  message,
+		UserID:   req.UserID,
+		Platform: platform,
+		Removed:  removed,
 	}, nil
 }
 
@@ -601,6 +772,7 @@ func (s *SpiderService) invalidateUserStatisticCache(ctx context.Context, userId
 		"statistic:period:-1",
 		fmt.Sprintf("statistic:platform-period:%d", userId),
 		"statistic:platform-period:-1",
+		fmt.Sprintf("core:contest_log:user:%d", userId),
 	).Err(); err != nil {
 		log.Errorf("SetSpider: redis del failed: %v", err)
 	}
@@ -608,6 +780,7 @@ func (s *SpiderService) invalidateUserStatisticCache(ctx context.Context, userId
 	for _, pattern := range []string{
 		fmt.Sprintf("statistic:heatmap:%d:*:*:*", userId),
 		"statistic:heatmap:0:*:*:*",
+		fmt.Sprintf("core:contest_log:user:%d:*", userId),
 	} {
 		iter := s.rdb.Scan(ctx, 0, pattern, 200).Iterator()
 		for iter.Next(ctx) {

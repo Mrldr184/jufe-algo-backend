@@ -8,63 +8,90 @@ source "${script_dir}/lib.sh"
 
 load_env
 
-# app 服务端口收口：nginx 与 consul 都跑在本机，user/core_data/agent 不需要对外监听。
-# 服务器上的 deploy/.env 不在 git 里，无法靠改 .env 收口，因此渲染时统一把主机部分
-# 强制为 127.0.0.1，只保留原有端口。空值或解析不出端口时保持原样，避免产出非法地址。
-loopback_addr_names=(
-  USER_HTTP_ADDR
-  USER_GRPC_ADDR
-  CORE_HTTP_ADDR
-  CORE_GRPC_ADDR
-  AGENT_HTTP_ADDR
-  AGENT_GRPC_ADDR
-)
-for addr_name in "${loopback_addr_names[@]}"; do
-  addr_value="${!addr_name:-}"
-  if [[ -z "${addr_value}" ]]; then
-    continue
-  fi
-  addr_port="${addr_value##*:}"
-  if [[ -z "${addr_port}" ]]; then
-    continue
-  fi
-  printf -v "${addr_name}" '%s' "127.0.0.1:${addr_port}"
-done
-export USER_HTTP_ADDR USER_GRPC_ADDR CORE_HTTP_ADDR CORE_GRPC_ADDR AGENT_HTTP_ADDR AGENT_GRPC_ADDR
-
 require_command envsubst
 
-mkdir -p "${APP_ROOT}/conf/user" "${APP_ROOT}/conf/core_data" "${APP_ROOT}/conf/agent" "${APP_ROOT}/conf/gateway"
+# 1A 起只有一个进程、一份配置：${APP_ROOT}/conf/server/config.yaml。
+# 进程与 nginx 同机，监听地址只允许本机；服务器上的 .env 不在 git 里，
+# 旧 .env 没有 SERVER_HTTP_ADDR，所以默认值在 lib.sh 的 apply_compat_defaults 里补。
+addr="${SERVER_HTTP_ADDR}"
+if [[ "${addr}" != *:* ]]; then
+  echo "ERROR: SERVER_HTTP_ADDR must look like host:port, got '${addr}'" >&2
+  exit 1
+fi
 
-envsubst < "${deploy_dir}/config/user.config.yaml.tpl" > "${APP_ROOT}/conf/user/config.yaml"
-envsubst < "${deploy_dir}/config/core_data.config.yaml.tpl" > "${APP_ROOT}/conf/core_data/config.yaml"
-envsubst < "${deploy_dir}/config/agent.config.yaml.tpl" > "${APP_ROOT}/conf/agent/config.yaml"
-envsubst < "${deploy_dir}/config/gateway.config.yaml.tpl" > "${APP_ROOT}/conf/gateway/config.yaml"
+addr_host="${addr%:*}"
+addr_port="${addr##*:}"
 
-config_files=(
-  "${APP_ROOT}/conf/user/config.yaml"
-  "${APP_ROOT}/conf/core_data/config.yaml"
-  "${APP_ROOT}/conf/agent/config.yaml"
-  "${APP_ROOT}/conf/gateway/config.yaml"
+if [[ -z "${addr_host}" ]]; then
+  echo "ERROR: SERVER_HTTP_ADDR has an empty host part: '${addr}'" >&2
+  exit 1
+fi
+
+if ! [[ "${addr_port}" =~ ^[0-9]+$ ]]; then
+  echo "ERROR: SERVER_HTTP_ADDR port must be digits only, got '${addr_port}'" >&2
+  exit 1
+fi
+
+# 10# 前缀：${addr_port} 可能带前导 0（如 08000），避免被当成八进制解析。
+addr_port_num=$((10#${addr_port}))
+if (( addr_port_num < 1 || addr_port_num > 65535 )); then
+  echo "ERROR: SERVER_HTTP_ADDR port out of range (1-65535): '${addr_port}'" >&2
+  exit 1
+fi
+
+# 统一按十进制重写端口（去掉前导 0，08000 会让 Go 的 net.Listen 报 invalid port），
+# 并把主机部分强制收口到 127.0.0.1。
+addr_port="${addr_port_num}"
+if [[ "${addr_host}" != "127.0.0.1" ]]; then
+  echo "WARN: SERVER_HTTP_ADDR (${addr}) is not 127.0.0.1; forcing 127.0.0.1:${addr_port}" >&2
+  addr_host="127.0.0.1"
+fi
+export SERVER_HTTP_ADDR="${addr_host}:${addr_port}"
+
+# 渲染前先确认必填值非空：envsubst 会把未设置变量替换成空串，
+# 配置里出现空 DSN 时进程要到启动后才报错，排查成本更高。
+required_env=(
+  POSTGRES_HOST
+  POSTGRES_PORT
+  POSTGRES_USER
+  POSTGRES_PASSWORD
+  POSTGRES_DB
+  REDIS_HOST
+  REDIS_PORT
+  REDIS_PASSWORD
+  RABBITMQ_HOST
+  RABBITMQ_PORT
+  RABBITMQ_USER
+  RABBITMQ_PASSWORD
+  RABBITMQ_VHOST
+  JWT_SECRET
 )
 
-for config_file in "${config_files[@]}"; do
-  if [[ ! -f "${config_file}" ]]; then
-    echo "ERROR: rendered config is missing: ${config_file}" >&2
+for name in "${required_env[@]}"; do
+  if [[ -z "${!name:-}" ]]; then
+    echo "ERROR: missing required env: ${name}" >&2
     exit 1
   fi
 done
 
-chmod 0600 "${config_files[@]}"
+conf_dir="${APP_ROOT}/conf/server"
+config_file="${conf_dir}/config.yaml"
+
+mkdir -p "${conf_dir}"
+
+tmp_config="$(mktemp)"
+envsubst < "${deploy_dir}/config/server.config.yaml.tpl" > "${tmp_config}"
+install -m 0600 "${tmp_config}" "${config_file}"
+rm -f "${tmp_config}"
 
 # 部署脚本以 root 运行时，配置会归 root 所有，而 systemd 服务以 User=${APP_USER} 启动，
 # 0600 下服务账号读不到配置。此时显式把属主交回服务账号；非 root 运行时属主本已正确。
 if [[ "${EUID}" -eq 0 ]]; then
   if [[ -z "${APP_USER:-}" ]]; then
-    echo "ERROR: APP_USER is not set; rendered configs would stay root-owned and the services cannot read them" >&2
+    echo "ERROR: APP_USER is not set; rendered config would stay root-owned and juxfe-algo cannot read it" >&2
     exit 1
   fi
-  chown "${APP_USER}:${APP_USER}" "${config_files[@]}"
+  chown "${APP_USER}:${APP_USER}" "${config_file}"
 fi
 
-echo "Rendered configs under ${APP_ROOT}/conf"
+echo "Rendered config: ${config_file} (listen ${SERVER_HTTP_ADDR}, db ${POSTGRES_DB})"

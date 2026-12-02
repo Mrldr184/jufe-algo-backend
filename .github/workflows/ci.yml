@@ -50,23 +50,20 @@ jobs:
       - name: Install govulncheck
         run: go install golang.org/x/vuln/cmd/govulncheck@latest
 
+      # 1A 起只有单模块单进程（cmd/server → juxfe-algo）；
+      # 模块边界由 app/common/contracts/boundary_test.go 随 make test 强制，无需 grep。
       - name: Run govulncheck
-        run: |
-          govulncheck ./...
-          cd app/gateway
-          govulncheck ./...
+        run: govulncheck ./...
 
-      - name: Build backend services
+      - name: Build backend
         run: |
           mkdir -p dist
-          go build -o dist/wust-user ./app/user/cmd/user
-          go build -o dist/wust-core-data ./app/core_data/cmd/core_data
-          cd app/gateway
-          go build -o ../../dist/wust-gateway ./cmd/gateway
+          go build -o dist/juxfe-algo ./cmd/server
+          go build ./...
 
       - name: Upload backend artifact
         uses: actions/upload-artifact@v4
         with:
-          name: wust-algo-backend-bin
+          name: juxfe-algo-backend-bin
           path: dist
           if-no-files-found: error

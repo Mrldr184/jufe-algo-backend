@@ -155,9 +155,15 @@ func (c ContestLogService) loadContestSubmissions(ctx context.Context, platform 
 	if len(userIDs) == 0 {
 		return nil
 	}
+	// 统一在入口归一平台名，SQL 里直接等值匹配，避免 LOWER(platform) 让 index 失效。
+	canonicalPlatform, ok := spider.CanonicalPlatform(platform)
+	if !ok {
+		log.Errorf("load contest submissions: unsupported platform %q", platform)
+		return nil
+	}
 	var submissions []model.SubmitLog
 	query := c.db.WithContext(ctx).
-		Where("LOWER(platform) = LOWER(?) AND contest = ? AND user_id IN ?", platform, contestID, userIDs).
+		Where("platform = ? AND contest = ? AND user_id IN ?", canonicalPlatform, contestID, userIDs).
 		Order("time ASC")
 	if err := query.Find(&submissions).Error; err != nil {
 		log.Errorf("load contest submissions failed: %v", err)
@@ -170,7 +176,7 @@ func (c ContestLogService) loadContestSubmissions(ctx context.Context, platform 
 	// Some legacy NowCoder submissions do not carry contest_id. Fall back to the
 	// official contest window so those contests can still render a usable matrix.
 	err := c.db.WithContext(ctx).
-		Where("LOWER(platform) = LOWER(?) AND user_id IN ? AND time >= ? AND time < ?", platform, userIDs, start, end).
+		Where("platform = ? AND user_id IN ? AND time >= ? AND time < ?", canonicalPlatform, userIDs, start, end).
 		Order("time ASC").
 		Find(&submissions).Error
 	if err != nil {

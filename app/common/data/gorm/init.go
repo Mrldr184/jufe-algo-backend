@@ -9,14 +9,19 @@ import (
 	"gorm.io/gorm"
 )
 
+// 单进程模块化单体（第 1A 批）全站只保留一套连接池：
+// 25 个连接远低于 PostgreSQL max_connections=60，同时给运维留足人工排障余量。
 const (
-	maxOpenConns    = 20
-	maxIdleConns    = 5
+	maxOpenConns    = 25
+	maxIdleConns    = 8
 	connMaxLifetime = 30 * time.Minute
 	connMaxIdleTime = 5 * time.Minute
 )
 
-// InitGorm 初始化GORM 连接数据库
+// InitGorm 初始化单库（algo）GORM 连接，并显式配置底层 *sql.DB 连接池。
+//
+// 第 1A 批起 user / core_data 两个模块共用同一个 PostgreSQL 库与同一套连接池，
+// 本函数只应被 cmd/server 调用一次，得到的 *gorm.DB 注入各模块。
 func InitGorm(conf *conf.Data) *gorm.DB {
 	var db *gorm.DB
 	var err error

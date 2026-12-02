@@ -5,13 +5,9 @@ import (
 	redis2 "cwxu-algo/app/common/data/redis"
 
 	"github.com/go-kratos/kratos/v2/log"
-	"github.com/google/wire"
 	"github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
 )
-
-// ProviderSet is data providers.
-var ProviderSet = wire.NewSet(NewData, NewDataRDB)
 
 // NewDataDB 从 Data 中提取 DB
 func NewDataDB(data *Data) *gorm.DB {

@@ -2,39 +2,25 @@ package service
 
 import (
 	"context"
-	"cwxu-algo/api/core/v1/submit_log"
 	"cwxu-algo/api/user/v1/group"
-	"cwxu-algo/app/common/discovery"
+	"cwxu-algo/app/common/contracts"
 	"cwxu-algo/app/common/permission"
-	"cwxu-algo/app/common/utils"
 	"cwxu-algo/app/common/utils/auth"
 	"cwxu-algo/app/user/internal/biz"
 	"cwxu-algo/app/user/internal/data/dal"
 	dalModel "cwxu-algo/app/user/internal/data/model"
 	"strconv"
-	"time"
 
 	"github.com/go-kratos/kratos/v2/errors"
 	"github.com/go-kratos/kratos/v2/log"
-	"github.com/go-kratos/kratos/v2/registry"
-	"github.com/go-kratos/kratos/v2/transport/grpc"
-	grpc2 "google.golang.org/grpc"
 )
 
 type GroupService struct {
 	group.UnimplementedGroupServer
-	reg          *discovery.Register
+	// coreBridge 由 core_data 模块注入，进程内直调，替代旧的 coreDataRPC。
+	coreBridge   contracts.CoreBridge
 	groupUseCase *biz.GroupUseCase
 	groupDal     *dal.GroupDal
-}
-
-func (g *GroupService) coreDataRPC() (*grpc2.ClientConn, error) {
-	return grpc.DialInsecure(
-		context.Background(),
-		grpc.WithEndpoint("discovery:///core-data"),
-		grpc.WithDiscovery(g.reg.Reg.(registry.Discovery)),
-		grpc.WithTimeout(20*time.Second),
-	)
 }
 
 func (g *GroupService) Create(ctx context.Context, request *group.CreateRequest) (*group.CreateReply, error) {
@@ -96,32 +82,26 @@ func (g *GroupService) Get(ctx context.Context, request *group.GetRequest) (*gro
 			userIds = append(userIds, int64(u.ID))
 		}
 
-		conn, err := g.coreDataRPC()
-		if err != nil {
-			log.Info(err.Error())
-		} else {
-			defer conn.Close()
-			sb := submit_log.NewSubmitClient(conn)
-			sp, err := sb.LastSubmitTime(ctx, &submit_log.LastSubmitTimeReq{UserIds: userIds})
-			if err == nil {
-				var timeMap map[int64]int64
-				if err := utils.GobDecoder(sp.TimeMap, &timeMap); err == nil {
-					for _, u := range users {
-						lastSubmit := ""
-						if t, ok := timeMap[int64(u.ID)]; ok {
-							lastSubmit = strconv.Itoa(int(t))
-						}
-						reply.Users = append(reply.Users, &group.User{
-							UserId:     uint64(u.ID),
-							Username:   u.Username,
-							Name:       u.Name,
-							GroupId:    u.GroupId,
-							Avatar:     u.Avatar,
-							LastSubmit: lastSubmit,
-						})
-					}
-				}
+		var timeMap map[int64]int64
+		if g.coreBridge != nil {
+			timeMap, err = g.coreBridge.GetLastSubmitTimes(ctx, userIds)
+			if err != nil {
+				log.Info(err.Error())
 			}
+		}
+		for _, u := range users {
+			lastSubmit := ""
+			if t, ok := timeMap[int64(u.ID)]; ok {
+				lastSubmit = strconv.Itoa(int(t))
+			}
+			reply.Users = append(reply.Users, &group.User{
+				UserId:     uint64(u.ID),
+				Username:   u.Username,
+				Name:       u.Name,
+				GroupId:    u.GroupId,
+				Avatar:     u.Avatar,
+				LastSubmit: lastSubmit,
+			})
 		}
 	}
 
@@ -191,9 +171,9 @@ func (g *GroupService) Update(ctx context.Context, request *group.UpdateRequest)
 	return &group.UpdateReply{Success: true}, nil
 }
 
-func NewGroupService(reg *discovery.Register, groupUseCase *biz.GroupUseCase, groupDal *dal.GroupDal) *GroupService {
+func NewGroupService(coreBridge contracts.CoreBridge, groupUseCase *biz.GroupUseCase, groupDal *dal.GroupDal) *GroupService {
 	return &GroupService{
-		reg:          reg,
+		coreBridge:   coreBridge,
 		groupUseCase: groupUseCase,
 		groupDal:     groupDal,
 	}

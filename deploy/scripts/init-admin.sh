@@ -14,9 +14,10 @@ load_env
 require_command psql
 
 username="$1"
-PGPASSWORD="${POSTGRES_PASSWORD}" psql -h "${POSTGRES_HOST}" -p "${POSTGRES_PORT}" -U "${POSTGRES_USER}" -d "${POSTGRES_USER_DB}" \
+# 1A 起单库 ${POSTGRES_DB:-algo}（旧库 algo_user / algo_core_data 仅保留供回滚）。
+PGPASSWORD="${POSTGRES_PASSWORD}" psql -h "${POSTGRES_HOST}" -p "${POSTGRES_PORT}" -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" \
   -v username="${username}" <<'SQL'
 UPDATE users SET role_id = 1 WHERE username = :'username';
 SQL
 
-echo "Promoted ${username} to admin. Log out and log back in on the frontend."
+echo "Promoted ${username} to admin in database ${POSTGRES_DB}. Log out and log back in on the frontend."

@@ -1,0 +1,163 @@
+package core_data
+
+// 本文件实现 contracts.CoreBridge / contracts.AgentCoreBridge（进程内、零网络），
+// 以及 core_data 侧对 contracts.UserBridge 的延迟绑定持有器。
+//
+// 装配顺序（docs/06 §3A.1）：core_data 模块先构造（此时 user 模块还不存在），
+// 随后 user 模块构造完成，再调用 BindUserBridge 注入。持有器保证：
+//   - 绑定前调用任何方法都返回明确错误，而不是裸 nil panic；
+//   - 绑定后并发读写安全（cron/consumer goroutine 会并发读取）。
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+
+	corespider "cwxu-algo/api/core/v1/spider"
+	"cwxu-algo/api/core/v1/statistic"
+	"cwxu-algo/api/core/v1/submit_log"
+	"cwxu-algo/app/common/contracts"
+	"cwxu-algo/app/common/utils"
+	bizservice "cwxu-algo/app/core_data/internal/biz/service"
+	"cwxu-algo/app/core_data/internal/service"
+
+	"github.com/redis/go-redis/v9"
+	"gorm.io/gorm"
+)
+
+// ErrUserBridgeNotBound 表示 core_data 在绑定 user 模块之前调用了用户相关能力。
+var ErrUserBridgeNotBound = errors.New("core_data: UserBridge 尚未绑定，拒绝调用")
+
+// coreBridge 实现 contracts.CoreBridge 与 contracts.AgentCoreBridge。
+type coreBridge struct {
+	db        *gorm.DB
+	rdb       *redis.Client
+	submitLog *service.SubmitLogService
+	spider    *service.SpiderService
+	statistic *service.StatisticService
+}
+
+// GetLastSubmitTimes 复用 SubmitLogService 的缓存 + 回源逻辑，返回 userID -> 最近提交 Unix 秒。
+func (b *coreBridge) GetLastSubmitTimes(ctx context.Context, userIDs []int64) (map[int64]int64, error) {
+	result := make(map[int64]int64, len(userIDs))
+	if len(userIDs) == 0 {
+		return result, nil
+	}
+	if b == nil || b.submitLog == nil {
+		return nil, fmt.Errorf("core bridge: SubmitLogService 未初始化")
+	}
+	res, err := b.submitLog.LastSubmitTime(ctx, &submit_log.LastSubmitTimeReq{UserIds: userIDs})
+	if err != nil {
+		return nil, err
+	}
+	if err := utils.GobDecoder(res.GetTimeMap(), &result); err != nil {
+		return nil, fmt.Errorf("core bridge: 解码最近提交时间失败: %w", err)
+	}
+	return result, nil
+}
+
+// GetUserSpiders 返回用户已绑定的 OJ 账号（platforms 表）。
+func (b *coreBridge) GetUserSpiders(ctx context.Context, userID int64) ([]contracts.SpiderAccount, error) {
+	if b == nil || b.spider == nil {
+		return nil, fmt.Errorf("core bridge: SpiderService 未初始化")
+	}
+	res, err := b.spider.GetSpider(ctx, &corespider.GetSpiderReq{UserId: userID})
+	if err != nil {
+		return nil, err
+	}
+	accounts := make([]contracts.SpiderAccount, 0, len(res.GetData()))
+	for _, item := range res.GetData() {
+		accounts = append(accounts, contracts.SpiderAccount{
+			Platform: item.GetPlatform(),
+			Username: item.GetUsername(),
+		})
+	}
+	return accounts, nil
+}
+
+// PurgeUserDataTx 删除用户全部 core_data 数据（调用方事务内执行）。
+func (b *coreBridge) PurgeUserDataTx(ctx context.Context, tx *gorm.DB, userID int64) error {
+	return bizservice.PurgeUserDataTx(ctx, tx, userID)
+}
+
+// InvalidateUserCache 清理用户维度 Redis 缓存（事务提交后调用）。
+func (b *coreBridge) InvalidateUserCache(ctx context.Context, userID int64) {
+	if b == nil {
+		return
+	}
+	bizservice.InvalidateUserCache(ctx, b.rdb, userID)
+}
+
+// PeriodCount 供 agent 的 statistic_period 工具使用。
+func (b *coreBridge) PeriodCount(ctx context.Context, req *statistic.PeriodCountReq) (*statistic.PeriodCountResp, error) {
+	if b == nil || b.statistic == nil {
+		return nil, fmt.Errorf("core bridge: StatisticService 未初始化")
+	}
+	return b.statistic.PeriodCount(ctx, req)
+}
+
+// Heatmap 供 agent 的 submit_cnt 工具使用。
+func (b *coreBridge) Heatmap(ctx context.Context, req *statistic.HeatmapReq) (*statistic.HeatmapResp, error) {
+	if b == nil || b.statistic == nil {
+		return nil, fmt.Errorf("core bridge: StatisticService 未初始化")
+	}
+	return b.statistic.Heatmap(ctx, req)
+}
+
+// GetSubmitLog 供 agent 的 submit_log 工具使用。
+func (b *coreBridge) GetSubmitLog(ctx context.Context, req *submit_log.GetSubmitLogReq) (*submit_log.GetSubmitLogRes, error) {
+	if b == nil || b.submitLog == nil {
+		return nil, fmt.Errorf("core bridge: SubmitLogService 未初始化")
+	}
+	return b.submitLog.GetSubmitLog(ctx, req)
+}
+
+// userBridgeHolder 延迟持有 user 模块桥接实现。
+type userBridgeHolder struct {
+	mu     sync.RWMutex
+	bridge contracts.UserBridge
+}
+
+func (h *userBridgeHolder) bind(bridge contracts.UserBridge) error {
+	if bridge == nil {
+		return fmt.Errorf("core_data.BindUserBridge: UserBridge 不能为 nil")
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.bridge = bridge
+	return nil
+}
+
+func (h *userBridgeHolder) get() (contracts.UserBridge, error) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	if h.bridge == nil {
+		return nil, ErrUserBridgeNotBound
+	}
+	return h.bridge, nil
+}
+
+func (h *userBridgeHolder) GetUserIdsByGroup(ctx context.Context, groupID int64) ([]int64, error) {
+	bridge, err := h.get()
+	if err != nil {
+		return nil, err
+	}
+	return bridge.GetUserIdsByGroup(ctx, groupID)
+}
+
+func (h *userBridgeHolder) GetUsersByIDs(ctx context.Context, userIDs []int64) (map[int64]contracts.UserBrief, error) {
+	bridge, err := h.get()
+	if err != nil {
+		return nil, err
+	}
+	return bridge.GetUsersByIDs(ctx, userIDs)
+}
+
+func (h *userBridgeHolder) GetUserBrief(ctx context.Context, userID int64) (*contracts.UserBrief, error) {
+	bridge, err := h.get()
+	if err != nil {
+		return nil, err
+	}
+	return bridge.GetUserBrief(ctx, userID)
+}

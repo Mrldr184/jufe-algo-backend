@@ -97,8 +97,8 @@ check_port_hint() {
   fi
 }
 
-# app 服务只应监听本机：render-configs 渲染时会强制收口到 127.0.0.1。
-# 这里只提示 .env 与预期不一致，不 fail，避免误伤仍在正常工作的旧 .env。
+# 单体进程只应监听本机：render-configs 渲染时会强制收口到 127.0.0.1。
+# 这里只提示 .env 与预期不一致，不 fail。
 check_loopback_addr() {
   local label="$1"
   local addr="$2"
@@ -112,10 +112,11 @@ check_loopback_addr() {
   warn "${label} (${addr}) 未绑定 127.0.0.1；render-configs 将强制收口为 127.0.0.1"
 }
 
-echo "Running WUST Algo backend preflight..."
+echo "Running JUXFE Algo backend preflight..."
 echo "Repository: ${repo_dir}"
 echo "Deploy dir: ${deploy_dir}"
 echo "App root: ${APP_ROOT:-<unset>}"
+echo "Target: juxfe-algo (single process) -> ${SERVER_HTTP_ADDR} / db ${POSTGRES_DB}"
 
 for cmd in bash curl docker envsubst go npm psql sudo systemctl; do
   check_command "${cmd}"
@@ -134,6 +135,9 @@ if command -v docker >/dev/null 2>&1; then
   else
     warn "PostgreSQL container is not running and host pg_dump/pg_restore are missing"
   fi
+  if docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx 'wust-algo-consul'; then
+    warn "legacy Consul container still exists; deploy-backend.sh will remove it (1A 已下线 Consul)"
+  fi
 fi
 
 if command -v nginx >/dev/null 2>&1; then
@@ -149,8 +153,7 @@ required_env=(
   POSTGRES_PORT
   POSTGRES_USER
   POSTGRES_PASSWORD
-  POSTGRES_USER_DB
-  POSTGRES_CORE_DB
+  POSTGRES_DB
   REDIS_HOST
   REDIS_PORT
   REDIS_PASSWORD
@@ -160,15 +163,7 @@ required_env=(
   RABBITMQ_USER
   RABBITMQ_PASSWORD
   RABBITMQ_VHOST
-  CONSUL_HOST
-  CONSUL_PORT
-  USER_HTTP_ADDR
-  USER_GRPC_ADDR
-  CORE_HTTP_ADDR
-  CORE_GRPC_ADDR
-  AGENT_HTTP_ADDR
-  AGENT_GRPC_ADDR
-  GATEWAY_ADDR
+  SERVER_HTTP_ADDR
   JWT_SECRET
   ENABLE_AGENT
 )
@@ -188,7 +183,7 @@ if [[ -n "${JWT_SECRET:-}" ]]; then
 fi
 
 case "${ENABLE_AGENT:-}" in
-  0 | 1) ok "ENABLE_AGENT=${ENABLE_AGENT}" ;;
+  0 | 1) ok "ENABLE_AGENT=${ENABLE_AGENT} (agent routes mounted only when 1)" ;;
   *) fail "ENABLE_AGENT must be 0 or 1, got ${ENABLE_AGENT:-<unset>}" ;;
 esac
 
@@ -199,7 +194,7 @@ if [[ "${ENABLE_AGENT:-0}" == "1" ]]; then
   done
   smtp_missing=0
   for name in SMTP_HOST SMTP_PORT SMTP_USERNAME SMTP_PASSWORD SMTP_FROM; do
-    if [[ -z "${!name:-}" ]]; then
+    if [[ -z "${!name:-}" || "${!name:-}" == "0" ]]; then
       warn "missing SMTP env: ${name}; email delivery will fail until SMTP is configured"
       smtp_missing=1
     else
@@ -210,13 +205,30 @@ if [[ "${ENABLE_AGENT:-0}" == "1" ]]; then
     warn "AI summary can still run with SMTP incomplete; only email delivery is affected"
   fi
 else
-  warn "agent service is disabled; AI summary and email delivery will be skipped"
+  warn "agent module is disabled; AI summary and email delivery will be skipped"
+fi
+
+# 旧变量只做提示：1A 脚本不再读取它们，但保留在 .env 里供 3A.5 回滚 pre-1a 使用。
+if [[ -n "${POSTGRES_USER_DB:-}" || -n "${POSTGRES_CORE_DB:-}" ]]; then
+  warn "legacy POSTGRES_USER_DB/POSTGRES_CORE_DB present; kept for rollback only, 1A uses POSTGRES_DB=${POSTGRES_DB}"
+fi
+if [[ -n "${CONSUL_HOST:-}" || -n "${GATEWAY_ADDR:-}" ]]; then
+  warn "legacy CONSUL_*/GATEWAY_ADDR present in .env; 1A no longer reads them"
+fi
+
+if command -v systemctl >/dev/null 2>&1; then
+  for legacy_unit in wust-user wust-core-data wust-gateway wust-agent; do
+    if systemctl is-active --quiet "${legacy_unit}.service" 2>/dev/null; then
+      warn "legacy ${legacy_unit}.service is active; it shares port 8000/8001 and deploy-backend.sh will disable it first"
+    fi
+  done
 fi
 
 if [[ -n "${APP_ROOT:-}" ]]; then
   check_writable_dir "${APP_ROOT}" "APP_ROOT"
   check_writable_dir "${APP_ROOT}/bin" "backend bin directory"
   check_writable_dir "${APP_ROOT}/conf" "config directory"
+  check_writable_dir "${APP_ROOT}/conf/server" "single-process config directory"
   check_writable_dir "${APP_ROOT}/infra" "infra directory"
   check_writable_dir "${DB_BACKUP_DIR:-${APP_ROOT}/backups/database}" "database backup directory"
 fi
@@ -229,29 +241,8 @@ if [[ -n "${FRONTEND_DIR:-}" ]]; then
   fi
 fi
 
-for item in \
-  "user-http:${USER_HTTP_ADDR:-}" \
-  "user-grpc:${USER_GRPC_ADDR:-}" \
-  "core-http:${CORE_HTTP_ADDR:-}" \
-  "core-grpc:${CORE_GRPC_ADDR:-}" \
-  "agent-http:${AGENT_HTTP_ADDR:-}" \
-  "agent-grpc:${AGENT_GRPC_ADDR:-}" \
-  "gateway:${GATEWAY_ADDR:-}"; do
-  check_port_hint "${item%%:*}" "${item#*:}"
-done
-
-app_addr_items=(
-  "user-http:${USER_HTTP_ADDR:-}"
-  "user-grpc:${USER_GRPC_ADDR:-}"
-  "core-http:${CORE_HTTP_ADDR:-}"
-  "core-grpc:${CORE_GRPC_ADDR:-}"
-  "agent-http:${AGENT_HTTP_ADDR:-}"
-  "agent-grpc:${AGENT_GRPC_ADDR:-}"
-)
-
-for item in "${app_addr_items[@]}"; do
-  check_loopback_addr "${item%%:*}" "${item#*:}"
-done
+check_port_hint "juxfe-algo" "${SERVER_HTTP_ADDR:-}"
+check_loopback_addr "juxfe-algo" "${SERVER_HTTP_ADDR:-}"
 
 echo "Preflight finished with ${errors} error(s), ${warnings} warning(s)."
 if ((errors > 0)); then

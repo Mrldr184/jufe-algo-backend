@@ -6,77 +6,46 @@ import (
 	"cwxu-algo/api/user/v1/group"
 	"cwxu-algo/api/user/v1/profile"
 	"cwxu-algo/api/user/v1/role"
-	"cwxu-algo/app/common/conf"
-	authutil "cwxu-algo/app/common/utils/auth"
 	"cwxu-algo/app/user/internal/service"
+	"sync/atomic"
 
-	"github.com/go-kratos/kratos/v2/log"
-	"github.com/go-kratos/kratos/v2/middleware/auth/jwt"
-	"github.com/go-kratos/kratos/v2/middleware/recovery"
-	"github.com/go-kratos/kratos/v2/middleware/selector"
 	"github.com/go-kratos/kratos/v2/transport/http"
-	jwt2 "github.com/golang-jwt/jwt/v5"
 )
 
-func NewWhiteListMatcher() selector.MatchFunc {
-	whiteList := map[string]string{
-		"/api.user.v1.Auth/Login":    "",
-		"/api.user.v1.Auth/Register": "",
-	}
-	return func(ctx context.Context, operation string) bool {
-		log.Info(operation)
-		if _, ok := whiteList[operation]; ok {
-			return false
-		}
-		return true
-	}
+// Services 汇总 user 模块装配好的 HTTP 服务实现。
+// 由 app/user/module.go 装配完成后交给 BindServices，再由 RegisterHTTP 注册路由。
+type Services struct {
+	Auth    *service.AuthService
+	Profile *service.ProfileService
+	Group   *service.GroupService
+	Role    *service.RoleService
+	Message *service.MessageService
 }
 
-// NewHTTPServer new an HTTP server.
-func NewHTTPServer(
-	c *conf.Server,
-	authService *service.AuthService,
-	profileService *service.ProfileService,
-	groupService *service.GroupService,
-	roleService *service.RoleService,
-	messageService *service.MessageService,
-	logger log.Logger,
+// boundServices 保存模块装配好的 HTTP 服务集合，供单体启动时调用 RegisterHTTP 使用。
+var boundServices atomic.Pointer[Services]
 
-) *http.Server {
-	jwtSecret, err := authutil.JWTSecretBytes(c)
-	if err != nil {
-		panic(err)
+// BindServices 登记 user 的 HTTP 服务集合；必须在 RegisterHTTP 之前调用。
+func BindServices(services Services) {
+	boundServices.Store(&services)
+}
+
+// RegisterHTTP 把 user 模块全部 /v1/user/* 路由注册到单体唯一 HTTP Server。
+// recovery 与 JWT 中间件由 cmd/server 统一挂载（白名单见 app/user/module.go HTTPMiddleware），
+// 因此本函数只负责路由，不重复创建 Server，也不改变任何既有路径。
+func RegisterHTTP(s *http.Server) {
+	services := boundServices.Load()
+	if services == nil {
+		panic("user: 调用 server.RegisterHTTP 之前必须先 server.BindServices(server.Services{...})")
 	}
-	var opts = []http.ServerOption{
-		http.Middleware(
-			recovery.Recovery(),
-			selector.Server(jwt.Server(func(token *jwt2.Token) (interface{}, error) {
-				return jwtSecret, nil
-			},
-				jwt.WithSigningMethod(jwt2.SigningMethodHS256),
-				jwt.WithClaims(func() jwt2.Claims { return jwt2.MapClaims{} }),
-			)).Match(NewWhiteListMatcher()).Build(),
-		),
-	}
-	if c.Http.Network != "" {
-		opts = append(opts, http.Network(c.Http.Network))
-	}
-	if c.Http.Addr != "" {
-		opts = append(opts, http.Address(c.Http.Addr))
-	}
-	if c.Http.Timeout != nil {
-		opts = append(opts, http.Timeout(c.Http.Timeout.AsDuration()))
-	}
-	srv := http.NewServer(opts...)
-	auth.RegisterAuthHTTPServer(srv, authService)
-	profile.RegisterProfileHTTPServer(srv, profileService)
-	group.RegisterGroupHTTPServer(srv, groupService)
-	role.RegisterRoleHTTPServer(srv, roleService)
-	registerProfileExtraHTTPServer(srv, profileService)
-	registerSystemHTTPServer(srv, authService)
-	registerTeamHTTPServer(srv, groupService)
-	registerMessageHTTPServer(srv, messageService)
-	return srv
+	auth.RegisterAuthHTTPServer(s, services.Auth)
+	profile.RegisterProfileHTTPServer(s, services.Profile)
+	group.RegisterGroupHTTPServer(s, services.Group)
+	role.RegisterRoleHTTPServer(s, services.Role)
+	registerProfileExtraHTTPServer(s, services.Profile)
+	registerSystemHTTPServer(s, services.Auth)
+	registerTeamHTTPServer(s, services.Group)
+	registerMessageHTTPServer(s, services.Message)
 }
 
 const (

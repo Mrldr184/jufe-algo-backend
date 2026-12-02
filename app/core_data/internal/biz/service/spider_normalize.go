@@ -20,9 +20,9 @@ func NormalizeVerdict(raw string) string {
 	// “部分正确/PARTIAL”必须先于“正确→AC”判定，否则会被误判成 AC
 	case strings.Contains(status, "部分正确") || strings.Contains(upper, "PARTIAL"):
 		return "WA"
-	case upper == "AC" || upper == "OK" || upper == "ACCEPTED" || upper == "100" || status == "✓":
+	case upper == "AC" || upper == "OK" || upper == "ACCEPTED" || status == "✓":
 		return "AC"
-	case strings.HasPrefix(upper, "100") || strings.Contains(status, "✓") ||
+	case isFullScoreStatus(upper) || strings.Contains(status, "✓") ||
 		strings.Contains(status, "正确") || strings.Contains(status, "通过"):
 		return "AC"
 	case upper == "WA" || strings.HasPrefix(upper, "WRONG") || strings.Contains(status, "答案错误"):
@@ -44,6 +44,17 @@ func NormalizeVerdict(raw string) string {
 		return "PE"
 	default:
 		return "UNKNOWN"
+	}
+}
+
+// isFullScoreStatus 精确匹配 100 分满分状态（入参已 ToUpper）。
+// 不能用 strings.HasPrefix(upper, "100")：那会把 "100/200"（部分分）误判成 AC。
+func isFullScoreStatus(upper string) bool {
+	switch upper {
+	case "100", "100/100", "100 PTS", "100 分", "100分":
+		return true
+	default:
+		return false
 	}
 }
 

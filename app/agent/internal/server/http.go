@@ -3,30 +3,29 @@ package server
 import (
 	"cwxu-algo/api/agent/v1/summary"
 	"cwxu-algo/app/agent/internal/service"
-	"cwxu-algo/app/common/conf"
+	"sync/atomic"
 
-	"github.com/go-kratos/kratos/v2/log"
-	"github.com/go-kratos/kratos/v2/middleware/recovery"
 	"github.com/go-kratos/kratos/v2/transport/http"
 )
 
-// NewHTTPServer new an HTTP server.
-func NewHTTPServer(c *conf.Server, logger log.Logger, summaryService *service.SummaryService) *http.Server {
-	var opts = []http.ServerOption{
-		http.Middleware(
-			recovery.Recovery(),
-		),
+// Services 汇总 agent 模块装配好的 HTTP 服务实现。
+type Services struct {
+	Summary *service.SummaryService
+}
+
+var boundServices atomic.Pointer[Services]
+
+// BindServices 登记 agent 的 HTTP 服务集合；必须在 RegisterHTTP 之前调用。
+func BindServices(services Services) {
+	boundServices.Store(&services)
+}
+
+// RegisterHTTP 把 /v1/agent/* 路由注册到单体唯一 HTTP Server。
+// recovery 与 JWT 中间件由 cmd/server 统一挂载，agent 路由天然受同一认证中间件保护。
+func RegisterHTTP(s *http.Server) {
+	services := boundServices.Load()
+	if services == nil {
+		panic("agent: 调用 server.RegisterHTTP 之前必须先 server.BindServices(server.Services{...})")
 	}
-	if c.Http.Network != "" {
-		opts = append(opts, http.Network(c.Http.Network))
-	}
-	if c.Http.Addr != "" {
-		opts = append(opts, http.Address(c.Http.Addr))
-	}
-	if c.Http.Timeout != nil {
-		opts = append(opts, http.Timeout(c.Http.Timeout.AsDuration()))
-	}
-	srv := http.NewServer(opts...)
-	summary.RegisterSummaryHTTPServer(srv, summaryService)
-	return srv
+	summary.RegisterSummaryHTTPServer(s, services.Summary)
 }

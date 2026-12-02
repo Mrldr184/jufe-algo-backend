@@ -2,24 +2,19 @@ package service
 
 import (
 	"context"
-	"cwxu-algo/api/core/v1/spider"
-	"cwxu-algo/api/core/v1/submit_log"
 	"cwxu-algo/api/user/v1/profile"
-	"cwxu-algo/app/common/discovery"
+	"cwxu-algo/app/common/contracts"
 	"cwxu-algo/app/common/permission"
-	"cwxu-algo/app/common/utils"
 	"cwxu-algo/app/common/utils/auth"
 	"cwxu-algo/app/user/internal/biz"
 	"cwxu-algo/app/user/internal/data/dal"
 	"cwxu-algo/app/user/internal/data/model"
+	stderrors "errors"
+	"fmt"
 	"strconv"
-	"time"
 
 	"github.com/go-kratos/kratos/v2/errors"
-	"github.com/go-kratos/kratos/v2/log"
-	"github.com/go-kratos/kratos/v2/registry"
-	"github.com/go-kratos/kratos/v2/transport/grpc"
-	grpc2 "google.golang.org/grpc"
+	"github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
 )
 
@@ -30,9 +25,12 @@ var (
 
 type ProfileService struct {
 	profile.UnimplementedProfileServer
-	reg            *discovery.Register
 	profileDal     *dal.ProfileDal
 	profileUseCase *biz.ProfileUseCase
+	// coreBridge 由 core_data 模块注入，进程内直调，替代旧的 coreDataRPC。
+	coreBridge contracts.CoreBridge
+	db         *gorm.DB
+	rdb        *redis.Client
 }
 
 type ChangePasswordRequest struct {
@@ -85,15 +83,6 @@ func (p *ProfileService) MoveGroup(ctx context.Context, req *profile.MoveGroupRe
 	}, nil
 }
 
-func (p *ProfileService) coreDataRPC() (*grpc2.ClientConn, error) {
-	return grpc.DialInsecure(
-		context.Background(),
-		grpc.WithEndpoint("discovery:///core-data"),
-		grpc.WithDiscovery(p.reg.Reg.(registry.Discovery)),
-		grpc.WithTimeout(20*time.Second),
-	)
-}
-
 func (p *ProfileService) GetList(ctx context.Context, req *profile.GetListReq) (*profile.GetListRes, error) {
 	pf, total, err := p.profileUseCase.GetList(ctx, req.PageSize, req.PageNum)
 	if err != nil {
@@ -103,23 +92,12 @@ func (p *ProfileService) GetList(ctx context.Context, req *profile.GetListReq) (
 	for _, v := range pf {
 		ids = append(ids, int64(v.ID))
 	}
-	// 获取 最后一次 提交时间
-	conn, err := p.coreDataRPC()
-	if err != nil {
+	// 获取最后一次提交时间：进程内直调 core_data 模块，替代旧的 coreDataRPC。
+	if p.coreBridge == nil {
 		return nil, InternalServer
 	}
-	defer conn.Close()
-	sb := submit_log.NewSubmitClient(conn)
-	sp, err := sb.LastSubmitTime(ctx, &submit_log.LastSubmitTimeReq{UserIds: ids})
+	timeMap, err := p.coreBridge.GetLastSubmitTimes(ctx, ids)
 	if err != nil {
-		log.Info(err.Error())
-		return nil, InternalServer
-	}
-
-	var timeMap map[int64]int64
-	err = utils.GobDecoder(sp.TimeMap, &timeMap)
-	if err != nil {
-		log.Info(err.Error())
 		return nil, InternalServer
 	}
 
@@ -232,9 +210,64 @@ func (p *ProfileService) DeleteUser(ctx context.Context, req *DeleteUserRequest)
 		return nil, errors.Forbidden("权限不足", "仅管理员可删除非管理员用户，且不能删除当前登录账号")
 	}
 
-	if err := p.profileDal.DeleteUser(ctx, req.UserId); err != nil {
+	if p.coreBridge == nil {
+		return nil, errors.InternalServer("内部错误", "core_data 模块未就绪")
+	}
+	// 0B+1A：users 软删与 core_data 用户数据清理必须在同一事务内完成（100% ACID）。
+	// 软删与团队交接逻辑原在 dal.DeleteUser；dal 不在本卡写作用域，这里内联同一套逻辑，
+	// 并在事务内调用 coreBridge.PurgeUserDataTx（实现仍强制留在 core_data 模块）。
+	err = p.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var user model.User
+		if err := tx.Where("id = ?", req.UserId).First(&user).Error; err != nil {
+			if stderrors.Is(err, gorm.ErrRecordNotFound) {
+				return fmt.Errorf("用户不存在")
+			}
+			return err
+		}
+
+		if user.GroupId != 0 {
+			var group model.Group
+			groupErr := tx.Where("id = ? AND owner_id = ?", user.GroupId, req.UserId).First(&group).Error
+			if groupErr != nil && !stderrors.Is(groupErr, gorm.ErrRecordNotFound) {
+				return groupErr
+			}
+			if groupErr == nil {
+				var replacement model.User
+				replacementErr := tx.Select("id").
+					Where("group_id = ? AND id <> ?", user.GroupId, req.UserId).
+					Order("id").
+					First(&replacement).Error
+				newOwnerId := int64(0)
+				if replacementErr != nil && !stderrors.Is(replacementErr, gorm.ErrRecordNotFound) {
+					return replacementErr
+				}
+				if replacementErr == nil {
+					newOwnerId = int64(replacement.ID)
+				}
+				if err := tx.Model(&model.Group{}).Where("id = ?", user.GroupId).Update("owner_id", newOwnerId).Error; err != nil {
+					return err
+				}
+			}
+		}
+
+		if err := tx.Where("inviter_id = ? OR invitee_id = ?", req.UserId, req.UserId).Delete(&model.GroupInvite{}).Error; err != nil {
+			return err
+		}
+		result := tx.Delete(&model.User{}, req.UserId)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return fmt.Errorf("用户不存在")
+		}
+		return p.coreBridge.PurgeUserDataTx(ctx, tx, req.UserId)
+	})
+	if err != nil {
 		return nil, errors.InternalServer("内部错误", err.Error())
 	}
+	// 事务提交后再清缓存，避免回滚时缓存已失效。
+	p.coreBridge.InvalidateUserCache(ctx, req.UserId)
+	_ = p.rdb.Del(ctx, fmt.Sprintf("user:%d:profile", req.UserId))
 	recordUserOperation(ctx, p.profileDal, "profile.delete_user", "user", req.UserId, map[string]any{
 		"username": target.Username,
 		"roleId":   target.RoleID,
@@ -251,19 +284,16 @@ func (p *ProfileService) GetById(ctx context.Context, req *profile.GetByIdReq) (
 	if err != nil {
 		return nil, errors.InternalServer("内部错误", err.Error())
 	}
-	// 获取 platform spider 信息
-	conn, err := p.coreDataRPC()
+	// 获取 platform spider 信息：进程内直调 core_data 模块，替代旧的 coreDataRPC。
+	if p.coreBridge == nil {
+		return nil, errors.InternalServer("内部错误", "core_data 模块未就绪")
+	}
+	accounts, err := p.coreBridge.GetUserSpiders(ctx, req.UserId)
 	if err != nil {
 		return nil, errors.InternalServer("内部错误", err.Error())
 	}
-	defer conn.Close()
-	s := spider.NewSpiderClient(conn)
-	sp, err := s.GetSpider(ctx, &spider.GetSpiderReq{UserId: req.UserId})
-	if err != nil {
-		return nil, errors.InternalServer("内部错误", err.Error())
-	}
-	spiders := make([]*profile.GetByIdRes_Spiders, 0)
-	for _, v := range sp.Data {
+	spiders := make([]*profile.GetByIdRes_Spiders, 0, len(accounts))
+	for _, v := range accounts {
 		spiders = append(spiders, &profile.GetByIdRes_Spiders{
 			Platform: v.Platform,
 			Username: v.Username,
@@ -289,11 +319,19 @@ func (p *ProfileService) GetById(ctx context.Context, req *profile.GetByIdReq) (
 	}, nil
 }
 
-func NewProfileService(profileDal *dal.ProfileDal, reg *discovery.Register, profileUseCase *biz.ProfileUseCase) *ProfileService {
+func NewProfileService(
+	profileDal *dal.ProfileDal,
+	coreBridge contracts.CoreBridge,
+	profileUseCase *biz.ProfileUseCase,
+	db *gorm.DB,
+	rdb *redis.Client,
+) *ProfileService {
 	return &ProfileService{
 		profileDal:     profileDal,
-		reg:            reg,
+		coreBridge:     coreBridge,
 		profileUseCase: profileUseCase,
+		db:             db,
+		rdb:            rdb,
 	}
 }
 

@@ -3,6 +3,24 @@ services:
     image: postgres:16
     container_name: wust-algo-postgres
     restart: unless-stopped
+    # 2 核 / 3.5G 机器的保守调参：shared_buffers 384MB、max_connections 60，
+    # log_min_duration_statement=500 只记录慢查询，避免日志刷盘。
+    command:
+      - postgres
+      - -c
+      - shared_buffers=384MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=128MB
+      - -c
+      - effective_cache_size=1GB
+      - -c
+      - max_connections=60
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - log_min_duration_statement=500
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -12,6 +30,7 @@ services:
       - "127.0.0.1:${POSTGRES_PORT}:5432"
     volumes:
       - ./data/postgres:/var/lib/postgresql/data
+    mem_limit: 1024m
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d postgres"]
       interval: 10s
@@ -22,17 +41,21 @@ services:
     image: redis:7
     container_name: wust-algo-redis
     restart: unless-stopped
-    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD}
+    # 严禁 allkeys-lru：session/缓存被挤掉会造成登录态随机失效与统计缓存穿透。
+    # noeviction 下写满会报错而不是静默丢数据；1A 给 384mb/512m，2A 下线 RabbitMQ 后提到 512mb/640m。
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD} --maxmemory 384mb --maxmemory-policy noeviction
     ports:
       - "127.0.0.1:${REDIS_PORT}:6379"
     volumes:
       - ./data/redis:/data
+    mem_limit: 512m
     healthcheck:
       test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
       interval: 10s
       timeout: 5s
       retries: 10
 
+  # RabbitMQ 过渡期保留（2A 换 Asynq 后下线），只加内存上限，避免抢 Redis/PG 的内存。
   rabbitmq:
     image: rabbitmq:3-management
     container_name: wust-algo-rabbitmq
@@ -47,23 +70,11 @@ services:
       - "127.0.0.1:${RABBITMQ_MANAGEMENT_PORT}:15672"
     volumes:
       - ./data/rabbitmq:/var/lib/rabbitmq
+    mem_limit: 512m
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "ping"]
       interval: 10s
       timeout: 5s
       retries: 10
 
-  consul:
-    image: hashicorp/consul:1.18
-    container_name: wust-algo-consul
-    restart: unless-stopped
-    command: agent -server -bootstrap-expect=1 -ui -client=0.0.0.0
-    ports:
-      - "127.0.0.1:${CONSUL_PORT}:8500"
-    volumes:
-      - ./data/consul:/consul/data
-    healthcheck:
-      test: ["CMD", "consul", "members"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
+# Consul 已于 1A 下线（单进程无需服务发现）。回滚 pre-1a 时用旧 compose 重建即可。

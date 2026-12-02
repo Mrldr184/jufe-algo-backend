@@ -8,6 +8,29 @@ repo_dir="$(cd "${deploy_dir}/.." && pwd)"
 
 export PATH="/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin:${PATH}"
 
+# 1A 起是单服务（juxfe-algo）+ 单库（POSTGRES_DB）。
+# 服务器上的 deploy/.env 不在 git 里，旧 .env 里只有 POSTGRES_USER_DB/POSTGRES_CORE_DB，
+# 所以新变量一律在这里补默认值，兼容老 .env 且无需在服务器上改文件。
+# 旧变量 POSTGRES_USER_DB/POSTGRES_CORE_DB 仅原样保留（回滚 pre-1a 时旧脚本还要用），
+# 1A 的脚本不再读取它们。
+apply_compat_defaults() {
+  export POSTGRES_DB="${POSTGRES_DB:-algo}"
+  export SERVER_HTTP_ADDR="${SERVER_HTTP_ADDR:-127.0.0.1:8000}"
+
+  # agent 开关会渲染进 systemd 单元（Environment=ENABLE_AGENT=...），必须始终有值。
+  export ENABLE_AGENT="${ENABLE_AGENT:-0}"
+
+  # agent/smtp 是配置模板里的可选段：默认关闭时给空值/0，保证渲染出的 YAML 合法；
+  # ENABLE_AGENT=0 时进程根本不构造 agent 模块，这些值不参与任何逻辑。
+  export AI_MODEL="${AI_MODEL:-}"
+  export AI_API_KEY="${AI_API_KEY:-}"
+  export SMTP_HOST="${SMTP_HOST:-}"
+  export SMTP_PORT="${SMTP_PORT:-0}"
+  export SMTP_USERNAME="${SMTP_USERNAME:-}"
+  export SMTP_PASSWORD="${SMTP_PASSWORD:-}"
+  export SMTP_FROM="${SMTP_FROM:-}"
+}
+
 load_env() {
   if [[ ! -f "${deploy_dir}/.env" ]]; then
     cp "${deploy_dir}/.env.example" "${deploy_dir}/.env"
@@ -19,6 +42,8 @@ load_env() {
   # shellcheck disable=SC1090,SC1091
   source "${deploy_dir}/.env"
   set +a
+
+  apply_compat_defaults
 }
 
 require_command() {
@@ -45,4 +70,10 @@ sudo_write_template() {
   envsubst < "$src" > "$tmp"
   run_sudo install -m 0644 "$tmp" "$dst"
   rm -f "$tmp"
+}
+
+# 从 ${SERVER_HTTP_ADDR} 里取端口，用于健康检查（进程始终监听 127.0.0.1）。
+server_http_port() {
+  local addr="${SERVER_HTTP_ADDR:-127.0.0.1:8000}"
+  printf '%s' "${addr##*:}"
 }
