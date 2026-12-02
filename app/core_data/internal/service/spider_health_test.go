@@ -77,6 +77,18 @@ func TestBuildSpiderHealthReply_ArchivedWarns(t *testing.T) {
 	}
 }
 
+func TestBuildSpiderHealthReply_QueueNotFoundIsEmpty(t *testing.T) {
+	// 全新部署 / asynq 键被清理后 Inspector 返回 NOT_FOUND（wrapping asynq.ErrQueueNotFound），
+	// 应视为「空队列」而不是故障，否则 0 任务环境健康检查会永远 warn。
+	reply := buildSpiderHealthReply(nil, asynq.ErrQueueNotFound, nil, nil, 0, time.Unix(11, 0))
+	if reply.Status != "ok" {
+		t.Fatalf("status = %q, want ok（NOT_FOUND 视为空队列）", reply.Status)
+	}
+	if reply.Queued != 0 || reply.Running != 0 || reply.Archived != 0 {
+		t.Fatalf("空队列指标应为 0: %+v", reply)
+	}
+}
+
 func TestBuildSpiderHealthReply_JSONKeepsFrontendFields(t *testing.T) {
 	body, err := json.Marshal(buildSpiderHealthReply(&asynq.QueueInfo{Pending: 1}, nil, nil, nil, 2, time.Unix(3, 0)))
 	if err != nil {

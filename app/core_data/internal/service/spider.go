@@ -390,6 +390,12 @@ func buildSpiderHealthReply(
 		GeneratedAt: now.Unix(),
 		Queue:       event.QueueSpider,
 	}
+	// 队列从未创建（全新部署 / 刚清理过 asynq 键）时 asynq 返回 NOT_FOUND，
+	// 这属于「空队列」而不是故障，否则 0 任务的新环境健康检查会永远 warn。
+	if infoErr != nil && stderrors.Is(infoErr, asynq.ErrQueueNotFound) {
+		infoErr = nil
+		info = &asynq.QueueInfo{Queue: event.QueueSpider}
+	}
 	if infoErr != nil || info == nil {
 		if infoErr != nil {
 			log.Errorf("SpiderService.Health: 查询 asynq 队列 %s 失败: %v", event.QueueSpider, infoErr)
