@@ -50,7 +50,7 @@ warn_placeholder() {
   fi
 }
 
-# 关键密钥（数据库/Redis/RabbitMQ/JWT）不允许为空或沿用示例占位符，直接阻断发布。
+# 关键密钥（数据库/Redis/JWT）不允许为空或沿用示例占位符，直接阻断发布。
 require_strong_secret() {
   local name="$1"
   local value="${!name:-}"
@@ -138,6 +138,9 @@ if command -v docker >/dev/null 2>&1; then
   if docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx 'wust-algo-consul'; then
     warn "legacy Consul container still exists; deploy-backend.sh will remove it (1A 已下线 Consul)"
   fi
+  if docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx 'wust-algo-rabbitmq'; then
+    warn "legacy RabbitMQ container still exists; deploy-backend.sh will remove it (2A 已下线 RabbitMQ，队列改走 Redis + Asynq)"
+  fi
 fi
 
 if command -v nginx >/dev/null 2>&1; then
@@ -157,12 +160,6 @@ required_env=(
   REDIS_HOST
   REDIS_PORT
   REDIS_PASSWORD
-  RABBITMQ_HOST
-  RABBITMQ_PORT
-  RABBITMQ_MANAGEMENT_PORT
-  RABBITMQ_USER
-  RABBITMQ_PASSWORD
-  RABBITMQ_VHOST
   SERVER_HTTP_ADDR
   JWT_SECRET
   ENABLE_AGENT
@@ -172,7 +169,7 @@ for name in "${required_env[@]}"; do
   require_env_value "${name}"
 done
 
-for name in POSTGRES_PASSWORD REDIS_PASSWORD RABBITMQ_PASSWORD JWT_SECRET; do
+for name in POSTGRES_PASSWORD REDIS_PASSWORD JWT_SECRET; do
   require_strong_secret "${name}"
 done
 

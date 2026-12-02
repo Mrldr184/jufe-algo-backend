@@ -9,11 +9,11 @@ require (
 	github.com/go-kratos/blades v0.3.1
 	github.com/go-kratos/blades/contrib/openai v0.3.0
 	github.com/go-kratos/kratos/v2 v2.9.2
+	github.com/hibiken/asynq v0.26.0
 	github.com/microcosm-cc/bluemonday v1.0.27
 	github.com/pressly/goose/v3 v3.30.2
 	github.com/redis/go-redis/v9 v9.17.2
 	github.com/robfig/cron/v3 v3.0.1
-	github.com/streadway/amqp v1.1.0
 	github.com/volcengine/volcengine-go-sdk v1.2.10
 	go.uber.org/automaxprocs v1.5.1
 	golang.org/x/crypto v0.59.0
@@ -48,9 +48,9 @@ require (
 	github.com/jackc/puddle/v2 v2.2.3 // indirect
 	github.com/jinzhu/inflection v1.0.0 // indirect
 	github.com/jinzhu/now v1.1.5 // indirect
-	github.com/kr/text v0.2.0 // indirect
 	github.com/mfridman/interpolate v0.2.0 // indirect
 	github.com/openai/openai-go/v3 v3.8.1 // indirect
+	github.com/spf13/cast v1.10.0 // indirect
 	github.com/tidwall/gjson v1.18.0 // indirect
 	github.com/tidwall/match v1.2.0 // indirect
 	github.com/tidwall/pretty v1.2.1 // indirect

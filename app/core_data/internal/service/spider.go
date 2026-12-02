@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"cwxu-algo/api/core/v1/spider"
+	"cwxu-algo/app/common/event"
 	"cwxu-algo/app/common/utils/auth"
 	"cwxu-algo/app/core_data/internal/data"
 	"cwxu-algo/app/core_data/internal/data/model"
@@ -18,6 +19,7 @@ import (
 	"github.com/go-kratos/kratos/v2/errors"
 	"github.com/go-kratos/kratos/v2/log"
 	"github.com/go-kratos/kratos/v2/transport"
+	"github.com/hibiken/asynq"
 	"github.com/redis/go-redis/v9"
 	"golang.org/x/time/rate"
 	"gorm.io/gorm"
@@ -45,6 +47,7 @@ type SpiderService struct {
 	db         *gorm.DB
 	rdb        *redis.Client
 	spider     *task.SpiderTask
+	inspector  *asynq.Inspector
 	limiterMap sync.Map // map[string]*rate.Limiter
 }
 
@@ -63,6 +66,11 @@ type RebuildAllReply struct {
 	JobIds     []int64 `json:"jobIds"`
 }
 
+// HealthReply 是 /v1/core/spider/health 的响应体。
+//
+// 2A 起队列指标的真实来源是 asynq（Redis）：queued/running/failedToday/generatedAt
+// 四个字段沿用 1B 前端契约（api.ts SpiderHealthResponse / Dashboard System.vue），
+// 新增字段是 asynq 队列原始快照（pending/active/scheduled/retry/archived/activeWorkers）。
 type HealthReply struct {
 	Code        int64  `json:"code"`
 	Message     string `json:"message"`
@@ -71,6 +79,14 @@ type HealthReply struct {
 	Running     int64  `json:"running"`
 	FailedToday int64  `json:"failedToday"`
 	GeneratedAt int64  `json:"generatedAt"`
+
+	Queue         string `json:"queue"`
+	Pending       int64  `json:"pending"`
+	Active        int64  `json:"active"`
+	Scheduled     int64  `json:"scheduled"`
+	Retry         int64  `json:"retry"`
+	Archived      int64  `json:"archived"`
+	ActiveWorkers int64  `json:"activeWorkers"`
 }
 
 func (s *SpiderService) getLimiter(userId int64, interval time.Duration) *rate.Limiter {
@@ -321,24 +337,29 @@ func (s *SpiderService) Jobs(ctx context.Context, req *spider.JobsReq) (*spider.
 	}, nil
 }
 
+// Health 返回 Spider 队列健康状态。
+//
+// 2A 起以 asynq.Inspector 为唯一队列数据源：
+//   - GetQueueInfo("spider") 提供 pending/active/scheduled/retry/archived 快照；
+//   - Servers() 统计正在消费 spider 队列的活跃 worker 数（判断消费者是否存活）。
+//
+// failedToday 仍是 DB 口径（spider_refresh_jobs 近 24h failed 数），供前端看业务失败趋势。
 func (s *SpiderService) Health(ctx context.Context) (*HealthReply, error) {
 	if _, err := requireSession(ctx); err != nil {
 		return nil, err
 	}
 
-	countByStatus := func(status string) (int64, error) {
-		var count int64
-		err := s.db.Model(&model.SpiderRefreshJob{}).Where("status = ?", status).Count(&count).Error
-		return count, err
-	}
-
-	queued, err := countByStatus("queued")
-	if err != nil {
-		return nil, InternalError
-	}
-	running, err := countByStatus("running")
-	if err != nil {
-		return nil, InternalError
+	var (
+		queueInfo  *asynq.QueueInfo
+		infoErr    error
+		servers    []*asynq.ServerInfo
+		serversErr error
+	)
+	if s.inspector == nil {
+		infoErr = fmt.Errorf("asynq inspector 未初始化")
+	} else {
+		queueInfo, infoErr = s.inspector.GetQueueInfo(event.QueueSpider)
+		servers, serversErr = s.inspector.Servers()
 	}
 
 	var failedToday int64
@@ -349,15 +370,68 @@ func (s *SpiderService) Health(ctx context.Context) (*HealthReply, error) {
 		return nil, InternalError
 	}
 
-	return &HealthReply{
+	return buildSpiderHealthReply(queueInfo, infoErr, servers, serversErr, failedToday, time.Now()), nil
+}
+
+// buildSpiderHealthReply 是 Health 的纯映射函数（便于单测，不依赖 Redis/DB）。
+func buildSpiderHealthReply(
+	info *asynq.QueueInfo,
+	infoErr error,
+	servers []*asynq.ServerInfo,
+	serversErr error,
+	failedToday int64,
+	now time.Time,
+) *HealthReply {
+	reply := &HealthReply{
 		Code:        0,
 		Message:     "Spider 队列可查询",
 		Status:      "ok",
-		Queued:      queued,
-		Running:     running,
 		FailedToday: failedToday,
-		GeneratedAt: time.Now().Unix(),
-	}, nil
+		GeneratedAt: now.Unix(),
+		Queue:       event.QueueSpider,
+	}
+	if infoErr != nil || info == nil {
+		if infoErr != nil {
+			log.Errorf("SpiderService.Health: 查询 asynq 队列 %s 失败: %v", event.QueueSpider, infoErr)
+		}
+		reply.Status = "warn"
+		reply.Message = "Spider 队列指标查询失败，请检查 Redis 与 asynq 消费者"
+		return reply
+	}
+
+	reply.Pending = int64(info.Pending)
+	reply.Active = int64(info.Active)
+	reply.Scheduled = int64(info.Scheduled)
+	reply.Retry = int64(info.Retry)
+	reply.Archived = int64(info.Archived)
+	// 前端兼容别名：排队中 = pending + scheduled + retry（都还没被 worker 取走）；运行中 = active。
+	reply.Queued = reply.Pending + reply.Scheduled + reply.Retry
+	reply.Running = reply.Active
+	reply.ActiveWorkers = countSpiderActiveWorkers(servers, serversErr)
+	if info.Archived > 0 {
+		reply.Status = "warn"
+		reply.Message = fmt.Sprintf("Spider 队列有 %d 个死信任务（archived），需人工排查后重新入队", info.Archived)
+	}
+	return reply
+}
+
+// countSpiderActiveWorkers 统计正在消费 spider 队列的 asynq server 的活跃 worker 数。
+func countSpiderActiveWorkers(servers []*asynq.ServerInfo, err error) int64 {
+	if err != nil {
+		log.Errorf("SpiderService.Health: 查询 asynq servers 失败: %v", err)
+		return 0
+	}
+	var workers int64
+	for _, srv := range servers {
+		if srv == nil {
+			continue
+		}
+		if _, ok := srv.Queues[event.QueueSpider]; !ok {
+			continue
+		}
+		workers += int64(len(srv.ActiveWorkers))
+	}
+	return workers
 }
 
 func (s *SpiderService) Retry(ctx context.Context, jobId int64) (*RetryJobReply, error) {
@@ -797,10 +871,11 @@ func (s *SpiderService) invalidateUserStatisticCache(ctx context.Context, userId
 	}
 }
 
-func NewSpiderService(data *data.Data, spider *task.SpiderTask) *SpiderService {
+func NewSpiderService(data *data.Data, spider *task.SpiderTask, inspector *asynq.Inspector) *SpiderService {
 	return &SpiderService{
-		db:     data.DB,
-		rdb:    data.RDB,
-		spider: spider,
+		db:        data.DB,
+		rdb:       data.RDB,
+		spider:    spider,
+		inspector: inspector,
 	}
 }

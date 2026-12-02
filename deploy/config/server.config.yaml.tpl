@@ -7,7 +7,6 @@ server:
   http:
     addr: ${SERVER_HTTP_ADDR}
     timeout: 10s
-  amqp_dsn: amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@${RABBITMQ_HOST}:${RABBITMQ_PORT}/${RABBITMQ_VHOST}
   jwt_secret: ${JWT_SECRET}
 data:
   database:
