@@ -164,7 +164,7 @@ func fetchAtCoderRows(username string, needAll bool) (res []atcJson, err error) 
 	if !needAll {
 		fromSecond = time.Now().Add(-60 * time.Minute).Unix()
 	}
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := spider.NewHTTPClient(nil)
 	seen := make(map[int]struct{})
 	for page := 0; ; page++ {
 		atc, err := fetchAtCoderLog(client, atCoderAPIBaseURL, username, fromSecond)
@@ -222,7 +222,7 @@ func (p NewAtCoder) FetchContestLog(userId int64, username string, needAll bool)
 		submitted map[string]struct{}
 		accepted  map[string]struct{}
 	}
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := spider.NewHTTPClient(nil)
 	type contestMetaResult struct {
 		meta atCoderContestMeta
 		err  error

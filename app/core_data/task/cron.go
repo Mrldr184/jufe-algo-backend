@@ -40,12 +40,18 @@ func (t *CronTask) Stop() {
 	close(t.stopCh)
 }
 
+// distinctPlatformUserIdsScope 构造"全部已绑定平台用户"的直查语句（docs/06 §4B：
+// 单进程单库后直接查 platforms，不再经 user 服务 RPC；ORDER BY user_id 保证处理顺序稳定）。
+func distinctPlatformUserIdsScope(db *gorm.DB) *gorm.DB {
+	return db.Model(&model.Platform{}).
+		Distinct("user_id").
+		Order("user_id ASC")
+}
+
 // getUserIds 直接查 platforms 表（单进程单体后不再经过 user 服务 RPC）。
 func (t *CronTask) getUserIds() []int64 {
 	var userIds []int64
-	if err := t.db.Model(&model.Platform{}).
-		Distinct("user_id").
-		Order("user_id ASC").
+	if err := distinctPlatformUserIdsScope(t.db).
 		Pluck("user_id", &userIds).Error; err != nil {
 		log.Errorf("CronTask: 查询 platforms.user_id 失败: %v", err)
 		return make([]int64, 0)

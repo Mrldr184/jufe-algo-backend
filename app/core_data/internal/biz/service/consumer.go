@@ -12,6 +12,7 @@ import (
 	"context"
 	"cwxu-algo/app/common/event"
 	"cwxu-algo/app/core_data/internal/data/model"
+	"cwxu-algo/app/core_data/task"
 	stderrors "errors"
 	"fmt"
 	"strings"
@@ -49,6 +50,16 @@ type SpiderLoader interface {
 type spiderJobStore interface {
 	Status(jobId int64) (string, error)
 	RequeueFailed(jobId int64) (bool, error)
+	// Source 读取任务来源，用于避免 bind_followup 补跑任务自我递归补投。
+	Source(jobId int64) (string, error)
+}
+
+// PendingFullSyncDispatcher 是"换绑后待补全量自动补跑"的最小依赖（生产实现 task.BindFollowupDispatcher，单测可 fake）。
+type PendingFullSyncDispatcher interface {
+	// DispatchPendingFullSync 检查 pending_full_sync 并按需补投一次全量任务，返回新任务 id。
+	DispatchPendingFullSync(userId int64) (int64, error)
+	// Close 释放投递器持有的连接（幂等）。
+	Close() error
 }
 
 type spiderJobStoreDB struct {
@@ -86,11 +97,26 @@ func (s spiderJobStoreDB) RequeueFailed(jobId int64) (bool, error) {
 	return result.RowsAffected > 0, nil
 }
 
+// Source 读取任务来源（空字符串表示普通任务）。
+func (s spiderJobStoreDB) Source(jobId int64) (string, error) {
+	var row struct {
+		Source string
+	}
+	if err := s.db.Model(&model.SpiderRefreshJob{}).
+		Select("source").
+		Where("id = ?", jobId).
+		Take(&row).Error; err != nil {
+		return "", err
+	}
+	return row.Source, nil
+}
+
 // Consumer 持有 core_data 的 asynq.Server（spider 队列）。
 type Consumer struct {
 	redisOpt asynq.RedisClientOpt
 	spider   SpiderLoader
 	jobs     spiderJobStore
+	followup PendingFullSyncDispatcher
 	locks    jobLocks
 
 	// retryCountFn 读取 asynq 当前投递的重试次数；asynq 只在自己的私有 context key 中携带，
@@ -107,6 +133,7 @@ func NewConsumer(redisOpt asynq.RedisClientOpt, spider SpiderLoader, db *gorm.DB
 		redisOpt:     redisOpt,
 		spider:       spider,
 		jobs:         spiderJobStoreDB{db: db},
+		followup:     task.NewBindFollowupDispatcher(redisOpt, db),
 		retryCountFn: taskRetryCount,
 	}
 }
@@ -148,11 +175,16 @@ func (c *Consumer) Shutdown() {
 	srv := c.server
 	c.server = nil
 	c.mu.Unlock()
-	if srv == nil {
-		return
+	if srv != nil {
+		log.Info("core_data: asynq spider 消费者优雅停机中...")
+		srv.Shutdown()
 	}
-	log.Info("core_data: asynq spider 消费者优雅停机中...")
-	srv.Shutdown()
+	// 在途 handler 已排空后再释放补跑投递器的 asynq 连接（幂等）。
+	if c.followup != nil {
+		if err := c.followup.Close(); err != nil {
+			log.Warnf("core_data: 关闭 bind_followup 投递器失败: %v", err)
+		}
+	}
 }
 
 // HandleSpiderRefresh 是 spider:refresh 任务的 asynq handler（导出便于单测）。
@@ -201,6 +233,9 @@ func (c *Consumer) HandleSpiderRefresh(ctx context.Context, t *asynq.Task) error
 
 	err = c.spider.LoadData(payload.JobId, payload.UserId, payload.NeedAll, payload.Platform, payload.AllowShrink)
 	if err == nil {
+		// 主任务已成功且 finishJob 已释放 uq_spider_jobs_active 活跃索引键，
+		// 此时检查「换绑后仍待补全量」的绑定并按需补投（docs/06 §4B）。
+		c.dispatchPendingFullSync(payload)
 		return nil
 	}
 	if isPermanentSpiderError(err) {
@@ -249,6 +284,34 @@ func taskRetryCount(ctx context.Context) int {
 		return 0
 	}
 	return n
+}
+
+// dispatchPendingFullSync 在主任务成功收尾后检查 platforms.pending_full_sync 并补投全量任务。
+//
+// 语义（docs/06 §4B）：
+//   - 补投失败只记 ERROR 日志，绝不影响已经成功的主任务返回值；
+//   - bind_followup 任务自身成功时不再递归补投：若 pending_full_sync 因平台限流跳过等原因未复位，
+//     递归会形成紧密的重投循环；交给后续 cron/手动任务收尾时再检查，收敛且不会堆积。
+func (c *Consumer) dispatchPendingFullSync(payload event.SpiderRefreshPayload) {
+	if c.followup == nil {
+		return
+	}
+	source, err := c.jobs.Source(payload.JobId)
+	if err != nil {
+		log.Errorf("asynq(Spider): job %d 已成功但读取 source 失败，跳过 bind_followup 补投: %v", payload.JobId, err)
+		return
+	}
+	if source == task.SourceBindFollowup {
+		return
+	}
+	jobId, err := c.followup.DispatchPendingFullSync(payload.UserId)
+	if err != nil {
+		log.Errorf("asynq(Spider): job %d 已成功但补投 bind_followup 全量任务失败（不影响主任务）: %v", payload.JobId, err)
+		return
+	}
+	if jobId > 0 {
+		log.Infof("asynq(Spider): job %d 已成功，发现待补全量绑定，已补投 bind_followup 任务 %d（user=%d）", payload.JobId, jobId, payload.UserId)
+	}
 }
 
 // isPermanentSpiderError 判定抓取错误是否需要用户/管理员处理后才能恢复（重试无意义）。
