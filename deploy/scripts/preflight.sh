@@ -50,6 +50,19 @@ warn_placeholder() {
   fi
 }
 
+# 关键密钥（数据库/Redis/RabbitMQ/JWT）不允许为空或沿用示例占位符，直接阻断发布。
+require_strong_secret() {
+  local name="$1"
+  local value="${!name:-}"
+  if [[ -z "${value}" ]]; then
+    fail "missing required secret: ${name}"
+    return
+  fi
+  if [[ "${value}" == "cwxu" || "${value}" == "change-me" || "${value}" == "changeme" || "${value}" == replace-with-* ]]; then
+    fail "${name} is a default/placeholder value; set a strong secret before deploying"
+  fi
+}
+
 check_writable_dir() {
   local dir="$1"
   local label="$2"
@@ -149,11 +162,14 @@ for name in "${required_env[@]}"; do
   require_env_value "${name}"
 done
 
+for name in POSTGRES_PASSWORD REDIS_PASSWORD RABBITMQ_PASSWORD JWT_SECRET; do
+  require_strong_secret "${name}"
+done
+
 if [[ -n "${JWT_SECRET:-}" ]]; then
   if (( ${#JWT_SECRET} < 32 )); then
     fail "JWT_SECRET must be at least 32 characters"
   fi
-  warn_placeholder JWT_SECRET
 fi
 
 case "${ENABLE_AGENT:-}" in

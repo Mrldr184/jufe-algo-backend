@@ -30,7 +30,8 @@ func NewSpiderUseCase(data *data.Data) *SpiderUseCase {
 }
 
 // LoadData 加载数据。targetPlatform 为空时刷新全部绑定平台。
-func (uc *SpiderUseCase) LoadData(jobId int64, userId int64, needAll bool, targetPlatform string) error {
+// allowShrink=true 时跳过 rejectIncompleteFullFetch（换绑新账号场景，新号提交数天然可能少于旧号）。
+func (uc *SpiderUseCase) LoadData(jobId int64, userId int64, needAll bool, targetPlatform string, allowShrink bool) error {
 	// 无论如何，函数退出前一定删缓存
 	defer uc.invalidateCache(userId)
 
@@ -68,7 +69,7 @@ func (uc *SpiderUseCase) LoadData(jobId int64, userId int64, needAll bool, targe
 	var failed []string
 	for _, plat := range platforms {
 		uc.setCurrentPlatform(jobId, plat.Platform)
-		count, skipped, err := uc.loadOnePlatform(userId, plat, needAll)
+		count, skipped, err := uc.loadOnePlatform(userId, plat, needAll, allowShrink)
 		uc.finishPlatform(jobId, plat.Platform)
 		if err != nil {
 			failed = append(failed, fmt.Sprintf("%s: %v", plat.Platform, err))
@@ -119,7 +120,7 @@ func (uc *SpiderUseCase) platformRefreshStartedWithin(userId int64, platform str
 	return time.Since(*status.LastStartedAt) < window
 }
 
-func (uc *SpiderUseCase) fetchAndSave(userId int64, plat model.Platform, needAll bool) (int, int, error) {
+func (uc *SpiderUseCase) fetchAndSave(userId int64, plat model.Platform, needAll bool, allowShrink bool) (int, int, error) {
 	p, ok := spider.Get(plat.Platform)
 	if !ok {
 		return 0, 0, fmt.Errorf("平台插件不存在")
@@ -147,8 +148,16 @@ func (uc *SpiderUseCase) fetchAndSave(userId int64, plat model.Platform, needAll
 			Count(&existingCount).Error; err != nil {
 			return 0, skipped, err
 		}
-		if err := rejectIncompleteFullFetch(plat.Platform, len(tmp), existingCount, needAll); err != nil {
-			return 0, skipped, err
+		// 仅普通全量刷新做“结果缩水”拦截；换绑新账号（allowShrink=true）时新号数据天然可能更少，不能拦
+		if !allowShrink {
+			if err := rejectIncompleteFullFetch(plat.Platform, len(tmp), existingCount, needAll); err != nil {
+				return 0, skipped, err
+			}
+		}
+		// 换绑场景抓回 0 条更可能是抓取异常而非账号真空：宁可保留旧数据，也不静默清空
+		if allowShrink && len(tmp) == 0 && existingCount > 0 {
+			log.Warnf("Spider: %s %s 全量抓取返回 0 条且为换绑场景，保留旧数据等待人工/后续任务校验", plat.Platform, plat.Username)
+			return 0, skipped, nil
 		}
 	}
 
@@ -220,7 +229,7 @@ func (uc *SpiderUseCase) fetchAndSaveContest(userId int64, plat model.Platform, 
 	})
 }
 
-func (uc *SpiderUseCase) loadOnePlatform(userId int64, plat model.Platform, needAll bool) (int, int, error) {
+func (uc *SpiderUseCase) loadOnePlatform(userId int64, plat model.Platform, needAll bool, allowShrink bool) (int, int, error) {
 	uc.markPlatformRunning(userId, plat)
 	// 限制最大重试次数
 	maxRetries := 12
@@ -230,7 +239,7 @@ func (uc *SpiderUseCase) loadOnePlatform(userId int64, plat model.Platform, need
 	}
 	var lastErr error
 	for i := 0; i < maxRetries; i++ {
-		count, skipped, err := uc.fetchAndSave(userId, plat, needAll)
+		count, skipped, err := uc.fetchAndSave(userId, plat, needAll, allowShrink)
 		if contestErr := uc.fetchAndSaveContest(userId, plat, needAll); contestErr != nil {
 			log.Errorf("Spider: fetchAndSaveContest %s %s 失败: %v", plat.Platform, plat.Username, contestErr)
 		}

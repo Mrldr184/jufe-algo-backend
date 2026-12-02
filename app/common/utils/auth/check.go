@@ -2,47 +2,60 @@ package auth
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/json"
 	"strings"
 
 	"cwxu-algo/app/common/permission"
 
 	"github.com/go-kratos/kratos/v2/transport"
+	jwt5 "github.com/golang-jwt/jwt/v5"
 )
 
 // JwtPayload JWT载荷结构体
+// 嵌入 jwt5.RegisteredClaims 以满足 jwt5.Claims 接口，
+// 并让 jwt5 在解析时自动校验 exp / nbf。
 type JwtPayload struct {
-	UserID   uint   `json:"userId"`    // 用户ID
-	Username string `json:"username"`  // 用户名
-	Name     string `json:"name"`      // 姓名
-	Email    string `json:"email"`     // 邮箱
-	RoleID   int    `json:"roleId"`    // 角色ID：0=普通用户 1=管理员 2=教练
+	jwt5.RegisteredClaims
+	UserID   uint   `json:"userId"`   // 用户ID
+	Username string `json:"username"` // 用户名
+	Name     string `json:"name"`     // 姓名
+	Email    string `json:"email"`    // 邮箱
+	RoleID   int    `json:"roleId"`   // 角色ID：0=普通用户 1=管理员 2=教练
 }
 
 func praseJwtToken(ctx context.Context) string {
-	header, _ := transport.FromServerContext(ctx)
-	auths := strings.SplitN(header.RequestHeader().Get("Authorization"), " ", 2)
+	tr, ok := transport.FromServerContext(ctx)
+	if !ok || tr == nil {
+		return ""
+	}
+	auths := strings.SplitN(tr.RequestHeader().Get("Authorization"), " ", 2)
 	if len(auths) < 2 {
 		return ""
 	}
 	return auths[1]
 }
 
+// parsePayload 从请求头取出 Bearer Token 并做 HS256 真验签。
+// 未初始化密钥、签名错误、算法不符（含 alg:none）、过期（exp）
+// 或尚未生效（nbf）一律返回 nil。
 func parsePayload(ctx context.Context) *JwtPayload {
-	parts := strings.Split(praseJwtToken(ctx), ".")
-	if len(parts) != 3 {
+	tokenString := praseJwtToken(ctx)
+	if tokenString == "" {
 		return nil
 	}
-	payloadBase64 := parts[1]
-	dstLen := base64.RawURLEncoding.DecodedLen(len(payloadBase64))
-	dst := make([]byte, dstLen)
-	_, err := base64.RawURLEncoding.Decode(dst, []byte(payloadBase64))
-	if err != nil {
+	secret := currentJWTSecret()
+	if len(secret) == 0 {
 		return nil
 	}
 	pd := JwtPayload{}
-	if err := json.Unmarshal(dst, &pd); err != nil {
+	token, err := jwt5.ParseWithClaims(
+		tokenString,
+		&pd,
+		func(*jwt5.Token) (interface{}, error) {
+			return secret, nil
+		},
+		jwt5.WithValidMethods([]string{jwt5.SigningMethodHS256.Alg()}),
+	)
+	if err != nil || token == nil || !token.Valid {
 		return nil
 	}
 	return &pd

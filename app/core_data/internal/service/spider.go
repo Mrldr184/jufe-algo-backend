@@ -119,9 +119,14 @@ func (s *SpiderService) platformRefreshStartedWithin(userId int64, platform stri
 }
 
 func (s *SpiderService) Update(ctx context.Context, req *spider.UpdateReq) (*spider.UpdateRes, error) {
-	//if !auth.VerifyById(ctx, uint(req.UserId)) {
-	//	return nil, UpdateForbidden
-	//}
+	// 鉴权：仅本人、教练或管理员可触发刷新
+	current := auth.GetCurrentUser(ctx)
+	if current == nil {
+		return nil, errors.Unauthorized("未登录", "请先登录")
+	}
+	if !canViewUserDetail(ctx, req.UserId) {
+		return nil, UpdateForbidden
+	}
 	platform := strings.TrimSpace(req.GetPlatform())
 	if platform == "" {
 		if header, ok := transport.FromServerContext(ctx); ok {
@@ -146,12 +151,8 @@ func (s *SpiderService) Update(ctx context.Context, req *spider.UpdateReq) (*spi
 		}
 		return nil, RateLimitError
 	}
-	current := auth.GetCurrentUser(ctx)
-	requesterId := int64(0)
-	if current != nil {
-		requesterId = int64(current.UserID)
-	}
-	jobId, err := s.spider.Do(req.UserId, true, "manual", requesterId, platform) // 全量或单平台更新
+	requesterId := int64(current.UserID)
+	jobId, err := s.spider.Do(req.UserId, true, "manual", requesterId, platform, false) // 全量或单平台更新
 	if err != nil {
 		if stderrors.Is(err, task.ErrActiveRefreshJob) {
 			return &spider.UpdateRes{
@@ -382,7 +383,7 @@ func (s *SpiderService) Retry(ctx context.Context, jobId int64) (*RetryJobReply,
 	if job.TotalPlatforms != 1 {
 		platform = ""
 	}
-	newJobId, err := s.spider.Do(job.UserID, job.NeedAll, "retry", int64(current.UserID), platform)
+	newJobId, err := s.spider.Do(job.UserID, job.NeedAll, "retry", int64(current.UserID), platform, false)
 	if err != nil {
 		if stderrors.Is(err, task.ErrActiveRefreshJob) {
 			return &RetryJobReply{
@@ -429,7 +430,7 @@ func (s *SpiderService) RebuildAll(ctx context.Context) (*RebuildAllReply, error
 		JobIds:     make([]int64, 0, len(userIds)),
 	}
 	for _, userId := range userIds {
-		jobId, err := s.spider.Do(userId, true, "admin_rebuild", int64(current.UserID), "")
+		jobId, err := s.spider.Do(userId, true, "admin_rebuild", int64(current.UserID), "", false)
 		if err != nil {
 			if stderrors.Is(err, task.ErrActiveRefreshJob) {
 				reply.Skipped++
@@ -556,17 +557,30 @@ func (s *SpiderService) SetSpider(ctx context.Context, req *spider.SetSpiderReq)
 	if err := s.db.Where("user_id = ? AND platform = ?", req.UserId, req.Platform).Delete(&model.Platform{}).Error; err != nil {
 		log.Errorf("SetSpider: delete platform failed: %v", err)
 	}
-	if err := s.db.Where("user_id = ? AND platform = ?", req.UserId, req.Platform).Delete(&model.SubmitLog{}).Error; err != nil {
-		log.Errorf("SetSpider: delete submit_log failed: %v", err)
-	}
+	// 注意：这里绝不能提前删除 submit_logs（旧数据由全量抓取事务内替换），否则抓取失败会丢历史数据
 	s.invalidateUserStatisticCache(ctx, req.UserId)
 	err := s.db.Save(&platform).Error
 	if err != nil {
 		log.Errorf("SetSpider: save platform failed: %v", err)
 		return nil, InternalError
 	}
-	if _, err := s.spider.Do(req.UserId, true, "bind", int64(auth.GetCurrentUserId(ctx)), req.Platform); err != nil {
+	// 换号（!isSameBinding）时才允许抓取结果少于旧数据，避免新账号小号被 rejectIncompleteFullFetch 拦住
+	if _, err := s.spider.Do(req.UserId, true, "bind", int64(auth.GetCurrentUserId(ctx)), req.Platform, !isSameBinding); err != nil {
+		recordCoreOperation(ctx, s.db, "spider.set_binding", "user", req.UserId, map[string]any{
+			"platform":    req.Platform,
+			"enqueueFail": err.Error(),
+		})
+		if stderrors.Is(err, task.ErrActiveRefreshJob) {
+			return &spider.SetSpiderRep{
+				Code:    0,
+				Message: "绑定已保存，当前有进行中的抓取任务，请稍后点手动更新以抓取新账号数据",
+			}, nil
+		}
 		log.Errorf("SetSpider: enqueue spider task failed: %v", err)
+		return &spider.SetSpiderRep{
+			Code:    0,
+			Message: "绑定已保存，但抓取任务排队失败，请稍后点手动更新",
+		}, nil
 	}
 	recordCoreOperation(ctx, s.db, "spider.set_binding", "user", req.UserId, map[string]any{
 		"platform": req.Platform,

@@ -20,15 +20,8 @@ import (
 
 func NewWhiteListMatcher() selector.MatchFunc {
 	whiteList := map[string]string{
-		"/api.user.v1.Auth/Login":        "",
-		"/api.user.v1.Auth/Register":     "",
-		"/api.user.v1.Profile/GetById":   "",
-		"/api.user.v1.Profile/GetByName": "",
-		"/api.user.v1.Profile/GetList":   "",
-		"/api.user.v1.role.Role/List":    "",
-		"/api.user.group.Group/Get":      "",
-		"/api.user.group.Group/List":     "",
-		"/api.user.v1.Team/Detail":       "",
+		"/api.user.v1.Auth/Login":    "",
+		"/api.user.v1.Auth/Register": "",
 	}
 	return func(ctx context.Context, operation string) bool {
 		log.Info(operation)
@@ -54,12 +47,17 @@ func NewHTTPServer(
 	if err != nil {
 		panic(err)
 	}
+	// 0A：把密钥注入 auth 包，供 parsePayload 做 HS256 真验签。
+	authutil.InitJWTSecret(jwtSecret)
 	var opts = []http.ServerOption{
 		http.Middleware(
 			recovery.Recovery(),
 			selector.Server(jwt.Server(func(token *jwt2.Token) (interface{}, error) {
 				return jwtSecret, nil
-			})).Match(NewWhiteListMatcher()).Build(),
+			},
+				jwt.WithSigningMethod(jwt2.SigningMethodHS256),
+				jwt.WithClaims(func() jwt2.Claims { return jwt2.MapClaims{} }),
+			)).Match(NewWhiteListMatcher()).Build(),
 		),
 	}
 	if c.Http.Network != "" {
