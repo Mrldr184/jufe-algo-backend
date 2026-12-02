@@ -2,122 +2,53 @@ package dal
 
 import (
 	"context"
-	"cwxu-algo/app/common/utils"
 	"cwxu-algo/app/core_data/internal/data"
 	"cwxu-algo/app/core_data/internal/data/model"
-	"fmt"
-	"slices"
-	"strconv"
 	"time"
 
-	"github.com/redis/go-redis/v9"
 	"gorm.io/gorm"
 )
 
-// SpiderDal 爬虫数据操作模块
+// SpiderDal 爬虫数据操作模块。
+// 3 批起提交记录/比赛记录不再走 Redis 缓存（详见 GetByUserId 注释），只保留 DB 查询。
 type SpiderDal struct {
-	db  *gorm.DB
-	rdb *redis.Client
+	db *gorm.DB
 }
 
 func NewSpiderDal(data *data.Data) *SpiderDal {
 	return &SpiderDal{
-		db:  data.DB,
-		rdb: data.RDB,
+		db: data.DB,
 	}
 }
 
-// GetByUserId 根据userId获取提交记录
-// 设计思路: Redis 查 ID -> Redis 根据ID 查数据 -> 回源DB -> 降级
+// GetByUserId 根据 userId 按时间游标分页查询提交记录。
+//
+// 3 批起直接查 DB，不再维护 Redis ZSet + detail 明细缓存（DATA-12/SPIDER-10）：
+//   - 原方案每次读取要 ZRevRange + MGet N 个 detail key，再比对 DB 防"缓存忽悠"，读放大严重；
+//   - detail 缓存失效依赖全库 SCAN "core:submit_log:detail:*"，在 Redis 单线程上会卡住线上请求；
+//   - 该查询命中 idx_submit_logs_user_time (user_id, time DESC)，直接回源成本可控。
 //
 // 参数:
-//   - userId 用户ID
-//   - lastTimeUnix 上次获取的时间戳
+//   - userId 用户ID（-1 表示全站）
+//   - lastTimeUnix 上次获取的时间戳游标（-1 表示从头开始）
 //   - limit 获取数量
 func (s *SpiderDal) GetByUserId(ctx context.Context, userId int64, lastTimeUnix int64, limit int64) ([]model.SubmitLog, error) {
 	if lastTimeUnix == -1 {
 		lastTimeUnix = 33325619029
 	}
-
-	cacheKey := fmt.Sprintf("core:submit_log:user:%d", userId)
-	res := s.rdb.ZRevRangeByScore(ctx, cacheKey, &redis.ZRangeBy{
-		Max:   fmt.Sprintf("(%d", lastTimeUnix),
-		Min:   "-inf",
-		Count: limit,
-	})
-	var sbLog []model.SubmitLog
-	ids, err := res.Result()
 	t := time.Unix(lastTimeUnix, 0)
-	q := s.db.Order("time DESC")
+	q := s.db.WithContext(ctx).Order("time DESC")
 	if userId != -1 {
 		q = q.Where("user_id = ? AND time < ?", userId, t)
 	} else {
 		q = q.Where("time < ?", t)
 	}
-	dbFunc := func() ([]model.SubmitLog, error) {
-		// 降级到纯db
-		err := q.Limit(int(limit)).Find(&sbLog).Error
-		go func() {
-			ctx2, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			defer cancel()
-			s.SetCache(ctx2, sbLog, userId)
-		}()
-		return sbLog, err
-	}
-	if err != nil {
-		return dbFunc()
-	}
-	// 防止缓存忽悠人
-	err = q.Limit(1).Find(&sbLog).Error
-	if err != nil || len(ids) < int(limit) || len(sbLog) == 0 || strconv.Itoa(int(sbLog[0].ID)) != ids[0] {
-		return dbFunc()
-	}
-	// 到 Redis 的 Global 查这些ID
-	// 构建缓存key
-	cacheKeys := make([]string, len(ids))
-	for i, id := range ids {
-		cacheKeys[i] = fmt.Sprintf("core:submit_log:detail:%s", id)
-	}
-	r := s.rdb.MGet(ctx, cacheKeys...)
-	rVal, err := r.Result()
 
-	// 由于缓存列不存在导致回源
-	if err != nil || slices.Contains(rVal, nil) {
-		return dbFunc()
-	}
-	// 命中，解析缓存
-	sbLog = make([]model.SubmitLog, 0)
-	for _, v := range rVal {
-		var l model.SubmitLog
-		s, ok := v.(string)
-		if !ok {
-			return dbFunc()
-		}
-		_ = utils.GobDecoder([]byte(s), &l)
-
-		sbLog = append(sbLog, l)
+	var sbLog []model.SubmitLog
+	if err := q.Limit(int(limit)).Find(&sbLog).Error; err != nil {
+		return nil, err
 	}
 	return sbLog, nil
-}
-
-// SetCache 缓存提交记录
-func (s *SpiderDal) SetCache(ctx context.Context, log []model.SubmitLog, userId int64) {
-	pipe := s.rdb.Pipeline()
-	// 根据 userId 构建 Zset
-	for _, v := range log {
-		cacheKey := fmt.Sprintf("core:submit_log:user:%d", userId)
-		_ = pipe.ZAdd(ctx, cacheKey, redis.Z{
-			Score:  float64(v.Time.Unix()),
-			Member: v.ID,
-		})
-		// 构建缓存key
-		cacheKey = fmt.Sprintf("core:submit_log:detail:%d", v.ID)
-		_ = pipe.Expire(ctx, cacheKey, 24*time.Hour)
-		// 缓存提交记录
-		vByte, _ := utils.GobEncoder(v)
-		_ = pipe.Set(ctx, cacheKey, vByte, 12*time.Hour)
-	}
-	_, _ = pipe.Exec(ctx)
 }
 
 // 比赛查询使用的公共 SELECT 片段：contests 与 contest_participations JOIN。
@@ -249,26 +180,4 @@ func (s *SpiderDal) GetContestParticipants(ctx context.Context, contestId string
 		return nil, err
 	}
 	return contestLogs, nil
-}
-
-// SetContestCache 缓存比赛记录
-func (s *SpiderDal) SetContestCache(ctx context.Context, logs []model.ContestLog, userId int64, platform string) {
-	pipe := s.rdb.Pipeline()
-
-	cacheKey := fmt.Sprintf("core:contest_log:user:%d", userId)
-	if platform != "" {
-		cacheKey = fmt.Sprintf("core:contest_log:user:%d:%s", userId, platform)
-	}
-
-	for _, v := range logs {
-		_ = pipe.ZAdd(ctx, cacheKey, redis.Z{
-			Score:  float64(v.Time.Unix()),
-			Member: v.ID,
-		})
-		detailKey := fmt.Sprintf("core:contest_log:detail:%d", v.ID)
-		_ = pipe.Expire(ctx, detailKey, 24*time.Hour)
-		vByte, _ := utils.GobEncoder(v)
-		_ = pipe.Set(ctx, detailKey, vByte, 12*time.Hour)
-	}
-	_, _ = pipe.Exec(ctx)
 }

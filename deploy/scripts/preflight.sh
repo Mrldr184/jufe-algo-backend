@@ -118,7 +118,9 @@ echo "Deploy dir: ${deploy_dir}"
 echo "App root: ${APP_ROOT:-<unset>}"
 echo "Target: juxfe-algo (single process) -> ${SERVER_HTTP_ADDR} / db ${POSTGRES_DB}"
 
-for cmd in bash curl docker envsubst go npm psql sudo systemctl; do
+# pg_dump/pg_restore/tar 是 3 批备份加固后 backup-db.sh 的硬依赖（宿主机回退路径
+# 与压缩归档都要用）；容器模式仍优先用容器内 pg_dump。
+for cmd in bash curl docker envsubst go npm psql pg_dump pg_restore tar sudo systemctl; do
   check_command "${cmd}"
 done
 
@@ -129,11 +131,11 @@ if command -v docker >/dev/null 2>&1; then
     fail "docker compose plugin is not available"
   fi
   if docker ps --format '{{.Names}}' 2>/dev/null | grep -qx 'wust-algo-postgres'; then
-    ok "database backup tools will use PostgreSQL container"
+    ok "database backups will run pg_dump inside the PostgreSQL container (temporary .pgpass, no PGPASSWORD in argv)"
   elif command -v pg_dump >/dev/null 2>&1 && command -v pg_restore >/dev/null 2>&1; then
     warn "PostgreSQL container is not running; database backups will fall back to host pg_dump/pg_restore"
   else
-    warn "PostgreSQL container is not running and host pg_dump/pg_restore are missing"
+    warn "PostgreSQL container is not running and host pg_dump/pg_restore are missing; database backups will fail"
   fi
   if docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx 'wust-algo-consul'; then
     warn "legacy Consul container still exists; deploy-backend.sh will remove it (1A 已下线 Consul)"
@@ -222,6 +224,24 @@ if [[ -n "${POSTGRES_USER_DB:-}" || -n "${POSTGRES_CORE_DB:-}" ]]; then
 fi
 if [[ -n "${CONSUL_HOST:-}" || -n "${GATEWAY_ADDR:-}" ]]; then
   warn "legacy CONSUL_*/GATEWAY_ADDR present in .env; 1A no longer reads them"
+fi
+
+# 3 批（OPS-04）：备份保留收紧为「最近 5 份 / 7 天」，旧 .env 的 14/30 会被 backup-db.sh
+# 收敛到上限；这里提示一次，方便后续把 deploy/.env 也改小。
+if [[ "${DB_BACKUP_KEEP_RECENT:-}" =~ ^[0-9]+$ ]] && (( DB_BACKUP_KEEP_RECENT > 5 )); then
+  warn "DB_BACKUP_KEEP_RECENT=${DB_BACKUP_KEEP_RECENT} > 5; backup-db.sh will clamp to 5 (3 批保留收紧)"
+fi
+if [[ "${DB_BACKUP_RETENTION_DAYS:-}" =~ ^[0-9]+$ ]] && (( DB_BACKUP_RETENTION_DAYS > 7 )); then
+  warn "DB_BACKUP_RETENTION_DAYS=${DB_BACKUP_RETENTION_DAYS} > 7; backup-db.sh will clamp to 7 (3 批保留收紧)"
+fi
+
+# OSS 备份上传是可选占位钩子：未配置 OSS_BUCKET 时不校验，也不阻断发布。
+if [[ -n "${OSS_BUCKET:-}" ]]; then
+  if command -v ossutil >/dev/null 2>&1; then
+    ok "OSS backup upload enabled: oss://${OSS_BUCKET}/${OSS_PREFIX:-algo-db}/ (ossutil found)"
+  else
+    warn "OSS_BUCKET is set but ossutil is not installed; backup-db.sh will skip OSS upload"
+  fi
 fi
 
 if command -v systemctl >/dev/null 2>&1; then

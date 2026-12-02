@@ -117,30 +117,135 @@ cleanup_backups() {
   done
 }
 
-# 健康检查：先直连单体（8000），失败再试本机 HTTPS 入口（IP 证书需要 -k）。
-# 401/403/404 都代表后端进程已就绪（未登录访问受保护接口就该是 401）。
-check_health() {
-  local code
-  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "${HEALTH_URL}" || true)"
-  case "${code}" in
-    2?? | 3?? | 401 | 403 | 404)
-      echo "OK: ${HEALTH_URL} -> HTTP ${code}"
-      return 0
-      ;;
-  esac
+# ---------------------------------------------------------------- 健康探针
+# 3 批（OPS-02）：真实 API 探针，不再只看首页 200。
+# 未登录访问受保护接口必须返回 401；000（连不上）/5xx 都代表后端或反代链路不可用。
+probe_code() {
+  curl -s -k -o /dev/null -w '%{http_code}' --max-time 5 "$@" || true
+}
 
-  local https_code
-  https_code="$(curl -s -k -o /dev/null -w '%{http_code}' --max-time 10 "https://127.0.0.1/" || true)"
-  case "${https_code}" in
-    200 | 301 | 302)
-      echo "OK: https://127.0.0.1/ -> HTTP ${https_code}"
-      HEALTH_URL="https://127.0.0.1/"
+# 直连单体进程（127.0.0.1:8000）：/v1/user/auth/me → 401，兜底 /v1/user/profile/list → 401。
+health_probe_backend() {
+  local addr path code
+  addr="127.0.0.1:$(server_http_port)"
+  for path in /v1/user/auth/me /v1/user/profile/list; do
+    code="$(probe_code "http://${addr}${path}")"
+    if [[ "${code}" == "401" ]]; then
+      echo "OK: backend probe http://${addr}${path} -> HTTP 401"
+      HEALTH_URL="http://${addr}${path}"
       return 0
-      ;;
-  esac
-
-  echo "ERROR: health check failed: ${HEALTH_URL} -> HTTP ${code}; https://127.0.0.1/ -> HTTP ${https_code}"
+    fi
+    echo "WARN: backend probe http://${addr}${path} -> HTTP ${code:-000} (expect 401)"
+  done
   return 1
+}
+
+# 经 nginx 入口验证反代链路：HTTPS 443 优先；未启用 HTTPS 时回退明文站点端口。
+health_probe_entry() {
+  local -a entry_urls=(
+    "https://127.0.0.1/api/user/auth/me"
+    "http://127.0.0.1:${NGINX_PORT:-8088}/api/user/auth/me"
+  )
+  local url code
+  for url in "${entry_urls[@]}"; do
+    code="$(probe_code "${url}")"
+    if [[ "${code}" == "401" ]]; then
+      echo "OK: entry probe ${url} -> HTTP 401"
+      return 0
+    fi
+    echo "WARN: entry probe ${url} -> HTTP ${code:-000} (expect 401)"
+  done
+  return 1
+}
+
+check_health() {
+  health_probe_backend || return 1
+  health_probe_entry || return 1
+  echo "Health checks passed (unauthenticated /api/user/auth/me -> 401)."
+  return 0
+}
+
+# ---------------------------------------------------------------- 自动回滚
+# 3 批（OPS-02）：发布失败自动回滚到本次发布前的 release 备份
+# （bin/conf/compose/前端 dist/nginx 站点+locations snippet/systemd unit），不删任何数据。
+restore_from_backup() {
+  local src="$1" dst="$2"
+  [[ -d "${src}" ]] || return 0
+  mkdir -p "${dst}"
+  cp -a "${src}/." "${dst}/"
+  echo "  restored ${dst}"
+}
+
+rollback_release() {
+  local failed_status=$?
+  trap - ERR
+  set +e
+  echo "" >&2
+  echo "!!!!!! Release deployment FAILED (status=${failed_status}); rolling back from ${BACKUP_DIR} !!!!!!" >&2
+  if [[ ! -d "${BACKUP_DIR}" ]]; then
+    echo "ERROR: backup dir ${BACKUP_DIR} not found; auto-rollback impossible, manual recovery required." >&2
+    exit 1
+  fi
+
+  restore_from_backup "${BACKUP_DIR}/bin" "${APP_ROOT}/bin"
+  restore_from_backup "${BACKUP_DIR}/conf" "${APP_ROOT}/conf"
+  restore_from_backup "${BACKUP_DIR}/frontend/dist" "${FRONTEND_DIR}/dist"
+
+  if [[ -f "${BACKUP_DIR}/infra/docker-compose.yml" ]]; then
+    mkdir -p "${APP_ROOT}/infra"
+    cp -a "${BACKUP_DIR}/infra/docker-compose.yml" "${APP_ROOT}/infra/docker-compose.yml"
+    echo "  restored ${APP_ROOT}/infra/docker-compose.yml"
+    docker compose --env-file "${APP_ROOT}/infra/.env" -f "${APP_ROOT}/infra/docker-compose.yml" up -d >/dev/null 2>&1 \
+      || echo "  WARN: docker compose up during rollback failed" >&2
+  fi
+
+  local nginx_site="${NGINX_SITE_NAME:-wust-algo}"
+  if [[ -f "${BACKUP_DIR}/nginx/${nginx_site}-ssl" || -f "${BACKUP_DIR}/nginx/${nginx_site}" ]]; then
+    if [[ -f "${BACKUP_DIR}/nginx/${nginx_site}-ssl" ]]; then
+      run_sudo install -m 0644 "${BACKUP_DIR}/nginx/${nginx_site}-ssl" "/etc/nginx/sites-available/${nginx_site}-ssl" \
+        && echo "  restored /etc/nginx/sites-available/${nginx_site}-ssl" \
+        || echo "  WARN: restore HTTPS nginx site failed" >&2
+      run_sudo ln -sfn "/etc/nginx/sites-available/${nginx_site}-ssl" "/etc/nginx/sites-enabled/${nginx_site}-ssl"
+      run_sudo rm -f "/etc/nginx/sites-enabled/${nginx_site}"
+    else
+      run_sudo install -m 0644 "${BACKUP_DIR}/nginx/${nginx_site}" "/etc/nginx/sites-available/${nginx_site}" \
+        && echo "  restored /etc/nginx/sites-available/${nginx_site}" \
+        || echo "  WARN: restore plaintext nginx site failed" >&2
+      run_sudo ln -sfn "/etc/nginx/sites-available/${nginx_site}" "/etc/nginx/sites-enabled/${nginx_site}"
+      run_sudo rm -f "/etc/nginx/sites-enabled/${nginx_site}-ssl"
+    fi
+  fi
+  if [[ -f "${BACKUP_DIR}/nginx/${nginx_site}-locations.conf" ]]; then
+    run_sudo install -m 0644 "${BACKUP_DIR}/nginx/${nginx_site}-locations.conf" "/etc/nginx/snippets/${nginx_site}-locations.conf" \
+      && echo "  restored /etc/nginx/snippets/${nginx_site}-locations.conf" \
+      || echo "  WARN: restore nginx locations snippet failed" >&2
+  fi
+
+  if [[ -d "${BACKUP_DIR}/systemd" ]]; then
+    local unit
+    for unit in "${BACKUP_DIR}"/systemd/*; do
+      [[ -f "${unit}" ]] || continue
+      run_sudo install -m 0644 "${unit}" "/etc/systemd/system/$(basename "${unit}")" \
+        || echo "  WARN: restore systemd unit $(basename "${unit}") failed" >&2
+    done
+    echo "  restored systemd units"
+  fi
+
+  run_sudo systemctl daemon-reload || true
+  run_sudo systemctl restart juxfe-algo.service || true
+  if run_sudo nginx -t >/dev/null 2>&1; then
+    run_sudo systemctl reload nginx || true
+  else
+    echo "  WARN: nginx config invalid after rollback; nginx keeps serving the previous config" >&2
+  fi
+
+  if health_probe_backend >/dev/null 2>&1; then
+    echo "Rollback finished: previous release binary/conf restored and answering (401 probe)." >&2
+  else
+    echo "WARN: rollback restored files but backend probe still failing; check systemctl status juxfe-algo." >&2
+  fi
+  echo "Rollback finished. Backup kept at ${BACKUP_DIR}" >&2
+  exit 1
 }
 
 echo "Creating release backup at ${BACKUP_DIR}..."
@@ -149,11 +254,19 @@ backup_path "${APP_ROOT}/bin" "${BACKUP_DIR}/bin"
 backup_path "${APP_ROOT}/conf" "${BACKUP_DIR}/conf"
 backup_path "${APP_ROOT}/infra/docker-compose.yml" "${BACKUP_DIR}/infra/docker-compose.yml"
 backup_path "${FRONTEND_DIR}/dist" "${BACKUP_DIR}/frontend/dist"
-backup_path "/etc/nginx/sites-available/${NGINX_SITE_NAME:-wust-algo}" "${BACKUP_DIR}/nginx/${NGINX_SITE_NAME:-wust-algo}"
+# nginx：明文站点 + HTTPS 站点（同一时间只启用其中一个）与 locations snippet 都备份，
+# 回滚时按备份恢复「发布前的启用状态」。
+for nginx_site_file in "${NGINX_SITE_NAME:-wust-algo}" "${NGINX_SITE_NAME:-wust-algo}-ssl"; do
+  backup_path "/etc/nginx/sites-available/${nginx_site_file}" "${BACKUP_DIR}/nginx/${nginx_site_file}"
+done
+backup_path "/etc/nginx/snippets/${NGINX_SITE_NAME:-wust-algo}-locations.conf" "${BACKUP_DIR}/nginx/${NGINX_SITE_NAME:-wust-algo}-locations.conf"
 # 旧 wust-* unit 在 1A 被 disable 但仍留在磁盘上，一起备份便于回滚比对。
-for unit in juxfe-algo.service wust-user.service wust-core-data.service wust-gateway.service wust-agent.service wust-db-backup.service wust-db-backup.timer; do
+for unit in juxfe-algo.service wust-user.service wust-core-data.service wust-gateway.service wust-agent.service wust-db-backup.service wust-db-backup.timer juxfe-algo-healthcheck.service juxfe-algo-healthcheck.timer; do
   backup_path "/etc/systemd/system/${unit}" "${BACKUP_DIR}/systemd/${unit}"
 done
+
+# 备份完成后再武装 ERR trap：此前失败（preflight/备份自身）不会触发回滚。
+trap rollback_release ERR
 
 echo "Deploying backend (juxfe-algo monolithic service)..."
 bash "${script_dir}/deploy-backend.sh"
@@ -168,6 +281,9 @@ echo "Running health checks..."
 run_sudo systemctl --no-pager --full status juxfe-algo.service >/dev/null
 run_sudo nginx -t >/dev/null
 check_health
+
+# 发布成功：解除回滚陷阱（清理旧备份失败不应触发回滚）。
+trap - ERR
 
 echo "Release deployment finished."
 echo "Backup: ${BACKUP_DIR}"

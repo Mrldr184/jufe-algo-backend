@@ -26,6 +26,7 @@ const (
 	operationStatisticTeamPeriod       = "/v1/core/statistic/team-period"
 	operationStatisticExplanation      = "/v1/core/statistic/explanation"
 	operationStatisticPlatformDetail   = "/v1/core/statistic/platform-detail"
+	operationStatisticRanking          = "/v1/core/statistic/ranking"
 	operationAchievementGlobalSnapshot = "/v1/core/achievement/global-snapshot"
 	operationSpiderAudit               = "/v1/core/spider/audit"
 	operationStatisticCacheStatus      = "/v1/core/statistic/cache-status"
@@ -149,6 +150,24 @@ func registerStatisticExtraHTTPServer(s *khttp.Server, statisticService *service
 			platform := c.Query().Get("platform")
 			mode := c.Query().Get("mode")
 			return statisticService.PlatformDetail(ctx, userId, platform, mode, page, pageSize)
+		})
+		out, err := h(c, nil)
+		writeHTTPJSON(c.Response(), out, err)
+		return nil
+	})
+	r.GET("/v1/core/statistic/ranking", func(c khttp.Context) error {
+		khttp.SetOperation(c, operationStatisticRanking)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
+			mode := c.Query().Get("mode")
+			page, err := parseQueryInt64(c, "page", 1)
+			if err != nil {
+				return nil, err
+			}
+			pageSize, err := parseQueryInt64(c, "pageSize", 10)
+			if err != nil {
+				return nil, err
+			}
+			return statisticService.Ranking(ctx, mode, page, pageSize)
 		})
 		out, err := h(c, nil)
 		writeHTTPJSON(c.Response(), out, err)

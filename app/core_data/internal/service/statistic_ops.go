@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/go-kratos/kratos/v2/errors"
+	"github.com/go-kratos/kratos/v2/log"
+	"golang.org/x/sync/singleflight"
 	"gorm.io/gorm"
 )
 
@@ -180,6 +182,36 @@ const statisticAcSQL = "verdict = 'AC'"
 const statisticProblemKeySQL = "platform || '|' || problem_key"
 const statisticStaleAfter = 24 * time.Hour
 const achievementGlobalSnapshotTTL = 30 * time.Minute
+
+// PlatformDetail mode="ac" 的读取口径：直接查 user_solved_problems 物化表（2B 写入闭环，3A 读闭环）。
+//   - 命中 idx_solved_user_plat_first_ac (user_id, platform, first_ac_at DESC)；
+//   - 不再回扫 submit_logs 做 GROUP BY + LEFT JOIN，明细页从 O(提交数) 降为 O(过题数)。
+const platformSolvedCountSQL = `SELECT COUNT(*) FROM user_solved_problems WHERE user_id = ? AND platform = ?`
+const platformSolvedListSQL = `SELECT problem_key, problem_name AS problem, first_ac_at,
+	ac_submits AS accepted_submits, total_submits
+FROM user_solved_problems
+WHERE user_id = ? AND platform = ?
+ORDER BY first_ac_at DESC, problem_key ASC
+OFFSET ? LIMIT ?`
+
+// achievementUniqueAcMinuteSQL 统计「独享 AC 分钟」用户：某分钟全站只有 1 个用户提交且为 AC。
+// 纯 SQL 聚合只返回按用户汇总的行；原实现把每条 AC 提交的 (user_id, minute) 全部拉进 Go 内存再分组，
+// 全站数据量增长后直接 OOM（API-09 / API-04）。
+const achievementUniqueAcMinuteSQL = `
+SELECT user_id, COUNT(*) AS unique_minutes
+FROM (
+	SELECT DATE_TRUNC('minute', time) AS minute, MIN(user_id) AS user_id
+	FROM submit_logs
+	WHERE verdict = 'AC'
+	GROUP BY DATE_TRUNC('minute', time)
+	HAVING COUNT(DISTINCT user_id) = 1
+) t
+GROUP BY user_id`
+
+// achievementGlobalSnapshotGroup 合并并发的全站成就快照构建：并发首请求只让一个协程扫库，
+// 其余复用结果，避免刷成就页时同时触发多次全站聚合（API-09 / OOM 防护）。
+var achievementGlobalSnapshotGroup singleflight.Group
+
 const featureSnapshotRetention = 30 * 24 * time.Hour
 const featureSnapshotCleanupInterval = time.Hour
 const featureSnapshotMaxRows = int64(5000)
@@ -258,10 +290,6 @@ func (s *StatisticService) Explanation() StatisticExplanation {
 
 func problemDistinctExpr() string {
 	return "problem_key"
-}
-
-func problemDistinctExprWithAlias(alias string) string {
-	return fmt.Sprintf("%s.problem_key", alias)
 }
 
 func statisticCountPolicy(platform string) []string {
@@ -416,13 +444,9 @@ func (s *StatisticService) PlatformDetail(ctx context.Context, userId int64, pla
 		return resp, nil
 	}
 
-	countSQL := fmt.Sprintf(`SELECT COUNT(*) FROM (
-		SELECT %s AS problem_key
-		FROM submit_logs
-		WHERE user_id = ? AND platform = ? AND %s
-		GROUP BY problem_key
-	) t`, problemDistinctExpr(), statisticAcSQL)
-	if err := s.data.DB.Raw(countSQL, userId, platform).Scan(&resp.Total).Error; err != nil {
+	// 只读 user_solved_problems 物化表：总数与分页都命中
+	// idx_solved_user_plat_first_ac (user_id, platform, first_ac_at DESC)，不再聚合 submit_logs。
+	if err := s.data.DB.Raw(platformSolvedCountSQL, userId, platform).Scan(&resp.Total).Error; err != nil {
 		return nil, internalError("查询失败", "StatisticService.PlatformDetail.ac_count", err)
 	}
 	type problemRow struct {
@@ -433,32 +457,7 @@ func (s *StatisticService) PlatformDetail(ctx context.Context, userId int64, pla
 		TotalSubmits    int64
 	}
 	var rows []problemRow
-	detailSQL := fmt.Sprintf(`
-		WITH ac_problems AS (
-			SELECT
-				%s AS problem_key,
-				MIN(problem) AS problem,
-				MIN(time) AS first_ac_at,
-				COUNT(*) AS accepted_submits
-			FROM submit_logs
-			WHERE user_id = ? AND platform = ? AND %s
-			GROUP BY problem_key
-			ORDER BY first_ac_at DESC
-			OFFSET ? LIMIT ?
-		)
-		SELECT
-			ac.problem_key,
-			ac.problem,
-			ac.first_ac_at,
-			ac.accepted_submits,
-			COUNT(sl.id) AS total_submits
-		FROM ac_problems ac
-		LEFT JOIN submit_logs sl
-			ON sl.user_id = ? AND sl.platform = ? AND %s = ac.problem_key
-		GROUP BY ac.problem_key, ac.problem, ac.first_ac_at, ac.accepted_submits
-		ORDER BY ac.first_ac_at DESC
-	`, problemDistinctExpr(), statisticAcSQL, problemDistinctExprWithAlias("sl"))
-	if err := s.data.DB.Raw(detailSQL, userId, platform, (page-1)*pageSize, pageSize, userId, platform).Scan(&rows).Error; err != nil {
+	if err := s.data.DB.Raw(platformSolvedListSQL, userId, platform, (page-1)*pageSize, pageSize).Scan(&rows).Error; err != nil {
 		return nil, internalError("查询失败", "StatisticService.PlatformDetail.problems", err)
 	}
 	resp.Problems = make([]StatisticProblemRecord, 0, len(rows))
@@ -555,25 +554,65 @@ func (s *StatisticService) SpiderAudit(ctx context.Context, userId int64) (*Spid
 	}, nil
 }
 
+// statisticCacheKeys 管理端缓存诊断/清理的精确 key（CacheStatus / ClearCache 共用）。
+//
+// 口径（3 批 API-02 收口）：
+//   - 只列"仍由本进程读写"的确定 key（周期统计/平台周期/提交列表/比赛列表/最近提交时间，含全站视图）；
+//   - 已下线的 core:submit_log:detail:* 与 core:contest_log:detail:*（F3 随 SpiderDal detail 缓存删除）
+//     不再出现在任何统计/清理口径里，避免对不存在的前缀做无意义 SCAN。
 func statisticCacheKeys(userId int64) []string {
-	return []string{
+	keys := []string{
 		fmt.Sprintf("statistic:period:%d", userId),
 		fmt.Sprintf("statistic:platform-period:%d", userId),
 		fmt.Sprintf("core:submit_log:user:%d", userId),
 		fmt.Sprintf("core:contest_log:user:%d", userId),
+		fmt.Sprintf("user:%d:lastSubmitTime", userId),
+		// 全站聚合视图：任意用户数据变化都会影响，管理端清理时一并失效。
 		"statistic:period:-1",
 		"statistic:platform-period:-1",
+		"core:submit_log:user:-1",
+		"user:-1:lastSubmitTime",
+	}
+	return uniqueCacheKeys(keys)
+}
+
+// uniqueCacheKeys 去重（userId=-1 时用户级 key 与全站 key 会重合，避免状态页出现重复行）。
+func uniqueCacheKeys(keys []string) []string {
+	seen := make(map[string]struct{}, len(keys))
+	result := make([]string, 0, len(keys))
+	for _, key := range keys {
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		result = append(result, key)
+	}
+	return result
+}
+
+// statisticUserCachePrefixes 仍有效的用户级模糊 key：热力图按日期区间与 AC 开关拼 key，无法穷举，
+//
+//	只能对"本用户"前缀做有限 SCAN；不做全站扫描（API-02）。
+func statisticUserCachePrefixes(userId int64) []string {
+	return []string{fmt.Sprintf("statistic:heatmap:%d:*", userId)}
+}
+
+// statisticGlobalCachePrefixes 全站共享缓存前缀（热力图全站视图、批量排行榜）：
+//
+//	管理端"清缓存"时一并失效；状态诊断端点不扫描，避免诊断请求本身产生跨用户扫描。
+func statisticGlobalCachePrefixes() []string {
+	return []string{
+		"statistic:heatmap:0:*",
+		"statistic:ranking:v1:*",
 	}
 }
 
-func statisticCachePatterns(userId int64) []string {
-	return []string{
-		fmt.Sprintf("statistic:heatmap:%d:*", userId),
-		"statistic:heatmap:0:*",
-		"core:submit_log:detail:*",
-		fmt.Sprintf("core:contest_log:user:%d:*", userId),
-		"core:contest_log:detail:*",
-	}
+// statisticLegacyCachePrefixes 已无写入方、仅可能残留无 TTL 历史 key 的前缀：
+//
+//	F3 已下线比赛 ZSet 缓存（SetContestCache 删除），这些历史 key 没有 TTL，只由管理端
+//	"清缓存"顺手回收；CacheStatus 不再统计它们（避免把不存在的前缀算进状态口径）。
+func statisticLegacyCachePrefixes(userId int64) []string {
+	return []string{fmt.Sprintf("core:contest_log:user:%d:*", userId)}
 }
 
 func (s *StatisticService) CacheStatus(ctx context.Context, userId int64) (*CacheStatusResponse, error) {
@@ -590,29 +629,10 @@ func (s *StatisticService) CacheStatus(ctx context.Context, userId int64) (*Cach
 	keys := statisticCacheKeys(userId)
 	result := make([]CacheKeyInfo, 0, len(keys)+8)
 	for _, key := range keys {
-		ttl, err := s.data.RDB.TTL(ctx, key).Result()
-		exists := err == nil && ttl != -2*time.Second
-		result = append(result, CacheKeyInfo{
-			Key:    key,
-			Exists: exists,
-			TTL:    int64(ttl.Seconds()),
-		})
+		result = append(result, s.cacheKeyInfo(ctx, key))
 	}
-	for _, pattern := range statisticCachePatterns(userId) {
-		iter := s.data.RDB.Scan(ctx, 0, pattern, 20).Iterator()
-		for iter.Next(ctx) {
-			key := iter.Val()
-			ttl, err := s.data.RDB.TTL(ctx, key).Result()
-			result = append(result, CacheKeyInfo{
-				Key:    key,
-				Exists: err == nil && ttl != -2*time.Second,
-				TTL:    int64(ttl.Seconds()),
-			})
-			if len(result) >= 30 {
-				break
-			}
-		}
-	}
+	// 只统计仍有效的用户级前缀（热力图）；全站/遗留前缀不进状态口径。
+	s.appendCachePrefixStatus(ctx, statisticUserCachePrefixes(userId), &result, 30)
 	return &CacheStatusResponse{
 		Code:      0,
 		Message:   "获取缓存状态成功",
@@ -622,6 +642,35 @@ func (s *StatisticService) CacheStatus(ctx context.Context, userId int64) (*Cach
 	}, nil
 }
 
+// cacheKeyInfo 读取单个 key 的存在性与剩余 TTL。
+func (s *StatisticService) cacheKeyInfo(ctx context.Context, key string) CacheKeyInfo {
+	ttl, err := s.data.RDB.TTL(ctx, key).Result()
+	exists := err == nil && ttl != -2*time.Second
+	return CacheKeyInfo{
+		Key:    key,
+		Exists: exists,
+		TTL:    int64(ttl.Seconds()),
+	}
+}
+
+// appendCachePrefixStatus 把给定前缀下的现存 key 追加到缓存状态列表（最多 limit 个，避免诊断慢查询）。
+func (s *StatisticService) appendCachePrefixStatus(ctx context.Context, patterns []string, result *[]CacheKeyInfo, limit int) {
+	for _, pattern := range patterns {
+		iter := s.data.RDB.Scan(ctx, 0, pattern, 20).Iterator()
+		for iter.Next(ctx) {
+			*result = append(*result, s.cacheKeyInfo(ctx, iter.Val()))
+			if len(*result) >= limit {
+				return
+			}
+		}
+		if err := iter.Err(); err != nil {
+			log.Errorf("CacheStatus: scan pattern %s failed: %v", pattern, err)
+		}
+	}
+}
+
+// ClearCache 清理统计缓存：精确 key 直接 DEL，仍有效的有限前缀分批 UNLINK。
+// 全站 SCAN 全库（旧 detail:* 前缀）已移除（API-02）；接口路径与返回结构保持不变。
 func (s *StatisticService) ClearCache(ctx context.Context, userId int64) (*CacheClearResponse, error) {
 	if userId <= 0 {
 		userId = -1
@@ -634,26 +683,13 @@ func (s *StatisticService) ClearCache(ctx context.Context, userId int64) (*Cache
 		return nil, errors.Forbidden("权限错误", "无权清理统计缓存")
 	}
 	deleted := int64(0)
-	keys := statisticCacheKeys(userId)
+	keys, patterns := statisticCacheClearPlan(userId)
 	if len(keys) > 0 {
 		n, _ := s.data.RDB.Del(ctx, keys...).Result()
 		deleted += n
 	}
-	for _, pattern := range statisticCachePatterns(userId) {
-		iter := s.data.RDB.Scan(ctx, 0, pattern, 200).Iterator()
-		var batch []string
-		for iter.Next(ctx) {
-			batch = append(batch, iter.Val())
-			if len(batch) >= 100 {
-				n, _ := s.data.RDB.Unlink(ctx, batch...).Result()
-				deleted += n
-				batch = batch[:0]
-			}
-		}
-		if len(batch) > 0 {
-			n, _ := s.data.RDB.Unlink(ctx, batch...).Result()
-			deleted += n
-		}
+	for _, pattern := range patterns {
+		deleted += s.deleteCachePrefix(ctx, pattern)
 	}
 	recordCoreOperation(ctx, s.data.DB, "statistic.clear_cache", "user", userId, map[string]any{
 		"deletedKeys": deleted,
@@ -664,6 +700,41 @@ func (s *StatisticService) ClearCache(ctx context.Context, userId int64) (*Cache
 		UserID:      userId,
 		DeletedKeys: deleted,
 	}, nil
+}
+
+// statisticCacheClearPlan 管理端"清缓存"的执行清单：精确 key（DEL）+ 有限前缀（SCAN 后 UNLINK）。
+// 前缀仅限本用户热力图、全站热力图/排行榜与已下线比赛 ZSet 的遗留 key，不含任何全库 detail 前缀。
+func statisticCacheClearPlan(userId int64) (keys []string, prefixes []string) {
+	keys = statisticCacheKeys(userId)
+	prefixes = append(prefixes, statisticUserCachePrefixes(userId)...)
+	prefixes = append(prefixes, statisticGlobalCachePrefixes()...)
+	prefixes = append(prefixes, statisticLegacyCachePrefixes(userId)...)
+	return keys, prefixes
+}
+
+// deleteCachePrefix 按给定有限前缀分批 UNLINK 现存 key（SCAN 只作用于该前缀，不做全库扫描）。
+func (s *StatisticService) deleteCachePrefix(ctx context.Context, pattern string) int64 {
+	deleted := int64(0)
+	iter := s.data.RDB.Scan(ctx, 0, pattern, 200).Iterator()
+	batch := make([]string, 0, 100)
+	for iter.Next(ctx) {
+		batch = append(batch, iter.Val())
+		if len(batch) >= 100 {
+			if n, err := s.data.RDB.Unlink(ctx, batch...).Result(); err == nil {
+				deleted += n
+			}
+			batch = batch[:0]
+		}
+	}
+	if len(batch) > 0 {
+		if n, err := s.data.RDB.Unlink(ctx, batch...).Result(); err == nil {
+			deleted += n
+		}
+	}
+	if err := iter.Err(); err != nil {
+		log.Errorf("ClearCache: scan pattern %s failed: %v", pattern, err)
+	}
+	return deleted
 }
 
 func operationDetailJSON(detail string) json.RawMessage {
@@ -930,30 +1001,19 @@ func (s *StatisticService) buildAchievementGlobalSnapshot() (*AchievementGlobalS
 		}
 	}
 
-	type minuteOwnerRow struct {
-		UserID int64
-		Minute string
+	// 独享 AC 分钟改为纯 SQL 聚合：只返回按用户汇总的行（O(用户数)），
+	// 不再把每条 AC 提交的 (user_id, minute) 拉进 Go 内存（原实现全站数据量上来后 OOM）。
+	type uniqueAcMinuteRow struct {
+		UserID        int64
+		UniqueMinutes int64
 	}
-	var minuteRows []minuteOwnerRow
-	if err := s.data.DB.Raw(`
-		SELECT user_id, TO_CHAR(DATE_TRUNC('minute', time), 'YYYY-MM-DD HH24:MI') AS minute
-		FROM submit_logs
-		WHERE ` + statisticAcSQL + `
-	`).Scan(&minuteRows).Error; err != nil {
+	var uniqueAcMinuteRows []uniqueAcMinuteRow
+	if err := s.data.DB.Raw(achievementUniqueAcMinuteSQL).Scan(&uniqueAcMinuteRows).Error; err != nil {
 		return nil, internalError("查询失败", "StatisticService.buildAchievementGlobalSnapshot.minutes", err)
 	}
-	minuteOwners := map[string]map[int64]struct{}{}
-	for _, row := range minuteRows {
-		if _, ok := minuteOwners[row.Minute]; !ok {
-			minuteOwners[row.Minute] = map[int64]struct{}{}
-		}
-		minuteOwners[row.Minute][row.UserID] = struct{}{}
-	}
-	uniqueAcMinuteByUser := map[int64]bool{}
-	for _, row := range minuteRows {
-		if len(minuteOwners[row.Minute]) == 1 {
-			uniqueAcMinuteByUser[row.UserID] = true
-		}
+	uniqueAcMinuteByUser := make(map[int64]bool, len(uniqueAcMinuteRows))
+	for _, row := range uniqueAcMinuteRows {
+		uniqueAcMinuteByUser[row.UserID] = row.UniqueMinutes > 0
 	}
 
 	offPeakScores := make([]float64, 0, len(metrics))
@@ -1004,10 +1064,10 @@ func (s *StatisticService) buildAchievementGlobalSnapshot() (*AchievementGlobalS
 	}, nil
 }
 
-func (s *StatisticService) GetAchievementGlobalSnapshot(ctx context.Context) (*AchievementGlobalSnapshot, error) {
-	s.cleanupExpiredFeatureSnapshots(ctx)
+// loadCachedAchievementGlobalSnapshot 读取仍在 TTL 内的全站成就快照；不存在或已过期返回 (nil, nil)。
+func (s *StatisticService) loadCachedAchievementGlobalSnapshot(ctx context.Context) (*AchievementGlobalSnapshot, error) {
 	var snapshot model.FeatureSnapshot
-	err := s.data.DB.Where("user_id = ? AND kind = ?", -1, "achievement_global").First(&snapshot).Error
+	err := s.data.DB.WithContext(ctx).Where("user_id = ? AND kind = ?", -1, "achievement_global").First(&snapshot).Error
 	if err == nil && time.Since(snapshot.GeneratedAt) < achievementGlobalSnapshotTTL && json.Valid([]byte(snapshot.Payload)) {
 		var payload AchievementGlobalSnapshot
 		if json.Unmarshal([]byte(snapshot.Payload), &payload) == nil {
@@ -1019,24 +1079,50 @@ func (s *StatisticService) GetAchievementGlobalSnapshot(ctx context.Context) (*A
 	if err != nil && !stderrors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, internalError("查询失败", "StatisticService.GetAchievementGlobalSnapshot.load", err)
 	}
-	payload, err := s.buildAchievementGlobalSnapshot()
+	return nil, nil
+}
+
+// GetAchievementGlobalSnapshot 获取全站成就快照（30 分钟落库缓存 + singleflight 合并并发构建）。
+// 缓存未命中时只允许一个协程执行全站聚合，其余请求等待并复用同一结果，
+// 避免并发刷成就页时同时触发多次全站全表扫描（API-09 / OOM 防护）。
+func (s *StatisticService) GetAchievementGlobalSnapshot(ctx context.Context) (*AchievementGlobalSnapshot, error) {
+	s.cleanupExpiredFeatureSnapshots(ctx)
+	if payload, err := s.loadCachedAchievementGlobalSnapshot(ctx); err != nil || payload != nil {
+		return payload, err
+	}
+
+	value, err, _ := achievementGlobalSnapshotGroup.Do("achievement_global", func() (any, error) {
+		// 拿到构建权后复查缓存：等待期间可能已由前一个请求构建并落库。
+		if payload, err := s.loadCachedAchievementGlobalSnapshot(ctx); err != nil || payload != nil {
+			return payload, err
+		}
+		payload, err := s.buildAchievementGlobalSnapshot()
+		if err != nil {
+			return nil, err
+		}
+		raw, err := json.Marshal(payload)
+		if err != nil {
+			return nil, internalError("生成快照失败", "StatisticService.GetAchievementGlobalSnapshot.marshal", err)
+		}
+		now := time.Now()
+		record := model.FeatureSnapshot{UserID: -1, Kind: "achievement_global"}
+		if err := s.data.DB.Where("user_id = ? AND kind = ?", -1, "achievement_global").Assign(model.FeatureSnapshot{
+			SourceHash:  fmt.Sprintf("%d", now.Unix()),
+			Payload:     string(raw),
+			GeneratedAt: now,
+		}).FirstOrCreate(&record).Error; err != nil {
+			return nil, internalError("保存快照失败", "StatisticService.GetAchievementGlobalSnapshot.save", err)
+		}
+		payload.GeneratedAt = now.Unix()
+		return payload, nil
+	})
 	if err != nil {
 		return nil, err
 	}
-	raw, err := json.Marshal(payload)
-	if err != nil {
-		return nil, internalError("生成快照失败", "StatisticService.GetAchievementGlobalSnapshot.marshal", err)
+	payload, ok := value.(*AchievementGlobalSnapshot)
+	if !ok || payload == nil {
+		return nil, internalError("生成快照失败", "StatisticService.GetAchievementGlobalSnapshot.value", fmt.Errorf("singleflight 返回类型异常: %T", value))
 	}
-	now := time.Now()
-	record := model.FeatureSnapshot{UserID: -1, Kind: "achievement_global"}
-	if err := s.data.DB.Where("user_id = ? AND kind = ?", -1, "achievement_global").Assign(model.FeatureSnapshot{
-		SourceHash:  fmt.Sprintf("%d", now.Unix()),
-		Payload:     string(raw),
-		GeneratedAt: now,
-	}).FirstOrCreate(&record).Error; err != nil {
-		return nil, internalError("保存快照失败", "StatisticService.GetAchievementGlobalSnapshot.save", err)
-	}
-	payload.GeneratedAt = now.Unix()
 	return payload, nil
 }
 

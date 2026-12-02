@@ -74,6 +74,8 @@ func (uc *StatisticUseCase) Heatmap(ctx context.Context, req *statistic.HeatmapR
 		return nil, err
 	}
 
+	// 口径由数据访问层保证：HeatmapQuery 在 SQL 里显式 AT TIME ZONE 'Asia/Shanghai' 按上海自然日分组，
+	// 并在 Go 层补齐区间内 0 值天；本层只做协议字段映射，日期格式/跨度校验见 parseHeatmapRange（SEC-13）。
 	cacheKey := fmt.Sprintf("statistic:heatmap:%d:%s:%s:%t", req.UserId, startDate, endDate, req.IsAc)
 	result, _, err := data2.GetCacheDalWithTTL[[]dal.DailyCount](ctx, uc.rdb, cacheKey, statisticCacheTTL, func(data *[]dal.DailyCount) error {
 		var err error

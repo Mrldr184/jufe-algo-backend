@@ -29,6 +29,10 @@ apply_compat_defaults() {
   export SMTP_USERNAME="${SMTP_USERNAME:-}"
   export SMTP_PASSWORD="${SMTP_PASSWORD:-}"
   export SMTP_FROM="${SMTP_FROM:-}"
+
+  # 3 批：Redis 水位/服务健康巡检 timer 的日历（默认每 10 分钟），渲染进
+  # juxfe-algo-healthcheck.timer；旧 .env 没有该变量时用这个默认值。
+  export HEALTHCHECK_TIMER_ON_CALENDAR="${HEALTHCHECK_TIMER_ON_CALENDAR:-*:0/10}"
 }
 
 load_env() {

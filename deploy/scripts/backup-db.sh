@@ -10,87 +10,162 @@ load_env
 require_command find
 require_command sha256sum
 require_command stat
+require_command tar
+require_command gzip
 
 DB_BACKUP_DIR="${DB_BACKUP_DIR:-${APP_ROOT}/backups/database}"
-DB_BACKUP_RETENTION_DAYS="${DB_BACKUP_RETENTION_DAYS:-14}"
-DB_BACKUP_KEEP_RECENT="${DB_BACKUP_KEEP_RECENT:-30}"
+DB_BACKUP_RETENTION_DAYS="${DB_BACKUP_RETENTION_DAYS:-7}"
+DB_BACKUP_KEEP_RECENT="${DB_BACKUP_KEEP_RECENT:-5}"
 
+# 3 批（OPS-04）：保留策略收紧为「最近 5 份 / 7 天」，并压缩归档。
+# 服务器旧 .env 里仍是 14/30，这里按上限收敛，避免必须手工改服务器 .env。
+DB_BACKUP_RETENTION_DAYS_MAX=7
+DB_BACKUP_KEEP_RECENT_MAX=5
 if [[ "${DB_BACKUP_KEEP_RECENT}" =~ ^[0-9]+$ ]] && (( DB_BACKUP_KEEP_RECENT > 0 )); then
-  :
+  if (( DB_BACKUP_KEEP_RECENT > DB_BACKUP_KEEP_RECENT_MAX )); then
+    echo "WARN: DB_BACKUP_KEEP_RECENT=${DB_BACKUP_KEEP_RECENT} > ${DB_BACKUP_KEEP_RECENT_MAX}; clamping to ${DB_BACKUP_KEEP_RECENT_MAX} (3 批保留收紧)"
+    DB_BACKUP_KEEP_RECENT="${DB_BACKUP_KEEP_RECENT_MAX}"
+  fi
 else
   echo "DB_BACKUP_KEEP_RECENT must be a positive integer"
   exit 1
 fi
-
 if [[ "${DB_BACKUP_RETENTION_DAYS}" =~ ^[0-9]+$ ]]; then
-  :
+  if (( DB_BACKUP_RETENTION_DAYS > DB_BACKUP_RETENTION_DAYS_MAX )); then
+    echo "WARN: DB_BACKUP_RETENTION_DAYS=${DB_BACKUP_RETENTION_DAYS} > ${DB_BACKUP_RETENTION_DAYS_MAX}; clamping to ${DB_BACKUP_RETENTION_DAYS_MAX} (3 批保留收紧)"
+    DB_BACKUP_RETENTION_DAYS="${DB_BACKUP_RETENTION_DAYS_MAX}"
+  fi
 else
   echo "DB_BACKUP_RETENTION_DAYS must be a non-negative integer"
   exit 1
 fi
 
+# OSS 上传是可选占位钩子：只有配置 OSS_BUCKET 时才尝试；
+# 凭据由 ossutil 自身配置（~/.ossutilconfig）提供，严禁写进 deploy/.env 或日志。
+OSS_BUCKET="${OSS_BUCKET:-}"
+OSS_PREFIX="${OSS_PREFIX:-algo-db}"
+OSS_ENDPOINT="${OSS_ENDPOINT:-}"
+
+# 3 批（OPS-04）：只备份单库（POSTGRES_DB 缺省 algo）；旧库 algo_user/algo_core_data
+# 为空库、仅回滚 pre-1a 时才需要，不纳入日常备份。
+dump_db="${POSTGRES_DB:-algo}"
+
 timestamp="$(date +%Y%m%d%H%M%S)"
 backup_dir="${DB_BACKUP_DIR}/db-${timestamp}"
+archive_file="${DB_BACKUP_DIR}/db-${timestamp}.tar.gz"
 
 umask 077
 mkdir -p "${backup_dir}"
 
 use_postgres_container=false
-if command -v docker >/dev/null 2>&1 && docker ps --format '{{.Names}}' | grep -qx 'wust-algo-postgres'; then
+if command -v docker >/dev/null 2>&1 && docker ps --format '{{.Names}}' 2>/dev/null | grep -qx 'wust-algo-postgres'; then
   use_postgres_container=true
+fi
+
+# 0600 临时 .pgpass：密码只经文件传给 libpq，不出现在 docker exec / psql 的命令行参数里
+# （替代旧的 `docker exec -e PGPASSWORD`）。host/port/db 用通配，容器内与宿主机连接都能匹配。
+pgpass_file="$(mktemp)"
+chmod 0600 "${pgpass_file}"
+container_pgpass="/tmp/wust-algo-db-backup.pgpass"
+container_pgpass_ready=0
+
+pgpass_escape() {
+  printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/:/\\:/g'
+}
+
+cleanup() {
+  rm -f "${pgpass_file}"
+  if [[ "${container_pgpass_ready}" == "1" ]]; then
+    docker exec wust-algo-postgres rm -f "${container_pgpass}" >/dev/null 2>&1 || true
+  fi
+  return 0
+}
+trap cleanup EXIT
+
+printf '*:*:*:%s:%s\n' "$(pgpass_escape "${POSTGRES_USER}")" "$(pgpass_escape "${POSTGRES_PASSWORD}")" > "${pgpass_file}"
+
+if [[ "${use_postgres_container}" == "true" ]]; then
+  echo "Backing up ${dump_db} from PostgreSQL container (0600 temporary .pgpass via stdin)..."
+  # 密码只经 stdin 写入容器内 0600 临时文件，命令行里只有路径。
+  docker exec -i wust-algo-postgres sh -c "umask 077 && cat > ${container_pgpass}" < "${pgpass_file}"
+  container_pgpass_ready=1
 else
+  echo "Backing up ${dump_db} from ${POSTGRES_HOST}:${POSTGRES_PORT} (host pg_dump/pg_restore + .pgpass)..."
   require_command pg_dump
   require_command pg_restore
 fi
 
-# 1A 起只有单库 ${POSTGRES_DB:-algo}；旧库 algo_user / algo_core_data 为空库，
-# 保留供 3A.5 回滚，不纳入日常备份。
-dump_database() {
-  local db_name="$1"
-  local dump_file="${backup_dir}/${db_name}.dump"
+dump_file="${backup_dir}/${dump_db}.dump"
+echo "Dumping ${dump_db}..."
+if [[ "${use_postgres_container}" == "true" ]]; then
+  docker exec wust-algo-postgres env PGPASSFILE="${container_pgpass}" pg_dump \
+    -U "${POSTGRES_USER}" \
+    --format=custom \
+    --no-owner \
+    --no-privileges \
+    -d "${dump_db}" > "${dump_file}"
+  docker exec -i wust-algo-postgres pg_restore --list < "${dump_file}" >/dev/null
+else
+  PGPASSFILE="${pgpass_file}" pg_dump \
+    -h "${POSTGRES_HOST}" \
+    -p "${POSTGRES_PORT}" \
+    -U "${POSTGRES_USER}" \
+    --format=custom \
+    --no-owner \
+    --no-privileges \
+    -d "${dump_db}" \
+    -f "${dump_file}"
+  PGPASSFILE="${pgpass_file}" pg_restore --list "${dump_file}" >/dev/null
+fi
 
-  echo "Dumping ${db_name}..."
-  if [[ "${use_postgres_container}" == "true" ]]; then
-    docker exec -e PGPASSWORD="${POSTGRES_PASSWORD}" wust-algo-postgres pg_dump \
-      -U "${POSTGRES_USER}" \
-      --format=custom \
-      --no-owner \
-      --no-privileges \
-      -d "${db_name}" > "${dump_file}"
-    docker exec -i wust-algo-postgres pg_restore --list < "${dump_file}" >/dev/null
+if [[ ! -s "${dump_file}" ]]; then
+  echo "ERROR: dump file is empty: ${dump_file}" >&2
+  exit 1
+fi
+sha256sum "${dump_file}" > "${backup_dir}/SHA256SUMS"
+
+# 压缩归档：一个 db-<时间戳>.tar.gz 对应一次备份，方便保留清理与后续 OSS 单对象上传。
+echo "Compressing database backup: ${archive_file}"
+rm -f "${pgpass_file}"
+tar -czf "${archive_file}" -C "${DB_BACKUP_DIR}" "db-${timestamp}"
+tar -tzf "${archive_file}" >/dev/null
+rm -rf -- "${backup_dir}"
+ln -sfn "${archive_file}" "${DB_BACKUP_DIR}/latest"
+
+if [[ -n "${OSS_BUCKET}" ]]; then
+  if command -v ossutil >/dev/null 2>&1; then
+    oss_args=(cp -f "${archive_file}" "oss://${OSS_BUCKET}/${OSS_PREFIX}/$(basename "${archive_file}")")
+    if [[ -n "${OSS_ENDPOINT}" ]]; then
+      oss_args+=(-e "${OSS_ENDPOINT}")
+    fi
+    echo "Uploading backup to oss://${OSS_BUCKET}/${OSS_PREFIX}/ ..."
+    if ossutil "${oss_args[@]}"; then
+      echo "OSS upload finished: oss://${OSS_BUCKET}/${OSS_PREFIX}/$(basename "${archive_file}")"
+    else
+      echo "WARN: OSS upload failed; local archive kept at ${archive_file}（本机备份不受影响）" >&2
+    fi
   else
-    PGPASSWORD="${POSTGRES_PASSWORD}" pg_dump \
-      -h "${POSTGRES_HOST}" \
-      -p "${POSTGRES_PORT}" \
-      -U "${POSTGRES_USER}" \
-      --format=custom \
-      --no-owner \
-      --no-privileges \
-      -d "${db_name}" \
-      -f "${dump_file}"
-    pg_restore --list "${dump_file}" >/dev/null
+    echo "WARN: OSS_BUCKET is set but ossutil is not installed; skipping OSS upload (local archive kept)" >&2
   fi
-  sha256sum "${dump_file}" >> "${backup_dir}/SHA256SUMS"
-}
+else
+  echo "OSS upload skipped: OSS_BUCKET not configured (local archive kept at ${archive_file})"
+fi
 
-dump_database "${POSTGRES_DB}"
-
-ln -sfn "${backup_dir}" "${DB_BACKUP_DIR}/latest"
-
-mapfile -t backup_dirs < <(find "${DB_BACKUP_DIR}" -mindepth 1 -maxdepth 1 -type d -name 'db-*' -printf '%T@ %p\n' | sort -rn | cut -d' ' -f2-)
+# 保留策略：最近 N 份之外、且超过 RETENTION_DAYS 的备份删除（同时兼容旧的未压缩目录）。
+mapfile -t backup_entries < <(find "${DB_BACKUP_DIR}" -mindepth 1 -maxdepth 1 \( -type d -o -type f \) -name 'db-*' -printf '%T@ %p\n' | sort -rn | cut -d' ' -f2-)
 now="$(date +%s)"
 index=0
-for dir in "${backup_dirs[@]}"; do
+for entry in "${backup_entries[@]}"; do
   index=$((index + 1))
   if (( index <= DB_BACKUP_KEEP_RECENT )); then
     continue
   fi
-  mtime="$(stat -c %Y "${dir}")"
+  mtime="$(stat -c %Y "${entry}")"
   age_days=$(((now - mtime) / 86400))
   if (( age_days >= DB_BACKUP_RETENTION_DAYS )); then
-    echo "Removing expired database backup: ${dir}"
-    rm -rf -- "${dir}"
+    echo "Removing expired database backup: ${entry}"
+    rm -rf -- "${entry}"
   fi
 done
 
-echo "Database backup finished: ${backup_dir}"
+echo "Database backup finished: ${archive_file}"
