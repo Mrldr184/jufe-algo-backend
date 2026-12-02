@@ -47,8 +47,6 @@ func NewHTTPServer(
 	if err != nil {
 		panic(err)
 	}
-	// 0A：把密钥注入 auth 包，供 parsePayload 做 HS256 真验签。
-	authutil.InitJWTSecret(jwtSecret)
 	var opts = []http.ServerOption{
 		http.Middleware(
 			recovery.Recovery(),

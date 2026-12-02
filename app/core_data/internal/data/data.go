@@ -3,8 +3,9 @@ package data
 import (
 	"cwxu-algo/app/common/conf"
 	gorm2 "cwxu-algo/app/common/data/gorm"
+	"cwxu-algo/app/common/data/migrate"
 	redis2 "cwxu-algo/app/common/data/redis"
-	"cwxu-algo/app/core_data/internal/data/model"
+	"cwxu-algo/app/core_data/internal/data/migrations"
 
 	"github.com/go-kratos/kratos/v2/log"
 	"github.com/google/wire"
@@ -33,29 +34,20 @@ type Data struct {
 
 // NewData .
 func NewData(c *conf.Data) (*Data, func(), error) {
-	data := &Data{DB: gorm2.InitGorm(c), RDB: redis2.InitRedis(c)}
-	migrateModels(data.DB)
+	db := gorm2.InitGorm(c)
+	sqlDB, err := db.DB()
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := migrate.RunUp(sqlDB, migrations.FS); err != nil {
+		_ = sqlDB.Close()
+		return nil, nil, err
+	}
+	rdb := redis2.InitRedis(c)
+
 	cleanup := func() {
 		log.Info("closing the data resources")
-		sql, _ := data.DB.DB()
-		sql.Close()
+		_ = sqlDB.Close()
 	}
-	return data, cleanup, nil
-}
-
-// migrateModels 合并
-func migrateModels(db *gorm.DB) {
-	err := db.AutoMigrate(
-		&model.SubmitLog{},
-		&model.Platform{},
-		&model.ContestLog{},
-		&model.Bulletin{},
-		&model.SpiderSyncStatus{},
-		&model.SpiderRefreshJob{},
-		&model.OperationLog{},
-		&model.FeatureSnapshot{},
-	)
-	if err != nil {
-		panic("数据库：数据库自动合并失败")
-	}
+	return &Data{DB: db, RDB: rdb}, cleanup, nil
 }

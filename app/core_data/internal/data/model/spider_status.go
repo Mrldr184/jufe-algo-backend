@@ -26,6 +26,8 @@ type SpiderRefreshJob struct {
 	Source            string     `gorm:"index;comment:来源 manual/cron/bind"`
 	Status            string     `gorm:"index;comment:状态 queued/running/success/failed"`
 	NeedAll           bool       `gorm:"comment:是否全量刷新"`
+	AllowShrink       bool       `gorm:"comment:是否允许缩小数据集"`
+	TargetPlatform    string     `gorm:"comment:目标平台，空表示全部"`
 	CurrentPlatform   string     `gorm:"comment:当前平台"`
 	TotalPlatforms    int32      `gorm:"comment:总平台数"`
 	FinishedPlatforms int32      `gorm:"comment:已完成平台数"`

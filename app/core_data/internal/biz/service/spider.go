@@ -171,13 +171,14 @@ func (uc *SpiderUseCase) fetchAndSave(userId int64, plat model.Platform, needAll
 			return nil
 		}
 		return tx.Clauses(clause.OnConflict{
-			Columns: []clause.Column{{Name: "platform"}, {Name: "submit_id"}},
+			Columns: []clause.Column{{Name: "user_id"}, {Name: "platform"}, {Name: "submit_id"}},
 			DoUpdates: clause.AssignmentColumns([]string{
-				"user_id",
 				"contest",
 				"problem",
+				"problem_key",
 				"lang",
-				"status",
+				"verdict",
+				"raw_status",
 				"time",
 			}),
 		}).
@@ -215,18 +216,111 @@ func (uc *SpiderUseCase) fetchAndSaveContest(userId int64, plat model.Platform, 
 		return nil
 	}
 
+	// 抓取结果可能包含重复场次，先按 OJ 比赛 ID 去重，避免同一批 upsert 命中同一约束两次。
+	items := make([]model.ContestLog, 0, len(tmp))
+	contests := make([]model.Contest, 0, len(tmp))
+	seen := make(map[string]struct{}, len(tmp))
+	for _, item := range tmp {
+		contestID := strings.TrimSpace(item.ContestId)
+		if contestID == "" {
+			continue
+		}
+		if _, exists := seen[contestID]; exists {
+			continue
+		}
+		seen[contestID] = struct{}{}
+		items = append(items, item)
+		contests = append(contests, model.Contest{
+			// 以绑定平台为准，避免上游平台名大小写不一致（如 Codeforces）撞 CHECK 约束。
+			Platform:    plat.Platform,
+			ContestId:   contestID,
+			ContestName: item.ContestName,
+			ContestUrl:  item.ContestUrl,
+			TotalCount:  item.TotalCount,
+			Time:        contestTimePointer(item.Time),
+			EndTime:     contestTimePointer(item.EndTime),
+		})
+	}
+	if len(contests) == 0 {
+		return nil
+	}
+
 	return uc.data.DB.Transaction(func(tx *gorm.DB) error {
+		// 1. 批量 upsert 比赛主体：名称/链接只在新值为空时保留旧值，题数与时间单调补全。
+		if err := tx.Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "platform"}, {Name: "contest_id"}},
+			DoUpdates: clause.Assignments(map[string]interface{}{
+				"contest_name": gorm.Expr("COALESCE(NULLIF(EXCLUDED.contest_name, ''), contests.contest_name)"),
+				"contest_url":  gorm.Expr("CASE WHEN EXCLUDED.contest_url <> '' THEN EXCLUDED.contest_url ELSE contests.contest_url END"),
+				"total_count":  gorm.Expr("GREATEST(contests.total_count, EXCLUDED.total_count)"),
+				"time":         gorm.Expr("COALESCE(EXCLUDED.time, contests.time)"),
+				"end_time":     gorm.Expr("COALESCE(EXCLUDED.end_time, contests.end_time)"),
+				"updated_at":   gorm.Expr("NOW()"),
+			}),
+		}).CreateInBatches(&contests, spiderInsertBatchSize).Error; err != nil {
+			return err
+		}
+
+		// 2. 回查自增主键，建立 OJ 比赛 ID -> contests.id 映射。
+		contestIDs := make([]string, 0, len(contests))
+		for _, item := range contests {
+			contestIDs = append(contestIDs, item.ContestId)
+		}
+		var stored []model.Contest
+		if err := tx.
+			Where("platform = ? AND contest_id IN ?", plat.Platform, contestIDs).
+			Find(&stored).Error; err != nil {
+			return err
+		}
+		refIDByContestID := make(map[string]int64, len(stored))
+		for _, item := range stored {
+			refIDByContestID[item.ContestId] = item.ID
+		}
+
+		// 3. 全量刷新先清空该用户该平台的旧参赛记录，再按本次抓取结果重建。
 		if needAll {
-			if err := tx.Where("user_id = ? AND platform = ?", userId, plat.Platform).Delete(&model.ContestLog{}).Error; err != nil {
+			if err := tx.Exec(
+				`DELETE FROM contest_participations cp USING contests c `+
+					`WHERE cp.contest_ref_id = c.id AND cp.user_id = ? AND c.platform = ?`,
+				userId, plat.Platform,
+			).Error; err != nil {
 				return err
 			}
 		}
+
+		// 4. 按 (contest_ref_id, user_id) upsert 用户参赛成绩。
+		now := time.Now()
+		records := make([]model.ContestParticipation, 0, len(items))
+		for _, item := range items {
+			refID, exists := refIDByContestID[item.ContestId]
+			if !exists {
+				continue
+			}
+			records = append(records, model.ContestParticipation{
+				ContestRefID: refID,
+				UserID:       userId,
+				Rank:         item.Rank,
+				AcCount:      item.AcCount,
+				TotalCount:   item.TotalCount,
+				UpdatedAt:    now,
+			})
+		}
+		if len(records) == 0 {
+			return nil
+		}
 		return tx.Clauses(clause.OnConflict{
-			Columns:   []clause.Column{{Name: "contest_id"}, {Name: "user_id"}},
-			DoNothing: true,
-		}).
-			CreateInBatches(&tmp, spiderInsertBatchSize).Error
+			Columns:   []clause.Column{{Name: "contest_ref_id"}, {Name: "user_id"}},
+			DoUpdates: clause.AssignmentColumns([]string{"rank", "ac_count", "total_count", "updated_at"}),
+		}).CreateInBatches(&records, spiderInsertBatchSize).Error
 	})
+}
+
+// contestTimePointer 把抓取结果里的零值时间转为 NULL，便于 contests 的 COALESCE 合并。
+func contestTimePointer(value time.Time) *time.Time {
+	if value.IsZero() {
+		return nil
+	}
+	return &value
 }
 
 func (uc *SpiderUseCase) loadOnePlatform(userId int64, plat model.Platform, needAll bool, allowShrink bool) (int, int, error) {

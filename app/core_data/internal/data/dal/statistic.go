@@ -35,7 +35,7 @@ func (d *StatisticDal) HeatmapQuery(ctx context.Context, startDate, endDate stri
 		Table("submit_logs").
 		Select("id, time")
 	if isAc {
-		sub = sub.Where("status ILIKE ? OR status ILIKE ? OR status ILIKE ?", "%AC%", "%正确%", "%OK%")
+		sub = sub.Where("verdict = ?", "AC")
 	}
 	if userId != 0 {
 		sub = sub.Where("user_id = ?", userId)
@@ -98,8 +98,8 @@ type TeamMemberPeriodCount struct {
 	WaTotal int64
 }
 
-const acCondition = "(status ILIKE '%AC%' OR status ILIKE '%正确%' OR status ILIKE '%OK%')"
-const acDistinctKey = "user_id::text || '|' || platform || '|' || COALESCE(NULLIF(BTRIM(problem), ''), submit_id)"
+const acCondition = "verdict = 'AC'"
+const acDistinctKey = "user_id::text || '|' || platform || '|' || problem_key"
 
 // GetPeriodCount 获取时间段统计数据
 func (d *StatisticDal) GetPeriodCount(userId int64) (PeriodSubmitCount, PeriodAcCount, error) {
@@ -302,7 +302,7 @@ func (d *StatisticDal) GetTeamPeriodCount(userIds []int64) ([]TeamMemberPeriodCo
 			COUNT(DISTINCT CASE WHEN `+acCondition+` AND time >= ? AND time < ? THEN `+acDistinctKey+` END) AS ac_this_year,
 			COUNT(DISTINCT CASE WHEN `+acCondition+` AND time >= ? AND time < ? THEN `+acDistinctKey+` END) AS ac_last_year,
 			COUNT(DISTINCT CASE WHEN `+acCondition+` THEN `+acDistinctKey+` END) AS ac_total,
-			COUNT(*) FILTER (WHERE status ILIKE '%WA%' OR status ILIKE '%Wrong Answer%' OR status ILIKE '%答案错误%') AS wa_total
+			COUNT(*) FILTER (WHERE verdict = 'WA') AS wa_total
 		`,
 			todayStart, now,
 			thisWeekStart, now,
@@ -416,7 +416,7 @@ func (d *StatisticDal) GetRank(ctx context.Context, userId int64, timeType, scor
 	// 根据scoreType决定统计方式
 	if scoreType == "ac" {
 		// AC排行榜，按 user_id, platform, problem 去重。跨平台同名题不能合并。
-		baseQuery = baseQuery.Where("status ILIKE ? OR status ILIKE ? OR status ILIKE ?", "%AC%", "%正确%", "%OK%")
+		baseQuery = baseQuery.Where("verdict = ?", "AC")
 	}
 
 	// 获取总数
@@ -428,7 +428,7 @@ func (d *StatisticDal) GetRank(ctx context.Context, userId int64, timeType, scor
 		countQuery = countQuery.Where("group_id = ?", groupId)
 	}
 	if scoreType == "ac" {
-		countQuery = countQuery.Where("status ILIKE ? OR status ILIKE ? OR status ILIKE ?", "%AC%", "%正确%", "%OK%")
+		countQuery = countQuery.Where("verdict = ?", "AC")
 	}
 	countQuery = countQuery.Group("user_id")
 	countQuery.Count(&total)
@@ -439,7 +439,7 @@ func (d *StatisticDal) GetRank(ctx context.Context, userId int64, timeType, scor
 	// 执行查询
 	var selectClause string
 	if scoreType == "ac" {
-		selectClause = "COUNT(DISTINCT platform || '|' || COALESCE(NULLIF(BTRIM(problem), ''), submit_id))"
+		selectClause = "COUNT(DISTINCT platform || '|' || problem_key)"
 	} else {
 		selectClause = "COUNT(*)"
 	}
@@ -518,7 +518,7 @@ func (d *StatisticDal) countAcDistinctQuery(userId int64, start, end time.Time) 
 func (d *StatisticDal) countAcDistinctQueryByPlatform(userId int64, platform string, start, end time.Time) int64 {
 	var count int64
 	query := d.db.Table("submit_logs").
-		Where("status ILIKE ? OR status ILIKE ? OR status ILIKE ?", "%AC%", "%正确%", "%OK%").
+		Where("verdict = ?", "AC").
 		Where("time >= ? AND time < ?", start, end)
 	if userId != -1 {
 		query = query.Where("user_id = ?", userId)
@@ -540,7 +540,7 @@ func (d *StatisticDal) countAcDistinctTotal(userId int64) int64 {
 func (d *StatisticDal) countAcDistinctTotalByPlatform(userId int64, platform string) int64 {
 	var count int64
 	query := d.db.Table("submit_logs").
-		Where("status ILIKE ? OR status ILIKE ? OR status ILIKE ?", "%AC%", "%正确%", "%OK%")
+		Where("verdict = ?", "AC")
 	if userId != -1 {
 		query = query.Where("user_id = ?", userId)
 	}

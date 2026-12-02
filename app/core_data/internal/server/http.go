@@ -25,29 +25,30 @@ import (
 )
 
 func NewWhiteListMatcher() selector.MatchFunc {
-	whiteList := map[string]string{
-		"/api.core.v1.submit_log.Submit/GetSubmitLog":        "",
-		"/api.core.v1.contest_log.Contest/GetContestList":    "",
-		"/api.core.v1.contest_log.Contest/GetContestRanking": "",
-		"/api.core.v1.spider.Spider/GetSpider":               "",
-		"/api.core.v1.statistic.Statistic/Heatmap":           "",
-		"/api.core.v1.statistic.Statistic/PeriodCount":       "",
-		"/v1/core/statistic/platform-period":                 "",
-		"/v1/core/statistic/team-period":                     "",
-		"/v1/core/statistic/explanation":                     "",
-		"/v1/core/statistic/platform-detail":                 "",
-		"/v1/core/achievement/global-snapshot":               "",
-		"/api.core.v1.bulletin.Bulletin/Get":                 "",
-		"/api.core.v1.bulletin.Bulletin/List":                "",
-	}
+	// 0B：core_data 不再保留匿名接口，白名单为空，所有路由统一经过 jwt.Server 验签。
+	whiteList := map[string]string{}
 	return func(ctx context.Context, operation string) bool {
-		//log.Info(operation)
-		if _, ok := whiteList[operation]; ok {
-			return false
-		}
-		return true
+		_, ok := whiteList[operation]
+		return !ok
 	}
 }
+
+// 手动路由（未由 proto 生成）的 operation 常量，供 selector / jwt 中间件识别。
+const (
+	operationStatisticPlatformPeriod   = "/v1/core/statistic/platform-period"
+	operationStatisticTeamPeriod       = "/v1/core/statistic/team-period"
+	operationStatisticExplanation      = "/v1/core/statistic/explanation"
+	operationStatisticPlatformDetail   = "/v1/core/statistic/platform-detail"
+	operationAchievementGlobalSnapshot = "/v1/core/achievement/global-snapshot"
+	operationSpiderAudit               = "/v1/core/spider/audit"
+	operationStatisticCacheStatus      = "/v1/core/statistic/cache-status"
+	operationStatisticCacheClear       = "/v1/core/statistic/cache-clear"
+	operationSpiderHealth              = "/v1/core/spider/health"
+	operationSpiderRetry               = "/v1/core/spider/retry"
+	operationSpiderRebuildAll          = "/v1/core/spider/rebuild-all"
+	operationOperationLogs             = "/v1/core/operation-logs"
+	operationSnapshot                  = "/v1/core/snapshot"
+)
 
 // NewHTTPServer new an HTTP server.
 func NewHTTPServer(c *conf.Server, logger log.Logger, submitService *service.SubmitLogService, spiderService *service.SpiderService, statisticService *service.StatisticService, contestLogService *service.ContestLogService, bulletinService *service.BulletinService) *http.Server {
@@ -55,8 +56,6 @@ func NewHTTPServer(c *conf.Server, logger log.Logger, submitService *service.Sub
 	if err != nil {
 		panic(err)
 	}
-	// 0A：把密钥注入 auth 包，供 parsePayload 做 HS256 真验签。
-	authutil.InitJWTSecret(jwtSecret)
 	var opts = []http.ServerOption{
 		http.Middleware(
 			recovery.Recovery(),
@@ -83,289 +82,231 @@ func NewHTTPServer(c *conf.Server, logger log.Logger, submitService *service.Sub
 	statistic2.RegisterStatisticHTTPServer(srv, statisticService)
 	contest_log.RegisterContestHTTPServer(srv, contestLogService)
 	bulletin.RegisterBulletinHTTPServer(srv, bulletinService)
-	srv.HandleFunc("/v1/core/statistic/platform-period", func(w nethttp.ResponseWriter, r *nethttp.Request) {
-		if r.Method != nethttp.MethodGet {
-			w.WriteHeader(nethttp.StatusMethodNotAllowed)
-			return
-		}
-		// 0A：该路由是裸 HandleFunc，不经过 jwt.Server，需显式要求已登录（真验签）。
-		if authutil.GetCurrentUser(r.Context()) == nil {
-			writeHTTPError(w, nethttp.StatusUnauthorized, "请先登录")
-			return
-		}
+	registerStatisticExtraHTTPServer(srv, statisticService)
+	registerSpiderExtraHTTPServer(srv, spiderService)
+	return srv
+}
 
+// registerStatisticExtraHTTPServer 注册统计/成就/操作日志/快照等手动路由。
+// 全部走 ctx.Middleware，经 recovery + jwt 中间件后再进入 service。
+func registerStatisticExtraHTTPServer(s *http.Server, statisticService *service.StatisticService) {
+	r := s.Route("/")
+	r.GET("/v1/core/statistic/platform-period", func(ctx http.Context) error {
+		http.SetOperation(ctx, operationStatisticPlatformPeriod)
 		userId := int64(-1)
-		if raw := r.URL.Query().Get("userId"); raw != "" {
+		if raw := ctx.Query().Get("userId"); raw != "" {
 			parsed, err := strconv.ParseInt(raw, 10, 64)
 			if err != nil {
-				w.WriteHeader(nethttp.StatusBadRequest)
-				_ = json.NewEncoder(w).Encode(map[string]any{"code": 400, "message": "userId参数错误"})
-				return
+				writeHTTPError(ctx.Response(), nethttp.StatusBadRequest, "userId参数错误")
+				return nil
 			}
 			userId = parsed
 		}
-
-		data, err := statisticService.PlatformPeriod(r.Context(), userId)
-		w.Header().Set("Content-Type", "application/json")
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return statisticService.PlatformPeriod(ctx, userId)
+		})
+		out, err := h(ctx, nil)
+		w := ctx.Response()
 		if err != nil {
-			w.WriteHeader(nethttp.StatusInternalServerError)
-			_ = json.NewEncoder(w).Encode(map[string]any{"code": 500, "message": err.Error()})
-			return
+			writeHTTPJSON(w, nil, err)
+			return nil
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "data": data})
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "data": out})
+		return nil
 	})
-	srv.HandleFunc("/v1/core/statistic/team-period", func(w nethttp.ResponseWriter, r *nethttp.Request) {
-		if r.Method != nethttp.MethodGet {
-			w.WriteHeader(nethttp.StatusMethodNotAllowed)
-			return
-		}
-		// 0A：该路由是裸 HandleFunc，不经过 jwt.Server，需显式要求已登录（真验签）。
-		if authutil.GetCurrentUser(r.Context()) == nil {
-			writeHTTPError(w, nethttp.StatusUnauthorized, "请先登录")
-			return
-		}
-		userIds, err := parseIntCSVQuery(r, "userIds")
+	r.GET("/v1/core/statistic/team-period", func(ctx http.Context) error {
+		http.SetOperation(ctx, operationStatisticTeamPeriod)
+		userIds, err := parseIntCSVQuery(ctx.Request(), "userIds")
 		if err != nil || len(userIds) == 0 {
-			writeHTTPError(w, nethttp.StatusBadRequest, "userIds参数错误")
-			return
+			writeHTTPError(ctx.Response(), nethttp.StatusBadRequest, "userIds参数错误")
+			return nil
 		}
 		if len(userIds) > 100 {
-			writeHTTPError(w, nethttp.StatusBadRequest, "团队成员数量过多")
-			return
+			writeHTTPError(ctx.Response(), nethttp.StatusBadRequest, "团队成员数量过多")
+			return nil
 		}
-		res, err := statisticService.TeamPeriod(r.Context(), userIds)
-		writeHTTPJSON(w, res, err)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return statisticService.TeamPeriod(ctx, userIds)
+		})
+		out, err := h(ctx, nil)
+		writeHTTPJSON(ctx.Response(), out, err)
+		return nil
 	})
-	srv.HandleFunc("/v1/core/statistic/explanation", func(w nethttp.ResponseWriter, r *nethttp.Request) {
-		if r.Method != nethttp.MethodGet {
-			w.WriteHeader(nethttp.StatusMethodNotAllowed)
-			return
-		}
-		// 0A：该路由是裸 HandleFunc，不经过 jwt.Server，需显式要求已登录（真验签）。
-		if authutil.GetCurrentUser(r.Context()) == nil {
-			writeHTTPError(w, nethttp.StatusUnauthorized, "请先登录")
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(statisticService.Explanation())
+	r.GET("/v1/core/statistic/explanation", func(ctx http.Context) error {
+		http.SetOperation(ctx, operationStatisticExplanation)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return statisticService.Explanation(), nil
+		})
+		out, err := h(ctx, nil)
+		writeHTTPJSON(ctx.Response(), out, err)
+		return nil
 	})
-	srv.HandleFunc("/v1/core/statistic/platform-detail", func(w nethttp.ResponseWriter, r *nethttp.Request) {
-		if r.Method != nethttp.MethodGet {
-			w.WriteHeader(nethttp.StatusMethodNotAllowed)
-			return
-		}
-		// 0A：该路由是裸 HandleFunc，不经过 jwt.Server，需显式要求已登录（真验签）。
-		if authutil.GetCurrentUser(r.Context()) == nil {
-			writeHTTPError(w, nethttp.StatusUnauthorized, "请先登录")
-			return
-		}
-		userId, err := parseIntQuery(r, "userId", 0)
+	r.GET("/v1/core/statistic/platform-detail", func(ctx http.Context) error {
+		http.SetOperation(ctx, operationStatisticPlatformDetail)
+		userId, err := parseIntQuery(ctx.Request(), "userId", 0)
 		if err != nil {
-			writeHTTPError(w, nethttp.StatusBadRequest, "userId参数错误")
-			return
+			writeHTTPError(ctx.Response(), nethttp.StatusBadRequest, "userId参数错误")
+			return nil
 		}
-		page, err := parseIntQuery(r, "page", 1)
+		page, err := parseIntQuery(ctx.Request(), "page", 1)
 		if err != nil {
-			writeHTTPError(w, nethttp.StatusBadRequest, "page参数错误")
-			return
+			writeHTTPError(ctx.Response(), nethttp.StatusBadRequest, "page参数错误")
+			return nil
 		}
-		pageSize, err := parseIntQuery(r, "pageSize", 30)
+		pageSize, err := parseIntQuery(ctx.Request(), "pageSize", 30)
 		if err != nil {
-			writeHTTPError(w, nethttp.StatusBadRequest, "pageSize参数错误")
-			return
+			writeHTTPError(ctx.Response(), nethttp.StatusBadRequest, "pageSize参数错误")
+			return nil
 		}
-		res, err := statisticService.PlatformDetail(r.Context(), userId, r.URL.Query().Get("platform"), r.URL.Query().Get("mode"), page, pageSize)
-		writeHTTPJSON(w, res, err)
+		platform := ctx.Query().Get("platform")
+		mode := ctx.Query().Get("mode")
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return statisticService.PlatformDetail(ctx, userId, platform, mode, page, pageSize)
+		})
+		out, err := h(ctx, nil)
+		writeHTTPJSON(ctx.Response(), out, err)
+		return nil
 	})
-	srv.HandleFunc("/v1/core/achievement/global-snapshot", func(w nethttp.ResponseWriter, r *nethttp.Request) {
-		if r.Method != nethttp.MethodGet {
-			w.WriteHeader(nethttp.StatusMethodNotAllowed)
-			return
-		}
-		// 0A：该路由是裸 HandleFunc，不经过 jwt.Server，需显式要求已登录（真验签）。
-		if authutil.GetCurrentUser(r.Context()) == nil {
-			writeHTTPError(w, nethttp.StatusUnauthorized, "请先登录")
-			return
-		}
-		res, err := statisticService.GetAchievementGlobalSnapshot(r.Context())
-		writeHTTPJSON(w, res, err)
+	r.GET("/v1/core/achievement/global-snapshot", func(ctx http.Context) error {
+		http.SetOperation(ctx, operationAchievementGlobalSnapshot)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return statisticService.GetAchievementGlobalSnapshot(ctx)
+		})
+		out, err := h(ctx, nil)
+		writeHTTPJSON(ctx.Response(), out, err)
+		return nil
 	})
-	srv.HandleFunc("/v1/core/spider/audit", func(w nethttp.ResponseWriter, r *nethttp.Request) {
-		if r.Method != nethttp.MethodGet {
-			w.WriteHeader(nethttp.StatusMethodNotAllowed)
-			return
-		}
-		// 0A：该路由是裸 HandleFunc，不经过 jwt.Server，需显式要求已登录（真验签）。
-		if authutil.GetCurrentUser(r.Context()) == nil {
-			writeHTTPError(w, nethttp.StatusUnauthorized, "请先登录")
-			return
-		}
-		userId, err := parseIntQuery(r, "userId", 0)
+	r.GET("/v1/core/spider/audit", func(ctx http.Context) error {
+		http.SetOperation(ctx, operationSpiderAudit)
+		userId, err := parseIntQuery(ctx.Request(), "userId", 0)
 		if err != nil {
-			writeHTTPError(w, nethttp.StatusBadRequest, "userId参数错误")
-			return
+			writeHTTPError(ctx.Response(), nethttp.StatusBadRequest, "userId参数错误")
+			return nil
 		}
-		res, err := statisticService.SpiderAudit(r.Context(), userId)
-		writeHTTPJSON(w, res, err)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return statisticService.SpiderAudit(ctx, userId)
+		})
+		out, err := h(ctx, nil)
+		writeHTTPJSON(ctx.Response(), out, err)
+		return nil
 	})
-	srv.HandleFunc("/v1/core/statistic/cache-status", func(w nethttp.ResponseWriter, r *nethttp.Request) {
-		if r.Method != nethttp.MethodGet {
-			w.WriteHeader(nethttp.StatusMethodNotAllowed)
-			return
-		}
-		// 0A：该路由是裸 HandleFunc，不经过 jwt.Server，需显式要求已登录（真验签）。
-		if authutil.GetCurrentUser(r.Context()) == nil {
-			writeHTTPError(w, nethttp.StatusUnauthorized, "请先登录")
-			return
-		}
-		userId, err := parseIntQuery(r, "userId", -1)
+	r.GET("/v1/core/statistic/cache-status", func(ctx http.Context) error {
+		http.SetOperation(ctx, operationStatisticCacheStatus)
+		userId, err := parseIntQuery(ctx.Request(), "userId", -1)
 		if err != nil {
-			writeHTTPError(w, nethttp.StatusBadRequest, "userId参数错误")
-			return
+			writeHTTPError(ctx.Response(), nethttp.StatusBadRequest, "userId参数错误")
+			return nil
 		}
-		res, err := statisticService.CacheStatus(r.Context(), userId)
-		writeHTTPJSON(w, res, err)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return statisticService.CacheStatus(ctx, userId)
+		})
+		out, err := h(ctx, nil)
+		writeHTTPJSON(ctx.Response(), out, err)
+		return nil
 	})
-	srv.HandleFunc("/v1/core/statistic/cache-clear", func(w nethttp.ResponseWriter, r *nethttp.Request) {
-		if r.Method != nethttp.MethodPost {
-			w.WriteHeader(nethttp.StatusMethodNotAllowed)
-			return
-		}
-		// 0A：该路由是裸 HandleFunc，不经过 jwt.Server，需显式要求已登录（真验签）。
-		if authutil.GetCurrentUser(r.Context()) == nil {
-			writeHTTPError(w, nethttp.StatusUnauthorized, "请先登录")
-			return
-		}
+	r.POST("/v1/core/statistic/cache-clear", func(ctx http.Context) error {
+		http.SetOperation(ctx, operationStatisticCacheClear)
 		var req struct {
 			UserID int64 `json:"userId"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&req)
-		res, err := statisticService.ClearCache(r.Context(), req.UserID)
-		writeHTTPJSON(w, res, err)
+		_ = json.NewDecoder(ctx.Request().Body).Decode(&req)
+		h := ctx.Middleware(func(ctx context.Context, in interface{}) (interface{}, error) {
+			return statisticService.ClearCache(ctx, req.UserID)
+		})
+		out, err := h(ctx, nil)
+		writeHTTPJSON(ctx.Response(), out, err)
+		return nil
 	})
-	srv.HandleFunc("/v1/core/spider/health", func(w nethttp.ResponseWriter, r *nethttp.Request) {
-		if r.Method != nethttp.MethodGet {
-			w.WriteHeader(nethttp.StatusMethodNotAllowed)
-			return
+	r.GET("/v1/core/operation-logs", func(ctx http.Context) error {
+		http.SetOperation(ctx, operationOperationLogs)
+		page, err := parseIntQuery(ctx.Request(), "page", 1)
+		if err != nil {
+			writeHTTPError(ctx.Response(), nethttp.StatusBadRequest, "page参数错误")
+			return nil
 		}
-		// 0A：该路由是裸 HandleFunc，不经过 jwt.Server，需显式要求已登录（真验签）。
-		if authutil.GetCurrentUser(r.Context()) == nil {
-			writeHTTPError(w, nethttp.StatusUnauthorized, "请先登录")
-			return
+		pageSize, err := parseIntQuery(ctx.Request(), "pageSize", 30)
+		if err != nil {
+			writeHTTPError(ctx.Response(), nethttp.StatusBadRequest, "pageSize参数错误")
+			return nil
 		}
-		res, err := spiderService.Health(r.Context())
-		writeHTTPJSON(w, res, err)
+		action := ctx.Query().Get("action")
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return statisticService.OperationLogs(ctx, page, pageSize, action)
+		})
+		out, err := h(ctx, nil)
+		writeHTTPJSON(ctx.Response(), out, err)
+		return nil
 	})
-	srv.HandleFunc("/v1/core/spider/retry", func(w nethttp.ResponseWriter, r *nethttp.Request) {
-		if r.Method != nethttp.MethodPost {
-			w.WriteHeader(nethttp.StatusMethodNotAllowed)
-			return
+	r.GET("/v1/core/snapshot", func(ctx http.Context) error {
+		http.SetOperation(ctx, operationSnapshot)
+		userId, err := parseIntQuery(ctx.Request(), "userId", 0)
+		if err != nil {
+			writeHTTPError(ctx.Response(), nethttp.StatusBadRequest, "userId参数错误")
+			return nil
 		}
-		// 0A：该路由是裸 HandleFunc，不经过 jwt.Server，需显式要求已登录（真验签）。
-		if authutil.GetCurrentUser(r.Context()) == nil {
-			writeHTTPError(w, nethttp.StatusUnauthorized, "请先登录")
-			return
+		kind := ctx.Query().Get("kind")
+		sourceHash := ctx.Query().Get("sourceHash")
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return statisticService.GetFeatureSnapshot(ctx, userId, kind, sourceHash)
+		})
+		out, err := h(ctx, nil)
+		writeHTTPJSON(ctx.Response(), out, err)
+		return nil
+	})
+	r.POST("/v1/core/snapshot", func(ctx http.Context) error {
+		http.SetOperation(ctx, operationSnapshot)
+		var in service.SaveFeatureSnapshotRequest
+		if err := json.NewDecoder(ctx.Request().Body).Decode(&in); err != nil {
+			writeHTTPError(ctx.Response(), nethttp.StatusBadRequest, "请求参数错误")
+			return nil
 		}
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return statisticService.SaveFeatureSnapshot(ctx, *req.(*service.SaveFeatureSnapshotRequest))
+		})
+		out, err := h(ctx, &in)
+		writeHTTPJSON(ctx.Response(), out, err)
+		return nil
+	})
+}
+
+// registerSpiderExtraHTTPServer 注册爬虫健康检查/重试/全量重建手动路由。
+func registerSpiderExtraHTTPServer(s *http.Server, spiderService *service.SpiderService) {
+	r := s.Route("/")
+	r.GET("/v1/core/spider/health", func(ctx http.Context) error {
+		http.SetOperation(ctx, operationSpiderHealth)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return spiderService.Health(ctx)
+		})
+		out, err := h(ctx, nil)
+		writeHTTPJSON(ctx.Response(), out, err)
+		return nil
+	})
+	r.POST("/v1/core/spider/retry", func(ctx http.Context) error {
+		http.SetOperation(ctx, operationSpiderRetry)
 		var req struct {
 			JobId int64 `json:"jobId"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			w.WriteHeader(nethttp.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(map[string]any{"code": 400, "message": "请求参数错误"})
-			return
+		if err := json.NewDecoder(ctx.Request().Body).Decode(&req); err != nil {
+			writeHTTPError(ctx.Response(), nethttp.StatusBadRequest, "请求参数错误")
+			return nil
 		}
-		res, err := spiderService.Retry(r.Context(), req.JobId)
-		w.Header().Set("Content-Type", "application/json")
-		if err != nil {
-			statusCode := nethttp.StatusInternalServerError
-			if se := kerrors.FromError(err); se != nil {
-				statusCode = int(se.Code)
-			}
-			w.WriteHeader(statusCode)
-			_ = json.NewEncoder(w).Encode(map[string]any{"code": statusCode, "message": err.Error()})
-			return
-		}
-		_ = json.NewEncoder(w).Encode(res)
+		h := ctx.Middleware(func(ctx context.Context, in interface{}) (interface{}, error) {
+			return spiderService.Retry(ctx, req.JobId)
+		})
+		out, err := h(ctx, nil)
+		writeHTTPJSON(ctx.Response(), out, err)
+		return nil
 	})
-	srv.HandleFunc("/v1/core/spider/rebuild-all", func(w nethttp.ResponseWriter, r *nethttp.Request) {
-		if r.Method != nethttp.MethodPost {
-			w.WriteHeader(nethttp.StatusMethodNotAllowed)
-			return
-		}
-		// 0A：该路由是裸 HandleFunc，不经过 jwt.Server，需显式要求已登录（真验签）。
-		if authutil.GetCurrentUser(r.Context()) == nil {
-			writeHTTPError(w, nethttp.StatusUnauthorized, "请先登录")
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		res, err := spiderService.RebuildAll(r.Context())
-		if err != nil {
-			statusCode := nethttp.StatusInternalServerError
-			if se := kerrors.FromError(err); se != nil {
-				statusCode = int(se.Code)
-			}
-			w.WriteHeader(statusCode)
-			_ = json.NewEncoder(w).Encode(map[string]any{"code": statusCode, "message": err.Error()})
-			return
-		}
-		_ = json.NewEncoder(w).Encode(res)
+	r.POST("/v1/core/spider/rebuild-all", func(ctx http.Context) error {
+		http.SetOperation(ctx, operationSpiderRebuildAll)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return spiderService.RebuildAll(ctx)
+		})
+		out, err := h(ctx, nil)
+		writeHTTPJSON(ctx.Response(), out, err)
+		return nil
 	})
-	srv.HandleFunc("/v1/core/operation-logs", func(w nethttp.ResponseWriter, r *nethttp.Request) {
-		if r.Method != nethttp.MethodGet {
-			w.WriteHeader(nethttp.StatusMethodNotAllowed)
-			return
-		}
-		// 0A：该路由是裸 HandleFunc，不经过 jwt.Server，需显式要求已登录（真验签）。
-		if authutil.GetCurrentUser(r.Context()) == nil {
-			writeHTTPError(w, nethttp.StatusUnauthorized, "请先登录")
-			return
-		}
-		page, err := parseIntQuery(r, "page", 1)
-		if err != nil {
-			writeHTTPError(w, nethttp.StatusBadRequest, "page参数错误")
-			return
-		}
-		pageSize, err := parseIntQuery(r, "pageSize", 30)
-		if err != nil {
-			writeHTTPError(w, nethttp.StatusBadRequest, "pageSize参数错误")
-			return
-		}
-		res, err := statisticService.OperationLogs(r.Context(), page, pageSize, r.URL.Query().Get("action"))
-		writeHTTPJSON(w, res, err)
-	})
-	srv.HandleFunc("/v1/core/snapshot", func(w nethttp.ResponseWriter, r *nethttp.Request) {
-		// 0A：该路由是裸 HandleFunc，不经过 jwt.Server，需显式要求已登录（真验签）。
-		if authutil.GetCurrentUser(r.Context()) == nil {
-			writeHTTPError(w, nethttp.StatusUnauthorized, "请先登录")
-			return
-		}
-		switch r.Method {
-		case nethttp.MethodGet:
-			userId, err := parseIntQuery(r, "userId", 0)
-			if err != nil {
-				writeHTTPError(w, nethttp.StatusBadRequest, "userId参数错误")
-				return
-			}
-			res, err := statisticService.GetFeatureSnapshot(
-				r.Context(),
-				userId,
-				r.URL.Query().Get("kind"),
-				r.URL.Query().Get("sourceHash"),
-			)
-			writeHTTPJSON(w, res, err)
-		case nethttp.MethodPost:
-			var req service.SaveFeatureSnapshotRequest
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				writeHTTPError(w, nethttp.StatusBadRequest, "请求参数错误")
-				return
-			}
-			res, err := statisticService.SaveFeatureSnapshot(r.Context(), req)
-			writeHTTPJSON(w, res, err)
-		default:
-			w.WriteHeader(nethttp.StatusMethodNotAllowed)
-		}
-	})
-	return srv
 }
 
 func parseIntQuery(r *nethttp.Request, key string, fallback int64) (int64, error) {

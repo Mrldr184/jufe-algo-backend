@@ -40,7 +40,7 @@ func (s SubmitLogService) GetSubmitLog(ctx context.Context, req *submit_log.GetS
 			Contest:  v.Contest,
 			Problem:  v.Problem,
 			Lang:     v.Lang,
-			Status:   v.Status,
+			Status:   v.Verdict,
 			Time:     v.Time.Unix(),
 		})
 	}

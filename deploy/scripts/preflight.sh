@@ -97,6 +97,21 @@ check_port_hint() {
   fi
 }
 
+# app 服务只应监听本机：render-configs 渲染时会强制收口到 127.0.0.1。
+# 这里只提示 .env 与预期不一致，不 fail，避免误伤仍在正常工作的旧 .env。
+check_loopback_addr() {
+  local label="$1"
+  local addr="$2"
+  if [[ -z "${addr}" ]]; then
+    return
+  fi
+  local host="${addr%:*}"
+  if [[ "${host}" == "127.0.0.1" ]]; then
+    return
+  fi
+  warn "${label} (${addr}) 未绑定 127.0.0.1；render-configs 将强制收口为 127.0.0.1"
+}
+
 echo "Running WUST Algo backend preflight..."
 echo "Repository: ${repo_dir}"
 echo "Deploy dir: ${deploy_dir}"
@@ -223,6 +238,19 @@ for item in \
   "agent-grpc:${AGENT_GRPC_ADDR:-}" \
   "gateway:${GATEWAY_ADDR:-}"; do
   check_port_hint "${item%%:*}" "${item#*:}"
+done
+
+app_addr_items=(
+  "user-http:${USER_HTTP_ADDR:-}"
+  "user-grpc:${USER_GRPC_ADDR:-}"
+  "core-http:${CORE_HTTP_ADDR:-}"
+  "core-grpc:${CORE_GRPC_ADDR:-}"
+  "agent-http:${AGENT_HTTP_ADDR:-}"
+  "agent-grpc:${AGENT_GRPC_ADDR:-}"
+)
+
+for item in "${app_addr_items[@]}"; do
+  check_loopback_addr "${item%%:*}" "${item#*:}"
 done
 
 echo "Preflight finished with ${errors} error(s), ${warnings} warning(s)."

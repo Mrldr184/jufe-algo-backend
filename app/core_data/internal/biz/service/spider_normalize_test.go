@@ -6,12 +6,70 @@ import (
 	"time"
 )
 
+func TestNormalizeVerdict(t *testing.T) {
+	cases := map[string]string{
+		"OK":                    "AC",
+		"AC":                    "AC",
+		"Accepted":              "AC",
+		"100":                   "AC",
+		"100 ✓":                 "AC",
+		"答案正确":                  "AC",
+		"WA":                    "WA",
+		"Wrong Answer":          "WA",
+		"WRONG_ANSWER":          "WA",
+		"部分正确":                  "WA",
+		"PARTIAL":               "WA",
+		"运行超时":                  "TLE",
+		"Time Limit Exceeded":   "TLE",
+		"TIME_LIMIT_EXCEEDED":   "TLE",
+		"内存超限":                  "MLE",
+		"Memory Limit Exceeded": "MLE",
+		"MEMORY_LIMIT_EXCEEDED": "MLE",
+		"运行错误":                  "RE",
+		"Runtime Error":         "RE",
+		"RUNTIME_ERROR":         "RE",
+		"编译错误":                  "CE",
+		"Compilation error":     "CE",
+		"COMPILATION_ERROR":     "CE",
+		"输出超限":                  "OLE",
+		"OUTPUT_LIMIT_EXCEEDED": "OLE",
+		"格式错误":                  "PE",
+		"Presentation Error":    "PE",
+		"Judging":               "UNKNOWN",
+		"判题中":                   "UNKNOWN",
+		"":                      "UNKNOWN",
+	}
+	for input, want := range cases {
+		if got := NormalizeVerdict(input); got != want {
+			t.Fatalf("NormalizeVerdict(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
+
+func TestBuildProblemKey(t *testing.T) {
+	cases := []struct {
+		problem  string
+		submitID string
+		want     string
+	}{
+		{problem: " A+B ", submitID: "s1", want: "A+B"},
+		{problem: "   ", submitID: " s1 ", want: "s1"},
+		{problem: "", submitID: "s2", want: "s2"},
+	}
+	for _, tt := range cases {
+		if got := BuildProblemKey(tt.problem, tt.submitID); got != tt.want {
+			t.Fatalf("BuildProblemKey(%q,%q) = %q, want %q", tt.problem, tt.submitID, got, tt.want)
+		}
+	}
+}
+
 func TestNormalizeFetchedSubmitLogs(t *testing.T) {
 	logs := []model.SubmitLog{
-		{UserID: 9, Platform: "Wrong", SubmitID: " 1 ", Problem: " A ", Status: " AC ", Time: time.Unix(100, 0)},
-		{UserID: 9, Platform: "Wrong", SubmitID: "1", Problem: "A2", Status: "WA", Time: time.Unix(101, 0)},
+		{UserID: 9, Platform: "Wrong", SubmitID: " 1 ", Problem: " A ", RawStatus: " AC ", Time: time.Unix(100, 0)},
+		{UserID: 9, Platform: "Wrong", SubmitID: "1", Problem: "A2", RawStatus: "OK", Time: time.Unix(101, 0)},
 		{SubmitID: "", Time: time.Unix(102, 0)},
 		{SubmitID: "2"},
+		{SubmitID: "3", Problem: " ", Time: time.Unix(103, 0)},
 	}
 
 	normalized, skipped, err := normalizeFetchedSubmitLogs(7, "CodeForces", logs)
@@ -21,15 +79,19 @@ func TestNormalizeFetchedSubmitLogs(t *testing.T) {
 	if skipped != 3 {
 		t.Fatalf("skipped = %d, want 3", skipped)
 	}
-	if len(normalized) != 1 {
-		t.Fatalf("len(normalized) = %d, want 1", len(normalized))
+	if len(normalized) != 2 {
+		t.Fatalf("len(normalized) = %d, want 2", len(normalized))
 	}
 	item := normalized[0]
 	if item.UserID != 7 || item.Platform != "CodeForces" || item.SubmitID != "1" {
 		t.Fatalf("normalized identity = (%d,%s,%s)", item.UserID, item.Platform, item.SubmitID)
 	}
-	if item.Problem != "A2" || item.Status != "WA" {
-		t.Fatalf("duplicate should keep latest row, got problem=%q status=%q", item.Problem, item.Status)
+	if item.Problem != "A2" || item.RawStatus != "OK" || item.Verdict != "AC" || item.ProblemKey != "A2" {
+		t.Fatalf("duplicate should keep latest row, got problem=%q raw=%q verdict=%q key=%q", item.Problem, item.RawStatus, item.Verdict, item.ProblemKey)
+	}
+	fallback := normalized[1]
+	if fallback.ProblemKey != "3" {
+		t.Fatalf("empty problem should fall back to submit id, got %q", fallback.ProblemKey)
 	}
 }
 
