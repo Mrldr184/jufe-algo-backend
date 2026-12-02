@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 文档防回潮门禁（docs/07 第六节验收清单；第 4 批 OPS-10）。
 #
-# 扫描面向人的对外文档（README.md 与 deploy/*.md，排除 CHANGELOG.md）：
+# 扫描面向人的对外文档（README.md、AGENTS.md、DEPLOYMENT.md 与 deploy/*.md，排除 CHANGELOG.md）：
 #   1) 命中已下线组件/敏感词即失败（禁词表与 docs/07 第四节一致）；
 #   2) 围栏代码块必须带语言标记（便于复制与高亮）；
 #   3) Markdown 相对链接目标必须真实存在（外链与页内锚点跳过）。
@@ -12,12 +12,12 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "${repo_root}"
 
 # 禁止回潮的已下线组件/敏感词。
-banned_pattern='juxfe2026|AutoMigrate|RabbitMQ|Consul|wust-gateway|18080|Bearer JWT|localStorage|8088'
+banned_pattern='juxfe2026|AutoMigrate|RabbitMQ|Consul|wust-gateway|18080|Bearer[[:space:]]|localStorage|8088'
 
 targets=()
-if [[ -f README.md ]]; then
-  targets+=("README.md")
-fi
+for doc in README.md AGENTS.md DEPLOYMENT.md; do
+  [[ -f "${doc}" ]] && targets+=("${doc}")
+done
 while IFS= read -r doc; do
   [[ "$(basename "${doc}")" == "CHANGELOG.md" ]] && continue
   targets+=("${doc}")
