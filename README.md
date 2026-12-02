@@ -4,70 +4,66 @@
 [![Go 1.26](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
 
-> **校队算法训练数据平台（JUXFE Algo / 枫零社）后端服务**：定时聚合 CodeForces / AtCoder / NowCoder / LuoGu / QOJ 的公开提交与比赛数据，
-> 提供统计排行、热力图、团队协作、站内私信与运维审计能力。
+> **校队算法训练数据平台（JUXFE Algo / 枫零社）后端**：定时去 CodeForces、AtCoder、NowCoder、LuoGu、QOJ 把同学们的公开提交和比赛记录抓回来，给网页提供刷题统计、排行榜、热力图、团队、私信和后台管理接口。
 >
-> 前端仓库：[juxfe-algo-frontend](https://github.com/Mrldr184/juxfe-algo-frontend) ｜ 版本变更：[CHANGELOG.md](./CHANGELOG.md)
+> 前端仓库：[juxfe-algo-frontend](https://github.com/Mrldr184/juxfe-algo-frontend) ｜ 版本记录：[CHANGELOG.md](./CHANGELOG.md)
 
-## 核心特性
+## 这个后端能做什么
 
-- **单进程模块化单体**：唯一二进制 `juxfe-algo` 同时承载 `user` / `core_data` /（可选）`agent` 模块，模块间用显式契约通信，不再有内部 RPC 与网关。
-- **单库 PostgreSQL + 版本化迁移**：业务数据统一落单库 `algo`，由 `pressly/goose/v3` 在启动时执行内嵌 SQL 迁移（带咨询锁，多实例安全）。
-- **服务端会话**：登录态为 HttpOnly Cookie `juxfe_sid`（`alexedwards/scs` + Redis），30 天绝对有效期 / 7 天滑动有效期，登录换 token 防会话固定，支持秒级吊销。
-- **5 平台 OJ 异步抓取**：`hibiken/asynq`（Redis 队列）承载抓取任务，指数退避重试 + 死信归档；统一 30s 超时、verdict 归一化、提交去重与幂等写入。
-- **精确去重过题物化表**：`user_solved_problems` 与提交事实表同事务维护，排行榜/明细页按用户 + 平台 + 题去重，AC 口径可追溯。
-- **统计与可视化数据**：周期统计（单条 FILTER SQL）、热力图（Asia/Shanghai 自然日）、批量排行榜、成就与训练周报快照。
-- **团队 / 私信 / 公告 / 运维审计**：团队生命周期与权限、站内私信与群发、公告富文本清洗、操作日志与抓取审计。
-- **可回滚的一键发布**：`deploy-release.sh` 自动备份并用真实 401 探针检查，失败自动回滚；数据库备份按单库压缩归档。
+- **一个程序跑全站**：打包出来只有 1 个二进制 `juxfe-algo`，内部按目录拆成 `user`（账号/团队/私信）、`core_data`（爬虫/统计/比赛/公告）和可选的 `agent`（AI 总结），跨模块通过接口直调，省内存也好维护。
+- **一个数据库 + 自动升级表结构**：所有数据都存在 PostgreSQL 单库 `algo` 里，由 `pressly/goose/v3` 在启动时按版本号自动建表升级（带数据库锁，不怕多实例撞车）。
+- **更稳的登录方式**：用 HttpOnly Cookie（`juxfe_sid`）+ Redis 会话（`alexedwards/scs`），最长 30 天、连续 7 天不活跃自动失效；前端摸不到凭证，改密码或降级后旧登录态立刻失效。
+- **5 大 OJ 后台排队抓取**：用 Redis 队列（`hibiken/asynq`）异步抓数据，网络抖动自动退避重试，彻底失败进归档记录；统一 30 秒超时，并把各平台五花八门的判题状态统一成 `AC`/`WA` 等标准词。
+- **算题数又快又准**：提交记录和去重过题表 `user_solved_problems` 在同一事务里更新，同一道题 AC 十次只算 1 题；周期统计走单条 SQL 覆盖索引，排行榜支持一次请求算完。
+- **完整的校队协作和后台**：团队管理、站内私信、公告富文本防 XSS 清洗、后台操作审计日志与抓取状态排查。
+- **发布自带安全网**：`deploy-release.sh` 上线前先备份，发完用真实接口探活，出问题自动退回上一版。
 
-## 架构概览
+## 整体长什么样
 
 ```mermaid
 flowchart LR
-    U["浏览器 / 移动端"] -->|HTTPS 443| N["Nginx<br/>静态站点 + /api/* 反代 + 限流"]
-    N -->|"/api/* → /v1/*"| A["juxfe-algo 单体进程<br/>127.0.0.1:8000<br/>user · core_data · agent（可选）"]
+    U["浏览器 / 手机"] -->|HTTPS 443| N["Nginx<br/>静态网页 + /api/* 反代 + 限流"]
+    N -->|"/api/* → /v1/*"| A["juxfe-algo 单进程<br/>127.0.0.1:8000<br/>user · core_data · agent（可选）"]
     A -->|GORM| P[("PostgreSQL 16<br/>单库 algo")]
-    A -->|"缓存 / Session / 队列"| R[("Redis 7<br/>noeviction")]
-    A -->|"异步抓取（asynq）"| OJ["CodeForces · AtCoder · NowCoder · LuoGu · QOJ"]
+    A -->|"缓存 / 登录会话 / 抓取队列"| R[("Redis 7<br/>noeviction")]
+    A -->|"排队抓取（asynq）"| OJ["CodeForces · AtCoder · NowCoder · LuoGu · QOJ"]
 ```
 
-生产终态：**Nginx + 1 个 Go 单体进程 + 2 个容器（PostgreSQL、Redis）**；除 Nginx 的 443/80 外，其余组件只监听 `127.0.0.1`。
+线上只需要 **Nginx + 1 个 Go 程序 + 2 个容器（PostgreSQL 和 Redis）**。除了 Nginx 的 443/80，其余所有组件只监听本机 `127.0.0.1`。
 
-| 目录 | 职责 |
+| 目录 | 负责什么 |
 | --- | --- |
-| `cmd/server/` | 唯一入口：装配 DB/Redis、执行迁移、构造模块、注册 HTTP 中间件与后台 Worker |
-| `app/user/` | 注册登录（会话）、资料、角色权限、团队、私信 |
-| `app/core_data/` | OJ 绑定与抓取、提交/比赛数据、统计与缓存、公告、功能快照 |
-| `app/agent/` | 可选 AI 训练总结（`ENABLE_AGENT=1` 时挂载） |
-| `app/common/` | 配置、数据库/Redis、迁移、asynq 事件、鉴权与会话、跨模块契约 |
-| `api/` | Protobuf 定义的 HTTP 契约（`openapi.yaml` 覆盖全部注册路由：proto 生成 + 手写扩展） |
-| `migrations/` | goose/v3 版本化 SQL 迁移（内嵌进二进制） |
-| `deploy/` | 部署脚本、配置模板、systemd 单元、容器编排 |
+| `cmd/server/` | 唯一启动入口：连数据库和 Redis、跑表迁移、组装各模块、起 HTTP 服务和后台任务 |
+| `app/user/` | 注册登录、个人资料、角色权限、团队、站内私信 |
+| `app/core_data/` | OJ 账号绑定与爬虫、提交/比赛记录、统计和缓存、公告、周报/成就快照 |
+| `app/agent/` | 可选的 AI 训练总结模块（`ENABLE_AGENT=1` 才启用，默认关闭） |
+| `app/common/` | 公共配置、数据库/Redis 初始化、迁移、队列、登录鉴权、模块间接口契约 |
+| `api/` | Protobuf 接口定义（[openapi.yaml](./openapi.yaml) 覆盖全部注册接口） |
+| `migrations/` | 数据库 SQL 迁移文件（直接编译进二进制） |
+| `deploy/` | 部署脚本、配置模板、systemd 服务模板、Docker 容器编排 |
 
-## 环境要求
+## 运行前需要装什么
 
-- Go **1.26+**（CI 使用 1.26.11）
-- Docker 与 Docker Compose（本地 PostgreSQL 16 / Redis 7；生产同一套编排）
-- Ubuntu 22.04+（生产部署）
-- Node.js 22+（仅构建前端时需要，前端仓库自带脚本）
-- `envsubst`（`gettext-base`）、`psql`/`pg_dump`、`nginx`、`sudo`、`systemctl`（生产发布脚本依赖）
+- Go **1.26+**（CI 用的是 1.26.11）
+- Docker 和 Docker Compose（用来跑 PostgreSQL 16 和 Redis 7）
+- 生产服务器用 Ubuntu 22.04+，需装 `envsubst`（`gettext-base`）、`psql`/`pg_dump`、`nginx`、`sudo`、`systemctl`（构建前端需要 Node.js 22+）
 
-## 快速开始
+## 快速跑起来
 
-### 本地开发（PostgreSQL + Redis + 单进程）
+### 本地开发
 
 ```bash
-# 1) 启动本地 PostgreSQL 16 + Redis 7（均只监听 127.0.0.1）
+# 1) 启动本地 PostgreSQL 16 和 Redis 7（只绑本机 127.0.0.1）
 cd deploy
 cp .env.example .env
-# 按需修改 POSTGRES_PASSWORD / REDIS_PASSWORD / REGISTER_INVITE_CODE 等字段
+# 打开 .env 把里面的密码和邀请码改成自己的
 set -a && source .env && set +a
 docker compose --env-file .env -f docker-compose.infra.yml up -d
 
-# 创建单库 algo（容器初始化只建 postgres 维护库；生产由 deploy-backend.sh 自动创建）
+# 建出单库 algo（线上部署脚本会自动建，本地手动建一次就行）
 docker exec -i wust-algo-postgres psql -U "$POSTGRES_USER" -d postgres -c 'CREATE DATABASE algo;'
 
-# 2) 写一份本地运行配置（字段与 deploy/config/server.config.yaml.tpl 一致）
+# 2) 准备一份本地配置文件
 mkdir -p ../.local/conf/server
 cat > ../.local/conf/server/config.yaml <<'YAML'
 server:
@@ -95,129 +91,109 @@ smtp:
   from: ""
 YAML
 
-# 3) 启动单进程（首次启动自动执行 goose 迁移；本地 HTTP 联调要关闭 Secure Cookie）
+# 3) 启动后端（首次启动会自动建表；本地走 HTTP 调试要关掉 Secure Cookie）
 cd ..
 SESSION_COOKIE_SECURE=false go run ./cmd/server -conf .local/conf/server
 ```
 
-验证：未登录访问受保护接口应返回 `401`。
+试一下通没通——没登录调这个接口，返回 `401` 就对了：
 
 ```bash
 curl -i http://127.0.0.1:8000/v1/user/auth/me
 ```
 
-前端联调：在前端仓库执行 `npm run dev`，Vite 会把 `/api/*` 代理到 `http://127.0.0.1:8000`。
+前端那边跑 `npm run dev` 后，Vite 会自动把 `/api/*` 转到这里的 `127.0.0.1:8000`。
 
-### 常用命令
+### 常用开发命令
 
-| 命令 | 说明 |
+| 命令 | 干嘛的 |
 | --- | --- |
-| `make build` | 编译单二进制到 `bin/juxfe-algo` |
-| `make test` / `go test ./...` | 全量单测（集成测试默认跳过） |
-| `make vet` / `go vet ./...` | 静态检查 |
-| `make ci` | 本地执行 test + vet + build |
+| `make build` | 编译单个程序到 `bin/juxfe-algo` |
+| `make test` / `go test ./...` | 跑单元测试（含模块边界检查） |
+| `make vet` / `go vet ./...` | 静态代码检查 |
+| `make ci` | 本地一口气跑完 test + vet + build |
 
-### 生产部署与日常发布
+### 服务器首次部署和日常发版
 
 ```bash
-# 首次部署：只改 deploy/.env，其余步骤由仓库脚本完成
+# 首次部署：填好 deploy/.env 后交给脚本
 cd /opt/wust-algo/tracker
 cp deploy/.env.example deploy/.env
 nano deploy/.env                    # 必填：POSTGRES_PASSWORD / REDIS_PASSWORD / JWT_SECRET / REGISTER_INVITE_CODE
 bash deploy/scripts/preflight.sh
 bash deploy/scripts/deploy-backend.sh
 
-# 日常发布（后端 + 前端）：自动备份，失败自动回滚
+# 日常更新（前后端一起发，失败自动回滚）
 git pull
 bash deploy/scripts/preflight.sh
 bash deploy/scripts/deploy-release.sh
 ```
 
-完整步骤（创建用户、安装 Go/Node、前端与 HTTPS、备份恢复、巡检命令）见 [deploy/QUICKSTART.md](./deploy/QUICKSTART.md)。
+完整一步步部署、HTTPS 巡检、备份恢复和排障命令，看 [deploy/QUICKSTART.md](./deploy/QUICKSTART.md)。
 
-## 核心环境变量
+## 重要环境变量（`deploy/.env`）
 
-配置文件 `deploy/.env` 由 `deploy/.env.example` 复制而来，**严禁提交到 Git**。
+从 `deploy/.env.example` 复制一份改，**绝对不要把 `deploy/.env` 提交到 Git**。
 
-| 变量 | 必填 | 默认 | 说明 |
+| 变量名 | 必填 | 默认值 | 人话说明 |
 | --- | --- | --- | --- |
-| `APP_ROOT` | 是 | `/opt/wust-algo` | 生产部署根目录 |
-| `APP_USER` | 是 | `acm_tracker` | systemd 运行用户 |
-| `POSTGRES_HOST` / `POSTGRES_PORT` | 是 | `127.0.0.1` / `5432` | 数据库连接 |
-| `POSTGRES_USER` / `POSTGRES_PASSWORD` | 是 | - | 数据库账号与强密码 |
-| `POSTGRES_DB` | 是 | `algo` | 单库名，旧 .env 缺失时脚本回退为 `algo` |
-| `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` | 是 | `127.0.0.1` / `6379` / - | 缓存、会话与队列共用 |
-| `SERVER_HTTP_ADDR` | 是 | `127.0.0.1:8000` | 单体监听地址，渲染时强制收口 `127.0.0.1` |
-| `JWT_SECRET` | 是 | - | ≥32 字符随机串（preflight 强制校验；当前鉴权走 Cookie 会话，该值作为配置保留位） |
-| `SESSION_COOKIE_SECURE` | 建议 | `true` | 生产 HTTPS 必须 `true`；本地 HTTP 联调显式 `false` |
-| `REGISTER_INVITE_CODE` | 是 | - | 注册邀请码，不再有硬编码默认值 |
-| `ENABLE_AGENT` | 否 | `0` | `1` 时挂载 AI 总结模块 |
-| `AI_BASE_URL` / `AI_MODEL` / `AI_API_KEY` | 否 | - | OpenAI-compatible 模型配置（`ENABLE_AGENT=1` 时必需） |
-| `SMTP_*` | 否 | - | 邮件通知；缺失只影响邮件，不影响站内功能 |
-| `DB_BACKUP_DIR` / `DB_BACKUP_KEEP_RECENT` / `DB_BACKUP_RETENTION_DAYS` | 否 | 见 `.env.example` | 备份目录与保留策略（最近 5 份 / 7 天） |
-| `OSS_BUCKET` / `OSS_PREFIX` / `OSS_ENDPOINT` | 否 | - | 可选：数据库备份上传同地域对象存储 |
+| `APP_ROOT` / `APP_USER` | 是 | `/opt/wust-algo` / `acm_tracker` | 服务器部署目录和运行账号 |
+| `POSTGRES_HOST` / `POSTGRES_PORT` | 是 | `127.0.0.1` / `5432` | 数据库地址 |
+| `POSTGRES_USER` / `POSTGRES_PASSWORD` | 是 | - | 数据库用户名和强密码 |
+| `POSTGRES_DB` | 是 | `algo` | 数据库名 |
+| `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` | 是 | `127.0.0.1` / `6379` / - | 缓存、登录会话和抓取队列共用这一个 Redis |
+| `SERVER_HTTP_ADDR` | 是 | `127.0.0.1:8000` | 后端监听地址（脚本强制锁在 `127.0.0.1`） |
+| `JWT_SECRET` | 是 | - | 至少 32 位随机字符（配置保留字段，自检会校验长度） |
+| `SESSION_COOKIE_SECURE` | 建议 | `true` | 线上 HTTPS 必须 `true`；只有本地 HTTP 调试才写 `false` |
+| `REGISTER_INVITE_CODE` | 是 | - | 校队注册邀请码，代码里不再写死默认值 |
+| `ENABLE_AGENT` | 否 | `0` | 改成 `1` 才会开启 AI 训练总结模块 |
+| `AI_BASE_URL` / `AI_MODEL` / `AI_API_KEY` | 否 | - | 兼容 OpenAI 格式的模型配置（开 AI 模块时必填） |
+| `SMTP_*` | 否 | - | 发邮件配置；不配只是发不了邮件，不影响网站使用 |
+| `DB_BACKUP_*` | 否 | 见 `.env.example` | 数据库备份目录和保留策略（默认留最近 5 份且 7 天内） |
+| `OSS_BUCKET` / `OSS_PREFIX` / `OSS_ENDPOINT` | 否 | - | 可选：配了会把数据库备份顺手传到同地域阿里云 OSS |
 
-> 安全提示：`deploy/.env` 含数据库/Redis 密码与注册邀请码，只保存在服务器；仓库内只保留 `.env.example`。
+## 其他文档去哪看
 
-## 目录结构
-
-```text
-.
-├── cmd/server/        # 唯一入口（模块化单体装配）
-├── api/               # Protobuf 定义的 HTTP 契约
-├── app/
-│   ├── common/        # 配置、DB/Redis、迁移、事件、鉴权、跨模块契约
-│   ├── user/          # 认证/会话、资料、角色、团队、私信
-│   ├── core_data/     # OJ 抓取、提交、统计、比赛、公告
-│   └── agent/         # 可选 AI 总结
-├── migrations/        # goose/v3 版本化 SQL
-└── deploy/            # 部署脚本、配置模板、systemd、容器编排
-```
-
-## 相关文档
-
-- API 契约：[openapi.yaml](./openapi.yaml)（覆盖全部注册路由，Cookie Session 鉴权 `juxfe_sid`）
-- 完整部署与运维指南：[deploy/QUICKSTART.md](./deploy/QUICKSTART.md)
-- 协作者与 AI 开发规范：[AGENTS.md](./AGENTS.md)
-- 变更日志：[CHANGELOG.md](./CHANGELOG.md)
+- 全部接口清单：[openapi.yaml](./openapi.yaml)
+- 完整部署与运维手册：[deploy/QUICKSTART.md](./deploy/QUICKSTART.md)（精简速览：[DEPLOYMENT.md](./DEPLOYMENT.md)）
+- 给开发者和 AI 看的规矩：[AGENTS.md](./AGENTS.md)
+- 历史版本变更：[CHANGELOG.md](./CHANGELOG.md)
 
 ## 开源协议与致谢
 
-本项目以 **MIT License** 开源（见 [LICENSE](./LICENSE)，原始版权行 `Copyright (c) 2020 go-kratos` 完整保留）。
+本项目采用 **MIT License** 开源（详见 [LICENSE](./LICENSE)，完整保留原始版权行 `Copyright (c) 2020 go-kratos`）。
 
-### 上游溯源
+### 上游来源
 
-- 后端基于 [WUSTACM/WUST-Algo-tracker](https://github.com/WUSTACM/WUST-Algo-tracker) 二次开发，上游源自 **CWXU-Algo** 开源项目。
-- 前端基于 [WUSTACM/WUST-Algo-Frontend](https://github.com/WUSTACM/WUST-Algo-Frontend) 二次开发。
+- 后端改自 [WUSTACM/WUST-Algo-tracker](https://github.com/WUSTACM/WUST-Algo-tracker)（源自开源项目 **CWXU-Algo**）。
+- 前端改自 [WUSTACM/WUST-Algo-Frontend](https://github.com/WUSTACM/WUST-Algo-Frontend)。
 
-### 第三方依赖与许可证（SPDX，与 `go.mod` 同步）
+### 用到的主要开源组件（与 `go.mod` 一致）
 
-| 项目 / 组件 | 用途 | 许可证（SPDX） |
+| 项目 / 组件 | 拿来干嘛的 | 许可证（SPDX） |
 | --- | --- | --- |
-| [WUSTACM/WUST-Algo-tracker](https://github.com/WUSTACM/WUST-Algo-tracker)（源自 CWXU-Algo） | 上游基础工程与业务原型 | MIT（见 `LICENSE`） |
-| [go-kratos/kratos](https://github.com/go-kratos/kratos) | Go Web / 服务框架（HTTP 传输与中间件） | `MIT` |
-| [pressly/goose](https://github.com/pressly/goose)（v3） | PostgreSQL 版本化 SQL 迁移与咨询锁 | `MIT` |
-| [alexedwards/scs](https://github.com/alexedwards/scs)（v2 + `goredisstore`） | 服务端 HttpOnly Cookie Session（Redis 存储） | `MIT` |
-| [hibiken/asynq](https://github.com/hibiken/asynq) | 基于 Redis 的异步任务队列、重试与死信归档 | `MIT` |
-| [go-gorm/gorm](https://github.com/go-gorm/gorm) | PostgreSQL 数据访问层 | `MIT` |
-| [redis/go-redis](https://github.com/redis/go-redis)（v9） | Redis 客户端（缓存 / Session / 队列底层） | `BSD-2-Clause` |
-| [microcosm-cc/bluemonday](https://github.com/microcosm-cc/bluemonday) | 公告富文本 HTML 白名单清洗（服务端 XSS 防护） | `BSD-3-Clause` |
-| [PuerkitoBio/goquery](https://github.com/PuerkitoBio/goquery) | OJ 网页 DOM 解析 | `BSD-3-Clause` |
-| [robfig/cron](https://github.com/robfig/cron) | 定时抓取调度 | `MIT` |
+| [WUSTACM/WUST-Algo-tracker](https://github.com/WUSTACM/WUST-Algo-tracker)（源自 CWXU-Algo） | 上游基础代码与业务原型 | MIT（见 `LICENSE`） |
+| [go-kratos/kratos](https://github.com/go-kratos/kratos) | Go Web 框架与中间件 | `MIT` |
+| [pressly/goose](https://github.com/pressly/goose)（v3） | PostgreSQL SQL 迁移与数据库锁 | `MIT` |
+| [alexedwards/scs](https://github.com/alexedwards/scs)（v2 + `goredisstore`） | HttpOnly Cookie 登录会话（存 Redis） | `MIT` |
+| [hibiken/asynq](https://github.com/hibiken/asynq) | 基于 Redis 的抓取任务队列、重试与死信归档 | `MIT` |
+| [go-gorm/gorm](https://github.com/go-gorm/gorm) | PostgreSQL 数据库访问层 | `MIT` |
 | [gorm.io/driver/postgres](https://github.com/go-gorm/postgres) | GORM 的 PostgreSQL 驱动 | `MIT` |
-| [golang.org/x/sync](https://github.com/golang/sync) | 并发编排与 singleflight | `BSD-3-Clause` |
-| [golang.org/x/crypto](https://github.com/golang/crypto) | 密码哈希与加密工具 | `BSD-3-Clause` |
-| [golang.org/x/time](https://github.com/golang/time) | 抓取限流（rate limiter） | `BSD-3-Clause` |
-| [go.uber.org/automaxprocs](https://github.com/uber-go/automaxprocs) | 容器 CPU 配额自适应 GOMAXPROCS | `MIT` |
+| [redis/go-redis](https://github.com/redis/go-redis)（v9） | Redis 客户端 | `BSD-2-Clause` |
+| [microcosm-cc/bluemonday](https://github.com/microcosm-cc/bluemonday) | 公告富文本 HTML 白名单清洗（防 XSS） | `BSD-3-Clause` |
+| [PuerkitoBio/goquery](https://github.com/PuerkitoBio/goquery) | 解析 OJ 网页 HTML | `BSD-3-Clause` |
+| [robfig/cron](https://github.com/robfig/cron) | 定时触发自动抓取 | `MIT` |
+| [golang.org/x/sync](https://github.com/golang/sync) | 并发编排与 `singleflight` 防缓存击穿 | `BSD-3-Clause` |
+| [golang.org/x/crypto](https://github.com/golang/crypto) | bcrypt 密码哈希与加密工具 | `BSD-3-Clause` |
+| [golang.org/x/time](https://github.com/golang/time) | 抓取限流 | `BSD-3-Clause` |
+| [go.uber.org/automaxprocs](https://github.com/uber-go/automaxprocs) | 按容器 CPU 配额自动设 GOMAXPROCS | `MIT` |
 | [go-kratos/blades](https://github.com/go-kratos/blades)（含 openai 适配） | 可选 AI 训练总结编排 | `MIT` |
-| [volcengine/volcengine-go-sdk](https://github.com/volcengine/volcengine-go-sdk) | 可选 AI 模型服务 SDK | `Apache-2.0` |
-| [go-gomail/gomail](https://github.com/go-gomail/gomail)（v2） | 邮件通知（SMTP） | `MIT` |
-| [protobuf](https://github.com/protocolbuffers/protobuf-go) / [grpc-go](https://github.com/grpc/grpc-go) / [genproto](https://github.com/googleapis/go-genproto) | API 契约类型与框架传输依赖 | `BSD-3-Clause` |
-| Go 标准库（含 `net/http` Cookie 与 HTTP 基础设施） | 运行时与 HTTP 基础设施 | `BSD-3-Clause` |
+| [volcengine/volcengine-go-sdk](https://github.com/volcengine/volcengine-go-sdk) | 可选 AI 模型 SDK | `Apache-2.0` |
+| [go-gomail/gomail](https://github.com/go-gomail/gomail)（v2） | 发邮件通知（SMTP） | `MIT` |
+| [protobuf](https://github.com/protocolbuffers/protobuf-go) / [grpc-go](https://github.com/grpc/grpc-go) / [genproto](https://github.com/googleapis/go-genproto) | 接口类型生成与框架依赖 | `BSD-3-Clause` |
+| Go 标准库（含 `net/http` Cookie 与防 CSRF） | 运行时与 HTTP 基础能力 | `BSD-3-Clause` |
 
-### 致谢
+### 特别感谢
 
-- 感谢 WUSTACM 与 CWXU-Algo 开源社区提供的原始工程。
-- AtCoder 提交数据借用社区开源接口 [kenkoooo/AtCoderProblems](https://github.com/kenkoooo/AtCoderProblems)（`MIT`），特此致谢。
-
-> 项目隶属关系与学校全称以负责人确认为准，此处使用通用表述「校队算法训练数据平台」。
+- 感谢 WUSTACM 和 CWXU-Algo 开源社区提供的原始工程。
+- AtCoder 提交数据借用了社区开源接口 [kenkoooo/AtCoderProblems](https://github.com/kenkoooo/AtCoderProblems)（`MIT`），非常感谢。

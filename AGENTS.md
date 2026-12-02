@@ -1,102 +1,93 @@
-# JUXFE Algo Backend — Agent Guide
+# JUXFE Algo Backend — 开发者与 AI 必读
 
-本文件是本仓库对 AI 助手的**唯一权威说明**。动代码前先读完本文；
-其他文档的职责见文末「文档地图」，不要在别处重复维护同类信息。
+> **这是后端仓库对 AI 和协作者的唯一权威说明。** 动手改代码前先读完这篇；其他文档各管各的事，别在别处重复抄一份导致内容打架。
 
-## 项目概览
+## 一、项目一句话介绍
 
-校队算法训练数据平台（JUXFE Algo / 枫零社）后端。聚合多个 OJ 的公开提交记录，
-提供统计、排名、团队、公告与后台管理，数据全部落在自有服务器。
+校队算法训练数据平台（JUXFE Algo / 枫零社）的 Go 后端。定时去 5 个 OJ 抓同学们的公开提交记录，给网页提供刷题统计、排行、团队、公告和后台管理，数据全部存在自己的服务器上。
 
-- 上游：[WUSTACM/WUST-Algo-tracker](https://github.com/WUSTACM/WUST-Algo-tracker)（MIT，源自 CWXU-Algo）
-- 前端仓库：[Mrldr184/juxfe-algo-frontend](https://github.com/Mrldr184/juxfe-algo-frontend)
-- 支持平台：CodeForces、AtCoder、NowCoder、LuoGu、QOJ
-- **不支持 LeetCode（力扣）**
+- 上游来源：[WUSTACM/WUST-Algo-tracker](https://github.com/WUSTACM/WUST-Algo-tracker)（MIT，源自 CWXU-Algo）
+- 配套前端：[Mrldr184/juxfe-algo-frontend](https://github.com/Mrldr184/juxfe-algo-frontend)
+- 支持的 OJ：CodeForces、AtCoder、NowCoder、LuoGu、QOJ
+- **不支持力扣（LeetCode）**
 
-## 技术栈
+## 二、核心技术栈
 
-Go 1.26 · [Kratos](https://go-kratos.dev) v2 · PostgreSQL 16 单库 `algo`（GORM + `pressly/goose/v3`）·
-Redis 7（统计缓存 + `scs` 服务端 Cookie Session + `hibiken/asynq` 任务队列）·
-单进程 `cmd/server` 模块化单体（模块边界由 `app/common/contracts` 强制）
+Go 1.26 · [Kratos](https://go-kratos.dev) v2 · PostgreSQL 16 单库 `algo`（GORM + `pressly/goose/v3`）· Redis 7（缓存 + `scs` 服务端 Cookie 会话 + `hibiken/asynq` 抓取队列）· 单进程模块化单体（`cmd/server`）
 
-## 目录结构
+## 三、代码目录怎么分的
 
 ```text
-cmd/server/                  # 唯一入口：装配 DB/Redis、执行迁移、构造模块、HTTP 中间件、后台 Worker
-migrations/                  # goose/v3 版本化 SQL 迁移（embed.go 内嵌进二进制）
-api/                         # Protobuf 定义的 HTTP 契约（openapi.yaml 覆盖 proto 生成 + 手写扩展全部路由）
+cmd/server/                  # 唯一启动入口：连库/Redis、跑迁移、组装模块、挂中间件、起后台任务
+migrations/                  # goose/v3 版本化 SQL 迁移（通过 embed.go 打进二进制）
+api/                         # Protobuf 定义的 HTTP 接口（openapi.yaml 覆盖全部路由）
 app/
-├── common/                  # 配置、DB/Redis、迁移执行、asynq 事件、鉴权/会话、跨模块契约
-│   └── contracts/           # 模块间接口契约与 boundary_test.go（CI 强制模块边界）
-├── user/                    # 认证与会话、资料、角色、团队、私信
-│   ├── module.go            # 模块装配入口（NewModule + 对外 Bridge）
+├── common/                  # 配置、DB/Redis、迁移、asynq 队列、登录会话与权限、跨模块契约
+│   └── contracts/           # 模块间接口定义 + boundary_test.go（CI 自动拦截跨模块乱查表）
+├── user/                    # 注册登录、个人资料、角色权限、团队、站内私信
+│   ├── module.go            # 模块对外入口（NewModule 和 Bridge）
 │   └── internal/{biz,data,server,service}
-├── core_data/               # OJ 绑定/抓取、提交与比赛、统计、公告、定时任务
+├── core_data/               # OJ 绑定与抓取、提交/比赛数据、统计、公告、定时任务
 │   ├── module.go
-│   ├── task/                # asynq 任务、cron、抓取任务状态机
+│   ├── task/                # asynq 任务、定时 cron、抓取任务状态机
 │   └── internal/{biz,data,spider,server,service}
-└── agent/                   # 可选 AI 训练总结（ENABLE_AGENT=1 时才构造）
-deploy/                      # 部署脚本、配置模板、systemd 单元、容器编排
-.github/scripts/             # check-docs.sh：文档防回潮门禁（CI 在 shellcheck 后执行）
+└── agent/                   # 可选 AI 总结模块（ENABLE_AGENT=1 才初始化）
+deploy/                      # 部署脚本、配置模板、systemd 模板、Docker 编排
+.github/scripts/             # check-docs.sh：CI 文档检查脚本
 ```
 
-模块遵循 Kratos 分层：`internal/biz`（用例）→ `internal/data`（模型与 DAL）→
-`internal/server`（路由装配）→ `internal/service`（接口实现）。跨模块只允许通过
-`app/common/contracts` 的契约与各模块 `module.go` 暴露的 Bridge 交互，禁止直接 import 其他模块 internal。
+**分层与边界铁律**：
+- 模块内部遵循 `internal/biz`（业务逻辑）→ `internal/data`（模型与数据库读写）→ `internal/server`（路由注册）→ `internal/service`（接口处理）。
+- **模块之间不许直接 import 对方的 `internal/`，也不许在 `user` 代码里直接写 SQL 查 `core_data` 的表**——跨模块协作一律走 `app/common/contracts`，CI 里的 `boundary_test.go` 会自动拦。
 
-## 常用命令
+## 四、平时常用的命令
 
 ```bash
-make build            # 编译单二进制到 ./bin/juxfe-algo
-make test             # 运行测试（go test ./...）
-make vet              # go vet ./...
-make ci               # 本地执行 test + vet + build
+make build            # 编译单个程序到 ./bin/juxfe-algo
+make test             # 跑单元测试（go test ./...）
+make vet              # 静态检查（go vet ./...）
+make ci               # 本地跑完 test + vet + build
 
-go run ./cmd/server -conf <配置目录>   # 本地启动（首次启动自动执行 goose 迁移）
-go test ./app/core_data/...            # 单模块测试
+go run ./cmd/server -conf <配置目录>   # 本地跑起来（首次启动自动建表）
+go test ./app/core_data/...            # 只测爬虫和统计模块
 go build -o /tmp/juxfe-algo ./cmd/server
 ```
 
-CI（`.github/workflows/ci.yml`）会执行：gitleaks 密钥扫描 → shellcheck →
-文档门禁（`.github/scripts/check-docs.sh`）→ `make test` → `make vet` →
-govulncheck → 编译 `cmd/server` 并上传产物。
+提 PR 后 GitHub CI（`.github/workflows/ci.yml`）会自动跑：gitleaks 密钥扫描 → shellcheck → 文档检查（`.github/scripts/check-docs.sh`）→ `make test` → `make vet` → `govulncheck` → 编译 `cmd/server`。
 
-## 爬虫工作机制
+## 五、爬虫是怎么工作的
 
 ```text
-业务请求（手动/绑定/定时/重爬）→ 任务落库 spider_refresh_jobs（活跃任务部分唯一索引防竞态）
-        → 投递 asynq「spider」队列（Redis）→ core_data worker 按 job 串行消费
-        → 平台插件 FetchSubmitLog / FetchContestLog → 清洗去重 + verdict 归一化
-        → 同一事务写 submit_logs + user_solved_problems（幂等 upsert / 精确重算）
-        → 失效该用户相关统计缓存（精确 key，无全库 SCAN）
+点刷新 / 绑定新号 / 定时任务
+  → 写入 spider_refresh_jobs 任务表（数据库唯一索引防止重复排队）
+  → 扔进 Redis 的 asynq「spider」队列
+  → 后端 worker 取出任务去对应 OJ 抓数据
+  → 清洗去重 + 统一判题结果（verdict 归一化为 AC/WA 等）
+  → 同一个数据库事务里更新 submit_logs 和 user_solved_problems
+  → 精准清掉这个学生的统计缓存（不做全库 SCAN）
 ```
 
-- 任务语义为 At-Least-Once：所有写回幂等，任务状态更新带 `WHERE status IN ('queued','running')` 前置条件。
-- 换绑后 `platforms.pending_full_sync=TRUE`，任务结束后自动补跑一次全量抓取。
-- 新增平台：在 `app/core_data/internal/spider/platform/` 实现
-  `SubmitLogFetcher`（`FetchSubmitLog`）与 `Provider`（`Name`），在 `init()` 调用
-  `spider.Register()`，并在 `app/core_data/internal/spider/registry.go` 添加平台常量与
-  `CanonicalPlatform` 归一；HTTP Client 统一 30s 超时，并补 `NormalizeVerdict` 单测。
-- 统计口径：AC 按 `user_id + platform + problem_key` 去重，problem 为空时回退 `submit_id`；
-  时区统一 `Asia/Shanghai`；与各 OJ 主页数字不保证一致。
+- **重复跑也不能坏数据**：asynq 保证“至少执行一次”，所以写库一律走幂等 `ON CONFLICT`，更新任务状态必须带 `WHERE status IN ('queued','running')`。
+- **换绑期间正好在抓怎么办**：`platforms.pending_full_sync` 会记成 `TRUE`，等手头这趟抓完会自动补跑一次全量同步。
+- **以后要加新 OJ 平台怎么写**：在 `app/core_data/internal/spider/platform/` 实现 `SubmitLogFetcher` 和 `Provider`，在 `init()` 里调 `spider.Register()`，并在 `app/core_data/internal/spider/registry.go` 加上标准平台名与 `CanonicalPlatform` 映射；HTTP 客户端必须设 30 秒超时，记得补上 `NormalizeVerdict` 单元测试。
+- **统计口径**：过题数按 `user_id + platform + problem_key` 去重（题名为空时拿 `submit_id` 兜底），时区统一 `Asia/Shanghai`；和各 OJ 官网主页数字不保证一模一样。
 
-## 配置与密钥
+## 六、配置和密钥都在哪
 
-| 项 | 位置 | 说明 |
+| 东西 | 在哪 | 注意事项 |
 | --- | --- | --- |
-| 服务配置 | `deploy/.env` → 渲染为 `/opt/wust-algo/conf/server/config.yaml`（0600） | **不进 git**；生产只改服务器上的 `.env` |
-| 单库 | `POSTGRES_DB`（缺省 `algo`） | 版本化迁移由 goose/v3 在启动时执行 |
-| 会话 Cookie | `SESSION_COOKIE_SECURE` | 生产必须 `true`（HTTPS + HttpOnly + SameSite=Lax，Cookie 名 `juxfe_sid`） |
-| 注册邀请码 | `REGISTER_INVITE_CODE` + `system_configs` 库内记录 | 不再有硬编码默认邀请码；两者皆空时注册接口拒绝 |
-| 配置保留位 | `server.jwt_secret`（`JWT_SECRET`） | preflight 强制 ≥32 字符；当前鉴权走 Cookie 会话，该值为配置保留字段 |
-| OJ 抓取账号 | 进程环境变量 `LUOGU_USERNAME/LUOGU_PASSWORD/QOJ_USERNAME/QOJ_PASSWORD` | 模板见 `deploy/oj.env.example`；未配置时洛谷/QOJ 返回「账号未配置」，其余平台不受影响 |
-| AI / 邮件 | `ENABLE_AGENT` / `AI_*` / `SMTP_*` | 默认关闭；`ENABLE_AGENT=1` 时才构造 agent 模块 |
+| 服务配置 | 服务器 `deploy/.env` → 脚本渲染到 `/opt/wust-algo/conf/server/config.yaml`（`0600` 权限） | **不进 git**；生产只改服务器上的 `.env` |
+| 单库名称 | `POSTGRES_DB`（默认 `algo`） | 启动时由 `goose/v3` 自动升级表结构 |
+| 登录 Cookie | `SESSION_COOKIE_SECURE` | 线上 HTTPS 必须 `true`（Cookie 名 `juxfe_sid`，HttpOnly + SameSite=Lax） |
+| 注册邀请码 | `REGISTER_INVITE_CODE` + 库内 `system_configs` | 代码里没有默认邀请码；两边都空时会拒绝注册 |
+| 保留配置字段 | `server.jwt_secret`（`JWT_SECRET`） | `preflight.sh` 仍校验至少 32 位；目前登录走 Cookie 会话，该项仅作配置保留 |
+| 洛谷 / QOJ 抓取账号 | 环境变量 `LUOGU_USERNAME/LUOGU_PASSWORD/QOJ_USERNAME/QOJ_PASSWORD` | 模板见 `deploy/oj.env.example`；不配的话这两个平台提示账号未配置，其他三个照常抓 |
+| AI 总结 / 发邮件 | `ENABLE_AGENT` / `AI_*` / `SMTP_*` | 默认关着，设 `ENABLE_AGENT=1` 才启动 AI 模块 |
 
-## 协作与发布约定
+## 七、协作和发版的 3 条死规矩
 
-### 1. 不在服务器上临时改脚本
-
-服务器上的代码更新与发布只允许使用仓库自带脚本：
+### 1. 千万别在服务器上直接改脚本或删目录
+线上更新只允许拉代码后跑仓库脚本：
 
 ```bash
 cd /opt/wust-algo/tracker
@@ -105,47 +96,39 @@ bash deploy/scripts/preflight.sh
 bash deploy/scripts/deploy-release.sh
 ```
 
-禁止在服务器上用 `cat >`、`sed -i` 等方式修改脚本或配置，也禁止
-`rm -rf` 仓库目录：`deploy/.env` 不在 git 里，删除后会以新随机密码重新生成，
-与已初始化的 PostgreSQL 凭据不一致，服务将无法启动。
+不许在服务器上用 `sed -i` / `cat >` 临时改脚本或配置，更**严禁 `rm -rf` 仓库目录**——`deploy/.env` 没进 git，删了会重新生成一套新随机密码，跟数据库原来的密码对不上，全站起不来。
 
-### 2. 先验证，再推送
-
-依赖升级、构建相关改动，先在本地实际执行验证，再 commit / push：
+### 2. 本地跑通了再 push，别把 CI 当调试器
+每次推代码前，先在本地把检查跑一遍（CI 跑一次要 3~5 分钟）：
 
 ```bash
 go build ./...
 make test
 make vet
 govulncheck ./...
-bash deploy/scripts/preflight.sh   # 涉及部署脚本/环境变量时
+bash .github/scripts/check-docs.sh
+bash deploy/scripts/preflight.sh   # 改了部署脚本或环境变量时
 ```
 
-CI 单次运行约 3-5 分钟，不要用它当调试器。
+### 3. 走正规 PR 流程，合并完删干净分支
+- 分支名按 `fix/xxx`、`feat/xxx`、`docs/xxx` 起。
+- 推送 → 开 PR → 等 CI 全绿再 squash 合并。
+- 合并完顺手确认远端只剩 `main`：
 
-### 3. 走 GitHub Flow，不绕过检查
+```bash
+git ls-remote --heads origin   # 应该只看到 refs/heads/main
+```
 
-- 分支命名：`fix/xxx`、`feat/xxx`、`docs/xxx`
-- 推送后开 PR，CI 全绿再 squash 合并
-- **合并后必须验证分支已删除**：
+- 遇到 CI 或脚本本身有 bug，修好它再提 PR，不要删检查项或加 `|| true` 蒙混过关。
 
-  ```bash
-  git ls-remote --heads origin   # 应只剩 refs/heads/main
-  ```
+## 八、本仓库其他文档
 
-  `gh pr merge --delete-branch` 并非总是生效，必要时手动
-  `git push origin --delete <分支名>`。
-- 遇到 CI 或脚手架本身的缺陷（例如镜像源不支持 `npm audit` 接口），
-  修它并提 PR，而不是删除检查或加 `|| true` 糊过去
-
-## 文档地图
-
-| 文档 | 面向 | 内容 |
+| 文档 | 给谁看 | 写什么 |
 | --- | --- | --- |
-| `AGENTS.md`（本文） | AI 助手 | 权威说明：结构、命令、约定、坑 |
-| `CLAUDE.md` | Claude Code | 仅指针，指向本文 |
-| `README.md` | 人类 | 项目定位、架构概览、快速开始、环境变量、SPDX 许可 |
-| `deploy/QUICKSTART.md` | 人类 | 完整部署、HTTPS + Cookie 巡检、备份恢复、故障排查 |
-| `openapi.yaml` | 人类 + 前端 | HTTP API 契约（覆盖全部注册路由，Cookie Session 鉴权） |
-| `DEPLOYMENT.md` | 人类 | 部署速览（详细步骤以 QUICKSTART 为准） |
-| `CHANGELOG.md` | 人类 | 版本变更记录 |
+| `AGENTS.md`（本篇） | AI 和开发者 | 结构、命令、爬虫机制、协作红线 |
+| `CLAUDE.md` | Claude Code | 短指针，指向本文 |
+| `README.md` | 新人 / 开源访客 | 项目介绍、本地启动、环境变量、开源协议 |
+| `deploy/QUICKSTART.md` | 运维 | 从零部署、HTTPS 巡检、备份恢复、排障 |
+| `DEPLOYMENT.md` | 运维 | 部署一页速览 |
+| `openapi.yaml` | 前后端开发 | 全部 HTTP 接口契约 |
+| `CHANGELOG.md` | 所有人 | 版本变更历史 |

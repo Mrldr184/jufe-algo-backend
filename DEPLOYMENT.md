@@ -1,50 +1,46 @@
-# JUXFE Algo Backend 部署说明（精简版）
+# 后端部署速览
 
-> 本文是部署速览。完整步骤（创建用户、安装 Go/Node、HTTPS、备份恢复、故障排查）见
-> [deploy/QUICKSTART.md](./deploy/QUICKSTART.md)；项目定位、架构与依赖许可见 [README.md](./README.md)。
+> 这篇是 1 分钟速查版。要从零装环境、配 HTTPS、做数据库恢复或排错，请看详细手册 [deploy/QUICKSTART.md](./deploy/QUICKSTART.md)；项目介绍见 [README.md](./README.md)。
 
-## 部署形态
+## 线上跑着什么
 
-- **Nginx** 对外提供 HTTPS 443（80 只做 ACME 校验与跳转），并承载前端静态站点与 `/api/*` 反向代理。
-- **单进程 `juxfe-algo`**（systemd 单元 `juxfe-algo.service`）默认监听 `127.0.0.1:8000`，内含
-  `user` / `core_data` /（可选）`agent` 模块。
-- **2 个容器**：PostgreSQL 16（单库 `algo`）与 Redis 7（统计缓存 + 服务端会话 + asynq 队列），均只监听 `127.0.0.1`。
-- 版本化迁移由 `pressly/goose/v3` 在进程启动时自动执行；配置由 `deploy/.env` 渲染为
-  `conf/server/config.yaml`（0600）。
-- 登录态为 HttpOnly Cookie `juxfe_sid`（Secure + SameSite=Lax）；生产必须在 `deploy/.env` 中设置
-  `SESSION_COOKIE_SECURE=true`。
+- **Nginx**：对外开 HTTPS 443（80 端口只做跳 HTTPS 和证书续期校验），托管前端静态文件，并把 `/api/*` 转给后端。
+- **1 个 Go 后端程序 `juxfe-algo`**：由 systemd 管理（`juxfe-algo.service`），只听本机 `127.0.0.1:8000`，里面装了 `user`、`core_data` 和可选的 `agent` 模块。
+- **2 个 Docker 容器**：PostgreSQL 16（单库 `algo`）和 Redis 7（缓存、登录会话、抓取队列共用），都只听本机 `127.0.0.1`。
+- **表结构和配置**：程序启动时用 `pressly/goose/v3` 自动升级表结构；配置文件由 `deploy/.env` 渲染到 `conf/server/config.yaml`（权限 `0600`）。
+- **登录态**：走 HttpOnly Cookie `juxfe_sid`（Secure + SameSite=Lax），线上 `.env` 里必须开 `SESSION_COOKIE_SECURE=true`。
 
-## 服务器目录
+## 服务器目录长什么样
 
 ```text
 /opt/wust-algo/
-├── tracker/        # 后端仓库
-├── frontend/       # 前端仓库
-├── bin/            # juxfe-algo 二进制
-├── conf/           # 渲染后的配置与 OJ 抓取账号（oj.env）
-├── infra/          # 容器编排与 .env
-└── backups/        # 发布备份与数据库归档
+├── tracker/        # 后端代码仓库（里面有没进 git 的 deploy/.env）
+├── frontend/       # 前端代码仓库
+├── bin/            # 编译出来的后端程序 juxfe-algo
+├── conf/           # 脚本生成的配置文件，以及可选的 oj.env（洛谷/QOJ 抓取账号）
+├── infra/          # PostgreSQL / Redis 容器编排和数据
+└── backups/        # 发版自动备份和每日数据库归档
 ```
 
-默认部署用户 `acm_tracker`，根目录可用 `deploy/.env` 的 `APP_ROOT` / `APP_USER` 调整。
+默认运行用户叫 `acm_tracker`，路径和用户名可以在 `deploy/.env` 里通过 `APP_ROOT` / `APP_USER` 改。
 
 ## 首次部署
 
 ```bash
 cd /opt/wust-algo/tracker
 cp deploy/.env.example deploy/.env
-nano deploy/.env     # 至少修改：POSTGRES_PASSWORD / REDIS_PASSWORD / JWT_SECRET / REGISTER_INVITE_CODE
+nano deploy/.env     # 至少改好：POSTGRES_PASSWORD / REDIS_PASSWORD / JWT_SECRET / REGISTER_INVITE_CODE
 
 bash deploy/scripts/preflight.sh
 bash deploy/scripts/deploy-backend.sh
 
-# 前端在其仓库内单独部署一次（之后统一走 deploy-release.sh）
+# 前端先去前端目录部署一次（以后日常更新就都统一走 deploy-release.sh）
 cd /opt/wust-algo/frontend
 cp deploy/.env.example deploy/.env && nano deploy/.env
 bash deploy/scripts/deploy-frontend.sh
 ```
 
-## 日常发布（自动备份 + 失败回滚）
+## 日常更新（带自动备份和失败回滚）
 
 ```bash
 cd /opt/wust-algo/tracker && git pull
@@ -55,19 +51,14 @@ bash deploy/scripts/preflight.sh
 bash deploy/scripts/deploy-release.sh
 ```
 
-`deploy-release.sh` 会先备份 `bin / conf / 前端 dist / nginx 站点 / systemd 单元` 到
-`/opt/wust-algo/backups/release-<时间戳>/`，随后构建并部署后端与前端、执行 `nginx -t`，
-并用真实探针（未登录访问受保护接口返回 401）校验；任一步失败自动回滚到该备份。
+`deploy-release.sh` 会先把旧的二进制、配置、前端网页、Nginx 和 systemd 配置备份到 `/opt/wust-algo/backups/release-<时间戳>/`，再构建上线，最后发真实接口请求验收（未登录必须返回 401）。哪一步失败就会自动退回备份。
 
-## 数据库备份与恢复（单库 algo）
+## 数据库备份和恢复（单库 `algo`）
 
-- 定时备份由 `wust-db-backup.timer` 执行（也可 `bash deploy/scripts/backup-db.sh` 手动触发）：
-  产物为 `backups/database/db-<时间戳>.tar.gz`（内含 `algo.dump` 与 `SHA256SUMS`），
-  `latest` 为最近一次归档软链；保留最近 5 份且不超过 7 天。
-- 恢复：停止 `juxfe-algo` → 解压归档 → 重建空库 `algo` → `pg_restore --clean --if-exists --no-owner --no-privileges`
-  → 启动服务。完整命令见 [deploy/QUICKSTART.md](./deploy/QUICKSTART.md) 第 6 节。
+- 每天由 `wust-db-backup.timer` 自动备份（也可以手动跑 `bash deploy/scripts/backup-db.sh`），生成 `backups/database/db-<时间戳>.tar.gz`（含 `algo.dump` 和 `SHA256SUMS` 校验文件），`latest` 软链指向最新一份；默认保留最近 5 份且不超过 7 天。
+- 恢复流程：停掉 `juxfe-algo` → 解压并核对校验码 → 重建空库 `algo` → `pg_restore` 导入 → 重启服务。完整复制粘贴命令见 [deploy/QUICKSTART.md](./deploy/QUICKSTART.md) 第 6 节。
 
-## 巡检命令
+## 常用检查命令
 
 ```bash
 systemctl status juxfe-algo --no-pager
@@ -76,15 +67,8 @@ bash deploy/scripts/status.sh
 bash deploy/scripts/preflight.sh
 ```
 
-## 配置要点
+## 千万注意这 3 件事
 
-- `deploy/.env` 含数据库/Redis 密码与会话配置，**不进 git，也不要提交到任何仓库**。
-- 注册需要邀请码：`REGISTER_INVITE_CODE`（库内 `system_configs` 可覆盖），没有硬编码默认值。
-- 洛谷/QOJ 抓取需要进程环境变量 `LUOGU_USERNAME/LUOGU_PASSWORD/QOJ_USERNAME/QOJ_PASSWORD`，
-  模板见 `deploy/oj.env.example`；未配置时这两个平台返回「账号未配置」。
-- `ENABLE_AGENT=0` 为默认；启用 AI 总结需同时配置 `AI_*` 与 `SMTP_*`。
-
-## 注意
-
-- 服务器上禁止手工改脚本、nginx 配置或 systemd 单元；一切通过仓库脚本发布。
-- 禁止 `rm -rf` 仓库目录：`deploy/.env` 不在 git 里，删除会重新生成随机密码并与已初始化数据库不一致。
+- `deploy/.env` 里全是密码和邀请码，**绝对不能提交到 Git**，也**千万别 `rm -rf` 服务器上的代码目录**（删了重生成会导致数据库密码对不上）。
+- 别上服务器手工改脚本、Nginx 配置或 systemd 服务文件，统一改完仓库再跑脚本发布。
+- 洛谷和 QOJ 需要单独把抓取账号写进 `/opt/wust-algo/conf/oj.env`（模板见 `deploy/oj.env.example`）；不配不影响其他三个平台。
