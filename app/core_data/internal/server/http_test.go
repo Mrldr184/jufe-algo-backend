@@ -2,7 +2,9 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	kerrors "github.com/go-kratos/kratos/v2/errors"
@@ -77,5 +79,60 @@ func TestWriteHTTPJSONUsesCleanKratosMessage(t *testing.T) {
 	}
 	if body["message"] != "userId参数错误" {
 		t.Fatalf("message = %v, want 干净文案（不带 kratos 前缀）", body["message"])
+	}
+}
+
+// SEC-17：非 kratos 错误（可能夹带 DB/内部细节）不得把 err.Error() 回显到响应体。
+func TestWriteHTTPJSONSanitizesNonKratosError(t *testing.T) {
+	rec := httptest.NewRecorder()
+	raw := fmt.Errorf("pq: password authentication failed for user %s", "cwxu")
+	writeHTTPJSON(rec, nil, raw)
+
+	if rec.Code != 500 {
+		t.Fatalf("status = %d, want 500", rec.Code)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode body: %v", err)
+	}
+	message, _ := body["message"].(string)
+	if message != genericInternalErrorMessage {
+		t.Fatalf("message = %q, want %q", message, genericInternalErrorMessage)
+	}
+	if strings.Contains(message, "pq:") || strings.Contains(message, "password authentication") {
+		t.Fatalf("响应体泄露内部错误原文: %q", message)
+	}
+	if code, _ := body["code"].(float64); int(code) != 500 {
+		t.Fatalf("body code = %v, want 500", body["code"])
+	}
+}
+
+// kratos 4xx 语义错误必须保持原 code 与已脱敏 message（不能被兜底改成 500/通用文案）。
+func TestWriteHTTPJSONKeepsForbiddenSemanticError(t *testing.T) {
+	rec := httptest.NewRecorder()
+	writeHTTPJSON(rec, nil, kerrors.Forbidden("权限错误", "无权查看该用户平台统计明细"))
+
+	if rec.Code != 403 {
+		t.Fatalf("status = %d, want 403", rec.Code)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode body: %v", err)
+	}
+	if body["message"] != "无权查看该用户平台统计明细" {
+		t.Fatalf("message = %v, want 原语义文案", body["message"])
+	}
+}
+
+// 无错误时直接写出业务数据，不受兜底逻辑影响。
+func TestWriteHTTPJSONWritesDataWithoutError(t *testing.T) {
+	rec := httptest.NewRecorder()
+	writeHTTPJSON(rec, map[string]any{"ok": true}, nil)
+
+	if rec.Code != 200 {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	if !strings.Contains(rec.Body.String(), "\"ok\":true") {
+		t.Fatalf("body = %s, want 业务数据", rec.Body.String())
 	}
 }

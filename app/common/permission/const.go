@@ -1,6 +1,7 @@
 package permission
 
-// 角色等级，等级越高权限越大，权限校验：调用者等级 >= 被操作对象等级
+// 角色常量：0=用户 1=管理员 2=教练。
+// 权限一律用强类型能力方法判断（如 *auth.Session.IsAdmin/CanManageGroup），禁止数字比较。
 const (
 	RoleUser  = 0 // 普通用户
 	RoleCoach = 2 // 教练

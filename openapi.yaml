@@ -1,1719 +1,2902 @@
 # Generated with protoc-gen-openapi
 # https://github.com/google/gnostic/tree/master/cmd/protoc-gen-openapi
-
+#
+# 4B 收口（OPS-06）：手写路由（team/message/system/profile 扩展、core 统计/抓取/快照/操作日志等）
+# 已全部补入 paths；所有受保护接口统一 security: cookieAuth（juxfe_sid），
+# 白名单仅 POST /v1/user/auth/login、/v1/user/auth/register、/v1/user/auth/logout。
+# 重新执行 make api 后，生成器会覆盖本文件，需按本段说明重新合并手写路由补充。
 openapi: 3.0.3
 info:
-    title: ""
-    version: 0.0.1
+  title: ''
+  version: 0.0.1
 paths:
-    /v1/agent/summary/recent:
-        get:
-            tags:
-                - Summary
-            operationId: Summary_GetRecentSummary
-            parameters:
-                - name: userId
-                  in: query
-                  schema:
-                    type: string
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/api.agent.v1.summary.GetSummaryReply'
-    /v1/core/bulletin/create:
-        post:
-            tags:
-                - Bulletin
-            description: 创建公告（教练/管理员）
-            operationId: Bulletin_Create
-            requestBody:
-                content:
-                    application/json:
-                        schema:
-                            $ref: '#/components/schemas/api.core.v1.bulletin.CreateBulletinReq'
-                required: true
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/api.core.v1.bulletin.CreateBulletinRes'
-    /v1/core/bulletin/delete:
-        delete:
-            tags:
-                - Bulletin
-            description: 删除公告（教练/管理员）
-            operationId: Bulletin_Delete
-            parameters:
-                - name: id
-                  in: query
-                  schema:
-                    type: string
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/api.core.v1.bulletin.DeleteBulletinRes'
-    /v1/core/bulletin/get:
-        get:
-            tags:
-                - Bulletin
-            description: 获取单条公告详情（公开）
-            operationId: Bulletin_Get
-            parameters:
-                - name: id
-                  in: query
-                  schema:
-                    type: string
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/api.core.v1.bulletin.GetBulletinRes'
-    /v1/core/bulletin/list:
-        get:
-            tags:
-                - Bulletin
-            description: 分页获取公告列表（公开）
-            operationId: Bulletin_List
-            parameters:
-                - name: page
-                  in: query
-                  schema:
-                    type: string
-                - name: pageSize
-                  in: query
-                  schema:
-                    type: string
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/api.core.v1.bulletin.ListBulletinRes'
-    /v1/core/bulletin/update:
-        post:
-            tags:
-                - Bulletin
-            description: 更新公告（教练/管理员）
-            operationId: Bulletin_Update
-            requestBody:
-                content:
-                    application/json:
-                        schema:
-                            $ref: '#/components/schemas/api.core.v1.bulletin.UpdateBulletinReq'
-                required: true
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/api.core.v1.bulletin.UpdateBulletinRes'
-    /v1/core/contest/history:
-        get:
-            tags:
-                - Contest
-            description: 获取用户竞赛历史
-            operationId: Contest_GetUserContestHistory
-            parameters:
-                - name: userId
-                  in: query
-                  schema:
-                    type: string
-                - name: limit
-                  in: query
-                  schema:
-                    type: string
-                - name: cursor
-                  in: query
-                  schema:
-                    type: string
-                - name: platform
-                  in: query
-                  schema:
-                    type: string
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/api.core.v1.contest_log.GetUserContestHistoryRes'
-    /v1/core/contest/list:
-        get:
-            tags:
-                - Contest
-            description: 获取竞赛列表
-            operationId: Contest_GetContestList
-            parameters:
-                - name: userId
-                  in: query
-                  schema:
-                    type: string
-                - name: limit
-                  in: query
-                  schema:
-                    type: string
-                - name: offset
-                  in: query
-                  schema:
-                    type: string
-                - name: platform
-                  in: query
-                  schema:
-                    type: string
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/api.core.v1.contest_log.GetContestListRes'
-    /v1/core/contest/ranking:
-        get:
-            tags:
-                - Contest
-            description: 获取竞赛排行榜
-            operationId: Contest_GetContestRanking
-            parameters:
-                - name: contestId
-                  in: query
-                  schema:
-                    type: string
-                - name: groupId
-                  in: query
-                  schema:
-                    type: string
-                - name: limit
-                  in: query
-                  schema:
-                    type: string
-                - name: offset
-                  in: query
-                  schema:
-                    type: string
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/api.core.v1.contest_log.GetContestRankingRes'
-    /v1/core/spider/job:
-        get:
-            tags:
-                - Spider
-            operationId: Spider_Job
-            parameters:
-                - name: jobId
-                  in: query
-                  schema:
-                    type: string
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/api.core.v1.spider.JobRes'
-    /v1/core/spider/jobs:
-        get:
-            tags:
-                - Spider
-            operationId: Spider_Jobs
-            parameters:
-                - name: scope
-                  in: query
-                  schema:
-                    type: string
-                - name: status
-                  in: query
-                  schema:
-                    type: string
-                - name: page
-                  in: query
-                  schema:
-                    type: string
-                - name: pageSize
-                  in: query
-                  schema:
-                    type: string
-                - name: userId
-                  in: query
-                  schema:
-                    type: string
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/api.core.v1.spider.JobsRes'
-    /v1/core/spider/set:
-        post:
-            tags:
-                - Spider
-            operationId: Spider_SetSpider
-            requestBody:
-                content:
-                    application/json:
-                        schema:
-                            $ref: '#/components/schemas/api.core.v1.spider.SetSpiderReq'
-                required: true
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/api.core.v1.spider.SetSpiderRep'
-    /v1/core/spider/status:
-        get:
-            tags:
-                - Spider
-            operationId: Spider_Status
-            parameters:
-                - name: userId
-                  in: query
-                  schema:
-                    type: string
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/api.core.v1.spider.StatusRes'
-    /v1/core/spider/update:
-        post:
-            tags:
-                - Spider
-            operationId: Spider_Update
-            requestBody:
-                content:
-                    application/json:
-                        schema:
-                            $ref: '#/components/schemas/api.core.v1.spider.UpdateReq'
-                required: true
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/api.core.v1.spider.UpdateRes'
-    /v1/core/statistic/heatmap:
-        get:
-            tags:
-                - Statistic
-            operationId: Statistic_Heatmap
-            parameters:
-                - name: userId
-                  in: query
-                  schema:
-                    type: string
-                - name: startDate
-                  in: query
-                  schema:
-                    type: string
-                - name: endDate
-                  in: query
-                  schema:
-                    type: string
-                - name: isAc
-                  in: query
-                  schema:
+  /v1/agent/summary/recent:
+    get:
+      tags:
+      - Summary
+      operationId: Summary_GetRecentSummary
+      parameters:
+      - name: userId
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.agent.v1.summary.GetSummaryReply'
+      security:
+      - cookieAuth: []
+  /v1/core/bulletin/create:
+    post:
+      tags:
+      - Bulletin
+      description: 创建公告（教练/管理员）
+      operationId: Bulletin_Create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/api.core.v1.bulletin.CreateBulletinReq'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.core.v1.bulletin.CreateBulletinRes'
+      security:
+      - cookieAuth: []
+  /v1/core/bulletin/delete:
+    delete:
+      tags:
+      - Bulletin
+      description: 删除公告（教练/管理员）
+      operationId: Bulletin_Delete
+      parameters:
+      - name: id
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.core.v1.bulletin.DeleteBulletinRes'
+      security:
+      - cookieAuth: []
+  /v1/core/bulletin/get:
+    get:
+      tags:
+      - Bulletin
+      description: 获取单条公告详情（公开）
+      operationId: Bulletin_Get
+      parameters:
+      - name: id
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.core.v1.bulletin.GetBulletinRes'
+      security:
+      - cookieAuth: []
+  /v1/core/bulletin/list:
+    get:
+      tags:
+      - Bulletin
+      description: 分页获取公告列表（公开）
+      operationId: Bulletin_List
+      parameters:
+      - name: page
+        in: query
+        schema:
+          type: string
+      - name: pageSize
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.core.v1.bulletin.ListBulletinRes'
+      security:
+      - cookieAuth: []
+  /v1/core/bulletin/update:
+    post:
+      tags:
+      - Bulletin
+      description: 更新公告（教练/管理员）
+      operationId: Bulletin_Update
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/api.core.v1.bulletin.UpdateBulletinReq'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.core.v1.bulletin.UpdateBulletinRes'
+      security:
+      - cookieAuth: []
+  /v1/core/contest/history:
+    get:
+      tags:
+      - Contest
+      description: 获取用户竞赛历史
+      operationId: Contest_GetUserContestHistory
+      parameters:
+      - name: userId
+        in: query
+        schema:
+          type: string
+      - name: limit
+        in: query
+        schema:
+          type: string
+      - name: cursor
+        in: query
+        schema:
+          type: string
+      - name: platform
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.core.v1.contest_log.GetUserContestHistoryRes'
+      security:
+      - cookieAuth: []
+  /v1/core/contest/list:
+    get:
+      tags:
+      - Contest
+      description: 获取竞赛列表
+      operationId: Contest_GetContestList
+      parameters:
+      - name: userId
+        in: query
+        schema:
+          type: string
+      - name: limit
+        in: query
+        schema:
+          type: string
+      - name: offset
+        in: query
+        schema:
+          type: string
+      - name: platform
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.core.v1.contest_log.GetContestListRes'
+      security:
+      - cookieAuth: []
+  /v1/core/contest/ranking:
+    get:
+      tags:
+      - Contest
+      description: 获取竞赛排行榜
+      operationId: Contest_GetContestRanking
+      parameters:
+      - name: contestId
+        in: query
+        schema:
+          type: string
+      - name: groupId
+        in: query
+        schema:
+          type: string
+      - name: limit
+        in: query
+        schema:
+          type: string
+      - name: offset
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.core.v1.contest_log.GetContestRankingRes'
+      security:
+      - cookieAuth: []
+  /v1/core/spider/job:
+    get:
+      tags:
+      - Spider
+      operationId: Spider_Job
+      parameters:
+      - name: jobId
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.core.v1.spider.JobRes'
+      security:
+      - cookieAuth: []
+  /v1/core/spider/jobs:
+    get:
+      tags:
+      - Spider
+      operationId: Spider_Jobs
+      parameters:
+      - name: scope
+        in: query
+        schema:
+          type: string
+      - name: status
+        in: query
+        schema:
+          type: string
+      - name: page
+        in: query
+        schema:
+          type: string
+      - name: pageSize
+        in: query
+        schema:
+          type: string
+      - name: userId
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.core.v1.spider.JobsRes'
+      security:
+      - cookieAuth: []
+  /v1/core/spider/set:
+    post:
+      tags:
+      - Spider
+      operationId: Spider_SetSpider
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/api.core.v1.spider.SetSpiderReq'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.core.v1.spider.SetSpiderRep'
+      security:
+      - cookieAuth: []
+  /v1/core/spider/status:
+    get:
+      tags:
+      - Spider
+      operationId: Spider_Status
+      parameters:
+      - name: userId
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.core.v1.spider.StatusRes'
+      security:
+      - cookieAuth: []
+  /v1/core/spider/update:
+    post:
+      tags:
+      - Spider
+      operationId: Spider_Update
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/api.core.v1.spider.UpdateReq'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.core.v1.spider.UpdateRes'
+      security:
+      - cookieAuth: []
+  /v1/core/statistic/heatmap:
+    get:
+      tags:
+      - Statistic
+      operationId: Statistic_Heatmap
+      parameters:
+      - name: userId
+        in: query
+        schema:
+          type: string
+      - name: startDate
+        in: query
+        schema:
+          type: string
+      - name: endDate
+        in: query
+        schema:
+          type: string
+      - name: isAc
+        in: query
+        schema:
+          type: boolean
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.core.v1.statistic.HeatmapResp'
+      security:
+      - cookieAuth: []
+  /v1/core/statistic/period:
+    get:
+      tags:
+      - Statistic
+      operationId: Statistic_PeriodCount
+      parameters:
+      - name: userId
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.core.v1.statistic.PeriodCountResp'
+      security:
+      - cookieAuth: []
+  /v1/core/submit-log/get-by-id:
+    get:
+      tags:
+      - Submit
+      operationId: Submit_GetSubmitLog
+      parameters:
+      - name: userId
+        in: query
+        schema:
+          type: string
+      - name: limit
+        in: query
+        schema:
+          type: string
+      - name: cursor
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.core.v1.submit_log.GetSubmitLogRes'
+      security:
+      - cookieAuth: []
+  /v1/user/auth/login:
+    post:
+      tags:
+      - Auth
+      operationId: Auth_Login
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/api.user.v1.LoginReq'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.user.v1.LoginRes'
+      security: []
+  /v1/user/auth/register:
+    post:
+      tags:
+      - Auth
+      operationId: Auth_Register
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/api.user.v1.RegisterReq'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.user.v1.RegisterRes'
+      security: []
+  /v1/user/group/create:
+    post:
+      tags:
+      - Group
+      operationId: Group_Create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/api.user.group.CreateRequest'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.user.group.CreateReply'
+      security:
+      - cookieAuth: []
+  /v1/user/group/delete:
+    post:
+      tags:
+      - Group
+      operationId: Group_Delete
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/api.user.group.DeleteRequest'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.user.group.DeleteReply'
+      security:
+      - cookieAuth: []
+  /v1/user/group/get:
+    get:
+      tags:
+      - Group
+      operationId: Group_Get
+      parameters:
+      - name: id
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.user.group.GetReply'
+      security:
+      - cookieAuth: []
+  /v1/user/group/list:
+    get:
+      tags:
+      - Group
+      operationId: Group_List
+      parameters:
+      - name: page
+        in: query
+        schema:
+          type: string
+      - name: size
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.user.group.ListReply'
+      security:
+      - cookieAuth: []
+  /v1/user/group/update:
+    post:
+      tags:
+      - Group
+      operationId: Group_Update
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/api.user.group.UpdateRequest'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.user.group.UpdateReply'
+      security:
+      - cookieAuth: []
+  /v1/user/profile/get-by-id:
+    get:
+      tags:
+      - Profile
+      operationId: Profile_GetById
+      parameters:
+      - name: userId
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.user.v1.GetByIdRes'
+      security:
+      - cookieAuth: []
+  /v1/user/profile/get-by-ids:
+    post:
+      tags:
+      - Profile
+      operationId: Profile_GetByIds
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/api.user.v1.GetByIdsReq'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.user.v1.GetByIdsRes'
+      security:
+      - cookieAuth: []
+  /v1/user/profile/get-by-name:
+    get:
+      tags:
+      - Profile
+      operationId: Profile_GetByName
+      parameters:
+      - name: name
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.user.v1.GetByNameRes'
+      security:
+      - cookieAuth: []
+  /v1/user/profile/ids-by-group:
+    get:
+      tags:
+      - Profile
+      operationId: Profile_GetUserIdsByGroup
+      parameters:
+      - name: groupId
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.user.v1.GetUserIdsByGroupRes'
+      security:
+      - cookieAuth: []
+  /v1/user/profile/list:
+    get:
+      tags:
+      - Profile
+      operationId: Profile_GetList
+      parameters:
+      - name: pageSize
+        in: query
+        schema:
+          type: string
+      - name: pageNum
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.user.v1.GetListRes'
+      security:
+      - cookieAuth: []
+  /v1/user/profile/move-group:
+    post:
+      tags:
+      - Profile
+      operationId: Profile_MoveGroup
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/api.user.v1.MoveGroupReq'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.user.v1.MoveGroupRes'
+      security:
+      - cookieAuth: []
+  /v1/user/profile/set-email-enabled:
+    post:
+      tags:
+      - Profile
+      operationId: Profile_SetEmailEnabled
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/api.user.v1.SetEmailEnabledReq'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.user.v1.SetEmailEnabledRes'
+      security:
+      - cookieAuth: []
+  /v1/user/profile/update:
+    post:
+      tags:
+      - Profile
+      operationId: Profile_Update
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/api.user.v1.UpdateReq'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.user.v1.UpdateRes'
+      security:
+      - cookieAuth: []
+  /v1/user/role/list:
+    get:
+      tags:
+      - Role
+      description: 获取所有角色列表（所有人可访问）
+      operationId: Role_List
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.user.v1.role.ListRes'
+      security:
+      - cookieAuth: []
+  /v1/user/role/set-user-role:
+    post:
+      tags:
+      - Role
+      description: 设置用户角色（仅管理员可调用）
+      operationId: Role_SetUserRole
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/api.user.v1.role.SetUserRoleReq'
+        required: true
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/api.user.v1.role.SetUserRoleRes'
+      security:
+      - cookieAuth: []
+  /v1/user/auth/me:
+    get:
+      tags:
+      - Auth
+      summary: 获取当前登录用户资料（Cookie Session）
+      operationId: Auth_Me
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JuxfeMeReply'
+        '401':
+          description: 未登录或会话已失效
+  /v1/user/auth/logout:
+    post:
+      tags:
+      - Auth
+      summary: 退出登录（销毁服务端会话，幂等且允许匿名调用）
+      operationId: Auth_Logout
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JuxfeLogoutReply'
+  /v1/core/spider/unbind:
+    post:
+      tags:
+      - Spider
+      summary: 解绑 OJ 账号并清理该平台抓取数据（本人或教练/管理员）
+      operationId: Spider_Unbind
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JuxfeUnbindReq'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JuxfeUnbindReply'
+  /v1/core/statistic/ranking:
+    get:
+      tags:
+      - Statistic
+      summary: 批量排行榜（用户/团队；单次聚合替代前端逐用户请求）
+      operationId: Statistic_Ranking
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: mode
+        in: query
+        description: user（默认）或 team
+        schema:
+          type: string
+      - name: page
+        in: query
+        schema:
+          type: integer
+          format: int64
+      - name: pageSize
+        in: query
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JuxfeRankingResponse'
+  /v1/user/message/conversations:
+    get:
+      tags:
+      - Message
+      summary: 分页获取当前用户的私信会话列表
+      operationId: Message_Conversations
+      parameters:
+      - name: page
+        in: query
+        schema: &id001
+          type: integer
+          format: int64
+      - name: pageSize
+        in: query
+        schema: *id001
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: &id003
                     type: boolean
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/api.core.v1.statistic.HeatmapResp'
-    /v1/core/statistic/period:
-        get:
-            tags:
-                - Statistic
-            operationId: Statistic_PeriodCount
-            parameters:
-                - name: userId
-                  in: query
-                  schema:
-                    type: string
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/api.core.v1.statistic.PeriodCountResp'
-    /v1/core/submit-log/get-by-id:
-        get:
-            tags:
-                - Submit
-            operationId: Submit_GetSubmitLog
-            parameters:
-                - name: userId
-                  in: query
-                  schema:
-                    type: string
-                - name: limit
-                  in: query
-                  schema:
-                    type: string
-                - name: cursor
-                  in: query
-                  schema:
-                    type: string
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/api.core.v1.submit_log.GetSubmitLogRes'
-    /v1/user/auth/login:
-        post:
-            tags:
-                - Auth
-            operationId: Auth_Login
-            requestBody:
-                content:
-                    application/json:
-                        schema:
-                            $ref: '#/components/schemas/api.user.v1.LoginReq'
-                required: true
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/api.user.v1.LoginRes'
-    /v1/user/auth/register:
-        post:
-            tags:
-                - Auth
-            operationId: Auth_Register
-            requestBody:
-                content:
-                    application/json:
-                        schema:
-                            $ref: '#/components/schemas/api.user.v1.RegisterReq'
-                required: true
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/api.user.v1.RegisterRes'
-    /v1/user/group/create:
-        post:
-            tags:
-                - Group
-            operationId: Group_Create
-            requestBody:
-                content:
-                    application/json:
-                        schema:
-                            $ref: '#/components/schemas/api.user.group.CreateRequest'
-                required: true
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/api.user.group.CreateReply'
-    /v1/user/group/delete:
-        post:
-            tags:
-                - Group
-            operationId: Group_Delete
-            requestBody:
-                content:
-                    application/json:
-                        schema:
-                            $ref: '#/components/schemas/api.user.group.DeleteRequest'
-                required: true
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/api.user.group.DeleteReply'
-    /v1/user/group/get:
-        get:
-            tags:
-                - Group
-            operationId: Group_Get
-            parameters:
-                - name: id
-                  in: query
-                  schema:
-                    type: string
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/api.user.group.GetReply'
-    /v1/user/group/list:
-        get:
-            tags:
-                - Group
-            operationId: Group_List
-            parameters:
-                - name: page
-                  in: query
-                  schema:
-                    type: string
-                - name: size
-                  in: query
-                  schema:
-                    type: string
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/api.user.group.ListReply'
-    /v1/user/group/update:
-        post:
-            tags:
-                - Group
-            operationId: Group_Update
-            requestBody:
-                content:
-                    application/json:
-                        schema:
-                            $ref: '#/components/schemas/api.user.group.UpdateRequest'
-                required: true
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/api.user.group.UpdateReply'
-    /v1/user/profile/get-by-id:
-        get:
-            tags:
-                - Profile
-            operationId: Profile_GetById
-            parameters:
-                - name: userId
-                  in: query
-                  schema:
-                    type: string
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/api.user.v1.GetByIdRes'
-    /v1/user/profile/get-by-ids:
-        post:
-            tags:
-                - Profile
-            operationId: Profile_GetByIds
-            requestBody:
-                content:
-                    application/json:
-                        schema:
-                            $ref: '#/components/schemas/api.user.v1.GetByIdsReq'
-                required: true
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/api.user.v1.GetByIdsRes'
-    /v1/user/profile/get-by-name:
-        get:
-            tags:
-                - Profile
-            operationId: Profile_GetByName
-            parameters:
-                - name: name
-                  in: query
-                  schema:
-                    type: string
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/api.user.v1.GetByNameRes'
-    /v1/user/profile/ids-by-group:
-        get:
-            tags:
-                - Profile
-            operationId: Profile_GetUserIdsByGroup
-            parameters:
-                - name: groupId
-                  in: query
-                  schema:
-                    type: string
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/api.user.v1.GetUserIdsByGroupRes'
-    /v1/user/profile/list:
-        get:
-            tags:
-                - Profile
-            operationId: Profile_GetList
-            parameters:
-                - name: pageSize
-                  in: query
-                  schema:
-                    type: string
-                - name: pageNum
-                  in: query
-                  schema:
-                    type: string
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/api.user.v1.GetListRes'
-    /v1/user/profile/move-group:
-        post:
-            tags:
-                - Profile
-            operationId: Profile_MoveGroup
-            requestBody:
-                content:
-                    application/json:
-                        schema:
-                            $ref: '#/components/schemas/api.user.v1.MoveGroupReq'
-                required: true
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/api.user.v1.MoveGroupRes'
-    /v1/user/profile/set-email-enabled:
-        post:
-            tags:
-                - Profile
-            operationId: Profile_SetEmailEnabled
-            requestBody:
-                content:
-                    application/json:
-                        schema:
-                            $ref: '#/components/schemas/api.user.v1.SetEmailEnabledReq'
-                required: true
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/api.user.v1.SetEmailEnabledRes'
-    /v1/user/profile/update:
-        post:
-            tags:
-                - Profile
-            operationId: Profile_Update
-            requestBody:
-                content:
-                    application/json:
-                        schema:
-                            $ref: '#/components/schemas/api.user.v1.UpdateReq'
-                required: true
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/api.user.v1.UpdateRes'
-    /v1/user/role/list:
-        get:
-            tags:
-                - Role
-            description: 获取所有角色列表（所有人可访问）
-            operationId: Role_List
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/api.user.v1.role.ListRes'
-    /v1/user/role/set-user-role:
-        post:
-            tags:
-                - Role
-            description: 设置用户角色（仅管理员可调用）
-            operationId: Role_SetUserRole
-            requestBody:
-                content:
-                    application/json:
-                        schema:
-                            $ref: '#/components/schemas/api.user.v1.role.SetUserRoleReq'
-                required: true
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/api.user.v1.role.SetUserRoleRes'
-    # ------------------------------------------------------------------
-    # 以下 4 条为手写路由（proto 未生成，见 app/user/internal/server/http.go
-    # 与 app/core_data/internal/server/http.go）：GET /v1/user/auth/me、
-    # POST /v1/user/auth/logout、POST /v1/core/spider/unbind、
-    # GET /v1/core/statistic/ranking。重新执行 make api 后需按本段手工补回。
-    # 鉴权：除登录/注册/登出外的接口均要求 HttpOnly Cookie 会话（juxfe_sid）。
-    # ------------------------------------------------------------------
-    /v1/user/auth/me:
-        get:
-            tags:
-                - Auth
-            summary: 获取当前登录用户资料（Cookie Session）
-            operationId: Auth_Me
-            security:
-                - cookieAuth: []
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/JuxfeMeReply'
-                "401":
-                    description: 未登录或会话已失效
-    /v1/user/auth/logout:
-        post:
-            tags:
-                - Auth
-            summary: 退出登录（销毁服务端会话，幂等且允许匿名调用）
-            operationId: Auth_Logout
-            security: []
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/JuxfeLogoutReply'
-    /v1/core/spider/unbind:
-        post:
-            tags:
-                - Spider
-            summary: 解绑 OJ 账号并清理该平台抓取数据（本人或教练/管理员）
-            operationId: Spider_Unbind
-            security:
-                - cookieAuth: []
-            requestBody:
-                required: true
-                content:
-                    application/json:
-                        schema:
-                            $ref: '#/components/schemas/JuxfeUnbindReq'
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/JuxfeUnbindReply'
-    /v1/core/statistic/ranking:
-        get:
-            tags:
-                - Statistic
-            summary: 批量排行榜（用户/团队；单次聚合替代前端逐用户请求）
-            operationId: Statistic_Ranking
-            security:
-                - cookieAuth: []
-            parameters:
-                - name: mode
-                  in: query
-                  description: user（默认）或 team
-                  schema:
-                      type: string
-                - name: page
-                  in: query
-                  schema:
-                      type: integer
-                      format: int64
-                - name: pageSize
-                  in: query
-                  schema:
-                      type: integer
-                      format: int64
-            responses:
-                "200":
-                    description: OK
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/JuxfeRankingResponse'
-components:
-    securitySchemes:
-        cookieAuth:
-            type: apiKey
-            in: cookie
-            name: juxfe_sid
-            description: 登录成功后下发的 HttpOnly 会话 Cookie（服务端 Redis Session，30 天绝对有效期 / 7 天滑动有效期）。
-    schemas:
-        api.agent.v1.summary.GetSummaryReply:
-            type: object
-            properties:
-                code:
-                    type: string
-                msg:
-                    type: string
-                resp:
-                    type: string
-        api.core.v1.bulletin.BulletinInfo:
-            type: object
-            properties:
-                id:
-                    type: string
-                title:
-                    type: string
-                content:
-                    type: string
-                authorId:
-                    type: string
-                authorName:
-                    type: string
-                isPinned:
-                    type: boolean
-                createdAt:
-                    type: string
-                updatedAt:
-                    type: string
-            description: 公告实体
-        api.core.v1.bulletin.CreateBulletinReq:
-            type: object
-            properties:
-                title:
-                    type: string
-                content:
-                    type: string
-                isPinned:
-                    type: boolean
-            description: 创建公告
-        api.core.v1.bulletin.CreateBulletinRes:
-            type: object
-            properties:
-                code:
-                    type: string
-                message:
-                    type: string
-                data:
-                    $ref: '#/components/schemas/api.core.v1.bulletin.BulletinInfo'
-        api.core.v1.bulletin.DeleteBulletinRes:
-            type: object
-            properties:
-                code:
-                    type: string
-                message:
-                    type: string
-        api.core.v1.bulletin.GetBulletinRes:
-            type: object
-            properties:
-                code:
-                    type: string
-                message:
-                    type: string
-                data:
-                    $ref: '#/components/schemas/api.core.v1.bulletin.BulletinInfo'
-        api.core.v1.bulletin.ListBulletinRes:
-            type: object
-            properties:
-                code:
-                    type: string
-                message:
-                    type: string
-                data:
+                  list:
                     type: array
                     items:
-                        $ref: '#/components/schemas/api.core.v1.bulletin.BulletinInfo'
-                total:
-                    type: string
-                page:
-                    type: string
-                pageSize:
-                    type: string
-        api.core.v1.bulletin.UpdateBulletinReq:
-            type: object
-            properties:
-                id:
-                    type: string
-                title:
-                    type: string
-                content:
-                    type: string
-                isPinned:
-                    type: boolean
-            description: 更新公告
-        api.core.v1.bulletin.UpdateBulletinRes:
-            type: object
-            properties:
-                code:
-                    type: string
-                message:
-                    type: string
-                data:
-                    $ref: '#/components/schemas/api.core.v1.bulletin.BulletinInfo'
-        api.core.v1.contest_log.ContestLog:
-            type: object
-            properties:
-                id:
-                    type: integer
-                    format: uint32
-                platform:
-                    type: string
-                contestId:
-                    type: string
-                contestName:
-                    type: string
-                contestUrl:
-                    type: string
-                totalCount:
-                    type: integer
-                    format: int32
-                time:
-                    type: string
-                endTime:
-                    type: string
-            description: 竞赛日志消息体
-        api.core.v1.contest_log.GetContestListRes:
-            type: object
-            properties:
-                code:
-                    type: string
-                message:
-                    type: string
-                data:
+                      type: object
+                      properties:
+                        id: *id001
+                        targetUserId: *id001
+                        targetUsername: &id002
+                          type: string
+                        targetName: *id002
+                        lastMessage: *id002
+                        unreadCount: *id001
+                        updatedAt: *id001
+                      additionalProperties: true
+                  total: *id001
+                  page: *id001
+                  pageSize: *id001
+                  unreadCount: *id001
+                additionalProperties: true
+  /v1/user/message/thread:
+    get:
+      tags:
+      - Message
+      summary: 获取与指定用户的聊天记录
+      operationId: Message_Thread
+      parameters:
+      - name: userId
+        in: query
+        schema: *id001
+        description: 对方用户 ID
+      - name: page
+        in: query
+        schema: *id001
+      - name: pageSize
+        in: query
+        schema: *id001
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: *id003
+                  list:
+                    type: array
+                    items: &id004
+                      type: object
+                      properties:
+                        id: *id001
+                        threadId: *id001
+                        senderId: *id001
+                        receiverId: *id001
+                        content: *id002
+                        isRead: *id003
+                        createdAt: *id001
+                      additionalProperties: true
+                  total: *id001
+                  page: *id001
+                  pageSize: *id001
+                additionalProperties: true
+  /v1/user/message/send:
+    post:
+      tags:
+      - Message
+      summary: 给指定用户发送私信
+      operationId: Message_Send
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                receiverId: *id001
+                content: *id002
+              additionalProperties: true
+              required:
+              - receiverId
+              - content
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: *id003
+                  message: *id002
+                  data: *id004
+                additionalProperties: true
+  /v1/user/message/read:
+    post:
+      tags:
+      - Message
+      summary: 标记与指定用户的会话已读
+      operationId: Message_MarkRead
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                userId: *id001
+              additionalProperties: true
+              required:
+              - userId
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: *id003
+                  message: *id002
+                additionalProperties: true
+  /v1/user/message/unread-count:
+    get:
+      tags:
+      - Message
+      summary: 获取当前用户未读私信总数
+      operationId: Message_UnreadCount
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: *id003
+                  unreadCount: *id001
+                additionalProperties: true
+  /v1/user/message/broadcast:
+    post:
+      tags:
+      - Message
+      summary: 教练/管理员群发站内消息
+      operationId: Message_Broadcast
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                content: *id002
+              additionalProperties: true
+              required:
+              - content
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: *id003
+                  message: *id002
+                  count: *id001
+                additionalProperties: true
+  /v1/user/profile/change-password:
+    post:
+      tags:
+      - Profile
+      summary: 修改本人密码（需校验旧密码）
+      operationId: Profile_ChangePassword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                userId: *id001
+                oldPassword: *id002
+                newPassword: *id002
+              additionalProperties: true
+              required:
+              - userId
+              - newPassword
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: *id003
+                  message: *id002
+                additionalProperties: true
+  /v1/user/profile/delete:
+    post:
+      tags:
+      - Profile
+      summary: 删除用户（软删并清理 OJ 数据，本人或教练/管理员）
+      operationId: Profile_DeleteUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                userId: *id001
+              additionalProperties: true
+              required:
+              - userId
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: *id003
+                  message: *id002
+                additionalProperties: true
+  /v1/user/system/register-invite-code:
+    get:
+      tags:
+      - System
+      summary: 查询当前注册邀请码（管理员）
+      operationId: System_GetRegisterInviteCode
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: *id003
+                  message: *id002
+                  inviteCode: *id002
+                additionalProperties: true
+    post:
+      tags:
+      - System
+      summary: 更新注册邀请码（管理员）
+      operationId: System_UpdateRegisterInviteCode
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                inviteCode: *id002
+              additionalProperties: true
+              required:
+              - inviteCode
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: *id003
+                  message: *id002
+                  inviteCode: *id002
+                additionalProperties: true
+  /v1/user/system/operation-logs:
+    get:
+      tags:
+      - System
+      summary: 查询用户模块操作日志（教练/管理员）
+      operationId: System_OperationLogs
+      parameters:
+      - name: page
+        in: query
+        schema: *id001
+      - name: pageSize
+        in: query
+        schema: *id001
+      - name: action
+        in: query
+        schema: *id002
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: *id001
+                  message: *id002
+                  data:
                     type: array
                     items:
-                        $ref: '#/components/schemas/api.core.v1.contest_log.ContestLog'
-                total:
-                    type: string
-            description: 获取竞赛列表响应
-        api.core.v1.contest_log.GetContestRankingRes:
-            type: object
-            properties:
-                code:
-                    type: string
-                message:
-                    type: string
-                contest:
-                    $ref: '#/components/schemas/api.core.v1.contest_log.ContestLog'
-                data:
+                      type: object
+                      properties: {}
+                      additionalProperties: true
+                  total: *id001
+                additionalProperties: true
+  /v1/user/team/detail:
+    get:
+      tags:
+      - Team
+      summary: 获取团队详情与成员列表
+      operationId: Team_Detail
+      parameters:
+      - name: groupId
+        in: query
+        schema: *id001
+        description: 团队 ID
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: *id003
+                  id: *id001
+                  name: *id002
+                  avatar: *id002
+                  describe: *id002
+                  ownerId: *id001
+                  members:
                     type: array
                     items:
-                        $ref: '#/components/schemas/api.core.v1.contest_log.RankingItem'
-                total:
-                    type: string
-                problems:
+                      type: object
+                      properties:
+                        userId: *id001
+                        name: *id002
+                        username: *id002
+                        avatar: *id002
+                        roleId:
+                          type: integer
+                          format: int32
+                      additionalProperties: true
+                additionalProperties: true
+  /v1/user/team/create:
+    post:
+      tags:
+      - Team
+      summary: 创建团队（创建者成为队长）
+      operationId: Team_Create
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: *id002
+                avatar: *id002
+                describe: *id002
+              additionalProperties: true
+              required:
+              - name
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: *id003
+                  id: *id001
+                  name: *id002
+                  avatar: *id002
+                  describe: *id002
+                  inviteCode: *id002
+                additionalProperties: true
+  /v1/user/team/update:
+    post:
+      tags:
+      - Team
+      summary: 队长编辑团队名称、头像与描述
+      operationId: Team_Update
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                id: *id001
+                name: *id002
+                avatar: *id002
+                describe: *id002
+              additionalProperties: true
+              required:
+              - id
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: &id005
+                type: object
+                properties:
+                  success: *id003
+                  message: *id002
+                additionalProperties: true
+  /v1/user/team/invite:
+    post:
+      tags:
+      - Team
+      summary: 队长邀请无团队用户加入
+      operationId: Team_Invite
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                inviteeId: *id001
+              additionalProperties: true
+              required:
+              - inviteeId
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: *id005
+  /v1/user/team/member/remove:
+    post:
+      tags:
+      - Team
+      summary: 队长移除非队长成员
+      operationId: Team_RemoveMember
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                userId: *id001
+              additionalProperties: true
+              required:
+              - userId
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: *id005
+  /v1/user/team/owner/transfer:
+    post:
+      tags:
+      - Team
+      summary: 队长转移队长身份给团队成员
+      operationId: Team_TransferOwner
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                userId: *id001
+              additionalProperties: true
+              required:
+              - userId
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: *id005
+  /v1/user/team/leave:
+    post:
+      tags:
+      - Team
+      summary: 普通队员退出当前团队
+      operationId: Team_Leave
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: *id005
+  /v1/user/team/disband:
+    post:
+      tags:
+      - Team
+      summary: 队长解散团队
+      operationId: Team_Disband
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: *id005
+  /v1/user/team/invites:
+    get:
+      tags:
+      - Team
+      summary: 获取当前用户待处理团队邀请
+      operationId: Team_Invites
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: *id003
+                  list:
                     type: array
                     items:
-                        $ref: '#/components/schemas/api.core.v1.contest_log.ProblemColumn'
-                degradedReason:
-                    type: string
-            description: 获取竞赛排行榜响应
-        api.core.v1.contest_log.GetUserContestHistoryRes:
-            type: object
-            properties:
-                code:
-                    type: string
-                message:
-                    type: string
-                data:
+                      type: object
+                      properties:
+                        id: *id001
+                        groupId: *id001
+                        teamName: *id002
+                        inviterId: *id001
+                        inviterName: *id002
+                        createdAt: *id001
+                      additionalProperties: true
+                additionalProperties: true
+  /v1/user/team/invite/respond:
+    post:
+      tags:
+      - Team
+      summary: 同意或拒绝团队邀请
+      operationId: Team_RespondInvite
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                inviteId: *id001
+                accept: *id003
+              additionalProperties: true
+              required:
+              - inviteId
+              - accept
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: *id005
+  /v1/core/statistic/platform-period:
+    get:
+      tags:
+      - Statistic
+      summary: 各平台周期提交/AC 统计
+      operationId: Statistic_PlatformPeriod
+      parameters:
+      - name: userId
+        in: query
+        schema: *id001
+        description: -1 表示全站
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: *id001
+                  data:
                     type: array
                     items:
-                        $ref: '#/components/schemas/api.core.v1.contest_log.ContestLog'
-            description: 获取用户竞赛历史响应
-        api.core.v1.contest_log.ProblemColumn:
-            type: object
-            properties:
-                index:
-                    type: string
-                name:
-                    type: string
-                problemKey:
-                    type: string
-                contestAccepted:
-                    type: integer
-                    format: int32
-                contestAttempted:
-                    type: integer
-                    format: int32
-                upsolveAccepted:
-                    type: integer
-                    format: int32
-                problemUrl:
-                    type: string
-            description: 题目列
-        api.core.v1.contest_log.ProblemResult:
-            type: object
-            properties:
-                problemKey:
-                    type: string
-                status:
-                    type: string
-                acceptedMinute:
-                    type: integer
-                    format: int32
-                wrongBeforeAc:
-                    type: integer
-                    format: int32
-                wrongAttempts:
-                    type: integer
-                    format: int32
-                upsolved:
-                    type: boolean
-            description: 单用户单题结果
-        api.core.v1.contest_log.RankingItem:
-            type: object
-            properties:
-                rank:
-                    type: string
-                userId:
-                    type: string
-                name:
-                    type: string
-                avatar:
-                    type: string
-                score:
-                    type: integer
-                    format: int32
-                acCount:
-                    type: integer
-                    format: int32
-                totalCount:
-                    type: integer
-                    format: int32
-                penalty:
-                    type: integer
-                    format: int32
-                problemResults:
+                      type: object
+                      properties:
+                        platform: *id002
+                        submit: &id006
+                          type: object
+                          properties:
+                            today: *id001
+                            thisWeek: *id001
+                            lastWeek: *id001
+                            thisMonth: *id001
+                            lastMonth: *id001
+                            thisYear: *id001
+                            lastYear: *id001
+                            total: *id001
+                          additionalProperties: true
+                        ac: *id006
+                      additionalProperties: true
+                additionalProperties: true
+  /v1/core/statistic/team-period:
+    get:
+      tags:
+      - Statistic
+      summary: 团队成员周期统计（userIds 逗号分隔）
+      operationId: Statistic_TeamPeriod
+      parameters:
+      - name: userIds
+        in: query
+        schema: *id002
+        description: 逗号分隔的用户 ID，最多 100 个
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: *id001
+                  message: *id002
+                  members:
                     type: array
-                    items:
-                        $ref: '#/components/schemas/api.core.v1.contest_log.ProblemResult'
-                groupId:
-                    type: string
-                username:
-                    type: string
-            description: 排行榜项
-        api.core.v1.spider.JobInfo:
-            type: object
-            properties:
-                jobId:
-                    type: string
-                userId:
-                    type: string
-                requesterId:
-                    type: string
-                source:
-                    type: string
-                status:
-                    type: string
-                needAll:
-                    type: boolean
-                currentPlatform:
-                    type: string
-                totalPlatforms:
-                    type: integer
-                    format: int32
-                finishedPlatforms:
-                    type: integer
-                    format: int32
-                error:
-                    type: string
-                createdAt:
-                    type: string
-                startedAt:
-                    type: string
-                finishedAt:
-                    type: string
-                updatedAt:
-                    type: string
-        api.core.v1.spider.JobRes:
-            type: object
-            properties:
-                code:
-                    type: string
-                message:
-                    type: string
-                data:
-                    $ref: '#/components/schemas/api.core.v1.spider.JobInfo'
-        api.core.v1.spider.JobsRes:
-            type: object
-            properties:
-                code:
-                    type: string
-                message:
-                    type: string
-                data:
+                    items: &id007
+                      type: object
+                      properties:
+                        userId: *id001
+                        submit: *id006
+                        ac: *id006
+                        waTotal: *id001
+                      additionalProperties: true
+                  total: *id007
+                additionalProperties: true
+  /v1/core/statistic/explanation:
+    get:
+      tags:
+      - Statistic
+      summary: 获取统计口径说明
+      operationId: Statistic_Explanation
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: *id001
+                  message: *id002
+                  title: *id002
+                  summary: *id002
+                  bullets:
                     type: array
-                    items:
-                        $ref: '#/components/schemas/api.core.v1.spider.JobInfo'
-                total:
-                    type: string
-        api.core.v1.spider.SetSpiderRep:
-            type: object
-            properties:
-                code:
-                    type: integer
-                    format: int32
-                message:
-                    type: string
-        api.core.v1.spider.SetSpiderReq:
-            type: object
-            properties:
-                userId:
-                    type: string
-                platform:
-                    type: string
-                username:
-                    type: string
-        api.core.v1.spider.StatusRes:
-            type: object
-            properties:
-                code:
-                    type: string
-                message:
-                    type: string
-                data:
-                    type: array
-                    items:
-                        $ref: '#/components/schemas/api.core.v1.spider.SyncStatusInfo'
-                staleAfterSeconds:
-                    type: string
-                generatedAt:
-                    type: string
-        api.core.v1.spider.SyncStatusInfo:
-            type: object
-            properties:
-                platform:
-                    type: string
-                username:
-                    type: string
-                status:
-                    type: string
-                lastStartedAt:
-                    type: string
-                lastFinishedAt:
-                    type: string
-                lastSuccessAt:
-                    type: string
-                lastError:
-                    type: string
-                lastFetchedCount:
-                    type: string
-                isStale:
-                    type: boolean
-                canViewError:
-                    type: boolean
-                updatedAt:
-                    type: string
-        api.core.v1.spider.UpdateReq:
-            type: object
-            properties:
-                userId:
-                    type: string
-                platform:
-                    type: string
-        api.core.v1.spider.UpdateRes:
-            type: object
-            properties:
-                code:
-                    type: string
-                message:
-                    type: string
-                jobId:
-                    type: string
-        api.core.v1.statistic.AcCount:
-            type: object
-            properties:
-                today:
-                    type: string
-                thisWeek:
-                    type: string
-                lastWeek:
-                    type: string
-                thisMonth:
-                    type: string
-                lastMonth:
-                    type: string
-                thisYear:
-                    type: string
-                lastYear:
-                    type: string
-                total:
-                    type: string
-        api.core.v1.statistic.HeatmapResp:
-            type: object
-            properties:
-                code:
-                    type: string
-                data:
-                    type: array
-                    items:
-                        $ref: '#/components/schemas/api.core.v1.statistic.HeatmapResp_HeatmapItem'
-        api.core.v1.statistic.HeatmapResp_HeatmapItem:
-            type: object
-            properties:
-                date:
-                    type: string
-                count:
-                    type: string
-        api.core.v1.statistic.PeriodCountResp:
-            type: object
-            properties:
-                code:
-                    type: string
-                data:
-                    $ref: '#/components/schemas/api.core.v1.statistic.PeriodData'
-        api.core.v1.statistic.PeriodData:
-            type: object
-            properties:
-                submit:
-                    $ref: '#/components/schemas/api.core.v1.statistic.SubmitCount'
-                ac:
-                    $ref: '#/components/schemas/api.core.v1.statistic.AcCount'
-        api.core.v1.statistic.SubmitCount:
-            type: object
-            properties:
-                today:
-                    type: string
-                thisWeek:
-                    type: string
-                lastWeek:
-                    type: string
-                thisMonth:
-                    type: string
-                lastMonth:
-                    type: string
-                thisYear:
-                    type: string
-                lastYear:
-                    type: string
-                total:
-                    type: string
-        api.core.v1.submit_log.GetSubmitLogRes:
-            type: object
-            properties:
-                data:
-                    type: array
-                    items:
-                        $ref: '#/components/schemas/api.core.v1.submit_log.SubmitLog'
-        api.core.v1.submit_log.SubmitLog:
-            type: object
-            properties:
-                id:
-                    type: integer
-                    format: uint32
-                platform:
-                    type: string
-                userId:
-                    type: string
-                submitId:
-                    type: string
-                contest:
-                    type: string
-                problem:
-                    type: string
-                lang:
-                    type: string
-                status:
-                    type: string
-                time:
-                    type: string
-        api.user.group.CreateReply:
-            type: object
-            properties:
-                id:
-                    type: string
-                message:
-                    type: string
-        api.user.group.CreateRequest:
-            type: object
-            properties:
-                name:
-                    type: string
-                describe:
-                    type: string
-        api.user.group.DeleteReply:
-            type: object
-            properties:
-                success:
-                    type: boolean
-        api.user.group.DeleteRequest:
-            type: object
-            properties:
-                id:
-                    type: string
-        api.user.group.GetReply:
-            type: object
-            properties:
-                id:
-                    type: string
-                name:
-                    type: string
-                describe:
-                    type: string
-                users:
-                    type: array
-                    items:
-                        $ref: '#/components/schemas/api.user.group.User'
-        api.user.group.ListReply:
-            type: object
-            properties:
-                list:
-                    type: array
-                    items:
-                        $ref: '#/components/schemas/api.user.group.GetReply'
-                total:
-                    type: string
-        api.user.group.UpdateReply:
-            type: object
-            properties:
-                success:
-                    type: boolean
-        api.user.group.UpdateRequest:
-            type: object
-            properties:
-                id:
-                    type: string
-                name:
-                    type: string
-                describe:
-                    type: string
-        api.user.group.User:
-            type: object
-            properties:
-                userId:
-                    type: string
-                username:
-                    type: string
-                name:
-                    type: string
-                groupId:
-                    type: string
-                avatar:
-                    type: string
-                lastSubmit:
-                    type: string
-        api.user.v1.GetByIdRes:
-            type: object
-            properties:
-                userId:
-                    type: string
-                username:
-                    type: string
-                name:
-                    type: string
-                email:
-                    type: string
-                groupId:
-                    type: string
-                avatar:
-                    type: string
-                emailEnabled:
-                    type: boolean
-                roleId:
-                    type: integer
-                    format: int32
-                spiders:
-                    type: array
-                    items:
-                        $ref: '#/components/schemas/api.user.v1.GetByIdRes_Spiders'
-        api.user.v1.GetByIdRes_Spiders:
-            type: object
-            properties:
-                platform:
-                    type: string
-                username:
-                    type: string
-        api.user.v1.GetByIdsReq:
-            type: object
-            properties:
-                userIds:
-                    type: array
-                    items:
-                        type: string
-        api.user.v1.GetByIdsRes:
-            type: object
-            properties:
-                profiles:
-                    type: array
-                    items:
-                        $ref: '#/components/schemas/api.user.v1.GetByIdsRes_UserProfile'
-        api.user.v1.GetByIdsRes_UserProfile:
-            type: object
-            properties:
-                userId:
-                    type: string
-                name:
-                    type: string
-                avatar:
-                    type: string
-                groupId:
-                    type: string
-                username:
-                    type: string
-        api.user.v1.GetByNameRes:
-            type: object
-            properties:
-                list:
-                    type: array
-                    items:
-                        $ref: '#/components/schemas/api.user.v1.GetByNameRes_UserList'
-        api.user.v1.GetByNameRes_UserList:
-            type: object
-            properties:
-                userId:
-                    type: string
-                name:
-                    type: string
-        api.user.v1.GetListRes:
-            type: object
-            properties:
-                list:
-                    type: array
-                    items:
-                        $ref: '#/components/schemas/api.user.v1.GetListRes_List'
-                total:
-                    type: string
-        api.user.v1.GetListRes_List:
-            type: object
-            properties:
-                userId:
-                    type: string
-                username:
-                    type: string
-                name:
-                    type: string
-                groupId:
-                    type: string
-                avatar:
-                    type: string
-                lastSubmit:
-                    type: string
-                roleId:
-                    type: integer
-                    format: int32
-        api.user.v1.GetUserIdsByGroupRes:
-            type: object
-            properties:
-                userIds:
-                    type: array
-                    items:
-                        type: string
-        api.user.v1.LoginReq:
-            type: object
-            properties:
-                username:
-                    type: string
-                password:
-                    type: string
-        api.user.v1.LoginRes:
-            type: object
-            properties:
-                success:
-                    type: boolean
-                message:
-                    type: string
-                jwtToken:
-                    type: string
-        api.user.v1.MoveGroupReq:
-            type: object
-            properties:
-                userId:
-                    type: string
-                groupId:
-                    type: string
-        api.user.v1.MoveGroupRes:
-            type: object
-            properties:
-                code:
-                    type: string
-                message:
-                    type: string
-        api.user.v1.RegisterReq:
-            type: object
-            properties:
-                username:
-                    type: string
-                password:
-                    type: string
-                name:
-                    type: string
-                email:
-                    type: string
-                groupId:
-                    type: string
-                inviteCode:
-                    type: string
-        api.user.v1.RegisterRes:
-            type: object
-            properties:
-                success:
-                    type: boolean
-                message:
-                    type: string
-        api.user.v1.SetEmailEnabledReq:
-            type: object
-            properties:
-                userId:
-                    type: string
-                enabled:
-                    type: boolean
-        api.user.v1.SetEmailEnabledRes:
-            type: object
-            properties:
-                code:
-                    type: string
-                message:
-                    type: string
-        api.user.v1.UpdateReq:
-            type: object
-            properties:
-                userId:
-                    type: string
-                name:
-                    type: string
-                email:
-                    type: string
-                avatar:
-                    type: string
-        api.user.v1.UpdateRes:
-            type: object
-            properties:
-                code:
-                    type: string
-                message:
-                    type: string
-        api.user.v1.role.ListRes:
-            type: object
-            properties:
-                roles:
-                    type: array
-                    items:
-                        $ref: '#/components/schemas/api.user.v1.role.RoleInfo'
-        api.user.v1.role.RoleInfo:
-            type: object
-            properties:
-                roleId:
-                    type: integer
-                    format: int32
-                name:
-                    type: string
-            description: 角色定义
-        api.user.v1.role.SetUserRoleReq:
-            type: object
-            properties:
-                userId:
-                    type: string
-                roleId:
-                    type: integer
-                    format: int32
-        api.user.v1.role.SetUserRoleRes:
-            type: object
-            properties:
-                code:
-                    type: string
-                message:
-                    type: string
-        JuxfeMeReply:
-            type: object
-            properties:
-                code:
-                    type: integer
-                    format: int64
-                message:
-                    type: string
-                data:
-                    $ref: '#/components/schemas/JuxfeMeData'
-        JuxfeMeData:
-            type: object
-            properties:
-                userId:
-                    type: integer
-                    format: int64
-                username:
-                    type: string
-                name:
-                    type: string
-                email:
-                    type: string
-                avatar:
-                    type: string
-                groupId:
-                    type: integer
-                    format: int64
-                roleId:
-                    type: integer
-                    format: int32
-                emailEnabled:
-                    type: boolean
-        JuxfeLogoutReply:
-            type: object
-            properties:
-                success:
-                    type: boolean
-                message:
-                    type: string
-        JuxfeUnbindReq:
-            type: object
-            required:
-                - userId
-                - platform
-            properties:
-                userId:
-                    type: integer
-                    format: int64
-                platform:
-                    type: string
-                    enum:
-                        - CodeForces
-                        - AtCoder
-                        - NowCoder
-                        - LuoGu
-                        - QOJ
-        JuxfeUnbindReply:
-            type: object
-            properties:
-                code:
-                    type: integer
-                    format: int32
-                message:
-                    type: string
-                userId:
-                    type: integer
-                    format: int64
-                platform:
-                    type: string
-                removed:
-                    type: boolean
-        JuxfeRankingResponse:
-            type: object
-            properties:
-                code:
-                    type: integer
-                    format: int64
-                message:
-                    type: string
-                data:
-                    $ref: '#/components/schemas/JuxfeRankingData'
-        JuxfeRankingData:
-            type: object
-            properties:
-                mode:
-                    type: string
-                    description: user 或 team
-                page:
-                    type: integer
-                    format: int64
-                pageSize:
-                    type: integer
-                    format: int64
-                total:
-                    type: integer
-                    format: int64
-                list:
-                    type: array
-                    items:
-                        $ref: '#/components/schemas/JuxfeRankingRow'
-        JuxfeRankingRow:
-            type: object
-            properties:
-                id:
-                    type: integer
-                    format: int64
-                userId:
-                    type: integer
-                    format: int64
-                username:
-                    type: string
-                name:
-                    type: string
-                avatar:
-                    type: string
-                groupId:
-                    type: integer
-                    format: int64
-                groupName:
-                    type: string
-                describe:
-                    type: string
-                acCount:
-                    type: integer
-                    format: int64
-                submitCount:
-                    type: integer
-                    format: int64
-                lastSubmitTime:
-                    type: integer
-                    format: int64
-                members:
-                    type: integer
-                    format: int64
-                period:
+                    items: *id002
+                  generatedAt: *id001
+                additionalProperties: true
+  /v1/core/statistic/platform-detail:
+    get:
+      tags:
+      - Statistic
+      summary: 平台统计明细（AC 题分页 / 提交记录分页）
+      operationId: Statistic_PlatformDetail
+      parameters:
+      - name: userId
+        in: query
+        schema: *id001
+      - name: platform
+        in: query
+        schema: *id002
+      - name: mode
+        in: query
+        schema: *id002
+        description: ac（默认）或 submit
+      - name: page
+        in: query
+        schema: *id001
+      - name: pageSize
+        in: query
+        schema: *id001
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: *id001
+                  message: *id002
+                  userId: *id001
+                  platform: *id002
+                  mode: *id002
+                  total: *id001
+                  summary:
                     type: object
-                    properties:
-                        submit:
-                            $ref: '#/components/schemas/JuxfeRankingCount'
-                        ac:
-                            $ref: '#/components/schemas/JuxfeRankingCount'
-        JuxfeRankingCount:
-            type: object
-            properties:
-                today: {type: integer, format: int64}
-                thisWeek: {type: integer, format: int64}
-                lastWeek: {type: integer, format: int64}
-                thisMonth: {type: integer, format: int64}
-                lastMonth: {type: integer, format: int64}
-                thisYear: {type: integer, format: int64}
-                lastYear: {type: integer, format: int64}
-                total: {type: integer, format: int64}
+                    properties: {}
+                    additionalProperties: true
+                  policy:
+                    type: array
+                    items: *id002
+                  records:
+                    type: array
+                    items:
+                      type: object
+                      properties: {}
+                      additionalProperties: true
+                  problems:
+                    type: array
+                    items:
+                      type: object
+                      properties: {}
+                      additionalProperties: true
+                additionalProperties: true
+  /v1/core/achievement/global-snapshot:
+    get:
+      tags:
+      - Statistic
+      summary: 全站成就快照（30 分钟缓存）
+      operationId: Statistic_AchievementGlobalSnapshot
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: *id001
+                  message: *id002
+                  rates:
+                    type: object
+                    properties: {}
+                    additionalProperties: true
+                  nightPercentiles:
+                    type: object
+                    properties: {}
+                    additionalProperties: true
+                  siteContexts:
+                    type: object
+                    properties: {}
+                    additionalProperties: true
+                  generatedAt: *id001
+                additionalProperties: true
+  /v1/core/operation-logs:
+    get:
+      tags:
+      - Statistic
+      summary: 查询核心数据模块操作日志（教练/管理员）
+      operationId: Statistic_OperationLogs
+      parameters:
+      - name: page
+        in: query
+        schema: *id001
+      - name: pageSize
+        in: query
+        schema: *id001
+      - name: action
+        in: query
+        schema: *id002
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: *id001
+                  message: *id002
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties: {}
+                      additionalProperties: true
+                  total: *id001
+                additionalProperties: true
+  /v1/core/snapshot:
+    get:
+      tags:
+      - Statistic
+      summary: 读取功能快照（成就/训练周报）
+      operationId: Statistic_GetSnapshot
+      parameters:
+      - name: userId
+        in: query
+        schema: *id001
+      - name: kind
+        in: query
+        schema: *id002
+        description: achievement 或 weekly_report
+      - name: sourceHash
+        in: query
+        schema: *id002
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: *id001
+                  message: *id002
+                  data:
+                    type: object
+                    properties: {}
+                    additionalProperties: true
+                additionalProperties: true
+    post:
+      tags:
+      - Statistic
+      summary: 写入功能快照（成就/训练周报）
+      operationId: Statistic_SaveSnapshot
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                userId: *id001
+                kind: *id002
+                sourceHash: *id002
+                payload:
+                  type: object
+                  properties: {}
+                  additionalProperties: true
+              additionalProperties: true
+              required:
+              - userId
+              - kind
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: *id001
+                  message: *id002
+                  data:
+                    type: object
+                    properties: {}
+                    additionalProperties: true
+                additionalProperties: true
+  /v1/core/spider/audit:
+    get:
+      tags:
+      - Spider
+      summary: 按平台查询抓取审计数据
+      operationId: Spider_Audit
+      parameters:
+      - name: userId
+        in: query
+        schema: *id001
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: *id001
+                  message: *id002
+                  userId: *id001
+                  staleAfterSeconds: *id001
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties: {}
+                      additionalProperties: true
+                additionalProperties: true
+  /v1/core/spider/health:
+    get:
+      tags:
+      - Spider
+      summary: 抓取队列与服务健康检查（教练/管理员）
+      operationId: Spider_Health
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: *id001
+                  message: *id002
+                  status: *id002
+                  redis:
+                    type: object
+                    properties: {}
+                    additionalProperties: true
+                  asynq:
+                    type: object
+                    properties: {}
+                    additionalProperties: true
+                additionalProperties: true
+  /v1/core/spider/retry:
+    post:
+      tags:
+      - Spider
+      summary: 重试失败的抓取任务（本人、教练和管理员可用）
+      operationId: Spider_Retry
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                jobId: *id001
+              additionalProperties: true
+              required:
+              - jobId
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: *id001
+                  message: *id002
+                additionalProperties: true
+  /v1/core/spider/rebuild-all:
+    post:
+      tags:
+      - Spider
+      summary: 触发全站全量重爬（管理员/教练）
+      operationId: Spider_RebuildAll
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: *id001
+                  message: *id002
+                additionalProperties: true
+  /v1/core/statistic/cache-clear:
+    post:
+      tags:
+      - Statistic
+      summary: 清理统计缓存（管理员/教练；空 body 清全站）
+      operationId: Statistic_CacheClear
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                userId: *id001
+              additionalProperties: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: *id001
+                  message: *id002
+                  userId: *id001
+                  deletedKeys: *id001
+                additionalProperties: true
+  /v1/core/statistic/cache-status:
+    get:
+      tags:
+      - Statistic
+      summary: 查看统计缓存状态（管理员/教练）
+      operationId: Statistic_CacheStatus
+      parameters:
+      - name: userId
+        in: query
+        schema: *id001
+        description: -1 表示全站
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code: *id001
+                  message: *id002
+                  userId: *id001
+                  keys:
+                    type: array
+                    items:
+                      type: object
+                      properties: {}
+                      additionalProperties: true
+                  generatedAt: *id001
+                additionalProperties: true
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: juxfe_sid
+      description: 登录成功后下发的 HttpOnly 会话 Cookie（服务端 Redis Session，30 天绝对有效期 / 7 天滑动有效期）。
+  schemas:
+    api.agent.v1.summary.GetSummaryReply:
+      type: object
+      properties:
+        code:
+          type: string
+        msg:
+          type: string
+        resp:
+          type: string
+    api.core.v1.bulletin.BulletinInfo:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        content:
+          type: string
+        authorId:
+          type: string
+        authorName:
+          type: string
+        isPinned:
+          type: boolean
+        createdAt:
+          type: string
+        updatedAt:
+          type: string
+      description: 公告实体
+    api.core.v1.bulletin.CreateBulletinReq:
+      type: object
+      properties:
+        title:
+          type: string
+        content:
+          type: string
+        isPinned:
+          type: boolean
+      description: 创建公告
+    api.core.v1.bulletin.CreateBulletinRes:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/api.core.v1.bulletin.BulletinInfo'
+    api.core.v1.bulletin.DeleteBulletinRes:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+    api.core.v1.bulletin.GetBulletinRes:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/api.core.v1.bulletin.BulletinInfo'
+    api.core.v1.bulletin.ListBulletinRes:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/api.core.v1.bulletin.BulletinInfo'
+        total:
+          type: string
+        page:
+          type: string
+        pageSize:
+          type: string
+    api.core.v1.bulletin.UpdateBulletinReq:
+      type: object
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        content:
+          type: string
+        isPinned:
+          type: boolean
+      description: 更新公告
+    api.core.v1.bulletin.UpdateBulletinRes:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/api.core.v1.bulletin.BulletinInfo'
+    api.core.v1.contest_log.ContestLog:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: uint32
+        platform:
+          type: string
+        contestId:
+          type: string
+        contestName:
+          type: string
+        contestUrl:
+          type: string
+        totalCount:
+          type: integer
+          format: int32
+        time:
+          type: string
+        endTime:
+          type: string
+      description: 竞赛日志消息体
+    api.core.v1.contest_log.GetContestListRes:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/api.core.v1.contest_log.ContestLog'
+        total:
+          type: string
+      description: 获取竞赛列表响应
+    api.core.v1.contest_log.GetContestRankingRes:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        contest:
+          $ref: '#/components/schemas/api.core.v1.contest_log.ContestLog'
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/api.core.v1.contest_log.RankingItem'
+        total:
+          type: string
+        problems:
+          type: array
+          items:
+            $ref: '#/components/schemas/api.core.v1.contest_log.ProblemColumn'
+        degradedReason:
+          type: string
+      description: 获取竞赛排行榜响应
+    api.core.v1.contest_log.GetUserContestHistoryRes:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/api.core.v1.contest_log.ContestLog'
+      description: 获取用户竞赛历史响应
+    api.core.v1.contest_log.ProblemColumn:
+      type: object
+      properties:
+        index:
+          type: string
+        name:
+          type: string
+        problemKey:
+          type: string
+        contestAccepted:
+          type: integer
+          format: int32
+        contestAttempted:
+          type: integer
+          format: int32
+        upsolveAccepted:
+          type: integer
+          format: int32
+        problemUrl:
+          type: string
+      description: 题目列
+    api.core.v1.contest_log.ProblemResult:
+      type: object
+      properties:
+        problemKey:
+          type: string
+        status:
+          type: string
+        acceptedMinute:
+          type: integer
+          format: int32
+        wrongBeforeAc:
+          type: integer
+          format: int32
+        wrongAttempts:
+          type: integer
+          format: int32
+        upsolved:
+          type: boolean
+      description: 单用户单题结果
+    api.core.v1.contest_log.RankingItem:
+      type: object
+      properties:
+        rank:
+          type: string
+        userId:
+          type: string
+        name:
+          type: string
+        avatar:
+          type: string
+        score:
+          type: integer
+          format: int32
+        acCount:
+          type: integer
+          format: int32
+        totalCount:
+          type: integer
+          format: int32
+        penalty:
+          type: integer
+          format: int32
+        problemResults:
+          type: array
+          items:
+            $ref: '#/components/schemas/api.core.v1.contest_log.ProblemResult'
+        groupId:
+          type: string
+        username:
+          type: string
+      description: 排行榜项
+    api.core.v1.spider.JobInfo:
+      type: object
+      properties:
+        jobId:
+          type: string
+        userId:
+          type: string
+        requesterId:
+          type: string
+        source:
+          type: string
+        status:
+          type: string
+        needAll:
+          type: boolean
+        currentPlatform:
+          type: string
+        totalPlatforms:
+          type: integer
+          format: int32
+        finishedPlatforms:
+          type: integer
+          format: int32
+        error:
+          type: string
+        createdAt:
+          type: string
+        startedAt:
+          type: string
+        finishedAt:
+          type: string
+        updatedAt:
+          type: string
+    api.core.v1.spider.JobRes:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/api.core.v1.spider.JobInfo'
+    api.core.v1.spider.JobsRes:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/api.core.v1.spider.JobInfo'
+        total:
+          type: string
+    api.core.v1.spider.SetSpiderRep:
+      type: object
+      properties:
+        code:
+          type: integer
+          format: int32
+        message:
+          type: string
+    api.core.v1.spider.SetSpiderReq:
+      type: object
+      properties:
+        userId:
+          type: string
+        platform:
+          type: string
+        username:
+          type: string
+    api.core.v1.spider.StatusRes:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/api.core.v1.spider.SyncStatusInfo'
+        staleAfterSeconds:
+          type: string
+        generatedAt:
+          type: string
+    api.core.v1.spider.SyncStatusInfo:
+      type: object
+      properties:
+        platform:
+          type: string
+        username:
+          type: string
+        status:
+          type: string
+        lastStartedAt:
+          type: string
+        lastFinishedAt:
+          type: string
+        lastSuccessAt:
+          type: string
+        lastError:
+          type: string
+        lastFetchedCount:
+          type: string
+        isStale:
+          type: boolean
+        canViewError:
+          type: boolean
+        updatedAt:
+          type: string
+    api.core.v1.spider.UpdateReq:
+      type: object
+      properties:
+        userId:
+          type: string
+        platform:
+          type: string
+    api.core.v1.spider.UpdateRes:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        jobId:
+          type: string
+    api.core.v1.statistic.AcCount:
+      type: object
+      properties:
+        today:
+          type: string
+        thisWeek:
+          type: string
+        lastWeek:
+          type: string
+        thisMonth:
+          type: string
+        lastMonth:
+          type: string
+        thisYear:
+          type: string
+        lastYear:
+          type: string
+        total:
+          type: string
+    api.core.v1.statistic.HeatmapResp:
+      type: object
+      properties:
+        code:
+          type: string
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/api.core.v1.statistic.HeatmapResp_HeatmapItem'
+    api.core.v1.statistic.HeatmapResp_HeatmapItem:
+      type: object
+      properties:
+        date:
+          type: string
+        count:
+          type: string
+    api.core.v1.statistic.PeriodCountResp:
+      type: object
+      properties:
+        code:
+          type: string
+        data:
+          $ref: '#/components/schemas/api.core.v1.statistic.PeriodData'
+    api.core.v1.statistic.PeriodData:
+      type: object
+      properties:
+        submit:
+          $ref: '#/components/schemas/api.core.v1.statistic.SubmitCount'
+        ac:
+          $ref: '#/components/schemas/api.core.v1.statistic.AcCount'
+    api.core.v1.statistic.SubmitCount:
+      type: object
+      properties:
+        today:
+          type: string
+        thisWeek:
+          type: string
+        lastWeek:
+          type: string
+        thisMonth:
+          type: string
+        lastMonth:
+          type: string
+        thisYear:
+          type: string
+        lastYear:
+          type: string
+        total:
+          type: string
+    api.core.v1.submit_log.GetSubmitLogRes:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/api.core.v1.submit_log.SubmitLog'
+    api.core.v1.submit_log.SubmitLog:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: uint32
+        platform:
+          type: string
+        userId:
+          type: string
+        submitId:
+          type: string
+        contest:
+          type: string
+        problem:
+          type: string
+        lang:
+          type: string
+        status:
+          type: string
+        time:
+          type: string
+    api.user.group.CreateReply:
+      type: object
+      properties:
+        id:
+          type: string
+        message:
+          type: string
+    api.user.group.CreateRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        describe:
+          type: string
+    api.user.group.DeleteReply:
+      type: object
+      properties:
+        success:
+          type: boolean
+    api.user.group.DeleteRequest:
+      type: object
+      properties:
+        id:
+          type: string
+    api.user.group.GetReply:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        describe:
+          type: string
+        users:
+          type: array
+          items:
+            $ref: '#/components/schemas/api.user.group.User'
+    api.user.group.ListReply:
+      type: object
+      properties:
+        list:
+          type: array
+          items:
+            $ref: '#/components/schemas/api.user.group.GetReply'
+        total:
+          type: string
+    api.user.group.UpdateReply:
+      type: object
+      properties:
+        success:
+          type: boolean
+    api.user.group.UpdateRequest:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        describe:
+          type: string
+    api.user.group.User:
+      type: object
+      properties:
+        userId:
+          type: string
+        username:
+          type: string
+        name:
+          type: string
+        groupId:
+          type: string
+        avatar:
+          type: string
+        lastSubmit:
+          type: string
+    api.user.v1.GetByIdRes:
+      type: object
+      properties:
+        userId:
+          type: string
+        username:
+          type: string
+        name:
+          type: string
+        email:
+          type: string
+        groupId:
+          type: string
+        avatar:
+          type: string
+        emailEnabled:
+          type: boolean
+        roleId:
+          type: integer
+          format: int32
+        spiders:
+          type: array
+          items:
+            $ref: '#/components/schemas/api.user.v1.GetByIdRes_Spiders'
+    api.user.v1.GetByIdRes_Spiders:
+      type: object
+      properties:
+        platform:
+          type: string
+        username:
+          type: string
+    api.user.v1.GetByIdsReq:
+      type: object
+      properties:
+        userIds:
+          type: array
+          items:
+            type: string
+    api.user.v1.GetByIdsRes:
+      type: object
+      properties:
+        profiles:
+          type: array
+          items:
+            $ref: '#/components/schemas/api.user.v1.GetByIdsRes_UserProfile'
+    api.user.v1.GetByIdsRes_UserProfile:
+      type: object
+      properties:
+        userId:
+          type: string
+        name:
+          type: string
+        avatar:
+          type: string
+        groupId:
+          type: string
+        username:
+          type: string
+    api.user.v1.GetByNameRes:
+      type: object
+      properties:
+        list:
+          type: array
+          items:
+            $ref: '#/components/schemas/api.user.v1.GetByNameRes_UserList'
+    api.user.v1.GetByNameRes_UserList:
+      type: object
+      properties:
+        userId:
+          type: string
+        name:
+          type: string
+    api.user.v1.GetListRes:
+      type: object
+      properties:
+        list:
+          type: array
+          items:
+            $ref: '#/components/schemas/api.user.v1.GetListRes_List'
+        total:
+          type: string
+    api.user.v1.GetListRes_List:
+      type: object
+      properties:
+        userId:
+          type: string
+        username:
+          type: string
+        name:
+          type: string
+        groupId:
+          type: string
+        avatar:
+          type: string
+        lastSubmit:
+          type: string
+        roleId:
+          type: integer
+          format: int32
+    api.user.v1.GetUserIdsByGroupRes:
+      type: object
+      properties:
+        userIds:
+          type: array
+          items:
+            type: string
+    api.user.v1.LoginReq:
+      type: object
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+    api.user.v1.LoginRes:
+      type: object
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        jwtToken:
+          type: string
+    api.user.v1.MoveGroupReq:
+      type: object
+      properties:
+        userId:
+          type: string
+        groupId:
+          type: string
+    api.user.v1.MoveGroupRes:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+    api.user.v1.RegisterReq:
+      type: object
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+        name:
+          type: string
+        email:
+          type: string
+        groupId:
+          type: string
+        inviteCode:
+          type: string
+    api.user.v1.RegisterRes:
+      type: object
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+    api.user.v1.SetEmailEnabledReq:
+      type: object
+      properties:
+        userId:
+          type: string
+        enabled:
+          type: boolean
+    api.user.v1.SetEmailEnabledRes:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+    api.user.v1.UpdateReq:
+      type: object
+      properties:
+        userId:
+          type: string
+        name:
+          type: string
+        email:
+          type: string
+        avatar:
+          type: string
+    api.user.v1.UpdateRes:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+    api.user.v1.role.ListRes:
+      type: object
+      properties:
+        roles:
+          type: array
+          items:
+            $ref: '#/components/schemas/api.user.v1.role.RoleInfo'
+    api.user.v1.role.RoleInfo:
+      type: object
+      properties:
+        roleId:
+          type: integer
+          format: int32
+        name:
+          type: string
+      description: 角色定义
+    api.user.v1.role.SetUserRoleReq:
+      type: object
+      properties:
+        userId:
+          type: string
+        roleId:
+          type: integer
+          format: int32
+    api.user.v1.role.SetUserRoleRes:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+    JuxfeMeReply:
+      type: object
+      properties:
+        code:
+          type: integer
+          format: int64
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/JuxfeMeData'
+    JuxfeMeData:
+      type: object
+      properties:
+        userId:
+          type: integer
+          format: int64
+        username:
+          type: string
+        name:
+          type: string
+        email:
+          type: string
+        avatar:
+          type: string
+        groupId:
+          type: integer
+          format: int64
+        roleId:
+          type: integer
+          format: int32
+        emailEnabled:
+          type: boolean
+    JuxfeLogoutReply:
+      type: object
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+    JuxfeUnbindReq:
+      type: object
+      required:
+      - userId
+      - platform
+      properties:
+        userId:
+          type: integer
+          format: int64
+        platform:
+          type: string
+          enum:
+          - CodeForces
+          - AtCoder
+          - NowCoder
+          - LuoGu
+          - QOJ
+    JuxfeUnbindReply:
+      type: object
+      properties:
+        code:
+          type: integer
+          format: int32
+        message:
+          type: string
+        userId:
+          type: integer
+          format: int64
+        platform:
+          type: string
+        removed:
+          type: boolean
+    JuxfeRankingResponse:
+      type: object
+      properties:
+        code:
+          type: integer
+          format: int64
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/JuxfeRankingData'
+    JuxfeRankingData:
+      type: object
+      properties:
+        mode:
+          type: string
+          description: user 或 team
+        page:
+          type: integer
+          format: int64
+        pageSize:
+          type: integer
+          format: int64
+        total:
+          type: integer
+          format: int64
+        list:
+          type: array
+          items:
+            $ref: '#/components/schemas/JuxfeRankingRow'
+    JuxfeRankingRow:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        userId:
+          type: integer
+          format: int64
+        username:
+          type: string
+        name:
+          type: string
+        avatar:
+          type: string
+        groupId:
+          type: integer
+          format: int64
+        groupName:
+          type: string
+        describe:
+          type: string
+        acCount:
+          type: integer
+          format: int64
+        submitCount:
+          type: integer
+          format: int64
+        lastSubmitTime:
+          type: integer
+          format: int64
+        members:
+          type: integer
+          format: int64
+        period:
+          type: object
+          properties:
+            submit:
+              $ref: '#/components/schemas/JuxfeRankingCount'
+            ac:
+              $ref: '#/components/schemas/JuxfeRankingCount'
+    JuxfeRankingCount:
+      type: object
+      properties:
+        today:
+          type: integer
+          format: int64
+        thisWeek:
+          type: integer
+          format: int64
+        lastWeek:
+          type: integer
+          format: int64
+        thisMonth:
+          type: integer
+          format: int64
+        lastMonth:
+          type: integer
+          format: int64
+        thisYear:
+          type: integer
+          format: int64
+        lastYear:
+          type: integer
+          format: int64
+        total:
+          type: integer
+          format: int64
 tags:
-    - name: Auth
-      description: Auth 认证服务
-    - name: Bulletin
-      description: 公告服务：管理员和教练可发布/编辑/删除公告，所有人可查看
-    - name: Contest
-      description: 竞赛服务
-    - name: Group
-    - name: Profile
-    - name: Role
-      description: 角色服务：查看角色列表、设置用户角色
-    - name: Spider
-    - name: Statistic
-    - name: Submit
-    - name: Summary
+- name: Auth
+  description: Auth 认证服务
+- name: Bulletin
+  description: 公告服务：管理员和教练可发布/编辑/删除公告，所有人可查看
+- name: Contest
+  description: 竞赛服务
+- name: Group
+- name: Profile
+- name: Role
+  description: 角色服务：查看角色列表、设置用户角色
+- name: Spider
+- name: Statistic
+- name: Submit
+- name: Summary
+- name: Team
+  description: 团队服务：创建、邀请、管理与生命周期
+- name: Message
+  description: 站内私信与群发消息
+- name: System
+  description: 系统配置与操作日志

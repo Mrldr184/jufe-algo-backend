@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 
 	kerrors "github.com/go-kratos/kratos/v2/errors"
+	"github.com/go-kratos/kratos/v2/log"
 	khttp "github.com/go-kratos/kratos/v2/transport/http"
 )
 
@@ -62,7 +63,7 @@ func BindCoreServices(services CoreServices) {
 // （proto 生成路由 + 全部手写路由，含新增的 POST /v1/core/spider/unbind），
 // 路径与 1A 之前完全一致，供 app/core_data/module.go 调用。
 //
-// 中间件（recovery + JWT）由 cmd/server 创建 Server 时统一挂载，本函数只负责路由注册。
+// 中间件（recovery + Cookie 会话中间件）由 cmd/server 创建 Server 时统一挂载，本函数只负责路由注册。
 func RegisterHTTP(s *khttp.Server) {
 	services := boundCoreServices.Load()
 	if services == nil {
@@ -84,7 +85,7 @@ func registerCoreHTTPRoutes(s *khttp.Server, services CoreServices) {
 
 // registerStatisticExtraHTTPServer 注册统计/成就/操作日志/快照等手动路由。
 //
-// 全部参数解析都放在 ctx.Middleware(...) 回调内部：未登录时 JWT 中间件先返回 401，
+// 全部参数解析都放在 ctx.Middleware(...) 回调内部：未登录时 Cookie 会话中间件先返回 401，
 // 不会因为非法参数提前返回 400；解析/解码过程中即便 panic 也处在 recovery 中间件保护范围内。
 func registerStatisticExtraHTTPServer(s *khttp.Server, statisticService *service.StatisticService) {
 	r := s.Route("/")
@@ -375,17 +376,28 @@ func parseQueryInt64CSV(c khttp.Context, key string) ([]int64, error) {
 	return result, nil
 }
 
-// writeHTTPJSON 统一写出 JSON 响应：kratos 错误用其 code 与干净 message，未知错误按 500 处理。
+// genericInternalErrorMessage 是对外统一的内部错误文案（SEC-17）：原始错误文本只进日志。
+const genericInternalErrorMessage = "服务器内部错误，请稍后重试"
+
+// writeHTTPJSON 统一写出 JSON 响应（手动路由专用）：
+//   - kratos 语义错误：沿用其 HTTP code 与已脱敏 message；
+//   - 非 kratos 错误（可能夹带 DB/内部细节，如 sql 错误原文）：记内部日志并返回 500 通用文案，
+//     绝不把 err.Error() 写进响应体（SEC-17）。
 func writeHTTPJSON(w nethttp.ResponseWriter, data any, err error) {
 	w.Header().Set("Content-Type", "application/json")
 	if err != nil {
 		statusCode := nethttp.StatusInternalServerError
-		message := err.Error()
-		if se := kerrors.FromError(err); se != nil {
-			statusCode = int(se.Code)
-			if se.Message != "" {
-				message = se.Message
+		message := genericInternalErrorMessage
+		var kerr *kerrors.Error
+		if stderrors.As(err, &kerr) {
+			if kerr.Code >= 400 && kerr.Code <= 599 {
+				statusCode = int(kerr.Code)
 			}
+			if kerr.Message != "" {
+				message = kerr.Message
+			}
+		} else {
+			log.Errorf("core_data http: non-kratos error: %v", err)
 		}
 		w.WriteHeader(statusCode)
 		_ = json.NewEncoder(w).Encode(map[string]any{"code": statusCode, "message": message})

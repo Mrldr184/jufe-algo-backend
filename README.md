@@ -40,7 +40,7 @@ flowchart LR
 | `app/core_data/` | OJ 绑定与抓取、提交/比赛数据、统计与缓存、公告、功能快照 |
 | `app/agent/` | 可选 AI 训练总结（`ENABLE_AGENT=1` 时挂载） |
 | `app/common/` | 配置、数据库/Redis、迁移、asynq 事件、鉴权与会话、跨模块契约 |
-| `api/` | Protobuf 生成的 HTTP 契约（`openapi.yaml` 由其生成并手工补充少数路由） |
+| `api/` | Protobuf 定义的 HTTP 契约（`openapi.yaml` 覆盖全部注册路由：proto 生成 + 手写扩展） |
 | `migrations/` | goose/v3 版本化 SQL 迁移（内嵌进二进制） |
 | `deploy/` | 部署脚本、配置模板、systemd 单元、容器编排 |
 
@@ -176,7 +176,7 @@ bash deploy/scripts/deploy-release.sh
 
 ## 相关文档
 
-- API 契约：[openapi.yaml](./openapi.yaml)（Cookie Session 鉴权，`juxfe_sid`）
+- API 契约：[openapi.yaml](./openapi.yaml)（覆盖全部注册路由，Cookie Session 鉴权 `juxfe_sid`）
 - 完整部署与运维指南：[deploy/QUICKSTART.md](./deploy/QUICKSTART.md)
 - 协作者与 AI 开发规范：[AGENTS.md](./AGENTS.md)
 - 变更日志：[CHANGELOG.md](./CHANGELOG.md)

@@ -21,7 +21,7 @@ func BindServices(services Services) {
 }
 
 // RegisterHTTP 把 /v1/agent/* 路由注册到单体唯一 HTTP Server。
-// recovery 与 JWT 中间件由 cmd/server 统一挂载，agent 路由天然受同一认证中间件保护。
+// recovery 与 Cookie 会话中间件由 cmd/server 统一挂载，agent 路由天然受同一认证中间件保护。
 func RegisterHTTP(s *http.Server) {
 	services := boundServices.Load()
 	if services == nil {
