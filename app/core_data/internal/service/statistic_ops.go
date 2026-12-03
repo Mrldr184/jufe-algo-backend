@@ -99,6 +99,35 @@ type SpiderAuditItem struct {
 	IsStale       bool     `json:"isStale"`
 }
 
+// spiderAuditCounts 承接「抓取审计」计数 SQL 的列值（字段与 SQL 别名 snake_case 一一对应）。
+//
+// 不能把 Raw().Scan 直接扫进 SpiderAuditItem：GORM 的 DB.Scan → ScanRows 走 ScanInitialized 模式，
+// 对 struct 目标会先 reflect.Zero 整体清零再写列值（gorm.io/gorm@v1.31.1 scan.go:351-355），
+// 导致事先填好的 Platform/Username/Status/Last*At/Last*Count/CountPolicy 全部被清空
+// （BUG-01 / docs/18 C-03 线上现象：平台名、状态、最近成功时间、本次抓取均为空，countPolicy=null）。
+// 因此计数先落到本临时结构，再逐字段合并回审计行。
+type spiderAuditCounts struct {
+	RawSubmitCount         int64 `gorm:"column:raw_submit_count"`
+	DistinctSubmitCount    int64 `gorm:"column:distinct_submit_count"`
+	AcceptedSubmitCount    int64 `gorm:"column:accepted_submit_count"`
+	DistinctAcCount        int64 `gorm:"column:distinct_ac_count"`
+	InvalidRowCount        int64 `gorm:"column:invalid_row_count"`
+	FilteredDuplicateCount int64 `gorm:"column:filtered_duplicate_count"`
+}
+
+// applySpiderAuditCounts 只覆盖审计行的 6 个计数字段；平台/用户名/状态/时间/本次抓取/统计口径保持原值。
+func applySpiderAuditCounts(audit *SpiderAuditItem, counts spiderAuditCounts) {
+	if audit == nil {
+		return
+	}
+	audit.RawSubmitCount = counts.RawSubmitCount
+	audit.DistinctSubmitCount = counts.DistinctSubmitCount
+	audit.AcceptedSubmitCount = counts.AcceptedSubmitCount
+	audit.DistinctAcCount = counts.DistinctAcCount
+	audit.InvalidRowCount = counts.InvalidRowCount
+	audit.FilteredDuplicateCount = counts.FilteredDuplicateCount
+}
+
 type SpiderAuditResponse struct {
 	Code              int64             `json:"code"`
 	Message           string            `json:"message"`
@@ -656,7 +685,11 @@ func (s *StatisticService) SpiderAudit(ctx context.Context, userId int64) (*Spid
 			FROM submit_logs
 			WHERE user_id = ? AND platform = ?
 		`, problemDistinctExpr(), statisticAcSQL, statisticAcSQL, problemDistinctExpr(), problemDistinctExpr())
-		_ = s.data.DB.Raw(countSQL, userId, platform.Platform).Scan(&audit).Error
+		var counts spiderAuditCounts
+		if err := s.data.DB.Raw(countSQL, userId, platform.Platform).Scan(&counts).Error; err != nil {
+			return nil, internalError("查询失败", "StatisticService.SpiderAudit.counts", err)
+		}
+		applySpiderAuditCounts(&audit, counts)
 		if leetcodeStats != nil {
 			mergeLeetCodeSpiderAudit(&audit, leetcodeStats)
 		}
