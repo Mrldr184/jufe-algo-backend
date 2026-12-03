@@ -8,6 +8,8 @@ import (
 
 	profile "cwxu-algo/api/user/v1/profile"
 	"cwxu-algo/app/agent/internal/agent/tool"
+	"cwxu-algo/app/common/conf"
+	"cwxu-algo/app/common/permission"
 
 	"github.com/volcengine/volcengine-go-sdk/service/arkruntime/model"
 )
@@ -17,7 +19,7 @@ func TestPersonalLastDay_CoachSkipsDailyReportBeforeMonday(t *testing.T) {
 	uc := &SummaryUseCase{
 		now: fixedTime(time.Date(2026, 4, 21, 9, 0, 0, 0, time.Local)),
 		userProfileFn: func(userId int64) *profile.GetByIdRes {
-			return &profile.GetByIdRes{RoleId: 2, EmailEnabled: true}
+			return &profile.GetByIdRes{RoleId: int32(permission.RoleCoach), EmailEnabled: true}
 		},
 		weeklyReportForCoachFn: func(coachUserId int64) error {
 			weeklyCalled = true
@@ -38,7 +40,7 @@ func TestPersonalLastDay_CoachRunsWeeklyReportOnMonday(t *testing.T) {
 	uc := &SummaryUseCase{
 		now: fixedTime(time.Date(2026, 4, 20, 9, 0, 0, 0, time.Local)),
 		userProfileFn: func(userId int64) *profile.GetByIdRes {
-			return &profile.GetByIdRes{RoleId: 2, EmailEnabled: true}
+			return &profile.GetByIdRes{RoleId: int32(permission.RoleCoach), EmailEnabled: true}
 		},
 		weeklyReportForCoachFn: func(coachUserId int64) error {
 			gotCoachUserId = coachUserId
@@ -59,7 +61,7 @@ func TestPersonalLastDay_ReturnsWeeklyReportError(t *testing.T) {
 	uc := &SummaryUseCase{
 		now: fixedTime(time.Date(2026, 4, 20, 9, 0, 0, 0, time.Local)),
 		userProfileFn: func(userId int64) *profile.GetByIdRes {
-			return &profile.GetByIdRes{RoleId: 2, EmailEnabled: true}
+			return &profile.GetByIdRes{RoleId: int32(permission.RoleCoach), EmailEnabled: true}
 		},
 		weeklyReportForCoachFn: func(coachUserId int64) error {
 			return wantErr
@@ -76,7 +78,7 @@ func TestPersonalLastDay_SkipsWhenEmailDisabled(t *testing.T) {
 	uc := &SummaryUseCase{
 		now: fixedTime(time.Date(2026, 4, 20, 9, 0, 0, 0, time.Local)),
 		userProfileFn: func(userId int64) *profile.GetByIdRes {
-			return &profile.GetByIdRes{RoleId: 2, EmailEnabled: false}
+			return &profile.GetByIdRes{RoleId: int32(permission.RoleCoach), EmailEnabled: false}
 		},
 		weeklyReportForCoachFn: func(coachUserId int64) error {
 			weeklyCalled = true
@@ -130,6 +132,49 @@ func TestPersonalRecentRunsWhenEmailDisabled(t *testing.T) {
 	}
 	if gotValue == "" {
 		t.Fatal("redis value should not be empty")
+	}
+}
+
+// TestPersonalLastDay_AdminRoleIdTwoSendsDailyReport 验证新角色口径 2=管理员：
+// 周一同时发日报 + 周报，非周一仍发日报（与教练“非周一不发”明确区分）。
+func TestPersonalLastDay_AdminRoleIdTwoSendsDailyReport(t *testing.T) {
+	cases := []struct {
+		name       string
+		now        time.Time
+		wantWeekly bool
+	}{
+		{name: "Monday", now: time.Date(2026, 4, 20, 9, 0, 0, 0, time.Local), wantWeekly: true},
+		{name: "Tuesday", now: time.Date(2026, 4, 21, 9, 0, 0, 0, time.Local), wantWeekly: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var weeklyCalled bool
+			var chatCalled bool
+			uc := &SummaryUseCase{
+				now:      fixedTime(tc.now),
+				mailConf: &conf.SMTP{},
+				userProfileFn: func(userId int64) *profile.GetByIdRes {
+					return &profile.GetByIdRes{RoleId: int32(permission.RoleAdmin), EmailEnabled: true}
+				},
+				weeklyReportForCoachFn: func(coachUserId int64) error {
+					weeklyCalled = true
+					return nil
+				},
+				chatFn: func(messages []*model.ChatCompletionMessage, tools ...tool.AgentToolFactory) (string, error) {
+					chatCalled = true
+					return "ok", nil
+				},
+			}
+			if err := uc.PersonalLastDay(23); err != nil {
+				t.Fatalf("PersonalLastDay() error = %v", err)
+			}
+			if !chatCalled {
+				t.Fatal("管理员必须收到日报")
+			}
+			if weeklyCalled != tc.wantWeekly {
+				t.Fatalf("weeklyCalled = %v, want %v", weeklyCalled, tc.wantWeekly)
+			}
+		})
 	}
 }
 
