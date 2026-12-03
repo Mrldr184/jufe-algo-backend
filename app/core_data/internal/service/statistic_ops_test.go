@@ -1,6 +1,7 @@
 package service
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -206,6 +207,65 @@ func TestMergeLeetCodeSpiderAudit(t *testing.T) {
 	}
 	mergeLeetCodeSpiderAudit(nil, &model.UserPlatformStats{TotalSubmits: 1})
 	mergeLeetCodeSpiderAudit(&audit, nil)
+}
+
+// TestApplySpiderAuditCounts 断言 BUG-01（docs/18 C-03）：计数 SQL 结果只能覆盖 6 个计数字段，
+// 不得像 GORM ScanInitialized 那样把 SpiderAuditItem 整体清零，
+// 平台/用户名/状态/最近时间/本次抓取/统计口径等展示字段必须原样保留。
+func TestApplySpiderAuditCounts(t *testing.T) {
+	audit := SpiderAuditItem{
+		Platform:            "LeetCode",
+		Username:            "fayx",
+		Status:              "success",
+		LastStartedAt:       1796299265,
+		LastFinishedAt:      1796299266,
+		LastSuccessAt:       1796299266,
+		LastRawFetchedCount: 73,
+		LastFetchedCount:    73,
+		LastSkippedCount:    0,
+		LastError:           "",
+		CountPolicy:         []string{"力扣生涯总数取 user_platform_stats", "本次抓取只算本次写入明细"},
+		FilterReasons:       []string{"重复提交：同一 problem key 的多次提交只在 AC/提交题维度计为 1。"},
+		AuditNotes:          []string{"本次写入 73 条提交明细，不含合成假行"},
+		IsStale:             true,
+	}
+	counts := spiderAuditCounts{
+		RawSubmitCount:         2377,
+		DistinctSubmitCount:    606,
+		AcceptedSubmitCount:    1200,
+		DistinctAcCount:        578,
+		InvalidRowCount:        3,
+		FilteredDuplicateCount: 1771,
+	}
+
+	want := audit
+	want.RawSubmitCount = counts.RawSubmitCount
+	want.DistinctSubmitCount = counts.DistinctSubmitCount
+	want.AcceptedSubmitCount = counts.AcceptedSubmitCount
+	want.DistinctAcCount = counts.DistinctAcCount
+	want.InvalidRowCount = counts.InvalidRowCount
+	want.FilteredDuplicateCount = counts.FilteredDuplicateCount
+
+	applySpiderAuditCounts(&audit, counts)
+	if !reflect.DeepEqual(audit, want) {
+		t.Fatalf("BUG-01 计数合并后审计行不符（展示字段被清空或计数错误）: got=%+v want=%+v", audit, want)
+	}
+	// 展示字段逐项再断言一遍，失败信息更直观。
+	if audit.Platform != "LeetCode" || audit.Username != "fayx" || audit.Status != "success" {
+		t.Fatalf("平台/用户名/状态被计数合并清空: %+v", audit)
+	}
+	if audit.LastStartedAt != 1796299265 || audit.LastFinishedAt != 1796299266 || audit.LastSuccessAt != 1796299266 {
+		t.Fatalf("抓取时间被计数合并清空: %+v", audit)
+	}
+	if audit.LastRawFetchedCount != 73 || audit.LastFetchedCount != 73 {
+		t.Fatalf("本次抓取条数被计数合并清空: %+v", audit)
+	}
+	if len(audit.CountPolicy) != 2 || !strings.Contains(audit.CountPolicy[0], "生涯总数") {
+		t.Fatalf("统计口径 countPolicy 被计数合并清空: %+v", audit.CountPolicy)
+	}
+
+	// nil 安全：调用方误传 nil 时直接返回，不 panic。
+	applySpiderAuditCounts(nil, counts)
 }
 
 // TestMergeLeetCodeCareerMetrics 断言 B3：力扣官方生涯总提交/AC 提交合并进成就指标，

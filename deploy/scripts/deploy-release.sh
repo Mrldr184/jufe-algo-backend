@@ -158,10 +158,31 @@ health_probe_entry() {
   return 1
 }
 
+# 阶段 2 浏览器插件静态资源占位（docs/18 H-01 / BUG-06）：/userscript/ 当前没有真实文件，
+# 经入口（HTTPS 优先，未启用 HTTPS 回退明文站点端口）必须 404；若被 SPA fallback 成
+# 200 text/html，油猴会把 HTML 当脚本加载导致静默失败，所以这道探针失败必须触发回滚。
+health_probe_userscript_404() {
+  local -a entry_urls=(
+    "https://127.0.0.1/userscript/not-found.meta.js"
+    "http://127.0.0.1:${NGINX_PORT:-8088}/userscript/not-found.meta.js"
+  )
+  local url code
+  for url in "${entry_urls[@]}"; do
+    code="$(probe_code "${url}")"
+    if [[ "${code}" == "404" ]]; then
+      echo "OK: userscript probe ${url} -> HTTP 404"
+      return 0
+    fi
+    echo "WARN: userscript probe ${url} -> HTTP ${code:-000} (expect 404)"
+  done
+  return 1
+}
+
 check_health() {
   health_probe_backend || return 1
   health_probe_entry || return 1
-  echo "Health checks passed (unauthenticated /api/user/auth/me -> 401)."
+  health_probe_userscript_404 || return 1
+  echo "Health checks passed (unauthenticated /api/user/auth/me -> 401; /userscript/* -> 404)."
   return 0
 }
 
