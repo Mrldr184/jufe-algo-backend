@@ -151,7 +151,7 @@ func (uc *StatisticUseCase) PeriodCount(ctx context.Context, req *statistic.Peri
 
 func (uc *StatisticUseCase) PlatformPeriodCount(ctx context.Context, userId int64) ([]dal.PlatformPeriodCount, error) {
 	cacheKey := fmt.Sprintf("statistic:platform-period:%d", userId)
-	platforms := []string{"AtCoder", "NowCoder", "LuoGu", "CodeForces", "QOJ"}
+	platforms := []string{"AtCoder", "NowCoder", "LuoGu", "CodeForces", "QOJ", "LeetCode"}
 
 	result, _, err := data2.GetCacheDalWithTTL[[]dal.PlatformPeriodCount](ctx, uc.rdb, cacheKey, statisticCacheTTL, func(data *[]dal.PlatformPeriodCount) error {
 		var err error

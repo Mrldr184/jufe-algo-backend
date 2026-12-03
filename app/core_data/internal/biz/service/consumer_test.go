@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"cwxu-algo/app/common/event"
+	"cwxu-algo/app/core_data/internal/spider"
 	"cwxu-algo/app/core_data/task"
 	"errors"
 	"fmt"
@@ -165,8 +166,11 @@ func TestIsPermanentSpiderError(t *testing.T) {
 		{name: "nil", err: nil, want: false},
 		{name: "rebind empty fetch", err: ErrRebindEmptyFetch, want: true},
 		{name: "wrapped rebind empty fetch", err: fmt.Errorf("%w：旧数据已保留", ErrRebindEmptyFetch), want: true},
+		{name: "credentials not configured", err: spider.ErrCredentialsNotConfigured, want: true},
+		{name: "wrapped credentials not configured", err: fmt.Errorf("洛谷: %w", spider.ErrCredentialsNotConfigured), want: true},
 		{name: "unbound platform", err: errors.New("未绑定 OJ 平台"), want: true},
 		{name: "missing plugin", err: errors.New("平台插件不存在"), want: true},
+		{name: "flattened credentials error", err: errors.New("LuoGu: 洛谷未配置服务端抓取账号，请使用浏览器同步插件上传提交记录"), want: true},
 		{name: "transient network error", err: errors.New("dial tcp: i/o timeout"), want: false},
 		{name: "http 502", err: errors.New("CodeForces API 502"), want: false},
 	}
@@ -260,6 +264,20 @@ func TestHandleSpiderRefresh_PermanentErrorReturnsSkipRetry(t *testing.T) {
 	err := c.HandleSpiderRefresh(context.Background(), mustSpiderTask(t, 16))
 	if !errors.Is(err, asynq.SkipRetry) {
 		t.Fatalf("HandleSpiderRefresh() error = %v, want SkipRetry", err)
+	}
+}
+
+// TestHandleSpiderRefresh_CredentialsNotConfiguredReturnsSkipRetry：
+// 无服务端凭据平台（洛谷/QOJ）属永久错误，返回的多 %w 错误必须同时命中原始错误与 asynq.SkipRetry（B9）。
+func TestHandleSpiderRefresh_CredentialsNotConfiguredReturnsSkipRetry(t *testing.T) {
+	loader := &fakeSpiderLoader{err: fmt.Errorf("洛谷: %w", spider.ErrCredentialsNotConfigured)}
+	c := newFakeConsumer(loader, &fakeJobStore{status: jobStatusQueued}, 0)
+	err := c.HandleSpiderRefresh(context.Background(), mustSpiderTask(t, 26))
+	if !errors.Is(err, asynq.SkipRetry) {
+		t.Fatalf("HandleSpiderRefresh() error = %v, want SkipRetry", err)
+	}
+	if !errors.Is(err, spider.ErrCredentialsNotConfigured) {
+		t.Fatalf("HandleSpiderRefresh() error = %v, want 保留 ErrCredentialsNotConfigured（多 %%w 包装）", err)
 	}
 }
 

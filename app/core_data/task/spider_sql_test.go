@@ -72,13 +72,15 @@ func TestActiveRefreshJobScopeKeepsStateMachineCondition(t *testing.T) {
 	}
 }
 
-func TestPendingFullSyncScope(t *testing.T) {
+// TestPendingFullSyncPlatformsScope 锁死 B1 修复后的查询口径：
+// 必须查出平台名列表（供 spider.IsServerSyncEnabled 过滤无服务端凭据平台），而不是只数个数。
+func TestPendingFullSyncPlatformsScope(t *testing.T) {
 	db := newDryRunDB(t)
-	var count int64
+	var platforms []string
 	sql := db.ToSQL(func(tx *gorm.DB) *gorm.DB {
-		return pendingFullSyncScope(tx, 7).Count(&count)
+		return pendingFullSyncScope(tx, 7).Pluck("platform", &platforms)
 	})
-	for _, want := range []string{`FROM "platforms"`, "user_id = 7", "pending_full_sync = true"} {
+	for _, want := range []string{`SELECT "platform" FROM "platforms"`, "user_id = 7", "pending_full_sync = true"} {
 		if !strings.Contains(sql, want) {
 			t.Fatalf("pendingFullSync SQL = %q, want 含 %q", sql, want)
 		}

@@ -126,3 +126,22 @@ func TestRejectIncompleteFullFetch(t *testing.T) {
 		t.Fatalf("first full fetch should be accepted: %v", err)
 	}
 }
+
+func TestNormalizeFetchedSubmitLogsPreservesExplicitProblemKey(t *testing.T) {
+	logs := []model.SubmitLog{
+		{
+			SubmitID:   "lc-prob-777",
+			Problem:    "two-sum 1. 两数之和",
+			ProblemKey: "two-sum",
+			RawStatus:  "AC",
+			Time:       time.Unix(1764000000, 0),
+		},
+	}
+	normalized, skipped, err := normalizeFetchedSubmitLogs(5, "LeetCode", logs)
+	if err != nil || skipped != 0 || len(normalized) != 1 {
+		t.Fatalf("got (%+v,%d,%v)", normalized, skipped, err)
+	}
+	if normalized[0].ProblemKey != "two-sum" || normalized[0].Verdict != "AC" {
+		t.Fatalf("explicit ProblemKey should be preserved, got %+v", normalized[0])
+	}
+}

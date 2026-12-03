@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"cwxu-algo/app/core_data/internal/data/model"
+	spiderpkg "cwxu-algo/app/core_data/internal/spider"
 	"encoding/json"
 	stderrors "errors"
 	"fmt"
@@ -183,6 +184,9 @@ const statisticProblemKeySQL = "platform || '|' || problem_key"
 const statisticStaleAfter = 24 * time.Hour
 const achievementGlobalSnapshotTTL = 30 * time.Minute
 
+// leetcodePlatformName 是力扣在全站统一使用的标准平台名（仅支持中国站 leetcode.cn）。
+const leetcodePlatformName = "LeetCode"
+
 // PlatformDetail mode="ac" 的读取口径：直接查 user_solved_problems 物化表（2B 写入闭环，3A 读闭环）。
 //   - 命中 idx_solved_user_plat_first_ac (user_id, platform, first_ac_at DESC)；
 //   - 不再回扫 submit_logs 做 GROUP BY + LEFT JOIN，明细页从 O(提交数) 降为 O(过题数)。
@@ -202,7 +206,7 @@ SELECT user_id, COUNT(*) AS unique_minutes
 FROM (
 	SELECT DATE_TRUNC('minute', time) AS minute, MIN(user_id) AS user_id
 	FROM submit_logs
-	WHERE verdict = 'AC'
+	WHERE verdict = 'AC' AND platform <> 'LeetCode'
 	GROUP BY DATE_TRUNC('minute', time)
 	HAVING COUNT(DISTINCT user_id) = 1
 ) t
@@ -278,6 +282,7 @@ func (s *StatisticService) Explanation() StatisticExplanation {
 		Summary: "本站统计基于抓取到的提交日志做统一去重，和各 OJ 个人主页展示口径可能存在差异。",
 		Bullets: []string{
 			"AC 数按 platform + problem key 去重；problem 为空时回退 submit_id。",
+			"力扣（中国站 leetcode.cn）基于公开免登接口获取生涯总提交/总过题与近一年日历（独立汇总表存储，不造假流水行），题目明细与动态仅展示已抓到的近期真实通过记录。",
 			"洛谷会保留 record/list 中的全部记录，包括 U/T/SP 等题目，因此可能高于洛谷主页公开题库口径。",
 			"Codeforces 基于 user.status API，题目标识包含 contestId/index/name，可能与主页 Problems solved 的内部口径略有差异。",
 			"更新 OJ 数据、重爬队列和缓存刷新过程中，短时间内可能看到数字变化。",
@@ -292,7 +297,11 @@ func problemDistinctExpr() string {
 	return "problem_key"
 }
 
-func statisticCountPolicy(platform string) []string {
+// statisticCountPolicy 生成平台明细/抓取审计的统计口径说明。
+// recentLogsSource 只对力扣生效（取自 user_platform_stats.recent_logs_source），
+// 用于区分「最近 30 条全状态」/「兜底 15 条 AC」/「尚未同步」三种口径（docs/11 §二 P1#4）；
+// 其他平台保持原文案，传入值不影响展示。
+func statisticCountPolicy(platform, recentLogsSource string) []string {
 	policy := []string{
 		"原始提交：数据库中保留的该平台提交记录总数。",
 		"去重提交：按 problem key 去重后的提交题目数。",
@@ -307,8 +316,29 @@ func statisticCountPolicy(platform string) []string {
 		policy = append(policy, "Codeforces 基于 user.status API，题目标识由 contestId/index/name 归一化生成。")
 	case "nowcoder":
 		policy = append(policy, "牛客按提交记录中的题目标识去重，可能与主页不同 tab 的展示口径不同。")
+	case "leetcode":
+		policy = append(policy, leetcodePolicyNotes(recentLogsSource)...)
 	}
 	return policy
+}
+
+// leetcodePolicyNotes 按最近明细的实际数据源生成力扣口径说明，
+// 避免降级到 15 条纯 AC 兜底接口时仍误称「最近 30 条全状态提交」。
+func leetcodePolicyNotes(recentLogsSource string) []string {
+	switch strings.ToLower(strings.TrimSpace(recentLogsSource)) {
+	case spiderpkg.RecentLogsSourceRecentSubmissions:
+		return []string{
+			"力扣（仅支持中国站 leetcode.cn）生涯总提交、AC 提交、去重 AC 取自公开接口的生涯总数；接口每次公开最近 30 条提交（含 AC/WA/TLE 等），列表仅展示本站已累计抓到的真实题目/提交，不造假行。",
+		}
+	case spiderpkg.RecentLogsSourceRecentAC:
+		return []string{
+			"力扣（仅支持中国站 leetcode.cn）生涯总提交、AC 提交、去重 AC 取自公开接口的生涯总数；最近一次抓取已触发兜底接口（仅返回最近 15 条 AC），列表仅展示本站已累计抓到的真实题目/提交。",
+		}
+	default:
+		return []string{
+			"力扣（仅支持中国站 leetcode.cn）公开接口仅提供生涯汇总与最近提交明细，不提供全历史流水；列表仅展示本站已累计抓到的真实题目/提交，不造假行。",
+		}
+	}
 }
 
 func auditReason(row model.SubmitLog) string {
@@ -327,7 +357,7 @@ func auditReason(row model.SubmitLog) string {
 	return fmt.Sprintf("非 AC 状态，仅计入原始提交和提交题，AC 统计不计入；problem key 来源：%s。", keySource)
 }
 
-func auditNotes(platform string, audit SpiderAuditItem) []string {
+func auditNotes(platform, recentLogsSource string, audit SpiderAuditItem) []string {
 	notes := []string{
 		fmt.Sprintf("库内原始提交 %d 条，去重提交题 %d 个。", audit.RawSubmitCount, audit.DistinctSubmitCount),
 		fmt.Sprintf("AC 提交 %d 条，最终去重 AC %d 题。", audit.AcceptedSubmitCount, audit.DistinctAcCount),
@@ -358,8 +388,23 @@ func auditNotes(platform string, audit SpiderAuditItem) []string {
 		notes = append(notes, "QOJ 部分题目来源和比赛可见性会影响主页展示；本站保留抓取到的提交记录。")
 	case "atcoder":
 		notes = append(notes, "AtCoder 以提交记录题目标识去重，历史 contest 归档和主页统计展示可能存在时间差。")
+	case "leetcode":
+		notes = append(notes, leetcodeAuditNotes(recentLogsSource)...)
 	}
 	return notes
+}
+
+// leetcodeAuditNotes 按最近明细实际来源生成抓取审计说明（B4），
+// 与 statisticCountPolicy 同步区分「30 条全状态」/「兜底 15 条 AC」/「尚未同步」。
+func leetcodeAuditNotes(recentLogsSource string) []string {
+	switch strings.ToLower(strings.TrimSpace(recentLogsSource)) {
+	case spiderpkg.RecentLogsSourceRecentSubmissions:
+		return []string{"力扣总提交/AC 提交/去重 AC 取自中国站公开接口的生涯总数；接口每次只公开最近 30 条提交（含 AC/WA/TLE 等），库内流水仅保存本站已累计抓到的真实记录，不含合成假行。"}
+	case spiderpkg.RecentLogsSourceRecentAC:
+		return []string{"力扣总提交/AC 提交/去重 AC 取自公开接口的生涯总数；最近一次抓取已触发兜底接口（仅返回最近 15 条 AC），库内流水仅保存本站已累计抓到的真实记录。"}
+	default:
+		return []string{"力扣公开接口仅提供生涯汇总与最近提交明细，不提供全历史流水；库内流水仅保存本站已累计抓到的真实记录，不含合成假行。"}
+	}
 }
 
 func (s *StatisticService) PlatformDetail(ctx context.Context, userId int64, platform string, mode string, page int64, pageSize int64) (*StatisticPlatformDetail, error) {
@@ -403,6 +448,20 @@ func (s *StatisticService) PlatformDetail(ctx context.Context, userId int64, pla
 	if err := s.data.DB.Raw(summarySQL, userId, platform).Scan(&summary).Error; err != nil {
 		return nil, internalError("查询失败", "StatisticService.PlatformDetail.summary", err)
 	}
+	// 力扣零假行口径（docs/11 §二 P1#4）：只用 user_platform_stats 覆盖 3 个官方生涯精确值，
+	// 去重提交题/去重过滤保持真实 submit_logs 已抓值，绝不填推算上下限；
+	// 下方题目列表只列 user_solved_problems 中的真实已抓题目，绝不出现假题名。
+	recentLogsSource := ""
+	if strings.EqualFold(platform, leetcodePlatformName) {
+		ups, found, err := s.loadUserPlatformStats(userId, leetcodePlatformName)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			mergeLeetCodePlatformDetail(&summary, ups)
+			recentLogsSource = ups.RecentLogsSource
+		}
+	}
 
 	resp := &StatisticPlatformDetail{
 		Code:     0,
@@ -413,7 +472,7 @@ func (s *StatisticService) PlatformDetail(ctx context.Context, userId int64, pla
 		Page:     page,
 		PageSize: pageSize,
 		Summary:  summary,
-		Policy:   statisticCountPolicy(platform),
+		Policy:   statisticCountPolicy(platform, recentLogsSource),
 	}
 
 	if mode == "submit" {
@@ -473,6 +532,53 @@ func (s *StatisticService) PlatformDetail(ctx context.Context, userId int64, pla
 	return resp, nil
 }
 
+// loadUserPlatformStats 读取用户某平台的生涯汇总行：尚未同步返回 (nil, false, nil)，
+// 真实查询失败返回内部错误，不再静默吞掉（B3/B4 读取链路统一入口）。
+func (s *StatisticService) loadUserPlatformStats(userId int64, platform string) (*model.UserPlatformStats, bool, error) {
+	var ups model.UserPlatformStats
+	err := s.data.DB.Where("user_id = ? AND platform = ?", userId, platform).First(&ups).Error
+	if stderrors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, internalError("查询失败", "StatisticService.loadUserPlatformStats", err)
+	}
+	return &ups, true, nil
+}
+
+// mergeLeetCodePlatformDetail 用力扣官方 3 个生涯精确值覆盖平台明细汇总（取与库内已抓值的较大者，防缩水）。
+// DistinctSubmitted / FilteredDuplicate 保持真实 submit_logs 口径，不伪造推算值。
+func mergeLeetCodePlatformDetail(summary *StatisticPlatformSummary, ups *model.UserPlatformStats) {
+	if summary == nil || ups == nil {
+		return
+	}
+	if totalSubmits := int64(ups.TotalSubmits); totalSubmits > summary.RawSubmits {
+		summary.RawSubmits = totalSubmits
+	}
+	if acSubmits := int64(ups.AcSubmits); acSubmits > summary.AcceptedSubmits {
+		summary.AcceptedSubmits = acSubmits
+	}
+	if totalAc := int64(ups.TotalAc); totalAc > summary.DistinctAc {
+		summary.DistinctAc = totalAc
+	}
+}
+
+// mergeLeetCodeSpiderAudit 同上，用于抓取审计的 3 个生涯计数（docs/11 §二 P1#4）。
+func mergeLeetCodeSpiderAudit(audit *SpiderAuditItem, ups *model.UserPlatformStats) {
+	if audit == nil || ups == nil {
+		return
+	}
+	if totalSubmits := int64(ups.TotalSubmits); totalSubmits > audit.RawSubmitCount {
+		audit.RawSubmitCount = totalSubmits
+	}
+	if acSubmits := int64(ups.AcSubmits); acSubmits > audit.AcceptedSubmitCount {
+		audit.AcceptedSubmitCount = acSubmits
+	}
+	if totalAc := int64(ups.TotalAc); totalAc > audit.DistinctAcCount {
+		audit.DistinctAcCount = totalAc
+	}
+}
+
 // isAcceptedVerdict 判断归一化后的 verdict 是否为 AC，不再依赖平台原始文本。
 func isAcceptedVerdict(verdict string) bool {
 	return strings.EqualFold(strings.TrimSpace(verdict), "AC")
@@ -505,6 +611,19 @@ func (s *StatisticService) SpiderAudit(ctx context.Context, userId int64) (*Spid
 	data := make([]SpiderAuditItem, 0, len(platforms))
 	for _, platform := range platforms {
 		item := statusByPlatform[platform.Platform]
+		// 力扣先读官方生涯汇总行：查询真实失败直接报错，不静默回落到采样值（B4）。
+		recentLogsSource := ""
+		var leetcodeStats *model.UserPlatformStats
+		if strings.EqualFold(platform.Platform, leetcodePlatformName) {
+			ups, found, err := s.loadUserPlatformStats(userId, leetcodePlatformName)
+			if err != nil {
+				return nil, err
+			}
+			if found {
+				leetcodeStats = ups
+				recentLogsSource = ups.RecentLogsSource
+			}
+		}
 		audit := SpiderAuditItem{
 			Platform:            platform.Platform,
 			Username:            platform.Username,
@@ -516,7 +635,7 @@ func (s *StatisticService) SpiderAudit(ctx context.Context, userId int64) (*Spid
 			LastFetchedCount:    item.LastFetchedCount,
 			LastSkippedCount:    item.LastSkippedCount,
 			LastError:           item.LastError,
-			CountPolicy:         statisticCountPolicy(platform.Platform),
+			CountPolicy:         statisticCountPolicy(platform.Platform, recentLogsSource),
 		}
 		if item.Status != "" {
 			audit.Status = item.Status
@@ -536,13 +655,16 @@ func (s *StatisticService) SpiderAudit(ctx context.Context, userId int64) (*Spid
 			WHERE user_id = ? AND platform = ?
 		`, problemDistinctExpr(), statisticAcSQL, statisticAcSQL, problemDistinctExpr(), problemDistinctExpr())
 		_ = s.data.DB.Raw(countSQL, userId, platform.Platform).Scan(&audit).Error
+		if leetcodeStats != nil {
+			mergeLeetCodeSpiderAudit(&audit, leetcodeStats)
+		}
 		audit.FilteredAbnormalCount = audit.InvalidRowCount + audit.LastSkippedCount
 		audit.FilterReasons = []string{
 			"重复提交：同一 problem key 的多次提交只在 AC/提交题维度计为 1。",
 			"异常记录：submit_id 或时间缺失的记录会标记为异常，需结合最近错误排查。",
 			"非 AC 提交：保留在提交记录中，但不会进入最终 AC 数。",
 		}
-		audit.AuditNotes = auditNotes(platform.Platform, audit)
+		audit.AuditNotes = auditNotes(platform.Platform, recentLogsSource, audit)
 		data = append(data, audit)
 	}
 	return &SpiderAuditResponse{
@@ -853,6 +975,63 @@ func achievementDistributionDistance(left [24]float64, right [24]float64) float6
 	return sum
 }
 
+// 全站成就聚合 SQL（docs/06 §5.1：全部显式 AT TIME ZONE 'Asia/Shanghai'，不依赖 DB 会话时区）。
+//
+// 力扣隔离（docs/11 §二 P1#3）：submit_logs 里力扣只有最近 30 条采样（降级时仅 15 条 AC），
+// 既不能参与时段/当日/独享 AC 分钟等时序成就，也不能与 user_platform_stats 生涯数重复计数。
+// 因此本组 SQL 全部排除 platform = 'LeetCode'；生涯总提交/AC 提交由下方
+// achievementLeetCodeCareerSQL 读取官方生涯数后再合并。
+const (
+	achievementMetricsTotalSQL = `
+		SELECT
+			user_id,
+			SUM(CASE WHEN platform <> 'LeetCode' THEN 1 ELSE 0 END) AS total_submit,
+			SUM(CASE WHEN platform <> 'LeetCode' AND ` + statisticAcSQL + ` THEN 1 ELSE 0 END) AS accepted_submit,
+			SUM(CASE WHEN platform <> 'LeetCode' AND ` + statisticAcSQL + ` AND EXTRACT(HOUR FROM time AT TIME ZONE 'Asia/Shanghai') >= 0 AND EXTRACT(HOUR FROM time AT TIME ZONE 'Asia/Shanghai') < 5 THEN 1 ELSE 0 END) AS night_ac_count,
+			SUM(CASE WHEN platform <> 'LeetCode' AND DATE(time AT TIME ZONE 'Asia/Shanghai') = (NOW() AT TIME ZONE 'Asia/Shanghai')::date THEN 1 ELSE 0 END) AS today_submit,
+			SUM(CASE WHEN platform <> 'LeetCode' AND DATE(time AT TIME ZONE 'Asia/Shanghai') = (NOW() AT TIME ZONE 'Asia/Shanghai')::date AND ` + statisticAcSQL + ` THEN 1 ELSE 0 END) AS today_ac
+		FROM submit_logs
+		GROUP BY user_id`
+	achievementMetricsDailyWaSQL = `
+		SELECT user_id, COUNT(*) AS count
+		FROM submit_logs
+		WHERE verdict = 'WA' AND platform <> 'LeetCode'
+		GROUP BY user_id, DATE(time AT TIME ZONE 'Asia/Shanghai')`
+	achievementMetricsHourlySQL = `
+		SELECT user_id, EXTRACT(HOUR FROM time AT TIME ZONE 'Asia/Shanghai')::int AS hour, COUNT(*) AS count
+		FROM submit_logs
+		WHERE platform <> 'LeetCode'
+		GROUP BY user_id, EXTRACT(HOUR FROM time AT TIME ZONE 'Asia/Shanghai')::int`
+	// achievementLeetCodeCareerSQL 读取力扣官方生涯总提交/AC 提交次数：力扣从
+	// userProfilePublicProfile.submissionProgress 一次 GraphQL 即可拿到，零额外请求。
+	achievementLeetCodeCareerSQL = `
+		SELECT user_id, total_submits, ac_submits
+		FROM user_platform_stats
+		WHERE platform = 'LeetCode'`
+)
+
+// achievementCareerRow 是 user_platform_stats 中力扣官方生涯汇总的读取行。
+type achievementCareerRow struct {
+	UserID       int64
+	TotalSubmits int64
+	AcSubmits    int64
+}
+
+// mergeLeetCodeCareerMetrics 把力扣官方生涯总提交/AC 提交叠加到成就指标上（docs/11 §二 P1#3）。
+// submit_logs 中的力扣采样行已在聚合 SQL 中排除，不会重复计数；
+// 只有力扣数据、没有任何 submit_logs 行的用户也要补出指标行，否则会被全站中位数/百分位漏掉。
+func mergeLeetCodeCareerMetrics(metrics map[int64]*achievementUserMetric, rows []achievementCareerRow) {
+	for _, row := range rows {
+		metric := metrics[row.UserID]
+		if metric == nil {
+			metric = &achievementUserMetric{UserID: row.UserID}
+			metrics[row.UserID] = metric
+		}
+		metric.TotalSubmit += row.TotalSubmits
+		metric.AcceptedSubmit += row.AcSubmits
+	}
+}
+
 func (s *StatisticService) achievementUserMetrics() (map[int64]*achievementUserMetric, error) {
 	type metricRow struct {
 		UserID         int64
@@ -863,17 +1042,7 @@ func (s *StatisticService) achievementUserMetrics() (map[int64]*achievementUserM
 		TodayAc        int64
 	}
 	var rows []metricRow
-	if err := s.data.DB.Raw(`
-		SELECT
-			user_id,
-			COUNT(*) AS total_submit,
-			SUM(CASE WHEN ` + statisticAcSQL + ` THEN 1 ELSE 0 END) AS accepted_submit,
-			SUM(CASE WHEN ` + statisticAcSQL + ` AND EXTRACT(HOUR FROM time) >= 0 AND EXTRACT(HOUR FROM time) < 5 THEN 1 ELSE 0 END) AS night_ac_count,
-			SUM(CASE WHEN DATE(time) = CURRENT_DATE THEN 1 ELSE 0 END) AS today_submit,
-			SUM(CASE WHEN DATE(time) = CURRENT_DATE AND ` + statisticAcSQL + ` THEN 1 ELSE 0 END) AS today_ac
-		FROM submit_logs
-		GROUP BY user_id
-	`).Scan(&rows).Error; err != nil {
+	if err := s.data.DB.Raw(achievementMetricsTotalSQL).Scan(&rows).Error; err != nil {
 		return nil, internalError("查询失败", "StatisticService.achievementUserMetrics.total", err)
 	}
 	metrics := make(map[int64]*achievementUserMetric, len(rows))
@@ -888,17 +1057,20 @@ func (s *StatisticService) achievementUserMetrics() (map[int64]*achievementUserM
 		}
 	}
 
+	// 生涯总提交/AC 提交合并力扣官方生涯数（B3）：查询失败直接返回错误，
+	// 不吞成 0 导致纯力扣号再次被算成「AC 率 100%」并拉歪全站中位数。
+	var careerRows []achievementCareerRow
+	if err := s.data.DB.Raw(achievementLeetCodeCareerSQL).Scan(&careerRows).Error; err != nil {
+		return nil, internalError("查询失败", "StatisticService.achievementUserMetrics.leetcode_career", err)
+	}
+	mergeLeetCodeCareerMetrics(metrics, careerRows)
+
 	type dailyWaRow struct {
 		UserID int64
 		Count  int64
 	}
 	var dailyWaRows []dailyWaRow
-	if err := s.data.DB.Raw(`
-		SELECT user_id, COUNT(*) AS count
-		FROM submit_logs
-		WHERE verdict = 'WA'
-		GROUP BY user_id, DATE(time)
-	`).Scan(&dailyWaRows).Error; err != nil {
+	if err := s.data.DB.Raw(achievementMetricsDailyWaSQL).Scan(&dailyWaRows).Error; err != nil {
 		return nil, internalError("查询失败", "StatisticService.achievementUserMetrics.daily_wa", err)
 	}
 	for _, row := range dailyWaRows {
@@ -913,11 +1085,7 @@ func (s *StatisticService) achievementUserMetrics() (map[int64]*achievementUserM
 		Count  int64
 	}
 	var hourRows []hourRow
-	if err := s.data.DB.Raw(`
-		SELECT user_id, EXTRACT(HOUR FROM time)::int AS hour, COUNT(*) AS count
-		FROM submit_logs
-		GROUP BY user_id, EXTRACT(HOUR FROM time)::int
-	`).Scan(&hourRows).Error; err != nil {
+	if err := s.data.DB.Raw(achievementMetricsHourlySQL).Scan(&hourRows).Error; err != nil {
 		return nil, internalError("查询失败", "StatisticService.achievementUserMetrics.hourly", err)
 	}
 	hourTotals := map[int64]float64{}

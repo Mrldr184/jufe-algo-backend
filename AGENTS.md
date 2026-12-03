@@ -4,12 +4,11 @@
 
 ## 一、项目一句话介绍
 
-校队算法训练数据平台（JUXFE Algo / 枫零社）的 Go 后端。定时去 5 个 OJ 抓同学们的公开提交记录，给网页提供刷题统计、排行、团队、公告和后台管理，数据全部存在自己的服务器上。
+校队算法训练数据平台（JUXFE Algo / 枫零社）的 Go 后端。服务端定时抓取 CodeForces、AtCoder、NowCoder 与力扣中国站（`leetcode.cn`）的公开提交和比赛记录；洛谷/QOJ 的浏览器同步插件规划在**阶段 2**，阶段 1 只完成底座（用户名解析 UID、34 种语言映射、无服务端凭据时跳过定时重爬）。给网页提供刷题统计、排行、团队、公告和后台管理，数据全部存在自己的服务器上。
 
 - 上游来源：[WUSTACM/WUST-Algo-tracker](https://github.com/WUSTACM/WUST-Algo-tracker)（MIT，源自 CWXU-Algo）
 - 配套前端：[Mrldr184/juxfe-algo-frontend](https://github.com/Mrldr184/juxfe-algo-frontend)
-- 支持的 OJ：CodeForces、AtCoder、NowCoder、LuoGu、QOJ
-- **不支持力扣（LeetCode）**
+- 支持的 OJ：CodeForces、AtCoder、NowCoder、LuoGu、QOJ、LeetCode。**力扣仅支持中国站 `leetcode.cn`，不支持国际站 `leetcode.com`**；洛谷/QOJ 的服务端抓取需要配置 `oj.env` 公共账号，不配置时阶段 1 只保存绑定，等阶段 2 插件同步。
 
 ## 二、核心技术栈
 
@@ -63,14 +62,20 @@ go build -o /tmp/juxfe-algo ./cmd/server
   → 扔进 Redis 的 asynq「spider」队列
   → 后端 worker 取出任务去对应 OJ 抓数据
   → 清洗去重 + 统一判题结果（verdict 归一化为 AC/WA 等）
-  → 同一个数据库事务里更新 submit_logs 和 user_solved_problems
+  → 同一个数据库事务里更新 submit_logs、user_solved_problems；力扣这类外部平台再写 user_platform_stats
+    与 user_platform_daily_stats 两张汇总表（零假行，不往流水表塞合成记录）
   → 精准清掉这个学生的统计缓存（不做全库 SCAN）
 ```
 
 - **重复跑也不能坏数据**：asynq 保证“至少执行一次”，所以写库一律走幂等 `ON CONFLICT`，更新任务状态必须带 `WHERE status IN ('queued','running')`。
-- **换绑期间正好在抓怎么办**：`platforms.pending_full_sync` 会记成 `TRUE`，等手头这趟抓完会自动补跑一次全量同步。
+- **换绑期间正好在抓怎么办**：`platforms.pending_full_sync` 会记成 `TRUE`，等手头这趟抓完会自动补跑一次全量同步。**只有服务端可抓取的平台才会挂这个标记**：`spider.IsServerSyncEnabled(platform)` 是唯一判断入口，没配 `oj.env` 的洛谷/QOJ 不会挂 TRUE，所以不会每小时误触发全平台全量重爬；解绑/换绑时 5 张业务表（submit_logs、user_solved_problems、user_platform_stats、user_platform_daily_stats、contest_participations）在同一事务里清理。
 - **以后要加新 OJ 平台怎么写**：在 `app/core_data/internal/spider/platform/` 实现 `SubmitLogFetcher` 和 `Provider`，在 `init()` 里调 `spider.Register()`，并在 `app/core_data/internal/spider/registry.go` 加上标准平台名与 `CanonicalPlatform` 映射；HTTP 客户端必须设 30 秒超时，记得补上 `NormalizeVerdict` 单元测试。
+- **只提供生涯汇总、没有全历史流水的平台（参考力扣）**：额外实现 `PlatformAggregateFetcher.FetchPlatformAggregate`，返回 `PlatformAggregate`（生涯总数 + 本次抓回的真实明细及 `IncludesRecentLogs`/`RecentLogsSource`）；`biz/service/spider.go` 会优先直接使用聚合结果、不再二次抓流水。若平台没有服务端公共账号，再实现 `CredentialsChecker` 让 `IsServerSyncEnabled` 返回 false，收口跳过定时重爬与手动刷新。
+- **零假行红线**：拿不到全历史流水的平台，汇总数字只能写 `user_platform_stats` / `user_platform_daily_stats`，`submit_logs` 只允许写真实抓到的提交明细，**绝不允许为凑数生成合成行或占位假题**。
 - **统计口径**：过题数按 `user_id + platform + problem_key` 去重（题名为空时拿 `submit_id` 兜底），时区统一 `Asia/Shanghai`；和各 OJ 官网主页数字不保证一模一样。
+  - **力扣是例外**：生涯总 AC 以 `user_platform_stats.total_ac` 为准（与已抓明细取 `GREATEST` 防双计），生涯总提交/AC 提交取 `total_submits`/`ac_submits`；深夜/时段分布/当日欧皇/独享 AC 分钟等时序成就只统计有完整流水的平台，显式排除力扣。
+  - **力扣数据源边界**：每次公开最近 30 条全状态提交（含 WA/TLE/RE/CE，接口降级时只有最近 15 条 AC，`user_platform_stats.recent_logs_source` 记录实际来源）；日历年增量窗口 90 天、全量按接口返回抓（老号约 365~700 个活跃日）。
+  - **力扣周赛口径**：公开接口只有官方排名/积分、不公开单场过题数，所以 `contest_participations.AcCount` 一律存 0（保留官方 Rank 与 TotalCount），前端「通过」列显示 `-`，绝不用积分冒充过题数。
 
 ## 六、配置和密钥都在哪
 
@@ -81,7 +86,8 @@ go build -o /tmp/juxfe-algo ./cmd/server
 | 登录 Cookie | `SESSION_COOKIE_SECURE` | 线上 HTTPS 必须 `true`（Cookie 名 `juxfe_sid`，HttpOnly + SameSite=Lax） |
 | 注册邀请码 | `REGISTER_INVITE_CODE` + 库内 `system_configs` | 代码里没有默认邀请码；两边都空时会拒绝注册 |
 | 保留配置字段 | `server.jwt_secret`（`JWT_SECRET`） | `preflight.sh` 仍校验至少 32 位；目前登录走 Cookie 会话，该项仅作配置保留 |
-| 洛谷 / QOJ 抓取账号 | 环境变量 `LUOGU_USERNAME/LUOGU_PASSWORD/QOJ_USERNAME/QOJ_PASSWORD` | 模板见 `deploy/oj.env.example`；不配的话这两个平台提示账号未配置，其他三个照常抓 |
+| 洛谷 / QOJ 抓取账号 | 环境变量 `LUOGU_USERNAME/LUOGU_PASSWORD/QOJ_USERNAME/QOJ_PASSWORD` | 模板见 `deploy/oj.env.example`；不配的话这两个平台提示账号未配置、跳过定时重爬（阶段 2 浏览器插件接管，断点列 `platforms.client_sync_head_submit_id` 已预留），其余四个（CodeForces/AtCoder/NowCoder/力扣）照常抓 |
+| 力扣抓取 | 公开免登接口（`leetcode.cn/graphql` + 提交日历） | 不需要账号密码；**仅中国站**，不支持 `leetcode.com`；受公开接口限流约束 |
 | AI 总结 / 发邮件 | `ENABLE_AGENT` / `AI_*` / `SMTP_*` | 默认关着，设 `ENABLE_AGENT=1` 才启动 AI 模块 |
 
 ## 七、协作和发版的 3 条死规矩

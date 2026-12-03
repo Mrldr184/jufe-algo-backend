@@ -235,7 +235,7 @@ func (q *NewQOJ) getClient() (*http.Client, error) {
 		}
 		username, password := os.Getenv("QOJ_USERNAME"), os.Getenv("QOJ_PASSWORD")
 		if username == "" || password == "" {
-			return nil, fmt.Errorf("QOJ 爬虫账号未配置，请在 conf/oj.env 中设置 QOJ_USERNAME / QOJ_PASSWORD")
+			return nil, fmt.Errorf("%w: QOJ 未配置服务端抓取账号，请使用浏览器同步插件上传提交记录", spider.ErrCredentialsNotConfigured)
 		}
 		client, err := q.login(username, password)
 		if err != nil {
@@ -429,6 +429,12 @@ func normalizeQOJStatus(rawStatus string) string {
 	default:
 		return status
 	}
+}
+
+// HasServerCredentials 报告服务端是否配置了可选公用 QOJ 抓取凭据。
+func (q *NewQOJ) HasServerCredentials() bool {
+	return strings.TrimSpace(os.Getenv("QOJ_USERNAME")) != "" &&
+		strings.TrimSpace(os.Getenv("QOJ_PASSWORD")) != ""
 }
 
 func (q *NewQOJ) Name() string {

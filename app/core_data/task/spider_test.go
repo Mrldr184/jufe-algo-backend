@@ -3,6 +3,7 @@ package task
 import (
 	"cwxu-algo/app/common/event"
 	"cwxu-algo/app/core_data/internal/data/model"
+	spiderpkg "cwxu-algo/app/core_data/internal/spider"
 	"errors"
 	"fmt"
 	"strings"
@@ -32,9 +33,10 @@ type fakeSpiderJobStore struct {
 	markedJobIds []int64
 	markedErrs   []string
 
-	pending      bool
-	pendingErr   error
-	pendingCalls int
+	pending          bool
+	pendingPlatforms []string
+	pendingErr       error
+	pendingCalls     int
 
 	nextID uint
 }
@@ -83,7 +85,14 @@ func (f *fakeSpiderJobStore) HasPendingFullSync(userId int64) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.pendingCalls++
-	return f.pending, f.pendingErr
+	if f.pendingErr != nil {
+		return false, f.pendingErr
+	}
+	if f.pending {
+		return true, nil
+	}
+	// 与生产实现 gormSpiderJobStore.HasPendingFullSync 一致：按 spider.IsServerSyncEnabled 过滤。
+	return hasRunnablePendingFullSync(f.pendingPlatforms), nil
 }
 
 // fakeAsynqEnqueuer 是 asynqEnqueuer 的 fake：记录投递的任务，按脚本返回错误。
@@ -486,5 +495,107 @@ func TestDispatchPendingFullSync_SkipsInvalidUser(t *testing.T) {
 	}
 	if store.pendingCalls != 0 {
 		t.Fatalf("pendingCalls = %d, want 0", store.pendingCalls)
+	}
+}
+
+// ---------------------------------------------------------------------------
+// B1：pending_full_sync 根治（无服务端凭据平台不得触发 bind_followup 补跑）
+// ---------------------------------------------------------------------------
+
+// fakeTaskProvider 模拟免登平台 Provider（未实现 CredentialsChecker，IsServerSyncEnabled 返回 true）。
+type fakeTaskProvider struct{ name string }
+
+func (p fakeTaskProvider) Name() string { return p.name }
+
+// fakeTaskCredentialProvider 模拟依赖服务端凭据的 Provider（如洛谷/QOJ）。
+type fakeTaskCredentialProvider struct {
+	name       string
+	hasCredits bool
+}
+
+func (p fakeTaskCredentialProvider) Name() string               { return p.name }
+func (p fakeTaskCredentialProvider) HasServerCredentials() bool { return p.hasCredits }
+
+var registerTaskTestProvidersOnce sync.Once
+
+// registerTaskTestProviders 在 task 包单测里补齐平台注册表（生产由 cmd/server 的 blank import 完成）。
+func registerTaskTestProviders() {
+	registerTaskTestProvidersOnce.Do(func() {
+		spiderpkg.Register(fakeTaskProvider{name: spiderpkg.CodeForces})
+		spiderpkg.Register(fakeTaskCredentialProvider{name: spiderpkg.LuoGu, hasCredits: false})
+		spiderpkg.Register(fakeTaskCredentialProvider{name: spiderpkg.QOJ, hasCredits: false})
+	})
+}
+
+// TestHasPendingFullSyncIgnoresClientSyncOnlyPlatform 对应 docs/11 §一 单测 1（核心防误触发）：
+// 用户绑定 {CodeForces(pending=false) + LuoGu(pending=true)}（无 oj.env）时，
+// pending 平台列表只有洛谷 → HasPendingFullSync 必须 false，DispatchPendingFullSync 返回 (0,nil)，
+// 绝不补投 bind_followup。
+func TestHasPendingFullSyncIgnoresClientSyncOnlyPlatform(t *testing.T) {
+	registerTaskTestProviders()
+	store := &fakeSpiderJobStore{pendingPlatforms: []string{spiderpkg.LuoGu}}
+	enqueuer := &fakeAsynqEnqueuer{}
+	task := newTestSpiderTask(store, enqueuer)
+
+	pending, err := task.store.HasPendingFullSync(7)
+	if err != nil || pending {
+		t.Fatalf("HasPendingFullSync = (%v,%v), want (false,nil)（洛谷脏标不得触发补跑）", pending, err)
+	}
+	jobId, err := task.DispatchPendingFullSync(7)
+	if err != nil || jobId != 0 {
+		t.Fatalf("DispatchPendingFullSync() = (%d,%v), want (0,nil)", jobId, err)
+	}
+	if store.createCalls != 0 {
+		t.Fatalf("createCalls = %d, want 0（不得补投任务）", store.createCalls)
+	}
+	if n, _ := enqueuer.stats(); n != 0 {
+		t.Fatalf("enqueue calls = %d, want 0", n)
+	}
+}
+
+// TestHasPendingFullSyncKeepsServerPlatform 对应 docs/11 §一 单测 2（防误屏蔽正常平台）：
+// 用户绑定 {CodeForces(pending=true) + LuoGu(pending=true)}（无 oj.env）时，
+// 绝不能因为洛谷的存在把 CodeForces 的正常补跑吞掉。
+func TestHasPendingFullSyncKeepsServerPlatform(t *testing.T) {
+	registerTaskTestProviders()
+	store := &fakeSpiderJobStore{pendingPlatforms: []string{spiderpkg.QOJ, spiderpkg.CodeForces}}
+	enqueuer := &fakeAsynqEnqueuer{}
+	task := newTestSpiderTask(store, enqueuer)
+
+	pending, err := task.store.HasPendingFullSync(7)
+	if err != nil || !pending {
+		t.Fatalf("HasPendingFullSync = (%v,%v), want (true,nil)（CodeForces 待补跑不得被洛谷吞掉）", pending, err)
+	}
+	jobId, err := task.DispatchPendingFullSync(7)
+	if err != nil || jobId != 1 {
+		t.Fatalf("DispatchPendingFullSync() = (%d,%v), want (1,nil)", jobId, err)
+	}
+	if len(store.created) != 1 || store.created[0].Source != SourceBindFollowup {
+		t.Fatalf("created = %+v, want 1 个 bind_followup 任务", store.created)
+	}
+}
+
+// TestHasRunnablePendingFullSync 是 B1 过滤逻辑的纯函数矩阵：
+// 含任一服务端可抓取平台即为 true；全是无凭据平台/未知平台则为 false。
+func TestHasRunnablePendingFullSync(t *testing.T) {
+	registerTaskTestProviders()
+	cases := []struct {
+		name      string
+		platforms []string
+		want      bool
+	}{
+		{name: "仅洛谷脏标", platforms: []string{spiderpkg.LuoGu}, want: false},
+		{name: "仅 QOJ 脏标", platforms: []string{spiderpkg.QOJ}, want: false},
+		{name: "洛谷 + CodeForces", platforms: []string{spiderpkg.LuoGu, spiderpkg.CodeForces}, want: true},
+		{name: "CodeForces 在前", platforms: []string{spiderpkg.CodeForces, spiderpkg.LuoGu}, want: true},
+		{name: "空列表", platforms: nil, want: false},
+		{name: "未知平台不触发", platforms: []string{"UnknownOJ"}, want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := hasRunnablePendingFullSync(tc.platforms); got != tc.want {
+				t.Fatalf("hasRunnablePendingFullSync(%v) = %v, want %v", tc.platforms, got, tc.want)
+			}
+		})
 	}
 }

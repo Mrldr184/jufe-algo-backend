@@ -143,6 +143,19 @@ func TestAchievementUniqueAcMinuteSQLPureAggregate(t *testing.T) {
 	}
 }
 
+// TestAchievementMetricsSQLExplicitShanghaiTimezone 断言 docs/06 §5.1：全站成就聚合显式使用 Asia/Shanghai 时区。
+func TestAchievementMetricsSQLExplicitShanghaiTimezone(t *testing.T) {
+	for name, sql := range map[string]string{
+		"total":    achievementMetricsTotalSQL,
+		"daily_wa": achievementMetricsDailyWaSQL,
+		"hourly":   achievementMetricsHourlySQL,
+	} {
+		if !strings.Contains(sql, "AT TIME ZONE 'Asia/Shanghai'") {
+			t.Fatalf("achievement %s SQL 必须显式 AT TIME ZONE 'Asia/Shanghai': %s", name, sql)
+		}
+	}
+}
+
 // TestStatisticCacheKeysIncludeLastSubmitTime 断言 API-02：管理端缓存口径补齐 lastSubmitTime 精确失效。
 func TestStatisticCacheKeysIncludeLastSubmitTime(t *testing.T) {
 	keys := statisticCacheKeys(7)
@@ -230,6 +243,43 @@ func TestCacheClearScope(t *testing.T) {
 			!strings.HasPrefix(pattern, "core:contest_log:user:") {
 			t.Fatalf("清理口径出现非预期模糊前缀: %s", pattern)
 		}
+	}
+}
+
+// TestAchievementMetricsSQLExcludeLeetCode 断言 docs/11 §二 P1#3 的力扣隔离口径：
+// 生涯总提交/AC 提交不再累加 submit_logs 里的力扣近期采样行（改由 user_platform_stats
+// 官方生涯数合并），时段/当日/独享 AC 分钟等采样敏感成就也显式排除 LeetCode。
+func TestAchievementMetricsSQLExcludeLeetCode(t *testing.T) {
+	cases := map[string]struct {
+		query      string
+		exclusions int
+	}{
+		"total":            {achievementMetricsTotalSQL, 5}, // total_submit/accepted_submit/night_ac_count/today_submit/today_ac
+		"daily_wa":         {achievementMetricsDailyWaSQL, 1},
+		"hourly":           {achievementMetricsHourlySQL, 1},
+		"unique_ac_minute": {achievementUniqueAcMinuteSQL, 1},
+	}
+	for name, tc := range cases {
+		if got := strings.Count(tc.query, "platform <> 'LeetCode'"); got < tc.exclusions {
+			t.Fatalf("成就 %s SQL 应至少排除力扣 %d 处，实际 %d 处: %s", name, tc.exclusions, got, tc.query)
+		}
+	}
+}
+
+// TestAchievementLeetCodeCareerSQL 断言 B3 生涯数读取链路只取 user_platform_stats 的力扣行，
+// 字段名与 0002 迁移/model 保持一致（total_submits/ac_submits），不再回扫 submit_logs。
+func TestAchievementLeetCodeCareerSQL(t *testing.T) {
+	for _, needle := range []string{
+		"SELECT user_id, total_submits, ac_submits",
+		"FROM user_platform_stats",
+		"platform = 'LeetCode'",
+	} {
+		if !strings.Contains(achievementLeetCodeCareerSQL, needle) {
+			t.Fatalf("力扣生涯汇总 SQL 缺少 %q: %s", needle, achievementLeetCodeCareerSQL)
+		}
+	}
+	if strings.Contains(achievementLeetCodeCareerSQL, "submit_logs") {
+		t.Fatalf("力扣生涯汇总 SQL 不应再扫 submit_logs（采样行已由聚合 SQL 排除）: %s", achievementLeetCodeCareerSQL)
 	}
 }
 

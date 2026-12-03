@@ -77,7 +77,7 @@ func TestPeriodCountSQLSingleScan(t *testing.T) {
 			t.Fatalf("缺少聚合列 %s: %s", alias, query)
 		}
 	}
-	if got := strings.Count(query, "FILTER (WHERE time >="); got != 7 {
+	if got := strings.Count(query, "FILTER (WHERE platform <> 'LeetCode' AND time >="); got != 7 {
 		t.Fatalf("提交计数 FILTER 数量 = %d, want 7", got)
 	}
 	// 7 个提交窗口 × 2 + 7 个 AC 窗口 × 2 = 28 个时间参数，加上 userId。
@@ -210,5 +210,51 @@ func TestBuildHeatmapSeriesFillsZeros(t *testing.T) {
 	}
 	if _, err := buildHeatmapSeries("2025-01-01", "2026-02-05", nil); err == nil {
 		t.Fatal("超过 400 天必须返回错误")
+	}
+}
+
+// TestLeetCodeZeroFakeRowSQLQueries 验证力扣双汇总表热力图与周期统计 SQL 结构与占位符一致性。
+func TestLeetCodeZeroFakeRowSQLQueries(t *testing.T) {
+	now := time.Date(2026, 12, 2, 20, 30, 0, 0, statisticLocation())
+
+	// 1. 力扣每日提交热力图（单用户 + 全站）
+	qUser, argsUser, err := HeatmapDailyStatsSQL("2026-01-01", "2026-01-31", 42)
+	if err != nil {
+		t.Fatalf("HeatmapDailyStatsSQL user failed: %v", err)
+	}
+	if strings.Count(qUser, "?") != len(argsUser) || len(argsUser) != 3 {
+		t.Fatalf("user daily stats placeholder/args mismatch: %d vs %d", strings.Count(qUser, "?"), len(argsUser))
+	}
+	if !strings.Contains(qUser, "FROM user_platform_daily_stats") || !strings.Contains(qUser, "AND user_id = ?") {
+		t.Fatalf("unexpected user daily stats SQL: %s", qUser)
+	}
+
+	qGlobal, argsGlobal, err := HeatmapDailyStatsSQL("2026-01-01", "2026-01-31", 0)
+	if err != nil {
+		t.Fatalf("HeatmapDailyStatsSQL global failed: %v", err)
+	}
+	if strings.Count(qGlobal, "?") != len(argsGlobal) || len(argsGlobal) != 2 {
+		t.Fatalf("global daily stats placeholder/args mismatch: %d vs %d", strings.Count(qGlobal, "?"), len(argsGlobal))
+	}
+
+	// 2. 力扣周期与生涯汇总（GREATEST 防 300+20=320 双重计数）
+	lcUserSQL, lcUserArgs := PeriodLeetCodeAggregateSQL(42, now)
+	if strings.Count(lcUserSQL, "?") != len(lcUserArgs) || len(lcUserArgs) != 17 {
+		t.Fatalf("user lc period agg placeholder/args mismatch: %d vs %d", strings.Count(lcUserSQL, "?"), len(lcUserArgs))
+	}
+	for _, needle := range []string{
+		"FROM user_platform_daily_stats",
+		"FROM user_platform_stats",
+		"FROM user_solved_problems",
+		"GREATEST(COALESCE(ups.total_ac, 0), COALESCE(lc_solved.solved_cnt, 0))",
+	} {
+		if !strings.Contains(lcUserSQL, needle) {
+			t.Fatalf("lc period agg SQL missing %q: %s", needle, lcUserSQL)
+		}
+	}
+
+	lcGlobalSQL, lcGlobalArgs := PeriodLeetCodeAggregateSQL(-1, now)
+	if strings.Count(lcGlobalSQL, "?") != len(lcGlobalArgs) || len(lcGlobalArgs) != 14 {
+		t.Fatalf("global lc period agg placeholder/args mismatch: %d vs %d", strings.Count(lcGlobalSQL, "?"), len(lcGlobalArgs))
 	}
 }

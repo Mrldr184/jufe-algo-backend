@@ -16,6 +16,10 @@ func TestCanonicalPlatform(t *testing.T) {
 		"luogu":          "LuoGu",
 		"QOJ":            "QOJ",
 		"qoj":            "QOJ",
+		"LeetCode":       "LeetCode",
+		"leetcode":       "LeetCode",
+		"leetcode-cn":    "LeetCode",
+		"  LEETCODE_CN ": "LeetCode",
 	}
 	for input, want := range cases {
 		got, ok := CanonicalPlatform(input)
@@ -24,7 +28,7 @@ func TestCanonicalPlatform(t *testing.T) {
 		}
 	}
 
-	for _, input := range []string{"", "  ", "LeetCode", "CodeForcesX", "牛客"} {
+	for _, input := range []string{"", "  ", "UnknownOJ", "CodeForcesX", "牛客"} {
 		if got, ok := CanonicalPlatform(input); ok {
 			t.Fatalf("CanonicalPlatform(%q) = (%q,true), want ok=false", input, got)
 		}

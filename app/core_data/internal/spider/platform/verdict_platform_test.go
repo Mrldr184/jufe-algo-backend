@@ -79,6 +79,8 @@ func TestPlatformRawStatusFlowsThroughNormalizeVerdict(t *testing.T) {
 		{"QOJ", "Wrong Answer", "WA"},
 		{"QOJ", "Runtime Error", "RE"},
 		{"QOJ", "Memory Limit", "MLE"},
+		// LeetCode 公开近期 AC 固定写入 AC
+		{"LeetCode", "AC", "AC"},
 	}
 	for _, tt := range cases {
 		got := service.NormalizeVerdict(platformRawStatus(tt.platform, tt.raw))

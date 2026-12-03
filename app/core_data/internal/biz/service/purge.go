@@ -40,6 +40,8 @@ func PurgeUserDataTx(ctx context.Context, tx *gorm.DB, userID int64) error {
 		{table: "platforms", value: &model.Platform{}},
 		{table: "submit_logs", value: &model.SubmitLog{}},
 		{table: "user_solved_problems", value: &model.UserSolvedProblem{}},
+		{table: "user_platform_stats", value: &model.UserPlatformStats{}},
+		{table: "user_platform_daily_stats", value: &model.UserPlatformDailyStats{}},
 		{table: "contest_participations", value: &model.ContestParticipation{}},
 		{table: "feature_snapshots", value: &model.FeatureSnapshot{}},
 	}

@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -173,5 +174,34 @@ func TestLuoGuIsSessionValidUsesPassedClient(t *testing.T) {
 	}
 	if got := atomic.LoadInt32(&probes); got != 1 {
 		t.Fatalf("probes = %d, want 1", got)
+	}
+}
+
+func TestLuoGuLanguageNameAndMissingCredentials(t *testing.T) {
+	if got := LuoGuLanguageName(27); got != "C++20" {
+		t.Fatalf("LuoGuLanguageName(27) = %q, want C++20", got)
+	}
+	if got := LuoGuLanguageName(34); got != "C++23" {
+		t.Fatalf("LuoGuLanguageName(34) = %q, want C++23", got)
+	}
+	if got := LuoGuLanguageName(7); got != "Python 3" {
+		t.Fatalf("LuoGuLanguageName(7) = %q, want Python 3", got)
+	}
+	if got := LuoGuLanguageName(999); got != "Others" {
+		t.Fatalf("LuoGuLanguageName(999) = %q, want Others", got)
+	}
+
+	t.Setenv("LUOGU_USERNAME", "")
+	t.Setenv("LUOGU_PASSWORD", "")
+	lg := &NewLuoGu{}
+	if lg.HasServerCredentials() {
+		t.Fatal("HasServerCredentials should be false when env vars are empty")
+	}
+	_, err := lg.FetchSubmitLog(1, "123456", false)
+	if err == nil {
+		t.Fatal("expected error when credentials are missing")
+	}
+	if !strings.Contains(err.Error(), spider.ErrCredentialsNotConfigured.Error()) {
+		t.Fatalf("err = %v, want wrapping ErrCredentialsNotConfigured", err)
 	}
 }

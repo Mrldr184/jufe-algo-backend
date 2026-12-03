@@ -153,6 +153,15 @@ func (s *SpiderService) Update(ctx context.Context, req *spider.UpdateReq) (*spi
 			platform = strings.TrimSpace(header.RequestHeader().Get("X-Spider-Platform"))
 		}
 	}
+	// 无服务端凭据平台（洛谷/QOJ）只能由阶段 2 浏览器插件在本人登录态下同步：
+	// 单平台手动刷新直接友好返回，不入队必然失败的服务端抓取任务（B9）。
+	if isClientSyncOnlyPlatform(platform) {
+		return &spider.UpdateRes{
+			Code:    0,
+			Message: fmt.Sprintf("%s 未配置服务端抓取账号，暂不支持服务端刷新；请使用浏览器同步插件同步数据", platform),
+			JobId:   0,
+		}, nil
+	}
 	limiterKey := fmt.Sprintf("update:%d:all", req.UserId)
 	if platform != "" {
 		limiterKey = fmt.Sprintf("update:%d:%s", req.UserId, platform)
@@ -472,6 +481,14 @@ func (s *SpiderService) Retry(ctx context.Context, jobId int64) (*RetryJobReply,
 	if job.TotalPlatforms != 1 {
 		platform = ""
 	}
+	// 单平台失败任务若属于无服务端凭据平台（洛谷/QOJ），重试只会再失败一次，直接友好返回（B9）。
+	if isClientSyncOnlyPlatform(platform) {
+		return &RetryJobReply{
+			Code:    0,
+			Message: fmt.Sprintf("%s 未配置服务端抓取账号，无法由服务端重试；请使用浏览器同步插件同步数据", platform),
+			JobId:   0,
+		}, nil
+	}
 	newJobId, err := s.spider.Do(job.UserID, job.NeedAll, "retry", sess.UserID, platform, false)
 	if err != nil {
 		if stderrors.Is(err, task.ErrActiveRefreshJob) {
@@ -632,6 +649,16 @@ func (s *SpiderService) SetSpider(ctx context.Context, req *spider.SetSpiderReq)
 	if username == "" {
 		return nil, errors.BadRequest("用户名不能为空", "OJ 用户名不能为空")
 	}
+	// 洛谷支持填数字 UID 或用户名：非纯数字自动归一为数字 UID 落库，便于阶段 2 插件核对本人账号。
+	if platform == spiderpkg.LuoGu {
+		if _, isNum := resolveNumericLuoguUID(username); !isNum {
+			resolved, resolveErr := s.resolveLuoguIdentity(ctx, sess.UserID, username)
+			if resolveErr != nil {
+				return nil, resolveErr
+			}
+			username = resolved.UID
+		}
+	}
 	req.Platform = platform
 	req.Username = username
 	// Rate limit
@@ -648,9 +675,14 @@ func (s *SpiderService) SetSpider(ctx context.Context, req *spider.SetSpiderReq)
 			Message: "Codeforces 官方 API 限流较严格，该账号最近已刷新过，请 30 分钟后再试",
 		}, nil
 	}
+	// 服务端抓取能力收口到 spider.IsServerSyncEnabled 唯一真相源：
+	//   - 有服务端抓取能力的平台：pendingFullSync=true，换号不清旧数据（由全量抓取事务内替换，抓取失败不丢历史）；
+	//   - 无服务端凭据平台（如洛谷/QOJ，阶段 2 浏览器插件同步）：pendingFullSync=false，
+	//     换号时在同一次事务里清理旧账号全部业务数据，避免旧号记录挂在新号名下（B5）。
+	pendingFullSync, purgeOldOnChange := platformBindingMode(platform)
 	// 单事务原子 Upsert：绝不事务外先 Delete 再 Save（那会在抓取失败时丢绑定/丢历史）。
-	// changed 表示绑定用户名是否发生变化（与 SQL 内 LOWER(...) 判定一致）。
-	changed, err := s.upsertPlatformBinding(ctx, req.UserId, platform, username)
+	// changed 表示绑定用户名是否发生变化（与 SQL 内 LOWER(...) 判定一致），hadExisting 表示事务前是否已有绑定。
+	changed, hadExisting, err := s.upsertPlatformBinding(ctx, req.UserId, platform, username, pendingFullSync, purgeOldOnChange)
 	if err != nil {
 		if isDuplicateBindingError(err) {
 			// 事务已回滚：原绑定与历史数据完好，仅提示账号已被他人绑定
@@ -659,8 +691,22 @@ func (s *SpiderService) SetSpider(ctx context.Context, req *spider.SetSpiderReq)
 		log.Errorf("SetSpider: upsert platform binding failed: %v", err)
 		return nil, InternalError
 	}
-	// 注意：这里绝不能提前删除 submit_logs（旧数据由全量抓取事务内替换），否则抓取失败会丢历史数据
+	// 注意：有服务端抓取能力的平台绝不能提前删除 submit_logs（旧数据由全量抓取事务内替换），
+	// 否则抓取失败会丢历史数据；无凭据平台的换号清理已在 upsert 事务内完成。
 	s.invalidateUserStatisticCache(ctx, req.UserId)
+	// 无服务端凭据平台：绑定已落库，不再入队必然失败的服务端抓取任务，直接提示使用浏览器同步插件。
+	if purgeOldOnChange {
+		recordCoreOperation(ctx, s.db, "spider.set_binding", "user", req.UserId, map[string]any{
+			"platform":        req.Platform,
+			"usernameChanged": changed,
+			"hadExisting":     hadExisting,
+			"syncMode":        "client_plugin",
+		})
+		return &spider.SetSpiderRep{
+			Code:    0,
+			Message: setSpiderClientSyncMessage(platform, username, changed, hadExisting),
+		}, nil
+	}
 	// 换号（changed）时才允许抓取结果少于旧数据，避免新账号小号被 rejectIncompleteFullFetch 拦住
 	if _, err := s.spider.Do(req.UserId, true, "bind", sess.UserID, platform, changed); err != nil {
 		recordCoreOperation(ctx, s.db, "spider.set_binding", "user", req.UserId, map[string]any{
@@ -691,17 +737,19 @@ func (s *SpiderService) SetSpider(ctx context.Context, req *spider.SetSpiderReq)
 
 // platformBindingUpsertSQL 单事务原子 Upsert 绑定。
 //
-//	ON CONFLICT (user_id, platform) 保证同一用户同一平台永远只有一行，并发重复绑定不会出现
-//	"先删后插"造成的绑定丢失；用户名变化时 binding_version + 1 且 pending_full_sync = TRUE，
-//	用户名未变化（大小写不敏感，与唯一索引 uq_platforms_platform_username 的 LOWER(username) 口径一致）
-//	则保持原版本号与待同步标记。
+// ON CONFLICT (user_id, platform) 保证同一用户同一平台永远只有一行，并发重复绑定不会出现
+// "先删后插"造成的绑定丢失。pending_full_sync 由调用方传入（spider.IsServerSyncEnabled 统一判定）：
+// 首次绑定/换号直接落 EXCLUDED 值（无服务端凭据平台落 FALSE，不再挂永不清的脏标）；
+// 同名重复保存（大小写不敏感，与唯一索引 uq_platforms_platform_username 的 LOWER(username) 口径一致）
+// 取旧值与新值的 AND，可把历史脏标 TRUE 自动洗回 FALSE，正常服务端平台保持原值。
 const platformBindingUpsertSQL = `
-INSERT INTO platforms (user_id, platform, username, binding_version, pending_full_sync, created_at, updated_at)
-VALUES (?, ?, ?, 1, TRUE, NOW(), NOW())
+INSERT INTO platforms (user_id, platform, username, binding_version, pending_full_sync, client_sync_head_submit_id, created_at, updated_at)
+VALUES (?, ?, ?, 1, ?, '', NOW(), NOW())
 ON CONFLICT (user_id, platform) DO UPDATE SET
   username = EXCLUDED.username,
   binding_version = CASE WHEN LOWER(platforms.username) = LOWER(EXCLUDED.username) THEN platforms.binding_version ELSE platforms.binding_version + 1 END,
-  pending_full_sync = CASE WHEN LOWER(platforms.username) = LOWER(EXCLUDED.username) THEN platforms.pending_full_sync ELSE TRUE END,
+  pending_full_sync = CASE WHEN LOWER(platforms.username) = LOWER(EXCLUDED.username) THEN (platforms.pending_full_sync AND EXCLUDED.pending_full_sync) ELSE EXCLUDED.pending_full_sync END,
+  client_sync_head_submit_id = CASE WHEN LOWER(platforms.username) = LOWER(EXCLUDED.username) THEN platforms.client_sync_head_submit_id ELSE '' END,
   updated_at = NOW()`
 
 // platformSyncStatusResetSQL 换号后同事务把该 (user_id, platform) 的抓取状态重置为 never，
@@ -721,25 +769,52 @@ ON CONFLICT (user_id, platform) DO UPDATE SET
   consecutive_failure = 0,
   updated_at = NOW()`
 
-// upsertPlatformBinding 在单个事务内完成绑定写入，并按需重置同步状态。
+// platformBindingMode 返回绑定落库时的（待补全量标记, 换号是否清理旧数据）。
 //
-// 返回的 changed 表示"用户名是否发生变化"（首次绑定也算变化），供调用方决定
-// 是否允许抓取结果缩水（allowShrink）以及是否需要向用户说明"已换绑"。
-func (s *SpiderService) upsertPlatformBinding(ctx context.Context, userId int64, platform string, username string) (bool, error) {
-	changed := false
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+// 统一由 spider.IsServerSyncEnabled 判定，杜绝 SetSpider/Update/Retry/HasPendingFullSync
+// 各自猜测平台是否需要服务端抓取导致 pending_full_sync 口径分裂（B1）。
+func platformBindingMode(platform string) (pendingFullSync bool, purgeOldOnChange bool) {
+	serverSyncEnabled := spiderpkg.IsServerSyncEnabled(platform)
+	return serverSyncEnabled, !serverSyncEnabled
+}
+
+// isClientSyncOnlyPlatform 判断该平台是否只能通过浏览器插件同步（服务端未配置公用抓取凭据）。
+// 空平台表示全平台刷新，不拦截（由 biz 层 filterRunnableServerPlatforms 逐平台跳过）。
+func isClientSyncOnlyPlatform(platform string) bool {
+	platform = strings.TrimSpace(platform)
+	return platform != "" && !spiderpkg.IsServerSyncEnabled(platform)
+}
+
+// setSpiderClientSyncMessage 生成无服务端凭据平台（浏览器插件同步）的绑定结果提示。
+func setSpiderClientSyncMessage(platform, username string, changed, hadExisting bool) string {
+	if hadExisting && changed {
+		return fmt.Sprintf("已换绑为新账号（%s），旧账号历史数据已清理；请使用浏览器同步插件同步新账号记录", username)
+	}
+	return fmt.Sprintf("绑定已保存（账号：%s）。%s 数据需通过浏览器同步插件上传", username, platform)
+}
+
+// upsertPlatformBinding 在单个事务内完成绑定写入、换号后的同步状态重置与旧账号数据清理。
+//
+// 返回的 changed 表示"用户名是否发生变化"（首次绑定也算变化），hadExisting 表示事务前是否已有绑定，
+// 供调用方决定是否允许抓取结果缩水（allowShrink）以及是否需要向用户说明"已换绑"。
+// pendingFullSync 是本次写入的待补全量标记；purgeOldOnChange 为 true 且确实换号时，
+// 在同一事务内调用 purgeUserPlatformDataTx 清空旧账号的 5 张业务表——
+// 任一步失败整笔回滚，旧绑定与旧数据都不会丢（B5）。
+func (s *SpiderService) upsertPlatformBinding(ctx context.Context, userId int64, platform, username string, pendingFullSync, purgeOldOnChange bool) (changed bool, hadExisting bool, err error) {
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// 行锁住旧绑定，保证并发 SetSpider 时 changed 判定与随后 Upsert 之间没有竞态窗口。
 		var previous string
 		row := tx.Raw("SELECT username FROM platforms WHERE user_id = ? AND platform = ? FOR UPDATE", userId, platform).Row()
 		switch scanErr := row.Scan(&previous); {
 		case scanErr == nil:
+			hadExisting = true
 			changed = bindingUsernameChanged(previous, username)
 		case stderrors.Is(scanErr, sql.ErrNoRows):
 			changed = true
 		default:
 			return scanErr
 		}
-		if result := tx.Exec(platformBindingUpsertSQL, userId, platform, username); result.Error != nil {
+		if result := tx.Exec(platformBindingUpsertSQL, userId, platform, username, pendingFullSync); result.Error != nil {
 			return result.Error
 		}
 		if !changed {
@@ -748,9 +823,38 @@ func (s *SpiderService) upsertPlatformBinding(ctx context.Context, userId int64,
 		if result := tx.Exec(platformSyncStatusResetSQL, userId, platform, username); result.Error != nil {
 			return result.Error
 		}
+		if purgeOldOnChange && hadExisting {
+			return purgeUserPlatformDataTx(tx, userId, platform)
+		}
 		return nil
 	})
-	return changed, err
+	return changed, hadExisting, err
+}
+
+// purgeUserPlatformDataTx 在调用方事务内清空某用户某平台的全部业务数据（5 张表）：
+// submit_logs、user_solved_problems、user_platform_stats、user_platform_daily_stats，
+// 以及经 contests.platform 关联的 contest_participations。
+//
+// 换绑（SetSpider）与解绑（Unbind）复用同一函数，避免两处清理口径不一致漏表（B5）。
+func purgeUserPlatformDataTx(tx *gorm.DB, userId int64, platform string) error {
+	// 1. 提交记录
+	if err := tx.Where("user_id = ? AND platform = ?", userId, platform).Delete(&model.SubmitLog{}).Error; err != nil {
+		return err
+	}
+	// 2. 去重过题物化表
+	if err := tx.Where("user_id = ? AND platform = ?", userId, platform).Delete(&model.UserSolvedProblem{}).Error; err != nil {
+		return err
+	}
+	// 3. 零假行外部平台双汇总表
+	if err := tx.Where("user_id = ? AND platform = ?", userId, platform).Delete(&model.UserPlatformStats{}).Error; err != nil {
+		return err
+	}
+	if err := tx.Where("user_id = ? AND platform = ?", userId, platform).Delete(&model.UserPlatformDailyStats{}).Error; err != nil {
+		return err
+	}
+	// 4. 该平台比赛的参赛记录（contest_participations 无 platform 列，经 contests 关联）
+	contestIDs := tx.Model(&model.Contest{}).Select("id").Where("platform = ?", platform)
+	return tx.Where("user_id = ? AND contest_ref_id IN (?)", userId, contestIDs).Delete(&model.ContestParticipation{}).Error
 }
 
 // bindingUsernameChanged 与 platformBindingUpsertSQL 内的 LOWER(a) = LOWER(b) 判定保持一致：
@@ -820,17 +924,8 @@ func (s *SpiderService) Unbind(ctx context.Context, req UnbindRequest) (*UnbindR
 			return result.Error
 		}
 		removed = result.RowsAffected > 0
-		// 2. 提交记录
-		if err := tx.Where("user_id = ? AND platform = ?", req.UserID, platform).Delete(&model.SubmitLog{}).Error; err != nil {
-			return err
-		}
-		// 3. 去重过题物化表
-		if err := tx.Where("user_id = ? AND platform = ?", req.UserID, platform).Delete(&model.UserSolvedProblem{}).Error; err != nil {
-			return err
-		}
-		// 4. 该平台比赛的参赛记录（contest_participations 无 platform 列，经 contests 关联）
-		contestIDs := tx.Model(&model.Contest{}).Select("id").Where("platform = ?", platform)
-		return tx.Where("user_id = ? AND contest_ref_id IN (?)", req.UserID, contestIDs).Delete(&model.ContestParticipation{}).Error
+		// 2. 该平台的全部业务数据（与换绑清理复用同一函数 purgeUserPlatformDataTx，避免漏表）
+		return purgeUserPlatformDataTx(tx, req.UserID, platform)
 	})
 	if err != nil {
 		log.Errorf("Unbind: delete spider data failed user=%d platform=%s: %v", req.UserID, platform, err)
