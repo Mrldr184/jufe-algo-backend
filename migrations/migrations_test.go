@@ -461,3 +461,28 @@ func TestNoLegacyPerModuleMigrationFiles(t *testing.T) {
 		}
 	}
 }
+
+// TestMigration0003Inventory 验证 0003 把 feature_snapshots.source_hash 扩为 TEXT，并有后置校验与 Down 段。
+func TestMigration0003Inventory(t *testing.T) {
+	mf := loadMigrationByVersion(t, 3)
+	res := scanAnnotations(t, mf.name, mf.body)
+	up := res.upSQL.String()
+	down := res.downSQL.String()
+
+	for _, mustContain := range []string{
+		"ALTER COLUMN source_hash TYPE TEXT",
+		"feature_snapshots",
+		"data_type = 'text'",
+		"RAISE EXCEPTION",
+	} {
+		if !strings.Contains(up, mustContain) {
+			t.Errorf("0003 up section missing %q", mustContain)
+		}
+	}
+	if !strings.Contains(down, "ALTER COLUMN source_hash TYPE VARCHAR(128)") {
+		t.Errorf("0003 down section must restore VARCHAR(128)")
+	}
+	if strings.Contains(up, "DROP TABLE") {
+		t.Fatal("0003 up section must not contain destructive DROP TABLE")
+	}
+}

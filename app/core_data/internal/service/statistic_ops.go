@@ -74,27 +74,29 @@ type StatisticPlatformDetail struct {
 }
 
 type SpiderAuditItem struct {
-	Platform               string   `json:"platform"`
-	Username               string   `json:"username"`
-	Status                 string   `json:"status"`
-	LastStartedAt          int64    `json:"lastStartedAt"`
-	LastFinishedAt         int64    `json:"lastFinishedAt"`
-	LastSuccessAt          int64    `json:"lastSuccessAt"`
-	LastRawFetchedCount    int64    `json:"lastRawFetchedCount"`
-	LastFetchedCount       int64    `json:"lastFetchedCount"`
-	LastSkippedCount       int64    `json:"lastSkippedCount"`
-	LastError              string   `json:"lastError"`
-	RawSubmitCount         int64    `json:"rawSubmitCount"`
-	DistinctSubmitCount    int64    `json:"distinctSubmitCount"`
-	AcceptedSubmitCount    int64    `json:"acceptedSubmitCount"`
-	DistinctAcCount        int64    `json:"distinctAcCount"`
-	InvalidRowCount        int64    `json:"invalidRowCount"`
-	FilteredDuplicateCount int64    `json:"filteredDuplicateCount"`
-	FilteredAbnormalCount  int64    `json:"filteredAbnormalCount"`
-	CountPolicy            []string `json:"countPolicy"`
-	FilterReasons          []string `json:"filterReasons"`
-	AuditNotes             []string `json:"auditNotes"`
-	IsStale                bool     `json:"isStale"`
+	Platform               string `json:"platform"`
+	Username               string `json:"username"`
+	Status                 string `json:"status"`
+	LastStartedAt          int64  `json:"lastStartedAt"`
+	LastFinishedAt         int64  `json:"lastFinishedAt"`
+	LastSuccessAt          int64  `json:"lastSuccessAt"`
+	LastRawFetchedCount    int64  `json:"lastRawFetchedCount"`
+	LastFetchedCount       int64  `json:"lastFetchedCount"`
+	LastSkippedCount       int64  `json:"lastSkippedCount"`
+	LastError              string `json:"lastError"`
+	RawSubmitCount         int64  `json:"rawSubmitCount"`
+	DistinctSubmitCount    int64  `json:"distinctSubmitCount"`
+	AcceptedSubmitCount    int64  `json:"acceptedSubmitCount"`
+	DistinctAcCount        int64  `json:"distinctAcCount"`
+	InvalidRowCount        int64  `json:"invalidRowCount"`
+	FilteredDuplicateCount int64  `json:"filteredDuplicateCount"`
+	FilteredAbnormalCount  int64  `json:"filteredAbnormalCount"`
+	// 下面三个切片是接口层动态生成的展示字段，不对应数据库列；加 gorm:"-" 避免 Raw().Scan 时
+	// GORM 尝试解析列并打印 unsupported data type: &[] 噪音日志。
+	CountPolicy   []string `json:"countPolicy" gorm:"-"`
+	FilterReasons []string `json:"filterReasons" gorm:"-"`
+	AuditNotes    []string `json:"auditNotes" gorm:"-"`
+	IsStale       bool     `json:"isStale"`
 }
 
 type SpiderAuditResponse struct {
