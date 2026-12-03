@@ -12,6 +12,7 @@ import (
 	"context"
 	"cwxu-algo/app/common/event"
 	"cwxu-algo/app/core_data/internal/data/model"
+	"cwxu-algo/app/core_data/internal/spider"
 	"cwxu-algo/app/core_data/task"
 	stderrors "errors"
 	"fmt"
@@ -240,7 +241,9 @@ func (c *Consumer) HandleSpiderRefresh(ctx context.Context, t *asynq.Task) error
 	}
 	if isPermanentSpiderError(err) {
 		log.Errorf("asynq(Spider): job %d 永久错误，跳过重试: %v", payload.JobId, err)
-		return fmt.Errorf("%w: %v", asynq.SkipRetry, err)
+		// 多 %w 同时保留原始错误与 asynq.SkipRetry：上层仍可 errors.Is(err, 原始错误) 做判定，
+		// asynq 则按官方语义直接归档、不再做 MaxRetry 次无意义重试（B9）。
+		return fmt.Errorf("%w: %w", err, asynq.SkipRetry)
 	}
 	log.Errorf("asynq(Spider): job %d 抓取失败，交由 asynq 指数退避重试: %v", payload.JobId, err)
 	return err
@@ -322,8 +325,15 @@ func isPermanentSpiderError(err error) bool {
 	if stderrors.Is(err, ErrRebindEmptyFetch) {
 		return true
 	}
+	// 平台未配置服务端公用抓取账号（洛谷/QOJ 阶段 2 才由浏览器插件同步）：
+	// 服务端重试永远不会成功，必须跳过 asynq 的 MaxRetry 次退避重试（B9）。
+	if stderrors.Is(err, spider.ErrCredentialsNotConfigured) {
+		return true
+	}
 	text := err.Error()
-	for _, marker := range []string{"未绑定", "平台插件不存在", "平台未实现"} {
+	// LoadData 会把批量失败聚合成纯文本错误（fmt.Errorf("%s", errText)），errors.Is 链路会断，
+	// 这里保留中文标记兜底，确保“未配置服务端抓取账号”仍按永久错误归档（B9）。
+	for _, marker := range []string{"未绑定", "平台插件不存在", "平台未实现", "未配置服务端抓取账号"} {
 		if strings.Contains(text, marker) {
 			return true
 		}

@@ -3,13 +3,15 @@ package migrations
 import (
 	"io/fs"
 	"regexp"
+	"slices"
+	"sort"
 	"strings"
 	"testing"
 
 	"github.com/pressly/goose/v3"
 )
 
-// expectedTables 是第 1A 批单库 algo 基线必须建立的业务表（16 张）。
+// expectedTables 是第 1A 批单库 algo 基线（0001）必须建立的业务表（16 张）。
 var expectedTables = []string{
 	"groups",
 	"users",
@@ -29,7 +31,7 @@ var expectedTables = []string{
 	"operation_logs",
 }
 
-// expectedIndexes 覆盖 docs/05 要求的唯一约束、部分唯一索引与覆盖索引，以及
+// expectedIndexes 覆盖 docs/05 要求的 0001 基线唯一约束、部分唯一索引与覆盖索引，以及
 // operation_logs 合并后按 service 过滤的两条新索引。
 var expectedIndexes = []string{
 	"idx_groups_deleted_at",
@@ -69,6 +71,12 @@ var expectedIndexes = []string{
 	"idx_oplogs_service_created",
 }
 
+type migrationFile struct {
+	version int64
+	name    string
+	body    string
+}
+
 // scanResult 是自建注解扫描器的结果，镜像 goose 内部 sqlparser 的状态机语义。
 type scanResult struct {
 	upCount        int
@@ -81,7 +89,7 @@ type scanResult struct {
 }
 
 // scanAnnotations 按 goose 的规则解析迁移文件的注解（无用例，纯字符串处理，不依赖数据库）。
-func scanAnnotations(t *testing.T, body string) *scanResult {
+func scanAnnotations(t *testing.T, name, body string) *scanResult {
 	t.Helper()
 	const (
 		stateStart = iota
@@ -104,19 +112,19 @@ func scanAnnotations(t *testing.T, body string) *scanResult {
 			switch annotation {
 			case "Up":
 				if state != stateStart {
-					t.Fatalf("line %d: duplicate '-- +goose Up' (state=%d)", lineNo, state)
+					t.Fatalf("%s line %d: duplicate '-- +goose Up' (state=%d)", name, lineNo, state)
 				}
 				state = stateUp
 				res.upCount++
 			case "Down":
 				if state != stateUp && state != stateUpEnd {
-					t.Fatalf("line %d: '-- +goose Down' must follow a complete Up section (state=%d)", lineNo, state)
+					t.Fatalf("%s line %d: '-- +goose Down' must follow a complete Up section (state=%d)", name, lineNo, state)
 				}
 				state = stateDown
 				res.downCount++
 			case "StatementBegin":
 				if state != stateUp && state != stateUpEnd && state != stateDown && state != stateDownEnd {
-					t.Fatalf("line %d: StatementBegin outside Up/Down (state=%d)", lineNo, state)
+					t.Fatalf("%s line %d: StatementBegin outside Up/Down (state=%d)", name, lineNo, state)
 				}
 				beginLine = lineNo
 				if state == stateUp || state == stateUpEnd {
@@ -131,106 +139,146 @@ func scanAnnotations(t *testing.T, body string) *scanResult {
 				case stateDownBegin:
 					state = stateDownEnd
 				default:
-					t.Fatalf("line %d: StatementEnd without StatementBegin (state=%d)", lineNo, state)
+					t.Fatalf("%s line %d: StatementEnd without StatementBegin (state=%d)", name, lineNo, state)
 				}
 				res.statementPairs++
 				res.wrapped = append(res.wrapped, [2]int{beginLine, lineNo})
 			default:
-				t.Fatalf("line %d: unknown goose annotation %q", lineNo, annotation)
+				t.Fatalf("%s line %d: unknown goose annotation %q", name, lineNo, annotation)
 			}
 			continue
 		}
 		switch state {
-		case stateUp, stateUpEnd:
+		case stateUp, stateUpBegin, stateUpEnd:
 			res.upSQL.WriteString(raw)
 			res.upSQL.WriteString("\n")
-		case stateDown, stateDownEnd:
+		case stateDown, stateDownBegin, stateDownEnd:
 			res.downSQL.WriteString(raw)
 			res.downSQL.WriteString("\n")
 		}
 	}
 	switch state {
 	case stateUpBegin, stateDownBegin:
-		t.Fatalf("unclosed StatementBegin block starting at line %d", beginLine)
+		t.Fatalf("%s: unclosed StatementBegin block starting at line %d", name, beginLine)
 	}
 	return res
 }
 
-func loadMigration(t *testing.T) (name, body string) {
+func loadMigrations(t *testing.T) []migrationFile {
 	t.Helper()
 	names, err := fs.Glob(FS, "*.sql")
 	if err != nil {
 		t.Fatalf("glob embedded migrations: %v", err)
 	}
-	if len(names) != 1 {
-		t.Fatalf("expected exactly 1 embedded migration, got %v", names)
+	if len(names) == 0 {
+		t.Fatal("expected at least 1 embedded migration, got none")
 	}
-	content, err := fs.ReadFile(FS, names[0])
-	if err != nil {
-		t.Fatalf("read embedded migration %s: %v", names[0], err)
+	files := make([]migrationFile, 0, len(names))
+	for _, name := range names {
+		version, err := goose.NumericComponent(name)
+		if err != nil {
+			t.Fatalf("goose.NumericComponent(%q): %v", name, err)
+		}
+		content, err := fs.ReadFile(FS, name)
+		if err != nil {
+			t.Fatalf("read embedded migration %s: %v", name, err)
+		}
+		files = append(files, migrationFile{
+			version: version,
+			name:    name,
+			body:    string(content),
+		})
 	}
-	return names[0], string(content)
+	sort.Slice(files, func(i, j int) bool {
+		if files[i].version != files[j].version {
+			return files[i].version < files[j].version
+		}
+		return files[i].name < files[j].name
+	})
+	return files
 }
 
-// TestEmbeddedMigrationVersion 验证 embed.FS 可加载，且文件名符合 goose 版本号规范。
-func TestEmbeddedMigrationVersion(t *testing.T) {
-	name, _ := loadMigration(t)
-	version, err := goose.NumericComponent(name)
-	if err != nil {
-		t.Fatalf("goose.NumericComponent(%q): %v", name, err)
+func loadMigrationByVersion(t *testing.T, version int64) migrationFile {
+	t.Helper()
+	for _, mf := range loadMigrations(t) {
+		if mf.version == version {
+			return mf
+		}
 	}
-	if version != 1 {
-		t.Fatalf("expected migration version 1, got %d", version)
+	t.Fatalf("migration version %d not found", version)
+	return migrationFile{}
+}
+
+// TestEmbeddedMigrationVersions 验证 embed.FS 可加载，且全部迁移版本号从 1 起严格连续递增无重复。
+func TestEmbeddedMigrationVersions(t *testing.T) {
+	files := loadMigrations(t)
+	if files[0].name != "0001_v2_schema.sql" {
+		t.Fatalf("expected version 1 baseline to remain 0001_v2_schema.sql, got %s", files[0].name)
+	}
+	// 阶段 1 至少要有 0001 基线与 0002 汇总表迁移，避免以后误删 0002 时版本顺序断言仍然通过。
+	if len(files) < 2 {
+		t.Fatalf("expected at least 0001 baseline and 0002 platform stats migrations, got %d", len(files))
+	}
+	for i, mf := range files {
+		want := int64(i + 1)
+		if mf.version != want {
+			t.Fatalf("migration %s: expected sequential version %d, got %d", mf.name, want, mf.version)
+		}
 	}
 }
 
-// TestMigrationAnnotations 验证 Up/Down 标记存在且有且仅有一对，StatementBegin/End 成对闭合。
+// TestMigrationAnnotations 验证每个迁移文件都有且仅有一对 Up/Down，且 StatementBegin/End 成对闭合。
 func TestMigrationAnnotations(t *testing.T) {
-	_, body := loadMigration(t)
-	res := scanAnnotations(t, body)
-	if res.upCount != 1 {
-		t.Fatalf("expected exactly one '-- +goose Up', got %d", res.upCount)
-	}
-	if res.downCount != 1 {
-		t.Fatalf("expected exactly one '-- +goose Down', got %d", res.downCount)
-	}
-	if res.statementPairs == 0 {
-		t.Fatal("expected at least one StatementBegin/StatementEnd pair, got 0")
-	}
-	if strings.TrimSpace(res.upSQL.String()) == "" {
-		t.Fatal("up section is empty")
-	}
-	if strings.TrimSpace(res.downSQL.String()) == "" {
-		t.Fatal("down section is empty")
+	for _, mf := range loadMigrations(t) {
+		res := scanAnnotations(t, mf.name, mf.body)
+		if res.upCount != 1 {
+			t.Fatalf("%s: expected exactly one '-- +goose Up', got %d", mf.name, res.upCount)
+		}
+		if res.downCount != 1 {
+			t.Fatalf("%s: expected exactly one '-- +goose Down', got %d", mf.name, res.downCount)
+		}
+		if res.statementPairs == 0 {
+			t.Fatalf("%s: expected at least one StatementBegin/StatementEnd pair, got 0", mf.name)
+		}
+		if strings.TrimSpace(res.upSQL.String()) == "" {
+			t.Fatalf("%s: up section is empty", mf.name)
+		}
+		if strings.TrimSpace(res.downSQL.String()) == "" {
+			t.Fatalf("%s: down section is empty", mf.name)
+		}
+		if idx := strings.Index(res.upSQL.String(), "DROP TABLE"); idx >= 0 {
+			t.Fatalf("%s: up section must not contain destructive DROP TABLE (found at offset %d)", mf.name, idx)
+		}
 	}
 }
 
 // TestDollarQuotedBlocksWrapped 验证所有包含分号的 DO 匿名块都被 StatementBegin/End 包裹，
 // 否则 goose 会按分号错误切分 SQL（0B 踩坑点）。
 func TestDollarQuotedBlocksWrapped(t *testing.T) {
-	_, body := loadMigration(t)
-	res := scanAnnotations(t, body)
-	lines := strings.Split(body, "\n")
-	inWrapped := func(lineNo int) bool {
-		for _, span := range res.wrapped {
-			if lineNo >= span[0] && lineNo <= span[1] {
-				return true
+	for _, mf := range loadMigrations(t) {
+		res := scanAnnotations(t, mf.name, mf.body)
+		lines := strings.Split(mf.body, "\n")
+		inWrapped := func(lineNo int) bool {
+			for _, span := range res.wrapped {
+				if lineNo >= span[0] && lineNo <= span[1] {
+					return true
+				}
+			}
+			return false
+		}
+		found := 0
+		for i, raw := range lines {
+			if !strings.Contains(raw, "$$") {
+				continue
+			}
+			found++
+			if !inWrapped(i + 1) {
+				t.Fatalf("%s line %d: dollar-quoted block marker %q is not wrapped by StatementBegin/StatementEnd", mf.name, i+1, strings.TrimSpace(raw))
 			}
 		}
-		return false
-	}
-	found := 0
-	for i, raw := range lines {
-		if !strings.Contains(raw, "$$") {
-			continue
+		if found == 0 {
+			t.Fatalf("%s: expected at least one dollar-quoted DO block for schema post-check, got 0", mf.name)
 		}
-		found++
-		if !inWrapped(i + 1) {
-			t.Fatalf("line %d: dollar-quoted block marker %q is not wrapped by StatementBegin/StatementEnd", i+1, strings.TrimSpace(raw))
-		}
-	}
-	if found == 0 {
-		t.Fatal("expected at least one dollar-quoted DO block for schema post-check, got 0")
 	}
 }
 
@@ -238,76 +286,178 @@ func TestDollarQuotedBlocksWrapped(t *testing.T) {
 // 缓冲区的语句要等到「下一行」才被 flush，若下一行又是 goose 注解就会被跳过，
 // 导致两个 StatementBegin 块被合并成一条语句。因此要求 StatementEnd 后紧跟普通行。
 func TestStatementEndFollowedByPlainLine(t *testing.T) {
-	_, body := loadMigration(t)
-	lines := strings.Split(body, "\n")
-	for i, raw := range lines {
-		if strings.TrimSpace(raw) != "-- +goose StatementEnd" {
-			continue
-		}
-		if i+1 >= len(lines) {
-			continue
-		}
-		if strings.Contains(lines[i+1], "+goose") {
-			t.Fatalf("line %d: StatementEnd must be followed by a plain line, got goose annotation %q", i+1, strings.TrimSpace(lines[i+1]))
+	for _, mf := range loadMigrations(t) {
+		lines := strings.Split(mf.body, "\n")
+		for i, raw := range lines {
+			if strings.TrimSpace(raw) != "-- +goose StatementEnd" {
+				continue
+			}
+			if i+1 >= len(lines) {
+				continue
+			}
+			if strings.Contains(lines[i+1], "+goose") {
+				t.Fatalf("%s line %d: StatementEnd must be followed by a plain line, got goose annotation %q", mf.name, i+1, strings.TrimSpace(lines[i+1]))
+			}
 		}
 	}
 }
 
-// TestSchemaInventoryComplete 验证 16 张表与 docs/05 要求的全部索引/约束都在 Up 段出现。
+// TestSchemaInventoryComplete 保留 0001 基线完整清单断言：16 张表与 docs/05 要求的全部索引/约束都在 0001 Up 段出现。
 func TestSchemaInventoryComplete(t *testing.T) {
-	_, body := loadMigration(t)
-	res := scanAnnotations(t, body)
+	mf := loadMigrationByVersion(t, 1)
+	res := scanAnnotations(t, mf.name, mf.body)
 	up := res.upSQL.String()
 	for _, table := range expectedTables {
 		if !strings.Contains(up, "CREATE TABLE IF NOT EXISTS "+table+" ") {
-			t.Errorf("missing CREATE TABLE for %q", table)
+			t.Errorf("0001 missing CREATE TABLE for %q", table)
 		}
 	}
 	for _, index := range expectedIndexes {
 		if !strings.Contains(up, index) {
-			t.Errorf("missing index/constraint %q", index)
+			t.Errorf("0001 missing index/constraint %q", index)
 		}
 	}
 	// operation_logs 必须带 service 列与两条按 service 过滤的索引。
 	if !regexp.MustCompile(`service\s+VARCHAR\(32\) NOT NULL DEFAULT ''`).MatchString(up) {
-		t.Error("operation_logs.service column is missing or has an unexpected definition")
+		t.Error("0001 operation_logs.service column is missing or has an unexpected definition")
 	}
 	// Down 段必须按反序清理全部业务表。
 	for _, table := range expectedTables {
 		if !strings.Contains(res.downSQL.String(), "DROP TABLE IF EXISTS "+table+" ") {
-			t.Errorf("down section does not drop table %q", table)
+			t.Errorf("0001 down section does not drop table %q", table)
 		}
 	}
-	// 基线迁移不允许出现破坏性重建（DROP 只允许出现在 Down 段之外的注释中）。
-	if idx := strings.Index(up, "DROP TABLE"); idx >= 0 {
-		t.Errorf("up section must not contain destructive DROP TABLE (found at offset %d)", idx)
-	}
 }
 
-// TestIDZeroGroupSeed 验证 groups id=0 的「未分组」记录幂等播种存在。
+// TestIDZeroGroupSeed 验证 0001 中 groups id=0 的「未分组」记录幂等播种存在。
 func TestIDZeroGroupSeed(t *testing.T) {
-	_, body := loadMigration(t)
-	res := scanAnnotations(t, body)
+	mf := loadMigrationByVersion(t, 1)
+	res := scanAnnotations(t, mf.name, mf.body)
 	if !strings.Contains(res.upSQL.String(), "ON CONFLICT (id) DO NOTHING") {
-		t.Fatal("groups id=0 seed must use ON CONFLICT (id) DO NOTHING")
+		t.Fatal("0001 groups id=0 seed must use ON CONFLICT (id) DO NOTHING")
 	}
 	if !strings.Contains(res.upSQL.String(), "VALUES (0, '未分组'") {
-		t.Fatal("groups id=0 seed row is missing")
+		t.Fatal("0001 groups id=0 seed row is missing")
 	}
 }
 
-// TestSingleSQLFile 防止再次出现按模块拆分的第二套迁移目录/文件。
-func TestSingleSQLFile(t *testing.T) {
+// platformCheckTargetTables 解析 0002 Up/Down 段中 target_tables 数组声明的表名，
+// 用来确认「放宽/收窄 platform CHECK」的循环精确覆盖同样 5 张表，不漏表。
+func platformCheckTargetTables(t *testing.T, label, section string) []string {
+	t.Helper()
+	match := regexp.MustCompile(`(?s)target_tables TEXT\[\] := ARRAY\[(.*?)\];`).FindStringSubmatch(section)
+	if match == nil {
+		t.Fatalf("%s: target_tables declaration not found", label)
+	}
+	names := regexp.MustCompile(`'([^']+)'`).FindAllStringSubmatch(match[1], -1)
+	tables := make([]string, 0, len(names))
+	for _, name := range names {
+		tables = append(tables, name[1])
+	}
+	return tables
+}
+
+// TestMigration0002Inventory 验证 0002 增量迁移包含 LeetCode 约束放宽、双汇总表与断点列。
+func TestMigration0002Inventory(t *testing.T) {
+	mf := loadMigrationByVersion(t, 2)
+	res := scanAnnotations(t, mf.name, mf.body)
+	up := res.upSQL.String()
+	down := res.downSQL.String()
+
+	for _, mustContain := range []string{
+		"'LeetCode'",
+		"'platforms'",
+		"'spider_sync_statuses'",
+		"'submit_logs'",
+		"'user_solved_problems'",
+		"'contests'",
+		"c.contype = 'c'",
+		"array_length(c.conkey, 1) = 1",
+		"a.attnum = c.conkey[1]",
+		"a.attname = 'platform'",
+		"NOT VALID",
+		"VALIDATE CONSTRAINT",
+		"client_sync_head_submit_id VARCHAR(64) NOT NULL DEFAULT ''",
+		"CREATE TABLE IF NOT EXISTS user_platform_stats ",
+		"CREATE TABLE IF NOT EXISTS user_platform_daily_stats ",
+		"idx_platform_daily_stats_date_plat",
+	} {
+		if !strings.Contains(up, mustContain) {
+			t.Errorf("0002 up section missing %q", mustContain)
+		}
+	}
+	if strings.Contains(up, "ILIKE '%platform%'") || strings.Contains(down, "ILIKE '%platform%'") {
+		t.Errorf("0002 must locate single-column platform CHECK via pg_constraint.conkey rather than broad ILIKE")
+	}
+
+	// ac_submits / recent_logs_source 必须是带约束的完整列定义，而不是只在注释里出现。
+	for _, pattern := range []*regexp.Regexp{
+		regexp.MustCompile(`ac_submits\s+INT\s+NOT NULL\s+DEFAULT 0\s+CHECK \(ac_submits >= 0\)`),
+		regexp.MustCompile(`recent_logs_source\s+VARCHAR\(32\)\s+NOT NULL\s+DEFAULT ''`),
+	} {
+		if !pattern.MatchString(up) {
+			t.Errorf("0002 up section missing column definition matching %q", pattern.String())
+		}
+	}
+
+	// 后置 DO 校验：两张汇总表、断点列、ac_submits/recent_logs_source 与已 VALIDATE 的约束都要被显式检查。
+	for _, mustContain := range []string{
+		"RAISE EXCEPTION '0002 migration verification failed",
+		"to_regclass('public.user_platform_stats')",
+		"to_regclass('public.user_platform_daily_stats')",
+		"information_schema.columns",
+		"table_name = 'platforms'",
+		"column_name = 'client_sync_head_submit_id'",
+		"table_name = 'user_platform_stats'",
+		"column_name = 'ac_submits'",
+		"column_name = 'recent_logs_source'",
+		"conname = 'ck_platforms_platform'",
+		"convalidated = TRUE",
+	} {
+		if !strings.Contains(up, mustContain) {
+			t.Errorf("0002 up section missing post-check assertion %q", mustContain)
+		}
+	}
+
+	// Up/Down 的约束替换循环必须精确覆盖同样 5 张表，不得漏表。
+	wantTables := []string{"platforms", "spider_sync_statuses", "submit_logs", "user_solved_problems", "contests"}
+	if got := platformCheckTargetTables(t, "0002 Up", up); !slices.Equal(got, wantTables) {
+		t.Errorf("0002 up target_tables = %v, want %v", got, wantTables)
+	}
+
+	for _, mustDrop := range []string{
+		"DROP TABLE IF EXISTS user_platform_daily_stats ",
+		"DROP TABLE IF EXISTS user_platform_stats ",
+		"DROP COLUMN IF EXISTS client_sync_head_submit_id",
+	} {
+		if !strings.Contains(down, mustDrop) {
+			t.Errorf("0002 down section missing %q", mustDrop)
+		}
+	}
+
+	// Down 必须把 5 张表恢复成不含 LeetCode 的 5 平台约束，且同样走 NOT VALID + VALIDATE。
+	if !strings.Contains(down, "CHECK (platform IN (''CodeForces'',''AtCoder'',''NowCoder'',''LuoGu'',''QOJ'')) NOT VALID") {
+		t.Errorf("0002 down section must restore five-platform CHECK without LeetCode")
+	}
+	if got := platformCheckTargetTables(t, "0002 Down", down); !slices.Equal(got, wantTables) {
+		t.Errorf("0002 down target_tables = %v, want %v", got, wantTables)
+	}
+}
+
+// TestNoLegacyPerModuleMigrationFiles 防止再次出现旧版按模块拆分的 .up.sql/.down.sql 风格迁移文件。
+func TestNoLegacyPerModuleMigrationFiles(t *testing.T) {
 	entries, err := fs.ReadDir(FS, ".")
 	if err != nil {
 		t.Fatalf("read embedded migrations dir: %v", err)
 	}
+	versionedName := regexp.MustCompile(`^\d{4}_[a-z0-9_]+\.sql$`)
 	for _, entry := range entries {
-		if strings.HasSuffix(entry.Name(), ".sql") && entry.Name() != "0001_v2_schema.sql" {
-			t.Fatalf("unexpected extra migration file: %s", entry.Name())
+		name := entry.Name()
+		if strings.HasSuffix(name, ".up.sql") || strings.HasSuffix(name, ".down.sql") {
+			t.Fatalf("legacy per-module migration file style is not allowed: %s", name)
 		}
-		if strings.HasSuffix(entry.Name(), ".up.sql") || strings.HasSuffix(entry.Name(), ".down.sql") {
-			t.Fatalf("legacy per-module migration file style is not allowed: %s", entry.Name())
+		if strings.HasSuffix(name, ".sql") && !versionedName.MatchString(name) {
+			t.Fatalf("migration file name must follow NNNN_desc.sql convention: %s", name)
 		}
 	}
 }

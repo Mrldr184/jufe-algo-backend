@@ -54,6 +54,7 @@ func TestRegisterHTTPRegistersRoutes(t *testing.T) {
 		"POST /v1/core/spider/retry",
 		"POST /v1/core/spider/rebuild-all",
 		"POST /v1/core/spider/unbind",
+		"GET /v1/core/spider/luogu/resolve-user",
 		"GET /v1/core/operation-logs",
 		"GET /v1/core/snapshot",
 		"POST /v1/core/snapshot",

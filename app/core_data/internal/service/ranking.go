@@ -205,49 +205,69 @@ type rankingUserRow struct {
 
 // buildRankingUserSQL 构造用户排名聚合 SQL 与参数。
 // 一次扫描 submit_logs（走 idx_submit_logs_user_time 覆盖索引）与小表
-// user_solved_problems（主键前缀）后按 user 聚合，再 JOIN users 输出分页结果，避免 N+1。
+// user_solved_problems / user_platform_stats / user_platform_daily_stats 后按 user 聚合，
+// 再 JOIN users 输出分页结果，避免 N+1，且力扣严格按 GREATEST(total_ac, lc_ac) 去重不双计。
 func buildRankingUserSQL(now time.Time, page, pageSize int64) (string, []any) {
 	windows := rankingWindows(now)
+	tomorrowDate := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).AddDate(0, 0, 1).Format("2006-01-02")
+
 	submitArgs := make([]any, 0, len(windows)*2)
 	acArgs := make([]any, 0, len(windows)*2)
+	lcDailyArgs := make([]any, 0, len(windows)*2)
 	submitExprs := make([]string, 0, len(windows))
 	acExprs := make([]string, 0, len(windows))
+	lcDailyExprs := make([]string, 0, len(windows))
 	for _, w := range windows {
 		submitExprs = append(submitExprs, fmt.Sprintf(
-			"COUNT(*) FILTER (WHERE time >= ? AND time < ?) AS submit_%s", w.suffix))
+			"COUNT(*) FILTER (WHERE platform <> 'LeetCode' AND time >= ? AND time < ?) AS submit_%s", w.suffix))
 		acExprs = append(acExprs, fmt.Sprintf(
 			"COUNT(DISTINCT (platform, problem_key)) FILTER (WHERE verdict = 'AC' AND time >= ? AND time < ?) AS ac_%s",
 			w.suffix))
+		lcDailyExprs = append(lcDailyExprs, fmt.Sprintf(
+			"COALESCE(SUM(submit_cnt) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_%s",
+			w.suffix))
 		submitArgs = append(submitArgs, w.start, w.end)
 		acArgs = append(acArgs, w.start, w.end)
+		endDate := w.end.Format("2006-01-02")
+		if w.end.Equal(now) {
+			endDate = tomorrowDate
+		}
+		lcDailyArgs = append(lcDailyArgs, w.start.Format("2006-01-02"), endDate)
 	}
-	args := make([]any, 0, len(submitArgs)+len(acArgs)+3)
+	args := make([]any, 0, len(submitArgs)+len(acArgs)+len(lcDailyArgs)+3)
 	args = append(args, submitArgs...)
 	args = append(args, acArgs...)
+	args = append(args, lcDailyArgs...)
 	args = append(args, rankingExcludedUsername, pageSize, (page-1)*pageSize)
 
 	sql := "WITH submit_agg AS (" +
-		"SELECT user_id, COUNT(*) AS submit_total, " +
+		"SELECT user_id, COUNT(*) FILTER (WHERE platform <> 'LeetCode') AS submit_total, " +
 		strings.Join(submitExprs, ", ") + ", " +
 		strings.Join(acExprs, ", ") + ", " +
-		"COUNT(DISTINCT (platform, problem_key)) FILTER (WHERE verdict = 'AC') AS ac_total, " +
 		"MAX(time) AS last_submit_time " +
 		"FROM submit_logs GROUP BY user_id" +
+		"), lc_daily AS (" +
+		"SELECT user_id, " + strings.Join(lcDailyExprs, ", ") + " " +
+		"FROM user_platform_daily_stats WHERE platform = 'LeetCode' GROUP BY user_id" +
+		"), lc_stats AS (" +
+		"SELECT user_id, total_submits, total_ac FROM user_platform_stats WHERE platform = 'LeetCode'" +
 		"), solved AS (" +
-		"SELECT user_id, COUNT(*) AS ac_count FROM user_solved_problems GROUP BY user_id" +
+		"SELECT user_id, " +
+		"COUNT(*) FILTER (WHERE platform <> 'LeetCode') AS non_lc_ac, " +
+		"COUNT(*) FILTER (WHERE platform = 'LeetCode') AS lc_ac " +
+		"FROM user_solved_problems GROUP BY user_id" +
 		") " +
 		"SELECT u.id AS user_id, u.username, u.name, u.avatar, u.group_id, " +
-		"COALESCE(solved.ac_count, 0) AS ac_count, " +
-		"COALESCE(submit_agg.submit_total, 0) AS submit_count, " +
+		"COALESCE(solved.non_lc_ac, 0) + GREATEST(COALESCE(lc_stats.total_ac, 0), COALESCE(solved.lc_ac, 0)) AS ac_count, " +
+		"COALESCE(submit_agg.submit_total, 0) + COALESCE(lc_stats.total_submits, 0) AS submit_count, " +
 		"COALESCE(EXTRACT(EPOCH FROM submit_agg.last_submit_time)::bigint, 0) AS last_submit_time, " +
-		"COALESCE(submit_agg.submit_today, 0) AS submit_today, " +
-		"COALESCE(submit_agg.submit_this_week, 0) AS submit_this_week, " +
-		"COALESCE(submit_agg.submit_last_week, 0) AS submit_last_week, " +
-		"COALESCE(submit_agg.submit_this_month, 0) AS submit_this_month, " +
-		"COALESCE(submit_agg.submit_last_month, 0) AS submit_last_month, " +
-		"COALESCE(submit_agg.submit_this_year, 0) AS submit_this_year, " +
-		"COALESCE(submit_agg.submit_last_year, 0) AS submit_last_year, " +
-		"COALESCE(ac_total, 0) AS ac_total, " +
+		"COALESCE(submit_agg.submit_today, 0) + COALESCE(lc_daily.submit_today, 0) AS submit_today, " +
+		"COALESCE(submit_agg.submit_this_week, 0) + COALESCE(lc_daily.submit_this_week, 0) AS submit_this_week, " +
+		"COALESCE(submit_agg.submit_last_week, 0) + COALESCE(lc_daily.submit_last_week, 0) AS submit_last_week, " +
+		"COALESCE(submit_agg.submit_this_month, 0) + COALESCE(lc_daily.submit_this_month, 0) AS submit_this_month, " +
+		"COALESCE(submit_agg.submit_last_month, 0) + COALESCE(lc_daily.submit_last_month, 0) AS submit_last_month, " +
+		"COALESCE(submit_agg.submit_this_year, 0) + COALESCE(lc_daily.submit_this_year, 0) AS submit_this_year, " +
+		"COALESCE(submit_agg.submit_last_year, 0) + COALESCE(lc_daily.submit_last_year, 0) AS submit_last_year, " +
 		"COALESCE(submit_agg.ac_today, 0) AS ac_today, " +
 		"COALESCE(submit_agg.ac_this_week, 0) AS ac_this_week, " +
 		"COALESCE(submit_agg.ac_last_week, 0) AS ac_last_week, " +
@@ -257,6 +277,8 @@ func buildRankingUserSQL(now time.Time, page, pageSize int64) (string, []any) {
 		"COALESCE(submit_agg.ac_last_year, 0) AS ac_last_year " +
 		"FROM users u " +
 		"LEFT JOIN submit_agg ON submit_agg.user_id = u.id " +
+		"LEFT JOIN lc_daily ON lc_daily.user_id = u.id " +
+		"LEFT JOIN lc_stats ON lc_stats.user_id = u.id " +
 		"LEFT JOIN solved ON solved.user_id = u.id " +
 		"WHERE u.deleted_at IS NULL AND u.username <> ? " +
 		"ORDER BY ac_count DESC, u.id ASC LIMIT ? OFFSET ?"
@@ -276,21 +298,27 @@ type rankingTeamRow struct {
 }
 
 // buildRankingTeamSQL 构造团队排名聚合 SQL 与参数。
-// 以 users 为桥把 user_solved_problems/submit_logs 的 user 维度指标汇总到 group 维度；
+// 以 users 为桥把 user_solved_problems/submit_logs/user_platform_stats 的 user 维度指标汇总到 group 维度；
 // 未分组（group_id=0）与系统管理员账号不计入排名（与旧前端口径一致）。
 func buildRankingTeamSQL(now time.Time, page, pageSize int64) (string, []any) {
 	args := []any{rankingExcludedUsername, pageSize, (page - 1) * pageSize}
 	sql := "WITH solved AS (" +
-		"SELECT user_id, COUNT(*) AS ac_count FROM user_solved_problems GROUP BY user_id" +
+		"SELECT user_id, " +
+		"COUNT(*) FILTER (WHERE platform <> 'LeetCode') AS non_lc_ac, " +
+		"COUNT(*) FILTER (WHERE platform = 'LeetCode') AS lc_ac " +
+		"FROM user_solved_problems GROUP BY user_id" +
+		"), lc_stats AS (" +
+		"SELECT user_id, total_submits, total_ac FROM user_platform_stats WHERE platform = 'LeetCode'" +
 		"), submit_agg AS (" +
-		"SELECT user_id, COUNT(*) AS submit_count, MAX(time) AS last_submit_time FROM submit_logs GROUP BY user_id" +
+		"SELECT user_id, COUNT(*) FILTER (WHERE platform <> 'LeetCode') AS submit_count, MAX(time) AS last_submit_time FROM submit_logs GROUP BY user_id" +
 		"), member AS (" +
 		"SELECT u.id, u.group_id, " +
-		"COALESCE(solved.ac_count, 0) AS ac_count, " +
-		"COALESCE(submit_agg.submit_count, 0) AS submit_count, " +
+		"COALESCE(solved.non_lc_ac, 0) + GREATEST(COALESCE(lc_stats.total_ac, 0), COALESCE(solved.lc_ac, 0)) AS ac_count, " +
+		"COALESCE(submit_agg.submit_count, 0) + COALESCE(lc_stats.total_submits, 0) AS submit_count, " +
 		"submit_agg.last_submit_time " +
 		"FROM users u " +
 		"LEFT JOIN solved ON solved.user_id = u.id " +
+		"LEFT JOIN lc_stats ON lc_stats.user_id = u.id " +
 		"LEFT JOIN submit_agg ON submit_agg.user_id = u.id " +
 		"WHERE u.deleted_at IS NULL AND u.username <> ? AND u.group_id <> 0" +
 		") " +

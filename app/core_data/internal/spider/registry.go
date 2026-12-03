@@ -12,6 +12,7 @@ var (
 	LuoGu      = "LuoGu"
 	CodeForces = "CodeForces"
 	QOJ        = "QOJ"
+	LeetCode   = "LeetCode"
 )
 var registry = map[string]Provider{}
 
@@ -52,4 +53,27 @@ func Get(name string) (Provider, bool) {
 	}
 	p, ok := registry[name]
 	return p, ok
+}
+
+// IsServerSyncEnabled 统一判定某平台当前是否具备服务端自动抓取能力。
+//
+// 语义（唯一真相源）：
+//   - 平台名先经 CanonicalPlatform 归一，大小写/首尾空格不敏感；不认识的平台返回 false；
+//   - 已注册 Provider 实现 CredentialsChecker 时，以 HasServerCredentials() 为准；
+//   - Provider 未实现 CredentialsChecker（免登公开接口平台，如 CodeForces/力扣）或暂未注册时返回 true。
+//
+// 所有需要区分“服务端自动抓取”与“阶段 2 浏览器插件同步”的入口（SetSpider、Update、Retry、
+// LoadData 全平台跳过、HasPendingFullSync 补跑判定）必须复用此函数，杜绝多处口径分裂导致
+// pending_full_sync 永不清或每小时误补投 bind_followup。
+func IsServerSyncEnabled(platform string) bool {
+	canonical, ok := CanonicalPlatform(platform)
+	if !ok {
+		return false
+	}
+	if p, registered := registry[canonical]; registered {
+		if checker, hasChecker := p.(CredentialsChecker); hasChecker {
+			return checker.HasServerCredentials()
+		}
+	}
+	return true
 }

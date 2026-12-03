@@ -4,6 +4,7 @@ import (
 	"cwxu-algo/app/common/event"
 	"cwxu-algo/app/core_data/internal/data"
 	"cwxu-algo/app/core_data/internal/data/model"
+	spiderpkg "cwxu-algo/app/core_data/internal/spider"
 	"errors"
 	"strings"
 
@@ -288,13 +289,35 @@ func (s *gormSpiderJobStore) MarkJobFailed(jobId int64, errText string) {
 	}
 }
 
-// HasPendingFullSync 查 platforms.pending_full_sync（换绑后需要重建全量数据的标记）。
+// HasPendingFullSync 查 platforms.pending_full_sync（换绑后需要重建全量数据的标记），
+// 且只有仍具备服务端自动抓取能力的平台才算数。
+//
+// 无服务端凭据的平台（洛谷/QOJ，阶段 2 由浏览器插件同步）即使历史脏标为 TRUE 也不得触发
+// bind_followup 补跑，否则每小时会给全站用户额外补投一次全平台全量重爬（B1）。
 func (s *gormSpiderJobStore) HasPendingFullSync(userId int64) (bool, error) {
-	var count int64
-	if err := pendingFullSyncScope(s.db, userId).Count(&count).Error; err != nil {
+	platforms, err := pendingFullSyncPlatforms(s.db, userId)
+	if err != nil {
 		return false, err
 	}
-	return count > 0, nil
+	return hasRunnablePendingFullSync(platforms), nil
+}
+
+// pendingFullSyncPlatforms 返回该用户 pending_full_sync = TRUE 的平台名列表。
+func pendingFullSyncPlatforms(db *gorm.DB, userId int64) ([]string, error) {
+	var platforms []string
+	err := pendingFullSyncScope(db, userId).Pluck("platform", &platforms).Error
+	return platforms, err
+}
+
+// hasRunnablePendingFullSync 过滤掉只能走浏览器插件同步的平台：只要还有一个平台
+// 具备服务端抓取能力就返回 true，绝不能因为洛谷的脏标把 CodeForces 的正常补跑吞掉。
+func hasRunnablePendingFullSync(platforms []string) bool {
+	for _, platform := range platforms {
+		if spiderpkg.IsServerSyncEnabled(platform) {
+			return true
+		}
+	}
+	return false
 }
 
 // pendingFullSyncScope 是"存在待补全量绑定"的查询 scope。

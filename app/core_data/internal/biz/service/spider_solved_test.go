@@ -4,6 +4,7 @@ import (
 	"context"
 	"cwxu-algo/app/core_data/internal/data"
 	"cwxu-algo/app/core_data/internal/data/model"
+	"cwxu-algo/app/core_data/internal/spider"
 	"database/sql"
 	stderrors "errors"
 	"reflect"
@@ -421,4 +422,240 @@ func TestPersistFetchedSubmitLogsRollsBackOnSolvedFailure(t *testing.T) {
 			t.Fatalf("物化表失败回滚后不应复位 pending_full_sync: %s", statement.SQL)
 		}
 	}
+}
+
+func TestRejectIncompleteAggregateFetch(t *testing.T) {
+	existing := model.UserPlatformStats{TotalSubmits: 500, AcSubmits: 300, TotalAc: 200}
+	if err := rejectIncompleteAggregateFetch("LeetCode", &spider.PlatformAggregate{TotalSubmits: 499, AcSubmits: 300, TotalAc: 200}, existing); err == nil {
+		t.Fatal("shrinking total submits should be rejected")
+	}
+	if err := rejectIncompleteAggregateFetch("LeetCode", &spider.PlatformAggregate{TotalSubmits: 500, AcSubmits: 300, TotalAc: 199}, existing); err == nil {
+		t.Fatal("shrinking total ac should be rejected")
+	}
+	// ac_submits 是生涯 AC 率的分母来源，同样必须防缩水（docs/11 §四 第 6 项）。
+	if err := rejectIncompleteAggregateFetch("LeetCode", &spider.PlatformAggregate{TotalSubmits: 500, AcSubmits: 299, TotalAc: 200}, existing); err == nil {
+		t.Fatal("shrinking ac submits should be rejected")
+	}
+	if err := rejectIncompleteAggregateFetch("LeetCode", &spider.PlatformAggregate{TotalSubmits: 510, AcSubmits: 305, TotalAc: 205}, existing); err != nil {
+		t.Fatalf("growing aggregate should be accepted: %v", err)
+	}
+}
+
+// fakeSubmitLogFetcher 记录 FetchSubmitLog 调用次数，用于断言聚合明细已被复用、不再二次请求。
+type fakeSubmitLogFetcher struct {
+	calls int
+	logs  []model.SubmitLog
+	err   error
+}
+
+func (f *fakeSubmitLogFetcher) FetchSubmitLog(_ int64, _ string, _ bool) ([]model.SubmitLog, error) {
+	f.calls++
+	return f.logs, f.err
+}
+
+// fakeAggregateFetcher 模拟已升级的零假行聚合平台（力扣中国站）。
+type fakeAggregateFetcher struct {
+	agg *spider.PlatformAggregate
+	err error
+}
+
+func (f *fakeAggregateFetcher) FetchPlatformAggregate(_ int64, _ string, _ bool) (*spider.PlatformAggregate, error) {
+	return f.agg, f.err
+}
+
+// TestFetchAndSavePlatformAggregateReusesIncludedLogsAndCountsWrittenRows 端到端验证 docs/11 §零.1 与 B11：
+// 聚合结果已带明细时不再调用 FetchSubmitLog，且 last_fetched_count 取“本次写入明细 + 日历”条数（不是生涯总数）。
+func TestFetchAndSavePlatformAggregateReusesIncludedLogsAndCountsWrittenRows(t *testing.T) {
+	pool := &fakeConnPool{}
+	uc := newFakeSpiderUseCase(t, pool)
+	ts := time.Unix(1764000000, 0)
+	agg := &spider.PlatformAggregate{
+		TotalSubmits:       1362,
+		AcSubmits:          698,
+		TotalAc:            394,
+		RecentLogsSource:   spider.RecentLogsSourceRecentSubmissions,
+		IncludesRecentLogs: true,
+		RecentLogs: []model.SubmitLog{
+			{UserID: 11, Platform: spider.LeetCode, SubmitID: "lc-prob-1", Problem: "two-sum 1. 两数之和", ProblemKey: "two-sum", Lang: "C++", RawStatus: "Accepted", Verdict: "AC", Time: ts},
+			{UserID: 11, Platform: spider.LeetCode, SubmitID: "lc-prob-2", Problem: "add-two-numbers 2. 两数相加", ProblemKey: "add-two-numbers", Lang: "Python3", RawStatus: "Wrong Answer", Verdict: "WA", Time: ts.Add(time.Second)},
+		},
+		DailySubmits: []spider.PlatformDailySubmit{
+			{Date: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), Count: 5},
+		},
+	}
+	fallback := &fakeSubmitLogFetcher{}
+	plat := model.Platform{UserID: 11, Platform: spider.LeetCode, Username: "demo-user", BindingVersion: 1}
+
+	count, skipped, err := uc.fetchAndSavePlatformAggregate(11, plat, &fakeAggregateFetcher{agg: agg}, fallback, false, false)
+	if err != nil {
+		t.Fatalf("fetchAndSavePlatformAggregate failed: %v", err)
+	}
+	if fallback.calls != 0 {
+		t.Fatalf("FetchSubmitLog calls = %d, want 0 (聚合已带明细，不应二次抓取)", fallback.calls)
+	}
+	if skipped != 0 {
+		t.Fatalf("skipped = %d, want 0", skipped)
+	}
+	// B11：本次抓取条数 = 2 条明细 + 1 个活跃日，绝不是生涯总提交 1362。
+	if count != 3 {
+		t.Fatalf("last_fetched_count = %d, want 3 (2 明细 + 1 日历)", count)
+	}
+
+	executed, beginTx, commit, rollback := pool.state()
+	if beginTx != 1 || commit != 1 || rollback != 0 {
+		t.Fatalf("tx mismatch: begin=%d commit=%d rollback=%d", beginTx, commit, rollback)
+	}
+	var sawStats bool
+	for _, stmt := range executed {
+		if strings.Contains(stmt.SQL, "user_platform_stats") && !sawStats {
+			sawStats = true
+			if !argsContain(stmt.Args, 698) || !argsContain(stmt.Args, spider.RecentLogsSourceRecentSubmissions) {
+				t.Fatalf("user_platform_stats 写入缺少 ac_submits/recent_logs_source: %#v", stmt.Args)
+			}
+		}
+	}
+	if !sawStats {
+		t.Fatal("missing user_platform_stats write")
+	}
+}
+
+// TestFetchAggregateRecentLogsPrefersIncludedLogs 验证 agg.IncludesRecentLogs=true 时直接复用聚合明细，
+// 绝不再调 FetchSubmitLog 多发一次 HTTP（docs/11 §零.1）。
+func TestFetchAggregateRecentLogsPrefersIncludedLogs(t *testing.T) {
+	included := []model.SubmitLog{{SubmitID: "lc-prob-1", RawStatus: "Wrong Answer"}}
+	fetcher := &fakeSubmitLogFetcher{logs: []model.SubmitLog{{SubmitID: "lc-prob-fallback"}}}
+	agg := &spider.PlatformAggregate{IncludesRecentLogs: true, RecentLogs: included}
+
+	logs, err := fetchAggregateRecentLogs(agg, fetcher, 7, "demo-user", false)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if fetcher.calls != 0 {
+		t.Fatalf("FetchSubmitLog calls = %d, want 0 when aggregate already includes recent logs", fetcher.calls)
+	}
+	if !reflect.DeepEqual(logs, included) {
+		t.Fatalf("logs = %#v, want aggregate recent logs %#v", logs, included)
+	}
+
+	// 兼容未升级的聚合平台：没有随请求带回明细时仍回退到独立实现。
+	fallback := []model.SubmitLog{{SubmitID: "lc-prob-2"}}
+	fetcher2 := &fakeSubmitLogFetcher{logs: fallback}
+	logs2, err := fetchAggregateRecentLogs(&spider.PlatformAggregate{}, fetcher2, 7, "demo-user", true)
+	if err != nil {
+		t.Fatalf("unexpected fallback error: %v", err)
+	}
+	if fetcher2.calls != 1 {
+		t.Fatalf("FetchSubmitLog calls = %d, want 1 on fallback", fetcher2.calls)
+	}
+	if !reflect.DeepEqual(logs2, fallback) {
+		t.Fatalf("fallback logs = %#v, want %#v", logs2, fallback)
+	}
+}
+
+// TestAggregateFetchedCount 验证 B11：抓取状态页的“本次抓取条数”= 明细条数 + 日历条数，
+// 绝不能拿生涯总提交数（如 1362）冒充本次抓回条数。
+// TestNormalizeFetchedSubmitLogsKeepsNonACVerdicts 验证 recentSubmissions 的 30 条全状态明细入库后，
+// WA/TLE/Internal Error 等非 AC 状态仍按真实 verdict 落库，绝不因为力扣而误标成 AC。
+func TestNormalizeFetchedSubmitLogsKeepsNonACVerdicts(t *testing.T) {
+	ts := time.Unix(1764000000, 0)
+	logs := []model.SubmitLog{
+		{SubmitID: "lc-prob-1", Problem: "two-sum 1. 两数之和", ProblemKey: "two-sum", RawStatus: "Accepted", Verdict: "AC", Time: ts},
+		{SubmitID: "lc-prob-2", Problem: "add-two-numbers 2. 两数相加", ProblemKey: "add-two-numbers", RawStatus: "Wrong Answer", Verdict: "WA", Time: ts.Add(time.Second)},
+		{SubmitID: "lc-prob-3", Problem: "zigzag-conversion 6. Z 字形变换", ProblemKey: "zigzag-conversion", RawStatus: "Time Limit Exceeded", Verdict: "TLE", Time: ts.Add(2 * time.Second)},
+		{SubmitID: "lc-prob-4", Problem: "palindrome-number 9. 回文数", ProblemKey: "palindrome-number", RawStatus: "Internal Error", Verdict: "UNKNOWN", Time: ts.Add(3 * time.Second)},
+	}
+	normalized, skipped, err := normalizeFetchedSubmitLogs(11, spider.LeetCode, logs)
+	if err != nil {
+		t.Fatalf("normalizeFetchedSubmitLogs failed: %v", err)
+	}
+	if skipped != 0 || len(normalized) != 4 {
+		t.Fatalf("normalized = %d skipped = %d, want 4/0", len(normalized), skipped)
+	}
+	wantVerdicts := []string{"AC", "WA", "TLE", "UNKNOWN"}
+	for i, log := range normalized {
+		if log.Verdict != wantVerdicts[i] {
+			t.Fatalf("normalized[%d].Verdict = %q, want %q (raw=%q)", i, log.Verdict, wantVerdicts[i], log.RawStatus)
+		}
+		if log.Platform != spider.LeetCode || log.UserID != 11 {
+			t.Fatalf("normalized[%d] platform/user = (%q,%d), want (LeetCode,11)", i, log.Platform, log.UserID)
+		}
+	}
+}
+
+func TestAggregateFetchedCount(t *testing.T) {
+	logs := []model.SubmitLog{{SubmitID: "a"}, {SubmitID: "b"}, {SubmitID: "c"}}
+	daily := []spider.PlatformDailySubmit{{Count: 7}, {Count: 2}}
+	if got := aggregateFetchedCount(logs, daily); got != 5 {
+		t.Fatalf("aggregateFetchedCount = %d, want 5 (3 明细 + 2 日历)", got)
+	}
+	if got := aggregateFetchedCount(nil, nil); got != 0 {
+		t.Fatalf("aggregateFetchedCount(nil, nil) = %d, want 0", got)
+	}
+}
+
+func TestPersistPlatformAggregateAndLogsAtomicity(t *testing.T) {
+	pool := &fakeConnPool{}
+	uc := newFakeSpiderUseCase(t, pool)
+	agg := &spider.PlatformAggregate{
+		TotalSubmits:       1362,
+		AcSubmits:          698,
+		TotalAc:            394,
+		RecentLogsSource:   spider.RecentLogsSourceRecentSubmissions,
+		IncludesRecentLogs: true,
+		DailySubmits: []spider.PlatformDailySubmit{
+			{Date: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), Count: 5},
+		},
+	}
+	logs := []model.SubmitLog{
+		{UserID: 11, Platform: "LeetCode", SubmitID: "lc-prob-1", Problem: "two-sum 1. 两数之和", ProblemKey: "two-sum", Verdict: "AC", Time: time.Unix(1764000000, 0)},
+		{UserID: 11, Platform: "LeetCode", SubmitID: "lc-prob-2", Problem: "add-two-numbers 2. 两数相加", ProblemKey: "add-two-numbers", Verdict: "WA", Time: time.Unix(1764000060, 0)},
+	}
+	// 普通全量刷新（needAll=true, allowShrink=false）不删除历史 submit_logs，避免已滚出最近 30 条的真实题丢失
+	if err := uc.persistPlatformAggregateAndLogs(11, model.Platform{UserID: 11, Platform: "LeetCode", BindingVersion: 1}, agg, logs, true, false); err != nil {
+		t.Fatalf("persistPlatformAggregateAndLogs failed: %v", err)
+	}
+	executed, beginTx, commit, rollback := pool.state()
+	if beginTx != 1 || commit != 1 || rollback != 0 {
+		t.Fatalf("tx mismatch: begin=%d commit=%d rollback=%d", beginTx, commit, rollback)
+	}
+	var sawStats, sawDaily, sawSubmit, sawDeleteSubmit bool
+	for _, stmt := range executed {
+		if strings.Contains(stmt.SQL, "user_platform_stats") {
+			sawStats = true
+			// docs/11 §四 第 6 项：ac_submits / recent_logs_source 必须真正写入并被 ON CONFLICT 更新。
+			for _, needle := range []string{"ac_submits", "recent_logs_source"} {
+				if !strings.Contains(stmt.SQL, needle) {
+					t.Fatalf("user_platform_stats 写入缺少新列 %q: %s", needle, stmt.SQL)
+				}
+			}
+			if !argsContain(stmt.Args, 698) || !argsContain(stmt.Args, spider.RecentLogsSourceRecentSubmissions) {
+				t.Fatalf("user_platform_stats 参数缺少 ac_submits/RecentLogsSource: %#v", stmt.Args)
+			}
+		}
+		if strings.Contains(stmt.SQL, "user_platform_daily_stats") {
+			sawDaily = true
+		}
+		if strings.Contains(stmt.SQL, `INSERT INTO "submit_logs"`) {
+			sawSubmit = true
+		}
+		if strings.Contains(stmt.SQL, `DELETE FROM "submit_logs"`) {
+			sawDeleteSubmit = true
+		}
+	}
+	if !sawStats || !sawDaily || !sawSubmit {
+		t.Fatalf("missing writes: stats=%v daily=%v submit=%v", sawStats, sawDaily, sawSubmit)
+	}
+	if sawDeleteSubmit {
+		t.Fatal("normal full refresh (allowShrink=false) must NOT delete historical LeetCode submit_logs")
+	}
+}
+
+// argsContain 判断 SQL 参数列表中是否存在期望值（用于断言写入的列值）。
+func argsContain(args []any, want any) bool {
+	for _, arg := range args {
+		if reflect.DeepEqual(arg, want) {
+			return true
+		}
+	}
+	return false
 }

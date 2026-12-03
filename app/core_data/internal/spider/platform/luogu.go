@@ -281,7 +281,7 @@ func (lg *NewLuoGu) getClient() (*http.Client, error) {
 		}
 		username, password := os.Getenv("LUOGU_USERNAME"), os.Getenv("LUOGU_PASSWORD")
 		if username == "" || password == "" {
-			return nil, fmt.Errorf("洛谷爬虫账号未配置，请在 conf/oj.env 中设置 LUOGU_USERNAME / LUOGU_PASSWORD")
+			return nil, fmt.Errorf("%w: 洛谷未配置服务端抓取账号，请使用浏览器同步插件上传提交记录", spider.ErrCredentialsNotConfigured)
 		}
 		client, err := lg.login(username, password)
 		if err != nil {
@@ -372,23 +372,70 @@ func (lg *NewLuoGu) FetchSubmitLog(userId int64, username string, needAll bool) 
 	res := make([]model.SubmitLog, 0, len(subs))
 	for _, sub := range subs {
 		status := normalizeLuoGuStatus(sub.Status)
-		var lang string
-		if sub.Language == 34 {
-			lang = "C++"
-		} else {
-			lang = "Others"
-		}
 		res = append(res, model.SubmitLog{
 			UserID:    userId,
 			Platform:  spider.LuoGu,
 			SubmitID:  fmt.Sprint(sub.ID),
 			Problem:   sub.Problem.Pid + " " + sub.Problem.Title,
-			Lang:      lang,
+			Lang:      LuoGuLanguageName(sub.Language),
 			RawStatus: status,
 			Time:      time.Unix(sub.SubmitTime, 0),
 		})
 	}
 	return res, nil
+}
+
+// luoguLanguageName 洛谷提交记录 language 字段（整数 ID 1..34）→ 可读语言名。
+// 同时供服务端爬虫与阶段 2 浏览器同步插件上报复用。
+var luoguLanguageName = map[int]string{
+	1:  "Pascal",
+	2:  "C",
+	3:  "C++98",
+	4:  "C++11",
+	5:  "提交答案",
+	6:  "Python 2",
+	7:  "Python 3",
+	8:  "Java 8",
+	9:  "Node.js LTS",
+	10: "Shell",
+	11: "C++14",
+	12: "C++17",
+	13: "Ruby",
+	14: "Go",
+	15: "Rust",
+	16: "PHP",
+	17: "C# Mono",
+	18: "Visual Basic Mono",
+	19: "Haskell",
+	20: "Kotlin/Native",
+	21: "Kotlin/JVM",
+	22: "Scala",
+	23: "Perl",
+	24: "PyPy 2",
+	25: "PyPy 3",
+	26: "文言",
+	27: "C++20",
+	28: "C++14 (GCC 9)",
+	29: "F#.NET",
+	30: "OCaml",
+	31: "Julia",
+	32: "Lua",
+	33: "Java 21",
+	34: "C++23",
+}
+
+// LuoGuLanguageName 将洛谷数字语言 ID 映射为展示语言名，未知 ID 回退 "Others"。
+func LuoGuLanguageName(language int) string {
+	if name, ok := luoguLanguageName[language]; ok {
+		return name
+	}
+	return "Others"
+}
+
+// HasServerCredentials 报告服务端是否配置了可选公用洛谷抓取凭据。
+func (lg *NewLuoGu) HasServerCredentials() bool {
+	return strings.TrimSpace(os.Getenv("LUOGU_USERNAME")) != "" &&
+		strings.TrimSpace(os.Getenv("LUOGU_PASSWORD")) != ""
 }
 
 func normalizeLuoGuStatus(status int) string {

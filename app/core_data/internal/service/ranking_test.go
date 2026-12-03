@@ -127,6 +127,9 @@ func TestBuildRankingUserSQL(t *testing.T) {
 	for _, fragment := range []string{
 		"FROM submit_logs",
 		"FROM user_solved_problems",
+		"FROM user_platform_stats",
+		"FROM user_platform_daily_stats",
+		"GREATEST(COALESCE(lc_stats.total_ac, 0), COALESCE(solved.lc_ac, 0))",
 		"ORDER BY ac_count DESC, u.id ASC",
 		"LIMIT ? OFFSET ?",
 	} {
@@ -142,8 +145,9 @@ func TestBuildRankingUserSQL(t *testing.T) {
 	if args[len(args)-3] != rankingExcludedUsername {
 		t.Fatalf("排除用户名参数 = %v", args[len(args)-3])
 	}
-	if strings.Count(sql, "FILTER (WHERE") != 15 {
-		t.Fatalf("FILTER 表达式数量 = %d, want 15（7 submit + 7 ac + 1 ac_total）", strings.Count(sql, "FILTER (WHERE"))
+	// submit_agg(1 submit_total + 7 submit + 7 ac) + lc_daily(7 submit) + solved(2) = 24 个 FILTER
+	if strings.Count(sql, "FILTER (WHERE") != 24 {
+		t.Fatalf("FILTER 表达式数量 = %d, want 24", strings.Count(sql, "FILTER (WHERE"))
 	}
 }
 
@@ -157,6 +161,8 @@ func TestBuildRankingTeamSQL(t *testing.T) {
 	}
 	for _, fragment := range []string{
 		"FROM groups g",
+		"FROM user_platform_stats",
+		"GREATEST(COALESCE(lc_stats.total_ac, 0), COALESCE(solved.lc_ac, 0))",
 		"JOIN member m ON m.group_id = g.id",
 		"ORDER BY ac_count DESC, g.id ASC",
 		"u.group_id <> 0",

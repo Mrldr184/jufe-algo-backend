@@ -193,6 +193,17 @@ func execStatementsTx(tx *gorm.DB, statements []execStatement) error {
 
 // LoadData 加载数据。targetPlatform 为空时刷新全部绑定平台。
 // allowShrink=true 时跳过 rejectIncompleteFullFetch（换绑新账号场景，新号提交数天然可能少于旧号）。
+// multiPlatformError 汇总一批平台的抓取失败：Error() 保持原有可读文案，
+// Unwrap 返回全部底层错误，保证 errors.Is/As 能继续命中永久错误（如未配置服务端凭据）。
+type multiPlatformError struct {
+	text string
+	errs []error
+}
+
+func (e *multiPlatformError) Error() string { return e.text }
+
+func (e *multiPlatformError) Unwrap() []error { return e.errs }
+
 func (uc *SpiderUseCase) LoadData(jobId int64, userId int64, needAll bool, targetPlatform string, allowShrink bool) error {
 	// 无论如何，函数退出前一定删缓存
 	defer uc.invalidateCache(userId)
@@ -216,6 +227,7 @@ func (uc *SpiderUseCase) LoadData(jobId int64, userId int64, needAll bool, targe
 	}
 	if targetPlatform == "" {
 		platforms = uc.filterRecentCodeforcesRefresh(userId, platforms)
+		platforms = filterRunnableServerPlatforms(platforms)
 	} else if len(platforms) > 0 && uc.shouldSkipRecentCodeforcesRefresh(userId, platforms[0]) {
 		log.Infof("Spider: skip direct CodeForces refresh for user %d, recently refreshed within %s", userId, codeforcesRefreshSkipWindow)
 		uc.startJob(jobId, 0)
@@ -228,23 +240,27 @@ func (uc *SpiderUseCase) LoadData(jobId int64, userId int64, needAll bool, targe
 		uc.finishJob(jobId, "success", "")
 		return nil
 	}
-	var failed []string
+	var failedTexts []string
+	var failedErrs []error
 	for _, plat := range platforms {
 		uc.setCurrentPlatform(jobId, plat.Platform)
 		count, skipped, err := uc.loadOnePlatform(userId, plat, needAll, allowShrink)
 		uc.finishPlatform(jobId, plat.Platform)
 		if err != nil {
-			failed = append(failed, fmt.Sprintf("%s: %v", plat.Platform, err))
+			failedTexts = append(failedTexts, fmt.Sprintf("%s: %v", plat.Platform, err))
+			failedErrs = append(failedErrs, fmt.Errorf("%s: %w", plat.Platform, err))
 			uc.markPlatformFailed(userId, plat, err)
 			continue
 		}
 		uc.markPlatformSuccess(userId, plat, count, skipped)
 	}
 
-	if len(failed) > 0 {
-		errText := strings.Join(failed, "; ")
+	if len(failedErrs) > 0 {
+		errText := strings.Join(failedTexts, "; ")
 		uc.finishJob(jobId, "failed", errText)
-		return fmt.Errorf("%s", errText)
+		// 保留原始错误链（errors.Is 可继续命中 ErrCredentialsNotConfigured 等永久错误），
+		// 避免批量聚合时拉平成纯文本导致 consumer 的 SkipRetry 判定失效（B9）。
+		return &multiPlatformError{text: errText, errs: failedErrs}
 	}
 
 	uc.finishJob(jobId, "success", "")
@@ -261,6 +277,21 @@ func (uc *SpiderUseCase) filterRecentCodeforcesRefresh(userId int64, platforms [
 		filtered = append(filtered, plat)
 	}
 	return filtered
+}
+
+// filterRunnableServerPlatforms 在全平台定时/一键刷新时，跳过不具备服务端自动抓取能力的平台（如未配 oj.env 的洛谷/QOJ），
+// 防止覆盖学生通过浏览器同步插件成功写入的 spider_sync_statuses 状态。
+// 判定统一走 spider.IsServerSyncEnabled，避免多处口径分裂。
+func filterRunnableServerPlatforms(platforms []model.Platform) []model.Platform {
+	runnable := make([]model.Platform, 0, len(platforms))
+	for _, plat := range platforms {
+		if !spider.IsServerSyncEnabled(plat.Platform) {
+			log.Infof("Spider: skip %s for user %d during full refresh (server credentials not configured)", plat.Platform, plat.UserID)
+			continue
+		}
+		runnable = append(runnable, plat)
+	}
+	return runnable
 }
 
 func (uc *SpiderUseCase) shouldSkipRecentCodeforcesRefresh(userId int64, plat model.Platform) bool {
@@ -290,6 +321,11 @@ func (uc *SpiderUseCase) fetchAndSave(userId int64, plat model.Platform, needAll
 	sbFetch, ok := p.(spider.SubmitLogFetcher)
 	if !ok {
 		return 0, 0, fmt.Errorf("平台未实现 SubmitLogFetcher")
+	}
+	// 零假行双汇总表平台（如力扣中国站）：生涯总数与提交日历写入 user_platform_stats / user_platform_daily_stats，
+	// submit_logs 仅存真实近期 AC 明细，避免往流水表写数千条假行。
+	if aggFetcher, isAgg := p.(spider.PlatformAggregateFetcher); isAgg {
+		return uc.fetchAndSavePlatformAggregate(userId, plat, aggFetcher, sbFetch, needAll, allowShrink)
 	}
 	tmp, err := sbFetch.FetchSubmitLog(userId, plat.Username, needAll)
 	if err != nil {
@@ -332,6 +368,207 @@ func (uc *SpiderUseCase) fetchAndSave(userId int64, plat model.Platform, needAll
 
 	err = uc.persistFetchedSubmitLogs(userId, plat, tmp, needAll)
 	return len(tmp), skipped, err
+}
+
+// fetchAndSavePlatformAggregate 零假行平台抓取与入库路径（如力扣中国站）：
+//  1. 先拉生涯汇总（总数/AC 提交数）与提交日历；核心接口失败立即返回，绝不修改或清零库内旧数据；
+//  2. 明细来源：聚合结果已随请求抓回近期明细（agg.IncludesRecentLogs）时直接复用，不再二次调用 FetchSubmitLog；
+//     否则回退调用平台独立实现拉取真实近期明细（明细失败不阻断汇总）；
+//  3. 单事务内 upsert user_platform_stats、user_platform_daily_stats、submit_logs 与 user_solved_problems；
+//     普通全量刷新（needAll && !allowShrink）保留已滚出最近 30 条窗口的历史真实题记录，仅换绑（allowShrink=true）才清旧号。
+func (uc *SpiderUseCase) fetchAndSavePlatformAggregate(
+	userId int64,
+	plat model.Platform,
+	aggFetcher spider.PlatformAggregateFetcher,
+	sbFetch spider.SubmitLogFetcher,
+	needAll bool,
+	allowShrink bool,
+) (int, int, error) {
+	agg, err := aggFetcher.FetchPlatformAggregate(userId, plat.Username, needAll)
+	if err != nil {
+		return 0, 0, err
+	}
+	if agg == nil {
+		return 0, 0, fmt.Errorf("%s 汇总抓取返回空结果", plat.Platform)
+	}
+
+	rawLogs, err := fetchAggregateRecentLogs(agg, sbFetch, userId, plat.Username, needAll)
+	if err != nil {
+		return 0, 0, err
+	}
+	logs, skipped, err := normalizeFetchedSubmitLogs(userId, plat.Platform, rawLogs)
+	if err != nil {
+		return 0, skipped, err
+	}
+
+	if needAll && !allowShrink {
+		var existing model.UserPlatformStats
+		if qErr := uc.data.DB.Where("user_id = ? AND platform = ?", userId, plat.Platform).First(&existing).Error; qErr == nil {
+			if err := rejectIncompleteAggregateFetch(plat.Platform, agg, existing); err != nil {
+				return 0, skipped, err
+			}
+		}
+	}
+
+	if err := uc.persistPlatformAggregateAndLogs(userId, plat, agg, logs, needAll, allowShrink); err != nil {
+		return 0, skipped, err
+	}
+	return aggregateFetchedCount(logs, agg.DailySubmits), skipped, nil
+}
+
+// fetchAggregateRecentLogs 决定零假行平台本次入库的真实近期明细来源：
+// 聚合结果已随合并请求带回明细时直接复用，避免重复调用 FetchSubmitLog 多发一次 HTTP；
+// 否则回退到平台独立的 SubmitLogFetcher 实现。
+func fetchAggregateRecentLogs(
+	agg *spider.PlatformAggregate,
+	sbFetch spider.SubmitLogFetcher,
+	userId int64,
+	username string,
+	needAll bool,
+) ([]model.SubmitLog, error) {
+	if agg.IncludesRecentLogs {
+		return agg.RecentLogs, nil
+	}
+	return sbFetch.FetchSubmitLog(userId, username, needAll)
+}
+
+// aggregateFetchedCount 本次实际写入的明细与日历条数（B11）：
+// 不再返回生涯总提交数，避免抓取状态页把“生涯 1362 条”读成“本次抓回 1362 条”。
+func aggregateFetchedCount(logs []model.SubmitLog, daily []spider.PlatformDailySubmit) int {
+	return len(logs) + len(daily)
+}
+
+func rejectIncompleteAggregateFetch(platform string, agg *spider.PlatformAggregate, existing model.UserPlatformStats) error {
+	if agg == nil {
+		return fmt.Errorf("%s 汇总返回为空", platform)
+	}
+	if existing.TotalSubmits > 0 && agg.TotalSubmits < existing.TotalSubmits {
+		return fmt.Errorf(
+			"%s 全量抓取总提交 %d 少于现有 %d，疑似接口返回不完整，已拒绝覆盖旧数据",
+			platform, agg.TotalSubmits, existing.TotalSubmits,
+		)
+	}
+	if existing.TotalAc > 0 && agg.TotalAc < existing.TotalAc {
+		return fmt.Errorf(
+			"%s 全量抓取总过题 %d 少于现有 %d，疑似接口返回不完整，已拒绝覆盖旧数据",
+			platform, agg.TotalAc, existing.TotalAc,
+		)
+	}
+	if existing.AcSubmits > 0 && agg.AcSubmits < existing.AcSubmits {
+		return fmt.Errorf(
+			"%s 全量抓取 AC 提交数 %d 少于现有 %d，疑似接口返回不完整，已拒绝覆盖旧数据",
+			platform, agg.AcSubmits, existing.AcSubmits,
+		)
+	}
+	return nil
+}
+
+func (uc *SpiderUseCase) persistPlatformAggregateAndLogs(
+	userId int64,
+	plat model.Platform,
+	agg *spider.PlatformAggregate,
+	logs []model.SubmitLog,
+	needAll bool,
+	allowShrink bool,
+) error {
+	now := time.Now()
+	return uc.data.DB.Transaction(func(tx *gorm.DB) error {
+		// 换绑新账号（needAll && allowShrink）时清理旧账号残留，普通全量刷新保留历史累积记录。
+		if needAll && allowShrink {
+			if err := tx.Where("user_id = ? AND platform = ?", userId, plat.Platform).Delete(&model.SubmitLog{}).Error; err != nil {
+				return err
+			}
+			if err := tx.Where("user_id = ? AND platform = ?", userId, plat.Platform).Delete(&model.UserSolvedProblem{}).Error; err != nil {
+				return err
+			}
+			if err := tx.Where("user_id = ? AND platform = ?", userId, plat.Platform).Delete(&model.UserPlatformStats{}).Error; err != nil {
+				return err
+			}
+			if err := tx.Where("user_id = ? AND platform = ?", userId, plat.Platform).Delete(&model.UserPlatformDailyStats{}).Error; err != nil {
+				return err
+			}
+		}
+
+		// 1. Upsert 生涯总提交/AC 提交数/总过题与明细来源（1 行）
+		statsRow := model.UserPlatformStats{
+			UserID:           userId,
+			Platform:         plat.Platform,
+			TotalSubmits:     agg.TotalSubmits,
+			AcSubmits:        agg.AcSubmits,
+			TotalAc:          agg.TotalAc,
+			RecentLogsSource: agg.RecentLogsSource,
+			UpdatedAt:        now,
+		}
+		if err := tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "user_id"}, {Name: "platform"}},
+			DoUpdates: clause.AssignmentColumns([]string{"total_submits", "ac_submits", "total_ac", "recent_logs_source", "updated_at"}),
+		}).Create(&statsRow).Error; err != nil {
+			return fmt.Errorf("写入 user_platform_stats 失败: %w", err)
+		}
+
+		// 2. Upsert 每日提交日历（活跃天：增量窗口 90 天；全量约 365~700 行，覆盖约两年活跃天）
+		if len(agg.DailySubmits) > 0 {
+			dailyRows := make([]model.UserPlatformDailyStats, 0, len(agg.DailySubmits))
+			for _, d := range agg.DailySubmits {
+				if d.Count <= 0 {
+					continue
+				}
+				dailyRows = append(dailyRows, model.UserPlatformDailyStats{
+					UserID:    userId,
+					Platform:  plat.Platform,
+					StatDate:  d.Date,
+					SubmitCnt: d.Count,
+					UpdatedAt: now,
+				})
+			}
+			if len(dailyRows) > 0 {
+				if err := tx.Clauses(clause.OnConflict{
+					Columns:   []clause.Column{{Name: "user_id"}, {Name: "platform"}, {Name: "stat_date"}},
+					DoUpdates: clause.AssignmentColumns([]string{"submit_cnt", "updated_at"}),
+				}).CreateInBatches(&dailyRows, spiderInsertBatchSize).Error; err != nil {
+					return fmt.Errorf("写入 user_platform_daily_stats 失败: %w", err)
+				}
+			}
+		}
+
+		// 3. Upsert 真实近期提交明细（最近 30 条全状态，降级兜底 15 条 AC；不删历史 lc-prob-*，随时间自然累积）
+		if len(logs) > 0 {
+			if err := tx.Clauses(clause.OnConflict{
+				Columns: []clause.Column{{Name: "user_id"}, {Name: "platform"}, {Name: "submit_id"}},
+				DoUpdates: clause.AssignmentColumns([]string{
+					"contest",
+					"problem",
+					"problem_key",
+					"lang",
+					"verdict",
+					"raw_status",
+					"time",
+				}),
+			}).CreateInBatches(&logs, spiderInsertBatchSize).Error; err != nil {
+				return err
+			}
+		}
+
+		// 4. 同事务同步 user_solved_problems 与复位 pending_full_sync
+		if needAll {
+			if err := execStatementsTx(tx, solvedProblemsFullRebuildStatements(userId, plat.Platform)); err != nil {
+				return fmt.Errorf("重建 user_solved_problems 失败: %w", err)
+			}
+			if err := execStatementsTx(tx, []execStatement{{
+				SQL:  resetPendingFullSyncSQL,
+				Args: []any{userId, plat.Platform, plat.BindingVersion},
+			}}); err != nil {
+				return fmt.Errorf("复位 platforms.pending_full_sync 失败: %w", err)
+			}
+			return nil
+		}
+		if keys := affectedProblemKeys(logs); len(keys) > 0 {
+			if err := execStatementsTx(tx, solvedProblemsIncrementalStatements(userId, plat.Platform, keys)); err != nil {
+				return fmt.Errorf("增量重算 user_solved_problems 失败: %w", err)
+			}
+		}
+		return nil
+	})
 }
 
 // persistFetchedSubmitLogs 抓取结果的唯一写入事务边界（docs/06 §4A 幂等 + §4B 第 3 点）：
@@ -537,15 +774,19 @@ func (uc *SpiderUseCase) loadOnePlatform(userId int64, plat model.Platform, need
 	uc.markPlatformRunning(userId, plat)
 	// 限制最大重试次数
 	maxRetries := 12
-	if plat.Platform == spider.CodeForces {
-		// CodeForces 抓取器内部已经做了限速和瞬时错误重试，外层再循环会放大 429/502。
+	if plat.Platform == spider.CodeForces || plat.Platform == spider.LeetCode {
+		// CodeForces / LeetCode 内部已有并发与节奏控制，外层循环重试会放大上游限流风险。
 		maxRetries = 1
 	}
 	var lastErr error
 	for i := 0; i < maxRetries; i++ {
 		count, skipped, err := uc.fetchAndSave(userId, plat, needAll, allowShrink)
-		if contestErr := uc.fetchAndSaveContest(userId, plat, needAll, allowShrink); contestErr != nil {
-			log.Errorf("Spider: fetchAndSaveContest %s %s 失败: %v", plat.Platform, plat.Username, contestErr)
+		// 力扣周赛每周仅 1-2 场，定时增量（needAll=false）每 6 小时抓一次以减少上游请求量；全量刷新必抓。
+		shouldFetchContest := needAll || plat.Platform != spider.LeetCode || time.Now().Hour()%6 == 0
+		if shouldFetchContest {
+			if contestErr := uc.fetchAndSaveContest(userId, plat, needAll, allowShrink); contestErr != nil {
+				log.Errorf("Spider: fetchAndSaveContest %s %s 失败: %v", plat.Platform, plat.Username, contestErr)
+			}
 		}
 		if err == nil {
 			log.Infof("Spider: %s %s 成功", plat.Platform, plat.Username)
@@ -553,8 +794,8 @@ func (uc *SpiderUseCase) loadOnePlatform(userId int64, plat model.Platform, need
 			return count, skipped, nil
 		}
 		lastErr = err
-		// 需要用户处理的明确错误（换绑抓回 0 条 / 平台插件缺失）重试无意义，直接失败。
-		if stderrors.Is(err, ErrRebindEmptyFetch) || strings.Contains(err.Error(), "平台") {
+		// 需要用户处理的明确错误（换绑抓回 0 条 / 未配服务端凭据 / 平台插件缺失）重试无意义，直接失败。
+		if stderrors.Is(err, ErrRebindEmptyFetch) || stderrors.Is(err, spider.ErrCredentialsNotConfigured) || strings.Contains(err.Error(), "平台") {
 			log.Errorf(
 				"Spider: %s %s 失败: %v",
 				plat.Platform,

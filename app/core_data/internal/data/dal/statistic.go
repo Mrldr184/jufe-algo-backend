@@ -33,6 +33,8 @@ const (
 	statisticDateLayout = "2006-01-02"
 	// maxHeatmapSpanDays 热力图兜底跨度上限（HTTP 层已校验 400 天，DAL 再兜底一次防直调）。
 	maxHeatmapSpanDays = 400
+	// leetCodePlatformName 零假行双汇总表平台名（仅存真实近期 AC 到 submit_logs，提交日历与生涯总数走独立汇总表）。
+	leetCodePlatformName = "LeetCode"
 )
 
 // statisticLocation 返回统计统一时区；tzdata 缺失时回退固定 +08:00，避免口径漂移。
@@ -75,11 +77,11 @@ func heatmapWindow(startDate, endDate string) (time.Time, time.Time, error) {
 	return start, end.AddDate(0, 0, 1), nil
 }
 
-// HeatmapQuerySQL 构造热力图查询 SQL（docs/06 §5.1 第 2 点）：
+// HeatmapQuerySQL 构造热力图 submit_logs 查询 SQL（docs/06 §5.1 第 2 点）：
 //   - 时间窗口由 Go 按 Asia/Shanghai 换算为 timestamptz 参数，跨时区部署口径一致；
 //   - 分组表达式显式 AT TIME ZONE 'Asia/Shanghai'，不依赖 PG 会话时区；
-//   - SQL 只返回有提交的天，0 值天由 Go 层 buildHeatmapSeries 补齐，
-//     删掉原来 generate_series 逐日 LEFT JOIN 大范围提交表的写法。
+//   - isAc=false 时排除 LeetCode（避免近期 AC 行与 user_platform_daily_stats 双重计数），
+//     LeetCode 每日提交由 HeatmapDailyStatsSQL 补充合并。
 func HeatmapQuerySQL(startDate, endDate string, userId int64, isAc bool) (string, []any, error) {
 	start, endExclusive, err := heatmapWindow(startDate, endDate)
 	if err != nil {
@@ -98,7 +100,34 @@ WHERE time >= ? AND time < ?`)
 	if isAc {
 		builder.WriteString(" AND verdict = ?")
 		args = append(args, "AC")
+	} else {
+		builder.WriteString(" AND platform <> 'LeetCode'")
 	}
+	if userId != 0 {
+		builder.WriteString(" AND user_id = ?")
+		args = append(args, userId)
+	}
+	builder.WriteString(`
+GROUP BY 1
+ORDER BY 1`)
+	return builder.String(), args, nil
+}
+
+// HeatmapDailyStatsSQL 构造外部汇总平台（力扣）的每日提交热力图 SQL。
+// 单用户命中主键 (user_id, platform, stat_date)，全站命中覆盖索引 idx_platform_daily_stats_date_plat。
+func HeatmapDailyStatsSQL(startDate, endDate string, userId int64) (string, []any, error) {
+	start, endExclusive, err := heatmapWindow(startDate, endDate)
+	if err != nil {
+		return "", nil, err
+	}
+
+	var builder strings.Builder
+	builder.WriteString(`
+SELECT TO_CHAR(stat_date, 'YYYY-MM-DD') AS day,
+       COALESCE(SUM(submit_cnt), 0) AS cnt
+FROM user_platform_daily_stats
+WHERE platform = 'LeetCode' AND stat_date >= ?::date AND stat_date < ?::date`)
+	args := []any{start.Format(statisticDateLayout), endExclusive.Format(statisticDateLayout)}
 	if userId != 0 {
 		builder.WriteString(" AND user_id = ?")
 		args = append(args, userId)
@@ -139,7 +168,20 @@ func (d *StatisticDal) HeatmapQuery(ctx context.Context, startDate, endDate stri
 	}
 	counts := make(map[string]int64, len(rows))
 	for _, row := range rows {
-		counts[strings.TrimSpace(row.Day)] = row.Cnt
+		counts[strings.TrimSpace(row.Day)] += row.Cnt
+	}
+	if !isAc {
+		lcQuery, lcArgs, lcErr := HeatmapDailyStatsSQL(startDate, endDate, userId)
+		if lcErr != nil {
+			return nil, lcErr
+		}
+		var lcRows []heatmapDayRow
+		if err := d.db.WithContext(ctx).Raw(lcQuery, lcArgs...).Scan(&lcRows).Error; err != nil {
+			return nil, err
+		}
+		for _, row := range lcRows {
+			counts[strings.TrimSpace(row.Day)] += row.Cnt
+		}
 	}
 	return buildHeatmapSeries(startDate, endDate, counts)
 }
@@ -182,11 +224,13 @@ type TeamMemberPeriodCount struct {
 }
 
 const acCondition = "verdict = 'AC'"
+const nonLeetCodeCondition = "platform <> 'LeetCode'"
 const acDistinctKey = "user_id::text || '|' || platform || '|' || problem_key"
 
 // periodCountWindows 时间段统计的自然日/周/月/年窗口（统一 Asia/Shanghai）。
 type periodCountWindows struct {
 	TodayStart     time.Time
+	TomorrowStart  time.Time
 	ThisWeekStart  time.Time
 	LastWeekStart  time.Time
 	ThisMonthStart time.Time
@@ -203,6 +247,7 @@ func periodCountWindowsAt(now time.Time) periodCountWindows {
 	thisYearStart := time.Date(now.Year(), 1, 1, 0, 0, 0, 0, now.Location())
 	return periodCountWindows{
 		TodayStart:     todayStart,
+		TomorrowStart:  todayStart.AddDate(0, 0, 1),
 		ThisWeekStart:  thisWeekStart,
 		LastWeekStart:  thisWeekStart.Add(-7 * 24 * time.Hour),
 		ThisMonthStart: thisMonthStart,
@@ -218,21 +263,22 @@ func periodCountWindowsAt(now time.Time) periodCountWindows {
 // 16 个聚合列（8 个提交 + 8 个去重 AC）在同一个扫描里用 FILTER 计算：
 //   - 单用户查询命中 idx_submit_logs_user_time (user_id, time DESC) INCLUDE (platform, verdict, problem_key)，
 //     走 Index-Only Scan，无需回表；
-//   - userId == -1 表示全站，只扫描 time 索引聚合，仍是一条 SQL。
+//   - 提交计数与生涯 ac_total 在此只统计非 LeetCode 平台，LeetCode 生涯汇总与日历由 PeriodLeetCodeAggregateSQL 补充，
+//     彻底避免假行污染流水表；时间窗 AC（ac_today..ac_last_year）直接覆盖全部平台（含真实 lc-prob-*）。
 func PeriodCountSQL(userId int64, now time.Time) (string, []any) {
 	window := periodCountWindowsAt(now)
 
 	var builder strings.Builder
 	builder.WriteString(`
 SELECT
-	COUNT(*) FILTER (WHERE time >= ? AND time < ?) AS submit_today,
-	COUNT(*) FILTER (WHERE time >= ? AND time < ?) AS submit_this_week,
-	COUNT(*) FILTER (WHERE time >= ? AND time < ?) AS submit_last_week,
-	COUNT(*) FILTER (WHERE time >= ? AND time < ?) AS submit_this_month,
-	COUNT(*) FILTER (WHERE time >= ? AND time < ?) AS submit_last_month,
-	COUNT(*) FILTER (WHERE time >= ? AND time < ?) AS submit_this_year,
-	COUNT(*) FILTER (WHERE time >= ? AND time < ?) AS submit_last_year,
-	COUNT(*) AS submit_total,
+	COUNT(*) FILTER (WHERE ` + nonLeetCodeCondition + ` AND time >= ? AND time < ?) AS submit_today,
+	COUNT(*) FILTER (WHERE ` + nonLeetCodeCondition + ` AND time >= ? AND time < ?) AS submit_this_week,
+	COUNT(*) FILTER (WHERE ` + nonLeetCodeCondition + ` AND time >= ? AND time < ?) AS submit_last_week,
+	COUNT(*) FILTER (WHERE ` + nonLeetCodeCondition + ` AND time >= ? AND time < ?) AS submit_this_month,
+	COUNT(*) FILTER (WHERE ` + nonLeetCodeCondition + ` AND time >= ? AND time < ?) AS submit_last_month,
+	COUNT(*) FILTER (WHERE ` + nonLeetCodeCondition + ` AND time >= ? AND time < ?) AS submit_this_year,
+	COUNT(*) FILTER (WHERE ` + nonLeetCodeCondition + ` AND time >= ? AND time < ?) AS submit_last_year,
+	COUNT(*) FILTER (WHERE ` + nonLeetCodeCondition + `) AS submit_total,
 	COUNT(DISTINCT CASE WHEN ` + acCondition + ` AND time >= ? AND time < ? THEN ` + acDistinctKey + ` END) AS ac_today,
 	COUNT(DISTINCT CASE WHEN ` + acCondition + ` AND time >= ? AND time < ? THEN ` + acDistinctKey + ` END) AS ac_this_week,
 	COUNT(DISTINCT CASE WHEN ` + acCondition + ` AND time >= ? AND time < ? THEN ` + acDistinctKey + ` END) AS ac_last_week,
@@ -240,7 +286,7 @@ SELECT
 	COUNT(DISTINCT CASE WHEN ` + acCondition + ` AND time >= ? AND time < ? THEN ` + acDistinctKey + ` END) AS ac_last_month,
 	COUNT(DISTINCT CASE WHEN ` + acCondition + ` AND time >= ? AND time < ? THEN ` + acDistinctKey + ` END) AS ac_this_year,
 	COUNT(DISTINCT CASE WHEN ` + acCondition + ` AND time >= ? AND time < ? THEN ` + acDistinctKey + ` END) AS ac_last_year,
-	COUNT(DISTINCT CASE WHEN ` + acCondition + ` THEN ` + acDistinctKey + ` END) AS ac_total
+	COUNT(DISTINCT CASE WHEN ` + acCondition + ` AND ` + nonLeetCodeCondition + ` THEN ` + acDistinctKey + ` END) AS ac_total
 FROM submit_logs`)
 
 	args := []any{
@@ -266,6 +312,85 @@ FROM submit_logs`)
 	return builder.String(), args
 }
 
+// PeriodLeetCodeAggregateSQL 构造力扣零假行双汇总表的周期提交 + 生涯汇总统计 SQL。
+// 生涯 AC 按用户取 GREATEST(user_platform_stats.total_ac, user_solved_problems 力扣行数) 再汇总，
+// 确保“生涯 300 AC + 20 条近期通过”严格等于 300（绝不重复计成 320）。
+func PeriodLeetCodeAggregateSQL(userId int64, now time.Time) (string, []any) {
+	window := periodCountWindowsAt(now)
+	today := window.TodayStart.Format(statisticDateLayout)
+	tomorrow := window.TomorrowStart.Format(statisticDateLayout)
+	thisWeek := window.ThisWeekStart.Format(statisticDateLayout)
+	lastWeek := window.LastWeekStart.Format(statisticDateLayout)
+	thisMonth := window.ThisMonthStart.Format(statisticDateLayout)
+	lastMonth := window.LastMonthStart.Format(statisticDateLayout)
+	thisYear := window.ThisYearStart.Format(statisticDateLayout)
+	lastYear := window.LastYearStart.Format(statisticDateLayout)
+
+	dailyFilter := "WHERE platform = 'LeetCode'"
+	statsFilter := "WHERE platform = 'LeetCode'"
+	solvedFilter := "WHERE platform = 'LeetCode'"
+	args := []any{
+		today, tomorrow,
+		thisWeek, tomorrow,
+		lastWeek, thisWeek,
+		thisMonth, tomorrow,
+		lastMonth, thisMonth,
+		thisYear, tomorrow,
+		lastYear, thisYear,
+	}
+	if userId != -1 {
+		dailyFilter += " AND user_id = ?"
+		statsFilter += " AND user_id = ?"
+		solvedFilter += " AND user_id = ?"
+		args = append(args, userId, userId, userId)
+	}
+
+	query := `
+WITH daily AS (
+	SELECT
+		COALESCE(SUM(submit_cnt) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_today,
+		COALESCE(SUM(submit_cnt) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_this_week,
+		COALESCE(SUM(submit_cnt) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_last_week,
+		COALESCE(SUM(submit_cnt) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_this_month,
+		COALESCE(SUM(submit_cnt) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_last_month,
+		COALESCE(SUM(submit_cnt) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_this_year,
+		COALESCE(SUM(submit_cnt) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_last_year
+	FROM user_platform_daily_stats
+	` + dailyFilter + `
+),
+ups AS (
+	SELECT user_id, total_submits, total_ac
+	FROM user_platform_stats
+	` + statsFilter + `
+),
+lc_solved AS (
+	SELECT user_id, COUNT(*) AS solved_cnt
+	FROM user_solved_problems
+	` + solvedFilter + `
+	GROUP BY user_id
+),
+lifetime AS (
+	SELECT
+		COALESCE(SUM(COALESCE(ups.total_submits, 0)), 0) AS submit_total,
+		COALESCE(SUM(GREATEST(COALESCE(ups.total_ac, 0), COALESCE(lc_solved.solved_cnt, 0))), 0) AS ac_total
+	FROM ups
+	FULL OUTER JOIN lc_solved ON lc_solved.user_id = ups.user_id
+)
+SELECT
+	daily.submit_today,
+	daily.submit_this_week,
+	daily.submit_last_week,
+	daily.submit_this_month,
+	daily.submit_last_month,
+	daily.submit_this_year,
+	daily.submit_last_year,
+	lifetime.submit_total,
+	lifetime.ac_total
+FROM daily, lifetime`
+
+	return query, args
+}
+
 type periodCountRow struct {
 	SubmitToday     int64 `gorm:"column:submit_today"`
 	SubmitThisWeek  int64 `gorm:"column:submit_this_week"`
@@ -282,6 +407,18 @@ type periodCountRow struct {
 	AcLastMonth     int64 `gorm:"column:ac_last_month"`
 	AcThisYear      int64 `gorm:"column:ac_this_year"`
 	AcLastYear      int64 `gorm:"column:ac_last_year"`
+	AcTotal         int64 `gorm:"column:ac_total"`
+}
+
+type lcPeriodAggRow struct {
+	SubmitToday     int64 `gorm:"column:submit_today"`
+	SubmitThisWeek  int64 `gorm:"column:submit_this_week"`
+	SubmitLastWeek  int64 `gorm:"column:submit_last_week"`
+	SubmitThisMonth int64 `gorm:"column:submit_this_month"`
+	SubmitLastMonth int64 `gorm:"column:submit_last_month"`
+	SubmitThisYear  int64 `gorm:"column:submit_this_year"`
+	SubmitLastYear  int64 `gorm:"column:submit_last_year"`
+	SubmitTotal     int64 `gorm:"column:submit_total"`
 	AcTotal         int64 `gorm:"column:ac_total"`
 }
 
@@ -311,16 +448,35 @@ func (row periodCountRow) acCount() PeriodAcCount {
 	}
 }
 
+func (row *periodCountRow) addLeetCodeAgg(lc lcPeriodAggRow) {
+	row.SubmitToday += lc.SubmitToday
+	row.SubmitThisWeek += lc.SubmitThisWeek
+	row.SubmitLastWeek += lc.SubmitLastWeek
+	row.SubmitThisMonth += lc.SubmitThisMonth
+	row.SubmitLastMonth += lc.SubmitLastMonth
+	row.SubmitThisYear += lc.SubmitThisYear
+	row.SubmitLastYear += lc.SubmitLastYear
+	row.SubmitTotal += lc.SubmitTotal
+	row.AcTotal += lc.AcTotal
+}
+
 // GetPeriodCount 获取时间段统计数据。
 //
-// 只用 1 条 FILTER 聚合 SQL 完成 16 个时间窗口的统计；DB 出错直接返回 err，
+// submit_logs 只用 1 条 FILTER 聚合 SQL，叠加力扣双汇总表极轻查询；DB 出错直接返回 err，
 // 绝不吞成 0 —— 该结果是 Redis 缓存写入源，吞错会把假 0 缓存 1 分钟（API-01）。
 func (d *StatisticDal) GetPeriodCount(userId int64) (PeriodSubmitCount, PeriodAcCount, error) {
-	query, args := PeriodCountSQL(userId, statisticNow())
+	now := statisticNow()
+	query, args := PeriodCountSQL(userId, now)
 	var row periodCountRow
 	if err := d.db.Raw(query, args...).Scan(&row).Error; err != nil {
 		return PeriodSubmitCount{}, PeriodAcCount{}, fmt.Errorf("查询时间段统计失败: %w", err)
 	}
+	lcQuery, lcArgs := PeriodLeetCodeAggregateSQL(userId, now)
+	var lc lcPeriodAggRow
+	if err := d.db.Raw(lcQuery, lcArgs...).Scan(&lc).Error; err != nil {
+		return PeriodSubmitCount{}, PeriodAcCount{}, fmt.Errorf("查询力扣汇总统计失败: %w", err)
+	}
+	row.addLeetCodeAgg(lc)
 	return row.submitCount(), row.acCount(), nil
 }
 
@@ -397,6 +553,35 @@ func (d *StatisticDal) GetPlatformPeriodCount(userId int64, platforms []string) 
 		rowByPlatform[row.Platform] = row
 	}
 
+	// 若请求包含 LeetCode，用零假行双汇总表替换其提交周期、生涯总提交与生涯总 AC，
+	// 时间窗 AC（ac_today..ac_last_year）保留 submit_logs 中的真实近期 AC 统计。
+	hasLeetCode := false
+	for _, p := range platforms {
+		if p == leetCodePlatformName {
+			hasLeetCode = true
+			break
+		}
+	}
+	if hasLeetCode {
+		lcQuery, lcArgs := PeriodLeetCodeAggregateSQL(userId, now)
+		var lc lcPeriodAggRow
+		if err := d.db.Raw(lcQuery, lcArgs...).Scan(&lc).Error; err != nil {
+			return nil, fmt.Errorf("查询力扣平台周期汇总失败: %w", err)
+		}
+		lcRow := rowByPlatform[leetCodePlatformName]
+		lcRow.Platform = leetCodePlatformName
+		lcRow.SubmitToday = lc.SubmitToday
+		lcRow.SubmitThisWeek = lc.SubmitThisWeek
+		lcRow.SubmitLastWeek = lc.SubmitLastWeek
+		lcRow.SubmitThisMonth = lc.SubmitThisMonth
+		lcRow.SubmitLastMonth = lc.SubmitLastMonth
+		lcRow.SubmitThisYear = lc.SubmitThisYear
+		lcRow.SubmitLastYear = lc.SubmitLastYear
+		lcRow.SubmitTotal = lc.SubmitTotal
+		lcRow.AcTotal = lc.AcTotal
+		rowByPlatform[leetCodePlatformName] = lcRow
+	}
+
 	result := make([]PlatformPeriodCount, 0, len(platforms))
 	for _, platform := range platforms {
 		row := rowByPlatform[platform]
@@ -428,7 +613,8 @@ func (d *StatisticDal) GetPlatformPeriodCount(userId int64, platforms []string) 
 }
 
 func (d *StatisticDal) GetTeamPeriodCount(userIds []int64) ([]TeamMemberPeriodCount, error) {
-	window := periodCountWindowsAt(statisticNow())
+	now := statisticNow()
+	window := periodCountWindowsAt(now)
 
 	type teamPeriodRow struct {
 		UserID          int64
@@ -456,14 +642,14 @@ func (d *StatisticDal) GetTeamPeriodCount(userIds []int64) ([]TeamMemberPeriodCo
 		Where("user_id IN ?", userIds).
 		Select(`
 			user_id,
-			COUNT(*) FILTER (WHERE time >= ? AND time < ?) AS submit_today,
-			COUNT(*) FILTER (WHERE time >= ? AND time < ?) AS submit_this_week,
-			COUNT(*) FILTER (WHERE time >= ? AND time < ?) AS submit_last_week,
-			COUNT(*) FILTER (WHERE time >= ? AND time < ?) AS submit_this_month,
-			COUNT(*) FILTER (WHERE time >= ? AND time < ?) AS submit_last_month,
-			COUNT(*) FILTER (WHERE time >= ? AND time < ?) AS submit_this_year,
-			COUNT(*) FILTER (WHERE time >= ? AND time < ?) AS submit_last_year,
-			COUNT(*) AS submit_total,
+			COUNT(*) FILTER (WHERE `+nonLeetCodeCondition+` AND time >= ? AND time < ?) AS submit_today,
+			COUNT(*) FILTER (WHERE `+nonLeetCodeCondition+` AND time >= ? AND time < ?) AS submit_this_week,
+			COUNT(*) FILTER (WHERE `+nonLeetCodeCondition+` AND time >= ? AND time < ?) AS submit_last_week,
+			COUNT(*) FILTER (WHERE `+nonLeetCodeCondition+` AND time >= ? AND time < ?) AS submit_this_month,
+			COUNT(*) FILTER (WHERE `+nonLeetCodeCondition+` AND time >= ? AND time < ?) AS submit_last_month,
+			COUNT(*) FILTER (WHERE `+nonLeetCodeCondition+` AND time >= ? AND time < ?) AS submit_this_year,
+			COUNT(*) FILTER (WHERE `+nonLeetCodeCondition+` AND time >= ? AND time < ?) AS submit_last_year,
+			COUNT(*) FILTER (WHERE `+nonLeetCodeCondition+`) AS submit_total,
 			COUNT(DISTINCT CASE WHEN `+acCondition+` AND time >= ? AND time < ? THEN `+acDistinctKey+` END) AS ac_today,
 			COUNT(DISTINCT CASE WHEN `+acCondition+` AND time >= ? AND time < ? THEN `+acDistinctKey+` END) AS ac_this_week,
 			COUNT(DISTINCT CASE WHEN `+acCondition+` AND time >= ? AND time < ? THEN `+acDistinctKey+` END) AS ac_last_week,
@@ -471,7 +657,7 @@ func (d *StatisticDal) GetTeamPeriodCount(userIds []int64) ([]TeamMemberPeriodCo
 			COUNT(DISTINCT CASE WHEN `+acCondition+` AND time >= ? AND time < ? THEN `+acDistinctKey+` END) AS ac_last_month,
 			COUNT(DISTINCT CASE WHEN `+acCondition+` AND time >= ? AND time < ? THEN `+acDistinctKey+` END) AS ac_this_year,
 			COUNT(DISTINCT CASE WHEN `+acCondition+` AND time >= ? AND time < ? THEN `+acDistinctKey+` END) AS ac_last_year,
-			COUNT(DISTINCT CASE WHEN `+acCondition+` THEN `+acDistinctKey+` END) AS ac_total,
+			COUNT(DISTINCT CASE WHEN `+acCondition+` AND `+nonLeetCodeCondition+` THEN `+acDistinctKey+` END) AS ac_total,
 			COUNT(*) FILTER (WHERE verdict = 'WA') AS wa_total
 		`,
 			window.TodayStart, window.Now,
@@ -498,6 +684,101 @@ func (d *StatisticDal) GetTeamPeriodCount(userIds []int64) ([]TeamMemberPeriodCo
 	rowByUserID := make(map[int64]teamPeriodRow, len(rows))
 	for _, row := range rows {
 		rowByUserID[row.UserID] = row
+	}
+
+	// 叠加团队成员的力扣每日提交与生涯汇总
+	if len(userIds) > 0 {
+		today := window.TodayStart.Format(statisticDateLayout)
+		tomorrow := window.TomorrowStart.Format(statisticDateLayout)
+		thisWeek := window.ThisWeekStart.Format(statisticDateLayout)
+		lastWeek := window.LastWeekStart.Format(statisticDateLayout)
+		thisMonth := window.ThisMonthStart.Format(statisticDateLayout)
+		lastMonth := window.LastMonthStart.Format(statisticDateLayout)
+		thisYear := window.ThisYearStart.Format(statisticDateLayout)
+		lastYear := window.LastYearStart.Format(statisticDateLayout)
+
+		type teamLCDailyRow struct {
+			UserID          int64 `gorm:"column:user_id"`
+			SubmitToday     int64 `gorm:"column:submit_today"`
+			SubmitThisWeek  int64 `gorm:"column:submit_this_week"`
+			SubmitLastWeek  int64 `gorm:"column:submit_last_week"`
+			SubmitThisMonth int64 `gorm:"column:submit_this_month"`
+			SubmitLastMonth int64 `gorm:"column:submit_last_month"`
+			SubmitThisYear  int64 `gorm:"column:submit_this_year"`
+			SubmitLastYear  int64 `gorm:"column:submit_last_year"`
+		}
+		var lcDailyRows []teamLCDailyRow
+		if err := d.db.Table("user_platform_daily_stats").
+			Where("platform = 'LeetCode' AND user_id IN ?", userIds).
+			Select(`
+				user_id,
+				COALESCE(SUM(submit_cnt) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_today,
+				COALESCE(SUM(submit_cnt) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_this_week,
+				COALESCE(SUM(submit_cnt) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_last_week,
+				COALESCE(SUM(submit_cnt) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_this_month,
+				COALESCE(SUM(submit_cnt) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_last_month,
+				COALESCE(SUM(submit_cnt) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_this_year,
+				COALESCE(SUM(submit_cnt) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_last_year
+			`,
+				today, tomorrow,
+				thisWeek, tomorrow,
+				lastWeek, thisWeek,
+				thisMonth, tomorrow,
+				lastMonth, thisMonth,
+				thisYear, tomorrow,
+				lastYear, thisYear,
+			).
+			Group("user_id").
+			Scan(&lcDailyRows).Error; err != nil {
+			return nil, fmt.Errorf("查询团队力扣日历统计失败: %w", err)
+		}
+		for _, lc := range lcDailyRows {
+			r := rowByUserID[lc.UserID]
+			r.UserID = lc.UserID
+			r.SubmitToday += lc.SubmitToday
+			r.SubmitThisWeek += lc.SubmitThisWeek
+			r.SubmitLastWeek += lc.SubmitLastWeek
+			r.SubmitThisMonth += lc.SubmitThisMonth
+			r.SubmitLastMonth += lc.SubmitLastMonth
+			r.SubmitThisYear += lc.SubmitThisYear
+			r.SubmitLastYear += lc.SubmitLastYear
+			rowByUserID[lc.UserID] = r
+		}
+
+		type teamLCLifetimeRow struct {
+			UserID      int64 `gorm:"column:user_id"`
+			SubmitTotal int64 `gorm:"column:submit_total"`
+			AcTotal     int64 `gorm:"column:ac_total"`
+		}
+		var lcLifeRows []teamLCLifetimeRow
+		if err := d.db.Raw(`
+			WITH ups AS (
+				SELECT user_id, total_submits, total_ac
+				FROM user_platform_stats
+				WHERE platform = 'LeetCode' AND user_id IN ?
+			),
+			lc_solved AS (
+				SELECT user_id, COUNT(*) AS solved_cnt
+				FROM user_solved_problems
+				WHERE platform = 'LeetCode' AND user_id IN ?
+				GROUP BY user_id
+			)
+			SELECT
+				COALESCE(ups.user_id, lc_solved.user_id) AS user_id,
+				COALESCE(ups.total_submits, 0) AS submit_total,
+				GREATEST(COALESCE(ups.total_ac, 0), COALESCE(lc_solved.solved_cnt, 0)) AS ac_total
+			FROM ups
+			FULL OUTER JOIN lc_solved ON lc_solved.user_id = ups.user_id
+		`, userIds, userIds).Scan(&lcLifeRows).Error; err != nil {
+			return nil, fmt.Errorf("查询团队力扣生涯汇总失败: %w", err)
+		}
+		for _, lc := range lcLifeRows {
+			r := rowByUserID[lc.UserID]
+			r.UserID = lc.UserID
+			r.SubmitTotal += lc.SubmitTotal
+			r.AcTotal += lc.AcTotal
+			rowByUserID[lc.UserID] = r
+		}
 	}
 
 	result := make([]TeamMemberPeriodCount, 0, len(userIds))

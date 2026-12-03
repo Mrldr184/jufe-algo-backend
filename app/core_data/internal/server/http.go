@@ -36,6 +36,7 @@ const (
 	operationSpiderRetry               = "/v1/core/spider/retry"
 	operationSpiderRebuildAll          = "/v1/core/spider/rebuild-all"
 	operationSpiderUnbind              = "/v1/core/spider/unbind"
+	operationSpiderLuoguResolveUser    = "/v1/core/spider/luogu/resolve-user"
 	operationOperationLogs             = "/v1/core/operation-logs"
 	operationSnapshot                  = "/v1/core/snapshot"
 )
@@ -329,6 +330,16 @@ func registerSpiderExtraHTTPServer(s *khttp.Server, spiderService *service.Spide
 				in.UserID = userId
 			}
 			return spiderService.Unbind(ctx, in)
+		})
+		out, err := h(c, nil)
+		writeHTTPJSON(c.Response(), out, err)
+		return nil
+	})
+	// 洛谷用户名/UID 解析：登录态保护，供前端绑定预览与校验。
+	r.GET("/v1/core/spider/luogu/resolve-user", func(c khttp.Context) error {
+		khttp.SetOperation(c, operationSpiderLuoguResolveUser)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
+			return spiderService.ResolveLuoguUser(ctx, c.Query().Get("query"))
 		})
 		out, err := h(c, nil)
 		writeHTTPJSON(c.Response(), out, err)

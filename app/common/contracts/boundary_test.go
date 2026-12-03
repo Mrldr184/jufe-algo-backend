@@ -31,6 +31,8 @@ import (
 var forbiddenTables = []string{
 	"submit_logs",
 	"user_solved_problems",
+	"user_platform_stats",
+	"user_platform_daily_stats",
 	"contests",
 	"contest_participations",
 	"platforms",
