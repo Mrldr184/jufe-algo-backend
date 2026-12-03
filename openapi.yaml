@@ -809,6 +809,28 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/JuxfeUnbindReply'
+  /v1/core/spider/luogu/resolve-user:
+    get:
+      tags:
+      - Spider
+      summary: 解析洛谷用户名或数字 UID 为标准数字 UID（登录态保护 + 限流 + 短缓存）
+      operationId: Spider_ResolveLuoguUser
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: query
+        in: query
+        required: true
+        description: 洛谷数字 UID 或用户名
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JuxfeResolveLuoguUserReply'
   /v1/core/statistic/ranking:
     get:
       tags:
@@ -1612,6 +1634,7 @@ paths:
                     additionalProperties: true
                   policy:
                     type: array
+                    description: 平台统计口径说明（力扣按 recent_logs_source 动态生成，只说明真实生涯数与已抓条数，不展示推算值）
                     items: *id002
                   records:
                     type: array
@@ -1796,7 +1819,17 @@ paths:
                     type: array
                     items:
                       type: object
-                      properties: {}
+                      properties:
+                        countPolicy:
+                          type: array
+                          description: 抓取数字口径说明（力扣按 recent_logs_source 动态生成，说明生涯总数与已抓明细的差异）
+                          items:
+                            type: string
+                        auditNotes:
+                          type: array
+                          description: 抓取审计大白话说明（力扣按 recent_logs_source 动态生成）
+                          items:
+                            type: string
                       additionalProperties: true
                 additionalProperties: true
   /v1/core/spider/health:
@@ -2767,6 +2800,7 @@ components:
           - NowCoder
           - LuoGu
           - QOJ
+          - LeetCode
     JuxfeUnbindReply:
       type: object
       properties:
@@ -2782,6 +2816,18 @@ components:
           type: string
         removed:
           type: boolean
+    JuxfeResolveLuoguUserReply:
+      type: object
+      properties:
+        code:
+          type: integer
+          format: int64
+        message:
+          type: string
+        uid:
+          type: string
+        username:
+          type: string
     JuxfeRankingResponse:
       type: object
       properties:

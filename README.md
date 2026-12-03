@@ -4,7 +4,7 @@
 [![Go 1.26](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
 
-> **校队算法训练数据平台（JUXFE Algo / 枫零社）后端**：定时去 CodeForces、AtCoder、NowCoder、LuoGu、QOJ 把同学们的公开提交和比赛记录抓回来，给网页提供刷题统计、排行榜、热力图、团队、私信和后台管理接口。
+> **校队算法训练数据平台（JUXFE Algo / 枫零社）后端**：定时去 CodeForces、AtCoder、NowCoder 和力扣中国站（`leetcode.cn`）抓公开提交与比赛记录；洛谷/QOJ 走浏览器同步插件（阶段 2 上线，阶段 1 先完成账号底座），给网页提供刷题统计、排行榜、热力图、团队、私信和后台管理接口。
 >
 > 前端仓库：[juxfe-algo-frontend](https://github.com/Mrldr184/juxfe-algo-frontend) ｜ 版本记录：[CHANGELOG.md](./CHANGELOG.md)
 
@@ -13,8 +13,9 @@
 - **一个程序跑全站**：打包出来只有 1 个二进制 `juxfe-algo`，内部按目录拆成 `user`（账号/团队/私信）、`core_data`（爬虫/统计/比赛/公告）和可选的 `agent`（AI 总结），跨模块通过接口直调，省内存也好维护。
 - **一个数据库 + 自动升级表结构**：所有数据都存在 PostgreSQL 单库 `algo` 里，由 `pressly/goose/v3` 在启动时按版本号自动建表升级（带数据库锁，不怕多实例撞车）。
 - **更稳的登录方式**：用 HttpOnly Cookie（`juxfe_sid`）+ Redis 会话（`alexedwards/scs`），最长 30 天、连续 7 天不活跃自动失效；前端摸不到凭证，改密码或降级后旧登录态立刻失效。
-- **5 大 OJ 后台排队抓取**：用 Redis 队列（`hibiken/asynq`）异步抓数据，网络抖动自动退避重试，彻底失败进归档记录；统一 30 秒超时，并把各平台五花八门的判题状态统一成 `AC`/`WA` 等标准词。
-- **算题数又快又准**：提交记录和去重过题表 `user_solved_problems` 在同一事务里更新，同一道题 AC 十次只算 1 题；周期统计走单条 SQL 覆盖索引，排行榜支持一次请求算完。
+- **6 大 OJ 统一接入**：CodeForces / AtCoder / NowCoder / 力扣中国站由服务端队列（Redis + `hibiken/asynq`）定时抓取，网络抖动自动退避重试、彻底失败进归档记录；洛谷/QOJ 阶段 1 完成账号底座（用户名解析 UID、34 种语言映射、无服务端凭据时跳过定时重爬），浏览器插件在阶段 2 接入。所有平台统一 30 秒超时，判题状态归一化为 `AC`/`WA` 等标准词。
+- **算题数又快又准**：提交记录和去重过题表 `user_solved_problems` 在同一事务里更新，同一道题 AC 十次只算 1 题；力扣中国站采用零假行双汇总表（`user_platform_stats` / `user_platform_daily_stats`）避免流水膨胀；周期统计走覆盖索引，排行榜支持一次请求算完。
+- **力扣中国站口径（仅 `leetcode.cn`）**：每次同步 1 次日历 GET（增量窗口 90 天、全量按接口返回抓）+ 1 次合并 GraphQL POST（生涯总提交 / 生涯 AC 提交 `acSubmits` / 去重 AC + 最近 30 条全状态提交，接口降级时兜底最近 15 条 AC）；`submit_logs` 只存真实近期明细，绝不为凑数写合成假行。周赛公开接口只有官方排名与积分、不公开单场过题数，页面「通过」列显示 `-`。
 - **完整的校队协作和后台**：团队管理、站内私信、公告富文本防 XSS 清洗、后台操作审计日志与抓取状态排查。
 - **发布自带安全网**：`deploy-release.sh` 上线前先备份，发完用真实接口探活，出问题自动退回上一版。
 
@@ -26,7 +27,7 @@ flowchart LR
     N -->|"/api/* → /v1/*"| A["juxfe-algo 单进程<br/>127.0.0.1:8000<br/>user · core_data · agent（可选）"]
     A -->|GORM| P[("PostgreSQL 16<br/>单库 algo")]
     A -->|"缓存 / 登录会话 / 抓取队列"| R[("Redis 7<br/>noeviction")]
-    A -->|"排队抓取（asynq）"| OJ["CodeForces · AtCoder · NowCoder · LuoGu · QOJ"]
+    A -->|"排队抓取（asynq）"| OJ["CodeForces · AtCoder · NowCoder · LuoGu · QOJ · LeetCode(CN)"]
 ```
 
 线上只需要 **Nginx + 1 个 Go 程序 + 2 个容器（PostgreSQL 和 Redis）**。除了 Nginx 的 443/80，其余所有组件只监听本机 `127.0.0.1`。

@@ -5,6 +5,20 @@
 - **次版本**（如 `v1.1.2 → v1.2.0`）：加一组完整新功能。
 - **主版本**（如 `v1.x.x → v2.0.0`）：大改架构或表结构，不向后兼容。
 
+## 未发布（阶段 1：力扣中国站接入与洛谷底座）
+
+新增力扣中国站（仅 `leetcode.cn`）零假行支持与洛谷/QOJ 阶段 2 浏览器同步底座，已有 5 个 OJ 的数据口径保持不变。
+
+### 新增力扣中国站
+- 新增 `0002_leetcode_and_platform_stats.sql` 迁移：5 张核心业务表的 `platform` CHECK 放宽纳入 `LeetCode`（按 `pg_constraint.conkey` 精确替换 + `NOT VALID`/`VALIDATE CONSTRAINT`，不阻塞并发读写），新增零假行双汇总表 `user_platform_stats`（生涯总提交 / AC 提交 / 去重 AC / 明细来源）与 `user_platform_daily_stats`（每日提交数，约 365~700 行/活跃用户），并为阶段 2 插件预留 `platforms.client_sync_head_submit_id` 断点列。
+- 力扣爬虫走公开免登接口：1 次日历 GET（增量窗口 90 天）+ 1 次合并 GraphQL POST（生涯汇总 + 最近 30 条全状态提交）；`recentSubmissions` 不可用时自动降级为最近 15 条 AC 并记 `recent_logs_source`；判题状态与语言编码使用两张独立静态映射表，未知状态落 `UNKNOWN`，绝不误标 AC。
+- 统计口径：热力图 / 周期统计 / 排行榜基于双汇总表，生涯 AC 与已抓明细取 `GREATEST` 防重复计数；成就统计合并生涯 `total_submits`/`ac_submits`，深夜 / 时段 / 当日欧皇 / 独享 AC 分钟等时序成就显式排除力扣；平台明细与抓取审计只展示真实生涯数，不伪造推算值。
+- 力扣周赛公开接口只有官方排名与积分、没有单场过题数，比赛记录 `AcCount` 一律记 0（保留官方 `Rank`/`TotalCount`），不再把积分显示成「通过 N 题」。
+
+### 洛谷 / QOJ 底座
+- `spider.IsServerSyncEnabled` 收口「平台是否具备服务端抓取能力」：没配 `oj.env` 公共账号的洛谷/QOJ 不再挂 `pending_full_sync`，也不会每小时误触发全平台全量重爬；手动刷新与失败重试对无凭据平台直接友好返回、不入队，永久错误按 asynq `SkipRetry` 归档。
+- 洛谷/QOJ 换绑 / 解绑在单个事务内清理 5 张业务表（`submit_logs`、`user_solved_problems`、`user_platform_stats`、`user_platform_daily_stats`、`contest_participations`）并刷新统计缓存；洛谷新增 34 种语言映射与 `resolve-user` 用户名转 UID 接口。
+
 ## v2.0.0（底座全面重构）
 
 趁着线上还是空库，把整套后端从“重型微服务骨架”彻底改成了适合单机小团队的精简架构。内部部署方式和表结构不兼容旧版，但对外接口路径和前端页面功能保持兼容。
