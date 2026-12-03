@@ -10,6 +10,7 @@ import (
 	"cwxu-algo/app/agent/internal/data"
 	"cwxu-algo/app/common/conf"
 	"cwxu-algo/app/common/contracts"
+	"cwxu-algo/app/common/permission"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -69,16 +70,17 @@ func (uc *SummaryUseCase) PersonalLastDay(userId int64) error {
 	lastDay := uc.currentTime()
 	lastDay = lastDay.AddDate(0, 0, -1)
 	roleId := uc.checkRoleId(userId)
-	// RoleID=2（教练）：周一发周报，其他日期跳过
-	// RoleID=1（管理员）：发日报 + 周一额外发周报（日报+周报双轨）
+	// RoleID=1（教练/教师）：周一发周报，其他日期跳过
+	// RoleID=2（管理员）：发日报 + 周一额外发周报（日报+周报双轨）
 	// RoleID=0（普通用户）：只发日报
-	if roleId == 2 {
+	// 角色编号经 permission 常量收口（RoleCoach=1、RoleAdmin=2），禁止再写裸数字。
+	if roleId == permission.RoleCoach {
 		if uc.currentTime().Weekday() == time.Monday {
 			return uc.weeklyReportForCoach(userId)
 		}
 		return nil
 	}
-	if roleId == 1 {
+	if roleId == permission.RoleAdmin {
 		if uc.currentTime().Weekday() == time.Monday {
 			// 管理员周一同时发日报 + 周报
 			if err := uc.weeklyReportForCoach(userId); err != nil {

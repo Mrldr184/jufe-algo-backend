@@ -59,7 +59,7 @@ func (s *BulletinService) modelToProto(m *model.Bulletin) *bulletin.BulletinInfo
 
 // Create 创建公告（教练/管理员）
 func (s *BulletinService) Create(ctx context.Context, req *bulletin.CreateBulletinReq) (*bulletin.CreateBulletinRes, error) {
-	// 权限校验：公告管理归教练/管理员（CanManageBulletin，避免 RoleCoach=2 数字比较漏掉管理员）。
+	// 权限校验：公告管理归教练/管理员（CanManageBulletin，强类型能力方法，避免按角色数字比较漏掉教练或管理员）。
 	sess := bulletinSession(ctx)
 	if sess == nil || !sess.CanManageBulletin() {
 		return &bulletin.CreateBulletinRes{

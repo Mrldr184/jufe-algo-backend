@@ -21,7 +21,7 @@ type Session struct {
 	UserID       int64  // 用户 ID
 	Username     string // 用户名
 	Name         string // 姓名
-	RoleID       int    // 角色 ID：0=普通用户 1=管理员 2=教练
+	RoleID       int    // 角色 ID：0=普通用户 1=教练(教师) 2=管理员
 	TokenVersion int    // 登录时的 users.token_version 快照
 }
 
@@ -47,12 +47,12 @@ func WithSession(ctx context.Context, sess *Session) context.Context {
 	return context.WithValue(ctx, sessionContextKey{}, sess)
 }
 
-// IsAdmin 是否为管理员（RoleID=1）。
+// IsAdmin 是否为管理员（RoleID=2）。
 func (s *Session) IsAdmin() bool {
 	return s != nil && s.RoleID == permission.RoleAdmin
 }
 
-// IsCoach 是否为教练（RoleID=2）。
+// IsCoach 是否为教练（RoleID=1）。
 func (s *Session) IsCoach() bool {
 	return s != nil && s.RoleID == permission.RoleCoach
 }

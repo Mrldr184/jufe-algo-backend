@@ -1,11 +1,11 @@
 package permission
 
-// 角色常量：0=用户 1=管理员 2=教练。
+// 角色常量：0=普通用户 1=教练(教师) 2=管理员。
 // 权限一律用强类型能力方法判断（如 *auth.Session.IsAdmin/CanManageGroup），禁止数字比较。
 const (
 	RoleUser  = 0 // 普通用户
-	RoleCoach = 2 // 教练
-	RoleAdmin = 1 // 管理员（最高权限）
+	RoleCoach = 1 // 教练（教师）
+	RoleAdmin = 2 // 管理员（最高权限）
 )
 
 // RoleName 角色名称映射

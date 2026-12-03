@@ -13,7 +13,7 @@ import (
 )
 
 // TestSessionCapabilityMatrix 1B 强类型权限矩阵（docs/06 §3B.2）：
-// 0=学生、1=管理员、2=教练；未知角色一律不放行。
+// 0=学生、1=教练(教师)、2=管理员；未知角色一律不放行。
 func TestSessionCapabilityMatrix(t *testing.T) {
 	tests := []struct {
 		name      string

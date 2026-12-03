@@ -24,7 +24,7 @@ const (
 	KeyUsername = "username"
 	// KeyName 姓名（展示用，允许为空）。
 	KeyName = "name"
-	// KeyRoleID 角色 ID：0=普通用户 1=管理员 2=教练。
+	// KeyRoleID 角色 ID：0=普通用户 1=教练(教师) 2=管理员。
 	KeyRoleID = "roleId"
 	// KeyTokenVersion 登录时的 users.token_version 快照，用于吊销比对。
 	KeyTokenVersion = "tv"

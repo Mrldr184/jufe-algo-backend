@@ -486,3 +486,77 @@ func TestMigration0003Inventory(t *testing.T) {
 		t.Fatal("0003 up section must not contain destructive DROP TABLE")
 	}
 }
+
+// TestMigration0004Inventory 验证 0004 是“角色编号互换”数据迁移：
+// Up 在 1↔2 之间互换 users.role_id 与 operation_logs.operator_role，并有只含 0/1/2 的后置校验；
+// Down 再互换回旧口径；迁移必须依赖 goose 默认事务，不得出现 NO TRANSACTION 注解。
+func TestMigration0004Inventory(t *testing.T) {
+	mf := loadMigrationByVersion(t, 4)
+	res := scanAnnotations(t, mf.name, mf.body)
+	up := res.upSQL.String()
+	down := res.downSQL.String()
+
+	swapUsers := []string{
+		"UPDATE users",
+		"CASE role_id",
+		"WHEN 1 THEN 2",
+		"WHEN 2 THEN 1",
+		"ELSE role_id",
+		"WHERE role_id IN (1, 2)",
+	}
+	swapOperationLogs := []string{
+		"UPDATE operation_logs",
+		"CASE operator_role",
+		"WHEN 1 THEN 2",
+		"WHEN 2 THEN 1",
+		"ELSE operator_role",
+		"WHERE operator_role IN (1, 2)",
+	}
+	swapStatements := append(append([]string{}, swapUsers...), swapOperationLogs...)
+
+	for _, mustContain := range swapStatements {
+		if !strings.Contains(up, mustContain) {
+			t.Errorf("0004 up section missing %q", mustContain)
+		}
+	}
+	// 后置校验：两张表的角色取值都不允许出现 0/1/2 之外的值。
+	for _, mustContain := range []string{
+		"role_id NOT IN (0, 1, 2)",
+		"operator_role NOT IN (0, 1, 2)",
+		"RAISE EXCEPTION",
+	} {
+		if !strings.Contains(up, mustContain) {
+			t.Errorf("0004 up section missing post-check assertion %q", mustContain)
+		}
+	}
+
+	// Up/Down 必须各含且仅含一次 1↔2 互换（漏表会留下错编号，重复互换会把数据换回去）。
+	sections := []struct {
+		name string
+		sql  string
+	}{
+		{name: "up", sql: up},
+		{name: "down", sql: down},
+	}
+	for _, section := range sections {
+		for _, marker := range []string{"SET role_id = CASE role_id", "SET operator_role = CASE operator_role"} {
+			if got := strings.Count(section.sql, marker); got != 1 {
+				t.Errorf("0004 %s section must contain exactly one %q, got %d", section.name, marker, got)
+			}
+		}
+	}
+	// Down 必须同样按 CASE 把两张表互换回来（迁移可逆）。
+	for _, mustContain := range swapStatements {
+		if !strings.Contains(down, mustContain) {
+			t.Errorf("0004 down section missing %q", mustContain)
+		}
+	}
+
+	// 单事务：goose 默认把 SQL 迁移包在事务里，出现 NO TRANSACTION 注解会破坏 1↔2 互换的原子性。
+	if strings.Contains(mf.body, "+goose NO TRANSACTION") {
+		t.Fatal("0004 must rely on goose default transaction; NO TRANSACTION annotation is not allowed")
+	}
+	if strings.Contains(up, "DROP TABLE") {
+		t.Fatal("0004 up section must not contain destructive DROP TABLE")
+	}
+}
