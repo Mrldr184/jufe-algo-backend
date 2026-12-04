@@ -7,9 +7,6 @@ import (
 	"strings"
 )
 
-// NormalizeLuoGuStatus 导出洛谷数字状态 → 归一化 verdict（复用服务端抓取映射）。
-func NormalizeLuoGuStatus(status int) string { return normalizeLuoGuStatus(status) }
-
 // NormalizeQOJResult 导出 QOJ verdict 文本 → 归一化 verdict；空 verdict 视为非法。
 func NormalizeQOJResult(raw string) (string, error) {
 	status := strings.TrimSpace(raw)

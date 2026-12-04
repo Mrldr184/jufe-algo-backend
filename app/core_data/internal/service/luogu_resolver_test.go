@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	kerrors "github.com/go-kratos/kratos/v2/errors"
 )
 
 func TestResolveNumericLuoguUIDPassthrough(t *testing.T) {
@@ -201,5 +203,29 @@ func TestFetchLuoguUserBySearchUsesIsolatedCookieJar(t *testing.T) {
 	}
 	if cookieHeaders[1] != "" {
 		t.Fatalf("第二次搜索复用了 CookieJar（Cookie=%q），必须每次新建独立 CookieJar", cookieHeaders[1])
+	}
+}
+
+// TestLuoguResolverSwitchDisabled 验证显式开关关闭时解析接口返回明确错误（不发起网络请求）。
+func TestLuoguResolverSwitchDisabled(t *testing.T) {
+	t.Setenv(luoguResolverEnabledEnv, "false")
+	if luoguResolverEnabled() {
+		t.Fatal("LUOGU_RESOLVE_USER_ENABLED=false 时 luoguResolverEnabled() 必须为 false")
+	}
+	s := &SpiderService{}
+	_, err := s.resolveLuoguIdentity(context.Background(), 1, "alice")
+	if err == nil {
+		t.Fatal("关闭开关后解析必须返回错误")
+	}
+	if reason := kerrors.Reason(err); reason != "LUOGU_RESOLVER_DISABLED" {
+		t.Fatalf("reason = %q, want LUOGU_RESOLVER_DISABLED", reason)
+	}
+	if code := int(kerrors.Code(err)); code != 503 {
+		t.Fatalf("code = %d, want 503", code)
+	}
+	// 默认（未配置）必须开启，避免误关。
+	t.Setenv(luoguResolverEnabledEnv, "")
+	if !luoguResolverEnabled() {
+		t.Fatal("开关未配置时默认必须开启")
 	}
 }

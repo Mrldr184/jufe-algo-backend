@@ -55,10 +55,18 @@ func Get(name string) (Provider, bool) {
 	return p, ok
 }
 
+// DisabledServerSyncPlatforms 是阶段 2 起硬禁用服务端提交抓取的平台（v5 §6.7 / D9）。
+// 洛谷 / QOJ 只能通过浏览器插件在学生本人登录态下同步；是否配置 oj.env 不再影响判定。
+var DisabledServerSyncPlatforms = map[string]struct{}{
+	LuoGu: {},
+	QOJ:   {},
+}
+
 // IsServerSyncEnabled 统一判定某平台当前是否具备服务端自动抓取能力。
 //
 // 语义（唯一真相源）：
 //   - 平台名先经 CanonicalPlatform 归一，大小写/首尾空格不敏感；不认识的平台返回 false；
+//   - DisabledServerSyncPlatforms 中的平台（洛谷 / QOJ）恒返回 false，不依赖是否配置 oj.env；
 //   - 已注册 Provider 实现 CredentialsChecker 时，以 HasServerCredentials() 为准；
 //   - Provider 未实现 CredentialsChecker（免登公开接口平台，如 CodeForces/力扣）或暂未注册时返回 true。
 //
@@ -68,6 +76,9 @@ func Get(name string) (Provider, bool) {
 func IsServerSyncEnabled(platform string) bool {
 	canonical, ok := CanonicalPlatform(platform)
 	if !ok {
+		return false
+	}
+	if _, disabled := DisabledServerSyncPlatforms[canonical]; disabled {
 		return false
 	}
 	if p, registered := registry[canonical]; registered {

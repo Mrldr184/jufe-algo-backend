@@ -286,7 +286,7 @@ func filterRunnableServerPlatforms(platforms []model.Platform) []model.Platform 
 	runnable := make([]model.Platform, 0, len(platforms))
 	for _, plat := range platforms {
 		if !spider.IsServerSyncEnabled(plat.Platform) {
-			log.Infof("Spider: skip %s for user %d during full refresh (server credentials not configured)", plat.Platform, plat.UserID)
+			log.Infof("Spider: skip %s for user %d during full refresh (server sync disabled: client-sync-only platform)", plat.Platform, plat.UserID)
 			continue
 		}
 		runnable = append(runnable, plat)

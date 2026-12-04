@@ -163,7 +163,7 @@ bash deploy/scripts/preflight.sh                        # 发布前环境体检
 - **登录后一刷新就掉线**：八成是没走 HTTPS 或者后端 `.env` 里 `SESSION_COOKIE_SECURE` 配反了，检查浏览器有没有收到并回传 `juxfe_sid`。
 - **突然登录不了或缓存报错**：跑 `bash deploy/scripts/status.sh` 看 Redis 是不是 `noeviction` 且内存快顶满 80% 了。
 - **爬虫任务一直排队不动**：看 `status.sh` 里的 asynq 队列数量，再翻 `journalctl -u juxfe-algo` 里的抓取报错。
-- **洛谷或 QOJ 抓不到**：检查 `/opt/wust-algo/conf/oj.env` 有没有填这两个平台的抓取账号（模板见 `deploy/oj.env.example`）。
+- **洛谷或 QOJ 抓不到**：属预期现象——两个平台的服务端抓取已下线，只能由学生用浏览器同步插件上传；不要往 `/opt/wust-algo/conf/oj.env` 填账号（发布脚本会拦截）。
 - **发版失败**：脚本会自动退回上一版；如果还不正常，看它打印出的备份目录核对文件，再跑 `systemctl restart juxfe-algo` 和 `nginx -t`。
 
 ## 8. 坦诚说明：目前还没彻底解决的 2 个运维风险
