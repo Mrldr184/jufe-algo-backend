@@ -209,6 +209,12 @@ func newHTTPServer(bc *conf.Bootstrap, sm *scs.SessionManager, rdb *redis.Client
 	// Go 1.25+ 标准库 CSRF 防护：安全方法（GET/HEAD/OPTIONS）一律放行，
 	// 浏览器跨站请求按 Sec-Fetch-Site / Origin 拒绝，非浏览器客户端（curl 等）无跨站语义照常放行。
 	csrfProt := nethttp.NewCrossOriginProtection()
+	// 阶段 2（v5 §6.10）：三条无 Cookie 的插件 POST 接口必须精确豁免 CSRF。
+	// pattern 必须是后端真实 /v1/... 路径（Nginx 已把 /api/ 重写成 /v1/，写 /api/ 永不命中）；
+	// status 是 GET 安全方法，自动放行。pattern 与 operation 白名单互不替代。
+	for _, pattern := range csrfBypassPatterns() {
+		csrfProt.AddInsecureBypassPattern(pattern)
+	}
 	opts := []khttp.ServerOption{
 		khttp.Filter(csrfProt.Handler, sm.LoadAndSave),
 		khttp.Middleware(
@@ -234,16 +240,38 @@ func newHTTPServer(bc *conf.Bootstrap, sm *scs.SessionManager, rdb *redis.Client
 	return khttp.NewServer(opts...)
 }
 
+// csrfBypassPatterns 返回 CSRF 精确豁免的 3 条插件 POST 接口（v5 §6.10 第 2 条）。
+// 必须使用后端真实 /v1/... 路径；新增/修改时同步改 TestCSRFBypassPatterns。
+func csrfBypassPatterns() []string {
+	return []string{
+		"POST /v1/user/plugin/luogu/token",
+		"POST /v1/core/spider/luogu-sync/start",
+		"POST /v1/core/spider/luogu-sync/page",
+	}
+}
+
+// authWhiteListOperations 返回全站鉴权白名单 operation 集合（恰好 7 项）：
+// 登录 / 注册 / 登出 3 个公开接口 + 插件 Token + B3 三个同步接口占位（ClientSyncStart/Status/Page）。
+// 占位项先入白名单而不挂路由是安全的：没有路由就匹配不到 operation，不会放行任何真实请求；
+// B3 接线时必须复用 auth 包的同一组常量，避免拼错导致 401。
+func authWhiteListOperations() map[string]struct{} {
+	return map[string]struct{}{
+		authutil.OperationLogin:            {},
+		authutil.OperationRegister:         {},
+		authutil.OperationLogout:           {},
+		authutil.OperationPluginToken:      {},
+		authutil.OperationClientSyncStart:  {},
+		authutil.OperationClientSyncStatus: {},
+		authutil.OperationClientSyncPage:   {},
+	}
+}
+
 // authWhiteListMatcher 返回全站鉴权白名单匹配器。
-// 白名单只放行 3 个 operation：登录、注册、登出（登出幂等清 Cookie，允许匿名调用）；
+// 白名单只放行 7 个 operation（3 公开登录 + 插件 Token + 3 个同步接口占位）；
 // 其余 /v1/user/*、/v1/core/*、/v1/agent/* 路由全部要求有效会话。
 // 注意：匹配依据是 http.SetOperation 写入的 operation 名，不是 URL 路径。
 func authWhiteListMatcher() selector.MatchFunc {
-	whiteList := map[string]struct{}{
-		authutil.OperationLogin:    {},
-		authutil.OperationRegister: {},
-		authutil.OperationLogout:   {},
-	}
+	whiteList := authWhiteListOperations()
 	return func(_ context.Context, operation string) bool {
 		_, ok := whiteList[operation]
 		return !ok

@@ -5,6 +5,17 @@
 - **次版本**（如 `v1.1.2 → v1.2.0`）：加一组完整新功能。
 - **主版本**（如 `v1.x.x → v2.0.0`）：大改架构或表结构，不向后兼容。
 
+## 未发布（阶段 2：插件授权接口与三重鉴权）
+
+阶段 2 洛谷/QOJ 浏览器同步插件的后端授权域（PR2-2）：新增 5 个手写 HTTP 接口与 `plugin_authorizations` 数据访问层，并把「登录白名单 + CSRF 精确豁免 + 被豁免接口不读 Cookie」三重鉴权落点写死。
+
+- 新增 `POST /v1/user/plugin/luogu/authorize-code`（Cookie 会话）：校验平台 / OJ UID / client_kind / client_version / 风险确认 / risk_version / scope / PKCE S256 challenge / state，生成 2 分钟一次性授权码（Redis 键只存 sha256）。
+- 新增 `POST /v1/user/plugin/luogu/token`（无 Cookie）：登录白名单 + CSRF 精确豁免；Lua 原子 GET+DEL 消费授权码，校验 state 与 PKCE verifier，签发 90 天 device_token（库里只存 `sha256:`+hex），内置进程内兜底限流。
+- 新增 `GET /v1/user/plugin/luogu/authorizations`（本人设备列表）、`GET /v1/user/admin/plugins/authorizations`（教练/管理员分页 + keyword + status + platform）、`POST /v1/user/plugin/luogu/revoke`（authorizationId 或 all，只撤本人）。
+- 撤销 = DB `revoked_at` + Redis `luogu:plugin:authorization:revoked:<id>`（TTL = max(剩余有效期, 30 分钟)）；`contracts.UserBridge` 新增 `ValidatePluginToken`（scope → 存在性 → 撤销 → 过期 → 风险版本，fail-closed，成功后更新 last_used_at），`app/core_data` 的 bridge holder 同步透传。
+- 三重鉴权：`app/common/utils/auth` 新增 4 个 operation 常量（Token + 同步 Start/Status/Page）；`cmd/server/app.go` 白名单恰好 7 项（3 公开登录 + 4 插件/同步），并对 3 条插件 POST 注册 CSRF 精确豁免（后端真实 `/v1/...` 路径）+ 单测守卫。
+- 单测：PKCE 正反例、授权码一次性、撤销/过期/风险版本状态矩阵、token 限流、Cookie 接口登录/角色门禁、白名单恰好 7 项、CSRF pattern 精确匹配（token 放行 / revoke 仍 403）。
+
 ## 未发布（AI 浏览器测试 P1 缺陷修复）
 
 - 修复后台「抓取数据审计」丢失平台名/用户名/状态/最近成功时间/本次抓取与跳过条数/审计口径的问题：`SpiderAudit` 的计数聚合改为先 Scan 到临时结构再合并回审计项，避免 GORM `Scan` 的 ScanInitialized 路径把已赋值的平台/状态/时间字段整体清零；聚合查询失败不再静默吞掉，改为返回明确错误。新增单测守护「计数合并不清空已赋值字段」。

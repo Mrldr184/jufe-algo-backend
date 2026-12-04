@@ -22,6 +22,7 @@ type Services struct {
 	Group   *service.GroupService
 	Role    *service.RoleService
 	Message *service.MessageService
+	Plugin  *service.PluginAuthorizationService
 }
 
 // boundServices 保存模块装配好的 HTTP 服务集合，供单体启动时调用 RegisterHTTP 使用。
@@ -49,6 +50,7 @@ func RegisterHTTP(s *http.Server) {
 	registerSystemHTTPServer(s, services.Auth)
 	registerTeamHTTPServer(s, services.Group)
 	registerMessageHTTPServer(s, services.Message)
+	registerPluginHTTPServer(s, services.Plugin)
 }
 
 // registerAuthExtraHTTPServer 注册 1B 新增的登录态路由（proto 未变，不重新生成代码）：
@@ -405,6 +407,99 @@ func registerMessageHTTPServer(s *http.Server, srv *service.MessageService) {
 		http.SetOperation(ctx, operationMessageBroadcast)
 		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
 			return srv.Broadcast(ctx, req.(*service.BroadcastMessageRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
+}
+
+// 阶段 2 插件授权路由的操作名（供 selector 鉴权中间件识别；Token 走白名单常量）。
+// 手写路由不经过 proto 生成，operation 名沿用现有 /api.<模块>.v1.<服务>/<方法> 风格。
+const (
+	operationPluginAuthorizeCode  = "/api.user.v1.LuoguPlugin/AuthorizeCode"
+	operationPluginAuthorizations = "/api.user.v1.LuoguPlugin/ListAuthorizations"
+	operationPluginRevoke         = "/api.user.v1.LuoguPlugin/Revoke"
+	operationPluginAdminList      = "/api.user.v1.LuoguPlugin/AdminListAuthorizations"
+)
+
+// registerPluginHTTPServer 注册阶段 2 洛谷/QOJ 浏览器插件授权接口：
+//   - POST /v1/user/plugin/luogu/authorize-code       生成一次性授权码（Cookie 会话）
+//   - POST /v1/user/plugin/luogu/token                授权码+PKCE 换 device_token（无 Cookie，登录白名单 + CSRF 豁免）
+//   - GET  /v1/user/plugin/luogu/authorizations       本人设备列表（Cookie 会话）
+//   - GET  /v1/user/admin/plugins/authorizations      管理员/教练后台列表（Cookie 会话）
+//   - POST /v1/user/plugin/luogu/revoke               撤销本人授权（Cookie 会话）
+//
+// 约定：每个 handler 必须先 http.SetOperation 再挂中间件（与既有手写路由一致）。
+func registerPluginHTTPServer(s *http.Server, srv *service.PluginAuthorizationService) {
+	r := s.Route("/")
+	r.POST("/v1/user/plugin/luogu/authorize-code", func(ctx http.Context) error {
+		var in service.AuthorizeCodeRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, operationPluginAuthorizeCode)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.AuthorizeCode(ctx, req.(*service.AuthorizeCodeRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
+	r.POST("/v1/user/plugin/luogu/token", func(ctx http.Context) error {
+		var in service.TokenRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		// 无 Cookie 接口：operation 进登录白名单，且路径进 CSRF 精确豁免（见 cmd/server/app.go）。
+		http.SetOperation(ctx, authutil.OperationPluginToken)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.Token(ctx, req.(*service.TokenRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
+	r.GET("/v1/user/plugin/luogu/authorizations", func(ctx http.Context) error {
+		http.SetOperation(ctx, operationPluginAuthorizations)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.ListAuthorizations(ctx)
+		})
+		out, err := h(ctx, nil)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
+	r.GET("/v1/user/admin/plugins/authorizations", func(ctx http.Context) error {
+		var in service.AdminListAuthorizationsRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, operationPluginAdminList)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.AdminListAuthorizations(ctx, req.(*service.AdminListAuthorizationsRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
+	r.POST("/v1/user/plugin/luogu/revoke", func(ctx http.Context) error {
+		var in service.RevokeRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, operationPluginRevoke)
+		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
+			return srv.Revoke(ctx, req.(*service.RevokeRequest))
 		})
 		out, err := h(ctx, &in)
 		if err != nil {

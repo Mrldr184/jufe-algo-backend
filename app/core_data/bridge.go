@@ -161,3 +161,12 @@ func (h *userBridgeHolder) GetUserBrief(ctx context.Context, userID int64) (*con
 	}
 	return bridge.GetUserBrief(ctx, userID)
 }
+
+// ValidatePluginToken 透传给 user 模块实现；B3 同步接口通过它校验插件 device_token。
+func (h *userBridgeHolder) ValidatePluginToken(ctx context.Context, token, scope string) (*contracts.PluginTokenInfo, error) {
+	bridge, err := h.get()
+	if err != nil {
+		return nil, err
+	}
+	return bridge.ValidatePluginToken(ctx, token, scope)
+}

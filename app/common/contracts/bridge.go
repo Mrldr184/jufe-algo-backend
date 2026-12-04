@@ -11,6 +11,8 @@ package contracts
 
 import (
 	"context"
+	"errors"
+	"time"
 
 	"cwxu-algo/api/core/v1/statistic"
 	"cwxu-algo/api/core/v1/submit_log"
@@ -37,11 +39,40 @@ type SpiderAccount struct {
 	Username string
 }
 
+// PluginTokenInfo 是插件 device_token 校验通过后的授权快照（供 core_data 同步接口使用）。
+// 只包含同步所需的只读字段，不含 token 明文。
+type PluginTokenInfo struct {
+	UserID          int64
+	AuthorizationID int64
+	Platform        string
+	OjUID           string
+	ClientKind      string
+	ClientVersion   string
+	ExpiresAt       time.Time
+}
+
+// 插件 device_token 校验错误（contracts 层纯 Go 错误，core_data 负责映射业务错误码）。
+var (
+	// ErrPluginTokenInvalid token 不存在或格式无效。
+	ErrPluginTokenInvalid = errors.New("plugin token invalid")
+	// ErrPluginTokenScope 请求的 scope 与授权 scope 不一致。
+	ErrPluginTokenScope = errors.New("plugin token scope mismatch")
+	// ErrPluginTokenRevoked 授权已被撤销（DB revoked_at 或 Redis 撤销标记）。
+	ErrPluginTokenRevoked = errors.New("plugin token revoked")
+	// ErrPluginTokenExpired 授权已过期（90 天）。
+	ErrPluginTokenExpired = errors.New("plugin token expired")
+	// ErrPluginTokenRiskReaccept 风险协议版本已更新，需要用户重新授权。
+	ErrPluginTokenRiskReaccept = errors.New("plugin token risk version mismatch")
+)
+
 // UserBridge 由 app/user 模块实现，供 core_data 与可选 agent 进程内直接调用（零网络/零 gRPC）。
 type UserBridge interface {
 	GetUserIdsByGroup(ctx context.Context, groupID int64) ([]int64, error)
 	GetUsersByIDs(ctx context.Context, userIDs []int64) (map[int64]UserBrief, error)
 	GetUserBrief(ctx context.Context, userID int64) (*UserBrief, error)
+	// ValidatePluginToken 校验插件 device_token（同步热路径 fail-closed）：
+	// 校验 scope、撤销、90 天有效期与风险协议版本，成功后更新 last_used_at。
+	ValidatePluginToken(ctx context.Context, token, scope string) (*PluginTokenInfo, error)
 }
 
 // CoreBridge 由 app/core_data 模块实现，供 user 与可选 agent 进程内直接调用。
