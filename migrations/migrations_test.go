@@ -246,10 +246,32 @@ func TestMigrationAnnotations(t *testing.T) {
 		if strings.TrimSpace(res.downSQL.String()) == "" {
 			t.Fatalf("%s: down section is empty", mf.name)
 		}
-		if idx := strings.Index(res.upSQL.String(), "DROP TABLE"); idx >= 0 {
-			t.Fatalf("%s: up section must not contain destructive DROP TABLE (found at offset %d)", mf.name, idx)
+		// 0007 按 spec §13.1 明确要求下线旧组模型（groups / group_invites），是唯一允许
+		// 在 Up 段出现 DROP TABLE 的迁移；其它迁移一律禁止破坏性 DROP TABLE。
+		allowedDrops, allowed := legacyGroupDropWhitelist[mf.name]
+		for _, table := range droppedTables(res.upSQL.String()) {
+			if !allowed || !slices.Contains(allowedDrops, table) {
+				t.Fatalf("%s: up section must not drop table %q (only 0007 legacy group tables may be dropped)", mf.name, table)
+			}
 		}
 	}
+}
+
+// legacyGroupDropWhitelist 记录唯一允许在 Up 段 DROP 的旧表（spec §13.1 旧组模型下线）。
+var legacyGroupDropWhitelist = map[string][]string{
+	"0007_org_classes_roster.sql": {"groups", "group_invites"},
+}
+
+// droppedTables 解析 Up 段里 DROP TABLE [IF EXISTS] <table> 语句的表名；
+// 纯文本解析，供迁移约束测试使用（不连接数据库）。
+func droppedTables(section string) []string {
+	re := regexp.MustCompile(`(?i)DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?([a-z_][a-z0-9_]*)`)
+	matches := re.FindAllStringSubmatch(section, -1)
+	tables := make([]string, 0, len(matches))
+	for _, match := range matches {
+		tables = append(tables, strings.ToLower(match[1]))
+	}
+	return tables
 }
 
 // TestDollarQuotedBlocksWrapped 验证所有包含分号的 DO 匿名块都被 StatementBegin/End 包裹，
@@ -649,5 +671,90 @@ func TestMigration0006Inventory(t *testing.T) {
 	}
 	if strings.Contains(up, "DROP TABLE") {
 		t.Fatal("0006 up section must not contain destructive DROP TABLE")
+	}
+}
+
+// TestMigration0007Inventory 验证 0007 建立班级/名单导入模型、放宽 role CHECK 到 0-3、
+// 增加学号双列与班级外键，并按 spec §13.1 下线旧组模型（groups/group_invites/users.group_id）。
+func TestMigration0007Inventory(t *testing.T) {
+	mf := loadMigrationByVersion(t, 7)
+	res := scanAnnotations(t, mf.name, mf.body)
+	up := res.upSQL.String()
+	down := res.downSQL.String()
+
+	for _, mustContain := range []string{
+		"CREATE TABLE IF NOT EXISTS classes (",
+		"CREATE TABLE IF NOT EXISTS roster_batches (",
+		"CREATE TABLE IF NOT EXISTS roster_entries (",
+		"type            VARCHAR(16)  NOT NULL CHECK (type IN ('admin','elective'))",
+		"kind         VARCHAR(16)  NOT NULL CHECK (kind IN ('admin','elective'))",
+		"claim_status VARCHAR(16)  NOT NULL DEFAULT 'pending' CHECK (claim_status IN ('pending','claimed','left','absent'))",
+		"ADD COLUMN IF NOT EXISTS student_id_7      VARCHAR(16)",
+		"ADD COLUMN IF NOT EXISTS student_id_10     VARCHAR(16)",
+		"ADD COLUMN IF NOT EXISTS class_id          BIGINT",
+		"ADD COLUMN IF NOT EXISTS elective_class_id BIGINT",
+		"ADD COLUMN IF NOT EXISTS status            VARCHAR(16) NOT NULL DEFAULT 'active'",
+		"ADD COLUMN IF NOT EXISTS is_test           BOOLEAN     NOT NULL DEFAULT FALSE",
+		"AND con.conkey[1] = (",
+		"ck_users_role_id CHECK (role_id IN (0,1,2,3)) NOT VALID",
+		"ALTER TABLE users VALIDATE CONSTRAINT ck_users_role_id;",
+		"ck_users_student_ids_pair",
+		"ck_users_student_id_7_format",
+		"ck_users_student_id_10_format",
+		"ck_users_student_ids_7to10",
+		"ck_users_student_ids_10to7",
+		"CHECK (student_id_7 IS NULL OR student_id_10 = '22' || substr(student_id_7,1,3) || '0' || substr(student_id_7,4,4)) NOT VALID",
+		"fk_users_class",
+		"fk_users_elective_class",
+		"ON DELETE SET NULL NOT VALID",
+		"uq_users_student_id_7",
+		"uq_users_student_id_10",
+		"idx_users_class_id ON users (class_id) WHERE deleted_at IS NULL",
+		"idx_users_elective_class_id ON users (elective_class_id) WHERE deleted_at IS NULL",
+		"ALTER TABLE users DROP COLUMN IF EXISTS group_id;",
+		"DROP TABLE IF EXISTS group_invites CASCADE;",
+		"DROP TABLE IF EXISTS groups CASCADE;",
+		"RAISE EXCEPTION '0007 migration verification failed",
+		"to_regclass('public.classes')",
+		"to_regclass('public.roster_batches')",
+		"to_regclass('public.roster_entries')",
+		"table_name = 'users' AND column_name = 'student_id_10'",
+		"conname = 'ck_users_role_id'",
+		"convalidated = TRUE",
+		"to_regclass('public.groups') IS NOT NULL",
+		"users.group_id still exists",
+	} {
+		if !strings.Contains(up, mustContain) {
+			t.Errorf("0007 up section missing %q", mustContain)
+		}
+	}
+
+	// 旧组模型下线是本迁移唯一允许的 DROP TABLE，且只能删这两张表。
+	if got := droppedTables(up); !slices.Equal(got, []string{"group_invites", "groups"}) {
+		t.Errorf("0007 dropped tables = %v, want [group_invites groups]", got)
+	}
+	if !slices.Contains(legacyGroupDropWhitelist[mf.name], "groups") {
+		t.Fatal("0007 旧组模型 DROP 未登记在 legacyGroupDropWhitelist")
+	}
+
+	// Down：恢复 role 0/1/2 约束前必须先把 role3 行降级，且重建旧组模型与 users.group_id。
+	for _, mustContain := range []string{
+		"UPDATE users SET role_id = 1 WHERE role_id = 3;",
+		"ADD CONSTRAINT users_role_id_check CHECK (role_id IN (0,1,2))",
+		"DROP INDEX IF EXISTS uq_users_student_id_7;",
+		"DROP COLUMN IF EXISTS is_test;",
+		"DROP COLUMN IF EXISTS student_id_7;",
+		"CREATE TABLE IF NOT EXISTS groups (",
+		"INSERT INTO groups (id, name, describe, avatar, owner_id, created_at, updated_at)",
+		"ON CONFLICT (id) DO NOTHING",
+		"ADD COLUMN IF NOT EXISTS group_id BIGINT NOT NULL DEFAULT 0 REFERENCES groups(id)",
+		"CREATE TABLE IF NOT EXISTS group_invites (",
+		"DROP TABLE IF EXISTS roster_entries CASCADE;",
+		"DROP TABLE IF EXISTS roster_batches CASCADE;",
+		"DROP TABLE IF EXISTS classes CASCADE;",
+	} {
+		if !strings.Contains(down, mustContain) {
+			t.Errorf("0007 down section missing %q", mustContain)
+		}
 	}
 }
