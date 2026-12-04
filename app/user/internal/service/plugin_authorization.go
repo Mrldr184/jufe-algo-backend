@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	authutil "cwxu-algo/app/common/utils/auth"
@@ -46,11 +47,17 @@ const (
 	pluginDeviceTokenTTL             = 90 * 24 * time.Hour
 	pluginRevokedMinTTL              = 30 * time.Minute
 	pluginAuthorizationCodeKeyPrefix = "luogu:plugin:authorize-code:"
-	pluginTokenRateLimitPerSec       = 20
-	pluginTokenRateLimitBurst        = 40
-	pluginAdminDefaultPageSize       = 20
-	pluginAdminMaxPageSize           = 100
-	pluginAuthorizationCodeSize      = 32
+	// B8：授权页 postMessage 可能丢失，按 state 领取授权码的兜底映射（TTL 与授权码一致）。
+	pluginAuthorizationCodeByStatePrefix = "luogu:plugin:authorize-code-by-state:"
+	pluginClaimStateRatePerSecond        = 2
+	pluginClaimIPRatePerSecond           = 10
+	pluginClaimRateWindow                = time.Second
+	pluginClaimRateMapLimit              = 4096
+	pluginTokenRateLimitPerSec           = 20
+	pluginTokenRateLimitBurst            = 40
+	pluginAdminDefaultPageSize           = 20
+	pluginAdminMaxPageSize               = 100
+	pluginAuthorizationCodeSize          = 32
 )
 
 var (
@@ -62,9 +69,20 @@ var (
 	pluginPKCEVerifierPattern = regexp.MustCompile("^[A-Za-z0-9._~-]{43,128}$")
 	// pluginPKCEChallengePattern S256 challenge 是 43 字符 base64url。
 	pluginPKCEChallengePattern = regexp.MustCompile("^[A-Za-z0-9_-]{43}$")
+	// pluginClaimStatePattern 是 claim-code 兜底接口接受的 state（脚本生成的 43 字符 base64url）。
+	pluginClaimStatePattern = regexp.MustCompile("^[A-Za-z0-9_-]{43}$")
 
 	// consumePluginAuthorizationCodeScript 原子 GET+DEL，保证授权码只能成功消费一次。
 	consumePluginAuthorizationCodeScript = redis.NewScript(`
+local value = redis.call("GET", KEYS[1])
+if value then
+  redis.call("DEL", KEYS[1])
+end
+return value
+`)
+
+	// claimPluginAuthorizationCodeByStateScript 原子领取按 state 存的授权码（GET+DEL，只能领一次）。
+	claimPluginAuthorizationCodeByStateScript = redis.NewScript(`
 local value = redis.call("GET", KEYS[1])
 if value then
   redis.call("DEL", KEYS[1])
@@ -95,12 +113,66 @@ type PluginAuthorizationService struct {
 	tokenLimiter *rate.Limiter
 	// sessionRevoker 在撤销授权后终止在途同步会话（可 nil，best-effort）。
 	sessionRevoker ClientSyncSessionRevoker
+	// claimLimiter 是 claim-code 兜底接口的进程内防爆破限流（state 2 r/s、IP 10 r/s）。
+	claimLimiter *claimCodeRateLimiter
+}
+
+// claimCodeWindow 是固定 1 秒窗口内的计数。
+type claimCodeWindow struct {
+	start time.Time
+	count int
+}
+
+// claimCodeRateLimiter 是 claim-code 的进程内固定窗口限流（按 state + IP 双维度）。
+// 只用于防爆破，不做精确配额；窗口表超过上限时整体重置，避免被随机 state 撑爆内存。
+type claimCodeRateLimiter struct {
+	mu      sync.Mutex
+	windows map[string]claimCodeWindow
+}
+
+func newClaimCodeRateLimiter() *claimCodeRateLimiter {
+	return &claimCodeRateLimiter{windows: make(map[string]claimCodeWindow)}
+}
+
+// allow 在固定窗口内对 key 计数并判断是否未超限。
+func (l *claimCodeRateLimiter) allow(key string, limit int, now time.Time) bool {
+	if l == nil {
+		return true
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.windows == nil {
+		l.windows = make(map[string]claimCodeWindow)
+	}
+	window := l.windows[key]
+	if now.Sub(window.start) >= pluginClaimRateWindow {
+		window = claimCodeWindow{start: now}
+	}
+	window.count++
+	if len(l.windows) > pluginClaimRateMapLimit {
+		l.windows = make(map[string]claimCodeWindow, 1)
+	}
+	l.windows[key] = window
+	return window.count <= limit
+}
+
+// allowClaim 同时检查 state（2 r/s）与客户端 IP（10 r/s）两个维度。
+func (l *claimCodeRateLimiter) allowClaim(state, clientIP string, now time.Time) bool {
+	return l.allow("state:"+state, pluginClaimStateRatePerSecond, now) &&
+		l.allow("ip:"+clientIP, pluginClaimIPRatePerSecond, now)
+}
+
+// ClaimAuthorizationCodeReply 是 claim-code 兜底接口的响应（只含授权码）。
+type ClaimAuthorizationCodeReply struct {
+	Code string `json:"code"`
 }
 
 // pluginAuthorizationCodeStore 抽象授权码存储，便于不依赖 Redis 的单测。
 type pluginAuthorizationCodeStore interface {
 	Put(ctx context.Context, key string, value []byte, ttl time.Duration) error
 	Consume(ctx context.Context, key string) ([]byte, error)
+	// ClaimByState 原子领取按 state 存的授权码（GET+DEL，只能领一次）。
+	ClaimByState(ctx context.Context, key string) ([]byte, error)
 }
 
 // redisPluginAuthorizationCodeStore 是 Redis 实现。
@@ -123,6 +195,17 @@ func (s redisPluginAuthorizationCodeStore) Consume(ctx context.Context, key stri
 	return []byte(value), nil
 }
 
+func (s redisPluginAuthorizationCodeStore) ClaimByState(ctx context.Context, key string) ([]byte, error) {
+	value, err := claimPluginAuthorizationCodeByStateScript.Run(ctx, s.rdb, []string{key}).Text()
+	if errors.Is(err, redis.Nil) || value == "" && err == nil {
+		return nil, errPluginAuthorizationCodeNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return []byte(value), nil
+}
+
 // NewPluginAuthorizationService 构造插件授权服务。
 func NewPluginAuthorizationService(d *userData.Data, sessionRevoker ClientSyncSessionRevoker) *PluginAuthorizationService {
 	return &PluginAuthorizationService{
@@ -132,6 +215,7 @@ func NewPluginAuthorizationService(d *userData.Data, sessionRevoker ClientSyncSe
 		codeStore:      redisPluginAuthorizationCodeStore{rdb: d.RDB},
 		tokenLimiter:   rate.NewLimiter(rate.Limit(pluginTokenRateLimitPerSec), pluginTokenRateLimitBurst),
 		sessionRevoker: sessionRevoker,
+		claimLimiter:   newClaimCodeRateLimiter(),
 	}
 }
 
@@ -290,6 +374,11 @@ func pluginAuthorizationCodeKey(code string) string {
 	return pluginAuthorizationCodeKeyPrefix + hex.EncodeToString(sum[:])
 }
 
+// pluginAuthorizationCodeByStateKey 返回 state → 授权码 的兜底映射键（B8）。
+func pluginAuthorizationCodeByStateKey(state string) string {
+	return pluginAuthorizationCodeByStatePrefix + state
+}
+
 // validatePluginPKCEChallenge 校验 S256 challenge：43 字符 base64url 且解码后 32 字节。
 func validatePluginPKCEChallenge(method, challenge string) error {
 	if method != "S256" || !pluginPKCEChallengePattern.MatchString(challenge) {
@@ -418,12 +507,43 @@ func (s *PluginAuthorizationService) AuthorizeCode(ctx context.Context, req *Aut
 		log.Errorf("plugin authorize: 保存授权码失败 userID=%d err=%v", sess.UserID, err)
 		return nil, pluginError(http.StatusServiceUnavailable, "AUTHORIZATION_CODE_STORE_FAILED", "授权服务暂时不可用")
 	}
+	// B8 兜底：额外写 state → code 映射，供脚本在 postMessage 丢失时按 state 领取（TTL 与授权码一致）。
+	// 写失败只降级兜底通道（postMessage 快通道仍可用），不影响本次授权码签发。
+	if err := s.codeStore.Put(ctx, pluginAuthorizationCodeByStateKey(req.State), []byte(code), pluginAuthorizationCodeTTL); err != nil {
+		log.Errorf("plugin authorize: 保存 state→code 映射失败 userID=%d err=%v", sess.UserID, err)
+	}
 	return &AuthorizeCodeReply{
 		Code:      code,
 		State:     req.State,
 		ExpiresAt: now.Add(pluginAuthorizationCodeTTL).Unix(),
 		Scope:     PluginScope,
 	}, nil
+}
+
+// ClaimAuthorizationCode 是 B8 的轮询兜底：按 state 领取 authorize-code 签发的授权码。
+// 无 Cookie / 无自定义 Header（脚本 GM_xmlhttpRequest anonymous:true 调用），
+// 靠登录白名单放行；一次性领取（Redis GET+DEL），领取到后仍按 2 分钟一次性规则去 /token 换 token。
+func (s *PluginAuthorizationService) ClaimAuthorizationCode(ctx context.Context, state, clientIP string) (*ClaimAuthorizationCodeReply, error) {
+	state = strings.TrimSpace(state)
+	if !pluginClaimStatePattern.MatchString(state) {
+		return nil, pluginError(http.StatusBadRequest, "INVALID_STATE", "state 非法")
+	}
+	if s.claimLimiter != nil && !s.claimLimiter.allowClaim(state, clientIP, s.now()) {
+		return nil, pluginError(http.StatusTooManyRequests, "CLAIM_RATE_LIMITED", "请求过于频繁，请稍后再试")
+	}
+	raw, err := s.codeStore.ClaimByState(ctx, pluginAuthorizationCodeByStateKey(state))
+	if err != nil {
+		if errors.Is(err, errPluginAuthorizationCodeNotFound) {
+			return nil, pluginError(http.StatusNotFound, "AUTHORIZATION_CODE_NOT_READY", "尚未生成授权码")
+		}
+		log.Errorf("plugin claim-code: 读取 state 映射失败 err=%v", err)
+		return nil, pluginError(http.StatusServiceUnavailable, "AUTHORIZATION_CODE_STORE_FAILED", "授权服务暂时不可用")
+	}
+	code := strings.TrimSpace(string(raw))
+	if code == "" {
+		return nil, pluginError(http.StatusNotFound, "AUTHORIZATION_CODE_NOT_READY", "尚未生成授权码")
+	}
+	return &ClaimAuthorizationCodeReply{Code: code}, nil
 }
 
 // consumeAuthorizationCode 原子消费授权码（GET+DEL），供 Token 与单测使用。
@@ -460,6 +580,10 @@ func (s *PluginAuthorizationService) Token(ctx context.Context, req *TokenReques
 	}
 	if req.State != grant.State {
 		return nil, pluginError(http.StatusUnauthorized, "AUTHORIZATION_STATE_MISMATCH", "授权状态校验失败")
+	}
+	// 授权码已被 /token 消费：顺手清掉 state 映射，避免 claim 兜底再返回一个已消费的码。
+	if s.rdb != nil {
+		_ = s.rdb.Del(ctx, pluginAuthorizationCodeByStateKey(req.State)).Err()
 	}
 	if grant.RiskVersion != PluginRiskVersion {
 		return nil, pluginError(http.StatusForbidden, "RISK_VERSION_MISMATCH", "风险协议已更新，请重新授权")

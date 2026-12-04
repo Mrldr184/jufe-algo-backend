@@ -19,30 +19,49 @@ import (
 
 // fakePluginCodeStore 是授权码存储的内存实现（无 Redis 依赖），用于“只能消费一次”单测。
 type fakePluginCodeStore struct {
-	mu   sync.Mutex
-	data map[string][]byte
+	mu      sync.Mutex
+	data    map[string][]byte
+	expires map[string]time.Time
 }
 
 func newFakePluginCodeStore() *fakePluginCodeStore {
-	return &fakePluginCodeStore{data: make(map[string][]byte)}
+	return &fakePluginCodeStore{data: make(map[string][]byte), expires: make(map[string]time.Time)}
 }
 
-func (f *fakePluginCodeStore) Put(_ context.Context, key string, value []byte, _ time.Duration) error {
+func (f *fakePluginCodeStore) Put(_ context.Context, key string, value []byte, ttl time.Duration) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.data[key] = append([]byte(nil), value...)
+	f.expires[key] = time.Now().Add(ttl)
 	return nil
+}
+
+// takeLocked 读取并删除 key；TTL 过期视为不存在（单测覆盖“过期 404”）。
+func (f *fakePluginCodeStore) takeLocked(key string) ([]byte, error) {
+	value, ok := f.data[key]
+	if !ok {
+		return nil, errPluginAuthorizationCodeNotFound
+	}
+	if expiry, hasExpiry := f.expires[key]; hasExpiry && !time.Now().Before(expiry) {
+		delete(f.data, key)
+		delete(f.expires, key)
+		return nil, errPluginAuthorizationCodeNotFound
+	}
+	delete(f.data, key)
+	delete(f.expires, key)
+	return value, nil
 }
 
 func (f *fakePluginCodeStore) Consume(_ context.Context, key string) ([]byte, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	value, ok := f.data[key]
-	if !ok {
-		return nil, errPluginAuthorizationCodeNotFound
-	}
-	delete(f.data, key)
-	return value, nil
+	return f.takeLocked(key)
+}
+
+func (f *fakePluginCodeStore) ClaimByState(_ context.Context, key string) ([]byte, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.takeLocked(key)
 }
 
 // testPluginService 构造一个只依赖假存储/假时钟的服务实例（不触 DB）。
@@ -51,6 +70,7 @@ func testPluginService() *PluginAuthorizationService {
 		now:          func() time.Time { return time.Unix(1_800_000_000, 0).UTC() },
 		codeStore:    newFakePluginCodeStore(),
 		tokenLimiter: rate.NewLimiter(rate.Inf, 1),
+		claimLimiter: newClaimCodeRateLimiter(),
 	}
 }
 
@@ -273,4 +293,80 @@ func TestRevokeClientSyncSessionsBestEffort(t *testing.T) {
 	// nil revoker / 空行不得 panic。
 	revokeClientSyncSessionsBestEffort(context.Background(), nil, rows)
 	revokeClientSyncSessionsBestEffort(context.Background(), revoker, nil)
+}
+
+// TestClaimAuthorizationCodeSuccessAndOneTime 验证 B8 兜底：按 state 领取授权码成功，且只能领一次。
+func TestClaimAuthorizationCodeSuccessAndOneTime(t *testing.T) {
+	s := testPluginService()
+	ctx := pluginStudentCtx()
+	req := validAuthorizeRequest(t)
+	req.State = strings.Repeat("s", 43) // claim-code 只接受 43 字符 base64url
+	reply, err := s.AuthorizeCode(ctx, req)
+	if err != nil {
+		t.Fatalf("AuthorizeCode: %v", err)
+	}
+	claimed, err := s.ClaimAuthorizationCode(ctx, req.State, "203.0.113.10")
+	if err != nil {
+		t.Fatalf("首次领取失败: %v", err)
+	}
+	if claimed.Code != reply.Code {
+		t.Fatalf("领取到的 code = %q, want %q", claimed.Code, reply.Code)
+	}
+	// 第二次领取：已被原子删除 → 404 尚未生成授权码。
+	_, err = s.ClaimAuthorizationCode(ctx, req.State, "203.0.113.10")
+	wantPluginError(t, err, 404, "AUTHORIZATION_CODE_NOT_READY")
+}
+
+// TestClaimAuthorizationCodeExpired 验证映射过期后领取返回 404。
+func TestClaimAuthorizationCodeExpired(t *testing.T) {
+	s := testPluginService()
+	ctx := pluginStudentCtx()
+	state := strings.Repeat("e", 43)
+	// 直接写入一个已过期映射（ttl 为负）。
+	if err := s.codeStore.Put(ctx, pluginAuthorizationCodeByStateKey(state), []byte("code"), -time.Second); err != nil {
+		t.Fatalf("写入过期映射失败: %v", err)
+	}
+	_, err := s.ClaimAuthorizationCode(ctx, state, "203.0.113.11")
+	wantPluginError(t, err, 404, "AUTHORIZATION_CODE_NOT_READY")
+}
+
+// TestClaimAuthorizationCodeInvalidState 验证 state 非法返回 400。
+func TestClaimAuthorizationCodeInvalidState(t *testing.T) {
+	s := testPluginService()
+	for _, state := range []string{"", "short", strings.Repeat("s", 42), strings.Repeat("+", 43)} {
+		_, err := s.ClaimAuthorizationCode(context.Background(), state, "203.0.113.12")
+		wantPluginError(t, err, 400, "INVALID_STATE")
+	}
+}
+
+// TestClaimAuthorizationCodeRateLimit 验证按 state 的进程内防爆破限流（2 r/s）。
+func TestClaimAuthorizationCodeRateLimit(t *testing.T) {
+	s := testPluginService()
+	state := strings.Repeat("r", 43)
+	// 未生成映射：前两次 404，第三次被 state 限流挡下 429。
+	for i := 0; i < 2; i++ {
+		_, err := s.ClaimAuthorizationCode(context.Background(), state, "203.0.113.13")
+		wantPluginError(t, err, 404, "AUTHORIZATION_CODE_NOT_READY")
+	}
+	_, err := s.ClaimAuthorizationCode(context.Background(), state, "203.0.113.13")
+	wantPluginError(t, err, 429, "CLAIM_RATE_LIMITED")
+}
+
+// TestClaimCodeRateLimiterWindows 验证固定窗口计数与 IP 维度。
+func TestClaimCodeRateLimiterWindows(t *testing.T) {
+	l := newClaimCodeRateLimiter()
+	now := time.Unix(1_800_000_000, 0)
+	if !l.allow("state:a", 2, now) || !l.allow("state:a", 2, now) {
+		t.Fatal("前两次应放行")
+	}
+	if l.allow("state:a", 2, now) {
+		t.Fatal("第三次应被限流")
+	}
+	if !l.allow("state:a", 2, now.Add(pluginClaimRateWindow)) {
+		t.Fatal("下一窗口应重新放行")
+	}
+	// IP 维度：同 state 不同 IP 独立计数。
+	if !l.allowClaim(strings.Repeat("i", 43), "ip-1", now) {
+		t.Fatal("IP 首次应放行")
+	}
 }

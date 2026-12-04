@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"net"
+	"strings"
 	"sync/atomic"
 
 	"cwxu-algo/api/user/v1/auth"
@@ -507,4 +509,36 @@ func registerPluginHTTPServer(s *http.Server, srv *service.PluginAuthorizationSe
 		}
 		return ctx.Result(200, out)
 	})
+	// B8 兜底：脚本按 state 轮询领取授权码（无 Cookie / 无自定义 Header；GET 安全方法无需 CSRF 豁免）。
+	// 一次性领取（Redis GET+DEL）；未生成/已领取/已过期 404，state 非法 400，超频 429。
+	r.GET("/v1/user/plugin/luogu/claim-code", func(ctx http.Context) error {
+		http.SetOperation(ctx, authutil.OperationPluginClaimCode)
+		h := ctx.Middleware(func(c context.Context, _ interface{}) (interface{}, error) {
+			state := ctx.Query().Get("state")
+			return srv.ClaimAuthorizationCode(c, state, claimCodeClientIP(ctx))
+		})
+		out, err := h(ctx, nil)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
+}
+
+// claimCodeClientIP 取真实客户端 IP 用于 claim-code 进程内限流。
+// Nginx 已注入 X-Real-IP / X-Forwarded-For；直连时回退 RemoteAddr。仅用于限流，不参与鉴权。
+func claimCodeClientIP(ctx http.Context) string {
+	req := ctx.Request()
+	if ip := strings.TrimSpace(req.Header.Get("X-Real-IP")); ip != "" {
+		return ip
+	}
+	if forwarded := req.Header.Get("X-Forwarded-For"); forwarded != "" {
+		if first := strings.TrimSpace(strings.Split(forwarded, ",")[0]); first != "" {
+			return first
+		}
+	}
+	if host, _, err := net.SplitHostPort(req.RemoteAddr); err == nil {
+		return host
+	}
+	return req.RemoteAddr
 }

@@ -30,6 +30,8 @@ const (
 
 	// OperationPluginToken 插件 device_token 换取（无 Cookie；登录白名单 + CSRF 精确豁免）。
 	OperationPluginToken = "/api.user.v1.LuoguPlugin/Token"
+	// OperationPluginClaimCode 按 state 领取授权码的兜底接口（无 Cookie；GET 安全方法，无需 CSRF bypass）。
+	OperationPluginClaimCode = "/api.user.v1.LuoguPlugin/ClaimCode"
 	// OperationClientSyncStart 插件同步会话开始（无 Cookie，B3 接线；先占位进白名单）。
 	OperationClientSyncStart = "/api.core.v1.Spider/ClientSyncStart"
 	// OperationClientSyncStatus 插件同步状态查询（无 Cookie，B3 接线；先占位进白名单）。

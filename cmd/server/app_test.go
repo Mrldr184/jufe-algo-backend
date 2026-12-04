@@ -11,18 +11,19 @@ import (
 	authutil "cwxu-algo/app/common/utils/auth"
 )
 
-// TestAuthWhiteListOperations 验证全站鉴权白名单恰好 7 项：
-// 3 个公开登录接口 + 插件 Token + B3 三个同步接口占位（不允许多放也不允许少放）。
+// TestAuthWhiteListOperations 验证全站鉴权白名单恰好 8 项：
+// 3 个公开登录接口 + 插件 Token + claim-code 兜底 + B3 三个同步接口（不允许多放也不允许少放）。
 func TestAuthWhiteListOperations(t *testing.T) {
 	ops := authWhiteListOperations()
-	if len(ops) != 7 {
-		t.Fatalf("白名单条目数 = %d, want 7（3 公开登录 + Token + B3 三个占位）", len(ops))
+	if len(ops) != 8 {
+		t.Fatalf("白名单条目数 = %d, want 8（3 公开登录 + Token + claim-code + B3 三个同步接口）", len(ops))
 	}
 	want := []string{
 		authutil.OperationLogin,
 		authutil.OperationRegister,
 		authutil.OperationLogout,
 		authutil.OperationPluginToken,
+		authutil.OperationPluginClaimCode,
 		authutil.OperationClientSyncStart,
 		authutil.OperationClientSyncStatus,
 		authutil.OperationClientSyncPage,

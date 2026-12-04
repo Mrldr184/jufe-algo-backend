@@ -250,8 +250,8 @@ func csrfBypassPatterns() []string {
 	}
 }
 
-// authWhiteListOperations 返回全站鉴权白名单 operation 集合（恰好 7 项）：
-// 登录 / 注册 / 登出 3 个公开接口 + 插件 Token + B3 三个同步接口占位（ClientSyncStart/Status/Page）。
+// authWhiteListOperations 返回全站鉴权白名单 operation 集合（恰好 8 项）：
+// 登录 / 注册 / 登出 3 个公开接口 + 插件 Token + claim-code 兜底 + B3 三个同步接口（ClientSyncStart/Status/Page）。
 // 占位项先入白名单而不挂路由是安全的：没有路由就匹配不到 operation，不会放行任何真实请求；
 // B3 接线时必须复用 auth 包的同一组常量，避免拼错导致 401。
 func authWhiteListOperations() map[string]struct{} {
@@ -260,6 +260,7 @@ func authWhiteListOperations() map[string]struct{} {
 		authutil.OperationRegister:         {},
 		authutil.OperationLogout:           {},
 		authutil.OperationPluginToken:      {},
+		authutil.OperationPluginClaimCode:  {},
 		authutil.OperationClientSyncStart:  {},
 		authutil.OperationClientSyncStatus: {},
 		authutil.OperationClientSyncPage:   {},
@@ -267,7 +268,7 @@ func authWhiteListOperations() map[string]struct{} {
 }
 
 // authWhiteListMatcher 返回全站鉴权白名单匹配器。
-// 白名单只放行 7 个 operation（3 公开登录 + 插件 Token + 3 个同步接口占位）；
+// 白名单只放行 8 个 operation（3 公开登录 + 插件 Token + claim-code + 3 个同步接口）；
 // 其余 /v1/user/*、/v1/core/*、/v1/agent/* 路由全部要求有效会话。
 // 注意：匹配依据是 http.SetOperation 写入的 operation 名，不是 URL 路径。
 func authWhiteListMatcher() selector.MatchFunc {

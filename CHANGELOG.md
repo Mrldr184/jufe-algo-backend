@@ -5,6 +5,15 @@
 - **次版本**（如 `v1.1.2 → v1.2.0`）：加一组完整新功能。
 - **主版本**（如 `v1.x.x → v2.0.0`）：大改架构或表结构，不向后兼容。
 
+## 未发布（阶段 2：claim-code 授权码轮询兜底）
+
+真实浏览器验收发现授权页 postMessage 可能回传不到脚本（0.1.2/0.1.3 均复现），新增按 state 领取授权码的兜底通道：
+
+- 新增无 Cookie 接口 `GET /v1/user/plugin/luogu/claim-code?state=<43 字符 base64url>`：读取 authorize-code 签发时额外写入的 Redis `luogu:plugin:authorize-code-by-state:<state>` → code 映射（TTL 与授权码一致 2 分钟），用 Lua GET+DEL 原子领取，只能领一次；领取到后仍按原逻辑去 /token 一次性消费。
+- 响应：200 `{"code":"<授权码>"}`；未生成/已领取/已过期 404 `{"code":404,"message":"尚未生成授权码"}`；state 非法 400；进程内防爆破限流（state 2 r/s + 客户端 IP 10 r/s）超限 429。
+- 鉴权：加入登录白名单（恰好 8 项）；GET 是安全方法，无需 CSRF bypass。不改变 authorize-code / token 原逻辑，纯 Redis、不新增表。
+- 单测：领取成功 + 重复领取 404、过期 404、state 非法 400、限流 429/窗口计数、白名单恰好 8 项。
+
 ## 未发布（阶段 2：插件同步生命周期 4 条 P1 修复）
 
 按部署前独立复核（P1-1~P1-4）修复同步生命周期边界：

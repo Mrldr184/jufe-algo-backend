@@ -5,7 +5,7 @@
 # 已全部补入 paths；所有受保护接口统一 security: cookieAuth（juxfe_sid）。
 # 阶段 2（B2/B3）：插件授权 5 个手写路由见 /v1/user/plugin/luogu/* 与 /v1/user/admin/plugins/authorizations；
 # 插件同步 3 个无 Cookie 路由见 /v1/core/spider/luogu-sync/{start,status,page}（Header token/session）；
-# 白名单恰好 7 项（auth/login、auth/register、auth/logout、plugin token、3 个同步接口占位），
+# 白名单恰好 8 项（auth/login、auth/register、auth/logout、plugin token、plugin claim-code、3 个同步接口），
 # token 接口无 Cookie（security: []）且在后端做 CSRF 精确豁免，见 cmd/server/app.go。
 # 重新执行 make api 后，生成器会覆盖本文件，需按本段说明重新合并手写路由补充。
 openapi: 3.0.3
@@ -2326,6 +2326,36 @@ paths:
           description: SESSION_EXPIRED / SYNC_BINDING_CHANGED
         '409':
           description: SYNC_IN_PROGRESS / SYNC_RESTART_EXCEEDED / LUOGU_RECORDS_CHANGED
+  /v1/user/plugin/luogu/claim-code:
+    get:
+      tags:
+      - Plugin
+      summary: 脚本按 state 轮询领取授权码（无 Cookie；B8 postMessage 兜底）
+      operationId: Plugin_ClaimAuthorizationCode
+      parameters:
+      - name: state
+        in: query
+        required: true
+        schema:
+          type: string
+        description: 43 字符 base64url（与 authorize-code 请求里的 state 一致）
+      security: []
+      responses:
+        '200':
+          description: 领取成功（只能领一次；code 仍需在 2 分钟内去 /token 换取 device_token）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+        '400':
+          description: state 非法
+        '404':
+          description: 尚未生成授权码（未签发/已领取/已过期）
+        '429':
+          description: 进程内防爆破限流（state 2 r/s + IP 10 r/s）
 components:
   securitySchemes:
     cookieAuth:
