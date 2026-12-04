@@ -502,7 +502,11 @@ func (s *ClassService) getClass(ctx context.Context, classID int64) (*model.Clas
 }
 
 // recordClassOperation 写后台班级操作日志（不写密码/敏感信息）。
+// profileDal 为 nil（单测/降级装配）时跳过：typed nil 传给接口会变成非 nil 接口并 panic。
 func (s *ClassService) recordClassOperation(ctx context.Context, action string, classID int64, detail map[string]any) {
+	if s.profileDal == nil {
+		return
+	}
 	recordUserOperation(ctx, s.profileDal, action, "class", classID, detail)
 }
 
