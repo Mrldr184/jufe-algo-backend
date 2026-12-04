@@ -111,8 +111,9 @@ type RosterCommitRequest struct {
 
 // RosterBatchesRequest GET /v1/user/admin/roster/batches 查询参数。
 type RosterBatchesRequest struct {
-	Page     int64 `form:"page"`
-	PageSize int64 `form:"pageSize"`
+	Page     int64  `form:"page"`
+	PageSize int64  `form:"pageSize"`
+	Status   string `form:"status"`
 }
 
 // PreviewBytes 解析名单文件并落预览批次（不更新任何用户）；管理员确认后调用 Commit。
@@ -369,8 +370,12 @@ func (s *RosterService) Commit(ctx context.Context, batchID int64, markLeft bool
 	}, nil
 }
 
-// Batches 导入记录分页。
-func (s *RosterService) Batches(ctx context.Context, page, pageSize int64) (*RosterBatchesReply, error) {
+// Batches 导入记录分页；status 可选按 previewed/committed/failed 过滤（后台「失败导入批次数」用）。
+func (s *RosterService) Batches(ctx context.Context, page, pageSize int64, status string) (*RosterBatchesReply, error) {
+	status, err := normalizeRosterBatchStatus(status)
+	if err != nil {
+		return nil, err
+	}
 	if page < 1 {
 		page = 1
 	}
@@ -381,6 +386,9 @@ func (s *RosterService) Batches(ctx context.Context, page, pageSize int64) (*Ros
 		pageSize = rosterMaxPageSize
 	}
 	query := s.db.WithContext(ctx).Model(&model.RosterBatch{})
+	if status != "" {
+		query = query.Where("status = ?", status)
+	}
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
 		log.Errorf("roster batches: 统计失败: %v", err)
@@ -420,6 +428,19 @@ func (s *RosterService) Batches(ctx context.Context, page, pageSize int64) (*Ros
 		PageSize: pageSize,
 		List:     list,
 	}, nil
+}
+
+// normalizeRosterBatchStatus 归一化导入批次状态过滤：空=不过滤；其余只认三种合法状态。
+func normalizeRosterBatchStatus(raw string) (string, error) {
+	status := strings.ToLower(strings.TrimSpace(raw))
+	switch status {
+	case "":
+		return "", nil
+	case model.RosterBatchStatusPreviewed, model.RosterBatchStatusCommitted, model.RosterBatchStatusFailed:
+		return status, nil
+	default:
+		return "", kerrors.BadRequest("参数错误", "status 只能是 previewed/committed/failed")
+	}
 }
 
 // Template 返回名单模板（CSV，带 BOM，Excel 打开不乱码）。

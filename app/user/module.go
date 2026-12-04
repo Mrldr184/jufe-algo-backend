@@ -30,6 +30,7 @@ type Module struct {
 	messageService *service.MessageService
 	pluginService  *service.PluginAuthorizationService
 	teamService    *service.TeamService
+	classService   *service.ClassService
 	bridge         *userBridge
 }
 
@@ -67,6 +68,7 @@ func NewModule(db *gorm.DB, rdb *redis.Client, sm *scs.SessionManager, coreBridg
 		messageService: service.NewMessageService(messageDal, profileDal),
 		pluginService:  service.NewPluginAuthorizationService(dataSet, pluginSessionRevoker(coreBridge)),
 		teamService:    service.NewTeamService(dataSet, coreBridge),
+		classService:   service.NewClassService(dataSet, profileDal),
 		bridge:         newUserBridge(db, pluginAuthDal),
 	}, nil
 }
@@ -82,6 +84,7 @@ func (m *Module) RegisterHTTP(s *khttp.Server) {
 		Message: m.messageService,
 		Plugin:  m.pluginService,
 		Team:    m.teamService,
+		Class:   m.classService,
 	})
 	server.RegisterHTTP(s)
 }

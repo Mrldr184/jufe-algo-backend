@@ -6,6 +6,45 @@
 - **主版本**（如 `v1.x.x → v2.0.0`）：大改架构或表结构，不向后兼容。
 
 
+## 未发布（二期 B6：后台管理）
+
+二期「教学组织与任务系统」第六个 PR：按 spec §4.3 / §6.4 / §7 / §11.2 / §13.2 收口后台 7 页所需接口、
+教师账号治理、后台待办与上线清库脚本。
+
+- 班级管理（user 模块，新 service `app/user/internal/service/class.go`）：
+  - `GET /v1/user/classes`：登录态 staff（教师/助教/管理员）可读，`term`/`type` 过滤；`term` 缺省取
+    `system_configs(org.current_term)`（缺失回退最近已提交名单批次），只返回 `status=active`；
+    `members`=当前引用该班的未删除用户数（含离校/毕业，用于删除保护）。学生 403。
+  - 管理员写接口：`POST /v1/user/admin/classes/{create,update,delete,merge}`——create 建班（同名已归档班级
+    恢复为 active）；update 改名/学院/专业/年级/班主任（class_id 不变、用户自动跟随，类型/学期不可改）；
+    delete 软删（archived），**有成员引用 409**；merge 迁移成员外键后归档源班（仅同类型、目标必须 active）。
+  - `POST /v1/user/admin/org/term`：管理员设置当前学期（写 `system_configs org.current_term`，格式 `2026-1`）。
+  - 班级操作写 operation_logs（admin.class.create/update/delete/merge/restore、admin.org.set_term）；
+    权限一律走 auth.Session 能力方法（IsStaff / CanManageUsers）。
+- 团队：新增 `GET /v1/user/team/of-user?userId=`（登录态）：返回用户当前团队只读映射
+  （仅 `teamId/teamName`，未加入 `team=null`，用户不存在 404），不返回成员/学号/邮箱，供他人主页展示。
+- 教师账号：确认/回归 `GET /v1/user/admin/user/list` 的 `roleId`（3=教师）/classId/status/keyword 过滤、
+  禁用（update-org status=disabled，token_version+1 强制重登）与重置密码（一次性临时密码仅本次返回）；
+  列表响应不含密码字段。
+- 后台待办：不新增跨模块聚合接口；`GET /v1/user/admin/roster/batches` 新增 `status=previewed|committed|failed`
+  过滤（后台「失败导入批次数」= `status=failed&pageSize=1` 的 total），与文化 badge 组合使用。
+- 清库脚本 `deploy/scripts/wipe-user-data.sh`（spec §13.2 / §15.2 / R24）：
+  - `--dry-run` 只打印待清空表/行数与 Redis 键数；真正执行需手工输入 **CONFIRM**，并提示先跑 backup-db.sh；
+  - 表清单覆盖用户体系 + 二期新表（classes/roster_*/teams/team_*/tasks/task_*/culture_*），按 `pg_tables`
+    实际存在性裁剪（兼容 goose=6 旧结构）；单条 TRUNCATE 不 RESTART IDENTITY（用户 ID 序列保留）；
+    保留 `bulletins/contests/system_configs/goose_db_version`；
+  - Redis 只 SCAN+DEL 会话/统计缓存前缀（`scs:session:*`、`statistic:*`、`core:submit_log:user:*`、
+    `core:contest_log:user:*`、`user:*:lastSubmitTime`），**禁止 FLUSHDB**，asynq 队列不动；
+  - 连接方式与 lib.sh/.env/backup-db.sh/status.sh 一致（优先 docker exec 容器，否则宿主机 psql/redis-cli；
+    0600 临时 .pgpass / `--no-auth-warning`，密码不写日志）；通过 `bash -n` 与 shellcheck。
+- 修复 `app/common/data.UpdateCacheDal` 在 rdb 为 nil（单测/降级装配）时的空指针：与 GetCacheDalWithTTL
+  的降级口径一致，DB 更新已提交时跳过缓存删除。
+- 文档：openapi.yaml 补 7 个 path/schema 与 roster status 参数；AGENTS.md 补 B6 小节；CHANGELOG 本节。
+- 单测：班级类型/学期/名称校验、成员外键列、staff 读/管理员写权限矩阵、roster 状态归一化、of-user 隐私；
+  真实 PG 集成测试覆盖班级 CRUD/改名跟随/有学生禁删/合并迁移/归档恢复、of-user 隐私与 404、
+  教师账号 role 过滤/禁用/重置密码、roster failed 过滤；wipe 脚本在真实 PG/Redis 容器上验证
+  dry-run、CONFIRM 执行、保留表与 asynq 键不受影响、旧结构（缺二期表）可运行。
+
 ## 未发布（二期 B5：统计与排行榜）
 
 二期「教学组织与任务系统」第五个 PR：按 spec §10 重写排行榜（用户/班级/团队五维 + 班级内/团队内），

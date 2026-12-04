@@ -202,6 +202,46 @@ go build -o /tmp/juxfe-algo ./cmd/server
   班内榜 rank、内存分页、空班/404、class-detail 零填充 365 天、class-teams 队长班匹配；
   集成测试（-tags=integration）用真实 PG 覆盖教师/测试号排除、合计/人均/本周、每日 AC/活跃序列与团队榜。
 
+### 二期 B6 后台管理（已实现）
+
+- 班级（spec §4.3 / R13、R14）：
+  - `GET /v1/user/classes`：登录态 **staff（教师/助教/管理员）** 可读，供任务 targets 下拉与后台班级页；
+    `term`/`type` 过滤，`term` 缺省取 `system_configs(org.current_term)`（缺失回退最近已提交名单批次学期），
+    只返回 `status=active`；`members` = 当前引用该班的未删除用户数（含离校/毕业，用于「有学生禁删」保护）。
+    学生调用 403（R4 的班级统计走 ranking/class-detail，不走本接口）。
+  - 管理员写接口：`POST /v1/user/admin/classes/{create,update,delete,merge}`
+    —— create 支持字段建班；同名已归档班级会被**恢复为 active**（避免唯一约束把重建路径堵死）；
+    update 改名/学院/专业/年级/班主任（class_id 不变、用户自动跟随；类型/学期不可改）；
+    delete 只能软删（status=archived），**有成员引用时 409**，需先转班或合并；
+    merge 把源班成员外键迁到目标班后归档源班，仅同类型、目标必须 active，重复合并 409。
+  - `POST /v1/user/admin/org/term`：管理员设置当前学期（写 `system_configs org.current_term`，格式 `2026-1`）。
+  - 权限走 `auth.Session` 能力方法（列表 `IsStaff`、写 `CanManageUsers`），班级操作写 `operation_logs`
+    （`admin.class.create/update/delete/merge/restore`、`admin.org.set_term`）。
+- 团队：`GET /v1/user/team/of-user?userId=`（登录态）返回用户当前团队只读映射
+  （仅 `teamId/teamName`，未加入 `team=null`，用户不存在 404）；**不返回成员/学号/邮箱**，供他人主页展示。
+- 教师账号：B1 的 `GET /v1/user/admin/user/list` 已支持 `roleId`（如 3=教师）/`classId`/`status`/`keyword`
+  过滤且响应不含密码；禁用走 `update-org(status=disabled)`（token_version+1 强制重登）、
+  重置密码走 `admin/user/reset-password`（一次性临时密码，仅本次返回）；B6 补齐回归测试。
+- 后台待办：不新增跨模块聚合接口；前端用「`GET /v1/core/culture/badge` 待审数 + 失败导入批次数」组合：
+  `GET /v1/user/admin/roster/batches?status=failed&pageSize=1` 现在支持 `status=previewed|committed|failed` 过滤。
+- 清库脚本 `deploy/scripts/wipe-user-data.sh`（spec §13.2 / §15.2 / R24、R25）：
+  - `bash deploy/scripts/wipe-user-data.sh --dry-run` 只打印将清空的表/行数与 Redis 键数；
+    真正执行需**手工输入 CONFIRM**，并提示先跑 `backup-db.sh`（不代跑备份）。
+  - 表清单覆盖用户体系 + 二期新表（classes/roster_*/teams/team_*/tasks/task_*/culture_*），
+    按 `pg_tables` 实际存在性裁剪，**兼容旧库结构（goose=6，尚无二期表）**；单条 `TRUNCATE` 不
+    `RESTART IDENTITY`（用户 ID 序列保留，公告作者不撞号）；保留 `bulletins/contests/system_configs/goose_db_version`。
+  - Redis 只对会话/统计缓存前缀（`scs:session:*`、`statistic:*`、`core:submit_log:user:*`、
+    `core:contest_log:user:*`、`user:*:lastSubmitTime`）做有限 SCAN + DEL，**禁止 FLUSHDB**（asynq 队列不动）。
+  - DB/Redis 连接方式与 `lib.sh/deploy/.env/backup-db.sh/status.sh` 一致：优先 `docker exec`
+    现有 `wust-algo-postgres`/`wust-algo-redis` 容器，否则回退宿主机 psql/redis-cli；密码走 0600 临时 .pgpass
+    或 `redis-cli --no-auth-warning`，不写日志；脚本过 shellcheck。
+  - `UPLOAD_DIR` 文化图片文件不在脚本范围（DB 清空后为孤儿文件，按需人工清理）。
+- 单测：班级类型/学期/名称校验、成员外键列、staff 读/管理员写权限矩阵、roster 状态归一化、
+  team/of-user 隐私字段；真实 PG 集成测试覆盖班级 CRUD/改名跟随/有学生禁删/合并迁移/归档恢复、
+  of-user 隐私与 404、教师账号 role 过滤/禁用/重置密码、roster failed 过滤；
+  `wipe-user-data.sh` 通过 `bash -n` + shellcheck，并在真实 PG/Redis 容器上验证 dry-run、CONFIRM 执行、
+  保留表与 asynq 键不受影响、旧结构（缺二期表）可运行。
+
 ## 六、配置和密钥都在哪
 
 | 东西 | 在哪 | 注意事项 |

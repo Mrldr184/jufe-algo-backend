@@ -2154,7 +2154,7 @@ paths:
     get:
       tags:
       - Roster
-      summary: 导入记录分页
+      summary: 导入记录分页（可按状态过滤，后台「失败导入批次数」用 status=failed）
       operationId: Roster_Batches
       security:
       - cookieAuth: []
@@ -2169,9 +2169,20 @@ paths:
         schema:
           type: integer
           format: int64
+      - name: status
+        in: query
+        description: 可选；previewed/committed/failed，缺省返回全部
+        schema:
+          type: string
+          enum:
+          - previewed
+          - committed
+          - failed
       responses:
         '200':
           description: OK
+        '400':
+          description: status 非法
   /v1/user/admin/roster/template:
     get:
       tags:
@@ -2313,6 +2324,238 @@ paths:
           description: OK（返回 tempPassword，仅本次可见）
         '403':
           description: 非管理员 / 重置其他管理员密码
+  # ---------------------------------------------------------------- 二期 B6 班级管理（手写路由）
+  # 契约要点：GET /v1/user/classes 供 staff（教师/助教/管理员）读 active 班级（term 缺省当前学期）；
+  # 写接口仅管理员；班级只能软删（status=archived），有成员引用时删除 409；合并仅允许同类型。
+  /v1/user/classes:
+    get:
+      tags:
+      - Class
+      summary: 班级列表（staff 可读；term/type 过滤，缺省当前学期，只返回 active）
+      description: term 缺省取 system_configs(org.current_term)，缺失时回退最近已提交名单批次学期；members=当前引用该班的未删除用户数（含离校/毕业，用于删除保护）。
+      operationId: Class_List
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: term
+        in: query
+        description: 学期（如 2026-1），缺省当前学期
+        schema:
+          type: string
+      - name: type
+        in: query
+        description: admin=行政班 / elective=选班班，缺省全部
+        schema:
+          type: string
+          enum:
+          - admin
+          - elective
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JuxfeClassListReply'
+        '400':
+          description: term/type 参数非法
+        '403':
+          description: 非教师/助教/管理员
+  /v1/user/admin/classes/create:
+    post:
+      tags:
+      - AdminClass
+      summary: 新建班级（仅管理员；同名已归档班级会被恢复为 active）
+      operationId: AdminClass_Create
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - type
+              - term
+              - name
+              properties:
+                type:
+                  type: string
+                  enum:
+                  - admin
+                  - elective
+                term:
+                  type: string
+                  description: 学期（如 2026-1）
+                name:
+                  type: string
+                college:
+                  type: string
+                major:
+                  type: string
+                grade:
+                  type: string
+                headTeacherId:
+                  type: integer
+                  format: int64
+      responses:
+        '200':
+          description: OK（classId）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JuxfeAdminClassActionReply'
+        '400':
+          description: 参数非法
+        '403':
+          description: 非管理员
+        '409':
+          description: 同名班级已存在
+  /v1/user/admin/classes/update:
+    post:
+      tags:
+      - AdminClass
+      summary: 更新班级字段/改名（仅管理员；class_id 不变，用户自动跟随）
+      description: 类型与学期不可修改（需要时新建后用 merge 迁移成员）；指针字段缺省表示不改，显式传空串表示清空学院/专业/年级。
+      operationId: AdminClass_Update
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - classId
+              properties:
+                classId:
+                  type: integer
+                  format: int64
+                name:
+                  type: string
+                college:
+                  type: string
+                major:
+                  type: string
+                grade:
+                  type: string
+                headTeacherId:
+                  type: integer
+                  format: int64
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JuxfeAdminClassActionReply'
+        '403':
+          description: 非管理员
+        '404':
+          description: 班级不存在
+        '409':
+          description: 班级名冲突
+  /v1/user/admin/classes/delete:
+    post:
+      tags:
+      - AdminClass
+      summary: 软删班级（仅管理员；status=archived，有成员引用时 409）
+      operationId: AdminClass_Delete
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - classId
+              properties:
+                classId:
+                  type: integer
+                  format: int64
+      responses:
+        '200':
+          description: OK（已归档）
+        '403':
+          description: 非管理员
+        '404':
+          description: 班级不存在
+        '409':
+          description: 班级仍有成员 / 已归档
+  /v1/user/admin/classes/merge:
+    post:
+      tags:
+      - AdminClass
+      summary: 合并班级（仅管理员；成员外键迁到目标班后归档源班，仅同类型）
+      operationId: AdminClass_Merge
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - sourceClassId
+              - targetClassId
+              properties:
+                sourceClassId:
+                  type: integer
+                  format: int64
+                targetClassId:
+                  type: integer
+                  format: int64
+      responses:
+        '200':
+          description: OK（classId=目标班，movedUsers=迁移人数）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JuxfeAdminClassActionReply'
+        '400':
+          description: 源/目标相同、跨类型或目标已归档
+        '403':
+          description: 非管理员
+        '404':
+          description: 源/目标班级不存在
+        '409':
+          description: 源班级已归档
+  /v1/user/admin/org/term:
+    post:
+      tags:
+      - AdminOrg
+      summary: 设置当前学期（仅管理员；写 system_configs org.current_term）
+      operationId: AdminOrg_SetTerm
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - term
+              properties:
+                term:
+                  type: string
+                  description: 学期（如 2026-1）
+      responses:
+        '200':
+          description: OK（返回新/旧学期）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JuxfeAdminOrgTermReply'
+        '400':
+          description: term 格式非法
+        '403':
+          description: 非管理员
   # ---------------------------------------------------------------- 二期 B2 团队（申请制，手写路由）
   # 契约要点：响应沿用 B1 手写接口的扁平 {code,message,...} 结构；时间字段均为 int64 秒；
   # myStatus = none|applied|member|leader；教师（role3）只读；管理员走 admin/team/* 治理接口。
@@ -2691,6 +2934,33 @@ paths:
                     type: integer
                     format: int64
                     description: 我的申请已处理且未读数
+  /v1/user/team/of-user:
+    get:
+      tags:
+      - Team
+      summary: 用户当前团队只读映射（仅 teamId/teamName；未加入返回 team=null）
+      description: 供他人主页/资料页展示「当前团队」；不返回成员/学号/邮箱/申请，用户不存在 404。
+      operationId: Team_OfUser
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: userId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JuxfeTeamOfUserReply'
+        '400':
+          description: userId 缺失
+        '404':
+          description: 用户不存在
   /v1/user/team/applications:
     get:
       tags:
@@ -5354,6 +5624,89 @@ components:
         weekAc:
           type: integer
           format: int64
+    JuxfeClassListReply:
+      type: object
+      properties:
+        code:
+          type: integer
+          format: int64
+        message:
+          type: string
+        term:
+          type: string
+          description: 实际生效的学期（term 参数缺省时取当前学期）
+        list:
+          type: array
+          items:
+            $ref: '#/components/schemas/JuxfeClassListItem'
+    JuxfeClassListItem:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        type:
+          type: string
+          description: admin=行政班 / elective=选班班
+        name:
+          type: string
+        term:
+          type: string
+        college:
+          type: string
+        major:
+          type: string
+        grade:
+          type: string
+        members:
+          type: integer
+          format: int64
+          description: 当前引用该班的未删除用户数（含离校/毕业，用于删除保护）
+    JuxfeAdminClassActionReply:
+      type: object
+      properties:
+        code:
+          type: integer
+          format: int64
+        message:
+          type: string
+        classId:
+          type: integer
+          format: int64
+        movedUsers:
+          type: integer
+          format: int64
+          description: merge 时迁移的成员数
+    JuxfeAdminOrgTermReply:
+      type: object
+      properties:
+        code:
+          type: integer
+          format: int64
+        message:
+          type: string
+        term:
+          type: string
+        oldTerm:
+          type: string
+    JuxfeTeamOfUserReply:
+      type: object
+      properties:
+        code:
+          type: integer
+          format: int64
+        message:
+          type: string
+        team:
+          type: object
+          nullable: true
+          description: 未加入团队时为 null
+          properties:
+            teamId:
+              type: integer
+              format: int64
+            teamName:
+              type: string
     JuxfePluginAuthorizeCodeRequest:
       type: object
       required:

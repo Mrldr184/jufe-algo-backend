@@ -258,6 +258,24 @@ type TeamApplicationsViewedReply struct {
 	UnreadCount int64  `json:"unreadCount"`
 }
 
+// TeamOfUserRequest GET /v1/user/team/of-user 查询参数。
+type TeamOfUserRequest struct {
+	UserID int64 `json:"userId" form:"userId"`
+}
+
+// TeamOfUserInfo 用户当前团队只读信息（隐私：只返回 id/name，不返回成员、学号、申请等）。
+type TeamOfUserInfo struct {
+	TeamID   int64  `json:"teamId"`
+	TeamName string `json:"teamName"`
+}
+
+// TeamOfUserReply GET /v1/user/team/of-user 响应；未加入团队时 team=null。
+type TeamOfUserReply struct {
+	Code    int64           `json:"code"`
+	Message string          `json:"message"`
+	Team    *TeamOfUserInfo `json:"team"`
+}
+
 // TeamBadgeReply GET /v1/user/team/badge 响应（红点口径见 spec §11.3）。
 type TeamBadgeReply struct {
 	Code          int64  `json:"code"`
@@ -544,6 +562,47 @@ func (s *TeamService) MarkApplicationsViewed(ctx context.Context, req *TeamAppli
 		Updated:     updated,
 		UnreadCount: unread,
 	}, nil
+}
+
+// OfUser GET /v1/user/team/of-user?userId=：他人主页/资料页展示「当前团队」只读映射（spec §7.5 / F6）。
+// 仅返回 teamId/teamName（未加入时 team=null），不返回成员/学号等隐私字段；用户不存在返回 404。
+func (s *TeamService) OfUser(ctx context.Context, req *TeamOfUserRequest) (*TeamOfUserReply, error) {
+	if _, err := requireSession(ctx); err != nil {
+		return nil, err
+	}
+	if req == nil || req.UserID <= 0 {
+		return nil, kerrors.BadRequest("参数错误", "userId 不能为空")
+	}
+	var user model.User
+	err := s.db.WithContext(ctx).Select("id").Where("id = ?", req.UserID).First(&user).Error
+	if stderrors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, kerrors.NotFound("用户不存在", "用户不存在")
+	}
+	if err != nil {
+		return nil, teamInternal("获取用户团队失败", "TeamService.OfUser.user", err)
+	}
+	reply := &TeamOfUserReply{Code: 0, Message: "获取用户团队成功"}
+	membership, err := s.dal.GetMembershipByUser(ctx, req.UserID)
+	if err != nil {
+		return nil, teamInternal("获取用户团队失败", "TeamService.OfUser.membership", err)
+	}
+	if membership == nil {
+		return reply, nil
+	}
+	team, err := s.dal.GetTeam(ctx, membership.TeamID)
+	if err != nil {
+		return nil, teamInternal("获取用户团队失败", "TeamService.OfUser.team", err)
+	}
+	if team == nil {
+		// 数据漂移（成员行指向不存在的团队）：按未加入团队返回，不阻断他人主页。
+		log.Errorf("team of-user: 成员行指向不存在的团队 userID=%d teamID=%d", req.UserID, membership.TeamID)
+		return reply, nil
+	}
+	if team.Status != model.TeamStatusActive {
+		return reply, nil
+	}
+	reply.Team = &TeamOfUserInfo{TeamID: int64(team.ID), TeamName: team.Name}
+	return reply, nil
 }
 
 // Badge GET /v1/user/team/badge：侧栏团队红点。
