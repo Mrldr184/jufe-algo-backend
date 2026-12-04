@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	corespider "cwxu-algo/api/core/v1/spider"
 	"cwxu-algo/api/core/v1/statistic"
@@ -56,6 +57,14 @@ func (b *coreBridge) GetLastSubmitTimes(ctx context.Context, userIDs []int64) (m
 		return nil, fmt.Errorf("core bridge: 解码最近提交时间失败: %w", err)
 	}
 	return result, nil
+}
+
+// GetUserACStats 批量返回用户 AC 统计快照（团队统计用；SQL 留在 core_data 内部）。
+func (b *coreBridge) GetUserACStats(ctx context.Context, userIDs []int64) (map[int64]contracts.UserACStat, error) {
+	if b == nil || b.db == nil {
+		return nil, fmt.Errorf("core bridge: 数据库未初始化")
+	}
+	return bizservice.GetUserACStats(ctx, b.db, userIDs, time.Now())
 }
 
 // GetUserSpiders 返回用户已绑定的 OJ 账号（platforms 表）。

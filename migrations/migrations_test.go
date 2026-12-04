@@ -758,3 +758,66 @@ func TestMigration0007Inventory(t *testing.T) {
 		}
 	}
 }
+
+// TestMigration0008Inventory 验证 0008 建立申请制团队三张表、一人一队唯一索引、
+// active 队名唯一（表达式+部分索引）、组长索引与 pending 部分唯一索引，并有后置校验与 Down 段。
+func TestMigration0008Inventory(t *testing.T) {
+	mf := loadMigrationByVersion(t, 8)
+	res := scanAnnotations(t, mf.name, mf.body)
+	up := res.upSQL.String()
+	down := res.downSQL.String()
+
+	for _, mustContain := range []string{
+		"CREATE TABLE IF NOT EXISTS teams (",
+		"CREATE TABLE IF NOT EXISTS team_members (",
+		"CREATE TABLE IF NOT EXISTS team_applications (",
+		"leader_id    BIGINT       NOT NULL,",
+		"status       VARCHAR(16)  NOT NULL DEFAULT 'active' CHECK (status IN ('active','disbanded'))",
+		"CREATE UNIQUE INDEX IF NOT EXISTS uq_teams_name_active ON teams (LOWER(name)) WHERE status = 'active';",
+		"CREATE INDEX IF NOT EXISTS idx_teams_leader ON teams (leader_id) WHERE status = 'active';",
+		"PRIMARY KEY (team_id, user_id)",
+		"CREATE UNIQUE INDEX IF NOT EXISTS uq_team_members_one_team ON team_members (user_id);",
+		"viewed_by_applicant BOOLEAN     NOT NULL DEFAULT FALSE",
+		"reviewer_id         BIGINT      NOT NULL DEFAULT 0",
+		"CHECK (status IN ('pending','approved','rejected','cancelled'))",
+		"CREATE UNIQUE INDEX IF NOT EXISTS uq_team_app_pending",
+		"ON team_applications (team_id, user_id) WHERE status = 'pending';",
+		"idx_team_apps_team_status",
+		"idx_team_apps_user_unread",
+		"RAISE EXCEPTION '0008 migration verification failed",
+		"to_regclass('public.teams')",
+		"to_regclass('public.team_members')",
+		"to_regclass('public.team_applications')",
+		"table_name = 'team_applications'",
+		"column_name = 'viewed_by_applicant'",
+		"conrelid = 'public.team_members'::regclass",
+		"contype = 'p'",
+		"indexname = 'uq_teams_name_active'",
+		"indexname = 'idx_teams_leader'",
+		"indexname = 'uq_team_members_one_team'",
+		"indexname = 'uq_team_app_pending'",
+	} {
+		if !strings.Contains(up, mustContain) {
+			t.Errorf("0008 up section missing %q", mustContain)
+		}
+	}
+
+	// 团队迁移只建表/索引，不得在 Up 段做破坏性 DROP TABLE（旧组模型已在 0007 下线）。
+	if got := droppedTables(up); len(got) != 0 {
+		t.Errorf("0008 up section must not drop tables, got %v", got)
+	}
+
+	for _, mustDrop := range []string{
+		"DROP TABLE IF EXISTS team_applications CASCADE;",
+		"DROP TABLE IF EXISTS team_members CASCADE;",
+		"DROP TABLE IF EXISTS teams CASCADE;",
+	} {
+		if !strings.Contains(down, mustDrop) {
+			t.Errorf("0008 down section missing %q", mustDrop)
+		}
+	}
+
+	if strings.Contains(mf.body, "+goose NO TRANSACTION") {
+		t.Fatal("0008 must rely on goose default transaction")
+	}
+}

@@ -103,6 +103,23 @@ go build -o /tmp/juxfe-algo ./cmd/server
 - 名单导入：后台 4 接口 `/v1/user/admin/roster/{preview,commit,batches,template}` + CLI `cmd/roster-import`；
   xlsx/csv（BOM/GBK 兼容）、≤5MB、≤2000 行、重复学号或异常行整批拒绝。解析按模板列名，真实教务导出需抽样验证。
 - 教师没有 OJ：`SetSpider`、插件 `AuthorizeCode`、首次同步自动建绑定三处都判 role3 拒绝，`contracts.ValidatePluginToken` 兜底。
+
+### 二期 B2 团队（已实现）
+
+- 模型（迁移 0008）：`teams` / `team_members`（联合主键 + `user_id` 唯一 = 一人一队）/ `team_applications`
+  （pending 部分唯一、`viewed_by_applicant` 红点、reviewer/reviewed_at）；队名 `LOWER(name)` 仅 active 唯一，
+  `idx_teams_leader` 只覆盖 active；解散只改状态，成员行同事务删除（不做软删），被解散/被移出者立即可入新队。
+- 申请制：无邀请、无黑名单；含队长共 10 人，申请中不占名额；审批在事务内对 `teams` 行 `SELECT FOR UPDATE`
+  后再数人数（并发双审批不会超员），审批通过时取消该用户其余 pending 申请。
+- 接口：`GET /v1/user/team/{list,detail,my,applications,badge}`、
+  `POST /v1/user/team/{create,apply,apply/review,member/remove,leave,owner/transfer,disband,update,applications/viewed}`；
+  解散二次确认 `confirmName`；组长必须先转让才能退出；教师（role3）只读。
+- 红点：组长=该队待审批申请数；其他人=我的申请已处理未读数；`applications/viewed` 清未读。
+- 统计：团队详情/我的团队返回 `stats.{weekAc,avgAc,activeMembers,totalAc,members}`，成员行带 `totalAc/weekAc`；
+  跨模块走 `contracts.CoreBridge.GetUserACStats`（SQL 在 core_data，口径与排行榜一致；未改 ranking，团队榜仍由 B5 重写）。
+- 后台治理（B6 包装）：`GET /v1/user/admin/team/list`、`POST /v1/user/admin/team/{disband,member/remove}`
+  （仅管理员；踢人不能踢组长，组长问题走强制解散）。
+
 ## 六、配置和密钥都在哪
 
 | 东西 | 在哪 | 注意事项 |

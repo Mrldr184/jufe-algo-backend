@@ -5,6 +5,8 @@
 # 已全部补入 paths；所有受保护接口统一 security: cookieAuth（juxfe_sid）。
 # 阶段 2（B2/B3）：插件授权 5 个手写路由见 /v1/user/plugin/luogu/* 与 /v1/user/admin/plugins/authorizations；
 # 插件同步 3 个无 Cookie 路由见 /v1/core/spider/luogu-sync/{start,status,page}（Header token/session）；
+# 二期 B2（团队申请制）：/v1/user/team/* 14 条 + /v1/user/admin/team/* 3 条手写路由见本文件末尾 paths，
+# 响应为扁平 {code,message,...}；红点见 /v1/user/team/badge 与 /v1/user/team/applications/viewed。
 # 白名单恰好 9 项（auth/login、auth/register(教师)、auth/claim-register、auth/logout、plugin token、plugin claim-code、3 个同步接口），
 # token 接口无 Cookie（security: []）且在后端做 CSRF 精确豁免，见 cmd/server/app.go。
 # 重新执行 make api 后，生成器会覆盖本文件，需按本段说明重新合并手写路由补充。
@@ -2237,6 +2239,799 @@ paths:
           description: OK（返回 tempPassword，仅本次可见）
         '403':
           description: 非管理员 / 重置其他管理员密码
+  # ---------------------------------------------------------------- 二期 B2 团队（申请制，手写路由）
+  # 契约要点：响应沿用 B1 手写接口的扁平 {code,message,...} 结构；时间字段均为 int64 秒；
+  # myStatus = none|applied|member|leader；教师（role3）只读；管理员走 admin/team/* 治理接口。
+  /v1/user/team/list:
+    get:
+      tags:
+      - Team
+      summary: 团队列表（仅 active；搜索/分页/排序；含我的申请状态）
+      operationId: Team_List
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: keyword
+        in: query
+        schema:
+          type: string
+        description: 队名模糊搜索
+      - name: sort
+        in: query
+        schema:
+          type: string
+          enum:
+          - created
+          - members
+          default: created
+        description: created=按创建时间倒序（默认）；members=按人数倒序
+      - name: page
+        in: query
+        schema:
+          type: integer
+          format: int64
+      - name: pageSize
+        in: query
+        schema:
+          type: integer
+          format: int64
+          description: 上限 50
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: integer
+                  message:
+                    type: string
+                  page:
+                    type: integer
+                    format: int64
+                  pageSize:
+                    type: integer
+                    format: int64
+                  total:
+                    type: integer
+                    format: int64
+                  list:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: integer
+                          format: int64
+                        name:
+                          type: string
+                        intro:
+                          type: string
+                        leaderId:
+                          type: integer
+                          format: int64
+                        leaderName:
+                          type: string
+                        members:
+                          type: integer
+                          format: int64
+                          description: 含队长
+                        myStatus:
+                          type: string
+                          enum:
+                          - none
+                          - applied
+                          - member
+                          - leader
+                        createdAt:
+                          type: integer
+                          format: int64
+  /v1/user/team/detail:
+    get:
+      tags:
+      - Team
+      summary: 团队详情（成员/统计/公告/我的申请状态；组长/管理员额外返回待审批列表）
+      operationId: Team_Detail
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: id
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: integer
+                  message:
+                    type: string
+                  team:
+                    type: object
+                    properties:
+                      id:
+                        type: integer
+                        format: int64
+                      name:
+                        type: string
+                      intro:
+                        type: string
+                      announcement:
+                        type: string
+                      leaderId:
+                        type: integer
+                        format: int64
+                      leaderName:
+                        type: string
+                      status:
+                        type: string
+                        enum:
+                        - active
+                        - disbanded
+                      members:
+                        type: integer
+                        format: int64
+                      createdAt:
+                        type: integer
+                        format: int64
+                      updatedAt:
+                        type: integer
+                        format: int64
+                  members:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        userId:
+                          type: integer
+                          format: int64
+                        username:
+                          type: string
+                        name:
+                          type: string
+                        avatar:
+                          type: string
+                        role:
+                          type: string
+                          enum:
+                          - leader
+                          - member
+                        joinedAt:
+                          type: integer
+                          format: int64
+                        totalAc:
+                          type: integer
+                          format: int64
+                          description: 成员生涯 AC（含力扣 GREATEST 口径）
+                        weekAc:
+                          type: integer
+                          format: int64
+                          description: 成员本周 AC（与排行榜 period.ac.thisWeek 同口径）
+                  stats:
+                    type: object
+                    properties:
+                      weekAc:
+                        type: integer
+                        format: int64
+                        description: 本周 AC 合计
+                      avgAc:
+                        type: integer
+                        format: int64
+                        description: 人均 AC = 生涯 AC 合计 ÷ 成员数（向下取整）
+                      activeMembers:
+                        type: integer
+                        format: int64
+                        description: 本周有提交的成员数
+                      totalAc:
+                        type: integer
+                        format: int64
+                        description: 成员生涯 AC 合计
+                      members:
+                        type: integer
+                        format: int64
+                  myStatus:
+                    type: string
+                    enum:
+                    - none
+                    - applied
+                    - member
+                    - leader
+                  myApplication:
+                    nullable: true
+                    type: object
+                    properties:
+                      id:
+                        type: integer
+                        format: int64
+                      teamId:
+                        type: integer
+                        format: int64
+                      teamName:
+                        type: string
+                      userId:
+                        type: integer
+                        format: int64
+                      userName:
+                        type: string
+                      reason:
+                        type: string
+                      status:
+                        type: string
+                        enum:
+                        - pending
+                        - approved
+                        - rejected
+                        - cancelled
+                      viewedByApplicant:
+                        type: boolean
+                      unread:
+                        type: boolean
+                      createdAt:
+                        type: integer
+                        format: int64
+                      reviewedAt:
+                        type: integer
+                        format: int64
+                  pendingApplications:
+                    type: array
+                    description: 仅组长/管理员可见
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: integer
+                          format: int64
+                        userId:
+                          type: integer
+                          format: int64
+                        userName:
+                          type: string
+                        reason:
+                          type: string
+                        status:
+                          type: string
+                        createdAt:
+                          type: integer
+                          format: int64
+                  pendingCount:
+                    type: integer
+                    format: int64
+        '403':
+          description: 未登录
+        '404':
+          description: 团队不存在
+  /v1/user/team/my:
+    get:
+      tags:
+      - Team
+      summary: 我的团队 + 我的申请状态 + 组长待审批数（侧栏空间位/红点共用）
+      operationId: Team_My
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK（未加入团队时 team 为 null）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: integer
+                  message:
+                    type: string
+                  team:
+                    nullable: true
+                    type: object
+                    properties:
+                      id:
+                        type: integer
+                        format: int64
+                      name:
+                        type: string
+                      intro:
+                        type: string
+                      announcement:
+                        type: string
+                      leaderId:
+                        type: integer
+                        format: int64
+                      leaderName:
+                        type: string
+                      status:
+                        type: string
+                      members:
+                        type: integer
+                        format: int64
+                      createdAt:
+                        type: integer
+                        format: int64
+                      updatedAt:
+                        type: integer
+                        format: int64
+                  myRole:
+                    type: string
+                    enum:
+                    - ''
+                    - leader
+                    - member
+                  stats:
+                    type: object
+                    properties:
+                      weekAc:
+                        type: integer
+                        format: int64
+                      avgAc:
+                        type: integer
+                        format: int64
+                      activeMembers:
+                        type: integer
+                        format: int64
+                      totalAc:
+                        type: integer
+                        format: int64
+                      members:
+                        type: integer
+                        format: int64
+                  applications:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: integer
+                          format: int64
+                        teamId:
+                          type: integer
+                          format: int64
+                        teamName:
+                          type: string
+                        status:
+                          type: string
+                        reason:
+                          type: string
+                        viewedByApplicant:
+                          type: boolean
+                        unread:
+                          type: boolean
+                        createdAt:
+                          type: integer
+                          format: int64
+                        reviewedAt:
+                          type: integer
+                          format: int64
+                  pendingReviewCount:
+                    type: integer
+                    format: int64
+                    description: 组长待审批申请数
+                  unreadResults:
+                    type: integer
+                    format: int64
+                    description: 我的申请已处理且未读数
+  /v1/user/team/applications:
+    get:
+      tags:
+      - Team
+      summary: 我的申请列表（含已处理结果与未读数）
+      operationId: Team_Applications
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: page
+        in: query
+        schema:
+          type: integer
+          format: int64
+      - name: pageSize
+        in: query
+        schema:
+          type: integer
+          format: int64
+          description: 上限 50
+      responses:
+        '200':
+          description: OK
+  /v1/user/team/applications/viewed:
+    post:
+      tags:
+      - Team
+      summary: 清团队红点（标记我的申请结果为已读；applicationIds 为空 = 全部未读）
+      operationId: Team_ApplicationsViewed
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                applicationIds:
+                  type: array
+                  items:
+                    type: integer
+                    format: int64
+      responses:
+        '200':
+          description: OK（返回 updated / unreadCount）
+  /v1/user/team/badge:
+    get:
+      tags:
+      - Team
+      summary: 团队红点（组长=待审批数；其他人=我的申请结果未读数）
+      operationId: Team_Badge
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK（count / pendingReview / unreadResults）
+  /v1/user/team/create:
+    post:
+      tags:
+      - Team
+      summary: 创建团队（自动成为组长；一人一队；队名 active 内唯一）
+      operationId: Team_Create
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - name
+              properties:
+                name:
+                  type: string
+                  description: 1-64 字符
+                intro:
+                  type: string
+                  description: 简介，≤500 字符
+      responses:
+        '200':
+          description: OK（返回 teamId/name）
+        '403':
+          description: 教师账号只读
+        '409':
+          description: 已在团队中 / 队名已存在
+  /v1/user/team/apply:
+    post:
+      tags:
+      - Team
+      summary: 申请加入团队（申请中不占名额；满员直接拒绝）
+      operationId: Team_Apply
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - teamId
+              properties:
+                teamId:
+                  type: integer
+                  format: int64
+                reason:
+                  type: string
+                  description: 申请理由，≤200 字符
+      responses:
+        '200':
+          description: OK
+        '403':
+          description: 教师账号只读
+        '404':
+          description: 团队不存在
+        '409':
+          description: 已申请 / 已在其他团队 / 已满员 / 团队已解散
+  /v1/user/team/apply/review:
+    post:
+      tags:
+      - Team
+      summary: 组长审批入队申请（approve=true 通过；含队长共 10 人，行锁内校验）
+      operationId: Team_ApplyReview
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - applicationId
+              - approve
+              properties:
+                applicationId:
+                  type: integer
+                  format: int64
+                approve:
+                  type: boolean
+      responses:
+        '200':
+          description: OK（approve/reject 结果写入后申请人红点 +1）
+        '403':
+          description: 非本队组长 / 教师只读
+        '404':
+          description: 申请不存在
+        '409':
+          description: 重复审批 / 团队满员 / 团队已解散 / 申请人已加入其他团队
+  /v1/user/team/member/remove:
+    post:
+      tags:
+      - Team
+      summary: 组长移出成员（同事务删除成员行，可立即加入新队）
+      operationId: Team_MemberRemove
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - teamId
+              - userId
+              properties:
+                teamId:
+                  type: integer
+                  format: int64
+                userId:
+                  type: integer
+                  format: int64
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: 不能移出自己 / 不能移出组长
+        '403':
+          description: 非本队组长 / 教师只读
+        '404':
+          description: 团队或成员不存在
+  /v1/user/team/leave:
+    post:
+      tags:
+      - Team
+      summary: 退出团队（组长必须先转让才能退出）
+      operationId: Team_Leave
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - teamId
+              properties:
+                teamId:
+                  type: integer
+                  format: int64
+      responses:
+        '200':
+          description: OK
+        '403':
+          description: 教师只读
+        '404':
+          description: 团队不存在 / 不在该团队
+        '409':
+          description: 组长未转让不能退出
+  /v1/user/team/owner/transfer:
+    post:
+      tags:
+      - Team
+      summary: 转让组长（原组长降为普通成员）
+      operationId: Team_OwnerTransfer
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - teamId
+              - userId
+              properties:
+                teamId:
+                  type: integer
+                  format: int64
+                userId:
+                  type: integer
+                  format: int64
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: 不能转让给自己 / 目标不是本队普通成员
+        '403':
+          description: 非组长 / 教师只读
+  /v1/user/team/disband:
+    post:
+      tags:
+      - Team
+      summary: 解散团队（二次确认：confirmName 必须等于当前队名；同事务删除成员行并取消 pending）
+      operationId: Team_Disband
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - teamId
+              - confirmName
+              properties:
+                teamId:
+                  type: integer
+                  format: int64
+                confirmName:
+                  type: string
+                  description: 当前队名（二次确认）
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: 二次确认队名不一致
+        '403':
+          description: 非组长 / 教师只读
+        '404':
+          description: 团队不存在
+  /v1/user/team/update:
+    post:
+      tags:
+      - Team
+      summary: 修改团队信息（组长可改队名/简介/公告；未传字段不改）
+      operationId: Team_Update
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - teamId
+              properties:
+                teamId:
+                  type: integer
+                  format: int64
+                name:
+                  type: string
+                  description: 1-64 字符；active 团队内不区分大小写唯一
+                intro:
+                  type: string
+                  description: ≤500 字符
+                announcement:
+                  type: string
+                  description: ≤2000 字符
+      responses:
+        '200':
+          description: OK
+        '403':
+          description: 非组长 / 教师只读
+        '409':
+          description: 队名已存在
+  /v1/user/admin/team/list:
+    get:
+      tags:
+      - AdminTeam
+      summary: 后台团队列表（管理员；含已解散团队，供 B6 治理页）
+      operationId: AdminTeam_List
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: keyword
+        in: query
+        schema:
+          type: string
+      - name: status
+        in: query
+        schema:
+          type: string
+          enum:
+          - active
+          - disbanded
+        description: 不传表示全部
+      - name: page
+        in: query
+        schema:
+          type: integer
+          format: int64
+      - name: pageSize
+        in: query
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: OK
+        '403':
+          description: 非管理员
+  /v1/user/admin/team/disband:
+    post:
+      tags:
+      - AdminTeam
+      summary: 管理员强制解散团队（confirmName 二次确认）
+      operationId: AdminTeam_Disband
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - teamId
+              - confirmName
+              properties:
+                teamId:
+                  type: integer
+                  format: int64
+                confirmName:
+                  type: string
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: 二次确认队名不一致
+        '403':
+          description: 非管理员
+        '409':
+          description: 团队已解散
+  /v1/user/admin/team/member/remove:
+    post:
+      tags:
+      - AdminTeam
+      summary: 管理员踢人（不能踢组长；组长问题请强制解散）
+      operationId: AdminTeam_MemberRemove
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - teamId
+              - userId
+              properties:
+                teamId:
+                  type: integer
+                  format: int64
+                userId:
+                  type: integer
+                  format: int64
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: 不能踢出组长
+        '403':
+          description: 非管理员
+        '404':
+          description: 团队或成员不存在
+
 components:
   securitySchemes:
     cookieAuth:
@@ -3450,7 +4245,9 @@ tags:
 - name: Submit
 - name: Summary
 - name: Team
-  description: 团队服务：创建、邀请、管理与生命周期
+  description: 团队服务（二期申请制）：列表/详情/申请/审批/移出/退出/转让/解散/统计/红点
+- name: AdminTeam
+  description: 后台团队治理（管理员）：全站团队列表 / 强制解散 / 踢人
 - name: Message
   description: 站内私信与群发消息
 - name: System
