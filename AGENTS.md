@@ -242,6 +242,27 @@ go build -o /tmp/juxfe-algo ./cmd/server
   `wipe-user-data.sh` 通过 `bash -n` + shellcheck，并在真实 PG/Redis 容器上验证 dry-run、CONFIRM 执行、
   保留表与 asynq 键不受影响、旧结构（缺二期表）可运行。
 
+### 二期 B7 小补丁：排行榜组织字段 + 班级任务汇总（已实现）
+
+- 排行榜 user 行补齐展示用组织字段（R17：排行榜/班级页显示姓名+班级+团队，**不显示学号**）：
+  `classId/className`（当前行政班）、`electiveClassId/electiveClassName`（当前选班班）、
+  `teamId/teamName`（当前团队）。数据来自 `contracts.OrgBridge.ListRankingSnapshot` 一次性构建的
+  class/team 名称映射，**不逐行反查**；管理员/助教/学生行同样填充，无班级/无团队时字段省略。
+  class/team 榜行的原有字段语义不变（同名 JSON 字段按 mode 解释，openapi 已注明）。
+- 新增 `GET /v1/core/task/target-summary?targetType=class|team&targetId=&status=active`
+  （spec §10.4 班级详情「任务完成情况」缺口的后端补齐）：
+  - 登录态可读（学生也能看本班/本队任务汇总，R17 班级页可见；不再要求教师/助教/管理员）；
+  - 返回布置到该对象的任务：`taskId/title/startAt/dueAt/status/itemCount/totalMembers/doneMembers/completionRate`，
+    **只返回计数、不返回成员明细**；`status` 缺省 active，支持 active/archived/all；
+  - 目标成员按当前实时解析（仅 status=active，B3 口径）；完成判定复用 B3 判定引擎 `judgeUsers`
+    按任务批量计算（problem/count/manual + 人工覆盖优先），不逐用户 N+1；
+  - 60s 缓存：key `task:target-summary:v1:<targetType>:<targetId>:<active|archived|all>`；
+    任务创建/修改/归档/人工确认后精确删除相关对象的缓存 key（不做 SCAN）；
+  - 对象不存在返回 404（已归档班级/已解散团队仍视为存在，成员按实时解析可能为 0）。
+- 单测：ranking 行组织字段映射（含无班级/无团队/教师过滤/无学号隐私断言）、target-summary 参数归一化/
+  缓存 key/失效清单/登录与参数校验；集成测试（-tags=integration）覆盖班级/团队汇总口径、完成人数与
+  完成率、人工确认后计数更新、status 过滤、登录 401/参数 400/对象 404、ranking 行班级/团队名称。
+
 ## 六、配置和密钥都在哪
 
 | 东西 | 在哪 | 注意事项 |

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -751,6 +752,59 @@ func TestBuildUserRankingScope(t *testing.T) {
 	}
 	if _, err := service.buildUserRanking(context.Background(), snapshot, rankingScope{TeamID: 999}); kerrors.Code(err) != 404 {
 		t.Fatalf("不存在团队 err=%v, want 404", err)
+	}
+}
+
+// TestBuildUserRankingOrgFields 用户行带展示用组织字段（R17：姓名+班级+团队，不含学号）：
+// 行政班/选班班/团队名称由快照一次性映射填充；无组织归属的用户字段为空；教师行仍被过滤。
+func TestBuildUserRankingOrgFields(t *testing.T) {
+	bridge := newFakeRankingBridge()
+	bridge.addClass(contracts.ClassBrief{ClassID: 1, Type: "admin", Term: "2026-1", Name: "软件工程231班", Status: "active"})
+	bridge.addClass(contracts.ClassBrief{ClassID: 2, Type: "elective", Term: "2026-1", Name: "算法竞赛1班", Status: "active"})
+	bridge.addTeam(contracts.TeamBrief{TeamID: 100, Name: "红队", LeaderID: 11, Status: "active"})
+	bridge.addUser(contracts.OrgUser{
+		UserID: 11, Username: "u11", Name: "甲", RoleID: 0, Status: "active",
+		ClassID: 1, ElectiveClassID: 2, TeamID: 100, StudentID7: "0256853", StudentID10: "2202506853",
+	})
+	bridge.addUser(contracts.OrgUser{UserID: 12, Username: "u12", Name: "乙", RoleID: 0, Status: "active"})
+	bridge.addUser(contracts.OrgUser{UserID: 13, Username: "teacher", Name: "教师", RoleID: 3, Status: "active", ClassID: 1})
+	service := newTestRankingService(bridge)
+	snapshot, err := service.loadRankingSnapshot(context.Background())
+	if err != nil {
+		t.Fatalf("snapshot err = %v", err)
+	}
+	rows, err := service.buildUserRanking(context.Background(), snapshot, rankingScope{})
+	if err != nil {
+		t.Fatalf("buildUserRanking err = %v", err)
+	}
+	if len(rows) != 2 || rows[0].UserID != 11 || rows[1].UserID != 12 {
+		t.Fatalf("用户榜 = %+v, want [11,12]（教师被过滤）", rows)
+	}
+	first := rows[0]
+	if first.ClassID != 1 || first.ClassName != "软件工程231班" {
+		t.Fatalf("行政班字段 = (%d,%q)", first.ClassID, first.ClassName)
+	}
+	if first.ElectiveClassID != 2 || first.ElectiveClassName != "算法竞赛1班" {
+		t.Fatalf("选班班字段 = (%d,%q)", first.ElectiveClassID, first.ElectiveClassName)
+	}
+	if first.TeamID != 100 || first.TeamName != "红队" {
+		t.Fatalf("团队字段 = (%d,%q)", first.TeamID, first.TeamName)
+	}
+	// 隐私红线：ranking 行不得下发学号（R17）。
+	encoded, err := json.Marshal(first)
+	if err != nil {
+		t.Fatalf("序列化失败: %v", err)
+	}
+	for _, forbidden := range []string{"studentId", "0256853", "2202506853"} {
+		if strings.Contains(string(encoded), forbidden) {
+			t.Fatalf("ranking 行不应包含学号相关字段 %q: %s", forbidden, string(encoded))
+		}
+	}
+	// 无班级/团队归属：ID 与名称均为空（JSON omitempty 不出现）。
+	second := rows[1]
+	if second.ClassID != 0 || second.ClassName != "" || second.ElectiveClassID != 0 ||
+		second.ElectiveClassName != "" || second.TeamID != 0 || second.TeamName != "" {
+		t.Fatalf("无组织用户字段应全空: %+v", second)
 	}
 }
 

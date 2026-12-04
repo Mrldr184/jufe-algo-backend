@@ -302,6 +302,23 @@ func (d *TaskDal) ListAdminTasks(ctx context.Context, statuses []string, keyword
 	return rows, total, nil
 }
 
+// ListTasksByTarget 返回布置到指定对象（class/team）的任务；statuses 为 active/archived 过滤。
+// 供「班级详情·任务完成情况」按对象汇总（task_targets 唯一约束保证一任务一对象最多一行）。
+func (d *TaskDal) ListTasksByTarget(ctx context.Context, targetType string, targetID int64, statuses []string) ([]model.Task, error) {
+	tasks := make([]model.Task, 0)
+	query := d.db.WithContext(ctx).
+		Model(&model.Task{}).
+		Joins("JOIN task_targets ON task_targets.task_id = tasks.id").
+		Where("task_targets.target_type = ? AND task_targets.target_id = ?", targetType, targetID)
+	if len(statuses) > 0 {
+		query = query.Where("tasks.status IN ?", statuses)
+	}
+	if err := query.Order("tasks.due_at DESC, tasks.id DESC").Find(&tasks).Error; err != nil {
+		return nil, err
+	}
+	return tasks, nil
+}
+
 func normalizeTaskPage(page, pageSize int64) (int64, int64) {
 	if page < 1 {
 		page = 1

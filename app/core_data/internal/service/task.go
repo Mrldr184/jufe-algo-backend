@@ -478,6 +478,7 @@ func (s *TaskService) Create(ctx context.Context, req *TaskCreateRequest) (*Task
 	}); err != nil {
 		return nil, taskMappedError("创建任务失败", "TaskService.Create", err)
 	}
+	s.invalidateTargetSummaryCache(ctx, targets)
 	return &TaskCreateReply{
 		Code:    0,
 		Message: "任务创建成功",
@@ -672,6 +673,8 @@ func (s *TaskService) Update(ctx context.Context, req *TaskUpdateRequest) (*Task
 	}
 	s.invalidateProgressCache(ctx, req.TaskID)
 	s.invalidateStatsCache(ctx, req.TaskID, oldTargets)
+	s.invalidateTargetSummaryCache(ctx, oldTargets)
+	s.invalidateTargetSummaryCache(ctx, newTargets)
 	return &TaskUpdateReply{
 		Code:    0,
 		Message: "任务已修改（旧任务已归档）",
@@ -761,6 +764,7 @@ func (s *TaskService) Archive(ctx context.Context, req *TaskArchiveRequest) (*Ta
 	}
 	s.invalidateProgressCache(ctx, req.TaskID)
 	s.invalidateStatsCache(ctx, req.TaskID, cacheTargets)
+	s.invalidateTargetSummaryCache(ctx, cacheTargets)
 	return &TaskArchiveReply{Code: 0, Message: "任务已归档", Data: TaskArchiveData{TaskID: req.TaskID, AlreadyArchived: alreadyArchived}}, nil
 }
 
@@ -898,6 +902,7 @@ func (s *TaskService) ManualCheck(ctx context.Context, req *TaskManualCheckReque
 	}
 	s.invalidateProgressCache(ctx, req.TaskID, req.UserID)
 	s.invalidateStatsCache(ctx, req.TaskID, targets)
+	s.invalidateTargetSummaryCache(ctx, targets)
 	// 提交后再算实际状态（撤销后可能仍由自动判定完成，例如指定题已 AC）。
 	progress, err := s.judgeOneUser(ctx, task, items, req.UserID)
 	if err != nil {
