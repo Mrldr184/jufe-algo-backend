@@ -821,3 +821,76 @@ func TestMigration0008Inventory(t *testing.T) {
 		t.Fatal("0008 must rely on goose default transaction")
 	}
 }
+
+// TestMigration0009Inventory 验证 0009 建立任务五张表（tasks/task_items/task_targets/
+// task_item_checks/task_snapshots）、三类 item 形态 CHECK、problem 平台白名单、
+// (task_id,target_type,target_id) 唯一约束与人工确认主键，并有后置校验与 Down 段。
+func TestMigration0009Inventory(t *testing.T) {
+	mf := loadMigrationByVersion(t, 9)
+	res := scanAnnotations(t, mf.name, mf.body)
+	up := res.upSQL.String()
+	down := res.downSQL.String()
+
+	for _, mustContain := range []string{
+		"CREATE TABLE IF NOT EXISTS tasks (",
+		"CREATE TABLE IF NOT EXISTS task_items (",
+		"CREATE TABLE IF NOT EXISTS task_targets (",
+		"CREATE TABLE IF NOT EXISTS task_item_checks (",
+		"CREATE TABLE IF NOT EXISTS task_snapshots (",
+		"title        VARCHAR(200) NOT NULL CHECK (length(btrim(title)) BETWEEN 1 AND 200)",
+		"creator_role INT          NOT NULL DEFAULT 0 CHECK (creator_role IN (0,1,2,3))",
+		"status       VARCHAR(16)  NOT NULL DEFAULT 'active' CHECK (status IN ('active','archived'))",
+		"CONSTRAINT ck_tasks_window CHECK (due_at > start_at)",
+		"idx_tasks_creator_status",
+		"idx_tasks_status_due",
+		"item_type     VARCHAR(16)  NOT NULL CHECK (item_type IN ('problem','count','manual'))",
+		"CONSTRAINT ck_task_items_shape CHECK (",
+		"CONSTRAINT ck_task_items_problem_platform CHECK (",
+		"platform IN ('CodeForces','AtCoder','NowCoder','LuoGu','QOJ')",
+		"target_type VARCHAR(16) NOT NULL CHECK (target_type IN ('class','team','user'))",
+		"CONSTRAINT uq_task_targets UNIQUE (task_id, target_type, target_id)",
+		"idx_task_targets_lookup",
+		"checked_by BIGINT       NOT NULL",
+		"note       VARCHAR(200) NOT NULL DEFAULT ''",
+		"PRIMARY KEY (item_id, user_id)",
+		"payload    JSONB       NOT NULL",
+		"RAISE EXCEPTION '0009 migration verification failed",
+		"to_regclass('public.tasks')",
+		"to_regclass('public.task_items')",
+		"to_regclass('public.task_targets')",
+		"to_regclass('public.task_item_checks')",
+		"to_regclass('public.task_snapshots')",
+		"conname = 'ck_task_items_shape'",
+		"conname = 'ck_task_items_problem_platform'",
+		"conname = 'uq_task_targets'",
+		"conrelid = 'public.task_item_checks'::regclass",
+		"column_name = 'payload'",
+		"udt_name = 'jsonb'",
+		"indexname = 'idx_task_targets_lookup'",
+	} {
+		if !strings.Contains(up, mustContain) {
+			t.Errorf("0009 up section missing %q", mustContain)
+		}
+	}
+
+	// 任务迁移只建表/索引，不得在 Up 段做破坏性 DROP TABLE。
+	if got := droppedTables(up); len(got) != 0 {
+		t.Errorf("0009 up section must not drop tables, got %v", got)
+	}
+
+	for _, mustDrop := range []string{
+		"DROP TABLE IF EXISTS task_snapshots CASCADE;",
+		"DROP TABLE IF EXISTS task_item_checks CASCADE;",
+		"DROP TABLE IF EXISTS task_targets CASCADE;",
+		"DROP TABLE IF EXISTS task_items CASCADE;",
+		"DROP TABLE IF EXISTS tasks CASCADE;",
+	} {
+		if !strings.Contains(down, mustDrop) {
+			t.Errorf("0009 down section missing %q", mustDrop)
+		}
+	}
+
+	if strings.Contains(mf.body, "+goose NO TRANSACTION") {
+		t.Fatal("0009 must rely on goose default transaction")
+	}
+}

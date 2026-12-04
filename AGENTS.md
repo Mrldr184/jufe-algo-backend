@@ -120,6 +120,25 @@ go build -o /tmp/juxfe-algo ./cmd/server
 - 后台治理（B6 包装）：`GET /v1/user/admin/team/list`、`POST /v1/user/admin/team/{disband,member/remove}`
   （仅管理员；踢人不能踢组长，组长问题走强制解散）。
 
+### 二期 B3 任务（已实现）
+
+- 模型（迁移 0009）：`tasks`（active/archived，只能归档不物理删除）、`task_items`（problem/count/manual
+  三类，DB CHECK 锁死字段形态；problem 只允许 CodeForces/AtCoder/NowCoder/LuoGu/QOJ，力扣只能做 count/manual）、
+  `task_targets`（class/team/user 混选，唯一约束）、`task_item_checks`（**只存人工确认/覆盖**，PK(item_id,user_id)）、
+  `task_snapshots`（归档快照 JSONB）。自动判定结果实时算、不落库（R20-A）。
+- 判定口径（定死）：problem 查 `user_solved_problems` 是否存在 (user,platform,problem_key)（布置前 AC 也算）；
+  count 查 `submit_logs` verdict='AC' 且 time∈[start_at,due_at) 的 `COUNT(DISTINCT (platform,problem_key))`；
+  manual 只看 checks；**人工确认优先**，撤销确认后回自动判定。
+- 接口（手写 handler，全部登录态）：`GET /v1/core/task/{list,detail,stats,export,badge,archive/detail}`、
+  `POST /v1/core/task/{create,update,archive,manual-check}`、`GET /v1/core/admin/task/list`（管理员）。
+  修改 = 旧任务归档 + 新建；归档写快照且不进列表/红点；CSV 为 UTF-8 BOM 流式；任务页返回 `dataSyncedAt`。
+- 缓存 60s：个人进度 key 必须含 userId（`task:progress:v1:<taskId>:<userId>`），聚合统计 key 用
+  taskId+target（`task:stats:v1:<taskId>:<targetType>:<targetId>`）；手动确认/归档后精确删除对应 key（不做 SCAN）。
+- 权限：学生仅个人任务；组长（学生）仅本队；助教仅自己选班班（且不能建团队对象、不能确认别班学生）；
+  管理员/教师全部对象；手动项只能教师/助教/管理员创建；手动确认教师/助教(限本班)/管理员；统计/导出三种管理角色。
+- 跨模块：`contracts.OrgBridge`（GetUserOrg/GetUserOrgs/ListClassMembers/ListTeamMembers/GetClassBrief/GetTeamBrief）
+  由 user 模块实现，core_data 不 JOIN users/classes/teams；任务对象成员按当前班级/团队**实时解析**。
+
 ## 六、配置和密钥都在哪
 
 | 东西 | 在哪 | 注意事项 |

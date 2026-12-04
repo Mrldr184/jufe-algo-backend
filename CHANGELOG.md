@@ -6,6 +6,37 @@
 - **主版本**（如 `v1.x.x → v2.0.0`）：大改架构或表结构，不向后兼容。
 
 
+## 未发布（二期 B3：任务系统）
+
+二期「教学组织与任务系统」第三个 PR：按 spec §8 落地任务系统 —— 三类任务项（指定题 / 刷题量 / 手动）、
+多对象（班级/团队/个人混选）、自动判定 + 人工覆盖、统计与 CSV 导出、60s 缓存、归档快照与红点。
+
+- 迁移 `0009_tasks.sql`：`tasks`（title/description/creator_role/start_at/due_at/status active|archived、
+  archived_by/archived_at、`ck_tasks_window`）、`task_items`（problem/count/manual 三类 + `ck_task_items_shape`
+  与 `ck_task_items_problem_platform`：指定题只允许 CodeForces/AtCoder/NowCoder/LuoGu/QOJ）、
+  `task_targets`（`uq_task_targets`(task_id,target_type,target_id)）、`task_item_checks`
+  （PK(item_id,user_id)，只存人工确认/覆盖，含 note）、`task_snapshots`（payload JSONB）；
+  Up/Down 成对、幂等、StatementBegin/End + post-check DO；migrations_test 增加 0009 清单断言。
+- 判定引擎（口径定死，spec §8.2）：problem 查 `user_solved_problems` 是否存在 (user,platform,problem_key)
+  （布置前 AC 也算，R7-A）；count 查 `submit_logs` verdict='AC' 且 time∈[start_at,due_at) 的
+  `COUNT(DISTINCT (platform,problem_key))` ≥ target_count；manual 只看 checks；**人工确认优先**，
+  撤销确认（删除 checks 行）后回到自动判定。自动结果不落库（R20-A），查询时惰性计算 + 60s 有限 TTL 缓存；
+  个人进度缓存 key 含 userId、聚合统计 key 用 taskId+target，手动确认/归档后精确失效（不 SCAN）。
+- 接口（全部登录态，手写 handler）：`GET /v1/core/task/{list,detail,stats,export,badge,archive/detail}`、
+  `POST /v1/core/task/{create,update,archive,manual-check}`、`GET /v1/core/admin/task/list`（管理员）。
+  修改任务 = 旧任务归档 + 新建任务；归档写 `task_snapshots` 快照，归档任务不进列表/红点；
+  CSV 导出 UTF-8 BOM 流式，列名/行数与 stats 同口径（行数 = 对象成员数）。
+- 权限矩阵（spec §3.2/§8.3）：学生仅个人任务；组长（学生）仅本队；助教仅自己选班班（class/user 对象）
+  且不能建团队对象/手动确认越出本人选班班；管理员/教师全部对象；手动项只能教师/助教/管理员创建；
+  手动确认仅教师/助教（限本班）/管理员；统计/导出 = 教师/助教/管理员（助教可看全站，R17）。
+- 跨模块：`contracts.OrgBridge` 新增组织只读能力（GetUserOrg/GetUserOrgs/ListClassMembers/ListTeamMembers/
+  GetClassBrief/GetTeamBrief），由 user 模块实现；core_data 不直接 JOIN users/classes/teams。
+  目标成员按当前班级/团队**实时解析**（后进班/进队自动纳入，R9）。
+- 数据同步时间：任务列表/详情/统计返回 `dataSyncedAt`（`spider_sync_statuses.last_success_at` 最大值）。
+- 单测：判定引擎表驱动（布置前 AC / 窗口 AC / 窗口外不计 / 过期 / 人工覆盖优先 / 撤销回自动 / 力扣拒绝）、
+  权限矩阵逐角色、缓存 key 红线、统计百分比、快照序列化 roundtrip；集成测试（-tags=integration）覆盖
+  真实 PG 下的窗口边界 [start,due)、人工覆盖、归档快照转班可查、导出与统计同口径。
+
 ## 未发布（二期 B2：团队申请制）
 
 二期「教学组织与任务系统」第二个 PR：按 spec §7 把邀请制团队重做为**申请制**，0008 迁移落 teams /

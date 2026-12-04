@@ -80,7 +80,11 @@ var (
 )
 
 // UserBridge 由 app/user 模块实现，供 core_data 与可选 agent 进程内直接调用（零网络/零 gRPC）。
+//
+// 二期 B3 起内嵌 OrgBridge：任务系统需要按班级/团队实时解析目标成员与用户组织归属，
+// 由 user 模块提供只读实现，core_data 不直接 JOIN user 模块的表。
 type UserBridge interface {
+	OrgBridge
 	GetUsersByIDs(ctx context.Context, userIDs []int64) (map[int64]UserBrief, error)
 	GetUserBrief(ctx context.Context, userID int64) (*UserBrief, error)
 	// ValidatePluginToken 校验插件 device_token（同步热路径 fail-closed）：
