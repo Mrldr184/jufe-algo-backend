@@ -158,7 +158,10 @@ func UpdateCacheDal(
 	if err != nil {
 		return err
 	}
-	// 更新成功后把Redis缓存删了
-	_ = rdb.Del(ctx, cacheKey)
+	// 更新成功后把Redis缓存删了；rdb 为 nil（单测/集成测试或降级装配）时跳过，
+	// 与 GetCacheDalWithTTL 的降级口径一致，避免空指针把已提交的密码更新打崩。
+	if rdb != nil {
+		_ = rdb.Del(ctx, cacheKey)
+	}
 	return nil
 }

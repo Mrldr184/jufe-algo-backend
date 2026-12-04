@@ -29,6 +29,7 @@ type Services struct {
 	Message *service.MessageService
 	Plugin  *service.PluginAuthorizationService
 	Team    *service.TeamService
+	Class   *service.ClassService
 }
 
 // boundServices 保存模块装配好的 HTTP 服务集合，供单体启动时调用 RegisterHTTP 使用。
@@ -55,6 +56,7 @@ func RegisterHTTP(s *http.Server) {
 	registerProfileExtraHTTPServer(s, services.Profile)
 	registerSystemHTTPServer(s, services.Auth)
 	registerRosterHTTPServer(s, services.Roster)
+	registerClassHTTPServer(s, services.Class)
 	registerAdminUserHTTPServer(s, services.Admin)
 	registerMessageHTTPServer(s, services.Message)
 	registerPluginHTTPServer(s, services.Plugin)
@@ -109,6 +111,7 @@ const (
 	operationAdminTeamList          = "/api.user.v1.AdminTeam/List"
 	operationAdminTeamDisband       = "/api.user.v1.AdminTeam/Disband"
 	operationAdminTeamRemoveMember  = "/api.user.v1.AdminTeam/RemoveMember"
+	operationTeamOfUser             = "/api.user.v1.Team/OfUser"
 	operationSystemInviteCode       = "/api.user.v1.System/RegisterInviteCode"
 	operationChangePassword         = "/api.user.v1.Profile/ChangePassword"
 	operationDeleteUser             = "/api.user.v1.Profile/DeleteUser"
@@ -515,7 +518,7 @@ func registerRosterHTTPServer(s *http.Server, srv *service.RosterService) {
 				return nil, err
 			}
 			body := req.(*service.RosterBatchesRequest)
-			return srv.Batches(c, body.Page, body.PageSize)
+			return srv.Batches(c, body.Page, body.PageSize, body.Status)
 		})
 		out, err := h(ctx, &in)
 		if err != nil {
@@ -615,6 +618,129 @@ func requireAdminHTTPContext(ctx context.Context) (*authutil.Session, error) {
 	return sess, nil
 }
 
+// ---------------------------------------------------------------- 二期 B6 班级管理
+
+const (
+	operationClassList        = "/api.user.v1.Class/List"
+	operationAdminClassCreate = "/api.user.v1.AdminClass/Create"
+	operationAdminClassUpdate = "/api.user.v1.AdminClass/Update"
+	operationAdminClassDelete = "/api.user.v1.AdminClass/Delete"
+	operationAdminClassMerge  = "/api.user.v1.AdminClass/Merge"
+	operationAdminOrgSetTerm  = "/api.user.v1.AdminOrg/SetTerm"
+)
+
+// registerClassHTTPServer 注册二期 B6 班级管理接口（spec §4.3 / R13）：
+//   - GET  /v1/user/classes                 staff（教师/助教/管理员）读 active 班级，给任务 targets 下拉/后台页；
+//   - POST /v1/user/admin/classes/create    管理员新建（同名已归档班级会恢复）；
+//   - POST /v1/user/admin/classes/update    管理员改名/更新字段（class_id 不变，用户自动跟随）；
+//   - POST /v1/user/admin/classes/delete    管理员软删（archived），有成员引用 409；
+//   - POST /v1/user/admin/classes/merge     管理员合并（迁移成员后归档源班，仅同类型）；
+//   - POST /v1/user/admin/org/term          管理员设置当前学期。
+//
+// 权限在 service 层按 auth.Session 能力方法判定（List=IsStaff，写=CanManageUsers）。
+func registerClassHTTPServer(s *http.Server, srv *service.ClassService) {
+	if srv == nil {
+		return
+	}
+	r := s.Route("/")
+
+	r.GET("/v1/user/classes", func(ctx http.Context) error {
+		var in service.ClassListRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, operationClassList)
+		h := ctx.Middleware(func(c context.Context, req interface{}) (interface{}, error) {
+			return srv.List(c, req.(*service.ClassListRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
+
+	r.POST("/v1/user/admin/classes/create", func(ctx http.Context) error {
+		var in service.AdminClassCreateRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, operationAdminClassCreate)
+		h := ctx.Middleware(func(c context.Context, req interface{}) (interface{}, error) {
+			return srv.Create(c, req.(*service.AdminClassCreateRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
+
+	r.POST("/v1/user/admin/classes/update", func(ctx http.Context) error {
+		var in service.AdminClassUpdateRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, operationAdminClassUpdate)
+		h := ctx.Middleware(func(c context.Context, req interface{}) (interface{}, error) {
+			return srv.Update(c, req.(*service.AdminClassUpdateRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
+
+	r.POST("/v1/user/admin/classes/delete", func(ctx http.Context) error {
+		var in service.AdminClassDeleteRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, operationAdminClassDelete)
+		h := ctx.Middleware(func(c context.Context, req interface{}) (interface{}, error) {
+			return srv.Delete(c, req.(*service.AdminClassDeleteRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
+
+	r.POST("/v1/user/admin/classes/merge", func(ctx http.Context) error {
+		var in service.AdminClassMergeRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, operationAdminClassMerge)
+		h := ctx.Middleware(func(c context.Context, req interface{}) (interface{}, error) {
+			return srv.Merge(c, req.(*service.AdminClassMergeRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
+
+	r.POST("/v1/user/admin/org/term", func(ctx http.Context) error {
+		var in service.AdminOrgTermRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, operationAdminOrgSetTerm)
+		h := ctx.Middleware(func(c context.Context, req interface{}) (interface{}, error) {
+			return srv.SetOrgTerm(c, req.(*service.AdminOrgTermRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
+}
+
 // ---------------------------------------------------------------- 二期 B2 团队（申请制）
 
 // registerTeamHTTPServer 注册团队申请制接口（spec §7.5）：
@@ -654,6 +780,23 @@ func registerTeamHTTPServer(s *http.Server, srv *service.TeamService) {
 		http.SetOperation(ctx, operationTeamDetail)
 		h := ctx.Middleware(func(c context.Context, req interface{}) (interface{}, error) {
 			return srv.Detail(c, req.(*service.TeamDetailRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
+
+	// GET /v1/user/team/of-user?userId=：他人主页展示「当前团队」只读映射（仅 id/name）
+	r.GET("/v1/user/team/of-user", func(ctx http.Context) error {
+		var in service.TeamOfUserRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, operationTeamOfUser)
+		h := ctx.Middleware(func(c context.Context, req interface{}) (interface{}, error) {
+			return srv.OfUser(c, req.(*service.TeamOfUserRequest))
 		})
 		out, err := h(ctx, &in)
 		if err != nil {
