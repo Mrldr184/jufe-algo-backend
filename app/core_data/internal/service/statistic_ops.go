@@ -761,6 +761,11 @@ func statisticGlobalCachePrefixes() []string {
 	return []string{
 		"statistic:heatmap:0:*",
 		"statistic:ranking:v1:*",
+		// B5：排行榜缓存 key 收敛为 statistic:ranking:v2:<mode>:<scope>（不含分页），
+		// 班级详情/班级团队各自 60s 缓存，管理端清缓存时一并失效。
+		"statistic:ranking:v2:*",
+		"statistic:class-detail:v1:*",
+		"statistic:class-teams:v1:*",
 	}
 }
 

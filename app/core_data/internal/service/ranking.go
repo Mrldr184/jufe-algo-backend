@@ -1,48 +1,58 @@
 package service
 
-// 批量排行榜接口（docs/06 §5.1 第 5 点 / BIZ-03 / API-10）。
+// 排行榜（B5 重写，docs/教学组织与任务系统/01-设计规格.md §10）。
 //
-// 背景：旧前端 Statistics.vue 为每个用户单独请求 /v1/core/statistic/period，
-// 用户数 N 即 N 次请求（外加逐团队 detail 请求），属典型 N+1；本文件用一条
-// 聚合 SQL 一次算出全站用户/团队排名，前端整表只发 1 次请求。
+// 范围与模式：
+//   - mode=user（默认）：全站用户榜；classId 指定班级内用户榜；teamId 指定团队内用户榜；
+//   - mode=class：全站班级榜（班级 = 当前成员生涯 AC 合计；默认人均 AC 降序）；
+//   - mode=team：全站团队榜（读 teams/team_members，已解散团队不进榜）。
 //
-// 统计口径（与旧 GetPeriodCount 保持一致，时区统一 Asia/Shanghai）：
-//   - acCount：user_solved_problems 行数（user_id+platform+problem_key 唯一）；
-//   - submitCount：submit_logs 行数；
-//   - period.submit.*：各时间窗内提交数；
-//   - period.ac.*：各时间窗内 verdict='AC' 的 (platform, problem_key) 去重数，
-//     与 GetPeriodCount 的 COUNT(DISTINCT user|platform|problem_key) 口径等价（按用户分组后）。
+// 统一过滤口径（spec §10.2 / R19）：role_id=3（教师）、is_test=true（测试号）、
+// status<>'active'（离校/毕业/禁用）、deleted_at IS NOT NULL 一律不参与排行；
+// **管理员（role2）正常参与**（R19），旧实现里 username='admin' 的硬排除已删除。
 //
-// 排序稳定：acCount DESC, userId/groupId ASC；pageSize∈[1,50]。
-// 缓存：60s finite TTL（key 含 mode/page/pageSize），由 common/data 的缓存原语统一单飞。
+// 聚合口径（与首页/团队统计保持一致，时区统一 Asia/Shanghai）：
+//   - 生涯 AC：非力扣 = user_solved_problems 行数；力扣 = GREATEST(汇总表 total_ac, 明细行数)；
+//   - 本周 AC：submit_logs 中 verdict='AC' 的 (platform, problem_key) 去重数（同首页本周战报）；
+//   - 零贡献成员/班级/团队也出现在榜单里（R19）。
+//
+// 跨模块：班级/团队成员与用户组织信息只经 contracts.OrgBridge.ListRankingSnapshot/
+// ListTeamsByLeaderClass 读取，本文件不 JOIN users/classes/teams（新增查询走 contracts）。
+//
+// 性能：每条 SQL 都先把成员 user_id 集合下推到 CTE；缓存 key 收敛为
+// (mode, scope)，TTL 60s，全量榜单在内存里分页（pageSize≤50），避免按页重复聚合。
 
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
+	"cwxu-algo/app/common/contracts"
 	data2 "cwxu-algo/app/common/data"
+	"cwxu-algo/app/common/permission"
 
 	"github.com/go-kratos/kratos/v2/errors"
 	"github.com/go-kratos/kratos/v2/log"
 )
 
 const (
-	// rankingModeUser 用户排名；rankingModeTeam 团队排名。
-	rankingModeUser = "user"
-	rankingModeTeam = "team"
+	// rankingModeUser 用户排名；rankingModeClass 班级排名；rankingModeTeam 团队排名。
+	rankingModeUser  = "user"
+	rankingModeClass = "class"
+	rankingModeTeam  = "team"
 
 	defaultRankingPageSize = 10
 	maxRankingPageSize     = 50
-	// maxRankingPage 防止恶意超大 page 造成超大 OFFSET。
+	// maxRankingPage 防止恶意超大 page 造成内存分页下标溢出（page*pageSize 仍远小于 int64 上限）。
 	maxRankingPage = 100000
 
-	// rankingCacheTTL 排行数据缓存时间（有限 TTL，避免全表聚合被连续打穿）。
+	// rankingCacheTTL 排行榜缓存时间（有限 TTL，避免全表聚合被连续打穿）。
 	rankingCacheTTL = time.Minute
 
-	// rankingExcludedUsername 排除系统管理员账号（与旧前端"用户排名不展示 admin"口径一致）。
-	rankingExcludedUsername = "admin"
+	// rankingCacheVersion 缓存 key 版本：B5 口径/字段整体变化，旧 v1 key 自然过期，不混用。
+	rankingCacheVersion = "v2"
 )
 
 // RankingCount 单个时间维度的统计值（字段与 CoreStatisticPeriodItem 对齐）。
@@ -63,21 +73,36 @@ type RankingPeriod struct {
 	Ac     RankingCount `json:"ac"`
 }
 
-// RankingRow 排行榜行。用户模式填 UserID/Username/GroupID/Period；团队模式填 GroupID/GroupName/Members。
+// RankingRow 排行榜行：
+//   - user 行：UserID/Username/Name/Avatar/AcCount/SubmitCount/Period/LastSubmitTime；
+//   - class 行：ClassID/ClassName/ClassType/Term/Members/TotalAC/AvgAC/WeekAC（ID=ClassID）；
+//   - team 行：TeamID/TeamName/Members/TotalAC/AvgAC/WeekAC（ID=TeamID）。
+//
+// 旧 groupId/groupName 已随 groups 下线恒为 0/空，仅按 spec §10.3 保留一版兼容，
+// 下一版删除；前端只应读 classId/teamId。
 type RankingRow struct {
 	ID             int64          `json:"id"`
 	UserID         int64          `json:"userId,omitempty"`
 	Username       string         `json:"username,omitempty"`
 	Name           string         `json:"name"`
 	Avatar         string         `json:"avatar"`
-	GroupID        int64          `json:"groupId"`
-	GroupName      string         `json:"groupName,omitempty"`
+	GroupID        int64          `json:"groupId"`             // Deprecated: 旧分组已下线，恒为 0
+	GroupName      string         `json:"groupName,omitempty"` // Deprecated: 恒为空
 	Describe       string         `json:"describe,omitempty"`
 	AcCount        int64          `json:"acCount"`
 	SubmitCount    int64          `json:"submitCount"`
 	LastSubmitTime int64          `json:"lastSubmitTime"`
 	Members        int64          `json:"members"`
 	Period         *RankingPeriod `json:"period,omitempty"`
+	ClassID        int64          `json:"classId,omitempty"`
+	ClassName      string         `json:"className,omitempty"`
+	ClassType      string         `json:"classType,omitempty"`
+	Term           string         `json:"term,omitempty"`
+	TeamID         int64          `json:"teamId,omitempty"`
+	TeamName       string         `json:"teamName,omitempty"`
+	TotalAC        int64          `json:"totalAc,omitempty"`
+	AvgAC          int64          `json:"avgAc,omitempty"`
+	WeekAC         int64          `json:"weekAc,omitempty"`
 }
 
 // RankingData 排行榜分页数据。
@@ -94,6 +119,20 @@ type RankingResponse struct {
 	Code    int64       `json:"code"`
 	Message string      `json:"message"`
 	Data    RankingData `json:"data"`
+}
+
+// rankingScope 榜单的限定范围（来自 classId/teamId 过滤参数）；零值 = 全站。
+type rankingScope struct {
+	ClassID int64
+	TeamID  int64
+}
+
+// rankingCachePayload 缓存内容：某个 (mode, scope) 下的**全量**榜单行；
+// 请求分页只在内存里切片（spec §10.3 缓存 key 收敛 + 内存分页）。
+type rankingCachePayload struct {
+	Mode  string
+	Rows  []RankingRow
+	Total int64
 }
 
 // rankingWindow 一个统计时间窗 [start, end)。
@@ -148,11 +187,37 @@ func normalizeRankingMode(mode string) (string, error) {
 	switch strings.ToLower(strings.TrimSpace(mode)) {
 	case "", rankingModeUser:
 		return rankingModeUser, nil
+	case rankingModeClass:
+		return rankingModeClass, nil
 	case rankingModeTeam:
 		return rankingModeTeam, nil
 	default:
-		return "", errors.BadRequest("参数错误", "mode 仅支持 user/team")
+		return "", errors.BadRequest("参数错误", "mode 仅支持 user/class/team")
 	}
+}
+
+// normalizeRankingScope 校验范围参数：缺省全站；mode=user 支持 classId 或 teamId（二选一）；
+// mode=class 只认 classId、mode=team 只认 teamId。负值一律 400。
+func normalizeRankingScope(mode string, classID, teamID int64) (rankingScope, error) {
+	if classID < 0 || teamID < 0 {
+		return rankingScope{}, errors.BadRequest("参数错误", "classId/teamId 必须为正整数")
+	}
+	scope := rankingScope{ClassID: classID, TeamID: teamID}
+	switch mode {
+	case rankingModeUser:
+		if classID > 0 && teamID > 0 {
+			return rankingScope{}, errors.BadRequest("参数错误", "classId 与 teamId 不能同时指定")
+		}
+	case rankingModeClass:
+		if teamID > 0 {
+			return rankingScope{}, errors.BadRequest("参数错误", "mode=class 不支持 teamId")
+		}
+	case rankingModeTeam:
+		if classID > 0 {
+			return rankingScope{}, errors.BadRequest("参数错误", "mode=team 不支持 classId")
+		}
+	}
+	return scope, nil
 }
 
 // normalizeRankingPagination 收敛分页参数：page>=1 且不超过 maxRankingPage，pageSize∈[1,50]。
@@ -172,125 +237,449 @@ func normalizeRankingPagination(page, pageSize int64) (int64, int64) {
 	return page, pageSize
 }
 
-// rankingCacheKey 排行缓存 key：包含模式与分页，保证不同页互不串数据。
-func rankingCacheKey(mode string, page, pageSize int64) string {
-	return fmt.Sprintf("statistic:ranking:v1:%s:%d:%d", mode, page, pageSize)
-}
-
-// rankingUserRow 是用户排名 SQL 的扫描目标（列名映射由 gorm 完成）。
-type rankingUserRow struct {
-	UserID          int64
-	Username        string
-	Name            string
-	Avatar          string
-	GroupID         int64
-	AcCount         int64
-	SubmitCount     int64
-	LastSubmitTime  int64
-	SubmitToday     int64
-	SubmitThisWeek  int64
-	SubmitLastWeek  int64
-	SubmitThisMonth int64
-	SubmitLastMonth int64
-	SubmitThisYear  int64
-	SubmitLastYear  int64
-	AcToday         int64
-	AcThisWeek      int64
-	AcLastWeek      int64
-	AcThisMonth     int64
-	AcLastMonth     int64
-	AcThisYear      int64
-	AcLastYear      int64
-}
-
-// buildRankingUserSQL 构造用户排名聚合 SQL 与参数。
-// 一次扫描 submit_logs（走 idx_submit_logs_user_time 覆盖索引）与小表
-// user_solved_problems / user_platform_stats / user_platform_daily_stats 后按 user 聚合，
-// 再 JOIN users 输出分页结果，避免 N+1，且力扣严格按 GREATEST(total_ac, lc_ac) 去重不双计。
-func buildRankingUserSQL(now time.Time, page, pageSize int64) (string, []any) {
-	windows := rankingWindows(now)
-	tomorrowDate := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).AddDate(0, 0, 1).Format("2006-01-02")
-
-	submitArgs := make([]any, 0, len(windows)*2)
-	acArgs := make([]any, 0, len(windows)*2)
-	lcDailyArgs := make([]any, 0, len(windows)*2)
-	submitExprs := make([]string, 0, len(windows))
-	acExprs := make([]string, 0, len(windows))
-	lcDailyExprs := make([]string, 0, len(windows))
-	for _, w := range windows {
-		submitExprs = append(submitExprs, fmt.Sprintf(
-			"COUNT(*) FILTER (WHERE platform <> 'LeetCode' AND time >= ? AND time < ?) AS submit_%s", w.suffix))
-		acExprs = append(acExprs, fmt.Sprintf(
-			"COUNT(DISTINCT (platform, problem_key)) FILTER (WHERE verdict = 'AC' AND time >= ? AND time < ?) AS ac_%s",
-			w.suffix))
-		lcDailyExprs = append(lcDailyExprs, fmt.Sprintf(
-			"COALESCE(SUM(submit_cnt) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_%s",
-			w.suffix))
-		submitArgs = append(submitArgs, w.start, w.end)
-		acArgs = append(acArgs, w.start, w.end)
-		endDate := w.end.Format("2006-01-02")
-		if w.end.Equal(now) {
-			endDate = tomorrowDate
-		}
-		lcDailyArgs = append(lcDailyArgs, w.start.Format("2006-01-02"), endDate)
+// rankingCacheKey 排行缓存 key：收敛为 (mode, scope)，不含 page/pageSize（内存分页）。
+func rankingCacheKey(mode string, scope rankingScope) string {
+	scopeKey := "all"
+	if scope.ClassID > 0 {
+		scopeKey = fmt.Sprintf("class:%d", scope.ClassID)
 	}
-	args := make([]any, 0, len(submitArgs)+len(acArgs)+len(lcDailyArgs)+3)
-	args = append(args, submitArgs...)
-	args = append(args, acArgs...)
-	args = append(args, lcDailyArgs...)
-	args = append(args, rankingExcludedUsername, pageSize, (page-1)*pageSize)
-
-	sql := "WITH submit_agg AS (" +
-		"SELECT user_id, COUNT(*) FILTER (WHERE platform <> 'LeetCode') AS submit_total, " +
-		strings.Join(submitExprs, ", ") + ", " +
-		strings.Join(acExprs, ", ") + ", " +
-		"MAX(time) AS last_submit_time " +
-		"FROM submit_logs GROUP BY user_id" +
-		"), lc_daily AS (" +
-		"SELECT user_id, " + strings.Join(lcDailyExprs, ", ") + " " +
-		"FROM user_platform_daily_stats WHERE platform = 'LeetCode' GROUP BY user_id" +
-		"), lc_stats AS (" +
-		"SELECT user_id, total_submits, total_ac FROM user_platform_stats WHERE platform = 'LeetCode'" +
-		"), solved AS (" +
-		"SELECT user_id, " +
-		"COUNT(*) FILTER (WHERE platform <> 'LeetCode') AS non_lc_ac, " +
-		"COUNT(*) FILTER (WHERE platform = 'LeetCode') AS lc_ac " +
-		"FROM user_solved_problems GROUP BY user_id" +
-		") " +
-		"SELECT u.id AS user_id, u.username, u.name, u.avatar, " +
-		"COALESCE(solved.non_lc_ac, 0) + GREATEST(COALESCE(lc_stats.total_ac, 0), COALESCE(solved.lc_ac, 0)) AS ac_count, " +
-		"COALESCE(submit_agg.submit_total, 0) + COALESCE(lc_stats.total_submits, 0) AS submit_count, " +
-		"COALESCE(EXTRACT(EPOCH FROM submit_agg.last_submit_time)::bigint, 0) AS last_submit_time, " +
-		"COALESCE(submit_agg.submit_today, 0) + COALESCE(lc_daily.submit_today, 0) AS submit_today, " +
-		"COALESCE(submit_agg.submit_this_week, 0) + COALESCE(lc_daily.submit_this_week, 0) AS submit_this_week, " +
-		"COALESCE(submit_agg.submit_last_week, 0) + COALESCE(lc_daily.submit_last_week, 0) AS submit_last_week, " +
-		"COALESCE(submit_agg.submit_this_month, 0) + COALESCE(lc_daily.submit_this_month, 0) AS submit_this_month, " +
-		"COALESCE(submit_agg.submit_last_month, 0) + COALESCE(lc_daily.submit_last_month, 0) AS submit_last_month, " +
-		"COALESCE(submit_agg.submit_this_year, 0) + COALESCE(lc_daily.submit_this_year, 0) AS submit_this_year, " +
-		"COALESCE(submit_agg.submit_last_year, 0) + COALESCE(lc_daily.submit_last_year, 0) AS submit_last_year, " +
-		"COALESCE(submit_agg.ac_today, 0) AS ac_today, " +
-		"COALESCE(submit_agg.ac_this_week, 0) AS ac_this_week, " +
-		"COALESCE(submit_agg.ac_last_week, 0) AS ac_last_week, " +
-		"COALESCE(submit_agg.ac_this_month, 0) AS ac_this_month, " +
-		"COALESCE(submit_agg.ac_last_month, 0) AS ac_last_month, " +
-		"COALESCE(submit_agg.ac_this_year, 0) AS ac_this_year, " +
-		"COALESCE(submit_agg.ac_last_year, 0) AS ac_last_year " +
-		"FROM users u " +
-		"LEFT JOIN submit_agg ON submit_agg.user_id = u.id " +
-		"LEFT JOIN lc_daily ON lc_daily.user_id = u.id " +
-		"LEFT JOIN lc_stats ON lc_stats.user_id = u.id " +
-		"LEFT JOIN solved ON solved.user_id = u.id " +
-		"WHERE u.deleted_at IS NULL AND u.username <> ? " +
-		"ORDER BY ac_count DESC, u.id ASC LIMIT ? OFFSET ?"
-	return sql, args
+	if scope.TeamID > 0 {
+		scopeKey = fmt.Sprintf("team:%d", scope.TeamID)
+	}
+	return fmt.Sprintf("statistic:ranking:%s:%s:%s", rankingCacheVersion, mode, scopeKey)
 }
 
-// 团队榜：旧 groups/users.group_id 已随 0007 下线，这里不再保留团队排名 SQL。
-// 二期 teams 由 B2 建表、团队榜由 B5 重写；当前 team 模式返回空列表（保持接口形状，避免 500）。
+// classDetailCacheKey 班级详情缓存 key（60s）。
+func classDetailCacheKey(classID int64) string {
+	return fmt.Sprintf("statistic:class-detail:v1:%d", classID)
+}
 
-// buildRankingUserCountSQL 用户总数（分页 total）。
-func buildRankingUserCountSQL() (string, []any) {
-	return "SELECT COUNT(*) FROM users u WHERE u.deleted_at IS NULL AND u.username <> ?", []any{rankingExcludedUsername}
+// classTeamsCacheKey 班级团队列表缓存 key（60s）。
+func classTeamsCacheKey(classID int64) string {
+	return fmt.Sprintf("statistic:class-teams:v1:%d", classID)
+}
+
+// Ranking 排行榜入口：缓存全量榜单后内存分页，替换前端逐用户/逐团队 N+1 请求。
+func (s *StatisticService) Ranking(ctx context.Context, mode string, classID, teamID, page, pageSize int64) (*RankingResponse, error) {
+	normalizedMode, err := normalizeRankingMode(mode)
+	if err != nil {
+		return nil, err
+	}
+	scope, err := normalizeRankingScope(normalizedMode, classID, teamID)
+	if err != nil {
+		return nil, err
+	}
+	page, pageSize = normalizeRankingPagination(page, pageSize)
+
+	payload, _, err := data2.GetCacheDalWithTTL[rankingCachePayload](ctx, s.data.RDB, rankingCacheKey(normalizedMode, scope), rankingCacheTTL,
+		func(dst *rankingCachePayload) error {
+			built, err := s.buildRanking(ctx, normalizedMode, scope)
+			if err != nil {
+				return err
+			}
+			*dst = *built
+			return nil
+		})
+	if err != nil {
+		if code := errors.Code(err); code >= 400 && code < 500 {
+			return nil, err
+		}
+		log.Errorf("StatisticService.Ranking: mode=%s scope=%+v page=%d pageSize=%d err=%v", normalizedMode, scope, page, pageSize, err)
+		return nil, errors.InternalServer("内部错误", "服务器内部错误，请稍后重试")
+	}
+
+	list, total := paginateRankingRows(payload.Rows, page, pageSize)
+	return &RankingResponse{
+		Code:    0,
+		Message: "获取排行榜成功",
+		Data: RankingData{
+			Mode:     normalizedMode,
+			Page:     page,
+			PageSize: pageSize,
+			Total:    total,
+			List:     list,
+		},
+	}, nil
+}
+
+// buildRanking 按模式构建全量榜单（在 60s 缓存回源里执行，一次最多 5 条聚合 SQL）。
+func (s *StatisticService) buildRanking(ctx context.Context, mode string, scope rankingScope) (*rankingCachePayload, error) {
+	snapshot, err := s.loadRankingSnapshot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var rows []RankingRow
+	switch mode {
+	case rankingModeClass:
+		rows, err = s.buildClassRanking(ctx, snapshot, scope)
+	case rankingModeTeam:
+		rows, err = s.buildTeamRanking(ctx, snapshot, scope)
+	default:
+		rows, err = s.buildUserRanking(ctx, snapshot, scope)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if rows == nil {
+		rows = []RankingRow{}
+	}
+	return &rankingCachePayload{Mode: mode, Rows: rows, Total: int64(len(rows))}, nil
+}
+
+// loadRankingSnapshot 读取组织快照并做防御性二次过滤。
+func (s *StatisticService) loadRankingSnapshot(ctx context.Context) (*contracts.OrgRankingSnapshot, error) {
+	if s.userBridge == nil {
+		return nil, fmt.Errorf("排行榜组织桥未绑定")
+	}
+	snapshot, err := s.userBridge.ListRankingSnapshot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if snapshot == nil {
+		snapshot = &contracts.OrgRankingSnapshot{}
+	}
+	users := make([]contracts.OrgUser, 0, len(snapshot.Users))
+	for _, user := range snapshot.Users {
+		if !isRankingEligibleUser(user) {
+			continue
+		}
+		users = append(users, user)
+	}
+	snapshot.Users = users
+	return snapshot, nil
+}
+
+// isRankingEligibleUser 榜单参与资格：未删除（契约已过滤）、非教师、非测试号、active。
+// 契约层已经过滤，这里再兜一层，避免契约实现退化把教师/测试号带进统计。
+func isRankingEligibleUser(user contracts.OrgUser) bool {
+	return user.UserID > 0 &&
+		user.RoleID != permission.RoleTeacher &&
+		!user.IsTest &&
+		user.Status == "active"
+}
+
+// buildUserRanking 用户榜：全站 / 班级内（classId）/ 团队内（teamId）。
+func (s *StatisticService) buildUserRanking(ctx context.Context, snapshot *contracts.OrgRankingSnapshot, scope rankingScope) ([]RankingRow, error) {
+	users := snapshot.Users
+	if scope.ClassID > 0 {
+		classType, found := rankingClassType(snapshot, scope.ClassID)
+		if !found {
+			return nil, errors.NotFound("班级不存在", "班级不存在")
+		}
+		users = filterUsersByClass(users, scope.ClassID, classType)
+	}
+	if scope.TeamID > 0 {
+		if !rankingTeamExists(snapshot, scope.TeamID) {
+			return nil, errors.NotFound("团队不存在", "团队不存在或已解散")
+		}
+		users = filterUsersByTeam(users, scope.TeamID)
+	}
+	userIDs := rankingUserIDs(users)
+	stats, err := s.loadUserPeriodStats(ctx, userIDs, rankingNow())
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]RankingRow, 0, len(users))
+	for _, user := range users {
+		stat := stats[user.UserID]
+		rows = append(rows, RankingRow{
+			ID:             user.UserID,
+			UserID:         user.UserID,
+			Username:       user.Username,
+			Name:           user.Name,
+			Avatar:         user.Avatar,
+			AcCount:        stat.AcCount,
+			SubmitCount:    stat.SubmitCount,
+			LastSubmitTime: stat.LastSubmitTime,
+			Members:        1,
+			Period:         stat.Period,
+		})
+	}
+	sortRankingRowsByAc(rows)
+	return rows, nil
+}
+
+// buildClassRanking 班级榜：当前成员（按 push 下来的 user_id 集合）生涯 AC 合计/本周 AC/人数/人均。
+func (s *StatisticService) buildClassRanking(ctx context.Context, snapshot *contracts.OrgRankingSnapshot, scope rankingScope) ([]RankingRow, error) {
+	classes := make([]contracts.ClassBrief, 0, len(snapshot.Classes))
+	for _, class := range snapshot.Classes {
+		if class.Status != "active" {
+			continue
+		}
+		if scope.ClassID > 0 && class.ClassID != scope.ClassID {
+			continue
+		}
+		classes = append(classes, class)
+	}
+	if scope.ClassID > 0 && len(classes) == 0 {
+		return nil, errors.NotFound("班级不存在", "班级不存在或已归档")
+	}
+
+	adminMembers, electiveMembers := groupUsersByClass(snapshot.Users)
+	stats, err := s.loadBasicStats(ctx, classRankingMemberIDs(classes, adminMembers, electiveMembers), rankingNow())
+	if err != nil {
+		return nil, err
+	}
+	return aggregateClassRankingRows(classes, adminMembers, electiveMembers, stats), nil
+}
+
+// aggregateClassRankingRows 纯聚合：班级当前成员生涯 AC 合计/本周 AC/人数/人均（人均向下取整）。
+// 零成员班级也保留（人数 0、合计 0），与 R19「零贡献成员也上榜」口径一致。
+func aggregateClassRankingRows(
+	classes []contracts.ClassBrief,
+	adminMembers, electiveMembers map[int64][]contracts.OrgUser,
+	stats map[int64]rankingBasicStat,
+) []RankingRow {
+	rows := make([]RankingRow, 0, len(classes))
+	for _, class := range classes {
+		members := adminMembers[class.ClassID]
+		if class.Type == "elective" {
+			members = electiveMembers[class.ClassID]
+		}
+		row := RankingRow{
+			ID:        class.ClassID,
+			Name:      class.Name,
+			ClassID:   class.ClassID,
+			ClassName: class.Name,
+			ClassType: class.Type,
+			Term:      class.Term,
+			Members:   int64(len(members)),
+		}
+		total, week := int64(0), int64(0)
+		for _, member := range members {
+			stat := stats[member.UserID]
+			total += stat.TotalAC
+			week += stat.WeekAC
+		}
+		row.TotalAC = total
+		row.WeekAC = week
+		row.AcCount = total
+		if row.Members > 0 {
+			row.AvgAC = total / row.Members
+		}
+		rows = append(rows, row)
+	}
+	sortRankingRowsByAvg(rows)
+	return rows
+}
+
+// buildTeamRanking 团队榜：读 contracts 快照里的 teams/team_members（active），
+// 按成员当前团队聚合生涯 AC/本周 AC/人数/人均。
+func (s *StatisticService) buildTeamRanking(ctx context.Context, snapshot *contracts.OrgRankingSnapshot, scope rankingScope) ([]RankingRow, error) {
+	teams := make([]contracts.TeamBrief, 0, len(snapshot.Teams))
+	for _, team := range snapshot.Teams {
+		if scope.TeamID > 0 && team.TeamID != scope.TeamID {
+			continue
+		}
+		teams = append(teams, team)
+	}
+	if scope.TeamID > 0 && len(teams) == 0 {
+		return nil, errors.NotFound("团队不存在", "团队不存在或已解散")
+	}
+
+	membersByTeam := make(map[int64][]contracts.OrgUser, len(teams))
+	for _, user := range snapshot.Users {
+		if user.TeamID > 0 {
+			membersByTeam[user.TeamID] = append(membersByTeam[user.TeamID], user)
+		}
+	}
+	stats, err := s.loadBasicStats(ctx, teamRankingMemberIDs(teams, membersByTeam), rankingNow())
+	if err != nil {
+		return nil, err
+	}
+	return aggregateTeamRankingRows(teams, membersByTeam, stats), nil
+}
+
+// aggregateTeamRankingRows 纯聚合：团队成员生涯 AC 合计/本周 AC/人数/人均；无成员团队保留 0 行。
+func aggregateTeamRankingRows(teams []contracts.TeamBrief, membersByTeam map[int64][]contracts.OrgUser, stats map[int64]rankingBasicStat) []RankingRow {
+	rows := make([]RankingRow, 0, len(teams))
+	for _, team := range teams {
+		members := membersByTeam[team.TeamID]
+		row := RankingRow{
+			ID:       team.TeamID,
+			Name:     team.Name,
+			Members:  int64(len(members)),
+			TeamID:   team.TeamID,
+			TeamName: team.Name,
+		}
+		total, week := int64(0), int64(0)
+		for _, member := range members {
+			stat := stats[member.UserID]
+			total += stat.TotalAC
+			week += stat.WeekAC
+		}
+		row.TotalAC = total
+		row.WeekAC = week
+		row.AcCount = total
+		if row.Members > 0 {
+			row.AvgAC = total / row.Members
+		}
+		rows = append(rows, row)
+	}
+	sortRankingRowsByAvg(rows)
+	return rows
+}
+
+// classRankingMemberIDs 收集班级榜参与聚合的成员 ID（去重；不把全站用户下推给 SQL）。
+func classRankingMemberIDs(classes []contracts.ClassBrief, adminMembers, electiveMembers map[int64][]contracts.OrgUser) []int64 {
+	seen := make(map[int64]struct{})
+	ids := make([]int64, 0)
+	for _, class := range classes {
+		members := adminMembers[class.ClassID]
+		if class.Type == "elective" {
+			members = electiveMembers[class.ClassID]
+		}
+		for _, member := range members {
+			if member.UserID <= 0 {
+				continue
+			}
+			if _, ok := seen[member.UserID]; ok {
+				continue
+			}
+			seen[member.UserID] = struct{}{}
+			ids = append(ids, member.UserID)
+		}
+	}
+	return ids
+}
+
+// teamRankingMemberIDs 收集团队榜参与聚合的成员 ID（去重）。
+func teamRankingMemberIDs(teams []contracts.TeamBrief, membersByTeam map[int64][]contracts.OrgUser) []int64 {
+	seen := make(map[int64]struct{})
+	ids := make([]int64, 0)
+	for _, team := range teams {
+		for _, member := range membersByTeam[team.TeamID] {
+			if member.UserID <= 0 {
+				continue
+			}
+			if _, ok := seen[member.UserID]; ok {
+				continue
+			}
+			seen[member.UserID] = struct{}{}
+			ids = append(ids, member.UserID)
+		}
+	}
+	return ids
+}
+
+// rankingClassType 在快照里定位班级类型；不存在返回 ("", false)。
+func rankingClassType(snapshot *contracts.OrgRankingSnapshot, classID int64) (string, bool) {
+	for _, class := range snapshot.Classes {
+		if class.ClassID == classID {
+			return class.Type, true
+		}
+	}
+	return "", false
+}
+
+// rankingTeamExists 团队是否在快照的 active 团队集合里。
+func rankingTeamExists(snapshot *contracts.OrgRankingSnapshot, teamID int64) bool {
+	for _, team := range snapshot.Teams {
+		if team.TeamID == teamID {
+			return true
+		}
+	}
+	return false
+}
+
+// filterUsersByClass 按班级类型过滤成员（行政班看 ClassID，选班班看 ElectiveClassID）。
+func filterUsersByClass(users []contracts.OrgUser, classID int64, classType string) []contracts.OrgUser {
+	result := make([]contracts.OrgUser, 0, len(users))
+	for _, user := range users {
+		if classType == "elective" {
+			if user.ElectiveClassID == classID {
+				result = append(result, user)
+			}
+			continue
+		}
+		if user.ClassID == classID {
+			result = append(result, user)
+		}
+	}
+	return result
+}
+
+// filterUsersByTeam 按当前团队过滤成员。
+func filterUsersByTeam(users []contracts.OrgUser, teamID int64) []contracts.OrgUser {
+	result := make([]contracts.OrgUser, 0, len(users))
+	for _, user := range users {
+		if user.TeamID == teamID {
+			result = append(result, user)
+		}
+	}
+	return result
+}
+
+// groupUsersByClass 一次性把用户按行政班/选班班分组，避免逐班遍历全部成员（O(班数×用户数)）。
+func groupUsersByClass(users []contracts.OrgUser) (adminMembers, electiveMembers map[int64][]contracts.OrgUser) {
+	adminMembers = make(map[int64][]contracts.OrgUser)
+	electiveMembers = make(map[int64][]contracts.OrgUser)
+	for _, user := range users {
+		if user.ClassID > 0 {
+			adminMembers[user.ClassID] = append(adminMembers[user.ClassID], user)
+		}
+		if user.ElectiveClassID > 0 {
+			electiveMembers[user.ElectiveClassID] = append(electiveMembers[user.ElectiveClassID], user)
+		}
+	}
+	return adminMembers, electiveMembers
+}
+
+// rankingUserIDs 抽取去重后的用户 ID 列表（快照已按用户唯一，这里仍兜底去重）。
+func rankingUserIDs(users []contracts.OrgUser) []int64 {
+	ids := make([]int64, 0, len(users))
+	seen := make(map[int64]struct{}, len(users))
+	for _, user := range users {
+		if user.UserID <= 0 {
+			continue
+		}
+		if _, ok := seen[user.UserID]; ok {
+			continue
+		}
+		seen[user.UserID] = struct{}{}
+		ids = append(ids, user.UserID)
+	}
+	return ids
+}
+
+// sortRankingRowsByAc 用户榜排序：生涯 AC 降序，userID 升序保证稳定。
+func sortRankingRowsByAc(rows []RankingRow) {
+	sort.Slice(rows, func(i, j int) bool {
+		if rows[i].AcCount != rows[j].AcCount {
+			return rows[i].AcCount > rows[j].AcCount
+		}
+		return rows[i].ID < rows[j].ID
+	})
+}
+
+// sortRankingRowsByAvg 班级/团队榜排序：人均 AC 降序 → 合计 AC 降序 → ID 升序（稳定）。
+func sortRankingRowsByAvg(rows []RankingRow) {
+	sort.Slice(rows, func(i, j int) bool {
+		if rows[i].AvgAC != rows[j].AvgAC {
+			return rows[i].AvgAC > rows[j].AvgAC
+		}
+		if rows[i].TotalAC != rows[j].TotalAC {
+			return rows[i].TotalAC > rows[j].TotalAC
+		}
+		return rows[i].ID < rows[j].ID
+	})
+}
+
+// paginateRankingRows 内存分页：total 恒为全量行数，page 越界返回空数组（不返回 null）。
+func paginateRankingRows(rows []RankingRow, page, pageSize int64) ([]RankingRow, int64) {
+	total := int64(len(rows))
+	if total == 0 {
+		return []RankingRow{}, 0
+	}
+	start := (page - 1) * pageSize
+	if start >= total {
+		return []RankingRow{}, total
+	}
+	end := start + pageSize
+	if end > total {
+		end = total
+	}
+	return rows[start:end], total
 }
 
 // rankingPeriodFromRow 把 SQL 扫描结果转换为前端可直接复用的周期结构。
@@ -306,75 +695,4 @@ func rankingPeriodFromRow(r rankingUserRow) *RankingPeriod {
 		ThisYear: r.AcThisYear, LastYear: r.AcLastYear, Total: r.AcCount,
 	}
 	return &RankingPeriod{Submit: submit, Ac: ac}
-}
-
-// userRowsToRankingRows 把 SQL 结果转换为接口行（user 模式）。
-func userRowsToRankingRows(rows []rankingUserRow) []RankingRow {
-	result := make([]RankingRow, 0, len(rows))
-	for _, r := range rows {
-		result = append(result, RankingRow{
-			ID:             r.UserID,
-			UserID:         r.UserID,
-			Username:       r.Username,
-			Name:           r.Name,
-			Avatar:         r.Avatar,
-			GroupID:        r.GroupID,
-			AcCount:        r.AcCount,
-			SubmitCount:    r.SubmitCount,
-			LastSubmitTime: r.LastSubmitTime,
-			Members:        1,
-			Period:         rankingPeriodFromRow(r),
-		})
-	}
-	return result
-}
-
-// Ranking 全站排行榜：一次聚合 SQL 输出分页结果，替换前端逐用户 N+1 请求。
-func (s *StatisticService) Ranking(ctx context.Context, mode string, page, pageSize int64) (*RankingResponse, error) {
-	normalizedMode, err := normalizeRankingMode(mode)
-	if err != nil {
-		return nil, err
-	}
-	page, pageSize = normalizeRankingPagination(page, pageSize)
-	cacheKey := rankingCacheKey(normalizedMode, page, pageSize)
-	data, _, err := data2.GetCacheDalWithTTL[RankingData](ctx, s.data.RDB, cacheKey, rankingCacheTTL, func(dst *RankingData) error {
-		built, err := s.queryRanking(ctx, normalizedMode, page, pageSize)
-		if err != nil {
-			return err
-		}
-		*dst = *built
-		return nil
-	})
-	if err != nil {
-		log.Errorf("StatisticService.Ranking: mode=%s page=%d pageSize=%d err=%v", normalizedMode, page, pageSize, err)
-		return nil, errors.InternalServer("内部错误", "服务器内部错误，请稍后重试")
-	}
-	return &RankingResponse{Code: 0, Message: "获取排行榜成功", Data: *data}, nil
-}
-
-// queryRanking 执行排行榜聚合查询（带 60s 缓存由调用方负责）。
-func (s *StatisticService) queryRanking(ctx context.Context, mode string, page, pageSize int64) (*RankingData, error) {
-	now := rankingNow()
-	data := RankingData{Mode: mode, Page: page, PageSize: pageSize}
-	switch mode {
-	case rankingModeTeam:
-		// 旧分组表已下线；团队榜由 B5（feat/org-b5-ranking）重写。先返回空列表保持接口形状。
-		data.Total = 0
-		data.List = []RankingRow{}
-	default:
-		countSQL, countArgs := buildRankingUserCountSQL()
-		if err := s.data.DB.WithContext(ctx).Raw(countSQL, countArgs...).Scan(&data.Total).Error; err != nil {
-			return nil, fmt.Errorf("统计用户总数失败: %w", err)
-		}
-		sql, args := buildRankingUserSQL(now, page, pageSize)
-		var rows []rankingUserRow
-		if err := s.data.DB.WithContext(ctx).Raw(sql, args...).Scan(&rows).Error; err != nil {
-			return nil, fmt.Errorf("查询用户排行失败: %w", err)
-		}
-		data.List = userRowsToRankingRows(rows)
-	}
-	if data.List == nil {
-		data.List = []RankingRow{}
-	}
-	return &data, nil
 }

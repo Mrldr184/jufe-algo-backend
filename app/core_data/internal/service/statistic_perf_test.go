@@ -199,7 +199,9 @@ func TestStatisticCachePrefixesExcludeRemovedDetail(t *testing.T) {
 	allPrefixes = append(allPrefixes, statisticGlobalCachePrefixes()...)
 	allPrefixes = append(allPrefixes, statisticLegacyCachePrefixes(7)...)
 	for _, pattern := range allPrefixes {
-		if strings.Contains(pattern, "detail") {
+		// B5 起 statistic:class-detail/v1:* 是仍在读写的班级详情缓存；这里只拦已下线的
+		// core:*:detail:* 旧前缀（API-02 清理口径红线）。
+		if strings.Contains(pattern, "core:submit_log:detail") || strings.Contains(pattern, "core:contest_log:detail") {
 			t.Fatalf("已下线的 detail 前缀不应出现在清理口径（API-02）: %s", pattern)
 		}
 		if !strings.HasPrefix(pattern, "statistic:") && !strings.HasPrefix(pattern, "core:contest_log:user:") {
@@ -212,10 +214,20 @@ func TestStatisticCachePrefixesExcludeRemovedDetail(t *testing.T) {
 		t.Fatalf("用户级前缀只应包含本用户热力图: %#v", userPrefixes)
 	}
 	globalPrefixes := statisticGlobalCachePrefixes()
-	if len(globalPrefixes) != 2 ||
-		globalPrefixes[0] != "statistic:heatmap:0:*" ||
-		globalPrefixes[1] != "statistic:ranking:v1:*" {
-		t.Fatalf("全站共享前缀口径错误: %#v", globalPrefixes)
+	wantGlobal := []string{
+		"statistic:heatmap:0:*",
+		"statistic:ranking:v1:*",
+		"statistic:ranking:v2:*",
+		"statistic:class-detail:v1:*",
+		"statistic:class-teams:v1:*",
+	}
+	if len(globalPrefixes) != len(wantGlobal) {
+		t.Fatalf("全站共享前缀口径错误: %#v, want %#v", globalPrefixes, wantGlobal)
+	}
+	for i := range wantGlobal {
+		if globalPrefixes[i] != wantGlobal[i] {
+			t.Fatalf("全站共享前缀口径错误: %#v, want %#v", globalPrefixes, wantGlobal)
+		}
 	}
 	legacyPrefixes := statisticLegacyCachePrefixes(7)
 	if len(legacyPrefixes) != 1 || legacyPrefixes[0] != "core:contest_log:user:7:*" {
@@ -229,17 +241,20 @@ func TestCacheClearScope(t *testing.T) {
 	scope := append([]string{}, keys...)
 	scope = append(scope, prefixes...)
 	for _, key := range scope {
-		if strings.Contains(key, "detail") {
+		if strings.Contains(key, "core:submit_log:detail") || strings.Contains(key, "core:contest_log:detail") {
 			t.Fatalf("清理口径不应包含已下线 detail 前缀: %s", key)
 		}
 	}
-	// 允许的扫描前缀只有热力图与排行榜；其余都必须是可以直接 DEL 的精确 key。
+	// 允许的扫描前缀：热力图、排行榜（v1 旧 key + v2 新 key）、班级详情/班级团队；其余必须精确 key。
 	for _, pattern := range scope {
 		if !strings.ContainsAny(pattern, "*?[") {
 			continue
 		}
 		if !strings.HasPrefix(pattern, "statistic:heatmap:") &&
 			!strings.HasPrefix(pattern, "statistic:ranking:v1:") &&
+			!strings.HasPrefix(pattern, "statistic:ranking:v2:") &&
+			!strings.HasPrefix(pattern, "statistic:class-detail:v1:") &&
+			!strings.HasPrefix(pattern, "statistic:class-teams:v1:") &&
 			!strings.HasPrefix(pattern, "core:contest_log:user:") {
 			t.Fatalf("清理口径出现非预期模糊前缀: %s", pattern)
 		}

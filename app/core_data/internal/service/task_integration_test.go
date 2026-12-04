@@ -18,6 +18,7 @@ import (
 	"context"
 	"database/sql"
 	"os"
+	"sort"
 	"sync"
 	"testing"
 	"time"
@@ -111,6 +112,58 @@ func (f *fakeTaskOrgBridge) GetTeamBrief(_ context.Context, teamID int64) (*cont
 	}
 	copied := team
 	return &copied, nil
+}
+
+// ListRankingSnapshot 模拟 B5 排行榜组织快照：返回全部班级/active 团队/参与榜单的用户。
+func (f *fakeTaskOrgBridge) ListRankingSnapshot(_ context.Context) (*contracts.OrgRankingSnapshot, error) {
+	classes := make([]contracts.ClassBrief, 0, len(f.classes))
+	for _, class := range f.classes {
+		classes = append(classes, class)
+	}
+	teams := make([]contracts.TeamBrief, 0, len(f.teams))
+	for _, team := range f.teams {
+		if team.Status == "active" {
+			teams = append(teams, team)
+		}
+	}
+	users := make([]contracts.OrgUser, 0, len(f.users))
+	for _, user := range f.users {
+		if user.RoleID == 3 || user.IsTest || user.Status != "active" {
+			continue
+		}
+		users = append(users, user)
+	}
+	sort.Slice(users, func(i, j int) bool { return users[i].UserID < users[j].UserID })
+	sort.Slice(classes, func(i, j int) bool { return classes[i].ClassID < classes[j].ClassID })
+	sort.Slice(teams, func(i, j int) bool { return teams[i].TeamID < teams[j].TeamID })
+	return &contracts.OrgRankingSnapshot{Classes: classes, Teams: teams, Users: users}, nil
+}
+
+// ListTeamsByLeaderClass 模拟「队长当前属于该班」的 active 团队列表。
+func (f *fakeTaskOrgBridge) ListTeamsByLeaderClass(_ context.Context, classID int64) ([]contracts.TeamBrief, error) {
+	class, ok := f.classes[classID]
+	if !ok {
+		return nil, nil
+	}
+	result := make([]contracts.TeamBrief, 0)
+	for _, team := range f.teams {
+		if team.Status != "active" {
+			continue
+		}
+		leader, ok := f.users[team.LeaderID]
+		if !ok {
+			continue
+		}
+		column := leader.ClassID
+		if class.Type == "elective" {
+			column = leader.ElectiveClassID
+		}
+		if column == classID {
+			result = append(result, team)
+		}
+	}
+	sort.Slice(result, func(i, j int) bool { return result[i].TeamID < result[j].TeamID })
+	return result, nil
 }
 
 func (f *fakeTaskOrgBridge) GetUsersByIDs(_ context.Context, userIDs []int64) (map[int64]contracts.UserBrief, error) {

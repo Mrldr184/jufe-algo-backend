@@ -167,6 +167,41 @@ go build -o /tmp/juxfe-algo ./cmd/server
 - Markdown 只存源不渲染；`category='honor'` 只作为荣誉长文载体，普通文章列表不返回；
   荣誉墙成员展示名经 `contracts.UserBridge.GetUsersByIDs` 批量补全（core_data 不 JOIN users）。
 
+### 二期 B5 统计与排行榜（已实现）
+
+- 迁移 `0011_ranking_indexes.sql`：`idx_submit_logs_user_time_ac`（submit_logs 的 AC 部分索引，
+  服务本周 AC 与近 365 天每日 AC 的 Index Only Scan）、`idx_users_ranking_eligible`
+  （users 的榜单参与者部分覆盖索引：未删除 + role_id<>3 + is_test=false + status='active'）；
+  Up/Down 成对、幂等、StatementBegin/End + post-check DO；migrations_test 增加 0011 清单断言。
+- `app/core_data/internal/service/ranking.go` 重写（spec §10 / R4/R5/R19）：
+  - 删除旧 `username='admin'` 硬排除（R19 要求管理员参与）；统一过滤 **教师（role3）、测试号（is_test）、
+    非 active 账号、已删除用户**；零贡献成员/班级/团队照常上榜；
+  - `mode=user|class|team`；user 模式支持 `classId`（班级内用户榜）/ `teamId`（团队内用户榜），
+    二者不能同时指定；mode=class/team 时对应 id 作为单对象过滤；
+  - `mode=team` 改读 `teams`/`team_members`（B2 模型；旧 groups 已下线，不再静默全空）；
+  - 行字段：user 行保留 userId/username/name/avatar/period/lastSubmitTime；class 行 classId/className/
+    classType/term/members/totalAc/avgAc/weekAc；team 行 teamId/teamName + 同组聚合字段；
+    旧 groupId/groupName 恒为 0/空，按 spec §10.3 保留一版兼容、下一版删除；
+  - 排序：用户榜生涯 AC 降序；班级/团队榜默认人均 AC 降序（R5，人均向下取整），并列按合计 AC、ID 升序；
+  - 缓存 key 收敛为 `statistic:ranking:v2:<mode>:<scope>`（不含 page/pageSize），全量行缓存 TTL 60s、
+    请求侧内存分页（pageSize≤50），避免按页重复聚合；管理端清缓存前缀同步登记。
+- 新增手写接口（全部登录态，不进白名单；学生可看所有班级，不返回学号/邮箱）：
+  `GET /v1/core/statistic/class-detail?classId=`（汇总条 + 成员表/班内榜 + 近 365 天每日 AC 合计与
+  活跃人数序列，60s 缓存；不存在 404，已归档班级仍可查历史）、
+  `GET /v1/core/statistic/class-teams?classId=`（队长当前属于该班的 active 团队 + 团队统计，60s 缓存）。
+- 聚合口径（与首页/团队统计一致）：生涯 AC = 非力扣 `user_solved_problems` 行数 +
+  力扣 `GREATEST(user_platform_stats.total_ac, 明细行数)`；本周 AC = `submit_logs` 中 verdict='AC' 的
+  `(platform, problem_key)` 去重数；时区统一 Asia/Shanghai。班级/团队合计在 Go 侧按成员求和，
+  同一成员集合只查一次 SQL，不逐班/逐用户 N+1。
+- 跨模块：`contracts.OrgBridge` 新增 `ListRankingSnapshot`（班级 + active 团队 + 参与榜单用户）与
+  `ListTeamsByLeaderClass`（class-teams 用），`OrgUser` 增加 `IsTest`；B5 新查询全部走 contracts，
+  不 JOIN users/classes/teams。成员 user_id 集合先下推到每个 CTE 的 `WHERE user_id IN (...)`。
+- 全组状态班级筛选不再新增页面接口：教师/助教/管理员直接调 ranking `mode=user&classId=` +
+  period/lastSubmitTime（与 v11 全组页字段一致）。
+- 单测：模式/范围/分页/缓存 key、SQL 占位符与下推过滤、教师/测试号/离校过滤、班级/团队/用户榜口径、
+  班内榜 rank、内存分页、空班/404、class-detail 零填充 365 天、class-teams 队长班匹配；
+  集成测试（-tags=integration）用真实 PG 覆盖教师/测试号排除、合计/人均/本周、每日 AC/活跃序列与团队榜。
+
 ## 六、配置和密钥都在哪
 
 | 东西 | 在哪 | 注意事项 |

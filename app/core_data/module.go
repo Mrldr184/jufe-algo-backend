@@ -72,7 +72,7 @@ func NewModule(db *gorm.DB, rdb *redis.Client, redisOpt asynq.RedisClientOpt) (*
 	submitLogService := coresvc.NewSubmitLogService(spiderDal, dataSet)
 	statisticDal := dal.NewStatisticDal(db, rdb)
 	statisticUseCase := service.NewStatisticUseCase(statisticDal, rdb)
-	statisticService := coresvc.NewStatistic(statisticUseCase, dataSet)
+	statisticService := coresvc.NewStatistic(statisticUseCase, dataSet, holder)
 	contestLogService := coresvc.NewContestLogService(spiderDal, dataSet, holder)
 	bulletinDal := dal.NewBulletinDal(dataSet)
 	bulletinService := coresvc.NewBulletinService(bulletinDal)

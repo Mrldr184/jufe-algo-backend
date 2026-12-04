@@ -237,3 +237,21 @@ func (h *userBridgeHolder) GetTeamBrief(ctx context.Context, teamID int64) (*con
 	}
 	return bridge.GetTeamBrief(ctx, teamID)
 }
+
+// ListRankingSnapshot 透传排行榜组织快照（B5，user 模块实现）。
+func (h *userBridgeHolder) ListRankingSnapshot(ctx context.Context) (*contracts.OrgRankingSnapshot, error) {
+	bridge, err := h.get()
+	if err != nil {
+		return nil, err
+	}
+	return bridge.ListRankingSnapshot(ctx)
+}
+
+// ListTeamsByLeaderClass 透传「队长属于该班」的 active 团队列表（B5，user 模块实现）。
+func (h *userBridgeHolder) ListTeamsByLeaderClass(ctx context.Context, classID int64) ([]contracts.TeamBrief, error) {
+	bridge, err := h.get()
+	if err != nil {
+		return nil, err
+	}
+	return bridge.ListTeamsByLeaderClass(ctx, classID)
+}

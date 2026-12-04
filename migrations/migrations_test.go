@@ -964,3 +964,51 @@ func TestMigration0010Inventory(t *testing.T) {
 		t.Fatal("0010 must rely on goose default transaction")
 	}
 }
+
+// TestMigration0011Inventory 验证 0011 建立 B5 统计/排行榜辅助索引：
+// submit_logs 的 AC 部分索引（Index Only Scan）、users 的榜单参与者部分覆盖索引，
+// 并有 post-check DO 块与 Down 段；Up 段不得破坏性 DROP。
+func TestMigration0011Inventory(t *testing.T) {
+	mf := loadMigrationByVersion(t, 11)
+	res := scanAnnotations(t, mf.name, mf.body)
+	up := res.upSQL.String()
+	down := res.downSQL.String()
+
+	for _, mustContain := range []string{
+		"CREATE INDEX IF NOT EXISTS idx_submit_logs_user_time_ac",
+		"ON submit_logs (user_id, time DESC)",
+		"INCLUDE (platform, problem_key)",
+		"WHERE verdict = 'AC'",
+		"CREATE INDEX IF NOT EXISTS idx_users_ranking_eligible",
+		"ON users (id)",
+		"INCLUDE (username, name, avatar, role_id, status, is_test, class_id, elective_class_id)",
+		"WHERE deleted_at IS NULL AND role_id <> 3 AND is_test = FALSE AND status = 'active'",
+		"RAISE EXCEPTION '0011 migration verification failed",
+		"to_regclass('public.idx_submit_logs_user_time_ac')",
+		"to_regclass('public.idx_users_ranking_eligible')",
+		"indexname = 'idx_submit_logs_user_time_ac'",
+		"indexname = 'idx_users_ranking_eligible'",
+	} {
+		if !strings.Contains(up, mustContain) {
+			t.Errorf("0011 up section missing %q", mustContain)
+		}
+	}
+
+	// 排行榜索引迁移只建索引，不得在 Up 段做破坏性 DROP。
+	if got := droppedTables(up); len(got) != 0 {
+		t.Errorf("0011 up section must not drop tables, got %v", got)
+	}
+
+	for _, mustDrop := range []string{
+		"DROP INDEX IF EXISTS idx_users_ranking_eligible;",
+		"DROP INDEX IF EXISTS idx_submit_logs_user_time_ac;",
+	} {
+		if !strings.Contains(down, mustDrop) {
+			t.Errorf("0011 down section missing %q", mustDrop)
+		}
+	}
+
+	if strings.Contains(mf.body, "+goose NO TRANSACTION") {
+		t.Fatal("0011 must rely on goose default transaction")
+	}
+}
