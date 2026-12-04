@@ -138,6 +138,8 @@ go build -o /tmp/juxfe-algo ./cmd/server
   管理员/教师全部对象；手动项只能教师/助教/管理员创建；手动确认教师/助教(限本班)/管理员；统计/导出三种管理角色。
 - 跨模块：`contracts.OrgBridge`（GetUserOrg/GetUserOrgs/ListClassMembers/ListTeamMembers/GetClassBrief/GetTeamBrief）
   由 user 模块实现，core_data 不 JOIN users/classes/teams；任务对象成员按当前班级/团队**实时解析**。
+- 并发安全（P0 复核修复）：归档/修改/人工确认入口都在事务内先对 `tasks` 行 `SELECT ... FOR UPDATE`，
+  锁内重读 items/targets、构建快照并写 checks；归档前提交的确认一定进快照，归档后到达的确认 409。
 
 ## 六、配置和密钥都在哪
 

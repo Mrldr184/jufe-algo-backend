@@ -39,6 +39,13 @@ func usableTx(tx *gorm.DB, db *gorm.DB) *gorm.DB {
 	return db
 }
 
+// lockForUpdate 构造 SELECT ... FOR UPDATE 子句。
+// 归档/修改/人工确认都先锁 tasks 行：保证「快照构建 → 状态更新 → 写 checks」串行化，
+// 不会出现人工确认落在快照构建与归档提交之间而丢失（P0 并发竞态修复）。
+func lockForUpdate() clause.Expression {
+	return clause.Locking{Strength: "UPDATE"}
+}
+
 // placeholders 生成 "?,?,?" 形式的占位符串（参数个数由调用方控制，禁止拼接用户输入）。
 func placeholders(n int) string {
 	if n <= 0 {
@@ -86,20 +93,33 @@ func (d *TaskDal) GetTask(ctx context.Context, taskID int64) (*model.Task, error
 	return d.getTask(d.db.WithContext(ctx), taskID)
 }
 
-// GetTaskTx 事务内读取任务。
-func (d *TaskDal) GetTaskTx(tx *gorm.DB, taskID int64) (*model.Task, error) {
-	if tx == nil {
-		return nil, fmt.Errorf("task dal: GetTaskTx 需要事务")
-	}
-	return d.getTask(tx, taskID)
-}
-
 func (d *TaskDal) getTask(db *gorm.DB, taskID int64) (*model.Task, error) {
 	if taskID <= 0 {
 		return nil, nil
 	}
 	var task model.Task
 	err := db.Where("id = ?", taskID).First(&task).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &task, nil
+}
+
+// GetTaskForUpdate 在事务内对 tasks 行加行锁并读取（不存在返回 (nil, nil)）。
+// 归档/修改/人工确认的唯一锁入口：锁内重读 items/targets/checks 并完成写入，
+// 保证人工确认不会落在快照构建与归档提交之间（P0 并发竞态修复）。
+func (d *TaskDal) GetTaskForUpdate(ctx context.Context, tx *gorm.DB, taskID int64) (*model.Task, error) {
+	if tx == nil {
+		return nil, fmt.Errorf("task dal: GetTaskForUpdate 需要事务")
+	}
+	if taskID <= 0 {
+		return nil, nil
+	}
+	var task model.Task
+	err := tx.WithContext(ctx).Clauses(lockForUpdate()).Where("id = ?", taskID).First(&task).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	}
@@ -134,19 +154,25 @@ func (d *TaskDal) CreateSnapshotTx(tx *gorm.DB, taskID int64, payload string) er
 		Create(&model.TaskSnapshot{TaskID: taskID, Payload: payload, CreatedAt: time.Now()}).Error
 }
 
-// CreateSnapshot 非事务写入归档快照（已归档任务补写快照用，幂等）。
-func (d *TaskDal) CreateSnapshot(ctx context.Context, taskID int64, payload string) error {
-	return d.db.WithContext(ctx).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "task_id"}}, DoNothing: true}).
-		Create(&model.TaskSnapshot{TaskID: taskID, Payload: payload, CreatedAt: time.Now()}).Error
-}
-
 // GetSnapshot 读取归档快照；不存在返回 (nil, nil)。
 func (d *TaskDal) GetSnapshot(ctx context.Context, taskID int64) (*model.TaskSnapshot, error) {
+	return d.getSnapshot(d.db.WithContext(ctx), taskID)
+}
+
+// GetSnapshotTx 事务内读取归档快照（归档/补写快照的幂等分支用）。
+func (d *TaskDal) GetSnapshotTx(tx *gorm.DB, taskID int64) (*model.TaskSnapshot, error) {
+	if tx == nil {
+		return nil, fmt.Errorf("task dal: GetSnapshotTx 需要事务")
+	}
+	return d.getSnapshot(tx, taskID)
+}
+
+func (d *TaskDal) getSnapshot(db *gorm.DB, taskID int64) (*model.TaskSnapshot, error) {
 	if taskID <= 0 {
 		return nil, nil
 	}
 	var snapshot model.TaskSnapshot
-	err := d.db.WithContext(ctx).Where("task_id = ?", taskID).First(&snapshot).Error
+	err := db.Where("task_id = ?", taskID).First(&snapshot).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
 	}
@@ -296,8 +322,20 @@ func normalizeTaskPage(page, pageSize int64) (int64, int64) {
 
 // ListItems 读取任务全部 item（按 sort,id 升序）。
 func (d *TaskDal) ListItems(ctx context.Context, taskID int64) ([]model.TaskItem, error) {
+	return d.listItems(d.db.WithContext(ctx), taskID)
+}
+
+// ListItemsTx 事务内读取任务全部 item（归档/修改在任务行锁内重读，避免读到旧状态）。
+func (d *TaskDal) ListItemsTx(tx *gorm.DB, taskID int64) ([]model.TaskItem, error) {
+	if tx == nil {
+		return nil, fmt.Errorf("task dal: ListItemsTx 需要事务")
+	}
+	return d.listItems(tx, taskID)
+}
+
+func (d *TaskDal) listItems(db *gorm.DB, taskID int64) ([]model.TaskItem, error) {
 	rows := make([]model.TaskItem, 0)
-	err := d.db.WithContext(ctx).Where("task_id = ?", taskID).Order("sort ASC, id ASC").Find(&rows).Error
+	err := db.Where("task_id = ?", taskID).Order("sort ASC, id ASC").Find(&rows).Error
 	return rows, err
 }
 
@@ -313,8 +351,20 @@ func (d *TaskDal) ListItemsByTaskIDs(ctx context.Context, taskIDs []int64) ([]mo
 
 // ListTargets 读取任务全部对象。
 func (d *TaskDal) ListTargets(ctx context.Context, taskID int64) ([]model.TaskTarget, error) {
+	return d.listTargets(d.db.WithContext(ctx), taskID)
+}
+
+// ListTargetsTx 事务内读取任务全部对象（任务行锁内重读）。
+func (d *TaskDal) ListTargetsTx(tx *gorm.DB, taskID int64) ([]model.TaskTarget, error) {
+	if tx == nil {
+		return nil, fmt.Errorf("task dal: ListTargetsTx 需要事务")
+	}
+	return d.listTargets(tx, taskID)
+}
+
+func (d *TaskDal) listTargets(db *gorm.DB, taskID int64) ([]model.TaskTarget, error) {
 	rows := make([]model.TaskTarget, 0)
-	err := d.db.WithContext(ctx).Where("task_id = ?", taskID).Order("id ASC").Find(&rows).Error
+	err := db.Where("task_id = ?", taskID).Order("id ASC").Find(&rows).Error
 	return rows, err
 }
 
@@ -330,22 +380,25 @@ func (d *TaskDal) ListTargetsByTaskIDs(ctx context.Context, taskIDs []int64) ([]
 
 // ---------------------------------------------------------------- task_item_checks
 
-// ListChecksByTask 读取任务全部人工确认记录（统计/快照用）。
-func (d *TaskDal) ListChecksByTask(ctx context.Context, taskID int64) ([]model.TaskItemCheck, error) {
-	rows := make([]model.TaskItemCheck, 0)
-	err := d.db.WithContext(ctx).Where("task_id = ?", taskID).Find(&rows).Error
-	return rows, err
-}
-
 // ListChecksByTaskUsers 读取任务内指定用户集合的人工确认记录。
 func (d *TaskDal) ListChecksByTaskUsers(ctx context.Context, taskID int64, userIDs []int64) ([]model.TaskItemCheck, error) {
+	return d.listChecksByTaskUsers(d.db.WithContext(ctx), taskID, userIDs)
+}
+
+// ListChecksByTaskUsersTx 事务内读取人工确认记录（归档快照在任务行锁内读取，保证不漏确认）。
+func (d *TaskDal) ListChecksByTaskUsersTx(tx *gorm.DB, taskID int64, userIDs []int64) ([]model.TaskItemCheck, error) {
+	if tx == nil {
+		return nil, fmt.Errorf("task dal: ListChecksByTaskUsersTx 需要事务")
+	}
+	return d.listChecksByTaskUsers(tx, taskID, userIDs)
+}
+
+func (d *TaskDal) listChecksByTaskUsers(db *gorm.DB, taskID int64, userIDs []int64) ([]model.TaskItemCheck, error) {
 	rows := make([]model.TaskItemCheck, 0)
 	if taskID <= 0 || len(userIDs) == 0 {
 		return rows, nil
 	}
-	err := d.db.WithContext(ctx).
-		Where("task_id = ? AND user_id IN ?", taskID, userIDs).
-		Find(&rows).Error
+	err := db.Where("task_id = ? AND user_id IN ?", taskID, userIDs).Find(&rows).Error
 	return rows, err
 }
 
@@ -361,23 +414,30 @@ func (d *TaskDal) ListChecksByUserForTasks(ctx context.Context, userID int64, ta
 	return rows, err
 }
 
-// UpsertCheck 写入/更新人工确认（同一 item+user 只保留一行，人工确认优先于自动判定）。
-func (d *TaskDal) UpsertCheck(ctx context.Context, check *model.TaskItemCheck) error {
+// UpsertCheckTx 在事务内写入/更新人工确认（同一 item+user 只保留一行，人工确认优先于自动判定）。
+// 必须与 tasks 行锁同一事务提交：防止人工确认落在归档快照构建与归档提交之间而丢失。
+func (d *TaskDal) UpsertCheckTx(tx *gorm.DB, check *model.TaskItemCheck) error {
+	if tx == nil {
+		return fmt.Errorf("task dal: UpsertCheckTx 需要事务")
+	}
 	if check == nil {
 		return fmt.Errorf("task dal: check 不能为 nil")
 	}
 	if check.CheckedAt.IsZero() {
 		check.CheckedAt = time.Now()
 	}
-	return d.db.WithContext(ctx).Clauses(clause.OnConflict{
+	return tx.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "item_id"}, {Name: "user_id"}},
 		DoUpdates: clause.AssignmentColumns([]string{"task_id", "checked_by", "note", "checked_at"}),
 	}).Create(check).Error
 }
 
-// DeleteCheck 撤销人工确认；返回删除行数（0 表示本来就没有确认记录）。
-func (d *TaskDal) DeleteCheck(ctx context.Context, itemID, userID int64) (int64, error) {
-	result := d.db.WithContext(ctx).Where("item_id = ? AND user_id = ?", itemID, userID).
+// DeleteCheckTx 在事务内撤销人工确认；返回删除行数（0 表示本来就没有确认记录）。
+func (d *TaskDal) DeleteCheckTx(tx *gorm.DB, itemID, userID int64) (int64, error) {
+	if tx == nil {
+		return 0, fmt.Errorf("task dal: DeleteCheckTx 需要事务")
+	}
+	result := tx.Where("item_id = ? AND user_id = ?", itemID, userID).
 		Delete(&model.TaskItemCheck{})
 	return result.RowsAffected, result.Error
 }
@@ -394,6 +454,18 @@ type SolvedPair struct {
 // ListSolvedPairs 批量查询「指定题」完成情况：命中 (user, platform, problem_key) 即完成。
 // 直接查 user_solved_problems（不复用个人周期统计缓存，避免口径漂移，spec §8.2）。
 func (d *TaskDal) ListSolvedPairs(ctx context.Context, userIDs []int64, pairs [][2]string) (map[SolvedPair]struct{}, error) {
+	return d.listSolvedPairs(d.db.WithContext(ctx), userIDs, pairs)
+}
+
+// ListSolvedPairsTx 事务内查询指定题完成情况（归档快照在任务行锁内构建）。
+func (d *TaskDal) ListSolvedPairsTx(tx *gorm.DB, userIDs []int64, pairs [][2]string) (map[SolvedPair]struct{}, error) {
+	if tx == nil {
+		return nil, fmt.Errorf("task dal: ListSolvedPairsTx 需要事务")
+	}
+	return d.listSolvedPairs(tx, userIDs, pairs)
+}
+
+func (d *TaskDal) listSolvedPairs(db *gorm.DB, userIDs []int64, pairs [][2]string) (map[SolvedPair]struct{}, error) {
 	result := make(map[SolvedPair]struct{})
 	if len(userIDs) == 0 || len(pairs) == 0 {
 		return result, nil
@@ -415,7 +487,7 @@ func (d *TaskDal) ListSolvedPairs(ctx context.Context, userIDs []int64, pairs []
 		Platform   string `gorm:"column:platform"`
 		ProblemKey string `gorm:"column:problem_key"`
 	}
-	if err := d.db.WithContext(ctx).Raw(sql, args...).Scan(&rows).Error; err != nil {
+	if err := db.Raw(sql, args...).Scan(&rows).Error; err != nil {
 		return nil, err
 	}
 	for _, row := range rows {
@@ -427,6 +499,18 @@ func (d *TaskDal) ListSolvedPairs(ctx context.Context, userIDs []int64, pairs []
 // CountWindowAC 批量统计「刷题量」：任务窗口 [startAt,dueAt) 内 verdict=AC 的 (platform,problem_key) 去重题数。
 // 窗口固定、过期不延长；直接查 submit_logs（spec §8.2 已定死口径）。
 func (d *TaskDal) CountWindowAC(ctx context.Context, userIDs []int64, startAt, dueAt time.Time) (map[int64]int64, error) {
+	return d.countWindowAC(d.db.WithContext(ctx), userIDs, startAt, dueAt)
+}
+
+// CountWindowACTx 事务内统计窗口 AC 去重题数（归档快照在任务行锁内构建）。
+func (d *TaskDal) CountWindowACTx(tx *gorm.DB, userIDs []int64, startAt, dueAt time.Time) (map[int64]int64, error) {
+	if tx == nil {
+		return nil, fmt.Errorf("task dal: CountWindowACTx 需要事务")
+	}
+	return d.countWindowAC(tx, userIDs, startAt, dueAt)
+}
+
+func (d *TaskDal) countWindowAC(db *gorm.DB, userIDs []int64, startAt, dueAt time.Time) (map[int64]int64, error) {
 	result := make(map[int64]int64, len(userIDs))
 	if len(userIDs) == 0 || !dueAt.After(startAt) {
 		return result, nil
@@ -445,7 +529,7 @@ func (d *TaskDal) CountWindowAC(ctx context.Context, userIDs []int64, startAt, d
 		UserID int64 `gorm:"column:user_id"`
 		Cnt    int64 `gorm:"column:cnt"`
 	}
-	if err := d.db.WithContext(ctx).Raw(sql, args...).Scan(&rows).Error; err != nil {
+	if err := db.Raw(sql, args...).Scan(&rows).Error; err != nil {
 		return nil, err
 	}
 	for _, row := range rows {

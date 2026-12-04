@@ -33,6 +33,10 @@
   GetClassBrief/GetTeamBrief），由 user 模块实现；core_data 不直接 JOIN users/classes/teams。
   目标成员按当前班级/团队**实时解析**（后进班/进队自动纳入，R9）。
 - 数据同步时间：任务列表/详情/统计返回 `dataSyncedAt`（`spider_sync_statuses.last_success_at` 最大值）。
+- 并发安全（P0 复核修复）：归档/修改/人工确认入口统一在事务内先对 `tasks` 行 `SELECT ... FOR UPDATE`，
+  锁内重读 items/targets、构建快照并写 `task_item_checks`：归档前提交的确认一定进入快照，
+  归档后到达的确认返回 409，杜绝「人工确认落在快照构建与归档提交之间」导致旧完成记录丢失。
+  集成测试含并发 Archive × ManualCheck 压力用例与「在途人工确认持锁时归档必须等待」的确定性回归用例。
 - 单测：判定引擎表驱动（布置前 AC / 窗口 AC / 窗口外不计 / 过期 / 人工覆盖优先 / 撤销回自动 / 力扣拒绝）、
   权限矩阵逐角色、缓存 key 红线、统计百分比、快照序列化 roundtrip；集成测试（-tags=integration）覆盖
   真实 PG 下的窗口边界 [start,due)、人工覆盖、归档快照转班可查、导出与统计同口径。

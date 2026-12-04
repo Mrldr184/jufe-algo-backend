@@ -18,6 +18,7 @@ import (
 	"context"
 	"database/sql"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -31,6 +32,7 @@ import (
 	kerrors "github.com/go-kratos/kratos/v2/errors"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"gorm.io/gorm/logger"
 )
 
@@ -680,4 +682,206 @@ func TestTaskIntegrationUpdateAndExport(t *testing.T) {
 	if completedRows != 1 {
 		t.Fatalf("导出已完成行数 = %d, want 1", completedRows)
 	}
+}
+
+// TestTaskIntegrationConcurrentArchiveManualCheck 回归 P0 并发竞态：
+// Archive 与 ManualCheck 并发时，checks 不会落在「快照构建」与「归档提交」之间而丢失。
+//
+// 不变量：
+//  1. 归档后手动确认必须 409；
+//  2. 快照恰好 1 份；
+//  3. 只要 task_item_checks 里存在某 (user,item) 确认，归档快照中该成员该 item 必须为完成；
+//     不存在确认时快照中该 item 不得因人工确认而完成（只能由自动判定决定）。
+func TestTaskIntegrationConcurrentArchiveManualCheck(t *testing.T) {
+	db, _, service, teacherCtx, _ := newTaskIntegrationEnv(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	start, due := now.Add(-time.Hour), now.Add(time.Hour)
+	studentCtx := taskCtx(1, 0)
+
+	const iterations = 5
+	for i := 0; i < iterations; i++ {
+		taskID := createTaskFixture(t, service, teacherCtx, "并发归档任务", start, due,
+			[]TaskTargetInput{{TargetType: "class", TargetID: 10}},
+			[]TaskItemInput{
+				{ItemType: "manual", ManualTitle: "并发确认项"},
+				{ItemType: "problem", Platform: "CodeForces", ProblemKey: "1A"},
+			})
+		manualItemID := findItemID(t, service, teacherCtx, taskID, "manual")
+
+		startBarrier := make(chan struct{})
+		var wg sync.WaitGroup
+		archiveErrs := make(chan error, 1)
+		manualErrs := make(chan error, 8)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-startBarrier
+			_, err := service.Archive(teacherCtx, &TaskArchiveRequest{TaskID: taskID})
+			archiveErrs <- err
+		}()
+		for j := 0; j < 8; j++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-startBarrier
+				_, err := service.ManualCheck(teacherCtx, &TaskManualCheckRequest{
+					TaskID: taskID, ItemID: manualItemID, UserID: 1, Done: true, Note: "并发确认",
+				})
+				manualErrs <- err
+			}()
+		}
+		close(startBarrier)
+		wg.Wait()
+		close(archiveErrs)
+		close(manualErrs)
+		mustTaskErrNil(t, <-archiveErrs, "并发归档")
+		manualSucceeded := 0
+		for err := range manualErrs {
+			if err == nil {
+				manualSucceeded++
+				continue
+			}
+			if code := kerrors.Code(err); code != 409 {
+				t.Fatalf("并发人工确认只允许成功或 409，实际 %d: %v", code, err)
+			}
+		}
+		// 归档后再次人工确认必须被拒。
+		_, err := service.ManualCheck(teacherCtx, &TaskManualCheckRequest{
+			TaskID: taskID, ItemID: manualItemID, UserID: 1, Done: true,
+		})
+		mustTaskCode(t, err, 409, "归档后人工确认")
+
+		// 快照恰好一份，且 checks 与快照一致（不丢确认）。
+		var snapshotCount int64
+		if err := db.Model(&model.TaskSnapshot{}).Where("task_id = ?", taskID).Count(&snapshotCount).Error; err != nil || snapshotCount != 1 {
+			t.Fatalf("归档快照数 = %d err=%v, want 1", snapshotCount, err)
+		}
+		var checkCount int64
+		if err := db.Model(&model.TaskItemCheck{}).
+			Where("task_id = ? AND item_id = ? AND user_id = ?", taskID, manualItemID, 1).
+			Count(&checkCount).Error; err != nil {
+			t.Fatalf("查询 checks 失败: %v", err)
+		}
+		if checkCount > 1 {
+			t.Fatalf("同一 item+user 的 checks 行数 = %d, want ≤1", checkCount)
+		}
+		var snapshot model.TaskSnapshot
+		if err := db.WithContext(context.Background()).Where("task_id = ?", taskID).First(&snapshot).Error; err != nil {
+			t.Fatalf("读取归档快照失败: %v", err)
+		}
+		payload, err := parseTaskSnapshot(snapshot.Payload)
+		if err != nil {
+			t.Fatalf("解析归档快照失败: %v", err)
+		}
+		var member *taskSnapshotMember
+		for j := range payload.Members {
+			if payload.Members[j].UserID == 1 {
+				member = &payload.Members[j]
+				break
+			}
+		}
+		if member == nil {
+			t.Fatalf("归档快照缺少成员 user1: %+v", payload.Members)
+		}
+		manualDoneInSnapshot := false
+		for _, itemResult := range member.Items {
+			if itemResult.ItemID == manualItemID {
+				manualDoneInSnapshot = itemResult.Done && itemResult.Source == "manual"
+			}
+		}
+		if checkCount == 1 && !manualDoneInSnapshot {
+			t.Fatalf("迭代 %d：check 已提交但快照漏了这次人工确认（manualDoneInSnapshot=%v）", i, manualDoneInSnapshot)
+		}
+		if checkCount == 0 && manualSucceeded > 0 {
+			t.Fatalf("迭代 %d：人工确认返回成功但 checks 与快照都没有", i)
+		}
+		// 归档任务不进红点（教师视角无红点；用学生视角验证该任务不再计入）。
+		badge, badgeErr := service.Badge(studentCtx)
+		mustTaskErrNil(t, badgeErr, "归档后学生红点")
+		if badge.Data.Count != 0 {
+			t.Fatalf("迭代 %d：归档任务不应计入红点，count=%d", i, badge.Data.Count)
+		}
+	}
+}
+
+// TestTaskIntegrationArchiveWaitsForInFlightManualCheck 确定性回归 P0 并发竞态：
+// 模拟「人工确认事务已锁住任务行但尚未提交」时 Archive 到达——Archive 必须在 tasks 行锁上等待，
+// 等人工确认提交后再构建快照，因此快照必须包含这次确认（旧实现先在事务外构建快照会漏掉）。
+func TestTaskIntegrationArchiveWaitsForInFlightManualCheck(t *testing.T) {
+	db, _, service, teacherCtx, _ := newTaskIntegrationEnv(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	start, due := now.Add(-time.Hour), now.Add(time.Hour)
+	taskID := createTaskFixture(t, service, teacherCtx, "锁内快照任务", start, due,
+		[]TaskTargetInput{{TargetType: "class", TargetID: 10}},
+		[]TaskItemInput{{ItemType: "manual", ManualTitle: "锁内确认项"}})
+	manualItemID := findItemID(t, service, teacherCtx, taskID, "manual")
+
+	// 模拟一个「正在提交中的人工确认」：先锁住 tasks 行，稍后再写 checks 并提交。
+	inflight := db.Begin()
+	if inflight.Error != nil {
+		t.Fatalf("开启人工确认事务失败: %v", inflight.Error)
+	}
+	var locked model.Task
+	if err := inflight.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", taskID).First(&locked).Error; err != nil {
+		inflight.Rollback()
+		t.Fatalf("人工确认事务锁任务行失败: %v", err)
+	}
+
+	archiveDone := make(chan error, 1)
+	go func() {
+		_, err := service.Archive(teacherCtx, &TaskArchiveRequest{TaskID: taskID})
+		archiveDone <- err
+	}()
+	// 给 Archive 足够时间走到 SELECT ... FOR UPDATE 并阻塞（若未加锁会直接完成）。
+	select {
+	case err := <-archiveDone:
+		inflight.Rollback()
+		t.Fatalf("Archive 未等待在途人工确认事务即返回（err=%v），说明未在事务内先锁任务行", err)
+	case <-time.After(300 * time.Millisecond):
+		// 预期：Archive 仍阻塞在行锁上。
+	}
+	// 在持有行锁的事务里写入人工确认，然后提交。
+	check := &model.TaskItemCheck{
+		TaskID: taskID, ItemID: manualItemID, UserID: 1,
+		CheckedBy: 100, Note: "在途确认", CheckedAt: time.Now().UTC(),
+	}
+	if err := inflight.Create(check).Error; err != nil {
+		inflight.Rollback()
+		t.Fatalf("在途事务写入人工确认失败: %v", err)
+	}
+	if err := inflight.Commit().Error; err != nil {
+		t.Fatalf("提交在途人工确认失败: %v", err)
+	}
+	if err := <-archiveDone; err != nil {
+		t.Fatalf("等待人工确认提交后归档失败: %v", err)
+	}
+
+	var snapshot model.TaskSnapshot
+	if err := db.Where("task_id = ?", taskID).First(&snapshot).Error; err != nil {
+		t.Fatalf("读取归档快照失败: %v", err)
+	}
+	payload, err := parseTaskSnapshot(snapshot.Payload)
+	if err != nil {
+		t.Fatalf("解析归档快照失败: %v", err)
+	}
+	var member *taskSnapshotMember
+	for i := range payload.Members {
+		if payload.Members[i].UserID == 1 {
+			member = &payload.Members[i]
+			break
+		}
+	}
+	if member == nil {
+		t.Fatalf("归档快照缺少成员 user1: %+v", payload.Members)
+	}
+	for _, itemResult := range member.Items {
+		if itemResult.ItemID != manualItemID {
+			continue
+		}
+		if !itemResult.Done || itemResult.Source != "manual" {
+			t.Fatalf("归档快照漏了在途人工确认: %+v", itemResult)
+		}
+		return
+	}
+	t.Fatalf("归档快照缺少手动项 itemId=%d", manualItemID)
 }

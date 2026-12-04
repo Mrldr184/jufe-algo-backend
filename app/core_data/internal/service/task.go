@@ -607,6 +607,9 @@ func (s *TaskService) validateCreateTargets(ctx context.Context, sess *auth.Sess
 }
 
 // Update POST /v1/core/task/update：旧任务归档（写快照）+ 新建任务（spec §8.4）。
+//
+// 并发安全（P0 修复）：整个「锁旧任务行 → 锁内重读 items/targets → 构建快照 → 归档 → 建新任务」
+// 在同一事务内完成；人工确认同样先锁 tasks 行再写 checks，因此确认不会落在快照构建与归档提交之间。
 func (s *TaskService) Update(ctx context.Context, req *TaskUpdateRequest) (*TaskUpdateReply, error) {
 	sess, err := requireTaskSession(ctx)
 	if err != nil {
@@ -615,41 +618,44 @@ func (s *TaskService) Update(ctx context.Context, req *TaskUpdateRequest) (*Task
 	if req == nil || req.TaskID <= 0 {
 		return nil, kerrors.BadRequest("参数错误", "任务 ID 不能为空")
 	}
-	oldTask, err := s.dal.GetTask(ctx, req.TaskID)
-	if err != nil {
-		return nil, taskMappedError("获取任务失败", "TaskService.Update.GetTask", err)
-	}
-	if oldTask == nil {
-		return nil, kerrors.NotFound("任务不存在", "任务不存在")
-	}
-	if !canManageTask(sess, oldTask) {
-		return nil, kerrors.Forbidden("权限不足", "只有任务创建者或管理员可以修改任务")
-	}
-	if oldTask.IsArchived() {
-		return nil, taskConflict("任务已归档", "已归档任务不能修改，请新建任务")
-	}
+	// 先校验新任务参数与权限（只读组织数据、不写库），再进入归档事务。
 	newTask, newItems, newTargets, err := s.buildTaskDraft(ctx, sess, req.Title, req.Description, req.StartAt, req.DueAt, req.Targets, req.Items)
 	if err != nil {
 		return nil, err
 	}
-	oldItems, err := s.dal.ListItems(ctx, req.TaskID)
-	if err != nil {
-		return nil, taskMappedError("获取任务失败", "TaskService.Update.ListItems", err)
-	}
-	oldTargets, err := s.dal.ListTargets(ctx, req.TaskID)
-	if err != nil {
-		return nil, taskMappedError("获取任务失败", "TaskService.Update.ListTargets", err)
-	}
-	payload, err := s.buildSnapshotPayload(ctx, oldTask, oldItems, oldTargets, time.Now().UTC())
-	if err != nil {
-		return nil, taskMappedError("归档快照失败", "TaskService.Update.BuildSnapshot", err)
-	}
-	payloadJSON, err := marshalTaskSnapshot(payload)
-	if err != nil {
-		return nil, taskMappedError("归档快照失败", "TaskService.Update.MarshalSnapshot", err)
-	}
+	var oldTargets []model.TaskTarget
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		archived, archiveErr := s.dal.ArchiveTaskTx(tx, req.TaskID, sess.UserID, time.Now().UTC())
+		oldTask, lockErr := s.dal.GetTaskForUpdate(ctx, tx, req.TaskID)
+		if lockErr != nil {
+			return lockErr
+		}
+		if oldTask == nil {
+			return kerrors.NotFound("任务不存在", "任务不存在")
+		}
+		if !canManageTask(sess, oldTask) {
+			return kerrors.Forbidden("权限不足", "只有任务创建者或管理员可以修改任务")
+		}
+		if oldTask.IsArchived() {
+			return taskConflict("任务已归档", "已归档任务不能修改，请新建任务")
+		}
+		oldItems, itemsErr := s.dal.ListItemsTx(tx, req.TaskID)
+		if itemsErr != nil {
+			return itemsErr
+		}
+		oldTargets, itemsErr = s.dal.ListTargetsTx(tx, req.TaskID)
+		if itemsErr != nil {
+			return itemsErr
+		}
+		archivedAt := time.Now().UTC()
+		payload, payloadErr := s.buildSnapshotPayloadTx(ctx, tx, oldTask, oldItems, oldTargets, archivedAt)
+		if payloadErr != nil {
+			return payloadErr
+		}
+		payloadJSON, marshalErr := marshalTaskSnapshot(payload)
+		if marshalErr != nil {
+			return marshalErr
+		}
+		archived, archiveErr := s.dal.ArchiveTaskTx(tx, req.TaskID, sess.UserID, archivedAt)
 		if archiveErr != nil {
 			return archiveErr
 		}
@@ -674,6 +680,10 @@ func (s *TaskService) Update(ctx context.Context, req *TaskUpdateRequest) (*Task
 }
 
 // Archive POST /v1/core/task/archive：归档任务并写快照（幂等；只能归档不物理删除）。
+//
+// 并发安全（P0 修复）：在事务内先对 tasks 行 SELECT ... FOR UPDATE，再锁内重读 items/targets 并
+// 构建快照，最后 UPDATE status + INSERT snapshot。人工确认走同一把行锁，因此「归档前已提交的确认」
+// 一定进入快照，「归档后到达的确认」会被 409 拒绝，不会出现快照漏确认。
 func (s *TaskService) Archive(ctx context.Context, req *TaskArchiveRequest) (*TaskArchiveReply, error) {
 	sess, err := requireTaskSession(ctx)
 	if err != nil {
@@ -682,45 +692,66 @@ func (s *TaskService) Archive(ctx context.Context, req *TaskArchiveRequest) (*Ta
 	if req == nil || req.TaskID <= 0 {
 		return nil, kerrors.BadRequest("参数错误", "任务 ID 不能为空")
 	}
-	task, err := s.dal.GetTask(ctx, req.TaskID)
-	if err != nil {
-		return nil, taskMappedError("获取任务失败", "TaskService.Archive.GetTask", err)
-	}
-	if task == nil {
-		return nil, kerrors.NotFound("任务不存在", "任务不存在")
-	}
-	if !canManageTask(sess, task) {
-		return nil, kerrors.Forbidden("权限不足", "只有任务创建者或管理员可以归档任务")
-	}
-	targets, err := s.dal.ListTargets(ctx, req.TaskID)
-	if err != nil {
-		return nil, taskMappedError("获取任务失败", "TaskService.Archive.ListTargets", err)
-	}
-	if task.IsArchived() {
-		// 幂等：已归档任务若缺快照（极端数据漂移），补写一份。
-		if err := s.ensureSnapshot(ctx, task); err != nil {
-			return nil, taskMappedError("归档快照失败", "TaskService.Archive.EnsureSnapshot", err)
-		}
-		return &TaskArchiveReply{Code: 0, Message: "任务已归档", Data: TaskArchiveData{TaskID: req.TaskID, AlreadyArchived: true}}, nil
-	}
-	items, err := s.dal.ListItems(ctx, req.TaskID)
-	if err != nil {
-		return nil, taskMappedError("获取任务失败", "TaskService.Archive.ListItems", err)
-	}
-	payload, err := s.buildSnapshotPayload(ctx, task, items, targets, time.Now().UTC())
-	if err != nil {
-		return nil, taskMappedError("归档快照失败", "TaskService.Archive.BuildSnapshot", err)
-	}
-	payloadJSON, err := marshalTaskSnapshot(payload)
-	if err != nil {
-		return nil, taskMappedError("归档快照失败", "TaskService.Archive.MarshalSnapshot", err)
-	}
+	alreadyArchived := false
+	var cacheTargets []model.TaskTarget
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		archived, archiveErr := s.dal.ArchiveTaskTx(tx, req.TaskID, sess.UserID, time.Now().UTC())
+		task, lockErr := s.dal.GetTaskForUpdate(ctx, tx, req.TaskID)
+		if lockErr != nil {
+			return lockErr
+		}
+		if task == nil {
+			return kerrors.NotFound("任务不存在", "任务不存在")
+		}
+		if !canManageTask(sess, task) {
+			return kerrors.Forbidden("权限不足", "只有任务创建者或管理员可以归档任务")
+		}
+		items, itemsErr := s.dal.ListItemsTx(tx, req.TaskID)
+		if itemsErr != nil {
+			return itemsErr
+		}
+		cacheTargets, itemsErr = s.dal.ListTargetsTx(tx, req.TaskID)
+		if itemsErr != nil {
+			return itemsErr
+		}
+		archivedAt := time.Now().UTC()
+		if task.IsArchived() {
+			// 幂等分支：已归档任务若缺快照（极端数据漂移），在锁内补写一份；否则直接返回。
+			snapshot, snapshotErr := s.dal.GetSnapshotTx(tx, req.TaskID)
+			if snapshotErr != nil {
+				return snapshotErr
+			}
+			alreadyArchived = true
+			if snapshot != nil {
+				return nil
+			}
+			if task.ArchivedAt != nil {
+				archivedAt = *task.ArchivedAt
+			}
+			payload, payloadErr := s.buildSnapshotPayloadTx(ctx, tx, task, items, cacheTargets, archivedAt)
+			if payloadErr != nil {
+				return payloadErr
+			}
+			payloadJSON, marshalErr := marshalTaskSnapshot(payload)
+			if marshalErr != nil {
+				return marshalErr
+			}
+			return s.dal.CreateSnapshotTx(tx, req.TaskID, payloadJSON)
+		}
+		payload, payloadErr := s.buildSnapshotPayloadTx(ctx, tx, task, items, cacheTargets, archivedAt)
+		if payloadErr != nil {
+			return payloadErr
+		}
+		payloadJSON, marshalErr := marshalTaskSnapshot(payload)
+		if marshalErr != nil {
+			return marshalErr
+		}
+		archived, archiveErr := s.dal.ArchiveTaskTx(tx, req.TaskID, sess.UserID, archivedAt)
 		if archiveErr != nil {
 			return archiveErr
 		}
 		if archived == 0 {
+			// 行锁下不应发生；按幂等成功处理，不写半成品快照。
+			alreadyArchived = true
 			return nil
 		}
 		return s.dal.CreateSnapshotTx(tx, req.TaskID, payloadJSON)
@@ -729,42 +760,54 @@ func (s *TaskService) Archive(ctx context.Context, req *TaskArchiveRequest) (*Ta
 		return nil, taskMappedError("归档任务失败", "TaskService.Archive", err)
 	}
 	s.invalidateProgressCache(ctx, req.TaskID)
-	s.invalidateStatsCache(ctx, req.TaskID, targets)
-	return &TaskArchiveReply{Code: 0, Message: "任务已归档", Data: TaskArchiveData{TaskID: req.TaskID}}, nil
+	s.invalidateStatsCache(ctx, req.TaskID, cacheTargets)
+	return &TaskArchiveReply{Code: 0, Message: "任务已归档", Data: TaskArchiveData{TaskID: req.TaskID, AlreadyArchived: alreadyArchived}}, nil
 }
 
-// ensureSnapshot 为已归档但缺快照的任务补写快照（幂等）。
-func (s *TaskService) ensureSnapshot(ctx context.Context, task *model.Task) error {
-	snapshot, err := s.dal.GetSnapshot(ctx, int64(task.ID))
-	if err != nil || snapshot != nil {
-		return err
-	}
-	items, err := s.dal.ListItems(ctx, int64(task.ID))
-	if err != nil {
-		return err
-	}
-	targets, err := s.dal.ListTargets(ctx, int64(task.ID))
-	if err != nil {
-		return err
-	}
-	archivedAt := time.Now().UTC()
-	if task.ArchivedAt != nil {
-		archivedAt = *task.ArchivedAt
-	}
-	payload, err := s.buildSnapshotPayload(ctx, task, items, targets, archivedAt)
-	if err != nil {
-		return err
-	}
-	payloadJSON, err := marshalTaskSnapshot(payload)
-	if err != nil {
-		return err
-	}
-	return s.dal.CreateSnapshot(ctx, int64(task.ID), payloadJSON)
+// ensureSnapshot 为已归档但缺快照的任务补写快照（幂等；锁内构建，避免与人工确认竞态）。
+func (s *TaskService) ensureSnapshot(ctx context.Context, taskID int64) error {
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		task, lockErr := s.dal.GetTaskForUpdate(ctx, tx, taskID)
+		if lockErr != nil {
+			return lockErr
+		}
+		if task == nil {
+			return nil
+		}
+		snapshot, snapshotErr := s.dal.GetSnapshotTx(tx, taskID)
+		if snapshotErr != nil || snapshot != nil {
+			return snapshotErr
+		}
+		items, itemsErr := s.dal.ListItemsTx(tx, taskID)
+		if itemsErr != nil {
+			return itemsErr
+		}
+		targets, itemsErr := s.dal.ListTargetsTx(tx, taskID)
+		if itemsErr != nil {
+			return itemsErr
+		}
+		archivedAt := time.Now().UTC()
+		if task.ArchivedAt != nil {
+			archivedAt = *task.ArchivedAt
+		}
+		payload, payloadErr := s.buildSnapshotPayloadTx(ctx, tx, task, items, targets, archivedAt)
+		if payloadErr != nil {
+			return payloadErr
+		}
+		payloadJSON, marshalErr := marshalTaskSnapshot(payload)
+		if marshalErr != nil {
+			return marshalErr
+		}
+		return s.dal.CreateSnapshotTx(tx, taskID, payloadJSON)
+	})
 }
 
 // ---------------------------------------------------------------- 手动确认
 
 // ManualCheck POST /v1/core/task/manual-check：人工确认/覆盖（done=false 即撤销，回到自动判定）。
+//
+// 并发安全（P0 修复）：写 checks 前在事务内对 tasks 行 SELECT ... FOR UPDATE 并判 archived；
+// 归档同样先锁该行。两者串行化：归档前提交的确认会进入快照，归档后到达的确认返回 409。
 func (s *TaskService) ManualCheck(ctx context.Context, req *TaskManualCheckRequest) (*TaskManualCheckReply, error) {
 	sess, err := requireTaskSession(ctx)
 	if err != nil {
@@ -776,79 +819,86 @@ func (s *TaskService) ManualCheck(ctx context.Context, req *TaskManualCheckReque
 	if req == nil || req.TaskID <= 0 || req.ItemID <= 0 || req.UserID <= 0 {
 		return nil, kerrors.BadRequest("参数错误", "taskId/itemId/userId 不能为空")
 	}
-	task, err := s.dal.GetTask(ctx, req.TaskID)
-	if err != nil {
-		return nil, taskMappedError("获取任务失败", "TaskService.ManualCheck.GetTask", err)
-	}
-	if task == nil {
-		return nil, kerrors.NotFound("任务不存在", "任务不存在")
-	}
-	if task.IsArchived() {
-		return nil, taskConflict("任务已归档", "已归档任务的完成记录不可修改")
-	}
-	items, err := s.dal.ListItems(ctx, req.TaskID)
-	if err != nil {
-		return nil, taskMappedError("获取任务失败", "TaskService.ManualCheck.ListItems", err)
-	}
-	var targetItem *model.TaskItem
-	for i := range items {
-		if int64(items[i].ID) == req.ItemID {
-			targetItem = &items[i]
-			break
-		}
-	}
-	if targetItem == nil {
-		return nil, kerrors.BadRequest("参数错误", "任务项不存在")
-	}
-	targets, err := s.dal.ListTargets(ctx, req.TaskID)
-	if err != nil {
-		return nil, taskMappedError("获取任务失败", "TaskService.ManualCheck.ListTargets", err)
-	}
-	membership, err := s.resolveMembers(ctx, targets)
-	if err != nil {
-		return nil, taskMappedError("获取任务成员失败", "TaskService.ManualCheck.ResolveMembers", err)
-	}
-	if _, ok := membership.ByUser[req.UserID]; !ok {
-		return nil, kerrors.BadRequest("参数错误", "该用户不是本任务的对象成员")
-	}
-	if sess.IsCoach() {
-		coachOrg, orgErr := s.userBridge.GetUserOrg(ctx, sess.UserID)
-		if orgErr != nil {
-			return nil, taskMappedError("权限校验失败", "TaskService.ManualCheck.GetCoachOrg", orgErr)
-		}
-		targetOrgMap, orgErr := s.userBridge.GetUserOrgs(ctx, []int64{req.UserID})
-		if orgErr != nil {
-			return nil, taskMappedError("权限校验失败", "TaskService.ManualCheck.GetTargetOrg", orgErr)
-		}
-		targetOrg, ok := targetOrgMap[req.UserID]
-		if !ok || coachOrg == nil || coachOrg.ElectiveClassID == 0 || targetOrg.ElectiveClassID != coachOrg.ElectiveClassID {
-			return nil, kerrors.Forbidden("权限不足", "助教只能确认本人选班班的学生")
-		}
-	}
 	note := strings.TrimSpace(req.Note)
 	if len([]rune(note)) > maxManualNoteRunes {
 		return nil, kerrors.BadRequest("参数错误", "确认备注不能超过 200 字")
 	}
-	if req.Done {
-		check := &model.TaskItemCheck{
-			TaskID:    req.TaskID,
-			ItemID:    req.ItemID,
-			UserID:    req.UserID,
-			CheckedBy: sess.UserID,
-			Note:      note,
-			CheckedAt: time.Now().UTC(),
+	var task *model.Task
+	var items []model.TaskItem
+	var targets []model.TaskTarget
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		lockedTask, lockErr := s.dal.GetTaskForUpdate(ctx, tx, req.TaskID)
+		if lockErr != nil {
+			return lockErr
 		}
-		if err := s.dal.UpsertCheck(ctx, check); err != nil {
-			return nil, taskMappedError("人工确认失败", "TaskService.ManualCheck.UpsertCheck", err)
+		if lockedTask == nil {
+			return kerrors.NotFound("任务不存在", "任务不存在")
 		}
-	} else {
-		if _, err := s.dal.DeleteCheck(ctx, req.ItemID, req.UserID); err != nil {
-			return nil, taskMappedError("撤销确认失败", "TaskService.ManualCheck.DeleteCheck", err)
+		if lockedTask.IsArchived() {
+			return taskConflict("任务已归档", "已归档任务的完成记录不可修改")
 		}
+		task = lockedTask
+		lockedItems, itemsErr := s.dal.ListItemsTx(tx, req.TaskID)
+		if itemsErr != nil {
+			return itemsErr
+		}
+		items = lockedItems
+		itemExists := false
+		for i := range items {
+			if int64(items[i].ID) == req.ItemID {
+				itemExists = true
+				break
+			}
+		}
+		if !itemExists {
+			return kerrors.BadRequest("参数错误", "任务项不存在")
+		}
+		lockedTargets, targetsErr := s.dal.ListTargetsTx(tx, req.TaskID)
+		if targetsErr != nil {
+			return targetsErr
+		}
+		targets = lockedTargets
+		membership, resolveErr := s.resolveMembers(ctx, targets)
+		if resolveErr != nil {
+			return resolveErr
+		}
+		if _, ok := membership.ByUser[req.UserID]; !ok {
+			return kerrors.BadRequest("参数错误", "该用户不是本任务的对象成员")
+		}
+		if sess.IsCoach() {
+			coachOrg, orgErr := s.userBridge.GetUserOrg(ctx, sess.UserID)
+			if orgErr != nil {
+				return orgErr
+			}
+			targetOrgMap, orgErr := s.userBridge.GetUserOrgs(ctx, []int64{req.UserID})
+			if orgErr != nil {
+				return orgErr
+			}
+			targetOrg, ok := targetOrgMap[req.UserID]
+			if !ok || coachOrg == nil || coachOrg.ElectiveClassID == 0 || targetOrg.ElectiveClassID != coachOrg.ElectiveClassID {
+				return kerrors.Forbidden("权限不足", "助教只能确认本人选班班的学生")
+			}
+		}
+		if req.Done {
+			check := &model.TaskItemCheck{
+				TaskID:    req.TaskID,
+				ItemID:    req.ItemID,
+				UserID:    req.UserID,
+				CheckedBy: sess.UserID,
+				Note:      note,
+				CheckedAt: time.Now().UTC(),
+			}
+			return s.dal.UpsertCheckTx(tx, check)
+		}
+		_, deleteErr := s.dal.DeleteCheckTx(tx, req.ItemID, req.UserID)
+		return deleteErr
+	})
+	if err != nil {
+		return nil, taskMappedError("人工确认失败", "TaskService.ManualCheck", err)
 	}
 	s.invalidateProgressCache(ctx, req.TaskID, req.UserID)
 	s.invalidateStatsCache(ctx, req.TaskID, targets)
-	// 返回操作后的实际状态（撤销后可能仍由自动判定完成，例如指定题已 AC）。
+	// 提交后再算实际状态（撤销后可能仍由自动判定完成，例如指定题已 AC）。
 	progress, err := s.judgeOneUser(ctx, task, items, req.UserID)
 	if err != nil {
 		return nil, taskMappedError("计算任务进度失败", "TaskService.ManualCheck.Judge", err)
@@ -1119,7 +1169,7 @@ func (s *TaskService) ArchiveDetail(ctx context.Context, req *TaskArchiveDetailR
 		return nil, taskMappedError("获取归档快照失败", "TaskService.ArchiveDetail.GetSnapshot", err)
 	}
 	if snapshot == nil {
-		if err := s.ensureSnapshot(ctx, task); err != nil {
+		if err := s.ensureSnapshot(ctx, req.ID); err != nil {
 			return nil, taskMappedError("获取归档快照失败", "TaskService.ArchiveDetail.EnsureSnapshot", err)
 		}
 		snapshot, err = s.dal.GetSnapshot(ctx, req.ID)

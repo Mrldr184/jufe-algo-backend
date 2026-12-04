@@ -22,6 +22,7 @@ import (
 	"cwxu-algo/app/core_data/internal/data/model"
 
 	"github.com/go-kratos/kratos/v2/log"
+	"gorm.io/gorm"
 )
 
 // TaskItemProgress 单个 item 对某个用户的完成状态。
@@ -146,24 +147,34 @@ func (s *TaskService) judgeOneUser(ctx context.Context, task *model.Task, items 
 
 // judgeUsers 批量计算多个用户在同一任务上的进度（统计/快照用，避免逐用户 N+1）。
 func (s *TaskService) judgeUsers(ctx context.Context, task *model.Task, items []model.TaskItem, userIDs []int64) (map[int64]*TaskProgress, error) {
+	return s.judgeUsersWithDB(ctx, s.db, task, items, userIDs)
+}
+
+// judgeUsersTx 在事务内批量判定（归档快照必须在 tasks 行锁内构建，保证 checks 不漏）。
+func (s *TaskService) judgeUsersTx(ctx context.Context, tx *gorm.DB, task *model.Task, items []model.TaskItem, userIDs []int64) (map[int64]*TaskProgress, error) {
+	return s.judgeUsersWithDB(ctx, tx, task, items, userIDs)
+}
+
+// judgeUsersWithDB 是判定批量的共用实现：db 可以是事务句柄（归档）或默认连接（统计）。
+func (s *TaskService) judgeUsersWithDB(ctx context.Context, db *gorm.DB, task *model.Task, items []model.TaskItem, userIDs []int64) (map[int64]*TaskProgress, error) {
 	result := make(map[int64]*TaskProgress, len(userIDs))
 	if len(userIDs) == 0 {
 		return result, nil
 	}
-	checks, err := s.dal.ListChecksByTaskUsers(ctx, int64(task.ID), userIDs)
+	checks, err := s.dal.ListChecksByTaskUsersTx(db, int64(task.ID), userIDs)
 	if err != nil {
 		return nil, err
 	}
 	solved := map[dal.SolvedPair]struct{}{}
 	if pairs := problemPairsOfItems(items); len(pairs) > 0 {
-		solved, err = s.dal.ListSolvedPairs(ctx, userIDs, pairs)
+		solved, err = s.dal.ListSolvedPairsTx(db, userIDs, pairs)
 		if err != nil {
 			return nil, err
 		}
 	}
 	counts := map[int64]int64{}
 	if hasCountItems(items) {
-		counts, err = s.dal.CountWindowAC(ctx, userIDs, task.StartAt, task.DueAt)
+		counts, err = s.dal.CountWindowACTx(db, userIDs, task.StartAt, task.DueAt)
 		if err != nil {
 			return nil, err
 		}
