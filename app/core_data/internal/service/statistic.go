@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"cwxu-algo/api/core/v1/statistic"
+	"cwxu-algo/app/common/contracts"
 	"cwxu-algo/app/core_data/internal/biz/service"
 	"cwxu-algo/app/core_data/internal/data"
 	coreDal "cwxu-algo/app/core_data/internal/data/dal"
@@ -14,6 +15,8 @@ type StatisticService struct {
 	statistic.UnimplementedStatisticServer
 	uc   *service.StatisticUseCase
 	data *data.Data
+	// userBridge 延迟绑定的 user 模块组织只读契约（排行榜/班级统计用；B5 起不再 JOIN users）。
+	userBridge contracts.UserBridge
 }
 
 type PlatformPeriodItem struct {
@@ -43,12 +46,14 @@ type TeamPeriodResponse struct {
 	Total   TeamPeriodSummary `json:"total"`
 }
 
-// NewStatistic 创建统计服务
-func NewStatistic(uc *service.StatisticUseCase, data *data.Data) *StatisticService {
+// NewStatistic 创建统计服务；userBridge 由 cmd/server 在 user 模块就绪后注入
+// （排行榜/班级统计经 contracts.OrgBridge 读取班级/团队/成员，不直查 user 模块表）。
+func NewStatistic(uc *service.StatisticUseCase, data *data.Data, userBridge contracts.UserBridge) *StatisticService {
 	return &StatisticService{
 		UnimplementedStatisticServer: statistic.UnimplementedStatisticServer{},
 		uc:                           uc,
 		data:                         data,
+		userBridge:                   userBridge,
 	}
 }
 

@@ -12,13 +12,18 @@ import (
 	"fmt"
 
 	"cwxu-algo/app/common/contracts"
+	"cwxu-algo/app/common/permission"
 	"cwxu-algo/app/user/internal/data/model"
 
 	"gorm.io/gorm"
 )
 
 // orgUserColumns 是任务系统需要的最小用户列集合（禁止 SELECT *，避免带出邮箱/密码）。
-const orgUserColumns = "id, username, name, avatar, role_id, status, student_id_7, student_id_10, class_id, elective_class_id"
+const orgUserColumns = "id, username, name, avatar, role_id, status, is_test, student_id_7, student_id_10, class_id, elective_class_id"
+
+// rankingUserColumns 是排行榜快照需要的最小用户列集合（比 orgUserColumns 更窄：不要学号）。
+// 只返回 id/username/name/avatar/role_id/status/is_test/class_id/elective_class_id。
+const rankingUserColumns = "id, username, name, avatar, role_id, status, is_test, class_id, elective_class_id"
 
 // GetUserOrg 返回单个用户的组织快照；用户不存在返回 (nil, nil)。
 func (b *userBridge) GetUserOrg(ctx context.Context, userID int64) (*contracts.OrgUser, error) {
@@ -144,6 +149,129 @@ func (b *userBridge) GetTeamBrief(ctx context.Context, teamID int64) (*contracts
 	}, nil
 }
 
+// ListRankingSnapshot 返回排行榜/班级统计所需的组织快照（B5）：
+//   - Classes：全部班级（含 archived，榜单过滤由 core_data 决定）；
+//   - Teams：仅 active 团队（解散团队不进团队榜）；
+//   - Users：参与榜单的用户——未删除、role_id<>3、is_test=false、status='active'，
+//     带当前行政班/选班班与所属团队（一人一队），供 core_data 内存分组聚合。
+//
+// 一次调用最多 4 条小查询（classes / teams / users / team_members），但只发生在
+// core_data 的 60s 缓存回源里，不会随请求逐班/逐用户放大。全部只读、字段最小化。
+func (b *userBridge) ListRankingSnapshot(ctx context.Context) (*contracts.OrgRankingSnapshot, error) {
+	if b == nil || b.db == nil {
+		return nil, fmt.Errorf("user bridge: 数据库未初始化")
+	}
+	snapshot := &contracts.OrgRankingSnapshot{
+		Classes: []contracts.ClassBrief{},
+		Teams:   []contracts.TeamBrief{},
+		Users:   []contracts.OrgUser{},
+	}
+
+	var classes []model.Class
+	if err := b.db.WithContext(ctx).
+		Select("id", "type", "term", "name", "status").
+		Order("id").
+		Find(&classes).Error; err != nil {
+		return nil, fmt.Errorf("查询班级摘要失败: %w", err)
+	}
+	for i := range classes {
+		class := &classes[i]
+		snapshot.Classes = append(snapshot.Classes, contracts.ClassBrief{
+			ClassID: int64(class.ID),
+			Type:    class.Type,
+			Term:    class.Term,
+			Name:    class.Name,
+			Status:  class.Status,
+		})
+	}
+
+	var teams []model.Team
+	if err := b.db.WithContext(ctx).
+		Select("id", "name", "leader_id", "status").
+		Where("status = ?", model.TeamStatusActive).
+		Order("id").
+		Find(&teams).Error; err != nil {
+		return nil, fmt.Errorf("查询团队摘要失败: %w", err)
+	}
+	for i := range teams {
+		team := &teams[i]
+		snapshot.Teams = append(snapshot.Teams, contracts.TeamBrief{
+			TeamID:   int64(team.ID),
+			Name:     team.Name,
+			LeaderID: team.LeaderID,
+			Status:   team.Status,
+		})
+	}
+
+	var users []model.User
+	if err := b.db.WithContext(ctx).
+		Select(rankingUserColumns).
+		Where("deleted_at IS NULL").
+		Where("role_id <> ?", permission.RoleTeacher).
+		Where("is_test = ?", false).
+		Where("status = ?", "active").
+		Order("id").
+		Find(&users).Error; err != nil {
+		return nil, fmt.Errorf("查询排行榜用户失败: %w", err)
+	}
+	orgUsers, err := b.orgUsersFromModels(ctx, users)
+	if err != nil {
+		return nil, err
+	}
+	snapshot.Users = orgUsers
+	return snapshot, nil
+}
+
+// ListTeamsByLeaderClass 返回队长当前属于该班的 active 团队列表（spec §7.3 / §10.4）。
+// 班级 type 决定匹配 users.class_id（行政班）还是 users.elective_class_id（选班班）；
+// 班级不存在返回 (nil, nil)；队长已离校/为测试号/教师的团队不展示（与榜单过滤口径一致）。
+func (b *userBridge) ListTeamsByLeaderClass(ctx context.Context, classID int64) ([]contracts.TeamBrief, error) {
+	if b == nil || b.db == nil {
+		return nil, fmt.Errorf("user bridge: 数据库未初始化")
+	}
+	if classID <= 0 {
+		return nil, nil
+	}
+	var class model.Class
+	err := b.db.WithContext(ctx).Select("id", "type").Where("id = ?", classID).First(&class).Error
+	if stderrors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	column := "class_id"
+	if class.Type == model.ClassTypeElective {
+		column = "elective_class_id"
+	}
+	var teams []model.Team
+	if err := b.db.WithContext(ctx).
+		Table("teams").
+		Select("teams.id", "teams.name", "teams.leader_id", "teams.status").
+		Joins("JOIN users u ON u.id = teams.leader_id").
+		Where("teams.status = ?", model.TeamStatusActive).
+		Where("u.deleted_at IS NULL").
+		Where("u.status = ?", "active").
+		Where("u.is_test = ?", false).
+		Where("u.role_id <> ?", permission.RoleTeacher).
+		Where("u."+column+" = ?", classID).
+		Order("teams.id").
+		Find(&teams).Error; err != nil {
+		return nil, fmt.Errorf("查询班级团队失败: %w", err)
+	}
+	result := make([]contracts.TeamBrief, 0, len(teams))
+	for i := range teams {
+		team := &teams[i]
+		result = append(result, contracts.TeamBrief{
+			TeamID:   int64(team.ID),
+			Name:     team.Name,
+			LeaderID: team.LeaderID,
+			Status:   team.Status,
+		})
+	}
+	return result, nil
+}
+
 // orgUsersByIDs 批量读取未删除用户的组织快照，并补当前团队归属。
 // 去重、忽略非法 ID；返回顺序不保证（调用方需要稳定顺序时自行排序）。
 func (b *userBridge) orgUsersByIDs(ctx context.Context, userIDs []int64) ([]contracts.OrgUser, error) {
@@ -191,6 +319,7 @@ func (b *userBridge) orgUsersFromModels(ctx context.Context, users []model.User)
 			Avatar:          user.Avatar,
 			RoleID:          user.RoleID,
 			Status:          user.Status,
+			IsTest:          user.IsTest,
 			StudentID7:      user.StudentID7OrEmpty(),
 			StudentID10:     user.StudentID10OrEmpty(),
 			ClassID:         user.ClassIDOrZero(),

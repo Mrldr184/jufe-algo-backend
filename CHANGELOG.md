@@ -6,6 +6,46 @@
 - **主版本**（如 `v1.x.x → v2.0.0`）：大改架构或表结构，不向后兼容。
 
 
+## 未发布（二期 B5：统计与排行榜）
+
+二期「教学组织与任务系统」第五个 PR：按 spec §10 重写排行榜（用户/班级/团队五维 + 班级内/团队内），
+新增班级详情与班级团队接口，统一统计过滤口径，并把班级/团队榜从旧 groups 切到 B2 的 teams 模型。
+
+- 迁移 `0011_ranking_indexes.sql`：`idx_submit_logs_user_time_ac`（submit_logs 的 `verdict='AC'` 部分索引，
+  `(user_id, time DESC) INCLUDE (platform, problem_key)`，服务本周 AC 与近 365 天每日 AC 的 Index Only Scan）、
+  `idx_users_ranking_eligible`（users 榜单参与者部分覆盖索引：未删除 + role_id<>3 + is_test=false +
+  status='active'）；Up/Down 成对、幂等、StatementBegin/End + post-check DO；migrations_test 增加 0011 断言。
+- 排行榜（`app/core_data/internal/service/ranking.go` 重写）：
+  - 删除旧 `username='admin'` 硬排除（R19 要求管理员参与排行）；统一过滤教师（role3）、测试号（is_test=true）、
+    status<>'active'（离校/毕业/禁用）与已删除用户，零贡献成员/班级/团队照常上榜；
+  - 新增 `mode=class`（全站班级榜：当前成员生涯 AC 合计/本周 AC/人数/人均，默认人均降序）；
+    `mode=user` 支持 `classId`（班级内用户榜）与 `teamId`（团队内用户榜），二者互斥；
+  - `mode=team` 重写为读 `teams`/`team_members`（仅 active 团队；旧 groups 已下线，不再返回空列表）；
+  - 行字段：user 行保留 userId/username/name/avatar/period/lastSubmitTime；class 行增加
+    classId/className/classType/term/members/totalAc/avgAc/weekAc；team 行增加 teamId/teamName + 同组字段；
+    旧 groupId/groupName 恒为 0/空（deprecated 一版，下一版删除）；
+  - 缓存 key 收敛为 `statistic:ranking:v2:<mode>:<scope>`（不含分页），全量行 60s TTL + 内存分页
+    （pageSize≤50）；管理端清缓存前缀同步登记 v2/班级详情/班级团队 key；
+  - 成员 user_id 集合下推到每个 CTE 的 `WHERE user_id IN (...)`，同一成员集合只查一次 SQL。
+- 新增接口（手写 handler，全部登录态、不进白名单；学生可看所有班级，不返回学号/邮箱）：
+  `GET /v1/core/statistic/class-detail?classId=`：汇总条（人数/合计/人均/本周）+ 成员表/班内榜 +
+  近 365 天每日 AC 合计与活跃人数序列（零填充；活跃人数 = submit_logs 任意提交 ∪ 力扣日汇总 submit_cnt>0，
+  按用户去重），60s 缓存；不存在班级 404，已归档班级仍可查看历史；
+  `GET /v1/core/statistic/class-teams?classId=`：队长当前属于该班（行政班按 class_id、选班班按
+  elective_class_id）的 active 团队列表 + 团队统计（成员/合计/人均/本周/队长名），60s 缓存。
+- 聚合口径（与首页/团队统计一致，时区 Asia/Shanghai）：生涯 AC = 非力扣 `user_solved_problems` 行数 +
+  力扣 `GREATEST(user_platform_stats.total_ac, 明细行数)`；本周 AC = `submit_logs` 中 verdict='AC' 的
+  `(platform, problem_key)` 去重数；人均向下取整。
+- 跨模块：`contracts.OrgBridge` 新增 `ListRankingSnapshot`（全部班级 + active 团队 + 参与榜单用户）与
+  `ListTeamsByLeaderClass`；`contracts.OrgUser` 增加 `IsTest`。B5 新查询全部走 contracts，
+  core_data 不再 JOIN users/classes/teams。
+- 全组状态班级筛选复用 ranking `mode=user&classId=`（period/lastSubmitTime 字段不变），不新增页面接口；
+  教师/助教/管理员与普通学生同样可调（登录态即可）。
+- 文档：openapi.yaml 更新 ranking 参数/行 schema 并新增 class-detail/class-teams；AGENTS.md 补 B5 小节。
+- 单测：模式/范围/分页/缓存 key、SQL 占位符与下推过滤、教师/测试号/离校过滤、班级/团队/用户榜聚合口径、
+  班内榜 rank、内存分页、空班/404、class-detail 零填充 365 天、class-teams 队长班匹配；
+  集成测试（`-tags=integration`）用真实 PG 覆盖合计/人均/本周、教师/测试号排除、每日 AC/活跃序列与团队榜。
+
 ## 未发布（二期 B4：文化板块）
 
 二期「教学组织与任务系统」第四个 PR：按 spec §9 落地文化板块 —— 5 栏目文章、学生投稿审核、

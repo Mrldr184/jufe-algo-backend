@@ -699,20 +699,91 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/JuxfeResolveLuoguUserReply'
+  /v1/core/statistic/class-detail:
+    get:
+      tags:
+      - Statistic
+      summary: 班级详情（汇总条 + 成员表/班内榜 + 近 365 天每日 AC/活跃人数；60s 缓存）
+      operationId: Statistic_ClassDetail
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: classId
+        in: query
+        required: true
+        description: 班级 ID（行政班或选班班）；不存在返回 404，已归档班级仍可查看历史
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JuxfeClassDetailResponse'
+        '404':
+          description: 班级不存在
+  /v1/core/statistic/class-teams:
+    get:
+      tags:
+      - Statistic
+      summary: 本班团队列表（队长当前属于该班的 active 团队，含团队统计；60s 缓存）
+      operationId: Statistic_ClassTeams
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: classId
+        in: query
+        required: true
+        description: 班级 ID（行政班按 users.class_id、选班班按 users.elective_class_id 匹配队长）
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JuxfeClassTeamsResponse'
+        '404':
+          description: 班级不存在
   /v1/core/statistic/ranking:
     get:
       tags:
       - Statistic
-      summary: 批量排行榜（用户/团队；单次聚合替代前端逐用户请求）
+      summary: 批量排行榜（用户/班级/团队；单次聚合替代前端逐用户请求，60s 缓存 + 内存分页）
+      description: >-
+        mode=user 支持 classId（班级内用户榜）或 teamId（团队内用户榜），二者不能同时指定；
+        mode=class 返回全站班级榜（当前成员生涯 AC 合计，默认人均 AC 降序）；
+        mode=team 返回全站团队榜（读 teams/team_members，仅 active 团队）。
+        统一排除教师（roleId=3）、测试号（isTest=true）、非 active 账号；管理员正常参与排行。
       operationId: Statistic_Ranking
       security:
       - cookieAuth: []
       parameters:
       - name: mode
         in: query
-        description: user（默认）或 team
+        description: user（默认）/ class / team
         schema:
           type: string
+          enum:
+          - user
+          - class
+          - team
+      - name: classId
+        in: query
+        description: 班级内用户榜（mode=user）或单班级过滤（mode=class）
+        schema:
+          type: integer
+          format: int64
+      - name: teamId
+        in: query
+        description: 团队内用户榜（mode=user）或单团队过滤（mode=team）
+        schema:
+          type: integer
+          format: int64
       - name: page
         in: query
         schema:
@@ -720,6 +791,7 @@ paths:
           format: int64
       - name: pageSize
         in: query
+        description: 每页条数，上限 50
         schema:
           type: integer
           format: int64
@@ -5024,7 +5096,7 @@ components:
       properties:
         mode:
           type: string
-          description: user 或 team
+          description: user / class / team
         page:
           type: integer
           format: int64
@@ -5040,10 +5112,12 @@ components:
             $ref: '#/components/schemas/JuxfeRankingRow'
     JuxfeRankingRow:
       type: object
+      description: user 行填 userId/period；class 行填 classId/className/classType/term；team 行填 teamId/teamName；合计/人均/本周由 totalAc/avgAc/weekAc 提供。
       properties:
         id:
           type: integer
           format: int64
+          description: user 行=userId；class 行=classId；team 行=teamId
         userId:
           type: integer
           format: int64
@@ -5051,13 +5125,45 @@ components:
           type: string
         name:
           type: string
+          description: 展示名（class/team 行同时为班级名/团队名）
         avatar:
           type: string
         groupId:
           type: integer
           format: int64
+          description: Deprecated（旧分组已下线，恒为 0；下一版删除）
         groupName:
           type: string
+          description: Deprecated（恒为空；下一版删除）
+        classId:
+          type: integer
+          format: int64
+          description: class 行班级 ID
+        className:
+          type: string
+        classType:
+          type: string
+          description: admin=行政班 / elective=选班班
+        term:
+          type: string
+        teamId:
+          type: integer
+          format: int64
+          description: team 行团队 ID
+        teamName:
+          type: string
+        totalAc:
+          type: integer
+          format: int64
+          description: class/team 行成员生涯 AC 合计
+        avgAc:
+          type: integer
+          format: int64
+          description: class/team 行人均生涯 AC（向下取整）
+        weekAc:
+          type: integer
+          format: int64
+          description: class/team 行本周 AC 合计
         describe:
           type: string
         acCount:
@@ -5104,6 +5210,148 @@ components:
           type: integer
           format: int64
         total:
+          type: integer
+          format: int64
+    JuxfeClassDetailResponse:
+      type: object
+      properties:
+        code:
+          type: integer
+          format: int64
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/JuxfeClassDetailData'
+    JuxfeClassDetailData:
+      type: object
+      properties:
+        summary:
+          $ref: '#/components/schemas/JuxfeClassDetailSummary'
+        members:
+          type: array
+          description: 班级成员表（同时作为班内榜，按生涯 AC 降序，rank 从 1 开始；不返回学号）
+          items:
+            $ref: '#/components/schemas/JuxfeClassMemberRow'
+        dailyAc:
+          type: array
+          description: 近 365 天每日 AC 合计（上海自然日，零填充；力扣无历史逐日 AC，只含 submit_logs 明细）
+          items:
+            $ref: '#/components/schemas/JuxfeRankingDailyPoint'
+        dailyActive:
+          type: array
+          description: 近 365 天每日活跃人数（submit_logs 任意提交 ∪ 力扣日汇总 submit_cnt>0，按用户去重）
+          items:
+            $ref: '#/components/schemas/JuxfeRankingDailyPoint'
+    JuxfeClassDetailSummary:
+      type: object
+      properties:
+        classId:
+          type: integer
+          format: int64
+        className:
+          type: string
+        classType:
+          type: string
+          description: admin=行政班 / elective=选班班
+        term:
+          type: string
+        members:
+          type: integer
+          format: int64
+        totalAc:
+          type: integer
+          format: int64
+        avgAc:
+          type: integer
+          format: int64
+          description: 人均生涯 AC（向下取整）
+        weekAc:
+          type: integer
+          format: int64
+    JuxfeClassMemberRow:
+      type: object
+      properties:
+        rank:
+          type: integer
+          format: int64
+        userId:
+          type: integer
+          format: int64
+        username:
+          type: string
+        name:
+          type: string
+        avatar:
+          type: string
+        totalAc:
+          type: integer
+          format: int64
+        weekAc:
+          type: integer
+          format: int64
+        lastSubmitTime:
+          type: integer
+          format: int64
+          description: 最近提交 Unix 秒（无提交为 0）
+    JuxfeRankingDailyPoint:
+      type: object
+      properties:
+        date:
+          type: string
+          description: 上海自然日 YYYY-MM-DD
+        count:
+          type: integer
+          format: int64
+    JuxfeClassTeamsResponse:
+      type: object
+      properties:
+        code:
+          type: integer
+          format: int64
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/JuxfeClassTeamsData'
+    JuxfeClassTeamsData:
+      type: object
+      properties:
+        classId:
+          type: integer
+          format: int64
+        className:
+          type: string
+        classType:
+          type: string
+        term:
+          type: string
+        teams:
+          type: array
+          description: 队长当前属于该班的 active 团队（已解散团队不返回；按合计 AC 降序）
+          items:
+            $ref: '#/components/schemas/JuxfeClassTeamRow'
+    JuxfeClassTeamRow:
+      type: object
+      properties:
+        teamId:
+          type: integer
+          format: int64
+        teamName:
+          type: string
+        leaderId:
+          type: integer
+          format: int64
+        leaderName:
+          type: string
+        members:
+          type: integer
+          format: int64
+        totalAc:
+          type: integer
+          format: int64
+        avgAc:
+          type: integer
+          format: int64
+        weekAc:
           type: integer
           format: int64
     JuxfePluginAuthorizeCodeRequest:

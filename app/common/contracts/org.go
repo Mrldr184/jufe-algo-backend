@@ -24,6 +24,7 @@ type OrgUser struct {
 	Avatar          string
 	RoleID          int
 	Status          string // active/left/graduated/disabled
+	IsTest          bool   // 测试号标记（排行榜/班级统计统一排除）
 	StudentID7      string
 	StudentID10     string
 	ClassID         int64  // 当前行政班（0=未分班）
@@ -49,6 +50,20 @@ type TeamBrief struct {
 	Status   string // active/disbanded
 }
 
+// OrgRankingSnapshot 是排行榜/班级统计所需的组织只读快照（B5）。
+//
+// 一次返回 class 榜、team 榜与用户榜的成员来源，避免 core_data 逐班/逐队/逐用户
+// 反向查询 user 模块（N+1）。约定：
+//   - Classes：全部班级（含 archived，是否纳入榜单由 core_data 按 status 决定）；
+//   - Teams：仅 status=active 的团队（已解散团队不进团队榜，spec §7.2）；
+//   - Users：仅参与统计的用户——未删除、role_id<>3（排除教师）、is_test=false、status='active'；
+//     其 ClassID/ElectiveClassID/TeamID 为当前归属，供 core_data 内存分组聚合。
+type OrgRankingSnapshot struct {
+	Classes []ClassBrief
+	Teams   []TeamBrief
+	Users   []OrgUser
+}
+
 // OrgBridge 是 user 模块向 core_data 暴露的组织只读能力（任务系统 B3 使用）。
 // 由 contracts.UserBridge 内嵌，user 模块的实现须同时满足两者。
 type OrgBridge interface {
@@ -65,4 +80,11 @@ type OrgBridge interface {
 	GetClassBrief(ctx context.Context, classID int64) (*ClassBrief, error)
 	// GetTeamBrief 返回团队摘要；不存在返回 (nil, nil)。
 	GetTeamBrief(ctx context.Context, teamID int64) (*TeamBrief, error)
+
+	// ListRankingSnapshot 返回排行榜/班级统计所需的组织快照（班级 + active 团队 + 参与榜单的用户）。
+	// 用户已按「未删除 + role_id<>3 + is_test=false + status=active」过滤；core_data 不 JOIN user 模块表。
+	ListRankingSnapshot(ctx context.Context) (*OrgRankingSnapshot, error)
+	// ListTeamsByLeaderClass 返回队长当前属于该班的 active 团队列表（班级 type 决定按
+	// users.class_id 还是 users.elective_class_id 匹配）；班级不存在返回 (nil, nil)。
+	ListTeamsByLeaderClass(ctx context.Context, classID int64) ([]TeamBrief, error)
 }

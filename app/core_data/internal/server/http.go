@@ -31,6 +31,8 @@ const (
 	operationStatisticExplanation      = "/v1/core/statistic/explanation"
 	operationStatisticPlatformDetail   = "/v1/core/statistic/platform-detail"
 	operationStatisticRanking          = "/v1/core/statistic/ranking"
+	operationStatisticClassDetail      = "/v1/core/statistic/class-detail"
+	operationStatisticClassTeams       = "/v1/core/statistic/class-teams"
 	operationAchievementGlobalSnapshot = "/v1/core/achievement/global-snapshot"
 	operationSpiderAudit               = "/v1/core/spider/audit"
 	operationStatisticCacheStatus      = "/v1/core/statistic/cache-status"
@@ -182,6 +184,14 @@ func registerStatisticExtraHTTPServer(s *khttp.Server, statisticService *service
 		khttp.SetOperation(c, operationStatisticRanking)
 		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
 			mode := c.Query().Get("mode")
+			classID, err := parseQueryInt64(c, "classId", 0)
+			if err != nil {
+				return nil, err
+			}
+			teamID, err := parseQueryInt64(c, "teamId", 0)
+			if err != nil {
+				return nil, err
+			}
 			page, err := parseQueryInt64(c, "page", 1)
 			if err != nil {
 				return nil, err
@@ -190,7 +200,33 @@ func registerStatisticExtraHTTPServer(s *khttp.Server, statisticService *service
 			if err != nil {
 				return nil, err
 			}
-			return statisticService.Ranking(ctx, mode, page, pageSize)
+			return statisticService.Ranking(ctx, mode, classID, teamID, page, pageSize)
+		})
+		out, err := h(c, nil)
+		writeHTTPJSON(c.Response(), out, err)
+		return nil
+	})
+	r.GET("/v1/core/statistic/class-detail", func(c khttp.Context) error {
+		khttp.SetOperation(c, operationStatisticClassDetail)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
+			classID, err := parseQueryInt64(c, "classId", 0)
+			if err != nil {
+				return nil, err
+			}
+			return statisticService.ClassDetail(ctx, classID)
+		})
+		out, err := h(c, nil)
+		writeHTTPJSON(c.Response(), out, err)
+		return nil
+	})
+	r.GET("/v1/core/statistic/class-teams", func(c khttp.Context) error {
+		khttp.SetOperation(c, operationStatisticClassTeams)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
+			classID, err := parseQueryInt64(c, "classId", 0)
+			if err != nil {
+				return nil, err
+			}
+			return statisticService.ClassTeams(ctx, classID)
 		})
 		out, err := h(c, nil)
 		writeHTTPJSON(c.Response(), out, err)
