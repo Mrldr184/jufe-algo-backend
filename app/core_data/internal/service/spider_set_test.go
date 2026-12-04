@@ -520,9 +520,9 @@ func TestUpsertPlatformBindingRebindPurgesFiveTables(t *testing.T) {
 	if beginTx != 1 || commit != 1 || rollback != 0 {
 		t.Fatalf("事务边界 = begin:%d commit:%d rollback:%d, want 1/1/0", beginTx, commit, rollback)
 	}
-	// 1 条 Upsert + 1 条同步状态重置 + 5 条数据清理
-	if len(executed) != 7 {
-		t.Fatalf("换绑事务应执行 7 条语句，实际 %d 条: %+v", len(executed), executed)
+	// 1 条 Upsert + 1 条同步状态重置 + 5 条业务数据清理 + 3 条插件同步数据清理（审计/回执/授权）
+	if len(executed) != 10 {
+		t.Fatalf("换绑事务应执行 10 条语句，实际 %d 条: %+v", len(executed), executed)
 	}
 	if !strings.Contains(executed[0].SQL, "INSERT INTO platforms") {
 		t.Fatalf("executed[0] 应为绑定 Upsert: %s", executed[0].SQL)
@@ -542,6 +542,10 @@ func TestUpsertPlatformBindingRebindPurgesFiveTables(t *testing.T) {
 	}
 	if !strings.Contains(executed[6].SQL, `contest_ref_id IN (SELECT "id" FROM "contests" WHERE platform = $2)`) {
 		t.Fatalf("contest_participations 必须经 contests.platform 关联删除: %s", executed[6].SQL)
+	}
+	// 阶段 2 插件同步数据：分页回执（经审计子查询关联）、审计、插件授权。
+	for i, table := range []string{"client_sync_page_receipts", "client_sync_audits", "plugin_authorizations"} {
+		mustDeleteTable(t, executed[7+i], table)
 	}
 }
 
@@ -635,10 +639,10 @@ func TestPurgeUserPlatformDataTxClearsFiveTables(t *testing.T) {
 	if commit != 1 {
 		t.Fatalf("commit = %d, want 1", commit)
 	}
-	if len(executed) != 5 {
-		t.Fatalf("清理函数应执行 5 条 DELETE，实际 %d 条: %+v", len(executed), executed)
+	if len(executed) != 8 {
+		t.Fatalf("清理函数应执行 8 条 DELETE（5 业务表 + 3 插件同步表），实际 %d 条: %+v", len(executed), executed)
 	}
-	wantTables := []string{"submit_logs", "user_solved_problems", "user_platform_stats", "user_platform_daily_stats", "contest_participations"}
+	wantTables := []string{"submit_logs", "user_solved_problems", "user_platform_stats", "user_platform_daily_stats", "contest_participations", "client_sync_page_receipts", "client_sync_audits", "plugin_authorizations"}
 	for i, table := range wantTables {
 		mustDeleteTable(t, executed[i], table)
 		wantArgs := []any{int64(7), spiderpkg.LuoGu}
