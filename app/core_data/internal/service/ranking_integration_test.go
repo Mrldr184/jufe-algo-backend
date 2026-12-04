@@ -242,6 +242,22 @@ func TestRankingIntegrationUserRanking(t *testing.T) {
 	if first.LastSubmitTime <= 0 {
 		t.Fatalf("user1 lastSubmitTime = %d, want >0", first.LastSubmitTime)
 	}
+	// R17：用户行带展示用组织信息（行政班/团队名称由快照一次性映射；不含学号）。
+	if first.ClassID != 1 || first.ClassName != "一班" {
+		t.Fatalf("user1 行政班字段 = (%d,%q), want (1,一班)", first.ClassID, first.ClassName)
+	}
+	if first.TeamID != 100 || first.TeamName != "红队" {
+		t.Fatalf("user1 团队字段 = (%d,%q), want (100,红队)", first.TeamID, first.TeamName)
+	}
+	// user5 在二班/蓝队：同样填字段。
+	for _, row := range rows {
+		if row.UserID != 5 {
+			continue
+		}
+		if row.ClassID != 2 || row.ClassName != "二班" || row.TeamID != 200 || row.TeamName != "蓝队" {
+			t.Fatalf("user5 组织字段 = class(%d,%q) team(%d,%q)", row.ClassID, row.ClassName, row.TeamID, row.TeamName)
+		}
+	}
 
 	classRows, err := service.buildUserRanking(context.Background(), snapshot, rankingScope{ClassID: 1})
 	if err != nil {

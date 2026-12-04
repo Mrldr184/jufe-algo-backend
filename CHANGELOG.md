@@ -6,6 +6,27 @@
 - **主版本**（如 `v1.x.x → v2.0.0`）：大改架构或表结构，不向后兼容。
 
 
+## 未发布（二期 B7：排行榜组织字段 + 班级任务汇总）
+
+二期 F5 复核发现的两个 spec 缺口补齐（B7 小补丁）。
+
+- 排行榜 `GET /v1/core/statistic/ranking` 的 user 行补齐展示用组织字段（R17：显示姓名+班级+团队、不显示学号）：
+  `classId/className`（当前行政班）、`electiveClassId/electiveClassName`（当前选班班）、
+  `teamId/teamName`（当前团队）。名称通过 `contracts.OrgBridge.ListRankingSnapshot` 一次构建
+  class/team 映射后填充，不逐行查询；管理员/助教/学生行均生效，无班级/无团队时字段省略。openapi 行 schema 同步。
+- 新增 `GET /v1/core/task/target-summary?targetType=class|team&targetId=&status=active`
+  （spec §10.4「班级详情·任务完成情况」原设计依赖的 task/list?targetType 未实现，F5 无法看全班任务）：
+  - 登录态可读；返回该对象上的任务（taskId/title/startAt/dueAt/status/itemCount/totalMembers/
+    doneMembers/completionRate），只返回计数、不返回成员明细；status 缺省 active，支持 active/archived/all；
+  - 目标成员实时解析（仅 status=active）；完成判定复用 B3 判定引擎（problem/count/manual + 人工优先），
+    按任务批量计算不逐用户 N+1；
+  - 60s 缓存（key 含 targetType/targetId/status）；任务创建/修改/归档/人工确认后精确失效相关对象 key；
+  - 对象不存在 404（已归档班级/已解散团队仍视为存在）；非法参数 400、未登录 401。
+- 测试：ranking 行字段映射（含无班级/无团队/教师过滤/无学号断言）与 target-summary 参数/缓存 key/失效清单
+  单测；真实 PG 集成测试覆盖班级/团队汇总口径、完成率、人工确认后计数更新、status 过滤、401/400/404，
+  以及 ranking 用户行班级/团队名称。
+- 文档：openapi.yaml（ranking 行 schema + target-summary path/schema）、AGENTS.md B7 小节、CHANGELOG 本节。
+
 ## 未发布（二期 B6：后台管理）
 
 二期「教学组织与任务系统」第六个 PR：按 spec §4.3 / §6.4 / §7 / §11.2 / §13.2 收口后台 7 页所需接口、

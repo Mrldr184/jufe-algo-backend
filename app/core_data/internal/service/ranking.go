@@ -74,35 +74,39 @@ type RankingPeriod struct {
 }
 
 // RankingRow 排行榜行：
-//   - user 行：UserID/Username/Name/Avatar/AcCount/SubmitCount/Period/LastSubmitTime；
+//   - user 行：UserID/Username/Name/Avatar/AcCount/SubmitCount/Period/LastSubmitTime，
+//     并带展示用组织信息 ClassID/ClassName（行政班）、ElectiveClassID/ElectiveClassName（选班班）、
+//     TeamID/TeamName（当前团队；R17：排行榜显示姓名+班级+团队，不显示学号）；
 //   - class 行：ClassID/ClassName/ClassType/Term/Members/TotalAC/AvgAC/WeekAC（ID=ClassID）；
 //   - team 行：TeamID/TeamName/Members/TotalAC/AvgAC/WeekAC（ID=TeamID）。
 //
 // 旧 groupId/groupName 已随 groups 下线恒为 0/空，仅按 spec §10.3 保留一版兼容，
 // 下一版删除；前端只应读 classId/teamId。
 type RankingRow struct {
-	ID             int64          `json:"id"`
-	UserID         int64          `json:"userId,omitempty"`
-	Username       string         `json:"username,omitempty"`
-	Name           string         `json:"name"`
-	Avatar         string         `json:"avatar"`
-	GroupID        int64          `json:"groupId"`             // Deprecated: 旧分组已下线，恒为 0
-	GroupName      string         `json:"groupName,omitempty"` // Deprecated: 恒为空
-	Describe       string         `json:"describe,omitempty"`
-	AcCount        int64          `json:"acCount"`
-	SubmitCount    int64          `json:"submitCount"`
-	LastSubmitTime int64          `json:"lastSubmitTime"`
-	Members        int64          `json:"members"`
-	Period         *RankingPeriod `json:"period,omitempty"`
-	ClassID        int64          `json:"classId,omitempty"`
-	ClassName      string         `json:"className,omitempty"`
-	ClassType      string         `json:"classType,omitempty"`
-	Term           string         `json:"term,omitempty"`
-	TeamID         int64          `json:"teamId,omitempty"`
-	TeamName       string         `json:"teamName,omitempty"`
-	TotalAC        int64          `json:"totalAc,omitempty"`
-	AvgAC          int64          `json:"avgAc,omitempty"`
-	WeekAC         int64          `json:"weekAc,omitempty"`
+	ID                int64          `json:"id"`
+	UserID            int64          `json:"userId,omitempty"`
+	Username          string         `json:"username,omitempty"`
+	Name              string         `json:"name"`
+	Avatar            string         `json:"avatar"`
+	GroupID           int64          `json:"groupId"`             // Deprecated: 旧分组已下线，恒为 0
+	GroupName         string         `json:"groupName,omitempty"` // Deprecated: 恒为空
+	Describe          string         `json:"describe,omitempty"`
+	AcCount           int64          `json:"acCount"`
+	SubmitCount       int64          `json:"submitCount"`
+	LastSubmitTime    int64          `json:"lastSubmitTime"`
+	Members           int64          `json:"members"`
+	Period            *RankingPeriod `json:"period,omitempty"`
+	ClassID           int64          `json:"classId,omitempty"`
+	ClassName         string         `json:"className,omitempty"`
+	ElectiveClassID   int64          `json:"electiveClassId,omitempty"`
+	ElectiveClassName string         `json:"electiveClassName,omitempty"`
+	ClassType         string         `json:"classType,omitempty"`
+	Term              string         `json:"term,omitempty"`
+	TeamID            int64          `json:"teamId,omitempty"`
+	TeamName          string         `json:"teamName,omitempty"`
+	TotalAC           int64          `json:"totalAc,omitempty"`
+	AvgAC             int64          `json:"avgAc,omitempty"`
+	WeekAC            int64          `json:"weekAc,omitempty"`
 }
 
 // RankingData 排行榜分页数据。
@@ -379,24 +383,51 @@ func (s *StatisticService) buildUserRanking(ctx context.Context, snapshot *contr
 	if err != nil {
 		return nil, err
 	}
+	classNames, teamNames := rankingOrgNameMaps(snapshot)
 	rows := make([]RankingRow, 0, len(users))
 	for _, user := range users {
 		stat := stats[user.UserID]
 		rows = append(rows, RankingRow{
-			ID:             user.UserID,
-			UserID:         user.UserID,
-			Username:       user.Username,
-			Name:           user.Name,
-			Avatar:         user.Avatar,
-			AcCount:        stat.AcCount,
-			SubmitCount:    stat.SubmitCount,
-			LastSubmitTime: stat.LastSubmitTime,
-			Members:        1,
-			Period:         stat.Period,
+			ID:                user.UserID,
+			UserID:            user.UserID,
+			Username:          user.Username,
+			Name:              user.Name,
+			Avatar:            user.Avatar,
+			ClassID:           user.ClassID,
+			ClassName:         classNames[user.ClassID],
+			ElectiveClassID:   user.ElectiveClassID,
+			ElectiveClassName: classNames[user.ElectiveClassID],
+			TeamID:            user.TeamID,
+			TeamName:          teamNames[user.TeamID],
+			AcCount:           stat.AcCount,
+			SubmitCount:       stat.SubmitCount,
+			LastSubmitTime:    stat.LastSubmitTime,
+			Members:           1,
+			Period:            stat.Period,
 		})
 	}
 	sortRankingRowsByAc(rows)
 	return rows, nil
+}
+
+// rankingOrgNameMaps 从组织快照一次性构建「班级 ID→名称」「团队 ID→名称」映射（禁止逐行反查）。
+// 班级含 archived（历史班名仍用于展示）；团队仅 active（已解散团队无成员行，user.TeamID 通常为 0）。
+func rankingOrgNameMaps(snapshot *contracts.OrgRankingSnapshot) (classNames, teamNames map[int64]string) {
+	classNames = make(map[int64]string, len(snapshot.Classes))
+	for i := range snapshot.Classes {
+		class := &snapshot.Classes[i]
+		if class.ClassID > 0 && class.Name != "" {
+			classNames[class.ClassID] = class.Name
+		}
+	}
+	teamNames = make(map[int64]string, len(snapshot.Teams))
+	for i := range snapshot.Teams {
+		team := &snapshot.Teams[i]
+		if team.TeamID > 0 && team.Name != "" {
+			teamNames[team.TeamID] = team.Name
+		}
+	}
+	return classNames, teamNames
 }
 
 // buildClassRanking 班级榜：当前成员（按 push 下来的 user_id 集合）生涯 AC 合计/本周 AC/人数/人均。

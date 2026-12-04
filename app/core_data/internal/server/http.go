@@ -55,6 +55,8 @@ const (
 	operationTaskExport        = "/v1/core/task/export"
 	operationTaskBadge         = "/v1/core/task/badge"
 	operationTaskArchiveDetail = "/v1/core/task/archive/detail"
+	// 二期 B7：班级/团队任务完成情况汇总（登录可读）。
+	operationTaskTargetSummary = "/v1/core/task/target-summary"
 	operationAdminTaskList     = "/v1/core/admin/task/list"
 )
 
@@ -523,7 +525,7 @@ func registerClientSyncHTTPServer(s *khttp.Server, clientSync *service.ClientSyn
 	})
 }
 
-// registerTaskHTTPServer 注册二期 B3 任务系统的 11 个手写路由（全部登录态，不进白名单）：
+// registerTaskHTTPServer 注册二期 B3 任务系统的 12 个手写路由（全部登录态，不进白名单）：
 //
 //	GET  /v1/core/task/list            我收到的 / 我布置的
 //	GET  /v1/core/task/detail          任务详情（items/targets/我的进度）
@@ -534,6 +536,7 @@ func registerClientSyncHTTPServer(s *khttp.Server, clientSync *service.ClientSyn
 //	GET  /v1/core/task/stats           完成率/未完成名单/分项/分对象
 //	GET  /v1/core/task/export          CSV 流（UTF-8 BOM）
 //	GET  /v1/core/task/badge           未完成红点（排除自建/归档）
+//	GET  /v1/core/task/target-summary  班级/团队任务完成情况汇总（B7；登录可读，60s 缓存）
 //	GET  /v1/core/task/archive/detail  归档快照（转班/离校后旧记录可查）
 //	GET  /v1/core/admin/task/list      后台全站任务（管理员）
 //
@@ -714,6 +717,25 @@ func registerTaskHTTPServer(s *khttp.Server, taskService *service.TaskService) {
 		khttp.SetOperation(c, operationTaskBadge)
 		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
 			return taskService.Badge(ctx)
+		})
+		out, err := h(c, nil)
+		writeHTTPJSON(c.Response(), out, err)
+		return nil
+	})
+
+	r.GET("/v1/core/task/target-summary", func(c khttp.Context) error {
+		khttp.SetOperation(c, operationTaskTargetSummary)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
+			targetType := c.Query().Get("targetType")
+			targetID, err := parseQueryInt64(c, "targetId", 0)
+			if err != nil {
+				return nil, err
+			}
+			return taskService.TargetSummary(ctx, &service.TaskTargetSummaryRequest{
+				TargetType: targetType,
+				TargetID:   targetID,
+				Status:     c.Query().Get("status"),
+			})
 		})
 		out, err := h(c, nil)
 		writeHTTPJSON(c.Response(), out, err)

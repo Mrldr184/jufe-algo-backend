@@ -3758,6 +3758,56 @@ paths:
       responses:
         '200':
           description: OK（data.count）
+  /v1/core/task/target-summary:
+    get:
+      tags:
+      - Task
+      summary: 班级/团队任务完成情况汇总（登录可读；B7；60s 缓存；只返回计数不返回成员明细）
+      description: >-
+        按对象返回布置到该班级/团队的任务及完成汇总：目标成员按当前实时解析（仅 status=active），
+        完成判定复用 B3 判定引擎（problem/count/manual + 人工覆盖优先）。status 缺省 active；
+        对象不存在返回 404（已归档班级/已解散团队仍视为存在，成员按实时解析）。
+      operationId: Task_TargetSummary
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: targetType
+        in: query
+        required: true
+        schema:
+          type: string
+          enum:
+          - class
+          - team
+      - name: targetId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: status
+        in: query
+        description: 任务状态过滤，缺省 active
+        schema:
+          type: string
+          enum:
+          - active
+          - archived
+          - all
+          default: active
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JuxfeTaskTargetSummaryReply'
+        '400':
+          description: targetType/targetId/status 非法
+        '401':
+          description: 未登录
+        '404':
+          description: 班级/团队不存在
   /v1/core/task/archive/detail:
     get:
       tags:
@@ -5382,7 +5432,10 @@ components:
             $ref: '#/components/schemas/JuxfeRankingRow'
     JuxfeRankingRow:
       type: object
-      description: user 行填 userId/period；class 行填 classId/className/classType/term；team 行填 teamId/teamName；合计/人均/本周由 totalAc/avgAc/weekAc 提供。
+      description: >-
+        user 行填 userId/period + 展示用组织信息 classId/className、electiveClassId/electiveClassName、
+        teamId/teamName（R17：显示姓名+班级+团队，不显示学号）；class 行填 classId/className/classType/term；
+        team 行填 teamId/teamName；合计/人均/本周由 totalAc/avgAc/weekAc 提供。
       properties:
         id:
           type: integer
@@ -5408,9 +5461,17 @@ components:
         classId:
           type: integer
           format: int64
-          description: class 行班级 ID
+          description: user 行=当前行政班 ID；class 行=班级 ID
         className:
           type: string
+          description: user 行=当前行政班名称；class 行=班级名称
+        electiveClassId:
+          type: integer
+          format: int64
+          description: user 行=当前选班班 ID（无选班为空/省略）
+        electiveClassName:
+          type: string
+          description: user 行=当前选班班名称
         classType:
           type: string
           description: admin=行政班 / elective=选班班
@@ -5419,9 +5480,10 @@ components:
         teamId:
           type: integer
           format: int64
-          description: team 行团队 ID
+          description: user 行=当前团队 ID；team 行=团队 ID
         teamName:
           type: string
+          description: user 行=当前团队名称；team 行=团队名称
         totalAc:
           type: integer
           format: int64
@@ -5707,6 +5769,67 @@ components:
               format: int64
             teamName:
               type: string
+    JuxfeTaskTargetSummaryReply:
+      type: object
+      properties:
+        code:
+          type: integer
+          format: int64
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/JuxfeTaskTargetSummaryData'
+    JuxfeTaskTargetSummaryData:
+      type: object
+      properties:
+        targetType:
+          type: string
+          description: class / team
+        targetId:
+          type: integer
+          format: int64
+        targetName:
+          type: string
+        total:
+          type: integer
+          format: int64
+          description: 任务数量
+        list:
+          type: array
+          items:
+            $ref: '#/components/schemas/JuxfeTaskTargetSummaryRow'
+    JuxfeTaskTargetSummaryRow:
+      type: object
+      properties:
+        taskId:
+          type: integer
+          format: int64
+        title:
+          type: string
+        startAt:
+          type: integer
+          format: int64
+          description: Unix 秒
+        dueAt:
+          type: integer
+          format: int64
+          description: Unix 秒
+        status:
+          type: string
+          description: active / archived
+        itemCount:
+          type: integer
+          description: 任务项数量
+        totalMembers:
+          type: integer
+          description: 该对象当前成员数（仅 active，实时解析）
+        doneMembers:
+          type: integer
+          description: 完成全部任务项的成员数
+        completionRate:
+          type: number
+          format: double
+          description: 完成百分比（0–100，保留两位小数；无成员为 0）
     JuxfePluginAuthorizeCodeRequest:
       type: object
       required:
