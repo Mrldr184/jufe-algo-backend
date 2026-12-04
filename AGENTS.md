@@ -83,12 +83,26 @@ go build -o /tmp/juxfe-algo ./cmd/server
 - 授权码：Redis `luogu:plugin:authorize-code:` + sha256(code)，2 分钟 TTL，Lua 原子 GET+DEL 一次性消费；PKCE 固定 S256（challenge 43 字符 base64url、verifier 43~128）。
 - device_token 有效期 90 天；撤销 = DB `revoked_at` + Redis `luogu:plugin:authorization:revoked:<id>`（TTL = max(剩余有效期, 30 分钟)）；`contracts.UserBridge.ValidatePluginToken` 在同步热路径 fail-closed 校验并更新 `last_used_at`。
 - 风险协议版本 `PluginRiskVersion`（`app/user/internal/service/plugin_authorization.go`，当前 `2026-12-04-v1`）必须与前端授权页 `risk_version`、油猴脚本 `RISK_VERSION` **三处一致**；scope 固定 `oj.sync`。
-- 三重鉴权（v5 §6.10）：`token`、claim-code 兜底与 3 个同步 operation（ClientSyncStart/Status/Page）进登录白名单（无 Cookie，白名单恰好 8 项）；`cmd/server/app.go` 对 3 条插件 POST 做 CSRF 精确豁免（必须写后端真实 `/v1/...` 路径）；被豁免接口只认 Header Token / Session，不回落 Cookie 身份。
+- 三重鉴权（v5 §6.10）：`token`、claim-code 兜底与 3 个同步 operation（ClientSyncStart/Status/Page）进登录白名单（无 Cookie；二期 B1 后白名单为 9 项，新增学生认领注册）；`cmd/server/app.go` 对 3 条插件 POST 做 CSRF 精确豁免（必须写后端真实 `/v1/...` 路径）；被豁免接口只认 Header Token / Session，不回落 Cookie 身份。
 - 同步 3 接口（B3，`app/core_data/internal/service/client_sync.go`）：`POST /v1/core/spider/luogu-sync/start`（Header `X-Juxfe-Plugin-Token`）、`GET .../status`、`POST .../page`（Header `X-Juxfe-Sync-Session`）。Redis Lua 状态机：issuance 重放（同 authorization+request_id 返回同一会话）、active 忙判定（2 分钟无进展视为 abandoned 可被替换）、5 分钟 cooldown、30 分钟会话（status 续期）、restart≤3、分页回执 `client_sync_page_receipts` 幂等 + digest、断点 `checkpoint`/远端 `remote_end` 完成判定。
 - 页大小硬校验：洛谷 per_page≤20 且 records≤20、remote_count≤10,000,000、页内条数必须与远端总数一致；QOJ per_page≤100 且 has_next 时满页。单会话≤500 页 / ≤20000 条，超出终止并保留断点。
 - 落库红线：只写 `submit_logs` + `user_solved_problems`（复用 `persistFetchedSubmitLogs` 事务骨架），绝不写 goalgo 的 daily_user_stats 等 4 张表，也不写 `user_platform_stats` / `user_platform_daily_stats`；完成后更新 `platforms.client_sync_head_submit_id/client_sync_completed_at` 与 `spider_sync_statuses=success`。每次 start 写 `client_sync_audits`（保留 7 天），终态写 operation_logs 摘要（禁止 token/Cookie/HTML）。
 - 换绑/解绑/删号：同一事务清插件授权 + 审计 + 分页回执 + 5 张业务表，事务提交后 best-effort 清 Redis 活跃会话（`SpiderService.BindClientSyncPurger`）。
 
+### 二期 B1 身份与组织（已实现）
+
+- 角色扩展为 0 学生 / 1 助教 / 2 管理员 / 3 教师：`app/common/permission` 与 `app/common/utils/auth/session.go` 的能力方法；
+  判断权限一律用能力方法（如 `IsTeacher` / `CanManageUsers` / `CanBindOJ`），禁止数字比较。
+- 组织模型：`classes`（type=admin/elective，term）与 `roster_batches` / `roster_entries`（名单批次暂存）；
+  `users` 只存当前 `class_id` / `elective_class_id` 两个外键，学号双列 `student_id_7` / `student_id_10` 成对写入且由 DB CHECK 校验换算。
+  旧 `groups` / `group_invites` / `users.group_id` 已在迁移 0007 下线，团队功能由 B2 的 teams 模型重做。
+- 注册：学生走公开接口 `POST /v1/user/auth/claim-register`（学号+姓名匹配当前学期最近已提交名单、per-IP 5r/m）；
+  教师走原 `POST /v1/user/auth/register`（只认 `system_configs.register.invite_code.teacher`，创建 role3）。
+  两者都在登录白名单里（白名单恰好 9 项），`cmd/server/app_test.go` 有断言。
+- 初始管理员：启动时 `BOOTSTRAP_ADMIN_USERNAME` / `BOOTSTRAP_ADMIN_PASSWORD` 幂等创建 role2，日志不打印密码。
+- 名单导入：后台 4 接口 `/v1/user/admin/roster/{preview,commit,batches,template}` + CLI `cmd/roster-import`；
+  xlsx/csv（BOM/GBK 兼容）、≤5MB、≤2000 行、重复学号或异常行整批拒绝。解析按模板列名，真实教务导出需抽样验证。
+- 教师没有 OJ：`SetSpider`、插件 `AuthorizeCode`、首次同步自动建绑定三处都判 role3 拒绝，`contracts.ValidatePluginToken` 兜底。
 ## 六、配置和密钥都在哪
 
 | 东西 | 在哪 | 注意事项 |
@@ -96,7 +110,9 @@ go build -o /tmp/juxfe-algo ./cmd/server
 | 服务配置 | 服务器 `deploy/.env` → 脚本渲染到 `/opt/wust-algo/conf/server/config.yaml`（`0600` 权限） | **不进 git**；生产只改服务器上的 `.env` |
 | 单库名称 | `POSTGRES_DB`（默认 `algo`） | 启动时由 `goose/v3` 自动升级表结构 |
 | 登录 Cookie | `SESSION_COOKIE_SECURE` | 线上 HTTPS 必须 `true`（Cookie 名 `juxfe_sid`，HttpOnly + SameSite=Lax） |
-| 注册邀请码 | `REGISTER_INVITE_CODE` + 库内 `system_configs` | 代码里没有默认邀请码；两边都空时会拒绝注册 |
+| 教师邀请码 | `TEACHER_INVITE_CODE` + 库内 `system_configs.register.invite_code.teacher` | 只用于教师注册（role3）；学生改为学号+姓名认领，旧 `REGISTER_INVITE_CODE` 已作废 |
+| 初始管理员 | `BOOTSTRAP_ADMIN_USERNAME` / `BOOTSTRAP_ADMIN_PASSWORD` | 启动时幂等创建 role2；已有管理员则跳过，密码不写日志 |
+| 图片上传目录 | `UPLOAD_DIR` | 二期文化板块（B4）使用，目录需对服务运行用户可写 |
 | 保留配置字段 | `server.jwt_secret`（`JWT_SECRET`） | `preflight.sh` 仍校验至少 32 位；目前登录走 Cookie 会话，该项仅作配置保留 |
 | 洛谷 / QOJ 抓取账号 | **禁止配置**（D9） | 服务端抓取已下线：`conf/oj.env` 不得出现 `LUOGU_USERNAME/LUOGU_PASSWORD/QOJ_USERNAME/QOJ_PASSWORD`，`preflight.sh` 会拦截；这两个平台只走浏览器同步插件（断点列 `platforms.client_sync_head_submit_id`），其余四个（CodeForces/AtCoder/NowCoder/力扣）照常抓。洛谷用户名→UID 解析接口保留，开关 `LUOGU_RESOLVE_USER_ENABLED`（默认开） |
 | 力扣抓取 | 公开免登接口（`leetcode.cn/graphql` + 提交日历） | 不需要账号密码；**仅中国站**，不支持 `leetcode.com`；受公开接口限流约束 |
