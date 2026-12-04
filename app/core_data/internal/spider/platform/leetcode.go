@@ -8,15 +8,20 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math/rand"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-kratos/kratos/v2/log"
+	"golang.org/x/time/rate"
 )
 
 // 端点与限速参数提为包级变量，单测可用 httptest 替换，避免联网。
@@ -30,6 +35,135 @@ var (
 	// 同一时刻最多 2 个请求打向 leetcode.cn，避免多用户定时同步触发反爬限流。
 	lcConcurrencySem = make(chan struct{}, 2)
 )
+
+// 力扣抓取加固（v5 §6.9 P1）：429/403 识别 + 指数退避 + 全局限速 + 连续失败告警。
+// 不新增任何第三方依赖：限速用仓库已有的 golang.org/x/time/rate，抖动用标准库 math/rand。
+const (
+	// lcRateLimitPerMinuteEnv 允许运维通过环境变量调整全局限速（默认 30 req/min，上限 120）。
+	lcRateLimitPerMinuteEnv = "LEETCODE_GLOBAL_RATE_LIMIT_PER_MIN"
+	// lcDefaultRateLimitPerMinute 是默认全局限速目标（≤30 req/min）。
+	lcDefaultRateLimitPerMinute = 30
+	// lcMaxRateLimitPerMinute 是环境变量允许配置的上限，防止误配成无限速。
+	lcMaxRateLimitPerMinute = 120
+	// lcRateLimitBurst 是令牌桶的突发容量（小突发，避免瞬时打爆）。
+	lcRateLimitBurst = 3
+)
+
+var (
+	// lcRetryMaxAttempts 是单次接口调用的最大尝试次数（含首次），即最多重试 2 次。
+	lcRetryMaxAttempts = 3
+	// lcRetryBaseDelay 是首次退避基准（1s → 2s → 4s 封顶），带 0~250ms 抖动。
+	lcRetryBaseDelay = time.Second
+	lcRetryMaxDelay  = 4 * time.Second
+	// lcRetrySleep / lcRetryJitter 提为变量，单测可替换为不睡眠 / 固定抖动。
+	lcRetrySleep  = time.Sleep
+	lcRetryJitter = func() time.Duration {
+		return time.Duration(rand.Int63n(int64(250 * time.Millisecond)))
+	}
+	// lcGlobalLimiterForRequest 是单测替换点：默认返回按环境变量配置的全局令牌桶。
+	lcGlobalLimiterForRequest = func() *rate.Limiter { return lcGlobalLimiter() }
+
+	lcLimiterMu        sync.Mutex
+	lcLimiter          *rate.Limiter
+	lcLimiterPerMinute int
+
+	// lcConsecutiveTransientFailures 记录连续 429/403 次数，达到阈值打 Error 日志告警。
+	lcConsecutiveTransientFailures atomic.Int64
+	lcFailureAlertThreshold        int64 = 3
+)
+
+// lcRateLimitPerMinuteFromEnv 读取全局限速配置：空/非法/非正数回退默认 30，超过 120 截断。
+func lcRateLimitPerMinuteFromEnv(getenv func(string) string) int {
+	if getenv == nil {
+		return lcDefaultRateLimitPerMinute
+	}
+	raw := strings.TrimSpace(getenv(lcRateLimitPerMinuteEnv))
+	if raw == "" {
+		return lcDefaultRateLimitPerMinute
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n <= 0 {
+		return lcDefaultRateLimitPerMinute
+	}
+	if n > lcMaxRateLimitPerMinute {
+		return lcMaxRateLimitPerMinute
+	}
+	return n
+}
+
+// newLeetCodeRateLimiter 构造令牌桶：速率为 perMinute/60 req/s，突发容量固定 3。
+func newLeetCodeRateLimiter(perMinute int) *rate.Limiter {
+	if perMinute <= 0 {
+		perMinute = lcDefaultRateLimitPerMinute
+	}
+	return rate.NewLimiter(rate.Limit(float64(perMinute)/60.0), lcRateLimitBurst)
+}
+
+// lcGlobalLimiter 返回全进程共享的力扣令牌桶（环境变量变化时重建）。
+func lcGlobalLimiter() *rate.Limiter {
+	perMinute := lcRateLimitPerMinuteFromEnv(os.Getenv)
+	lcLimiterMu.Lock()
+	defer lcLimiterMu.Unlock()
+	if lcLimiter == nil || lcLimiterPerMinute != perMinute {
+		lcLimiter = newLeetCodeRateLimiter(perMinute)
+		lcLimiterPerMinute = perMinute
+	}
+	return lcLimiter
+}
+
+// isLeetCodeRetryableStatus 识别需要指数退避重试的状态码：仅 429（限流）与 403（风控）。
+func isLeetCodeRetryableStatus(status int) bool {
+	return status == http.StatusTooManyRequests || status == http.StatusForbidden
+}
+
+// leetCodeRetryDelay 返回第 attempt 次失败后的退避时长（1s/2s/4s 封顶 + 抖动）。
+func leetCodeRetryDelay(attempt int) time.Duration {
+	if attempt < 1 {
+		attempt = 1
+	}
+	delay := lcRetryBaseDelay
+	for i := 1; i < attempt; i++ {
+		delay *= 2
+		if delay >= lcRetryMaxDelay {
+			delay = lcRetryMaxDelay
+			break
+		}
+	}
+	if delay > lcRetryMaxDelay {
+		delay = lcRetryMaxDelay
+	}
+	if lcRetryJitter != nil {
+		delay += lcRetryJitter()
+	}
+	return delay
+}
+
+func resetLeetCodeConsecutiveFailures() { lcConsecutiveTransientFailures.Store(0) }
+
+func recordLeetCodeTransientFailure(status int) {
+	n := lcConsecutiveTransientFailures.Add(1)
+	if n >= lcFailureAlertThreshold {
+		log.Errorf("LeetCode: 连续 %d 次收到 429/403（最近状态码 %d），疑似被限流/风控，请检查抓取频率", n, status)
+	}
+}
+
+// validateLeetCodeUsername 区分「不支持国际站」与「用户不存在/资料未公开」两类错误：
+// 明写 leetcode.com 的输入直接拒绝（本站只接 leetcode.cn），其余交给 leetcode.cn 接口判定。
+func validateLeetCodeUsername(username string) error {
+	trimmed := strings.TrimSpace(username)
+	if trimmed == "" {
+		return fmt.Errorf("LeetCode 用户名不能为空")
+	}
+	if strings.Contains(strings.ToLower(trimmed), "leetcode.com") {
+		return fmt.Errorf("仅支持力扣中国站 leetcode.cn（不支持国际站 leetcode.com）: %s", trimmed)
+	}
+	return nil
+}
+
+// leetCodeProfileNotFoundError 是「用户不存在/资料未公开」的统一文案（区别于国际站不支持）。
+func leetCodeProfileNotFoundError(username string) error {
+	return fmt.Errorf("力扣中国站用户不存在或资料未公开（请确认账号属于 leetcode.cn 且资料公开）: %s", username)
+}
 
 var (
 	reLeetCodeBiCN = regexp.MustCompile(`第\s*(\d+)\s*场双周赛`)
@@ -246,7 +380,53 @@ func lcShanghaiLocation() *time.Location {
 	return loc
 }
 
+// doLeetCodeRequest 发一次力扣公开请求，遇到 429/403 时按 1s/2s/4s（带抖动）指数退避，
+// 最多尝试 3 次；每次实际请求前先过全局令牌桶（默认 ≤30 req/min，可用环境变量调整）。
+// 连续 429/403 达到 3 次会打 Error 日志告警（不新增依赖）。
 func doLeetCodeRequest(req *http.Request) ([]byte, int, error) {
+	if req == nil {
+		return nil, 0, fmt.Errorf("LeetCode 请求为空")
+	}
+	limiter := lcGlobalLimiterForRequest()
+	var lastBody []byte
+	lastStatus := 0
+	var lastErr error
+	for attempt := 1; attempt <= lcRetryMaxAttempts; attempt++ {
+		attemptReq := req
+		if attempt > 1 {
+			cloned, err := cloneLeetCodeRequest(req)
+			if err != nil {
+				return lastBody, lastStatus, err
+			}
+			attemptReq = cloned
+		}
+		if limiter != nil {
+			if err := limiter.Wait(attemptReq.Context()); err != nil {
+				return nil, lastStatus, err
+			}
+		}
+		body, status, err := doLeetCodeRequestOnce(attemptReq)
+		if err == nil && !isLeetCodeRetryableStatus(status) {
+			resetLeetCodeConsecutiveFailures()
+			return body, status, nil
+		}
+		lastBody, lastStatus = body, status
+		if err != nil {
+			lastErr = err
+			log.Warnf("LeetCode: 第 %d/%d 次请求失败，将按退避重试: %v", attempt, lcRetryMaxAttempts, err)
+		} else {
+			lastErr = fmt.Errorf("LeetCode 接口返回可重试状态码 %d", status)
+			recordLeetCodeTransientFailure(status)
+		}
+		if attempt < lcRetryMaxAttempts {
+			lcRetrySleep(leetCodeRetryDelay(attempt))
+		}
+	}
+	return lastBody, lastStatus, lastErr
+}
+
+// doLeetCodeRequestOnce 执行单次 HTTP 请求（保留 2 并发信号量与请求后 200ms 延迟）。
+func doLeetCodeRequestOnce(req *http.Request) ([]byte, int, error) {
 	lcConcurrencySem <- struct{}{}
 	defer func() {
 		if lcRequestDelay > 0 {
@@ -267,6 +447,23 @@ func doLeetCodeRequest(req *http.Request) ([]byte, int, error) {
 	return body, resp.StatusCode, nil
 }
 
+// cloneLeetCodeRequest 为重试复制请求；body 由 http.NewRequestWithContext 生成的 GetBody 重放。
+func cloneLeetCodeRequest(req *http.Request) (*http.Request, error) {
+	cloned := req.Clone(req.Context())
+	if req.GetBody != nil {
+		body, err := req.GetBody()
+		if err != nil {
+			return nil, err
+		}
+		cloned.Body = body
+		return cloned, nil
+	}
+	if req.Body != nil {
+		return nil, fmt.Errorf("LeetCode 请求体不可重放，已放弃重试")
+	}
+	return cloned, nil
+}
+
 func setLCHeaders(req *http.Request, username string) {
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36")
 	req.Header.Set("Referer", fmt.Sprintf("https://leetcode.cn/u/%s/", url.PathEscape(username)))
@@ -279,10 +476,13 @@ func setLCHeaders(req *http.Request, username string) {
 // 正常路径只发 2 次 HTTP：日历 GET + 1 次合并 GraphQL POST（userProfilePublicProfile + recentSubmissions 30 条全状态），
 // 并把 30 条真实明细随聚合结果一起返回（IncludesRecentLogs=true），避免 service 层再发一次请求。
 // 合并查询或近期明细不可用时自动降级：单独查生涯统计 + recentACSubmissions（15 条纯 AC），并记录 Warn。
+//
+// 口径说明：最近提交时间只精确到最近 30 条提交（降级时 15 条纯 AC），更早提交的具体时间不抓取；
+// 热力图/周期统计以提交日历为准，不受该窗口限制。
 func (p NewLeetCode) FetchPlatformAggregate(userId int64, username string, needAll bool) (*spider.PlatformAggregate, error) {
 	username = strings.TrimSpace(username)
-	if username == "" {
-		return nil, fmt.Errorf("LeetCode 用户名不能为空")
+	if err := validateLeetCodeUsername(username); err != nil {
+		return nil, err
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), spider.DefaultHTTPTimeout*2)
@@ -382,8 +582,8 @@ func (p NewLeetCode) FetchPlatformAggregate(userId int64, username string, needA
 // 本方法保留以实现 SubmitLogFetcher 接口契约，并作为聚合明细缺失时的降级备份。
 func (p NewLeetCode) FetchSubmitLog(userId int64, username string, _ bool) ([]model.SubmitLog, error) {
 	username = strings.TrimSpace(username)
-	if username == "" {
-		return nil, fmt.Errorf("LeetCode 用户名不能为空")
+	if err := validateLeetCodeUsername(username); err != nil {
+		return nil, err
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), spider.DefaultHTTPTimeout)
@@ -540,7 +740,7 @@ func fetchLeetCodeProgress(ctx context.Context, username string) (lcProgress, er
 		return lcProgress{}, fmt.Errorf("LeetCode GraphQL 错误: %s", pr.Errors[0].Message)
 	}
 	if pr.Data.UserProfilePublicProfile == nil || pr.Data.UserProfilePublicProfile.SubmissionProgress == nil {
-		return lcProgress{}, fmt.Errorf("力扣中国站用户不存在或资料未公开: %s", username)
+		return lcProgress{}, leetCodeProfileNotFoundError(username)
 	}
 	sp := pr.Data.UserProfilePublicProfile.SubmissionProgress
 	return lcProgress{
@@ -599,7 +799,7 @@ func fetchLeetCodeProfileAndRecent(ctx context.Context, username string) (result
 		if len(pr.Errors) > 0 {
 			return lcAggregateFetch{}, false, fmt.Errorf("LeetCode 合并查询 GraphQL 错误: %s", pr.Errors[0].Message)
 		}
-		return lcAggregateFetch{}, false, fmt.Errorf("力扣中国站用户不存在或资料未公开: %s", username)
+		return lcAggregateFetch{}, false, leetCodeProfileNotFoundError(username)
 	}
 	sp := pr.Data.UserProfilePublicProfile.SubmissionProgress
 	result = lcAggregateFetch{
@@ -799,8 +999,8 @@ func mapLeetCodeContestHistory(userId int64, items []lcContestHistoryItem, needA
 // FetchContestLog 拉取力扣中国站周赛/双周赛参赛历史。
 func (p NewLeetCode) FetchContestLog(userId int64, username string, needAll bool) ([]model.ContestLog, error) {
 	username = strings.TrimSpace(username)
-	if username == "" {
-		return nil, fmt.Errorf("LeetCode 用户名不能为空")
+	if err := validateLeetCodeUsername(username); err != nil {
+		return nil, err
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), spider.DefaultHTTPTimeout)
