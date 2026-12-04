@@ -141,6 +141,32 @@ go build -o /tmp/juxfe-algo ./cmd/server
 - 并发安全（P0 复核修复）：归档/修改/人工确认入口都在事务内先对 `tasks` 行 `SELECT ... FOR UPDATE`，
   锁内重读 items/targets、构建快照并写 checks；归档前提交的确认一定进快照，归档后到达的确认 409。
 
+### 二期 B4 文化板块（已实现）
+
+- 模型（迁移 0010）：`culture_articles`（5 栏目 news/note/gallery/honor/club、状态
+  draft|pending|published|rejected|archived、pinned、author/published_at/reviewer/reject_reason、
+  view/like/favorite 冗余计数、tags TEXT[]）、`culture_likes` / `culture_favorites`
+  （PK(article_id,user_id)，toggle 幂等，删除文章级联）、`culture_honors`（比赛/奖项/成员 BIGINT[]/
+  获奖时间/证书图/关联文章/链接）、`culture_assets`（stored_name 唯一、mime 白名单、≤2MB）。
+- 审核状态机：学生投稿 pending；教师/助教/管理员直接 published；审核仅教师/助教/管理员
+  （2026-12-05 补录），仅 pending 可审，驳回必填理由；学生编辑已发布/被驳回文章会重新进入 pending 复核
+  （防先审后改）并清掉置顶。
+- 权限：作者可改删自己的；教师/管理员可改删所有；助教不能置顶、不能改删别人的、不能管荣誉墙；
+  置顶仅教师/管理员且最多 3 篇（service 用 PG advisory lock + 计数校验，DB 不强制）。
+- 接口（全部登录态，手写 handler，不进登录白名单）：
+  `GET /v1/core/culture/{list,article,favorites,my-articles,review/list,badge,honors}`、
+  `POST /v1/core/culture/article/{create,update,delete,review,like,favorite}`、
+  `POST /v1/core/culture/honors/{create,update,delete}`、
+  `POST /v1/core/culture/asset/upload`（multipart 字段 file）、
+  `GET /v1/core/culture/asset?id=`（出图，query 传参避免与 upload 路由冲突；session 鉴权 +
+  `Cache-Control: private, max-age=86400`）。
+- 互动：点赞/收藏 toggle 幂等，计数在事务内 ±1（锁文章行 + INSERT ON CONFLICT / DELETE 按影响行数）；
+  只有已发布文章可互动；阅读数 +1 best-effort。
+- 图片：`UPLOAD_DIR`（默认 ./data/uploads）下 `yyyy/mm/<UUID v4>.<ext>`；后端上限 2MB；
+  服务端二次 mime 嗅探（jpeg/png/webp），扩展名由服务端决定、不落用户文件名；出图前校验 stored_name 防穿越。
+- Markdown 只存源不渲染；`category='honor'` 只作为荣誉长文载体，普通文章列表不返回；
+  荣誉墙成员展示名经 `contracts.UserBridge.GetUsersByIDs` 批量补全（core_data 不 JOIN users）。
+
 ## 六、配置和密钥都在哪
 
 | 东西 | 在哪 | 注意事项 |
@@ -150,7 +176,7 @@ go build -o /tmp/juxfe-algo ./cmd/server
 | 登录 Cookie | `SESSION_COOKIE_SECURE` | 线上 HTTPS 必须 `true`（Cookie 名 `juxfe_sid`，HttpOnly + SameSite=Lax） |
 | 教师邀请码 | `TEACHER_INVITE_CODE` + 库内 `system_configs.register.invite_code.teacher` | 只用于教师注册（role3）；学生改为学号+姓名认领，旧 `REGISTER_INVITE_CODE` 已作废 |
 | 初始管理员 | `BOOTSTRAP_ADMIN_USERNAME` / `BOOTSTRAP_ADMIN_PASSWORD` | 启动时幂等创建 role2；已有管理员则跳过，密码不写日志 |
-| 图片上传目录 | `UPLOAD_DIR` | 二期文化板块（B4）使用，目录需对服务运行用户可写 |
+| 图片上传目录 | `UPLOAD_DIR` | 二期 B4 文化板块图片上传目录（默认 `./data/uploads`，按 `yyyy/mm/<随机>.<ext>` 落盘；目录需对服务运行用户可写） |
 | 保留配置字段 | `server.jwt_secret`（`JWT_SECRET`） | `preflight.sh` 仍校验至少 32 位；目前登录走 Cookie 会话，该项仅作配置保留 |
 | 洛谷 / QOJ 抓取账号 | **禁止配置**（D9） | 服务端抓取已下线：`conf/oj.env` 不得出现 `LUOGU_USERNAME/LUOGU_PASSWORD/QOJ_USERNAME/QOJ_PASSWORD`，`preflight.sh` 会拦截；这两个平台只走浏览器同步插件（断点列 `platforms.client_sync_head_submit_id`），其余四个（CodeForces/AtCoder/NowCoder/力扣）照常抓。洛谷用户名→UID 解析接口保留，开关 `LUOGU_RESOLVE_USER_ENABLED`（默认开） |
 | 力扣抓取 | 公开免登接口（`leetcode.cn/graphql` + 提交日历） | 不需要账号密码；**仅中国站**，不支持 `leetcode.com`；受公开接口限流约束 |

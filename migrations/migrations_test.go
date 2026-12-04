@@ -894,3 +894,73 @@ func TestMigration0009Inventory(t *testing.T) {
 		t.Fatal("0009 must rely on goose default transaction")
 	}
 }
+
+// TestMigration0010Inventory 验证 0010 建立文化板块五张表（culture_assets/culture_articles/
+// culture_likes/culture_favorites/culture_honors）、5 栏目与审核状态 CHECK、TEXT[] 标签列、
+// BIGINT[] 成员列、点赞/收藏双列主键，并有后置校验与 Down 段。
+func TestMigration0010Inventory(t *testing.T) {
+	mf := loadMigrationByVersion(t, 10)
+	res := scanAnnotations(t, mf.name, mf.body)
+	up := res.upSQL.String()
+	down := res.downSQL.String()
+
+	for _, mustContain := range []string{
+		"CREATE TABLE IF NOT EXISTS culture_assets (",
+		"CREATE TABLE IF NOT EXISTS culture_articles (",
+		"CREATE TABLE IF NOT EXISTS culture_likes (",
+		"CREATE TABLE IF NOT EXISTS culture_favorites (",
+		"CREATE TABLE IF NOT EXISTS culture_honors (",
+		"mime          VARCHAR(64)  NOT NULL CHECK (mime IN ('image/jpeg','image/png','image/webp'))",
+		"size_bytes    INT          NOT NULL CHECK (size_bytes > 0 AND size_bytes <= 2097152)",
+		"CONSTRAINT uq_culture_assets_stored_name UNIQUE (stored_name)",
+		"tags           TEXT[]       NOT NULL DEFAULT '{}'",
+		"CONSTRAINT ck_culture_articles_category CHECK (category IN ('news','note','gallery','honor','club'))",
+		"CONSTRAINT ck_culture_articles_status CHECK (status IN ('draft','pending','published','rejected','archived'))",
+		"CONSTRAINT ck_culture_articles_published CHECK (status <> 'published' OR published_at IS NOT NULL)",
+		"idx_culture_articles_list",
+		"idx_culture_articles_review",
+		"idx_culture_articles_author",
+		"idx_culture_articles_pinned",
+		"member_user_ids      BIGINT[]     NOT NULL DEFAULT '{}'",
+		"PRIMARY KEY (article_id, user_id)",
+		"REFERENCES culture_articles(id) ON DELETE CASCADE",
+		"RAISE EXCEPTION '0010 migration verification failed",
+		"to_regclass('public.culture_assets')",
+		"to_regclass('public.culture_articles')",
+		"to_regclass('public.culture_likes')",
+		"to_regclass('public.culture_favorites')",
+		"to_regclass('public.culture_honors')",
+		"column_name = 'tags' AND udt_name = '_text'",
+		"column_name = 'member_user_ids' AND udt_name = '_int8'",
+		"conname = 'ck_culture_articles_category'",
+		"conname = 'ck_culture_articles_status'",
+		"conname = 'uq_culture_assets_stored_name'",
+		"indexname = 'idx_culture_articles_list'",
+		"indexname = 'idx_culture_articles_pinned'",
+	} {
+		if !strings.Contains(up, mustContain) {
+			t.Errorf("0010 up section missing %q", mustContain)
+		}
+	}
+
+	// 文化迁移只建表/索引，不得在 Up 段做破坏性 DROP TABLE。
+	if got := droppedTables(up); len(got) != 0 {
+		t.Errorf("0010 up section must not drop tables, got %v", got)
+	}
+
+	for _, mustDrop := range []string{
+		"DROP TABLE IF EXISTS culture_honors CASCADE;",
+		"DROP TABLE IF EXISTS culture_favorites CASCADE;",
+		"DROP TABLE IF EXISTS culture_likes CASCADE;",
+		"DROP TABLE IF EXISTS culture_articles CASCADE;",
+		"DROP TABLE IF EXISTS culture_assets CASCADE;",
+	} {
+		if !strings.Contains(down, mustDrop) {
+			t.Errorf("0010 down section missing %q", mustDrop)
+		}
+	}
+
+	if strings.Contains(mf.body, "+goose NO TRANSACTION") {
+		t.Fatal("0010 must rely on goose default transaction")
+	}
+}
