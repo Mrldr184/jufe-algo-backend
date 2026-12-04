@@ -27,6 +27,15 @@ const (
 	OperationLogout = "/api.user.v1.Auth/Logout"
 	// OperationMe 当前登录用户信息（必须登录）。
 	OperationMe = "/api.user.v1.Auth/Me"
+
+	// OperationPluginToken 插件 device_token 换取（无 Cookie；登录白名单 + CSRF 精确豁免）。
+	OperationPluginToken = "/api.user.v1.LuoguPlugin/Token"
+	// OperationClientSyncStart 插件同步会话开始（无 Cookie，B3 接线；先占位进白名单）。
+	OperationClientSyncStart = "/api.core.v1.Spider/ClientSyncStart"
+	// OperationClientSyncStatus 插件同步状态查询（无 Cookie，B3 接线；先占位进白名单）。
+	OperationClientSyncStatus = "/api.core.v1.Spider/ClientSyncStatus"
+	// OperationClientSyncPage 插件同步分页上传（无 Cookie，B3 接线；先占位进白名单）。
+	OperationClientSyncPage = "/api.core.v1.Spider/ClientSyncPage"
 )
 
 // 会话吊销参数。

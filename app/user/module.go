@@ -27,6 +27,7 @@ type Module struct {
 	groupService   *service.GroupService
 	roleService    *service.RoleService
 	messageService *service.MessageService
+	pluginService  *service.PluginAuthorizationService
 	bridge         *userBridge
 }
 
@@ -51,6 +52,7 @@ func NewModule(db *gorm.DB, rdb *redis.Client, sm *scs.SessionManager, coreBridg
 	profileDal := dal.NewProfileDal(dataSet)
 	groupDal := dal.NewGroupDal(dataSet)
 	messageDal := dal.NewMessageDal(dataSet)
+	pluginAuthDal := dal.NewPluginAuthorizationDal(dataSet)
 	profileUseCase := biz.NewProfileUseCase(profileDal)
 	groupUseCase := biz.NewGroupUseCase(groupDal)
 
@@ -62,7 +64,8 @@ func NewModule(db *gorm.DB, rdb *redis.Client, sm *scs.SessionManager, coreBridg
 		groupService:   service.NewGroupService(coreBridge, groupUseCase, groupDal),
 		roleService:    service.NewRoleService(profileDal),
 		messageService: service.NewMessageService(messageDal, profileDal),
-		bridge:         newUserBridge(db),
+		pluginService:  service.NewPluginAuthorizationService(dataSet),
+		bridge:         newUserBridge(db, pluginAuthDal),
 	}, nil
 }
 
@@ -74,6 +77,7 @@ func (m *Module) RegisterHTTP(s *khttp.Server) {
 		Group:   m.groupService,
 		Role:    m.roleService,
 		Message: m.messageService,
+		Plugin:  m.pluginService,
 	})
 	server.RegisterHTTP(s)
 }
