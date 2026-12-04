@@ -2,17 +2,19 @@ package server
 
 import (
 	"context"
+	"io"
 	"net"
+	nethttp "net/http"
 	"strings"
 	"sync/atomic"
 
 	"cwxu-algo/api/user/v1/auth"
-	"cwxu-algo/api/user/v1/group"
 	"cwxu-algo/api/user/v1/profile"
 	"cwxu-algo/api/user/v1/role"
 	authutil "cwxu-algo/app/common/utils/auth"
 	"cwxu-algo/app/user/internal/service"
 
+	kerrors "github.com/go-kratos/kratos/v2/errors"
 	"github.com/go-kratos/kratos/v2/transport/http"
 )
 
@@ -21,7 +23,8 @@ import (
 type Services struct {
 	Auth    *service.AuthService
 	Profile *service.ProfileService
-	Group   *service.GroupService
+	Roster  *service.RosterService
+	Admin   *service.AdminService
 	Role    *service.RoleService
 	Message *service.MessageService
 	Plugin  *service.PluginAuthorizationService
@@ -45,12 +48,13 @@ func RegisterHTTP(s *http.Server) {
 	}
 	auth.RegisterAuthHTTPServer(s, services.Auth)
 	registerAuthExtraHTTPServer(s, services.Auth)
+	registerClaimRegisterHTTPServer(s, services.Auth)
 	profile.RegisterProfileHTTPServer(s, services.Profile)
-	group.RegisterGroupHTTPServer(s, services.Group)
 	role.RegisterRoleHTTPServer(s, services.Role)
 	registerProfileExtraHTTPServer(s, services.Profile)
 	registerSystemHTTPServer(s, services.Auth)
-	registerTeamHTTPServer(s, services.Group)
+	registerRosterHTTPServer(s, services.Roster)
+	registerAdminUserHTTPServer(s, services.Admin)
 	registerMessageHTTPServer(s, services.Message)
 	registerPluginHTTPServer(s, services.Plugin)
 }
@@ -177,148 +181,6 @@ func registerProfileExtraHTTPServer(s *http.Server, srv *service.ProfileService)
 		http.SetOperation(ctx, operationDeleteUser)
 		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
 			return srv.DeleteUser(ctx, req.(*service.DeleteUserRequest))
-		})
-		out, err := h(ctx, &in)
-		if err != nil {
-			return err
-		}
-		return ctx.Result(200, out)
-	})
-}
-
-func registerTeamHTTPServer(s *http.Server, srv *service.GroupService) {
-	r := s.Route("/")
-	r.GET("/v1/user/team/detail", func(ctx http.Context) error {
-		var in service.TeamDetailRequest
-		if err := ctx.BindQuery(&in); err != nil {
-			return err
-		}
-		http.SetOperation(ctx, operationTeamDetail)
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
-			return srv.TeamDetail(ctx, req.(*service.TeamDetailRequest))
-		})
-		out, err := h(ctx, &in)
-		if err != nil {
-			return err
-		}
-		return ctx.Result(200, out)
-	})
-	r.POST("/v1/user/team/create", func(ctx http.Context) error {
-		var in service.TeamCreateRequest
-		if err := ctx.Bind(&in); err != nil {
-			return err
-		}
-		http.SetOperation(ctx, operationTeamCreate)
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
-			return srv.CreateTeam(ctx, req.(*service.TeamCreateRequest))
-		})
-		out, err := h(ctx, &in)
-		if err != nil {
-			return err
-		}
-		return ctx.Result(200, out)
-	})
-	r.POST("/v1/user/team/update", func(ctx http.Context) error {
-		var in service.TeamUpdateRequest
-		if err := ctx.Bind(&in); err != nil {
-			return err
-		}
-		http.SetOperation(ctx, operationTeamUpdate)
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
-			return srv.UpdateTeam(ctx, req.(*service.TeamUpdateRequest))
-		})
-		out, err := h(ctx, &in)
-		if err != nil {
-			return err
-		}
-		return ctx.Result(200, out)
-	})
-	r.POST("/v1/user/team/invite", func(ctx http.Context) error {
-		var in service.TeamInviteRequest
-		if err := ctx.Bind(&in); err != nil {
-			return err
-		}
-		http.SetOperation(ctx, operationTeamInvite)
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
-			return srv.InviteTeamMember(ctx, req.(*service.TeamInviteRequest))
-		})
-		out, err := h(ctx, &in)
-		if err != nil {
-			return err
-		}
-		return ctx.Result(200, out)
-	})
-	r.POST("/v1/user/team/member/remove", func(ctx http.Context) error {
-		var in service.TeamRemoveMemberRequest
-		if err := ctx.Bind(&in); err != nil {
-			return err
-		}
-		http.SetOperation(ctx, operationTeamRemoveMember)
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
-			return srv.RemoveTeamMember(ctx, req.(*service.TeamRemoveMemberRequest))
-		})
-		out, err := h(ctx, &in)
-		if err != nil {
-			return err
-		}
-		return ctx.Result(200, out)
-	})
-	r.POST("/v1/user/team/owner/transfer", func(ctx http.Context) error {
-		var in service.TeamTransferOwnerRequest
-		if err := ctx.Bind(&in); err != nil {
-			return err
-		}
-		http.SetOperation(ctx, operationTeamTransferOwner)
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
-			return srv.TransferTeamOwner(ctx, req.(*service.TeamTransferOwnerRequest))
-		})
-		out, err := h(ctx, &in)
-		if err != nil {
-			return err
-		}
-		return ctx.Result(200, out)
-	})
-	r.POST("/v1/user/team/leave", func(ctx http.Context) error {
-		http.SetOperation(ctx, operationTeamLeave)
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
-			return srv.LeaveTeam(ctx)
-		})
-		out, err := h(ctx, nil)
-		if err != nil {
-			return err
-		}
-		return ctx.Result(200, out)
-	})
-	r.POST("/v1/user/team/disband", func(ctx http.Context) error {
-		http.SetOperation(ctx, operationTeamDisband)
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
-			return srv.DisbandTeam(ctx)
-		})
-		out, err := h(ctx, nil)
-		if err != nil {
-			return err
-		}
-		return ctx.Result(200, out)
-	})
-	r.GET("/v1/user/team/invites", func(ctx http.Context) error {
-		http.SetOperation(ctx, operationTeamInviteList)
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
-			return srv.ListTeamInvites(ctx)
-		})
-		out, err := h(ctx, nil)
-		if err != nil {
-			return err
-		}
-		return ctx.Result(200, out)
-	})
-	r.POST("/v1/user/team/invite/respond", func(ctx http.Context) error {
-		var in service.TeamRespondInviteRequest
-		if err := ctx.Bind(&in); err != nil {
-			return err
-		}
-		http.SetOperation(ctx, operationTeamInviteRespond)
-		h := ctx.Middleware(func(ctx context.Context, req interface{}) (interface{}, error) {
-			return srv.RespondTeamInvite(ctx, req.(*service.TeamRespondInviteRequest))
 		})
 		out, err := h(ctx, &in)
 		if err != nil {
@@ -541,4 +403,204 @@ func claimCodeClientIP(ctx http.Context) string {
 		return host
 	}
 	return req.RemoteAddr
+}
+
+// ---------------------------------------------------------------- 二期 B1 手写路由
+
+// 二期 B1 组织/身份相关的操作名（手写路由，沿用 /api.<模块>.v1.<服务>/<方法> 风格）。
+const (
+	operationRosterPreview  = "/api.user.v1.Roster/Preview"
+	operationRosterCommit   = "/api.user.v1.Roster/Commit"
+	operationRosterBatches  = "/api.user.v1.Roster/Batches"
+	operationRosterTemplate = "/api.user.v1.Roster/Template"
+	operationAdminUserList  = "/api.user.v1.AdminUser/List"
+	operationAdminUpdateOrg = "/api.user.v1.AdminUser/UpdateOrg"
+	operationAdminResetPwd  = "/api.user.v1.AdminUser/ResetPassword"
+)
+
+// registerClaimRegisterHTTPServer 注册学生认领注册（公开接口，进登录白名单 + per-IP 5r/m）。
+// 手写路由不重新生成 proto；operation 必须与 authutil.OperationClaimRegister 完全一致。
+func registerClaimRegisterHTTPServer(s *http.Server, srv *service.AuthService) {
+	r := s.Route("/")
+	r.POST("/v1/user/auth/claim-register", func(ctx http.Context) error {
+		var in service.ClaimRegisterRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, authutil.OperationClaimRegister)
+		h := ctx.Middleware(func(c context.Context, req interface{}) (interface{}, error) {
+			return srv.ClaimRegister(c, req.(*service.ClaimRegisterRequest), claimCodeClientIP(ctx))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
+}
+
+// registerRosterHTTPServer 注册名单导入 4 个后台接口（仅管理员）。
+func registerRosterHTTPServer(s *http.Server, srv *service.RosterService) {
+	r := s.Route("/")
+	// POST /v1/user/admin/roster/preview：multipart 上传（字段 file/kind/term）。
+	r.POST("/v1/user/admin/roster/preview", func(ctx http.Context) error {
+		http.SetOperation(ctx, operationRosterPreview)
+		h := ctx.Middleware(func(c context.Context, _ interface{}) (interface{}, error) {
+			if _, err := requireAdminHTTPContext(c); err != nil {
+				return nil, err
+			}
+			req := ctx.Request()
+			if err := req.ParseMultipartForm(rosterUploadMemoryLimit); err != nil {
+				return nil, kerrors.BadRequest("文件上传失败", "请用 multipart/form-data 上传名单文件")
+			}
+			file, header, err := req.FormFile("file")
+			if err != nil {
+				return nil, kerrors.BadRequest("文件上传失败", "缺少名单文件（字段名 file）")
+			}
+			defer file.Close()
+			content, err := io.ReadAll(io.LimitReader(file, rosterUploadMaxBytes+1))
+			if err != nil {
+				return nil, kerrors.BadRequest("文件读取失败", "读取名单文件失败，请重试")
+			}
+			if len(content) > rosterUploadMaxBytes {
+				return nil, kerrors.BadRequest("文件太大", "名单文件不能超过 5MB")
+			}
+			sess, _ := authutil.FromContext(c)
+			return srv.PreviewBytes(c, req.FormValue("kind"), req.FormValue("term"), header.Filename, content, sess.UserID)
+		})
+		out, err := h(ctx, nil)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
+	r.POST("/v1/user/admin/roster/commit", func(ctx http.Context) error {
+		var in service.RosterCommitRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, operationRosterCommit)
+		h := ctx.Middleware(func(c context.Context, req interface{}) (interface{}, error) {
+			sess, err := requireAdminHTTPContext(c)
+			if err != nil {
+				return nil, err
+			}
+			body := req.(*service.RosterCommitRequest)
+			return srv.Commit(c, body.BatchID, body.MarkLeft, sess.UserID, sess.RoleID)
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
+	r.GET("/v1/user/admin/roster/batches", func(ctx http.Context) error {
+		var in service.RosterBatchesRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, operationRosterBatches)
+		h := ctx.Middleware(func(c context.Context, req interface{}) (interface{}, error) {
+			if _, err := requireAdminHTTPContext(c); err != nil {
+				return nil, err
+			}
+			body := req.(*service.RosterBatchesRequest)
+			return srv.Batches(c, body.Page, body.PageSize)
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
+	r.GET("/v1/user/admin/roster/template", func(ctx http.Context) error {
+		http.SetOperation(ctx, operationRosterTemplate)
+		h := ctx.Middleware(func(c context.Context, _ interface{}) (interface{}, error) {
+			if _, err := requireAdminHTTPContext(c); err != nil {
+				return nil, err
+			}
+			fileName, contentType, body, err := srv.Template(ctx.Query().Get("kind"))
+			if err != nil {
+				return nil, err
+			}
+			w := ctx.Response()
+			w.Header().Set("Content-Type", contentType)
+			w.Header().Set("Content-Disposition", "attachment; filename="+fileName)
+			w.WriteHeader(nethttp.StatusOK)
+			if _, writeErr := w.Write(body); writeErr != nil {
+				return nil, writeErr
+			}
+			return nil, nil
+		})
+		_, err := h(ctx, nil)
+		return err
+	})
+}
+
+// registerAdminUserHTTPServer 注册后台用户管理 3 个接口（仅管理员）。
+func registerAdminUserHTTPServer(s *http.Server, srv *service.AdminService) {
+	r := s.Route("/")
+	r.GET("/v1/user/admin/user/list", func(ctx http.Context) error {
+		var in service.AdminUserListRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, operationAdminUserList)
+		h := ctx.Middleware(func(c context.Context, req interface{}) (interface{}, error) {
+			return srv.ListUsers(c, req.(*service.AdminUserListRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
+	r.POST("/v1/user/admin/user/update-org", func(ctx http.Context) error {
+		var in service.AdminUpdateOrgRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, operationAdminUpdateOrg)
+		h := ctx.Middleware(func(c context.Context, req interface{}) (interface{}, error) {
+			return srv.UpdateOrg(c, req.(*service.AdminUpdateOrgRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
+	r.POST("/v1/user/admin/user/reset-password", func(ctx http.Context) error {
+		var in service.AdminResetPasswordRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, operationAdminResetPwd)
+		h := ctx.Middleware(func(c context.Context, req interface{}) (interface{}, error) {
+			return srv.ResetPassword(c, req.(*service.AdminResetPasswordRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
+}
+
+// 名单上传限制：Nginx 前端模板为 4m，后端允许 5MB 以内由解析层再校验。
+const (
+	rosterUploadMemoryLimit = 8 << 20
+	rosterUploadMaxBytes    = 5 << 20
+)
+
+// requireAdminHTTPContext 校验当前请求是管理员（手写 handler 用）。
+func requireAdminHTTPContext(ctx context.Context) (*authutil.Session, error) {
+	sess, err := authutil.FromContext(ctx)
+	if err != nil || sess == nil {
+		return nil, kerrors.Unauthorized("未登录", "请先登录")
+	}
+	if !sess.CanManageUsers() {
+		return nil, kerrors.Forbidden("权限不足", "仅管理员可访问该接口")
+	}
+	return sess, nil
 }

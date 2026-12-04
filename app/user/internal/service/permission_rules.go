@@ -28,6 +28,7 @@ func canDeleteUser(callerID int64, callerRole int, targetID int64, targetRole in
 	return targetRole != permission.RoleAdmin
 }
 
+// canBroadcastMessage 群发站内消息（公告能力）：助教 / 管理员 / 教师（§3.2 发全站公告）。
 func canBroadcastMessage(callerRole int) bool {
-	return callerRole == permission.RoleAdmin || callerRole == permission.RoleCoach
+	return callerRole == permission.RoleAdmin || callerRole == permission.RoleCoach || callerRole == permission.RoleTeacher
 }

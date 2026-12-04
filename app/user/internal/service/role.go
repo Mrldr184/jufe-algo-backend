@@ -22,6 +22,7 @@ func (r *RoleService) List(ctx context.Context, req *role.ListReq) (*role.ListRe
 			{RoleId: int32(permission.RoleUser), Name: permission.RoleName[permission.RoleUser]},
 			{RoleId: int32(permission.RoleCoach), Name: permission.RoleName[permission.RoleCoach]},
 			{RoleId: int32(permission.RoleAdmin), Name: permission.RoleName[permission.RoleAdmin]},
+			{RoleId: int32(permission.RoleTeacher), Name: permission.RoleName[permission.RoleTeacher]},
 		},
 	}, nil
 }

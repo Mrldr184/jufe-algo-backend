@@ -257,7 +257,7 @@ func buildRankingUserSQL(now time.Time, page, pageSize int64) (string, []any) {
 		"COUNT(*) FILTER (WHERE platform = 'LeetCode') AS lc_ac " +
 		"FROM user_solved_problems GROUP BY user_id" +
 		") " +
-		"SELECT u.id AS user_id, u.username, u.name, u.avatar, u.group_id, " +
+		"SELECT u.id AS user_id, u.username, u.name, u.avatar, " +
 		"COALESCE(solved.non_lc_ac, 0) + GREATEST(COALESCE(lc_stats.total_ac, 0), COALESCE(solved.lc_ac, 0)) AS ac_count, " +
 		"COALESCE(submit_agg.submit_total, 0) + COALESCE(lc_stats.total_submits, 0) AS submit_count, " +
 		"COALESCE(EXTRACT(EPOCH FROM submit_agg.last_submit_time)::bigint, 0) AS last_submit_time, " +
@@ -285,71 +285,12 @@ func buildRankingUserSQL(now time.Time, page, pageSize int64) (string, []any) {
 	return sql, args
 }
 
-// rankingTeamRow 团队排名 SQL 的扫描目标。
-type rankingTeamRow struct {
-	GroupID        int64
-	Name           string
-	Avatar         string
-	Describe       string
-	Members        int64
-	AcCount        int64
-	SubmitCount    int64
-	LastSubmitTime int64
-}
-
-// buildRankingTeamSQL 构造团队排名聚合 SQL 与参数。
-// 以 users 为桥把 user_solved_problems/submit_logs/user_platform_stats 的 user 维度指标汇总到 group 维度；
-// 未分组（group_id=0）与系统管理员账号不计入排名（与旧前端口径一致）。
-func buildRankingTeamSQL(now time.Time, page, pageSize int64) (string, []any) {
-	args := []any{rankingExcludedUsername, pageSize, (page - 1) * pageSize}
-	sql := "WITH solved AS (" +
-		"SELECT user_id, " +
-		"COUNT(*) FILTER (WHERE platform <> 'LeetCode') AS non_lc_ac, " +
-		"COUNT(*) FILTER (WHERE platform = 'LeetCode') AS lc_ac " +
-		"FROM user_solved_problems GROUP BY user_id" +
-		"), lc_stats AS (" +
-		"SELECT user_id, total_submits, total_ac FROM user_platform_stats WHERE platform = 'LeetCode'" +
-		"), submit_agg AS (" +
-		"SELECT user_id, COUNT(*) FILTER (WHERE platform <> 'LeetCode') AS submit_count, MAX(time) AS last_submit_time FROM submit_logs GROUP BY user_id" +
-		"), member AS (" +
-		"SELECT u.id, u.group_id, " +
-		"COALESCE(solved.non_lc_ac, 0) + GREATEST(COALESCE(lc_stats.total_ac, 0), COALESCE(solved.lc_ac, 0)) AS ac_count, " +
-		"COALESCE(submit_agg.submit_count, 0) + COALESCE(lc_stats.total_submits, 0) AS submit_count, " +
-		"submit_agg.last_submit_time " +
-		"FROM users u " +
-		"LEFT JOIN solved ON solved.user_id = u.id " +
-		"LEFT JOIN lc_stats ON lc_stats.user_id = u.id " +
-		"LEFT JOIN submit_agg ON submit_agg.user_id = u.id " +
-		"WHERE u.deleted_at IS NULL AND u.username <> ? AND u.group_id <> 0" +
-		") " +
-		"SELECT g.id AS group_id, " +
-		"COALESCE(NULLIF(g.name, ''), '团队 ' || g.id::text) AS name, " +
-		"COALESCE(g.avatar, '') AS avatar, " +
-		"COALESCE(g.describe, '') AS describe, " +
-		"COUNT(m.id) AS members, " +
-		"COALESCE(SUM(m.ac_count), 0) AS ac_count, " +
-		"COALESCE(SUM(m.submit_count), 0) AS submit_count, " +
-		"COALESCE(MAX(EXTRACT(EPOCH FROM m.last_submit_time))::bigint, 0) AS last_submit_time " +
-		"FROM groups g JOIN member m ON m.group_id = g.id " +
-		"WHERE g.deleted_at IS NULL " +
-		"GROUP BY g.id, g.name, g.avatar, g.describe " +
-		"ORDER BY ac_count DESC, g.id ASC LIMIT ? OFFSET ?"
-	return sql, args
-}
+// 团队榜：旧 groups/users.group_id 已随 0007 下线，这里不再保留团队排名 SQL。
+// 二期 teams 由 B2 建表、团队榜由 B5 重写；当前 team 模式返回空列表（保持接口形状，避免 500）。
 
 // buildRankingUserCountSQL 用户总数（分页 total）。
 func buildRankingUserCountSQL() (string, []any) {
 	return "SELECT COUNT(*) FROM users u WHERE u.deleted_at IS NULL AND u.username <> ?", []any{rankingExcludedUsername}
-}
-
-// buildRankingTeamCountSQL 有成员的团队总数（分页 total）。
-func buildRankingTeamCountSQL() (string, []any) {
-	sql := "SELECT COUNT(*) FROM (" +
-		"SELECT g.id FROM groups g " +
-		"JOIN users u ON u.group_id = g.id AND u.deleted_at IS NULL AND u.username <> ? AND u.group_id <> 0 " +
-		"WHERE g.deleted_at IS NULL GROUP BY g.id" +
-		") t"
-	return sql, []any{rankingExcludedUsername}
 }
 
 // rankingPeriodFromRow 把 SQL 扫描结果转换为前端可直接复用的周期结构。
@@ -388,26 +329,6 @@ func userRowsToRankingRows(rows []rankingUserRow) []RankingRow {
 	return result
 }
 
-// teamRowsToRankingRows 把 SQL 结果转换为接口行（team 模式）。
-func teamRowsToRankingRows(rows []rankingTeamRow) []RankingRow {
-	result := make([]RankingRow, 0, len(rows))
-	for _, r := range rows {
-		result = append(result, RankingRow{
-			ID:             r.GroupID,
-			GroupID:        r.GroupID,
-			GroupName:      r.Name,
-			Name:           r.Name,
-			Avatar:         r.Avatar,
-			Describe:       r.Describe,
-			AcCount:        r.AcCount,
-			SubmitCount:    r.SubmitCount,
-			LastSubmitTime: r.LastSubmitTime,
-			Members:        r.Members,
-		})
-	}
-	return result
-}
-
 // Ranking 全站排行榜：一次聚合 SQL 输出分页结果，替换前端逐用户 N+1 请求。
 func (s *StatisticService) Ranking(ctx context.Context, mode string, page, pageSize int64) (*RankingResponse, error) {
 	normalizedMode, err := normalizeRankingMode(mode)
@@ -437,16 +358,9 @@ func (s *StatisticService) queryRanking(ctx context.Context, mode string, page, 
 	data := RankingData{Mode: mode, Page: page, PageSize: pageSize}
 	switch mode {
 	case rankingModeTeam:
-		countSQL, countArgs := buildRankingTeamCountSQL()
-		if err := s.data.DB.WithContext(ctx).Raw(countSQL, countArgs...).Scan(&data.Total).Error; err != nil {
-			return nil, fmt.Errorf("统计团队总数失败: %w", err)
-		}
-		sql, args := buildRankingTeamSQL(now, page, pageSize)
-		var rows []rankingTeamRow
-		if err := s.data.DB.WithContext(ctx).Raw(sql, args...).Scan(&rows).Error; err != nil {
-			return nil, fmt.Errorf("查询团队排行失败: %w", err)
-		}
-		data.List = teamRowsToRankingRows(rows)
+		// 旧分组表已下线；团队榜由 B5（feat/org-b5-ranking）重写。先返回空列表保持接口形状。
+		data.Total = 0
+		data.List = []RankingRow{}
 	default:
 		countSQL, countArgs := buildRankingUserCountSQL()
 		if err := s.data.DB.WithContext(ctx).Raw(countSQL, countArgs...).Scan(&data.Total).Error; err != nil {

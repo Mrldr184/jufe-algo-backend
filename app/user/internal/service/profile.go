@@ -83,25 +83,6 @@ func (p *ProfileService) GetByName(ctx context.Context, req *profile.GetByNameRe
 	return res, nil
 }
 
-func (p *ProfileService) MoveGroup(ctx context.Context, req *profile.MoveGroupReq) (*profile.MoveGroupRes, error) {
-	sess, err := requireSession(ctx)
-	if err != nil {
-		return nil, err
-	}
-	// 分组管理归教练/管理员（AUTH-03 / 3B.2），禁止用角色数字大小比较。
-	if !sess.CanManageGroup() {
-		return nil, errors.Forbidden("权限不足", "需要教练或管理员权限操作")
-	}
-	err = p.profileDal.MoveGroup(ctx, req.UserId, req.GroupId)
-	if err != nil {
-		return nil, internalError("移动失败", "ProfileService.MoveGroup", err)
-	}
-	return &profile.MoveGroupRes{
-		Code:    0,
-		Message: "移动成功",
-	}, nil
-}
-
 func (p *ProfileService) GetList(ctx context.Context, req *profile.GetListReq) (*profile.GetListRes, error) {
 	// DATA-09：pageSize 限定在 [1,100]，避免一次拉全表。
 	pageSize := normalizeProfilePageSize(req.PageSize)
@@ -136,7 +117,6 @@ func (p *ProfileService) GetList(ctx context.Context, req *profile.GetListReq) (
 			Username:   v.Username,
 			Name:       v.Name,
 			Avatar:     v.Avatar,
-			GroupId:    v.GroupId,
 			RoleId:     int32(v.RoleID),
 			LastSubmit: t,
 		})
@@ -249,36 +229,8 @@ func (p *ProfileService) DeleteUser(ctx context.Context, req *DeleteUserRequest)
 			return err
 		}
 
-		if user.GroupId != 0 {
-			var group model.Group
-			groupErr := tx.Where("id = ? AND owner_id = ?", user.GroupId, req.UserId).First(&group).Error
-			if groupErr != nil && !stderrors.Is(groupErr, gorm.ErrRecordNotFound) {
-				return groupErr
-			}
-			if groupErr == nil {
-				var replacement model.User
-				replacementErr := tx.Select("id").
-					Where("group_id = ? AND id <> ?", user.GroupId, req.UserId).
-					Order("id").
-					First(&replacement).Error
-				newOwnerId := int64(0)
-				if replacementErr != nil && !stderrors.Is(replacementErr, gorm.ErrRecordNotFound) {
-					return replacementErr
-				}
-				if replacementErr == nil {
-					newOwnerId = int64(replacement.ID)
-				}
-				if err := tx.Model(&model.Group{}).Where("id = ?", user.GroupId).Update("owner_id", newOwnerId).Error; err != nil {
-					return err
-				}
-			}
-		}
-
 		// AUTH-06：删号置 token_version = -1，事务提交后写 Redis 吊销标记，旧 Cookie 秒级失效。
 		if err := p.profileDal.MarkUserDeleted(tx, req.UserId); err != nil {
-			return err
-		}
-		if err := tx.Where("inviter_id = ? OR invitee_id = ?", req.UserId, req.UserId).Delete(&model.GroupInvite{}).Error; err != nil {
 			return err
 		}
 		result := tx.Delete(&model.User{}, req.UserId)
@@ -344,7 +296,6 @@ func (p *ProfileService) GetById(ctx context.Context, req *profile.GetByIdReq) (
 		Name:         pf.Name,
 		Email:        email,
 		Avatar:       pf.Avatar,
-		GroupId:      pf.GroupId,
 		Spiders:      spiders,
 		EmailEnabled: emailEnabled,
 		RoleId:       int32(pf.RoleID),
@@ -367,17 +318,6 @@ func NewProfileService(
 	}
 }
 
-// GetUserIdsByGroup 根据组ID获取用户ID列表
-func (p *ProfileService) GetUserIdsByGroup(ctx context.Context, req *profile.GetUserIdsByGroupReq) (*profile.GetUserIdsByGroupRes, error) {
-	ids, err := p.profileUseCase.GetUserIdsByGroup(ctx, req.GroupId)
-	if err != nil {
-		return nil, internalError("查询分组用户失败", "ProfileService.GetUserIdsByGroup", err)
-	}
-	return &profile.GetUserIdsByGroupRes{
-		UserIds: ids,
-	}, nil
-}
-
 // GetByIds 批量获取用户简要信息（供排行榜等场景使用）
 func (p *ProfileService) GetByIds(ctx context.Context, req *profile.GetByIdsReq) (*profile.GetByIdsRes, error) {
 	profiles, err := p.profileUseCase.GetByIds(ctx, req.UserIds)
@@ -391,7 +331,6 @@ func (p *ProfileService) GetByIds(ctx context.Context, req *profile.GetByIdsReq)
 			Username: v.Username,
 			Name:     v.Name,
 			Avatar:   v.Avatar,
-			GroupId:  v.GroupId,
 		})
 	}
 	return &profile.GetByIdsRes{Profiles: list}, nil

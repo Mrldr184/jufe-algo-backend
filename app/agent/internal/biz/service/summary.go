@@ -266,7 +266,6 @@ func (uc *SummaryUseCase) userProfile(userId int64) *profile2.GetByIdRes {
 		Name:         brief.Name,
 		Email:        brief.Email,
 		Avatar:       brief.Avatar,
-		GroupId:      brief.GroupID,
 		RoleId:       int32(brief.RoleID),
 		EmailEnabled: brief.EmailEnabled,
 	}
