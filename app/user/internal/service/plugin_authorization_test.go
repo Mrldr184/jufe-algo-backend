@@ -11,6 +11,7 @@ import (
 
 	"cwxu-algo/app/common/permission"
 	"cwxu-algo/app/common/utils/auth"
+	"cwxu-algo/app/user/internal/data/model"
 
 	kerrors "github.com/go-kratos/kratos/v2/errors"
 	"golang.org/x/time/rate"
@@ -241,4 +242,35 @@ func TestPluginHashAndPlatform(t *testing.T) {
 		t.Fatalf("空平台应按洛谷处理, got=%q err=%v", platform, err)
 	}
 	_ = pluginCoachCtx() // 保留给后续后台接口测试使用
+}
+
+// fakeClientSyncRevoker 记录撤销授权后终止同步会话的调用（验证 P1-1 桥接）。
+type fakeClientSyncRevoker struct {
+	mu    sync.Mutex
+	calls []string
+	err   error
+}
+
+func (f *fakeClientSyncRevoker) RevokeClientSyncSessions(_ context.Context, userID int64, platform string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, platform)
+	return f.err
+}
+
+// TestRevokeClientSyncSessionsBestEffort 验证撤销授权后按 user+platform 去重终止在途同步会话（P1-1）。
+func TestRevokeClientSyncSessionsBestEffort(t *testing.T) {
+	revoker := &fakeClientSyncRevoker{}
+	rows := []model.PluginAuthorization{
+		{UserID: 3, Platform: "LuoGu"},
+		{UserID: 3, Platform: "LuoGu"}, // 同用户同平台去重
+		{UserID: 3, Platform: "QOJ"},
+	}
+	revokeClientSyncSessionsBestEffort(context.Background(), revoker, rows)
+	if len(revoker.calls) != 2 || revoker.calls[0] != "LuoGu" || revoker.calls[1] != "QOJ" {
+		t.Fatalf("终止会话调用 = %v, want [LuoGu QOJ]", revoker.calls)
+	}
+	// nil revoker / 空行不得 panic。
+	revokeClientSyncSessionsBestEffort(context.Background(), nil, rows)
+	revokeClientSyncSessionsBestEffort(context.Background(), revoker, nil)
 }

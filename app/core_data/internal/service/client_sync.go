@@ -47,12 +47,16 @@ const (
 	clientSyncAbandonedGrace = 2 * time.Minute
 	clientSyncLockTTL        = 10 * time.Second
 	clientSyncRetention      = 7 * 24 * time.Hour
+	// clientSyncTerminatedTTL 是「撤销授权终止会话」后保留终止标记的时长（供 Status 幂等读取）。
+	clientSyncTerminatedTTL = 5 * time.Minute
 	// 首次全量保护：单会话最多 500 页、最多写入 20000 条，超出终止并保留断点。
 	clientSyncMaxPages     = 500
 	clientSyncMaxInserted  = 20000
 	clientSyncLuoguPerPage = 20
 	clientSyncQOJPerPage   = 100
 	clientSyncMaxRemote    = 10_000_000
+	// clientSyncAuthorizationRevokedKeyPrefix 与 user 模块撤销授权时写的 Redis 标记键保持一致。
+	clientSyncAuthorizationRevokedKeyPrefix = "luogu:plugin:authorization:revoked:"
 )
 
 var (
@@ -87,6 +91,7 @@ type clientSyncSession struct {
 	Platform        string
 	ClientKind      string
 	ClientVersion   string
+	Status          string // running / terminated
 	RequestIDHash   string
 	Generation      int64
 	ExpectedPage    int32
@@ -114,6 +119,9 @@ func clientSyncActiveKey(userID int64, subject string) string {
 }
 func clientSyncCooldownKey(userID int64, subject string) string {
 	return fmt.Sprintf("luogu:sync:cooldown:%d:%s", userID, subject)
+}
+func clientSyncAuthorizationRevokedKey(authorizationID int64) string {
+	return fmt.Sprintf("%s%d", clientSyncAuthorizationRevokedKeyPrefix, authorizationID)
 }
 func clientSyncIssuanceKey(authorizationID int64, requestIDHash string) string {
 	return fmt.Sprintf("luogu:sync:issuance:%d:%s", authorizationID, requestIDHash)
@@ -165,9 +173,8 @@ var clientSyncStartScript = redis.NewScript(lua(
 	"end",
 	"local cooldown = redis.call('GET', KEYS[2])",
 	"if cooldown then return {'COOLDOWN', cooldown} end",
-	"redis.call('SET', KEYS[2], ARGV[2], 'PX', ARGV[3])",
 	"redis.call('HSET', KEYS[3],",
-	"  'id', ARGV[4], 'token_hash', ARGV[5], 'authorization_id', ARGV[6],",
+	"  'id', ARGV[4], 'status', 'running', 'token_hash', ARGV[5], 'authorization_id', ARGV[6],",
 	"  'user_id', ARGV[7], 'oj_uid', ARGV[8], 'client_kind', ARGV[9], 'client_version', ARGV[18],",
 	"  'platform', ARGV[15], 'request_id_hash', ARGV[14], 'generation', ARGV[10],",
 	"  'expected_page', '1', 'first_submit_id', '', 'remote_count', '-1', 'per_page', '0',",
@@ -191,10 +198,11 @@ var clientSyncUnlockScript = redis.NewScript(lua(
 	"return 0",
 ))
 
+// 终止会话：删 active/session/token/cooldown。
+// P1-2：正常完成/abandoned 替换后不再写 5 分钟冷却，保证首次全量完成后可立刻开始下一次增量同步。
 var clientSyncTerminateScript = redis.NewScript(lua(
 	"if redis.call('GET', KEYS[1]) == ARGV[1] then redis.call('DEL', KEYS[1]) end",
-	"redis.call('DEL', KEYS[2], KEYS[3])",
-	"redis.call('SET', KEYS[4], ARGV[2], 'PX', ARGV[3])",
+	"redis.call('DEL', KEYS[2], KEYS[3], KEYS[4])",
 	"return 1",
 ))
 
@@ -355,7 +363,8 @@ func (s *ClientSyncService) Start(ctx context.Context, pluginToken string, req *
 
 	now := s.now()
 	expiresAt := now.Add(clientSyncSessionTTL)
-	nextAvailableAt := now.Add(clientSyncCooldown)
+	// P1-2：创建会话不写冷却；nextAvailableAt 仅作响应字段，表示当前即可开始。
+	nextAvailableAt := time.Unix(nextAvailableAtForStart(now), 0)
 	sessionID, err := secureSyncRandom(16)
 	if err != nil {
 		return nil, syncError(http.StatusInternalServerError, "SYNC_UNAVAILABLE", "同步服务暂不可用")
@@ -444,37 +453,36 @@ func mapPluginTokenError(err error) error {
 	}
 }
 
-// Status 查询会话进度；每次 status 会续期 30 分钟 TTL（v5 §6.3）。
+// Status 查询会话进度：running 会话续期 30 分钟；done/terminated 会话允许只读（P1-4 幂等恢复）。
 func (s *ClientSyncService) Status(ctx context.Context, sessionToken string) (*ClientSyncStatusReply, error) {
-	state, err := s.authorizeSession(ctx, sessionToken)
+	state, revoked, err := s.authorizeSession(ctx, sessionToken)
 	if err != nil {
 		return nil, err
+	}
+	if revoked && !state.Done {
+		// P1-1：授权已撤销但 Revoke 的主动清理未命中（例如跨实例/旧数据）时，这里补终止并返回 terminated。
+		s.markSessionTerminated(ctx, state, "authorization_revoked")
+	}
+	reply := buildSyncStatusReply(state)
+	if state.Status == "terminated" {
+		s.terminateAudit(ctx, state, "terminated", "authorization_revoked", "SESSION_TERMINATED", "设备授权已撤销")
+		return reply, nil
+	}
+	if state.Done {
+		// P1-4：已完成会话允许通过 Status 幂等读取 done/最终 completionReason，最终页响应丢失时可恢复。
+		s.terminateAudit(ctx, state, "success", reply.CompletionReason, "", "")
+		return reply, nil
 	}
 	if err := s.refreshSessionTTL(ctx, state); err != nil {
 		return nil, err
 	}
 	s.updateAuditProgress(ctx, state)
-	reply := &ClientSyncStatusReply{
-		SessionID: state.ID, NextPage: state.ExpectedPage, Inserted: state.Inserted,
-		ProcessedPages: state.ProcessedPages, TotalPages: totalSyncPages(state.RemoteCount, state.PerPage),
-		ExpiresAt: state.ExpiresAt, NextAvailableAt: state.NextAvailableAt,
-		Done: state.Done, Platform: state.Platform, OJUID: state.OJUID,
-	}
-	if state.Done && state.LastResponse != "" {
-		var previous ClientSyncPageReply
-		if json.Unmarshal([]byte(state.LastResponse), &previous) == nil {
-			reply.Connected, reply.CompletionReason = previous.Connected, previous.CompletionReason
-		}
-	}
-	if state.Done && state.LastResponse != "" {
-		s.terminateAudit(ctx, state, "success", reply.CompletionReason, "", "")
-	}
 	return reply, nil
 }
 
 // Page 接收一页提交记录：幂等回执 + 顺序/重复页校验 + 写库 + 断点/完成判定。
 func (s *ClientSyncService) Page(ctx context.Context, sessionToken string, req *ClientSyncPageRequest) (*ClientSyncPageReply, error) {
-	state, err := s.authorizeSession(ctx, sessionToken)
+	state, revoked, err := s.authorizeSession(ctx, sessionToken)
 	if err != nil {
 		return nil, err
 	}
@@ -494,8 +502,8 @@ func (s *ClientSyncService) Page(ctx context.Context, sessionToken string, req *
 	if err != nil {
 		return nil, err
 	}
-	if err := s.validateSessionState(ctx, state, hashSyncString(sessionToken)); err != nil {
-		return nil, err
+	if reason := syncSessionRejectReason(state, revoked); reason != nil {
+		return nil, reason
 	}
 	if err := s.validatePageRequest(state, req, s.now()); err != nil {
 		return nil, err
@@ -507,9 +515,6 @@ func (s *ClientSyncService) Page(ctx context.Context, sessionToken string, req *
 		if json.Unmarshal([]byte(state.LastResponse), &previous) == nil {
 			return &previous, nil
 		}
-	}
-	if state.Done {
-		return nil, syncError(http.StatusUnauthorized, "SESSION_EXPIRED", "同步会话已完成")
 	}
 	if req.Page != state.ExpectedPage && req.Page != state.LastPage {
 		return nil, syncError(http.StatusBadRequest, "LUOGU_LAYOUT_CHANGED", "同步页顺序无效")
@@ -587,7 +592,7 @@ func (s *ClientSyncService) Page(ctx context.Context, sessionToken string, req *
 	}
 	encoded, _ := json.Marshal(reply)
 	state.LastPage, state.LastPageDigest, state.LastResponse = req.Page, digest, string(encoded)
-	if err := s.storeSession(ctx, state); err != nil {
+	if err := s.storeSession(ctx, state, clientSyncSessionTTL); err != nil {
 		log.Errorf("client sync page: 保存会话失败 session=%s err=%v", state.ID, err)
 		return nil, syncError(http.StatusServiceUnavailable, "SYNC_UNAVAILABLE", "同步服务暂不可用")
 	}
@@ -615,6 +620,10 @@ func normalizeSyncPlatform(value string) string {
 }
 
 // syncSubject 是 Redis active/cooldown 键的账号主体（洛谷沿用 UID，QOJ 加前缀隔离）。
+// nextAvailableAtForStart 返回 start 响应里的 nextAvailableAt：P1-2 起创建会话不写冷却，
+// 首次全量完成后可立刻开始下一次增量同步。
+func nextAvailableAtForStart(now time.Time) int64 { return now.Unix() }
+
 func syncSubject(platformName, ojUID string) string {
 	if normalizeSyncPlatform(platformName) == spiderpkg.QOJ {
 		return spiderpkg.QOJ + ":" + ojUID
@@ -746,6 +755,10 @@ func syncCompletionReason(state *clientSyncSession, req *ClientSyncPageRequest) 
 		}
 		return ""
 	}
+	// P1-3：空历史账号（洛谷 remote_count=0）第 1 页（0 条记录）即视为完成，不能落进 LAYOUT_CHANGED。
+	if req.RemoteCount == 0 && req.Page == 1 {
+		return bizservice.ClientSyncCompletionRemoteEnd
+	}
 	if totalSyncPages(req.RemoteCount, req.PerPage) > 0 && req.Page >= totalSyncPages(req.RemoteCount, req.PerPage) {
 		return bizservice.ClientSyncCompletionRemoteEnd
 	}
@@ -865,6 +878,7 @@ func decodeSyncSession(fields map[string]string) *clientSyncSession {
 		Platform:        fields["platform"],
 		ClientKind:      fields["client_kind"],
 		ClientVersion:   fields["client_version"],
+		Status:          fields["status"],
 		RequestIDHash:   fields["request_id_hash"],
 		Generation:      parseInt64(fields["generation"]),
 		ExpectedPage:    int32(parseInt64(fields["expected_page"])),
@@ -887,13 +901,20 @@ func decodeSyncSession(fields map[string]string) *clientSyncSession {
 }
 
 // storeSession 写回会话 hash 并续期 TTL；done=true 时释放 active 键。
-func (s *ClientSyncService) storeSession(ctx context.Context, state *clientSyncSession) error {
+func (s *ClientSyncService) storeSession(ctx context.Context, state *clientSyncSession, ttl time.Duration) error {
+	if ttl <= 0 {
+		ttl = clientSyncSessionTTL
+	}
 	doneFlag := "0"
 	if state.Done {
 		doneFlag = "1"
 	}
+	status := strings.TrimSpace(state.Status)
+	if status == "" {
+		status = "running"
+	}
 	args := []any{
-		clientSyncSessionTTL.Milliseconds(), doneFlag, state.ID,
+		ttl.Milliseconds(), doneFlag, state.ID,
 		"id", state.ID,
 		"token_hash", state.TokenHash,
 		"authorization_id", state.AuthorizationID,
@@ -901,6 +922,7 @@ func (s *ClientSyncService) storeSession(ctx context.Context, state *clientSyncS
 		"oj_uid", state.OJUID,
 		"client_kind", state.ClientKind,
 		"client_version", state.ClientVersion,
+		"status", status,
 		"platform", state.Platform,
 		"request_id_hash", state.RequestIDHash,
 		"generation", state.Generation,
@@ -951,57 +973,148 @@ func (s *ClientSyncService) refreshSessionTTL(ctx context.Context, state *client
 	return nil
 }
 
-// authorizeSession 用 X-Juxfe-Sync-Session 头解析会话；不存在/不匹配一律 SESSION_EXPIRED。
-func (s *ClientSyncService) authorizeSession(ctx context.Context, sessionToken string) (*clientSyncSession, error) {
+// authorizeSession 用 X-Juxfe-Sync-Session 头解析会话，并校验 token 哈希 / TTL / 设备授权撤销。
+// 返回 revoked=true 表示该会话对应的 plugin_authorization 已在 DB/Redis 标记撤销（fail-closed）。
+func (s *ClientSyncService) authorizeSession(ctx context.Context, sessionToken string) (*clientSyncSession, bool, error) {
 	sessionToken = strings.TrimSpace(sessionToken)
 	if sessionToken == "" {
-		return nil, syncError(http.StatusUnauthorized, "SESSION_EXPIRED", "同步会话已失效")
+		return nil, false, syncError(http.StatusUnauthorized, "SESSION_EXPIRED", "同步会话已失效")
 	}
 	tokenHash := hashSyncString(sessionToken)
 	sessionID, err := s.rdb.Get(ctx, clientSyncTokenKey(tokenHash)).Result()
 	if err != nil || sessionID == "" {
-		return nil, syncError(http.StatusUnauthorized, "SESSION_EXPIRED", "同步会话已失效")
+		return nil, false, syncError(http.StatusUnauthorized, "SESSION_EXPIRED", "同步会话已失效")
 	}
 	state, err := s.loadSession(ctx, sessionID)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	if err := s.validateSessionState(ctx, state, tokenHash); err != nil {
-		return nil, err
-	}
-	return state, nil
-}
-
-// validateSessionState 校验会话 token hash 与过期时间（token 轮换后旧会话立即失效）。
-func (s *ClientSyncService) validateSessionState(_ context.Context, state *clientSyncSession, tokenHash string) error {
-	if state == nil || state.TokenHash != tokenHash || state.Done {
-		return syncError(http.StatusUnauthorized, "SESSION_EXPIRED", "同步会话已失效")
+	if state == nil || state.TokenHash != tokenHash {
+		return nil, false, syncError(http.StatusUnauthorized, "SESSION_EXPIRED", "同步会话已失效")
 	}
 	if state.ExpiresAt > 0 && s.now().Unix() > state.ExpiresAt {
+		return nil, false, syncError(http.StatusUnauthorized, "SESSION_EXPIRED", "同步会话已失效")
+	}
+	revoked, err := s.authorizationRevoked(ctx, state.AuthorizationID)
+	if err != nil {
+		log.Errorf("client sync: 查询授权撤销标记失败 authorizationID=%d err=%v", state.AuthorizationID, err)
+		return nil, false, syncError(http.StatusServiceUnavailable, "SYNC_UNAVAILABLE", "同步服务暂不可用")
+	}
+	return state, revoked, nil
+}
+
+// authorizationRevoked 查询 user 模块撤销授权时写的 Redis 标记（存在即视为已撤销）。
+func (s *ClientSyncService) authorizationRevoked(ctx context.Context, authorizationID int64) (bool, error) {
+	if authorizationID <= 0 {
+		return false, nil
+	}
+	n, err := s.rdb.Exists(ctx, clientSyncAuthorizationRevokedKey(authorizationID)).Result()
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
+// syncSessionRejectReason 是 Page 的纯函数拒绝判定（P1-1/P1-4）：
+// 授权已撤销 / 会话已终止 → SESSION_TERMINATED；已完成 → SESSION_EXPIRED（Page 不允许再上传）。
+func syncSessionRejectReason(state *clientSyncSession, revoked bool) error {
+	if revoked || (state != nil && state.Status == "terminated") {
+		return syncError(http.StatusUnauthorized, "SESSION_TERMINATED", "同步会话已终止（设备授权已撤销），请重新授权")
+	}
+	if state == nil {
 		return syncError(http.StatusUnauthorized, "SESSION_EXPIRED", "同步会话已失效")
+	}
+	if state.Done {
+		return syncError(http.StatusUnauthorized, "SESSION_EXPIRED", "同步会话已完成")
 	}
 	return nil
 }
 
-// terminateSession 终止会话：删 active/session/token，写入 5 分钟冷却（保留断点）。
+// buildSyncStatusReply 由会话快照构造 status 响应（含 done/terminated 的最终 completionReason，P1-4）。
+func buildSyncStatusReply(state *clientSyncSession) *ClientSyncStatusReply {
+	reply := &ClientSyncStatusReply{
+		SessionID: state.ID, NextPage: state.ExpectedPage, Inserted: state.Inserted,
+		ProcessedPages: state.ProcessedPages, TotalPages: totalSyncPages(state.RemoteCount, state.PerPage),
+		ExpiresAt: state.ExpiresAt, NextAvailableAt: state.NextAvailableAt,
+		Done: state.Done || state.Status == "terminated", Platform: state.Platform, OJUID: state.OJUID,
+	}
+	if state.LastResponse != "" {
+		var previous ClientSyncPageReply
+		if json.Unmarshal([]byte(state.LastResponse), &previous) == nil {
+			reply.Connected, reply.CompletionReason = previous.Connected, previous.CompletionReason
+		}
+	}
+	return reply
+}
+
+// terminateSession 终止会话：删 active/session/token/cooldown。
+// P1-2：不写冷却——正常完成/失败终止后允许立即重新开始下一次同步（断点仍在 platforms 表）。
 func (s *ClientSyncService) terminateSession(ctx context.Context, state *clientSyncSession) {
 	if state == nil {
 		return
 	}
-	now := s.now()
-	until := now.Add(clientSyncCooldown)
 	keys := []string{
 		clientSyncActiveKey(state.UserID, syncSubject(state.Platform, state.OJUID)),
 		clientSyncSessionKey(state.ID),
 		clientSyncTokenKey(state.TokenHash),
 		clientSyncCooldownKey(state.UserID, syncSubject(state.Platform, state.OJUID)),
 	}
-	if _, err := clientSyncTerminateScript.Run(ctx, s.rdb, keys,
-		state.ID, until.Unix(), clientSyncCooldown.Milliseconds(),
-	).Result(); err != nil {
+	if _, err := clientSyncTerminateScript.Run(ctx, s.rdb, keys, state.ID).Result(); err != nil {
 		log.Errorf("client sync: 终止会话失败 session=%s err=%v", state.ID, err)
 	}
-	s.rdb.SRem(ctx, clientSyncUserSessionsKey(state.UserID), state.ID)
+	_ = s.rdb.SRem(ctx, clientSyncUserSessionsKey(state.UserID), state.ID).Err()
+}
+
+// markSessionTerminated 把会话标记为 terminated（done=1）：保留 5 分钟供 Status 幂等读取，
+// 同时清 active/cooldown，保证撤销授权后不再继续上传（P1-1）。
+func (s *ClientSyncService) markSessionTerminated(ctx context.Context, state *clientSyncSession, completionReason string) {
+	if state == nil {
+		return
+	}
+	state.Done = true
+	state.Status = "terminated"
+	state.ExpiresAt = s.now().Add(clientSyncTerminatedTTL).Unix()
+	reply := &ClientSyncPageReply{
+		Connected: true, Done: true, CompletionReason: completionReason,
+		NextPage: state.ExpectedPage, Restart: state.Restarts, Inserted: state.Inserted,
+		ProcessedPages: state.ProcessedPages, TotalPages: totalSyncPages(state.RemoteCount, state.PerPage),
+		NextAvailableAt: state.NextAvailableAt, Platform: state.Platform, OJUID: state.OJUID,
+	}
+	if encoded, err := json.Marshal(reply); err == nil {
+		state.LastResponse = string(encoded)
+	}
+	if err := s.storeSession(ctx, state, clientSyncTerminatedTTL); err != nil {
+		log.Errorf("client sync: 标记会话 terminated 失败 session=%s err=%v", state.ID, err)
+	}
+	_ = s.rdb.Del(ctx,
+		clientSyncActiveKey(state.UserID, syncSubject(state.Platform, state.OJUID)),
+		clientSyncCooldownKey(state.UserID, syncSubject(state.Platform, state.OJUID)),
+	).Err()
+}
+
+// TerminateSessionsByAuthorization 终止某用户某平台在途同步会话（撤销插件授权时由 user 模块经 coreBridge 调用）。
+// 只写会话终止标记与清 active/cooldown，不删除任何业务数据；无活跃会话时幂等返回 nil。
+func (s *ClientSyncService) TerminateSessionsByAuthorization(ctx context.Context, userID int64, platform string) error {
+	if s == nil || s.rdb == nil || userID <= 0 {
+		return nil
+	}
+	sessions, err := s.rdb.SMembers(ctx, clientSyncUserSessionsKey(userID)).Result()
+	if err != nil {
+		return err
+	}
+	for _, id := range sessions {
+		state, loadErr := s.loadSession(ctx, id)
+		if loadErr != nil || state == nil {
+			_ = s.rdb.SRem(ctx, clientSyncUserSessionsKey(userID), id).Err()
+			continue
+		}
+		if platform != "" && normalizeSyncPlatform(platform) != normalizeSyncPlatform(state.Platform) {
+			continue
+		}
+		s.markSessionTerminated(ctx, state, "authorization_revoked")
+		s.terminateAudit(ctx, state, "terminated", "authorization_revoked", "SESSION_TERMINATED", "设备授权已撤销")
+	}
+	return nil
 }
 
 // restartScan 从第 1 页重扫（restart≤3）；超过上限终止会话并返回 SYNC_RESTART_EXCEEDED。
@@ -1020,7 +1133,7 @@ func (s *ClientSyncService) restartScan(ctx context.Context, state *clientSyncSe
 	state.LastPageDigest = ""
 	state.LastResponse = ""
 	state.LastProcessedMS = s.now().UnixMilli()
-	if err := s.storeSession(ctx, state); err != nil {
+	if err := s.storeSession(ctx, state, clientSyncSessionTTL); err != nil {
 		return nil, syncError(http.StatusServiceUnavailable, "SYNC_UNAVAILABLE", "同步服务暂不可用")
 	}
 	s.updateAuditProgress(ctx, state)

@@ -31,11 +31,12 @@ var ErrUserBridgeNotBound = errors.New("core_data: UserBridge 尚未绑定，拒
 
 // coreBridge 实现 contracts.CoreBridge 与 contracts.AgentCoreBridge。
 type coreBridge struct {
-	db        *gorm.DB
-	rdb       *redis.Client
-	submitLog *service.SubmitLogService
-	spider    *service.SpiderService
-	statistic *service.StatisticService
+	db         *gorm.DB
+	rdb        *redis.Client
+	submitLog  *service.SubmitLogService
+	spider     *service.SpiderService
+	statistic  *service.StatisticService
+	clientSync *service.ClientSyncService
 }
 
 // GetLastSubmitTimes 复用 SubmitLogService 的缓存 + 回源逻辑，返回 userID -> 最近提交 Unix 秒。
@@ -74,6 +75,15 @@ func (b *coreBridge) GetUserSpiders(ctx context.Context, userID int64) ([]contra
 		})
 	}
 	return accounts, nil
+}
+
+// RevokeClientSyncSessions 终止某用户某平台在途的浏览器同步会话（撤销插件授权时调用）。
+// 只标记/清理 Redis 会话，不删除任何业务数据；无活跃会话时幂等返回 nil。
+func (b *coreBridge) RevokeClientSyncSessions(ctx context.Context, userID int64, platform string) error {
+	if b == nil || b.clientSync == nil {
+		return fmt.Errorf("core bridge: ClientSyncService 未初始化")
+	}
+	return b.clientSync.TerminateSessionsByAuthorization(ctx, userID, platform)
 }
 
 // PurgeUserDataTx 删除用户全部 core_data 数据（调用方事务内执行）。

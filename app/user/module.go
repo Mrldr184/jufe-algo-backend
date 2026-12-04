@@ -64,7 +64,7 @@ func NewModule(db *gorm.DB, rdb *redis.Client, sm *scs.SessionManager, coreBridg
 		groupService:   service.NewGroupService(coreBridge, groupUseCase, groupDal),
 		roleService:    service.NewRoleService(profileDal),
 		messageService: service.NewMessageService(messageDal, profileDal),
-		pluginService:  service.NewPluginAuthorizationService(dataSet),
+		pluginService:  service.NewPluginAuthorizationService(dataSet, pluginSessionRevoker(coreBridge)),
 		bridge:         newUserBridge(db, pluginAuthDal),
 	}, nil
 }
@@ -80,6 +80,15 @@ func (m *Module) RegisterHTTP(s *khttp.Server) {
 		Plugin:  m.pluginService,
 	})
 	server.RegisterHTTP(s)
+}
+
+// pluginSessionRevoker 把 core_data 的 CoreBridge 适配成插件服务需要的窄接口；
+// 未实现时返回 nil（撤销仍会写 DB/Redis 标记，同步侧 fail-closed 兜底）。
+func pluginSessionRevoker(coreBridge contracts.CoreBridge) service.ClientSyncSessionRevoker {
+	if revoker, ok := coreBridge.(service.ClientSyncSessionRevoker); ok {
+		return revoker
+	}
+	return nil
 }
 
 // UserBridge 返回供 core_data / agent 进程内调用的用户能力。

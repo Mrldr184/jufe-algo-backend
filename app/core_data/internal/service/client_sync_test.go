@@ -393,3 +393,67 @@ func TestValidateStartRequest(t *testing.T) {
 		t.Fatalf("nil 请求应拒绝: %v", err)
 	}
 }
+
+// TestSyncSessionRejectReason 验证撤销授权后 Page 被拒（P1-1），以及 done 会话 Page 仍拒绝（P1-4）。
+func TestSyncSessionRejectReason(t *testing.T) {
+	active := &clientSyncSession{Status: "running"}
+	if err := syncSessionRejectReason(active, false); err != nil {
+		t.Fatalf("运行中会话不应被拒绝: %v", err)
+	}
+	for _, tc := range []struct {
+		name    string
+		state   *clientSyncSession
+		revoked bool
+		reason  string
+	}{
+		{"授权已撤销", active, true, "SESSION_TERMINATED"},
+		{"会话已终止", &clientSyncSession{Status: "terminated", Done: true}, false, "SESSION_TERMINATED"},
+		{"会话已完成", &clientSyncSession{Status: "running", Done: true}, false, "SESSION_EXPIRED"},
+		{"会话不存在", nil, false, "SESSION_EXPIRED"},
+	} {
+		err := syncSessionRejectReason(tc.state, tc.revoked)
+		if kerrors.Reason(err) != tc.reason {
+			t.Fatalf("%s: reason = %q, want %q", tc.name, kerrors.Reason(err), tc.reason)
+		}
+		if code := int(kerrors.Code(err)); code != http.StatusUnauthorized {
+			t.Fatalf("%s: HTTP code = %d, want 401", tc.name, code)
+		}
+	}
+}
+
+// TestStartNextAvailableAtIsImmediate 验证 P1-2：创建会话不写 5 分钟冷却，响应 nextAvailableAt 立即生效。
+func TestStartNextAvailableAtIsImmediate(t *testing.T) {
+	now := time.Unix(1_800_000_000, 0)
+	if got := nextAvailableAtForStart(now); got != now.Unix() {
+		t.Fatalf("nextAvailableAtForStart = %d, want %d（不写冷却）", got, now.Unix())
+	}
+}
+
+// TestSyncCompletionReasonEmptyHistory 验证 P1-3：洛谷空历史账号 remote_count=0 第 1 页即完成。
+func TestSyncCompletionReasonEmptyHistory(t *testing.T) {
+	state := &clientSyncSession{Platform: spiderpkg.LuoGu}
+	req := &ClientSyncPageRequest{Page: 1, RemoteCount: 0, PerPage: 20, Records: nil}
+	if got := syncCompletionReason(state, req); got != bizservice.ClientSyncCompletionRemoteEnd {
+		t.Fatalf("空历史账号 completionReason = %q, want remote_end", got)
+	}
+	if got := syncCompletionReason(state, &ClientSyncPageRequest{Page: 2, RemoteCount: 0, PerPage: 20}); got != "" {
+		t.Fatalf("非第 1 页 completionReason = %q, want 空", got)
+	}
+}
+
+// TestBuildSyncStatusReplyDoneRecoverable 验证 P1-4：done/terminated 会话仍可经 Status 幂等读取最终结果。
+func TestBuildSyncStatusReplyDoneRecoverable(t *testing.T) {
+	done := &clientSyncSession{
+		ID: "s1", Platform: spiderpkg.LuoGu, Done: true, Inserted: 42,
+		ProcessedPages: 2, RemoteCount: 40, PerPage: 20,
+		LastResponse: `{"connected":true,"done":true,"completionReason":"remote_end"}`,
+	}
+	reply := buildSyncStatusReply(done)
+	if !reply.Done || reply.CompletionReason != "remote_end" || reply.Inserted != 42 || !reply.Connected {
+		t.Fatalf("done 会话 status 回复异常: %+v", reply)
+	}
+	terminated := &clientSyncSession{ID: "s2", Platform: spiderpkg.LuoGu, Done: true, Status: "terminated"}
+	if got := buildSyncStatusReply(terminated); !got.Done {
+		t.Fatalf("terminated 会话 status 必须返回 done=true: %+v", got)
+	}
+}
