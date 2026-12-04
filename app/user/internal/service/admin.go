@@ -332,6 +332,14 @@ func (a *AdminService) UpdateOrg(ctx context.Context, req *AdminUpdateOrgRequest
 	if statusChanged || roleChanged {
 		a.profileDal.RevokeUserSessions(ctx, req.UserID, newTokenVersion)
 	}
+	detail := map[string]any{"statusChanged": statusChanged, "roleChanged": roleChanged}
+	if req.RoleID != nil {
+		detail["newRoleId"] = *req.RoleID
+	}
+	if status := strings.TrimSpace(req.Status); status != "" {
+		detail["newStatus"] = status
+	}
+	a.recordAdminOperation(ctx, "admin.user.update_org", req.UserID, detail)
 	// 学号变更后同步 names 占用：把新学号匹配的名单条目挂到该用户并标记 claimed。
 	if value, ok := updates["student_id_10"]; ok {
 		if newID10, isString := value.(string); isString && newID10 != "" {
