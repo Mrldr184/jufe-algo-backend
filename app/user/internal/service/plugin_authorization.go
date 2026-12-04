@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
@@ -75,6 +76,13 @@ return value
 	errPluginAuthorizationCodeNotFound = errors.New("plugin authorization code not found")
 )
 
+// ClientSyncSessionRevoker 是 user 模块对 core_data 同步会话的窄接口（进程内桥接）：
+// 撤销插件授权后终止该用户该平台在途的浏览器同步会话（P1-1）。
+// core_data 的 coreBridge 实现该方法；未注入（nil）时撤销只做 DB+Redis 标记。
+type ClientSyncSessionRevoker interface {
+	RevokeClientSyncSessions(ctx context.Context, userID int64, platform string) error
+}
+
 // PluginAuthorizationService 实现洛谷/QOJ 浏览器插件的授权码、设备令牌、设备列表、
 // 后台列表与撤销接口。Cookie 会话接口从 context 取强类型 *auth.Session；
 // Token 接口不读 Cookie（登录白名单 + CSRF 精确豁免），只认请求体里的 code+PKCE。
@@ -85,6 +93,8 @@ type PluginAuthorizationService struct {
 	codeStore pluginAuthorizationCodeStore
 	// tokenLimiter 是 token 端点的进程内兜底限流（Nginx 侧还有 5r/m 精确 zone）。
 	tokenLimiter *rate.Limiter
+	// sessionRevoker 在撤销授权后终止在途同步会话（可 nil，best-effort）。
+	sessionRevoker ClientSyncSessionRevoker
 }
 
 // pluginAuthorizationCodeStore 抽象授权码存储，便于不依赖 Redis 的单测。
@@ -114,13 +124,14 @@ func (s redisPluginAuthorizationCodeStore) Consume(ctx context.Context, key stri
 }
 
 // NewPluginAuthorizationService 构造插件授权服务。
-func NewPluginAuthorizationService(d *userData.Data) *PluginAuthorizationService {
+func NewPluginAuthorizationService(d *userData.Data, sessionRevoker ClientSyncSessionRevoker) *PluginAuthorizationService {
 	return &PluginAuthorizationService{
-		dal:          dal.NewPluginAuthorizationDal(d),
-		rdb:          d.RDB,
-		now:          func() time.Time { return time.Now().UTC() },
-		codeStore:    redisPluginAuthorizationCodeStore{rdb: d.RDB},
-		tokenLimiter: rate.NewLimiter(rate.Limit(pluginTokenRateLimitPerSec), pluginTokenRateLimitBurst),
+		dal:            dal.NewPluginAuthorizationDal(d),
+		rdb:            d.RDB,
+		now:            func() time.Time { return time.Now().UTC() },
+		codeStore:      redisPluginAuthorizationCodeStore{rdb: d.RDB},
+		tokenLimiter:   rate.NewLimiter(rate.Limit(pluginTokenRateLimitPerSec), pluginTokenRateLimitBurst),
+		sessionRevoker: sessionRevoker,
 	}
 }
 
@@ -604,7 +615,28 @@ func (s *PluginAuthorizationService) Revoke(ctx context.Context, req *RevokeRequ
 		// DB 已提交且 Validate 会先查 revoked_at，Redis 标记失败只降级为少一层快速短路。
 		log.Errorf("plugin revoke: 写 Redis 撤销标记失败 userID=%d count=%d err=%v", sess.UserID, len(rows), err)
 	}
+	// P1-1：撤销后终止该用户该平台在途同步会话（Redis terminated + 清 active/cooldown）。
+	revokeClientSyncSessionsBestEffort(ctx, s.sessionRevoker, rows)
 	return &RevokeReply{RevokedCount: len(rows)}, nil
+}
+
+// revokeClientSyncSessionsBestEffort 终止在途同步会话；失败只记日志，不回滚已提交的 DB 撤销。
+// 即使这里失败，Page/Status 也会因 Redis 撤销标记被 fail-closed 拒绝（同步侧双保险）。
+func revokeClientSyncSessionsBestEffort(ctx context.Context, revoker ClientSyncSessionRevoker, rows []model.PluginAuthorization) {
+	if revoker == nil {
+		return
+	}
+	seen := make(map[string]struct{}, len(rows))
+	for i := range rows {
+		key := fmt.Sprintf("%d:%s", rows[i].UserID, rows[i].Platform)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		if err := revoker.RevokeClientSyncSessions(ctx, rows[i].UserID, rows[i].Platform); err != nil {
+			log.Warnf("plugin revoke: 终止在途同步会话失败 userID=%d platform=%s err=%v", rows[i].UserID, rows[i].Platform, err)
+		}
+	}
 }
 
 func pluginAuthorizationItem(row model.PluginAuthorization) PluginAuthorizationItem {

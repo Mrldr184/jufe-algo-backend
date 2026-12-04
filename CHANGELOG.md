@@ -5,6 +5,16 @@
 - **次版本**（如 `v1.1.2 → v1.2.0`）：加一组完整新功能。
 - **主版本**（如 `v1.x.x → v2.0.0`）：大改架构或表结构，不向后兼容。
 
+## 未发布（阶段 2：插件同步生命周期 4 条 P1 修复）
+
+按部署前独立复核（P1-1~P1-4）修复同步生命周期边界：
+
+- **P1-1 撤销授权终止在途会话**：user 模块 Revoke 成功后通过窄接口 `service.ClientSyncSessionRevoker`（core_data coreBridge 实现）终止该用户该平台活跃同步会话——会话状态标记 terminated（done=1，保留 5 分钟供 Status 读取）、清 active/cooldown；Page/Status 每次请求还 fail-closed 校验 Redis 撤销标记（`luogu:plugin:authorization:revoked:<id>`），命中时 Page 返回 `SESSION_TERMINATED`。
+- **P1-2 冷却语义修正**：创建会话不再写 5 分钟冷却，正常完成/失败终止也不写冷却；`nextAvailableAt` 即为当前时间，首次全量完成后可立刻开始下一次增量同步（断点仍在 platforms 表）。
+- **P1-3 空历史账号可完成**：洛谷 `remote_count=0` 且第 1 页（0 条记录）直接判定 `remote_end`，不再落进 LAYOUT_CHANGED。
+- **P1-4 done 会话 Status 可读**：`authorizeSession` 拆分 token/TTL/撤销校验，Status 对 done/terminated 会话放行只读并返回 `done=true` + 最终 `completionReason`，保证最终页响应丢失时可幂等恢复；Page 仍拒绝 done/terminated。
+- 单测：撤销/终止/done 三态 Page 拒绝矩阵、nextAvailableAt 立即生效、空历史完成判定、done Status 幂等回复、撤销后按 user+platform 去重终止会话。
+
 ## 未发布（阶段 2：部署探活 4 条）
 
 - `deploy/scripts/deploy-release.sh` 的 `check_health` 新增 4 条阶段 2 断言（沿用现有 style 与失败即自动回滚语义）：

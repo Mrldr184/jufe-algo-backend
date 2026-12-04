@@ -86,11 +86,12 @@ func NewModule(db *gorm.DB, rdb *redis.Client, redisOpt asynq.RedisClientOpt) (*
 	return &Module{
 		userBridge: holder,
 		coreBridge: &coreBridge{
-			db:        db,
-			rdb:       rdb,
-			submitLog: submitLogService,
-			spider:    spiderService,
-			statistic: statisticService,
+			db:         db,
+			rdb:        rdb,
+			submitLog:  submitLogService,
+			spider:     spiderService,
+			statistic:  statisticService,
+			clientSync: clientSyncService,
 		},
 		consumer:          consumer,
 		cronTask:          cronTask,
