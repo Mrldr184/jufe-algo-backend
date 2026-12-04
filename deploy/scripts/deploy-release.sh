@@ -178,8 +178,10 @@ health_probe_userscript_404() {
   return 1
 }
 
-# 阶段 2（v5 §6.5 / docs/24）：授权页必须可打开且含 postMessage（脚本靠它回传 code）。
-# 注意 query 参数与前端授权页契约一致（写死，不要改）；被 SPA fallback 的裸 200 也必须有 postMessage。
+# 阶段 2（v5 §6.5 / docs/24）：授权页路由必须可打开并返回 SPA 外壳。
+# 注意 query 参数与前端授权页契约一致（写死，不要改）。
+# postMessage 写在 SyncAuthorize 的 JS chunk 里、不在 index.html 静态 HTML 中，
+# 因此这里断言 200 + SPA 外壳（id="app"）；浏览器级 postMessage/targetOrigin 由 docs/25 人工验收覆盖。
 health_probe_authorize_page() {
   local -a entry_urls=(
     "https://127.0.0.1/plugin/sync/authorize?state=probe&code_challenge=probe&platform=LuoGu&oj_uid=1&client_kind=userscript&client_version=0.1.1&risk_version=2026-12-04-v1"
@@ -190,11 +192,11 @@ health_probe_authorize_page() {
     resp="$(curl -s -k --max-time 5 -w '\n%{http_code}' "${url}" 2>/dev/null || true)"
     code="${resp##*$'\n'}"
     body="${resp%$'\n'*}"
-    if [[ "${code}" == "200" && "${body}" == *postMessage* ]]; then
-      echo "OK: authorize page probe ${url} -> HTTP 200 + postMessage"
+    if [[ "${code}" == "200" && ( "${body}" == *'id="app"'* || "${body}" == *postMessage* ) ]]; then
+      echo "OK: authorize page probe ${url} -> HTTP 200 + SPA shell"
       return 0
     fi
-    echo "WARN: authorize page probe ${url} -> HTTP ${code:-000} (expect 200 + postMessage)"
+    echo "WARN: authorize page probe ${url} -> HTTP ${code:-000} (expect 200 + SPA shell)"
   done
   return 1
 }
