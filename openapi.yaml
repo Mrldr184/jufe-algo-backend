@@ -3,7 +3,8 @@
 #
 # 4B 收口（OPS-06）：手写路由（team/message/system/profile 扩展、core 统计/抓取/快照/操作日志等）
 # 已全部补入 paths；所有受保护接口统一 security: cookieAuth（juxfe_sid）。
-# 阶段 2（B2）：插件授权 5 个手写路由见 /v1/user/plugin/luogu/* 与 /v1/user/admin/plugins/authorizations；
+# 阶段 2（B2/B3）：插件授权 5 个手写路由见 /v1/user/plugin/luogu/* 与 /v1/user/admin/plugins/authorizations；
+# 插件同步 3 个无 Cookie 路由见 /v1/core/spider/luogu-sync/{start,status,page}（Header token/session）；
 # 白名单恰好 7 项（auth/login、auth/register、auth/logout、plugin token、3 个同步接口占位），
 # token 接口无 Cookie（security: []）且在后端做 CSRF 精确豁免，见 cmd/server/app.go。
 # 重新执行 make api 后，生成器会覆盖本文件，需按本段说明重新合并手写路由补充。
@@ -2108,6 +2109,223 @@ paths:
           description: 未登录
         '403':
           description: 需要教练或管理员权限
+  /v1/core/spider/luogu-sync/start:
+    post:
+      tags:
+      - Plugin
+      summary: 开始/恢复浏览器插件同步会话（无 Cookie；Header X-Juxfe-Plugin-Token）
+      operationId: Plugin_LuoguSyncStart
+      parameters:
+      - name: X-Juxfe-Plugin-Token
+        in: header
+        required: true
+        schema:
+          type: string
+        description: B2 签发的 90 天 device_token 明文
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [clientKind, clientVersion, requestId, platform, ojUid]
+              properties:
+                clientKind:
+                  type: string
+                  example: userscript
+                clientVersion:
+                  type: string
+                requestId:
+                  type: string
+                  description: 43 字符 base64url，稳定随机 id（同 id 重放同一会话）
+                platform:
+                  type: string
+                  enum: [LuoGu, QOJ]
+                ojUid:
+                  type: string
+                  description: 洛谷数字 UID / QOJ 用户名
+      security: []
+      responses:
+        '200':
+          description: OK（同 requestId 返回 resumed=true 且不轮换 sessionToken）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sessionId:
+                    type: string
+                  sessionToken:
+                    type: string
+                  resumed:
+                    type: boolean
+                  nextPage:
+                    type: integer
+                    format: int32
+                  pageDelayMs:
+                    type: integer
+                    format: int32
+                  expiresAt:
+                    type: integer
+                    format: int64
+                  nextAvailableAt:
+                    type: integer
+                    format: int64
+                  platform:
+                    type: string
+                  ojUid:
+                    type: string
+                  totalPages:
+                    type: integer
+                    format: int32
+        '401':
+          description: CONNECT_REQUIRED / TOKEN_REVOKED / TOKEN_EXPIRED
+        '409':
+          description: SYNC_IN_PROGRESS
+        '429':
+          description: SYNC_COOLDOWN
+  /v1/core/spider/luogu-sync/status:
+    get:
+      tags:
+      - Plugin
+      summary: 查询插件同步进度（无 Cookie；Header X-Juxfe-Sync-Session；每次续期 30 分钟）
+      operationId: Plugin_LuoguSyncStatus
+      parameters:
+      - name: X-Juxfe-Sync-Session
+        in: header
+        required: true
+        schema:
+          type: string
+      security: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  sessionId:
+                    type: string
+                  nextPage:
+                    type: integer
+                    format: int32
+                  inserted:
+                    type: integer
+                    format: int64
+                  processedPages:
+                    type: integer
+                    format: int32
+                  totalPages:
+                    type: integer
+                    format: int32
+                  expiresAt:
+                    type: integer
+                    format: int64
+                  nextAvailableAt:
+                    type: integer
+                    format: int64
+                  connected:
+                    type: boolean
+                  done:
+                    type: boolean
+                  completionReason:
+                    type: string
+                  platform:
+                    type: string
+                  ojUid:
+                    type: string
+        '401':
+          description: SESSION_EXPIRED
+  /v1/core/spider/luogu-sync/page:
+    post:
+      tags:
+      - Plugin
+      summary: 上传一页提交记录（无 Cookie；Header X-Juxfe-Sync-Session；每页回执幂等）
+      operationId: Plugin_LuoguSyncPage
+      parameters:
+      - name: X-Juxfe-Sync-Session
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ojUid, page, remoteCount, perPage, records, platform]
+              properties:
+                ojUid:
+                  type: string
+                page:
+                  type: integer
+                  format: int32
+                remoteCount:
+                  type: integer
+                  format: int32
+                  description: 洛谷总提交数（0..10,000,000）；QOJ 可传 0
+                perPage:
+                  type: integer
+                  format: int32
+                  description: 洛谷 ≤20，QOJ ≤100
+                records:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/JuxfePluginSyncRecord'
+                platform:
+                  type: string
+                  enum: [LuoGu, QOJ]
+                hasNext:
+                  type: boolean
+                  description: 仅 QOJ 使用（是否还有下一页）
+      security: []
+      responses:
+        '200':
+          description: OK（done=true 时带 completionReason：checkpoint/remote_end/page_limit）
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  connected:
+                    type: boolean
+                  done:
+                    type: boolean
+                  completionReason:
+                    type: string
+                  nextPage:
+                    type: integer
+                    format: int32
+                  restart:
+                    type: integer
+                    format: int32
+                  pageInserted:
+                    type: integer
+                    format: int64
+                  inserted:
+                    type: integer
+                    format: int64
+                  processedPages:
+                    type: integer
+                    format: int32
+                  totalPages:
+                    type: integer
+                    format: int32
+                  nextAvailableAt:
+                    type: integer
+                    format: int64
+                  platform:
+                    type: string
+                  ojUid:
+                    type: string
+        '400':
+          description: LUOGU_LAYOUT_CHANGED / QOJ_LAYOUT_CHANGED（页大小/字段/顺序非法）
+        '401':
+          description: SESSION_EXPIRED / SYNC_BINDING_CHANGED
+        '409':
+          description: SYNC_IN_PROGRESS / SYNC_RESTART_EXCEEDED / LUOGU_RECORDS_CHANGED
 components:
   securitySchemes:
     cookieAuth:
@@ -3238,6 +3456,44 @@ components:
         pageSize:
           type: integer
           format: int64
+    JuxfePluginSyncRecord:
+      type: object
+      required: [submitId, problem]
+      properties:
+        submitId:
+          type: string
+          description: 洛谷/QOJ 提交 ID（纯数字）
+        submitTime:
+          type: integer
+          format: int64
+          description: 洛谷提交时间（unix 秒）
+        status:
+          type: integer
+          format: int32
+          description: 洛谷原始状态码（0~14 / -1 / 21~23）
+        language:
+          type: integer
+          format: int32
+          description: 洛谷语言 ID（1~34）
+        problem:
+          type: object
+          properties:
+            pid:
+              type: string
+            title:
+              type: string
+            difficulty:
+              type: integer
+              format: int32
+        verdict:
+          type: string
+          description: QOJ 判题结果文本（洛谷可空）
+        languageName:
+          type: string
+          description: QOJ 语言名（洛谷可空）
+        submitTimeText:
+          type: string
+          description: QOJ 页面时间文本（YYYY-MM-DD HH:MM:SS，洛谷可空）
 tags:
 - name: Auth
   description: Auth 认证服务

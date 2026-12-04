@@ -40,6 +40,7 @@ type Module struct {
 	statisticService  *coresvc.StatisticService
 	contestLogService *coresvc.ContestLogService
 	bulletinService   *coresvc.BulletinService
+	clientSyncService *coresvc.ClientSyncService
 
 	mu      sync.Mutex
 	started bool
@@ -75,6 +76,9 @@ func NewModule(db *gorm.DB, rdb *redis.Client, redisOpt asynq.RedisClientOpt) (*
 	bulletinService := coresvc.NewBulletinService(bulletinDal)
 
 	spiderUseCase := service.NewSpiderUseCase(dataSet)
+	// 阶段 2 插件同步：validator=userBridgeHolder（B2 的 ValidatePluginToken），importer=spiderUseCase。
+	clientSyncService := coresvc.NewClientSyncService(db, rdb, holder, spiderUseCase)
+	spiderService.BindClientSyncPurger(clientSyncService)
 	consumer := service.NewConsumer(redisOpt, spiderUseCase, db)
 	summaryTask := task.NewSummaryTask(asynqClient)
 	cronTask := task.NewCronTask(spiderTask, dataSet, summaryTask)
@@ -97,6 +101,7 @@ func NewModule(db *gorm.DB, rdb *redis.Client, redisOpt asynq.RedisClientOpt) (*
 		statisticService:  statisticService,
 		contestLogService: contestLogService,
 		bulletinService:   bulletinService,
+		clientSyncService: clientSyncService,
 	}, nil
 }
 
@@ -134,6 +139,7 @@ func (m *Module) RegisterHTTP(s *khttp.Server) {
 		Statistic:  m.statisticService,
 		ContestLog: m.contestLogService,
 		Bulletin:   m.bulletinService,
+		ClientSync: m.clientSyncService,
 	})
 	coreserver.RegisterHTTP(s)
 }

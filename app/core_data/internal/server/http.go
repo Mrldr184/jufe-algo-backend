@@ -7,6 +7,7 @@ import (
 	"cwxu-algo/api/core/v1/spider"
 	statistic2 "cwxu-algo/api/core/v1/statistic"
 	"cwxu-algo/api/core/v1/submit_log"
+	authutil "cwxu-algo/app/common/utils/auth"
 	"cwxu-algo/app/core_data/internal/service"
 	"encoding/json"
 	stderrors "errors"
@@ -49,6 +50,7 @@ type CoreServices struct {
 	Statistic  *service.StatisticService
 	ContestLog *service.ContestLogService
 	Bulletin   *service.BulletinService
+	ClientSync *service.ClientSyncService
 }
 
 // boundCoreServices 保存模块装配好的 HTTP 服务集合，供单体启动时调用 RegisterHTTP 使用。
@@ -82,6 +84,7 @@ func registerCoreHTTPRoutes(s *khttp.Server, services CoreServices) {
 	bulletin.RegisterBulletinHTTPServer(s, services.Bulletin)
 	registerStatisticExtraHTTPServer(s, services.Statistic)
 	registerSpiderExtraHTTPServer(s, services.Spider)
+	registerClientSyncHTTPServer(s, services.ClientSync)
 }
 
 // registerStatisticExtraHTTPServer 注册统计/成就/操作日志/快照等手动路由。
@@ -415,4 +418,53 @@ func writeHTTPJSON(w nethttp.ResponseWriter, data any, err error) {
 		return
 	}
 	_ = json.NewEncoder(w).Encode(data)
+}
+
+// registerClientSyncHTTPServer 注册阶段 2 浏览器插件同步的 3 个无 Cookie 接口：
+//   - POST /v1/core/spider/luogu-sync/start    Header X-Juxfe-Plugin-Token
+//   - GET  /v1/core/spider/luogu-sync/status   Header X-Juxfe-Sync-Session
+//   - POST /v1/core/spider/luogu-sync/page     Header X-Juxfe-Sync-Session
+//
+// 三个 operation 已在 cmd/server 的登录白名单（恰好 7 项）里；start/page 的 CSRF 精确豁免
+// 见 cmd/server/app.go 的 csrfBypassPatterns（写后端真实 /v1/... 路径）。
+func registerClientSyncHTTPServer(s *khttp.Server, clientSync *service.ClientSyncService) {
+	r := s.Route("/")
+	r.POST("/v1/core/spider/luogu-sync/start", func(c khttp.Context) error {
+		khttp.SetOperation(c, authutil.OperationClientSyncStart)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
+			token := c.Request().Header.Get(service.ClientSyncPluginTokenHeader)
+			var in service.ClientSyncStartRequest
+			if err := json.NewDecoder(c.Request().Body).Decode(&in); err != nil {
+				return nil, kerrors.BadRequest("参数错误", "请求参数错误")
+			}
+			return clientSync.Start(ctx, token, &in)
+		})
+		out, err := h(c, nil)
+		writeHTTPJSON(c.Response(), out, err)
+		return nil
+	})
+	r.GET("/v1/core/spider/luogu-sync/status", func(c khttp.Context) error {
+		khttp.SetOperation(c, authutil.OperationClientSyncStatus)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
+			session := c.Request().Header.Get(service.ClientSyncSessionHeader)
+			return clientSync.Status(ctx, session)
+		})
+		out, err := h(c, nil)
+		writeHTTPJSON(c.Response(), out, err)
+		return nil
+	})
+	r.POST("/v1/core/spider/luogu-sync/page", func(c khttp.Context) error {
+		khttp.SetOperation(c, authutil.OperationClientSyncPage)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
+			session := c.Request().Header.Get(service.ClientSyncSessionHeader)
+			var in service.ClientSyncPageRequest
+			if err := json.NewDecoder(c.Request().Body).Decode(&in); err != nil {
+				return nil, kerrors.BadRequest("参数错误", "请求参数错误")
+			}
+			return clientSync.Page(ctx, session, &in)
+		})
+		out, err := h(c, nil)
+		writeHTTPJSON(c.Response(), out, err)
+		return nil
+	})
 }

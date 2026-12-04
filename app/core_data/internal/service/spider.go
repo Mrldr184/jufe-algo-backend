@@ -5,6 +5,7 @@ import (
 	"cwxu-algo/api/core/v1/spider"
 	"cwxu-algo/app/common/event"
 	"cwxu-algo/app/common/utils/auth"
+	bizservice "cwxu-algo/app/core_data/internal/biz/service"
 	"cwxu-algo/app/core_data/internal/data"
 	"cwxu-algo/app/core_data/internal/data/model"
 	spiderpkg "cwxu-algo/app/core_data/internal/spider"
@@ -50,6 +51,29 @@ type SpiderService struct {
 	spider     *task.SpiderTask
 	inspector  *asynq.Inspector
 	limiterMap sync.Map // map[string]*rate.Limiter
+	// clientSyncPurger 由 core_data 模块装配时注入（client sync 服务），用于换绑/解绑后
+	// best-effort 终止 Redis 活跃同步会话；为 nil 时跳过（不影响 DB 主流程）。
+	clientSyncPurger clientSyncSessionPurger
+}
+
+// clientSyncSessionPurger 终止某用户某平台的 Redis 活跃同步会话（阶段 2 插件同步）。
+type clientSyncSessionPurger interface {
+	PurgeClientSyncSessions(ctx context.Context, userID int64, platform string)
+}
+
+// BindClientSyncPurger 注入插件同步会话清理器（模块装配期调用一次）。
+func (s *SpiderService) BindClientSyncPurger(purger clientSyncSessionPurger) {
+	if s != nil {
+		s.clientSyncPurger = purger
+	}
+}
+
+// purgeClientSyncSessions 在换绑/解绑事务提交后清理该平台的 Redis 活跃会话与冷却键。
+func (s *SpiderService) purgeClientSyncSessions(ctx context.Context, userID int64, platform string) {
+	if s == nil || s.clientSyncPurger == nil {
+		return
+	}
+	s.clientSyncPurger.PurgeClientSyncSessions(ctx, userID, platform)
 }
 
 type RetryJobReply struct {
@@ -854,7 +878,11 @@ func purgeUserPlatformDataTx(tx *gorm.DB, userId int64, platform string) error {
 	}
 	// 4. 该平台比赛的参赛记录（contest_participations 无 platform 列，经 contests 关联）
 	contestIDs := tx.Model(&model.Contest{}).Select("id").Where("platform = ?", platform)
-	return tx.Where("user_id = ? AND contest_ref_id IN (?)", userId, contestIDs).Delete(&model.ContestParticipation{}).Error
+	if err := tx.Where("user_id = ? AND contest_ref_id IN (?)", userId, contestIDs).Delete(&model.ContestParticipation{}).Error; err != nil {
+		return err
+	}
+	// 5. 阶段 2 插件同步数据：审计 / 分页回执 / 插件授权，与业务数据同一事务清理。
+	return bizservice.PurgeClientSyncDataTx(tx, userId, platform)
 }
 
 // bindingUsernameChanged 与 platformBindingUpsertSQL 内的 LOWER(a) = LOWER(b) 判定保持一致：
@@ -933,6 +961,7 @@ func (s *SpiderService) Unbind(ctx context.Context, req UnbindRequest) (*UnbindR
 	}
 
 	s.invalidateUserStatisticCache(ctx, req.UserID)
+	s.purgeClientSyncSessions(ctx, req.UserID, platform)
 	recordCoreOperation(ctx, s.db, "spider.unbind", "user", req.UserID, map[string]any{
 		"platform": platform,
 		"removed":  removed,

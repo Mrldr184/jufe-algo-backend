@@ -5,6 +5,18 @@
 - **次版本**（如 `v1.1.2 → v1.2.0`）：加一组完整新功能。
 - **主版本**（如 `v1.x.x → v2.0.0`）：大改架构或表结构，不向后兼容。
 
+## 未发布（阶段 2：插件同步 3 接口与 Redis 状态机）
+
+新增 PR2-3 洛谷/QOJ 浏览器插件同步后端（`app/core_data/internal/service/client_sync.go`），从 goalgo 移植 Redis Lua 状态机，落库裁剪为 JUXFE 两张真实数据表。
+
+- 3 个无 Cookie 接口：`POST /v1/core/spider/luogu-sync/start`（Header X-Juxfe-Plugin-Token）、`GET .../status` 与 `POST .../page`（Header X-Juxfe-Sync-Session）；登录白名单仍是恰好 7 项，CSRF 精确豁免沿用 B2 的 3 条 `POST /v1/...` pattern。
+- Redis 状态机：issuance 重放（同 authorization+request_id 返回同一 session，不轮换 token）、active 忙判定（2 分钟无进展按 abandoned 可替换）、5 分钟 cooldown、30 分钟会话 TTL（status 续期）、restart≤3、分页回执幂等（client_sync_page_receipts 主键 + digest 不一致触发 restart）。
+- 页校验：洛谷 per_page≤20 / records≤20 / remote_count≤10,000,000 且页内条数必须与远端总数一致；QOJ per_page≤100 且 has_next 时满页；单会话≤500 页 / ≤20000 条，超出终止并保留断点（completion_reason=page_limit）。
+- 落库：只写 submit_logs（ON CONFLICT DO NOTHING 幂等）+ user_solved_problems（复用 solvedProblemsIncrementalStatements 增量重算）；完成时更新 platforms 断点/完成时间并写 spider_sync_statuses=success，不写 last_started_at，不写 user_platform_stats / user_platform_daily_stats 与 goalgo 的 4 张汇总表。
+- 审计：每次 start 写 client_sync_audits（retention_until=now+7d，终态更新 success/terminated/failed），完成时 operation_logs 写一条 plugin_sync 摘要（只含 authorizationID/platform/ojUID/sessionID/inserted/remoteCount，禁止 token/Cookie/HTML）。
+- 换绑/解绑/删号：purgeUserPlatformDataTx / PurgeUserDataTx 同事务清理插件授权 + 审计 + 分页回执；事务提交后 best-effort 清 Redis 活跃会话、token、cooldown 键。
+- 单测：状态机纯函数（冷却错误映射、断点/remote_end 判定、restart 触发、会话反序列化）、页大小/字段/重复条数校验、洛谷与 QOJ 判题/语言映射、审计摘要白名单、写入表白名单扫描（禁止 goalgo 汇总表）。
+
 ## 未发布（阶段 2：插件授权接口与三重鉴权）
 
 阶段 2 洛谷/QOJ 浏览器同步插件的后端授权域（PR2-2）：新增 5 个手写 HTTP 接口与 `plugin_authorizations` 数据访问层，并把「登录白名单 + CSRF 精确豁免 + 被豁免接口不读 Cookie」三重鉴权落点写死。

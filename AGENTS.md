@@ -77,13 +77,17 @@ go build -o /tmp/juxfe-algo ./cmd/server
   - **力扣数据源边界**：每次公开最近 30 条全状态提交（含 WA/TLE/RE/CE，接口降级时只有最近 15 条 AC，`user_platform_stats.recent_logs_source` 记录实际来源）；日历年增量窗口 90 天、全量按接口返回抓（老号约 365~700 个活跃日）。
   - **力扣周赛口径**：公开接口只有官方排名/积分、不公开单场过题数，所以 `contest_participations.AcCount` 一律存 0（保留官方 Rank 与 TotalCount），前端「通过」列显示 `-`，绝不用积分冒充过题数。
 
-### 阶段 2 浏览器插件授权（B2 已实现，同步接口待 B3）
+### 阶段 2 浏览器插件授权与同步（B2 授权 + B3 同步已实现）
 
 - 5 个手写接口：`POST /v1/user/plugin/luogu/authorize-code`、`POST /v1/user/plugin/luogu/token`、`GET /v1/user/plugin/luogu/authorizations`、`GET /v1/user/admin/plugins/authorizations`、`POST /v1/user/plugin/luogu/revoke`；数据表 `plugin_authorizations`（迁移 0005），只存 `sha256:`+hex 的 device_token，明文只发放一次。
 - 授权码：Redis `luogu:plugin:authorize-code:` + sha256(code)，2 分钟 TTL，Lua 原子 GET+DEL 一次性消费；PKCE 固定 S256（challenge 43 字符 base64url、verifier 43~128）。
 - device_token 有效期 90 天；撤销 = DB `revoked_at` + Redis `luogu:plugin:authorization:revoked:<id>`（TTL = max(剩余有效期, 30 分钟)）；`contracts.UserBridge.ValidatePluginToken` 在同步热路径 fail-closed 校验并更新 `last_used_at`。
 - 风险协议版本 `PluginRiskVersion`（`app/user/internal/service/plugin_authorization.go`，当前 `2026-12-04-v1`）必须与前端授权页 `risk_version`、油猴脚本 `RISK_VERSION` **三处一致**；scope 固定 `oj.sync`。
-- 三重鉴权（v5 §6.10）：`token` 进登录白名单（无 Cookie）；`cmd/server/app.go` 对 3 条插件 POST 做 CSRF 精确豁免（必须写后端真实 `/v1/...` 路径）；被豁免接口只认 Header Token / Session，不回落 Cookie 身份。
+- 三重鉴权（v5 §6.10）：`token` 与 3 个同步 operation（ClientSyncStart/Status/Page）进登录白名单（无 Cookie，白名单恰好 7 项）；`cmd/server/app.go` 对 3 条插件 POST 做 CSRF 精确豁免（必须写后端真实 `/v1/...` 路径）；被豁免接口只认 Header Token / Session，不回落 Cookie 身份。
+- 同步 3 接口（B3，`app/core_data/internal/service/client_sync.go`）：`POST /v1/core/spider/luogu-sync/start`（Header `X-Juxfe-Plugin-Token`）、`GET .../status`、`POST .../page`（Header `X-Juxfe-Sync-Session`）。Redis Lua 状态机：issuance 重放（同 authorization+request_id 返回同一会话）、active 忙判定（2 分钟无进展视为 abandoned 可被替换）、5 分钟 cooldown、30 分钟会话（status 续期）、restart≤3、分页回执 `client_sync_page_receipts` 幂等 + digest、断点 `checkpoint`/远端 `remote_end` 完成判定。
+- 页大小硬校验：洛谷 per_page≤20 且 records≤20、remote_count≤10,000,000、页内条数必须与远端总数一致；QOJ per_page≤100 且 has_next 时满页。单会话≤500 页 / ≤20000 条，超出终止并保留断点。
+- 落库红线：只写 `submit_logs` + `user_solved_problems`（复用 `persistFetchedSubmitLogs` 事务骨架），绝不写 goalgo 的 daily_user_stats 等 4 张表，也不写 `user_platform_stats` / `user_platform_daily_stats`；完成后更新 `platforms.client_sync_head_submit_id/client_sync_completed_at` 与 `spider_sync_statuses=success`。每次 start 写 `client_sync_audits`（保留 7 天），终态写 operation_logs 摘要（禁止 token/Cookie/HTML）。
+- 换绑/解绑/删号：同一事务清插件授权 + 审计 + 分页回执 + 5 张业务表，事务提交后 best-effort 清 Redis 活跃会话（`SpiderService.BindClientSyncPurger`）。
 
 ## 六、配置和密钥都在哪
 

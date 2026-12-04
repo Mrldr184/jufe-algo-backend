@@ -50,6 +50,10 @@ func PurgeUserDataTx(ctx context.Context, tx *gorm.DB, userID int64) error {
 			return fmt.Errorf("删除 %s 失败: %w", purge.table, err)
 		}
 	}
+	// 客户端同步数据（审计、分页回执、插件授权）与用户数据同事务清理，避免孤儿 token。
+	if err := PurgeClientSyncDataTx(tx, userID, ""); err != nil {
+		return err
+	}
 	return nil
 }
 
