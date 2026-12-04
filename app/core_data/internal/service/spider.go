@@ -182,7 +182,7 @@ func (s *SpiderService) Update(ctx context.Context, req *spider.UpdateReq) (*spi
 	if isClientSyncOnlyPlatform(platform) {
 		return &spider.UpdateRes{
 			Code:    0,
-			Message: fmt.Sprintf("%s 未配置服务端抓取账号，暂不支持服务端刷新；请使用浏览器同步插件同步数据", platform),
+			Message: fmt.Sprintf("%s 服务端抓取已下线，请安装浏览器同步插件同步数据", platform),
 			JobId:   0,
 		}, nil
 	}
@@ -509,7 +509,7 @@ func (s *SpiderService) Retry(ctx context.Context, jobId int64) (*RetryJobReply,
 	if isClientSyncOnlyPlatform(platform) {
 		return &RetryJobReply{
 			Code:    0,
-			Message: fmt.Sprintf("%s 未配置服务端抓取账号，无法由服务端重试；请使用浏览器同步插件同步数据", platform),
+			Message: fmt.Sprintf("%s 服务端抓取已下线，无法由服务端重试；请安装浏览器同步插件同步数据", platform),
 			JobId:   0,
 		}, nil
 	}
@@ -812,9 +812,9 @@ func isClientSyncOnlyPlatform(platform string) bool {
 // setSpiderClientSyncMessage 生成无服务端凭据平台（浏览器插件同步）的绑定结果提示。
 func setSpiderClientSyncMessage(platform, username string, changed, hadExisting bool) string {
 	if hadExisting && changed {
-		return fmt.Sprintf("已换绑为新账号（%s），旧账号历史数据已清理；请使用浏览器同步插件同步新账号记录", username)
+		return fmt.Sprintf("已换绑为新账号（%s），旧账号历史数据已清理；浏览器同步插件已上线，请安装插件同步新账号记录", username)
 	}
-	return fmt.Sprintf("绑定已保存（账号：%s）。%s 数据需通过浏览器同步插件上传", username, platform)
+	return fmt.Sprintf("绑定已保存（账号：%s）。%s 服务端抓取已下线，浏览器同步插件已上线，请安装插件同步", username, platform)
 }
 
 // upsertPlatformBinding 在单个事务内完成绑定写入、换号后的同步状态重置与旧账号数据清理。

@@ -269,6 +269,16 @@ if [[ -n "${FRONTEND_DIR:-}" ]]; then
   fi
 fi
 
+# D9：洛谷/QOJ 服务端抓取已下线，conf/oj.env 禁止残留它们的历史凭据。
+oj_env_file="${APP_ROOT:-}/conf/oj.env"
+if [[ -n "${APP_ROOT:-}" && -f "${oj_env_file}" ]]; then
+  if grep -Eq '^[[:space:]]*(LUOGU_USERNAME|LUOGU_PASSWORD|QOJ_USERNAME|QOJ_PASSWORD)[[:space:]]*=' "${oj_env_file}"; then
+    fail "conf/oj.env still configures LuoGu/QOJ credentials; server-side sync is disabled (D9). Remove LUOGU_*/QOJ_* entries."
+  else
+    ok "conf/oj.env has no LuoGu/QOJ credentials (D9)"
+  fi
+fi
+
 check_port_hint "juxfe-algo" "${SERVER_HTTP_ADDR:-}"
 check_loopback_addr "juxfe-algo" "${SERVER_HTTP_ADDR:-}"
 

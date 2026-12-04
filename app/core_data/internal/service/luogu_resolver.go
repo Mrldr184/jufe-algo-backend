@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -22,7 +23,20 @@ const (
 	luoguResolverCacheTTL  = time.Minute
 	luoguResolverCacheMax  = 500
 	luoguResolverUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+	// luoguResolverEnabledEnv 是洛谷用户名→UID 解析的显式开关（默认开）。
+	// 运维在 deploy/.env 里设 LUOGU_RESOLVE_USER_ENABLED=0/ false 即可整体关闭网络解析。
+	luoguResolverEnabledEnv = "LUOGU_RESOLVE_USER_ENABLED"
 )
+
+// luoguResolverEnabled 读取解析开关：只有显式 0/false/no/off 才关闭，未配置默认开启。
+func luoguResolverEnabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(luoguResolverEnabledEnv))) {
+	case "0", "false", "no", "off":
+		return false
+	default:
+		return true
+	}
+}
 
 // luoguSearchURLFormat 提为包级变量，单测可用 httptest 替换，避免联网。
 var luoguSearchURLFormat = "https://www.luogu.com.cn/api/user/search?keyword=%s"
@@ -152,6 +166,9 @@ func (s *SpiderService) ResolveLuoguUser(ctx context.Context, query string) (*Re
 }
 
 func (s *SpiderService) resolveLuoguIdentity(ctx context.Context, requesterUserID int64, raw string) (luoguResolvedUser, error) {
+	if !luoguResolverEnabled() {
+		return luoguResolvedUser{}, kerrors.New(503, "LUOGU_RESOLVER_DISABLED", "洛谷用户解析已关闭，请直接填写洛谷数字 UID")
+	}
 	query := strings.TrimSpace(raw)
 	if query == "" || !luoguResolverQueryPattern.MatchString(query) {
 		return luoguResolvedUser{}, kerrors.BadRequest("参数错误", "请输入有效的洛谷 UID 或用户名（仅支持字母、数字、下划线和连字符）")

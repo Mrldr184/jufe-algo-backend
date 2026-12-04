@@ -17,7 +17,7 @@
 ├── tracker/        # 后端代码仓库（里面有没进 git 的 deploy/.env）
 ├── frontend/       # 前端代码仓库
 ├── bin/            # 编译出来的后端程序 juxfe-algo
-├── conf/           # 脚本生成的配置文件，以及可选的 oj.env（洛谷/QOJ 抓取账号）
+├── conf/           # 脚本生成的配置文件；oj.env 已废弃（洛谷/QOJ 服务端抓取已下线，禁止配置其凭据）
 ├── infra/          # PostgreSQL / Redis 容器编排和数据
 └── backups/        # 发版自动备份和每日数据库归档
 ```
@@ -71,4 +71,4 @@ bash deploy/scripts/preflight.sh
 
 - `deploy/.env` 里全是密码和邀请码，**绝对不能提交到 Git**，也**千万别 `rm -rf` 服务器上的代码目录**（删了重生成会导致数据库密码对不上）。
 - 别上服务器手工改脚本、Nginx 配置或 systemd 服务文件，统一改完仓库再跑脚本发布。
-- 洛谷和 QOJ 需要单独把抓取账号写进 `/opt/wust-algo/conf/oj.env`（模板见 `deploy/oj.env.example`）；不配不影响其他三个平台。
+- **洛谷和 QOJ 的服务端抓取已下线（v5 §6.7 / D9）**：`/opt/wust-algo/conf/oj.env` 禁止再出现 `LUOGU_USERNAME`/`LUOGU_PASSWORD`/`QOJ_USERNAME`/`QOJ_PASSWORD`；这两个平台只能通过浏览器同步插件上传，`preflight.sh` 会拦截残留凭据。

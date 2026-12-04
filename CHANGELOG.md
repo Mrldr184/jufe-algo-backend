@@ -5,6 +5,17 @@
 - **次版本**（如 `v1.1.2 → v1.2.0`）：加一组完整新功能。
 - **主版本**（如 `v1.x.x → v2.0.0`）：大改架构或表结构，不向后兼容。
 
+## 未发布（阶段 2：洛谷服务端抓取下线与解析保留）
+
+按 v5 §6.7（D9）把洛谷/QOJ 的服务端提交抓取彻底下线，只保留浏览器插件同步与用户名解析。
+
+- `spider.IsServerSyncEnabled` 新增 `DisabledServerSyncPlatforms`（洛谷 + QOJ），两个平台**硬返回 false，不依赖 oj.env**；cron / 手动刷新 / 重试 / RebuildAll 继续复用同一过滤入口，全部跳过。
+- 删除 `luogu.go` 的账号密码登录、图形验证码与第三方 OCR（api.alistgo.com）链路及对应单测；只保留判题状态 / 34 种语言映射等纯函数供插件同步复用；`FetchSubmitLog` 改为明确 fail-closed（服务端抓取已下线）。
+- 洛谷用户名→UID 解析（GET /v1/core/spider/luogu/resolve-user 与绑定时自动归一）保留 1 分钟缓存 / 500 条上限 / 1 r/s 每用户限流，新增显式开关 `LUOGU_RESOLVE_USER_ENABLED`（默认开；设 0/false/no/off 则返回 LUOGU_RESOLVER_DISABLED）。
+- 绑定/刷新/重试提示文案统一为「服务端抓取已下线，浏览器同步插件已上线，请安装插件同步」；换绑仍明确提示旧数据已清理。
+- `conf/oj.env` 禁止出现 `LUOGU_USERNAME/LUOGU_PASSWORD/QOJ_USERNAME/QOJ_PASSWORD`：preflight.sh 新增发布前拦截，oj.env.example / DEPLOYMENT.md / QUICKSTART.md / AGENTS.md 同步更新。
+- 单测：禁用平台清单与 IsServerSyncEnabled（即使配置凭据也 false）、洛谷 Provider fail-closed、状态/语言映射、解析开关关闭返回明确错误。
+
 ## 未发布（阶段 2：插件同步 3 接口与 Redis 状态机）
 
 新增 PR2-3 洛谷/QOJ 浏览器插件同步后端（`app/core_data/internal/service/client_sync.go`），从 goalgo 移植 Redis Lua 状态机，落库裁剪为 JUXFE 两张真实数据表。
