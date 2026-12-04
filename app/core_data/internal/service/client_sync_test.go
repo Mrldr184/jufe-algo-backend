@@ -365,3 +365,31 @@ func TestSyncBadRequestReasonPerPlatform(t *testing.T) {
 		t.Fatalf("HTTP code = %d", code)
 	}
 }
+
+func TestValidateStartRequest(t *testing.T) {
+	identity := &contracts.PluginTokenInfo{UserID: 3, ClientKind: "userscript"}
+	valid := &ClientSyncStartRequest{
+		ClientKind: "userscript", ClientVersion: "1.0.0",
+		RequestID: strings.Repeat("r", 43), Platform: "LuoGu", OJUID: "1904399",
+	}
+	if err := validateStartRequest(valid, identity); err != nil {
+		t.Fatalf("合法 start 请求被拒绝: %v", err)
+	}
+	cases := []struct {
+		name   string
+		reason string
+		mutate func(*ClientSyncStartRequest)
+	}{
+		{"客户端类型错误", "INVALID_CLIENT_KIND", func(r *ClientSyncStartRequest) { r.ClientKind = "chrome" }},
+		{"客户端版本为空", "INVALID_CLIENT_VERSION", func(r *ClientSyncStartRequest) { r.ClientVersion = " " }},
+		{"requestId 非 43 字符", "INVALID_REQUEST", func(r *ClientSyncStartRequest) { r.RequestID = "short" }},
+	}
+	for _, tc := range cases {
+		req := *valid
+		tc.mutate(&req)
+		wantSyncError(t, validateStartRequest(&req, identity), 400, tc.reason)
+	}
+	if err := validateStartRequest(nil, identity); kerrors.Reason(err) != "INVALID_REQUEST" {
+		t.Fatalf("nil 请求应拒绝: %v", err)
+	}
+}

@@ -339,6 +339,9 @@ func (s *ClientSyncService) Start(ctx context.Context, pluginToken string, req *
 	if err != nil {
 		return nil, mapPluginTokenError(err)
 	}
+	if err := validateStartRequest(req, identity); err != nil {
+		return nil, err
+	}
 	platformName, ojUID, err := s.resolveSyncBinding(ctx, identity, req)
 	if err != nil {
 		return nil, err
@@ -1265,4 +1268,24 @@ func qojSubmittedAt(record ClientSyncRecord) (time.Time, error) {
 		return time.Time{}, fmt.Errorf("missing qoj submit time")
 	}
 	return time.Unix(record.SubmitTime, 0), nil
+}
+
+// validateStartRequest 校验 start 入参：客户端类型/版本必须与设备授权一致，
+// request_id 必须是 43 字符 base64url（脚本持久化的稳定随机 id，用于幂等重放）。
+func validateStartRequest(req *ClientSyncStartRequest, identity *contracts.PluginTokenInfo) error {
+	if req == nil || identity == nil {
+		return syncError(http.StatusBadRequest, "INVALID_REQUEST", "请求参数错误")
+	}
+	clientKind := strings.TrimSpace(req.ClientKind)
+	if clientKind != "userscript" || clientKind != strings.TrimSpace(identity.ClientKind) {
+		return syncError(http.StatusBadRequest, "INVALID_CLIENT_KIND", "客户端类型无效")
+	}
+	version := strings.TrimSpace(req.ClientVersion)
+	if version == "" || len(version) > 32 {
+		return syncError(http.StatusBadRequest, "INVALID_CLIENT_VERSION", "客户端版本无效")
+	}
+	if !clientSyncRequestIDPattern.MatchString(strings.TrimSpace(req.RequestID)) {
+		return syncError(http.StatusBadRequest, "INVALID_REQUEST", "requestId 无效")
+	}
+	return nil
 }
