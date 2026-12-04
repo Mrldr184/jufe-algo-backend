@@ -94,6 +94,12 @@ func (d *ProfileDal) ChangePassword(ctx context.Context, userId int64, newPasswo
 	})
 }
 
+// ResetPassword 管理员重置密码：与改密同口径（password + token_version 同事务自增，
+// 事务提交后写 Redis 吊销标记，强制目标用户全部旧会话重新登录）。不校验旧密码，校验在服务层。
+func (d *ProfileDal) ResetPassword(ctx context.Context, userId int64, newPassword string) error {
+	return d.ChangePassword(ctx, userId, newPassword)
+}
+
 // RevokeUserSessions 在 DB 事务提交后写 Redis 吊销标记 auth:tv:<uid>（TTL 31 天）。
 // 失败语义（1B-C2 Lead 裁决）：DB 是事实源，吊销标记写失败时**不回滚业务、不向用户返回错误**，
 // 只记录 ERROR 并在 100ms 后重试一次；仍失败按「吊销标记降级」处理并告警。
@@ -144,34 +150,6 @@ func (d *ProfileDal) DeleteUser(ctx context.Context, userId int64) error {
 				return err
 			}
 
-			if user.GroupId != 0 {
-				var group model.Group
-				err := tx.Where("id = ? AND owner_id = ?", user.GroupId, userId).First(&group).Error
-				if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-					return err
-				}
-				if err == nil {
-					var replacement model.User
-					replacementErr := tx.Select("id").
-						Where("group_id = ? AND id <> ?", user.GroupId, userId).
-						Order("id").
-						First(&replacement).Error
-					newOwnerId := int64(0)
-					if replacementErr != nil && !errors.Is(replacementErr, gorm.ErrRecordNotFound) {
-						return replacementErr
-					}
-					if replacementErr == nil {
-						newOwnerId = int64(replacement.ID)
-					}
-					if err := tx.Model(&model.Group{}).Where("id = ?", user.GroupId).Update("owner_id", newOwnerId).Error; err != nil {
-						return err
-					}
-				}
-			}
-
-			if err := tx.Where("inviter_id = ? OR invitee_id = ?", userId, userId).Delete(&model.GroupInvite{}).Error; err != nil {
-				return err
-			}
 			result := tx.Delete(&model.User{}, userId)
 			if result.Error != nil {
 				return result.Error
@@ -199,7 +177,7 @@ func (d *ProfileDal) GetList(ctx context.Context, pageSize, pageNum int64) ([]mo
 	}
 	var list []model.User
 	if err := d.db.WithContext(ctx).
-		Select("id", "username", "name", "group_id", "avatar", "role_id").
+		Select("id", "username", "name", "avatar", "role_id", "student_id_7", "student_id_10", "class_id", "elective_class_id", "status", "is_test").
 		Order("id").
 		Limit(int(pageSize)).
 		Offset(int((pageNum - 1) * pageSize)).
@@ -211,17 +189,6 @@ func (d *ProfileDal) GetList(ctx context.Context, pageSize, pageNum int64) ([]mo
 		return nil, 0, fmt.Errorf("查询用户总数失败: %w", err)
 	}
 	return list, total, nil
-}
-
-func (d *ProfileDal) MoveGroup(ctx context.Context, userId uint64, groupId int64) error {
-	result := d.db.WithContext(ctx).Model(&model.User{}).Where("id = ?", userId).Update("group_id", groupId)
-	if result.Error != nil {
-		return fmt.Errorf("移动用户组失败: %w", result.Error)
-	}
-	if result.RowsAffected == 0 {
-		return fmt.Errorf("用户不存在")
-	}
-	return nil
 }
 
 // SetEmailEnabled 设置用户邮件发送开关
@@ -242,29 +209,19 @@ func (d *ProfileDal) GetEmailEnabled(ctx context.Context, userId int64) (bool, e
 	return user.EmailEnabled, nil
 }
 
-// GetUserIdsByGroup 根据组ID获取用户ID列表
-func (d *ProfileDal) GetUserIdsByGroup(ctx context.Context, groupId int64) ([]int64, error) {
-	var ids []int64
-	err := d.db.Model(&model.User{}).
-		Where("group_id = ?", groupId).
-		Pluck("id", &ids).Error
-	return ids, err
-}
-
-// UserProfile 用户简要信息（供批量查询用）
+// UserProfile 用户简要信息（供批量查询用）；旧 GroupId 随 groups 下线删除。
 type UserProfile struct {
 	ID       uint
 	Username string
 	Name     string
 	Avatar   string
-	GroupId  int64
 }
 
 // GetByIds 批量获取用户简要信息
 func (d *ProfileDal) GetByIds(ctx context.Context, userIds []int64) ([]UserProfile, error) {
 	var profiles []UserProfile
 	err := d.db.Model(&model.User{}).
-		Select("id, username, name, avatar, group_id").
+		Select("id, username, name, avatar").
 		Where("id IN ?", userIds).
 		Find(&profiles).Error
 	return profiles, err

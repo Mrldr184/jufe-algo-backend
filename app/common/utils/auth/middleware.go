@@ -27,6 +27,8 @@ const (
 	OperationLogout = "/api.user.v1.Auth/Logout"
 	// OperationMe 当前登录用户信息（必须登录）。
 	OperationMe = "/api.user.v1.Auth/Me"
+	// OperationClaimRegister 学生认领注册（公开接口，进登录白名单；手写路由）。
+	OperationClaimRegister = "/api.user.v1.Auth/ClaimRegister"
 
 	// OperationPluginToken 插件 device_token 换取（无 Cookie；登录白名单 + CSRF 精确豁免）。
 	OperationPluginToken = "/api.user.v1.LuoguPlugin/Token"

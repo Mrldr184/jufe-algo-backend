@@ -83,6 +83,13 @@ func newApp(bc *conf.Bootstrap, logger log.Logger) (*kratos.App, func(), error) 
 		return nil, func() {}, fmt.Errorf("数据库迁移失败: %w", err)
 	}
 
+	// 2.1 初始管理员引导（spec §6.3 / R24）：BOOTSTRAP_ADMIN_USERNAME/PASSWORD 幂等创建 role2；
+	//     未配置时安静跳过，日志不打印密码。
+	if err := user.EnsureBootstrapAdmin(context.Background(), db, os.Getenv("BOOTSTRAP_ADMIN_USERNAME"), os.Getenv("BOOTSTRAP_ADMIN_PASSWORD"), logger); err != nil {
+		cleanup()
+		return nil, func() {}, fmt.Errorf("初始管理员创建失败: %w", err)
+	}
+
 	rdb := redisdata.InitRedis(bc.Data)
 	cleanups = append(cleanups, func() { _ = rdb.Close() })
 
@@ -250,14 +257,15 @@ func csrfBypassPatterns() []string {
 	}
 }
 
-// authWhiteListOperations 返回全站鉴权白名单 operation 集合（恰好 8 项）：
-// 登录 / 注册 / 登出 3 个公开接口 + 插件 Token + claim-code 兜底 + B3 三个同步接口（ClientSyncStart/Status/Page）。
-// 占位项先入白名单而不挂路由是安全的：没有路由就匹配不到 operation，不会放行任何真实请求；
-// B3 接线时必须复用 auth 包的同一组常量，避免拼错导致 401。
+// authWhiteListOperations 返回全站鉴权白名单 operation 集合（恰好 9 项）：
+// 登录 / 注册(教师) / 学生认领注册 / 登出 4 个公开接口 + 插件 Token + claim-code 兜底 + B3 三个同步接口
+// （ClientSyncStart/Status/Page）。占位项先入白名单而不挂路由是安全的：没有路由就匹配不到 operation，
+// 不会放行任何真实请求；接线时必须复用 auth 包的同一组常量，避免拼错导致 401。
 func authWhiteListOperations() map[string]struct{} {
 	return map[string]struct{}{
 		authutil.OperationLogin:            {},
 		authutil.OperationRegister:         {},
+		authutil.OperationClaimRegister:    {},
 		authutil.OperationLogout:           {},
 		authutil.OperationPluginToken:      {},
 		authutil.OperationPluginClaimCode:  {},
@@ -268,7 +276,7 @@ func authWhiteListOperations() map[string]struct{} {
 }
 
 // authWhiteListMatcher 返回全站鉴权白名单匹配器。
-// 白名单只放行 8 个 operation（3 公开登录 + 插件 Token + claim-code + 3 个同步接口）；
+// 白名单只放行 9 个 operation（4 个公开登录/注册 + 插件 Token + claim-code + 3 个同步接口）；
 // 其余 /v1/user/*、/v1/core/*、/v1/agent/* 路由全部要求有效会话。
 // 注意：匹配依据是 http.SetOperation 写入的 operation 名，不是 URL 路径。
 func authWhiteListMatcher() selector.MatchFunc {
