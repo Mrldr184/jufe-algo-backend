@@ -12,17 +12,27 @@ import (
 	"time"
 
 	"cwxu-algo/app/core_data/internal/spider"
+
+	"golang.org/x/time/rate"
 )
 
 func overrideLeetCodeTestEndpoints(t *testing.T, baseURL string) {
 	t.Helper()
 	oldGraphQL, oldNoj, oldCal, oldDelay := lcGraphQL, lcGraphQLNoj, lcCalAPIFormat, lcRequestDelay
+	oldLimiter := lcGlobalLimiterForRequest
+	oldSleep, oldJitter := lcRetrySleep, lcRetryJitter
 	lcGraphQL = baseURL + "/graphql/"
 	lcGraphQLNoj = baseURL + "/graphql/noj-go/"
 	lcCalAPIFormat = baseURL + "/api/user_submission_calendar/%s/"
 	lcRequestDelay = 0
+	// 单测用 httptest：跳过全局限速与真实退避睡眠，避免测试被限速拖慢。
+	lcGlobalLimiterForRequest = func() *rate.Limiter { return rate.NewLimiter(rate.Inf, 1) }
+	lcRetrySleep = func(time.Duration) {}
+	lcRetryJitter = func() time.Duration { return 0 }
 	t.Cleanup(func() {
 		lcGraphQL, lcGraphQLNoj, lcCalAPIFormat, lcRequestDelay = oldGraphQL, oldNoj, oldCal, oldDelay
+		lcGlobalLimiterForRequest = oldLimiter
+		lcRetrySleep, lcRetryJitter = oldSleep, oldJitter
 	})
 }
 
