@@ -3032,6 +3032,444 @@ paths:
         '404':
           description: 团队或成员不存在
 
+  /v1/core/task/list:
+    get:
+      tags:
+      - Task
+      summary: 任务列表（scope=mine 我收到的 / scope=created 我布置的；归档任务不进列表与红点）
+      operationId: Task_List
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: scope
+        in: query
+        schema:
+          type: string
+          enum: [mine, created]
+          default: mine
+      - name: status
+        in: query
+        description: 仅 scope=created 有效；默认 active
+        schema:
+          type: string
+          enum: [active, archived, all]
+      - name: page
+        in: query
+        schema:
+          type: integer
+          format: int64
+      - name: pageSize
+        in: query
+        schema:
+          type: integer
+          format: int64
+          description: 上限 50
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: integer
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      page:
+                        type: integer
+                        format: int64
+                      pageSize:
+                        type: integer
+                        format: int64
+                      total:
+                        type: integer
+                        format: int64
+                      dataSyncedAt:
+                        type: integer
+                        format: int64
+                        description: 数据同步至（最近一次成功同步时间，unix 秒；0=暂无）
+                      list:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/TaskListItemInfo'
+  /v1/core/task/detail:
+    get:
+      tags:
+      - Task
+      summary: 任务详情（items/targets/我的进度；目标成员按当前班级/团队实时解析）
+      operationId: Task_Detail
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: id
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: OK
+        '403':
+          description: 非创建者/管理角色/任务目标成员
+        '404':
+          description: 任务不存在
+  /v1/core/task/create:
+    post:
+      tags:
+      - Task
+      summary: 建任务（多 targets + 三类 item；指定题只允许有完整流水的 5 个平台）
+      operationId: Task_Create
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, startAt, dueAt, targets, items]
+              properties:
+                title:
+                  type: string
+                  description: 1-200 字
+                description:
+                  type: string
+                  description: ≤5000 字
+                startAt:
+                  type: integer
+                  format: int64
+                  description: unix 秒
+                dueAt:
+                  type: integer
+                  format: int64
+                  description: unix 秒；必须晚于 startAt，跨度 ≤366 天
+                targets:
+                  type: array
+                  items:
+                    type: object
+                    required: [targetType, targetId]
+                    properties:
+                      targetType:
+                        type: string
+                        enum: [class, team, user]
+                      targetId:
+                        type: integer
+                        format: int64
+                items:
+                  type: array
+                  items:
+                    type: object
+                    required: [itemType]
+                    properties:
+                      itemType:
+                        type: string
+                        enum: [problem, count, manual]
+                      platform:
+                        type: string
+                        description: problem 必填；仅 CodeForces/AtCoder/NowCoder/LuoGu/QOJ（LeetCode 拒绝）
+                      problemKey:
+                        type: string
+                        description: problem 必填
+                      problemName:
+                        type: string
+                      problemUrl:
+                        type: string
+                      targetCount:
+                        type: integer
+                        format: int32
+                        description: count 必填且 >0
+                      manualTitle:
+                        type: string
+                        description: manual 必填；仅教师/助教/管理员可建
+                      manualDesc:
+                        type: string
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: 参数错误（含力扣指定题拒绝）
+        '403':
+          description: 越权（学生建班级任务 / 助教建团队任务等）
+  /v1/core/task/update:
+    post:
+      tags:
+      - Task
+      summary: 修改任务 = 旧任务归档（写快照）+ 新建任务
+      operationId: Task_Update
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [taskId, title, startAt, dueAt, targets, items]
+              properties:
+                taskId:
+                  type: integer
+                  format: int64
+                title:
+                  type: string
+                description:
+                  type: string
+                startAt:
+                  type: integer
+                  format: int64
+                dueAt:
+                  type: integer
+                  format: int64
+                targets:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      targetType:
+                        type: string
+                        enum: [class, team, user]
+                      targetId:
+                        type: integer
+                        format: int64
+                items:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      itemType:
+                        type: string
+                        enum: [problem, count, manual]
+                      platform:
+                        type: string
+                      problemKey:
+                        type: string
+                      problemName:
+                        type: string
+                      problemUrl:
+                        type: string
+                      targetCount:
+                        type: integer
+                        format: int32
+                      manualTitle:
+                        type: string
+                      manualDesc:
+                        type: string
+      responses:
+        '200':
+          description: OK（data.taskId=新任务，data.archivedTaskId=已归档旧任务）
+        '403':
+          description: 非创建者/管理员
+        '409':
+          description: 任务已归档
+  /v1/core/task/archive:
+    post:
+      tags:
+      - Task
+      summary: 归档任务（写 task_snapshots 快照；幂等；只能归档不物理删除）
+      operationId: Task_Archive
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [taskId]
+              properties:
+                taskId:
+                  type: integer
+                  format: int64
+      responses:
+        '200':
+          description: OK（data.alreadyArchived 表示重复归档）
+        '403':
+          description: 非创建者/管理员
+  /v1/core/task/manual-check:
+    post:
+      tags:
+      - Task
+      summary: 人工确认/覆盖（done=false 撤销后回自动判定；助教仅自己选班班）
+      operationId: Task_ManualCheck
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [taskId, itemId, userId, done]
+              properties:
+                taskId:
+                  type: integer
+                  format: int64
+                itemId:
+                  type: integer
+                  format: int64
+                userId:
+                  type: integer
+                  format: int64
+                done:
+                  type: boolean
+                note:
+                  type: string
+                  description: 备注 ≤200 字
+      responses:
+        '200':
+          description: OK（data.done/source=操作后的实际状态）
+        '400':
+          description: 任务项不存在或用户不是任务对象成员
+        '403':
+          description: 非管理角色 / 助教越出本人选班班
+        '409':
+          description: 任务已归档
+  /v1/core/task/stats:
+    get:
+      tags:
+      - Task
+      summary: 任务统计（完成率/未完成名单及缺项/每项完成人数/按对象对比）
+      operationId: Task_Stats
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: taskId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: targetType
+        in: query
+        schema:
+          type: string
+          enum: [class, team, user]
+      - name: targetId
+        in: query
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: integer
+                  message:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/TaskStatsData'
+        '403':
+          description: 非教师/助教/管理员（助教可看全站统计）
+  /v1/core/task/export:
+    get:
+      tags:
+      - Task
+      summary: 任务 CSV 导出（UTF-8 BOM 流式；行数 = 对象成员数，与 stats 同口径）
+      operationId: Task_Export
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: taskId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      - name: targetType
+        in: query
+        schema:
+          type: string
+          enum: [class, team, user]
+      - name: targetId
+        in: query
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: CSV 文件流（text/csv; charset=utf-8，带 UTF-8 BOM）
+          content:
+            text/csv:
+              schema:
+                type: string
+        '403':
+          description: 非教师/助教/管理员
+  /v1/core/task/badge:
+    get:
+      tags:
+      - Task
+      summary: 任务红点（别人布置给我且未完成的任务数；自建/归档不计）
+      operationId: Task_Badge
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK（data.count）
+  /v1/core/task/archive/detail:
+    get:
+      tags:
+      - Task
+      summary: 归档任务快照（转班/离校后旧完成记录仍可查；普通成员只看本人记录）
+      operationId: Task_ArchiveDetail
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: id
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: OK（data.task + data.snapshot）
+        '400':
+          description: 任务尚未归档
+        '403':
+          description: 无权限（既非管理角色/创建者，也不是快照成员）
+  /v1/core/admin/task/list:
+    get:
+      tags:
+      - AdminTask
+      summary: 后台全站任务列表（仅管理员；status=active/archived/all）
+      operationId: AdminTask_List
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: status
+        in: query
+        schema:
+          type: string
+          enum: [active, archived, all]
+          default: all
+      - name: keyword
+        in: query
+        schema:
+          type: string
+      - name: page
+        in: query
+        schema:
+          type: integer
+          format: int64
+      - name: pageSize
+        in: query
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: OK
+        '403':
+          description: 非管理员
 components:
   securitySchemes:
     cookieAuth:
@@ -4229,6 +4667,238 @@ components:
         submitTimeText:
           type: string
           description: QOJ 页面时间文本（YYYY-MM-DD HH:MM:SS，洛谷可空）
+    TaskTargetInfo:
+      type: object
+      properties:
+        targetType:
+          type: string
+          enum: [class, team, user]
+        targetId:
+          type: integer
+          format: int64
+        targetName:
+          type: string
+        members:
+          type: integer
+          format: int32
+    TaskItemProgressInfo:
+      type: object
+      properties:
+        itemId:
+          type: integer
+          format: int64
+        done:
+          type: boolean
+        source:
+          type: string
+          enum: [auto, manual, none]
+    TaskProgressInfo:
+      type: object
+      properties:
+        totalItems:
+          type: integer
+          format: int32
+        doneItems:
+          type: integer
+          format: int32
+        done:
+          type: boolean
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TaskItemProgressInfo'
+    TaskItemInfo:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        itemType:
+          type: string
+          enum: [problem, count, manual]
+        sort:
+          type: integer
+          format: int32
+        platform:
+          type: string
+        problemKey:
+          type: string
+        problemName:
+          type: string
+        problemUrl:
+          type: string
+        targetCount:
+          type: integer
+          format: int32
+        manualTitle:
+          type: string
+        manualDesc:
+          type: string
+        title:
+          type: string
+          description: 展示标题（平台+题号+题名 / 刷题量 ≥N 题 / 手动标题）
+    TaskListItemInfo:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        title:
+          type: string
+        description:
+          type: string
+        creatorId:
+          type: integer
+          format: int64
+        creatorName:
+          type: string
+        creatorRole:
+          type: integer
+          format: int32
+        startAt:
+          type: integer
+          format: int64
+        dueAt:
+          type: integer
+          format: int64
+        status:
+          type: string
+          enum: [active, archived]
+        archivedBy:
+          type: integer
+          format: int64
+        archivedAt:
+          type: integer
+          format: int64
+        createdAt:
+          type: integer
+          format: int64
+        updatedAt:
+          type: integer
+          format: int64
+        expired:
+          type: boolean
+        itemCount:
+          type: integer
+          format: int32
+        targetCount:
+          type: integer
+          format: int32
+        targets:
+          type: array
+          items:
+            $ref: '#/components/schemas/TaskTargetInfo'
+        myProgress:
+          $ref: '#/components/schemas/TaskProgressInfo'
+    TaskStatsItemInfo:
+      type: object
+      properties:
+        itemId:
+          type: integer
+          format: int64
+        itemType:
+          type: string
+        title:
+          type: string
+        doneCount:
+          type: integer
+          format: int32
+    TaskMissingItemInfo:
+      type: object
+      properties:
+        itemId:
+          type: integer
+          format: int64
+        itemType:
+          type: string
+        title:
+          type: string
+    TaskUnfinishedMemberInfo:
+      type: object
+      properties:
+        userId:
+          type: integer
+          format: int64
+        username:
+          type: string
+        name:
+          type: string
+        avatar:
+          type: string
+        studentId7:
+          type: string
+        doneItems:
+          type: integer
+          format: int32
+        totalItems:
+          type: integer
+          format: int32
+        missingItems:
+          type: array
+          items:
+            $ref: '#/components/schemas/TaskMissingItemInfo'
+    TaskTargetStatInfo:
+      type: object
+      properties:
+        targetType:
+          type: string
+        targetId:
+          type: integer
+          format: int64
+        targetName:
+          type: string
+        members:
+          type: integer
+          format: int32
+        completed:
+          type: integer
+          format: int32
+        completionRate:
+          type: number
+          format: double
+          description: 百分比，保留两位小数
+    TaskStatsData:
+      type: object
+      properties:
+        taskId:
+          type: integer
+          format: int64
+        title:
+          type: string
+        status:
+          type: string
+        startAt:
+          type: integer
+          format: int64
+        dueAt:
+          type: integer
+          format: int64
+        expired:
+          type: boolean
+        totalMembers:
+          type: integer
+          format: int32
+        completedMembers:
+          type: integer
+          format: int32
+        completionRate:
+          type: number
+          format: double
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TaskStatsItemInfo'
+        unfinished:
+          type: array
+          items:
+            $ref: '#/components/schemas/TaskUnfinishedMemberInfo'
+        byTarget:
+          type: array
+          items:
+            $ref: '#/components/schemas/TaskTargetStatInfo'
+        dataSyncedAt:
+          type: integer
+          format: int64
 tags:
 - name: Auth
   description: Auth 认证服务
@@ -4254,3 +4924,7 @@ tags:
   description: 系统配置与操作日志
 - name: Plugin
   description: 阶段 2 洛谷/QOJ 浏览器插件授权（授权码 / device_token / 设备列表 / 后台审计）
+- name: Task
+  description: 二期任务系统：三类任务项（指定题/刷题量/手动）、多对象、自动判定+人工覆盖、统计导出、归档快照与红点
+- name: AdminTask
+  description: 后台任务治理（管理员）：全站任务列表含归档

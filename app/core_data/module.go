@@ -41,6 +41,7 @@ type Module struct {
 	contestLogService *coresvc.ContestLogService
 	bulletinService   *coresvc.BulletinService
 	clientSyncService *coresvc.ClientSyncService
+	taskService       *coresvc.TaskService
 
 	mu      sync.Mutex
 	started bool
@@ -79,6 +80,8 @@ func NewModule(db *gorm.DB, rdb *redis.Client, redisOpt asynq.RedisClientOpt) (*
 	// 阶段 2 插件同步：validator=userBridgeHolder（B2 的 ValidatePluginToken），importer=spiderUseCase。
 	clientSyncService := coresvc.NewClientSyncService(db, rdb, holder, spiderUseCase)
 	spiderService.BindClientSyncPurger(clientSyncService)
+	// 二期 B3 任务系统：组织成员解析通过延迟绑定的 contracts.UserBridge（user 模块尚未构造）。
+	taskService := coresvc.NewTaskService(dataSet, holder)
 	consumer := service.NewConsumer(redisOpt, spiderUseCase, db)
 	summaryTask := task.NewSummaryTask(asynqClient)
 	cronTask := task.NewCronTask(spiderTask, dataSet, summaryTask)
@@ -103,6 +106,7 @@ func NewModule(db *gorm.DB, rdb *redis.Client, redisOpt asynq.RedisClientOpt) (*
 		contestLogService: contestLogService,
 		bulletinService:   bulletinService,
 		clientSyncService: clientSyncService,
+		taskService:       taskService,
 	}, nil
 }
 
@@ -141,6 +145,7 @@ func (m *Module) RegisterHTTP(s *khttp.Server) {
 		ContestLog: m.contestLogService,
 		Bulletin:   m.bulletinService,
 		ClientSync: m.clientSyncService,
+		Task:       m.taskService,
 	})
 	coreserver.RegisterHTTP(s)
 }

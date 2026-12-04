@@ -181,3 +181,59 @@ func (h *userBridgeHolder) ValidatePluginToken(ctx context.Context, token, scope
 	}
 	return bridge.ValidatePluginToken(ctx, token, scope)
 }
+
+// ---------------------------------------------------------------- 组织只读契约（任务系统 B3）
+
+// GetUserOrg 透传用户组织快照（user 模块实现）。
+func (h *userBridgeHolder) GetUserOrg(ctx context.Context, userID int64) (*contracts.OrgUser, error) {
+	bridge, err := h.get()
+	if err != nil {
+		return nil, err
+	}
+	return bridge.GetUserOrg(ctx, userID)
+}
+
+// GetUserOrgs 透传批量用户组织快照（user 模块实现）。
+func (h *userBridgeHolder) GetUserOrgs(ctx context.Context, userIDs []int64) (map[int64]contracts.OrgUser, error) {
+	bridge, err := h.get()
+	if err != nil {
+		return nil, err
+	}
+	return bridge.GetUserOrgs(ctx, userIDs)
+}
+
+// ListClassMembers 透传班级当前成员（user 模块实现）。
+func (h *userBridgeHolder) ListClassMembers(ctx context.Context, classID int64) ([]contracts.OrgUser, error) {
+	bridge, err := h.get()
+	if err != nil {
+		return nil, err
+	}
+	return bridge.ListClassMembers(ctx, classID)
+}
+
+// ListTeamMembers 透传团队当前成员（user 模块实现）。
+func (h *userBridgeHolder) ListTeamMembers(ctx context.Context, teamID int64) ([]contracts.OrgUser, error) {
+	bridge, err := h.get()
+	if err != nil {
+		return nil, err
+	}
+	return bridge.ListTeamMembers(ctx, teamID)
+}
+
+// GetClassBrief 透传班级摘要（user 模块实现）。
+func (h *userBridgeHolder) GetClassBrief(ctx context.Context, classID int64) (*contracts.ClassBrief, error) {
+	bridge, err := h.get()
+	if err != nil {
+		return nil, err
+	}
+	return bridge.GetClassBrief(ctx, classID)
+}
+
+// GetTeamBrief 透传团队摘要（user 模块实现）。
+func (h *userBridgeHolder) GetTeamBrief(ctx context.Context, teamID int64) (*contracts.TeamBrief, error) {
+	bridge, err := h.get()
+	if err != nil {
+		return nil, err
+	}
+	return bridge.GetTeamBrief(ctx, teamID)
+}

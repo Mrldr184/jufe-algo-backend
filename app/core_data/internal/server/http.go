@@ -9,8 +9,10 @@ import (
 	"cwxu-algo/api/core/v1/submit_log"
 	authutil "cwxu-algo/app/common/utils/auth"
 	"cwxu-algo/app/core_data/internal/service"
+	"encoding/csv"
 	"encoding/json"
 	stderrors "errors"
+	"fmt"
 	"io"
 	nethttp "net/http"
 	"strconv"
@@ -40,6 +42,18 @@ const (
 	operationSpiderLuoguResolveUser    = "/v1/core/spider/luogu/resolve-user"
 	operationOperationLogs             = "/v1/core/operation-logs"
 	operationSnapshot                  = "/v1/core/snapshot"
+	// 二期 B3 任务系统（手写路由，全部要求登录态；不新增登录白名单）。
+	operationTaskList          = "/v1/core/task/list"
+	operationTaskDetail        = "/v1/core/task/detail"
+	operationTaskCreate        = "/v1/core/task/create"
+	operationTaskUpdate        = "/v1/core/task/update"
+	operationTaskArchive       = "/v1/core/task/archive"
+	operationTaskManualCheck   = "/v1/core/task/manual-check"
+	operationTaskStats         = "/v1/core/task/stats"
+	operationTaskExport        = "/v1/core/task/export"
+	operationTaskBadge         = "/v1/core/task/badge"
+	operationTaskArchiveDetail = "/v1/core/task/archive/detail"
+	operationAdminTaskList     = "/v1/core/admin/task/list"
 )
 
 // CoreServices 汇总 core_data 模块对外暴露的 HTTP 服务实现。
@@ -51,6 +65,7 @@ type CoreServices struct {
 	ContestLog *service.ContestLogService
 	Bulletin   *service.BulletinService
 	ClientSync *service.ClientSyncService
+	Task       *service.TaskService
 }
 
 // boundCoreServices 保存模块装配好的 HTTP 服务集合，供单体启动时调用 RegisterHTTP 使用。
@@ -85,6 +100,7 @@ func registerCoreHTTPRoutes(s *khttp.Server, services CoreServices) {
 	registerStatisticExtraHTTPServer(s, services.Statistic)
 	registerSpiderExtraHTTPServer(s, services.Spider)
 	registerClientSyncHTTPServer(s, services.ClientSync)
+	registerTaskHTTPServer(s, services.Task)
 }
 
 // registerStatisticExtraHTTPServer 注册统计/成就/操作日志/快照等手动路由。
@@ -462,6 +478,241 @@ func registerClientSyncHTTPServer(s *khttp.Server, clientSync *service.ClientSyn
 				return nil, kerrors.BadRequest("参数错误", "请求参数错误")
 			}
 			return clientSync.Page(ctx, session, &in)
+		})
+		out, err := h(c, nil)
+		writeHTTPJSON(c.Response(), out, err)
+		return nil
+	})
+}
+
+// registerTaskHTTPServer 注册二期 B3 任务系统的 11 个手写路由（全部登录态，不进白名单）：
+//
+//	GET  /v1/core/task/list            我收到的 / 我布置的
+//	GET  /v1/core/task/detail          任务详情（items/targets/我的进度）
+//	POST /v1/core/task/create          建任务（多 targets + 三类 item）
+//	POST /v1/core/task/update          修改 = 旧任务归档 + 新建任务
+//	POST /v1/core/task/archive         归档（写快照）
+//	POST /v1/core/task/manual-check    人工确认/覆盖（撤销后回自动判定）
+//	GET  /v1/core/task/stats           完成率/未完成名单/分项/分对象
+//	GET  /v1/core/task/export          CSV 流（UTF-8 BOM）
+//	GET  /v1/core/task/badge           未完成红点（排除自建/归档）
+//	GET  /v1/core/task/archive/detail  归档快照（转班/离校后旧记录可查）
+//	GET  /v1/core/admin/task/list      后台全站任务（管理员）
+//
+// 参数解析全部放在 ctx.Middleware(...) 回调内部：未登录时 Cookie 会话中间件先返回 401。
+func registerTaskHTTPServer(s *khttp.Server, taskService *service.TaskService) {
+	if taskService == nil {
+		return
+	}
+	r := s.Route("/")
+
+	r.GET("/v1/core/task/list", func(c khttp.Context) error {
+		khttp.SetOperation(c, operationTaskList)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
+			page, err := parseQueryInt64(c, "page", 1)
+			if err != nil {
+				return nil, err
+			}
+			pageSize, err := parseQueryInt64(c, "pageSize", 10)
+			if err != nil {
+				return nil, err
+			}
+			return taskService.List(ctx, &service.TaskListRequest{
+				Scope:    c.Query().Get("scope"),
+				Status:   c.Query().Get("status"),
+				Page:     page,
+				PageSize: pageSize,
+			})
+		})
+		out, err := h(c, nil)
+		writeHTTPJSON(c.Response(), out, err)
+		return nil
+	})
+
+	r.GET("/v1/core/task/detail", func(c khttp.Context) error {
+		khttp.SetOperation(c, operationTaskDetail)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
+			taskID, err := parseQueryInt64(c, "id", 0)
+			if err != nil {
+				return nil, err
+			}
+			return taskService.Detail(ctx, &service.TaskDetailRequest{ID: taskID})
+		})
+		out, err := h(c, nil)
+		writeHTTPJSON(c.Response(), out, err)
+		return nil
+	})
+
+	r.POST("/v1/core/task/create", func(c khttp.Context) error {
+		khttp.SetOperation(c, operationTaskCreate)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
+			var in service.TaskCreateRequest
+			if err := json.NewDecoder(c.Request().Body).Decode(&in); err != nil {
+				return nil, kerrors.BadRequest("参数错误", "请求参数错误")
+			}
+			return taskService.Create(ctx, &in)
+		})
+		out, err := h(c, nil)
+		writeHTTPJSON(c.Response(), out, err)
+		return nil
+	})
+
+	r.POST("/v1/core/task/update", func(c khttp.Context) error {
+		khttp.SetOperation(c, operationTaskUpdate)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
+			var in service.TaskUpdateRequest
+			if err := json.NewDecoder(c.Request().Body).Decode(&in); err != nil {
+				return nil, kerrors.BadRequest("参数错误", "请求参数错误")
+			}
+			return taskService.Update(ctx, &in)
+		})
+		out, err := h(c, nil)
+		writeHTTPJSON(c.Response(), out, err)
+		return nil
+	})
+
+	r.POST("/v1/core/task/archive", func(c khttp.Context) error {
+		khttp.SetOperation(c, operationTaskArchive)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
+			var in service.TaskArchiveRequest
+			if err := json.NewDecoder(c.Request().Body).Decode(&in); err != nil && !stderrors.Is(err, io.EOF) {
+				return nil, kerrors.BadRequest("参数错误", "请求参数错误")
+			}
+			return taskService.Archive(ctx, &in)
+		})
+		out, err := h(c, nil)
+		writeHTTPJSON(c.Response(), out, err)
+		return nil
+	})
+
+	r.POST("/v1/core/task/manual-check", func(c khttp.Context) error {
+		khttp.SetOperation(c, operationTaskManualCheck)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
+			var in service.TaskManualCheckRequest
+			if err := json.NewDecoder(c.Request().Body).Decode(&in); err != nil {
+				return nil, kerrors.BadRequest("参数错误", "请求参数错误")
+			}
+			return taskService.ManualCheck(ctx, &in)
+		})
+		out, err := h(c, nil)
+		writeHTTPJSON(c.Response(), out, err)
+		return nil
+	})
+
+	r.GET("/v1/core/task/stats", func(c khttp.Context) error {
+		khttp.SetOperation(c, operationTaskStats)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
+			taskID, err := parseQueryInt64(c, "taskId", 0)
+			if err != nil {
+				return nil, err
+			}
+			targetID, err := parseQueryInt64(c, "targetId", 0)
+			if err != nil {
+				return nil, err
+			}
+			return taskService.Stats(ctx, &service.TaskStatsRequest{
+				TaskID:     taskID,
+				TargetType: c.Query().Get("targetType"),
+				TargetID:   targetID,
+			})
+		})
+		out, err := h(c, nil)
+		writeHTTPJSON(c.Response(), out, err)
+		return nil
+	})
+
+	r.GET("/v1/core/task/export", func(c khttp.Context) error {
+		khttp.SetOperation(c, operationTaskExport)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
+			taskID, err := parseQueryInt64(c, "taskId", 0)
+			if err != nil {
+				return nil, err
+			}
+			targetID, err := parseQueryInt64(c, "targetId", 0)
+			if err != nil {
+				return nil, err
+			}
+			return taskService.Export(ctx, &service.TaskExportRequest{
+				TaskID:     taskID,
+				TargetType: c.Query().Get("targetType"),
+				TargetID:   targetID,
+			})
+		})
+		out, err := h(c, nil)
+		if err != nil {
+			writeHTTPJSON(c.Response(), nil, err)
+			return nil
+		}
+		export, ok := out.(*service.TaskExportData)
+		if !ok || export == nil {
+			writeHTTPJSON(c.Response(), nil, kerrors.InternalServer("导出失败", "服务器内部错误，请稍后重试"))
+			return nil
+		}
+		w := c.Response()
+		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", export.Filename))
+		w.Header().Set("Cache-Control", "no-store")
+		// UTF-8 BOM：Excel 直接双击打开不乱码（spec §8.6）。
+		if _, writeErr := w.Write([]byte{0xEF, 0xBB, 0xBF}); writeErr != nil {
+			return nil
+		}
+		writer := csv.NewWriter(w)
+		if writeErr := writer.Write(export.Header); writeErr != nil {
+			log.Errorf("core_data task export: 写 CSV 表头失败: %v", writeErr)
+			return nil
+		}
+		for i := range export.Rows {
+			if writeErr := writer.Write(export.Rows[i]); writeErr != nil {
+				log.Errorf("core_data task export: 写 CSV 行失败 row=%d: %v", i, writeErr)
+				return nil
+			}
+			writer.Flush()
+		}
+		writer.Flush()
+		return nil
+	})
+
+	r.GET("/v1/core/task/badge", func(c khttp.Context) error {
+		khttp.SetOperation(c, operationTaskBadge)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
+			return taskService.Badge(ctx)
+		})
+		out, err := h(c, nil)
+		writeHTTPJSON(c.Response(), out, err)
+		return nil
+	})
+
+	r.GET("/v1/core/task/archive/detail", func(c khttp.Context) error {
+		khttp.SetOperation(c, operationTaskArchiveDetail)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
+			taskID, err := parseQueryInt64(c, "id", 0)
+			if err != nil {
+				return nil, err
+			}
+			return taskService.ArchiveDetail(ctx, &service.TaskArchiveDetailRequest{ID: taskID})
+		})
+		out, err := h(c, nil)
+		writeHTTPJSON(c.Response(), out, err)
+		return nil
+	})
+
+	r.GET("/v1/core/admin/task/list", func(c khttp.Context) error {
+		khttp.SetOperation(c, operationAdminTaskList)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
+			page, err := parseQueryInt64(c, "page", 1)
+			if err != nil {
+				return nil, err
+			}
+			pageSize, err := parseQueryInt64(c, "pageSize", 10)
+			if err != nil {
+				return nil, err
+			}
+			return taskService.AdminList(ctx, &service.TaskAdminListRequest{
+				Status:   c.Query().Get("status"),
+				Keyword:  c.Query().Get("keyword"),
+				Page:     page,
+				PageSize: pageSize,
+			})
 		})
 		out, err := h(c, nil)
 		writeHTTPJSON(c.Response(), out, err)
