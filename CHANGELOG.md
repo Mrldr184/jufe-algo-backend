@@ -6,6 +6,41 @@
 - **主版本**（如 `v1.x.x → v2.0.0`）：大改架构或表结构，不向后兼容。
 
 
+## 未发布（二期 B4：文化板块）
+
+二期「教学组织与任务系统」第四个 PR：按 spec §9 落地文化板块 —— 5 栏目文章、学生投稿审核、
+Markdown 源存储、点赞/收藏、我的收藏/我的投稿、结构化荣誉墙、图片上传与出图。
+
+- 迁移 `0010_culture.sql`：`culture_articles`（category 5 栏目 CHECK、status draft|pending|published|rejected|archived、
+  pinned、author/published_at/reviewer/reject_reason、view/like/favorite 计数、tags TEXT[]）、
+  `culture_likes` / `culture_favorites`（PK(article_id,user_id)，删除文章级联清理）、
+  `culture_honors`（比赛/奖项/成员 BIGINT[]/时间/证书图/关联文章/链接）、`culture_assets`
+  （stored_name 唯一、mime 白名单、≤2MB）；列表/待审/置顶/我的投稿索引；
+  Up/Down 成对、幂等、StatementBegin/End + post-check DO；migrations_test 增加 0010 清单断言。
+- 审核状态机：学生投稿 → pending；教师/助教/管理员直接 published；审核仅教师/助教/管理员
+  （2026-12-05 补录），pending → published/rejected，驳回必填理由（≤500 字），非 pending 再审核 409。
+  学生编辑已发布/被驳回文章会重新进入 pending 复核（防先审后改绕过审核）并清掉置顶。
+- 权限矩阵（spec §3.2/§9.2）：作者可改删自己的；教师/管理员可改删所有；助教只读荣誉墙、不能置顶；
+  置顶仅教师/管理员且最多 3 篇（service 用 PG advisory lock + 计数校验，DB 不强制）。
+- 接口（全部登录态，手写 handler，不进白名单）：
+  `GET /v1/core/culture/{list,article,favorites,my-articles,review/list,badge,honors}`、
+  `POST /v1/core/culture/article/{create,update,delete,review,like,favorite}`、
+  `POST /v1/core/culture/honors/{create,update,delete}`、
+  `POST /v1/core/culture/asset/upload`（multipart 字段 file）、
+  `GET /v1/core/culture/asset?id=`（出图，query 传参避免与 upload 路由冲突；session 鉴权 +
+  `Cache-Control: private, max-age=86400`）。
+- 互动：点赞/收藏 toggle 幂等，事务内先锁文章行，INSERT ON CONFLICT / DELETE 按影响行数 ±1 维护冗余计数
+  （GREATEST(...,0) 兜底）；只有已发布文章可互动；阅读数 +1 best-effort（失败只记日志不影响详情）。
+- 图片：`UPLOAD_DIR`（默认 ./data/uploads）下 `yyyy/mm/<UUID v4>.<ext>`；后端上限 2MB；
+  服务端二次 mime 嗅探（jpeg/png/webp，WebP 额外按 RIFF 魔数兜底），扩展名由服务端决定，原始文件名只取 basename；
+  出图前校验 stored_name 形态防路径穿越；DB 写失败会清理孤儿文件。
+- Markdown 只存源不渲染（R18/R20）；`category='honor'` 只作为荣誉长文载体，普通文章列表不返回；
+  荣誉墙结构化记录只读 `culture_honors`，成员展示名经 `contracts.UserBridge.GetUsersByIDs` 批量补全。
+- 单测：权限矩阵逐角色（含助教审核/置顶限制/荣誉墙权限）、审核状态机、置顶上限、字段/标签校验、
+  图片类型/大小/路径规则、数组类型 roundtrip、学生改已发布文章重新待审；集成测试（-tags=integration）
+  覆盖审核流、权限矩阵、置顶 3 篇、toggle 幂等与计数、上传拒绝/出图、阅读数、荣誉墙 CRUD。
+- 配置：`UPLOAD_DIR` 已在 `deploy/.env.example` 预留（目录需对服务运行用户可写）。
+
 ## 未发布（二期 B3：任务系统）
 
 二期「教学组织与任务系统」第三个 PR：按 spec §8 落地任务系统 —— 三类任务项（指定题 / 刷题量 / 手动）、

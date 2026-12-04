@@ -66,6 +66,7 @@ type CoreServices struct {
 	Bulletin   *service.BulletinService
 	ClientSync *service.ClientSyncService
 	Task       *service.TaskService
+	Culture    *service.CultureService
 }
 
 // boundCoreServices 保存模块装配好的 HTTP 服务集合，供单体启动时调用 RegisterHTTP 使用。
@@ -101,6 +102,7 @@ func registerCoreHTTPRoutes(s *khttp.Server, services CoreServices) {
 	registerSpiderExtraHTTPServer(s, services.Spider)
 	registerClientSyncHTTPServer(s, services.ClientSync)
 	registerTaskHTTPServer(s, services.Task)
+	registerCultureHTTPServer(s, services.Culture)
 }
 
 // registerStatisticExtraHTTPServer 注册统计/成就/操作日志/快照等手动路由。

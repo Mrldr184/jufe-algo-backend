@@ -7,6 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	"cwxu-algo/app/core_data/internal/data"
+	"cwxu-algo/app/core_data/internal/service"
+
 	kerrors "github.com/go-kratos/kratos/v2/errors"
 	khttp "github.com/go-kratos/kratos/v2/transport/http"
 )
@@ -31,7 +34,9 @@ func TestRegisterHTTPRequiresBoundServices(t *testing.T) {
 // TestRegisterHTTPRegistersRoutes 注册后 core_data 的全部手写路由都应存在。
 func TestRegisterHTTPRegistersRoutes(t *testing.T) {
 	srv := khttp.NewServer()
-	BindCoreServices(CoreServices{})
+	// 文化板块路由注册要求 Culture service 非 nil（其余服务允许 nil，由注册函数自行判空）；
+	// 这里只验证路由表，不真正发请求，因此 DB 用零值即可。
+	BindCoreServices(CoreServices{Culture: service.NewCultureService(&data.Data{}, nil)})
 	RegisterHTTP(srv)
 
 	registered := make(map[string]bool)
@@ -58,6 +63,25 @@ func TestRegisterHTTPRegistersRoutes(t *testing.T) {
 		"GET /v1/core/operation-logs",
 		"GET /v1/core/snapshot",
 		"POST /v1/core/snapshot",
+		// 二期 B4 文化板块 18 条手写路由（全部登录态，不进白名单）
+		"GET /v1/core/culture/list",
+		"GET /v1/core/culture/article",
+		"GET /v1/core/culture/favorites",
+		"GET /v1/core/culture/my-articles",
+		"GET /v1/core/culture/review/list",
+		"GET /v1/core/culture/badge",
+		"GET /v1/core/culture/honors",
+		"POST /v1/core/culture/article/create",
+		"POST /v1/core/culture/article/update",
+		"POST /v1/core/culture/article/delete",
+		"POST /v1/core/culture/article/review",
+		"POST /v1/core/culture/article/like",
+		"POST /v1/core/culture/article/favorite",
+		"POST /v1/core/culture/honors/create",
+		"POST /v1/core/culture/honors/update",
+		"POST /v1/core/culture/honors/delete",
+		"POST /v1/core/culture/asset/upload",
+		"GET /v1/core/culture/asset",
 		// proto 生成路由仍须保留
 		"POST /v1/core/spider/set",
 	} {

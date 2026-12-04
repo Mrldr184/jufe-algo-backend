@@ -42,6 +42,7 @@ type Module struct {
 	bulletinService   *coresvc.BulletinService
 	clientSyncService *coresvc.ClientSyncService
 	taskService       *coresvc.TaskService
+	cultureService    *coresvc.CultureService
 
 	mu      sync.Mutex
 	started bool
@@ -82,6 +83,8 @@ func NewModule(db *gorm.DB, rdb *redis.Client, redisOpt asynq.RedisClientOpt) (*
 	spiderService.BindClientSyncPurger(clientSyncService)
 	// 二期 B3 任务系统：组织成员解析通过延迟绑定的 contracts.UserBridge（user 模块尚未构造）。
 	taskService := coresvc.NewTaskService(dataSet, holder)
+	// 二期 B4 文化板块：作者名/荣誉成员展示名走延迟绑定的 contracts.UserBridge。
+	cultureService := coresvc.NewCultureService(dataSet, holder)
 	consumer := service.NewConsumer(redisOpt, spiderUseCase, db)
 	summaryTask := task.NewSummaryTask(asynqClient)
 	cronTask := task.NewCronTask(spiderTask, dataSet, summaryTask)
@@ -107,6 +110,7 @@ func NewModule(db *gorm.DB, rdb *redis.Client, redisOpt asynq.RedisClientOpt) (*
 		bulletinService:   bulletinService,
 		clientSyncService: clientSyncService,
 		taskService:       taskService,
+		cultureService:    cultureService,
 	}, nil
 }
 
@@ -146,6 +150,7 @@ func (m *Module) RegisterHTTP(s *khttp.Server) {
 		Bulletin:   m.bulletinService,
 		ClientSync: m.clientSyncService,
 		Task:       m.taskService,
+		Culture:    m.cultureService,
 	})
 	coreserver.RegisterHTTP(s)
 }

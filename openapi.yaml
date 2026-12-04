@@ -7,6 +7,8 @@
 # 插件同步 3 个无 Cookie 路由见 /v1/core/spider/luogu-sync/{start,status,page}（Header token/session）；
 # 二期 B2（团队申请制）：/v1/user/team/* 14 条 + /v1/user/admin/team/* 3 条手写路由见本文件末尾 paths，
 # 响应为扁平 {code,message,...}；红点见 /v1/user/team/badge 与 /v1/user/team/applications/viewed。
+# 二期 B4（文化板块）：/v1/core/culture/* 18 条手写路由见本文件末尾 paths（文章 CRUD/审核/点赞收藏/
+# 荣誉墙/图片上传与出图；学生投稿 pending，教师/助教/管理员可直接发布，助教/教师/管理员可审核）。
 # 白名单恰好 9 项（auth/login、auth/register(教师)、auth/claim-register、auth/logout、plugin token、plugin claim-code、3 个同步接口），
 # token 接口无 Cookie（security: []）且在后端做 CSRF 精确豁免，见 cmd/server/app.go。
 # 重新执行 make api 后，生成器会覆盖本文件，需按本段说明重新合并手写路由补充。
@@ -3470,6 +3472,657 @@ paths:
           description: OK
         '403':
           description: 非管理员
+  /v1/core/culture/list:
+    get:
+      tags:
+      - Culture
+      summary: 已发布文章列表（置顶优先；不含荣誉长文 category=honor，荣誉墙走 /honors）
+      operationId: Culture_List
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: category
+        in: query
+        description: 栏目；空/all=全部；honor 请改用 /v1/core/culture/honors（此处返回 400）
+        schema:
+          type: string
+          enum: [news, note, gallery, club]
+      - name: page
+        in: query
+        schema:
+          type: integer
+          format: int64
+      - name: pageSize
+        in: query
+        description: 上限 50
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: integer
+                  message:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/CultureListData'
+        '400':
+          description: 栏目非法 / category=honor
+  /v1/core/culture/article:
+    get:
+      tags:
+      - Culture
+      summary: 文章详情（阅读数 +1 best-effort；未发布文章仅作者/审核角色可见，其余 404）
+      operationId: Culture_Article
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: id
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: integer
+                  message:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/CultureArticleDetailInfo'
+        '404':
+          description: 文章不存在或未发布且无权查看
+  /v1/core/culture/favorites:
+    get:
+      tags:
+      - Culture
+      summary: 我的收藏（仅已发布文章，按收藏时间倒序）
+      operationId: Culture_Favorites
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: page
+        in: query
+        schema:
+          type: integer
+          format: int64
+      - name: pageSize
+        in: query
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: integer
+                  message:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/CultureListData'
+  /v1/core/culture/my-articles:
+    get:
+      tags:
+      - Culture
+      summary: 我的投稿（含待审/驳回，返回 contentMd 供编辑页回填）
+      operationId: Culture_MyArticles
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: status
+        in: query
+        description: 默认全部；draft/pending/published/rejected/archived/all
+        schema:
+          type: string
+          enum: [all, draft, pending, published, rejected, archived]
+      - name: page
+        in: query
+        schema:
+          type: integer
+          format: int64
+      - name: pageSize
+        in: query
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: integer
+                  message:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/CultureListData'
+  /v1/core/culture/review/list:
+    get:
+      tags:
+      - Culture
+      summary: 审核列表（教师/助教/管理员；默认 pending）
+      operationId: Culture_ReviewList
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: status
+        in: query
+        description: 默认 pending；all 表示全部状态
+        schema:
+          type: string
+          enum: [all, draft, pending, published, rejected, archived]
+      - name: page
+        in: query
+        schema:
+          type: integer
+          format: int64
+      - name: pageSize
+        in: query
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: integer
+                  message:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/CultureListData'
+        '403':
+          description: 学生不可审核
+  /v1/core/culture/badge:
+    get:
+      tags:
+      - Culture
+      summary: 待审数红点（教师/助教/管理员；学生 403）
+      operationId: Culture_Badge
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: integer
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      count:
+                        type: integer
+                        format: int64
+        '403':
+          description: 学生不可查看待审数
+  /v1/core/culture/honors:
+    get:
+      tags:
+      - Culture
+      summary: 荣誉墙列表（所有登录用户只读；按获奖时间倒序）
+      operationId: Culture_Honors
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: page
+        in: query
+        schema:
+          type: integer
+          format: int64
+      - name: pageSize
+        in: query
+        description: 默认 20，上限 50
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: integer
+                  message:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/CultureHonorListData'
+  /v1/core/culture/article/create:
+    post:
+      tags:
+      - Culture
+      summary: 投稿/发布（学生 pending；教师/助教/管理员直接 published；置顶仅教师/管理员且 ≤3）
+      operationId: Culture_Create
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CultureArticleInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: integer
+                  message:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/CultureArticleMutationData'
+        '400':
+          description: 参数错误
+        '403':
+          description: 学生置顶 / 学生创建荣誉长文 / 非教师管理员
+        '409':
+          description: 置顶已达 3 篇
+  /v1/core/culture/article/update:
+    post:
+      tags:
+      - Culture
+      summary: 编辑（局部更新；作者本人或教师/管理员；学生改已发布/驳回文章重新待审）
+      operationId: Culture_Update
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id:
+                  type: integer
+                  format: int64
+                category:
+                  type: string
+                  enum: [news, note, gallery, honor, club]
+                title:
+                  type: string
+                summary:
+                  type: string
+                contentMd:
+                  type: string
+                  description: Markdown 源（≤200KB），后端不渲染
+                coverAssetId:
+                  type: integer
+                  format: int64
+                tags:
+                  type: array
+                  items:
+                    type: string
+                pinned:
+                  type: boolean
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: integer
+                  message:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/CultureArticleMutationData'
+        '403':
+          description: 无权编辑该文章
+        '404':
+          description: 文章不存在
+        '409':
+          description: 置顶已达 3 篇
+  /v1/core/culture/article/delete:
+    post:
+      tags:
+      - Culture
+      summary: 删除文章（作者本人或教师/管理员）
+      operationId: Culture_Delete
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id:
+                  type: integer
+                  format: int64
+      responses:
+        '200':
+          description: OK
+        '403':
+          description: 无权删除该文章
+        '404':
+          description: 文章不存在
+  /v1/core/culture/article/review:
+    post:
+      tags:
+      - Culture
+      summary: 审核（教师/助教/管理员；通过→published，驳回必填理由；仅 pending 可审）
+      operationId: Culture_Review
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id, approve]
+              properties:
+                id:
+                  type: integer
+                  format: int64
+                approve:
+                  type: boolean
+                reason:
+                  type: string
+                  description: approve=false 时必填（≤500 字）
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: integer
+                  message:
+                    type: string
+                  data:
+                    $ref: '#/components/schemas/CultureArticleMutationData'
+        '400':
+          description: 驳回未填理由
+        '403':
+          description: 学生不可审核
+        '404':
+          description: 文章不存在
+        '409':
+          description: 当前状态不可审核
+  /v1/core/culture/article/like:
+    post:
+      tags:
+      - Culture
+      summary: 点赞 toggle（幂等；仅已发布文章）
+      operationId: Culture_Like
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id:
+                  type: integer
+                  format: int64
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: integer
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      liked:
+                        type: boolean
+                      likeCount:
+                        type: integer
+                        format: int32
+        '404':
+          description: 文章不存在或未发布
+  /v1/core/culture/article/favorite:
+    post:
+      tags:
+      - Culture
+      summary: 收藏 toggle（幂等；仅已发布文章）
+      operationId: Culture_Favorite
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id:
+                  type: integer
+                  format: int64
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: integer
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      favorited:
+                        type: boolean
+                      favoriteCount:
+                        type: integer
+                        format: int32
+        '404':
+          description: 文章不存在或未发布
+  /v1/core/culture/honors/create:
+    post:
+      tags:
+      - Culture
+      summary: 新增荣誉记录（仅教师/管理员）
+      operationId: Culture_HonorCreate
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CultureHonorInput'
+      responses:
+        '200':
+          description: OK
+        '400':
+          description: 参数错误（成员不存在/证书不存在/非法链接/日期格式）
+        '403':
+          description: 非教师/管理员
+  /v1/core/culture/honors/update:
+    post:
+      tags:
+      - Culture
+      summary: 修改荣誉记录（仅教师/管理员）
+      operationId: Culture_HonorUpdate
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+              - $ref: '#/components/schemas/CultureHonorInput'
+              - type: object
+                required: [id]
+                properties:
+                  id:
+                    type: integer
+                    format: int64
+      responses:
+        '200':
+          description: OK
+        '403':
+          description: 非教师/管理员
+        '404':
+          description: 荣誉记录不存在
+  /v1/core/culture/honors/delete:
+    post:
+      tags:
+      - Culture
+      summary: 删除荣誉记录（仅教师/管理员）
+      operationId: Culture_HonorDelete
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id:
+                  type: integer
+                  format: int64
+      responses:
+        '200':
+          description: OK
+        '403':
+          description: 非教师/管理员
+        '404':
+          description: 荣誉记录不存在
+  /v1/core/culture/asset/upload:
+    post:
+      tags:
+      - Culture
+      summary: 图片上传（multipart 字段名 file；≤2MB；仅 jpg/png/webp；服务端 mime 嗅探）
+      operationId: Culture_AssetUpload
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: integer
+                  message:
+                    type: string
+                  data:
+                    type: object
+                    properties:
+                      assetId:
+                        type: integer
+                        format: int64
+                      url:
+                        type: string
+                        description: 前端可直接使用的 /api/core/culture/asset?id= 相对地址
+        '400':
+          description: 非 jpg/png/webp 或缺少文件
+        '413':
+          description: 图片超过 2MB
+  /v1/core/culture/asset:
+    get:
+      tags:
+      - Culture
+      summary: 出图（query id；session 鉴权；Cache-Control private, max-age=86400）
+      operationId: Culture_Asset
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: id
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: 图片二进制
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: private, max-age=86400
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        '404':
+          description: 图片不存在
 components:
   securitySchemes:
     cookieAuth:
@@ -4899,6 +5552,242 @@ components:
         dataSyncedAt:
           type: integer
           format: int64
+    CultureArticleInput:
+      type: object
+      required: [category, title]
+      properties:
+        category:
+          type: string
+          enum: [news, note, gallery, honor, club]
+          description: honor 仅教师/管理员可创建（关联荣誉长文，不出现在普通列表）
+        title:
+          type: string
+          description: 1-200 字
+        summary:
+          type: string
+          description: ≤500 字
+        contentMd:
+          type: string
+          description: Markdown 源（≤200KB），后端只存不渲染
+        coverAssetId:
+          type: integer
+          format: int64
+          description: 封面图 assetId（0=无封面）
+        tags:
+          type: array
+          description: ≤20 个，每个 ≤30 字，重复自动去重
+          items:
+            type: string
+        pinned:
+          type: boolean
+          description: 仅教师/管理员可置顶，且已发布置顶最多 3 篇
+    CultureArticleItemInfo:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        category:
+          type: string
+          enum: [news, note, gallery, honor, club]
+        title:
+          type: string
+        summary:
+          type: string
+        contentMd:
+          type: string
+          description: 仅 my-articles / review/list 返回（Markdown 源）
+        coverAssetId:
+          type: integer
+          format: int64
+        coverUrl:
+          type: string
+          description: /api/core/culture/asset?id= 相对地址（空=无封面）
+        tags:
+          type: array
+          items:
+            type: string
+        status:
+          type: string
+          enum: [draft, pending, published, rejected, archived]
+        pinned:
+          type: boolean
+        authorId:
+          type: integer
+          format: int64
+        authorName:
+          type: string
+        authorAvatar:
+          type: string
+        publishedAt:
+          type: integer
+          format: int64
+          description: unix 秒；0=未发布
+        createdAt:
+          type: integer
+          format: int64
+        updatedAt:
+          type: integer
+          format: int64
+        viewCount:
+          type: integer
+          format: int64
+        likeCount:
+          type: integer
+          format: int32
+        favoriteCount:
+          type: integer
+          format: int32
+        liked:
+          type: boolean
+        favorited:
+          type: boolean
+        rejectReason:
+          type: string
+          description: 仅我的投稿/审核列表返回
+    CultureArticleDetailInfo:
+      allOf:
+      - $ref: '#/components/schemas/CultureArticleItemInfo'
+      - type: object
+        properties:
+          reviewerId:
+            type: integer
+            format: int64
+          canEdit:
+            type: boolean
+          canDelete:
+            type: boolean
+          canReview:
+            type: boolean
+            description: 仅待审且当前用户为教师/助教/管理员
+          canPin:
+            type: boolean
+    CultureListData:
+      type: object
+      properties:
+        page:
+          type: integer
+          format: int64
+        pageSize:
+          type: integer
+          format: int64
+        total:
+          type: integer
+          format: int64
+        list:
+          type: array
+          items:
+            $ref: '#/components/schemas/CultureArticleItemInfo'
+    CultureArticleMutationData:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        status:
+          type: string
+          enum: [draft, pending, published, rejected, archived]
+    CultureHonorMemberInfo:
+      type: object
+      properties:
+        userId:
+          type: integer
+          format: int64
+        name:
+          type: string
+        username:
+          type: string
+        avatar:
+          type: string
+    CultureHonorInput:
+      type: object
+      required: [contestName, awardLevel]
+      properties:
+        contestName:
+          type: string
+          description: 1-200 字
+        awardLevel:
+          type: string
+          description: 1-32 字（国家级/省级/校级/社团等）
+        memberUserIds:
+          type: array
+          description: 获奖成员 user_id（≤50，自动去重；须真实存在）
+          items:
+            type: integer
+            format: int64
+        awardDate:
+          type: string
+          description: 获奖时间 "YYYY-MM-DD"（空=不填）
+        certificateAssetId:
+          type: integer
+          format: int64
+          description: 证书图片 assetId（0=无）
+        articleId:
+          type: integer
+          format: int64
+          description: 关联荣誉长文 ID（0=无）
+        link:
+          type: string
+          description: 比赛链接，仅 http(s)，≤1000 字
+    CultureHonorInfo:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        contestName:
+          type: string
+        awardLevel:
+          type: string
+        memberUserIds:
+          type: array
+          items:
+            type: integer
+            format: int64
+        members:
+          type: array
+          items:
+            $ref: '#/components/schemas/CultureHonorMemberInfo'
+        awardDate:
+          type: string
+          description: "YYYY-MM-DD（空=未填）"
+        certificateAssetId:
+          type: integer
+          format: int64
+        certificateUrl:
+          type: string
+        articleId:
+          type: integer
+          format: int64
+        articleTitle:
+          type: string
+        link:
+          type: string
+        createdBy:
+          type: integer
+          format: int64
+        createdAt:
+          type: integer
+          format: int64
+        updatedAt:
+          type: integer
+          format: int64
+    CultureHonorListData:
+      type: object
+      properties:
+        page:
+          type: integer
+          format: int64
+        pageSize:
+          type: integer
+          format: int64
+        total:
+          type: integer
+          format: int64
+        list:
+          type: array
+          items:
+            $ref: '#/components/schemas/CultureHonorInfo'
 tags:
 - name: Auth
   description: Auth 认证服务
@@ -4928,3 +5817,5 @@ tags:
   description: 二期任务系统：三类任务项（指定题/刷题量/手动）、多对象、自动判定+人工覆盖、统计导出、归档快照与红点
 - name: AdminTask
   description: 后台任务治理（管理员）：全站任务列表含归档
+- name: Culture
+  description: 二期文化板块：5 栏目、投稿审核（学生 pending）、点赞/收藏、荣誉墙、图片上传与出图
