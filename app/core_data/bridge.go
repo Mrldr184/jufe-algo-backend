@@ -148,14 +148,6 @@ func (h *userBridgeHolder) get() (contracts.UserBridge, error) {
 	return h.bridge, nil
 }
 
-func (h *userBridgeHolder) GetUserIdsByGroup(ctx context.Context, groupID int64) ([]int64, error) {
-	bridge, err := h.get()
-	if err != nil {
-		return nil, err
-	}
-	return bridge.GetUserIdsByGroup(ctx, groupID)
-}
-
 func (h *userBridgeHolder) GetUsersByIDs(ctx context.Context, userIDs []int64) (map[int64]contracts.UserBrief, error) {
 	bridge, err := h.get()
 	if err != nil {

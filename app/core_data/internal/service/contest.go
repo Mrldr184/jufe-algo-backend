@@ -83,29 +83,9 @@ func (c ContestLogService) GetContestRanking(ctx context.Context, req *contest_l
 		EndTime:     unixOrZeroPtr(contest.EndTime),
 	}
 
-	// 进程内直调 user 模块，替代旧的 userRPC（不再建立跨服务连接）。
+	// 旧分组的按组筛选随 0007 下线（groups / users.group_id 已删除），比赛榜单先按全站返回；
+	// 二期团队筛选由 B2 团队模型 + B5 排行榜改造重新接入（req.GroupId 暂忽略）。
 	var userIds []int64
-	if req.GroupId != nil {
-		if c.userBridge == nil {
-			return nil, errors.InternalServer("内部服务器错误", "user 模块未就绪")
-		}
-		ids, err := c.userBridge.GetUserIdsByGroup(ctx, *req.GroupId)
-		if err != nil {
-			log.Errorf("GetUserIdsByGroup failed: %v", err)
-			return nil, errors.InternalServer("内部服务器错误", "获取用户组信息失败")
-		}
-		userIds = ids
-		if len(userIds) == 0 {
-			return &contest_log.GetContestRankingRes{
-				Code:     0,
-				Message:  "OK",
-				Contest:  contestProto,
-				Data:     make([]*contest_log.RankingItem, 0),
-				Problems: make([]*contest_log.ProblemColumn, 0),
-				Total:    0,
-			}, nil
-		}
-	}
 
 	allLogs, err := c.sbDal.GetContestParticipants(ctx, contest.ContestId, contest.Platform, userIds)
 	if err != nil {
@@ -154,7 +134,6 @@ func (c ContestLogService) GetContestRanking(ctx context.Context, req *contest_l
 			TotalCount:     int32(v.TotalCount),
 			Penalty:        matrix.PenaltyByUser[v.UserID],
 			ProblemResults: matrix.ResultsByUser[v.UserID],
-			GroupId:        u.GroupID,
 		})
 	}
 
@@ -217,7 +196,6 @@ type userInfo struct {
 	Avatar   string
 	Name     string
 	Username string
-	GroupID  int64
 }
 
 // fetchUserNames 批量获取用户姓名和头像，一次桥接调用。
@@ -245,7 +223,7 @@ func (c ContestLogService) fetchUserNames(ctx context.Context, logs []model.Cont
 		return result
 	}
 	for id, p := range profiles {
-		result[id] = userInfo{Name: p.Name, Username: p.Username, Avatar: p.Avatar, GroupID: p.GroupID}
+		result[id] = userInfo{Name: p.Name, Username: p.Username, Avatar: p.Avatar}
 	}
 	return result
 }

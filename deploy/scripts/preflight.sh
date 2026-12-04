@@ -181,10 +181,11 @@ if [[ -n "${JWT_SECRET:-}" ]]; then
   fi
 fi
 
-# 1B 注册加固：必须配置 REGISTER_INVITE_CODE 且不能是示例占位符（不再有硬编码默认邀请码）。
-require_env_value REGISTER_INVITE_CODE
-if [[ "${REGISTER_INVITE_CODE:-}" == replace-with-* ]]; then
-  fail "REGISTER_INVITE_CODE is still a placeholder; set a real invite code before deploying"
+# 二期 B1：学生不再使用邀请码（改为学号+姓名认领），只保留教师邀请码 TEACHER_INVITE_CODE；
+# 旧学生邀请码 REGISTER_INVITE_CODE 已作废，不再要求（残留也不会被后端识别）。
+require_env_value TEACHER_INVITE_CODE
+if [[ "${TEACHER_INVITE_CODE:-}" == replace-with-* ]]; then
+  fail "TEACHER_INVITE_CODE is still a placeholder; set a real teacher invite code before deploying"
 fi
 
 # 1B 会话 Cookie：生产（HTTPS）必须 Secure；仅本地 HTTP 联调允许显式 false。

@@ -24,7 +24,8 @@ import (
 type Module struct {
 	authService    *service.AuthService
 	profileService *service.ProfileService
-	groupService   *service.GroupService
+	rosterService  *service.RosterService
+	adminService   *service.AdminService
 	roleService    *service.RoleService
 	messageService *service.MessageService
 	pluginService  *service.PluginAuthorizationService
@@ -50,18 +51,17 @@ func NewModule(db *gorm.DB, rdb *redis.Client, sm *scs.SessionManager, coreBridg
 
 	dataSet := &data.Data{DB: db, RDB: rdb}
 	profileDal := dal.NewProfileDal(dataSet)
-	groupDal := dal.NewGroupDal(dataSet)
 	messageDal := dal.NewMessageDal(dataSet)
 	pluginAuthDal := dal.NewPluginAuthorizationDal(dataSet)
 	profileUseCase := biz.NewProfileUseCase(profileDal)
-	groupUseCase := biz.NewGroupUseCase(groupDal)
 
 	return &Module{
 		authService: service.NewAuthService(dataSet, sm),
 		profileService: service.NewProfileService(
 			profileDal, coreBridge, profileUseCase, db, rdb,
 		),
-		groupService:   service.NewGroupService(coreBridge, groupUseCase, groupDal),
+		rosterService:  service.NewRosterService(dataSet),
+		adminService:   service.NewAdminService(dataSet, profileDal),
 		roleService:    service.NewRoleService(profileDal),
 		messageService: service.NewMessageService(messageDal, profileDal),
 		pluginService:  service.NewPluginAuthorizationService(dataSet, pluginSessionRevoker(coreBridge)),
@@ -74,7 +74,8 @@ func (m *Module) RegisterHTTP(s *khttp.Server) {
 	server.BindServices(server.Services{
 		Auth:    m.authService,
 		Profile: m.profileService,
-		Group:   m.groupService,
+		Roster:  m.rosterService,
+		Admin:   m.adminService,
 		Role:    m.roleService,
 		Message: m.messageService,
 		Plugin:  m.pluginService,

@@ -5,6 +5,46 @@
 - **次版本**（如 `v1.1.2 → v1.2.0`）：加一组完整新功能。
 - **主版本**（如 `v1.x.x → v2.0.0`）：大改架构或表结构，不向后兼容。
 
+
+## 未发布（二期 B1：身份与组织）
+
+二期「教学组织与任务系统」第一个 PR：role3 教师、学号双格式、班级、名单导入、认领注册、初始管理员与
+后台用户管理落地；旧分组（groups/group_invites/users.group_id）按 spec §13.1 下线。
+
+- 迁移 `0007_org_classes_roster.sql`：新增 `classes` / `roster_batches` / `roster_entries`；`users` 增加
+  `student_id_7` / `student_id_10`（成对 + 换算 CHECK + 部分唯一索引）、`class_id` / `elective_class_id`
+  （FK ON DELETE SET NULL）、`status`（active/left/graduated/disabled）、`is_test`；role CHECK 由 pg_constraint
+  精确定位后放宽到 0–3；删除 `users.group_id` 与旧 `groups` / `group_invites` 表。Up/Down 成对、幂等、
+  含 StatementBegin/End 与 post-check DO 块；migrations_test 增加 0007 清单断言并白名单化旧表 DROP。
+- 权限：`permission.RoleTeacher=3`（`RoleName` 0 学生 / 1 助教 / 2 管理员 / 3 教师）；`auth.Session` 新增
+  `IsTeacher` 与 `CanManageBulletin/CanViewAllStats/CanCreateClassTask/CanExportClassData/CanExportOwnData/
+  CanAccessAdmin/CanReviewCulture/CanPublishCulture/CanManageUsers/CanBindOJ` 等能力方法，附 0/1/2/3 表驱动测试。
+- 学号纯函数 `ToStudentID10` / `ToStudentID7` / `NormalizeStudentNo`：`0256853 ↔ 2202506853`、
+  `0246853 ↔ 2202406853`，处理全角数字、Excel 文本前缀与 6 位数值丢前导 0。
+- 新公开接口 `POST /v1/user/auth/claim-register`（学生认领：名单匹配 + 姓名精确 + 双写学号 + 条目标记 claimed；
+  per-IP 5 次/分钟内存限流；失败写 operation_logs）。登录白名单 8 → 9，`cmd/server/app_test.go` 同步。
+- `POST /v1/user/auth/register` 改为教师专用：只认 `system_configs.register.invite_code.teacher`（可用
+  `TEACHER_INVITE_CODE` 启动播种一次），创建 role3；删除 env 回退与旧学生邀请码，旧学生码单测必失败。
+- 初始管理员：启动时按 `BOOTSTRAP_ADMIN_USERNAME` / `BOOTSTRAP_ADMIN_PASSWORD` 幂等创建 role2（已有管理员则跳过，
+  日志不打印密码）。
+- 名单导入：`POST /v1/user/admin/roster/preview`（multipart，xlsx/csv、BOM/GBK、≤5MB、≤2000 行、重复学号整批拒绝）、
+  `commit`（{batchId,markLeft}）、`batches`、`template`；CLI `go run ./cmd/roster-import -conf <dir> -kind admin|elective -term 2026-1 -file <名单>`。
+- `GET /v1/user/auth/me` 增加学号/行政班/选班班/学院/专业/状态/is_test；新增后台接口 `GET /v1/user/admin/user/list`、
+  `POST /v1/user/admin/user/update-org`（角色/状态变化 token_version+1 强制重登）、`POST /v1/user/admin/user/reset-password`。
+- 教师禁绑 OJ 三处 + 兜底：core_data `SetSpider`、user 插件 `AuthorizeCode`、core_data 首次同步自动建绑定均拒绝 role3，
+  `contracts.ValidatePluginToken` 再兜底；`PluginTokenInfo` 增加 RoleID。
+- 依赖：`github.com/xuri/excelize/v2`（BSD-3-Clause，解析 xlsx）与 `golang.org/x/text`（BSD-3-Clause，GBK）。
+- deploy：`.env.example` 删除 `REGISTER_INVITE_CODE`，新增 `TEACHER_INVITE_CODE` / `BOOTSTRAP_ADMIN_USERNAME` /
+  `BOOTSTRAP_ADMIN_PASSWORD` / `UPLOAD_DIR`；`preflight.sh` 改校验教师邀请码（不要求旧变量）。
+- 旧 groups 下线后：旧 `/v1/user/group/*`、`/v1/user/team/*` 路由不再注册（团队功能由 B2 重做）；排行榜团队模式暂时返回
+  空列表（B5 重写）；比赛按组筛选暂时忽略 GroupId（B2/B5 重接）。
+
+已知 spec 歧义（已在 PR 描述中标注）：
+
+- spec §5.2 roster_entries.claim_status CHECK 只有 pending/claimed/left，但 §5.3/§5.4 要求「未标离校时只置 absent」；
+  0007 按后者把 absent 纳入 CHECK。
+- spec §5.1「选班名单列：学号或姓名」：实现为姓名-only 行在行政班名单中按姓名唯一匹配补全学号，找不到/重名整批拒绝。
+- 教务真实导出格式未知：解析按模板列名（学号/姓名/学院/专业/行政班/学期）实现，**上线前必须用真实名单抽样验证**。
 ## 未发布（阶段 2：claim-code 授权码轮询兜底）
 
 真实浏览器验收发现授权页 postMessage 可能回传不到脚本（0.1.2/0.1.3 均复现），新增按 state 领取授权码的兜底通道：

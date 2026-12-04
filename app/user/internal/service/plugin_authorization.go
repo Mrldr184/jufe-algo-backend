@@ -478,6 +478,10 @@ func (s *PluginAuthorizationService) AuthorizeCode(ctx context.Context, req *Aut
 	if err != nil {
 		return nil, pluginError(http.StatusUnauthorized, "UNAUTHENTICATED", "请先登录")
 	}
+	// 教师（role3）没有 OJ：直接拒绝授权码申请（spec §3.2 绑定 OJ）。
+	if !sess.CanBindOJ() {
+		return nil, pluginError(http.StatusForbidden, "TEACHER_NOT_ALLOWED", "教师账号不支持绑定 OJ")
+	}
 	if err := validatePluginAuthorizeRequest(req); err != nil {
 		return nil, err
 	}

@@ -93,7 +93,6 @@ func (c *GetNameById) Handle(userId int) (string, error) {
 		"name":         brief.Name,
 		"email":        brief.Email,
 		"avatar":       brief.Avatar,
-		"groupId":      brief.GroupID,
 		"spiders":      spiders,
 		"roleId":       brief.RoleID,
 		"emailEnabled": brief.EmailEnabled,

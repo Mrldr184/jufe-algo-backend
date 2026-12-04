@@ -302,8 +302,9 @@ func (s *MessageService) Broadcast(ctx context.Context, req *BroadcastMessageReq
 	if err != nil || sess == nil || sess.UserID == 0 {
 		return nil, errors.Unauthorized("未登录", "请先登录")
 	}
-	if !sess.IsCoachOrAdmin() {
-		return nil, errors.Forbidden("权限不足", "仅管理员或教练可以群发消息")
+	// 公告能力：助教 / 管理员 / 教师（§3.2；教师只读全站但可发公告）。
+	if !sess.CanManageBulletin() {
+		return nil, errors.Forbidden("权限不足", "仅助教、管理员或教师可以群发消息")
 	}
 	content, contentErr := normalizeMessageContent(req.Content)
 	if contentErr != nil {

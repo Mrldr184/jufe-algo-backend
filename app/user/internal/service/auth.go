@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	pb "cwxu-algo/api/user/v1/auth"
+	"cwxu-algo/app/common/permission"
 	authutil "cwxu-algo/app/common/utils/auth"
 	"cwxu-algo/app/common/utils/session"
 	"cwxu-algo/app/user/internal/data"
@@ -20,9 +21,10 @@ import (
 )
 
 const (
-	registerInviteCodeKey = "register_invite_code"
-	// registerInviteCodeEnv 注册邀请码环境变量：仅在 system_configs 无记录时用于初始化落库。
-	registerInviteCodeEnv = "REGISTER_INVITE_CODE"
+	// teacherInviteCodeKey 教师邀请码在 system_configs 中的键（旧学生邀请码 register_invite_code 已作废）。
+	teacherInviteCodeKey = "register.invite_code.teacher"
+	// teacherInviteCodeEnv 教师邀请码环境变量：仅在 system_configs 无记录时用于初始化落库（只做播种，不做校验回退）。
+	teacherInviteCodeEnv = "TEACHER_INVITE_CODE"
 	// minRegisterPasswordLength 注册密码最短长度（后端兜底校验，前端按此提示）。
 	minRegisterPasswordLength = 8
 )
@@ -30,13 +32,19 @@ const (
 type AuthService struct {
 	db *gorm.DB
 	sm *scs.SessionManager
+	// claimLimiter 认领注册 per-IP 限流（5 次/分钟，内存令牌桶；本轮不改 Nginx）。
+	claimLimiter *claimRateLimiter
 }
 
 // NewAuthService 构造认证服务。
 // 1B 起登录态改为 scs + Redis 的服务端会话（HttpOnly Cookie），不再签发 JWT。
 func NewAuthService(d *data.Data, sm *scs.SessionManager) *AuthService {
-	s := &AuthService{db: d.DB, sm: sm}
-	s.initRegisterInviteCode()
+	s := &AuthService{
+		db:           d.DB,
+		sm:           sm,
+		claimLimiter: newClaimRateLimiter(claimRegisterPerMinute, claimRegisterWindow),
+	}
+	s.initTeacherInviteCode()
 	return s
 }
 
@@ -76,15 +84,25 @@ type RegisterInviteCodeReply struct {
 }
 
 // MeData 是 GET /v1/user/auth/me 的登录用户信息（前端登录态闭环依赖该结构）。
+// 二期新增学号双格式、行政班/选班班名称与学院专业、账号状态（spec §6.5）。
 type MeData struct {
-	UserID       int64  `json:"userId"`
-	Username     string `json:"username"`
-	Name         string `json:"name"`
-	Email        string `json:"email"`
-	Avatar       string `json:"avatar"`
-	GroupID      int64  `json:"groupId"`
-	RoleID       int    `json:"roleId"`
-	EmailEnabled bool   `json:"emailEnabled"`
+	UserID            int64  `json:"userId"`
+	Username          string `json:"username"`
+	Name              string `json:"name"`
+	Email             string `json:"email"`
+	Avatar            string `json:"avatar"`
+	RoleID            int    `json:"roleId"`
+	EmailEnabled      bool   `json:"emailEnabled"`
+	StudentID7        string `json:"studentId7"`
+	StudentID10       string `json:"studentId10"`
+	ClassID           int64  `json:"classId"`
+	ClassName         string `json:"className"`
+	ClassCollege      string `json:"classCollege"`
+	ClassMajor        string `json:"classMajor"`
+	ElectiveClassID   int64  `json:"electiveClassId"`
+	ElectiveClassName string `json:"electiveClassName"`
+	Status            string `json:"status"`
+	IsTest            bool   `json:"isTest"`
 }
 
 // MeReply GET /v1/user/auth/me 的响应。
@@ -101,6 +119,7 @@ type LogoutReply struct {
 }
 
 // Login 登录：校验密码后换新会话 ID（防会话固定）并写入服务端会话，不再下发 JWT。
+// 账号状态非 active（离校/毕业/禁用）一律拒绝登录（spec §4.4）。
 func (s *AuthService) Login(ctx context.Context, req *pb.LoginReq) (*pb.LoginRes, error) {
 	res := &pb.LoginRes{}
 	if s.sm == nil {
@@ -125,6 +144,11 @@ func (s *AuthService) Login(ctx context.Context, req *pb.LoginReq) (*pb.LoginRes
 	if !validPassword {
 		res.Success = false
 		res.Message = "用户名或密码错误"
+		return res, nil
+	}
+	if !IsUserStatusActive(u.Status) {
+		res.Success = false
+		res.Message = LoginStatusMessage(u.Status)
 		return res, nil
 	}
 	if needsRehash {
@@ -161,7 +185,7 @@ func (s *AuthService) Logout(ctx context.Context) (*LogoutReply, error) {
 	return &LogoutReply{Success: true, Message: "已退出登录"}, nil
 }
 
-// Me 返回当前登录用户的最新资料；用户不存在（软删除）时销毁会话并返回 401。
+// Me 返回当前登录用户的最新资料；用户不存在（软删除）或状态不可用时销毁会话并返回 401。
 func (s *AuthService) Me(ctx context.Context) (*MeReply, error) {
 	sess, err := authutil.FromContext(ctx)
 	if err != nil {
@@ -180,40 +204,76 @@ func (s *AuthService) Me(ctx context.Context) (*MeReply, error) {
 		log.Errorf("查询当前登录用户失败 userID=%d err=%v", sess.UserID, err)
 		return nil, kerrors.InternalServer("服务异常", "获取用户信息失败，请稍后重试")
 	}
+	if !IsUserStatusActive(u.Status) {
+		if s.sm != nil {
+			if destroyErr := s.sm.Destroy(ctx); destroyErr != nil {
+				log.Errorf("账号状态不可用时销毁会话失败: %v", destroyErr)
+			}
+		}
+		return nil, kerrors.Unauthorized("登录已失效", "账号状态已变更，请重新登录")
+	}
+	org, err := loadOrgSnapshot(ctx, s.db, u)
+	if err != nil {
+		log.Errorf("查询当前用户组织信息失败 userID=%d err=%v", sess.UserID, err)
+		return nil, kerrors.InternalServer("服务异常", "获取用户信息失败，请稍后重试")
+	}
 	return &MeReply{
 		Code:    0,
 		Message: "获取当前用户成功",
 		Data: MeData{
-			UserID:       int64(u.ID),
-			Username:     u.Username,
-			Name:         u.Name,
-			Email:        u.Email,
-			Avatar:       u.Avatar,
-			GroupID:      u.GroupId,
-			RoleID:       u.RoleID,
-			EmailEnabled: u.EmailEnabled,
+			UserID:            int64(u.ID),
+			Username:          u.Username,
+			Name:              u.Name,
+			Email:             u.Email,
+			Avatar:            u.Avatar,
+			RoleID:            u.RoleID,
+			EmailEnabled:      u.EmailEnabled,
+			StudentID7:        org.StudentID7,
+			StudentID10:       org.StudentID10,
+			ClassID:           org.ClassID,
+			ClassName:         org.ClassName,
+			ClassCollege:      org.ClassCollege,
+			ClassMajor:        org.ClassMajor,
+			ElectiveClassID:   org.ElectiveClassID,
+			ElectiveClassName: org.ElectiveName,
+			Status:            org.Status,
+			IsTest:            org.IsTest,
 		},
 	}, nil
 }
 
-// Register 注册：加强密码长度与邀请码校验，DB 原始错误不透传前端。
+// Register 注册：二期起只用于教师邀请码注册（role3，无学号/班级）；学生走 ClaimRegister 认领。
+// 旧学生邀请码（register_invite_code）已作废，旧学生码必然失败。
 func (s *AuthService) Register(ctx context.Context, req *pb.RegisterReq) (res *pb.RegisterRes, err error) {
 	res = &pb.RegisterRes{
 		Success: true,
 		Message: "注册成功",
 	}
-	if len(req.GetPassword()) < minRegisterPasswordLength {
+	password := req.GetPassword()
+	if len(password) < minRegisterPasswordLength {
 		res.Success = false
 		res.Message = "密码长度不能少于 8 位"
 		return
 	}
-	if ok, message := validateRegisterInviteCode(req.GetInviteCode(), s.getRegisterInviteCode()); !ok {
+	username := strings.TrimSpace(req.GetUsername())
+	name := strings.TrimSpace(req.GetName())
+	if username == "" {
+		res.Success = false
+		res.Message = "用户名不能为空"
+		return
+	}
+	if name == "" {
+		res.Success = false
+		res.Message = "姓名不能为空"
+		return
+	}
+	if ok, message := validateRegisterInviteCode(req.GetInviteCode(), s.getTeacherInviteCode()); !ok {
 		res.Success = false
 		res.Message = message
 		return
 	}
 	var existCount int64
-	if countErr := s.db.Model(&model.User{}).Where("username = ?", req.GetUsername()).Count(&existCount).Error; countErr != nil {
+	if countErr := s.db.Model(&model.User{}).Where("LOWER(username) = LOWER(?)", username).Count(&existCount).Error; countErr != nil {
 		log.Errorf("注册校验用户名失败: %v", countErr)
 		res.Success = false
 		res.Message = "注册失败，请稍后重试"
@@ -224,7 +284,7 @@ func (s *AuthService) Register(ctx context.Context, req *pb.RegisterReq) (res *p
 		res.Message = "用户名已经存在"
 		return
 	}
-	passwordHash, hashErr := hashPassword(req.GetPassword())
+	passwordHash, hashErr := hashPassword(password)
 	if hashErr != nil {
 		log.Errorf("注册密码加密失败: %v", hashErr)
 		res.Success = false
@@ -232,13 +292,13 @@ func (s *AuthService) Register(ctx context.Context, req *pb.RegisterReq) (res *p
 		return
 	}
 	newUser := &model.User{
-		Username: req.GetUsername(),
+		Username: username,
 		Password: passwordHash,
 		Avatar:   "",
-		Name:     req.GetName(),
-		Email:    req.GetEmail(),
-		GroupId:  0,
-		RoleID:   0,
+		Name:     name,
+		Email:    strings.TrimSpace(req.GetEmail()),
+		RoleID:   permission.RoleTeacher,
+		Status:   UserStatusActive,
 	}
 	if r := s.db.Create(newUser); r.Error != nil {
 		log.Errorf("注册创建用户失败: %v", r.Error)
@@ -248,40 +308,42 @@ func (s *AuthService) Register(ctx context.Context, req *pb.RegisterReq) (res *p
 	return
 }
 
+// GetRegisterInviteCode 管理员查看教师邀请码（路径沿用旧前端，语义已改为教师码）。
 func (s *AuthService) GetRegisterInviteCode(ctx context.Context) (*RegisterInviteCodeReply, error) {
 	sess, err := authutil.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if !sess.IsAdmin() {
-		return nil, kerrors.Forbidden("权限不足", "只有管理员可以查看邀请码")
+		return nil, kerrors.Forbidden("权限不足", "只有管理员可以查看教师邀请码")
 	}
 	return &RegisterInviteCodeReply{
 		Success:    true,
-		Message:    "获取邀请码成功",
-		InviteCode: s.getRegisterInviteCode(),
+		Message:    "获取教师邀请码成功",
+		InviteCode: s.getTeacherInviteCode(),
 	}, nil
 }
 
+// UpdateRegisterInviteCode 管理员修改教师邀请码。
 func (s *AuthService) UpdateRegisterInviteCode(ctx context.Context, req *RegisterInviteCodeRequest) (*RegisterInviteCodeReply, error) {
 	sess, err := authutil.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if !sess.IsAdmin() {
-		return nil, kerrors.Forbidden("权限不足", "只有管理员可以修改邀请码")
+		return nil, kerrors.Forbidden("权限不足", "只有管理员可以修改教师邀请码")
 	}
 	inviteCode := strings.TrimSpace(req.InviteCode)
 	if inviteCode == "" {
 		return nil, kerrors.BadRequest("参数错误", "邀请码不能为空")
 	}
-	if err := s.saveRegisterInviteCode(inviteCode); err != nil {
-		log.Errorf("保存注册邀请码失败: %v", err)
+	if err := s.saveTeacherInviteCode(inviteCode); err != nil {
+		log.Errorf("保存教师邀请码失败: %v", err)
 		return nil, kerrors.InternalServer("保存失败", "保存邀请码失败，请稍后重试")
 	}
 	return &RegisterInviteCodeReply{
 		Success:    true,
-		Message:    "邀请码已更新",
+		Message:    "教师邀请码已更新",
 		InviteCode: inviteCode,
 	}, nil
 }
@@ -351,52 +413,52 @@ func (s *AuthService) OperationLogs(ctx context.Context, req *UserOperationLogRe
 	}, nil
 }
 
-// initRegisterInviteCode 启动时用 REGISTER_INVITE_CODE 初始化落库；
+// initTeacherInviteCode 启动时用 TEACHER_INVITE_CODE 初始化落库（只播种）；
 // system_configs 已有记录时保留管理员在后台设置的值，不覆盖。
-func (s *AuthService) initRegisterInviteCode() {
+func (s *AuthService) initTeacherInviteCode() {
 	if s.db == nil {
 		return
 	}
-	envCode := strings.TrimSpace(os.Getenv(registerInviteCodeEnv))
+	envCode := strings.TrimSpace(os.Getenv(teacherInviteCodeEnv))
 	if envCode == "" {
 		return
 	}
 	config := &model.SystemConfig{}
-	result := s.db.Where("key = ?", registerInviteCodeKey).First(config)
+	result := s.db.Where("key = ?", teacherInviteCodeKey).First(config)
 	if errors.Is(result.Error, gorm.ErrRecordNotFound) {
-		if err := s.db.Create(&model.SystemConfig{Key: registerInviteCodeKey, Value: envCode}).Error; err != nil {
-			log.Errorf("初始化注册邀请码失败: %v", err)
+		if err := s.db.Create(&model.SystemConfig{Key: teacherInviteCodeKey, Value: envCode}).Error; err != nil {
+			log.Errorf("初始化教师邀请码失败: %v", err)
 		}
 		return
 	}
 	if result.Error != nil {
-		log.Errorf("读取注册邀请码配置失败: %v", result.Error)
+		log.Errorf("读取教师邀请码配置失败: %v", result.Error)
 	}
 }
 
-// getRegisterInviteCode 读取当前有效邀请码：优先 system_configs 记录，其次 REGISTER_INVITE_CODE；
-// 两者都没有时返回空串，validateRegisterInviteCode 会拒绝注册（不再有硬编码兜底）。
-func (s *AuthService) getRegisterInviteCode() string {
-	if s.db != nil {
-		config := &model.SystemConfig{}
-		result := s.db.Where("key = ?", registerInviteCodeKey).First(config)
-		if result.Error == nil {
-			if code := strings.TrimSpace(config.Value); code != "" {
-				return code
-			}
-		} else if !errors.Is(result.Error, gorm.ErrRecordNotFound) {
-			log.Errorf("读取注册邀请码配置失败: %v", result.Error)
-		}
+// getTeacherInviteCode 读取当前有效教师邀请码（只认 system_configs，不再回退环境变量，
+// 避免旧环境变量残留导致旧学生码继续可用）；未配置返回空串，注册会被拒绝。
+func (s *AuthService) getTeacherInviteCode() string {
+	if s.db == nil {
+		return ""
 	}
-	return strings.TrimSpace(os.Getenv(registerInviteCodeEnv))
-}
-
-func (s *AuthService) saveRegisterInviteCode(inviteCode string) error {
 	config := &model.SystemConfig{}
-	result := s.db.Where("key = ?", registerInviteCodeKey).First(config)
+	result := s.db.Where("key = ?", teacherInviteCodeKey).First(config)
+	if result.Error != nil {
+		if !errors.Is(result.Error, gorm.ErrRecordNotFound) {
+			log.Errorf("读取教师邀请码配置失败: %v", result.Error)
+		}
+		return ""
+	}
+	return strings.TrimSpace(config.Value)
+}
+
+func (s *AuthService) saveTeacherInviteCode(inviteCode string) error {
+	config := &model.SystemConfig{}
+	result := s.db.Where("key = ?", teacherInviteCodeKey).First(config)
 	if errors.Is(result.Error, gorm.ErrRecordNotFound) {
 		return s.db.Create(&model.SystemConfig{
-			Key:   registerInviteCodeKey,
+			Key:   teacherInviteCodeKey,
 			Value: inviteCode,
 		}).Error
 	}

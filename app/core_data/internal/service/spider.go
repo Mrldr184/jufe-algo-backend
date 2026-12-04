@@ -665,6 +665,10 @@ func (s *SpiderService) SetSpider(ctx context.Context, req *spider.SetSpiderReq)
 	if !sess.CanEditProfile(req.UserId) {
 		return nil, SetForbidden
 	}
+	// 教师（role3）没有 OJ：绑定接口直接拒绝（spec §3.2；前端也会隐藏入口，后端兜底）。
+	if !sess.CanBindOJ() {
+		return nil, errors.Forbidden("权限不足", "教师账号不支持绑定 OJ 账号")
+	}
 	platform, ok := spiderpkg.CanonicalPlatform(req.Platform)
 	if !ok {
 		return nil, errors.BadRequest("平台参数错误", "不支持的 OJ 平台")

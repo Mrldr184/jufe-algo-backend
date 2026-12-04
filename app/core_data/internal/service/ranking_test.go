@@ -129,6 +129,8 @@ func TestBuildRankingUserSQL(t *testing.T) {
 		"FROM user_solved_problems",
 		"FROM user_platform_stats",
 		"FROM user_platform_daily_stats",
+		// 0007 已删除 users.group_id，用户榜 SQL 不得再查询该列。
+		"SELECT u.id AS user_id, u.username, u.name, u.avatar, ",
 		"GREATEST(COALESCE(lc_stats.total_ac, 0), COALESCE(solved.lc_ac, 0))",
 		"ORDER BY ac_count DESC, u.id ASC",
 		"LIMIT ? OFFSET ?",
@@ -136,6 +138,9 @@ func TestBuildRankingUserSQL(t *testing.T) {
 		if !strings.Contains(sql, fragment) {
 			t.Fatalf("SQL 缺少 %q", fragment)
 		}
+	}
+	if strings.Contains(sql, "group_id") {
+		t.Fatal("用户榜 SQL 不应再引用已下线的 users.group_id")
 	}
 	// 参数尾部必须是 limit/offset（page=2,size=10 => 10/10）。
 	if args[len(args)-2] != int64(10) || args[len(args)-1] != int64(10) {
@@ -151,41 +156,11 @@ func TestBuildRankingUserSQL(t *testing.T) {
 	}
 }
 
-// TestBuildRankingTeamSQL 团队排行 SQL：稳定排序与参数数量。
-func TestBuildRankingTeamSQL(t *testing.T) {
-	loc := mustFixedShanghai(t)
-	now := time.Date(2026, 12, 2, 15, 4, 5, 0, loc)
-	sql, args := buildRankingTeamSQL(now, 1, 10)
-	if got, want := strings.Count(sql, "?"), len(args); got != want {
-		t.Fatalf("占位符 %d 个，参数 %d 个，不匹配", got, want)
-	}
-	for _, fragment := range []string{
-		"FROM groups g",
-		"FROM user_platform_stats",
-		"GREATEST(COALESCE(lc_stats.total_ac, 0), COALESCE(solved.lc_ac, 0))",
-		"JOIN member m ON m.group_id = g.id",
-		"ORDER BY ac_count DESC, g.id ASC",
-		"u.group_id <> 0",
-		"g.deleted_at IS NULL",
-	} {
-		if !strings.Contains(sql, fragment) {
-			t.Fatalf("SQL 缺少 %q", fragment)
-		}
-	}
-	if len(args) != 3 || args[0] != rankingExcludedUsername || args[1] != int64(10) || args[2] != int64(0) {
-		t.Fatalf("args = %v, want [admin 10 0]", args)
-	}
-}
-
-// TestRankingCountSQL 分页 total 查询参数校验。
+// TestRankingCountSQL 分页 total 查询参数校验；旧团队 count SQL 已随 groups 下线删除。
 func TestRankingCountSQL(t *testing.T) {
 	sql, args := buildRankingUserCountSQL()
 	if strings.Count(sql, "?") != len(args) || len(args) != 1 || args[0] != rankingExcludedUsername {
 		t.Fatalf("user count sql/args mismatch: %q %v", sql, args)
-	}
-	sql, args = buildRankingTeamCountSQL()
-	if strings.Count(sql, "?") != len(args) || len(args) != 1 || args[0] != rankingExcludedUsername {
-		t.Fatalf("team count sql/args mismatch: %q %v", sql, args)
 	}
 }
 
@@ -218,15 +193,5 @@ func TestRankingRowConversion(t *testing.T) {
 			item.Period.Ac.ThisWeek, item.Period.Submit.ThisMonth)
 	}
 
-	teams := teamRowsToRankingRows([]rankingTeamRow{{
-		GroupID: 3, Name: "Team A", Avatar: "t.png", Describe: "d",
-		Members: 4, AcCount: 20, SubmitCount: 50, LastSubmitTime: 1700000001,
-	}})
-	if len(teams) != 1 || teams[0].ID != 3 || teams[0].Members != 4 ||
-		teams[0].GroupName != "Team A" || teams[0].Name != "Team A" {
-		t.Fatalf("team row mapping = %+v", teams)
-	}
-	if teams[0].Period != nil {
-		t.Fatal("team 模式不需要 period")
-	}
+	// 旧团队行映射随 groups 下线删除，团队榜由 B5 重写后再补回团队用例。
 }

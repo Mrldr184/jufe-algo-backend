@@ -5,7 +5,7 @@
 # 已全部补入 paths；所有受保护接口统一 security: cookieAuth（juxfe_sid）。
 # 阶段 2（B2/B3）：插件授权 5 个手写路由见 /v1/user/plugin/luogu/* 与 /v1/user/admin/plugins/authorizations；
 # 插件同步 3 个无 Cookie 路由见 /v1/core/spider/luogu-sync/{start,status,page}（Header token/session）；
-# 白名单恰好 8 项（auth/login、auth/register、auth/logout、plugin token、plugin claim-code、3 个同步接口），
+# 白名单恰好 9 项（auth/login、auth/register(教师)、auth/claim-register、auth/logout、plugin token、plugin claim-code、3 个同步接口），
 # token 接口无 Cookie（security: []）且在后端做 CSRF 精确豁免，见 cmd/server/app.go。
 # 重新执行 make api 后，生成器会覆盖本文件，需按本段说明重新合并手写路由补充。
 openapi: 3.0.3
@@ -447,6 +447,8 @@ paths:
     post:
       tags:
       - Auth
+      summary: 教师注册（仅教师邀请码；学生请走 /v1/user/auth/claim-register）
+      description: 二期起注册接口只服务教师（role3），邀请码读 system_configs 的 register.invite_code.teacher；旧学生邀请码必然失败。
       operationId: Auth_Register
       requestBody:
         content:
@@ -462,108 +464,6 @@ paths:
               schema:
                 $ref: '#/components/schemas/api.user.v1.RegisterRes'
       security: []
-  /v1/user/group/create:
-    post:
-      tags:
-      - Group
-      operationId: Group_Create
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/api.user.group.CreateRequest'
-        required: true
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/api.user.group.CreateReply'
-      security:
-      - cookieAuth: []
-  /v1/user/group/delete:
-    post:
-      tags:
-      - Group
-      operationId: Group_Delete
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/api.user.group.DeleteRequest'
-        required: true
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/api.user.group.DeleteReply'
-      security:
-      - cookieAuth: []
-  /v1/user/group/get:
-    get:
-      tags:
-      - Group
-      operationId: Group_Get
-      parameters:
-      - name: id
-        in: query
-        schema:
-          type: string
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/api.user.group.GetReply'
-      security:
-      - cookieAuth: []
-  /v1/user/group/list:
-    get:
-      tags:
-      - Group
-      operationId: Group_List
-      parameters:
-      - name: page
-        in: query
-        schema:
-          type: string
-      - name: size
-        in: query
-        schema:
-          type: string
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/api.user.group.ListReply'
-      security:
-      - cookieAuth: []
-  /v1/user/group/update:
-    post:
-      tags:
-      - Group
-      operationId: Group_Update
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/api.user.group.UpdateRequest'
-        required: true
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/api.user.group.UpdateReply'
-      security:
-      - cookieAuth: []
   /v1/user/profile/get-by-id:
     get:
       tags:
@@ -622,25 +522,6 @@ paths:
                 $ref: '#/components/schemas/api.user.v1.GetByNameRes'
       security:
       - cookieAuth: []
-  /v1/user/profile/ids-by-group:
-    get:
-      tags:
-      - Profile
-      operationId: Profile_GetUserIdsByGroup
-      parameters:
-      - name: groupId
-        in: query
-        schema:
-          type: string
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/api.user.v1.GetUserIdsByGroupRes'
-      security:
-      - cookieAuth: []
   /v1/user/profile/list:
     get:
       tags:
@@ -662,26 +543,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/api.user.v1.GetListRes'
-      security:
-      - cookieAuth: []
-  /v1/user/profile/move-group:
-    post:
-      tags:
-      - Profile
-      operationId: Profile_MoveGroup
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/api.user.v1.MoveGroupReq'
-        required: true
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/api.user.v1.MoveGroupRes'
       security:
       - cookieAuth: []
   /v1/user/profile/set-email-enabled:
@@ -1218,276 +1079,6 @@ paths:
                       additionalProperties: true
                   total: *id001
                 additionalProperties: true
-  /v1/user/team/detail:
-    get:
-      tags:
-      - Team
-      summary: 获取团队详情与成员列表
-      operationId: Team_Detail
-      parameters:
-      - name: groupId
-        in: query
-        schema: *id001
-        description: 团队 ID
-      security:
-      - cookieAuth: []
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  success: *id003
-                  id: *id001
-                  name: *id002
-                  avatar: *id002
-                  describe: *id002
-                  ownerId: *id001
-                  members:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        userId: *id001
-                        name: *id002
-                        username: *id002
-                        avatar: *id002
-                        roleId:
-                          type: integer
-                          format: int32
-                      additionalProperties: true
-                additionalProperties: true
-  /v1/user/team/create:
-    post:
-      tags:
-      - Team
-      summary: 创建团队（创建者成为队长）
-      operationId: Team_Create
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                name: *id002
-                avatar: *id002
-                describe: *id002
-              additionalProperties: true
-              required:
-              - name
-      security:
-      - cookieAuth: []
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  success: *id003
-                  id: *id001
-                  name: *id002
-                  avatar: *id002
-                  describe: *id002
-                  inviteCode: *id002
-                additionalProperties: true
-  /v1/user/team/update:
-    post:
-      tags:
-      - Team
-      summary: 队长编辑团队名称、头像与描述
-      operationId: Team_Update
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                id: *id001
-                name: *id002
-                avatar: *id002
-                describe: *id002
-              additionalProperties: true
-              required:
-              - id
-      security:
-      - cookieAuth: []
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema: &id005
-                type: object
-                properties:
-                  success: *id003
-                  message: *id002
-                additionalProperties: true
-  /v1/user/team/invite:
-    post:
-      tags:
-      - Team
-      summary: 队长邀请无团队用户加入
-      operationId: Team_Invite
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                inviteeId: *id001
-              additionalProperties: true
-              required:
-              - inviteeId
-      security:
-      - cookieAuth: []
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema: *id005
-  /v1/user/team/member/remove:
-    post:
-      tags:
-      - Team
-      summary: 队长移除非队长成员
-      operationId: Team_RemoveMember
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                userId: *id001
-              additionalProperties: true
-              required:
-              - userId
-      security:
-      - cookieAuth: []
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema: *id005
-  /v1/user/team/owner/transfer:
-    post:
-      tags:
-      - Team
-      summary: 队长转移队长身份给团队成员
-      operationId: Team_TransferOwner
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                userId: *id001
-              additionalProperties: true
-              required:
-              - userId
-      security:
-      - cookieAuth: []
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema: *id005
-  /v1/user/team/leave:
-    post:
-      tags:
-      - Team
-      summary: 普通队员退出当前团队
-      operationId: Team_Leave
-      security:
-      - cookieAuth: []
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema: *id005
-  /v1/user/team/disband:
-    post:
-      tags:
-      - Team
-      summary: 队长解散团队
-      operationId: Team_Disband
-      security:
-      - cookieAuth: []
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema: *id005
-  /v1/user/team/invites:
-    get:
-      tags:
-      - Team
-      summary: 获取当前用户待处理团队邀请
-      operationId: Team_Invites
-      security:
-      - cookieAuth: []
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  success: *id003
-                  list:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        id: *id001
-                        groupId: *id001
-                        teamName: *id002
-                        inviterId: *id001
-                        inviterName: *id002
-                        createdAt: *id001
-                      additionalProperties: true
-                additionalProperties: true
-  /v1/user/team/invite/respond:
-    post:
-      tags:
-      - Team
-      summary: 同意或拒绝团队邀请
-      operationId: Team_RespondInvite
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              properties:
-                inviteId: *id001
-                accept: *id003
-              additionalProperties: true
-              required:
-              - inviteId
-              - accept
-      security:
-      - cookieAuth: []
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema: *id005
   /v1/core/statistic/platform-period:
     get:
       tags:
@@ -2356,6 +1947,296 @@ paths:
           description: 尚未生成授权码（未签发/已领取/已过期）
         '429':
           description: 进程内防爆破限流（state 2 r/s + IP 10 r/s）
+  /v1/user/auth/claim-register:
+    post:
+      tags:
+      - Auth
+      summary: 学生认领注册（学号+姓名匹配名单；公开接口，per-IP 5 次/分钟）
+      operationId: Auth_ClaimRegister
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - studentNo
+              - name
+              - username
+              - password
+              - passwordConfirm
+              properties:
+                studentNo:
+                  type: string
+                  description: 7 位或 10 位学号（两种格式都接受，入库双写）
+                name:
+                  type: string
+                username:
+                  type: string
+                password:
+                  type: string
+                  minLength: 8
+                passwordConfirm:
+                  type: string
+      responses:
+        '200':
+          description: 认领成功
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: integer
+                    format: int64
+                  message:
+                    type: string
+                  success:
+                    type: boolean
+                  userId:
+                    type: integer
+                    format: int64
+                  classAssigned:
+                    type: boolean
+                  electiveAssigned:
+                    type: boolean
+        '400':
+          description: 学号格式错误 / 姓名与名单不符 / 名单中未找到该学号
+        '409':
+          description: 该学号已被认领 / 学号或用户名已被占用
+        '429':
+          description: 认领尝试过于频繁（per-IP 5 次/分钟）
+  /v1/user/admin/roster/preview:
+    post:
+      tags:
+      - Roster
+      summary: 上传名单并生成差异预览（multipart；文件 ≤5MB、≤2000 行；仅管理员）
+      operationId: Roster_Preview
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+              - file
+              - kind
+              - term
+              properties:
+                file:
+                  type: string
+                  format: binary
+                kind:
+                  type: string
+                  enum:
+                  - admin
+                  - elective
+                term:
+                  type: string
+                  example: 2026-1
+      responses:
+        '200':
+          description: 预览成功（含 added/updated/removed 明细）
+        '400':
+          description: 名单格式错误 / 文件超限 / 学号重复（整批拒绝）
+        '403':
+          description: 非管理员
+  /v1/user/admin/roster/commit:
+    post:
+      tags:
+      - Roster
+      summary: 提交预览批次（建缺失班级、按 kind 更新班级列、按 markLeft 处理消失者）
+      operationId: Roster_Commit
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - batchId
+              properties:
+                batchId:
+                  type: integer
+                  format: int64
+                markLeft:
+                  type: boolean
+                  description: 消失者是否标离校（默认 false，仅置 absent）
+      responses:
+        '200':
+          description: 导入成功（返回 added/updated/removed）
+        '400':
+          description: 批次不存在或名单为空
+        '409':
+          description: 批次已提交或已失败
+  /v1/user/admin/roster/batches:
+    get:
+      tags:
+      - Roster
+      summary: 导入记录分页
+      operationId: Roster_Batches
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: page
+        in: query
+        schema:
+          type: integer
+          format: int64
+      - name: pageSize
+        in: query
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: OK
+  /v1/user/admin/roster/template:
+    get:
+      tags:
+      - Roster
+      summary: 下载名单模板（CSV，kind=admin|elective）
+      operationId: Roster_Template
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: kind
+        in: query
+        schema:
+          type: string
+          enum:
+          - admin
+          - elective
+      responses:
+        '200':
+          description: CSV 文件流
+  /v1/user/admin/user/list:
+    get:
+      tags:
+      - AdminUser
+      summary: 后台用户列表（含学号/班级/角色/状态，邮箱仅管理员可见）
+      operationId: AdminUser_List
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: page
+        in: query
+        schema:
+          type: integer
+          format: int64
+      - name: pageSize
+        in: query
+        schema:
+          type: integer
+          format: int64
+      - name: keyword
+        in: query
+        schema:
+          type: string
+      - name: classId
+        in: query
+        schema:
+          type: integer
+          format: int64
+      - name: roleId
+        in: query
+        schema:
+          type: string
+          description: 0 学生 / 1 助教 / 2 管理员 / 3 教师；不传为全部
+      - name: status
+        in: query
+        schema:
+          type: string
+          enum:
+          - active
+          - left
+          - graduated
+          - disabled
+      responses:
+        '200':
+          description: OK
+        '403':
+          description: 非管理员
+  /v1/user/admin/user/update-org:
+    post:
+      tags:
+      - AdminUser
+      summary: 修改用户学号/班级/角色/状态/is_test（角色或状态变化强制重登）
+      operationId: AdminUser_UpdateOrg
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - userId
+              properties:
+                userId:
+                  type: integer
+                  format: int64
+                studentId7:
+                  type: string
+                studentId10:
+                  type: string
+                classId:
+                  type: integer
+                  format: int64
+                  description: 0 表示清空行政班
+                electiveClassId:
+                  type: integer
+                  format: int64
+                  description: 0 表示清空选班班
+                status:
+                  type: string
+                  enum:
+                  - active
+                  - left
+                  - graduated
+                  - disabled
+                roleId:
+                  type: integer
+                isTest:
+                  type: boolean
+      responses:
+        '200':
+          description: 更新成功
+        '403':
+          description: 非管理员 / 改自己或管理员角色状态
+        '409':
+          description: 学号已被占用
+  /v1/user/admin/user/reset-password:
+    post:
+      tags:
+      - AdminUser
+      summary: 重置用户密码（返回一次性临时密码，token_version+1 强制重登）
+      operationId: AdminUser_ResetPassword
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+              - userId
+              properties:
+                userId:
+                  type: integer
+                  format: int64
+      responses:
+        '200':
+          description: OK（返回 tempPassword，仅本次可见）
+        '403':
+          description: 非管理员 / 重置其他管理员密码
 components:
   securitySchemes:
     cookieAuth:
@@ -3153,13 +3034,42 @@ components:
           type: string
         avatar:
           type: string
-        groupId:
-          type: integer
-          format: int64
         roleId:
           type: integer
           format: int32
+          description: 0 学生 / 1 助教 / 2 管理员 / 3 教师
         emailEnabled:
+          type: boolean
+        studentId7:
+          type: string
+          description: 7 位学号（教师/管理员为空）
+        studentId10:
+          type: string
+          description: 10 位学号
+        classId:
+          type: integer
+          format: int64
+          description: 当前行政班 ID
+        className:
+          type: string
+        classCollege:
+          type: string
+        classMajor:
+          type: string
+        electiveClassId:
+          type: integer
+          format: int64
+          description: 当前选班班 ID
+        electiveClassName:
+          type: string
+        status:
+          type: string
+          enum:
+          - active
+          - left
+          - graduated
+          - disabled
+        isTest:
           type: boolean
     JuxfeLogoutReply:
       type: object
