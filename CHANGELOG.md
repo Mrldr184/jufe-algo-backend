@@ -6,6 +6,31 @@
 - **主版本**（如 `v1.x.x → v2.0.0`）：大改架构或表结构，不向后兼容。
 
 
+## 未发布（二期 B2：团队申请制）
+
+二期「教学组织与任务系统」第二个 PR：按 spec §7 把邀请制团队重做为**申请制**，0008 迁移落 teams /
+team_members / team_applications，并给出团队统计、红点读/清与管理员治理接口。
+
+- 迁移 `0008_teams.sql`：`teams`（name/intro/announcement/leader_id/status active|disbanded）、
+  `team_members`（PK(team_id,user_id)，`user_id` 唯一 = 一人一队）、`team_applications`
+  （`viewed_by_applicant` 红点、pending 部分唯一、reviewer/reviewed_at）；索引含
+  `uq_teams_name_active`（LOWER(name) 仅 active）、`idx_teams_leader(leader_id) WHERE status='active'`、
+  `uq_team_app_pending`；Up/Down 成对、幂等、StatementBegin/End + post-check DO；migrations_test 增加 0008 清单断言。
+- 团队服务重写（`app/user/internal/service/team.go` + `team_rules.go`）：申请制入队（无邀请/无黑名单，被拒/被移出可再申请）、
+  一人一队、含队长 ≤10 人、申请中不占名额；审批用事务 + `teams` 行 `SELECT FOR UPDATE` 校验人数，并发双审批不超员；
+  解散/移出/退出同事务删除 team_members 行，解散额外取消该队 pending；组长必须先转让才能退出；解散需输入队名二次确认。
+- 接口（全部登录态，手写 handler）：`GET /v1/user/team/{list,detail,my,applications,badge}`、
+  `POST /v1/user/team/{create,apply,apply/review,member/remove,leave,owner/transfer,disband,update,applications/viewed}`。
+  红点：组长看该队待审批数，其他人看「我的申请已处理且未读」数；读/清接口一并提供。
+- 团队统计：本周 AC 合计 / 人均 AC（生涯合计 ÷ 成员数，向下取整）/ 本周活跃人数 / 成员生涯 AC 合计；
+  跨模块通过 `contracts.CoreBridge.GetUserACStats` 最小新增（SQL 留在 core_data，口径与排行榜一致；
+  未改 ranking 的 mode=team，团队榜仍由 B5 重写）。
+- 后台治理（供 B6 包装）：`GET /v1/user/admin/team/list`、`POST /v1/user/admin/team/{disband,member/remove}`（仅管理员）。
+- 权限：教师（role3）对团队只读；非组长不能审批/移人/转让/解散；管理员可看全部团队并强制解散/踢人（不能踢组长）。
+- 单测：校验/权限/状态机/统计聚合/错误识别表驱动；集成测试（-tags=integration，真实 PG16）覆盖
+  建队→申请→审批→满员拒绝→重复审批→移出→退出→转让→解散→解散后可入新队、并发双审批、同人被两队并发审批、教师只读/管理员治理。
+- openapi.yaml 新增 17 条团队/后台路径与 Team/AdminTeam tag。
+
 ## 未发布（二期 B1：身份与组织）
 
 二期「教学组织与任务系统」第一个 PR：role3 教师、学号双格式、班级、名单导入、认领注册、初始管理员与

@@ -32,6 +32,19 @@ type UserBrief struct {
 	EmailEnabled bool
 }
 
+// UserACStat 是用户维度的 AC 统计快照，供 user 模块计算团队统计（避免 user 直查 core_data 表）。
+// 口径与排行榜一致：
+//   - TotalAC：生涯 AC 合计（非力扣 = user_solved_problems 行数；力扣 = GREATEST(汇总表 total_ac, 明细行数)）；
+//   - WeekAC：本周 AC 去重题数（submit_logs 中 verdict=AC 的 (platform,problem_key)，
+//     与排行榜 period.ac.thisWeek 同口径；力扣无完整流水，不额外计入）；
+//   - WeekSubmit：本周提交数（submit_logs 非力扣行数 + 力扣日汇总 submit_cnt，用于判定「本周活跃」）。
+type UserACStat struct {
+	UserID     int64
+	TotalAC    int64
+	WeekAC     int64
+	WeekSubmit int64
+}
+
 // SpiderAccount 是用户已绑定的 OJ 账号。
 type SpiderAccount struct {
 	Platform string
@@ -84,6 +97,8 @@ type CoreBridge interface {
 	// contest_participations / feature_snapshots，与 users 软删共享同一事务。
 	PurgeUserDataTx(ctx context.Context, tx *gorm.DB, userID int64) error
 	InvalidateUserCache(ctx context.Context, userID int64)
+	// GetUserACStats 批量返回用户 AC 统计快照（团队统计用；只读、最小字段、SQL 留在 core_data）。
+	GetUserACStats(ctx context.Context, userIDs []int64) (map[int64]UserACStat, error)
 }
 
 // AgentCoreBridge 是 CoreBridge 的子接口（docs/06 §3A.1 脚注允许的只读扩展），

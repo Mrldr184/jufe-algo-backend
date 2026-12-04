@@ -28,6 +28,7 @@ type Services struct {
 	Role    *service.RoleService
 	Message *service.MessageService
 	Plugin  *service.PluginAuthorizationService
+	Team    *service.TeamService
 }
 
 // boundServices 保存模块装配好的 HTTP 服务集合，供单体启动时调用 RegisterHTTP 使用。
@@ -57,6 +58,7 @@ func RegisterHTTP(s *http.Server) {
 	registerAdminUserHTTPServer(s, services.Admin)
 	registerMessageHTTPServer(s, services.Message)
 	registerPluginHTTPServer(s, services.Plugin)
+	registerTeamHTTPServer(s, services.Team)
 }
 
 // registerAuthExtraHTTPServer 注册 1B 新增的登录态路由（proto 未变，不重新生成代码）：
@@ -88,27 +90,35 @@ func registerAuthExtraHTTPServer(s *http.Server, srv *service.AuthService) {
 	})
 }
 
+// 二期 B2 团队（申请制）操作名：旧邀请制 operation（Invite/InviteList/InviteRespond）已随 B1 下线。
 const (
-	operationTeamDetail        = "/api.user.v1.Team/Detail"
-	operationTeamCreate        = "/api.user.v1.Team/Create"
-	operationTeamUpdate        = "/api.user.v1.Team/Update"
-	operationTeamInvite        = "/api.user.v1.Team/Invite"
-	operationTeamRemoveMember  = "/api.user.v1.Team/RemoveMember"
-	operationTeamTransferOwner = "/api.user.v1.Team/TransferOwner"
-	operationTeamLeave         = "/api.user.v1.Team/Leave"
-	operationTeamDisband       = "/api.user.v1.Team/Disband"
-	operationTeamInviteList    = "/api.user.v1.Team/InviteList"
-	operationTeamInviteRespond = "/api.user.v1.Team/InviteRespond"
-	operationSystemInviteCode  = "/api.user.v1.System/RegisterInviteCode"
-	operationChangePassword    = "/api.user.v1.Profile/ChangePassword"
-	operationDeleteUser        = "/api.user.v1.Profile/DeleteUser"
-	operationMessageList       = "/api.user.v1.Message/Conversations"
-	operationMessageThread     = "/api.user.v1.Message/Thread"
-	operationMessageSend       = "/api.user.v1.Message/Send"
-	operationMessageRead       = "/api.user.v1.Message/Read"
-	operationMessageUnread     = "/api.user.v1.Message/UnreadCount"
-	operationMessageBroadcast  = "/api.user.v1.Message/Broadcast"
-	operationSystemLogs        = "/api.user.v1.System/OperationLogs"
+	operationTeamList               = "/api.user.v1.Team/List"
+	operationTeamDetail             = "/api.user.v1.Team/Detail"
+	operationTeamMy                 = "/api.user.v1.Team/My"
+	operationTeamApplications       = "/api.user.v1.Team/Applications"
+	operationTeamApplicationsViewed = "/api.user.v1.Team/ApplicationsViewed"
+	operationTeamBadge              = "/api.user.v1.Team/Badge"
+	operationTeamCreate             = "/api.user.v1.Team/Create"
+	operationTeamApply              = "/api.user.v1.Team/Apply"
+	operationTeamReview             = "/api.user.v1.Team/Review"
+	operationTeamRemoveMember       = "/api.user.v1.Team/RemoveMember"
+	operationTeamTransferOwner      = "/api.user.v1.Team/TransferOwner"
+	operationTeamLeave              = "/api.user.v1.Team/Leave"
+	operationTeamDisband            = "/api.user.v1.Team/Disband"
+	operationTeamUpdate             = "/api.user.v1.Team/Update"
+	operationAdminTeamList          = "/api.user.v1.AdminTeam/List"
+	operationAdminTeamDisband       = "/api.user.v1.AdminTeam/Disband"
+	operationAdminTeamRemoveMember  = "/api.user.v1.AdminTeam/RemoveMember"
+	operationSystemInviteCode       = "/api.user.v1.System/RegisterInviteCode"
+	operationChangePassword         = "/api.user.v1.Profile/ChangePassword"
+	operationDeleteUser             = "/api.user.v1.Profile/DeleteUser"
+	operationMessageList            = "/api.user.v1.Message/Conversations"
+	operationMessageThread          = "/api.user.v1.Message/Thread"
+	operationMessageSend            = "/api.user.v1.Message/Send"
+	operationMessageRead            = "/api.user.v1.Message/Read"
+	operationMessageUnread          = "/api.user.v1.Message/UnreadCount"
+	operationMessageBroadcast       = "/api.user.v1.Message/Broadcast"
+	operationSystemLogs             = "/api.user.v1.System/OperationLogs"
 )
 
 func registerSystemHTTPServer(s *http.Server, srv *service.AuthService) {
@@ -603,4 +613,299 @@ func requireAdminHTTPContext(ctx context.Context) (*authutil.Session, error) {
 		return nil, kerrors.Forbidden("权限不足", "仅管理员可访问该接口")
 	}
 	return sess, nil
+}
+
+// ---------------------------------------------------------------- 二期 B2 团队（申请制）
+
+// registerTeamHTTPServer 注册团队申请制接口（spec §7.5）：
+//   - 读：list/detail/my/applications/badge（登录即可，教师只读也能看）
+//   - 写：create/apply/apply/review/member/remove/leave/owner/transfer/disband/update（组长/申请人）
+//   - 红点：applications/viewed 清「我的申请结果」未读
+//   - 后台治理：admin/team/list、admin/team/disband、admin/team/member/remove（仅管理员，供 B6 包装）
+//
+// 每个 handler 必须先 http.SetOperation 再挂中间件（与既有手写路由一致）；
+// 团队接口全部要求登录（不进 cmd/server 的白名单）。
+func registerTeamHTTPServer(s *http.Server, srv *service.TeamService) {
+	r := s.Route("/")
+
+	// GET /v1/user/team/list?keyword=&sort=&page=&pageSize=
+	r.GET("/v1/user/team/list", func(ctx http.Context) error {
+		var in service.TeamListRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, operationTeamList)
+		h := ctx.Middleware(func(c context.Context, req interface{}) (interface{}, error) {
+			return srv.List(c, req.(*service.TeamListRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
+
+	// GET /v1/user/team/detail?id=
+	r.GET("/v1/user/team/detail", func(ctx http.Context) error {
+		var in service.TeamDetailRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, operationTeamDetail)
+		h := ctx.Middleware(func(c context.Context, req interface{}) (interface{}, error) {
+			return srv.Detail(c, req.(*service.TeamDetailRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
+
+	// GET /v1/user/team/my：我的团队 + 我的申请状态
+	r.GET("/v1/user/team/my", func(ctx http.Context) error {
+		http.SetOperation(ctx, operationTeamMy)
+		h := ctx.Middleware(func(c context.Context, _ interface{}) (interface{}, error) {
+			return srv.My(c)
+		})
+		out, err := h(ctx, nil)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
+
+	// GET /v1/user/team/applications?page=&pageSize=：我的申请列表（含结果）
+	r.GET("/v1/user/team/applications", func(ctx http.Context) error {
+		var in service.TeamApplicationsRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, operationTeamApplications)
+		h := ctx.Middleware(func(c context.Context, req interface{}) (interface{}, error) {
+			return srv.Applications(c, req.(*service.TeamApplicationsRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
+
+	// POST /v1/user/team/applications/viewed：清红点（applicationIds 为空 = 全部未读）
+	r.POST("/v1/user/team/applications/viewed", func(ctx http.Context) error {
+		var in service.TeamApplicationsViewedRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, operationTeamApplicationsViewed)
+		h := ctx.Middleware(func(c context.Context, req interface{}) (interface{}, error) {
+			return srv.MarkApplicationsViewed(c, req.(*service.TeamApplicationsViewedRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
+
+	// GET /v1/user/team/badge：侧栏团队红点（组长待审批 / 学生申请结果未读）
+	r.GET("/v1/user/team/badge", func(ctx http.Context) error {
+		http.SetOperation(ctx, operationTeamBadge)
+		h := ctx.Middleware(func(c context.Context, _ interface{}) (interface{}, error) {
+			return srv.Badge(c)
+		})
+		out, err := h(ctx, nil)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
+
+	// POST /v1/user/team/create
+	r.POST("/v1/user/team/create", func(ctx http.Context) error {
+		var in service.TeamCreateRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, operationTeamCreate)
+		h := ctx.Middleware(func(c context.Context, req interface{}) (interface{}, error) {
+			return srv.Create(c, req.(*service.TeamCreateRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
+
+	// POST /v1/user/team/apply
+	r.POST("/v1/user/team/apply", func(ctx http.Context) error {
+		var in service.TeamApplyRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, operationTeamApply)
+		h := ctx.Middleware(func(c context.Context, req interface{}) (interface{}, error) {
+			return srv.Apply(c, req.(*service.TeamApplyRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
+
+	// POST /v1/user/team/apply/review：组长审批（approve=true/false）
+	r.POST("/v1/user/team/apply/review", func(ctx http.Context) error {
+		var in service.TeamReviewRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, operationTeamReview)
+		h := ctx.Middleware(func(c context.Context, req interface{}) (interface{}, error) {
+			return srv.Review(c, req.(*service.TeamReviewRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
+
+	// POST /v1/user/team/member/remove：组长移出成员
+	r.POST("/v1/user/team/member/remove", func(ctx http.Context) error {
+		var in service.TeamMemberRemoveRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, operationTeamRemoveMember)
+		h := ctx.Middleware(func(c context.Context, req interface{}) (interface{}, error) {
+			return srv.RemoveMember(c, req.(*service.TeamMemberRemoveRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
+
+	// POST /v1/user/team/leave：成员退出（组长需先转让）
+	r.POST("/v1/user/team/leave", func(ctx http.Context) error {
+		var in service.TeamLeaveRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, operationTeamLeave)
+		h := ctx.Middleware(func(c context.Context, req interface{}) (interface{}, error) {
+			return srv.Leave(c, req.(*service.TeamLeaveRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
+
+	// POST /v1/user/team/owner/transfer：转让组长
+	r.POST("/v1/user/team/owner/transfer", func(ctx http.Context) error {
+		var in service.TeamTransferRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, operationTeamTransferOwner)
+		h := ctx.Middleware(func(c context.Context, req interface{}) (interface{}, error) {
+			return srv.Transfer(c, req.(*service.TeamTransferRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
+
+	// POST /v1/user/team/disband：解散（二次确认 confirmName=当前队名）
+	r.POST("/v1/user/team/disband", func(ctx http.Context) error {
+		var in service.TeamDisbandRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, operationTeamDisband)
+		h := ctx.Middleware(func(c context.Context, req interface{}) (interface{}, error) {
+			return srv.Disband(c, req.(*service.TeamDisbandRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
+
+	// POST /v1/user/team/update：改队名/简介/公告（指针字段=未传不改）
+	r.POST("/v1/user/team/update", func(ctx http.Context) error {
+		var in service.TeamUpdateRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, operationTeamUpdate)
+		h := ctx.Middleware(func(c context.Context, req interface{}) (interface{}, error) {
+			return srv.Update(c, req.(*service.TeamUpdateRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
+
+	// GET /v1/user/admin/team/list：管理员后台团队列表（含 disbanded）
+	r.GET("/v1/user/admin/team/list", func(ctx http.Context) error {
+		var in service.AdminTeamListRequest
+		if err := ctx.BindQuery(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, operationAdminTeamList)
+		h := ctx.Middleware(func(c context.Context, req interface{}) (interface{}, error) {
+			return srv.AdminList(c, req.(*service.AdminTeamListRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
+
+	// POST /v1/user/admin/team/disband：管理员强制解散
+	r.POST("/v1/user/admin/team/disband", func(ctx http.Context) error {
+		var in service.AdminTeamDisbandRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, operationAdminTeamDisband)
+		h := ctx.Middleware(func(c context.Context, req interface{}) (interface{}, error) {
+			return srv.AdminDisband(c, req.(*service.AdminTeamDisbandRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
+
+	// POST /v1/user/admin/team/member/remove：管理员踢人（不能踢组长）
+	r.POST("/v1/user/admin/team/member/remove", func(ctx http.Context) error {
+		var in service.AdminTeamMemberRemoveRequest
+		if err := ctx.Bind(&in); err != nil {
+			return err
+		}
+		http.SetOperation(ctx, operationAdminTeamRemoveMember)
+		h := ctx.Middleware(func(c context.Context, req interface{}) (interface{}, error) {
+			return srv.AdminRemoveMember(c, req.(*service.AdminTeamMemberRemoveRequest))
+		})
+		out, err := h(ctx, &in)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
+	})
 }

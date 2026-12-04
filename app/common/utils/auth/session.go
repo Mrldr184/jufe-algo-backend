@@ -91,7 +91,8 @@ func (s *Session) CanManageBulletin() bool {
 }
 
 // CanManageGroup 是否可管理旧分组：助教与管理员均可；教师与学生在二期不参与分组管理（§12.1）。
-// 二期团队（teams）落地后由 B2 的团队能力方法接管，本方法保留给旧代码过渡。
+// 二期 teams 已由 B2 落地：团队内「组长」来自 team_members.role（DB 事实），不再用本方法判断；
+// 本方法只保留给旧分组相关代码过渡（新代码勿用）。
 func (s *Session) CanManageGroup() bool {
 	return s.IsCoachOrAdmin()
 }
