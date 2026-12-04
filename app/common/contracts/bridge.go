@@ -27,7 +27,6 @@ type UserBrief struct {
 	Username     string
 	Name         string
 	Avatar       string
-	GroupID      int64
 	Email        string
 	RoleID       int
 	EmailEnabled bool
@@ -42,7 +41,9 @@ type SpiderAccount struct {
 // PluginTokenInfo 是插件 device_token 校验通过后的授权快照（供 core_data 同步接口使用）。
 // 只包含同步所需的只读字段，不含 token 明文。
 type PluginTokenInfo struct {
-	UserID          int64
+	UserID int64
+	// RoleID 授权用户的角色（0 学生 / 1 助教 / 2 管理员 / 3 教师）；教师不允许绑定/同步 OJ。
+	RoleID          int
 	AuthorizationID int64
 	Platform        string
 	OjUID           string
@@ -67,7 +68,6 @@ var (
 
 // UserBridge 由 app/user 模块实现，供 core_data 与可选 agent 进程内直接调用（零网络/零 gRPC）。
 type UserBridge interface {
-	GetUserIdsByGroup(ctx context.Context, groupID int64) ([]int64, error)
 	GetUsersByIDs(ctx context.Context, userIDs []int64) (map[int64]UserBrief, error)
 	GetUserBrief(ctx context.Context, userID int64) (*UserBrief, error)
 	// ValidatePluginToken 校验插件 device_token（同步热路径 fail-closed）：

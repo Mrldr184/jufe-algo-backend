@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"cwxu-algo/app/common/contracts"
+	"cwxu-algo/app/common/permission"
 	"cwxu-algo/app/user/internal/data/dal"
 	"cwxu-algo/app/user/internal/data/model"
 	"cwxu-algo/app/user/internal/service"
@@ -30,20 +31,6 @@ func newUserBridge(db *gorm.DB, pluginAuthDal *dal.PluginAuthorizationDal) *user
 	return &userBridge{db: db, pluginAuthDal: pluginAuthDal}
 }
 
-// GetUserIdsByGroup 返回某个组下的全部用户 ID。
-func (b *userBridge) GetUserIdsByGroup(ctx context.Context, groupID int64) ([]int64, error) {
-	if b == nil || b.db == nil {
-		return nil, fmt.Errorf("user bridge: 数据库未初始化")
-	}
-	var ids []int64
-	if err := b.db.WithContext(ctx).Model(&model.User{}).
-		Where("group_id = ?", groupID).
-		Pluck("id", &ids).Error; err != nil {
-		return nil, err
-	}
-	return ids, nil
-}
-
 // GetUsersByIDs 批量返回用户摘要，供排行榜等场景一次取齐。
 func (b *userBridge) GetUsersByIDs(ctx context.Context, userIDs []int64) (map[int64]contracts.UserBrief, error) {
 	result := make(map[int64]contracts.UserBrief, len(userIDs))
@@ -55,7 +42,7 @@ func (b *userBridge) GetUsersByIDs(ctx context.Context, userIDs []int64) (map[in
 	}
 	var users []model.User
 	if err := b.db.WithContext(ctx).
-		Select("id, username, name, avatar, group_id, email, role_id, email_enabled").
+		Select("id, username, name, avatar, email, role_id, email_enabled").
 		Where("id IN ?", userIDs).
 		Find(&users).Error; err != nil {
 		return nil, err
@@ -73,7 +60,7 @@ func (b *userBridge) GetUserBrief(ctx context.Context, userID int64) (*contracts
 	}
 	var user model.User
 	if err := b.db.WithContext(ctx).
-		Select("id, username, name, avatar, group_id, email, role_id, email_enabled").
+		Select("id, username, name, avatar, email, role_id, email_enabled").
 		Where("id = ?", userID).
 		First(&user).Error; err != nil {
 		if err == gorm.ErrRecordNotFound {
@@ -112,12 +99,25 @@ func (b *userBridge) ValidatePluginToken(ctx context.Context, token, scope strin
 	if err := checkPluginAuthorizationState(row, now, revokedInRedis); err != nil {
 		return nil, err
 	}
+	// 兜底（spec §3.2）：教师（role3）没有 OJ，任何已存在的授权也必须 fail-closed 拒绝。
+	var user model.User
+	if err := b.db.WithContext(ctx).Select("id", "role_id").Where("id = ?", row.UserID).First(&user).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, contracts.ErrPluginTokenInvalid
+		}
+		return nil, err
+	}
+	if user.RoleID == permission.RoleTeacher {
+		log.Errorf("plugin token validate: 教师账号不允许同步 OJ userID=%d", row.UserID)
+		return nil, contracts.ErrPluginTokenInvalid
+	}
 	if err := b.pluginAuthDal.TouchLastUsed(ctx, row.ID, now); err != nil {
 		// last_used_at 只是展示信息，写失败不影响本次同步（不改 fail-closed 语义）。
 		log.Errorf("plugin token validate: 更新 last_used_at 失败 authorizationID=%d err=%v", row.ID, err)
 	}
 	return &contracts.PluginTokenInfo{
 		UserID:          row.UserID,
+		RoleID:          user.RoleID,
 		AuthorizationID: int64(row.ID),
 		Platform:        service.PluginPlatform(row.Provider),
 		OjUID:           row.OjUID,
@@ -154,7 +154,6 @@ func toUserBrief(user model.User) contracts.UserBrief {
 		Username:     user.Username,
 		Name:         user.Name,
 		Avatar:       user.Avatar,
-		GroupID:      user.GroupId,
 		Email:        user.Email,
 		RoleID:       user.RoleID,
 		EmailEnabled: user.EmailEnabled,

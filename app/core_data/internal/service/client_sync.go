@@ -664,8 +664,23 @@ func (s *ClientSyncService) resolveSyncBinding(ctx context.Context, identity *co
 	return "", "", syncError(http.StatusBadRequest, "INVALID_OJ_UID", "洛谷 UID 无效")
 }
 
+// coreDataRoleTeacher 与 app/common/permission.RoleTeacher 保持一致；core_data 不 import user 模块，
+// 这里只用于「教师不允许自动建 OJ 绑定」的兜底判定（spec §3.2 第三落点）。
+const coreDataRoleTeacher = 3
+
 // ensureSyncBinding 校验/建立 OJ 绑定；QOJ 首次同步允许自动建绑定，但必须账号一致。
 func (s *ClientSyncService) ensureSyncBinding(ctx context.Context, userID int64, platformName, ojUID string) (*model.Platform, error) {
+	// 首次同步自动建绑定前必须确认不是教师账号（教师无 OJ，禁止同步）。
+	var userRoles []int
+	if err := s.db.WithContext(ctx).Table("users").Where("id = ? AND deleted_at IS NULL", userID).Pluck("role_id", &userRoles).Error; err != nil {
+		return nil, syncError(http.StatusInternalServerError, "SYNC_UNAVAILABLE", "同步服务暂不可用")
+	}
+	if len(userRoles) == 0 {
+		return nil, syncError(http.StatusUnauthorized, "USER_NOT_FOUND", "账号不存在或已注销")
+	}
+	if userRoles[0] == coreDataRoleTeacher {
+		return nil, syncError(http.StatusForbidden, "TEACHER_NOT_ALLOWED", "教师账号不支持绑定或同步 OJ")
+	}
 	var binding model.Platform
 	err := s.db.WithContext(ctx).
 		Where("user_id = ? AND platform = ?", userID, platformName).
