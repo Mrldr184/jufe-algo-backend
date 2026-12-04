@@ -560,3 +560,94 @@ func TestMigration0004Inventory(t *testing.T) {
 		t.Fatal("0004 up section must not contain destructive DROP TABLE")
 	}
 }
+
+// TestMigration0005Inventory 验证 0005 创建插件授权表、token 哈希唯一约束与三条查询索引，
+// 并有后置校验（表/唯一约束/索引）与 Down 段；Up 段不得包含破坏性 DROP TABLE。
+func TestMigration0005Inventory(t *testing.T) {
+	mf := loadMigrationByVersion(t, 5)
+	res := scanAnnotations(t, mf.name, mf.body)
+	up := res.upSQL.String()
+	down := res.downSQL.String()
+
+	for _, mustContain := range []string{
+		"CREATE TABLE IF NOT EXISTS plugin_authorizations (",
+		"  user_id        BIGINT       NOT NULL,",
+		"  provider       VARCHAR(16)  NOT NULL,",
+		"  platform       VARCHAR(16)  NOT NULL,",
+		"  oj_uid         VARCHAR(64)  NOT NULL DEFAULT '',",
+		"  client_kind    VARCHAR(32)  NOT NULL DEFAULT '',",
+		"  client_version VARCHAR(32)  NOT NULL DEFAULT '',",
+		"  token_hash     VARCHAR(80)  NOT NULL UNIQUE,",
+		"  risk_version   VARCHAR(32)  NOT NULL DEFAULT '',",
+		"  scope          VARCHAR(64)  NOT NULL DEFAULT '',",
+		"  accepted_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW(),",
+		"  expires_at     TIMESTAMPTZ  NOT NULL,",
+		"  last_used_at   TIMESTAMPTZ,",
+		"  revoked_at     TIMESTAMPTZ,",
+		"idx_plugin_auth_user_provider",
+		"idx_plugin_auth_expires_at",
+		"idx_plugin_auth_revoked_at",
+		"RAISE EXCEPTION '0005 migration verification failed",
+		"to_regclass('public.plugin_authorizations')",
+		"information_schema.columns",
+		"c.contype = 'u'",
+		"a.attname = 'token_hash'",
+	} {
+		if !strings.Contains(up, mustContain) {
+			t.Errorf("0005 up section missing %q", mustContain)
+		}
+	}
+	if !strings.Contains(down, "DROP TABLE IF EXISTS plugin_authorizations ") {
+		t.Errorf("0005 down section must drop plugin_authorizations")
+	}
+	if strings.Contains(up, "DROP TABLE") {
+		t.Fatal("0005 up section must not contain destructive DROP TABLE")
+	}
+}
+
+// TestMigration0006Inventory 验证 0006 创建同步会话审计表、分页幂等回执表（复合主键+级联外键），
+// 给 platforms 增加 client_sync_completed_at 列，并有后置校验与 Down 段；Up 段不得包含破坏性 DROP TABLE。
+func TestMigration0006Inventory(t *testing.T) {
+	mf := loadMigrationByVersion(t, 6)
+	res := scanAnnotations(t, mf.name, mf.body)
+	up := res.upSQL.String()
+	down := res.downSQL.String()
+
+	for _, mustContain := range []string{
+		"CREATE TABLE IF NOT EXISTS client_sync_audits (",
+		"CREATE TABLE IF NOT EXISTS client_sync_page_receipts (",
+		"  retention_until   TIMESTAMPTZ NOT NULL,",
+		"  processed_pages   INT         NOT NULL DEFAULT 0 CHECK (processed_pages >= 0),",
+		"  inserted          INT         NOT NULL DEFAULT 0 CHECK (inserted >= 0),",
+		"  session_id    VARCHAR(64) NOT NULL REFERENCES client_sync_audits(session_id) ON DELETE CASCADE,",
+		"  response_json JSONB       NOT NULL,",
+		"  PRIMARY KEY (session_id, restart, page)",
+		"idx_client_sync_audits_retention",
+		"idx_client_sync_audits_user_started",
+		"idx_client_sync_audits_authorization",
+		"ADD COLUMN IF NOT EXISTS client_sync_completed_at TIMESTAMPTZ;",
+		"RAISE EXCEPTION '0006 migration verification failed",
+		"to_regclass('public.client_sync_audits')",
+		"to_regclass('public.client_sync_page_receipts')",
+		"udt_name = 'jsonb'",
+		"contype = 'p'",
+		"contype = 'f'",
+		"confdeltype = 'c'",
+	} {
+		if !strings.Contains(up, mustContain) {
+			t.Errorf("0006 up section missing %q", mustContain)
+		}
+	}
+	for _, mustDrop := range []string{
+		"DROP TABLE IF EXISTS client_sync_page_receipts ",
+		"DROP TABLE IF EXISTS client_sync_audits ",
+		"DROP COLUMN IF EXISTS client_sync_completed_at",
+	} {
+		if !strings.Contains(down, mustDrop) {
+			t.Errorf("0006 down section missing %q", mustDrop)
+		}
+	}
+	if strings.Contains(up, "DROP TABLE") {
+		t.Fatal("0006 up section must not contain destructive DROP TABLE")
+	}
+}
