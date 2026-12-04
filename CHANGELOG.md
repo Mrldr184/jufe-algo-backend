@@ -5,6 +5,15 @@
 - **次版本**（如 `v1.1.2 → v1.2.0`）：加一组完整新功能。
 - **主版本**（如 `v1.x.x → v2.0.0`）：大改架构或表结构，不向后兼容。
 
+## 未发布（阶段 2：部署探活 4 条）
+
+- `deploy/scripts/deploy-release.sh` 的 `check_health` 新增 4 条阶段 2 断言（沿用现有 style 与失败即自动回滚语义）：
+  ① 授权页 GET /plugin/sync/authorize（写死 state/code_challenge/platform/oj_uid/client_kind/client_version/risk_version）→ 200 且 body 含 postMessage；
+  ② GET /api/user/plugin/luogu/authorizations 未登录 → 401；
+  ③ POST /api/core/spider/luogu-sync/start 无 Header → 400/401/403 且 body 为 JSON（不是 nginx HTML），打印 code；
+  ④ GET /userscript/juxfe-algo-sync.meta.js → 200 且 Content-Type 含 application/javascript、响应头含 expires 或 Cache-Control。
+- 入口地址沿用 HTTPS 443 优先、未启用 HTTPS 回退明文站点端口的既有做法。
+
 ## 未发布（阶段 2：力扣抓取加固）
 
 - 力扣公开接口新增 429/403 识别与指数退避：1s → 2s → 4s 封顶（带 0~250ms 抖动），单请求最多尝试 3 次；遇到网络错误同样按退避重试。

@@ -178,11 +178,102 @@ health_probe_userscript_404() {
   return 1
 }
 
+# 阶段 2（v5 §6.5 / docs/24）：授权页必须可打开且含 postMessage（脚本靠它回传 code）。
+# 注意 query 参数与前端授权页契约一致（写死，不要改）；被 SPA fallback 的裸 200 也必须有 postMessage。
+health_probe_authorize_page() {
+  local -a entry_urls=(
+    "https://127.0.0.1/plugin/sync/authorize?state=probe&code_challenge=probe&platform=LuoGu&oj_uid=1&client_kind=userscript&client_version=0.1.1&risk_version=2026-12-04-v1"
+    "http://127.0.0.1:${NGINX_PORT:-8088}/plugin/sync/authorize?state=probe&code_challenge=probe&platform=LuoGu&oj_uid=1&client_kind=userscript&client_version=0.1.1&risk_version=2026-12-04-v1"
+  )
+  local url resp code body
+  for url in "${entry_urls[@]}"; do
+    resp="$(curl -s -k --max-time 5 -w '\n%{http_code}' "${url}" 2>/dev/null || true)"
+    code="${resp##*$'\n'}"
+    body="${resp%$'\n'*}"
+    if [[ "${code}" == "200" && "${body}" == *postMessage* ]]; then
+      echo "OK: authorize page probe ${url} -> HTTP 200 + postMessage"
+      return 0
+    fi
+    echo "WARN: authorize page probe ${url} -> HTTP ${code:-000} (expect 200 + postMessage)"
+  done
+  return 1
+}
+
+# 阶段 2：未登录访问插件授权列表必须 401（Cookie 会话接口，不能被 nginx 返回 200 HTML）。
+health_probe_plugin_auth_required() {
+  local -a entry_urls=(
+    "https://127.0.0.1/api/user/plugin/luogu/authorizations"
+    "http://127.0.0.1:${NGINX_PORT:-8088}/api/user/plugin/luogu/authorizations"
+  )
+  local url code
+  for url in "${entry_urls[@]}"; do
+    code="$(probe_code "${url}")"
+    if [[ "${code}" == "401" ]]; then
+      echo "OK: plugin auth probe ${url} -> HTTP 401"
+      return 0
+    fi
+    echo "WARN: plugin auth probe ${url} -> HTTP ${code:-000} (expect 401)"
+  done
+  return 1
+}
+
+# 阶段 2：无 Header 调同步 start 必须是业务 JSON（400/401/403 且 body 以 { 开头），
+# 不能是 nginx 的 404/403 HTML（说明 /api/ → /v1/ 反代或白名单接线错了）。
+health_probe_sync_start_business_json() {
+  local -a entry_urls=(
+    "https://127.0.0.1/api/core/spider/luogu-sync/start"
+    "http://127.0.0.1:${NGINX_PORT:-8088}/api/core/spider/luogu-sync/start"
+  )
+  local url resp code body
+  for url in "${entry_urls[@]}"; do
+    resp="$(curl -s -k -X POST -H 'Content-Type: application/json' -d '{}' --max-time 5 -w '\n%{http_code}' "${url}" 2>/dev/null || true)"
+    code="${resp##*$'\n'}"
+    body="${resp%$'\n'*}"
+    if [[ "${code}" =~ ^(400|401|403)$ && "${body}" == \{* ]]; then
+      echo "OK: sync start probe ${url} -> HTTP ${code}（业务 JSON，code=${code}）"
+      return 0
+    fi
+    echo "WARN: sync start probe ${url} -> HTTP ${code:-000} body=${body:0:120} (expect 400/401/403 business JSON)"
+  done
+  return 1
+}
+
+# 阶段 2：真实静态脚本必须 200 + application/javascript + 缓存头（Tampermonkey 更新检查依赖）。
+health_probe_userscript_asset() {
+  local -a entry_urls=(
+    "https://127.0.0.1/userscript/juxfe-algo-sync.meta.js"
+    "http://127.0.0.1:${NGINX_PORT:-8088}/userscript/juxfe-algo-sync.meta.js"
+  )
+  local url resp code headers
+  for url in "${entry_urls[@]}"; do
+    resp="$(curl -s -k -D - -o /dev/null --max-time 5 -w 'HTTP_CODE:%{http_code}' "${url}" 2>/dev/null || true)"
+    if [[ "${resp}" != *HTTP_CODE:* ]]; then
+      echo "WARN: userscript asset probe ${url} -> connection failed (expect 200 + application/javascript + expires/Cache-Control)"
+      continue
+    fi
+    code="${resp##*HTTP_CODE:}"
+    headers="${resp%HTTP_CODE:*}"
+    if [[ "${code}" == "200" ]] &&
+      grep -qi '^content-type: application/javascript' <<<"${headers}" &&
+      grep -qi -E '^(expires:|cache-control:)' <<<"${headers}"; then
+      echo "OK: userscript asset probe ${url} -> HTTP 200 + application/javascript + cache headers"
+      return 0
+    fi
+    echo "WARN: userscript asset probe ${url} -> HTTP ${code:-000} (expect 200 + application/javascript + expires/Cache-Control)"
+  done
+  return 1
+}
+
 check_health() {
   health_probe_backend || return 1
   health_probe_entry || return 1
   health_probe_userscript_404 || return 1
-  echo "Health checks passed (unauthenticated /api/user/auth/me -> 401; /userscript/* -> 404)."
+  # 阶段 2 探活（docs/24）：前端/nginx 就绪后再断言 4 条插件链路。
+  health_probe_authorize_page || return 1
+  health_probe_plugin_auth_required || return 1
+  health_probe_sync_start_business_json || return 1
+  health_probe_userscript_asset || return 1
+  echo "Health checks passed (401 探针 + /userscript/* 404 + 授权页 postMessage + 插件 401 + 同步业务 JSON + 脚本资源 200)."
   return 0
 }
 
