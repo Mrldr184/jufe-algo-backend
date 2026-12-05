@@ -17,6 +17,7 @@ package migrations
 //   6. goose 注解状态机、DO 美元块包裹、StatementEnd 后必须普通行（复用旧扫描器语义）。
 
 import (
+	"fmt"
 	"io/fs"
 	"regexp"
 	"slices"
@@ -770,5 +771,584 @@ func TestNoLegacyBaselineTraces(t *testing.T) {
 		if strings.Contains(mf.body, forbidden) {
 			t.Errorf("v1 基线残留旧迁移痕迹 %q", forbidden)
 		}
+	}
+}
+
+// ----------------------------------------------------------------------------
+// L1（用户批准）：结构测试加严——主键组成 + 列类型/可空/默认值/生成列断言。
+//
+// 做法：用下方 parseBaselineSchema 解析 0001_v1_baseline.sql 的真实 DDL，
+// 再与手写 expected* 比对（解析结果 != 期望表，避免「同源自证」）。
+// 任何表出现全新 DDL 形态（无法解析）会直接 Fatal，提示补解析器而不是放宽期望。
+// ----------------------------------------------------------------------------
+
+// columnSpec 是基线列的最小结构快照（可比对 struct，可直接 == 比较）。
+//   - Type：规范化类型文本（含长度/精度/[]），如 VARCHAR(16) / CHAR(7) / TIMESTAMPTZ / TEXT[]；
+//   - Nullable：DDL 未写 NOT NULL（且非 PRIMARY KEY）即 true；
+//   - Default：规范化 DEFAULT 表达式；空串表示无默认值；
+//   - Generated：生成列表达式（GENERATED ALWAYS AS (...) STORED）；空串表示普通列。
+type columnSpec struct {
+	Type      string
+	Nullable  bool
+	Default   string
+	Generated string
+}
+
+// expectedPrimaryKeys 是 36 张表的真实主键列组成（顺序即 DDL PRIMARY KEY 列顺序）。
+var expectedPrimaryKeys = map[string][]string{
+	"classes":                   {"id"},
+	"users":                     {"id"},
+	"plugin_authorizations":     {"id"},
+	"operation_logs":            {"id"},
+	"system_configs":            {"key"},
+	"roster_batches":            {"id"},
+	"roster_entries":            {"id"},
+	"platforms":                 {"id"},
+	"spider_sync_statuses":      {"user_id", "platform"},
+	"spider_refresh_jobs":       {"id"},
+	"client_sync_audits":        {"session_id"},
+	"client_sync_page_receipts": {"session_id", "restart", "page"},
+	"contests":                  {"id"},
+	"contest_participations":    {"contest_ref_id", "user_id"},
+	"contest_calendar":          {"id"},
+	"submit_logs":               {"id"},
+	"user_solved_problems":      {"user_id", "platform", "problem_key"},
+	"user_platform_stats":       {"user_id", "platform"},
+	"user_platform_daily_stats": {"user_id", "platform", "stat_date"},
+	"teams":                     {"id"},
+	"team_members":              {"team_id", "user_id"},
+	"team_applications":         {"id"},
+	"tasks":                     {"id"},
+	"task_items":                {"id"},
+	"task_targets":              {"id"},
+	"task_item_checks":          {"item_id", "user_id"},
+	"task_snapshots":            {"task_id"},
+	"culture_assets":            {"id"},
+	"culture_articles":          {"id"},
+	"culture_likes":             {"article_id", "user_id"},
+	"culture_favorites":         {"article_id", "user_id"},
+	"culture_honors":            {"id"},
+	"bulletins":                 {"id"},
+	"direct_message_threads":    {"id"},
+	"direct_messages":           {"id"},
+	"feature_snapshots":         {"id"},
+}
+
+// expectedColumnSpecs 覆盖 13 张改造/新增表的**每一列**（类型/可空/默认/生成列）。
+var expectedColumnSpecs = map[string]map[string]columnSpec{
+	"classes": {
+		"id":         {"BIGSERIAL", false, "", ""},
+		"type":       {"VARCHAR(16)", false, "", ""},
+		"name":       {"VARCHAR(128)", false, "", ""},
+		"college":    {"VARCHAR(128)", false, "''", ""},
+		"major":      {"VARCHAR(128)", false, "''", ""},
+		"status":     {"VARCHAR(16)", false, "'active'", ""},
+		"created_at": {"TIMESTAMPTZ", false, "NOW()", ""},
+		"updated_at": {"TIMESTAMPTZ", false, "NOW()", ""},
+	},
+	"users": {
+		"id":                {"BIGSERIAL", false, "", ""},
+		"created_at":        {"TIMESTAMPTZ", true, "", ""},
+		"updated_at":        {"TIMESTAMPTZ", true, "", ""},
+		"deleted_at":        {"TIMESTAMPTZ", true, "", ""},
+		"username":          {"VARCHAR(64)", false, "", ""},
+		"password":          {"VARCHAR(255)", false, "", ""},
+		"avatar":            {"TEXT", false, "''", ""},
+		"name":              {"VARCHAR(64)", false, "''", ""},
+		"email":             {"VARCHAR(255)", false, "''", ""},
+		"role_id":           {"SMALLINT", false, "0", ""},
+		"email_enabled":     {"BOOLEAN", false, "TRUE", ""},
+		"token_version":     {"INT", false, "1", ""},
+		"status":            {"VARCHAR(16)", false, "'active'", ""},
+		"student_id":        {"VARCHAR(10)", true, "", ""},
+		"student_id_7":      {"CHAR(7)", true, "", "substr(student_id, 3, 3) || substr(student_id, 7, 4)"},
+		"class_id":          {"BIGINT", true, "", ""},
+		"elective_class_id": {"BIGINT", true, "", ""},
+		"is_test":           {"BOOLEAN", false, "FALSE", ""},
+	},
+	"roster_batches": {
+		"id":               {"BIGSERIAL", false, "", ""},
+		"kind":             {"VARCHAR(16)", false, "", ""},
+		"file_name":        {"VARCHAR(255)", false, "''", ""},
+		"file_size_bytes":  {"BIGINT", false, "0", ""},
+		"file_sha256":      {"CHAR(64)", false, "''", ""},
+		"template_version": {"VARCHAR(16)", false, "'v1'", ""},
+		"parser_version":   {"VARCHAR(32)", false, "''", ""},
+		"uploaded_by":      {"BIGINT", false, "0", ""},
+		"total_rows":       {"INT", false, "0", ""},
+		"added_rows":       {"INT", false, "0", ""},
+		"updated_rows":     {"INT", false, "0", ""},
+		"status":           {"VARCHAR(16)", false, "'previewed'", ""},
+		"diff_json":        {"JSONB", true, "", ""},
+		"error_code":       {"VARCHAR(64)", false, "''", ""},
+		"error_message":    {"TEXT", false, "''", ""},
+		"created_at":       {"TIMESTAMPTZ", false, "NOW()", ""},
+		"committed_at":     {"TIMESTAMPTZ", true, "", ""},
+		"aborted_at":       {"TIMESTAMPTZ", true, "", ""},
+	},
+	"roster_entries": {
+		"id":           {"BIGSERIAL", false, "", ""},
+		"kind":         {"VARCHAR(16)", false, "", ""},
+		"batch_id":     {"BIGINT", false, "", ""},
+		"row_no":       {"INT", false, "0", ""},
+		"student_id":   {"VARCHAR(10)", false, "", ""},
+		"student_id_7": {"CHAR(7)", true, "", "substr(student_id, 3, 3) || substr(student_id, 7, 4)"},
+		"name":         {"VARCHAR(128)", false, "", ""},
+		"college":      {"VARCHAR(128)", false, "''", ""},
+		"major":        {"VARCHAR(128)", false, "''", ""},
+		"class_name":   {"VARCHAR(128)", false, "''", ""},
+		"user_id":      {"BIGINT", false, "0", ""},
+		"claim_status": {"VARCHAR(16)", false, "'pending'", ""},
+		"source_row":   {"JSONB", true, "", ""},
+		"errors":       {"JSONB", false, "'[]'::jsonb", ""},
+		"created_at":   {"TIMESTAMPTZ", false, "NOW()", ""},
+		"committed_at": {"TIMESTAMPTZ", true, "", ""},
+	},
+	"platforms": {
+		"id":              {"BIGSERIAL", false, "", ""},
+		"user_id":         {"BIGINT", false, "", ""},
+		"platform":        {"VARCHAR(16)", false, "", ""},
+		"username":        {"VARCHAR(128)", false, "", ""},
+		"binding_version": {"INT", false, "1", ""},
+		"bound_at":        {"TIMESTAMPTZ", false, "NOW()", ""},
+		"created_at":      {"TIMESTAMPTZ", false, "NOW()", ""},
+		"updated_at":      {"TIMESTAMPTZ", false, "NOW()", ""},
+	},
+	"spider_sync_statuses": {
+		"user_id":             {"BIGINT", false, "", ""},
+		"platform":            {"VARCHAR(16)", false, "", ""},
+		"mode":                {"VARCHAR(16)", false, "'server'", ""},
+		"status":              {"VARCHAR(16)", false, "'idle'", ""},
+		"last_started_at":     {"TIMESTAMPTZ", true, "", ""},
+		"last_finished_at":    {"TIMESTAMPTZ", true, "", ""},
+		"last_success_at":     {"TIMESTAMPTZ", true, "", ""},
+		"last_error":          {"TEXT", false, "''", ""},
+		"last_fetched_count":  {"BIGINT", false, "0", ""},
+		"consecutive_failure": {"BIGINT", false, "0", ""},
+		"head_submit_id":      {"VARCHAR(64)", false, "''", ""},
+		"pending_full_sync":   {"BOOLEAN", false, "FALSE", ""},
+		"updated_at":          {"TIMESTAMPTZ", false, "NOW()", ""},
+	},
+	"spider_refresh_jobs": {
+		"id":            {"BIGSERIAL", false, "", ""},
+		"user_id":       {"BIGINT", false, "", ""},
+		"platform":      {"VARCHAR(16)", false, "''", ""},
+		"kind":          {"VARCHAR(16)", false, "'manual'", ""},
+		"source":        {"VARCHAR(32)", false, "''", ""},
+		"requested_by":  {"BIGINT", false, "0", ""},
+		"status":        {"VARCHAR(16)", false, "", ""},
+		"attempts":      {"INT", false, "0", ""},
+		"created_at":    {"TIMESTAMPTZ", false, "NOW()", ""},
+		"started_at":    {"TIMESTAMPTZ", true, "", ""},
+		"finished_at":   {"TIMESTAMPTZ", true, "", ""},
+		"error_code":    {"VARCHAR(64)", false, "''", ""},
+		"error_message": {"TEXT", false, "''", ""},
+	},
+	"submit_logs": {
+		"id":           {"BIGSERIAL", false, "", ""},
+		"user_id":      {"BIGINT", false, "", ""},
+		"platform":     {"VARCHAR(16)", false, "", ""},
+		"submit_id":    {"VARCHAR(64)", false, "", ""},
+		"contest_id":   {"VARCHAR(128)", false, "''", ""},
+		"problem_key":  {"VARCHAR(255)", false, "", ""},
+		"problem_name": {"TEXT", false, "''", ""},
+		"verdict":      {"VARCHAR(16)", false, "", ""},
+		"language":     {"VARCHAR(64)", false, "''", ""},
+		"raw_status":   {"VARCHAR(128)", false, "''", ""},
+		"time":         {"TIMESTAMPTZ", false, "", ""},
+		"created_at":   {"TIMESTAMPTZ", false, "NOW()", ""},
+	},
+	"user_solved_problems": {
+		"user_id":       {"BIGINT", false, "", ""},
+		"platform":      {"VARCHAR(16)", false, "", ""},
+		"problem_key":   {"VARCHAR(255)", false, "", ""},
+		"problem_name":  {"TEXT", false, "''", ""},
+		"first_ac_time": {"TIMESTAMPTZ", false, "", ""},
+	},
+	"user_platform_daily_stats": {
+		"user_id":    {"BIGINT", false, "", ""},
+		"platform":   {"VARCHAR(16)", false, "", ""},
+		"stat_date":  {"DATE", false, "", ""},
+		"submits":    {"INT", false, "0", ""},
+		"ac_submits": {"INT", false, "0", ""},
+		"ac_count":   {"INT", false, "0", ""},
+		"updated_at": {"TIMESTAMPTZ", false, "NOW()", ""},
+	},
+	"contest_calendar": {
+		"id":                  {"BIGSERIAL", false, "", ""},
+		"platform":            {"VARCHAR(16)", false, "", ""},
+		"platform_contest_id": {"VARCHAR(128)", false, "", ""},
+		"title":               {"TEXT", false, "''", ""},
+		"url":                 {"TEXT", false, "''", ""},
+		"start_at":            {"TIMESTAMPTZ", false, "", ""},
+		"duration_seconds":    {"INT", false, "0", ""},
+		"end_at":              {"TIMESTAMPTZ", false, "", ""},
+		"rule_type":           {"VARCHAR(32)", false, "''", ""},
+		"kind":                {"VARCHAR(16)", false, "'other'", ""},
+		"source":              {"VARCHAR(16)", false, "'api'", ""},
+		"raw":                 {"JSONB", true, "", ""},
+		"first_seen_at":       {"TIMESTAMPTZ", false, "NOW()", ""},
+		"last_seen_at":        {"TIMESTAMPTZ", false, "NOW()", ""},
+		"created_at":          {"TIMESTAMPTZ", false, "NOW()", ""},
+		"updated_at":          {"TIMESTAMPTZ", false, "NOW()", ""},
+	},
+	"operation_logs": {
+		"id":            {"BIGSERIAL", false, "", ""},
+		"service":       {"VARCHAR(32)", false, "''", ""},
+		"action":        {"VARCHAR(64)", false, "''", ""},
+		"operator_id":   {"BIGINT", false, "0", ""},
+		"operator_role": {"SMALLINT", false, "0", ""},
+		"target_type":   {"VARCHAR(64)", false, "''", ""},
+		"target_id":     {"BIGINT", false, "0", ""},
+		"detail":        {"JSONB", false, "'{}'::jsonb", ""},
+		"created_at":    {"TIMESTAMPTZ", false, "NOW()", ""},
+	},
+	"system_configs": {
+		"key":        {"VARCHAR(128)", false, "", ""},
+		"value":      {"TEXT", false, "''", ""},
+		"updated_by": {"BIGINT", false, "0", ""},
+		"updated_at": {"TIMESTAMPTZ", false, "NOW()", ""},
+	},
+}
+
+// expectedKeyColumnSpecs 是保留类表的关键列抽样（JSONB / 数组 / 部分唯一索引依赖列等）；
+// 保留表至少要断 PK + 关键列，防止「保留表」被顺手改坏却无人发现。
+var expectedKeyColumnSpecs = map[string]map[string]columnSpec{
+	"plugin_authorizations": {
+		"token_hash": {"VARCHAR(80)", false, "", ""},
+		"expires_at": {"TIMESTAMPTZ", false, "", ""},
+		"revoked_at": {"TIMESTAMPTZ", true, "", ""},
+	},
+	"client_sync_page_receipts": {
+		"response_json": {"JSONB", false, "", ""},
+		"digest":        {"VARCHAR(64)", false, "", ""},
+	},
+	"contests": {
+		"contest_id": {"VARCHAR(128)", false, "", ""},
+		"time":       {"TIMESTAMPTZ", true, "", ""},
+	},
+	"contest_participations": {
+		"ac_count":    {"INT", false, "0", ""},
+		"total_count": {"INT", false, "0", ""},
+	},
+	"task_snapshots": {
+		"payload": {"JSONB", false, "", ""},
+	},
+	"culture_articles": {
+		"tags":   {"TEXT[]", false, "'{}'", ""},
+		"status": {"VARCHAR(16)", false, "'pending'", ""},
+	},
+	"culture_honors": {
+		"member_user_ids": {"BIGINT[]", false, "'{}'", ""},
+	},
+	"feature_snapshots": {
+		"source_hash": {"TEXT", false, "''", ""},
+		"payload":     {"JSONB", false, "'{}'::jsonb", ""},
+	},
+	"direct_message_threads": {
+		"pair_key": {"VARCHAR(64)", false, "", ""},
+	},
+	"teams": {
+		"intro": {"TEXT", false, "''", ""},
+	},
+}
+
+// ----------------------------------------------------------------------------
+// 基线 DDL 解析器（仅解析 0001_v1_baseline.sql 用到的语法形态；无法识别即报错，绝不静默放宽）
+// ----------------------------------------------------------------------------
+
+// parsedTableSchema 是单张表的解析结果：列顺序 + 每列 spec + 主键组成。
+type parsedTableSchema struct {
+	columns []string
+	specs   map[string]columnSpec
+	pk      []string
+}
+
+var (
+	reSchemaColumnType  = regexp.MustCompile(`^([A-Z][A-Z0-9]*(?:\([0-9]+(?:,[0-9]+)?\))?(?:\[\])?)`)
+	reSchemaDefault     = regexp.MustCompile(`\bDEFAULT\b`)
+	reSchemaGenerated   = regexp.MustCompile(`\bGENERATED ALWAYS AS \((.+)\) STORED\b`)
+	reSchemaTablePK     = regexp.MustCompile(`^PRIMARY KEY\s*\(([^)]*)\)$`)
+	reSchemaNotNullOrPK = regexp.MustCompile(`\bNOT\s+NULL\b|\bPRIMARY\s+KEY\b`)
+)
+
+// splitCreateTableItems 把建表正文切成顶层项：
+// 恰好两个前导空格的 lowercase/表级约束行是「新项」，更深缩进是上一项的续行（列内 CHECK/FK 常跨行）。
+func splitCreateTableItems(body string) []string {
+	items := make([]string, 0, 16)
+	cur := make([]string, 0, 2)
+	flush := func() {
+		if len(cur) == 0 {
+			return
+		}
+		item := strings.TrimSpace(strings.Join(cur, " "))
+		item = strings.TrimSpace(strings.TrimSuffix(item, ","))
+		items = append(items, item)
+		cur = cur[:0]
+	}
+	parenDepth := 0
+	for _, raw := range strings.Split(body, "\n") {
+		line := strings.TrimRight(raw, " \t")
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		trimmed := strings.TrimSpace(line)
+		// 只有位于顶层（括号深度 0）、恰好两个前导空格的行才是新项；
+		// 多行 CHECK/FK 的续行（含 2 空格缩进的收尾 ")"）归入当前项。
+		startsNewItem := parenDepth == 0 && strings.HasPrefix(line, "  ") && !strings.HasPrefix(line, "   ")
+		if startsNewItem {
+			flush()
+		}
+		cur = append(cur, trimmed)
+		parenDepth += strings.Count(trimmed, "(") - strings.Count(trimmed, ")")
+	}
+	flush()
+	return items
+}
+
+// isTableLevelConstraintItem 判断表级 CONSTRAINT/UNIQUE/FOREIGN KEY/CHECK 项（不含 PRIMARY KEY）。
+func isTableLevelConstraintItem(item string) bool {
+	for _, prefix := range []string{"CONSTRAINT ", "UNIQUE (", "FOREIGN KEY", "CHECK ("} {
+		if strings.HasPrefix(item, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// canonicalSQLExpr 规范化表达式空白（连续空白折叠为 1 个空格），供期望值与解析值可比。
+func canonicalSQLExpr(expr string) string {
+	return strings.Join(strings.Fields(expr), " ")
+}
+
+// parseSchemaTablePrimaryKey 解析表级 `PRIMARY KEY (a, b)`。
+func parseSchemaTablePrimaryKey(item string) ([]string, bool, error) {
+	if !strings.HasPrefix(item, "PRIMARY KEY") {
+		return nil, false, nil
+	}
+	m := reSchemaTablePK.FindStringSubmatch(item)
+	if m == nil {
+		return nil, false, fmt.Errorf("无法解析表级 PRIMARY KEY: %q", item)
+	}
+	cols := make([]string, 0, 3)
+	for _, col := range strings.Split(m[1], ",") {
+		col = strings.TrimSpace(col)
+		if col == "" {
+			return nil, false, fmt.Errorf("PRIMARY KEY 含空列名: %q", item)
+		}
+		cols = append(cols, col)
+	}
+	if len(cols) == 0 {
+		return nil, false, fmt.Errorf("PRIMARY KEY 没有列: %q", item)
+	}
+	return cols, true, nil
+}
+
+// parseSchemaColumnItem 解析单列定义：列名 / 类型 / 可空 / DEFAULT / 生成列 / 是否内联主键。
+func parseSchemaColumnItem(item string) (string, columnSpec, bool, error) {
+	fields := strings.Fields(item)
+	if len(fields) < 2 {
+		return "", columnSpec{}, false, fmt.Errorf("列定义过短: %q", item)
+	}
+	name := fields[0]
+	rest := strings.TrimSpace(item[len(name):])
+	m := reSchemaColumnType.FindStringSubmatch(rest)
+	if m == nil {
+		return "", columnSpec{}, false, fmt.Errorf("列 %q 无法解析类型: %q", name, rest)
+	}
+	typ := m[1]
+	remainder := strings.TrimSpace(rest[len(typ):])
+
+	spec := columnSpec{Type: typ, Nullable: !reSchemaNotNullOrPK.MatchString(remainder)}
+	inlinePK := strings.Contains(remainder, "PRIMARY KEY")
+	if inlinePK {
+		spec.Nullable = false
+	}
+	if loc := reSchemaDefault.FindStringIndex(remainder); loc != nil {
+		spec.Default = cutDefaultExpression(strings.TrimSpace(remainder[loc[1]:]))
+	}
+	if gm := reSchemaGenerated.FindStringSubmatch(remainder); gm != nil {
+		spec.Generated = canonicalSQLExpr(gm[1])
+	}
+	return name, spec, inlinePK, nil
+}
+
+// cutDefaultExpression 截取 DEFAULT 表达式（在后续关键字前结束）：DEFAULT 值可能带 ::jsonb 等后缀。
+func cutDefaultExpression(after string) string {
+	cut := len(after)
+	for _, terminator := range []string{" NOT NULL", " PRIMARY KEY", " CONSTRAINT ", " CHECK ", " GENERATED ", " UNIQUE ", " REFERENCES "} {
+		if idx := strings.Index(after, terminator); idx >= 0 && idx < cut {
+			cut = idx
+		}
+	}
+	return canonicalSQLExpr(strings.TrimSpace(after[:cut]))
+}
+
+// parseBaselineSchema 解析基线 Up 段的全部 CREATE TABLE；任何未知 DDL 形态直接 Fatal（提示补解析器）。
+func parseBaselineSchema(t *testing.T, upClean string) map[string]*parsedTableSchema {
+	t.Helper()
+	bodies := tableBodies(upClean)
+	if len(bodies) != len(expectedTables) {
+		t.Fatalf("DDL 解析到 %d 张表，期望 %d 张", len(bodies), len(expectedTables))
+	}
+	result := make(map[string]*parsedTableSchema, len(bodies))
+	for table, body := range bodies {
+		items := splitCreateTableItems(body)
+		parsed := &parsedTableSchema{specs: make(map[string]columnSpec, len(items))}
+		for _, item := range items {
+			if pkCols, ok, err := parseSchemaTablePrimaryKey(item); err != nil {
+				t.Fatalf("表 %q: %v", table, err)
+			} else if ok {
+				if len(parsed.pk) > 0 {
+					t.Fatalf("表 %q 出现多个 PRIMARY KEY 定义", table)
+				}
+				parsed.pk = pkCols
+				continue
+			}
+			if isTableLevelConstraintItem(item) {
+				continue
+			}
+			name, spec, inlinePK, err := parseSchemaColumnItem(item)
+			if err != nil {
+				t.Fatalf("表 %q: %v", table, err)
+			}
+			if _, dup := parsed.specs[name]; dup {
+				t.Fatalf("表 %q 列 %q 重复定义", table, name)
+			}
+			parsed.columns = append(parsed.columns, name)
+			parsed.specs[name] = spec
+			if inlinePK {
+				if len(parsed.pk) > 0 {
+					t.Fatalf("表 %q 内联 PRIMARY KEY 与表级主键冲突", table)
+				}
+				parsed.pk = []string{name}
+			}
+		}
+		if len(parsed.pk) == 0 {
+			t.Fatalf("表 %q 未解析到主键", table)
+		}
+		result[table] = parsed
+	}
+	return result
+}
+
+// mustSpecTables 是「必须逐列断言 spec」的 13 张改造/新增表（18 §4.1~4.4/4.12~4.13 与 §6 C1 范围）。
+var mustSpecTables = []string{
+	"users", "classes", "roster_batches", "roster_entries", "platforms",
+	"spider_sync_statuses", "spider_refresh_jobs", "submit_logs",
+	"user_solved_problems", "user_platform_daily_stats", "contest_calendar",
+	"operation_logs", "system_configs",
+}
+
+// mapKeys 返回 map 的 key 集合（用于集合自检）。
+func mapKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for key := range m {
+		keys = append(keys, key)
+	}
+	return keys
+}
+
+// TestSchemaSpecExpectationsSelfCheck 防止漏表/漏列/写错表名：
+// 期望表集合必须与基线表清单一一对应（36 表 PK、13 表逐列 spec），关键列必须在既有列清单内。
+func TestSchemaSpecExpectationsSelfCheck(t *testing.T) {
+	assertSameNameSet(t, "expectedPrimaryKeys 表集合", mapKeys(expectedPrimaryKeys), expectedTables)
+	assertSameNameSet(t, "expectedColumnSpecs 表集合", mapKeys(expectedColumnSpecs), mustSpecTables)
+	for table, cols := range expectedColumnSpecs {
+		assertSameNameSet(t, "expectedColumnSpecs["+table+"] 列集合", mapKeys(cols), expectedTableColumns[table])
+	}
+	for table, cols := range expectedKeyColumnSpecs {
+		if !slices.Contains(expectedTables, table) {
+			t.Fatalf("expectedKeyColumnSpecs 含未知表 %q", table)
+		}
+		for col := range cols {
+			if !slices.Contains(expectedTableColumns[table], col) {
+				t.Fatalf("expectedKeyColumnSpecs[%s] 含未知列 %q", table, col)
+			}
+		}
+	}
+	if len(mustSpecTables) != 13 {
+		t.Fatalf("mustSpecTables 应恰好 13 张改造/新增表，实际 %d", len(mustSpecTables))
+	}
+	for _, table := range mustSpecTables {
+		if !slices.Contains(expectedTables, table) {
+			t.Fatalf("mustSpecTables 含未知表 %q", table)
+		}
+		if _, ok := expectedColumnSpecs[table]; !ok {
+			t.Fatalf("expectedColumnSpecs 缺少必须逐列断言的表 %q", table)
+		}
+	}
+}
+
+// TestPrimaryKeyComposition 36 张表逐个断言主键列组成（含复合主键，顺序即 DDL 列顺序）。
+func TestPrimaryKeyComposition(t *testing.T) {
+	_, res := loadBaseline(t)
+	parsed := parseBaselineSchema(t, stripSQLComments(res.upSQL.String()))
+	if len(parsed) != len(expectedTables) {
+		t.Fatalf("解析到 %d 张表，期望 %d 张", len(parsed), len(expectedTables))
+	}
+	if len(expectedPrimaryKeys) != len(expectedTables) {
+		t.Fatalf("expectedPrimaryKeys 应有 %d 张表，实际 %d", len(expectedTables), len(expectedPrimaryKeys))
+	}
+	for _, table := range expectedTables {
+		want := expectedPrimaryKeys[table]
+		if len(want) == 0 {
+			t.Fatalf("expectedPrimaryKeys 缺少表 %q 的主键定义", table)
+		}
+		if got := parsed[table].pk; !slices.Equal(got, want) {
+			t.Errorf("表 %q 主键组成不符: got=%v want=%v", table, got, want)
+		}
+		// 解析器覆盖度：每表解析出的列数必须与既有列名清单一致（防止漏解析某列后 PK 仍然“碰巧”对上）。
+		if got := len(parsed[table].columns); got != len(expectedTableColumns[table]) {
+			t.Errorf("表 %q DDL 解析列数 %d，期望 %d（解析器可能漏项）", table, got, len(expectedTableColumns[table]))
+		}
+	}
+}
+
+// TestColumnSpecs 断言 13 张改造/新增表的每一列（类型/可空/默认值/生成列）与基线 DDL 一致，
+// 并抽样断言保留类表的关键列（JSONB/数组/部分唯一索引依赖列）。
+func TestColumnSpecs(t *testing.T) {
+	_, res := loadBaseline(t)
+	parsed := parseBaselineSchema(t, stripSQLComments(res.upSQL.String()))
+
+	for _, table := range mustSpecTables {
+		wantCols := expectedColumnSpecs[table]
+		if len(wantCols) == 0 {
+			t.Fatalf("expectedColumnSpecs 缺少表 %q", table)
+		}
+		if got := parsed[table].columns; !slices.Equal(got, expectedTableColumns[table]) {
+			t.Fatalf("表 %q 解析列顺序与 expectedTableColumns 不一致: got=%v want=%v", table, got, expectedTableColumns[table])
+		}
+		for _, col := range expectedTableColumns[table] {
+			want, ok := wantCols[col]
+			if !ok {
+				t.Fatalf("expectedColumnSpecs[%s] 缺少列 %q", table, col)
+			}
+			got := parsed[table].specs[col]
+			if got != want {
+				t.Errorf("表 %q 列 %q spec 不符: got=%+v want=%+v", table, col, got, want)
+			}
+		}
+	}
+
+	for table, wantCols := range expectedKeyColumnSpecs {
+		for col, want := range wantCols {
+			got := parsed[table].specs[col]
+			if got != want {
+				t.Errorf("保留表 %q 关键列 %q spec 不符: got=%+v want=%+v", table, col, got, want)
+			}
+		}
+	}
+}
+
+// TestSchemaParserRejectsUnknownDDL 保证解析器对未知 DDL 形态 fail-fast（不会静默当成合法列/主键）。
+func TestSchemaParserRejectsUnknownDDL(t *testing.T) {
+	for _, item := range []string{"", "col", "col          "} {
+		if _, _, _, err := parseSchemaColumnItem(item); err == nil {
+			t.Errorf("parseSchemaColumnItem(%q) 应返回错误", item)
+		}
+	}
+	if _, _, err := parseSchemaTablePrimaryKey("PRIMARY KEY x"); err == nil {
+		t.Error("parseSchemaTablePrimaryKey 对非法写法应返回错误")
 	}
 }
