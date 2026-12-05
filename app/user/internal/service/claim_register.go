@@ -1,8 +1,10 @@
 package service
 
-// 学生认领注册（spec §6.1 / 决策 R21、R23）：名单内学号 + 姓名精确匹配 → 创建 role0 账号 →
-// 批次条目标记 claimed。只走手写路由（/v1/user/auth/claim-register），同时登记进登录白名单。
-// 限流：per-IP 5 次/分钟（内存滑动窗口），失败写 operation_logs；本轮不改 Nginx。
+// 学生认领注册（v1）：按 10 位学号找该学生「最近一条 committed」的名单条目（admin/elective 各自最近一条）
+// → 姓名精确匹配 → 创建 role0 账号（单列 student_id + 两个当前班级外键）→ 条目标记 claimed。
+// 只走手写路由（/v1/user/auth/claim-register），同时登记进登录白名单。
+// 限流：per-IP 5 次/分钟（内存滑动窗口），失败写 operation_logs（detail 为合法 JSON）。
+// v1 没有学期/历史：最近一条 committed 记录即该学生当前名单状态；教师/管理员无学号，不参与认领。
 
 import (
 	"context"
@@ -93,7 +95,7 @@ func (l *claimRateLimiter) Allow(key string) bool {
 	return true
 }
 
-// ClaimRegister 学生认领注册：格式 → 换算补全 → 名单匹配 → 姓名精确 → 唯一性 → 建号 → 条目标记 claimed。
+// ClaimRegister 学生认领注册：格式 → 归一 10 位 → 最近 committed 名单匹配 → 姓名精确 → 唯一性 → 建号 → 条目标记 claimed。
 // clientIP 仅用于限流与失败审计，不参与鉴权。
 func (s *AuthService) ClaimRegister(ctx context.Context, req *ClaimRegisterRequest, clientIP string) (*ClaimRegisterReply, error) {
 	if req == nil {
@@ -106,21 +108,21 @@ func (s *AuthService) ClaimRegister(ctx context.Context, req *ClaimRegisterReque
 		s.recordClaimFailure(ctx, "rate_limited")
 		return nil, kerrors.New(429, "请求过于频繁", "认领尝试过于频繁，请 1 分钟后再试")
 	}
-	// 1. 学号格式与换算补全（7/10 位都接受，入库双写）。
+	// 1. 学号格式与归一（7 位输入统一转 10 位后写单列；10 位原样）。
 	studentNo, err := NormalizeStudentNo(req.StudentNo)
 	if err != nil {
 		s.recordClaimFailure(ctx, "invalid_student_no")
 		return nil, kerrors.BadRequest("学号格式错误", err.Error())
 	}
-	name := strings.TrimSpace(req.Name)
-	if name == "" {
+	name, nameErr := validateUserName(req.Name)
+	if nameErr != nil {
 		s.recordClaimFailure(ctx, "empty_name")
-		return nil, kerrors.BadRequest("参数错误", "请输入姓名")
+		return nil, nameErr
 	}
-	username := strings.TrimSpace(req.Username)
-	if username == "" {
+	username, usernameErr := validateUsername(req.Username)
+	if usernameErr != nil {
 		s.recordClaimFailure(ctx, "empty_username")
-		return nil, kerrors.BadRequest("参数错误", "请输入用户名")
+		return nil, usernameErr
 	}
 	if len(req.Password) < minRegisterPasswordLength {
 		s.recordClaimFailure(ctx, "password_too_short")
@@ -132,7 +134,7 @@ func (s *AuthService) ClaimRegister(ctx context.Context, req *ClaimRegisterReque
 	}
 
 	// 2. 唯一性预检：学号已被注册 / 用户名被占用都直接 409（不进入建号事务）。
-	if user, lookupErr := findUserByStudentNo(ctx, s.db, studentNo); lookupErr != nil {
+	if user, lookupErr := findUserByStudentNo(ctx, s.db, studentNo.ID10); lookupErr != nil {
 		log.Errorf("claim register: 校验学号唯一性失败: %v", lookupErr)
 		return nil, kerrors.InternalServer("服务异常", "认领失败，请稍后重试")
 	} else if user != nil {
@@ -148,18 +150,13 @@ func (s *AuthService) ClaimRegister(ctx context.Context, req *ClaimRegisterReque
 		return nil, kerrors.New(409, "用户名已被占用", "用户名已被占用，请更换用户名")
 	}
 
-	// 3. 名单匹配：按 admin / elective 两类分别取当前学期最近已提交批次的 1 条。
-	term, err := currentOrgTerm(ctx, s.db)
-	if err != nil {
-		log.Errorf("claim register: 读取当前学期失败: %v", err)
-		return nil, kerrors.InternalServer("服务异常", "认领失败，请稍后重试")
-	}
-	adminEntry, claimed, err := matchRosterEntry(ctx, s.db, model.RosterKindAdmin, term, studentNo)
+	// 3. 名单匹配：admin / elective 两类各自取该学生最近一条 committed 记录（v1 无学期）。
+	adminEntry, claimed, err := matchRosterEntry(ctx, s.db, model.RosterKindAdmin, studentNo.ID10)
 	if err != nil {
 		log.Errorf("claim register: 匹配行政班名单失败: %v", err)
 		return nil, kerrors.InternalServer("服务异常", "认领失败，请稍后重试")
 	}
-	electiveEntry, electiveClaimed, err := matchRosterEntry(ctx, s.db, model.RosterKindElective, term, studentNo)
+	electiveEntry, electiveClaimed, err := matchRosterEntry(ctx, s.db, model.RosterKindElective, studentNo.ID10)
 	if err != nil {
 		log.Errorf("claim register: 匹配选班名单失败: %v", err)
 		return nil, kerrors.InternalServer("服务异常", "认领失败，请稍后重试")
@@ -184,12 +181,12 @@ func (s *AuthService) ClaimRegister(ctx context.Context, req *ClaimRegisterReque
 	}
 
 	// 4. 解析班级外键（名单提交时应已建班；缺失时留空并在响应中提示待补录）。
-	adminClassID, err := resolveEntryClassID(ctx, s.db, model.ClassTypeAdmin, term, adminEntry)
+	adminClassID, err := resolveEntryClassID(ctx, s.db, model.ClassTypeAdmin, adminEntry)
 	if err != nil {
 		log.Errorf("claim register: 查询行政班失败: %v", err)
 		return nil, kerrors.InternalServer("服务异常", "认领失败，请稍后重试")
 	}
-	electiveClassID, err := resolveEntryClassID(ctx, s.db, model.ClassTypeElective, term, electiveEntry)
+	electiveClassID, err := resolveEntryClassID(ctx, s.db, model.ClassTypeElective, electiveEntry)
 	if err != nil {
 		log.Errorf("claim register: 查询选班班失败: %v", err)
 		return nil, kerrors.InternalServer("服务异常", "认领失败，请稍后重试")
@@ -200,15 +197,13 @@ func (s *AuthService) ClaimRegister(ctx context.Context, req *ClaimRegisterReque
 		log.Errorf("claim register: 密码加密失败: %v", hashErr)
 		return nil, kerrors.InternalServer("服务异常", "认领失败，请稍后重试")
 	}
-	now := time.Now()
 	newUser := &model.User{
-		Username:    username,
-		Password:    passwordHash,
-		Name:        name,
-		RoleID:      permission.RoleUser,
-		Status:      UserStatusActive,
-		StudentID7:  stringPtr(studentNo.ID7),
-		StudentID10: stringPtr(studentNo.ID10),
+		Username:  username,
+		Password:  passwordHash,
+		Name:      name,
+		RoleID:    permission.RoleUser,
+		Status:    UserStatusActive,
+		StudentID: stringPtr(studentNo.ID10), // v1 单学号列：只写 10 位；student_id_7 由 DB 生成列派生
 	}
 	if adminClassID > 0 {
 		newUser.ClassID = int64Ptr(adminClassID)
@@ -217,7 +212,7 @@ func (s *AuthService) ClaimRegister(ctx context.Context, req *ClaimRegisterReque
 		newUser.ElectiveClassID = int64Ptr(electiveClassID)
 	}
 
-	// 5. 同一事务：建号 + 标记条目标记 claimed + 写审计日志。
+	// 5. 同一事务：建号 + 标记条目 claimed + 写审计日志。
 	createErr := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(newUser).Error; err != nil {
 			return err
@@ -233,17 +228,12 @@ func (s *AuthService) ClaimRegister(ctx context.Context, req *ClaimRegisterReque
 			if err := tx.Model(&model.RosterEntry{}).Where("id IN ?", ids).Updates(map[string]any{
 				"claim_status": model.RosterClaimClaimed,
 				"user_id":      int64(newUser.ID),
-				"claimed_at":   now,
 			}).Error; err != nil {
 				return err
 			}
 		}
-		// 同一学号在其它历史批次的 pending 条目也一并标记，避免重复认领。
-		if err := tx.Model(&model.RosterEntry{}).
-			Where("claim_status = ? AND student_id_10 = ?", model.RosterClaimPending, studentNo.ID10).
-			Updates(map[string]any{"claim_status": model.RosterClaimClaimed, "user_id": int64(newUser.ID), "claimed_at": now}).Error; err != nil {
-			return err
-		}
+		// v1 只标记本次匹配到的「最近一条 committed」条目；其它批次（含 previewed）保持原状，
+		// 避免把未生效批次误标 claimed（当前名单只认最近一条 committed）。
 		return tx.Create(&model.OperationLog{
 			Service:      model.OperationLogServiceUser,
 			OperatorID:   int64(newUser.ID),
@@ -251,7 +241,11 @@ func (s *AuthService) ClaimRegister(ctx context.Context, req *ClaimRegisterReque
 			Action:       "auth.claim_register",
 			TargetType:   "user",
 			TargetID:     int64(newUser.ID),
-			Detail:       claimAuditDetail(map[string]any{"studentId7": studentNo.ID7, "adminClass": adminClassID > 0, "electiveClass": electiveClassID > 0}),
+			Detail: claimAuditDetail(map[string]any{
+				"studentId7":    studentNo.ID7, // 派生展示值（7 位），便于审计对照
+				"adminClass":    adminClassID > 0,
+				"electiveClass": electiveClassID > 0,
+			}),
 		}).Error
 	})
 	if createErr != nil {
@@ -272,27 +266,18 @@ func (s *AuthService) ClaimRegister(ctx context.Context, req *ClaimRegisterReque
 	}, nil
 }
 
-// matchRosterEntry 在指定 kind 的当前学期最近已提交批次中查找该学号条目。
-// 返回 (entry, claimed, error)：claimed=true 表示该学号在名单中已被认领（用于 409 提示）。
-func matchRosterEntry(ctx context.Context, db *gorm.DB, kind, term string, studentNo StudentNo) (*model.RosterEntry, bool, error) {
-	if strings.TrimSpace(term) == "" {
+// matchRosterEntry 在指定 kind 中查找该学生最近一条 committed 条目（v1：当前名单=最近一条 committed）。
+// 返回 (entry, claimed, error)：claimed=true 表示该学号最近条目已被认领（用于 409 提示）。
+func matchRosterEntry(ctx context.Context, db *gorm.DB, kind, studentID10 string) (*model.RosterEntry, bool, error) {
+	if strings.TrimSpace(studentID10) == "" {
 		return nil, false, nil
-	}
-	var batch model.RosterBatch
-	err := db.WithContext(ctx).
-		Where("kind = ? AND term = ? AND status = ?", kind, term, model.RosterBatchStatusCommitted).
-		Order("committed_at DESC NULLS LAST, id DESC").
-		First(&batch).Error
-	if err == gorm.ErrRecordNotFound {
-		return nil, false, nil
-	}
-	if err != nil {
-		return nil, false, err
 	}
 	var entries []model.RosterEntry
 	if err := db.WithContext(ctx).
-		Where("batch_id = ? AND (student_id_10 = ? OR student_id_7 = ?)", batch.ID, studentNo.ID10, studentNo.ID7).
-		Order("id DESC").Limit(1).Find(&entries).Error; err != nil {
+		Where("kind = ? AND student_id = ? AND committed_at IS NOT NULL", kind, studentID10).
+		Order("committed_at DESC, id DESC").
+		Limit(1).
+		Find(&entries).Error; err != nil {
 		return nil, false, err
 	}
 	if len(entries) == 0 {
@@ -305,19 +290,19 @@ func matchRosterEntry(ctx context.Context, db *gorm.DB, kind, term string, stude
 	return entry, false, nil
 }
 
-// resolveEntryClassID 按条目班级名解析 classes.id；条目缺失或班级未建时返回 0（不阻塞注册）。
-func resolveEntryClassID(ctx context.Context, db *gorm.DB, classType, term string, entry *model.RosterEntry) (int64, error) {
-	if entry == nil || strings.TrimSpace(entry.ClassName) == "" || strings.TrimSpace(term) == "" {
+// resolveEntryClassID 按条目班级名解析 classes.id（v1 无学期：type + LOWER(name) 定位）；条目缺失或班级未建时返回 0。
+func resolveEntryClassID(ctx context.Context, db *gorm.DB, classType string, entry *model.RosterEntry) (int64, error) {
+	if entry == nil || strings.TrimSpace(entry.ClassName) == "" {
 		return 0, nil
 	}
-	return findClassID(ctx, db, classType, term, strings.TrimSpace(entry.ClassName))
+	return findClassID(ctx, db, classType, strings.TrimSpace(entry.ClassName))
 }
 
-// findUserByStudentNo 按学号（任一格式）查找未删除用户；未找到返回 (nil, nil)。
-func findUserByStudentNo(ctx context.Context, db *gorm.DB, studentNo StudentNo) (*model.User, error) {
+// findUserByStudentNo 按 10 位学号查找未删除用户；未找到返回 (nil, nil)。
+func findUserByStudentNo(ctx context.Context, db *gorm.DB, studentID10 string) (*model.User, error) {
 	var users []model.User
 	if err := db.WithContext(ctx).
-		Where("student_id_7 = ? OR student_id_10 = ?", studentNo.ID7, studentNo.ID10).
+		Where("student_id = ? AND deleted_at IS NULL", studentID10).
 		Limit(1).Find(&users).Error; err != nil {
 		return nil, err
 	}
@@ -327,7 +312,7 @@ func findUserByStudentNo(ctx context.Context, db *gorm.DB, studentNo StudentNo) 
 	return &users[0], nil
 }
 
-// recordClaimFailure 记录认领失败审计（不含密码/明文 token；IP 不落库）。
+// recordClaimFailure 记录认领失败审计（不含密码/明文 token；IP 不落库；detail 必为合法 JSON）。
 func (s *AuthService) recordClaimFailure(ctx context.Context, reason string) {
 	if s == nil || s.db == nil {
 		return

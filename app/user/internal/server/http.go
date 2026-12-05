@@ -426,6 +426,7 @@ const (
 	operationRosterCommit   = "/api.user.v1.Roster/Commit"
 	operationRosterBatches  = "/api.user.v1.Roster/Batches"
 	operationRosterTemplate = "/api.user.v1.Roster/Template"
+	operationRosterBatch    = "/api.user.v1.Roster/Batch"
 	operationAdminUserList  = "/api.user.v1.AdminUser/List"
 	operationAdminUpdateOrg = "/api.user.v1.AdminUser/UpdateOrg"
 	operationAdminResetPwd  = "/api.user.v1.AdminUser/ResetPassword"
@@ -452,10 +453,10 @@ func registerClaimRegisterHTTPServer(s *http.Server, srv *service.AuthService) {
 	})
 }
 
-// registerRosterHTTPServer 注册名单导入 4 个后台接口（仅管理员）。
+// registerRosterHTTPServer 注册名单导入后台接口（仅管理员）：preview/commit/batches/template/batch 详情。
 func registerRosterHTTPServer(s *http.Server, srv *service.RosterService) {
 	r := s.Route("/")
-	// POST /v1/user/admin/roster/preview：multipart 上传（字段 file/kind/term）。
+	// POST /v1/user/admin/roster/preview：multipart 上传（字段 file/kind；v1 无学期字段）。
 	r.POST("/v1/user/admin/roster/preview", func(ctx http.Context) error {
 		http.SetOperation(ctx, operationRosterPreview)
 		h := ctx.Middleware(func(c context.Context, _ interface{}) (interface{}, error) {
@@ -479,7 +480,7 @@ func registerRosterHTTPServer(s *http.Server, srv *service.RosterService) {
 				return nil, kerrors.BadRequest("文件太大", "名单文件不能超过 5MB")
 			}
 			sess, _ := authutil.FromContext(c)
-			return srv.PreviewBytes(c, req.FormValue("kind"), req.FormValue("term"), header.Filename, content, sess.UserID)
+			return srv.PreviewBytes(c, req.FormValue("kind"), header.Filename, content, sess.UserID)
 		})
 		out, err := h(ctx, nil)
 		if err != nil {
@@ -499,7 +500,7 @@ func registerRosterHTTPServer(s *http.Server, srv *service.RosterService) {
 				return nil, err
 			}
 			body := req.(*service.RosterCommitRequest)
-			return srv.Commit(c, body.BatchID, body.MarkLeft, sess.UserID, sess.RoleID)
+			return srv.Commit(c, body.BatchID, sess.UserID, sess.RoleID)
 		})
 		out, err := h(ctx, &in)
 		if err != nil {
@@ -547,6 +548,26 @@ func registerRosterHTTPServer(s *http.Server, srv *service.RosterService) {
 		})
 		_, err := h(ctx, nil)
 		return err
+	})
+	// GET /v1/user/admin/roster/batch?batchId=：批次详情回读（刷新/后退重建预览页；无 diff_json 返回 diff:null）。
+	r.GET("/v1/user/admin/roster/batch", func(ctx http.Context) error {
+		http.SetOperation(ctx, operationRosterBatch)
+		h := ctx.Middleware(func(c context.Context, _ interface{}) (interface{}, error) {
+			// 先鉴权再解析参数（与 10 §3.3 契约一致：非管理员 403，不泄露批次是否存在）。
+			if _, err := requireAdminHTTPContext(c); err != nil {
+				return nil, err
+			}
+			var in service.RosterBatchDetailRequest
+			if err := ctx.BindQuery(&in); err != nil {
+				return nil, err
+			}
+			return srv.BatchDetail(c, in.BatchID)
+		})
+		out, err := h(ctx, nil)
+		if err != nil {
+			return err
+		}
+		return ctx.Result(200, out)
 	})
 }
 
@@ -626,7 +647,6 @@ const (
 	operationAdminClassUpdate = "/api.user.v1.AdminClass/Update"
 	operationAdminClassDelete = "/api.user.v1.AdminClass/Delete"
 	operationAdminClassMerge  = "/api.user.v1.AdminClass/Merge"
-	operationAdminOrgSetTerm  = "/api.user.v1.AdminOrg/SetTerm"
 )
 
 // registerClassHTTPServer 注册二期 B6 班级管理接口（spec §4.3 / R13）：
@@ -634,8 +654,9 @@ const (
 //   - POST /v1/user/admin/classes/create    管理员新建（同名已归档班级会恢复）；
 //   - POST /v1/user/admin/classes/update    管理员改名/更新字段（class_id 不变，用户自动跟随）；
 //   - POST /v1/user/admin/classes/delete    管理员软删（archived），有成员引用 409；
-//   - POST /v1/user/admin/classes/merge     管理员合并（迁移成员后归档源班，仅同类型）；
-//   - POST /v1/user/admin/org/term          管理员设置当前学期。
+//   - POST /v1/user/admin/classes/merge     管理员合并（迁移成员后归档源班，仅同类型）。
+//
+// v1 起不再提供「设置当前学期」接口（无学期维度）。
 //
 // 权限在 service 层按 auth.Session 能力方法判定（List=IsStaff，写=CanManageUsers）。
 func registerClassHTTPServer(s *http.Server, srv *service.ClassService) {
@@ -724,21 +745,6 @@ func registerClassHTTPServer(s *http.Server, srv *service.ClassService) {
 		return ctx.Result(200, out)
 	})
 
-	r.POST("/v1/user/admin/org/term", func(ctx http.Context) error {
-		var in service.AdminOrgTermRequest
-		if err := ctx.Bind(&in); err != nil {
-			return err
-		}
-		http.SetOperation(ctx, operationAdminOrgSetTerm)
-		h := ctx.Middleware(func(c context.Context, req interface{}) (interface{}, error) {
-			return srv.SetOrgTerm(c, req.(*service.AdminOrgTermRequest))
-		})
-		out, err := h(ctx, &in)
-		if err != nil {
-			return err
-		}
-		return ctx.Result(200, out)
-	})
 }
 
 // ---------------------------------------------------------------- 二期 B2 团队（申请制）

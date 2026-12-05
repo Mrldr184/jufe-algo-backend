@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
-	"time"
 
 	"jufe-algo/app/common/permission"
 	"jufe-algo/app/common/utils/auth"
@@ -105,7 +104,8 @@ func (a *AdminService) ListUsers(ctx context.Context, req *AdminUserListRequest)
 	query := a.db.WithContext(ctx).Model(&model.User{})
 	if keyword := strings.TrimSpace(req.Keyword); keyword != "" {
 		like := "%" + keyword + "%"
-		query = query.Where("username ILIKE ? OR name ILIKE ? OR student_id_7 = ? OR student_id_10 = ?",
+		// v1 单学号列：keyword 同时按 10 位原值 student_id 与 7 位派生列 student_id_7 精确匹配。
+		query = query.Where("username ILIKE ? OR name ILIKE ? OR student_id = ? OR student_id_7 = ?",
 			like, like, keyword, keyword)
 	}
 	if req.ClassID > 0 {
@@ -163,8 +163,8 @@ func (a *AdminService) ListUsers(ctx context.Context, req *AdminUserListRequest)
 			Avatar:          u.Avatar,
 			RoleID:          u.RoleID,
 			RoleName:        permission.String(u.RoleID),
-			StudentID7:      u.StudentID7OrEmpty(),
-			StudentID10:     u.StudentID10OrEmpty(),
+			StudentID7:      u.StudentID7OrEmpty(), // DB 生成列派生，只读
+			StudentID10:     u.StudentIDOrEmpty(),  // student_id 原始 10 位，只读
 			ClassID:         u.ClassIDOrZero(),
 			ElectiveClassID: u.ElectiveClassIDOrZero(),
 			Status:          status,
@@ -229,7 +229,8 @@ func (a *AdminService) UpdateOrg(ctx context.Context, req *AdminUpdateOrgRequest
 	}
 
 	updates := map[string]any{}
-	// 1. 学号：任一格式传值就归一到 10 位后双写；两个都传空表示清空。
+	// 1. 学号：接受 7 位或 10 位输入，service 层归一成 10 位后只写单列 student_id；
+	//    两个兼容字段都传空表示清空。student_id_7 是 DB 生成列，禁止写。
 	if req.StudentID7 != nil || req.StudentID10 != nil {
 		raw := ""
 		if req.StudentID10 != nil && strings.TrimSpace(*req.StudentID10) != "" {
@@ -238,8 +239,7 @@ func (a *AdminService) UpdateOrg(ctx context.Context, req *AdminUpdateOrgRequest
 			raw = *req.StudentID7
 		}
 		if strings.TrimSpace(raw) == "" {
-			updates["student_id_7"] = nil
-			updates["student_id_10"] = nil
+			updates["student_id"] = nil
 		} else {
 			studentNo, normalizeErr := NormalizeStudentNo(raw)
 			if normalizeErr != nil {
@@ -247,7 +247,7 @@ func (a *AdminService) UpdateOrg(ctx context.Context, req *AdminUpdateOrgRequest
 			}
 			var conflict int64
 			if convErr := a.db.WithContext(ctx).Model(&model.User{}).
-				Where("id <> ? AND (student_id_7 = ? OR student_id_10 = ?)", req.UserID, studentNo.ID7, studentNo.ID10).
+				Where("id <> ? AND student_id = ?", req.UserID, studentNo.ID10).
 				Count(&conflict).Error; convErr != nil {
 				log.Errorf("admin update org: 校验学号冲突失败: %v", convErr)
 				return nil, kerrors.InternalServer("保存失败", "保存失败，请稍后重试")
@@ -255,8 +255,7 @@ func (a *AdminService) UpdateOrg(ctx context.Context, req *AdminUpdateOrgRequest
 			if conflict > 0 {
 				return nil, kerrors.New(409, "学号已被占用", "该学号已被其他用户占用")
 			}
-			updates["student_id_7"] = studentNo.ID7
-			updates["student_id_10"] = studentNo.ID10
+			updates["student_id"] = studentNo.ID10
 		}
 	}
 	// 2. 班级：0 表示清空；非 0 必须存在且类型匹配。
@@ -340,8 +339,8 @@ func (a *AdminService) UpdateOrg(ctx context.Context, req *AdminUpdateOrgRequest
 		detail["newStatus"] = status
 	}
 	a.recordAdminOperation(ctx, "admin.user.update_org", req.UserID, detail)
-	// 学号变更后同步 names 占用：把新学号匹配的名单条目挂到该用户并标记 claimed。
-	if value, ok := updates["student_id_10"]; ok {
+	// 学号变更后同步名单占用：把新学号匹配的待认领条目挂到该用户并标记 claimed。
+	if value, ok := updates["student_id"]; ok {
 		if newID10, isString := value.(string); isString && newID10 != "" {
 			if err := a.syncRosterClaim(ctx, req.UserID, newID10); err != nil {
 				log.Errorf("admin update org: 同步名单占用失败 userID=%d err=%v", req.UserID, err)
@@ -438,11 +437,10 @@ func (a *AdminService) validateClassForType(ctx context.Context, classID int64, 
 // syncRosterClaim 把新学号匹配的历史名单条目挂到用户并标记 claimed（忽略错误，仅记日志）。
 func (a *AdminService) syncRosterClaim(ctx context.Context, userID int64, studentID10 string) error {
 	return a.db.WithContext(ctx).Model(&model.RosterEntry{}).
-		Where("student_id_10 = ? AND claim_status = ?", studentID10, model.RosterClaimPending).
+		Where("student_id = ? AND claim_status = ?", studentID10, model.RosterClaimPending).
 		Updates(map[string]any{
 			"user_id":      userID,
 			"claim_status": model.RosterClaimClaimed,
-			"claimed_at":   time.Now(),
 		}).Error
 }
 

@@ -2,6 +2,7 @@ package user
 
 // 名单导入的 CLI 复入口：cmd/roster-import 只能 import 本包（不能直接 import internal），
 // 这里把 internal/service 的 RosterService 包装成「预览 + 提交」一次性调用，保证 CLI 与后台接口行为一致。
+// v1：无学期参数、无离校标记（导入不自动推断移除，离校由后台手动改 users.status）。
 
 import (
 	"context"
@@ -19,27 +20,23 @@ import (
 // RosterImportOptions CLI 导入参数。
 type RosterImportOptions struct {
 	Kind         string // admin | elective
-	Term         string // 2026-1
 	FilePath     string // .xlsx / .csv 路径
-	MarkLeft     bool   // 名单消失者是否标离校（默认只标 absent）
 	UploadedBy   int64  // 上传者用户 ID（审计用，可为 0）
 	OperatorRole int    // 操作者角色（默认管理员）
 }
 
-// RosterImportResult CLI 导入结果（JSON 可序列化）。
+// RosterImportResult CLI 导入结果（JSON 可序列化；v1 无移除/离校标记字段）。
 type RosterImportResult struct {
-	BatchID  int64  `json:"batchId"`
-	Kind     string `json:"kind"`
-	Term     string `json:"term"`
-	Total    int    `json:"total"`
-	Added    int    `json:"added"`
-	Updated  int    `json:"updated"`
-	Removed  int    `json:"removed"`
-	MarkLeft bool   `json:"markLeft"`
+	BatchID   int64  `json:"batchId"`
+	Kind      string `json:"kind"`
+	Total     int    `json:"total"`
+	Added     int    `json:"added"`
+	Updated   int    `json:"updated"`
+	Unchanged int    `json:"unchanged"`
 }
 
 // ImportRosterFromFile 读取名单文件 → 预览批次 → 立即提交（CLI 首次上线专用）。
-// 解析/校验失败（含重复学号、异常行）会整批拒绝，不写入任何用户数据。
+// 解析/校验失败（含重复学号、异常行、选班姓名匹配失败）会整批拒绝，不写入任何用户数据。
 func ImportRosterFromFile(ctx context.Context, db *gorm.DB, rdb *redis.Client, opts RosterImportOptions) (*RosterImportResult, error) {
 	if db == nil {
 		return nil, errRosterImportNoDB
@@ -53,25 +50,20 @@ func ImportRosterFromFile(ctx context.Context, db *gorm.DB, rdb *redis.Client, o
 		role = permission.RoleAdmin
 	}
 	svc := service.NewRosterService(&data.Data{DB: db, RDB: rdb})
-	preview, err := svc.PreviewBytes(ctx, opts.Kind, opts.Term, filepath.Base(opts.FilePath), content, opts.UploadedBy)
+	preview, err := svc.PreviewBytes(ctx, opts.Kind, filepath.Base(opts.FilePath), content, opts.UploadedBy)
 	if err != nil {
 		return nil, err
 	}
-	commit, err := svc.Commit(ctx, preview.BatchID, opts.MarkLeft, opts.UploadedBy, role)
+	commit, err := svc.Commit(ctx, preview.BatchID, opts.UploadedBy, role)
 	if err != nil {
 		return nil, err
 	}
 	return &RosterImportResult{
-		BatchID:  preview.BatchID,
-		Kind:     preview.Kind,
-		Term:     preview.Term,
-		Total:    preview.Total,
-		Added:    commit.Added,
-		Updated:  commit.Updated,
-		Removed:  commit.Removed,
-		MarkLeft: commit.MarkLeft,
+		BatchID:   preview.BatchID,
+		Kind:      preview.Kind,
+		Total:     preview.Total,
+		Added:     commit.Added,
+		Updated:   commit.Updated,
+		Unchanged: commit.Unchanged,
 	}, nil
 }
-
-// RosterImportErrorNoDB 数据库未初始化的错误（导出便于 CLI 打印）。
-var RosterImportErrorNoDB = errRosterImportNoDB

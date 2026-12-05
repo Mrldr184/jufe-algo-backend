@@ -1,5 +1,54 @@
 # Changelog
 
+## 未发布（C1：身份与组织适配 v1 基线）
+
+按 15 §2/§4.1/§4.2/§5 与 18 §4.1~4.4/§4.12~4.13/§6 C1 把 `app/user` 业务代码适配 v1 schema（后端，未 push）。
+**对外行为变化逐条列在文末，前端由 C4 同批适配**。
+
+- **users 学号单列化**：模型改为单列 `student_id VARCHAR(10)`（可空）+ DB 生成列 `student_id_7 CHAR(7)`
+  （GORM `gorm:"->"` 只读，禁止任何写路径）；7 位输入在 service 层统一归一成 10 位再写（复用 `student_no.go`）。
+  认领注册、后台改学号、名单解析/预览/提交全部只写单列；学号唯一冲突/格式正则错误提示保持可读。
+  username/name 各 64、email 255 的列宽校验下沉到所有创建/改资料/认领入口（超长 400，不再撞 DB）。
+- **classes 去学期/年级/班主任**：删除 `term`/`grade`/`head_teacher_id` 字段与相关 DTO/校验/操作日志字段；
+  唯一口径改为 `UNIQUE(type, LOWER(name)) WHERE status='active'`；同名已归档班级 create 时恢复为 active。
+  `GET /v1/user/classes` 只按 type 过滤；删除 `POST /v1/user/admin/org/term` 与 `system_configs(org.current_term)` 读写。
+- **名单导入 v1**：`roster_batches` 对齐 kind/file_sha256/file_size_bytes/template_version/parser_version/diff_json/
+  error_code/error_message/committed_at/aborted_at（无 term/removed_rows）；`roster_entries` 对齐
+  kind/单列 student_id+生成列/source_row/errors/committed_at（无 student_id_10/claimed_at）。
+  preview：解析→归一→**逐人对比该学生自己最近一条 committed 记录**（`DISTINCT ON (student_id)`），
+  返回 addedRows/updatedRows + total/added/updated/unchanged 计数，并写入 `diff_json`；
+  `source_row` 保存原始单元格（表头→值 map）、`errors` 默认 `[]`；坏行错误带「文件+行号」；
+  **不自动推断移除**（文件可只有 1 行，未出现的学生保持原状）。
+  commit：单事务 CAS previewed→committed，按班级名建缺失班级（无 term），更新 users 班级外键，
+  **重算 diff 覆盖 diff_json** 并同步 total/added/updated，写 committed_at 与 operation_logs（detail JSON）；
+  条目标记 claimed 语义不变。
+- **新增批次详情回读** `GET /v1/user/admin/roster/batch?batchId=`（管理员；400/404）：返回 batch 元信息 + diff；
+  无 `diff_json` 返回 `diff:null` 并提示重新上传；unchanged 由 total-added-updated 推导（不落列）。
+- **认领注册按最近一条 committed**：admin/elective 各自取该学生最近一条 `committed_at IS NOT NULL` 条目，
+  姓名精确匹配后建 role0 账号并写单列学号 + two class 外键；只标记本次匹配条目 claimed；
+  教师/管理员无学号场景安全（不参与匹配，唯一索引只约束非 NULL）。
+- **system_configs 去 id**：模型改为 `key` 主键 + value/updated_by/updated_at；教师邀请码播种/读取/更新全部按 key。
+- **operation_logs.detail JSONB**：模型 `Detail string` 保持不变（PG 做 text→jsonb 赋值转换），但所有写入统一
+  `json.Marshal` 生成合法 JSON（禁止空串/裸 Sprintf）；读取侧对非法/空串按 `{}` 兜底；operator_role 由 DB CHECK 0..3。
+- **删除死模型** `model.Role`（无表、无引用）。
+- **跨模块契约兼容**：`contracts.OrgUser.StudentID7/StudentID10` 保留（分别由生成列/单列只读填充，注释标明 C2 收口）；
+  `contracts.ClassBrief.Term` 保留但标注 Deprecated、恒空、TODO(C2) 删除——不要求改 `app/core_data`。
+- openapi 同步 roster/classes/claim/user 段（去 term/removed/markLeft；新增 batch 详情；学号兼容字段注明派生只读）。
+- 测试：重写名单解析/认领/班级/后台用户/批次过滤集成测试；新增 roster 主链路（逐人对比三类、diff_json 落库、
+  commit 重算、批次详情含 diff:null、不自动移除、users.class_id 跟随）、选班姓名-only 唯一匹配（0/1/多命中）、
+  system_configs key PK、operation_logs detail JSONB、身份字段长度校验单测；integration 入口加一次性库硬护栏
+  （DSN host:port 必须 127.0.0.1:15433/localhost:15433）并改为先 DROP/CREATE public schema（必须 `go test -p 1` 串行）。
+
+**对外行为变化（前端由 C4 同批适配）**：
+1. 删除 `POST /v1/user/admin/org/term`；`GET /v1/user/classes` 不再接受 `term` 参数、响应不再含 `term`。
+2. 班级 create/update 请求不再接受 `term`/`grade`/`headTeacherId`；班级列表项不再含 `term`/`grade`。
+3. 名单 preview 不再要求/接受 `term`（multipart 字段去掉 term）；响应去掉 `term`/`removed`/`removedRows`，新增 `unchanged`。
+4. 名单 commit 请求去掉 `markLeft`；响应去掉 `removed`/`markLeft`，新增 `unchanged`。
+5. 名单模板 CSV 去掉「学期」列；导入记录项去掉 `term`/`removedRows`。
+6. 认领注册仍接受 7/10 位学号，但落库统一为 10 位单列；后台 update-org 的 `studentId7`/`studentId10` 变为输入兼容字段，
+   `studentId7` 响应值由生成列派生（只读，不可写）。
+7. 新增 `GET /v1/user/admin/roster/batch?batchId=`（对外仅新增，不改旧 URL）。
+
 ## 未发布（C0：发布时迁移机制）
 
 按 15 决策 11 / §8 与 18 D9 改造迁移执行方式（后端，未 push）：

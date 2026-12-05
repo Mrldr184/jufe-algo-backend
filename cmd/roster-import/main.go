@@ -4,10 +4,11 @@ package main
 // 与后台 /v1/user/admin/roster/preview + commit 共用同一套 import service，行为一致。
 //
 // 用法：
-//   go run ./cmd/roster-import -conf ./configs -kind admin -term 2026-1 -file roster.xlsx
-//   go run ./cmd/roster-import -conf ./configs -kind elective -term 2026-1 -file elective.csv -mark-left
+//   go run ./cmd/roster-import -conf ./configs -kind admin -file roster.xlsx
+//   go run ./cmd/roster-import -conf ./configs -kind elective -file elective.csv
 //
-// -conf 与服务端一致（生产为 /opt/wust-algo/conf/server）；解析失败/重复学号整批拒绝，不写任何用户数据。
+// v1：无学期参数、无离校标记参数（不自动推断移除）；-conf 与服务端一致（生产为 /opt/wust-algo/conf/server）；
+// 解析失败/重复学号/选班姓名匹配失败整批拒绝，不写任何用户数据。
 
 import (
 	"context"
@@ -27,9 +28,7 @@ import (
 
 func main() {
 	kind := flag.String("kind", "", "名单类型：admin（行政班）或 elective（选班班）")
-	term := flag.String("term", "", "学期，如 2026-1")
 	fileName := flag.String("file", "", "名单文件路径（.xlsx 或 .csv）")
-	markLeft := flag.Bool("mark-left", false, "名单消失者是否标离校（默认只标 absent，不动账号状态）")
 	uploadedBy := flag.Int64("uploaded-by", 0, "上传者用户 ID（审计用，可为 0）")
 	confPath := flag.String("conf", "./configs", "配置目录（与 cmd/server 相同）")
 	flag.Parse()
@@ -37,8 +36,8 @@ func main() {
 	if *kind != "admin" && *kind != "elective" {
 		log.Fatalf("参数错误：-kind 只能是 admin 或 elective")
 	}
-	if *term == "" || *fileName == "" {
-		log.Fatalf("参数错误：-term 与 -file 必填")
+	if *fileName == "" {
+		log.Fatalf("参数错误：-file 必填")
 	}
 	if _, err := os.Stat(*fileName); err != nil {
 		log.Fatalf("名单文件不存在：%v", err)
@@ -65,9 +64,7 @@ func main() {
 
 	result, err := user.ImportRosterFromFile(context.Background(), db, nil, user.RosterImportOptions{
 		Kind:       *kind,
-		Term:       *term,
 		FilePath:   *fileName,
-		MarkLeft:   *markLeft,
 		UploadedBy: *uploadedBy,
 	})
 	if err != nil {

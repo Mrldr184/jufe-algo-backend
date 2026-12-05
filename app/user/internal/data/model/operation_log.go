@@ -11,14 +11,18 @@ const (
 )
 
 // OperationLog 操作日志（user / core_data 共用表）。
+// v1 起 detail 列是 JSONB（NOT NULL DEFAULT '{}'），Go 侧仍用 string 承接：
+// PG 会把 text 参数赋值给 jsonb 列，但**所有写入必须是合法 JSON**（统一走 json.Marshal，
+// 禁止空串/裸 Sprintf 拼接）；读取侧对非法/空串按 {} 兜底。
+// operator_role 由 DB CHECK 约束在 0..3。
 type OperationLog struct {
 	ID           uint      `gorm:"comment:ID"`
 	Service      string    `gorm:"type:varchar(32);not null;default:'';comment:所属模块"`
 	OperatorID   int64     `gorm:"index;comment:操作者用户ID"`
-	OperatorRole int       `gorm:"comment:操作者角色"`
+	OperatorRole int       `gorm:"comment:操作者角色（0..3）"`
 	Action       string    `gorm:"index;comment:操作动作"`
 	TargetType   string    `gorm:"index;comment:目标类型"`
 	TargetID     int64     `gorm:"index;comment:目标ID"`
-	Detail       string    `gorm:"type:text;comment:操作详情JSON"`
+	Detail       string    `gorm:"column:detail;type:jsonb;comment:操作详情JSON（DB JSONB；写入必须合法 JSON）"`
 	CreatedAt    time.Time `gorm:"index;comment:创建时间"`
 }

@@ -2045,7 +2045,7 @@ paths:
               properties:
                 studentNo:
                   type: string
-                  description: 7 位或 10 位学号（两种格式都接受，入库双写）
+                  description: 7 位或 10 位学号（两种格式都接受；v1 单列 student_id 统一归一为 10 位落库，studentId7 为 DB 生成列派生只读）
                 name:
                   type: string
                 username:
@@ -2087,7 +2087,8 @@ paths:
     post:
       tags:
       - Roster
-      summary: 上传名单并生成差异预览（multipart；文件 ≤5MB、≤2000 行；仅管理员）
+      summary: 上传名单并生成差异预览（multipart；文件 ≤5MB、≤2000 行；仅管理员；逐人对比）
+      description: 每个学生对比「该学生自己最近一条 committed 记录」；只返回 added/updated 行与 unchanged 计数，不推断移除。预览结果同时写入 roster_batches.diff_json，可用 GET /v1/user/admin/roster/batch 回读。
       operationId: Roster_Preview
       security:
       - cookieAuth: []
@@ -2100,7 +2101,6 @@ paths:
               required:
               - file
               - kind
-              - term
               properties:
                 file:
                   type: string
@@ -2110,21 +2110,19 @@ paths:
                   enum:
                   - admin
                   - elective
-                term:
-                  type: string
-                  example: 2026-1
       responses:
         '200':
-          description: 预览成功（含 added/updated/removed 明细）
+          description: 预览成功（含 addedRows/updatedRows 明细与 total/added/updated/unchanged 计数；无 removed）
         '400':
-          description: 名单格式错误 / 文件超限 / 学号重复（整批拒绝）
+          description: 名单格式错误 / 文件超限 / 学号重复或选班姓名匹配失败（整批拒绝）
         '403':
           description: 非管理员
   /v1/user/admin/roster/commit:
     post:
       tags:
       - Roster
-      summary: 提交预览批次（建缺失班级、按 kind 更新班级列、按 markLeft 处理消失者）
+      summary: 提交预览批次（单事务 CAS previewed→committed；建缺失班级、更新 users 班级外键、重算并覆盖 diff_json）
+      description: 事务内按「每个学生最近一条 committed 记录」重算 diff 并覆盖 diff_json 与 total/added/updated 计数；不自动推断移除（离校/退学由后台手动改 users.status）。
       operationId: Roster_Commit
       security:
       - cookieAuth: []
@@ -2140,12 +2138,9 @@ paths:
                 batchId:
                   type: integer
                   format: int64
-                markLeft:
-                  type: boolean
-                  description: 消失者是否标离校（默认 false，仅置 absent）
       responses:
         '200':
-          description: 导入成功（返回 added/updated/removed）
+          description: 导入成功（返回 added/updated/unchanged；v1 无 removed/markLeft）
         '400':
           description: 批次不存在或名单为空
         '409':
@@ -2154,7 +2149,7 @@ paths:
     get:
       tags:
       - Roster
-      summary: 导入记录分页（可按状态过滤，后台「失败导入批次数」用 status=failed）
+      summary: 导入记录分页（可按状态过滤，后台「失败导入批次数」用 status=failed；v1 批次无 term/removedRows）
       operationId: Roster_Batches
       security:
       - cookieAuth: []
@@ -2202,6 +2197,35 @@ paths:
       responses:
         '200':
           description: CSV 文件流
+  /v1/user/admin/roster/batch:
+    get:
+      tags:
+      - Roster
+      summary: 批次详情回读（仅管理员；刷新/后退重建预览页）
+      description: 返回 batch 元信息 + diff（addedRows/updatedRows；unchanged 由 total-added-updated 推导）。diff=null 表示该批次未保存预览明细（解析失败/早期批次），请重新上传预览。无 term/removed 字段。
+      operationId: Roster_Batch
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: batchId
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JufeRosterBatchDetailReply'
+        '400':
+          description: batchId 缺失或非法
+        '403':
+          description: 非管理员
+        '404':
+          description: 批次不存在
   /v1/user/admin/user/list:
     get:
       tags:
@@ -2271,8 +2295,10 @@ paths:
                   format: int64
                 studentId7:
                   type: string
+                  description: 7 位学号输入（兼容字段）。服务端归一成 10 位后只写单列 student_id；studentId7 本身不可写
                 studentId10:
                   type: string
+                  description: 10 位学号输入（兼容字段）。与 studentId7 同时传空串表示清空学号
                 classId:
                   type: integer
                   format: int64
@@ -2324,24 +2350,20 @@ paths:
           description: OK（返回 tempPassword，仅本次可见）
         '403':
           description: 非管理员 / 重置其他管理员密码
-  # ---------------------------------------------------------------- 二期 B6 班级管理（手写路由）
-  # 契约要点：GET /v1/user/classes 供 staff（教师/助教/管理员）读 active 班级（term 缺省当前学期）；
-  # 写接口仅管理员；班级只能软删（status=archived），有成员引用时删除 409；合并仅允许同类型。
+  # ---------------------------------------------------------------- 二期 B6 班级管理（手写路由；v1 无学期维度）
+  # 契约要点：GET /v1/user/classes 供 staff（教师/助教/管理员）读 active 班级（只按 type 过滤）；
+  # 写接口仅管理员；班级只能软删（status=archived），有成员引用时删除 409；合并仅允许同类型；
+  # 唯一口径 UNIQUE(type, LOWER(name)) WHERE status='active'。
   /v1/user/classes:
     get:
       tags:
       - Class
-      summary: 班级列表（staff 可读；term/type 过滤，缺省当前学期，只返回 active）
-      description: term 缺省取 system_configs(org.current_term)，缺失时回退最近已提交名单批次学期；members=当前引用该班的未删除用户数（含离校/毕业，用于删除保护）。
+      summary: 班级列表（staff 可读；只按 type 过滤，只返回 active；v1 无学期）
+      description: 唯一口径 UNIQUE(type, LOWER(name)) WHERE status='active'；members=当前引用该班的未删除用户数（含离校/毕业，用于删除保护）。
       operationId: Class_List
       security:
       - cookieAuth: []
       parameters:
-      - name: term
-        in: query
-        description: 学期（如 2026-1），缺省当前学期
-        schema:
-          type: string
       - name: type
         in: query
         description: admin=行政班 / elective=选班班，缺省全部
@@ -2358,7 +2380,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/JufeClassListReply'
         '400':
-          description: term/type 参数非法
+          description: type 参数非法
         '403':
           description: 非教师/助教/管理员
   /v1/user/admin/classes/create:
@@ -2377,7 +2399,6 @@ paths:
               type: object
               required:
               - type
-              - term
               - name
               properties:
                 type:
@@ -2385,20 +2406,12 @@ paths:
                   enum:
                   - admin
                   - elective
-                term:
-                  type: string
-                  description: 学期（如 2026-1）
                 name:
                   type: string
                 college:
                   type: string
                 major:
                   type: string
-                grade:
-                  type: string
-                headTeacherId:
-                  type: integer
-                  format: int64
       responses:
         '200':
           description: OK（classId）
@@ -2417,7 +2430,7 @@ paths:
       tags:
       - AdminClass
       summary: 更新班级字段/改名（仅管理员；class_id 不变，用户自动跟随）
-      description: 类型与学期不可修改（需要时新建后用 merge 迁移成员）；指针字段缺省表示不改，显式传空串表示清空学院/专业/年级。
+      description: 类型不可修改（需要时新建后用 merge 迁移成员）；指针字段缺省表示不改，显式传空串表示清空学院/专业。
       operationId: AdminClass_Update
       security:
       - cookieAuth: []
@@ -2439,11 +2452,6 @@ paths:
                   type: string
                 major:
                   type: string
-                grade:
-                  type: string
-                headTeacherId:
-                  type: integer
-                  format: int64
       responses:
         '200':
           description: OK
@@ -2525,37 +2533,6 @@ paths:
           description: 源/目标班级不存在
         '409':
           description: 源班级已归档
-  /v1/user/admin/org/term:
-    post:
-      tags:
-      - AdminOrg
-      summary: 设置当前学期（仅管理员；写 system_configs org.current_term）
-      operationId: AdminOrg_SetTerm
-      security:
-      - cookieAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-              - term
-              properties:
-                term:
-                  type: string
-                  description: 学期（如 2026-1）
-      responses:
-        '200':
-          description: OK（返回新/旧学期）
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/JufeAdminOrgTermReply'
-        '400':
-          description: term 格式非法
-        '403':
-          description: 非管理员
   # ---------------------------------------------------------------- 二期 B2 团队（申请制，手写路由）
   # 契约要点：响应沿用 B1 手写接口的扁平 {code,message,...} 结构；时间字段均为 int64 秒；
   # myStatus = none|applied|member|leader；教师（role3）只读；管理员走 admin/team/* 治理接口。
@@ -5320,10 +5297,10 @@ components:
           type: boolean
         studentId7:
           type: string
-          description: 7 位学号（教师/管理员为空）
+          description: 7 位学号（由单列 student_id 的 DB 生成列派生，只读；教师/管理员为空）
         studentId10:
           type: string
-          description: 10 位学号
+          description: 10 位学号（v1 单列 student_id 原值，只读）
         classId:
           type: integer
           format: int64
@@ -5694,9 +5671,6 @@ components:
           format: int64
         message:
           type: string
-        term:
-          type: string
-          description: 实际生效的学期（term 参数缺省时取当前学期）
         list:
           type: array
           items:
@@ -5712,13 +5686,9 @@ components:
           description: admin=行政班 / elective=选班班
         name:
           type: string
-        term:
-          type: string
         college:
           type: string
         major:
-          type: string
-        grade:
           type: string
         members:
           type: integer
@@ -5739,7 +5709,7 @@ components:
           type: integer
           format: int64
           description: merge 时迁移的成员数
-    JufeAdminOrgTermReply:
+    JufeRosterBatchDetailReply:
       type: object
       properties:
         code:
@@ -5747,9 +5717,87 @@ components:
           format: int64
         message:
           type: string
-        term:
+        data:
+          $ref: '#/components/schemas/JufeRosterBatchDetailData'
+    JufeRosterBatchDetailData:
+      type: object
+      properties:
+        batch:
+          $ref: '#/components/schemas/JufeRosterBatchMeta'
+        diff:
+          type: object
+          nullable: true
+          description: null 表示该批次没有 diff_json（解析失败/早期批次），请重新上传预览
+          properties:
+            addedRows:
+              type: array
+              items:
+                $ref: '#/components/schemas/JufeRosterDiffRow'
+            updatedRows:
+              type: array
+              items:
+                $ref: '#/components/schemas/JufeRosterDiffRow'
+    JufeRosterBatchMeta:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        kind:
           type: string
-        oldTerm:
+          description: admin=行政班 / elective=选班班
+        fileName:
+          type: string
+        fileSha256:
+          type: string
+        templateVersion:
+          type: string
+        parserVersion:
+          type: string
+        status:
+          type: string
+          description: previewed/committed/aborted/failed
+        total:
+          type: integer
+        added:
+          type: integer
+        updated:
+          type: integer
+        unchanged:
+          type: integer
+          description: = total - added - updated（不落库，接口推导）
+        createdAt:
+          type: integer
+          format: int64
+        committedAt:
+          type: integer
+          format: int64
+    JufeRosterDiffRow:
+      type: object
+      properties:
+        rowNo:
+          type: integer
+        studentId7:
+          type: string
+          description: 7 位学号（由单列 student_id 的 DB 生成列派生，只读）
+        studentId10:
+          type: string
+          description: 10 位学号（v1 单列 student_id 原值，只读）
+        name:
+          type: string
+        college:
+          type: string
+        major:
+          type: string
+        className:
+          type: string
+        oldName:
+          type: string
+        oldCollege:
+          type: string
+        oldMajor:
+          type: string
+        oldClassName:
           type: string
     JufeTeamOfUserReply:
       type: object
@@ -6204,6 +6252,7 @@ components:
           type: string
         studentId7:
           type: string
+          description: 7 位学号（由单列 student_id 的 DB 生成列派生，只读）
         doneItems:
           type: integer
           format: int32

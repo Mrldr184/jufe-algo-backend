@@ -53,6 +53,16 @@ go test ./app/core_data/...                   # 只测爬虫和统计模块
 go build -o /tmp/jufe-algo ./cmd/server
 ```
 
+集成测试（`-tags=integration`）使用**共享一次性 PostgreSQL 容器**（`jufe-pg-v1-rehearsal`，`127.0.0.1:15433`）：
+`openIntegrationDB` 会先 DROP/CREATE public schema 再跑 v1 基线迁移，所以整套 integration **必须串行执行**：
+
+```bash
+JUFE_TEST_POSTGRES_DSN="postgres://postgres:postgres@127.0.0.1:15433/algo?sslmode=disable" \
+  go test -p 1 -tags=integration ./...
+```
+
+DSN 的 host:port 必须是 `127.0.0.1:15433` 或 `localhost:15433`，否则测试入口直接失败（硬护栏，防止把真库/生产 DSN 传进来后被清库）；测试内不要重复 DROP schema。
+
 提 PR 后 GitHub CI（`.github/workflows/ci.yml`）会自动跑：gitleaks 密钥扫描 → shellcheck → 文档检查（`.github/scripts/check-docs.sh`）→ `make test` → `make vet` → `govulncheck` → 编译 `cmd/server`。
 
 ## 五、爬虫是怎么工作的
@@ -90,19 +100,25 @@ go build -o /tmp/jufe-algo ./cmd/server
 - 落库红线：只写 `submit_logs` + `user_solved_problems`（复用 `persistFetchedSubmitLogs` 事务骨架），绝不写 goalgo 的 daily_user_stats 等 4 张表，也不写 `user_platform_stats` / `user_platform_daily_stats`；完成后更新 `platforms.client_sync_head_submit_id/client_sync_completed_at` 与 `spider_sync_statuses=success`。每次 start 写 `client_sync_audits`（保留 7 天），终态写 operation_logs 摘要（禁止 token/Cookie/HTML）。
 - 换绑/解绑/删号：同一事务清插件授权 + 审计 + 分页回执 + 5 张业务表，事务提交后 best-effort 清 Redis 活跃会话（`SpiderService.BindClientSyncPurger`）。
 
-### 二期 B1 身份与组织（已实现）
+### 二期 B1 身份与组织（已实现；C1 起按 v1 基线：无学期 / 单学号）
 
 - 角色扩展为 0 学生 / 1 助教 / 2 管理员 / 3 教师：`app/common/permission` 与 `app/common/utils/auth/session.go` 的能力方法；
   判断权限一律用能力方法（如 `IsTeacher` / `CanManageUsers` / `CanBindOJ`），禁止数字比较。
-- 组织模型：`classes`（type=admin/elective，term）与 `roster_batches` / `roster_entries`（名单批次暂存）；
-  `users` 只存当前 `class_id` / `elective_class_id` 两个外键，学号双列 `student_id_7` / `student_id_10` 成对写入且由 DB CHECK 校验换算。
-  旧 `groups` / `group_invites` / `users.group_id` 已在迁移 0007 下线，团队功能由 B2 的 teams 模型重做。
-- 注册：学生走公开接口 `POST /v1/user/auth/claim-register`（学号+姓名匹配当前学期最近已提交名单、per-IP 5r/m）；
+- 组织模型（v1 基线）：`classes`（type=admin/elective，**无 term/grade/head_teacher_id**；唯一口径
+  `UNIQUE(type, LOWER(name)) WHERE status='active'`）与 `roster_batches` / `roster_entries`（名单批次行快照）；
+  `users` 只存当前 `class_id` / `elective_class_id` 两个外键，学号只有单列 `student_id VARCHAR(10)`（可空），
+  `student_id_7` 是 DB 生成列（只读派生；应用层只写单列，7 位输入先归一成 10 位）。
+  **当前名单 = 该学生最近一条 committed 记录**（无学期/无历史/无 membership 表）；旧 `groups` / `group_invites` / `users.group_id` 已下线。
+- 注册：学生走公开接口 `POST /v1/user/auth/claim-register`（10 位学号找该学生最近一条 committed 名单条目、姓名精确匹配、per-IP 5r/m）；
   教师走原 `POST /v1/user/auth/register`（只认 `system_configs.register.invite_code.teacher`，创建 role3）。
   两者都在登录白名单里（白名单恰好 9 项），`cmd/server/app_test.go` 有断言。
 - 初始管理员：启动时 `BOOTSTRAP_ADMIN_USERNAME` / `BOOTSTRAP_ADMIN_PASSWORD` 幂等创建 role2，日志不打印密码；**env 里填网页上要输入的明文密码，服务端先 SHA-256 再 bcrypt**（与前端登录链路口径一致，2026-12-05 热修）。
-- 名单导入：后台 4 接口 `/v1/user/admin/roster/{preview,commit,batches,template}` + CLI `cmd/roster-import`；
-  xlsx/csv（BOM/GBK 兼容）、≤5MB、≤2000 行、重复学号或异常行整批拒绝。解析按模板列名，真实教务导出需抽样验证。
+- 名单导入：后台 5 接口 `/v1/user/admin/roster/{preview,commit,batches,template,batch}` + CLI `cmd/roster-import`；
+  xlsx/csv（BOM/GBK 兼容）、≤5MB、≤2000 行、重复学号或异常行整批拒绝（错误带文件+行号）。
+  preview **逐人对比「该学生自己最近一条 committed 记录」**，新增/变更行与计数写入 `roster_batches.diff_json`（source_row 保留原始单元格）；
+  commit 单事务 CAS previewed→committed、按班级名建缺失班级、更新 users 班级外键、**重算 diff 覆盖 diff_json** 并写 committed_at；
+  **不自动推断移除**：文件可以只有 1 行，没出现的学生保持原状（离校/退学由后台手动改 `users.status`）。
+  `GET /v1/user/admin/roster/batch?batchId=` 回读批次详情（无 diff_json 返回 `diff:null` 并提示重新上传）。
 - 教师没有 OJ：`SetSpider`、插件 `AuthorizeCode`、首次同步自动建绑定三处都判 role3 拒绝，`contracts.ValidatePluginToken` 兜底。
 
 ### 二期 B2 团队（已实现）
@@ -205,19 +221,19 @@ go build -o /tmp/jufe-algo ./cmd/server
 
 ### 二期 B6 后台管理（已实现）
 
-- 班级（spec §4.3 / R13、R14）：
+- 班级（v1：无学期 / 无年级 / 无班主任）：
   - `GET /v1/user/classes`：登录态 **staff（教师/助教/管理员）** 可读，供任务 targets 下拉与后台班级页；
-    `term`/`type` 过滤，`term` 缺省取 `system_configs(org.current_term)`（缺失回退最近已提交名单批次学期），
-    只返回 `status=active`；`members` = 当前引用该班的未删除用户数（含离校/毕业，用于「有学生禁删」保护）。
+    只按 `type` 过滤（**不再有 term 参数/当前学期**），只返回 `status=active`；
+    `members` = 当前引用该班的未删除用户数（含离校/毕业，用于「有学生禁删」保护）。
     学生调用 403（R4 的班级统计走 ranking/class-detail，不走本接口）。
   - 管理员写接口：`POST /v1/user/admin/classes/{create,update,delete,merge}`
-    —— create 支持字段建班；同名已归档班级会被**恢复为 active**（避免唯一约束把重建路径堵死）；
-    update 改名/学院/专业/年级/班主任（class_id 不变、用户自动跟随；类型/学期不可改）；
+    —— create 支持字段建班；同类型同名（大小写不敏感）已归档班级会被**恢复为 active**（避免唯一约束把重建路径堵死）；
+    update 改名/学院/专业（class_id 不变、用户自动跟随；**类型不可改，v1 无学期/年级/班主任字段**）；
     delete 只能软删（status=archived），**有成员引用时 409**，需先转班或合并；
     merge 把源班成员外键迁到目标班后归档源班，仅同类型、目标必须 active，重复合并 409。
-  - `POST /v1/user/admin/org/term`：管理员设置当前学期（写 `system_configs org.current_term`，格式 `2026-1`）。
+  - **已删除** `POST /v1/user/admin/org/term` 与 `system_configs(org.current_term)`（v1 无学期维度）。
   - 权限走 `auth.Session` 能力方法（列表 `IsStaff`、写 `CanManageUsers`），班级操作写 `operation_logs`
-    （`admin.class.create/update/delete/merge/restore`、`admin.org.set_term`）。
+    （`admin.class.create/update/delete/merge/restore`，detail 列 v1 起为 JSONB，写入统一 json.Marshal）。
 - 团队：`GET /v1/user/team/of-user?userId=`（登录态）返回用户当前团队只读映射
   （仅 `teamId/teamName`，未加入 `team=null`，用户不存在 404）；**不返回成员/学号/邮箱**，供他人主页展示。
 - 教师账号：B1 的 `GET /v1/user/admin/user/list` 已支持 `roleId`（如 3=教师）/`classId`/`status`/`keyword`
@@ -237,8 +253,11 @@ go build -o /tmp/jufe-algo ./cmd/server
     现有 `wust-algo-postgres`/`wust-algo-redis` 容器，否则回退宿主机 psql/redis-cli；密码走 0600 临时 .pgpass
     或 `redis-cli --no-auth-warning`，不写日志；脚本过 shellcheck。
   - `UPLOAD_DIR` 文化图片文件不在脚本范围（DB 清空后为孤儿文件，按需人工清理）。
-- 单测：班级类型/学期/名称校验、成员外键列、staff 读/管理员写权限矩阵、roster 状态归一化、
-  team/of-user 隐私字段；真实 PG 集成测试覆盖班级 CRUD/改名跟随/有学生禁删/合并迁移/归档恢复、
+- 单测：班级类型/名称校验、身份字段长度校验（username/name/email 超长 400）、成员外键列、
+  staff 读/管理员写权限矩阵、roster 状态归一化、名单解析（单学号归一/source_row/文件+行号错误）、
+  team/of-user 隐私字段；真实 PG 集成测试覆盖班级 CRUD/改名跟随/有学生禁删/合并迁移/归档恢复（无 term）、
+  名单 preview 逐人对比（新增/变更/未变）与不自动移除、diff_json 落库/commit 重算/批次详情回读（含 diff:null）、
+  认领按最近 committed、system_configs 以 key 为主键读写、operation_logs detail JSONB、
   of-user 隐私与 404、教师账号 role 过滤/禁用/重置密码、roster failed 过滤；
   `wipe-user-data.sh` 通过 `bash -n` + shellcheck，并在真实 PG/Redis 容器上验证 dry-run、CONFIRM 执行、
   保留表与 asynq 键不受影响、旧结构（缺二期表）可运行。
@@ -271,7 +290,7 @@ go build -o /tmp/jufe-algo ./cmd/server
 | 服务配置 | 服务器 `deploy/.env` → 脚本渲染到 `/opt/wust-algo/conf/server/config.yaml`（`0600` 权限） | **不进 git**；生产只改服务器上的 `.env` |
 | 单库名称 | `POSTGRES_DB`（默认 `algo`） | 发布时由 `./jufe-algo -migrate` 一次性迁移（`deploy/scripts/rebuild-db-v1.sh` 负责旧库改名重建）；启动只校验版本，不再自动升级 |
 | 登录 Cookie | `SESSION_COOKIE_SECURE` | 线上 HTTPS 必须 `true`（Cookie 名 `jufe_sid`，HttpOnly + SameSite=Lax） |
-| 教师邀请码 | `TEACHER_INVITE_CODE` + 库内 `system_configs.register.invite_code.teacher` | 只用于教师注册（role3）；学生改为学号+姓名认领，旧 `REGISTER_INVITE_CODE` 已作废 |
+| 教师邀请码 | `TEACHER_INVITE_CODE` + 库内 `system_configs.register.invite_code.teacher` | 只用于教师注册（role3）；学生改为学号+姓名认领，旧 `REGISTER_INVITE_CODE` 已作废；v1 起 `system_configs` 以 `key` 为主键（无 id），不再有 `org.current_term` |
 | 初始管理员 | `BOOTSTRAP_ADMIN_USERNAME` / `BOOTSTRAP_ADMIN_PASSWORD` | 启动时幂等创建 role2；已有管理员则跳过；env 是网页明文密码，服务端 SHA-256 后 bcrypt；密码不写日志 |
 | 图片上传目录 | `UPLOAD_DIR` | 二期 B4 文化板块图片上传目录（默认 `./data/uploads`，按 `yyyy/mm/<随机>.<ext>` 落盘；目录需对服务运行用户可写） |
 | 保留配置字段 | `server.jwt_secret`（`JWT_SECRET`） | `preflight.sh` 仍校验至少 32 位；目前登录走 Cookie 会话，该项仅作配置保留 |
