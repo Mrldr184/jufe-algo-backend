@@ -6,7 +6,7 @@
 
 校队算法训练数据平台（JUFE Algo / 枫零社）的 Go 后端。服务端定时抓取 CodeForces、AtCoder、NowCoder 与力扣中国站（`leetcode.cn`）的公开提交和比赛记录；洛谷/QOJ 的浏览器同步插件规划在**阶段 2**，阶段 1 只完成底座（用户名解析 UID、34 种语言映射、无服务端凭据时跳过定时重爬）。给网页提供刷题统计、排行、团队、公告和后台管理，数据全部存在自己的服务器上。
 
-- 上游来源：[WUSTACM/WUST-Algo-tracker](https://github.com/WUSTACM/WUST-Algo-tracker)（MIT，源自 CWXU-Algo）
+- 上游来源：[WUSTACM/WUST-Algo-tracker](https://github.com/WUSTACM/WUST-Algo-tracker)（MIT）
 - 配套前端：[Mrldr184/jufe-algo-frontend](https://github.com/Mrldr184/jufe-algo-frontend)
 - 支持的 OJ：CodeForces、AtCoder、NowCoder、LuoGu、QOJ、LeetCode。**力扣仅支持中国站 `leetcode.cn`，不支持国际站 `leetcode.com`**；**洛谷/QOJ 的服务端抓取已硬禁用（D9），只能通过阶段 2 浏览器插件同步**，`conf/oj.env` 禁止配置这两个平台的账号。
 

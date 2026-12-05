@@ -166,14 +166,14 @@ bash deploy/scripts/deploy-release.sh
 
 ### 上游来源
 
-- 后端改自 [WUSTACM/WUST-Algo-tracker](https://github.com/WUSTACM/WUST-Algo-tracker)（源自开源项目 **CWXU-Algo**）。
+- 后端改自 [WUSTACM/WUST-Algo-tracker](https://github.com/WUSTACM/WUST-Algo-tracker)（MIT 协议）。
 - 前端改自 [WUSTACM/WUST-Algo-Frontend](https://github.com/WUSTACM/WUST-Algo-Frontend)。
 
 ### 用到的主要开源组件（与 `go.mod` 一致）
 
 | 项目 / 组件 | 拿来干嘛的 | 许可证（SPDX） |
 | --- | --- | --- |
-| [WUSTACM/WUST-Algo-tracker](https://github.com/WUSTACM/WUST-Algo-tracker)（源自 CWXU-Algo） | 上游基础代码与业务原型 | MIT（见 `LICENSE`） |
+| [WUSTACM/WUST-Algo-tracker](https://github.com/WUSTACM/WUST-Algo-tracker) | 上游基础代码与业务原型 | MIT（见 `LICENSE`） |
 | [go-kratos/kratos](https://github.com/go-kratos/kratos) | Go Web 框架与中间件 | `MIT` |
 | [pressly/goose](https://github.com/pressly/goose)（v3） | PostgreSQL SQL 迁移与数据库锁 | `MIT` |
 | [alexedwards/scs](https://github.com/alexedwards/scs)（v2 + `goredisstore`） | HttpOnly Cookie 登录会话（存 Redis） | `MIT` |
@@ -196,5 +196,5 @@ bash deploy/scripts/deploy-release.sh
 
 ### 特别感谢
 
-- 感谢 WUSTACM 和 CWXU-Algo 开源社区提供的原始工程。
+- 感谢 WUSTACM 开源社区提供的原始工程。
 - AtCoder 提交数据借用了社区开源接口 [kenkoooo/AtCoderProblems](https://github.com/kenkoooo/AtCoderProblems)（`MIT`），非常感谢。
