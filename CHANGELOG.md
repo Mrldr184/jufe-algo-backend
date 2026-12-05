@@ -6,6 +6,12 @@
 - **主版本**（如 `v1.x.x → v2.0.0`）：大改架构或表结构，不向后兼容。
 
 
+## 未发布（热修：初始管理员密码链路）
+
+- 修复 `BOOTSTRAP_ADMIN_PASSWORD` 与网页登录口径不一致导致初始管理员无法登录：
+  env 里按「网页明文密码」录入，启动时先做一次 SHA-256（与前端登录/注册一致）再 bcrypt 存储。
+- 补 `TestBootstrapAdminPasswordMatchesLoginChain` 锁定链路（若改回 bcrypt(明文) 测试先红）。
+
 ## 未发布（二期 B7：排行榜组织字段 + 班级任务汇总）
 
 二期 F5 复核发现的两个 spec 缺口补齐（B7 小补丁）。

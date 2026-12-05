@@ -99,7 +99,7 @@ go build -o /tmp/juxfe-algo ./cmd/server
 - 注册：学生走公开接口 `POST /v1/user/auth/claim-register`（学号+姓名匹配当前学期最近已提交名单、per-IP 5r/m）；
   教师走原 `POST /v1/user/auth/register`（只认 `system_configs.register.invite_code.teacher`，创建 role3）。
   两者都在登录白名单里（白名单恰好 9 项），`cmd/server/app_test.go` 有断言。
-- 初始管理员：启动时 `BOOTSTRAP_ADMIN_USERNAME` / `BOOTSTRAP_ADMIN_PASSWORD` 幂等创建 role2，日志不打印密码。
+- 初始管理员：启动时 `BOOTSTRAP_ADMIN_USERNAME` / `BOOTSTRAP_ADMIN_PASSWORD` 幂等创建 role2，日志不打印密码；**env 里填网页上要输入的明文密码，服务端先 SHA-256 再 bcrypt**（与前端登录链路口径一致，2026-12-05 热修）。
 - 名单导入：后台 4 接口 `/v1/user/admin/roster/{preview,commit,batches,template}` + CLI `cmd/roster-import`；
   xlsx/csv（BOM/GBK 兼容）、≤5MB、≤2000 行、重复学号或异常行整批拒绝。解析按模板列名，真实教务导出需抽样验证。
 - 教师没有 OJ：`SetSpider`、插件 `AuthorizeCode`、首次同步自动建绑定三处都判 role3 拒绝，`contracts.ValidatePluginToken` 兜底。
@@ -271,7 +271,7 @@ go build -o /tmp/juxfe-algo ./cmd/server
 | 单库名称 | `POSTGRES_DB`（默认 `algo`） | 启动时由 `goose/v3` 自动升级表结构 |
 | 登录 Cookie | `SESSION_COOKIE_SECURE` | 线上 HTTPS 必须 `true`（Cookie 名 `juxfe_sid`，HttpOnly + SameSite=Lax） |
 | 教师邀请码 | `TEACHER_INVITE_CODE` + 库内 `system_configs.register.invite_code.teacher` | 只用于教师注册（role3）；学生改为学号+姓名认领，旧 `REGISTER_INVITE_CODE` 已作废 |
-| 初始管理员 | `BOOTSTRAP_ADMIN_USERNAME` / `BOOTSTRAP_ADMIN_PASSWORD` | 启动时幂等创建 role2；已有管理员则跳过，密码不写日志 |
+| 初始管理员 | `BOOTSTRAP_ADMIN_USERNAME` / `BOOTSTRAP_ADMIN_PASSWORD` | 启动时幂等创建 role2；已有管理员则跳过；env 是网页明文密码，服务端 SHA-256 后 bcrypt；密码不写日志 |
 | 图片上传目录 | `UPLOAD_DIR` | 二期 B4 文化板块图片上传目录（默认 `./data/uploads`，按 `yyyy/mm/<随机>.<ext>` 落盘；目录需对服务运行用户可写） |
 | 保留配置字段 | `server.jwt_secret`（`JWT_SECRET`） | `preflight.sh` 仍校验至少 32 位；目前登录走 Cookie 会话，该项仅作配置保留 |
 | 洛谷 / QOJ 抓取账号 | **禁止配置**（D9） | 服务端抓取已下线：`conf/oj.env` 不得出现 `LUOGU_USERNAME/LUOGU_PASSWORD/QOJ_USERNAME/QOJ_PASSWORD`，`preflight.sh` 会拦截；这两个平台只走浏览器同步插件（断点列 `platforms.client_sync_head_submit_id`），其余四个（CodeForces/AtCoder/NowCoder/力扣）照常抓。洛谷用户名→UID 解析接口保留，开关 `LUOGU_RESOLVE_USER_ENABLED`（默认开） |

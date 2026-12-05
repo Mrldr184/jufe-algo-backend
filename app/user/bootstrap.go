@@ -1,12 +1,16 @@
 package user
 
 // 初始管理员引导（spec §6.3 / 决策 R24）：deploy/.env 提供 BOOTSTRAP_ADMIN_USERNAME /
-// BOOTSTRAP_ADMIN_PASSWORD，启动时若库内还没有 role2 账号则创建（role2，bcrypt）。
+// BOOTSTRAP_ADMIN_PASSWORD，启动时若库内还没有 role2 账号则创建（role2）。
+// 密码链路与网页登录/注册保持一致：env 里是「网页上要输入的明文密码」，服务端先做一次
+// SHA-256 再 bcrypt 存储；前端登录同样先 SHA-256 后提交，因此三处口径必须一致。
 // 幂等：已存在任一管理员即跳过；用户名已被占用也跳过（绝不覆盖既有账号）。
 // 日志只打印用户名，绝不打印密码。
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
@@ -64,7 +68,7 @@ func EnsureBootstrapAdmin(ctx context.Context, db *gorm.DB, username, password s
 		log.Warnf("bootstrap admin: 用户名 %s 已被占用且库内无管理员，请人工处理", username)
 		return nil
 	}
-	hash, err := bcrypt.GenerateFromPassword([]byte(password), bootstrapPasswordHashCost)
+	hash, err := bcrypt.GenerateFromPassword([]byte(bootstrapAdminLoginPassword(password)), bootstrapPasswordHashCost)
 	if err != nil {
 		return fmt.Errorf("bootstrap admin: 密码加密失败: %w", err)
 	}
@@ -85,6 +89,13 @@ func EnsureBootstrapAdmin(ctx context.Context, db *gorm.DB, username, password s
 	}
 	log.Infof("bootstrap admin: 已创建初始管理员 username=%s", username)
 	return nil
+}
+
+// bootstrapAdminLoginPassword 把 env 里的网页明文密码转换成与前端登录一致的 SHA-256 hex。
+// 前端在提交登录/注册前会做同样的 SHA-256；服务端随后统一 bcrypt。
+func bootstrapAdminLoginPassword(password string) string {
+	sum := sha256.Sum256([]byte(password))
+	return hex.EncodeToString(sum[:])
 }
 
 func isDuplicateUsernameError(err error) bool {
