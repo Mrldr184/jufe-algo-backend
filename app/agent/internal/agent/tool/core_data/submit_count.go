@@ -2,11 +2,11 @@ package core_data
 
 import (
 	"context"
-	"cwxu-algo/api/core/v1/statistic"
-	"cwxu-algo/app/common/contracts"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"jufe-algo/api/core/v1/statistic"
+	"jufe-algo/app/common/contracts"
 
 	"github.com/go-kratos/kratos/v2/log"
 	"github.com/volcengine/volcengine-go-sdk/service/arkruntime/model"

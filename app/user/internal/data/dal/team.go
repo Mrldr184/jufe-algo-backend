@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"cwxu-algo/app/user/internal/data"
-	"cwxu-algo/app/user/internal/data/model"
+	"jufe-algo/app/user/internal/data"
+	"jufe-algo/app/user/internal/data/model"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"

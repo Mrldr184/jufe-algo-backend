@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"cwxu-algo/app/common/permission"
-	"cwxu-algo/app/common/utils/session"
+	"jufe-algo/app/common/permission"
+	"jufe-algo/app/common/utils/session"
 
 	"github.com/alexedwards/scs/v2"
 	kerrors "github.com/go-kratos/kratos/v2/errors"
@@ -163,7 +163,7 @@ func TestSessionAuthMiddlewareMatrix(t *testing.T) {
 func TestLoadAndSaveFeedsMiddleware(t *testing.T) {
 	const userID int64 = 7
 	sm := scs.New()
-	sm.Cookie.Name = "juxfe_test_sid"
+	sm.Cookie.Name = "jufe_test_sid"
 
 	baseCtx := newSessionCtx(t, sm, loggedInValues(userID, 1))
 	token, _, err := sm.Commit(baseCtx)

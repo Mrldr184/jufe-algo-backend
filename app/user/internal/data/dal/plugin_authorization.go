@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"time"
 
-	userData "cwxu-algo/app/user/internal/data"
-	"cwxu-algo/app/user/internal/data/model"
+	userData "jufe-algo/app/user/internal/data"
+	"jufe-algo/app/user/internal/data/model"
 
 	"github.com/redis/go-redis/v9"
 	"gorm.io/gorm"

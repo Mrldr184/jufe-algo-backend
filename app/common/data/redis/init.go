@@ -1,7 +1,7 @@
 package redis
 
 import (
-	"cwxu-algo/app/common/conf"
+	"jufe-algo/app/common/conf"
 	"time"
 
 	"github.com/redis/go-redis/v9"

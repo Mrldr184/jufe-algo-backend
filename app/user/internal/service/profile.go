@@ -2,14 +2,14 @@ package service
 
 import (
 	"context"
-	"cwxu-algo/api/user/v1/profile"
-	"cwxu-algo/app/common/contracts"
-	"cwxu-algo/app/common/permission"
-	"cwxu-algo/app/user/internal/biz"
-	"cwxu-algo/app/user/internal/data/dal"
-	"cwxu-algo/app/user/internal/data/model"
 	stderrors "errors"
 	"fmt"
+	"jufe-algo/api/user/v1/profile"
+	"jufe-algo/app/common/contracts"
+	"jufe-algo/app/common/permission"
+	"jufe-algo/app/user/internal/biz"
+	"jufe-algo/app/user/internal/data/dal"
+	"jufe-algo/app/user/internal/data/model"
 	"strconv"
 
 	"github.com/go-kratos/kratos/v2/errors"

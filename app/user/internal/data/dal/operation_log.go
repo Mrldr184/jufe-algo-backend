@@ -2,7 +2,7 @@ package dal
 
 import (
 	"context"
-	"cwxu-algo/app/user/internal/data/model"
+	"jufe-algo/app/user/internal/data/model"
 )
 
 // RecordOperation 写入 user 模块的操作日志（service 固定为 user）。

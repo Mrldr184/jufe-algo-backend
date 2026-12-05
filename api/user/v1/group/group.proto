@@ -2,7 +2,7 @@ syntax = "proto3";
 
 package api.user.group;
 import "google/api/annotations.proto";
-option go_package = "cwxu-algo/api/user/group;group";
+option go_package = "jufe-algo/api/user/group;group";
 option java_multiple_files = true;
 option java_package = "api.user.group";
 

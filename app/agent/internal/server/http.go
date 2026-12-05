@@ -1,8 +1,8 @@
 package server
 
 import (
-	"cwxu-algo/api/agent/v1/summary"
-	"cwxu-algo/app/agent/internal/service"
+	"jufe-algo/api/agent/v1/summary"
+	"jufe-algo/app/agent/internal/service"
 	"sync/atomic"
 
 	"github.com/go-kratos/kratos/v2/transport/http"

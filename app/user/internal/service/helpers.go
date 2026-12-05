@@ -5,7 +5,7 @@ package service
 import (
 	"context"
 
-	"cwxu-algo/app/common/utils/auth"
+	"jufe-algo/app/common/utils/auth"
 
 	"github.com/go-kratos/kratos/v2/errors"
 	"github.com/go-kratos/kratos/v2/log"

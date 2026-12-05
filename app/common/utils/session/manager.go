@@ -33,7 +33,7 @@ const (
 // 会话与 Cookie 固定参数（与 docs/06 §3B.1 一致）。
 const (
 	// CookieName 会话 Cookie 名。
-	CookieName = "juxfe_sid"
+	CookieName = "jufe_sid"
 	// RedisKeyPrefix 会话数据在 Redis 中的键前缀，避免与统计缓存等键冲突。
 	RedisKeyPrefix = "auth:sess:"
 	// Lifetime 会话绝对有效期 30 天。

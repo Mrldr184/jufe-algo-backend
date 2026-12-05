@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"cwxu-algo/app/core_data/internal/data"
+	"jufe-algo/app/core_data/internal/data"
 
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"

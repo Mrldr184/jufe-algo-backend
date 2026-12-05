@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	authutil "cwxu-algo/app/common/utils/auth"
+	authutil "jufe-algo/app/common/utils/auth"
 )
 
 // TestAuthWhiteListOperations 验证全站鉴权白名单恰好 9 项：

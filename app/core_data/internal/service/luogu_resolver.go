@@ -2,10 +2,10 @@ package service
 
 import (
 	"context"
-	spiderpkg "cwxu-algo/app/core_data/internal/spider"
 	"encoding/json"
 	"fmt"
 	"io"
+	spiderpkg "jufe-algo/app/core_data/internal/spider"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"

@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	"cwxu-algo/app/common/utils/session"
+	"jufe-algo/app/common/utils/session"
 
 	"github.com/alexedwards/scs/v2"
 	kerrors "github.com/go-kratos/kratos/v2/errors"

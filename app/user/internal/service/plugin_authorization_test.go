@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"cwxu-algo/app/common/permission"
-	"cwxu-algo/app/common/utils/auth"
-	"cwxu-algo/app/user/internal/data/model"
+	"jufe-algo/app/common/permission"
+	"jufe-algo/app/common/utils/auth"
+	"jufe-algo/app/user/internal/data/model"
 
 	kerrors "github.com/go-kratos/kratos/v2/errors"
 	"golang.org/x/time/rate"

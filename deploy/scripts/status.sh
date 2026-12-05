@@ -4,7 +4,7 @@ set -euo pipefail
 # 状态巡检：systemctl / docker / ss，原则上不依赖 deploy/.env。
 # 两种模式：
 #   status.sh          人读全量巡检（单元/容器/端口/Redis 水位/asynq 概览）
-#   status.sh --cron   定时巡检（deploy/systemd/juxfe-algo-healthcheck.timer 调用）：
+#   status.sh --cron   定时巡检（deploy/systemd/jufe-algo-healthcheck.timer 调用）：
 #                      只输出问题（WARN），无问题静默退出 0；有问题 exit 1 并写入 journal。
 # 2A 起 Redis 同时承载缓存 / SCS 会话 / Asynq 任务队列，水位与 asynq 概览需要
 # REDIS_PASSWORD，因此仅在 deploy/.env 存在时读取；缺 .env 时跳过而不是整脚本失败。
@@ -42,12 +42,12 @@ warn() {
 }
 
 if [[ "${cron_mode}" == "true" ]]; then
-  backend_state="$(systemctl is-active juxfe-algo.service 2>/dev/null || true)"
+  backend_state="$(systemctl is-active jufe-algo.service 2>/dev/null || true)"
   if [[ "${backend_state}" != "active" ]]; then
-    warn "juxfe-algo.service is ${backend_state:-unknown} (expected active)"
+    warn "jufe-algo.service is ${backend_state:-unknown} (expected active)"
   fi
 else
-  systemctl --no-pager --full status juxfe-algo.service || true
+  systemctl --no-pager --full status jufe-algo.service || true
   systemctl --no-pager --full status wust-db-backup.timer || true
 
   echo "---- legacy units (should be inactive/disabled after 1A) ----"
@@ -173,7 +173,7 @@ show_asynq_queues
 
 if [[ "${cron_mode}" == "true" ]]; then
   if (( warn_count > 0 )); then
-    echo "healthcheck: ${warn_count} warning(s) found (journal: journalctl -u juxfe-algo-healthcheck)"
+    echo "healthcheck: ${warn_count} warning(s) found (journal: journalctl -u jufe-algo-healthcheck)"
     exit 1
   fi
   exit 0

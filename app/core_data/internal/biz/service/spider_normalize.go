@@ -1,8 +1,8 @@
 package service
 
 import (
-	"cwxu-algo/app/core_data/internal/data/model"
 	"fmt"
+	"jufe-algo/app/core_data/internal/data/model"
 	"strings"
 )
 

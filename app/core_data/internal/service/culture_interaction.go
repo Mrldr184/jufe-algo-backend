@@ -12,8 +12,8 @@ import (
 
 	"context"
 
-	"cwxu-algo/app/core_data/internal/data/model"
 	kerrors "github.com/go-kratos/kratos/v2/errors"
+	"jufe-algo/app/core_data/internal/data/model"
 
 	"gorm.io/gorm"
 )

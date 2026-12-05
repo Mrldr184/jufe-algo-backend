@@ -2,8 +2,8 @@ package service
 
 import (
 	"context"
-	"cwxu-algo/app/common/event"
 	"errors"
+	"jufe-algo/app/common/event"
 	"testing"
 
 	"github.com/hibiken/asynq"

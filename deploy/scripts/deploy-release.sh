@@ -243,8 +243,8 @@ health_probe_sync_start_business_json() {
 # 阶段 2：真实静态脚本必须 200 + application/javascript + 缓存头（Tampermonkey 更新检查依赖）。
 health_probe_userscript_asset() {
   local -a entry_urls=(
-    "https://127.0.0.1/userscript/juxfe-algo-sync.meta.js"
-    "http://127.0.0.1:${NGINX_PORT:-8088}/userscript/juxfe-algo-sync.meta.js"
+    "https://127.0.0.1/userscript/jufe-algo-sync.meta.js"
+    "http://127.0.0.1:${NGINX_PORT:-8088}/userscript/jufe-algo-sync.meta.js"
   )
   local url resp code headers
   for url in "${entry_urls[@]}"; do
@@ -346,7 +346,7 @@ rollback_release() {
   fi
 
   run_sudo systemctl daemon-reload || true
-  run_sudo systemctl restart juxfe-algo.service || true
+  run_sudo systemctl restart jufe-algo.service || true
   if run_sudo nginx -t >/dev/null 2>&1; then
     run_sudo systemctl reload nginx || true
   else
@@ -356,7 +356,7 @@ rollback_release() {
   if health_probe_backend >/dev/null 2>&1; then
     echo "Rollback finished: previous release binary/conf restored and answering (401 probe)." >&2
   else
-    echo "WARN: rollback restored files but backend probe still failing; check systemctl status juxfe-algo." >&2
+    echo "WARN: rollback restored files but backend probe still failing; check systemctl status jufe-algo." >&2
   fi
   echo "Rollback finished. Backup kept at ${BACKUP_DIR}" >&2
   exit 1
@@ -375,14 +375,14 @@ for nginx_site_file in "${NGINX_SITE_NAME:-wust-algo}" "${NGINX_SITE_NAME:-wust-
 done
 backup_path "/etc/nginx/snippets/${NGINX_SITE_NAME:-wust-algo}-locations.conf" "${BACKUP_DIR}/nginx/${NGINX_SITE_NAME:-wust-algo}-locations.conf"
 # 旧 wust-* unit 在 1A 被 disable 但仍留在磁盘上，一起备份便于回滚比对。
-for unit in juxfe-algo.service wust-user.service wust-core-data.service wust-gateway.service wust-agent.service wust-db-backup.service wust-db-backup.timer juxfe-algo-healthcheck.service juxfe-algo-healthcheck.timer; do
+for unit in jufe-algo.service wust-user.service wust-core-data.service wust-gateway.service wust-agent.service wust-db-backup.service wust-db-backup.timer jufe-algo-healthcheck.service jufe-algo-healthcheck.timer; do
   backup_path "/etc/systemd/system/${unit}" "${BACKUP_DIR}/systemd/${unit}"
 done
 
 # 备份完成后再武装 ERR trap：此前失败（preflight/备份自身）不会触发回滚。
 trap rollback_release ERR
 
-echo "Deploying backend (juxfe-algo monolithic service)..."
+echo "Deploying backend (jufe-algo monolithic service)..."
 bash "${script_dir}/deploy-backend.sh"
 
 echo "Deploying frontend..."
@@ -392,7 +392,7 @@ echo "Deploying frontend..."
 )
 
 echo "Running health checks..."
-run_sudo systemctl --no-pager --full status juxfe-algo.service >/dev/null
+run_sudo systemctl --no-pager --full status jufe-algo.service >/dev/null
 run_sudo nginx -t >/dev/null
 check_health
 

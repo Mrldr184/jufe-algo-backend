@@ -1,7 +1,7 @@
 [Unit]
-Description=JUXFE Algo health check (service status + Redis memory watermark)
+Description=JUFE Algo health check (service status + Redis memory watermark)
 # 只读巡检：status.sh --cron 不修改任何状态，只在发现问题时打印 WARN 并返回非 0，
-# 由 journalctl -u juxfe-algo-healthcheck 记录告警日志。
+# 由 journalctl -u jufe-algo-healthcheck 记录告警日志。
 After=docker.service network.target
 Wants=docker.service
 

@@ -4,7 +4,7 @@ package service
 
 // 二期 B6 后台管理集成测试（默认不参与 CI）：需要真实 PostgreSQL 16（迁移 0011）。
 //
-//	JUXFE_TEST_POSTGRES_DSN="postgres://postgres:postgres@127.0.0.1:15433/algo?sslmode=disable" \
+//	JUFE_TEST_POSTGRES_DSN="postgres://postgres:postgres@127.0.0.1:15433/algo?sslmode=disable" \
 //	  go test -tags=integration -run 'TestClassAdminIntegration|TestTeamOfUserIntegration|TestAdminUserIntegration|TestRosterBatchStatusFilterIntegration' ./app/user/internal/service
 //
 // 覆盖验收要求：班级建/改/删/合并（有学生禁删 409、改名后用户跟随、合并迁移成员并归档源班、
@@ -17,11 +17,11 @@ import (
 	"strings"
 	"testing"
 
-	"cwxu-algo/app/common/permission"
-	"cwxu-algo/app/common/utils/auth"
-	"cwxu-algo/app/user/internal/data"
-	"cwxu-algo/app/user/internal/data/dal"
-	"cwxu-algo/app/user/internal/data/model"
+	"jufe-algo/app/common/permission"
+	"jufe-algo/app/common/utils/auth"
+	"jufe-algo/app/user/internal/data"
+	"jufe-algo/app/user/internal/data/dal"
+	"jufe-algo/app/user/internal/data/model"
 
 	kerrors "github.com/go-kratos/kratos/v2/errors"
 	"gorm.io/gorm"

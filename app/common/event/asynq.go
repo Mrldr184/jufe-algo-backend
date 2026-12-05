@@ -4,7 +4,7 @@ package event
 // 统一走 RedisClientOpt：显式复用 1A 单进程里的同一个 Redis（DB 0），不引入 redigo。
 
 import (
-	"cwxu-algo/app/common/conf"
+	"jufe-algo/app/common/conf"
 
 	"github.com/hibiken/asynq"
 )

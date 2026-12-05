@@ -1,8 +1,8 @@
 package test
 
 import (
-	"cwxu-algo/app/core_data/internal/spider"
-	_ "cwxu-algo/app/core_data/internal/spider/platform"
+	"jufe-algo/app/core_data/internal/spider"
+	_ "jufe-algo/app/core_data/internal/spider/platform"
 	"os"
 	"testing"
 )

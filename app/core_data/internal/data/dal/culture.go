@@ -14,8 +14,8 @@ import (
 	"fmt"
 	"time"
 
-	"cwxu-algo/app/core_data/internal/data"
-	"cwxu-algo/app/core_data/internal/data/model"
+	"jufe-algo/app/core_data/internal/data"
+	"jufe-algo/app/core_data/internal/data/model"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"

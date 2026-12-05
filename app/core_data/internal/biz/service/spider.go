@@ -2,11 +2,11 @@ package service
 
 import (
 	"context"
-	"cwxu-algo/app/core_data/internal/data"
-	"cwxu-algo/app/core_data/internal/data/model"
-	"cwxu-algo/app/core_data/internal/spider"
 	stderrors "errors"
 	"fmt"
+	"jufe-algo/app/core_data/internal/data"
+	"jufe-algo/app/core_data/internal/data/model"
+	"jufe-algo/app/core_data/internal/spider"
 	"sort"
 	"strings"
 	"time"

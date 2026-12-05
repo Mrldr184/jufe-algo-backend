@@ -3,7 +3,7 @@ package service
 import (
 	"testing"
 
-	"cwxu-algo/app/common/permission"
+	"jufe-algo/app/common/permission"
 )
 
 func TestCanSetUserRole(t *testing.T) {

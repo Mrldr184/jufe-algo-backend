@@ -1,8 +1,8 @@
 package data
 
 import (
-	"cwxu-algo/app/common/conf"
-	redis2 "cwxu-algo/app/common/data/redis"
+	"jufe-algo/app/common/conf"
+	redis2 "jufe-algo/app/common/data/redis"
 
 	"github.com/go-kratos/kratos/v2/log"
 	"github.com/redis/go-redis/v9"

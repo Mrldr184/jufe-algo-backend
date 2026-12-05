@@ -1,5 +1,5 @@
 [Unit]
-Description=JUXFE Algo (modular monolith)
+Description=JUFE Algo (modular monolith)
 # PostgreSQL / Redis 跑在 docker compose 里，先等 docker 起来；
 # 进程自身带重试，docker 稍慢也不会永久失败。
 After=network.target docker.service
@@ -18,7 +18,7 @@ Environment=ENABLE_AGENT=${ENABLE_AGENT}
 EnvironmentFile=-${APP_ROOT}/conf/oj.env
 # 单一 Kratos HTTP Server，默认监听 127.0.0.1:8000（server.http.addr）。
 # 旧 wust-user 也占用 8000，部署脚本必须先停旧服务再启动本单元。
-ExecStart=${APP_ROOT}/bin/juxfe-algo -conf ${APP_ROOT}/conf/server
+ExecStart=${APP_ROOT}/bin/jufe-algo -conf ${APP_ROOT}/conf/server
 Restart=always
 RestartSec=3
 

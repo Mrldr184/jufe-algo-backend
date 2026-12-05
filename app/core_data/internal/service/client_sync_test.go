@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"cwxu-algo/app/common/contracts"
-	bizservice "cwxu-algo/app/core_data/internal/biz/service"
-	spiderpkg "cwxu-algo/app/core_data/internal/spider"
+	"jufe-algo/app/common/contracts"
+	bizservice "jufe-algo/app/core_data/internal/biz/service"
+	spiderpkg "jufe-algo/app/core_data/internal/spider"
 
 	kerrors "github.com/go-kratos/kratos/v2/errors"
 )
@@ -296,7 +296,7 @@ func TestPluginSyncOperationDetailWhitelist(t *testing.T) {
 	}
 }
 
-// forbiddenSyncWriteTables 是 JUXFE 不存在的 goalgo 表 / 明确禁止写入的汇总表（v5 §6.3 写入红线）。
+// forbiddenSyncWriteTables 是 JUFE 不存在的 goalgo 表 / 明确禁止写入的汇总表（v5 §6.3 写入红线）。
 var forbiddenSyncWriteTables = []string{
 	"daily_user_stats",
 	"user_ac_problems",

@@ -946,7 +946,7 @@ const file_core_v1_contest_log_contest_proto_rawDesc = "" +
 	"\x0eGetContestList\x12*.api.core.v1.contest_log.GetContestListReq\x1a*.api.core.v1.contest_log.GetContestListRes\"\x1d\x82\xd3\xe4\x93\x02\x17\x12\x15/v1/core/contest/list\x12\x9f\x01\n" +
 	"\x15GetUserContestHistory\x121.api.core.v1.contest_log.GetUserContestHistoryReq\x1a1.api.core.v1.contest_log.GetUserContestHistoryRes\" \x82\xd3\xe4\x93\x02\x1a\x12\x18/v1/core/contest/history\x12\x93\x01\n" +
 	"\x11GetContestRanking\x12-.api.core.v1.contest_log.GetContestRankingReq\x1a-.api.core.v1.contest_log.GetContestRankingRes\" \x82\xd3\xe4\x93\x02\x1a\x12\x18/v1/core/contest/rankingBJ\n" +
-	"\x17api.core.v1.contest_logP\x01Z-cwxu-algo/api/core/v1/contest_log;contest_logb\x06proto3"
+	"\x17api.core.v1.contest_logP\x01Z-jufe-algo/api/core/v1/contest_log;contest_logb\x06proto3"
 
 var (
 	file_core_v1_contest_log_contest_proto_rawDescOnce sync.Once

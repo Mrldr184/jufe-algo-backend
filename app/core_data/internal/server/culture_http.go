@@ -33,7 +33,7 @@ import (
 	nethttp "net/http"
 	"strconv"
 
-	"cwxu-algo/app/core_data/internal/service"
+	"jufe-algo/app/core_data/internal/service"
 
 	kerrors "github.com/go-kratos/kratos/v2/errors"
 	khttp "github.com/go-kratos/kratos/v2/transport/http"

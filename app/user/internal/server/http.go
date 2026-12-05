@@ -8,11 +8,11 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"cwxu-algo/api/user/v1/auth"
-	"cwxu-algo/api/user/v1/profile"
-	"cwxu-algo/api/user/v1/role"
-	authutil "cwxu-algo/app/common/utils/auth"
-	"cwxu-algo/app/user/internal/service"
+	"jufe-algo/api/user/v1/auth"
+	"jufe-algo/api/user/v1/profile"
+	"jufe-algo/api/user/v1/role"
+	authutil "jufe-algo/app/common/utils/auth"
+	"jufe-algo/app/user/internal/service"
 
 	kerrors "github.com/go-kratos/kratos/v2/errors"
 	"github.com/go-kratos/kratos/v2/transport/http"

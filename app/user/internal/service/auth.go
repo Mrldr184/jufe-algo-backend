@@ -7,12 +7,12 @@ import (
 	"os"
 	"strings"
 
-	pb "cwxu-algo/api/user/v1/auth"
-	"cwxu-algo/app/common/permission"
-	authutil "cwxu-algo/app/common/utils/auth"
-	"cwxu-algo/app/common/utils/session"
-	"cwxu-algo/app/user/internal/data"
-	"cwxu-algo/app/user/internal/data/model"
+	pb "jufe-algo/api/user/v1/auth"
+	"jufe-algo/app/common/permission"
+	authutil "jufe-algo/app/common/utils/auth"
+	"jufe-algo/app/common/utils/session"
+	"jufe-algo/app/user/internal/data"
+	"jufe-algo/app/user/internal/data/model"
 
 	"github.com/alexedwards/scs/v2"
 	kerrors "github.com/go-kratos/kratos/v2/errors"

@@ -772,7 +772,7 @@ const file_core_v1_bulletin_bulletin_proto_rawDesc = "" +
 	"\x06Delete\x12'.api.core.v1.bulletin.DeleteBulletinReq\x1a'.api.core.v1.bulletin.DeleteBulletinRes\" \x82\xd3\xe4\x93\x02\x1a*\x18/v1/core/bulletin/delete\x12p\n" +
 	"\x03Get\x12$.api.core.v1.bulletin.GetBulletinReq\x1a$.api.core.v1.bulletin.GetBulletinRes\"\x1d\x82\xd3\xe4\x93\x02\x17\x12\x15/v1/core/bulletin/get\x12t\n" +
 	"\x04List\x12%.api.core.v1.bulletin.ListBulletinReq\x1a%.api.core.v1.bulletin.ListBulletinRes\"\x1e\x82\xd3\xe4\x93\x02\x18\x12\x16/v1/core/bulletin/listBA\n" +
-	"\x14api.core.v1.bulletinP\x01Z'cwxu-algo/api/core/v1/bulletin;bulletinb\x06proto3"
+	"\x14api.core.v1.bulletinP\x01Z'jufe-algo/api/core/v1/bulletin;bulletinb\x06proto3"
 
 var (
 	file_core_v1_bulletin_bulletin_proto_rawDescOnce sync.Once

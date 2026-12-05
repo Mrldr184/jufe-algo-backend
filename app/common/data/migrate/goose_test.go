@@ -24,9 +24,9 @@ var registerStubOnce sync.Once
 func newStubDB(t *testing.T) *sql.DB {
 	t.Helper()
 	registerStubOnce.Do(func() {
-		sql.Register("juxfe-migrate-stub", stubDriver{})
+		sql.Register("jufe-migrate-stub", stubDriver{})
 	})
-	db, err := sql.Open("juxfe-migrate-stub", "")
+	db, err := sql.Open("jufe-migrate-stub", "")
 	if err != nil {
 		t.Fatalf("open stub db: %v", err)
 	}

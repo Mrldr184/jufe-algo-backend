@@ -14,8 +14,8 @@ import (
 	"errors"
 	"time"
 
-	"cwxu-algo/api/core/v1/statistic"
-	"cwxu-algo/api/core/v1/submit_log"
+	"jufe-algo/api/core/v1/statistic"
+	"jufe-algo/api/core/v1/submit_log"
 
 	"gorm.io/gorm"
 )

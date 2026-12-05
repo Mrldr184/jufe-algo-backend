@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	data2 "cwxu-algo/app/common/data"
-	"cwxu-algo/app/core_data/internal/data/model"
+	data2 "jufe-algo/app/common/data"
+	"jufe-algo/app/core_data/internal/data/model"
 
 	kerrors "github.com/go-kratos/kratos/v2/errors"
 	"gorm.io/gorm"

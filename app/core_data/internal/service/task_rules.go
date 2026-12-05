@@ -11,8 +11,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"cwxu-algo/app/common/utils/auth"
-	"cwxu-algo/app/core_data/internal/data/model"
+	"jufe-algo/app/common/utils/auth"
+	"jufe-algo/app/core_data/internal/data/model"
 
 	kerrors "github.com/go-kratos/kratos/v2/errors"
 )

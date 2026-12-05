@@ -1,14 +1,14 @@
 package main
 
 // 第 1A 批：双进程（wust-user + wust-core-data + 空转 gateway）合并为单进程模块化单体。
-// 唯一二进制 juxfe-algo 监听 server.http.addr（默认 127.0.0.1:8000），
+// 唯一二进制 jufe-algo 监听 server.http.addr（默认 127.0.0.1:8000），
 // 对外 HTTP 路径 /v1/user/*、/v1/core/*、/v1/agent/* 完全不变。
 
 import (
 	"flag"
 	"os"
 
-	"cwxu-algo/app/common/conf"
+	"jufe-algo/app/common/conf"
 
 	"github.com/go-kratos/kratos/v2/config"
 	"github.com/go-kratos/kratos/v2/config/file"
@@ -21,7 +21,7 @@ import (
 // go build -ldflags "-X main.Version=x.y.z"
 var (
 	// Name is the name of the compiled software.
-	Name = "juxfe-algo"
+	Name = "jufe-algo"
 	// Version is the name of the compiled software.
 	Version = "v1"
 	// flagconf is the config path, e.g. /opt/wust-algo/conf/server (directory) or a yaml file.

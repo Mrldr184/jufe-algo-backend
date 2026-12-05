@@ -4,7 +4,7 @@ package service
 
 // 二期任务系统集成测试（默认不参与 CI）：需要真实 PostgreSQL 16（迁移 0009）。
 //
-//	JUXFE_TEST_POSTGRES_DSN="postgres://postgres:postgres@127.0.0.1:15433/algo?sslmode=disable" \
+//	JUFE_TEST_POSTGRES_DSN="postgres://postgres:postgres@127.0.0.1:15433/algo?sslmode=disable" \
 //	  go test -tags=integration -run TestTaskIntegration ./app/core_data/internal/service
 //
 // 覆盖验收要求：布置前 AC 自动打钩、刷题量窗口去重且边界 [start,due)、过期/窗口外不计、
@@ -23,12 +23,12 @@ import (
 	"testing"
 	"time"
 
-	"cwxu-algo/app/common/contracts"
-	migrate2 "cwxu-algo/app/common/data/migrate"
-	"cwxu-algo/app/common/utils/auth"
-	"cwxu-algo/app/core_data/internal/data"
-	"cwxu-algo/app/core_data/internal/data/model"
-	"cwxu-algo/migrations"
+	"jufe-algo/app/common/contracts"
+	migrate2 "jufe-algo/app/common/data/migrate"
+	"jufe-algo/app/common/utils/auth"
+	"jufe-algo/app/core_data/internal/data"
+	"jufe-algo/app/core_data/internal/data/model"
+	"jufe-algo/migrations"
 
 	kerrors "github.com/go-kratos/kratos/v2/errors"
 	"gorm.io/driver/postgres"
@@ -193,9 +193,9 @@ func (f *fakeTaskOrgBridge) ValidatePluginToken(context.Context, string, string)
 // openTaskIntegrationDB 连接测试库、跑迁移并清空任务相关表。
 func openTaskIntegrationDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	dsn := os.Getenv("JUXFE_TEST_POSTGRES_DSN")
+	dsn := os.Getenv("JUFE_TEST_POSTGRES_DSN")
 	if dsn == "" {
-		t.Skip("JUXFE_TEST_POSTGRES_DSN 未设置，跳过任务系统集成测试")
+		t.Skip("JUFE_TEST_POSTGRES_DSN 未设置，跳过任务系统集成测试")
 	}
 	gdb, err := gorm.Open(postgres.Open(dsn), &gorm.Config{Logger: logger.Discard})
 	if err != nil {

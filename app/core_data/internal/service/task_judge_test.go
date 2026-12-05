@@ -6,8 +6,8 @@ package service
 import (
 	"testing"
 
-	"cwxu-algo/app/core_data/internal/data/dal"
-	"cwxu-algo/app/core_data/internal/data/model"
+	"jufe-algo/app/core_data/internal/data/dal"
+	"jufe-algo/app/core_data/internal/data/model"
 )
 
 // testProblemItem 构造一个指定题 item。

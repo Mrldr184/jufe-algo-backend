@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"cwxu-algo/app/core_data/internal/data/model"
-	spiderpkg "cwxu-algo/app/core_data/internal/spider"
+	"jufe-algo/app/core_data/internal/data/model"
+	spiderpkg "jufe-algo/app/core_data/internal/spider"
 )
 
 // policyText 把口径说明切片拼成一段文本，便于按关键词断言三种动态文案。

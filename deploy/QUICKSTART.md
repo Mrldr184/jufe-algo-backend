@@ -1,7 +1,7 @@
-# JUXFE Algo 后端部署与运维实战手册
+# JUFE Algo 后端部署与运维实战手册
 
 > 适用于 Ubuntu 22.04+，默认安装在 `/opt/wust-algo`，运行用户 `acm_tracker`。
-> 线上只需要：**Nginx + 1 个后端程序 `juxfe-algo`（`127.0.0.1:8000`）+ 2 个容器（PostgreSQL 16 和 Redis 7）**。
+> 线上只需要：**Nginx + 1 个后端程序 `jufe-algo`（`127.0.0.1:8000`）+ 2 个容器（PostgreSQL 16 和 Redis 7）**。
 > **死规矩**：服务器上的所有改动都走仓库脚本，不要手工改 `/etc/nginx` 或 systemd 服务文件。
 
 ## 1. 先把基础环境装好
@@ -31,8 +31,8 @@ sudo mkdir -p /opt/wust-algo
 sudo chown -R acm_tracker:acm_tracker /opt/wust-algo
 sudo -iu acm_tracker
 cd /opt/wust-algo
-git clone https://github.com/Mrldr184/juxfe-algo-backend.git tracker
-git clone https://github.com/Mrldr184/juxfe-algo-frontend.git frontend
+git clone https://github.com/Mrldr184/jufe-algo-backend.git tracker
+git clone https://github.com/Mrldr184/jufe-algo-frontend.git frontend
 ```
 
 ## 2. 首次部署后端
@@ -53,13 +53,13 @@ bash deploy/scripts/preflight.sh
 bash deploy/scripts/deploy-backend.sh
 ```
 
-脚本会自动帮你做完：启动 PostgreSQL 和 Redis 容器 → 建单库 `algo` → 渲染 `conf/server/config.yaml` → 编译 `bin/juxfe-algo` → 安装 systemd 服务和备份/巡检定时器 → 启动并等程序就绪。
+脚本会自动帮你做完：启动 PostgreSQL 和 Redis 容器 → 建单库 `algo` → 渲染 `conf/server/config.yaml` → 编译 `bin/jufe-algo` → 安装 systemd 服务和备份/巡检定时器 → 启动并等程序就绪。
 
 部署完看一眼状态：
 
 ```bash
-systemctl status juxfe-algo --no-pager
-journalctl -u juxfe-algo -n 100 --no-pager
+systemctl status jufe-algo --no-pager
+journalctl -u jufe-algo -n 100 --no-pager
 bash deploy/scripts/status.sh
 ```
 
@@ -83,11 +83,11 @@ curl -i http://127.0.0.1:8000/v1/user/auth/me
 # 经 Nginx HTTPS 问：同样应该返回 401
 curl -i https://<你的域名或IP>/api/user/auth/me
 
-# 试着登录一次，确认下发了 juxfe_sid 且带有 HttpOnly / Secure / SameSite=Lax
-curl -i -c /tmp/juxfe-cookie.txt -H 'Content-Type: application/json' \
+# 试着登录一次，确认下发了 jufe_sid 且带有 HttpOnly / Secure / SameSite=Lax
+curl -i -c /tmp/jufe-cookie.txt -H 'Content-Type: application/json' \
   -d '{"username":"<用户名>","password":"<密码>"}' \
   https://<你的域名或IP>/api/user/auth/login
-grep juxfe_sid /tmp/juxfe-cookie.txt
+grep jufe_sid /tmp/jufe-cookie.txt
 ```
 
 ## 4. 把第一个注册账号升成管理员
@@ -141,30 +141,30 @@ sha256sum /tmp/db-<时间戳>/algo.dump
 cat /tmp/db-<时间戳>/SHA256SUMS
 
 # 停后端 → 重建空库 → 导入备份 → 重启后端
-sudo systemctl stop juxfe-algo
+sudo systemctl stop jufe-algo
 docker exec -i wust-algo-postgres psql -U "$POSTGRES_USER" -d postgres \
   -c "DROP DATABASE IF EXISTS \"$POSTGRES_DB\";" -c "CREATE DATABASE \"$POSTGRES_DB\";"
 docker exec -i wust-algo-postgres pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
   --clean --if-exists --no-owner --no-privileges < /tmp/db-<时间戳>/algo.dump
-sudo systemctl start juxfe-algo
+sudo systemctl start jufe-algo
 ```
 
 ## 7. 平时巡检与常见问题排查
 
 ```bash
-systemctl status juxfe-algo --no-pager                  # 看后端进程状态
-journalctl -u juxfe-algo -n 200 --no-pager              # 看后端最近 200 行日志
-journalctl -u juxfe-algo-healthcheck -n 100 --no-pager  # 看每 10 分钟定时巡检有没有报警
+systemctl status jufe-algo --no-pager                  # 看后端进程状态
+journalctl -u jufe-algo -n 200 --no-pager              # 看后端最近 200 行日志
+journalctl -u jufe-algo-healthcheck -n 100 --no-pager  # 看每 10 分钟定时巡检有没有报警
 bash deploy/scripts/status.sh                           # 一键看服务、容器、端口、Redis 内存水位和队列
 bash deploy/scripts/preflight.sh                        # 发布前环境体检
 ```
 
 **常见状况怎么查：**
-- **登录后一刷新就掉线**：八成是没走 HTTPS 或者后端 `.env` 里 `SESSION_COOKIE_SECURE` 配反了，检查浏览器有没有收到并回传 `juxfe_sid`。
+- **登录后一刷新就掉线**：八成是没走 HTTPS 或者后端 `.env` 里 `SESSION_COOKIE_SECURE` 配反了，检查浏览器有没有收到并回传 `jufe_sid`。
 - **突然登录不了或缓存报错**：跑 `bash deploy/scripts/status.sh` 看 Redis 是不是 `noeviction` 且内存快顶满 80% 了。
-- **爬虫任务一直排队不动**：看 `status.sh` 里的 asynq 队列数量，再翻 `journalctl -u juxfe-algo` 里的抓取报错。
+- **爬虫任务一直排队不动**：看 `status.sh` 里的 asynq 队列数量，再翻 `journalctl -u jufe-algo` 里的抓取报错。
 - **洛谷或 QOJ 抓不到**：属预期现象——两个平台的服务端抓取已下线，只能由学生用浏览器同步插件上传；不要往 `/opt/wust-algo/conf/oj.env` 填账号（发布脚本会拦截）。
-- **发版失败**：脚本会自动退回上一版；如果还不正常，看它打印出的备份目录核对文件，再跑 `systemctl restart juxfe-algo` 和 `nginx -t`。
+- **发版失败**：脚本会自动退回上一版；如果还不正常，看它打印出的备份目录核对文件，再跑 `systemctl restart jufe-algo` 和 `nginx -t`。
 
 ## 8. 坦诚说明：目前还没彻底解决的 2 个运维风险
 

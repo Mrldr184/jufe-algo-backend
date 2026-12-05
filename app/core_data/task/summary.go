@@ -1,7 +1,7 @@
 package task
 
 import (
-	"cwxu-algo/app/common/event"
+	"jufe-algo/app/common/event"
 
 	"github.com/go-kratos/kratos/v2/log"
 	"github.com/hibiken/asynq"

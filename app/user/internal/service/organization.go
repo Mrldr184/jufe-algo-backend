@@ -6,7 +6,7 @@ import (
 	"context"
 	"strings"
 
-	"cwxu-algo/app/user/internal/data/model"
+	"jufe-algo/app/user/internal/data/model"
 
 	"gorm.io/gorm"
 )

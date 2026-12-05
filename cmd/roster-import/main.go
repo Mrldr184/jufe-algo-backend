@@ -16,9 +16,9 @@ import (
 	"fmt"
 	"os"
 
-	"cwxu-algo/app/common/conf"
-	gormdata "cwxu-algo/app/common/data/gorm"
-	"cwxu-algo/app/user"
+	"jufe-algo/app/common/conf"
+	gormdata "jufe-algo/app/common/data/gorm"
+	"jufe-algo/app/user"
 
 	"github.com/go-kratos/kratos/v2/config"
 	"github.com/go-kratos/kratos/v2/config/file"

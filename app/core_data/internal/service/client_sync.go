@@ -2,7 +2,7 @@ package service
 
 // 阶段 2 洛谷/QOJ 浏览器插件同步服务：3 个无 Cookie 接口（start/status/page）+ Redis Lua
 // 状态机。协议与状态机照 goalgo/app/core_data/internal/service/luogu_sync.go 移植，
-// 落库复用 JUXFE 的 submit_logs + user_solved_problems 事务骨架（biz/service/client_sync_import.go）。
+// 落库复用 JUFE 的 submit_logs + user_solved_problems 事务骨架（biz/service/client_sync_import.go）。
 
 import (
 	"context"
@@ -19,12 +19,12 @@ import (
 	"strings"
 	"time"
 
-	"cwxu-algo/app/common/contracts"
-	bizservice "cwxu-algo/app/core_data/internal/biz/service"
-	"cwxu-algo/app/core_data/internal/data/dal"
-	"cwxu-algo/app/core_data/internal/data/model"
-	spiderpkg "cwxu-algo/app/core_data/internal/spider"
-	"cwxu-algo/app/core_data/internal/spider/platform"
+	"jufe-algo/app/common/contracts"
+	bizservice "jufe-algo/app/core_data/internal/biz/service"
+	"jufe-algo/app/core_data/internal/data/dal"
+	"jufe-algo/app/core_data/internal/data/model"
+	spiderpkg "jufe-algo/app/core_data/internal/spider"
+	"jufe-algo/app/core_data/internal/spider/platform"
 
 	kerrors "github.com/go-kratos/kratos/v2/errors"
 	"github.com/go-kratos/kratos/v2/log"
@@ -34,9 +34,9 @@ import (
 
 const (
 	// ClientSyncPluginTokenHeader 是插件 device_token 请求头。
-	ClientSyncPluginTokenHeader = "X-Juxfe-Plugin-Token"
+	ClientSyncPluginTokenHeader = "X-Jufe-Plugin-Token"
 	// ClientSyncSessionHeader 是同步会话 token 请求头。
-	ClientSyncSessionHeader = "X-Juxfe-Sync-Session"
+	ClientSyncSessionHeader = "X-Jufe-Sync-Session"
 	// ClientSyncScope 与 user 模块插件授权 scope 保持一致（v5 §6.4.1）。
 	ClientSyncScope = "oj.sync"
 
@@ -988,7 +988,7 @@ func (s *ClientSyncService) refreshSessionTTL(ctx context.Context, state *client
 	return nil
 }
 
-// authorizeSession 用 X-Juxfe-Sync-Session 头解析会话，并校验 token 哈希 / TTL / 设备授权撤销。
+// authorizeSession 用 X-Jufe-Sync-Session 头解析会话，并校验 token 哈希 / TTL / 设备授权撤销。
 // 返回 revoked=true 表示该会话对应的 plugin_authorization 已在 DB/Redis 标记撤销（fail-closed）。
 func (s *ClientSyncService) authorizeSession(ctx context.Context, sessionToken string) (*clientSyncSession, bool, error) {
 	sessionToken = strings.TrimSpace(sessionToken)
@@ -1334,7 +1334,7 @@ func validateQOJPage(req *ClientSyncPageRequest, _ time.Time, bad func(string) e
 	return nil
 }
 
-// syncRecordsToSubmitLogs 把浏览器记录转换为 JUXFE 的 SubmitLog（只写真实明细）。
+// syncRecordsToSubmitLogs 把浏览器记录转换为 JUFE 的 SubmitLog（只写真实明细）。
 func syncRecordsToSubmitLogs(userID int64, platformName string, records []ClientSyncRecord) ([]model.SubmitLog, error) {
 	logs := make([]model.SubmitLog, 0, len(records))
 	for i := range records {

@@ -15,8 +15,8 @@ import (
 	"fmt"
 	"strings"
 
-	"cwxu-algo/app/common/permission"
-	"cwxu-algo/app/user/internal/data/model"
+	"jufe-algo/app/common/permission"
+	"jufe-algo/app/user/internal/data/model"
 
 	"github.com/go-kratos/kratos/v2/log"
 	"golang.org/x/crypto/bcrypt"

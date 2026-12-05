@@ -6,15 +6,15 @@ server:
     addr: 0.0.0.0:9002
     timeout: 1s
   reg_dsn: 192.168.31.251:8500
-  amqp_dsn: amqp://cwxu-algo:cwxu-algo@127.0.0.1:5672/algo
+  amqp_dsn: amqp://jufe-algo:jufe-algo@127.0.0.1:5672/algo
   jwt_secret: replace-with-at-least-32-random-characters
 data:
   database:
     driver: postgres
-    source: host=127.0.0.1 user=cwxu password=cwxu dbname=algo_user port=35432 sslmode=disable TimeZone=Asia/Shanghai
+    source: host=127.0.0.1 user=jufe password=jufe dbname=algo_user port=35432 sslmode=disable TimeZone=Asia/Shanghai
   redis:
     addr: 127.0.0.1:6379
-    password: cwxu
+    password: jufe
     read_timeout: 0.2s
     write_timeout: 0.2s
 

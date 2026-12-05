@@ -1,5 +1,21 @@
 # Changelog
 
+## 未发布（品牌更名：JUFE Algo）
+
+仓库品牌统一更名为 JUFE Algo（不含部署动作；线上服务/目录/容器名切换由后续发布执行）：
+
+- Go module path 改为 `jufe-algo`（go.mod、全部 Go import、`api/**/*.proto` 的 go_package、生成的
+  `*.pb.go` 原始 descriptor 字符串同步；未重新生成 proto，新旧 module path 同为 9 字符，构建/测试验证一致）。
+- 服务/二进制/定时器统一为 `jufe-algo`；systemd 三个模板（主服务/巡检服务/巡检定时器）改名为
+  `jufe-algo*`；deploy 脚本、`.env.example`、Makefile、CI artifact/binary 名同步。
+- 会话 Cookie 改为 `jufe_sid`（session manager + 测试 + 文档）；插件同步请求头改为 `X-Jufe-*`；
+  集成测试 DSN 环境变量改为 `JUFE_TEST_POSTGRES_DSN`。
+- `deploy-release.sh` 油猴脚本探活路径改为 `/userscript/jufe-algo-sync.meta.js`（与前端新文件名一致）。
+- `check-docs.sh` 禁词改为 ERE 形式、同时拦住改名前后两种泄漏写法（不是删除检查）。
+- 全仓库代码/注释/文档/CHANGELOG 历史完成品牌替换；AI 提示词中的旧校名同步替换。
+- 保留例外（有意不改）：上游开源项目致谢与 GitHub 链接及其既有运维标识、LICENSE 中上游版权行、
+  本地工作区目录名（`deploy-release.sh` 的 `FRONTEND_DIR` 提示）、真实学校域名。
+
 本项目按 `v主版本.次版本.修订版本` 编号：
 - **修订版本**（如 `v1.1.2 → v1.1.3`）：修 Bug、小修小补。
 - **次版本**（如 `v1.1.2 → v1.2.0`）：加一组完整新功能。
@@ -271,7 +287,7 @@ team_members / team_applications，并给出团队统计、红点读/清与管�
   ① 授权页 GET /plugin/sync/authorize（写死 state/code_challenge/platform/oj_uid/client_kind/client_version/risk_version）→ 200 且 body 含 postMessage；
   ② GET /api/user/plugin/luogu/authorizations 未登录 → 401；
   ③ POST /api/core/spider/luogu-sync/start 无 Header → 400/401/403 且 body 为 JSON（不是 nginx HTML），打印 code；
-  ④ GET /userscript/juxfe-algo-sync.meta.js → 200 且 Content-Type 含 application/javascript、响应头含 expires 或 Cache-Control。
+  ④ GET /userscript/jufe-algo-sync.meta.js → 200 且 Content-Type 含 application/javascript、响应头含 expires 或 Cache-Control。
 - 入口地址沿用 HTTPS 443 优先、未启用 HTTPS 回退明文站点端口的既有做法。
 
 ## 未发布（阶段 2：力扣抓取加固）
@@ -296,9 +312,9 @@ team_members / team_applications，并给出团队统计、红点读/清与管�
 
 ## 未发布（阶段 2：插件同步 3 接口与 Redis 状态机）
 
-新增 PR2-3 洛谷/QOJ 浏览器插件同步后端（`app/core_data/internal/service/client_sync.go`），从 goalgo 移植 Redis Lua 状态机，落库裁剪为 JUXFE 两张真实数据表。
+新增 PR2-3 洛谷/QOJ 浏览器插件同步后端（`app/core_data/internal/service/client_sync.go`），从 goalgo 移植 Redis Lua 状态机，落库裁剪为 JUFE 两张真实数据表。
 
-- 3 个无 Cookie 接口：`POST /v1/core/spider/luogu-sync/start`（Header X-Juxfe-Plugin-Token）、`GET .../status` 与 `POST .../page`（Header X-Juxfe-Sync-Session）；登录白名单仍是恰好 7 项，CSRF 精确豁免沿用 B2 的 3 条 `POST /v1/...` pattern。
+- 3 个无 Cookie 接口：`POST /v1/core/spider/luogu-sync/start`（Header X-Jufe-Plugin-Token）、`GET .../status` 与 `POST .../page`（Header X-Jufe-Sync-Session）；登录白名单仍是恰好 7 项，CSRF 精确豁免沿用 B2 的 3 条 `POST /v1/...` pattern。
 - Redis 状态机：issuance 重放（同 authorization+request_id 返回同一 session，不轮换 token）、active 忙判定（2 分钟无进展按 abandoned 可替换）、5 分钟 cooldown、30 分钟会话 TTL（status 续期）、restart≤3、分页回执幂等（client_sync_page_receipts 主键 + digest 不一致触发 restart）。
 - 页校验：洛谷 per_page≤20 / records≤20 / remote_count≤10,000,000 且页内条数必须与远端总数一致；QOJ per_page≤100 且 has_next 时满页；单会话≤500 页 / ≤20000 条，超出终止并保留断点（completion_reason=page_limit）。
 - 落库：只写 submit_logs（ON CONFLICT DO NOTHING 幂等）+ user_solved_problems（复用 solvedProblemsIncrementalStatements 增量重算）；完成时更新 platforms 断点/完成时间并写 spider_sync_statuses=success，不写 last_started_at，不写 user_platform_stats / user_platform_daily_stats 与 goalgo 的 4 张汇总表。
@@ -347,13 +363,13 @@ team_members / team_applications，并给出团队统计、红点读/清与管�
 趁着线上还是空库，把整套后端从“重型微服务骨架”彻底改成了适合单机小团队的精简架构。内部部署方式和表结构不兼容旧版，但对外接口路径和前端页面功能保持兼容。
 
 ### 架构瘦身
-- 以前拆出来的双进程（`wust-user` + `wust-core-data`）、空转 API 网关、内部 gRPC、Consul 和明文 8088 站点全部下线，合成**单个 Go 进程 `juxfe-algo`**（只听本机 `127.0.0.1:8000`），启动装配改成直观的 Go 构造函数，并在 CI 里加了 AST 测试守住模块边界。
+- 以前拆出来的双进程（`wust-user` + `wust-core-data`）、空转 API 网关、内部 gRPC、Consul 和明文 8088 站点全部下线，合成**单个 Go 进程 `jufe-algo`**（只听本机 `127.0.0.1:8000`），启动装配改成直观的 Go 构造函数，并在 CI 里加了 AST 测试守住模块边界。
 - 以前的两个库（`algo_user` + `algo_core_data`）合并为**单库 `algo`**，删用户时能在同一个数据库事务里清干净所有关联记录，不再留孤儿数据。
 - 停用线上 GORM `AutoMigrate`，换成 **`pressly/goose/v3`** 管理版本化 SQL 迁移（启动带锁自动执行），补齐了全部唯一约束、覆盖索引和部分索引。
 - 线上最终精简为 **Nginx + 1 个 Go 程序 + 2 个容器（PostgreSQL 16 和 Redis 7）**，除 Nginx 443/80 外全部锁死在 `127.0.0.1`。
 
 ### 登录与安全
-- 彻底废掉浏览器 `localStorage` 存 360 天 JWT 的做法，改为 **HttpOnly Cookie（`juxfe_sid`）+ Redis 服务端会话**（`alexedwards/scs/v2` + 官方 `goredisstore`），30 天绝对过期 / 7 天不活跃过期，外加 Go 标准库防跨站（CSRF）。
+- 彻底废掉浏览器 `localStorage` 存 360 天 JWT 的做法，改为 **HttpOnly Cookie（`jufe_sid`）+ Redis 服务端会话**（`alexedwards/scs/v2` + 官方 `goredisstore`），30 天绝对过期 / 7 天不活跃过期，外加 Go 标准库防跨站（CSRF）。
 - 重写强类型权限方法，修掉“管理员编号比教练小导致发不了公告”的历史坑；通过 `token_version` 实现改密码、改角色、删号后旧登录态**秒级全设备失效**。
 - 全站白名单砍到只剩登录、注册、退出登录；删掉代码里写死的默认邀请码，改成环境变量 `REGISTER_INVITE_CODE` 初始化；给密码哈希日志、整页提交日志和数据库原始报错全面脱敏。
 

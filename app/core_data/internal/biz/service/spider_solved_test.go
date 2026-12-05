@@ -2,11 +2,11 @@ package service
 
 import (
 	"context"
-	"cwxu-algo/app/core_data/internal/data"
-	"cwxu-algo/app/core_data/internal/data/model"
-	"cwxu-algo/app/core_data/internal/spider"
 	"database/sql"
 	stderrors "errors"
+	"jufe-algo/app/core_data/internal/data"
+	"jufe-algo/app/core_data/internal/data/model"
+	"jufe-algo/app/core_data/internal/spider"
 	"reflect"
 	"strings"
 	"sync"

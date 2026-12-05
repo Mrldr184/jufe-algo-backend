@@ -3,11 +3,11 @@ package service
 import (
 	"context"
 
-	"cwxu-algo/api/core/v1/statistic"
-	"cwxu-algo/app/common/contracts"
-	"cwxu-algo/app/core_data/internal/biz/service"
-	"cwxu-algo/app/core_data/internal/data"
-	coreDal "cwxu-algo/app/core_data/internal/data/dal"
+	"jufe-algo/api/core/v1/statistic"
+	"jufe-algo/app/common/contracts"
+	"jufe-algo/app/core_data/internal/biz/service"
+	"jufe-algo/app/core_data/internal/data"
+	coreDal "jufe-algo/app/core_data/internal/data/dal"
 )
 
 // StatisticService 统计服务

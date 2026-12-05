@@ -1,4 +1,4 @@
--- 0001_v2_schema：JUXFE Algo 单库 algo 的 v2 基线表结构（pressly/goose/v3）
+-- 0001_v2_schema：JUFE Algo 单库 algo 的 v2 基线表结构（pressly/goose/v3）
 --
 -- 设计要点：
 --   1. 本文件是全新「algo」库的唯一 Schema 真相源：第 1A 批把原 algo_user 与

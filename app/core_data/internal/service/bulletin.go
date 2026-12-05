@@ -2,10 +2,10 @@ package service
 
 import (
 	"context"
-	"cwxu-algo/api/core/v1/bulletin"
-	"cwxu-algo/app/common/utils/auth"
-	"cwxu-algo/app/core_data/internal/data/dal"
-	"cwxu-algo/app/core_data/internal/data/model"
+	"jufe-algo/api/core/v1/bulletin"
+	"jufe-algo/app/common/utils/auth"
+	"jufe-algo/app/core_data/internal/data/dal"
+	"jufe-algo/app/core_data/internal/data/model"
 
 	"github.com/go-kratos/kratos/v2/errors"
 	"github.com/go-kratos/kratos/v2/log"

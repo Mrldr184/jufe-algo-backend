@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"cwxu-algo/app/common/conf"
+	"jufe-algo/app/common/conf"
 
 	"github.com/hibiken/asynq"
 )

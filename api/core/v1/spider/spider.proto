@@ -3,7 +3,7 @@ syntax = "proto3";
 package api.core.v1.spider;
 
 import "google/api/annotations.proto";
-option go_package = "cwxu-algo/api/core/v1/spider;spider";
+option go_package = "jufe-algo/api/core/v1/spider;spider";
 option java_multiple_files = true;
 option java_package = "api.core.v1.spider";
 

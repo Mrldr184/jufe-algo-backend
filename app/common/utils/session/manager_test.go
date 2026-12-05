@@ -21,8 +21,8 @@ func TestNewSessionManagerCookieAndTimeouts(t *testing.T) {
 	if sm.IdleTimeout != 7*24*time.Hour {
 		t.Fatalf("IdleTimeout = %v, want 168h", sm.IdleTimeout)
 	}
-	if sm.Cookie.Name != "juxfe_sid" {
-		t.Fatalf("Cookie.Name = %q, want juxfe_sid", sm.Cookie.Name)
+	if sm.Cookie.Name != "jufe_sid" {
+		t.Fatalf("Cookie.Name = %q, want jufe_sid", sm.Cookie.Name)
 	}
 	if !sm.Cookie.HttpOnly {
 		t.Fatal("Cookie 必须 HttpOnly")

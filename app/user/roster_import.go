@@ -8,9 +8,9 @@ import (
 	"os"
 	"path/filepath"
 
-	"cwxu-algo/app/common/permission"
-	"cwxu-algo/app/user/internal/data"
-	"cwxu-algo/app/user/internal/service"
+	"jufe-algo/app/common/permission"
+	"jufe-algo/app/user/internal/data"
+	"jufe-algo/app/user/internal/service"
 
 	"github.com/redis/go-redis/v9"
 	"gorm.io/gorm"

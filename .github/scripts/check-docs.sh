@@ -12,7 +12,7 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "${repo_root}"
 
 # 禁止回潮的已下线组件/敏感词。
-banned_pattern='juxfe2026|AutoMigrate|RabbitMQ|Consul|wust-gateway|18080|Bearer[[:space:]]|localStorage|8088'
+banned_pattern='ju.?fe2026|AutoMigrate|RabbitMQ|Consul|wust-gateway|18080|Bearer[[:space:]]|localStorage|8088'
 
 targets=()
 for doc in README.md AGENTS.md DEPLOYMENT.md; do

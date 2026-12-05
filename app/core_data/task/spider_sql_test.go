@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"cwxu-algo/app/core_data/internal/data/model"
+	"jufe-algo/app/core_data/internal/data/model"
 
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"

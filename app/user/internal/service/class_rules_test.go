@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"cwxu-algo/app/common/permission"
-	"cwxu-algo/app/common/utils/auth"
+	"jufe-algo/app/common/permission"
+	"jufe-algo/app/common/utils/auth"
 
 	kerrors "github.com/go-kratos/kratos/v2/errors"
 )

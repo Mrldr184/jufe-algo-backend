@@ -74,24 +74,24 @@ PGPASSWORD="${POSTGRES_PASSWORD}" psql -h "${POSTGRES_HOST}" -p "${POSTGRES_PORT
 
 "${script_dir}/render-configs.sh"
 
-echo "Building juxfe-algo (single monolith binary)..."
+echo "Building jufe-algo (single monolith binary)..."
 cd "${repo_dir}"
 go mod download
-# 只覆盖 bin/juxfe-algo；旧二进制 bin/wust-user、bin/wust-core-data 保留（回滚依赖，勿删）。
-go build -o "${APP_ROOT}/bin/juxfe-algo" ./cmd/server
+# 只覆盖 bin/jufe-algo；旧二进制 bin/wust-user、bin/wust-core-data 保留（回滚依赖，勿删）。
+go build -o "${APP_ROOT}/bin/jufe-algo" ./cmd/server
 
 echo "Installing systemd units..."
 # 只安装新单服务单元；旧 wust-*.service.tpl 模板保留在 deploy/systemd/ 供回滚重装。
-sudo_write_template "${deploy_dir}/systemd/juxfe-algo.service.tpl" /etc/systemd/system/juxfe-algo.service
+sudo_write_template "${deploy_dir}/systemd/jufe-algo.service.tpl" /etc/systemd/system/jufe-algo.service
 sudo_write_template "${deploy_dir}/systemd/wust-db-backup.service.tpl" /etc/systemd/system/wust-db-backup.service
 sudo_write_template "${deploy_dir}/systemd/wust-db-backup.timer.tpl" /etc/systemd/system/wust-db-backup.timer
 # 3 批：Redis 水位/服务健康巡检 timer（status.sh --cron，每 10 分钟；发现问题写 journal）。
-sudo_write_template "${deploy_dir}/systemd/juxfe-algo-healthcheck.service.tpl" /etc/systemd/system/juxfe-algo-healthcheck.service
-sudo_write_template "${deploy_dir}/systemd/juxfe-algo-healthcheck.timer.tpl" /etc/systemd/system/juxfe-algo-healthcheck.timer
+sudo_write_template "${deploy_dir}/systemd/jufe-algo-healthcheck.service.tpl" /etc/systemd/system/jufe-algo-healthcheck.service
+sudo_write_template "${deploy_dir}/systemd/jufe-algo-healthcheck.timer.tpl" /etc/systemd/system/jufe-algo-healthcheck.timer
 
 run_sudo systemctl daemon-reload
 run_sudo systemctl enable --now wust-db-backup.timer
-run_sudo systemctl enable --now juxfe-algo-healthcheck.timer
+run_sudo systemctl enable --now jufe-algo-healthcheck.timer
 
 # 端口切换顺序（重要）：旧 wust-user 与新单体同用 127.0.0.1:8000，
 # 必须先停旧再起新。只 disable 不删除：旧 unit 与旧二进制保留一个版本周期。
@@ -100,12 +100,12 @@ for old_unit in wust-user.service wust-core-data.service wust-gateway.service wu
   run_sudo systemctl disable --now "${old_unit}" >/dev/null 2>&1 || true
 done
 
-echo "Starting juxfe-algo..."
-run_sudo systemctl enable juxfe-algo.service
-run_sudo systemctl restart juxfe-algo.service
+echo "Starting jufe-algo..."
+run_sudo systemctl enable jufe-algo.service
+run_sudo systemctl restart jufe-algo.service
 
 health_addr="127.0.0.1:$(server_http_port)"
-echo "Waiting up to 30s for juxfe-algo to answer on ${health_addr}..."
+echo "Waiting up to 30s for jufe-algo to answer on ${health_addr}..."
 echo "(the 15~30s window right after stopping the old services is expected: nginx returns 502)"
 ready=0
 code=""
@@ -118,11 +118,11 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 if (( ready == 1 )); then
-  echo "juxfe-algo is answering (HTTP ${code})."
+  echo "jufe-algo is answering (HTTP ${code})."
 else
-  echo "WARN: juxfe-algo did not answer within 30s. Check: systemctl status juxfe-algo; journalctl -u juxfe-algo -n 100"
-  run_sudo journalctl -u juxfe-algo.service -n 40 --no-pager || true
+  echo "WARN: jufe-algo did not answer within 30s. Check: systemctl status jufe-algo; journalctl -u jufe-algo -n 100"
+  run_sudo journalctl -u jufe-algo.service -n 40 --no-pager || true
 fi
 
 echo "Backend deployment finished."
-systemctl --no-pager --full status juxfe-algo.service || true
+systemctl --no-pager --full status jufe-algo.service || true

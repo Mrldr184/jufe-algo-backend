@@ -2,8 +2,8 @@ package biz
 
 import (
 	"context"
-	"cwxu-algo/app/user/internal/data/dal"
-	"cwxu-algo/app/user/internal/data/model"
+	"jufe-algo/app/user/internal/data/dal"
+	"jufe-algo/app/user/internal/data/model"
 )
 
 type ProfileUseCase struct {

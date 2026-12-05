@@ -2,14 +2,14 @@ package service
 
 import (
 	"context"
-	"cwxu-algo/api/core/v1/contest_log"
-	"cwxu-algo/app/core_data/internal/data/dal"
-	"cwxu-algo/app/core_data/internal/data/model"
-	"cwxu-algo/app/core_data/internal/spider"
 	"encoding/json"
 	"fmt"
 	"html"
 	"io"
+	"jufe-algo/api/core/v1/contest_log"
+	"jufe-algo/app/core_data/internal/data/dal"
+	"jufe-algo/app/core_data/internal/data/model"
+	"jufe-algo/app/core_data/internal/spider"
 	"net/http"
 	"net/url"
 	"regexp"
