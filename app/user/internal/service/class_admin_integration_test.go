@@ -361,7 +361,8 @@ func TestAdminUserIntegration(t *testing.T) {
 	}
 }
 
-// TestRosterBatchStatusFilterIntegration 导入记录按状态过滤（后台「失败导入批次数」用；v1 无学期维度）。
+// TestRosterBatchStatusFilterIntegration 导入记录按类型/状态过滤（后台记录列表：kind 过滤 + 状态页签 + 分页）。
+// v1 无学期维度；kind 与 status 同时传时取交集，total 为过滤后的总数。
 func TestRosterBatchStatusFilterIntegration(t *testing.T) {
 	db := openIntegrationDB(t)
 	rosterSvc := NewRosterService(&data.Data{DB: db})
@@ -372,13 +373,17 @@ func TestRosterBatchStatusFilterIntegration(t *testing.T) {
 		{Kind: model.RosterKindAdmin, FileName: "b.csv", Status: model.RosterBatchStatusPreviewed},
 		{Kind: model.RosterKindAdmin, FileName: "c.csv", Status: model.RosterBatchStatusFailed},
 		{Kind: model.RosterKindAdmin, FileName: "d.csv", Status: model.RosterBatchStatusFailed},
+		{Kind: model.RosterKindElective, FileName: "e.csv", Status: model.RosterBatchStatusCommitted},
+		{Kind: model.RosterKindElective, FileName: "f.csv", Status: model.RosterBatchStatusPreviewed},
 	}
 	for i := range batches {
 		if err := db.Create(&batches[i]).Error; err != nil {
 			t.Fatalf("创建导入批次失败: %v", err)
 		}
 	}
-	failed, err := rosterSvc.Batches(ctx, 1, 10, "failed")
+
+	// 1) 既有 status 过滤语义不变（全库 6 条：4 admin + 2 elective）。
+	failed, err := rosterSvc.Batches(ctx, 1, 10, "failed", "")
 	if err != nil || failed.Total != 2 || len(failed.List) != 2 {
 		t.Fatalf("failed 过滤 = (%+v,%v), want 2", failed, err)
 	}
@@ -387,15 +392,61 @@ func TestRosterBatchStatusFilterIntegration(t *testing.T) {
 			t.Fatalf("failed 过滤混入其它状态: %+v", item)
 		}
 	}
-	all, err := rosterSvc.Batches(ctx, 1, 10, "")
-	if err != nil || all.Total != 4 {
-		t.Fatalf("不过滤 = (%+v,%v), want 4", all, err)
+	all, err := rosterSvc.Batches(ctx, 1, 10, "", "")
+	if err != nil || all.Total != 6 || len(all.List) != 6 {
+		t.Fatalf("不过滤 = (%+v,%v), want 6（4 admin + 2 elective）", all, err)
 	}
-	if _, err := rosterSvc.Batches(ctx, 1, 10, "bogus"); kerrors.Code(err) != 400 {
+	if _, err := rosterSvc.Batches(ctx, 1, 10, "bogus", ""); kerrors.Code(err) != 400 {
 		t.Fatalf("非法 status err=%v, want 400", err)
 	}
-	// 越界页返回空列表即可（不报错）。
-	if extra, err := rosterSvc.Batches(ctx, 999, 10, "failed"); err != nil || extra.Total != 2 || len(extra.List) != 0 {
-		t.Fatalf("越界分页 = (%+v,%v), want total=2 list=[]", extra, err)
+
+	// 2) kind 过滤：list 只含对应类型，total 为过滤后总数。
+	adminOnly, err := rosterSvc.Batches(ctx, 1, 10, "", "admin")
+	if err != nil || adminOnly.Total != 4 || len(adminOnly.List) != 4 {
+		t.Fatalf("kind=admin 过滤 = (%+v,%v), want total=4", adminOnly, err)
+	}
+	for _, item := range adminOnly.List {
+		if item.Kind != model.RosterKindAdmin {
+			t.Fatalf("kind=admin 过滤混入其它类型: %+v", item)
+		}
+	}
+	electiveOnly, err := rosterSvc.Batches(ctx, 1, 10, "", "elective")
+	if err != nil || electiveOnly.Total != 2 || len(electiveOnly.List) != 2 {
+		t.Fatalf("kind=elective 过滤 = (%+v,%v), want total=2", electiveOnly, err)
+	}
+	for _, item := range electiveOnly.List {
+		if item.Kind != model.RosterKindElective {
+			t.Fatalf("kind=elective 过滤混入其它类型: %+v", item)
+		}
+	}
+
+	// 3) kind + status 取交集。
+	electivePreviewed, err := rosterSvc.Batches(ctx, 1, 10, "previewed", "elective")
+	if err != nil || electivePreviewed.Total != 1 || len(electivePreviewed.List) != 1 || electivePreviewed.List[0].FileName != "f.csv" {
+		t.Fatalf("kind+status 交集 = (%+v,%v), want 仅 f.csv", electivePreviewed, err)
+	}
+	adminFailed, err := rosterSvc.Batches(ctx, 1, 10, "failed", "admin")
+	if err != nil || adminFailed.Total != 2 || len(adminFailed.List) != 2 {
+		t.Fatalf("admin+failed 交集 = (%+v,%v), want total=2", adminFailed, err)
+	}
+
+	// 4) kind 归一化：大小写/首尾空格；非法值 400 且提示中文白名单。
+	normalized, err := rosterSvc.Batches(ctx, 1, 10, "", " ELECTIVE ")
+	if err != nil || normalized.Total != 2 {
+		t.Fatalf("kind 归一化 = (%+v,%v), want total=2", normalized, err)
+	}
+	for _, badKind := range []string{"bogus", "admins", "elec", "admin,elective"} {
+		_, err := rosterSvc.Batches(ctx, 1, 10, "", badKind)
+		if kerrors.Code(err) != 400 || !strings.Contains(kerrors.FromError(err).Message, "kind 只能是 admin 或 elective") {
+			t.Fatalf("非法 kind=%q err=%v, want 400 且提示白名单", badKind, err)
+		}
+	}
+
+	// 5) 过滤后分页：越界页返回空列表，total 仍是过滤后总数。
+	if extra, err := rosterSvc.Batches(ctx, 999, 10, "", "elective"); err != nil || extra.Total != 2 || len(extra.List) != 0 {
+		t.Fatalf("kind 过滤越界分页 = (%+v,%v), want total=2 list=[]", extra, err)
+	}
+	if extra, err := rosterSvc.Batches(ctx, 999, 10, "failed", ""); err != nil || extra.Total != 2 || len(extra.List) != 0 {
+		t.Fatalf("status 过滤越界分页 = (%+v,%v), want total=2 list=[]", extra, err)
 	}
 }

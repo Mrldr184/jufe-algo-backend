@@ -519,7 +519,7 @@ func registerRosterHTTPServer(s *http.Server, srv *service.RosterService) {
 				return nil, err
 			}
 			body := req.(*service.RosterBatchesRequest)
-			return srv.Batches(c, body.Page, body.PageSize, body.Status)
+			return srv.Batches(c, body.Page, body.PageSize, body.Status, body.Kind)
 		})
 		out, err := h(ctx, &in)
 		if err != nil {

@@ -2149,7 +2149,8 @@ paths:
     get:
       tags:
       - Roster
-      summary: 导入记录分页（可按状态过滤，后台「失败导入批次数」用 status=failed；v1 批次无 term/removedRows）
+      summary: 导入记录分页（可按类型/状态过滤，后台「失败导入批次数」用 status=failed；v1 批次无 term/removedRows）
+      description: kind 与 status 都是可选过滤条件；同时传时取交集（AND）。total 为过滤后的总数，分页基于过滤后的结果。大小写与首尾空格会被归一（如 " ADMIN " 归一为 admin）。
       operationId: Roster_Batches
       security:
       - cookieAuth: []
@@ -2164,9 +2165,17 @@ paths:
         schema:
           type: integer
           format: int64
+      - name: kind
+        in: query
+        description: 可选；admin=行政班 / elective=选班班，缺省返回全部。大小写与首尾空格会被归一；与 status 同时传时取交集，total 为过滤后的总数。
+        schema:
+          type: string
+          enum:
+          - admin
+          - elective
       - name: status
         in: query
-        description: 可选；previewed/committed/failed，缺省返回全部
+        description: 可选；previewed/committed/failed，缺省返回全部；与 kind 同时传时取交集，total 为过滤后的总数。
         schema:
           type: string
           enum:
@@ -2177,7 +2186,7 @@ paths:
         '200':
           description: OK
         '400':
-          description: status 非法
+          description: status 或 kind 非法
   /v1/user/admin/roster/template:
     get:
       tags:

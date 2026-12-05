@@ -240,7 +240,7 @@ DSN 的 host:port 必须是 `127.0.0.1:15433` 或 `localhost:15433`，否则测�
   过滤且响应不含密码；禁用走 `update-org(status=disabled)`（token_version+1 强制重登）、
   重置密码走 `admin/user/reset-password`（一次性临时密码，仅本次返回）；B6 补齐回归测试。
 - 后台待办：不新增跨模块聚合接口；前端用「`GET /v1/core/culture/badge` 待审数 + 失败导入批次数」组合：
-  `GET /v1/user/admin/roster/batches?status=failed&pageSize=1` 现在支持 `status=previewed|committed|failed` 过滤。
+  `GET /v1/user/admin/roster/batches?kind=admin&status=failed&pageSize=1` 支持 `kind=admin|elective` 与 `status=previewed|committed|failed` 过滤（同时传取交集，total 为过滤后总数）。
 - 清库脚本 `deploy/scripts/wipe-user-data.sh`（spec §13.2 / §15.2 / R24、R25）：
   - `bash deploy/scripts/wipe-user-data.sh --dry-run` 只打印将清空的表/行数与 Redis 键数；
     真正执行需**手工输入 CONFIRM**，并提示先跑 `backup-db.sh`（不代跑备份）。

@@ -114,10 +114,12 @@ type RosterCommitRequest struct {
 }
 
 // RosterBatchesRequest GET /v1/user/admin/roster/batches 查询参数。
+// kind/status 都是可选的 AND 过滤条件；total 是过滤后的总数。
 type RosterBatchesRequest struct {
 	Page     int64  `form:"page"`
 	PageSize int64  `form:"pageSize"`
 	Status   string `form:"status"`
+	Kind     string `form:"kind"`
 }
 
 // RosterBatchDetailRequest GET /v1/user/admin/roster/batch?batchId= 查询参数。
@@ -429,9 +431,14 @@ func (s *RosterService) Commit(ctx context.Context, batchID int64, operatorID in
 	}, nil
 }
 
-// Batches 导入记录分页；status 可选按 previewed/committed/failed 过滤（后台「失败导入批次数」用）。
-func (s *RosterService) Batches(ctx context.Context, page, pageSize int64, status string) (*RosterBatchesReply, error) {
+// Batches 导入记录分页；status 可选按 previewed/committed/failed 过滤（后台「失败导入批次数」用），
+// kind 可选按 admin/elective 过滤；两者同时传时取交集，total 为过滤后的总数。
+func (s *RosterService) Batches(ctx context.Context, page, pageSize int64, status, kind string) (*RosterBatchesReply, error) {
 	status, err := normalizeRosterBatchStatus(status)
+	if err != nil {
+		return nil, err
+	}
+	kind, err = normalizeRosterKind(kind)
 	if err != nil {
 		return nil, err
 	}
@@ -447,6 +454,9 @@ func (s *RosterService) Batches(ctx context.Context, page, pageSize int64, statu
 	query := s.db.WithContext(ctx).Model(&model.RosterBatch{})
 	if status != "" {
 		query = query.Where("status = ?", status)
+	}
+	if kind != "" {
+		query = query.Where("kind = ?", kind)
 	}
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
@@ -574,6 +584,20 @@ func normalizeRosterBatchStatus(raw string) (string, error) {
 		return status, nil
 	default:
 		return "", kerrors.BadRequest("参数错误", "status 只能是 previewed/committed/failed")
+	}
+}
+
+// normalizeRosterKind 归一化导入批次类型过滤：只做 trim + lower，空=不过滤；
+// 白名单严格 admin/elective（不接受复数/缩写等别名），非法值返回 400。
+func normalizeRosterKind(raw string) (string, error) {
+	kind := strings.ToLower(strings.TrimSpace(raw))
+	switch kind {
+	case "":
+		return "", nil
+	case model.RosterKindAdmin, model.RosterKindElective:
+		return kind, nil
+	default:
+		return "", kerrors.BadRequest("参数错误", "kind 只能是 admin 或 elective")
 	}
 }
 

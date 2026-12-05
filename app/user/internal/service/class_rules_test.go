@@ -160,6 +160,38 @@ func TestNormalizeRosterBatchStatus(t *testing.T) {
 	}
 }
 
+// TestNormalizeRosterKind 导入批次类型过滤：空=全部；只认 admin/elective（trim+lower，不做复数/缩写别名），其余 400。
+func TestNormalizeRosterKind(t *testing.T) {
+	tests := []struct {
+		in      string
+		want    string
+		wantErr bool
+	}{
+		{in: "", want: ""},
+		{in: "  ", want: ""},
+		{in: "admin", want: "admin"},
+		{in: " ADMIN ", want: "admin"},
+		{in: "elective", want: "elective"},
+		{in: "Elective", want: "elective"},
+		{in: "admins", wantErr: true},
+		{in: "elec", wantErr: true},
+		{in: "admin,elective", wantErr: true},
+		{in: "group", wantErr: true},
+	}
+	for _, tt := range tests {
+		got, err := normalizeRosterKind(tt.in)
+		if tt.wantErr {
+			if kerrors.Code(err) != 400 || !strings.Contains(kerrors.FromError(err).Message, "kind 只能是 admin 或 elective") {
+				t.Fatalf("normalizeRosterKind(%q) err=%v, want 400 且提示 kind 白名单", tt.in, err)
+			}
+			continue
+		}
+		if err != nil || got != tt.want {
+			t.Fatalf("normalizeRosterKind(%q) = (%q,%v), want %q", tt.in, got, err, tt.want)
+		}
+	}
+}
+
 // TestTeamOfUserPrivacy team/of-user 响应只允许 teamId/teamName（或 null），不得泄露成员/学号/邮箱。
 func TestTeamOfUserPrivacy(t *testing.T) {
 	reply := &TeamOfUserReply{Code: 0, Message: "获取用户团队成功", Team: &TeamOfUserInfo{TeamID: 7, TeamName: "红队"}}
