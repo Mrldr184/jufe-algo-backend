@@ -282,7 +282,7 @@ paths:
           - all
       - name: limit
         in: query
-        description: 每页条数 1~200（缺省 50；越界 400）
+        description: 每页条数 1~200；缺省/0=50；负数或 >200 返回 400
         schema:
           type: integer
           format: int64
