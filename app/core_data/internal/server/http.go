@@ -186,6 +186,7 @@ func registerStatisticExtraHTTPServer(s *khttp.Server, statisticService *service
 		khttp.SetOperation(c, operationStatisticRanking)
 		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
 			mode := c.Query().Get("mode")
+			sortWindow := c.Query().Get("sort")
 			classID, err := parseQueryInt64(c, "classId", 0)
 			if err != nil {
 				return nil, err
@@ -202,7 +203,7 @@ func registerStatisticExtraHTTPServer(s *khttp.Server, statisticService *service
 			if err != nil {
 				return nil, err
 			}
-			return statisticService.Ranking(ctx, mode, classID, teamID, page, pageSize)
+			return statisticService.Ranking(ctx, mode, sortWindow, classID, teamID, page, pageSize)
 		})
 		out, err := h(c, nil)
 		writeHTTPJSON(c.Response(), out, err)

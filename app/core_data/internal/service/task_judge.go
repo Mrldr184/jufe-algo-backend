@@ -43,7 +43,7 @@ type TaskProgress struct {
 
 // computeTaskProgress 用已加载的判定数据计算单用户进度（纯函数：表驱动单测直接覆盖口径）。
 //   - manual 是该用户已有人工确认的 itemID 集合（人工确认优先，TRUE 即完成）；
-//   - solved 是 user_solved_problems 命中集合（problem 自动判定）；
+//   - solved 是 user_solved_problems 命中集合（指定题自动判定）；
 //   - countAC 是任务窗口内 AC 去重题数（count 自动判定）。
 func computeTaskProgress(items []model.TaskItem, manual map[int64]bool, solved map[dal.SolvedPair]struct{}, userID, countAC int64) *TaskProgress {
 	progress := &TaskProgress{

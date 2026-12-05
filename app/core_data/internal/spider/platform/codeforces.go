@@ -196,14 +196,14 @@ func codeforcesRowsToSubmitLogs(userId int64, rows []cfJson) []model.SubmitLog {
 	res := make([]model.SubmitLog, 0, len(rows))
 	for _, sub := range rows {
 		res = append(res, model.SubmitLog{
-			UserID:    userId,
-			Platform:  spider.CodeForces,
-			SubmitID:  strconv.Itoa(sub.ID),
-			Contest:   strconv.Itoa(sub.ContestID),
-			Problem:   buildCodeforcesProblemKey(sub),
-			Lang:      sub.ProgrammingLanguage,
-			RawStatus: sub.Verdict,
-			Time:      time.Unix(sub.CreationTimeSeconds, 0),
+			UserID:      userId,
+			Platform:    spider.CodeForces,
+			SubmitID:    strconv.Itoa(sub.ID),
+			ContestID:   strconv.Itoa(sub.ContestID),
+			ProblemName: buildCodeforcesProblemKey(sub),
+			Language:    sub.ProgrammingLanguage,
+			RawStatus:   sub.Verdict,
+			Time:        time.Unix(sub.CreationTimeSeconds, 0),
 		})
 	}
 	return res

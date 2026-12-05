@@ -124,7 +124,7 @@ func HeatmapDailyStatsSQL(startDate, endDate string, userId int64) (string, []an
 	var builder strings.Builder
 	builder.WriteString(`
 SELECT TO_CHAR(stat_date, 'YYYY-MM-DD') AS day,
-       COALESCE(SUM(submit_cnt), 0) AS cnt
+       COALESCE(SUM(submits), 0) AS cnt
 FROM user_platform_daily_stats
 WHERE platform = 'LeetCode' AND stat_date >= ?::date AND stat_date < ?::date`)
 	args := []any{start.Format(statisticDateLayout), endExclusive.Format(statisticDateLayout)}
@@ -348,13 +348,13 @@ func PeriodLeetCodeAggregateSQL(userId int64, now time.Time) (string, []any) {
 	query := `
 WITH daily AS (
 	SELECT
-		COALESCE(SUM(submit_cnt) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_today,
-		COALESCE(SUM(submit_cnt) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_this_week,
-		COALESCE(SUM(submit_cnt) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_last_week,
-		COALESCE(SUM(submit_cnt) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_this_month,
-		COALESCE(SUM(submit_cnt) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_last_month,
-		COALESCE(SUM(submit_cnt) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_this_year,
-		COALESCE(SUM(submit_cnt) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_last_year
+		COALESCE(SUM(submits) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_today,
+		COALESCE(SUM(submits) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_this_week,
+		COALESCE(SUM(submits) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_last_week,
+		COALESCE(SUM(submits) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_this_month,
+		COALESCE(SUM(submits) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_last_month,
+		COALESCE(SUM(submits) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_this_year,
+		COALESCE(SUM(submits) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_last_year
 	FROM user_platform_daily_stats
 	` + dailyFilter + `
 ),
@@ -712,13 +712,13 @@ func (d *StatisticDal) GetTeamPeriodCount(userIds []int64) ([]TeamMemberPeriodCo
 			Where("platform = 'LeetCode' AND user_id IN ?", userIds).
 			Select(`
 				user_id,
-				COALESCE(SUM(submit_cnt) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_today,
-				COALESCE(SUM(submit_cnt) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_this_week,
-				COALESCE(SUM(submit_cnt) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_last_week,
-				COALESCE(SUM(submit_cnt) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_this_month,
-				COALESCE(SUM(submit_cnt) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_last_month,
-				COALESCE(SUM(submit_cnt) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_this_year,
-				COALESCE(SUM(submit_cnt) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_last_year
+				COALESCE(SUM(submits) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_today,
+				COALESCE(SUM(submits) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_this_week,
+				COALESCE(SUM(submits) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_last_week,
+				COALESCE(SUM(submits) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_this_month,
+				COALESCE(SUM(submits) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_last_month,
+				COALESCE(SUM(submits) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_this_year,
+				COALESCE(SUM(submits) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS submit_last_year
 			`,
 				today, tomorrow,
 				thisWeek, tomorrow,

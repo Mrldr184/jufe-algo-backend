@@ -116,7 +116,7 @@ func (b *coreBridge) PeriodCount(ctx context.Context, req *statistic.PeriodCount
 	return b.statistic.PeriodCount(ctx, req)
 }
 
-// Heatmap 供 agent 的 submit_cnt 工具使用。
+// Heatmap 供 agent 的提交热力图工具使用。
 func (b *coreBridge) Heatmap(ctx context.Context, req *statistic.HeatmapReq) (*statistic.HeatmapResp, error) {
 	if b == nil || b.statistic == nil {
 		return nil, fmt.Errorf("core bridge: StatisticService 未初始化")

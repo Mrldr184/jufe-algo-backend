@@ -185,7 +185,7 @@ func buildRankingUserStatsSQL(now time.Time, userIDs []int64) (string, []any) {
 			endDate = tomorrowDate
 		}
 		lcDailyExprs = append(lcDailyExprs, fmt.Sprintf(
-			"COALESCE(SUM(submit_cnt) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS lc_submit_%s",
+			"COALESCE(SUM(submits) FILTER (WHERE stat_date >= ?::date AND stat_date < ?::date), 0) AS lc_submit_%s",
 			w.suffix))
 		lcDailyArgs = append(lcDailyArgs, w.start.Format("2006-01-02"), endDate)
 	}
@@ -271,7 +271,7 @@ func buildClassDailyAcSQL(userIDs []int64, start, end time.Time) (string, []any)
 	return sql, []any{userIDs, start, end}
 }
 
-// buildClassDailyActiveSQL 构造每日活跃人数：submit_logs 有任意提交 ∪ 力扣日汇总 submit_cnt>0
+// buildClassDailyActiveSQL 构造每日活跃人数：submit_logs 有任意提交 ∪ 力扣日汇总 submits>0
 // 的用户按上海自然日去重（UNION 天然去重，避免同一用户同一天两个来源重复计数）。
 func buildClassDailyActiveSQL(userIDs []int64, start, end time.Time) (string, []any) {
 	startDate := start.Format("2006-01-02")
@@ -282,7 +282,7 @@ func buildClassDailyActiveSQL(userIDs []int64, start, end time.Time) (string, []
 		" UNION " +
 		"SELECT stat_date, user_id FROM user_platform_daily_stats" +
 		" WHERE platform = 'LeetCode' AND user_id IN ?" +
-		" AND stat_date >= ?::date AND stat_date < ?::date AND submit_cnt > 0" +
+		" AND stat_date >= ?::date AND stat_date < ?::date AND submits > 0" +
 		") SELECT to_char(stat_date, 'YYYY-MM-DD') AS stat_date, COUNT(DISTINCT user_id) AS active_users" +
 		" FROM daily GROUP BY stat_date ORDER BY stat_date"
 	args := []any{userIDs, start, end, userIDs, startDate, endDate}

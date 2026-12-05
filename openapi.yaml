@@ -242,6 +242,7 @@ paths:
     get:
       tags:
       - Spider
+      summary: 抓取任务详情（对外状态 queued/running/success/failed；expired 映射为 failed）
       operationId: Spider_Job
       parameters:
       - name: jobId
@@ -261,6 +262,10 @@ paths:
     get:
       tags:
       - Spider
+      summary: 抓取任务列表
+      description: >-
+        按 created_at 倒序；status 过滤只接受对外四态，failed 过滤同时命中内部 expired。
+        任务类型 kind=cron/manual/bind/plugin/rebuild；每用户同一时刻只允许一个合并 bind 任务。
       operationId: Spider_Jobs
       parameters:
       - name: scope
@@ -296,6 +301,12 @@ paths:
     post:
       tags:
       - Spider
+      summary: 绑定/换绑 OJ 账号（绑定只落库；抓取为独立合并任务）
+      description: >-
+        单事务只写 platforms（绑定本身）+ spider_sync_statuses（mode/status=idle/pending_full_sync；
+        换号清 head_submit_id，同名保存保留进度）。服务端可抓取平台最多创建一个 kind=bind/platform=''
+        的合并补跑任务（已有活跃任务时不新建，由任务收尾或 cron 兜底）；洛谷/QOJ 不建服务端任务，只提示插件。
+        绑定/换绑限流按「用户+平台」分桶（同平台 30s 冷却，不同平台互不影响）。
       operationId: Spider_SetSpider
       requestBody:
         content:
@@ -316,6 +327,10 @@ paths:
     get:
       tags:
       - Spider
+      summary: 查询用户 OJ 同步状态
+      description: >-
+        读取 spider_sync_statuses：内部 idle 对外映射为 never，其余同名；
+        字段 platform/username/lastStartedAt/lastFinishedAt/lastSuccessAt/lastError/lastFetchedCount/isStale/updatedAt 不变。
       operationId: Spider_Status
       parameters:
       - name: userId
@@ -335,6 +350,8 @@ paths:
     post:
       tags:
       - Spider
+      summary: 手动刷新（kind=manual；单平台 platform=X，全部同步 platform=''）
+      description: 服务端抓取平台全量刷新；洛谷/QOJ 服务端抓取已下线，返回提示改用浏览器同步插件。
       operationId: Spider_Update
       requestBody:
         content:
@@ -753,11 +770,14 @@ paths:
     get:
       tags:
       - Statistic
-      summary: 批量排行榜（用户/班级/团队；单次聚合替代前端逐用户请求，60s 缓存 + 内存分页）
+      summary: 批量排行榜（用户/班级/团队；服务端排序 + 60s 缓存 + 内存分页）
       description: >-
         mode=user 支持 classId（班级内用户榜）或 teamId（团队内用户榜），二者不能同时指定；
-        mode=class 返回全站班级榜（当前成员生涯 AC 合计，默认人均 AC 降序）；
-        mode=team 返回全站团队榜（读 teams/team_members，仅 active 团队）。
+        mode=class 返回全站班级榜（当前成员生涯 AC 合计）；mode=team 返回全站团队榜（仅 active 团队）。
+        sort=life（缺省）=生涯 AC 排序：user 榜按生涯 AC 降序；class/team 榜按人均 AC 降序。
+        sort=week=本周 AC 排序：user 榜按 period.ac.thisWeek 降序；class/team 榜按本周人均 AC 降序。
+        并列规则：user 榜按生涯 AC、userId；class/team 榜按合计、ID。
+        60s 缓存 key 含 mode+sort+scope，life/week 互不污染；class 行 v1 起不再返回 term。
         统一排除教师（roleId=3）、测试号（isTest=true）、非 active 账号；管理员正常参与排行。
       operationId: Statistic_Ranking
       security:
@@ -772,6 +792,14 @@ paths:
           - user
           - class
           - team
+      - name: sort
+        in: query
+        description: 排序时间窗，life（缺省）/ week；非法值 400
+        schema:
+          type: string
+          enum:
+          - life
+          - week
       - name: classId
         in: query
         description: 班级内用户榜（mode=user）或单班级过滤（mode=class）
@@ -1534,7 +1562,7 @@ paths:
     post:
       tags:
       - Spider
-      summary: 重试失败的抓取任务（本人、教练和管理员可用）
+      summary: 重试失败的抓取任务（本人、教练和管理员可用；内部 failed/expired 均可重试，沿用原 kind/platform）
       operationId: Spider_Retry
       requestBody:
         required: true
@@ -4755,6 +4783,11 @@ components:
       description: 排行榜项
     api.core.v1.spider.JobInfo:
       type: object
+      description: >-
+        v1 单一任务状态机（spider_refresh_jobs）的对外投影。status 只会出现 queued/running/success/failed
+        （内部 expired 对外映射为 failed，原因放在 error）；requesterId←requested_by；
+        needAll←kind!='cron'；currentPlatform←platform（空=全平台）；
+        totalPlatforms/finishedPlatforms 为单平台任务近似值（平台非空=1/成功=1，全平台=0/0）。
       properties:
         jobId:
           type: string
@@ -4762,14 +4795,18 @@ components:
           type: string
         requesterId:
           type: string
+          description: 发起人（0=cron/系统）
         source:
           type: string
         status:
           type: string
+          description: queued / running / success / failed（expired 映射为 failed）
         needAll:
           type: boolean
+          description: 是否全量（由 kind 推导：cron=false，其余=true）
         currentPlatform:
           type: string
+          description: 任务平台（空=全平台）
         totalPlatforms:
           type: integer
           format: int32
@@ -4778,6 +4815,7 @@ components:
           format: int32
         error:
           type: string
+          description: 失败/过期原因（error_message；无权限查看时为空）
         createdAt:
           type: string
         startedAt:
@@ -4842,6 +4880,9 @@ components:
           type: string
     api.core.v1.spider.SyncStatusInfo:
       type: object
+      description: >-
+        同步状态机（spider_sync_statuses）的对外投影：内部 idle 映射为 never，其余同名；
+        断点 head_submit_id / 待补全量 pending_full_sync 在服务端使用，不对外暴露。
       properties:
         platform:
           type: string
@@ -4849,6 +4890,7 @@ components:
           type: string
         status:
           type: string
+          description: never / queued / running / success / failed
         lastStartedAt:
           type: string
         lastFinishedAt:
@@ -5420,8 +5462,8 @@ components:
       type: object
       description: >-
         user 行填 userId/period + 展示用组织信息 classId/className、electiveClassId/electiveClassName、
-        teamId/teamName（R17：显示姓名+班级+团队，不显示学号）；class 行填 classId/className/classType/term；
-        team 行填 teamId/teamName；合计/人均/本周由 totalAc/avgAc/weekAc 提供。
+        teamId/teamName（R17：显示姓名+班级+团队，不显示学号）；class 行填 classId/className/classType
+        （v1 无学期，不再返回 term）；team 行填 teamId/teamName；合计/人均/本周由 totalAc/avgAc/weekAc 提供。
       properties:
         id:
           type: integer
@@ -5461,8 +5503,6 @@ components:
         classType:
           type: string
           description: admin=行政班 / elective=选班班
-        term:
-          type: string
         teamId:
           type: integer
           format: int64
@@ -5557,7 +5597,7 @@ components:
             $ref: '#/components/schemas/JufeRankingDailyPoint'
         dailyActive:
           type: array
-          description: 近 365 天每日活跃人数（submit_logs 任意提交 ∪ 力扣日汇总 submit_cnt>0，按用户去重）
+          description: 近 365 天每日活跃人数（submit_logs 任意提交 ∪ 力扣日汇总 submits>0，按用户去重）
           items:
             $ref: '#/components/schemas/JufeRankingDailyPoint'
     JufeClassDetailSummary:
@@ -5571,8 +5611,6 @@ components:
         classType:
           type: string
           description: admin=行政班 / elective=选班班
-        term:
-          type: string
         members:
           type: integer
           format: int64
@@ -5639,8 +5677,6 @@ components:
         className:
           type: string
         classType:
-          type: string
-        term:
           type: string
         teams:
           type: array

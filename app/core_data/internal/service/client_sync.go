@@ -359,7 +359,17 @@ func (s *ClientSyncService) Start(ctx context.Context, pluginToken string, req *
 		return nil, err
 	}
 	generation := int64(binding.BindingVersion)
-	oldCheckpoint := strings.TrimSpace(binding.ClientSyncHeadSubmitID)
+	// v1 断点从同步状态机 spider_sync_statuses.head_submit_id 读取（绑定表不再存断点）。
+	oldCheckpoint := ""
+	var syncStatus model.SpiderSyncStatus
+	if statusErr := s.db.WithContext(ctx).
+		Select("head_submit_id").
+		Where("user_id = ? AND platform = ?", identity.UserID, platformName).
+		First(&syncStatus).Error; statusErr == nil {
+		oldCheckpoint = strings.TrimSpace(syncStatus.HeadSubmitID)
+	} else if !errors.Is(statusErr, gorm.ErrRecordNotFound) {
+		log.Errorf("client sync start: 读取断点失败 userID=%d platform=%s err=%v", identity.UserID, platformName, statusErr)
+	}
 
 	now := s.now()
 	expiresAt := now.Add(clientSyncSessionTTL)
@@ -694,6 +704,8 @@ func (s *ClientSyncService) ensureSyncBinding(ctx context.Context, userID int64,
 		} else if strings.TrimSpace(binding.Username) != ojUID {
 			return nil, syncError(http.StatusConflict, "LUOGU_UID_MISMATCH", "当前洛谷账号与站内绑定不一致")
 		}
+		// 兜底保证同步状态机行存在（v1 绑定时创建；插件平台恒为 mode=plugin/idle/无待补全量）。
+		s.ensurePluginSyncStatus(ctx, userID, platformName)
 		return &binding, nil
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		if normalizeSyncPlatform(platformName) != spiderpkg.QOJ {
@@ -703,9 +715,25 @@ func (s *ClientSyncService) ensureSyncBinding(ctx context.Context, userID int64,
 		if createErr := s.db.WithContext(ctx).Create(&binding).Error; createErr != nil {
 			return nil, syncError(http.StatusInternalServerError, "SYNC_UNAVAILABLE", "创建 QOJ 绑定失败")
 		}
+		s.ensurePluginSyncStatus(ctx, userID, platformName)
 		return &binding, nil
 	default:
 		return nil, syncError(http.StatusInternalServerError, "SYNC_UNAVAILABLE", "同步服务暂不可用")
+	}
+}
+
+// ensurePluginSyncStatus 保证插件平台（洛谷/QOJ）的同步状态机行存在：
+// mode=plugin、idle、无待补全量、无断点；已存在时绝不覆盖进度（ON CONFLICT DO NOTHING）。
+func (s *ClientSyncService) ensurePluginSyncStatus(ctx context.Context, userID int64, platformName string) {
+	if err := s.db.WithContext(ctx).Exec(
+		`INSERT INTO spider_sync_statuses
+		   (user_id, platform, mode, status, pending_full_sync, head_submit_id, last_fetched_count, consecutive_failure, updated_at)
+		 VALUES (?, ?, 'plugin', 'idle', FALSE, '', 0, 0, NOW())
+		 ON CONFLICT (user_id, platform) DO NOTHING`,
+		userID, platformName,
+	).Error; err != nil {
+		// 兜底失败只记日志：绑定本身已成功，下一次状态写入/插件同步会补齐。
+		log.Errorf("ClientSync: ensure plugin sync status user=%d platform=%s failed: %v", userID, platformName, err)
 	}
 }
 
@@ -1354,8 +1382,8 @@ func syncRecordsToSubmitLogs(userID int64, platformName string, records []Client
 			}
 			logs = append(logs, model.SubmitLog{
 				UserID: userID, Platform: spiderpkg.QOJ, SubmitID: raw.SubmitID,
-				Problem: problemText, ProblemKey: raw.Problem.PID,
-				Lang: strings.TrimSpace(raw.LanguageName), Verdict: verdict,
+				ProblemName: problemText, ProblemKey: raw.Problem.PID,
+				Language: strings.TrimSpace(raw.LanguageName), Verdict: verdict,
 				RawStatus: strings.TrimSpace(raw.Verdict), Time: submittedAt,
 			})
 			continue
@@ -1371,8 +1399,8 @@ func syncRecordsToSubmitLogs(userID int64, platformName string, records []Client
 		}
 		logs = append(logs, model.SubmitLog{
 			UserID: userID, Platform: spiderpkg.LuoGu, SubmitID: raw.SubmitID,
-			Problem: problemText, ProblemKey: problemKey,
-			Lang:      platform.LuoGuLanguageName(int(raw.Language)),
+			ProblemName: problemText, ProblemKey: problemKey,
+			Language:  platform.LuoGuLanguageName(int(raw.Language)),
 			Verdict:   platform.NormalizeLuoGuStatus(int(raw.Status)),
 			RawStatus: fmt.Sprintf("LuoGu:%d", raw.Status),
 			Time:      time.Unix(raw.SubmitTime, 0).UTC(),

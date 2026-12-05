@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"jufe-algo/app/common/event"
+	"jufe-algo/app/core_data/internal/data/model"
 	"jufe-algo/app/core_data/internal/spider"
-	"jufe-algo/app/core_data/task"
 	"sync"
 	"testing"
 	"time"
@@ -22,12 +22,18 @@ type fakeSpiderLoader struct {
 	maxInflight int
 	err         error
 	block       chan struct{}
+
+	lastJobId    int64
+	lastUserId   int64
+	lastKind     string
+	lastPlatform string
 }
 
-func (f *fakeSpiderLoader) LoadData(jobId int64, userId int64, needAll bool, targetPlatform string, allowShrink bool) error {
+func (f *fakeSpiderLoader) LoadData(jobId int64, userId int64, kind string, targetPlatform string) error {
 	f.mu.Lock()
 	f.calls++
 	f.inflight++
+	f.lastJobId, f.lastUserId, f.lastKind, f.lastPlatform = jobId, userId, kind, targetPlatform
 	if f.inflight > f.maxInflight {
 		f.maxInflight = f.inflight
 	}
@@ -53,20 +59,19 @@ func (f *fakeSpiderLoader) stats() (calls int, maxInflight int) {
 
 type fakeJobStore struct {
 	mu           sync.Mutex
-	status       string
-	statusErr    error
+	job          spiderJobSnapshot
+	jobErr       error
 	requeued     bool
 	requeueErr   error
 	requeueCalls int
-	source       string
-	sourceErr    error
-	sourceCalls  int
+	jobCalls     int
 }
 
-func (f *fakeJobStore) Status(jobId int64) (string, error) {
+func (f *fakeJobStore) Job(jobId int64) (spiderJobSnapshot, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.status, f.statusErr
+	f.jobCalls++
+	return f.job, f.jobErr
 }
 
 func (f *fakeJobStore) RequeueFailed(jobId int64) (bool, error) {
@@ -76,14 +81,7 @@ func (f *fakeJobStore) RequeueFailed(jobId int64) (bool, error) {
 	return f.requeued, f.requeueErr
 }
 
-func (f *fakeJobStore) Source(jobId int64) (string, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.sourceCalls++
-	return f.source, f.sourceErr
-}
-
-// fakeFollowupDispatcher 记录 bind_followup 补投调用（生产实现 task.BindFollowupDispatcher）。
+// fakeFollowupDispatcher 记录 bind 合并补投调用（生产实现 task.BindFollowupDispatcher）。
 type fakeFollowupDispatcher struct {
 	mu       sync.Mutex
 	calls    int
@@ -94,7 +92,7 @@ type fakeFollowupDispatcher struct {
 	closeErr error
 }
 
-func (f *fakeFollowupDispatcher) DispatchPendingFullSync(userId int64) (int64, error) {
+func (f *fakeFollowupDispatcher) DispatchBindFollowup(userId int64) (int64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls++
@@ -123,6 +121,13 @@ func newFakeConsumer(spider SpiderLoader, jobs spiderJobStore, retryCount int) *
 	}
 }
 
+// newFakeConsumerWithFollowup 构造带 bind 补投 fake 的消费者。
+func newFakeConsumerWithFollowup(spider SpiderLoader, jobs spiderJobStore, retryCount int, followup PendingFullSyncDispatcher) *Consumer {
+	c := newFakeConsumer(spider, jobs, retryCount)
+	c.followup = followup
+	return c
+}
+
 func mustSpiderTask(t *testing.T, jobId int64) *asynq.Task {
 	t.Helper()
 	task, err := event.NewSpiderRefreshTask(event.SpiderRefreshPayload{UserId: 1, JobId: jobId, NeedAll: true})
@@ -132,6 +137,10 @@ func mustSpiderTask(t *testing.T, jobId int64) *asynq.Task {
 	return task
 }
 
+func queuedJob(userId int64, kind, platform string) spiderJobSnapshot {
+	return spiderJobSnapshot{UserID: userId, Kind: kind, Platform: platform, Status: model.SpiderJobStatusQueued}
+}
+
 func TestShouldSkipSpiderJob(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -139,12 +148,14 @@ func TestShouldSkipSpiderJob(t *testing.T) {
 		retried bool
 		want    bool
 	}{
-		{name: "success always skipped", status: jobStatusSuccess, retried: false, want: true},
-		{name: "success skipped even on retry", status: jobStatusSuccess, retried: true, want: true},
-		{name: "failed duplicate skipped", status: jobStatusFailed, retried: false, want: true},
-		{name: "failed asynq retry allowed", status: jobStatusFailed, retried: true, want: false},
-		{name: "queued runs", status: jobStatusQueued, retried: false, want: false},
-		{name: "running runs", status: jobStatusRunning, retried: false, want: false},
+		{name: "success always skipped", status: model.SpiderJobStatusSuccess, retried: false, want: true},
+		{name: "success skipped even on retry", status: model.SpiderJobStatusSuccess, retried: true, want: true},
+		{name: "expired always skipped", status: model.SpiderJobStatusExpired, retried: false, want: true},
+		{name: "expired skipped even on retry", status: model.SpiderJobStatusExpired, retried: true, want: true},
+		{name: "failed duplicate skipped", status: model.SpiderJobStatusFailed, retried: false, want: true},
+		{name: "failed asynq retry allowed", status: model.SpiderJobStatusFailed, retried: true, want: false},
+		{name: "queued runs", status: model.SpiderJobStatusQueued, retried: false, want: false},
+		{name: "running runs", status: model.SpiderJobStatusRunning, retried: false, want: false},
 		{name: "unknown status runs", status: "", retried: false, want: false},
 	}
 	for _, tc := range cases {
@@ -194,7 +205,7 @@ func TestHandleSpiderRefresh_InvalidPayloadIsPermanent(t *testing.T) {
 
 func TestHandleSpiderRefresh_JobNotFoundIsPermanent(t *testing.T) {
 	loader := &fakeSpiderLoader{}
-	c := newFakeConsumer(loader, &fakeJobStore{statusErr: gorm.ErrRecordNotFound}, 0)
+	c := newFakeConsumer(loader, &fakeJobStore{jobErr: gorm.ErrRecordNotFound}, 0)
 	err := c.HandleSpiderRefresh(context.Background(), mustSpiderTask(t, 11))
 	if !errors.Is(err, asynq.SkipRetry) {
 		t.Fatalf("HandleSpiderRefresh() error = %v, want SkipRetry", err)
@@ -206,7 +217,9 @@ func TestHandleSpiderRefresh_JobNotFoundIsPermanent(t *testing.T) {
 
 func TestHandleSpiderRefresh_SkipsSucceededJob(t *testing.T) {
 	loader := &fakeSpiderLoader{}
-	c := newFakeConsumer(loader, &fakeJobStore{status: jobStatusSuccess}, 0)
+	job := queuedJob(1, model.SpiderJobKindManual, "")
+	job.Status = model.SpiderJobStatusSuccess
+	c := newFakeConsumer(loader, &fakeJobStore{job: job}, 0)
 	if err := c.HandleSpiderRefresh(context.Background(), mustSpiderTask(t, 12)); err != nil {
 		t.Fatalf("HandleSpiderRefresh() error = %v", err)
 	}
@@ -215,11 +228,26 @@ func TestHandleSpiderRefresh_SkipsSucceededJob(t *testing.T) {
 	}
 }
 
+func TestHandleSpiderRefresh_SkipsExpiredJob(t *testing.T) {
+	loader := &fakeSpiderLoader{}
+	job := queuedJob(1, model.SpiderJobKindManual, "")
+	job.Status = model.SpiderJobStatusExpired
+	c := newFakeConsumer(loader, &fakeJobStore{job: job}, 0)
+	if err := c.HandleSpiderRefresh(context.Background(), mustSpiderTask(t, 13)); err != nil {
+		t.Fatalf("HandleSpiderRefresh() error = %v", err)
+	}
+	if calls, _ := loader.stats(); calls != 0 {
+		t.Fatalf("LoadData calls = %d, want 0（expired 终态直接跳过）", calls)
+	}
+}
+
 func TestHandleSpiderRefresh_SkipsFailedDuplicateWithoutRetry(t *testing.T) {
 	loader := &fakeSpiderLoader{}
-	jobs := &fakeJobStore{status: jobStatusFailed}
+	job := queuedJob(1, model.SpiderJobKindManual, "")
+	job.Status = model.SpiderJobStatusFailed
+	jobs := &fakeJobStore{job: job}
 	c := newFakeConsumer(loader, jobs, 0)
-	if err := c.HandleSpiderRefresh(context.Background(), mustSpiderTask(t, 13)); err != nil {
+	if err := c.HandleSpiderRefresh(context.Background(), mustSpiderTask(t, 14)); err != nil {
 		t.Fatalf("HandleSpiderRefresh() error = %v", err)
 	}
 	if calls, _ := loader.stats(); calls != 0 {
@@ -232,9 +260,11 @@ func TestHandleSpiderRefresh_SkipsFailedDuplicateWithoutRetry(t *testing.T) {
 
 func TestHandleSpiderRefresh_RerunsFailedJobOnAsynqRetry(t *testing.T) {
 	loader := &fakeSpiderLoader{}
-	jobs := &fakeJobStore{status: jobStatusFailed, requeued: true}
+	job := queuedJob(1, model.SpiderJobKindManual, "")
+	job.Status = model.SpiderJobStatusFailed
+	jobs := &fakeJobStore{job: job, requeued: true}
 	c := newFakeConsumer(loader, jobs, 1)
-	if err := c.HandleSpiderRefresh(context.Background(), mustSpiderTask(t, 14)); err != nil {
+	if err := c.HandleSpiderRefresh(context.Background(), mustSpiderTask(t, 15)); err != nil {
 		t.Fatalf("HandleSpiderRefresh() error = %v", err)
 	}
 	if calls, _ := loader.stats(); calls != 1 {
@@ -245,11 +275,25 @@ func TestHandleSpiderRefresh_RerunsFailedJobOnAsynqRetry(t *testing.T) {
 	}
 }
 
+// TestHandleSpiderRefresh_UsesJobRowAsTruth 验证执行行为取自 job 行（kind/platform），
+// 而不是 payload 里兼容保留的旧字段（needAll/allowShrink）。
+func TestHandleSpiderRefresh_UsesJobRowAsTruth(t *testing.T) {
+	loader := &fakeSpiderLoader{}
+	job := queuedJob(7, model.SpiderJobKindBind, "")
+	c := newFakeConsumer(loader, &fakeJobStore{job: job}, 0)
+	if err := c.HandleSpiderRefresh(context.Background(), mustSpiderTask(t, 16)); err != nil {
+		t.Fatalf("HandleSpiderRefresh() error = %v", err)
+	}
+	if loader.lastJobId != 16 || loader.lastUserId != 7 || loader.lastKind != model.SpiderJobKindBind || loader.lastPlatform != "" {
+		t.Fatalf("LoadData args = (%d,%d,%q,%q), want (16,7,bind,empty)", loader.lastJobId, loader.lastUserId, loader.lastKind, loader.lastPlatform)
+	}
+}
+
 func TestHandleSpiderRefresh_TransientErrorPropagatesForRetry(t *testing.T) {
 	transient := errors.New("dial tcp: i/o timeout")
 	loader := &fakeSpiderLoader{err: transient}
-	c := newFakeConsumer(loader, &fakeJobStore{status: jobStatusQueued}, 0)
-	err := c.HandleSpiderRefresh(context.Background(), mustSpiderTask(t, 15))
+	c := newFakeConsumer(loader, &fakeJobStore{job: queuedJob(1, model.SpiderJobKindCron, "")}, 0)
+	err := c.HandleSpiderRefresh(context.Background(), mustSpiderTask(t, 17))
 	if !errors.Is(err, transient) {
 		t.Fatalf("HandleSpiderRefresh() error = %v, want %v", err, transient)
 	}
@@ -260,19 +304,17 @@ func TestHandleSpiderRefresh_TransientErrorPropagatesForRetry(t *testing.T) {
 
 func TestHandleSpiderRefresh_PermanentErrorReturnsSkipRetry(t *testing.T) {
 	loader := &fakeSpiderLoader{err: fmt.Errorf("%w：新账号返回 0 条", ErrRebindEmptyFetch)}
-	c := newFakeConsumer(loader, &fakeJobStore{status: jobStatusQueued}, 0)
-	err := c.HandleSpiderRefresh(context.Background(), mustSpiderTask(t, 16))
+	c := newFakeConsumer(loader, &fakeJobStore{job: queuedJob(1, model.SpiderJobKindManual, "")}, 0)
+	err := c.HandleSpiderRefresh(context.Background(), mustSpiderTask(t, 18))
 	if !errors.Is(err, asynq.SkipRetry) {
 		t.Fatalf("HandleSpiderRefresh() error = %v, want SkipRetry", err)
 	}
 }
 
-// TestHandleSpiderRefresh_CredentialsNotConfiguredReturnsSkipRetry：
-// 无服务端凭据平台（洛谷/QOJ）属永久错误，返回的多 %w 错误必须同时命中原始错误与 asynq.SkipRetry（B9）。
 func TestHandleSpiderRefresh_CredentialsNotConfiguredReturnsSkipRetry(t *testing.T) {
 	loader := &fakeSpiderLoader{err: fmt.Errorf("洛谷: %w", spider.ErrCredentialsNotConfigured)}
-	c := newFakeConsumer(loader, &fakeJobStore{status: jobStatusQueued}, 0)
-	err := c.HandleSpiderRefresh(context.Background(), mustSpiderTask(t, 26))
+	c := newFakeConsumer(loader, &fakeJobStore{job: queuedJob(1, model.SpiderJobKindManual, "")}, 0)
+	err := c.HandleSpiderRefresh(context.Background(), mustSpiderTask(t, 19))
 	if !errors.Is(err, asynq.SkipRetry) {
 		t.Fatalf("HandleSpiderRefresh() error = %v, want SkipRetry", err)
 	}
@@ -281,12 +323,13 @@ func TestHandleSpiderRefresh_CredentialsNotConfiguredReturnsSkipRetry(t *testing
 	}
 }
 
-// TestHandleSpiderRefresh_SerializesDuplicateDeliveries 验证同一 job 的重复投递不会并发执行（At-Least-Once 幂等前提）。
 func TestHandleSpiderRefresh_SerializesDuplicateDeliveries(t *testing.T) {
 	block := make(chan struct{})
 	loader := &fakeSpiderLoader{block: block}
-	c := newFakeConsumer(loader, &fakeJobStore{status: jobStatusRunning}, 0)
-	task := mustSpiderTask(t, 17)
+	job := queuedJob(1, model.SpiderJobKindCron, "")
+	job.Status = model.SpiderJobStatusRunning
+	c := newFakeConsumer(loader, &fakeJobStore{job: job}, 0)
+	task := mustSpiderTask(t, 20)
 
 	var wg sync.WaitGroup
 	for i := 0; i < 2; i++ {
@@ -296,7 +339,6 @@ func TestHandleSpiderRefresh_SerializesDuplicateDeliveries(t *testing.T) {
 			_ = c.HandleSpiderRefresh(context.Background(), task)
 		}()
 	}
-	// 等两个 goroutine 都进入 handler，再放行 LoadData。
 	time.Sleep(50 * time.Millisecond)
 	close(block)
 	wg.Wait()
@@ -351,17 +393,10 @@ func TestStart_FailsFastWhenRedisUnreachable(t *testing.T) {
 	c.Shutdown()
 }
 
-// newFakeConsumerWithFollowup 构造带 bind_followup 投递器 fake 的消费者。
-func newFakeConsumerWithFollowup(spider SpiderLoader, jobs spiderJobStore, retryCount int, followup PendingFullSyncDispatcher) *Consumer {
-	c := newFakeConsumer(spider, jobs, retryCount)
-	c.followup = followup
-	return c
-}
-
-// TestHandleSpiderRefresh_DispatchesPendingFullSyncOnSuccess：
-// 主任务成功（finishJob 已释放活跃索引键）后必须检查 pending_full_sync 并补投全量任务（docs/06 §4B）。
-func TestHandleSpiderRefresh_DispatchesPendingFullSyncOnSuccess(t *testing.T) {
-	jobs := &fakeJobStore{status: jobStatusQueued, source: "bind"}
+// TestHandleSpiderRefresh_DispatchesBindFollowupOnSuccess：
+// 任务成功（finishJob 已释放活跃唯一键）后必须检查 pending_full_sync 并补投合并 bind 任务。
+func TestHandleSpiderRefresh_DispatchesBindFollowupOnSuccess(t *testing.T) {
+	jobs := &fakeJobStore{job: queuedJob(7, model.SpiderJobKindManual, "")}
 	followup := &fakeFollowupDispatcher{jobId: 88}
 	c := newFakeConsumerWithFollowup(&fakeSpiderLoader{}, jobs, 0, followup)
 
@@ -370,34 +405,31 @@ func TestHandleSpiderRefresh_DispatchesPendingFullSyncOnSuccess(t *testing.T) {
 	}
 	calls, userIds := followup.stats()
 	if calls != 1 {
-		t.Fatalf("DispatchPendingFullSync calls = %d, want 1", calls)
+		t.Fatalf("DispatchBindFollowup calls = %d, want 1", calls)
 	}
-	if len(userIds) != 1 || userIds[0] != 1 {
-		t.Fatalf("DispatchPendingFullSync userIds = %v, want [1]", userIds)
-	}
-	if jobs.sourceCalls != 1 {
-		t.Fatalf("Source calls = %d, want 1", jobs.sourceCalls)
+	if len(userIds) != 1 || userIds[0] != 7 {
+		t.Fatalf("DispatchBindFollowup userIds = %v, want [7]", userIds)
 	}
 }
 
-// TestHandleSpiderRefresh_SkipsFollowupForFollowupJob：
-// bind_followup 任务自身成功时不再递归补投（避免 pending_full_sync 未复位时的紧密重投循环）。
-func TestHandleSpiderRefresh_SkipsFollowupForFollowupJob(t *testing.T) {
-	jobs := &fakeJobStore{status: jobStatusQueued, source: task.SourceBindFollowup}
-	followup := &fakeFollowupDispatcher{jobId: 89}
+// TestHandleSpiderRefresh_FollowupAfterBindJobSuccess：
+// bind 任务自身成功后仍会再检查 pending（防换绑期间又变更），由 60s 间隔+活跃任务检查防自激。
+func TestHandleSpiderRefresh_FollowupAfterBindJobSuccess(t *testing.T) {
+	jobs := &fakeJobStore{job: queuedJob(7, model.SpiderJobKindBind, "")}
+	followup := &fakeFollowupDispatcher{}
 	c := newFakeConsumerWithFollowup(&fakeSpiderLoader{}, jobs, 0, followup)
 
 	if err := c.HandleSpiderRefresh(context.Background(), mustSpiderTask(t, 22)); err != nil {
 		t.Fatalf("HandleSpiderRefresh() error = %v", err)
 	}
-	if calls, _ := followup.stats(); calls != 0 {
-		t.Fatalf("DispatchPendingFullSync calls = %d, want 0（补跑任务自身不得递归补投）", calls)
+	if calls, _ := followup.stats(); calls != 1 {
+		t.Fatalf("DispatchBindFollowup calls = %d, want 1", calls)
 	}
 }
 
 // TestHandleSpiderRefresh_FollowupErrorDoesNotFailJob：补投失败只记日志，主任务仍算成功。
 func TestHandleSpiderRefresh_FollowupErrorDoesNotFailJob(t *testing.T) {
-	jobs := &fakeJobStore{status: jobStatusQueued, source: "manual"}
+	jobs := &fakeJobStore{job: queuedJob(7, model.SpiderJobKindManual, "")}
 	followup := &fakeFollowupDispatcher{err: errors.New("redis down")}
 	c := newFakeConsumerWithFollowup(&fakeSpiderLoader{}, jobs, 0, followup)
 
@@ -405,13 +437,13 @@ func TestHandleSpiderRefresh_FollowupErrorDoesNotFailJob(t *testing.T) {
 		t.Fatalf("HandleSpiderRefresh() error = %v, want nil（补投失败不得影响主任务）", err)
 	}
 	if calls, _ := followup.stats(); calls != 1 {
-		t.Fatalf("DispatchPendingFullSync calls = %d, want 1", calls)
+		t.Fatalf("DispatchBindFollowup calls = %d, want 1", calls)
 	}
 }
 
 // TestHandleSpiderRefresh_NoFollowupOnJobFailure：主任务失败时由 asynq 重试，不做补投。
 func TestHandleSpiderRefresh_NoFollowupOnJobFailure(t *testing.T) {
-	jobs := &fakeJobStore{status: jobStatusQueued}
+	jobs := &fakeJobStore{job: queuedJob(7, model.SpiderJobKindManual, "")}
 	followup := &fakeFollowupDispatcher{}
 	c := newFakeConsumerWithFollowup(&fakeSpiderLoader{err: errors.New("dial tcp: i/o timeout")}, jobs, 0, followup)
 
@@ -419,24 +451,7 @@ func TestHandleSpiderRefresh_NoFollowupOnJobFailure(t *testing.T) {
 		t.Fatal("HandleSpiderRefresh() error = nil, want transient error")
 	}
 	if calls, _ := followup.stats(); calls != 0 {
-		t.Fatalf("DispatchPendingFullSync calls = %d, want 0（失败任务不补投）", calls)
-	}
-	if jobs.sourceCalls != 0 {
-		t.Fatalf("Source calls = %d, want 0（失败路径不查询 source）", jobs.sourceCalls)
-	}
-}
-
-// TestHandleSpiderRefresh_SourceLookupErrorSkipsFollowup：读 source 失败时安全跳过补投，主任务仍成功。
-func TestHandleSpiderRefresh_SourceLookupErrorSkipsFollowup(t *testing.T) {
-	jobs := &fakeJobStore{status: jobStatusQueued, sourceErr: errors.New("db down")}
-	followup := &fakeFollowupDispatcher{}
-	c := newFakeConsumerWithFollowup(&fakeSpiderLoader{}, jobs, 0, followup)
-
-	if err := c.HandleSpiderRefresh(context.Background(), mustSpiderTask(t, 25)); err != nil {
-		t.Fatalf("HandleSpiderRefresh() error = %v, want nil", err)
-	}
-	if calls, _ := followup.stats(); calls != 0 {
-		t.Fatalf("DispatchPendingFullSync calls = %d, want 0", calls)
+		t.Fatalf("DispatchBindFollowup calls = %d, want 0（失败任务不补投）", calls)
 	}
 }
 

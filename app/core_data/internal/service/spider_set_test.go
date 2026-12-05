@@ -65,9 +65,8 @@ func TestBindingUsernameChanged(t *testing.T) {
 	}
 }
 
-// TestPlatformBindingUpsertSQLIsAtomic 锁死"单事务原子 Upsert"的实现口径，
-// 防止以后又退回"事务外先 Delete 再 Save"或丢掉换绑版本号/待同步标记。
-// B1 起 pending_full_sync 由参数显式传入：换号落 EXCLUDED 值、同名保存取旧值与新值的 AND。
+// TestPlatformBindingUpsertSQLIsAtomic 锁死"单事务原子 Upsert"的实现口径：
+// platforms 只存绑定（v1 不再有同步进度/断点列），换号 binding_version+1 并刷新 bound_at。
 func TestPlatformBindingUpsertSQLIsAtomic(t *testing.T) {
 	sql := strings.ToUpper(platformBindingUpsertSQL)
 	if strings.Contains(sql, "DELETE") {
@@ -75,30 +74,63 @@ func TestPlatformBindingUpsertSQLIsAtomic(t *testing.T) {
 	}
 	for _, want := range []string{
 		"INSERT INTO PLATFORMS",
-		"VALUES (?, ?, ?, 1, ?, '', NOW(), NOW())",
+		"(USER_ID, PLATFORM, USERNAME, BINDING_VERSION, BOUND_AT, CREATED_AT, UPDATED_AT)",
+		"VALUES (?, ?, ?, 1, NOW(), NOW(), NOW())",
 		"ON CONFLICT (USER_ID, PLATFORM) DO UPDATE",
 		"LOWER(PLATFORMS.USERNAME) = LOWER(EXCLUDED.USERNAME)",
-		"PLATFORMS.PENDING_FULL_SYNC AND EXCLUDED.PENDING_FULL_SYNC",
-		"ELSE EXCLUDED.PENDING_FULL_SYNC END",
 		"BINDING_VERSION + 1",
+		"PLATFORMS.BOUND_AT",
 	} {
 		if !strings.Contains(sql, want) {
 			t.Fatalf("platformBindingUpsertSQL 缺少 %q", want)
 		}
 	}
+	for _, banned := range []string{"PENDING_FULL_SYNC", "CLIENT_SYNC_HEAD_SUBMIT_ID", "CLIENT_SYNC_COMPLETED_AT"} {
+		if strings.Contains(sql, banned) {
+			t.Fatalf("platforms 不应再写同步进度/断点列 %q: %s", banned, sql)
+		}
+	}
 }
 
+// TestPlatformSyncStatusResetSQL 锁死绑定事务里的同步状态机重置口径：
+// 新绑/换号 → idle + pending_full_sync 本次值 + 清断点/进度；同名保存 → 保留进度、pending 取 AND。
 func TestPlatformSyncStatusResetSQL(t *testing.T) {
 	sql := strings.ToUpper(platformSyncStatusResetSQL)
 	for _, want := range []string{
 		"INSERT INTO SPIDER_SYNC_STATUSES",
 		"ON CONFLICT (USER_ID, PLATFORM) DO UPDATE",
-		"STATUS = 'NEVER'",
-		"LAST_SUCCESS_AT = NULL",
-		"CONSECUTIVE_FAILURE = 0",
+		"VALUES (?, ?, ?, 'IDLE', ?, '', 0, 0, NOW())",
+		"MODE = EXCLUDED.MODE",
+		"STATUS = CASE WHEN ? THEN 'IDLE'",
+		"HEAD_SUBMIT_ID = CASE WHEN ? THEN ''",
+		"PENDING_FULL_SYNC = CASE WHEN ? THEN EXCLUDED.PENDING_FULL_SYNC",
+		"SPIDER_SYNC_STATUSES.PENDING_FULL_SYNC AND EXCLUDED.PENDING_FULL_SYNC",
+		"CONSECUTIVE_FAILURE = CASE WHEN ? THEN 0",
 	} {
 		if !strings.Contains(sql, want) {
-			t.Fatalf("platformSyncStatusResetSQL 缺少 %q", want)
+			t.Fatalf("platformSyncStatusResetSQL 缺少 %q\nSQL: %s", want, sql)
+		}
+	}
+	for _, banned := range []string{"USERNAME", "LAST_SKIPPED_COUNT", "CREATED_AT"} {
+		if strings.Contains(sql, banned) {
+			t.Fatalf("同步状态机不应再写旧列 %q: %s", banned, sql)
+		}
+	}
+}
+
+// TestSyncModeForPlatform 锁死同步模式：洛谷/QOJ=plugin，其余 server。
+func TestSyncModeForPlatform(t *testing.T) {
+	registerServiceTestProviders()
+	cases := map[string]string{
+		spiderpkg.CodeForces: "server",
+		spiderpkg.AtCoder:    "server",
+		spiderpkg.LeetCode:   "server",
+		spiderpkg.LuoGu:      "plugin",
+		spiderpkg.QOJ:        "plugin",
+	}
+	for platform, want := range cases {
+		if got := syncModeForPlatform(platform); got != want {
+			t.Fatalf("syncModeForPlatform(%q) = %q, want %q", platform, got, want)
 		}
 	}
 }
@@ -453,10 +485,14 @@ func TestUpsertPlatformBindingFirstBindDoesNotPurge(t *testing.T) {
 	if !strings.Contains(executed[0].SQL, "INSERT INTO platforms") {
 		t.Fatalf("首条执行应为绑定 Upsert: %s", executed[0].SQL)
 	}
-	mustBindingArgs(t, executed[0], []any{int64(7), spiderpkg.LuoGu, "12345", false})
+	mustBindingArgs(t, executed[0], []any{int64(7), spiderpkg.LuoGu, "12345"})
 	if !strings.Contains(executed[1].SQL, "INSERT INTO spider_sync_statuses") {
 		t.Fatalf("executed[1] 应为同步状态重置: %s", executed[1].SQL)
 	}
+	// 参数：user, platform, mode, pending(=false), changed×9(=true)。
+	wantStatusArgs := []any{int64(7), spiderpkg.LuoGu, "plugin", false,
+		true, true, true, true, true, true, true, true, true}
+	mustBindingArgs(t, executed[1], wantStatusArgs)
 	for _, stmt := range executed {
 		if strings.Contains(strings.ToUpper(stmt.SQL), "DELETE") {
 			t.Fatalf("首次绑定不得删除任何数据: %s", stmt.SQL)
@@ -488,20 +524,26 @@ func TestUpsertPlatformBindingSameUsernameDoesNotPurge(t *testing.T) {
 	if beginTx != 1 || commit != 1 || rollback != 0 {
 		t.Fatalf("事务边界 = begin:%d commit:%d rollback:%d, want 1/1/0", beginTx, commit, rollback)
 	}
-	if len(executed) != 1 {
-		t.Fatalf("同名保存只应执行 1 条 Upsert，实际 %d 条: %+v", len(executed), executed)
+	// 同名保存：绑定 Upsert + 同步状态重置（changed=false，保留进度/断点）。
+	if len(executed) != 2 {
+		t.Fatalf("同名保存应执行 Upsert + 同步状态重置 2 条语句，实际 %d 条: %+v", len(executed), executed)
 	}
-	if strings.Contains(strings.ToUpper(executed[0].SQL), "DELETE") {
-		t.Fatalf("同名保存不得删除任何数据: %s", executed[0].SQL)
+	for _, stmt := range executed {
+		if strings.Contains(strings.ToUpper(stmt.SQL), "DELETE") {
+			t.Fatalf("同名保存不得删除任何数据: %s", stmt.SQL)
+		}
 	}
-	if !strings.Contains(executed[0].SQL, "platforms.pending_full_sync AND EXCLUDED.pending_full_sync") {
-		t.Fatalf("同名保存必须用 AND 语义清洗历史脏标: %s", executed[0].SQL)
+	if !strings.Contains(executed[1].SQL, "spider_sync_statuses.pending_full_sync AND EXCLUDED.pending_full_sync") {
+		t.Fatalf("同名保存必须用 AND 语义清洗历史脏标: %s", executed[1].SQL)
 	}
+	wantStatusArgs := []any{int64(7), spiderpkg.CodeForces, "server", true,
+		false, false, false, false, false, false, false, false, false}
+	mustBindingArgs(t, executed[1], wantStatusArgs)
 }
 
 // TestUpsertPlatformBindingRebindPurgesFiveTables 对应 docs/11 §二 P1#5 场景③：
 // 换绑新号（hadExisting=true && changed=true）在同一事务内清理 5 张业务表、重置同步状态，
-// 并由 Upsert SQL 的 CASE 清空 client_sync_head_submit_id。
+// 并由同步状态机 SQL 的 CASE 清空 head_submit_id。
 func TestUpsertPlatformBindingRebindPurgesFiveTables(t *testing.T) {
 	registerServiceTestProviders()
 	pool := newFakeBindingConnPool(t, "oldluogu")
@@ -527,13 +569,16 @@ func TestUpsertPlatformBindingRebindPurgesFiveTables(t *testing.T) {
 	if !strings.Contains(executed[0].SQL, "INSERT INTO platforms") {
 		t.Fatalf("executed[0] 应为绑定 Upsert: %s", executed[0].SQL)
 	}
-	mustBindingArgs(t, executed[0], []any{int64(7), spiderpkg.LuoGu, "54321", false})
-	if !strings.Contains(executed[0].SQL, "client_sync_head_submit_id = CASE WHEN") {
-		t.Fatalf("换号 Upsert 必须清空 client_sync_head_submit_id: %s", executed[0].SQL)
-	}
+	mustBindingArgs(t, executed[0], []any{int64(7), spiderpkg.LuoGu, "54321"})
 	if !strings.Contains(executed[1].SQL, "INSERT INTO spider_sync_statuses") {
 		t.Fatalf("executed[1] 应为同步状态重置: %s", executed[1].SQL)
 	}
+	if !strings.Contains(executed[1].SQL, "head_submit_id = CASE WHEN") {
+		t.Fatalf("换号必须清空 head_submit_id: %s", executed[1].SQL)
+	}
+	wantStatusArgs := []any{int64(7), spiderpkg.LuoGu, "plugin", false,
+		true, true, true, true, true, true, true, true, true}
+	mustBindingArgs(t, executed[1], wantStatusArgs)
 	wantTables := []string{"submit_logs", "user_solved_problems", "user_platform_stats", "user_platform_daily_stats", "contest_participations"}
 	for i, table := range wantTables {
 		stmt := executed[2+i]
@@ -571,6 +616,9 @@ func TestUpsertPlatformBindingRebindKeepsDataForServerSyncPlatform(t *testing.T)
 	if len(executed) != 2 {
 		t.Fatalf("服务端平台换号应只执行 Upsert + 同步状态重置，实际 %d 条: %+v", len(executed), executed)
 	}
+	wantStatusArgs := []any{int64(7), spiderpkg.CodeForces, "server", true,
+		true, true, true, true, true, true, true, true, true}
+	mustBindingArgs(t, executed[1], wantStatusArgs)
 	for _, stmt := range executed {
 		if strings.Contains(strings.ToUpper(stmt.SQL), "DELETE") {
 			t.Fatalf("服务端平台换号不得在绑定事务内删旧数据: %s", stmt.SQL)

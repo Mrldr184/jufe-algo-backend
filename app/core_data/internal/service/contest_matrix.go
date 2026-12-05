@@ -163,7 +163,7 @@ func (c ContestLogService) loadContestSubmissions(ctx context.Context, platform 
 	}
 	var submissions []model.SubmitLog
 	query := c.db.WithContext(ctx).
-		Where("platform = ? AND contest = ? AND user_id IN ?", canonicalPlatform, contestID, userIDs).
+		Where("platform = ? AND contest_id = ? AND user_id IN ?", canonicalPlatform, contestID, userIDs).
 		Order("time ASC")
 	if err := query.Find(&submissions).Error; err != nil {
 		log.Errorf("load contest submissions failed: %v", err)
@@ -190,10 +190,10 @@ func (c ContestLogService) loadContestSubmissions(ctx context.Context, platform 
 }
 
 // legacyContestWindowWhere 返回"缺 contest_id 的历史提交"时间窗回退条件。
-// submit_logs.contest 为 NOT NULL DEFAULT ”，因此用 contest = ” 精确限定回退集合；
+// submit_logs.contest_id 为 NOT NULL DEFAULT ”，因此用 contest_id = ” 精确限定回退集合；
 // 该条件可命中 idx_submit_logs_user_time (user_id, time DESC)，不会退化为全表扫描。
 func legacyContestWindowWhere(platform string, userIDs []int64, start time.Time, end time.Time) (string, []interface{}) {
-	return "platform = ? AND user_id IN ? AND contest = '' AND time >= ? AND time < ?",
+	return "platform = ? AND user_id IN ? AND contest_id = '' AND time >= ? AND time < ?",
 		[]interface{}{platform, userIDs, start, end}
 }
 
@@ -533,7 +533,7 @@ func synthesizeNowCoderProblems(contestID string, totalCount int, submissions []
 	seen := map[string]struct{}{}
 	problems := make([]contestProblemMeta, 0, totalCount)
 	for _, sub := range submissions {
-		key := strings.TrimSpace(sub.Problem)
+		key := strings.TrimSpace(sub.ProblemName)
 		if key == "" {
 			continue
 		}
@@ -630,7 +630,7 @@ func normalizeContestProblems(platform string, contestID string, metaProblems []
 		problems = append(problems, problem)
 	}
 	for _, sub := range submissions {
-		key := strings.TrimSpace(sub.Problem)
+		key := strings.TrimSpace(sub.ProblemName)
 		if key == "" {
 			key = strings.TrimSpace(sub.SubmitID)
 		}
@@ -842,7 +842,7 @@ func calculateContestProblemMatrix(start time.Time, end time.Time, hasReliableWi
 	}
 
 	for _, sub := range submissions {
-		key := strings.TrimSpace(sub.Problem)
+		key := strings.TrimSpace(sub.ProblemName)
 		if key == "" {
 			key = strings.TrimSpace(sub.SubmitID)
 		}

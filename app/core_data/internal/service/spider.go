@@ -42,6 +42,8 @@ const (
 	codeforcesPlatformName        = "CodeForces"
 	codeforcesManualRefreshWindow = 30 * time.Minute
 	defaultManualRefreshWindow    = 60 * time.Second
+	// bindCooldown 绑定/换绑冷却：按「用户+平台」分桶，同平台 30s 冷却、不同平台互不影响（10 §1）。
+	bindCooldown = 30 * time.Second
 )
 
 type SpiderService struct {
@@ -114,10 +116,6 @@ type HealthReply struct {
 	ActiveWorkers int64  `json:"activeWorkers"`
 }
 
-func (s *SpiderService) getLimiter(userId int64, interval time.Duration) *rate.Limiter {
-	return s.getLimiterByKey(fmt.Sprintf("user:%d", userId), interval)
-}
-
 func (s *SpiderService) getLimiterByKey(key string, interval time.Duration) *rate.Limiter {
 	if l, ok := s.limiterMap.Load(key); ok {
 		return l.(*rate.Limiter)
@@ -126,6 +124,11 @@ func (s *SpiderService) getLimiterByKey(key string, interval time.Duration) *rat
 	l := rate.NewLimiter(rate.Every(interval), 1)
 	actual, _ := s.limiterMap.LoadOrStore(key, l)
 	return actual.(*rate.Limiter)
+}
+
+// bindLimiterKey 绑定/换绑限流 key：按「用户+平台」分桶（10 §1）。
+func bindLimiterKey(userId int64, platform string) string {
+	return fmt.Sprintf("bind:%d:%s", userId, platform)
 }
 
 func isCodeforcesPlatform(platform string) bool {
@@ -205,7 +208,8 @@ func (s *SpiderService) Update(ctx context.Context, req *spider.UpdateReq) (*spi
 		return nil, RateLimitError
 	}
 	requesterId := sess.UserID
-	jobId, err := s.spider.Do(req.UserId, true, "manual", requesterId, platform, false) // 全量或单平台更新
+	// 手动刷新保持旧语义：单平台 kind=manual/platform=X，全部同步 kind=manual/platform=''（全量）。
+	jobId, err := s.spider.Do(req.UserId, model.SpiderJobKindManual, platform, "manual", requesterId)
 	if err != nil {
 		if stderrors.Is(err, task.ErrActiveRefreshJob) {
 			return &spider.UpdateRes{
@@ -273,26 +277,63 @@ func internalError(reason, operation string, cause error) error {
 	return errors.InternalServer(reason, "服务器内部错误，请稍后重试")
 }
 
+// externalSyncStatusText 把内部同步状态映射为对外文本：idle → never，其余同名（兼容前端 ChangeProfile）。
+func externalSyncStatusText(internal string) string {
+	if internal == "" || internal == model.SpiderSyncStatusIdle {
+		return "never"
+	}
+	return internal
+}
+
+// externalJobStatus 把内部任务状态映射为对外状态：
+// expired 对外映射为 failed（error 里保留过期原因），避免前端轮询状态机出现未知值。
+func externalJobStatus(internal string) string {
+	if internal == model.SpiderJobStatusExpired {
+		return model.SpiderJobStatusFailed
+	}
+	return internal
+}
+
+// jobToPb 把任务行映射为前端 JobInfo；proto 字段保持不变，新列按近似语义映射：
+//   - requesterId ← requested_by；needAll ← kind!='cron'；currentPlatform ← platform；
+//   - totalPlatforms ← 单平台任务=1，全平台=0；finishedPlatforms ← 单平台成功=1，其余=0；
+//   - error ← error_message（无权限时为空）；updatedAt ← finishedAt/startedAt/createdAt。
 func jobToPb(job model.SpiderRefreshJob, canViewError bool) *spider.JobInfo {
-	errText := job.Error
+	errText := job.ErrorMessage
 	if !canViewError {
 		errText = ""
 	}
+	updatedAt := job.CreatedAt
+	if job.StartedAt != nil {
+		updatedAt = *job.StartedAt
+	}
+	if job.FinishedAt != nil {
+		updatedAt = *job.FinishedAt
+	}
+	needAll := job.Kind != model.SpiderJobKindCron
+	totalPlatforms := int32(0)
+	finishedPlatforms := int32(0)
+	if job.Platform != "" {
+		totalPlatforms = 1
+		if job.Status == model.SpiderJobStatusSuccess {
+			finishedPlatforms = 1
+		}
+	}
 	return &spider.JobInfo{
-		JobId:             int64(job.ID),
+		JobId:             job.ID,
 		UserId:            job.UserID,
-		RequesterId:       job.RequesterID,
+		RequesterId:       job.RequestedBy,
 		Source:            job.Source,
-		Status:            job.Status,
-		NeedAll:           job.NeedAll,
-		CurrentPlatform:   job.CurrentPlatform,
-		TotalPlatforms:    job.TotalPlatforms,
-		FinishedPlatforms: job.FinishedPlatforms,
+		Status:            externalJobStatus(job.Status),
+		NeedAll:           needAll,
+		CurrentPlatform:   job.Platform,
+		TotalPlatforms:    totalPlatforms,
+		FinishedPlatforms: finishedPlatforms,
 		Error:             errText,
 		CreatedAt:         job.CreatedAt.Unix(),
 		StartedAt:         toUnix(job.StartedAt),
 		FinishedAt:        toUnix(job.FinishedAt),
-		UpdatedAt:         job.UpdatedAt.Unix(),
+		UpdatedAt:         updatedAt.Unix(),
 	}
 }
 
@@ -316,6 +357,21 @@ func (s *SpiderService) Job(ctx context.Context, req *spider.JobReq) (*spider.Jo
 		Message: "获取抓取任务成功",
 		Data:    jobToPb(job, true),
 	}, nil
+}
+
+// normalizeJobsStatusFilter 把对外状态过滤映射为内部 SQL 条件：
+// 对外只有 queued/running/success/failed；failed 过滤同时命中内部 expired（对外映射为 failed）。
+func normalizeJobsStatusFilter(status string) (string, []any) {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "":
+		return "", nil
+	case "failed", "expired":
+		return "status IN ('failed','expired')", nil
+	case "queued", "running", "success":
+		return "status = ?", []any{strings.ToLower(strings.TrimSpace(status))}
+	default:
+		return "status = ?", []any{strings.ToLower(strings.TrimSpace(status))}
+	}
 }
 
 func (s *SpiderService) Jobs(ctx context.Context, req *spider.JobsReq) (*spider.JobsRes, error) {
@@ -345,10 +401,10 @@ func (s *SpiderService) Jobs(ctx context.Context, req *spider.JobsReq) (*spider.
 			query = query.Where("user_id = ?", req.UserId)
 		}
 	} else {
-		query = query.Where("user_id = ? OR requester_id = ?", sess.UserID, sess.UserID)
+		query = query.Where("user_id = ? OR requested_by = ?", sess.UserID, sess.UserID)
 	}
-	if req.Status != "" {
-		query = query.Where("status = ?", req.Status)
+	if condition, args := normalizeJobsStatusFilter(req.Status); condition != "" {
+		query = query.Where(condition, args...)
 	}
 
 	var total int64
@@ -356,7 +412,7 @@ func (s *SpiderService) Jobs(ctx context.Context, req *spider.JobsReq) (*spider.
 		return nil, InternalError
 	}
 	var jobs []model.SpiderRefreshJob
-	if err := query.Order("updated_at DESC").Offset(int((page - 1) * pageSize)).Limit(int(pageSize)).Find(&jobs).Error; err != nil {
+	if err := query.Order("created_at DESC, id DESC").Offset(int((page - 1) * pageSize)).Limit(int(pageSize)).Find(&jobs).Error; err != nil {
 		return nil, InternalError
 	}
 	list := make([]*spider.JobInfo, 0, len(jobs))
@@ -377,7 +433,7 @@ func (s *SpiderService) Jobs(ctx context.Context, req *spider.JobsReq) (*spider.
 //   - GetQueueInfo("spider") 提供 pending/active/scheduled/retry/archived 快照；
 //   - Servers() 统计正在消费 spider 队列的活跃 worker 数（判断消费者是否存活）。
 //
-// failedToday 仍是 DB 口径（spider_refresh_jobs 近 24h failed 数），供前端看业务失败趋势。
+// failedToday 仍是 DB 口径（spider_refresh_jobs 近 24h failed 数，含已过期任务），供前端看业务失败趋势。
 func (s *SpiderService) Health(ctx context.Context) (*HealthReply, error) {
 	if _, err := requireSession(ctx); err != nil {
 		return nil, err
@@ -408,7 +464,8 @@ func (s *SpiderService) Health(ctx context.Context) (*HealthReply, error) {
 	var failedToday int64
 	since := time.Now().Add(-24 * time.Hour)
 	if err := s.db.Model(&model.SpiderRefreshJob{}).
-		Where("status = ? AND updated_at >= ?", "failed", since).
+		Where("status IN ? AND COALESCE(finished_at, started_at, created_at) >= ?",
+			[]string{model.SpiderJobStatusFailed, model.SpiderJobStatusExpired}, since).
 		Count(&failedToday).Error; err != nil {
 		return nil, InternalError
 	}
@@ -495,16 +552,14 @@ func (s *SpiderService) Retry(ctx context.Context, jobId int64) (*RetryJobReply,
 	if err := s.db.Where("id = ?", jobId).First(&job).Error; err != nil {
 		return nil, errors.NotFound("任务不存在", "未找到抓取任务")
 	}
-	if job.Status != "failed" {
+	// 对外只有 failed；内部 expired 也允许重试（都是“没跑成功、可重新发起”）。
+	if job.Status != model.SpiderJobStatusFailed && job.Status != model.SpiderJobStatusExpired {
 		return nil, errors.BadRequest("状态错误", "只能重试失败任务")
 	}
 	if !sess.CanOperateUser(job.UserID) {
 		return nil, errors.Forbidden("权限错误", "无权重试该任务")
 	}
-	platform := job.CurrentPlatform
-	if job.TotalPlatforms != 1 {
-		platform = ""
-	}
+	platform := job.Platform
 	// 单平台失败任务若属于无服务端凭据平台（洛谷/QOJ），重试只会再失败一次，直接友好返回（B9）。
 	if isClientSyncOnlyPlatform(platform) {
 		return &RetryJobReply{
@@ -513,7 +568,11 @@ func (s *SpiderService) Retry(ctx context.Context, jobId int64) (*RetryJobReply,
 			JobId:   0,
 		}, nil
 	}
-	newJobId, err := s.spider.Do(job.UserID, job.NeedAll, "retry", sess.UserID, platform, false)
+	kind := job.Kind
+	if kind == "" || kind == model.SpiderJobKindPlugin {
+		kind = model.SpiderJobKindManual
+	}
+	newJobId, err := s.spider.Do(job.UserID, kind, platform, "retry", sess.UserID)
 	if err != nil {
 		if stderrors.Is(err, task.ErrActiveRefreshJob) {
 			return &RetryJobReply{
@@ -560,7 +619,7 @@ func (s *SpiderService) RebuildAll(ctx context.Context) (*RebuildAllReply, error
 		JobIds:     make([]int64, 0, len(userIds)),
 	}
 	for _, userId := range userIds {
-		jobId, err := s.spider.Do(userId, true, "admin_rebuild", sess.UserID, "", false)
+		jobId, err := s.spider.Do(userId, model.SpiderJobKindRebuild, "", "admin_rebuild", sess.UserID)
 		if err != nil {
 			if stderrors.Is(err, task.ErrActiveRefreshJob) {
 				reply.Skipped++
@@ -612,6 +671,7 @@ func (s *SpiderService) Status(ctx context.Context, req *spider.StatusReq) (*spi
 	result := make([]*spider.SyncStatusInfo, 0, len(platforms))
 	for _, plat := range platforms {
 		item, ok := statusByPlatform[plat.Platform]
+		// 内部 idle（以及缺行）对外统一为 never，兼容前端 ChangeProfile 旧轮询口径。
 		statusText := "never"
 		lastStartedAt := int64(0)
 		lastFinishedAt := int64(0)
@@ -621,7 +681,7 @@ func (s *SpiderService) Status(ctx context.Context, req *spider.StatusReq) (*spi
 		lastError := ""
 		isStale := true
 		if ok {
-			statusText = item.Status
+			statusText = externalSyncStatusText(item.Status)
 			lastStartedAt = toUnix(item.LastStartedAt)
 			lastFinishedAt = toUnix(item.LastFinishedAt)
 			lastSuccessAt = toUnix(item.LastSuccessAt)
@@ -689,8 +749,8 @@ func (s *SpiderService) SetSpider(ctx context.Context, req *spider.SetSpiderReq)
 	}
 	req.Platform = platform
 	req.Username = username
-	// Rate limit
-	limiter := s.getLimiter(req.UserId, 30*time.Second)
+	// 限流：绑定/换绑按「用户+平台」分桶（10 §1），同平台仍 30s 冷却，不同平台互不影响。
+	limiter := s.getLimiterByKey(bindLimiterKey(req.UserId, platform), bindCooldown)
 	if !limiter.Allow() {
 		return nil, RateLimitError
 	}
@@ -735,19 +795,16 @@ func (s *SpiderService) SetSpider(ctx context.Context, req *spider.SetSpiderReq)
 			Message: setSpiderClientSyncMessage(platform, username, changed, hadExisting),
 		}, nil
 	}
-	// 换号（changed）时才允许抓取结果少于旧数据，避免新账号小号被 rejectIncompleteFullFetch 拦住
-	if _, err := s.spider.Do(req.UserId, true, "bind", sess.UserID, platform, changed); err != nil {
+	// 绑定只落库（platforms + spider_sync_statuses），抓取另起独立任务：
+	// 每个用户最多 1 个合并 bind 任务（kind=bind, platform=''），绝不按平台扇出；
+	// 已有活跃 bind/其它任务时 EnsureBindJob 返回 (0,nil)，待补全量由任务收尾或 cron 兜底。
+	jobId, err := s.spider.EnsureBindJob(req.UserId, "bind", sess.UserID)
+	if err != nil {
 		recordCoreOperation(ctx, s.db, "spider.set_binding", "user", req.UserId, map[string]any{
 			"platform":    req.Platform,
 			"enqueueFail": err.Error(),
 		})
-		if stderrors.Is(err, task.ErrActiveRefreshJob) {
-			return &spider.SetSpiderRep{
-				Code:    0,
-				Message: "绑定已保存，当前有进行中的抓取任务，请稍后点手动更新以抓取新账号数据",
-			}, nil
-		}
-		log.Errorf("SetSpider: enqueue spider task failed: %v", err)
+		log.Errorf("SetSpider: ensure bind refresh job failed: %v", err)
 		return &spider.SetSpiderRep{
 			Code:    0,
 			Message: "绑定已保存，但抓取任务排队失败，请稍后点手动更新",
@@ -756,45 +813,57 @@ func (s *SpiderService) SetSpider(ctx context.Context, req *spider.SetSpiderReq)
 	recordCoreOperation(ctx, s.db, "spider.set_binding", "user", req.UserId, map[string]any{
 		"platform":        req.Platform,
 		"usernameChanged": changed,
+		"jobId":           jobId,
 	})
+	if jobId == 0 {
+		return &spider.SetSpiderRep{
+			Code:    0,
+			Message: "绑定已保存；已有抓取任务正在进行，待补全量数据将在任务结束后自动补跑",
+		}, nil
+	}
 	return &spider.SetSpiderRep{
 		Code:    0,
 		Message: "设置成功，请稍等片刻，您的全量OJ数据正在更新",
 	}, nil
 }
 
-// platformBindingUpsertSQL 单事务原子 Upsert 绑定。
+// platformBindingUpsertSQL 单事务原子 Upsert 绑定（v1：platforms 只存绑定本身）。
 //
 // ON CONFLICT (user_id, platform) 保证同一用户同一平台永远只有一行，并发重复绑定不会出现
-// "先删后插"造成的绑定丢失。pending_full_sync 由调用方传入（spider.IsServerSyncEnabled 统一判定）：
-// 首次绑定/换号直接落 EXCLUDED 值（无服务端凭据平台落 FALSE，不再挂永不清的脏标）；
-// 同名重复保存（大小写不敏感，与唯一索引 uq_platforms_platform_username 的 LOWER(username) 口径一致）
-// 取旧值与新值的 AND，可把历史脏标 TRUE 自动洗回 FALSE，正常服务端平台保持原值。
+// "先删后插"造成的绑定丢失。同名重复保存（大小写不敏感，与唯一索引
+// uq_platforms_platform_username 的 LOWER(username) 口径一致）保持 binding_version 与 bound_at；
+// 换号则 binding_version + 1（旧插件会话/在途抓取据此失效）并刷新 bound_at。
+// 同步进度/断点/待补全量全部在 spider_sync_statuses，不在本表。
 const platformBindingUpsertSQL = `
-INSERT INTO platforms (user_id, platform, username, binding_version, pending_full_sync, client_sync_head_submit_id, created_at, updated_at)
-VALUES (?, ?, ?, 1, ?, '', NOW(), NOW())
+INSERT INTO platforms (user_id, platform, username, binding_version, bound_at, created_at, updated_at)
+VALUES (?, ?, ?, 1, NOW(), NOW(), NOW())
 ON CONFLICT (user_id, platform) DO UPDATE SET
   username = EXCLUDED.username,
   binding_version = CASE WHEN LOWER(platforms.username) = LOWER(EXCLUDED.username) THEN platforms.binding_version ELSE platforms.binding_version + 1 END,
-  pending_full_sync = CASE WHEN LOWER(platforms.username) = LOWER(EXCLUDED.username) THEN (platforms.pending_full_sync AND EXCLUDED.pending_full_sync) ELSE EXCLUDED.pending_full_sync END,
-  client_sync_head_submit_id = CASE WHEN LOWER(platforms.username) = LOWER(EXCLUDED.username) THEN platforms.client_sync_head_submit_id ELSE '' END,
+  bound_at = CASE WHEN LOWER(platforms.username) = LOWER(EXCLUDED.username) THEN platforms.bound_at ELSE NOW() END,
   updated_at = NOW()`
 
-// platformSyncStatusResetSQL 换号后同事务把该 (user_id, platform) 的抓取状态重置为 never，
-// 避免新账号继承旧账号的 last_success_at / consecutive_failure。
+// platformSyncStatusResetSQL 绑定/换绑后把 (user_id, platform) 的同步状态机写为 idle：
+//   - 新绑/换号：pending_full_sync=本次值（server=true 待全量补跑；plugin=false），
+//     清空 head_submit_id 与全部进度（status/last_*/consecutive_failure）；
+//   - 同名重复保存：保持原状态与断点，pending_full_sync 取旧值与新值的 AND（可把历史脏标洗回 false）。
+//
+// 参数顺序：user, platform, mode, pending, changed×9。
 const platformSyncStatusResetSQL = `
-INSERT INTO spider_sync_statuses (user_id, platform, username, status, last_error, last_fetched_count, last_skipped_count, consecutive_failure, created_at, updated_at)
-VALUES (?, ?, ?, 'never', '', 0, 0, 0, NOW(), NOW())
+INSERT INTO spider_sync_statuses
+  (user_id, platform, mode, status, pending_full_sync, head_submit_id, last_fetched_count, consecutive_failure, updated_at)
+VALUES (?, ?, ?, 'idle', ?, '', 0, 0, NOW())
 ON CONFLICT (user_id, platform) DO UPDATE SET
-  username = EXCLUDED.username,
-  status = 'never',
-  last_started_at = NULL,
-  last_finished_at = NULL,
-  last_success_at = NULL,
-  last_error = '',
-  last_fetched_count = 0,
-  last_skipped_count = 0,
-  consecutive_failure = 0,
+  mode = EXCLUDED.mode,
+  status = CASE WHEN ? THEN 'idle' ELSE spider_sync_statuses.status END,
+  pending_full_sync = CASE WHEN ? THEN EXCLUDED.pending_full_sync ELSE (spider_sync_statuses.pending_full_sync AND EXCLUDED.pending_full_sync) END,
+  head_submit_id = CASE WHEN ? THEN '' ELSE spider_sync_statuses.head_submit_id END,
+  last_started_at = CASE WHEN ? THEN NULL ELSE spider_sync_statuses.last_started_at END,
+  last_finished_at = CASE WHEN ? THEN NULL ELSE spider_sync_statuses.last_finished_at END,
+  last_success_at = CASE WHEN ? THEN NULL ELSE spider_sync_statuses.last_success_at END,
+  last_error = CASE WHEN ? THEN '' ELSE spider_sync_statuses.last_error END,
+  last_fetched_count = CASE WHEN ? THEN 0 ELSE spider_sync_statuses.last_fetched_count END,
+  consecutive_failure = CASE WHEN ? THEN 0 ELSE spider_sync_statuses.consecutive_failure END,
   updated_at = NOW()`
 
 // platformBindingMode 返回绑定落库时的（待补全量标记, 换号是否清理旧数据）。
@@ -804,6 +873,14 @@ ON CONFLICT (user_id, platform) DO UPDATE SET
 func platformBindingMode(platform string) (pendingFullSync bool, purgeOldOnChange bool) {
 	serverSyncEnabled := spiderpkg.IsServerSyncEnabled(platform)
 	return serverSyncEnabled, !serverSyncEnabled
+}
+
+// syncModeForPlatform 返回平台同步模式：洛谷/QOJ=plugin，其余 server。
+func syncModeForPlatform(platform string) string {
+	if spiderpkg.IsServerSyncEnabled(platform) {
+		return model.SpiderSyncModeServer
+	}
+	return model.SpiderSyncModePlugin
 }
 
 // isClientSyncOnlyPlatform 判断该平台是否只能通过浏览器插件同步（服务端未配置公用抓取凭据）。
@@ -821,14 +898,14 @@ func setSpiderClientSyncMessage(platform, username string, changed, hadExisting 
 	return fmt.Sprintf("绑定已保存（账号：%s）。%s 服务端抓取已下线，浏览器同步插件已上线，请安装插件同步", username, platform)
 }
 
-// upsertPlatformBinding 在单个事务内完成绑定写入、换号后的同步状态重置与旧账号数据清理。
+// upsertPlatformBinding 在单个事务内完成绑定写入、同步状态机重置与（插件平台）换号旧数据清理。
 //
 // 返回的 changed 表示"用户名是否发生变化"（首次绑定也算变化），hadExisting 表示事务前是否已有绑定，
-// 供调用方决定是否允许抓取结果缩水（allowShrink）以及是否需要向用户说明"已换绑"。
-// pendingFullSync 是本次写入的待补全量标记；purgeOldOnChange 为 true 且确实换号时，
-// 在同一事务内调用 purgeUserPlatformDataTx 清空旧账号的 5 张业务表——
+// 供调用方决定提示文案与是否需要入队补跑。pendingFullSync 是本次写入的待补全量标记；
+// purgeOldOnChange 为 true 且确实换号时，在同一事务内调用 purgeUserPlatformDataTx 清空旧账号的 5 张业务表——
 // 任一步失败整笔回滚，旧绑定与旧数据都不会丢（B5）。
 func (s *SpiderService) upsertPlatformBinding(ctx context.Context, userId int64, platform, username string, pendingFullSync, purgeOldOnChange bool) (changed bool, hadExisting bool, err error) {
+	mode := syncModeForPlatform(platform)
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// 行锁住旧绑定，保证并发 SetSpider 时 changed 判定与随后 Upsert 之间没有竞态窗口。
 		var previous string
@@ -842,14 +919,18 @@ func (s *SpiderService) upsertPlatformBinding(ctx context.Context, userId int64,
 		default:
 			return scanErr
 		}
-		if result := tx.Exec(platformBindingUpsertSQL, userId, platform, username, pendingFullSync); result.Error != nil {
+		if result := tx.Exec(platformBindingUpsertSQL, userId, platform, username); result.Error != nil {
+			return result.Error
+		}
+		// 同步状态机：新绑/换号重置为 idle（server 平台挂 pending_full_sync），同名保存保留进度。
+		if result := tx.Exec(platformSyncStatusResetSQL,
+			userId, platform, mode, pendingFullSync,
+			changed, changed, changed, changed, changed, changed, changed, changed, changed,
+		); result.Error != nil {
 			return result.Error
 		}
 		if !changed {
 			return nil
-		}
-		if result := tx.Exec(platformSyncStatusResetSQL, userId, platform, username); result.Error != nil {
-			return result.Error
 		}
 		if purgeOldOnChange && hadExisting {
 			return purgeUserPlatformDataTx(tx, userId, platform)
@@ -864,6 +945,7 @@ func (s *SpiderService) upsertPlatformBinding(ctx context.Context, userId int64,
 // 以及经 contests.platform 关联的 contest_participations。
 //
 // 换绑（SetSpider）与解绑（Unbind）复用同一函数，避免两处清理口径不一致漏表（B5）。
+// 解绑只删该平台一行绑定（spider_sync_statuses 由复合外键级联删除），其它平台的同步进度不受影响。
 func purgeUserPlatformDataTx(tx *gorm.DB, userId int64, platform string) error {
 	// 1. 提交记录
 	if err := tx.Where("user_id = ? AND platform = ?", userId, platform).Delete(&model.SubmitLog{}).Error; err != nil {
@@ -930,7 +1012,7 @@ type UnbindReply struct {
 // Unbind 解绑（彻底删除）某用户某平台的 OJ 账号及该平台的全部抓取数据。
 //
 // 权限：本人或教练/管理员（沿用 0B 现有 auth 上下文方式，1B 才强类型化）。
-// 单事务内删除 platforms（级联 spider_sync_statuses）、submit_logs、
+// 单事务内删除 platforms（复合外键级联 spider_sync_statuses）、submit_logs、
 // user_solved_problems 与 contest_participations，提交后再清该用户缓存。
 func (s *SpiderService) Unbind(ctx context.Context, req UnbindRequest) (*UnbindReply, error) {
 	sess, err := requireSession(ctx)

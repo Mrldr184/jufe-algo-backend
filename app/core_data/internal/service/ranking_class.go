@@ -36,7 +36,6 @@ type ClassDetailSummary struct {
 	ClassID   int64  `json:"classId"`
 	ClassName string `json:"className"`
 	ClassType string `json:"classType"`
-	Term      string `json:"term"`
 	Members   int64  `json:"members"`
 	TotalAC   int64  `json:"totalAc"`
 	AvgAC     int64  `json:"avgAc"`
@@ -93,7 +92,6 @@ type ClassTeamsData struct {
 	ClassID   int64          `json:"classId"`
 	ClassName string         `json:"className"`
 	ClassType string         `json:"classType"`
-	Term      string         `json:"term"`
 	Teams     []ClassTeamRow `json:"teams"`
 }
 
@@ -156,7 +154,6 @@ func (s *StatisticService) buildClassDetail(ctx context.Context, classID int64) 
 		ClassID:   class.ClassID,
 		ClassName: class.Name,
 		ClassType: class.Type,
-		Term:      class.Term,
 		Members:   int64(len(memberRows)),
 		TotalAC:   total,
 		WeekAC:    week,
@@ -216,7 +213,6 @@ func (s *StatisticService) buildClassTeams(ctx context.Context, classID int64) (
 		ClassID:   class.ClassID,
 		ClassName: class.Name,
 		ClassType: class.Type,
-		Term:      class.Term,
 		Teams:     []ClassTeamRow{},
 	}
 	if s.userBridge == nil {

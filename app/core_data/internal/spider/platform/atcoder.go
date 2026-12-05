@@ -142,14 +142,14 @@ func atCoderRowsToSubmitLogs(userId int64, rows []atcJson) []model.SubmitLog {
 	res := make([]model.SubmitLog, 0, len(rows))
 	for _, v := range rows {
 		res = append(res, model.SubmitLog{
-			UserID:    userId,
-			Platform:  spider.AtCoder,
-			SubmitID:  strconv.Itoa(v.ID),
-			Contest:   v.ContestID,
-			Problem:   v.ProblemID,
-			Lang:      v.Language,
-			RawStatus: v.Result,
-			Time:      time.Unix(v.EpochSecond, 0),
+			UserID:      userId,
+			Platform:    spider.AtCoder,
+			SubmitID:    strconv.Itoa(v.ID),
+			ContestID:   v.ContestID,
+			ProblemName: v.ProblemID,
+			Language:    v.Language,
+			RawStatus:   v.Result,
+			Time:        time.Unix(v.EpochSecond, 0),
 		})
 	}
 	return res

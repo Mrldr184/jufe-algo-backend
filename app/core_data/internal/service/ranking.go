@@ -51,8 +51,12 @@ const (
 	// rankingCacheTTL 排行榜缓存时间（有限 TTL，避免全表聚合被连续打穿）。
 	rankingCacheTTL = time.Minute
 
-	// rankingCacheVersion 缓存 key 版本：B5 口径/字段整体变化，旧 v1 key 自然过期，不混用。
-	rankingCacheVersion = "v2"
+	// rankingSortLife / rankingSortWeek 排序时间窗（C2）：life=生涯（缺省） / week=本周。
+	rankingSortLife = "life"
+	rankingSortWeek = "week"
+
+	// rankingCacheVersion 缓存 key 版本：C2 起含 sort 且 class 行去 term，旧 v2 key 自然过期，不混用。
+	rankingCacheVersion = "v3"
 )
 
 // RankingCount 单个时间维度的统计值（字段与 CoreStatisticPeriodItem 对齐）。
@@ -77,7 +81,7 @@ type RankingPeriod struct {
 //   - user 行：UserID/Username/Name/Avatar/AcCount/SubmitCount/Period/LastSubmitTime，
 //     并带展示用组织信息 ClassID/ClassName（行政班）、ElectiveClassID/ElectiveClassName（选班班）、
 //     TeamID/TeamName（当前团队；R17：排行榜显示姓名+班级+团队，不显示学号）；
-//   - class 行：ClassID/ClassName/ClassType/Term/Members/TotalAC/AvgAC/WeekAC（ID=ClassID）；
+//   - class 行：ClassID/ClassName/ClassType/Members/TotalAC/AvgAC/WeekAC（ID=ClassID；v1 无 term）；
 //   - team 行：TeamID/TeamName/Members/TotalAC/AvgAC/WeekAC（ID=TeamID）。
 //
 // 旧 groupId/groupName 已随 groups 下线恒为 0/空，仅按 spec §10.3 保留一版兼容，
@@ -101,7 +105,6 @@ type RankingRow struct {
 	ElectiveClassID   int64          `json:"electiveClassId,omitempty"`
 	ElectiveClassName string         `json:"electiveClassName,omitempty"`
 	ClassType         string         `json:"classType,omitempty"`
-	Term              string         `json:"term,omitempty"`
 	TeamID            int64          `json:"teamId,omitempty"`
 	TeamName          string         `json:"teamName,omitempty"`
 	TotalAC           int64          `json:"totalAc,omitempty"`
@@ -186,6 +189,18 @@ func rankingWindows(now time.Time) []rankingWindow {
 	}
 }
 
+// normalizeRankingSort 归一化排序时间窗：缺省 life，week=本周，其它值 400（白名单校验）。
+func normalizeRankingSort(window string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(window)) {
+	case "", rankingSortLife:
+		return rankingSortLife, nil
+	case rankingSortWeek:
+		return rankingSortWeek, nil
+	default:
+		return "", errors.BadRequest("参数错误", "sort 仅支持 life/week")
+	}
+}
+
 // normalizeRankingMode 归一化排名模式，非法值返回 400。
 func normalizeRankingMode(mode string) (string, error) {
 	switch strings.ToLower(strings.TrimSpace(mode)) {
@@ -241,8 +256,9 @@ func normalizeRankingPagination(page, pageSize int64) (int64, int64) {
 	return page, pageSize
 }
 
-// rankingCacheKey 排行缓存 key：收敛为 (mode, scope)，不含 page/pageSize（内存分页）。
-func rankingCacheKey(mode string, scope rankingScope) string {
+// rankingCacheKey 排行缓存 key：收敛为 (mode, sort, scope)，不含 page/pageSize（内存分页）。
+// C2 起 key 必须含 sort，否则 life/week 会互相污染 60s 缓存。
+func rankingCacheKey(mode, sort string, scope rankingScope) string {
 	scopeKey := "all"
 	if scope.ClassID > 0 {
 		scopeKey = fmt.Sprintf("class:%d", scope.ClassID)
@@ -250,7 +266,7 @@ func rankingCacheKey(mode string, scope rankingScope) string {
 	if scope.TeamID > 0 {
 		scopeKey = fmt.Sprintf("team:%d", scope.TeamID)
 	}
-	return fmt.Sprintf("statistic:ranking:%s:%s:%s", rankingCacheVersion, mode, scopeKey)
+	return fmt.Sprintf("statistic:ranking:%s:%s:%s:%s", rankingCacheVersion, mode, sort, scopeKey)
 }
 
 // classDetailCacheKey 班级详情缓存 key（60s）。
@@ -264,8 +280,13 @@ func classTeamsCacheKey(classID int64) string {
 }
 
 // Ranking 排行榜入口：缓存全量榜单后内存分页，替换前端逐用户/逐团队 N+1 请求。
-func (s *StatisticService) Ranking(ctx context.Context, mode string, classID, teamID, page, pageSize int64) (*RankingResponse, error) {
+// sort=life（缺省）/week 由白名单校验，排序在后端全量榜单上完成（前端服务端分页仍全局正确）。
+func (s *StatisticService) Ranking(ctx context.Context, mode, sort string, classID, teamID, page, pageSize int64) (*RankingResponse, error) {
 	normalizedMode, err := normalizeRankingMode(mode)
+	if err != nil {
+		return nil, err
+	}
+	normalizedSort, err := normalizeRankingSort(sort)
 	if err != nil {
 		return nil, err
 	}
@@ -275,9 +296,9 @@ func (s *StatisticService) Ranking(ctx context.Context, mode string, classID, te
 	}
 	page, pageSize = normalizeRankingPagination(page, pageSize)
 
-	payload, _, err := data2.GetCacheDalWithTTL[rankingCachePayload](ctx, s.data.RDB, rankingCacheKey(normalizedMode, scope), rankingCacheTTL,
+	payload, _, err := data2.GetCacheDalWithTTL[rankingCachePayload](ctx, s.data.RDB, rankingCacheKey(normalizedMode, normalizedSort, scope), rankingCacheTTL,
 		func(dst *rankingCachePayload) error {
-			built, err := s.buildRanking(ctx, normalizedMode, scope)
+			built, err := s.buildRanking(ctx, normalizedMode, normalizedSort, scope)
 			if err != nil {
 				return err
 			}
@@ -288,7 +309,7 @@ func (s *StatisticService) Ranking(ctx context.Context, mode string, classID, te
 		if code := errors.Code(err); code >= 400 && code < 500 {
 			return nil, err
 		}
-		log.Errorf("StatisticService.Ranking: mode=%s scope=%+v page=%d pageSize=%d err=%v", normalizedMode, scope, page, pageSize, err)
+		log.Errorf("StatisticService.Ranking: mode=%s sort=%s scope=%+v page=%d pageSize=%d err=%v", normalizedMode, normalizedSort, scope, page, pageSize, err)
 		return nil, errors.InternalServer("内部错误", "服务器内部错误，请稍后重试")
 	}
 
@@ -307,7 +328,7 @@ func (s *StatisticService) Ranking(ctx context.Context, mode string, classID, te
 }
 
 // buildRanking 按模式构建全量榜单（在 60s 缓存回源里执行，一次最多 5 条聚合 SQL）。
-func (s *StatisticService) buildRanking(ctx context.Context, mode string, scope rankingScope) (*rankingCachePayload, error) {
+func (s *StatisticService) buildRanking(ctx context.Context, mode, sort string, scope rankingScope) (*rankingCachePayload, error) {
 	snapshot, err := s.loadRankingSnapshot(ctx)
 	if err != nil {
 		return nil, err
@@ -315,11 +336,11 @@ func (s *StatisticService) buildRanking(ctx context.Context, mode string, scope 
 	var rows []RankingRow
 	switch mode {
 	case rankingModeClass:
-		rows, err = s.buildClassRanking(ctx, snapshot, scope)
+		rows, err = s.buildClassRanking(ctx, snapshot, sort, scope)
 	case rankingModeTeam:
-		rows, err = s.buildTeamRanking(ctx, snapshot, scope)
+		rows, err = s.buildTeamRanking(ctx, snapshot, sort, scope)
 	default:
-		rows, err = s.buildUserRanking(ctx, snapshot, scope)
+		rows, err = s.buildUserRanking(ctx, snapshot, sort, scope)
 	}
 	if err != nil {
 		return nil, err
@@ -363,7 +384,7 @@ func isRankingEligibleUser(user contracts.OrgUser) bool {
 }
 
 // buildUserRanking 用户榜：全站 / 班级内（classId）/ 团队内（teamId）。
-func (s *StatisticService) buildUserRanking(ctx context.Context, snapshot *contracts.OrgRankingSnapshot, scope rankingScope) ([]RankingRow, error) {
+func (s *StatisticService) buildUserRanking(ctx context.Context, snapshot *contracts.OrgRankingSnapshot, sort string, scope rankingScope) ([]RankingRow, error) {
 	users := snapshot.Users
 	if scope.ClassID > 0 {
 		classType, found := rankingClassType(snapshot, scope.ClassID)
@@ -406,7 +427,11 @@ func (s *StatisticService) buildUserRanking(ctx context.Context, snapshot *contr
 			Period:            stat.Period,
 		})
 	}
-	sortRankingRowsByAc(rows)
+	if sort == rankingSortWeek {
+		sortRankingRowsByWeekAc(rows)
+	} else {
+		sortRankingRowsByAc(rows)
+	}
 	return rows, nil
 }
 
@@ -431,7 +456,7 @@ func rankingOrgNameMaps(snapshot *contracts.OrgRankingSnapshot) (classNames, tea
 }
 
 // buildClassRanking 班级榜：当前成员（按 push 下来的 user_id 集合）生涯 AC 合计/本周 AC/人数/人均。
-func (s *StatisticService) buildClassRanking(ctx context.Context, snapshot *contracts.OrgRankingSnapshot, scope rankingScope) ([]RankingRow, error) {
+func (s *StatisticService) buildClassRanking(ctx context.Context, snapshot *contracts.OrgRankingSnapshot, sort string, scope rankingScope) ([]RankingRow, error) {
 	classes := make([]contracts.ClassBrief, 0, len(snapshot.Classes))
 	for _, class := range snapshot.Classes {
 		if class.Status != "active" {
@@ -451,7 +476,7 @@ func (s *StatisticService) buildClassRanking(ctx context.Context, snapshot *cont
 	if err != nil {
 		return nil, err
 	}
-	return aggregateClassRankingRows(classes, adminMembers, electiveMembers, stats), nil
+	return aggregateClassRankingRows(classes, adminMembers, electiveMembers, stats, sort), nil
 }
 
 // aggregateClassRankingRows 纯聚合：班级当前成员生涯 AC 合计/本周 AC/人数/人均（人均向下取整）。
@@ -460,6 +485,7 @@ func aggregateClassRankingRows(
 	classes []contracts.ClassBrief,
 	adminMembers, electiveMembers map[int64][]contracts.OrgUser,
 	stats map[int64]rankingBasicStat,
+	sortWindow string,
 ) []RankingRow {
 	rows := make([]RankingRow, 0, len(classes))
 	for _, class := range classes {
@@ -473,7 +499,6 @@ func aggregateClassRankingRows(
 			ClassID:   class.ClassID,
 			ClassName: class.Name,
 			ClassType: class.Type,
-			Term:      class.Term,
 			Members:   int64(len(members)),
 		}
 		total, week := int64(0), int64(0)
@@ -490,13 +515,17 @@ func aggregateClassRankingRows(
 		}
 		rows = append(rows, row)
 	}
-	sortRankingRowsByAvg(rows)
+	if sortWindow == rankingSortWeek {
+		sortRankingRowsByAvgWeek(rows)
+	} else {
+		sortRankingRowsByAvg(rows)
+	}
 	return rows
 }
 
 // buildTeamRanking 团队榜：读 contracts 快照里的 teams/team_members（active），
 // 按成员当前团队聚合生涯 AC/本周 AC/人数/人均。
-func (s *StatisticService) buildTeamRanking(ctx context.Context, snapshot *contracts.OrgRankingSnapshot, scope rankingScope) ([]RankingRow, error) {
+func (s *StatisticService) buildTeamRanking(ctx context.Context, snapshot *contracts.OrgRankingSnapshot, sort string, scope rankingScope) ([]RankingRow, error) {
 	teams := make([]contracts.TeamBrief, 0, len(snapshot.Teams))
 	for _, team := range snapshot.Teams {
 		if scope.TeamID > 0 && team.TeamID != scope.TeamID {
@@ -518,11 +547,11 @@ func (s *StatisticService) buildTeamRanking(ctx context.Context, snapshot *contr
 	if err != nil {
 		return nil, err
 	}
-	return aggregateTeamRankingRows(teams, membersByTeam, stats), nil
+	return aggregateTeamRankingRows(teams, membersByTeam, stats, sort), nil
 }
 
 // aggregateTeamRankingRows 纯聚合：团队成员生涯 AC 合计/本周 AC/人数/人均；无成员团队保留 0 行。
-func aggregateTeamRankingRows(teams []contracts.TeamBrief, membersByTeam map[int64][]contracts.OrgUser, stats map[int64]rankingBasicStat) []RankingRow {
+func aggregateTeamRankingRows(teams []contracts.TeamBrief, membersByTeam map[int64][]contracts.OrgUser, stats map[int64]rankingBasicStat, sortWindow string) []RankingRow {
 	rows := make([]RankingRow, 0, len(teams))
 	for _, team := range teams {
 		members := membersByTeam[team.TeamID]
@@ -547,7 +576,11 @@ func aggregateTeamRankingRows(teams []contracts.TeamBrief, membersByTeam map[int
 		}
 		rows = append(rows, row)
 	}
-	sortRankingRowsByAvg(rows)
+	if sortWindow == rankingSortWeek {
+		sortRankingRowsByAvgWeek(rows)
+	} else {
+		sortRankingRowsByAvg(rows)
+	}
 	return rows
 }
 
@@ -673,7 +706,7 @@ func rankingUserIDs(users []contracts.OrgUser) []int64 {
 	return ids
 }
 
-// sortRankingRowsByAc 用户榜排序：生涯 AC 降序，userID 升序保证稳定。
+// sortRankingRowsByAc 用户榜 life 排序：生涯 AC 降序 → userID 升序（稳定）。
 func sortRankingRowsByAc(rows []RankingRow) {
 	sort.Slice(rows, func(i, j int) bool {
 		if rows[i].AcCount != rows[j].AcCount {
@@ -683,7 +716,35 @@ func sortRankingRowsByAc(rows []RankingRow) {
 	})
 }
 
-// sortRankingRowsByAvg 班级/团队榜排序：人均 AC 降序 → 合计 AC 降序 → ID 升序（稳定）。
+// sortRankingRowsByWeekAc 用户榜 week 排序：本周 AC 降序 → 生涯 AC 降序 → userID 升序。
+func sortRankingRowsByWeekAc(rows []RankingRow) {
+	weekAC := func(row RankingRow) int64 {
+		if row.Period == nil {
+			return 0
+		}
+		return row.Period.Ac.ThisWeek
+	}
+	sort.Slice(rows, func(i, j int) bool {
+		left, right := weekAC(rows[i]), weekAC(rows[j])
+		if left != right {
+			return left > right
+		}
+		if rows[i].AcCount != rows[j].AcCount {
+			return rows[i].AcCount > rows[j].AcCount
+		}
+		return rows[i].ID < rows[j].ID
+	})
+}
+
+// avgWeekAC 本周人均 AC（向下取整；无成员为 0）。
+func avgWeekAC(row RankingRow) int64 {
+	if row.Members <= 0 {
+		return 0
+	}
+	return row.WeekAC / row.Members
+}
+
+// sortRankingRowsByAvg 班级/团队榜 life 排序：人均 AC 降序 → 合计 AC 降序 → ID 升序（稳定）。
 func sortRankingRowsByAvg(rows []RankingRow) {
 	sort.Slice(rows, func(i, j int) bool {
 		if rows[i].AvgAC != rows[j].AvgAC {
@@ -691,6 +752,20 @@ func sortRankingRowsByAvg(rows []RankingRow) {
 		}
 		if rows[i].TotalAC != rows[j].TotalAC {
 			return rows[i].TotalAC > rows[j].TotalAC
+		}
+		return rows[i].ID < rows[j].ID
+	})
+}
+
+// sortRankingRowsByAvgWeek 班级/团队榜 week 排序：本周人均 AC 降序 → 本周合计 AC 降序 → ID 升序。
+func sortRankingRowsByAvgWeek(rows []RankingRow) {
+	sort.Slice(rows, func(i, j int) bool {
+		left, right := avgWeekAC(rows[i]), avgWeekAC(rows[j])
+		if left != right {
+			return left > right
+		}
+		if rows[i].WeekAC != rows[j].WeekAC {
+			return rows[i].WeekAC > rows[j].WeekAC
 		}
 		return rows[i].ID < rows[j].ID
 	})

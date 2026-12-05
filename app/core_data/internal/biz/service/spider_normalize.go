@@ -82,15 +82,15 @@ func normalizeFetchedSubmitLogs(userId int64, platform string, logs []model.Subm
 		item.UserID = userId
 		item.Platform = platform
 		item.SubmitID = submitID
-		item.Contest = strings.TrimSpace(item.Contest)
-		item.Problem = strings.TrimSpace(item.Problem)
-		item.Lang = strings.TrimSpace(item.Lang)
+		item.ContestID = strings.TrimSpace(item.ContestID)
+		item.ProblemName = strings.TrimSpace(item.ProblemName)
+		item.Language = strings.TrimSpace(item.Language)
 		item.RawStatus = strings.TrimSpace(item.RawStatus)
 		item.Verdict = NormalizeVerdict(item.RawStatus)
 		if key := strings.TrimSpace(item.ProblemKey); key != "" {
 			item.ProblemKey = key
 		} else {
-			item.ProblemKey = BuildProblemKey(item.Problem, item.SubmitID)
+			item.ProblemKey = BuildProblemKey(item.ProblemName, item.SubmitID)
 		}
 
 		if existingIndex, ok := indexBySubmitID[submitID]; ok {

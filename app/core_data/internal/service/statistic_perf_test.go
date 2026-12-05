@@ -218,6 +218,7 @@ func TestStatisticCachePrefixesExcludeRemovedDetail(t *testing.T) {
 		"statistic:heatmap:0:*",
 		"statistic:ranking:v1:*",
 		"statistic:ranking:v2:*",
+		"statistic:ranking:v3:*",
 		"statistic:class-detail:v1:*",
 		"statistic:class-teams:v1:*",
 	}
@@ -245,7 +246,7 @@ func TestCacheClearScope(t *testing.T) {
 			t.Fatalf("清理口径不应包含已下线 detail 前缀: %s", key)
 		}
 	}
-	// 允许的扫描前缀：热力图、排行榜（v1 旧 key + v2 新 key）、班级详情/班级团队；其余必须精确 key。
+	// 允许的扫描前缀：热力图、排行榜（v1/v2 历史 key + v3 当前 key）、班级详情/班级团队；其余必须精确 key。
 	for _, pattern := range scope {
 		if !strings.ContainsAny(pattern, "*?[") {
 			continue
@@ -253,6 +254,7 @@ func TestCacheClearScope(t *testing.T) {
 		if !strings.HasPrefix(pattern, "statistic:heatmap:") &&
 			!strings.HasPrefix(pattern, "statistic:ranking:v1:") &&
 			!strings.HasPrefix(pattern, "statistic:ranking:v2:") &&
+			!strings.HasPrefix(pattern, "statistic:ranking:v3:") &&
 			!strings.HasPrefix(pattern, "statistic:class-detail:v1:") &&
 			!strings.HasPrefix(pattern, "statistic:class-teams:v1:") &&
 			!strings.HasPrefix(pattern, "core:contest_log:user:") {
@@ -298,28 +300,35 @@ func TestAchievementLeetCodeCareerSQL(t *testing.T) {
 	}
 }
 
-// TestPlatformDetailSolvedSQL 断言 PlatformDetail mode="ac" 已改查物化表 user_solved_problems。
+// TestPlatformDetailSolvedSQL 断言 PlatformDetail mode="ac" 的 v1 读取口径：
+//   - 骨架必须查 user_solved_problems（v1 精简表，只有 problem_name/first_ac_time）；
+//   - 对外 acceptedSubmits/totalSubmits 语义不变 → 单页内按 (user_id,platform,problem_key)
+//     从 submit_logs 精确回查计数（不是全表聚合，也不是旧的 ac_submits/total_submits 物化列）。
 func TestPlatformDetailSolvedSQL(t *testing.T) {
-	for name, query := range map[string]string{
-		"count":  platformSolvedCountSQL,
-		"detail": platformSolvedListSQL,
-	} {
-		if !strings.Contains(query, "user_solved_problems") {
-			t.Fatalf("PlatformDetail %s SQL 必须查物化表: %s", name, query)
-		}
-		if strings.Contains(query, "submit_logs") {
-			t.Fatalf("PlatformDetail %s SQL 不应再扫 submit_logs: %s", name, query)
-		}
+	if !strings.Contains(platformSolvedCountSQL, "user_solved_problems") {
+		t.Fatalf("PlatformDetail count SQL 必须查物化表: %s", platformSolvedCountSQL)
+	}
+	if !strings.Contains(platformSolvedListSQL, "FROM user_solved_problems s") {
+		t.Fatalf("PlatformDetail 明细 SQL 必须以 user_solved_problems 为骨架: %s", platformSolvedListSQL)
+	}
+	if !strings.Contains(platformSolvedListSQL, "LEFT JOIN submit_logs sl") ||
+		!strings.Contains(platformSolvedListSQL, "sl.problem_key = s.problem_key") {
+		t.Fatalf("PlatformDetail 明细 SQL 必须按题索引回查 submit_logs 计数（对外字段语义不变）: %s", platformSolvedListSQL)
 	}
 	for _, needle := range []string{
 		"problem_name AS problem",
-		"ac_submits AS accepted_submits",
-		"total_submits",
-		"ORDER BY first_ac_at DESC",
+		"COUNT(sl.submit_id) FILTER (WHERE sl.verdict = 'AC') AS accepted_submits",
+		"COUNT(sl.submit_id) AS total_submits",
+		"ORDER BY s.first_ac_time DESC",
 		"OFFSET ? LIMIT ?",
 	} {
 		if !strings.Contains(platformSolvedListSQL, needle) {
 			t.Fatalf("PlatformDetail 明细 SQL 缺少 %q: %s", needle, platformSolvedListSQL)
+		}
+	}
+	for _, banned := range []string{"first_ac_at", "last_ac_at", "s.ac_submits", "s.total_submits"} {
+		if strings.Contains(platformSolvedListSQL, banned) {
+			t.Fatalf("PlatformDetail 明细 SQL 不应含 v1 已删除列 %q: %s", banned, platformSolvedListSQL)
 		}
 	}
 }

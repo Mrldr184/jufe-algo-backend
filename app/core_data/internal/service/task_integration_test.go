@@ -237,8 +237,8 @@ func newTaskIntegrationEnv(t *testing.T) (*gorm.DB, *fakeTaskOrgBridge, *TaskSer
 			999: {UserID: 999, Username: "leader31", Name: "别队组长", RoleID: 0, Status: "active", TeamID: 31, TeamRole: "leader"},
 		},
 		classes: map[int64]contracts.ClassBrief{
-			10: {ClassID: 10, Type: "admin", Term: "2026-1", Name: "软件工程 231 班", Status: "active"},
-			20: {ClassID: 20, Type: "elective", Term: "2026-1", Name: "算法竞赛 1 班", Status: "active"},
+			10: {ClassID: 10, Type: "admin", Name: "软件工程 231 班", Status: "active"},
+			20: {ClassID: 20, Type: "elective", Name: "算法竞赛 1 班", Status: "active"},
 		},
 		teams: map[int64]contracts.TeamBrief{
 			30: {TeamID: 30, Name: "梦之队", LeaderID: 1, Status: "active"},
@@ -296,8 +296,7 @@ func seedSolved(t *testing.T, db *gorm.DB, userID int64, platform, problemKey st
 	t.Helper()
 	row := &model.UserSolvedProblem{
 		UserID: userID, Platform: platform, ProblemKey: problemKey,
-		ProblemName: problemKey, FirstAcAt: firstAC, LastAcAt: firstAC,
-		AcSubmits: 1, TotalSubmits: 1,
+		ProblemName: problemKey, FirstAcTime: firstAC,
 	}
 	if err := db.Create(row).Error; err != nil {
 		t.Fatalf("写入 user_solved_problems 失败: %v", err)
@@ -309,9 +308,9 @@ func seedSubmit(t *testing.T, db *gorm.DB, userID int64, platform, problemKey, v
 	t.Helper()
 	row := &model.SubmitLog{
 		Platform: platform, UserID: userID,
-		SubmitID: platform + "-" + problemKey + "-" + at.Format("150405.000000000"),
-		Problem:  problemKey, ProblemKey: problemKey,
-		Lang: "GNU C++17", Verdict: verdict, RawStatus: verdict, Time: at,
+		SubmitID:    platform + "-" + problemKey + "-" + at.Format("150405.000000000"),
+		ProblemName: problemKey, ProblemKey: problemKey,
+		Language: "GNU C++17", Verdict: verdict, RawStatus: verdict, Time: at,
 	}
 	if err := db.Create(row).Error; err != nil {
 		t.Fatalf("写入 submit_logs 失败: %v", err)

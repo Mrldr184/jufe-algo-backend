@@ -1,5 +1,58 @@
 # Changelog
 
+## 未发布（C2：OJ 绑定与同步状态机适配 v1 基线）
+
+按 15 §4.3/§4.4/§3.1 S14~S19 与 18 §4.5~4.10/§6 C2 把 `app/core_data` 适配 v1 schema（后端，未 push）。
+**对外 JSON 字段名与含义保持兼容**（sync status 文本、job status、submit_logs 的 contest/problem/lang 均不变）。
+
+- **submit_logs 列名切换**：DB 列 `problem→problem_name`、`lang→language`、`contest→contest_id`，新增 `created_at`；
+  模型/抓取器/落库 ON CONFLICT 列/contest matrix/CSV/平台明细/统计全部同步。对外 proto/JSON 仍是
+  contest/problem/lang，映射只在 service 层（`submitLogToPB` / `statisticDetailRecord`）。
+- **user_solved_problems 精简**：`first_ac_at→first_ac_time`，删除 `last_ac_at/ac_submits/total_submits`
+  的读写与重建 SQL；全量重建/增量重算只写 (user_id,platform,problem_key,problem_name,first_ac_time)。
+  平台明细「题目列表」的 acceptedSubmits/totalSubmits 改为单页内按题从 submit_logs 精确计数，对外语义不变。
+- **user_platform_daily_stats 改名 + 补计数**：`submit_cnt→submits`，新增 `ac_submits/ac_count`。
+  写入方只有力扣聚合路径（公开接口无当日 AC 明细）→ 两列恒写 0（列预留，不新增回填链路）；
+  热力图/时段统计/排行榜/团队统计读取列名同步。
+- **platforms 只存绑定**：删除 pending_full_sync/client_sync_head_submit_id/client_sync_completed_at；
+  绑定写 `bound_at`（换号刷新），binding_version 换号 +1 作为在途抓取/插件会话守卫。
+- **spider_sync_statuses 整表重写**：PK(user_id,platform)+复合 FK 级联；mode(server|plugin)、
+  status(idle|queued|running|success|failed)、last_*、last_error、last_fetched_count、consecutive_failure、
+  head_submit_id、pending_full_sync、updated_at；删除 id/username/last_skipped_count/created_at。
+  洛谷/QOJ mode=plugin（服务端不抓），其余 server；换绑/解绑重置为 idle。
+- **spider_refresh_jobs 单一任务状态机**：kind(cron|manual|bind|plugin|rebuild)、platform(''=全部)、
+  source/requested_by/status(queued|running|success|failed|expired)/attempts/created_at/started_at/
+  finished_at/error_code/error_message；活跃唯一 (user_id,platform,kind) WHERE queued/running。
+  cron=增量、manual=手动（单平台/全部）、bind=换绑合并补跑、rebuild=全站重爬；plugin 仅保留枚举。
+- **绑定与同步解耦**：SetSpider 事务只写 platforms + spider_sync_statuses；提交后每用户最多建
+  **1 个 kind=bind/platform='' 的合并任务**（已有活跃 bind/其它任务时不新建，pending_full_sync 由任务收尾
+  或 cron 兜底），不再按平台扇出；插件平台只提示装插件、不建服务端任务。收尾补投有 60s 最小间隔防自激。
+  解绑仍按产品语义删该平台绑定（级联状态行）+5 张业务表+插件数据，其它平台进度不受影响。
+- **任务状态机健壮性**：queued/running 超 2 小时未推进由 cron（每 10 分钟）置 `expired`（error_code=expired）
+  并释放活跃唯一键，expired 后可重建同 (user,platform,kind)；建单事务内 pg_advisory_xact_lock(user_id)
+  串行化同用户建单并按范围重叠判冲突；单平台任务建单时把该平台同步状态写 queued，入队失败回滚 idle。
+  消费端以 job 行(kind/platform)为唯一真相，payload 的 need_all/allow_shrink 仅兼容保留（app/common/event 未改）。
+- **绑定限流口径（10 §1）**：SetSpider 限流 key 从 `user:<id>` 改为 `bind:<user>:<platform>`，
+  同平台仍 30s 冷却，不同平台互不影响（连绑 6 个平台不再第 2 个就 429）。
+- **对外兼容映射（前端 ChangProfile/Rank 不改）**：sync status 内部 idle→`never`，其余同名；
+  刷新 job 内部 expired→`failed`并在 error 体现原因，failed 过滤同时命中 expired；
+  JobInfo proto 不改：requesterId←requested_by、needAll←kind!=cron、currentPlatform←platform、
+  totalPlatforms/finishedPlatforms 单平台近似、updatedAt←finishedAt/startedAt/createdAt。
+  SpiderAudit 的 lastSkippedCount 恒 0、lastRawFetchedCount=lastFetchedCount（v1 无独立数据源，展示近似值）。
+- **ranking 去 term + sort=life|week（C5 联动）**：删除 class 行 Term 字段/赋值与
+  contracts.ClassBrief.Term、user/org_bridge 的 Term 赋值；openapi class 行/class-detail/class-teams 去 term。
+  新增 `sort=life|week`（缺省 life，白名单，非法 400）：user 榜 life=生涯 AC 降序 / week=本周 AC 降序
+  （并列生涯 AC、userId）；class/team 榜 life=人均 AC 降序 / week=本周人均 AC 降序（并列合计、ID）。
+  60s 缓存 key 升级为 `statistic:ranking:v3:<mode>:<sort>:<scope>`，管理端清缓存前缀登记 v3。
+- **openapi/AGENTS 同步**：spider 绑定/状态/刷新/任务段按 v1 口径重写（含 JobInfo/SyncStatusInfo 映射说明），
+  ranking 增加 sort 参数并去 term，statistic dailyActive 说明改 submits；AGENTS 爬虫/插件/B5 段落同步 v1 状态机。
+- 测试：更新全部引用旧列的单元测试；新增状态机单测（建单/冲突/过期/补投防自激/queued 回滚）、
+  兼容映射单测（idle→never、expired→failed、failed 过滤含 expired、JobInfo 映射、submit_logs 对外 JSON 字段）、
+  ranking sort 单测（白名单/排序/缓存 key 含 sort）；集成测试改用 v1 列并新增
+  ranking life/week 真实 PG 排序、任务状态机真实 PG 生命周期（冲突/advisory lock/expired 后可再建/全局清理）。
+- **全仓库 integration 首次全绿**：`JUFE_TEST_POSTGRES_DSN=... go test -p 1 -count=1 -tags=integration ./...`
+  在一次性 PG16 容器上通过（app/core_data、app/user、app/agent、migrations 全部包）。
+
 ## 未发布（C1：身份与组织适配 v1 基线）
 
 按 15 §2/§4.1/§4.2/§5 与 18 §4.1~4.4/§4.12~4.13/§6 C1 把 `app/user` 业务代码适配 v1 schema（后端，未 push）。
