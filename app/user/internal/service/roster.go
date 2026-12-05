@@ -116,15 +116,15 @@ type RosterCommitRequest struct {
 // RosterBatchesRequest GET /v1/user/admin/roster/batches 查询参数。
 // kind/status 都是可选的 AND 过滤条件；total 是过滤后的总数。
 type RosterBatchesRequest struct {
-	Page     int64  `form:"page"`
-	PageSize int64  `form:"pageSize"`
-	Status   string `form:"status"`
-	Kind     string `form:"kind"`
+	Page     int64  `json:"page" form:"page"`
+	PageSize int64  `json:"pageSize" form:"pageSize"`
+	Status   string `json:"status" form:"status"`
+	Kind     string `json:"kind" form:"kind"`
 }
 
 // RosterBatchDetailRequest GET /v1/user/admin/roster/batch?batchId= 查询参数。
 type RosterBatchDetailRequest struct {
-	BatchID int64 `form:"batchId"`
+	BatchID int64 `json:"batchId" form:"batchId"`
 }
 
 // RosterBatchMeta 批次详情元信息（字段见 10 §3.4；无学期/移除字段）。
