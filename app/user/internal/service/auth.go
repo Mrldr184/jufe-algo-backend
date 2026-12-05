@@ -255,16 +255,23 @@ func (s *AuthService) Register(ctx context.Context, req *pb.RegisterReq) (res *p
 		res.Message = "密码长度不能少于 8 位"
 		return
 	}
-	username := strings.TrimSpace(req.GetUsername())
-	name := strings.TrimSpace(req.GetName())
-	if username == "" {
+	// v1 列宽口径：username/name 各 64、email 255；超长在入口给 400，不撞 DB。
+	username, usernameErr := validateUsername(req.GetUsername())
+	if usernameErr != nil {
 		res.Success = false
-		res.Message = "用户名不能为空"
+		res.Message = userFacingMessage(usernameErr)
 		return
 	}
-	if name == "" {
+	name, nameErr := validateUserName(req.GetName())
+	if nameErr != nil {
 		res.Success = false
-		res.Message = "姓名不能为空"
+		res.Message = userFacingMessage(nameErr)
+		return
+	}
+	email, emailErr := validateUserEmail(req.GetEmail())
+	if emailErr != nil {
+		res.Success = false
+		res.Message = userFacingMessage(emailErr)
 		return
 	}
 	if ok, message := validateRegisterInviteCode(req.GetInviteCode(), s.getTeacherInviteCode()); !ok {
@@ -296,7 +303,7 @@ func (s *AuthService) Register(ctx context.Context, req *pb.RegisterReq) (res *p
 		Password: passwordHash,
 		Avatar:   "",
 		Name:     name,
-		Email:    strings.TrimSpace(req.GetEmail()),
+		Email:    email,
 		RoleID:   permission.RoleTeacher,
 		Status:   UserStatusActive,
 	}
@@ -454,8 +461,9 @@ func (s *AuthService) getTeacherInviteCode() string {
 }
 
 func (s *AuthService) saveTeacherInviteCode(inviteCode string) error {
-	config := &model.SystemConfig{}
-	result := s.db.Where("key = ?", teacherInviteCodeKey).First(config)
+	// v1 起 system_configs 以 key 为主键（无 id），按 key 更新；不存在则插入。
+	var cfg model.SystemConfig
+	result := s.db.Where("key = ?", teacherInviteCodeKey).First(&cfg)
 	if errors.Is(result.Error, gorm.ErrRecordNotFound) {
 		return s.db.Create(&model.SystemConfig{
 			Key:   teacherInviteCodeKey,
@@ -465,6 +473,7 @@ func (s *AuthService) saveTeacherInviteCode(inviteCode string) error {
 	if result.Error != nil {
 		return result.Error
 	}
-	config.Value = inviteCode
-	return s.db.Save(config).Error
+	return s.db.Model(&model.SystemConfig{}).
+		Where("key = ?", teacherInviteCodeKey).
+		Update("value", inviteCode).Error
 }

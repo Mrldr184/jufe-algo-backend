@@ -1,7 +1,7 @@
 package service
 
-// 二期 B6 后台管理纯规则单测（不依赖数据库）：
-//   - 班级类型/学期/名称校验、成员外键列选择、权限矩阵；
+// 后台管理纯规则单测（不依赖数据库；v1 无学期维度）：
+//   - 班级类型/名称校验、成员外键列选择、权限矩阵；
 //   - roster batches 状态过滤归一化；
 //   - team/of-user 响应只含 teamId/teamName 的隐私约束。
 
@@ -43,37 +43,6 @@ func TestNormalizeClassType(t *testing.T) {
 		}
 		if err != nil || got != tt.want {
 			t.Fatalf("normalizeClassType(%q) = (%q,%v), want %q", tt.in, got, err, tt.want)
-		}
-	}
-}
-
-// TestValidateClassTerm 学期格式：空/非法格式 400，正常 2026-1 通过并去空格。
-func TestValidateClassTerm(t *testing.T) {
-	tests := []struct {
-		in      string
-		want    string
-		wantErr bool
-	}{
-		{in: "2026-1", want: "2026-1"},
-		{in: " 2026-2 ", want: "2026-2"},
-		{in: "2026-12", want: "2026-12"},
-		{in: "", wantErr: true},
-		{in: "26-1", wantErr: true},
-		{in: "2026", wantErr: true},
-		{in: "2026-1x", wantErr: true},
-		{in: "2026-123", wantErr: true},
-		{in: strings.Repeat("9", 20), wantErr: true},
-	}
-	for _, tt := range tests {
-		got, err := validateClassTerm(tt.in)
-		if tt.wantErr {
-			if kerrors.Code(err) != 400 {
-				t.Fatalf("validateClassTerm(%q) err=%v, want 400", tt.in, err)
-			}
-			continue
-		}
-		if err != nil || got != tt.want {
-			t.Fatalf("validateClassTerm(%q) = (%q,%v), want %q", tt.in, got, err, tt.want)
 		}
 	}
 }
@@ -187,6 +156,38 @@ func TestNormalizeRosterBatchStatus(t *testing.T) {
 		}
 		if err != nil || got != tt.want {
 			t.Fatalf("normalizeRosterBatchStatus(%q) = (%q,%v), want %q", tt.in, got, err, tt.want)
+		}
+	}
+}
+
+// TestNormalizeRosterKind 导入批次类型过滤：空=全部；只认 admin/elective（trim+lower，不做复数/缩写别名），其余 400。
+func TestNormalizeRosterKind(t *testing.T) {
+	tests := []struct {
+		in      string
+		want    string
+		wantErr bool
+	}{
+		{in: "", want: ""},
+		{in: "  ", want: ""},
+		{in: "admin", want: "admin"},
+		{in: " ADMIN ", want: "admin"},
+		{in: "elective", want: "elective"},
+		{in: "Elective", want: "elective"},
+		{in: "admins", wantErr: true},
+		{in: "elec", wantErr: true},
+		{in: "admin,elective", wantErr: true},
+		{in: "group", wantErr: true},
+	}
+	for _, tt := range tests {
+		got, err := normalizeRosterKind(tt.in)
+		if tt.wantErr {
+			if kerrors.Code(err) != 400 || !strings.Contains(kerrors.FromError(err).Message, "kind 只能是 admin 或 elective") {
+				t.Fatalf("normalizeRosterKind(%q) err=%v, want 400 且提示 kind 白名单", tt.in, err)
+			}
+			continue
+		}
+		if err != nil || got != tt.want {
+			t.Fatalf("normalizeRosterKind(%q) = (%q,%v), want %q", tt.in, got, err, tt.want)
 		}
 	}
 }

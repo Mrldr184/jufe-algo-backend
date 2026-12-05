@@ -11,6 +11,7 @@ import (
 	"jufe-algo/app/user/internal/data/dal"
 	"jufe-algo/app/user/internal/data/model"
 	"strconv"
+	"strings"
 
 	"github.com/go-kratos/kratos/v2/errors"
 	"github.com/redis/go-redis/v9"
@@ -132,6 +133,17 @@ func (p *ProfileService) Update(ctx context.Context, req *profile.UpdateReq) (*p
 	// 资料编辑限本人或管理员（教练不能改其他学生资料）。
 	if !sess.CanEditProfile(int64(req.UserId)) {
 		return nil, UpdateForbidden
+	}
+	// v1 列宽口径：name 64 / email 255；空串表示不改，超长在入口给 400。
+	if strings.TrimSpace(req.Name) != "" {
+		if _, err := validateUserName(req.Name); err != nil {
+			return nil, err
+		}
+	}
+	if strings.TrimSpace(req.Email) != "" {
+		if _, err := validateUserEmail(req.Email); err != nil {
+			return nil, err
+		}
 	}
 	// 构建 User
 	pro := model.User{

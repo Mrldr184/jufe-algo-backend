@@ -1,6 +1,7 @@
 package service
 
 // 组织信息只读辅助：登录态（me）、认领注册、后台用户管理共用，统一走 users + classes。
+// v1：没有学期维度——班级按 (type, LOWER(name), status=active) 定位；users 只有单列 student_id。
 
 import (
 	"context"
@@ -10,9 +11,6 @@ import (
 
 	"gorm.io/gorm"
 )
-
-// systemConfigOrgCurrentTerm 当前学期配置键（R14：不建 terms 表，当前学期存 system_configs）。
-const systemConfigOrgCurrentTerm = "org.current_term"
 
 // 账号状态（users.status）：只有 active 允许登录；其余三种都禁止登录，但后台可区分。
 const (
@@ -52,6 +50,7 @@ func LoginStatusMessage(status string) string {
 }
 
 // OrgSnapshot 是用户组织信息快照（me 接口与后台用户列表共用）。
+// StudentID10 是 users.student_id 原始值；StudentID7 由 DB 生成列派生，均只读。
 type OrgSnapshot struct {
 	StudentID7      string
 	StudentID10     string
@@ -69,7 +68,7 @@ type OrgSnapshot struct {
 func loadOrgSnapshot(ctx context.Context, db *gorm.DB, user *model.User) (OrgSnapshot, error) {
 	snap := OrgSnapshot{
 		StudentID7:      user.StudentID7OrEmpty(),
-		StudentID10:     user.StudentID10OrEmpty(),
+		StudentID10:     user.StudentIDOrEmpty(),
 		ClassID:         user.ClassIDOrZero(),
 		ElectiveClassID: user.ElectiveClassIDOrZero(),
 		Status:          strings.TrimSpace(user.Status),
@@ -119,11 +118,16 @@ func loadClassesByIDs(ctx context.Context, db *gorm.DB, ids []int64) (map[int64]
 	return result, nil
 }
 
-// findClassID 按 (type, term, name) 精确查找班级 ID；找不到返回 0。
-func findClassID(ctx context.Context, db *gorm.DB, classType, term, name string) (int64, error) {
+// findClassID 按 (type, LOWER(name)) 精确查找班级 ID（优先 active，同名归档班兜底）；找不到返回 0。
+func findClassID(ctx context.Context, db *gorm.DB, classType, name string) (int64, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return 0, nil
+	}
 	var row model.Class
 	err := db.WithContext(ctx).
-		Where("type = ? AND term = ? AND name = ?", classType, term, name).
+		Where("type = ? AND LOWER(name) = LOWER(?)", classType, name).
+		Order("(status = 'active') DESC, id DESC").
 		First(&row).Error
 	if err == gorm.ErrRecordNotFound {
 		return 0, nil
@@ -132,30 +136,4 @@ func findClassID(ctx context.Context, db *gorm.DB, classType, term, name string)
 		return 0, err
 	}
 	return int64(row.ID), nil
-}
-
-// currentOrgTerm 读取当前学期：优先 system_configs(org.current_term)，缺失时回退到最近已提交名单批次
-// 的学期；都没有时返回空串（调用方按"该 kind 无当前批次"处理）。
-func currentOrgTerm(ctx context.Context, db *gorm.DB) (string, error) {
-	var cfg model.SystemConfig
-	err := db.WithContext(ctx).Where("key = ?", systemConfigOrgCurrentTerm).First(&cfg).Error
-	if err == nil {
-		if term := strings.TrimSpace(cfg.Value); term != "" {
-			return term, nil
-		}
-	} else if err != gorm.ErrRecordNotFound {
-		return "", err
-	}
-	var batch model.RosterBatch
-	err = db.WithContext(ctx).
-		Where("status = ?", model.RosterBatchStatusCommitted).
-		Order("committed_at DESC NULLS LAST, id DESC").
-		First(&batch).Error
-	if err == gorm.ErrRecordNotFound {
-		return "", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	return strings.TrimSpace(batch.Term), nil
 }

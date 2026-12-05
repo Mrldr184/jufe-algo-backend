@@ -1,15 +1,17 @@
 package service
 
-// 名单文件解析（spec §5.1 / 决策 R3、R21）：支持 .xlsx（只读第一个 sheet，流式）与 .csv（UTF-8/GBK）。
+// 名单文件解析（v1）：支持 .xlsx（只读第一个 sheet，流式）与 .csv（UTF-8/GBK）。
 // 约束：文件 ≤5MB、数据行 ≤2000；同一文件内学号重复 → 整批拒绝并返回重复行号；
-// 异常行整批拒绝（严格执行，不做"跳过坏行"的静默兜底）。
+// 异常行整批拒绝（严格执行，不做"跳过坏行"的静默兜底），错误信息带「文件 + 行号」。
 //
-// 模板列（行政班）：学号 / 姓名 / 学院 / 专业 / 行政班级 / 学期；
-// 模板列（选班班）：学号 / 姓名 / 选班班名称 / 学期（学号可为空，按姓名在行政班名单中唯一匹配）。
+// 模板列（行政班）：学号 / 姓名 / 学院 / 专业 / 行政班级；
+// 模板列（选班班）：学号 / 姓名 / 选班班名称（学号可为空，按行政班最近 committed 条目唯一姓名匹配）。
+// v1 无学期列；文件里多余的列会被忽略但完整写入 source_row 供审计。
 
 import (
 	"bytes"
 	"encoding/csv"
+	"encoding/json"
 	"fmt"
 	"io"
 	"math"
@@ -25,22 +27,22 @@ import (
 )
 
 const (
-	// rosterMaxFileBytes 名单文件大小上限（spec §1.3 / §5.1：≤5MB）。
+	// rosterMaxFileBytes 名单文件大小上限（≤5MB；超限整批拒绝并提示分批）。
 	rosterMaxFileBytes = 5 << 20
-	// rosterMaxRows 单批数据行上限（spec §5.1：≤2000 行）。
+	// rosterMaxRows 单批数据行上限（≤2000 行；超限整批拒绝并提示分批）。
 	rosterMaxRows = 2000
 )
 
-// rosterRawRow 是解析后、入库前的名单行。
+// rosterRawRow 是解析后、入库前的名单行（学号已归一为 10 位）。
 type rosterRawRow struct {
-	RowNo       int
-	StudentID7  string
-	StudentID10 string
-	Name        string
-	College     string
-	Major       string
-	ClassName   string
-	Term        string
+	RowNo      int
+	StudentID  string // 10 位学号（唯一可写入 roster_entries.student_id 的值）
+	StudentID7 string // 由 10 位派生，仅展示/审计
+	Name       string
+	College    string
+	Major      string
+	ClassName  string
+	SourceRow  json.RawMessage // 原始单元格：表头 → 单元格值
 }
 
 // rosterColumnMap 是表头到列下标的映射；-1 表示该列不存在。
@@ -50,7 +52,6 @@ type rosterColumnMap struct {
 	College   int
 	Major     int
 	ClassName int
-	Term      int
 }
 
 // normalizeRosterHeader 归一化表头：去空白/全角空格、去必填星号、去括号说明、转小写（英文）。
@@ -89,7 +90,6 @@ func resolveRosterColumns(header []string, kind string) (rosterColumnMap, error)
 		Name:      rosterHeaderIndex(header, "姓名", "学生姓名", "名字"),
 		College:   rosterHeaderIndex(header, "学院", "院系", "所在学院"),
 		Major:     rosterHeaderIndex(header, "专业", "所学专业"),
-		Term:      rosterHeaderIndex(header, "学期", "导入学期"),
 	}
 	if kind == model.RosterKindAdmin {
 		columns.ClassName = rosterHeaderIndex(header, adminRosterClassHeaders...)
@@ -189,16 +189,17 @@ func parseXLSXRosterRows(content []byte) ([][]string, error) {
 	return rows, nil
 }
 
-// parseRosterFile 解析名单文件为数据行（已做表头映射、学号归一、必填校验与行数/大小限制）。
-func parseRosterFile(content []byte, fileName, kind, term string) ([]rosterRawRow, error) {
+// parseRosterFile 解析名单文件为数据行（v1 无学期；已做表头映射、学号归一、必填校验与行数/大小限制）。
+// 所有错误都带「文件 + 行号」，便于管理员定位改表。
+func parseRosterFile(content []byte, fileName, kind string) ([]rosterRawRow, error) {
 	if len(content) == 0 {
-		return nil, fmt.Errorf("文件为空")
+		return nil, fmt.Errorf("文件 %s：文件为空", fileName)
 	}
 	if len(content) > rosterMaxFileBytes {
-		return nil, fmt.Errorf("文件不能超过 5MB")
+		return nil, fmt.Errorf("文件 %s：文件不能超过 5MB（超限整批拒绝，请分批导入）", fileName)
 	}
 	if kind != model.RosterKindAdmin && kind != model.RosterKindElective {
-		return nil, fmt.Errorf("kind 只能是 admin 或 elective")
+		return nil, fmt.Errorf("文件 %s：kind 只能是 admin 或 elective", fileName)
 	}
 	var cells [][]string
 	var err error
@@ -208,7 +209,7 @@ func parseRosterFile(content []byte, fileName, kind, term string) ([]rosterRawRo
 		cells, err = parseCSVRosterRows(content)
 	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("文件 %s：%v", fileName, err)
 	}
 	// 跳过开头空行，定位表头。
 	headerAt := -1
@@ -219,11 +220,12 @@ func parseRosterFile(content []byte, fileName, kind, term string) ([]rosterRawRo
 		}
 	}
 	if headerAt < 0 {
-		return nil, fmt.Errorf("文件没有表头")
+		return nil, fmt.Errorf("文件 %s：文件没有表头", fileName)
 	}
-	columns, err := resolveRosterColumns(cells[headerAt], kind)
+	headerCells := cells[headerAt]
+	columns, err := resolveRosterColumns(headerCells, kind)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("文件 %s：%v", fileName, err)
 	}
 	rows := make([]rosterRawRow, 0, len(cells)-headerAt)
 	for i := headerAt + 1; i < len(cells); i++ {
@@ -232,12 +234,12 @@ func parseRosterFile(content []byte, fileName, kind, term string) ([]rosterRawRo
 			continue
 		}
 		if len(rows) >= rosterMaxRows {
-			return nil, fmt.Errorf("文件行数超过上限（最多 %d 行数据）", rosterMaxRows)
+			return nil, fmt.Errorf("文件 %s：文件行数超过上限（最多 %d 行数据，请分批导入）", fileName, rosterMaxRows)
 		}
 		rowNo := i + 1 // 文件物理行号（1-based），用于定位错误与重复行
-		row, rowErr := parseRosterRow(cellsRow, columns, kind, term, rowNo)
+		row, rowErr := parseRosterRow(cellsRow, headerCells, columns, kind, rowNo)
 		if rowErr != nil {
-			return nil, rowErr
+			return nil, fmt.Errorf("文件 %s 第 %d 行：%v", fileName, rowNo, rowErr)
 		}
 		rows = append(rows, row)
 	}
@@ -260,41 +262,59 @@ func rosterCell(cells []string, index int) string {
 	return strings.TrimSpace(cells[index])
 }
 
-// parseRosterRow 校验并归一单行；错误信息带物理行号，便于管理员改表。
-func parseRosterRow(cells []string, columns rosterColumnMap, kind, batchTerm string, rowNo int) (rosterRawRow, error) {
+// buildRosterSourceRow 把该行原始单元格序列化为「表头 → 值」map（审计价值：保留未归一/未使用的列）。
+func buildRosterSourceRow(headerCells, cells []string) json.RawMessage {
+	source := make(map[string]string, len(headerCells))
+	for i, header := range headerCells {
+		key := strings.TrimSpace(header)
+		if key == "" {
+			continue
+		}
+		value := ""
+		if i < len(cells) {
+			value = cells[i]
+		}
+		source[key] = value
+	}
+	encoded, err := json.Marshal(source)
+	if err != nil {
+		return json.RawMessage("{}")
+	}
+	return encoded
+}
+
+// parseRosterRow 校验并归一单行；错误信息不带文件前缀（由 parseRosterFile 统一补「文件 + 行号」）。
+func parseRosterRow(cells, headerCells []string, columns rosterColumnMap, kind string, rowNo int) (rosterRawRow, error) {
 	row := rosterRawRow{
 		RowNo:     rowNo,
 		Name:      rosterCell(cells, columns.Name),
 		College:   rosterCell(cells, columns.College),
 		Major:     rosterCell(cells, columns.Major),
 		ClassName: rosterCell(cells, columns.ClassName),
-		Term:      rosterCell(cells, columns.Term),
+		SourceRow: buildRosterSourceRow(headerCells, cells),
 	}
 	if row.Name == "" {
-		return row, fmt.Errorf("第 %d 行：姓名不能为空", rowNo)
+		return row, fmt.Errorf("姓名不能为空")
 	}
 	if row.ClassName == "" {
-		return row, fmt.Errorf("第 %d 行：班级名称不能为空", rowNo)
-	}
-	if row.Term != "" && batchTerm != "" && row.Term != batchTerm {
-		return row, fmt.Errorf("第 %d 行：学期 %q 与导入批次学期 %q 不一致", rowNo, row.Term, batchTerm)
+		return row, fmt.Errorf("班级名称不能为空")
 	}
 	rawStudentNo := rosterCell(cells, columns.StudentNo)
 	if rawStudentNo == "" && kind == model.RosterKindAdmin {
-		return row, fmt.Errorf("第 %d 行：行政班名单学号不能为空", rowNo)
+		return row, fmt.Errorf("行政班名单学号不能为空")
 	}
 	if rawStudentNo != "" {
 		normalized, normalizeErr := normalizeRosterStudentNo(rawStudentNo)
 		if normalizeErr != nil {
-			return row, fmt.Errorf("第 %d 行：%v", rowNo, normalizeErr)
+			return row, normalizeErr
 		}
+		row.StudentID = normalized.ID10
 		row.StudentID7 = normalized.ID7
-		row.StudentID10 = normalized.ID10
 	}
 	return row, nil
 }
 
-// normalizeRosterStudentNo 处理 Excel 数值化/科学计数法/缺前导 0 的学号，再走统一换算。
+// normalizeRosterStudentNo 处理 Excel 数值化/科学计数法/缺前导 0 的学号，再走统一换算（7 位 → 10 位）。
 func normalizeRosterStudentNo(raw string) (StudentNo, error) {
 	cleaned, err := normalizeNumericStudentNoCell(raw)
 	if err != nil {

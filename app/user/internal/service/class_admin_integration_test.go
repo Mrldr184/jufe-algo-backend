@@ -2,14 +2,8 @@
 
 package service
 
-// 二期 B6 后台管理集成测试（默认不参与 CI）：需要真实 PostgreSQL 16（迁移 0011）。
-//
-//	JUFE_TEST_POSTGRES_DSN="postgres://postgres:postgres@127.0.0.1:15433/algo?sslmode=disable" \
-//	  go test -tags=integration -run 'TestClassAdminIntegration|TestTeamOfUserIntegration|TestAdminUserIntegration|TestRosterBatchStatusFilterIntegration' ./app/user/internal/service
-//
-// 覆盖验收要求：班级建/改/删/合并（有学生禁删 409、改名后用户跟随、合并迁移成员并归档源班、
-// 同名归档班恢复）、staff 读/管理员写权限矩阵、当前学期设置、team/of-user 隐私与 404、
-// 教师账号 role 过滤/禁用/重置密码且不回密码、roster batches failed 过滤。
+// 班级 / 团队 of-user / 后台用户 / 批次状态过滤 集成测试（v1：无学期维度）。
+// 共享一次性容器，必须串行：go test -p 1 -tags=integration ...
 
 import (
 	"context"
@@ -36,20 +30,6 @@ func newClassTestService(db *gorm.DB) *ClassService {
 // withRole 构造带登录态上下文；UserID 仅用于操作日志，不要求真实存在。
 func withRole(roleID int) context.Context {
 	return auth.WithSession(context.Background(), &auth.Session{UserID: 900 + int64(roleID), RoleID: roleID, Name: "tester"})
-}
-
-// resetAdminIntegrationTables 在 openIntegrationDB 基础上清掉团队/系统配置等本次用例涉及的表。
-func resetAdminIntegrationTables(t *testing.T, db *gorm.DB) {
-	t.Helper()
-	for _, stmt := range []string{
-		"TRUNCATE team_members, teams RESTART IDENTITY CASCADE",
-		"DELETE FROM system_configs WHERE key = 'org.current_term'",
-		"DELETE FROM operation_logs",
-	} {
-		if err := db.Exec(stmt).Error; err != nil {
-			t.Fatalf("清理测试表失败 %q: %v", stmt, err)
-		}
-	}
 }
 
 func mustDBUser(t *testing.T, db *gorm.DB, username, name string, roleID int) *model.User {
@@ -85,45 +65,53 @@ func mustDBTeam(t *testing.T, db *gorm.DB, name string, leaderID int64, memberID
 	return team
 }
 
-// TestClassAdminIntegration 班级 CRUD + 合并 + 权限 + 当前学期。
+func mustQueryClass(t *testing.T, db *gorm.DB, classID int64) *model.Class {
+	t.Helper()
+	var class model.Class
+	if err := db.Where("id = ?", classID).First(&class).Error; err != nil {
+		t.Fatalf("查询班级 %d 失败: %v", classID, err)
+	}
+	return &class
+}
+
+// TestClassAdminIntegration 班级 CRUD + 合并 + 恢复 + 权限（v1：无学期/年级/班主任字段）。
 func TestClassAdminIntegration(t *testing.T) {
 	db := openIntegrationDB(t)
-	resetAdminIntegrationTables(t, db)
 	svc := newClassTestService(db)
 	ctxAdmin := withRole(permission.RoleAdmin)
 	ctxTeacher := withRole(permission.RoleTeacher)
 	ctxStudent := withRole(permission.RoleUser)
 
-	// 1) 当前学期：管理员可设，教师/学生 403，非法格式 400。
-	termReply, err := svc.SetOrgTerm(ctxAdmin, &AdminOrgTermRequest{Term: "2026-1"})
-	if err != nil || termReply.Term != "2026-1" || termReply.OldTerm != "" {
-		t.Fatalf("设置当前学期 = (%+v,%v)", termReply, err)
-	}
-	if _, err := svc.SetOrgTerm(ctxTeacher, &AdminOrgTermRequest{Term: "2026-2"}); kerrors.Code(err) != 403 {
-		t.Fatalf("教师设置学期 err=%v, want 403", err)
-	}
-	if _, err := svc.SetOrgTerm(ctxAdmin, &AdminOrgTermRequest{Term: "2026/1"}); kerrors.Code(err) != 400 {
-		t.Fatalf("非法学期 err=%v, want 400", err)
-	}
-
-	// 2) 新建班级：教师/学生 403；重复 active 409。
+	// 1) 新建班级：教师/学生 403；type 非法/空名/超长名 400。
 	created, err := svc.Create(ctxAdmin, &AdminClassCreateRequest{
-		Type: "admin", Term: "2026-1", Name: "软件工程231班",
-		College: "计算机学院", Major: "软件工程", Grade: "2023",
+		Type: "admin", Name: "软件工程231班", College: "计算机学院", Major: "软件工程",
 	})
 	if err != nil || created.ClassID <= 0 {
 		t.Fatalf("创建班级 = (%+v,%v)", created, err)
 	}
-	if _, err := svc.Create(ctxTeacher, &AdminClassCreateRequest{Type: "admin", Term: "2026-1", Name: "教师不能建"}); kerrors.Code(err) != 403 {
+	if _, err := svc.Create(ctxTeacher, &AdminClassCreateRequest{Type: "admin", Name: "教师不能建"}); kerrors.Code(err) != 403 {
 		t.Fatalf("教师创建班级 err=%v, want 403", err)
 	}
-	if _, err := svc.Create(ctxAdmin, &AdminClassCreateRequest{Type: "admin", Term: "2026-1", Name: "软件工程231班"}); kerrors.Code(err) != 409 {
+	if _, err := svc.Create(ctxStudent, &AdminClassCreateRequest{Type: "admin", Name: "学生不能建"}); kerrors.Code(err) != 403 {
+		t.Fatalf("学生创建班级 err=%v, want 403", err)
+	}
+	if _, err := svc.Create(ctxAdmin, &AdminClassCreateRequest{Type: "group", Name: "x"}); kerrors.Code(err) != 400 {
+		t.Fatalf("非法 type err=%v, want 400", err)
+	}
+	if _, err := svc.Create(ctxAdmin, &AdminClassCreateRequest{Type: "admin", Name: "   "}); kerrors.Code(err) != 400 {
+		t.Fatalf("空班级名 err=%v, want 400", err)
+	}
+	if _, err := svc.Create(ctxAdmin, &AdminClassCreateRequest{Type: "admin", Name: strings.Repeat("班", classNameMaxLen+1)}); kerrors.Code(err) != 400 {
+		t.Fatalf("超长班级名 err=%v, want 400", err)
+	}
+	// 同类型同名（大小写不敏感）409；不同类型同名允许。
+	if _, err := svc.Create(ctxAdmin, &AdminClassCreateRequest{Type: "admin", Name: "  软件工程231班 "}); kerrors.Code(err) != 409 {
 		t.Fatalf("重复班级 err=%v, want 409", err)
 	}
 
-	// 3) staff 读：缺省学期取 org.current_term，只返回 active；学生 403。
+	// 2) staff 读：只返回 active、可按 type 过滤；学生 403。
 	list, err := svc.List(ctxTeacher, &ClassListRequest{})
-	if err != nil || list.Term != "2026-1" || len(list.List) != 1 {
+	if err != nil || len(list.List) != 1 {
 		t.Fatalf("staff 班级列表 = (%+v,%v)", list, err)
 	}
 	if list.List[0].Members != 0 || list.List[0].Type != "admin" || list.List[0].Name != "软件工程231班" {
@@ -135,13 +123,16 @@ func TestClassAdminIntegration(t *testing.T) {
 	if elective, err := svc.List(ctxAdmin, &ClassListRequest{Type: "elective"}); err != nil || len(elective.List) != 0 {
 		t.Fatalf("type=elective 过滤 = (%+v,%v)", elective, err)
 	}
+	if _, err := svc.List(ctxAdmin, &ClassListRequest{Type: "bogus"}); kerrors.Code(err) != 400 {
+		t.Fatalf("非法 type 过滤 err=%v, want 400", err)
+	}
 
-	// 4) 有学生引用：列表 members=1、删除 409。
+	// 3) 有学生引用：members=1、删除 409。
 	student := mustDBUser(t, db, "stu1", "张三", permission.RoleUser)
 	if err := db.Model(&model.User{}).Where("id = ?", student.ID).Update("class_id", created.ClassID).Error; err != nil {
 		t.Fatalf("绑定学生班级失败: %v", err)
 	}
-	list, err = svc.List(ctxAdmin, &ClassListRequest{Term: "2026-1"})
+	list, err = svc.List(ctxAdmin, &ClassListRequest{})
 	if err != nil || len(list.List) != 1 || list.List[0].Members != 1 {
 		t.Fatalf("成员数统计 = (%+v,%v)", list, err)
 	}
@@ -149,16 +140,15 @@ func TestClassAdminIntegration(t *testing.T) {
 		t.Fatalf("有学生删班 err=%v, want 409", err)
 	}
 
-	// 5) 改名：class_id 不变，用户跟随；同名冲突 409。
+	// 4) 改名：class_id 不变、用户跟随；同名冲突 409（大小写不同也算）。
 	renamed := "软件工程231班（改）"
 	if _, err := svc.Update(ctxAdmin, &AdminClassUpdateRequest{ClassID: created.ClassID, Name: &renamed}); err != nil {
 		t.Fatalf("改名失败: %v", err)
 	}
-	var reloaded model.Class
-	if err := db.Where("id = ?", created.ClassID).First(&reloaded).Error; err != nil || reloaded.Name != renamed {
-		t.Fatalf("改名后班级 = (%+v,%v)", reloaded, err)
+	if reloaded := mustQueryClass(t, db, created.ClassID); reloaded.Name != renamed {
+		t.Fatalf("改名后班级 = %+v", reloaded)
 	}
-	other, err := svc.Create(ctxAdmin, &AdminClassCreateRequest{Type: "admin", Term: "2026-1", Name: "软件工程232班"})
+	other, err := svc.Create(ctxAdmin, &AdminClassCreateRequest{Type: "admin", Name: "软件工程232班"})
 	if err != nil {
 		t.Fatalf("创建第二个班级失败: %v", err)
 	}
@@ -166,7 +156,7 @@ func TestClassAdminIntegration(t *testing.T) {
 		t.Fatalf("重名改名 err=%v, want 409", err)
 	}
 
-	// 6) 合并：成员迁移到目标班、源班归档；重复合并/自合并/跨类型 拒绝。
+	// 5) 合并：成员迁移到目标班、源班归档；重复合并/自合并/跨类型 拒绝。
 	merged, err := svc.Merge(ctxAdmin, &AdminClassMergeRequest{SourceClassID: created.ClassID, TargetClassID: other.ClassID})
 	if err != nil || merged.ClassID != other.ClassID || merged.MovedUsers != 1 {
 		t.Fatalf("合并班级 = (%+v,%v)", merged, err)
@@ -175,9 +165,8 @@ func TestClassAdminIntegration(t *testing.T) {
 	if err := db.Where("id = ?", student.ID).First(&moved).Error; err != nil || moved.ClassIDOrZero() != other.ClassID {
 		t.Fatalf("合并后用户班级 = (%d,%v)", moved.ClassIDOrZero(), err)
 	}
-	var archivedAfterMerge model.Class
-	if err := db.Where("id = ?", created.ClassID).First(&archivedAfterMerge).Error; err != nil || archivedAfterMerge.Status != model.ClassStatusArchived {
-		t.Fatalf("合并后源班 = (%+v,%v)", archivedAfterMerge, err)
+	if archived := mustQueryClass(t, db, created.ClassID); archived.Status != model.ClassStatusArchived {
+		t.Fatalf("合并后源班 = %+v", archived)
 	}
 	if _, err := svc.Merge(ctxAdmin, &AdminClassMergeRequest{SourceClassID: created.ClassID, TargetClassID: other.ClassID}); kerrors.Code(err) != 409 {
 		t.Fatalf("重复合并 err=%v, want 409", err)
@@ -185,7 +174,7 @@ func TestClassAdminIntegration(t *testing.T) {
 	if _, err := svc.Merge(ctxAdmin, &AdminClassMergeRequest{SourceClassID: other.ClassID, TargetClassID: other.ClassID}); kerrors.Code(err) != 400 {
 		t.Fatalf("自合并 err=%v, want 400", err)
 	}
-	electiveA, err := svc.Create(ctxAdmin, &AdminClassCreateRequest{Type: "elective", Term: "2026-1", Name: "算法竞赛1班"})
+	electiveA, err := svc.Create(ctxAdmin, &AdminClassCreateRequest{Type: "elective", Name: "算法竞赛1班"})
 	if err != nil {
 		t.Fatalf("创建选班班失败: %v", err)
 	}
@@ -193,17 +182,16 @@ func TestClassAdminIntegration(t *testing.T) {
 		t.Fatalf("跨类型合并 err=%v, want 400", err)
 	}
 
-	// 7) 同名归档班：再次 create 会恢复为 active（class_id 不变），而不是唯一约束报错。
-	revived, err := svc.Create(ctxAdmin, &AdminClassCreateRequest{Type: "admin", Term: "2026-1", Name: renamed})
+	// 6) 同名归档班：再次 create 会恢复为 active（class_id 不变），而不是唯一约束报错。
+	revived, err := svc.Create(ctxAdmin, &AdminClassCreateRequest{Type: "admin", Name: renamed})
 	if err != nil || revived.ClassID != created.ClassID {
 		t.Fatalf("恢复归档班 = (%+v,%v), want classID=%d", revived, err, created.ClassID)
 	}
-	var revivedClass model.Class
-	if err := db.Where("id = ?", created.ClassID).First(&revivedClass).Error; err != nil || revivedClass.Status != model.ClassStatusActive {
-		t.Fatalf("恢复后班级状态 = (%+v,%v)", revivedClass, err)
+	if revivedClass := mustQueryClass(t, db, created.ClassID); revivedClass.Status != model.ClassStatusActive {
+		t.Fatalf("恢复后班级状态 = %+v", revivedClass)
 	}
 
-	// 8) 目标班仍有成员时不能删；清空成员后可软删。
+	// 7) 目标班仍有成员时不能删；清空成员后可软删；重复删 409、不存在 404。
 	if _, err := svc.Delete(ctxAdmin, &AdminClassDeleteRequest{ClassID: other.ClassID}); kerrors.Code(err) != 409 {
 		t.Fatalf("有成员删目标班 err=%v, want 409", err)
 	}
@@ -213,9 +201,8 @@ func TestClassAdminIntegration(t *testing.T) {
 	if _, err := svc.Delete(ctxAdmin, &AdminClassDeleteRequest{ClassID: other.ClassID}); err != nil {
 		t.Fatalf("清空后删班失败: %v", err)
 	}
-	var deletedClass model.Class
-	if err := db.Where("id = ?", other.ClassID).First(&deletedClass).Error; err != nil || deletedClass.Status != model.ClassStatusArchived {
-		t.Fatalf("软删后班级 = (%+v,%v)", deletedClass, err)
+	if deletedClass := mustQueryClass(t, db, other.ClassID); deletedClass.Status != model.ClassStatusArchived {
+		t.Fatalf("软删后班级 = %+v", deletedClass)
 	}
 	if _, err := svc.Delete(ctxAdmin, &AdminClassDeleteRequest{ClassID: other.ClassID}); kerrors.Code(err) != 409 {
 		t.Fatalf("重复删除 err=%v, want 409", err)
@@ -228,7 +215,6 @@ func TestClassAdminIntegration(t *testing.T) {
 // TestTeamOfUserIntegration 他人当前团队只读映射：隐私字段不返回、无队为 null、用户不存在 404。
 func TestTeamOfUserIntegration(t *testing.T) {
 	db := openIntegrationDB(t)
-	resetAdminIntegrationTables(t, db)
 	teamSvc := NewTeamService(&data.Data{DB: db}, nil)
 	ctx := withRole(permission.RoleUser)
 
@@ -269,10 +255,9 @@ func TestTeamOfUserIntegration(t *testing.T) {
 	}
 }
 
-// TestAdminUserIntegration 教师账号：role 过滤、禁用、重置密码、响应不含密码。
+// TestAdminUserIntegration 教师账号过滤/禁用/重置密码 + v1 单学号后台修改（7/10 位归一、唯一冲突、清空）。
 func TestAdminUserIntegration(t *testing.T) {
 	db := openIntegrationDB(t)
-	resetAdminIntegrationTables(t, db)
 	dataSet := &data.Data{DB: db}
 	adminSvc := NewAdminService(dataSet, dal.NewProfileDal(dataSet))
 	ctxAdmin := withRole(permission.RoleAdmin)
@@ -311,6 +296,41 @@ func TestAdminUserIntegration(t *testing.T) {
 		t.Fatalf("教师读后台用户列表 err=%v, want 403", err)
 	}
 
+	// v1 学号：7 位输入归一成 10 位写单列；只读字段 studentId7 由生成列派生。
+	studentID7 := "0256853"
+	if _, err := adminSvc.UpdateOrg(ctxAdmin, &AdminUpdateOrgRequest{UserID: int64(student.ID), StudentID7: &studentID7}); err != nil {
+		t.Fatalf("后台设 7 位学号失败: %v", err)
+	}
+	var updated model.User
+	if err := db.Where("id = ?", student.ID).First(&updated).Error; err != nil {
+		t.Fatalf("查询学生失败: %v", err)
+	}
+	if updated.StudentIDOrEmpty() != "2202506853" || updated.StudentID7OrEmpty() != "0256853" {
+		t.Fatalf("单学号写入/派生错误: student_id=%q student_id_7=%q", updated.StudentIDOrEmpty(), updated.StudentID7OrEmpty())
+	}
+	// 关键字可用 10 位或 7 位命中。
+	if result, err := adminSvc.ListUsers(ctxAdmin, &AdminUserListRequest{Keyword: "2202506853"}); err != nil || result.Total != 1 {
+		t.Fatalf("10 位关键字搜索 = (%+v,%v)", result, err)
+	}
+	if result, err := adminSvc.ListUsers(ctxAdmin, &AdminUserListRequest{Keyword: "0256853"}); err != nil || result.Total != 1 {
+		t.Fatalf("7 位关键字搜索 = (%+v,%v)", result, err)
+	}
+	// 重复学号：把别人的学号改成一个已被占用的 10 位学号 → 409。
+	conflictUser := mustCreateStudentUser(t, db, "conflict1", "冲突", "")
+	dup := "2202506853"
+	if _, err := adminSvc.UpdateOrg(ctxAdmin, &AdminUpdateOrgRequest{UserID: int64(conflictUser.ID), StudentID10: &dup}); kerrors.Code(err) != 409 {
+		t.Fatalf("重复学号 err=%v, want 409", err)
+	}
+	// 清空学号：两个兼容字段都传空串 → student_id=NULL（教师/管理员无学号场景）。
+	empty := ""
+	if _, err := adminSvc.UpdateOrg(ctxAdmin, &AdminUpdateOrgRequest{UserID: int64(student.ID), StudentID7: &empty, StudentID10: &empty}); err != nil {
+		t.Fatalf("清空学号失败: %v", err)
+	}
+	var cleared model.User
+	if err := db.Where("id = ?", student.ID).First(&cleared).Error; err != nil || cleared.StudentID != nil {
+		t.Fatalf("清空后学号应为 NULL: student_id=%v err=%v", cleared.StudentID, err)
+	}
+
 	// 禁用教师：status=disabled 且 token_version+1。
 	var before model.User
 	if err := db.Where("id = ?", teacher.ID).First(&before).Error; err != nil {
@@ -327,7 +347,7 @@ func TestAdminUserIntegration(t *testing.T) {
 		t.Fatalf("禁用后 token_version 未增加: before=%d after=%d", before.TokenVersion, disabled.TokenVersion)
 	}
 
-	// 重置教师密码：返回一次性临时密码，token_version 继续增加，不回密码字段到列表。
+	// 重置教师密码：返回一次性临时密码，token_version 继续增加。
 	reset, err := adminSvc.ResetPassword(ctxAdmin, &AdminResetPasswordRequest{UserID: int64(teacher.ID)})
 	if err != nil || len(reset.TempPassword) < 8 {
 		t.Fatalf("重置教师密码 = (%+v,%v)", reset, err)
@@ -341,25 +361,29 @@ func TestAdminUserIntegration(t *testing.T) {
 	}
 }
 
-// TestRosterBatchStatusFilterIntegration 导入记录按状态过滤（后台「失败导入批次数」用）。
+// TestRosterBatchStatusFilterIntegration 导入记录按类型/状态过滤（后台记录列表：kind 过滤 + 状态页签 + 分页）。
+// v1 无学期维度；kind 与 status 同时传时取交集，total 为过滤后的总数。
 func TestRosterBatchStatusFilterIntegration(t *testing.T) {
 	db := openIntegrationDB(t)
-	resetAdminIntegrationTables(t, db)
 	rosterSvc := NewRosterService(&data.Data{DB: db})
 	ctx := context.Background()
 
 	batches := []model.RosterBatch{
-		{Kind: model.RosterKindAdmin, Term: "2026-1", FileName: "a.csv", Status: model.RosterBatchStatusCommitted},
-		{Kind: model.RosterKindAdmin, Term: "2026-1", FileName: "b.csv", Status: model.RosterBatchStatusPreviewed},
-		{Kind: model.RosterKindAdmin, Term: "2026-1", FileName: "c.csv", Status: model.RosterBatchStatusFailed},
-		{Kind: model.RosterKindAdmin, Term: "2026-1", FileName: "d.csv", Status: model.RosterBatchStatusFailed},
+		{Kind: model.RosterKindAdmin, FileName: "a.csv", Status: model.RosterBatchStatusCommitted},
+		{Kind: model.RosterKindAdmin, FileName: "b.csv", Status: model.RosterBatchStatusPreviewed},
+		{Kind: model.RosterKindAdmin, FileName: "c.csv", Status: model.RosterBatchStatusFailed},
+		{Kind: model.RosterKindAdmin, FileName: "d.csv", Status: model.RosterBatchStatusFailed},
+		{Kind: model.RosterKindElective, FileName: "e.csv", Status: model.RosterBatchStatusCommitted},
+		{Kind: model.RosterKindElective, FileName: "f.csv", Status: model.RosterBatchStatusPreviewed},
 	}
 	for i := range batches {
 		if err := db.Create(&batches[i]).Error; err != nil {
 			t.Fatalf("创建导入批次失败: %v", err)
 		}
 	}
-	failed, err := rosterSvc.Batches(ctx, 1, 10, "failed")
+
+	// 1) 既有 status 过滤语义不变（全库 6 条：4 admin + 2 elective）。
+	failed, err := rosterSvc.Batches(ctx, 1, 10, "failed", "")
 	if err != nil || failed.Total != 2 || len(failed.List) != 2 {
 		t.Fatalf("failed 过滤 = (%+v,%v), want 2", failed, err)
 	}
@@ -368,15 +392,61 @@ func TestRosterBatchStatusFilterIntegration(t *testing.T) {
 			t.Fatalf("failed 过滤混入其它状态: %+v", item)
 		}
 	}
-	all, err := rosterSvc.Batches(ctx, 1, 10, "")
-	if err != nil || all.Total != 4 {
-		t.Fatalf("不过滤 = (%+v,%v), want 4", all, err)
+	all, err := rosterSvc.Batches(ctx, 1, 10, "", "")
+	if err != nil || all.Total != 6 || len(all.List) != 6 {
+		t.Fatalf("不过滤 = (%+v,%v), want 6（4 admin + 2 elective）", all, err)
 	}
-	if _, err := rosterSvc.Batches(ctx, 1, 10, "bogus"); kerrors.Code(err) != 400 {
+	if _, err := rosterSvc.Batches(ctx, 1, 10, "bogus", ""); kerrors.Code(err) != 400 {
 		t.Fatalf("非法 status err=%v, want 400", err)
 	}
-	// 越界页返回空列表即可（不报错）。
-	if extra, err := rosterSvc.Batches(ctx, 999, 10, "failed"); err != nil || extra.Total != 2 || len(extra.List) != 0 {
-		t.Fatalf("越界分页 = (%+v,%v), want total=2 list=[]", extra, err)
+
+	// 2) kind 过滤：list 只含对应类型，total 为过滤后总数。
+	adminOnly, err := rosterSvc.Batches(ctx, 1, 10, "", "admin")
+	if err != nil || adminOnly.Total != 4 || len(adminOnly.List) != 4 {
+		t.Fatalf("kind=admin 过滤 = (%+v,%v), want total=4", adminOnly, err)
+	}
+	for _, item := range adminOnly.List {
+		if item.Kind != model.RosterKindAdmin {
+			t.Fatalf("kind=admin 过滤混入其它类型: %+v", item)
+		}
+	}
+	electiveOnly, err := rosterSvc.Batches(ctx, 1, 10, "", "elective")
+	if err != nil || electiveOnly.Total != 2 || len(electiveOnly.List) != 2 {
+		t.Fatalf("kind=elective 过滤 = (%+v,%v), want total=2", electiveOnly, err)
+	}
+	for _, item := range electiveOnly.List {
+		if item.Kind != model.RosterKindElective {
+			t.Fatalf("kind=elective 过滤混入其它类型: %+v", item)
+		}
+	}
+
+	// 3) kind + status 取交集。
+	electivePreviewed, err := rosterSvc.Batches(ctx, 1, 10, "previewed", "elective")
+	if err != nil || electivePreviewed.Total != 1 || len(electivePreviewed.List) != 1 || electivePreviewed.List[0].FileName != "f.csv" {
+		t.Fatalf("kind+status 交集 = (%+v,%v), want 仅 f.csv", electivePreviewed, err)
+	}
+	adminFailed, err := rosterSvc.Batches(ctx, 1, 10, "failed", "admin")
+	if err != nil || adminFailed.Total != 2 || len(adminFailed.List) != 2 {
+		t.Fatalf("admin+failed 交集 = (%+v,%v), want total=2", adminFailed, err)
+	}
+
+	// 4) kind 归一化：大小写/首尾空格；非法值 400 且提示中文白名单。
+	normalized, err := rosterSvc.Batches(ctx, 1, 10, "", " ELECTIVE ")
+	if err != nil || normalized.Total != 2 {
+		t.Fatalf("kind 归一化 = (%+v,%v), want total=2", normalized, err)
+	}
+	for _, badKind := range []string{"bogus", "admins", "elec", "admin,elective"} {
+		_, err := rosterSvc.Batches(ctx, 1, 10, "", badKind)
+		if kerrors.Code(err) != 400 || !strings.Contains(kerrors.FromError(err).Message, "kind 只能是 admin 或 elective") {
+			t.Fatalf("非法 kind=%q err=%v, want 400 且提示白名单", badKind, err)
+		}
+	}
+
+	// 5) 过滤后分页：越界页返回空列表，total 仍是过滤后总数。
+	if extra, err := rosterSvc.Batches(ctx, 999, 10, "", "elective"); err != nil || extra.Total != 2 || len(extra.List) != 0 {
+		t.Fatalf("kind 过滤越界分页 = (%+v,%v), want total=2 list=[]", extra, err)
+	}
+	if extra, err := rosterSvc.Batches(ctx, 999, 10, "failed", ""); err != nil || extra.Total != 2 || len(extra.List) != 0 {
+		t.Fatalf("status 过滤越界分页 = (%+v,%v), want total=2 list=[]", extra, err)
 	}
 }

@@ -19,7 +19,8 @@ import (
 )
 
 // orgUserColumns 是任务系统需要的最小用户列集合（禁止 SELECT *，避免带出邮箱/密码）。
-const orgUserColumns = "id, username, name, avatar, role_id, status, is_test, student_id_7, student_id_10, class_id, elective_class_id"
+// v1 学号只有单列 student_id，student_id_7 是 DB 生成列（只读）；对外仍同时给出 7/10 位兼容字段。
+const orgUserColumns = "id, username, name, avatar, role_id, status, is_test, student_id, student_id_7, class_id, elective_class_id"
 
 // rankingUserColumns 是排行榜快照需要的最小用户列集合（比 orgUserColumns 更窄：不要学号）。
 // 只返回 id/username/name/avatar/role_id/status/is_test/class_id/elective_class_id。
@@ -110,7 +111,7 @@ func (b *userBridge) GetClassBrief(ctx context.Context, classID int64) (*contrac
 		return nil, nil
 	}
 	var class model.Class
-	err := b.db.WithContext(ctx).Select("id", "type", "term", "name", "status").
+	err := b.db.WithContext(ctx).Select("id", "type", "name", "status").
 		Where("id = ?", classID).First(&class).Error
 	if stderrors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil
@@ -121,9 +122,10 @@ func (b *userBridge) GetClassBrief(ctx context.Context, classID int64) (*contrac
 	return &contracts.ClassBrief{
 		ClassID: int64(class.ID),
 		Type:    class.Type,
-		Term:    class.Term,
-		Name:    class.Name,
-		Status:  class.Status,
+		// Term 为 Deprecated 兼容字段：v1 无学期，恒空；TODO(C2) 删除。
+		Term:   "",
+		Name:   class.Name,
+		Status: class.Status,
 	}, nil
 }
 
@@ -169,7 +171,7 @@ func (b *userBridge) ListRankingSnapshot(ctx context.Context) (*contracts.OrgRan
 
 	var classes []model.Class
 	if err := b.db.WithContext(ctx).
-		Select("id", "type", "term", "name", "status").
+		Select("id", "type", "name", "status").
 		Order("id").
 		Find(&classes).Error; err != nil {
 		return nil, fmt.Errorf("查询班级摘要失败: %w", err)
@@ -179,9 +181,10 @@ func (b *userBridge) ListRankingSnapshot(ctx context.Context) (*contracts.OrgRan
 		snapshot.Classes = append(snapshot.Classes, contracts.ClassBrief{
 			ClassID: int64(class.ID),
 			Type:    class.Type,
-			Term:    class.Term,
-			Name:    class.Name,
-			Status:  class.Status,
+			// Term 为 Deprecated 兼容字段：v1 无学期，恒空；TODO(C2) 删除。
+			Term:   "",
+			Name:   class.Name,
+			Status: class.Status,
 		})
 	}
 
@@ -320,8 +323,8 @@ func (b *userBridge) orgUsersFromModels(ctx context.Context, users []model.User)
 			RoleID:          user.RoleID,
 			Status:          user.Status,
 			IsTest:          user.IsTest,
-			StudentID7:      user.StudentID7OrEmpty(),
-			StudentID10:     user.StudentID10OrEmpty(),
+			StudentID7:      user.StudentID7OrEmpty(), // 生成列派生，只读（C2 收口）
+			StudentID10:     user.StudentIDOrEmpty(),  // student_id 原始 10 位，只读
 			ClassID:         user.ClassIDOrZero(),
 			ElectiveClassID: user.ElectiveClassIDOrZero(),
 		})

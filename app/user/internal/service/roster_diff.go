@@ -1,11 +1,12 @@
 package service
 
-// 名单差异计算：与同 (kind, term) 最近一次已提交批次比较，输出新增 / 变更 / 移除。
-// 预览与提交各算一次（提交时重算，避免预览与提交之间名单被改动导致统计不一致）。
+// 名单差异计算（v1）：逐人对比——文件里每个学生 vs 该学生自己「最近一条 committed」的 roster_entries
+// 记录（不是上一批全量）；只输出新增/变更两组行 + 未变计数；**不推断、不处理「移除」**。
+// preview 与 commit 各算一次（commit 在事务内重算 diff 并覆盖 diff_json，保证落库的是最终生效差异）。
 
 import (
 	"context"
-	"errors"
+	"encoding/json"
 	"strings"
 
 	"jufe-algo/app/user/internal/data/model"
@@ -14,91 +15,152 @@ import (
 	"gorm.io/gorm"
 )
 
-// rosterDiff 预览差异结果。
+// rosterDiff 预览差异结果：只含新增/变更行与未变计数（v1 无 removed）。
 type rosterDiff struct {
-	added   []RosterDiffRow
-	updated []RosterDiffRow
-	removed []RosterDiffRow
+	added     []RosterDiffRow
+	updated   []RosterDiffRow
+	unchanged int
 }
 
-// computeRosterDiff 与最近已提交批次比较（kind/term 相同）。
-func (s *RosterService) computeRosterDiff(ctx context.Context, kind, term string, rows []rosterRawRow) (rosterDiff, error) {
+// rosterDiffJSON 是 diff_json 的落库结构：未变行不落数组（只由 total-added-updated 推导）。
+type rosterDiffJSON struct {
+	AddedRows   []RosterDiffRow `json:"addedRows"`
+	UpdatedRows []RosterDiffRow `json:"updatedRows"`
+}
+
+func (d rosterDiff) toJSON() (json.RawMessage, error) {
+	payload := rosterDiffJSON{
+		AddedRows:   d.added,
+		UpdatedRows: d.updated,
+	}
+	if payload.AddedRows == nil {
+		payload.AddedRows = []RosterDiffRow{}
+	}
+	if payload.UpdatedRows == nil {
+		payload.UpdatedRows = []RosterDiffRow{}
+	}
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return nil, err
+	}
+	return json.RawMessage(encoded), nil
+}
+
+// parseRosterDiffJSON 反序列化 diff_json；空值/null 返回 nil（接口层返回 diff:null）。
+func parseRosterDiffJSON(raw json.RawMessage) (*rosterDiffJSON, error) {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" {
+		return nil, nil
+	}
+	var payload rosterDiffJSON
+	if err := json.Unmarshal(raw, &payload); err != nil {
+		return nil, err
+	}
+	if payload.AddedRows == nil {
+		payload.AddedRows = []RosterDiffRow{}
+	}
+	if payload.UpdatedRows == nil {
+		payload.UpdatedRows = []RosterDiffRow{}
+	}
+	return &payload, nil
+}
+
+// computeRosterDiff 逐人对比（预览用，服务默认 DB）。
+func (s *RosterService) computeRosterDiff(ctx context.Context, kind string, rows []rosterRawRow) (rosterDiff, error) {
+	return computeRosterDiffWithDB(ctx, s.db, kind, rows)
+}
+
+// computeRosterDiffWithDB 逐人对比（commit 在事务内重算时传 tx，保证与提交同快照）。
+// 基准 = 每个学生自己最近一条 committed 记录（kind + student_id + committed_at DESC）。
+func computeRosterDiffWithDB(ctx context.Context, db *gorm.DB, kind string, rows []rosterRawRow) (rosterDiff, error) {
 	result := rosterDiff{
 		added:   make([]RosterDiffRow, 0),
 		updated: make([]RosterDiffRow, 0),
-		removed: make([]RosterDiffRow, 0),
 	}
-	var prevBatch model.RosterBatch
-	err := s.db.WithContext(ctx).
-		Where("kind = ? AND term = ? AND status = ?", kind, term, model.RosterBatchStatusCommitted).
-		Order("committed_at DESC NULLS LAST, id DESC").
-		First(&prevBatch).Error
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			for _, row := range rows {
-				result.added = append(result.added, rosterDiffRowFromRaw(row, ""))
-			}
-			return result, nil
-		}
-		log.Errorf("roster diff: 查询上一批次失败 kind=%s term=%s err=%v", kind, term, err)
-		return result, err
-	}
-	var prevEntries []model.RosterEntry
-	if err := s.db.WithContext(ctx).Where("batch_id = ?", prevBatch.ID).Find(&prevEntries).Error; err != nil {
-		log.Errorf("roster diff: 查询上一批次条目失败 batchID=%d err=%v", prevBatch.ID, err)
-		return result, err
-	}
-	prevByStudent := make(map[string]model.RosterEntry, len(prevEntries))
-	for _, entry := range prevEntries {
-		if key := strings.TrimSpace(entry.StudentID10); key != "" {
-			prevByStudent[key] = entry
-		}
-	}
-	currentSet := make(map[string]struct{}, len(rows))
+	studentIDs := make([]string, 0, len(rows))
 	for _, row := range rows {
-		key := strings.TrimSpace(row.StudentID10)
-		currentSet[key] = struct{}{}
-		prev, ok := prevByStudent[key]
+		if strings.TrimSpace(row.StudentID) != "" {
+			studentIDs = append(studentIDs, row.StudentID)
+		}
+	}
+	latest, err := latestCommittedEntriesByStudent(ctx, db, kind, studentIDs)
+	if err != nil {
+		return result, err
+	}
+	for _, row := range rows {
+		prev, ok := latest[strings.TrimSpace(row.StudentID)]
 		if !ok {
-			result.added = append(result.added, rosterDiffRowFromRaw(row, ""))
+			result.added = append(result.added, rosterDiffRowFromRaw(row, nil))
 			continue
 		}
 		if rosterRowChanged(prev, row) {
-			result.updated = append(result.updated, rosterDiffRowFromRaw(row, prev.ClassName))
-		}
-	}
-	for _, prev := range prevEntries {
-		key := strings.TrimSpace(prev.StudentID10)
-		if key == "" {
+			result.updated = append(result.updated, rosterDiffRowFromRaw(row, &prev))
 			continue
 		}
-		if _, ok := currentSet[key]; ok {
-			continue
-		}
-		result.removed = append(result.removed, RosterDiffRow{
-			RowNo:        prev.RowNo,
-			StudentID7:   prev.StudentID7,
-			StudentID10:  prev.StudentID10,
-			Name:         prev.Name,
-			ClassName:    prev.ClassName,
-			OldClassName: prev.ClassName,
-		})
+		result.unchanged++
 	}
 	return result, nil
 }
 
-func rosterDiffRowFromRaw(row rosterRawRow, oldClassName string) RosterDiffRow {
-	return RosterDiffRow{
-		RowNo:        row.RowNo,
-		StudentID7:   row.StudentID7,
-		StudentID10:  row.StudentID10,
-		Name:         row.Name,
-		ClassName:    row.ClassName,
-		OldClassName: oldClassName,
+// latestCommittedEntriesByStudent 一次批量取「每个学生最近一条 committed 记录」。
+// DISTINCT ON (student_id) + committed_at DESC 是 v1「当前名单」唯一口径；不按批次比较。
+func latestCommittedEntriesByStudent(ctx context.Context, db *gorm.DB, kind string, studentIDs []string) (map[string]model.RosterEntry, error) {
+	result := make(map[string]model.RosterEntry, len(studentIDs))
+	if db == nil || len(studentIDs) == 0 {
+		return result, nil
 	}
+	ids := make([]string, 0, len(studentIDs))
+	seen := make(map[string]struct{}, len(studentIDs))
+	for _, id := range studentIDs {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		return result, nil
+	}
+	var entries []model.RosterEntry
+	if err := db.WithContext(ctx).
+		Select("DISTINCT ON (student_id) *").
+		Where("kind = ? AND committed_at IS NOT NULL AND student_id IN ?", kind, ids).
+		Order("student_id, committed_at DESC, id DESC").
+		Find(&entries).Error; err != nil {
+		log.Errorf("roster diff: 查询学生最近 committed 记录失败 kind=%s err=%v", kind, err)
+		return result, err
+	}
+	for i := range entries {
+		result[strings.TrimSpace(entries[i].StudentID)] = entries[i]
+	}
+	return result, nil
 }
 
-// rosterRowChanged 姓名 / 班级 / 学院 / 专业任一变化即视为变更。
+// rosterDiffRowFromRaw 把文件行转为响应行；变更行附旧值（姓名/班级/学院/专业）。
+func rosterDiffRowFromRaw(row rosterRawRow, prev *model.RosterEntry) RosterDiffRow {
+	diffRow := RosterDiffRow{
+		RowNo:       row.RowNo,
+		StudentID7:  row.StudentID7,
+		StudentID10: row.StudentID,
+		Name:        row.Name,
+		College:     row.College,
+		Major:       row.Major,
+		ClassName:   row.ClassName,
+	}
+	if prev != nil {
+		diffRow.OldName = strings.TrimSpace(prev.Name)
+		diffRow.OldCollege = strings.TrimSpace(prev.College)
+		diffRow.OldMajor = strings.TrimSpace(prev.Major)
+		diffRow.OldClassName = strings.TrimSpace(prev.ClassName)
+	}
+	return diffRow
+}
+
+// rosterRowChanged 姓名 / 班级 / 学院 / 专业任一变化即视为变更（与最近一条 committed 记录比较）。
 func rosterRowChanged(prev model.RosterEntry, row rosterRawRow) bool {
 	return strings.TrimSpace(prev.Name) != strings.TrimSpace(row.Name) ||
 		strings.TrimSpace(prev.ClassName) != strings.TrimSpace(row.ClassName) ||

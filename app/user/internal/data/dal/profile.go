@@ -177,7 +177,7 @@ func (d *ProfileDal) GetList(ctx context.Context, pageSize, pageNum int64) ([]mo
 	}
 	var list []model.User
 	if err := d.db.WithContext(ctx).
-		Select("id", "username", "name", "avatar", "role_id", "student_id_7", "student_id_10", "class_id", "elective_class_id", "status", "is_test").
+		Select("id", "username", "name", "avatar", "role_id", "student_id", "student_id_7", "class_id", "elective_class_id", "status", "is_test").
 		Order("id").
 		Limit(int(pageSize)).
 		Offset(int((pageNum - 1) * pageSize)).

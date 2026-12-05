@@ -40,8 +40,8 @@ func TestClaimRegisterValidationOrder(t *testing.T) {
 	}{
 		{name: "空学号", req: ClaimRegisterRequest{}, wantMsg: "学号不能为空"},
 		{name: "学号格式非法", req: ClaimRegisterRequest{StudentNo: "12345"}, wantMsg: "学号应为 7 位或 10 位"},
-		{name: "姓名为空", req: ClaimRegisterRequest{StudentNo: "0256853"}, wantMsg: "请输入姓名"},
-		{name: "用户名为空", req: ClaimRegisterRequest{StudentNo: "0256853", Name: "张三"}, wantMsg: "请输入用户名"},
+		{name: "姓名为空", req: ClaimRegisterRequest{StudentNo: "0256853"}, wantMsg: "姓名不能为空"},
+		{name: "用户名为空", req: ClaimRegisterRequest{StudentNo: "0256853", Name: "张三"}, wantMsg: "用户名不能为空"},
 		{name: "密码太短", req: ClaimRegisterRequest{StudentNo: "0256853", Name: "张三", Username: "zhangsan", Password: "123"}, wantMsg: "密码长度不能少于 8 位"},
 		{name: "两次密码不一致", req: ClaimRegisterRequest{StudentNo: "0256853", Name: "张三", Username: "zhangsan", Password: "pass1234", PasswordConfirm: "pass12345"}, wantMsg: "两次输入的密码不一致"},
 	}

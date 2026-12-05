@@ -26,6 +26,9 @@ import (
 // bootstrapPasswordHashCost 与 service.passwordHashCost 保持一致（bcrypt cost=12）。
 const bootstrapPasswordHashCost = 12
 
+// bootstrapMaxUsernameLen 与 users.username VARCHAR(64) 对齐（启动入口也做长度校验，超长直接报错）。
+const bootstrapMaxUsernameLen = 64
+
 // normalizeBootstrapAdminInput 清洗环境变量输入；任一为空即视为禁用引导（返回 ok=false）。
 func normalizeBootstrapAdminInput(username, password string) (string, string, bool) {
 	username = strings.TrimSpace(username)
@@ -48,6 +51,9 @@ func EnsureBootstrapAdmin(ctx context.Context, db *gorm.DB, username, password s
 	if !ok {
 		log.Info("bootstrap admin: BOOTSTRAP_ADMIN_USERNAME/PASSWORD 未配置，跳过初始管理员创建")
 		return nil
+	}
+	if len([]rune(username)) > bootstrapMaxUsernameLen {
+		return fmt.Errorf("bootstrap admin: BOOTSTRAP_ADMIN_USERNAME 超过 %d 个字符（users.username varchar(64)）", bootstrapMaxUsernameLen)
 	}
 	if logger != nil {
 		logger.Log(log.LevelInfo, "msg", "bootstrap admin: 检查初始管理员", "username", username)

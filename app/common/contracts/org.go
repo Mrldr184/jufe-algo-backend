@@ -18,14 +18,18 @@ import "context"
 
 // OrgUser 是组织维度的只读用户快照（任务对象成员解析 / 学号列 / 判权用）。
 type OrgUser struct {
-	UserID          int64
-	Username        string
-	Name            string
-	Avatar          string
-	RoleID          int
-	Status          string // active/left/graduated/disabled
-	IsTest          bool   // 测试号标记（排行榜/班级统计统一排除）
-	StudentID7      string
+	UserID   int64
+	Username string
+	Name     string
+	Avatar   string
+	RoleID   int
+	Status   string // active/left/graduated/disabled
+	IsTest   bool   // 测试号标记（排行榜/班级统计统一排除）
+	// StudentID7 由 users.student_id 的 DB 生成列派生，只读展示用（教师/管理员为空串）。
+	// v1 起 users 只有单列 student_id；该字段为跨模块兼容保留，C2 收口时按需删除。
+	StudentID7 string
+	// StudentID10 是 users.student_id 原始值（10 位），只读。
+	// v1 起不再存在 student_id_10 列，该字段为跨模块兼容保留，C2 收口时按需删除。
 	StudentID10     string
 	ClassID         int64  // 当前行政班（0=未分班）
 	ElectiveClassID int64  // 当前选班班（0=未分班）
@@ -37,9 +41,11 @@ type OrgUser struct {
 type ClassBrief struct {
 	ClassID int64
 	Type    string // admin=行政班 / elective=选班班
-	Term    string
-	Name    string
-	Status  string // active/archived
+	// Term Deprecated：v1 删除学期维度，该字段恒为空串，仅为 core_data 现有消费代码保留编译兼容；
+	// TODO(C2)：ranking/班级统计去 term 后删除本字段与所有赋值。
+	Term   string
+	Name   string
+	Status string // active/archived
 }
 
 // TeamBrief 是团队只读摘要（任务 target 校验/展示队名用）。
