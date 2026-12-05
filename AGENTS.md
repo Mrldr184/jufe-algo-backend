@@ -106,6 +106,28 @@ DSN 的 host:port 必须是 `127.0.0.1:15433` 或 `localhost:15433`，否则测�
 - 落库红线：只写 `submit_logs` + `user_solved_problems`（复用 `persistFetchedSubmitLogs` 事务骨架），绝不写 goalgo 的 daily_user_stats 等 4 张表，也不写 `user_platform_stats` / `user_platform_daily_stats`；v1 起断点/成功状态写 `spider_sync_statuses.head_submit_id/status=success/last_success_at/last_fetched_count`（绑定表不再存断点）。每次 start 写 `client_sync_audits`（保留 7 天），终态写 operation_logs 摘要（禁止 token/Cookie/HTML）。
 - 换绑/解绑/删号：同一事务清插件授权 + 审计 + 分页回执 + 5 张业务表，事务提交后 best-effort 清 Redis 活跃会话（`SpiderService.BindClientSyncPurger`）。
 
+### C3 平台赛历 contest_calendar（已实现）
+
+- 表已在 v1 基线（`contest_calendar`，UNIQUE(platform,platform_contest_id)）；与「我参加的」`contests`/`contest_participations`
+  **分表分接口**，解绑/换绑/清库不影响赛历；`end_at` 由写入方按 start+duration 显式计算（不用生成列）。
+- 抓取器 `app/core_data/internal/spider/calendar/`：`Fetcher{Platform/Interval/Fetch}` + `Register/Fetchers`（各平台 init 注册）；
+  共享 httpclient 30s 超时 + 浏览器 UA，**每平台每轮只 1 个请求、不并发、失败不原地重试**。
+  - CodeForces 官方 `contest.list`（source=api）：BEFORE/CODING 全留 + FINISHED 且 start>=now-180d（按 startTimeSeconds 过滤）；
+    kind=other、rule_type=type（CF/ICPC/IOI）；
+  - AtCoder `/contests/` HTML（goquery，source=html）：Ongoing(action)+Upcoming+Recent(90d)，跳过 Permanent/Daily；
+    同场在 action/upcoming 重复按 platform_contest_id 去重；duration 按 HH:MM 转秒（支持 240:00）；rule_type=contest id 前缀；
+  - 力扣 CN GraphQL `contestUpcomingContests`（source=graphql）：无官方 id → `lc-`+sha256(titleCn|startTime)[:16] 稳定键；
+    rule_type=Weekly/Biweekly；url 由 titleCn 推导，推不出回退 `https://leetcode.cn/contest/`。
+- cron（`task/contest_calendar.go`，`task.NewCronTask` 注入）：CF+AtCoder 每小时第 20 分、力扣每 6 小时第 25 分；
+  启动后 30s 首轮（可被停机 stopCh 取消）；**单轮 45s、单平台 20s**；单平台失败只记日志并保留旧数据；
+  **只 upsert 不删，过期赛程行保留**（15 §7 的 2 年清理属可选，不做）。
+- 查询 `GET /v1/core/contest/calendar`（登录态、不进白名单，service 层 requireSession 兜底）：
+  from/to 缺省 now-7d/now+30d、platform CSV、phase（upcoming/ongoing/finished/all 缺省 all）、limit 1~200 缺省 50、offset；
+  phase 查询时算不落库；排序 upcoming=start_at ASC / ongoing=end_at ASC / finished=start_at DESC / all=start_at ASC，
+  并列 platform,platform_contest_id；lastSyncedAt=筛选平台集合 MAX(last_seen_at)（无数据 0、不受 from/to 影响）。
+- 测试：三平台 testdata fixture 解析单测（完全离线）、DAL 真实 PG 集成（upsert 幂等/first_seen_at 不变/过滤/phase/排序/分页/lastSyncedAt）、
+  service 参数校验/401、cron 注册不重复/首轮可取消/失败隔离；不改 migrations 与 go.mod。
+
 ### 二期 B1 身份与组织（已实现；C1 起按 v1 基线：无学期 / 单学号）
 
 - 角色扩展为 0 学生 / 1 助教 / 2 管理员 / 3 教师：`app/common/permission` 与 `app/common/utils/auth/session.go` 的能力方法；

@@ -17,6 +17,7 @@ import (
 	coresvc "jufe-algo/app/core_data/internal/service"
 	"jufe-algo/app/core_data/task"
 
+	_ "jufe-algo/app/core_data/internal/spider/calendar"
 	_ "jufe-algo/app/core_data/internal/spider/platform"
 
 	"github.com/go-kratos/kratos/v2/log"
@@ -43,6 +44,7 @@ type Module struct {
 	clientSyncService *coresvc.ClientSyncService
 	taskService       *coresvc.TaskService
 	cultureService    *coresvc.CultureService
+	contestCalendar   *coresvc.ContestCalendarService
 
 	mu      sync.Mutex
 	started bool
@@ -85,9 +87,13 @@ func NewModule(db *gorm.DB, rdb *redis.Client, redisOpt asynq.RedisClientOpt) (*
 	taskService := coresvc.NewTaskService(dataSet, holder)
 	// 二期 B4 文化板块：作者名/荣誉成员展示名走延迟绑定的 contracts.UserBridge。
 	cultureService := coresvc.NewCultureService(dataSet, holder)
+	// C3 平台赛历：contest_calendar 查询 + CF/AtCoder/力扣 cron（抓取器由 calendar 包 init 注册）。
+	contestCalendarDal := dal.NewContestCalendarDal(dataSet)
+	contestCalendarService := coresvc.NewContestCalendarService(contestCalendarDal)
+	contestCalendarTask := task.NewContestCalendarTask(contestCalendarDal)
 	consumer := service.NewConsumer(redisOpt, spiderUseCase, db)
 	summaryTask := task.NewSummaryTask(asynqClient)
-	cronTask := task.NewCronTask(spiderTask, dataSet, summaryTask)
+	cronTask := task.NewCronTask(spiderTask, dataSet, summaryTask, contestCalendarTask)
 
 	return &Module{
 		userBridge: holder,
@@ -111,6 +117,7 @@ func NewModule(db *gorm.DB, rdb *redis.Client, redisOpt asynq.RedisClientOpt) (*
 		clientSyncService: clientSyncService,
 		taskService:       taskService,
 		cultureService:    cultureService,
+		contestCalendar:   contestCalendarService,
 	}, nil
 }
 
@@ -143,14 +150,15 @@ func (m *Module) AgentCoreBridge() contracts.AgentCoreBridge {
 func (m *Module) RegisterHTTP(s *khttp.Server) {
 	// B3 约定的固定签名 RegisterHTTP(s) 通过 BindCoreServices 注入服务实例。
 	coreserver.BindCoreServices(coreserver.CoreServices{
-		SubmitLog:  m.submitLogService,
-		Spider:     m.spiderService,
-		Statistic:  m.statisticService,
-		ContestLog: m.contestLogService,
-		Bulletin:   m.bulletinService,
-		ClientSync: m.clientSyncService,
-		Task:       m.taskService,
-		Culture:    m.cultureService,
+		SubmitLog:       m.submitLogService,
+		Spider:          m.spiderService,
+		Statistic:       m.statisticService,
+		ContestLog:      m.contestLogService,
+		Bulletin:        m.bulletinService,
+		ClientSync:      m.clientSyncService,
+		Task:            m.taskService,
+		Culture:         m.cultureService,
+		ContestCalendar: m.contestCalendar,
 	})
 	coreserver.RegisterHTTP(s)
 }

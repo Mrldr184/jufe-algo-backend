@@ -238,6 +238,67 @@ paths:
                 $ref: '#/components/schemas/api.core.v1.contest_log.GetContestRankingRes'
       security:
       - cookieAuth: []
+  /v1/core/contest/calendar:
+    get:
+      tags:
+      - Contest
+      summary: 平台赛历（CF/AtCoder/力扣；phase 服务端计算）
+      description: >-
+        与「我参加的」/v1/core/contest/list 分表分接口：本接口只读 contest_calendar（平台赛程，
+        不依赖是否有学生参赛）。phase 不落库，按 start_at/end_at 与 now 计算后返回（不受客户端时钟影响）；
+        排序：upcoming=start_at ASC、ongoing=end_at ASC、finished=start_at DESC、all=start_at ASC，
+        并列 platform, platform_contest_id；lastSyncedAt=筛选后的平台集合 MAX(last_seen_at)，不受 from/to 影响；
+        赛历只 upsert 不删除，抓取失败保留旧数据。登录态，不进白名单。
+      operationId: Contest_GetCalendar
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: from
+        in: query
+        description: 只要 end_at >= from 的比赛（unix 秒；缺省 now-7d）
+        schema:
+          type: integer
+          format: int64
+      - name: to
+        in: query
+        description: 只要 start_at <= to 的比赛（unix 秒；缺省 now+30d）
+        schema:
+          type: integer
+          format: int64
+      - name: platform
+        in: query
+        description: 平台 CSV，如 CodeForces,AtCoder；空=全部（非法平台 400）
+        schema:
+          type: string
+      - name: phase
+        in: query
+        description: upcoming / ongoing / finished / all（缺省 all；非法 400）
+        schema:
+          type: string
+          enum:
+          - upcoming
+          - ongoing
+          - finished
+          - all
+      - name: limit
+        in: query
+        description: 每页条数 1~200（缺省 50；越界 400）
+        schema:
+          type: integer
+          format: int64
+      - name: offset
+        in: query
+        description: 偏移量（>=0；负数 400）
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JufeContestCalendarResponse'
   /v1/core/spider/job:
     get:
       tags:
@@ -6606,6 +6667,70 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/CultureHonorInfo'
+    JufeContestCalendarResponse:
+      type: object
+      properties:
+        code:
+          type: integer
+          format: int64
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/JufeContestCalendarData'
+    JufeContestCalendarData:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/JufeContestCalendarItem'
+        total:
+          type: integer
+          format: int64
+          description: 过滤条件下（分页前）的总条数
+        lastSyncedAt:
+          type: integer
+          format: int64
+          description: 筛选后的平台集合 MAX(last_seen_at)，unix 秒；无数据 0；不受 from/to 影响
+    JufeContestCalendarItem:
+      type: object
+      description: 平台赛历行；phase 由服务端按 now 与 startAt/endAt 计算后返回
+      properties:
+        id:
+          type: integer
+          format: int64
+        platform:
+          type: string
+          description: CodeForces / AtCoder / LeetCode
+        platformContestId:
+          type: string
+          description: CF=官方 id；AtCoder=contest id；力扣=稳定 hash 键（lc-<sha256前16位>）
+        title:
+          type: string
+        url:
+          type: string
+        startAt:
+          type: integer
+          format: int64
+          description: unix 秒（UTC 存储）
+        durationSeconds:
+          type: integer
+          format: int64
+        endAt:
+          type: integer
+          format: int64
+        ruleType:
+          type: string
+          description: CF/ICPC/IOI（CF）、ABC/ARC/AGC/AHC/OTHER（AtCoder）、Weekly/Biweekly/LeetCode（力扣）
+        kind:
+          type: string
+          description: 比赛种类；一期统一 other
+        phase:
+          type: string
+          description: upcoming / ongoing / finished（服务端计算）
+        source:
+          type: string
+          description: api / html / graphql / manual
 tags:
 - name: Auth
   description: Auth 认证服务

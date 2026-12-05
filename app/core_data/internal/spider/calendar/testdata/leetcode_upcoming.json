@@ -1,0 +1,18 @@
+{
+  "data": {
+    "contestUpcomingContests": [
+      {
+        "title": "第 531 场周赛",
+        "titleCn": "第 531 场周赛",
+        "startTime": 1796524200,
+        "duration": 5400
+      },
+      {
+        "title": "第 197 场双周赛",
+        "titleCn": "第 197 场双周赛",
+        "startTime": 1796481000,
+        "duration": 5400
+      }
+    ]
+  }
+}

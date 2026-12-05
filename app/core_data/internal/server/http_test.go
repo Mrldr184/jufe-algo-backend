@@ -47,6 +47,7 @@ func TestRegisterHTTPRegistersRoutes(t *testing.T) {
 		t.Fatalf("walk route: %v", err)
 	}
 	for _, want := range []string{
+		"GET /v1/core/contest/calendar",
 		"GET /v1/core/statistic/platform-period",
 		"GET /v1/core/statistic/team-period",
 		"GET /v1/core/statistic/explanation",
