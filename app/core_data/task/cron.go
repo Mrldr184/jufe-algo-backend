@@ -1,6 +1,7 @@
 package task
 
 import (
+	"context"
 	"jufe-algo/app/core_data/internal/data"
 	"jufe-algo/app/core_data/internal/data/model"
 	"sync"
@@ -12,20 +13,25 @@ import (
 )
 
 type CronTask struct {
-	spider  *SpiderTask
-	summary *SummaryTask
-	db      *gorm.DB
-	cron    *cron.Cron
-	stopCh  chan struct{}
-	mu      sync.RWMutex
+	spider   *SpiderTask
+	summary  *SummaryTask
+	calendar *ContestCalendarTask
+	db       *gorm.DB
+	// calendarFirstRoundDelay 是赛历首轮延后（默认 30s；单测可缩短）。
+	calendarFirstRoundDelay time.Duration
+	cron                    *cron.Cron
+	stopCh                  chan struct{}
+	mu                      sync.RWMutex
 }
 
-func NewCronTask(spider *SpiderTask, data *data.Data, summary *SummaryTask) *CronTask {
+func NewCronTask(spider *SpiderTask, data *data.Data, summary *SummaryTask, calendar *ContestCalendarTask) *CronTask {
 	return &CronTask{
-		spider:  spider,
-		db:      data.DB,
-		summary: summary,
-		stopCh:  make(chan struct{}),
+		spider:                  spider,
+		db:                      data.DB,
+		summary:                 summary,
+		calendar:                calendar,
+		calendarFirstRoundDelay: ContestCalendarFirstRoundDelay,
+		stopCh:                  make(chan struct{}),
 	}
 }
 
@@ -92,5 +98,32 @@ func (t *CronTask) Do() {
 			t.summary.Do(v, "PersonalRecent")
 		}
 	})
+	// C3 赛历：CF/AtCoder 每小时、力扣每 6 小时；注册失败只记日志（不影响既有爬虫/总结 cron）。
+	if t.calendar != nil {
+		if err := t.calendar.Register(t.cron); err != nil {
+			log.Errorf("CronTask: 注册赛历 cron 失败: %v", err)
+		}
+		go t.startContestCalendarFirstRound()
+	}
 	t.cron.Start()
+}
+
+// startContestCalendarFirstRound 启动后延后 30s 跑一次赛历首轮同步（部署后第一小时页面不空）；
+// 停机时 Stop 关闭 stopCh，可取消尚未触发的首轮。
+func (t *CronTask) startContestCalendarFirstRound() {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			log.Errorf("CronTask: 赛历首轮同步 panic recovered: %v", recovered)
+		}
+	}()
+	delay := t.calendarFirstRoundDelay
+	if delay <= 0 {
+		delay = ContestCalendarFirstRoundDelay
+	}
+	select {
+	case <-t.stopCh:
+		return
+	case <-time.After(delay):
+	}
+	t.calendar.RunOnce(context.Background())
 }

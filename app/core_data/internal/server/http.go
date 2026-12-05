@@ -26,13 +26,15 @@ import (
 
 // 手动路由（未由 proto 生成）的 operation 常量，供 selector / 会话中间件识别。
 const (
-	operationStatisticPlatformPeriod   = "/v1/core/statistic/platform-period"
-	operationStatisticTeamPeriod       = "/v1/core/statistic/team-period"
-	operationStatisticExplanation      = "/v1/core/statistic/explanation"
-	operationStatisticPlatformDetail   = "/v1/core/statistic/platform-detail"
-	operationStatisticRanking          = "/v1/core/statistic/ranking"
-	operationStatisticClassDetail      = "/v1/core/statistic/class-detail"
-	operationStatisticClassTeams       = "/v1/core/statistic/class-teams"
+	operationStatisticPlatformPeriod = "/v1/core/statistic/platform-period"
+	operationStatisticTeamPeriod     = "/v1/core/statistic/team-period"
+	operationStatisticExplanation    = "/v1/core/statistic/explanation"
+	operationStatisticPlatformDetail = "/v1/core/statistic/platform-detail"
+	operationStatisticRanking        = "/v1/core/statistic/ranking"
+	operationStatisticClassDetail    = "/v1/core/statistic/class-detail"
+	operationStatisticClassTeams     = "/v1/core/statistic/class-teams"
+	// C3：平台赛历（contest_calendar）查询，登录态、不进白名单。
+	operationContestCalendar           = "/v1/core/contest/calendar"
 	operationAchievementGlobalSnapshot = "/v1/core/achievement/global-snapshot"
 	operationSpiderAudit               = "/v1/core/spider/audit"
 	operationStatisticCacheStatus      = "/v1/core/statistic/cache-status"
@@ -63,14 +65,15 @@ const (
 // CoreServices 汇总 core_data 模块对外暴露的 HTTP 服务实现。
 // 由 app/core_data/module.go 装配完成后交给 BindCoreServices，再由 RegisterHTTP 注册路由。
 type CoreServices struct {
-	SubmitLog  *service.SubmitLogService
-	Spider     *service.SpiderService
-	Statistic  *service.StatisticService
-	ContestLog *service.ContestLogService
-	Bulletin   *service.BulletinService
-	ClientSync *service.ClientSyncService
-	Task       *service.TaskService
-	Culture    *service.CultureService
+	SubmitLog       *service.SubmitLogService
+	Spider          *service.SpiderService
+	Statistic       *service.StatisticService
+	ContestLog      *service.ContestLogService
+	Bulletin        *service.BulletinService
+	ClientSync      *service.ClientSyncService
+	Task            *service.TaskService
+	Culture         *service.CultureService
+	ContestCalendar *service.ContestCalendarService
 }
 
 // boundCoreServices 保存模块装配好的 HTTP 服务集合，供单体启动时调用 RegisterHTTP 使用。
@@ -107,6 +110,7 @@ func registerCoreHTTPRoutes(s *khttp.Server, services CoreServices) {
 	registerClientSyncHTTPServer(s, services.ClientSync)
 	registerTaskHTTPServer(s, services.Task)
 	registerCultureHTTPServer(s, services.Culture)
+	registerContestCalendarHTTPServer(s, services.ContestCalendar)
 }
 
 // registerStatisticExtraHTTPServer 注册统计/成就/操作日志/快照等手动路由。
@@ -773,6 +777,47 @@ func registerTaskHTTPServer(s *khttp.Server, taskService *service.TaskService) {
 				Keyword:  c.Query().Get("keyword"),
 				Page:     page,
 				PageSize: pageSize,
+			})
+		})
+		out, err := h(c, nil)
+		writeHTTPJSON(c.Response(), out, err)
+		return nil
+	})
+}
+
+// registerContestCalendarHTTPServer 注册 C3 平台赛历查询路由（登录态；不进登录白名单）。
+//
+// 参数解析全部放在 ctx.Middleware(...) 回调内部：未登录时 Cookie 会话中间件先返回 401，
+// 不会被非法参数抢先返回 400；参数合法性（phase/platform/limit/offset/from/to）由
+// service.NormalizeContestCalendarQuery 统一校验并返回 400。
+func registerContestCalendarHTTPServer(s *khttp.Server, calendarService *service.ContestCalendarService) {
+	r := s.Route("/")
+	r.GET("/v1/core/contest/calendar", func(c khttp.Context) error {
+		khttp.SetOperation(c, operationContestCalendar)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
+			from, err := parseQueryInt64(c, "from", 0)
+			if err != nil {
+				return nil, err
+			}
+			to, err := parseQueryInt64(c, "to", 0)
+			if err != nil {
+				return nil, err
+			}
+			limit, err := parseQueryInt64(c, "limit", 50)
+			if err != nil {
+				return nil, err
+			}
+			offset, err := parseQueryInt64(c, "offset", 0)
+			if err != nil {
+				return nil, err
+			}
+			return calendarService.List(ctx, service.ContestCalendarQuery{
+				From:        from,
+				To:          to,
+				PlatformCSV: c.Query().Get("platform"),
+				Phase:       c.Query().Get("phase"),
+				Limit:       limit,
+				Offset:      offset,
 			})
 		})
 		out, err := h(c, nil)

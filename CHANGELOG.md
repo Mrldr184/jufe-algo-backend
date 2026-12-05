@@ -1,5 +1,33 @@
 # Changelog
 
+## 未发布（C3：平台赛历 contest_calendar）
+
+按 10 §2 + 15 §4.4 + 18 §4.11 落地「赛程 / 我参加的」分表分接口（后端，未 push；表已在 v1 基线，**不改迁移**）。
+
+- **新表读写**：`contest_calendar` model/DAL（`UpsertEvents` / `List` / `LastSyncedAt`）；
+  upsert 按 (platform, platform_contest_id) 幂等，**first_seen_at 保留首次值、last_seen_at 每轮刷新**，
+  raw 统一写合法 JSONB（HTML 源也 marshal 成 map）；只 upsert 不删，过期赛程行保留。
+- **三平台抓取器**（`internal/spider/calendar/`，`Fetcher{Platform/Interval/Fetch}` + init 注册，零新增依赖）：
+  - CodeForces 官方 `contest.list`（source=api）：BEFORE/CODING 全留 + FINISHED 且 startTimeSeconds>=now-180d；
+    kind=other、rule_type=type；end=start+duration；
+  - AtCoder `/contests/` HTML（goquery，source=html）：Ongoing(action)+Upcoming+Recent(90d)，跳过 Permanent/Daily；
+    同场在 action/upcoming 重复按 platform_contest_id 去重；duration HH:MM→秒（支持 240:00）；rule_type=id 前缀；
+  - 力扣 CN GraphQL `contestUpcomingContests`（source=graphql）：无官方 id → `lc-`+sha256(titleCn|startTime)[:16] 稳定键；
+    rule_type=Weekly/Biweekly；url 由 titleCn 推导，推不出回退比赛首页；失败只记日志不重试。
+  - 共享 httpclient：30s 超时 + 浏览器 UA（力扣加 Content-Type/Referer），每平台每轮 1 个请求、不并发。
+- **cron**：CF+AtCoder 每小时第 20 分、力扣每 6 小时第 25 分；启动后 30s 首轮（stopCh 可取消）；
+  单轮 45s、单平台 20s 预算；单平台失败只记日志不中断其它平台（旧数据保留）。
+- **新接口** `GET /v1/core/contest/calendar`（登录态、不进白名单；手写路由 + `http.SetOperation`）：
+  from/to 缺省 now-7d/now+30d、platform CSV、phase(upcoming/ongoing/finished/all，缺省 all)、limit 1~200 缺省 50、offset；
+  **phase 查询时按 start_at/end_at 与 now 计算、不落库**；排序 upcoming=start_at ASC / ongoing=end_at ASC /
+  finished=start_at DESC / all=start_at ASC，并列 platform,platform_contest_id；total=过滤后分页前总数；
+  **lastSyncedAt=筛选后的平台集合 MAX(last_seen_at)，unix 秒、无数据 0、不受 from/to 影响**。
+- openapi 新增 path（128→129）与 JufeContestCalendar{Response,Data,Item} schema；AGENTS 新增「C3 平台赛历」章节。
+- 测试：三平台 testdata fixture 解析单测（不联网；含异常/缺字段/action 与 upcoming 重复去重/力扣 errors）、
+  DAL 真实 PG 集成（upsert 幂等 + first_seen_at 不变 + raw JSONB、过滤/phase/排序/分页/lastSyncedAt）、
+  service 参数校验（limit 越界、非法 phase/platform、from>to）与 401、cron 注册不重复/首轮可取消/失败隔离；
+  go.mod 不变、migrations 不变。
+
 ## 未发布（C2：OJ 绑定与同步状态机适配 v1 基线）
 
 按 15 §4.3/§4.4/§3.1 S14~S19 与 18 §4.5~4.10/§6 C2 把 `app/core_data` 适配 v1 schema（后端，未 push）。
