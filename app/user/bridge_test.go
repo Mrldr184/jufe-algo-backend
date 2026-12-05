@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"cwxu-algo/app/common/contracts"
-	"cwxu-algo/app/user/internal/data/model"
-	"cwxu-algo/app/user/internal/service"
+	"jufe-algo/app/common/contracts"
+	"jufe-algo/app/user/internal/data/model"
+	"jufe-algo/app/user/internal/service"
 )
 
 // TestCheckPluginAuthorizationState 覆盖 Validate 的纯函数状态判定（不依赖 DB/Redis）：

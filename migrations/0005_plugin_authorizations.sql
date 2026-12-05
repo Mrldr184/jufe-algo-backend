@@ -1,7 +1,7 @@
 -- 0005_plugin_authorizations：阶段 2 洛谷/QOJ 浏览器插件授权表
 --
 -- 设计要点：
---   1. 一次「插件授权」对应一行：用户在 JUXFE 页面确认授权后，插件用短期 token 调用同步接口，
+--   1. 一次「插件授权」对应一行：用户在 JUFE 页面确认授权后，插件用短期 token 调用同步接口，
 --      服务端只落 token_hash（不存明文），支持按 expires_at 过期、按 revoked_at 撤销。
 --   2. token_hash 全局唯一，用于按 token 反查授权；(user_id, provider) 索引支撑「我的设备」列表
 --      与同平台授权数限制；(expires_at)/(revoked_at) 支撑过期清理与撤销查询。

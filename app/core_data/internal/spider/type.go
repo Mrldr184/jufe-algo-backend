@@ -1,8 +1,8 @@
 package spider
 
 import (
-	"cwxu-algo/app/core_data/internal/data/model"
 	"errors"
+	"jufe-algo/app/core_data/internal/data/model"
 	"time"
 )
 

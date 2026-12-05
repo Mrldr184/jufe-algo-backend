@@ -139,7 +139,7 @@ const file_agent_v1_summary_summary_proto_rawDesc = "" +
 	"\x04resp\x18\x03 \x01(\tR\x04resp2\x90\x01\n" +
 	"\aSummary\x12\x84\x01\n" +
 	"\x10GetRecentSummary\x12'.api.agent.v1.summary.GetSummaryRequest\x1a%.api.agent.v1.summary.GetSummaryReply\" \x82\xd3\xe4\x93\x02\x1a\x12\x18/v1/agent/summary/recentB@\n" +
-	"\x14api.agent.v1.summaryP\x01Z&cwxu-algo/api/agent/v1/summary;summaryb\x06proto3"
+	"\x14api.agent.v1.summaryP\x01Z&jufe-algo/api/agent/v1/summary;summaryb\x06proto3"
 
 var (
 	file_agent_v1_summary_summary_proto_rawDescOnce sync.Once

@@ -8,7 +8,7 @@ import (
 	"errors"
 	"strings"
 
-	"cwxu-algo/app/user/internal/data/model"
+	"jufe-algo/app/user/internal/data/model"
 
 	"github.com/go-kratos/kratos/v2/log"
 	"gorm.io/gorm"

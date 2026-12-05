@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"cwxu-algo/app/core_data/internal/data/model"
+	"jufe-algo/app/core_data/internal/data/model"
 )
 
 func TestPercentOf(t *testing.T) {

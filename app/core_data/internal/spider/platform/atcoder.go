@@ -1,12 +1,12 @@
 package platform
 
 import (
-	"cwxu-algo/app/core_data/internal/data/model"
-	"cwxu-algo/app/core_data/internal/spider"
 	"encoding/json"
 	"fmt"
 	"html"
 	"io"
+	"jufe-algo/app/core_data/internal/data/model"
+	"jufe-algo/app/core_data/internal/spider"
 	"net/http"
 	"net/url"
 	"regexp"

@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	profile "cwxu-algo/api/user/v1/profile"
-	"cwxu-algo/app/agent/internal/agent/tool"
-	"cwxu-algo/app/common/conf"
-	"cwxu-algo/app/common/permission"
+	profile "jufe-algo/api/user/v1/profile"
+	"jufe-algo/app/agent/internal/agent/tool"
+	"jufe-algo/app/common/conf"
+	"jufe-algo/app/common/permission"
 
 	"github.com/volcengine/volcengine-go-sdk/service/arkruntime/model"
 )

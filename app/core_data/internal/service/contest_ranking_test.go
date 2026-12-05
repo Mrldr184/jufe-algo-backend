@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"cwxu-algo/api/core/v1/contest_log"
 	kratoserrors "github.com/go-kratos/kratos/v2/errors"
+	"jufe-algo/api/core/v1/contest_log"
 )
 
 // TestGetContestRankingInvalidContestIdReturnsNotFound 覆盖 docs/06 §4B 第 3 点

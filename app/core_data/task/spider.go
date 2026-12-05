@@ -1,11 +1,11 @@
 package task
 
 import (
-	"cwxu-algo/app/common/event"
-	"cwxu-algo/app/core_data/internal/data"
-	"cwxu-algo/app/core_data/internal/data/model"
-	spiderpkg "cwxu-algo/app/core_data/internal/spider"
 	"errors"
+	"jufe-algo/app/common/event"
+	"jufe-algo/app/core_data/internal/data"
+	"jufe-algo/app/core_data/internal/data/model"
+	spiderpkg "jufe-algo/app/core_data/internal/spider"
 	"strings"
 
 	"github.com/go-kratos/kratos/v2/log"

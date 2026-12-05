@@ -20,11 +20,11 @@ import (
 	"strings"
 	"time"
 
-	"cwxu-algo/app/common/contracts"
-	"cwxu-algo/app/common/utils/auth"
-	"cwxu-algo/app/core_data/internal/data"
-	"cwxu-algo/app/core_data/internal/data/dal"
-	"cwxu-algo/app/core_data/internal/data/model"
+	"jufe-algo/app/common/contracts"
+	"jufe-algo/app/common/utils/auth"
+	"jufe-algo/app/core_data/internal/data"
+	"jufe-algo/app/core_data/internal/data/dal"
+	"jufe-algo/app/core_data/internal/data/model"
 
 	kerrors "github.com/go-kratos/kratos/v2/errors"
 	"github.com/go-kratos/kratos/v2/log"

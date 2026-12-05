@@ -44,9 +44,9 @@ api:
 	       $(API_PROTO_FILES)
 
 .PHONY: build
-# build the single monolith binary (cmd/server -> bin/juxfe-algo)
+# build the single monolith binary (cmd/server -> bin/jufe-algo)
 build:
-	mkdir -p bin/ && go build -ldflags "-X main.Version=$(VERSION)" -o ./bin/juxfe-algo ./cmd/server
+	mkdir -p bin/ && go build -ldflags "-X main.Version=$(VERSION)" -o ./bin/jufe-algo ./cmd/server
 
 .PHONY: test
 # run tests

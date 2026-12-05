@@ -1,11 +1,11 @@
 package task
 
 import (
-	"cwxu-algo/app/common/event"
-	"cwxu-algo/app/core_data/internal/data/model"
-	spiderpkg "cwxu-algo/app/core_data/internal/spider"
 	"errors"
 	"fmt"
+	"jufe-algo/app/common/event"
+	"jufe-algo/app/core_data/internal/data/model"
+	spiderpkg "jufe-algo/app/core_data/internal/spider"
 	"strings"
 	"sync"
 	"testing"

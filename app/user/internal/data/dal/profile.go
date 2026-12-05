@@ -2,12 +2,12 @@ package dal
 
 import (
 	"context"
-	data2 "cwxu-algo/app/common/data"
-	"cwxu-algo/app/common/utils/auth"
-	"cwxu-algo/app/user/internal/data"
-	"cwxu-algo/app/user/internal/data/model"
 	"errors"
 	"fmt"
+	data2 "jufe-algo/app/common/data"
+	"jufe-algo/app/common/utils/auth"
+	"jufe-algo/app/user/internal/data"
+	"jufe-algo/app/user/internal/data/model"
 	"time"
 
 	"github.com/go-kratos/kratos/v2/log"

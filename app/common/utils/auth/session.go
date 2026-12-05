@@ -10,7 +10,7 @@ package auth
 import (
 	"context"
 
-	"cwxu-algo/app/common/permission"
+	"jufe-algo/app/common/permission"
 
 	kerrors "github.com/go-kratos/kratos/v2/errors"
 )

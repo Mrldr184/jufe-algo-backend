@@ -1,7 +1,7 @@
 package platform
 
 import (
-	"cwxu-algo/app/core_data/internal/biz/service"
+	"jufe-algo/app/core_data/internal/biz/service"
 	"strconv"
 	"testing"
 )

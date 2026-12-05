@@ -58,7 +58,7 @@ require_strong_secret() {
     fail "missing required secret: ${name}"
     return
   fi
-  if [[ "${value}" == "cwxu" || "${value}" == "change-me" || "${value}" == "changeme" || "${value}" == replace-with-* ]]; then
+  if [[ "${value}" == "jufe" || "${value}" == "change-me" || "${value}" == "changeme" || "${value}" == replace-with-* ]]; then
     fail "${name} is a default/placeholder value; set a strong secret before deploying"
   fi
 }
@@ -112,11 +112,11 @@ check_loopback_addr() {
   warn "${label} (${addr}) 未绑定 127.0.0.1；render-configs 将强制收口为 127.0.0.1"
 }
 
-echo "Running JUXFE Algo backend preflight..."
+echo "Running JUFE Algo backend preflight..."
 echo "Repository: ${repo_dir}"
 echo "Deploy dir: ${deploy_dir}"
 echo "App root: ${APP_ROOT:-<unset>}"
-echo "Target: juxfe-algo (single process) -> ${SERVER_HTTP_ADDR} / db ${POSTGRES_DB}"
+echo "Target: jufe-algo (single process) -> ${SERVER_HTTP_ADDR} / db ${POSTGRES_DB}"
 
 # pg_dump/pg_restore/tar 是 3 批备份加固后 backup-db.sh 的硬依赖（宿主机回退路径
 # 与压缩归档都要用）；容器模式仍优先用容器内 pg_dump。
@@ -280,8 +280,8 @@ if [[ -n "${APP_ROOT:-}" && -f "${oj_env_file}" ]]; then
   fi
 fi
 
-check_port_hint "juxfe-algo" "${SERVER_HTTP_ADDR:-}"
-check_loopback_addr "juxfe-algo" "${SERVER_HTTP_ADDR:-}"
+check_port_hint "jufe-algo" "${SERVER_HTTP_ADDR:-}"
+check_loopback_addr "jufe-algo" "${SERVER_HTTP_ADDR:-}"
 
 echo "Preflight finished with ${errors} error(s), ${warnings} warning(s)."
 if ((errors > 0)); then

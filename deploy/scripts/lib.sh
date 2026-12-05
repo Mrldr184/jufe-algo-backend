@@ -8,7 +8,7 @@ repo_dir="$(cd "${deploy_dir}/.." && pwd)"
 
 export PATH="/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin:${PATH}"
 
-# 1A 起是单服务（juxfe-algo）+ 单库（POSTGRES_DB）。
+# 1A 起是单服务（jufe-algo）+ 单库（POSTGRES_DB）。
 # 服务器上的 deploy/.env 不在 git 里，旧 .env 里只有 POSTGRES_USER_DB/POSTGRES_CORE_DB，
 # 所以新变量一律在这里补默认值，兼容老 .env 且无需在服务器上改文件。
 # 旧变量 POSTGRES_USER_DB/POSTGRES_CORE_DB 仅原样保留（回滚 pre-1a 时旧脚本还要用），
@@ -31,7 +31,7 @@ apply_compat_defaults() {
   export SMTP_FROM="${SMTP_FROM:-}"
 
   # 3 批：Redis 水位/服务健康巡检 timer 的日历（默认每 10 分钟），渲染进
-  # juxfe-algo-healthcheck.timer；旧 .env 没有该变量时用这个默认值。
+  # jufe-algo-healthcheck.timer；旧 .env 没有该变量时用这个默认值。
   export HEALTHCHECK_TIMER_ON_CALENDAR="${HEALTHCHECK_TIMER_ON_CALENDAR:-*:0/10}"
 }
 

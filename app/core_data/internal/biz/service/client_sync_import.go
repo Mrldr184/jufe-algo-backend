@@ -2,7 +2,7 @@ package service
 
 // 浏览器插件同步（阶段 2）的写库边界：只写 submit_logs + user_solved_problems（以及
 // 断点列 platforms.client_sync_head_submit_id / client_sync_completed_at、抓取状态
-// spider_sync_statuses、分页回执 client_sync_page_receipts），绝不写 JUXFE 不存在的
+// spider_sync_statuses、分页回执 client_sync_page_receipts），绝不写 JUFE 不存在的
 // daily_user_stats / user_ac_problems 等 goalgo 表，也不写 user_platform_stats 汇总表。
 
 import (
@@ -11,7 +11,7 @@ import (
 	"fmt"
 	"time"
 
-	"cwxu-algo/app/core_data/internal/data/model"
+	"jufe-algo/app/core_data/internal/data/model"
 
 	kerrors "github.com/go-kratos/kratos/v2/errors"
 	"gorm.io/gorm"

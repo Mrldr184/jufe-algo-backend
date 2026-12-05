@@ -15,8 +15,8 @@ import (
 	"sync"
 	"time"
 
-	"cwxu-algo/app/core_data/internal/data/model"
-	"cwxu-algo/app/core_data/internal/spider"
+	"jufe-algo/app/core_data/internal/data/model"
+	"jufe-algo/app/core_data/internal/spider"
 
 	"github.com/go-kratos/kratos/v2/log"
 	"golang.org/x/sync/singleflight"

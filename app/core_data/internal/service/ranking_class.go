@@ -21,8 +21,8 @@ import (
 	"sort"
 	"time"
 
-	"cwxu-algo/app/common/contracts"
-	data2 "cwxu-algo/app/common/data"
+	"jufe-algo/app/common/contracts"
+	data2 "jufe-algo/app/common/data"
 
 	"github.com/go-kratos/kratos/v2/errors"
 	"github.com/go-kratos/kratos/v2/log"

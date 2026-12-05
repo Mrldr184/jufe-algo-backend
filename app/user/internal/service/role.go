@@ -2,9 +2,9 @@ package service
 
 import (
 	"context"
-	"cwxu-algo/api/user/v1/role"
-	"cwxu-algo/app/common/permission"
-	"cwxu-algo/app/user/internal/data/dal"
+	"jufe-algo/api/user/v1/role"
+	"jufe-algo/app/common/permission"
+	"jufe-algo/app/user/internal/data/dal"
 
 	"github.com/go-kratos/kratos/v2/errors"
 	"github.com/go-kratos/kratos/v2/log"

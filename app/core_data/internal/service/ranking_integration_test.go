@@ -4,7 +4,7 @@ package service
 
 // 二期 B5 排行榜/班级统计集成测试（默认不参与 CI）：需要真实 PostgreSQL 16（迁移 0011）。
 //
-//	JUXFE_TEST_POSTGRES_DSN="postgres://postgres:postgres@127.0.0.1:15433/algo?sslmode=disable" \
+//	JUFE_TEST_POSTGRES_DSN="postgres://postgres:postgres@127.0.0.1:15433/algo?sslmode=disable" \
 //	  go test -tags=integration -run TestRankingIntegration ./app/core_data/internal/service
 //
 // 覆盖验收要求：班级榜=成员生涯 AC 合计、人均/本周口径、教师/测试号排除、classId/teamId 过滤、
@@ -20,10 +20,10 @@ import (
 	"testing"
 	"time"
 
-	"cwxu-algo/app/common/contracts"
-	migrate2 "cwxu-algo/app/common/data/migrate"
-	"cwxu-algo/app/core_data/internal/data"
-	"cwxu-algo/migrations"
+	"jufe-algo/app/common/contracts"
+	migrate2 "jufe-algo/app/common/data/migrate"
+	"jufe-algo/app/core_data/internal/data"
+	"jufe-algo/migrations"
 
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -33,9 +33,9 @@ import (
 // openRankingIntegrationDB 连接测试库、跑全部迁移并清空统计相关表。
 func openRankingIntegrationDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	dsn := os.Getenv("JUXFE_TEST_POSTGRES_DSN")
+	dsn := os.Getenv("JUFE_TEST_POSTGRES_DSN")
 	if dsn == "" {
-		t.Skip("JUXFE_TEST_POSTGRES_DSN 未设置，跳过排行榜集成测试")
+		t.Skip("JUFE_TEST_POSTGRES_DSN 未设置，跳过排行榜集成测试")
 	}
 	gdb, err := gorm.Open(postgres.Open(dsn), &gorm.Config{Logger: logger.Discard})
 	if err != nil {

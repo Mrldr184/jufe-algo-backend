@@ -1,4 +1,4 @@
-module cwxu-algo
+module jufe-algo
 
 go 1.26.0
 

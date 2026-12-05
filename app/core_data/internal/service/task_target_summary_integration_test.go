@@ -4,7 +4,7 @@ package service
 
 // 二期 B7 目标任务汇总集成测试（默认不参与 CI）：需要真实 PostgreSQL 16。
 //
-//	JUXFE_TEST_POSTGRES_DSN="postgres://postgres:postgres@127.0.0.1:15433/algo?sslmode=disable" \
+//	JUFE_TEST_POSTGRES_DSN="postgres://postgres:postgres@127.0.0.1:15433/algo?sslmode=disable" \
 //	  go test -tags=integration -run TestTaskTargetSummaryIntegration ./app/core_data/internal/service
 //
 // 覆盖：按班级/团队汇总任务、完成人数/完成率口径（复用 B3 判定引擎）、目标成员实时解析、
@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"cwxu-algo/app/core_data/internal/data/model"
+	"jufe-algo/app/core_data/internal/data/model"
 
 	kerrors "github.com/go-kratos/kratos/v2/errors"
 )

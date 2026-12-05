@@ -2,7 +2,7 @@
 # https://github.com/google/gnostic/tree/master/cmd/protoc-gen-openapi
 #
 # 4B 收口（OPS-06）：手写路由（team/message/system/profile 扩展、core 统计/抓取/快照/操作日志等）
-# 已全部补入 paths；所有受保护接口统一 security: cookieAuth（juxfe_sid）。
+# 已全部补入 paths；所有受保护接口统一 security: cookieAuth（jufe_sid）。
 # 阶段 2（B2/B3）：插件授权 5 个手写路由见 /v1/user/plugin/luogu/* 与 /v1/user/admin/plugins/authorizations；
 # 插件同步 3 个无 Cookie 路由见 /v1/core/spider/luogu-sync/{start,status,page}（Header token/session）；
 # 二期 B2（团队申请制）：/v1/user/team/* 14 条 + /v1/user/admin/team/* 3 条手写路由见本文件末尾 paths，
@@ -639,7 +639,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/JuxfeMeReply'
+                $ref: '#/components/schemas/JufeMeReply'
         '401':
           description: 未登录或会话已失效
   /v1/user/auth/logout:
@@ -655,7 +655,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/JuxfeLogoutReply'
+                $ref: '#/components/schemas/JufeLogoutReply'
   /v1/core/spider/unbind:
     post:
       tags:
@@ -669,14 +669,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/JuxfeUnbindReq'
+              $ref: '#/components/schemas/JufeUnbindReq'
       responses:
         '200':
           description: OK
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/JuxfeUnbindReply'
+                $ref: '#/components/schemas/JufeUnbindReply'
   /v1/core/spider/luogu/resolve-user:
     get:
       tags:
@@ -698,7 +698,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/JuxfeResolveLuoguUserReply'
+                $ref: '#/components/schemas/JufeResolveLuoguUserReply'
   /v1/core/statistic/class-detail:
     get:
       tags:
@@ -721,7 +721,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/JuxfeClassDetailResponse'
+                $ref: '#/components/schemas/JufeClassDetailResponse'
         '404':
           description: 班级不存在
   /v1/core/statistic/class-teams:
@@ -746,7 +746,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/JuxfeClassTeamsResponse'
+                $ref: '#/components/schemas/JufeClassTeamsResponse'
         '404':
           description: 班级不存在
   /v1/core/statistic/ranking:
@@ -801,7 +801,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/JuxfeRankingResponse'
+                $ref: '#/components/schemas/JufeRankingResponse'
   /v1/user/message/conversations:
     get:
       tags:
@@ -1652,7 +1652,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/JuxfePluginAuthorizeCodeRequest'
+              $ref: '#/components/schemas/JufePluginAuthorizeCodeRequest'
       security:
       - cookieAuth: []
       responses:
@@ -1661,7 +1661,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/JuxfePluginAuthorizeCodeReply'
+                $ref: '#/components/schemas/JufePluginAuthorizeCodeReply'
         '400':
           description: 参数 / 风险确认 / PKCE challenge / state 校验失败（reason 见 v5 §6.2）
         '401':
@@ -1677,7 +1677,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/JuxfePluginTokenRequest'
+              $ref: '#/components/schemas/JufePluginTokenRequest'
       security: []
       responses:
         '200':
@@ -1685,7 +1685,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/JuxfePluginTokenReply'
+                $ref: '#/components/schemas/JufePluginTokenReply'
         '401':
           description: 授权码无效 / state 不匹配 / PKCE 校验失败
         '429':
@@ -1704,7 +1704,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/JuxfePluginListAuthorizationsReply'
+                $ref: '#/components/schemas/JufePluginListAuthorizationsReply'
         '401':
           description: 未登录
   /v1/user/plugin/luogu/revoke:
@@ -1718,7 +1718,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/JuxfePluginRevokeRequest'
+              $ref: '#/components/schemas/JufePluginRevokeRequest'
       security:
       - cookieAuth: []
       responses:
@@ -1727,7 +1727,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/JuxfePluginRevokeReply'
+                $ref: '#/components/schemas/JufePluginRevokeReply'
         '400':
           description: 撤销参数无效
         '401':
@@ -1771,7 +1771,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/JuxfePluginAdminListReply'
+                $ref: '#/components/schemas/JufePluginAdminListReply'
         '401':
           description: 未登录
         '403':
@@ -1780,10 +1780,10 @@ paths:
     post:
       tags:
       - Plugin
-      summary: 开始/恢复浏览器插件同步会话（无 Cookie；Header X-Juxfe-Plugin-Token）
+      summary: 开始/恢复浏览器插件同步会话（无 Cookie；Header X-Jufe-Plugin-Token）
       operationId: Plugin_LuoguSyncStart
       parameters:
-      - name: X-Juxfe-Plugin-Token
+      - name: X-Jufe-Plugin-Token
         in: header
         required: true
         schema:
@@ -1855,10 +1855,10 @@ paths:
     get:
       tags:
       - Plugin
-      summary: 查询插件同步进度（无 Cookie；Header X-Juxfe-Sync-Session；每次续期 30 分钟）
+      summary: 查询插件同步进度（无 Cookie；Header X-Jufe-Sync-Session；每次续期 30 分钟）
       operationId: Plugin_LuoguSyncStatus
       parameters:
-      - name: X-Juxfe-Sync-Session
+      - name: X-Jufe-Sync-Session
         in: header
         required: true
         schema:
@@ -1908,10 +1908,10 @@ paths:
     post:
       tags:
       - Plugin
-      summary: 上传一页提交记录（无 Cookie；Header X-Juxfe-Sync-Session；每页回执幂等）
+      summary: 上传一页提交记录（无 Cookie；Header X-Jufe-Sync-Session；每页回执幂等）
       operationId: Plugin_LuoguSyncPage
       parameters:
-      - name: X-Juxfe-Sync-Session
+      - name: X-Jufe-Sync-Session
         in: header
         required: true
         schema:
@@ -1940,7 +1940,7 @@ paths:
                 records:
                   type: array
                   items:
-                    $ref: '#/components/schemas/JuxfePluginSyncRecord'
+                    $ref: '#/components/schemas/JufePluginSyncRecord'
                 platform:
                   type: string
                   enum: [LuoGu, QOJ]
@@ -2356,7 +2356,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/JuxfeClassListReply'
+                $ref: '#/components/schemas/JufeClassListReply'
         '400':
           description: term/type 参数非法
         '403':
@@ -2405,7 +2405,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/JuxfeAdminClassActionReply'
+                $ref: '#/components/schemas/JufeAdminClassActionReply'
         '400':
           description: 参数非法
         '403':
@@ -2450,7 +2450,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/JuxfeAdminClassActionReply'
+                $ref: '#/components/schemas/JufeAdminClassActionReply'
         '403':
           description: 非管理员
         '404':
@@ -2516,7 +2516,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/JuxfeAdminClassActionReply'
+                $ref: '#/components/schemas/JufeAdminClassActionReply'
         '400':
           description: 源/目标相同、跨类型或目标已归档
         '403':
@@ -2551,7 +2551,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/JuxfeAdminOrgTermReply'
+                $ref: '#/components/schemas/JufeAdminOrgTermReply'
         '400':
           description: term 格式非法
         '403':
@@ -2956,7 +2956,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/JuxfeTeamOfUserReply'
+                $ref: '#/components/schemas/JufeTeamOfUserReply'
         '400':
           description: userId 缺失
         '404':
@@ -3801,7 +3801,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/JuxfeTaskTargetSummaryReply'
+                $ref: '#/components/schemas/JufeTaskTargetSummaryReply'
         '400':
           description: targetType/targetId/status 非法
         '401':
@@ -4520,7 +4520,7 @@ components:
     cookieAuth:
       type: apiKey
       in: cookie
-      name: juxfe_sid
+      name: jufe_sid
       description: 登录成功后下发的 HttpOnly 会话 Cookie（服务端 Redis Session，30 天绝对有效期 / 7 天滑动有效期）。
   schemas:
     api.agent.v1.summary.GetSummaryReply:
@@ -5288,7 +5288,7 @@ components:
           type: string
         message:
           type: string
-    JuxfeMeReply:
+    JufeMeReply:
       type: object
       properties:
         code:
@@ -5297,8 +5297,8 @@ components:
         message:
           type: string
         data:
-          $ref: '#/components/schemas/JuxfeMeData'
-    JuxfeMeData:
+          $ref: '#/components/schemas/JufeMeData'
+    JufeMeData:
       type: object
       properties:
         userId:
@@ -5349,14 +5349,14 @@ components:
           - disabled
         isTest:
           type: boolean
-    JuxfeLogoutReply:
+    JufeLogoutReply:
       type: object
       properties:
         success:
           type: boolean
         message:
           type: string
-    JuxfeUnbindReq:
+    JufeUnbindReq:
       type: object
       required:
       - userId
@@ -5374,7 +5374,7 @@ components:
           - LuoGu
           - QOJ
           - LeetCode
-    JuxfeUnbindReply:
+    JufeUnbindReply:
       type: object
       properties:
         code:
@@ -5389,7 +5389,7 @@ components:
           type: string
         removed:
           type: boolean
-    JuxfeResolveLuoguUserReply:
+    JufeResolveLuoguUserReply:
       type: object
       properties:
         code:
@@ -5401,7 +5401,7 @@ components:
           type: string
         username:
           type: string
-    JuxfeRankingResponse:
+    JufeRankingResponse:
       type: object
       properties:
         code:
@@ -5410,8 +5410,8 @@ components:
         message:
           type: string
         data:
-          $ref: '#/components/schemas/JuxfeRankingData'
-    JuxfeRankingData:
+          $ref: '#/components/schemas/JufeRankingData'
+    JufeRankingData:
       type: object
       properties:
         mode:
@@ -5429,8 +5429,8 @@ components:
         list:
           type: array
           items:
-            $ref: '#/components/schemas/JuxfeRankingRow'
-    JuxfeRankingRow:
+            $ref: '#/components/schemas/JufeRankingRow'
+    JufeRankingRow:
       type: object
       description: >-
         user 行填 userId/period + 展示用组织信息 classId/className、electiveClassId/electiveClassName、
@@ -5514,10 +5514,10 @@ components:
           type: object
           properties:
             submit:
-              $ref: '#/components/schemas/JuxfeRankingCount'
+              $ref: '#/components/schemas/JufeRankingCount'
             ac:
-              $ref: '#/components/schemas/JuxfeRankingCount'
-    JuxfeRankingCount:
+              $ref: '#/components/schemas/JufeRankingCount'
+    JufeRankingCount:
       type: object
       properties:
         today:
@@ -5544,7 +5544,7 @@ components:
         total:
           type: integer
           format: int64
-    JuxfeClassDetailResponse:
+    JufeClassDetailResponse:
       type: object
       properties:
         code:
@@ -5553,28 +5553,28 @@ components:
         message:
           type: string
         data:
-          $ref: '#/components/schemas/JuxfeClassDetailData'
-    JuxfeClassDetailData:
+          $ref: '#/components/schemas/JufeClassDetailData'
+    JufeClassDetailData:
       type: object
       properties:
         summary:
-          $ref: '#/components/schemas/JuxfeClassDetailSummary'
+          $ref: '#/components/schemas/JufeClassDetailSummary'
         members:
           type: array
           description: 班级成员表（同时作为班内榜，按生涯 AC 降序，rank 从 1 开始；不返回学号）
           items:
-            $ref: '#/components/schemas/JuxfeClassMemberRow'
+            $ref: '#/components/schemas/JufeClassMemberRow'
         dailyAc:
           type: array
           description: 近 365 天每日 AC 合计（上海自然日，零填充；力扣无历史逐日 AC，只含 submit_logs 明细）
           items:
-            $ref: '#/components/schemas/JuxfeRankingDailyPoint'
+            $ref: '#/components/schemas/JufeRankingDailyPoint'
         dailyActive:
           type: array
           description: 近 365 天每日活跃人数（submit_logs 任意提交 ∪ 力扣日汇总 submit_cnt>0，按用户去重）
           items:
-            $ref: '#/components/schemas/JuxfeRankingDailyPoint'
-    JuxfeClassDetailSummary:
+            $ref: '#/components/schemas/JufeRankingDailyPoint'
+    JufeClassDetailSummary:
       type: object
       properties:
         classId:
@@ -5600,7 +5600,7 @@ components:
         weekAc:
           type: integer
           format: int64
-    JuxfeClassMemberRow:
+    JufeClassMemberRow:
       type: object
       properties:
         rank:
@@ -5625,7 +5625,7 @@ components:
           type: integer
           format: int64
           description: 最近提交 Unix 秒（无提交为 0）
-    JuxfeRankingDailyPoint:
+    JufeRankingDailyPoint:
       type: object
       properties:
         date:
@@ -5634,7 +5634,7 @@ components:
         count:
           type: integer
           format: int64
-    JuxfeClassTeamsResponse:
+    JufeClassTeamsResponse:
       type: object
       properties:
         code:
@@ -5643,8 +5643,8 @@ components:
         message:
           type: string
         data:
-          $ref: '#/components/schemas/JuxfeClassTeamsData'
-    JuxfeClassTeamsData:
+          $ref: '#/components/schemas/JufeClassTeamsData'
+    JufeClassTeamsData:
       type: object
       properties:
         classId:
@@ -5660,8 +5660,8 @@ components:
           type: array
           description: 队长当前属于该班的 active 团队（已解散团队不返回；按合计 AC 降序）
           items:
-            $ref: '#/components/schemas/JuxfeClassTeamRow'
-    JuxfeClassTeamRow:
+            $ref: '#/components/schemas/JufeClassTeamRow'
+    JufeClassTeamRow:
       type: object
       properties:
         teamId:
@@ -5686,7 +5686,7 @@ components:
         weekAc:
           type: integer
           format: int64
-    JuxfeClassListReply:
+    JufeClassListReply:
       type: object
       properties:
         code:
@@ -5700,8 +5700,8 @@ components:
         list:
           type: array
           items:
-            $ref: '#/components/schemas/JuxfeClassListItem'
-    JuxfeClassListItem:
+            $ref: '#/components/schemas/JufeClassListItem'
+    JufeClassListItem:
       type: object
       properties:
         id:
@@ -5724,7 +5724,7 @@ components:
           type: integer
           format: int64
           description: 当前引用该班的未删除用户数（含离校/毕业，用于删除保护）
-    JuxfeAdminClassActionReply:
+    JufeAdminClassActionReply:
       type: object
       properties:
         code:
@@ -5739,7 +5739,7 @@ components:
           type: integer
           format: int64
           description: merge 时迁移的成员数
-    JuxfeAdminOrgTermReply:
+    JufeAdminOrgTermReply:
       type: object
       properties:
         code:
@@ -5751,7 +5751,7 @@ components:
           type: string
         oldTerm:
           type: string
-    JuxfeTeamOfUserReply:
+    JufeTeamOfUserReply:
       type: object
       properties:
         code:
@@ -5769,7 +5769,7 @@ components:
               format: int64
             teamName:
               type: string
-    JuxfeTaskTargetSummaryReply:
+    JufeTaskTargetSummaryReply:
       type: object
       properties:
         code:
@@ -5778,8 +5778,8 @@ components:
         message:
           type: string
         data:
-          $ref: '#/components/schemas/JuxfeTaskTargetSummaryData'
-    JuxfeTaskTargetSummaryData:
+          $ref: '#/components/schemas/JufeTaskTargetSummaryData'
+    JufeTaskTargetSummaryData:
       type: object
       properties:
         targetType:
@@ -5797,8 +5797,8 @@ components:
         list:
           type: array
           items:
-            $ref: '#/components/schemas/JuxfeTaskTargetSummaryRow'
-    JuxfeTaskTargetSummaryRow:
+            $ref: '#/components/schemas/JufeTaskTargetSummaryRow'
+    JufeTaskTargetSummaryRow:
       type: object
       properties:
         taskId:
@@ -5830,7 +5830,7 @@ components:
           type: number
           format: double
           description: 完成百分比（0–100，保留两位小数；无成员为 0）
-    JuxfePluginAuthorizeCodeRequest:
+    JufePluginAuthorizeCodeRequest:
       type: object
       required:
       - platform
@@ -5872,7 +5872,7 @@ components:
         scope:
           type: string
           example: oj.sync
-    JuxfePluginAuthorizeCodeReply:
+    JufePluginAuthorizeCodeReply:
       type: object
       properties:
         code:
@@ -5885,7 +5885,7 @@ components:
           format: int64
         scope:
           type: string
-    JuxfePluginTokenRequest:
+    JufePluginTokenRequest:
       type: object
       required:
       - code
@@ -5902,7 +5902,7 @@ components:
           type: string
         scope:
           type: string
-    JuxfePluginTokenReply:
+    JufePluginTokenReply:
       type: object
       properties:
         deviceToken:
@@ -5916,7 +5916,7 @@ components:
           format: int64
         scope:
           type: string
-    JuxfePluginAuthorizationItem:
+    JufePluginAuthorizationItem:
       type: object
       properties:
         id:
@@ -5953,14 +5953,14 @@ components:
         revokedAt:
           type: integer
           format: int64
-    JuxfePluginListAuthorizationsReply:
+    JufePluginListAuthorizationsReply:
       type: object
       properties:
         authorizations:
           type: array
           items:
-            $ref: '#/components/schemas/JuxfePluginAuthorizationItem'
-    JuxfePluginRevokeRequest:
+            $ref: '#/components/schemas/JufePluginAuthorizationItem'
+    JufePluginRevokeRequest:
       type: object
       properties:
         authorizationId:
@@ -5970,14 +5970,14 @@ components:
         all:
           type: boolean
           description: true 表示撤销本人全部有效授权
-    JuxfePluginRevokeReply:
+    JufePluginRevokeReply:
       type: object
       properties:
         revokedCount:
           type: integer
-    JuxfePluginAdminPluginAuthorizationItem:
+    JufePluginAdminPluginAuthorizationItem:
       allOf:
-      - $ref: '#/components/schemas/JuxfePluginAuthorizationItem'
+      - $ref: '#/components/schemas/JufePluginAuthorizationItem'
       - type: object
         properties:
           userId:
@@ -5990,13 +5990,13 @@ components:
           status:
             type: string
             enum: [active, expired, revoked]
-    JuxfePluginAdminListReply:
+    JufePluginAdminListReply:
       type: object
       properties:
         list:
           type: array
           items:
-            $ref: '#/components/schemas/JuxfePluginAdminPluginAuthorizationItem'
+            $ref: '#/components/schemas/JufePluginAdminPluginAuthorizationItem'
         total:
           type: integer
           format: int64
@@ -6006,7 +6006,7 @@ components:
         pageSize:
           type: integer
           format: int64
-    JuxfePluginSyncRecord:
+    JufePluginSyncRecord:
       type: object
       required: [submitId, problem]
       properties:

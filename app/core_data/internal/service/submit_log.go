@@ -2,12 +2,12 @@ package service
 
 import (
 	"context"
-	"cwxu-algo/api/core/v1/submit_log"
-	"cwxu-algo/app/common/utils"
-	"cwxu-algo/app/core_data/internal/data"
-	"cwxu-algo/app/core_data/internal/data/dal"
-	"cwxu-algo/app/core_data/internal/data/model"
 	"fmt"
+	"jufe-algo/api/core/v1/submit_log"
+	"jufe-algo/app/common/utils"
+	"jufe-algo/app/core_data/internal/data"
+	"jufe-algo/app/core_data/internal/data/dal"
+	"jufe-algo/app/core_data/internal/data/model"
 	"strconv"
 	"time"
 

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"cwxu-algo/app/core_data/internal/spider"
+	"jufe-algo/app/core_data/internal/spider"
 )
 
 // TestLuoGuServerSyncDisabled 锁死 D9：洛谷服务端抓取已下线，任何遗留调用都必须 fail-closed。

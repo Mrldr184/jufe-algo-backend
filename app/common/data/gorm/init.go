@@ -3,7 +3,7 @@ package gorm
 import (
 	"time"
 
-	"cwxu-algo/app/common/conf"
+	"jufe-algo/app/common/conf"
 
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"

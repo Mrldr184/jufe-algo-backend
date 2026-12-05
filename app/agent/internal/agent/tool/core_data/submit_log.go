@@ -2,11 +2,11 @@ package core_data
 
 import (
 	"context"
-	"cwxu-algo/api/core/v1/submit_log"
-	"cwxu-algo/app/common/contracts"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"jufe-algo/api/core/v1/submit_log"
+	"jufe-algo/app/common/contracts"
 	"time"
 
 	"github.com/go-kratos/kratos/v2/log"

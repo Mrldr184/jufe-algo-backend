@@ -589,7 +589,7 @@ const file_core_v1_statistic_statistic_proto_rawDesc = "" +
 	"\tStatistic\x12t\n" +
 	"\aHeatmap\x12!.api.core.v1.statistic.HeatmapReq\x1a\".api.core.v1.statistic.HeatmapResp\"\"\x82\xd3\xe4\x93\x02\x1c\x12\x1a/v1/core/statistic/heatmap\x12\x7f\n" +
 	"\vPeriodCount\x12%.api.core.v1.statistic.PeriodCountReq\x1a&.api.core.v1.statistic.PeriodCountResp\"!\x82\xd3\xe4\x93\x02\x1b\x12\x19/v1/core/statistic/periodBD\n" +
-	"\x15api.core.v1.statisticP\x01Z)cwxu-algo/api/core/v1/statistic;statisticb\x06proto3"
+	"\x15api.core.v1.statisticP\x01Z)jufe-algo/api/core/v1/statistic;statisticb\x06proto3"
 
 var (
 	file_core_v1_statistic_statistic_proto_rawDescOnce sync.Once

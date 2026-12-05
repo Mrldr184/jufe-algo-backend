@@ -4,7 +4,7 @@ package api.core.v1.contest_log;
 
 import "google/api/annotations.proto";
 
-option go_package = "cwxu-algo/api/core/v1/contest_log;contest_log";
+option go_package = "jufe-algo/api/core/v1/contest_log;contest_log";
 option java_multiple_files = true;
 option java_package = "api.core.v1.contest_log";
 

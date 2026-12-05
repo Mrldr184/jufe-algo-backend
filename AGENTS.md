@@ -1,13 +1,13 @@
-# JUXFE Algo Backend — 开发者与 AI 必读
+# JUFE Algo Backend — 开发者与 AI 必读
 
 > **这是后端仓库对 AI 和协作者的唯一权威说明。** 动手改代码前先读完这篇；其他文档各管各的事，别在别处重复抄一份导致内容打架。
 
 ## 一、项目一句话介绍
 
-校队算法训练数据平台（JUXFE Algo / 枫零社）的 Go 后端。服务端定时抓取 CodeForces、AtCoder、NowCoder 与力扣中国站（`leetcode.cn`）的公开提交和比赛记录；洛谷/QOJ 的浏览器同步插件规划在**阶段 2**，阶段 1 只完成底座（用户名解析 UID、34 种语言映射、无服务端凭据时跳过定时重爬）。给网页提供刷题统计、排行、团队、公告和后台管理，数据全部存在自己的服务器上。
+校队算法训练数据平台（JUFE Algo / 枫零社）的 Go 后端。服务端定时抓取 CodeForces、AtCoder、NowCoder 与力扣中国站（`leetcode.cn`）的公开提交和比赛记录；洛谷/QOJ 的浏览器同步插件规划在**阶段 2**，阶段 1 只完成底座（用户名解析 UID、34 种语言映射、无服务端凭据时跳过定时重爬）。给网页提供刷题统计、排行、团队、公告和后台管理，数据全部存在自己的服务器上。
 
 - 上游来源：[WUSTACM/WUST-Algo-tracker](https://github.com/WUSTACM/WUST-Algo-tracker)（MIT，源自 CWXU-Algo）
-- 配套前端：[Mrldr184/juxfe-algo-frontend](https://github.com/Mrldr184/juxfe-algo-frontend)
+- 配套前端：[Mrldr184/jufe-algo-frontend](https://github.com/Mrldr184/jufe-algo-frontend)
 - 支持的 OJ：CodeForces、AtCoder、NowCoder、LuoGu、QOJ、LeetCode。**力扣仅支持中国站 `leetcode.cn`，不支持国际站 `leetcode.com`**；**洛谷/QOJ 的服务端抓取已硬禁用（D9），只能通过阶段 2 浏览器插件同步**，`conf/oj.env` 禁止配置这两个平台的账号。
 
 ## 二、核心技术栈
@@ -42,14 +42,14 @@ deploy/                      # 部署脚本、配置模板、systemd 模板、Do
 ## 四、平时常用的命令
 
 ```bash
-make build            # 编译单个程序到 ./bin/juxfe-algo
+make build            # 编译单个程序到 ./bin/jufe-algo
 make test             # 跑单元测试（go test ./...）
 make vet              # 静态检查（go vet ./...）
 make ci               # 本地跑完 test + vet + build
 
 go run ./cmd/server -conf <配置目录>   # 本地跑起来（首次启动自动建表）
 go test ./app/core_data/...            # 只测爬虫和统计模块
-go build -o /tmp/juxfe-algo ./cmd/server
+go build -o /tmp/jufe-algo ./cmd/server
 ```
 
 提 PR 后 GitHub CI（`.github/workflows/ci.yml`）会自动跑：gitleaks 密钥扫描 → shellcheck → 文档检查（`.github/scripts/check-docs.sh`）→ `make test` → `make vet` → `govulncheck` → 编译 `cmd/server`。
@@ -84,7 +84,7 @@ go build -o /tmp/juxfe-algo ./cmd/server
 - device_token 有效期 90 天；撤销 = DB `revoked_at` + Redis `luogu:plugin:authorization:revoked:<id>`（TTL = max(剩余有效期, 30 分钟)）；`contracts.UserBridge.ValidatePluginToken` 在同步热路径 fail-closed 校验并更新 `last_used_at`。
 - 风险协议版本 `PluginRiskVersion`（`app/user/internal/service/plugin_authorization.go`，当前 `2026-12-04-v1`）必须与前端授权页 `risk_version`、油猴脚本 `RISK_VERSION` **三处一致**；scope 固定 `oj.sync`。
 - 三重鉴权（v5 §6.10）：`token`、claim-code 兜底与 3 个同步 operation（ClientSyncStart/Status/Page）进登录白名单（无 Cookie；二期 B1 后白名单为 9 项，新增学生认领注册）；`cmd/server/app.go` 对 3 条插件 POST 做 CSRF 精确豁免（必须写后端真实 `/v1/...` 路径）；被豁免接口只认 Header Token / Session，不回落 Cookie 身份。
-- 同步 3 接口（B3，`app/core_data/internal/service/client_sync.go`）：`POST /v1/core/spider/luogu-sync/start`（Header `X-Juxfe-Plugin-Token`）、`GET .../status`、`POST .../page`（Header `X-Juxfe-Sync-Session`）。Redis Lua 状态机：issuance 重放（同 authorization+request_id 返回同一会话）、active 忙判定（2 分钟无进展视为 abandoned 可被替换）、5 分钟 cooldown、30 分钟会话（status 续期）、restart≤3、分页回执 `client_sync_page_receipts` 幂等 + digest、断点 `checkpoint`/远端 `remote_end` 完成判定。
+- 同步 3 接口（B3，`app/core_data/internal/service/client_sync.go`）：`POST /v1/core/spider/luogu-sync/start`（Header `X-Jufe-Plugin-Token`）、`GET .../status`、`POST .../page`（Header `X-Jufe-Sync-Session`）。Redis Lua 状态机：issuance 重放（同 authorization+request_id 返回同一会话）、active 忙判定（2 分钟无进展视为 abandoned 可被替换）、5 分钟 cooldown、30 分钟会话（status 续期）、restart≤3、分页回执 `client_sync_page_receipts` 幂等 + digest、断点 `checkpoint`/远端 `remote_end` 完成判定。
 - 页大小硬校验：洛谷 per_page≤20 且 records≤20、remote_count≤10,000,000、页内条数必须与远端总数一致；QOJ per_page≤100 且 has_next 时满页。单会话≤500 页 / ≤20000 条，超出终止并保留断点。
 - 落库红线：只写 `submit_logs` + `user_solved_problems`（复用 `persistFetchedSubmitLogs` 事务骨架），绝不写 goalgo 的 daily_user_stats 等 4 张表，也不写 `user_platform_stats` / `user_platform_daily_stats`；完成后更新 `platforms.client_sync_head_submit_id/client_sync_completed_at` 与 `spider_sync_statuses=success`。每次 start 写 `client_sync_audits`（保留 7 天），终态写 operation_logs 摘要（禁止 token/Cookie/HTML）。
 - 换绑/解绑/删号：同一事务清插件授权 + 审计 + 分页回执 + 5 张业务表，事务提交后 best-effort 清 Redis 活跃会话（`SpiderService.BindClientSyncPurger`）。
@@ -269,7 +269,7 @@ go build -o /tmp/juxfe-algo ./cmd/server
 | --- | --- | --- |
 | 服务配置 | 服务器 `deploy/.env` → 脚本渲染到 `/opt/wust-algo/conf/server/config.yaml`（`0600` 权限） | **不进 git**；生产只改服务器上的 `.env` |
 | 单库名称 | `POSTGRES_DB`（默认 `algo`） | 启动时由 `goose/v3` 自动升级表结构 |
-| 登录 Cookie | `SESSION_COOKIE_SECURE` | 线上 HTTPS 必须 `true`（Cookie 名 `juxfe_sid`，HttpOnly + SameSite=Lax） |
+| 登录 Cookie | `SESSION_COOKIE_SECURE` | 线上 HTTPS 必须 `true`（Cookie 名 `jufe_sid`，HttpOnly + SameSite=Lax） |
 | 教师邀请码 | `TEACHER_INVITE_CODE` + 库内 `system_configs.register.invite_code.teacher` | 只用于教师注册（role3）；学生改为学号+姓名认领，旧 `REGISTER_INVITE_CODE` 已作废 |
 | 初始管理员 | `BOOTSTRAP_ADMIN_USERNAME` / `BOOTSTRAP_ADMIN_PASSWORD` | 启动时幂等创建 role2；已有管理员则跳过；env 是网页明文密码，服务端 SHA-256 后 bcrypt；密码不写日志 |
 | 图片上传目录 | `UPLOAD_DIR` | 二期 B4 文化板块图片上传目录（默认 `./data/uploads`，按 `yyyy/mm/<随机>.<ext>` 落盘；目录需对服务运行用户可写） |

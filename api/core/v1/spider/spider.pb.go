@@ -1115,7 +1115,7 @@ const file_core_v1_spider_spider_proto_rawDesc = "" +
 	"\x03Job\x12\x1a.api.core.v1.spider.JobReq\x1a\x1a.api.core.v1.spider.JobRes\"\x1b\x82\xd3\xe4\x93\x02\x15\x12\x13/v1/core/spider/job\x12^\n" +
 	"\x04Jobs\x12\x1b.api.core.v1.spider.JobsReq\x1a\x1b.api.core.v1.spider.JobsRes\"\x1c\x82\xd3\xe4\x93\x02\x16\x12\x14/v1/core/spider/jobs\x12f\n" +
 	"\x06Status\x12\x1d.api.core.v1.spider.StatusReq\x1a\x1d.api.core.v1.spider.StatusRes\"\x1e\x82\xd3\xe4\x93\x02\x18\x12\x16/v1/core/spider/statusB;\n" +
-	"\x12api.core.v1.spiderP\x01Z#cwxu-algo/api/core/v1/spider;spiderb\x06proto3"
+	"\x12api.core.v1.spiderP\x01Z#jufe-algo/api/core/v1/spider;spiderb\x06proto3"
 
 var (
 	file_core_v1_spider_spider_proto_rawDescOnce sync.Once

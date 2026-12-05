@@ -2,11 +2,11 @@ package service
 
 import (
 	"context"
-	"cwxu-algo/app/common/event"
-	"cwxu-algo/app/core_data/internal/spider"
-	"cwxu-algo/app/core_data/task"
 	"errors"
 	"fmt"
+	"jufe-algo/app/common/event"
+	"jufe-algo/app/core_data/internal/spider"
+	"jufe-algo/app/core_data/task"
 	"sync"
 	"testing"
 	"time"

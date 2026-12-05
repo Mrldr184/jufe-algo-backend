@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"cwxu-algo/app/common/utils"
+	"jufe-algo/app/common/utils"
 
 	"github.com/redis/go-redis/v9"
 )

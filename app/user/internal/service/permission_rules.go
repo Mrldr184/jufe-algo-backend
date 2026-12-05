@@ -1,6 +1,6 @@
 package service
 
-import "cwxu-algo/app/common/permission"
+import "jufe-algo/app/common/permission"
 
 func canSetUserRole(callerID int64, callerRole int, targetID int64, targetRole int, newRole int) bool {
 	if callerRole != permission.RoleAdmin {

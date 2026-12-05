@@ -4,7 +4,7 @@ package service
 
 // 认领注册集成测试（默认不参与 CI）：需要真实 PostgreSQL 16。
 //
-//	JUXFE_TEST_POSTGRES_DSN="postgres://postgres:postgres@127.0.0.1:15433/algo?sslmode=disable" \
+//	JUFE_TEST_POSTGRES_DSN="postgres://postgres:postgres@127.0.0.1:15433/algo?sslmode=disable" \
 //	  go test -tags=integration -run TestClaimRegisterIntegration ./app/user/internal/service
 //
 // 覆盖：7 位 / 10 位学号认领成功、姓名不符、已认领、名单无此人、班级双外键带出、条目标记 claimed。
@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"cwxu-algo/app/common/data/migrate"
-	"cwxu-algo/app/user/internal/data/model"
-	"cwxu-algo/migrations"
+	"jufe-algo/app/common/data/migrate"
+	"jufe-algo/app/user/internal/data/model"
+	"jufe-algo/migrations"
 
 	kerrors "github.com/go-kratos/kratos/v2/errors"
 	"gorm.io/driver/postgres"
@@ -28,9 +28,9 @@ import (
 
 func openIntegrationDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	dsn := os.Getenv("JUXFE_TEST_POSTGRES_DSN")
+	dsn := os.Getenv("JUFE_TEST_POSTGRES_DSN")
 	if dsn == "" {
-		t.Skip("JUXFE_TEST_POSTGRES_DSN 未设置，跳过认领注册集成测试")
+		t.Skip("JUFE_TEST_POSTGRES_DSN 未设置，跳过认领注册集成测试")
 	}
 	gdb, err := gorm.Open(postgres.Open(dsn), &gorm.Config{Logger: logger.Discard})
 	if err != nil {

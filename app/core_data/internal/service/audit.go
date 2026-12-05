@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 
-	"cwxu-algo/app/common/utils/auth"
-	"cwxu-algo/app/core_data/internal/data/model"
+	"jufe-algo/app/common/utils/auth"
+	"jufe-algo/app/core_data/internal/data/model"
 
 	"github.com/go-kratos/kratos/v2/log"
 	"gorm.io/gorm"

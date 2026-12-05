@@ -668,7 +668,7 @@ const file_user_v1_group_group_proto_rawDesc = "" +
 	"\x06Update\x12\x1d.api.user.group.UpdateRequest\x1a\x1b.api.user.group.UpdateReply\" \x82\xd3\xe4\x93\x02\x1a:\x01*\"\x15/v1/user/group/update\x12W\n" +
 	"\x03Get\x12\x1a.api.user.group.GetRequest\x1a\x18.api.user.group.GetReply\"\x1a\x82\xd3\xe4\x93\x02\x14\x12\x12/v1/user/group/get\x12[\n" +
 	"\x04List\x12\x1b.api.user.group.ListRequest\x1a\x19.api.user.group.ListReply\"\x1b\x82\xd3\xe4\x93\x02\x15\x12\x13/v1/user/group/listB2\n" +
-	"\x0eapi.user.groupP\x01Z\x1ecwxu-algo/api/user/group;groupb\x06proto3"
+	"\x0eapi.user.groupP\x01Z\x1ejufe-algo/api/user/group;groupb\x06proto3"
 
 var (
 	file_user_v1_group_group_proto_rawDescOnce sync.Once

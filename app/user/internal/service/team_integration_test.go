@@ -4,7 +4,7 @@ package service
 
 // 二期团队集成测试（默认不参与 CI）：需要真实 PostgreSQL 16。
 //
-//	JUXFE_TEST_POSTGRES_DSN="postgres://postgres:postgres@127.0.0.1:15433/algo?sslmode=disable" \
+//	JUFE_TEST_POSTGRES_DSN="postgres://postgres:postgres@127.0.0.1:15433/algo?sslmode=disable" \
 //	  go test -tags=integration -run TestTeamIntegration ./app/user/internal/service
 //
 // 覆盖验收要求：建队→申请→审批→满员拒绝→重复审批→移出→退出→转让→解散→解散后可入新队；
@@ -16,11 +16,11 @@ import (
 	"sync"
 	"testing"
 
-	"cwxu-algo/app/common/contracts"
-	"cwxu-algo/app/common/permission"
-	"cwxu-algo/app/common/utils/auth"
-	"cwxu-algo/app/user/internal/data"
-	"cwxu-algo/app/user/internal/data/model"
+	"jufe-algo/app/common/contracts"
+	"jufe-algo/app/common/permission"
+	"jufe-algo/app/common/utils/auth"
+	"jufe-algo/app/user/internal/data"
+	"jufe-algo/app/user/internal/data/model"
 
 	kerrors "github.com/go-kratos/kratos/v2/errors"
 	"gorm.io/gorm"

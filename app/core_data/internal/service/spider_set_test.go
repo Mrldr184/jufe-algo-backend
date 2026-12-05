@@ -12,7 +12,7 @@ import (
 	"sync"
 	"testing"
 
-	spiderpkg "cwxu-algo/app/core_data/internal/spider"
+	spiderpkg "jufe-algo/app/core_data/internal/spider"
 
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"

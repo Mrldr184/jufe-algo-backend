@@ -11,9 +11,9 @@ import (
 	stderrors "errors"
 	"fmt"
 
-	"cwxu-algo/app/common/contracts"
-	"cwxu-algo/app/common/permission"
-	"cwxu-algo/app/user/internal/data/model"
+	"jufe-algo/app/common/contracts"
+	"jufe-algo/app/common/permission"
+	"jufe-algo/app/user/internal/data/model"
 
 	"gorm.io/gorm"
 )

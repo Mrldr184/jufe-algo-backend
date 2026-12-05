@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"cwxu-algo/app/core_data/internal/data/model"
+	"jufe-algo/app/core_data/internal/data/model"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"

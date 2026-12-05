@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"cwxu-algo/app/core_data/internal/spider"
+	"jufe-algo/app/core_data/internal/spider"
 )
 
 // 测试用 URL 覆盖：所有测试串行执行，结束后恢复包级变量。

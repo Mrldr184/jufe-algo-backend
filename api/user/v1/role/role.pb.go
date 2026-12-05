@@ -279,7 +279,7 @@ const file_user_v1_role_role_proto_rawDesc = "" +
 	"\x04Role\x12X\n" +
 	"\x04List\x12\x19.api.user.v1.role.ListReq\x1a\x19.api.user.v1.role.ListRes\"\x1a\x82\xd3\xe4\x93\x02\x14\x12\x12/v1/user/role/list\x12y\n" +
 	"\vSetUserRole\x12 .api.user.v1.role.SetUserRoleReq\x1a .api.user.v1.role.SetUserRoleRes\"&\x82\xd3\xe4\x93\x02 :\x01*\"\x1b/v1/user/role/set-user-roleB5\n" +
-	"\x10api.user.v1.roleP\x01Z\x1fcwxu-algo/api/user/v1/role;roleb\x06proto3"
+	"\x10api.user.v1.roleP\x01Z\x1fjufe-algo/api/user/v1/role;roleb\x06proto3"
 
 var (
 	file_user_v1_role_role_proto_rawDescOnce sync.Once

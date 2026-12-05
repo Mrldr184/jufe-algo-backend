@@ -15,10 +15,10 @@ import (
 	"sync"
 	"time"
 
-	authutil "cwxu-algo/app/common/utils/auth"
-	userData "cwxu-algo/app/user/internal/data"
-	"cwxu-algo/app/user/internal/data/dal"
-	"cwxu-algo/app/user/internal/data/model"
+	authutil "jufe-algo/app/common/utils/auth"
+	userData "jufe-algo/app/user/internal/data"
+	"jufe-algo/app/user/internal/data/dal"
+	"jufe-algo/app/user/internal/data/model"
 
 	kerrors "github.com/go-kratos/kratos/v2/errors"
 	"github.com/go-kratos/kratos/v2/log"

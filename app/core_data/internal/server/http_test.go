@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"cwxu-algo/app/core_data/internal/data"
-	"cwxu-algo/app/core_data/internal/service"
+	"jufe-algo/app/core_data/internal/data"
+	"jufe-algo/app/core_data/internal/service"
 
 	kerrors "github.com/go-kratos/kratos/v2/errors"
 	khttp "github.com/go-kratos/kratos/v2/transport/http"
@@ -110,7 +110,7 @@ func TestWriteHTTPJSONUsesCleanKratosMessage(t *testing.T) {
 // SEC-17：非 kratos 错误（可能夹带 DB/内部细节）不得把 err.Error() 回显到响应体。
 func TestWriteHTTPJSONSanitizesNonKratosError(t *testing.T) {
 	rec := httptest.NewRecorder()
-	raw := fmt.Errorf("pq: password authentication failed for user %s", "cwxu")
+	raw := fmt.Errorf("pq: password authentication failed for user %s", "jufe")
 	writeHTTPJSON(rec, nil, raw)
 
 	if rec.Code != 500 {

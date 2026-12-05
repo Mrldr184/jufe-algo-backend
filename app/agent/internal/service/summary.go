@@ -2,10 +2,10 @@ package service
 
 import (
 	"context"
-	"cwxu-algo/api/agent/v1/summary"
-	"cwxu-algo/app/agent/internal/data"
-	"cwxu-algo/app/core_data/task"
 	"fmt"
+	"jufe-algo/api/agent/v1/summary"
+	"jufe-algo/app/agent/internal/data"
+	"jufe-algo/app/core_data/task"
 
 	"github.com/hibiken/asynq"
 	"github.com/redis/go-redis/v9"

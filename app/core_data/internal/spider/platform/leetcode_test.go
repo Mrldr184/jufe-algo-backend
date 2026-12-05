@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"cwxu-algo/app/core_data/internal/spider"
+	"jufe-algo/app/core_data/internal/spider"
 
 	"golang.org/x/time/rate"
 )

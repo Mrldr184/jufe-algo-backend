@@ -297,7 +297,7 @@ const file_user_v1_auth_auth_proto_rawDesc = "" +
 	"\x04Auth\x12U\n" +
 	"\x05Login\x12\x15.api.user.v1.LoginReq\x1a\x15.api.user.v1.LoginRes\"\x1e\x82\xd3\xe4\x93\x02\x18:\x01*\"\x13/v1/user/auth/login\x12a\n" +
 	"\bRegister\x12\x18.api.user.v1.RegisterReq\x1a\x18.api.user.v1.RegisterRes\"!\x82\xd3\xe4\x93\x02\x1b:\x01*\"\x16/v1/user/auth/registerB0\n" +
-	"\vapi.user.v1P\x01Z\x1fcwxu-algo/api/user/v1/auth;authb\x06proto3"
+	"\vapi.user.v1P\x01Z\x1fjufe-algo/api/user/v1/auth;authb\x06proto3"
 
 var (
 	file_user_v1_auth_auth_proto_rawDescOnce sync.Once

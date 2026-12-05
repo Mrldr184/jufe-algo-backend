@@ -5,9 +5,9 @@ package platform
 // 只保留判题状态 / 语言映射等纯函数，供插件同步、前端展示与注册表复用。
 
 import (
-	"cwxu-algo/app/core_data/internal/data/model"
-	"cwxu-algo/app/core_data/internal/spider"
 	"fmt"
+	"jufe-algo/app/core_data/internal/data/model"
+	"jufe-algo/app/core_data/internal/spider"
 )
 
 // NewLuoGu 是洛谷 Provider 的占位实现：服务端提交抓取已硬禁用，永远返回明确错误。

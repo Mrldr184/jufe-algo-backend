@@ -92,7 +92,7 @@ rm -f "${tmp_config}"
 # 0600 下服务账号读不到配置。此时显式把属主交回服务账号；非 root 运行时属主本已正确。
 if [[ "${EUID}" -eq 0 ]]; then
   if [[ -z "${APP_USER:-}" ]]; then
-    echo "ERROR: APP_USER is not set; rendered config would stay root-owned and juxfe-algo cannot read it" >&2
+    echo "ERROR: APP_USER is not set; rendered config would stay root-owned and jufe-algo cannot read it" >&2
     exit 1
   fi
   chown "${APP_USER}:${APP_USER}" "${config_file}"

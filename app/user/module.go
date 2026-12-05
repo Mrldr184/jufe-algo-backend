@@ -7,12 +7,12 @@ package user
 import (
 	"fmt"
 
-	"cwxu-algo/app/common/contracts"
-	"cwxu-algo/app/user/internal/biz"
-	"cwxu-algo/app/user/internal/data"
-	"cwxu-algo/app/user/internal/data/dal"
-	"cwxu-algo/app/user/internal/server"
-	"cwxu-algo/app/user/internal/service"
+	"jufe-algo/app/common/contracts"
+	"jufe-algo/app/user/internal/biz"
+	"jufe-algo/app/user/internal/data"
+	"jufe-algo/app/user/internal/data/dal"
+	"jufe-algo/app/user/internal/server"
+	"jufe-algo/app/user/internal/service"
 
 	"github.com/alexedwards/scs/v2"
 	khttp "github.com/go-kratos/kratos/v2/transport/http"

@@ -5,8 +5,8 @@ package service
 
 import (
 	"context"
-	"cwxu-algo/app/common/event"
 	"fmt"
+	"jufe-algo/app/common/event"
 	"sync"
 	"time"
 

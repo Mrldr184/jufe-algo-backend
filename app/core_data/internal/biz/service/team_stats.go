@@ -18,7 +18,7 @@ import (
 	"fmt"
 	"time"
 
-	"cwxu-algo/app/common/contracts"
+	"jufe-algo/app/common/contracts"
 
 	"gorm.io/gorm"
 )

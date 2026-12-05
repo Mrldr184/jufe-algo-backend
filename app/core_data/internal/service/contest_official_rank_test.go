@@ -2,8 +2,8 @@ package service
 
 import (
 	"context"
-	"cwxu-algo/app/core_data/internal/data/model"
 	"fmt"
+	"jufe-algo/app/core_data/internal/data/model"
 	"net/http"
 	"sync/atomic"
 	"testing"

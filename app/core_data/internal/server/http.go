@@ -2,18 +2,18 @@ package server
 
 import (
 	"context"
-	"cwxu-algo/api/core/v1/bulletin"
-	"cwxu-algo/api/core/v1/contest_log"
-	"cwxu-algo/api/core/v1/spider"
-	statistic2 "cwxu-algo/api/core/v1/statistic"
-	"cwxu-algo/api/core/v1/submit_log"
-	authutil "cwxu-algo/app/common/utils/auth"
-	"cwxu-algo/app/core_data/internal/service"
 	"encoding/csv"
 	"encoding/json"
 	stderrors "errors"
 	"fmt"
 	"io"
+	"jufe-algo/api/core/v1/bulletin"
+	"jufe-algo/api/core/v1/contest_log"
+	"jufe-algo/api/core/v1/spider"
+	statistic2 "jufe-algo/api/core/v1/statistic"
+	"jufe-algo/api/core/v1/submit_log"
+	authutil "jufe-algo/app/common/utils/auth"
+	"jufe-algo/app/core_data/internal/service"
 	nethttp "net/http"
 	"strconv"
 	"strings"
@@ -477,9 +477,9 @@ func writeHTTPJSON(w nethttp.ResponseWriter, data any, err error) {
 }
 
 // registerClientSyncHTTPServer 注册阶段 2 浏览器插件同步的 3 个无 Cookie 接口：
-//   - POST /v1/core/spider/luogu-sync/start    Header X-Juxfe-Plugin-Token
-//   - GET  /v1/core/spider/luogu-sync/status   Header X-Juxfe-Sync-Session
-//   - POST /v1/core/spider/luogu-sync/page     Header X-Juxfe-Sync-Session
+//   - POST /v1/core/spider/luogu-sync/start    Header X-Jufe-Plugin-Token
+//   - GET  /v1/core/spider/luogu-sync/status   Header X-Jufe-Sync-Session
+//   - POST /v1/core/spider/luogu-sync/page     Header X-Jufe-Sync-Session
 //
 // 三个 operation 已在 cmd/server 的登录白名单（恰好 7 项）里；start/page 的 CSRF 精确豁免
 // 见 cmd/server/app.go 的 csrfBypassPatterns（写后端真实 /v1/... 路径）。

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"cwxu-algo/app/common/utils"
+	"jufe-algo/app/common/utils"
 
 	"github.com/go-kratos/kratos/v2/log"
 	"github.com/redis/go-redis/v9"

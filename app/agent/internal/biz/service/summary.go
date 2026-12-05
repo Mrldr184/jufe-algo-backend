@@ -2,21 +2,21 @@ package service
 
 import (
 	"context"
-	"cwxu-algo/app/agent/internal/agent"
-	"cwxu-algo/app/agent/internal/agent/tool"
-	"cwxu-algo/app/agent/internal/agent/tool/core_data"
-	data2 "cwxu-algo/app/agent/internal/agent/tool/data"
-	"cwxu-algo/app/agent/internal/agent/tool/utils"
-	"cwxu-algo/app/agent/internal/data"
-	"cwxu-algo/app/common/conf"
-	"cwxu-algo/app/common/contracts"
-	"cwxu-algo/app/common/permission"
 	"encoding/json"
 	"fmt"
+	"jufe-algo/app/agent/internal/agent"
+	"jufe-algo/app/agent/internal/agent/tool"
+	"jufe-algo/app/agent/internal/agent/tool/core_data"
+	data2 "jufe-algo/app/agent/internal/agent/tool/data"
+	"jufe-algo/app/agent/internal/agent/tool/utils"
+	"jufe-algo/app/agent/internal/data"
+	"jufe-algo/app/common/conf"
+	"jufe-algo/app/common/contracts"
+	"jufe-algo/app/common/permission"
 	"strings"
 	"time"
 
-	profile2 "cwxu-algo/api/user/v1/profile"
+	profile2 "jufe-algo/api/user/v1/profile"
 
 	"github.com/go-kratos/kratos/v2/log"
 	"github.com/redis/go-redis/v9"
@@ -111,7 +111,7 @@ func (uc *SummaryUseCase) PersonalLastDay(userId int64) error {
 					"提示：你需要先获取昨日提交次数，根据昨日提交次数去填写limit参数，更方便哦."+
 					"如果昨天我一发也没有交，甚至从昨天开始，已经连续好几天都不交，就给我狠狠地批评我！！！！"+
 					"如果我昨天交了，以前漏掉的既往不咎."+
-					"在邮箱末尾，引导用户到达https://algo.zhiyuansofts.cn 无锡学院算法协会监测平台 看全部提交信息。"+
+					"在邮箱末尾，引导用户到达https://algo.zhiyuansofts.cn 江西财经大学算法协会监测平台 看全部提交信息。"+
 					"最后，把这个邮件发给我，注意要适配手机，手机排版不能乱。", userId, startDate)),
 			},
 		},
@@ -137,7 +137,7 @@ func (uc *SummaryUseCase) PersonalRecent(userId int64) error {
 			Role: model.ChatMessageRoleUser,
 			Content: &model.ChatCompletionMessageContent{
 				StringValue: volcengine.String("要符合Acmer的心理风格，比如可爱风格，洋溢着青春与活力，校园风浓厚，俏皮.加一些Emoji增加趣味" +
-					"由于你的回复将会嵌入在 无锡学院-算法协会监测平台 网页内，留给你的面积并不大，回复需要简短有力。" +
+					"由于你的回复将会嵌入在 江西财经大学-算法协会监测平台 网页内，留给你的面积并不大，回复需要简短有力。" +
 					"你需要针对用户的近期数据提出7-8条 20字左右的建议。" +
 					"由于数据是每隔3小时更新一次，你不能给出太确切的数字，可以模糊一点表达，比如20+ 10+。"),
 			},
@@ -302,7 +302,7 @@ func (uc *SummaryUseCase) WeeklyReportForCoach(coachUserId int64) error {
 			Role: model.ChatMessageRoleUser,
 			Content: &model.ChatCompletionMessageContent{
 				StringValue: volcengine.String(
-					"你是无锡学院算法协会的教练助手，要为教练生成一份上周团队周报。" +
+					"你是江西财经大学算法协会的教练助手，要为教练生成一份上周团队周报。" +
 						"风格要符合Acmer心理，可爱活力，洋溢青春，校园风格。" +
 						"邮件主题要醒目，内容要简洁有力。" +
 						"需要用html格式输出，注意适配PC和移动端。" +

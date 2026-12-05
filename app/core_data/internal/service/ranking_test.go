@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"cwxu-algo/app/common/contracts"
-	"cwxu-algo/app/core_data/internal/data"
+	"jufe-algo/app/common/contracts"
+	"jufe-algo/app/core_data/internal/data"
 
 	kerrors "github.com/go-kratos/kratos/v2/errors"
 )

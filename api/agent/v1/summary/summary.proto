@@ -3,7 +3,7 @@ syntax = "proto3";
 package api.agent.v1.summary;
 
 import "google/api/annotations.proto";
-option go_package = "cwxu-algo/api/agent/v1/summary;summary";
+option go_package = "jufe-algo/api/agent/v1/summary;summary";
 option java_multiple_files = true;
 option java_package = "api.agent.v1.summary";
 

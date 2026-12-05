@@ -3,11 +3,11 @@ package platform
 import (
 	"bytes"
 	"context"
-	"cwxu-algo/app/core_data/internal/data/model"
-	"cwxu-algo/app/core_data/internal/spider"
 	"encoding/json"
 	"fmt"
 	"io"
+	"jufe-algo/app/core_data/internal/data/model"
+	"jufe-algo/app/core_data/internal/spider"
 	"math/rand"
 	"net/http"
 	"net/url"

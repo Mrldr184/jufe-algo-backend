@@ -350,7 +350,7 @@ const file_core_v1_submit_log_submit_proto_rawDesc = "" +
 	"\x06Submit\x12\x87\x01\n" +
 	"\fGetSubmitLog\x12'.api.core.v1.submit_log.GetSubmitLogReq\x1a'.api.core.v1.submit_log.GetSubmitLogRes\"%\x82\xd3\xe4\x93\x02\x1f\x12\x1d/v1/core/submit-log/get-by-id\x12h\n" +
 	"\x0eLastSubmitTime\x12).api.core.v1.submit_log.LastSubmitTimeReq\x1a).api.core.v1.submit_log.LastSubmitTimeRes\"\x00BG\n" +
-	"\x16api.core.v1.submit_logP\x01Z+cwxu-algo/api/core/v1/submit_log;submit_logb\x06proto3"
+	"\x16api.core.v1.submit_logP\x01Z+jufe-algo/api/core/v1/submit_log;submit_logb\x06proto3"
 
 var (
 	file_core_v1_submit_log_submit_proto_rawDescOnce sync.Once

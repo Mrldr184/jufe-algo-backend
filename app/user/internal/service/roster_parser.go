@@ -17,7 +17,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"cwxu-algo/app/user/internal/data/model"
+	"jufe-algo/app/user/internal/data/model"
 
 	"github.com/xuri/excelize/v2"
 	"golang.org/x/text/encoding/simplifiedchinese"

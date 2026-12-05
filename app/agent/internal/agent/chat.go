@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"cwxu-algo/app/agent/internal/agent/tool"
-	"cwxu-algo/app/common/conf"
+	"jufe-algo/app/agent/internal/agent/tool"
+	"jufe-algo/app/common/conf"
 
 	"github.com/go-kratos/kratos/v2/log"
 	"github.com/volcengine/volcengine-go-sdk/service/arkruntime/model"
