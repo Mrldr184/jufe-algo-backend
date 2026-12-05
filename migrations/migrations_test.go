@@ -1,5 +1,21 @@
 package migrations
 
+// A2：v1 基线迁移清单测试（不连数据库，纯文本断言，CI 默认可跑）。
+//
+// 口径来源：
+//   - docs/调研-2026-12-05/15-全库数据设计-v1.md（schema 唯一真相源）
+//   - docs/调研-2026-12-05/18-v1基线落地决策记录.md（D1~D14 + §3 36 表清单 + §4 逐表 DDL）
+//   - Lead 2026-12-05 裁决：goose 版本表含 version=0 哨兵；CHECK/FK/UNIQUE/索引全部显式命名；
+//     task_items 的 problem 平台白名单保持 5 平台（LeetCode 只能 count/manual）。
+//
+// 覆盖：
+//   1. 迁移文件列表恰好只有 0001_v1_baseline.sql（版本 1，无旧增量残留）；
+//   2. 36 张目标表逐个断言「建表顺序 + 完整列集合」；旧表/旧列/旧索引一律不得出现；
+//   3. 全部命名索引/唯一约束/外键/CHECK 断言 + 「所有约束显式命名」的结构性校验；
+//   4. 两个学号生成列与 10 位正则、6 平台/5 平台枚举口径；
+//   5. Up 段无破坏性 DROP、无 DML；Down 段严格按建表反序 36 条 DROP；
+//   6. goose 注解状态机、DO 美元块包裹、StatementEnd 后必须普通行（复用旧扫描器语义）。
+
 import (
 	"io/fs"
 	"regexp"
@@ -11,65 +27,203 @@ import (
 	"github.com/pressly/goose/v3"
 )
 
-// expectedTables 是第 1A 批单库 algo 基线（0001）必须建立的业务表（16 张）。
+// baselineFile 是 v1 基线的唯一迁移文件名。
+const baselineFile = "0001_v1_baseline.sql"
+
+// expectedTables 是 v1 基线 36 张业务表（18 §3），顺序即 Up 段建表顺序（满足域内 FK 依赖）。
 var expectedTables = []string{
-	"groups",
-	"users",
-	"group_invites",
-	"direct_message_threads",
-	"direct_messages",
-	"system_configs",
-	"platforms",
-	"spider_sync_statuses",
-	"spider_refresh_jobs",
-	"submit_logs",
-	"user_solved_problems",
-	"contests",
-	"contest_participations",
-	"bulletins",
-	"feature_snapshots",
-	"operation_logs",
+	"classes", "users", "plugin_authorizations", "operation_logs", "system_configs",
+	"roster_batches", "roster_entries",
+	"platforms", "spider_sync_statuses", "spider_refresh_jobs",
+	"client_sync_audits", "client_sync_page_receipts",
+	"contests", "contest_participations", "contest_calendar",
+	"submit_logs", "user_solved_problems", "user_platform_stats", "user_platform_daily_stats",
+	"teams", "team_members", "team_applications",
+	"tasks", "task_items", "task_targets", "task_item_checks", "task_snapshots",
+	"culture_assets", "culture_articles", "culture_likes", "culture_favorites", "culture_honors",
+	"bulletins", "direct_message_threads", "direct_messages", "feature_snapshots",
 }
 
-// expectedIndexes 覆盖 docs/05 要求的 0001 基线唯一约束、部分唯一索引与覆盖索引，以及
-// operation_logs 合并后按 service 过滤的两条新索引。
-var expectedIndexes = []string{
-	"idx_groups_deleted_at",
-	"idx_users_deleted_at",
-	"idx_users_group_id",
-	"uq_users_username_active",
-	"idx_group_invites_deleted_at",
-	"idx_group_invites_invitee_status",
-	"uq_group_invites_pending",
-	"uq_dm_threads_pair_key",
-	"idx_dm_threads_user_a",
-	"idx_dm_threads_user_b",
-	"idx_dm_thread_id_desc",
-	"idx_dm_receiver_unread",
-	"uq_system_configs_key",
-	"uq_platforms_user_platform",
-	"uq_platforms_platform_username",
-	"uq_spider_sync_user_platform",
-	"fk_spider_sync_platform",
-	"idx_spider_jobs_user_updated",
-	"idx_spider_jobs_status_updated",
-	"uq_spider_jobs_active",
-	"uq_submit_logs_user_platform_submit",
-	"idx_submit_logs_user_time",
-	"idx_submit_logs_time",
-	"idx_submit_logs_contest_matrix",
-	"idx_solved_user_plat_first_ac",
-	"idx_solved_user_first_ac",
-	"uq_contests_platform_contest_id",
-	"idx_contests_time_desc",
-	"idx_contests_plat_time_desc",
-	"idx_contest_part_user",
-	"idx_bulletins_pin_created",
-	"uq_feature_snapshot_user_kind",
-	"idx_feature_snapshots_kind_gen",
-	"idx_oplogs_service_action_created",
-	"idx_oplogs_service_created",
+// expectedTableColumns 是每张表的完整列集合（顺序即 DDL 中的列顺序）。
+// 改造表按 18 §4；保留表照旧 0001~0011 实际结构（D2），但约束名统一显式化。
+var expectedTableColumns = map[string][]string{
+	"classes":                   {"id", "type", "name", "college", "major", "status", "created_at", "updated_at"},
+	"users":                     {"id", "created_at", "updated_at", "deleted_at", "username", "password", "avatar", "name", "email", "role_id", "email_enabled", "token_version", "status", "student_id", "student_id_7", "class_id", "elective_class_id", "is_test"},
+	"plugin_authorizations":     {"id", "user_id", "provider", "platform", "oj_uid", "client_kind", "client_version", "token_hash", "risk_version", "scope", "accepted_at", "expires_at", "last_used_at", "revoked_at", "created_at", "updated_at"},
+	"operation_logs":            {"id", "service", "action", "operator_id", "operator_role", "target_type", "target_id", "detail", "created_at"},
+	"system_configs":            {"key", "value", "updated_by", "updated_at"},
+	"roster_batches":            {"id", "kind", "file_name", "file_size_bytes", "file_sha256", "template_version", "parser_version", "uploaded_by", "total_rows", "added_rows", "updated_rows", "status", "diff_json", "error_code", "error_message", "created_at", "committed_at", "aborted_at"},
+	"roster_entries":            {"id", "kind", "batch_id", "row_no", "student_id", "student_id_7", "name", "college", "major", "class_name", "user_id", "claim_status", "source_row", "errors", "created_at", "committed_at"},
+	"platforms":                 {"id", "user_id", "platform", "username", "binding_version", "bound_at", "created_at", "updated_at"},
+	"spider_sync_statuses":      {"user_id", "platform", "mode", "status", "last_started_at", "last_finished_at", "last_success_at", "last_error", "last_fetched_count", "consecutive_failure", "head_submit_id", "pending_full_sync", "updated_at"},
+	"spider_refresh_jobs":       {"id", "user_id", "platform", "kind", "source", "requested_by", "status", "attempts", "created_at", "started_at", "finished_at", "error_code", "error_message"},
+	"client_sync_audits":        {"session_id", "authorization_id", "user_id", "platform", "oj_uid", "client_kind", "client_version", "status", "completion_reason", "started_at", "updated_at", "terminal_at", "retention_until", "processed_pages", "remote_count", "inserted", "restart_count", "error_code", "error_message"},
+	"client_sync_page_receipts": {"session_id", "restart", "page", "digest", "response_json", "created_at"},
+	"contests":                  {"id", "platform", "contest_id", "contest_name", "contest_url", "total_count", "time", "end_time", "created_at", "updated_at"},
+	"contest_participations":    {"contest_ref_id", "user_id", "rank", "ac_count", "total_count", "updated_at"},
+	"contest_calendar":          {"id", "platform", "platform_contest_id", "title", "url", "start_at", "duration_seconds", "end_at", "rule_type", "kind", "source", "raw", "first_seen_at", "last_seen_at", "created_at", "updated_at"},
+	"submit_logs":               {"id", "user_id", "platform", "submit_id", "contest_id", "problem_key", "problem_name", "verdict", "language", "raw_status", "time", "created_at"},
+	"user_solved_problems":      {"user_id", "platform", "problem_key", "problem_name", "first_ac_time"},
+	"user_platform_stats":       {"user_id", "platform", "total_submits", "ac_submits", "total_ac", "recent_logs_source", "updated_at"},
+	"user_platform_daily_stats": {"user_id", "platform", "stat_date", "submits", "ac_submits", "ac_count", "updated_at"},
+	"teams":                     {"id", "name", "intro", "announcement", "leader_id", "status", "created_at", "updated_at"},
+	"team_members":              {"team_id", "user_id", "role", "joined_at"},
+	"team_applications":         {"id", "team_id", "user_id", "reason", "status", "viewed_by_applicant", "reviewer_id", "created_at", "reviewed_at"},
+	"tasks":                     {"id", "title", "description", "creator_id", "creator_role", "start_at", "due_at", "status", "archived_by", "archived_at", "created_at", "updated_at"},
+	"task_items":                {"id", "task_id", "item_type", "sort", "platform", "problem_key", "problem_name", "problem_url", "target_count", "manual_title", "manual_desc"},
+	"task_targets":              {"id", "task_id", "target_type", "target_id"},
+	"task_item_checks":          {"task_id", "item_id", "user_id", "checked_by", "note", "checked_at"},
+	"task_snapshots":            {"task_id", "payload", "created_at"},
+	"culture_assets":            {"id", "uploader_id", "stored_name", "original_name", "mime", "size_bytes", "created_at"},
+	"culture_articles":          {"id", "category", "title", "summary", "content_md", "cover_asset_id", "tags", "status", "pinned", "author_id", "published_at", "reviewer_id", "reject_reason", "view_count", "like_count", "favorite_count", "created_at", "updated_at"},
+	"culture_likes":             {"article_id", "user_id", "created_at"},
+	"culture_favorites":         {"article_id", "user_id", "created_at"},
+	"culture_honors":            {"id", "contest_name", "award_level", "member_user_ids", "award_date", "certificate_asset_id", "article_id", "link", "created_by", "created_at", "updated_at"},
+	"bulletins":                 {"id", "title", "content", "author_id", "author_name", "is_pinned", "created_at", "updated_at"},
+	"direct_message_threads":    {"id", "created_at", "updated_at", "deleted_at", "pair_key", "user_a_id", "user_b_id", "last_message_id", "last_message_preview", "last_sender_id", "last_sent_at", "unread_a", "unread_b"},
+	"direct_messages":           {"id", "created_at", "updated_at", "deleted_at", "thread_id", "sender_id", "receiver_id", "content", "is_read", "read_at"},
+	"feature_snapshots":         {"id", "user_id", "kind", "source_hash", "payload", "generated_at", "created_at", "updated_at"},
 }
+
+// expectedIndexNames 是 Up 段全部 CREATE [UNIQUE] INDEX 的名字（71 条），必须显式命名。
+var expectedIndexNames = []string{
+	"uq_classes_type_name_active", "idx_classes_type_status",
+	"uq_users_username_active", "uq_users_email_active", "uq_users_student_id",
+	"idx_users_class_id", "idx_users_elective_class_id", "idx_users_status",
+	"idx_users_deleted_at", "idx_users_ranking_eligible",
+	"idx_plugin_auth_user_provider", "idx_plugin_auth_expires_at", "idx_plugin_auth_revoked_at",
+	"idx_oplogs_service_action_created", "idx_oplogs_operator_created",
+	"uq_roster_batches_kind_sha", "idx_roster_batches_kind_status", "idx_roster_batches_kind_committed",
+	"uq_roster_entries_batch_row", "uq_roster_entries_batch_student",
+	"idx_roster_entries_kind_student", "idx_roster_entries_student_id", "idx_roster_entries_user",
+	"uq_platforms_platform_username",
+	"uq_spider_jobs_active", "idx_spider_jobs_status_created",
+	"idx_client_sync_audits_retention", "idx_client_sync_audits_user_started", "idx_client_sync_audits_authorization",
+	"idx_contests_time_desc", "idx_contests_plat_time_desc",
+	"idx_contest_part_user",
+	"idx_contest_calendar_start", "idx_contest_calendar_platform_start",
+	"idx_submit_logs_user_time", "idx_submit_logs_time", "idx_submit_logs_user_time_ac", "idx_submit_logs_contest_matrix",
+	"idx_solved_user_plat_first_ac", "idx_solved_platform_problem",
+	"idx_platform_daily_stats_date_plat",
+	"uq_teams_name_active", "idx_teams_leader",
+	"uq_team_members_one_team",
+	"uq_team_app_pending", "idx_team_apps_team_status", "idx_team_apps_user", "idx_team_apps_user_unread",
+	"idx_tasks_creator_status", "idx_tasks_status_due", "idx_tasks_status_created",
+	"idx_task_items_task", "idx_task_targets_lookup",
+	"idx_task_item_checks_task_user", "idx_task_item_checks_user",
+	"idx_culture_assets_uploader",
+	"idx_culture_articles_list", "idx_culture_articles_review", "idx_culture_articles_author", "idx_culture_articles_pinned",
+	"idx_culture_likes_user", "idx_culture_favorites_user",
+	"idx_culture_honors_award_date", "idx_culture_honors_article",
+	"idx_bulletins_pin_created",
+	"uq_dm_threads_pair_key", "idx_dm_threads_user_a", "idx_dm_threads_user_b",
+	"idx_dm_thread_id_desc", "idx_dm_receiver_unread",
+	"idx_feature_snapshots_kind_gen",
+}
+
+// expectedUniqueConstraintNames 是表级 UNIQUE 约束（8 条）。
+var expectedUniqueConstraintNames = []string{
+	"uq_plugin_authorizations_token_hash", "uq_platforms_user_platform",
+	"uq_contests_platform_contest_id", "uq_contest_calendar_platform_external",
+	"uq_submit_logs_user_platform_submit", "uq_task_targets",
+	"uq_culture_assets_stored_name", "uq_feature_snapshot_user_kind",
+}
+
+// expectedForeignKeyNames 是全部显式命名外键（15 条，域内 FK）。
+var expectedForeignKeyNames = []string{
+	"fk_users_class", "fk_users_elective_class", "fk_roster_entries_batch", "fk_spider_sync_platform",
+	"fk_client_sync_page_receipts_session", "fk_contest_participations_contest",
+	"fk_team_members_team", "fk_team_applications_team",
+	"fk_task_items_task", "fk_task_targets_task", "fk_task_item_checks_task",
+	"fk_task_item_checks_item", "fk_task_snapshots_task",
+	"fk_culture_likes_article", "fk_culture_favorites_article",
+}
+
+// expectedCheckConstraintNames 是全部显式命名 CHECK 约束（75 条）。
+var expectedCheckConstraintNames = []string{
+	"ck_classes_type", "ck_classes_status",
+	"ck_users_role_id", "ck_users_status", "ck_users_student_id_format",
+	"ck_operation_logs_operator_role",
+	"ck_roster_batches_kind", "ck_roster_batches_file_size_bytes", "ck_roster_batches_total_rows",
+	"ck_roster_batches_added_rows", "ck_roster_batches_updated_rows", "ck_roster_batches_status",
+	"ck_roster_entries_kind", "ck_roster_entries_student_id_format", "ck_roster_entries_claim_status",
+	"ck_platforms_platform",
+	"ck_spider_sync_statuses_platform", "ck_spider_sync_statuses_mode", "ck_spider_sync_statuses_status",
+	"ck_spider_refresh_jobs_platform", "ck_spider_refresh_jobs_kind", "ck_spider_refresh_jobs_status",
+	"ck_client_sync_audits_processed_pages", "ck_client_sync_audits_remote_count",
+	"ck_client_sync_audits_inserted", "ck_client_sync_audits_restart_count",
+	"ck_client_sync_page_receipts_restart", "ck_client_sync_page_receipts_page",
+	"ck_contests_platform",
+	"ck_contest_calendar_platform", "ck_contest_calendar_duration_seconds",
+	"ck_contest_calendar_source", "ck_contest_calendar_end_after_start",
+	"ck_submit_logs_platform", "ck_submit_logs_verdict",
+	"ck_user_solved_problems_platform",
+	"ck_user_platform_stats_platform", "ck_user_platform_stats_total_submits",
+	"ck_user_platform_stats_ac_submits", "ck_user_platform_stats_total_ac",
+	"ck_user_platform_daily_stats_platform", "ck_user_platform_daily_stats_submits",
+	"ck_user_platform_daily_stats_ac_submits", "ck_user_platform_daily_stats_ac_count",
+	"ck_teams_name", "ck_teams_status",
+	"ck_team_members_role",
+	"ck_team_applications_status",
+	"ck_tasks_title", "ck_tasks_creator_role", "ck_tasks_status", "ck_tasks_window",
+	"ck_task_items_item_type", "ck_task_items_sort", "ck_task_items_shape", "ck_task_items_problem_platform",
+	"ck_task_targets_target_type", "ck_task_targets_target_id",
+	"ck_culture_assets_uploader_id", "ck_culture_assets_mime", "ck_culture_assets_size_bytes",
+	"ck_culture_assets_stored_name",
+	"ck_culture_articles_title", "ck_culture_articles_author_id", "ck_culture_articles_view_count",
+	"ck_culture_articles_like_count", "ck_culture_articles_favorite_count",
+	"ck_culture_articles_category", "ck_culture_articles_status", "ck_culture_articles_published",
+	"ck_culture_likes_user_id", "ck_culture_favorites_user_id",
+	"ck_culture_honors_contest_name", "ck_culture_honors_award_level", "ck_culture_honors_created_by",
+}
+
+// forbiddenLegacyTables 是 15 §1 明确已下线/不建的模型，任何情况下都不许再建。
+var forbiddenLegacyTables = []string{
+	"groups", "group_invites", "roster_memberships", "domain_events", "consumer_inbox", "roles",
+}
+
+// forbiddenLegacyColumns 是各改造表必须删掉/改名的旧列。
+var forbiddenLegacyColumns = map[string][]string{
+	"users":                     {"student_id_10", "group_id"},
+	"classes":                   {"term", "grade", "head_teacher_id"},
+	"roster_batches":            {"term", "removed_rows"},
+	"roster_entries":            {"student_id_10", "claimed_at"},
+	"platforms":                 {"pending_full_sync", "client_sync_head_submit_id", "client_sync_completed_at"},
+	"spider_sync_statuses":      {"id", "username", "last_skipped_count", "created_at"},
+	"spider_refresh_jobs":       {"requester_id", "target_platform", "current_platform", "need_all", "allow_shrink", "total_platforms", "finished_platforms", "error", "updated_at"},
+	"submit_logs":               {"problem", "lang", "contest"},
+	"user_solved_problems":      {"first_ac_at", "last_ac_at", "ac_submits", "total_submits"},
+	"user_platform_daily_stats": {"submit_cnt"},
+	"system_configs":            {"id", "created_at", "deleted_at"},
+}
+
+// forbiddenLegacyIndexNames 是旧 0001~0011 里被删除/改名的索引与约束名。
+var forbiddenLegacyIndexNames = []string{
+	"idx_groups_deleted_at", "idx_users_group_id",
+	"idx_group_invites_deleted_at", "idx_group_invites_invitee_status", "uq_group_invites_pending",
+	"idx_spider_jobs_user_updated", "idx_spider_jobs_status_updated",
+	"idx_solved_user_first_ac", "idx_oplogs_service_created",
+	"idx_roster_batches_kind_term", "idx_roster_batches_status",
+	"idx_classes_term_type", "idx_roster_entries_lookup",
+	"idx_roster_entries_student_id10", "idx_roster_entries_student_id7",
+	"uq_roster_entries_batch_ids",
+	"uq_users_student_id_7", "uq_users_student_id_10", "uq_system_configs_key",
+	"uq_spider_sync_user_platform",
+}
+
+var (
+	reCreateTable    = regexp.MustCompile(`(?m)^CREATE TABLE ([a-z_][a-z0-9_]*) \(`)
+	reCreateTableAny = regexp.MustCompile(`(?m)^CREATE TABLE .+$`)
+	reNamedIndex     = regexp.MustCompile(`(?m)^CREATE (?:UNIQUE )?INDEX ([a-z_][a-z0-9_]*) ON`)
+	reUniqueCon      = regexp.MustCompile(`CONSTRAINT (uq_[a-z0-9_]+) UNIQUE \(`)
+	reNamedFK        = regexp.MustCompile(`CONSTRAINT (fk_[a-z0-9_]+)`)
+	reNamedCK        = regexp.MustCompile(`CONSTRAINT (ck_[a-z0-9_]+)`)
+	reDropTable      = regexp.MustCompile(`(?m)^DROP TABLE IF EXISTS ([a-z_][a-z0-9_]*) CASCADE;$`)
+	reTableBody      = regexp.MustCompile(`(?ms)^CREATE TABLE ([a-z_][a-z0-9_]*) \(
+(.*?)^\);`)
+	reColumnLine    = regexp.MustCompile(`^  ([a-z_][a-z0-9_]*) +[A-Z]`)
+	reMigrationName = regexp.MustCompile(`^\d{4}_[a-z0-9_]+\.sql$`)
+)
 
 type migrationFile struct {
 	version int64
@@ -77,7 +231,7 @@ type migrationFile struct {
 	body    string
 }
 
-// scanResult 是自建注解扫描器的结果，镜像 goose 内部 sqlparser 的状态机语义。
+// scanResult 是自建注解扫描器的结果，镜像 goose 内部 sqlparser 的状态机语义（沿用旧测试）。
 type scanResult struct {
 	upCount        int
 	downCount      int
@@ -88,7 +242,7 @@ type scanResult struct {
 	wrapped [][2]int
 }
 
-// scanAnnotations 按 goose 的规则解析迁移文件的注解（无用例，纯字符串处理，不依赖数据库）。
+// scanAnnotations 按 goose 的规则解析迁移文件的注解（纯字符串处理，不依赖数据库）。
 func scanAnnotations(t *testing.T, name, body string) *scanResult {
 	t.Helper()
 	const (
@@ -179,15 +333,11 @@ func loadMigrations(t *testing.T) []migrationFile {
 		if err != nil {
 			t.Fatalf("goose.NumericComponent(%q): %v", name, err)
 		}
-		content, err := fs.ReadFile(FS, name)
+		raw, err := fs.ReadFile(FS, name)
 		if err != nil {
 			t.Fatalf("read embedded migration %s: %v", name, err)
 		}
-		files = append(files, migrationFile{
-			version: version,
-			name:    name,
-			body:    string(content),
-		})
+		files = append(files, migrationFile{version: version, name: name, body: string(raw)})
 	}
 	sort.Slice(files, func(i, j int) bool {
 		if files[i].version != files[j].version {
@@ -198,817 +348,427 @@ func loadMigrations(t *testing.T) []migrationFile {
 	return files
 }
 
-func loadMigrationByVersion(t *testing.T, version int64) migrationFile {
+// loadBaseline 加载唯一基线迁移与其 Up/Down 段扫描结果。
+func loadBaseline(t *testing.T) (migrationFile, *scanResult) {
 	t.Helper()
-	for _, mf := range loadMigrations(t) {
-		if mf.version == version {
-			return mf
-		}
-	}
-	t.Fatalf("migration version %d not found", version)
-	return migrationFile{}
-}
-
-// TestEmbeddedMigrationVersions 验证 embed.FS 可加载，且全部迁移版本号从 1 起严格连续递增无重复。
-func TestEmbeddedMigrationVersions(t *testing.T) {
 	files := loadMigrations(t)
-	if files[0].name != "0001_v2_schema.sql" {
-		t.Fatalf("expected version 1 baseline to remain 0001_v2_schema.sql, got %s", files[0].name)
+	if len(files) != 1 {
+		t.Fatalf("expected exactly 1 migration file %q, got %d: %v", baselineFile, len(files), migrationNames(files))
 	}
-	// 阶段 1 至少要有 0001 基线与 0002 汇总表迁移，避免以后误删 0002 时版本顺序断言仍然通过。
-	if len(files) < 2 {
-		t.Fatalf("expected at least 0001 baseline and 0002 platform stats migrations, got %d", len(files))
+	if files[0].name != baselineFile {
+		t.Fatalf("expected baseline file %q, got %q", baselineFile, files[0].name)
 	}
-	for i, mf := range files {
-		want := int64(i + 1)
-		if mf.version != want {
-			t.Fatalf("migration %s: expected sequential version %d, got %d", mf.name, want, mf.version)
-		}
-	}
+	return files[0], scanAnnotations(t, files[0].name, files[0].body)
 }
 
-// TestMigrationAnnotations 验证每个迁移文件都有且仅有一对 Up/Down，且 StatementBegin/End 成对闭合。
-func TestMigrationAnnotations(t *testing.T) {
-	for _, mf := range loadMigrations(t) {
-		res := scanAnnotations(t, mf.name, mf.body)
-		if res.upCount != 1 {
-			t.Fatalf("%s: expected exactly one '-- +goose Up', got %d", mf.name, res.upCount)
-		}
-		if res.downCount != 1 {
-			t.Fatalf("%s: expected exactly one '-- +goose Down', got %d", mf.name, res.downCount)
-		}
-		if res.statementPairs == 0 {
-			t.Fatalf("%s: expected at least one StatementBegin/StatementEnd pair, got 0", mf.name)
-		}
-		if strings.TrimSpace(res.upSQL.String()) == "" {
-			t.Fatalf("%s: up section is empty", mf.name)
-		}
-		if strings.TrimSpace(res.downSQL.String()) == "" {
-			t.Fatalf("%s: down section is empty", mf.name)
-		}
-		// 0007 按 spec §13.1 明确要求下线旧组模型（groups / group_invites），是唯一允许
-		// 在 Up 段出现 DROP TABLE 的迁移；其它迁移一律禁止破坏性 DROP TABLE。
-		allowedDrops, allowed := legacyGroupDropWhitelist[mf.name]
-		for _, table := range droppedTables(res.upSQL.String()) {
-			if !allowed || !slices.Contains(allowedDrops, table) {
-				t.Fatalf("%s: up section must not drop table %q (only 0007 legacy group tables may be dropped)", mf.name, table)
-			}
-		}
+func migrationNames(files []migrationFile) []string {
+	names := make([]string, 0, len(files))
+	for _, f := range files {
+		names = append(names, f.name)
 	}
+	return names
 }
 
-// legacyGroupDropWhitelist 记录唯一允许在 Up 段 DROP 的旧表（spec §13.1 旧组模型下线）。
-var legacyGroupDropWhitelist = map[string][]string{
-	"0007_org_classes_roster.sql": {"groups", "group_invites"},
+// stripSQLComments 去掉整行注释（保留 DO 块与 SQL 语句），供结构性计数使用。
+func stripSQLComments(section string) string {
+	lines := strings.Split(section, "\n")
+	kept := lines[:0]
+	for _, line := range lines {
+		if strings.HasPrefix(strings.TrimSpace(line), "--") {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	return strings.Join(kept, "\n")
 }
 
-// droppedTables 解析 Up 段里 DROP TABLE [IF EXISTS] <table> 语句的表名；
-// 纯文本解析，供迁移约束测试使用（不连接数据库）。
-func droppedTables(section string) []string {
-	re := regexp.MustCompile(`(?i)DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?([a-z_][a-z0-9_]*)`)
-	matches := re.FindAllStringSubmatch(section, -1)
-	tables := make([]string, 0, len(matches))
-	for _, match := range matches {
-		tables = append(tables, strings.ToLower(match[1]))
+// tableBodies 解析 Up 段每张表的列定义正文，返回 表名 -> 正文。
+func tableBodies(up string) map[string]string {
+	bodies := make(map[string]string, len(expectedTables))
+	for _, m := range reTableBody.FindAllStringSubmatch(up, -1) {
+		bodies[m[1]] = m[2]
 	}
-	return tables
+	return bodies
 }
 
-// TestDollarQuotedBlocksWrapped 验证所有包含分号的 DO 匿名块都被 StatementBegin/End 包裹，
-// 否则 goose 会按分号错误切分 SQL（0B 踩坑点）。
-func TestDollarQuotedBlocksWrapped(t *testing.T) {
-	for _, mf := range loadMigrations(t) {
-		res := scanAnnotations(t, mf.name, mf.body)
-		lines := strings.Split(mf.body, "\n")
-		inWrapped := func(lineNo int) bool {
-			for _, span := range res.wrapped {
-				if lineNo >= span[0] && lineNo <= span[1] {
-					return true
-				}
-			}
-			return false
-		}
-		found := 0
-		for i, raw := range lines {
-			if !strings.Contains(raw, "$$") {
-				continue
-			}
-			found++
-			if !inWrapped(i + 1) {
-				t.Fatalf("%s line %d: dollar-quoted block marker %q is not wrapped by StatementBegin/StatementEnd", mf.name, i+1, strings.TrimSpace(raw))
-			}
-		}
-		if found == 0 {
-			t.Fatalf("%s: expected at least one dollar-quoted DO block for schema post-check, got 0", mf.name)
+// tableColumns 提取建表正文里的列名（按 DDL 顺序；跳过 CONSTRAINT/PRIMARY KEY 等表级行）。
+func tableColumns(body string) []string {
+	cols := make([]string, 0, 16)
+	for _, line := range strings.Split(body, "\n") {
+		if m := reColumnLine.FindStringSubmatch(line); m != nil {
+			cols = append(cols, m[1])
 		}
 	}
+	return cols
 }
 
-// TestStatementEndFollowedByPlainLine 复刻 goose 的真实切分行为：StatementEnd 之后
-// 缓冲区的语句要等到「下一行」才被 flush，若下一行又是 goose 注解就会被跳过，
-// 导致两个 StatementBegin 块被合并成一条语句。因此要求 StatementEnd 后紧跟普通行。
-func TestStatementEndFollowedByPlainLine(t *testing.T) {
-	for _, mf := range loadMigrations(t) {
-		lines := strings.Split(mf.body, "\n")
-		for i, raw := range lines {
-			if strings.TrimSpace(raw) != "-- +goose StatementEnd" {
-				continue
-			}
-			if i+1 >= len(lines) {
-				continue
-			}
-			if strings.Contains(lines[i+1], "+goose") {
-				t.Fatalf("%s line %d: StatementEnd must be followed by a plain line, got goose annotation %q", mf.name, i+1, strings.TrimSpace(lines[i+1]))
-			}
-		}
-	}
-}
-
-// TestSchemaInventoryComplete 保留 0001 基线完整清单断言：16 张表与 docs/05 要求的全部索引/约束都在 0001 Up 段出现。
-func TestSchemaInventoryComplete(t *testing.T) {
-	mf := loadMigrationByVersion(t, 1)
-	res := scanAnnotations(t, mf.name, mf.body)
-	up := res.upSQL.String()
-	for _, table := range expectedTables {
-		if !strings.Contains(up, "CREATE TABLE IF NOT EXISTS "+table+" ") {
-			t.Errorf("0001 missing CREATE TABLE for %q", table)
-		}
-	}
-	for _, index := range expectedIndexes {
-		if !strings.Contains(up, index) {
-			t.Errorf("0001 missing index/constraint %q", index)
-		}
-	}
-	// operation_logs 必须带 service 列与两条按 service 过滤的索引。
-	if !regexp.MustCompile(`service\s+VARCHAR\(32\) NOT NULL DEFAULT ''`).MatchString(up) {
-		t.Error("0001 operation_logs.service column is missing or has an unexpected definition")
-	}
-	// Down 段必须按反序清理全部业务表。
-	for _, table := range expectedTables {
-		if !strings.Contains(res.downSQL.String(), "DROP TABLE IF EXISTS "+table+" ") {
-			t.Errorf("0001 down section does not drop table %q", table)
-		}
-	}
-}
-
-// TestIDZeroGroupSeed 验证 0001 中 groups id=0 的「未分组」记录幂等播种存在。
-func TestIDZeroGroupSeed(t *testing.T) {
-	mf := loadMigrationByVersion(t, 1)
-	res := scanAnnotations(t, mf.name, mf.body)
-	if !strings.Contains(res.upSQL.String(), "ON CONFLICT (id) DO NOTHING") {
-		t.Fatal("0001 groups id=0 seed must use ON CONFLICT (id) DO NOTHING")
-	}
-	if !strings.Contains(res.upSQL.String(), "VALUES (0, '未分组'") {
-		t.Fatal("0001 groups id=0 seed row is missing")
-	}
-}
-
-// platformCheckTargetTables 解析 0002 Up/Down 段中 target_tables 数组声明的表名，
-// 用来确认「放宽/收窄 platform CHECK」的循环精确覆盖同样 5 张表，不漏表。
-func platformCheckTargetTables(t *testing.T, label, section string) []string {
+func assertSameNameSet(t *testing.T, label string, got, want []string) {
 	t.Helper()
-	match := regexp.MustCompile(`(?s)target_tables TEXT\[\] := ARRAY\[(.*?)\];`).FindStringSubmatch(section)
-	if match == nil {
-		t.Fatalf("%s: target_tables declaration not found", label)
-	}
-	names := regexp.MustCompile(`'([^']+)'`).FindAllStringSubmatch(match[1], -1)
-	tables := make([]string, 0, len(names))
-	for _, name := range names {
-		tables = append(tables, name[1])
-	}
-	return tables
-}
-
-// TestMigration0002Inventory 验证 0002 增量迁移包含 LeetCode 约束放宽、双汇总表与断点列。
-func TestMigration0002Inventory(t *testing.T) {
-	mf := loadMigrationByVersion(t, 2)
-	res := scanAnnotations(t, mf.name, mf.body)
-	up := res.upSQL.String()
-	down := res.downSQL.String()
-
-	for _, mustContain := range []string{
-		"'LeetCode'",
-		"'platforms'",
-		"'spider_sync_statuses'",
-		"'submit_logs'",
-		"'user_solved_problems'",
-		"'contests'",
-		"c.contype = 'c'",
-		"array_length(c.conkey, 1) = 1",
-		"a.attnum = c.conkey[1]",
-		"a.attname = 'platform'",
-		"NOT VALID",
-		"VALIDATE CONSTRAINT",
-		"client_sync_head_submit_id VARCHAR(64) NOT NULL DEFAULT ''",
-		"CREATE TABLE IF NOT EXISTS user_platform_stats ",
-		"CREATE TABLE IF NOT EXISTS user_platform_daily_stats ",
-		"idx_platform_daily_stats_date_plat",
-	} {
-		if !strings.Contains(up, mustContain) {
-			t.Errorf("0002 up section missing %q", mustContain)
-		}
-	}
-	if strings.Contains(up, "ILIKE '%platform%'") || strings.Contains(down, "ILIKE '%platform%'") {
-		t.Errorf("0002 must locate single-column platform CHECK via pg_constraint.conkey rather than broad ILIKE")
-	}
-
-	// ac_submits / recent_logs_source 必须是带约束的完整列定义，而不是只在注释里出现。
-	for _, pattern := range []*regexp.Regexp{
-		regexp.MustCompile(`ac_submits\s+INT\s+NOT NULL\s+DEFAULT 0\s+CHECK \(ac_submits >= 0\)`),
-		regexp.MustCompile(`recent_logs_source\s+VARCHAR\(32\)\s+NOT NULL\s+DEFAULT ''`),
-	} {
-		if !pattern.MatchString(up) {
-			t.Errorf("0002 up section missing column definition matching %q", pattern.String())
-		}
-	}
-
-	// 后置 DO 校验：两张汇总表、断点列、ac_submits/recent_logs_source 与已 VALIDATE 的约束都要被显式检查。
-	for _, mustContain := range []string{
-		"RAISE EXCEPTION '0002 migration verification failed",
-		"to_regclass('public.user_platform_stats')",
-		"to_regclass('public.user_platform_daily_stats')",
-		"information_schema.columns",
-		"table_name = 'platforms'",
-		"column_name = 'client_sync_head_submit_id'",
-		"table_name = 'user_platform_stats'",
-		"column_name = 'ac_submits'",
-		"column_name = 'recent_logs_source'",
-		"conname = 'ck_platforms_platform'",
-		"convalidated = TRUE",
-	} {
-		if !strings.Contains(up, mustContain) {
-			t.Errorf("0002 up section missing post-check assertion %q", mustContain)
-		}
-	}
-
-	// Up/Down 的约束替换循环必须精确覆盖同样 5 张表，不得漏表。
-	wantTables := []string{"platforms", "spider_sync_statuses", "submit_logs", "user_solved_problems", "contests"}
-	if got := platformCheckTargetTables(t, "0002 Up", up); !slices.Equal(got, wantTables) {
-		t.Errorf("0002 up target_tables = %v, want %v", got, wantTables)
-	}
-
-	for _, mustDrop := range []string{
-		"DROP TABLE IF EXISTS user_platform_daily_stats ",
-		"DROP TABLE IF EXISTS user_platform_stats ",
-		"DROP COLUMN IF EXISTS client_sync_head_submit_id",
-	} {
-		if !strings.Contains(down, mustDrop) {
-			t.Errorf("0002 down section missing %q", mustDrop)
-		}
-	}
-
-	// Down 必须把 5 张表恢复成不含 LeetCode 的 5 平台约束，且同样走 NOT VALID + VALIDATE。
-	if !strings.Contains(down, "CHECK (platform IN (''CodeForces'',''AtCoder'',''NowCoder'',''LuoGu'',''QOJ'')) NOT VALID") {
-		t.Errorf("0002 down section must restore five-platform CHECK without LeetCode")
-	}
-	if got := platformCheckTargetTables(t, "0002 Down", down); !slices.Equal(got, wantTables) {
-		t.Errorf("0002 down target_tables = %v, want %v", got, wantTables)
+	gotSorted := slices.Clone(got)
+	wantSorted := slices.Clone(want)
+	sort.Strings(gotSorted)
+	sort.Strings(wantSorted)
+	if !slices.Equal(gotSorted, wantSorted) {
+		t.Fatalf("%s mismatch(%d vs %d): got=%v want=%v", label, len(got), len(want), gotSorted, wantSorted)
 	}
 }
 
-// TestNoLegacyPerModuleMigrationFiles 防止再次出现旧版按模块拆分的 .up.sql/.down.sql 风格迁移文件。
-func TestNoLegacyPerModuleMigrationFiles(t *testing.T) {
+// TestEmbeddedMigrationFilesExactlyBaseline 验证迁移文件列表恰好只有 0001 基线（版本 1）。
+func TestEmbeddedMigrationFilesExactlyBaseline(t *testing.T) {
+	files := loadMigrations(t)
+	if len(files) != 1 {
+		t.Fatalf("v1 基线应为唯一迁移，实际 %d 个: %v", len(files), migrationNames(files))
+	}
+	if files[0].name != baselineFile {
+		t.Fatalf("唯一迁移必须是 %q，实际 %q", baselineFile, files[0].name)
+	}
+	if files[0].version != 1 {
+		t.Fatalf("基线版本号必须是 1，实际 %d", files[0].version)
+	}
+	if !reMigrationName.MatchString(files[0].name) {
+		t.Fatalf("迁移文件名必须符合 NNNN_desc.sql 约定: %s", files[0].name)
+	}
+	// 不允许旧版按模块拆分的 .up.sql/.down.sql 风格残留。
 	entries, err := fs.ReadDir(FS, ".")
 	if err != nil {
 		t.Fatalf("read embedded migrations dir: %v", err)
 	}
-	versionedName := regexp.MustCompile(`^\d{4}_[a-z0-9_]+\.sql$`)
 	for _, entry := range entries {
 		name := entry.Name()
 		if strings.HasSuffix(name, ".up.sql") || strings.HasSuffix(name, ".down.sql") {
 			t.Fatalf("legacy per-module migration file style is not allowed: %s", name)
 		}
-		if strings.HasSuffix(name, ".sql") && !versionedName.MatchString(name) {
+		if strings.HasSuffix(name, ".sql") && !reMigrationName.MatchString(name) {
 			t.Fatalf("migration file name must follow NNNN_desc.sql convention: %s", name)
 		}
 	}
 }
 
-// TestMigration0003Inventory 验证 0003 把 feature_snapshots.source_hash 扩为 TEXT，并有后置校验与 Down 段。
-func TestMigration0003Inventory(t *testing.T) {
-	mf := loadMigrationByVersion(t, 3)
-	res := scanAnnotations(t, mf.name, mf.body)
-	up := res.upSQL.String()
-	down := res.downSQL.String()
-
-	for _, mustContain := range []string{
-		"ALTER COLUMN source_hash TYPE TEXT",
-		"feature_snapshots",
-		"data_type = 'text'",
-		"RAISE EXCEPTION",
-	} {
-		if !strings.Contains(up, mustContain) {
-			t.Errorf("0003 up section missing %q", mustContain)
-		}
+// TestMigrationAnnotations 验证基线有且仅有一对 Up/Down、3 个 StatementBegin/End 对、无 NO TRANSACTION。
+func TestMigrationAnnotations(t *testing.T) {
+	mf, res := loadBaseline(t)
+	if res.upCount != 1 {
+		t.Fatalf("%s: expected exactly one '-- +goose Up', got %d", mf.name, res.upCount)
 	}
-	if !strings.Contains(down, "ALTER COLUMN source_hash TYPE VARCHAR(128)") {
-		t.Errorf("0003 down section must restore VARCHAR(128)")
+	if res.downCount != 1 {
+		t.Fatalf("%s: expected exactly one '-- +goose Down', got %d", mf.name, res.downCount)
 	}
-	if strings.Contains(up, "DROP TABLE") {
-		t.Fatal("0003 up section must not contain destructive DROP TABLE")
+	if res.statementPairs != 3 {
+		t.Fatalf("%s: expected 3 StatementBegin/End pairs (post-check DO blocks), got %d", mf.name, res.statementPairs)
+	}
+	if strings.TrimSpace(res.upSQL.String()) == "" {
+		t.Fatalf("%s: up section is empty", mf.name)
+	}
+	if strings.TrimSpace(res.downSQL.String()) == "" {
+		t.Fatalf("%s: down section is empty", mf.name)
+	}
+	if strings.Contains(mf.body, "+goose NO TRANSACTION") {
+		t.Fatal("v1 基线必须依赖 goose 默认事务，禁止 NO TRANSACTION 注解")
 	}
 }
 
-// TestMigration0004Inventory 验证 0004 是“角色编号互换”数据迁移：
-// Up 在 1↔2 之间互换 users.role_id 与 operation_logs.operator_role，并有只含 0/1/2 的后置校验；
-// Down 再互换回旧口径；迁移必须依赖 goose 默认事务，不得出现 NO TRANSACTION 注解。
-func TestMigration0004Inventory(t *testing.T) {
-	mf := loadMigrationByVersion(t, 4)
-	res := scanAnnotations(t, mf.name, mf.body)
-	up := res.upSQL.String()
-	down := res.downSQL.String()
-
-	swapUsers := []string{
-		"UPDATE users",
-		"CASE role_id",
-		"WHEN 1 THEN 2",
-		"WHEN 2 THEN 1",
-		"ELSE role_id",
-		"WHERE role_id IN (1, 2)",
+// TestDollarQuotedBlocksWrapped 验证所有包含分号的 DO 匿名块都被 StatementBegin/End 包裹。
+func TestDollarQuotedBlocksWrapped(t *testing.T) {
+	mf, res := loadBaseline(t)
+	inWrapped := func(lineNo int) bool {
+		for _, span := range res.wrapped {
+			if lineNo >= span[0] && lineNo <= span[1] {
+				return true
+			}
+		}
+		return false
 	}
-	swapOperationLogs := []string{
-		"UPDATE operation_logs",
-		"CASE operator_role",
-		"WHEN 1 THEN 2",
-		"WHEN 2 THEN 1",
-		"ELSE operator_role",
-		"WHERE operator_role IN (1, 2)",
-	}
-	swapStatements := append(append([]string{}, swapUsers...), swapOperationLogs...)
-
-	for _, mustContain := range swapStatements {
-		if !strings.Contains(up, mustContain) {
-			t.Errorf("0004 up section missing %q", mustContain)
+	found := 0
+	for i, raw := range strings.Split(mf.body, "\n") {
+		if !strings.Contains(raw, "$$") {
+			continue
+		}
+		found++
+		if !inWrapped(i + 1) {
+			t.Fatalf("%s line %d: dollar-quoted block marker %q is not wrapped by StatementBegin/StatementEnd", mf.name, i+1, strings.TrimSpace(raw))
 		}
 	}
-	// 后置校验：两张表的角色取值都不允许出现 0/1/2 之外的值。
-	for _, mustContain := range []string{
-		"role_id NOT IN (0, 1, 2)",
-		"operator_role NOT IN (0, 1, 2)",
-		"RAISE EXCEPTION",
-	} {
-		if !strings.Contains(up, mustContain) {
-			t.Errorf("0004 up section missing post-check assertion %q", mustContain)
+	if found < 6 {
+		t.Fatalf("%s: expected at least 6 dollar-quote markers (3 DO blocks), got %d", mf.name, found)
+	}
+}
+
+// TestStatementEndFollowedByPlainLine 复刻 goose 切分行为：StatementEnd 后必须紧跟普通行。
+func TestStatementEndFollowedByPlainLine(t *testing.T) {
+	mf, _ := loadBaseline(t)
+	lines := strings.Split(mf.body, "\n")
+	for i, raw := range lines {
+		if strings.TrimSpace(raw) != "-- +goose StatementEnd" {
+			continue
+		}
+		if i+1 >= len(lines) {
+			continue
+		}
+		if strings.Contains(lines[i+1], "+goose") {
+			t.Fatalf("%s line %d: StatementEnd must be followed by a plain line, got goose annotation %q", mf.name, i+1, strings.TrimSpace(lines[i+1]))
+		}
+	}
+}
+
+// TestSchemaInventoryComplete 验证 36 张表按 FK 依赖顺序建立，且逐表列集合与 15/18 完全一致。
+func TestSchemaInventoryComplete(t *testing.T) {
+	mf, res := loadBaseline(t)
+	upClean := stripSQLComments(res.upSQL.String())
+
+	if strings.Contains(upClean, "CREATE TABLE IF NOT EXISTS") {
+		t.Fatal("v1 基线必须使用 plain CREATE TABLE（空库基线语义，不得 IF NOT EXISTS）")
+	}
+	if n := len(reCreateTableAny.FindAllString(upClean, -1)); n != 36 {
+		t.Fatalf("Up 段 CREATE TABLE 数量应为 36，实际 %d", n)
+	}
+	gotTables := make([]string, 0, 36)
+	for _, m := range reCreateTable.FindAllStringSubmatch(upClean, -1) {
+		gotTables = append(gotTables, m[1])
+	}
+	if !slices.Equal(gotTables, expectedTables) {
+		t.Fatalf("建表顺序/清单与 18 §3 不一致: got=%v want=%v", gotTables, expectedTables)
+	}
+
+	bodies := tableBodies(upClean)
+	if len(bodies) != 36 {
+		t.Fatalf("解析到 %d 张表，期望 36", len(bodies))
+	}
+	for _, table := range expectedTables {
+		body, ok := bodies[table]
+		if !ok {
+			t.Errorf("表 %q 缺少 CREATE TABLE 正文", table)
+			continue
+		}
+		gotCols := tableColumns(body)
+		wantCols := expectedTableColumns[table]
+		if !slices.Equal(gotCols, wantCols) {
+			t.Errorf("表 %q 列集合/顺序不符: got=%v want=%v", table, gotCols, wantCols)
 		}
 	}
 
-	// Up/Down 必须各含且仅含一次 1↔2 互换（漏表会留下错编号，重复互换会把数据换回去）。
-	sections := []struct {
-		name string
-		sql  string
-	}{
-		{name: "up", sql: up},
-		{name: "down", sql: down},
-	}
-	for _, section := range sections {
-		for _, marker := range []string{"SET role_id = CASE role_id", "SET operator_role = CASE operator_role"} {
-			if got := strings.Count(section.sql, marker); got != 1 {
-				t.Errorf("0004 %s section must contain exactly one %q, got %d", section.name, marker, got)
+	// 旧列必须彻底消失（逐表检查列定义，而非注释/DO 块文本）。
+	for table, cols := range forbiddenLegacyColumns {
+		body, ok := bodies[table]
+		if !ok {
+			t.Errorf("表 %q 不存在，无法检查旧列", table)
+			continue
+		}
+		gotCols := tableColumns(body)
+		for _, col := range cols {
+			if slices.Contains(gotCols, col) {
+				t.Errorf("表 %q 仍残留旧列 %q（18 §4 要求删除/改名）", table, col)
 			}
 		}
 	}
-	// Down 必须同样按 CASE 把两张表互换回来（迁移可逆）。
-	for _, mustContain := range swapStatements {
-		if !strings.Contains(down, mustContain) {
-			t.Errorf("0004 down section missing %q", mustContain)
-		}
-	}
-
-	// 单事务：goose 默认把 SQL 迁移包在事务里，出现 NO TRANSACTION 注解会破坏 1↔2 互换的原子性。
-	if strings.Contains(mf.body, "+goose NO TRANSACTION") {
-		t.Fatal("0004 must rely on goose default transaction; NO TRANSACTION annotation is not allowed")
-	}
-	if strings.Contains(up, "DROP TABLE") {
-		t.Fatal("0004 up section must not contain destructive DROP TABLE")
+	if mf.name != baselineFile {
+		t.Fatalf("unexpected baseline file %q", mf.name)
 	}
 }
 
-// TestMigration0005Inventory 验证 0005 创建插件授权表、token 哈希唯一约束与三条查询索引，
-// 并有后置校验（表/唯一约束/索引）与 Down 段；Up 段不得包含破坏性 DROP TABLE。
-func TestMigration0005Inventory(t *testing.T) {
-	mf := loadMigrationByVersion(t, 5)
-	res := scanAnnotations(t, mf.name, mf.body)
-	up := res.upSQL.String()
-	down := res.downSQL.String()
+// TestLegacyModelsAndIndexesRemoved 验证旧组模型/事件表/旧索引名一律不再出现。
+func TestLegacyModelsAndIndexesRemoved(t *testing.T) {
+	_, res := loadBaseline(t)
+	upClean := stripSQLComments(res.upSQL.String())
+	downClean := stripSQLComments(res.downSQL.String())
 
-	for _, mustContain := range []string{
-		"CREATE TABLE IF NOT EXISTS plugin_authorizations (",
-		"  user_id        BIGINT       NOT NULL,",
-		"  provider       VARCHAR(16)  NOT NULL,",
-		"  platform       VARCHAR(16)  NOT NULL,",
-		"  oj_uid         VARCHAR(64)  NOT NULL DEFAULT '',",
-		"  client_kind    VARCHAR(32)  NOT NULL DEFAULT '',",
-		"  client_version VARCHAR(32)  NOT NULL DEFAULT '',",
-		"  token_hash     VARCHAR(80)  NOT NULL UNIQUE,",
-		"  risk_version   VARCHAR(32)  NOT NULL DEFAULT '',",
-		"  scope          VARCHAR(64)  NOT NULL DEFAULT '',",
-		"  accepted_at    TIMESTAMPTZ  NOT NULL DEFAULT NOW(),",
-		"  expires_at     TIMESTAMPTZ  NOT NULL,",
-		"  last_used_at   TIMESTAMPTZ,",
-		"  revoked_at     TIMESTAMPTZ,",
-		"idx_plugin_auth_user_provider",
-		"idx_plugin_auth_expires_at",
-		"idx_plugin_auth_revoked_at",
-		"RAISE EXCEPTION '0005 migration verification failed",
-		"to_regclass('public.plugin_authorizations')",
-		"information_schema.columns",
-		"c.contype = 'u'",
-		"a.attname = 'token_hash'",
-	} {
-		if !strings.Contains(up, mustContain) {
-			t.Errorf("0005 up section missing %q", mustContain)
+	for _, table := range forbiddenLegacyTables {
+		if regexp.MustCompile(`(?m)^CREATE TABLE ` + table + ` \(`).MatchString(upClean) {
+			t.Errorf("Up 段不得创建旧模型表 %q", table)
+		}
+		if regexp.MustCompile(`(?m)^DROP TABLE IF EXISTS ` + table + ` `).MatchString(downClean) {
+			t.Errorf("Down 段不得出现旧模型表 %q", table)
 		}
 	}
-	if !strings.Contains(down, "DROP TABLE IF EXISTS plugin_authorizations ") {
-		t.Errorf("0005 down section must drop plugin_authorizations")
+
+	gotIndexes := make([]string, 0, len(expectedIndexNames))
+	for _, m := range reNamedIndex.FindAllStringSubmatch(upClean, -1) {
+		gotIndexes = append(gotIndexes, m[1])
 	}
-	if strings.Contains(up, "DROP TABLE") {
-		t.Fatal("0005 up section must not contain destructive DROP TABLE")
+	for _, legacy := range forbiddenLegacyIndexNames {
+		if slices.Contains(gotIndexes, legacy) {
+			t.Errorf("Up 段仍残留旧索引/约束名 %q", legacy)
+		}
 	}
 }
 
-// TestMigration0006Inventory 验证 0006 创建同步会话审计表、分页幂等回执表（复合主键+级联外键），
-// 给 platforms 增加 client_sync_completed_at 列，并有后置校验与 Down 段；Up 段不得包含破坏性 DROP TABLE。
-func TestMigration0006Inventory(t *testing.T) {
-	mf := loadMigrationByVersion(t, 6)
-	res := scanAnnotations(t, mf.name, mf.body)
-	up := res.upSQL.String()
-	down := res.downSQL.String()
+// TestNamedConstraintsAndIndexes 验证全部约束/索引显式命名，且数量与清单完全一致。
+func TestNamedConstraintsAndIndexes(t *testing.T) {
+	_, res := loadBaseline(t)
+	upClean := stripSQLComments(res.upSQL.String())
 
-	for _, mustContain := range []string{
-		"CREATE TABLE IF NOT EXISTS client_sync_audits (",
-		"CREATE TABLE IF NOT EXISTS client_sync_page_receipts (",
-		"  retention_until   TIMESTAMPTZ NOT NULL,",
-		"  processed_pages   INT         NOT NULL DEFAULT 0 CHECK (processed_pages >= 0),",
-		"  inserted          INT         NOT NULL DEFAULT 0 CHECK (inserted >= 0),",
-		"  session_id    VARCHAR(64) NOT NULL REFERENCES client_sync_audits(session_id) ON DELETE CASCADE,",
-		"  response_json JSONB       NOT NULL,",
-		"  PRIMARY KEY (session_id, restart, page)",
-		"idx_client_sync_audits_retention",
-		"idx_client_sync_audits_user_started",
-		"idx_client_sync_audits_authorization",
-		"ADD COLUMN IF NOT EXISTS client_sync_completed_at TIMESTAMPTZ;",
-		"RAISE EXCEPTION '0006 migration verification failed",
-		"to_regclass('public.client_sync_audits')",
-		"to_regclass('public.client_sync_page_receipts')",
-		"udt_name = 'jsonb'",
-		"contype = 'p'",
-		"contype = 'f'",
-		"confdeltype = 'c'",
-	} {
-		if !strings.Contains(up, mustContain) {
-			t.Errorf("0006 up section missing %q", mustContain)
+	gotIndexes := make([]string, 0, len(expectedIndexNames))
+	for _, m := range reNamedIndex.FindAllStringSubmatch(upClean, -1) {
+		gotIndexes = append(gotIndexes, m[1])
+	}
+	assertSameNameSet(t, "CREATE INDEX 名字清单", gotIndexes, expectedIndexNames)
+	for _, name := range gotIndexes {
+		if !strings.HasPrefix(name, "idx_") && !strings.HasPrefix(name, "uq_") {
+			t.Errorf("索引 %q 未按 idx_/uq_ 约定显式命名", name)
 		}
 	}
-	for _, mustDrop := range []string{
-		"DROP TABLE IF EXISTS client_sync_page_receipts ",
-		"DROP TABLE IF EXISTS client_sync_audits ",
-		"DROP COLUMN IF EXISTS client_sync_completed_at",
-	} {
-		if !strings.Contains(down, mustDrop) {
-			t.Errorf("0006 down section missing %q", mustDrop)
-		}
+
+	gotUniques := make([]string, 0, len(expectedUniqueConstraintNames))
+	for _, m := range reUniqueCon.FindAllStringSubmatch(upClean, -1) {
+		gotUniques = append(gotUniques, m[1])
 	}
-	if strings.Contains(up, "DROP TABLE") {
-		t.Fatal("0006 up section must not contain destructive DROP TABLE")
+	assertSameNameSet(t, "UNIQUE 约束名字清单", gotUniques, expectedUniqueConstraintNames)
+
+	gotFKs := make([]string, 0, len(expectedForeignKeyNames))
+	for _, m := range reNamedFK.FindAllStringSubmatch(upClean, -1) {
+		gotFKs = append(gotFKs, m[1])
+	}
+	assertSameNameSet(t, "FOREIGN KEY 名字清单", gotFKs, expectedForeignKeyNames)
+
+	gotCKs := make([]string, 0, len(expectedCheckConstraintNames))
+	for _, m := range reNamedCK.FindAllStringSubmatch(upClean, -1) {
+		gotCKs = append(gotCKs, m[1])
+	}
+	assertSameNameSet(t, "CHECK 约束名字清单", gotCKs, expectedCheckConstraintNames)
+
+	// 结构性保证：每个 CHECK/UNIQUE/REFERENCES 都有显式 CONSTRAINT 名，不存在匿名约束。
+	if got, want := strings.Count(upClean, "CHECK ("), len(expectedCheckConstraintNames); got != want {
+		t.Fatalf("CHECK 关键字数量 %d 与命名 CHECK 约束数量 %d 不一致：存在匿名 CHECK", got, want)
+	}
+	if got, want := strings.Count(upClean, "UNIQUE ("), len(expectedUniqueConstraintNames); got != want {
+		t.Fatalf("UNIQUE(...) 数量 %d 与命名 UNIQUE 约束数量 %d 不一致：存在匿名 UNIQUE", got, want)
+	}
+	if got, want := strings.Count(upClean, "REFERENCES "), len(expectedForeignKeyNames); got != want {
+		t.Fatalf("REFERENCES 数量 %d 与命名 FK 数量 %d 不一致：存在匿名外键", got, want)
 	}
 }
 
-// TestMigration0007Inventory 验证 0007 建立班级/名单导入模型、放宽 role CHECK 到 0-3、
-// 增加学号双列与班级外键，并按 spec §13.1 下线旧组模型（groups/group_invites/users.group_id）。
-func TestMigration0007Inventory(t *testing.T) {
-	mf := loadMigrationByVersion(t, 7)
-	res := scanAnnotations(t, mf.name, mf.body)
-	up := res.upSQL.String()
-	down := res.downSQL.String()
+// TestStudentIDGeneratedColumns 验证学号单列 + 生成列 + 10 位正则 + 部分唯一。
+func TestStudentIDGeneratedColumns(t *testing.T) {
+	_, res := loadBaseline(t)
+	upClean := stripSQLComments(res.upSQL.String())
 
 	for _, mustContain := range []string{
-		"CREATE TABLE IF NOT EXISTS classes (",
-		"CREATE TABLE IF NOT EXISTS roster_batches (",
-		"CREATE TABLE IF NOT EXISTS roster_entries (",
-		"type            VARCHAR(16)  NOT NULL CHECK (type IN ('admin','elective'))",
-		"kind         VARCHAR(16)  NOT NULL CHECK (kind IN ('admin','elective'))",
-		"claim_status VARCHAR(16)  NOT NULL DEFAULT 'pending' CHECK (claim_status IN ('pending','claimed','left','absent'))",
-		"ADD COLUMN IF NOT EXISTS student_id_7      VARCHAR(16)",
-		"ADD COLUMN IF NOT EXISTS student_id_10     VARCHAR(16)",
-		"ADD COLUMN IF NOT EXISTS class_id          BIGINT",
-		"ADD COLUMN IF NOT EXISTS elective_class_id BIGINT",
-		"ADD COLUMN IF NOT EXISTS status            VARCHAR(16) NOT NULL DEFAULT 'active'",
-		"ADD COLUMN IF NOT EXISTS is_test           BOOLEAN     NOT NULL DEFAULT FALSE",
-		"AND con.conkey[1] = (",
-		"ck_users_role_id CHECK (role_id IN (0,1,2,3)) NOT VALID",
-		"ALTER TABLE users VALIDATE CONSTRAINT ck_users_role_id;",
-		"ck_users_student_ids_pair",
-		"ck_users_student_id_7_format",
-		"ck_users_student_id_10_format",
-		"ck_users_student_ids_7to10",
-		"ck_users_student_ids_10to7",
-		"CHECK (student_id_7 IS NULL OR student_id_10 = '22' || substr(student_id_7,1,3) || '0' || substr(student_id_7,4,4)) NOT VALID",
-		"fk_users_class",
-		"fk_users_elective_class",
-		"ON DELETE SET NULL NOT VALID",
-		"uq_users_student_id_7",
-		"uq_users_student_id_10",
-		"idx_users_class_id ON users (class_id) WHERE deleted_at IS NULL",
-		"idx_users_elective_class_id ON users (elective_class_id) WHERE deleted_at IS NULL",
-		"ALTER TABLE users DROP COLUMN IF EXISTS group_id;",
-		"DROP TABLE IF EXISTS group_invites CASCADE;",
-		"DROP TABLE IF EXISTS groups CASCADE;",
-		"RAISE EXCEPTION '0007 migration verification failed",
-		"to_regclass('public.classes')",
-		"to_regclass('public.roster_batches')",
-		"to_regclass('public.roster_entries')",
-		"table_name = 'users' AND column_name = 'student_id_10'",
-		"conname = 'ck_users_role_id'",
-		"convalidated = TRUE",
-		"to_regclass('public.groups') IS NOT NULL",
-		"users.group_id still exists",
+		"student_id        VARCHAR(10)",
+		"student_id_7      CHAR(7)      GENERATED ALWAYS AS (substr(student_id, 3, 3) || substr(student_id, 7, 4)) STORED",
+		"ck_users_student_id_format CHECK (student_id ~ '^220[0-9]{2}0[0-9]{4}$')",
+		"CREATE UNIQUE INDEX uq_users_student_id ON users (student_id) WHERE student_id IS NOT NULL;",
+		"student_id   VARCHAR(10)  NOT NULL",
+		"student_id_7 CHAR(7)      GENERATED ALWAYS AS (substr(student_id, 3, 3) || substr(student_id, 7, 4)) STORED",
+		"ck_roster_entries_student_id_format CHECK (student_id ~ '^220[0-9]{2}0[0-9]{4}$')",
 	} {
-		if !strings.Contains(up, mustContain) {
-			t.Errorf("0007 up section missing %q", mustContain)
+		if !strings.Contains(upClean, mustContain) {
+			t.Errorf("学号方案缺少定义片段 %q", mustContain)
 		}
 	}
-
-	// 旧组模型下线是本迁移唯一允许的 DROP TABLE，且只能删这两张表。
-	if got := droppedTables(up); !slices.Equal(got, []string{"group_invites", "groups"}) {
-		t.Errorf("0007 dropped tables = %v, want [group_invites groups]", got)
+	bodies := tableBodies(upClean)
+	for _, table := range []string{"users", "roster_entries"} {
+		if slices.Contains(tableColumns(bodies[table]), "student_id_10") {
+			t.Fatalf("v1 基线表 %q 不得再出现 student_id_10 列（D4/D5 单学号口径）", table)
+		}
 	}
-	if !slices.Contains(legacyGroupDropWhitelist[mf.name], "groups") {
-		t.Fatal("0007 旧组模型 DROP 未登记在 legacyGroupDropWhitelist")
+	// 9 位错误正则（15 号笔误 E1）不得出现。
+	if strings.Contains(upClean, "'^22[0-9]{2}0[0-9]{4}$'") {
+		t.Fatal("学号正则仍是 15 号文档的 9 位笔误，必须用 ^220[0-9]{2}0[0-9]{4}$（18 D4/E1）")
 	}
+}
 
-	// Down：恢复 role 0/1/2 约束前必须先把 role3 行降级，且重建旧组模型与 users.group_id。
+// TestPlatformEnums 验证 6 平台枚举与 task_items 的 5 平台白名单例外。
+func TestPlatformEnums(t *testing.T) {
+	_, res := loadBaseline(t)
+	upClean := stripSQLComments(res.upSQL.String())
+
+	const sixPlatforms = "('CodeForces','AtCoder','NowCoder','LuoGu','QOJ','LeetCode')"
+	if got := strings.Count(upClean, sixPlatforms); got != 9 {
+		t.Errorf("6 平台枚举应出现 9 次（platforms/spider_sync_statuses/spider_refresh_jobs/contests/submit_logs/user_solved_problems/user_platform_stats/user_platform_daily_stats/contest_calendar），实际 %d", got)
+	}
+	const fivePlatforms = "('CodeForces','AtCoder','NowCoder','LuoGu','QOJ')"
+	if got := strings.Count(upClean, fivePlatforms); got != 1 {
+		t.Errorf("task_items problem 平台白名单应恰好出现 1 次（5 平台），实际 %d", got)
+	}
+	if !strings.Contains(upClean, "item_type <> 'problem' OR platform IN "+fivePlatforms) {
+		t.Error("缺少 ck_task_items_problem_platform 的 5 平台白名单例外（LeetCode 只能 count/manual）")
+	}
+	// spider_refresh_jobs 的 platform 允许空串（'' = 全部平台）。
+	if !strings.Contains(upClean, "platform = '' OR platform IN "+sixPlatforms) {
+		t.Error("spider_refresh_jobs.platform CHECK 必须允许空串表示全部平台")
+	}
+}
+
+// TestMigrationDownReverse 验证 Down 段严格按建表反序 DROP 36 张表，且没有其它破坏性语句。
+func TestMigrationDownReverse(t *testing.T) {
+	_, res := loadBaseline(t)
+	downClean := stripSQLComments(res.downSQL.String())
+
+	drops := make([]string, 0, 36)
+	for _, m := range reDropTable.FindAllStringSubmatch(downClean, -1) {
+		drops = append(drops, m[1])
+	}
+	if len(drops) != 36 {
+		t.Fatalf("Down 段应 DROP 36 张表，实际 %d: %v", len(drops), drops)
+	}
+	wantReverse := slices.Clone(expectedTables)
+	slices.Reverse(wantReverse)
+	if !slices.Equal(drops, wantReverse) {
+		t.Fatalf("Down 段必须按建表反序删除: got=%v want=%v", drops, wantReverse)
+	}
+	// Down 只允许 DROP TABLE IF EXISTS 语句（含注释），不得有 CREATE/ALTER/INSERT。
+	for _, line := range strings.Split(downClean, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		if !strings.HasPrefix(trimmed, "DROP TABLE IF EXISTS ") {
+			t.Fatalf("Down 段出现非 DROP TABLE 语句: %q", trimmed)
+		}
+	}
+	// Up 段不得有破坏性 DROP TABLE（空库基线只建表）。
+	if regexp.MustCompile(`(?m)^DROP TABLE`).MatchString(stripSQLComments(res.upSQL.String())) {
+		t.Fatal("Up 段不得包含 DROP TABLE（空库基线只建表）")
+	}
+}
+
+// TestPostCheckBlocks 验证 Up 末尾有 36 表/旧对象/关键列三类 DO 后置校验。
+func TestPostCheckBlocks(t *testing.T) {
+	_, res := loadBaseline(t)
+	upClean := stripSQLComments(res.upSQL.String())
 	for _, mustContain := range []string{
-		"UPDATE users SET role_id = 1 WHERE role_id = 3;",
-		"ADD CONSTRAINT users_role_id_check CHECK (role_id IN (0,1,2))",
-		"DROP INDEX IF EXISTS uq_users_student_id_7;",
-		"DROP COLUMN IF EXISTS is_test;",
-		"DROP COLUMN IF EXISTS student_id_7;",
-		"CREATE TABLE IF NOT EXISTS groups (",
-		"INSERT INTO groups (id, name, describe, avatar, owner_id, created_at, updated_at)",
+		"RAISE EXCEPTION 'v1 baseline verification failed",
+		"expected 36 business tables, found %'",
+		"legacy table still exists'",
+		"legacy column still exists'",
+		"legacy index still exists'",
+		"is_generated = 'ALWAYS'",
+		"ck_users_student_id_format",
+		"'feature_snapshots', 'source_hash', 'text'",
+	} {
+		if !strings.Contains(upClean, mustContain) {
+			t.Errorf("post-check DO 块缺少断言片段 %q", mustContain)
+		}
+	}
+	// 36 张表名必须全部出现在校验（一）的 required 数组里。
+	for _, table := range expectedTables {
+		if !strings.Contains(upClean, "'"+table+"'") {
+			t.Errorf("post-check required 数组缺少表 %q", table)
+		}
+	}
+	// Up 段不得包含 DML（基线只建 schema；管理员/配置由启动引导或 env 播种）。
+	for _, pattern := range []*regexp.Regexp{
+		regexp.MustCompile(`(?m)^\s*INSERT INTO`),
+		regexp.MustCompile(`(?m)^\s*UPDATE `),
+		regexp.MustCompile(`(?m)^\s*DELETE FROM`),
+	} {
+		if pattern.MatchString(upClean) {
+			t.Errorf("Up 段不得包含 DML（匹配 %q）", pattern.String())
+		}
+	}
+}
+
+// TestNoLegacyBaselineTraces 验证旧 0001 的 groups 种子/ALTER/旧索引已被 v1 基线取代（防回退）。
+func TestNoLegacyBaselineTraces(t *testing.T) {
+	mf, _ := loadBaseline(t)
+	for _, forbidden := range []string{
 		"ON CONFLICT (id) DO NOTHING",
-		"ADD COLUMN IF NOT EXISTS group_id BIGINT NOT NULL DEFAULT 0 REFERENCES groups(id)",
-		"CREATE TABLE IF NOT EXISTS group_invites (",
-		"DROP TABLE IF EXISTS roster_entries CASCADE;",
-		"DROP TABLE IF EXISTS roster_batches CASCADE;",
-		"DROP TABLE IF EXISTS classes CASCADE;",
+		"CREATE TABLE IF NOT EXISTS users",
+		"ALTER TABLE users",
+		"uq_group_invites_pending",
 	} {
-		if !strings.Contains(down, mustContain) {
-			t.Errorf("0007 down section missing %q", mustContain)
+		if strings.Contains(mf.body, forbidden) {
+			t.Errorf("v1 基线残留旧迁移痕迹 %q", forbidden)
 		}
-	}
-}
-
-// TestMigration0008Inventory 验证 0008 建立申请制团队三张表、一人一队唯一索引、
-// active 队名唯一（表达式+部分索引）、组长索引与 pending 部分唯一索引，并有后置校验与 Down 段。
-func TestMigration0008Inventory(t *testing.T) {
-	mf := loadMigrationByVersion(t, 8)
-	res := scanAnnotations(t, mf.name, mf.body)
-	up := res.upSQL.String()
-	down := res.downSQL.String()
-
-	for _, mustContain := range []string{
-		"CREATE TABLE IF NOT EXISTS teams (",
-		"CREATE TABLE IF NOT EXISTS team_members (",
-		"CREATE TABLE IF NOT EXISTS team_applications (",
-		"leader_id    BIGINT       NOT NULL,",
-		"status       VARCHAR(16)  NOT NULL DEFAULT 'active' CHECK (status IN ('active','disbanded'))",
-		"CREATE UNIQUE INDEX IF NOT EXISTS uq_teams_name_active ON teams (LOWER(name)) WHERE status = 'active';",
-		"CREATE INDEX IF NOT EXISTS idx_teams_leader ON teams (leader_id) WHERE status = 'active';",
-		"PRIMARY KEY (team_id, user_id)",
-		"CREATE UNIQUE INDEX IF NOT EXISTS uq_team_members_one_team ON team_members (user_id);",
-		"viewed_by_applicant BOOLEAN     NOT NULL DEFAULT FALSE",
-		"reviewer_id         BIGINT      NOT NULL DEFAULT 0",
-		"CHECK (status IN ('pending','approved','rejected','cancelled'))",
-		"CREATE UNIQUE INDEX IF NOT EXISTS uq_team_app_pending",
-		"ON team_applications (team_id, user_id) WHERE status = 'pending';",
-		"idx_team_apps_team_status",
-		"idx_team_apps_user_unread",
-		"RAISE EXCEPTION '0008 migration verification failed",
-		"to_regclass('public.teams')",
-		"to_regclass('public.team_members')",
-		"to_regclass('public.team_applications')",
-		"table_name = 'team_applications'",
-		"column_name = 'viewed_by_applicant'",
-		"conrelid = 'public.team_members'::regclass",
-		"contype = 'p'",
-		"indexname = 'uq_teams_name_active'",
-		"indexname = 'idx_teams_leader'",
-		"indexname = 'uq_team_members_one_team'",
-		"indexname = 'uq_team_app_pending'",
-	} {
-		if !strings.Contains(up, mustContain) {
-			t.Errorf("0008 up section missing %q", mustContain)
-		}
-	}
-
-	// 团队迁移只建表/索引，不得在 Up 段做破坏性 DROP TABLE（旧组模型已在 0007 下线）。
-	if got := droppedTables(up); len(got) != 0 {
-		t.Errorf("0008 up section must not drop tables, got %v", got)
-	}
-
-	for _, mustDrop := range []string{
-		"DROP TABLE IF EXISTS team_applications CASCADE;",
-		"DROP TABLE IF EXISTS team_members CASCADE;",
-		"DROP TABLE IF EXISTS teams CASCADE;",
-	} {
-		if !strings.Contains(down, mustDrop) {
-			t.Errorf("0008 down section missing %q", mustDrop)
-		}
-	}
-
-	if strings.Contains(mf.body, "+goose NO TRANSACTION") {
-		t.Fatal("0008 must rely on goose default transaction")
-	}
-}
-
-// TestMigration0009Inventory 验证 0009 建立任务五张表（tasks/task_items/task_targets/
-// task_item_checks/task_snapshots）、三类 item 形态 CHECK、problem 平台白名单、
-// (task_id,target_type,target_id) 唯一约束与人工确认主键，并有后置校验与 Down 段。
-func TestMigration0009Inventory(t *testing.T) {
-	mf := loadMigrationByVersion(t, 9)
-	res := scanAnnotations(t, mf.name, mf.body)
-	up := res.upSQL.String()
-	down := res.downSQL.String()
-
-	for _, mustContain := range []string{
-		"CREATE TABLE IF NOT EXISTS tasks (",
-		"CREATE TABLE IF NOT EXISTS task_items (",
-		"CREATE TABLE IF NOT EXISTS task_targets (",
-		"CREATE TABLE IF NOT EXISTS task_item_checks (",
-		"CREATE TABLE IF NOT EXISTS task_snapshots (",
-		"title        VARCHAR(200) NOT NULL CHECK (length(btrim(title)) BETWEEN 1 AND 200)",
-		"creator_role INT          NOT NULL DEFAULT 0 CHECK (creator_role IN (0,1,2,3))",
-		"status       VARCHAR(16)  NOT NULL DEFAULT 'active' CHECK (status IN ('active','archived'))",
-		"CONSTRAINT ck_tasks_window CHECK (due_at > start_at)",
-		"idx_tasks_creator_status",
-		"idx_tasks_status_due",
-		"item_type     VARCHAR(16)  NOT NULL CHECK (item_type IN ('problem','count','manual'))",
-		"CONSTRAINT ck_task_items_shape CHECK (",
-		"CONSTRAINT ck_task_items_problem_platform CHECK (",
-		"platform IN ('CodeForces','AtCoder','NowCoder','LuoGu','QOJ')",
-		"target_type VARCHAR(16) NOT NULL CHECK (target_type IN ('class','team','user'))",
-		"CONSTRAINT uq_task_targets UNIQUE (task_id, target_type, target_id)",
-		"idx_task_targets_lookup",
-		"checked_by BIGINT       NOT NULL",
-		"note       VARCHAR(200) NOT NULL DEFAULT ''",
-		"PRIMARY KEY (item_id, user_id)",
-		"payload    JSONB       NOT NULL",
-		"RAISE EXCEPTION '0009 migration verification failed",
-		"to_regclass('public.tasks')",
-		"to_regclass('public.task_items')",
-		"to_regclass('public.task_targets')",
-		"to_regclass('public.task_item_checks')",
-		"to_regclass('public.task_snapshots')",
-		"conname = 'ck_task_items_shape'",
-		"conname = 'ck_task_items_problem_platform'",
-		"conname = 'uq_task_targets'",
-		"conrelid = 'public.task_item_checks'::regclass",
-		"column_name = 'payload'",
-		"udt_name = 'jsonb'",
-		"indexname = 'idx_task_targets_lookup'",
-	} {
-		if !strings.Contains(up, mustContain) {
-			t.Errorf("0009 up section missing %q", mustContain)
-		}
-	}
-
-	// 任务迁移只建表/索引，不得在 Up 段做破坏性 DROP TABLE。
-	if got := droppedTables(up); len(got) != 0 {
-		t.Errorf("0009 up section must not drop tables, got %v", got)
-	}
-
-	for _, mustDrop := range []string{
-		"DROP TABLE IF EXISTS task_snapshots CASCADE;",
-		"DROP TABLE IF EXISTS task_item_checks CASCADE;",
-		"DROP TABLE IF EXISTS task_targets CASCADE;",
-		"DROP TABLE IF EXISTS task_items CASCADE;",
-		"DROP TABLE IF EXISTS tasks CASCADE;",
-	} {
-		if !strings.Contains(down, mustDrop) {
-			t.Errorf("0009 down section missing %q", mustDrop)
-		}
-	}
-
-	if strings.Contains(mf.body, "+goose NO TRANSACTION") {
-		t.Fatal("0009 must rely on goose default transaction")
-	}
-}
-
-// TestMigration0010Inventory 验证 0010 建立文化板块五张表（culture_assets/culture_articles/
-// culture_likes/culture_favorites/culture_honors）、5 栏目与审核状态 CHECK、TEXT[] 标签列、
-// BIGINT[] 成员列、点赞/收藏双列主键，并有后置校验与 Down 段。
-func TestMigration0010Inventory(t *testing.T) {
-	mf := loadMigrationByVersion(t, 10)
-	res := scanAnnotations(t, mf.name, mf.body)
-	up := res.upSQL.String()
-	down := res.downSQL.String()
-
-	for _, mustContain := range []string{
-		"CREATE TABLE IF NOT EXISTS culture_assets (",
-		"CREATE TABLE IF NOT EXISTS culture_articles (",
-		"CREATE TABLE IF NOT EXISTS culture_likes (",
-		"CREATE TABLE IF NOT EXISTS culture_favorites (",
-		"CREATE TABLE IF NOT EXISTS culture_honors (",
-		"mime          VARCHAR(64)  NOT NULL CHECK (mime IN ('image/jpeg','image/png','image/webp'))",
-		"size_bytes    INT          NOT NULL CHECK (size_bytes > 0 AND size_bytes <= 2097152)",
-		"CONSTRAINT uq_culture_assets_stored_name UNIQUE (stored_name)",
-		"tags           TEXT[]       NOT NULL DEFAULT '{}'",
-		"CONSTRAINT ck_culture_articles_category CHECK (category IN ('news','note','gallery','honor','club'))",
-		"CONSTRAINT ck_culture_articles_status CHECK (status IN ('draft','pending','published','rejected','archived'))",
-		"CONSTRAINT ck_culture_articles_published CHECK (status <> 'published' OR published_at IS NOT NULL)",
-		"idx_culture_articles_list",
-		"idx_culture_articles_review",
-		"idx_culture_articles_author",
-		"idx_culture_articles_pinned",
-		"member_user_ids      BIGINT[]     NOT NULL DEFAULT '{}'",
-		"PRIMARY KEY (article_id, user_id)",
-		"REFERENCES culture_articles(id) ON DELETE CASCADE",
-		"RAISE EXCEPTION '0010 migration verification failed",
-		"to_regclass('public.culture_assets')",
-		"to_regclass('public.culture_articles')",
-		"to_regclass('public.culture_likes')",
-		"to_regclass('public.culture_favorites')",
-		"to_regclass('public.culture_honors')",
-		"column_name = 'tags' AND udt_name = '_text'",
-		"column_name = 'member_user_ids' AND udt_name = '_int8'",
-		"conname = 'ck_culture_articles_category'",
-		"conname = 'ck_culture_articles_status'",
-		"conname = 'uq_culture_assets_stored_name'",
-		"indexname = 'idx_culture_articles_list'",
-		"indexname = 'idx_culture_articles_pinned'",
-	} {
-		if !strings.Contains(up, mustContain) {
-			t.Errorf("0010 up section missing %q", mustContain)
-		}
-	}
-
-	// 文化迁移只建表/索引，不得在 Up 段做破坏性 DROP TABLE。
-	if got := droppedTables(up); len(got) != 0 {
-		t.Errorf("0010 up section must not drop tables, got %v", got)
-	}
-
-	for _, mustDrop := range []string{
-		"DROP TABLE IF EXISTS culture_honors CASCADE;",
-		"DROP TABLE IF EXISTS culture_favorites CASCADE;",
-		"DROP TABLE IF EXISTS culture_likes CASCADE;",
-		"DROP TABLE IF EXISTS culture_articles CASCADE;",
-		"DROP TABLE IF EXISTS culture_assets CASCADE;",
-	} {
-		if !strings.Contains(down, mustDrop) {
-			t.Errorf("0010 down section missing %q", mustDrop)
-		}
-	}
-
-	if strings.Contains(mf.body, "+goose NO TRANSACTION") {
-		t.Fatal("0010 must rely on goose default transaction")
-	}
-}
-
-// TestMigration0011Inventory 验证 0011 建立 B5 统计/排行榜辅助索引：
-// submit_logs 的 AC 部分索引（Index Only Scan）、users 的榜单参与者部分覆盖索引，
-// 并有 post-check DO 块与 Down 段；Up 段不得破坏性 DROP。
-func TestMigration0011Inventory(t *testing.T) {
-	mf := loadMigrationByVersion(t, 11)
-	res := scanAnnotations(t, mf.name, mf.body)
-	up := res.upSQL.String()
-	down := res.downSQL.String()
-
-	for _, mustContain := range []string{
-		"CREATE INDEX IF NOT EXISTS idx_submit_logs_user_time_ac",
-		"ON submit_logs (user_id, time DESC)",
-		"INCLUDE (platform, problem_key)",
-		"WHERE verdict = 'AC'",
-		"CREATE INDEX IF NOT EXISTS idx_users_ranking_eligible",
-		"ON users (id)",
-		"INCLUDE (username, name, avatar, role_id, status, is_test, class_id, elective_class_id)",
-		"WHERE deleted_at IS NULL AND role_id <> 3 AND is_test = FALSE AND status = 'active'",
-		"RAISE EXCEPTION '0011 migration verification failed",
-		"to_regclass('public.idx_submit_logs_user_time_ac')",
-		"to_regclass('public.idx_users_ranking_eligible')",
-		"indexname = 'idx_submit_logs_user_time_ac'",
-		"indexname = 'idx_users_ranking_eligible'",
-	} {
-		if !strings.Contains(up, mustContain) {
-			t.Errorf("0011 up section missing %q", mustContain)
-		}
-	}
-
-	// 排行榜索引迁移只建索引，不得在 Up 段做破坏性 DROP。
-	if got := droppedTables(up); len(got) != 0 {
-		t.Errorf("0011 up section must not drop tables, got %v", got)
-	}
-
-	for _, mustDrop := range []string{
-		"DROP INDEX IF EXISTS idx_users_ranking_eligible;",
-		"DROP INDEX IF EXISTS idx_submit_logs_user_time_ac;",
-	} {
-		if !strings.Contains(down, mustDrop) {
-			t.Errorf("0011 down section missing %q", mustDrop)
-		}
-	}
-
-	if strings.Contains(mf.body, "+goose NO TRANSACTION") {
-		t.Fatal("0011 must rely on goose default transaction")
 	}
 }
