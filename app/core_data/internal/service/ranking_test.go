@@ -269,30 +269,106 @@ func TestNormalizeRankingPagination(t *testing.T) {
 	}
 }
 
-// TestRankingCacheKey 缓存 key 收敛为 (mode, scope)：不含分页，模式/范围不同必须互不串数据。
+// TestNormalizeRankingSort 排序时间窗白名单：缺省/空=life，week=本周，其它值 400。
+func TestNormalizeRankingSort(t *testing.T) {
+	cases := []struct {
+		input   string
+		want    string
+		wantErr bool
+	}{
+		{input: "", want: rankingSortLife},
+		{input: "life", want: rankingSortLife},
+		{input: " LIFE ", want: rankingSortLife},
+		{input: "week", want: rankingSortWeek},
+		{input: "Week", want: rankingSortWeek},
+		{input: "month", wantErr: true},
+		{input: "1", wantErr: true},
+	}
+	for _, tt := range cases {
+		got, err := normalizeRankingSort(tt.input)
+		if tt.wantErr {
+			if err == nil || kerrors.Code(err) != 400 {
+				t.Fatalf("normalizeRankingSort(%q) error = %v, want 400", tt.input, err)
+			}
+			continue
+		}
+		if err != nil || got != tt.want {
+			t.Fatalf("normalizeRankingSort(%q) = (%q,%v), want (%q,nil)", tt.input, got, err, tt.want)
+		}
+	}
+}
+
+// TestRankingCacheKey 缓存 key 收敛为 (mode, sort, scope)：不含分页；sort 必须参与 key（否则 life/week 串缓存）。
 func TestRankingCacheKey(t *testing.T) {
 	cases := []struct {
 		mode  string
+		sort  string
 		scope rankingScope
 		want  string
 	}{
-		{mode: rankingModeUser, scope: rankingScope{}, want: "statistic:ranking:v2:user:all"},
-		{mode: rankingModeClass, scope: rankingScope{}, want: "statistic:ranking:v2:class:all"},
-		{mode: rankingModeTeam, scope: rankingScope{}, want: "statistic:ranking:v2:team:all"},
-		{mode: rankingModeUser, scope: rankingScope{ClassID: 5}, want: "statistic:ranking:v2:user:class:5"},
-		{mode: rankingModeUser, scope: rankingScope{TeamID: 7}, want: "statistic:ranking:v2:user:team:7"},
+		{mode: rankingModeUser, sort: rankingSortLife, scope: rankingScope{}, want: "statistic:ranking:v3:user:life:all"},
+		{mode: rankingModeUser, sort: rankingSortWeek, scope: rankingScope{}, want: "statistic:ranking:v3:user:week:all"},
+		{mode: rankingModeClass, sort: rankingSortLife, scope: rankingScope{}, want: "statistic:ranking:v3:class:life:all"},
+		{mode: rankingModeTeam, sort: rankingSortWeek, scope: rankingScope{}, want: "statistic:ranking:v3:team:week:all"},
+		{mode: rankingModeUser, sort: rankingSortLife, scope: rankingScope{ClassID: 5}, want: "statistic:ranking:v3:user:life:class:5"},
+		{mode: rankingModeUser, sort: rankingSortWeek, scope: rankingScope{TeamID: 7}, want: "statistic:ranking:v3:user:week:team:7"},
 	}
 	for _, tt := range cases {
-		if got := rankingCacheKey(tt.mode, tt.scope); got != tt.want {
-			t.Fatalf("rankingCacheKey(%s,%+v) = %q, want %q", tt.mode, tt.scope, got, tt.want)
+		if got := rankingCacheKey(tt.mode, tt.sort, tt.scope); got != tt.want {
+			t.Fatalf("rankingCacheKey(%s,%s,%+v) = %q, want %q", tt.mode, tt.sort, tt.scope, got, tt.want)
 		}
 	}
-	// 同一个 (mode, scope) 的不同分页必须命中同一个缓存 key（内存分页）。
-	if rankingCacheKey(rankingModeUser, rankingScope{}) != rankingCacheKey(rankingModeClass, rankingScope{}) {
-		// 这里只做反例说明：模式不同 key 必须不同。
-		return
+	// 同一 (mode, scope) 的 life/week 必须命中不同 key；不同模式也不能共用。
+	if rankingCacheKey(rankingModeUser, rankingSortLife, rankingScope{}) == rankingCacheKey(rankingModeUser, rankingSortWeek, rankingScope{}) {
+		t.Fatal("life/week 不能共用缓存 key（60s 缓存必须含 sort）")
 	}
-	t.Fatal("不同模式不能共用缓存 key")
+	if rankingCacheKey(rankingModeUser, rankingSortLife, rankingScope{}) == rankingCacheKey(rankingModeClass, rankingSortLife, rankingScope{}) {
+		t.Fatal("不同模式不能共用缓存 key")
+	}
+}
+
+// TestSortRankingRowsByWeekAc 用户榜 week 排序：本周 AC 降序 → 生涯 AC 降序 → userID 升序。
+func TestSortRankingRowsByWeekAc(t *testing.T) {
+	rows := []RankingRow{
+		{ID: 1, AcCount: 100, Period: &RankingPeriod{Ac: RankingCount{ThisWeek: 2}}},
+		{ID: 2, AcCount: 10, Period: &RankingPeriod{Ac: RankingCount{ThisWeek: 9}}},
+		{ID: 3, AcCount: 50, Period: &RankingPeriod{Ac: RankingCount{ThisWeek: 9}}},
+		{ID: 4, AcCount: 0, Period: nil},
+		{ID: 5, AcCount: 0, Period: &RankingPeriod{Ac: RankingCount{ThisWeek: 9}}},
+	}
+	sortRankingRowsByWeekAc(rows)
+	want := []int64{3, 2, 5, 1, 4}
+	for i, row := range rows {
+		if row.ID != want[i] {
+			t.Fatalf("week 排序第 %d 行 = %d, want %d（全部：%v）", i, row.ID, want[i], rankingRowIDs(rows))
+		}
+	}
+}
+
+// TestSortRankingRowsByAvgWeek class/team 榜 week 排序：本周人均 AC 降序 → 本周合计降序 → ID 升序。
+func TestSortRankingRowsByAvgWeek(t *testing.T) {
+	rows := []RankingRow{
+		{ID: 1, Members: 10, WeekAC: 50}, // 人均 5
+		{ID: 2, Members: 2, WeekAC: 4},   // 人均 2
+		{ID: 3, Members: 3, WeekAC: 15},  // 人均 5，合计更高 → 排在 ID=1 前
+		{ID: 4, Members: 0, WeekAC: 0},   // 空对象 0
+	}
+	sortRankingRowsByAvgWeek(rows)
+	want := []int64{1, 3, 2, 4}
+	for i, row := range rows {
+		if row.ID != want[i] {
+			t.Fatalf("week 人均排序第 %d 行 = %d, want %d（全部：%v）", i, row.ID, want[i], rankingRowIDs(rows))
+		}
+	}
+}
+
+// rankingRowIDs 辅助输出行 ID 便于失败信息阅读。
+func rankingRowIDs(rows []RankingRow) []int64 {
+	ids := make([]int64, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.ID)
+	}
+	return ids
 }
 
 // TestClassCacheKeys 班级详情/班级团队缓存 key 必须按 classId 隔离。
@@ -468,7 +544,7 @@ func TestBuildClassDailySQL(t *testing.T) {
 		"FROM submit_logs WHERE user_id IN ?",
 		"FROM user_platform_daily_stats",
 		"UNION",
-		"submit_cnt > 0",
+		"submits > 0",
 		"COUNT(DISTINCT user_id)",
 	} {
 		if !strings.Contains(activeSQL, fragment) {
@@ -502,9 +578,9 @@ func TestRankingPeriodFromRow(t *testing.T) {
 // 本周 AC 求和；零成员班级保留；默认人均降序。
 func TestAggregateClassRankingRows(t *testing.T) {
 	classes := []contracts.ClassBrief{
-		{ClassID: 1, Type: "admin", Term: "2026-1", Name: "一班", Status: "active"},
-		{ClassID: 2, Type: "elective", Term: "2026-1", Name: "选班A", Status: "active"},
-		{ClassID: 3, Type: "admin", Term: "2026-1", Name: "空班", Status: "active"},
+		{ClassID: 1, Type: "admin", Name: "一班", Status: "active"},
+		{ClassID: 2, Type: "elective", Name: "选班A", Status: "active"},
+		{ClassID: 3, Type: "admin", Name: "空班", Status: "active"},
 	}
 	users := []contracts.OrgUser{
 		{UserID: 11, ClassID: 1},
@@ -519,7 +595,7 @@ func TestAggregateClassRankingRows(t *testing.T) {
 		13: {TotalAC: 0, WeekAC: 0},
 		21: {TotalAC: 30, WeekAC: 5},
 	}
-	rows := aggregateClassRankingRows(classes, admin, elective, stats)
+	rows := aggregateClassRankingRows(classes, admin, elective, stats, rankingSortLife)
 	if len(rows) != 3 {
 		t.Fatalf("rows = %d, want 3", len(rows))
 	}
@@ -532,7 +608,7 @@ func TestAggregateClassRankingRows(t *testing.T) {
 	if one.Members != 3 || one.TotalAC != 13 || one.WeekAC != 3 || one.AvgAC != 4 {
 		t.Fatalf("一班聚合 = %+v, want members=3 total=13 week=3 avg=4", one)
 	}
-	if one.Name != "一班" || one.ClassName != "一班" || one.ClassType != "admin" || one.Term != "2026-1" || one.ID != 1 {
+	if one.Name != "一班" || one.ClassName != "一班" || one.ClassType != "admin" || one.ID != 1 {
 		t.Fatalf("一班行字段 = %+v", one)
 	}
 	electiveRow := byID[2]
@@ -570,7 +646,7 @@ func TestAggregateTeamRankingRows(t *testing.T) {
 		102: {TotalAC: 5, WeekAC: 1},
 		201: {TotalAC: 4, WeekAC: 4},
 	}
-	rows := aggregateTeamRankingRows(teams, members, stats)
+	rows := aggregateTeamRankingRows(teams, members, stats, rankingSortLife)
 	if len(rows) != 3 {
 		t.Fatalf("rows = %d, want 3", len(rows))
 	}
@@ -733,24 +809,24 @@ func TestBuildUserRankingScope(t *testing.T) {
 	if err != nil {
 		t.Fatalf("snapshot err = %v", err)
 	}
-	rows, err := service.buildUserRanking(context.Background(), snapshot, rankingScope{ClassID: 1})
+	rows, err := service.buildUserRanking(context.Background(), snapshot, rankingSortLife, rankingScope{ClassID: 1})
 	if err != nil {
 		t.Fatalf("班级内用户榜 err = %v", err)
 	}
 	if len(rows) != 2 || rows[0].UserID != 11 || rows[1].UserID != 12 {
 		t.Fatalf("班级内用户榜 = %+v", rows)
 	}
-	rows, err = service.buildUserRanking(context.Background(), snapshot, rankingScope{TeamID: 100})
+	rows, err = service.buildUserRanking(context.Background(), snapshot, rankingSortLife, rankingScope{TeamID: 100})
 	if err != nil {
 		t.Fatalf("团队内用户榜 err = %v", err)
 	}
 	if len(rows) != 2 {
 		t.Fatalf("团队内用户榜 = %+v", rows)
 	}
-	if _, err := service.buildUserRanking(context.Background(), snapshot, rankingScope{ClassID: 999}); kerrors.Code(err) != 404 {
+	if _, err := service.buildUserRanking(context.Background(), snapshot, rankingSortLife, rankingScope{ClassID: 999}); kerrors.Code(err) != 404 {
 		t.Fatalf("不存在班级 err=%v, want 404", err)
 	}
-	if _, err := service.buildUserRanking(context.Background(), snapshot, rankingScope{TeamID: 999}); kerrors.Code(err) != 404 {
+	if _, err := service.buildUserRanking(context.Background(), snapshot, rankingSortLife, rankingScope{TeamID: 999}); kerrors.Code(err) != 404 {
 		t.Fatalf("不存在团队 err=%v, want 404", err)
 	}
 }
@@ -759,8 +835,8 @@ func TestBuildUserRankingScope(t *testing.T) {
 // 行政班/选班班/团队名称由快照一次性映射填充；无组织归属的用户字段为空；教师行仍被过滤。
 func TestBuildUserRankingOrgFields(t *testing.T) {
 	bridge := newFakeRankingBridge()
-	bridge.addClass(contracts.ClassBrief{ClassID: 1, Type: "admin", Term: "2026-1", Name: "软件工程231班", Status: "active"})
-	bridge.addClass(contracts.ClassBrief{ClassID: 2, Type: "elective", Term: "2026-1", Name: "算法竞赛1班", Status: "active"})
+	bridge.addClass(contracts.ClassBrief{ClassID: 1, Type: "admin", Name: "软件工程231班", Status: "active"})
+	bridge.addClass(contracts.ClassBrief{ClassID: 2, Type: "elective", Name: "算法竞赛1班", Status: "active"})
 	bridge.addTeam(contracts.TeamBrief{TeamID: 100, Name: "红队", LeaderID: 11, Status: "active"})
 	bridge.addUser(contracts.OrgUser{
 		UserID: 11, Username: "u11", Name: "甲", RoleID: 0, Status: "active",
@@ -773,7 +849,7 @@ func TestBuildUserRankingOrgFields(t *testing.T) {
 	if err != nil {
 		t.Fatalf("snapshot err = %v", err)
 	}
-	rows, err := service.buildUserRanking(context.Background(), snapshot, rankingScope{})
+	rows, err := service.buildUserRanking(context.Background(), snapshot, rankingSortLife, rankingScope{})
 	if err != nil {
 		t.Fatalf("buildUserRanking err = %v", err)
 	}
@@ -820,21 +896,21 @@ func TestBuildClassRankingScope(t *testing.T) {
 	if err != nil {
 		t.Fatalf("snapshot err = %v", err)
 	}
-	rows, err := service.buildClassRanking(context.Background(), snapshot, rankingScope{})
+	rows, err := service.buildClassRanking(context.Background(), snapshot, rankingSortLife, rankingScope{})
 	if err != nil {
 		t.Fatalf("class 榜 err = %v", err)
 	}
 	if len(rows) != 1 || rows[0].ClassID != 1 {
 		t.Fatalf("class 榜 = %+v, want only active class 1", rows)
 	}
-	rows, err = service.buildClassRanking(context.Background(), snapshot, rankingScope{ClassID: 1})
+	rows, err = service.buildClassRanking(context.Background(), snapshot, rankingSortLife, rankingScope{ClassID: 1})
 	if err != nil || len(rows) != 1 || rows[0].Members != 1 {
 		t.Fatalf("classId=1 过滤 = %+v err=%v", rows, err)
 	}
-	if _, err := service.buildClassRanking(context.Background(), snapshot, rankingScope{ClassID: 2}); kerrors.Code(err) != 404 {
+	if _, err := service.buildClassRanking(context.Background(), snapshot, rankingSortLife, rankingScope{ClassID: 2}); kerrors.Code(err) != 404 {
 		t.Fatalf("已归档班级 err=%v, want 404", err)
 	}
-	if _, err := service.buildClassRanking(context.Background(), snapshot, rankingScope{ClassID: 999}); kerrors.Code(err) != 404 {
+	if _, err := service.buildClassRanking(context.Background(), snapshot, rankingSortLife, rankingScope{ClassID: 999}); kerrors.Code(err) != 404 {
 		t.Fatalf("不存在班级 err=%v, want 404", err)
 	}
 }
@@ -850,17 +926,17 @@ func TestBuildTeamRankingScope(t *testing.T) {
 	if err != nil {
 		t.Fatalf("snapshot err = %v", err)
 	}
-	rows, err := service.buildTeamRanking(context.Background(), snapshot, rankingScope{})
+	rows, err := service.buildTeamRanking(context.Background(), snapshot, rankingSortLife, rankingScope{})
 	if err != nil {
 		t.Fatalf("team 榜 err = %v", err)
 	}
 	if len(rows) != 1 || rows[0].TeamID != 100 || rows[0].Members != 1 {
 		t.Fatalf("team 榜 = %+v, want only active team 100", rows)
 	}
-	if _, err := service.buildTeamRanking(context.Background(), snapshot, rankingScope{TeamID: 200}); kerrors.Code(err) != 404 {
+	if _, err := service.buildTeamRanking(context.Background(), snapshot, rankingSortLife, rankingScope{TeamID: 200}); kerrors.Code(err) != 404 {
 		t.Fatalf("已解散团队 err=%v, want 404", err)
 	}
-	if _, err := service.buildTeamRanking(context.Background(), snapshot, rankingScope{TeamID: 999}); kerrors.Code(err) != 404 {
+	if _, err := service.buildTeamRanking(context.Background(), snapshot, rankingSortLife, rankingScope{TeamID: 999}); kerrors.Code(err) != 404 {
 		t.Fatalf("不存在团队 err=%v, want 404", err)
 	}
 }
@@ -893,13 +969,13 @@ func TestPaginateRankingRows(t *testing.T) {
 // TestClassDetailEmptyClass 空班详情：汇总全 0、成员空数组、每日序列 365 天零填充。
 func TestClassDetailEmptyClass(t *testing.T) {
 	bridge := newFakeRankingBridge()
-	bridge.addClass(contracts.ClassBrief{ClassID: 1, Type: "admin", Term: "2026-1", Name: "空班", Status: "active"})
+	bridge.addClass(contracts.ClassBrief{ClassID: 1, Type: "admin", Name: "空班", Status: "active"})
 	service := newTestRankingService(bridge)
 	detail, err := service.buildClassDetail(context.Background(), 1)
 	if err != nil {
 		t.Fatalf("buildClassDetail err = %v", err)
 	}
-	if detail.Summary.ClassID != 1 || detail.Summary.ClassName != "空班" || detail.Summary.Term != "2026-1" {
+	if detail.Summary.ClassID != 1 || detail.Summary.ClassName != "空班" {
 		t.Fatalf("summary = %+v", detail.Summary)
 	}
 	if detail.Summary.Members != 0 || detail.Summary.TotalAC != 0 || detail.Summary.AvgAC != 0 || detail.Summary.WeekAC != 0 {
@@ -931,7 +1007,7 @@ func TestClassDetailEmptyClass(t *testing.T) {
 // TestClassDetailFiltersMembers 班级详情成员过滤教师/测试号/离校；成员数=过滤后人数。
 func TestClassDetailFiltersMembers(t *testing.T) {
 	bridge := newFakeRankingBridge()
-	bridge.addClass(contracts.ClassBrief{ClassID: 1, Type: "admin", Term: "2026-1", Name: "一班", Status: "active"})
+	bridge.addClass(contracts.ClassBrief{ClassID: 1, Type: "admin", Name: "一班", Status: "active"})
 	bridge.addUser(contracts.OrgUser{UserID: 11, Username: "u11", Name: "甲", RoleID: 0, Status: "active", ClassID: 1})
 	bridge.addUser(contracts.OrgUser{UserID: 12, Username: "u12", Name: "乙", RoleID: 0, Status: "active", ClassID: 1, IsTest: true})
 	bridge.addUser(contracts.OrgUser{UserID: 13, Username: "u13", Name: "丙", RoleID: 3, Status: "active", ClassID: 1})
@@ -960,8 +1036,8 @@ func TestClassDetailNotFound(t *testing.T) {
 // TestClassTeams 本班团队：只返回队长属于该班的 active 团队，并补队长名与成员统计。
 func TestClassTeams(t *testing.T) {
 	bridge := newFakeRankingBridge()
-	bridge.addClass(contracts.ClassBrief{ClassID: 1, Type: "admin", Term: "2026-1", Name: "一班", Status: "active"})
-	bridge.addClass(contracts.ClassBrief{ClassID: 2, Type: "admin", Term: "2026-1", Name: "二班", Status: "active"})
+	bridge.addClass(contracts.ClassBrief{ClassID: 1, Type: "admin", Name: "一班", Status: "active"})
+	bridge.addClass(contracts.ClassBrief{ClassID: 2, Type: "admin", Name: "二班", Status: "active"})
 	bridge.addTeam(contracts.TeamBrief{TeamID: 100, Name: "红队", LeaderID: 11, Status: "active"})
 	bridge.addTeam(contracts.TeamBrief{TeamID: 200, Name: "外班队", LeaderID: 21, Status: "active"})
 	bridge.addUser(contracts.OrgUser{UserID: 11, Username: "u11", Name: "队长甲", RoleID: 0, Status: "active", ClassID: 1, TeamID: 100})
@@ -972,7 +1048,7 @@ func TestClassTeams(t *testing.T) {
 	if err != nil {
 		t.Fatalf("buildClassTeams err = %v", err)
 	}
-	if result.ClassID != 1 || result.ClassName != "一班" || result.ClassType != "admin" || result.Term != "2026-1" {
+	if result.ClassID != 1 || result.ClassName != "一班" || result.ClassType != "admin" {
 		t.Fatalf("class teams data = %+v", result)
 	}
 	if len(result.Teams) != 1 {

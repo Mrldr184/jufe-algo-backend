@@ -1,12 +1,15 @@
 package service
 
-// consumer.go 是 core_data 的后台任务消费者（2A 起由 asynq + Redis 承载，替代 RabbitMQ）。
+// consumer.go 是 core_data 的后台任务消费者（asynq + Redis）。
 //
 // At-Least-Once 语义（docs/06 §4A）：
 //   - asynq 会把任务重复投递（重试 / 可见性超时），因此 handler 必须幂等：
-//     同一 job 在进程内串行执行，且只对终态（success / 已失败的重复投递）安全跳过；
+//     同一 job 在进程内串行执行，且只对终态（success/expired/已失败的重复投递）安全跳过；
 //   - 永久错误返回 asynq.SkipRetry（直接进 archived 死信），瞬态错误原样返回 error，
 //     由 asynq 按指数退避重试（MaxRetry 见 event.SpiderRefreshMaxRetry）。
+//
+// C2 起：payload 的兼容字段（needAll/allowShrink）仅保留用于旧消息解析，执行行为以
+// spider_refresh_jobs 行 (kind/platform) 与 spider_sync_statuses 为准（app/common/event 本轮不改）。
 
 import (
 	"context"
@@ -34,31 +37,32 @@ const (
 	spiderShutdownTimeout = 30 * time.Second
 )
 
-// spider_refresh_jobs.status 取值。
-const (
-	jobStatusQueued  = "queued"
-	jobStatusRunning = "running"
-	jobStatusSuccess = "success"
-	jobStatusFailed  = "failed"
-)
-
 // SpiderLoader 是消费者对抓取用例的最小依赖（单测可替换为 fake）。
+//
+// C2 起入参由 job 行派生：kind 决定增量/全量/合并补跑，payload 只用来定位 job。
 type SpiderLoader interface {
-	LoadData(jobId int64, userId int64, needAll bool, targetPlatform string, allowShrink bool) error
+	LoadData(jobId int64, userId int64, kind string, targetPlatform string) error
+}
+
+// spiderJobSnapshot 是消费者需要的最小任务快照（以 DB 行为唯一真相，不信 payload）。
+type spiderJobSnapshot struct {
+	UserID   int64
+	Platform string
+	Kind     string
+	Status   string
 }
 
 // spiderJobStore 是消费者对 spider_refresh_jobs 状态机的最小依赖（单测可替换为 fake）。
 type spiderJobStore interface {
-	Status(jobId int64) (string, error)
+	Job(jobId int64) (spiderJobSnapshot, error)
+	// RequeueFailed 把 failed 任务 CAS 回 queued（asynq 重试场景），返回是否真正更新到行。
 	RequeueFailed(jobId int64) (bool, error)
-	// Source 读取任务来源，用于避免 bind_followup 补跑任务自我递归补投。
-	Source(jobId int64) (string, error)
 }
 
 // PendingFullSyncDispatcher 是"换绑后待补全量自动补跑"的最小依赖（生产实现 task.BindFollowupDispatcher，单测可 fake）。
 type PendingFullSyncDispatcher interface {
-	// DispatchPendingFullSync 检查 pending_full_sync 并按需补投一次全量任务，返回新任务 id。
-	DispatchPendingFullSync(userId int64) (int64, error)
+	// DispatchBindFollowup 检查 pending_full_sync 并按需补投 1 个合并 bind 任务，返回新任务 id。
+	DispatchBindFollowup(userId int64) (int64, error)
 	// Close 释放投递器持有的连接（幂等）。
 	Close() error
 }
@@ -67,49 +71,38 @@ type spiderJobStoreDB struct {
 	db *gorm.DB
 }
 
-// Status 读取任务当前状态；任务不存在时返回 gorm.ErrRecordNotFound。
-func (s spiderJobStoreDB) Status(jobId int64) (string, error) {
-	var row struct {
-		Status string
-	}
-	if err := s.db.Model(&model.SpiderRefreshJob{}).
-		Select("status").
+// Job 读取任务行（kind/platform/user 是执行行为的唯一真相）。
+func (s spiderJobStoreDB) Job(jobId int64) (spiderJobSnapshot, error) {
+	var row model.SpiderRefreshJob
+	if err := s.db.Select("user_id", "platform", "kind", "status").
 		Where("id = ?", jobId).
 		Take(&row).Error; err != nil {
-		return "", err
+		return spiderJobSnapshot{}, err
 	}
-	return row.Status, nil
+	return spiderJobSnapshot{
+		UserID:   row.UserID,
+		Platform: row.Platform,
+		Kind:     row.Kind,
+		Status:   row.Status,
+	}, nil
 }
 
 // RequeueFailed 用 CAS 把失败任务重新置回 queued（asynq 重试场景），返回是否真正更新到行。
 // 带 status 条件避免覆盖已经到达终态（例如被另一次执行成功）的任务。
 func (s spiderJobStoreDB) RequeueFailed(jobId int64) (bool, error) {
 	result := s.db.Model(&model.SpiderRefreshJob{}).
-		Where("id = ? AND status = ?", jobId, jobStatusFailed).
+		Where("id = ? AND status = ?", jobId, model.SpiderJobStatusFailed).
 		Updates(map[string]interface{}{
-			"status":      jobStatusQueued,
-			"error":       "",
-			"started_at":  nil,
-			"finished_at": nil,
+			"status":        model.SpiderJobStatusQueued,
+			"started_at":    nil,
+			"finished_at":   nil,
+			"error_code":    "",
+			"error_message": "",
 		})
 	if result.Error != nil {
 		return false, result.Error
 	}
 	return result.RowsAffected > 0, nil
-}
-
-// Source 读取任务来源（空字符串表示普通任务）。
-func (s spiderJobStoreDB) Source(jobId int64) (string, error) {
-	var row struct {
-		Source string
-	}
-	if err := s.db.Model(&model.SpiderRefreshJob{}).
-		Select("source").
-		Where("id = ?", jobId).
-		Take(&row).Error; err != nil {
-		return "", err
-	}
-	return row.Source, nil
 }
 
 // Consumer 持有 core_data 的 asynq.Server（spider 队列）。
@@ -201,7 +194,8 @@ func (c *Consumer) HandleSpiderRefresh(ctx context.Context, t *asynq.Task) error
 	release := c.locks.acquire(payload.JobId)
 	defer release()
 
-	status, err := c.jobs.Status(payload.JobId)
+	// C2 起以 job 行为唯一真相（payload 的兼容字段仅保留用于旧消息解析）。
+	job, err := c.jobs.Job(payload.JobId)
 	if err != nil {
 		if stderrors.Is(err, gorm.ErrRecordNotFound) {
 			log.Errorf("asynq(Spider): job %d 不存在，跳过（永久错误）", payload.JobId)
@@ -210,11 +204,11 @@ func (c *Consumer) HandleSpiderRefresh(ctx context.Context, t *asynq.Task) error
 		// 读状态失败视为瞬态（DB 抖动），交给 asynq 退避重试。
 		return fmt.Errorf("asynq(Spider): 读取 job %d 状态失败: %w", payload.JobId, err)
 	}
-	if skip, reason := shouldSkipSpiderJob(status, c.isRetried(ctx)); skip {
-		log.Infof("asynq(Spider): job %d 状态=%s，跳过本次投递（%s）", payload.JobId, status, reason)
+	if skip, reason := shouldSkipSpiderJob(job.Status, c.isRetried(ctx)); skip {
+		log.Infof("asynq(Spider): job %d 状态=%s，跳过本次投递（%s）", payload.JobId, job.Status, reason)
 		return nil
 	}
-	if status == jobStatusFailed {
+	if job.Status == model.SpiderJobStatusFailed {
 		// asynq 重试：把 job 从 failed CAS 回 queued，后续 startJob/finishJob 的条件更新才有中间态可用。
 		requeued, err := c.jobs.RequeueFailed(payload.JobId)
 		if err != nil {
@@ -222,21 +216,21 @@ func (c *Consumer) HandleSpiderRefresh(ctx context.Context, t *asynq.Task) error
 		}
 		if !requeued {
 			// 状态已被其他执行推进，重新读一次，避免覆盖终态。
-			latest, err := c.jobs.Status(payload.JobId)
+			latest, err := c.jobs.Job(payload.JobId)
 			if err != nil {
 				return fmt.Errorf("asynq(Spider): 重读 job %d 状态失败: %w", payload.JobId, err)
 			}
-			if latest == jobStatusSuccess {
+			if latest.Status == model.SpiderJobStatusSuccess || latest.Status == model.SpiderJobStatusExpired {
 				return nil
 			}
 		}
 	}
 
-	err = c.spider.LoadData(payload.JobId, payload.UserId, payload.NeedAll, payload.Platform, payload.AllowShrink)
+	err = c.spider.LoadData(payload.JobId, job.UserID, job.Kind, job.Platform)
 	if err == nil {
 		// 主任务已成功且 finishJob 已释放 uq_spider_jobs_active 活跃索引键，
-		// 此时检查「换绑后仍待补全量」的绑定并按需补投（docs/06 §4B）。
-		c.dispatchPendingFullSync(payload)
+		// 此时检查「换绑后仍待补全量」的绑定并按需补投合并 bind 任务（60s 防自激）。
+		c.dispatchBindFollowup(job.UserID)
 		return nil
 	}
 	if isPermanentSpiderError(err) {
@@ -251,15 +245,17 @@ func (c *Consumer) HandleSpiderRefresh(ctx context.Context, t *asynq.Task) error
 
 // shouldSkipSpiderJob 判定重复投递是否应跳过（At-Least-Once 幂等）。
 //
-//   - success：抓取已完成，任何重复投递都跳过（重跑只会覆盖成功结果）；
+//   - success / expired：终态，任何重复投递都跳过；
 //   - failed：首次投递（retried=false）视为重复投递跳过；asynq 重试（retried=true）
 //     允许重跑（先 CAS 回 queued），否则 MaxRetry 形同虚设；
-//   - queued / running / 未知状态：正常执行。
+//   - queued / running / 未知状态：正常执行（running 可能是上一轮可见性超时，重跑幂等）。
 func shouldSkipSpiderJob(status string, retried bool) (bool, string) {
 	switch status {
-	case jobStatusSuccess:
+	case model.SpiderJobStatusSuccess:
 		return true, "任务已成功"
-	case jobStatusFailed:
+	case model.SpiderJobStatusExpired:
+		return true, "任务已过期"
+	case model.SpiderJobStatusFailed:
 		if !retried {
 			return true, "任务已失败，等待用户手动重试"
 		}
@@ -289,31 +285,23 @@ func taskRetryCount(ctx context.Context) int {
 	return n
 }
 
-// dispatchPendingFullSync 在主任务成功收尾后检查 platforms.pending_full_sync 并补投全量任务。
+// dispatchBindFollowup 在主任务成功收尾后检查 pending_full_sync 并按需补投合并 bind 任务。
 //
-// 语义（docs/06 §4B）：
+// 语义（C2 v1）：
 //   - 补投失败只记 ERROR 日志，绝不影响已经成功的主任务返回值；
-//   - bind_followup 任务自身成功时不再递归补投：若 pending_full_sync 因平台限流跳过等原因未复位，
-//     递归会形成紧密的重投循环；交给后续 cron/手动任务收尾时再检查，收敛且不会堆积。
-func (c *Consumer) dispatchPendingFullSync(payload event.SpiderRefreshPayload) {
-	if c.followup == nil {
+//   - 合并 bind 任务自身成功后也会再检查：只要仍有 pending 就会补投，靠 60s 最小间隔 +
+//     活跃任务检查防止自激；更早的待补全量留给下一轮 cron 兜底。
+func (c *Consumer) dispatchBindFollowup(userId int64) {
+	if c.followup == nil || userId <= 0 {
 		return
 	}
-	source, err := c.jobs.Source(payload.JobId)
+	jobId, err := c.followup.DispatchBindFollowup(userId)
 	if err != nil {
-		log.Errorf("asynq(Spider): job %d 已成功但读取 source 失败，跳过 bind_followup 补投: %v", payload.JobId, err)
-		return
-	}
-	if source == task.SourceBindFollowup {
-		return
-	}
-	jobId, err := c.followup.DispatchPendingFullSync(payload.UserId)
-	if err != nil {
-		log.Errorf("asynq(Spider): job %d 已成功但补投 bind_followup 全量任务失败（不影响主任务）: %v", payload.JobId, err)
+		log.Errorf("asynq(Spider): 补投 bind 合并任务失败（不影响主任务）user=%d: %v", userId, err)
 		return
 	}
 	if jobId > 0 {
-		log.Infof("asynq(Spider): job %d 已成功，发现待补全量绑定，已补投 bind_followup 任务 %d（user=%d）", payload.JobId, jobId, payload.UserId)
+		log.Infof("asynq(Spider): 发现待补全量绑定，已补投合并 bind 任务 %d（user=%d）", jobId, userId)
 	}
 }
 
@@ -331,8 +319,8 @@ func isPermanentSpiderError(err error) bool {
 		return true
 	}
 	text := err.Error()
-	// LoadData 会把批量失败聚合成纯文本错误（fmt.Errorf("%s", errText)），errors.Is 链路会断，
-	// 这里保留中文标记兜底，确保“未配置服务端抓取账号”仍按永久错误归档（B9）。
+	// LoadData 会把批量失败聚合成聚合错误（保留 Unwrap 链），这里保留中文标记兜底，
+	// 确保“未配置服务端抓取账号”仍按永久错误归档（B9）。
 	for _, marker := range []string{"未绑定", "平台插件不存在", "平台未实现", "未配置服务端抓取账号"} {
 		if strings.Contains(text, marker) {
 			return true

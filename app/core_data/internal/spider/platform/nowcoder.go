@@ -194,14 +194,14 @@ func (nc NewNowCoder) fetchSub(userId int64, username string, needAll bool) ([]m
 	handle := func(records []Record) bool {
 		for _, it := range records {
 			result = append(result, model.SubmitLog{
-				UserID:    userId,
-				Platform:  spider.NowCoder,
-				SubmitID:  strconv.FormatInt(it.Submission.ID, 10),
-				Contest:   "main|" + username,
-				Problem:   normalizeNowCoderProblem(it.Problem.QuestionNum, it.Problem.Title),
-				Lang:      it.Language,
-				RawStatus: it.Status.Desc,
-				Time:      time.Unix(it.Submission.CreatedDate/1000, 0),
+				UserID:      userId,
+				Platform:    spider.NowCoder,
+				SubmitID:    strconv.FormatInt(it.Submission.ID, 10),
+				ContestID:   "main|" + username,
+				ProblemName: normalizeNowCoderProblem(it.Problem.QuestionNum, it.Problem.Title),
+				Language:    it.Language,
+				RawStatus:   it.Status.Desc,
+				Time:        time.Unix(it.Submission.CreatedDate/1000, 0),
 			})
 			if len(result) >= limit {
 				return false
@@ -297,14 +297,14 @@ func (nc NewNowCoder) FetchSubmitLog(userId int64, username string, needAll bool
 			continue
 		}
 		res = append(res, model.SubmitLog{
-			UserID:    userId,
-			Platform:  spider.NowCoder,
-			SubmitID:  v.RunID,
-			Contest:   "",
-			Problem:   normalizeNowCoderProblem(v.ProblemID, v.Problem),
-			Lang:      v.Language,
-			RawStatus: v.Result,
-			Time:      timeParse,
+			UserID:      userId,
+			Platform:    spider.NowCoder,
+			SubmitID:    v.RunID,
+			ContestID:   "",
+			ProblemName: normalizeNowCoderProblem(v.ProblemID, v.Problem),
+			Language:    v.Language,
+			RawStatus:   v.Result,
+			Time:        timeParse,
 		})
 	}
 	// 原始抓取非空但全部解析失败：显式报错，不能静默当成"没有提交"

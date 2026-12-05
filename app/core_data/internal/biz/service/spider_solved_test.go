@@ -19,8 +19,8 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// 内存 ConnPool：让“submit_logs + user_solved_problems + pending_full_sync 同一事务
-// 提交 / 任一失败整体回滚”可以在不连 PostgreSQL 的情况下被真实断言。
+// 内存 ConnPool：让“submit_logs + user_solved_problems + spider_sync_statuses.pending_full_sync
+// 同一事务提交 / 任一失败整体回滚”可以在不连 PostgreSQL 的情况下被真实断言。
 // 只实现 ExecContext（测试路径不含查询），事务边界由 BeginTx/Commit/Rollback 记录。
 // ---------------------------------------------------------------------------
 
@@ -176,7 +176,7 @@ func TestSolvedProblemKeyPlaceholders(t *testing.T) {
 	}
 }
 
-// TestSolvedProblemsFullRebuildStatements 验证全量重建 SQL：先删后按 submit_logs 聚合重建。
+// TestSolvedProblemsFullRebuildStatements 验证全量重建 SQL：先删后按 submit_logs 聚合重建（v1 精简列）。
 func TestSolvedProblemsFullRebuildStatements(t *testing.T) {
 	stmts := solvedProblemsFullRebuildStatements(7, "LuoGu")
 	if len(stmts) != 2 {
@@ -190,17 +190,20 @@ func TestSolvedProblemsFullRebuildStatements(t *testing.T) {
 	rebuild := normalizeSQL(stmts[1].SQL)
 	for _, needle := range []string{
 		"INSERT INTO user_solved_problems",
+		"( user_id, platform, problem_key, problem_name, first_ac_time)",
 		"FROM submit_logs WHERE user_id = ? AND platform = ?",
-		"COALESCE(MIN(NULLIF(problem, '')) FILTER (WHERE verdict = 'AC'), '') AS problem_name",
-		"MIN(time) FILTER (WHERE verdict = 'AC') AS first_ac_at",
-		"MAX(time) FILTER (WHERE verdict = 'AC') AS last_ac_at",
-		"COUNT(*) FILTER (WHERE verdict = 'AC') AS ac_submits",
-		"COUNT(*) AS total_submits",
+		"COALESCE(MIN(NULLIF(problem_name, '')) FILTER (WHERE verdict = 'AC'), '') AS problem_name",
+		"MIN(time) FILTER (WHERE verdict = 'AC') AS first_ac_time",
 		"GROUP BY user_id, platform, problem_key",
 		"HAVING COUNT(*) FILTER (WHERE verdict = 'AC') > 0",
 	} {
 		if !strings.Contains(rebuild, needle) {
 			t.Fatalf("全量重建 SQL 缺少 %q\nSQL: %s", needle, rebuild)
+		}
+	}
+	for _, banned := range []string{"last_ac_at", "ac_submits", "total_submits", "NULLIF(problem,"} {
+		if strings.Contains(rebuild, banned) {
+			t.Fatalf("全量重建 SQL 不应再含 v1 已删除列 %q\nSQL: %s", banned, rebuild)
 		}
 	}
 	if strings.Contains(rebuild, "ON CONFLICT") {
@@ -241,7 +244,7 @@ func TestSolvedProblemsIncrementalStatements(t *testing.T) {
 		"INSERT INTO user_solved_problems",
 		"WHERE user_id = ? AND platform = ? AND problem_key IN (?,?)",
 		"HAVING COUNT(*) FILTER (WHERE verdict = 'AC') > 0",
-		"ON CONFLICT (user_id, platform, problem_key) DO UPDATE SET problem_name = EXCLUDED.problem_name, first_ac_at = EXCLUDED.first_ac_at, last_ac_at = EXCLUDED.last_ac_at, ac_submits = EXCLUDED.ac_submits, total_submits = EXCLUDED.total_submits",
+		"ON CONFLICT (user_id, platform, problem_key) DO UPDATE SET problem_name = EXCLUDED.problem_name, first_ac_time = EXCLUDED.first_ac_time",
 	} {
 		if !strings.Contains(recompute, needle) {
 			t.Fatalf("增量重算 SQL 缺少 %q\nSQL: %s", needle, recompute)
@@ -255,8 +258,8 @@ func TestPersistFetchedSubmitLogsIncremental(t *testing.T) {
 	pool := &fakeConnPool{}
 	uc := newFakeSpiderUseCase(t, pool)
 	logs := []model.SubmitLog{
-		{UserID: 9, Platform: "LuoGu", SubmitID: "s1", Problem: "P1", ProblemKey: "P1", Verdict: "AC", Time: time.Unix(1700000000, 0)},
-		{UserID: 9, Platform: "LuoGu", SubmitID: "s2", Problem: "P2", ProblemKey: "P2", Verdict: "WA", Time: time.Unix(1700000100, 0)},
+		{UserID: 9, Platform: "LuoGu", SubmitID: "s1", ProblemName: "P1", ProblemKey: "P1", Verdict: "AC", Time: time.Unix(1700000000, 0)},
+		{UserID: 9, Platform: "LuoGu", SubmitID: "s2", ProblemName: "P2", ProblemKey: "P2", Verdict: "WA", Time: time.Unix(1700000100, 0)},
 	}
 	if err := uc.persistFetchedSubmitLogs(9, model.Platform{UserID: 9, Platform: "LuoGu", BindingVersion: 2}, logs, false); err != nil {
 		t.Fatalf("增量写入失败: %v", err)
@@ -271,6 +274,17 @@ func TestPersistFetchedSubmitLogsIncremental(t *testing.T) {
 	}
 	if !strings.Contains(executed[0].SQL, "INSERT INTO \"submit_logs\"") || !strings.Contains(executed[0].SQL, "ON CONFLICT") {
 		t.Fatalf("第 1 条应为 submit_logs 幂等 upsert，got %s", executed[0].SQL)
+	}
+	// v1 列名：contest_id / problem_name / language；不得出现旧列名。
+	for _, needle := range []string{"contest_id", "problem_name", "language"} {
+		if !strings.Contains(executed[0].SQL, needle) {
+			t.Fatalf("submit_logs upsert 缺少 v1 列 %q: %s", needle, executed[0].SQL)
+		}
+	}
+	for _, banned := range []string{"\"problem\"", "\"lang\"", "\"contest\""} {
+		if strings.Contains(executed[0].SQL, banned) {
+			t.Fatalf("submit_logs upsert 不应含旧列 %q: %s", banned, executed[0].SQL)
+		}
 	}
 	if !strings.Contains(executed[1].SQL, "DELETE FROM user_solved_problems") || !strings.Contains(executed[1].SQL, "AND problem_key IN ($3,$4)") {
 		t.Fatalf("第 2 条应为涉及键的失效清理，got %s", executed[1].SQL)
@@ -290,12 +304,12 @@ func TestPersistFetchedSubmitLogsIncremental(t *testing.T) {
 }
 
 // TestPersistFetchedSubmitLogsFullSync 验证全量写入：删旧提交 → upsert → 全量重建物化表 →
-// 按 binding_version 复位 pending_full_sync，全部在同一事务内。
+// 按 binding_version 复位 spider_sync_statuses.pending_full_sync，全部在同一事务内。
 func TestPersistFetchedSubmitLogsFullSync(t *testing.T) {
 	pool := &fakeConnPool{}
 	uc := newFakeSpiderUseCase(t, pool)
 	logs := []model.SubmitLog{
-		{UserID: 5, Platform: "QOJ", SubmitID: "s1", Problem: "A+B", ProblemKey: "P1", Verdict: "AC", Time: time.Unix(1700000000, 0)},
+		{UserID: 5, Platform: "QOJ", SubmitID: "s1", ProblemName: "A+B", ProblemKey: "P1", Verdict: "AC", Time: time.Unix(1700000000, 0)},
 	}
 	plat := model.Platform{UserID: 5, Platform: "QOJ", Username: "somebody", BindingVersion: 3}
 	if err := uc.persistFetchedSubmitLogs(5, plat, logs, true); err != nil {
@@ -321,11 +335,11 @@ func TestPersistFetchedSubmitLogsFullSync(t *testing.T) {
 	if !strings.Contains(executed[3].SQL, "INSERT INTO user_solved_problems") || !strings.Contains(executed[3].SQL, "HAVING COUNT(*) FILTER") {
 		t.Fatalf("第 4 条应为全量重建，got %s", executed[3].SQL)
 	}
-	if !strings.Contains(executed[4].SQL, "UPDATE platforms SET pending_full_sync = FALSE") ||
-		!strings.Contains(executed[4].SQL, "binding_version = $3") {
+	if !strings.Contains(executed[4].SQL, "UPDATE spider_sync_statuses SET pending_full_sync = FALSE") ||
+		!strings.Contains(executed[4].SQL, "binding_version = $5") {
 		t.Fatalf("第 5 条应按 binding_version 复位 pending_full_sync，got %s", executed[4].SQL)
 	}
-	mustArgs(t, executed[4], []any{int64(5), "QOJ", 3})
+	mustArgs(t, executed[4], []any{int64(5), "QOJ", int64(5), "QOJ", 3})
 }
 
 // TestPersistFetchedSubmitLogsFullSyncEmptyRebuilds 验证全量抓回 0 条时仍清空物化表（不残留旧过题）。
@@ -476,8 +490,8 @@ func TestFetchAndSavePlatformAggregateReusesIncludedLogsAndCountsWrittenRows(t *
 		RecentLogsSource:   spider.RecentLogsSourceRecentSubmissions,
 		IncludesRecentLogs: true,
 		RecentLogs: []model.SubmitLog{
-			{UserID: 11, Platform: spider.LeetCode, SubmitID: "lc-prob-1", Problem: "two-sum 1. 两数之和", ProblemKey: "two-sum", Lang: "C++", RawStatus: "Accepted", Verdict: "AC", Time: ts},
-			{UserID: 11, Platform: spider.LeetCode, SubmitID: "lc-prob-2", Problem: "add-two-numbers 2. 两数相加", ProblemKey: "add-two-numbers", Lang: "Python3", RawStatus: "Wrong Answer", Verdict: "WA", Time: ts.Add(time.Second)},
+			{UserID: 11, Platform: spider.LeetCode, SubmitID: "lc-prob-1", ProblemName: "two-sum 1. 两数之和", ProblemKey: "two-sum", Language: "C++", RawStatus: "Accepted", Verdict: "AC", Time: ts},
+			{UserID: 11, Platform: spider.LeetCode, SubmitID: "lc-prob-2", ProblemName: "add-two-numbers 2. 两数相加", ProblemKey: "add-two-numbers", Language: "Python3", RawStatus: "Wrong Answer", Verdict: "WA", Time: ts.Add(time.Second)},
 		},
 		DailySubmits: []spider.PlatformDailySubmit{
 			{Date: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), Count: 5},
@@ -519,6 +533,49 @@ func TestFetchAndSavePlatformAggregateReusesIncludedLogsAndCountsWrittenRows(t *
 	}
 }
 
+// TestPersistPlatformAggregateWritesDailyACColumnsAsZero 锁死 v1 daily 口径：
+// 聚合源（力扣）没有当日 AC 明细 → submits 写真实值，ac_submits/ac_count 恒写 0（列预留）。
+func TestPersistPlatformAggregateWritesDailyACColumnsAsZero(t *testing.T) {
+	pool := &fakeConnPool{}
+	uc := newFakeSpiderUseCase(t, pool)
+	agg := &spider.PlatformAggregate{
+		TotalSubmits:       10,
+		AcSubmits:          5,
+		TotalAc:            3,
+		RecentLogsSource:   spider.RecentLogsSourceRecentSubmissions,
+		IncludesRecentLogs: true,
+		DailySubmits: []spider.PlatformDailySubmit{
+			{Date: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), Count: 5},
+		},
+	}
+	if err := uc.persistPlatformAggregateAndLogs(11, model.Platform{UserID: 11, Platform: "LeetCode", BindingVersion: 1}, agg, nil, false, false); err != nil {
+		t.Fatalf("persistPlatformAggregateAndLogs failed: %v", err)
+	}
+	executed, _, _, _ := pool.state()
+	var sawDaily bool
+	for _, stmt := range executed {
+		if !strings.Contains(stmt.SQL, "user_platform_daily_stats") {
+			continue
+		}
+		sawDaily = true
+		for _, needle := range []string{"submits", "ac_submits", "ac_count"} {
+			if !strings.Contains(stmt.SQL, needle) {
+				t.Fatalf("daily 写入缺少列 %q: %s", needle, stmt.SQL)
+			}
+		}
+		if strings.Contains(stmt.SQL, "submit_cnt") {
+			t.Fatalf("daily 写入不应含旧列 submit_cnt: %s", stmt.SQL)
+		}
+		// Count=5 是唯一非零值；AcSubmits/AcCount 必须写 0。
+		if !argsContain(stmt.Args, 5) || !argsContain(stmt.Args, 0) {
+			t.Fatalf("daily 参数 = %#v, want submits=5 且 ac_submits/ac_count=0", stmt.Args)
+		}
+	}
+	if !sawDaily {
+		t.Fatal("missing user_platform_daily_stats write")
+	}
+}
+
 // TestFetchAggregateRecentLogsPrefersIncludedLogs 验证 agg.IncludesRecentLogs=true 时直接复用聚合明细，
 // 绝不再调 FetchSubmitLog 多发一次 HTTP（docs/11 §零.1）。
 func TestFetchAggregateRecentLogsPrefersIncludedLogs(t *testing.T) {
@@ -552,17 +609,15 @@ func TestFetchAggregateRecentLogsPrefersIncludedLogs(t *testing.T) {
 	}
 }
 
-// TestAggregateFetchedCount 验证 B11：抓取状态页的“本次抓取条数”= 明细条数 + 日历条数，
-// 绝不能拿生涯总提交数（如 1362）冒充本次抓回条数。
 // TestNormalizeFetchedSubmitLogsKeepsNonACVerdicts 验证 recentSubmissions 的 30 条全状态明细入库后，
 // WA/TLE/Internal Error 等非 AC 状态仍按真实 verdict 落库，绝不因为力扣而误标成 AC。
 func TestNormalizeFetchedSubmitLogsKeepsNonACVerdicts(t *testing.T) {
 	ts := time.Unix(1764000000, 0)
 	logs := []model.SubmitLog{
-		{SubmitID: "lc-prob-1", Problem: "two-sum 1. 两数之和", ProblemKey: "two-sum", RawStatus: "Accepted", Verdict: "AC", Time: ts},
-		{SubmitID: "lc-prob-2", Problem: "add-two-numbers 2. 两数相加", ProblemKey: "add-two-numbers", RawStatus: "Wrong Answer", Verdict: "WA", Time: ts.Add(time.Second)},
-		{SubmitID: "lc-prob-3", Problem: "zigzag-conversion 6. Z 字形变换", ProblemKey: "zigzag-conversion", RawStatus: "Time Limit Exceeded", Verdict: "TLE", Time: ts.Add(2 * time.Second)},
-		{SubmitID: "lc-prob-4", Problem: "palindrome-number 9. 回文数", ProblemKey: "palindrome-number", RawStatus: "Internal Error", Verdict: "UNKNOWN", Time: ts.Add(3 * time.Second)},
+		{SubmitID: "lc-prob-1", ProblemName: "two-sum 1. 两数之和", ProblemKey: "two-sum", RawStatus: "Accepted", Verdict: "AC", Time: ts},
+		{SubmitID: "lc-prob-2", ProblemName: "add-two-numbers 2. 两数相加", ProblemKey: "add-two-numbers", RawStatus: "Wrong Answer", Verdict: "WA", Time: ts.Add(time.Second)},
+		{SubmitID: "lc-prob-3", ProblemName: "zigzag-conversion 6. Z 字形变换", ProblemKey: "zigzag-conversion", RawStatus: "Time Limit Exceeded", Verdict: "TLE", Time: ts.Add(2 * time.Second)},
+		{SubmitID: "lc-prob-4", ProblemName: "palindrome-number 9. 回文数", ProblemKey: "palindrome-number", RawStatus: "Internal Error", Verdict: "UNKNOWN", Time: ts.Add(3 * time.Second)},
 	}
 	normalized, skipped, err := normalizeFetchedSubmitLogs(11, spider.LeetCode, logs)
 	if err != nil {
@@ -607,8 +662,8 @@ func TestPersistPlatformAggregateAndLogsAtomicity(t *testing.T) {
 		},
 	}
 	logs := []model.SubmitLog{
-		{UserID: 11, Platform: "LeetCode", SubmitID: "lc-prob-1", Problem: "two-sum 1. 两数之和", ProblemKey: "two-sum", Verdict: "AC", Time: time.Unix(1764000000, 0)},
-		{UserID: 11, Platform: "LeetCode", SubmitID: "lc-prob-2", Problem: "add-two-numbers 2. 两数相加", ProblemKey: "add-two-numbers", Verdict: "WA", Time: time.Unix(1764000060, 0)},
+		{UserID: 11, Platform: "LeetCode", SubmitID: "lc-prob-1", ProblemName: "two-sum 1. 两数之和", ProblemKey: "two-sum", Verdict: "AC", Time: time.Unix(1764000000, 0)},
+		{UserID: 11, Platform: "LeetCode", SubmitID: "lc-prob-2", ProblemName: "add-two-numbers 2. 两数相加", ProblemKey: "add-two-numbers", Verdict: "WA", Time: time.Unix(1764000060, 0)},
 	}
 	// 普通全量刷新（needAll=true, allowShrink=false）不删除历史 submit_logs，避免已滚出最近 30 条的真实题丢失
 	if err := uc.persistPlatformAggregateAndLogs(11, model.Platform{UserID: 11, Platform: "LeetCode", BindingVersion: 1}, agg, logs, true, false); err != nil {

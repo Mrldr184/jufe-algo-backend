@@ -65,12 +65,17 @@ func (t *CronTask) Do() {
 
 	loc, _ := time.LoadLocation("Asia/Shanghai")
 	t.cron = cron.New(cron.WithLocation(loc))
+	// 卡死任务清理：queued/running 超过阈值置 expired，释放 uq_spider_jobs_active 活跃唯一键。
+	// 每 10 分钟跑一次，避免队列阻塞/进程被杀后同范围任务永远建不出来。
+	_, _ = t.cron.AddFunc("*/10 * * * *", func() {
+		t.spider.ExpireStaleActiveJobsAll()
+	})
 	_, _ = t.cron.AddFunc("1 * * * *", func() {
-		// 增量查询
+		// 增量查询（kind=cron：全平台增量；换绑待补全量由 bind 合并任务/cron 兜底补投）
 		// 获取所有platform表中存在的userid
 		userIds := t.getUserIds()
 		for _, v := range userIds {
-			_, _ = t.spider.Do(v, false, "cron", 0, "", false)
+			_, _ = t.spider.Do(v, model.SpiderJobKindCron, "", "cron", 0)
 		}
 	})
 	_, _ = t.cron.AddFunc("30 7 * * *", func() {

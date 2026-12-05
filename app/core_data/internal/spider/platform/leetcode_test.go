@@ -198,7 +198,7 @@ func TestLeetCodeFetchAggregateMergedRecentSubmissions(t *testing.T) {
 		}
 		byID[item.SubmitID] = struct {
 			rawStatus, verdict, lang, problem, problemKey, contest string
-		}{item.RawStatus, item.Verdict, item.Lang, item.Problem, item.ProblemKey, item.Contest}
+		}{item.RawStatus, item.Verdict, item.Language, item.ProblemName, item.ProblemKey, item.ContestID}
 	}
 	for _, want := range []struct {
 		submitID   string
@@ -300,7 +300,7 @@ func TestLeetCodeFetchAggregateDegradesWhenRecentSubmissionsEmpty(t *testing.T) 
 	if !agg.IncludesRecentLogs || len(agg.RecentLogs) != 1 {
 		t.Fatalf("degraded logs = %+v (includes=%v), want 1 included log", agg.RecentLogs, agg.IncludesRecentLogs)
 	}
-	if agg.RecentLogs[0].SubmitID != "lc-prob-1001" || agg.RecentLogs[0].RawStatus != "AC" || agg.RecentLogs[0].Verdict != "AC" || agg.RecentLogs[0].Lang != "C++" {
+	if agg.RecentLogs[0].SubmitID != "lc-prob-1001" || agg.RecentLogs[0].RawStatus != "AC" || agg.RecentLogs[0].Verdict != "AC" || agg.RecentLogs[0].Language != "C++" {
 		t.Fatalf("unexpected degraded log: %+v", agg.RecentLogs[0])
 	}
 	if atomic.LoadInt32(&graphQLCalls) != 1 {
@@ -349,7 +349,7 @@ func TestLeetCodeFetchAggregateFallsBackWhenMergedQueryFails(t *testing.T) {
 	if agg.RecentLogsSource != spider.RecentLogsSourceRecentAC || len(agg.RecentLogs) != 1 {
 		t.Fatalf("degraded logs = %+v (source=%q), want 1 recent_ac log", agg.RecentLogs, agg.RecentLogsSource)
 	}
-	if agg.RecentLogs[0].Problem != "lcr-038 LCR 038. 每日温度" || agg.RecentLogs[0].Lang != "Python3" {
+	if agg.RecentLogs[0].ProblemName != "lcr-038 LCR 038. 每日温度" || agg.RecentLogs[0].Language != "Python3" {
 		t.Fatalf("unexpected degraded log: %+v", agg.RecentLogs[0])
 	}
 	if atomic.LoadInt32(&graphQLCalls) != 2 {
@@ -474,14 +474,14 @@ func TestLeetCodeFetchSubmitLogKeepsRecentACContract(t *testing.T) {
 	if len(logs) != 2 {
 		t.Fatalf("len(logs) = %d, want 2 (deduped real recent ACs only)", len(logs))
 	}
-	if logs[0].SubmitID != "lc-prob-1001" || logs[0].ProblemKey != "two-sum" || logs[0].Contest != "" ||
-		logs[0].RawStatus != "AC" || logs[0].Verdict != "AC" || logs[0].Lang != "C++" {
+	if logs[0].SubmitID != "lc-prob-1001" || logs[0].ProblemKey != "two-sum" || logs[0].ContestID != "" ||
+		logs[0].RawStatus != "AC" || logs[0].Verdict != "AC" || logs[0].Language != "C++" {
 		t.Fatalf("unexpected first log: %+v", logs[0])
 	}
-	if logs[0].Problem != "two-sum 1. 两数之和" {
-		t.Fatalf("logs[0].Problem = %q, want %q", logs[0].Problem, "two-sum 1. 两数之和")
+	if logs[0].ProblemName != "two-sum 1. 两数之和" {
+		t.Fatalf("logs[0].ProblemName = %q, want %q", logs[0].ProblemName, "two-sum 1. 两数之和")
 	}
-	if logs[1].ProblemKey != "lcr-038" || logs[1].Problem != "lcr-038 LCR 038. 每日温度" {
+	if logs[1].ProblemKey != "lcr-038" || logs[1].ProblemName != "lcr-038 LCR 038. 每日温度" {
 		t.Fatalf("unexpected second log: %+v", logs[1])
 	}
 }

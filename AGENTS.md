@@ -69,20 +69,26 @@ DSN 的 host:port 必须是 `127.0.0.1:15433` 或 `localhost:15433`，否则测�
 
 ```text
 点刷新 / 绑定新号 / 定时任务
-  → 写入 spider_refresh_jobs 任务表（数据库唯一索引防止重复排队）
+  → 写入 spider_refresh_jobs 单一任务状态机（kind=cron|manual|bind|plugin|rebuild；
+     platform='' 表示全平台；活跃唯一 (user_id, platform, kind) WHERE queued/running）
   → 扔进 Redis 的 asynq「spider」队列
-  → 后端 worker 取出任务去对应 OJ 抓数据
+  → 后端 worker 取出任务（以 job 行 kind/platform 为准，不信 payload）去对应 OJ 抓数据
   → 清洗去重 + 统一判题结果（verdict 归一化为 AC/WA 等）
   → 同一个数据库事务里更新 submit_logs、user_solved_problems；力扣这类外部平台再写 user_platform_stats
     与 user_platform_daily_stats 两张汇总表（零假行，不往流水表塞合成记录）
+  → 同事务写 spider_sync_statuses（running→success/failed、last_*、consecutive_failure）
   → 精准清掉这个学生的统计缓存（不做全库 SCAN）
 ```
 
 - **重复跑也不能坏数据**：asynq 保证“至少执行一次”，所以写库一律走幂等 `ON CONFLICT`，更新任务状态必须带 `WHERE status IN ('queued','running')`。
-- **换绑期间正好在抓怎么办**：`platforms.pending_full_sync` 会记成 `TRUE`，等手头这趟抓完会自动补跑一次全量同步。**只有服务端可抓取的平台才会挂这个标记**：`spider.IsServerSyncEnabled(platform)` 是唯一判断入口，洛谷/QOJ 恒为 false（`DisabledServerSyncPlatforms`，不依赖 oj.env），所以不会每小时误触发全平台全量重爬；解绑/换绑时 5 张业务表（submit_logs、user_solved_problems、user_platform_stats、user_platform_daily_stats、contest_participations）在同一事务里清理。
+- **绑定与同步已解耦（v1）**：`platforms` 只存绑定（user/platform/username/binding_version/bound_at），同步进度、断点、待补全量标记都在 `spider_sync_statuses`（PK user_id+platform，mode=server|plugin，status=idle|queued|running|success|failed，head_submit_id、pending_full_sync、last_fetched_count、consecutive_failure）。
+- **换绑期间正好在抓怎么办**：换绑把该平台 `spider_sync_statuses.pending_full_sync` 置 `TRUE`（同名保存保留进度；换号清 head_submit_id 并重置 last_*），在跑任务按 `platforms.binding_version` 守卫，收尾后自动补投 **1 个 kind=bind/platform='' 的合并任务**（每用户最多 1 个活跃 bind；60s 防自激，更早的留给 cron 兜底）。**只有服务端可抓取的平台才会挂这个标记**：`spider.IsServerSyncEnabled(platform)` 是唯一判断入口，洛谷/QOJ 恒为 false，所以不会每小时误触发全平台全量重爬；解绑/换绑时 5 张业务表（submit_logs、user_solved_problems、user_platform_stats、user_platform_daily_stats、contest_participations）在同一事务里清理。
+- **任务状态机与过期清理**：queued→running→success/failed/expired；所有中间态写回都带 `WHERE status IN ('queued','running')`；cron 每 10 分钟把超过 2 小时未推进的 queued/running 置 `expired`（error_code=expired）释放活跃唯一键，expired 对外映射为 failed。单平台任务建单时把该平台同步状态写 queued，入队失败回滚 idle。
 - **以后要加新 OJ 平台怎么写**：在 `app/core_data/internal/spider/platform/` 实现 `SubmitLogFetcher` 和 `Provider`，在 `init()` 里调 `spider.Register()`，并在 `app/core_data/internal/spider/registry.go` 加上标准平台名与 `CanonicalPlatform` 映射；HTTP 客户端必须设 30 秒超时，记得补上 `NormalizeVerdict` 单元测试。
 - **只提供生涯汇总、没有全历史流水的平台（参考力扣）**：额外实现 `PlatformAggregateFetcher.FetchPlatformAggregate`，返回 `PlatformAggregate`（生涯总数 + 本次抓回的真实明细及 `IncludesRecentLogs`/`RecentLogsSource`）；`biz/service/spider.go` 会优先直接使用聚合结果、不再二次抓流水。若平台没有服务端公共账号，再实现 `CredentialsChecker` 让 `IsServerSyncEnabled` 返回 false，收口跳过定时重爬与手动刷新。
 - **零假行红线**：拿不到全历史流水的平台，汇总数字只能写 `user_platform_stats` / `user_platform_daily_stats`，`submit_logs` 只允许写真实抓到的提交明细，**绝不允许为凑数生成合成行或占位假题**。
+- **v1 daily 口径**：`user_platform_daily_stats` 只服务无提交流水平台（当前仅力扣）的每日提交数；有完整流水的平台热力图/时段统计直接聚合 `submit_logs`。力扣公开接口没有当日 AC 明细，`ac_submits/ac_count` 两列预留并恒写 0（不新增回填链路）。
+- **v1 submit_logs 列名**：DB 是 `contest_id/problem_name/language/raw_status/created_at`；对外 JSON/proto 仍是 `contest/problem/lang`，映射只在 service 层（`submitLogToPB` / `statisticDetailRecord`）。
 - **统计口径**：过题数按 `user_id + platform + problem_key` 去重（题名为空时拿 `submit_id` 兜底），时区统一 `Asia/Shanghai`；和各 OJ 官网主页数字不保证一模一样。
   - **力扣是例外**：生涯总 AC 以 `user_platform_stats.total_ac` 为准（与已抓明细取 `GREATEST` 防双计），生涯总提交/AC 提交取 `total_submits`/`ac_submits`；深夜/时段分布/当日欧皇/独享 AC 分钟等时序成就只统计有完整流水的平台，显式排除力扣。
   - **力扣数据源边界**：每次公开最近 30 条全状态提交（含 WA/TLE/RE/CE，接口降级时只有最近 15 条 AC，`user_platform_stats.recent_logs_source` 记录实际来源）；日历年增量窗口 90 天、全量按接口返回抓（老号约 365~700 个活跃日）。
@@ -97,7 +103,7 @@ DSN 的 host:port 必须是 `127.0.0.1:15433` 或 `localhost:15433`，否则测�
 - 三重鉴权（v5 §6.10）：`token`、claim-code 兜底与 3 个同步 operation（ClientSyncStart/Status/Page）进登录白名单（无 Cookie；二期 B1 后白名单为 9 项，新增学生认领注册）；`cmd/server/app.go` 对 3 条插件 POST 做 CSRF 精确豁免（必须写后端真实 `/v1/...` 路径）；被豁免接口只认 Header Token / Session，不回落 Cookie 身份。
 - 同步 3 接口（B3，`app/core_data/internal/service/client_sync.go`）：`POST /v1/core/spider/luogu-sync/start`（Header `X-Jufe-Plugin-Token`）、`GET .../status`、`POST .../page`（Header `X-Jufe-Sync-Session`）。Redis Lua 状态机：issuance 重放（同 authorization+request_id 返回同一会话）、active 忙判定（2 分钟无进展视为 abandoned 可被替换）、5 分钟 cooldown、30 分钟会话（status 续期）、restart≤3、分页回执 `client_sync_page_receipts` 幂等 + digest、断点 `checkpoint`/远端 `remote_end` 完成判定。
 - 页大小硬校验：洛谷 per_page≤20 且 records≤20、remote_count≤10,000,000、页内条数必须与远端总数一致；QOJ per_page≤100 且 has_next 时满页。单会话≤500 页 / ≤20000 条，超出终止并保留断点。
-- 落库红线：只写 `submit_logs` + `user_solved_problems`（复用 `persistFetchedSubmitLogs` 事务骨架），绝不写 goalgo 的 daily_user_stats 等 4 张表，也不写 `user_platform_stats` / `user_platform_daily_stats`；完成后更新 `platforms.client_sync_head_submit_id/client_sync_completed_at` 与 `spider_sync_statuses=success`。每次 start 写 `client_sync_audits`（保留 7 天），终态写 operation_logs 摘要（禁止 token/Cookie/HTML）。
+- 落库红线：只写 `submit_logs` + `user_solved_problems`（复用 `persistFetchedSubmitLogs` 事务骨架），绝不写 goalgo 的 daily_user_stats 等 4 张表，也不写 `user_platform_stats` / `user_platform_daily_stats`；v1 起断点/成功状态写 `spider_sync_statuses.head_submit_id/status=success/last_success_at/last_fetched_count`（绑定表不再存断点）。每次 start 写 `client_sync_audits`（保留 7 天），终态写 operation_logs 摘要（禁止 token/Cookie/HTML）。
 - 换绑/解绑/删号：同一事务清插件授权 + 审计 + 分页回执 + 5 张业务表，事务提交后 best-effort 清 Redis 活跃会话（`SpiderService.BindClientSyncPurger`）。
 
 ### 二期 B1 身份与组织（已实现；C1 起按 v1 基线：无学期 / 单学号）
@@ -197,11 +203,13 @@ DSN 的 host:port 必须是 `127.0.0.1:15433` 或 `localhost:15433`，否则测�
     二者不能同时指定；mode=class/team 时对应 id 作为单对象过滤；
   - `mode=team` 改读 `teams`/`team_members`（B2 模型；旧 groups 已下线，不再静默全空）；
   - 行字段：user 行保留 userId/username/name/avatar/period/lastSubmitTime；class 行 classId/className/
-    classType/term/members/totalAc/avgAc/weekAc；team 行 teamId/teamName + 同组聚合字段；
+    classType/members/totalAc/avgAc/weekAc（**v1 无学期，不再返回 term**）；team 行 teamId/teamName + 同组聚合字段；
     旧 groupId/groupName 恒为 0/空，按 spec §10.3 保留一版兼容、下一版删除；
-  - 排序：用户榜生涯 AC 降序；班级/团队榜默认人均 AC 降序（R5，人均向下取整），并列按合计 AC、ID 升序；
-  - 缓存 key 收敛为 `statistic:ranking:v2:<mode>:<scope>`（不含 page/pageSize），全量行缓存 TTL 60s、
-    请求侧内存分页（pageSize≤50），避免按页重复聚合；管理端清缓存前缀同步登记。
+  - 排序（C2）：`sort=life|week`（缺省 life，白名单校验，非法 400）。life：user 榜生涯 AC 降序，
+    class/team 榜人均 AC 降序；week：user 榜 `period.ac.thisWeek` 降序（并列生涯 AC、userId），
+    class/team 榜本周人均 AC 降序（并列本周合计、ID）。排序在后端全量榜单上完成，服务端分页仍全局正确；
+  - 缓存 key 收敛为 `statistic:ranking:v3:<mode>:<sort>:<scope>`（含 sort，不含 page/pageSize），全量行缓存 TTL 60s、
+    请求侧内存分页（pageSize≤50），避免按页重复聚合；管理端清缓存前缀已登记 v1/v2/v3。
 - 新增手写接口（全部登录态，不进白名单；学生可看所有班级，不返回学号/邮箱）：
   `GET /v1/core/statistic/class-detail?classId=`（汇总条 + 成员表/班内榜 + 近 365 天每日 AC 合计与
   活跃人数序列，60s 缓存；不存在 404，已归档班级仍可查历史）、
@@ -294,7 +302,7 @@ DSN 的 host:port 必须是 `127.0.0.1:15433` 或 `localhost:15433`，否则测�
 | 初始管理员 | `BOOTSTRAP_ADMIN_USERNAME` / `BOOTSTRAP_ADMIN_PASSWORD` | 启动时幂等创建 role2；已有管理员则跳过；env 是网页明文密码，服务端 SHA-256 后 bcrypt；密码不写日志 |
 | 图片上传目录 | `UPLOAD_DIR` | 二期 B4 文化板块图片上传目录（默认 `./data/uploads`，按 `yyyy/mm/<随机>.<ext>` 落盘；目录需对服务运行用户可写） |
 | 保留配置字段 | `server.jwt_secret`（`JWT_SECRET`） | `preflight.sh` 仍校验至少 32 位；目前登录走 Cookie 会话，该项仅作配置保留 |
-| 洛谷 / QOJ 抓取账号 | **禁止配置**（D9） | 服务端抓取已下线：`conf/oj.env` 不得出现 `LUOGU_USERNAME/LUOGU_PASSWORD/QOJ_USERNAME/QOJ_PASSWORD`，`preflight.sh` 会拦截；这两个平台只走浏览器同步插件（断点列 `platforms.client_sync_head_submit_id`），其余四个（CodeForces/AtCoder/NowCoder/力扣）照常抓。洛谷用户名→UID 解析接口保留，开关 `LUOGU_RESOLVE_USER_ENABLED`（默认开） |
+| 洛谷 / QOJ 抓取账号 | **禁止配置**（D9） | 服务端抓取已下线：`conf/oj.env` 不得出现 `LUOGU_USERNAME/LUOGU_PASSWORD/QOJ_USERNAME/QOJ_PASSWORD`，`preflight.sh` 会拦截；这两个平台只走浏览器同步插件（v1 断点在 `spider_sync_statuses.head_submit_id`，绑定表不再存断点），其余四个（CodeForces/AtCoder/NowCoder/力扣）照常抓。洛谷用户名→UID 解析接口保留，开关 `LUOGU_RESOLVE_USER_ENABLED`（默认开） |
 | 力扣抓取 | 公开免登接口（`leetcode.cn/graphql` + 提交日历） | 不需要账号密码；**仅中国站**，不支持 `leetcode.com`；受公开接口限流约束 |
 | AI 总结 / 发邮件 | `ENABLE_AGENT` / `AI_*` / `SMTP_*` | 默认关着，设 `ENABLE_AGENT=1` 才启动 AI 模块 |
 

@@ -11,7 +11,7 @@ import (
 )
 
 // newDryRunDB 构造离线 GORM（DryRun + 禁止自动 Ping）：只生成 SQL、不连数据库，
-// 用来断言任务状态机条件不会被后续改动弱化。
+// 用来断言任务状态机写入的列与条件不会被后续改动弱化。
 func newDryRunDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db, err := gorm.Open(
@@ -24,87 +24,89 @@ func newDryRunDB(t *testing.T) *gorm.DB {
 	return db
 }
 
-func TestMarkJobFailedScopeKeepsStateMachineCondition(t *testing.T) {
+// TestSpiderRefreshJobColumns 锁死 v1 任务表列名（不允许回退到旧的 needAll/allowShrink/targetPlatform 等列）。
+func TestSpiderRefreshJobColumns(t *testing.T) {
 	db := newDryRunDB(t)
-	sql := db.ToSQL(func(tx *gorm.DB) *gorm.DB {
-		return markJobFailedScope(tx, 5).Updates(map[string]interface{}{
-			"status": jobStatusFailed,
-			"error":  "x",
-		})
-	})
-	for _, want := range []string{`UPDATE "spider_refresh_jobs"`, "status IN ('queued','running')", "id = 5"} {
-		if !strings.Contains(sql, want) {
-			t.Fatalf("markJobFailed SQL = %q, want 含 %q（必须带状态机条件）", sql, want)
-		}
+	job := model.SpiderRefreshJob{
+		UserID:   7,
+		Platform: "AtCoder",
+		Kind:     model.SpiderJobKindManual,
+		Source:   "manual",
+		Status:   model.SpiderJobStatusQueued,
 	}
-}
-
-func TestExpireStaleActiveJobsScopeKeepsConditions(t *testing.T) {
-	db := newDryRunDB(t)
-	fullSQL := db.ToSQL(func(tx *gorm.DB) *gorm.DB {
-		return expireStaleActiveJobsScope(tx, 7, "").Updates(map[string]interface{}{"status": jobStatusFailed})
-	})
-	for _, want := range []string{"user_id = 7", "status IN ('queued','running')", "updated_at < NOW() - (7200 * INTERVAL '1 second')", "(current_platform = '' OR total_platforms <> 1)"} {
-		if !strings.Contains(fullSQL, want) {
-			t.Fatalf("expire(full) SQL = %q, want 含 %q", fullSQL, want)
-		}
-	}
-
-	platformSQL := db.ToSQL(func(tx *gorm.DB) *gorm.DB {
-		return expireStaleActiveJobsScope(tx, 7, "AtCoder").Updates(map[string]interface{}{"status": jobStatusFailed})
-	})
-	want := "(current_platform = 'AtCoder' OR current_platform = '' OR total_platforms <> 1)"
-	if !strings.Contains(platformSQL, want) {
-		t.Fatalf("expire(platform) SQL = %q, want 含 %q", platformSQL, want)
-	}
-}
-
-func TestActiveRefreshJobScopeKeepsStateMachineCondition(t *testing.T) {
-	db := newDryRunDB(t)
-	var jobs []model.SpiderRefreshJob
-	sql := db.ToSQL(func(tx *gorm.DB) *gorm.DB {
-		return activeRefreshJobScope(tx, 7, "AtCoder").Find(&jobs)
-	})
-	for _, want := range []string{"user_id = 7", "status IN ('queued','running')", "(current_platform = 'AtCoder' OR current_platform = '' OR total_platforms <> 1)"} {
-		if !strings.Contains(sql, want) {
-			t.Fatalf("activeRefreshJob SQL = %q, want 含 %q", sql, want)
-		}
-	}
-}
-
-// TestPendingFullSyncPlatformsScope 锁死 B1 修复后的查询口径：
-// 必须查出平台名列表（供 spider.IsServerSyncEnabled 过滤无服务端凭据平台），而不是只数个数。
-func TestPendingFullSyncPlatformsScope(t *testing.T) {
-	db := newDryRunDB(t)
-	var platforms []string
-	sql := db.ToSQL(func(tx *gorm.DB) *gorm.DB {
-		return pendingFullSyncScope(tx, 7).Pluck("platform", &platforms)
-	})
-	for _, want := range []string{`SELECT "platform" FROM "platforms"`, "user_id = 7", "pending_full_sync = true"} {
-		if !strings.Contains(sql, want) {
-			t.Fatalf("pendingFullSync SQL = %q, want 含 %q", sql, want)
-		}
-	}
-}
-
-// TestCreateRefreshJobIsDirectInsert：Do 必须是直接 INSERT（不得先 SELECT 再插），
-// 唯一活跃索引冲突由 uq_spider_jobs_active 在数据库层裁决。
-func TestCreateRefreshJobIsDirectInsert(t *testing.T) {
-	db := newDryRunDB(t)
-	job := buildRefreshJob(7, true, SourceBindFollowup, 0, "", true)
 	sql := db.ToSQL(func(tx *gorm.DB) *gorm.DB {
 		return tx.Create(&job)
 	})
-	if !strings.Contains(sql, `INSERT INTO "spider_refresh_jobs"`) {
-		t.Fatalf("create SQL = %q, want INSERT INTO spider_refresh_jobs", sql)
-	}
-	if strings.Contains(strings.ToUpper(sql), "SELECT") {
-		t.Fatalf("create SQL = %q, want 直接 INSERT（不得先查后插）", sql)
-	}
-	for _, want := range []string{"'queued'", "'bind_followup'", "true", "RETURNING"} {
+	for _, want := range []string{
+		`INSERT INTO "spider_refresh_jobs"`,
+		`"platform"`, `"kind"`, `"source"`, `"requested_by"`, `"status"`, `"attempts"`, `"error_code"`, `"error_message"`,
+		"'AtCoder'", "'manual'", "'queued'",
+	} {
 		if !strings.Contains(sql, want) {
 			t.Fatalf("create SQL = %q, want 含 %q", sql, want)
 		}
+	}
+	for _, banned := range []string{"need_all", "allow_shrink", "target_platform", "current_platform", "requester_id", "updated_at"} { // 旧列名黑名单
+		if strings.Contains(sql, banned) {
+			t.Fatalf("create SQL = %q, 不允许旧列 %q", sql, banned)
+		}
+	}
+}
+
+// TestSpiderSyncStatusColumns 锁死 v1 同步状态机列名（绑定与同步解耦）。
+func TestSpiderSyncStatusColumns(t *testing.T) {
+	db := newDryRunDB(t)
+	row := model.SpiderSyncStatus{
+		UserID:   7,
+		Platform: "CodeForces",
+		Mode:     model.SpiderSyncModeServer,
+		Status:   model.SpiderSyncStatusIdle,
+	}
+	sql := db.ToSQL(func(tx *gorm.DB) *gorm.DB {
+		return tx.Create(&row)
+	})
+	for _, want := range []string{
+		`INSERT INTO "spider_sync_statuses"`,
+		`"mode"`, `"status"`, `"last_started_at"`, `"last_finished_at"`, `"last_success_at"`,
+		`"last_error"`, `"last_fetched_count"`, `"consecutive_failure"`, `"head_submit_id"`, `"pending_full_sync"`,
+	} {
+		if !strings.Contains(sql, want) {
+			t.Fatalf("create SQL = %q, want 含 %q", sql, want)
+		}
+	}
+	for _, banned := range []string{"username", "last_skipped_count", "created_at"} {
+		if strings.Contains(sql, banned) {
+			t.Fatalf("create SQL = %q, 不允许旧列 %q", sql, banned)
+		}
+	}
+}
+
+// TestBuildRefreshJobKinds 锁死任务类型/平台约束：bind 必须合并为全平台任务。
+func TestBuildRefreshJobKinds(t *testing.T) {
+	cases := []struct {
+		name     string
+		kind     string
+		platform string
+		wantErr  bool
+	}{
+		{name: "cron", kind: model.SpiderJobKindCron, wantErr: false},
+		{name: "manual all", kind: model.SpiderJobKindManual, wantErr: false},
+		{name: "manual one", kind: model.SpiderJobKindManual, platform: "AtCoder", wantErr: false},
+		{name: "rebuild", kind: model.SpiderJobKindRebuild, wantErr: false},
+		{name: "bind merged", kind: model.SpiderJobKindBind, wantErr: false},
+		{name: "bind with platform rejected", kind: model.SpiderJobKindBind, platform: "AtCoder", wantErr: true},
+		{name: "unknown kind", kind: "wat", wantErr: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := buildRefreshJob(7, tc.kind, tc.platform, "manual", 3)
+			if tc.wantErr && err == nil {
+				t.Fatalf("buildRefreshJob(%q,%q) error = nil, want err", tc.kind, tc.platform)
+			}
+			if !tc.wantErr && err != nil {
+				t.Fatalf("buildRefreshJob(%q,%q) error = %v", tc.kind, tc.platform, err)
+			}
+		})
 	}
 }
 

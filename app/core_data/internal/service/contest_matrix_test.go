@@ -16,13 +16,13 @@ func TestCalculateContestProblemMatrix(t *testing.T) {
 		{Key: "abc001_c", Index: "C", Name: "C"},
 	}
 	submissions := []model.SubmitLog{
-		{UserID: 1, Problem: "abc001_a", Verdict: "WA", Time: start.Add(4 * time.Minute)},
-		{UserID: 1, Problem: "abc001_a", Verdict: "AC", Time: start.Add(10 * time.Minute)},
-		{UserID: 1, Problem: "abc001_b", Verdict: "WA", Time: start.Add(20 * time.Minute)},
-		{UserID: 1, Problem: "abc001_b", Verdict: "WA", Time: start.Add(21 * time.Minute)},
-		{UserID: 1, Problem: "abc001_b", Verdict: "AC", Time: end.Add(5 * time.Minute)},
-		{UserID: 2, Problem: "abc001_a", Verdict: "AC", Time: start.Add(8 * time.Minute)},
-		{UserID: 2, Problem: "abc001_c", Verdict: "WA", Time: start.Add(30 * time.Minute)},
+		{UserID: 1, ProblemName: "abc001_a", Verdict: "WA", Time: start.Add(4 * time.Minute)},
+		{UserID: 1, ProblemName: "abc001_a", Verdict: "AC", Time: start.Add(10 * time.Minute)},
+		{UserID: 1, ProblemName: "abc001_b", Verdict: "WA", Time: start.Add(20 * time.Minute)},
+		{UserID: 1, ProblemName: "abc001_b", Verdict: "WA", Time: start.Add(21 * time.Minute)},
+		{UserID: 1, ProblemName: "abc001_b", Verdict: "AC", Time: end.Add(5 * time.Minute)},
+		{UserID: 2, ProblemName: "abc001_a", Verdict: "AC", Time: start.Add(8 * time.Minute)},
+		{UserID: 2, ProblemName: "abc001_c", Verdict: "WA", Time: start.Add(30 * time.Minute)},
 	}
 
 	got := calculateContestProblemMatrix(start, end, true, problems, submissions, []int64{1, 2}, []int64{1, 2})
@@ -73,7 +73,7 @@ func TestProblemAliasesMatchSubmissionTitles(t *testing.T) {
 		},
 	}
 	submissions := []model.SubmitLog{
-		{UserID: 1, Problem: "签到题", Verdict: "AC", Time: start.Add(3 * time.Minute)},
+		{UserID: 1, ProblemName: "签到题", Verdict: "AC", Time: start.Add(3 * time.Minute)},
 	}
 
 	got := calculateContestProblemMatrix(start, start.Add(time.Hour), true, problems, submissions, []int64{1}, []int64{1})
@@ -85,7 +85,7 @@ func TestProblemAliasesMatchSubmissionTitles(t *testing.T) {
 
 func TestSynthesizeNowCoderProblemsKeepsTotalCount(t *testing.T) {
 	problems := synthesizeNowCoderProblems("12345", 3, []model.SubmitLog{
-		{Problem: "A 题目一"},
+		{ProblemName: "A 题目一"},
 	})
 	if len(problems) != 3 {
 		t.Fatalf("len(problems) = %d, want 3", len(problems))
@@ -120,16 +120,16 @@ func TestUnixOrZeroTreatsYearOneSentinelAsZero(t *testing.T) {
 }
 
 // TestLegacyContestWindowWhereRequiresEmptyContest 锁定时间窗回退条件：
-// 必须带 contest = ”，否则窗口内其它比赛的提交会被混进本场矩阵。
+// 必须带 contest_id = ”，否则窗口内其它比赛的提交会被混进本场矩阵。
 func TestLegacyContestWindowWhereRequiresEmptyContest(t *testing.T) {
 	start := time.Date(2026, 6, 28, 20, 0, 0, 0, time.UTC)
 	end := start.Add(100 * time.Minute)
 	where, args := legacyContestWindowWhere("NowCoder", []int64{1, 2}, start, end)
 
-	if !strings.Contains(where, "contest = ''") {
-		t.Fatalf("回退条件缺少 contest = '': %q", where)
+	if !strings.Contains(where, "contest_id = ''") {
+		t.Fatalf("回退条件缺少 contest_id = '': %q", where)
 	}
-	if strings.Contains(where, "contest <> ") || strings.Contains(where, "contest = ?") {
+	if strings.Contains(where, "contest_id <> ") || strings.Contains(where, "contest_id = ?") {
 		t.Fatalf("回退条件不应按具体比赛过滤: %q", where)
 	}
 	if len(args) != 4 {

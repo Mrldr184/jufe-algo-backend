@@ -260,7 +260,7 @@ func TestSyncRecordsToSubmitLogs(t *testing.T) {
 		t.Fatalf("洛谷记录转换失败: logs=%v err=%v", logs, err)
 	}
 	if logs[0].Platform != spiderpkg.LuoGu || logs[0].SubmitID != "1001" || logs[0].Verdict != "AC" ||
-		logs[0].ProblemKey != "P1001" || logs[0].Lang == "" || logs[0].UserID != 7 {
+		logs[0].ProblemKey != "P1001" || logs[0].Language == "" || logs[0].UserID != 7 {
 		t.Fatalf("洛谷记录字段异常: %+v", logs[0])
 	}
 	logs, err = syncRecordsToSubmitLogs(7, spiderpkg.QOJ, []ClientSyncRecord{qojRecord("2001")})

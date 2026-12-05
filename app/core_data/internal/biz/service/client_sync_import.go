@@ -1,9 +1,11 @@
 package service
 
 // 浏览器插件同步（阶段 2）的写库边界：只写 submit_logs + user_solved_problems（以及
-// 断点列 platforms.client_sync_head_submit_id / client_sync_completed_at、抓取状态
-// spider_sync_statuses、分页回执 client_sync_page_receipts），绝不写 JUFE 不存在的
-// daily_user_stats / user_ac_problems 等 goalgo 表，也不写 user_platform_stats 汇总表。
+// 同步状态机 spider_sync_statuses 的断点 head_submit_id / 成功时间、分页回执
+// client_sync_page_receipts），绝不写 JUFE 不存在的 daily_user_stats / user_ac_problems
+// 等 goalgo 表，也不写 user_platform_stats 汇总表。
+//
+// v1 起断点不再挂在 platforms 上（绑定只存绑定），换绑校验用 platforms.binding_version。
 
 import (
 	"context"
@@ -125,27 +127,22 @@ func (uc *SpiderUseCase) ImportClientSyncPage(ctx context.Context, userID int64,
 			}
 		}
 
-		// 5. 完成时更新断点与完成时间，并把抓取状态写为 success
-		//    （不写 last_started_at；每小时 cron 已过滤洛谷/QOJ，不会覆盖）。
+		// 5. 完成时把断点/成功时间/本次写入条数写回同步状态机（spider_sync_statuses）。
+		//    绑定表只存绑定，不再有断点列；不写 last_started_at（由服务端抓取写），
+		//    插件模式恒为 plugin，完成后清 pending_full_sync（插件每次都是全量扫描）。
 		if meta.CompletionReason == "" {
 			return nil
 		}
-		if err := tx.Exec(
-			"UPDATE platforms SET client_sync_head_submit_id = ?, client_sync_completed_at = NOW(), updated_at = NOW() "+
-				"WHERE user_id = ? AND platform = ? AND binding_version = ?",
-			meta.FirstSubmitID, userID, platform, generation,
-		).Error; err != nil {
-			return err
-		}
 		return tx.Exec(
-			"INSERT INTO spider_sync_statuses (user_id, platform, username, status, last_error, last_fetched_count, "+
-				"last_skipped_count, consecutive_failure, last_success_at, created_at, updated_at) "+
-				"VALUES (?, ?, ?, 'success', '', ?, 0, 0, NOW(), NOW(), NOW()) "+
+			"INSERT INTO spider_sync_statuses (user_id, platform, mode, status, last_error, last_fetched_count, "+
+				"consecutive_failure, head_submit_id, pending_full_sync, last_finished_at, last_success_at, updated_at) "+
+				"VALUES (?, ?, 'plugin', 'success', '', ?, 0, ?, FALSE, NOW(), NOW(), NOW()) "+
 				"ON CONFLICT (user_id, platform) DO UPDATE SET "+
-				"username = EXCLUDED.username, status = 'success', last_error = '', "+
+				"mode = 'plugin', status = 'success', last_error = '', "+
 				"last_fetched_count = spider_sync_statuses.last_fetched_count + EXCLUDED.last_fetched_count, "+
-				"last_skipped_count = 0, consecutive_failure = 0, last_success_at = NOW(), updated_at = NOW()",
-			userID, platform, meta.OJUID, result.PageInserted,
+				"consecutive_failure = 0, head_submit_id = EXCLUDED.head_submit_id, "+
+				"pending_full_sync = FALSE, last_finished_at = NOW(), last_success_at = NOW(), updated_at = NOW()",
+			userID, platform, result.PageInserted, meta.FirstSubmitID,
 		).Error
 	})
 	if err != nil {

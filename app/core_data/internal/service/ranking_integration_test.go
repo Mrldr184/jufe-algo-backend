@@ -87,9 +87,9 @@ func seedRankingIntegrationData(t *testing.T, gdb *gorm.DB) *rankingIntegrationF
 		now:        now,
 		weekStart:  rankingWeekStart(now),
 		today:      time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()),
-		classOne:   contracts.ClassBrief{ClassID: 1, Type: "admin", Term: "2026-1", Name: "一班", Status: "active"},
-		classTwo:   contracts.ClassBrief{ClassID: 2, Type: "admin", Term: "2026-1", Name: "二班", Status: "active"},
-		emptyClass: contracts.ClassBrief{ClassID: 3, Type: "admin", Term: "2026-1", Name: "空班", Status: "active"},
+		classOne:   contracts.ClassBrief{ClassID: 1, Type: "admin", Name: "一班", Status: "active"},
+		classTwo:   contracts.ClassBrief{ClassID: 2, Type: "admin", Name: "二班", Status: "active"},
+		emptyClass: contracts.ClassBrief{ClassID: 3, Type: "admin", Name: "空班", Status: "active"},
 		teamOne:    contracts.TeamBrief{TeamID: 100, Name: "红队", LeaderID: 1, Status: "active"},
 		teamTwo:    contracts.TeamBrief{TeamID: 200, Name: "蓝队", LeaderID: 5, Status: "active"},
 	}
@@ -109,8 +109,8 @@ func seedRankingIntegrationData(t *testing.T, gdb *gorm.DB) *rankingIntegrationF
 	}
 	for _, row := range solved {
 		if err := gdb.Exec(
-			"INSERT INTO user_solved_problems (user_id, platform, problem_key, problem_name, first_ac_at, last_ac_at, ac_submits, total_submits) VALUES (?, ?, ?, '', ?, ?, 1, 1)",
-			row.userID, row.platform, row.problemKey, now.Add(-30*24*time.Hour), now.Add(-24*time.Hour),
+			"INSERT INTO user_solved_problems (user_id, platform, problem_key, problem_name, first_ac_time) VALUES (?, ?, ?, '', ?)",
+			row.userID, row.platform, row.problemKey, now.Add(-30*24*time.Hour),
 		).Error; err != nil {
 			t.Fatalf("插入 user_solved_problems 失败: %v", err)
 		}
@@ -159,13 +159,13 @@ func seedRankingIntegrationData(t *testing.T, gdb *gorm.DB) *rankingIntegrationF
 	// user_platform_daily_stats：力扣日汇总只影响「活跃人数」；今天 user1 已在 submit_logs 活跃，
 	// 10 天前只有力扣汇总 → 该日活跃 1 人。
 	if err := gdb.Exec(
-		"INSERT INTO user_platform_daily_stats (user_id, platform, stat_date, submit_cnt) VALUES (1, 'LeetCode', ?::date, 2)",
+		"INSERT INTO user_platform_daily_stats (user_id, platform, stat_date, submits, ac_submits, ac_count) VALUES (1, 'LeetCode', ?::date, 2, 0, 0)",
 		fixture.today.Format("2006-01-02"),
 	).Error; err != nil {
 		t.Fatalf("插入力扣今日汇总失败: %v", err)
 	}
 	if err := gdb.Exec(
-		"INSERT INTO user_platform_daily_stats (user_id, platform, stat_date, submit_cnt) VALUES (1, 'LeetCode', ?::date, 1)",
+		"INSERT INTO user_platform_daily_stats (user_id, platform, stat_date, submits, ac_submits, ac_count) VALUES (1, 'LeetCode', ?::date, 1, 0, 0)",
 		fixture.today.AddDate(0, 0, -10).Format("2006-01-02"),
 	).Error; err != nil {
 		t.Fatalf("插入力扣历史汇总失败: %v", err)
@@ -177,7 +177,7 @@ func seedRankingIntegrationData(t *testing.T, gdb *gorm.DB) *rankingIntegrationF
 func insertRankingIntegrationSubmit(t *testing.T, gdb *gorm.DB, userID int64, platform, submitID, problemKey, verdict string, at time.Time) {
 	t.Helper()
 	if err := gdb.Exec(
-		"INSERT INTO submit_logs (user_id, platform, submit_id, contest, problem, problem_key, lang, verdict, raw_status, time) VALUES (?, ?, ?, '', '', ?, '', ?, '', ?)",
+		"INSERT INTO submit_logs (user_id, platform, submit_id, contest_id, problem_name, problem_key, language, verdict, raw_status, time) VALUES (?, ?, ?, '', '', ?, '', ?, '', ?)",
 		userID, platform, submitID, problemKey, verdict, at,
 	).Error; err != nil {
 		t.Fatalf("插入 submit_logs 失败: %v", err)
@@ -211,7 +211,7 @@ func TestRankingIntegrationUserRanking(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loadRankingSnapshot err = %v", err)
 	}
-	rows, err := service.buildUserRanking(context.Background(), snapshot, rankingScope{})
+	rows, err := service.buildUserRanking(context.Background(), snapshot, rankingSortLife, rankingScope{})
 	if err != nil {
 		t.Fatalf("buildUserRanking err = %v", err)
 	}
@@ -259,14 +259,14 @@ func TestRankingIntegrationUserRanking(t *testing.T) {
 		}
 	}
 
-	classRows, err := service.buildUserRanking(context.Background(), snapshot, rankingScope{ClassID: 1})
+	classRows, err := service.buildUserRanking(context.Background(), snapshot, rankingSortLife, rankingScope{ClassID: 1})
 	if err != nil {
 		t.Fatalf("班级内用户榜 err = %v", err)
 	}
 	if len(classRows) != 2 || classRows[0].UserID != 1 || classRows[1].UserID != 2 {
 		t.Fatalf("一班用户榜 = %+v, want [1,2]", classRows)
 	}
-	teamRows, err := service.buildUserRanking(context.Background(), snapshot, rankingScope{TeamID: 100})
+	teamRows, err := service.buildUserRanking(context.Background(), snapshot, rankingSortLife, rankingScope{TeamID: 100})
 	if err != nil {
 		t.Fatalf("团队内用户榜 err = %v", err)
 	}
@@ -285,7 +285,7 @@ func TestRankingIntegrationClassAndTeamBoards(t *testing.T) {
 		t.Fatalf("loadRankingSnapshot err = %v", err)
 	}
 
-	classRows, err := service.buildClassRanking(context.Background(), snapshot, rankingScope{})
+	classRows, err := service.buildClassRanking(context.Background(), snapshot, rankingSortLife, rankingScope{})
 	if err != nil {
 		t.Fatalf("buildClassRanking err = %v", err)
 	}
@@ -300,14 +300,14 @@ func TestRankingIntegrationClassAndTeamBoards(t *testing.T) {
 	if one.Members != 2 || one.TotalAC != 9 || one.AvgAC != 4 || one.WeekAC != 3 {
 		t.Fatalf("一班聚合 = %+v, want members=2 total=9 avg=4 week=3（教师/测试号不计）", one)
 	}
-	if one.ClassName != "一班" || one.ClassType != "admin" || one.Term != "2026-1" {
+	if one.ClassName != "一班" || one.ClassType != "admin" {
 		t.Fatalf("一班行字段 = %+v", one)
 	}
 	if classRows[2].Members != 0 || classRows[2].TotalAC != 0 {
 		t.Fatalf("空班行 = %+v, want 0/0", classRows[2])
 	}
 
-	teamRows, err := service.buildTeamRanking(context.Background(), snapshot, rankingScope{})
+	teamRows, err := service.buildTeamRanking(context.Background(), snapshot, rankingSortLife, rankingScope{})
 	if err != nil {
 		t.Fatalf("buildTeamRanking err = %v", err)
 	}
@@ -383,4 +383,87 @@ func TestRankingIntegrationClassDetail(t *testing.T) {
 	if team.LeaderName != "甲" || team.Members != 2 || team.TotalAC != 9 || team.AvgAC != 4 || team.WeekAC != 3 {
 		t.Fatalf("红队行 = %+v", team)
 	}
+}
+
+// TestRankingIntegrationSortWeek 集成测试：sort=life/week 在真实 DB 全量榜单上的排序口径。
+//   - user 榜 week：period.ac.thisWeek 降序 → 生涯 AC 降序 → userID；
+//   - class/team 榜 week：本周人均 AC 降序 → 本周合计降序 → ID；life 保持旧口径。
+func TestRankingIntegrationSortWeek(t *testing.T) {
+	gdb := openRankingIntegrationDB(t)
+	fixture := seedRankingIntegrationData(t, gdb)
+	service := buildRankingIntegrationService(t, gdb, fixture)
+	snapshot, err := service.loadRankingSnapshot(context.Background())
+	if err != nil {
+		t.Fatalf("loadRankingSnapshot err = %v", err)
+	}
+
+	// user 榜：user5 本周 4 > user1 本周 2 > user2 本周 1；life 时 user1 生涯 8 仍第一。
+	lifeRows, err := service.buildUserRanking(context.Background(), snapshot, rankingSortLife, rankingScope{})
+	if err != nil {
+		t.Fatalf("buildUserRanking(life) err = %v", err)
+	}
+	weekRows, err := service.buildUserRanking(context.Background(), snapshot, rankingSortWeek, rankingScope{})
+	if err != nil {
+		t.Fatalf("buildUserRanking(week) err = %v", err)
+	}
+	if got := rankingIntegrationUserIDs(lifeRows); len(got) != 3 || got[0] != 1 || got[1] != 5 || got[2] != 2 {
+		t.Fatalf("life 用户榜顺序 = %v, want [1 5 2]", got)
+	}
+	if got := rankingIntegrationUserIDs(weekRows); len(got) != 3 || got[0] != 5 || got[1] != 1 || got[2] != 2 {
+		t.Fatalf("week 用户榜顺序 = %v, want [5 1 2]", got)
+	}
+	if weekRows[0].Period == nil || weekRows[0].Period.Ac.ThisWeek != 4 {
+		t.Fatalf("week 榜首本周 AC = %+v, want 4", weekRows[0].Period)
+	}
+
+	// class 榜：life 人均 一班 9/2=4 > 二班 2/1=2；week 人均 二班 4 > 一班 3/2=1。
+	lifeClasses, err := service.buildClassRanking(context.Background(), snapshot, rankingSortLife, rankingScope{})
+	if err != nil {
+		t.Fatalf("buildClassRanking(life) err = %v", err)
+	}
+	weekClasses, err := service.buildClassRanking(context.Background(), snapshot, rankingSortWeek, rankingScope{})
+	if err != nil {
+		t.Fatalf("buildClassRanking(week) err = %v", err)
+	}
+	if lifeClasses[0].ClassID != 1 || lifeClasses[1].ClassID != 2 {
+		t.Fatalf("life 班级榜 = %v, want [1 2 ...]", rankingIntegrationRowIDs(lifeClasses))
+	}
+	if weekClasses[0].ClassID != 2 || weekClasses[1].ClassID != 1 {
+		t.Fatalf("week 班级榜 = %v, want [2 1 ...]", rankingIntegrationRowIDs(weekClasses))
+	}
+	if avgWeekAC(weekClasses[0]) != 4 || avgWeekAC(weekClasses[1]) != 1 {
+		t.Fatalf("week 班级人均 = %d/%d, want 4/1", avgWeekAC(weekClasses[0]), avgWeekAC(weekClasses[1]))
+	}
+
+	// team 榜：life 红队 9/2=4 > 蓝队 2/1=2；week 蓝队 4 > 红队 3/2=1。
+	lifeTeams, err := service.buildTeamRanking(context.Background(), snapshot, rankingSortLife, rankingScope{})
+	if err != nil {
+		t.Fatalf("buildTeamRanking(life) err = %v", err)
+	}
+	weekTeams, err := service.buildTeamRanking(context.Background(), snapshot, rankingSortWeek, rankingScope{})
+	if err != nil {
+		t.Fatalf("buildTeamRanking(week) err = %v", err)
+	}
+	if lifeTeams[0].TeamID != 100 || lifeTeams[1].TeamID != 200 {
+		t.Fatalf("life 团队榜 = %v, want [100 200]", rankingIntegrationRowIDs(lifeTeams))
+	}
+	if weekTeams[0].TeamID != 200 || weekTeams[1].TeamID != 100 {
+		t.Fatalf("week 团队榜 = %v, want [200 100]", rankingIntegrationRowIDs(weekTeams))
+	}
+}
+
+func rankingIntegrationUserIDs(rows []RankingRow) []int64 {
+	ids := make([]int64, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.UserID)
+	}
+	return ids
+}
+
+func rankingIntegrationRowIDs(rows []RankingRow) []int64 {
+	ids := make([]int64, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.ID)
+	}
+	return ids
 }

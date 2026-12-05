@@ -37,14 +37,13 @@ func NewSpiderUseCase(data *data.Data) *SpiderUseCase {
 }
 
 // ---------------------------------------------------------------------------
-// user_solved_problems 物化表写入（docs/05 §1.2、docs/06 §4B 第 3 点）
+// user_solved_problems 物化表写入（v1 精简：只保留首次 AC 时间）
 //
 // 口径：
 //   - 只有至少出现过一次 verdict='AC' 的 problem_key 才进入物化表；
-//   - first_ac_at = MIN(time) FILTER (WHERE verdict='AC')（首次 AC 时间）；
-//   - last_ac_at  = MAX(time) FILTER (WHERE verdict='AC')（最近 AC 时间）；
-//   - ac_submits  = verdict='AC' 的提交次数；total_submits = 该题全部提交次数；
-//   - problem_name 取 AC 提交中最小的非空 problem，与 PlatformDetail 的 MIN(problem) 口径一致。
+//   - first_ac_time = MIN(time) FILTER (WHERE verdict='AC')（首次 AC 时间）；
+//   - problem_name 取 AC 提交中最小的非空 problem_name；
+//   - v1 只保留首次 AC 时间（删除最近 AC 时间/AC 提交次数/总提交次数三列），题目详情不再展示这些次数。
 //
 // 一致性与幂等：物化表完全由 submit_logs 派生，两者写在同一个事务里，失败一起回滚；
 // At-Least-Once 重复投递只会重算出相同结果，不会产生重复行或漂移计数。
@@ -52,7 +51,7 @@ func NewSpiderUseCase(data *data.Data) *SpiderUseCase {
 
 // solvedProblemInsertHead 物化表 INSERT 列表头，全量与增量共用。
 const solvedProblemInsertHead = `INSERT INTO user_solved_problems (
-	user_id, platform, problem_key, problem_name, first_ac_at, last_ac_at, ac_submits, total_submits)`
+	user_id, platform, problem_key, problem_name, first_ac_time)`
 
 // solvedProblemAggregate 按 problem_key 聚合 submit_logs 的公共 SELECT 体。
 const solvedProblemAggregate = `
@@ -60,43 +59,41 @@ SELECT
 	user_id,
 	platform,
 	problem_key,
-	COALESCE(MIN(NULLIF(problem, '')) FILTER (WHERE verdict = 'AC'), '') AS problem_name,
-	MIN(time) FILTER (WHERE verdict = 'AC') AS first_ac_at,
-	MAX(time) FILTER (WHERE verdict = 'AC') AS last_ac_at,
-	COUNT(*) FILTER (WHERE verdict = 'AC') AS ac_submits,
-	COUNT(*) AS total_submits
+	COALESCE(MIN(NULLIF(problem_name, '')) FILTER (WHERE verdict = 'AC'), '') AS problem_name,
+	MIN(time) FILTER (WHERE verdict = 'AC') AS first_ac_time
 FROM submit_logs`
 
 // solvedProblemGroupBy 聚合键：与物化表主键 (user_id, platform, problem_key) 口径一致。
 const solvedProblemGroupBy = `
-GROUP BY user_id, platform, problem_key`
+ GROUP BY user_id, platform, problem_key`
 
 // solvedProblemOnlyAccepted 只保留至少一次 AC 的题目。
 const solvedProblemOnlyAccepted = `
-HAVING COUNT(*) FILTER (WHERE verdict = 'AC') > 0`
+ HAVING COUNT(*) FILTER (WHERE verdict = 'AC') > 0`
 
 // solvedProblemsDeleteByPlatformSQL 全量重建前清空该 (user_id, platform) 的旧物化行。
 const solvedProblemsDeleteByPlatformSQL = `DELETE FROM user_solved_problems WHERE user_id = ? AND platform = ?`
 
 // solvedProblemsFullRebuildSQL 全量重建：按 submit_logs 一次 GROUP BY 重建（抓回 0 条即清空）。
 const solvedProblemsFullRebuildSQL = solvedProblemInsertHead + solvedProblemAggregate + `
-WHERE user_id = ? AND platform = ?` + solvedProblemGroupBy + solvedProblemOnlyAccepted
+ WHERE user_id = ? AND platform = ?` + solvedProblemGroupBy + solvedProblemOnlyAccepted
 
 // solvedProblemUpsertTail 增量重算的冲突更新：用本次从 submit_logs 精确重算出的值覆盖旧值，
 // 因此平台重判（WA→AC、AC→WA）也能收敛到事实表，而不是在旧值上做近似累加。
 const solvedProblemUpsertTail = `
-ON CONFLICT (user_id, platform, problem_key) DO UPDATE SET
+ ON CONFLICT (user_id, platform, problem_key) DO UPDATE SET
 	problem_name = EXCLUDED.problem_name,
-	first_ac_at = EXCLUDED.first_ac_at,
-	last_ac_at = EXCLUDED.last_ac_at,
-	ac_submits = EXCLUDED.ac_submits,
-	total_submits = EXCLUDED.total_submits`
+	first_ac_time = EXCLUDED.first_ac_time`
 
-// resetPendingFullSyncSQL 抓取成功且 binding_version 未变时复位待补全量标记。
-// 抓取期间若用户又换绑，binding_version 已 +1，本语句不命中，标记保留给 2B-E1 的
-// bind_followup 自动补跑，绝不会把“新绑定还没全量抓过”的状态误清掉。
-const resetPendingFullSyncSQL = `UPDATE platforms SET pending_full_sync = FALSE
-WHERE user_id = ? AND platform = ? AND binding_version = ?`
+// resetPendingFullSyncSQL 全量抓取成功且 binding_version 未变时复位待补全量标记。
+// 标记在 spider_sync_statuses（绑定与同步解耦）；抓取期间若用户又换绑，binding_version 已 +1，
+// 本语句的 EXISTS 守卫不命中，标记保留给合并 bind 补跑任务，绝不会把“新绑定还没全量抓过”误清掉。
+const resetPendingFullSyncSQL = `UPDATE spider_sync_statuses SET pending_full_sync = FALSE, updated_at = NOW()
+WHERE user_id = ? AND platform = ?
+  AND EXISTS (
+	SELECT 1 FROM platforms p
+	WHERE p.user_id = ? AND p.platform = ? AND p.binding_version = ?
+  )`
 
 // execStatement 是一条待执行 SQL 与参数。
 // 语句生成抽成纯函数，便于单测在不连 PostgreSQL 的情况下断言生成结果。
@@ -130,7 +127,7 @@ WHERE user_id = ? AND platform = ?
 // solvedProblemsIncrementalSQL 只对本次抓取涉及的 problem_key 精确重算。
 func solvedProblemsIncrementalSQL(problemKeyCount int) string {
 	return solvedProblemInsertHead + solvedProblemAggregate + `
-WHERE user_id = ? AND platform = ? AND problem_key IN (` +
+ WHERE user_id = ? AND platform = ? AND problem_key IN (` +
 		solvedProblemKeyPlaceholders(problemKeyCount) + `)` +
 		solvedProblemGroupBy + solvedProblemOnlyAccepted + solvedProblemUpsertTail
 }
@@ -191,8 +188,6 @@ func execStatementsTx(tx *gorm.DB, statements []execStatement) error {
 	return nil
 }
 
-// LoadData 加载数据。targetPlatform 为空时刷新全部绑定平台。
-// allowShrink=true 时跳过 rejectIncompleteFullFetch（换绑新账号场景，新号提交数天然可能少于旧号）。
 // multiPlatformError 汇总一批平台的抓取失败：Error() 保持原有可读文案，
 // Unwrap 返回全部底层错误，保证 errors.Is/As 能继续命中永久错误（如未配置服务端凭据）。
 type multiPlatformError struct {
@@ -204,17 +199,27 @@ func (e *multiPlatformError) Error() string { return e.text }
 
 func (e *multiPlatformError) Unwrap() []error { return e.errs }
 
-func (uc *SpiderUseCase) LoadData(jobId int64, userId int64, needAll bool, targetPlatform string, allowShrink bool) error {
+// LoadData 是 spider 刷新任务的唯一执行入口（consumer 调用）。
+//
+// 任务类型决定抓取范围与深度（v1 单一任务状态机）：
+//   - cron：全平台增量（needAll=false），跳过无服务端抓取能力的平台与刚刷新的 Codeforces；
+//   - manual：单平台（platform!=“”）或全平台（platform==“”）全量；
+//   - bind：合并补跑，只处理 spider_sync_statuses.pending_full_sync=TRUE 的服务端平台，
+//     全部为全量 + allowShrink（换绑新账号允许结果缩水），成功后按 binding_version 复位标记；
+//   - rebuild：全站重爬的单用户全平台全量；
+//   - plugin：预留，当前不产生。
+func (uc *SpiderUseCase) LoadData(jobId int64, userId int64, kind string, targetPlatform string) error {
 	// 无论如何，函数退出前一定删缓存
 	defer uc.invalidateCache(userId)
 
+	needAll := kind != model.SpiderJobKindCron
 	var platforms []model.Platform
 	query := uc.data.DB.Where("user_id = ?", userId)
 	if targetPlatform != "" {
 		query = query.Where("platform = ?", targetPlatform)
 	}
 	if err := query.Find(&platforms).Error; err != nil {
-		uc.finishJob(jobId, "failed", err.Error())
+		uc.finishJob(jobId, model.SpiderJobStatusFailed, "db_error", err.Error())
 		return err
 	}
 	if len(platforms) == 0 {
@@ -222,49 +227,96 @@ func (uc *SpiderUseCase) LoadData(jobId int64, userId int64, needAll bool, targe
 		if targetPlatform == "" {
 			err = fmt.Errorf("未绑定 OJ 平台")
 		}
-		uc.finishJob(jobId, "failed", err.Error())
+		uc.finishJob(jobId, model.SpiderJobStatusFailed, "unbound", err.Error())
 		return err
 	}
-	if targetPlatform == "" {
-		platforms = uc.filterRecentCodeforcesRefresh(userId, platforms)
+
+	if kind == model.SpiderJobKindBind {
+		pending, err := uc.filterPendingFullSyncPlatforms(userId, platforms)
+		if err != nil {
+			uc.finishJob(jobId, model.SpiderJobStatusFailed, "db_error", err.Error())
+			return err
+		}
+		platforms = pending
+	} else if targetPlatform == "" {
 		platforms = filterRunnableServerPlatforms(platforms)
-	} else if len(platforms) > 0 && uc.shouldSkipRecentCodeforcesRefresh(userId, platforms[0]) {
+		if kind == model.SpiderJobKindCron {
+			platforms = uc.filterRecentCodeforcesRefresh(userId, platforms)
+		}
+	} else if uc.shouldSkipRecentCodeforcesRefresh(userId, platforms[0]) {
 		log.Infof("Spider: skip direct CodeForces refresh for user %d, recently refreshed within %s", userId, codeforcesRefreshSkipWindow)
-		uc.startJob(jobId, 0)
-		uc.finishJob(jobId, "success", "")
+		uc.startJob(jobId)
+		uc.finishJob(jobId, model.SpiderJobStatusSuccess, "", "")
 		return nil
 	}
 
-	uc.startJob(jobId, len(platforms))
+	uc.startJob(jobId)
 	if len(platforms) == 0 {
-		uc.finishJob(jobId, "success", "")
+		// 没有可执行平台（全部为插件同步平台 / 没有待补全量）：任务成功收尾。
+		uc.finishJob(jobId, model.SpiderJobStatusSuccess, "", "")
 		return nil
 	}
+
+	// 只有 bind 合并补跑允许“换绑新账号结果缩水”；manual/rebuild 仍按旧语义拒绝缩水。
+	allowShrink := needAll && kind == model.SpiderJobKindBind
 	var failedTexts []string
 	var failedErrs []error
 	for _, plat := range platforms {
-		uc.setCurrentPlatform(jobId, plat.Platform)
 		count, skipped, err := uc.loadOnePlatform(userId, plat, needAll, allowShrink)
-		uc.finishPlatform(jobId, plat.Platform)
 		if err != nil {
 			failedTexts = append(failedTexts, fmt.Sprintf("%s: %v", plat.Platform, err))
 			failedErrs = append(failedErrs, fmt.Errorf("%s: %w", plat.Platform, err))
 			uc.markPlatformFailed(userId, plat, err)
 			continue
 		}
-		uc.markPlatformSuccess(userId, plat, count, skipped)
+		if skipped > 0 {
+			log.Warnf("Spider: %s %s 跳过 %d 条无效或重复提交", plat.Platform, plat.Username, skipped)
+		}
+		uc.markPlatformSuccess(userId, plat, count)
 	}
 
 	if len(failedErrs) > 0 {
 		errText := strings.Join(failedTexts, "; ")
-		uc.finishJob(jobId, "failed", errText)
+		uc.finishJob(jobId, model.SpiderJobStatusFailed, "fetch_failed", errText)
 		// 保留原始错误链（errors.Is 可继续命中 ErrCredentialsNotConfigured 等永久错误），
 		// 避免批量聚合时拉平成纯文本导致 consumer 的 SkipRetry 判定失效（B9）。
 		return &multiPlatformError{text: errText, errs: failedErrs}
 	}
 
-	uc.finishJob(jobId, "success", "")
+	uc.finishJob(jobId, model.SpiderJobStatusSuccess, "", "")
 	return nil
+}
+
+// filterPendingFullSyncPlatforms 返回「待补全量」且仍具备服务端抓取能力的平台（换绑后的补跑范围）。
+func (uc *SpiderUseCase) filterPendingFullSyncPlatforms(userId int64, platforms []model.Platform) ([]model.Platform, error) {
+	if len(platforms) == 0 {
+		return nil, nil
+	}
+	names := make([]string, 0, len(platforms))
+	for _, plat := range platforms {
+		names = append(names, plat.Platform)
+	}
+	var pendingNames []string
+	if err := uc.data.DB.Model(&model.SpiderSyncStatus{}).
+		Where("user_id = ? AND platform IN ? AND pending_full_sync = ?", userId, names, true).
+		Pluck("platform", &pendingNames).Error; err != nil {
+		return nil, err
+	}
+	pending := make(map[string]struct{}, len(pendingNames))
+	for _, name := range pendingNames {
+		pending[name] = struct{}{}
+	}
+	result := make([]model.Platform, 0, len(platforms))
+	for _, plat := range platforms {
+		if !spider.IsServerSyncEnabled(plat.Platform) {
+			continue
+		}
+		if _, ok := pending[plat.Platform]; !ok {
+			continue
+		}
+		result = append(result, plat)
+	}
+	return result, nil
 }
 
 func (uc *SpiderUseCase) filterRecentCodeforcesRefresh(userId int64, platforms []model.Platform) []model.Platform {
@@ -279,14 +331,14 @@ func (uc *SpiderUseCase) filterRecentCodeforcesRefresh(userId int64, platforms [
 	return filtered
 }
 
-// filterRunnableServerPlatforms 在全平台定时/一键刷新时，跳过不具备服务端自动抓取能力的平台（如未配 oj.env 的洛谷/QOJ），
+// filterRunnableServerPlatforms 在全平台刷新时跳过不具备服务端自动抓取能力的平台（如洛谷/QOJ），
 // 防止覆盖学生通过浏览器同步插件成功写入的 spider_sync_statuses 状态。
 // 判定统一走 spider.IsServerSyncEnabled，避免多处口径分裂。
 func filterRunnableServerPlatforms(platforms []model.Platform) []model.Platform {
 	runnable := make([]model.Platform, 0, len(platforms))
 	for _, plat := range platforms {
 		if !spider.IsServerSyncEnabled(plat.Platform) {
-			log.Infof("Spider: skip %s for user %d during full refresh (server sync disabled: client-sync-only platform)", plat.Platform, plat.UserID)
+			log.Infof("Spider: skip %s for user %d during refresh (server sync disabled: client-sync-only platform)", plat.Platform, plat.UserID)
 			continue
 		}
 		runnable = append(runnable, plat)
@@ -323,7 +375,7 @@ func (uc *SpiderUseCase) fetchAndSave(userId int64, plat model.Platform, needAll
 		return 0, 0, fmt.Errorf("平台未实现 SubmitLogFetcher")
 	}
 	// 零假行双汇总表平台（如力扣中国站）：生涯总数与提交日历写入 user_platform_stats / user_platform_daily_stats，
-	// submit_logs 仅存真实近期 AC 明细，避免往流水表写数千条假行。
+	// submit_logs 仅存真实近期明细，避免往流水表写数千条假行。
 	if aggFetcher, isAgg := p.(spider.PlatformAggregateFetcher); isAgg {
 		return uc.fetchAndSavePlatformAggregate(userId, plat, aggFetcher, sbFetch, needAll, allowShrink)
 	}
@@ -334,9 +386,6 @@ func (uc *SpiderUseCase) fetchAndSave(userId int64, plat model.Platform, needAll
 	tmp, skipped, err := normalizeFetchedSubmitLogs(userId, plat.Platform, tmp)
 	if err != nil {
 		return 0, skipped, err
-	}
-	if skipped > 0 {
-		log.Warnf("Spider: %s %s 跳过 %d 条无效或重复提交", plat.Platform, plat.Username, skipped)
 	}
 
 	if needAll {
@@ -507,6 +556,7 @@ func (uc *SpiderUseCase) persistPlatformAggregateAndLogs(
 		}
 
 		// 2. Upsert 每日提交日历（活跃天：增量窗口 90 天；全量约 365~700 行，覆盖约两年活跃天）
+		//    v1 口径：聚合源（力扣）只有每日提交数、没有当日 AC 明细，ac_submits/ac_count 恒写 0（列预留）。
 		if len(agg.DailySubmits) > 0 {
 			dailyRows := make([]model.UserPlatformDailyStats, 0, len(agg.DailySubmits))
 			for _, d := range agg.DailySubmits {
@@ -517,14 +567,16 @@ func (uc *SpiderUseCase) persistPlatformAggregateAndLogs(
 					UserID:    userId,
 					Platform:  plat.Platform,
 					StatDate:  d.Date,
-					SubmitCnt: d.Count,
+					Submits:   d.Count,
+					AcSubmits: 0,
+					AcCount:   0,
 					UpdatedAt: now,
 				})
 			}
 			if len(dailyRows) > 0 {
 				if err := tx.Clauses(clause.OnConflict{
 					Columns:   []clause.Column{{Name: "user_id"}, {Name: "platform"}, {Name: "stat_date"}},
-					DoUpdates: clause.AssignmentColumns([]string{"submit_cnt", "updated_at"}),
+					DoUpdates: clause.AssignmentColumns([]string{"submits", "ac_submits", "ac_count", "updated_at"}),
 				}).CreateInBatches(&dailyRows, spiderInsertBatchSize).Error; err != nil {
 					return fmt.Errorf("写入 user_platform_daily_stats 失败: %w", err)
 				}
@@ -536,10 +588,10 @@ func (uc *SpiderUseCase) persistPlatformAggregateAndLogs(
 			if err := tx.Clauses(clause.OnConflict{
 				Columns: []clause.Column{{Name: "user_id"}, {Name: "platform"}, {Name: "submit_id"}},
 				DoUpdates: clause.AssignmentColumns([]string{
-					"contest",
-					"problem",
+					"contest_id",
+					"problem_name",
 					"problem_key",
-					"lang",
+					"language",
 					"verdict",
 					"raw_status",
 					"time",
@@ -549,16 +601,16 @@ func (uc *SpiderUseCase) persistPlatformAggregateAndLogs(
 			}
 		}
 
-		// 4. 同事务同步 user_solved_problems 与复位 pending_full_sync
+		// 4. 同事务同步 user_solved_problems 与复位 spider_sync_statuses.pending_full_sync
 		if needAll {
 			if err := execStatementsTx(tx, solvedProblemsFullRebuildStatements(userId, plat.Platform)); err != nil {
 				return fmt.Errorf("重建 user_solved_problems 失败: %w", err)
 			}
 			if err := execStatementsTx(tx, []execStatement{{
 				SQL:  resetPendingFullSyncSQL,
-				Args: []any{userId, plat.Platform, plat.BindingVersion},
+				Args: []any{userId, plat.Platform, userId, plat.Platform, plat.BindingVersion},
 			}}); err != nil {
-				return fmt.Errorf("复位 platforms.pending_full_sync 失败: %w", err)
+				return fmt.Errorf("复位 spider_sync_statuses.pending_full_sync 失败: %w", err)
 			}
 			return nil
 		}
@@ -572,10 +624,10 @@ func (uc *SpiderUseCase) persistPlatformAggregateAndLogs(
 }
 
 // persistFetchedSubmitLogs 抓取结果的唯一写入事务边界（docs/06 §4A 幂等 + §4B 第 3 点）：
-// submit_logs、user_solved_problems 与 platforms.pending_full_sync 在同一事务内提交。
+// submit_logs、user_solved_problems 与 spider_sync_statuses.pending_full_sync 在同一事务内提交。
 //
 //   - needAll=true：先删旧 submit_logs，再 upsert 本批，最后按 submit_logs 全量重建物化表
-//     （抓回 0 条时物化表一并清空），并复位 pending_full_sync；
+//     （抓回 0 条时物化表一并清空），并按 binding_version 复位待补全量标记；
 //   - needAll=false：只 upsert 本批，仅对本批涉及的 problem_key 精确重算物化行。
 //
 // 任一步失败整体回滚，绝不出现“提交写进去了但物化表没更新”的半截状态；
@@ -591,10 +643,10 @@ func (uc *SpiderUseCase) persistFetchedSubmitLogs(userId int64, plat model.Platf
 			if err := tx.Clauses(clause.OnConflict{
 				Columns: []clause.Column{{Name: "user_id"}, {Name: "platform"}, {Name: "submit_id"}},
 				DoUpdates: clause.AssignmentColumns([]string{
-					"contest",
-					"problem",
+					"contest_id",
+					"problem_name",
 					"problem_key",
-					"lang",
+					"language",
 					"verdict",
 					"raw_status",
 					"time",
@@ -609,9 +661,9 @@ func (uc *SpiderUseCase) persistFetchedSubmitLogs(userId int64, plat model.Platf
 			}
 			if err := execStatementsTx(tx, []execStatement{{
 				SQL:  resetPendingFullSyncSQL,
-				Args: []any{userId, plat.Platform, plat.BindingVersion},
+				Args: []any{userId, plat.Platform, userId, plat.Platform, plat.BindingVersion},
 			}}); err != nil {
-				return fmt.Errorf("复位 platforms.pending_full_sync 失败: %w", err)
+				return fmt.Errorf("复位 spider_sync_statuses.pending_full_sync 失败: %w", err)
 			}
 			return nil
 		}
@@ -826,13 +878,13 @@ func (uc *SpiderUseCase) loadOnePlatform(userId int64, plat model.Platform, need
 	return 0, 0, lastErr
 }
 
-// 任务状态机（docs/06 §4A）：asynq 是 At-Least-Once，同一 job 可能被重复投递/重试，
+// 任务状态机（v1 单一状态机）：asynq 是 At-Least-Once，同一 job 可能被重复投递/重试，
 // 所有中间态写回都带 WHERE status IN ('queued','running') 条件，
-// 保证迟到的写入不会把已经到达终态（success/failed）的任务覆盖回中间态。
+// 保证迟到的写入不会把已经到达终态（success/failed/expired）的任务覆盖回中间态。
 // 重试路径由 consumer 先 CAS 把 failed 置回 queued 再调用 LoadData，因此不会误伤正常重试。
 const activeJobStatuses = "status IN ('queued','running')"
 
-func (uc *SpiderUseCase) startJob(jobId int64, totalPlatforms int) {
+func (uc *SpiderUseCase) startJob(jobId int64) {
 	if jobId <= 0 {
 		return
 	}
@@ -840,15 +892,15 @@ func (uc *SpiderUseCase) startJob(jobId int64, totalPlatforms int) {
 	_ = uc.data.DB.Model(&model.SpiderRefreshJob{}).
 		Where("id = ? AND "+activeJobStatuses, jobId).
 		Updates(map[string]interface{}{
-			"status":             "running",
-			"started_at":         &now,
-			"total_platforms":    int32(totalPlatforms),
-			"finished_platforms": int32(0),
-			"error":              "",
+			"status":        model.SpiderJobStatusRunning,
+			"started_at":    &now,
+			"attempts":      gorm.Expr("attempts + 1"),
+			"error_code":    "",
+			"error_message": "",
 		}).Error
 }
 
-func (uc *SpiderUseCase) finishJob(jobId int64, status string, errText string) {
+func (uc *SpiderUseCase) finishJob(jobId int64, status string, errorCode string, errorMessage string) {
 	if jobId <= 0 {
 		return
 	}
@@ -856,44 +908,34 @@ func (uc *SpiderUseCase) finishJob(jobId int64, status string, errText string) {
 	_ = uc.data.DB.Model(&model.SpiderRefreshJob{}).
 		Where("id = ? AND "+activeJobStatuses, jobId).
 		Updates(map[string]interface{}{
-			"status":      status,
-			"error":       errText,
-			"finished_at": &now,
+			"status":        status,
+			"error_code":    errorCode,
+			"error_message": errorMessage,
+			"finished_at":   &now,
 		}).Error
 }
 
-func (uc *SpiderUseCase) finishPlatform(jobId int64, platform string) {
-	if jobId <= 0 {
-		return
+// ensureSyncStatusRow 保证 (user_id, platform) 状态行存在（v1 由绑定时创建；这里兜底老数据/插件自动建绑定）。
+func (uc *SpiderUseCase) ensureSyncStatusRow(userId int64, platform string) {
+	mode := model.SpiderSyncModeServer
+	if !spider.IsServerSyncEnabled(platform) {
+		mode = model.SpiderSyncModePlugin
 	}
-	_ = uc.data.DB.Model(&model.SpiderRefreshJob{}).
-		Where("id = ? AND "+activeJobStatuses, jobId).
-		Updates(map[string]interface{}{
-			"current_platform":   platform,
-			"finished_platforms": gorm.Expr("finished_platforms + 1"),
-		}).Error
-}
-
-func (uc *SpiderUseCase) setCurrentPlatform(jobId int64, platform string) {
-	if jobId <= 0 {
-		return
+	if err := uc.data.DB.Exec(
+		`INSERT INTO spider_sync_statuses (user_id, platform, mode, status, updated_at)
+		 VALUES (?, ?, ?, ?, NOW())
+		 ON CONFLICT (user_id, platform) DO NOTHING`,
+		userId, platform, mode, model.SpiderSyncStatusIdle,
+	).Error; err != nil {
+		log.Errorf("Spider: ensure sync status row user=%d platform=%s failed: %v", userId, platform, err)
 	}
-	_ = uc.data.DB.Model(&model.SpiderRefreshJob{}).
-		Where("id = ? AND "+activeJobStatuses, jobId).
-		Update("current_platform", platform).Error
 }
 
 func (uc *SpiderUseCase) upsertPlatformStatus(userId int64, plat model.Platform, updates map[string]interface{}) {
-	status := model.SpiderSyncStatus{
-		UserID:   userId,
-		Platform: plat.Platform,
-		Username: plat.Username,
-	}
-	if err := uc.data.DB.Where("user_id = ? AND platform = ?", userId, plat.Platform).FirstOrCreate(&status).Error; err != nil {
-		log.Errorf("Spider: sync status firstOrCreate failed: %v", err)
-		return
-	}
-	if err := uc.data.DB.Model(&status).Updates(updates).Error; err != nil {
+	uc.ensureSyncStatusRow(userId, plat.Platform)
+	if err := uc.data.DB.Model(&model.SpiderSyncStatus{}).
+		Where("user_id = ? AND platform = ?", userId, plat.Platform).
+		Updates(updates).Error; err != nil {
 		log.Errorf("Spider: sync status update failed: %v", err)
 	}
 }
@@ -901,22 +943,19 @@ func (uc *SpiderUseCase) upsertPlatformStatus(userId int64, plat model.Platform,
 func (uc *SpiderUseCase) markPlatformRunning(userId int64, plat model.Platform) {
 	now := time.Now()
 	uc.upsertPlatformStatus(userId, plat, map[string]interface{}{
-		"username":        plat.Username,
-		"status":          "running",
+		"status":          model.SpiderSyncStatusRunning,
 		"last_started_at": &now,
 		"last_error":      "",
 	})
 }
 
-func (uc *SpiderUseCase) markPlatformSuccess(userId int64, plat model.Platform, count int, skipped int) {
+func (uc *SpiderUseCase) markPlatformSuccess(userId int64, plat model.Platform, count int) {
 	now := time.Now()
 	uc.upsertPlatformStatus(userId, plat, map[string]interface{}{
-		"username":            plat.Username,
-		"status":              "success",
+		"status":              model.SpiderSyncStatusSuccess,
 		"last_finished_at":    &now,
 		"last_success_at":     &now,
 		"last_fetched_count":  int64(count),
-		"last_skipped_count":  int64(skipped),
 		"last_error":          "",
 		"consecutive_failure": int64(0),
 	})
@@ -925,8 +964,7 @@ func (uc *SpiderUseCase) markPlatformSuccess(userId int64, plat model.Platform, 
 func (uc *SpiderUseCase) markPlatformFailed(userId int64, plat model.Platform, err error) {
 	now := time.Now()
 	uc.upsertPlatformStatus(userId, plat, map[string]interface{}{
-		"username":            plat.Username,
-		"status":              "failed",
+		"status":              model.SpiderSyncStatusFailed,
 		"last_finished_at":    &now,
 		"last_error":          err.Error(),
 		"consecutive_failure": gorm.Expr("spider_sync_statuses.consecutive_failure + 1"),

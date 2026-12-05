@@ -598,22 +598,22 @@ func (p NewLeetCode) FetchSubmitLog(userId int64, username string, _ bool) ([]mo
 	return mapLeetCodeRecentAC(userId, recent), nil
 }
 
-// mapLeetCodeRecentAC 把 recentACSubmissions（15 条纯 AC）映射为 submit_logs 明细（contest 留空）。
+// mapLeetCodeRecentAC 把 recentACSubmissions（15 条纯 AC）映射为 submit_logs 明细（contest_id 留空）。
 func mapLeetCodeRecentAC(userId int64, recent []lcRecentAC) []model.SubmitLog {
 	deduped := dedupeLeetCodeRecentAC(recent)
 	res := make([]model.SubmitLog, 0, len(deduped))
 	for _, r := range deduped {
 		res = append(res, model.SubmitLog{
-			UserID:     userId,
-			Platform:   spider.LeetCode,
-			SubmitID:   fmt.Sprintf("lc-prob-%d", r.SubmissionID),
-			Contest:    "", // 留空，避免非比赛提交进入 idx_submit_logs_contest_matrix 部分索引
-			Problem:    formatLeetCodeProblem(r.TitleSlug, r.FrontendID, r.Title),
-			ProblemKey: r.TitleSlug, // 使用稳定 titleSlug 作去重键
-			Lang:       mapLeetCodeLang(r.Lang),
-			RawStatus:  "AC",
-			Verdict:    "AC",
-			Time:       r.SubmitTime,
+			UserID:      userId,
+			Platform:    spider.LeetCode,
+			SubmitID:    fmt.Sprintf("lc-prob-%d", r.SubmissionID),
+			ContestID:   "", // 留空，避免非比赛提交进入 idx_submit_logs_contest_matrix 部分索引
+			ProblemName: formatLeetCodeProblem(r.TitleSlug, r.FrontendID, r.Title),
+			ProblemKey:  r.TitleSlug, // 使用稳定 titleSlug 作去重键
+			Language:    mapLeetCodeLang(r.Lang),
+			RawStatus:   "AC",
+			Verdict:     "AC",
+			Time:        r.SubmitTime,
 		})
 	}
 	return res
@@ -643,16 +643,16 @@ func mapLeetCodeRecentSubmissions(userId int64, items []lcRecentSubmission) []mo
 		}
 		meta := mapLeetCodeStatus(item.Status)
 		out = append(out, model.SubmitLog{
-			UserID:     userId,
-			Platform:   spider.LeetCode,
-			SubmitID:   "lc-prob-" + submitID,
-			Contest:    "", // 留空，避免非比赛提交进入 idx_submit_logs_contest_matrix 部分索引
-			Problem:    formatLeetCodeProblem(titleSlug, item.Question.QuestionFrontendID, title),
-			ProblemKey: titleSlug,
-			Lang:       mapLeetCodeLang(item.Lang),
-			Verdict:    meta.Verdict,
-			RawStatus:  meta.RawStatus,
-			Time:       time.Unix(item.SubmitTime, 0),
+			UserID:      userId,
+			Platform:    spider.LeetCode,
+			SubmitID:    "lc-prob-" + submitID,
+			ContestID:   "", // 留空，避免非比赛提交进入 idx_submit_logs_contest_matrix 部分索引
+			ProblemName: formatLeetCodeProblem(titleSlug, item.Question.QuestionFrontendID, title),
+			ProblemKey:  titleSlug,
+			Language:    mapLeetCodeLang(item.Lang),
+			Verdict:     meta.Verdict,
+			RawStatus:   meta.RawStatus,
+			Time:        time.Unix(item.SubmitTime, 0),
 		})
 	}
 	return out

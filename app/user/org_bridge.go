@@ -122,10 +122,8 @@ func (b *userBridge) GetClassBrief(ctx context.Context, classID int64) (*contrac
 	return &contracts.ClassBrief{
 		ClassID: int64(class.ID),
 		Type:    class.Type,
-		// Term 为 Deprecated 兼容字段：v1 无学期，恒空；TODO(C2) 删除。
-		Term:   "",
-		Name:   class.Name,
-		Status: class.Status,
+		Name:    class.Name,
+		Status:  class.Status,
 	}, nil
 }
 
@@ -181,10 +179,8 @@ func (b *userBridge) ListRankingSnapshot(ctx context.Context) (*contracts.OrgRan
 		snapshot.Classes = append(snapshot.Classes, contracts.ClassBrief{
 			ClassID: int64(class.ID),
 			Type:    class.Type,
-			// Term 为 Deprecated 兼容字段：v1 无学期，恒空；TODO(C2) 删除。
-			Term:   "",
-			Name:   class.Name,
-			Status: class.Status,
+			Name:    class.Name,
+			Status:  class.Status,
 		})
 	}
 

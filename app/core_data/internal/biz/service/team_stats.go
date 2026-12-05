@@ -11,7 +11,7 @@ package service
 //   - TotalAC：非力扣 = user_solved_problems 行数；力扣 = GREATEST(汇总表 total_ac, 明细行数)；
 //   - WeekAC：本周（Asia/Shanghai 周一 00:00 起）submit_logs 中 verdict=AC 的
 //     (platform, problem_key) 去重数；
-//   - WeekSubmit：本周提交数 = submit_logs 非力扣行数 + 力扣日汇总 submit_cnt，用于判定「本周活跃」。
+//   - WeekSubmit：本周提交数 = submit_logs 非力扣行数 + 力扣日汇总 submits，用于判定「本周活跃」。
 
 import (
 	"context"
@@ -129,7 +129,7 @@ SELECT u.id AS user_id,
 	 WHERE user_id IN ? AND time >= ? AND time < ?
 	 GROUP BY user_id
 ), lc_week AS (
-	SELECT user_id, COALESCE(SUM(submit_cnt), 0) AS lc_week_submit
+	SELECT user_id, COALESCE(SUM(submits), 0) AS lc_week_submit
 	  FROM user_platform_daily_stats
 	 WHERE platform = 'LeetCode' AND user_id IN ?
 	   AND stat_date >= ?::date AND stat_date < ?::date

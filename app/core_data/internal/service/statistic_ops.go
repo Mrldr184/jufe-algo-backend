@@ -218,15 +218,20 @@ const achievementGlobalSnapshotTTL = 30 * time.Minute
 // leetcodePlatformName 是力扣在全站统一使用的标准平台名（仅支持中国站 leetcode.cn）。
 const leetcodePlatformName = "LeetCode"
 
-// PlatformDetail mode="ac" 的读取口径：直接查 user_solved_problems 物化表（2B 写入闭环，3A 读闭环）。
-//   - 命中 idx_solved_user_plat_first_ac (user_id, platform, first_ac_at DESC)；
-//   - 不再回扫 submit_logs 做 GROUP BY + LEFT JOIN，明细页从 O(提交数) 降为 O(过题数)。
+// PlatformDetail mode="ac" 的读取口径：以 user_solved_problems 物化表（v1 只存首次 AC 时间）为骨架，
+// 逐题 AC 次数/总提交次数从 submit_logs 精确回查（对外 JSON 字段 acceptedSubmits/totalSubmits 语义不变）：
+//   - 骨架命中 idx_solved_user_plat_first_ac (user_id, platform, first_ac_time DESC)；
+//   - 单页最多 100 题，逐题按 (user_id, platform, problem_key) 索引点查，不会全表聚合。
 const platformSolvedCountSQL = `SELECT COUNT(*) FROM user_solved_problems WHERE user_id = ? AND platform = ?`
-const platformSolvedListSQL = `SELECT problem_key, problem_name AS problem, first_ac_at,
-	ac_submits AS accepted_submits, total_submits
-FROM user_solved_problems
-WHERE user_id = ? AND platform = ?
-ORDER BY first_ac_at DESC, problem_key ASC
+const platformSolvedListSQL = `SELECT s.problem_key, s.problem_name AS problem, s.first_ac_time,
+	COUNT(sl.submit_id) FILTER (WHERE sl.verdict = 'AC') AS accepted_submits,
+	COUNT(sl.submit_id) AS total_submits
+FROM user_solved_problems s
+LEFT JOIN submit_logs sl
+  ON sl.user_id = s.user_id AND sl.platform = s.platform AND sl.problem_key = s.problem_key
+WHERE s.user_id = ? AND s.platform = ?
+GROUP BY s.problem_key, s.problem_name, s.first_ac_time
+ORDER BY s.first_ac_time DESC, s.problem_key ASC
 OFFSET ? LIMIT ?`
 
 // achievementUniqueAcMinuteSQL 统计「独享 AC 分钟」用户：某分钟全站只有 1 个用户提交且为 AC。
@@ -373,7 +378,7 @@ func leetcodePolicyNotes(recentLogsSource string) []string {
 }
 
 func auditReason(row model.SubmitLog) string {
-	problem := strings.TrimSpace(row.Problem)
+	problem := strings.TrimSpace(row.ProblemName)
 	submitID := strings.TrimSpace(row.SubmitID)
 	if submitID == "" {
 		return "提交 ID 缺失，审计中视为异常记录。"
@@ -394,7 +399,7 @@ func auditNotes(platform, recentLogsSource string, audit SpiderAuditItem) []stri
 		fmt.Sprintf("AC 提交 %d 条，最终去重 AC %d 题。", audit.AcceptedSubmitCount, audit.DistinctAcCount),
 	}
 	if audit.LastStartedAt > 0 {
-		notes = append(notes, fmt.Sprintf("最近一次抓取原始返回约 %d 条，有效写入 %d 条，跳过 %d 条。", audit.LastRawFetchedCount, audit.LastFetchedCount, audit.LastSkippedCount))
+		notes = append(notes, fmt.Sprintf("最近一次抓取有效写入 %d 条（v1 起 skipped/raw 无独立数据源，按写入条数近似展示）。", audit.LastFetchedCount))
 	}
 	if audit.FilteredDuplicateCount > 0 {
 		notes = append(notes, fmt.Sprintf("库内有 %d 条重复提交记录会在题目维度统计时被去重。", audit.FilteredDuplicateCount))
@@ -517,32 +522,20 @@ func (s *StatisticService) PlatformDetail(ctx context.Context, userId int64, pla
 		}
 		resp.Records = make([]StatisticDetailRecord, 0, len(rows))
 		for _, row := range rows {
-			resp.Records = append(resp.Records, StatisticDetailRecord{
-				ID:           row.ID,
-				SubmitID:     row.SubmitID,
-				Platform:     row.Platform,
-				Problem:      row.Problem,
-				ProblemKey:   row.Platform + "|" + row.ProblemKey,
-				Contest:      row.Contest,
-				Lang:         row.Lang,
-				Status:       row.Verdict,
-				Time:         row.Time.Unix(),
-				IncludedInAc: isAcceptedVerdict(row.Verdict),
-				AuditReason:  auditReason(row),
-			})
+			resp.Records = append(resp.Records, statisticDetailRecord(row))
 		}
 		return resp, nil
 	}
 
-	// 只读 user_solved_problems 物化表：总数与分页都命中
-	// idx_solved_user_plat_first_ac (user_id, platform, first_ac_at DESC)，不再聚合 submit_logs。
+	// 以 user_solved_problems（v1 精简表）为骨架，逐题计数从 submit_logs 精确回查：
+	// 对外 JSON 字段 acceptedSubmits/totalSubmits 语义保持不变。
 	if err := s.data.DB.Raw(platformSolvedCountSQL, userId, platform).Scan(&resp.Total).Error; err != nil {
 		return nil, internalError("查询失败", "StatisticService.PlatformDetail.ac_count", err)
 	}
 	type problemRow struct {
 		ProblemKey      string
-		Problem         string
-		FirstAcAt       time.Time
+		ProblemName     string
+		FirstAcTime     time.Time
 		AcceptedSubmits int64
 		TotalSubmits    int64
 	}
@@ -554,13 +547,31 @@ func (s *StatisticService) PlatformDetail(ctx context.Context, userId int64, pla
 	for _, row := range rows {
 		resp.Problems = append(resp.Problems, StatisticProblemRecord{
 			ProblemKey:      platform + "|" + row.ProblemKey,
-			Problem:         row.Problem,
-			FirstAcAt:       row.FirstAcAt.Unix(),
+			Problem:         row.ProblemName,
+			FirstAcAt:       row.FirstAcTime.Unix(),
 			AcceptedSubmits: row.AcceptedSubmits,
 			TotalSubmits:    row.TotalSubmits,
 		})
 	}
 	return resp, nil
+}
+
+// statisticDetailRecord 把 v1 表行映射为平台明细记录。
+// 对外 JSON 字段名保持 problem/contest/lang（含义不变），只把 DB 列名变化挡在映射层。
+func statisticDetailRecord(row model.SubmitLog) StatisticDetailRecord {
+	return StatisticDetailRecord{
+		ID:           row.ID,
+		SubmitID:     row.SubmitID,
+		Platform:     row.Platform,
+		Problem:      row.ProblemName,
+		ProblemKey:   row.Platform + "|" + row.ProblemKey,
+		Contest:      row.ContestID,
+		Lang:         row.Language,
+		Status:       row.Verdict,
+		Time:         row.Time.Unix(),
+		IncludedInAc: isAcceptedVerdict(row.Verdict),
+		AuditReason:  auditReason(row),
+	}
 }
 
 // loadUserPlatformStats 读取用户某平台的生涯汇总行：尚未同步返回 (nil, false, nil)，
@@ -656,20 +667,22 @@ func (s *StatisticService) SpiderAudit(ctx context.Context, userId int64) (*Spid
 			}
 		}
 		audit := SpiderAuditItem{
-			Platform:            platform.Platform,
-			Username:            platform.Username,
-			Status:              "never",
-			LastStartedAt:       toUnix(item.LastStartedAt),
-			LastFinishedAt:      toUnix(item.LastFinishedAt),
-			LastSuccessAt:       toUnix(item.LastSuccessAt),
-			LastRawFetchedCount: item.LastFetchedCount + item.LastSkippedCount,
+			Platform:       platform.Platform,
+			Username:       platform.Username,
+			Status:         "never",
+			LastStartedAt:  toUnix(item.LastStartedAt),
+			LastFinishedAt: toUnix(item.LastFinishedAt),
+			LastSuccessAt:  toUnix(item.LastSuccessAt),
+			// v1 同步状态表已无 skipped 计数列：skipped 无独立数据源，
+			// 对外字段保留但恒 0，lastRawFetchedCount 以 lastFetchedCount 近似（前端 System.vue 有展示）。
+			LastRawFetchedCount: item.LastFetchedCount,
 			LastFetchedCount:    item.LastFetchedCount,
-			LastSkippedCount:    item.LastSkippedCount,
+			LastSkippedCount:    0,
 			LastError:           item.LastError,
 			CountPolicy:         statisticCountPolicy(platform.Platform, recentLogsSource),
 		}
 		if item.Status != "" {
-			audit.Status = item.Status
+			audit.Status = externalSyncStatusText(item.Status)
 		}
 		if item.LastSuccessAt == nil || now.Sub(*item.LastSuccessAt) > statisticStaleAfter {
 			audit.IsStale = true
@@ -764,6 +777,9 @@ func statisticGlobalCachePrefixes() []string {
 		// B5：排行榜缓存 key 收敛为 statistic:ranking:v2:<mode>:<scope>（不含分页），
 		// 班级详情/班级团队各自 60s 缓存，管理端清缓存时一并失效。
 		"statistic:ranking:v2:*",
+		// C2：排行榜 key 升级为 statistic:ranking:v3:<mode>:<sort>:<scope>（含 sort；class 行去 term），
+		// 管理端清缓存必须同步覆盖 v3 前缀，否则会漏清 life/week 两份缓存。
+		"statistic:ranking:v3:*",
 		"statistic:class-detail:v1:*",
 		"statistic:class-teams:v1:*",
 	}

@@ -37,15 +37,12 @@ type OrgUser struct {
 	TeamRole        string // leader/member；未加入为空
 }
 
-// ClassBrief 是班级只读摘要（任务 target 校验/展示班级名用）。
+// ClassBrief 是班级只读摘要（任务 target 校验/展示班级名用；v1 无学期维度）。
 type ClassBrief struct {
 	ClassID int64
 	Type    string // admin=行政班 / elective=选班班
-	// Term Deprecated：v1 删除学期维度，该字段恒为空串，仅为 core_data 现有消费代码保留编译兼容；
-	// TODO(C2)：ranking/班级统计去 term 后删除本字段与所有赋值。
-	Term   string
-	Name   string
-	Status string // active/archived
+	Name    string
+	Status  string // active/archived
 }
 
 // TeamBrief 是团队只读摘要（任务 target 校验/展示队名用）。

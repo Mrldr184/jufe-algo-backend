@@ -335,13 +335,13 @@ func (q *NewQOJ) FetchSubmitLog(userId int64, username string, needAll bool) ([]
 			}
 			seen[submitID] = struct{}{}
 			res = append(res, model.SubmitLog{
-				UserID:    userId,
-				Platform:  spider.QOJ,
-				SubmitID:  submitID,
-				Problem:   stripTags(cells[1][1]),
-				Lang:      stripTags(cells[6][1]),
-				RawStatus: normalizeQOJStatus(stripTags(cells[3][1])),
-				Time:      t,
+				UserID:      userId,
+				Platform:    spider.QOJ,
+				SubmitID:    submitID,
+				ProblemName: stripTags(cells[1][1]),
+				Language:    stripTags(cells[6][1]),
+				RawStatus:   normalizeQOJStatus(stripTags(cells[3][1])),
+				Time:        t,
 			})
 			pageAdded++
 		}

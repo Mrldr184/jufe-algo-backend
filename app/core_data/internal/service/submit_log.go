@@ -49,23 +49,29 @@ func (s SubmitLogService) GetSubmitLog(ctx context.Context, req *submit_log.GetS
 		log.Errorf("GetSubmitLog: query user=%d failed: %v", req.UserId, err)
 		return nil, errors.InternalServer("内部错误", "服务器内部错误，请稍后重试")
 	}
-	r := make([]*submit_log.SubmitLog, 0)
+	r := make([]*submit_log.SubmitLog, 0, len(d))
 	for _, v := range d {
-		r = append(r, &submit_log.SubmitLog{
-			Id:       uint32(v.ID),
-			UserId:   v.UserID,
-			Platform: v.Platform,
-			SubmitId: v.SubmitID,
-			Contest:  v.Contest,
-			Problem:  v.Problem,
-			Lang:     v.Lang,
-			Status:   v.Verdict,
-			Time:     v.Time.Unix(),
-		})
+		r = append(r, submitLogToPB(v))
 	}
 	return &submit_log.GetSubmitLogRes{
 		Data: r,
 	}, nil
+}
+
+// submitLogToPB 把 v1 表行映射为对外 proto 结构。
+// v1 只改 DB 列名（contest_id/problem_name/language），对外 JSON 字段仍是 contest/problem/lang，语义不变。
+func submitLogToPB(v model.SubmitLog) *submit_log.SubmitLog {
+	return &submit_log.SubmitLog{
+		Id:       uint32(v.ID),
+		UserId:   v.UserID,
+		Platform: v.Platform,
+		SubmitId: v.SubmitID,
+		Contest:  v.ContestID,
+		Problem:  v.ProblemName,
+		Lang:     v.Language,
+		Status:   v.Verdict,
+		Time:     v.Time.Unix(),
+	}
 }
 
 func (s SubmitLogService) LastSubmitTime(ctx context.Context, req *submit_log.LastSubmitTimeReq) (*submit_log.LastSubmitTimeRes, error) {

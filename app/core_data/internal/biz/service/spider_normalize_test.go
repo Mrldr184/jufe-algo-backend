@@ -72,11 +72,11 @@ func TestBuildProblemKey(t *testing.T) {
 
 func TestNormalizeFetchedSubmitLogs(t *testing.T) {
 	logs := []model.SubmitLog{
-		{UserID: 9, Platform: "Wrong", SubmitID: " 1 ", Problem: " A ", RawStatus: " AC ", Time: time.Unix(100, 0)},
-		{UserID: 9, Platform: "Wrong", SubmitID: "1", Problem: "A2", RawStatus: "OK", Time: time.Unix(101, 0)},
+		{UserID: 9, Platform: "Wrong", SubmitID: " 1 ", ProblemName: " A ", RawStatus: " AC ", Time: time.Unix(100, 0)},
+		{UserID: 9, Platform: "Wrong", SubmitID: "1", ProblemName: "A2", RawStatus: "OK", Time: time.Unix(101, 0)},
 		{SubmitID: "", Time: time.Unix(102, 0)},
 		{SubmitID: "2"},
-		{SubmitID: "3", Problem: " ", Time: time.Unix(103, 0)},
+		{SubmitID: "3", ProblemName: " ", Time: time.Unix(103, 0)},
 	}
 
 	normalized, skipped, err := normalizeFetchedSubmitLogs(7, "CodeForces", logs)
@@ -93,8 +93,8 @@ func TestNormalizeFetchedSubmitLogs(t *testing.T) {
 	if item.UserID != 7 || item.Platform != "CodeForces" || item.SubmitID != "1" {
 		t.Fatalf("normalized identity = (%d,%s,%s)", item.UserID, item.Platform, item.SubmitID)
 	}
-	if item.Problem != "A2" || item.RawStatus != "OK" || item.Verdict != "AC" || item.ProblemKey != "A2" {
-		t.Fatalf("duplicate should keep latest row, got problem=%q raw=%q verdict=%q key=%q", item.Problem, item.RawStatus, item.Verdict, item.ProblemKey)
+	if item.ProblemName != "A2" || item.RawStatus != "OK" || item.Verdict != "AC" || item.ProblemKey != "A2" {
+		t.Fatalf("duplicate should keep latest row, got problem=%q raw=%q verdict=%q key=%q", item.ProblemName, item.RawStatus, item.Verdict, item.ProblemKey)
 	}
 	fallback := normalized[1]
 	if fallback.ProblemKey != "3" {
@@ -130,11 +130,11 @@ func TestRejectIncompleteFullFetch(t *testing.T) {
 func TestNormalizeFetchedSubmitLogsPreservesExplicitProblemKey(t *testing.T) {
 	logs := []model.SubmitLog{
 		{
-			SubmitID:   "lc-prob-777",
-			Problem:    "two-sum 1. 两数之和",
-			ProblemKey: "two-sum",
-			RawStatus:  "AC",
-			Time:       time.Unix(1764000000, 0),
+			SubmitID:    "lc-prob-777",
+			ProblemName: "two-sum 1. 两数之和",
+			ProblemKey:  "two-sum",
+			RawStatus:   "AC",
+			Time:        time.Unix(1764000000, 0),
 		},
 	}
 	normalized, skipped, err := normalizeFetchedSubmitLogs(5, "LeetCode", logs)
