@@ -11,7 +11,7 @@
 ## 这个后端能做什么
 
 - **一个程序跑全站**：打包出来只有 1 个二进制 `jufe-algo`，内部按目录拆成 `user`（账号/团队/私信）、`core_data`（爬虫/统计/比赛/公告）和可选的 `agent`（AI 总结），跨模块通过接口直调，省内存也好维护。
-- **一个数据库 + 自动升级表结构**：所有数据都存在 PostgreSQL 单库 `algo` 里，由 `pressly/goose/v3` 在启动时按版本号自动建表升级（带数据库锁，不怕多实例撞车）。
+- **一个数据库 + 发布时一次性迁移**：所有数据都存在 PostgreSQL 单库 `algo` 里，由 `pressly/goose/v3` 管理版本化 SQL。迁移只在发布窗口执行一次（`./jufe-algo -migrate`，deploy 脚本自动调用），服务启动只校验 schema 版本，缺失/落后直接拒绝启动，不会在启动时改表。
 - **更稳的登录方式**：用 HttpOnly Cookie（`jufe_sid`）+ Redis 会话（`alexedwards/scs`），最长 30 天、连续 7 天不活跃自动失效；前端摸不到凭证，改密码或降级后旧登录态立刻失效。
 - **6 大 OJ 统一接入**：CodeForces / AtCoder / NowCoder / 力扣中国站由服务端队列（Redis + `hibiken/asynq`）定时抓取，网络抖动自动退避重试、彻底失败进归档记录；洛谷/QOJ 阶段 1 完成账号底座（用户名解析 UID、34 种语言映射、无服务端凭据时跳过定时重爬），浏览器插件在阶段 2 接入。所有平台统一 30 秒超时，判题状态归一化为 `AC`/`WA` 等标准词。
 - **算题数又快又准**：提交记录和去重过题表 `user_solved_problems` 在同一事务里更新，同一道题 AC 十次只算 1 题；力扣中国站采用零假行双汇总表（`user_platform_stats` / `user_platform_daily_stats`）避免流水膨胀；周期统计走覆盖索引，排行榜支持一次请求算完。
@@ -34,7 +34,7 @@ flowchart LR
 
 | 目录 | 负责什么 |
 | --- | --- |
-| `cmd/server/` | 唯一启动入口：连数据库和 Redis、跑表迁移、组装各模块、起 HTTP 服务和后台任务 |
+| `cmd/server/` | 唯一启动入口：连数据库和 Redis、校验 schema 版本（`-migrate` 模式只执行一次性发布迁移）、组装各模块、起 HTTP 服务和后台任务 |
 | `app/user/` | 注册登录、个人资料、角色权限、团队、站内私信 |
 | `app/core_data/` | OJ 账号绑定与爬虫、提交/比赛记录、统计和缓存、公告、周报/成就快照 |
 | `app/agent/` | 可选的 AI 训练总结模块（`ENABLE_AGENT=1` 才启用，默认关闭） |
@@ -92,8 +92,10 @@ smtp:
   from: ""
 YAML
 
-# 3) 启动后端（首次启动会自动建表；本地走 HTTP 调试要关掉 Secure Cookie）
+# 3) 先执行一次性 v1 迁移（发布时迁移；启动只校验 schema，不会自动建表）
 cd ..
+SESSION_COOKIE_SECURE=false go run ./cmd/server -migrate -conf .local/conf/server
+# 4) 启动后端（本地走 HTTP 调试要关掉 Secure Cookie）
 SESSION_COOKIE_SECURE=false go run ./cmd/server -conf .local/conf/server
 ```
 

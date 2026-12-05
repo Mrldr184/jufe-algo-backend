@@ -53,7 +53,9 @@ bash deploy/scripts/preflight.sh
 bash deploy/scripts/deploy-backend.sh
 ```
 
-脚本会自动帮你做完：启动 PostgreSQL 和 Redis 容器 → 建单库 `algo` → 渲染 `conf/server/config.yaml` → 编译 `bin/jufe-algo` → 安装 systemd 服务和备份/巡检定时器 → 启动并等程序就绪。
+脚本会自动帮你做完：启动 PostgreSQL 和 Redis 容器 → 建单库 `algo` → 渲染 `conf/server/config.yaml` → 编译 `bin/jufe-algo` → 在启动服务前执行一次性 v1 迁移（`-migrate`，空库建 36 表）→ 安装 systemd 服务和备份/巡检定时器 → 启动并等程序就绪。
+
+迁移只在发布时执行一次，服务启动只校验 schema 版本（缺失/落后会拒绝启动）。如果服务器上已有旧库（v1 之前的 1..11 结构），不要直接跑首次部署：请走 `deploy-release.sh`，它会先备份，再执行「停服 → 旧库改名 `algo_pre_v1` → 建空库 → `-migrate` → 起服务」，回滚步骤见 [DEPLOYMENT.md](../DEPLOYMENT.md)。
 
 部署完看一眼状态：
 

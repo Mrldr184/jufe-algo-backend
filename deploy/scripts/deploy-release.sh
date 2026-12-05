@@ -20,6 +20,10 @@ BACKUP_EMERGENCY_KEEP_RECENT="${BACKUP_EMERGENCY_KEEP_RECENT:-5}"
 HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:$(server_http_port)/v1/user/profile/list}"
 STAMP="$(date +%Y%m%d%H%M%S)"
 BACKUP_DIR="${BACKUP_ROOT}/release-${STAMP}"
+# C0：本次发布若执行「旧库改名 + v1 空库迁移」，状态文件放在 release 备份目录里；
+# 发布失败自动回滚时据此把库名切回旧库；发布成功后归档为 .done（保留供手工回滚参考）。
+DB_REBUILD_STATE_FILE="${BACKUP_DIR}/db-rebuild-v1.state"
+export DB_REBUILD_STATE_FILE
 
 echo "Running preflight checks..."
 bash "${script_dir}/preflight.sh"
@@ -345,6 +349,18 @@ rollback_release() {
     echo "  restored systemd units"
   fi
 
+  # C0：本次发布若已完成「旧库改名 + v1 迁移」，回滚必须先切回旧库，
+  # 否则恢复出来的上一 release 会跑在 v1 新库上（结构不兼容）。--rollback 幂等，
+  # 已回滚过会直接退出 0。
+  if [[ -f "${DB_REBUILD_STATE_FILE}" ]]; then
+    echo "  rolling back database names for v1 publish migration..."
+    if bash "${script_dir}/rebuild-db-v1.sh" --rollback --yes --state-file "${DB_REBUILD_STATE_FILE}"; then
+      echo "  database rolled back to pre-v1; old release can start against its original DB"
+    else
+      echo "  WARN: database rollback failed; DB may still be v1. Follow DEPLOYMENT.md before starting jufe-algo." >&2
+    fi
+  fi
+
   run_sudo systemctl daemon-reload || true
   run_sudo systemctl restart jufe-algo.service || true
   if run_sudo nginx -t >/dev/null 2>&1; then
@@ -382,6 +398,13 @@ done
 # 备份完成后再武装 ERR trap：此前失败（preflight/备份自身）不会触发回滚。
 trap rollback_release ERR
 
+# C0（15 决策 11 / §8、18 D9）：发布时一次性迁移。rebuild-db-v1.sh 在起服务前完成
+# 「停服 → 旧库改名 algo_pre_v1 → 新建空库 → -migrate → 版本/签名复核」；
+# 目标库已是 v1 时 no-op（不停服、不改库）。迁移失败：脚本自动把旧库名改回并退出非 0，
+# ERR trap 走既有回滚路径（不启动新服务、不切流量）。
+echo "Preparing v1 database (publish-time migration; no-op once schema is v1)..."
+bash "${script_dir}/rebuild-db-v1.sh"
+
 echo "Deploying backend (jufe-algo monolithic service)..."
 bash "${script_dir}/deploy-backend.sh"
 
@@ -398,6 +421,12 @@ check_health
 
 # 发布成功：解除回滚陷阱（清理旧备份失败不应触发回滚）。
 trap - ERR
+
+# C0：迁移已随发布成功，归档一次性 DB 重建状态（保留记录；手工回滚时可用 .done 文件重新标记）。
+if [[ -f "${DB_REBUILD_STATE_FILE}" ]]; then
+  mv -f "${DB_REBUILD_STATE_FILE}" "${DB_REBUILD_STATE_FILE}.done"
+  echo "DB rebuild state archived: ${DB_REBUILD_STATE_FILE}.done"
+fi
 
 echo "Release deployment finished."
 echo "Backup: ${BACKUP_DIR}"

@@ -17,7 +17,7 @@ Go 1.26 · [Kratos](https://go-kratos.dev) v2 · PostgreSQL 16 单库 `algo`（G
 ## 三、代码目录怎么分的
 
 ```text
-cmd/server/                  # 唯一启动入口：连库/Redis、跑迁移、组装模块、挂中间件、起后台任务
+cmd/server/                  # 唯一启动入口：连库、校验 schema 版本（-migrate 只跑一次性发布迁移）、组装模块、起后台任务
 migrations/                  # goose/v3 版本化 SQL 迁移（通过 embed.go 打进二进制）
 api/                         # Protobuf 定义的 HTTP 接口（openapi.yaml 覆盖全部路由）
 app/
@@ -47,8 +47,9 @@ make test             # 跑单元测试（go test ./...）
 make vet              # 静态检查（go vet ./...）
 make ci               # 本地跑完 test + vet + build
 
-go run ./cmd/server -conf <配置目录>   # 本地跑起来（首次启动自动建表）
-go test ./app/core_data/...            # 只测爬虫和统计模块
+go run ./cmd/server -migrate -conf <配置目录>  # 发布窗口/本地首次：一次性执行数据库迁移后退出
+go run ./cmd/server -conf <配置目录>          # 本地跑起来（启动只校验 schema，不再自动建表）
+go test ./app/core_data/...                   # 只测爬虫和统计模块
 go build -o /tmp/jufe-algo ./cmd/server
 ```
 
@@ -268,7 +269,7 @@ go build -o /tmp/jufe-algo ./cmd/server
 | 东西 | 在哪 | 注意事项 |
 | --- | --- | --- |
 | 服务配置 | 服务器 `deploy/.env` → 脚本渲染到 `/opt/wust-algo/conf/server/config.yaml`（`0600` 权限） | **不进 git**；生产只改服务器上的 `.env` |
-| 单库名称 | `POSTGRES_DB`（默认 `algo`） | 启动时由 `goose/v3` 自动升级表结构 |
+| 单库名称 | `POSTGRES_DB`（默认 `algo`） | 发布时由 `./jufe-algo -migrate` 一次性迁移（`deploy/scripts/rebuild-db-v1.sh` 负责旧库改名重建）；启动只校验版本，不再自动升级 |
 | 登录 Cookie | `SESSION_COOKIE_SECURE` | 线上 HTTPS 必须 `true`（Cookie 名 `jufe_sid`，HttpOnly + SameSite=Lax） |
 | 教师邀请码 | `TEACHER_INVITE_CODE` + 库内 `system_configs.register.invite_code.teacher` | 只用于教师注册（role3）；学生改为学号+姓名认领，旧 `REGISTER_INVITE_CODE` 已作废 |
 | 初始管理员 | `BOOTSTRAP_ADMIN_USERNAME` / `BOOTSTRAP_ADMIN_PASSWORD` | 启动时幂等创建 role2；已有管理员则跳过；env 是网页明文密码，服务端 SHA-256 后 bcrypt；密码不写日志 |
@@ -277,6 +278,13 @@ go build -o /tmp/jufe-algo ./cmd/server
 | 洛谷 / QOJ 抓取账号 | **禁止配置**（D9） | 服务端抓取已下线：`conf/oj.env` 不得出现 `LUOGU_USERNAME/LUOGU_PASSWORD/QOJ_USERNAME/QOJ_PASSWORD`，`preflight.sh` 会拦截；这两个平台只走浏览器同步插件（断点列 `platforms.client_sync_head_submit_id`），其余四个（CodeForces/AtCoder/NowCoder/力扣）照常抓。洛谷用户名→UID 解析接口保留，开关 `LUOGU_RESOLVE_USER_ENABLED`（默认开） |
 | 力扣抓取 | 公开免登接口（`leetcode.cn/graphql` + 提交日历） | 不需要账号密码；**仅中国站**，不支持 `leetcode.com`；受公开接口限流约束 |
 | AI 总结 / 发邮件 | `ENABLE_AGENT` / `AI_*` / `SMTP_*` | 默认关着，设 `ENABLE_AGENT=1` 才启动 AI 模块 |
+
+### 发布时迁移与回滚（C0 / 15 决策 11）
+
+- **迁移只在发布窗口执行一次**：`./jufe-algo -migrate -conf conf/server`（`deploy-release.sh` / `deploy-backend.sh` 自动调用；失败退出码非 0，发布中止）。服务正常启动只调用 `migrate.CheckV1Schema` 校验「goose_db_version 恰 2 行（0 哨兵 + version=1）+ v1 结构签名」，缺失/落后/结构与 v1 不符直接 fail-fast；**没有启动期自动迁移开关或环境变量后门**，本地开发也先跑 `-migrate`。
+- **升级旧库（v1 前结构）**：`bash deploy/scripts/rebuild-db-v1.sh` 执行「停服 → `ALTER DATABASE algo RENAME TO algo_pre_v1` → `CREATE DATABASE algo` → `-migrate` → psql 复核」；已是 v1 时 no-op（不停服、不改库）。迁移失败自动把旧库名改回；非受管库/脏库/旧库名已存在时明确报错，绝不静默跳过。
+- **回滚 = 库名切回旧库 + 回退上一 release**：`bash deploy/scripts/rebuild-db-v1.sh --rollback --state-file <状态文件>`（幂等；deploy-release 自动回滚会先切库再重启上一 release）。空库基线不备份、不导数据、生产不执行 Down；v1 新库保留为 `algo_v1_<时间戳>` 供排查。
+- 相关：`rebuild-db-v1.sh --dry-run` 只看计划；`preflight.sh` 报告本次发布会走「no-op / 建空库迁移 / 旧库改名重建」哪条路径；状态文件 0600、不含密码。
 
 ## 七、协作和发版的 3 条死规矩
 

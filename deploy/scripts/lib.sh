@@ -81,3 +81,33 @@ server_http_port() {
   local addr="${SERVER_HTTP_ADDR:-127.0.0.1:8000}"
   printf '%s' "${addr##*:}"
 }
+
+# ---------------------------------------------------------------- C0 发布迁移共用助手
+# 数据库名会拼进 SQL（ALTER DATABASE / CREATE DATABASE），必须先按安全标识符校验，
+# 防止 deploy/.env 里的异常值造成 SQL 注入或误操作。
+require_safe_db_identifier() {
+  local name="$1"
+  local label="$2"
+  if [[ ! "${name}" =~ ^[a-z_][a-z0-9_]*$ ]]; then
+    echo "ERROR: ${label} 不是安全的数据库标识符（只允许小写字母/数字/下划线，且不以数字开头）: '${name}'" >&2
+    exit 1
+  fi
+}
+
+# psql_admin_query <sql>：连接 postgres 维护库执行只读/DDL，输出 -tA。
+# 密码只通过 PGPASSWORD 环境变量传给 libpq，不进入 argv（ps 看不到）。
+psql_admin_query() {
+  local sql="$1"
+  PGPASSWORD="${POSTGRES_PASSWORD}" psql -X -v ON_ERROR_STOP=1 \
+    -h "${POSTGRES_HOST}" -p "${POSTGRES_PORT}" -U "${POSTGRES_USER}" \
+    -d postgres -tA -c "${sql}"
+}
+
+# psql_db_query <db> <sql>：连接指定业务库执行只读查询，输出 -tA。
+psql_db_query() {
+  local db="$1"
+  local sql="$2"
+  PGPASSWORD="${POSTGRES_PASSWORD}" psql -X -v ON_ERROR_STOP=1 \
+    -h "${POSTGRES_HOST}" -p "${POSTGRES_PORT}" -U "${POSTGRES_USER}" \
+    -d "${db}" -tA -c "${sql}"
+}

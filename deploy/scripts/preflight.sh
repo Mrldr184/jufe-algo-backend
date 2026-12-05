@@ -280,6 +280,42 @@ if [[ -n "${APP_ROOT:-}" && -f "${oj_env_file}" ]]; then
   fi
 fi
 
+# ---------------------------------------------------------------- C0：v1 发布迁移预检
+# 复用 rebuild-db-v1.sh --dry-run 的探测逻辑（与 app/common/data/migrate/schema.go 同一
+# 版本/签名口径，避免两处漂移），只报告本次发布会走哪条路径；真正的阻断由 rebuild 脚本执行时兜底。
+check_v1_migration_state() {
+  local new_db="${POSTGRES_DB:-algo}"
+  local dry_run_output dry_run_rc
+  if [[ ! "${new_db}" =~ ^[a-z_][a-z0-9_]*$ ]]; then
+    fail "POSTGRES_DB 不是安全的数据库标识符: '${new_db}'"
+    return
+  fi
+  if ! command -v psql >/dev/null 2>&1; then
+    warn "psql not found; skip v1 migration state precheck"
+    return
+  fi
+  if ! psql_admin_query "SELECT 1" >/dev/null 2>&1; then
+    warn "cannot connect PostgreSQL (${POSTGRES_HOST}:${POSTGRES_PORT}); v1 migration precheck skipped; deploy-backend starts containers first"
+    return
+  fi
+  set +e
+  dry_run_output="$(bash "${script_dir}/rebuild-db-v1.sh" --dry-run 2>&1)"
+  dry_run_rc=$?
+  set -e
+  if (( dry_run_rc != 0 )); then
+    fail "v1 publish migration precheck failed（详见 deploy/scripts/rebuild-db-v1.sh --dry-run）：$(printf '%s' "${dry_run_output}" | tail -n 3 | tr '\n' ' ')"
+    return
+  fi
+  if [[ "${dry_run_output}" == *"无需重建"* ]]; then
+    ok "database ${new_db} is already v1 baseline; publish will skip DB rebuild"
+  else
+    warn "database ${new_db} is not v1 yet; publish will run one-time rebuild/migrate (stop → rename ${new_db}_pre_v1 → create empty ${new_db} → -migrate). See plan:"
+    printf '%s\n' "${dry_run_output}" | sed 's/^/  /'
+  fi
+}
+
+check_v1_migration_state
+
 check_port_hint "jufe-algo" "${SERVER_HTTP_ADDR:-}"
 check_loopback_addr "jufe-algo" "${SERVER_HTTP_ADDR:-}"
 

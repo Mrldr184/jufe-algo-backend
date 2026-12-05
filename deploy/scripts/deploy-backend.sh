@@ -80,6 +80,13 @@ go mod download
 # 只覆盖 bin/jufe-algo；旧二进制 bin/wust-user、bin/wust-core-data 保留（回滚依赖，勿删）。
 go build -o "${APP_ROOT}/bin/jufe-algo" ./cmd/server
 
+# C0（15 决策 11 / §8、18 D9）：发布时一次性迁移。位置固定在「build 新二进制 +
+# render-configs 之后、启动服务之前」；目标库已是 v1 时 no-op，不停服不改库。
+# deploy-release.sh 流程中此前已调用过一次（失败会中止发布），这里是幂等兜底，
+# 同时保证单独运行 deploy-backend.sh 的首次部署也能建出 v1 基线（启动只校验、不迁移）。
+echo "Ensuring v1 database schema (publish-time migration; no-op once schema is v1)..."
+bash "${script_dir}/rebuild-db-v1.sh"
+
 echo "Installing systemd units..."
 # 只安装新单服务单元；旧 wust-*.service.tpl 模板保留在 deploy/systemd/ 供回滚重装。
 sudo_write_template "${deploy_dir}/systemd/jufe-algo.service.tpl" /etc/systemd/system/jufe-algo.service
