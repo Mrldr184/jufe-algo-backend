@@ -36,7 +36,7 @@ func newStubDB(t *testing.T) *sql.DB {
 
 func validFS() fstest.MapFS {
 	return fstest.MapFS{
-		"0001_v2_schema.sql": &fstest.MapFile{Data: []byte("-- +goose Up\nSELECT 1;\n-- +goose Down\nSELECT 1;\n")},
+		"0001_v1_baseline.sql": &fstest.MapFile{Data: []byte("-- +goose Up\nSELECT 1;\n-- +goose Down\nSELECT 1;\n")},
 	}
 }
 
@@ -59,19 +59,6 @@ func TestAssertHasMigrationsAcceptsSQLFile(t *testing.T) {
 	}
 }
 
-// TestInspectQueryCoversProbes 保证 SQL 里的表名清单与 GooseVersionTable / probeBusinessTables 同步，
-// 防止日后改清单只改一处导致漂移断言静默失效。
-func TestInspectQueryCoversProbes(t *testing.T) {
-	if !strings.Contains(inspectPublicTablesSQL, "'"+GooseVersionTable+"'") {
-		t.Fatalf("inspect query does not cover version table %q", GooseVersionTable)
-	}
-	for _, table := range probeBusinessTables {
-		if !strings.Contains(inspectPublicTablesSQL, "'"+table+"'") {
-			t.Fatalf("inspect query does not cover business table %q", table)
-		}
-	}
-}
-
 func TestRunUpRejectsNilDB(t *testing.T) {
 	err := RunUp(context.Background(), nil, fstest.MapFS{})
 	if err == nil || !strings.Contains(err.Error(), "nil *sql.DB") {
@@ -89,7 +76,7 @@ func TestRunUpRejectsMissingMigrations(t *testing.T) {
 }
 
 // TestRunUpReachesSchemaAssertion 证明 nil ctx 不会 panic（内部回落 Background），
-// 且带合法迁移文件时确实进入到 public schema 漂移断言（此处以 stub 连接失败收尾）。
+// 且带合法迁移文件时确实进入到「可迁移库」断言（此处以 stub 连接失败收尾）。
 func TestRunUpReachesSchemaAssertion(t *testing.T) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -97,7 +84,7 @@ func TestRunUpReachesSchemaAssertion(t *testing.T) {
 		}
 	}()
 	err := RunUp(nil, newStubDB(t), validFS())
-	if err == nil || !strings.Contains(err.Error(), "inspect public schema") {
-		t.Fatalf("expected public schema inspection error, got %v", err)
+	if err == nil || !strings.Contains(err.Error(), "探测 goose_db_version") {
+		t.Fatalf("expected goose version table probe error, got %v", err)
 	}
 }

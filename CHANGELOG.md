@@ -1,5 +1,32 @@
 # Changelog
 
+## 未发布（C0：发布时迁移机制）
+
+按 15 决策 11 / §8 与 18 D9 改造迁移执行方式（后端，未 push）：
+
+- 新增 `./jufe-algo -migrate -conf <配置目录>`：只连接数据库执行一次性 v1 基线迁移后退出（退出码 0/非 0），
+  不初始化 Redis / HTTP / worker；`main.go` 用可单测的 `parseServerFlags` 解析参数，`app.go` 拆出
+  `initDatabase` / `runPublishMigration` 复用装配，不提供任何启动期自动迁移开关或环境变量后门。
+- 服务正常启动不再执行迁移：改为 `migrate.CheckV1Schema` 校验「goose_db_version 恰 2 行（0 哨兵 + version=1，
+  max(version_id)=1，无未应用行）+ v1 结构签名（contest_calendar / users.student_id / 无 student_id_10 /
+  classes 无 term / submit_logs.problem_name / user_solved_problems.first_ac_time / system_configs 无 id）」，
+  缺失/落后/签名不符 fail-fast 并打印 -migrate / rebuild-db-v1.sh 可操作提示（不含密码/token）。
+- `migrate` 包新增 `RunPublishMigration` 与可迁移库前置断言：只允许空库 / 受管空库 / 已恰为 v1 的库；
+  旧库 1..11 的 version=1 不会被 goose 静默跳过，版本或签名不符都明确失败（A4 复核建议 3）；
+  非受管非空库、版本表与结构不一致的脏库同样拒绝（18 D7 plain CREATE TABLE 语义）。
+- 新增 `deploy/scripts/rebuild-db-v1.sh`：停服 → 旧库改名 `algo_pre_v1` → 建空库 → `-migrate` →
+  psql 复核 → 写 0600 状态文件（库名/时间/release 标识，不含密码）；失败自动把旧库名改回并保留现场；
+  `--dry-run` 只打印计划与失败恢复方式；`--rollback` 幂等切回旧库（无状态文件/状态不明时明确报错且不动库）。
+  `deploy-release.sh` 在起服务前调用并接入既有自动回滚（失败先切库再重启上一 release）；
+  `deploy-backend.sh` 在 build + render-configs 之后、启动之前幂等兜底调用；
+  `preflight.sh` 增加库状态预检（no-op / 建空库迁移 / 旧库改名重建，并拦截脏库与旧库名冲突）。
+- 测试：`migrate` 版本/签名纯函数正反例、`-migrate` 参数解析与无效配置单测；`//go:build integration`
+  集成测试覆盖空库 -migrate 成功/重复幂等/启动校验通过、旧库（goose 0..11）、同号陷阱（goose 0,1 + 旧结构）、
+  非受管脏库被拒且不改库、版本落后/超前/签名不符启动被拒（沿用 `JUFE_TEST_POSTGRES_DSN` + 127.0.0.1:15433 护栏）。
+- 文档：README 本地启动改为先 `-migrate` 再启动；AGENTS 新增「发布时迁移与回滚」；DEPLOYMENT 增加
+  v1 首次上线与数据库回滚步骤；`deploy/.env.example`、`deploy/QUICKSTART.md` 同步「发布时一次性迁移、
+  启动只校验」。
+
 ## 未发布（品牌更名：JUFE Algo）
 
 仓库品牌统一更名为 JUFE Algo（不含部署动作；线上服务/目录/容器名切换由后续发布执行）：

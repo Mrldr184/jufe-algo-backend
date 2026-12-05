@@ -7,7 +7,7 @@
 - **Nginx**：对外开 HTTPS 443（80 端口只做跳 HTTPS 和证书续期校验），托管前端静态文件，并把 `/api/*` 转给后端。
 - **1 个 Go 后端程序 `jufe-algo`**：由 systemd 管理（`jufe-algo.service`），只听本机 `127.0.0.1:8000`，里面装了 `user`、`core_data` 和可选的 `agent` 模块。
 - **2 个 Docker 容器**：PostgreSQL 16（单库 `algo`）和 Redis 7（缓存、登录会话、抓取队列共用），都只听本机 `127.0.0.1`。
-- **表结构和配置**：程序启动时用 `pressly/goose/v3` 自动升级表结构；配置文件由 `deploy/.env` 渲染到 `conf/server/config.yaml`（权限 `0600`）。
+- **表结构和配置**：迁移由 `pressly/goose/v3` 管理，只在发布窗口执行一次（`./jufe-algo -migrate`，deploy 脚本自动调用）；服务启动只校验 schema 版本（缺失/落后拒绝启动），不再自动改表。配置文件由 `deploy/.env` 渲染到 `conf/server/config.yaml`（权限 `0600`）。
 - **登录态**：走 HttpOnly Cookie `jufe_sid`（Secure + SameSite=Lax），线上 `.env` 里必须开 `SESSION_COOKIE_SECURE=true`。
 
 ## 服务器目录长什么样
@@ -51,7 +51,35 @@ bash deploy/scripts/preflight.sh
 bash deploy/scripts/deploy-release.sh
 ```
 
-`deploy-release.sh` 会先把旧的二进制、配置、前端网页、Nginx 和 systemd 配置备份到 `/opt/wust-algo/backups/release-<时间戳>/`，再构建上线，最后发真实接口请求验收（未登录必须返回 401）。哪一步失败就会自动退回备份。
+`deploy-release.sh` 会先把旧的二进制、配置、前端网页、Nginx 和 systemd 配置备份到 `/opt/wust-algo/backups/release-<时间戳>/`，再构建上线，最后发真实接口请求验收（未登录必须返回 401）。哪一步失败就会自动退回备份。从 v1 起，发布流程还会在起服务前执行一次性数据库迁移（见下一节）；目标库已经是 v1 时不额外停服、不改库。
+
+## v1 基线首次上线（空库窗口，一次性）
+
+v1 是空库基线：旧库（v1 之前的 1..11 版结构）不能原地升级（goose 的 version=1 与 v1 新基线同号，会被误判为已迁移），必须先改名旧库再建空库。
+
+1. `bash deploy/scripts/preflight.sh`：看输出确认本次发布走「旧库改名重建」路径，且 `algo_pre_v1` 不存在；
+2. `bash deploy/scripts/deploy-release.sh`：脚本按以下顺序自动执行，任一步失败即中止发布并走既有回滚：
+   - 备份上一 release（二进制/配置/前端/Nginx/systemd）并武装自动回滚；
+   - 停服 `jufe-algo`；
+   - `ALTER DATABASE algo RENAME TO algo_pre_v1`（旧库整库保留，不备份、不导数据、不回灌）；
+   - `CREATE DATABASE algo`；
+   - 用新编译的 `jufe-algo -migrate` 一次性建 v1 基线（36 表）；
+   - psql 复核 goose 版本与 v1 结构签名，通过后才启动新服务、切流量。
+3. 只想看计划或手工执行：`bash deploy/scripts/rebuild-db-v1.sh --dry-run` / `bash deploy/scripts/rebuild-db-v1.sh`
+   （手工执行需输入确认词 `REBUILD-V1`）。
+4. 已经迁到 v1 后再发布：上述步骤为 no-op（不停服、不改库）；服务启动只校验 schema 版本。
+
+## 数据库回滚（v1 发布失败 / 上线后需回退）
+
+- **自动回滚**：`deploy-release.sh` 发布失败时，若本次发布做过「旧库改名 + v1 迁移」，会先调用
+  `rebuild-db-v1.sh --rollback` 把库名切回旧库，再恢复上一 release 的二进制/配置并重启。
+- **手工回滚**（先停服，再切库，最后回退上一 release）：
+  1. `sudo systemctl stop jufe-algo`；
+  2. `bash deploy/scripts/rebuild-db-v1.sh --rollback --state-file <状态文件>`（幂等；已回滚过会直接退出 0）；
+     状态文件默认在 `/opt/wust-algo/backups/release-<时间戳>/db-rebuild-v1.state`，发布成功后归档为
+     `.state.done`（手工回滚时把路径直接指向该 `.done` 文件即可）；
+  3. 从 `release-<时间戳>` 备份恢复上一版 `bin/`、`conf/` 后重启，或按既有流程重新部署上一 release。
+- 回滚只改库名：不做 dump 回灌、不执行 Down；v1 新库保留为 `algo_v1_<时间戳>`，确认无事后手工 `DROP DATABASE`。
 
 ## 数据库备份和恢复（单库 `algo`）
 

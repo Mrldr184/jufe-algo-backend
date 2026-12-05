@@ -2,13 +2,17 @@ package main
 
 import (
 	"context"
+	"io"
 	nethttp "net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
 
+	"jufe-algo/app/common/conf"
 	authutil "jufe-algo/app/common/utils/auth"
+
+	"github.com/go-kratos/kratos/v2/log"
 )
 
 // TestAuthWhiteListOperations 验证全站鉴权白名单恰好 9 项：
@@ -81,5 +85,77 @@ func TestCSRFBypassPatterns(t *testing.T) {
 	}
 	if code := serve("/v1/user/plugin/luogu/revoke"); code != nethttp.StatusForbidden {
 		t.Fatalf("未豁免的 revoke 端点应被 CSRF 拦截（403），实际 HTTP %d", code)
+	}
+}
+
+// TestParseServerFlags 覆盖 C0 的 -migrate 参数解析：默认正常启动、-migrate 开关、
+// -conf 路径（空格与等号两种写法）、未知 flag 与多余位置参数必须报错。
+func TestParseServerFlags(t *testing.T) {
+	cases := []struct {
+		name        string
+		args        []string
+		wantPath    string
+		wantMigrate bool
+		wantErr     bool
+	}{
+		{"默认正常启动", nil, "./configs", false, false},
+		{"-migrate 发布迁移", []string{"-migrate"}, "./configs", true, false},
+		{"-migrate + 空格 -conf", []string{"-migrate", "-conf", "/opt/wust-algo/conf/server"}, "/opt/wust-algo/conf/server", true, false},
+		{"-conf= 等号写法", []string{"-conf=/tmp/conf"}, "/tmp/conf", false, false},
+		{"未知参数", []string{"-unknown"}, "", false, true},
+		{"多余位置参数", []string{"-migrate", "extra"}, "", false, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var buf strings.Builder
+			opts, err := parseServerFlags(tc.args, &buf)
+			if tc.wantErr {
+				if err == nil {
+					t.Fatalf("args %v 应解析失败，实际得到 %+v（output=%s）", tc.args, opts, buf.String())
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("args %v 解析失败: %v（output=%s）", tc.args, err, buf.String())
+			}
+			if opts.configPath != tc.wantPath || opts.migrate != tc.wantMigrate {
+				t.Fatalf("args %v 解析结果 = {configPath:%q migrate:%t}，want {configPath:%q migrate:%t}",
+					tc.args, opts.configPath, opts.migrate, tc.wantPath, tc.wantMigrate)
+			}
+		})
+	}
+}
+
+// TestParseServerFlagsHelpContainsMigrate 锁定 -migrate 的 help 文案可被人发现（发布窗口排障用）。
+func TestParseServerFlagsHelpContainsMigrate(t *testing.T) {
+	var buf strings.Builder
+	if _, err := parseServerFlags([]string{"-h"}, &buf); err == nil {
+		t.Fatal("-h 应返回 flag.ErrHelp")
+	}
+	if !strings.Contains(buf.String(), "-migrate") {
+		t.Fatalf("-h 输出应包含 -migrate 说明，实际: %s", buf.String())
+	}
+}
+
+// TestRunPublishMigrationRejectsInvalidBootstrap 证明 -migrate 入口在配置不完整时
+// 不触碰数据库、直接返回可读错误（main 会以非 0 退出码结束）。
+func TestRunPublishMigrationRejectsInvalidBootstrap(t *testing.T) {
+	logger := log.NewStdLogger(io.Discard)
+	cases := []struct {
+		name string
+		bc   *conf.Bootstrap
+		want string
+	}{
+		{"nil 配置", nil, "配置为空"},
+		{"缺 data", &conf.Bootstrap{}, "配置缺失：data"},
+		{"缺 data.database", &conf.Bootstrap{Data: &conf.Data{}}, "配置缺失：data.database"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := runPublishMigration(tc.bc, logger)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("expected error containing %q, got %v", tc.want, err)
+			}
+		})
 	}
 }

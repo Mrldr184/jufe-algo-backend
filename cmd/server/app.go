@@ -3,20 +3,22 @@ package main
 // 显式构造函数装配（替代 4 套 wire_gen.go，docs/06 §3A.1 第 2 点）。
 //
 // 装配顺序（零循环依赖）：
-//  1. 唯一 *gorm.DB（单库 algo）与唯一 *redis.Client；
-//  2. migrate.RunUp(ctx, sqlDB, migrations.FS) 执行版本化迁移；
-//  3. core_data 模块（此阶段禁止触发任何依赖 user 的调用）；
-//  4. user 模块（注入 coreBridge）；
-//  5. coreModule.BindUserBridge(userModule.UserBridge())；
-//  6. ENABLE_AGENT=1 时才构造可选 agent 模块；
-//  7. 启动自检（任一核心依赖缺失即失败并打印名称）；
-//  8. 唯一 Kratos HTTP Server：recovery + Session 鉴权中间件（1B 路线 A：
+//  1. 唯一 *gorm.DB（单库 algo）；C0 起由 initDatabase 与 -migrate 模式共用；
+//  2. migrate.CheckV1Schema(ctx, sqlDB) 校验 schema 版本 + v1 结构签名（启动不跑迁移）；
+//  3. 唯一 *redis.Client 与会话/队列依赖；
+//  4. core_data 模块（此阶段禁止触发任何依赖 user 的调用）；
+//  5. user 模块（注入 coreBridge）；
+//  6. coreModule.BindUserBridge(userModule.UserBridge())；
+//  7. ENABLE_AGENT=1 时才构造可选 agent 模块；
+//  8. 启动自检（任一核心依赖缺失即失败并打印名称）；
+//  9. 唯一 Kratos HTTP Server：recovery + Session 鉴权中间件（1B 路线 A：
 //     HttpOnly Cookie + Redis 会话，全站白名单仅登录/注册/登出），
 //     依次注册 user / core_data /（可选）agent 路由；
-//  9. 启动后台 Worker，BeforeStop 统一优雅关闭。
+// 10. 启动后台 Worker，BeforeStop 统一优雅关闭。
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	nethttp "net/http"
 	"os"
@@ -43,30 +45,19 @@ import (
 	"github.com/go-kratos/kratos/v2/middleware/selector"
 	khttp "github.com/go-kratos/kratos/v2/transport/http"
 	"github.com/redis/go-redis/v9"
+	"gorm.io/gorm"
 )
 
 // newApp 装配模块化单体并返回 Kratos App 与资源清理函数。
 func newApp(bc *conf.Bootstrap, logger log.Logger) (*kratos.App, func(), error) {
-	if bc == nil {
-		return nil, func() {}, fmt.Errorf("配置为空：无法解析 Bootstrap")
+	if err := validateAppBootstrap(bc); err != nil {
+		return nil, func() {}, err
 	}
-	if bc.Server == nil {
-		return nil, func() {}, fmt.Errorf("配置缺失：server")
-	}
-	if bc.Data == nil {
-		return nil, func() {}, fmt.Errorf("配置缺失：data")
-	}
-	if bc.Data.Database == nil {
-		return nil, func() {}, fmt.Errorf("配置缺失：data.database")
-	}
-	if bc.Data.Redis == nil {
-		return nil, func() {}, fmt.Errorf("配置缺失：data.redis")
-	}
-	// 1. 唯一 gorm.DB / 底层 sql.DB。
-	db := gormdata.InitGorm(bc.Data)
-	sqlDB, err := db.DB()
+
+	// 1. 唯一 gorm.DB / 底层 sql.DB（与 -migrate 模式共用 initDatabase）。
+	db, sqlDB, dbCleanup, err := initDatabase(bc)
 	if err != nil {
-		return nil, func() {}, fmt.Errorf("获取底层 sql.DB 失败: %w", err)
+		return nil, func() {}, err
 	}
 
 	cleanups := make([]func(), 0, 6)
@@ -75,12 +66,14 @@ func newApp(bc *conf.Bootstrap, logger log.Logger) (*kratos.App, func(), error) 
 			cleanups[i]()
 		}
 	}
-	cleanups = append(cleanups, func() { _ = sqlDB.Close() })
+	cleanups = append(cleanups, dbCleanup)
 
-	// 2. 版本化迁移（唯一入口；业务代码内不再 AutoMigrate / 各自 RunUp）。
-	if err := migrate.RunUp(context.Background(), sqlDB, migrations.FS); err != nil {
+	// 2. 启动只校验 schema 版本 + v1 结构签名，不再执行迁移（C0；15 决策 11 / §8、18 D9）。
+	//    校验失败必须 fail-fast：缺失/落后/结构与 v1 不符时打印当前版本与差异，并提示
+	//    -migrate / deploy/scripts/rebuild-db-v1.sh（见 migrate.CheckV1Schema 报错文案）。
+	if err := migrate.CheckV1Schema(context.Background(), sqlDB); err != nil {
 		cleanup()
-		return nil, func() {}, fmt.Errorf("数据库迁移失败: %w", err)
+		return nil, func() {}, fmt.Errorf("数据库 schema 校验失败，服务拒绝启动（启动期不再自动迁移）: %w", err)
 	}
 
 	// 2.1 初始管理员引导（spec §6.3 / R24）：BOOTSTRAP_ADMIN_USERNAME/PASSWORD 幂等创建 role2；
@@ -200,6 +193,80 @@ func newApp(bc *conf.Bootstrap, logger log.Logger) (*kratos.App, func(), error) 
 		}),
 	)
 	return app, cleanup, nil
+}
+
+// validateAppBootstrap 校验正常启动所需的配置段。
+// -migrate 模式不需要 server/redis 配置（只连库），因此单独拆开，不拖累发布迁移。
+func validateAppBootstrap(bc *conf.Bootstrap) error {
+	if bc == nil {
+		return fmt.Errorf("配置为空：无法解析 Bootstrap")
+	}
+	if bc.Server == nil {
+		return fmt.Errorf("配置缺失：server")
+	}
+	if bc.Data == nil {
+		return fmt.Errorf("配置缺失：data")
+	}
+	if bc.Data.Database == nil {
+		return fmt.Errorf("配置缺失：data.database")
+	}
+	if bc.Data.Redis == nil {
+		return fmt.Errorf("配置缺失：data.redis")
+	}
+	return nil
+}
+
+// initDatabase 初始化唯一 *gorm.DB 与其底层 *sql.DB，不初始化 Redis / HTTP / worker。
+//
+// 正常启动（newApp）与发布迁移（runPublishMigration）共用；调用方负责执行返回的 cleanup。
+// gormdata.InitGorm 以 panic 表达连接/配置失败，这里 recover 成普通 error，
+// 让 -migrate 模式能用非 0 退出码干净失败、不打印堆栈。
+func initDatabase(bc *conf.Bootstrap) (db *gorm.DB, sqlDB *sql.DB, cleanup func(), err error) {
+	cleanup = func() {}
+	defer func() {
+		if r := recover(); r != nil {
+			db, sqlDB, cleanup, err = nil, nil, func() {}, fmt.Errorf("初始化数据库连接失败: %v", r)
+		}
+	}()
+	if bc == nil {
+		return nil, nil, cleanup, fmt.Errorf("配置为空：无法解析 Bootstrap")
+	}
+	if bc.Data == nil {
+		return nil, nil, cleanup, fmt.Errorf("配置缺失：data")
+	}
+	if bc.Data.Database == nil {
+		return nil, nil, cleanup, fmt.Errorf("配置缺失：data.database")
+	}
+
+	db = gormdata.InitGorm(bc.Data)
+	sqlDB, err = db.DB()
+	if err != nil {
+		return nil, nil, cleanup, fmt.Errorf("获取底层 sql.DB 失败: %w", err)
+	}
+	cleanup = func() { _ = sqlDB.Close() }
+	return db, sqlDB, cleanup, nil
+}
+
+// runPublishMigration 是 -migrate 模式的唯一入口（发布窗口）：
+//   - 只连接数据库，不初始化 Redis / HTTP / 后台 worker；
+//   - 前置断言只允许空库 / 受管空库 / 已恰为 v1 的库，旧库明确失败；
+//   - 执行 0001 v1 基线迁移后再次校验版本 + 签名，失败返回 error（main 以非 0 退出）。
+func runPublishMigration(bc *conf.Bootstrap, logger log.Logger) error {
+	// logger 已由 main 带上 service.id/name/version，这里不再重复追加（避免日志字段重复）。
+	helper := log.NewHelper(logger)
+	helper.Info("-migrate 模式：只连接数据库执行一次性发布迁移，不启动 Redis/HTTP/worker")
+
+	_, sqlDB, cleanup, err := initDatabase(bc)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+
+	if err := migrate.RunPublishMigration(context.Background(), sqlDB, migrations.FS); err != nil {
+		return err
+	}
+	helper.Info("发布迁移完成：goose 已应用迁移恰为 version=1，v1 结构签名校验通过，可以启动服务")
+	return nil
 }
 
 // newHTTPServer 构造单体唯一 Kratos HTTP Server。

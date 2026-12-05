@@ -351,4 +351,4 @@ if [[ "${#existing_preserve[@]}" -gt 0 ]]; then
 fi
 
 echo ""
-echo "完成。下一步：启动新版二进制（自动执行迁移 0007–0011）→ 用 BOOTSTRAP_ADMIN_* 建初始管理员 → 导入名单 → 设置当前学期。"
+echo "完成。下一步：按 DEPLOYMENT.md 发布流程启动新版二进制（v1 基线由 -migrate 一次性执行，启动只校验 schema）→ 用 BOOTSTRAP_ADMIN_* 建初始管理员 → 导入名单。"
