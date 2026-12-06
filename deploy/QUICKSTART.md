@@ -45,6 +45,7 @@ nano deploy/.env
 
 打开 `.env` 后至少把这 6 项改成自己的值：`POSTGRES_PASSWORD`、`REDIS_PASSWORD`、`JWT_SECRET`（至少 32 位随机字符）、`TEACHER_INVITE_CODE`（教师注册邀请码）、`BOOTSTRAP_ADMIN_USERNAME` / `BOOTSTRAP_ADMIN_PASSWORD`（首次启动创建的初始管理员，密码不写日志）。
 其余保持默认即可（`SERVER_HTTP_ADDR=127.0.0.1:8000`）。
+历史做题记录导出的异步 ZIP 目录 `EXPORT_DIR`（默认 `/opt/wust-algo/data/exports`）和开关 `EXPORT_ENABLED` 也已在模板里；`preflight.sh` 会检查这两项必须显式写在 `.env`，部署脚本会自动建目录并交给运行用户。
 
 然后先自检、再部署：
 

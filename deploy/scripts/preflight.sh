@@ -192,6 +192,15 @@ if [[ "${SESSION_COOKIE_SECURE:-true}" != "true" ]]; then
   fail "SESSION_COOKIE_SECURE must be true in production (only local HTTP debugging may set false)"
 fi
 
+# 历史做题记录导出（PR2）：deploy/.env 必须显式声明 EXPORT_DIR / EXPORT_ENABLED。
+# 旧 .env 缺这两项时进程会回退到 ./data/exports（WorkingDirectory 下），与 render-configs/systemd 的
+# ${APP_ROOT}/data/exports 不一致，容易出现「目录不可写 → 异步导出 503」却不报错，因此发布门禁直接 fail。
+for name in EXPORT_DIR EXPORT_ENABLED; do
+  if ! grep -Eq "^[[:space:]]*(export[[:space:]]+)?${name}=" "${deploy_dir}/.env"; then
+    fail "deploy/.env 缺少 ${name}（异步导出目录/开关）；请参考 deploy/.env.example 补齐：EXPORT_DIR=${APP_ROOT}/data/exports、EXPORT_ENABLED=true"
+  fi
+done
+
 # 旧变量只做提示：1A 脚本不再读取它们，但保留在 .env 里供 3A.5 回滚 pre-1a 使用。
 if [[ -n "${POSTGRES_USER_DB:-}" || -n "${POSTGRES_CORE_DB:-}" ]]; then
   warn "legacy POSTGRES_USER_DB/POSTGRES_CORE_DB present; kept for rollback only, 1A uses POSTGRES_DB=${POSTGRES_DB}"

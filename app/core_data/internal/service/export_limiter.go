@@ -6,6 +6,7 @@ package service
 // 仅测试注入小值验证 429 与并发信号量。
 
 import (
+	"math"
 	"sync"
 	"time"
 )
@@ -112,10 +113,11 @@ func newExportWindowLimiter(limit int, window time.Duration) *exportWindowLimite
 	}
 }
 
-// allow 记录一次请求并返回是否放行；窗口外的历史记录顺带清理。
-func (l *exportWindowLimiter) allow(userID int64) bool {
+// allow 记录一次请求并返回是否放行；被限流时同时返回滑动窗口剩余秒数（P2-4：用于 Retry-After，
+// 不能固定写死 3600）。窗口外的历史记录顺带清理。
+func (l *exportWindowLimiter) allow(userID int64) (bool, int) {
 	if l == nil || l.limit <= 0 || l.window <= 0 {
-		return true
+		return true, 0
 	}
 	now := l.now()
 	cutoff := now.Add(-l.window)
@@ -129,7 +131,12 @@ func (l *exportWindowLimiter) allow(userID int64) bool {
 	}
 	if len(kept) >= l.limit {
 		l.hits[userID] = kept
-		return false
+		// 最早一条命中滑出窗口即可再试：向上取整到秒，最少 1 秒。
+		retryAfter := int(math.Ceil(l.window.Seconds() - now.Sub(kept[0]).Seconds()))
+		if retryAfter < 1 {
+			retryAfter = 1
+		}
+		return false, retryAfter
 	}
 	l.hits[userID] = append(kept, now)
 	if len(l.hits) > 100000 {
@@ -139,5 +146,5 @@ func (l *exportWindowLimiter) allow(userID int64) bool {
 			}
 		}
 	}
-	return true
+	return true, 0
 }

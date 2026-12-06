@@ -129,13 +129,17 @@ func newExportService(d *data.Data, org contracts.OrgBridge, queue ExportJobQueu
 	if limits.AsyncPerHour <= 0 {
 		limits.AsyncPerHour = defaults.AsyncPerHour
 	}
+	limiter := newExportLimiter(limits.SyncPerMinute, limits.SyncMaxInFlight)
+	limiter.now = clock
+	createLimiter := newExportWindowLimiter(limits.AsyncPerHour, time.Hour)
+	createLimiter.now = clock
 	service := &ExportService{
 		org:           org,
 		jobs:          jobs,
 		queue:         queue,
 		limits:        limits,
-		limiter:       newExportLimiter(limits.SyncPerMinute, limits.SyncMaxInFlight),
-		createLimiter: newExportWindowLimiter(limits.AsyncPerHour, time.Hour),
+		limiter:       limiter,
+		createLimiter: createLimiter,
 		now:           clock,
 		retryCountFn:  exportRetryCount,
 	}
@@ -409,8 +413,11 @@ func (s *ExportService) CreateJob(ctx context.Context, req *ExportCreateJobReque
 	if err := s.AsyncAvailable(); err != nil {
 		return nil, err
 	}
-	if s.createLimiter != nil && !s.createLimiter.allow(sess.UserID) {
-		return nil, exportRateLimited("导出过于频繁，请稍后再试", 3600)
+	if s.createLimiter != nil {
+		if allowed, retryAfter := s.createLimiter.allow(sess.UserID); !allowed {
+			// P2-4：Retry-After 返回该用户滑动窗口剩余秒数，而不是固定 3600。
+			return nil, exportRateLimited("导出过于频繁，请稍后再试", retryAfter)
+		}
 	}
 	targetName, members, err := s.resolveScopeMembers(ctx, query.Scope, query.TargetID)
 	if err != nil {
@@ -657,13 +664,17 @@ func exportJobView(job *ExportJob) ExportJobView {
 
 // RunExportJob 是 asynq export:job 的 worker 入口（03 §7.8）：
 // 幂等（success+文件存在直接返回）→ running → 重新解析成员/重算行数（排队期变化）→
-// Deflate ZIP 逐成员写入 → success + 审计；终态失败写 failed + 审计。
+// Deflate ZIP 逐成员写入 → success + 审计。
+// 失败语义（P2-1/2）：非终态保持 running、不写失败审计、不清 active；终态才 Fail+失败审计+ClearActive。
 func (s *ExportService) RunExportJob(ctx context.Context, payload event.ExportJobPayload) error {
 	if s == nil || s.jobs == nil || s.reader == nil || s.org == nil {
 		log.Errorf("export job: 服务依赖缺失，丢弃任务 jobId=%s", payload.JobID)
 		return nil
 	}
 	started := time.Now()
+	// retryCount 是 asynq 当前投递已重试次数；MaxRetry=1 时 0=首次投递、1=最后一次重试。
+	retryCount := s.retryCount(ctx)
+	terminalAttempt := retryCount >= event.ExportJobMaxRetry
 	job, err := s.jobs.Get(ctx, payload.JobID)
 	if err != nil {
 		return fmt.Errorf("export job %s: 读取任务失败: %w", payload.JobID, err)
@@ -678,12 +689,16 @@ func (s *ExportService) RunExportJob(ctx context.Context, payload event.ExportJo
 		return nil
 	}
 	now := s.now()
-	// 防御：running 且 startedAt 未超时视为另一个 worker 在跑。但 asynq 显式重试（retryCount>0）
-	// 说明上一次 handler 已返回（单实例并发 1），必须继续执行，否则 Finish 写失败会把任务卡在 running。
-	if job.Status == ExportJobStatusRunning && job.StartedAt > 0 && s.retryCount(ctx) == 0 &&
+	if job.Status == ExportJobStatusRunning && job.StartedAt > 0 &&
 		now.Unix()-job.StartedAt < int64(exportJobRunningStale/time.Second) {
-		log.Infof("export job %s: 正在生成中，跳过本次投递", payload.JobID)
-		return nil
+		// P1-B：asynq ShutdownTimeout 超时后 requeue 不递增 Retried（processor.go 只 LREM/RPUSH），
+		// 重启/重投后首次投递 retryCount 仍为 0；此时直接 return nil 会让任务永久卡 running。
+		// 返回可重试 error，让 asynq 计一次重试后再投递；下一次 retryCount>0 才继续执行。
+		if retryCount == 0 {
+			log.Warnf("export job %s: 上一次执行被中断（requeued），返回错误让 asynq 计一次重试", payload.JobID)
+			return fmt.Errorf("export job %s: 上一次执行被中断，等待 asynq 重试", payload.JobID)
+		}
+		log.Infof("export job %s: 继续执行被中断的任务（retryCount=%d）", payload.JobID, retryCount)
 	}
 	if err := s.jobs.UpdateRunning(ctx, job, now.Unix()); err != nil {
 		return fmt.Errorf("export job %s: 更新 running 状态失败: %w", payload.JobID, err)
@@ -692,11 +707,10 @@ func (s *ExportService) RunExportJob(ctx context.Context, payload event.ExportJo
 	targetName, members, err := s.resolveScopeMembers(ctx, payload.Scope, payload.TargetID)
 	if err != nil {
 		if exportErr, ok := err.(*ExportError); ok && exportErr.HTTPStatus < 500 {
-			s.failExportJob(ctx, job, exportJobErrorCode(exportErr), exportErr.Message, started, true)
+			s.failExportJob(ctx, job, exportJobErrorCode(exportErr), exportErr.Message, started, retryCount)
 			return nil
 		}
-		s.failExportJob(ctx, job, "internal", "获取导出成员失败", started, false)
-		return fmt.Errorf("export job %s: 解析成员失败: %w", payload.JobID, err)
+		return s.handleTransientJobFailure(ctx, job, "internal", "获取导出成员失败", err, started, retryCount, terminalAttempt)
 	}
 	if strings.TrimSpace(job.TargetName) == "" {
 		job.TargetName = targetName
@@ -713,8 +727,7 @@ func (s *ExportService) RunExportJob(ctx context.Context, payload event.ExportJo
 	}
 	counts, err := s.reader.CountSubmitLogsByUser(ctx, memberIDs, filter)
 	if err != nil {
-		s.failExportJob(ctx, job, "internal", "统计导出行数失败", started, false)
-		return fmt.Errorf("export job %s: 统计行数失败: %w", payload.JobID, err)
+		return s.handleTransientJobFailure(ctx, job, "internal", "统计导出行数失败", err, started, retryCount, terminalAttempt)
 	}
 	var totalRows int64
 	for _, row := range counts {
@@ -724,7 +737,7 @@ func (s *ExportService) RunExportJob(ctx context.Context, payload event.ExportJo
 		log.Warnf("export job rejected at worker: jobId=%s rows=%d students=%d limit=%d reason=too_large",
 			job.JobID, totalRows, len(members), s.limits.MaxRows)
 		s.failExportJob(ctx, job, "too_large", fmt.Sprintf(
-			"本次导出 %d 行 / %d 人，超过单次上限 %d 行", totalRows, len(members), s.limits.MaxRows), started, true)
+			"本次导出 %d 行 / %d 人，超过单次上限 %d 行", totalRows, len(members), s.limits.MaxRows), started, retryCount)
 		return nil
 	}
 	rows, students, bytes, err := s.writeAsyncZip(ctx, job, payload.Format, members, filter)
@@ -733,8 +746,7 @@ func (s *ExportService) RunExportJob(ctx context.Context, payload event.ExportJo
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 			errorCode = "timeout"
 		}
-		s.failExportJob(ctx, job, errorCode, "生成导出文件失败", started, false)
-		return fmt.Errorf("export job %s: 生成 ZIP 失败: %w", payload.JobID, err)
+		return s.handleTransientJobFailure(ctx, job, errorCode, "生成导出文件失败", err, started, retryCount, terminalAttempt)
 	}
 	job.Rows = rows
 	job.Students = students
@@ -742,13 +754,27 @@ func (s *ExportService) RunExportJob(ctx context.Context, payload event.ExportJo
 	job.FinishedAt = s.now().Unix()
 	job.ExpiresAt = s.now().Add(ExportJobTTL).Unix()
 	if err := s.jobs.Finish(ctx, job); err != nil {
+		// Finish 写失败属于瞬态：保持 running 并把错误交给 asynq 重试（下一次 retryCount>0 会继续执行）。
 		return fmt.Errorf("export job %s: 更新 success 状态失败: %w", payload.JobID, err)
 	}
-	s.recordExportJobAudit(ctx, job, rows, students, bytes, started, true)
+	s.recordExportJobAudit(ctx, job, rows, students, bytes, started, retryCount, true)
 	_ = s.jobs.ClearActive(ctx, job.OperatorID, job.JobID)
-	log.Infof("export job success: jobId=%s scope=%s targetId=%d format=%s rows=%d students=%d bytes=%d durationMs=%d",
-		job.JobID, job.Scope, job.TargetID, job.Format, rows, students, bytes, time.Since(started).Milliseconds())
+	log.Infof("export job success: jobId=%s scope=%s targetId=%d format=%s rows=%d students=%d bytes=%d retryCount=%d durationMs=%d",
+		job.JobID, job.Scope, job.TargetID, job.Format, rows, students, bytes, retryCount, time.Since(started).Milliseconds())
 	return nil
+}
+
+// handleTransientJobFailure 处理可重试失败（P2-1/2）：
+//   - 非终态 attempt：保持 running、不写失败审计、不清 active，返回 error 交给 asynq 重试；
+//   - 终态 attempt（retryCount >= ExportJobMaxRetry）：落 failed + 写失败审计 + 释放 active，返回 nil。
+func (s *ExportService) handleTransientJobFailure(ctx context.Context, job *ExportJob, errorCode, errorMessage string, cause error, started time.Time, retryCount int, terminalAttempt bool) error {
+	if terminalAttempt {
+		s.failExportJob(ctx, job, errorCode, errorMessage, started, retryCount)
+		return nil
+	}
+	log.Warnf("export job transient failure: jobId=%s attempt=%d retryCount=%d errorCode=%s error=%v",
+		job.JobID, retryCount+1, retryCount, errorCode, cause)
+	return fmt.Errorf("export job %s: %s（等待 asynq 重试）: %w", job.JobID, errorMessage, cause)
 }
 
 // writeAsyncZip 逐成员查询流水并写入 Deflate ZIP（03 §7.8 第 4 步）：
@@ -795,26 +821,25 @@ func (s *ExportService) writeAsyncZip(ctx context.Context, job *ExportJob, forma
 	return rows, students, bytes, err
 }
 
-// failExportJob 把任务落 failed 终态并写失败审计；terminal=true 时释放 active 闸门
-// （可重试错误保留闸门直到 asynq 重试结束，避免用户重复创建任务）。
-func (s *ExportService) failExportJob(ctx context.Context, job *ExportJob, errorCode, errorMessage string, started time.Time, terminal bool) {
+// failExportJob 把任务落 failed 终态并写失败审计 + 释放 active 闸门。
+// P2-1/2：只在终态调用（业务不可重试错误，或 retryCount >= ExportJobMaxRetry）；
+// 非终态失败由 handleTransientJobFailure 保持 running、不写失败审计、不清闸门。
+func (s *ExportService) failExportJob(ctx context.Context, job *ExportJob, errorCode, errorMessage string, started time.Time, retryCount int) {
 	job.ErrorCode = errorCode
 	job.ErrorMessage = errorMessage
 	job.FinishedAt = s.now().Unix()
 	if err := s.jobs.Fail(ctx, job); err != nil {
 		log.Errorf("export job %s: 更新 failed 状态失败: %v", job.JobID, err)
 	}
-	s.recordExportJobAudit(ctx, job, 0, 0, 0, started, false)
-	if terminal {
-		_ = s.jobs.ClearActive(ctx, job.OperatorID, job.JobID)
-	}
-	log.Warnf("export job failed: jobId=%s scope=%s targetId=%d errorCode=%s errorMessage=%s durationMs=%d",
-		job.JobID, job.Scope, job.TargetID, errorCode, errorMessage, time.Since(started).Milliseconds())
+	s.recordExportJobAudit(ctx, job, 0, 0, 0, started, retryCount, false)
+	_ = s.jobs.ClearActive(ctx, job.OperatorID, job.JobID)
+	log.Warnf("export job failed(final): jobId=%s scope=%s targetId=%d errorCode=%s errorMessage=%s retryCount=%d durationMs=%d",
+		job.JobID, job.Scope, job.TargetID, errorCode, errorMessage, retryCount, time.Since(started).Milliseconds())
 }
 
 // recordExportJobAudit 写异步任务审计（export.job）：成功/失败各一条，
-// detail 在同步字段基础上追加 jobId 与 mode:"async"（03 §5.4）。
-func (s *ExportService) recordExportJobAudit(ctx context.Context, job *ExportJob, rows int64, students int, bytes int64, started time.Time, success bool) {
+// detail 在同步字段基础上追加 jobId/mode/retryCount（03 §5.4）。
+func (s *ExportService) recordExportJobAudit(ctx context.Context, job *ExportJob, rows int64, students int, bytes int64, started time.Time, retryCount int, success bool) {
 	if s == nil || s.db == nil || job == nil {
 		return
 	}
@@ -830,6 +855,8 @@ func (s *ExportService) recordExportJobAudit(ctx context.Context, job *ExportJob
 		"durationMs": time.Since(started).Milliseconds(),
 		"jobId":      job.JobID,
 		"mode":       "async",
+		"retryCount": retryCount,
+		"attempt":    retryCount + 1,
 	}
 	if !success {
 		detail["rows"] = 0

@@ -99,19 +99,27 @@ if [[ "${EUID}" -eq 0 ]]; then
 fi
 
 # 历史做题记录导出（PR2）：异步 ZIP 落盘目录。脚本开头 umask 077 会把 mkdir -p 新建目录建成 0700，
-# 而进程以 User=${APP_USER} 启动，因此显式 0750 并交给服务账号；目录已存在时只补属主/权限，
+# 而进程以 User=${APP_USER} 启动，因此导出目录显式 0750 并交给服务账号；目录已存在时只补属主/权限，
 # 不递归 chown 文件（UPLOAD_DIR 等同级目录保持原状）。
+# P2-7：只处理导出目录本身。APP_ROOT/data 根仅在「不存在」时按 0755 创建并交给运行用户，
+# 绝不 chmod/chown 已存在的 data 根（避免与 UPLOAD_DIR 等其它 data 子目录的属主策略打架）。
 export_dir="${EXPORT_DIR:-${APP_ROOT}/data/exports}"
 data_root="$(dirname "${export_dir}")"
-mkdir -p "${data_root}" "${export_dir}"
+if [[ ! -d "${data_root}" ]]; then
+  mkdir -p "${data_root}"
+  chmod 0755 "${data_root}"
+  if [[ "${EUID}" -eq 0 && -n "${APP_USER:-}" ]]; then
+    chown "${APP_USER}:${APP_USER}" "${data_root}"
+  fi
+fi
+mkdir -p "${export_dir}"
 chmod 0750 "${export_dir}"
 if [[ "${EUID}" -eq 0 ]]; then
   if [[ -z "${APP_USER:-}" ]]; then
     echo "ERROR: APP_USER is not set; export dir would stay root-owned and jufe-algo cannot write it" >&2
     exit 1
   fi
-  chown "${APP_USER}:${APP_USER}" "${data_root}" "${export_dir}"
-  chmod 0755 "${data_root}"
+  chown "${APP_USER}:${APP_USER}" "${export_dir}"
 fi
 echo "Ensured export dir: ${export_dir} (mode 0750, owner ${APP_USER:-$(id -un)})"
 
