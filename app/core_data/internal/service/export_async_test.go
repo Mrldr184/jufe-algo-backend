@@ -673,3 +673,25 @@ func TestRunExportJobTargetGoneFailsTerminal(t *testing.T) {
 		t.Fatalf("终态失败应释放 active 闸门，实际 %d", repo.clearActiveCalls)
 	}
 }
+
+func TestRunExportJobRunningRetryProceeds(t *testing.T) {
+	reader, bridge, repo, queue := asyncExportFixture(t)
+	service := newAsyncExportTestService(reader, bridge, repo, queue, DefaultExportLimits(), nil)
+	ctx := exportSessionCtx(300, 1, "coach", "助教")
+	reply := mustCreateJob(t, service, ctx, &ExportCreateJobRequest{Scope: "class", TargetID: 10})
+	payload := decodeEnqueuedPayload(t, queue, 0)
+
+	// 模拟上一轮 Finish 写失败：任务停在 running、startedAt 很近；但本次是 asynq 显式重试，
+	// 必须继续执行，否则任务会永远卡在 running。
+	repo.jobs[reply.JobID].Status = ExportJobStatusRunning
+	repo.jobs[reply.JobID].StartedAt = exportJobFixedNow().Add(-time.Second).Unix()
+	service.retryCountFn = func(context.Context) int { return 1 }
+
+	if err := service.RunExportJob(ctx, payload); err != nil {
+		t.Fatalf("running 任务在 asynq 重试时应继续执行: %v", err)
+	}
+	job, _ := repo.Get(context.Background(), reply.JobID)
+	if job.Status != ExportJobStatusSuccess {
+		t.Fatalf("重试后任务状态 = %+v, want success", job)
+	}
+}

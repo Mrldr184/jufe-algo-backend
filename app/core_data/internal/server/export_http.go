@@ -52,15 +52,15 @@ func registerExportHTTPServer(s *khttp.Server, exportService *service.ExportServ
 	r.GET("/v1/core/export/records", func(c khttp.Context) error {
 		khttp.SetOperation(c, operationExportRecords)
 		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
-			from, err := parseQueryInt64(c, "from", 0)
+			from, err := exportQueryInt64(c, "from", 0)
 			if err != nil {
 				return nil, err
 			}
-			to, err := parseQueryInt64(c, "to", 0)
+			to, err := exportQueryInt64(c, "to", 0)
 			if err != nil {
 				return nil, err
 			}
-			userID, err := parseQueryInt64(c, "userId", 0)
+			userID, err := exportQueryInt64(c, "userId", 0)
 			if err != nil {
 				return nil, err
 			}
@@ -167,7 +167,7 @@ func registerExportHTTPServer(s *khttp.Server, exportService *service.ExportServ
 	r.GET("/v1/core/export/jobs", func(c khttp.Context) error {
 		khttp.SetOperation(c, operationExportJobs)
 		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
-			limit, err := parseQueryInt64(c, "limit", 0)
+			limit, err := exportQueryInt64(c, "limit", 0)
 			if err != nil {
 				return nil, err
 			}
@@ -211,8 +211,18 @@ func writeExportJSONError(w nethttp.ResponseWriter, err error) {
 	writeHTTPJSON(w, nil, err)
 }
 
+// exportQueryInt64 解析整型 query 参数；失败统一包装为导出业务错误 40001
+// （不包装会退化成 kratos 400，body code=HTTP 状态码，破坏导出错误码契约）。
+func exportQueryInt64(c khttp.Context, key string, fallback int64) (int64, error) {
+	value, err := parseQueryInt64(c, key, fallback)
+	if err != nil {
+		return 0, wrapExportQueryParamError(key)
+	}
+	return value, nil
+}
+
 // parseQueryBool 读取布尔 query 参数（缺省回退 fallback）；接受 strconv.ParseBool 的写法
-// （1/0/t/f/true/false/TRUE/FALSE/True/False），非法值返回 400。
+// （1/0/t/f/true/false/TRUE/FALSE/True/False），非法值包装为导出业务错误 40001。
 // 与其他手写路由一致，只允许在 ctx.Middleware(...) 回调内部调用。
 func parseQueryBool(c khttp.Context, key string, fallback bool) (bool, error) {
 	raw := strings.TrimSpace(c.Query().Get(key))
@@ -221,7 +231,12 @@ func parseQueryBool(c khttp.Context, key string, fallback bool) (bool, error) {
 	}
 	value, err := strconv.ParseBool(raw)
 	if err != nil {
-		return false, kerrors.BadRequest("参数错误", key+"参数错误")
+		return false, wrapExportQueryParamError(key)
 	}
 	return value, nil
+}
+
+// wrapExportQueryParamError 把 query 参数解析失败包装成 40001（保持 {code,message} 业务码契约）。
+func wrapExportQueryParamError(key string) *service.ExportError {
+	return service.NewExportParamError(key + " 参数错误")
 }
