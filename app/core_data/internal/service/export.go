@@ -95,6 +95,8 @@ type ExportService struct {
 	// createLimiter 是异步创建频率（10 次/小时，进程内滑动窗口）。
 	createLimiter *exportWindowLimiter
 	now           func() time.Time
+	// retryCountFn 读取 asynq 当前投递的重试次数；抽成字段便于单测覆盖「running 卡住后重试」分支。
+	retryCountFn func(ctx context.Context) int
 
 	asyncMu  sync.RWMutex
 	asyncErr error
@@ -135,6 +137,7 @@ func newExportService(d *data.Data, org contracts.OrgBridge, queue ExportJobQueu
 		limiter:       newExportLimiter(limits.SyncPerMinute, limits.SyncMaxInFlight),
 		createLimiter: newExportWindowLimiter(limits.AsyncPerHour, time.Hour),
 		now:           clock,
+		retryCountFn:  exportRetryCount,
 	}
 	if d != nil {
 		service.db = d.DB
@@ -675,7 +678,9 @@ func (s *ExportService) RunExportJob(ctx context.Context, payload event.ExportJo
 		return nil
 	}
 	now := s.now()
-	if job.Status == ExportJobStatusRunning && job.StartedAt > 0 &&
+	// 防御：running 且 startedAt 未超时视为另一个 worker 在跑。但 asynq 显式重试（retryCount>0）
+	// 说明上一次 handler 已返回（单实例并发 1），必须继续执行，否则 Finish 写失败会把任务卡在 running。
+	if job.Status == ExportJobStatusRunning && job.StartedAt > 0 && s.retryCount(ctx) == 0 &&
 		now.Unix()-job.StartedAt < int64(exportJobRunningStale/time.Second) {
 		log.Infof("export job %s: 正在生成中，跳过本次投递", payload.JobID)
 		return nil
@@ -834,6 +839,26 @@ func (s *ExportService) recordExportJobAudit(ctx context.Context, job *ExportJob
 		detail["errorMessage"] = job.ErrorMessage
 	}
 	recordCoreOperation(auditCtx, s.db, exportActionJob, job.Scope, job.TargetID, detail)
+}
+
+// retryCount 返回当前投递已被 asynq 重试的次数（测试可替换 retryCountFn）。
+func (s *ExportService) retryCount(ctx context.Context) int {
+	if s == nil || s.retryCountFn == nil {
+		return exportRetryCount(ctx)
+	}
+	return s.retryCountFn(ctx)
+}
+
+// exportRetryCount 返回当前投递已被 asynq 重试的次数；非 asynq 上下文（单测直调）视为 0。
+func exportRetryCount(ctx context.Context) int {
+	if ctx == nil {
+		return 0
+	}
+	n, ok := asynq.GetRetryCount(ctx)
+	if !ok {
+		return 0
+	}
+	return n
 }
 
 // exportJobErrorCode 把业务 4xx 映射为任务 errorCode（设计示例：too_large / not_found / internal）。
