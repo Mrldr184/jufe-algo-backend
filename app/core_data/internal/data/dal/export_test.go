@@ -3,6 +3,7 @@ package dal
 // 导出 DAL 的 SQL 构造单测（不连库）：条件顺序/占位符/参数与 03 §2.2 的查询口径一致。
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -67,5 +68,17 @@ func TestExportSubmitLogCountByUserSQL(t *testing.T) {
 	}
 	if args[0] != int64(1) || args[3] != time.Unix(10, 0) || args[5] != "QOJ" {
 		t.Fatalf("参数 = %v", args)
+	}
+}
+
+// TestExportUserRowCountGormColumn 回归 P0：COUNT(*) AS cnt 必须显式映射到 Count 字段，
+// 否则 GORM 会按 snake_case 找 count 列、静默扫描成 0，异步导出 20 万行上限完全失效。
+func TestExportUserRowCountGormColumn(t *testing.T) {
+	field, ok := reflect.TypeOf(ExportUserRowCount{}).FieldByName("Count")
+	if !ok {
+		t.Fatal("ExportUserRowCount 缺少 Count 字段")
+	}
+	if tag := field.Tag.Get("gorm"); tag != "column:cnt" {
+		t.Fatalf("Count 字段 gorm tag = %q, want %q（必须匹配 SQL 别名 cnt）", tag, "column:cnt")
 	}
 }

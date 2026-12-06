@@ -261,8 +261,9 @@ func TestExportIntegrationEmptyAndTooLarge(t *testing.T) {
 	}
 
 	// 413：3 行 > 上限 2，且不查明细（listCalls 概念在真实 DAL 不适用，这里验证错误码与失败审计）。
+	// 时间必须严格早于默认 to=now（[from,to) 不含 to），否则 now 那条会被边界排除造成 flake。
 	for i := 0; i < 3; i++ {
-		seedExportSubmit(t, db, 1, "CodeForces", "1850A", "A+B Problem", "AC", now.Add(-time.Duration(i)*time.Minute))
+		seedExportSubmit(t, db, 1, "CodeForces", "1850A", "A+B Problem", "AC", now.Add(-time.Duration(i+1)*time.Minute))
 	}
 	_, err = service.ExportRecords(exportSessionCtx(1, 0, "stu1", "张三"), &ExportRecordsRequest{})
 	exportErr := mustExportError(t, err, 413, "行数超上限")

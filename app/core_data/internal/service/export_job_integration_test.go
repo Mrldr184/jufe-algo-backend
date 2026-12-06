@@ -214,6 +214,8 @@ func TestExportJobIntegrationFailureAudit(t *testing.T) {
 		t.Fatalf("失败任务不应产生 ZIP 文件: %v", repo.files)
 	}
 
+	// 恢复上限再创建第二个任务（P0 修复后 CreateJob 的行数预检真实生效，3 行 > 上限 2 会 413）。
+	service.limits.MaxRows = DefaultExportLimits().MaxRows
 	// 排队期间班级被删除 → failed(not_found)（终态，不重试）。
 	reply2, err := service.CreateJob(ctx, &ExportCreateJobRequest{Scope: "class", TargetID: 10})
 	if err != nil {
@@ -261,4 +263,25 @@ func keysOf(m map[string][][]string) []string {
 		keys = append(keys, key)
 	}
 	return keys
+}
+
+// TestExportJobIntegrationCreateJobTooLarge 回归 Gate2 P0：CreateJob 的整包行数预检必须真实生效
+// （此前 DAL Count 恒 0，20 万行上限失效；seed 3 行 + 上限 2 → 必须 413 且不写任务/不投递）。
+func TestExportJobIntegrationCreateJobTooLarge(t *testing.T) {
+	service, _, repo, queue := newExportJobIntegrationEnv(t)
+	db := repoDB(t, service)
+	now := time.Now().UTC().Truncate(time.Second)
+	for i := 0; i < 3; i++ {
+		seedExportSubmit(t, db, 1, "CodeForces", "1850A", "A+B Problem", "AC", now.Add(-time.Duration(i+1)*time.Minute))
+	}
+	service.limits.MaxRows = 2
+	ctx := exportSessionCtx(300, 1, "coach", "助教")
+	_, err := service.CreateJob(ctx, &ExportCreateJobRequest{Scope: "class", TargetID: 10})
+	exportErr := mustExportError(t, err, 413, "创建任务行数超上限")
+	if exportErr.Code != ExportCodeTooLarge || !strings.Contains(exportErr.Message, "3 行") {
+		t.Fatalf("CreateJob 413 = %+v, want 3 行超上限", exportErr)
+	}
+	if repo.createdCalls != 0 || len(queue.tasks) != 0 {
+		t.Fatalf("超限不应写任务/投递: created=%d tasks=%d", repo.createdCalls, len(queue.tasks))
+	}
 }

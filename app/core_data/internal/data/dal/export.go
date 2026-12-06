@@ -129,9 +129,12 @@ func (d *ExportDal) CountSubmitLogs(ctx context.Context, filter ExportFilter) (i
 }
 
 // ExportUserRowCount 是多用户行数预检结果的一行。
+//
+// Count 必须显式映射 SQL 别名 cnt（P0 回归）：GORM 默认按字段名 snake_case 找 "count" 列，
+// 与 "COUNT(*) AS cnt" 对不上时不会报错而是静默留 0，导致 20 万行上限完全失效。
 type ExportUserRowCount struct {
 	UserID int64
-	Count  int64
+	Count  int64 `gorm:"column:cnt"`
 }
 
 // CountSubmitLogsByUser 返回多个用户各自在筛选条件下的行数（PR2 创建任务时的整包行数预检）。
