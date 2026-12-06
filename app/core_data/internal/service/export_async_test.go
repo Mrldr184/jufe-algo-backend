@@ -421,14 +421,17 @@ func TestCreateExportJobRateLimited(t *testing.T) {
 	reader, bridge, repo, queue := asyncExportFixture(t)
 	limits := DefaultExportLimits()
 	limits.AsyncPerHour = 1
-	service := newAsyncExportTestService(reader, bridge, repo, queue, limits, nil)
+	current := exportJobFixedNow()
+	service := newAsyncExportTestService(reader, bridge, repo, queue, limits, func() time.Time { return current })
 	ctx := exportSessionCtx(300, 1, "coach", "助教")
 	mustCreateJob(t, service, ctx, &ExportCreateJobRequest{Scope: "class", TargetID: 10})
 
+	// P2-4：Retry-After 返回滑动窗口剩余秒数；第一次命中在 t0，推进 10 分钟后剩余 3000 秒。
+	current = current.Add(10 * time.Minute)
 	exportErr := mustExportError(t, mustCreateErr(service.CreateJob(ctx,
 		&ExportCreateJobRequest{Scope: "class", TargetID: 10})), 429, "异步频率超限")
-	if exportErr.Code != ExportCodeRateLimited || exportErr.RetryAfter != 3600 {
-		t.Fatalf("429 = %+v", exportErr)
+	if exportErr.Code != ExportCodeRateLimited || exportErr.RetryAfter != 3000 {
+		t.Fatalf("429 = %+v, want RetryAfter 3000（滑动窗口剩余秒数）", exportErr)
 	}
 }
 
@@ -579,31 +582,58 @@ func TestRunExportJobSuccessAndIdempotency(t *testing.T) {
 	}
 }
 
-func TestRunExportJobSkipsMissingAndRunning(t *testing.T) {
+func TestRunExportJobSkipsMissing(t *testing.T) {
 	reader, bridge, repo, queue := asyncExportFixture(t)
 	service := newAsyncExportTestService(reader, bridge, repo, queue, DefaultExportLimits(), nil)
-	ctx := context.Background()
-
 	// 任务不存在（已过期/已清理）→ nil，不报错。
 	payload := event.ExportJobPayload{
 		JobID: "ffffffffffffffffffffffffffffffff", OperatorID: 300, Scope: "class", TargetID: 10,
 		From: 0, To: exportJobFixedNow().Unix(), Format: "csv",
 	}
-	if err := service.RunExportJob(ctx, payload); err != nil {
+	if err := service.RunExportJob(context.Background(), payload); err != nil {
 		t.Fatalf("任务不存在应静默跳过: %v", err)
 	}
+}
 
-	// running 且 startedAt 未超时 → 跳过（另一个 worker 正在生成）。
-	job := &ExportJob{
-		JobID: payload.JobID, OperatorID: 300, Scope: "class", TargetID: 10, Format: "csv",
-		Status: ExportJobStatusRunning, StartedAt: exportJobFixedNow().Add(-time.Minute).Unix(),
+// TestRunExportJobRequeueDoesNotStickRunning 覆盖 P1-B：asynq ShutdownTimeout 超时 requeue 不递增
+// Retried，重启后首次投递 retryCount 仍为 0；此时必须返回可重试 error（让 asynq 计一次重试），
+// 下一次 retryCount=1 的投递才继续执行，任务不能永久卡 running。
+func TestRunExportJobRequeueDoesNotStickRunning(t *testing.T) {
+	reader, bridge, repo, queue := asyncExportFixture(t)
+	service := newAsyncExportTestService(reader, bridge, repo, queue, DefaultExportLimits(), nil)
+	ctx := exportSessionCtx(300, 1, "coach", "助教")
+	reply := mustCreateJob(t, service, ctx, &ExportCreateJobRequest{Scope: "class", TargetID: 10})
+	payload := decodeEnqueuedPayload(t, queue, 0)
+
+	// 模拟进程被 ShutdownTimeout 强杀后任务被 requeue：job 停在 running，startedAt 很近。
+	repo.jobs[reply.JobID].Status = ExportJobStatusRunning
+	repo.jobs[reply.JobID].StartedAt = exportJobFixedNow().Add(-time.Second).Unix()
+	service.retryCountFn = func(context.Context) int { return 0 }
+
+	err := service.RunExportJob(ctx, payload)
+	if err == nil {
+		t.Fatal("requeue 后首次投递（retryCount=0）必须返回可重试 error，不能静默跳过")
 	}
-	repo.jobs[job.JobID] = job
+	if errors.Is(err, asynq.SkipRetry) {
+		t.Fatal("requeue 首次投递不能返回 SkipRetry（否则 asynq 直接归档，任务永久卡 running）")
+	}
+	job, _ := repo.Get(context.Background(), reply.JobID)
+	if job.Status != ExportJobStatusRunning {
+		t.Fatalf("requeue 首次投递不应改状态，实际 %+v", job)
+	}
+	if repo.failCalls != 0 || repo.clearActiveCalls != 0 || repo.writeZipCalls != 0 {
+		t.Fatalf("requeue 首次投递不应 Fail/审计/ClearActive/生成 ZIP: fail=%d clear=%d zip=%d",
+			repo.failCalls, repo.clearActiveCalls, repo.writeZipCalls)
+	}
+
+	// asynq 计一次重试后再次投递（retryCount=1）→ 正常完成。
+	service.retryCountFn = func(context.Context) int { return 1 }
 	if err := service.RunExportJob(ctx, payload); err != nil {
-		t.Fatalf("running 任务应跳过: %v", err)
+		t.Fatalf("retryCount=1 时应继续执行并成功: %v", err)
 	}
-	if repo.writeZipCalls != 0 {
-		t.Fatalf("running 任务不应生成 ZIP: %d", repo.writeZipCalls)
+	job, _ = repo.Get(context.Background(), reply.JobID)
+	if job.Status != ExportJobStatusSuccess {
+		t.Fatalf("重试后任务状态 = %+v, want success", job)
 	}
 }
 
@@ -628,28 +658,58 @@ func TestRunExportJobTooLargeAtWorker(t *testing.T) {
 	}
 }
 
-func TestRunExportJobTransientFailureKeepsActive(t *testing.T) {
+func TestRunExportJobTransientFailureNonTerminalKeepsRunning(t *testing.T) {
 	reader, bridge, repo, queue := asyncExportFixture(t)
 	service := newAsyncExportTestService(reader, bridge, repo, queue, DefaultExportLimits(), nil)
 	ctx := exportSessionCtx(300, 1, "coach", "助教")
 	reply := mustCreateJob(t, service, ctx, &ExportCreateJobRequest{Scope: "class", TargetID: 10})
 	payload := decodeEnqueuedPayload(t, queue, 0)
 
+	// P2-1/2：非终态失败保持 running、不写失败审计、不清 active，返回 error 交给 asynq 重试。
 	reader.countErr = errors.New("pg down")
 	err := service.RunExportJob(ctx, payload)
 	if err == nil {
-		t.Fatal("瞬态错误应返回 error 让 asynq 重试")
+		t.Fatal("非终态瞬态错误应返回 error 让 asynq 重试")
+	}
+	job, _ := repo.Get(context.Background(), reply.JobID)
+	if job.Status != ExportJobStatusRunning {
+		t.Fatalf("非终态失败应保持 running，实际 %+v", job)
+	}
+	if job.ErrorCode != "" {
+		t.Fatalf("非终态失败不应写入 errorCode: %+v", job)
+	}
+	if repo.failCalls != 0 || repo.clearActiveCalls != 0 || repo.finishCalls != 0 {
+		t.Fatalf("非终态失败不应 Fail/ClearActive/Finish: fail=%d clear=%d finish=%d",
+			repo.failCalls, repo.clearActiveCalls, repo.finishCalls)
+	}
+	// active 闸门保留，防用户在上一次任务重试期间重复创建。
+	if repo.active[300] != reply.JobID {
+		t.Fatalf("非终态失败不应释放 active 闸门")
+	}
+}
+
+func TestRunExportJobTransientFailureTerminalFails(t *testing.T) {
+	reader, bridge, repo, queue := asyncExportFixture(t)
+	service := newAsyncExportTestService(reader, bridge, repo, queue, DefaultExportLimits(), nil)
+	ctx := exportSessionCtx(300, 1, "coach", "助教")
+	reply := mustCreateJob(t, service, ctx, &ExportCreateJobRequest{Scope: "class", TargetID: 10})
+	payload := decodeEnqueuedPayload(t, queue, 0)
+
+	// retryCount == MaxRetry（1）即终态：落 failed + 失败审计 + 释放 active，且不再返回 error。
+	service.retryCountFn = func(context.Context) int { return event.ExportJobMaxRetry }
+	reader.countErr = errors.New("pg down")
+	if err := service.RunExportJob(ctx, payload); err != nil {
+		t.Fatalf("终态失败应落 failed 后返回 nil（不再重试）: %v", err)
 	}
 	job, _ := repo.Get(context.Background(), reply.JobID)
 	if job.Status != ExportJobStatusFailed || job.ErrorCode != "internal" {
-		t.Fatalf("瞬态失败状态 = %+v", job)
+		t.Fatalf("终态失败状态 = %+v", job)
 	}
-	// 可重试错误保留 active 闸门（防用户重复创建），由 asynq 重试或 10 分钟 TTL 释放。
-	if repo.active[300] != reply.JobID {
-		t.Fatalf("瞬态失败不应释放 active 闸门")
+	if repo.failCalls != 1 || repo.clearActiveCalls != 1 {
+		t.Fatalf("终态失败应 Fail+ClearActive: fail=%d clear=%d", repo.failCalls, repo.clearActiveCalls)
 	}
-	if repo.failCalls != 1 || repo.clearActiveCalls != 0 {
-		t.Fatalf("仓库调用 = fail %d / clear %d", repo.failCalls, repo.clearActiveCalls)
+	if _, exists := repo.active[300]; exists {
+		t.Fatalf("终态失败应释放 active 闸门")
 	}
 }
 

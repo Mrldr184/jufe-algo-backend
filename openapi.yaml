@@ -3942,7 +3942,8 @@ paths:
       summary: 导出任务状态（仅发起人；不存在/非本人/已过期统一 404）
       description: >-
         仅任务发起人可查；不存在、不属于本人或已过期一律返回 404「导出文件不存在或已过期」，
-        不泄露「任务存在但不属于你」。时间字段统一 unix 秒。
+        不泄露「任务存在但不属于你」。时间字段统一 unix 秒。异步导出关闭（EXPORT_ENABLED=false）时
+        仍可查看历史任务（不返回 503）。
       operationId: Export_GetJob
       security:
       - cookieAuth: []
@@ -4021,7 +4022,8 @@ paths:
       summary: 我的导出列表（24h 内，倒序；仅发起人）
       description: >-
         只返回当前用户 24h 内的异步导出任务（按创建时间倒序），已过期或文件已不存在的条目自动过滤；
-        同步单人导出不进入本列表（只写审计）。limit 1~50，缺省 20。
+        同步单人导出不进入本列表（只写审计）。limit 1~50，缺省 20。异步导出关闭（EXPORT_ENABLED=false）
+        时仍可查看历史任务（不返回 503）。
       operationId: Export_ListJobs
       security:
       - cookieAuth: []
@@ -4046,8 +4048,6 @@ paths:
           description: 未登录
         '500':
           description: '导出失败：{code:50000,message:…}'
-        '503':
-          description: '异步导出不可用：{code:50000,message:导出功能暂不可用，请稍后再试}'
   /v1/core/task/badge:
     get:
       tags:

@@ -65,3 +65,27 @@ func TestExportLimiterNil(t *testing.T) {
 	}
 	limiter.release()
 }
+
+// TestExportWindowLimiterRetryAfter 覆盖 P2-4：异步创建 429 的 Retry-After 返回滑动窗口剩余秒数。
+func TestExportWindowLimiterRetryAfter(t *testing.T) {
+	current := time.Date(2026, 12, 6, 18, 0, 0, 0, time.UTC)
+	limiter := newExportWindowLimiter(1, time.Hour)
+	limiter.now = func() time.Time { return current }
+
+	if allowed, retryAfter := limiter.allow(7); !allowed || retryAfter != 0 {
+		t.Fatalf("首次 allow = %v/%d, want true/0", allowed, retryAfter)
+	}
+	current = current.Add(10 * time.Minute)
+	allowed, retryAfter := limiter.allow(7)
+	if allowed {
+		t.Fatal("窗口内第 2 次应被限流")
+	}
+	if retryAfter != 3000 {
+		t.Fatalf("retryAfter = %d, want 3000（窗口 3600s - 已过 600s）", retryAfter)
+	}
+	// 窗口滑出后可再次放行。
+	current = current.Add(51 * time.Minute)
+	if allowed, retryAfter := limiter.allow(7); !allowed || retryAfter != 0 {
+		t.Fatalf("窗口滑出后 allow = %v/%d, want true/0", allowed, retryAfter)
+	}
+}

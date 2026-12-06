@@ -84,17 +84,8 @@ func (t *CronTask) Do() {
 	})
 	// 导出临时文件清理（03 §7.5）：每 10 分钟删除 EXPORT_DIR 中 mtime 超过 24h 的 *.zip/*.tmp；
 	// Redis 键靠 TTL 自然过期，不做 SCAN（EXPORT_DIR 默认 ./data/exports）。
-	if t.exportCleaner != nil {
-		_, _ = t.cron.AddFunc("*/10 * * * *", func() {
-			removed, err := t.exportCleaner.CleanupExportFiles()
-			if err != nil {
-				log.Errorf("CronTask: 清理导出临时文件失败: %v", err)
-				return
-			}
-			if removed > 0 {
-				log.Infof("CronTask: 已清理过期导出文件 %d 个", removed)
-			}
-		})
+	if err := t.registerExportCleanup(); err != nil {
+		log.Errorf("CronTask: 注册导出文件清理 cron 失败: %v", err)
 	}
 	_, _ = t.cron.AddFunc("1 * * * *", func() {
 		// 增量查询（kind=cron：全平台增量；换绑待补全量由 bind 合并任务/cron 兜底补投）
@@ -112,6 +103,24 @@ func (t *CronTask) Do() {
 		go t.startContestCalendarFirstRound()
 	}
 	t.cron.Start()
+}
+
+// registerExportCleanup 注册每 10 分钟清理导出文件的 cron 条目（P2-6：拆成独立方法便于单测断言注册）。
+func (t *CronTask) registerExportCleanup() error {
+	if t == nil || t.cron == nil || t.exportCleaner == nil {
+		return nil
+	}
+	_, err := t.cron.AddFunc("*/10 * * * *", func() {
+		removed, err := t.exportCleaner.CleanupExportFiles()
+		if err != nil {
+			log.Errorf("CronTask: 清理导出临时文件失败: %v", err)
+			return
+		}
+		if removed > 0 {
+			log.Infof("CronTask: 已清理过期导出文件 %d 个", removed)
+		}
+	})
+	return err
 }
 
 // startContestCalendarFirstRound 启动后延后 30s 跑一次赛历首轮同步（部署后第一小时页面不空）；

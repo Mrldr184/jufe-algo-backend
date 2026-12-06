@@ -8,6 +8,9 @@ Wants=docker.service
 [Service]
 User=${APP_USER}
 WorkingDirectory=${APP_ROOT}/tracker
+# 历史做题记录导出（PR2）：EXPORT_DIR 兜底为 APP_ROOT/data/exports（与 render-configs 创建的目录一致），
+# deploy/.env 中同名变量由下面的 EnvironmentFile 覆盖（systemd 文档：EnvironmentFile 优先于 Environment=）。
+Environment=EXPORT_DIR=${APP_ROOT}/data/exports
 # deploy/.env 里的运行期覆盖项通过 systemd 环境传给进程
 # （db-backup 单元已经在用同一个 EnvironmentFile）。
 EnvironmentFile=-${APP_ROOT}/tracker/deploy/.env
