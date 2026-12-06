@@ -3780,6 +3780,117 @@ paths:
                 type: string
         '403':
           description: 非教师/助教/管理员
+  /v1/core/export/records:
+    get:
+      tags:
+      - Export
+      summary: 同步单人导出提交流水（CSV/TXT，UTF-8 BOM；self 本人 / staff 指定学生）
+      description: >-
+        数据源只有 submit_logs（真实提交流水，固定 6 列：提交时间 / 平台 / 题号 / 题名 / 题目链接 / 状态）；
+        时间统一 Asia/Shanghai（YYYY-MM-DD HH:MM:SS）、按时间升序；平台为稳定枚举、状态为归一化英文
+        （AC/WA/TLE/MLE/RE/CE/OLE/PE/UNKNOWN）；题目链接由后端按 6 平台规则拼接，拼不出留空。
+        默认全部历史、全平台、全状态、CSV；班级/队伍请用 POST /v1/core/export/job（异步 ZIP）。
+        先鉴权后查库；行数超过上限（200000）返回 413；所有导出响应 Cache-Control: no-store。
+      operationId: Export_Records
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: scope
+        in: query
+        description: self=本人（学生/助教/管理员）/ user=staff 指定学生；class/team 走异步导出
+        schema:
+          type: string
+          enum:
+          - self
+          - user
+          - class
+          - team
+          default: self
+      - name: userId
+        in: query
+        description: scope=user 时必填，目标学生 ID（>0；不存在 404）
+        schema:
+          type: integer
+          format: int64
+      - name: from
+        in: query
+        description: 起始时间 unix 秒（含）；缺省 0=全部历史；负数 400
+        schema:
+          type: integer
+          format: int64
+      - name: to
+        in: query
+        description: 结束时间 unix 秒（不含）；缺省 now；必须 > from 且 <= now+60s
+        schema:
+          type: integer
+          format: int64
+      - name: platforms
+        in: query
+        description: 平台 CSV（精确枚举 CodeForces/AtCoder/NowCoder/LuoGu/QOJ/LeetCode）；空=全部；非法 400
+        schema:
+          type: string
+      - name: onlyAc
+        in: query
+        description: 仅 AC 提交（默认 false；按 verdict='AC' 过滤真实流水）
+        schema:
+          type: boolean
+          default: false
+      - name: format
+        in: query
+        description: csv=逗号分隔 / txt=Tab 分隔（TSV）；均带 UTF-8 BOM
+        schema:
+          type: string
+          enum:
+          - csv
+          - txt
+          default: csv
+      responses:
+        '200':
+          description: '单文件流（CSV: text/csv；TXT: text/plain；UTF-8 BOM，CRLF 行尾）'
+          headers:
+            Content-Disposition:
+              description: attachment; filename="export-user-<id>.<ext>"; filename*=UTF-8''<percent-encoded 学号-姓名>
+              schema:
+                type: string
+            Cache-Control:
+              description: no-store
+              schema:
+                type: string
+            X-Content-Type-Options:
+              description: nosniff
+              schema:
+                type: string
+            X-Jufe-Export-Rows:
+              description: 实际导出行数（不含表头，与审计 detail.rows 一致）
+              schema:
+                type: integer
+            X-Jufe-Export-Students:
+              description: 导出学生数（同步单人导出恒为 1）
+              schema:
+                type: integer
+          content:
+            text/csv:
+              schema:
+                type: string
+                format: binary
+            text/plain:
+              schema:
+                type: string
+                format: binary
+        '400':
+          description: '导出参数不合法：{code:40001,message:…}（scope/format/from/to/平台非法，或 class/team 调同步接口）'
+        '401':
+          description: 未登录（会话中间件统一返回）
+        '403':
+          description: '无权导出：{code:40301,message:…}（学生导他人/班级；教师导自己）'
+        '404':
+          description: '目标学生不存在：{code:40401,message:…}'
+        '413':
+          description: '行数超过单次上限：{code:41301,message:…}（缩小时间范围或分平台导出）'
+        '429':
+          description: '导出过于频繁/繁忙：{code:42901,message:…}，带 Retry-After 响应头（秒）'
+        '500':
+          description: '导出失败：{code:50000,message:导出失败，请稍后重试}'
   /v1/core/task/badge:
     get:
       tags:
@@ -6658,3 +6769,5 @@ tags:
   description: 后台任务治理（管理员）：全站任务列表含归档
 - name: Culture
   description: 二期文化板块：5 栏目、投稿审核（学生 pending）、点赞/收藏、荣誉墙、图片上传与出图
+- name: Export
+  description: 历史做题记录导出：同步单人 CSV/TXT（submit_logs 真实流水，6 列、UTF-8 BOM、题目链接后端拼接）

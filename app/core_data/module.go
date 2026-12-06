@@ -45,6 +45,7 @@ type Module struct {
 	taskService       *coresvc.TaskService
 	cultureService    *coresvc.CultureService
 	contestCalendar   *coresvc.ContestCalendarService
+	exportService     *coresvc.ExportService
 
 	mu      sync.Mutex
 	started bool
@@ -91,6 +92,8 @@ func NewModule(db *gorm.DB, rdb *redis.Client, redisOpt asynq.RedisClientOpt) (*
 	contestCalendarDal := dal.NewContestCalendarDal(dataSet)
 	contestCalendarService := coresvc.NewContestCalendarService(contestCalendarDal)
 	contestCalendarTask := task.NewContestCalendarTask(contestCalendarDal)
+	// 历史做题记录导出：成员/学号解析走延迟绑定的 contracts.OrgBridge（holder 实现 UserBridge 内嵌 OrgBridge）。
+	exportService := coresvc.NewExportService(dataSet, holder)
 	consumer := service.NewConsumer(redisOpt, spiderUseCase, db)
 	cronTask := task.NewCronTask(spiderTask, dataSet, contestCalendarTask)
 
@@ -116,6 +119,7 @@ func NewModule(db *gorm.DB, rdb *redis.Client, redisOpt asynq.RedisClientOpt) (*
 		taskService:       taskService,
 		cultureService:    cultureService,
 		contestCalendar:   contestCalendarService,
+		exportService:     exportService,
 	}, nil
 }
 
@@ -149,6 +153,7 @@ func (m *Module) RegisterHTTP(s *khttp.Server) {
 		Task:            m.taskService,
 		Culture:         m.cultureService,
 		ContestCalendar: m.contestCalendar,
+		Export:          m.exportService,
 	})
 	coreserver.RegisterHTTP(s)
 }

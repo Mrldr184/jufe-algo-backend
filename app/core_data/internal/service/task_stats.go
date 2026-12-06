@@ -403,19 +403,6 @@ func (s *TaskService) Export(ctx context.Context, req *TaskExportRequest) (*Task
 	return export, nil
 }
 
-// safeCSVCell 防 CSV 公式注入：以 = + - @ 开头的文本加前导单引号（导出内容含用户可控标题）。
-func safeCSVCell(value string) string {
-	if value == "" {
-		return value
-	}
-	switch value[0] {
-	case '=', '+', '-', '@':
-		return "'" + value
-	default:
-		return value
-	}
-}
-
 // ---------------------------------------------------------------- 归档快照
 
 // taskSnapshotPayload 是 task_snapshots.payload 的结构（归档瞬间固化成员与完成结果）。

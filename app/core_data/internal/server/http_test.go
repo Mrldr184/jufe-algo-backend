@@ -36,7 +36,10 @@ func TestRegisterHTTPRegistersRoutes(t *testing.T) {
 	srv := khttp.NewServer()
 	// 文化板块路由注册要求 Culture service 非 nil（其余服务允许 nil，由注册函数自行判空）；
 	// 这里只验证路由表，不真正发请求，因此 DB 用零值即可。
-	BindCoreServices(CoreServices{Culture: service.NewCultureService(&data.Data{}, nil)})
+	BindCoreServices(CoreServices{
+		Culture: service.NewCultureService(&data.Data{}, nil),
+		Export:  service.NewExportService(&data.Data{}, nil),
+	})
 	RegisterHTTP(srv)
 
 	registered := make(map[string]bool)
@@ -63,6 +66,8 @@ func TestRegisterHTTPRegistersRoutes(t *testing.T) {
 		"GET /v1/core/spider/luogu/resolve-user",
 		"GET /v1/core/operation-logs",
 		"GET /v1/core/snapshot",
+		// 历史做题记录导出（PR1 同步单人导出）
+		"GET /v1/core/export/records",
 		"POST /v1/core/snapshot",
 		// 二期 B4 文化板块 18 条手写路由（全部登录态，不进白名单）
 		"GET /v1/core/culture/list",
