@@ -52,11 +52,17 @@ func (f *ExportFile) ContentDisposition() string {
 	if f == nil {
 		return ""
 	}
-	fallback := f.ASCIIFilename
+	return exportContentDisposition(f.Filename, f.ASCIIFilename)
+}
+
+// exportContentDisposition 生成 RFC 5987 Content-Disposition（ASCII 兜底 + filename*=UTF-8 百分号编码）。
+// 同步单文件与异步 ZIP 共用，防响应头注入/跨端乱码（03 §3.1）。
+func exportContentDisposition(filename, asciiFilename string) string {
+	fallback := asciiFilename
 	if fallback == "" {
 		fallback = "export.csv"
 	}
-	return fmt.Sprintf("attachment; filename=%q; filename*=UTF-8''%s", fallback, url.PathEscape(f.Filename))
+	return fmt.Sprintf("attachment; filename=%q; filename*=UTF-8''%s", fallback, url.PathEscape(filename))
 }
 
 // exportTableWriter 把提交流水写成 CSV/TXT：先写 BOM + 表头，然后逐行写 6 列。
@@ -139,17 +145,21 @@ func buildSyncExportFile(member ExportMember, format string, rows []model.Submit
 	}, nil
 }
 
+// exportLocation 返回导出统一时区 Asia/Shanghai；tzdata 缺失时固定 +08:00，避免口径漂移。
+func exportLocation() *time.Location {
+	location, err := time.LoadLocation(exportTimezone)
+	if err != nil {
+		return time.FixedZone(exportTimezone, 8*60*60)
+	}
+	return location
+}
+
 // formatExportTime 把 TIMESTAMPTZ 转成 Asia/Shanghai 的 YYYY-MM-DD HH:MM:SS。
-// tzdata 缺失时固定 +08:00，避免与统计口径漂移。
 func formatExportTime(t time.Time) string {
 	if t.IsZero() {
 		return ""
 	}
-	location, err := time.LoadLocation(exportTimezone)
-	if err != nil {
-		location = time.FixedZone(exportTimezone, 8*60*60)
-	}
-	return t.In(location).Format(exportTimeLayout)
+	return t.In(exportLocation()).Format(exportTimeLayout)
 }
 
 // exportContentType 返回下载响应 Content-Type。
@@ -194,6 +204,48 @@ func buildExportFilename(member ExportMember, format string) string {
 // buildASCIIExportFilename 返回纯 ASCII 兜底文件名（响应头 filename=，不含用户可控字符）。
 func buildASCIIExportFilename(member ExportMember, format string) string {
 	return fmt.Sprintf("export-user-%d.%s", member.UserID, exportFileExt(format))
+}
+
+// buildAsyncZipFilename 生成异步 ZIP 下载名（03 §3.2）：
+// <班级名/队名>-历史做题记录-YYYYMMDD.zip（Asia/Shanghai 日期）+ 纯 ASCII 兜底。
+func buildAsyncZipFilename(scope, targetName string, targetID int64, now time.Time) (string, string) {
+	date := now.In(exportLocation()).Format("20060102")
+	base := strings.TrimSpace(targetName)
+	if base == "" {
+		base = scope
+	}
+	base = sanitizeExportFilename(base + "-历史做题记录-" + date)
+	if base == "" {
+		base = fmt.Sprintf("export-%s-%d", scope, targetID)
+	}
+	return base + ".zip", buildAsyncZipASCIIFilename(scope, targetID, now)
+}
+
+// buildAsyncZipASCIIFilename 返回纯 ASCII 兜底 ZIP 文件名（不含任何用户可控字符）。
+func buildAsyncZipASCIIFilename(scope string, targetID int64, now time.Time) string {
+	if scope == "" {
+		scope = "export"
+	}
+	return fmt.Sprintf("export-%s-%d-%s.zip", scope, targetID, now.In(exportLocation()).Format("20060102"))
+}
+
+// uniqueExportEntryName 保证 ZIP 内条目名不重复（重名/缺学号等极端场景）；
+// 冲突时追加 -<userId>（仍冲突再追加序号），避免同包条目互相覆盖。
+func uniqueExportEntryName(base string, used map[string]struct{}, userID int64, format string) string {
+	if _, exists := used[base]; !exists {
+		used[base] = struct{}{}
+		return base
+	}
+	ext := "." + exportFileExt(format)
+	stem := strings.TrimSuffix(base, ext)
+	candidate := fmt.Sprintf("%s-%d%s", stem, userID, ext)
+	for suffix := 2; ; suffix++ {
+		if _, exists := used[candidate]; !exists {
+			used[candidate] = struct{}{}
+			return candidate
+		}
+		candidate = fmt.Sprintf("%s-%d-%d%s", stem, userID, suffix, ext)
+	}
 }
 
 // sanitizeExportFilename 去掉文件名禁用字符/控制字符/CR/LF，trim 并截断到 80 字符。

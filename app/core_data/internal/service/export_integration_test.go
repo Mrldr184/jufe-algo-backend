@@ -86,7 +86,7 @@ func newExportIntegrationService(t *testing.T, limits ExportLimits) (*gorm.DB, *
 			2: {UserID: 2, Username: "stu2", Name: "李四", RoleID: 0, Status: "active", StudentID7: "023001235", StudentID10: "2023001235"},
 		},
 	}
-	service := newExportService(&data.Data{DB: db}, bridge, limits, time.Now, nil)
+	service := newExportService(&data.Data{DB: db}, bridge, nil, nil, limits, time.Now, nil)
 	return db, service, bridge
 }
 

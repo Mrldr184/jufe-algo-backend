@@ -311,6 +311,25 @@ DSN 的 host:port 必须是 `127.0.0.1:15433` 或 `localhost:15433`，否则测�
   缓存 key/失效清单/登录与参数校验；集成测试（-tags=integration）覆盖班级/团队汇总口径、完成人数与
   完成率、人工确认后计数更新、status 过滤、登录 401/参数 400/对象 404、ranking 行班级/团队名称。
 
+### 历史做题记录导出（PR1 同步单人 + PR2 异步 ZIP，已实现）
+
+- 数据源只有 `submit_logs`（真实流水，不补假行）；6 列固定：提交时间（Asia/Shanghai，升序）/平台/题号/题名/题目链接/状态；
+  题目链接由 `app/core_data/internal/problem/url.go` 按 6 平台规则现拼（拼不出留空；力扣 slug 故意拼接），
+  CSV/TXT 都写 UTF-8 BOM + CRLF，文件名 `学号-姓名.csv`（清洗 + RFC 5987 + ASCII 兜底）。
+- 接口（全部登录态、不进白名单；手写 handler 在 `internal/server/export_http.go`）：
+  `GET /v1/core/export/records`（同步单人 self/user）；`POST /v1/core/export/job`（班级/队伍异步 ZIP，202+jobId）；
+  `GET /v1/core/export/job?id=` / `GET /v1/core/export/job/file?id=` / `GET /v1/core/export/jobs?limit=`
+  （任务状态/下载/我的导出，仅发起人；非本人/不存在/过期统一 404「导出文件不存在或已过期」）。
+- 异步**零迁移**：Redis `export:job:v1:<jobId>`（hash，24h TTL）+ `export:user:v1:<uid>`（zset 最近 50 条）+
+  `export:user:v1:<uid>:active`（SETNX 10min 并发闸门）；ZIP 文件落 `EXPORT_DIR`（默认 `./data/exports`，
+  0600、`.tmp` → fsync → rename），cron 每 10 分钟清理 mtime>24h 的 `*.zip/*.tmp`；jobId=32 位小写 hex。
+- 独立 `asynq.Server`（queue=export、并发 1、MaxRetry=1、Timeout=10min、不支持取消）；消费者启动失败不 fatal，
+  异步接口降级 503（`EXPORT_ENABLED=false` 同效）；worker 重查成员/行数（创建时 + worker 双预检），
+  超限 `failed(too_large)`，幂等（success+文件存在直接返回）。
+- 权限与限流：学生只能导自己；助教/管理员/教师可导任意学生/班级/队伍（`CanExportOwnData/CanOperateUser/CanExportClassData`），
+  教师无 OJ 不能导自己；同步 6 次/分钟 + 全局并发 2、异步每用户 1 个进行中 + 10 次/小时；每次导出写
+  `operation_logs`（`export.records` / `export.job`，detail 含 rows/students/bytes/durationMs，不记文件内容）。
+
 ## 六、配置和密钥都在哪
 
 | 东西 | 在哪 | 注意事项 |
@@ -321,6 +340,8 @@ DSN 的 host:port 必须是 `127.0.0.1:15433` 或 `localhost:15433`，否则测�
 | 教师邀请码 | `TEACHER_INVITE_CODE` + 库内 `system_configs.register.invite_code.teacher` | 只用于教师注册（role3）；学生改为学号+姓名认领，旧 `REGISTER_INVITE_CODE` 已作废；v1 起 `system_configs` 以 `key` 为主键（无 id），不再有 `org.current_term` |
 | 初始管理员 | `BOOTSTRAP_ADMIN_USERNAME` / `BOOTSTRAP_ADMIN_PASSWORD` | 启动时幂等创建 role2；已有管理员则跳过；env 是网页明文密码，服务端 SHA-256 后 bcrypt；密码不写日志 |
 | 图片上传目录 | `UPLOAD_DIR` | 二期 B4 文化板块图片上传目录（默认 `./data/uploads`，按 `yyyy/mm/<随机>.<ext>` 落盘；目录需对服务运行用户可写） |
+| 导出落盘目录 | `EXPORT_DIR` | 历史做题记录异步 ZIP 目录（默认 `./data/exports`）；`render-configs.sh` 会 mkdir 0750 并 chown 运行用户，`preflight.sh` 校验可写 |
+| 导出总开关 | `EXPORT_ENABLED` | 默认 `true`；`false` 时异步导出接口降级 503（同步单人导出不受影响） |
 | 保留配置字段 | `server.jwt_secret`（`JWT_SECRET`） | `preflight.sh` 仍校验至少 32 位；目前登录走 Cookie 会话，该项仅作配置保留 |
 | 洛谷 / QOJ 抓取账号 | **禁止配置**（D9） | 服务端抓取已下线：`conf/oj.env` 不得出现 `LUOGU_USERNAME/LUOGU_PASSWORD/QOJ_USERNAME/QOJ_PASSWORD`，`preflight.sh` 会拦截；这两个平台只走浏览器同步插件（v1 断点在 `spider_sync_statuses.head_submit_id`，绑定表不再存断点），其余四个（CodeForces/AtCoder/NowCoder/力扣）照常抓。洛谷用户名→UID 解析接口保留，开关 `LUOGU_RESOLVE_USER_ENABLED`（默认开） |
 | 力扣抓取 | 公开免登接口（`leetcode.cn/graphql` + 提交日历） | 不需要账号密码；**仅中国站**，不支持 `leetcode.com`；受公开接口限流约束 |
