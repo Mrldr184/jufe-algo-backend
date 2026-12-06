@@ -10,7 +10,6 @@ import (
 	"encoding/csv"
 	"fmt"
 	"io"
-	"net/url"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -62,7 +61,39 @@ func exportContentDisposition(filename, asciiFilename string) string {
 	if fallback == "" {
 		fallback = "export.csv"
 	}
-	return fmt.Sprintf("attachment; filename=%q; filename*=UTF-8''%s", fallback, url.PathEscape(filename))
+	return fmt.Sprintf("attachment; filename=%q; filename*=UTF-8''%s", fallback, encodeRFC5987(filename))
+}
+
+// encodeRFC5987 按 RFC 5987 attr-char 白名单逐字节百分号编码（UTF-8 中文按字节编码）。
+//
+// 不能直接用 url.PathEscape：它按 path segment 规则放行 @ : = 等字符，而 RFC 5987 的 attr-char
+// 只允许 ALPHA / DIGIT / "!" "#" "$" "&" "+" "-" "." "^" "_" ` "|" "~"；
+// 其余字符（含空格、/、@、:、=、中文）必须 %XX，否则部分浏览器/代理会截断或乱码文件名。
+func encodeRFC5987(value string) string {
+	var builder strings.Builder
+	builder.Grow(len(value))
+	for i := 0; i < len(value); i++ {
+		c := value[i]
+		if isRFC5987AttrChar(c) {
+			builder.WriteByte(c)
+			continue
+		}
+		builder.WriteString(fmt.Sprintf("%%%02X", c))
+	}
+	return builder.String()
+}
+
+// isRFC5987AttrChar 判断字节是否属于 RFC 5987 attr-char（ALPHA / DIGIT / 指定符号）。
+func isRFC5987AttrChar(c byte) bool {
+	if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {
+		return true
+	}
+	switch c {
+	case '!', '#', '$', '&', '+', '-', '.', '^', '_', '`', '|', '~':
+		return true
+	default:
+		return false
+	}
 }
 
 // exportTableWriter 把提交流水写成 CSV/TXT：先写 BOM + 表头，然后逐行写 6 列。
@@ -93,13 +124,17 @@ func newExportTableWriter(w io.Writer, format string) (*exportTableWriter, error
 }
 
 // writeSubmitLog 写一行 6 列；每 500 行 Flush 一次，把错误尽早暴露给调用方。
+//
+// 题号列必须走 problem.UnifyKey：DB 历史数据里 CF/牛客的 problem_key 可能是「题号+题名」
+// （如 "1-A Game"、"21301 牛客练习赛"），直接导出会污染题号列；题名列保持原样（03 §4.1/§4.7）。
 func (w *exportTableWriter) writeSubmitLog(row model.SubmitLog) error {
+	platform := problem.Platform(row.Platform)
 	record := []string{
 		safeCSVCell(formatExportTime(row.Time)),
 		safeCSVCell(row.Platform),
-		safeCSVCell(row.ProblemKey),
+		safeCSVCell(problem.UnifyKey(platform, row.ProblemKey)),
 		safeCSVCell(row.ProblemName),
-		safeCSVCell(problem.URL(problem.Platform(row.Platform), row.ProblemKey)),
+		safeCSVCell(problem.URL(platform, row.ProblemKey)),
 		safeCSVCell(row.Verdict),
 	}
 	if err := w.writer.Write(record); err != nil {

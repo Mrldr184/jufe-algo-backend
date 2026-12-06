@@ -314,7 +314,8 @@ func TestExportRecordsSyncHappyPath(t *testing.T) {
 		t.Fatalf("表头 = %v, want %v", records[0], wantHeader)
 	}
 	wantFirst := []string{
-		"2026-03-12 20:10:41", "CodeForces", "1850A", "A+B Problem",
+		// 题号列已归一化（problem.UnifyKey）：1850A → 1850-A。
+		"2026-03-12 20:10:41", "CodeForces", "1850-A", "A+B Problem",
 		"https://codeforces.com/problemset/problem/1850/A", "WA",
 	}
 	if strings.Join(records[1], "|") != strings.Join(wantFirst, "|") {

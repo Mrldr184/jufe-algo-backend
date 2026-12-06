@@ -4,7 +4,9 @@ package server
 
 import (
 	"encoding/json"
+	stderrors "errors"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"jufe-algo/app/core_data/internal/service"
@@ -89,5 +91,30 @@ func TestWriteExportJSONStatusAndNoStore(t *testing.T) {
 	body := decodeExportBody(t, recorder)
 	if body["jobId"] != "0123456789abcdef0123456789abcdef" || body["status"] != "queued" {
 		t.Fatalf("body = %v", body)
+	}
+}
+
+// TestWrapExportQueryParamError 覆盖 verifier P2-3：query 参数解析失败必须包装成
+// ExportError 400/40001，而不是退化成 kratos 400（body code=HTTP 状态码）。
+func TestWrapExportQueryParamError(t *testing.T) {
+	err := wrapExportQueryParamError("limit")
+	var exportErr *service.ExportError
+	if !stderrors.As(err, &exportErr) || exportErr == nil {
+		t.Fatalf("wrapExportQueryParamError() = %T %v, want *service.ExportError", err, err)
+	}
+	if exportErr.HTTPStatus != 400 || exportErr.Code != service.ExportCodeInvalidParam {
+		t.Fatalf("错误 = %+v, want HTTP 400 + code %d", exportErr, service.ExportCodeInvalidParam)
+	}
+	if !strings.Contains(exportErr.Message, "limit") {
+		t.Fatalf("message = %q, want 含参数名", exportErr.Message)
+	}
+	recorder := httptest.NewRecorder()
+	writeExportJSONError(recorder, err)
+	if recorder.Code != 400 {
+		t.Fatalf("HTTP status = %d, want 400", recorder.Code)
+	}
+	body := decodeExportBody(t, recorder)
+	if body["code"] != float64(service.ExportCodeInvalidParam) {
+		t.Fatalf("body code = %v, want %d", body["code"], service.ExportCodeInvalidParam)
 	}
 }
