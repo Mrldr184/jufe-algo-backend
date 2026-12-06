@@ -17,25 +17,6 @@ info:
   title: ''
   version: 0.0.1
 paths:
-  /v1/agent/summary/recent:
-    get:
-      tags:
-      - Summary
-      operationId: Summary_GetRecentSummary
-      parameters:
-      - name: userId
-        in: query
-        schema:
-          type: string
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/api.agent.v1.summary.GetSummaryReply'
-      security:
-      - cookieAuth: []
   /v1/core/bulletin/create:
     post:
       tags:
@@ -214,10 +195,6 @@ paths:
       operationId: Contest_GetContestRanking
       parameters:
       - name: contestId
-        in: query
-        schema:
-          type: string
-      - name: groupId
         in: query
         schema:
           type: string
@@ -625,26 +602,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/api.user.v1.GetListRes'
-      security:
-      - cookieAuth: []
-  /v1/user/profile/set-email-enabled:
-    post:
-      tags:
-      - Profile
-      operationId: Profile_SetEmailEnabled
-      requestBody:
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/api.user.v1.SetEmailEnabledReq'
-        required: true
-      responses:
-        '200':
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/api.user.v1.SetEmailEnabledRes'
       security:
       - cookieAuth: []
   /v1/user/profile/update:
@@ -3679,7 +3636,7 @@ paths:
                         type: string
       responses:
         '200':
-          description: OK（data.taskId=新任务，data.archivedTaskId=已归档旧任务）
+          description: OK（data.taskId=新任务；旧任务已归档）
         '403':
           description: 非创建者/管理员
         '409':
@@ -4598,15 +4555,6 @@ components:
       name: jufe_sid
       description: 登录成功后下发的 HttpOnly 会话 Cookie（服务端 Redis Session，30 天绝对有效期 / 7 天滑动有效期）。
   schemas:
-    api.agent.v1.summary.GetSummaryReply:
-      type: object
-      properties:
-        code:
-          type: string
-        msg:
-          type: string
-        resp:
-          type: string
     api.core.v1.bulletin.BulletinInfo:
       type: object
       properties:
@@ -4837,8 +4785,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/api.core.v1.contest_log.ProblemResult'
-        groupId:
-          type: string
         username:
           type: string
       description: 排行榜项
@@ -5081,81 +5027,6 @@ components:
           type: string
         time:
           type: string
-    api.user.group.CreateReply:
-      type: object
-      properties:
-        id:
-          type: string
-        message:
-          type: string
-    api.user.group.CreateRequest:
-      type: object
-      properties:
-        name:
-          type: string
-        describe:
-          type: string
-    api.user.group.DeleteReply:
-      type: object
-      properties:
-        success:
-          type: boolean
-    api.user.group.DeleteRequest:
-      type: object
-      properties:
-        id:
-          type: string
-    api.user.group.GetReply:
-      type: object
-      properties:
-        id:
-          type: string
-        name:
-          type: string
-        describe:
-          type: string
-        users:
-          type: array
-          items:
-            $ref: '#/components/schemas/api.user.group.User'
-    api.user.group.ListReply:
-      type: object
-      properties:
-        list:
-          type: array
-          items:
-            $ref: '#/components/schemas/api.user.group.GetReply'
-        total:
-          type: string
-    api.user.group.UpdateReply:
-      type: object
-      properties:
-        success:
-          type: boolean
-    api.user.group.UpdateRequest:
-      type: object
-      properties:
-        id:
-          type: string
-        name:
-          type: string
-        describe:
-          type: string
-    api.user.group.User:
-      type: object
-      properties:
-        userId:
-          type: string
-        username:
-          type: string
-        name:
-          type: string
-        groupId:
-          type: string
-        avatar:
-          type: string
-        lastSubmit:
-          type: string
     api.user.v1.GetByIdRes:
       type: object
       properties:
@@ -5167,12 +5038,8 @@ components:
           type: string
         email:
           type: string
-        groupId:
-          type: string
         avatar:
           type: string
-        emailEnabled:
-          type: boolean
         roleId:
           type: integer
           format: int32
@@ -5210,8 +5077,6 @@ components:
           type: string
         avatar:
           type: string
-        groupId:
-          type: string
         username:
           type: string
     api.user.v1.GetByNameRes:
@@ -5246,8 +5111,6 @@ components:
           type: string
         name:
           type: string
-        groupId:
-          type: string
         avatar:
           type: string
         lastSubmit:
@@ -5255,13 +5118,6 @@ components:
         roleId:
           type: integer
           format: int32
-    api.user.v1.GetUserIdsByGroupRes:
-      type: object
-      properties:
-        userIds:
-          type: array
-          items:
-            type: string
     api.user.v1.LoginReq:
       type: object
       properties:
@@ -5278,20 +5134,6 @@ components:
           type: string
         jwtToken:
           type: string
-    api.user.v1.MoveGroupReq:
-      type: object
-      properties:
-        userId:
-          type: string
-        groupId:
-          type: string
-    api.user.v1.MoveGroupRes:
-      type: object
-      properties:
-        code:
-          type: string
-        message:
-          type: string
     api.user.v1.RegisterReq:
       type: object
       properties:
@@ -5303,8 +5145,6 @@ components:
           type: string
         email:
           type: string
-        groupId:
-          type: string
         inviteCode:
           type: string
     api.user.v1.RegisterRes:
@@ -5312,20 +5152,6 @@ components:
       properties:
         success:
           type: boolean
-        message:
-          type: string
-    api.user.v1.SetEmailEnabledReq:
-      type: object
-      properties:
-        userId:
-          type: string
-        enabled:
-          type: boolean
-    api.user.v1.SetEmailEnabledRes:
-      type: object
-      properties:
-        code:
-          type: string
         message:
           type: string
     api.user.v1.UpdateReq:
@@ -5405,8 +5231,6 @@ components:
           type: integer
           format: int32
           description: 0 学生 / 1 助教 / 2 管理员 / 3 教师
-        emailEnabled:
-          type: boolean
         studentId7:
           type: string
           description: 7 位学号（由单列 student_id 的 DB 生成列派生，只读；教师/管理员为空）
@@ -5540,13 +5364,6 @@ components:
           description: 展示名（class/team 行同时为班级名/团队名）
         avatar:
           type: string
-        groupId:
-          type: integer
-          format: int64
-          description: Deprecated（旧分组已下线，恒为 0；下一版删除）
-        groupName:
-          type: string
-          description: Deprecated（恒为空；下一版删除）
         classId:
           type: integer
           format: int64
@@ -5960,17 +5777,10 @@ components:
           format: int64
         title:
           type: string
-        startAt:
-          type: integer
-          format: int64
-          description: Unix 秒
         dueAt:
           type: integer
           format: int64
           description: Unix 秒
-        status:
-          type: string
-          description: active / archived
         itemCount:
           type: integer
           description: 任务项数量
@@ -6295,9 +6105,6 @@ components:
         status:
           type: string
           enum: [active, archived]
-        archivedBy:
-          type: integer
-          format: int64
         archivedAt:
           type: integer
           format: int64
@@ -6392,21 +6199,6 @@ components:
     TaskStatsData:
       type: object
       properties:
-        taskId:
-          type: integer
-          format: int64
-        title:
-          type: string
-        status:
-          type: string
-        startAt:
-          type: integer
-          format: int64
-        dueAt:
-          type: integer
-          format: int64
-        expired:
-          type: boolean
         totalMembers:
           type: integer
           format: int32
@@ -6738,14 +6530,12 @@ tags:
   description: 公告服务：管理员和教练可发布/编辑/删除公告，所有人可查看
 - name: Contest
   description: 竞赛服务
-- name: Group
 - name: Profile
 - name: Role
   description: 角色服务：查看角色列表、设置用户角色
 - name: Spider
 - name: Statistic
 - name: Submit
-- name: Summary
 - name: Team
   description: 团队服务（二期申请制）：列表/详情/申请/审批/移出/退出/转让/解散/统计/红点
 - name: AdminTeam

@@ -49,9 +49,6 @@ func TestProfileServicePermissionGates(t *testing.T) {
 	if _, err := p.Update(studentCtx(), &profile.UpdateReq{UserId: 5, Name: "x"}); kerrors.Code(err) != 403 {
 		t.Fatalf("学生改他人资料 code = %d, want 403", kerrors.Code(err))
 	}
-	if _, err := p.SetEmailEnabled(studentCtx(), &profile.SetEmailEnabledReq{UserId: 5}); kerrors.Code(err) != 403 {
-		t.Fatalf("学生改他人邮件开关 code = %d, want 403", kerrors.Code(err))
-	}
 	if _, err := p.ChangePassword(studentCtx(), &ChangePasswordRequest{UserId: 5, NewPassword: "12345678"}); kerrors.Code(err) != 403 {
 		t.Fatalf("学生重置他人密码 code = %d, want 403", kerrors.Code(err))
 	}

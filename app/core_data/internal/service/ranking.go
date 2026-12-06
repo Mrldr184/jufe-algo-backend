@@ -83,17 +83,12 @@ type RankingPeriod struct {
 //     TeamID/TeamName（当前团队；R17：排行榜显示姓名+班级+团队，不显示学号）；
 //   - class 行：ClassID/ClassName/ClassType/Members/TotalAC/AvgAC/WeekAC（ID=ClassID；v1 无 term）；
 //   - team 行：TeamID/TeamName/Members/TotalAC/AvgAC/WeekAC（ID=TeamID）。
-//
-// 旧 groupId/groupName 已随 groups 下线恒为 0/空，仅按 spec §10.3 保留一版兼容，
-// 下一版删除；前端只应读 classId/teamId。
 type RankingRow struct {
 	ID                int64          `json:"id"`
 	UserID            int64          `json:"userId,omitempty"`
 	Username          string         `json:"username,omitempty"`
 	Name              string         `json:"name"`
 	Avatar            string         `json:"avatar"`
-	GroupID           int64          `json:"groupId"`             // Deprecated: 旧分组已下线，恒为 0
-	GroupName         string         `json:"groupName,omitempty"` // Deprecated: 恒为空
 	Describe          string         `json:"describe,omitempty"`
 	AcCount           int64          `json:"acCount"`
 	SubmitCount       int64          `json:"submitCount"`

@@ -2,7 +2,7 @@
 
 package service
 
-// 二期任务系统集成测试（默认不参与 CI）：需要真实 PostgreSQL 16（迁移 0009）。
+// 二期任务系统集成测试（默认不参与 CI）：需要真实 PostgreSQL 16（migrations/0001_v1_baseline.sql）。
 //
 //	JUFE_TEST_POSTGRES_DSN="postgres://postgres:postgres@127.0.0.1:15433/algo?sslmode=disable" \
 //	  go test -tags=integration -run TestTaskIntegration ./app/core_data/internal/service
@@ -459,9 +459,6 @@ func TestTaskIntegrationCountWindowBoundary(t *testing.T) {
 
 	stats, err := service.Stats(teacherCtx, &TaskStatsRequest{TaskID: taskID})
 	mustTaskErrNil(t, err, "获取过期任务统计")
-	if !stats.Data.Expired {
-		t.Fatal("已过截止时间的任务应标记 expired")
-	}
 	doneCount := stats.Data.Items[0].DoneCount
 	if doneCount != 1 {
 		t.Fatalf("刷题量达标人数 = %d, want 1（user1 窗口内去重 2 题达标，user2 只有 1 题）", doneCount)
@@ -669,6 +666,24 @@ func TestTaskIntegrationArchiveSnapshot(t *testing.T) {
 	mustTaskCode(t, err, 409, "归档后手动确认")
 }
 
+// TestTaskIntegrationArchiveDetailMissingSnapshot 回归 nil bug：归档快照缺失必须返回 5xx，不能 200 空响应。
+func TestTaskIntegrationArchiveDetailMissingSnapshot(t *testing.T) {
+	db, _, service, teacherCtx, _ := newTaskIntegrationEnv(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	taskID := createTaskFixture(t, service, teacherCtx, "缺快照任务", now.Add(-time.Hour), now.Add(time.Hour),
+		[]TaskTargetInput{{TargetType: "class", TargetID: 10}},
+		[]TaskItemInput{{ItemType: "manual", ManualTitle: "交作业"}})
+	if _, err := service.Archive(teacherCtx, &TaskArchiveRequest{TaskID: taskID}); err != nil {
+		t.Fatalf("归档任务失败: %v", err)
+	}
+	if err := db.Exec("DELETE FROM task_snapshots WHERE task_id = ?", taskID).Error; err != nil {
+		t.Fatalf("删除快照失败: %v", err)
+	}
+	if _, err := service.ArchiveDetail(teacherCtx, &TaskArchiveDetailRequest{ID: taskID}); kerrors.Code(err) != 500 {
+		t.Fatalf("快照缺失应返回 500，实际 err=%v", err)
+	}
+}
+
 // deleteOrgUserClass 模拟学生转班：清空行政班归属。
 func deleteOrgUserClass(bridge *fakeTaskOrgBridge, userID int64) {
 	user, ok := bridge.users[userID]
@@ -697,7 +712,7 @@ func TestTaskIntegrationUpdateAndExport(t *testing.T) {
 		},
 	})
 	mustTaskErrNil(t, err, "修改任务")
-	if updateReply.Data.ArchivedTaskID != oldTaskID || updateReply.Data.TaskID == oldTaskID || updateReply.Data.TaskID <= 0 {
+	if updateReply.Data.TaskID == oldTaskID || updateReply.Data.TaskID <= 0 {
 		t.Fatalf("修改任务返回值错误: %+v", updateReply.Data)
 	}
 	oldTask, err := service.dal.GetTask(context.Background(), oldTaskID)

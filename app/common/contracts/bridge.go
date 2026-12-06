@@ -1,9 +1,8 @@
 // Package contracts 定义模块化单体的进程内契约。
 //
 // 1A 合并为单进程后，模块之间不再经过 gRPC/Consul，而是直接依赖这里的纯 Go 接口：
-//   - UserBridge 由 app/user 实现，供 core_data（比赛排行榜选人）与可选 agent 调用；
-//   - CoreBridge 由 app/core_data 实现，供 user（资料页最近提交、OJ 绑定、删号清库）调用；
-//   - AgentCoreBridge 是 docs/06 §3A.1 脚注允许的只读扩展，仅服务 agent 内置工具。
+//   - UserBridge 由 app/user 实现，供 core_data（任务/文化/排行榜等）调用；
+//   - CoreBridge 由 app/core_data 实现，供 user（资料页最近提交、OJ 绑定、删号清库）调用。
 //
 // 约束（app/common/contracts/boundary_test.go 会强制）：app/user 不得直接操作
 // submit_logs / platforms 等 core_data 专属表，删除用户数据必须走 CoreBridge.PurgeUserDataTx。
@@ -14,22 +13,17 @@ import (
 	"errors"
 	"time"
 
-	"jufe-algo/api/core/v1/statistic"
-	"jufe-algo/api/core/v1/submit_log"
-
 	"gorm.io/gorm"
 )
 
 // UserBrief 是跨模块传递的用户摘要。
-// 字段与 docs/06 §3A.1 一致；EmailEnabled 为 agent 邮件开关所需的只读补充字段。
 type UserBrief struct {
-	UserID       int64
-	Username     string
-	Name         string
-	Avatar       string
-	Email        string
-	RoleID       int
-	EmailEnabled bool
+	UserID   int64
+	Username string
+	Name     string
+	Avatar   string
+	Email    string
+	RoleID   int
 }
 
 // UserACStat 是用户维度的 AC 统计快照，供 user 模块计算团队统计（避免 user 直查 core_data 表）。
@@ -79,7 +73,7 @@ var (
 	ErrPluginTokenRiskReaccept = errors.New("plugin token risk version mismatch")
 )
 
-// UserBridge 由 app/user 模块实现，供 core_data 与可选 agent 进程内直接调用（零网络/零 gRPC）。
+// UserBridge 由 app/user 模块实现，供 core_data 进程内直接调用（零网络/零 gRPC）。
 //
 // 二期 B3 起内嵌 OrgBridge：任务系统需要按班级/团队实时解析目标成员与用户组织归属，
 // 由 user 模块提供只读实现，core_data 不直接 JOIN user 模块的表。
@@ -92,7 +86,7 @@ type UserBridge interface {
 	ValidatePluginToken(ctx context.Context, token, scope string) (*PluginTokenInfo, error)
 }
 
-// CoreBridge 由 app/core_data 模块实现，供 user 与可选 agent 进程内直接调用。
+// CoreBridge 由 app/core_data 模块实现，供 user 进程内直接调用。
 type CoreBridge interface {
 	GetLastSubmitTimes(ctx context.Context, userIDs []int64) (map[int64]int64, error)
 	GetUserSpiders(ctx context.Context, userID int64) ([]SpiderAccount, error)
@@ -103,14 +97,4 @@ type CoreBridge interface {
 	InvalidateUserCache(ctx context.Context, userID int64)
 	// GetUserACStats 批量返回用户 AC 统计快照（团队统计用；只读、最小字段、SQL 留在 core_data）。
 	GetUserACStats(ctx context.Context, userIDs []int64) (map[int64]UserACStat, error)
-}
-
-// AgentCoreBridge 是 CoreBridge 的子接口（docs/06 §3A.1 脚注允许的只读扩展），
-// 仅供 app/agent 的 AI 工具读取统计数据，用于消除 agent 侧的 5 处 grpc.DialInsecure。
-// 返回值直接复用 api 层的 proto 结构，避免复制一套统计 DTO。
-type AgentCoreBridge interface {
-	CoreBridge
-	PeriodCount(ctx context.Context, req *statistic.PeriodCountReq) (*statistic.PeriodCountResp, error)
-	Heatmap(ctx context.Context, req *statistic.HeatmapReq) (*statistic.HeatmapResp, error)
-	GetSubmitLog(ctx context.Context, req *submit_log.GetSubmitLogReq) (*submit_log.GetSubmitLogRes, error)
 }

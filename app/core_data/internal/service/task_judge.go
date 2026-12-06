@@ -150,11 +150,6 @@ func (s *TaskService) judgeUsers(ctx context.Context, task *model.Task, items []
 	return s.judgeUsersWithDB(ctx, s.db, task, items, userIDs)
 }
 
-// judgeUsersTx 在事务内批量判定（归档快照必须在 tasks 行锁内构建，保证 checks 不漏）。
-func (s *TaskService) judgeUsersTx(ctx context.Context, tx *gorm.DB, task *model.Task, items []model.TaskItem, userIDs []int64) (map[int64]*TaskProgress, error) {
-	return s.judgeUsersWithDB(ctx, tx, task, items, userIDs)
-}
-
 // judgeUsersWithDB 是判定批量的共用实现：db 可以是事务句柄（归档）或默认连接（统计）。
 func (s *TaskService) judgeUsersWithDB(ctx context.Context, db *gorm.DB, task *model.Task, items []model.TaskItem, userIDs []int64) (map[int64]*TaskProgress, error) {
 	result := make(map[int64]*TaskProgress, len(userIDs))

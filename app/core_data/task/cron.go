@@ -14,7 +14,6 @@ import (
 
 type CronTask struct {
 	spider   *SpiderTask
-	summary  *SummaryTask
 	calendar *ContestCalendarTask
 	db       *gorm.DB
 	// calendarFirstRoundDelay 是赛历首轮延后（默认 30s；单测可缩短）。
@@ -24,11 +23,10 @@ type CronTask struct {
 	mu                      sync.RWMutex
 }
 
-func NewCronTask(spider *SpiderTask, data *data.Data, summary *SummaryTask, calendar *ContestCalendarTask) *CronTask {
+func NewCronTask(spider *SpiderTask, data *data.Data, calendar *ContestCalendarTask) *CronTask {
 	return &CronTask{
 		spider:                  spider,
 		db:                      data.DB,
-		summary:                 summary,
 		calendar:                calendar,
 		calendarFirstRoundDelay: ContestCalendarFirstRoundDelay,
 		stopCh:                  make(chan struct{}),
@@ -84,21 +82,7 @@ func (t *CronTask) Do() {
 			_, _ = t.spider.Do(v, model.SpiderJobKindCron, "", "cron", 0)
 		}
 	})
-	_, _ = t.cron.AddFunc("30 7 * * *", func() {
-		// 早7点半进行一次总结
-		userIds := t.getUserIds()
-		for _, v := range userIds {
-			t.summary.Do(v, "PersonalLastDay")
-		}
-	})
-	_, _ = t.cron.AddFunc("1 6,9,12,15,18,21,0 * * *", func() {
-		// 每6 9 12 15 18 21 24 进行一次总结
-		userIds := t.getUserIds()
-		for _, v := range userIds {
-			t.summary.Do(v, "PersonalRecent")
-		}
-	})
-	// C3 赛历：CF/AtCoder 每小时、力扣每 6 小时；注册失败只记日志（不影响既有爬虫/总结 cron）。
+	// C3 赛历：CF/AtCoder 每小时、力扣每 6 小时；注册失败只记日志（不影响既有爬虫 cron）。
 	if t.calendar != nil {
 		if err := t.calendar.Register(t.cron); err != nil {
 			log.Errorf("CronTask: 注册赛历 cron 失败: %v", err)

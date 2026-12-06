@@ -1,6 +1,6 @@
 package dal
 
-// 二期任务系统数据访问层（spec §8 / 迁移 0009）。
+// 二期任务系统数据访问层（spec §8 / migrations/0001_v1_baseline.sql）。
 //
 // 任务主体（tasks / task_items / task_targets）与人工确认（task_item_checks）在本模块；
 // 自动判定数据来自 core_data 自己的 submit_logs / user_solved_problems。
@@ -29,14 +29,6 @@ type TaskDal struct {
 // NewTaskDal 构造任务 DAL。
 func NewTaskDal(d *data.Data) *TaskDal {
 	return &TaskDal{db: d.DB}
-}
-
-// usableTx 返回事务句柄（nil 时回退默认连接）。
-func usableTx(tx *gorm.DB, db *gorm.DB) *gorm.DB {
-	if tx != nil {
-		return tx
-	}
-	return db
 }
 
 // lockForUpdate 构造 SELECT ... FOR UPDATE 子句。
@@ -150,21 +142,13 @@ func (d *TaskDal) CreateSnapshotTx(tx *gorm.DB, taskID int64, payload string) er
 	if tx == nil {
 		return fmt.Errorf("task dal: CreateSnapshotTx 需要事务")
 	}
-	return usableTx(tx, d.db).Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "task_id"}}, DoNothing: true}).
-		Create(&model.TaskSnapshot{TaskID: taskID, Payload: payload, CreatedAt: time.Now()}).Error
+	return tx.Clauses(clause.OnConflict{Columns: []clause.Column{{Name: "task_id"}}, DoNothing: true}).
+		Create(&model.TaskSnapshot{TaskID: taskID, Payload: payload}).Error
 }
 
 // GetSnapshot 读取归档快照；不存在返回 (nil, nil)。
 func (d *TaskDal) GetSnapshot(ctx context.Context, taskID int64) (*model.TaskSnapshot, error) {
 	return d.getSnapshot(d.db.WithContext(ctx), taskID)
-}
-
-// GetSnapshotTx 事务内读取归档快照（归档/补写快照的幂等分支用）。
-func (d *TaskDal) GetSnapshotTx(tx *gorm.DB, taskID int64) (*model.TaskSnapshot, error) {
-	if tx == nil {
-		return nil, fmt.Errorf("task dal: GetSnapshotTx 需要事务")
-	}
-	return d.getSnapshot(tx, taskID)
 }
 
 func (d *TaskDal) getSnapshot(db *gorm.DB, taskID int64) (*model.TaskSnapshot, error) {
@@ -184,7 +168,6 @@ func (d *TaskDal) getSnapshot(db *gorm.DB, taskID int64) (*model.TaskSnapshot, e
 
 // ListCreatedTasks 分页查询「我布置的」任务。
 func (d *TaskDal) ListCreatedTasks(ctx context.Context, creatorID int64, statuses []string, page, pageSize int64) ([]model.Task, int64, error) {
-	page, pageSize = normalizeTaskPage(page, pageSize)
 	base := d.db.WithContext(ctx).Model(&model.Task{}).Where("creator_id = ?", creatorID)
 	if len(statuses) > 0 {
 		base = base.Where("status IN ?", statuses)
@@ -205,7 +188,6 @@ func (d *TaskDal) ListCreatedTasks(ctx context.Context, creatorID int64, statuse
 
 // ListMemberTasks 分页查询「我收到的」active 任务：目标命中我的个人/行政班/选班班/团队，且非本人创建。
 func (d *TaskDal) ListMemberTasks(ctx context.Context, userID, classID, electiveClassID, teamID int64, page, pageSize int64) ([]model.Task, int64, error) {
-	page, pageSize = normalizeTaskPage(page, pageSize)
 	where, args := memberTaskTargetCondition(userID, classID, electiveClassID, teamID)
 	if where == "" {
 		return []model.Task{}, 0, nil
@@ -280,7 +262,6 @@ func memberTaskTargetCondition(userID, classID, electiveClassID, teamID int64) (
 
 // ListAdminTasks 后台全站任务列表（管理员）。
 func (d *TaskDal) ListAdminTasks(ctx context.Context, statuses []string, keyword string, page, pageSize int64) ([]model.Task, int64, error) {
-	page, pageSize = normalizeTaskPage(page, pageSize)
 	base := d.db.WithContext(ctx).Model(&model.Task{})
 	if len(statuses) > 0 {
 		base = base.Where("status IN ?", statuses)
@@ -317,22 +298,6 @@ func (d *TaskDal) ListTasksByTarget(ctx context.Context, targetType string, targ
 		return nil, err
 	}
 	return tasks, nil
-}
-
-func normalizeTaskPage(page, pageSize int64) (int64, int64) {
-	if page < 1 {
-		page = 1
-	}
-	if page > 100000 {
-		page = 100000
-	}
-	if pageSize < 1 {
-		pageSize = 10
-	}
-	if pageSize > 50 {
-		pageSize = 50
-	}
-	return page, pageSize
 }
 
 // ---------------------------------------------------------------- task_items / task_targets

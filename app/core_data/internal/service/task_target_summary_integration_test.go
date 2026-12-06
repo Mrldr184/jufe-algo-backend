@@ -68,7 +68,7 @@ func TestTaskTargetSummaryIntegration(t *testing.T) {
 	if row := byTask[task3]; row.ItemCount != 1 || row.TotalMembers != 2 || row.DoneMembers != 2 || row.CompletionRate != 100 {
 		t.Fatalf("task3 汇总 = %+v, want 2/2 rate100", row)
 	}
-	if row := byTask[task1]; row.Status != model.TaskStatusActive || row.StartAt <= 0 || row.DueAt <= 0 || row.Title != "任务1-指定题" {
+	if row := byTask[task1]; row.DueAt <= 0 || row.Title != "任务1-指定题" {
 		t.Fatalf("task1 字段 = %+v", row)
 	}
 
@@ -119,7 +119,7 @@ func TestTaskTargetSummaryIntegration(t *testing.T) {
 	}
 	archivedReply, err := service.TargetSummary(studentCtx, &TaskTargetSummaryRequest{TargetType: "class", TargetID: 10, Status: "archived"})
 	mustTaskErrNil(t, err, "archived 汇总")
-	if archivedReply.Data.Total != 1 || archivedReply.Data.List[0].TaskID != task1 || archivedReply.Data.List[0].Status != model.TaskStatusArchived {
+	if archivedReply.Data.Total != 1 || archivedReply.Data.List[0].TaskID != task1 {
 		t.Fatalf("archived 汇总 = %+v, want only task1", archivedReply.Data)
 	}
 	allReply, err := service.TargetSummary(studentCtx, &TaskTargetSummaryRequest{TargetType: "class", TargetID: 10, Status: "all"})

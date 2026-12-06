@@ -1,6 +1,6 @@
 package core_data
 
-// 本文件实现 contracts.CoreBridge / contracts.AgentCoreBridge（进程内、零网络），
+// 本文件实现 contracts.CoreBridge（进程内、零网络），
 // 以及 core_data 侧对 contracts.UserBridge 的延迟绑定持有器。
 //
 // 装配顺序（docs/06 §3A.1）：core_data 模块先构造（此时 user 模块还不存在），
@@ -16,7 +16,6 @@ import (
 	"time"
 
 	corespider "jufe-algo/api/core/v1/spider"
-	"jufe-algo/api/core/v1/statistic"
 	"jufe-algo/api/core/v1/submit_log"
 	"jufe-algo/app/common/contracts"
 	"jufe-algo/app/common/utils"
@@ -30,13 +29,12 @@ import (
 // ErrUserBridgeNotBound 表示 core_data 在绑定 user 模块之前调用了用户相关能力。
 var ErrUserBridgeNotBound = errors.New("core_data: UserBridge 尚未绑定，拒绝调用")
 
-// coreBridge 实现 contracts.CoreBridge 与 contracts.AgentCoreBridge。
+// coreBridge 实现 contracts.CoreBridge。
 type coreBridge struct {
 	db         *gorm.DB
 	rdb        *redis.Client
 	submitLog  *service.SubmitLogService
 	spider     *service.SpiderService
-	statistic  *service.StatisticService
 	clientSync *service.ClientSyncService
 }
 
@@ -106,30 +104,6 @@ func (b *coreBridge) InvalidateUserCache(ctx context.Context, userID int64) {
 		return
 	}
 	bizservice.InvalidateUserCache(ctx, b.rdb, userID)
-}
-
-// PeriodCount 供 agent 的 statistic_period 工具使用。
-func (b *coreBridge) PeriodCount(ctx context.Context, req *statistic.PeriodCountReq) (*statistic.PeriodCountResp, error) {
-	if b == nil || b.statistic == nil {
-		return nil, fmt.Errorf("core bridge: StatisticService 未初始化")
-	}
-	return b.statistic.PeriodCount(ctx, req)
-}
-
-// Heatmap 供 agent 的提交热力图工具使用。
-func (b *coreBridge) Heatmap(ctx context.Context, req *statistic.HeatmapReq) (*statistic.HeatmapResp, error) {
-	if b == nil || b.statistic == nil {
-		return nil, fmt.Errorf("core bridge: StatisticService 未初始化")
-	}
-	return b.statistic.Heatmap(ctx, req)
-}
-
-// GetSubmitLog 供 agent 的 submit_log 工具使用。
-func (b *coreBridge) GetSubmitLog(ctx context.Context, req *submit_log.GetSubmitLogReq) (*submit_log.GetSubmitLogRes, error) {
-	if b == nil || b.submitLog == nil {
-		return nil, fmt.Errorf("core bridge: SubmitLogService 未初始化")
-	}
-	return b.submitLog.GetSubmitLog(ctx, req)
 }
 
 // userBridgeHolder 延迟持有 user 模块桥接实现。

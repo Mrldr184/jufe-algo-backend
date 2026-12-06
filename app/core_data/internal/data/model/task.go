@@ -1,6 +1,6 @@
 package model
 
-// 二期任务系统模型（spec §8.1 / 迁移 0009）。
+// 二期任务系统模型（spec §8.1 / migrations/0001_v1_baseline.sql）。
 //
 // 设计要点（R20-A）：
 //   - 自动判定结果（指定题/刷题量）查询时实时计算、不落库；
@@ -47,7 +47,7 @@ func IsTaskProblemPlatform(platform string) bool {
 	return false
 }
 
-// Task 对应 migrations/0009 的 tasks 表。
+// Task 对应 migrations/0001_v1_baseline.sql 的 tasks 表。
 type Task struct {
 	ID          uint       `gorm:"primaryKey"`
 	Title       string     `gorm:"column:title;type:varchar(200);not null"`
@@ -76,7 +76,7 @@ func (t *Task) IsExpired(now time.Time) bool {
 	return t != nil && !now.Before(t.DueAt)
 }
 
-// TaskItem 对应 migrations/0009 的 task_items 表。
+// TaskItem 对应 migrations/0001_v1_baseline.sql 的 task_items 表。
 type TaskItem struct {
 	ID          uint   `gorm:"primaryKey"`
 	TaskID      int64  `gorm:"column:task_id;not null"`
@@ -94,7 +94,7 @@ type TaskItem struct {
 // TableName 表名固定为 task_items。
 func (TaskItem) TableName() string { return "task_items" }
 
-// TaskTarget 对应 migrations/0009 的 task_targets 表。
+// TaskTarget 对应 migrations/0001_v1_baseline.sql 的 task_targets 表。
 type TaskTarget struct {
 	ID         uint   `gorm:"primaryKey"`
 	TaskID     int64  `gorm:"column:task_id;not null"`
@@ -105,7 +105,7 @@ type TaskTarget struct {
 // TableName 表名固定为 task_targets。
 func (TaskTarget) TableName() string { return "task_targets" }
 
-// TaskItemCheck 对应 migrations/0009 的 task_item_checks 表（人工确认/覆盖）。
+// TaskItemCheck 对应 migrations/0001_v1_baseline.sql 的 task_item_checks 表（人工确认/覆盖）。
 type TaskItemCheck struct {
 	TaskID    int64     `gorm:"column:task_id;not null"`
 	ItemID    int64     `gorm:"column:item_id;not null"`
@@ -118,11 +118,10 @@ type TaskItemCheck struct {
 // TableName 表名固定为 task_item_checks。
 func (TaskItemCheck) TableName() string { return "task_item_checks" }
 
-// TaskSnapshot 对应 migrations/0009 的 task_snapshots 表（归档快照，payload 为 JSONB）。
+// TaskSnapshot 对应 migrations/0001_v1_baseline.sql 的 task_snapshots 表（归档快照，payload 为 JSONB）。
 type TaskSnapshot struct {
-	TaskID    int64     `gorm:"column:task_id;primaryKey"`
-	Payload   string    `gorm:"column:payload;type:jsonb;not null"`
-	CreatedAt time.Time `gorm:"column:created_at"`
+	TaskID  int64  `gorm:"column:task_id;primaryKey"`
+	Payload string `gorm:"column:payload;type:jsonb;not null"`
 }
 
 // TableName 表名固定为 task_snapshots。

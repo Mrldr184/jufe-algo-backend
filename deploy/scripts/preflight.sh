@@ -164,7 +164,6 @@ required_env=(
   REDIS_PASSWORD
   SERVER_HTTP_ADDR
   JWT_SECRET
-  ENABLE_AGENT
 )
 
 for name in "${required_env[@]}"; do
@@ -191,32 +190,6 @@ fi
 # 1B 会话 Cookie：生产（HTTPS）必须 Secure；仅本地 HTTP 联调允许显式 false。
 if [[ "${SESSION_COOKIE_SECURE:-true}" != "true" ]]; then
   fail "SESSION_COOKIE_SECURE must be true in production (only local HTTP debugging may set false)"
-fi
-
-case "${ENABLE_AGENT:-}" in
-  0 | 1) ok "ENABLE_AGENT=${ENABLE_AGENT} (agent routes mounted only when 1)" ;;
-  *) fail "ENABLE_AGENT must be 0 or 1, got ${ENABLE_AGENT:-<unset>}" ;;
-esac
-
-if [[ "${ENABLE_AGENT:-0}" == "1" ]]; then
-  for name in AI_BASE_URL AI_MODEL AI_API_KEY; do
-    require_env_value "${name}"
-    warn_placeholder "${name}"
-  done
-  smtp_missing=0
-  for name in SMTP_HOST SMTP_PORT SMTP_USERNAME SMTP_PASSWORD SMTP_FROM; do
-    if [[ -z "${!name:-}" || "${!name:-}" == "0" ]]; then
-      warn "missing SMTP env: ${name}; email delivery will fail until SMTP is configured"
-      smtp_missing=1
-    else
-      warn_placeholder "${name}"
-    fi
-  done
-  if (( smtp_missing > 0 )); then
-    warn "AI summary can still run with SMTP incomplete; only email delivery is affected"
-  fi
-else
-  warn "agent module is disabled; AI summary and email delivery will be skipped"
 fi
 
 # 旧变量只做提示：1A 脚本不再读取它们，但保留在 .env 里供 3A.5 回滚 pre-1a 使用。

@@ -10,7 +10,7 @@
 
 ## 这个后端能做什么
 
-- **一个程序跑全站**：打包出来只有 1 个二进制 `jufe-algo`，内部按目录拆成 `user`（账号/团队/私信）、`core_data`（爬虫/统计/比赛/公告）和可选的 `agent`（AI 总结），跨模块通过接口直调，省内存也好维护。
+- **一个程序跑全站**：打包出来只有 1 个二进制 `jufe-algo`，内部按目录拆成 `user`（账号/团队/私信）、`core_data`（爬虫/统计/比赛/公告），跨模块通过接口直调，省内存也好维护。
 - **一个数据库 + 发布时一次性迁移**：所有数据都存在 PostgreSQL 单库 `algo` 里，由 `pressly/goose/v3` 管理版本化 SQL。迁移只在发布窗口执行一次（`./jufe-algo -migrate`，deploy 脚本自动调用），服务启动只校验 schema 版本，缺失/落后直接拒绝启动，不会在启动时改表。
 - **更稳的登录方式**：用 HttpOnly Cookie（`jufe_sid`）+ Redis 会话（`alexedwards/scs`），最长 30 天、连续 7 天不活跃自动失效；前端摸不到凭证，改密码或降级后旧登录态立刻失效。
 - **6 大 OJ 统一接入**：CodeForces / AtCoder / NowCoder / 力扣中国站由服务端队列（Redis + `hibiken/asynq`）定时抓取，网络抖动自动退避重试、彻底失败进归档记录；洛谷/QOJ 阶段 1 完成账号底座（用户名解析 UID、34 种语言映射、无服务端凭据时跳过定时重爬），浏览器插件在阶段 2 接入。所有平台统一 30 秒超时，判题状态归一化为 `AC`/`WA` 等标准词。
@@ -24,7 +24,7 @@
 ```mermaid
 flowchart LR
     U["浏览器 / 手机"] -->|HTTPS 443| N["Nginx<br/>静态网页 + /api/* 反代 + 限流"]
-    N -->|"/api/* → /v1/*"| A["jufe-algo 单进程<br/>127.0.0.1:8000<br/>user · core_data · agent（可选）"]
+    N -->|"/api/* → /v1/*"| A["jufe-algo 单进程<br/>127.0.0.1:8000<br/>user · core_data"]
     A -->|GORM| P[("PostgreSQL 16<br/>单库 algo")]
     A -->|"缓存 / 登录会话 / 抓取队列"| R[("Redis 7<br/>noeviction")]
     A -->|"排队抓取（asynq）"| OJ["CodeForces · AtCoder · NowCoder · LuoGu · QOJ · LeetCode(CN)"]
@@ -37,7 +37,6 @@ flowchart LR
 | `cmd/server/` | 唯一启动入口：连数据库和 Redis、校验 schema 版本（`-migrate` 模式只执行一次性发布迁移）、组装各模块、起 HTTP 服务和后台任务 |
 | `app/user/` | 注册登录、个人资料、角色权限、团队、站内私信 |
 | `app/core_data/` | OJ 账号绑定与爬虫、提交/比赛记录、统计和缓存、公告、周报/成就快照 |
-| `app/agent/` | 可选的 AI 训练总结模块（`ENABLE_AGENT=1` 才启用，默认关闭） |
 | `app/common/` | 公共配置、数据库/Redis 初始化、迁移、队列、登录鉴权、模块间接口契约 |
 | `api/` | Protobuf 接口定义（[openapi.yaml](./openapi.yaml) 覆盖全部注册接口） |
 | `migrations/` | 数据库 SQL 迁移文件（直接编译进二进制） |
@@ -81,15 +80,6 @@ data:
     password: replace-with-strong-password
     read_timeout: 1s
     write_timeout: 1s
-agent:
-  model: ""
-  secret: ""
-smtp:
-  host: ""
-  port: 0
-  username: ""
-  password: ""
-  from: ""
 YAML
 
 # 3) 先执行一次性 v1 迁移（发布时迁移；启动只校验 schema，不会自动建表）
@@ -149,9 +139,6 @@ bash deploy/scripts/deploy-release.sh
 | `JWT_SECRET` | 是 | - | 至少 32 位随机字符（配置保留字段，自检会校验长度） |
 | `SESSION_COOKIE_SECURE` | 建议 | `true` | 线上 HTTPS 必须 `true`；只有本地 HTTP 调试才写 `false` |
 | `REGISTER_INVITE_CODE` | 是 | - | 校队注册邀请码，代码里不再写死默认值 |
-| `ENABLE_AGENT` | 否 | `0` | 改成 `1` 才会开启 AI 训练总结模块 |
-| `AI_BASE_URL` / `AI_MODEL` / `AI_API_KEY` | 否 | - | 兼容 OpenAI 格式的模型配置（开 AI 模块时必填） |
-| `SMTP_*` | 否 | - | 发邮件配置；不配只是发不了邮件，不影响网站使用 |
 | `DB_BACKUP_*` | 否 | 见 `.env.example` | 数据库备份目录和保留策略（默认留最近 5 份且 7 天内） |
 | `OSS_BUCKET` / `OSS_PREFIX` / `OSS_ENDPOINT` | 否 | - | 可选：配了会把数据库备份顺手传到同地域阿里云 OSS |
 
@@ -190,9 +177,6 @@ bash deploy/scripts/deploy-release.sh
 | [golang.org/x/crypto](https://github.com/golang/crypto) | bcrypt 密码哈希与加密工具 | `BSD-3-Clause` |
 | [golang.org/x/time](https://github.com/golang/time) | 抓取限流 | `BSD-3-Clause` |
 | [go.uber.org/automaxprocs](https://github.com/uber-go/automaxprocs) | 按容器 CPU 配额自动设 GOMAXPROCS | `MIT` |
-| [go-kratos/blades](https://github.com/go-kratos/blades)（含 openai 适配） | 可选 AI 训练总结编排 | `MIT` |
-| [volcengine/volcengine-go-sdk](https://github.com/volcengine/volcengine-go-sdk) | 可选 AI 模型 SDK | `Apache-2.0` |
-| [go-gomail/gomail](https://github.com/go-gomail/gomail)（v2） | 发邮件通知（SMTP） | `MIT` |
 | [protobuf](https://github.com/protocolbuffers/protobuf-go) / [grpc-go](https://github.com/grpc/grpc-go) / [genproto](https://github.com/googleapis/go-genproto) | 接口类型生成与框架依赖 | `BSD-3-Clause` |
 | Go 标准库（含 `net/http` Cookie 与防 CSRF） | 运行时与 HTTP 基础能力 | `BSD-3-Clause` |
 

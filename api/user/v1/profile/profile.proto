@@ -28,23 +28,6 @@ service Profile {
       body: "*",
     };
   }
-  rpc MoveGroup (MoveGroupReq) returns (MoveGroupRes) {
-    option (google.api.http) = {
-      post: "/v1/user/profile/move-group",
-      body: "*",
-    };
-  }
-  rpc SetEmailEnabled (SetEmailEnabledReq) returns (SetEmailEnabledRes) {
-    option (google.api.http) = {
-      post: "/v1/user/profile/set-email-enabled",
-      body: "*",
-    };
-  }
-  rpc GetUserIdsByGroup (GetUserIdsByGroupReq) returns (GetUserIdsByGroupRes) {
-    option (google.api.http) = {
-      get: "/v1/user/profile/ids-by-group"
-    };
-  }
   rpc GetByIds (GetByIdsReq) returns (GetByIdsRes) {
     option (google.api.http) = {
       post: "/v1/user/profile/get-by-ids",
@@ -62,9 +45,7 @@ message GetByIdRes {
   string username = 2;
   string name = 3;
   string email = 4;
-  int64 groupId = 5;
   string avatar = 6;
-  bool emailEnabled = 8;
   int32 roleId = 9;
   message Spiders {
     string platform = 1;
@@ -95,7 +76,6 @@ message GetListRes {
     uint64 userId = 1;
     string username = 2;
     string name = 3;
-    int64 groupId = 5;
     string avatar = 6;
     string lastSubmit = 7;
     int32 roleId = 8;
@@ -117,34 +97,6 @@ message UpdateRes {
   string message = 2;
 }
 
-message MoveGroupReq {
-  uint64 userId = 1;
-  int64 groupId = 2;
-}
-
-message MoveGroupRes {
-  int64 code = 1;
-  string message = 2;
-}
-
-message SetEmailEnabledReq {
-  int64 userId = 1;
-  bool enabled = 2;
-}
-
-message SetEmailEnabledRes {
-  int64 code = 1;
-  string message = 2;
-}
-
-message GetUserIdsByGroupReq {
-  int64 groupId = 1;
-}
-
-message GetUserIdsByGroupRes {
-  repeated int64 userIds = 1;
-}
-
 message GetByIdsReq {
   repeated int64 userIds = 1;
 }
@@ -154,7 +106,6 @@ message GetByIdsRes {
     int64 userId = 1;
     string name = 2;
     string avatar = 3;
-    int64 group_id = 4;
     string username = 5;
   }
   repeated UserProfile profiles = 1;

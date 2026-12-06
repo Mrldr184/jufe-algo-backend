@@ -17,19 +17,6 @@ apply_compat_defaults() {
   export POSTGRES_DB="${POSTGRES_DB:-algo}"
   export SERVER_HTTP_ADDR="${SERVER_HTTP_ADDR:-127.0.0.1:8000}"
 
-  # agent 开关会渲染进 systemd 单元（Environment=ENABLE_AGENT=...），必须始终有值。
-  export ENABLE_AGENT="${ENABLE_AGENT:-0}"
-
-  # agent/smtp 是配置模板里的可选段：默认关闭时给空值/0，保证渲染出的 YAML 合法；
-  # ENABLE_AGENT=0 时进程根本不构造 agent 模块，这些值不参与任何逻辑。
-  export AI_MODEL="${AI_MODEL:-}"
-  export AI_API_KEY="${AI_API_KEY:-}"
-  export SMTP_HOST="${SMTP_HOST:-}"
-  export SMTP_PORT="${SMTP_PORT:-0}"
-  export SMTP_USERNAME="${SMTP_USERNAME:-}"
-  export SMTP_PASSWORD="${SMTP_PASSWORD:-}"
-  export SMTP_FROM="${SMTP_FROM:-}"
-
   # 3 批：Redis 水位/服务健康巡检 timer 的日历（默认每 10 分钟），渲染进
   # jufe-algo-healthcheck.timer；旧 .env 没有该变量时用这个默认值。
   export HEALTHCHECK_TIMER_ON_CALENDAR="${HEALTHCHECK_TIMER_ON_CALENDAR:-*:0/10}"

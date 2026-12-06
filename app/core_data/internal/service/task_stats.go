@@ -60,12 +60,6 @@ type TaskTargetStat struct {
 
 // TaskStatsData GET /v1/core/task/stats 的 data。
 type TaskStatsData struct {
-	TaskID           int64                  `json:"taskId"`
-	Title            string                 `json:"title"`
-	Status           string                 `json:"status"`
-	StartAt          int64                  `json:"startAt"`
-	DueAt            int64                  `json:"dueAt"`
-	Expired          bool                   `json:"expired"`
 	TotalMembers     int                    `json:"totalMembers"`
 	CompletedMembers int                    `json:"completedMembers"`
 	CompletionRate   float64                `json:"completionRate"`
@@ -222,12 +216,6 @@ func (s *TaskService) computeTaskStats(ctx context.Context, task *model.Task, ta
 // buildTaskStats 由已加载的 scope 组装统计数据。
 func (s *TaskService) buildTaskStats(ctx context.Context, task *model.Task, scope *taskScope, memberIDs []int64) *TaskStatsData {
 	data := &TaskStatsData{
-		TaskID:       int64(task.ID),
-		Title:        task.Title,
-		Status:       task.Status,
-		StartAt:      task.StartAt.Unix(),
-		DueAt:        task.DueAt.Unix(),
-		Expired:      task.IsExpired(time.Now()),
 		Items:        make([]TaskStatsItem, 0, len(scope.Items)),
 		Unfinished:   make([]TaskUnfinishedMember, 0),
 		ByTarget:     buildTargetStats(scope.Membership, scope.Progress),
@@ -432,14 +420,12 @@ func safeCSVCell(value string) string {
 
 // taskSnapshotPayload 是 task_snapshots.payload 的结构（归档瞬间固化成员与完成结果）。
 type taskSnapshotPayload struct {
-	Version    int                  `json:"version"`
 	ArchivedAt int64                `json:"archivedAt"`
 	Task       taskSnapshotTask     `json:"task"`
 	Items      []taskSnapshotItem   `json:"items"`
-	Targets    []taskSnapshotTarget `json:"targets"`
+	Targets    []TaskTargetInfo     `json:"targets"`
 	Members    []taskSnapshotMember `json:"members"`
 	Summary    taskSnapshotSummary  `json:"summary"`
-	ByTarget   []TaskTargetStat     `json:"byTarget"`
 }
 
 // taskSnapshotTask 快照里的任务主体（冻结归档时字段）。
@@ -470,14 +456,6 @@ type taskSnapshotItem struct {
 	Title       string `json:"title"`
 }
 
-// taskSnapshotTarget 快照里的布置对象。
-type taskSnapshotTarget struct {
-	TargetType string `json:"targetType"`
-	TargetID   int64  `json:"targetId"`
-	TargetName string `json:"targetName"`
-	Members    int    `json:"members"`
-}
-
 // taskSnapshotItemResult 快照里某成员某个 item 的完成结果。
 type taskSnapshotItemResult struct {
 	ItemID int64  `json:"itemId"`
@@ -487,18 +465,15 @@ type taskSnapshotItemResult struct {
 
 // taskSnapshotMember 快照里的成员完成记录（含学号，仅管理角色/本人可见）。
 type taskSnapshotMember struct {
-	UserID          int64                    `json:"userId"`
-	Username        string                   `json:"username"`
-	Name            string                   `json:"name"`
-	StudentID7      string                   `json:"studentId7"`
-	StudentID10     string                   `json:"studentId10"`
-	ClassID         int64                    `json:"classId"`
-	ElectiveClassID int64                    `json:"electiveClassId"`
-	TargetRefs      []string                 `json:"targetRefs"`
-	Done            bool                     `json:"done"`
-	DoneItems       int                      `json:"doneItems"`
-	TotalItems      int                      `json:"totalItems"`
-	Items           []taskSnapshotItemResult `json:"items"`
+	UserID      int64                    `json:"userId"`
+	Username    string                   `json:"username"`
+	Name        string                   `json:"name"`
+	StudentID7  string                   `json:"studentId7"`
+	StudentID10 string                   `json:"studentId10"`
+	Done        bool                     `json:"done"`
+	DoneItems   int                      `json:"doneItems"`
+	TotalItems  int                      `json:"totalItems"`
+	Items       []taskSnapshotItemResult `json:"items"`
 }
 
 // taskSnapshotSummary 快照汇总（不泄漏成员名单，可给本人看）。
@@ -511,18 +486,12 @@ type taskSnapshotSummary struct {
 
 // taskSnapshotMemberView 是普通成员查看归档任务时返回的裁剪快照（只看自己，不看他人学号）。
 type taskSnapshotMemberView struct {
-	Version    int                  `json:"version"`
-	ArchivedAt int64                `json:"archivedAt"`
-	Task       taskSnapshotTask     `json:"task"`
-	Items      []taskSnapshotItem   `json:"items"`
-	Targets    []taskSnapshotTarget `json:"targets"`
-	Summary    taskSnapshotSummary  `json:"summary"`
-	Member     *taskSnapshotMember  `json:"member"`
-}
-
-// buildSnapshotPayload 构建归档快照（成员为归档瞬间实时解析结果，写入后不再变化）。
-func (s *TaskService) buildSnapshotPayload(ctx context.Context, task *model.Task, items []model.TaskItem, targets []model.TaskTarget, archivedAt time.Time) (*taskSnapshotPayload, error) {
-	return s.buildSnapshotPayloadWithDB(ctx, s.db, task, items, targets, archivedAt)
+	ArchivedAt int64               `json:"archivedAt"`
+	Task       taskSnapshotTask    `json:"task"`
+	Items      []taskSnapshotItem  `json:"items"`
+	Targets    []TaskTargetInfo    `json:"targets"`
+	Summary    taskSnapshotSummary `json:"summary"`
+	Member     *taskSnapshotMember `json:"member"`
 }
 
 // buildSnapshotPayloadTx 在事务内构建归档快照：与 tasks 行锁同一事务，
@@ -531,7 +500,7 @@ func (s *TaskService) buildSnapshotPayloadTx(ctx context.Context, tx *gorm.DB, t
 	return s.buildSnapshotPayloadWithDB(ctx, tx, task, items, targets, archivedAt)
 }
 
-// buildSnapshotPayloadWithDB 是快照构建的共用实现：db 可以是事务句柄（归档）或默认连接（补写快照）。
+// buildSnapshotPayloadWithDB 是快照构建的共用实现：db 可以是事务句柄（归档）或默认连接。
 func (s *TaskService) buildSnapshotPayloadWithDB(ctx context.Context, db *gorm.DB, task *model.Task, items []model.TaskItem, targets []model.TaskTarget, archivedAt time.Time) (*taskSnapshotPayload, error) {
 	membership, err := s.resolveMembers(ctx, targets)
 	if err != nil {
@@ -549,7 +518,6 @@ func (s *TaskService) buildSnapshotPayloadWithDB(ctx context.Context, db *gorm.D
 		creatorName = brief.Name
 	}
 	payload := &taskSnapshotPayload{
-		Version:    1,
 		ArchivedAt: archivedAt.Unix(),
 		Task: taskSnapshotTask{
 			ID:          int64(task.ID),
@@ -563,11 +531,10 @@ func (s *TaskService) buildSnapshotPayloadWithDB(ctx context.Context, db *gorm.D
 			CreatedAt:   task.CreatedAt.Unix(),
 			ArchivedAt:  archivedAt.Unix(),
 		},
-		Items:    make([]taskSnapshotItem, 0, len(items)),
-		Targets:  make([]taskSnapshotTarget, 0, len(membership.Targets)),
-		Members:  make([]taskSnapshotMember, 0, len(membership.Members)),
-		ByTarget: buildTargetStats(membership, progress),
-		Summary:  taskSnapshotSummary{Items: make([]TaskStatsItem, 0, len(items))},
+		Items:   make([]taskSnapshotItem, 0, len(items)),
+		Targets: resolvedTargetInfos(membership),
+		Members: make([]taskSnapshotMember, 0, len(membership.Members)),
+		Summary: taskSnapshotSummary{Items: make([]TaskStatsItem, 0, len(items))},
 	}
 	for i := range items {
 		item := &items[i]
@@ -587,14 +554,6 @@ func (s *TaskService) buildSnapshotPayloadWithDB(ctx context.Context, db *gorm.D
 		}
 		payload.Items = append(payload.Items, snapshotItem)
 	}
-	for _, target := range membership.Targets {
-		payload.Targets = append(payload.Targets, taskSnapshotTarget{
-			TargetType: target.TargetType,
-			TargetID:   target.TargetID,
-			TargetName: target.TargetName,
-			Members:    len(target.MemberIDs),
-		})
-	}
 	doneCountByItem := make(map[int64]int, len(items))
 	completed := 0
 	for _, member := range membership.Members {
@@ -603,18 +562,15 @@ func (s *TaskService) buildSnapshotPayloadWithDB(ctx context.Context, db *gorm.D
 			continue
 		}
 		snapshotMember := taskSnapshotMember{
-			UserID:          member.UserID,
-			Username:        member.Username,
-			Name:            member.Name,
-			StudentID7:      member.StudentID7,
-			StudentID10:     member.StudentID10,
-			ClassID:         member.ClassID,
-			ElectiveClassID: member.ElectiveClassID,
-			TargetRefs:      member.TargetRefs,
-			Done:            memberProgress.Done,
-			DoneItems:       memberProgress.DoneItems,
-			TotalItems:      memberProgress.TotalItems,
-			Items:           make([]taskSnapshotItemResult, 0, len(memberProgress.Items)),
+			UserID:      member.UserID,
+			Username:    member.Username,
+			Name:        member.Name,
+			StudentID7:  member.StudentID7,
+			StudentID10: member.StudentID10,
+			Done:        memberProgress.Done,
+			DoneItems:   memberProgress.DoneItems,
+			TotalItems:  memberProgress.TotalItems,
+			Items:       make([]taskSnapshotItemResult, 0, len(memberProgress.Items)),
 		}
 		for _, itemProgress := range memberProgress.Items {
 			snapshotMember.Items = append(snapshotMember.Items, taskSnapshotItemResult{

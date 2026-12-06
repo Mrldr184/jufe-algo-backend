@@ -332,10 +332,10 @@ func TestTaskPermissionMatrix(t *testing.T) {
 }
 
 func TestIsOrgMemberActive(t *testing.T) {
-	if !isOrgMemberActive("") || !isOrgMemberActive("active") {
-		t.Fatal("空状态与 active 应视为在读")
+	if !isOrgMemberActive("active") {
+		t.Fatal("active 应视为在读")
 	}
-	for _, status := range []string{"left", "graduated", "disabled"} {
+	for _, status := range []string{"", "left", "graduated", "disabled"} {
 		if isOrgMemberActive(status) {
 			t.Fatalf("状态 %s 不应视为在读", status)
 		}

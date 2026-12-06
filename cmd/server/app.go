@@ -9,12 +9,11 @@ package main
 //  4. core_data 模块（此阶段禁止触发任何依赖 user 的调用）；
 //  5. user 模块（注入 coreBridge）；
 //  6. coreModule.BindUserBridge(userModule.UserBridge())；
-//  7. ENABLE_AGENT=1 时才构造可选 agent 模块；
-//  8. 启动自检（任一核心依赖缺失即失败并打印名称）；
-//  9. 唯一 Kratos HTTP Server：recovery + Session 鉴权中间件（1B 路线 A：
+//  7. 启动自检（任一核心依赖缺失即失败并打印名称）；
+//  8. 唯一 Kratos HTTP Server：recovery + Session 鉴权中间件（1B 路线 A：
 //     HttpOnly Cookie + Redis 会话，全站白名单仅登录/注册/登出），
-//     依次注册 user / core_data /（可选）agent 路由；
-// 10. 启动后台 Worker，BeforeStop 统一优雅关闭。
+//     依次注册 user / core_data 路由；
+//  9. 启动后台 Worker，BeforeStop 统一优雅关闭。
 
 import (
 	"context"
@@ -26,7 +25,6 @@ import (
 	"sort"
 	"strings"
 
-	"jufe-algo/app/agent"
 	"jufe-algo/app/common/conf"
 	gormdata "jufe-algo/app/common/data/gorm"
 	"jufe-algo/app/common/data/migrate"
@@ -113,21 +111,6 @@ func newApp(bc *conf.Bootstrap, logger log.Logger) (*kratos.App, func(), error) 
 		return nil, func() {}, err
 	}
 
-	// 6. 可选 agent 模块。
-	var agentModule *agent.Module
-	if enableAgent() {
-		agentModule, err = agent.NewModule(
-			db, rdb, asynqRedisOpt,
-			userModule.UserBridge(),
-			coreModule.AgentCoreBridge(),
-			bc.Smtp, bc.Agent,
-		)
-		if err != nil {
-			cleanup()
-			return nil, func() {}, err
-		}
-	}
-
 	// 7. 启动自检（移除 Wire 后用运行时断言兜底漏注入）。
 	deps := []dependency{
 		{name: "db", value: db},
@@ -136,11 +119,7 @@ func newApp(bc *conf.Bootstrap, logger log.Logger) (*kratos.App, func(), error) 
 		{name: "coreModule", value: coreModule},
 		{name: "userModule", value: userModule},
 		{name: "coreModule.CoreBridge()", value: coreModule.CoreBridge()},
-		{name: "coreModule.AgentCoreBridge()", value: coreModule.AgentCoreBridge()},
 		{name: "userModule.UserBridge()", value: userModule.UserBridge()},
-	}
-	if agentModule != nil {
-		deps = append(deps, dependency{name: "agentModule", value: agentModule})
 	}
 	if missing := missingDependencies(deps); len(missing) > 0 {
 		cleanup()
@@ -151,9 +130,6 @@ func newApp(bc *conf.Bootstrap, logger log.Logger) (*kratos.App, func(), error) 
 	srv := newHTTPServer(bc, sm, rdb)
 	userModule.RegisterHTTP(srv)
 	coreModule.RegisterHTTP(srv)
-	if agentModule != nil {
-		agentModule.RegisterHTTP(srv)
-	}
 
 	// 9. 后台 Worker。asynq.Server 启动失败必须 fatal：
 	//    否则 HTTP 已经对外服务但队列无人消费，健康检查会误判为正常。
@@ -161,19 +137,9 @@ func newApp(bc *conf.Bootstrap, logger log.Logger) (*kratos.App, func(), error) 
 		cleanup()
 		return nil, func() {}, err
 	}
-	if agentModule != nil {
-		if err := agentModule.StartWorkers(); err != nil {
-			coreModule.StopWorkers()
-			cleanup()
-			return nil, func() {}, err
-		}
-	}
 	// cleanup 在 app.Run 返回后执行：此时 worker 已由 BeforeStop 优雅停止，这里只释放 asynq 连接。
 	cleanups = append(cleanups, func() {
 		coreModule.Close()
-		if agentModule != nil {
-			agentModule.Close()
-		}
 	})
 
 	app := kratos.New(
@@ -186,9 +152,6 @@ func newApp(bc *conf.Bootstrap, logger log.Logger) (*kratos.App, func(), error) 
 		kratos.BeforeStop(func(ctx context.Context) error {
 			log.Info("stopping background workers...")
 			coreModule.StopWorkers()
-			if agentModule != nil {
-				agentModule.StopWorkers()
-			}
 			return nil
 		}),
 	)
@@ -344,23 +307,13 @@ func authWhiteListOperations() map[string]struct{} {
 
 // authWhiteListMatcher 返回全站鉴权白名单匹配器。
 // 白名单只放行 9 个 operation（4 个公开登录/注册 + 插件 Token + claim-code + 3 个同步接口）；
-// 其余 /v1/user/*、/v1/core/*、/v1/agent/* 路由全部要求有效会话。
+// 其余 /v1/user/*、/v1/core/* 路由全部要求有效会话。
 // 注意：匹配依据是 http.SetOperation 写入的 operation 名，不是 URL 路径。
 func authWhiteListMatcher() selector.MatchFunc {
 	whiteList := authWhiteListOperations()
 	return func(_ context.Context, operation string) bool {
 		_, ok := whiteList[operation]
 		return !ok
-	}
-}
-
-// enableAgent 开关只认环境变量 ENABLE_AGENT（默认关闭）。
-func enableAgent() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("ENABLE_AGENT"))) {
-	case "1", "true", "yes", "on":
-		return true
-	default:
-		return false
 	}
 }
 

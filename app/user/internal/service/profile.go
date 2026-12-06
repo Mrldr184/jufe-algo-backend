@@ -295,22 +295,19 @@ func (p *ProfileService) GetById(ctx context.Context, req *profile.GetByIdReq) (
 			Username: v.Username,
 		})
 	}
-	// PII 脱敏：仅本人或管理员可见 email / emailEnabled
+	// PII 脱敏：仅本人或管理员可见 email
 	email := ""
-	emailEnabled := false
 	if sess.UserID == req.UserId || sess.IsAdmin() {
 		email = pf.Email
-		emailEnabled = pf.EmailEnabled
 	}
 	return &profile.GetByIdRes{
-		UserId:       uint64(pf.ID),
-		Username:     pf.Username,
-		Name:         pf.Name,
-		Email:        email,
-		Avatar:       pf.Avatar,
-		Spiders:      spiders,
-		EmailEnabled: emailEnabled,
-		RoleId:       int32(pf.RoleID),
+		UserId:   uint64(pf.ID),
+		Username: pf.Username,
+		Name:     pf.Name,
+		Email:    email,
+		Avatar:   pf.Avatar,
+		Spiders:  spiders,
+		RoleId:   int32(pf.RoleID),
 	}, nil
 }
 
@@ -346,24 +343,4 @@ func (p *ProfileService) GetByIds(ctx context.Context, req *profile.GetByIdsReq)
 		})
 	}
 	return &profile.GetByIdsRes{Profiles: list}, nil
-}
-
-// SetEmailEnabled 设置用户邮件发送开关
-func (p *ProfileService) SetEmailEnabled(ctx context.Context, req *profile.SetEmailEnabledReq) (*profile.SetEmailEnabledRes, error) {
-	sess, err := requireSession(ctx)
-	if err != nil {
-		return nil, err
-	}
-	// 邮件开关属于个人资料设置：本人或管理员。
-	if !sess.CanEditProfile(req.UserId) {
-		return nil, UpdateForbidden
-	}
-	err = p.profileDal.SetEmailEnabled(ctx, req.UserId, req.Enabled)
-	if err != nil {
-		return nil, internalError("设置邮件开关失败", "ProfileService.SetEmailEnabled", err)
-	}
-	return &profile.SetEmailEnabledRes{
-		Code:    0,
-		Message: "设置成功",
-	}, nil
 }
