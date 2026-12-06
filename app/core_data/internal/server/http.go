@@ -60,6 +60,8 @@ const (
 	// 二期 B7：班级/团队任务完成情况汇总（登录可读）。
 	operationTaskTargetSummary = "/v1/core/task/target-summary"
 	operationAdminTaskList     = "/v1/core/admin/task/list"
+	// Phase 2：题目链接/题号批量解析（登录态，不进登录白名单）。
+	operationProblemResolve = "/v1/core/problem/resolve"
 )
 
 // CoreServices 汇总 core_data 模块对外暴露的 HTTP 服务实现。
@@ -778,6 +780,22 @@ func registerTaskHTTPServer(s *khttp.Server, taskService *service.TaskService) {
 				Page:     page,
 				PageSize: pageSize,
 			})
+		})
+		out, err := h(c, nil)
+		writeHTTPJSON(c.Response(), out, err)
+		return nil
+	})
+
+	// Phase 2：批量解析题目链接/题号（前端「粘贴链接自动填充」用；登录态、不进白名单）。
+	r.POST("/v1/core/problem/resolve", func(c khttp.Context) error {
+		khttp.SetOperation(c, operationProblemResolve)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
+			var in service.ResolveProblemRequest
+			decoder := json.NewDecoder(nethttp.MaxBytesReader(c.Response(), c.Request().Body, 16<<10))
+			if err := decoder.Decode(&in); err != nil {
+				return nil, kerrors.BadRequest("参数错误", "请求参数错误")
+			}
+			return taskService.ResolveProblem(ctx, &in)
 		})
 		out, err := h(c, nil)
 		writeHTTPJSON(c.Response(), out, err)

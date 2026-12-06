@@ -37,12 +37,19 @@ type TaskService struct {
 	db         *gorm.DB
 	rdb        *redis.Client
 	dal        *dal.TaskDal
+	problemDal problemLegacyLookup
 	userBridge contracts.UserBridge
 }
 
 // NewTaskService 构造任务服务；userBridge 由 cmd/server 在 user 模块就绪后注入。
 func NewTaskService(d *data.Data, userBridge contracts.UserBridge) *TaskService {
-	return &TaskService{db: d.DB, rdb: d.RDB, dal: dal.NewTaskDal(d), userBridge: userBridge}
+	return &TaskService{
+		db:         d.DB,
+		rdb:        d.RDB,
+		dal:        dal.NewTaskDal(d),
+		problemDal: dal.NewProblemDal(d),
+		userBridge: userBridge,
+	}
 }
 
 // ---------------------------------------------------------------- 请求 / 响应 DTO

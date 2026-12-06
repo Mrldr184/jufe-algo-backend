@@ -13,6 +13,7 @@ import (
 
 	"jufe-algo/app/common/utils/auth"
 	"jufe-algo/app/core_data/internal/data/model"
+	"jufe-algo/app/core_data/internal/problem"
 
 	kerrors "github.com/go-kratos/kratos/v2/errors"
 )
@@ -133,7 +134,12 @@ func normalizeTaskItems(inputs []TaskItemInput) ([]model.TaskItem, bool, error) 
 				}
 				return nil, false, kerrors.BadRequest("参数错误", "指定题只支持 CodeForces/AtCoder/牛客/洛谷/QOJ")
 			}
-			problemKey := strings.TrimSpace(input.ProblemKey)
+			rawKey := strings.TrimSpace(input.ProblemKey)
+			if rawKey == "" {
+				return nil, false, kerrors.BadRequest("参数错误", "指定题必须填写题号")
+			}
+			// Phase 2：手填题号/旧版含题名 key 统一收敛成 canonical key。
+			problemKey := problem.UnifyKey(problem.Platform(platform), rawKey)
 			if problemKey == "" {
 				return nil, false, kerrors.BadRequest("参数错误", "指定题必须填写题号")
 			}
@@ -144,6 +150,12 @@ func normalizeTaskItems(inputs []TaskItemInput) ([]model.TaskItem, bool, error) 
 				return nil, false, kerrors.BadRequest("参数错误", "指定题不能设置刷题量")
 			}
 			problemName := strings.TrimSpace(input.ProblemName)
+			if problemName == "" {
+				// 兼容旧格式：CF/牛客粘贴「1679-B 题名」时把空格后的内容当题名。
+				if idx := strings.IndexAny(rawKey, " 	"); idx > 0 {
+					problemName = strings.TrimSpace(rawKey[idx:])
+				}
+			}
 			if utf8.RuneCountInString(problemName) > maxProblemNameRunes {
 				return nil, false, kerrors.BadRequest("参数错误", "题名过长")
 			}

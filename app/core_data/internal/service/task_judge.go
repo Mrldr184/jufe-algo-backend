@@ -20,6 +20,7 @@ import (
 	data2 "jufe-algo/app/common/data"
 	"jufe-algo/app/core_data/internal/data/dal"
 	"jufe-algo/app/core_data/internal/data/model"
+	"jufe-algo/app/core_data/internal/problem"
 
 	"github.com/go-kratos/kratos/v2/log"
 	"gorm.io/gorm"
@@ -43,7 +44,7 @@ type TaskProgress struct {
 
 // computeTaskProgress 用已加载的判定数据计算单用户进度（纯函数：表驱动单测直接覆盖口径）。
 //   - manual 是该用户已有人工确认的 itemID 集合（人工确认优先，TRUE 即完成）；
-//   - solved 是 user_solved_problems 命中集合（指定题自动判定）；
+//   - solved 是 user_solved_problems 命中集合（已统一为 canonical key，指定题自动判定）；
 //   - countAC 是任务窗口内 AC 去重题数（count 自动判定）。
 func computeTaskProgress(items []model.TaskItem, manual map[int64]bool, solved map[dal.SolvedPair]struct{}, userID, countAC int64) *TaskProgress {
 	progress := &TaskProgress{
@@ -59,7 +60,8 @@ func computeTaskProgress(items []model.TaskItem, manual map[int64]bool, solved m
 		} else {
 			switch item.ItemType {
 			case model.TaskItemTypeProblem:
-				if _, ok := solved[dal.SolvedPair{UserID: userID, Platform: item.Platform, ProblemKey: item.ProblemKey}]; ok {
+				canonicalKey := problem.UnifyKey(problem.Platform(item.Platform), item.ProblemKey)
+				if _, ok := solved[dal.SolvedPair{UserID: userID, Platform: item.Platform, ProblemKey: canonicalKey}]; ok {
 					entry.Done = true
 					entry.Source = "auto"
 				}
@@ -77,25 +79,6 @@ func computeTaskProgress(items []model.TaskItem, manual map[int64]bool, solved m
 	}
 	progress.Done = progress.TotalItems > 0 && progress.DoneItems == progress.TotalItems
 	return progress
-}
-
-// problemPairsOfItems 提取任务中所有指定题的 (platform, problem_key)，已去重。
-func problemPairsOfItems(items []model.TaskItem) [][2]string {
-	pairs := make([][2]string, 0, len(items))
-	seen := make(map[[2]string]struct{}, len(items))
-	for i := range items {
-		item := &items[i]
-		if item.ItemType != model.TaskItemTypeProblem {
-			continue
-		}
-		pair := [2]string{item.Platform, item.ProblemKey}
-		if _, ok := seen[pair]; ok {
-			continue
-		}
-		seen[pair] = struct{}{}
-		pairs = append(pairs, pair)
-	}
-	return pairs
 }
 
 // hasCountItems 任务是否包含刷题量 item（决定是否需要查 submit_logs 窗口）。
@@ -128,11 +111,16 @@ func (s *TaskService) judgeOneUser(ctx context.Context, task *model.Task, items 
 	manual := manualSetForUser(checks, userID)
 
 	solved := map[dal.SolvedPair]struct{}{}
-	if pairs := problemPairsOfItems(items); len(pairs) > 0 {
-		solved, err = s.dal.ListSolvedPairs(ctx, []int64{userID}, pairs)
-		if err != nil {
-			return nil, err
+	if pairs := canonicalProblemPairs(items); len(pairs) > 0 {
+		expanded, expandErr := s.expandedProblemPairs(ctx, items)
+		if expandErr != nil {
+			return nil, expandErr
 		}
+		rawSolved, solvedErr := s.dal.ListSolvedPairs(ctx, []int64{userID}, expanded)
+		if solvedErr != nil {
+			return nil, solvedErr
+		}
+		solved = canonicalSolvedSet(rawSolved)
 	}
 	var countAC int64
 	if hasCountItems(items) {
@@ -161,11 +149,16 @@ func (s *TaskService) judgeUsersWithDB(ctx context.Context, db *gorm.DB, task *m
 		return nil, err
 	}
 	solved := map[dal.SolvedPair]struct{}{}
-	if pairs := problemPairsOfItems(items); len(pairs) > 0 {
-		solved, err = s.dal.ListSolvedPairsTx(db, userIDs, pairs)
-		if err != nil {
-			return nil, err
+	if pairs := canonicalProblemPairs(items); len(pairs) > 0 {
+		expanded, expandErr := s.expandedProblemPairs(ctx, items)
+		if expandErr != nil {
+			return nil, expandErr
 		}
+		rawSolved, solvedErr := s.dal.ListSolvedPairsTx(db, userIDs, expanded)
+		if solvedErr != nil {
+			return nil, solvedErr
+		}
+		solved = canonicalSolvedSet(rawSolved)
 	}
 	counts := map[int64]int64{}
 	if hasCountItems(items) {
@@ -188,27 +181,26 @@ func (s *TaskService) judgeUserAcrossTasks(ctx context.Context, userID int64, ta
 		return result, nil
 	}
 	taskIDs := make([]int64, 0, len(tasks))
-	pairSet := make(map[[2]string]struct{})
+	allItems := make([]model.TaskItem, 0)
 	for _, task := range tasks {
 		taskIDs = append(taskIDs, int64(task.ID))
-		for _, pair := range problemPairsOfItems(itemsByTask[int64(task.ID)]) {
-			pairSet[pair] = struct{}{}
-		}
+		allItems = append(allItems, itemsByTask[int64(task.ID)]...)
 	}
 	checks, err := s.dal.ListChecksByUserForTasks(ctx, userID, taskIDs)
 	if err != nil {
 		return nil, err
 	}
-	pairs := make([][2]string, 0, len(pairSet))
-	for pair := range pairSet {
-		pairs = append(pairs, pair)
-	}
 	solved := map[dal.SolvedPair]struct{}{}
-	if len(pairs) > 0 {
-		solved, err = s.dal.ListSolvedPairs(ctx, []int64{userID}, pairs)
-		if err != nil {
-			return nil, err
+	if pairs := canonicalProblemPairs(allItems); len(pairs) > 0 {
+		expanded, expandErr := s.expandedProblemPairs(ctx, allItems)
+		if expandErr != nil {
+			return nil, expandErr
 		}
+		rawSolved, solvedErr := s.dal.ListSolvedPairs(ctx, []int64{userID}, expanded)
+		if solvedErr != nil {
+			return nil, solvedErr
+		}
+		solved = canonicalSolvedSet(rawSolved)
 	}
 	countByWindow := make(map[[2]int64]int64)
 	for _, task := range tasks {

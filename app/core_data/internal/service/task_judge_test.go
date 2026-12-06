@@ -45,7 +45,7 @@ func TestComputeTaskProgress(t *testing.T) {
 		{
 			name:        "指定题布置前已 AC（生涯 AC 即完成）",
 			items:       []model.TaskItem{problemItem},
-			solved:      map[dal.SolvedPair]struct{}{{UserID: userID, Platform: "CodeForces", ProblemKey: "1A"}: {}},
+			solved:      map[dal.SolvedPair]struct{}{{UserID: userID, Platform: "CodeForces", ProblemKey: "1-A"}: {}},
 			wantDone:    true,
 			wantDoneNum: 1,
 			wantSources: map[int64]string{1: "auto"},
@@ -61,7 +61,7 @@ func TestComputeTaskProgress(t *testing.T) {
 		{
 			name:        "指定题只认当前用户与对应平台题号",
 			items:       []model.TaskItem{problemItem},
-			solved:      map[dal.SolvedPair]struct{}{{UserID: userID + 1, Platform: "CodeForces", ProblemKey: "1A"}: {}, {UserID: userID, Platform: "CodeForces", ProblemKey: "2B"}: {}},
+			solved:      map[dal.SolvedPair]struct{}{{UserID: userID + 1, Platform: "CodeForces", ProblemKey: "1-A"}: {}, {UserID: userID, Platform: "CodeForces", ProblemKey: "2-B"}: {}},
 			wantDone:    false,
 			wantDoneNum: 0,
 			wantSources: map[int64]string{1: "none"},
@@ -117,7 +117,7 @@ func TestComputeTaskProgress(t *testing.T) {
 			name:        "人工确认优先于自动命中",
 			items:       []model.TaskItem{problemItem},
 			manual:      map[int64]bool{1: true},
-			solved:      map[dal.SolvedPair]struct{}{{UserID: userID, Platform: "CodeForces", ProblemKey: "1A"}: {}},
+			solved:      map[dal.SolvedPair]struct{}{{UserID: userID, Platform: "CodeForces", ProblemKey: "1-A"}: {}},
 			wantDone:    true,
 			wantDoneNum: 1,
 			wantSources: map[int64]string{1: "manual"},
@@ -126,7 +126,7 @@ func TestComputeTaskProgress(t *testing.T) {
 			name:        "撤销人工确认后回落到自动判定",
 			items:       []model.TaskItem{problemItem},
 			manual:      map[int64]bool{},
-			solved:      map[dal.SolvedPair]struct{}{{UserID: userID, Platform: "CodeForces", ProblemKey: "1A"}: {}},
+			solved:      map[dal.SolvedPair]struct{}{{UserID: userID, Platform: "CodeForces", ProblemKey: "1-A"}: {}},
 			wantDone:    true,
 			wantDoneNum: 1,
 			wantSources: map[int64]string{1: "auto"},
@@ -135,7 +135,7 @@ func TestComputeTaskProgress(t *testing.T) {
 			name:        "混合任务全部完成",
 			items:       []model.TaskItem{problemItem, countItem, manualItem},
 			manual:      map[int64]bool{3: true},
-			solved:      map[dal.SolvedPair]struct{}{{UserID: userID, Platform: "CodeForces", ProblemKey: "1A"}: {}},
+			solved:      map[dal.SolvedPair]struct{}{{UserID: userID, Platform: "CodeForces", ProblemKey: "1-A"}: {}},
 			countAC:     5,
 			wantDone:    true,
 			wantDoneNum: 3,
@@ -145,7 +145,7 @@ func TestComputeTaskProgress(t *testing.T) {
 			name:        "混合任务缺一项不完成",
 			items:       []model.TaskItem{problemItem, countItem, manualItem},
 			manual:      map[int64]bool{},
-			solved:      map[dal.SolvedPair]struct{}{{UserID: userID, Platform: "CodeForces", ProblemKey: "1A"}: {}},
+			solved:      map[dal.SolvedPair]struct{}{{UserID: userID, Platform: "CodeForces", ProblemKey: "1-A"}: {}},
 			countAC:     5,
 			wantDone:    false,
 			wantDoneNum: 2,
@@ -199,15 +199,15 @@ func TestComputeTaskProgress(t *testing.T) {
 	}
 }
 
-func TestProblemPairsOfItems(t *testing.T) {
+func TestCanonicalProblemPairs(t *testing.T) {
 	items := []model.TaskItem{
 		testProblemItem(1, "CodeForces", "1A"),
-		testProblemItem(2, "CodeForces", "1A"),
+		testProblemItem(2, "CodeForces", "1-A"),
 		testProblemItem(3, "NowCoder", "1001"),
 		testManualItem(4),
 		testCountItem(5, 3),
 	}
-	pairs := problemPairsOfItems(items)
+	pairs := canonicalProblemPairs(items)
 	if len(pairs) != 2 {
 		t.Fatalf("指定题对去重后 = %d, want 2", len(pairs))
 	}
@@ -215,7 +215,7 @@ func TestProblemPairsOfItems(t *testing.T) {
 	for _, pair := range pairs {
 		seen[pair] = true
 	}
-	if !seen[[2]string{"CodeForces", "1A"}] || !seen[[2]string{"NowCoder", "1001"}] {
+	if !seen[[2]string{"CodeForces", "1-A"}] || !seen[[2]string{"NowCoder", "1001"}] {
 		t.Fatalf("指定题对内容错误: %v", pairs)
 	}
 	if !hasCountItems(items) {
