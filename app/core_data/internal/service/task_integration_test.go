@@ -345,7 +345,7 @@ func TestTaskIntegrationJudgmentAndManualOverride(t *testing.T) {
 			{ItemType: "manual", ManualTitle: "参加训练赛"},
 		})
 	// 布置前的生涯 AC 也算（1A 在任务开始前就 AC 过）。
-	seedSolved(t, db, 1, "CodeForces", "1A", start.Add(-72*time.Hour))
+	seedSolved(t, db, 1, "CodeForces", "1-A Theatre Square", start.Add(-72*time.Hour))
 	// user1 窗口内 2 道不同题 AC、1 条 WA；窗口外 AC 不计。
 	seedSubmit(t, db, 1, "CodeForces", "2A", "AC", start.Add(10*time.Minute))
 	seedSubmit(t, db, 1, "CodeForces", "3A", "AC", start.Add(20*time.Minute))
@@ -436,6 +436,38 @@ func TestTaskIntegrationJudgmentAndManualOverride(t *testing.T) {
 	mustTaskErrNil(t, err, "user2 撤销后红点")
 	if badge2.Data.Count != 1 {
 		t.Fatalf("user2 撤销后红点 = %d, want 1", badge2.Data.Count)
+	}
+}
+
+// TestTaskIntegrationLegacyKeyAlignment 覆盖 Phase 2 判定对齐：
+// 旧版含题名 key（1-A Game）、手填题号（1850A）、canonical key（1679-B）三种输入都能判中。
+func TestTaskIntegrationLegacyKeyAlignment(t *testing.T) {
+	db, _, service, teacherCtx, _ := newTaskIntegrationEnv(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	start, due := now.Add(-time.Hour), now.Add(time.Hour)
+	taskID := createTaskFixture(t, service, teacherCtx, "题号归一任务", start, due,
+		[]TaskTargetInput{{TargetType: "class", TargetID: 10}},
+		[]TaskItemInput{
+			{ItemType: "problem", Platform: "CodeForces", ProblemKey: "1850A"},
+			{ItemType: "problem", Platform: "CodeForces", ProblemKey: "1679-B"},
+			{ItemType: "problem", Platform: "CodeForces", ProblemKey: "1-A Game"},
+		})
+	// user1 的 AC 落库为旧版含题名 key；user2 只做了其中两题。
+	seedSolved(t, db, 1, "CodeForces", "1850-A Digits Sum", start.Add(-2*time.Hour))
+	seedSolved(t, db, 1, "CodeForces", "1679-B Monumental", start.Add(-2*time.Hour))
+	seedSolved(t, db, 1, "CodeForces", "1-A Theatre Square", start.Add(-2*time.Hour))
+	seedSolved(t, db, 2, "CodeForces", "1850-A Digits Sum", start.Add(-2*time.Hour))
+	seedSolved(t, db, 2, "CodeForces", "1679-B Monumental", start.Add(-2*time.Hour))
+
+	done, err := service.Detail(taskCtx(1, 0), &TaskDetailRequest{ID: taskID})
+	mustTaskErrNil(t, err, "user1 任务详情")
+	if done.Data.MyProgress == nil || !done.Data.MyProgress.Done {
+		t.Fatalf("user1 三种题号形态都应判中: %+v", done.Data.MyProgress)
+	}
+	partial, err := service.Detail(taskCtx(2, 0), &TaskDetailRequest{ID: taskID})
+	mustTaskErrNil(t, err, "user2 任务详情")
+	if partial.Data.MyProgress == nil || partial.Data.MyProgress.Done || partial.Data.MyProgress.DoneItems != 2 {
+		t.Fatalf("user2 应只完成 2/3: %+v", partial.Data.MyProgress)
 	}
 }
 
@@ -582,7 +614,7 @@ func TestTaskIntegrationArchiveSnapshot(t *testing.T) {
 			{ItemType: "problem", Platform: "CodeForces", ProblemKey: "1A"},
 			{ItemType: "manual", ManualTitle: "交作业"},
 		})
-	seedSolved(t, db, 1, "CodeForces", "1A", start.Add(-24*time.Hour))
+	seedSolved(t, db, 1, "CodeForces", "1-A Theatre Square", start.Add(-24*time.Hour))
 	manualItemID := findItemID(t, service, teacherCtx, taskID, "manual")
 	if _, err := service.ManualCheck(teacherCtx, &TaskManualCheckRequest{TaskID: taskID, ItemID: manualItemID, UserID: 1, Done: true}); err != nil {
 		t.Fatalf("归档前手动确认失败: %v", err)
@@ -702,7 +734,7 @@ func TestTaskIntegrationUpdateAndExport(t *testing.T) {
 	oldTaskID := createTaskFixture(t, service, teacherCtx, "旧任务", start, due,
 		[]TaskTargetInput{{TargetType: "class", TargetID: 10}},
 		[]TaskItemInput{{ItemType: "manual", ManualTitle: "旧手动项"}})
-	seedSolved(t, db, 1, "CodeForces", "1A", start.Add(-time.Hour))
+	seedSolved(t, db, 1, "CodeForces", "1-A Theatre Square", start.Add(-time.Hour))
 	updateReply, err := service.Update(teacherCtx, &TaskUpdateRequest{
 		TaskID: oldTaskID,
 		TaskCreateRequest: TaskCreateRequest{

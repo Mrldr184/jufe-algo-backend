@@ -3550,7 +3550,8 @@ paths:
                         description: problem 必填；仅 CodeForces/AtCoder/NowCoder/LuoGu/QOJ（LeetCode 拒绝）
                       problemKey:
                         type: string
-                        description: problem 必填
+                        description: problem 必填；服务端会归一成统一题号（1679B / 1679-B / "1679-B 题名" → 1679-B）
+
                       problemName:
                         type: string
                       problemUrl:
@@ -3896,6 +3897,38 @@ paths:
           description: OK
         '403':
           description: 非管理员
+  /v1/core/problem/resolve:
+    post:
+      tags:
+      - Problem
+      summary: 批量解析题目链接/题号（登录态；每用户 10 次/分钟）
+      description: |
+        逐行解析 CodeForces/AtCoder/牛客/洛谷/QOJ/力扣的题目链接或手填题号，返回统一题号、
+        规范题目链接、站内是否已有人 AC（known/solvers/mySolved）与题名。
+        单行失败不影响其他行；errorCode 取值：LINK_EMPTY / LINK_INVALID / LINK_AMBIGUOUS /
+        LINK_NOT_PROBLEM / LINK_NOT_OJ / PLATFORM_UNSUPPORTED（力扣只能用于刷题量或手动项）。
+      operationId: Problem_Resolve
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JufeProblemResolveRequest'
+      responses:
+        '200':
+          description: OK（data.items 为逐行结果，resolved/failed 为计数）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JufeProblemResolveReply'
+        '400':
+          description: lines 为空或超过 20 行
+        '401':
+          description: 未登录
+        '429':
+          description: 解析过于频繁（每用户 10 次/分钟）
   /v1/core/culture/list:
     get:
       tags:
@@ -5794,6 +5827,79 @@ components:
           type: number
           format: double
           description: 完成百分比（0–100，保留两位小数；无成员为 0）
+    JufeProblemResolveRequest:
+      type: object
+      required:
+      - lines
+      properties:
+        lines:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+          description: 每行一个题目链接或题号（最多 20 行）
+    JufeProblemResolveReply:
+      type: object
+      properties:
+        code:
+          type: integer
+          format: int64
+        message:
+          type: string
+        data:
+          $ref: '#/components/schemas/JufeProblemResolveData'
+    JufeProblemResolveData:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/JufeProblemResolveItem'
+        resolved:
+          type: integer
+          description: 解析成功的行数
+        failed:
+          type: integer
+          description: 解析失败的行数
+    JufeProblemResolveItem:
+      type: object
+      properties:
+        raw:
+          type: string
+          description: 原始输入行
+        ok:
+          type: boolean
+          description: 该行是否可建指定题（力扣/非题目页为 false）
+        platform:
+          type: string
+          enum: [CodeForces, AtCoder, NowCoder, LuoGu, QOJ, LeetCode]
+        problemKey:
+          type: string
+          description: 统一题号（canonical key，可直接作为建任务 problemKey）
+        problemName:
+          type: string
+          description: 题名（站内已有 AC 记录时由旧版 key/题名补全）
+        problemUrl:
+          type: string
+          description: 规范题目链接
+        known:
+          type: boolean
+          description: 站内是否已有人 AC 过该题
+        mySolved:
+          type: boolean
+          description: 当前登录用户是否已 AC
+        solvers:
+          type: integer
+          format: int64
+          description: 站内 AC 过该题的去重人数
+        source:
+          type: string
+          enum: [parsed, db, mixed]
+          description: parsed=仅解析；db=解析+DB 补全；mixed=DB 命中但题名缺失
+        errorCode:
+          type: string
+        errorMessage:
+          type: string
     JufePluginAuthorizeCodeRequest:
       type: object
       required:

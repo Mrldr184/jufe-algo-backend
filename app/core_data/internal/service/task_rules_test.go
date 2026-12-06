@@ -31,8 +31,28 @@ func TestNormalizeTaskItems(t *testing.T) {
 			input: []TaskItemInput{{ItemType: "problem", Platform: "CodeForces", ProblemKey: "1A", ProblemName: "Theatre Square"}},
 			check: func(t *testing.T, items []model.TaskItem) {
 				t.Helper()
-				if len(items) != 1 || items[0].ItemType != model.TaskItemTypeProblem || items[0].ProblemKey != "1A" {
+				if len(items) != 1 || items[0].ItemType != model.TaskItemTypeProblem || items[0].ProblemKey != "1-A" {
 					t.Fatalf("指定题解析错误: %+v", items)
+				}
+			},
+		},
+		{
+			name:  "手填题号归一为 canonical key",
+			input: []TaskItemInput{{ItemType: "problem", Platform: "CodeForces", ProblemKey: "1679B"}},
+			check: func(t *testing.T, items []model.TaskItem) {
+				t.Helper()
+				if len(items) != 1 || items[0].ProblemKey != "1679-B" {
+					t.Fatalf("手填题号归一错误: %+v", items)
+				}
+			},
+		},
+		{
+			name:  "旧版含题名题号归一 + 自动补题名",
+			input: []TaskItemInput{{ItemType: "problem", Platform: "CodeForces", ProblemKey: "1679-B Monumental"}},
+			check: func(t *testing.T, items []model.TaskItem) {
+				t.Helper()
+				if len(items) != 1 || items[0].ProblemKey != "1679-B" || items[0].ProblemName != "Monumental" {
+					t.Fatalf("旧版题号归一错误: %+v", items)
 				}
 			},
 		},
@@ -72,6 +92,14 @@ func TestNormalizeTaskItems(t *testing.T) {
 			input: []TaskItemInput{
 				{ItemType: "problem", Platform: "CodeForces", ProblemKey: "1A"},
 				{ItemType: "problem", Platform: "CodeForces", ProblemKey: "1A"},
+			},
+			wantErr: true,
+		},
+		{
+			name: "手填与规范题号重复也拒绝",
+			input: []TaskItemInput{
+				{ItemType: "problem", Platform: "CodeForces", ProblemKey: "1679B"},
+				{ItemType: "problem", Platform: "CodeForces", ProblemKey: "1679-B"},
 			},
 			wantErr: true,
 		},
