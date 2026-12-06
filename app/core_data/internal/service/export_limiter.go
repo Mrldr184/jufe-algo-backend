@@ -89,3 +89,55 @@ func (l *exportLimiter) release() {
 	default:
 	}
 }
+
+// ---------------------------------------------------------------- 异步创建频率限流
+
+// exportWindowLimiter 是进程内 per-user 滑动窗口限流（异步导出创建 10 次/小时，05 §2）。
+// 单进程单体部署足够；多实例时由网关兜底（与同步限流同一取舍）。
+type exportWindowLimiter struct {
+	mu     sync.Mutex
+	hits   map[int64][]time.Time
+	limit  int
+	window time.Duration
+	now    func() time.Time
+}
+
+// newExportWindowLimiter 构造限流器；limit<=0 关闭限流。
+func newExportWindowLimiter(limit int, window time.Duration) *exportWindowLimiter {
+	return &exportWindowLimiter{
+		hits:   make(map[int64][]time.Time),
+		limit:  limit,
+		window: window,
+		now:    time.Now,
+	}
+}
+
+// allow 记录一次请求并返回是否放行；窗口外的历史记录顺带清理。
+func (l *exportWindowLimiter) allow(userID int64) bool {
+	if l == nil || l.limit <= 0 || l.window <= 0 {
+		return true
+	}
+	now := l.now()
+	cutoff := now.Add(-l.window)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	kept := l.hits[userID][:0]
+	for _, at := range l.hits[userID] {
+		if at.After(cutoff) {
+			kept = append(kept, at)
+		}
+	}
+	if len(kept) >= l.limit {
+		l.hits[userID] = kept
+		return false
+	}
+	l.hits[userID] = append(kept, now)
+	if len(l.hits) > 100000 {
+		for key, times := range l.hits {
+			if len(times) == 0 || times[len(times)-1].Before(cutoff) {
+				delete(l.hits, key)
+			}
+		}
+	}
+	return true
+}

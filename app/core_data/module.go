@@ -29,12 +29,13 @@ import (
 
 // Module 是 core_data 模块的装配结果。
 type Module struct {
-	userBridge *userBridgeHolder
-	coreBridge *coreBridge
-	consumer   *service.Consumer
-	cronTask   *task.CronTask
-	asynq      *asynq.Client
-	inspector  *asynq.Inspector
+	userBridge     *userBridgeHolder
+	coreBridge     *coreBridge
+	consumer       *service.Consumer
+	exportConsumer *service.ExportConsumer
+	cronTask       *task.CronTask
+	asynq          *asynq.Client
+	inspector      *asynq.Inspector
 
 	submitLogService  *coresvc.SubmitLogService
 	spiderService     *coresvc.SpiderService
@@ -92,10 +93,13 @@ func NewModule(db *gorm.DB, rdb *redis.Client, redisOpt asynq.RedisClientOpt) (*
 	contestCalendarDal := dal.NewContestCalendarDal(dataSet)
 	contestCalendarService := coresvc.NewContestCalendarService(contestCalendarDal)
 	contestCalendarTask := task.NewContestCalendarTask(contestCalendarDal)
-	// 历史做题记录导出：成员/学号解析走延迟绑定的 contracts.OrgBridge（holder 实现 UserBridge 内嵌 OrgBridge）。
-	exportService := coresvc.NewExportService(dataSet, holder)
+	// 历史做题记录导出：成员/学号解析走延迟绑定的 contracts.OrgBridge（holder 实现 UserBridge 内嵌 OrgBridge）；
+	// 异步任务用 Redis hash + EXPORT_DIR 文件（零迁移），独立 asynq.Server 并发 1。
+	exportJobStore := coresvc.NewExportJobStore(rdb)
+	exportService := coresvc.NewExportService(dataSet, holder, asynqClient, exportJobStore)
+	exportConsumer := service.NewExportConsumer(redisOpt, exportService)
 	consumer := service.NewConsumer(redisOpt, spiderUseCase, db)
-	cronTask := task.NewCronTask(spiderTask, dataSet, contestCalendarTask)
+	cronTask := task.NewCronTask(spiderTask, dataSet, contestCalendarTask, exportService)
 
 	return &Module{
 		userBridge: holder,
@@ -107,6 +111,7 @@ func NewModule(db *gorm.DB, rdb *redis.Client, redisOpt asynq.RedisClientOpt) (*
 			clientSync: clientSyncService,
 		},
 		consumer:          consumer,
+		exportConsumer:    exportConsumer,
 		cronTask:          cronTask,
 		asynq:             asynqClient,
 		inspector:         asynqInspector,
@@ -172,6 +177,15 @@ func (m *Module) StartWorkers() error {
 	m.started = true
 	m.mu.Unlock()
 
+	// 启动先清一次 EXPORT_DIR（停机期间可能堆积过期文件；03 §7.5）。
+	if m.exportService != nil {
+		if removed, err := m.exportService.CleanupExportFiles(); err != nil {
+			log.Warnf("core_data: 启动清理导出文件失败（不影响启动）: %v", err)
+		} else if removed > 0 {
+			log.Infof("core_data: 启动清理过期导出文件 %d 个", removed)
+		}
+	}
+
 	if err := m.consumer.Start(); err != nil {
 		m.mu.Lock()
 		m.started = false
@@ -184,6 +198,32 @@ func (m *Module) StartWorkers() error {
 	m.mu.Unlock()
 	if stopped {
 		// 与 StopWorkers 竞争：已进入停机流程，立刻关掉刚启动的消费者。
+		m.consumer.Shutdown()
+		return nil
+	}
+
+	// 导出消费者启动失败不 fatal（03 §16 第 2 条）：记 error 并把异步接口降级为 503，
+	// 不能因为新增能力拖垮主站；EXPORT_ENABLED=false 时直接跳过。
+	if m.exportConsumer != nil {
+		if m.exportService != nil {
+			if err := m.exportService.AsyncAvailable(); err != nil {
+				log.Warnf("core_data: 异步导出不可用（EXPORT_ENABLED=false 或 EXPORT_DIR 不可写），跳过导出消费者")
+			} else if err := m.exportConsumer.Start(); err != nil {
+				log.Errorf("core_data: 导出消费者启动失败，异步导出降级 503: %v", err)
+				m.exportService.MarkAsyncUnavailable(err)
+			}
+		} else if err := m.exportConsumer.Start(); err != nil {
+			log.Errorf("core_data: 导出消费者启动失败，异步导出降级 503: %v", err)
+		}
+	}
+
+	m.mu.Lock()
+	stopped = m.stopped
+	m.mu.Unlock()
+	if stopped {
+		if m.exportConsumer != nil {
+			m.exportConsumer.Shutdown()
+		}
 		m.consumer.Shutdown()
 		return nil
 	}
@@ -217,6 +257,9 @@ func (m *Module) StopWorkers() {
 	if started {
 		if m.cronTask != nil {
 			m.cronTask.Stop()
+		}
+		if m.exportConsumer != nil {
+			m.exportConsumer.Shutdown()
 		}
 		if m.consumer != nil {
 			m.consumer.Shutdown()

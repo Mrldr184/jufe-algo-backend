@@ -58,6 +58,22 @@ func (f *fakeExportReader) ListSubmitLogs(_ context.Context, filter dal.ExportFi
 	return f.applyFilter(filter), nil
 }
 
+// CountSubmitLogsByUser 复刻生产 GROUP BY user_id 的语义（异步创建/worker 双预检用）。
+func (f *fakeExportReader) CountSubmitLogsByUser(_ context.Context, userIDs []int64, filter dal.ExportFilter) ([]dal.ExportUserRowCount, error) {
+	f.countCalls++
+	f.lastFilter = filter
+	if f.countErr != nil {
+		return nil, f.countErr
+	}
+	result := make([]dal.ExportUserRowCount, 0, len(userIDs))
+	for _, userID := range userIDs {
+		memberFilter := filter
+		memberFilter.UserID = userID
+		result = append(result, dal.ExportUserRowCount{UserID: userID, Count: int64(len(f.applyFilter(memberFilter)))})
+	}
+	return result, nil
+}
+
 func (f *fakeExportReader) applyFilter(filter dal.ExportFilter) []model.SubmitLog {
 	platforms := make(map[string]bool, len(filter.Platforms))
 	for _, platform := range filter.Platforms {
@@ -187,7 +203,7 @@ func newExportTestService(reader exportSubmitLogReader, bridge contracts.OrgBrid
 	if now == nil {
 		now = time.Now
 	}
-	return newExportService(nil, bridge, limits, now, reader)
+	return newExportService(nil, bridge, nil, nil, limits, now, reader)
 }
 
 func mustExportError(t *testing.T, err error, wantStatus int, label string) *ExportError {

@@ -38,7 +38,7 @@ func TestRegisterHTTPRegistersRoutes(t *testing.T) {
 	// 这里只验证路由表，不真正发请求，因此 DB 用零值即可。
 	BindCoreServices(CoreServices{
 		Culture: service.NewCultureService(&data.Data{}, nil),
-		Export:  service.NewExportService(&data.Data{}, nil),
+		Export:  service.NewExportService(&data.Data{}, nil, nil, nil),
 	})
 	RegisterHTTP(srv)
 
@@ -66,8 +66,12 @@ func TestRegisterHTTPRegistersRoutes(t *testing.T) {
 		"GET /v1/core/spider/luogu/resolve-user",
 		"GET /v1/core/operation-logs",
 		"GET /v1/core/snapshot",
-		// 历史做题记录导出（PR1 同步单人导出）
+		// 历史做题记录导出（PR1 同步单人导出 + PR2 异步 ZIP/状态/列表/下载）
 		"GET /v1/core/export/records",
+		"POST /v1/core/export/job",
+		"GET /v1/core/export/job",
+		"GET /v1/core/export/job/file",
+		"GET /v1/core/export/jobs",
 		"POST /v1/core/snapshot",
 		// 二期 B4 文化板块 18 条手写路由（全部登录态，不进白名单）
 		"GET /v1/core/culture/list",

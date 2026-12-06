@@ -3891,6 +3891,163 @@ paths:
           description: '导出过于频繁/繁忙：{code:42901,message:…}，带 Retry-After 响应头（秒）'
         '500':
           description: '导出失败：{code:50000,message:导出失败，请稍后重试}'
+  /v1/core/export/job:
+    post:
+      tags:
+      - Export
+      summary: 班级/队伍异步导出（创建 ZIP 任务，202 + jobId）
+      description: >-
+        创建异步导出任务：鉴权（教师/助教/管理员）→ 成员解析（排除 is_test，保留离校/禁用）→
+        人数（≤300）/行数（≤200000）双预检 → 写 Redis 任务（24h TTL）→ 投 asynq 独立 export 队列。
+        同一用户同时只允许 1 个进行中任务（409），每小时最多创建 10 次（429）。
+        ZIP 内每人一个 CSV/TXT（学号-姓名，零记录学生也有 BOM+表头），生成完成后在「我的导出」下载，
+        24h 内可重复下载；文件只落 EXPORT_DIR，不进 Redis。EXPORT_ENABLED=false 时返回 503。
+      operationId: Export_CreateJob
+      security:
+      - cookieAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExportCreateJobRequest'
+      responses:
+        '202':
+          description: 已受理（任务排队中）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JufeExportCreateJobReply'
+        '400':
+          description: '导出参数不合法：{code:40001,message:…}（scope/format/from/to/平台/targetId 非法或不是 class/team）'
+        '401':
+          description: 未登录（会话中间件统一返回）
+        '403':
+          description: '无权导出班级/队伍：{code:40301,message:…}（仅教师/助教/管理员）'
+        '404':
+          description: '班级/队伍不存在：{code:40401,message:…}'
+        '409':
+          description: '已有导出任务正在生成：{code:40901,message:…}'
+        '413':
+          description: '行数/人数超过单次上限：{code:41301,message:…}'
+        '429':
+          description: '创建过于频繁：{code:42901,message:…}，带 Retry-After 响应头（秒）'
+        '500':
+          description: '导出任务创建/投递失败：{code:50000,message:…}'
+        '503':
+          description: '异步导出不可用：{code:50000,message:导出功能暂不可用，请稍后再试}（EXPORT_ENABLED=false 或消费者启动失败）'
+    get:
+      tags:
+      - Export
+      summary: 导出任务状态（仅发起人；不存在/非本人/已过期统一 404）
+      description: >-
+        仅任务发起人可查；不存在、不属于本人或已过期一律返回 404「导出文件不存在或已过期」，
+        不泄露「任务存在但不属于你」。时间字段统一 unix 秒。
+      operationId: Export_GetJob
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: id
+        in: query
+        required: true
+        description: jobId（32 位小写 hex）
+        schema:
+          type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JufeExportJob'
+        '401':
+          description: 未登录
+        '404':
+          description: '导出文件不存在或已过期：{code:40401,message:导出文件不存在或已过期}'
+        '500':
+          description: '导出失败：{code:50000,message:…}'
+  /v1/core/export/job/file:
+    get:
+      tags:
+      - Export
+      summary: 下载导出 ZIP（仅发起人，24h 内）
+      description: >-
+        status != success 时返回 409「文件还没生成好」；任务/文件不存在、非本人或已过期统一 404。
+        响应为 ZIP 流（Content-Length/Range 由 ServeContent 处理），Cache-Control: no-store，
+        Content-Disposition 使用 RFC 5987 filename*（UTF-8 中文名）+ ASCII 兜底。
+      operationId: Export_DownloadJobFile
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: id
+        in: query
+        required: true
+        description: jobId（32 位小写 hex）
+        schema:
+          type: string
+      responses:
+        '200':
+          description: ZIP 文件流（application/zip）
+          headers:
+            Content-Disposition:
+              description: attachment; filename="export-<scope>-<id>-<YYYYMMDD>.zip"; filename*=UTF-8''<percent-encoded 班级名-历史做题记录-YYYYMMDD.zip>
+              schema:
+                type: string
+            Cache-Control:
+              description: no-store
+              schema:
+                type: string
+            X-Content-Type-Options:
+              description: nosniff
+              schema:
+                type: string
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        '401':
+          description: 未登录
+        '404':
+          description: '导出文件不存在或已过期：{code:40401,message:…}'
+        '409':
+          description: '文件还没生成好：{code:40901,message:文件还没生成好，请稍后再试}'
+        '500':
+          description: '导出失败：{code:50000,message:…}'
+  /v1/core/export/jobs:
+    get:
+      tags:
+      - Export
+      summary: 我的导出列表（24h 内，倒序；仅发起人）
+      description: >-
+        只返回当前用户 24h 内的异步导出任务（按创建时间倒序），已过期或文件已不存在的条目自动过滤；
+        同步单人导出不进入本列表（只写审计）。limit 1~50，缺省 20。
+      operationId: Export_ListJobs
+      security:
+      - cookieAuth: []
+      parameters:
+      - name: limit
+        in: query
+        description: 返回条数 1~50；缺省 20；负数或 >50 返回 400
+        schema:
+          type: integer
+          format: int64
+          default: 20
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JufeExportJobList'
+        '400':
+          description: '导出参数不合法：{code:40001,message:…}（limit 越界）'
+        '401':
+          description: 未登录
+        '500':
+          description: '导出失败：{code:50000,message:…}'
+        '503':
+          description: '异步导出不可用：{code:50000,message:导出功能暂不可用，请稍后再试}'
   /v1/core/task/badge:
     get:
       tags:
@@ -6740,6 +6897,114 @@ components:
         source:
           type: string
           description: api / html / graphql / manual
+    ExportCreateJobRequest:
+      type: object
+      required:
+      - scope
+      - targetId
+      properties:
+        scope:
+          type: string
+          enum:
+          - class
+          - team
+          description: class=班级 / team=队伍；本人/指定学生请用同步接口
+        targetId:
+          type: integer
+          format: int64
+          description: 班级 ID 或队伍 ID（>0；不存在 404）
+        from:
+          type: integer
+          format: int64
+          description: 起始时间 unix 秒（含）；缺省 0=全部历史
+        to:
+          type: integer
+          format: int64
+          description: 结束时间 unix 秒（不含）；缺省 now；必须 > from 且 <= now+60s
+        platforms:
+          type: array
+          items:
+            type: string
+          description: 平台枚举 CodeForces/AtCoder/NowCoder/LuoGu/QOJ/LeetCode；空数组=全部；非法 400
+        onlyAc:
+          type: boolean
+          default: false
+          description: 仅 AC 提交
+        format:
+          type: string
+          enum:
+          - csv
+          - txt
+          default: csv
+          description: ZIP 内每人文件格式（csv=逗号 / txt=Tab，均带 UTF-8 BOM）
+    JufeExportCreateJobReply:
+      type: object
+      properties:
+        jobId:
+          type: string
+          description: 32 位小写 hex（crypto/rand 16 字节）
+        status:
+          type: string
+          description: 固定 queued
+    JufeExportJob:
+      type: object
+      properties:
+        jobId:
+          type: string
+        scope:
+          type: string
+          description: class / team
+        targetId:
+          type: integer
+          format: int64
+        targetName:
+          type: string
+          description: 创建时快照的班级名/队名（用于下载中心展示与 ZIP 文件名）
+        format:
+          type: string
+          description: csv / txt
+        status:
+          type: string
+          description: queued / running / success / failed
+        rows:
+          type: integer
+          format: int64
+          description: 完成后的总行数（不含表头）；queued/running 为 0
+        students:
+          type: integer
+          description: ZIP 内文件数（=成员数）；queued/running 为 0
+        bytes:
+          type: integer
+          format: int64
+          description: ZIP 字节数；queued/running 为 0
+        createdAt:
+          type: integer
+          format: int64
+          description: 创建时间（unix 秒）
+        finishedAt:
+          type: integer
+          format: int64
+          description: 完成时间（unix 秒；未完成缺省）
+        expiresAt:
+          type: integer
+          format: int64
+          description: 过期时间（unix 秒；Redis 键与文件 24h TTL）
+        errorCode:
+          type: string
+          description: 失败码（too_large / not_found / internal / timeout 等）
+        errorMessage:
+          type: string
+          description: 失败中文提示（不含内部错误细节）
+    JufeExportJobList:
+      type: object
+      properties:
+        list:
+          type: array
+          items:
+            $ref: '#/components/schemas/JufeExportJob'
+        total:
+          type: integer
+          description: 本次返回的条数（=list 长度）
 tags:
 - name: Auth
   description: Auth 认证服务
@@ -6770,4 +7035,4 @@ tags:
 - name: Culture
   description: 二期文化板块：5 栏目、投稿审核（学生 pending）、点赞/收藏、荣誉墙、图片上传与出图
 - name: Export
-  description: 历史做题记录导出：同步单人 CSV/TXT（submit_logs 真实流水，6 列、UTF-8 BOM、题目链接后端拼接）
+  description: 历史做题记录导出：同步单人 CSV/TXT + 班级/队伍异步 ZIP（submit_logs 真实流水，6 列、UTF-8 BOM、题目链接后端拼接；任务状态 Redis + EXPORT_DIR 文件，24h TTL）

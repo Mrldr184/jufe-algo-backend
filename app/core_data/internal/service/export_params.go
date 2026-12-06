@@ -36,6 +36,12 @@ const (
 	ExportSyncPerMinuteDefault = 6
 	// ExportSyncInFlightDefault 是同步导出全局同时执行上限。
 	ExportSyncInFlightDefault = 2
+	// ExportAsyncPerHourDefault 是异步导出创建频率上限（每用户每小时；05 §2）。
+	ExportAsyncPerHourDefault = 10
+	// ExportJobListLimitDefault 是「我的导出」缺省条数（03 §6.3）。
+	ExportJobListLimitDefault = 20
+	// ExportJobListLimitMax 是「我的导出」单次最大条数。
+	ExportJobListLimitMax = 50
 	// exportFutureTolerance 允许 to 比服务器时间最多超前 60 秒（客户端时钟误差；03 §2.3）。
 	exportFutureTolerance = 60 * time.Second
 )
@@ -89,6 +95,22 @@ func exportNotFound(message string) *ExportError {
 	return newExportError(404, ExportCodeNotFound, message)
 }
 
+// NewExportParamError 供 HTTP 层在请求体解析失败时构造 40001 参数错误（保持业务码契约）。
+func NewExportParamError(detail string) *ExportError {
+	return exportInvalidParam(detail)
+}
+
+// exportConflict 409：已有进行中任务 / 任务未完成就下载。
+func exportConflict(message string) *ExportError {
+	return newExportError(409, ExportCodeConflict, message)
+}
+
+// exportUnavailable 503：EXPORT_ENABLED=false 或导出消费者启动失败，异步接口降级
+// （设计错误码表没有 503 专属码，body 沿用 50000，前端按 message 展示）。
+func exportUnavailable() *ExportError {
+	return newExportError(503, ExportCodeInternal, "导出功能暂不可用，请稍后再试")
+}
+
 // exportTooLarge 413：整包行数/人数超上限。
 func exportTooLarge(message string) *ExportError {
 	return newExportError(413, ExportCodeTooLarge, message)
@@ -119,9 +141,11 @@ type ExportRecordsRequest struct {
 }
 
 // ExportQuery 是归一化后的导出查询条件（同步/异步共用）。
+// UserID 仅同步 scope=self/user 使用；TargetID 仅异步 scope=class/team 使用。
 type ExportQuery struct {
 	Scope     string
 	UserID    int64
+	TargetID  int64
 	From      int64
 	To        int64
 	Platforms []string

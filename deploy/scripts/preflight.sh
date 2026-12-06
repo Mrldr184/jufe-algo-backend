@@ -231,6 +231,7 @@ if [[ -n "${APP_ROOT:-}" ]]; then
   check_writable_dir "${APP_ROOT}/bin" "backend bin directory"
   check_writable_dir "${APP_ROOT}/conf" "config directory"
   check_writable_dir "${APP_ROOT}/conf/server" "single-process config directory"
+  check_writable_dir "${EXPORT_DIR:-${APP_ROOT}/data/exports}" "export directory"
   check_writable_dir "${APP_ROOT}/infra" "infra directory"
   check_writable_dir "${DB_BACKUP_DIR:-${APP_ROOT}/backups/database}" "database backup directory"
 fi

@@ -1,12 +1,14 @@
 package server
 
-// 导出功能的手写 HTTP handler（03 §6.1/§6.2；PR1 只有同步单人导出 1 条路由）。
+// 导出功能的手写 HTTP handler（03 §6；PR1 同步单人导出 + PR2 异步 ZIP / 状态 / 列表 / 下载）。
 //
-// 独立成文件是为了让 http.go 的改动收敛到「CoreServices 注入 + 一行注册」，
-// 后续 PR2 的 4 条异步路由也直接加在这里。
+// 独立成文件是为了让 http.go 的改动收敛到「CoreServices 注入 + 一行注册」：
+// 所有导出路由（含 PR2 的 4 条异步路由）都在 registerExportHTTPServer 内注册。
 //
 // 鉴权全部在 ctx.Middleware(...) 回调内部完成：未登录时 Cookie 会话中间件先返回 401，
-// 不会被非法参数抢先返回 400；参数合法性由 service.normalizeExportQuery 统一校验。
+// 不会被非法参数抢先返回 400；参数合法性由 service 层统一校验。
+// 错误统一走 writeExportJSONError：业务码 40001/40301/... 与 HTTP 状态码分离（401 等中间件
+// 错误回落 writeHTTPJSON 的统一脱敏规则）。
 
 import (
 	"context"
@@ -23,16 +25,30 @@ import (
 	khttp "github.com/go-kratos/kratos/v2/transport/http"
 )
 
-// operationExportRecords 是同步单人导出的 operation（登录态、不进登录白名单）。
-const operationExportRecords = "/v1/core/export/records"
+// 导出路由 operation（登录态、不进登录白名单）。
+const (
+	operationExportRecords = "/v1/core/export/records"
+	operationExportJob     = "/v1/core/export/job"
+	operationExportJobFile = "/v1/core/export/job/file"
+	operationExportJobs    = "/v1/core/export/jobs"
+)
 
-// registerExportHTTPServer 注册导出相关手写路由。
-// PR1 只注册同步单人导出；班级/队伍异步 ZIP 的 4 条路由在 PR2 追加。
+// exportRequestMaxBytes 是异步导出创建请求体上限（只有 scope/targetId/时间/平台/格式，16KB 足够）。
+const exportRequestMaxBytes = 16 << 10
+
+// registerExportHTTPServer 注册导出相关手写路由 5 条：
+//
+//	GET  /v1/core/export/records     同步单人导出（CSV/TXT）
+//	POST /v1/core/export/job         班级/队伍异步导出（202 + jobId）
+//	GET  /v1/core/export/job         任务状态（仅发起人）
+//	GET  /v1/core/export/job/file    下载 ZIP（仅发起人，24h 内）
+//	GET  /v1/core/export/jobs        我的导出列表（24h 内，仅发起人）
 func registerExportHTTPServer(s *khttp.Server, exportService *service.ExportService) {
 	if exportService == nil {
 		return
 	}
 	r := s.Route("/")
+
 	r.GET("/v1/core/export/records", func(c khttp.Context) error {
 		khttp.SetOperation(c, operationExportRecords)
 		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
@@ -84,6 +100,95 @@ func registerExportHTTPServer(s *khttp.Server, exportService *service.ExportServ
 		}
 		return nil
 	})
+
+	r.POST("/v1/core/export/job", func(c khttp.Context) error {
+		khttp.SetOperation(c, operationExportJob)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
+			var in service.ExportCreateJobRequest
+			decoder := json.NewDecoder(nethttp.MaxBytesReader(c.Response(), c.Request().Body, exportRequestMaxBytes))
+			if err := decoder.Decode(&in); err != nil {
+				return nil, service.NewExportParamError("请求体解析失败")
+			}
+			return exportService.CreateJob(ctx, &in)
+		})
+		out, err := h(c, nil)
+		if err != nil {
+			writeExportJSONError(c.Response(), err)
+			return nil
+		}
+		writeExportJSON(c.Response(), nethttp.StatusAccepted, out)
+		return nil
+	})
+
+	r.GET("/v1/core/export/job", func(c khttp.Context) error {
+		khttp.SetOperation(c, operationExportJob)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
+			return exportService.GetJob(ctx, c.Query().Get("id"))
+		})
+		out, err := h(c, nil)
+		if err != nil {
+			writeExportJSONError(c.Response(), err)
+			return nil
+		}
+		writeExportJSON(c.Response(), nethttp.StatusOK, out)
+		return nil
+	})
+
+	r.GET("/v1/core/export/job/file", func(c khttp.Context) error {
+		khttp.SetOperation(c, operationExportJobFile)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
+			return exportService.OpenJobFile(ctx, c.Query().Get("id"))
+		})
+		out, err := h(c, nil)
+		if err != nil {
+			writeExportJSONError(c.Response(), err)
+			return nil
+		}
+		download, ok := out.(*service.ExportDownload)
+		if !ok || download == nil || download.File == nil {
+			writeExportJSONError(c.Response(), kerrors.InternalServer("导出失败", "导出失败，请稍后重试"))
+			return nil
+		}
+		defer func() {
+			if closeErr := download.File.Close(); closeErr != nil {
+				log.Warnf("core_data export download: 关闭文件失败: %v", closeErr)
+			}
+		}()
+		w := c.Response()
+		w.Header().Set("Content-Type", "application/zip")
+		w.Header().Set("Content-Disposition", download.ContentDisposition())
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		// http.ServeContent 负责 Content-Length / Range / 流式返回（03 §6.3/§7.9）。
+		nethttp.ServeContent(w, c.Request(), "", download.ModTime, download.File)
+		return nil
+	})
+
+	r.GET("/v1/core/export/jobs", func(c khttp.Context) error {
+		khttp.SetOperation(c, operationExportJobs)
+		h := c.Middleware(func(ctx context.Context, _ interface{}) (interface{}, error) {
+			limit, err := parseQueryInt64(c, "limit", 0)
+			if err != nil {
+				return nil, err
+			}
+			return exportService.ListJobs(ctx, limit)
+		})
+		out, err := h(c, nil)
+		if err != nil {
+			writeExportJSONError(c.Response(), err)
+			return nil
+		}
+		writeExportJSON(c.Response(), nethttp.StatusOK, out)
+		return nil
+	})
+}
+
+// writeExportJSON 写出导出接口成功响应（POST 202 / GET 200）；不参与任何缓存。
+func writeExportJSON(w nethttp.ResponseWriter, status int, data any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(data)
 }
 
 // writeExportJSONError 写出导出接口错误：ExportError 按 HTTPStatus/Code/Message 输出 {code,message}，

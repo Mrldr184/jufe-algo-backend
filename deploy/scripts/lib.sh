@@ -20,6 +20,11 @@ apply_compat_defaults() {
   # 3 批：Redis 水位/服务健康巡检 timer 的日历（默认每 10 分钟），渲染进
   # jufe-algo-healthcheck.timer；旧 .env 没有该变量时用这个默认值。
   export HEALTHCHECK_TIMER_ON_CALENDAR="${HEALTHCHECK_TIMER_ON_CALENDAR:-*:0/10}"
+
+  # 历史做题记录导出（PR2）：旧 .env 没有这两个变量时补默认值，保证渲染/预检/进程同一口径
+  # （进程侧另有 ./data/exports 兜底；EXPORT_ENABLED 缺省 true）。
+  export EXPORT_ENABLED="${EXPORT_ENABLED:-true}"
+  export EXPORT_DIR="${EXPORT_DIR:-${APP_ROOT:-/opt/wust-algo}/data/exports}"
 }
 
 load_env() {
