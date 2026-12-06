@@ -18,7 +18,6 @@ type User struct {
 	Name         string `gorm:"comment:姓名"`
 	Email        string `gorm:"comment:邮箱"`
 	RoleID       int    `gorm:"comment:角色ID;default:0"` // 0=学生 1=助教 2=管理员 3=教师
-	EmailEnabled bool   `gorm:"comment:邮件发送开关;default:true"`
 	TokenVersion int    `gorm:"comment:令牌版本号，改密/改角色/删号时自增以吊销旧 JWT;default:1"`
 
 	// StudentID 是唯一可写的学号列（10 位，varchar(10)）。

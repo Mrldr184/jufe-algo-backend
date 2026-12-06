@@ -7,7 +7,17 @@ import (
 	"testing"
 
 	"jufe-algo/app/core_data/internal/data/model"
+
+	kerrors "github.com/go-kratos/kratos/v2/errors"
 )
+
+// TestTaskMappedErrorNilReturns5xx 回归 nil bug：异常分支误传 nil 时必须返回 5xx，不能透传 (nil,nil)。
+func TestTaskMappedErrorNilReturns5xx(t *testing.T) {
+	err := taskMappedError("测试", "TestTaskMappedErrorNilReturns5xx", nil)
+	if kerrors.Code(err) != 500 {
+		t.Fatalf("nil error 应映射为 500，实际 %v", err)
+	}
+}
 
 func TestPercentOf(t *testing.T) {
 	tests := []struct {
@@ -92,7 +102,6 @@ func TestSafeCSVCell(t *testing.T) {
 
 func TestSnapshotMarshalParseRoundtrip(t *testing.T) {
 	payload := &taskSnapshotPayload{
-		Version:    1,
 		ArchivedAt: 1700000000,
 		Task: taskSnapshotTask{
 			ID:          7,
@@ -107,18 +116,11 @@ func TestSnapshotMarshalParseRoundtrip(t *testing.T) {
 			{ID: 1, ItemType: model.TaskItemTypeProblem, Platform: "CodeForces", ProblemKey: "1A", Title: "CodeForces 1A"},
 			{ID: 2, ItemType: model.TaskItemTypeCount, TargetCount: 3, Title: "刷题量 ≥ 3 题"},
 		},
-		Targets: []taskSnapshotTarget{
-			{TargetType: model.TaskTargetTypeClass, TargetID: 9, TargetName: "软件 231", Members: 2},
-		},
 		Members: []taskSnapshotMember{
 			{UserID: 100, Username: "stu1", Name: "张三", StudentID7: "0256853", Done: true, DoneItems: 2, TotalItems: 2,
-				TargetRefs: []string{"class:9"},
-				Items:      []taskSnapshotItemResult{{ItemID: 1, Done: true, Source: "auto"}, {ItemID: 2, Done: true, Source: "manual"}}},
+				Items: []taskSnapshotItemResult{{ItemID: 1, Done: true, Source: "auto"}, {ItemID: 2, Done: true, Source: "manual"}}},
 		},
 		Summary: taskSnapshotSummary{TotalMembers: 1, CompletedMembers: 1, CompletionRate: 100},
-		ByTarget: []TaskTargetStat{
-			{TargetType: model.TaskTargetTypeClass, TargetID: 9, TargetName: "软件 231", Members: 1, Completed: 1, CompletionRate: 100},
-		},
 	}
 	raw, err := marshalTaskSnapshot(payload)
 	if err != nil {

@@ -1,6 +1,6 @@
 package service
 
-// 二期任务服务（spec §8；迁移 0009）。
+// 二期任务服务（spec §8；migrations/0001_v1_baseline.sql）。
 //
 // 职责：任务 CRUD/归档/手动确认/列表/详情/红点/归档快照读取，权限矩阵见 §8.3。
 // 判定引擎在 task_judge.go，统计/CSV/快照在 task_stats.go，纯规则在 task_rules.go。
@@ -152,7 +152,6 @@ type TaskInfo struct {
 	StartAt     int64  `json:"startAt"`
 	DueAt       int64  `json:"dueAt"`
 	Status      string `json:"status"`
-	ArchivedBy  int64  `json:"archivedBy"`
 	ArchivedAt  int64  `json:"archivedAt"`
 	CreatedAt   int64  `json:"createdAt"`
 	UpdatedAt   int64  `json:"updatedAt"`
@@ -190,7 +189,6 @@ type TaskDetailData struct {
 	Items          []TaskItemInfo   `json:"items"`
 	Targets        []TaskTargetInfo `json:"targets"`
 	MyProgress     *TaskProgress    `json:"myProgress"`
-	IsCreator      bool             `json:"isCreator"`
 	CanManage      bool             `json:"canManage"`
 	CanManualCheck bool             `json:"canManualCheck"`
 	DataSyncedAt   int64            `json:"dataSyncedAt"`
@@ -217,8 +215,7 @@ type TaskCreateReply struct {
 
 // TaskUpdateData POST /v1/core/task/update 的 data（旧任务归档 + 新任务 ID）。
 type TaskUpdateData struct {
-	ArchivedTaskID int64 `json:"archivedTaskId"`
-	TaskID         int64 `json:"taskId"`
+	TaskID int64 `json:"taskId"`
 }
 
 // TaskUpdateReply POST /v1/core/task/update 响应。
@@ -553,7 +550,7 @@ func (s *TaskService) validateCreateTargets(ctx context.Context, sess *auth.Sess
 			if brief == nil {
 				return kerrors.BadRequest("参数错误", "班级不存在")
 			}
-			if brief.Status != "" && brief.Status != "active" {
+			if brief.Status != "active" {
 				return kerrors.BadRequest("参数错误", "班级已归档，不能布置任务")
 			}
 			if sess.IsCoach() {
@@ -569,7 +566,7 @@ func (s *TaskService) validateCreateTargets(ctx context.Context, sess *auth.Sess
 			if brief == nil {
 				return kerrors.BadRequest("参数错误", "团队不存在")
 			}
-			if brief.Status != "" && brief.Status != "active" {
+			if brief.Status != "active" {
 				return kerrors.BadRequest("参数错误", "团队已解散，不能布置任务")
 			}
 			if canCreateTeamTarget(sess) {
@@ -678,7 +675,7 @@ func (s *TaskService) Update(ctx context.Context, req *TaskUpdateRequest) (*Task
 	return &TaskUpdateReply{
 		Code:    0,
 		Message: "任务已修改（旧任务已归档）",
-		Data:    TaskUpdateData{ArchivedTaskID: req.TaskID, TaskID: int64(newTask.ID)},
+		Data:    TaskUpdateData{TaskID: int64(newTask.ID)},
 	}, nil
 }
 
@@ -718,27 +715,9 @@ func (s *TaskService) Archive(ctx context.Context, req *TaskArchiveRequest) (*Ta
 		}
 		archivedAt := time.Now().UTC()
 		if task.IsArchived() {
-			// 幂等分支：已归档任务若缺快照（极端数据漂移），在锁内补写一份；否则直接返回。
-			snapshot, snapshotErr := s.dal.GetSnapshotTx(tx, req.TaskID)
-			if snapshotErr != nil {
-				return snapshotErr
-			}
+			// 幂等分支：已归档任务直接返回；快照由首次归档事务写入，正常路径不会缺失。
 			alreadyArchived = true
-			if snapshot != nil {
-				return nil
-			}
-			if task.ArchivedAt != nil {
-				archivedAt = *task.ArchivedAt
-			}
-			payload, payloadErr := s.buildSnapshotPayloadTx(ctx, tx, task, items, cacheTargets, archivedAt)
-			if payloadErr != nil {
-				return payloadErr
-			}
-			payloadJSON, marshalErr := marshalTaskSnapshot(payload)
-			if marshalErr != nil {
-				return marshalErr
-			}
-			return s.dal.CreateSnapshotTx(tx, req.TaskID, payloadJSON)
+			return nil
 		}
 		payload, payloadErr := s.buildSnapshotPayloadTx(ctx, tx, task, items, cacheTargets, archivedAt)
 		if payloadErr != nil {
@@ -766,44 +745,6 @@ func (s *TaskService) Archive(ctx context.Context, req *TaskArchiveRequest) (*Ta
 	s.invalidateStatsCache(ctx, req.TaskID, cacheTargets)
 	s.invalidateTargetSummaryCache(ctx, cacheTargets)
 	return &TaskArchiveReply{Code: 0, Message: "任务已归档", Data: TaskArchiveData{TaskID: req.TaskID, AlreadyArchived: alreadyArchived}}, nil
-}
-
-// ensureSnapshot 为已归档但缺快照的任务补写快照（幂等；锁内构建，避免与人工确认竞态）。
-func (s *TaskService) ensureSnapshot(ctx context.Context, taskID int64) error {
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		task, lockErr := s.dal.GetTaskForUpdate(ctx, tx, taskID)
-		if lockErr != nil {
-			return lockErr
-		}
-		if task == nil {
-			return nil
-		}
-		snapshot, snapshotErr := s.dal.GetSnapshotTx(tx, taskID)
-		if snapshotErr != nil || snapshot != nil {
-			return snapshotErr
-		}
-		items, itemsErr := s.dal.ListItemsTx(tx, taskID)
-		if itemsErr != nil {
-			return itemsErr
-		}
-		targets, itemsErr := s.dal.ListTargetsTx(tx, taskID)
-		if itemsErr != nil {
-			return itemsErr
-		}
-		archivedAt := time.Now().UTC()
-		if task.ArchivedAt != nil {
-			archivedAt = *task.ArchivedAt
-		}
-		payload, payloadErr := s.buildSnapshotPayloadTx(ctx, tx, task, items, targets, archivedAt)
-		if payloadErr != nil {
-			return payloadErr
-		}
-		payloadJSON, marshalErr := marshalTaskSnapshot(payload)
-		if marshalErr != nil {
-			return marshalErr
-		}
-		return s.dal.CreateSnapshotTx(tx, taskID, payloadJSON)
-	})
 }
 
 // ---------------------------------------------------------------- 手动确认
@@ -1035,7 +976,7 @@ func (s *TaskService) buildTaskListItems(ctx context.Context, sess *auth.Session
 			return nil, taskMappedError("获取任务列表失败", "TaskService.List.TargetInfos", infoErr)
 		}
 		row := TaskListItem{
-			TaskInfo:    taskInfoOf(task, creatorName, time.Now()),
+			TaskInfo:    taskInfoOf(task, creatorName),
 			Expired:     task.IsExpired(time.Now()),
 			ItemCount:   len(itemsByTask[taskID]),
 			TargetCount: len(targetInfos),
@@ -1088,10 +1029,9 @@ func (s *TaskService) Detail(ctx context.Context, req *TaskDetailRequest) (*Task
 		log.Warnf("task detail: 获取任务创建者失败 creatorID=%d err=%v", task.CreatorID, briefErr)
 	}
 	data := TaskDetailData{
-		Task:           taskInfoOf(task, creatorName, time.Now()),
+		Task:           taskInfoOf(task, creatorName),
 		Items:          taskItemInfos(items),
 		Targets:        resolvedTargetInfos(membership),
-		IsCreator:      task.CreatorID == sess.UserID,
 		CanManage:      canManageTask(sess, task),
 		CanManualCheck: isTaskStaff(sess),
 		DataSyncedAt:   s.dataSyncedAt(ctx),
@@ -1174,13 +1114,8 @@ func (s *TaskService) ArchiveDetail(ctx context.Context, req *TaskArchiveDetailR
 		return nil, taskMappedError("获取归档快照失败", "TaskService.ArchiveDetail.GetSnapshot", err)
 	}
 	if snapshot == nil {
-		if err := s.ensureSnapshot(ctx, req.ID); err != nil {
-			return nil, taskMappedError("获取归档快照失败", "TaskService.ArchiveDetail.EnsureSnapshot", err)
-		}
-		snapshot, err = s.dal.GetSnapshot(ctx, req.ID)
-		if err != nil || snapshot == nil {
-			return nil, taskMappedError("获取归档快照失败", "TaskService.ArchiveDetail.ReloadSnapshot", err)
-		}
+		// 归档快照缺失属数据异常（正常路径 Archive/Update 在同一事务写入快照）。
+		return nil, kerrors.InternalServer("归档快照缺失", "归档快照缺失，请联系管理员")
 	}
 	payload, err := parseTaskSnapshot(snapshot.Payload)
 	if err != nil {
@@ -1195,7 +1130,7 @@ func (s *TaskService) ArchiveDetail(ctx context.Context, req *TaskArchiveDetailR
 		archivedAt = task.ArchivedAt.Unix()
 	}
 	data := TaskArchiveDetailData{
-		Task:       taskInfoOf(task, creatorName, time.Now()),
+		Task:       taskInfoOf(task, creatorName),
 		ArchivedAt: archivedAt,
 	}
 	if isTaskStaff(sess) {
@@ -1219,7 +1154,6 @@ func (s *TaskService) ArchiveDetail(ctx context.Context, req *TaskArchiveDetailR
 		return nil, kerrors.Forbidden("权限不足", "无权查看该归档任务")
 	}
 	data.Snapshot = &taskSnapshotMemberView{
-		Version:    payload.Version,
 		ArchivedAt: payload.ArchivedAt,
 		Task:       payload.Task,
 		Items:      payload.Items,
@@ -1271,7 +1205,7 @@ func (s *TaskService) AdminList(ctx context.Context, req *TaskAdminListRequest) 
 // ---------------------------------------------------------------- 展示/分组/缓存小工具
 
 // taskInfoOf 把模型转为对外任务信息。
-func taskInfoOf(task *model.Task, creatorName string, now time.Time) TaskInfo {
+func taskInfoOf(task *model.Task, creatorName string) TaskInfo {
 	info := TaskInfo{
 		ID:          int64(task.ID),
 		Title:       task.Title,
@@ -1282,7 +1216,6 @@ func taskInfoOf(task *model.Task, creatorName string, now time.Time) TaskInfo {
 		StartAt:     task.StartAt.Unix(),
 		DueAt:       task.DueAt.Unix(),
 		Status:      task.Status,
-		ArchivedBy:  task.ArchivedBy,
 		CreatedAt:   task.CreatedAt.Unix(),
 		UpdatedAt:   task.UpdatedAt.Unix(),
 	}
@@ -1451,7 +1384,9 @@ func taskConflict(reason, message string) error {
 // taskMappedError 把内部错误映射为对外安全错误：4xx 原样返回，其余只记日志并返回通用 500。
 func taskMappedError(reason, operation string, err error) error {
 	if err == nil {
-		return nil
+		// 防御：调用点若在异常分支传入 nil，不能把 (nil,nil) 透传成 200 空响应。
+		log.Errorf("%s failed: nil error passed to taskMappedError", operation)
+		return kerrors.InternalServer(reason, "服务器内部错误，请稍后重试")
 	}
 	var kerr *kerrors.Error
 	if stderrors.As(err, &kerr) && kerr.Code >= 400 && kerr.Code < 500 {

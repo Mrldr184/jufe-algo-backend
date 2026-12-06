@@ -92,8 +92,7 @@ func NewModule(db *gorm.DB, rdb *redis.Client, redisOpt asynq.RedisClientOpt) (*
 	contestCalendarService := coresvc.NewContestCalendarService(contestCalendarDal)
 	contestCalendarTask := task.NewContestCalendarTask(contestCalendarDal)
 	consumer := service.NewConsumer(redisOpt, spiderUseCase, db)
-	summaryTask := task.NewSummaryTask(asynqClient)
-	cronTask := task.NewCronTask(spiderTask, dataSet, summaryTask, contestCalendarTask)
+	cronTask := task.NewCronTask(spiderTask, dataSet, contestCalendarTask)
 
 	return &Module{
 		userBridge: holder,
@@ -102,7 +101,6 @@ func NewModule(db *gorm.DB, rdb *redis.Client, redisOpt asynq.RedisClientOpt) (*
 			rdb:        rdb,
 			submitLog:  submitLogService,
 			spider:     spiderService,
-			statistic:  statisticService,
 			clientSync: clientSyncService,
 		},
 		consumer:          consumer,
@@ -131,14 +129,6 @@ func (m *Module) BindUserBridge(bridge contracts.UserBridge) error {
 
 // CoreBridge 返回供 user 模块进程内调用的 core_data 能力。
 func (m *Module) CoreBridge() contracts.CoreBridge {
-	if m == nil {
-		return nil
-	}
-	return m.coreBridge
-}
-
-// AgentCoreBridge 返回供可选 agent 模块读取统计数据的只读扩展。
-func (m *Module) AgentCoreBridge() contracts.AgentCoreBridge {
 	if m == nil {
 		return nil
 	}

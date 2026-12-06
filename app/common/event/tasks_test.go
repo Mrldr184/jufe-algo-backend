@@ -83,46 +83,6 @@ func TestNewSpiderRefreshTask_RejectsInvalidPayload(t *testing.T) {
 	}
 }
 
-func TestNewSummaryGenerateTask_TypeQueueRetryAndTimeout(t *testing.T) {
-	task, err := NewSummaryGenerateTask(SummaryGeneratePayload{UserId: 9, Type: "PersonalRecent"})
-	if err != nil {
-		t.Fatalf("NewSummaryGenerateTask() error = %v", err)
-	}
-	if got := task.Type(); got != TypeSummaryGenerate {
-		t.Fatalf("task.Type() = %q, want %q", got, TypeSummaryGenerate)
-	}
-	payload, err := DecodeSummaryGeneratePayload(task.Payload())
-	if err != nil {
-		t.Fatalf("DecodeSummaryGeneratePayload() error = %v", err)
-	}
-	if payload.UserId != 9 || payload.Type != SummaryTypePersonalRecent {
-		t.Fatalf("payload = %+v", payload)
-	}
-
-	opts := summaryGenerateTaskOptions(9, SummaryTypePersonalRecent)
-	if got := optionValue(t, opts, asynq.QueueOpt); got != QueueSummary {
-		t.Fatalf("queue = %v, want %q", got, QueueSummary)
-	}
-	if got := optionValue(t, opts, asynq.MaxRetryOpt); got != SummaryGenerateMaxRetry {
-		t.Fatalf("max retry = %v, want %d", got, SummaryGenerateMaxRetry)
-	}
-	if got := optionValue(t, opts, asynq.TimeoutOpt); got != SummaryGenerateTimeout {
-		t.Fatalf("timeout = %v, want %v", got, SummaryGenerateTimeout)
-	}
-	if got := optionValue(t, opts, asynq.TaskIDOpt); got != "summary-generate-9-PersonalRecent" {
-		t.Fatalf("task id = %v, want summary-generate-9-PersonalRecent", got)
-	}
-	if SummaryTaskID(9, SummaryTypePersonalRecent) != "summary-generate-9-PersonalRecent" {
-		t.Fatalf("SummaryTaskID() = %q", SummaryTaskID(9, SummaryTypePersonalRecent))
-	}
-}
-
-func TestNewSummaryGenerateTask_RejectsEmptyType(t *testing.T) {
-	if _, err := NewSummaryGenerateTask(SummaryGeneratePayload{UserId: 1, Type: "  "}); !errors.Is(err, ErrInvalidPayload) {
-		t.Fatalf("NewSummaryGenerateTask() error = %v, want ErrInvalidPayload", err)
-	}
-}
-
 func TestDecodeSpiderRefreshPayload_InvalidPayloadIsPermanent(t *testing.T) {
 	cases := map[string][]byte{
 		"empty":        nil,
@@ -135,22 +95,6 @@ func TestDecodeSpiderRefreshPayload_InvalidPayloadIsPermanent(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			if _, err := DecodeSpiderRefreshPayload(body); !errors.Is(err, ErrInvalidPayload) {
 				t.Fatalf("DecodeSpiderRefreshPayload(%q) error = %v, want ErrInvalidPayload", body, err)
-			}
-		})
-	}
-}
-
-func TestDecodeSummaryGeneratePayload_InvalidPayloadIsPermanent(t *testing.T) {
-	cases := map[string][]byte{
-		"empty":        nil,
-		"broken json":  []byte("{"),
-		"missing user": []byte(`{"type":"PersonalRecent"}`),
-		"empty type":   []byte(`{"user_id":1,"type":""}`),
-	}
-	for name, body := range cases {
-		t.Run(name, func(t *testing.T) {
-			if _, err := DecodeSummaryGeneratePayload(body); !errors.Is(err, ErrInvalidPayload) {
-				t.Fatalf("DecodeSummaryGeneratePayload(%q) error = %v, want ErrInvalidPayload", body, err)
 			}
 		})
 	}
@@ -191,9 +135,6 @@ func TestRedisOptFromConf_MapsExistingRedisConfig(t *testing.T) {
 func TestTaskTimeoutBudgets(t *testing.T) {
 	if SpiderRefreshTimeout <= 0 || SpiderRefreshMaxRetry <= 0 {
 		t.Fatalf("spider 任务约束非法: timeout=%v retry=%d", SpiderRefreshTimeout, SpiderRefreshMaxRetry)
-	}
-	if SummaryGenerateTimeout <= 0 || SummaryGenerateMaxRetry <= 0 {
-		t.Fatalf("summary 任务约束非法: timeout=%v retry=%d", SummaryGenerateTimeout, SummaryGenerateMaxRetry)
 	}
 	if SpiderRefreshTimeout < 5*time.Minute {
 		t.Fatalf("spider 任务超时 %v 过短（平台内部重试最多 12 次）", SpiderRefreshTimeout)

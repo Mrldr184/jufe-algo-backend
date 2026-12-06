@@ -42,7 +42,7 @@ func (b *userBridge) GetUsersByIDs(ctx context.Context, userIDs []int64) (map[in
 	}
 	var users []model.User
 	if err := b.db.WithContext(ctx).
-		Select("id, username, name, avatar, email, role_id, email_enabled").
+		Select("id, username, name, avatar, email, role_id").
 		Where("id IN ?", userIDs).
 		Find(&users).Error; err != nil {
 		return nil, err
@@ -60,7 +60,7 @@ func (b *userBridge) GetUserBrief(ctx context.Context, userID int64) (*contracts
 	}
 	var user model.User
 	if err := b.db.WithContext(ctx).
-		Select("id, username, name, avatar, email, role_id, email_enabled").
+		Select("id, username, name, avatar, email, role_id").
 		Where("id = ?", userID).
 		First(&user).Error; err != nil {
 		if err == gorm.ErrRecordNotFound {
@@ -150,12 +150,11 @@ func checkPluginAuthorizationState(row *model.PluginAuthorization, now time.Time
 
 func toUserBrief(user model.User) contracts.UserBrief {
 	return contracts.UserBrief{
-		UserID:       int64(user.ID),
-		Username:     user.Username,
-		Name:         user.Name,
-		Avatar:       user.Avatar,
-		Email:        user.Email,
-		RoleID:       user.RoleID,
-		EmailEnabled: user.EmailEnabled,
+		UserID:   int64(user.ID),
+		Username: user.Username,
+		Name:     user.Name,
+		Avatar:   user.Avatar,
+		Email:    user.Email,
+		RoleID:   user.RoleID,
 	}
 }

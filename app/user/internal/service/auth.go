@@ -92,7 +92,6 @@ type MeData struct {
 	Email             string `json:"email"`
 	Avatar            string `json:"avatar"`
 	RoleID            int    `json:"roleId"`
-	EmailEnabled      bool   `json:"emailEnabled"`
 	StudentID7        string `json:"studentId7"`
 	StudentID10       string `json:"studentId10"`
 	ClassID           int64  `json:"classId"`
@@ -227,7 +226,6 @@ func (s *AuthService) Me(ctx context.Context) (*MeReply, error) {
 			Email:             u.Email,
 			Avatar:            u.Avatar,
 			RoleID:            u.RoleID,
-			EmailEnabled:      u.EmailEnabled,
 			StudentID7:        org.StudentID7,
 			StudentID10:       org.StudentID10,
 			ClassID:           org.ClassID,

@@ -345,9 +345,9 @@ func canViewTaskDetail(sess *auth.Session, task *model.Task, isTarget bool) bool
 	return task.CreatorID == sess.UserID || isTaskStaff(sess) || isTarget
 }
 
-// isOrgMemberActive 判断组织用户是否仍在读（空字符串按 active 兼容历史行）。
+// isOrgMemberActive 判断组织用户是否仍在读（v1 users.status NOT NULL，仅 active 计入）。
 func isOrgMemberActive(status string) bool {
-	return status == "" || status == "active"
+	return status == "active"
 }
 
 // ---------------------------------------------------------------- 缓存 key（spec §8.7）

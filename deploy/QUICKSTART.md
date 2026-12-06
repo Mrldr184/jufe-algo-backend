@@ -44,7 +44,7 @@ nano deploy/.env
 ```
 
 打开 `.env` 后至少把这 6 项改成自己的值：`POSTGRES_PASSWORD`、`REDIS_PASSWORD`、`JWT_SECRET`（至少 32 位随机字符）、`TEACHER_INVITE_CODE`（教师注册邀请码）、`BOOTSTRAP_ADMIN_USERNAME` / `BOOTSTRAP_ADMIN_PASSWORD`（首次启动创建的初始管理员，密码不写日志）。
-其余保持默认即可（`SERVER_HTTP_ADDR=127.0.0.1:8000`，AI 模块 `ENABLE_AGENT=0` 先关着）。
+其余保持默认即可（`SERVER_HTTP_ADDR=127.0.0.1:8000`）。
 
 然后先自检、再部署：
 

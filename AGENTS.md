@@ -30,7 +30,6 @@ app/
 │   ├── module.go
 │   ├── task/                # asynq 任务、定时 cron、抓取任务状态机
 │   └── internal/{biz,data,spider,server,service}
-└── agent/                   # 可选 AI 总结模块（ENABLE_AGENT=1 才初始化）
 deploy/                      # 部署脚本、配置模板、systemd 模板、Docker 编排
 .github/scripts/             # check-docs.sh：CI 文档检查脚本
 ```
@@ -167,7 +166,7 @@ DSN 的 host:port 必须是 `127.0.0.1:15433` 或 `localhost:15433`，否则测�
 
 ### 二期 B3 任务（已实现）
 
-- 模型（迁移 0009）：`tasks`（active/archived，只能归档不物理删除）、`task_items`（problem/count/manual
+- 模型（migrations/0001_v1_baseline.sql）：`tasks`（active/archived，只能归档不物理删除）、`task_items`（problem/count/manual
   三类，DB CHECK 锁死字段形态；problem 只允许 CodeForces/AtCoder/NowCoder/LuoGu/QOJ，力扣只能做 count/manual）、
   `task_targets`（class/team/user 混选，唯一约束）、`task_item_checks`（**只存人工确认/覆盖**，PK(item_id,user_id)）、
   `task_snapshots`（归档快照 JSONB）。自动判定结果实时算、不落库（R20-A）。
@@ -226,7 +225,6 @@ DSN 的 host:port 必须是 `127.0.0.1:15433` 或 `localhost:15433`，否则测�
   - `mode=team` 改读 `teams`/`team_members`（B2 模型；旧 groups 已下线，不再静默全空）；
   - 行字段：user 行保留 userId/username/name/avatar/period/lastSubmitTime；class 行 classId/className/
     classType/members/totalAc/avgAc/weekAc（**v1 无学期，不再返回 term**）；team 行 teamId/teamName + 同组聚合字段；
-    旧 groupId/groupName 恒为 0/空，按 spec §10.3 保留一版兼容、下一版删除；
   - 排序（C2）：`sort=life|week`（缺省 life，白名单校验，非法 400）。life：user 榜生涯 AC 降序，
     class/team 榜人均 AC 降序；week：user 榜 `period.ac.thisWeek` 降序（并列生涯 AC、userId），
     class/team 榜本周人均 AC 降序（并列本周合计、ID）。排序在后端全量榜单上完成，服务端分页仍全局正确；
@@ -302,7 +300,7 @@ DSN 的 host:port 必须是 `127.0.0.1:15433` 或 `localhost:15433`，否则测�
 - 新增 `GET /v1/core/task/target-summary?targetType=class|team&targetId=&status=active`
   （spec §10.4 班级详情「任务完成情况」缺口的后端补齐）：
   - 登录态可读（学生也能看本班/本队任务汇总，R17 班级页可见；不再要求教师/助教/管理员）；
-  - 返回布置到该对象的任务：`taskId/title/startAt/dueAt/status/itemCount/totalMembers/doneMembers/completionRate`，
+  - 返回布置到该对象的任务：`taskId/title/dueAt/itemCount/totalMembers/doneMembers/completionRate`，
     **只返回计数、不返回成员明细**；`status` 缺省 active，支持 active/archived/all；
   - 目标成员按当前实时解析（仅 status=active，B3 口径）；完成判定复用 B3 判定引擎 `judgeUsers`
     按任务批量计算（problem/count/manual + 人工覆盖优先），不逐用户 N+1；
@@ -326,7 +324,6 @@ DSN 的 host:port 必须是 `127.0.0.1:15433` 或 `localhost:15433`，否则测�
 | 保留配置字段 | `server.jwt_secret`（`JWT_SECRET`） | `preflight.sh` 仍校验至少 32 位；目前登录走 Cookie 会话，该项仅作配置保留 |
 | 洛谷 / QOJ 抓取账号 | **禁止配置**（D9） | 服务端抓取已下线：`conf/oj.env` 不得出现 `LUOGU_USERNAME/LUOGU_PASSWORD/QOJ_USERNAME/QOJ_PASSWORD`，`preflight.sh` 会拦截；这两个平台只走浏览器同步插件（v1 断点在 `spider_sync_statuses.head_submit_id`，绑定表不再存断点），其余四个（CodeForces/AtCoder/NowCoder/力扣）照常抓。洛谷用户名→UID 解析接口保留，开关 `LUOGU_RESOLVE_USER_ENABLED`（默认开） |
 | 力扣抓取 | 公开免登接口（`leetcode.cn/graphql` + 提交日历） | 不需要账号密码；**仅中国站**，不支持 `leetcode.com`；受公开接口限流约束 |
-| AI 总结 / 发邮件 | `ENABLE_AGENT` / `AI_*` / `SMTP_*` | 默认关着，设 `ENABLE_AGENT=1` 才启动 AI 模块 |
 
 ### 发布时迁移与回滚（C0 / 15 决策 11）
 

@@ -40,9 +40,7 @@ type TaskTargetSummaryRequest struct {
 type TaskTargetSummaryRow struct {
 	TaskID         int64   `json:"taskId"`
 	Title          string  `json:"title"`
-	StartAt        int64   `json:"startAt"`
 	DueAt          int64   `json:"dueAt"`
-	Status         string  `json:"status"`
 	ItemCount      int     `json:"itemCount"`
 	TotalMembers   int     `json:"totalMembers"`
 	DoneMembers    int     `json:"doneMembers"`
@@ -228,9 +226,7 @@ func (s *TaskService) computeTargetSummary(
 		data.List = append(data.List, TaskTargetSummaryRow{
 			TaskID:         int64(task.ID),
 			Title:          task.Title,
-			StartAt:        task.StartAt.Unix(),
 			DueAt:          task.DueAt.Unix(),
-			Status:         task.Status,
 			ItemCount:      len(items),
 			TotalMembers:   totalMembers,
 			DoneMembers:    done,

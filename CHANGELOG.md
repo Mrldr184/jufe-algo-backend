@@ -1,5 +1,25 @@
 # Changelog
 
+## 未发布（清理：删除可选 AI 系统）
+
+用户确认「AI 系统没有任何意义」，整体删除可选 AI 训练总结模块及其链路（后端，未 push）。
+
+- **删除模块**：`app/agent/`（chat/工具/邮件/consumer/service/summary）、`api/agent/v1/summary` proto 与生成代码。
+- **删除任务链路**：`app/core_data/task/summary.go`、`SummaryTask` 与 cron 的每日/每 6 小时总结投递、
+  `summary` asynq 队列与 `summary:generate` 任务类型（`app/common/event/tasks.go` 及其测试）。
+- **删除跨模块契约**：`contracts.AgentCoreBridge`（agent 只读统计扩展）、`contracts.UserBrief.EmailEnabled` 及 user 侧映射；
+  `core_data.Module.AgentCoreBridge()`、`coreBridge.PeriodCount/Heatmap/GetSubmitLog`。
+- **启动装配**：`cmd/server/app.go` 去掉 `ENABLE_AGENT` 开关、agent 模块构造/自检/路由/worker/关闭与 `/v1/agent/*` 注释。
+- **配置/部署**：`deploy/config/server.config.yaml.tpl` 去掉 agent/smtp 段；`deploy/.env.example` 去掉
+  `ENABLE_AGENT/AI_*/SMTP_*`；`lib.sh/preflight.sh` 去掉渲染默认值与开关校验；systemd 模板去掉
+  `Environment=ENABLE_AGENT`；README/AGENTS/QUICKSTART 删除 AI 说明。
+- **配置结构**：`app/common/conf/conf.proto` 删除 `Agent/SMTP` 消息与 `Bootstrap` 对应字段（同批已重生成 conf.pb.go）。
+- **同批后续（proto 重生成）**：profile.proto 删除 `SetEmailEnabled` / `MoveGroup` / `GetUserIdsByGroup` 三个 RPC 与
+  `emailEnabled` / `groupId` / `group_id` 字段；auth.proto 删除 `RegisterReq.groupId`；并重生成 profile/auth 的
+  pb/grpc/http 代码。user 模块同步删除 `SetEmailEnabled`/`GetEmailEnabled`、`User.EmailEnabled` 与 MeData.emailEnabled；
+  `users.email_enabled` DB 列随 v1 迁移保留（无应用读写，不迁移）。
+- 测试：删除 summary 事件/任务相关断言，新增本清理说明；build/test/vet 结果见提交者本地验证。
+
 ## 未发布（C3：平台赛历 contest_calendar）
 
 按 10 §2 + 15 §4.4 + 18 §4.11 落地「赛程 / 我参加的」分表分接口（后端，未 push；表已在 v1 基线，**不改迁移**）。

@@ -37,7 +37,6 @@ message RegisterReq {
   string password = 2;
   string name = 3;
   string email = 4;
-  int64 groupId = 5;
   string inviteCode = 6;
 }
 message RegisterRes {
