@@ -19,6 +19,14 @@ type ProfileUpdate struct {
 	AvatarURL string
 }
 
+// SessionVersionStamper refreshes the current session's stamped version.
+//
+// Implemented by platform/session.Manager. Optional: tests and future call sites that
+// do not run inside a session may pass nil.
+type SessionVersionStamper interface {
+	SetSessionVersion(ctx context.Context, version int)
+}
+
 // ProfileService owns "my profile" and "change my password".
 type ProfileService struct {
 	users  UserLookup
@@ -29,12 +37,15 @@ type ProfileService struct {
 	clock  Clock
 	audit  audit.Writer
 	logger *slog.Logger
+	// stamp keeps THIS session valid across a password change (nil disables).
+	stamp SessionVersionStamper
 }
 
 // NewProfileService builds the profile use case. verify nil means Argon2id
 // comparison (tests inject a cheap fake).
 func NewProfileService(users UserLookup, writer UserWriter, verify PasswordVerifier,
-	hasher PasswordHasher, tx TxRunner, clk Clock, auditWriter audit.Writer, logger *slog.Logger) *ProfileService {
+	hasher PasswordHasher, tx TxRunner, clk Clock, auditWriter audit.Writer,
+	stamp SessionVersionStamper, logger *slog.Logger) *ProfileService {
 	if verify == nil {
 		verify = Argon2idVerifier
 	}
@@ -42,7 +53,7 @@ func NewProfileService(users UserLookup, writer UserWriter, verify PasswordVerif
 		logger = slog.Default()
 	}
 	return &ProfileService{users: users, writer: writer, verify: verify, hasher: hasher,
-		tx: tx, clock: clk, audit: auditWriter, logger: logger}
+		tx: tx, clock: clk, audit: auditWriter, logger: logger, stamp: stamp}
 }
 
 // Get returns the current user row (08 §2.1: rename must show immediately).
@@ -108,8 +119,29 @@ func (s *ProfileService) ChangePassword(ctx context.Context, userID, oldPassword
 	if err != nil {
 		return err
 	}
+	s.restampSession(ctx, userID)
 	s.recordAudit(ctx, "iam.password.change", userID)
 	return nil
+}
+
+// restampSession moves the current session to the new version after a password change.
+//
+// Contract (public.yaml#patchAuthPassword): other devices are invalidated, THIS session
+// survives. The version is re-read instead of assumed (version+1) so the stamp always
+// matches what the middleware will compare against. A read failure is logged and does
+// not fail the request: the password is already changed, and the worst case is that the
+// user has to log in again.
+func (s *ProfileService) restampSession(ctx context.Context, userID string) {
+	if s.stamp == nil {
+		return
+	}
+	updated, err := s.users.FindByID(ctx, userID)
+	if err != nil {
+		s.logger.WarnContext(ctx, "password changed but session version re-read failed",
+			"user_id", userID, "error", err)
+		return
+	}
+	s.stamp.SetSessionVersion(ctx, updated.SessionVersion)
 }
 
 // recordAudit writes one best-effort audit row (ADR-009).

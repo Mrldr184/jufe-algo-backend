@@ -115,6 +115,16 @@ func (m *Manager) Login(ctx context.Context, userID string, sessionVersion int) 
 	return token, nil
 }
 
+// SetSessionVersion restamps the CURRENT session with the given version.
+//
+// It exists for the one flow that legitimately changes the user's session_version
+// while keeping its own session: changing your own password. Other devices keep their
+// old stamp and are invalidated by the middleware; this session must move to the new
+// value in the same request, otherwise the user is logged out by their own change.
+func (m *Manager) SetSessionVersion(ctx context.Context, version int) {
+	m.Put(ctx, keyVersion, version)
+}
+
 // Logout destroys the server-side session (idempotent: anonymous logout is a no-op).
 //
 // scs's Destroy tolerates a context without a loaded session, so calling it on an
