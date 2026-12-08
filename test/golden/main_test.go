@@ -90,6 +90,9 @@ func setupSharedStack() (_ *goldenStack, err error) {
 		Database: database, Clock: clk, Logger: logger,
 		IAMReader: iamModule.Reader, UserReader: iamModule.Reader,
 		Registrar: iamModule.Registration,
+		// ORG's management writes resolve the real session principal; the golden
+		// stack pins it to Alice exactly like OJI's session seam below.
+		Sessions: goldenSessions{},
 	})
 	// TEAM's cross-domain reader is the production path for team statistics (W4): the
 	// module is built through its public constructor exactly like cmd/server does.

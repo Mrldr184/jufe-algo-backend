@@ -157,6 +157,13 @@ func TestPerformanceBaseline(t *testing.T) {
 
 // --- fixture + assembly -----------------------------------------------------
 
+// perfSessions satisfies ORG's required session port. The perf scenarios only call
+// OJD read paths, so no management write ever resolves a principal here.
+type perfSessions struct{}
+
+// UserID reports "no session"; direct use-case calls pass their actor explicitly.
+func (perfSessions) UserID(context.Context) string { return "" }
+
 func setupPerfStack(t *testing.T) *perfStack {
 	t.Helper()
 	dsn := testutil.NewTestDatabase(t)
@@ -179,6 +186,9 @@ func setupPerfStack(t *testing.T) *perfStack {
 	orgModule := org.New(org.Deps{
 		Database: database, Clock: clk, Logger: logger,
 		IAMReader: iamModule.Reader, UserReader: iamModule.Reader, Registrar: iamModule.Registration,
+		// The perf stack exercises OJD read paths only; ORG's HTTP handlers are never
+		// served, so an anonymous session satisfies the required constructor seam.
+		Sessions: perfSessions{},
 	})
 	// Team statistics read the team header through TEAM's cross-domain Reader (W4).
 	teamModule := team.New(team.Deps{
