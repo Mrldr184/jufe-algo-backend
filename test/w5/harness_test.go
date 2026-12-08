@@ -627,3 +627,9 @@ func (s *w5Stack) get(t *testing.T, path, userID string) httpResponse {
 	t.Helper()
 	return s.request(t, http.MethodGet, path, userID, nil, "")
 }
+
+// uuidForTest mints a random UUID for fixtures that need a stable id upfront.
+func uuidForTest(t *testing.T) uuid.UUID {
+	t.Helper()
+	return uuid.New()
+}
