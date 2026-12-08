@@ -41,7 +41,8 @@ func (s *Service) CreateArticle(ctx context.Context, actor Actor, input CreateAr
 	}
 	status := domain.StatusPending
 	var publishedAt *time.Time
-	if s.can(actor, authz.CulturePublishDirect) {
+	directPublish := s.can(actor, authz.CulturePublishDirect)
+	if directPublish {
 		status = domain.StatusPublished
 		now := s.clock.Now().UTC()
 		publishedAt = &now
@@ -58,6 +59,15 @@ func (s *Service) CreateArticle(ctx context.Context, actor Actor, input CreateAr
 	})
 	if err != nil {
 		return ArticleDetail{}, err
+	}
+	if directPublish {
+		// Audit matrix §4.1 B1: only the staff direct-publish path is an admin
+		// write; a student submission stays unaudited (self-service). Detail is
+		// a status enum plus category, never the title or the body.
+		s.writeAudits(ctx, actor, []pendingAudit{{
+			Action: "culture.article.publish_direct", TargetID: article.ID,
+			Detail: map[string]any{"status": domain.StatusPublished, "category": category},
+		}})
 	}
 	return ArticleDetail{Article: article}, nil
 }

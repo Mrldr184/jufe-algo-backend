@@ -10,6 +10,7 @@ import (
 
 	"jufe-algo/internal/platform/audit"
 	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/problem"
 )
 
 // Actor is the authenticated caller of a CNT write.
@@ -30,6 +31,7 @@ func writeAudit(ctx context.Context, logger *slog.Logger, writer AuditWriter, ac
 	entry := audit.Entry{
 		ActorName: actor.Name, ActorRole: string(actor.Role),
 		Action: action, TargetType: targetType, TargetID: targetID,
+		RequestID: problem.TraceID(ctx),
 	}
 	id := actor.ID
 	entry.ActorID = &id

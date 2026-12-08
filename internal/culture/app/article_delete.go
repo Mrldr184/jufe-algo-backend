@@ -34,5 +34,15 @@ func (s *Service) DeleteArticle(ctx context.Context, actor Actor, articleID stri
 		}
 		return nil
 	})
-	return AsProblem(err)
+	if err != nil {
+		return AsProblem(err)
+	}
+	// Audit matrix §4.1 B4: one row per successful request (an ARCHIVED replay
+	// included), status enum only. Archiving is final, so the state change must
+	// be attributable even when a replayed DELETE does not touch a row again.
+	s.writeAudits(ctx, actor, []pendingAudit{{
+		Action: "culture.article.archive", TargetID: articleID,
+		Detail: map[string]any{"status": domain.StatusArchived},
+	}})
+	return nil
 }

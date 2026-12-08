@@ -87,7 +87,7 @@ func (s *Service) CreateBroadcast(ctx context.Context, actor Actor, in CreateBro
 	if err != nil {
 		return domain.Broadcast{}, err
 	}
-	writeAudit(ctx, s.logger, s.audit, actor, "content.broadcast.create", "broadcast", created.ID.String(),
+	writeAudit(ctx, s.logger, s.audit, actor, "content.broadcast.send", "broadcast", created.ID.String(),
 		titleDetail(created.Title))
 	return created, nil
 }
