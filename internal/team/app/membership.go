@@ -1,0 +1,162 @@
+package app
+
+import (
+	"context"
+
+	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/team/internal/domain"
+)
+
+// KickMember removes one non-leader member (leader/admin only).
+func (s *Service) KickMember(ctx context.Context, actor Actor, teamID, userID string) error {
+	err := s.tx.WithTx(ctx, func(txCtx context.Context) error {
+		team, err := s.teams.Lock(txCtx, teamID)
+		if err != nil {
+			return err
+		}
+		if err := authz.Authorize(actor.Principal, authz.TeamReview, authz.Attrs{LeaderID: team.LeaderID}); err != nil {
+			return err
+		}
+		if err := domain.CheckTeamActive(team); err != nil {
+			return err
+		}
+		target, found, err := s.members.Get(txCtx, team.ID, userID)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return domain.NotFound("成员不存在。")
+		}
+		if err := domain.CheckKickable(target); err != nil {
+			return err
+		}
+		removed, err := s.members.Delete(txCtx, team.ID, target.UserID)
+		if err != nil {
+			return err
+		}
+		if !removed {
+			return domain.NotFound("成员不存在。")
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if actor.Principal.Role == authz.RoleAdmin {
+		s.auditAdmin(ctx, actor, "admin.team.member.remove", teamID, map[string]string{"userId": userID})
+	}
+	return nil
+}
+
+// Leave removes the caller; a leader must transfer first (08 §2.12 #3).
+func (s *Service) Leave(ctx context.Context, actor Actor) error {
+	member, found, err := s.members.GetByUser(ctx, actor.Principal.UserID)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return domain.NotFound("当前不在任何团队。")
+	}
+	return s.tx.WithTx(ctx, func(txCtx context.Context) error {
+		if _, err := s.teams.Lock(txCtx, member.TeamID); err != nil {
+			return err
+		}
+		current, found, err := s.members.Get(txCtx, member.TeamID, actor.Principal.UserID)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return domain.NotFound("当前不在任何团队。")
+		}
+		if err := domain.CheckLeaderCanLeave(current); err != nil {
+			return err
+		}
+		_, err = s.members.Delete(txCtx, current.TeamID, current.UserID)
+		return err
+	})
+}
+
+// TransferOwnership repoints teams.leader_id and both member roles atomically.
+func (s *Service) TransferOwnership(ctx context.Context, actor Actor, teamID, targetUserID string) (domain.Team, error) {
+	var out domain.Team
+	err := s.tx.WithTx(ctx, func(txCtx context.Context) error {
+		team, err := s.teams.Lock(txCtx, teamID)
+		if err != nil {
+			return err
+		}
+		if err := authz.Authorize(actor.Principal, authz.TeamReview, authz.Attrs{LeaderID: team.LeaderID}); err != nil {
+			return err
+		}
+		if err := domain.CheckTeamActive(team); err != nil {
+			return err
+		}
+		target, found, err := s.members.Get(txCtx, team.ID, targetUserID)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return domain.FailedPrecondition("转让目标必须是本队成员。")
+		}
+		if err := domain.CheckTransferTarget(actor.Principal.UserID, target); err != nil {
+			return err
+		}
+		if err := domain.CheckAlreadyLeader(target); err != nil {
+			return err
+		}
+		if team.LeaderID != target.UserID {
+			if err := s.members.SetRole(txCtx, team.ID, team.LeaderID, domain.MemberRoleMember); err != nil {
+				return err
+			}
+		}
+		if err := s.members.SetRole(txCtx, team.ID, target.UserID, domain.MemberRoleLeader); err != nil {
+			return err
+		}
+		out, err = s.teams.UpdateLeader(txCtx, team.ID, target.UserID)
+		return err
+	})
+	if err != nil {
+		return domain.Team{}, err
+	}
+	if actor.Principal.Role == authz.RoleAdmin {
+		s.auditAdmin(ctx, actor, "admin.team.owner.transfer", out.ID, map[string]string{"leaderId": targetUserID})
+	}
+	return out, nil
+}
+
+// Disband deletes members, cancels pending applications and flips the status
+// in one transaction after the confirmName check (08 §2.12 #3).
+func (s *Service) Disband(ctx context.Context, actor Actor, teamID, confirmName string) (domain.Team, error) {
+	var out domain.Team
+	var teamName string
+	err := s.tx.WithTx(ctx, func(txCtx context.Context) error {
+		team, err := s.teams.Lock(txCtx, teamID)
+		if err != nil {
+			return err
+		}
+		if err := authz.Authorize(actor.Principal, authz.TeamReview, authz.Attrs{LeaderID: team.LeaderID}); err != nil {
+			return err
+		}
+		if err := domain.CheckTeamActive(team); err != nil {
+			return err
+		}
+		if err := domain.CheckDisbandConfirm(team.Name, confirmName); err != nil {
+			return err
+		}
+		if _, err := s.applications.CancelByTeam(txCtx, team.ID, s.clock.Now()); err != nil {
+			return err
+		}
+		if _, err := s.members.DeleteByTeam(txCtx, team.ID); err != nil {
+			return err
+		}
+		out, err = s.teams.Disband(txCtx, team.ID)
+		teamName = team.Name
+		return err
+	})
+	if err != nil {
+		return domain.Team{}, err
+	}
+	if actor.Principal.Role == authz.RoleAdmin {
+		s.auditAdmin(ctx, actor, "admin.team.disband", teamID, map[string]string{"name": teamName})
+	}
+	return out, nil
+}
