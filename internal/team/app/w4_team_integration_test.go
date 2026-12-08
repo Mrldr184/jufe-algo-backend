@@ -175,20 +175,26 @@ func TestW4TeamApplicationLifecycle(t *testing.T) {
 	if badge.PendingApplications != 0 {
 		t.Fatalf("pending badge after approval = %d, want 0", badge.PendingApplications)
 	}
-	// A member of Alpha applying to Beta is rejected by the state rule. §2.12-2
-	// asks for ALREADY_EXISTS, but the current use case returns
-	// FAILED_PRECONDITION (DEF-W4-01); both are 409, so assert the status and log
-	// the code mismatch instead of blessing the wrong code.
+	// A member of Alpha applying to Beta is rejected by the state rule:
+	// 08 §2.12-2 / private.yaml 均定稿为 409 FAILED_PRECONDITION（状态冲突），
+	// 只有「目标队已有 PENDING 重复申请」才是 409 ALREADY_EXISTS。
 	_, err = stack.Service.JoinApplication(ctx, applicant, teamapp.JoinApplicationInput{TeamID: teamB})
 	if err == nil {
 		t.Fatal("member of another team must not apply")
 	}
 	requireTeamProblem(t, err, problem.FailedPrecondition, 409)
-	t.Logf("DEF-W4-01: member-of-another-team apply returned FAILED_PRECONDITION; 08 §2.12-2 requires ALREADY_EXISTS")
 }
+
+// w4TeamMaxMembersLiteral pins the contract ceiling (08 §2.12-1 / 07 §3.4:
+// 含队长 ≤10). Fixtures AND expectations use this literal instead of
+// domain.MaxMembers, so mutating the constant cannot turn every assertion green.
+const w4TeamMaxMembersLiteral = 10
 
 // TestW4TeamReviewCapacity covers T-C07 (concurrent approvals with real row locks).
 func TestW4TeamReviewCapacity(t *testing.T) {
+	if teamdomain.MaxMembers != w4TeamMaxMembersLiteral {
+		t.Fatalf("domain.MaxMembers = %d, want literal %d (08 §2.12-1)", teamdomain.MaxMembers, w4TeamMaxMembersLiteral)
+	}
 	stack := newTeamStack(t, time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC))
 	ctx := context.Background()
 
@@ -210,20 +216,25 @@ func TestW4TeamReviewCapacity(t *testing.T) {
 		return leader, teamID, appOne.Application.ID, appTwo.Application.ID
 	}
 
+	// reviewPair releases both goroutines through one channel barrier. The
+	// explicit ready handshake makes both transactions reach teams.Lock as close
+	// to simultaneously as possible without sleeping; under a mutant that removes
+	// FOR UPDATE the two approvals can both observe 9 members and both commit.
 	reviewPair := func(leader teamapp.Actor, appA, appB string) (errA, errB error) {
 		var wg sync.WaitGroup
+		ready := make(chan struct{}, 2)
 		gate := make(chan struct{})
 		wg.Add(2)
-		go func() {
+		run := func(appID string, target *error) {
 			defer wg.Done()
+			ready <- struct{}{}
 			<-gate
-			_, errA = stack.Service.ReviewApplication(context.Background(), leader, appA, teamapp.ReviewInput{Decision: teamdomain.ApplicationApproved})
-		}()
-		go func() {
-			defer wg.Done()
-			<-gate
-			_, errB = stack.Service.ReviewApplication(context.Background(), leader, appB, teamapp.ReviewInput{Decision: teamdomain.ApplicationApproved})
-		}()
+			_, *target = stack.Service.ReviewApplication(context.Background(), leader, appID, teamapp.ReviewInput{Decision: teamdomain.ApplicationApproved})
+		}
+		go run(appA, &errA)
+		go run(appB, &errB)
+		<-ready
+		<-ready
 		close(gate)
 		wg.Wait()
 		// Bounded retry for PostgreSQL transient errors only (no sleep).
@@ -238,60 +249,76 @@ func TestW4TeamReviewCapacity(t *testing.T) {
 		return errA, errB
 	}
 
-	t.Run("9 members: exactly one of two concurrent approvals wins", func(t *testing.T) {
-		leader, teamID, appA, appB := setup(t, teamdomain.MaxMembers-1)
-		errA, errB := reviewPair(leader, appA, appB)
-		successes, failures := 0, 0
-		for _, err := range []error{errA, errB} {
-			if err == nil {
-				successes++
-				continue
+	// Five independent rounds: removing FOR UPDATE must break at least 3 of 5
+	// (the real row lock is deterministic: exactly one approval wins every round).
+	t.Run("9 members x 5 rounds: exactly one of two concurrent approvals wins", func(t *testing.T) {
+		const rounds = 5
+		successRounds := 0
+		for round := 0; round < rounds; round++ {
+			leader, teamID, appA, appB := setup(t, w4TeamMaxMembersLiteral-1)
+			errA, errB := reviewPair(leader, appA, appB)
+			successes, failures := 0, 0
+			for _, err := range []error{errA, errB} {
+				if err == nil {
+					successes++
+					continue
+				}
+				failures++
+				requireTeamProblem(t, err, problem.FailedPrecondition, 409)
 			}
-			failures++
-			requireTeamProblem(t, err, problem.FailedPrecondition, 409)
-		}
-		if successes != 1 || failures != 1 {
-			t.Fatalf("approvals = success:%d failure:%d, want 1/1", successes, failures)
-		}
-		if got := stack.memberCount(t, teamID); got != teamdomain.MaxMembers {
-			t.Fatalf("member count = %d, want %d", got, teamdomain.MaxMembers)
-		}
-		statuses := []string{stack.applicationStatus(t, appA), stack.applicationStatus(t, appB)}
-		approved, pending := 0, 0
-		for _, status := range statuses {
-			switch status {
-			case teamdomain.ApplicationApproved:
-				approved++
-			case teamdomain.ApplicationPending:
-				pending++
-			default:
-				t.Fatalf("unexpected application status %q", status)
+			if successes != 1 || failures != 1 {
+				t.Fatalf("round %d: approvals = success:%d failure:%d, want 1/1 (team row lock lost)", round, successes, failures)
 			}
+			if got := stack.memberCount(t, teamID); got != w4TeamMaxMembersLiteral {
+				t.Fatalf("round %d: member count = %d, want literal %d", round, got, w4TeamMaxMembersLiteral)
+			}
+			statuses := []string{stack.applicationStatus(t, appA), stack.applicationStatus(t, appB)}
+			approved, pending := 0, 0
+			for _, status := range statuses {
+				switch status {
+				case teamdomain.ApplicationApproved:
+					approved++
+				case teamdomain.ApplicationPending:
+					pending++
+				default:
+					t.Fatalf("round %d: unexpected application status %q", round, status)
+				}
+			}
+			if approved != 1 || pending != 1 {
+				t.Fatalf("round %d: application statuses = %v, want one APPROVED one PENDING", round, statuses)
+			}
+			successRounds++
 		}
-		if approved != 1 || pending != 1 {
-			t.Fatalf("application statuses = %v, want one APPROVED one PENDING", statuses)
+		if successRounds != rounds {
+			t.Fatalf("serialized approval rounds = %d/%d", successRounds, rounds)
 		}
 	})
 
-	t.Run("10 members: both concurrent approvals are rejected", func(t *testing.T) {
-		leader, teamID, appA, appB := setup(t, teamdomain.MaxMembers-1)
-		// Fill the last seat after the pending applications were created.
+	// Literal 11th-person intent: fill to exactly 10 (literal), then approving an
+	// existing pending application must be rejected; a fresh application is also
+	// rejected because the team is already full.
+	t.Run("10 members: 11th approval and fresh application are rejected", func(t *testing.T) {
+		leader, teamID, appA, appB := setup(t, w4TeamMaxMembersLiteral-1)
+		// Fill the last seat after the pending applications were created (10 literal).
 		stack.addMemberDirect(t, teamID, teamNewUserID())
-		if got := stack.memberCount(t, teamID); got != teamdomain.MaxMembers {
-			t.Fatalf("fixture members = %d, want %d", got, teamdomain.MaxMembers)
+		if got := stack.memberCount(t, teamID); got != w4TeamMaxMembersLiteral {
+			t.Fatalf("fixture members = %d, want literal %d", got, w4TeamMaxMembersLiteral)
 		}
 		errA, errB := reviewPair(leader, appA, appB)
 		for _, err := range []error{errA, errB} {
 			requireTeamProblem(t, err, problem.FailedPrecondition, 409)
 		}
-		if got := stack.memberCount(t, teamID); got != teamdomain.MaxMembers {
-			t.Fatalf("member count = %d, want %d", got, teamdomain.MaxMembers)
+		if got := stack.memberCount(t, teamID); got != w4TeamMaxMembersLiteral {
+			t.Fatalf("member count after rejected approvals = %d, want literal %d", got, w4TeamMaxMembersLiteral)
 		}
 		for _, appID := range []string{appA, appB} {
 			if status := stack.applicationStatus(t, appID); status != teamdomain.ApplicationPending {
 				t.Fatalf("full-team application = %q, want PENDING", status)
 			}
 		}
+		// The 11th person cannot even create a pending application.
+		_, err := stack.Service.JoinApplication(ctx, teamActor(teamNewUserID(), authz.RoleStudent, "11th"), teamapp.JoinApplicationInput{TeamID: teamID})
+		requireTeamProblem(t, err, problem.FailedPrecondition, 409)
 	})
 }
 
