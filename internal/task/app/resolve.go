@@ -112,10 +112,12 @@ func assemble(unique []domain.Target, memberIDs map[string][]string, names map[s
 			active = append(active, userID)
 			member := members[userID]
 			if member == nil {
-				member = &domain.Member{UserID: userID, Name: user.Name, Role: user.Role}
+				member = &domain.Member{
+					UserID: userID, Username: user.Username, Name: user.Name, Role: user.Role,
+				}
 				members[userID] = member
 			}
-			attribute(member, target)
+			attribute(member, target, names[key])
 		}
 		scope.MembersByTarget[key] = active
 		scope.Targets = append(scope.Targets, domain.Target{
@@ -130,16 +132,18 @@ func assemble(unique []domain.Target, memberIDs map[string][]string, names map[s
 	return scope
 }
 
-// attribute records which class/team brought the member in (snapshot fields).
-func attribute(member *domain.Member, target domain.Target) {
+// attribute records which class/team brought the member in (display + snapshot).
+func attribute(member *domain.Member, target domain.Target, targetName string) {
 	switch target.Type {
 	case domain.TargetTypeClass:
 		if member.ClassID == "" {
 			member.ClassID = target.TargetID
+			member.ClassName = targetName
 		}
 	case domain.TargetTypeTeam:
 		if member.TeamID == "" {
 			member.TeamID = target.TargetID
+			member.TeamName = targetName
 		}
 	}
 }

@@ -67,9 +67,7 @@ func (s *Service) Create(ctx context.Context, actor Actor, in CreateInput) (Task
 		Action: "task.create", TargetType: "task", TargetID: task.ID,
 		Detail: map[string]any{"items": len(task.Items), "targets": len(task.Targets)},
 	})
-	view := taskView(task, actor.Name, s.clock.Now())
-	view.Targets = targetViews(task.Targets)
-	return view, nil
+	return s.viewOf(ctx, actor, task.ID)
 }
 
 // Update archives the old task (snapshot first) and creates a new one with a
@@ -110,8 +108,10 @@ func (s *Service) Update(ctx context.Context, actor Actor, taskID string, in Cre
 		Action: "task.update", TargetType: "task", TargetID: newTask.ID,
 		Detail: map[string]string{"archivedTaskId": taskID},
 	})
-	view := taskView(newTask, actor.Name, s.clock.Now())
-	view.Targets = targetViews(newTask.Targets)
+	view, err := s.viewOf(ctx, actor, newTask.ID)
+	if err != nil {
+		return UpdateResult{}, err
+	}
 	return UpdateResult{Task: view, ArchivedTaskID: taskID}, nil
 }
 

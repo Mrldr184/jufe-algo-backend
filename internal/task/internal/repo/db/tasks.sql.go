@@ -132,12 +132,21 @@ WHERE t.status = ANY($1::text[])
       OR (tt.target_type = 'TEAM' AND tt.target_id = ANY($4::uuid[]))
   )
   AND (
-      $5::timestamptz IS NULL
-      OR t.created_at < $5::timestamptz
-      OR (t.created_at = $5::timestamptz AND t.id < $6::uuid)
+      $5::text IS NULL
+      OR EXISTS (
+          SELECT 1 FROM task.task_targets tt2
+          WHERE tt2.task_id = t.id
+            AND tt2.target_type = $5::text
+            AND tt2.target_id = $6::uuid
+      )
+  )
+  AND (
+      $7::timestamptz IS NULL
+      OR t.created_at < $7::timestamptz
+      OR (t.created_at = $7::timestamptz AND t.id < $8::uuid)
   )
 ORDER BY t.created_at DESC, t.id DESC
-LIMIT $7::int
+LIMIT $9::int
 `
 
 type ListMemberTasksParams struct {
@@ -145,12 +154,14 @@ type ListMemberTasksParams struct {
 	UserID          uuid.UUID   `json:"user_id"`
 	ClassIds        []uuid.UUID `json:"class_ids"`
 	TeamIds         []uuid.UUID `json:"team_ids"`
+	TargetType      pgtype.Text `json:"target_type"`
+	TargetID        *uuid.UUID  `json:"target_id"`
 	BeforeCreatedAt *time.Time  `json:"before_created_at"`
 	BeforeID        *uuid.UUID  `json:"before_id"`
 	LimitCount      int32       `json:"limit_count"`
 }
 
-// 「我收到的」：布置对象命中本人 user 或本人所在班级/团队（成员按当前归属实时解析）。
+// 学生/成员视角：「布置给我」= 命中本人 user，或本人当前班级/团队；再按可选对象收窄。
 // 空数组 = 该分支不命中（ANY('{}') 恒假），因此 class_ids/team_ids 允许为空。
 func (q *Queries) ListMemberTasks(ctx context.Context, arg ListMemberTasksParams) ([]TaskTask, error) {
 	rows, err := q.db.Query(ctx, listMemberTasks,
@@ -158,6 +169,8 @@ func (q *Queries) ListMemberTasks(ctx context.Context, arg ListMemberTasksParams
 		arg.UserID,
 		arg.ClassIds,
 		arg.TeamIds,
+		arg.TargetType,
+		arg.TargetID,
 		arg.BeforeCreatedAt,
 		arg.BeforeID,
 		arg.LimitCount,
@@ -193,32 +206,45 @@ func (q *Queries) ListMemberTasks(ctx context.Context, arg ListMemberTasksParams
 	return items, nil
 }
 
-const listTasksByCreator = `-- name: ListTasksByCreator :many
+const listTasks = `-- name: ListTasks :many
 SELECT id, title, description, creator_id, creator_role, start_at, due_at, status, archived_by, archived_at, created_at, updated_at FROM task.tasks
-WHERE creator_id = $1::uuid
-  AND status = ANY($2::text[])
+WHERE status = ANY($1::text[])
+  AND ($2::uuid IS NULL OR creator_id = $2::uuid)
   AND (
-      $3::timestamptz IS NULL
-      OR created_at < $3::timestamptz
-      OR (created_at = $3::timestamptz AND id < $4::uuid)
+      $3::text IS NULL
+      OR EXISTS (
+          SELECT 1 FROM task.task_targets tt
+          WHERE tt.task_id = task.tasks.id
+            AND tt.target_type = $3::text
+            AND tt.target_id = $4::uuid
+      )
+  )
+  AND (
+      $5::timestamptz IS NULL
+      OR created_at < $5::timestamptz
+      OR (created_at = $5::timestamptz AND id < $6::uuid)
   )
 ORDER BY created_at DESC, id DESC
-LIMIT $5::int
+LIMIT $7::int
 `
 
-type ListTasksByCreatorParams struct {
-	CreatorID       uuid.UUID  `json:"creator_id"`
-	Statuses        []string   `json:"statuses"`
-	BeforeCreatedAt *time.Time `json:"before_created_at"`
-	BeforeID        *uuid.UUID `json:"before_id"`
-	LimitCount      int32      `json:"limit_count"`
+type ListTasksParams struct {
+	Statuses        []string    `json:"statuses"`
+	CreatorID       *uuid.UUID  `json:"creator_id"`
+	TargetType      pgtype.Text `json:"target_type"`
+	TargetID        *uuid.UUID  `json:"target_id"`
+	BeforeCreatedAt *time.Time  `json:"before_created_at"`
+	BeforeID        *uuid.UUID  `json:"before_id"`
+	LimitCount      int32       `json:"limit_count"`
 }
 
-// 「我布置的」keyset 分页：按 (created_at, id) 倒序，游标为严格小于。
-func (q *Queries) ListTasksByCreator(ctx context.Context, arg ListTasksByCreatorParams) ([]TaskTask, error) {
-	rows, err := q.db.Query(ctx, listTasksByCreator,
-		arg.CreatorID,
+// staff 全量列表：只按 status 过滤；creator_id / (target_type,target_id) 为可选收窄条件。
+func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]TaskTask, error) {
+	rows, err := q.db.Query(ctx, listTasks,
 		arg.Statuses,
+		arg.CreatorID,
+		arg.TargetType,
+		arg.TargetID,
 		arg.BeforeCreatedAt,
 		arg.BeforeID,
 		arg.LimitCount,
@@ -260,18 +286,34 @@ JOIN task.task_targets tt ON tt.task_id = t.id
 WHERE tt.target_type = $1
   AND tt.target_id = $2::uuid
   AND t.status = ANY($3::text[])
+  AND (
+      $4::timestamptz IS NULL
+      OR t.created_at < $4::timestamptz
+      OR (t.created_at = $4::timestamptz AND t.id < $5::uuid)
+  )
 ORDER BY t.created_at DESC, t.id DESC
+LIMIT $6::int
 `
 
 type ListTasksByTargetParams struct {
-	TargetType string    `json:"target_type"`
-	TargetID   uuid.UUID `json:"target_id"`
-	Statuses   []string  `json:"statuses"`
+	TargetType      string     `json:"target_type"`
+	TargetID        uuid.UUID  `json:"target_id"`
+	Statuses        []string   `json:"statuses"`
+	BeforeCreatedAt *time.Time `json:"before_created_at"`
+	BeforeID        *uuid.UUID `json:"before_id"`
+	LimitCount      int32      `json:"limit_count"`
 }
 
-// 对象任务汇总：某班级/团队/用户被布置的任务（status 过滤 active/archived/all）。
+// 对象任务汇总：某班级/团队/用户被布置的任务（status 过滤 + keyset 分页）。
 func (q *Queries) ListTasksByTarget(ctx context.Context, arg ListTasksByTargetParams) ([]TaskTask, error) {
-	rows, err := q.db.Query(ctx, listTasksByTarget, arg.TargetType, arg.TargetID, arg.Statuses)
+	rows, err := q.db.Query(ctx, listTasksByTarget,
+		arg.TargetType,
+		arg.TargetID,
+		arg.Statuses,
+		arg.BeforeCreatedAt,
+		arg.BeforeID,
+		arg.LimitCount,
+	)
 	if err != nil {
 		return nil, err
 	}

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -11,7 +12,7 @@ import (
 // CreateInput is the create/modify payload; domain.Validate normalizes it.
 type CreateInput = domain.CreateInput
 
-// TaskView is one task header as returned by the API.
+// TaskView is the task projection shared by list and detail (contract Task).
 type TaskView struct {
 	ID          string
 	Title       string
@@ -23,10 +24,14 @@ type TaskView struct {
 	StartAt     time.Time
 	DueAt       time.Time
 	CreatedAt   time.Time
+	UpdatedAt   time.Time
 	ArchivedAt  *time.Time
 	Expired     bool
 	ItemCount   int
+	Items       []ItemView
 	Targets     []TargetView
+	// MyCompleted is nil when the caller is not a member of the task.
+	MyCompleted *bool
 }
 
 // TargetView is one resolved assignment target.
@@ -69,23 +74,20 @@ type UserProgress struct {
 	Items      []ItemProgress
 }
 
-// Detail is the task detail projection.
+// Detail is the task detail projection (Task plus management hints).
 type Detail struct {
 	Task             TaskView
-	Items            []ItemView
-	Targets          []TargetView
-	MyProgress       *UserProgress
 	CanManage        bool
 	CanManualCheck   bool
 	Archived         bool
 	TotalMembers     int
 	CompletedMembers int
+	MyProgress       *UserProgress
 }
 
-// ListRow is one list row; MyProgress is set for scope=mine only.
+// ListRow is one list row.
 type ListRow struct {
-	Task       TaskView
-	MyProgress *UserProgress
+	Task TaskView
 }
 
 // ListPage is one keyset page.
@@ -98,10 +100,12 @@ type ListPage struct {
 	DataSyncedAt *time.Time
 }
 
-// ListQuery is the list filter (keyset by created_at,id desc).
+// ListQuery is the contract list filter (getTasks).
 type ListQuery struct {
-	Scope           string
 	Status          string
+	TargetType      string
+	TargetID        string
+	CreatorID       string
 	BeforeCreatedAt *time.Time
 	BeforeID        string
 	Limit           int
@@ -113,56 +117,87 @@ type UpdateResult struct {
 	ArchivedTaskID string
 }
 
-// ArchiveResult is the archive result.
-type ArchiveResult struct {
-	TaskID     string
-	ArchivedAt time.Time
-}
-
-// ManualCheckInput confirms/overrides one item of one member.
+// ManualCheckInput confirms/revokes one MANUAL item of one member.
 type ManualCheckInput struct {
-	TaskID string
-	ItemID string
-	UserID string
-	Done   bool
-	Note   string
+	TaskID  string
+	ItemID  string
+	UserID  string
+	Checked bool
+	Note    string
 }
 
-// ManualCheckResult reports the item state after the write.
+// ManualCheckResult is the idempotent confirmation outcome (contract TaskCheckResult).
 type ManualCheckResult struct {
-	TaskID string
-	ItemID string
-	UserID string
-	Done   bool
-	Source string
+	TaskID    string
+	ItemID    string
+	UserID    string
+	Checked   bool
+	CheckedBy string
+	CheckedAt *time.Time
+	Note      *string
 }
 
-// TaskStatistics is the aggregate completion view (staff only).
+// ProgressTotals is the task-level completion counts.
+type ProgressTotals struct {
+	Done    int
+	Total   int
+	Percent float32
+}
+
+// MemberItemProgress is one member×item cell in the teacher matrix.
+type MemberItemProgress struct {
+	ItemID string
+	Done   bool
+	// Checked is nil for non-MANUAL items (contract TaskProgressItem.checked).
+	Checked *bool
+}
+
+// MemberProgress is one member row of the progress matrix.
+type MemberProgress struct {
+	UserID    string
+	Username  string
+	Name      string
+	ClassName string
+	TeamName  string
+	Done      int
+	Total     int
+	Percent   float32
+	Completed bool
+	Items     []MemberItemProgress
+}
+
+// TaskProgressView is the full member-progress matrix (contract TaskProgress).
+type TaskProgressView struct {
+	TaskID       string
+	Status       string
+	FromSnapshot bool
+	GeneratedAt  time.Time
+	Totals       ProgressTotals
+	Members      []MemberProgress
+}
+
+// TaskStatistics is the aggregate completion view (contract TaskStatistics).
 type TaskStatistics struct {
 	TaskID           string
 	TaskTitle        string
 	Status           string
+	StartAt          time.Time
+	DueAt            time.Time
 	TotalMembers     int
 	CompletedMembers int
-	CompletionRate   int
+	CompletionRate   float32
 	Items            []ItemStatistics
+	FromSnapshot     bool
+	GeneratedAt      time.Time
 }
 
 // ItemStatistics is one item's cross-member completion count.
 type ItemStatistics struct {
 	ItemID string
 	Type   string
-	Title  string
+	Sort   int
+	Label  string
 	Done   int
-	Total  int
-}
-
-// TargetSummary is a class/team task-completion summary (08 §10.4).
-type TargetSummary struct {
-	TargetType string
-	TargetID   string
-	TargetName string
-	Rows       []TargetSummaryRow
 }
 
 // TargetSummaryRow is one task's counts on one target object.
@@ -170,27 +205,29 @@ type TargetSummaryRow struct {
 	TaskID         string
 	Title          string
 	Status         string
-	StartAt        time.Time
 	DueAt          time.Time
+	CreatedAt      time.Time
 	ItemCount      int
 	TotalMembers   int
 	DoneMembers    int
-	CompletionRate int
+	CompletionRate float32
 }
 
-// percent is the shared 0..100 rounding (half-up) used by totals/statistics.
-func percent(done, total int) int { return domain.Percent(done, total) }
+// TargetSummaryQuery is the object-summary keyset page query.
+type TargetSummaryQuery struct {
+	Status          string
+	BeforeCreatedAt *time.Time
+	BeforeID        string
+	Limit           int
+}
 
-// normalizeScope accepts mine (default) / created (08 §2.11: 我收到的 / 我布置的).
-func normalizeScope(raw string) (string, error) {
-	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "", "mine":
-		return "mine", nil
-	case "created":
-		return "created", nil
-	default:
-		return "", domain.Unprocessable("scope 仅支持 mine/created")
-	}
+// TargetSummaryPage is one object-summary page.
+type TargetSummaryPage struct {
+	TargetName          string
+	Rows                []TargetSummaryRow
+	NextBeforeCreatedAt *time.Time
+	NextBeforeID        string
+	HasMore             bool
 }
 
 // normalizeStatuses maps active/archived/all to the stored status filter.
@@ -203,20 +240,30 @@ func normalizeStatuses(raw string) ([]string, error) {
 	case "all":
 		return []string{domain.StatusActive, domain.StatusArchived}, nil
 	default:
-		return nil, domain.Unprocessable("status 仅支持 active/archived/all")
+		return nil, domain.Unprocessable("status 仅支持 ACTIVE/ARCHIVED/ALL")
 	}
 }
 
-// normalizeLimit caps a page (default 10, max 50).
+// normalizeLimit caps the contract limit (default 20, max 100).
 func normalizeLimit(limit int) int {
 	switch {
 	case limit <= 0:
-		return 10
-	case limit > 50:
-		return 50
+		return 20
+	case limit > 100:
+		return 100
 	default:
 		return limit
 	}
+}
+
+// percentFloat renders done/total as a 0..100 percentage rounded to one
+// decimal (contract: 保留一位小数, 0 分母为 0).
+func percentFloat(done, total int) float32 {
+	if total <= 0 {
+		return 0
+	}
+	raw := float64(done) * 100 / float64(total)
+	return float32(math.Round(raw*10) / 10)
 }
 
 // taskView maps a domain task plus display extras.
@@ -225,9 +272,10 @@ func taskView(task domain.Task, creatorName string, now time.Time) TaskView {
 		ID: task.ID, Title: task.Title, Description: task.Description,
 		CreatorID: task.CreatorID, CreatorName: creatorName, CreatorRole: task.CreatorRole,
 		Status: task.Status, StartAt: task.StartAt, DueAt: task.DueAt,
-		CreatedAt: task.CreatedAt, ArchivedAt: task.ArchivedAt,
+		CreatedAt: task.CreatedAt, UpdatedAt: task.UpdatedAt, ArchivedAt: task.ArchivedAt,
 		Expired:   task.Status == domain.StatusActive && task.IsExpired(now),
 		ItemCount: len(task.Items),
+		Items:     itemViews(task.Items),
 	}
 }
 
@@ -254,22 +302,15 @@ func progressView(taskID, userID string, items []domain.Item, progress domain.Pr
 	}
 	for _, item := range items {
 		entry := ItemProgress{ItemID: item.ID, Source: domain.SourceNone}
-		if !ok {
-			view.Items = append(view.Items, entry)
-			continue
-		}
-		entry.Done = progress.Done[item.ID]
-		if source, found := progress.Source[item.ID]; found {
-			entry.Source = source
+		if ok {
+			entry.Done = progress.Done[item.ID]
+			if source, found := progress.Source[item.ID]; found {
+				entry.Source = source
+			}
 		}
 		view.Items = append(view.Items, entry)
 	}
 	return view
-}
-
-// targetViews maps resolved targets without member counts (create/update reply).
-func targetViews(targets []domain.Target) []TargetView {
-	return targetViewsFromScope(targets, nil)
 }
 
 // targetViewsFromScope maps targets plus their current active member counts.
@@ -292,8 +333,9 @@ func snapshotTaskView(snapshot domain.Snapshot) TaskView {
 		ID: task.ID, Title: task.Title, Description: task.Description,
 		CreatorID: task.CreatorID, CreatorRole: task.CreatorRole,
 		Status: domain.StatusArchived, StartAt: task.StartAt, DueAt: task.DueAt,
-		CreatedAt: task.CreatedAt, ArchivedAt: &snapshot.ArchivedAt,
+		CreatedAt: task.CreatedAt, UpdatedAt: snapshot.ArchivedAt, ArchivedAt: &snapshot.ArchivedAt,
 		ItemCount: len(snapshot.Items),
+		Items:     itemViews(snapshotItems(snapshot)),
 	}
 }
 
@@ -318,7 +360,7 @@ func completedCount(judgement domain.Judgement) int {
 }
 
 // itemStatistics maps judgement item aggregates to the statistics projection.
-func itemStatistics(items []domain.Item, judgement domain.Judgement, total int) []ItemStatistics {
+func itemStatistics(items []domain.Item, judgement domain.Judgement) []ItemStatistics {
 	aggregates := make(map[string]domain.ItemAggregate, len(judgement.Items))
 	for _, aggregate := range judgement.Items {
 		aggregates[aggregate.ItemID] = aggregate
@@ -326,8 +368,8 @@ func itemStatistics(items []domain.Item, judgement domain.Judgement, total int) 
 	stats := make([]ItemStatistics, 0, len(items))
 	for _, item := range items {
 		stats = append(stats, ItemStatistics{
-			ItemID: item.ID, Type: item.Type, Title: item.DisplayTitle(),
-			Done: aggregates[item.ID].Done, Total: total,
+			ItemID: item.ID, Type: item.Type, Sort: item.Sort,
+			Label: item.DisplayTitle(), Done: aggregates[item.ID].Done,
 		})
 	}
 	return stats

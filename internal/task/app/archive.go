@@ -78,6 +78,20 @@ func (s *Service) newResolver() *resolver {
 	return newResolver(s.classes, s.teams, s.users)
 }
 
+// Members resolves the task's current ACTIVE members (cross-domain Reader/export).
+func (s *Service) Members(ctx context.Context, taskID string) ([]domain.Member, error) {
+	scope, err := s.loadScope(ctx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	return scope.Members, nil
+}
+
+// Snapshot returns the frozen archive snapshot of a task (empty when none).
+func (s *Service) Snapshot(ctx context.Context, taskID string) (domain.Snapshot, bool, error) {
+	return s.archives.Get(ctx, taskID)
+}
+
 // archivedSnapshot loads the frozen snapshot of an archived task.
 func (s *Service) archivedSnapshot(ctx context.Context, taskID string) (domain.Snapshot, error) {
 	snapshot, ok, err := s.archives.Get(ctx, taskID)

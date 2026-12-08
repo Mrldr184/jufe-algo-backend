@@ -26,13 +26,16 @@ const SnapshotAlgorithmVersion = "task-snapshot-v1"
 // Validation limits (R-W4-12, 08 §2.11 #7).
 const (
 	MaxTitleRunes       = 200
-	MaxDescriptionRunes = 5000
+	MaxDescriptionRunes = 2000
 	MaxItems            = 50
 	MaxTargets          = 50
 	MaxProblemKeyLen    = 128
+	MaxProblemNameRunes = 200
+	MaxProblemURLRunes  = 512
 	MaxCountTarget      = 10000
 	MaxManualTitleRunes = 200
 	MaxManualDescRunes  = 2000
+	MaxCheckNoteRunes   = 500
 	MaxDuration         = 366 * 24 * time.Hour
 )
 
@@ -119,11 +122,14 @@ type Target struct {
 
 // Member is one resolved task member (current org/team membership, ACTIVE only).
 type Member struct {
-	UserID  string
-	Name    string
-	Role    string
-	ClassID string
-	TeamID  string
+	UserID    string
+	Username  string
+	Name      string
+	Role      string
+	ClassID   string
+	ClassName string
+	TeamID    string
+	TeamName  string
 }
 
 // Check is one manual confirmation/override row (task_checks).
