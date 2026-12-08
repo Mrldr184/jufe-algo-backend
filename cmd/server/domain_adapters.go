@@ -14,6 +14,7 @@ import (
 
 	iamapp "jufe-algo/internal/iam/app"
 	ojdataapp "jufe-algo/internal/ojdata/app"
+	orgapp "jufe-algo/internal/org/app"
 	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/problem"
 	"jufe-algo/internal/platform/session"
@@ -88,6 +89,39 @@ func teamPrincipalResolver(sessions *session.Manager, reader *iamapp.Reader) fun
 	}
 }
 
+// --- ORG -> OJD class reader -----------------------------------------------
+
+// orgClassMembers adapts ORG's app Reader to OJD's ClassMemberSource.
+//
+// OJD's port wants (brief, ok, error): a missing class is ok=false (the handler then
+// renders 404) while a real failure stays an error. Without this adapter the
+// composition root passed a nil interface and GET /api/classes/{id}/statistics
+// panicked at request time (W3 gap, fixed in W4 wiring).
+type orgClassMembers struct{ reader *orgapp.Reader }
+
+// ClassBrief loads one class; ORG's NotFound becomes ok=false.
+func (a orgClassMembers) ClassBrief(ctx context.Context, classID string) (ojdataapp.ClassBrief, bool, error) {
+	brief, err := a.reader.GetClassBrief(ctx, classID)
+	if err != nil {
+		if orgNotFound(err) {
+			return ojdataapp.ClassBrief{}, false, nil
+		}
+		return ojdataapp.ClassBrief{}, false, err
+	}
+	return ojdataapp.ClassBrief{ID: brief.ID, Name: brief.Name, Type: brief.Type, Status: brief.Status}, true, nil
+}
+
+// ListClassMembers returns the class member user ids (the class type picks the column).
+func (a orgClassMembers) ListClassMembers(ctx context.Context, classID, classType string) ([]string, error) {
+	return a.reader.ListClassMembers(ctx, classID, classType)
+}
+
+// orgNotFound reports whether ORG's error projects to the NOT_FOUND problem code.
+func orgNotFound(err error) bool {
+	boundary := problem.AsError(orgapp.AsProblem(err))
+	return boundary != nil && boundary.Code == problem.NotFound
+}
+
 // --- TEAM readers ----------------------------------------------------------
 
 // taskTeamDirectory adapts TEAM's cross-domain Reader to TASK's TeamDirectory port.
@@ -124,16 +158,26 @@ func (l ojdTeamLookup) TeamBrief(ctx context.Context, teamID string) (ojdataapp.
 	return ojdataapp.TeamBrief{ID: brief.ID, Name: brief.Name, Status: brief.Status}, true, nil
 }
 
-// --- IAM account-deletion purger -------------------------------------------
+// --- IAM account-deletion purgers ------------------------------------------
 
-// deferredPurger breaks the IAM <-> TEAM construction cycle.
+// purgerHolders is the deferred Purger set IAM captures at construction. newDomains
+// fills each holder as the owning domain is built (see deferredPurger).
+type purgerHolders struct {
+	team *deferredPurger
+	ojd  *deferredPurger
+	task *deferredPurger
+}
+
+// deferredPurger breaks the IAM <-> TEAM/TASK/OJD construction cycle.
 //
-// IAM is built first because TEAM reads IAM's user directory, but IAM's account
-// deletion must purge TEAM rows in the same transaction (08 §2.18). The holder is
-// empty only during construction: newDomains binds it before the HTTP server starts,
-// so no request observes the nil window (same technique as the ORG claim registrar).
+// IAM is built first (TEAM and TASK read IAM's user directory), but IAM's account
+// deletion must purge TEAM/TASK rows in the same transaction (08 §2.18). The holder
+// stays empty only during construction: newDomains binds it before the HTTP server
+// starts, so no request observes the nil window (same technique as the ORG claim
+// registrar).
 type deferredPurger struct {
-	inner iamapp.Purger
+	domain string
+	inner  iamapp.Purger
 }
 
 // bind attaches the real purger once its domain exists.
@@ -143,7 +187,7 @@ func (p *deferredPurger) bind(purger iamapp.Purger) { p.inner = purger }
 // error and must fail the deletion transaction instead of silently skipping rows.
 func (p *deferredPurger) DeleteUserData(ctx context.Context, userID string) error {
 	if p.inner == nil {
-		return fmt.Errorf("team purger is not wired")
+		return fmt.Errorf("%s: purger is not wired", p.domain)
 	}
 	return p.inner.DeleteUserData(ctx, userID)
 }
@@ -151,8 +195,11 @@ func (p *deferredPurger) DeleteUserData(ctx context.Context, userID string) erro
 // Compile-time contract locks: a port change in any domain breaks the build here
 // instead of at runtime in whichever request path forgets to adapt.
 var (
-	_ taskapp.TeamDirectory = taskTeamDirectory{}
-	_ ojdataapp.TeamLookup  = ojdTeamLookup{}
-	_ iamapp.Purger         = (*deferredPurger)(nil)
-	_ iamapp.Purger         = (*teamapp.Purger)(nil)
+	_ ojdataapp.ClassMemberSource = orgClassMembers{}
+	_ taskapp.TeamDirectory       = taskTeamDirectory{}
+	_ ojdataapp.TeamLookup        = ojdTeamLookup{}
+	_ iamapp.Purger               = (*deferredPurger)(nil)
+	_ iamapp.Purger               = (*teamapp.Purger)(nil)
+	_ iamapp.Purger               = (*taskapp.Purger)(nil)
+	_ iamapp.Purger               = (ojdataapp.UserDataPurger)(nil)
 )

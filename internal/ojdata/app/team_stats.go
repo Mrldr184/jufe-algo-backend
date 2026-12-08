@@ -22,8 +22,8 @@ type TeamBrief struct {
 
 // TeamLookup resolves a team by id.
 //
-// TODO(W3): when internal/team/app lands, wire TEAM's Reader here; until then the
-// repo implementation reads one row through the ADR-019 whitelist.
+// cmd/server injects TEAM's Reader here (thin adapter); OJD never reads team.teams
+// directly on this path.
 type TeamLookup interface {
 	TeamBrief(ctx context.Context, teamID string) (TeamBrief, bool, error)
 }

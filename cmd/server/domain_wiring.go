@@ -47,20 +47,27 @@ type domainModules struct {
 func newDomains(database *db.DB, logger *slog.Logger, sessions *session.Manager) *domainModules {
 	enqueuer := newOJISyncEnqueuer(logger)
 	auditWriter := adm.NewAuditWriter(database.Pool(), logger)
-	teamPurger := &deferredPurger{}
+	purgers := purgerHolders{
+		team: &deferredPurger{domain: "team"},
+		ojd:  &deferredPurger{domain: "ojd"},
+		task: &deferredPurger{domain: "task"},
+	}
 
-	iamModule, orgModule := newIdentityModules(database, logger, sessions, auditWriter, teamPurger)
+	iamModule, orgModule := newIdentityModules(database, logger, sessions, auditWriter, purgers)
 	teamModule := newTeamModule(database, logger, sessions, auditWriter, iamModule)
-	// TEAM exists now: hand its purger to the holder IAM captured at construction.
-	teamPurger.bind(teamModule.Purger)
+	// Each purger is handed to IAM as soon as its domain exists; every holder is bound
+	// before the HTTP server starts, so the deletion transaction never sees a nil.
+	purgers.team.bind(teamModule.Purger)
 
 	modules := &domainModules{
 		iam: iamModule, org: orgModule, team: teamModule,
-		ojdata: newOJDModule(database, sessions, iamModule, teamModule),
+		ojdata: newOJDModule(database, sessions, iamModule, orgModule, teamModule),
 	}
+	purgers.ojd.bind(modules.ojdata.UserPurger)
 	modules.oji = newOJIBindingModule(database, logger, sessions, iamModule,
 		modules.ojdata.Purger, oji.OJDPluginPageIngest{Ingest: modules.ojdata.Ingest}, enqueuer)
 	modules.task = newTaskModule(database, logger, sessions, auditWriter, modules)
+	purgers.task.bind(modules.task.Purger)
 	modules.enqueuer = enqueuer
 	return modules
 }
@@ -73,7 +80,7 @@ func newDomains(database *db.DB, logger *slog.Logger, sessions *session.Manager)
 // assigned before the HTTP server starts, so no request observes the nil window.
 // A package-level variable would be mutable global state (arch gate forbids it).
 func newIdentityModules(database *db.DB, logger *slog.Logger, sessions *session.Manager,
-	auditWriter audit.Writer, teamPurger iamapp.Purger) (*iam.Module, *org.Module) {
+	auditWriter audit.Writer, purgers purgerHolders) (*iam.Module, *org.Module) {
 	pool := database.Pool()
 	var orgModule *org.Module
 	claim := claimRegistrarFunc(func(ctx context.Context, input iamapp.StudentRegistration) (iamapp.User, error) {
@@ -91,11 +98,10 @@ func newIdentityModules(database *db.DB, logger *slog.Logger, sessions *session.
 		Clock:               clock.System{},
 		Audit:               auditWriter,
 		Config:              adm.NewConfigReader(pool),
-		// TEAM is built after IAM (it reads IAM's user directory) yet IAM's account
-		// deletion must purge TEAM rows in the same transaction (08 §2.18); the holder
-		// is bound in newDomains before the server starts. TASK/OJD purgers are not
-		// delivered yet -> nil (recorded in .tmp/lead/W4-WIRING-GAP.md).
-		Purgers: iamapp.Purgers{Team: teamPurger},
+		// TEAM/TASK/OJD are built after IAM (they read IAM's user directory) yet the
+		// account deletion must purge their rows in the same transaction (08 §2.18);
+		// newDomains binds each holder right after its domain exists.
+		Purgers: iamapp.Purgers{Team: purgers.team, OJD: purgers.ojd, Task: purgers.task},
 		// TODO(W3): export archive file cleanup after commit (EXP domain).
 		ExportFiles:    nil,
 		ClaimRegistrar: claim,
@@ -129,21 +135,19 @@ func newTeamModule(database *db.DB, logger *slog.Logger, sessions *session.Manag
 }
 
 // newOJDModule builds OJD. Team statistics resolve the team header through TEAM's
-// cross-domain reader (W4: the raw team.teams read is gone).
-//
-// NOTE(W4-WIRING-GAP): deps.ClassMembers is still nil in production (GET
-// /api/classes/{id}/statistics panics on a nil interface); the adapter exists in
-// test/golden (orgClassSource) but was never moved into the composition root. It is
-// recorded in .tmp/lead/W4-WIRING-GAP.md instead of being changed in this slice.
-func newOJDModule(database *db.DB, sessions *session.Manager,
-	iamModule *iam.Module, teamModule *team.Module) *ojdata.Module {
+// reader (W4: the raw team.teams read is gone) and class statistics resolve the
+// class/member data through ORG's reader — that port was left nil in W3, so the
+// endpoint panicked at request time until this wiring landed.
+func newOJDModule(database *db.DB, sessions *session.Manager, iamModule *iam.Module,
+	orgModule *org.Module, teamModule *team.Module) *ojdata.Module {
 	return ojdata.New(ojdata.Deps{
-		Pool:      database.Pool(),
-		Clock:     clock.System{},
-		IDs:       ids.New(clock.System{}),
-		TxRunner:  database,
-		Principal: ojdataPrincipalResolver(sessions, iamModule.Reader),
-		Teams:     ojdTeamLookup{reader: teamModule.Reader},
+		Pool:         database.Pool(),
+		Clock:        clock.System{},
+		IDs:          ids.New(clock.System{}),
+		TxRunner:     database,
+		Principal:    ojdataPrincipalResolver(sessions, iamModule.Reader),
+		ClassMembers: orgClassMembers{reader: orgModule.Reader},
+		Teams:        ojdTeamLookup{reader: teamModule.Reader},
 	})
 }
 
