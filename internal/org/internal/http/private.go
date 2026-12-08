@@ -3,6 +3,10 @@
 // Handlers are thin by design (03 §1.1): decode -> use case -> response mapping.
 // They never touch SQL and never import repo; domain errors are translated to
 // problem+json errors and rendered by the composition root's ErrorEncoder.
+//
+// Per-resource operations live in class_http.go / roster_http.go; this file holds
+// the handler assembly, session-principal resolution and the shared pagination
+// helpers (kept small per appendix I's file-size budget).
 package http
 
 import (
@@ -14,33 +18,94 @@ import (
 
 	privateapi "jufe-algo/api/gen/go/private"
 	orgapp "jufe-algo/internal/org/app"
+	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/httpkit"
 	"jufe-algo/internal/platform/problem"
 )
 
 // PrivateHandler implements exactly the class/roster operations of the private
 // contract (IAM keeps the user/password operations).
+//
+// The composition root embeds this handler next to IAM's; per-domain handlers
+// only implement their own operations, so no full-interface assertion here.
 type PrivateHandler struct {
-	classes *orgapp.ClassService
-	roster  *orgapp.RosterService
-	reader  *orgapp.Reader
-	users   orgapp.UserReader
+	classes  *orgapp.ClassService
+	roster   *orgapp.RosterService
+	reader   *orgapp.Reader
+	users    orgapp.UserReader
+	sessions SessionReader
+}
+
+// SessionReader exposes the authenticated session user id.
+//
+// Implemented by platform/session.Manager. The interface stays local so the
+// handler is testable with a fake and the ORG domain never imports scs.
+type SessionReader interface {
+	UserID(ctx context.Context) string
 }
 
 // NewPrivateHandler wires the ORG private handler.
-func NewPrivateHandler(classes *orgapp.ClassService, roster *orgapp.RosterService, reader *orgapp.Reader, users orgapp.UserReader) *PrivateHandler {
-	return &PrivateHandler{classes: classes, roster: roster, reader: reader, users: users}
+func NewPrivateHandler(classes *orgapp.ClassService, roster *orgapp.RosterService, reader *orgapp.Reader, users orgapp.UserReader, sessions SessionReader) *PrivateHandler {
+	return &PrivateHandler{classes: classes, roster: roster, reader: reader, users: users, sessions: sessions}
 }
 
-// The composition root embeds this handler next to IAM's; per-domain handlers
-// only implement their own operations, so no full-interface assertion here.
+// actor resolves the real operator of a management write from the session.
+//
+// Audit attribution must name the actual user (08 §2.5 #4 / ADR-009): the id,
+// name snapshot and role come from IAM's reader, the request id from the
+// middleware. The session-version middleware normally rejects stale sessions
+// first; a session that no longer resolves to a user is treated as anonymous.
+func (h *PrivateHandler) actor(ctx context.Context) (orgapp.Actor, error) {
+	userID := h.sessions.UserID(ctx)
+	if userID == "" {
+		return orgapp.Actor{}, problem.ErrUnauthenticated("请先登录。")
+	}
+	if h.users == nil {
+		return orgapp.Actor{}, problem.ErrUnavailable("用户读取端口未接线。")
+	}
+	summaries, err := h.users.GetUsersByIDs(ctx, []string{userID})
+	if err != nil {
+		return orgapp.Actor{}, err
+	}
+	if len(summaries) == 0 {
+		return orgapp.Actor{}, problem.ErrUnauthenticated("请先登录。")
+	}
+	user := summaries[0]
+	name := user.Name
+	if name == "" {
+		name = user.Username
+	}
+	return orgapp.Actor{ID: user.ID, Name: name, Role: user.Role, RequestID: problem.TraceID(ctx)}, nil
+}
+
+// authorize resolves the operator and enforces one authz action BEFORE the
+// handler touches a resource. It is the single authorization point for the six
+// ORG management writes (08 §0.1: classes.write / roster.write are ADMIN-only),
+// so an unauthorized caller gets 403 without learning whether the id exists.
+func (h *PrivateHandler) authorize(ctx context.Context, action authz.Action) (orgapp.Actor, error) {
+	actor, err := h.actor(ctx)
+	if err != nil {
+		return orgapp.Actor{}, err
+	}
+	if err := authz.Authorize(
+		authz.Principal{UserID: actor.ID, Role: authz.Role(actor.Role)},
+		action, authz.Attrs{}); err != nil {
+		return orgapp.Actor{}, err
+	}
+	return actor, nil
+}
+
 // PostClassMerge implements POST /api/class-merges.
 func (h *PrivateHandler) PostClassMerge(ctx context.Context, request privateapi.PostClassMergeRequestObject) (privateapi.PostClassMergeResponseObject, error) {
 	if request.Body == nil {
 		return nil, problem.ErrInvalid("请求体缺失。")
 	}
+	actor, err := h.authorize(ctx, authz.ClassesWrite)
+	if err != nil {
+		return nil, err
+	}
 	sourceID, targetID := request.Body.SourceClassId.String(), request.Body.TargetClassId.String()
-	moved, err := h.classes.Merge(ctx, actorFrom(ctx), orgapp.MergeInput{SourceID: sourceID, TargetID: targetID})
+	moved, err := h.classes.Merge(ctx, actor, orgapp.MergeInput{SourceID: sourceID, TargetID: targetID})
 	if err != nil {
 		return nil, mapDomainError(err)
 	}
@@ -87,7 +152,11 @@ func (h *PrivateHandler) PostClass(ctx context.Context, request privateapi.PostC
 	if request.Body == nil {
 		return nil, problem.ErrInvalid("请求体缺失。")
 	}
-	class, err := h.classes.Create(ctx, actorFrom(ctx), orgapp.CreateClassInput{
+	actor, err := h.authorize(ctx, authz.ClassesWrite)
+	if err != nil {
+		return nil, err
+	}
+	class, err := h.classes.Create(ctx, actor, orgapp.CreateClassInput{
 		Type: string(request.Body.Type), Name: request.Body.Name,
 		College: derefString(request.Body.College), Major: derefString(request.Body.Major),
 	})
@@ -103,7 +172,11 @@ func (h *PrivateHandler) PostClass(ctx context.Context, request privateapi.PostC
 
 // DeleteClass implements DELETE /api/classes/{id} (archive, never physical).
 func (h *PrivateHandler) DeleteClass(ctx context.Context, request privateapi.DeleteClassRequestObject) (privateapi.DeleteClassResponseObject, error) {
-	if _, err := h.classes.Archive(ctx, actorFrom(ctx), request.Id.String()); err != nil {
+	actor, err := h.authorize(ctx, authz.ClassesWrite)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := h.classes.Archive(ctx, actor, request.Id.String()); err != nil {
 		return nil, mapDomainError(err)
 	}
 	return privateapi.DeleteClass204Response{}, nil
@@ -123,11 +196,15 @@ func (h *PrivateHandler) PatchClass(ctx context.Context, request privateapi.Patc
 	if request.Body == nil {
 		return nil, problem.ErrInvalid("请求体缺失。")
 	}
+	actor, err := h.authorize(ctx, authz.ClassesWrite)
+	if err != nil {
+		return nil, err
+	}
 	current, err := h.classes.Get(ctx, request.Id.String())
 	if err != nil {
 		return nil, mapDomainError(err)
 	}
-	class, err := h.classes.Update(ctx, actorFrom(ctx), orgapp.UpdateClassInput{
+	class, err := h.classes.Update(ctx, actor, orgapp.UpdateClassInput{
 		ID:      current.ID,
 		Name:    firstNonEmpty(request.Body.Name, current.Name),
 		College: firstNonEmpty(request.Body.College, current.College),
@@ -267,7 +344,11 @@ func (h *PrivateHandler) PatchRosterImport(ctx context.Context, request privatea
 	if request.Body.Status != privateapi.RosterImportCommitStatusCOMMITTED {
 		return nil, problem.ErrInvalid("status 只允许 COMMITTED。")
 	}
-	result, err := h.roster.Commit(ctx, actorFrom(ctx), request.Id.String())
+	actor, err := h.authorize(ctx, authz.RosterWrite)
+	if err != nil {
+		return nil, err
+	}
+	result, err := h.roster.Commit(ctx, actor, request.Id.String())
 	if err != nil {
 		return nil, mapDomainError(err)
 	}
@@ -283,12 +364,16 @@ func (h *PrivateHandler) PostRosterImport(ctx context.Context, request privateap
 	if request.Body == nil {
 		return nil, problem.ErrInvalid("请求体缺失。")
 	}
+	actor, err := h.authorize(ctx, authz.RosterWrite)
+	if err != nil {
+		return nil, err
+	}
 	kind, fileName, data, err := readRosterMultipart(request.Body)
 	if err != nil {
 		return nil, err
 	}
-	result, err := h.roster.Preview(ctx, actorFrom(ctx), orgapp.PreviewInput{
-		Kind: kind, FileName: fileName, UploadedBy: newUploadedBy(), Data: data,
+	result, err := h.roster.Preview(ctx, actor, orgapp.PreviewInput{
+		Kind: kind, FileName: fileName, Data: data,
 	})
 	if err != nil {
 		return nil, mapDomainError(err)

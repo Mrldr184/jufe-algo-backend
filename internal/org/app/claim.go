@@ -8,6 +8,7 @@ import (
 	"jufe-algo/internal/org/internal/domain"
 	"jufe-algo/internal/platform/audit"
 	"jufe-algo/internal/platform/clock"
+	"jufe-algo/internal/platform/problem"
 )
 
 // ClaimService orchestrates student claim registration (W2-13 / 08 §2.2).
@@ -97,8 +98,13 @@ func (s *ClaimService) Claim(ctx context.Context, in ClaimInput) (ClaimResult, e
 	if err != nil {
 		return ClaimResult{}, err
 	}
-	writeAudit(ctx, s.logger, s.audit, Actor{ID: result.UserID, Name: result.Name, Role: result.Role},
-		"auth.claim-register", "user", result.UserID, map[string]any{"studentId": result.StudentID})
+	// Detail must stay PII-free (08 §2.15-9): no student id, name or email.
+	writeAudit(ctx, s.logger, s.audit, Actor{ID: result.UserID, Name: result.Name, Role: result.Role,
+		RequestID: problem.TraceID(ctx)},
+		"auth.claim-register", "user", result.UserID, map[string]any{
+			"adminClassMatched":    result.AdminClass != "",
+			"electiveClassMatched": result.ElectiveClass != "",
+		})
 	return result, nil
 }
 

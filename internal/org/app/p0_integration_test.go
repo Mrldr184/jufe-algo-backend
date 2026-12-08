@@ -29,6 +29,12 @@ func adminActor() app.Actor {
 	return app.Actor{ID: adminActorID, Name: "管理员", Role: "ADMIN"}
 }
 
+// emptySession satisfies ORG's required session port for stack assemblies that
+// never call the private HTTP handlers (use-case tests pass their actor directly).
+type emptySession struct{}
+
+func (emptySession) UserID(context.Context) string { return "" }
+
 // rosterCSV builds an ADMIN roster file (UTF-8 BOM + header + data rows).
 func rosterCSV(lines ...string) []byte {
 	var b bytes.Buffer
@@ -45,7 +51,7 @@ func rosterCSV(lines ...string) []byte {
 func preview(t *testing.T, st *testutil.OrgStack, payload []byte, fileName string) string {
 	t.Helper()
 	result, err := st.Org.Roster.Preview(context.Background(), adminActor(), app.PreviewInput{
-		Kind: "ADMIN", FileName: fileName, UploadedBy: adminActorID, Data: payload,
+		Kind: "ADMIN", FileName: fileName, Data: payload,
 	})
 	if err != nil {
 		t.Fatalf("preview %s: %v", fileName, err)
@@ -177,6 +183,7 @@ func TestP0CommitRollsBackOnMidwayFailure(t *testing.T) {
 		IAMReader:  failingIAMReader{inner: st.IAM.Reader, err: errors.New("iam reader exploded")},
 		UserReader: st.IAM.Reader,
 		Registrar:  st.IAM.Registration,
+		Sessions:   emptySession{},
 	})
 	if _, err := broken.Roster.Commit(context.Background(), adminActor(), batchID); err == nil {
 		t.Fatalf("commit must fail when the IAM reader errors")
@@ -200,12 +207,12 @@ func TestP0RosterSHADedup(t *testing.T) {
 	_ = preview(t, st, payload, "dup-a.csv")
 
 	_, err := st.Org.Roster.Preview(context.Background(), adminActor(), app.PreviewInput{
-		Kind: "ADMIN", FileName: "dup-b.csv", UploadedBy: adminActorID, Data: payload,
+		Kind: "ADMIN", FileName: "dup-b.csv", Data: payload,
 	})
 	requireCode(t, err, "ALREADY_EXISTS")
 
 	if _, err := st.Org.Roster.Preview(context.Background(), adminActor(), app.PreviewInput{
-		Kind: "ADMIN", FileName: "dup-c.csv", UploadedBy: adminActorID,
+		Kind: "ADMIN", FileName: "dup-c.csv",
 		Data: rosterCSV("2202506854,李四,信息,计科,SE-SHA2"),
 	}); err != nil {
 		t.Fatalf("different content must be accepted: %v", err)

@@ -34,6 +34,11 @@ type Deps struct {
 	UserReader orgapp.UserReader
 	// Registrar creates student accounts inside ORG's transaction (IAM's app.Registrar).
 	Registrar iamapp.Registrar
+	// Sessions resolves the authenticated session user for management writes and
+	// their audit attribution (production: *platform/session.Manager). Required:
+	// a missing session seam must fail at startup, never degrade to an anonymous
+	// or forged actor at request time (same precedent as httpapi's Versions gate).
+	Sessions orghttp.SessionReader
 }
 
 // PrivateOrgHandler is the ORG private-contract handler.
@@ -63,6 +68,12 @@ type Module struct {
 
 // New builds the module: repo -> use case.
 func New(deps Deps) *Module {
+	// Fail fast instead of serving: without the session seam every management
+	// write would have no real principal to authorize or audit (P0-1/P0-2).
+	if deps.Sessions == nil {
+		panic("org: Deps.Sessions is required (real principal resolution for management writes); " +
+			"the composition root must inject *platform/session.Manager")
+	}
 	src := func(ctx context.Context) orgrepo.DBTX { return deps.Database.Querier(ctx) }
 	classes := repo.NewClassRepo(src)
 	members := repo.NewMembershipRepo(src)
@@ -78,7 +89,7 @@ func New(deps Deps) *Module {
 		Roster:  rosterService,
 		Claims:  claims,
 		Reader:  reader,
-		Private: orghttp.NewPrivateHandler(classService, rosterService, reader, deps.UserReader),
+		Private: orghttp.NewPrivateHandler(classService, rosterService, reader, deps.UserReader, deps.Sessions),
 		Claim:   &claimRegistrar{claims: claims},
 	}
 }

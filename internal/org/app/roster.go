@@ -31,11 +31,13 @@ func NewRosterService(batches RosterRepo, classes ClassRepo, members MembershipR
 }
 
 // PreviewInput is the upload payload.
+//
+// The uploader is not part of the payload: uploaded_by is always the
+// authenticated operator (actor.ID), never a caller-supplied placeholder.
 type PreviewInput struct {
-	Kind       string
-	FileName   string
-	UploadedBy string
-	Data       []byte
+	Kind     string
+	FileName string
+	Data     []byte
 }
 
 // PreviewResult is the batch plus the freshly computed diff.
@@ -99,7 +101,7 @@ func (s *RosterService) Preview(ctx context.Context, actor Actor, in PreviewInpu
 			ID: batchID, Kind: kind, FileName: in.FileName, FileSizeBytes: int64(len(in.Data)),
 			FileSHA256: sha, Status: "PREVIEWED", TotalRows: diff.Total,
 			AddedRows: diff.Added, UpdatedRows: diff.Updated, UnchangedRows: diff.Unchanged,
-			Diff: diffJSON, UploadedBy: in.UploadedBy,
+			Diff: diffJSON, UploadedBy: actor.ID,
 		})
 		if err != nil {
 			return err

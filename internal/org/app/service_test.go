@@ -266,6 +266,12 @@ func equalFold(a, b string) bool {
 
 func newTestClock() *clock.Fixed { return clock.NewFixed(time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)) }
 
+// testAdminActor mirrors the private HTTP surface, which performs management
+// writes as the authenticated session principal (never an empty placeholder).
+func testAdminActor() Actor {
+	return Actor{ID: "0192f0c4-7a3b-7c4d-8e9f-000000000001", Name: "管理员", Role: "ADMIN"}
+}
+
 // ───────────────────────── class service ─────────────────────────
 
 func TestClassServiceCreateRestoreArchive(t *testing.T) {
@@ -273,22 +279,22 @@ func TestClassServiceCreateRestoreArchive(t *testing.T) {
 	classes := newMemClasses()
 	svc := NewClassService(classes, immediateTx{}, newTestClock(), nil, testLogger())
 
-	created, err := svc.Create(context.Background(), Actor{Name: "admin"}, CreateClassInput{Type: "admin", Name: " 软件工程251 "})
+	created, err := svc.Create(context.Background(), testAdminActor(), CreateClassInput{Type: "admin", Name: " 软件工程251 "})
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
 	if created.Type != domain.ClassTypeAdmin || created.Name != "软件工程251" {
 		t.Fatalf("created = %+v", created)
 	}
-	if _, err := svc.Create(context.Background(), Actor{}, CreateClassInput{Type: "ADMIN", Name: "软件工程251"}); err == nil {
+	if _, err := svc.Create(context.Background(), testAdminActor(), CreateClassInput{Type: "ADMIN", Name: "软件工程251"}); err == nil {
 		t.Fatal("duplicate active class accepted")
 	}
 
 	// Archive an empty class, then create same name again -> restored (same id).
-	if _, err := svc.Archive(context.Background(), Actor{}, created.ID); err != nil {
+	if _, err := svc.Archive(context.Background(), testAdminActor(), created.ID); err != nil {
 		t.Fatalf("Archive: %v", err)
 	}
-	restored, err := svc.Create(context.Background(), Actor{}, CreateClassInput{Type: "ADMIN", Name: "软件工程251"})
+	restored, err := svc.Create(context.Background(), testAdminActor(), CreateClassInput{Type: "ADMIN", Name: "软件工程251"})
 	if err != nil {
 		t.Fatalf("restore Create: %v", err)
 	}
@@ -301,7 +307,7 @@ func TestClassServiceArchiveBlockedByMembers(t *testing.T) {
 	t.Parallel()
 	classes := newMemClasses()
 	svc := NewClassService(classes, immediateTx{}, newTestClock(), nil, testLogger())
-	created, err := svc.Create(context.Background(), Actor{}, CreateClassInput{Type: "ADMIN", Name: "软工252"})
+	created, err := svc.Create(context.Background(), testAdminActor(), CreateClassInput{Type: "ADMIN", Name: "软工252"})
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -309,7 +315,7 @@ func TestClassServiceArchiveBlockedByMembers(t *testing.T) {
 	classes.items[created.ID] = domain.Class{ID: created.ID, Type: created.Type, Name: created.Name, Status: domain.ClassStatusActive}
 	blocker := memberBlockingClasses{ClassRepo: classes, count: 2}
 	svc = NewClassService(blocker, immediateTx{}, newTestClock(), nil, testLogger())
-	if _, err := svc.Archive(context.Background(), Actor{}, created.ID); err == nil {
+	if _, err := svc.Archive(context.Background(), testAdminActor(), created.ID); err == nil {
 		t.Fatal("archive with members accepted")
 	} else if code, ok := domain.CodeOf(err); !ok || code != domain.CodeFailedPrecondition {
 		t.Fatalf("code = %q/%v", code, ok)
@@ -329,16 +335,16 @@ func TestClassServiceMerge(t *testing.T) {
 	t.Parallel()
 	classes := newMemClasses()
 	svc := NewClassService(classes, immediateTx{}, newTestClock(), nil, testLogger())
-	src, _ := svc.Create(context.Background(), Actor{}, CreateClassInput{Type: "ADMIN", Name: "源班"})
-	dst, _ := svc.Create(context.Background(), Actor{}, CreateClassInput{Type: "ADMIN", Name: "目标班"})
-	if _, err := svc.Merge(context.Background(), Actor{}, MergeInput{SourceID: src.ID, TargetID: dst.ID}); err != nil {
+	src, _ := svc.Create(context.Background(), testAdminActor(), CreateClassInput{Type: "ADMIN", Name: "源班"})
+	dst, _ := svc.Create(context.Background(), testAdminActor(), CreateClassInput{Type: "ADMIN", Name: "目标班"})
+	if _, err := svc.Merge(context.Background(), testAdminActor(), MergeInput{SourceID: src.ID, TargetID: dst.ID}); err != nil {
 		t.Fatalf("Merge: %v", err)
 	}
 	archived, err := svc.Get(context.Background(), src.ID)
 	if err != nil || archived.Status != domain.ClassStatusArchived {
 		t.Fatalf("source after merge = %+v, %v", archived, err)
 	}
-	if _, err := svc.Merge(context.Background(), Actor{}, MergeInput{SourceID: src.ID, TargetID: dst.ID}); err == nil {
+	if _, err := svc.Merge(context.Background(), testAdminActor(), MergeInput{SourceID: src.ID, TargetID: dst.ID}); err == nil {
 		t.Fatal("repeat merge accepted")
 	}
 }
@@ -352,14 +358,14 @@ func TestRosterPreviewAndCommit(t *testing.T) {
 	svc := NewRosterService(batches, classes, members, iam, immediateTx{}, newTestClock(), nil, testLogger())
 
 	csv := "学号,姓名,学院,专业,班级\n0256853,张三,信息学院,软件工程,软件工程251\n"
-	preview, err := svc.Preview(context.Background(), Actor{}, PreviewInput{Kind: "ADMIN", FileName: "r.csv", UploadedBy: uuid.NewString(), Data: []byte(csv)})
+	preview, err := svc.Preview(context.Background(), testAdminActor(), PreviewInput{Kind: "ADMIN", FileName: "r.csv", Data: []byte(csv)})
 	if err != nil {
 		t.Fatalf("Preview: %v", err)
 	}
 	if preview.Diff.Total != 1 || preview.Diff.Added != 1 {
 		t.Fatalf("diff = %+v", preview.Diff)
 	}
-	result, err := svc.Commit(context.Background(), Actor{}, preview.Batch.ID)
+	result, err := svc.Commit(context.Background(), testAdminActor(), preview.Batch.ID)
 	if err != nil {
 		t.Fatalf("Commit: %v", err)
 	}
@@ -374,7 +380,7 @@ func TestRosterPreviewAndCommit(t *testing.T) {
 	if !ok || row.AdminClassID != class.ID {
 		t.Fatalf("membership = %+v ok=%v", row, ok)
 	}
-	if _, err := svc.Commit(context.Background(), Actor{}, preview.Batch.ID); err == nil {
+	if _, err := svc.Commit(context.Background(), testAdminActor(), preview.Batch.ID); err == nil {
 		t.Fatal("second commit accepted (CAS should reject)")
 	}
 }
@@ -389,7 +395,7 @@ func TestClaimService(t *testing.T) {
 
 	// Seed the class named by the fake latest committed entry.
 	if _, err := NewClassService(classes, immediateTx{}, newTestClock(), nil, testLogger()).
-		Create(context.Background(), Actor{}, CreateClassInput{Type: "ADMIN", Name: "软件工程251"}); err != nil {
+		Create(context.Background(), testAdminActor(), CreateClassInput{Type: "ADMIN", Name: "软件工程251"}); err != nil {
 		t.Fatalf("seed class: %v", err)
 	}
 	result, err := svc.Claim(context.Background(), ClaimInput{StudentID: "2202506853", Name: "张三", Username: "zhangsan", Password: "password123"})
