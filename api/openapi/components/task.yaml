@@ -597,24 +597,51 @@ TaskBadgeCounts:
       description: 未完成任务数（自建任务不计、ARCHIVED 不计）。
 
 TasksPage:
+  type: object
   description: |
-    任务页（items 已具体化，link 六字段复用 Page；不返回 total）。
+    任务页（items 已具体化；link 六字段按 page.yaml#/Page 的定义内联，不返回 total）。
+    不写 allOf：Page 带 additionalProperties: false，allOf 组合时 Page 分支会把
+    data_synced_at 判成额外字段（JSON Schema 的 additionalProperties 只看所属子 schema）。
     data_synced_at 是「数据同步至 xx」的唯一来源（08 §2.11-8）。
-  allOf:
-    - $ref: './page.yaml#/Page'
-    - type: object
-      required: [data_synced_at]
-      properties:
-        items:
-          type: array
-          items:
-            $ref: '#/Task'
-        data_synced_at:
-          type: [string, 'null']
-          format: date-time
-          description: |
-            全站 OJ 同步水位 = MAX(oj.sync_states.last_success_at)（**全局，不按用户**）；
-            无任何成功同步时为 null。前端只格式化、不二次计算（08 §2.11-8）。
+  required: [items, self, first, last, data_synced_at]
+  additionalProperties: false
+  properties:
+    items:
+      type: array
+      description: 当前页数据项；各资源在 W1+ 用具体 schema 具体化（W0 通用骨架为 object）。
+      items:
+        $ref: '#/Task'
+    self:
+      type: string
+      format: uri-reference
+      description: 当前页 URL。
+      example: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
+    first:
+      type: string
+      format: uri-reference
+      description: 第一页 URL。
+      example: /api/users?limit=20
+    prev:
+      type: [string, 'null']
+      format: uri-reference
+      description: 上一页 URL；第一页为 null。
+      example: /api/users?limit=20
+    next:
+      type: [string, 'null']
+      format: uri-reference
+      description: 下一页 URL；末页为 null。
+      example: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
+    last:
+      type: string
+      format: uri-reference
+      description: 末页 URL。
+      example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
+    data_synced_at:
+      type: [string, 'null']
+      format: date-time
+      description: |
+        全站 OJ 同步水位 = MAX(oj.sync_states.last_success_at)（**全局，不按用户**）；
+        无任何成功同步时为 null。前端只格式化、不二次计算（08 §2.11-8）。
 
 TaskTargetSummaryPage:
   description: 对象任务汇总页（items 已具体化，link 六字段复用 Page）。
