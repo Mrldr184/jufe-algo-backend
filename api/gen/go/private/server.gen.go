@@ -1795,6 +1795,9 @@ type SyncJobCreateRequest struct {
 	// Example: MANUAL
 	Kind     SyncJobKind                   `json:"kind"`
 	Platform *SyncJobCreateRequestPlatform `json:"platform"`
+
+	// UserId 目标用户 id；ADMIN 可为他人建单；其他角色只能省略或填本人，否则 403。
+	UserId *openapi_types.UUID `json:"user_id"`
 }
 
 // SyncJobCreateRequestPlatform defines model for SyncJobCreateRequest.Platform.

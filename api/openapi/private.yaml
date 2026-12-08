@@ -3437,6 +3437,10 @@ components:
         platform:
           type: [string, 'null']
           enum: [CODEFORCES, ATCODER, NOWCODER, LUOGU, QOJ, LEETCODE, null]
+        user_id:
+          type: [string, 'null']
+          format: uuid
+          description: 目标用户 id；ADMIN 可为他人建单；其他角色只能省略或填本人，否则 403。
     PluginAuthorization:
       type: object
       description: 插件授权记录（**不含任何凭据**）。
