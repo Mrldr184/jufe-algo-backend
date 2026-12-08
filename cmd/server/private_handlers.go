@@ -75,5 +75,9 @@ func newPrivateHandler(handlers privateHandlers, logger *slog.Logger) http.Handl
 		RequestErrorHandlerFunc:  httpapi.RequestErrorEncoder(),
 		ResponseErrorHandlerFunc: httpapi.ErrorEncoder(logger),
 	}
-	return privateapi.Handler(privateapi.NewStrictHandlerWithOptions(handlers, nil, options))
+	// HandlerWithOptions (not the generated Handler shortcut): path/query/header
+	// binding failures leave through StdHTTPServerOptions.ErrorHandlerFunc, so the
+	// default text/plain has to be replaced here (see request_errors.go).
+	return privateapi.HandlerWithOptions(privateapi.NewStrictHandlerWithOptions(handlers, nil, options),
+		privateapi.StdHTTPServerOptions{ErrorHandlerFunc: privateRequestErrorEncoder()})
 }
