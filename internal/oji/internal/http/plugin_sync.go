@@ -13,6 +13,7 @@ import (
 
 	publicapi "jufe-algo/api/gen/go/public"
 	"jufe-algo/internal/oji/app"
+	"jufe-algo/internal/platform/problem"
 )
 
 // PluginSyncUseCase is the narrow sync-session surface this adapter needs.
@@ -45,7 +46,7 @@ func (h *PluginSyncHandler) PostPluginSyncSession(ctx context.Context,
 		RemoteCount: int64(request.Body.RemoteCount),
 	})
 	if err != nil {
-		return nil, err
+		return nil, mapPluginSyncError(err)
 	}
 	body := pluginSyncSessionJSON(grant)
 	if !grant.Created {
@@ -74,7 +75,7 @@ func (h *PluginSyncHandler) PostPluginSyncSessionPage(ctx context.Context,
 		Checkpoint: request.Body.Checkpoint,
 	})
 	if err != nil {
-		return nil, err
+		return nil, mapPluginSyncError(err)
 	}
 	return publicapi.PostPluginSyncSessionPage200JSONResponse(pluginSyncPageReceiptJSON(result)), nil
 }
@@ -84,7 +85,7 @@ func (h *PluginSyncHandler) GetPluginSyncSession(ctx context.Context,
 	request publicapi.GetPluginSyncSessionRequestObject) (publicapi.GetPluginSyncSessionResponseObject, error) {
 	status, err := h.sync.GetStatus(ctx, request.Id.String(), request.Params.XPluginSessionToken)
 	if err != nil {
-		return nil, err
+		return nil, mapPluginSyncError(err)
 	}
 	return publicapi.GetPluginSyncSession200JSONResponse(pluginSyncStatusJSON(status)), nil
 }
@@ -147,6 +148,42 @@ func pluginSyncRecords(records []publicapi.PluginSyncRecord) []app.PluginSyncRec
 		})
 	}
 	return out
+}
+
+// 域内业务码（app 层通过 problem.New 产生）只用于日志与包内测试；对外
+// Problem.code 的词表是契约的封闭枚举（ErrorCode），公开接口在此收敛到稳定码，
+// 不把未声明的业务码暴露给生成客户端。detail 原样保留，用户仍能看懂原因。
+const (
+	pluginSyncCodeBusy            = "SYNC_SESSION_BUSY"
+	pluginSyncCodeRestartExceeded = "SYNC_RESTART_EXCEEDED"
+	pluginSyncCodeStateConflict   = "SYNC_STATE_CONFLICT"
+	pluginSyncCodeLimitExceeded   = "SYNC_LIMIT_EXCEEDED"
+	pluginSyncCodePageOrder       = "SYNC_PAGE_ORDER"
+	pluginSyncCodePageInvalid     = "SYNC_PAGE_INVALID"
+	pluginSyncCodeDigestMismatch  = "SYNC_DIGEST_MISMATCH"
+)
+
+// mapPluginSyncError converges the seven plugin-sync domain codes onto the contract
+// vocabulary:
+//   - busy / restart exceeded / state conflict -> 409 FAILED_PRECONDITION
+//   - limit exceeded / page order / page invalid / digest mismatch -> 422 UNPROCESSABLE
+//
+// Any other *problem.Error (401/404/400/…) and every non-problem error pass through
+// untouched, so the shared encoder keeps its 500 INTERNAL mapping for unknown failures.
+func mapPluginSyncError(err error) error {
+	boundary := problem.AsError(err)
+	if boundary == nil {
+		return err
+	}
+	switch boundary.Code {
+	case pluginSyncCodeBusy, pluginSyncCodeRestartExceeded, pluginSyncCodeStateConflict:
+		return problem.ErrConflict(problem.FailedPrecondition, boundary.Detail)
+	case pluginSyncCodeLimitExceeded, pluginSyncCodePageOrder,
+		pluginSyncCodePageInvalid, pluginSyncCodeDigestMismatch:
+		return problem.ErrUnprocessable(boundary.Detail)
+	default:
+		return err
+	}
 }
 
 // derefBool normalizes an optional boolean flag.
