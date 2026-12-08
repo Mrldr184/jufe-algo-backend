@@ -103,6 +103,38 @@ func (q *Queries) ClaimPluginCode(ctx context.Context, claimCodeHash pgtype.Text
 	return i, err
 }
 
+const getPluginAuthorizationByCodeHash = `-- name: GetPluginAuthorizationByCodeHash :one
+SELECT id, user_id, platform, status, token_hash, scope, code_hash, claim_code_hash, challenge, challenge_method, client_kind, client_version, risk_version, code_expires_at, claimed_at, consumed_at, expires_at, revoked_at, last_used_at, created_at FROM oj.plugin_authorizations WHERE code_hash = $1
+`
+
+func (q *Queries) GetPluginAuthorizationByCodeHash(ctx context.Context, codeHash pgtype.Text) (OjPluginAuthorization, error) {
+	row := q.db.QueryRow(ctx, getPluginAuthorizationByCodeHash, codeHash)
+	var i OjPluginAuthorization
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Platform,
+		&i.Status,
+		&i.TokenHash,
+		&i.Scope,
+		&i.CodeHash,
+		&i.ClaimCodeHash,
+		&i.Challenge,
+		&i.ChallengeMethod,
+		&i.ClientKind,
+		&i.ClientVersion,
+		&i.RiskVersion,
+		&i.CodeExpiresAt,
+		&i.ClaimedAt,
+		&i.ConsumedAt,
+		&i.ExpiresAt,
+		&i.RevokedAt,
+		&i.LastUsedAt,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getPluginAuthorizationByID = `-- name: GetPluginAuthorizationByID :one
 SELECT id, user_id, platform, status, token_hash, scope, code_hash, claim_code_hash, challenge, challenge_method, client_kind, client_version, risk_version, code_expires_at, claimed_at, consumed_at, expires_at, revoked_at, last_used_at, created_at FROM oj.plugin_authorizations WHERE id = $1
 `
@@ -312,6 +344,22 @@ func (q *Queries) RevokePluginAuthorization(ctx context.Context, arg RevokePlugi
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const setPluginCode = `-- name: SetPluginCode :exec
+UPDATE oj.plugin_authorizations SET code_hash = $2, code_expires_at = $3 WHERE id = $1
+`
+
+type SetPluginCodeParams struct {
+	ID            uuid.UUID   `json:"id"`
+	CodeHash      pgtype.Text `json:"code_hash"`
+	CodeExpiresAt *time.Time  `json:"code_expires_at"`
+}
+
+// 领取成功后写入新的一次性 code（code_hash 轮换 + 2 分钟过期）。
+func (q *Queries) SetPluginCode(ctx context.Context, arg SetPluginCodeParams) error {
+	_, err := q.db.Exec(ctx, setPluginCode, arg.ID, arg.CodeHash, arg.CodeExpiresAt)
+	return err
 }
 
 const touchPluginAuthorization = `-- name: TouchPluginAuthorization :exec

@@ -42,3 +42,9 @@ SELECT * FROM oj.plugin_authorizations WHERE token_hash = $1;
 
 -- name: TouchPluginAuthorization :exec
 UPDATE oj.plugin_authorizations SET last_used_at = now() WHERE id = $1;
+-- name: SetPluginCode :exec
+-- 领取成功后写入新的一次性 code（code_hash 轮换 + 2 分钟过期）。
+UPDATE oj.plugin_authorizations SET code_hash = $2, code_expires_at = $3 WHERE id = $1;
+
+-- name: GetPluginAuthorizationByCodeHash :one
+SELECT * FROM oj.plugin_authorizations WHERE code_hash = $1;
