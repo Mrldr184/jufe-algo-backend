@@ -49,7 +49,6 @@ LIMIT sqlc.arg(row_limit);
 -- CAS: 只有仍为 PENDING 的申请能被审批（并发双审批第二个拿不到行）。
 UPDATE team.team_applications
 SET status = sqlc.arg(status),
-    reason = COALESCE(NULLIF(sqlc.arg(reason)::text, ''), reason),
     reviewer_id = sqlc.arg(reviewer_id)::uuid,
     reviewed_at = sqlc.arg(reviewed_at)
 WHERE id = sqlc.arg(id)::uuid AND status = 'PENDING'

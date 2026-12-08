@@ -122,7 +122,7 @@ func (r *ApplicationRepo) Decide(ctx context.Context, in app.ApplicationDecision
 		return domain.Application{}, err
 	}
 	row, err := r.q(ctx).DecideTeamApplication(ctx, teamrepo.DecideTeamApplicationParams{
-		Status: in.Status, Reason: in.Reason, ReviewerID: reviewer,
+		Status: in.Status, ReviewerID: reviewer,
 		ReviewedAt: reviewedAtPtr(in.At), ID: id,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {

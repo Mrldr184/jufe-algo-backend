@@ -90,10 +90,11 @@ type ApplicationFilter struct {
 }
 
 // ApplicationDecision is one reviewer decision (CAS on PENDING).
+// The reviewer's note is validated by the use case but intentionally NOT
+// persisted (no extra column; 08 §2.12 W4 note).
 type ApplicationDecision struct {
 	ID         string
 	Status     string
-	Reason     string
 	ReviewerID string
 	At         time.Time
 }
