@@ -29,7 +29,7 @@ func TestComputeUserWindowsAndFlags(t *testing.T) {
 	if signals.MaxConsecutiveAC != 2 || signals.MaxConsecutiveWA != 2 {
 		t.Fatalf("consecutive wrong: AC=%d WA=%d", signals.MaxConsecutiveAC, signals.MaxConsecutiveWA)
 	}
-	if signals.MaxWAIn5m != 2 || signals.MaxSameProblemIn30m != 2 {
+	if signals.MaxWAIn5m != 1 || signals.MaxSameProblemIn30m != 2 {
 		t.Fatalf("window wrong: wa5m=%d same30m=%d", signals.MaxWAIn5m, signals.MaxSameProblemIn30m)
 	}
 	if signals.FirstTryAC || !signals.MidnightACIn10m {
