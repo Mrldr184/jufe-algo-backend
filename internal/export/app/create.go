@@ -160,7 +160,7 @@ func (s *Service) insertJob(ctx context.Context, actor Actor, in domain.CreateIn
 			return limited
 		}
 		created, err = s.deps.Repo.Create(txCtx, Job{
-			ID: jobID, RequesterID: actor.ID, TargetType: in.TargetType, TargetID: in.TargetID,
+			ID: jobID, RequesterID: actor.ID, TargetType: in.TargetType, TargetID: storedTargetID(in),
 			Format: in.Format, PackageFormat: domain.PackageFormatFor(in.TargetType), Options: in.Options,
 		})
 		if err != nil {
@@ -183,6 +183,15 @@ func (s *Service) insertJob(ctx context.Context, actor Actor, in domain.CreateIn
 		return Job{}, err
 	}
 	return created, nil
+}
+
+// storedTargetID keeps the contract's "USER 目标为本人时为 null" invariant: a
+// successful USER export is always self, whatever optional id the client sent.
+func storedTargetID(in domain.CreateInput) *uuid.UUID {
+	if in.TargetType == domain.TargetUser {
+		return nil
+	}
+	return in.TargetID
 }
 
 // rateLimited applies 10 creations per rolling hour (08 §2.15 #4).
