@@ -36,6 +36,9 @@ type privateHandlers struct {
 	*ojdata.AchievementOJDHandler
 	// OJI binding slice (08 §2.6): platform accounts. Distinct type name, pointer embed.
 	*oji.PrivateOJIBindingHandler
+	// OJD class/team statistics are separate handler types (same contract-first split).
+	*ojdata.ClassStatsOJDHandler
+	*ojdata.TeamStatsOJDHandler
 	// W3 transitional: OJD operations are contract-only for now and answer 503
 	// (private_unimplemented.go). Remove this field when the domains implement them.
 	*unimplementedPrivate

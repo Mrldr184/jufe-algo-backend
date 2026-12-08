@@ -230,6 +230,8 @@ func newPrivateTree(iamModule *iam.Module, orgModule *org.Module, ojdataModule *
 		PrivateOJDHandler:        ojdataModule.Private,
 		AchievementOJDHandler:    ojdataModule.Achievements,
 		PrivateOJIBindingHandler: ojiModule.PrivateOJIBindingHandler,
+		ClassStatsOJDHandler:     ojdataModule.ClassStats,
+		TeamStatsOJDHandler:      ojdataModule.TeamStats,
 		unimplementedPrivate:     newUnimplementedPrivate(),
 	}, logger)
 	return forcePasswordChange(merged, iamModule.Private, logger)

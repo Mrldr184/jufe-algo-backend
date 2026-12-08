@@ -36,11 +36,6 @@ func (u *unimplementedPrivate) DeletePluginAuthorization(ctx context.Context, re
 	return nil, notImplemented()
 }
 
-// GetClassStatistics stubs the contract-only operation.
-func (u *unimplementedPrivate) GetClassStatistics(ctx context.Context, request privateapi.GetClassStatisticsRequestObject) (privateapi.GetClassStatisticsResponseObject, error) {
-	return nil, notImplemented()
-}
-
 // GetPluginAuthorizations stubs the contract-only operation.
 func (u *unimplementedPrivate) GetPluginAuthorizations(ctx context.Context, request privateapi.GetPluginAuthorizationsRequestObject) (privateapi.GetPluginAuthorizationsResponseObject, error) {
 	return nil, notImplemented()
@@ -53,11 +48,6 @@ func (u *unimplementedPrivate) GetSyncJob(ctx context.Context, request privateap
 
 // GetSyncJobs stubs the contract-only operation.
 func (u *unimplementedPrivate) GetSyncJobs(ctx context.Context, request privateapi.GetSyncJobsRequestObject) (privateapi.GetSyncJobsResponseObject, error) {
-	return nil, notImplemented()
-}
-
-// GetTeamStatistics stubs the contract-only operation.
-func (u *unimplementedPrivate) GetTeamStatistics(ctx context.Context, request privateapi.GetTeamStatisticsRequestObject) (privateapi.GetTeamStatisticsResponseObject, error) {
 	return nil, notImplemented()
 }
 

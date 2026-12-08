@@ -25,11 +25,9 @@ import (
 var w3UnimplementedPrivateAllowed = map[string]struct{}{
 	"DeleteOJAccount":           {},
 	"DeletePluginAuthorization": {},
-	"GetClassStatistics":        {},
 	"GetPluginAuthorizations":   {},
 	"GetSyncJob":                {},
 	"GetSyncJobs":               {},
-	"GetTeamStatistics":         {},
 	"PostPluginAuthorization":   {},
 	"PostSyncJob":               {},
 }
