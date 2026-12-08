@@ -143,17 +143,27 @@ func validateRegistration(username, name, password string) (string, string, erro
 	return username, name, nil
 }
 
+// errInvalidInviteCode is the single failure for every invite-code problem.
+//
+// 08 §2.3 and the public contract require 422 (not 403) and must not reveal whether
+// an invite code exists/is configured: unknown code, missing config and wrong hash all
+// collapse into this one response.
+var errInvalidInviteCode = problem.ErrUnprocessable("邀请码无效。")
+
 // verifyInviteCode compares the submitted code with the stored salted hash.
 func (s *RegistrationService) verifyInviteCode(ctx context.Context, code string) error {
 	if code == "" {
 		return problem.ErrInvalid("教师邀请码不能为空。")
 	}
 	if s.invites == nil {
-		return problem.ErrForbidden("教师注册未开放：系统未配置邀请码。")
+		// Client sees exactly the wrong-code 422; ops sees the real cause.
+		s.logger.WarnContext(ctx, "teacher registration rejected: invite code is not configured")
+		return errInvalidInviteCode
 	}
 	raw, err := s.invites.Get(ctx, TeacherInviteConfigKey)
 	if errors.Is(err, ErrConfigNotFound) {
-		return problem.ErrForbidden("教师注册未开放：系统未配置邀请码。")
+		s.logger.WarnContext(ctx, "teacher registration rejected: invite code is not configured")
+		return errInvalidInviteCode
 	}
 	if err != nil {
 		return fmt.Errorf("load teacher invite config: %w", err)
@@ -170,7 +180,8 @@ func (s *RegistrationService) verifyInviteCode(ctx context.Context, code string)
 		return fmt.Errorf("compute invite digest: %w", err)
 	}
 	if !constantTimeEqualHex(digest, invite.Hash) {
-		return problem.ErrForbidden("邀请码无效。")
+		s.logger.WarnContext(ctx, "teacher registration rejected: invite code mismatch")
+		return errInvalidInviteCode
 	}
 	return nil
 }

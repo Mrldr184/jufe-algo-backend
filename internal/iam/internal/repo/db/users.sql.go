@@ -24,6 +24,18 @@ func (q *Queries) CountUsersByRole(ctx context.Context, role string) (int64, err
 	return count, err
 }
 
+const getSessionVersion = `-- name: GetSessionVersion :one
+SELECT session_version FROM iam.users WHERE id = $1::uuid AND deleted_at IS NULL
+`
+
+// 私有请求比对 session_version 用（改密/停用/删号后旧会话必须失效）。
+func (q *Queries) GetSessionVersion(ctx context.Context, id uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, getSessionVersion, id)
+	var session_version int32
+	err := row.Scan(&session_version)
+	return session_version, err
+}
+
 const getUserByStudentID = `-- name: GetUserByStudentID :one
 SELECT id, username, name, email, role, status, student_id, avatar_url, password_hash,
        password_changed_at, password_change_count, session_version, is_test, created_at

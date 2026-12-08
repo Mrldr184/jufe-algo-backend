@@ -105,3 +105,7 @@ SELECT id, username, name, role, status, avatar_url FROM iam.users
 WHERE id = ANY(sqlc.arg(ids)::uuid[])
   AND deleted_at IS NULL
 ORDER BY username, id;
+
+-- name: GetSessionVersion :one
+-- 私有请求比对 session_version 用（改密/停用/删号后旧会话必须失效）。
+SELECT session_version FROM iam.users WHERE id = sqlc.arg(id)::uuid AND deleted_at IS NULL;

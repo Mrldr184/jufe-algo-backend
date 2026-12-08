@@ -29,6 +29,13 @@ func (m *recordingMetrics) ObserveHTTP(method, route string, status int, elapsed
 	m.elapsed = elapsed
 }
 
+// staticVersionReader reports a fixed version (0) so routing tests satisfy the
+// fail-fast guard without a database.
+type staticVersionReader int
+
+// SessionVersion implements session.VersionReader.
+func (s staticVersionReader) SessionVersion(context.Context, string) (int, error) { return int(s), nil }
+
 // newTestRouter builds the W1 platform router with stub handlers.
 func newTestRouter(t *testing.T, metrics httpapi.MetricsRecorder, clk clock.Clock) *httpapi.Router {
 	t.Helper()
@@ -50,6 +57,9 @@ func newTestRouter(t *testing.T, metrics httpapi.MetricsRecorder, clk clock.Cloc
 			River:     func(context.Context) (int64, error) { return 0, nil },
 		}),
 		Sessions: manager,
+		// Static reader: no revocation happens in these routing tests, and the router
+		// refuses to build without one (fail-fast guard).
+		Versions: staticVersionReader(0),
 		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Metrics:  metrics,
 		Clock:    clk,

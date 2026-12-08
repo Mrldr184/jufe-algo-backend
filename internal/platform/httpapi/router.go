@@ -37,7 +37,14 @@ type RouterDeps struct {
 }
 
 // NewRouterPlatform assembles the middleware chain and mounts the route groups.
+//
+// It fails fast when a session exists but the session_version reader is missing: that
+// pair is the mechanism that invalidates stale sessions after a password change, admin
+// reset, disable or delete (08 §2.1-4). Silently skipping it used to leave revocations
+// ineffective with nothing failing, so a half-wired composition root now panics at
+// startup instead of serving with a broken security promise.
 func NewRouterPlatform(deps RouterDeps) *Router {
+	validateSecurityDeps(deps)
 	logger := deps.Logger
 	if logger == nil {
 		logger = slog.Default()
@@ -64,6 +71,18 @@ func buildMux(deps RouterDeps) *http.ServeMux {
 		mux.HandleFunc("GET /healthz", deps.Health)
 	}
 	return mux
+}
+
+// validateSecurityDeps rejects compositions that would silently drop a security stage.
+//
+// Sessions without Versions means revocation is dead; require both or neither (tests
+// that exercise routing only pass neither).
+func validateSecurityDeps(deps RouterDeps) {
+	if deps.Sessions != nil && deps.Versions == nil {
+		panic("httpapi: RouterDeps.Sessions set without RouterDeps.Versions; " +
+			"session_version enforcement would be skipped (08 §2.1-4). " +
+			"Wire an implementation of session.VersionReader (cmd/server: iamModule.Reader).")
+	}
 }
 
 // withSession adds Session -> session_version -> CSRF (order per 00 §3.3).

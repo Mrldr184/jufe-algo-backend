@@ -14,6 +14,7 @@ import (
 type StudentIDLookup interface {
 	UsersByStudentIDs(ctx context.Context, studentIDs []string) (map[string]string, error)
 	UsersByIDs(ctx context.Context, ids []uuid.UUID) ([]UserSummary, error)
+	SessionVersion(ctx context.Context, userID string) (int, error)
 }
 
 // UserSummary is the public member projection (08 §0.1: no student id, no email).
@@ -73,4 +74,12 @@ func (r *Reader) GetUsersByIDs(ctx context.Context, ids []string) ([]UserSummary
 		return nil, fmt.Errorf("reader: users by ids: %w", err)
 	}
 	return result, nil
+}
+
+// SessionVersion implements platform/session.VersionReader.
+//
+// The session middleware calls it on every request that carries a session: a
+// mismatch (password change, admin reset, disable, delete) invalidates the session.
+func (r *Reader) SessionVersion(ctx context.Context, userID string) (int, error) {
+	return r.users.SessionVersion(ctx, userID)
 }

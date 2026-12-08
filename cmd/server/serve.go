@@ -111,15 +111,33 @@ func newRouter(ctx context.Context, cfg config.Config, database *db.DB, logger *
 		Migration: migrationHealthProbe(pool),
 		River:     riverHealthProbe(pool),
 	})
-	return httpapi.NewRouterPlatform(httpapi.RouterDeps{
-		Public:   limits.auth(iamModule.PublicHandler()),
-		Private:  limits.private(newPrivateTree(iamModule, orgModule, logger)),
+	deps := newRouterDeps(
+		limits.auth(iamModule.PublicHandler()),
+		limits.private(newPrivateTree(iamModule, orgModule, logger)),
+		health, sessions, iamModule.Reader, logger, registry)
+	return httpapi.NewRouterPlatform(deps)
+}
+
+// newRouterDeps assembles the router dependencies.
+//
+// Kept as its own function so a cmd/server test can exercise the REAL composition.
+// The earlier session_version gap survived because the regression test rebuilt a
+// middleware chain by hand: that copy had the check, the binary did not.
+func newRouterDeps(public, private http.Handler, health http.HandlerFunc,
+	sessions *session.Manager, versions session.VersionReader,
+	logger *slog.Logger, registry *metrics.Metrics) httpapi.RouterDeps {
+	return httpapi.RouterDeps{
+		Public:   public,
+		Private:  private,
 		Health:   health,
 		Sessions: sessions,
+		// Required: every private request compares the session copy with the database
+		// (08 §2.1-4). NewRouterPlatform refuses to build without it.
+		Versions: versions,
 		Logger:   logger,
 		Metrics:  registry,
 		Clock:    clock.System{},
-	})
+	}
 }
 
 // newDomains builds the IAM and ORG modules and returns both.

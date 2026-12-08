@@ -20,6 +20,7 @@ import (
 	"jufe-algo/internal/iam/app"
 	"jufe-algo/internal/iam/internal/domain"
 	iamrepo "jufe-algo/internal/iam/internal/repo/db"
+	"jufe-algo/internal/platform/session"
 	"jufe-algo/internal/platform/tx"
 )
 
@@ -362,4 +363,24 @@ func (r *UserRepo) UsersByIDs(ctx context.Context, ids []uuid.UUID) ([]app.UserS
 		})
 	}
 	return summaries, nil
+}
+
+// SessionVersion reads the authoritative counter used to invalidate stale sessions.
+//
+// A missing row means the account was deleted (or hard-removed): the middleware maps
+// that sentinel to 401 and destroys the session, instead of the generic 503 used for
+// infrastructure failures.
+func (r *UserRepo) SessionVersion(ctx context.Context, userID string) (int, error) {
+	id, err := uuid.Parse(userID)
+	if err != nil {
+		return 0, session.ErrSessionUserGone
+	}
+	version, err := r.queriesFor(ctx).GetSessionVersion(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, session.ErrSessionUserGone
+	}
+	if err != nil {
+		return 0, fmt.Errorf("iam: read session version for %s: %w", userID, err)
+	}
+	return int(version), nil
 }

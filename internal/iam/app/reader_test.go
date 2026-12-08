@@ -19,6 +19,17 @@ type fakeStudentLookup struct {
 
 	byIDCalls int
 	summaries []app.UserSummary
+
+	versionCalls int
+	version      int
+}
+
+func (f *fakeStudentLookup) SessionVersion(ctx context.Context, userID string) (int, error) {
+	f.versionCalls++
+	if f.err != nil {
+		return 0, f.err
+	}
+	return f.version, nil
 }
 
 func (f *fakeStudentLookup) UsersByIDs(ctx context.Context, ids []uuid.UUID) ([]app.UserSummary, error) {
@@ -113,5 +124,24 @@ func TestReaderUsersByIDsEmptyInputSkipsDatabase(t *testing.T) {
 	}
 	if lookup.byIDCalls != 0 {
 		t.Fatalf("lookup calls = %d, want 0", lookup.byIDCalls)
+	}
+}
+
+// TestReaderSessionVersionIsDelegated pins the port the session middleware depends on:
+// a password change bumps users.session_version in the database, and the middleware must
+// read the authoritative value through this method (08 §2.1-4).
+func TestReaderSessionVersionIsDelegated(t *testing.T) {
+	lookup := &fakeStudentLookup{version: 7}
+	reader := app.NewReader(lookup)
+
+	version, err := reader.SessionVersion(context.Background(), "user-1")
+	if err != nil {
+		t.Fatalf("session version: %v", err)
+	}
+	if version != 7 {
+		t.Fatalf("version = %d, want 7", version)
+	}
+	if lookup.versionCalls != 1 {
+		t.Fatalf("lookup calls = %d, want 1", lookup.versionCalls)
 	}
 }
