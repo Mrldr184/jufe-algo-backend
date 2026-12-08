@@ -30,6 +30,9 @@ type privateHandlers struct {
 	*iam.PrivateHandler
 	*org.PrivateOrgHandler
 	*ojdata.PrivateOJDHandler
+	// Achievements is a separate OJD handler type (contract-first split); embedding it
+	// here is what makes the merged method set complete for GET /api/achievements.
+	*ojdata.AchievementOJDHandler
 	// W3 transitional: OJD operations are contract-only for now and answer 503
 	// (private_unimplemented.go). Remove this field when the domains implement them.
 	*unimplementedPrivate

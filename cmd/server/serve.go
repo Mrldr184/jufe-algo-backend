@@ -222,10 +222,11 @@ func ojdataPrincipalResolver(sessions *session.Manager, reader *iamapp.Reader) f
 // forced-password-change gateway.
 func newPrivateTree(iamModule *iam.Module, orgModule *org.Module, ojdataModule *ojdata.Module, logger *slog.Logger) http.Handler {
 	merged := newPrivateHandler(privateHandlers{
-		PrivateHandler:       iamModule.Private,
-		PrivateOrgHandler:    orgModule.Private,
-		PrivateOJDHandler:    ojdataModule.Private,
-		unimplementedPrivate: newUnimplementedPrivate(),
+		PrivateHandler:        iamModule.Private,
+		PrivateOrgHandler:     orgModule.Private,
+		PrivateOJDHandler:     ojdataModule.Private,
+		AchievementOJDHandler: ojdataModule.Achievements,
+		unimplementedPrivate:  newUnimplementedPrivate(),
 	}, logger)
 	return forcePasswordChange(merged, iamModule.Private, logger)
 }

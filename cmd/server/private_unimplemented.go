@@ -36,11 +36,6 @@ func (u *unimplementedPrivate) DeletePluginAuthorization(ctx context.Context, re
 	return nil, notImplemented()
 }
 
-// GetAchievements stubs the contract-only operation.
-func (u *unimplementedPrivate) GetAchievements(ctx context.Context, request privateapi.GetAchievementsRequestObject) (privateapi.GetAchievementsResponseObject, error) {
-	return nil, notImplemented()
-}
-
 // GetClassStatistics stubs the contract-only operation.
 func (u *unimplementedPrivate) GetClassStatistics(ctx context.Context, request privateapi.GetClassStatisticsRequestObject) (privateapi.GetClassStatisticsResponseObject, error) {
 	return nil, notImplemented()
