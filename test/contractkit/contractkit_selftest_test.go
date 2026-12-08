@@ -53,7 +53,9 @@ func TestCheckResponseAcceptsValidSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadSpec: %v", err)
 	}
-	body := []byte(`{"user":{"id":"0192f0c4-7a3b-7c4d-8e9f-0123456789ab","username":"s20230001","name":"张三","role":"STUDENT","student_id":"2023123456","avatar_url":""},"csrf_token":"Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdoaWo"}`)
+	// must_change_password is required by public.yaml components.schemas.Session
+	// (seed/temporary-password verdict), so the happy-path fixture carries it.
+	body := []byte(`{"user":{"id":"0192f0c4-7a3b-7c4d-8e9f-0123456789ab","username":"s20230001","name":"张三","role":"STUDENT","student_id":"2023123456","avatar_url":""},"csrf_token":"Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdoaWo","must_change_password":false}`)
 	header := http.Header{"Content-Type": []string{"application/json"}}
 	if err := contractkit.CheckResponse(doc, "postAuthSession", http.StatusOK, header, body); err != nil {
 		t.Fatalf("valid session body rejected: %v", err)
@@ -68,6 +70,18 @@ func TestCheckResponseAcceptsValidSession(t *testing.T) {
 	// Negative verification C.2: undeclared status must fail.
 	if err := contractkit.CheckResponse(doc, "postAuthSession", http.StatusTeapot, header, body); err == nil {
 		t.Fatalf("status 418 is not declared for postAuthSession and must fail")
+	}
+
+	// Negative verification C.4: the new required member must be enforced both ways.
+	// (a) true is a legal value — the boolean is not value-constrained.
+	withTrue := []byte(`{"user":{"id":"0192f0c4-7a3b-7c4d-8e9f-0123456789ab","username":"s20230001","name":"张三","role":"STUDENT","student_id":"2023123456","avatar_url":""},"csrf_token":"Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdoaWo","must_change_password":true}`)
+	if err := contractkit.CheckResponse(doc, "postAuthSession", http.StatusOK, header, withTrue); err != nil {
+		t.Fatalf("must_change_password=true must be accepted: %v", err)
+	}
+	// (b) omitting it must fail, otherwise the fixture could silently drop it again.
+	withoutFlag := []byte(`{"user":{"id":"0192f0c4-7a3b-7c4d-8e9f-0123456789ab","username":"s20230001","name":"张三","role":"STUDENT","student_id":"2023123456","avatar_url":""},"csrf_token":"Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdoaWo"}`)
+	if err := contractkit.CheckResponse(doc, "postAuthSession", http.StatusOK, header, withoutFlag); err == nil {
+		t.Fatalf("session body without must_change_password must be rejected (required member)")
 	}
 
 	// Negative verification C.3: wrong Content-Type must fail.

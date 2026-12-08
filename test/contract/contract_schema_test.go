@@ -53,7 +53,9 @@ func newPlatformRouter(t *testing.T) *httpapi.Router {
 }
 
 // sessionExample is the shape pinned by public.yaml components.schemas.Session.
-const sessionExample = `{"user":{"id":"0192f0c4-7a3b-7c4d-8e9f-0123456789ab","username":"s20230001","name":"张三","role":"STUDENT","student_id":"2023123456","avatar_url":""},"csrf_token":"Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdoaWo"}`
+// must_change_password is a required member (public.yaml:365) since the
+// seed/temporary-password verdict landed, hence it appears here too.
+const sessionExample = `{"user":{"id":"0192f0c4-7a3b-7c4d-8e9f-0123456789ab","username":"s20230001","name":"张三","role":"STUDENT","student_id":"2023123456","avatar_url":""},"csrf_token":"Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdoaWo","must_change_password":false}`
 
 func send(t *testing.T, router http.Handler, method, target string) *httptest.ResponseRecorder {
 	t.Helper()
@@ -94,6 +96,20 @@ func TestSessionExampleMatchesSpecSchema(t *testing.T) {
 	}
 	if err := contractkit.CheckResponse(doc, "getAuthSession", http.StatusOK, header, []byte(sessionExample)); err != nil {
 		t.Fatalf("documented Session example violates getAuthSession 200: %v", err)
+	}
+
+	// Both values of the boolean member are legal; only its absence is a contract
+	// violation (public.yaml:365 lists it in `required`).
+	mustChange := []byte(`{"user":{"id":"0192f0c4-7a3b-7c4d-8e9f-0123456789ab","username":"s20230001","name":"张三","role":"STUDENT","student_id":"2023123456","avatar_url":""},"csrf_token":"Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdoaWo","must_change_password":true}`)
+	if err := contractkit.CheckResponse(doc, "postAuthSession", http.StatusOK, header, mustChange); err != nil {
+		t.Fatalf("must_change_password=true must be schema-valid: %v", err)
+	}
+
+	// Reverse verification: dropping the member must be rejected, so this test cannot
+	// silently pass if the fixture and the spec drift apart again.
+	missing := []byte(`{"user":{"id":"0192f0c4-7a3b-7c4d-8e9f-0123456789ab","username":"s20230001","name":"张三","role":"STUDENT","student_id":"2023123456","avatar_url":""},"csrf_token":"Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdoaWo"}`)
+	if err := contractkit.CheckResponse(doc, "postAuthSession", http.StatusOK, header, missing); err == nil {
+		t.Fatalf("session body without must_change_password must be rejected (required member)")
 	}
 }
 
