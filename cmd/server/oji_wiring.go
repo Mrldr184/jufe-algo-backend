@@ -72,7 +72,7 @@ type ojiRuntime struct {
 func newOJIRuntime(database *db.DB, logger *slog.Logger, sessions *session.Manager,
 	iamModule *iam.Module, ojdataModule *ojdata.Module, enqueuer *ojiSyncEnqueuer) *ojiRuntime {
 	module := newOJIBindingModule(database, logger, sessions, iamModule, ojdataModule.Purger,
-		oji.OJDPluginPageIngest{Ingest: ojdataModule.Ingest}, enqueuer)
+		oji.OJDPluginPageIngest{Ingest: ojdataModule.Ingest}, enqueuer, ojdataModule.ContestAggregates)
 	return &ojiRuntime{
 		module:   module,
 		jobState: module.SyncJobs,

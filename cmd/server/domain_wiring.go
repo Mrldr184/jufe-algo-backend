@@ -151,6 +151,8 @@ func newOJDModule(database *db.DB, sessions *session.Manager, iamModule *iam.Mod
 		Principal:    ojdataPrincipalResolver(sessions, iamModule.Reader),
 		ClassMembers: orgClassMembers{reader: orgModule.Reader},
 		Teams:        ojdTeamLookup{reader: teamModule.Reader},
+		UserReader:   iamModule.Reader,
+		OrgReader:    orgModule.Reader,
 	})
 }
 

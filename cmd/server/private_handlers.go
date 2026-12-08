@@ -53,6 +53,9 @@ type privateHandlers struct {
 	// the 15+10 operations they own are listed in test/arch/wiring_test.go's gate.
 	*task.PrivateTaskHandler
 	*team.PrivateTeamHandler
+	// OJI contest matrix (08 §2.16-3): the endpoint moved here from OJD, which now
+	// only exposes the ContestAggregateReader.
+	*oji.PrivateOJIMatrixHandler
 }
 
 // newPrivateHandler mounts the merged surface with problem+json error mapping

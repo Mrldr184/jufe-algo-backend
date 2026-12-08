@@ -23,6 +23,8 @@ type Deps struct {
 	Sessions ojihttp.SessionReader
 	Roles    ojihttp.RoleReader
 	Logger   *slog.Logger
+	// Clock overrides the business clock (tests); nil keeps the system clock.
+	Clock clock.Clock
 
 	// Purger deletes the OJD datasets of a (user, platform) pair on unbind (08 §2.6-3).
 	// Implemented by OJD's repo; OJI never touches the ojdata schema directly.
@@ -132,8 +134,12 @@ func New(deps Deps) *Module {
 	if ranks == nil {
 		ranks = defaultRankSources()
 	}
+	clk := deps.Clock
+	if clk == nil {
+		clk = clock.System{}
+	}
 	matrixService := app.NewMatrixService(deps.ContestAggregates, accounts, sources, ranks,
-		clock.System{}, deps.Logger)
+		clk, deps.Logger)
 
 	bindingHandler := ojihttp.NewBindingHandler(deps.Sessions, deps.Roles, binding)
 	jobHandler := ojihttp.NewSyncJobHandler(deps.Sessions, deps.Roles, jobs)
