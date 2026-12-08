@@ -30,6 +30,8 @@ type ItemInput struct {
 	TargetCount *int
 	ManualTitle string
 	ManualDesc  string
+	// Sort is the caller-supplied display order; nil means "array index".
+	Sort *int
 }
 
 // TargetInput is one raw assignment target.
@@ -167,16 +169,28 @@ func validateItems(inputs []ItemInput) ([]ItemDraft, error) {
 }
 
 func validateItem(in ItemInput, index int) (ItemDraft, error) {
+	var item ItemDraft
+	var err error
 	switch strings.ToUpper(strings.TrimSpace(in.Type)) {
 	case ItemTypeProblem:
-		return validateProblemItem(in, index)
+		item, err = validateProblemItem(in, index)
 	case ItemTypeCount:
-		return validateCountItem(in, index)
+		item, err = validateCountItem(in, index)
 	case ItemTypeManual:
-		return validateManualItem(in, index)
+		item, err = validateManualItem(in, index)
 	default:
 		return ItemDraft{}, Unprocessable("任务项类型仅支持 PROBLEM/COUNT/MANUAL，收到 %q", in.Type)
 	}
+	if err != nil {
+		return ItemDraft{}, err
+	}
+	if in.Sort != nil {
+		if *in.Sort < 0 {
+			return ItemDraft{}, Unprocessable("题项 sort 不能为负数")
+		}
+		item.Sort = *in.Sort
+	}
+	return item, nil
 }
 
 func validateProblemItem(in ItemInput, index int) (ItemDraft, error) {
@@ -197,12 +211,20 @@ func validateProblemItem(in ItemInput, index int) (ItemDraft, error) {
 	if in.TargetCount != nil && *in.TargetCount != 0 {
 		return ItemDraft{}, Unprocessable("指定题不能设置刷题量")
 	}
+	name := strings.TrimSpace(in.ProblemName)
+	if utf8.RuneCountInString(name) > MaxProblemNameRunes {
+		return ItemDraft{}, Unprocessable("题名不能超过 %d 字", MaxProblemNameRunes)
+	}
+	url := strings.TrimSpace(in.ProblemURL)
+	if utf8.RuneCountInString(url) > MaxProblemURLRunes {
+		return ItemDraft{}, Unprocessable("题目链接过长")
+	}
 	return ItemDraft{
 		Type:        ItemTypeProblem,
 		Platform:    strings.ToUpper(string(platform)),
 		ProblemKey:  key,
-		ProblemName: strings.TrimSpace(in.ProblemName),
-		ProblemURL:  strings.TrimSpace(in.ProblemURL),
+		ProblemName: name,
+		ProblemURL:  url,
 		Sort:        index,
 	}, nil
 }

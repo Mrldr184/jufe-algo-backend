@@ -63,10 +63,11 @@ type TeamDirectory interface {
 
 // User is IAM's public member projection (no student id, no email).
 type User struct {
-	ID     string
-	Name   string
-	Role   string
-	Status string
+	ID       string
+	Username string
+	Name     string
+	Role     string
+	Status   string
 }
 
 // UserDirectory is IAM's batch read port (R-W4-3).
@@ -102,18 +103,20 @@ type TaskRepo interface {
 	Get(ctx context.Context, taskID string) (domain.Task, error)
 	// Lock loads the row with FOR UPDATE inside the caller's transaction.
 	Lock(ctx context.Context, taskID string) (domain.Task, error)
-	ListByCreator(ctx context.Context, query CreatorTaskQuery) ([]domain.Task, error)
+	ListAll(ctx context.Context, query AllTaskQuery) ([]domain.Task, error)
 	ListForMember(ctx context.Context, query MemberTaskQuery) ([]domain.Task, error)
-	ListByTarget(ctx context.Context, targetType, targetID string, statuses []string) ([]domain.Task, error)
+	ListByTarget(ctx context.Context, query TargetTaskQuery) ([]domain.Task, error)
 	// MarkArchived is the ACTIVE->ARCHIVED CAS; ok=false means the row was
 	// already archived by a concurrent transaction.
 	MarkArchived(ctx context.Context, taskID, archivedBy string, archivedAt time.Time) (domain.Task, bool, error)
 }
 
-// CreatorTaskQuery is the "我布置的" keyset page.
-type CreatorTaskQuery struct {
-	CreatorID       string
+// AllTaskQuery is the staff-wide keyset page (optional creator/target filters).
+type AllTaskQuery struct {
 	Statuses        []string
+	CreatorID       string
+	TargetType      string
+	TargetID        string
 	BeforeCreatedAt *time.Time
 	BeforeID        string
 	Limit           int
@@ -124,6 +127,18 @@ type MemberTaskQuery struct {
 	UserID          string
 	ClassIDs        []string
 	TeamIDs         []string
+	Statuses        []string
+	TargetType      string
+	TargetID        string
+	BeforeCreatedAt *time.Time
+	BeforeID        string
+	Limit           int
+}
+
+// TargetTaskQuery is the object-summary keyset page.
+type TargetTaskQuery struct {
+	TargetType      string
+	TargetID        string
 	Statuses        []string
 	BeforeCreatedAt *time.Time
 	BeforeID        string

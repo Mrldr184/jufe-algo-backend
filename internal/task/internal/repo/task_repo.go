@@ -79,9 +79,13 @@ func (r *TaskRepo) Lock(ctx context.Context, taskID string) (domain.Task, error)
 	return toTask(row), nil
 }
 
-// ListByCreator lists one keyset page of a creator's tasks.
-func (r *TaskRepo) ListByCreator(ctx context.Context, query app.CreatorTaskQuery) ([]domain.Task, error) {
-	creatorID, err := parseUUID(query.CreatorID)
+// ListAll lists one staff-wide keyset page.
+func (r *TaskRepo) ListAll(ctx context.Context, query app.AllTaskQuery) ([]domain.Task, error) {
+	creatorID, err := optionalUUID(query.CreatorID)
+	if err != nil {
+		return nil, err
+	}
+	targetID, err := optionalUUID(query.TargetID)
 	if err != nil {
 		return nil, err
 	}
@@ -89,13 +93,14 @@ func (r *TaskRepo) ListByCreator(ctx context.Context, query app.CreatorTaskQuery
 	if err != nil {
 		return nil, err
 	}
-	rows, err := r.q(ctx).ListTasksByCreator(ctx, taskrepo.ListTasksByCreatorParams{
-		CreatorID: creatorID, Statuses: query.Statuses,
+	rows, err := r.q(ctx).ListTasks(ctx, taskrepo.ListTasksParams{
+		Statuses: query.Statuses, CreatorID: creatorID,
+		TargetType: optionalText(query.TargetType), TargetID: targetID,
 		BeforeCreatedAt: query.BeforeCreatedAt, BeforeID: beforeID,
 		LimitCount: int32(query.Limit),
 	})
 	if err != nil {
-		return nil, wrap("list tasks by creator", err)
+		return nil, wrap("list tasks", err)
 	}
 	return toTasks(rows), nil
 }
@@ -114,13 +119,17 @@ func (r *TaskRepo) ListForMember(ctx context.Context, query app.MemberTaskQuery)
 	if err != nil {
 		return nil, err
 	}
+	targetID, err := optionalUUID(query.TargetID)
+	if err != nil {
+		return nil, err
+	}
 	beforeID, err := optionalUUID(query.BeforeID)
 	if err != nil {
 		return nil, err
 	}
 	rows, err := r.q(ctx).ListMemberTasks(ctx, taskrepo.ListMemberTasksParams{
-		Statuses: query.Statuses, UserID: userID,
-		ClassIds: classIDs, TeamIds: teamIDs,
+		Statuses: query.Statuses, UserID: userID, ClassIds: classIDs, TeamIds: teamIDs,
+		TargetType: optionalText(query.TargetType), TargetID: targetID,
 		BeforeCreatedAt: query.BeforeCreatedAt, BeforeID: beforeID,
 		LimitCount: int32(query.Limit),
 	})
@@ -130,14 +139,20 @@ func (r *TaskRepo) ListForMember(ctx context.Context, query app.MemberTaskQuery)
 	return toTasks(rows), nil
 }
 
-// ListByTarget lists tasks targeting one class/team/user (status filtered).
-func (r *TaskRepo) ListByTarget(ctx context.Context, targetType, targetID string, statuses []string) ([]domain.Task, error) {
-	id, err := parseUUID(targetID)
+// ListByTarget lists tasks targeting one class/team/user (status + keyset).
+func (r *TaskRepo) ListByTarget(ctx context.Context, query app.TargetTaskQuery) ([]domain.Task, error) {
+	id, err := parseUUID(query.TargetID)
+	if err != nil {
+		return nil, err
+	}
+	beforeID, err := optionalUUID(query.BeforeID)
 	if err != nil {
 		return nil, err
 	}
 	rows, err := r.q(ctx).ListTasksByTarget(ctx, taskrepo.ListTasksByTargetParams{
-		TargetType: targetType, TargetID: id, Statuses: statuses,
+		TargetType: query.TargetType, TargetID: id, Statuses: query.Statuses,
+		BeforeCreatedAt: query.BeforeCreatedAt, BeforeID: beforeID,
+		LimitCount: int32(query.Limit),
 	})
 	if err != nil {
 		return nil, wrap("list tasks by target", err)
