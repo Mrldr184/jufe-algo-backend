@@ -22,6 +22,39 @@ func (q *Queries) CountTeamMembers(ctx context.Context, teamID uuid.UUID) (int64
 	return count, err
 }
 
+const countTeamMembersByTeamIDs = `-- name: CountTeamMembersByTeamIDs :many
+SELECT team_id, count(*) AS member_count
+FROM team.team_members
+WHERE team_id = ANY($1::uuid[])
+GROUP BY team_id
+`
+
+type CountTeamMembersByTeamIDsRow struct {
+	TeamID      uuid.UUID `json:"team_id"`
+	MemberCount int64     `json:"member_count"`
+}
+
+// 团队列表投影的成员数（一次批量查询，避免 N+1）。
+func (q *Queries) CountTeamMembersByTeamIDs(ctx context.Context, teamIds []uuid.UUID) ([]CountTeamMembersByTeamIDsRow, error) {
+	rows, err := q.db.Query(ctx, countTeamMembersByTeamIDs, teamIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountTeamMembersByTeamIDsRow{}
+	for rows.Next() {
+		var i CountTeamMembersByTeamIDsRow
+		if err := rows.Scan(&i.TeamID, &i.MemberCount); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const createTeamMember = `-- name: CreateTeamMember :exec
 
 INSERT INTO team.team_members (team_id, user_id, role)

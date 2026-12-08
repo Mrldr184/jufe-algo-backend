@@ -3,6 +3,7 @@ package domain
 import (
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Application statuses (08 §3 team_application: PENDING -> APPROVED/REJECTED/CANCELLED).
@@ -32,7 +33,7 @@ func ValidateApplicationStatusFilter(raw string) (string, error) {
 	case "", ApplicationPending, ApplicationApproved, ApplicationRejected, ApplicationCancelled:
 		return raw, nil
 	default:
-		return "", Unprocessable("申请状态不合法。")
+		return "", InvalidArgument("申请状态不合法。")
 	}
 }
 
@@ -55,10 +56,15 @@ func ValidateDecision(raw string) (string, error) {
 	}
 }
 
-// CheckDecisionReason requires a non-empty reason when rejecting (08 §2.12 #2).
-func CheckDecisionReason(decision, reason string) error {
-	if decision == ApplicationRejected && strings.TrimSpace(reason) == "" {
-		return Unprocessable("驳回申请时必须填写理由。")
+// MaxApplicationReasonLength bounds both the applicant's note and the
+// reviewer's decision note (team.yaml TeamApplication.reason maxLength).
+const MaxApplicationReasonLength = 500
+
+// ValidateApplicationReason trims and bounds an application/decision reason.
+func ValidateApplicationReason(raw string) (string, error) {
+	reason := strings.TrimSpace(raw)
+	if utf8.RuneCountInString(reason) > MaxApplicationReasonLength {
+		return "", Unprocessable("申请理由长度不能超过 %d 个字符。", MaxApplicationReasonLength)
 	}
-	return nil
+	return reason, nil
 }

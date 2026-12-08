@@ -73,7 +73,7 @@ func TestValidateTeamStatusFilter(t *testing.T) {
 			t.Fatalf("status %q: %v", raw, err)
 		}
 	}
-	if code := codeOf(t, func() error { _, err := ValidateTeamStatusFilter("DELETED"); return err }()); code != CodeUnprocessable {
+	if code := codeOf(t, func() error { _, err := ValidateTeamStatusFilter("DELETED"); return err }()); code != CodeInvalidArgument {
 		t.Fatalf("invalid status code = %s", code)
 	}
 }
@@ -120,7 +120,7 @@ func TestTransferRules(t *testing.T) {
 	if err := CheckTransferTarget("u1", member); err != nil {
 		t.Fatalf("valid target: %v", err)
 	}
-	if code := codeOf(t, CheckTransferTarget("u1", Member{})); code != CodeFailedPrecondition {
+	if code := codeOf(t, CheckTransferTarget("u1", Member{})); code != CodeUnprocessable {
 		t.Fatalf("non-member target code = %s", code)
 	}
 	if code := codeOf(t, CheckTransferTarget("u1", Member{UserID: "u1"})); code != CodeUnprocessable {
@@ -159,14 +159,17 @@ func TestApplicationRules(t *testing.T) {
 			t.Fatalf("invalid decision %q code = %s", decision, code)
 		}
 	}
-	if err := CheckDecisionReason(ApplicationApproved, ""); err != nil {
-		t.Fatalf("approve without reason: %v", err)
+	if _, err := ValidateApplicationReason(""); err != nil {
+		t.Fatalf("empty reason: %v", err)
 	}
-	if code := codeOf(t, CheckDecisionReason(ApplicationRejected, "  ")); code != CodeUnprocessable {
-		t.Fatalf("reject without reason code = %s", code)
+	if _, err := ValidateApplicationReason(" 满员 "); err != nil {
+		t.Fatalf("reason: %v", err)
 	}
-	if err := CheckDecisionReason(ApplicationRejected, "满员"); err != nil {
-		t.Fatalf("reject with reason: %v", err)
+	if code := codeOf(t, func() error {
+		_, err := ValidateApplicationReason(strings.Repeat("a", MaxApplicationReasonLength+1))
+		return err
+	}()); code != CodeUnprocessable {
+		t.Fatalf("over-long reason code = %s", code)
 	}
 }
 
@@ -176,7 +179,7 @@ func TestValidateApplicationStatusFilter(t *testing.T) {
 			t.Fatalf("status %q: %v", raw, err)
 		}
 	}
-	if code := codeOf(t, func() error { _, err := ValidateApplicationStatusFilter("DELETED"); return err }()); code != CodeUnprocessable {
+	if code := codeOf(t, func() error { _, err := ValidateApplicationStatusFilter("DELETED"); return err }()); code != CodeInvalidArgument {
 		t.Fatalf("invalid status code = %s", code)
 	}
 }

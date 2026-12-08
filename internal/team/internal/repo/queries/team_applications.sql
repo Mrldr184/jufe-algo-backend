@@ -2,30 +2,54 @@
 -- pending 唯一：uq_team_applications_pending (team_id, user_id) WHERE status='PENDING'。
 
 -- name: CreateTeamApplication :one
-INSERT INTO team.team_applications (id, team_id, user_id, status)
-VALUES (sqlc.arg(id)::uuid, sqlc.arg(team_id)::uuid, sqlc.arg(user_id)::uuid, 'PENDING')
+INSERT INTO team.team_applications (id, team_id, user_id, status, reason)
+VALUES (sqlc.arg(id)::uuid, sqlc.arg(team_id)::uuid, sqlc.arg(user_id)::uuid, 'PENDING', NULLIF(sqlc.arg(reason)::text, ''))
 RETURNING *;
 
 -- name: GetTeamApplicationByID :one
 SELECT * FROM team.team_applications WHERE id = sqlc.arg(id)::uuid;
 
+-- name: ListTeamApplications :many
+-- 管理员 REVIEW 范围：全部团队；keyset 按 created_at DESC, id DESC。
+SELECT * FROM team.team_applications
+WHERE (sqlc.narg(status)::text IS NULL OR status = sqlc.narg(status)::text)
+  AND (
+      sqlc.narg(cursor_created_at)::timestamptz IS NULL
+      OR created_at < sqlc.narg(cursor_created_at)::timestamptz
+      OR (created_at = sqlc.narg(cursor_created_at)::timestamptz AND id < sqlc.narg(cursor_id)::uuid)
+  )
+ORDER BY created_at DESC, id DESC
+LIMIT sqlc.arg(row_limit);
+
 -- name: ListTeamApplicationsByTeam :many
 SELECT * FROM team.team_applications
 WHERE team_id = sqlc.arg(team_id)::uuid
   AND (sqlc.narg(status)::text IS NULL OR status = sqlc.narg(status)::text)
-ORDER BY created_at DESC, id DESC;
+  AND (
+      sqlc.narg(cursor_created_at)::timestamptz IS NULL
+      OR created_at < sqlc.narg(cursor_created_at)::timestamptz
+      OR (created_at = sqlc.narg(cursor_created_at)::timestamptz AND id < sqlc.narg(cursor_id)::uuid)
+  )
+ORDER BY created_at DESC, id DESC
+LIMIT sqlc.arg(row_limit);
 
 -- name: ListTeamApplicationsByUser :many
 SELECT * FROM team.team_applications
 WHERE user_id = sqlc.arg(user_id)::uuid
   AND (sqlc.narg(status)::text IS NULL OR status = sqlc.narg(status)::text)
-ORDER BY created_at DESC, id DESC;
+  AND (
+      sqlc.narg(cursor_created_at)::timestamptz IS NULL
+      OR created_at < sqlc.narg(cursor_created_at)::timestamptz
+      OR (created_at = sqlc.narg(cursor_created_at)::timestamptz AND id < sqlc.narg(cursor_id)::uuid)
+  )
+ORDER BY created_at DESC, id DESC
+LIMIT sqlc.arg(row_limit);
 
 -- name: DecideTeamApplication :one
 -- CAS: 只有仍为 PENDING 的申请能被审批（并发双审批第二个拿不到行）。
 UPDATE team.team_applications
 SET status = sqlc.arg(status),
-    reason = NULLIF(sqlc.arg(reason)::text, ''),
+    reason = COALESCE(NULLIF(sqlc.arg(reason)::text, ''), reason),
     reviewer_id = sqlc.arg(reviewer_id)::uuid,
     reviewed_at = sqlc.arg(reviewed_at)
 WHERE id = sqlc.arg(id)::uuid AND status = 'PENDING'

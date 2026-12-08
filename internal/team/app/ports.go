@@ -56,9 +56,10 @@ type TeamRepo interface {
 	Get(ctx context.Context, id string) (domain.Team, error)
 	Lock(ctx context.Context, id string) (domain.Team, error)
 	List(ctx context.Context, filter TeamFilter) ([]domain.Team, error)
+	ListByIDs(ctx context.Context, ids []string) ([]domain.Team, error)
+	ListByLeader(ctx context.Context, leaderID string) ([]domain.Team, error)
 	Update(ctx context.Context, update TeamUpdate) (domain.Team, error)
 	UpdateLeader(ctx context.Context, teamID, leaderID string) (domain.Team, error)
-	ListByLeader(ctx context.Context, leaderID string) ([]domain.Team, error)
 	Disband(ctx context.Context, id string) (domain.Team, error)
 }
 
@@ -70,9 +71,22 @@ type MemberRepo interface {
 	DeleteByUser(ctx context.Context, userID string) (int64, error)
 	List(ctx context.Context, teamID string) ([]domain.Member, error)
 	Count(ctx context.Context, teamID string) (int, error)
+	CountByTeams(ctx context.Context, teamIDs []string) (map[string]int, error)
 	Get(ctx context.Context, teamID, userID string) (domain.Member, bool, error)
 	GetByUser(ctx context.Context, userID string) (domain.Member, bool, error)
 	SetRole(ctx context.Context, teamID, userID, role string) error
+}
+
+// ApplicationFilter selects a keyset page of applications.
+type ApplicationFilter struct {
+	// TeamID/UserID narrow the query (one of them is set by the use case).
+	TeamID string
+	UserID string
+	Status string
+	// CursorCreatedAt/CursorID are the exclusive keyset cursor (nil = first page).
+	CursorCreatedAt *time.Time
+	CursorID        string
+	Limit           int
 }
 
 // ApplicationDecision is one reviewer decision (CAS on PENDING).
@@ -88,8 +102,9 @@ type ApplicationDecision struct {
 type ApplicationRepo interface {
 	Create(ctx context.Context, application domain.Application) (domain.Application, error)
 	Get(ctx context.Context, id string) (domain.Application, error)
-	ListByTeam(ctx context.Context, teamID, status string) ([]domain.Application, error)
-	ListByUser(ctx context.Context, userID, status string) ([]domain.Application, error)
+	ListAll(ctx context.Context, filter ApplicationFilter) ([]domain.Application, error)
+	ListByTeam(ctx context.Context, filter ApplicationFilter) ([]domain.Application, error)
+	ListByUser(ctx context.Context, filter ApplicationFilter) ([]domain.Application, error)
 	Decide(ctx context.Context, in ApplicationDecision) (domain.Application, error)
 	Cancel(ctx context.Context, id, userID string, at time.Time) (domain.Application, error)
 	CancelOthers(ctx context.Context, userID, exceptTeamID string, at time.Time) (int64, error)

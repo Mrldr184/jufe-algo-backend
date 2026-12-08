@@ -87,7 +87,7 @@ func ValidateTeamStatusFilter(raw string) (string, error) {
 	case "", TeamStatusActive, TeamStatusDisbanded:
 		return raw, nil
 	default:
-		return "", Unprocessable("团队状态必须是 ACTIVE 或 DISBANDED。")
+		return "", InvalidArgument("团队状态必须是 ACTIVE 或 DISBANDED。")
 	}
 }
 
@@ -126,7 +126,7 @@ func CheckKickable(member Member) error {
 // CheckTransferTarget requires the target to be a member of the same team.
 func CheckTransferTarget(actorID string, target Member) error {
 	if target.UserID == "" {
-		return FailedPrecondition("转让目标必须是本队成员。")
+		return Unprocessable("转让目标必须是本队成员。")
 	}
 	if target.UserID == actorID {
 		return Unprocessable("不能把团队转让给自己。")

@@ -161,6 +161,42 @@ func (q *Queries) ListTeams(ctx context.Context, arg ListTeamsParams) ([]TeamTea
 	return items, nil
 }
 
+const listTeamsByIDs = `-- name: ListTeamsByIDs :many
+SELECT id, name, intro, announcement, leader_id, status, created_at, updated_at FROM team.teams
+WHERE id = ANY($1::uuid[])
+ORDER BY id ASC
+`
+
+// 批量取队名（申请列表投影用，避免 N+1）。
+func (q *Queries) ListTeamsByIDs(ctx context.Context, ids []uuid.UUID) ([]TeamTeam, error) {
+	rows, err := q.db.Query(ctx, listTeamsByIDs, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TeamTeam{}
+	for rows.Next() {
+		var i TeamTeam
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Intro,
+			&i.Announcement,
+			&i.LeaderID,
+			&i.Status,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTeamsByLeader = `-- name: ListTeamsByLeader :many
 SELECT id, name, intro, announcement, leader_id, status, created_at, updated_at FROM team.teams
 WHERE leader_id = $1::uuid
