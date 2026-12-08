@@ -48,3 +48,8 @@ UPDATE oj.plugin_authorizations SET code_hash = $2, code_expires_at = $3 WHERE i
 
 -- name: GetPluginAuthorizationByCodeHash :one
 SELECT * FROM oj.plugin_authorizations WHERE code_hash = $1;
+
+-- name: DeletePluginAuthorizationsByUserPlatform :exec
+-- 解绑清理（08 §2.6-3）：同事务删该 (user, platform) 的插件授权。
+-- sessions 有 FK ON DELETE CASCADE 指向本表，显式删会话留给 DeletePluginSyncSessions。
+DELETE FROM oj.plugin_authorizations WHERE user_id = $1 AND platform = $2;

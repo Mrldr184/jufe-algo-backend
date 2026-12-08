@@ -29,6 +29,10 @@ const (
 	PluginTokenTTL = 90 * 24 * time.Hour
 	// PluginSessionTTL is the sync-session TTL (30 minutes).
 	PluginSessionTTL = 30 * time.Minute
+	// PluginPageDelaySeconds is the recommended inter-page delay returned by start.
+	// Legacy v1 throttled at 500ms; the contract field is whole seconds, so round up to
+	// keep the throttle rather than dropping it to 0 (旧脚本据此节流).
+	PluginPageDelaySeconds = 1
 )
 
 // PluginPlatforms are the browser-plugin platforms (07 §3.5 CHECK).
