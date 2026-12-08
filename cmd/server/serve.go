@@ -189,8 +189,9 @@ func newDomains(database *db.DB, logger *slog.Logger, sessions *session.Manager)
 // forced-password-change gateway.
 func newPrivateTree(iamModule *iam.Module, orgModule *org.Module, logger *slog.Logger) http.Handler {
 	merged := newPrivateHandler(privateHandlers{
-		PrivateHandler:    iamModule.Private,
-		PrivateOrgHandler: orgModule.Private,
+		PrivateHandler:       iamModule.Private,
+		PrivateOrgHandler:    orgModule.Private,
+		unimplementedPrivate: newUnimplementedPrivate(),
 	}, logger)
 	return forcePasswordChange(merged, iamModule.Private, logger)
 }

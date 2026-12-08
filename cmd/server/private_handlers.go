@@ -28,6 +28,9 @@ import (
 type privateHandlers struct {
 	*iam.PrivateHandler
 	*org.PrivateOrgHandler
+	// W3 transitional: OJD operations are contract-only for now and answer 503
+	// (private_unimplemented.go). Remove this field when the domains implement them.
+	*unimplementedPrivate
 }
 
 // newPrivateHandler mounts the merged surface with problem+json error mapping
