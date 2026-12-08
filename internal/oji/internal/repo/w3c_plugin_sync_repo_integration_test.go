@@ -123,7 +123,7 @@ func TestW3CIntegrationExpireSessionsOnlyExpiresActivePast(t *testing.T) {
 	futureActive := insert("ACTIVE", time.Now().Add(10*time.Minute))
 	expiredDone := insert("DONE", time.Now().Add(-time.Minute))
 
-	expired, err := store.ExpireSessions(ctx)
+	expired, err := store.ExpireSessions(ctx, time.Now())
 	if err != nil {
 		t.Fatalf("ExpireSessions: %v", err)
 	}
