@@ -1,0 +1,328 @@
+package api_test
+
+// Lead 指定的两条「必须覆盖」的既有事实（端到端，真实二进制 + 真实 PG）：
+//
+//  1. 强制改密网关：seed ADMIN 登录 → must_change_password=true；此时 GET /api/users
+//     → 403 + application/problem+json + code=FAILED_PRECONDITION（该码默认映射 409，
+//     此处被显式覆盖为 403）；改密 → 204；之后 GET /api/users → 200。
+//  2. 班级成员可见性（08 §0.1）：GET /api/classes/{id}/members 返回 User，但
+//     student_id 为 null、email 不泄露；id/username/name/role/status/avatar_url 正常。
+//
+// 需要真实 PostgreSQL（L3）：未设 JUFE_TEST_POSTGRES_DSN 时整体 skip（PR 档无 DB）。
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/cookiejar"
+	"os/exec"
+	"strings"
+	"testing"
+	"time"
+
+	"jufe-algo/test/testutil"
+)
+
+const (
+	adminUsername = "jufe_admin"
+	adminPassword = "admin-initial-password-2026"
+	newPassword   = "admin-changed-password-2026"
+)
+
+// stack holds a running server plus its HTTP client.
+type stack struct {
+	baseURL string
+	client  *http.Client
+}
+
+// startServer boots migrate+seed+serve on a throwaway database and returns a client.
+func startServer(t *testing.T) (*stack, string) {
+	t.Helper()
+	dsn := testutil.NewTestDatabase(t)
+	bin := testutil.Binary(t)
+	root := testutil.ModuleRoot(t)
+	testutil.MigrateDatabase(t, bin, root, dsn)
+
+	seed := testutil.Run(t, bin, root, testutil.EnvWith(
+		"DATABASE_URL="+dsn,
+		"BOOTSTRAP_ADMIN_USERNAME="+adminUsername,
+		"BOOTSTRAP_ADMIN_PASSWORD="+adminPassword,
+		"BOOTSTRAP_ADMIN_NAME=管理员",
+	), "seed")
+	if seed.ExitCode != 0 {
+		t.Fatalf("seed exit=%d\nstdout=%s\nstderr=%s", seed.ExitCode, seed.Stdout, seed.Stderr)
+	}
+
+	httpAddr := freeAddr(t)
+	metricsAddr := freeAddr(t)
+	cmd := exec.Command(bin, "serve")
+	cmd.Dir = root
+	cmd.Env = testutil.EnvWith(
+		"DATABASE_URL="+dsn,
+		"HTTP_ADDR="+httpAddr,
+		"METRICS_ADDR="+metricsAddr,
+		"APP_ENV=dev",
+		"DATA_DIR="+t.TempDir(),
+		"LOG_LEVEL=warn",
+	)
+	var out strings.Builder
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start serve: %v", err)
+	}
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		select {
+		case <-exited:
+		case <-time.After(5 * time.Second):
+		}
+	})
+
+	baseURL := "http://" + httpAddr
+	if err := testutil.WaitForHTTP(baseURL+"/healthz", 200, 20*time.Second); err != nil {
+		t.Fatalf("healthz never became ready: %v\nserver output:\n%s", err, out.String())
+	}
+
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatalf("cookie jar: %v", err)
+	}
+	return &stack{baseURL: baseURL, client: &http.Client{Jar: jar, Timeout: 10 * time.Second}}, dsn
+}
+
+// freeAddr reserves an ephemeral loopback port.
+func freeAddr(t *testing.T) string {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("reserve port: %v", err)
+	}
+	addr := listener.Addr().String()
+	_ = listener.Close()
+	return addr
+}
+
+// do performs a JSON request; csrf is attached as X-CSRF-Token when non-empty.
+func (s *stack) do(t *testing.T, method, path string, body any, csrf string) (*http.Response, []byte) {
+	t.Helper()
+	var reader io.Reader
+	if body != nil {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			t.Fatalf("marshal body: %v", err)
+		}
+		reader = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequest(method, s.baseURL+path, reader)
+	if err != nil {
+		t.Fatalf("build request %s %s: %v", method, path, err)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if csrf != "" {
+		req.Header.Set("X-CSRF-Token", csrf)
+	}
+	resp, err := s.client.Do(req)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, path, err)
+	}
+	defer resp.Body.Close()
+	payload, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read body %s %s: %v", method, path, err)
+	}
+	return resp, payload
+}
+
+// login authenticates and returns the CSRF token from the session body.
+func (s *stack) login(t *testing.T) (csrf string, mustChange bool) {
+	t.Helper()
+	resp, payload := s.do(t, http.MethodPost, "/api/auth/session", map[string]string{
+		"username": adminUsername,
+		"password": adminPassword,
+	}, "")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("login status = %d, want 200; body=%s", resp.StatusCode, payload)
+	}
+	var session struct {
+		CSRFToken        string `json:"csrf_token"`
+		MustChangePasswd bool   `json:"must_change_password"`
+	}
+	if err := json.Unmarshal(payload, &session); err != nil {
+		t.Fatalf("decode session: %v (body=%s)", err, payload)
+	}
+	if session.CSRFToken == "" {
+		t.Fatalf("login returned an empty csrf_token")
+	}
+	return session.CSRFToken, session.MustChangePasswd
+}
+
+// expireCookieValue clears the session cookie so a fresh login is attempted.
+func (s *stack) resetCookies(t *testing.T) {
+	t.Helper()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatalf("cookie jar: %v", err)
+	}
+	s.client.Jar = jar
+}
+
+// TestMustChangePasswordGateIsEnforced covers 事实①（Lead 已实测，此处固化）。
+func TestMustChangePasswordGateIsEnforced(t *testing.T) {
+	testutil.RequirePostgres(t, "must_change_password 端到端网关")
+	st, dsn := startServer(t)
+
+	csrf, mustChange := st.login(t)
+	if !mustChange {
+		t.Fatalf("seed ADMIN must report must_change_password=true (08:377)")
+	}
+
+	// 改密前：私有读接口必须被网关拦住。
+	resp, payload := st.do(t, http.MethodGet, "/api/users", nil, csrf)
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("GET /api/users before password change = %d, want 403 FAILED_PRECONDITION; body=%s",
+			resp.StatusCode, payload)
+	}
+	if ct := resp.Header.Get("Content-Type"); ct != "application/problem+json" {
+		t.Fatalf("Content-Type = %q, want application/problem+json (00 §5.1 #2)", ct)
+	}
+	var problemBody struct {
+		Code   string `json:"code"`
+		Status int    `json:"status"`
+	}
+	if err := json.Unmarshal(payload, &problemBody); err != nil {
+		t.Fatalf("decode problem: %v (body=%s)", err, payload)
+	}
+	if problemBody.Code != "FAILED_PRECONDITION" {
+		t.Fatalf("code = %q, want FAILED_PRECONDITION (409 默认映射，此处显式覆盖为 403)", problemBody.Code)
+	}
+	if problemBody.Status != http.StatusForbidden {
+		t.Fatalf("problem.status = %d, want 403 (显式覆盖，不是默认的 409)", problemBody.Status)
+	}
+
+	// 改密：204。
+	resp, payload = st.do(t, http.MethodPatch, "/api/auth/password", map[string]string{
+		"current_password": adminPassword,
+		"new_password":     newPassword,
+	}, csrf)
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("PATCH /api/auth/password = %d, want 204; body=%s", resp.StatusCode, payload)
+	}
+	if len(payload) != 0 {
+		t.Fatalf("204 must have an empty body, got %q", payload)
+	}
+
+	// 改密后同一会话：私有读接口放行。
+	resp, payload = st.do(t, http.MethodGet, "/api/users", nil, csrf)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/users after password change = %d, want 200; body=%s", resp.StatusCode, payload)
+	}
+
+	// 数据库侧确认 password_changed_at 已写入（must_change 判定口径 08:377）。
+	conn := testutil.Connect(t, dsn)
+	var changed *time.Time
+	if err := conn.QueryRow(context.Background(),
+		"SELECT password_changed_at FROM iam.users WHERE lower(username)=lower($1)", adminUsername).Scan(&changed); err != nil {
+		t.Fatalf("read password_changed_at: %v", err)
+	}
+	if changed == nil {
+		t.Fatalf("password_changed_at must be set after a password change")
+	}
+
+	// 新密码可登录、旧密码不可（改密语义）。
+	st.resetCookies(t)
+	resp, payload = st.do(t, http.MethodPost, "/api/auth/session", map[string]string{
+		"username": adminUsername, "password": adminPassword,
+	}, "")
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("old password login = %d, want 401", resp.StatusCode)
+	}
+	resp, _ = st.do(t, http.MethodPost, "/api/auth/session", map[string]string{
+		"username": adminUsername, "password": newPassword,
+	}, "")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("new password login = %d, want 200", resp.StatusCode)
+	}
+}
+
+// TestClassMembersHideStudentIDAndEmail covers 事实②（08 §0.1 可见性）。
+func TestClassMembersHideStudentIDAndEmail(t *testing.T) {
+	testutil.RequirePostgres(t, "班级成员可见性端到端")
+	st, dsn := startServer(t)
+
+	// 先改密，让会话可用（否则私有接口全被网关拦住）。
+	csrf, _ := st.login(t)
+	if resp, payload := st.do(t, http.MethodPatch, "/api/auth/password", map[string]string{
+		"current_password": adminPassword, "new_password": newPassword,
+	}, csrf); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("password change failed: %d %s", resp.StatusCode, payload)
+	}
+
+	// 夹具：一个 ACTIVE 行政班 + 一个带学号/邮箱的学生 + memberships 归属。
+	conn := testutil.Connect(t, dsn)
+	ctx := context.Background()
+	var classID, userID string
+	if err := conn.QueryRow(ctx, `
+		INSERT INTO org.classes (id, type, name, college, major, status)
+		VALUES (gen_random_uuid(), 'ADMIN', 'SE-221', '信息', '软工', 'ACTIVE')
+		RETURNING id::text`).Scan(&classID); err != nil {
+		t.Fatalf("insert class: %v", err)
+	}
+	if err := conn.QueryRow(ctx, `
+		INSERT INTO iam.users (id, username, name, email, role, status, student_id, password_hash)
+		VALUES (gen_random_uuid(), 'stu_visibility', '张三', 'zhangsan@example.com', 'STUDENT', 'ACTIVE', '2202506853', 'x')
+		RETURNING id::text`).Scan(&userID); err != nil {
+		t.Fatalf("insert user: %v", err)
+	}
+	if _, err := conn.Exec(ctx, `
+		INSERT INTO org.memberships (user_id, admin_class_id) VALUES ($1, $2)`, userID, classID); err != nil {
+		t.Fatalf("insert membership: %v", err)
+	}
+
+	resp, payload := st.do(t, http.MethodGet, "/api/classes/"+classID+"/members", nil, csrf)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET members = %d, want 200; body=%s", resp.StatusCode, payload)
+	}
+	var page struct {
+		Items []map[string]any `json:"items"`
+	}
+	if err := json.Unmarshal(payload, &page); err != nil {
+		t.Fatalf("decode members page: %v (body=%s)", err, payload)
+	}
+	if len(page.Items) != 1 {
+		t.Fatalf("members = %d, want 1: %s", len(page.Items), payload)
+	}
+	member := page.Items[0]
+
+	// 正向：基础字段可见。
+	for _, key := range []string{"id", "username", "name", "role", "status"} {
+		value, ok := member[key]
+		if !ok || value == nil || value == "" {
+			t.Errorf("member.%s missing/empty: %v", key, member[key])
+		}
+	}
+	// avatar_url 在 User schema 里不是 required（private.yaml:606 只要求 id/username/name/role/status），
+	// 因此「不出现」是合法形态；只断言：若出现则必须是字符串（不允许 null 混型）。
+	if value, ok := member["avatar_url"]; ok {
+		if _, isString := value.(string); !isString {
+			t.Errorf("member.avatar_url present but not a string: %v", value)
+		}
+	}
+	// 负向：学号与邮箱不得泄露（08 §0.1）。
+	if value, ok := member["student_id"]; ok && value != nil {
+		t.Errorf("member.student_id leaked: %v (08 §0.1 成员列表不含学号)", value)
+	}
+	if value, ok := member["email"]; ok && value != nil {
+		t.Errorf("member.email leaked: %v (08 §0.1 仅 ADMIN 可见)", value)
+	}
+}
+
+var _ = fmt.Sprintf
