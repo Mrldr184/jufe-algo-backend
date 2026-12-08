@@ -5,7 +5,6 @@ import (
 	"context"
 	"log/slog"
 
-	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/oji/app"
 	ojihttp "jufe-algo/internal/oji/internal/http"
 	ojirepo "jufe-algo/internal/oji/internal/repo"
