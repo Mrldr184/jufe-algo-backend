@@ -1,0 +1,1290 @@
+{
+  "rule_version": "2026-12-08-v1",
+  "rules": [
+    {
+      "key": "first-ac",
+      "title": "Hello AC",
+      "category": "TOTAL",
+      "hidden": false,
+      "target": 1,
+      "cases": [
+        {
+          "signals": {
+            "TotalAC": 0
+          },
+          "unlocked": false,
+          "progress": 0,
+          "why": "0 AC 未达成"
+        },
+        {
+          "signals": {
+            "TotalAC": 1
+          },
+          "unlocked": true,
+          "progress": 1,
+          "why": "1 AC 恰好达成"
+        }
+      ]
+    },
+    {
+      "key": "ten-ac",
+      "title": "AC 小登",
+      "category": "TOTAL",
+      "hidden": false,
+      "target": 10,
+      "cases": [
+        {
+          "signals": {
+            "TotalAC": 9
+          },
+          "unlocked": false,
+          "progress": 9,
+          "why": "9 AC 差 1"
+        },
+        {
+          "signals": {
+            "TotalAC": 10
+          },
+          "unlocked": true,
+          "progress": 10,
+          "why": "10 AC 达成"
+        }
+      ]
+    },
+    {
+      "key": "hundred-ac",
+      "title": "百题斩",
+      "category": "TOTAL",
+      "hidden": false,
+      "target": 100,
+      "cases": [
+        {
+          "signals": {
+            "TotalAC": 99
+          },
+          "unlocked": false,
+          "progress": 99,
+          "why": "99 差 1"
+        },
+        {
+          "signals": {
+            "TotalAC": 100
+          },
+          "unlocked": true,
+          "progress": 100,
+          "why": "100 达成"
+        }
+      ]
+    },
+    {
+      "key": "thousand-ac",
+      "title": "千题修罗",
+      "category": "TOTAL",
+      "hidden": false,
+      "target": 1000,
+      "cases": [
+        {
+          "signals": {
+            "TotalAC": 999
+          },
+          "unlocked": false,
+          "progress": 999,
+          "why": "999 差 1"
+        },
+        {
+          "signals": {
+            "TotalAC": 1000
+          },
+          "unlocked": true,
+          "progress": 1000,
+          "why": "1000 达成"
+        }
+      ]
+    },
+    {
+      "key": "oj-wanderer",
+      "title": "OJ 流浪汉",
+      "category": "TOTAL",
+      "hidden": false,
+      "target": 3,
+      "cases": [
+        {
+          "signals": {
+            "PlatformCount": 2
+          },
+          "unlocked": false,
+          "progress": 2,
+          "why": "2 平台差 1"
+        },
+        {
+          "signals": {
+            "PlatformCount": 3
+          },
+          "unlocked": true,
+          "progress": 3,
+          "why": "3 平台达成"
+        }
+      ]
+    },
+    {
+      "key": "cross-server",
+      "title": "跨服作战",
+      "category": "TOTAL",
+      "hidden": false,
+      "target": 5,
+      "cases": [
+        {
+          "signals": {
+            "PlatformCount": 4
+          },
+          "unlocked": false,
+          "progress": 4,
+          "why": "4 平台差 1"
+        },
+        {
+          "signals": {
+            "PlatformCount": 5
+          },
+          "unlocked": true,
+          "progress": 5,
+          "why": "5 平台达成"
+        }
+      ]
+    },
+    {
+      "key": "wa-until-dawn",
+      "title": "WA 到天亮",
+      "category": "TIMING",
+      "hidden": false,
+      "target": 0,
+      "cases": [
+        {
+          "signals": {
+            "HadWA10ThenAC": false
+          },
+          "unlocked": false,
+          "progress": 0,
+          "why": "未发生 10 WA 后 AC"
+        },
+        {
+          "signals": {
+            "HadWA10ThenAC": true
+          },
+          "unlocked": true,
+          "progress": 1,
+          "why": "10 WA 后 AC"
+        }
+      ]
+    },
+    {
+      "key": "penalty-sitter",
+      "title": "罚坐选手",
+      "category": "TIMING",
+      "hidden": false,
+      "target": 0,
+      "cases": [
+        {
+          "signals": {
+            "WAtoACOver24h": false
+          },
+          "unlocked": false,
+          "progress": 0,
+          "why": "间隔 <=24h"
+        },
+        {
+          "signals": {
+            "WAtoACOver24h": true
+          },
+          "unlocked": true,
+          "progress": 1,
+          "why": "间隔 >24h"
+        }
+      ]
+    },
+    {
+      "key": "red-temperature",
+      "title": "红温战士",
+      "category": "TIMING",
+      "hidden": false,
+      "target": 0,
+      "cases": [
+        {
+          "signals": {
+            "MaxSameProblemIn30m": 7
+          },
+          "unlocked": false,
+          "progress": 0,
+          "why": "30 分钟内 7 次差 1"
+        },
+        {
+          "signals": {
+            "MaxSameProblemIn30m": 8
+          },
+          "unlocked": true,
+          "progress": 1,
+          "why": "30 分钟内 8 次"
+        }
+      ]
+    },
+    {
+      "key": "rush-wa",
+      "title": "急急急急急",
+      "category": "TIMING",
+      "hidden": false,
+      "target": 10,
+      "cases": [
+        {
+          "signals": {
+            "MaxWAIn5m": 9
+          },
+          "unlocked": false,
+          "progress": 9,
+          "why": "5 分钟 9 次 WA 差 1"
+        },
+        {
+          "signals": {
+            "MaxWAIn5m": 10
+          },
+          "unlocked": true,
+          "progress": 10,
+          "why": "5 分钟 10 次 WA"
+        }
+      ]
+    },
+    {
+      "key": "compiler-victim",
+      "title": "编译器受害者",
+      "category": "TIMING",
+      "hidden": false,
+      "target": 10,
+      "cases": [
+        {
+          "signals": {
+            "TotalCE": 9
+          },
+          "unlocked": false,
+          "progress": 9,
+          "why": "9 CE 差 1"
+        },
+        {
+          "signals": {
+            "TotalCE": 10
+          },
+          "unlocked": true,
+          "progress": 10,
+          "why": "10 CE"
+        }
+      ]
+    },
+    {
+      "key": "first-try-soul",
+      "title": "一发入魂",
+      "category": "TIMING",
+      "hidden": true,
+      "target": 0,
+      "cases": [
+        {
+          "signals": {
+            "FirstTryAC": false
+          },
+          "unlocked": false,
+          "progress": 0,
+          "why": "无首次 AC"
+        },
+        {
+          "signals": {
+            "FirstTryAC": true
+          },
+          "unlocked": true,
+          "progress": 1,
+          "why": "首次提交 AC"
+        }
+      ]
+    },
+    {
+      "key": "hands-off",
+      "title": "手感没了",
+      "category": "TIMING",
+      "hidden": false,
+      "target": 8,
+      "cases": [
+        {
+          "signals": {
+            "MaxWAIn1h": 7
+          },
+          "unlocked": false,
+          "progress": 7,
+          "why": "1 小时 7 WA 差 1"
+        },
+        {
+          "signals": {
+            "MaxWAIn1h": 8
+          },
+          "unlocked": true,
+          "progress": 8,
+          "why": "1 小时 8 WA"
+        }
+      ]
+    },
+    {
+      "key": "sus-cannot",
+      "title": "疑似不会",
+      "category": "TIMING",
+      "hidden": false,
+      "target": 15,
+      "cases": [
+        {
+          "signals": {
+            "MaxConsecutiveWA": 14
+          },
+          "unlocked": false,
+          "progress": 14,
+          "why": "连续 14 WA 差 1"
+        },
+        {
+          "signals": {
+            "MaxConsecutiveWA": 15
+          },
+          "unlocked": true,
+          "progress": 15,
+          "why": "连续 15 WA"
+        }
+      ]
+    },
+    {
+      "key": "last-stand",
+      "title": "绝地翻盘",
+      "category": "TIMING",
+      "hidden": true,
+      "target": 0,
+      "cases": [
+        {
+          "signals": {
+            "HadWA7ThenAC": false
+          },
+          "unlocked": false,
+          "progress": 0,
+          "why": "无 7 连败后 AC"
+        },
+        {
+          "signals": {
+            "HadWA7ThenAC": true
+          },
+          "unlocked": true,
+          "progress": 1,
+          "why": "7 连败后 AC"
+        }
+      ]
+    },
+    {
+      "key": "zero-legend",
+      "title": "零点传说",
+      "category": "TIMING",
+      "hidden": true,
+      "target": 0,
+      "cases": [
+        {
+          "signals": {
+            "MidnightACIn10m": false
+          },
+          "unlocked": false,
+          "progress": 0,
+          "why": "无 00:00-00:10 AC"
+        },
+        {
+          "signals": {
+            "MidnightACIn10m": true
+          },
+          "unlocked": true,
+          "progress": 1,
+          "why": "00:00-00:10 AC"
+        }
+      ]
+    },
+    {
+      "key": "luogu-at-four",
+      "title": "凌晨四点的武汉",
+      "category": "TIMING",
+      "hidden": true,
+      "target": 0,
+      "cases": [
+        {
+          "signals": {
+            "SubmitAt4": false
+          },
+          "unlocked": false,
+          "progress": 0,
+          "why": "04:00-05:00 无提交"
+        },
+        {
+          "signals": {
+            "SubmitAt4": true
+          },
+          "unlocked": true,
+          "progress": 1,
+          "why": "04:00-05:00 有提交"
+        }
+      ]
+    },
+    {
+      "key": "hands-on",
+      "title": "手感来了",
+      "category": "TIMING",
+      "hidden": false,
+      "target": 5,
+      "cases": [
+        {
+          "signals": {
+            "MaxAcIn1h": 4
+          },
+          "unlocked": false,
+          "progress": 4,
+          "why": "1 小时 4 AC 差 1"
+        },
+        {
+          "signals": {
+            "MaxAcIn1h": 5
+          },
+          "unlocked": true,
+          "progress": 5,
+          "why": "1 小时 5 AC"
+        }
+      ]
+    },
+    {
+      "key": "sus-opened",
+      "title": "疑似开了",
+      "category": "TIMING",
+      "hidden": false,
+      "target": 15,
+      "cases": [
+        {
+          "signals": {
+            "MaxConsecutiveAC": 14
+          },
+          "unlocked": false,
+          "progress": 14,
+          "why": "连续 14 AC 差 1"
+        },
+        {
+          "signals": {
+            "MaxConsecutiveAC": 15
+          },
+          "unlocked": true,
+          "progress": 15,
+          "why": "连续 15 AC"
+        }
+      ]
+    },
+    {
+      "key": "new-year-ac",
+      "title": "跨年 AC",
+      "category": "TIMING",
+      "hidden": true,
+      "target": 0,
+      "cases": [
+        {
+          "signals": {
+            "NewYearHourAC": false
+          },
+          "unlocked": false,
+          "progress": 0,
+          "why": "非 1 月 1 日 00 时"
+        },
+        {
+          "signals": {
+            "NewYearHourAC": true
+          },
+          "unlocked": true,
+          "progress": 1,
+          "why": "1 月 1 日 00 时 AC"
+        }
+      ]
+    },
+    {
+      "key": "three-line-love-letter",
+      "title": "三行情书",
+      "category": "TIMING",
+      "hidden": true,
+      "target": 0,
+      "cases": [
+        {
+          "signals": {
+            "ThreeLoveLetterDays": false
+          },
+          "unlocked": false,
+          "progress": 0,
+          "why": "缺 3/14 或 5/20 或七夕"
+        },
+        {
+          "signals": {
+            "ThreeLoveLetterDays": true
+          },
+          "unlocked": true,
+          "progress": 1,
+          "why": "同年三天均有 AC"
+        }
+      ]
+    },
+    {
+      "key": "midnight-judge",
+      "title": "凌晨判官",
+      "category": "TIMING",
+      "hidden": false,
+      "target": 100,
+      "cases": [
+        {
+          "signals": {
+            "MidnightSubmitCount": 99
+          },
+          "unlocked": false,
+          "progress": 99,
+          "why": "00:00-05:00 99 次差 1"
+        },
+        {
+          "signals": {
+            "MidnightSubmitCount": 100
+          },
+          "unlocked": true,
+          "progress": 100,
+          "why": "00:00-05:00 100 次"
+        }
+      ]
+    },
+    {
+      "key": "undead-revival",
+      "title": "死者苏生",
+      "category": "TIMING",
+      "hidden": true,
+      "target": 0,
+      "cases": [
+        {
+          "signals": {
+            "WAtoACOver30d": false
+          },
+          "unlocked": false,
+          "progress": 0,
+          "why": "WA->AC <30d"
+        },
+        {
+          "signals": {
+            "WAtoACOver30d": true
+          },
+          "unlocked": true,
+          "progress": 1,
+          "why": "WA->AC >=30d"
+        }
+      ]
+    },
+    {
+      "key": "not-bro",
+      "title": "不是哥们",
+      "category": "TIMING",
+      "hidden": true,
+      "target": 0,
+      "cases": [
+        {
+          "signals": {
+            "WAtoACOver100d": false
+          },
+          "unlocked": false,
+          "progress": 0,
+          "why": "WA->AC <100d"
+        },
+        {
+          "signals": {
+            "WAtoACOver100d": true
+          },
+          "unlocked": true,
+          "progress": 1,
+          "why": "WA->AC >=100d"
+        }
+      ]
+    },
+    {
+      "key": "retirement-failed",
+      "title": "退役失败",
+      "category": "TIMING",
+      "hidden": true,
+      "target": 0,
+      "cases": [
+        {
+          "signals": {
+            "Retirement30dThenAC": false
+          },
+          "unlocked": false,
+          "progress": 0,
+          "why": "无 >30d 空窗后 AC"
+        },
+        {
+          "signals": {
+            "Retirement30dThenAC": true
+          },
+          "unlocked": true,
+          "progress": 1,
+          "why": ">30d 空窗后 AC"
+        }
+      ]
+    },
+    {
+      "key": "seven-day-practice",
+      "title": "七日修行",
+      "category": "TIMING",
+      "hidden": false,
+      "target": 0,
+      "cases": [
+        {
+          "signals": {
+            "StreakAc7Days": false
+          },
+          "unlocked": false,
+          "progress": 0,
+          "why": "不足 7 天"
+        },
+        {
+          "signals": {
+            "StreakAc7Days": true
+          },
+          "unlocked": true,
+          "progress": 1,
+          "why": "连续 7 天 AC"
+        }
+      ]
+    },
+    {
+      "key": "monthly-ascetic",
+      "title": "月度苦行僧",
+      "category": "TIMING",
+      "hidden": false,
+      "target": 0,
+      "cases": [
+        {
+          "signals": {
+            "StreakSubmit30": false
+          },
+          "unlocked": false,
+          "progress": 0,
+          "why": "不足 30 天"
+        },
+        {
+          "signals": {
+            "StreakSubmit30": true
+          },
+          "unlocked": true,
+          "progress": 1,
+          "why": "连续 30 天提交"
+        }
+      ]
+    },
+    {
+      "key": "streak-rehab",
+      "title": "断签复健",
+      "category": "TIMING",
+      "hidden": false,
+      "target": 0,
+      "cases": [
+        {
+          "signals": {
+            "NoSubmit14dThenAC": false
+          },
+          "unlocked": false,
+          "progress": 0,
+          "why": "无 14d 空窗后 AC"
+        },
+        {
+          "signals": {
+            "NoSubmit14dThenAC": true
+          },
+          "unlocked": true,
+          "progress": 1,
+          "why": "14d 空窗后 AC"
+        }
+      ]
+    },
+    {
+      "key": "retirement-edge",
+      "title": "退役边缘",
+      "category": "TIMING",
+      "hidden": false,
+      "target": 0,
+      "cases": [
+        {
+          "signals": {
+            "NoAC30dThenAC": false
+          },
+          "unlocked": false,
+          "progress": 0,
+          "why": "无 30d 无 AC 后 AC"
+        },
+        {
+          "signals": {
+            "NoAC30dThenAC": true
+          },
+          "unlocked": true,
+          "progress": 1,
+          "why": "30d 无 AC 后 AC"
+        }
+      ]
+    },
+    {
+      "key": "three-days-fishing",
+      "title": "三天打鱼",
+      "category": "TIMING",
+      "hidden": false,
+      "target": 0,
+      "cases": [
+        {
+          "signals": {
+            "FishingMonth": false
+          },
+          "unlocked": false,
+          "progress": 0,
+          "why": "无该形态月份"
+        },
+        {
+          "signals": {
+            "FishingMonth": true
+          },
+          "unlocked": true,
+          "progress": 1,
+          "why": "月度 >=10 天且最长连续 <=2"
+        }
+      ]
+    },
+    {
+      "key": "daily-small-burst",
+      "title": "单日小爆发",
+      "category": "TIMING",
+      "hidden": false,
+      "target": 5,
+      "cases": [
+        {
+          "signals": {
+            "MaxDailyAC": 4
+          },
+          "unlocked": false,
+          "progress": 4,
+          "why": "单日 4 AC 差 1"
+        },
+        {
+          "signals": {
+            "MaxDailyAC": 5
+          },
+          "unlocked": true,
+          "progress": 5,
+          "why": "单日 5 AC"
+        }
+      ]
+    },
+    {
+      "key": "daily-board-sweep",
+      "title": "单日屠榜",
+      "category": "TIMING",
+      "hidden": false,
+      "target": 20,
+      "cases": [
+        {
+          "signals": {
+            "MaxDailyAC": 19
+          },
+          "unlocked": false,
+          "progress": 19,
+          "why": "单日 19 AC 差 1"
+        },
+        {
+          "signals": {
+            "MaxDailyAC": 20
+          },
+          "unlocked": true,
+          "progress": 20,
+          "why": "单日 20 AC"
+        }
+      ]
+    },
+    {
+      "key": "daily-redline",
+      "title": "单日红温",
+      "category": "TIMING",
+      "hidden": false,
+      "target": 20,
+      "cases": [
+        {
+          "signals": {
+            "MaxDailyWA": 19
+          },
+          "unlocked": false,
+          "progress": 19,
+          "why": "单日 19 WA 差 1"
+        },
+        {
+          "signals": {
+            "MaxDailyWA": 20
+          },
+          "unlocked": true,
+          "progress": 20,
+          "why": "单日 20 WA"
+        }
+      ]
+    },
+    {
+      "key": "problem-marathon",
+      "title": "刷题马拉松",
+      "category": "TIMING",
+      "hidden": false,
+      "target": 50,
+      "cases": [
+        {
+          "signals": {
+            "MaxDailySubmit": 49
+          },
+          "unlocked": false,
+          "progress": 49,
+          "why": "单日 49 提交差 1"
+        },
+        {
+          "signals": {
+            "MaxDailySubmit": 50
+          },
+          "unlocked": true,
+          "progress": 50,
+          "why": "单日 50 提交"
+        }
+      ]
+    },
+    {
+      "key": "high-intensity-training",
+      "title": "高强度训练",
+      "category": "TIMING",
+      "hidden": false,
+      "target": 0,
+      "cases": [
+        {
+          "signals": {
+            "Had3Days20Submits": false
+          },
+          "unlocked": false,
+          "progress": 0,
+          "why": "未连续 3 天 20 提交"
+        },
+        {
+          "signals": {
+            "Had3Days20Submits": true
+          },
+          "unlocked": true,
+          "progress": 1,
+          "why": "连续 3 天 20 提交"
+        }
+      ]
+    },
+    {
+      "key": "night-limited-skin",
+      "title": "夜间限定皮肤",
+      "category": "SITE",
+      "hidden": true,
+      "target": 0,
+      "cases": [
+        {
+          "signals": {
+            "NightAcPercentile": 89.9
+          },
+          "unlocked": false,
+          "progress": 0,
+          "why": "89.9% 差一点"
+        },
+        {
+          "signals": {
+            "NightAcPercentile": 90
+          },
+          "unlocked": true,
+          "progress": 1,
+          "why": ">=90%"
+        }
+      ]
+    },
+    {
+      "key": "volume-king-trainee",
+      "title": "卷王预备役",
+      "category": "SITE",
+      "hidden": false,
+      "target": 80,
+      "cases": [
+        {
+          "signals": {
+            "SubmitPercentile": 79.9
+          },
+          "unlocked": false,
+          "progress": 79,
+          "why": "79.9% 差一点（截断后 79）"
+        },
+        {
+          "signals": {
+            "SubmitPercentile": 80
+          },
+          "unlocked": true,
+          "progress": 80,
+          "why": ">=80%"
+        }
+      ]
+    },
+    {
+      "key": "reckless-submitter",
+      "title": "莽夫型选手",
+      "category": "SITE",
+      "hidden": false,
+      "target": 0,
+      "cases": [
+        {
+          "signals": {
+            "SubmitPercentile": 80,
+            "AcRate": 40,
+            "SiteAcRateMedian": 50
+          },
+          "unlocked": true,
+          "progress": 1,
+          "why": "提交 >=80% 且 AC 率低于中位数"
+        },
+        {
+          "signals": {
+            "SubmitPercentile": 80,
+            "AcRate": 50,
+            "SiteAcRateMedian": 50
+          },
+          "unlocked": false,
+          "progress": 0,
+          "why": "AC 率等于中位数不满足严格小于"
+        },
+        {
+          "signals": {
+            "SubmitPercentile": 79,
+            "AcRate": 40,
+            "SiteAcRateMedian": 50
+          },
+          "unlocked": false,
+          "progress": 0,
+          "why": "提交百分位不足"
+        }
+      ]
+    },
+    {
+      "key": "quiet-master",
+      "title": "低调高手",
+      "category": "SITE",
+      "hidden": false,
+      "target": 0,
+      "cases": [
+        {
+          "signals": {
+            "AcRatePercentile": 90,
+            "TotalSubmit": 49,
+            "SiteSubmitMedian": 50
+          },
+          "unlocked": true,
+          "progress": 1,
+          "why": "AC 率 >=90% 且提交低于中位数"
+        },
+        {
+          "signals": {
+            "AcRatePercentile": 90,
+            "TotalSubmit": 50,
+            "SiteSubmitMedian": 50
+          },
+          "unlocked": false,
+          "progress": 0,
+          "why": "提交等于中位数不满足严格小于"
+        },
+        {
+          "signals": {
+            "AcRatePercentile": 89,
+            "TotalSubmit": 10,
+            "SiteSubmitMedian": 50
+          },
+          "unlocked": false,
+          "progress": 0,
+          "why": "AC 率百分位不足"
+        }
+      ]
+    },
+    {
+      "key": "one-of-a-kind",
+      "title": "孤品",
+      "category": "SITE",
+      "hidden": true,
+      "target": 0,
+      "cases": [
+        {
+          "signals": {
+            "UniqueAcMinute": false
+          },
+          "unlocked": false,
+          "progress": 0,
+          "why": "非全站唯一"
+        },
+        {
+          "signals": {
+            "UniqueAcMinute": true
+          },
+          "unlocked": true,
+          "progress": 1,
+          "why": "全站唯一 AC 分钟"
+        }
+      ]
+    },
+    {
+      "key": "site-redest-day",
+      "title": "全站第一红",
+      "category": "SITE",
+      "hidden": false,
+      "target": 0,
+      "cases": [
+        {
+          "signals": {
+            "SiteDailyWAFirst": false
+          },
+          "unlocked": false,
+          "progress": 0,
+          "why": "非全站单日 WA 第一"
+        },
+        {
+          "signals": {
+            "SiteDailyWAFirst": true
+          },
+          "unlocked": true,
+          "progress": 1,
+          "why": "全站单日 WA 第一"
+        }
+      ]
+    },
+    {
+      "key": "today-volume-king",
+      "title": "今日卷王",
+      "category": "SITE",
+      "hidden": false,
+      "target": 0,
+      "cases": [
+        {
+          "signals": {
+            "SiteTodaySubmitFirst": false
+          },
+          "unlocked": false,
+          "progress": 0,
+          "why": "非今日提交第一"
+        },
+        {
+          "signals": {
+            "SiteTodaySubmitFirst": true
+          },
+          "unlocked": true,
+          "progress": 1,
+          "why": "今日提交第一"
+        }
+      ]
+    },
+    {
+      "key": "today-lucky-ac",
+      "title": "今日欧皇",
+      "category": "SITE",
+      "hidden": false,
+      "target": 0,
+      "cases": [
+        {
+          "signals": {
+            "TodaySubmit": 9,
+            "TodayAcRatePercentile": 99
+          },
+          "unlocked": false,
+          "progress": 0,
+          "why": "今日提交不足 10"
+        },
+        {
+          "signals": {
+            "TodaySubmit": 10,
+            "TodayAcRatePercentile": 98.9
+          },
+          "unlocked": false,
+          "progress": 0,
+          "why": "百分位不足 99"
+        },
+        {
+          "signals": {
+            "TodaySubmit": 10,
+            "TodayAcRatePercentile": 99
+          },
+          "unlocked": true,
+          "progress": 1,
+          "why": "今日提交 >=10 且百分位 >=99"
+        }
+      ]
+    },
+    {
+      "key": "off-peak-master",
+      "title": "错峰高手",
+      "category": "SITE",
+      "hidden": false,
+      "target": 95,
+      "cases": [
+        {
+          "signals": {
+            "OffPeakPercentile": 94.9
+          },
+          "unlocked": false,
+          "progress": 94,
+          "why": "94.9% 差一点（截断后 94）"
+        },
+        {
+          "signals": {
+            "OffPeakPercentile": 95
+          },
+          "unlocked": true,
+          "progress": 95,
+          "why": ">=95%"
+        }
+      ]
+    },
+    {
+      "key": "solo-carry-double-pit",
+      "title": "一人牵俩狗",
+      "category": "TEAM",
+      "hidden": false,
+      "target": 70,
+      "cases": [
+        {
+          "signals": {
+            "TeamAC": 100,
+            "MemberAC": 69
+          },
+          "unlocked": false,
+          "progress": 69,
+          "why": "69% 差 1"
+        },
+        {
+          "signals": {
+            "TeamAC": 100,
+            "MemberAC": 70
+          },
+          "unlocked": true,
+          "progress": 70,
+          "why": "恰好 70%"
+        },
+        {
+          "signals": {
+            "TeamAC": 0,
+            "MemberAC": 0
+          },
+          "unlocked": false,
+          "progress": 0,
+          "why": "无团队 AC 不产出"
+        }
+      ]
+    },
+    {
+      "key": "little-jail-bro",
+      "title": "小牢弟",
+      "category": "TEAM",
+      "hidden": false,
+      "target": 70,
+      "cases": [
+        {
+          "signals": {
+            "TeamWA": 10,
+            "MemberWA": 6
+          },
+          "unlocked": false,
+          "progress": 60,
+          "why": "60% 差一点"
+        },
+        {
+          "signals": {
+            "TeamWA": 10,
+            "MemberWA": 7
+          },
+          "unlocked": true,
+          "progress": 70,
+          "why": "恰好 70%"
+        },
+        {
+          "signals": {
+            "TeamWA": 9,
+            "MemberWA": 9
+          },
+          "unlocked": false,
+          "progress": 0,
+          "why": "团队 WA <10 不产出"
+        }
+      ]
+    },
+    {
+      "key": "ququ-chan",
+      "title": "ququ 酱",
+      "category": "TEAM",
+      "hidden": true,
+      "target": 0,
+      "cases": [
+        {
+          "signals": {
+            "TeamAC": 20,
+            "MemberAC": 1,
+            "MemberSubmit": 1
+          },
+          "unlocked": true,
+          "progress": 1,
+          "why": "团队 AC>=10 且个人占比 <10%"
+        },
+        {
+          "signals": {
+            "TeamAC": 20,
+            "MemberAC": 2,
+            "MemberSubmit": 1
+          },
+          "unlocked": false,
+          "progress": 0,
+          "why": "恰好 10% 不满足 <10%"
+        },
+        {
+          "signals": {
+            "TeamAC": 9,
+            "MemberAC": 0,
+            "MemberSubmit": 1
+          },
+          "unlocked": false,
+          "progress": 0,
+          "why": "团队 AC <10"
+        },
+        {
+          "signals": {
+            "TeamAC": 20,
+            "MemberAC": 1,
+            "MemberSubmit": 0
+          },
+          "unlocked": false,
+          "progress": 0,
+          "why": "个人无提交"
+        }
+      ]
+    },
+    {
+      "key": "amnesia",
+      "title": "健忘症",
+      "category": "ACCOUNT",
+      "hidden": true,
+      "target": 11,
+      "cases": [
+        {
+          "signals": {
+            "PasswordChangeCount": 10
+          },
+          "unlocked": false,
+          "progress": 10,
+          "why": "10 次差 1"
+        },
+        {
+          "signals": {
+            "PasswordChangeCount": 11
+          },
+          "unlocked": true,
+          "progress": 11,
+          "why": "11 次达成"
+        }
+      ]
+    }
+  ]
+}

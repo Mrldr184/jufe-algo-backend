@@ -135,13 +135,19 @@ func (r *PluginRepo) Touch(ctx context.Context, id string) error {
 }
 
 // pluginFromRow maps the sqlc row onto the app model (never carries plaintext).
+//
+// The credential hashes and the PKCE challenge MUST be mapped: token exchange reads
+// Challenge back from the PENDING row to verify the verifier (08 §2.8-2). Leaving them
+// zero-valued silently broke every legitimate /api/plugin/tokens exchange with a 422.
 func pluginFromRow(row ojirepo.OjPluginAuthorization) app.PluginAuthorization {
 	return app.PluginAuthorization{
 		ID: row.ID.String(), UserID: row.UserID.String(), Platform: row.Platform, Status: row.Status,
-		Scope: row.Scope, ClientKind: textPtr(row.ClientKind), ClientVersion: textPtr(row.ClientVersion),
-		RiskVersion: textPtr(row.RiskVersion), CodeExpiresAt: row.CodeExpiresAt, ClaimedAt: row.ClaimedAt,
-		ConsumedAt: row.ConsumedAt, ExpiresAt: row.ExpiresAt, RevokedAt: row.RevokedAt,
-		LastUsedAt: row.LastUsedAt, CreatedAt: row.CreatedAt,
+		Scope: row.Scope, CodeHash: textString(row.CodeHash), ClaimCodeHash: textString(row.ClaimCodeHash),
+		Challenge: textString(row.Challenge), ClientKind: textPtr(row.ClientKind),
+		ClientVersion: textPtr(row.ClientVersion), RiskVersion: textPtr(row.RiskVersion),
+		CodeExpiresAt: row.CodeExpiresAt, ClaimedAt: row.ClaimedAt, ConsumedAt: row.ConsumedAt,
+		ExpiresAt: row.ExpiresAt, RevokedAt: row.RevokedAt, LastUsedAt: row.LastUsedAt,
+		CreatedAt: row.CreatedAt,
 	}
 }
 

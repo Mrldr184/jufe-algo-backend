@@ -1,0 +1,36 @@
+package app
+
+import (
+	"context"
+
+	iamapp "jufe-algo/internal/iam/app"
+)
+
+// Purger deletes one user's TASK rows for account deletion (08 §2.18).
+//
+// Ownership (07 §4): only task.task_checks rows are user-owned. Tasks, items and
+// targets belong to the task creator and members are resolved live, so deleting
+// an account must NOT delete tasks or change their targets.
+//
+// It runs inside IAM's deletion transaction; TxRunner.WithTx is re-entrant, so
+// the same implementation also works standalone.
+type Purger struct {
+	tx     TxRunner
+	checks UserCheckRepo
+}
+
+// NewPurger wires the account-deletion purger.
+func NewPurger(tx TxRunner, checks UserCheckRepo) *Purger {
+	return &Purger{tx: tx, checks: checks}
+}
+
+// DeleteUserData removes the user's manual confirmations (idempotent).
+func (p *Purger) DeleteUserData(ctx context.Context, userID string) error {
+	return p.tx.WithTx(ctx, func(ctx context.Context) error {
+		_, err := p.checks.DeleteByUser(ctx, userID)
+		return err
+	})
+}
+
+// iam.app.Purger compile-time assertion (signature source of truth).
+var _ iamapp.Purger = (*Purger)(nil)

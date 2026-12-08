@@ -1,0 +1,117 @@
+package app
+
+// 周期扫描与补投（W3c-08）。
+//
+//   · ScanDue：按到期窗口找账号 → 幂等建 CRON 作业（活跃唯一键）→ 同事务 InsertTx 入队；
+//   · RescanQueued：真补投「QUEUED 且 river_job_id 缺失」的行（FOR UPDATE SKIP LOCKED，
+//     并发补投也不会重复入队）。
+//
+// 两条路径都走「业务行 + River 同事务」（08 §2.7-1）：入队失败则整笔回滚，业务表不留痕。
+
+import (
+	"context"
+	"fmt"
+
+	"jufe-algo/internal/oji/internal/domain"
+)
+
+// ScanDue enqueues one CRON job per account whose last success is older than
+// SyncDueWindow. Concurrent scans are safe: the active partial unique index
+// (user_id, COALESCE(platform,”), kind) lets only one insert win.
+//
+// 扫描来源只有 oj.platform_accounts（08 §2.6-1: 教师不绑定 OJ，所以天然不会有教师
+// 作业；OJI 也不做任何跨域读，ADR-019）。插件平台由 mode='PLUGIN' 过滤掉（§2.6-4）。
+func (s *ServerSync) ScanDue(ctx context.Context) (int, error) {
+	dueBefore := s.d.Clock.Now().Add(-SyncDueWindow)
+	due, err := s.d.States.ListDue(ctx, dueBefore, SyncScanBatch)
+	if err != nil {
+		return 0, err
+	}
+	created := 0
+	for _, account := range due {
+		isNew, enqueueErr := s.enqueueJob(ctx, account.UserID, account.Platform, domain.KindCron)
+		if enqueueErr != nil {
+			return created, enqueueErr
+		}
+		if isNew {
+			created++
+		}
+	}
+	if created > 0 || len(due) > 0 {
+		s.d.Logger.InfoContext(ctx, "oji: scheduled sync scan",
+			"due", len(due), "created", created, "window", SyncDueWindow.String())
+	}
+	return created, nil
+}
+
+// RescanQueued re-enqueues QUEUED jobs that lost their River job (compensation).
+func (s *ServerSync) RescanQueued(ctx context.Context) (int, error) {
+	if s.d.Enqueuer == nil {
+		return 0, fmt.Errorf("oji: sync enqueuer is not configured")
+	}
+	requeued := 0
+	err := s.d.Tx.WithTx(ctx, func(txCtx context.Context) error {
+		jobs, claimErr := s.d.Queue.ClaimQueuedWithoutRiver(txCtx, SyncRescanBatch)
+		if claimErr != nil {
+			return claimErr
+		}
+		for _, job := range jobs {
+			riverJobID, enqueueErr := s.d.Enqueuer.InsertTx(txCtx, SyncJobEnvelope{
+				JobID: job.ID, UserID: job.UserID, Platform: job.Platform, Kind: job.Kind,
+			})
+			if enqueueErr != nil {
+				return fmt.Errorf("oji: re-enqueue sync job %s: %w", job.ID, enqueueErr)
+			}
+			if setErr := s.d.Jobs.SetRiverJobID(txCtx, job.ID, riverJobID); setErr != nil {
+				return setErr
+			}
+			requeued++
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	if requeued > 0 {
+		s.d.Logger.InfoContext(ctx, "oji: re-enqueued queued sync jobs", "count", requeued)
+	}
+	return requeued, nil
+}
+
+// enqueueJob inserts one job row and its River job in the same transaction.
+// (false, nil) means an active job already exists — the idempotent no-op path.
+func (s *ServerSync) enqueueJob(ctx context.Context, userID, platform, kind string) (bool, error) {
+	if s.d.Enqueuer == nil {
+		return false, fmt.Errorf("oji: sync enqueuer is not configured")
+	}
+	id, err := s.d.IDs.New()
+	if err != nil {
+		return false, fmt.Errorf("oji: mint sync job id: %w", err)
+	}
+	platformCode := platform
+	created := false
+	err = s.d.Tx.WithTx(ctx, func(txCtx context.Context) error {
+		job, inserted, insertErr := s.d.Jobs.Insert(txCtx, SyncJob{
+			ID: id.String(), UserID: userID, Platform: &platformCode, Kind: kind,
+		})
+		if insertErr != nil {
+			return insertErr
+		}
+		if !inserted {
+			return nil
+		}
+		riverJobID, enqueueErr := s.d.Enqueuer.InsertTx(txCtx, SyncJobEnvelope{
+			JobID: job.ID, UserID: job.UserID, Platform: job.Platform, Kind: job.Kind,
+		})
+		if enqueueErr != nil {
+			// Returning the error rolls the business row back (入队失败则业务表不留痕).
+			return fmt.Errorf("oji: enqueue sync job: %w", enqueueErr)
+		}
+		created = true
+		return s.d.Jobs.SetRiverJobID(txCtx, job.ID, riverJobID)
+	})
+	if err != nil {
+		return false, err
+	}
+	return created, nil
+}

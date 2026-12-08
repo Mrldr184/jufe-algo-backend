@@ -1,0 +1,61 @@
+{
+  "data": {
+    "userProfilePublicProfile": {
+      "submissionProgress": {
+        "acTotal": 512,
+        "totalSubmissions": 1203,
+        "acSubmissions": 698
+      }
+    },
+    "recentSubmissions": [
+      {
+        "id": "9001",
+        "status": "A_10",
+        "lang": "A_10",
+        "submitTime": 1700000100,
+        "question": {
+          "titleSlug": "two-sum",
+          "title": "Two Sum",
+          "translatedTitle": "两数之和",
+          "questionFrontendId": "1"
+        }
+      },
+      {
+        "id": "9002",
+        "status": "A_11",
+        "lang": "A_11",
+        "submitTime": 1700000000,
+        "question": {
+          "titleSlug": "Two-Sum",
+          "title": "Two Sum",
+          "translatedTitle": "",
+          "questionFrontendId": "1"
+        }
+      },
+      {
+        "id": "9003",
+        "status": "A_16",
+        "lang": "A_20",
+        "submitTime": 1699999900,
+        "question": {
+          "titleSlug": "wrong-answer",
+          "title": "Wrong Answer",
+          "translatedTitle": "错误答案",
+          "questionFrontendId": "42"
+        }
+      },
+      {
+        "id": "9004",
+        "status": "A_30",
+        "lang": "A_99",
+        "submitTime": 1699999800,
+        "question": {
+          "titleSlug": "timeout",
+          "title": "Timeout",
+          "translatedTitle": "超时",
+          "questionFrontendId": "43"
+        }
+      }
+    ]
+  }
+}

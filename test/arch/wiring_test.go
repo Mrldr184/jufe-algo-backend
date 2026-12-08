@@ -42,12 +42,10 @@ func realWiringConfig(t *testing.T) archsupport.WiringConfig {
 		},
 		HandlerDirs: dirs,
 		RootDirs:    []string{filepath.Join(root, "cmd", "server")},
-		// Stub files shrink with the migration: the private adapter is gone as of
-		// W3d slice A (plugin authorizations are real handlers now), so only the
-		// public sync-session slice remains.
-		StubFiles: []string{
-			filepath.Join(root, "cmd", "server", "public_unimplemented.go"),
-		},
+		// W3 close-out: both unimplemented adapters are gone (plugin authorization +
+		// sync-session are real handlers), so there is no stub file left to whitelist.
+		// The gate then asserts pure composition completeness (missing=0, extra=0).
+		StubFiles: nil,
 	}
 }
 

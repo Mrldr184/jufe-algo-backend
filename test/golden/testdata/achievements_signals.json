@@ -1,0 +1,122 @@
+{
+  "description": "Two eligible users on a migrated database: sig-a owns a deliberately adversarial history (timezone boundaries, 5m/1h/30m windows, WA->AC gaps, 7/30-day streaks, 3x20-submit days, fishing month, 100 midnight submits, 10 CE); sig-b has no submissions. Only the fields listed under expect are asserted (partial golden); knownGaps record spec-required fields the current Signals computation never fills (implementation defect, reported separately).",
+  "users": [
+    {
+      "id": "0192f0c4-7a3b-7c4d-8e9f-00000000b001",
+      "name": "sig-a",
+      "expect": {
+        "TotalAC": 13,
+        "PlatformCount": 4,
+        "MaxConsecutiveAC": 25,
+        "MaxConsecutiveWA": 110,
+        "MaxAcIn1h": 25,
+        "MaxSameProblemIn30m": 16,
+        "MaxDailyAC": 25,
+        "MaxDailySubmit": 100,
+        "StreakAc7Days": true,
+        "StreakSubmit30": true,
+        "Had3Days20Submits": true,
+        "FirstTryAC": true,
+        "MidnightACIn10m": true,
+        "NewYearHourAC": true,
+        "ThreeLoveLetterDays": true,
+        "Retirement30dThenAC": true,
+        "NoSubmit14dThenAC": true,
+        "NoAC30dThenAC": true,
+        "FishingMonth": true,
+        "MidnightSubmitCount": 103,
+        "TodaySubmit": 2
+      },
+      "knownGaps": [
+        {
+          "field": "SubmitAt4",
+          "expected": true,
+          "defect": "G#14 信号：computeFlags 从不设置 SubmitAt4（04:00-05:00 提交），规则永远不解锁"
+        },
+        {
+          "field": "TotalCE",
+          "expected": 10,
+          "defect": "G#11 信号：lifetimeTotals 从不统计 COMPILE_ERROR，TotalCE 恒 0，编译器受害者永远不解锁"
+        },
+        {
+          "field": "MaxWAIn5m",
+          "expected": 15,
+          "defect": "G#10 信号：maxInWindow 只认 verdict==\"WA\"，而数据库枚举是 WRONG_ANSWER，MaxWAIn5m 恒 0，急急急急急永不解锁"
+        },
+        {
+          "field": "MaxWAIn1h",
+          "expected": 35,
+          "defect": "G#17 信号：同上，MaxWAIn1h 恒 0，手感没了永不解锁"
+        },
+        {
+          "field": "MaxDailyWA",
+          "expected": 100,
+          "defect": "G#28 信号：computeDaily 的 dayWA 只认 verdict==\"WA\"，MaxDailyWA 恒 0，单日红温永不解锁"
+        },
+        {
+          "field": "HadWA10ThenAC",
+          "expected": true,
+          "defect": "G#7 信号：computeFlags 只把 verdict==\"WA\" 当 WA，数据库枚举是 WRONG_ANSWER，waCount 恒 0，WA 到天亮永不解锁"
+        },
+        {
+          "field": "HadWA7ThenAC",
+          "expected": true,
+          "defect": "G#19 信号：同上，consecutiveFail 恒 0，绝地翻盘永不解锁"
+        },
+        {
+          "field": "WAtoACOver24h",
+          "expected": true,
+          "defect": "G#8 信号：同上，firstWAAt 恒 nil，罚坐选手永不解锁"
+        },
+        {
+          "field": "WAtoACOver30d",
+          "expected": true,
+          "defect": "G#35 信号：同上，死者苏生永不解锁"
+        },
+        {
+          "field": "WAtoACOver100d",
+          "expected": true,
+          "defect": "G#36 信号：同上，不是哥们永不解锁"
+        }
+      ]
+    },
+    {
+      "id": "0192f0c4-7a3b-7c4d-8e9f-00000000b002",
+      "name": "sig-b",
+      "expect": {
+        "TotalAC": 0,
+        "PlatformCount": 0,
+        "MaxConsecutiveAC": 0,
+        "MaxConsecutiveWA": 0,
+        "MaxAcIn1h": 0,
+        "MaxWAIn1h": 0,
+        "MaxWAIn5m": 0,
+        "MaxSameProblemIn30m": 0,
+        "MaxDailyAC": 0,
+        "MaxDailyWA": 0,
+        "MaxDailySubmit": 0,
+        "StreakAc7Days": false,
+        "StreakSubmit30": false,
+        "Had3Days20Submits": false,
+        "HadWA10ThenAC": false,
+        "HadWA7ThenAC": false,
+        "FirstTryAC": false,
+        "WAtoACOver24h": false,
+        "WAtoACOver30d": false,
+        "WAtoACOver100d": false,
+        "MidnightACIn10m": false,
+        "SubmitAt4": false,
+        "NewYearHourAC": false,
+        "ThreeLoveLetterDays": false,
+        "Retirement30dThenAC": false,
+        "NoSubmit14dThenAC": false,
+        "NoAC30dThenAC": false,
+        "FishingMonth": false,
+        "MidnightSubmitCount": 0,
+        "TotalCE": 0,
+        "TodaySubmit": 0
+      },
+      "knownGaps": []
+    }
+  ]
+}

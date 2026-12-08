@@ -23,6 +23,9 @@ type Facts struct {
 }
 
 // buildFacts derives distribution facts from the same event stream.
+//
+// Events are expected to have been normalized by ComputeUser (NormalizeVerdict);
+// the distribution facts must use the same canonical verdict enum as Signals.
 func buildFacts(events []Event, signals achievement.Signals) Facts {
 	facts := Facts{Signals: signals, MaxDailyWA: signals.MaxDailyWA,
 		TodaySubmit: signals.TodaySubmit}
@@ -30,10 +33,10 @@ func buildFacts(events []Event, signals achievement.Signals) Facts {
 	for _, event := range events {
 		local := event.At.In(Shanghai)
 		facts.HourHist[local.Hour()]++
-		if local.Hour() < 5 && event.Verdict == "AC" {
+		if local.Hour() < 5 && event.Verdict == verdictAC {
 			facts.NightAC++
 		}
-		if event.Verdict == "AC" {
+		if event.Verdict == verdictAC {
 			minutes[local.Format("2006-01-02 15:04")] = struct{}{}
 		}
 	}

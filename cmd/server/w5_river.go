@@ -283,23 +283,34 @@ func w5PeriodicJobs() []*river.PeriodicJob {
 	}
 }
 
-// startRiverWithDomains assembles the River client from every domain's workers,
-// binds the enqueue adapters and starts the client.
+// startRiverWithDomains assembles the River client from every domain's workers and
+// periodic jobs, binds the enqueue adapters and starts the client.
+//
+// Periodic jobs wired here (2026-12 现状):
+//   - OJI: 过期清理 10min、到期扫描 1h、补投 1h、赛历 CF/AT 每小时第 20 分、力扣 6h 第 25 分；
+//   - OJD: 榜单快照 60s（W3b-03）、成就 Signals 每小时（W3b-06）；
+//   - W5: 导出 ZIP 清理 1h、幂等键清理 1h。
 func startRiverWithDomains(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger,
-	domains *domainSet, ojiEnqueuer *ojiSyncEnqueuer, enqueuers *w5Enqueuers,
-	idempotency *httpapi.IdempotencyStore) (*river.Client[pgx.Tx], error) {
-	client, err := newRiverClient(pool, logger, func(workers *river.Workers) {
-		registerOJIWorkers(workers, domains.OJI.SyncJobs, logger)
-		registerW5Workers(workers, w5WorkerSet{
-			fanOut: domains.Content.FanOut, exportRunner: domains.Export.Runner,
-			exportCleaner: domains.Export.Cleanup, pruner: idempotency, logger: logger,
-		})
-	}, append(ojiPeriodicJobs(), w5PeriodicJobs()...))
+	modules *domainModules, idempotency *httpapi.IdempotencyStore) (*river.Client[pgx.Tx], error) {
+	ojiPeriodic, err := ojiPeriodicJobs()
 	if err != nil {
 		return nil, err
 	}
-	ojiEnqueuer.bind(client)
-	enqueuers.bind(client)
+	periodic := append(ojiPeriodic, ojdPeriodicJobs()...)
+	periodic = append(periodic, w5PeriodicJobs()...)
+	client, err := newRiverClient(pool, logger, func(workers *river.Workers) {
+		registerOJIWorkers(workers, modules.ojiRun, logger)
+		registerOJDWorkers(workers, modules.ojdata)
+		registerW5Workers(workers, w5WorkerSet{
+			fanOut: modules.content.FanOut, exportRunner: modules.export.Runner,
+			exportCleaner: modules.export.Cleanup, pruner: idempotency, logger: logger,
+		})
+	}, periodic)
+	if err != nil {
+		return nil, err
+	}
+	modules.enqueuer.bind(client)
+	modules.enqueuers.bind(client)
 	if err := startRiver(ctx, client, logger); err != nil {
 		return nil, err
 	}

@@ -59,8 +59,12 @@ func buildClassStatistics(data app.ClassStatisticsData) (*privateapi.ClassStatis
 		return nil, err
 	}
 	active := data.Summary.ActiveMembers
+	// The daily series carries the complete non-LeetCode AC detail (only LeetCode
+	// is excluded), so ac_detail_available must be true and exclude LEETCODE
+	// explicitly — the same availability semantics as personal statistics
+	// (08 §1 力扣例外; GOLDEN-REPORT D8).
 	availability := privateapi.StatisticsAvailability{
-		AcDetailAvailable: false, SubmitHistoryAvailable: true,
+		AcDetailAvailable: true, SubmitHistoryAvailable: true,
 		ExcludedPlatforms: []privateapi.Platform{privateapi.Platform("LEETCODE")},
 	}
 	return &privateapi.ClassStatistics{

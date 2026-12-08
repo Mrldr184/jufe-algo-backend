@@ -104,7 +104,7 @@ func (h *BindingHandler) GetOJAccountSyncState(ctx context.Context,
 	if err != nil {
 		return nil, err
 	}
-	return privateapi.GetOJAccountSyncState200JSONResponse(stateJSON(state)), nil
+	return privateapi.GetOJAccountSyncState200JSONResponse(stateJSON(state, request.Id.String())), nil
 }
 
 // DeleteOJAccount unbinds an OJ account (204). The use case purges the OJD datasets and

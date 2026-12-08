@@ -55,13 +55,9 @@ func (q *Queries) ContestMatrixProblems(ctx context.Context, arg ContestMatrixPr
 }
 
 const contestMatrixRows = `-- name: ContestMatrixRows :many
-SELECT b.user_id, max(u.username)::text AS username, max(u.name)::text AS name,
-       count(DISTINCT b.problem_key) FILTER (WHERE b.verdict = 'AC') AS ac_count,
-       COALESCE(max(cls.name), '')::text AS class_name
+SELECT b.user_id,
+       count(DISTINCT b.problem_key) FILTER (WHERE b.verdict = 'AC') AS ac_count
 FROM ojdata.submissions b
-JOIN iam.users u ON u.id = b.user_id
-LEFT JOIN org.memberships mem ON mem.user_id = b.user_id
-LEFT JOIN org.classes cls ON cls.id = mem.admin_class_id
 WHERE b.platform = $1::text
   AND b.contest_id = $2::text
 GROUP BY b.user_id
@@ -74,13 +70,12 @@ type ContestMatrixRowsParams struct {
 }
 
 type ContestMatrixRowsRow struct {
-	UserID    uuid.UUID `json:"user_id"`
-	Username  string    `json:"username"`
-	Name      string    `json:"name"`
-	AcCount   int64     `json:"ac_count"`
-	ClassName string    `json:"class_name"`
+	UserID  uuid.UUID `json:"user_id"`
+	AcCount int64     `json:"ac_count"`
 }
 
+// ContestMatrixRows 只读 ojdata：展示字段（username/name/class_name）由 IAM/ORG
+// Reader 批量补齐，避免请求路径直读 iam.users / org.memberships（ADR-019）。
 func (q *Queries) ContestMatrixRows(ctx context.Context, arg ContestMatrixRowsParams) ([]ContestMatrixRowsRow, error) {
 	rows, err := q.db.Query(ctx, contestMatrixRows, arg.Platform, arg.ContestID)
 	if err != nil {
@@ -90,13 +85,7 @@ func (q *Queries) ContestMatrixRows(ctx context.Context, arg ContestMatrixRowsPa
 	items := []ContestMatrixRowsRow{}
 	for rows.Next() {
 		var i ContestMatrixRowsRow
-		if err := rows.Scan(
-			&i.UserID,
-			&i.Username,
-			&i.Name,
-			&i.AcCount,
-			&i.ClassName,
-		); err != nil {
+		if err := rows.Scan(&i.UserID, &i.AcCount); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -547,7 +536,10 @@ SELECT u.id, u.username, u.name, u.role,
        mem.admin_class_id AS class_id, cls.name AS class_name,
        tm.team_id AS team_id, team.name AS team_name
 FROM iam.users u
-JOIN org.memberships mem ON mem.user_id = u.id AND mem.admin_class_id = $1::uuid
+JOIN org.classes class_scope ON class_scope.id = $1::uuid
+JOIN org.memberships mem ON mem.user_id = u.id
+  AND ((class_scope.type = 'ELECTIVE' AND mem.elective_class_id = class_scope.id)
+    OR (class_scope.type = 'ADMIN' AND mem.admin_class_id = class_scope.id))
 LEFT JOIN org.classes cls ON cls.id = mem.admin_class_id
 LEFT JOIN solved ON solved.user_id = u.id
 LEFT JOIN ll_stats ON ll_stats.user_id = u.id
@@ -583,6 +575,9 @@ type RankClassRow struct {
 	TeamName     pgtype.Text `json:"team_name"`
 }
 
+// 班级成员集合按 org.classes.type 选择 memberships 的正确列（ADMIN→admin_class_id，
+// ELECTIVE→elective_class_id）：必须与 365 天序列/成员表同源，否则选修班会 0 成员
+// 而序列非空（08 §1 class_detail）。
 func (q *Queries) RankClass(ctx context.Context, arg RankClassParams) ([]RankClassRow, error) {
 	rows, err := q.db.Query(ctx, rankClass,
 		arg.ScopeID,

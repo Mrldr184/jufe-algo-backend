@@ -3,7 +3,8 @@ package main
 // serve subcommand: composition root, router wiring and graceful shutdown.
 //
 // Construction order (03 §1.7 / H §5): config -> slog -> pgxpool -> domain graph
-// (IAM/ORG/OJD/OPS/CUL/CNT/EXP) -> River -> router -> HTTP server.
+// (IAM/ORG/TEAM/OJD/OJI/TASK/ADM, then the W5 CUL/CNT/EXP attach) -> River ->
+// router -> HTTP server.
 // Shutdown order: HTTP Shutdown(<=10s) -> River.Stop(<=15s, hard stop on timeout)
 // -> deferred pgxpool.Close.
 
@@ -21,14 +22,11 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"jufe-algo/internal/adm/seed"
-	iamapp "jufe-algo/internal/iam/app"
-	ojdataapp "jufe-algo/internal/ojdata/app"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/config"
 	"jufe-algo/internal/platform/db"
 	"jufe-algo/internal/platform/httpapi"
 	"jufe-algo/internal/platform/metrics"
-	"jufe-algo/internal/platform/problem"
 	"jufe-algo/internal/platform/session"
 )
 
@@ -56,27 +54,23 @@ func runServe() error {
 		return err
 	}
 
-	// Enqueue adapters exist before the River client because the domains own the
-	// workers it registers; startRiverWithDomains binds them right after NewClient.
-	ojiEnqueuer := newOJISyncEnqueuer(logger)
-	enqueuers := newW5Enqueuers()
-	domains, err := newDomains(cfg, database, logger, sessions, enqueuers)
-	if err != nil {
+	// Domains are built before the River client because OJI's sync-job use case is a
+	// River worker (it must exist when the worker set is assembled). The W5 domains are
+	// attached next: CUL/CNT/EXP need config plus IAM's late-bound deletion hooks.
+	modules := newDomains(database, logger, sessions)
+	if err := attachW5Domains(cfg, database, logger, sessions, modules); err != nil {
 		return err
 	}
-	domains.OJI = newOJIBindingModule(database, logger, sessions,
-		domains.IAM, domains.OJD.Purger, ojiEnqueuer)
 
 	// The export HTTP handler owns its own store; this root instance only drives the
 	// hourly expiry sweep (the store is stateless over the shared pool).
 	idempotency := httpapi.NewIdempotencyStore(pool, clock.System{})
-	riverClient, err := startRiverWithDomains(ctx, pool, logger, domains,
-		ojiEnqueuer, enqueuers, idempotency)
+	riverClient, err := startRiverWithDomains(ctx, pool, logger, modules, idempotency)
 	if err != nil {
 		return err
 	}
 
-	router := newRouter(ctx, cfg, database, logger, metricsRegistry, sessions, domains)
+	router := newRouter(ctx, cfg, database, logger, metricsRegistry, sessions, modules)
 	server := newHTTPServer(cfg, router)
 	logger.Info("serve: listening", "addr", cfg.HTTPAddr, "app_env", cfg.AppEnv, "version", version)
 
@@ -103,12 +97,13 @@ func openServeDatabase(ctx context.Context, cfg config.Config, logger *slog.Logg
 	return database, nil
 }
 
-// newRouter wires the composed router: IAM public + merged private + /healthz.
+// newRouter wires the composed router: public (IAM + OJI plugin) / merged private
+// (IAM ORG OJD OJI TASK TEAM + CUL CNT EXP ADM-OPS) / /healthz.
 //
 // Construction is split into three helpers so each function stays inside the
 // complexity budget (附录 I §1: 单函数 ≤60 行).
 func newRouter(ctx context.Context, cfg config.Config, database *db.DB, logger *slog.Logger,
-	registry *metrics.Metrics, sessions *session.Manager, domains *domainSet) http.Handler {
+	registry *metrics.Metrics, sessions *session.Manager, modules *domainModules) http.Handler {
 	pool := database.Pool()
 	limits := newRateLimits(trustForwardedFor(), logger)
 	go limits.sweepLoop(ctx)
@@ -122,12 +117,11 @@ func newRouter(ctx context.Context, cfg config.Config, database *db.DB, logger *
 		// The protocol gate wraps the public handler (path-scoped to /api/plugin/), so a
 		// stale userscript is rejected before auth/business and without touching the DB.
 		limits.auth(pluginProtocolGate(newPublicHandler(publicHandlers{
-			PublicHandler:             domains.IAM.Public,
-			PublicOJIEventHandler:     domains.OJI.PublicOJIEventHandler,
-			unimplementedPublicPlugin: newUnimplementedPublicPlugin(),
+			PublicHandler:         modules.iam.Public,
+			PublicOJIEventHandler: modules.oji.PublicOJIEventHandler,
 		}, logger))),
-		limits.private(newPrivateTree(domains, logger)),
-		health, sessions, domains.IAM.Reader, logger, registry)
+		limits.private(newPrivateTree(modules, logger)),
+		health, sessions, modules.iam.Reader, logger, registry)
 	return httpapi.NewRouterPlatform(deps)
 }
 
@@ -153,45 +147,29 @@ func newRouterDeps(public, private http.Handler, health http.HandlerFunc,
 	}
 }
 
-// ojdataPrincipalResolver maps the session user onto an OJD principal (role from
-// the IAM reader; OJD never reads iam.users directly, ADR-019).
-func ojdataPrincipalResolver(sessions *session.Manager, reader *iamapp.Reader) func(context.Context) (ojdataapp.Principal, error) {
-	return func(ctx context.Context) (ojdataapp.Principal, error) {
-		userID := sessions.UserID(ctx)
-		if userID == "" {
-			return ojdataapp.Principal{}, problem.ErrUnauthenticated("请先登录。")
-		}
-		users, err := reader.GetUsersByIDs(ctx, []string{userID})
-		if err != nil {
-			return ojdataapp.Principal{}, err
-		}
-		role := "STUDENT"
-		if len(users) > 0 {
-			role = users[0].Role
-		}
-		return ojdataapp.Principal{UserID: userID, Role: role}, nil
-	}
-}
-
-// newPrivateTree merges every domain's private handler and wraps the result with
-// the forced-password-change gateway.
-func newPrivateTree(domains *domainSet, logger *slog.Logger) http.Handler {
+// newPrivateTree merges every domain private handler and wraps them with the
+// forced-password-change gateway. A missing embed shows up as a 503 at request time,
+// so TestHandlerWiringComplete and scripts/check-handler-wiring.py lock this list.
+func newPrivateTree(modules *domainModules, logger *slog.Logger) http.Handler {
 	merged := newPrivateHandler(privateHandlers{
-		PrivateHandler:           domains.IAM.Private,
-		PrivateOrgHandler:        domains.Org.Private,
-		PrivateOJDHandler:        domains.OJD.Private,
-		AchievementOJDHandler:    domains.OJD.Achievements,
-		PrivateOJIBindingHandler: domains.OJI.PrivateOJIBindingHandler,
-		PrivateOJISyncJobHandler: domains.OJI.PrivateOJISyncJobHandler,
-		ClassStatsOJDHandler:     domains.OJD.ClassStats,
-		TeamStatsOJDHandler:      domains.OJD.TeamStats,
-		PrivateOJIEventHandler:   domains.OJI.PrivateOJIEventHandler,
-		PrivateCultureHandler:    domains.Culture.Private,
-		contentPrivateHandler:    domains.Content.Private,
-		PrivateExportHandler:     domains.Export.Private,
-		PrivateADMHandler:        domains.ADM.Private,
+		PrivateHandler:           modules.iam.Private,
+		PrivateOrgHandler:        modules.org.Private,
+		PrivateOJDHandler:        modules.ojdata.Private,
+		AchievementOJDHandler:    modules.ojdata.Achievements,
+		PrivateOJIBindingHandler: modules.oji.PrivateOJIBindingHandler,
+		PrivateOJISyncJobHandler: modules.oji.PrivateOJISyncJobHandler,
+		ClassStatsOJDHandler:     modules.ojdata.ClassStats,
+		TeamStatsOJDHandler:      modules.ojdata.TeamStats,
+		PrivateOJIEventHandler:   modules.oji.PrivateOJIEventHandler,
+		PrivateTaskHandler:       modules.task.Private,
+		PrivateTeamHandler:       modules.team.Private,
+		PrivateOJIMatrixHandler:  modules.oji.PrivateOJIMatrixHandler,
+		PrivateCultureHandler:    modules.culture.Private,
+		contentPrivateHandler:    modules.content.Private,
+		PrivateExportHandler:     modules.export.Private,
+		PrivateADMHandler:        modules.adm.Private,
 	}, logger)
-	return forcePasswordChange(merged, domains.IAM.Private, logger)
+	return forcePasswordChange(merged, modules.iam.Private, logger)
 }
 
 // runMetrics runs the loopback-only metrics listener until shutdown.

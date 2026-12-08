@@ -1,6 +1,7 @@
 package app
 
-// Contests, the site matrix and the contest calendar (08 §2.16/§2.20).
+// Contests and the contest calendar (08 §2.16/§2.20). The site matrix
+// aggregation lives in contest_aggregates.go (owned by ContestAggregateService).
 
 import (
 	"context"
@@ -11,7 +12,7 @@ import (
 	"jufe-algo/internal/platform/problem"
 )
 
-// ContestService serves contests/matrix/calendar.
+// ContestService serves the contests list and the contest calendar.
 type ContestService struct {
 	contests ContestRepo
 	calendar CalendarRepo
@@ -55,59 +56,6 @@ func (s *ContestService) ListContests(ctx context.Context, principal Principal, 
 		items = append(items, ContestItem{Row: row, Phase: domain.ContestPhase(row.StartAt, row.EndAt, now)})
 	}
 	return ContestPage{Items: items}, nil
-}
-
-// MatrixProblemView is one problem column.
-type MatrixProblemView struct {
-	ProblemKey  string
-	ProblemName string
-	ACCount     int64
-}
-
-// MatrixRowView is one ranked member row.
-type MatrixRowView struct {
-	MatrixRow
-	Rank int
-}
-
-// ContestMatrix is the computed site matrix (never persisted).
-type ContestMatrix struct {
-	ContestID             string
-	Platform              string
-	Problems              []MatrixProblemView
-	Rows                  []MatrixRowView
-	OfficialRankAvailable bool
-	GeneratedAt           time.Time
-}
-
-// Matrix computes the site leaderboard for one contest from stored submissions.
-func (s *ContestService) Matrix(ctx context.Context, principal Principal, contestID string) (ContestMatrix, error) {
-	if principal.UserID == "" {
-		return ContestMatrix{}, problem.ErrUnauthenticated("请先登录。")
-	}
-	contest, err := s.contests.GetContest(ctx, contestID)
-	if err != nil {
-		return ContestMatrix{}, domain.ErrSubmissionNotFound
-	}
-	problems, err := s.contests.ContestMatrixProblems(ctx, contest.Platform, contest.ExternalContestID)
-	if err != nil {
-		return ContestMatrix{}, err
-	}
-	rows, err := s.contests.ContestMatrixRows(ctx, contest.Platform, contest.ExternalContestID)
-	if err != nil {
-		return ContestMatrix{}, err
-	}
-	problemViews := make([]MatrixProblemView, 0, len(problems))
-	for _, p := range problems {
-		problemViews = append(problemViews, MatrixProblemView{ProblemKey: p.ProblemKey,
-			ProblemName: p.ProblemName, ACCount: p.ACCount})
-	}
-	rowViews := make([]MatrixRowView, 0, len(rows))
-	for i, row := range rows {
-		rowViews = append(rowViews, MatrixRowView{MatrixRow: row, Rank: i + 1})
-	}
-	return ContestMatrix{ContestID: contest.ID, Platform: contest.Platform, Problems: problemViews,
-		Rows: rowViews, OfficialRankAvailable: false, GeneratedAt: s.now()}, nil
 }
 
 // CalendarQueryView is the validated calendar request.

@@ -4,6 +4,8 @@ package app
 //
 // 顺序：鉴权 -> digest 复核 -> 事务内（校验/分类 -> ingest -> 回执 -> session 进度 -> run 进度）。
 // 跨域写入只走 PageIngest 端口；重复页不 ingest、不计数。
+// 终止（restart/limits 超限）不写在页面事务里：先单独提交 TERMINATED + completion_reason，
+// 再返回 409/422，触发页本身不 ingest、不落回执。
 
 import (
 	"context"
@@ -27,41 +29,76 @@ func (s *PluginSyncService) SubmitPage(ctx context.Context, in SubmitPluginSyncP
 		return PluginSyncPageResult{}, ErrPluginSyncDigestMismatch
 	}
 	var result PluginSyncPageResult
+	var termination *pageTermination
 	err := s.tx.WithTx(ctx, func(txCtx context.Context) error {
-		return s.submitPageInTx(txCtx, in, digest, &result)
+		session, decision, inner := s.submitPageInTx(txCtx, in, digest, &result)
+		if inner != nil {
+			return inner
+		}
+		if decision.Terminated {
+			termination = &pageTermination{session: session, decision: decision}
+		}
+		return nil
 	})
 	if err != nil {
 		return PluginSyncPageResult{}, err
 	}
+	if termination != nil {
+		// The page body (ingest/receipt/progress) must roll back, but the terminal
+		// session/run state must survive: commit it in its own transaction first.
+		if err := s.persistTermination(ctx, termination); err != nil {
+			return PluginSyncPageResult{}, err
+		}
+		return PluginSyncPageResult{}, pluginSyncTerminationError(termination.decision)
+	}
 	return result, nil
 }
 
+// pageTermination is the terminal decision that must outlive the rolled-back page.
+type pageTermination struct {
+	session  PluginSyncSession
+	decision domain.PluginSyncPageOutcome
+}
+
+// submitPageInTx classifies one page. Termination writes nothing here; SubmitPage
+// commits the terminal state separately (the caller's transaction is rolled back by
+// the returned 409/422).
 func (s *PluginSyncService) submitPageInTx(ctx context.Context, in SubmitPluginSyncPageInput,
-	digest string, out *PluginSyncPageResult) error {
+	digest string, out *PluginSyncPageResult) (PluginSyncSession, domain.PluginSyncPageOutcome, error) {
 	session, err := s.reloadActiveSession(ctx, in.SessionID)
 	if err != nil {
-		return err
+		return PluginSyncSession{}, domain.PluginSyncPageOutcome{}, err
 	}
 	state, hasReceipt, receiptDigest, err := s.pageState(ctx, session, in.Page)
 	if err != nil {
-		return err
+		return session, domain.PluginSyncPageOutcome{}, err
 	}
 	decision, err := domain.CheckPluginSyncPage(state, domain.PluginSyncPageInput{
 		Page: in.Page, RecordsCount: len(in.Records), Digest: digest, HasNext: in.HasNext,
 		HasReceipt: hasReceipt, ReceiptDigest: receiptDigest,
 	})
 	if err != nil {
-		return mapPluginSyncPageError(err)
+		return session, domain.PluginSyncPageOutcome{}, mapPluginSyncPageError(err)
 	}
 	switch {
 	case decision.Terminated:
-		return s.terminateSyncPage(ctx, session, decision)
+		return session, decision, nil
 	case decision.Duplicate:
 		*out = duplicatedPluginSyncPage(session, in.Page)
-		return nil
+		return session, decision, nil
 	default:
-		return s.ingestSyncPage(ctx, session, in, digest, decision, out)
+		if err := s.ingestSyncPage(ctx, session, in, digest, decision, out); err != nil {
+			return session, decision, err
+		}
+		return session, decision, nil
 	}
+}
+
+// persistTermination commits TERMINATED + completion_reason in a fresh transaction.
+func (s *PluginSyncService) persistTermination(ctx context.Context, termination *pageTermination) error {
+	return s.tx.WithTx(ctx, func(txCtx context.Context) error {
+		return s.terminateSyncPage(txCtx, termination.session, termination.decision)
+	})
 }
 
 func (s *PluginSyncService) reloadActiveSession(ctx context.Context, id string) (PluginSyncSession, error) {
@@ -193,12 +230,16 @@ func (s *PluginSyncService) terminateSyncPage(ctx context.Context, session Plugi
 		return err
 	}
 	reason := decision.TerminationReason
-	if _, _, err := s.store.FinishRun(ctx, PluginSyncRunFinish{
+	_, _, err = s.store.FinishRun(ctx, PluginSyncRunFinish{
 		ID: session.ID, Status: domain.PluginSyncRunTerminated,
 		RemoteCount: session.RemoteCount, FetchedCount: counts.Records, CompletionReason: &reason,
-	}); err != nil {
-		return err
-	}
+	})
+	return err
+}
+
+// pluginSyncTerminationError maps the persisted termination reason to the public
+// 409/422 response.
+func pluginSyncTerminationError(decision domain.PluginSyncPageOutcome) error {
 	if decision.TerminationReason == domain.PluginSyncTerminationRestartExceeded {
 		return ErrPluginSyncRestartExceeded
 	}

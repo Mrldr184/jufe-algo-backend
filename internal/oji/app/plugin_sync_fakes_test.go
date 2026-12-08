@@ -5,6 +5,7 @@ package app_test
 import (
 	"context"
 	"fmt"
+	"sort"
 	"time"
 
 	"jufe-algo/internal/oji/app"
@@ -125,8 +126,51 @@ func (s *fakeSyncStore) FinishSession(_ context.Context, id, status string) (app
 	return session, true, nil
 }
 
-func (s *fakeSyncStore) ExpireSessions(context.Context) ([]app.PluginSyncSession, error) {
-	return nil, nil
+func (s *fakeSyncStore) ExpireSessions(_ context.Context, now time.Time) ([]app.PluginSyncSession, error) {
+	expired := make([]app.PluginSyncSession, 0)
+	for _, id := range sortedKeys(s.sessions) {
+		session := s.sessions[id]
+		if session.Status != domain.PluginSyncSessionActive || session.ExpiresAt.After(now) {
+			continue
+		}
+		session.Status = domain.PluginSyncSessionTerminated
+		s.sessions[id] = session
+		expired = append(expired, session)
+	}
+	return expired, nil
+}
+
+func (s *fakeSyncStore) ListExpiredSessionRuns(_ context.Context, now time.Time,
+	limit int) ([]app.PluginSyncRun, error) {
+	out := make([]app.PluginSyncRun, 0)
+	for _, id := range sortedKeys(s.runs) {
+		run := s.runs[id]
+		if run.Status != domain.PluginSyncRunRunning {
+			continue
+		}
+		session, ok := s.sessions[id]
+		if !ok {
+			continue
+		}
+		if session.Status != domain.PluginSyncSessionTerminated && session.ExpiresAt.After(now) {
+			continue
+		}
+		out = append(out, run)
+		if len(out) >= limit {
+			break
+		}
+	}
+	return out, nil
+}
+
+// sortedKeys keeps the fake deterministic (map iteration order is random).
+func sortedKeys[T any](items map[string]T) []string {
+	keys := make([]string, 0, len(items))
+	for key := range items {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 func (s *fakeSyncStore) InsertRun(_ context.Context, in app.PluginSyncRun) (app.PluginSyncRun, bool, error) {

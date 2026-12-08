@@ -1,0 +1,345 @@
+# =============================================================================
+# 共享组件：TEAM 域（团队 / 成员 / 申请 / 审批 / 转让 / 解散 / 红点）
+# 口径来源：08 §2.12（团队）、08 §0.1（权限矩阵）、07 §3.4（表结构与唯一约束）、
+#           R-W4-7（operation 范围）/ R-W4-10（错误码）/ R-W4-11（红点）/ R-W4-12（上限）。
+# 约定：private.yaml 的 components/schemas 用同名 $ref 重导出本文件的一级 key。
+#       成员与申请投影**不返回学号与邮箱**（08 §0.1 公共字段口径）。
+# =============================================================================
+TeamStatus:
+  type: string
+  description: 团队状态（team.teams.status CHECK）。ACTIVE=正常；DISBANDED=已解散（成员行同事务删除，只保留队长与队名快照）。
+  enum: [ACTIVE, DISBANDED]
+  x-enum-varnames: [TeamStatusACTIVE, TeamStatusDISBANDED]
+  example: ACTIVE
+
+TeamRole:
+  type: string
+  description: 队内角色（team.team_members.role CHECK）。LEADER=组长（每队恰一人）；MEMBER=普通成员。
+  enum: [LEADER, MEMBER]
+  x-enum-varnames: [TeamRoleLEADER, TeamRoleMEMBER]
+  example: LEADER
+
+TeamApplicationStatus:
+  type: string
+  description: |
+    入队申请状态（team.team_applications.status CHECK）。PENDING→APPROVED/REJECTED（组长审批），
+    PENDING→CANCELLED（本人撤回）；被拒/撤回后可再次申请。
+  enum: [PENDING, APPROVED, REJECTED, CANCELLED]
+  x-enum-varnames: [TeamApplicationStatusPENDING, TeamApplicationStatusAPPROVED, TeamApplicationStatusREJECTED, TeamApplicationStatusCANCELLED]
+  example: PENDING
+
+TeamApplicationStatusFilter:
+  type: string
+  description: |
+    申请列表的 status 过滤值（**不落库**，仅 GET /api/team-applications 使用）。
+    ALL=不过滤；其余值按申请状态精确过滤。缺省行为随 scope 变化：
+    scope=MINE 时缺省不过滤（返回我全部申请）；scope=REVIEW 时缺省 PENDING（待我审批）。
+  enum: [PENDING, APPROVED, REJECTED, CANCELLED, ALL]
+  x-enum-varnames: [TeamApplicationStatusFilterPENDING, TeamApplicationStatusFilterAPPROVED, TeamApplicationStatusFilterREJECTED, TeamApplicationStatusFilterCANCELLED, TeamApplicationStatusFilterALL]
+  example: ALL
+
+TeamApplicationDecision:
+  type: string
+  description: 审批决定（PATCH /api/team-applications/{id} 的 body.decision）：APPROVE=通过；REJECT=拒绝。
+  enum: [APPROVE, REJECT]
+  x-enum-varnames: [TeamApplicationDecisionAPPROVE, TeamApplicationDecisionREJECT]
+  example: APPROVE
+
+TeamApplicationScope:
+  type: string
+  description: |
+    申请列表范围（GET /api/team-applications?scope=）。MINE=我发出的申请（本人）；
+    REVIEW=待我审批的申请（组长=本队；管理员=全部；教师不可用）。
+  enum: [MINE, REVIEW]
+  x-enum-varnames: [TeamApplicationScopeMINE, TeamApplicationScopeREVIEW]
+  example: MINE
+
+TeamLeaderRef:
+  type: object
+  description: 组长展示信息（**不含学号/邮箱**）。
+  required: [id, name]
+  additionalProperties: false
+  properties:
+    id:
+      type: string
+      format: uuid
+    name:
+      type: string
+      maxLength: 64
+
+Team:
+  type: object
+  description: |
+    团队投影。教师只读；管理员可参与普通建队/入队与后台治理（08 §2.12-4）。
+    my_role 表示当前登录用户在该队的角色，非成员为 null（列表/详情直接消费，避免前端再查成员表）。
+  required: [id, name, intro, announcement, leader, member_count, status, my_role, created_at]
+  additionalProperties: false
+  properties:
+    id:
+      type: string
+      format: uuid
+      description: 团队 UUIDv7。
+    name:
+      type: string
+      minLength: 1
+      maxLength: 32
+      description: 队名（1..32）；ACTIVE 队名大小写不敏感唯一。
+    intro:
+      type: string
+      maxLength: 2000
+      description: 简介；空串表示未填写。
+    announcement:
+      type: string
+      maxLength: 2000
+      description: 队内公告；空串表示未填写（组长可改，08 §2.12-3）。
+    leader:
+      $ref: '#/TeamLeaderRef'
+    member_count:
+      type: integer
+      minimum: 0
+      maximum: 10
+      description: 成员数（含组长，≤10）。
+    status:
+      $ref: '#/TeamStatus'
+    my_role:
+      type: [string, 'null']
+      enum: [LEADER, MEMBER, null]
+      x-enum-varnames: [TeamMyRoleLEADER, TeamMyRoleMEMBER, TeamMyRoleNULL]
+      description: 当前登录用户在该队的角色；非成员（含教师/管理员未入队）为 null。
+    created_at:
+      type: string
+      format: date-time
+    updated_at:
+      type: string
+      format: date-time
+
+TeamMember:
+  type: object
+  description: 团队成员行（**不返回学号与邮箱**，08 §0.1）。
+  required: [user_id, username, name, role, joined_at]
+  additionalProperties: false
+  properties:
+    user_id:
+      type: string
+      format: uuid
+    username:
+      type: string
+      maxLength: 32
+    name:
+      type: string
+      maxLength: 64
+    role:
+      $ref: '#/TeamRole'
+    joined_at:
+      type: string
+      format: date-time
+
+TeamCreateRequest:
+  type: object
+  description: |
+    创建团队（POST /api/teams）。建队者自动成为 LEADER（08 §2.12-1）。
+    一人一队：已在任何 ACTIVE 团队时 409 ALREADY_EXISTS；ACTIVE 队名重复同样 409 ALREADY_EXISTS。
+    含队长成员数上限 10。
+  required: [name]
+  additionalProperties: false
+  properties:
+    name:
+      type: string
+      minLength: 1
+      maxLength: 32
+      description: 队名（1..32，ACTIVE 内大小写不敏感唯一）。
+    intro:
+      type: string
+      maxLength: 2000
+      description: 简介（可选）。
+
+TeamPatchRequest:
+  type: object
+  description: |
+    修改团队（PATCH /api/teams/{id}）：组长或管理员可改名称/简介/公告（08 §2.12-3）。
+    改名与其它 ACTIVE 队伍冲突 409 ALREADY_EXISTS；已解散团队 409 FAILED_PRECONDITION。
+  additionalProperties: false
+  properties:
+    name:
+      type: string
+      minLength: 1
+      maxLength: 32
+      description: 新队名（ACTIVE 内大小写不敏感唯一）。
+    intro:
+      type: string
+      maxLength: 2000
+      description: 新简介。
+    announcement:
+      type: string
+      maxLength: 2000
+      description: 新公告。
+
+TeamDisbandRequest:
+  type: object
+  description: |
+    解散团队（POST /api/teams/{id}/disband）的二次确认：confirm_name 必须与当前队名完全一致，
+    不一致返回 422 UNPROCESSABLE（防误触）。成功后同事务把状态置 DISBANDED、删除成员行、取消 PENDING 申请。
+  required: [confirm_name]
+  additionalProperties: false
+  properties:
+    confirm_name:
+      type: string
+      minLength: 1
+      maxLength: 32
+      description: 需要用户手工输入的当前队名。
+
+TeamOwnershipTransferRequest:
+  type: object
+  description: |
+    转让队长（POST /api/team-ownership-transfers）：组长或管理员发起；to_user_id 必须是本队成员。
+    事务内旧组长降为 MEMBER、新组长升为 LEADER。
+  required: [team_id, to_user_id]
+  additionalProperties: false
+  properties:
+    team_id:
+      type: string
+      format: uuid
+    to_user_id:
+      type: string
+      format: uuid
+      description: 目标成员用户 ID（必须是本队成员，否则 422；用户不存在 404）。
+
+TeamMemberList:
+  type: object
+  description: 团队成员列表（成员数 ≤10，不分页）。
+  required: [items]
+  additionalProperties: false
+  properties:
+    items:
+      type: array
+      maxItems: 10
+      items:
+        $ref: '#/TeamMember'
+
+TeamApplicationUser:
+  type: object
+  description: 申请人展示信息（**不含学号/邮箱**）。
+  required: [id, username, name]
+  additionalProperties: false
+  properties:
+    id:
+      type: string
+      format: uuid
+    username:
+      type: string
+      maxLength: 32
+    name:
+      type: string
+      maxLength: 64
+
+TeamApplication:
+  type: object
+  description: 入队申请（team.team_applications 投影）。team_name 为队名快照，便于撤回/历史页展示。
+  required: [id, team_id, team_name, user, status, viewed_by_applicant, created_at]
+  additionalProperties: false
+  properties:
+    id:
+      type: string
+      format: uuid
+    team_id:
+      type: string
+      format: uuid
+    team_name:
+      type: string
+      maxLength: 32
+    user:
+      $ref: '#/TeamApplicationUser'
+    status:
+      $ref: '#/TeamApplicationStatus'
+    reason:
+      type: [string, 'null']
+      maxLength: 500
+      description: 始终是申请人填写的理由（审批不会覆盖）；可选。
+    reviewer_id:
+      type: [string, 'null']
+      format: uuid
+      description: 审批人用户 ID；PENDING 为 null。
+    reviewed_at:
+      type: [string, 'null']
+      format: date-time
+      description: 审批时间；PENDING 为 null。
+    viewed_by_applicant:
+      type: boolean
+      description: 申请人是否已读本次审批结果（红点口径，POST .../viewed 清零）。
+    created_at:
+      type: string
+      format: date-time
+
+TeamApplicationCreateRequest:
+  type: object
+  description: |
+    申请入队（POST /api/team-applications）。一人一队与错误码（08 §0.1）：
+    目标队已有该用户的 PENDING 申请 → 409 ALREADY_EXISTS；
+    已是该队成员或已在其他 ACTIVE 团队 → 409 FAILED_PRECONDITION；
+    团队满员/已解散 → 409 FAILED_PRECONDITION。
+    申请中不占名额（08 §2.12-2）。教师只读，403。
+  required: [team_id]
+  additionalProperties: false
+  properties:
+    team_id:
+      type: string
+      format: uuid
+    reason:
+      type: [string, 'null']
+      maxLength: 500
+      description: 申请理由（可选）。
+
+TeamApplicationDecisionRequest:
+  type: object
+  description: |
+    审批申请（PATCH /api/team-applications/{id}）。仅 PENDING 可审；APPROVE 时事务内锁 teams 行后
+    重新数人数（满员 409 FAILED_PRECONDITION），通过后取消该用户其它 PENDING 申请并写入成员行。
+    REJECT 时 reason 可选（被拒后可再次申请）；该 reason 本期只作输入校验，不落库、不覆盖 TeamApplication.reason。
+  required: [decision]
+  additionalProperties: false
+  properties:
+    decision:
+      $ref: '#/TeamApplicationDecision'
+    reason:
+      type: [string, 'null']
+      maxLength: 500
+      description: 可选；本期只作输入校验，不落库、不覆盖 TeamApplication.reason（申请人理由）。
+
+TeamBadgeCounts:
+  type: object
+  description: |
+    团队红点（GET /api/team-badge-counts，R-W4-11）：
+    组长 = 本队 PENDING 申请数；非组长 = 我的申请已处理且未读（viewed_by_applicant=false）数。
+  required: [pending_applications, application_updates]
+  additionalProperties: false
+  properties:
+    pending_applications:
+      type: integer
+      minimum: 0
+      description: 待我审批的申请数（非组长恒 0）。
+    application_updates:
+      type: integer
+      minimum: 0
+      description: 我的申请已处理未读数（组长/教师恒 0）。
+
+TeamsPage:
+  description: 团队页（items 已具体化，link 六字段复用 Page）。
+  allOf:
+    - $ref: './page.yaml#/Page'
+    - type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/Team'
+
+TeamApplicationsPage:
+  description: 申请页（items 已具体化，link 六字段复用 Page）。
+  allOf:
+    - $ref: './page.yaml#/Page'
+    - type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/TeamApplication'

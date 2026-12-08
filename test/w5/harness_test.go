@@ -47,6 +47,8 @@ import (
 	"jufe-algo/internal/platform/httpapi"
 	"jufe-algo/internal/platform/ids"
 	"jufe-algo/internal/platform/problem"
+	"jufe-algo/internal/task"
+	"jufe-algo/internal/team"
 	"jufe-algo/test/testutil"
 )
 
@@ -74,7 +76,7 @@ type contentPrivateHandler = content.PrivateHandler
 // Only the four domains under test are wired; the other slices stay nil-typed so
 // the method set stays complete (an unexercised route would panic, which is the
 // point: this harness never accidentally serves another domain). The slice list
-// mirrors cmd/server.
+// mirrors cmd/server, including the W4 TASK/TEAM slices the merged contract adds.
 type w5PrivateHandlers struct {
 	*iam.PrivateHandler
 	*org.PrivateOrgHandler
@@ -85,6 +87,9 @@ type w5PrivateHandlers struct {
 	*ojdata.ClassStatsOJDHandler
 	*ojdata.TeamStatsOJDHandler
 	*oji.PrivateOJIEventHandler
+	*task.PrivateTaskHandler
+	*team.PrivateTeamHandler
+	*oji.PrivateOJIMatrixHandler
 	*contentPrivateHandler
 	*culture.PrivateCultureHandler
 	*export.PrivateExportHandler

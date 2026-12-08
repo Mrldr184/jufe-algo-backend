@@ -149,10 +149,30 @@ SELECT count(*)::bigint AS pages,
 FROM oj.plugin_sync_pages
 WHERE run_id = $1;
 
+-- name: DeletePluginSyncSessionsByUserPlatform :exec
+-- 解绑清理（08 §2.6-3）：删该 (user, platform) 的同步会话；授权表的级联之外再显式兜底。
+DELETE FROM oj.plugin_sync_sessions WHERE user_id = $1 AND platform = $2;
+
+-- name: DeletePluginSyncRunsByUserPlatform :exec
+-- 解绑清理（08 §2.6-3）：删该 (user, platform) 的运行审计行；
+-- 分页回执 plugin_sync_pages 由 FK ON DELETE CASCADE 随之删除。
+DELETE FROM oj.plugin_sync_runs WHERE user_id = $1 AND platform = $2;
+
 -- name: ExpirePluginSyncSessions :many
--- 过期清理：ACTIVE 且 expires_at <= now() -> TERMINATED；返回被终止的会话行供审计/日志。
--- 只负责会话状态；运行审计行（plugin_sync_runs）由上层按需一并收尾。
+-- 过期清理（08 §2.9-4：会话 TTL 30 分钟）：ACTIVE 且 expires_at <= now_at -> TERMINATED；
+-- 返回被终止的会话行供调用方收尾运行审计行。时间由调用方的时钟传入，便于确定性测试。
 UPDATE oj.plugin_sync_sessions
 SET status = 'TERMINATED'
-WHERE status = 'ACTIVE' AND expires_at <= now()
+WHERE status = 'ACTIVE' AND expires_at <= sqlc.arg(now_at)::timestamptz
 RETURNING *;
+
+-- name: ListExpiredSessionRuns :many
+-- TTL 清理的收尾集合：会话已过期或已终止、但运行审计行仍是 RUNNING 的。
+-- 按「状态」而不是「本轮刚终止的会话」选择：上一轮在两步之间失败时，下一轮可以自愈；
+-- 重复扫描幂等（FinishPluginSyncRun 是 RUNNING -> 终态的 CAS）。
+SELECT r.* FROM oj.plugin_sync_runs r
+JOIN oj.plugin_sync_sessions s ON s.id = r.id
+WHERE r.status = 'RUNNING'
+  AND (s.status = 'TERMINATED' OR s.expires_at <= sqlc.arg(now_at)::timestamptz)
+ORDER BY r.started_at, r.id
+LIMIT sqlc.arg(row_limit)::int;
