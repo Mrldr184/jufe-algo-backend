@@ -49,11 +49,14 @@ alice 的原始事实（Asia/Shanghai）：
 | career_ac | 9 + GREATEST(12,2) | 21 | 21 | 21 | 21 | 21 |
 | period_ac | 窗口内 distinct(platform,problem) AC，排除力扣 | 21（=career） | a02,a03,a04,a05=4 | a04,a05=2 | a01..a05 的 p1..p5=5 | p1..p5 + 1845-A/B + at-p1 + nc-p1 = 9 |
 | period_submits | 窗口内提交流水 + 力扣平台日汇总 | 平台汇总 10+1+1+30=42 | 6 条流水 + 12-08 力扣日汇总 3 = 9 | 4 条流水 + 3 = 7 | 7 条流水 + 12-01(5)+12-08(3)=15 | 12 条流水 + 8 = 20 |
-| active_days | 窗口内有提交的上海自然日数 | CAREER 不计算，返回 0 | 12-07、12-08 = 2 | 1 | 12-06/07/08 = 3 | 11-01/02/20、12-06/07/08 = 6 |
+| active_days | 窗口内有提交的上海自然日数 | 11-01/02/20、12-06/07/08 = 6 | 12-07、12-08 = 2 | 1 | 12-06/07/08 = 3 | 11-01/02/20、12-06/07/08 = 6 |
 | solved_problems | solved 明细行数（含力扣 2 行） | 11 | 11 | 11 | 11 | 11 |
 | last_submit_at | 全历史最后一条 | a07 = 2026-12-08T03:45Z | 同左 | 同左 | 同左 | 同左 |
 
-career 的 active_days=0 是现有实现的已知口径（CAREER 不填该字段），不是手算遗漏。
+career 的 active_days=6 按 08 §1「窗口内有提交的上海自然日数」手算：CAREER 窗口 = 全历史，
+alice 的 6 个提交日 11-01、11-02、11-20、12-06、12-07、12-08 各算一天。力扣只有平台日汇总
+（12-01/12-08）且无提交流水，按既有口径不进入 active_days，因此 12-01 不计。
+（旧期望 0 是「CAREER 不填该字段」的 known-gap，不是口径；GOLDEN-REPORT D9 已修复。）
 
 ## 3. 热力图（heatmap_submit.json / heatmap_ac.json，2026-12-01..12-08）
 
@@ -90,6 +93,11 @@ active=1；365 天唯一非零日 12-08：erin 两题 AC → ac=2, active=1（da
 
 团队 t1/t2/t3 与班级成员行同源，数值见上表；active_members = 本周有提交的成员数
 （alice+bob=2；Beta 只有 erin=1；Gamma 0）。
+
+availability（班级 c1/c2）：365 天序列提供的是**完整的非力扣日 AC**（AC 模式按
+distinct(platform,problem_key) 聚合，力扣无日 AC 明细），因此 `ac_detail_available=true`；
+力扣以 `excluded_platforms=["LEETCODE"]` 显式声明，不用 0 冒充（08 §1 力扣例外；GOLDEN-REPORT D8）。
+旧期望 `false` 是把 known-gap 写进了期望，语义上与随响应返回的完整序列自相矛盾。
 
 ## 6. 排行榜（rank_*.json，按固定时钟生成快照）
 

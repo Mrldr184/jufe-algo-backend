@@ -171,21 +171,46 @@ func (q *Queries) ListSignalPlatformTotals(ctx context.Context) ([]ListSignalPla
 }
 
 const listSignalTeamAggregates = `-- name: ListSignalTeamAggregates :many
-WITH member_stats AS (
-    SELECT tm.team_id, b.user_id,
-           count(*) FILTER (WHERE b.verdict = 'AC')::bigint AS ac,
-           count(*) FILTER (WHERE b.verdict = 'WA')::bigint AS wa
+WITH eligible_members AS (
+    SELECT tm.team_id, u.id AS user_id
     FROM team.team_members tm
-    JOIN ojdata.submissions b ON b.user_id = tm.user_id AND b.platform <> 'LEETCODE'
-    GROUP BY tm.team_id, b.user_id
+    JOIN iam.users u ON u.id = tm.user_id
+    WHERE u.deleted_at IS NULL AND u.status = 'ACTIVE'
+      AND u.role <> 'TEACHER' AND u.is_test = false
+), solved AS (
+    SELECT user_id,
+           count(*) FILTER (WHERE platform <> 'LEETCODE') AS non_ll,
+           count(*) FILTER (WHERE platform = 'LEETCODE') AS ll_solved
+    FROM ojdata.solved_problems
+    GROUP BY user_id
+), ll_stats AS (
+    SELECT user_id, max(total_ac) FILTER (WHERE platform = 'LEETCODE') AS ll_total
+    FROM ojdata.platform_stats
+    GROUP BY user_id
+), member_ac AS (
+    SELECT m.team_id, m.user_id,
+           COALESCE(s.non_ll, 0)
+             + GREATEST(COALESCE(l.ll_total, 0), COALESCE(s.ll_solved, 0)) AS career_ac
+    FROM eligible_members m
+    LEFT JOIN solved s ON s.user_id = m.user_id
+    LEFT JOIN ll_stats l ON l.user_id = m.user_id
+), member_wa AS (
+    SELECT m.team_id, m.user_id, count(b.*)::bigint AS wa
+    FROM eligible_members m
+    LEFT JOIN ojdata.submissions b ON b.user_id = m.user_id
+      AND b.verdict = 'WRONG_ANSWER' AND b.platform <> 'LEETCODE'
+    GROUP BY m.team_id, m.user_id
 ), team_totals AS (
-    SELECT team_id, sum(ac)::bigint AS ac, sum(wa)::bigint AS wa
-    FROM member_stats GROUP BY team_id
+    SELECT a.team_id, sum(a.career_ac)::bigint AS ac, sum(w.wa)::bigint AS wa
+    FROM member_ac a
+    JOIN member_wa w ON w.team_id = a.team_id AND w.user_id = a.user_id
+    GROUP BY a.team_id
 )
-SELECT tm.user_id, COALESCE(t.ac, 0)::bigint AS team_ac, COALESCE(t.wa, 0)::bigint AS team_wa
-FROM team.team_members tm
-JOIN team.teams teams ON teams.id = tm.team_id AND teams.status = 'ACTIVE'
-LEFT JOIN team_totals t ON t.team_id = tm.team_id
+SELECT a.user_id, COALESCE(t.ac, 0)::bigint AS team_ac, COALESCE(t.wa, 0)::bigint AS team_wa
+FROM member_ac a
+JOIN team.teams teams ON teams.id = a.team_id AND teams.status = 'ACTIVE'
+LEFT JOIN team_totals t ON t.team_id = a.team_id
+ORDER BY a.user_id
 `
 
 type ListSignalTeamAggregatesRow struct {
@@ -194,6 +219,10 @@ type ListSignalTeamAggregatesRow struct {
 	TeamWa int64     `json:"team_wa"`
 }
 
+// 团队成就（G#45-#47）拿「成员」和「团队合计」作比，两边必须同源，口径按 08 §1
+// team_stats：团队 AC = 成员 career_ac 之和（非力扣 solved 行 + 力扣
+// GREATEST(total_ac, solved 行)）；团队 WA = 成员 WRONG_ANSWER 提交数之和
+// （完整流水平台，力扣无流水）。只统计榜单资格成员（08 §1 统一资格）。
 func (q *Queries) ListSignalTeamAggregates(ctx context.Context) ([]ListSignalTeamAggregatesRow, error) {
 	rows, err := q.db.Query(ctx, listSignalTeamAggregates)
 	if err != nil {

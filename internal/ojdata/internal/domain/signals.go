@@ -42,57 +42,87 @@ type UserInput struct {
 	Team                TeamAgg
 }
 
+// Canonical verdicts of the 9-value ojdata.submissions enum (07 §3.6). Stored
+// values are always resolved through NormalizeVerdict first; comparing a column
+// against a platform spelling such as "WA" silently under-counts every WA rule.
+const (
+	verdictAC           = "AC"
+	verdictWrongAnswer  = "WRONG_ANSWER"
+	verdictCompileError = "COMPILE_ERROR"
+)
+
+// normalizeEvents maps every raw verdict through NormalizeVerdict, the single
+// normalization entry point for stored judge statuses (domain/ojdata.go), so all
+// aggregation below switches on the canonical enum only. The input is not mutated.
+func normalizeEvents(events []Event) []Event {
+	if len(events) == 0 {
+		return nil
+	}
+	out := make([]Event, len(events))
+	for i, event := range events {
+		event.Verdict = NormalizeVerdict(event.Verdict)
+		out[i] = event
+	}
+	return out
+}
+
 // ComputeUser derives the per-user Signals plus the raw facts needed by the
 // site-wide distribution pass (signals themselves must stay IO-free).
 func ComputeUser(input UserInput, now time.Time) (achievement.Signals, Facts) {
+	events := normalizeEvents(input.Events)
 	signals := achievement.Signals{PasswordChangeCount: input.PasswordChangeCount}
-	totals := lifetimeTotals(input.Platforms)
+	totals := lifetimeTotals(input.Platforms, events)
 	signals.TotalAC = totals.totalAC
 	signals.PlatformCount = totals.platformCount
 	signals.TotalSubmit = totals.totalSubmit
 	signals.AcRate = acRate(totals)
 	signals.TotalWA = totals.totalWA
 	signals.TotalCE = totals.totalCE
-	signals.MemberAC = totals.detailAC
+	// Team badges (G#45-#47) compare one member against the team totals, so the
+	// numerator must use the same sources as the team aggregate query (08 §1
+	// team_stats): career AC (GREATEST rule), lifetime WA and total submissions.
+	signals.MemberAC = totals.totalAC
 	signals.MemberWA = totals.totalWA
-	signals.MemberSubmit = totals.detailSubmit
+	signals.MemberSubmit = totals.totalSubmit
 	signals.TeamAC = int(input.Team.TeamAC)
 	signals.TeamWA = int(input.Team.TeamWA)
-	computeSequences(&signals, input.Events)
-	computeDaily(&signals, input.Events)
-	computeFlags(&signals, input.Events)
-	signals.TodaySubmit = factsTodaySubmit(input.Events, now)
-	return signals, buildFacts(input.Events, signals)
+	computeSequences(&signals, events)
+	computeDaily(&signals, events)
+	computeFlags(&signals, events)
+	signals.TodaySubmit = factsTodaySubmit(events, now)
+	return signals, buildFacts(events, signals)
 }
 
 type totalsResult struct {
 	totalAC, totalSubmit, totalWA, totalCE, platformCount int
-	detailAC, detailSubmit, acSubmits                     int
+	acSubmits                                             int
 }
 
-func lifetimeTotals(platforms []PlatformTotal) totalsResult {
+func lifetimeTotals(platforms []PlatformTotal, events []Event) totalsResult {
 	var result totalsResult
+	// Lifetime WA/CE come from complete-stream submission rows only: LeetCode has
+	// no history (08 §1 力扣例外), and the caller's event slice already excludes it.
+	for _, event := range events {
+		switch event.Verdict {
+		case verdictWrongAnswer:
+			result.totalWA++
+		case verdictCompileError:
+			result.totalCE++
+		}
+	}
 	for _, platform := range platforms {
 		ac := platform.Solved
 		if platform.Platform == "LEETCODE" {
 			if platform.TotalAC > ac {
 				ac = platform.TotalAC
 			}
-		} else {
-			result.detailAC += int(platform.Solved)
-			result.detailSubmit += int(platform.Solved)
-			result.acSubmits += int(platform.ACSubmit)
 		}
+		result.acSubmits += int(platform.ACSubmit)
 		result.totalAC += int(ac)
 		if ac > 0 {
 			result.platformCount++
 		}
-		if platform.Platform == "LEETCODE" {
-			result.totalSubmit += int(platform.TotalSubmit)
-			result.acSubmits += int(platform.ACSubmit)
-		} else {
-			result.totalSubmit += int(platform.TotalSubmit)
-		}
+		result.totalSubmit += int(platform.TotalSubmit)
 	}
 	return result
 }
@@ -108,7 +138,7 @@ func acRate(totals totalsResult) float64 {
 func computeSequences(signals *achievement.Signals, events []Event) {
 	maxAC, maxWA := 0, 0
 	for _, event := range events {
-		if event.Verdict == "AC" {
+		if event.Verdict == verdictAC {
 			maxAC++
 			maxWA = 0
 		} else {
@@ -122,9 +152,9 @@ func computeSequences(signals *achievement.Signals, events []Event) {
 			signals.MaxConsecutiveWA = maxWA
 		}
 	}
-	signals.MaxAcIn1h = maxInWindow(events, time.Hour, func(e Event) bool { return e.Verdict == "AC" })
-	signals.MaxWAIn1h = maxInWindow(events, time.Hour, func(e Event) bool { return e.Verdict == "WA" })
-	signals.MaxWAIn5m = maxInWindow(events, 5*time.Minute, func(e Event) bool { return e.Verdict == "WA" })
+	signals.MaxAcIn1h = maxInWindow(events, time.Hour, func(e Event) bool { return e.Verdict == verdictAC })
+	signals.MaxWAIn1h = maxInWindow(events, time.Hour, func(e Event) bool { return e.Verdict == verdictWrongAnswer })
+	signals.MaxWAIn5m = maxInWindow(events, 5*time.Minute, func(e Event) bool { return e.Verdict == verdictWrongAnswer })
 	signals.MaxSameProblemIn30m = maxSameProblem(events, 30*time.Minute)
 }
 
@@ -177,10 +207,10 @@ func computeDaily(signals *achievement.Signals, events []Event) {
 	for _, event := range events {
 		day := event.At.In(Shanghai).Format("2006-01-02")
 		daySubmit[day]++
-		if event.Verdict == "AC" {
+		if event.Verdict == verdictAC {
 			dayAC[day]++
 		}
-		if event.Verdict == "WA" {
+		if event.Verdict == verdictWrongAnswer {
 			dayWA[day]++
 		}
 	}
@@ -275,12 +305,17 @@ func computeFlags(signals *achievement.Signals, events []Event) {
 	for i := range events {
 		event := events[i]
 		at := event.At
+		// G#14 凌晨四点的武汉: any submission inside [04:00, 05:00) Asia/Shanghai
+		// counts, regardless of verdict (the rule says 提交, not AC).
+		if at.In(Shanghai).Hour() == 4 {
+			signals.SubmitAt4 = true
+		}
 		state, ok := states[event.ProblemKey]
 		if !ok {
 			state = &problemState{first: true}
 			states[event.ProblemKey] = state
 		}
-		if event.Verdict == "AC" {
+		if event.Verdict == verdictAC {
 			if state.first && state.waCount == 0 {
 				signals.FirstTryAC = true
 			}
@@ -308,7 +343,7 @@ func computeFlags(signals *achievement.Signals, events []Event) {
 			markClockFlags(signals, at)
 			prevAC = &at
 			state.consecutiveFail = 0
-		} else if event.Verdict == "WA" {
+		} else if event.Verdict == verdictWrongAnswer {
 			state.waCount++
 			state.consecutiveFail++
 			if state.firstWAAt == nil {
@@ -346,7 +381,7 @@ func midnightCount(events []Event) int {
 func loveLetterDays(events []Event) bool {
 	years := make(map[int]map[string]bool)
 	for _, event := range events {
-		if event.Verdict != "AC" {
+		if event.Verdict != verdictAC {
 			continue
 		}
 		local := event.At.In(Shanghai)
