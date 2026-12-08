@@ -814,7 +814,7 @@ type ClassStatistics struct {
 	ClassId      openapi_types.UUID      `json:"class_id"`
 	ClassName    string                  `json:"class_name"`
 
-	// DailySeries 近 365 天每日 AC 与活跃人数，按 Asia/Shanghai 自然日零填充到固定 365 点（含无活动日）。
+	// DailySeries 近 365 天每日 AC 与活跃人数：**固定 365 个点、按日期升序、包含无数据的日期**（零填充），按 Asia/Shanghai 自然日切分。
 	// **力扣日 AC 不可得**：AC 统一排除力扣并在 availability.excluded_platforms 说明，不以 0 冒充。
 	DailySeries *[]DailyActivityPoint `json:"daily_series,omitempty"`
 
