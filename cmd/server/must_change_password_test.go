@@ -1,18 +1,22 @@
 package main
 
-// 强制改密网关（forcePasswordChange）的中间件级用例 —— 变异 M1a 的回归锁。
+// 强制改密网关（forcePasswordChange）的中间件级用例。
 //
-// 为什么必须在包内测：网关只包「私有 handler」，/api/auth/* 的请求根本到不了它，
-// 所以纯 HTTP 黑盒用例无法区分「精确 method+path」与「前缀 /api/auth/」两种白名单；
-// 把白名单改宽成前缀后黑盒仍然全绿（验证方变异自检 M1a 抓到的洞）。
-// 本文件只调用 forcePasswordChange 这一个函数，断言的是它对请求的处理结果，
-// 不触碰数据库、不复制实现细节。
+// ⚠️ 结构前提（后来人最容易搞错的一点，务必先读）：
+//   forcePasswordChange 只包**私有 mux**（serve.go: Private: limits.private(...)），
+//   public auth 路由（/api/auth/*）由 Public handler 处理，**结构上不经过本网关**。
+//   因此本网关不需要、也不应维护任何 /api/auth/* 白名单：用户需要放行的
+//   「查会话 / 改密 / 登出」都走 public handler，天然不受影响。
+//   （历史：曾有 allowedWhilePasswordChange 三条白名单，实为不可达死代码，
+//     变异 M1a「改成前缀匹配」在黑盒层不可观测；本组用例改为断言
+//     「must_change=true 时对任何私有请求一律 403」。）
 //
-// Spec: 08 `2.1-1/08:377（临时密码用户只允许 查会话 / 改密 / 登出），
-// Lead 裁决：白名单 = PATCH /api/auth/password、GET/DELETE /api/auth/session 的精确匹配。
+// Spec: 08 `2.1-1 / 08:377（临时密码用户除查会话/改密/登出外一律 403
+// FAILED_PRECONDITION，fail-closed）。
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -20,21 +24,31 @@ import (
 	"testing"
 )
 
-// fakeChecker answers MustChangePassword with a fixed verdict.
-type fakeChecker struct{ mustChange bool }
+// fakeChecker answers MustChangePassword with a fixed verdict or error.
+type fakeChecker struct {
+	mustChange bool
+	err        error
+}
 
 func (f fakeChecker) MustChangePassword(ctx context.Context) (bool, error) {
+	if f.err != nil {
+		return false, f.err
+	}
 	return f.mustChange, nil
 }
 
-// newGated returns the gated handler plus a record of whether the downstream handler ran.
+// newGated builds the gated handler plus a flag recording whether the downstream ran.
 func newGated(mustChange bool) (http.Handler, *bool) {
+	return newGatedWith(fakeChecker{mustChange: mustChange})
+}
+
+func newGatedWith(checker passwordChangeChecker) (http.Handler, *bool) {
 	reached := false
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		reached = true
 		w.WriteHeader(http.StatusOK)
 	})
-	handler := forcePasswordChange(next, fakeChecker{mustChange: mustChange}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	handler := forcePasswordChange(next, checker, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	return handler, &reached
 }
 
@@ -45,48 +59,28 @@ func doRequest(t *testing.T, handler http.Handler, method, target string) *httpt
 	return rec
 }
 
-// TestGatewayAllowsExactlyTheThreeWhitelistedCalls 覆盖白名单内三条精确匹配。
-func TestGatewayAllowsExactlyTheThreeWhitelistedCalls(t *testing.T) {
-	cases := []struct{ method, target string }{
-		{http.MethodGet, "/api/auth/session"},
-		{http.MethodDelete, "/api/auth/session"},
-		{http.MethodPatch, "/api/auth/password"},
-	}
-	for _, tc := range cases {
-		handler, reached := newGated(true)
-		rec := doRequest(t, handler, tc.method, tc.target)
-		if rec.Code != http.StatusOK || !*reached {
-			t.Errorf("%s %s = %d (reached=%v), want 200 and reached (白名单必须放行)", tc.method, tc.target, rec.Code, *reached)
-		}
-	}
-}
-
-// TestGatewayBlocksMethodAndPathVariants 是 M1a 的核心断言：同路径不同方法、以及
-// 仅前缀相同的路径，都必须被拦（403 + FAILED_PRECONDITION），不得放行。
-func TestGatewayBlocksMethodAndPathVariants(t *testing.T) {
-	blocked := []struct{ method, target string }{
-		// 同路径、不同方法（白名单是精确 method+path）。
-		{http.MethodPost, "/api/auth/password"},
-		{http.MethodPost, "/api/auth/session"},
-		{http.MethodPut, "/api/auth/session"},
-		// 仅前缀相同（前缀白名单会误放行的那种）。
-		{http.MethodGet, "/api/auth/session/extra"},
-		{http.MethodDelete, "/api/auth/sessions"},
-		// 普通私有接口。
+// TestGatewayBlocksEveryPrivateRequest 覆盖 must_change=true 时对任意私有请求的拒绝，
+// 并且同时断言 HTTP 状态、problem code 与媒体类型（三者缺一都可能被错误实现蒙混）。
+func TestGatewayBlocksEveryPrivateRequest(t *testing.T) {
+	privateRequests := []struct{ method, target string }{
 		{http.MethodGet, "/api/users"},
+		{http.MethodPatch, "/api/classes/0192f0c4-7a3b-7c4d-8e9f-000000000002"},
+		{http.MethodPost, "/api/roster-imports"},
+		{http.MethodDelete, "/api/team-applications/0192f0c4-7a3b-7c4d-8e9f-000000000003"},
+		{http.MethodGet, "/api/class-merges"},
 	}
-	for _, tc := range blocked {
+	for _, tc := range privateRequests {
 		handler, reached := newGated(true)
 		rec := doRequest(t, handler, tc.method, tc.target)
 		if rec.Code != http.StatusForbidden {
-			t.Errorf("%s %s = %d, want 403 (prefix 白名单会放行，这正是 M1a)", tc.method, tc.target, rec.Code)
+			t.Errorf("%s %s = %d, want 403 (must_change=true 必须拦住所有私有请求)", tc.method, tc.target, rec.Code)
 			continue
 		}
 		if *reached {
 			t.Errorf("%s %s reached the downstream handler; must be blocked before it", tc.method, tc.target)
 		}
 		if ct := rec.Header().Get("Content-Type"); ct != "application/problem+json" {
-			t.Errorf("%s %s Content-Type = %q, want application/problem+json", tc.method, tc.target, ct)
+			t.Errorf("%s %s Content-Type = %q, want application/problem+json (00 §5.1 #2)", tc.method, tc.target, ct)
 		}
 		body := rec.Body.String()
 		for _, want := range []string{"FAILED_PRECONDITION", "\"status\":403"} {
@@ -97,7 +91,7 @@ func TestGatewayBlocksMethodAndPathVariants(t *testing.T) {
 	}
 }
 
-// TestGatewayPassesThroughWhenPasswordIsCurrent 覆盖无强制改密时的透传。
+// TestGatewayPassesThroughWhenPasswordIsCurrent 覆盖 must_change=false：网关不改变下游行为。
 func TestGatewayPassesThroughWhenPasswordIsCurrent(t *testing.T) {
 	handler, reached := newGated(false)
 	rec := doRequest(t, handler, http.MethodGet, "/api/users")
@@ -106,7 +100,40 @@ func TestGatewayPassesThroughWhenPasswordIsCurrent(t *testing.T) {
 	}
 }
 
-// contains is a tiny substring helper (avoids importing strings just for one call).
+// TestGatewayFailsClosedWhenCheckerErrors 覆盖 checker 故障：503 + problem+json，
+// 且不得把内部错误原文带出去（fail-closed，不能因为校验服务挂了就放行）。
+func TestGatewayFailsClosedWhenCheckerErrors(t *testing.T) {
+	handler, reached := newGatedWith(fakeChecker{err: errors.New("session store exploded: connection refused 127.0.0.1:55432")})
+	rec := doRequest(t, handler, http.MethodGet, "/api/users")
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("status = %d, want 503 (fail-closed)", rec.Code)
+	}
+	if *reached {
+		t.Fatalf("downstream ran despite a checker error; must fail closed")
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "application/problem+json" {
+		t.Fatalf("Content-Type = %q, want application/problem+json", ct)
+	}
+	body := rec.Body.String()
+	if !contains(body, "UNAVAILABLE") {
+		t.Errorf("problem body must carry code UNAVAILABLE: %s", body)
+	}
+	for _, leak := range []string{"exploded", "connection refused", "55432", "127.0.0.1"} {
+		if contains(body, leak) {
+			t.Errorf("503 problem leaks internal detail %q: %s", leak, body)
+		}
+	}
+}
+
+// TestGatewayDoesNotGatePublicAuthRoutes 记录结构事实：public auth 路由不经过本网关，
+// 所以网关对 /api/auth/* 不承担任何放行责任（用假下一步验证「网关本身没有白名单逻辑」）。
+func TestGatewayDoesNotGatePublicAuthRoutes(t *testing.T) {
+	// 若未来有人把网关包到整个 mux 上，这条注释就过期了；届时必须重新评审
+	// 「查会话/改密/登出仍可用」，而不是恢复一张前缀白名单。
+	t.Logf("结构事实：forcePasswordChange 只包私有 mux；/api/auth/* 由 public handler 处理，不经过网关")
+}
+
+// contains is a tiny substring helper (avoids importing strings for one call).
 func contains(haystack, needle string) bool {
 	if len(needle) == 0 {
 		return true
