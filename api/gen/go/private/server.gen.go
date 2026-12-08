@@ -19,6 +19,27 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for AchievementItemSource.
+const (
+	AchievementItemSourceADMIN    AchievementItemSource = "ADMIN"
+	AchievementItemSourceALGO     AchievementItemSource = "ALGO"
+	AchievementItemSourceBACKFILL AchievementItemSource = "BACKFILL"
+)
+
+// Valid indicates whether the value is a known member of the AchievementItemSource enum.
+func (e AchievementItemSource) Valid() bool {
+	switch e {
+	case AchievementItemSourceADMIN:
+		return true
+	case AchievementItemSourceALGO:
+		return true
+	case AchievementItemSourceBACKFILL:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ClassStatus.
 const (
 	ClassStatusACTIVE   ClassStatus = "ACTIVE"
@@ -49,6 +70,27 @@ func (e ClassType) Valid() bool {
 	case ClassTypeADMIN:
 		return true
 	case ClassTypeELECTIVE:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ContestPhase.
+const (
+	FINISHED ContestPhase = "FINISHED"
+	RUNNING  ContestPhase = "RUNNING"
+	UPCOMING ContestPhase = "UPCOMING"
+)
+
+// Valid indicates whether the value is a known member of the ContestPhase enum.
+func (e ContestPhase) Valid() bool {
+	switch e {
+	case FINISHED:
+		return true
+	case RUNNING:
+		return true
+	case UPCOMING:
 		return true
 	default:
 		return false
@@ -127,6 +169,126 @@ func (e ErrorCode) Valid() bool {
 	}
 }
 
+// Defines values for HeatmapMode.
+const (
+	HeatmapModeAC     HeatmapMode = "AC"
+	HeatmapModeSUBMIT HeatmapMode = "SUBMIT"
+)
+
+// Valid indicates whether the value is a known member of the HeatmapMode enum.
+func (e HeatmapMode) Valid() bool {
+	switch e {
+	case HeatmapModeAC:
+		return true
+	case HeatmapModeSUBMIT:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for Platform.
+const (
+	PlatformATCODER    Platform = "ATCODER"
+	PlatformCODEFORCES Platform = "CODEFORCES"
+	PlatformLEETCODE   Platform = "LEETCODE"
+	PlatformLUOGU      Platform = "LUOGU"
+	PlatformNOWCODER   Platform = "NOWCODER"
+	PlatformQOJ        Platform = "QOJ"
+)
+
+// Valid indicates whether the value is a known member of the Platform enum.
+func (e Platform) Valid() bool {
+	switch e {
+	case PlatformATCODER:
+		return true
+	case PlatformCODEFORCES:
+		return true
+	case PlatformLEETCODE:
+		return true
+	case PlatformLUOGU:
+		return true
+	case PlatformNOWCODER:
+		return true
+	case PlatformQOJ:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ProblemResolveItemPlatform.
+const (
+	ProblemResolveItemPlatformATCODER     ProblemResolveItemPlatform = "ATCODER"
+	ProblemResolveItemPlatformCODEFORCES  ProblemResolveItemPlatform = "CODEFORCES"
+	ProblemResolveItemPlatformLEETCODE    ProblemResolveItemPlatform = "LEETCODE"
+	ProblemResolveItemPlatformLUOGU       ProblemResolveItemPlatform = "LUOGU"
+	ProblemResolveItemPlatformLessThannil ProblemResolveItemPlatform = "<nil>"
+	ProblemResolveItemPlatformNOWCODER    ProblemResolveItemPlatform = "NOWCODER"
+	ProblemResolveItemPlatformQOJ         ProblemResolveItemPlatform = "QOJ"
+)
+
+// Valid indicates whether the value is a known member of the ProblemResolveItemPlatform enum.
+func (e ProblemResolveItemPlatform) Valid() bool {
+	switch e {
+	case ProblemResolveItemPlatformATCODER:
+		return true
+	case ProblemResolveItemPlatformCODEFORCES:
+		return true
+	case ProblemResolveItemPlatformLEETCODE:
+		return true
+	case ProblemResolveItemPlatformLUOGU:
+		return true
+	case ProblemResolveItemPlatformLessThannil:
+		return true
+	case ProblemResolveItemPlatformNOWCODER:
+		return true
+	case ProblemResolveItemPlatformQOJ:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RankingPeriod.
+const (
+	RankingPeriodCAREER RankingPeriod = "CAREER"
+	RankingPeriodWEEK   RankingPeriod = "WEEK"
+)
+
+// Valid indicates whether the value is a known member of the RankingPeriod enum.
+func (e RankingPeriod) Valid() bool {
+	switch e {
+	case RankingPeriodCAREER:
+		return true
+	case RankingPeriodWEEK:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RankingScope.
+const (
+	CLASS  RankingScope = "CLASS"
+	GLOBAL RankingScope = "GLOBAL"
+	TEAM   RankingScope = "TEAM"
+)
+
+// Valid indicates whether the value is a known member of the RankingScope enum.
+func (e RankingScope) Valid() bool {
+	switch e {
+	case CLASS:
+		return true
+	case GLOBAL:
+		return true
+	case TEAM:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RosterBatchKind.
 const (
 	RosterBatchKindADMIN    RosterBatchKind = "ADMIN"
@@ -181,6 +343,33 @@ func (e RosterImportCommitStatus) Valid() bool {
 	}
 }
 
+// Defines values for StatsPeriod.
+const (
+	StatsPeriodCAREER StatsPeriod = "CAREER"
+	StatsPeriodMONTH  StatsPeriod = "MONTH"
+	StatsPeriodTODAY  StatsPeriod = "TODAY"
+	StatsPeriodWEEK   StatsPeriod = "WEEK"
+	StatsPeriodYEAR   StatsPeriod = "YEAR"
+)
+
+// Valid indicates whether the value is a known member of the StatsPeriod enum.
+func (e StatsPeriod) Valid() bool {
+	switch e {
+	case StatsPeriodCAREER:
+		return true
+	case StatsPeriodMONTH:
+		return true
+	case StatsPeriodTODAY:
+		return true
+	case StatsPeriodWEEK:
+		return true
+	case StatsPeriodYEAR:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UserRole.
 const (
 	UserRoleADMIN     UserRole = "ADMIN"
@@ -227,6 +416,93 @@ func (e UserStatus) Valid() bool {
 	default:
 		return false
 	}
+}
+
+// Defines values for Verdict.
+const (
+	VerdictAC                  Verdict = "AC"
+	VerdictCOMPILEERROR        Verdict = "COMPILE_ERROR"
+	VerdictMEMORYLIMITEXCEEDED Verdict = "MEMORY_LIMIT_EXCEEDED"
+	VerdictOUTPUTLIMITEXCEEDED Verdict = "OUTPUT_LIMIT_EXCEEDED"
+	VerdictPRESENTATIONERROR   Verdict = "PRESENTATION_ERROR"
+	VerdictRUNTIMEERROR        Verdict = "RUNTIME_ERROR"
+	VerdictTIMELIMITEXCEEDED   Verdict = "TIME_LIMIT_EXCEEDED"
+	VerdictUNKNOWN             Verdict = "UNKNOWN"
+	VerdictWRONGANSWER         Verdict = "WRONG_ANSWER"
+)
+
+// Valid indicates whether the value is a known member of the Verdict enum.
+func (e Verdict) Valid() bool {
+	switch e {
+	case VerdictAC:
+		return true
+	case VerdictCOMPILEERROR:
+		return true
+	case VerdictMEMORYLIMITEXCEEDED:
+		return true
+	case VerdictOUTPUTLIMITEXCEEDED:
+		return true
+	case VerdictPRESENTATIONERROR:
+		return true
+	case VerdictRUNTIMEERROR:
+		return true
+	case VerdictTIMELIMITEXCEEDED:
+		return true
+	case VerdictUNKNOWN:
+		return true
+	case VerdictWRONGANSWER:
+		return true
+	default:
+		return false
+	}
+}
+
+// AchievementItem 单条成就。隐藏且未解锁时 description/target 为 null（08 §1.3-4 不泄露条件）。
+type AchievementItem struct {
+	Description *string                `json:"description"`
+	Hidden      bool                   `json:"hidden"`
+	Key         string                 `json:"key"`
+	Progress    int                    `json:"progress"`
+	Source      *AchievementItemSource `json:"source"`
+	Target      *int                   `json:"target"`
+	Title       string                 `json:"title"`
+	Unlocked    bool                   `json:"unlocked"`
+	UnlockedAt  *time.Time             `json:"unlocked_at"`
+}
+
+// AchievementItemSource defines model for AchievementItem.Source.
+type AchievementItemSource string
+
+// AchievementsResponse 成就定义 + 当前用户进度。
+type AchievementsResponse struct {
+	Items       []AchievementItem `json:"items"`
+	RuleVersion string            `json:"rule_version"`
+}
+
+// CalendarEntry 赛历条目（ojdata.contest_calendar；只 upsert 不删）。
+type CalendarEntry struct {
+	DurationSeconds   *int               `json:"duration_seconds,omitempty"`
+	EndAt             time.Time          `json:"end_at"`
+	ExternalContestId string             `json:"external_contest_id"`
+	Id                openapi_types.UUID `json:"id"`
+	Kind              *string            `json:"kind,omitempty"`
+	LastSeenAt        *time.Time         `json:"last_seen_at,omitempty"`
+
+	// Phase 比赛阶段（**计算值，不落库**）：UPCOMING=未开始；RUNNING=进行中；FINISHED=已结束。
+	// 由 start_at/end_at 与当前时间比较得出；end_at 为 null 时按「进行中/已开始」处理。
+	//
+	//
+	// Example: FINISHED
+	Phase ContestPhase `json:"phase"`
+
+	// Platform OJ 平台（07 §3.6 / ADR-018 的 6 平台；力扣只支持中国站 leetcode.cn）。数据库侧为 ojdata.*.platform CHECK 枚举。
+	//
+	// Example: CODEFORCES
+	Platform Platform  `json:"platform"`
+	RuleType *string   `json:"rule_type,omitempty"`
+	StartAt  time.Time `json:"start_at"`
+	Title    string    `json:"title"`
+	Url      *string   `json:"url,omitempty"`
 }
 
 // Class 班级（org.classes）。
@@ -309,6 +585,17 @@ type ClassPatchRequest struct {
 	Name *string `json:"name,omitempty"`
 }
 
+// ClassStatistics 班级统计（成员按当前 memberships 实时解析）。
+type ClassStatistics struct {
+	ActiveMembers *int               `json:"active_members,omitempty"`
+	AvgAc         float32            `json:"avg_ac"`
+	ClassId       openapi_types.UUID `json:"class_id"`
+	ClassName     string             `json:"class_name"`
+	Members       int                `json:"members"`
+	TotalAc       int                `json:"total_ac"`
+	WeekAc        int                `json:"week_ac"`
+}
+
 // ClassStatus 班级状态（org.classes.status CHECK）。ARCHIVED=归档（删除即归档，有成员引用时拒绝归档）。
 //
 // Example: ACTIVE
@@ -348,11 +635,130 @@ type ClassesPage struct {
 	Self string `json:"self"`
 }
 
+// Contest 站内比赛 + 个人参赛成绩。
+type Contest struct {
+	AcCount               *int               `json:"ac_count"`
+	EndAt                 *time.Time         `json:"end_at"`
+	ExternalContestId     *string            `json:"external_contest_id,omitempty"`
+	Id                    openapi_types.UUID `json:"id"`
+	Name                  string             `json:"name"`
+	OfficialRankAvailable bool               `json:"official_rank_available"`
+
+	// Phase 比赛阶段（**计算值，不落库**）：UPCOMING=未开始；RUNNING=进行中；FINISHED=已结束。
+	// 由 start_at/end_at 与当前时间比较得出；end_at 为 null 时按「进行中/已开始」处理。
+	//
+	//
+	// Example: FINISHED
+	Phase ContestPhase `json:"phase"`
+
+	// Platform OJ 平台（07 §3.6 / ADR-018 的 6 平台；力扣只支持中国站 leetcode.cn）。数据库侧为 ojdata.*.platform CHECK 枚举。
+	//
+	// Example: CODEFORCES
+	Platform   Platform  `json:"platform"`
+	Rank       *int      `json:"rank"`
+	StartAt    time.Time `json:"start_at"`
+	TotalCount *int      `json:"total_count,omitempty"`
+	Url        *string   `json:"url,omitempty"`
+}
+
+// ContestCalendarPage 赛历页（keyset 游标）。
+type ContestCalendarPage struct {
+	First string          `json:"first"`
+	Items []CalendarEntry `json:"items"`
+	Last  string          `json:"last"`
+	Next  *string         `json:"next"`
+	Prev  *string         `json:"prev"`
+	Self  string          `json:"self"`
+}
+
+// ContestMatrix 比赛站内榜（外部数据由 OJI 拉取、不落库）。
+type ContestMatrix struct {
+	ContestId             openapi_types.UUID `json:"contest_id"`
+	GeneratedAt           time.Time          `json:"generated_at"`
+	OfficialRankAvailable bool               `json:"official_rank_available"`
+
+	// Platform OJ 平台（07 §3.6 / ADR-018 的 6 平台；力扣只支持中国站 leetcode.cn）。数据库侧为 ojdata.*.platform CHECK 枚举。
+	//
+	// Example: CODEFORCES
+	Platform Platform               `json:"platform"`
+	Problems []ContestMatrixProblem `json:"problems"`
+	Rows     []ContestMatrixRow     `json:"rows"`
+}
+
+// ContestMatrixProblem 题列表项（来自外部题表缓存）。
+type ContestMatrixProblem struct {
+	AcCount     int     `json:"ac_count"`
+	ProblemKey  string  `json:"problem_key"`
+	ProblemName *string `json:"problem_name,omitempty"`
+}
+
+// ContestMatrixRow 站内榜一行。
+type ContestMatrixRow struct {
+	AcCount      int                `json:"ac_count"`
+	ClassName    *string            `json:"class_name"`
+	Name         string             `json:"name"`
+	OfficialRank *int               `json:"official_rank"`
+	Rank         *int               `json:"rank"`
+	UserId       openapi_types.UUID `json:"user_id"`
+	Username     string             `json:"username"`
+}
+
+// ContestPhase 比赛阶段（**计算值，不落库**）：UPCOMING=未开始；RUNNING=进行中；FINISHED=已结束。
+// 由 start_at/end_at 与当前时间比较得出；end_at 为 null 时按「进行中/已开始」处理。
+//
+// Example: FINISHED
+type ContestPhase string
+
+// ContestsPage 参赛记录页。
+type ContestsPage struct {
+	First string    `json:"first"`
+	Items []Contest `json:"items"`
+	Last  string    `json:"last"`
+	Next  *string   `json:"next"`
+	Prev  *string   `json:"prev"`
+	Self  string    `json:"self"`
+}
+
 // ErrorCode 稳定业务错误码（UPPER_SNAKE），与 HTTP 状态码解耦；前端按 code 分支，禁止解析 detail 文案。
 // 字典见 00 §5.3；行尾注释为默认映射的 HTTP 状态。
 //
 // Example: INVALID_ARGUMENT
 type ErrorCode string
+
+// Heatmap 热力图（Asia/Shanghai 自然日）。
+type Heatmap struct {
+	// Availability 统计能力声明：力扣无提交流水、无当日 AC 明细，相关维度必须在响应里说明。
+	Availability StatisticsAvailability `json:"availability"`
+	Days         []HeatmapDay           `json:"days"`
+	From         openapi_types.Date     `json:"from"`
+
+	// Mode 热力图模式（08 §1.2 heatmap_daily）。AC 模式按 distinct(platform,problem_key) 计数，**不含力扣 AC 明细**。
+	//
+	// Example: SUBMIT
+	Mode HeatmapMode        `json:"mode"`
+	To   openapi_types.Date `json:"to"`
+
+	// Totals 区间合计。
+	Totals *HeatmapTotals `json:"totals,omitempty"`
+}
+
+// HeatmapDay 单日计数；AC 不可得时为 null。
+type HeatmapDay struct {
+	Ac      *int               `json:"ac"`
+	Date    openapi_types.Date `json:"date"`
+	Submits int                `json:"submits"`
+}
+
+// HeatmapMode 热力图模式（08 §1.2 heatmap_daily）。AC 模式按 distinct(platform,problem_key) 计数，**不含力扣 AC 明细**。
+//
+// Example: SUBMIT
+type HeatmapMode string
+
+// HeatmapTotals 区间合计。
+type HeatmapTotals struct {
+	Ac      *int `json:"ac"`
+	Submits int  `json:"submits"`
+}
 
 // Page 游标分页页对象。next 为 null 表示末页；prev 为 null 表示第一页。
 // 链接均为同源相对 URL（保留当前过滤/排序参数）；本对象不含 total（00 §5.1 #5）。
@@ -392,6 +798,32 @@ type Page struct {
 type PasswordResetResponse struct {
 	// TemporaryPassword 一次性临时密码（客户端必须提示用户尽快修改）。
 	TemporaryPassword string `json:"temporary_password"`
+}
+
+// Platform OJ 平台（07 §3.6 / ADR-018 的 6 平台；力扣只支持中国站 leetcode.cn）。数据库侧为 ojdata.*.platform CHECK 枚举。
+//
+// Example: CODEFORCES
+type Platform string
+
+// PlatformStatistics 单平台统计；未绑定平台数值为 null（不是 0），力扣能力差异显式声明。
+type PlatformStatistics struct {
+	AcSubmits        *int  `json:"ac_submits"`
+	Bound            bool  `json:"bound"`
+	DailyAcAvailable *bool `json:"daily_ac_available,omitempty"`
+
+	// Platform OJ 平台（07 §3.6 / ADR-018 的 6 平台；力扣只支持中国站 leetcode.cn）。数据库侧为 ojdata.*.platform CHECK 枚举。
+	//
+	// Example: CODEFORCES
+	Platform               Platform   `json:"platform"`
+	SubmitHistoryAvailable *bool      `json:"submit_history_available,omitempty"`
+	TotalAc                *int       `json:"total_ac"`
+	TotalSubmits           *int       `json:"total_submits"`
+	UpdatedAt              *time.Time `json:"updated_at"`
+}
+
+// PlatformStatisticsList 分平台统计。
+type PlatformStatisticsList struct {
+	Items []PlatformStatistics `json:"items"`
 }
 
 // Problem RFC 9457 problem details。所有错误（handler、Session/CSRF/限流中间件、Nginx error_page）均为
@@ -437,6 +869,84 @@ type Problem struct {
 	//
 	// Example: about:blank
 	Type string `json:"type"`
+}
+
+// ProblemResolveItem 单条解析结果；未识别时 recognized=false 且其余字段为 null。
+type ProblemResolveItem struct {
+	Input       string                      `json:"input"`
+	Platform    *ProblemResolveItemPlatform `json:"platform"`
+	ProblemKey  *string                     `json:"problem_key"`
+	ProblemName *string                     `json:"problem_name"`
+	Recognized  bool                        `json:"recognized"`
+	Url         *string                     `json:"url"`
+}
+
+// ProblemResolveItemPlatform defines model for ProblemResolveItem.Platform.
+type ProblemResolveItemPlatform string
+
+// ProblemResolveRequest 题目解析请求：urls 或 text 至少给一个（都为空返回 400）。
+type ProblemResolveRequest struct {
+	Text *string  `json:"text"`
+	Urls []string `json:"urls"`
+}
+
+// ProblemResolveResponse 解析结果（顺序与输入一致）。
+type ProblemResolveResponse struct {
+	Items []ProblemResolveItem `json:"items"`
+}
+
+// RankingPeriod 排行榜周期（ojdata.ranking_snapshots.period CHECK）：CAREER=生涯；WEEK=本周（Asia/Shanghai 周一起算）。
+//
+// Example: CAREER
+type RankingPeriod string
+
+// RankingRow 排行榜行（GLOBAL/CLASS/TEAM 共用；组织字段为空表示不适用）。
+type RankingRow struct {
+	ClassId      *openapi_types.UUID `json:"class_id"`
+	ClassName    *string             `json:"class_name"`
+	LastSubmitAt *time.Time          `json:"last_submit_at"`
+	Name         string              `json:"name"`
+	Rank         int                 `json:"rank"`
+
+	// Role 用户角色。STUDENT=学生；ASSISTANT=助教；ADMIN=管理员；TEACHER=教师（只读、不得绑定 OJ）。
+	// 权限矩阵见 08 §0.1；数据库侧为 iam.users.role CHECK 枚举，须与本枚举一致。
+	//
+	//
+	// Example: STUDENT
+	Role      UserRole            `json:"role"`
+	Score     int                 `json:"score"`
+	TeamId    *openapi_types.UUID `json:"team_id"`
+	TeamName  *string             `json:"team_name"`
+	UserId    openapi_types.UUID  `json:"user_id"`
+	Username  string              `json:"username"`
+	WeekScore *int                `json:"week_score,omitempty"`
+}
+
+// RankingScope 排行榜范围（ojdata.ranking_snapshots.scope_type CHECK）。GLOBAL=全站；CLASS/TEAM 需 scope_id，且 GLOBAL 必须不带 scope_id（DB CHECK 同义）。
+//
+// Example: GLOBAL
+type RankingScope string
+
+// RankingsPage 排行榜页（读快照；含生成/过期时间）。
+type RankingsPage struct {
+	ExpiresAt   time.Time    `json:"expires_at"`
+	First       string       `json:"first"`
+	GeneratedAt time.Time    `json:"generated_at"`
+	Items       []RankingRow `json:"items"`
+	Last        string       `json:"last"`
+	Next        *string      `json:"next"`
+
+	// Period 排行榜周期（ojdata.ranking_snapshots.period CHECK）：CAREER=生涯；WEEK=本周（Asia/Shanghai 周一起算）。
+	//
+	// Example: CAREER
+	Period RankingPeriod `json:"period"`
+	Prev   *string       `json:"prev"`
+
+	// Scope 排行榜范围（ojdata.ranking_snapshots.scope_type CHECK）。GLOBAL=全站；CLASS/TEAM 需 scope_id，且 GLOBAL 必须不带 scope_id（DB CHECK 同义）。
+	//
+	// Example: GLOBAL
+	Scope RankingScope `json:"scope"`
+	Self  string       `json:"self"`
 }
 
 // RosterBatchKind 名单批次类型（org.roster_batches.kind CHECK），决定导入后写入哪一类班级归属。
@@ -543,6 +1053,72 @@ type RosterImportsPage struct {
 	Self string `json:"self"`
 }
 
+// StatisticsAvailability 统计能力声明：力扣无提交流水、无当日 AC 明细，相关维度必须在响应里说明。
+type StatisticsAvailability struct {
+	AcDetailAvailable      bool       `json:"ac_detail_available"`
+	ExcludedPlatforms      []Platform `json:"excluded_platforms"`
+	SubmitHistoryAvailable bool       `json:"submit_history_available"`
+}
+
+// StatsPeriod 统计周期（08 §2.1 第 1 条：today|week|month|year|career，对外用大写）。
+// 与 07 无关（不落库）；CAREER 为全期，其余按 Asia/Shanghai 自然日边界计算。
+//
+// Example: CAREER
+type StatsPeriod string
+
+// Submission 提交记录（ojdata.submissions；不写合成行）。
+type Submission struct {
+	ContestId        *string            `json:"contest_id,omitempty"`
+	CreatedAt        *time.Time         `json:"created_at,omitempty"`
+	ExternalSubmitId *string            `json:"external_submit_id,omitempty"`
+	Id               openapi_types.UUID `json:"id"`
+	Language         *string            `json:"language,omitempty"`
+
+	// Platform OJ 平台（07 §3.6 / ADR-018 的 6 平台；力扣只支持中国站 leetcode.cn）。数据库侧为 ojdata.*.platform CHECK 枚举。
+	//
+	// Example: CODEFORCES
+	Platform    Platform           `json:"platform"`
+	ProblemKey  string             `json:"problem_key"`
+	ProblemName *string            `json:"problem_name,omitempty"`
+	SubmittedAt time.Time          `json:"submitted_at"`
+	UserId      openapi_types.UUID `json:"user_id"`
+
+	// Verdict 判题结果（ojdata.submissions.verdict CHECK）。AC=通过；其余为失败详情；UNKNOWN=平台未给出可识别状态。
+	//
+	// Example: AC
+	Verdict Verdict `json:"verdict"`
+}
+
+// SubmissionAvailability 提交明细能力声明：力扣没有提交流水，读取时必须显式说明而不是返回看起来正常的空结果。
+type SubmissionAvailability struct {
+	ExcludedPlatforms []Platform `json:"excluded_platforms"`
+	HistoryAvailable  bool       `json:"history_available"`
+	Reason            *string    `json:"reason"`
+}
+
+// SubmissionsPage 提交记录页；availability 说明数据能力，不用 0/空数组冒充缺失数据。
+type SubmissionsPage struct {
+	// Availability 提交明细能力声明：力扣没有提交流水，读取时必须显式说明而不是返回看起来正常的空结果。
+	Availability SubmissionAvailability `json:"availability"`
+	First        string                 `json:"first"`
+	Items        []Submission           `json:"items"`
+	Last         string                 `json:"last"`
+	Next         *string                `json:"next"`
+	Prev         *string                `json:"prev"`
+	Self         string                 `json:"self"`
+}
+
+// TeamStatistics 团队统计。
+type TeamStatistics struct {
+	ActiveMembers *int               `json:"active_members,omitempty"`
+	AvgAc         float32            `json:"avg_ac"`
+	Members       int                `json:"members"`
+	TeamId        openapi_types.UUID `json:"team_id"`
+	TeamName      string             `json:"team_name"`
+	TotalAc       int                `json:"total_ac"`
+	WeekAc        int                `json:"week_ac"`
+}
+
 // User 用户投影。字段可见性受 08 §0.1 约束（student_id 仅本人/staff，email 仅 ADMIN；密码/令牌永不返回）。
 type User struct {
 	// AdminClassId 当前行政班 ID（org.memberships 投影）。
@@ -626,6 +1202,27 @@ type UserPatchRequest struct {
 // Example: STUDENT
 type UserRole string
 
+// UserStatistics 个人统计（OJD 唯一口径；前端不二次计算）。
+type UserStatistics struct {
+	ActiveDays *int `json:"active_days,omitempty"`
+
+	// Availability 统计能力声明：力扣无提交流水、无当日 AC 明细，相关维度必须在响应里说明。
+	Availability *StatisticsAvailability `json:"availability,omitempty"`
+	CareerAc     int                     `json:"career_ac"`
+	LastSubmitAt *time.Time              `json:"last_submit_at"`
+
+	// Period 统计周期（08 §2.1 第 1 条：today|week|month|year|career，对外用大写）。
+	// 与 07 无关（不落库）；CAREER 为全期，其余按 Asia/Shanghai 自然日边界计算。
+	//
+	//
+	// Example: CAREER
+	Period         StatsPeriod        `json:"period"`
+	PeriodAc       int                `json:"period_ac"`
+	PeriodSubmits  int                `json:"period_submits"`
+	SolvedProblems *int               `json:"solved_problems,omitempty"`
+	UserId         openapi_types.UUID `json:"user_id"`
+}
+
 // UserStatus 用户状态（iam.users.status CHECK）。ACTIVE=在校可用；LEFT=离校；GRADUATED=毕业；DISABLED=禁用。
 // 只有 ACTIVE 能登录与进入榜单/统计资格（08 §0.1 统一资格）。
 //
@@ -660,6 +1257,11 @@ type UsersPage struct {
 	// Example: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
 	Self string `json:"self"`
 }
+
+// Verdict 判题结果（ojdata.submissions.verdict CHECK）。AC=通过；其余为失败详情；UNKNOWN=平台未给出可识别状态。
+//
+// Example: AC
+type Verdict string
 
 // CsrfToken defines model for CsrfToken.
 type CsrfToken = string
@@ -765,6 +1367,69 @@ type GetClassMembersParams struct {
 	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
+// GetContestCalendarParams defines parameters for GetContestCalendar.
+type GetContestCalendarParams struct {
+	// From 区间起（含），RFC 3339；缺省 now-7d。
+	From *time.Time `form:"from,omitempty" json:"from,omitempty"`
+
+	// To 区间止（含），RFC 3339；缺省 now+30d。
+	To *time.Time `form:"to,omitempty" json:"to,omitempty"`
+
+	// Platform 按平台过滤。
+	Platform *Platform `form:"platform,omitempty" json:"platform,omitempty"`
+
+	// Phase 按阶段过滤（计算值）。
+	Phase *ContestPhase `form:"phase,omitempty" json:"phase,omitempty"`
+
+	// Limit 页大小（1..200，默认 50）。
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor 不透明游标（base64url）。
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// GetContestsParams defines parameters for GetContests.
+type GetContestsParams struct {
+	// Limit 页大小（1..100，默认 20）。
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor 不透明游标（base64url）。
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// UserId 按用户过滤；缺省当前用户。
+	UserId *openapi_types.UUID `form:"user_id,omitempty" json:"user_id,omitempty"`
+
+	// Platform 按平台过滤。
+	Platform *Platform `form:"platform,omitempty" json:"platform,omitempty"`
+
+	// Phase 按阶段过滤（计算值）。
+	Phase *ContestPhase `form:"phase,omitempty" json:"phase,omitempty"`
+}
+
+// PostProblemsResolveParams defines parameters for PostProblemsResolve.
+type PostProblemsResolveParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// GetRankingsParams defines parameters for GetRankings.
+type GetRankingsParams struct {
+	// Scope 排行榜范围；缺省 GLOBAL。
+	Scope *RankingScope `form:"scope,omitempty" json:"scope,omitempty"`
+
+	// ScopeId 范围实体 id（scope=CLASS/TEAM 必填；GLOBAL 禁止）。
+	ScopeId *openapi_types.UUID `form:"scope_id,omitempty" json:"scope_id,omitempty"`
+
+	// Period 周期；缺省 CAREER。
+	Period *RankingPeriod `form:"period,omitempty" json:"period,omitempty"`
+
+	// Limit 页大小（1..100，默认 20）。
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor 不透明游标（base64url）；非法/过期返回 400。
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
 // GetRosterImportsParams defines parameters for GetRosterImports.
 type GetRosterImportsParams struct {
 	// Limit 页大小，取值 1..100，默认 20。
@@ -797,6 +1462,33 @@ type PatchRosterImportParams struct {
 type GetRosterTemplateParams struct {
 	// Kind 模板类型。
 	Kind RosterBatchKind `form:"kind" json:"kind"`
+}
+
+// GetSubmissionsParams defines parameters for GetSubmissions.
+type GetSubmissionsParams struct {
+	// Limit 页大小（1..100，默认 20）。
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor 不透明游标（base64url）；首次省略，下一页取响应 next 链接。
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// UserId 按用户过滤；缺省当前登录用户。查看他人需 staff 权限。
+	UserId *openapi_types.UUID `form:"user_id,omitempty" json:"user_id,omitempty"`
+
+	// Platform 按平台过滤。
+	Platform *Platform `form:"platform,omitempty" json:"platform,omitempty"`
+
+	// Verdict 按判题结果过滤。
+	Verdict *Verdict `form:"verdict,omitempty" json:"verdict,omitempty"`
+
+	// ContestId 按平台比赛号过滤（平台内标识，非站内 UUID）。
+	ContestId *string `form:"contest_id,omitempty" json:"contest_id,omitempty"`
+
+	// From 提交时间下界（含），RFC 3339。
+	From *time.Time `form:"from,omitempty" json:"from,omitempty"`
+
+	// To 提交时间上界（含），RFC 3339。
+	To *time.Time `form:"to,omitempty" json:"to,omitempty"`
 }
 
 // GetUsersParams defines parameters for GetUsers.
@@ -833,6 +1525,24 @@ type PostUserPasswordResetParams struct {
 	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
 }
 
+// GetUserStatisticsParams defines parameters for GetUserStatistics.
+type GetUserStatisticsParams struct {
+	// Period 统计周期。
+	Period *StatsPeriod `form:"period,omitempty" json:"period,omitempty"`
+}
+
+// GetUserStatisticsHeatmapParams defines parameters for GetUserStatisticsHeatmap.
+type GetUserStatisticsHeatmapParams struct {
+	// From 区间起（含），date（Asia/Shanghai）。
+	From openapi_types.Date `form:"from" json:"from"`
+
+	// To 区间止（含），date；跨度上限 366 天。
+	To openapi_types.Date `form:"to" json:"to"`
+
+	// Mode 计数模式；缺省 SUBMIT。
+	Mode *HeatmapMode `form:"mode,omitempty" json:"mode,omitempty"`
+}
+
 // PostClassMergeJSONRequestBody defines body for PostClassMerge for application/json ContentType.
 type PostClassMergeJSONRequestBody = ClassMergeRequest
 
@@ -841,6 +1551,9 @@ type PostClassJSONRequestBody = ClassCreateRequest
 
 // PatchClassJSONRequestBody defines body for PatchClass for application/json ContentType.
 type PatchClassJSONRequestBody = ClassPatchRequest
+
+// PostProblemsResolveJSONRequestBody defines body for PostProblemsResolve for application/json ContentType.
+type PostProblemsResolveJSONRequestBody = ProblemResolveRequest
 
 // PostRosterImportMultipartRequestBody defines body for PostRosterImport for multipart/form-data ContentType.
 type PostRosterImportMultipartRequestBody = RosterImportCreateRequest
@@ -853,6 +1566,9 @@ type PatchUserJSONRequestBody = UserPatchRequest
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// GetAchievements 成就定义与进度
+	// (GET /api/achievements)
+	GetAchievements(w http.ResponseWriter, r *http.Request)
 	// PostClassMerge 合并班级（管理员）
 	// (POST /api/class-merges)
 	PostClassMerge(w http.ResponseWriter, r *http.Request, params PostClassMergeParams)
@@ -874,6 +1590,24 @@ type ServerInterface interface {
 	// GetClassMembers 班级成员
 	// (GET /api/classes/{id}/members)
 	GetClassMembers(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params GetClassMembersParams)
+	// GetClassStatistics 班级统计
+	// (GET /api/classes/{id}/statistics)
+	GetClassStatistics(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// GetContestCalendar 比赛赛历
+	// (GET /api/contest-calendar)
+	GetContestCalendar(w http.ResponseWriter, r *http.Request, params GetContestCalendarParams)
+	// GetContests 参赛记录列表
+	// (GET /api/contests)
+	GetContests(w http.ResponseWriter, r *http.Request, params GetContestsParams)
+	// GetContestMatrix 比赛站内榜
+	// (GET /api/contests/{id}/matrix)
+	GetContestMatrix(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// PostProblemsResolve 题目链接/文本解析（无写库）
+	// (POST /api/problems/resolve)
+	PostProblemsResolve(w http.ResponseWriter, r *http.Request, params PostProblemsResolveParams)
+	// GetRankings 排行榜
+	// (GET /api/rankings)
+	GetRankings(w http.ResponseWriter, r *http.Request, params GetRankingsParams)
 	// GetRosterImports 名单批次列表（管理员）
 	// (GET /api/roster-imports)
 	GetRosterImports(w http.ResponseWriter, r *http.Request, params GetRosterImportsParams)
@@ -889,6 +1623,15 @@ type ServerInterface interface {
 	// GetRosterTemplate 下载名单模板（管理员）
 	// (GET /api/roster-templates)
 	GetRosterTemplate(w http.ResponseWriter, r *http.Request, params GetRosterTemplateParams)
+	// GetSubmissions 提交记录列表
+	// (GET /api/submissions)
+	GetSubmissions(w http.ResponseWriter, r *http.Request, params GetSubmissionsParams)
+	// GetSubmission 提交详情
+	// (GET /api/submissions/{id})
+	GetSubmission(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// GetTeamStatistics 团队统计
+	// (GET /api/teams/{id}/statistics)
+	GetTeamStatistics(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// GetUsers 用户列表（staff）
 	// (GET /api/users)
 	GetUsers(w http.ResponseWriter, r *http.Request, params GetUsersParams)
@@ -901,6 +1644,15 @@ type ServerInterface interface {
 	// PostUserPasswordReset 重置用户密码（管理员）
 	// (POST /api/users/{id}/password-resets)
 	PostUserPasswordReset(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PostUserPasswordResetParams)
+	// GetUserStatistics 个人统计
+	// (GET /api/users/{id}/statistics)
+	GetUserStatistics(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params GetUserStatisticsParams)
+	// GetUserStatisticsHeatmap 个人热力图
+	// (GET /api/users/{id}/statistics/heatmap)
+	GetUserStatisticsHeatmap(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params GetUserStatisticsHeatmapParams)
+	// GetUserStatisticsPlatforms 个人分平台统计
+	// (GET /api/users/{id}/statistics/platforms)
+	GetUserStatisticsPlatforms(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -911,6 +1663,20 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// GetAchievements operation middleware
+func (siw *ServerInterfaceWrapper) GetAchievements(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAchievements(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // PostClassMerge operation middleware
 func (siw *ServerInterfaceWrapper) PostClassMerge(w http.ResponseWriter, r *http.Request) {
@@ -1263,6 +2029,371 @@ func (siw *ServerInterfaceWrapper) GetClassMembers(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// GetClassStatistics operation middleware
+func (siw *ServerInterfaceWrapper) GetClassStatistics(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetClassStatistics(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetContestCalendar operation middleware
+func (siw *ServerInterfaceWrapper) GetContestCalendar(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetContestCalendarParams
+
+	// ------------- Optional query parameter "from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "from", r.URL.Query(), &params.From, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "from"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "from", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "to", r.URL.Query(), &params.To, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "to"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "to", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "platform" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "platform", r.URL.Query(), &params.Platform, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "platform"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "platform", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "phase" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "phase", r.URL.Query(), &params.Phase, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "phase"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "phase", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetContestCalendar(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetContests operation middleware
+func (siw *ServerInterfaceWrapper) GetContests(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetContestsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "user_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "user_id", r.URL.Query(), &params.UserId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "user_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "platform" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "platform", r.URL.Query(), &params.Platform, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "platform"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "platform", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "phase" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "phase", r.URL.Query(), &params.Phase, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "phase"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "phase", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetContests(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetContestMatrix operation middleware
+func (siw *ServerInterfaceWrapper) GetContestMatrix(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetContestMatrix(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostProblemsResolve operation middleware
+func (siw *ServerInterfaceWrapper) PostProblemsResolve(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PostProblemsResolveParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostProblemsResolve(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetRankings operation middleware
+func (siw *ServerInterfaceWrapper) GetRankings(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetRankingsParams
+
+	// ------------- Optional query parameter "scope" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "scope", r.URL.Query(), &params.Scope, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "scope"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "scope", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "scope_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "scope_id", r.URL.Query(), &params.ScopeId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "scope_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "scope_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "period" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "period", r.URL.Query(), &params.Period, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "period"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "period", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetRankings(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetRosterImports operation middleware
 func (siw *ServerInterfaceWrapper) GetRosterImports(w http.ResponseWriter, r *http.Request) {
 
@@ -1484,6 +2615,182 @@ func (siw *ServerInterfaceWrapper) GetRosterTemplate(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetRosterTemplate(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetSubmissions operation middleware
+func (siw *ServerInterfaceWrapper) GetSubmissions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetSubmissionsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "user_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "user_id", r.URL.Query(), &params.UserId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "user_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "platform" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "platform", r.URL.Query(), &params.Platform, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "platform"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "platform", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "verdict" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "verdict", r.URL.Query(), &params.Verdict, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "verdict"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "verdict", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "contest_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "contest_id", r.URL.Query(), &params.ContestId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "contest_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "contest_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "from", r.URL.Query(), &params.From, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "from"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "from", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "to", r.URL.Query(), &params.To, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "to"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "to", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSubmissions(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetSubmission operation middleware
+func (siw *ServerInterfaceWrapper) GetSubmission(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSubmission(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTeamStatistics operation middleware
+func (siw *ServerInterfaceWrapper) GetTeamStatistics(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTeamStatistics(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1725,6 +3032,142 @@ func (siw *ServerInterfaceWrapper) PostUserPasswordReset(w http.ResponseWriter, 
 	handler.ServeHTTP(w, r)
 }
 
+// GetUserStatistics operation middleware
+func (siw *ServerInterfaceWrapper) GetUserStatistics(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetUserStatisticsParams
+
+	// ------------- Optional query parameter "period" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "period", r.URL.Query(), &params.Period, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "period"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "period", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetUserStatistics(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetUserStatisticsHeatmap operation middleware
+func (siw *ServerInterfaceWrapper) GetUserStatisticsHeatmap(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetUserStatisticsHeatmapParams
+
+	// ------------- Required query parameter "from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "from", r.URL.Query(), &params.From, runtime.BindQueryParameterOptions{Type: "string", Format: "date"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "from"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "from", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "to", r.URL.Query(), &params.To, runtime.BindQueryParameterOptions{Type: "string", Format: "date"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "to"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "to", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "mode" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "mode", r.URL.Query(), &params.Mode, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "mode"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "mode", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetUserStatisticsHeatmap(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetUserStatisticsPlatforms operation middleware
+func (siw *ServerInterfaceWrapper) GetUserStatisticsPlatforms(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetUserStatisticsPlatforms(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -1861,6 +3304,19 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/roster-imports/{id}", wrapper.GetRosterImport)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/roster-imports/{id}", wrapper.PatchRosterImport)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/roster-templates", wrapper.GetRosterTemplate)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/submissions", wrapper.GetSubmissions)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/submissions/{id}", wrapper.GetSubmission)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/users/{id}/statistics", wrapper.GetUserStatistics)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/users/{id}/statistics/heatmap", wrapper.GetUserStatisticsHeatmap)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/users/{id}/statistics/platforms", wrapper.GetUserStatisticsPlatforms)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/classes/{id}/statistics", wrapper.GetClassStatistics)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/teams/{id}/statistics", wrapper.GetTeamStatistics)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/rankings", wrapper.GetRankings)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/achievements", wrapper.GetAchievements)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/contests", wrapper.GetContests)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/contests/{id}/matrix", wrapper.GetContestMatrix)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/contest-calendar", wrapper.GetContestCalendar)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/problems/resolve", wrapper.PostProblemsResolve)
 
 	return m
 }
@@ -1889,6 +3345,43 @@ type UnauthenticatedApplicationProblemPlusJSONResponse Problem
 type UnprocessableApplicationProblemPlusJSONResponse Problem
 
 type UnsupportedMediaTypeApplicationProblemPlusJSONResponse Problem
+
+type GetAchievementsRequestObject struct {
+}
+
+type GetAchievementsResponseObject interface {
+	VisitGetAchievementsResponse(w http.ResponseWriter) error
+}
+
+type GetAchievements200JSONResponse AchievementsResponse
+
+func (response GetAchievements200JSONResponse) VisitGetAchievementsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAchievements401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetAchievements401ApplicationProblemPlusJSONResponse) VisitGetAchievementsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
 
 type PostClassMergeRequestObject struct {
 	Params PostClassMergeParams
@@ -2540,6 +4033,411 @@ func (response GetClassMembers404ApplicationProblemPlusJSONResponse) VisitGetCla
 	return err
 }
 
+type GetClassStatisticsRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetClassStatisticsResponseObject interface {
+	VisitGetClassStatisticsResponse(w http.ResponseWriter) error
+}
+
+type GetClassStatistics200JSONResponse ClassStatistics
+
+func (response GetClassStatistics200JSONResponse) VisitGetClassStatisticsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetClassStatistics400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetClassStatistics400ApplicationProblemPlusJSONResponse) VisitGetClassStatisticsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetClassStatistics401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetClassStatistics401ApplicationProblemPlusJSONResponse) VisitGetClassStatisticsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetClassStatistics403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetClassStatistics403ApplicationProblemPlusJSONResponse) VisitGetClassStatisticsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetClassStatistics404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetClassStatistics404ApplicationProblemPlusJSONResponse) VisitGetClassStatisticsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetContestCalendarRequestObject struct {
+	Params GetContestCalendarParams
+}
+
+type GetContestCalendarResponseObject interface {
+	VisitGetContestCalendarResponse(w http.ResponseWriter) error
+}
+
+type GetContestCalendar200JSONResponse ContestCalendarPage
+
+func (response GetContestCalendar200JSONResponse) VisitGetContestCalendarResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetContestCalendar400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetContestCalendar400ApplicationProblemPlusJSONResponse) VisitGetContestCalendarResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetContestCalendar401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetContestCalendar401ApplicationProblemPlusJSONResponse) VisitGetContestCalendarResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetContestsRequestObject struct {
+	Params GetContestsParams
+}
+
+type GetContestsResponseObject interface {
+	VisitGetContestsResponse(w http.ResponseWriter) error
+}
+
+type GetContests200JSONResponse ContestsPage
+
+func (response GetContests200JSONResponse) VisitGetContestsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetContests400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetContests400ApplicationProblemPlusJSONResponse) VisitGetContestsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetContests401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetContests401ApplicationProblemPlusJSONResponse) VisitGetContestsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetContests403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetContests403ApplicationProblemPlusJSONResponse) VisitGetContestsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetContestMatrixRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetContestMatrixResponseObject interface {
+	VisitGetContestMatrixResponse(w http.ResponseWriter) error
+}
+
+type GetContestMatrix200JSONResponse ContestMatrix
+
+func (response GetContestMatrix200JSONResponse) VisitGetContestMatrixResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetContestMatrix400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetContestMatrix400ApplicationProblemPlusJSONResponse) VisitGetContestMatrixResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetContestMatrix401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetContestMatrix401ApplicationProblemPlusJSONResponse) VisitGetContestMatrixResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetContestMatrix403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetContestMatrix403ApplicationProblemPlusJSONResponse) VisitGetContestMatrixResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetContestMatrix404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetContestMatrix404ApplicationProblemPlusJSONResponse) VisitGetContestMatrixResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostProblemsResolveRequestObject struct {
+	Params PostProblemsResolveParams
+	Body   *PostProblemsResolveJSONRequestBody
+}
+
+type PostProblemsResolveResponseObject interface {
+	VisitPostProblemsResolveResponse(w http.ResponseWriter) error
+}
+
+type PostProblemsResolve200JSONResponse ProblemResolveResponse
+
+func (response PostProblemsResolve200JSONResponse) VisitPostProblemsResolveResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostProblemsResolve400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PostProblemsResolve400ApplicationProblemPlusJSONResponse) VisitPostProblemsResolveResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostProblemsResolve401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PostProblemsResolve401ApplicationProblemPlusJSONResponse) VisitPostProblemsResolveResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRankingsRequestObject struct {
+	Params GetRankingsParams
+}
+
+type GetRankingsResponseObject interface {
+	VisitGetRankingsResponse(w http.ResponseWriter) error
+}
+
+type GetRankings200JSONResponse RankingsPage
+
+func (response GetRankings200JSONResponse) VisitGetRankingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRankings400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetRankings400ApplicationProblemPlusJSONResponse) VisitGetRankingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRankings401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetRankings401ApplicationProblemPlusJSONResponse) VisitGetRankingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetRosterImportsRequestObject struct {
 	Params GetRosterImportsParams
 }
@@ -3057,6 +4955,232 @@ func (response GetRosterTemplate403ApplicationProblemPlusJSONResponse) VisitGetR
 	return err
 }
 
+type GetSubmissionsRequestObject struct {
+	Params GetSubmissionsParams
+}
+
+type GetSubmissionsResponseObject interface {
+	VisitGetSubmissionsResponse(w http.ResponseWriter) error
+}
+
+type GetSubmissions200JSONResponse SubmissionsPage
+
+func (response GetSubmissions200JSONResponse) VisitGetSubmissionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSubmissions400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetSubmissions400ApplicationProblemPlusJSONResponse) VisitGetSubmissionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSubmissions401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetSubmissions401ApplicationProblemPlusJSONResponse) VisitGetSubmissionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSubmissions403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetSubmissions403ApplicationProblemPlusJSONResponse) VisitGetSubmissionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSubmissionRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetSubmissionResponseObject interface {
+	VisitGetSubmissionResponse(w http.ResponseWriter) error
+}
+
+type GetSubmission200JSONResponse Submission
+
+func (response GetSubmission200JSONResponse) VisitGetSubmissionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSubmission400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetSubmission400ApplicationProblemPlusJSONResponse) VisitGetSubmissionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSubmission401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetSubmission401ApplicationProblemPlusJSONResponse) VisitGetSubmissionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSubmission404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetSubmission404ApplicationProblemPlusJSONResponse) VisitGetSubmissionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeamStatisticsRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetTeamStatisticsResponseObject interface {
+	VisitGetTeamStatisticsResponse(w http.ResponseWriter) error
+}
+
+type GetTeamStatistics200JSONResponse TeamStatistics
+
+func (response GetTeamStatistics200JSONResponse) VisitGetTeamStatisticsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeamStatistics400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetTeamStatistics400ApplicationProblemPlusJSONResponse) VisitGetTeamStatisticsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeamStatistics401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetTeamStatistics401ApplicationProblemPlusJSONResponse) VisitGetTeamStatisticsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeamStatistics403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetTeamStatistics403ApplicationProblemPlusJSONResponse) VisitGetTeamStatisticsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeamStatistics404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetTeamStatistics404ApplicationProblemPlusJSONResponse) VisitGetTeamStatisticsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetUsersRequestObject struct {
 	Params GetUsersParams
 }
@@ -3429,8 +5553,271 @@ func (response PostUserPasswordReset429ApplicationProblemPlusJSONResponse) Visit
 	return err
 }
 
+type GetUserStatisticsRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params GetUserStatisticsParams
+}
+
+type GetUserStatisticsResponseObject interface {
+	VisitGetUserStatisticsResponse(w http.ResponseWriter) error
+}
+
+type GetUserStatistics200JSONResponse UserStatistics
+
+func (response GetUserStatistics200JSONResponse) VisitGetUserStatisticsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUserStatistics400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetUserStatistics400ApplicationProblemPlusJSONResponse) VisitGetUserStatisticsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUserStatistics401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetUserStatistics401ApplicationProblemPlusJSONResponse) VisitGetUserStatisticsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUserStatistics403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetUserStatistics403ApplicationProblemPlusJSONResponse) VisitGetUserStatisticsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUserStatistics404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetUserStatistics404ApplicationProblemPlusJSONResponse) VisitGetUserStatisticsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUserStatisticsHeatmapRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params GetUserStatisticsHeatmapParams
+}
+
+type GetUserStatisticsHeatmapResponseObject interface {
+	VisitGetUserStatisticsHeatmapResponse(w http.ResponseWriter) error
+}
+
+type GetUserStatisticsHeatmap200JSONResponse Heatmap
+
+func (response GetUserStatisticsHeatmap200JSONResponse) VisitGetUserStatisticsHeatmapResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUserStatisticsHeatmap400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetUserStatisticsHeatmap400ApplicationProblemPlusJSONResponse) VisitGetUserStatisticsHeatmapResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUserStatisticsHeatmap401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetUserStatisticsHeatmap401ApplicationProblemPlusJSONResponse) VisitGetUserStatisticsHeatmapResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUserStatisticsHeatmap403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetUserStatisticsHeatmap403ApplicationProblemPlusJSONResponse) VisitGetUserStatisticsHeatmapResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUserStatisticsHeatmap404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetUserStatisticsHeatmap404ApplicationProblemPlusJSONResponse) VisitGetUserStatisticsHeatmapResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUserStatisticsPlatformsRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetUserStatisticsPlatformsResponseObject interface {
+	VisitGetUserStatisticsPlatformsResponse(w http.ResponseWriter) error
+}
+
+type GetUserStatisticsPlatforms200JSONResponse PlatformStatisticsList
+
+func (response GetUserStatisticsPlatforms200JSONResponse) VisitGetUserStatisticsPlatformsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUserStatisticsPlatforms400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetUserStatisticsPlatforms400ApplicationProblemPlusJSONResponse) VisitGetUserStatisticsPlatformsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUserStatisticsPlatforms401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetUserStatisticsPlatforms401ApplicationProblemPlusJSONResponse) VisitGetUserStatisticsPlatformsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUserStatisticsPlatforms403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetUserStatisticsPlatforms403ApplicationProblemPlusJSONResponse) VisitGetUserStatisticsPlatformsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUserStatisticsPlatforms404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetUserStatisticsPlatforms404ApplicationProblemPlusJSONResponse) VisitGetUserStatisticsPlatformsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// GetAchievements 成就定义与进度
+	// (GET /api/achievements)
+	GetAchievements(ctx context.Context, request GetAchievementsRequestObject) (GetAchievementsResponseObject, error)
 	// PostClassMerge 合并班级（管理员）
 	// (POST /api/class-merges)
 	PostClassMerge(ctx context.Context, request PostClassMergeRequestObject) (PostClassMergeResponseObject, error)
@@ -3452,6 +5839,24 @@ type StrictServerInterface interface {
 	// GetClassMembers 班级成员
 	// (GET /api/classes/{id}/members)
 	GetClassMembers(ctx context.Context, request GetClassMembersRequestObject) (GetClassMembersResponseObject, error)
+	// GetClassStatistics 班级统计
+	// (GET /api/classes/{id}/statistics)
+	GetClassStatistics(ctx context.Context, request GetClassStatisticsRequestObject) (GetClassStatisticsResponseObject, error)
+	// GetContestCalendar 比赛赛历
+	// (GET /api/contest-calendar)
+	GetContestCalendar(ctx context.Context, request GetContestCalendarRequestObject) (GetContestCalendarResponseObject, error)
+	// GetContests 参赛记录列表
+	// (GET /api/contests)
+	GetContests(ctx context.Context, request GetContestsRequestObject) (GetContestsResponseObject, error)
+	// GetContestMatrix 比赛站内榜
+	// (GET /api/contests/{id}/matrix)
+	GetContestMatrix(ctx context.Context, request GetContestMatrixRequestObject) (GetContestMatrixResponseObject, error)
+	// PostProblemsResolve 题目链接/文本解析（无写库）
+	// (POST /api/problems/resolve)
+	PostProblemsResolve(ctx context.Context, request PostProblemsResolveRequestObject) (PostProblemsResolveResponseObject, error)
+	// GetRankings 排行榜
+	// (GET /api/rankings)
+	GetRankings(ctx context.Context, request GetRankingsRequestObject) (GetRankingsResponseObject, error)
 	// GetRosterImports 名单批次列表（管理员）
 	// (GET /api/roster-imports)
 	GetRosterImports(ctx context.Context, request GetRosterImportsRequestObject) (GetRosterImportsResponseObject, error)
@@ -3467,6 +5872,15 @@ type StrictServerInterface interface {
 	// GetRosterTemplate 下载名单模板（管理员）
 	// (GET /api/roster-templates)
 	GetRosterTemplate(ctx context.Context, request GetRosterTemplateRequestObject) (GetRosterTemplateResponseObject, error)
+	// GetSubmissions 提交记录列表
+	// (GET /api/submissions)
+	GetSubmissions(ctx context.Context, request GetSubmissionsRequestObject) (GetSubmissionsResponseObject, error)
+	// GetSubmission 提交详情
+	// (GET /api/submissions/{id})
+	GetSubmission(ctx context.Context, request GetSubmissionRequestObject) (GetSubmissionResponseObject, error)
+	// GetTeamStatistics 团队统计
+	// (GET /api/teams/{id}/statistics)
+	GetTeamStatistics(ctx context.Context, request GetTeamStatisticsRequestObject) (GetTeamStatisticsResponseObject, error)
 	// GetUsers 用户列表（staff）
 	// (GET /api/users)
 	GetUsers(ctx context.Context, request GetUsersRequestObject) (GetUsersResponseObject, error)
@@ -3479,6 +5893,15 @@ type StrictServerInterface interface {
 	// PostUserPasswordReset 重置用户密码（管理员）
 	// (POST /api/users/{id}/password-resets)
 	PostUserPasswordReset(ctx context.Context, request PostUserPasswordResetRequestObject) (PostUserPasswordResetResponseObject, error)
+	// GetUserStatistics 个人统计
+	// (GET /api/users/{id}/statistics)
+	GetUserStatistics(ctx context.Context, request GetUserStatisticsRequestObject) (GetUserStatisticsResponseObject, error)
+	// GetUserStatisticsHeatmap 个人热力图
+	// (GET /api/users/{id}/statistics/heatmap)
+	GetUserStatisticsHeatmap(ctx context.Context, request GetUserStatisticsHeatmapRequestObject) (GetUserStatisticsHeatmapResponseObject, error)
+	// GetUserStatisticsPlatforms 个人分平台统计
+	// (GET /api/users/{id}/statistics/platforms)
+	GetUserStatisticsPlatforms(ctx context.Context, request GetUserStatisticsPlatformsRequestObject) (GetUserStatisticsPlatformsResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -3521,6 +5944,30 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// GetAchievements operation middleware
+func (sh *strictHandler) GetAchievements(w http.ResponseWriter, r *http.Request) {
+	var request GetAchievementsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetAchievements(ctx, request.(GetAchievementsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAchievements")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAchievementsResponseObject); ok {
+		if err := validResponse.VisitGetAchievementsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // PostClassMerge operation middleware
@@ -3729,6 +6176,169 @@ func (sh *strictHandler) GetClassMembers(w http.ResponseWriter, r *http.Request,
 	}
 }
 
+// GetClassStatistics operation middleware
+func (sh *strictHandler) GetClassStatistics(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetClassStatisticsRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetClassStatistics(ctx, request.(GetClassStatisticsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetClassStatistics")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetClassStatisticsResponseObject); ok {
+		if err := validResponse.VisitGetClassStatisticsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetContestCalendar operation middleware
+func (sh *strictHandler) GetContestCalendar(w http.ResponseWriter, r *http.Request, params GetContestCalendarParams) {
+	var request GetContestCalendarRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetContestCalendar(ctx, request.(GetContestCalendarRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetContestCalendar")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetContestCalendarResponseObject); ok {
+		if err := validResponse.VisitGetContestCalendarResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetContests operation middleware
+func (sh *strictHandler) GetContests(w http.ResponseWriter, r *http.Request, params GetContestsParams) {
+	var request GetContestsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetContests(ctx, request.(GetContestsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetContests")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetContestsResponseObject); ok {
+		if err := validResponse.VisitGetContestsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetContestMatrix operation middleware
+func (sh *strictHandler) GetContestMatrix(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetContestMatrixRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetContestMatrix(ctx, request.(GetContestMatrixRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetContestMatrix")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetContestMatrixResponseObject); ok {
+		if err := validResponse.VisitGetContestMatrixResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PostProblemsResolve operation middleware
+func (sh *strictHandler) PostProblemsResolve(w http.ResponseWriter, r *http.Request, params PostProblemsResolveParams) {
+	var request PostProblemsResolveRequestObject
+
+	request.Params = params
+
+	var body PostProblemsResolveJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PostProblemsResolve(ctx, request.(PostProblemsResolveRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PostProblemsResolve")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PostProblemsResolveResponseObject); ok {
+		if err := validResponse.VisitPostProblemsResolveResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetRankings operation middleware
+func (sh *strictHandler) GetRankings(w http.ResponseWriter, r *http.Request, params GetRankingsParams) {
+	var request GetRankingsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetRankings(ctx, request.(GetRankingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetRankings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetRankingsResponseObject); ok {
+		if err := validResponse.VisitGetRankingsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetRosterImports operation middleware
 func (sh *strictHandler) GetRosterImports(w http.ResponseWriter, r *http.Request, params GetRosterImportsParams) {
 	var request GetRosterImportsRequestObject
@@ -3874,6 +6484,84 @@ func (sh *strictHandler) GetRosterTemplate(w http.ResponseWriter, r *http.Reques
 	}
 }
 
+// GetSubmissions operation middleware
+func (sh *strictHandler) GetSubmissions(w http.ResponseWriter, r *http.Request, params GetSubmissionsParams) {
+	var request GetSubmissionsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetSubmissions(ctx, request.(GetSubmissionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSubmissions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSubmissionsResponseObject); ok {
+		if err := validResponse.VisitGetSubmissionsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSubmission operation middleware
+func (sh *strictHandler) GetSubmission(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetSubmissionRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetSubmission(ctx, request.(GetSubmissionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSubmission")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSubmissionResponseObject); ok {
+		if err := validResponse.VisitGetSubmissionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTeamStatistics operation middleware
+func (sh *strictHandler) GetTeamStatistics(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetTeamStatisticsRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetTeamStatistics(ctx, request.(GetTeamStatisticsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTeamStatistics")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTeamStatisticsResponseObject); ok {
+		if err := validResponse.VisitGetTeamStatisticsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetUsers operation middleware
 func (sh *strictHandler) GetUsers(w http.ResponseWriter, r *http.Request, params GetUsersParams) {
 	var request GetUsersRequestObject
@@ -3980,6 +6668,86 @@ func (sh *strictHandler) PostUserPasswordReset(w http.ResponseWriter, r *http.Re
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PostUserPasswordResetResponseObject); ok {
 		if err := validResponse.VisitPostUserPasswordResetResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetUserStatistics operation middleware
+func (sh *strictHandler) GetUserStatistics(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params GetUserStatisticsParams) {
+	var request GetUserStatisticsRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetUserStatistics(ctx, request.(GetUserStatisticsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetUserStatistics")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetUserStatisticsResponseObject); ok {
+		if err := validResponse.VisitGetUserStatisticsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetUserStatisticsHeatmap operation middleware
+func (sh *strictHandler) GetUserStatisticsHeatmap(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params GetUserStatisticsHeatmapParams) {
+	var request GetUserStatisticsHeatmapRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetUserStatisticsHeatmap(ctx, request.(GetUserStatisticsHeatmapRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetUserStatisticsHeatmap")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetUserStatisticsHeatmapResponseObject); ok {
+		if err := validResponse.VisitGetUserStatisticsHeatmapResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetUserStatisticsPlatforms operation middleware
+func (sh *strictHandler) GetUserStatisticsPlatforms(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetUserStatisticsPlatformsRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetUserStatisticsPlatforms(ctx, request.(GetUserStatisticsPlatformsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetUserStatisticsPlatforms")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetUserStatisticsPlatformsResponseObject); ok {
+		if err := validResponse.VisitGetUserStatisticsPlatformsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

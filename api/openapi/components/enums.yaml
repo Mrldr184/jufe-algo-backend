@@ -56,3 +56,66 @@ RosterImportCommitStatus:
   enum: [COMMITTED]
   example: COMMITTED
 
+# -----------------------------------------------------------------------------
+# W3 新增枚举（OJD）。取值与 07 §3.6 的 CHECK 约束逐值一致；派生枚举标注来源。
+# -----------------------------------------------------------------------------
+Platform:
+  type: string
+  description: OJ 平台（07 §3.6 / ADR-018 的 6 平台；力扣只支持中国站 leetcode.cn）。数据库侧为 ojdata.*.platform CHECK 枚举。
+  enum: [CODEFORCES, ATCODER, NOWCODER, LUOGU, QOJ, LEETCODE]
+  example: CODEFORCES
+
+Verdict:
+  type: string
+  description: 判题结果（ojdata.submissions.verdict CHECK）。AC=通过；其余为失败详情；UNKNOWN=平台未给出可识别状态。
+  enum:
+    - AC
+    - WRONG_ANSWER
+    - TIME_LIMIT_EXCEEDED
+    - MEMORY_LIMIT_EXCEEDED
+    - RUNTIME_ERROR
+    - COMPILE_ERROR
+    - OUTPUT_LIMIT_EXCEEDED
+    - PRESENTATION_ERROR
+    - UNKNOWN
+  example: AC
+
+StatsPeriod:
+  type: string
+  description: |
+    统计周期（08 §2.1 第 1 条：today|week|month|year|career，对外用大写）。
+    与 07 无关（不落库）；CAREER 为全期，其余按 Asia/Shanghai 自然日边界计算。
+  enum: [TODAY, WEEK, MONTH, YEAR, CAREER]
+  example: CAREER
+
+HeatmapMode:
+  type: string
+  description: 热力图模式（08 §1.2 heatmap_daily）。AC 模式按 distinct(platform,problem_key) 计数，**不含力扣 AC 明细**。
+  enum: [SUBMIT, AC]
+  example: SUBMIT
+
+RankingScope:
+  type: string
+  description: 排行榜范围（ojdata.ranking_snapshots.scope_type CHECK）。GLOBAL=全站；CLASS/TEAM 需 scope_id，且 GLOBAL 必须不带 scope_id（DB CHECK 同义）。
+  enum: [GLOBAL, CLASS, TEAM]
+  example: GLOBAL
+
+RankingPeriod:
+  type: string
+  description: 排行榜周期（ojdata.ranking_snapshots.period CHECK）：CAREER=生涯；WEEK=本周（Asia/Shanghai 周一起算）。
+  enum: [CAREER, WEEK]
+  example: CAREER
+
+AchievementSource:
+  type: string
+  description: 成就解锁来源（ojdata.achievement_unlocks.source CHECK）：ALGO=自动规则；ADMIN=人工补录；BACKFILL=上线回填。
+  enum: [ALGO, ADMIN, BACKFILL]
+  example: ALGO
+
+ContestPhase:
+  type: string
+  description: |
+    比赛阶段（**计算值，不落库**）：UPCOMING=未开始；RUNNING=进行中；FINISHED=已结束。
+    由 start_at/end_at 与当前时间比较得出；end_at 为 null 时按「进行中/已开始」处理。
+  enum: [UPCOMING, RUNNING, FINISHED]
+  example: FINISHED

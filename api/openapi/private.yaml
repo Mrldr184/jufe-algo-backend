@@ -28,6 +28,10 @@ tags:
     description: TEAM：团队/成员/申请/转让（W3+）。
   - name: oj-accounts
     description: OJI：OJ 绑定/换绑/解绑、同步任务、插件授权（W3+）。
+  - name: submissions
+    description: OJD：提交记录列表/详情（力扣无明细，能力差异显式声明）。
+  - name: problems
+    description: OJD：题目链接/文本解析（纯函数，不查库不写库）。
   - name: statistics
     description: OJD：个人/班级/团队统计、排行榜、提交、比赛（W3+）。
   - name: tasks
@@ -578,6 +582,560 @@ paths:
           $ref: './components/errors.yaml#/responses/Unauthenticated'
         '403':
           $ref: './components/errors.yaml#/responses/Forbidden'
+  # ── OJD：submissions ──────────────────────────────────────────────────
+  /api/submissions:
+    get:
+      operationId: getSubmissions
+      tags: [submissions]
+      summary: 提交记录列表
+      description: |
+        分页返回提交记录；本人或 staff 可查（08 §0.1）。游标为 opaque base64url，客户端不得解析。
+        **力扣没有提交明细**（只聚合汇总）：platform=LEETCODE 时 items 为空且 availability.history_available=false；
+        混合筛选时该平台同样被排除并列入 availability.excluded_platforms —— 不用 0 或空数组冒充「有数据」。
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: 页大小（1..100，默认 20）。
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: cursor
+          in: query
+          required: false
+          description: 不透明游标（base64url）；首次省略，下一页取响应 next 链接。
+          schema:
+            type: string
+            maxLength: 512
+        - name: user_id
+          in: query
+          required: false
+          description: 按用户过滤；缺省当前登录用户。查看他人需 staff 权限。
+          schema:
+            type: string
+            format: uuid
+        - name: platform
+          in: query
+          required: false
+          description: 按平台过滤。
+          schema:
+            $ref: './components/enums.yaml#/Platform'
+        - name: verdict
+          in: query
+          required: false
+          description: 按判题结果过滤。
+          schema:
+            $ref: './components/enums.yaml#/Verdict'
+        - name: contest_id
+          in: query
+          required: false
+          description: 按平台比赛号过滤（平台内标识，非站内 UUID）。
+          schema:
+            type: string
+            maxLength: 64
+        - name: from
+          in: query
+          required: false
+          description: 提交时间下界（含），RFC 3339。
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: false
+          description: 提交时间上界（含），RFC 3339。
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: 提交记录页（含能力声明）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmissionsPage'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+
+  /api/submissions/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 提交记录 UUIDv7。
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getSubmission
+      tags: [submissions]
+      summary: 提交详情
+      description: 本人或 staff 可读；无权查看与不存在**一律 404**，不泄露存在性（08 §0.1）。
+      responses:
+        '200':
+          description: 提交详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Submission'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+
+  # ── OJD：statistics ───────────────────────────────────────────────────
+  /api/users/{id}/statistics:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 用户 UUIDv7。
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getUserStatistics
+      tags: [statistics]
+      summary: 个人统计
+      description: |
+        08 §2.1-1 的唯一统计入口，数字全部由 OJD 计算，前端不二次计算。
+        生涯 AC：非力扣 = solved_problems 行数；力扣 = GREATEST(platform_stats.total_ac, 力扣 solved 行数)（08 §1.2）。
+      parameters:
+        - name: period
+          in: query
+          required: false
+          description: 统计周期。
+          schema:
+            $ref: './components/enums.yaml#/StatsPeriod'
+      responses:
+        '200':
+          description: 个人统计
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserStatistics'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+
+  /api/users/{id}/statistics/heatmap:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 用户 UUIDv7。
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getUserStatisticsHeatmap
+      tags: [statistics]
+      summary: 个人热力图
+      description: |
+        08 §1.2 heatmap_daily：按 Asia/Shanghai 日期聚合；AC 模式按 distinct(platform,problem_key)，**排除力扣 AC 明细**。
+        被排除的平台在 excluded_platforms 显式列出，缺数据不表达成 0。缺省区间为最近 365 天。
+      parameters:
+        - name: from
+          in: query
+          required: true
+          description: 区间起（含），date（Asia/Shanghai）。
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: true
+          description: 区间止（含），date；跨度上限 366 天。
+          schema:
+            type: string
+            format: date
+        - name: mode
+          in: query
+          required: false
+          description: 计数模式；缺省 SUBMIT。
+          schema:
+            $ref: './components/enums.yaml#/HeatmapMode'
+      responses:
+        '200':
+          description: 热力图数据
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Heatmap'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+
+  /api/users/{id}/statistics/platforms:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 用户 UUIDv7。
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getUserStatisticsPlatforms
+      tags: [statistics]
+      summary: 个人分平台统计
+      description: |
+        每平台一行。**能力差异显式表达**：力扣没有提交流水与当日 AC 明细，其行 submit_history_available=false、
+        daily_ac_available=false，total_ac 来自聚合表；未绑定平台 bound=false 且数值字段为 null（不是 0）。
+      responses:
+        '200':
+          description: 分平台统计
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformStatisticsList'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+
+  /api/classes/{id}/statistics:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 班级 UUIDv7。
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getClassStatistics
+      tags: [statistics]
+      summary: 班级统计
+      description: 班级聚合（合计/人均/本周/成员数）；成员按当前 memberships 实时解析（08 §1.2）。登录用户可读公开字段（08 §0.1）。
+      responses:
+        '200':
+          description: 班级统计
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClassStatistics'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+
+  /api/teams/{id}/statistics:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 团队 UUIDv7。
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getTeamStatistics
+      tags: [statistics]
+      summary: 团队统计
+      description: 团队聚合（totalAc/weekAc/avgAc/activeMembers/members）；已解散团队仍可查历史数据。
+      responses:
+        '200':
+          description: 团队统计
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamStatistics'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+
+  # ── OJD：rankings ─────────────────────────────────────────────────────
+  /api/rankings:
+    get:
+      operationId: getRankings
+      tags: [statistics]
+      summary: 排行榜
+      description: |
+        读 ojdata 排行榜快照（60s TTL，08 §1.2）。scope=CLASS/TEAM 必须给 scope_id；scope=GLOBAL 不得给 scope_id
+        （与 DB CHECK 同义，违反返回 400）。统一资格：ACTIVE、未删除、非 TEACHER、非测试号。
+      parameters:
+        - name: scope
+          in: query
+          required: false
+          description: 排行榜范围；缺省 GLOBAL。
+          schema:
+            $ref: './components/enums.yaml#/RankingScope'
+        - name: scope_id
+          in: query
+          required: false
+          description: 范围实体 id（scope=CLASS/TEAM 必填；GLOBAL 禁止）。
+          schema:
+            type: string
+            format: uuid
+        - name: period
+          in: query
+          required: false
+          description: 周期；缺省 CAREER。
+          schema:
+            $ref: './components/enums.yaml#/RankingPeriod'
+        - name: limit
+          in: query
+          required: false
+          description: 页大小（1..100，默认 20）。
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: cursor
+          in: query
+          required: false
+          description: 不透明游标（base64url）；非法/过期返回 400。
+          schema:
+            type: string
+            maxLength: 512
+      responses:
+        '200':
+          description: 排行榜页
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RankingsPage'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+
+  # ── OJD：achievements ────────────────────────────────────────────────
+  /api/achievements:
+    get:
+      operationId: getAchievements
+      tags: [statistics]
+      summary: 成就定义与进度
+      description: |
+        返回 48 条成就规则定义 + 当前用户进度/解锁时间（附录 G）。后端是唯一计算者。
+        **隐藏成就未解锁时不返回触发条件与描述**，仅 key/hidden=true/进度。rule_version 标识规则口径版本；
+        解锁行带 source（ALGO/ADMIN/BACKFILL）。
+      responses:
+        '200':
+          description: 成就列表（含用户进度）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AchievementsResponse'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+
+  # ── OJD：contests / contest-calendar ──────────────────────────────────
+  /api/contests:
+    get:
+      operationId: getContests
+      tags: [statistics]
+      summary: 参赛记录列表
+      description: 本人或 staff 可查（08 §0.1）；按 start_at 倒序 keyset 分页；phase 为计算值（不落库）。
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: 页大小（1..100，默认 20）。
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: cursor
+          in: query
+          required: false
+          description: 不透明游标（base64url）。
+          schema:
+            type: string
+            maxLength: 512
+        - name: user_id
+          in: query
+          required: false
+          description: 按用户过滤；缺省当前用户。
+          schema:
+            type: string
+            format: uuid
+        - name: platform
+          in: query
+          required: false
+          description: 按平台过滤。
+          schema:
+            $ref: './components/enums.yaml#/Platform'
+        - name: phase
+          in: query
+          required: false
+          description: 按阶段过滤（计算值）。
+          schema:
+            $ref: './components/enums.yaml#/ContestPhase'
+      responses:
+        '200':
+          description: 参赛记录页
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContestsPage'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+
+  /api/contests/{id}/matrix:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 站内比赛 UUIDv7（ojdata.contests.id）。
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getContestMatrix
+      tags: [statistics]
+      summary: 比赛站内榜
+      description: |
+        站内聚合：每题 AC 人数、个人 AC、站内排名（08 §2.20-3）。外部题表/官方名次由 OJI 拉取并缓存、**不落库**；
+        无官方名次的平台 official_rank_available=false，official_rank 为 null 而非 0。
+      responses:
+        '200':
+          description: 比赛站内榜
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContestMatrix'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+
+  /api/contest-calendar:
+    get:
+      operationId: getContestCalendar
+      tags: [statistics]
+      summary: 比赛赛历
+      description: |
+        平台赛历（ojdata.contest_calendar；只 upsert 不删，过期行保留）。
+        **分页统一用 keyset 游标**（不沿用 v1 的 limit/offset：契约统一 opaque cursor，避免深分页与总数扫描）；
+        排序 start_at ASC，并列 (platform, external_contest_id)。缺省区间 now-7d..now+30d。
+      parameters:
+        - name: from
+          in: query
+          required: false
+          description: 区间起（含），RFC 3339；缺省 now-7d。
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: false
+          description: 区间止（含），RFC 3339；缺省 now+30d。
+          schema:
+            type: string
+            format: date-time
+        - name: platform
+          in: query
+          required: false
+          description: 按平台过滤。
+          schema:
+            $ref: './components/enums.yaml#/Platform'
+        - name: phase
+          in: query
+          required: false
+          description: 按阶段过滤（计算值）。
+          schema:
+            $ref: './components/enums.yaml#/ContestPhase'
+        - name: limit
+          in: query
+          required: false
+          description: 页大小（1..200，默认 50）。
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: cursor
+          in: query
+          required: false
+          description: 不透明游标（base64url）。
+          schema:
+            type: string
+            maxLength: 512
+      responses:
+        '200':
+          description: 赛历页
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContestCalendarPage'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+
+  # ── OJD：题目解析（纯函数，无写库）─────────────────────────────────────
+  /api/problems/resolve:
+    post:
+      operationId: postProblemsResolve
+      tags: [problems]
+      summary: 题目链接/文本解析（无写库）
+      description: |
+        把粘贴的题目链接或文本解析成 平台 + 题目 key + 题名 + 规范化 URL（08 §2.23；W3a-06 任务项粘贴解析）。
+        内部用 ojkit 纯函数：**不查库、不写库**；无法识别的输入在 items 中 recognized=false 且不回填字段。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProblemResolveRequest'
+      responses:
+        '200':
+          description: 解析结果（200 而非 201：无资源创建）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemResolveResponse'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+
+
 components:
   securitySchemes:
     sessionCookie:
@@ -881,3 +1439,570 @@ components:
               type: array
               items:
                 $ref: '#/components/schemas/RosterImport'
+
+    Submission:
+      type: object
+      description: 提交记录（ojdata.submissions；不写合成行）。
+      required: [id, user_id, platform, problem_key, verdict, submitted_at]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        platform:
+          $ref: './components/enums.yaml#/Platform'
+        problem_key:
+          type: string
+          maxLength: 128
+        problem_name:
+          type: string
+          maxLength: 200
+        external_submit_id:
+          type: string
+          maxLength: 64
+        verdict:
+          $ref: './components/enums.yaml#/Verdict'
+        language:
+          type: string
+          maxLength: 64
+        submitted_at:
+          type: string
+          format: date-time
+        contest_id:
+          type: string
+          maxLength: 64
+        created_at:
+          type: string
+          format: date-time
+    SubmissionsPage:
+      type: object
+      description: 提交记录页；availability 说明数据能力，不用 0/空数组冒充缺失数据。
+      required: [items, availability, self, first, last]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Submission'
+        availability:
+          $ref: '#/components/schemas/SubmissionAvailability'
+        self:
+          type: string
+        first:
+          type: string
+        prev:
+          type: [string, 'null']
+        next:
+          type: [string, 'null']
+        last:
+          type: string
+    SubmissionAvailability:
+      type: object
+      description: 提交明细能力声明：力扣没有提交流水，读取时必须显式说明而不是返回看起来正常的空结果。
+      required: [history_available, excluded_platforms]
+      additionalProperties: false
+      properties:
+        history_available:
+          type: boolean
+        excluded_platforms:
+          type: array
+          items:
+            $ref: './components/enums.yaml#/Platform'
+        reason:
+          type: [string, 'null']
+    UserStatistics:
+      type: object
+      description: 个人统计（OJD 唯一口径；前端不二次计算）。
+      required: [user_id, period, career_ac, period_ac, period_submits]
+      additionalProperties: false
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        period:
+          $ref: './components/enums.yaml#/StatsPeriod'
+        career_ac:
+          type: integer
+        period_ac:
+          type: integer
+        period_submits:
+          type: integer
+        solved_problems:
+          type: integer
+        active_days:
+          type: integer
+        last_submit_at:
+          type: [string, 'null']
+          format: date-time
+        availability:
+          $ref: '#/components/schemas/StatisticsAvailability'
+    StatisticsAvailability:
+      type: object
+      description: 统计能力声明：力扣无提交流水、无当日 AC 明细，相关维度必须在响应里说明。
+      required: [submit_history_available, ac_detail_available, excluded_platforms]
+      additionalProperties: false
+      properties:
+        submit_history_available:
+          type: boolean
+        ac_detail_available:
+          type: boolean
+        excluded_platforms:
+          type: array
+          items:
+            $ref: './components/enums.yaml#/Platform'
+    PlatformStatisticsList:
+      type: object
+      description: 分平台统计。
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlatformStatistics'
+    PlatformStatistics:
+      type: object
+      description: 单平台统计；未绑定平台数值为 null（不是 0），力扣能力差异显式声明。
+      required: [platform, bound]
+      additionalProperties: false
+      properties:
+        platform:
+          $ref: './components/enums.yaml#/Platform'
+        bound:
+          type: boolean
+        total_ac:
+          type: [integer, 'null']
+        total_submits:
+          type: [integer, 'null']
+        ac_submits:
+          type: [integer, 'null']
+        submit_history_available:
+          type: boolean
+        daily_ac_available:
+          type: boolean
+        updated_at:
+          type: [string, 'null']
+          format: date-time
+    Heatmap:
+      type: object
+      description: 热力图（Asia/Shanghai 自然日）。
+      required: [from, to, mode, days, availability]
+      additionalProperties: false
+      properties:
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+        mode:
+          $ref: './components/enums.yaml#/HeatmapMode'
+        days:
+          type: array
+          items:
+            $ref: '#/components/schemas/HeatmapDay'
+        totals:
+          $ref: '#/components/schemas/HeatmapTotals'
+        availability:
+          $ref: '#/components/schemas/StatisticsAvailability'
+    HeatmapDay:
+      type: object
+      description: 单日计数；AC 不可得时为 null。
+      required: [date, submits]
+      additionalProperties: false
+      properties:
+        date:
+          type: string
+          format: date
+        submits:
+          type: integer
+        ac:
+          type: [integer, 'null']
+    HeatmapTotals:
+      type: object
+      description: 区间合计。
+      required: [submits]
+      additionalProperties: false
+      properties:
+        submits:
+          type: integer
+        ac:
+          type: [integer, 'null']
+    ClassStatistics:
+      type: object
+      description: 班级统计（成员按当前 memberships 实时解析）。
+      required: [class_id, class_name, members, total_ac, avg_ac, week_ac]
+      additionalProperties: false
+      properties:
+        class_id:
+          type: string
+          format: uuid
+        class_name:
+          type: string
+          maxLength: 128
+        members:
+          type: integer
+        total_ac:
+          type: integer
+        avg_ac:
+          type: number
+        week_ac:
+          type: integer
+        active_members:
+          type: integer
+    TeamStatistics:
+      type: object
+      description: 团队统计。
+      required: [team_id, team_name, members, total_ac, week_ac, avg_ac]
+      additionalProperties: false
+      properties:
+        team_id:
+          type: string
+          format: uuid
+        team_name:
+          type: string
+          maxLength: 32
+        members:
+          type: integer
+        total_ac:
+          type: integer
+        week_ac:
+          type: integer
+        avg_ac:
+          type: number
+        active_members:
+          type: integer
+    RankingsPage:
+      type: object
+      description: 排行榜页（读快照；含生成/过期时间）。
+      required: [items, scope, period, generated_at, expires_at, self, first, last]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RankingRow'
+        scope:
+          $ref: './components/enums.yaml#/RankingScope'
+        period:
+          $ref: './components/enums.yaml#/RankingPeriod'
+        generated_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        self:
+          type: string
+        first:
+          type: string
+        prev:
+          type: [string, 'null']
+        next:
+          type: [string, 'null']
+        last:
+          type: string
+    RankingRow:
+      type: object
+      description: 排行榜行（GLOBAL/CLASS/TEAM 共用；组织字段为空表示不适用）。
+      required: [rank, user_id, username, name, role, score]
+      additionalProperties: false
+      properties:
+        rank:
+          type: integer
+        user_id:
+          type: string
+          format: uuid
+        username:
+          type: string
+          maxLength: 32
+        name:
+          type: string
+          maxLength: 64
+        role:
+          $ref: './components/enums.yaml#/UserRole'
+        class_id:
+          type: [string, 'null']
+          format: uuid
+        class_name:
+          type: [string, 'null']
+        team_id:
+          type: [string, 'null']
+          format: uuid
+        team_name:
+          type: [string, 'null']
+        score:
+          type: integer
+        week_score:
+          type: integer
+        last_submit_at:
+          type: [string, 'null']
+          format: date-time
+    AchievementsResponse:
+      type: object
+      description: 成就定义 + 当前用户进度。
+      required: [rule_version, items]
+      additionalProperties: false
+      properties:
+        rule_version:
+          type: string
+          maxLength: 32
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AchievementItem'
+    AchievementItem:
+      type: object
+      description: 单条成就。隐藏且未解锁时 description/target 为 null（08 §1.3-4 不泄露条件）。
+      required: [key, title, hidden, unlocked, progress]
+      additionalProperties: false
+      properties:
+        key:
+          type: string
+          maxLength: 64
+        title:
+          type: string
+          maxLength: 100
+        description:
+          type: [string, 'null']
+        hidden:
+          type: boolean
+        unlocked:
+          type: boolean
+        unlocked_at:
+          type: [string, 'null']
+          format: date-time
+        source:
+          type: [string, 'null']
+          enum: [ALGO, ADMIN, BACKFILL]
+        progress:
+          type: integer
+        target:
+          type: [integer, 'null']
+    ContestsPage:
+      type: object
+      description: 参赛记录页。
+      required: [items, self, first, last]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Contest'
+        self:
+          type: string
+        first:
+          type: string
+        prev:
+          type: [string, 'null']
+        next:
+          type: [string, 'null']
+        last:
+          type: string
+    Contest:
+      type: object
+      description: 站内比赛 + 个人参赛成绩。
+      required: [id, platform, name, start_at, phase, official_rank_available]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        platform:
+          $ref: './components/enums.yaml#/Platform'
+        external_contest_id:
+          type: string
+          maxLength: 64
+        name:
+          type: string
+          maxLength: 200
+        url:
+          type: string
+          maxLength: 512
+        start_at:
+          type: string
+          format: date-time
+        end_at:
+          type: [string, 'null']
+          format: date-time
+        phase:
+          $ref: './components/enums.yaml#/ContestPhase'
+        total_count:
+          type: integer
+        rank:
+          type: [integer, 'null']
+        ac_count:
+          type: [integer, 'null']
+        official_rank_available:
+          type: boolean
+    ContestMatrix:
+      type: object
+      description: 比赛站内榜（外部数据由 OJI 拉取、不落库）。
+      required: [contest_id, platform, problems, rows, official_rank_available, generated_at]
+      additionalProperties: false
+      properties:
+        contest_id:
+          type: string
+          format: uuid
+        platform:
+          $ref: './components/enums.yaml#/Platform'
+        problems:
+          type: array
+          items:
+            $ref: '#/components/schemas/ContestMatrixProblem'
+        rows:
+          type: array
+          items:
+            $ref: '#/components/schemas/ContestMatrixRow'
+        official_rank_available:
+          type: boolean
+        generated_at:
+          type: string
+          format: date-time
+    ContestMatrixProblem:
+      type: object
+      description: 题列表项（来自外部题表缓存）。
+      required: [problem_key, ac_count]
+      additionalProperties: false
+      properties:
+        problem_key:
+          type: string
+          maxLength: 128
+        problem_name:
+          type: string
+          maxLength: 200
+        ac_count:
+          type: integer
+    ContestMatrixRow:
+      type: object
+      description: 站内榜一行。
+      required: [user_id, username, name, ac_count]
+      additionalProperties: false
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        username:
+          type: string
+          maxLength: 32
+        name:
+          type: string
+          maxLength: 64
+        class_name:
+          type: [string, 'null']
+        ac_count:
+          type: integer
+        rank:
+          type: [integer, 'null']
+        official_rank:
+          type: [integer, 'null']
+    ContestCalendarPage:
+      type: object
+      description: 赛历页（keyset 游标）。
+      required: [items, self, first, last]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CalendarEntry'
+        self:
+          type: string
+        first:
+          type: string
+        prev:
+          type: [string, 'null']
+        next:
+          type: [string, 'null']
+        last:
+          type: string
+    CalendarEntry:
+      type: object
+      description: 赛历条目（ojdata.contest_calendar；只 upsert 不删）。
+      required: [id, platform, external_contest_id, title, start_at, end_at, phase]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        platform:
+          $ref: './components/enums.yaml#/Platform'
+        external_contest_id:
+          type: string
+          maxLength: 64
+        title:
+          type: string
+          maxLength: 200
+        url:
+          type: string
+          maxLength: 512
+        start_at:
+          type: string
+          format: date-time
+        end_at:
+          type: string
+          format: date-time
+        duration_seconds:
+          type: integer
+        phase:
+          $ref: './components/enums.yaml#/ContestPhase'
+        rule_type:
+          type: string
+          maxLength: 32
+        kind:
+          type: string
+          maxLength: 32
+        last_seen_at:
+          type: string
+          format: date-time
+    ProblemResolveRequest:
+      type: object
+      description: 题目解析请求：urls 或 text 至少给一个（都为空返回 400）。
+      required: [urls]
+      additionalProperties: false
+      properties:
+        urls:
+          type: array
+          maxItems: 50
+          items:
+            type: string
+            maxLength: 512
+        text:
+          type: [string, 'null']
+          maxLength: 8192
+    ProblemResolveResponse:
+      type: object
+      description: 解析结果（顺序与输入一致）。
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProblemResolveItem'
+    ProblemResolveItem:
+      type: object
+      description: 单条解析结果；未识别时 recognized=false 且其余字段为 null。
+      required: [input, recognized]
+      additionalProperties: false
+      properties:
+        input:
+          type: string
+          maxLength: 512
+        recognized:
+          type: boolean
+        platform:
+          type: [string, 'null']
+          enum: [CODEFORCES, ATCODER, NOWCODER, LUOGU, QOJ, LEETCODE, null]
+        problem_key:
+          type: [string, 'null']
+          maxLength: 128
+        problem_name:
+          type: [string, 'null']
+          maxLength: 200
+        url:
+          type: [string, 'null']
+          maxLength: 512

@@ -84,6 +84,33 @@ paths:
     $ref: './private.yaml#/paths/~1api~1roster-imports~1{id}'
   /api/roster-templates:
     $ref: './private.yaml#/paths/~1api~1roster-templates'
+  # ---- OJD（W3）----
+  /api/submissions:
+    $ref: './private.yaml#/paths/~1api~1submissions'
+  /api/submissions/{id}:
+    $ref: './private.yaml#/paths/~1api~1submissions~1{id}'
+  /api/users/{id}/statistics:
+    $ref: './private.yaml#/paths/~1api~1users~1{id}~1statistics'
+  /api/users/{id}/statistics/heatmap:
+    $ref: './private.yaml#/paths/~1api~1users~1{id}~1statistics~1heatmap'
+  /api/users/{id}/statistics/platforms:
+    $ref: './private.yaml#/paths/~1api~1users~1{id}~1statistics~1platforms'
+  /api/classes/{id}/statistics:
+    $ref: './private.yaml#/paths/~1api~1classes~1{id}~1statistics'
+  /api/teams/{id}/statistics:
+    $ref: './private.yaml#/paths/~1api~1teams~1{id}~1statistics'
+  /api/rankings:
+    $ref: './private.yaml#/paths/~1api~1rankings'
+  /api/achievements:
+    $ref: './private.yaml#/paths/~1api~1achievements'
+  /api/contests:
+    $ref: './private.yaml#/paths/~1api~1contests'
+  /api/contests/{id}/matrix:
+    $ref: './private.yaml#/paths/~1api~1contests~1{id}~1matrix'
+  /api/contest-calendar:
+    $ref: './private.yaml#/paths/~1api~1contest-calendar'
+  /api/problems/resolve:
+    $ref: './private.yaml#/paths/~1api~1problems~1resolve'
 components:
   securitySchemes:
     sessionCookie:
