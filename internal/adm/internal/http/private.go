@@ -1,0 +1,170 @@
+// Package http adapts the ADM use cases to the generated private contract.
+//
+// Handlers are thin by design (03 §1.1): decode -> use case -> response mapping.
+// They never touch SQL and never inspect roles themselves; authorization goes
+// through the single authz policy table and failures are rendered once by the
+// composition root's ErrorEncoder.
+package http
+
+import (
+	"context"
+
+	privateapi "jufe-algo/api/gen/go/private"
+	admapp "jufe-algo/internal/adm/app"
+	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/clock"
+	"jufe-algo/internal/platform/httpkit"
+	"jufe-algo/internal/platform/problem"
+)
+
+// SessionReader is the narrow session seam (implemented by *session.Manager).
+type SessionReader interface {
+	UserID(ctx context.Context) string
+}
+
+// PrivateHandler implements the OPS operations of the generated private
+// contract (operation logs + system configs). The composition root embeds it
+// next to the other domain handlers, so it implements only its own subset.
+type PrivateHandler struct {
+	logs     *admapp.OperationLogService
+	configs  *admapp.SystemConfigService
+	users    admapp.UserReader
+	sessions SessionReader
+	clock    clock.Clock
+}
+
+// NewPrivateHandler wires the ADM private handler.
+func NewPrivateHandler(logs *admapp.OperationLogService, configs *admapp.SystemConfigService,
+	users admapp.UserReader, sessions SessionReader, clk clock.Clock) *PrivateHandler {
+	if clk == nil {
+		clk = clock.System{}
+	}
+	return &PrivateHandler{logs: logs, configs: configs, users: users, sessions: sessions, clock: clk}
+}
+
+// actor resolves the real operator from the session (401 when anonymous). The
+// role and display-name snapshot come from IAM's reader, never from the client.
+func (h *PrivateHandler) actor(ctx context.Context) (admapp.Actor, error) {
+	userID := h.sessions.UserID(ctx)
+	if userID == "" {
+		return admapp.Actor{}, problem.ErrUnauthenticated("请先登录。")
+	}
+	if h.users == nil {
+		return admapp.Actor{}, problem.ErrUnavailable("用户读取端口未接线。")
+	}
+	summaries, err := h.users.GetUsersByIDs(ctx, []string{userID})
+	if err != nil {
+		return admapp.Actor{}, err
+	}
+	if len(summaries) == 0 {
+		return admapp.Actor{}, problem.ErrUnauthenticated("账号不存在或已被删除。")
+	}
+	summary := summaries[0]
+	name := summary.Name
+	if name == "" {
+		name = summary.Username
+	}
+	return admapp.Actor{
+		ID: summary.ID, Name: name, Role: summary.Role,
+		RequestID: problem.TraceID(ctx),
+	}, nil
+}
+
+// authorize is the single authorization point for all four OPS operations:
+// 08 §0.1 admin.operation_logs/config is ADMIN-only. It runs before any key or
+// cursor validation so non-admins never learn whether a config key exists.
+func (h *PrivateHandler) authorize(ctx context.Context) (admapp.Actor, error) {
+	actor, err := h.actor(ctx)
+	if err != nil {
+		return admapp.Actor{}, err
+	}
+	if err := authz.Authorize(
+		authz.Principal{UserID: actor.ID, Role: authz.Role(actor.Role)},
+		authz.AdminOperationLogs, authz.Attrs{}); err != nil {
+		return admapp.Actor{}, err
+	}
+	return actor, nil
+}
+
+// GetOperationLogs implements GET /api/operation-logs.
+func (h *PrivateHandler) GetOperationLogs(ctx context.Context, request privateapi.GetOperationLogsRequestObject) (privateapi.GetOperationLogsResponseObject, error) {
+	if _, err := h.authorize(ctx); err != nil {
+		return nil, err
+	}
+	limit, err := h.limit(request.Params.Limit)
+	if err != nil {
+		return nil, err
+	}
+	query := operationLogFilter(request.Params, limit)
+	current := currentCursor(request.Params.Cursor)
+	if current != "" {
+		createdAt, id, decodeErr := h.decodeLogCursor(current)
+		if decodeErr != nil {
+			return nil, decodeErr
+		}
+		query.BeforeCreatedAt, query.BeforeID = &createdAt, &id
+	}
+	page, err := h.logs.List(ctx, query)
+	if err != nil {
+		return nil, admapp.AsProblem(err)
+	}
+	next, err := h.encodeLogCursor(page.Next)
+	if err != nil {
+		return nil, err
+	}
+	links := h.links("/api/operation-logs", operationLogValues(request.Params), limit, current, next)
+	return privateapi.GetOperationLogs200JSONResponse(privateapi.OperationLogsPage{
+		Items: toAPIOperationLogs(page.Items), Self: links.Self, First: links.First,
+		Last: links.Last, Next: links.Next, Prev: links.Prev,
+	}), nil
+}
+
+// GetSystemConfigs implements GET /api/system-configs (key summaries only).
+func (h *PrivateHandler) GetSystemConfigs(ctx context.Context, _ privateapi.GetSystemConfigsRequestObject) (privateapi.GetSystemConfigsResponseObject, error) {
+	if _, err := h.authorize(ctx); err != nil {
+		return nil, err
+	}
+	keys, err := h.configs.List(ctx)
+	if err != nil {
+		return nil, admapp.AsProblem(err)
+	}
+	return privateapi.GetSystemConfigs200JSONResponse(toAPISystemConfigKeys(keys)), nil
+}
+
+// GetSystemConfig implements GET /api/system-configs/{key} (value included).
+func (h *PrivateHandler) GetSystemConfig(ctx context.Context, request privateapi.GetSystemConfigRequestObject) (privateapi.GetSystemConfigResponseObject, error) {
+	if _, err := h.authorize(ctx); err != nil {
+		return nil, err
+	}
+	config, err := h.configs.Get(ctx, request.Key)
+	if err != nil {
+		return nil, admapp.AsProblem(err)
+	}
+	return privateapi.GetSystemConfig200JSONResponse(toAPISystemConfig(config)), nil
+}
+
+// PatchSystemConfig implements PATCH /api/system-configs/{key} (upsert, 422 on
+// a structural violation). Exactly one audit row is written by the use case.
+func (h *PrivateHandler) PatchSystemConfig(ctx context.Context, request privateapi.PatchSystemConfigRequestObject) (privateapi.PatchSystemConfigResponseObject, error) {
+	actor, err := h.authorize(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if request.Body == nil {
+		return nil, problem.ErrInvalid("请求体缺失。")
+	}
+	config, err := h.configs.Update(ctx, actor, request.Key, request.Body.Value)
+	if err != nil {
+		return nil, admapp.AsProblem(err)
+	}
+	return privateapi.PatchSystemConfig200JSONResponse(toAPISystemConfigWriteResult(config)), nil
+}
+
+// limit resolves the contract page bounds (1..100, default 20).
+func (h *PrivateHandler) limit(raw *privateapi.Limit) (int, error) {
+	value := 0
+	if raw != nil {
+		value = int(*raw)
+	}
+	return httpkit.Limits{Default: admapp.OperationLogDefaultLimit, Max: admapp.OperationLogMaxLimit}.Resolve(value)
+}

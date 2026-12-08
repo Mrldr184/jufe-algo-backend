@@ -32,6 +32,26 @@ func (q *Queries) GetSystemConfig(ctx context.Context, key string) (GetSystemCon
 	return i, err
 }
 
+const getSystemConfigRecord = `-- name: GetSystemConfigRecord :one
+SELECT key, value, updated_by, updated_at
+FROM ops.system_configs
+WHERE key = $1
+`
+
+// 后台单个配置读取：与 GetSystemConfig（configreader 只关心 value）不同，
+// 这里返回完整行，契约 GET /api/system-configs/{key} 需要 updated_at/updated_by。
+func (q *Queries) GetSystemConfigRecord(ctx context.Context, key string) (OpsSystemConfig, error) {
+	row := q.db.QueryRow(ctx, getSystemConfigRecord, key)
+	var i OpsSystemConfig
+	err := row.Scan(
+		&i.Key,
+		&i.Value,
+		&i.UpdatedBy,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const insertOperationLog = `-- name: InsertOperationLog :one
 
 INSERT INTO ops.operation_logs (

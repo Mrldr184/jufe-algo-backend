@@ -62,3 +62,10 @@ RETURNING *;
 SELECT key, updated_by, updated_at
 FROM ops.system_configs
 ORDER BY key ASC;
+
+-- name: GetSystemConfigRecord :one
+-- 后台单个配置读取：与 GetSystemConfig（configreader 只关心 value）不同，
+-- 这里返回完整行，契约 GET /api/system-configs/{key} 需要 updated_at/updated_by。
+SELECT key, value, updated_by, updated_at
+FROM ops.system_configs
+WHERE key = $1;
