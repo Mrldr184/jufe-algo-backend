@@ -31,5 +31,8 @@ func newPublicHandler(handlers publicHandlers, logger *slog.Logger) http.Handler
 		RequestErrorHandlerFunc:  httpapi.RequestErrorEncoder(),
 		ResponseErrorHandlerFunc: httpapi.ErrorEncoder(logger),
 	}
-	return publicapi.Handler(publicapi.NewStrictHandlerWithOptions(handlers, nil, options))
+	return publicapi.HandlerWithOptions(
+		publicapi.NewStrictHandlerWithOptions(handlers, nil, options),
+		publicapi.StdHTTPServerOptions{ErrorHandlerFunc: httpapi.RequestErrorEncoder()},
+	)
 }

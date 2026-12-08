@@ -36,13 +36,14 @@ func accountJSON(view app.BindingView) privateapi.OJAccount {
 	}
 }
 
-// stateJSON maps the sync summary.
-func stateJSON(state app.SyncState) privateapi.SyncState {
+// stateJSON maps the sync summary. accountID is the binding id
+// (platform_accounts.id), never the user id: private.yaml SyncState.account_id.
+func stateJSON(state app.SyncState, accountID string) privateapi.SyncState {
 	checkpoint := state.Checkpoint
 	lastFetched := state.LastFetchedCount
 	consecutive := state.ConsecutiveFail
 	return privateapi.SyncState{
-		AccountId:          openapi_types.UUID(mustUUID(state.UserID)),
+		AccountId:          openapi_types.UUID(mustUUID(accountID)),
 		Platform:           privateapi.Platform(state.Platform),
 		Mode:               privateapi.SyncMode(state.Mode),
 		Status:             privateapi.SyncStatus(state.Status),

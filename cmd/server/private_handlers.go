@@ -65,5 +65,8 @@ func newPrivateHandler(handlers privateHandlers, logger *slog.Logger) http.Handl
 		RequestErrorHandlerFunc:  httpapi.RequestErrorEncoder(),
 		ResponseErrorHandlerFunc: httpapi.ErrorEncoder(logger),
 	}
-	return privateapi.Handler(privateapi.NewStrictHandlerWithOptions(handlers, nil, options))
+	return privateapi.HandlerWithOptions(
+		privateapi.NewStrictHandlerWithOptions(handlers, nil, options),
+		privateapi.StdHTTPServerOptions{ErrorHandlerFunc: httpapi.RequestErrorEncoder()},
+	)
 }
