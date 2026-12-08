@@ -30,3 +30,8 @@ SELECT * FROM task.task_checks
 WHERE task_id = sqlc.arg(task_id)::uuid
   AND user_id = ANY(sqlc.arg(user_ids)::uuid[])
 ORDER BY item_id, user_id;
+
+-- name: DeleteTaskChecksByUser :execrows
+-- 删号闭环（08 §2.18 / 07 §4）：TASK 域只清该用户的人工确认行；
+-- tasks/task_items/task_targets 归创建者所有，成员是实时解析的，不随人删除。
+DELETE FROM task.task_checks WHERE user_id = sqlc.arg(user_id)::uuid;
