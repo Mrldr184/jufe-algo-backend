@@ -2,7 +2,8 @@
 # root.yaml — 合并契约入口（文档 + 前端 openapi-typescript；CI 的 redocly lint/oasdiff 入口）
 # 组成：通过普通外部 $ref 引用 public.yaml / private.yaml 的 Path Item 与 components/ 共享组件。
 # 生成链：先 redocly bundle root.yaml 再 openapi-typescript；public/private 各自 bundle 后交 oapi-codegen（W0-03）。
-# W0 说明：private.yaml 尚无 operation（骨架），因此 paths 只引用 public.yaml；W1 起在下方追加 private 的 Path Item 引用。
+# 覆盖范围（按落地批次追加）：public（auth / plugin）+ private（IAM / ORG / OJD / OJI / TASK / TEAM / CUL / CNT）。
+# W0 说明：private.yaml 骨架期 paths 只引用 public.yaml；W1 起在下方追加 private 的 Path Item 引用；W5 追加 CUL 与 CNT。
 # =============================================================================
 openapi: 3.1.2
 info:
@@ -13,7 +14,7 @@ info:
     合并入口，供文档（Redocly）与前端 TS 类型（openapi-typescript）使用：
 
     - public.yaml：公开接口（/api/auth/*、/api/plugin/*），oapi-codegen publicapi 生成入口。
-    - private.yaml：私有接口（其余 /api/*，会话 Cookie 鉴权），oapi-codegen privateapi 生成入口；W0 仅骨架。
+    - private.yaml：私有接口（其余 /api/*，会话 Cookie 鉴权），oapi-codegen privateapi 生成入口；已覆盖 IAM/ORG/OJD/OJI/TASK/TEAM 与 W5 的 CUL/CNT。
     - components/：problem（RFC 9457）、page、enums、errors、pagination、security 六类共享组件。
     - 契约标准见 00 §5；每个 operation 显式 operationId（稳定 camelCase，禁止重复/留空）。
     - OpenAPI 3.1 允许子集：type: [T, "null"] + 普通 $ref；禁 webhooks/callbacks/$dynamicRef/
@@ -135,6 +136,40 @@ paths:
     $ref: './private.yaml#/paths/~1api~1contest-calendar'
   /api/problems/resolve:
     $ref: './private.yaml#/paths/~1api~1problems~1resolve'
+  # ---- CUL / culture（W5：文章 / 互动 / 图片 / 荣誉墙）----
+  /api/culture/articles:
+    $ref: './private.yaml#/paths/~1api~1culture~1articles'
+  /api/culture/articles/{id}:
+    $ref: './private.yaml#/paths/~1api~1culture~1articles~1{id}'
+  /api/culture/articles/{id}/likes:
+    $ref: './private.yaml#/paths/~1api~1culture~1articles~1{id}~1likes'
+  /api/culture/articles/{id}/favorites:
+    $ref: './private.yaml#/paths/~1api~1culture~1articles~1{id}~1favorites'
+  /api/culture/assets:
+    $ref: './private.yaml#/paths/~1api~1culture~1assets'
+  /api/culture/assets/{id}:
+    $ref: './private.yaml#/paths/~1api~1culture~1assets~1{id}'
+  /api/culture/honors:
+    $ref: './private.yaml#/paths/~1api~1culture~1honors'
+  /api/culture/honors/{id}:
+    $ref: './private.yaml#/paths/~1api~1culture~1honors~1{id}'
+  # ---- CNT / bulletins + conversations + broadcasts（W5：公告 / 私信 / 群发 / 未读红点）----
+  /api/bulletins:
+    $ref: './private.yaml#/paths/~1api~1bulletins'
+  /api/bulletins/{id}:
+    $ref: './private.yaml#/paths/~1api~1bulletins~1{id}'
+  /api/conversations:
+    $ref: './private.yaml#/paths/~1api~1conversations'
+  /api/conversations/{id}:
+    $ref: './private.yaml#/paths/~1api~1conversations~1{id}'
+  /api/conversations/{id}/messages:
+    $ref: './private.yaml#/paths/~1api~1conversations~1{id}~1messages'
+  /api/broadcasts:
+    $ref: './private.yaml#/paths/~1api~1broadcasts'
+  /api/broadcasts/{id}/read:
+    $ref: './private.yaml#/paths/~1api~1broadcasts~1{id}~1read'
+  /api/content/unread-counts:
+    $ref: './private.yaml#/paths/~1api~1content~1unread-counts'
 components:
   securitySchemes:
     sessionCookie:
