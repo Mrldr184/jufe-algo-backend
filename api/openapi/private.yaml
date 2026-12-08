@@ -2188,7 +2188,8 @@ paths:
       summary: 入队申请列表
       description: |
         scope=MINE（缺省）返回我发出的申请；scope=REVIEW 返回待我审批的申请
-        （组长=本队；管理员=全部；教师请求 REVIEW 403）。status 可选过滤。
+        （组长=本队；管理员=全部；教师请求 REVIEW 403）。status 缺省随 scope：
+        MINE 不过滤、REVIEW 默认 PENDING；显式传值按值过滤，ALL 不过滤。
         游标分页，按 created_at 倒序。
       parameters:
         - $ref: './components/pagination.yaml#/parameters/Limit'
@@ -2202,9 +2203,11 @@ paths:
         - name: status
           in: query
           required: false
-          description: 申请状态过滤（缺省不过滤）。
+          description: |
+            缺省：scope=MINE 时不过滤（返回我全部申请）；scope=REVIEW 时默认 PENDING（待我审批）。
+            显式传值按值过滤，ALL 表示不过滤。
           schema:
-            $ref: '#/components/schemas/TeamApplicationStatus'
+            $ref: '#/components/schemas/TeamApplicationStatusFilter'
       responses:
         '200':
           description: 申请页
@@ -3650,6 +3653,8 @@ components:
       $ref: './components/team.yaml#/TeamRole'
     TeamApplicationStatus:
       $ref: './components/team.yaml#/TeamApplicationStatus'
+    TeamApplicationStatusFilter:
+      $ref: './components/team.yaml#/TeamApplicationStatusFilter'
     TeamApplicationDecision:
       $ref: './components/team.yaml#/TeamApplicationDecision'
     TeamApplicationScope:

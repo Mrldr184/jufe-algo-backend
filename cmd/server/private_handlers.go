@@ -24,9 +24,13 @@ import (
 	"jufe-algo/internal/oji"
 	"jufe-algo/internal/org"
 	"jufe-algo/internal/platform/httpapi"
+	"jufe-algo/internal/task"
+	"jufe-algo/internal/team"
 )
 
-// privateHandlers is the merged IAM + ORG private surface.
+// privateHandlers is the merged private surface of every implemented domain
+// (IAM / ORG / OJD / OJI / TASK / TEAM). Each domain contributes only its own
+// operations; the union is what satisfies the generated StrictServerInterface.
 type privateHandlers struct {
 	*iam.PrivateHandler
 	*org.PrivateOrgHandler
@@ -44,6 +48,11 @@ type privateHandlers struct {
 	// OJI plugin authorizations (08 §2.8): the last private slice that used to answer
 	// 503 through the temporary adapter. The adapter is gone as of W3d slice A.
 	*oji.PrivateOJIEventHandler
+	// TASK (08 §2.11) and TEAM (08 §2.12): W4. Both expose their own handler type so
+	// the embedded field names stay unique (PrivateTaskHandler / PrivateTeamHandler);
+	// the 15+10 operations they own are listed in test/arch/wiring_test.go's gate.
+	*task.PrivateTaskHandler
+	*team.PrivateTeamHandler
 }
 
 // newPrivateHandler mounts the merged surface with problem+json error mapping

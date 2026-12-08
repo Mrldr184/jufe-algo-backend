@@ -180,9 +180,15 @@ func (s *Service) ListApplications(ctx context.Context, actor Actor, in ListAppl
 	if err != nil {
 		return ApplicationPage{}, err
 	}
-	status, err := domain.ValidateApplicationStatusFilter(in.Status)
+	rawStatus := strings.TrimSpace(in.Status)
+	status, err := applicationStatusFilter(rawStatus)
 	if err != nil {
 		return ApplicationPage{}, err
+	}
+	// F-1 ruling: REVIEW means "待我审批", so an omitted status defaults to
+	// PENDING; an explicit value filters, and ALL returns the history.
+	if scope == "REVIEW" && rawStatus == "" {
+		status = domain.ApplicationPending
 	}
 	limit, err := pageLimit(in.Limit)
 	if err != nil {
@@ -238,6 +244,14 @@ func (s *Service) listScopedApplications(ctx context.Context, actor Actor, scope
 		filter.TeamID = member.TeamID
 		return s.applications.ListByTeam(ctx, filter)
 	}
+}
+
+// applicationStatusFilter accepts the contract status enum plus ALL (no filter).
+func applicationStatusFilter(raw string) (string, error) {
+	if strings.EqualFold(raw, "ALL") {
+		return "", nil
+	}
+	return domain.ValidateApplicationStatusFilter(raw)
 }
 
 // applicationScope normalises the contract scope enum ("" means MINE).

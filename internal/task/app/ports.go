@@ -163,8 +163,16 @@ type TargetRepo interface {
 	ActiveTargetIDs(ctx context.Context, targetType string) ([]string, error)
 }
 
+// UserCheckRepo is the narrow account-deletion port (iam.app.Purger needs just
+// one operation; keeping it separate makes the purger testable with a fake).
+type UserCheckRepo interface {
+	// DeleteByUser removes all confirmations written for one user.
+	DeleteByUser(ctx context.Context, userID string) (int64, error)
+}
+
 // CheckRepo persists task.task_checks (manual confirmations/overrides only).
 type CheckRepo interface {
+	UserCheckRepo
 	// Insert reports whether a new row was written (false = already confirmed).
 	Insert(ctx context.Context, check domain.Check) (bool, error)
 	// Delete reports whether a row was removed (false = nothing to revoke).

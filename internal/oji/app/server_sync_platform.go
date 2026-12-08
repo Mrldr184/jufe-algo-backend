@@ -1,0 +1,169 @@
+package app
+
+// 单平台抓取与提交（W3c-08 / 08 §2.7-2）。拆出来是为了让 server_sync.go 保持
+// 「作业级编排」，这里只管一个平台的抓取、校验、ingest 与状态写回。
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	ojdataapp "jufe-algo/internal/ojdata/app"
+	"jufe-algo/internal/oji/internal/domain"
+	"jufe-algo/internal/oji/internal/fetch"
+)
+
+// runOne fetches and commits one platform. Business failures come back as results
+// (never as errors) so one bad platform cannot hide the others in a merged job.
+func (s *ServerSync) runOne(ctx context.Context, job SyncJob, platform string) (syncResult, error) {
+	account, err := s.d.States.GetAccount(ctx, job.UserID, platform)
+	if errors.Is(err, ErrAccountNotFound) {
+		return s.recordFailure(ctx, job, platform, CodeAccountUnbound, "绑定已不存在，已保留旧数据。")
+	}
+	if err != nil {
+		return syncResult{}, err
+	}
+	state, err := s.d.States.GetState(ctx, job.UserID, platform)
+	if errors.Is(err, ErrAccountNotFound) {
+		return s.recordFailure(ctx, job, platform, CodeAccountUnbound, "同步状态已不存在，已保留旧数据。")
+	}
+	if err != nil {
+		return syncResult{}, err
+	}
+	if state.Mode != domain.SyncModeServer {
+		// 洛谷/QOJ 只有插件同步（08 §2.6-4）：服务端作业对该平台永远不成立。
+		return s.recordFailure(ctx, job, platform, CodeSyncModePlugin, "该平台只支持插件同步，服务端不抓取。")
+	}
+	fetcher, ok := s.d.Fetchers.Lookup(platform)
+	if !ok {
+		// NowCoder/LeetCode 的 fetcher 还在途：留注册点，不复制实现（W3c-06/07）。
+		return s.recordFailure(ctx, job, platform, CodeFetcherUnavailable, "该平台的服务端抓取器尚未接入。")
+	}
+	if err := s.d.States.MarkRunning(ctx, job.UserID, platform, s.d.Clock.Now()); err != nil {
+		return syncResult{}, err
+	}
+	batch, err := fetcher.Fetch(ctx, fetch.Request{
+		Username:      account.Username,
+		NeedAll:       domain.NeedsFullFetch(job.Kind, state.PendingFullSync),
+		SinceSubmitID: state.Checkpoint,
+	})
+	if err != nil {
+		code, message := classifyFetchError(err)
+		return s.recordFailure(ctx, job, platform, code, message)
+	}
+	// 单平台作业在提交事务里直接推进 job（08 §2.7-2）；platform=NULL 的合并作业
+	// 要等所有平台都跑完才能定终态，由 finish 统一 CAS（见 finish 的注释）。
+	return s.commit(ctx, job, account, state, batch, job.Platform != nil)
+}
+
+// recordFailure writes the sanitized platform failure and keeps every existing row.
+func (s *ServerSync) recordFailure(ctx context.Context, job SyncJob, platform, code, message string) (syncResult, error) {
+	now := s.d.Clock.Now()
+	err := s.d.Tx.WithTx(ctx, func(txCtx context.Context) error {
+		return s.d.States.MarkFailed(txCtx, job.UserID, platform, message, now)
+	})
+	if err != nil && !errors.Is(err, ErrSyncStateMissing) {
+		return syncResult{}, err
+	}
+	s.d.Logger.WarnContext(ctx, "oji: platform sync failed", "job_id", job.ID,
+		"platform", platform, "error_code", code)
+	return syncResult{code: code, message: message}, nil
+}
+
+// commit persists one successful fetch. The checkpoint is computed before the
+// transaction from the checkpoint base read before the fetch: a rebind during the
+// fetch bumps binding_version and aborts, so the base is still the right one.
+func (s *ServerSync) commit(ctx context.Context, job SyncJob, account Account,
+	state SyncState, batch fetch.Batch, advanceJob bool) (syncResult, error) {
+	checkpoint := domain.CheckpointAfter(account.Platform, state.Checkpoint, checkpointInputs(batch.Submissions))
+	fetched := len(batch.Submissions)
+	now := s.d.Clock.Now()
+	err := s.d.Tx.WithTx(ctx, func(txCtx context.Context) error {
+		return s.commitInTx(txCtx, job, account, batch, checkpoint, fetched, now, advanceJob)
+	})
+	switch {
+	case errors.Is(err, ErrBindingChangedDuringFetch):
+		return s.recordFailure(ctx, job, account.Platform, CodeBindingChanged, "抓取期间绑定已变更，已中止并保留断点。")
+	case errors.Is(err, ErrSyncStateMissing):
+		return s.recordFailure(ctx, job, account.Platform, CodeAccountUnbound, "抓取期间绑定已解绑，已丢弃本轮数据。")
+	case errors.Is(err, ErrSyncJobStateConflict):
+		return s.recordFailure(ctx, job, account.Platform, CodeJobStateChanged, "作业状态已变化，本轮结果作废。")
+	case err != nil:
+		return syncResult{}, err
+	}
+	s.d.Logger.InfoContext(ctx, "oji: platform synced", "job_id", job.ID,
+		"platform", account.Platform, "fetched", fetched, "checkpoint", checkpoint)
+	return syncResult{ok: true, fetched: fetched, checkpoint: checkpoint}, nil
+}
+
+// commitInTx is the single unit of work required by 08 §2.7-2:
+// binding_version guard → job CAS → OJD ingest → sync_states write.
+func (s *ServerSync) commitInTx(ctx context.Context, job SyncJob, account Account,
+	batch fetch.Batch, checkpoint string, fetched int, now time.Time, advanceJob bool) error {
+	fresh, err := s.d.States.GetAccountForUpdate(ctx, job.UserID, account.Platform)
+	if err != nil {
+		return err
+	}
+	if fresh.BindingVersion != account.BindingVersion {
+		return ErrBindingChangedDuringFetch
+	}
+	if advanceJob {
+		advanced, err := s.d.Jobs.MarkSucceeded(ctx, job.ID)
+		if err != nil {
+			return fmt.Errorf("oji: advance sync job: %w", err)
+		}
+		if !advanced {
+			return ErrSyncJobStateConflict
+		}
+	}
+	if _, err := s.d.Ingest.Ingest(ctx, toIngestInput(job.UserID, account.Platform, batch)); err != nil {
+		return fmt.Errorf("oji: ingest fetched batch: %w", err)
+	}
+	return s.d.States.MarkSucceeded(ctx, job.UserID, account.Platform, checkpoint, fetched, now)
+}
+
+// checkpointInputs maps a fetched batch onto the checkpoint rule's input.
+func checkpointInputs(submissions []fetch.Submission) []domain.CheckpointSubmission {
+	out := make([]domain.CheckpointSubmission, 0, len(submissions))
+	for _, submission := range submissions {
+		out = append(out, domain.CheckpointSubmission{
+			ExternalSubmitID: submission.ExternalSubmitID,
+			SubmittedAt:      submission.SubmittedAt,
+		})
+	}
+	return out
+}
+
+// toIngestInput maps one fetched batch onto OJD's ingest contract (Batch → IngestInput).
+// The platform code comes from the job row (the authority), never from the fetcher.
+func toIngestInput(userID, platform string, batch fetch.Batch) ojdataapp.IngestInput {
+	input := ojdataapp.IngestInput{UserID: userID, Platform: platform, FullHistory: batch.FullHistory}
+	for _, submission := range batch.Submissions {
+		input.Submissions = append(input.Submissions, ojdataapp.NewSubmission{
+			Platform:         platform,
+			ExternalSubmitID: submission.ExternalSubmitID,
+			ProblemKey:       submission.ProblemKey,
+			ProblemName:      submission.ProblemName,
+			Verdict:          submission.Verdict,
+			Language:         submission.Language,
+			SubmittedAt:      submission.SubmittedAt,
+			ContestID:        submission.ContestID,
+		})
+	}
+	if batch.Aggregate != nil {
+		input.Aggregate = &ojdataapp.AggregateStat{
+			Platform:         platform,
+			TotalAC:          batch.Aggregate.TotalAC,
+			TotalSubmits:     batch.Aggregate.TotalSubmits,
+			ACSubmits:        batch.Aggregate.ACSubmits,
+			RecentLogsSource: batch.Aggregate.RecentLogsSource,
+		}
+	}
+	for _, daily := range batch.Daily {
+		input.Daily = append(input.Daily, ojdataapp.DailyStat{
+			Platform: platform, Date: daily.Date, Submits: daily.Submits,
+		})
+	}
+	return input
+}

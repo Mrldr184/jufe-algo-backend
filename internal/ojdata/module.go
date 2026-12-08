@@ -31,6 +31,9 @@ type Deps struct {
 	Principal ojdatahttp.PrincipalResolver
 	// ClassMembers is ORG's app Reader adapter (class brief + member ids).
 	ClassMembers app.ClassMemberSource
+	// Teams is TEAM's app Reader adapter: team statistics resolve the team header
+	// through TEAM's read port instead of reading team.teams directly (W4 / R-W4-3).
+	Teams app.TeamLookup
 }
 
 // Module exposes the OJD HTTP handler and the read ports other domains use.
@@ -49,6 +52,9 @@ type Module struct {
 	Resolve       *app.ResolveService
 	Rankings      *app.RankingService
 	Contests      *app.ContestService
+	// ContestWriter is the narrow write port OJI/workers use to upsert contests
+	// and participation rows (08 §2.16). It is not an HTTP surface.
+	ContestWriter app.ContestWriter
 	// Purger is the narrow same-transaction port OJI uses on unbind/rebind
 	// (08 §2.6-3). It is the repo implementation, not an HTTP surface.
 	Purger app.PlatformDataPurger
@@ -58,9 +64,16 @@ type Module struct {
 	ClassStats *ClassStatsOJDHandler
 	// ClassMembers adapts ORG's app Reader for OJD class statistics.
 	ClassMembers app.ClassMemberSource
+	// AchievementSink is the achievement writer the Signals job publishes to
+	// (app.SignalSink). The composition root asserts it is wired; New also defaults
+	// Deps.SignalSink to it so the read-model job can never be a silent dry run.
+	AchievementSink app.SignalSink
 	// TaskJudge is the narrow batch read port TASK's judging engine consumes
 	// (08 §2.11-2). It is the repo implementation, not an HTTP surface.
 	TaskJudge app.TaskJudgeSource
+	// UserPurger removes all OJD rows on account deletion (08 §2.18 / 06 W2-07).
+	// It is distinct from Purger (OJI unbind) and satisfies iam.app.Purger.
+	UserPurger app.UserDataPurger
 }
 
 // New builds the module: repo -> use cases -> http adapter.
@@ -72,9 +85,16 @@ func New(deps Deps) *Module {
 	resolve := app.NewResolveService()
 	rankings := app.NewRankingService(store, deps.TxRunner, deps.IDs, deps.Clock, deps.Logger)
 	contests := app.NewContestService(store, store, deps.Clock)
-	signals := app.NewSignalsService(store, deps.Clock, deps.SignalSink, deps.Logger)
+	contestWriter := app.NewContestWriteService(store, deps.TxRunner, deps.Clock)
 	achievements := achievement.NewService(repo.NewAchievementStore(deps.Pool, deps.Clock.Now), deps.Clock.Now)
-	teamStats := app.NewTeamStatsService(store, store, deps.Clock)
+	// Signals 作业的产出就是 ojdata.achievement_unlocks（W3b-06）：sink 缺省指向 OJD 自己
+	// 的成就写入实现，避免组合根漏注入时作业静默变成 dry-run（历史缺陷：成就永远不落库）。
+	signalSink := deps.SignalSink
+	if signalSink == nil {
+		signalSink = achievements
+	}
+	signals := app.NewSignalsService(store, deps.Clock, signalSink, deps.Logger)
+	teamStats := app.NewTeamStatsService(deps.Teams, store, deps.Clock)
 	classStats := app.NewClassStatisticsService(deps.ClassMembers, store, store, store, deps.Clock)
 	handler := ojdatahttp.New(submissions, statistics, rankings, contests, resolve, deps.Principal, deps.Clock)
 	return &Module{Handler: handler, Purger: store, TeamStats: &TeamStatsOJDHandler{inner: ojdatahttp.NewTeamStatsHandler(teamStats, deps.Principal)},
@@ -85,7 +105,8 @@ func New(deps Deps) *Module {
 		SignalsWorker: worker.NewSignalsWorker(signals, deps.Logger),
 		Signals:       signals,
 		Submissions:   submissions, Statistics: statistics, Ingest: ingest, Resolve: resolve,
-		Rankings: rankings, Contests: contests, TaskJudge: store}
+		Rankings: rankings, Contests: contests, ContestWriter: contestWriter,
+		AchievementSink: achievements, TaskJudge: store, UserPurger: store}
 }
 
 // idAdapter adapts platform/ids to the narrow app port.

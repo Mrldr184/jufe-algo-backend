@@ -40,6 +40,7 @@ import (
 	"jufe-algo/internal/platform/db"
 	"jufe-algo/internal/platform/httpapi"
 	"jufe-algo/internal/platform/problem"
+	teamapp "jufe-algo/internal/team/app"
 	"jufe-algo/test/testutil"
 )
 
@@ -256,6 +257,19 @@ func (s orgClassSource) ClassBrief(ctx context.Context, classID string) (ojdataa
 
 func (s orgClassSource) ListClassMembers(ctx context.Context, classID, classType string) ([]string, error) {
 	return s.reader.ListClassMembers(ctx, classID, classType)
+}
+
+// teamSource adapts TEAM's app Reader (the production cross-domain seam) to OJD's
+// team-statistics port. The adapter lives in the test because test/ cannot import
+// cmd/server; production uses the same mapping in cmd/server/domain_adapters.go.
+type teamSource struct{ reader *teamapp.Reader }
+
+func (s teamSource) TeamBrief(ctx context.Context, teamID string) (ojdataapp.TeamBrief, bool, error) {
+	brief, ok, err := s.reader.TeamBrief(ctx, teamID)
+	if err != nil || !ok {
+		return ojdataapp.TeamBrief{}, ok, err
+	}
+	return ojdataapp.TeamBrief{ID: brief.ID, Name: brief.Name, Status: brief.Status}, true, nil
 }
 
 // principalResolver pins the golden caller to Alice (an eligible student).

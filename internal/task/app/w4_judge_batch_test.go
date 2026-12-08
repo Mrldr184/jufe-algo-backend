@@ -35,6 +35,11 @@ func (f *fakeCheckRepo) ListByTaskUsers(context.Context, string, []string) ([]ta
 	return f.checks, nil
 }
 
+// DeleteByUser satisfies the TASK deletion Purger slice (task_checks cleanup).
+func (f *fakeCheckRepo) DeleteByUser(context.Context, string) (int64, error) {
+	return 0, nil
+}
+
 // solvedCall records one SolvedKeys invocation.
 type solvedCall struct {
 	userIDs  []string

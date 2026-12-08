@@ -106,6 +106,19 @@ func (r *CheckRepo) ListByTaskUsers(ctx context.Context, taskID string, userIDs 
 	return toChecks(rows), nil
 }
 
+// DeleteByUser removes every manual confirmation of one user (account deletion).
+func (r *CheckRepo) DeleteByUser(ctx context.Context, userID string) (int64, error) {
+	user, err := parseUUID(userID)
+	if err != nil {
+		return 0, err
+	}
+	rows, err := r.q(ctx).DeleteTaskChecksByUser(ctx, user)
+	if err != nil {
+		return 0, wrap("delete task checks by user", err)
+	}
+	return rows, nil
+}
+
 func toChecks(rows []taskrepo.TaskTaskCheck) []domain.Check {
 	checks := make([]domain.Check, 0, len(rows))
 	for _, row := range rows {

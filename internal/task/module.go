@@ -78,6 +78,8 @@ type Module struct {
 	Service *taskapp.Service
 	Private *PrivateTaskHandler
 	Reader  *Reader
+	// Purger deletes one user's TASK rows (iam.app.Purger; only task_checks).
+	Purger *taskapp.Purger
 }
 
 // New builds the module: repo -> judging engine -> use cases -> HTTP adapter.
@@ -106,6 +108,7 @@ func New(deps Deps) *Module {
 		Service: service,
 		Private: taskhttp.NewPrivateHandler(service, deps.Principal, clk),
 		Reader:  &Reader{service: service, tasks: tasks, items: items, archives: archives},
+		Purger:  taskapp.NewPurger(deps.Database, checks),
 	}
 }
 

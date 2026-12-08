@@ -42,6 +42,8 @@ import (
 	"jufe-algo/internal/platform/httpapi"
 	"jufe-algo/internal/platform/ids"
 	"jufe-algo/internal/platform/problem"
+	"jufe-algo/internal/team"
+	teamapp "jufe-algo/internal/team/app"
 	"jufe-algo/test/testutil"
 )
 
@@ -178,6 +180,11 @@ func setupPerfStack(t *testing.T) *perfStack {
 		Database: database, Clock: clk, Logger: logger,
 		IAMReader: iamModule.Reader, UserReader: iamModule.Reader, Registrar: iamModule.Registration,
 	})
+	// Team statistics read the team header through TEAM's cross-domain Reader (W4).
+	teamModule := team.New(team.Deps{
+		Database: database, Clock: clk, IDs: ids.New(clk), Logger: logger,
+		Users: iamModule.Reader,
+	})
 	module := ojdata.New(ojdata.Deps{
 		Pool: stack.pool, Clock: clk, IDs: ids.New(clk), TxRunner: database,
 		Principal: func(ctx context.Context) (ojdataapp.Principal, error) {
@@ -185,6 +192,7 @@ func setupPerfStack(t *testing.T) *perfStack {
 		},
 		Logger:       logger,
 		ClassMembers: perfClassSource{reader: orgModule.Reader},
+		Teams:        perfTeamSource{reader: teamModule.Reader},
 	})
 	stack.module = module
 	if err := module.Rankings.RefreshAll(ctx); err != nil {
@@ -510,6 +518,18 @@ func (h *perfOJD) GetClassStatistics(ctx context.Context, req privateapi.GetClas
 }
 func (h *perfOJD) GetTeamStatistics(ctx context.Context, req privateapi.GetTeamStatisticsRequestObject) (privateapi.GetTeamStatisticsResponseObject, error) {
 	return h.module.TeamStats.GetTeamStatistics(ctx, req)
+}
+
+// perfTeamSource adapts TEAM's app Reader to OJD's team-statistics port (the same
+// mapping the composition root applies; test/ cannot import cmd/server).
+type perfTeamSource struct{ reader *teamapp.Reader }
+
+func (s perfTeamSource) TeamBrief(ctx context.Context, teamID string) (ojdataapp.TeamBrief, bool, error) {
+	brief, ok, err := s.reader.TeamBrief(ctx, teamID)
+	if err != nil || !ok {
+		return ojdataapp.TeamBrief{}, ok, err
+	}
+	return ojdataapp.TeamBrief{ID: brief.ID, Name: brief.Name, Status: brief.Status}, true, nil
 }
 
 type perfClassSource struct{ reader *orgapp.Reader }
