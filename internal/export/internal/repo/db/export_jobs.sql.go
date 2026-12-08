@@ -13,6 +13,30 @@ import (
 	"github.com/google/uuid"
 )
 
+const acquireRequesterLock = `-- name: AcquireRequesterLock :exec
+SELECT pg_advisory_xact_lock(hashtext($1::text))
+`
+
+// 创建导出时的事务级互斥：同一用户并发创建在 advisory lock 上串行，
+// 保证「1 个进行中 + 10 次/小时」在并发下也成立（08 §2.15 #4）。
+// hashtext(text) 是 32 位稳定哈希；只在事务内有效（pg_advisory_xact_lock）。
+func (q *Queries) AcquireRequesterLock(ctx context.Context, requesterID string) error {
+	_, err := q.db.Exec(ctx, acquireRequesterLock, requesterID)
+	return err
+}
+
+const clearJobFilePath = `-- name: ClearJobFilePath :exec
+UPDATE export.export_jobs
+SET file_path = NULL
+WHERE id = $1::uuid
+`
+
+// 过期清理删盘成功后清空 file_path，避免清理作业在 30 天保留期内反复删同一个文件。
+func (q *Queries) ClearJobFilePath(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, clearJobFilePath, id)
+	return err
+}
+
 const countInFlightByRequester = `-- name: CountInFlightByRequester :one
 SELECT count(*) FROM export.export_jobs
 WHERE requester_id = $1::uuid

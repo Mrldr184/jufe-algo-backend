@@ -1,0 +1,224 @@
+package app
+
+// Create use case: validated -> authorized -> target resolved -> one transaction
+// (advisory lock + limits + job row + River enqueue) -> audit.
+//
+// Idempotency is NOT here: the HTTP adapter owns platform.idempotency_keys, so
+// the job table never stores a key (07 §3.10).
+
+import (
+	"context"
+	"encoding/json"
+
+	"github.com/google/uuid"
+
+	"jufe-algo/internal/export/internal/domain"
+	"jufe-algo/internal/platform/audit"
+	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/problem"
+)
+
+// createTarget is the resolved member set of one create request.
+type createTarget struct {
+	members   []string
+	students  int
+	scopeName string // class name for the ZIP file name (CLASS only)
+}
+
+// Create validates and queues one export job. The handler renders 202 + Location.
+func (s *Service) Create(ctx context.Context, actor Actor, in domain.CreateInput) (View, error) {
+	if err := domain.ValidateCreate(in); err != nil {
+		return View{}, err
+	}
+	if err := s.authorizeCreate(ctx, actor, in); err != nil {
+		return View{}, err
+	}
+	if err := domain.EnsureSupportedTarget(in.TargetType); err != nil {
+		return View{}, err
+	}
+	target, err := s.resolveCreateTarget(ctx, actor, in)
+	if err != nil {
+		return View{}, err
+	}
+	job, err := s.insertJob(ctx, actor, in, target)
+	if err != nil {
+		return View{}, err
+	}
+	s.recordCreateAudit(ctx, actor, job)
+	return View{Job: job}, nil
+}
+
+// authorizeCreate applies the 08 §0.1 matrix; assistant CLASS scope is resolved
+// through ORG, TEAM/TASK cannot be scoped yet (explicit 422 follows).
+func (s *Service) authorizeCreate(ctx context.Context, actor Actor, in domain.CreateInput) error {
+	switch in.TargetType {
+	case domain.TargetUser:
+		owner := actor.ID
+		if in.TargetID != nil {
+			owner = *in.TargetID
+		}
+		return domain.AuthorizeCreate(actor.Principal(), domain.TargetUser,
+			authz.Attrs{OwnerID: owner.String()})
+	case domain.TargetClass:
+		inScope := true
+		if actor.Role == authz.RoleAssistant {
+			var err error
+			inScope, err = s.assistantInClass(ctx, actor.ID, *in.TargetID)
+			if err != nil {
+				return err
+			}
+		}
+		return domain.AuthorizeCreate(actor.Principal(), domain.TargetClass,
+			authz.Attrs{InAssistantScope: inScope})
+	default:
+		// Role gate only: the target kind is unavailable, so there is no scope to
+		// resolve; a STUDENT is still denied by the policy table.
+		return domain.AuthorizeCreate(actor.Principal(), in.TargetType,
+			authz.Attrs{InAssistantScope: true})
+	}
+}
+
+// assistantInClass reports whether the assistant belongs to the target class.
+func (s *Service) assistantInClass(ctx context.Context, actorID, classID uuid.UUID) (bool, error) {
+	if s.deps.Org == nil {
+		return false, problem.ErrInternal("组织读取端口未接线。")
+	}
+	org, err := s.deps.Org.GetUserOrg(ctx, actorID.String())
+	if err != nil {
+		return false, err
+	}
+	return org.AdminClassID == classID.String() || org.ElectiveClassID == classID.String(), nil
+}
+
+// resolveCreateTarget loads the member set and runs the synchronous prechecks.
+func (s *Service) resolveCreateTarget(ctx context.Context, actor Actor, in domain.CreateInput) (createTarget, error) {
+	query := queryFromOptions(in.Options)
+	switch in.TargetType {
+	case domain.TargetUser:
+		member := actor.ID
+		if in.TargetID != nil {
+			member = *in.TargetID
+		}
+		return s.sizedTarget(ctx, []string{member.String()}, "", query)
+	case domain.TargetClass:
+		brief, err := s.classBrief(ctx, *in.TargetID)
+		if err != nil {
+			return createTarget{}, err
+		}
+		if s.deps.Org == nil {
+			return createTarget{}, problem.ErrInternal("组织读取端口未接线。")
+		}
+		members, err := s.deps.Org.ListClassMembers(ctx, brief.ID, brief.Type)
+		if err != nil {
+			return createTarget{}, err
+		}
+		return s.sizedTarget(ctx, members, brief.Name, query)
+	default:
+		return createTarget{}, domain.ErrTargetUnavailable()
+	}
+}
+
+// sizedTarget enforces 1..300 members and the 200k row estimate (422).
+func (s *Service) sizedTarget(ctx context.Context, members []string, scopeName string, query ExportQuery) (createTarget, error) {
+	if err := domain.CheckStudents(len(members)); err != nil {
+		return createTarget{}, err
+	}
+	if s.deps.Submissions == nil {
+		return createTarget{}, problem.ErrInternal("提交读取端口未接线。")
+	}
+	rows, err := s.deps.Submissions.CountExportRows(ctx, members, query)
+	if err != nil {
+		return createTarget{}, err
+	}
+	if err := domain.CheckRows(rows); err != nil {
+		return createTarget{}, err
+	}
+	return createTarget{members: members, students: len(members), scopeName: scopeName}, nil
+}
+
+// insertJob writes the QUEUED row and enqueues the River job in one transaction.
+func (s *Service) insertJob(ctx context.Context, actor Actor, in domain.CreateInput, target createTarget) (Job, error) {
+	jobID, err := s.deps.IDs.New()
+	if err != nil {
+		return Job{}, problem.ErrInternal("生成导出任务 ID 失败。")
+	}
+	var created Job
+	err = s.deps.Tx.WithTx(ctx, func(txCtx context.Context) error {
+		if err := s.deps.Repo.LockRequester(txCtx, actor.ID); err != nil {
+			return err
+		}
+		inFlight, err := s.deps.Repo.CountInFlight(txCtx, actor.ID)
+		if err != nil {
+			return err
+		}
+		if inFlight > 0 {
+			return domain.ErrInFlight()
+		}
+		if limited, err := s.rateLimited(txCtx, actor.ID); err != nil {
+			return err
+		} else if limited != nil {
+			return limited
+		}
+		created, err = s.deps.Repo.Create(txCtx, Job{
+			ID: jobID, RequesterID: actor.ID, TargetType: in.TargetType, TargetID: in.TargetID,
+			Format: in.Format, PackageFormat: domain.PackageFormatFor(in.TargetType), Options: in.Options,
+		})
+		if err != nil {
+			return err
+		}
+		if s.deps.Enqueuer == nil {
+			return problem.ErrInternal("导出作业入队端口未接线。")
+		}
+		riverJobID, err := s.deps.Enqueuer.InsertTx(txCtx, created.ID)
+		if err != nil {
+			return err
+		}
+		if err := s.deps.Repo.SetRiverJobID(txCtx, created.ID, riverJobID); err != nil {
+			return err
+		}
+		created.RiverJobID = riverJobID
+		return nil
+	})
+	if err != nil {
+		return Job{}, err
+	}
+	return created, nil
+}
+
+// rateLimited applies 10 creations per rolling hour (08 §2.15 #4).
+func (s *Service) rateLimited(ctx context.Context, requester uuid.UUID) (error, error) {
+	now := s.deps.Clock.Now()
+	count, err := s.deps.Repo.CountCreatedSince(ctx, requester, now.Add(-domain.RateWindow))
+	if err != nil {
+		return nil, err
+	}
+	if count < domain.RateLimit {
+		return nil, nil
+	}
+	recent, err := s.deps.Repo.ListByRequester(ctx, requester, nil, domain.RateLimit)
+	if err != nil {
+		return nil, err
+	}
+	retry := domain.RateWindow
+	if len(recent) > 0 {
+		retry = recent[len(recent)-1].CreatedAt.Add(domain.RateWindow).Sub(now)
+	}
+	return domain.ErrRateLimit(retry), nil
+}
+
+// recordCreateAudit is the C1 audit point from the W5 audit matrix.
+func (s *Service) recordCreateAudit(ctx context.Context, actor Actor, job Job) {
+	detail, err := json.Marshal(map[string]any{
+		"jobId": job.ID.String(), "targetType": string(job.TargetType),
+		"format": string(job.Format), "idempotentReplay": false,
+	})
+	if err != nil {
+		return
+	}
+	actorID := actor.ID
+	s.audit(ctx, audit.Entry{
+		ActorID: &actorID, ActorName: actor.Name, ActorRole: string(actor.Role),
+		Action: "export.job.create", TargetType: "export_job", TargetID: job.ID.String(),
+		Detail: detail, RequestID: problem.TraceID(ctx),
+	})
+}

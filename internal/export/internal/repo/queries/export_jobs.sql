@@ -98,6 +98,18 @@ SELECT count(*) FROM export.export_jobs
 WHERE requester_id = sqlc.arg(requester_id)::uuid
   AND created_at >= sqlc.arg(since)::timestamptz;
 
+-- name: AcquireRequesterLock :exec
+-- 创建导出时的事务级互斥：同一用户并发创建在 advisory lock 上串行，
+-- 保证「1 个进行中 + 10 次/小时」在并发下也成立（08 §2.15 #4）。
+-- hashtext(text) 是 32 位稳定哈希；只在事务内有效（pg_advisory_xact_lock）。
+SELECT pg_advisory_xact_lock(hashtext(sqlc.arg(requester_id)::text));
+
+-- name: ClearJobFilePath :exec
+-- 过期清理删盘成功后清空 file_path，避免清理作业在 30 天保留期内反复删同一个文件。
+UPDATE export.export_jobs
+SET file_path = NULL
+WHERE id = sqlc.arg(id)::uuid;
+
 -- name: DeleteJobsByRequester :execrows
 -- 删号 EXP Purger：删除该用户全部作业行；磁盘文件由 service 在事务提交后清理（08 §2.18）。
 DELETE FROM export.export_jobs WHERE requester_id = sqlc.arg(requester_id)::uuid;
