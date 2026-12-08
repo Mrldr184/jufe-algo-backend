@@ -8,6 +8,7 @@ import (
 	"context"
 	"time"
 
+	iamapp "jufe-algo/internal/iam/app"
 	"jufe-algo/internal/org/internal/domain"
 )
 
@@ -104,15 +105,11 @@ type BatchFilter struct {
 }
 
 // UserSummary is IAM's cross-domain user projection for class member lists.
-// Visibility per 08 §0.1: no student_id, no email.
-type UserSummary struct {
-	ID        string
-	Username  string
-	Name      string
-	Role      string
-	Status    string
-	AvatarURL string
-}
+//
+// It is an ALIAS, not a copy: the data source is IAM, so ORG must not own a second
+// structurally identical struct that can drift (same lesson as the student-number
+// rule). Visibility per 08 §0.1 lives in IAM's projection: no student_id, no email.
+type UserSummary = iamapp.UserSummary
 
 // UserReader loads user summaries by id (implemented by IAM).
 type UserReader interface {

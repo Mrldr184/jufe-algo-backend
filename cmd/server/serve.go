@@ -154,12 +154,13 @@ func newDomains(database *db.DB, logger *slog.Logger, sessions *session.Manager)
 		Logger:         logger,
 	})
 	orgModule = org.New(org.Deps{
-		Database:  database,
-		Clock:     clock.System{},
-		Audit:     adm.NewAuditWriter(pool, logger),
-		Logger:    logger,
-		IAMReader: iamModule.Reader,
-		Registrar: iamModule.Registration,
+		Database:   database,
+		Clock:      clock.System{},
+		Audit:      adm.NewAuditWriter(pool, logger),
+		Logger:     logger,
+		IAMReader:  iamModule.Reader,
+		UserReader: iamModule.Reader,
+		Registrar:  iamModule.Registration,
 	})
 	return iamModule, orgModule
 }
