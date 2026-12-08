@@ -1,0 +1,64 @@
+# =============================================================================
+# 共享组件：认证与安全（W0-02 完整示例）
+# 口径来源：ADR-001（同源 Cookie 会话 + 双提交 CSRF）、00 §5.4、08 §2.1/§2.8/§2.9。
+# 三个 scheme：浏览器会话 Cookie、插件 device token Header、插件同步会话 token Header。
+# 约定：公开插件接口不读 Cookie、按精确路径豁免 CSRF；其余私有接口一律 sessionCookie + X-CSRF-Token。
+# =============================================================================
+securitySchemes:
+  sessionCookie:
+    type: apiKey
+    in: cookie
+    name: jufe_sid
+    description: |
+      浏览器会话（ADR-001）。Cookie 只含随机 session token（HttpOnly + Secure + SameSite=Lax、Path=/、
+      不设 Domain、会话 Cookie 无 Max-Age）；服务端按 SHA-256 查 platform.sessions.data，不签名/不加密，
+      无 SESSION_SECRET。空闲 30min / 绝对 7d 过期，登录成功轮换 session id；改密/停用/删号递增 session_version 使旧会话失效。
+      所有不安全方法（POST/PATCH/PUT/DELETE）还须带 X-CSRF-Token 双提交，CrossOriginProtection 同时生效。
+  pluginToken:
+    type: apiKey
+    in: header
+    name: X-Plugin-Token
+    description: |
+      浏览器插件 device token（90 天有效，服务端只存 SHA-256）。用于 /api/plugin/tokens 与
+      /api/plugin/sync-sessions*；这些公开接口不读 Cookie，按精确路径豁免 CSRF，撤销后 fail-closed 401。
+  pluginSessionToken:
+    type: apiKey
+    in: header
+    name: X-Plugin-Session-Token
+    description: |
+      插件同步会话 token：POST /api/plugin/sync-sessions 返回，TTL 30min；仅用于该会话的 pages 上报与状态读取。
+
+      旧 v1 曾用 `X-Jufe-Sync-Session`（greenfield 已作废）；08 §2.9 已定名 `X-Plugin-Session-Token`。
+parameters:
+  CsrfToken:
+    name: X-CSRF-Token
+    in: header
+    required: true
+    description: CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+    schema:
+      type: string
+      maxLength: 128
+headers:
+  SetSessionCookie:
+    description: 登录/轮换后下发的会话 Cookie（会话级，无 Max-Age；HttpOnly/Secure/SameSite=Lax/Path=/）。
+    schema:
+      type: string
+    example: 'jufe_sid=R4nd0mS3ss10nT0ken; Path=/; HttpOnly; Secure; SameSite=Lax'
+responses:
+  CsrfFailed:
+    description: CSRF 双提交校验失败（403 CSRF_FAILED）；缺失/不匹配 X-CSRF-Token 或 Origin 校验不通过。
+    content:
+      application/problem+json:
+        schema:
+          $ref: './problem.yaml#/Problem'
+        examples:
+          csrfFailed:
+            summary: 缺少 CSRF 令牌
+            value:
+              type: about:blank
+              title: CSRF failed
+              status: 403
+              detail: 缺少或无效的 X-CSRF-Token。
+              instance: /api/auth/session
+              code: CSRF_FAILED
+              trace_id: 0192f0c4-7a3b-7c4d-8e9f-0123456789ab

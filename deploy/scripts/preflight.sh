@@ -264,8 +264,10 @@ if [[ -n "${APP_ROOT:-}" && -f "${oj_env_file}" ]]; then
 fi
 
 # ---------------------------------------------------------------- C0：v1 发布迁移预检
-# 复用 rebuild-db-v1.sh --dry-run 的探测逻辑（与 app/common/data/migrate/schema.go 同一
-# 版本/签名口径，避免两处漂移），只报告本次发布会走哪条路径；真正的阻断由 rebuild 脚本执行时兜底。
+# 复用 rebuild-db-v1.sh --dry-run 的探测逻辑（版本/签名口径一致，避免两处漂移），
+# 只报告本次发布会走哪条路径；真正的阻断由 rebuild 脚本执行时兜底。
+# TODO(W0-07): 口径原出自旧 app/common/data/migrate/schema.go（该文件已随清场删除，
+# 现由 cmd/server migrate 的 goose 版本表判定）；本脚本探测逻辑重写归 W1-B27，先只加注释、不改行为。
 check_v1_migration_state() {
   local new_db="${POSTGRES_DB:-algo}"
   local dry_run_output dry_run_rc
@@ -292,7 +294,7 @@ check_v1_migration_state() {
   if [[ "${dry_run_output}" == *"无需重建"* ]]; then
     ok "database ${new_db} is already v1 baseline; publish will skip DB rebuild"
   else
-    warn "database ${new_db} is not v1 yet; publish will run one-time rebuild/migrate (stop → rename ${new_db}_pre_v1 → create empty ${new_db} → -migrate). See plan:"
+    warn "database ${new_db} is not v1 yet; publish will run one-time rebuild/migrate (stop → rename ${new_db}_pre_v1 → create empty ${new_db} → migrate). See plan:"
     printf '%s\n' "${dry_run_output}" | sed 's/^/  /'
   fi
 }

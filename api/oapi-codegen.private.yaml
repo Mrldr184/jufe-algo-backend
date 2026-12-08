@@ -1,0 +1,13 @@
+# oapi-codegen 配置 —— private 契约（W0-03）
+# 输入：先 redocly bundle 出的 .tmp/gen/private.bundle.yaml（H §3-S8）。
+# 输出：api/gen/go/private/server.gen.go（提交进仓，CI 门禁 git diff --exit-code）。
+#
+# 规格来源：api/openapi/private.yaml。**W0 阶段该文件只有骨架（paths 为空）**，
+# 所以生成物会只有 models/StrictServerInterface 空壳；W1 起按域追加 operation 后自动长出方法。
+# 版本：oapi-codegen v2.9.0 + github.com/oapi-codegen/runtime v1.9.1。
+package: privateapi
+generate:
+  std-http-server: true
+  strict-server: true
+  models: true
+output: api/gen/go/private/server.gen.go

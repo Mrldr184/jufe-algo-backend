@@ -1,5 +1,7 @@
 # JUFE Algo Backend — 开发者与 AI 必读
 
+> ⚠️ **2026-12-07 greenfield 全量重构中（预发布，无旧数据兼容/无回滚）**：本文件描述旧 v1 实现，仅作业务知识来源；新架构以 [docs/架构重构/00-总纲](./docs/架构重构/00-契约与架构重构总纲.md) 与 03/07/08 为准，旧代码将在 W0 删除。重构期间以新设计为准。**若干旧机制已改（如初始管理员：greenfield 改为部署时 seed 创建、serve 只校验，见 docs/架构重构/06 W1-B19/W2-08）**。
+
 > **这是后端仓库对 AI 和协作者的唯一权威说明。** 动手改代码前先读完这篇；其他文档各管各的事，别在别处重复抄一份导致内容打架。
 
 ## 一、项目一句话介绍
@@ -399,5 +401,6 @@ git ls-remote --heads origin   # 应该只看到 refs/heads/main
 | `README.md` | 新人 / 开源访客 | 项目介绍、本地启动、环境变量、开源协议 |
 | `deploy/QUICKSTART.md` | 运维 | 从零部署、HTTPS 巡检、备份恢复、排障 |
 | `DEPLOYMENT.md` | 运维 | 部署一页速览 |
-| `openapi.yaml` | 前后端开发 | 全部 HTTP 接口契约 |
+| `openapi.yaml` | 前后端开发 | 全部 HTTP 接口契约（旧 v1；新契约在 docs/架构重构 与 api/openapi） |
+| `docs/` | 所有人 | 项目文档受控副本：架构重构 00~08、ADR-001~019、附录 F/G/H/I/J、工具链版本、调研/历史；先看 docs/README.md |
 | `CHANGELOG.md` | 所有人 | 版本变更历史 |

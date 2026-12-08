@@ -17,7 +17,7 @@ BACKUP_MAX_SIZE_MB="${BACKUP_MAX_SIZE_MB:-2048}"
 BACKUP_EMERGENCY_KEEP_RECENT="${BACKUP_EMERGENCY_KEEP_RECENT:-5}"
 # 1A 起后端只监听 127.0.0.1:8000（SERVER_HTTP_ADDR），不再依赖明文 8088。
 # 直连后端拿到任意 HTTP 响应（含未登录 401）即代表进程已就绪；HTTPS 入口作为兜底。
-HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:$(server_http_port)/v1/user/profile/list}"
+HEALTH_URL="${HEALTH_URL:-http://127.0.0.1:$(server_http_port)/healthz}"
 STAMP="$(date +%Y%m%d%H%M%S)"
 BACKUP_DIR="${BACKUP_ROOT}/release-${STAMP}"
 # C0：本次发布若执行「旧库改名 + v1 空库迁移」，状态文件放在 release 备份目录里；
@@ -121,50 +121,62 @@ cleanup_backups() {
   done
 }
 
-# ---------------------------------------------------------------- 健康探针
-# 3 批（OPS-02）：真实 API 探针，不再只看首页 200。
-# 未登录访问受保护接口必须返回 401；000（连不上）/5xx 都代表后端或反代链路不可用。
+# ---------------------------------------------------------------- 健康探针（W1-B27 v2）
+# 发布后真实探针（判据 = HTTP 状态 + problem+json，不再是旧 v1 路由）：
+#   1) 直连后端 GET /healthz -> 200 且 JSON status=ok；
+#   2) 经 Nginx GET /api/auth/session -> 401 + application/problem+json（验证 /api/ 直通、无 /v1 改写）；
+#   3) 经 Nginx 的 /userscript/ 不存在路径 -> 404（不能回落 SPA 外壳）；
+#   4) 经 Nginx 的未知 /api/ 路径 -> problem+json 404（证明反代接的是 Go，而不是 Nginx 静态兜底）。
 probe_code() {
   curl -s -k -o /dev/null -w '%{http_code}' --max-time 5 "$@" || true
 }
 
-# 直连单体进程（127.0.0.1:8000）：/v1/user/auth/me → 401，兜底 /v1/user/profile/list → 401。
+probe_body() { # <url> -> "<status>\n<body>"
+  curl -s -k --max-time 5 -w '\n%{http_code}' "$@" 2>/dev/null || true
+}
+
+# 1) 直连后端健康检查：200 + status=ok。
 health_probe_backend() {
-  local addr path code
+  local addr resp code body
   addr="127.0.0.1:$(server_http_port)"
-  for path in /v1/user/auth/me /v1/user/profile/list; do
-    code="$(probe_code "http://${addr}${path}")"
-    if [[ "${code}" == "401" ]]; then
-      echo "OK: backend probe http://${addr}${path} -> HTTP 401"
-      HEALTH_URL="http://${addr}${path}"
-      return 0
-    fi
-    echo "WARN: backend probe http://${addr}${path} -> HTTP ${code:-000} (expect 401)"
-  done
+  resp="$(probe_body "http://${addr}/healthz")"
+  code="${resp##*$'\n'}"
+  body="${resp%$'\n'*}"
+  if [[ "${code}" == "200" && "${body}" == *'"status":"ok"'* ]]; then
+    echo "OK: backend healthz http://${addr}/healthz -> HTTP 200 status=ok"
+    HEALTH_URL="http://${addr}/healthz"
+    return 0
+  fi
+  echo "WARN: backend healthz http://${addr}/healthz -> HTTP ${code:-000} body=${body:0:160} (expect 200 status=ok)" >&2
   return 1
 }
 
-# 经 nginx 入口验证反代链路：HTTPS 443 优先；未启用 HTTPS 时回退明文站点端口。
+# 2) 经 Nginx 入口：未登录 GET /api/auth/session -> 401 + problem+json。
+#    同时证明 /api/ 是直通（若还拼 /v1 会得到 404）。
 health_probe_entry() {
   local -a entry_urls=(
-    "https://127.0.0.1/api/user/auth/me"
-    "http://127.0.0.1:${NGINX_PORT:-8088}/api/user/auth/me"
+    "https://127.0.0.1/api/auth/session"
+    "http://127.0.0.1:${NGINX_PORT:-8088}/api/auth/session"
   )
-  local url code
+  local url resp code headers
   for url in "${entry_urls[@]}"; do
-    code="$(probe_code "${url}")"
-    if [[ "${code}" == "401" ]]; then
-      echo "OK: entry probe ${url} -> HTTP 401"
+    resp="$(curl -s -k -D - -o /dev/null --max-time 5 -w 'HTTP_CODE:%{http_code}' "${url}" 2>/dev/null || true)"
+    if [[ "${resp}" != *HTTP_CODE:* ]]; then
+      echo "WARN: entry probe ${url} -> connection failed" >&2
+      continue
+    fi
+    code="${resp##*HTTP_CODE:}"
+    headers="${resp%HTTP_CODE:*}"
+    if [[ "${code}" == "401" ]] && grep -qi '^content-type: application/problem+json' <<<"${headers}"; then
+      echo "OK: entry probe ${url} -> HTTP 401 + application/problem+json"
       return 0
     fi
-    echo "WARN: entry probe ${url} -> HTTP ${code:-000} (expect 401)"
+    echo "WARN: entry probe ${url} -> HTTP ${code:-000} (expect 401 + application/problem+json)" >&2
   done
   return 1
 }
 
-# 阶段 2 浏览器插件静态资源占位（docs/18 H-01 / BUG-06）：/userscript/ 当前没有真实文件，
-# 经入口（HTTPS 优先，未启用 HTTPS 回退明文站点端口）必须 404；若被 SPA fallback 成
-# 200 text/html，油猴会把 HTML 当脚本加载导致静默失败，所以这道探针失败必须触发回滚。
+# 3) /userscript/ 不存在路径必须 404；被 SPA fallback 成 200 HTML 会让油猴静默失败。
 health_probe_userscript_404() {
   local -a entry_urls=(
     "https://127.0.0.1/userscript/not-found.meta.js"
@@ -177,109 +189,43 @@ health_probe_userscript_404() {
       echo "OK: userscript probe ${url} -> HTTP 404"
       return 0
     fi
-    echo "WARN: userscript probe ${url} -> HTTP ${code:-000} (expect 404)"
+    echo "WARN: userscript probe ${url} -> HTTP ${code:-000} (expect 404, not SPA fallback)" >&2
   done
   return 1
 }
 
-# 阶段 2（v5 §6.5 / docs/24）：授权页路由必须可打开并返回 SPA 外壳。
-# 注意 query 参数与前端授权页契约一致（写死，不要改）。
-# postMessage 写在 SyncAuthorize 的 JS chunk 里、不在 index.html 静态 HTML 中，
-# 因此这里断言 200 + SPA 外壳（id="app"）；浏览器级 postMessage/targetOrigin 由 docs/25 人工验收覆盖。
-health_probe_authorize_page() {
+# 4) 未知 /api/ 路径：Nginx 反代到 Go 后由 Go 返回 problem+json 404（不是 Nginx 的 404 HTML）。
+health_probe_unknown_api_problem() {
   local -a entry_urls=(
-    "https://127.0.0.1/plugin/sync/authorize?state=probe&code_challenge=probe&platform=LuoGu&oj_uid=1&client_kind=userscript&client_version=0.1.1&risk_version=2026-12-04-v1"
-    "http://127.0.0.1:${NGINX_PORT:-8088}/plugin/sync/authorize?state=probe&code_challenge=probe&platform=LuoGu&oj_uid=1&client_kind=userscript&client_version=0.1.1&risk_version=2026-12-04-v1"
-  )
-  local url resp code body
-  for url in "${entry_urls[@]}"; do
-    resp="$(curl -s -k --max-time 5 -w '\n%{http_code}' "${url}" 2>/dev/null || true)"
-    code="${resp##*$'\n'}"
-    body="${resp%$'\n'*}"
-    if [[ "${code}" == "200" && ( "${body}" == *'id="app"'* || "${body}" == *postMessage* ) ]]; then
-      echo "OK: authorize page probe ${url} -> HTTP 200 + SPA shell"
-      return 0
-    fi
-    echo "WARN: authorize page probe ${url} -> HTTP ${code:-000} (expect 200 + SPA shell)"
-  done
-  return 1
-}
-
-# 阶段 2：未登录访问插件授权列表必须 401（Cookie 会话接口，不能被 nginx 返回 200 HTML）。
-health_probe_plugin_auth_required() {
-  local -a entry_urls=(
-    "https://127.0.0.1/api/user/plugin/luogu/authorizations"
-    "http://127.0.0.1:${NGINX_PORT:-8088}/api/user/plugin/luogu/authorizations"
-  )
-  local url code
-  for url in "${entry_urls[@]}"; do
-    code="$(probe_code "${url}")"
-    if [[ "${code}" == "401" ]]; then
-      echo "OK: plugin auth probe ${url} -> HTTP 401"
-      return 0
-    fi
-    echo "WARN: plugin auth probe ${url} -> HTTP ${code:-000} (expect 401)"
-  done
-  return 1
-}
-
-# 阶段 2：无 Header 调同步 start 必须是业务 JSON（400/401/403 且 body 以 { 开头），
-# 不能是 nginx 的 404/403 HTML（说明 /api/ → /v1/ 反代或白名单接线错了）。
-health_probe_sync_start_business_json() {
-  local -a entry_urls=(
-    "https://127.0.0.1/api/core/spider/luogu-sync/start"
-    "http://127.0.0.1:${NGINX_PORT:-8088}/api/core/spider/luogu-sync/start"
-  )
-  local url resp code body
-  for url in "${entry_urls[@]}"; do
-    resp="$(curl -s -k -X POST -H 'Content-Type: application/json' -d '{}' --max-time 5 -w '\n%{http_code}' "${url}" 2>/dev/null || true)"
-    code="${resp##*$'\n'}"
-    body="${resp%$'\n'*}"
-    if [[ "${code}" =~ ^(400|401|403)$ && "${body}" == \{* ]]; then
-      echo "OK: sync start probe ${url} -> HTTP ${code}（业务 JSON，code=${code}）"
-      return 0
-    fi
-    echo "WARN: sync start probe ${url} -> HTTP ${code:-000} body=${body:0:120} (expect 400/401/403 business JSON)"
-  done
-  return 1
-}
-
-# 阶段 2：真实静态脚本必须 200 + application/javascript + 缓存头（Tampermonkey 更新检查依赖）。
-health_probe_userscript_asset() {
-  local -a entry_urls=(
-    "https://127.0.0.1/userscript/jufe-algo-sync.meta.js"
-    "http://127.0.0.1:${NGINX_PORT:-8088}/userscript/jufe-algo-sync.meta.js"
+    "https://127.0.0.1/api/__probe_not_found__"
+    "http://127.0.0.1:${NGINX_PORT:-8088}/api/__probe_not_found__"
   )
   local url resp code headers
   for url in "${entry_urls[@]}"; do
     resp="$(curl -s -k -D - -o /dev/null --max-time 5 -w 'HTTP_CODE:%{http_code}' "${url}" 2>/dev/null || true)"
     if [[ "${resp}" != *HTTP_CODE:* ]]; then
-      echo "WARN: userscript asset probe ${url} -> connection failed (expect 200 + application/javascript + expires/Cache-Control)"
+      echo "WARN: unknown-api probe ${url} -> connection failed" >&2
       continue
     fi
     code="${resp##*HTTP_CODE:}"
     headers="${resp%HTTP_CODE:*}"
-    if [[ "${code}" == "200" ]] &&
-      grep -qi '^content-type: application/javascript' <<<"${headers}" &&
-      grep -qi -E '^(expires:|cache-control:)' <<<"${headers}"; then
-      echo "OK: userscript asset probe ${url} -> HTTP 200 + application/javascript + cache headers"
+    if [[ "${code}" == "404" ]] && grep -qi '^content-type: application/problem+json' <<<"${headers}"; then
+      echo "OK: unknown-api probe ${url} -> HTTP 404 + application/problem+json"
       return 0
     fi
-    echo "WARN: userscript asset probe ${url} -> HTTP ${code:-000} (expect 200 + application/javascript + expires/Cache-Control)"
+    echo "WARN: unknown-api probe ${url} -> HTTP ${code:-000} (expect 404 problem+json from Go)" >&2
   done
   return 1
 }
+
+# W2/W3 后再补：登录成功 / 限流 429 / 插件 claim-token 探针（W1 只提供 /api/auth/session）。
 
 check_health() {
   health_probe_backend || return 1
   health_probe_entry || return 1
   health_probe_userscript_404 || return 1
-  # 阶段 2 探活（docs/24）：前端/nginx 就绪后再断言 4 条插件链路。
-  health_probe_authorize_page || return 1
-  health_probe_plugin_auth_required || return 1
-  health_probe_sync_start_business_json || return 1
-  health_probe_userscript_asset || return 1
-  echo "Health checks passed (401 探针 + /userscript/* 404 + 授权页 postMessage + 插件 401 + 同步业务 JSON + 脚本资源 200)."
+  health_probe_unknown_api_problem || return 1
+  echo "Health checks passed (healthz 200 + session 401 problem+json + userscript 404 + unknown-api 404 problem+json)."
   return 0
 }
 
@@ -333,11 +279,22 @@ rollback_release() {
       run_sudo rm -f "/etc/nginx/sites-enabled/${nginx_site}-ssl"
     fi
   fi
-  if [[ -f "${BACKUP_DIR}/nginx/${nginx_site}-locations.conf" ]]; then
-    run_sudo install -m 0644 "${BACKUP_DIR}/nginx/${nginx_site}-locations.conf" "/etc/nginx/snippets/${nginx_site}-locations.conf" \
-      && echo "  restored /etc/nginx/snippets/${nginx_site}-locations.conf" \
-      || echo "  WARN: restore nginx locations snippet failed" >&2
-  fi
+  # W1-B27：v2 有 4 个 snippet（locations/http/server/proxy）+ problem JSON，逐项恢复。
+  local snippet problem_file
+  for snippet in locations.conf http.inc server.inc proxy.inc; do
+    if [[ -f "${BACKUP_DIR}/nginx/${nginx_site}-${snippet}" ]]; then
+      run_sudo install -m 0644 "${BACKUP_DIR}/nginx/${nginx_site}-${snippet}" "/etc/nginx/snippets/${nginx_site}-${snippet}" \
+        && echo "  restored /etc/nginx/snippets/${nginx_site}-${snippet}" \
+        || echo "  WARN: restore nginx snippet ${snippet} failed" >&2
+    fi
+  done
+  for problem_file in "${BACKUP_DIR}"/nginx/problem/*.json; do
+    [[ -f "${problem_file}" ]] || continue
+    run_sudo install -d -m 0755 /etc/nginx/problem
+    run_sudo install -m 0644 "${problem_file}" "/etc/nginx/problem/$(basename "${problem_file}")" \
+      && echo "  restored /etc/nginx/problem/$(basename "${problem_file}")" \
+      || echo "  WARN: restore nginx problem JSON failed" >&2
+  done
 
   if [[ -d "${BACKUP_DIR}/systemd" ]]; then
     local unit
@@ -389,7 +346,12 @@ backup_path "${FRONTEND_DIR}/dist" "${BACKUP_DIR}/frontend/dist"
 for nginx_site_file in "${NGINX_SITE_NAME:-wust-algo}" "${NGINX_SITE_NAME:-wust-algo}-ssl"; do
   backup_path "/etc/nginx/sites-available/${nginx_site_file}" "${BACKUP_DIR}/nginx/${nginx_site_file}"
 done
-backup_path "/etc/nginx/snippets/${NGINX_SITE_NAME:-wust-algo}-locations.conf" "${BACKUP_DIR}/nginx/${NGINX_SITE_NAME:-wust-algo}-locations.conf"
+for snippet in locations.conf http.inc server.inc proxy.inc; do
+  backup_path "/etc/nginx/snippets/${NGINX_SITE_NAME:-wust-algo}-${snippet}" "${BACKUP_DIR}/nginx/${NGINX_SITE_NAME:-wust-algo}-${snippet}"
+done
+for code in 413 429 502 504; do
+  backup_path "/etc/nginx/problem/${code}.json" "${BACKUP_DIR}/nginx/problem/${code}.json"
+done
 # 旧 wust-* unit 在 1A 被 disable 但仍留在磁盘上，一起备份便于回滚比对。
 for unit in jufe-algo.service wust-user.service wust-core-data.service wust-gateway.service wust-agent.service wust-db-backup.service wust-db-backup.timer jufe-algo-healthcheck.service jufe-algo-healthcheck.timer; do
   backup_path "/etc/systemd/system/${unit}" "${BACKUP_DIR}/systemd/${unit}"
@@ -399,7 +361,7 @@ done
 trap rollback_release ERR
 
 # C0（15 决策 11 / §8、18 D9）：发布时一次性迁移。rebuild-db-v1.sh 在起服务前完成
-# 「停服 → 旧库改名 algo_pre_v1 → 新建空库 → -migrate → 版本/签名复核」；
+# 「停服 → 旧库改名 algo_pre_v1 → 新建空库 → migrate → 版本/签名复核」；
 # 目标库已是 v1 时 no-op（不停服、不改库）。迁移失败：脚本自动把旧库名改回并退出非 0，
 # ERR trap 走既有回滚路径（不启动新服务、不切流量）。
 echo "Preparing v1 database (publish-time migration; no-op once schema is v1)..."
@@ -413,6 +375,12 @@ echo "Deploying frontend..."
   cd "${FRONTEND_DIR}"
   bash deploy/scripts/deploy-frontend.sh
 )
+
+# W1-B27: backend owns the authoritative Nginx v2 templates (deploy/nginx/).
+# The frontend script still installs the legacy locations.inc shape, so install
+# the v2 set afterwards (idempotent: renders snippets/site, nginx -t, reload).
+echo "Installing backend Nginx v2 templates..."
+bash "${script_dir}/render-nginx.sh"
 
 echo "Running health checks..."
 run_sudo systemctl --no-pager --full status jufe-algo.service >/dev/null

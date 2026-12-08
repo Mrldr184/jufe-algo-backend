@@ -1,5 +1,11 @@
 # Changelog
 
+> **路径说明（W0-07，2026-12-08）**：本文件是历史记录，下面各版本条目里的路径（`app/user`、
+> `app/core_data`、`app/common`、`api/core|user`、`cmd/roster-import`、根 `openapi.yaml`、
+> `third_party/` 等）描述的是 **greenfield 重构之前的旧布局**，这些文件已于 W0-07 删除
+> （删除清单见 W0-07 清场记录，文件可从 tag `legacy-before-greenfield` 恢复）。
+> 历史条目按原样保留、不回改；当前架构见 [docs/架构重构/README.md](./docs/架构重构/README.md)。
+
 ## 未发布（清理：删除可选 AI 系统）
 
 用户确认「AI 系统没有任何意义」，整体删除可选 AI 训练总结模块及其链路（后端，未 push）。

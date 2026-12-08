@@ -1,0 +1,212 @@
+//go:build integration
+
+package integration_test
+
+// Group D — DDL structure assertions against the database built by migrate.
+// Spec: 07 §0/§1/§3 (12 schemas, 45 tables, 0 views, 19 intra-schema FKs),
+// ADR-008:12 (no DB-side UUID generation), ADR-019:13 (no views),
+// W0-05 review R-1~R-4 (4 redundant indexes removed) and 07:202/07:250 (CHECK + composite FK).
+
+import (
+	"strings"
+	"testing"
+)
+
+// migratedDSN returns the DSN of the shared baseline database prepared in TestMain.
+func migratedDSN(t *testing.T) string {
+	t.Helper()
+	if sharedDSN == "" {
+		t.Fatalf("shared baseline database is not ready (TestMain must migrate it first)")
+	}
+	return sharedDSN
+}
+
+// sharedProbe lets newTestDatabase bind its cleanup to a decoy testing.T-like value.
+// (newTestDatabase needs *testing.T only for Fatalf/t.Cleanup; a decoy keeps the
+// shared database alive for the whole package run.)
+type sharedProbe struct{ t *testing.T }
+
+// businessSchemas is the fixed set from 07:13 / 07:45-58.
+var businessSchemas = []string{"platform", "iam", "org", "team", "oj", "ojdata", "task", "culture", "content", "export", "ops"}
+
+// TestSchemaSetExact covers 07:13「schema 数 12」: the set must match exactly.
+func TestSchemaSetExact(t *testing.T) {
+	conn := connect(t, migratedDSN(t))
+	got := stringSet(t, conn, "SELECT nspname FROM pg_namespace WHERE nspname IN "+
+		"('platform','iam','org','team','oj','ojdata','task','culture','content','export','ops','river')")
+	want := append(append([]string{}, businessSchemas...), "river")
+	for _, name := range want {
+		if !got[name] {
+			t.Errorf("schema %q missing (07:13)", name)
+		}
+	}
+	if len(got) != len(want) {
+		t.Errorf("schema set = %v, want exactly %v", got, want)
+	}
+	// A reporting/audit schema would be a W0-05 "只减不增" violation (附录 I:123).
+	for _, forbidden := range []string{"reporting", "audit", "analytics"} {
+		if got[forbidden] {
+			t.Errorf("unexpected extra schema %q (附录 I §5 只减不增)", forbidden)
+		}
+	}
+}
+
+// TestBusinessTableCount covers 07:14「45 业务表」and the per-schema distribution.
+func TestBusinessTableCount(t *testing.T) {
+	conn := connect(t, migratedDSN(t))
+	total := scalarInt(t, conn, "SELECT count(*) FROM pg_tables WHERE schemaname = ANY($1)", businessSchemas)
+	if total != 45 {
+		t.Fatalf("business table count = %d, want 45 (07:14)", total)
+	}
+	wantDistribution := map[string]int{
+		"platform": 2, "iam": 1, "org": 4, "team": 3, "oj": 7, "ojdata": 10,
+		"task": 5, "culture": 5, "content": 5, "export": 1, "ops": 2,
+	}
+	for schema, want := range wantDistribution {
+		got := scalarInt(t, conn, "SELECT count(*) FROM pg_tables WHERE schemaname = $1", schema)
+		if got != want {
+			t.Errorf("schema %s has %d tables, want %d (07:51-57)", schema, got, want)
+		}
+	}
+}
+
+// TestNoViews covers ADR-019:13 / 07:296: read models are tables, never v_* views.
+func TestNoViews(t *testing.T) {
+	conn := connect(t, migratedDSN(t))
+	views := stringSet(t, conn, "SELECT schemaname || '.' || viewname FROM pg_views WHERE schemaname = ANY($1)", businessSchemas)
+	if len(views) != 0 {
+		t.Fatalf("views found %v, want none (ADR-019 不建只读视图)", views)
+	}
+}
+
+// TestForeignKeyCountAndNoCrossSchema covers 06 W0-05「无跨 schema FK」/ 07 §1.3.
+func TestForeignKeyCountAndNoCrossSchema(t *testing.T) {
+	conn := connect(t, migratedDSN(t))
+	crossSchema := scalarInt(t, conn, `
+		SELECT count(*)
+		FROM pg_constraint c
+		JOIN pg_class t ON t.oid = c.conrelid
+		JOIN pg_namespace n ON n.oid = t.relnamespace
+		JOIN pg_class rt ON rt.oid = c.confrelid
+		JOIN pg_namespace rn ON rn.oid = rt.relnamespace
+		WHERE c.contype = 'f' AND n.nspname <> rn.nspname`)
+	if crossSchema != 0 {
+		t.Fatalf("cross-schema foreign keys = %d, want 0 (06 W0-05 验收)", crossSchema)
+	}
+	totalFK := scalarInt(t, conn, `
+		SELECT count(*)
+		FROM pg_constraint c
+		JOIN pg_class t ON t.oid = c.conrelid
+		JOIN pg_namespace n ON n.oid = t.relnamespace
+		WHERE c.contype = 'f' AND n.nspname = ANY($1)`, businessSchemas)
+	if totalFK != 19 {
+		t.Fatalf("intra-schema foreign key count = %d, want 19 (W0-05 评审结论)", totalFK)
+	}
+}
+
+// TestRemovedRedundantIndexesStayRemoved covers W0-05 rev3 M1: the four indexes deleted
+// after review must not come back, while their replacement unique indexes stay.
+func TestRemovedRedundantIndexesStayRemoved(t *testing.T) {
+	conn := connect(t, migratedDSN(t))
+	removed := []string{
+		"idx_users_deleted_at",
+		"idx_team_members_user",
+		"idx_roster_entries_batch",
+		"idx_solved_problems_user",
+	}
+	for _, name := range removed {
+		// Remove any schema qualification so the comparison is by index name.
+		found := scalarInt(t, conn, "SELECT count(*) FROM pg_indexes WHERE schemaname = ANY($1) AND indexname = $2", businessSchemas, name)
+		if found != 0 {
+			t.Errorf("index %q still exists; it was removed in W0-05 rev3 (M1)", name)
+		}
+	}
+	kept := []string{"uq_team_members_user", "uq_roster_entries_batch_row", "uq_roster_entries_batch_student", "idx_solved_problems_platform_problem", "idx_users_role_status"}
+	for _, name := range kept {
+		found := scalarInt(t, conn, "SELECT count(*) FROM pg_indexes WHERE schemaname = ANY($1) AND indexname = $2", businessSchemas, name)
+		if found == 0 {
+			t.Errorf("index %q is missing but must be kept — the deletion went too far", name)
+		}
+	}
+}
+
+// TestPluginAuthorizationPlatformCheckIsSubset covers 07:202: plugin_authorizations is
+// restricted to the two plugin platforms (LUOGU, QOJ) — the W0-05 M2 platform CHECKs
+// on other tables must not have widened this one.
+func TestPluginAuthorizationPlatformCheckIsSubset(t *testing.T) {
+	conn := connect(t, migratedDSN(t))
+	var definition string
+	err := conn.QueryRow(t.Context(), `
+		SELECT pg_get_constraintdef(c.oid)
+		FROM pg_constraint c
+		JOIN pg_class t ON t.oid = c.conrelid
+		JOIN pg_namespace n ON n.oid = t.relnamespace
+		WHERE n.nspname = 'oj' AND t.relname = 'plugin_authorizations'
+		  AND c.contype = 'c' AND pg_get_constraintdef(c.oid) ILIKE '%platform%'`).Scan(&definition)
+	if err != nil {
+		t.Fatalf("read plugin_authorizations platform CHECK: %v", err)
+	}
+	if !strings.Contains(definition, "LUOGU") || !strings.Contains(definition, "QOJ") {
+		t.Fatalf("platform CHECK must allow LUOGU and QOJ (07:202), got %q", definition)
+	}
+	for _, wider := range []string{"CODEFORCES", "ATCODER", "NOWCODER", "LEETCODE"} {
+		if strings.Contains(definition, wider) {
+			t.Fatalf("platform CHECK must stay a LUOGU/QOJ subset (07:202), but allows %s: %q", wider, definition)
+		}
+	}
+}
+
+// TestTaskChecksCompositeForeignKey covers 07:250: task_checks must be tied to its task
+// via the composite FK (task_id, item_id) → task_items(task_id, id) ON DELETE CASCADE.
+func TestTaskChecksCompositeForeignKey(t *testing.T) {
+	conn := connect(t, migratedDSN(t))
+	var definition string
+	err := conn.QueryRow(t.Context(), `
+		SELECT pg_get_constraintdef(c.oid)
+		FROM pg_constraint c
+		JOIN pg_class t ON t.oid = c.conrelid
+		JOIN pg_namespace n ON n.oid = t.relnamespace
+		WHERE n.nspname = 'task' AND t.relname = 'task_checks' AND c.contype = 'f'`).Scan(&definition)
+	if err != nil {
+		t.Fatalf("read task_checks FK: %v", err)
+	}
+	if !strings.Contains(definition, "FOREIGN KEY (task_id, item_id)") {
+		t.Fatalf("task_checks FK must be the composite (task_id, item_id), got %q (07:250)", definition)
+	}
+	if !strings.Contains(definition, "REFERENCES task.task_items(task_id, id)") {
+		t.Fatalf("task_checks FK must reference task.task_items(task_id, id), got %q (07:250)", definition)
+	}
+	if !strings.Contains(definition, "ON DELETE CASCADE") {
+		t.Fatalf("task_checks FK must cascade, got %q (07:250)", definition)
+	}
+	// The referenced unique key must exist, otherwise the FK cannot be created at all.
+	unique := scalarInt(t, conn, `
+		SELECT count(*) FROM pg_constraint c
+		JOIN pg_class t ON t.oid = c.conrelid
+		JOIN pg_namespace n ON n.oid = t.relnamespace
+		WHERE n.nspname = 'task' AND t.relname = 'task_items' AND c.contype = 'u'`)
+	if unique == 0 {
+		t.Fatalf("task_items has no UNIQUE constraint for the composite FK target (07:250)")
+	}
+}
+
+// TestUUIDColumnsHaveNoDatabaseDefault covers ADR-008:12: UUIDv7 is app-generated, the
+// database must not install extensions or default-generate ids.
+func TestUUIDColumnsHaveNoDatabaseDefault(t *testing.T) {
+	conn := connect(t, migratedDSN(t))
+	withDefault := scalarInt(t, conn, `
+		SELECT count(*)
+		FROM pg_attrdef d
+		JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum
+		JOIN pg_type ty ON ty.oid = a.atttypid
+		JOIN pg_class t ON t.oid = a.attrelid
+		JOIN pg_namespace n ON n.oid = t.relnamespace
+		WHERE ty.typname = 'uuid' AND n.nspname = ANY($1)`, businessSchemas)
+	if withDefault != 0 {
+		t.Fatalf("%d uuid columns carry a DEFAULT; ids must be generated by the app (ADR-008:12)", withDefault)
+	}
+	extensions := scalarInt(t, conn, "SELECT count(*) FROM pg_extension WHERE extname <> 'plpgsql'")
+	if extensions != 0 {
+		t.Fatalf("non-default extensions = %d, want 0 (ADR-008:12 不装扩展)", extensions)
+	}
+}

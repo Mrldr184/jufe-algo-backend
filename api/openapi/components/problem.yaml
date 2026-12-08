@@ -1,0 +1,50 @@
+# =============================================================================
+# 共享组件：RFC 9457 problem+json 错误体（W0-02）
+# 口径来源：00 §5.1 #2 / §5.3、03 §httpkit、08 §2；三层（handler/中间件/Nginx）统一。
+# 固定字段（负责人评审项）：type/title/status/detail/instance/code/trace_id/metadata。
+# 约定：错误响应 Content-Type 一律 application/problem+json；handler 正常 JSON 不得复用本结构。
+# =============================================================================
+Problem:
+  type: object
+  description: |
+    RFC 9457 problem details。所有错误（handler、Session/CSRF/限流中间件、Nginx error_page）均为
+    application/problem+json；未知/内部错误只回 INTERNAL + 通用文案，不回显内部信息。
+    扩展成员固定为 code/trace_id/metadata（RFC 9457 §3.2 允许的 extension members）。
+  required: [type, title, status, code, trace_id]
+  additionalProperties: false
+  properties:
+    type:
+      type: string
+      format: uri-reference
+      description: 问题类型 URI；未细分时用 about:blank（RFC 9457 §4.2.1）。
+      default: about:blank
+      example: about:blank
+    title:
+      type: string
+      description: 面向人的短标题；同一 type 下应稳定，不随实例变化。
+      example: Unauthenticated
+    status:
+      type: integer
+      minimum: 100
+      maximum: 599
+      description: HTTP 状态码；必须与响应行状态一致（RFC 9457 §4.2.3）。
+      example: 401
+    detail:
+      type: string
+      description: 本次错误的具体说明；面向终端用户，不含堆栈/内部标识。
+      example: 请先登录。
+    instance:
+      type: string
+      format: uri-reference
+      description: 本次错误的实例标识；通常为请求路径（查询串可省略）。
+      example: /api/auth/session
+    code:
+      $ref: './errors.yaml#/ErrorCode'
+    trace_id:
+      type: string
+      description: 请求 ID；与响应头 X-Request-ID 及结构化日志一致，便于对账。
+      example: 0192f0c4-7a3b-7c4d-8e9f-0123456789ab
+    metadata:
+      type: object
+      description: 附加结构化信息（如字段级校验错误 field/errors）；无则省略。
+      additionalProperties: true

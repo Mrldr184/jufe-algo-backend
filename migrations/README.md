@@ -1,0 +1,35 @@
+# migrations/ — 数据库迁移（单目录、全局递增编号）
+
+> 状态：greenfield 基线（W0-15 产出）。设计依据：`docs/架构重构/07-数据库设计-v2.md`；迁移纪律见 `docs/架构重构/附录/H-W0执行手册.md` §7。
+
+## 纪律
+
+1. **单目录、全局递增编号**（goose 默认单版本表 `goose_db_version`）：后续迁移命名 `00002_xxx.sql`、`00003_xxx.sql`……不再按 schema 分目录/分版本表。
+2. **每个迁移文件内先 `CREATE SCHEMA IF NOT EXISTS <schema>;`，表名一律 schema 限定**（如 `iam.users`），不依赖 search_path。
+3. **不写 Down 段**：空库重建，无回滚旧版本承诺（ADR-016）；失败直接修复/重发。
+4. 每条迁移必须可重复执行（`IF NOT EXISTS` / 幂等 DML），或在语句层面显式说明不可重入的理由。
+5. 建表/改表后，在空库应用迁移并重新生成 `db/schema/<schema>.sql`（`pg_dump --schema-only --no-owner --no-privileges --schema=<s>`），生成物进 git，CI 重新生成后 `git diff --exit-code`。
+6. **River 表不手写**：`river_job` / `river_leader` / `river_queue` / `river_periodic_job` 由应用启动时的 `rivermigrate` 创建（07 §3.13）；本目录只保证 `river` schema 存在。
+7. 不建视图（ADR-019）；不建 reporting schema（已并入 `ojdata`）；跨域只存 UUID 逻辑引用，不建跨 schema FK。
+
+## schema 与 owner
+
+| schema | owner（唯一写者） | 主要内容 |
+| --- | --- | --- |
+| platform | 共享内核 | sessions、idempotency_keys |
+| iam | IAM | users |
+| org | ORG | classes、roster_batches、roster_entries、memberships |
+| team | TEAM | teams、team_members、team_applications |
+| oj | OJI | platform_accounts、sync_states、sync_jobs、plugin_* |
+| ojdata | OJD | submissions、solved_problems、*_stats、contests、contest_calendar、ranking_*、achievement_unlocks |
+| task | TASK | tasks、task_items、task_targets、task_checks、task_archives |
+| culture | CUL | articles、assets、likes、favorites、honors |
+| content | CNT | bulletins、conversations、messages、broadcasts、broadcast_deliveries |
+| export | EXP | export_jobs |
+| ops | ADM | operation_logs、system_configs |
+| river | River | 库表由 rivermigrate 创建，本仓不手写 |
+
+## 基线
+
+- `00001_init.sql`：12 schema / 45 表一次建齐（空库基线）。
+- 生成/校对脚本：`.tmp/w0-smoke/scripts/ddl/gen-db-schema.sh`、`verify-db-schema.sh`（W0-16 接入 CI 时移入仓内 `scripts/`）。

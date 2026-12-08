@@ -1,0 +1,14 @@
+# oapi-codegen 配置 —— public 契约（W0-03）
+# 输入：先 redocly bundle 出的 .tmp/gen/public.bundle.yaml（H §3-S8：不能直接喂带外部 $ref 的片段）。
+# 生成：net/http std-http-server + strict-server（ADR-005：handler 返回 typed response）。
+#        strict-server 只保证签名/响应类型，不校验入参；入参校验在 handler + 契约测试。
+# 输出：api/gen/go/public/server.gen.go（提交进仓，CI 门禁 git diff --exit-code）。
+#
+# 规格来源：api/openapi/public.yaml（W0 最小端点集：GET/POST/DELETE /api/auth/session）。
+# 版本：oapi-codegen v2.9.0 + github.com/oapi-codegen/runtime v1.9.1（H §2 / 工具链版本.md）。
+package: publicapi
+generate:
+  std-http-server: true
+  strict-server: true
+  models: true
+output: api/gen/go/public/server.gen.go

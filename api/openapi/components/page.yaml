@@ -1,0 +1,56 @@
+# =============================================================================
+# 共享组件：游标分页页对象（W0-02）
+# 口径来源：00 §5.1 #5（limit+cursor；页对象 items/self/first/prev/next/last；不返回 total）、
+#           ADR-012（排行榜快照 + keyset 游标）。
+# 固定字段（负责人评审项）：items/self/first/prev/next/last。
+# W1 起各资源页可用 allOf 组合本组件并具体化 items（基础 items 不设约束，交集生效）；
+# 也可复制 link 六字段。禁 offset 分页、禁返回 total。
+# =============================================================================
+Page:
+  type: object
+  description: |
+    游标分页页对象。next 为 null 表示末页；prev 为 null 表示第一页。
+    链接均为同源相对 URL（保留当前过滤/排序参数）；本对象不含 total（00 §5.1 #5）。
+  required: [items, self, first, last]
+  additionalProperties: false
+  properties:
+    items:
+      type: array
+      description: 当前页数据项；各资源在 W1+ 用具体 schema 具体化（W0 通用骨架为 object）。
+      items:
+        type: object
+        additionalProperties: true
+    self:
+      type: string
+      format: uri-reference
+      description: 当前页 URL。
+      example: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
+    first:
+      type: string
+      format: uri-reference
+      description: 第一页 URL。
+      example: /api/users?limit=20
+    prev:
+      type: [string, 'null']
+      format: uri-reference
+      description: 上一页 URL；第一页为 null。
+      example: /api/users?limit=20
+    next:
+      type: [string, 'null']
+      format: uri-reference
+      description: 下一页 URL；末页为 null。
+      example: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
+    last:
+      type: string
+      format: uri-reference
+      description: 末页 URL。
+      example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
+  examples:
+    - items:
+        - id: 0192f0c4-7a3b-7c4d-8e9f-0123456789ab
+          created_at: '2026-12-08T04:00:00Z'
+      self: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
+      first: /api/users?limit=20
+      prev: /api/users?limit=20
+      next: /api/users?limit=20&cursor=ZXhwaXJlZC1uZXh0
+      last: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
