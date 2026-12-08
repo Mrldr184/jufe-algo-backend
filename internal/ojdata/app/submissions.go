@@ -1,0 +1,73 @@
+package app
+
+// Submission read use cases (08 §0.1: 本人或 staff 可查; 力扣无明细).
+
+import (
+	"context"
+	"strings"
+
+	"jufe-algo/internal/ojdata/internal/domain"
+)
+
+// SubmissionService serves GET /api/submissions and GET /api/submissions/{id}.
+type SubmissionService struct {
+	repo ReadRepo
+}
+
+// NewSubmissionService builds the submission read use case.
+func NewSubmissionService(repo ReadRepo) *SubmissionService {
+	return &SubmissionService{repo: repo}
+}
+
+// List returns one keyset page plus the capability declaration.
+//
+// LeetCode never has history: the platform is always declared excluded so the
+// client renders "no history" instead of a misleading empty success.
+func (s *SubmissionService) List(ctx context.Context, principal Principal, query SubmissionQuery) ([]Submission, domain.Availability, error) {
+	if err := requireSelfOrStaff(principal, query.UserID); err != nil {
+		return nil, domain.Availability{}, err
+	}
+	if query.Limit <= 0 || query.Limit > 100 {
+		query.Limit = 20
+	}
+	items, err := s.repo.ListSubmissions(ctx, query)
+	if err != nil {
+		return nil, domain.Availability{}, err
+	}
+	availability := domain.Availability{
+		SubmitHistoryAvailable: true,
+		ACDetailAvailable:      true,
+		ExcludedPlatforms:      domain.ExcludedHistoryPlatforms(),
+	}
+	if strings.EqualFold(query.Platform, "LEETCODE") {
+		availability.SubmitHistoryAvailable = false
+	}
+	return items, availability, nil
+}
+
+// Get returns one submission; unauthorized and missing both yield 404.
+func (s *SubmissionService) Get(ctx context.Context, principal Principal, submissionID string) (Submission, error) {
+	submission, err := s.repo.GetSubmission(ctx, submissionID)
+	if err != nil {
+		return Submission{}, domain.ErrSubmissionNotFound
+	}
+	if err := requireSelfOrStaff(principal, submission.UserID); err != nil {
+		return Submission{}, domain.ErrSubmissionNotFound
+	}
+	return submission, nil
+}
+
+// requireSelfOrStaff enforces 08 §0.1 users.read scope.
+func requireSelfOrStaff(principal Principal, targetUserID string) error {
+	if principal.UserID == "" {
+		return domain.ErrForbiddenView
+	}
+	if principal.UserID == targetUserID {
+		return nil
+	}
+	switch strings.ToUpper(principal.Role) {
+	case "ASSISTANT", "ADMIN", "TEACHER":
+		return nil
+	}
+	return domain.ErrForbiddenView
+}

@@ -23,30 +23,24 @@ import (
 // Shrinking this list is the goal; growing it is a bug (a new 503 would hide unfinished
 // work). W3 close-out deletes both the file and this map.
 var w3UnimplementedAllowed = map[string]struct{}{
-	"DeleteOJAccount":            {},
-	"DeletePluginAuthorization":  {},
-	"GetAchievements":            {},
-	"GetClassStatistics":         {},
-	"GetContestCalendar":         {},
-	"GetContestMatrix":           {},
-	"GetContests":                {},
-	"GetOJAccountSyncState":      {},
-	"GetOJAccounts":              {},
-	"GetPluginAuthorizations":    {},
-	"GetRankings":                {},
-	"GetSubmission":              {},
-	"GetSubmissions":             {},
-	"GetSyncJob":                 {},
-	"GetSyncJobs":                {},
-	"GetTeamStatistics":          {},
-	"GetUserStatistics":          {},
-	"GetUserStatisticsHeatmap":   {},
-	"GetUserStatisticsPlatforms": {},
-	"PatchOJAccount":             {},
-	"PostOJAccount":              {},
-	"PostPluginAuthorization":    {},
-	"PostProblemsResolve":        {},
-	"PostSyncJob":                {},
+	"DeleteOJAccount":           {},
+	"DeletePluginAuthorization": {},
+	"GetAchievements":           {},
+	"GetClassStatistics":        {},
+	"GetContestCalendar":        {},
+	"GetContestMatrix":          {},
+	"GetContests":               {},
+	"GetOJAccountSyncState":     {},
+	"GetOJAccounts":             {},
+	"GetPluginAuthorizations":   {},
+	"GetRankings":               {},
+	"GetSyncJob":                {},
+	"GetSyncJobs":               {},
+	"GetTeamStatistics":         {},
+	"PatchOJAccount":            {},
+	"PostOJAccount":             {},
+	"PostPluginAuthorization":   {},
+	"PostSyncJob":               {},
 }
 
 // TestUnimplementedAdapterOnlyShrinks locks the "no new stubs" rule.
@@ -83,8 +77,8 @@ func TestUnimplementedAdapterOnlyShrinks(t *testing.T) {
 // TestUnimplementedAdapterAnswersUnavailable pins the response shape: 503 UNAVAILABLE,
 // never a fake success.
 func TestUnimplementedAdapterAnswersUnavailable(t *testing.T) {
-	_, err := newUnimplementedPrivate().GetSubmissions(context.Background(),
-		privateapi.GetSubmissionsRequestObject{})
+	_, err := newUnimplementedPrivate().GetRankings(context.Background(),
+		privateapi.GetRankingsRequestObject{})
 	if err == nil {
 		t.Fatal("stub must return an error, not a success response")
 	}

@@ -24,6 +24,9 @@ import (
 	"jufe-algo/internal/adm/seed"
 	"jufe-algo/internal/iam"
 	"jufe-algo/internal/iam/app"
+	iamapp "jufe-algo/internal/iam/app"
+	"jufe-algo/internal/ojdata"
+	ojdataapp "jufe-algo/internal/ojdata/app"
 	"jufe-algo/internal/org"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/config"
@@ -102,7 +105,7 @@ func runServe() error {
 func newRouter(ctx context.Context, cfg config.Config, database *db.DB, logger *slog.Logger,
 	registry *metrics.Metrics, sessions *session.Manager) http.Handler {
 	pool := database.Pool()
-	iamModule, orgModule := newDomains(database, logger, sessions)
+	iamModule, orgModule, ojdataModule := newDomains(database, logger, sessions)
 	limits := newRateLimits(trustForwardedFor(), logger)
 	go limits.sweepLoop(ctx)
 	health := httpapi.HealthHandler(httpapi.HealthDeps{
@@ -113,7 +116,7 @@ func newRouter(ctx context.Context, cfg config.Config, database *db.DB, logger *
 	})
 	deps := newRouterDeps(
 		limits.auth(iamModule.PublicHandler()),
-		limits.private(newPrivateTree(iamModule, orgModule, logger)),
+		limits.private(newPrivateTree(iamModule, orgModule, ojdataModule, logger)),
 		health, sessions, iamModule.Reader, logger, registry)
 	return httpapi.NewRouterPlatform(deps)
 }
@@ -147,7 +150,7 @@ func newRouterDeps(public, private http.Handler, health http.HandlerFunc,
 // closure below defers the ORG reference until after both constructors ran; it is
 // assigned before the HTTP server starts, so no request observes the nil window.
 // A package-level variable would be mutable global state (arch gate forbids it).
-func newDomains(database *db.DB, logger *slog.Logger, sessions *session.Manager) (*iam.Module, *org.Module) {
+func newDomains(database *db.DB, logger *slog.Logger, sessions *session.Manager) (*iam.Module, *org.Module, *ojdata.Module) {
 	pool := database.Pool()
 	var orgModule *org.Module
 	claim := claimRegistrarFunc(func(ctx context.Context, input app.StudentRegistration) (app.User, error) {
@@ -182,15 +185,43 @@ func newDomains(database *db.DB, logger *slog.Logger, sessions *session.Manager)
 		UserReader: iamModule.Reader,
 		Registrar:  iamModule.Registration,
 	})
-	return iamModule, orgModule
+	ojdataModule := ojdata.New(ojdata.Deps{
+		Pool:      pool,
+		Clock:     clock.System{},
+		IDs:       ids.New(clock.System{}),
+		TxRunner:  database,
+		Principal: ojdataPrincipalResolver(sessions, iamModule.Reader),
+	})
+	return iamModule, orgModule, ojdataModule
+}
+
+// ojdataPrincipalResolver maps the session user onto an OJD principal (role from
+// the IAM reader; OJD never reads iam.users directly, ADR-019).
+func ojdataPrincipalResolver(sessions *session.Manager, reader *iamapp.Reader) func(context.Context) (ojdataapp.Principal, error) {
+	return func(ctx context.Context) (ojdataapp.Principal, error) {
+		userID := sessions.UserID(ctx)
+		if userID == "" {
+			return ojdataapp.Principal{}, problem.ErrUnauthenticated("请先登录。")
+		}
+		users, err := reader.GetUsersByIDs(ctx, []string{userID})
+		if err != nil {
+			return ojdataapp.Principal{}, err
+		}
+		role := "STUDENT"
+		if len(users) > 0 {
+			role = users[0].Role
+		}
+		return ojdataapp.Principal{UserID: userID, Role: role}, nil
+	}
 }
 
 // newPrivateTree merges the two domain private handlers and wraps them with the
 // forced-password-change gateway.
-func newPrivateTree(iamModule *iam.Module, orgModule *org.Module, logger *slog.Logger) http.Handler {
+func newPrivateTree(iamModule *iam.Module, orgModule *org.Module, ojdataModule *ojdata.Module, logger *slog.Logger) http.Handler {
 	merged := newPrivateHandler(privateHandlers{
 		PrivateHandler:       iamModule.Private,
 		PrivateOrgHandler:    orgModule.Private,
+		PrivateOJDHandler:    ojdataModule.Private,
 		unimplementedPrivate: newUnimplementedPrivate(),
 	}, logger)
 	return forcePasswordChange(merged, iamModule.Private, logger)

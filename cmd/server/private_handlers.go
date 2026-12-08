@@ -20,6 +20,7 @@ import (
 
 	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/iam"
+	"jufe-algo/internal/ojdata"
 	"jufe-algo/internal/org"
 	"jufe-algo/internal/platform/httpapi"
 )
@@ -28,6 +29,7 @@ import (
 type privateHandlers struct {
 	*iam.PrivateHandler
 	*org.PrivateOrgHandler
+	*ojdata.PrivateOJDHandler
 	// W3 transitional: OJD operations are contract-only for now and answer 503
 	// (private_unimplemented.go). Remove this field when the domains implement them.
 	*unimplementedPrivate
