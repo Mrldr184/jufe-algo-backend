@@ -6,34 +6,47 @@ package ojdata
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"jufe-algo/internal/ojdata/app"
+	"jufe-algo/internal/ojdata/internal/achievement"
 	ojdatahttp "jufe-algo/internal/ojdata/internal/http"
 	"jufe-algo/internal/ojdata/internal/repo"
+	"jufe-algo/internal/ojdata/worker"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/ids"
 )
 
 // Deps are the collaborators cmd/server injects.
 type Deps struct {
-	Pool     *pgxpool.Pool
-	Clock    clock.Clock
-	IDs      *ids.Generator
-	TxRunner app.TxRunner
+	Pool       *pgxpool.Pool
+	Clock      clock.Clock
+	IDs        *ids.Generator
+	TxRunner   app.TxRunner
+	SignalSink app.SignalSink
+	Logger     *slog.Logger
 	// Principal resolves the authenticated caller (session + IAM reader).
 	Principal ojdatahttp.PrincipalResolver
 }
 
 // Module exposes the OJD HTTP handler and the read ports other domains use.
 type Module struct {
-	Handler     *ojdatahttp.Handler
-	Private     *PrivateOJDHandler
-	Submissions *app.SubmissionService
-	Statistics  *app.StatisticsService
-	Ingest      *app.IngestService
-	Resolve     *app.ResolveService
+	Handler *ojdatahttp.Handler
+	Private *PrivateOJDHandler
+	// Achievements is the GET /api/achievements handler (distinct type name so the
+	// composition root can embed it next to the other domain handlers).
+	Achievements  *AchievementOJDHandler
+	RankingWorker *worker.RankingWorker
+	SignalsWorker *worker.SignalsWorker
+	Signals       *app.SignalsService
+	Submissions   *app.SubmissionService
+	Statistics    *app.StatisticsService
+	Ingest        *app.IngestService
+	Resolve       *app.ResolveService
+	Rankings      *app.RankingService
+	Contests      *app.ContestService
 }
 
 // New builds the module: repo -> use cases -> http adapter.
@@ -43,9 +56,18 @@ func New(deps Deps) *Module {
 	statistics := app.NewStatisticsService(store, deps.Clock)
 	ingest := app.NewIngestService(store, deps.TxRunner, deps.Clock, idAdapter{deps.IDs})
 	resolve := app.NewResolveService()
-	handler := ojdatahttp.New(submissions, statistics, resolve, deps.Principal, deps.Clock)
-	return &Module{Handler: handler, Private: newPrivateOJDHandler(handler),
-		Submissions: submissions, Statistics: statistics, Ingest: ingest, Resolve: resolve}
+	rankings := app.NewRankingService(store, deps.TxRunner, deps.IDs, deps.Clock, deps.Logger)
+	contests := app.NewContestService(store, store, deps.Clock)
+	signals := app.NewSignalsService(store, deps.Clock, deps.SignalSink, deps.Logger)
+	achievements := achievement.NewService(repo.NewAchievementStore(deps.Pool, deps.Clock.Now), deps.Clock.Now)
+	handler := ojdatahttp.New(submissions, statistics, rankings, contests, resolve, deps.Principal, deps.Clock)
+	return &Module{Handler: handler, Achievements: &AchievementOJDHandler{inner: ojdatahttp.NewAchievementHandler(achievements, deps.Principal)},
+		Private:       newPrivateOJDHandler(handler),
+		RankingWorker: worker.NewRankingWorker(rankings, deps.Logger),
+		SignalsWorker: worker.NewSignalsWorker(signals, deps.Logger),
+		Signals:       signals,
+		Submissions:   submissions, Statistics: statistics, Ingest: ingest, Resolve: resolve,
+		Rankings: rankings, Contests: contests}
 }
 
 // idAdapter adapts platform/ids to the narrow app port.

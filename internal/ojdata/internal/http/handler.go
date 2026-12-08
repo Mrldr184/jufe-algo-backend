@@ -29,6 +29,8 @@ type PrincipalResolver func(ctx context.Context) (app.Principal, error)
 type Handler struct {
 	submissions *app.SubmissionService
 	statistics  *app.StatisticsService
+	rankings    *app.RankingService
+	contests    *app.ContestService
 	resolve     *app.ResolveService
 	principal   PrincipalResolver
 	now         func() time.Time
@@ -36,9 +38,10 @@ type Handler struct {
 
 // New builds the OJD HTTP handler.
 func New(submissions *app.SubmissionService, statistics *app.StatisticsService,
+	rankings *app.RankingService, contests *app.ContestService,
 	resolve *app.ResolveService, principal PrincipalResolver, clock app.Clock) *Handler {
-	return &Handler{submissions: submissions, statistics: statistics, resolve: resolve,
-		principal: principal, now: clock.Now}
+	return &Handler{submissions: submissions, statistics: statistics, rankings: rankings,
+		contests: contests, resolve: resolve, principal: principal, now: clock.Now}
 }
 
 // GetSubmissions implements GET /api/submissions.

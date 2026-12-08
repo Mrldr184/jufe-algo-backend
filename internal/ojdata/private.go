@@ -52,3 +52,23 @@ func (h *PrivateOJDHandler) GetUserStatisticsPlatforms(ctx context.Context, requ
 func (h *PrivateOJDHandler) PostProblemsResolve(ctx context.Context, request privateapi.PostProblemsResolveRequestObject) (privateapi.PostProblemsResolveResponseObject, error) {
 	return h.inner.PostProblemsResolve(ctx, request)
 }
+
+// GetRankings implements GET /api/rankings.
+func (h *PrivateOJDHandler) GetRankings(ctx context.Context, request privateapi.GetRankingsRequestObject) (privateapi.GetRankingsResponseObject, error) {
+	return h.inner.GetRankings(ctx, request)
+}
+
+// GetContests implements GET /api/contests.
+func (h *PrivateOJDHandler) GetContests(ctx context.Context, request privateapi.GetContestsRequestObject) (privateapi.GetContestsResponseObject, error) {
+	return h.inner.GetContests(ctx, request)
+}
+
+// GetContestMatrix implements GET /api/contests/{id}/matrix.
+func (h *PrivateOJDHandler) GetContestMatrix(ctx context.Context, request privateapi.GetContestMatrixRequestObject) (privateapi.GetContestMatrixResponseObject, error) {
+	return h.inner.GetContestMatrix(ctx, request)
+}
+
+// GetContestCalendar implements GET /api/contest-calendar.
+func (h *PrivateOJDHandler) GetContestCalendar(ctx context.Context, request privateapi.GetContestCalendarRequestObject) (privateapi.GetContestCalendarResponseObject, error) {
+	return h.inner.GetContestCalendar(ctx, request)
+}
