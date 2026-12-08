@@ -41,10 +41,19 @@ type Deps struct {
 	Logger         *slog.Logger
 }
 
+// Handler type aliases so cmd/server can compose them without importing the
+// internal/http package (Go internal rule: only internal/iam/... may import it).
+type (
+	PublicHandler  = iamhttp.PublicHandler
+	SessionHandler = iamhttp.SessionHandler
+	PrivateHandler = iamhttp.PrivateHandler
+)
+
 // Module exposes the IAM HTTP surface and the cross-domain app ports.
 type Module struct {
 	Sessions *iamhttp.SessionHandler
 	Public   *iamhttp.PublicHandler
+	Private  *iamhttp.PrivateHandler
 
 	// App ports other domains may call (ORG calls Registrar inside its tx).
 	Login        *app.Service
@@ -73,9 +82,11 @@ func New(deps Deps) *Module {
 	deletion := app.NewDeleteService(users, users, deps.DB, deps.Purgers, deps.ExportFiles,
 		deps.Clock, deps.Audit, logger)
 	sessionHandler := iamhttp.NewSessionHandler(login)
+	privateHandler := iamhttp.NewPrivateHandler(deps.Sessions, users, profile, adminUsers, deps.Clock)
 	return &Module{
 		Sessions:     sessionHandler,
 		Public:       iamhttp.NewPublicHandler(sessionHandler, registration, profile, deps.ClaimRegistrar),
+		Private:      privateHandler,
 		Login:        login,
 		Registration: registration,
 		Profile:      profile,
