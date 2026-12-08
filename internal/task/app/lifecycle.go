@@ -134,6 +134,9 @@ func (s *Service) ManualCheck(ctx context.Context, actor Actor, in ManualCheckIn
 			Checked: found, CheckedBy: actor.ID,
 		}
 		if found {
+			// Idempotent confirmation: an existing row keeps its original
+			// checked_by/checked_at/note even when another staff member re-sends.
+			result.CheckedBy = stored.CheckedBy
 			result.CheckedAt = &stored.CheckedAt
 			result.Note = optionalString(stored.Note)
 		}

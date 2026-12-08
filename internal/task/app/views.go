@@ -77,7 +77,7 @@ func snapshotProgressView(snapshot domain.Snapshot) TaskProgressView {
 	for _, member := range snapshot.Members {
 		progress, _ := snapshot.ProgressOf(member.UserID)
 		rows = append(rows, MemberProgress{
-			UserID: member.UserID, Name: member.Name,
+			UserID: member.UserID, Username: member.Username, Name: member.Name,
 			ClassName: names[targetKey(domain.TargetTypeClass, member.ClassID)],
 			TeamName:  names[targetKey(domain.TargetTypeTeam, member.TeamID)],
 			Done:      progress.DoneItems, Total: progress.TotalItems,
