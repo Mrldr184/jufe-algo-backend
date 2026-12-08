@@ -131,3 +131,10 @@ SEED_BIN := bin/jufe-algo-seed
 build-seed:
 	@mkdir -p bin
 	$(GO) build -o $(SEED_BIN) ./cmd/seed
+
+# ── 追加：本地等价 CI 门禁（只加一行入口，不改上面任何既有目标）──────────────────
+.PHONY: ci-full
+# 一条命令跑完与 CI PR 档等价的门禁（build/vet/test -race/verify-gen/arch/openapi/error-codes/docs/shellcheck/nginx）。
+# 加 ARGS=--with-integration 且设置 JUFE_TEST_POSTGRES_DSN 时再跑 L3 集成测试。
+ci-full:
+	bash scripts/ci-local.sh $(ARGS)

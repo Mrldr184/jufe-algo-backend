@@ -387,7 +387,15 @@ bash deploy/scripts/deploy-release.sh
 不许在服务器上用 `sed -i` / `cat >` 临时改脚本或配置，更**严禁 `rm -rf` 仓库目录**——`deploy/.env` 没进 git，删了会重新生成一套新随机密码，跟数据库原来的密码对不上，全站起不来。
 
 ### 2. 本地跑通了再 push，别把 CI 当调试器
-每次推代码前，先在本地把检查跑一遍（CI 跑一次要 3~5 分钟）：
+每次推代码前，先在本地把检查跑一遍（CI 跑一次要 3~5 分钟）。**最省事的是一个命令**：
+
+```bash
+bash scripts/ci-local.sh            # 等价 CI PR 档：build/vet/test -race/verify-gen/arch/openapi/错误码/docs/shellcheck/nginx
+bash scripts/ci-local.sh --with-integration   # 另跑 L3 集成测试（需先设 JUFE_TEST_POSTGRES_DSN）
+# 等价 Makefile 入口：make ci-full（传参：make ci-full ARGS=--with-integration）
+```
+
+也可以按需逐项跑：
 
 ```bash
 go build ./...

@@ -48,7 +48,57 @@ jobs:
       - name: Run govulncheck
         run: govulncheck ./...
 
-  # TODO(W1-B23): integration job — 起 postgres:16-alpine service，跑 go test -tags=integration ./...
-  #   （每测试包一个 database、migrate once、TRUNCATE 限本域；见 04 §4）。
+  # W1-B23 / task-39: 集成测试（L3）——PR 档按设计不跑 DB，nightly 必须真跑一次，
+  # 否则「集成测试在 CI 里从未执行过」。测试自己创建/删除 algo_test_* 库，因此必须 -p 1 串行；
+  # 绝不能指向生产/共享库（DSN 只用 service 的 postgres 维护库，测试在它里面 CREATE DATABASE）。
+  integration:
+    name: integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        # 官方镜像带 pg_isready；带重试与启动宽限，避免「容器还没能接受连接就开始跑」。
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+          --health-start-period 10s
+    env:
+      # 维护库 DSN：测试会在此实例上自行 CREATE/DROP algo_test_* 数据库（见 test/integration）。
+      JUFE_TEST_POSTGRES_DSN: postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.11"
+          cache: true
+
+      # 复核 service 真的接受连接（服务容器不会自动等 ready）。
+      - name: Wait for PostgreSQL
+        run: |
+          for attempt in $(seq 1 30); do
+            if pg_isready -h 127.0.0.1 -p 5432 -U postgres 2>/dev/null; then
+              echo "postgres ready after ${attempt}s"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "postgres did not become ready" >&2
+          exit 1
+
+      # -p 1：集成测试共用一个实例、各自 CREATE/DROP 数据库，必须串行（04 §4 / 附录 I §4）。
+      - name: Run integration tests (serial)
+        run: go test -p 1 -tags=integration ./... -count=1
   # TODO(W1/W3): e2e job — 真实二进制走登录/认领/统计/导出/停机链路（04 §6 E1~E13）。
   # TODO(W4/W5): golden job — 指标 golden 断言（04 §7.2）。
