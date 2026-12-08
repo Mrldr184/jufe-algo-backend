@@ -32,7 +32,7 @@ func TestComputeUserWindowsAndFlags(t *testing.T) {
 	if signals.MaxWAIn5m != 1 || signals.MaxSameProblemIn30m != 2 {
 		t.Fatalf("window wrong: wa5m=%d same30m=%d", signals.MaxWAIn5m, signals.MaxSameProblemIn30m)
 	}
-	if signals.FirstTryAC || !signals.MidnightACIn10m {
+	if !signals.FirstTryAC || !signals.MidnightACIn10m {
 		t.Fatalf("flags wrong: firstTry=%v midnight=%v", signals.FirstTryAC, signals.MidnightACIn10m)
 	}
 	if !signals.WAtoACOver24h {
