@@ -274,6 +274,79 @@ func TestB02ClaimResolution(t *testing.T) {
 	}
 }
 
+// TestB02ClaimRejectsMixedStudentIDs 是 O-1 的回归锁（Lead 已判真缺陷）：
+// 若调用方把不同学号的条目混进来，必须 FailedPrecondition 拒绝，**不得**返回任何班级匹配，
+// 否则会出现「静默认领到别人班级」。
+func TestB02ClaimRejectsMixedStudentIDs(t *testing.T) {
+	entries := []domain.ClaimEntry{
+		{Kind: domain.RosterKindAdmin, StudentID: "2202506853", Name: "张三", ClassName: "计算机2301"},
+		{Kind: domain.RosterKindElective, StudentID: "2202509999", Name: "张三", ClassName: "别人班"},
+	}
+	match, err := domain.ResolveClaim(entries, "2202506853", "张三")
+	if err == nil {
+		t.Fatalf("mixed student ids must be rejected, got match %+v", match)
+	}
+	if code, ok := domain.CodeOf(err); !ok || code != "FAILED_PRECONDITION" {
+		t.Fatalf("code = %q, want FAILED_PRECONDITION (调用方违反前置条件)", code)
+	}
+	// 关键：绝不能带着部分班级返回（那正是"认领到别人班级"的事故形态）。
+	if match.AdminClass != "" || match.ElectiveClass != "" || match.StudentID != "" {
+		t.Fatalf("rejected claim must not carry any class match, got %+v", match)
+	}
+
+	// 反向确认：学号一致的条目仍然正常解析（避免修过头）。
+	consistent := []domain.ClaimEntry{
+		{Kind: domain.RosterKindAdmin, StudentID: "2202506853", Name: "张三", ClassName: "计算机2301"},
+		{Kind: domain.RosterKindElective, StudentID: "2202506853", Name: "张三", ClassName: "算法选班"},
+	}
+	ok, err := domain.ResolveClaim(consistent, "2202506853", "张三")
+	if err != nil {
+		t.Fatalf("consistent entries must resolve: %v", err)
+	}
+	if ok.AdminClass != "计算机2301" || ok.ElectiveClass != "算法选班" {
+		t.Fatalf("resolved classes = %+v", ok)
+	}
+}
+
+// TestB02ClaimTrimsInputName 是 O-2 的回归锁：入参姓名的首尾空白（含全角空格 U+3000）
+// 必须被容忍，与名单条目匹配成功。
+func TestB02ClaimTrimsInputName(t *testing.T) {
+	entries := []domain.ClaimEntry{
+		{Kind: domain.RosterKindAdmin, StudentID: "2202506853", Name: "张三", ClassName: "计算机2301"},
+	}
+	for _, name := range []string{"  张三  ", "\u3000张三\u3000", " \u3000张三 "} {
+		match, err := domain.ResolveClaim(entries, "2202506853", name)
+		if err != nil {
+			t.Errorf("padded name %q must match after trim (O-2): %v", name, err)
+			continue
+		}
+		if match.AdminClass != "计算机2301" {
+			t.Errorf("padded name %q resolved class = %q", name, match.AdminClass)
+		}
+	}
+	// 内部空白不是首尾空白：仍然不匹配（不得过度宽容）。
+	if _, err := domain.ResolveClaim(entries, "2202506853", "张 三"); err == nil {
+		t.Fatalf("internal whitespace must still fail (422)")
+	}
+}
+
+// TestB02ClaimErrorRegression 回归：姓名不符仍 422、entries 为空仍 404。
+func TestB02ClaimErrorRegression(t *testing.T) {
+	entries := []domain.ClaimEntry{
+		{Kind: domain.RosterKindAdmin, StudentID: "2202506853", Name: "张三", ClassName: "计算机2301"},
+	}
+	if _, err := domain.ResolveClaim(entries, "2202506853", "李四"); err == nil {
+		t.Fatalf("name mismatch must fail")
+	} else if code, ok := domain.CodeOf(err); !ok || code != "UNPROCESSABLE" {
+		t.Fatalf("name mismatch code = %q, want UNPROCESSABLE", code)
+	}
+	if _, err := domain.ResolveClaim(nil, "2202506853", "张三"); err == nil {
+		t.Fatalf("empty entries must fail")
+	} else if code, ok := domain.CodeOf(err); !ok || code != "NOT_FOUND" {
+		t.Fatalf("empty entries code = %q, want NOT_FOUND", code)
+	}
+}
+
 // TestB05ClaimInputValidation 覆盖 08:113「400 INVALID_ARGUMENT」的输入面。
 func TestB05ClaimInputValidation(t *testing.T) {
 	if _, _, err := domain.ValidateClaimInput("0256853", "张三"); err != nil {

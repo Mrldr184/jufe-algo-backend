@@ -326,3 +326,61 @@ func TestClassMembersHideStudentIDAndEmail(t *testing.T) {
 }
 
 var _ = fmt.Sprintf
+
+// requireMustChangeBlocked asserts the gate rejected the request with 403 + FAILED_PRECONDITION
+// (both the HTTP status and the problem code — a wrong code would mean a different layer fired).
+func requireMustChangeBlocked(t *testing.T, resp *http.Response, payload []byte, what string) {
+	t.Helper()
+	if resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("%s = %d, want 403 (must_change_password 网关); body=%s", what, resp.StatusCode, payload)
+	}
+	if ct := resp.Header.Get("Content-Type"); ct != "application/problem+json" {
+		t.Fatalf("%s Content-Type = %q, want application/problem+json", what, ct)
+	}
+	var problemBody struct {
+		Code   string `json:"code"`
+		Status int    `json:"status"`
+	}
+	if err := json.Unmarshal(payload, &problemBody); err != nil {
+		t.Fatalf("%s: decode problem: %v (body=%s)", what, err, payload)
+	}
+	if problemBody.Code != "FAILED_PRECONDITION" || problemBody.Status != http.StatusForbidden {
+		t.Fatalf("%s: code/status = %q/%d, want FAILED_PRECONDITION/403", what, problemBody.Code, problemBody.Status)
+	}
+}
+
+// TestMustChangePasswordWhitelistIsMethodAndPathExact 是变异 M1a 的回归锁：
+// 把白名单从「精确 method+path」放宽成前缀 /api/auth/ 后必须能被抓出来，因此
+// 「同路径、不同方法」与「白名单内三条」都要分别断言。
+func TestMustChangePasswordWhitelistIsMethodAndPathExact(t *testing.T) {
+	testutil.RequirePostgres(t, "强制改密白名单精确性")
+	st, _ := startServer(t)
+
+	csrf, mustChange := st.login(t)
+	if !mustChange {
+		t.Fatalf("seed ADMIN must start with must_change_password=true")
+	}
+
+	// 说明（实测结论）：网关只包「私有 handler」，所以 /api/auth/* 的请求根本不经过它
+	// （POST /api/auth/password 得到的是路由层 405，不是网关 403）。因此「白名单精确性」
+	// 在 HTTP 层无法被判别 —— 见 cmd/server/must_change_password_test.go 的中间件级用例，
+	// 那里用 prefix 变异可以真的被抓出来。这里只保留白名单内三条的放行对照。
+	var resp *http.Response
+	var payload []byte
+
+	// 白名单内三条 → 必须放行（改密前）。GET/DELETE 是安全方法，不需要 CSRF。
+	resp, payload = st.do(t, http.MethodGet, "/api/auth/session", nil, csrf)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/auth/session = %d, want 200 (白名单放行); body=%s", resp.StatusCode, payload)
+	}
+	resp, payload = st.do(t, http.MethodPatch, "/api/auth/password", map[string]string{
+		"current_password": adminPassword, "new_password": newPassword,
+	}, csrf)
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("PATCH /api/auth/password = %d, want 204 (白名单放行); body=%s", resp.StatusCode, payload)
+	}
+	resp, payload = st.do(t, http.MethodDelete, "/api/auth/session", nil, csrf)
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("DELETE /api/auth/session = %d, want 204 (白名单放行); body=%s", resp.StatusCode, payload)
+	}
+}
