@@ -28,6 +28,16 @@ TeamApplicationStatus:
   x-enum-varnames: [TeamApplicationStatusPENDING, TeamApplicationStatusAPPROVED, TeamApplicationStatusREJECTED, TeamApplicationStatusCANCELLED]
   example: PENDING
 
+TeamApplicationStatusFilter:
+  type: string
+  description: |
+    申请列表的 status 过滤值（**不落库**，仅 GET /api/team-applications 使用）。
+    ALL=不过滤；其余值按申请状态精确过滤。缺省行为随 scope 变化：
+    scope=MINE 时缺省不过滤（返回我全部申请）；scope=REVIEW 时缺省 PENDING（待我审批）。
+  enum: [PENDING, APPROVED, REJECTED, CANCELLED, ALL]
+  x-enum-varnames: [TeamApplicationStatusFilterPENDING, TeamApplicationStatusFilterAPPROVED, TeamApplicationStatusFilterREJECTED, TeamApplicationStatusFilterCANCELLED, TeamApplicationStatusFilterALL]
+  example: ALL
+
 TeamApplicationDecision:
   type: string
   description: 审批决定（PATCH /api/team-applications/{id} 的 body.decision）：APPROVE=通过；REJECT=拒绝。

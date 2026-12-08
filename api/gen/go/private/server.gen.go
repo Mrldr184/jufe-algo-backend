@@ -793,6 +793,33 @@ func (e TeamApplicationStatus) Valid() bool {
 	}
 }
 
+// Defines values for TeamApplicationStatusFilter.
+const (
+	TeamApplicationStatusFilterALL       TeamApplicationStatusFilter = "ALL"
+	TeamApplicationStatusFilterAPPROVED  TeamApplicationStatusFilter = "APPROVED"
+	TeamApplicationStatusFilterCANCELLED TeamApplicationStatusFilter = "CANCELLED"
+	TeamApplicationStatusFilterPENDING   TeamApplicationStatusFilter = "PENDING"
+	TeamApplicationStatusFilterREJECTED  TeamApplicationStatusFilter = "REJECTED"
+)
+
+// Valid indicates whether the value is a known member of the TeamApplicationStatusFilter enum.
+func (e TeamApplicationStatusFilter) Valid() bool {
+	switch e {
+	case TeamApplicationStatusFilterALL:
+		return true
+	case TeamApplicationStatusFilterAPPROVED:
+		return true
+	case TeamApplicationStatusFilterCANCELLED:
+		return true
+	case TeamApplicationStatusFilterPENDING:
+		return true
+	case TeamApplicationStatusFilterREJECTED:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for TeamRole.
 const (
 	TeamRoleLEADER TeamRole = "LEADER"
@@ -2394,6 +2421,13 @@ type TeamApplicationScope string
 // Example: PENDING
 type TeamApplicationStatus string
 
+// TeamApplicationStatusFilter 申请列表的 status 过滤值（**不落库**，仅 GET /api/team-applications 使用）。
+// ALL=不过滤；其余值按申请状态精确过滤。缺省行为随 scope 变化：
+// scope=MINE 时缺省不过滤（返回我全部申请）；scope=REVIEW 时缺省 PENDING（待我审批）。
+//
+// Example: ALL
+type TeamApplicationStatusFilter string
+
 // TeamApplicationUser 申请人展示信息（**不含学号/邮箱**）。
 type TeamApplicationUser struct {
 	Id       openapi_types.UUID `json:"id"`
@@ -3054,8 +3088,9 @@ type GetTeamApplicationsParams struct {
 	// Scope 申请范围；缺省 MINE。
 	Scope *TeamApplicationScope `form:"scope,omitempty" json:"scope,omitempty"`
 
-	// Status 申请状态过滤（缺省不过滤）。
-	Status *TeamApplicationStatus `form:"status,omitempty" json:"status,omitempty"`
+	// Status 缺省：scope=MINE 时不过滤（返回我全部申请）；scope=REVIEW 时默认 PENDING（待我审批）。
+	// 显式传值按值过滤，ALL 表示不过滤。
+	Status *TeamApplicationStatusFilter `form:"status,omitempty" json:"status,omitempty"`
 }
 
 // PostTeamApplicationParams defines parameters for PostTeamApplication.
