@@ -31,6 +31,10 @@ type Deps struct {
 	Principal ojdatahttp.PrincipalResolver
 	// ClassMembers is ORG's app Reader adapter (class brief + member ids).
 	ClassMembers app.ClassMemberSource
+	// UserReader and OrgReader are IAM/ORG's app Readers. The contest matrix fills
+	// display fields through them instead of joining iam/org in SQL (ADR-019).
+	UserReader app.UserReader
+	OrgReader  app.OrgReader
 }
 
 // Module exposes the OJD HTTP handler and the read ports other domains use.
@@ -49,6 +53,9 @@ type Module struct {
 	Resolve       *app.ResolveService
 	Rankings      *app.RankingService
 	Contests      *app.ContestService
+	// ContestAggregates is the narrow read port OJI uses for GET
+	// /api/contests/{id}/matrix (03 §2.5).
+	ContestAggregates *app.ContestAggregateService
 	// Purger is the narrow same-transaction port OJI uses on unbind/rebind
 	// (08 §2.6-3). It is the repo implementation, not an HTTP surface.
 	Purger app.PlatformDataPurger
@@ -72,6 +79,7 @@ func New(deps Deps) *Module {
 	resolve := app.NewResolveService()
 	rankings := app.NewRankingService(store, deps.TxRunner, deps.IDs, deps.Clock, deps.Logger)
 	contests := app.NewContestService(store, store, deps.Clock)
+	contestAggregates := app.NewContestAggregateService(store, deps.UserReader, deps.OrgReader)
 	signals := app.NewSignalsService(store, deps.Clock, deps.SignalSink, deps.Logger)
 	achievements := achievement.NewService(repo.NewAchievementStore(deps.Pool, deps.Clock.Now), deps.Clock.Now)
 	teamStats := app.NewTeamStatsService(store, store, deps.Clock)
@@ -85,7 +93,7 @@ func New(deps Deps) *Module {
 		SignalsWorker: worker.NewSignalsWorker(signals, deps.Logger),
 		Signals:       signals,
 		Submissions:   submissions, Statistics: statistics, Ingest: ingest, Resolve: resolve,
-		Rankings: rankings, Contests: contests, TaskJudge: store}
+		Rankings: rankings, Contests: contests, ContestAggregates: contestAggregates, TaskJudge: store}
 }
 
 // idAdapter adapts platform/ids to the narrow app port.

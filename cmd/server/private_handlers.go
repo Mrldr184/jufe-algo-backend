@@ -44,6 +44,9 @@ type privateHandlers struct {
 	// OJI plugin authorizations (08 §2.8): the last private slice that used to answer
 	// 503 through the temporary adapter. The adapter is gone as of W3d slice A.
 	*oji.PrivateOJIEventHandler
+	// OJI contest matrix (08 §2.16-3): the endpoint moved here from OJD, which now
+	// only exposes the ContestAggregateReader.
+	*oji.PrivateOJIMatrixHandler
 }
 
 // newPrivateHandler mounts the merged surface with problem+json error mapping

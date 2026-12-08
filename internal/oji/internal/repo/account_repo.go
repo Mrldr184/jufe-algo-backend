@@ -82,6 +82,40 @@ func (r *AccountRepo) ListByUser(ctx context.Context, userID string) ([]app.Acco
 	return out, nil
 }
 
+// HandlesByUserIDs returns userID -> bound handle for one platform. Users without
+// a binding are absent from the map; the caller (matrix official-rank lookup)
+// treats them as "no official rank", never as an error.
+func (r *AccountRepo) HandlesByUserIDs(ctx context.Context, platform string, userIDs []string) (map[string]string, error) {
+	if len(userIDs) == 0 {
+		return map[string]string{}, nil
+	}
+	parsed := make([]uuid.UUID, 0, len(userIDs))
+	for _, raw := range userIDs {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			continue // a malformed id cannot come from the DB; skip it
+		}
+		parsed = append(parsed, id)
+	}
+	if len(parsed) == 0 {
+		return map[string]string{}, nil
+	}
+	rows, err := r.queries(ctx).HandlesByUserIDs(ctx, ojirepo.HandlesByUserIDsParams{
+		Platform: platform, UserIds: parsed,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("oji: handles by user ids: %w", err)
+	}
+	out := make(map[string]string, len(rows))
+	for _, row := range rows {
+		if strings.TrimSpace(row.Username) == "" {
+			continue
+		}
+		out[row.UserID.String()] = row.Username
+	}
+	return out, nil
+}
+
 // UsernameTaken reports whether another user already bound this platform handle.
 func (r *AccountRepo) UsernameTaken(ctx context.Context, platform, username, excludeUserID string) (bool, error) {
 	excluded, err := uuid.Parse(excludeUserID)

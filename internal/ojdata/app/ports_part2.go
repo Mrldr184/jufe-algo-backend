@@ -5,6 +5,9 @@ package app
 import (
 	"context"
 	"time"
+
+	iamapp "jufe-algo/internal/iam/app"
+	orgapp "jufe-algo/internal/org/app"
 )
 
 // RankSourceRow is one fully-ranked row produced by the snapshot build SQL.
@@ -137,6 +140,25 @@ type MatrixRow struct {
 	ACCount   int64
 }
 
+// ContestAggregates is the site-side snapshot OJI assembles the contest matrix
+// from: the contest row plus the per-problem and per-user AC aggregates. It is a
+// read-only projection; nothing in this file can write ojdata (08 §2.16-3).
+type ContestAggregates struct {
+	ContestID         string
+	Platform          string
+	ExternalContestID string
+	Name              string
+	StartAt           time.Time
+	EndAt             *time.Time
+	Problems          []MatrixProblem
+	Rows              []MatrixRow
+}
+
+// ContestAggregateReader is the narrow OJD read port OJI consumes (03 §2.5).
+type ContestAggregateReader interface {
+	GetContestAggregates(ctx context.Context, contestID string) (ContestAggregates, error)
+}
+
 // CalendarQuery filters the contest calendar.
 type CalendarQuery struct {
 	From     time.Time
@@ -182,4 +204,24 @@ type ContestRepo interface {
 type CalendarRepo interface {
 	ListCalendar(ctx context.Context, query CalendarQuery, now time.Time) ([]CalendarEntry, error)
 	UpsertCalendarEntry(ctx context.Context, entry CalendarEntry, now time.Time) error
+}
+
+// UserSummary is IAM's public user projection. It is an ALIAS, not a copy: IAM
+// owns identity, so OJD must not carry a second structurally identical struct
+// that can drift (same rule as org/app's iamapp.UserSummary alias).
+type UserSummary = iamapp.UserSummary
+
+// UserReader loads public user summaries by id (implemented by IAM's app Reader).
+// The matrix needs display names without joining iam.users in SQL (ADR-019).
+type UserReader interface {
+	GetUsersByIDs(ctx context.Context, userIDs []string) ([]UserSummary, error)
+}
+
+// UserOrg is ORG's current-organization projection, aliased for the same reason.
+type UserOrg = orgapp.Org
+
+// OrgReader loads the current organization of users (implemented by ORG's app
+// Reader). The matrix shows class_name only; no PII crosses this port.
+type OrgReader interface {
+	GetUserOrgs(ctx context.Context, userIDs []string) (map[string]UserOrg, error)
 }

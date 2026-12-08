@@ -171,6 +171,43 @@ func (q *Queries) GetSyncState(ctx context.Context, arg GetSyncStateParams) (OjS
 	return i, err
 }
 
+const handlesByUserIDs = `-- name: HandlesByUserIDs :many
+SELECT user_id, username FROM oj.platform_accounts
+WHERE platform = $1::text
+  AND user_id = ANY($2::uuid[])
+`
+
+type HandlesByUserIDsParams struct {
+	Platform string      `json:"platform"`
+	UserIds  []uuid.UUID `json:"user_ids"`
+}
+
+type HandlesByUserIDsRow struct {
+	UserID   uuid.UUID `json:"user_id"`
+	Username string    `json:"username"`
+}
+
+// HandlesByUserIDs 返回一批用户在指定平台的绑定 handle（比赛站内榜官方名次用）。
+func (q *Queries) HandlesByUserIDs(ctx context.Context, arg HandlesByUserIDsParams) ([]HandlesByUserIDsRow, error) {
+	rows, err := q.db.Query(ctx, handlesByUserIDs, arg.Platform, arg.UserIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []HandlesByUserIDsRow{}
+	for rows.Next() {
+		var i HandlesByUserIDsRow
+		if err := rows.Scan(&i.UserID, &i.Username); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPlatformAccountsByUser = `-- name: ListPlatformAccountsByUser :many
 SELECT id, user_id, platform, username, binding_version, bound_at, created_at, updated_at FROM oj.platform_accounts WHERE user_id = $1::uuid ORDER BY platform
 `

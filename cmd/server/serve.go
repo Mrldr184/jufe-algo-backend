@@ -78,7 +78,8 @@ func runServe() error {
 	iamModule, orgModule, ojdataModule := newDomains(database, logger, sessions)
 	enqueuer := newOJISyncEnqueuer(logger)
 	ojiModule := newOJIBindingModule(database, logger, sessions, iamModule,
-		ojdataModule.Purger, oji.OJDPluginPageIngest{Ingest: ojdataModule.Ingest}, enqueuer)
+		ojdataModule.Purger, oji.OJDPluginPageIngest{Ingest: ojdataModule.Ingest}, enqueuer,
+		ojdataModule.ContestAggregates)
 
 	riverClient, err := startRiverWithOJI(ctx, pool, logger, ojiModule.SyncJobs, enqueuer)
 	if err != nil {
@@ -210,11 +211,13 @@ func newDomains(database *db.DB, logger *slog.Logger, sessions *session.Manager)
 		Registrar:  iamModule.Registration,
 	})
 	ojdataModule := ojdata.New(ojdata.Deps{
-		Pool:      pool,
-		Clock:     clock.System{},
-		IDs:       ids.New(clock.System{}),
-		TxRunner:  database,
-		Principal: ojdataPrincipalResolver(sessions, iamModule.Reader),
+		Pool:       pool,
+		Clock:      clock.System{},
+		IDs:        ids.New(clock.System{}),
+		TxRunner:   database,
+		Principal:  ojdataPrincipalResolver(sessions, iamModule.Reader),
+		UserReader: iamModule.Reader,
+		OrgReader:  orgModule.Reader,
 	})
 	return iamModule, orgModule, ojdataModule
 }
@@ -253,6 +256,7 @@ func newPrivateTree(iamModule *iam.Module, orgModule *org.Module, ojdataModule *
 		ClassStatsOJDHandler:     ojdataModule.ClassStats,
 		TeamStatsOJDHandler:      ojdataModule.TeamStats,
 		PrivateOJIEventHandler:   ojiModule.PrivateOJIEventHandler,
+		PrivateOJIMatrixHandler:  ojiModule.PrivateOJIMatrixHandler,
 	}, logger)
 	return forcePasswordChange(merged, iamModule.Private, logger)
 }

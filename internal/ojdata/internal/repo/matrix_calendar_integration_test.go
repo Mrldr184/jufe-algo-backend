@@ -39,16 +39,34 @@ func TestIntegrationMatrixDoesNotWrite(t *testing.T) {
 		return result
 	}
 	before := counts()
-	service := app.NewContestService(store, store, part2Clock{now: now})
-	principal := app.Principal{UserID: userID, Role: "STUDENT"}
+	service := app.NewContestAggregateService(store, itUserReader{}, itOrgReader{})
 	for i := 0; i < 2; i++ {
-		if _, err := service.Matrix(ctx, principal, contestID.String()); err != nil {
-			t.Fatalf("matrix: %v", err)
+		if _, err := service.GetContestAggregates(ctx, contestID.String()); err != nil {
+			t.Fatalf("aggregates: %v", err)
 		}
 	}
 	if after := counts(); after != before {
-		t.Fatalf("matrix wrote to the database: before=%v after=%v", before, after)
+		t.Fatalf("aggregates wrote to the database: before=%v after=%v", before, after)
 	}
+}
+
+// itUserReader returns one public summary per requested id (the fixture users
+// were inserted by newUser, so the projection is always present).
+type itUserReader struct{}
+
+func (itUserReader) GetUsersByIDs(_ context.Context, userIDs []string) ([]app.UserSummary, error) {
+	out := make([]app.UserSummary, 0, len(userIDs))
+	for _, userID := range userIDs {
+		out = append(out, app.UserSummary{ID: userID, Username: "it", Name: "IT"})
+	}
+	return out, nil
+}
+
+// itOrgReader returns no organization so class_name stays null.
+type itOrgReader struct{}
+
+func (itOrgReader) GetUserOrgs(context.Context, []string) (map[string]app.UserOrg, error) {
+	return map[string]app.UserOrg{}, nil
 }
 
 func TestIntegrationCalendarUpsertKeepsOldRows(t *testing.T) {
