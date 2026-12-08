@@ -10,9 +10,24 @@ package main
 //   - default: the connection peer (RemoteAddr). X-Forwarded-For is IGNORED,
 //     because any client can send that header and forge its identity;
 //   - opt-in: TRUST_FORWARDED_FOR=true means a reverse proxy in front of us
-//     overwrites X-Forwarded-For (nginx `proxy_set_header X-Forwarded-For
-//     $proxy_add_x_forwarded_for;`). Only then the LEFTMOST value is used, and
-//     the proxy MUST overwrite (not append to client input) for this to be safe.
+//     OVERWRITES X-Forwarded-For with the real peer, and only then the LEFTMOST
+//     value is used.
+//
+// The proxy MUST overwrite, never append. The required nginx line is:
+//
+//	proxy_set_header X-Forwarded-For $remote_addr;
+//
+// `$proxy_add_x_forwarded_for` is FORBIDDEN here: it appends, so a client-sent
+// header stays leftmost and this code would key the token bucket on an attacker-
+// chosen value — every forged value becomes a fresh bucket, which defeats both the
+// 5/min login limit and its "failures count too" enumeration resistance. The deploy
+// templates enforce the overwrite (deploy/scripts/check-nginx.sh asserts it and
+// preflight.sh fails if the template regresses); see deploy/ENV.md §6.
+//
+// If a CDN/SLB is ever added in front: do NOT trust the raw header. Enable
+// ngx_http_realip_module in nginx (`set_real_ip_from <trusted CIDR>` plus
+// `real_ip_header X-Forwarded-For`) so `$remote_addr` becomes the real client, and
+// keep the overwrite semantics above.
 
 import (
 	"context"
