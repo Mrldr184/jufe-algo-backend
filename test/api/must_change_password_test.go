@@ -230,11 +230,18 @@ func TestMustChangePasswordGateIsEnforced(t *testing.T) {
 		t.Fatalf("204 must have an empty body, got %q", payload)
 	}
 
-	// 改密后用新密码重建会话（契约里的"本次会话保留"是另一个议题，见缺陷 F-4），
-	// 再断言网关已放行。
-	st.newJar(t)
-	csrf, mustChangeAfter := st.loginAs(t, adminUsername, newPassword)
-	if mustChangeAfter {
+	// 改密后**不换会话**（本次会话保留，public.yaml#patchAuthPassword）：网关应立刻放行。
+	resp, payload = st.do(t, http.MethodGet, "/api/auth/session", nil, csrf)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("session after password change = %d, want 200 (本次会话保留); body=%s", resp.StatusCode, payload)
+	}
+	var afterSession struct {
+		MustChangePasswd bool `json:"must_change_password"`
+	}
+	if err := json.Unmarshal(payload, &afterSession); err != nil {
+		t.Fatalf("decode session after change: %v (%s)", err, payload)
+	}
+	if afterSession.MustChangePasswd {
 		t.Fatalf("must_change_password still true after changing it")
 	}
 	resp, payload = st.do(t, http.MethodGet, "/api/users", nil, csrf)
@@ -390,9 +397,10 @@ func TestMustChangePasswordWhitelistIsMethodAndPathExact(t *testing.T) {
 	if resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("PATCH /api/auth/password = %d, want 204 (白名单放行); body=%s", resp.StatusCode, payload)
 	}
-	// 改密会 bump session_version；用新密码重建会话后再验证白名单语义（F-4 见报告）。
-	st.newJar(t)
-	csrf, _ = st.loginAs(t, adminUsername, newPassword)
+	// 改密后同一会话仍然可用（本次会话保留）；继续用它验证白名单语义。
+	if status, payload := currentSessionStatus(t, st); status != http.StatusOK {
+		t.Fatalf("session after password change = %d, want 200; body=%s", status, payload)
+	}
 	resp, payload = st.do(t, http.MethodDelete, "/api/auth/session", nil, csrf)
 	if resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("DELETE /api/auth/session = %d, want 204 (白名单放行); body=%s", resp.StatusCode, payload)

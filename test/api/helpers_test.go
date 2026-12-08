@@ -130,8 +130,11 @@ func (s *stack) loginAs(t *testing.T, username, password string) (csrf string, m
 }
 
 // unlockAdmin ensures a usable ADMIN session on the current jar: if the seeded admin
-// still must change its password, it changes it and then **re-logs in** (the session
-// stamped with the old session_version is invalidated by the bump).
+// still must change its password, it changes it **and keeps using the same session**.
+//
+// This helper is deliberately also an implicit contract check: public.yaml#patchAuthPassword
+// promises「其它设备旧会话立即失效，本次会话保留」, so a regression there turns every
+// admin-dependent test red instead of only one dedicated assertion.
 func (s *stack) unlockAdmin(t *testing.T) string {
 	t.Helper()
 	csrf, mustChange := s.loginAs(t, adminUsername, adminPassword)
@@ -143,10 +146,17 @@ func (s *stack) unlockAdmin(t *testing.T) string {
 	}, csrf); resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("unlock admin (change password): %d %s", resp.StatusCode, payload)
 	}
-	s.newJar(t) // 旧会话可能已被 session_version 递增作废：换干净会话重新登录
-	csrf, mustChange = s.loginAs(t, adminUsername, newPassword)
-	if mustChange {
-		t.Fatalf("admin still reports must_change_password after changing it")
+	// 同一会话必须仍然可用（F-5 修复后的语义）。
+	status, payload := currentSessionStatus(t, s)
+	if status != 200 {
+		t.Fatalf("current session after password change = %d, want 200 (本次会话保留); body=%s", status, payload)
 	}
 	return csrf
+}
+
+// currentSessionStatus reads /api/auth/session on the current jar.
+func currentSessionStatus(t *testing.T, s *stack) (int, string) {
+	t.Helper()
+	resp, payload := s.do(t, http.MethodGet, "/api/auth/session", nil, "")
+	return resp.StatusCode, string(payload)
 }

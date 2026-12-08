@@ -333,6 +333,23 @@ func TestD05ResetPasswordLifecycle(t *testing.T) {
 	}, tempCSRF); resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("change password after reset = %d: %s", resp.StatusCode, body)
 	}
+	// 「本次会话保留」：改密 204 之后，**同一 Cookie**（不换 jar、不重新登录）
+	// 必须还能读到自己的会话，且 must_change_password 已变 false。
+	// 与下面「旧 Cookie → 401」合起来才构成 public.yaml#patchAuthPassword 的完整语义。
+	if status, body := currentSessionStatus(t, st); status != http.StatusOK {
+		t.Fatalf("current session after password change = %d, want 200 (本次会话保留); body=%s", status, body)
+	} else {
+		var afterChange struct {
+			MustChangePasswd bool `json:"must_change_password"`
+		}
+		if err := json.Unmarshal([]byte(body), &afterChange); err != nil {
+			t.Fatalf("decode session after change: %v (%s)", err, body)
+		}
+		if afterChange.MustChangePasswd {
+			t.Fatalf("must_change_password still true on the current session after a successful change")
+		}
+	}
+
 	if status, body := st.requestWithCookieBody(t, oldSessionCookie, http.MethodGet, "/api/users"); status != http.StatusUnauthorized {
 		t.Fatalf("old session replay after must_change cleared = %d, want 401 (session_version 必须生效); body=%s", status, body)
 	}
