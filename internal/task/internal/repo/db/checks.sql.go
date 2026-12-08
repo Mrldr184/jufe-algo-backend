@@ -34,6 +34,20 @@ func (q *Queries) DeleteTaskCheck(ctx context.Context, arg DeleteTaskCheckParams
 	return result.RowsAffected(), nil
 }
 
+const deleteTaskChecksByUser = `-- name: DeleteTaskChecksByUser :execrows
+DELETE FROM task.task_checks WHERE user_id = $1::uuid
+`
+
+// 删号闭环（08 §2.18 / 07 §4）：TASK 域只清该用户的人工确认行；
+// tasks/task_items/task_targets 归创建者所有，成员是实时解析的，不随人删除。
+func (q *Queries) DeleteTaskChecksByUser(ctx context.Context, userID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteTaskChecksByUser, userID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const insertTaskCheck = `-- name: InsertTaskCheck :execrows
 
 INSERT INTO task.task_checks (task_id, item_id, user_id, checked_by, note, checked_at)
