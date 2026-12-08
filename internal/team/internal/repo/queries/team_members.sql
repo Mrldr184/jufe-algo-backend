@@ -34,3 +34,9 @@ WHERE team_id = sqlc.arg(team_id)::uuid AND user_id = sqlc.arg(user_id)::uuid;
 -- name: DeleteTeamMembersByUser :execrows
 -- 删号 Purge：移除该用户剩余成员行（队长团队已在 Purge 中解散）。
 DELETE FROM team.team_members WHERE user_id = sqlc.arg(user_id)::uuid;
+-- name: CountTeamMembersByTeamIDs :many
+-- 团队列表投影的成员数（一次批量查询，避免 N+1）。
+SELECT team_id, count(*) AS member_count
+FROM team.team_members
+WHERE team_id = ANY(sqlc.arg(team_ids)::uuid[])
+GROUP BY team_id;

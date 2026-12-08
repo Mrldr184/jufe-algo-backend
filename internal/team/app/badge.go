@@ -20,11 +20,11 @@ func (s *Service) BadgeCounts(ctx context.Context, actor Actor) (Badge, error) {
 		if err != nil {
 			return Badge{}, err
 		}
-		return Badge{Count: count, Leader: true}, nil
+		return Badge{PendingApplications: count}, nil
 	}
 	count, err := s.applications.CountUnreadProcessedByUser(ctx, actor.Principal.UserID)
 	if err != nil {
 		return Badge{}, err
 	}
-	return Badge{Count: count}, nil
+	return Badge{ApplicationUpdates: count}, nil
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"jufe-algo/internal/team/app"
@@ -111,6 +112,30 @@ func (r *MemberRepo) Count(ctx context.Context, teamID string) (int, error) {
 		return 0, fmt.Errorf("team: count members: %w", err)
 	}
 	return int(count), nil
+}
+
+// CountByTeams returns member counts for a batch of teams (no N+1).
+func (r *MemberRepo) CountByTeams(ctx context.Context, teamIDs []string) (map[string]int, error) {
+	counts := make(map[string]int, len(teamIDs))
+	if len(teamIDs) == 0 {
+		return counts, nil
+	}
+	parsed := make([]uuid.UUID, 0, len(teamIDs))
+	for _, id := range teamIDs {
+		uid, err := parseUUID(id)
+		if err != nil {
+			return nil, err
+		}
+		parsed = append(parsed, uid)
+	}
+	rows, err := r.q(ctx).CountTeamMembersByTeamIDs(ctx, parsed)
+	if err != nil {
+		return nil, fmt.Errorf("team: count members by team ids: %w", err)
+	}
+	for _, row := range rows {
+		counts[uuidString(row.TeamID)] = int(row.MemberCount)
+	}
+	return counts, nil
 }
 
 // Get returns one membership row.

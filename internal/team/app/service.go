@@ -144,7 +144,7 @@ func (s *Service) UpdateTeam(ctx context.Context, actor Actor, teamID string, in
 
 // ListTeams returns one keyset page. Empty status defaults to ACTIVE;
 // status=DISBANDED is an explicit filter for the admin team page.
-func (s *Service) ListTeams(ctx context.Context, in ListTeamsInput) (TeamPage, error) {
+func (s *Service) ListTeams(ctx context.Context, actor Actor, in ListTeamsInput) (TeamPage, error) {
 	status, err := domain.ValidateTeamStatusFilter(in.Status)
 	if err != nil {
 		return TeamPage{}, err
@@ -152,33 +152,43 @@ func (s *Service) ListTeams(ctx context.Context, in ListTeamsInput) (TeamPage, e
 	if status == "" {
 		status = domain.TeamStatusActive
 	}
-	limit := in.Limit
-	if limit == 0 {
-		limit = 20
+	limit, err := pageLimit(in.Limit)
+	if err != nil {
+		return TeamPage{}, err
 	}
-	if limit < 1 || limit > 100 {
-		return TeamPage{}, domain.Unprocessable("每页数量必须在 1..100 之间。")
+	keyword := strings.TrimSpace(in.Keyword)
+	if len([]rune(keyword)) > domain.MaxTeamNameLength {
+		return TeamPage{}, domain.InvalidArgument("keyword 长度不能超过 %d 个字符。", domain.MaxTeamNameLength)
 	}
-	cursorAt, cursorID, err := decodeTeamCursor(strings.TrimSpace(in.Cursor))
+	cursorAt, cursorID, err := decodeCursor(strings.TrimSpace(in.Cursor))
 	if err != nil {
 		return TeamPage{}, err
 	}
 	items, err := s.teams.List(ctx, TeamFilter{
-		Keyword: escapeLike(strings.TrimSpace(in.Keyword)), Status: status,
-		CursorCreatedAt: cursorAt, CursorID: cursorID, Limit: limit,
+		Keyword: escapeLike(keyword), Status: status,
+		CursorCreatedAt: cursorAt, CursorID: cursorID, Limit: limit + 1,
 	})
 	if err != nil {
 		return TeamPage{}, err
 	}
-	page := TeamPage{Items: items}
-	if len(items) == limit {
-		page.NextCursor = encodeTeamCursor(items[len(items)-1])
+	page := TeamPage{}
+	if len(items) > limit {
+		page.HasMore = true
+		items = items[:limit]
+	}
+	views, err := s.teamViews(ctx, items, actor.Principal.UserID)
+	if err != nil {
+		return TeamPage{}, err
+	}
+	page.Items = views
+	if page.HasMore && len(items) > 0 {
+		page.NextCursor = encodeCursor(items[len(items)-1].CreatedAt, items[len(items)-1].ID)
 	}
 	return page, nil
 }
 
-// GetTeam returns the team with member summaries and the leader projection.
-func (s *Service) GetTeam(ctx context.Context, teamID string) (TeamDetail, error) {
+// GetTeam returns the team with members, leader projection and my_role.
+func (s *Service) GetTeam(ctx context.Context, actor Actor, teamID string) (TeamDetail, error) {
 	team, err := s.teams.Get(ctx, teamID)
 	if err != nil {
 		return TeamDetail{}, err
@@ -191,19 +201,79 @@ func (s *Service) GetTeam(ctx context.Context, teamID string) (TeamDetail, error
 	if err != nil {
 		return TeamDetail{}, err
 	}
-	detail := TeamDetail{Team: team, Members: make([]MemberView, 0, len(members))}
+	leader, err := s.leaderSummary(ctx, users, team.LeaderID)
+	if err != nil {
+		return TeamDetail{}, err
+	}
+	detail := TeamDetail{
+		Team: team, Leader: leader, MemberCount: len(members),
+		Members: make([]MemberView, 0, len(members)),
+	}
 	for _, member := range members {
-		user, ok := users[member.UserID]
-		if !ok {
+		user := users[member.UserID]
+		if user.ID == "" {
 			user = UserSummary{ID: member.UserID}
 		}
 		detail.Members = append(detail.Members, MemberView{User: user, Role: member.Role, JoinedAt: member.JoinedAt})
-		if member.Role == domain.MemberRoleLeader {
-			leader := user
-			detail.Leader = &leader
+		if member.UserID == actor.Principal.UserID {
+			detail.MyRole = member.Role
 		}
 	}
 	return detail, nil
+}
+
+// teamViews enriches a page of teams with counts, leader names and my_role.
+func (s *Service) teamViews(ctx context.Context, teams []domain.Team, viewerID string) ([]TeamView, error) {
+	if len(teams) == 0 {
+		return []TeamView{}, nil
+	}
+	teamIDs := make([]string, 0, len(teams))
+	leaderIDs := make([]string, 0, len(teams))
+	for _, team := range teams {
+		teamIDs = append(teamIDs, team.ID)
+		leaderIDs = append(leaderIDs, team.LeaderID)
+	}
+	counts, err := s.members.CountByTeams(ctx, teamIDs)
+	if err != nil {
+		return nil, err
+	}
+	leaders, err := s.summariesFor(ctx, leaderIDs)
+	if err != nil {
+		return nil, err
+	}
+	viewer, inTeam, err := s.members.GetByUser(ctx, viewerID)
+	if err != nil {
+		return nil, err
+	}
+	views := make([]TeamView, 0, len(teams))
+	for _, team := range teams {
+		leader := leaders[team.LeaderID]
+		if leader.ID == "" {
+			leader = UserSummary{ID: team.LeaderID}
+		}
+		view := TeamView{Team: team, Leader: leader, MemberCount: counts[team.ID]}
+		if inTeam && viewer.TeamID == team.ID {
+			view.MyRole = viewer.Role
+		}
+		views = append(views, view)
+	}
+	return views, nil
+}
+
+// leaderSummary resolves the leader projection even after the member rows were
+// deleted by Disband (the contract requires leader on disbanded teams too).
+func (s *Service) leaderSummary(ctx context.Context, users map[string]UserSummary, leaderID string) (UserSummary, error) {
+	if leader, ok := users[leaderID]; ok {
+		return leader, nil
+	}
+	leaders, err := s.summariesFor(ctx, []string{leaderID})
+	if err != nil {
+		return UserSummary{}, err
+	}
+	if leader, ok := leaders[leaderID]; ok {
+		return leader, nil
+	}
+	return UserSummary{ID: leaderID}, nil
 }
 
 // loadUsers batches IAM summaries for member rows (no N+1).
@@ -229,6 +299,17 @@ func (s *Service) summariesFor(ctx context.Context, ids []string) (map[string]Us
 		users[user.ID] = user
 	}
 	return users, nil
+}
+
+// pageLimit clamps the contract limit (1..100, default 20).
+func pageLimit(raw int) (int, error) {
+	if raw == 0 {
+		return 20, nil
+	}
+	if raw < 1 || raw > 100 {
+		return 0, domain.InvalidArgument("limit 必须在 1..100 之间。")
+	}
+	return raw, nil
 }
 
 // escapeLike keeps user keywords literal inside the SQL ILIKE pattern.

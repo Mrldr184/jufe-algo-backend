@@ -61,3 +61,8 @@ RETURNING *;
 SELECT * FROM team.teams
 WHERE leader_id = sqlc.arg(leader_id)::uuid
 ORDER BY id ASC;
+-- name: ListTeamsByIDs :many
+-- 批量取队名（申请列表投影用，避免 N+1）。
+SELECT * FROM team.teams
+WHERE id = ANY(sqlc.arg(ids)::uuid[])
+ORDER BY id ASC;

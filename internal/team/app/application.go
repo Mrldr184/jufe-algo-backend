@@ -9,24 +9,29 @@ import (
 	"jufe-algo/internal/team/internal/domain"
 )
 
-// ReviewInput is the reviewer decision payload.
+// ReviewInput is the reviewer decision payload (APPROVED / REJECTED).
 type ReviewInput struct {
 	Decision string
 	Reason   string
 }
 
 // JoinApplication creates a PENDING application (no invitation, no waitlist).
-func (s *Service) JoinApplication(ctx context.Context, actor Actor, teamID string) (domain.Application, error) {
+func (s *Service) JoinApplication(ctx context.Context, actor Actor, in JoinApplicationInput) (ApplicationView, error) {
 	if err := authz.Authorize(actor.Principal, authz.TeamCreateApply, authz.Attrs{}); err != nil {
-		return domain.Application{}, err
+		return ApplicationView{}, err
+	}
+	reason, err := domain.ValidateApplicationReason(in.Reason)
+	if err != nil {
+		return ApplicationView{}, err
 	}
 	id, err := s.ids.NewID()
 	if err != nil {
-		return domain.Application{}, err
+		return ApplicationView{}, err
 	}
 	var out domain.Application
+	var teamName string
 	err = s.tx.WithTx(ctx, func(txCtx context.Context) error {
-		team, err := s.teams.Lock(txCtx, teamID)
+		team, err := s.teams.Lock(txCtx, in.TeamID)
 		if err != nil {
 			return err
 		}
@@ -43,33 +48,43 @@ func (s *Service) JoinApplication(ctx context.Context, actor Actor, teamID strin
 			}
 			return domain.AlreadyExists("已在其他团队中，一人只能加入一个团队。")
 		}
+		count, err := s.members.Count(txCtx, team.ID)
+		if err != nil {
+			return err
+		}
+		if err := domain.CheckCapacity(count); err != nil {
+			return err
+		}
+		teamName = team.Name
 		out, err = s.applications.Create(txCtx, domain.Application{
-			ID: id, TeamID: team.ID, UserID: actor.Principal.UserID, Status: domain.ApplicationPending,
+			ID: id, TeamID: team.ID, UserID: actor.Principal.UserID,
+			Status: domain.ApplicationPending, Reason: reason,
 		})
 		return err
 	})
 	if err != nil {
-		return domain.Application{}, err
+		return ApplicationView{}, err
 	}
-	return out, nil
+	return s.applicationView(ctx, out, teamName)
 }
 
 // ReviewApplication approves/rejects one PENDING application. The teams row is
 // locked before counting members so concurrent approvals cannot exceed capacity.
-func (s *Service) ReviewApplication(ctx context.Context, actor Actor, applicationID string, in ReviewInput) (domain.Application, error) {
+func (s *Service) ReviewApplication(ctx context.Context, actor Actor, applicationID string, in ReviewInput) (ApplicationView, error) {
 	decision, err := domain.ValidateDecision(in.Decision)
 	if err != nil {
-		return domain.Application{}, err
+		return ApplicationView{}, err
 	}
-	reason := strings.TrimSpace(in.Reason)
-	if err := domain.CheckDecisionReason(decision, reason); err != nil {
-		return domain.Application{}, err
+	reason, err := domain.ValidateApplicationReason(in.Reason)
+	if err != nil {
+		return ApplicationView{}, err
 	}
 	current, err := s.applications.Get(ctx, applicationID)
 	if err != nil {
-		return domain.Application{}, err
+		return ApplicationView{}, err
 	}
 	var out domain.Application
+	var teamName string
 	err = s.tx.WithTx(ctx, func(txCtx context.Context) error {
 		team, err := s.teams.Lock(txCtx, current.TeamID)
 		if err != nil {
@@ -91,6 +106,7 @@ func (s *Service) ReviewApplication(ctx context.Context, actor Actor, applicatio
 		if err := s.materializeApproval(txCtx, team.ID, application, decision); err != nil {
 			return err
 		}
+		teamName = team.Name
 		out, err = s.applications.Decide(txCtx, ApplicationDecision{
 			ID: application.ID, Status: decision, Reason: reason,
 			ReviewerID: actor.Principal.UserID, At: s.clock.Now(),
@@ -98,9 +114,9 @@ func (s *Service) ReviewApplication(ctx context.Context, actor Actor, applicatio
 		return err
 	})
 	if err != nil {
-		return domain.Application{}, err
+		return ApplicationView{}, err
 	}
-	return out, nil
+	return s.applicationView(ctx, out, teamName)
 }
 
 // materializeApproval adds the member and cancels their other pending requests.
@@ -137,61 +153,148 @@ func (s *Service) CancelApplication(ctx context.Context, actor Actor, applicatio
 	return s.applications.Cancel(ctx, current.ID, actor.Principal.UserID, s.clock.Now())
 }
 
-// MarkViewed clears the applicant's unread flag (R-W4-11).
-func (s *Service) MarkViewed(ctx context.Context, actor Actor, applicationID string) (domain.Application, error) {
+// MarkViewed clears the applicant's unread flag and returns the updated row.
+func (s *Service) MarkViewed(ctx context.Context, actor Actor, applicationID string) (ApplicationView, error) {
 	current, err := s.applications.Get(ctx, applicationID)
 	if err != nil {
-		return domain.Application{}, err
+		return ApplicationView{}, err
 	}
 	if current.UserID != actor.Principal.UserID {
-		return domain.Application{}, problem.ErrForbidden("只能操作自己的申请。")
+		return ApplicationView{}, problem.ErrForbidden("只能操作自己的申请。")
 	}
-	return s.applications.MarkViewed(ctx, current.ID, actor.Principal.UserID)
+	updated, err := s.applications.MarkViewed(ctx, current.ID, actor.Principal.UserID)
+	if err != nil {
+		return ApplicationView{}, err
+	}
+	teamName := ""
+	if team, teamErr := s.teams.Get(ctx, updated.TeamID); teamErr == nil {
+		teamName = team.Name
+	}
+	return s.applicationView(ctx, updated, teamName)
 }
 
-// ListApplications returns a team's review queue (leader/admin) or the
-// caller's own applications when TeamID is empty.
-func (s *Service) ListApplications(ctx context.Context, actor Actor, in ListApplicationsInput) ([]ApplicationView, error) {
+// ListApplications returns one keyset page for scope MINE (default) or REVIEW.
+func (s *Service) ListApplications(ctx context.Context, actor Actor, in ListApplicationsInput) (ApplicationPage, error) {
+	scope, err := applicationScope(in.Scope)
+	if err != nil {
+		return ApplicationPage{}, err
+	}
 	status, err := domain.ValidateApplicationStatusFilter(in.Status)
 	if err != nil {
-		return nil, err
+		return ApplicationPage{}, err
 	}
-	var applications []domain.Application
-	if in.TeamID == "" {
-		applications, err = s.applications.ListByUser(ctx, actor.Principal.UserID, status)
-	} else {
-		team, teamErr := s.teams.Get(ctx, in.TeamID)
-		if teamErr != nil {
-			return nil, teamErr
-		}
-		if err := authz.Authorize(actor.Principal, authz.TeamReview, authz.Attrs{LeaderID: team.LeaderID}); err != nil {
-			return nil, err
-		}
-		applications, err = s.applications.ListByTeam(ctx, team.ID, status)
-	}
+	limit, err := pageLimit(in.Limit)
 	if err != nil {
-		return nil, err
+		return ApplicationPage{}, err
 	}
-	return s.decorateApplications(ctx, applications)
+	cursorAt, cursorID, err := decodeCursor(strings.TrimSpace(in.Cursor))
+	if err != nil {
+		return ApplicationPage{}, err
+	}
+	filter := ApplicationFilter{
+		Status: status, CursorCreatedAt: cursorAt, CursorID: cursorID, Limit: limit + 1,
+	}
+	applications, err := s.listScopedApplications(ctx, actor, scope, filter)
+	if err != nil {
+		return ApplicationPage{}, err
+	}
+	page := ApplicationPage{}
+	if len(applications) > limit {
+		page.HasMore = true
+		applications = applications[:limit]
+	}
+	views, err := s.decorateApplications(ctx, applications)
+	if err != nil {
+		return ApplicationPage{}, err
+	}
+	page.Items = views
+	if page.HasMore && len(applications) > 0 {
+		last := applications[len(applications)-1]
+		page.NextCursor = encodeCursor(last.CreatedAt, last.ID)
+	}
+	return page, nil
 }
 
-// decorateApplications batches IAM summaries for list rows.
-func (s *Service) decorateApplications(ctx context.Context, applications []domain.Application) ([]ApplicationView, error) {
-	ids := make([]string, 0, len(applications))
-	for _, application := range applications {
-		ids = append(ids, application.UserID)
+// listScopedApplications enforces scope access and runs the narrowed query.
+func (s *Service) listScopedApplications(ctx context.Context, actor Actor, scope string, filter ApplicationFilter) ([]domain.Application, error) {
+	if scope == "MINE" {
+		filter.UserID = actor.Principal.UserID
+		return s.applications.ListByUser(ctx, filter)
 	}
-	users, err := s.summariesFor(ctx, ids)
+	switch actor.Principal.Role {
+	case authz.RoleTeacher:
+		return nil, problem.ErrForbidden("教师只读，不能审批团队申请。")
+	case authz.RoleAdmin:
+		return s.applications.ListAll(ctx, filter)
+	default:
+		member, found, err := s.members.GetByUser(ctx, actor.Principal.UserID)
+		if err != nil {
+			return nil, err
+		}
+		if !found || member.Role != domain.MemberRoleLeader {
+			return nil, problem.ErrForbidden("只有组长可以查看本队的入队申请。")
+		}
+		filter.TeamID = member.TeamID
+		return s.applications.ListByTeam(ctx, filter)
+	}
+}
+
+// applicationScope normalises the contract scope enum ("" means MINE).
+func applicationScope(raw string) (string, error) {
+	switch raw {
+	case "", "MINE":
+		return "MINE", nil
+	case "REVIEW":
+		return "REVIEW", nil
+	default:
+		return "", domain.InvalidArgument("scope 必须是 MINE 或 REVIEW。")
+	}
+}
+
+// applicationView joins one application row with the applicant and team name.
+func (s *Service) applicationView(ctx context.Context, application domain.Application, teamName string) (ApplicationView, error) {
+	users, err := s.summariesFor(ctx, []string{application.UserID})
+	if err != nil {
+		return ApplicationView{}, err
+	}
+	applicant := users[application.UserID]
+	if applicant.ID == "" {
+		applicant = UserSummary{ID: application.UserID}
+	}
+	return ApplicationView{Application: application, Applicant: applicant, TeamName: teamName}, nil
+}
+
+// decorateApplications batches IAM summaries and team names for list rows.
+func (s *Service) decorateApplications(ctx context.Context, applications []domain.Application) ([]ApplicationView, error) {
+	userIDs := make([]string, 0, len(applications))
+	teamIDs := make([]string, 0, len(applications))
+	for _, application := range applications {
+		userIDs = append(userIDs, application.UserID)
+		teamIDs = append(teamIDs, application.TeamID)
+	}
+	users, err := s.summariesFor(ctx, userIDs)
 	if err != nil {
 		return nil, err
+	}
+	teamNames := make(map[string]string, len(teamIDs))
+	if len(teamIDs) > 0 {
+		teams, err := s.teams.ListByIDs(ctx, teamIDs)
+		if err != nil {
+			return nil, err
+		}
+		for _, team := range teams {
+			teamNames[team.ID] = team.Name
+		}
 	}
 	views := make([]ApplicationView, 0, len(applications))
 	for _, application := range applications {
-		user, ok := users[application.UserID]
-		if !ok {
-			user = UserSummary{ID: application.UserID}
+		applicant := users[application.UserID]
+		if applicant.ID == "" {
+			applicant = UserSummary{ID: application.UserID}
 		}
-		views = append(views, ApplicationView{Application: application, Applicant: user})
+		views = append(views, ApplicationView{
+			Application: application, Applicant: applicant, TeamName: teamNames[application.TeamID],
+		})
 	}
 	return views, nil
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
 	"jufe-algo/internal/team/app"
@@ -88,6 +89,30 @@ func (r *TeamRepo) List(ctx context.Context, filter app.TeamFilter) ([]domain.Te
 	})
 	if err != nil {
 		return nil, fmt.Errorf("team: list teams: %w", err)
+	}
+	out := make([]domain.Team, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, toTeam(row))
+	}
+	return out, nil
+}
+
+// ListByIDs loads teams by id in one query (application list projections).
+func (r *TeamRepo) ListByIDs(ctx context.Context, ids []string) ([]domain.Team, error) {
+	if len(ids) == 0 {
+		return []domain.Team{}, nil
+	}
+	parsed := make([]uuid.UUID, 0, len(ids))
+	for _, id := range ids {
+		uid, err := parseUUID(id)
+		if err != nil {
+			return nil, err
+		}
+		parsed = append(parsed, uid)
+	}
+	rows, err := r.q(ctx).ListTeamsByIDs(ctx, parsed)
+	if err != nil {
+		return nil, fmt.Errorf("team: list teams by ids: %w", err)
 	}
 	out := make([]domain.Team, 0, len(rows))
 	for _, row := range rows {

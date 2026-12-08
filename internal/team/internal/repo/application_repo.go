@@ -43,7 +43,7 @@ func (r *ApplicationRepo) Create(ctx context.Context, application domain.Applica
 		return domain.Application{}, err
 	}
 	row, err := r.q(ctx).CreateTeamApplication(ctx, teamrepo.CreateTeamApplicationParams{
-		ID: id, TeamID: team, UserID: user,
+		ID: id, TeamID: team, UserID: user, Reason: application.Reason,
 	})
 	if err != nil {
 		return domain.Application{}, uniqueMessage(err, "已提交过该团队的申请。")
@@ -67,14 +67,27 @@ func (r *ApplicationRepo) Get(ctx context.Context, id string) (domain.Applicatio
 	return toApplication(row), nil
 }
 
-// ListByTeam returns a team's applications, optionally filtered by status.
-func (r *ApplicationRepo) ListByTeam(ctx context.Context, teamID, status string) ([]domain.Application, error) {
-	team, err := parseUUID(teamID)
+// ListAll returns every application (admin REVIEW scope).
+func (r *ApplicationRepo) ListAll(ctx context.Context, filter app.ApplicationFilter) ([]domain.Application, error) {
+	rows, err := r.q(ctx).ListTeamApplications(ctx, teamrepo.ListTeamApplicationsParams{
+		Status: optionalText(filter.Status), CursorCreatedAt: filter.CursorCreatedAt,
+		CursorID: optionalUUID(filter.CursorID), RowLimit: int32(filter.Limit),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("team: list applications: %w", err)
+	}
+	return toApplications(rows), nil
+}
+
+// ListByTeam returns a team's applications (leader REVIEW scope).
+func (r *ApplicationRepo) ListByTeam(ctx context.Context, filter app.ApplicationFilter) ([]domain.Application, error) {
+	team, err := parseUUID(filter.TeamID)
 	if err != nil {
 		return nil, err
 	}
 	rows, err := r.q(ctx).ListTeamApplicationsByTeam(ctx, teamrepo.ListTeamApplicationsByTeamParams{
-		TeamID: team, Status: optionalText(status),
+		TeamID: team, Status: optionalText(filter.Status), CursorCreatedAt: filter.CursorCreatedAt,
+		CursorID: optionalUUID(filter.CursorID), RowLimit: int32(filter.Limit),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("team: list team applications: %w", err)
@@ -82,14 +95,15 @@ func (r *ApplicationRepo) ListByTeam(ctx context.Context, teamID, status string)
 	return toApplications(rows), nil
 }
 
-// ListByUser returns the caller's own applications.
-func (r *ApplicationRepo) ListByUser(ctx context.Context, userID, status string) ([]domain.Application, error) {
-	user, err := parseUUID(userID)
+// ListByUser returns the caller's own applications (MINE scope).
+func (r *ApplicationRepo) ListByUser(ctx context.Context, filter app.ApplicationFilter) ([]domain.Application, error) {
+	user, err := parseUUID(filter.UserID)
 	if err != nil {
 		return nil, err
 	}
 	rows, err := r.q(ctx).ListTeamApplicationsByUser(ctx, teamrepo.ListTeamApplicationsByUserParams{
-		UserID: user, Status: optionalText(status),
+		UserID: user, Status: optionalText(filter.Status), CursorCreatedAt: filter.CursorCreatedAt,
+		CursorID: optionalUUID(filter.CursorID), RowLimit: int32(filter.Limit),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("team: list user applications: %w", err)

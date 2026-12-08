@@ -48,14 +48,15 @@ func (s *Service) KickMember(ctx context.Context, actor Actor, teamID, userID st
 	return nil
 }
 
-// Leave removes the caller; a leader must transfer first (08 §2.12 #3).
-func (s *Service) Leave(ctx context.Context, actor Actor) error {
+// Leave removes the caller from the addressed team; a leader must transfer
+// first (08 §2.12 #3).
+func (s *Service) Leave(ctx context.Context, actor Actor, teamID string) error {
 	member, found, err := s.members.GetByUser(ctx, actor.Principal.UserID)
 	if err != nil {
 		return err
 	}
-	if !found {
-		return domain.NotFound("当前不在任何团队。")
+	if !found || member.TeamID != teamID {
+		return domain.NotFound("当前不在该团队。")
 	}
 	return s.tx.WithTx(ctx, func(txCtx context.Context) error {
 		if _, err := s.teams.Lock(txCtx, member.TeamID); err != nil {
@@ -95,7 +96,12 @@ func (s *Service) TransferOwnership(ctx context.Context, actor Actor, teamID, ta
 			return err
 		}
 		if !found {
-			return domain.FailedPrecondition("转让目标必须是本队成员。")
+			if exists, existsErr := s.userExists(txCtx, targetUserID); existsErr != nil {
+				return existsErr
+			} else if s.users != nil && !exists {
+				return domain.NotFound("目标用户不存在。")
+			}
+			return domain.Unprocessable("转让目标必须是本队成员。")
 		}
 		if err := domain.CheckTransferTarget(actor.Principal.UserID, target); err != nil {
 			return err
@@ -159,4 +165,17 @@ func (s *Service) Disband(ctx context.Context, actor Actor, teamID, confirmName 
 		s.auditAdmin(ctx, actor, "admin.team.disband", teamID, map[string]string{"name": teamName})
 	}
 	return out, nil
+}
+
+// userExists reports whether IAM knows the id (nil directory means "unknown").
+func (s *Service) userExists(ctx context.Context, userID string) (bool, error) {
+	if s.users == nil {
+		return true, nil
+	}
+	users, err := s.summariesFor(ctx, []string{userID})
+	if err != nil {
+		return false, err
+	}
+	_, ok := users[userID]
+	return ok, nil
 }

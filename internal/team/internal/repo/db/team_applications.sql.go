@@ -124,8 +124,8 @@ func (q *Queries) CountUnreadProcessedApplicationsByUser(ctx context.Context, us
 
 const createTeamApplication = `-- name: CreateTeamApplication :one
 
-INSERT INTO team.team_applications (id, team_id, user_id, status)
-VALUES ($1::uuid, $2::uuid, $3::uuid, 'PENDING')
+INSERT INTO team.team_applications (id, team_id, user_id, status, reason)
+VALUES ($1::uuid, $2::uuid, $3::uuid, 'PENDING', NULLIF($4::text, ''))
 RETURNING id, team_id, user_id, status, reason, reviewer_id, reviewed_at, viewed_by_applicant, created_at
 `
 
@@ -133,12 +133,18 @@ type CreateTeamApplicationParams struct {
 	ID     uuid.UUID `json:"id"`
 	TeamID uuid.UUID `json:"team_id"`
 	UserID uuid.UUID `json:"user_id"`
+	Reason string    `json:"reason"`
 }
 
 // TEAM 申请查询（W4-07）：只读写 team.team_applications。
 // pending 唯一：uq_team_applications_pending (team_id, user_id) WHERE status='PENDING'。
 func (q *Queries) CreateTeamApplication(ctx context.Context, arg CreateTeamApplicationParams) (TeamTeamApplication, error) {
-	row := q.db.QueryRow(ctx, createTeamApplication, arg.ID, arg.TeamID, arg.UserID)
+	row := q.db.QueryRow(ctx, createTeamApplication,
+		arg.ID,
+		arg.TeamID,
+		arg.UserID,
+		arg.Reason,
+	)
 	var i TeamTeamApplication
 	err := row.Scan(
 		&i.ID,
@@ -157,7 +163,7 @@ func (q *Queries) CreateTeamApplication(ctx context.Context, arg CreateTeamAppli
 const decideTeamApplication = `-- name: DecideTeamApplication :one
 UPDATE team.team_applications
 SET status = $1,
-    reason = NULLIF($2::text, ''),
+    reason = COALESCE(NULLIF($2::text, ''), reason),
     reviewer_id = $3::uuid,
     reviewed_at = $4
 WHERE id = $5::uuid AND status = 'PENDING'
@@ -230,20 +236,90 @@ func (q *Queries) GetTeamApplicationByID(ctx context.Context, id uuid.UUID) (Tea
 	return i, err
 }
 
+const listTeamApplications = `-- name: ListTeamApplications :many
+SELECT id, team_id, user_id, status, reason, reviewer_id, reviewed_at, viewed_by_applicant, created_at FROM team.team_applications
+WHERE ($1::text IS NULL OR status = $1::text)
+  AND (
+      $2::timestamptz IS NULL
+      OR created_at < $2::timestamptz
+      OR (created_at = $2::timestamptz AND id < $3::uuid)
+  )
+ORDER BY created_at DESC, id DESC
+LIMIT $4
+`
+
+type ListTeamApplicationsParams struct {
+	Status          pgtype.Text `json:"status"`
+	CursorCreatedAt *time.Time  `json:"cursor_created_at"`
+	CursorID        *uuid.UUID  `json:"cursor_id"`
+	RowLimit        int32       `json:"row_limit"`
+}
+
+// 管理员 REVIEW 范围：全部团队；keyset 按 created_at DESC, id DESC。
+func (q *Queries) ListTeamApplications(ctx context.Context, arg ListTeamApplicationsParams) ([]TeamTeamApplication, error) {
+	rows, err := q.db.Query(ctx, listTeamApplications,
+		arg.Status,
+		arg.CursorCreatedAt,
+		arg.CursorID,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TeamTeamApplication{}
+	for rows.Next() {
+		var i TeamTeamApplication
+		if err := rows.Scan(
+			&i.ID,
+			&i.TeamID,
+			&i.UserID,
+			&i.Status,
+			&i.Reason,
+			&i.ReviewerID,
+			&i.ReviewedAt,
+			&i.ViewedByApplicant,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTeamApplicationsByTeam = `-- name: ListTeamApplicationsByTeam :many
 SELECT id, team_id, user_id, status, reason, reviewer_id, reviewed_at, viewed_by_applicant, created_at FROM team.team_applications
 WHERE team_id = $1::uuid
   AND ($2::text IS NULL OR status = $2::text)
+  AND (
+      $3::timestamptz IS NULL
+      OR created_at < $3::timestamptz
+      OR (created_at = $3::timestamptz AND id < $4::uuid)
+  )
 ORDER BY created_at DESC, id DESC
+LIMIT $5
 `
 
 type ListTeamApplicationsByTeamParams struct {
-	TeamID uuid.UUID   `json:"team_id"`
-	Status pgtype.Text `json:"status"`
+	TeamID          uuid.UUID   `json:"team_id"`
+	Status          pgtype.Text `json:"status"`
+	CursorCreatedAt *time.Time  `json:"cursor_created_at"`
+	CursorID        *uuid.UUID  `json:"cursor_id"`
+	RowLimit        int32       `json:"row_limit"`
 }
 
 func (q *Queries) ListTeamApplicationsByTeam(ctx context.Context, arg ListTeamApplicationsByTeamParams) ([]TeamTeamApplication, error) {
-	rows, err := q.db.Query(ctx, listTeamApplicationsByTeam, arg.TeamID, arg.Status)
+	rows, err := q.db.Query(ctx, listTeamApplicationsByTeam,
+		arg.TeamID,
+		arg.Status,
+		arg.CursorCreatedAt,
+		arg.CursorID,
+		arg.RowLimit,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -276,16 +352,31 @@ const listTeamApplicationsByUser = `-- name: ListTeamApplicationsByUser :many
 SELECT id, team_id, user_id, status, reason, reviewer_id, reviewed_at, viewed_by_applicant, created_at FROM team.team_applications
 WHERE user_id = $1::uuid
   AND ($2::text IS NULL OR status = $2::text)
+  AND (
+      $3::timestamptz IS NULL
+      OR created_at < $3::timestamptz
+      OR (created_at = $3::timestamptz AND id < $4::uuid)
+  )
 ORDER BY created_at DESC, id DESC
+LIMIT $5
 `
 
 type ListTeamApplicationsByUserParams struct {
-	UserID uuid.UUID   `json:"user_id"`
-	Status pgtype.Text `json:"status"`
+	UserID          uuid.UUID   `json:"user_id"`
+	Status          pgtype.Text `json:"status"`
+	CursorCreatedAt *time.Time  `json:"cursor_created_at"`
+	CursorID        *uuid.UUID  `json:"cursor_id"`
+	RowLimit        int32       `json:"row_limit"`
 }
 
 func (q *Queries) ListTeamApplicationsByUser(ctx context.Context, arg ListTeamApplicationsByUserParams) ([]TeamTeamApplication, error) {
-	rows, err := q.db.Query(ctx, listTeamApplicationsByUser, arg.UserID, arg.Status)
+	rows, err := q.db.Query(ctx, listTeamApplicationsByUser,
+		arg.UserID,
+		arg.Status,
+		arg.CursorCreatedAt,
+		arg.CursorID,
+		arg.RowLimit,
+	)
 	if err != nil {
 		return nil, err
 	}
