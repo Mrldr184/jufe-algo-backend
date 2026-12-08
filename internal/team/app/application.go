@@ -46,7 +46,7 @@ func (s *Service) JoinApplication(ctx context.Context, actor Actor, in JoinAppli
 			if member.TeamID == team.ID {
 				return domain.FailedPrecondition("已是该团队成员。")
 			}
-			return domain.AlreadyExists("已在其他团队中，一人只能加入一个团队。")
+			return domain.FailedPrecondition("已在其他团队中，一人只能加入一个团队。")
 		}
 		count, err := s.members.Count(txCtx, team.ID)
 		if err != nil {
@@ -75,8 +75,7 @@ func (s *Service) ReviewApplication(ctx context.Context, actor Actor, applicatio
 	if err != nil {
 		return ApplicationView{}, err
 	}
-	reason, err := domain.ValidateApplicationReason(in.Reason)
-	if err != nil {
+	if _, err := domain.ValidateApplicationReason(in.Reason); err != nil {
 		return ApplicationView{}, err
 	}
 	current, err := s.applications.Get(ctx, applicationID)
@@ -107,8 +106,10 @@ func (s *Service) ReviewApplication(ctx context.Context, actor Actor, applicatio
 			return err
 		}
 		teamName = team.Name
+		// The reviewer note was validated but is deliberately not persisted:
+		// overwriting the applicant's reason is forbidden by the W4 ruling.
 		out, err = s.applications.Decide(txCtx, ApplicationDecision{
-			ID: application.ID, Status: decision, Reason: reason,
+			ID: application.ID, Status: decision,
 			ReviewerID: actor.Principal.UserID, At: s.clock.Now(),
 		})
 		return err

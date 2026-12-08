@@ -163,16 +163,14 @@ func (q *Queries) CreateTeamApplication(ctx context.Context, arg CreateTeamAppli
 const decideTeamApplication = `-- name: DecideTeamApplication :one
 UPDATE team.team_applications
 SET status = $1,
-    reason = COALESCE(NULLIF($2::text, ''), reason),
-    reviewer_id = $3::uuid,
-    reviewed_at = $4
-WHERE id = $5::uuid AND status = 'PENDING'
+    reviewer_id = $2::uuid,
+    reviewed_at = $3
+WHERE id = $4::uuid AND status = 'PENDING'
 RETURNING id, team_id, user_id, status, reason, reviewer_id, reviewed_at, viewed_by_applicant, created_at
 `
 
 type DecideTeamApplicationParams struct {
 	Status     string     `json:"status"`
-	Reason     string     `json:"reason"`
 	ReviewerID uuid.UUID  `json:"reviewer_id"`
 	ReviewedAt *time.Time `json:"reviewed_at"`
 	ID         uuid.UUID  `json:"id"`
@@ -182,7 +180,6 @@ type DecideTeamApplicationParams struct {
 func (q *Queries) DecideTeamApplication(ctx context.Context, arg DecideTeamApplicationParams) (TeamTeamApplication, error) {
 	row := q.db.QueryRow(ctx, decideTeamApplication,
 		arg.Status,
-		arg.Reason,
 		arg.ReviewerID,
 		arg.ReviewedAt,
 		arg.ID,
