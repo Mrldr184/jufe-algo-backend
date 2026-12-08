@@ -83,7 +83,7 @@ func runServe() error {
 		return err
 	}
 
-	router := newRouter(cfg, database, logger, metricsRegistry, sessions)
+	router := newRouter(ctx, cfg, database, logger, metricsRegistry, sessions)
 	server := newHTTPServer(cfg, router)
 	logger.Info("serve: listening", "addr", cfg.HTTPAddr, "app_env", cfg.AppEnv, "version", version)
 
@@ -99,10 +99,12 @@ func runServe() error {
 //
 // Construction is split into three helpers so each function stays inside the
 // complexity budget (附录 I §1: 单函数 ≤60 行).
-func newRouter(cfg config.Config, database *db.DB, logger *slog.Logger,
+func newRouter(ctx context.Context, cfg config.Config, database *db.DB, logger *slog.Logger,
 	registry *metrics.Metrics, sessions *session.Manager) http.Handler {
 	pool := database.Pool()
 	iamModule, orgModule := newDomains(database, logger, sessions)
+	limits := newRateLimits(trustForwardedFor(), logger)
+	go limits.sweepLoop(ctx)
 	health := httpapi.HealthHandler(httpapi.HealthDeps{
 		Version:   version,
 		DB:        dbHealthProbe(pool),
@@ -110,8 +112,8 @@ func newRouter(cfg config.Config, database *db.DB, logger *slog.Logger,
 		River:     riverHealthProbe(pool),
 	})
 	return httpapi.NewRouterPlatform(httpapi.RouterDeps{
-		Public:   iamModule.PublicHandler(),
-		Private:  newPrivateTree(iamModule, orgModule, logger),
+		Public:   limits.auth(iamModule.PublicHandler()),
+		Private:  limits.private(newPrivateTree(iamModule, orgModule, logger)),
 		Health:   health,
 		Sessions: sessions,
 		Logger:   logger,
