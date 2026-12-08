@@ -44,6 +44,12 @@ WHERE user_id = sqlc.arg(user_id)::uuid AND platform = sqlc.arg(platform)::text;
 -- name: MarkPendingFullSync :exec
 UPDATE oj.sync_states SET pending_full_sync = TRUE, checkpoint = '', updated_at = now()
 WHERE user_id = sqlc.arg(user_id)::uuid AND platform = sqlc.arg(platform)::text;
+-- HandlesByUserIDs 返回一批用户在指定平台的绑定 handle（比赛站内榜官方名次用）。
+-- name: HandlesByUserIDs :many
+SELECT user_id, username FROM oj.platform_accounts
+WHERE platform = sqlc.arg(platform)::text
+  AND user_id = ANY(sqlc.arg(user_ids)::uuid[]);
+
 -- name: DeletePlatformAccount :exec
 -- 解绑：删除一条 platform_accounts（同事务内会先清 sync_states 与 OJD 数据）。
 DELETE FROM oj.platform_accounts WHERE id = sqlc.arg(id)::uuid;

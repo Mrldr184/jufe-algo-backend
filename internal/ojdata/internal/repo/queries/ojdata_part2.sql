@@ -202,14 +202,12 @@ WHERE b.platform = sqlc.arg(platform)::text
 GROUP BY b.problem_key
 ORDER BY b.problem_key;
 
+-- ContestMatrixRows 只读 ojdata：展示字段（username/name/class_name）由 IAM/ORG
+-- Reader 批量补齐，避免请求路径直读 iam.users / org.memberships（ADR-019）。
 -- name: ContestMatrixRows :many
-SELECT b.user_id, max(u.username)::text AS username, max(u.name)::text AS name,
-       count(DISTINCT b.problem_key) FILTER (WHERE b.verdict = 'AC') AS ac_count,
-       COALESCE(max(cls.name), '')::text AS class_name
+SELECT b.user_id,
+       count(DISTINCT b.problem_key) FILTER (WHERE b.verdict = 'AC') AS ac_count
 FROM ojdata.submissions b
-JOIN iam.users u ON u.id = b.user_id
-LEFT JOIN org.memberships mem ON mem.user_id = b.user_id
-LEFT JOIN org.classes cls ON cls.id = mem.admin_class_id
 WHERE b.platform = sqlc.arg(platform)::text
   AND b.contest_id = sqlc.arg(contest_id)::text
 GROUP BY b.user_id

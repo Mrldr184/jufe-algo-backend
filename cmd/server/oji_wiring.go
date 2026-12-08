@@ -39,20 +39,21 @@ func (r iamRoleReader) Principal(ctx context.Context, userID string) (authz.Prin
 	return authz.Principal{UserID: user.ID, Role: authz.Role(user.Role)}, nil
 }
 
-// newOJIBindingModule builds the OJI module (binding + sync jobs) for the composition
-// root. purger and pageIngest are OJD's unbind purger and plugin-page ingest adapter;
-// enqueuer is the River adapter.
+// newOJIBindingModule builds the OJI module (binding + sync jobs + contest matrix) for
+// the composition root. purger and pageIngest are OJD's unbind purger and plugin-page
+// ingest adapter; enqueuer is the River adapter; aggregates is OJD's contest read port.
 func newOJIBindingModule(database *db.DB, logger *slog.Logger, sessions *session.Manager,
 	iamModule *iam.Module, purger app.DataPurger, pageIngest app.PluginSyncPageIngest,
-	enqueuer app.SyncEnqueuer) *oji.Module {
+	enqueuer app.SyncEnqueuer, aggregates app.ContestAggregateReader) *oji.Module {
 	return oji.New(oji.Deps{
-		DB:         database,
-		Sessions:   sessions,
-		Roles:      iamRoleReader{profile: iamModule.Profile},
-		Logger:     logger,
-		Purger:     purger,
-		PageIngest: pageIngest,
-		Enqueuer:   enqueuer,
+		DB:                database,
+		Sessions:          sessions,
+		Roles:             iamRoleReader{profile: iamModule.Profile},
+		Logger:            logger,
+		Purger:            purger,
+		PageIngest:        pageIngest,
+		Enqueuer:          enqueuer,
+		ContestAggregates: aggregates,
 	})
 }
 

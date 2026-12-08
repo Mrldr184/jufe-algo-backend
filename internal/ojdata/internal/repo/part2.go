@@ -251,15 +251,15 @@ func (r *Repo) ListContests(ctx context.Context, query app.ContestQuery, now tim
 	return out, nil
 }
 
-// GetContest loads one contest row (pgx.ErrNoRows -> not found).
+// GetContest loads one contest row (pgx.ErrNoRows -> ErrContestNotFound).
 func (r *Repo) GetContest(ctx context.Context, id string) (app.ContestRow, error) {
 	contestID, err := uuid.Parse(id)
 	if err != nil {
-		return app.ContestRow{}, domain.ErrSubmissionNotFound
+		return app.ContestRow{}, domain.ErrContestNotFound
 	}
 	row, err := r.queriesFor(ctx).GetContest(ctx, contestID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return app.ContestRow{}, domain.ErrSubmissionNotFound
+		return app.ContestRow{}, domain.ErrContestNotFound
 	}
 	if err != nil {
 		return app.ContestRow{}, fmt.Errorf("ojdata: get contest: %w", err)
@@ -295,8 +295,7 @@ func (r *Repo) ContestMatrixRows(ctx context.Context, platform, externalContestI
 	}
 	out := make([]app.MatrixRow, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, app.MatrixRow{UserID: row.UserID.String(), Username: row.Username,
-			Name: row.Name, ClassName: emptyToNil(row.ClassName), ACCount: row.AcCount})
+		out = append(out, app.MatrixRow{UserID: row.UserID.String(), ACCount: row.AcCount})
 	}
 	return out, nil
 }
