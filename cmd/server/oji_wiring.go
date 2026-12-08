@@ -17,6 +17,7 @@ import (
 	"jufe-algo/internal/oji"
 	"jufe-algo/internal/oji/app"
 	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/db"
 	"jufe-algo/internal/platform/problem"
 	"jufe-algo/internal/platform/session"
@@ -58,11 +59,13 @@ func newOJIBindingModule(database *db.DB, logger *slog.Logger, sessions *session
 
 // ojiRuntime bundles every OJI piece the composition root hands to River and the router.
 type ojiRuntime struct {
-	module   *oji.Module
-	jobState ojiJobRunner
-	syncer   ojiSyncRunner
-	calendar ojiCalendarRunner
-	enqueuer *ojiSyncEnqueuer
+	module     *oji.Module
+	jobState   ojiJobRunner
+	syncer     ojiSyncRunner
+	calendar   ojiCalendarRunner
+	pluginSync ojiSessionCleaner
+	clock      app.Clock
+	enqueuer   *ojiSyncEnqueuer
 }
 
 // newOJIRuntime builds the OJI module, the server-fetch pipeline (08 §2.7) and the
@@ -73,10 +76,12 @@ func newOJIRuntime(database *db.DB, logger *slog.Logger, sessions *session.Manag
 	module := newOJIBindingModule(database, logger, sessions, iamModule, ojdataModule.Purger,
 		oji.OJDPluginPageIngest{Ingest: ojdataModule.Ingest}, enqueuer)
 	return &ojiRuntime{
-		module:   module,
-		jobState: module.SyncJobs,
-		syncer:   oji.NewServerSync(database, ojdataModule.Ingest, enqueuer, logger),
-		calendar: oji.NewCalendarSync(ojdataModule.Contests, logger),
-		enqueuer: enqueuer,
+		module:     module,
+		jobState:   module.SyncJobs,
+		syncer:     oji.NewServerSync(database, ojdataModule.Ingest, enqueuer, logger),
+		calendar:   oji.NewCalendarSync(ojdataModule.Contests, logger),
+		pluginSync: module.PluginSync,
+		clock:      clock.System{},
+		enqueuer:   enqueuer,
 	}
 }

@@ -130,12 +130,16 @@ type PluginSyncStore interface {
 	UpdateSessionToken(ctx context.Context, id, tokenHash string, expiresAt time.Time) (PluginSyncSession, error)
 	UpdateSessionProgress(ctx context.Context, in PluginSyncSessionProgress) (PluginSyncSession, bool, error)
 	FinishSession(ctx context.Context, id, status string) (PluginSyncSession, bool, error)
-	ExpireSessions(ctx context.Context) ([]PluginSyncSession, error)
+	// ExpireSessions terminates ACTIVE sessions whose TTL passed at now.
+	ExpireSessions(ctx context.Context, now time.Time) ([]PluginSyncSession, error)
 
 	InsertRun(ctx context.Context, in PluginSyncRun) (PluginSyncRun, bool, error)
 	GetRunByID(ctx context.Context, id string) (PluginSyncRun, error)
 	UpdateRunProgress(ctx context.Context, in PluginSyncRunProgress) (PluginSyncRun, bool, error)
 	FinishRun(ctx context.Context, in PluginSyncRunFinish) (PluginSyncRun, bool, error)
+	// ListExpiredSessionRuns returns RUNNING audit rows whose session expired or was
+	// terminated (bounded page). Selection is state-based so a partial sweep self-heals.
+	ListExpiredSessionRuns(ctx context.Context, now time.Time, limit int) ([]PluginSyncRun, error)
 
 	InsertPageReceipt(ctx context.Context, in PluginSyncPageReceipt) (bool, error)
 	GetPageReceipt(ctx context.Context, runID string, restart, page int) (PluginSyncPageReceipt, error)

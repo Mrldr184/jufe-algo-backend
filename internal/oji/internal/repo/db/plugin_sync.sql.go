@@ -91,14 +91,14 @@ func (q *Queries) DeletePluginSyncSessionsByUserPlatform(ctx context.Context, ar
 const expirePluginSyncSessions = `-- name: ExpirePluginSyncSessions :many
 UPDATE oj.plugin_sync_sessions
 SET status = 'TERMINATED'
-WHERE status = 'ACTIVE' AND expires_at <= now()
+WHERE status = 'ACTIVE' AND expires_at <= $1::timestamptz
 RETURNING id, authorization_id, user_id, platform, token_hash, request_id_hash, generation, status, expected_page, per_page, remote_count, checkpoint, expires_at, last_progress_at, created_at
 `
 
-// 过期清理：ACTIVE 且 expires_at <= now() -> TERMINATED；返回被终止的会话行供审计/日志。
-// 只负责会话状态；运行审计行（plugin_sync_runs）由上层按需一并收尾。
-func (q *Queries) ExpirePluginSyncSessions(ctx context.Context) ([]OjPluginSyncSession, error) {
-	rows, err := q.db.Query(ctx, expirePluginSyncSessions)
+// 过期清理（08 §2.9-4：会话 TTL 30 分钟）：ACTIVE 且 expires_at <= now_at -> TERMINATED；
+// 返回被终止的会话行供调用方收尾运行审计行。时间由调用方的时钟传入，便于确定性测试。
+func (q *Queries) ExpirePluginSyncSessions(ctx context.Context, nowAt time.Time) ([]OjPluginSyncSession, error) {
+	rows, err := q.db.Query(ctx, expirePluginSyncSessions, nowAt)
 	if err != nil {
 		return nil, err
 	}
@@ -550,6 +550,55 @@ func (q *Queries) InsertPluginSyncSession(ctx context.Context, arg InsertPluginS
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const listExpiredSessionRuns = `-- name: ListExpiredSessionRuns :many
+SELECT r.id, r.authorization_id, r.user_id, r.platform, r.status, r.client_version, r.remote_count, r.fetched_count, r.completion_reason, r.started_at, r.finished_at FROM oj.plugin_sync_runs r
+JOIN oj.plugin_sync_sessions s ON s.id = r.id
+WHERE r.status = 'RUNNING'
+  AND (s.status = 'TERMINATED' OR s.expires_at <= $1::timestamptz)
+ORDER BY r.started_at, r.id
+LIMIT $2::int
+`
+
+type ListExpiredSessionRunsParams struct {
+	NowAt    time.Time `json:"now_at"`
+	RowLimit int32     `json:"row_limit"`
+}
+
+// TTL 清理的收尾集合：会话已过期或已终止、但运行审计行仍是 RUNNING 的。
+// 按「状态」而不是「本轮刚终止的会话」选择：上一轮在两步之间失败时，下一轮可以自愈；
+// 重复扫描幂等（FinishPluginSyncRun 是 RUNNING -> 终态的 CAS）。
+func (q *Queries) ListExpiredSessionRuns(ctx context.Context, arg ListExpiredSessionRunsParams) ([]OjPluginSyncRun, error) {
+	rows, err := q.db.Query(ctx, listExpiredSessionRuns, arg.NowAt, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OjPluginSyncRun{}
+	for rows.Next() {
+		var i OjPluginSyncRun
+		if err := rows.Scan(
+			&i.ID,
+			&i.AuthorizationID,
+			&i.UserID,
+			&i.Platform,
+			&i.Status,
+			&i.ClientVersion,
+			&i.RemoteCount,
+			&i.FetchedCount,
+			&i.CompletionReason,
+			&i.StartedAt,
+			&i.FinishedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const maxPluginSyncPageRestart = `-- name: MaxPluginSyncPageRestart :one
