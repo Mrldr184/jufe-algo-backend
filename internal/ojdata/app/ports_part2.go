@@ -183,3 +183,90 @@ type CalendarRepo interface {
 	ListCalendar(ctx context.Context, query CalendarQuery, now time.Time) ([]CalendarEntry, error)
 	UpsertCalendarEntry(ctx context.Context, entry CalendarEntry, now time.Time) error
 }
+
+// ── contest / participation write path (08 §2.16, 07 §3.6) ───────────
+
+// ContestInput is one contest supplied by an ingest/fetch path. EndAt is
+// optional; when DurationSeconds > 0 the use case derives
+// end_at = start_at + duration and ignores EndAt (the calendar follows the same
+// rule, 08 §2.16-2).
+type ContestInput struct {
+	Platform          string
+	ExternalContestID string
+	Name              string
+	URL               string
+	StartAt           time.Time
+	EndAt             *time.Time
+	DurationSeconds   int32
+	TotalCount        int32
+}
+
+// ContestWrite is one normalized contest row handed to ContestWriteRepo: the
+// platform enum spelling and end_at have already been resolved by the use case.
+type ContestWrite struct {
+	Platform          string
+	ExternalContestID string
+	Name              string
+	URL               string
+	StartAt           time.Time
+	EndAt             *time.Time
+	TotalCount        int32
+}
+
+// Participation is one user's result in one contest (07 §3.6).
+// ACCount is always 0 for LeetCode: its public API never exposes per-contest
+// solved counts (08 §2.16-1), so a non-zero value is a 422 semantic error.
+type Participation struct {
+	UserID     string
+	Rank       int32
+	ACCount    int32
+	TotalCount int32
+}
+
+// ContestParticipationRef references one contest by its
+// (platform, external_contest_id) unique key instead of the internal uuid, so a
+// fetched batch can carry contest metadata and participation rows together.
+type ContestParticipationRef struct {
+	Platform          string
+	ExternalContestID string
+	Participation
+}
+
+// ContestUpsertInput is one fetched batch. Participations may reference contests
+// in Contests or contests already stored; the whole batch commits or rolls back
+// in one transaction (08 §2.16).
+type ContestUpsertInput struct {
+	Contests       []ContestInput
+	Participations []ContestParticipationRef
+}
+
+// ContestUpsertResult reports the stored contest ids in first-appearance order;
+// duplicates inside the batch collapse to the id of their single stored row.
+type ContestUpsertResult struct {
+	IDs []string
+}
+
+// ContestRef is the stable identity of one stored contest.
+type ContestRef struct {
+	ID                string
+	Platform          string
+	ExternalContestID string
+}
+
+// ContestWriteRepo is the narrow persistence port for the contest write path
+// (implemented by internal/ojdata/internal/repo). It resolves the ambient
+// transaction from the context, so callers compose batches through TxRunner.
+type ContestWriteRepo interface {
+	UpsertContest(ctx context.Context, contest ContestWrite, now time.Time) (string, error)
+	UpsertContestParticipation(ctx context.Context, contestID string, participation Participation) error
+	ContestRefByID(ctx context.Context, contestID string) (ContestRef, error)
+	ContestRefByExternal(ctx context.Context, platform, externalContestID string) (ContestRef, error)
+}
+
+// ContestWriter is the narrow cross-domain write port Module exposes for
+// OJI/workers (03 §2.5: Writer = Ingest/UpsertContests/UpsertCalendar). It is
+// not an HTTP surface. Implementations are idempotent and never delete.
+type ContestWriter interface {
+	UpsertContests(ctx context.Context, input ContestUpsertInput) (ContestUpsertResult, error)
+	UpsertParticipations(ctx context.Context, contestID string, participations []Participation) error
+}

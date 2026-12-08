@@ -52,6 +52,9 @@ type Module struct {
 	Resolve       *app.ResolveService
 	Rankings      *app.RankingService
 	Contests      *app.ContestService
+	// ContestWriter is the narrow write port OJI/workers use to upsert contests
+	// and participation rows (08 §2.16). It is not an HTTP surface.
+	ContestWriter app.ContestWriter
 	// Purger is the narrow same-transaction port OJI uses on unbind/rebind
 	// (08 §2.6-3). It is the repo implementation, not an HTTP surface.
 	Purger app.PlatformDataPurger
@@ -75,6 +78,7 @@ func New(deps Deps) *Module {
 	resolve := app.NewResolveService()
 	rankings := app.NewRankingService(store, deps.TxRunner, deps.IDs, deps.Clock, deps.Logger)
 	contests := app.NewContestService(store, store, deps.Clock)
+	contestWriter := app.NewContestWriteService(store, deps.TxRunner, deps.Clock)
 	signals := app.NewSignalsService(store, deps.Clock, deps.SignalSink, deps.Logger)
 	achievements := achievement.NewService(repo.NewAchievementStore(deps.Pool, deps.Clock.Now), deps.Clock.Now)
 	teamStats := app.NewTeamStatsService(deps.Teams, store, deps.Clock)
@@ -88,7 +92,7 @@ func New(deps Deps) *Module {
 		SignalsWorker: worker.NewSignalsWorker(signals, deps.Logger),
 		Signals:       signals,
 		Submissions:   submissions, Statistics: statistics, Ingest: ingest, Resolve: resolve,
-		Rankings: rankings, Contests: contests, TaskJudge: store}
+		Rankings: rankings, Contests: contests, ContestWriter: contestWriter, TaskJudge: store}
 }
 
 // idAdapter adapts platform/ids to the narrow app port.
