@@ -37,6 +37,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/getkin/kin-openapi/openapi3"
+
+	"jufe-algo/test/contractkit"
 	"jufe-algo/test/testutil"
 )
 
@@ -255,6 +258,52 @@ func w4MustStatus(t *testing.T, client *w4Client, method, path string, body any,
 	status, _, payload := client.request(method, path, body, csrf)
 	requireW4Status(t, status, payload, http.StatusOK, method+" "+path)
 	return payload
+}
+
+// w4MustOK 发一个无 body 的请求，要求 200，并把响应头/响应体交给 schema 校验。
+func w4MustOK(t *testing.T, client *w4Client, method, path string) (http.Header, []byte) {
+	t.Helper()
+	status, headers, payload := client.request(method, path, nil, "")
+	requireW4Status(t, status, payload, http.StatusOK, method+" "+path)
+	return headers, payload
+}
+
+// ---------------------------------------------------------------------------
+// OpenAPI 运行期 schema 校验（W4-09 / P2-6）
+//
+// 契约测试（test/contract）只校验平台层响应；本层把**两条 e2e 链路的真实响应**
+// 交给同一套 kin-openapi 基座（test/contractkit）：加载 api/openapi/root.yaml +
+// 外部 $ref，按 operationId + 状态码找响应 schema，用 VisitJSON 校验（additionalProperties、
+// required、enum、format 全生效）。失败信息带 method/path/operationId/违规路径 + 响应体。
+// ---------------------------------------------------------------------------
+
+var (
+	w4SpecOnce sync.Once
+	w4SpecDoc  *openapi3.T
+	w4SpecErr  error
+)
+
+// w4OpenAPISpec 懒加载并缓存合并后的契约（多个用例共享，加载/校验只做一次）。
+func w4OpenAPISpec(t *testing.T) *openapi3.T {
+	t.Helper()
+	w4SpecOnce.Do(func() {
+		w4SpecDoc, w4SpecErr = contractkit.LoadSpec()
+	})
+	if w4SpecErr != nil {
+		t.Fatalf("load OpenAPI spec (api/openapi/root.yaml): %v", w4SpecErr)
+	}
+	return w4SpecDoc
+}
+
+// assertW4Schema 校验一条真实响应符合 OpenAPI 契约（operationId + status 定位响应 schema）。
+//
+// 失败时打印 operationId/方法/路径/违规路径（contractkit 的错误已含）以及完整响应体，
+// 便于定位是服务端多/少/错字段，还是 e2e 断言的假设有误。
+func assertW4Schema(t *testing.T, operationID string, status int, header http.Header, body []byte) {
+	t.Helper()
+	if err := contractkit.CheckResponse(w4OpenAPISpec(t), operationID, status, header, body); err != nil {
+		t.Fatalf("OpenAPI schema violation [%s]: %v\n--- response body ---\n%s", operationID, err, body)
+	}
 }
 
 // w4RequireProblem 断言 problem+json 错误契约（状态码 + code + Content-Type，00 §5.1 #2）。
