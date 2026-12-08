@@ -142,21 +142,29 @@ func TestW4TeamChain(t *testing.T) {
 
 	// 待审批队列清空、组长红点归零；申请人红点=1（已处理未读）→ viewed 清零。
 	//
-	// 不变量（08 §2.12-2 申请制 + 契约 getTeamApplications「scope=REVIEW 返回待我审批的申请」）：
-	// 审批后 REVIEW 队列里不得再出现 PENDING 行；组长的 pending 红点在上面已断言为 0。
-	// 注：当前实现缺省时不过滤 status，所以该队「已处理」的历史行仍会出现在 REVIEW 里
-	// （契约 status 参数又写「缺省不过滤」，两种读法冲突）。本断言取两种读法的共同语义；
-	// 「REVIEW 恒为 PENDING」的严格口径已记入 W4-E2E-NOTES.md §5 报 Lead 裁决。
+	// REVIEW 语义（08 §2.12-2 申请制 + Lead F-1 裁决）：**缺省只返回待我审批（PENDING）**；
+	// 显式 status 按值过滤；status=ALL 返回该队全部历史。刚审批掉唯一一条申请后，
+	// 缺省 REVIEW 必须是 0 行，历史只能靠显式 status 取回。
 	review = decodeW4JSON[applicationsPageJSON](t, w4MustStatus(t, leader, http.MethodGet,
 		"/api/team-applications?scope=REVIEW", nil, ""))
-	for _, row := range review.Items {
-		if row.Status == "PENDING" {
-			t.Fatalf("审批后 scope=REVIEW 仍返回 PENDING 行（待审批队列未清空）: %s", payloadString(review))
-		}
-	}
-	if len(review.Items) != 0 {
-		t.Logf("NOTE: REVIEW 缺省返回了 %d 行已处理历史（当前实现不按 PENDING 收窄）", len(review.Items))
-	}
+	requireW4Equal(t, len(review.Items), 0, "审批后 REVIEW 缺省必须为 0 行（缺省只返回 PENDING）")
+
+	approvedReview := decodeW4JSON[applicationsPageJSON](t, w4MustStatus(t, leader, http.MethodGet,
+		"/api/team-applications?scope=REVIEW&status=APPROVED", nil, ""))
+	requireW4Equal(t, len(approvedReview.Items), 1, "显式 status=APPROVED 必须能取回已处理申请")
+	requireW4Equal(t, approvedReview.Items[0].ID, application.ID, "status=APPROVED 行 id")
+	requireW4Equal(t, approvedReview.Items[0].Status, "APPROVED", "status=APPROVED 行状态")
+
+	allReview := decodeW4JSON[applicationsPageJSON](t, w4MustStatus(t, leader, http.MethodGet,
+		"/api/team-applications?scope=REVIEW&status=ALL", nil, ""))
+	requireW4Equal(t, len(allReview.Items), 1, "status=ALL 必须返回该队全部历史")
+	requireW4Equal(t, allReview.Items[0].ID, application.ID, "status=ALL 行 id")
+
+	// MINE 缺省仍是「我发出的全部申请」（只有 REVIEW 缺省收窄为 PENDING）。
+	mineAfter := decodeW4JSON[applicationsPageJSON](t, w4MustStatus(t, applicant, http.MethodGet,
+		"/api/team-applications", nil, ""))
+	requireW4Equal(t, len(mineAfter.Items), 1, "MINE 缺省返回我发出的全部申请")
+	requireW4Equal(t, mineAfter.Items[0].Status, "APPROVED", "MINE 缺省行状态")
 	badge = decodeW4JSON[teamBadgeJSON](t, w4MustStatus(t, leader, http.MethodGet, "/api/team-badge-counts", nil, ""))
 	requireW4Equal(t, badge.PendingApplications, 0, "组长红点清零")
 	badge = decodeW4JSON[teamBadgeJSON](t, w4MustStatus(t, applicant, http.MethodGet, "/api/team-badge-counts", nil, ""))
