@@ -12,6 +12,7 @@
 | `DATABASE_URL` | **是** | — | config | PostgreSQL DSN；缺失启动 fail-fast。render-env 由 `POSTGRES_*` 组合（密码 URL 编码）。 |
 | `DATA_DIR` | **prod 必填** | dev `./data` | config | uploads/exports 根。**APP_ENV=prod 时必须显式且绝对路径**（I-23），否则 fail-fast。 |
 | `APP_ENV` | 否 | `dev` | config | `dev`/`prod`（其它值 fail-fast）；prod 强制 Secure Cookie。 |
+| `TRUST_FORWARDED_FOR` | **prod 必须为 `true`** | `false` | cmd/server（限流） | 是否信任 `X-Forwarded-For` 的最左值作为客户端 IP。**prod 缺失或 `false` 时 preflight 直接失败**：Nginx 后面所有人 `RemoteAddr` 都是 `127.0.0.1`，登录 5r/m 会退化成「全站共用一个桶」。安全前提见 §6。 |
 | `HTTP_ADDR` | 否 | `127.0.0.1:8000` | config | 后端监听；必须 host:port（Nginx 反代入口）。 |
 | `METRICS_ADDR` | 否 | `127.0.0.1:9090` | config → metrics | Prometheus `/metrics`；**只允许 loopback**，非回环地址启动报错。 |
 
@@ -61,3 +62,27 @@
 | `invalid listen address ...` | HTTP_ADDR/METRICS_ADDR 不是 host:port。 |
 | `invalid database pool configuration ...` | DB_MIN_CONNS > DB_MAX_CONNS 或 lock_timeout 越界。 |
 | `METRICS_ADDR ... metrics must stay on loopback` | METRICS_ADDR 指向非回环地址。 |
+
+## 6. 客户端 IP 与限流（部署侧）
+
+限流 key 取哪种 IP 由 `TRUST_FORWARDED_FOR` 决定，两种形态**不能混用**：
+
+| 形态 | 变量 | 后端看到的 IP | 适用 |
+| --- | --- | --- | --- |
+| 直连（开发/本机） | `TRUST_FORWARDED_FOR=false`（默认） | `RemoteAddr`，**忽略**一切转发头 | 本地起 `serve`、无反向代理 |
+| Nginx 之后（生产） | `TRUST_FORWARDED_FOR=true` | `X-Forwarded-For` **最左值** | 本仓 deploy 拓扑（同机单跳） |
+
+生产链路的证据（都在本仓、可复核）：
+
+1. `deploy/nginx/algo-proxy.inc.tpl`：`proxy_set_header X-Forwarded-For $remote_addr;` —— **覆盖**语义，
+   客户端自己发的 XFF 会被丢掉，后端最左值=真实对端；
+2. 同一个文件里 `proxy_set_header X-Real-IP $remote_addr;` 作为第二份可核对来源；
+3. **不要**改成 `$proxy_add_x_forwarded_for`：那是「追加」，客户端伪造的 XFF 会留在最左边，
+   后端取最左值即可被伪造 IP 反复绕过限流（`check-nginx.sh` 会断言这一行不被改回）；
+4. Nginx 边缘另有独立限流（`algo-http.inc.tpl`）：登录/认领/教师注册 `5r/m`、插件 `5r/m`、普通 API `30r/s`，
+   全部以 `$binary_remote_addr`（真实对端）为 key —— **不依赖任何请求头**，所以即使应用层 key 被绕过，
+   边缘仍按真实 IP 兜底；应用层的作用是补「IP+账号」维度和非 Nginx 部署的正确性。
+
+若将来前面加 CDN/SLB：不要在应用侧直接信任 XFF，也不要把 Nginx 改回追加语义；
+应在 Nginx 启用 `ngx_http_realip_module`（`set_real_ip_from <可信 CIDR>` + `real_ip_header X-Forwarded-For`），
+让 `$remote_addr` 变成真实客户端后，继续保持「覆盖」写法。

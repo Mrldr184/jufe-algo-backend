@@ -128,7 +128,18 @@ grep -q 'default_type application/problem+json;' "${work}/snippets/${SITE}-serve
   || die "problem files must be served as application/problem+json"
 grep -q 'try_files $uri =404;' "${work}/snippets/${SITE}-locations.conf" \
   || die "userscript must 404 instead of SPA fallback"
-echo "static assertions OK（/api 直通、POST-only 登录限流、problem 错误页、userscript 404）"
+# 客户端 IP 信任链：必须是「覆盖」而不是「追加」。$proxy_add_x_forwarded_for 会把
+# 客户端自带的 XFF 拼在最左边，后端（TRUST_FORWARDED_FOR=true 取最左值）就能被伪造 IP
+# 绕过登录 5r/m —— 这里把语义钉死，改回追加会立刻红。
+grep -q 'proxy_set_header X-Forwarded-For $remote_addr;' "${work}/snippets/${SITE}-proxy.inc" \
+  || die "proxy snippet must OVERWRITE X-Forwarded-For with \$remote_addr (not append)"
+# 注释行允许提到该变量（模板里就是要警告它），只有生效指令才算违规。
+if grep -v '^[[:space:]]*#' "${work}/snippets/${SITE}-proxy.inc" | grep -q 'proxy_add_x_forwarded_for'; then
+  die "proxy snippet must not append client-supplied X-Forwarded-For (spoofable leftmost value)"
+fi
+grep -q 'proxy_set_header X-Real-IP $remote_addr;' "${work}/snippets/${SITE}-proxy.inc" \
+  || die "proxy snippet must forward X-Real-IP"
+echo "static assertions OK（/api 直通、POST-only 登录限流、problem 错误页、userscript 404、XFF 覆盖语义）"
 
 # --- 4. 可选：429 / 413 / 502 problem JSON 实测 ------------------------------
 if (( smoke == 1 )); then
