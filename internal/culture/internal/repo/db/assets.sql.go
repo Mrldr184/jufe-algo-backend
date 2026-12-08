@@ -7,6 +7,7 @@ package culturerepo
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -90,4 +91,54 @@ func (q *Queries) GetAssetByID(ctx context.Context, id uuid.UUID) (CultureAsset,
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const listAssetsByUploader = `-- name: ListAssetsByUploader :many
+SELECT id, uploader_id, stored_name, original_name, mime, size_bytes, created_at FROM culture.assets
+WHERE uploader_id = $1::uuid
+  AND ($2::uuid IS NULL
+       OR (created_at, id) < ($3::timestamptz, $2::uuid))
+ORDER BY created_at DESC, id DESC
+LIMIT $4::int
+`
+
+type ListAssetsByUploaderParams struct {
+	UploaderID      uuid.UUID  `json:"uploader_id"`
+	BeforeID        *uuid.UUID `json:"before_id"`
+	BeforeCreatedAt *time.Time `json:"before_created_at"`
+	PageSize        int32      `json:"page_size"`
+}
+
+// 我的图片资产（发布文章选封面时用）；游标 (created_at, id) 倒序。
+func (q *Queries) ListAssetsByUploader(ctx context.Context, arg ListAssetsByUploaderParams) ([]CultureAsset, error) {
+	rows, err := q.db.Query(ctx, listAssetsByUploader,
+		arg.UploaderID,
+		arg.BeforeID,
+		arg.BeforeCreatedAt,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CultureAsset{}
+	for rows.Next() {
+		var i CultureAsset
+		if err := rows.Scan(
+			&i.ID,
+			&i.UploaderID,
+			&i.StoredName,
+			&i.OriginalName,
+			&i.Mime,
+			&i.SizeBytes,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

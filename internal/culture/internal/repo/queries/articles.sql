@@ -54,6 +54,7 @@ WITH published AS (
     WHERE a.status = 'PUBLISHED'
       AND a.category <> 'HONOR'
       AND (sqlc.narg(category)::text IS NULL OR a.category = sqlc.narg(category)::text)
+      AND (sqlc.narg(pinned)::boolean IS NULL OR a.pinned = sqlc.narg(pinned)::boolean)
 )
 SELECT * FROM published
 WHERE (sqlc.narg(before_id)::uuid IS NULL
@@ -69,6 +70,7 @@ LIMIT sqlc.arg(page_size)::int;
 SELECT * FROM culture.articles
 WHERE (sqlc.narg(status)::text IS NULL OR status = sqlc.narg(status)::text)
   AND (sqlc.narg(category)::text IS NULL OR category = sqlc.narg(category)::text)
+  AND (sqlc.narg(pinned)::boolean IS NULL OR pinned = sqlc.narg(pinned)::boolean)
   AND (sqlc.narg(before_id)::uuid IS NULL
        OR (created_at, id) < (sqlc.narg(before_created_at)::timestamptz, sqlc.narg(before_id)::uuid))
 ORDER BY created_at DESC, id DESC
@@ -85,7 +87,7 @@ LIMIT sqlc.arg(page_size)::int;
 
 -- name: UpdateArticleContent :one
 -- 作者编辑正文：学生编辑已发布/被驳回文章重新进入 PENDING 复核并清置顶（08 §2.13 #1）。
--- published_at 保留历史值（列表按 status 过滤，不会误展示）；重新发布时由
+-- published_at 置 NULL（Lead 裁决）：卡片不再携带旧发布时间，重新发布时由
 -- UpdateArticleStatus 重写 published_at。
 UPDATE culture.articles
 SET title = sqlc.arg(title)::text,
@@ -95,6 +97,7 @@ SET title = sqlc.arg(title)::text,
     tags = COALESCE(sqlc.arg(tags)::text[], '{}'::text[]),
     status = 'PENDING',
     pinned = false,
+    published_at = NULL,
     reject_reason = NULL,
     updated_at = now()
 WHERE id = sqlc.arg(id)::uuid
@@ -123,6 +126,11 @@ SET pinned = sqlc.arg(pinned)::boolean,
     updated_at = now()
 WHERE id = sqlc.arg(id)::uuid
 RETURNING *;
+
+-- name: LockCulturePin :exec
+-- 置顶额度检查的跨事务互斥锁（08 §2.13 #2：advisory lock + 计数）。
+-- 事务结束自动释放；key 固定 hashtext('culture.pin')，全库唯一命名空间。
+SELECT pg_advisory_xact_lock(hashtext('culture.pin'));
 
 -- name: CountPinnedPublished :one
 SELECT count(*) FROM culture.articles

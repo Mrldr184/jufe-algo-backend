@@ -65,3 +65,9 @@ RETURNING *;
 
 -- name: DeleteHonor :execrows
 DELETE FROM culture.honors WHERE id = sqlc.arg(id)::uuid;
+
+-- name: ClearHonorArticleRef :execrows
+-- 文章归档后解绑荣誉条目（逻辑引用、无 FK；08 §2.13 #6）。
+UPDATE culture.honors
+SET article_id = NULL, updated_at = now()
+WHERE article_id = sqlc.arg(article_id)::uuid;

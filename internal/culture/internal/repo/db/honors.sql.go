@@ -13,6 +13,21 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const clearHonorArticleRef = `-- name: ClearHonorArticleRef :execrows
+UPDATE culture.honors
+SET article_id = NULL, updated_at = now()
+WHERE article_id = $1::uuid
+`
+
+// 文章归档后解绑荣誉条目（逻辑引用、无 FK；08 §2.13 #6）。
+func (q *Queries) ClearHonorArticleRef(ctx context.Context, articleID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, clearHonorArticleRef, articleID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const createHonor = `-- name: CreateHonor :one
 
 INSERT INTO culture.honors (

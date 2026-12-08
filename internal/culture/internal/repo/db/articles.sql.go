@@ -345,15 +345,17 @@ const listArticlesForStaff = `-- name: ListArticlesForStaff :many
 SELECT id, category, status, title, summary, content_md, cover_asset_id, author_id, author_name, pinned, published_at, reviewer_id, reject_reason, view_count, like_count, favorite_count, tags, created_at, updated_at FROM culture.articles
 WHERE ($1::text IS NULL OR status = $1::text)
   AND ($2::text IS NULL OR category = $2::text)
-  AND ($3::uuid IS NULL
-       OR (created_at, id) < ($4::timestamptz, $3::uuid))
+  AND ($3::boolean IS NULL OR pinned = $3::boolean)
+  AND ($4::uuid IS NULL
+       OR (created_at, id) < ($5::timestamptz, $4::uuid))
 ORDER BY created_at DESC, id DESC
-LIMIT $5::int
+LIMIT $6::int
 `
 
 type ListArticlesForStaffParams struct {
 	Status          pgtype.Text `json:"status"`
 	Category        pgtype.Text `json:"category"`
+	Pinned          pgtype.Bool `json:"pinned"`
 	BeforeID        *uuid.UUID  `json:"before_id"`
 	BeforeCreatedAt *time.Time  `json:"before_created_at"`
 	PageSize        int32       `json:"page_size"`
@@ -364,6 +366,7 @@ func (q *Queries) ListArticlesForStaff(ctx context.Context, arg ListArticlesForS
 	rows, err := q.db.Query(ctx, listArticlesForStaff,
 		arg.Status,
 		arg.Category,
+		arg.Pinned,
 		arg.BeforeID,
 		arg.BeforeCreatedAt,
 		arg.PageSize,
@@ -503,6 +506,7 @@ WITH published AS (
     WHERE a.status = 'PUBLISHED'
       AND a.category <> 'HONOR'
       AND ($5::text IS NULL OR a.category = $5::text)
+      AND ($6::boolean IS NULL OR a.pinned = $6::boolean)
 )
 SELECT id, category, status, title, summary, content_md, cover_asset_id, author_id, author_name, pinned, published_at, reviewer_id, reject_reason, view_count, like_count, favorite_count, tags, created_at, updated_at, sort_at FROM published
 WHERE ($1::uuid IS NULL
@@ -520,6 +524,7 @@ type ListPublishedArticlesParams struct {
 	BeforeSortAt *time.Time  `json:"before_sort_at"`
 	PageSize     int32       `json:"page_size"`
 	Category     pgtype.Text `json:"category"`
+	Pinned       pgtype.Bool `json:"pinned"`
 }
 
 type ListPublishedArticlesRow struct {
@@ -556,6 +561,7 @@ func (q *Queries) ListPublishedArticles(ctx context.Context, arg ListPublishedAr
 		arg.BeforeSortAt,
 		arg.PageSize,
 		arg.Category,
+		arg.Pinned,
 	)
 	if err != nil {
 		return nil, err
@@ -594,6 +600,17 @@ func (q *Queries) ListPublishedArticles(ctx context.Context, arg ListPublishedAr
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockCulturePin = `-- name: LockCulturePin :exec
+SELECT pg_advisory_xact_lock(hashtext('culture.pin'))
+`
+
+// 置顶额度检查的跨事务互斥锁（08 §2.13 #2：advisory lock + 计数）。
+// 事务结束自动释放；key 固定 hashtext('culture.pin')，全库唯一命名空间。
+func (q *Queries) LockCulturePin(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockCulturePin)
+	return err
 }
 
 const setArticlePinned = `-- name: SetArticlePinned :one
@@ -646,6 +663,7 @@ SET title = $1::text,
     tags = COALESCE($5::text[], '{}'::text[]),
     status = 'PENDING',
     pinned = false,
+    published_at = NULL,
     reject_reason = NULL,
     updated_at = now()
 WHERE id = $6::uuid
@@ -662,7 +680,7 @@ type UpdateArticleContentParams struct {
 }
 
 // 作者编辑正文：学生编辑已发布/被驳回文章重新进入 PENDING 复核并清置顶（08 §2.13 #1）。
-// published_at 保留历史值（列表按 status 过滤，不会误展示）；重新发布时由
+// published_at 置 NULL（Lead 裁决）：卡片不再携带旧发布时间，重新发布时由
 // UpdateArticleStatus 重写 published_at。
 func (q *Queries) UpdateArticleContent(ctx context.Context, arg UpdateArticleContentParams) (CultureArticle, error) {
 	row := q.db.QueryRow(ctx, updateArticleContent,

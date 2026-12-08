@@ -17,6 +17,15 @@ RETURNING *;
 -- name: GetAssetByID :one
 SELECT * FROM culture.assets WHERE id = sqlc.arg(id)::uuid;
 
+-- name: ListAssetsByUploader :many
+-- 我的图片资产（发布文章选封面时用）；游标 (created_at, id) 倒序。
+SELECT * FROM culture.assets
+WHERE uploader_id = sqlc.arg(uploader_id)::uuid
+  AND (sqlc.narg(before_id)::uuid IS NULL
+       OR (created_at, id) < (sqlc.narg(before_created_at)::timestamptz, sqlc.narg(before_id)::uuid))
+ORDER BY created_at DESC, id DESC
+LIMIT sqlc.arg(page_size)::int;
+
 -- name: DeleteAsset :execrows
 -- 只删元数据行；磁盘文件由 service 在提交后 best-effort 删除（事务内零文件 IO）。
 DELETE FROM culture.assets WHERE id = sqlc.arg(id)::uuid;

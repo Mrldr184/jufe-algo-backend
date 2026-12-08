@@ -1,0 +1,90 @@
+package repo
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+
+	cultureapp "jufe-algo/internal/culture/app"
+	"jufe-algo/internal/culture/internal/domain"
+	culturerepo "jufe-algo/internal/culture/internal/repo/db"
+)
+
+// AssetRepo implements app.AssetRepo on culture.assets (metadata only).
+type AssetRepo struct {
+	src func(context.Context) culturerepo.DBTX
+}
+
+// NewAssetRepo binds the repo to a query source.
+func NewAssetRepo(src func(context.Context) culturerepo.DBTX) *AssetRepo {
+	return &AssetRepo{src: src}
+}
+
+func (r *AssetRepo) q(ctx context.Context) *culturerepo.Queries {
+	return culturerepo.New(r.src(ctx))
+}
+
+// Create inserts one asset metadata row.
+func (r *AssetRepo) Create(ctx context.Context, asset domain.Asset) (domain.Asset, error) {
+	id, err := parseUUID(asset.ID)
+	if err != nil {
+		return domain.Asset{}, err
+	}
+	uploader, err := parseUUID(asset.UploaderID)
+	if err != nil {
+		return domain.Asset{}, err
+	}
+	row, err := r.q(ctx).CreateAsset(ctx, culturerepo.CreateAssetParams{
+		ID: id, UploaderID: uploader, StoredName: asset.StoredName,
+		OriginalName: textValue(&asset.OriginalName), Mime: asset.MIME, SizeBytes: int32(asset.SizeBytes),
+	})
+	if err != nil {
+		return domain.Asset{}, fmt.Errorf("culture: create asset: %w", err)
+	}
+	return toAsset(row), nil
+}
+
+// Get loads one asset by id; a missing row becomes domain.NotFound.
+func (r *AssetRepo) Get(ctx context.Context, id string) (domain.Asset, error) {
+	uid, err := parseUUID(id)
+	if err != nil {
+		return domain.Asset{}, err
+	}
+	row, err := r.q(ctx).GetAssetByID(ctx, uid)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Asset{}, domain.NotFound("图片不存在。")
+	}
+	if err != nil {
+		return domain.Asset{}, fmt.Errorf("culture: get asset: %w", err)
+	}
+	return toAsset(row), nil
+}
+
+// ListByUploader returns the caller's own assets, newest first.
+func (r *AssetRepo) ListByUploader(ctx context.Context, filter cultureapp.AssetFilter) ([]domain.Asset, error) {
+	uploader, err := parseUUID(filter.UploaderID)
+	if err != nil {
+		return nil, err
+	}
+	params := culturerepo.ListAssetsByUploaderParams{
+		UploaderID: uploader, BeforeCreatedAt: filter.BeforeCreatedAt, PageSize: int32(filter.PageSize),
+	}
+	if filter.BeforeID != "" {
+		id, parseErr := parseUUID(filter.BeforeID)
+		if parseErr != nil {
+			return nil, parseErr
+		}
+		params.BeforeID = &id
+	}
+	rows, err := r.q(ctx).ListAssetsByUploader(ctx, params)
+	if err != nil {
+		return nil, fmt.Errorf("culture: list assets: %w", err)
+	}
+	out := make([]domain.Asset, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, toAsset(row))
+	}
+	return out, nil
+}
