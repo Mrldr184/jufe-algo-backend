@@ -54,7 +54,9 @@ func NewSyncJobHandler(sessions SessionReader, roles RoleReader, jobs SyncJobUse
 	return &SyncJobHandler{sessions: sessions, roles: roles, jobs: jobs}
 }
 
-// PostSyncJob queues one job; 202 + Location + Retry-After (08 §2.7-1).
+// PostSyncJob queues one job; 202 + Location + Retry-After (08 §2.7-1). An active
+// duplicate for the same (user, platform, kind) is the contract's 409 ALREADY_EXISTS,
+// not a 202 replay (private.yaml postSyncJob).
 func (h *SyncJobHandler) PostSyncJob(ctx context.Context,
 	request privateapi.PostSyncJobRequestObject) (privateapi.PostSyncJobResponseObject, error) {
 	actor, err := h.actor(ctx)
@@ -64,14 +66,24 @@ func (h *SyncJobHandler) PostSyncJob(ctx context.Context,
 	if request.Body == nil {
 		return nil, problem.ErrInvalid("请求体不能为空。")
 	}
+	// user_id is the optional ADMIN "create for someone else" target (private.yaml);
+	// omitted/null means the caller's own account. The use case enforces manage_other.
+	userID := actor.UserID
+	if request.Body.UserId != nil {
+		userID = request.Body.UserId.String()
+	}
 	input := app.CreateSyncJobInput{
-		UserID:   actor.UserID,
+		UserID:   userID,
 		Kind:     string(request.Body.Kind),
 		Platform: platformString(request.Body.Platform),
 	}
 	result, err := h.jobs.Create(ctx, actor, input)
 	if err != nil {
 		return nil, err
+	}
+	if !result.Created {
+		return nil, problem.ErrConflict(problem.AlreadyExists,
+			"该用户在该平台已有进行中的同步作业，请等待完成后再试。")
 	}
 	location := syncJobSelfPath + result.Job.ID
 	retryAfter := syncJobRetryAfter
@@ -81,7 +93,7 @@ func (h *SyncJobHandler) PostSyncJob(ctx context.Context,
 	}, nil
 }
 
-// GetSyncJob returns one job (self or staff).
+// GetSyncJob returns one job (owner or ADMIN; TEACHER is rejected by the use case).
 func (h *SyncJobHandler) GetSyncJob(ctx context.Context,
 	request privateapi.GetSyncJobRequestObject) (privateapi.GetSyncJobResponseObject, error) {
 	actor, err := h.actor(ctx)
@@ -95,7 +107,8 @@ func (h *SyncJobHandler) GetSyncJob(ctx context.Context,
 	return privateapi.GetSyncJob200JSONResponse(syncJobDTO(job)), nil
 }
 
-// GetSyncJobs returns one keyset page (staff sees all, students see their own).
+// GetSyncJobs returns one keyset page: students/assistants see only their own jobs,
+// ADMIN may filter anyone (no filter = all), TEACHER is rejected by the use case.
 func (h *SyncJobHandler) GetSyncJobs(ctx context.Context,
 	request privateapi.GetSyncJobsRequestObject) (privateapi.GetSyncJobsResponseObject, error) {
 	actor, err := h.actor(ctx)
