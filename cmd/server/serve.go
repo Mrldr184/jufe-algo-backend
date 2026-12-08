@@ -23,6 +23,7 @@ import (
 	"github.com/riverqueue/river"
 
 	"jufe-algo/internal/adm/seed"
+	"jufe-algo/internal/ojdata"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/config"
 	"jufe-algo/internal/platform/db"
@@ -67,7 +68,7 @@ func runServe() error {
 	// River worker (it must exist when the worker set is assembled).
 	modules := newDomains(database, logger, sessions)
 
-	riverClient, err := startRiverWithOJI(ctx, pool, logger, modules.oji.SyncJobs, modules.enqueuer)
+	riverClient, err := startRiverWithOJI(ctx, pool, logger, modules.ojiRun, modules.ojdata)
 	if err != nil {
 		return err
 	}
@@ -84,18 +85,28 @@ func runServe() error {
 	return riverErr
 }
 
-// startRiverWithOJI assembles the River client (with OJI workers + periodic jobs),
+// startRiverWithOJI assembles the River client (OJI + OJD workers and periodic jobs),
 // binds the enqueuer and starts the client. Kept out of runServe to stay inside the
 // 60-line function budget (附录 I).
+//
+// Periodic jobs wired here (2026-12 现状):
+//   - OJI: 过期清理 10min、到期扫描 1h、补投 1h、赛历 CF/AT 每小时第 20 分、力扣 6h 第 25 分；
+//   - OJD: 榜单快照 60s（W3b-03）、成就 Signals 每小时（W3b-06）。
 func startRiverWithOJI(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger,
-	runner ojiSyncRunner, enqueuer *ojiSyncEnqueuer) (*river.Client[pgx.Tx], error) {
-	client, err := newRiverClient(pool, logger, func(workers *river.Workers) {
-		registerOJIWorkers(workers, runner, logger)
-	}, ojiPeriodicJobs())
+	ojiRun *ojiRuntime, ojdataModule *ojdata.Module) (*river.Client[pgx.Tx], error) {
+	ojiPeriodic, err := ojiPeriodicJobs()
 	if err != nil {
 		return nil, err
 	}
-	enqueuer.bind(client)
+	periodic := append(ojiPeriodic, ojdPeriodicJobs()...)
+	client, err := newRiverClient(pool, logger, func(workers *river.Workers) {
+		registerOJIWorkers(workers, ojiRun, logger)
+		registerOJDWorkers(workers, ojdataModule)
+	}, periodic)
+	if err != nil {
+		return nil, err
+	}
+	ojiRun.enqueuer.bind(client)
 	if err := startRiver(ctx, client, logger); err != nil {
 		return nil, err
 	}

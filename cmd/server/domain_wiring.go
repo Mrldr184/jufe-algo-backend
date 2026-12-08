@@ -38,6 +38,9 @@ type domainModules struct {
 	ojdata *ojdata.Module
 	oji    *oji.Module
 	task   *task.Module
+	// ojiRun bundles the OJI module plus the server-fetch pipeline and the contest
+	// calendar the River workers drive (W3c-08/09/10).
+	ojiRun *ojiRuntime
 	// enqueuer is bound to the River client right after it exists (oji_river.go).
 	enqueuer *ojiSyncEnqueuer
 }
@@ -64,8 +67,8 @@ func newDomains(database *db.DB, logger *slog.Logger, sessions *session.Manager)
 		ojdata: newOJDModule(database, sessions, iamModule, orgModule, teamModule),
 	}
 	purgers.ojd.bind(modules.ojdata.UserPurger)
-	modules.oji = newOJIBindingModule(database, logger, sessions, iamModule,
-		modules.ojdata.Purger, oji.OJDPluginPageIngest{Ingest: modules.ojdata.Ingest}, enqueuer)
+	modules.ojiRun = newOJIRuntime(database, logger, sessions, iamModule, modules.ojdata, enqueuer)
+	modules.oji = modules.ojiRun.module
 	modules.task = newTaskModule(database, logger, sessions, auditWriter, modules)
 	purgers.task.bind(modules.task.Purger)
 	modules.enqueuer = enqueuer
@@ -135,9 +138,9 @@ func newTeamModule(database *db.DB, logger *slog.Logger, sessions *session.Manag
 }
 
 // newOJDModule builds OJD. Team statistics resolve the team header through TEAM's
-// reader (W4: the raw team.teams read is gone) and class statistics resolve the
-// class/member data through ORG's reader — that port was left nil in W3, so the
-// endpoint panicked at request time until this wiring landed.
+// cross-domain reader (W4: the raw team.teams read is gone); class statistics resolve
+// members through ORG's reader (OJD never reads org.memberships, ADR-019), so
+// GET /api/classes/{id}/statistics no longer panics on a nil member source.
 func newOJDModule(database *db.DB, sessions *session.Manager, iamModule *iam.Module,
 	orgModule *org.Module, teamModule *team.Module) *ojdata.Module {
 	return ojdata.New(ojdata.Deps{

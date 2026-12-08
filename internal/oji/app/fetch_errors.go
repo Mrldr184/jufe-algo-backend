@@ -1,0 +1,72 @@
+package app
+
+// 抓取失败的脱敏分类（08 §2.7-5）。
+//
+// 硬约束：**error_code 是稳定的机器码，error_message 是固定中文提示**。fetcher 的
+// error 文本只用于分类，绝不原样落库——上游响应体、重定向地址、用户名都可能出现在
+// 错误里，写进 oj.sync_jobs.error_message 就等于把外部内容存进了自家数据库。
+
+import (
+	"context"
+	"errors"
+	"strings"
+)
+
+// 作业 error_code 枚举（oj.sync_jobs.error_code，长度<=64）。
+const (
+	// CodeFetcherUnavailable: 该平台的服务端 fetcher 还没接入（NowCoder/LeetCode 在途）。
+	CodeFetcherUnavailable = "FETCHER_UNAVAILABLE"
+	// CodeSyncModePlugin: 插件平台（洛谷/QOJ）不能走服务端抓取（08 §2.6-4）。
+	CodeSyncModePlugin = "SYNC_MODE_PLUGIN"
+	// CodeAccountUnbound: 抓取期间绑定被解绑（sync_states 随绑定级联删除）。
+	CodeAccountUnbound = "ACCOUNT_UNBOUND"
+	// CodeBindingChanged: 抓取期间换绑（binding_version 变化），按断点守卫中止。
+	CodeBindingChanged = "BINDING_CHANGED"
+	// CodeJobStateChanged: 作业已被过期清理或另一个消费者推进，本轮结果作废。
+	CodeJobStateChanged = "SYNC_JOB_STATE_CHANGED"
+	// CodeFetchTimeout: 平台请求超时/被取消。
+	CodeFetchTimeout = "FETCH_TIMEOUT"
+	// CodeFetchForbidden: 平台 403 / 拒绝访问（含 Cloudflare 拦截）。
+	CodeFetchForbidden = "FETCH_FORBIDDEN"
+	// CodeFetchRateLimited: 限流（429 / Codeforces "Call limit exceeded"）。
+	CodeFetchRateLimited = "FETCH_RATE_LIMITED"
+	// CodeFetchHandleMissing: 平台账号不存在（用户名写错/改名）。
+	CodeFetchHandleMissing = "FETCH_HANDLE_NOT_FOUND"
+	// CodeFetchParseFailed: 响应解析失败（页面改版/返回异常页）。
+	CodeFetchParseFailed = "FETCH_PARSE_FAILED"
+	// CodeFetchFailed: 其余外部失败。
+	CodeFetchFailed = "FETCH_FAILED"
+)
+
+// classifyFetchError maps one fetcher error onto a sanitized code + hint.
+func classifyFetchError(err error) (string, string) {
+	if err == nil {
+		return CodeFetchFailed, "抓取失败，已保留旧数据。"
+	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return CodeFetchTimeout, "抓取平台数据超时，已保留旧数据，稍后重试。"
+	}
+	text := strings.ToLower(err.Error())
+	switch {
+	case containsAny(text, "http 403", "http 401", "forbidden", "unauthorized", "cloudflare"):
+		return CodeFetchForbidden, "平台拒绝服务端访问，已保留旧数据。"
+	case containsAny(text, "http 429", "call limit exceeded", "rate limit", "too many requests"):
+		return CodeFetchRateLimited, "平台限流，已保留旧数据，稍后重试。"
+	case containsAny(text, "http 404", "not found", "handle not found"):
+		return CodeFetchHandleMissing, "平台账号不存在或已改名，请检查绑定用户名。"
+	case containsAny(text, "decode", "parse", "unmarshal", "unexpected end of json"):
+		return CodeFetchParseFailed, "平台响应解析失败，已保留旧数据。"
+	default:
+		return CodeFetchFailed, "抓取失败，已保留旧数据。"
+	}
+}
+
+// containsAny reports whether text contains one of the needles.
+func containsAny(text string, needles ...string) bool {
+	for _, needle := range needles {
+		if strings.Contains(text, needle) {
+			return true
+		}
+	}
+	return false
+}

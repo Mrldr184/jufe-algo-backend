@@ -1,0 +1,251 @@
+package main
+
+// River 装配与周期作业测试（W3b-03/06、W3c-08/10）。
+//
+// 覆盖的验收点：
+//   · worker kind 只注册一次（重复注册 River 会 panic，这里是确定性的回归网）；
+//   · 周期作业 ID 不重复（River 的 PeriodicJobBundle.AddMany 遇到重复 ID 直接 panic，
+//     buildPeriodicJobs 把它降级成可返回的错误）；
+//   · 赛历调度落在旧 v1 的事实上（每小时第 20 分 / 每 6 小时第 25 分）；
+//   · 首轮/在跑作业可取消（worker 把 ctx 取消如实上抛，不吞掉）。
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/riverqueue/river"
+
+	"jufe-algo/internal/ojdata"
+	ojdataworker "jufe-algo/internal/ojdata/worker"
+)
+
+// wiringLogger discards River's chatty startup logs.
+func wiringLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
+
+// testOJDataModule builds the OJD workers with nil services: the test only exercises
+// registration, never Work.
+func testOJDataModule(logger *slog.Logger) *ojdata.Module {
+	return &ojdata.Module{
+		RankingWorker: ojdataworker.NewRankingWorker(nil, logger),
+		SignalsWorker: ojdataworker.NewSignalsWorker(nil, logger),
+	}
+}
+
+// expectRegistered asserts the worker kind is already in the registry: AddWorkerSafely
+// only fails when a worker for that kind exists.
+func expectRegistered(t *testing.T, workers *river.Workers, kind string, worker any) {
+	t.Helper()
+	switch typed := worker.(type) {
+	case *ojiSyncWorker:
+		requireDuplicate(t, kind, river.AddWorkerSafely(workers, typed))
+	case *ojiExpireWorker:
+		requireDuplicate(t, kind, river.AddWorkerSafely(workers, typed))
+	case *ojiScanWorker:
+		requireDuplicate(t, kind, river.AddWorkerSafely(workers, typed))
+	case *ojiRescanWorker:
+		requireDuplicate(t, kind, river.AddWorkerSafely(workers, typed))
+	case *ojiCalendarWorker:
+		requireDuplicate(t, kind, river.AddWorkerSafely(workers, typed))
+	case *demoWorker:
+		requireDuplicate(t, kind, river.AddWorkerSafely(workers, typed))
+	case *ojdataworker.RankingWorker:
+		requireDuplicate(t, kind, river.AddWorkerSafely(workers, typed))
+	case *ojdataworker.SignalsWorker:
+		requireDuplicate(t, kind, river.AddWorkerSafely(workers, typed))
+	default:
+		t.Fatalf("expectRegistered: unsupported worker type %T", worker)
+	}
+}
+
+// requireDuplicate fails unless err reports the already-registered kind.
+func requireDuplicate(t *testing.T, kind string, err error) {
+	t.Helper()
+	if err == nil {
+		t.Fatalf("worker kind %q is NOT registered (AddWorkerSafely succeeded)", kind)
+	}
+	if !strings.Contains(err.Error(), "already registered") {
+		t.Fatalf("worker kind %q: unexpected error %v", kind, err)
+	}
+}
+
+// TestRiverWorkerRegistryCoversEveryKind pins the registered kind set (and, indirectly,
+// that no kind was registered twice: the second AddWorker would have panicked).
+func TestRiverWorkerRegistryCoversEveryKind(t *testing.T) {
+	logger := wiringLogger()
+	workers := newRiverWorkers(logger,
+		func(w *river.Workers) { registerOJIWorkers(w, nil, logger) },
+		func(w *river.Workers) { registerOJDWorkers(w, testOJDataModule(logger)) },
+	)
+	expectRegistered(t, workers, "w1c_demo", &demoWorker{logger: logger})
+	expectRegistered(t, workers, ojiSyncJobKind, &ojiSyncWorker{logger: logger})
+	expectRegistered(t, workers, ojiPeriodicExpireKind, &ojiExpireWorker{logger: logger})
+	expectRegistered(t, workers, ojiPeriodicScanKind, &ojiScanWorker{logger: logger})
+	expectRegistered(t, workers, ojiPeriodicRescanKind, &ojiRescanWorker{logger: logger})
+	expectRegistered(t, workers, ojiCalendarKind, &ojiCalendarWorker{logger: logger})
+	expectRegistered(t, workers, "ojdata_refresh_rankings", ojdataworker.NewRankingWorker(nil, logger))
+	expectRegistered(t, workers, "ojdata_signals_refresh", ojdataworker.NewSignalsWorker(nil, logger))
+}
+
+// TestRiverPeriodicJobsAreUniqueAndComplete covers ID 唯一性与必填字段。
+func TestRiverPeriodicJobsAreUniqueAndComplete(t *testing.T) {
+	specs := ojiPeriodicSpecs()
+	jobs, err := buildPeriodicJobs(specs)
+	if err != nil {
+		t.Fatalf("buildPeriodicJobs: %v", err)
+	}
+	if len(jobs) != len(specs) {
+		t.Fatalf("jobs = %d, want %d", len(jobs), len(specs))
+	}
+	duplicated := append(append([]periodicSpec{}, specs...), specs[0])
+	if _, dupErr := buildPeriodicJobs(duplicated); dupErr == nil {
+		t.Fatal("duplicate periodic job id must be rejected (River would panic)")
+	}
+	incomplete := []periodicSpec{{id: "", schedule: river.PeriodicInterval(time.Minute),
+		newArgs: func() river.JobArgs { return ojiScanArgs{} }}}
+	if _, err := buildPeriodicJobs(incomplete); err == nil {
+		t.Fatal("periodic job without an id must be rejected")
+	}
+}
+
+// TestOjiPeriodicSpecIDs pins the OJI schedule (IDs are stable operator-facing keys).
+func TestOjiPeriodicSpecIDs(t *testing.T) {
+	want := []string{"oji-sync-expire", "oji-sync-scan", "oji-sync-rescan",
+		"oji-calendar-cf-at", "oji-calendar-leetcode"}
+	got := make([]string, 0, len(want))
+	for _, spec := range ojiPeriodicSpecs() {
+		got = append(got, spec.id)
+	}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("periodic ids = %v, want %v", got, want)
+	}
+}
+
+// TestHourlyAtMinuteLandsOnTheConfiguredMinute covers 「每小时第 20 分」.
+func TestHourlyAtMinuteLandsOnTheConfiguredMinute(t *testing.T) {
+	schedule := hourlyAtMinute{minute: 20}
+	cases := []struct {
+		now  time.Time
+		want time.Time
+	}{
+		{now: time.Date(2026, 12, 8, 12, 5, 0, 0, time.UTC), want: time.Date(2026, 12, 8, 12, 20, 0, 0, time.UTC)},
+		{now: time.Date(2026, 12, 8, 12, 20, 0, 0, time.UTC), want: time.Date(2026, 12, 8, 13, 20, 0, 0, time.UTC)},
+		{now: time.Date(2026, 12, 8, 12, 59, 59, 0, time.UTC), want: time.Date(2026, 12, 8, 13, 20, 0, 0, time.UTC)},
+	}
+	for _, tc := range cases {
+		if got := schedule.Next(tc.now); !got.Equal(tc.want) {
+			t.Fatalf("Next(%s) = %s, want %s", tc.now, got, tc.want)
+		}
+	}
+}
+
+// TestEveryNthHourAtMinuteLandsOnTheConfiguredSlot covers 「每 6 小时第 25 分」.
+func TestEveryNthHourAtMinuteLandsOnTheConfiguredSlot(t *testing.T) {
+	schedule := everyNthHourAtMinute{hours: 6, minute: 25}
+	cases := []struct {
+		now  time.Time
+		want time.Time
+	}{
+		{now: time.Date(2026, 12, 8, 7, 0, 0, 0, time.UTC), want: time.Date(2026, 12, 8, 12, 25, 0, 0, time.UTC)},
+		{now: time.Date(2026, 12, 8, 12, 24, 0, 0, time.UTC), want: time.Date(2026, 12, 8, 12, 25, 0, 0, time.UTC)},
+		{now: time.Date(2026, 12, 8, 12, 25, 0, 0, time.UTC), want: time.Date(2026, 12, 8, 18, 25, 0, 0, time.UTC)},
+		{now: time.Date(2026, 12, 8, 23, 30, 0, 0, time.UTC), want: time.Date(2026, 12, 9, 0, 25, 0, 0, time.UTC)},
+	}
+	for _, tc := range cases {
+		if got := schedule.Next(tc.now); !got.Equal(tc.want) {
+			t.Fatalf("Next(%s) = %s, want %s", tc.now, got, tc.want)
+		}
+	}
+}
+
+// TestRiverTimeoutsMatchTheReadModel covers 60s 榜单刷新与超时下限（07 §6）。
+func TestRiverTimeoutsMatchTheReadModel(t *testing.T) {
+	if riverRankingInterval != 60*time.Second {
+		t.Fatalf("ranking interval = %s, want 60s（W3b-03 / 07 §6）", riverRankingInterval)
+	}
+	if riverJobTimeout <= time.Minute {
+		t.Fatalf("river job timeout = %s, want > 1min（River 默认 1 分钟会杀掉正常抓取）", riverJobTimeout)
+	}
+	if riverJobTimeout >= 60*time.Minute {
+		t.Fatalf("river job timeout = %s, want < stuck-job rescue threshold", riverJobTimeout)
+	}
+}
+
+// fakeSyncRunner records the pipeline calls made by the workers.
+type fakeSyncRunner struct {
+	jobIDs  []string
+	err     error
+	scanDue int
+	rescan  int
+}
+
+func (r *fakeSyncRunner) RunJob(_ context.Context, jobID string) error {
+	r.jobIDs = append(r.jobIDs, jobID)
+	return r.err
+}
+
+func (r *fakeSyncRunner) ScanDue(context.Context) (int, error)      { return r.scanDue, r.err }
+func (r *fakeSyncRunner) RescanQueued(context.Context) (int, error) { return r.rescan, r.err }
+
+// fakeCalendarRunner records calendar rounds.
+type fakeCalendarRunner struct {
+	platforms []string
+	calls     int
+}
+
+func (r *fakeCalendarRunner) RunPlatforms(_ context.Context, platforms []string) error {
+	r.calls++
+	r.platforms = platforms
+	return nil
+}
+
+// TestSyncWorkerRunsOnlyTheJobRowID covers 「以 job 行为准」：worker 只把 job id 交给用例。
+func TestSyncWorkerRunsOnlyTheJobRowID(t *testing.T) {
+	runner := &fakeSyncRunner{}
+	worker := &ojiSyncWorker{runner: runner, logger: wiringLogger()}
+	args := ojiSyncArgs{JobID: "job-1", UserID: "forged-user", JobKind: "MANUAL"}
+	if err := worker.Work(context.Background(), &river.Job[ojiSyncArgs]{Args: args}); err != nil {
+		t.Fatalf("Work: %v", err)
+	}
+	if len(runner.jobIDs) != 1 || runner.jobIDs[0] != "job-1" {
+		t.Fatalf("RunJob calls = %v, want only the job id", runner.jobIDs)
+	}
+}
+
+// TestCalendarWorkerPassesPlatformSelection covers 两路赛历周期作业只抓自己的平台。
+func TestCalendarWorkerPassesPlatformSelection(t *testing.T) {
+	runner := &fakeCalendarRunner{}
+	worker := &ojiCalendarWorker{runner: runner, logger: wiringLogger()}
+	args := ojiCalendarArgs{Platforms: []string{"CODEFORCES", "ATCODER"}}
+	if err := worker.Work(context.Background(), &river.Job[ojiCalendarArgs]{Args: args}); err != nil {
+		t.Fatalf("Work: %v", err)
+	}
+	if runner.calls != 1 || len(runner.platforms) != 2 || runner.platforms[0] != "CODEFORCES" {
+		t.Fatalf("calendar calls = %d/%v, want one round for CF+AT", runner.calls, runner.platforms)
+	}
+}
+
+// TestSyncWorkerPropagatesCancellation covers 首轮/在跑作业可取消：取消不吞掉。
+func TestSyncWorkerPropagatesCancellation(t *testing.T) {
+	runner := &fakeSyncRunner{err: context.Canceled}
+	worker := &ojiSyncWorker{runner: runner, logger: wiringLogger()}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	err := worker.Work(ctx, &river.Job[ojiSyncArgs]{Args: ojiSyncArgs{JobID: "job-1"}})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("Work error = %v, want the cancellation surfaced to River", err)
+	}
+}
+
+// TestWorkersFailLoudlyWithoutRunner covers 未接线时不许静默成功（日志会骗人）。
+func TestWorkersFailLoudlyWithoutRunner(t *testing.T) {
+	syncWorker := &ojiSyncWorker{logger: wiringLogger()}
+	err := syncWorker.Work(context.Background(), &river.Job[ojiSyncArgs]{Args: ojiSyncArgs{JobID: "job-1"}})
+	if err == nil || !strings.Contains(err.Error(), "not configured") {
+		t.Fatalf("sync worker error = %v, want 'not configured'", err)
+	}
+}
