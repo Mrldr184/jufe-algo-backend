@@ -66,8 +66,14 @@ func (h *SyncJobHandler) PostSyncJob(ctx context.Context,
 	if request.Body == nil {
 		return nil, problem.ErrInvalid("请求体不能为空。")
 	}
+	// user_id is the optional ADMIN "create for someone else" target (private.yaml);
+	// omitted/null means the caller's own account. The use case enforces manage_other.
+	userID := actor.UserID
+	if request.Body.UserId != nil {
+		userID = request.Body.UserId.String()
+	}
 	input := app.CreateSyncJobInput{
-		UserID:   actor.UserID,
+		UserID:   userID,
 		Kind:     string(request.Body.Kind),
 		Platform: platformString(request.Body.Platform),
 	}
