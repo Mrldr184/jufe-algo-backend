@@ -18,6 +18,9 @@ func (s *Service) SetLike(ctx context.Context, actor Actor, articleID string, li
 		if err != nil {
 			return err
 		}
+		if err := domain.CheckViewable(article, actor.UserID, s.isStaff(actor)); err != nil {
+			return err
+		}
 		if err := domain.CheckInteractable(article.Status); err != nil {
 			return err
 		}
@@ -61,6 +64,9 @@ func (s *Service) SetFavorite(ctx context.Context, actor Actor, articleID string
 	err := s.tx.WithTx(ctx, func(txCtx context.Context) error {
 		article, err := s.articles.GetForUpdate(txCtx, articleID)
 		if err != nil {
+			return err
+		}
+		if err := domain.CheckViewable(article, actor.UserID, s.isStaff(actor)); err != nil {
 			return err
 		}
 		if err := domain.CheckInteractable(article.Status); err != nil {

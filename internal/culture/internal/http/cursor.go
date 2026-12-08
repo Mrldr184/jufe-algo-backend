@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/google/uuid"
+
 	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/platform/problem"
 )
@@ -54,7 +56,7 @@ func decodeArticleCursor(raw string, published bool) (articleCursor, error) {
 	if err := decodeCursor(raw, &cursor); err != nil {
 		return articleCursor{}, err
 	}
-	if cursor.ID == "" {
+	if !validCursorID(cursor.ID) {
 		return articleCursor{}, problem.ErrInvalid("cursor 非法。")
 	}
 	if published && (cursor.Pinned == nil || cursor.SortAt == nil) {
@@ -72,7 +74,7 @@ func decodeCreatedCursor(raw string) (createdCursor, error) {
 	if err := decodeCursor(raw, &cursor); err != nil {
 		return createdCursor{}, err
 	}
-	if cursor.ID == "" || cursor.CreatedAt == nil {
+	if !validCursorID(cursor.ID) || cursor.CreatedAt == nil {
 		return createdCursor{}, problem.ErrInvalid("cursor 非法。")
 	}
 	return cursor, nil
@@ -85,7 +87,7 @@ func decodeHonorCursor(raw string) (honorCursor, error) {
 	if err := decodeCursor(raw, &cursor); err != nil {
 		return honorCursor{}, err
 	}
-	if cursor.ID == "" {
+	if !validCursorID(cursor.ID) {
 		return honorCursor{}, problem.ErrInvalid("cursor 非法。")
 	}
 	if cursor.AwardedOn != nil {
@@ -93,6 +95,12 @@ func decodeHonorCursor(raw string) (honorCursor, error) {
 		cursor.AwardedOn = &normalized
 	}
 	return cursor, nil
+}
+
+// validCursorID rejects tampered cursors before they reach a uuid column.
+func validCursorID(value string) bool {
+	_, err := uuid.Parse(value)
+	return err == nil
 }
 
 // dateOnly normalizes a timestamp to UTC midnight (awarded_on is a SQL date).
