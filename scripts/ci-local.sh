@@ -13,7 +13,7 @@
 #
 # 镜像关系（对应 .github/workflows/ci.yml 的 secrets/backend/docs 三个 job）：
 #   backend : go build / go vet / go test -race / verify-gen / 生成物已提交 / check-arch
-#             / OpenAPI lint(root+public+private) / check-error-codes
+#             / check-handler-wiring（接口×装配）/ OpenAPI lint / check-error-codes
 #   docs    : shellcheck(deploy/scripts) / check-docs.sh / check-nginx.sh
 #   integration（可选）：go test -p 1 -tags=integration ./...（nightly 档，PR 档不跑）
 #
@@ -130,6 +130,30 @@ step "生成物已提交（git status -- api/gen db/schema internal 为空）" g
 
 # ---------------------------------------------------------------- 3. 架构/契约/错误码
 step "check-arch（G1~G6 架构边界）" bash scripts/check-arch.sh
+
+# 装配护栏：生成的 StrictServerInterface 必须由真实域 handler 覆盖；未覆盖部分只允许是
+# *_unimplemented.go 的临时桩。它能抓两类编译器和普通测试都抓不到的问题：
+#   1) 域 handler 实现了方法但组合根忘了嵌入 -> 运行期静默 503（假绿）；
+#   2) 契约新增 operation 但无人实现 -> 同样 503。
+# 豁免清单与 W3 收口目标写在 scripts/check-handler-wiring.py 文件头。
+# shellcheck disable=SC2329
+handler_wiring() {
+  # 解释器探测：Windows 上 `python3` 常是 Microsoft Store 的占位别名（能找到但执行退出 49），
+  # 所以必须真的跑一句 python 才算可用；python3 优先（CI/Ubuntu），失败再退 python / py。
+  local py="" cand
+  for cand in python3 python py; do
+    if command -v "$cand" >/dev/null 2>&1 && "$cand" -c "import sys" >/dev/null 2>&1; then
+      py="$cand"
+      break
+    fi
+  done
+  if [ -z "$py" ]; then
+    echo "缺少可用的 python 解释器（已尝试 python3/python/py，均不可执行）"
+    return 2
+  fi
+  "$py" scripts/check-handler-wiring.py .
+}
+step "check-handler-wiring（接口 × 组合根装配一致性）" handler_wiring
 
 # 作为 step 参数间接调用（shellcheck 静态看���到调用点），屏蔽 SC2329。
 # shellcheck disable=SC2329
