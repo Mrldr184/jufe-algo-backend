@@ -31,9 +31,14 @@ const (
 )
 
 // riverQueues is the per-domain queue set from ADR-004 / 00 §2.
+//
+// "export" and "content" are the W5 queues (export job execution, broadcast
+// fan-out); the queue names live in w5_river.go so enqueue and worker registration
+// cannot drift.
 var riverQueues = map[string]river.QueueConfig{
 	"oj":          {MaxWorkers: 4},
-	"export":      {MaxWorkers: 2},
+	exportQueue:   {MaxWorkers: 2},
+	contentQueue:  {MaxWorkers: 2},
 	"reporting":   {MaxWorkers: 1},
 	riverOpsQueue: {MaxWorkers: 2},
 }

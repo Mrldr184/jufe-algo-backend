@@ -2,23 +2,29 @@ package main
 
 // Private handler composition (附录 H §4-3).
 //
-// Neither IAM nor ORG implements the whole generated private interface on its own:
-// each domain owns its operations only. Embedding both handler types in one struct
+// No domain implements the whole generated private interface on its own: each
+// domain owns its operations only. Embedding the handler types in one struct
 // merges their method sets, so the generator sees a complete StrictServerInterface
 // without any domain stubbing operations it does not own (no 501 placeholders).
 //
 // Two details matter here:
 //   - the embedded fields must be POINTERS, because the handler methods have
 //     pointer receivers (value embedding would not promote them);
-//   - the two types must have DIFFERENT names, because Go derives the embedded
+//   - the embedded types must have DIFFERENT names, because Go derives the embedded
 //     field name from the type name (two `PrivateHandler`s would collide).
-//     ORG therefore exposes its type as `org.PrivateOrgHandler`.
+//     ORG exposes `org.PrivateOrgHandler`, CUL `culture.PrivateCultureHandler`,
+//     EXP `export.PrivateExportHandler` and OPS `adm.PrivateADMHandler`; CNT owns
+//     the plain `PrivateHandler` name, so it gets the local alias below.
 
 import (
 	"log/slog"
 	"net/http"
 
 	privateapi "jufe-algo/api/gen/go/private"
+	"jufe-algo/internal/adm"
+	"jufe-algo/internal/content"
+	"jufe-algo/internal/culture"
+	"jufe-algo/internal/export"
 	"jufe-algo/internal/iam"
 	"jufe-algo/internal/ojdata"
 	"jufe-algo/internal/oji"
@@ -26,7 +32,15 @@ import (
 	"jufe-algo/internal/platform/httpapi"
 )
 
-// privateHandlers is the merged IAM + ORG private surface.
+// contentPrivateHandler is CNT's private handler under a collision-free name.
+//
+// content.Module exposes it as `content.PrivateHandler`, which would produce a
+// second embedded field named PrivateHandler next to IAM's. The alias is the same
+// type (identical method set, so promotion and the strict-server assertion both
+// work); only the Go field name differs.
+type contentPrivateHandler = content.PrivateHandler
+
+// privateHandlers is the merged private surface.
 type privateHandlers struct {
 	*iam.PrivateHandler
 	*org.PrivateOrgHandler
@@ -44,6 +58,14 @@ type privateHandlers struct {
 	// OJI plugin authorizations (08 §2.8): the last private slice that used to answer
 	// 503 through the temporary adapter. The adapter is gone as of W3d slice A.
 	*oji.PrivateOJIEventHandler
+	// CNT slice (08 §2.14): bulletins, conversations and broadcasts.
+	*contentPrivateHandler
+	// CUL slice (08 §2.17): culture articles, assets, honors.
+	*culture.PrivateCultureHandler
+	// EXP slice (08 §2.15): export jobs.
+	*export.PrivateExportHandler
+	// OPS slice (08 §2.13): operation logs + system configs.
+	*adm.PrivateADMHandler
 }
 
 // newPrivateHandler mounts the merged surface with problem+json error mapping
