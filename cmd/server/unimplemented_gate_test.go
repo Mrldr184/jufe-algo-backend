@@ -23,24 +23,20 @@ import (
 
 // w3UnimplementedPrivateAllowed is the frozen set of private operations still stubbed.
 var w3UnimplementedPrivateAllowed = map[string]struct{}{
-	"GetClassStatistics":        {},
-	"GetTeamStatistics":         {},
-	"GetRankings":               {},
-	"GetAchievements":           {},
-	"GetContests":               {},
-	"GetContestMatrix":          {},
-	"GetContestCalendar":        {},
-	"GetOJAccounts":             {},
-	"PostOJAccount":             {},
-	"PatchOJAccount":            {},
 	"DeleteOJAccount":           {},
-	"GetOJAccountSyncState":     {},
-	"GetSyncJobs":               {},
-	"PostSyncJob":               {},
-	"GetSyncJob":                {},
-	"GetPluginAuthorizations":   {},
-	"PostPluginAuthorization":   {},
 	"DeletePluginAuthorization": {},
+	"GetAchievements":           {},
+	"GetClassStatistics":        {},
+	"GetOJAccountSyncState":     {},
+	"GetOJAccounts":             {},
+	"GetPluginAuthorizations":   {},
+	"GetSyncJob":                {},
+	"GetSyncJobs":               {},
+	"GetTeamStatistics":         {},
+	"PatchOJAccount":            {},
+	"PostOJAccount":             {},
+	"PostPluginAuthorization":   {},
+	"PostSyncJob":               {},
 }
 
 // w3UnimplementedPublicAllowed is the frozen set of PUBLIC plugin operations still stubbed.
@@ -110,7 +106,7 @@ func TestAdaptersAnswerUnavailable(t *testing.T) {
 		err  error
 	}{
 		{"private", func() error {
-			_, e := newUnimplementedPrivate().GetRankings(context.Background(), privateapi.GetRankingsRequestObject{})
+			_, e := newUnimplementedPrivate().GetAchievements(context.Background(), privateapi.GetAchievementsRequestObject{})
 			return e
 		}()},
 		{"public", func() error {
