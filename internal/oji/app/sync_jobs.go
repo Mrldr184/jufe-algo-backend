@@ -60,9 +60,15 @@ type CreateResult struct {
 }
 
 // Create queues one sync job and enqueues its River task in the same transaction.
-// A duplicate active job returns the existing row with Created=false (idempotent).
+// A duplicate active job returns the existing row with Created=false; the HTTP layer
+// maps that to the contract's 409 (the service keeps the row so workers/tests can
+// assert single-row semantics without a second error type).
 func (s *SyncJobService) Create(ctx context.Context, actor authz.Principal,
 	input CreateSyncJobInput) (CreateResult, error) {
+	// An omitted target means "my own account" (the HTTP handler always resolves it).
+	if input.UserID == "" {
+		input.UserID = actor.UserID
+	}
 	if err := authorizeCreate(actor, input); err != nil {
 		return CreateResult{}, err
 	}
@@ -220,16 +226,23 @@ func (s *SyncJobService) Get(ctx context.Context, actor authz.Principal, jobID s
 	return job, nil
 }
 
-// List returns one keyset page (admin only; self-filter applied for students).
+// List returns one keyset page. Students and assistants only ever see their own jobs;
+// admins may filter any user (and see all when no filter is given); teachers have no OJ
+// account and are rejected (08 §0.1 oj_account.bind/sync = ❌ TEACHER).
 func (s *SyncJobService) List(ctx context.Context, actor authz.Principal,
 	filter SyncJobFilter) ([]SyncJob, error) {
-	if actor.UserID == "" || actor.Role == "" {
-		return nil, problem.ErrUnauthenticated("请先登录。")
+	if err := authorizeSelfSync(actor); err != nil {
+		return nil, err
 	}
 	if filter.Limit <= 0 || filter.Limit > 100 {
 		filter.Limit = 20
 	}
-	if !isStaff(actor) {
+	switch {
+	case filter.UserID != nil && *filter.UserID != actor.UserID:
+		if err := authz.Authorize(actor, authz.OJAccountManageOther, authz.Attrs{}); err != nil {
+			return nil, err
+		}
+	case filter.UserID == nil && actor.Role != authz.RoleAdmin:
 		self := actor.UserID
 		filter.UserID = &self
 	}
@@ -243,29 +256,40 @@ func (s *SyncJobService) List(ctx context.Context, actor authz.Principal,
 	return s.store.List(ctx, filter)
 }
 
+// authorizeCreate enforces 08 §0.1: bind/sync is self-only for STUDENT/ASSISTANT,
+// ADMIN additionally holds oj_account.manage_other, and TEACHER has no OJ account.
 func authorizeCreate(actor authz.Principal, input CreateSyncJobInput) error {
 	if actor.UserID == "" || actor.Role == "" {
 		return problem.ErrUnauthenticated("请先登录。")
 	}
-	if input.UserID != actor.UserID && !isStaff(actor) {
-		return problem.ErrForbidden("只能为自己的账号创建同步作业。")
+	if input.UserID == actor.UserID {
+		return authorizeSelfSync(actor)
 	}
-	if actor.Role == authz.RoleTeacher {
-		return problem.ErrForbidden("教师账号没有 OJ 账号。")
-	}
-	return nil
+	return authz.Authorize(actor, authz.OJAccountManageOther, authz.Attrs{})
 }
 
+// authorizeRead lets the owner read their job. Everyone else needs
+// oj_account.manage_other (ADMIN only); TEACHER is always 403, while a non-owner
+// student/assistant gets the same 404 as a missing row (no existence leak).
 func authorizeRead(actor authz.Principal, job SyncJob) error {
 	if actor.UserID == "" || actor.Role == "" {
 		return problem.ErrUnauthenticated("请先登录。")
 	}
-	if job.UserID != actor.UserID && !isStaff(actor) {
-		return ErrSyncJobNotFound // no existence leak
+	if job.UserID == actor.UserID {
+		return authorizeSelfSync(actor)
 	}
-	return nil
+	manageErr := authz.Authorize(actor, authz.OJAccountManageOther, authz.Attrs{})
+	if manageErr == nil {
+		return nil
+	}
+	if actor.Role == authz.RoleTeacher {
+		return manageErr
+	}
+	return ErrSyncJobNotFound
 }
 
-func isStaff(actor authz.Principal) bool {
-	return actor.Role == authz.RoleAdmin || actor.Role == authz.RoleTeacher || actor.Role == authz.RoleAssistant
+// authorizeSelfSync applies the matrix row for oj_account.bind/sync: STUDENT,
+// ASSISTANT and ADMIN may operate on their own OJ account; TEACHER is denied.
+func authorizeSelfSync(actor authz.Principal) error {
+	return authz.Authorize(actor, authz.OJAccountBindSync, authz.Attrs{OwnerID: actor.UserID})
 }
