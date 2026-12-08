@@ -54,9 +54,20 @@ func ResolveClaim(entries []ClaimEntry, studentID, name string) (ClaimMatch, err
 	if len(entries) == 0 {
 		return ClaimMatch{}, NotFound("名单中未找到学号 %s 的记录", studentID)
 	}
-	match := ClaimMatch{StudentID: studentID, Name: name}
+	// Trim here as well: callers normally pass an already normalized name, but
+	// this function must not depend on that (O-2) — a stray leading/trailing
+	// space (including U+3000) must not turn a valid claim into a 422.
+	trimmedName := strings.TrimSpace(name)
+	match := ClaimMatch{StudentID: studentID, Name: trimmedName}
 	for _, entry := range entries {
-		if strings.TrimSpace(entry.Name) != name {
+		// Defensive precondition check (O-1): the caller is expected to load the
+		// entries for studentID only. If that filter is ever forgotten, failing
+		// loudly is mandatory — silently matching would place the student in
+		// another student's class.
+		if entry.StudentID != studentID {
+			return ClaimMatch{}, FailedPrecondition("认领条目学号 %q 与请求学号 %q 不一致（调用方违反前置条件）", entry.StudentID, studentID)
+		}
+		if strings.TrimSpace(entry.Name) != trimmedName {
 			return ClaimMatch{}, Unprocessable("姓名与名单不一致")
 		}
 		switch entry.Kind {

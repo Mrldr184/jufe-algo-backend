@@ -31,8 +31,18 @@ func TestResolveClaim(t *testing.T) {
 		wantAdmin string
 	}{
 		{name: "matched", entries: entries, input: "2202506853", claim: "张三", wantAdmin: "软件工程251"},
+		{name: "input name has spaces", entries: entries, input: "2202506853", claim: "  张三 ", wantAdmin: "软件工程251"},
+		{name: "input name has full-width spaces", entries: entries, input: "2202506853", claim: "　张三　", wantAdmin: "软件工程251"},
 		{name: "name mismatch", entries: entries, input: "2202506853", claim: "李四", wantCode: CodeUnprocessable},
 		{name: "not in roster", entries: nil, input: "2202506853", claim: "张三", wantCode: CodeNotFound},
+		{
+			name: "entry of another student is rejected",
+			entries: []ClaimEntry{
+				{Kind: RosterKindAdmin, StudentID: "2202506853", Name: "张三", ClassName: "软件工程251"},
+				{Kind: RosterKindElective, StudentID: "2202506854", Name: "张三", ClassName: "别人的选班"},
+			},
+			input: "2202506853", claim: "张三", wantCode: CodeFailedPrecondition,
+		},
 	}
 	for _, tc := range tests {
 		tc := tc
@@ -42,7 +52,7 @@ func TestResolveClaim(t *testing.T) {
 			if tc.wantCode != "" {
 				code, ok := CodeOf(err)
 				if !ok || code != tc.wantCode {
-					t.Fatalf("code = %q/%v, want %s", code, ok, tc.wantCode)
+					t.Fatalf("code = %q/%v, want %s (err=%v)", code, ok, tc.wantCode, err)
 				}
 				return
 			}
@@ -51,6 +61,9 @@ func TestResolveClaim(t *testing.T) {
 			}
 			if match.AdminClass != tc.wantAdmin || match.ElectiveClass != "算法选班A" {
 				t.Fatalf("match = %+v", match)
+			}
+			if match.Name != "张三" {
+				t.Fatalf("match.Name = %q, want trimmed 张三", match.Name)
 			}
 		})
 	}
