@@ -1993,7 +1993,7 @@ components:
     ClassStatistics:
       type: object
       description: 班级统计（成员按当前 memberships 实时解析）。
-      required: [class_id, class_name, members, total_ac, avg_ac, week_ac]
+      required: [class_id, class_name, member_count, total_ac, avg_ac, week_ac]
       additionalProperties: false
       properties:
         class_id:
@@ -2002,8 +2002,9 @@ components:
         class_name:
           type: string
           maxLength: 128
-        members:
+        member_count:
           type: integer
+          description: 成员数（原 members 计数，改名以给成员列表让出 members）。
         total_ac:
           type: integer
         avg_ac:
@@ -2012,10 +2013,32 @@ components:
           type: integer
         active_members:
           type: integer
+        # 08 §1.2 class_detail: 成员表 + 班内榜 + 365 天序列 + 本班团队（下方三段；可选=向后兼容）
+        members:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClassMemberRow'
+        daily_series:
+          type: array
+          description: |
+            近 365 天每日 AC 与活跃人数，按 Asia/Shanghai 自然日零填充到固定 365 点（含无活动日）。
+            **力扣日 AC 不可得**：AC 统一排除力扣并在 availability.excluded_platforms 说明，不以 0 冒充。
+          minItems: 365
+          maxItems: 365
+          items:
+            $ref: '#/components/schemas/DailyActivityPoint'
+        teams:
+          type: array
+          description: 本班团队（队长当前属于该班的 ACTIVE 团队）及统计摘要。
+          items:
+            $ref: '#/components/schemas/ClassTeamSummary'
+        availability:
+          $ref: '#/components/schemas/StatisticsAvailability'
     TeamStatistics:
       type: object
       description: 团队统计。
       required: [team_id, team_name, members, total_ac, week_ac, avg_ac]
+      # week_active_members: 08 §1.2 team_stats 的「本周活跃」
       additionalProperties: false
       properties:
         team_id:
@@ -2608,3 +2631,69 @@ components:
         claim_code_expires_at:
           type: string
           format: date-time
+
+    ClassMemberRow:
+      type: object
+      description: 班级成员行（08 §0.1：**不返回学号与邮箱**）；含生涯/本周 AC 与班内排名。
+      required: [user_id, username, name, role, total_ac, week_ac, rank]
+      additionalProperties: false
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        username:
+          type: string
+          maxLength: 32
+        name:
+          type: string
+          maxLength: 64
+        role:
+          $ref: './components/enums.yaml#/UserRole'
+        total_ac:
+          type: integer
+        week_ac:
+          type: integer
+        rank:
+          type: integer
+          minimum: 1
+        last_submit_at:
+          type: [string, 'null']
+          format: date-time
+
+    DailyActivityPoint:
+      type: object
+      description: 单日聚合点（零填充：无活动日 submits/ac 均为 0，但力扣日 AC 缺失用 availability 表达而不是 0）。
+      required: [date, ac, active_users]
+      additionalProperties: false
+      properties:
+        date:
+          type: string
+          format: date
+        ac:
+          type: integer
+          minimum: 0
+          description: 当日去重 AC 数（distinct platform+problem_key，排除力扣日 AC）。
+        active_users:
+          type: integer
+          minimum: 0
+
+    ClassTeamSummary:
+      type: object
+      description: 本班团队摘要（队长当前属于该班的 ACTIVE 团队）。
+      required: [team_id, team_name, members, total_ac, week_ac]
+      additionalProperties: false
+      properties:
+        team_id:
+          type: string
+          format: uuid
+        team_name:
+          type: string
+          maxLength: 32
+        members:
+          type: integer
+        total_ac:
+          type: integer
+        week_ac:
+          type: integer
+        avg_ac:
+          type: number

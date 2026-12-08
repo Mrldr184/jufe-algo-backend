@@ -753,6 +753,24 @@ type ClassCreateRequest struct {
 	Type ClassType `json:"type"`
 }
 
+// ClassMemberRow 班级成员行（08 §0.1：**不返回学号与邮箱**）；含生涯/本周 AC 与班内排名。
+type ClassMemberRow struct {
+	LastSubmitAt *time.Time `json:"last_submit_at"`
+	Name         string     `json:"name"`
+	Rank         int        `json:"rank"`
+
+	// Role 用户角色。STUDENT=学生；ASSISTANT=助教；ADMIN=管理员；TEACHER=教师（只读、不得绑定 OJ）。
+	// 权限矩阵见 08 §0.1；数据库侧为 iam.users.role CHECK 枚举，须与本枚举一致。
+	//
+	//
+	// Example: STUDENT
+	Role     UserRole           `json:"role"`
+	TotalAc  int                `json:"total_ac"`
+	UserId   openapi_types.UUID `json:"user_id"`
+	Username string             `json:"username"`
+	WeekAc   int                `json:"week_ac"`
+}
+
 // ClassMergeRequest 合并班级：源班成员迁到目标班后归档源班（同类型、目标 ACTIVE）。
 type ClassMergeRequest struct {
 	// SourceClassId 源班 ID（合并后归档）。
@@ -788,19 +806,42 @@ type ClassPatchRequest struct {
 
 // ClassStatistics 班级统计（成员按当前 memberships 实时解析）。
 type ClassStatistics struct {
-	ActiveMembers *int               `json:"active_members,omitempty"`
-	AvgAc         float32            `json:"avg_ac"`
-	ClassId       openapi_types.UUID `json:"class_id"`
-	ClassName     string             `json:"class_name"`
-	Members       int                `json:"members"`
-	TotalAc       int                `json:"total_ac"`
-	WeekAc        int                `json:"week_ac"`
+	ActiveMembers *int `json:"active_members,omitempty"`
+
+	// Availability 统计能力声明：力扣无提交流水、无当日 AC 明细，相关维度必须在响应里说明。
+	Availability *StatisticsAvailability `json:"availability,omitempty"`
+	AvgAc        float32                 `json:"avg_ac"`
+	ClassId      openapi_types.UUID      `json:"class_id"`
+	ClassName    string                  `json:"class_name"`
+
+	// DailySeries 近 365 天每日 AC 与活跃人数，按 Asia/Shanghai 自然日零填充到固定 365 点（含无活动日）。
+	// **力扣日 AC 不可得**：AC 统一排除力扣并在 availability.excluded_platforms 说明，不以 0 冒充。
+	DailySeries *[]DailyActivityPoint `json:"daily_series,omitempty"`
+
+	// MemberCount 成员数（原 members 计数，改名以给成员列表让出 members）。
+	MemberCount int               `json:"member_count"`
+	Members     *[]ClassMemberRow `json:"members,omitempty"`
+
+	// Teams 本班团队（队长当前属于该班的 ACTIVE 团队）及统计摘要。
+	Teams   *[]ClassTeamSummary `json:"teams,omitempty"`
+	TotalAc int                 `json:"total_ac"`
+	WeekAc  int                 `json:"week_ac"`
 }
 
 // ClassStatus 班级状态（org.classes.status CHECK）。ARCHIVED=归档（删除即归档，有成员引用时拒绝归档）。
 //
 // Example: ACTIVE
 type ClassStatus string
+
+// ClassTeamSummary 本班团队摘要（队长当前属于该班的 ACTIVE 团队）。
+type ClassTeamSummary struct {
+	AvgAc    *float32           `json:"avg_ac,omitempty"`
+	Members  int                `json:"members"`
+	TeamId   openapi_types.UUID `json:"team_id"`
+	TeamName string             `json:"team_name"`
+	TotalAc  int                `json:"total_ac"`
+	WeekAc   int                `json:"week_ac"`
+}
 
 // ClassType 班级类型（org.classes.type CHECK）。ADMIN=行政班；ELECTIVE=选修班。创建后不可修改（08 §2.5）。
 //
@@ -918,6 +959,14 @@ type ContestsPage struct {
 	Next  *string   `json:"next"`
 	Prev  *string   `json:"prev"`
 	Self  string    `json:"self"`
+}
+
+// DailyActivityPoint 单日聚合点（零填充：无活动日 submits/ac 均为 0，但力扣日 AC 缺失用 availability 表达而不是 0）。
+type DailyActivityPoint struct {
+	// Ac 当日去重 AC 数（distinct platform+problem_key，排除力扣日 AC）。
+	Ac          int                `json:"ac"`
+	ActiveUsers int                `json:"active_users"`
+	Date        openapi_types.Date `json:"date"`
 }
 
 // ErrorCode 稳定业务错误码（UPPER_SNAKE），与 HTTP 状态码解耦；前端按 code 分支，禁止解析 detail 文案。
