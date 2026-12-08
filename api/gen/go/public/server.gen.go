@@ -111,6 +111,21 @@ func (e UserRole) Valid() bool {
 	}
 }
 
+// ClaimRegistrationRequest 学生认领注册请求（08 §2.2）。
+type ClaimRegistrationRequest struct {
+	// Name 姓名；必须与名单记录精确匹配（trim 后比对）。
+	Name string `json:"name"`
+
+	// Password 密码明文（10..128，服务端 Argon2id）。
+	Password string `json:"password"`
+
+	// StudentId 10 位学号（7 位输入由服务端归一为 10 位）。
+	StudentId string `json:"student_id"`
+
+	// Username 期望用户名（3..32，字母/数字/下划线）。
+	Username string `json:"username"`
+}
+
 // ErrorCode 稳定业务错误码（UPPER_SNAKE），与 HTTP 状态码解耦；前端按 code 分支，禁止解析 detail 文案。
 // 字典见 00 §5.3；行尾注释为默认映射的 HTTP 状态。
 //
@@ -124,6 +139,15 @@ type LoginRequest struct {
 
 	// Username 用户名（3..32，字母/数字/下划线）。
 	Username string `json:"username"`
+}
+
+// PasswordChangeRequest 本人改密请求。
+type PasswordChangeRequest struct {
+	// CurrentPassword 当前密码（校验失败统一 422）。
+	CurrentPassword string `json:"current_password"`
+
+	// NewPassword 新密码（10..128；不得与当前密码相同）。
+	NewPassword string `json:"new_password"`
 }
 
 // Problem RFC 9457 problem details。所有错误（handler、Session/CSRF/限流中间件、Nginx error_page）均为
@@ -171,13 +195,27 @@ type Problem struct {
 	Type string `json:"type"`
 }
 
-// Session 会话响应：用户摘要 + 后续不安全方法使用的 CSRF token。
+// Session 会话响应：用户摘要 + 后续不安全方法使用的 CSRF token + 是否必须先改密。
 type Session struct {
 	// CsrfToken CSRF 双提交令牌（32B crypto/rand，存服务端 session data）；Cookie 认证的不安全方法回传于 X-CSRF-Token。
 	CsrfToken string `json:"csrf_token"`
 
+	// MustChangePassword 是否必须先修改密码（true 表示当前密码是 seed / 管理员下发的临时密码）。
+	// 判定口径（零 DDL）：iam.users.password_changed_at IS NULL ⇔ 仍在使用初始/临时密码。
+	// 为 true 时，除「查会话 / 改密 / 登出」外的私有接口返回 403 FAILED_PRECONDITION。
+	MustChangePassword bool `json:"must_change_password"`
+
 	// User 当前登录用户摘要（不含邮箱/密码哈希等敏感字段）。
 	User UserSummary `json:"user"`
+}
+
+// TeacherRegistrationRequest 教师邀请码注册请求（08 §2.3）。
+type TeacherRegistrationRequest struct {
+	// InviteCode 教师邀请码（服务端只存哈希）。
+	InviteCode string `json:"invite_code"`
+	Name       string `json:"name"`
+	Password   string `json:"password"`
+	Username   string `json:"username"`
 }
 
 // UserRole 用户角色。STUDENT=学生；ASSISTANT=助教；ADMIN=管理员；TEACHER=教师（只读、不得绑定 OJ）。
@@ -211,15 +249,28 @@ type UserSummary struct {
 	Username string `json:"username"`
 }
 
+// CsrfToken defines model for CsrfToken.
+type CsrfToken = string
+
 // BadRequest RFC 9457 problem details。所有错误（handler、Session/CSRF/限流中间件、Nginx error_page）均为
 // application/problem+json；未知/内部错误只回 INTERNAL + 通用文案，不回显内部信息。
 // 扩展成员固定为 code/trace_id/metadata（RFC 9457 §3.2 允许的 extension members）。
 type BadRequest = Problem
 
+// Conflict RFC 9457 problem details。所有错误（handler、Session/CSRF/限流中间件、Nginx error_page）均为
+// application/problem+json；未知/内部错误只回 INTERNAL + 通用文案，不回显内部信息。
+// 扩展成员固定为 code/trace_id/metadata（RFC 9457 §3.2 允许的 extension members）。
+type Conflict = Problem
+
 // CsrfFailed RFC 9457 problem details。所有错误（handler、Session/CSRF/限流中间件、Nginx error_page）均为
 // application/problem+json；未知/内部错误只回 INTERNAL + 通用文案，不回显内部信息。
 // 扩展成员固定为 code/trace_id/metadata（RFC 9457 §3.2 允许的 extension members）。
 type CsrfFailed = Problem
+
+// NotFound RFC 9457 problem details。所有错误（handler、Session/CSRF/限流中间件、Nginx error_page）均为
+// application/problem+json；未知/内部错误只回 INTERNAL + 通用文案，不回显内部信息。
+// 扩展成员固定为 code/trace_id/metadata（RFC 9457 §3.2 允许的 extension members）。
+type NotFound = Problem
 
 // RateLimited RFC 9457 problem details。所有错误（handler、Session/CSRF/限流中间件、Nginx error_page）均为
 // application/problem+json；未知/内部错误只回 INTERNAL + 通用文案，不回显内部信息。
@@ -231,17 +282,43 @@ type RateLimited = Problem
 // 扩展成员固定为 code/trace_id/metadata（RFC 9457 §3.2 允许的 extension members）。
 type Unauthenticated = Problem
 
+// Unprocessable RFC 9457 problem details。所有错误（handler、Session/CSRF/限流中间件、Nginx error_page）均为
+// application/problem+json；未知/内部错误只回 INTERNAL + 通用文案，不回显内部信息。
+// 扩展成员固定为 code/trace_id/metadata（RFC 9457 §3.2 允许的 extension members）。
+type Unprocessable = Problem
+
+// PatchAuthPasswordParams defines parameters for PatchAuthPassword.
+type PatchAuthPasswordParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
 // DeleteAuthSessionParams defines parameters for DeleteAuthSession.
 type DeleteAuthSessionParams struct {
 	// XCSRFToken 存在会话时必填（双提交）；无会话的匿名登出不校验。
 	XCSRFToken *string `json:"X-CSRF-Token,omitempty"`
 }
 
+// PostAuthClaimRegistrationJSONRequestBody defines body for PostAuthClaimRegistration for application/json ContentType.
+type PostAuthClaimRegistrationJSONRequestBody = ClaimRegistrationRequest
+
+// PatchAuthPasswordJSONRequestBody defines body for PatchAuthPassword for application/json ContentType.
+type PatchAuthPasswordJSONRequestBody = PasswordChangeRequest
+
 // PostAuthSessionJSONRequestBody defines body for PostAuthSession for application/json ContentType.
 type PostAuthSessionJSONRequestBody = LoginRequest
 
+// PostAuthTeacherRegistrationJSONRequestBody defines body for PostAuthTeacherRegistration for application/json ContentType.
+type PostAuthTeacherRegistrationJSONRequestBody = TeacherRegistrationRequest
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// PostAuthClaimRegistration 学生认领注册
+	// (POST /api/auth/claim-registrations)
+	PostAuthClaimRegistration(w http.ResponseWriter, r *http.Request)
+	// PatchAuthPassword 修改自己的密码
+	// (PATCH /api/auth/password)
+	PatchAuthPassword(w http.ResponseWriter, r *http.Request, params PatchAuthPasswordParams)
 	// DeleteAuthSession 登出
 	// (DELETE /api/auth/session)
 	DeleteAuthSession(w http.ResponseWriter, r *http.Request, params DeleteAuthSessionParams)
@@ -251,6 +328,9 @@ type ServerInterface interface {
 	// PostAuthSession 登录
 	// (POST /api/auth/session)
 	PostAuthSession(w http.ResponseWriter, r *http.Request)
+	// PostAuthTeacherRegistration 教师邀请码注册
+	// (POST /api/auth/teacher-registrations)
+	PostAuthTeacherRegistration(w http.ResponseWriter, r *http.Request)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -261,6 +341,65 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// PostAuthClaimRegistration operation middleware
+func (siw *ServerInterfaceWrapper) PostAuthClaimRegistration(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostAuthClaimRegistration(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PatchAuthPassword operation middleware
+func (siw *ServerInterfaceWrapper) PatchAuthPassword(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PatchAuthPasswordParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PatchAuthPassword(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // DeleteAuthSession operation middleware
 func (siw *ServerInterfaceWrapper) DeleteAuthSession(w http.ResponseWriter, r *http.Request) {
@@ -322,6 +461,20 @@ func (siw *ServerInterfaceWrapper) PostAuthSession(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PostAuthSession(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostAuthTeacherRegistration operation middleware
+func (siw *ServerInterfaceWrapper) PostAuthTeacherRegistration(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostAuthTeacherRegistration(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -454,13 +607,20 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/auth/session", wrapper.DeleteAuthSession)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/auth/session", wrapper.GetAuthSession)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/auth/session", wrapper.PostAuthSession)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/auth/claim-registrations", wrapper.PostAuthClaimRegistration)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/auth/teacher-registrations", wrapper.PostAuthTeacherRegistration)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/auth/password", wrapper.PatchAuthPassword)
 
 	return m
 }
 
 type BadRequestApplicationProblemPlusJSONResponse Problem
 
+type ConflictApplicationProblemPlusJSONResponse Problem
+
 type CsrfFailedApplicationProblemPlusJSONResponse Problem
+
+type NotFoundApplicationProblemPlusJSONResponse Problem
 
 type RateLimitedResponseHeaders struct {
 	RetryAfter *int
@@ -472,6 +632,200 @@ type RateLimitedApplicationProblemPlusJSONResponse struct {
 }
 
 type UnauthenticatedApplicationProblemPlusJSONResponse Problem
+
+type UnprocessableApplicationProblemPlusJSONResponse Problem
+
+type PostAuthClaimRegistrationRequestObject struct {
+	Body *PostAuthClaimRegistrationJSONRequestBody
+}
+
+type PostAuthClaimRegistrationResponseObject interface {
+	VisitPostAuthClaimRegistrationResponse(w http.ResponseWriter) error
+}
+
+type PostAuthClaimRegistration201JSONResponse UserSummary
+
+func (response PostAuthClaimRegistration201JSONResponse) VisitPostAuthClaimRegistrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostAuthClaimRegistration400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PostAuthClaimRegistration400ApplicationProblemPlusJSONResponse) VisitPostAuthClaimRegistrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostAuthClaimRegistration404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response PostAuthClaimRegistration404ApplicationProblemPlusJSONResponse) VisitPostAuthClaimRegistrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostAuthClaimRegistration409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response PostAuthClaimRegistration409ApplicationProblemPlusJSONResponse) VisitPostAuthClaimRegistrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostAuthClaimRegistration422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response PostAuthClaimRegistration422ApplicationProblemPlusJSONResponse) VisitPostAuthClaimRegistrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostAuthClaimRegistration429ApplicationProblemPlusJSONResponse struct {
+	RateLimitedApplicationProblemPlusJSONResponse
+}
+
+func (response PostAuthClaimRegistration429ApplicationProblemPlusJSONResponse) VisitPostAuthClaimRegistrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchAuthPasswordRequestObject struct {
+	Params PatchAuthPasswordParams
+	Body   *PatchAuthPasswordJSONRequestBody
+}
+
+type PatchAuthPasswordResponseObject interface {
+	VisitPatchAuthPasswordResponse(w http.ResponseWriter) error
+}
+
+type PatchAuthPassword204Response struct {
+}
+
+func (response PatchAuthPassword204Response) VisitPatchAuthPasswordResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type PatchAuthPassword400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PatchAuthPassword400ApplicationProblemPlusJSONResponse) VisitPatchAuthPasswordResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchAuthPassword401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PatchAuthPassword401ApplicationProblemPlusJSONResponse) VisitPatchAuthPasswordResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchAuthPassword403ApplicationProblemPlusJSONResponse struct {
+	CsrfFailedApplicationProblemPlusJSONResponse
+}
+
+func (response PatchAuthPassword403ApplicationProblemPlusJSONResponse) VisitPatchAuthPasswordResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.CsrfFailedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchAuthPassword422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response PatchAuthPassword422ApplicationProblemPlusJSONResponse) VisitPatchAuthPasswordResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
 
 type DeleteAuthSessionRequestObject struct {
 	Params DeleteAuthSessionParams
@@ -677,8 +1031,109 @@ func (response PostAuthSession429ApplicationProblemPlusJSONResponse) VisitPostAu
 	return err
 }
 
+type PostAuthTeacherRegistrationRequestObject struct {
+	Body *PostAuthTeacherRegistrationJSONRequestBody
+}
+
+type PostAuthTeacherRegistrationResponseObject interface {
+	VisitPostAuthTeacherRegistrationResponse(w http.ResponseWriter) error
+}
+
+type PostAuthTeacherRegistration201JSONResponse UserSummary
+
+func (response PostAuthTeacherRegistration201JSONResponse) VisitPostAuthTeacherRegistrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostAuthTeacherRegistration400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PostAuthTeacherRegistration400ApplicationProblemPlusJSONResponse) VisitPostAuthTeacherRegistrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostAuthTeacherRegistration409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response PostAuthTeacherRegistration409ApplicationProblemPlusJSONResponse) VisitPostAuthTeacherRegistrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostAuthTeacherRegistration422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response PostAuthTeacherRegistration422ApplicationProblemPlusJSONResponse) VisitPostAuthTeacherRegistrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostAuthTeacherRegistration429ApplicationProblemPlusJSONResponse struct {
+	RateLimitedApplicationProblemPlusJSONResponse
+}
+
+func (response PostAuthTeacherRegistration429ApplicationProblemPlusJSONResponse) VisitPostAuthTeacherRegistrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
+	// PostAuthClaimRegistration 学生认领注册
+	// (POST /api/auth/claim-registrations)
+	PostAuthClaimRegistration(ctx context.Context, request PostAuthClaimRegistrationRequestObject) (PostAuthClaimRegistrationResponseObject, error)
+	// PatchAuthPassword 修改自己的密码
+	// (PATCH /api/auth/password)
+	PatchAuthPassword(ctx context.Context, request PatchAuthPasswordRequestObject) (PatchAuthPasswordResponseObject, error)
 	// DeleteAuthSession 登出
 	// (DELETE /api/auth/session)
 	DeleteAuthSession(ctx context.Context, request DeleteAuthSessionRequestObject) (DeleteAuthSessionResponseObject, error)
@@ -688,6 +1143,9 @@ type StrictServerInterface interface {
 	// PostAuthSession 登录
 	// (POST /api/auth/session)
 	PostAuthSession(ctx context.Context, request PostAuthSessionRequestObject) (PostAuthSessionResponseObject, error)
+	// PostAuthTeacherRegistration 教师邀请码注册
+	// (POST /api/auth/teacher-registrations)
+	PostAuthTeacherRegistration(ctx context.Context, request PostAuthTeacherRegistrationRequestObject) (PostAuthTeacherRegistrationResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -730,6 +1188,70 @@ type strictHandler struct {
 	ssi         StrictServerInterface
 	middlewares []StrictMiddlewareFunc
 	options     StrictHTTPServerOptions
+}
+
+// PostAuthClaimRegistration operation middleware
+func (sh *strictHandler) PostAuthClaimRegistration(w http.ResponseWriter, r *http.Request) {
+	var request PostAuthClaimRegistrationRequestObject
+
+	var body PostAuthClaimRegistrationJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PostAuthClaimRegistration(ctx, request.(PostAuthClaimRegistrationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PostAuthClaimRegistration")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PostAuthClaimRegistrationResponseObject); ok {
+		if err := validResponse.VisitPostAuthClaimRegistrationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PatchAuthPassword operation middleware
+func (sh *strictHandler) PatchAuthPassword(w http.ResponseWriter, r *http.Request, params PatchAuthPasswordParams) {
+	var request PatchAuthPasswordRequestObject
+
+	request.Params = params
+
+	var body PatchAuthPasswordJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PatchAuthPassword(ctx, request.(PatchAuthPasswordRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PatchAuthPassword")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PatchAuthPasswordResponseObject); ok {
+		if err := validResponse.VisitPatchAuthPasswordResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
 }
 
 // DeleteAuthSession operation middleware
@@ -806,6 +1328,37 @@ func (sh *strictHandler) PostAuthSession(w http.ResponseWriter, r *http.Request)
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PostAuthSessionResponseObject); ok {
 		if err := validResponse.VisitPostAuthSessionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PostAuthTeacherRegistration operation middleware
+func (sh *strictHandler) PostAuthTeacherRegistration(w http.ResponseWriter, r *http.Request) {
+	var request PostAuthTeacherRegistrationRequestObject
+
+	var body PostAuthTeacherRegistrationJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PostAuthTeacherRegistration(ctx, request.(PostAuthTeacherRegistrationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PostAuthTeacherRegistration")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PostAuthTeacherRegistrationResponseObject); ok {
+		if err := validResponse.VisitPostAuthTeacherRegistrationResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -25,6 +25,9 @@ info:
 servers:
   - url: /
     description: 同源相对路径（Nginx 反代 /api/，前端与 API 同域；契约不固定主机名）。
+security:
+  - sessionCookie: []
+
 tags:
   - name: auth
     description: 公开认证：登录 / 当前会话 / 登出。
@@ -51,12 +54,36 @@ tags:
   - name: ops
     description: ADM/OPS 私有接口（W1+）。
 paths:
-  # ---- public（W0 最小端点集）----
+  # ---- public.yaml（公开接口）----
   /api/auth/session:
     $ref: './public.yaml#/paths/~1api~1auth~1session'
-  # ---- private（W0 无 operation；W1 起追加，例如）----
-  # /api/users:
-  #   $ref: './private.yaml#/paths/~1api~1users'
+  /api/auth/claim-registrations:
+    $ref: './public.yaml#/paths/~1api~1auth~1claim-registrations'
+  /api/auth/teacher-registrations:
+    $ref: './public.yaml#/paths/~1api~1auth~1teacher-registrations'
+  /api/auth/password:
+    $ref: './public.yaml#/paths/~1api~1auth~1password'
+  # ---- private.yaml（私有接口，需会话）----
+  /api/users:
+    $ref: './private.yaml#/paths/~1api~1users'
+  /api/users/{id}:
+    $ref: './private.yaml#/paths/~1api~1users~1{id}'
+  /api/users/{id}/password-resets:
+    $ref: './private.yaml#/paths/~1api~1users~1{id}~1password-resets'
+  /api/classes:
+    $ref: './private.yaml#/paths/~1api~1classes'
+  /api/classes/{id}:
+    $ref: './private.yaml#/paths/~1api~1classes~1{id}'
+  /api/classes/{id}/members:
+    $ref: './private.yaml#/paths/~1api~1classes~1{id}~1members'
+  /api/class-merges:
+    $ref: './private.yaml#/paths/~1api~1class-merges'
+  /api/roster-imports:
+    $ref: './private.yaml#/paths/~1api~1roster-imports'
+  /api/roster-imports/{id}:
+    $ref: './private.yaml#/paths/~1api~1roster-imports~1{id}'
+  /api/roster-templates:
+    $ref: './private.yaml#/paths/~1api~1roster-templates'
 components:
   securitySchemes:
     sessionCookie:

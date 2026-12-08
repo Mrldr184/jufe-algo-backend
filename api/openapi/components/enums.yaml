@@ -12,3 +12,47 @@ UserRole:
     权限矩阵见 08 §0.1；数据库侧为 iam.users.role CHECK 枚举，须与本枚举一致。
   enum: [STUDENT, ASSISTANT, ADMIN, TEACHER]
   example: STUDENT
+
+# -----------------------------------------------------------------------------
+# W2 新增枚举（IAM / ORG）。全部与 07 §3.2/§3.3 的 CHECK 枚举逐值一致。
+# -----------------------------------------------------------------------------
+UserStatus:
+  type: string
+  description: |
+    用户状态（iam.users.status CHECK）。ACTIVE=在校可用；LEFT=离校；GRADUATED=毕业；DISABLED=禁用。
+    只有 ACTIVE 能登录与进入榜单/统计资格（08 §0.1 统一资格）。
+  enum: [ACTIVE, LEFT, GRADUATED, DISABLED]
+  example: ACTIVE
+
+ClassType:
+  type: string
+  description: 班级类型（org.classes.type CHECK）。ADMIN=行政班；ELECTIVE=选修班。创建后不可修改（08 §2.5）。
+  enum: [ADMIN, ELECTIVE]
+  example: ADMIN
+
+ClassStatus:
+  type: string
+  description: 班级状态（org.classes.status CHECK）。ARCHIVED=归档（删除即归档，有成员引用时拒绝归档）。
+  enum: [ACTIVE, ARCHIVED]
+  example: ACTIVE
+
+RosterBatchKind:
+  type: string
+  description: 名单批次类型（org.roster_batches.kind CHECK），决定导入后写入哪一类班级归属。
+  enum: [ADMIN, ELECTIVE]
+  example: ADMIN
+
+RosterBatchStatus:
+  type: string
+  description: |
+    名单批次状态（org.roster_batches.status CHECK）。PREVIEWED=已解析待确认；COMMITTED=已提交（唯一终态）；
+    FAILED=解析/校验失败。状态机见 08 §3（CAS PREVIEWED→COMMITTED，无回退）。
+  enum: [PREVIEWED, COMMITTED, FAILED]
+  example: PREVIEWED
+
+RosterImportCommitStatus:
+  type: string
+  description: PATCH /api/roster-imports/{id} 允许提交的目标状态；只允许 COMMITTED（08 §2.4 #2 的 CAS）。
+  enum: [COMMITTED]
+  example: COMMITTED
+

@@ -67,6 +67,7 @@ paths:
                       student_id: '2023123456'
                       avatar_url: ''
                     csrf_token: Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdoaWo
+                    must_change_password: false
         '401':
           $ref: './components/errors.yaml#/responses/Unauthenticated'
     post:
@@ -117,6 +118,7 @@ paths:
                       student_id: '2023123456'
                       avatar_url: ''
                     csrf_token: Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdoaWo
+                    must_change_password: false
         '400':
           $ref: './components/errors.yaml#/responses/BadRequest'
         '401':
@@ -152,13 +154,104 @@ paths:
               example: 'jufe_sid=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0'
         '403':
           $ref: './components/security.yaml#/responses/CsrfFailed'
+  # ── W2 公开注册（匿名创建：00 §5.1 例外，201 不带 Location；不返回会话）────
+  /api/auth/claim-registrations:
+    post:
+      operationId: postAuthClaimRegistration
+      tags: [auth]
+      summary: 学生认领注册
+      description: |
+        用 10 位学号 + 姓名匹配「该学生最近一条 committed 名单记录」后创建 STUDENT 账号（08 §2.2）。
+        成功 201 + 用户摘要，**不带 Location**（匿名创建、资源需登录，00 §5.1 例外）；不返回会话，前端随后登录。
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClaimRegistrationRequest'
+      responses:
+        '201':
+          description: 已创建（不带 Location）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserSummary'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+        '409':
+          $ref: './components/errors.yaml#/responses/Conflict'
+        '422':
+          $ref: './components/errors.yaml#/responses/Unprocessable'
+        '429':
+          $ref: './components/errors.yaml#/responses/RateLimited'
+  /api/auth/teacher-registrations:
+    post:
+      operationId: postAuthTeacherRegistration
+      tags: [auth]
+      summary: 教师邀请码注册
+      description: |
+        用邀请码创建 TEACHER 账号（08 §2.3）。邀请码哈希存 ops.system_configs，校验失败统一 422。
+        成功 201 + 用户摘要，**不带 Location**（同认领例外）；不返回会话。
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TeacherRegistrationRequest'
+      responses:
+        '201':
+          description: 已创建（不带 Location）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserSummary'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '409':
+          $ref: './components/errors.yaml#/responses/Conflict'
+        '422':
+          $ref: './components/errors.yaml#/responses/Unprocessable'
+        '429':
+          $ref: './components/errors.yaml#/responses/RateLimited'
+  # ── 本人改密（需会话；路由把 /api/auth/* 挂给公开生成 handler，故必须在 public.yaml）
+  /api/auth/password:
+    patch:
+      operationId: patchAuthPassword
+      tags: [auth]
+      summary: 修改自己的密码
+      description: |
+        当前密码 + 新密码。成功后递增 session_version：**其它设备上的旧会话立即失效**，本次会话保留。
+        当前密码错误统一 422（不区分账号状态，避免探测）；新密码走 Argon2id（ADR-017）与 10..128 长度策略。
+      security:
+        - sessionCookie: []
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordChangeRequest'
+      responses:
+        '204':
+          description: 已修改（无响应体）
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/security.yaml#/responses/CsrfFailed'
+        '422':
+          $ref: './components/errors.yaml#/responses/Unprocessable'
+
 components:
   securitySchemes:
     sessionCookie:
       $ref: './components/security.yaml#/securitySchemes/sessionCookie'
-    # pluginToken / pluginSessionToken 定义在 components/security.yaml（唯一来源），
-    # W1 追加 /api/plugin/* operation 时在此转出引用（W0 无插件 operation，提前引用会触发
-    # redocly no-unused-components 告警），届时同步更新本注释。
   schemas:
     UserRole:
       $ref: './components/enums.yaml#/UserRole'
@@ -178,6 +271,68 @@ components:
           type: string
           description: 密码明文（服务端 Argon2id 校验，不落日志）。
           minLength: 1
+          maxLength: 128
+    ClaimRegistrationRequest:
+      type: object
+      description: 学生认领注册请求（08 §2.2）。
+      required: [student_id, name, username, password]
+      additionalProperties: false
+      properties:
+        student_id:
+          type: string
+          description: 10 位学号（7 位输入由服务端归一为 10 位）。
+          pattern: '^[0-9]{10}$'
+        name:
+          type: string
+          description: 姓名；必须与名单记录精确匹配（trim 后比对）。
+          minLength: 1
+          maxLength: 64
+        username:
+          type: string
+          description: 期望用户名（3..32，字母/数字/下划线）。
+          pattern: '^[A-Za-z0-9_]{3,32}$'
+        password:
+          type: string
+          description: 密码明文（10..128，服务端 Argon2id）。
+          minLength: 10
+          maxLength: 128
+    TeacherRegistrationRequest:
+      type: object
+      description: 教师邀请码注册请求（08 §2.3）。
+      required: [invite_code, username, name, password]
+      additionalProperties: false
+      properties:
+        invite_code:
+          type: string
+          description: 教师邀请码（服务端只存哈希）。
+          minLength: 8
+          maxLength: 128
+        username:
+          type: string
+          pattern: '^[A-Za-z0-9_]{3,32}$'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        password:
+          type: string
+          minLength: 10
+          maxLength: 128
+    PasswordChangeRequest:
+      type: object
+      description: 本人改密请求。
+      required: [current_password, new_password]
+      additionalProperties: false
+      properties:
+        current_password:
+          type: string
+          description: 当前密码（校验失败统一 422）。
+          minLength: 1
+          maxLength: 128
+        new_password:
+          type: string
+          description: 新密码（10..128；不得与当前密码相同）。
+          minLength: 10
           maxLength: 128
     UserSummary:
       type: object
@@ -206,8 +361,8 @@ components:
           description: 头像地址；空串表示未设置。
     Session:
       type: object
-      description: 会话响应：用户摘要 + 后续不安全方法使用的 CSRF token。
-      required: [user, csrf_token]
+      description: 会话响应：用户摘要 + 后续不安全方法使用的 CSRF token + 是否必须先改密。
+      required: [user, csrf_token, must_change_password]
       additionalProperties: false
       properties:
         user:
@@ -215,3 +370,9 @@ components:
         csrf_token:
           type: string
           description: CSRF 双提交令牌（32B crypto/rand，存服务端 session data）；Cookie 认证的不安全方法回传于 X-CSRF-Token。
+        must_change_password:
+          type: boolean
+          description: |
+            是否必须先修改密码（true 表示当前密码是 seed / 管理员下发的临时密码）。
+            判定口径（零 DDL）：iam.users.password_changed_at IS NULL ⇔ 仍在使用初始/临时密码。
+            为 true 时，除「查会话 / 改密 / 登出」外的私有接口返回 403 FAILED_PRECONDITION。

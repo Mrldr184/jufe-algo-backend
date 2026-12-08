@@ -1,21 +1,13 @@
-# =============================================================================
-# private.yaml — 私有接口契约（oapi-codegen privateapi 生成入口；文档/TS 入口见 root.yaml）
-# 边界（ADR-005）：其余 /api/*（/api/users、/api/classes、/api/teams、/api/oj-accounts、/api/rankings、
-# /api/tasks、/api/culture/*、/api/bulletins、/api/export-jobs、/api/operation-logs 等，见 08 §4）。
-# 鉴权：全部私有 operation 默认浏览器会话 Cookie（sessionCookie）；不安全方法还须 X-CSRF-Token 双提交。
-# W0 阶段：仅建立文件 / security / tag 骨架，**不定义任何 W1+ 业务 operation**（不发明端点）。
-# 生成链：先 redocly bundle 再 oapi-codegen（W0-03）。
-# =============================================================================
 openapi: 3.1.2
 info:
   title: JUFE Algo 私有 API（private）
-  version: 0.1.0
+  version: 0.2.0
   summary: 枫零社算法训练数据平台 · 私有接口
   description: |
     枫零社算法训练数据平台（JUFE Algo）私有接口契约。全部 operation 默认要求会话 Cookie（sessionCookie），
     不安全方法还须 X-CSRF-Token 双提交（ADR-001）。插件公开接口在 public.yaml，不属于本文件。
 
-    **W0 阶段本文件只有骨架（paths 为空）**：W1 起按域追加 operation，tag 词汇表已在此固定；
+    本文件覆盖 W2 的 IAM（users）与 ORG（classes / roster-imports）资源（08 §4）；后续域按清单继续追加。
     每个 operation 必须显式 operationId（稳定 camelCase，禁止重复/留空）。
     OpenAPI 3.1 允许子集同 public.yaml：type: [T, "null"] + 普通 $ref；禁 webhooks/callbacks/$dynamicRef/
     unevaluatedProperties/复杂 oneOf 判别器。
@@ -27,28 +19,565 @@ servers:
     description: 同源相对路径（Nginx 反代 /api/，浏览器与 API 同域）。
 tags:
   - name: users
-    description: IAM：用户列表/详情/改密/密码重置（W1+）。
+    description: IAM：用户列表/详情/资料更新/管理员改角色状态/重置密码。
   - name: classes
-    description: ORG：班级治理/成员/名单导入（W1+）。
+    description: ORG：班级列表/创建/详情/更新/归档/成员/合并。
+  - name: roster-imports
+    description: ORG：名单导入（multipart）、批次列表/详情、COMMITTED 提交、模板下载。
   - name: teams
-    description: TEAM：团队/成员/申请/转让（W1+）。
+    description: TEAM：团队/成员/申请/转让（W3+）。
   - name: oj-accounts
-    description: OJI：OJ 绑定/换绑/解绑、同步任务、插件授权（W1+）。
+    description: OJI：OJ 绑定/换绑/解绑、同步任务、插件授权（W3+）。
   - name: statistics
-    description: OJD：个人/班级/团队统计、排行榜、提交、比赛（W1+）。
+    description: OJD：个人/班级/团队统计、排行榜、提交、比赛（W3+）。
   - name: tasks
-    description: TASK：任务/判定/统计/进度/归档（W1+）。
+    description: TASK：任务/判定/统计/进度/归档（W4+）。
   - name: culture
-    description: CUL：文化文章/审核/互动/荣誉墙/图片（W1+）。
+    description: CUL：文化文章/审核/互动/荣誉墙/图片（W4+）。
   - name: bulletins
-    description: CNT：公告/会话/广播（W1+）。
+    description: CNT：公告/会话/广播（W4+）。
   - name: exports
-    description: EXP：历史做题记录导出（W1+）。
+    description: EXP：历史做题记录导出（W5+）。
   - name: ops
-    description: ADM/OPS：操作日志/系统配置/后台治理（W1+）。
+    description: ADM/OPS：操作日志/系统配置/后台治理（W5+）。
 security:
   - sessionCookie: []
-paths: {}
+paths:
+  # ── users（IAM）────────────────────────────────────────────────────────
+  /api/users:
+    get:
+      operationId: getUsers
+      tags: [users]
+      summary: 用户列表（staff）
+      description: |
+        分页列出用户，支持 role/status/class_id/keyword 过滤。仅 staff（教师/助教/管理员）可读；
+        学生走统计接口（08 §0.1 classes.read）。游标分页，不返回 total。
+      parameters:
+        - $ref: './components/pagination.yaml#/parameters/Limit'
+        - $ref: './components/pagination.yaml#/parameters/Cursor'
+        - name: role
+          in: query
+          required: false
+          description: 按角色过滤。
+          schema:
+            $ref: './components/enums.yaml#/UserRole'
+        - name: status
+          in: query
+          required: false
+          description: 按状态过滤（缺省不过滤）。
+          schema:
+            $ref: './components/enums.yaml#/UserStatus'
+        - name: class_id
+          in: query
+          required: false
+          description: 按当前班级过滤（行政班或选修班命中即可）。
+          schema:
+            type: string
+            format: uuid
+        - name: keyword
+          in: query
+          required: false
+          description: 模糊匹配 username / name / student_id（忽略前后空白）。
+          schema:
+            type: string
+            maxLength: 64
+      responses:
+        '200':
+          description: 用户页
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsersPage'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+  /api/users/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 用户 UUIDv7。
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getUser
+      tags: [users]
+      summary: 用户详情
+      description: |
+        本人或 staff 可读。字段可见性受 08 §0.1 约束：student_id 仅本人/staff、email 仅 ADMIN；密码与令牌永不返回。
+      responses:
+        '200':
+          description: 用户详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+    patch:
+      operationId: patchUser
+      tags: [users]
+      summary: 更新用户（本人改资料 / 管理员改角色状态）
+      description: |
+        本人可改 name/email；ADMIN 另可改 role/status（08 §2.19）。
+        **student_id 禁止修改**：请求体出现非 null 的 student_id 一律 422 UNPROCESSABLE（学号纠正走删号重建 + 名单重导）。
+        ADMIN 不得改自己的 role/status，也不得修改其他 ADMIN（403）。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserPatchRequest'
+      responses:
+        '200':
+          description: 更新后的用户
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+        '422':
+          $ref: './components/errors.yaml#/responses/Unprocessable'
+  /api/users/{id}/password-resets:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 目标用户 UUIDv7。
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: postUserPasswordReset
+      tags: [users]
+      summary: 重置用户密码（管理员）
+      description: |
+        生成一次性临时密码并在本次响应中返回（08 §2.19）。服务端只存 Argon2id 哈希；
+        临时密码不落库明文、不写日志，用户下次登录后必须修改。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      responses:
+        '200':
+          description: 一次性临时密码（仅本次返回）
+          headers:
+            Cache-Control:
+              description: 含一次性凭据，禁止缓存。
+              schema:
+                type: string
+              example: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PasswordResetResponse'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+        '429':
+          $ref: './components/errors.yaml#/responses/RateLimited'
+  # ── classes（ORG）───────────────────────────────────────────────────────
+  /api/classes:
+    get:
+      operationId: getClasses
+      tags: [classes]
+      summary: 班级列表
+      description: 分页列出班级，可按 type/status 过滤（缺省只返回 ACTIVE）；学生不读列表（走统计接口）。
+      parameters:
+        - $ref: './components/pagination.yaml#/parameters/Limit'
+        - $ref: './components/pagination.yaml#/parameters/Cursor'
+        - name: type
+          in: query
+          required: false
+          description: 班级类型过滤。
+          schema:
+            $ref: './components/enums.yaml#/ClassType'
+        - name: status
+          in: query
+          required: false
+          description: 状态过滤；缺省 ACTIVE。
+          schema:
+            $ref: './components/enums.yaml#/ClassStatus'
+      responses:
+        '200':
+          description: 班级页
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClassesPage'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+    post:
+      operationId: postClass
+      tags: [classes]
+      summary: 创建班级（管理员）
+      description: 同类型同名（大小写不敏感）仅 ACTIVE 唯一；同名已归档班级会被恢复为 ACTIVE（08 §2.5 #1）。成功 201 + Location。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClassCreateRequest'
+      responses:
+        '201':
+          description: 已创建
+          headers:
+            Location:
+              description: 新班级地址（/api/classes/{id}）。
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Class'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '409':
+          $ref: './components/errors.yaml#/responses/Conflict'
+  /api/classes/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 班级 UUIDv7。
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getClass
+      tags: [classes]
+      summary: 班级详情
+      responses:
+        '200':
+          description: 班级详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Class'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+    patch:
+      operationId: patchClass
+      tags: [classes]
+      summary: 更新班级（管理员）
+      description: 可改名/学院/专业；**类型不可修改**（08 §2.5 #1，请求体不含 type）。同类型同名冲突返回 409。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClassPatchRequest'
+      responses:
+        '200':
+          description: 更新后的班级
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Class'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+        '409':
+          $ref: './components/errors.yaml#/responses/Conflict'
+    delete:
+      operationId: deleteClass
+      tags: [classes]
+      summary: 归档班级（管理员）
+      description: 删除即归档（status=ARCHIVED）。仍有成员引用时 409 FAILED_PRECONDITION，需先转班或合并（08 §2.5 #2）。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      responses:
+        '204':
+          description: 已归档（无响应体）
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+        '409':
+          $ref: './components/errors.yaml#/responses/Conflict'
+  /api/classes/{id}/members:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 班级 UUIDv7。
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getClassMembers
+      tags: [classes]
+      summary: 班级成员
+      description: 分页返回当前归属该班的学生（行政班或选修班命中），游标分页。
+      parameters:
+        - $ref: './components/pagination.yaml#/parameters/Limit'
+        - $ref: './components/pagination.yaml#/parameters/Cursor'
+      responses:
+        '200':
+          description: 成员页
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsersPage'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+  /api/class-merges:
+    post:
+      operationId: postClassMerge
+      tags: [classes]
+      summary: 合并班级（管理员）
+      description: 把源班成员归属迁到目标班并归档源班（08 §2.5 #3）。要求同类型、目标 ACTIVE；重复合并 409。合并不是可寻址资源，返回 200 + 摘要。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClassMergeRequest'
+      responses:
+        '200':
+          description: 合并结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClassMergeResponse'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+        '409':
+          $ref: './components/errors.yaml#/responses/Conflict'
+        '422':
+          $ref: './components/errors.yaml#/responses/Unprocessable'
+  # ── roster-imports（ORG）────────────────────────────────────────────────
+  /api/roster-imports:
+    get:
+      operationId: getRosterImports
+      tags: [roster-imports]
+      summary: 名单批次列表（管理员）
+      description: 按 kind/status 过滤的分页列表；同一 (kind, sha256) 的 PREVIEWED/COMMITTED 批次唯一（07 §3.3）。
+      parameters:
+        - $ref: './components/pagination.yaml#/parameters/Limit'
+        - $ref: './components/pagination.yaml#/parameters/Cursor'
+        - name: kind
+          in: query
+          required: false
+          description: 批次类型过滤。
+          schema:
+            $ref: './components/enums.yaml#/RosterBatchKind'
+        - name: status
+          in: query
+          required: false
+          description: 批次状态过滤。
+          schema:
+            $ref: './components/enums.yaml#/RosterBatchStatus'
+      responses:
+        '200':
+          description: 批次页
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RosterImportsPage'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+    post:
+      operationId: postRosterImport
+      tags: [roster-imports]
+      summary: 上传名单（管理员，multipart）
+      description: |
+        上传 xlsx/csv（≤5MB、≤2000 行、BOM/GBK 兼容）→ 逐人对比「该学生最近一条 committed 记录」→
+        写 PREVIEWED 批次 + entries + diff，返回 201 + Location: /api/roster-imports/{id}。
+        整批校验失败（重复学号/异常行）不半写，返回 422 并给文件+行号。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/RosterImportCreateRequest'
+      responses:
+        '201':
+          description: 已创建 PREVIEWED 批次
+          headers:
+            Location:
+              description: 批次地址（/api/roster-imports/{id}）。
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RosterImport'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '409':
+          $ref: './components/errors.yaml#/responses/Conflict'
+        '413':
+          $ref: './components/errors.yaml#/responses/PayloadTooLarge'
+        '415':
+          $ref: './components/errors.yaml#/responses/UnsupportedMediaType'
+        '422':
+          $ref: './components/errors.yaml#/responses/Unprocessable'
+  /api/roster-imports/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 名单批次 UUIDv7。
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getRosterImport
+      tags: [roster-imports]
+      summary: 名单批次详情
+      description: 返回批次汇总与 preview diff；diff 为 null 表示该批次无 diff 快照（需重新上传）。
+      responses:
+        '200':
+          description: 批次详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RosterImport'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+    patch:
+      operationId: patchRosterImport
+      tags: [roster-imports]
+      summary: 提交名单批次（管理员）
+      description: |
+        仅允许 status=COMMITTED（CAS PREVIEWED→COMMITTED，08 §2.4 #2 / §3）。事务内重算 diff、建缺失班级（同名归档恢复）、
+        写 memberships + committed_at + 审计，返回 200 + 最新汇总。非 PREVIEWED 状态提交返回 409 FAILED_PRECONDITION。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RosterImportPatchRequest'
+      responses:
+        '200':
+          description: 提交后的批次
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RosterImport'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+        '409':
+          $ref: './components/errors.yaml#/responses/Conflict'
+        '422':
+          $ref: './components/errors.yaml#/responses/Unprocessable'
+  /api/roster-templates:
+    get:
+      operationId: getRosterTemplate
+      tags: [roster-imports]
+      summary: 下载名单模板（管理员）
+      description: 按 kind 返回 xlsx 模板（RFC 6266 filename/filename*，08 §2.4 #5）。
+      parameters:
+        - name: kind
+          in: query
+          required: true
+          description: 模板类型。
+          schema:
+            $ref: './components/enums.yaml#/RosterBatchKind'
+      responses:
+        '200':
+          description: xlsx 模板文件
+          headers:
+            Content-Disposition:
+              description: RFC 6266 附件名（含 filename* UTF-8 形式）。
+              schema:
+                type: string
+              example: 'attachment; filename="roster-admin.xlsx"; filename*=UTF-8''%E5%90%8D%E5%8D%95.xlsx'
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
 components:
   securitySchemes:
     sessionCookie:
@@ -56,3 +585,299 @@ components:
   parameters:
     CsrfToken:
       $ref: './components/security.yaml#/parameters/CsrfToken'
+  schemas:
+    UserRole:
+      $ref: './components/enums.yaml#/UserRole'
+    UserStatus:
+      $ref: './components/enums.yaml#/UserStatus'
+    ClassType:
+      $ref: './components/enums.yaml#/ClassType'
+    ClassStatus:
+      $ref: './components/enums.yaml#/ClassStatus'
+    RosterBatchKind:
+      $ref: './components/enums.yaml#/RosterBatchKind'
+    RosterBatchStatus:
+      $ref: './components/enums.yaml#/RosterBatchStatus'
+    RosterImportCommitStatus:
+      $ref: './components/enums.yaml#/RosterImportCommitStatus'
+    User:
+      type: object
+      description: 用户投影。字段可见性受 08 §0.1 约束（student_id 仅本人/staff，email 仅 ADMIN；密码/令牌永不返回）。
+      required: [id, username, name, role, status]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: UUIDv7 用户 ID。
+        username:
+          type: string
+          description: 用户名（3..32，字母/数字/下划线）。
+        name:
+          type: string
+          description: 姓名/昵称（1..64）。
+        role:
+          $ref: '#/components/schemas/UserRole'
+        status:
+          $ref: '#/components/schemas/UserStatus'
+        student_id:
+          type: [string, 'null']
+          description: 10 位学号；未绑定为 null。
+          pattern: '^[0-9]{10}$'
+        email:
+          type: [string, 'null']
+          description: 邮箱；仅 ADMIN 可见，其余角色恒为 null。
+        avatar_url:
+          type: string
+          description: 头像地址；空串表示未设置。
+        admin_class_id:
+          type: [string, 'null']
+          format: uuid
+          description: 当前行政班 ID（org.memberships 投影）。
+        admin_class_name:
+          type: [string, 'null']
+          description: 当前行政班名称。
+        elective_class_id:
+          type: [string, 'null']
+          format: uuid
+          description: 当前选修班 ID。
+        elective_class_name:
+          type: [string, 'null']
+          description: 当前选修班名称。
+        created_at:
+          type: string
+          format: date-time
+          description: 创建时间（RFC 3339 UTC）。
+    UserPatchRequest:
+      type: object
+      description: |
+        用户更新请求。本人可改 name/email；ADMIN 另可改 role/status。
+        student_id 为**拒改字段**：出现非 null 值时服务端返回 422 UNPROCESSABLE。
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          description: 姓名/昵称（1..64）。
+          minLength: 1
+          maxLength: 64
+        email:
+          type: [string, 'null']
+          description: 邮箱；null 表示清空。
+        role:
+          $ref: '#/components/schemas/UserRole'
+        status:
+          $ref: '#/components/schemas/UserStatus'
+        student_id:
+          type: [string, 'null']
+          description: 禁止修改；出现非 null 值即 422（学号纠正走删号重建 + 名单重导）。
+          pattern: '^[0-9]{10}$'
+    PasswordResetResponse:
+      type: object
+      description: 管理员重置密码的响应；临时密码明文只在此次响应出现一次。
+      required: [temporary_password]
+      additionalProperties: false
+      properties:
+        temporary_password:
+          type: string
+          description: 一次性临时密码（客户端必须提示用户尽快修改）。
+    Class:
+      type: object
+      description: 班级（org.classes）。
+      required: [id, type, name, status, created_at, updated_at]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: 班级 UUIDv7。
+        type:
+          $ref: '#/components/schemas/ClassType'
+        name:
+          type: string
+          description: 班级名称（1..128）。
+        college:
+          type: string
+          description: 学院；空串表示未填写。
+        major:
+          type: string
+          description: 专业；空串表示未填写。
+        status:
+          $ref: '#/components/schemas/ClassStatus'
+        member_count:
+          type: integer
+          minimum: 0
+          description: 当前引用该班的学生数（含离校/毕业，用于「有成员禁删」）。
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    ClassCreateRequest:
+      type: object
+      description: 创建班级。type 创建后不可改（08 §2.5 #1）。
+      required: [type, name]
+      additionalProperties: false
+      properties:
+        type:
+          $ref: '#/components/schemas/ClassType'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: 班级名称。
+        college:
+          type: string
+          maxLength: 128
+          description: 学院（可选）。
+        major:
+          type: string
+          maxLength: 128
+          description: 专业（可选）。
+    ClassPatchRequest:
+      type: object
+      description: 更新班级；**不含 type**（类型不可改）。
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: 新名称。
+        college:
+          type: string
+          maxLength: 128
+          description: 学院。
+        major:
+          type: string
+          maxLength: 128
+          description: 专业。
+    ClassMergeRequest:
+      type: object
+      description: 合并班级：源班成员迁到目标班后归档源班（同类型、目标 ACTIVE）。
+      required: [source_class_id, target_class_id]
+      additionalProperties: false
+      properties:
+        source_class_id:
+          type: string
+          format: uuid
+          description: 源班 ID（合并后归档）。
+        target_class_id:
+          type: string
+          format: uuid
+          description: 目标班 ID（必须 ACTIVE）。
+    ClassMergeResponse:
+      type: object
+      description: 合并结果摘要。
+      required: [source_class, target_class, moved_members]
+      additionalProperties: false
+      properties:
+        source_class:
+          $ref: '#/components/schemas/Class'
+        target_class:
+          $ref: '#/components/schemas/Class'
+        moved_members:
+          type: integer
+          minimum: 0
+          description: 迁移的成员数。
+    RosterImport:
+      type: object
+      description: 名单批次（org.roster_batches）。实现注意：契约字段名 diff 对应数据库列 org.roster_batches.diff（避免与 SQL 关键字/JSON 命名冲突）。
+      required: [id, kind, file_name, file_sha256, status, total_rows, added_rows, updated_rows, unchanged_rows, uploaded_by, created_at]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: '#/components/schemas/RosterBatchKind'
+        file_name:
+          type: string
+          description: 原始文件名。
+        file_size_bytes:
+          type: integer
+          minimum: 1
+          maximum: 5242880
+          description: 文件大小（字节，≤5MiB）。
+        file_sha256:
+          type: string
+          description: 文件 SHA-256（同 kind+sha256 的 PREVIEWED/COMMITTED 批次唯一）。
+        status:
+          $ref: '#/components/schemas/RosterBatchStatus'
+        total_rows:
+          type: integer
+          minimum: 0
+        added_rows:
+          type: integer
+          minimum: 0
+        updated_rows:
+          type: integer
+          minimum: 0
+        unchanged_rows:
+          type: integer
+          minimum: 0
+        diff:
+          type: [object, 'null']
+          description: preview diff 快照；null 表示无快照（需重新上传）。
+          additionalProperties: true
+        uploaded_by:
+          type: string
+          format: uuid
+          description: 上传者用户 ID。
+        created_at:
+          type: string
+          format: date-time
+        committed_at:
+          type: [string, 'null']
+          format: date-time
+          description: 提交时间；PREVIEWED 为 null。
+    RosterImportCreateRequest:
+      type: object
+      description: 名单上传的 multipart 请求体（xlsx/csv）。
+      required: [kind, file]
+      additionalProperties: false
+      properties:
+        kind:
+          $ref: '#/components/schemas/RosterBatchKind'
+        file:
+          type: string
+          format: binary
+          description: 名单文件（xlsx/csv，≤5MB、≤2000 行）。
+    RosterImportPatchRequest:
+      type: object
+      description: 提交名单批次；只允许 status=COMMITTED（CAS PREVIEWED→COMMITTED）。
+      required: [status]
+      additionalProperties: false
+      properties:
+        status:
+          $ref: '#/components/schemas/RosterImportCommitStatus'
+    UsersPage:
+      description: 游标分页页对象（items 已具体化，link 六字段复用 Page）。
+      allOf:
+        - $ref: './components/page.yaml#/Page'
+        - type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/User'
+    ClassesPage:
+      description: 游标分页页对象（items 已具体化，link 六字段复用 Page）。
+      allOf:
+        - $ref: './components/page.yaml#/Page'
+        - type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/Class'
+    RosterImportsPage:
+      description: 游标分页页对象（items 已具体化，link 六字段复用 Page）。
+      allOf:
+        - $ref: './components/page.yaml#/Page'
+        - type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/RosterImport'

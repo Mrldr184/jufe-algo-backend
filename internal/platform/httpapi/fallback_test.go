@@ -15,7 +15,12 @@ import (
 // stubStrict implements the generated StrictServerInterface so the test can mount
 // the REAL generated handler (which is what leaks text/plain 404/405 from its
 // inner ServeMux). Using a hand-written stub mux would not prove the fix.
-type stubStrict struct{}
+// stubStrict satisfies the generated interface via embedding: contract-first means
+// operations land in the spec before their IAM handlers exist, and this test only
+// exercises the routing/fallback layer.
+type stubStrict struct {
+	publicapi.StrictServerInterface
+}
 
 func (stubStrict) GetAuthSession(context.Context, publicapi.GetAuthSessionRequestObject) (publicapi.GetAuthSessionResponseObject, error) {
 	return nil, nil
@@ -27,6 +32,12 @@ func (stubStrict) PostAuthSession(context.Context, publicapi.PostAuthSessionRequ
 
 func (stubStrict) DeleteAuthSession(context.Context, publicapi.DeleteAuthSessionRequestObject) (publicapi.DeleteAuthSessionResponseObject, error) {
 	return nil, nil
+}
+
+// PatchAuthPassword keeps the stub satisfying the generated interface as the
+// public contract grows (contract-first: new operations land before handlers).
+func (stubStrict) PatchAuthPassword(context.Context, publicapi.PatchAuthPasswordRequestObject) (publicapi.PatchAuthPasswordResponseObject, error) {
+	return publicapi.PatchAuthPassword204Response{}, nil
 }
 
 // newPlatformRouterWithGeneratedHandlers mounts the real generated public handler
