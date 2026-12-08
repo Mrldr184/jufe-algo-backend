@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"errors"
 	"time"
 
 	"jufe-algo/internal/platform/problem"
@@ -29,14 +30,67 @@ func ErrTargetIDRequired() *problem.Error {
 	return problem.ErrUnprocessable("该目标类型必须提供 target_id。")
 }
 
+// ErrForbiddenTarget is the contract's 403 for a class the caller may not see
+// (missing target and out-of-scope target must be indistinguishable).
+func ErrForbiddenTarget() *problem.Error {
+	return problem.ErrForbidden("导出目标不存在或无权访问。")
+}
+
+// ErrInFlight is the 409 FAILED_PRECONDITION for a second concurrent export.
+func ErrInFlight() *problem.Error {
+	return problem.New(problem.FailedPrecondition, "已有进行中的导出任务，请等待其完成。")
+}
+
+// FailureKind is the stable worker error_code vocabulary (max 64 chars).
+type FailureKind string
+
+// Worker failure codes written to export_jobs.error_code.
+const (
+	FailureTooLarge          FailureKind = "TOO_LARGE"
+	FailureTargetUnavailable FailureKind = "UNSUPPORTED_TARGET"
+	FailureEmptyScope        FailureKind = "EMPTY_SCOPE"
+	FailureInternal          FailureKind = "INTERNAL"
+)
+
+// RuleError wraps a boundary error with the worker's stable classification.
+// It unwraps to *problem.Error so the HTTP boundary still maps it once.
+type RuleError struct {
+	Kind FailureKind
+	Err  *problem.Error
+}
+
+// Error implements the error interface.
+func (e *RuleError) Error() string {
+	if e == nil || e.Err == nil {
+		return "export: rule error"
+	}
+	return e.Err.Error()
+}
+
+// Unwrap exposes the boundary problem (errors.As reaches it).
+func (e *RuleError) Unwrap() error { return e.Err }
+
+func ruleError(kind FailureKind, err *problem.Error) *RuleError {
+	return &RuleError{Kind: kind, Err: err}
+}
+
+// FailureKindOf maps any worker failure to the stable error_code vocabulary.
+func FailureKindOf(err error) FailureKind {
+	var rule *RuleError
+	if errors.As(err, &rule) && rule.Kind != "" {
+		return rule.Kind
+	}
+	return FailureInternal
+}
+
 // ErrTargetUnavailable is the explicit 422 for TEAM/TASK until W4 readers land.
-func ErrTargetUnavailable() *problem.Error {
-	return problem.ErrUnprocessable("该导出目标类型暂不可用，请稍后再试。")
+func ErrTargetUnavailable() error {
+	return ruleError(FailureTargetUnavailable, problem.ErrUnprocessable("该导出目标类型暂不可用，请稍后再试。"))
 }
 
 // ErrEmptyScope is the 422 for a target with no members or an empty platform set.
-func ErrEmptyScope() *problem.Error {
-	return problem.ErrUnprocessable("导出范围为空，请重新选择。")
+func ErrEmptyScope() error {
+	return ruleError(FailureEmptyScope, problem.ErrUnprocessable("导出范围为空，请重新选择。"))
 }
 
 // ErrRangeInvalid is the 422 for from_at >= to_at.
@@ -46,8 +100,9 @@ func ErrRangeInvalid() *problem.Error {
 
 // ErrTooLarge is the synchronous 422 for over-limit create requests; the worker
 // records the same condition as FAILED error_code=TOO_LARGE.
-func ErrTooLarge() *problem.Error {
-	return problem.New(problem.Unprocessable, "导出范围超出上限（最多 300 人、200000 行）。")
+func ErrTooLarge() error {
+	return ruleError(FailureTooLarge,
+		problem.New(problem.Unprocessable, "导出范围超出上限（最多 300 人、200000 行）。"))
 }
 
 // ErrRateLimit is the 429; Retry-After is carried in problem metadata so the
