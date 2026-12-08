@@ -168,31 +168,14 @@ func TestW3PluginChain(t *testing.T) {
 
 	status, _, payload = w3Do(t, bare, stack.baseURL, http.MethodPost, "/api/plugin/tokens",
 		map[string]any{"code": claim.PluginCode, "code_verifier": verifier}, w3PluginHeaders(nil))
-	var deviceToken w3PluginToken
-	switch status {
-	case http.StatusOK:
-		deviceToken = decodeW4JSON[w3PluginToken](t, payload)
-		if deviceToken.Token == "" || deviceToken.Token == claim.PluginCode {
-			t.Fatalf("device token 必须非空且不同于一次性 code")
-		}
-		requireW4Equal(t, deviceToken.Scope, "oj.sync", "token scope")
-		if ttl := deviceToken.ExpiresAt.Sub(now); ttl < 89*24*time.Hour || ttl > 91*24*time.Hour {
-			t.Fatalf("device token 有效期 = %v，want 90 天（08 §2.8-4）", ttl)
-		}
-	case http.StatusUnprocessableEntity:
-		// KNOWN DEFECT（报告，不硬断言）：内部 oji 仓储的 pluginFromRow 没有把
-		// oj.plugin_authorizations.challenge 映射到 app.PluginAuthorization.Challenge
-		// （internal/oji/internal/repo/plugin_repo.go:138-146），Exchange 里
-		// VerifyPKCE(verifier, pending.Challenge="") 恒失败，任何合法 code+verifier 都
-		// 只能拿到 422「授权码无效或已使用」。期望：200 + 90 天 device token（08 §2.8-2）。
-		// 修复后上面 status==200 分支会自动变成硬断言；这里用测试夹具直接激活同一授权行
-		// （与 test/oji 的 seedAuthorization 同法），让 token 之后的同步→统计→排行链路
-		// 仍然被真实 HTTP 链路覆盖。
-		t.Logf("KNOWN DEFECT: POST /api/plugin/tokens = 422（challenge 未映射，repo pluginFromRow）; " +
-			"期望 200 + device token（08 §2.8-2，public.yaml PluginTokenResponse）")
-		deviceToken = w3ActivateAuthorizationFixture(t, conn, grant.ID, now)
-	default:
-		t.Fatalf("POST /api/plugin/tokens = %d, want 200；body=%s", status, payload)
+	requireW4Status(t, status, payload, http.StatusOK, "POST /api/plugin/tokens")
+	deviceToken := decodeW4JSON[w3PluginToken](t, payload)
+	if deviceToken.Token == "" || deviceToken.Token == claim.PluginCode {
+		t.Fatalf("device token 必须非空且不同于一次性 code")
+	}
+	requireW4Equal(t, deviceToken.Scope, "oj.sync", "token scope")
+	if ttl := deviceToken.ExpiresAt.Sub(now); ttl < 89*24*time.Hour || ttl > 91*24*time.Hour {
+		t.Fatalf("device token 有效期 = %v，want 90 天（08 §2.8-4）", ttl)
 	}
 
 	// 换取后授权变 ACTIVE；列表仍不得回显 token 明文。
@@ -545,22 +528,6 @@ func w3SeedStudent(t *testing.T, conn *pgx.Conn) string {
 		WHERE id = $1::uuid AND role = 'STUDENT' AND status = 'ACTIVE' AND is_test = false`,
 		id.String()), 1, "DB 事实：学生 ACTIVE、非教师、非测试号（排行榜资格，08 §1）")
 	return id.String()
-}
-
-// w3ActivateAuthorizationFixture 是 **已知缺陷的测试夹具**：当正式 Exchange 不可用时，
-// 直接把同一授权行激活为 ACTIVE 并写入已知 device token 的 sha256（服务端只存哈希，
-// 与 08 §2.8 的落库形态一致），用来继续覆盖 token 之后的真实 HTTP 链路。
-// 修复 internal/oji/internal/repo/plugin_repo.go:138-146 后，本函数不再被调用。
-func w3ActivateAuthorizationFixture(t *testing.T, conn *pgx.Conn, authorizationID string,
-	now time.Time) w3PluginToken {
-	t.Helper()
-	token := "w3-fixture-device-token-downstream-only"
-	sum := sha256.Sum256([]byte(token))
-	w4Exec(t, conn, `UPDATE oj.plugin_authorizations
-		SET status = 'ACTIVE', token_hash = $2, consumed_at = now(), expires_at = $3
-		WHERE id = $1::uuid`,
-		authorizationID, hex.EncodeToString(sum[:]), now.Add(90*24*time.Hour).UTC())
-	return w3PluginToken{Token: token, ExpiresAt: now.Add(90 * 24 * time.Hour), Scope: "oj.sync"}
 }
 
 // ===========================================================================
