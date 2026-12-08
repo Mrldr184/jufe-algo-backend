@@ -58,6 +58,9 @@ type Module struct {
 	ClassStats *ClassStatsOJDHandler
 	// ClassMembers adapts ORG's app Reader for OJD class statistics.
 	ClassMembers app.ClassMemberSource
+	// TaskJudge is the narrow batch read port TASK's judging engine consumes
+	// (08 §2.11-2). It is the repo implementation, not an HTTP surface.
+	TaskJudge app.TaskJudgeSource
 }
 
 // New builds the module: repo -> use cases -> http adapter.
@@ -82,7 +85,7 @@ func New(deps Deps) *Module {
 		SignalsWorker: worker.NewSignalsWorker(signals, deps.Logger),
 		Signals:       signals,
 		Submissions:   submissions, Statistics: statistics, Ingest: ingest, Resolve: resolve,
-		Rankings: rankings, Contests: contests}
+		Rankings: rankings, Contests: contests, TaskJudge: store}
 }
 
 // idAdapter adapts platform/ids to the narrow app port.
