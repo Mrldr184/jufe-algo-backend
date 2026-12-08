@@ -365,6 +365,18 @@ func (r *UserRepo) UsersByIDs(ctx context.Context, ids []uuid.UUID) ([]app.UserS
 	return summaries, nil
 }
 
+// ActiveUserIDs returns every ACTIVE, non-deleted user id in one query.
+//
+// CNT's broadcast fan-out reads this through IAM's Reader when the River job runs
+// (08 §2.14 #3); the list is deliberately not snapshotted at creation time.
+func (r *UserRepo) ActiveUserIDs(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := r.queriesFor(ctx).GetActiveUserIDs(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("iam: load active user ids: %w", err)
+	}
+	return rows, nil
+}
+
 // SessionVersion reads the authoritative counter used to invalidate stale sessions.
 //
 // A missing row means the account was deleted (or hard-removed): the middleware maps

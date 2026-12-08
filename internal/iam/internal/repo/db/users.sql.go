@@ -24,6 +24,34 @@ func (q *Queries) CountUsersByRole(ctx context.Context, role string) (int64, err
 	return count, err
 }
 
+const getActiveUserIDs = `-- name: GetActiveUserIDs :many
+SELECT id FROM iam.users
+WHERE status = 'ACTIVE'
+  AND deleted_at IS NULL
+ORDER BY id
+`
+
+// CNT 群发 fan-out：作业执行时取 ACTIVE 且未删除的用户 ID（08 §2.14 #3；执行时取，不是创建时快照）。
+func (q *Queries) GetActiveUserIDs(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, getActiveUserIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getSessionVersion = `-- name: GetSessionVersion :one
 SELECT session_version FROM iam.users WHERE id = $1::uuid AND deleted_at IS NULL
 `

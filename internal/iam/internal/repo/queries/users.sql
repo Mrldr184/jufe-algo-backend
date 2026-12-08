@@ -109,3 +109,10 @@ ORDER BY username, id;
 -- name: GetSessionVersion :one
 -- 私有请求比对 session_version 用（改密/停用/删号后旧会话必须失效）。
 SELECT session_version FROM iam.users WHERE id = sqlc.arg(id)::uuid AND deleted_at IS NULL;
+
+-- name: GetActiveUserIDs :many
+-- CNT 群发 fan-out：作业执行时取 ACTIVE 且未删除的用户 ID（08 §2.14 #3；执行时取，不是创建时快照）。
+SELECT id FROM iam.users
+WHERE status = 'ACTIVE'
+  AND deleted_at IS NULL
+ORDER BY id;

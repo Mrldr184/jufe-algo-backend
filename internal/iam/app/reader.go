@@ -14,6 +14,7 @@ import (
 type StudentIDLookup interface {
 	UsersByStudentIDs(ctx context.Context, studentIDs []string) (map[string]string, error)
 	UsersByIDs(ctx context.Context, ids []uuid.UUID) ([]UserSummary, error)
+	ActiveUserIDs(ctx context.Context) ([]uuid.UUID, error)
 	SessionVersion(ctx context.Context, userID string) (int, error)
 }
 
@@ -74,6 +75,17 @@ func (r *Reader) GetUsersByIDs(ctx context.Context, ids []string) ([]UserSummary
 		return nil, fmt.Errorf("reader: users by ids: %w", err)
 	}
 	return result, nil
+}
+
+// GetActiveUserIDs returns every ACTIVE, non-deleted user id (CNT broadcast
+// fan-out). The list is read when the River job runs, not when the broadcast is
+// created, so users activated later still receive it (08 §2.14 #3).
+func (r *Reader) GetActiveUserIDs(ctx context.Context) ([]uuid.UUID, error) {
+	ids, err := r.users.ActiveUserIDs(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("reader: active user ids: %w", err)
+	}
+	return ids, nil
 }
 
 // SessionVersion implements platform/session.VersionReader.

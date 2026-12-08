@@ -20,6 +20,9 @@ type fakeStudentLookup struct {
 	byIDCalls int
 	summaries []app.UserSummary
 
+	activeCalls int
+	active      []uuid.UUID
+
 	versionCalls int
 	version      int
 }
@@ -38,6 +41,14 @@ func (f *fakeStudentLookup) UsersByIDs(ctx context.Context, ids []uuid.UUID) ([]
 		return nil, f.err
 	}
 	return f.summaries, nil
+}
+
+func (f *fakeStudentLookup) ActiveUserIDs(ctx context.Context) ([]uuid.UUID, error) {
+	f.activeCalls++
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.active, nil
 }
 
 func (f *fakeStudentLookup) UsersByStudentIDs(ctx context.Context, ids []string) (map[string]string, error) {
@@ -124,6 +135,25 @@ func TestReaderUsersByIDsEmptyInputSkipsDatabase(t *testing.T) {
 	}
 	if lookup.byIDCalls != 0 {
 		t.Fatalf("lookup calls = %d, want 0", lookup.byIDCalls)
+	}
+}
+
+// TestReaderActiveUserIDsIsDelegated pins the CNT broadcast fan-out port: the
+// worker asks IAM for ACTIVE users at execution time.
+func TestReaderActiveUserIDsIsDelegated(t *testing.T) {
+	ids := []uuid.UUID{uuid.New(), uuid.New()}
+	lookup := &fakeStudentLookup{active: ids}
+	reader := app.NewReader(lookup)
+
+	result, err := reader.GetActiveUserIDs(context.Background())
+	if err != nil {
+		t.Fatalf("active user ids: %v", err)
+	}
+	if len(result) != 2 || result[0] != ids[0] {
+		t.Fatalf("result = %v, want %v", result, ids)
+	}
+	if lookup.activeCalls != 1 {
+		t.Fatalf("lookup calls = %d, want 1", lookup.activeCalls)
 	}
 }
 
