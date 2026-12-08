@@ -97,7 +97,7 @@ func (s *ClaimService) Claim(ctx context.Context, in ClaimInput) (ClaimResult, e
 	if err != nil {
 		return ClaimResult{}, err
 	}
-	writeAudit(ctx, s.logger, s.audit, Actor{ID: result.UserID, Name: result.Name, Role: "STUDENT"},
+	writeAudit(ctx, s.logger, s.audit, Actor{ID: result.UserID, Name: result.Name, Role: result.Role},
 		"auth.claim-register", "user", result.UserID, map[string]any{"studentId": result.StudentID})
 	return result, nil
 }
@@ -126,7 +126,10 @@ func (s *ClaimService) resolveClaimClasses(ctx context.Context, match domain.Cla
 			return nil, err
 		}
 		if !found || !class.IsActive() {
-			return nil, domain.FailedPrecondition("名单中的班级 %q 不存在或已归档，请联系管理员重新导入名单", name)
+			// 422 UNPROCESSABLE (Lead ruling): the roster data points at a class
+			// that does not exist / is archived — the data does not satisfy a
+			// precondition. 409 is reserved for CAS/uniqueness conflicts.
+			return nil, domain.Unprocessable("名单中的班级 %q 不存在或已归档，请联系管理员重新导入名单", name)
 		}
 		ids[name] = class.ID
 	}

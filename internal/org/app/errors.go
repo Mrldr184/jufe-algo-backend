@@ -11,10 +11,11 @@ import (
 //
 // It lives in app (not in the HTTP adapter) because both the private HTTP
 // handler and the claim registrar adapter (called by IAM's public handler) must
-// render the same status/code. A domain FailedPrecondition becomes 409: the
-// request is well-formed and the client cannot fix it by editing input — the
-// roster points at server-side data (a missing/archived class) that needs an
-// administrator to re-import. (422 would wrongly blame the request body.)
+// render the same status/code.
+//
+// Status choice (Lead ruling 2026-12-08): roster data pointing at a missing or
+// archived class is UNPROCESSABLE (422) — the data does not satisfy a
+// precondition. 409 stays reserved for CAS/uniqueness conflicts.
 func AsProblem(err error) error {
 	var de *domain.Error
 	if !errors.As(err, &de) {

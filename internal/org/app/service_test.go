@@ -411,7 +411,7 @@ func TestClaimService(t *testing.T) {
 func testLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }
-func TestClaimMissingClassMapsToConflict(t *testing.T) {
+func TestClaimMissingClassMapsToUnprocessable(t *testing.T) {
 	t.Parallel()
 	batches := newMemBatches()
 	classes := newMemClasses() // deliberately no class: roster points at missing data
@@ -425,16 +425,16 @@ func TestClaimMissingClassMapsToConflict(t *testing.T) {
 	if err == nil {
 		t.Fatal("claim with missing roster class accepted")
 	}
-	if code, ok := domain.CodeOf(err); !ok || code != domain.CodeFailedPrecondition {
-		t.Fatalf("domain code = %q/%v, want FAILED_PRECONDITION", code, ok)
+	if code, ok := domain.CodeOf(err); !ok || code != domain.CodeUnprocessable {
+		t.Fatalf("domain code = %q/%v, want UNPROCESSABLE", code, ok)
 	}
-	// F-4: the IAM-facing adapter maps it to 409 problem, never 500.
+	// F-4 (Lead ruling): maps to 422 UNPROCESSABLE, never 500.
 	mapped := AsProblem(err)
 	var problemErr *problem.Error
 	if !errors.As(mapped, &problemErr) {
 		t.Fatalf("AsProblem returned %T (%v), want *problem.Error", mapped, mapped)
 	}
-	if problemErr.Code != problem.FailedPrecondition || problem.StatusFor(problemErr.Code) != 409 {
-		t.Fatalf("problem = %+v status=%d, want FAILED_PRECONDITION/409", problemErr, problem.StatusFor(problemErr.Code))
+	if problemErr.Code != problem.Unprocessable || problem.StatusFor(problemErr.Code) != 422 {
+		t.Fatalf("problem = %+v status=%d, want UNPROCESSABLE/422", problemErr, problem.StatusFor(problemErr.Code))
 	}
 }
