@@ -1905,7 +1905,7 @@ type DailyActivityPoint struct {
 type ErrorCode string
 
 // ExportFormat 内层文件格式（export.export_jobs.format CHECK）。CSV=逗号分隔、TXT=Tab 分隔（TSV）；
-// 两者均为 UTF-8 BOM + CRLF 行尾、固定 6 列（提交时间/平台/题号/题名/题目链接/状态），
+// 两者均为 UTF-8 BOM + LF（\n）行尾、固定 6 列（提交时间/平台/题号/题名/题目链接/状态），
 // 零记录学生也生成「BOM + 表头」文件（08 §2.15 #6）。
 //
 // Example: CSV
@@ -1931,7 +1931,7 @@ type ExportJob struct {
 	FinishedAt *time.Time `json:"finished_at"`
 
 	// Format 内层文件格式（export.export_jobs.format CHECK）。CSV=逗号分隔、TXT=Tab 分隔（TSV）；
-	// 两者均为 UTF-8 BOM + CRLF 行尾、固定 6 列（提交时间/平台/题号/题名/题目链接/状态），
+	// 两者均为 UTF-8 BOM + LF（\n）行尾、固定 6 列（提交时间/平台/题号/题名/题目链接/状态），
 	// 零记录学生也生成「BOM + 表头」文件（08 §2.15 #6）。
 	//
 	//
@@ -1975,7 +1975,7 @@ type ExportJob struct {
 // 其余类型 target_id 必填，缺失 422 UNPROCESSABLE。options 省略等价于 {}。
 type ExportJobCreateRequest struct {
 	// Format 内层文件格式（export.export_jobs.format CHECK）。CSV=逗号分隔、TXT=Tab 分隔（TSV）；
-	// 两者均为 UTF-8 BOM + CRLF 行尾、固定 6 列（提交时间/平台/题号/题名/题目链接/状态），
+	// 两者均为 UTF-8 BOM + LF（\n）行尾、固定 6 列（提交时间/平台/题号/题名/题目链接/状态），
 	// 零记录学生也生成「BOM + 表头」文件（08 §2.15 #6）。
 	//
 	//
