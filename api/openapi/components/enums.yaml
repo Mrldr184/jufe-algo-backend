@@ -119,3 +119,42 @@ ContestPhase:
     由 start_at/end_at 与当前时间比较得出；end_at 为 null 时按「进行中/已开始」处理。
   enum: [UPCOMING, RUNNING, FINISHED]
   example: FINISHED
+
+# -----------------------------------------------------------------------------
+# W3 第二批（OJI / 插件）。取值与 07 §3.5 的 CHECK 约束逐值一致。
+# -----------------------------------------------------------------------------
+SyncMode:
+  type: string
+  description: 同步模式（oj.sync_states.mode CHECK）。SERVER=服务端抓取（CF/AtCoder/NowCoder/LEETCODE）；PLUGIN=浏览器插件同步（LUOGU/QOJ）。
+  enum: [SERVER, PLUGIN]
+  example: SERVER
+
+SyncStatus:
+  type: string
+  description: 同步状态（oj.sync_states.status CHECK）。SUCCEEDED/FAILED 为终态，之后回 IDLE 并保留 last_*。
+  enum: [IDLE, QUEUED, RUNNING, SUCCEEDED, FAILED]
+  example: IDLE
+
+SyncJobKind:
+  type: string
+  description: 同步作业类型（oj.sync_jobs.kind CHECK）。CRON=定时；MANUAL=手动刷新；BIND=绑定/换绑补投；REBUILD=重建。
+  enum: [CRON, MANUAL, BIND, REBUILD]
+  example: MANUAL
+
+SyncJobStatus:
+  type: string
+  description: 同步作业状态（oj.sync_jobs.status CHECK）。QUEUED/RUNNING→SUCCEEDED/FAILED/EXPIRED（2h 未推进置 EXPIRED）。
+  enum: [QUEUED, RUNNING, SUCCEEDED, FAILED, EXPIRED]
+  example: QUEUED
+
+PluginAuthorizationStatus:
+  type: string
+  description: 插件授权状态（oj.plugin_authorizations.status CHECK）。PENDING=已发授权码待领取；ACTIVE=已换取 device token；REVOKED=已撤销。
+  enum: [PENDING, ACTIVE, REVOKED]
+  example: ACTIVE
+
+PluginPlatform:
+  type: string
+  description: 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ 服务端抓取已硬禁用）。
+  enum: [LUOGU, QOJ]
+  example: LUOGU

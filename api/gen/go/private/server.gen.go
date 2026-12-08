@@ -78,19 +78,19 @@ func (e ClassType) Valid() bool {
 
 // Defines values for ContestPhase.
 const (
-	FINISHED ContestPhase = "FINISHED"
-	RUNNING  ContestPhase = "RUNNING"
-	UPCOMING ContestPhase = "UPCOMING"
+	ContestPhaseFINISHED ContestPhase = "FINISHED"
+	ContestPhaseRUNNING  ContestPhase = "RUNNING"
+	ContestPhaseUPCOMING ContestPhase = "UPCOMING"
 )
 
 // Valid indicates whether the value is a known member of the ContestPhase enum.
 func (e ContestPhase) Valid() bool {
 	switch e {
-	case FINISHED:
+	case ContestPhaseFINISHED:
 		return true
-	case RUNNING:
+	case ContestPhaseRUNNING:
 		return true
-	case UPCOMING:
+	case ContestPhaseUPCOMING:
 		return true
 	default:
 		return false
@@ -211,6 +211,45 @@ func (e Platform) Valid() bool {
 	case PlatformNOWCODER:
 		return true
 	case PlatformQOJ:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PluginAuthorizationStatus.
+const (
+	PluginAuthorizationStatusACTIVE  PluginAuthorizationStatus = "ACTIVE"
+	PluginAuthorizationStatusPENDING PluginAuthorizationStatus = "PENDING"
+	PluginAuthorizationStatusREVOKED PluginAuthorizationStatus = "REVOKED"
+)
+
+// Valid indicates whether the value is a known member of the PluginAuthorizationStatus enum.
+func (e PluginAuthorizationStatus) Valid() bool {
+	switch e {
+	case PluginAuthorizationStatusACTIVE:
+		return true
+	case PluginAuthorizationStatusPENDING:
+		return true
+	case PluginAuthorizationStatusREVOKED:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PluginPlatform.
+const (
+	PluginPlatformLUOGU PluginPlatform = "LUOGU"
+	PluginPlatformQOJ   PluginPlatform = "QOJ"
+)
+
+// Valid indicates whether the value is a known member of the PluginPlatform enum.
+func (e PluginPlatform) Valid() bool {
+	switch e {
+	case PluginPlatformLUOGU:
+		return true
+	case PluginPlatformQOJ:
 		return true
 	default:
 		return false
@@ -364,6 +403,168 @@ func (e StatsPeriod) Valid() bool {
 	case StatsPeriodWEEK:
 		return true
 	case StatsPeriodYEAR:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SyncJobPlatform.
+const (
+	SyncJobPlatformATCODER     SyncJobPlatform = "ATCODER"
+	SyncJobPlatformCODEFORCES  SyncJobPlatform = "CODEFORCES"
+	SyncJobPlatformLEETCODE    SyncJobPlatform = "LEETCODE"
+	SyncJobPlatformLUOGU       SyncJobPlatform = "LUOGU"
+	SyncJobPlatformLessThannil SyncJobPlatform = "<nil>"
+	SyncJobPlatformNOWCODER    SyncJobPlatform = "NOWCODER"
+	SyncJobPlatformQOJ         SyncJobPlatform = "QOJ"
+)
+
+// Valid indicates whether the value is a known member of the SyncJobPlatform enum.
+func (e SyncJobPlatform) Valid() bool {
+	switch e {
+	case SyncJobPlatformATCODER:
+		return true
+	case SyncJobPlatformCODEFORCES:
+		return true
+	case SyncJobPlatformLEETCODE:
+		return true
+	case SyncJobPlatformLUOGU:
+		return true
+	case SyncJobPlatformLessThannil:
+		return true
+	case SyncJobPlatformNOWCODER:
+		return true
+	case SyncJobPlatformQOJ:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SyncJobCreateRequestPlatform.
+const (
+	SyncJobCreateRequestPlatformATCODER     SyncJobCreateRequestPlatform = "ATCODER"
+	SyncJobCreateRequestPlatformCODEFORCES  SyncJobCreateRequestPlatform = "CODEFORCES"
+	SyncJobCreateRequestPlatformLEETCODE    SyncJobCreateRequestPlatform = "LEETCODE"
+	SyncJobCreateRequestPlatformLUOGU       SyncJobCreateRequestPlatform = "LUOGU"
+	SyncJobCreateRequestPlatformLessThannil SyncJobCreateRequestPlatform = "<nil>"
+	SyncJobCreateRequestPlatformNOWCODER    SyncJobCreateRequestPlatform = "NOWCODER"
+	SyncJobCreateRequestPlatformQOJ         SyncJobCreateRequestPlatform = "QOJ"
+)
+
+// Valid indicates whether the value is a known member of the SyncJobCreateRequestPlatform enum.
+func (e SyncJobCreateRequestPlatform) Valid() bool {
+	switch e {
+	case SyncJobCreateRequestPlatformATCODER:
+		return true
+	case SyncJobCreateRequestPlatformCODEFORCES:
+		return true
+	case SyncJobCreateRequestPlatformLEETCODE:
+		return true
+	case SyncJobCreateRequestPlatformLUOGU:
+		return true
+	case SyncJobCreateRequestPlatformLessThannil:
+		return true
+	case SyncJobCreateRequestPlatformNOWCODER:
+		return true
+	case SyncJobCreateRequestPlatformQOJ:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SyncJobKind.
+const (
+	BIND    SyncJobKind = "BIND"
+	CRON    SyncJobKind = "CRON"
+	MANUAL  SyncJobKind = "MANUAL"
+	REBUILD SyncJobKind = "REBUILD"
+)
+
+// Valid indicates whether the value is a known member of the SyncJobKind enum.
+func (e SyncJobKind) Valid() bool {
+	switch e {
+	case BIND:
+		return true
+	case CRON:
+		return true
+	case MANUAL:
+		return true
+	case REBUILD:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SyncJobStatus.
+const (
+	SyncJobStatusEXPIRED   SyncJobStatus = "EXPIRED"
+	SyncJobStatusFAILED    SyncJobStatus = "FAILED"
+	SyncJobStatusQUEUED    SyncJobStatus = "QUEUED"
+	SyncJobStatusRUNNING   SyncJobStatus = "RUNNING"
+	SyncJobStatusSUCCEEDED SyncJobStatus = "SUCCEEDED"
+)
+
+// Valid indicates whether the value is a known member of the SyncJobStatus enum.
+func (e SyncJobStatus) Valid() bool {
+	switch e {
+	case SyncJobStatusEXPIRED:
+		return true
+	case SyncJobStatusFAILED:
+		return true
+	case SyncJobStatusQUEUED:
+		return true
+	case SyncJobStatusRUNNING:
+		return true
+	case SyncJobStatusSUCCEEDED:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SyncMode.
+const (
+	PLUGIN SyncMode = "PLUGIN"
+	SERVER SyncMode = "SERVER"
+)
+
+// Valid indicates whether the value is a known member of the SyncMode enum.
+func (e SyncMode) Valid() bool {
+	switch e {
+	case PLUGIN:
+		return true
+	case SERVER:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SyncStatus.
+const (
+	SyncStatusFAILED    SyncStatus = "FAILED"
+	SyncStatusIDLE      SyncStatus = "IDLE"
+	SyncStatusQUEUED    SyncStatus = "QUEUED"
+	SyncStatusRUNNING   SyncStatus = "RUNNING"
+	SyncStatusSUCCEEDED SyncStatus = "SUCCEEDED"
+)
+
+// Valid indicates whether the value is a known member of the SyncStatus enum.
+func (e SyncStatus) Valid() bool {
+	switch e {
+	case SyncStatusFAILED:
+		return true
+	case SyncStatusIDLE:
+		return true
+	case SyncStatusQUEUED:
+		return true
+	case SyncStatusRUNNING:
+		return true
+	case SyncStatusSUCCEEDED:
 		return true
 	default:
 		return false
@@ -760,6 +961,52 @@ type HeatmapTotals struct {
 	Submits int  `json:"submits"`
 }
 
+// OJAccount 平台绑定 + 同步状态摘要（进度属 OJI）。
+type OJAccount struct {
+	BindingVersion     int                `json:"binding_version"`
+	BoundAt            *time.Time         `json:"bound_at,omitempty"`
+	ConsecutiveFailure *int               `json:"consecutive_failure,omitempty"`
+	Id                 openapi_types.UUID `json:"id"`
+	LastFetchedCount   *int               `json:"last_fetched_count"`
+	LastSuccessAt      *time.Time         `json:"last_success_at"`
+
+	// Mode 同步模式（oj.sync_states.mode CHECK）。SERVER=服务端抓取（CF/AtCoder/NowCoder/LEETCODE）；PLUGIN=浏览器插件同步（LUOGU/QOJ）。
+	//
+	// Example: SERVER
+	Mode            SyncMode `json:"mode"`
+	PendingFullSync *bool    `json:"pending_full_sync,omitempty"`
+
+	// Platform OJ 平台（07 §3.6 / ADR-018 的 6 平台；力扣只支持中国站 leetcode.cn）。数据库侧为 ojdata.*.platform CHECK 枚举。
+	//
+	// Example: CODEFORCES
+	Platform Platform `json:"platform"`
+
+	// Status 同步状态（oj.sync_states.status CHECK）。SUCCEEDED/FAILED 为终态，之后回 IDLE 并保留 last_*。
+	//
+	// Example: IDLE
+	Status   SyncStatus `json:"status"`
+	Username string     `json:"username"`
+}
+
+// OJAccountCreateRequest 绑定请求。
+type OJAccountCreateRequest struct {
+	// Platform OJ 平台（07 §3.6 / ADR-018 的 6 平台；力扣只支持中国站 leetcode.cn）。数据库侧为 ojdata.*.platform CHECK 枚举。
+	//
+	// Example: CODEFORCES
+	Platform Platform `json:"platform"`
+	Username string   `json:"username"`
+}
+
+// OJAccountList 我的绑定列表。
+type OJAccountList struct {
+	Items []OJAccount `json:"items"`
+}
+
+// OJAccountPatchRequest 换绑请求（只允许改 username）。
+type OJAccountPatchRequest struct {
+	Username string `json:"username"`
+}
+
 // Page 游标分页页对象。next 为 null 表示末页；prev 为 null 表示第一页。
 // 链接均为同源相对 URL（保留当前过滤/排序参数）；本对象不含 total（00 §5.1 #5）。
 //
@@ -825,6 +1072,67 @@ type PlatformStatistics struct {
 type PlatformStatisticsList struct {
 	Items []PlatformStatistics `json:"items"`
 }
+
+// PluginAuthorization 插件授权记录（**不含任何凭据**）。
+type PluginAuthorization struct {
+	ClientKind    *string            `json:"client_kind"`
+	ClientVersion *string            `json:"client_version"`
+	CreatedAt     *time.Time         `json:"created_at,omitempty"`
+	ExpiresAt     *time.Time         `json:"expires_at"`
+	Id            openapi_types.UUID `json:"id"`
+	LastUsedAt    *time.Time         `json:"last_used_at"`
+
+	// Platform 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ 服务端抓取已硬禁用）。
+	//
+	// Example: LUOGU
+	Platform    PluginPlatform `json:"platform"`
+	RevokedAt   *time.Time     `json:"revoked_at"`
+	RiskVersion *string        `json:"risk_version"`
+	Scope       string         `json:"scope"`
+
+	// Status 插件授权状态（oj.plugin_authorizations.status CHECK）。PENDING=已发授权码待领取；ACTIVE=已换取 device token；REVOKED=已撤销。
+	//
+	// Example: ACTIVE
+	Status PluginAuthorizationStatus `json:"status"`
+}
+
+// PluginAuthorizationCreateRequest 创建授权（body=platform）。
+type PluginAuthorizationCreateRequest struct {
+	// Platform 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ 服务端抓取已硬禁用）。
+	//
+	// Example: LUOGU
+	Platform PluginPlatform `json:"platform"`
+}
+
+// PluginAuthorizationGrant 授权码发放结果。claim_code 只在本响应出现一次，禁止记录/示例化。
+type PluginAuthorizationGrant struct {
+	AuthorizationUrl string `json:"authorization_url"`
+
+	// ClaimCode 一次性领取码（仅本次返回；客户端不得落日志/持久化示例）。
+	ClaimCode          *string            `json:"claim_code,omitempty"`
+	ClaimCodeExpiresAt time.Time          `json:"claim_code_expires_at"`
+	Id                 openapi_types.UUID `json:"id"`
+
+	// Platform 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ 服务端抓取已硬禁用）。
+	//
+	// Example: LUOGU
+	Platform PluginPlatform `json:"platform"`
+}
+
+// PluginAuthorizationStatus 插件授权状态（oj.plugin_authorizations.status CHECK）。PENDING=已发授权码待领取；ACTIVE=已换取 device token；REVOKED=已撤销。
+//
+// Example: ACTIVE
+type PluginAuthorizationStatus string
+
+// PluginAuthorizationsResponse 我的授权列表。
+type PluginAuthorizationsResponse struct {
+	Items []PluginAuthorization `json:"items"`
+}
+
+// PluginPlatform 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ 服务端抓取已硬禁用）。
+//
+// Example: LUOGU
+type PluginPlatform string
 
 // Problem RFC 9457 problem details。所有错误（handler、Session/CSRF/限流中间件、Nginx error_page）均为
 // application/problem+json；未知/内部错误只回 INTERNAL + 通用文案，不回显内部信息。
@@ -1107,6 +1415,102 @@ type SubmissionsPage struct {
 	Prev         *string                `json:"prev"`
 	Self         string                 `json:"self"`
 }
+
+// SyncJob 同步作业。
+type SyncJob struct {
+	CreatedAt    time.Time          `json:"created_at"`
+	ErrorCode    *string            `json:"error_code"`
+	ErrorMessage *string            `json:"error_message"`
+	FinishedAt   *time.Time         `json:"finished_at"`
+	Id           openapi_types.UUID `json:"id"`
+
+	// Kind 同步作业类型（oj.sync_jobs.kind CHECK）。CRON=定时；MANUAL=手动刷新；BIND=绑定/换绑补投；REBUILD=重建。
+	//
+	// Example: MANUAL
+	Kind      SyncJobKind      `json:"kind"`
+	Platform  *SyncJobPlatform `json:"platform"`
+	StartedAt *time.Time       `json:"started_at"`
+
+	// Status 同步作业状态（oj.sync_jobs.status CHECK）。QUEUED/RUNNING→SUCCEEDED/FAILED/EXPIRED（2h 未推进置 EXPIRED）。
+	//
+	// Example: QUEUED
+	Status SyncJobStatus      `json:"status"`
+	UserId openapi_types.UUID `json:"user_id"`
+}
+
+// SyncJobPlatform defines model for SyncJob.Platform.
+type SyncJobPlatform string
+
+// SyncJobCreateRequest 创建作业。
+type SyncJobCreateRequest struct {
+	// Kind 同步作业类型（oj.sync_jobs.kind CHECK）。CRON=定时；MANUAL=手动刷新；BIND=绑定/换绑补投；REBUILD=重建。
+	//
+	// Example: MANUAL
+	Kind     SyncJobKind                   `json:"kind"`
+	Platform *SyncJobCreateRequestPlatform `json:"platform"`
+}
+
+// SyncJobCreateRequestPlatform defines model for SyncJobCreateRequest.Platform.
+type SyncJobCreateRequestPlatform string
+
+// SyncJobKind 同步作业类型（oj.sync_jobs.kind CHECK）。CRON=定时；MANUAL=手动刷新；BIND=绑定/换绑补投；REBUILD=重建。
+//
+// Example: MANUAL
+type SyncJobKind string
+
+// SyncJobStatus 同步作业状态（oj.sync_jobs.status CHECK）。QUEUED/RUNNING→SUCCEEDED/FAILED/EXPIRED（2h 未推进置 EXPIRED）。
+//
+// Example: QUEUED
+type SyncJobStatus string
+
+// SyncJobsPage 作业页（keyset）。
+type SyncJobsPage struct {
+	First string    `json:"first"`
+	Items []SyncJob `json:"items"`
+	Last  string    `json:"last"`
+	Next  *string   `json:"next"`
+	Prev  *string   `json:"prev"`
+	Self  string    `json:"self"`
+}
+
+// SyncMode 同步模式（oj.sync_states.mode CHECK）。SERVER=服务端抓取（CF/AtCoder/NowCoder/LEETCODE）；PLUGIN=浏览器插件同步（LUOGU/QOJ）。
+//
+// Example: SERVER
+type SyncMode string
+
+// SyncState 同步状态（OJI 运行态；不读 OJD）。
+type SyncState struct {
+	AccountId          openapi_types.UUID `json:"account_id"`
+	Checkpoint         *string            `json:"checkpoint"`
+	ConsecutiveFailure int                `json:"consecutive_failure"`
+	LastError          *string            `json:"last_error"`
+	LastFetchedCount   *int               `json:"last_fetched_count"`
+	LastFinishedAt     *time.Time         `json:"last_finished_at"`
+	LastStartedAt      *time.Time         `json:"last_started_at"`
+	LastSuccessAt      *time.Time         `json:"last_success_at"`
+
+	// Mode 同步模式（oj.sync_states.mode CHECK）。SERVER=服务端抓取（CF/AtCoder/NowCoder/LEETCODE）；PLUGIN=浏览器插件同步（LUOGU/QOJ）。
+	//
+	// Example: SERVER
+	Mode            SyncMode `json:"mode"`
+	PendingFullSync bool     `json:"pending_full_sync"`
+
+	// Platform OJ 平台（07 §3.6 / ADR-018 的 6 平台；力扣只支持中国站 leetcode.cn）。数据库侧为 ojdata.*.platform CHECK 枚举。
+	//
+	// Example: CODEFORCES
+	Platform Platform `json:"platform"`
+
+	// Status 同步状态（oj.sync_states.status CHECK）。SUCCEEDED/FAILED 为终态，之后回 IDLE 并保留 last_*。
+	//
+	// Example: IDLE
+	Status    SyncStatus `json:"status"`
+	UpdatedAt *time.Time `json:"updated_at,omitempty"`
+}
+
+// SyncStatus 同步状态（oj.sync_states.status CHECK）。SUCCEEDED/FAILED 为终态，之后回 IDLE 并保留 last_*。
+//
+// Example: IDLE
+type SyncStatus string
 
 // TeamStatistics 团队统计。
 type TeamStatistics struct {
@@ -1406,6 +1810,36 @@ type GetContestsParams struct {
 	Phase *ContestPhase `form:"phase,omitempty" json:"phase,omitempty"`
 }
 
+// PostOJAccountParams defines parameters for PostOJAccount.
+type PostOJAccountParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// DeleteOJAccountParams defines parameters for DeleteOJAccount.
+type DeleteOJAccountParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// PatchOJAccountParams defines parameters for PatchOJAccount.
+type PatchOJAccountParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// PostPluginAuthorizationParams defines parameters for PostPluginAuthorization.
+type PostPluginAuthorizationParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// DeletePluginAuthorizationParams defines parameters for DeletePluginAuthorization.
+type DeletePluginAuthorizationParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
 // PostProblemsResolveParams defines parameters for PostProblemsResolve.
 type PostProblemsResolveParams struct {
 	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
@@ -1491,6 +1925,27 @@ type GetSubmissionsParams struct {
 	To *time.Time `form:"to,omitempty" json:"to,omitempty"`
 }
 
+// GetSyncJobsParams defines parameters for GetSyncJobs.
+type GetSyncJobsParams struct {
+	// Limit 页大小（1..100，默认 20）。
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor 不透明游标（base64url）。
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// UserId 按用户过滤（管理员）。
+	UserId *openapi_types.UUID `form:"user_id,omitempty" json:"user_id,omitempty"`
+
+	// Status 按状态过滤。
+	Status *SyncJobStatus `form:"status,omitempty" json:"status,omitempty"`
+}
+
+// PostSyncJobParams defines parameters for PostSyncJob.
+type PostSyncJobParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
 // GetUsersParams defines parameters for GetUsers.
 type GetUsersParams struct {
 	// Limit 页大小，取值 1..100，默认 20。
@@ -1552,6 +2007,15 @@ type PostClassJSONRequestBody = ClassCreateRequest
 // PatchClassJSONRequestBody defines body for PatchClass for application/json ContentType.
 type PatchClassJSONRequestBody = ClassPatchRequest
 
+// PostOJAccountJSONRequestBody defines body for PostOJAccount for application/json ContentType.
+type PostOJAccountJSONRequestBody = OJAccountCreateRequest
+
+// PatchOJAccountJSONRequestBody defines body for PatchOJAccount for application/json ContentType.
+type PatchOJAccountJSONRequestBody = OJAccountPatchRequest
+
+// PostPluginAuthorizationJSONRequestBody defines body for PostPluginAuthorization for application/json ContentType.
+type PostPluginAuthorizationJSONRequestBody = PluginAuthorizationCreateRequest
+
 // PostProblemsResolveJSONRequestBody defines body for PostProblemsResolve for application/json ContentType.
 type PostProblemsResolveJSONRequestBody = ProblemResolveRequest
 
@@ -1560,6 +2024,9 @@ type PostRosterImportMultipartRequestBody = RosterImportCreateRequest
 
 // PatchRosterImportJSONRequestBody defines body for PatchRosterImport for application/json ContentType.
 type PatchRosterImportJSONRequestBody = RosterImportPatchRequest
+
+// PostSyncJobJSONRequestBody defines body for PostSyncJob for application/json ContentType.
+type PostSyncJobJSONRequestBody = SyncJobCreateRequest
 
 // PatchUserJSONRequestBody defines body for PatchUser for application/json ContentType.
 type PatchUserJSONRequestBody = UserPatchRequest
@@ -1602,6 +2069,30 @@ type ServerInterface interface {
 	// GetContestMatrix 比赛站内榜
 	// (GET /api/contests/{id}/matrix)
 	GetContestMatrix(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// GetOJAccounts 我的 OJ 绑定列表（含同步状态摘要）
+	// (GET /api/oj-accounts)
+	GetOJAccounts(w http.ResponseWriter, r *http.Request)
+	// PostOJAccount 绑定 OJ 账号
+	// (POST /api/oj-accounts)
+	PostOJAccount(w http.ResponseWriter, r *http.Request, params PostOJAccountParams)
+	// DeleteOJAccount 解绑 OJ 账号
+	// (DELETE /api/oj-accounts/{id})
+	DeleteOJAccount(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params DeleteOJAccountParams)
+	// PatchOJAccount 换绑 OJ 账号
+	// (PATCH /api/oj-accounts/{id})
+	PatchOJAccount(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PatchOJAccountParams)
+	// GetOJAccountSyncState 同步状态
+	// (GET /api/oj-accounts/{id}/sync-state)
+	GetOJAccountSyncState(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// GetPluginAuthorizations 我的插件授权列表
+	// (GET /api/plugin-authorizations)
+	GetPluginAuthorizations(w http.ResponseWriter, r *http.Request)
+	// PostPluginAuthorization 创建插件授权（发授权码）
+	// (POST /api/plugin-authorizations)
+	PostPluginAuthorization(w http.ResponseWriter, r *http.Request, params PostPluginAuthorizationParams)
+	// DeletePluginAuthorization 撤销插件授权
+	// (DELETE /api/plugin-authorizations/{id})
+	DeletePluginAuthorization(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params DeletePluginAuthorizationParams)
 	// PostProblemsResolve 题目链接/文本解析（无写库）
 	// (POST /api/problems/resolve)
 	PostProblemsResolve(w http.ResponseWriter, r *http.Request, params PostProblemsResolveParams)
@@ -1629,6 +2120,15 @@ type ServerInterface interface {
 	// GetSubmission 提交详情
 	// (GET /api/submissions/{id})
 	GetSubmission(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// GetSyncJobs 同步作业列表（管理员）
+	// (GET /api/sync-jobs)
+	GetSyncJobs(w http.ResponseWriter, r *http.Request, params GetSyncJobsParams)
+	// PostSyncJob 创建同步作业
+	// (POST /api/sync-jobs)
+	PostSyncJob(w http.ResponseWriter, r *http.Request, params PostSyncJobParams)
+	// GetSyncJob 同步作业详情（轮询）
+	// (GET /api/sync-jobs/{id})
+	GetSyncJob(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// GetTeamStatistics 团队统计
 	// (GET /api/teams/{id}/statistics)
 	GetTeamStatistics(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -2264,6 +2764,312 @@ func (siw *ServerInterfaceWrapper) GetContestMatrix(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
+// GetOJAccounts operation middleware
+func (siw *ServerInterfaceWrapper) GetOJAccounts(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetOJAccounts(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostOJAccount operation middleware
+func (siw *ServerInterfaceWrapper) PostOJAccount(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PostOJAccountParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostOJAccount(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteOJAccount operation middleware
+func (siw *ServerInterfaceWrapper) DeleteOJAccount(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteOJAccountParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteOJAccount(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PatchOJAccount operation middleware
+func (siw *ServerInterfaceWrapper) PatchOJAccount(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PatchOJAccountParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PatchOJAccount(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetOJAccountSyncState operation middleware
+func (siw *ServerInterfaceWrapper) GetOJAccountSyncState(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetOJAccountSyncState(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetPluginAuthorizations operation middleware
+func (siw *ServerInterfaceWrapper) GetPluginAuthorizations(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPluginAuthorizations(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostPluginAuthorization operation middleware
+func (siw *ServerInterfaceWrapper) PostPluginAuthorization(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PostPluginAuthorizationParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostPluginAuthorization(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeletePluginAuthorization operation middleware
+func (siw *ServerInterfaceWrapper) DeletePluginAuthorization(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeletePluginAuthorizationParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeletePluginAuthorization(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // PostProblemsResolve operation middleware
 func (siw *ServerInterfaceWrapper) PostProblemsResolve(w http.ResponseWriter, r *http.Request) {
 
@@ -2765,6 +3571,149 @@ func (siw *ServerInterfaceWrapper) GetSubmission(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetSubmission(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetSyncJobs operation middleware
+func (siw *ServerInterfaceWrapper) GetSyncJobs(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetSyncJobsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "user_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "user_id", r.URL.Query(), &params.UserId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "user_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSyncJobs(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostSyncJob operation middleware
+func (siw *ServerInterfaceWrapper) PostSyncJob(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PostSyncJobParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostSyncJob(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetSyncJob operation middleware
+func (siw *ServerInterfaceWrapper) GetSyncJob(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSyncJob(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3317,6 +4266,17 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/contests/{id}/matrix", wrapper.GetContestMatrix)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/contest-calendar", wrapper.GetContestCalendar)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/problems/resolve", wrapper.PostProblemsResolve)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/oj-accounts", wrapper.GetOJAccounts)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/oj-accounts", wrapper.PostOJAccount)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/oj-accounts/{id}", wrapper.DeleteOJAccount)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/oj-accounts/{id}", wrapper.PatchOJAccount)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/oj-accounts/{id}/sync-state", wrapper.GetOJAccountSyncState)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/sync-jobs", wrapper.GetSyncJobs)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/sync-jobs", wrapper.PostSyncJob)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/sync-jobs/{id}", wrapper.GetSyncJob)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/plugin-authorizations", wrapper.GetPluginAuthorizations)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/plugin-authorizations", wrapper.PostPluginAuthorization)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/plugin-authorizations/{id}", wrapper.DeletePluginAuthorization)
 
 	return m
 }
@@ -4329,6 +5289,695 @@ func (response GetContestMatrix404ApplicationProblemPlusJSONResponse) VisitGetCo
 	return err
 }
 
+type GetOJAccountsRequestObject struct {
+}
+
+type GetOJAccountsResponseObject interface {
+	VisitGetOJAccountsResponse(w http.ResponseWriter) error
+}
+
+type GetOJAccounts200JSONResponse OJAccountList
+
+func (response GetOJAccounts200JSONResponse) VisitGetOJAccountsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOJAccounts401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetOJAccounts401ApplicationProblemPlusJSONResponse) VisitGetOJAccountsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOJAccounts403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetOJAccounts403ApplicationProblemPlusJSONResponse) VisitGetOJAccountsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostOJAccountRequestObject struct {
+	Params PostOJAccountParams
+	Body   *PostOJAccountJSONRequestBody
+}
+
+type PostOJAccountResponseObject interface {
+	VisitPostOJAccountResponse(w http.ResponseWriter) error
+}
+
+type PostOJAccount201ResponseHeaders struct {
+	Location *string
+}
+
+type PostOJAccount201JSONResponse struct {
+	Body    OJAccount
+	Headers PostOJAccount201ResponseHeaders
+}
+
+func (response PostOJAccount201JSONResponse) VisitPostOJAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.Location != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Location", *response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Location: %w", err)
+			}
+			w.Header().Set("Location", v)
+		}
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostOJAccount400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PostOJAccount400ApplicationProblemPlusJSONResponse) VisitPostOJAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostOJAccount401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PostOJAccount401ApplicationProblemPlusJSONResponse) VisitPostOJAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostOJAccount403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response PostOJAccount403ApplicationProblemPlusJSONResponse) VisitPostOJAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostOJAccount409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response PostOJAccount409ApplicationProblemPlusJSONResponse) VisitPostOJAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostOJAccount422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response PostOJAccount422ApplicationProblemPlusJSONResponse) VisitPostOJAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteOJAccountRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params DeleteOJAccountParams
+}
+
+type DeleteOJAccountResponseObject interface {
+	VisitDeleteOJAccountResponse(w http.ResponseWriter) error
+}
+
+type DeleteOJAccount204Response struct {
+}
+
+func (response DeleteOJAccount204Response) VisitDeleteOJAccountResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteOJAccount401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteOJAccount401ApplicationProblemPlusJSONResponse) VisitDeleteOJAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteOJAccount403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteOJAccount403ApplicationProblemPlusJSONResponse) VisitDeleteOJAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteOJAccount404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteOJAccount404ApplicationProblemPlusJSONResponse) VisitDeleteOJAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchOJAccountRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params PatchOJAccountParams
+	Body   *PatchOJAccountJSONRequestBody
+}
+
+type PatchOJAccountResponseObject interface {
+	VisitPatchOJAccountResponse(w http.ResponseWriter) error
+}
+
+type PatchOJAccount200JSONResponse OJAccount
+
+func (response PatchOJAccount200JSONResponse) VisitPatchOJAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchOJAccount400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PatchOJAccount400ApplicationProblemPlusJSONResponse) VisitPatchOJAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchOJAccount401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PatchOJAccount401ApplicationProblemPlusJSONResponse) VisitPatchOJAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchOJAccount403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response PatchOJAccount403ApplicationProblemPlusJSONResponse) VisitPatchOJAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchOJAccount404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response PatchOJAccount404ApplicationProblemPlusJSONResponse) VisitPatchOJAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchOJAccount409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response PatchOJAccount409ApplicationProblemPlusJSONResponse) VisitPatchOJAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchOJAccount422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response PatchOJAccount422ApplicationProblemPlusJSONResponse) VisitPatchOJAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOJAccountSyncStateRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetOJAccountSyncStateResponseObject interface {
+	VisitGetOJAccountSyncStateResponse(w http.ResponseWriter) error
+}
+
+type GetOJAccountSyncState200JSONResponse SyncState
+
+func (response GetOJAccountSyncState200JSONResponse) VisitGetOJAccountSyncStateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOJAccountSyncState400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetOJAccountSyncState400ApplicationProblemPlusJSONResponse) VisitGetOJAccountSyncStateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOJAccountSyncState401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetOJAccountSyncState401ApplicationProblemPlusJSONResponse) VisitGetOJAccountSyncStateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOJAccountSyncState403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetOJAccountSyncState403ApplicationProblemPlusJSONResponse) VisitGetOJAccountSyncStateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOJAccountSyncState404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetOJAccountSyncState404ApplicationProblemPlusJSONResponse) VisitGetOJAccountSyncStateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPluginAuthorizationsRequestObject struct {
+}
+
+type GetPluginAuthorizationsResponseObject interface {
+	VisitGetPluginAuthorizationsResponse(w http.ResponseWriter) error
+}
+
+type GetPluginAuthorizations200JSONResponse PluginAuthorizationsResponse
+
+func (response GetPluginAuthorizations200JSONResponse) VisitGetPluginAuthorizationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPluginAuthorizations401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetPluginAuthorizations401ApplicationProblemPlusJSONResponse) VisitGetPluginAuthorizationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostPluginAuthorizationRequestObject struct {
+	Params PostPluginAuthorizationParams
+	Body   *PostPluginAuthorizationJSONRequestBody
+}
+
+type PostPluginAuthorizationResponseObject interface {
+	VisitPostPluginAuthorizationResponse(w http.ResponseWriter) error
+}
+
+type PostPluginAuthorization201ResponseHeaders struct {
+	Location *string
+}
+
+type PostPluginAuthorization201JSONResponse struct {
+	Body    PluginAuthorizationGrant
+	Headers PostPluginAuthorization201ResponseHeaders
+}
+
+func (response PostPluginAuthorization201JSONResponse) VisitPostPluginAuthorizationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.Location != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Location", *response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Location: %w", err)
+			}
+			w.Header().Set("Location", v)
+		}
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostPluginAuthorization400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PostPluginAuthorization400ApplicationProblemPlusJSONResponse) VisitPostPluginAuthorizationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostPluginAuthorization401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PostPluginAuthorization401ApplicationProblemPlusJSONResponse) VisitPostPluginAuthorizationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostPluginAuthorization403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response PostPluginAuthorization403ApplicationProblemPlusJSONResponse) VisitPostPluginAuthorizationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostPluginAuthorization409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response PostPluginAuthorization409ApplicationProblemPlusJSONResponse) VisitPostPluginAuthorizationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostPluginAuthorization422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response PostPluginAuthorization422ApplicationProblemPlusJSONResponse) VisitPostPluginAuthorizationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostPluginAuthorization429ApplicationProblemPlusJSONResponse struct {
+	RateLimitedApplicationProblemPlusJSONResponse
+}
+
+func (response PostPluginAuthorization429ApplicationProblemPlusJSONResponse) VisitPostPluginAuthorizationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeletePluginAuthorizationRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params DeletePluginAuthorizationParams
+}
+
+type DeletePluginAuthorizationResponseObject interface {
+	VisitDeletePluginAuthorizationResponse(w http.ResponseWriter) error
+}
+
+type DeletePluginAuthorization204Response struct {
+}
+
+func (response DeletePluginAuthorization204Response) VisitDeletePluginAuthorizationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeletePluginAuthorization401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response DeletePluginAuthorization401ApplicationProblemPlusJSONResponse) VisitDeletePluginAuthorizationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeletePluginAuthorization403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response DeletePluginAuthorization403ApplicationProblemPlusJSONResponse) VisitDeletePluginAuthorizationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeletePluginAuthorization404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response DeletePluginAuthorization404ApplicationProblemPlusJSONResponse) VisitDeletePluginAuthorizationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type PostProblemsResolveRequestObject struct {
 	Params PostProblemsResolveParams
 	Body   *PostProblemsResolveJSONRequestBody
@@ -5084,6 +6733,316 @@ type GetSubmission404ApplicationProblemPlusJSONResponse struct {
 }
 
 func (response GetSubmission404ApplicationProblemPlusJSONResponse) VisitGetSubmissionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSyncJobsRequestObject struct {
+	Params GetSyncJobsParams
+}
+
+type GetSyncJobsResponseObject interface {
+	VisitGetSyncJobsResponse(w http.ResponseWriter) error
+}
+
+type GetSyncJobs200JSONResponse SyncJobsPage
+
+func (response GetSyncJobs200JSONResponse) VisitGetSyncJobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSyncJobs400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetSyncJobs400ApplicationProblemPlusJSONResponse) VisitGetSyncJobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSyncJobs401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetSyncJobs401ApplicationProblemPlusJSONResponse) VisitGetSyncJobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSyncJobs403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetSyncJobs403ApplicationProblemPlusJSONResponse) VisitGetSyncJobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostSyncJobRequestObject struct {
+	Params PostSyncJobParams
+	Body   *PostSyncJobJSONRequestBody
+}
+
+type PostSyncJobResponseObject interface {
+	VisitPostSyncJobResponse(w http.ResponseWriter) error
+}
+
+type PostSyncJob202ResponseHeaders struct {
+	Location   *string
+	RetryAfter *int
+}
+
+type PostSyncJob202JSONResponse struct {
+	Body    SyncJob
+	Headers PostSyncJob202ResponseHeaders
+}
+
+func (response PostSyncJob202JSONResponse) VisitPostSyncJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.Location != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Location", *response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Location: %w", err)
+			}
+			w.Header().Set("Location", v)
+		}
+	}
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostSyncJob400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PostSyncJob400ApplicationProblemPlusJSONResponse) VisitPostSyncJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostSyncJob401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PostSyncJob401ApplicationProblemPlusJSONResponse) VisitPostSyncJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostSyncJob403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response PostSyncJob403ApplicationProblemPlusJSONResponse) VisitPostSyncJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostSyncJob409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response PostSyncJob409ApplicationProblemPlusJSONResponse) VisitPostSyncJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostSyncJob422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response PostSyncJob422ApplicationProblemPlusJSONResponse) VisitPostSyncJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostSyncJob429ApplicationProblemPlusJSONResponse struct {
+	RateLimitedApplicationProblemPlusJSONResponse
+}
+
+func (response PostSyncJob429ApplicationProblemPlusJSONResponse) VisitPostSyncJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSyncJobRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetSyncJobResponseObject interface {
+	VisitGetSyncJobResponse(w http.ResponseWriter) error
+}
+
+type GetSyncJob200JSONResponse SyncJob
+
+func (response GetSyncJob200JSONResponse) VisitGetSyncJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSyncJob400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetSyncJob400ApplicationProblemPlusJSONResponse) VisitGetSyncJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSyncJob401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetSyncJob401ApplicationProblemPlusJSONResponse) VisitGetSyncJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSyncJob403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetSyncJob403ApplicationProblemPlusJSONResponse) VisitGetSyncJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSyncJob404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetSyncJob404ApplicationProblemPlusJSONResponse) VisitGetSyncJobResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
@@ -5851,6 +7810,30 @@ type StrictServerInterface interface {
 	// GetContestMatrix 比赛站内榜
 	// (GET /api/contests/{id}/matrix)
 	GetContestMatrix(ctx context.Context, request GetContestMatrixRequestObject) (GetContestMatrixResponseObject, error)
+	// GetOJAccounts 我的 OJ 绑定列表（含同步状态摘要）
+	// (GET /api/oj-accounts)
+	GetOJAccounts(ctx context.Context, request GetOJAccountsRequestObject) (GetOJAccountsResponseObject, error)
+	// PostOJAccount 绑定 OJ 账号
+	// (POST /api/oj-accounts)
+	PostOJAccount(ctx context.Context, request PostOJAccountRequestObject) (PostOJAccountResponseObject, error)
+	// DeleteOJAccount 解绑 OJ 账号
+	// (DELETE /api/oj-accounts/{id})
+	DeleteOJAccount(ctx context.Context, request DeleteOJAccountRequestObject) (DeleteOJAccountResponseObject, error)
+	// PatchOJAccount 换绑 OJ 账号
+	// (PATCH /api/oj-accounts/{id})
+	PatchOJAccount(ctx context.Context, request PatchOJAccountRequestObject) (PatchOJAccountResponseObject, error)
+	// GetOJAccountSyncState 同步状态
+	// (GET /api/oj-accounts/{id}/sync-state)
+	GetOJAccountSyncState(ctx context.Context, request GetOJAccountSyncStateRequestObject) (GetOJAccountSyncStateResponseObject, error)
+	// GetPluginAuthorizations 我的插件授权列表
+	// (GET /api/plugin-authorizations)
+	GetPluginAuthorizations(ctx context.Context, request GetPluginAuthorizationsRequestObject) (GetPluginAuthorizationsResponseObject, error)
+	// PostPluginAuthorization 创建插件授权（发授权码）
+	// (POST /api/plugin-authorizations)
+	PostPluginAuthorization(ctx context.Context, request PostPluginAuthorizationRequestObject) (PostPluginAuthorizationResponseObject, error)
+	// DeletePluginAuthorization 撤销插件授权
+	// (DELETE /api/plugin-authorizations/{id})
+	DeletePluginAuthorization(ctx context.Context, request DeletePluginAuthorizationRequestObject) (DeletePluginAuthorizationResponseObject, error)
 	// PostProblemsResolve 题目链接/文本解析（无写库）
 	// (POST /api/problems/resolve)
 	PostProblemsResolve(ctx context.Context, request PostProblemsResolveRequestObject) (PostProblemsResolveResponseObject, error)
@@ -5878,6 +7861,15 @@ type StrictServerInterface interface {
 	// GetSubmission 提交详情
 	// (GET /api/submissions/{id})
 	GetSubmission(ctx context.Context, request GetSubmissionRequestObject) (GetSubmissionResponseObject, error)
+	// GetSyncJobs 同步作业列表（管理员）
+	// (GET /api/sync-jobs)
+	GetSyncJobs(ctx context.Context, request GetSyncJobsRequestObject) (GetSyncJobsResponseObject, error)
+	// PostSyncJob 创建同步作业
+	// (POST /api/sync-jobs)
+	PostSyncJob(ctx context.Context, request PostSyncJobRequestObject) (PostSyncJobResponseObject, error)
+	// GetSyncJob 同步作业详情（轮询）
+	// (GET /api/sync-jobs/{id})
+	GetSyncJob(ctx context.Context, request GetSyncJobRequestObject) (GetSyncJobResponseObject, error)
 	// GetTeamStatistics 团队统计
 	// (GET /api/teams/{id}/statistics)
 	GetTeamStatistics(ctx context.Context, request GetTeamStatisticsRequestObject) (GetTeamStatisticsResponseObject, error)
@@ -6280,6 +8272,234 @@ func (sh *strictHandler) GetContestMatrix(w http.ResponseWriter, r *http.Request
 	}
 }
 
+// GetOJAccounts operation middleware
+func (sh *strictHandler) GetOJAccounts(w http.ResponseWriter, r *http.Request) {
+	var request GetOJAccountsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetOJAccounts(ctx, request.(GetOJAccountsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetOJAccounts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetOJAccountsResponseObject); ok {
+		if err := validResponse.VisitGetOJAccountsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PostOJAccount operation middleware
+func (sh *strictHandler) PostOJAccount(w http.ResponseWriter, r *http.Request, params PostOJAccountParams) {
+	var request PostOJAccountRequestObject
+
+	request.Params = params
+
+	var body PostOJAccountJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PostOJAccount(ctx, request.(PostOJAccountRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PostOJAccount")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PostOJAccountResponseObject); ok {
+		if err := validResponse.VisitPostOJAccountResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteOJAccount operation middleware
+func (sh *strictHandler) DeleteOJAccount(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params DeleteOJAccountParams) {
+	var request DeleteOJAccountRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteOJAccount(ctx, request.(DeleteOJAccountRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteOJAccount")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteOJAccountResponseObject); ok {
+		if err := validResponse.VisitDeleteOJAccountResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PatchOJAccount operation middleware
+func (sh *strictHandler) PatchOJAccount(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PatchOJAccountParams) {
+	var request PatchOJAccountRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	var body PatchOJAccountJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PatchOJAccount(ctx, request.(PatchOJAccountRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PatchOJAccount")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PatchOJAccountResponseObject); ok {
+		if err := validResponse.VisitPatchOJAccountResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetOJAccountSyncState operation middleware
+func (sh *strictHandler) GetOJAccountSyncState(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetOJAccountSyncStateRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetOJAccountSyncState(ctx, request.(GetOJAccountSyncStateRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetOJAccountSyncState")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetOJAccountSyncStateResponseObject); ok {
+		if err := validResponse.VisitGetOJAccountSyncStateResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPluginAuthorizations operation middleware
+func (sh *strictHandler) GetPluginAuthorizations(w http.ResponseWriter, r *http.Request) {
+	var request GetPluginAuthorizationsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetPluginAuthorizations(ctx, request.(GetPluginAuthorizationsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPluginAuthorizations")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPluginAuthorizationsResponseObject); ok {
+		if err := validResponse.VisitGetPluginAuthorizationsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PostPluginAuthorization operation middleware
+func (sh *strictHandler) PostPluginAuthorization(w http.ResponseWriter, r *http.Request, params PostPluginAuthorizationParams) {
+	var request PostPluginAuthorizationRequestObject
+
+	request.Params = params
+
+	var body PostPluginAuthorizationJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PostPluginAuthorization(ctx, request.(PostPluginAuthorizationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PostPluginAuthorization")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PostPluginAuthorizationResponseObject); ok {
+		if err := validResponse.VisitPostPluginAuthorizationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeletePluginAuthorization operation middleware
+func (sh *strictHandler) DeletePluginAuthorization(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params DeletePluginAuthorizationParams) {
+	var request DeletePluginAuthorizationRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeletePluginAuthorization(ctx, request.(DeletePluginAuthorizationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeletePluginAuthorization")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeletePluginAuthorizationResponseObject); ok {
+		if err := validResponse.VisitDeletePluginAuthorizationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // PostProblemsResolve operation middleware
 func (sh *strictHandler) PostProblemsResolve(w http.ResponseWriter, r *http.Request, params PostProblemsResolveParams) {
 	var request PostProblemsResolveRequestObject
@@ -6529,6 +8749,91 @@ func (sh *strictHandler) GetSubmission(w http.ResponseWriter, r *http.Request, i
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetSubmissionResponseObject); ok {
 		if err := validResponse.VisitGetSubmissionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSyncJobs operation middleware
+func (sh *strictHandler) GetSyncJobs(w http.ResponseWriter, r *http.Request, params GetSyncJobsParams) {
+	var request GetSyncJobsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetSyncJobs(ctx, request.(GetSyncJobsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSyncJobs")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSyncJobsResponseObject); ok {
+		if err := validResponse.VisitGetSyncJobsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PostSyncJob operation middleware
+func (sh *strictHandler) PostSyncJob(w http.ResponseWriter, r *http.Request, params PostSyncJobParams) {
+	var request PostSyncJobRequestObject
+
+	request.Params = params
+
+	var body PostSyncJobJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PostSyncJob(ctx, request.(PostSyncJobRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PostSyncJob")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PostSyncJobResponseObject); ok {
+		if err := validResponse.VisitPostSyncJobResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSyncJob operation middleware
+func (sh *strictHandler) GetSyncJob(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetSyncJobRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetSyncJob(ctx, request.(GetSyncJobRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSyncJob")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSyncJobResponseObject); ok {
+		if err := validResponse.VisitGetSyncJobResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

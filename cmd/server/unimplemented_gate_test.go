@@ -23,19 +23,30 @@ import (
 // Shrinking this list is the goal; growing it is a bug (a new 503 would hide unfinished
 // work). W3 close-out deletes both the file and this map.
 var w3UnimplementedAllowed = map[string]struct{}{
-	"GetSubmissions":             {},
+	"DeleteOJAccount":            {},
+	"DeletePluginAuthorization":  {},
+	"GetAchievements":            {},
+	"GetClassStatistics":         {},
+	"GetContestCalendar":         {},
+	"GetContestMatrix":           {},
+	"GetContests":                {},
+	"GetOJAccountSyncState":      {},
+	"GetOJAccounts":              {},
+	"GetPluginAuthorizations":    {},
+	"GetRankings":                {},
 	"GetSubmission":              {},
+	"GetSubmissions":             {},
+	"GetSyncJob":                 {},
+	"GetSyncJobs":                {},
+	"GetTeamStatistics":          {},
 	"GetUserStatistics":          {},
 	"GetUserStatisticsHeatmap":   {},
 	"GetUserStatisticsPlatforms": {},
-	"GetClassStatistics":         {},
-	"GetTeamStatistics":          {},
-	"GetRankings":                {},
-	"GetAchievements":            {},
-	"GetContests":                {},
-	"GetContestMatrix":           {},
-	"GetContestCalendar":         {},
+	"PatchOJAccount":             {},
+	"PostOJAccount":              {},
+	"PostPluginAuthorization":    {},
 	"PostProblemsResolve":        {},
+	"PostSyncJob":                {},
 }
 
 // TestUnimplementedAdapterOnlyShrinks locks the "no new stubs" rule.

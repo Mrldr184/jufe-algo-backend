@@ -84,6 +84,21 @@ paths:
     $ref: './private.yaml#/paths/~1api~1roster-imports~1{id}'
   /api/roster-templates:
     $ref: './private.yaml#/paths/~1api~1roster-templates'
+  # ---- OJI / 插件（W3 批 2）----
+  /api/oj-accounts:
+    $ref: './private.yaml#/paths/~1api~1oj-accounts'
+  /api/oj-accounts/{id}:
+    $ref: './private.yaml#/paths/~1api~1oj-accounts~1{id}'
+  /api/oj-accounts/{id}/sync-state:
+    $ref: './private.yaml#/paths/~1api~1oj-accounts~1{id}~1sync-state'
+  /api/sync-jobs:
+    $ref: './private.yaml#/paths/~1api~1sync-jobs'
+  /api/sync-jobs/{id}:
+    $ref: './private.yaml#/paths/~1api~1sync-jobs~1{id}'
+  /api/plugin-authorizations:
+    $ref: './private.yaml#/paths/~1api~1plugin-authorizations'
+  /api/plugin-authorizations/{id}:
+    $ref: './private.yaml#/paths/~1api~1plugin-authorizations~1{id}'
   # ---- OJD（W3）----
   /api/submissions:
     $ref: './private.yaml#/paths/~1api~1submissions'

@@ -1136,6 +1136,365 @@ paths:
           $ref: './components/errors.yaml#/responses/Unauthenticated'
 
 
+  # ── OJI：OJ 账号绑定 ──────────────────────────────────────────────────
+  /api/oj-accounts:
+    get:
+      operationId: getOJAccounts
+      tags: [oj-accounts]
+      summary: 我的 OJ 绑定列表（含同步状态摘要）
+      description: |
+        返回当前用户的平台绑定 + 同步状态摘要。**进度/同步态由 OJI 提供，不读 OJD 统计**（08 §4 注）。
+        教师角色禁止绑定 OJ（08 §2.6-1），其列表恒为空。
+      responses:
+        '200':
+          description: 绑定列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OJAccountList'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+    post:
+      operationId: postOJAccount
+      tags: [oj-accounts]
+      summary: 绑定 OJ 账号
+      description: |
+        创建绑定 + sync_states（IDLE；SERVER 平台需服务端可抓，LUOGU/QOJ 为 PLUGIN）。
+        唯一约束：(user_id, platform) 与 (platform, lower(username))，冲突返回 409。教师角色返回 403。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OJAccountCreateRequest'
+      responses:
+        '201':
+          description: 已创建
+          headers:
+            Location:
+              description: 新绑定地址（/api/oj-accounts/{id}）。
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OJAccount'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '409':
+          $ref: './components/errors.yaml#/responses/Conflict'
+        '422':
+          $ref: './components/errors.yaml#/responses/Unprocessable'
+
+  /api/oj-accounts/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 绑定 UUIDv7。
+        schema:
+          type: string
+          format: uuid
+    patch:
+      operationId: patchOJAccount
+      tags: [oj-accounts]
+      summary: 换绑 OJ 账号
+      description: |
+        换绑：binding_version+1；服务端可抓平台置 pending_full_sync=true（插件平台不置）；在跑任务按 binding_version 守卫，
+        提交后补投合并 BIND 作业（08 §2.6-2）。只能改自己的绑定（staff 亦不可代改）。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OJAccountPatchRequest'
+      responses:
+        '200':
+          description: 换绑后的绑定
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OJAccount'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+        '409':
+          $ref: './components/errors.yaml#/responses/Conflict'
+        '422':
+          $ref: './components/errors.yaml#/responses/Unprocessable'
+    delete:
+      operationId: deleteOJAccount
+      tags: [oj-accounts]
+      summary: 解绑 OJ 账号
+      description: |
+        同事务清理：sync_states、插件授权与同步会话/回执、ojdata 五类数据（submissions/solved/platform_stats/daily/contest_participations）；
+        提交后清统计缓存（08 §2.6-3）。幂等：不存在也返回 204？——不：不存在的 id 返回 404（与其他资源一致）。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      responses:
+        '204':
+          description: 已解绑（无响应体）
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+
+  /api/oj-accounts/{id}/sync-state:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 绑定 UUIDv7。
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getOJAccountSyncState
+      tags: [oj-accounts]
+      summary: 同步状态
+      description: 只读同步状态（mode/status/checkpoint/pending_full_sync/last_*）；**同步进度属 OJI，不来自 OJD**（08 §4 注）。
+      responses:
+        '200':
+          description: 同步状态
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncState'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+
+  # ── OJI：同步作业 ─────────────────────────────────────────────────────
+  /api/sync-jobs:
+    get:
+      operationId: getSyncJobs
+      tags: [oj-accounts]
+      summary: 同步作业列表（管理员）
+      description: 后台作业列表；管理员可查任意用户，普通用户仅能看自己的（08 §0.1 后台治理）。按 created_at 倒序 keyset 分页。
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: 页大小（1..100，默认 20）。
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: cursor
+          in: query
+          required: false
+          description: 不透明游标（base64url）。
+          schema:
+            type: string
+            maxLength: 512
+        - name: user_id
+          in: query
+          required: false
+          description: 按用户过滤（管理员）。
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          description: 按状态过滤。
+          schema:
+            $ref: './components/enums.yaml#/SyncJobStatus'
+      responses:
+        '200':
+          description: 作业页
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncJobsPage'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+    post:
+      operationId: postSyncJob
+      tags: [oj-accounts]
+      summary: 创建同步作业
+      description: |
+        创建 sync_jobs（QUEUED）+ River InsertTx（同事务）→ 202 + Location + Retry-After（GET 轮询，08 §2.7-1）。
+        同一 (user, platform, kind) 已有 QUEUED/RUNNING 时返回 409（活跃唯一键）。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SyncJobCreateRequest'
+      responses:
+        '202':
+          description: 已入队
+          headers:
+            Location:
+              description: 作业地址（/api/sync-jobs/{id}）。
+              schema:
+                type: string
+            Retry-After:
+              description: 建议轮询间隔（秒）。
+              schema:
+                type: integer
+              example: 5
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncJob'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '409':
+          $ref: './components/errors.yaml#/responses/Conflict'
+        '422':
+          $ref: './components/errors.yaml#/responses/Unprocessable'
+        '429':
+          $ref: './components/errors.yaml#/responses/RateLimited'
+
+  /api/sync-jobs/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 作业 UUIDv7。
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getSyncJob
+      tags: [oj-accounts]
+      summary: 同步作业详情（轮询）
+      description: 轮询用；只能读自己的作业，管理员可读任意（08 §0.1）。终态含 error_code/error_message。
+      responses:
+        '200':
+          description: 作业详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyncJob'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+
+  # ── OJI：插件授权（私有，Session+CSRF）─────────────────────────────────
+  /api/plugin-authorizations:
+    get:
+      operationId: getPluginAuthorizations
+      tags: [oj-accounts]
+      summary: 我的插件授权列表
+      description: 返回本人授权（不含 token/claim_code 等任何凭据；凭据只在校验时使用，不在响应中出现）。
+      responses:
+        '200':
+          description: 授权列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PluginAuthorizationsResponse'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+    post:
+      operationId: postPluginAuthorization
+      tags: [oj-accounts]
+      summary: 创建插件授权（发授权码）
+      description: |
+        写 PENDING 行：code_hash、claim_code_hash、PKCE challenge、code_expires_at（2 分钟）；
+        返回 authorization_url + claim_code（**claim_code 仅本次返回**，脚本用它去公开接口兑换一次性 code）。
+        教师禁止（403）；同平台已有 ACTIVE 授权时返回 409（需先撤销）。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PluginAuthorizationCreateRequest'
+      responses:
+        '201':
+          description: 已创建
+          headers:
+            Location:
+              description: 授权记录地址（/api/plugin-authorizations/{id}）。
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PluginAuthorizationGrant'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '409':
+          $ref: './components/errors.yaml#/responses/Conflict'
+        '422':
+          $ref: './components/errors.yaml#/responses/Unprocessable'
+        '429':
+          $ref: './components/errors.yaml#/responses/RateLimited'
+
+  /api/plugin-authorizations/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 授权 UUIDv7。
+        schema:
+          type: string
+          format: uuid
+    delete:
+      operationId: deletePluginAuthorization
+      tags: [oj-accounts]
+      summary: 撤销插件授权
+      description: 写 revoked_at；撤销后插件同步接口 fail-closed 401（08 §2.8-3）。幂等：已撤销仍返回 204。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      responses:
+        '204':
+          description: 已撤销（无响应体）
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+
+
 components:
   securitySchemes:
     sessionCookie:
@@ -2006,3 +2365,246 @@ components:
         url:
           type: [string, 'null']
           maxLength: 512
+
+    OJAccount:
+      type: object
+      description: 平台绑定 + 同步状态摘要（进度属 OJI）。
+      required: [id, platform, username, binding_version, mode, status]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        platform:
+          $ref: './components/enums.yaml#/Platform'
+        username:
+          type: string
+          maxLength: 64
+        binding_version:
+          type: integer
+        bound_at:
+          type: string
+          format: date-time
+        mode:
+          $ref: './components/enums.yaml#/SyncMode'
+        status:
+          $ref: './components/enums.yaml#/SyncStatus'
+        pending_full_sync:
+          type: boolean
+        last_success_at:
+          type: [string, 'null']
+          format: date-time
+        last_fetched_count:
+          type: [integer, 'null']
+        consecutive_failure:
+          type: integer
+    OJAccountList:
+      type: object
+      description: 我的绑定列表。
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OJAccount'
+    OJAccountCreateRequest:
+      type: object
+      description: 绑定请求。
+      required: [platform, username]
+      additionalProperties: false
+      properties:
+        platform:
+          $ref: './components/enums.yaml#/Platform'
+        username:
+          type: string
+          maxLength: 64
+    OJAccountPatchRequest:
+      type: object
+      description: 换绑请求（只允许改 username）。
+      required: [username]
+      additionalProperties: false
+      properties:
+        username:
+          type: string
+          maxLength: 64
+    SyncState:
+      type: object
+      description: 同步状态（OJI 运行态；不读 OJD）。
+      required: [account_id, platform, mode, status, pending_full_sync, consecutive_failure]
+      additionalProperties: false
+      properties:
+        account_id:
+          type: string
+          format: uuid
+        platform:
+          $ref: './components/enums.yaml#/Platform'
+        mode:
+          $ref: './components/enums.yaml#/SyncMode'
+        status:
+          $ref: './components/enums.yaml#/SyncStatus'
+        checkpoint:
+          type: [string, 'null']
+          maxLength: 128
+        pending_full_sync:
+          type: boolean
+        last_started_at:
+          type: [string, 'null']
+          format: date-time
+        last_finished_at:
+          type: [string, 'null']
+          format: date-time
+        last_success_at:
+          type: [string, 'null']
+          format: date-time
+        last_error:
+          type: [string, 'null']
+          maxLength: 500
+        last_fetched_count:
+          type: [integer, 'null']
+        consecutive_failure:
+          type: integer
+        updated_at:
+          type: string
+          format: date-time
+    SyncJob:
+      type: object
+      description: 同步作业。
+      required: [id, user_id, kind, status, created_at]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        user_id:
+          type: string
+          format: uuid
+        platform:
+          type: [string, 'null']
+          enum: [CODEFORCES, ATCODER, NOWCODER, LUOGU, QOJ, LEETCODE, null]
+        kind:
+          $ref: './components/enums.yaml#/SyncJobKind'
+        status:
+          $ref: './components/enums.yaml#/SyncJobStatus'
+        error_code:
+          type: [string, 'null']
+          maxLength: 64
+        error_message:
+          type: [string, 'null']
+          maxLength: 500
+        created_at:
+          type: string
+          format: date-time
+        started_at:
+          type: [string, 'null']
+          format: date-time
+        finished_at:
+          type: [string, 'null']
+          format: date-time
+    SyncJobsPage:
+      type: object
+      description: 作业页（keyset）。
+      required: [items, self, first, last]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SyncJob'
+        self:
+          type: string
+        first:
+          type: string
+        prev:
+          type: [string, 'null']
+        next:
+          type: [string, 'null']
+        last:
+          type: string
+    SyncJobCreateRequest:
+      type: object
+      description: 创建作业。
+      required: [kind]
+      additionalProperties: false
+      properties:
+        kind:
+          $ref: './components/enums.yaml#/SyncJobKind'
+        platform:
+          type: [string, 'null']
+          enum: [CODEFORCES, ATCODER, NOWCODER, LUOGU, QOJ, LEETCODE, null]
+    PluginAuthorization:
+      type: object
+      description: 插件授权记录（**不含任何凭据**）。
+      required: [id, platform, status, scope]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        platform:
+          $ref: './components/enums.yaml#/PluginPlatform'
+        status:
+          $ref: './components/enums.yaml#/PluginAuthorizationStatus'
+        scope:
+          type: string
+          maxLength: 64
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: [string, 'null']
+          format: date-time
+        last_used_at:
+          type: [string, 'null']
+          format: date-time
+        revoked_at:
+          type: [string, 'null']
+          format: date-time
+        client_kind:
+          type: [string, 'null']
+          maxLength: 32
+        client_version:
+          type: [string, 'null']
+          maxLength: 32
+        risk_version:
+          type: [string, 'null']
+          maxLength: 32
+    PluginAuthorizationsResponse:
+      type: object
+      description: 我的授权列表。
+      required: [items]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PluginAuthorization'
+    PluginAuthorizationCreateRequest:
+      type: object
+      description: 创建授权（body=platform）。
+      required: [platform]
+      additionalProperties: false
+      properties:
+        platform:
+          $ref: './components/enums.yaml#/PluginPlatform'
+    PluginAuthorizationGrant:
+      type: object
+      description: 授权码发放结果。claim_code 只在本响应出现一次，禁止记录/示例化。
+      required: [id, platform, authorization_url, claim_code, claim_code_expires_at]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        platform:
+          $ref: './components/enums.yaml#/PluginPlatform'
+        authorization_url:
+          type: string
+          maxLength: 512
+        claim_code:
+          type: string
+          writeOnly: true
+          description: 一次性领取码（仅本次返回；客户端不得落日志/持久化示例）。
+        claim_code_expires_at:
+          type: string
+          format: date-time

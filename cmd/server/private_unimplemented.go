@@ -94,3 +94,58 @@ func (u *unimplementedPrivate) GetContestCalendar(ctx context.Context, request p
 func (u *unimplementedPrivate) PostProblemsResolve(ctx context.Context, request privateapi.PostProblemsResolveRequestObject) (privateapi.PostProblemsResolveResponseObject, error) {
 	return nil, notImplemented()
 }
+
+// GetOJAccounts stubs the OJI/plugin operation from the second contract batch.
+func (u *unimplementedPrivate) GetOJAccounts(ctx context.Context, request privateapi.GetOJAccountsRequestObject) (privateapi.GetOJAccountsResponseObject, error) {
+	return nil, notImplemented()
+}
+
+// PostOJAccount stubs the OJI/plugin operation from the second contract batch.
+func (u *unimplementedPrivate) PostOJAccount(ctx context.Context, request privateapi.PostOJAccountRequestObject) (privateapi.PostOJAccountResponseObject, error) {
+	return nil, notImplemented()
+}
+
+// PatchOJAccount stubs the OJI/plugin operation from the second contract batch.
+func (u *unimplementedPrivate) PatchOJAccount(ctx context.Context, request privateapi.PatchOJAccountRequestObject) (privateapi.PatchOJAccountResponseObject, error) {
+	return nil, notImplemented()
+}
+
+// DeleteOJAccount stubs the OJI/plugin operation from the second contract batch.
+func (u *unimplementedPrivate) DeleteOJAccount(ctx context.Context, request privateapi.DeleteOJAccountRequestObject) (privateapi.DeleteOJAccountResponseObject, error) {
+	return nil, notImplemented()
+}
+
+// GetOJAccountSyncState stubs the OJI/plugin operation from the second contract batch.
+func (u *unimplementedPrivate) GetOJAccountSyncState(ctx context.Context, request privateapi.GetOJAccountSyncStateRequestObject) (privateapi.GetOJAccountSyncStateResponseObject, error) {
+	return nil, notImplemented()
+}
+
+// GetSyncJobs stubs the OJI/plugin operation from the second contract batch.
+func (u *unimplementedPrivate) GetSyncJobs(ctx context.Context, request privateapi.GetSyncJobsRequestObject) (privateapi.GetSyncJobsResponseObject, error) {
+	return nil, notImplemented()
+}
+
+// PostSyncJob stubs the OJI/plugin operation from the second contract batch.
+func (u *unimplementedPrivate) PostSyncJob(ctx context.Context, request privateapi.PostSyncJobRequestObject) (privateapi.PostSyncJobResponseObject, error) {
+	return nil, notImplemented()
+}
+
+// GetSyncJob stubs the OJI/plugin operation from the second contract batch.
+func (u *unimplementedPrivate) GetSyncJob(ctx context.Context, request privateapi.GetSyncJobRequestObject) (privateapi.GetSyncJobResponseObject, error) {
+	return nil, notImplemented()
+}
+
+// GetPluginAuthorizations stubs the OJI/plugin operation from the second contract batch.
+func (u *unimplementedPrivate) GetPluginAuthorizations(ctx context.Context, request privateapi.GetPluginAuthorizationsRequestObject) (privateapi.GetPluginAuthorizationsResponseObject, error) {
+	return nil, notImplemented()
+}
+
+// PostPluginAuthorization stubs the OJI/plugin operation from the second contract batch.
+func (u *unimplementedPrivate) PostPluginAuthorization(ctx context.Context, request privateapi.PostPluginAuthorizationRequestObject) (privateapi.PostPluginAuthorizationResponseObject, error) {
+	return nil, notImplemented()
+}
+
+// DeletePluginAuthorization stubs the OJI/plugin operation from the second contract batch.
+func (u *unimplementedPrivate) DeletePluginAuthorization(ctx context.Context, request privateapi.DeletePluginAuthorizationRequestObject) (privateapi.DeletePluginAuthorizationResponseObject, error) {
+	return nil, notImplemented()
+}
