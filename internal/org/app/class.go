@@ -1,0 +1,226 @@
+package app
+
+import (
+	"context"
+	"log/slog"
+
+	"jufe-algo/internal/org/internal/domain"
+	"jufe-algo/internal/platform/audit"
+	"jufe-algo/internal/platform/clock"
+)
+
+// ClassService is the class-governance use case (W2-09 / 08 §2.5).
+type ClassService struct {
+	classes ClassRepo
+	tx      TxRunner
+	clock   clock.Clock
+	audit   audit.Writer
+	logger  *slog.Logger
+}
+
+// NewClassService wires the class use case.
+func NewClassService(classes ClassRepo, tx TxRunner, clk clock.Clock, writer audit.Writer, logger *slog.Logger) *ClassService {
+	return &ClassService{classes: classes, tx: tx, clock: clk, audit: writer, logger: logger}
+}
+
+// CreateClassInput is the create payload.
+type CreateClassInput struct {
+	Type    string
+	Name    string
+	College string
+	Major   string
+}
+
+// Create inserts a class, reviving an ARCHIVED same-name class instead of
+// failing on the uniqueness rule (08 §2.5 #1).
+func (s *ClassService) Create(ctx context.Context, actor Actor, in CreateClassInput) (domain.Class, error) {
+	classType, err := domain.ValidateClassType(in.Type)
+	if err != nil {
+		return domain.Class{}, err
+	}
+	name, err := domain.ValidateClassName(in.Name)
+	if err != nil {
+		return domain.Class{}, err
+	}
+	college, major, err := domain.ValidateCollegeMajor(in.College, in.Major)
+	if err != nil {
+		return domain.Class{}, err
+	}
+	var out domain.Class
+	err = s.tx.WithTx(ctx, func(ctx context.Context) error {
+		existing, found, err := s.classes.GetByTypeAndName(ctx, classType, name)
+		if err != nil {
+			return err
+		}
+		if found && existing.IsActive() {
+			return domain.AlreadyExists("同类型下已存在同名班级 %q", name)
+		}
+		if found {
+			return s.restore(ctx, existing, name, college, major, &out)
+		}
+		id, err := newID()
+		if err != nil {
+			return err
+		}
+		out, err = s.classes.Create(ctx, domain.Class{
+			ID: id, Type: classType, Name: name, College: college, Major: major,
+		})
+		return err
+	})
+	if err != nil {
+		return domain.Class{}, err
+	}
+	writeAudit(ctx, s.logger, s.audit, actor, "admin.class.create", "class", out.ID,
+		map[string]string{"type": out.Type, "name": out.Name})
+	return out, nil
+}
+
+// restore revives an archived class and refreshes college/major.
+func (s *ClassService) restore(ctx context.Context, existing domain.Class, name, college, major string, out *domain.Class) error {
+	if _, err := s.classes.Update(ctx, existing.ID, name, college, major); err != nil {
+		return err
+	}
+	restored, err := s.classes.SetStatus(ctx, existing.ID, domain.ClassStatusActive)
+	if err != nil {
+		return err
+	}
+	*out = restored
+	return nil
+}
+
+// UpdateClassInput is the update payload (type is immutable).
+type UpdateClassInput struct {
+	ID      string
+	Name    string
+	College string
+	Major   string
+}
+
+// Update renames/re-colleges a class.
+func (s *ClassService) Update(ctx context.Context, actor Actor, in UpdateClassInput) (domain.Class, error) {
+	name, err := domain.ValidateClassName(in.Name)
+	if err != nil {
+		return domain.Class{}, err
+	}
+	college, major, err := domain.ValidateCollegeMajor(in.College, in.Major)
+	if err != nil {
+		return domain.Class{}, err
+	}
+	var out domain.Class
+	err = s.tx.WithTx(ctx, func(ctx context.Context) error {
+		current, err := s.classes.Get(ctx, in.ID)
+		if err != nil {
+			return err
+		}
+		conflict, found, err := s.classes.GetByTypeAndName(ctx, current.Type, name)
+		if err != nil {
+			return err
+		}
+		if found && conflict.ID != current.ID && conflict.IsActive() {
+			return domain.AlreadyExists("同类型下已存在同名班级 %q", name)
+		}
+		out, err = s.classes.Update(ctx, current.ID, name, college, major)
+		return err
+	})
+	if err != nil {
+		return domain.Class{}, err
+	}
+	writeAudit(ctx, s.logger, s.audit, actor, "admin.class.update", "class", out.ID,
+		map[string]string{"name": out.Name})
+	return out, nil
+}
+
+// Archive soft-deletes a class; members block it (409).
+func (s *ClassService) Archive(ctx context.Context, actor Actor, classID string) (domain.Class, error) {
+	var out domain.Class
+	err := s.tx.WithTx(ctx, func(ctx context.Context) error {
+		current, err := s.classes.Get(ctx, classID)
+		if err != nil {
+			return err
+		}
+		members, err := s.classes.CountMembers(ctx, current.ID, current.Type)
+		if err != nil {
+			return err
+		}
+		if err := domain.CheckArchiveWithMembers(members); err != nil {
+			return err
+		}
+		out, err = s.classes.SetStatus(ctx, current.ID, domain.ClassStatusArchived)
+		return err
+	})
+	if err != nil {
+		return domain.Class{}, err
+	}
+	writeAudit(ctx, s.logger, s.audit, actor, "admin.class.delete", "class", out.ID, nil)
+	return out, nil
+}
+
+// MergeInput is the merge payload.
+type MergeInput struct {
+	SourceID string
+	TargetID string
+}
+
+// Merge moves memberships then archives the source class (08 §2.5 #3).
+func (s *ClassService) Merge(ctx context.Context, actor Actor, in MergeInput) (int64, error) {
+	var moved int64
+	err := s.tx.WithTx(ctx, func(ctx context.Context) error {
+		source, err := s.classes.Get(ctx, in.SourceID)
+		if err != nil {
+			return err
+		}
+		target, err := s.classes.Get(ctx, in.TargetID)
+		if err != nil {
+			return err
+		}
+		if err := domain.CheckMerge(source, target); err != nil {
+			return err
+		}
+		n, err := s.classes.MoveMembers(ctx, source.ID, target.ID, source.Type)
+		if err != nil {
+			return err
+		}
+		moved = n
+		_, err = s.classes.SetStatus(ctx, source.ID, domain.ClassStatusArchived)
+		return err
+	})
+	if err != nil {
+		return 0, err
+	}
+	writeAudit(ctx, s.logger, s.audit, actor, "admin.class.merge", "class", in.SourceID,
+		map[string]any{"targetId": in.TargetID, "moved": moved})
+	return moved, nil
+}
+
+// Get returns one class.
+func (s *ClassService) Get(ctx context.Context, classID string) (domain.Class, error) {
+	return s.classes.Get(ctx, classID)
+}
+
+// ListQuery filters the class list.
+type ListQuery struct {
+	Type   string
+	Status string
+}
+
+// List returns classes for the admin page.
+func (s *ClassService) List(ctx context.Context, q ListQuery) ([]domain.Class, error) {
+	classType := ""
+	if q.Type != "" {
+		normalized, err := domain.ValidateClassType(q.Type)
+		if err != nil {
+			return nil, err
+		}
+		classType = normalized
+	}
+	status := ""
+	if q.Status != "" {
+		switch q.Status {
+		case domain.ClassStatusActive, domain.ClassStatusArchived:
+			status = q.Status
+		default:
+			return nil, domain.InvalidArgument("状态必须是 ACTIVE 或 ARCHIVED，收到 %q", q.Status)
+		}
+	}
+	return s.classes.List(ctx, classType, status)
+}
