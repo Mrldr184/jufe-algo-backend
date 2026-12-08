@@ -31,3 +31,6 @@ SELECT * FROM team.team_members WHERE user_id = sqlc.arg(user_id)::uuid;
 UPDATE team.team_members
 SET role = sqlc.arg(role)
 WHERE team_id = sqlc.arg(team_id)::uuid AND user_id = sqlc.arg(user_id)::uuid;
+-- name: DeleteTeamMembersByUser :execrows
+-- 删号 Purge：移除该用户剩余成员行（队长团队已在 Purge 中解散）。
+DELETE FROM team.team_members WHERE user_id = sqlc.arg(user_id)::uuid;

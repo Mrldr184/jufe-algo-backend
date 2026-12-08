@@ -70,6 +70,19 @@ func (r *MemberRepo) DeleteByTeam(ctx context.Context, teamID string) (int64, er
 	return rows, nil
 }
 
+// DeleteByUser removes the user's remaining membership rows (account purge).
+func (r *MemberRepo) DeleteByUser(ctx context.Context, userID string) (int64, error) {
+	user, err := parseUUID(userID)
+	if err != nil {
+		return 0, err
+	}
+	rows, err := r.q(ctx).DeleteTeamMembersByUser(ctx, user)
+	if err != nil {
+		return 0, fmt.Errorf("team: delete memberships by user: %w", err)
+	}
+	return rows, nil
+}
+
 // List returns the members of one team (leader first, then join order).
 func (r *MemberRepo) List(ctx context.Context, teamID string) ([]domain.Member, error) {
 	team, err := parseUUID(teamID)

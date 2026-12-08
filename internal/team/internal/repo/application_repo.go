@@ -176,6 +176,19 @@ func (r *ApplicationRepo) CancelByTeam(ctx context.Context, teamID string, at ti
 	return rows, nil
 }
 
+// DeleteByUser removes all of the user's applications (account purge, 08 §2.18).
+func (r *ApplicationRepo) DeleteByUser(ctx context.Context, userID string) (int64, error) {
+	user, err := parseUUID(userID)
+	if err != nil {
+		return 0, err
+	}
+	rows, err := r.q(ctx).DeleteTeamApplicationsByUser(ctx, user)
+	if err != nil {
+		return 0, fmt.Errorf("team: delete applications by user: %w", err)
+	}
+	return rows, nil
+}
+
 // MarkViewed clears the applicant's unread flag (R-W4-11).
 func (r *ApplicationRepo) MarkViewed(ctx context.Context, id, userID string) (domain.Application, error) {
 	uid, err := parseUUID(id)

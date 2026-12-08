@@ -196,6 +196,19 @@ func (q *Queries) DecideTeamApplication(ctx context.Context, arg DecideTeamAppli
 	return i, err
 }
 
+const deleteTeamApplicationsByUser = `-- name: DeleteTeamApplicationsByUser :execrows
+DELETE FROM team.team_applications WHERE user_id = $1::uuid
+`
+
+// 删号 Purge：删除该用户的全部申请（所有状态，08 §2.18）。
+func (q *Queries) DeleteTeamApplicationsByUser(ctx context.Context, userID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteTeamApplicationsByUser, userID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getTeamApplicationByID = `-- name: GetTeamApplicationByID :one
 SELECT id, team_id, user_id, status, reason, reviewer_id, reviewed_at, viewed_by_applicant, created_at FROM team.team_applications WHERE id = $1::uuid
 `

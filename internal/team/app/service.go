@@ -136,10 +136,14 @@ func (s *Service) UpdateTeam(ctx context.Context, actor Actor, teamID string, in
 	if err != nil {
 		return domain.Team{}, err
 	}
+	if actor.Principal.Role == authz.RoleAdmin {
+		s.auditAdmin(ctx, actor, "admin.team.update", out.ID, map[string]string{"name": out.Name})
+	}
 	return out, nil
 }
 
-// ListTeams returns one keyset page; empty status defaults to ACTIVE.
+// ListTeams returns one keyset page. Empty status defaults to ACTIVE;
+// status=DISBANDED is an explicit filter for the admin team page.
 func (s *Service) ListTeams(ctx context.Context, in ListTeamsInput) (TeamPage, error) {
 	status, err := domain.ValidateTeamStatusFilter(in.Status)
 	if err != nil {

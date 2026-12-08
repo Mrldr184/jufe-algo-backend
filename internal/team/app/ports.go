@@ -58,6 +58,7 @@ type TeamRepo interface {
 	List(ctx context.Context, filter TeamFilter) ([]domain.Team, error)
 	Update(ctx context.Context, update TeamUpdate) (domain.Team, error)
 	UpdateLeader(ctx context.Context, teamID, leaderID string) (domain.Team, error)
+	ListByLeader(ctx context.Context, leaderID string) ([]domain.Team, error)
 	Disband(ctx context.Context, id string) (domain.Team, error)
 }
 
@@ -66,6 +67,7 @@ type MemberRepo interface {
 	Insert(ctx context.Context, teamID, userID, role string) error
 	Delete(ctx context.Context, teamID, userID string) (bool, error)
 	DeleteByTeam(ctx context.Context, teamID string) (int64, error)
+	DeleteByUser(ctx context.Context, userID string) (int64, error)
 	List(ctx context.Context, teamID string) ([]domain.Member, error)
 	Count(ctx context.Context, teamID string) (int, error)
 	Get(ctx context.Context, teamID, userID string) (domain.Member, bool, error)
@@ -92,6 +94,7 @@ type ApplicationRepo interface {
 	Cancel(ctx context.Context, id, userID string, at time.Time) (domain.Application, error)
 	CancelOthers(ctx context.Context, userID, exceptTeamID string, at time.Time) (int64, error)
 	CancelByTeam(ctx context.Context, teamID string, at time.Time) (int64, error)
+	DeleteByUser(ctx context.Context, userID string) (int64, error)
 	MarkViewed(ctx context.Context, id, userID string) (domain.Application, error)
 	CountPendingByLeader(ctx context.Context, leaderID string) (int, error)
 	CountUnreadProcessedByUser(ctx context.Context, userID string) (int, error)

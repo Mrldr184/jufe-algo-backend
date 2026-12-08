@@ -56,3 +56,8 @@ SET status = 'DISBANDED',
     updated_at = now()
 WHERE id = sqlc.arg(id)::uuid AND status = 'ACTIVE'
 RETURNING *;
+-- name: ListTeamsByLeader :many
+-- 删号 Purge：该用户任队长的团队（任意状态）都要按解散语义清理残留。
+SELECT * FROM team.teams
+WHERE leader_id = sqlc.arg(leader_id)::uuid
+ORDER BY id ASC;

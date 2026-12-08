@@ -117,6 +117,9 @@ func (s *Service) TransferOwnership(ctx context.Context, actor Actor, teamID, ta
 	if err != nil {
 		return domain.Team{}, err
 	}
+	if actor.Principal.Role == authz.RoleAdmin {
+		s.auditAdmin(ctx, actor, "admin.team.owner.transfer", out.ID, map[string]string{"leaderId": targetUserID})
+	}
 	return out, nil
 }
 

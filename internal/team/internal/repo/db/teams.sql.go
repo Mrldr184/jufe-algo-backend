@@ -161,6 +161,42 @@ func (q *Queries) ListTeams(ctx context.Context, arg ListTeamsParams) ([]TeamTea
 	return items, nil
 }
 
+const listTeamsByLeader = `-- name: ListTeamsByLeader :many
+SELECT id, name, intro, announcement, leader_id, status, created_at, updated_at FROM team.teams
+WHERE leader_id = $1::uuid
+ORDER BY id ASC
+`
+
+// 删号 Purge：该用户任队长的团队（任意状态）都要按解散语义清理残留。
+func (q *Queries) ListTeamsByLeader(ctx context.Context, leaderID uuid.UUID) ([]TeamTeam, error) {
+	rows, err := q.db.Query(ctx, listTeamsByLeader, leaderID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TeamTeam{}
+	for rows.Next() {
+		var i TeamTeam
+		if err := rows.Scan(
+			&i.ID,
+			&i.Name,
+			&i.Intro,
+			&i.Announcement,
+			&i.LeaderID,
+			&i.Status,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockTeamByID = `-- name: LockTeamByID :one
 SELECT id, name, intro, announcement, leader_id, status, created_at, updated_at FROM team.teams WHERE id = $1::uuid FOR UPDATE
 `

@@ -71,6 +71,19 @@ func (q *Queries) DeleteTeamMembersByTeam(ctx context.Context, teamID uuid.UUID)
 	return result.RowsAffected(), nil
 }
 
+const deleteTeamMembersByUser = `-- name: DeleteTeamMembersByUser :execrows
+DELETE FROM team.team_members WHERE user_id = $1::uuid
+`
+
+// 删号 Purge：移除该用户剩余成员行（队长团队已在 Purge 中解散）。
+func (q *Queries) DeleteTeamMembersByUser(ctx context.Context, userID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteTeamMembersByUser, userID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getTeamMember = `-- name: GetTeamMember :one
 SELECT team_id, user_id, role, joined_at FROM team.team_members
 WHERE team_id = $1::uuid AND user_id = $2::uuid

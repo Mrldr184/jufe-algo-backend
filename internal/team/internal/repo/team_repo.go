@@ -134,6 +134,23 @@ func (r *TeamRepo) UpdateLeader(ctx context.Context, teamID, leaderID string) (d
 	return toTeam(row), nil
 }
 
+// ListByLeader returns every team a user leads (account purge, any status).
+func (r *TeamRepo) ListByLeader(ctx context.Context, leaderID string) ([]domain.Team, error) {
+	leader, err := parseUUID(leaderID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := r.q(ctx).ListTeamsByLeader(ctx, leader)
+	if err != nil {
+		return nil, fmt.Errorf("team: list teams by leader: %w", err)
+	}
+	out := make([]domain.Team, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, toTeam(row))
+	}
+	return out, nil
+}
+
 // Disband flips ACTIVE -> DISBANDED (CAS on status).
 func (r *TeamRepo) Disband(ctx context.Context, id string) (domain.Team, error) {
 	uid, err := parseUUID(id)
