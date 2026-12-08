@@ -29,6 +29,8 @@ type Deps struct {
 	Logger     *slog.Logger
 	// Principal resolves the authenticated caller (session + IAM reader).
 	Principal ojdatahttp.PrincipalResolver
+	// ClassMembers is ORG's app Reader adapter (class brief + member ids).
+	ClassMembers app.ClassMemberSource
 }
 
 // Module exposes the OJD HTTP handler and the read ports other domains use.
@@ -52,6 +54,10 @@ type Module struct {
 	Purger app.PlatformDataPurger
 	// TeamStats is GET /api/teams/{id}/statistics.
 	TeamStats *TeamStatsOJDHandler
+	// ClassStats is GET /api/classes/{id}/statistics.
+	ClassStats *ClassStatsOJDHandler
+	// ClassMembers adapts ORG's app Reader for OJD class statistics.
+	ClassMembers app.ClassMemberSource
 }
 
 // New builds the module: repo -> use cases -> http adapter.
@@ -66,8 +72,11 @@ func New(deps Deps) *Module {
 	signals := app.NewSignalsService(store, deps.Clock, deps.SignalSink, deps.Logger)
 	achievements := achievement.NewService(repo.NewAchievementStore(deps.Pool, deps.Clock.Now), deps.Clock.Now)
 	teamStats := app.NewTeamStatsService(store, store, deps.Clock)
+	classStats := app.NewClassStatisticsService(deps.ClassMembers, store, store, store, deps.Clock)
 	handler := ojdatahttp.New(submissions, statistics, rankings, contests, resolve, deps.Principal, deps.Clock)
-	return &Module{Handler: handler, Purger: store, TeamStats: &TeamStatsOJDHandler{inner: ojdatahttp.NewTeamStatsHandler(teamStats, deps.Principal)}, Achievements: &AchievementOJDHandler{inner: ojdatahttp.NewAchievementHandler(achievements, deps.Principal)},
+	return &Module{Handler: handler, Purger: store, TeamStats: &TeamStatsOJDHandler{inner: ojdatahttp.NewTeamStatsHandler(teamStats, deps.Principal)},
+		ClassStats:   &ClassStatsOJDHandler{inner: ojdatahttp.NewClassStatsHandler(classStats, deps.Principal)},
+		ClassMembers: deps.ClassMembers, Achievements: &AchievementOJDHandler{inner: ojdatahttp.NewAchievementHandler(achievements, deps.Principal)},
 		Private:       newPrivateOJDHandler(handler),
 		RankingWorker: worker.NewRankingWorker(rankings, deps.Logger),
 		SignalsWorker: worker.NewSignalsWorker(signals, deps.Logger),
