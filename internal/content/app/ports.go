@@ -70,10 +70,12 @@ type BulletinCursor struct {
 	ID        uuid.UUID
 }
 
-// ConversationCursor is the keyset position of (sort_at, id).
+// ConversationCursor is the keyset position of
+// (last_message_at NULLS LAST, created_at, id).
 type ConversationCursor struct {
-	SortAt time.Time
-	ID     uuid.UUID
+	LastMessageAt *time.Time
+	CreatedAt     time.Time
+	ID            uuid.UUID
 }
 
 // MessageCursor is the keyset position of (created_at, id).
@@ -82,8 +84,10 @@ type MessageCursor struct {
 	ID        uuid.UUID
 }
 
-// BroadcastCursor is the keyset position of (created_at, id).
+// BroadcastCursor is the keyset position of (unread, created_at, id) for the
+// received inbox; sent pages use CreatedAt/ID only (Unread nil).
 type BroadcastCursor struct {
+	Unread    *bool
 	CreatedAt time.Time
 	ID        uuid.UUID
 }
@@ -102,7 +106,6 @@ type ConversationRow struct {
 	ID            uuid.UUID
 	PeerID        uuid.UUID
 	LastMessageAt *time.Time
-	SortAt        time.Time
 	CreatedAt     time.Time
 	UnreadCount   int
 }

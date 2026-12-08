@@ -123,8 +123,9 @@ func (s *Service) listReceivedBroadcasts(ctx context.Context, userID uuid.UUID,
 		page.Items = append(page.Items, BroadcastInboxItem{Broadcast: row.Broadcast, ReadAt: row.ReadAt})
 	}
 	if len(rows) > limit && len(page.Items) > 0 {
-		last := page.Items[len(page.Items)-1].Broadcast
-		page.Next = &BroadcastCursor{CreatedAt: last.CreatedAt, ID: last.ID}
+		last := page.Items[len(page.Items)-1]
+		unread := last.ReadAt == nil
+		page.Next = &BroadcastCursor{Unread: &unread, CreatedAt: last.Broadcast.CreatedAt, ID: last.Broadcast.ID}
 	}
 	return page, nil
 }

@@ -143,16 +143,51 @@ func (h *PrivateHandler) bulletinBefore(raw *string) (*contentapp.BulletinCursor
 	return h.decodeBulletinCursor(*raw)
 }
 
+// encodeConversationCursor encodes "<last_message_at or empty>|<created>|<uuid>".
+func (h *PrivateHandler) encodeConversationCursor(cursor *contentapp.ConversationCursor) (string, error) {
+	last := ""
+	if cursor.LastMessageAt != nil {
+		last = cursor.LastMessageAt.UTC().Format(time.RFC3339Nano)
+	}
+	key := last + "|" + cursor.CreatedAt.UTC().Format(time.RFC3339Nano) + "|" + cursor.ID.String()
+	return httpkit.EncodeCursor(key, h.clock.Now().Add(httpkit.DefaultCursorTTL))
+}
+
+// decodeConversationCursor parses the NULL-aware conversation keyset cursor.
+func (h *PrivateHandler) decodeConversationCursor(raw string) (*contentapp.ConversationCursor, error) {
+	cursor, err := httpkit.DecodeCursor(raw, h.clock.Now())
+	if err != nil {
+		return nil, err
+	}
+	parts := strings.Split(cursor.Key, "|")
+	if len(parts) != 3 {
+		return nil, problem.ErrInvalid("参数 cursor 不合法。")
+	}
+	var lastMessageAt *time.Time
+	if parts[0] != "" {
+		parsed, parseErr := time.Parse(time.RFC3339Nano, parts[0])
+		if parseErr != nil {
+			return nil, problem.ErrInvalid("参数 cursor 不合法。")
+		}
+		lastMessageAt = &parsed
+	}
+	createdAt, err := time.Parse(time.RFC3339Nano, parts[1])
+	if err != nil {
+		return nil, problem.ErrInvalid("参数 cursor 不合法。")
+	}
+	id, err := uuid.Parse(parts[2])
+	if err != nil {
+		return nil, problem.ErrInvalid("参数 cursor 不合法。")
+	}
+	return &contentapp.ConversationCursor{LastMessageAt: lastMessageAt, CreatedAt: createdAt, ID: id}, nil
+}
+
 // conversationBefore decodes the conversation cursor when present.
 func (h *PrivateHandler) conversationBefore(raw *string) (*contentapp.ConversationCursor, error) {
 	if raw == nil || *raw == "" {
 		return nil, nil
 	}
-	sortAt, id, err := h.decodeTimeCursor(*raw)
-	if err != nil {
-		return nil, err
-	}
-	return &contentapp.ConversationCursor{SortAt: sortAt, ID: id}, nil
+	return h.decodeConversationCursor(*raw)
 }
 
 // messageBefore decodes the message cursor when present.
@@ -167,16 +202,56 @@ func (h *PrivateHandler) messageBefore(raw *string) (*contentapp.MessageCursor, 
 	return &contentapp.MessageCursor{CreatedAt: createdAt, ID: id}, nil
 }
 
-// broadcastBefore decodes the broadcast cursor when present.
-func (h *PrivateHandler) broadcastBefore(raw *string) (*contentapp.BroadcastCursor, error) {
-	if raw == nil || *raw == "" {
-		return nil, nil
+// encodeBroadcastCursor encodes the received (unread, created, id) cursor or the
+// sent (created, id) cursor.
+func (h *PrivateHandler) encodeBroadcastCursor(cursor *contentapp.BroadcastCursor) (string, error) {
+	if cursor.Unread == nil {
+		return h.encodeTimeCursor(cursor.CreatedAt, cursor.ID)
 	}
-	createdAt, id, err := h.decodeTimeCursor(*raw)
+	key := strconv.FormatBool(*cursor.Unread) + "|" +
+		cursor.CreatedAt.UTC().Format(time.RFC3339Nano) + "|" + cursor.ID.String()
+	return httpkit.EncodeCursor(key, h.clock.Now().Add(httpkit.DefaultCursorTTL))
+}
+
+// decodeBroadcastCursor parses the cursor for the requested scope: received pages
+// carry the unread flag, sent pages are time-only.
+func (h *PrivateHandler) decodeBroadcastCursor(raw, scope string) (*contentapp.BroadcastCursor, error) {
+	if scope == contentapp.BroadcastScopeSent {
+		createdAt, id, err := h.decodeTimeCursor(raw)
+		if err != nil {
+			return nil, err
+		}
+		return &contentapp.BroadcastCursor{CreatedAt: createdAt, ID: id}, nil
+	}
+	cursor, err := httpkit.DecodeCursor(raw, h.clock.Now())
 	if err != nil {
 		return nil, err
 	}
-	return &contentapp.BroadcastCursor{CreatedAt: createdAt, ID: id}, nil
+	parts := strings.Split(cursor.Key, "|")
+	if len(parts) != 3 {
+		return nil, problem.ErrInvalid("参数 cursor 不合法。")
+	}
+	unread, err := strconv.ParseBool(parts[0])
+	if err != nil {
+		return nil, problem.ErrInvalid("参数 cursor 不合法。")
+	}
+	createdAt, err := time.Parse(time.RFC3339Nano, parts[1])
+	if err != nil {
+		return nil, problem.ErrInvalid("参数 cursor 不合法。")
+	}
+	id, err := uuid.Parse(parts[2])
+	if err != nil {
+		return nil, problem.ErrInvalid("参数 cursor 不合法。")
+	}
+	return &contentapp.BroadcastCursor{Unread: &unread, CreatedAt: createdAt, ID: id}, nil
+}
+
+// broadcastBefore decodes the broadcast cursor when present (scope-aware).
+func (h *PrivateHandler) broadcastBefore(raw *string, scope string) (*contentapp.BroadcastCursor, error) {
+	if raw == nil || *raw == "" {
+		return nil, nil
+	}
+	return h.decodeBroadcastCursor(*raw, scope)
 }
 
 // --- page links -------------------------------------------------------------

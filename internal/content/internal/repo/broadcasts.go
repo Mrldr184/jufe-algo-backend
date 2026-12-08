@@ -53,14 +53,18 @@ func (r *BroadcastRepo) CreateDeliveries(ctx context.Context, broadcastID uuid.U
 }
 
 // ListReceived joins my deliveries and returns broadcast rows with my read_at.
+// Ordering matches the contract: unread first, then broadcasts.created_at DESC, id DESC.
 func (r *BroadcastRepo) ListReceived(ctx context.Context, userID uuid.UUID,
 	before *app.BroadcastCursor, limit int) ([]app.BroadcastInboxRow, error) {
-	params := contentrepo.ListMyBroadcastMessagesParams{UserID: userID, PageSize: int32(limit)}
+	params := contentrepo.ListMyBroadcastMessagesUnreadFirstParams{UserID: userID, PageSize: int32(limit)}
 	if before != nil {
 		id, createdAt := before.ID, before.CreatedAt
 		params.BeforeID, params.BeforeCreatedAt = &id, &createdAt
+		if before.Unread != nil {
+			params.BeforeUnread = *before.Unread
+		}
 	}
-	rows, err := r.q(ctx).ListMyBroadcastMessages(ctx, params)
+	rows, err := r.q(ctx).ListMyBroadcastMessagesUnreadFirst(ctx, params)
 	if err != nil {
 		return nil, mapError(err, "list received broadcasts")
 	}

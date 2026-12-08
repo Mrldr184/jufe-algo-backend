@@ -22,15 +22,15 @@ func (h *PrivateHandler) GetBroadcasts(ctx context.Context, request privateapi.G
 	if err != nil {
 		return nil, err
 	}
-	before, err := h.broadcastBefore(request.Params.Cursor)
-	if err != nil {
-		return nil, err
-	}
 	scope := ""
 	query := url.Values{}
 	if request.Params.Scope != nil {
 		scope = string(*request.Params.Scope)
 		query.Set("scope", scope)
+	}
+	before, err := h.broadcastBefore(request.Params.Cursor, scope)
+	if err != nil {
+		return nil, err
 	}
 	page, err := h.service.ListBroadcasts(ctx, actor, scope, before, limit)
 	if err != nil {
@@ -56,7 +56,7 @@ func (h *PrivateHandler) nextBroadcastCursor(next *contentapp.BroadcastCursor) (
 	if next == nil {
 		return "", nil
 	}
-	return h.encodeTimeCursor(next.CreatedAt, next.ID)
+	return h.encodeBroadcastCursor(next)
 }
 
 // PostBroadcast implements POST /api/broadcasts (202 + Location + Retry-After).

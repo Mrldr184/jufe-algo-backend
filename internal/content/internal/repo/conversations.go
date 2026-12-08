@@ -75,14 +75,19 @@ func (r *ConversationRepo) GetOrCreatePair(ctx context.Context, id, userA, userB
 }
 
 // ListByUser returns one keyset page of my conversations with peer/unread data.
+// Ordering matches the contract: last_message_at DESC NULLS LAST, created_at DESC,
+// id DESC (empty conversations therefore sort last).
 func (r *ConversationRepo) ListByUser(ctx context.Context, userID uuid.UUID,
 	before *app.ConversationCursor, limit int) ([]app.ConversationRow, error) {
-	params := contentrepo.ListConversationsByUserParams{PageSize: int32(limit), UserID: userID}
-	if before != nil {
-		id, sortAt := before.ID, before.SortAt
-		params.BeforeID, params.BeforeSortAt = &id, &sortAt
+	params := contentrepo.ListConversationsByUserLastMessageFirstParams{
+		PageSize: int32(limit), UserID: userID,
 	}
-	rows, err := r.q(ctx).ListConversationsByUser(ctx, params)
+	if before != nil {
+		id, createdAt := before.ID, before.CreatedAt
+		params.BeforeID, params.BeforeCreatedAt = &id, &createdAt
+		params.BeforeLastMessageAt = before.LastMessageAt
+	}
+	rows, err := r.q(ctx).ListConversationsByUserLastMessageFirst(ctx, params)
 	if err != nil {
 		return nil, mapError(err, "list conversations")
 	}
@@ -90,7 +95,7 @@ func (r *ConversationRepo) ListByUser(ctx context.Context, userID uuid.UUID,
 	for _, row := range rows {
 		out = append(out, app.ConversationRow{
 			ID: row.ID, PeerID: row.PeerID, LastMessageAt: row.LastMessageAt,
-			SortAt: row.SortAt, CreatedAt: row.CreatedAt, UnreadCount: int(row.UnreadCount),
+			CreatedAt: row.CreatedAt, UnreadCount: int(row.UnreadCount),
 		})
 	}
 	return out, nil

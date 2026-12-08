@@ -82,7 +82,9 @@ func (s *Service) ListConversations(ctx context.Context, userID uuid.UUID, befor
 	}
 	if hasMore && len(rows) > 0 {
 		last := rows[len(rows)-1]
-		page.Next = &ConversationCursor{SortAt: last.SortAt, ID: last.ID}
+		page.Next = &ConversationCursor{
+			LastMessageAt: last.LastMessageAt, CreatedAt: last.CreatedAt, ID: last.ID,
+		}
 	}
 	return page, nil
 }

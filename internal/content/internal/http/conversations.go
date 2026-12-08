@@ -47,7 +47,7 @@ func (h *PrivateHandler) nextConversationCursor(next *contentapp.ConversationCur
 	if next == nil {
 		return "", nil
 	}
-	return h.encodeTimeCursor(next.SortAt, next.ID)
+	return h.encodeConversationCursor(next)
 }
 
 // PostConversation implements POST /api/conversations (get-or-create).

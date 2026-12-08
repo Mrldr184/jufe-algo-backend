@@ -51,6 +51,93 @@ func (q *Queries) GetBroadcastDelivery(ctx context.Context, arg GetBroadcastDeli
 	return read_at, err
 }
 
+const listConversationsByUserLastMessageFirst = `-- name: ListConversationsByUserLastMessageFirst :many
+WITH conv AS (
+    SELECT c.id,
+           c.created_at,
+           c.last_message_at,
+           CAST(CASE
+               WHEN c.user_a_id = $5::uuid THEN c.user_b_id
+               ELSE c.user_a_id
+           END AS uuid) AS peer_id,
+           (SELECT count(*)
+              FROM content.messages m
+             WHERE m.conversation_id = c.id
+               AND m.receiver_id = $5::uuid
+               AND m.read_at IS NULL) AS unread_count
+    FROM content.conversations c
+    WHERE c.user_a_id = $5::uuid
+       OR c.user_b_id = $5::uuid
+)
+SELECT id, peer_id, last_message_at, created_at, unread_count
+FROM conv
+WHERE ($1::uuid IS NULL
+       OR ($2::timestamptz IS NOT NULL
+           AND ((last_message_at IS NOT NULL
+                 AND (last_message_at, created_at, id) <
+                     ($2::timestamptz,
+                      $3::timestamptz,
+                      $1::uuid))
+                OR last_message_at IS NULL))
+       OR ($2::timestamptz IS NULL
+           AND last_message_at IS NULL
+           AND (created_at, id) <
+               ($3::timestamptz,
+                $1::uuid)))
+ORDER BY last_message_at DESC NULLS LAST, created_at DESC, id DESC
+LIMIT $4::int
+`
+
+type ListConversationsByUserLastMessageFirstParams struct {
+	BeforeID            *uuid.UUID `json:"before_id"`
+	BeforeLastMessageAt *time.Time `json:"before_last_message_at"`
+	BeforeCreatedAt     *time.Time `json:"before_created_at"`
+	PageSize            int32      `json:"page_size"`
+	UserID              uuid.UUID  `json:"user_id"`
+}
+
+type ListConversationsByUserLastMessageFirstRow struct {
+	ID            uuid.UUID  `json:"id"`
+	PeerID        uuid.UUID  `json:"peer_id"`
+	LastMessageAt *time.Time `json:"last_message_at"`
+	CreatedAt     time.Time  `json:"created_at"`
+	UnreadCount   int64      `json:"unread_count"`
+}
+
+// 契约排序 last_message_at DESC NULLS LAST, created_at DESC, id DESC
+// （空会话排最后；上游 COALESCE 版本会让新建空会话排最前，故单列此查询）。
+func (q *Queries) ListConversationsByUserLastMessageFirst(ctx context.Context, arg ListConversationsByUserLastMessageFirstParams) ([]ListConversationsByUserLastMessageFirstRow, error) {
+	rows, err := q.db.Query(ctx, listConversationsByUserLastMessageFirst,
+		arg.BeforeID,
+		arg.BeforeLastMessageAt,
+		arg.BeforeCreatedAt,
+		arg.PageSize,
+		arg.UserID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListConversationsByUserLastMessageFirstRow{}
+	for rows.Next() {
+		var i ListConversationsByUserLastMessageFirstRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.PeerID,
+			&i.LastMessageAt,
+			&i.CreatedAt,
+			&i.UnreadCount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listLastMessageBodies = `-- name: ListLastMessageBodies :many
 
 SELECT DISTINCT ON (conversation_id) conversation_id, body
@@ -81,6 +168,80 @@ func (q *Queries) ListLastMessageBodies(ctx context.Context, conversationIds []u
 	for rows.Next() {
 		var i ListLastMessageBodiesRow
 		if err := rows.Scan(&i.ConversationID, &i.Body); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMyBroadcastMessagesUnreadFirst = `-- name: ListMyBroadcastMessagesUnreadFirst :many
+SELECT b.id,
+       b.author_id,
+       b.author_name,
+       b.title,
+       b.body,
+       b.created_at,
+       d.read_at
+FROM content.broadcast_deliveries d
+JOIN content.broadcasts b ON b.id = d.broadcast_id
+WHERE d.user_id = $1::uuid
+  AND ($2::uuid IS NULL
+       OR ((d.read_at IS NULL), b.created_at, b.id) <
+          ($3::boolean,
+           $4::timestamptz,
+           $2::uuid))
+ORDER BY (d.read_at IS NULL) DESC, b.created_at DESC, b.id DESC
+LIMIT $5::int
+`
+
+type ListMyBroadcastMessagesUnreadFirstParams struct {
+	UserID          uuid.UUID  `json:"user_id"`
+	BeforeID        *uuid.UUID `json:"before_id"`
+	BeforeUnread    bool       `json:"before_unread"`
+	BeforeCreatedAt *time.Time `json:"before_created_at"`
+	PageSize        int32      `json:"page_size"`
+}
+
+type ListMyBroadcastMessagesUnreadFirstRow struct {
+	ID         uuid.UUID  `json:"id"`
+	AuthorID   uuid.UUID  `json:"author_id"`
+	AuthorName string     `json:"author_name"`
+	Title      string     `json:"title"`
+	Body       string     `json:"body"`
+	CreatedAt  time.Time  `json:"created_at"`
+	ReadAt     *time.Time `json:"read_at"`
+}
+
+// 契约排序 (read_at IS NULL) DESC, broadcasts.created_at DESC, id DESC
+// （未读优先、再按时间倒序；游标键为 (unread, created_at, id)）。
+func (q *Queries) ListMyBroadcastMessagesUnreadFirst(ctx context.Context, arg ListMyBroadcastMessagesUnreadFirstParams) ([]ListMyBroadcastMessagesUnreadFirstRow, error) {
+	rows, err := q.db.Query(ctx, listMyBroadcastMessagesUnreadFirst,
+		arg.UserID,
+		arg.BeforeID,
+		arg.BeforeUnread,
+		arg.BeforeCreatedAt,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMyBroadcastMessagesUnreadFirstRow{}
+	for rows.Next() {
+		var i ListMyBroadcastMessagesUnreadFirstRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.AuthorID,
+			&i.AuthorName,
+			&i.Title,
+			&i.Body,
+			&i.CreatedAt,
+			&i.ReadAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
