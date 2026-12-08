@@ -8,10 +8,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"jufe-algo/internal/oji/app"
 	ojirepo "jufe-algo/internal/oji/internal/repo/db"
@@ -42,7 +44,7 @@ func (r *AccountRepo) Create(ctx context.Context, in app.CreateAccount) (app.Acc
 		ID: id, UserID: user, Platform: in.Platform, Username: in.Username, BoundAt: in.BoundAt,
 	})
 	if err != nil {
-		return app.Account{}, err
+		return app.Account{}, mapBindingWriteError(err)
 	}
 	return accountFromRow(row), nil
 }
@@ -98,6 +100,25 @@ func (r *AccountRepo) UsernameTaken(ctx context.Context, platform, username, exc
 	return true, nil
 }
 
+// UserPlatformTaken reports whether the caller already bound this platform. The use case
+// pre-checks it so a serial duplicate answers 409 without touching the insert; the unique
+// constraint remains the authority for the concurrent case (I-169).
+func (r *AccountRepo) UserPlatformTaken(ctx context.Context, userID, platform string) (bool, error) {
+	parsed, err := uuid.Parse(userID)
+	if err != nil {
+		return false, fmt.Errorf("oji: parse user id: %w", err)
+	}
+	_, err = r.queries(ctx).GetPlatformAccountByUserPlatform(ctx,
+		ojirepo.GetPlatformAccountByUserPlatformParams{UserID: parsed, Platform: platform})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 // UpdateUsername performs the rebind (binding_version + 1 happens in SQL). boundAt comes
 // from the caller's injected clock (附录 I: production code must not call time.Now).
 func (r *AccountRepo) UpdateUsername(ctx context.Context, id, username string, boundAt time.Time) (app.Account, error) {
@@ -112,7 +133,7 @@ func (r *AccountRepo) UpdateUsername(ctx context.Context, id, username string, b
 		return app.Account{}, app.ErrAccountNotFound
 	}
 	if err != nil {
-		return app.Account{}, err
+		return app.Account{}, mapBindingWriteError(err)
 	}
 	return accountFromRow(row), nil
 }
@@ -207,4 +228,53 @@ func (r *AccountRepo) Delete(ctx context.Context, account app.Account) error {
 		return fmt.Errorf("oji: delete sync state: %w", err)
 	}
 	return nil
+}
+
+// DeletePluginData removes plugin authorizations, sessions, runs and page receipts of one
+// (user, platform) pair on the ambient transaction (unbind, 08 §2.6-3). Pages follow their
+// run through ON DELETE CASCADE; the order keeps the FK graph satisfied (I-170).
+func (r *AccountRepo) DeletePluginData(ctx context.Context, userID, platform string) error {
+	parsed, err := uuid.Parse(userID)
+	if err != nil {
+		return fmt.Errorf("oji: parse user id: %w", err)
+	}
+	queries := r.queries(ctx)
+	if err := queries.DeletePluginSyncRunsByUserPlatform(ctx,
+		ojirepo.DeletePluginSyncRunsByUserPlatformParams{UserID: parsed, Platform: platform}); err != nil {
+		return fmt.Errorf("oji: delete plugin sync runs: %w", err)
+	}
+	if err := queries.DeletePluginSyncSessionsByUserPlatform(ctx,
+		ojirepo.DeletePluginSyncSessionsByUserPlatformParams{UserID: parsed, Platform: platform}); err != nil {
+		return fmt.Errorf("oji: delete plugin sync sessions: %w", err)
+	}
+	if err := queries.DeletePluginAuthorizationsByUserPlatform(ctx,
+		ojirepo.DeletePluginAuthorizationsByUserPlatformParams{UserID: parsed, Platform: platform}); err != nil {
+		return fmt.Errorf("oji: delete plugin authorizations: %w", err)
+	}
+	return nil
+}
+
+// mapBindingWriteError turns the two platform_accounts unique constraints into the
+// contract's 409 ALREADY_EXISTS. The pre-check cannot cover the concurrent case, so the
+// database rejection must not leak as a 500 INTERNAL (I-169).
+func mapBindingWriteError(err error) error {
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "23505" {
+		return err
+	}
+	switch {
+	case bindingConstraint(pgErr, "uq_platform_accounts_user_platform"):
+		return app.ErrBindingExists
+	case bindingConstraint(pgErr, "uq_platform_accounts_platform_username"):
+		return app.ErrUsernameTaken
+	default:
+		return app.ErrBindingConflict
+	}
+}
+
+// bindingConstraint matches the violated unique index. ConstraintName is authoritative
+// when populated; PostgreSQL puts the same name in the message on every supported version,
+// which covers drivers/configurations that leave the field empty.
+func bindingConstraint(pgErr *pgconn.PgError, name string) bool {
+	return pgErr.ConstraintName == name || strings.Contains(pgErr.Message, name)
 }

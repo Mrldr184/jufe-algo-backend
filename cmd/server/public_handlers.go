@@ -17,13 +17,11 @@ import (
 	"jufe-algo/internal/platform/httpapi"
 )
 
-// publicHandlers is the merged public surface.
+// publicHandlers is the merged public surface. OJI owns all five anonymous plugin
+// operations: claim + token (slice A) and the three sync-session operations (slice B).
 type publicHandlers struct {
 	*iam.PublicHandler
-	// OJI plugin slice A (08 §2.8): claim + token are implemented; the three sync-session
-	// operations stay on the temporary adapter until slice B lands.
 	*oji.PublicOJIEventHandler
-	*unimplementedPublicPlugin
 }
 
 // newPublicHandler builds the generated public handler with problem+json error mapping

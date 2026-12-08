@@ -138,7 +138,10 @@ func (s *PluginSyncService) createSession(ctx context.Context, auth PluginAuthor
 	if _, _, err := s.store.InsertRun(ctx, runFromSession(created, auth.ClientVersion)); err != nil {
 		return err
 	}
-	*grant = PluginSyncSessionGrant{Session: created, Token: token, Created: true, Limits: domain.LimitsFor(platform)}
+	*grant = PluginSyncSessionGrant{
+		Session: created, Token: token, Created: true, Limits: domain.LimitsFor(platform),
+		PageDelaySeconds: domain.PluginPageDelaySeconds,
+	}
 	return nil
 }
 
@@ -177,7 +180,10 @@ func (s *PluginSyncService) replaySession(ctx context.Context, session PluginSyn
 			return err
 		}
 	}
-	*grant = PluginSyncSessionGrant{Session: updated, Token: token, Created: false, Limits: domain.LimitsFor(platform)}
+	*grant = PluginSyncSessionGrant{
+		Session: updated, Token: token, Created: false, Limits: domain.LimitsFor(platform),
+		PageDelaySeconds: domain.PluginPageDelaySeconds,
+	}
 	return nil
 }
 

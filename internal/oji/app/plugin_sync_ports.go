@@ -187,6 +187,8 @@ type PluginSyncSessionGrant struct {
 	Token   string
 	Created bool
 	Limits  domain.SyncLimits
+	// PageDelaySeconds is the contract's suggested inter-page delay (whole seconds).
+	PageDelaySeconds int
 }
 
 // SubmitPluginSyncPageInput is one page submission.

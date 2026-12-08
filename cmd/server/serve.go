@@ -78,7 +78,7 @@ func runServe() error {
 	iamModule, orgModule, ojdataModule := newDomains(database, logger, sessions)
 	enqueuer := newOJISyncEnqueuer(logger)
 	ojiModule := newOJIBindingModule(database, logger, sessions, iamModule,
-		ojdataModule.Purger, enqueuer)
+		ojdataModule.Purger, oji.OJDPluginPageIngest{Ingest: ojdataModule.Ingest}, enqueuer)
 
 	riverClient, err := startRiverWithOJI(ctx, pool, logger, ojiModule.SyncJobs, enqueuer)
 	if err != nil {
@@ -137,9 +137,8 @@ func newRouter(ctx context.Context, cfg config.Config, database *db.DB, logger *
 		// The protocol gate wraps the public handler (path-scoped to /api/plugin/), so a
 		// stale userscript is rejected before auth/business and without touching the DB.
 		limits.auth(pluginProtocolGate(newPublicHandler(publicHandlers{
-			PublicHandler:             iamModule.Public,
-			PublicOJIEventHandler:     ojiModule.PublicOJIEventHandler,
-			unimplementedPublicPlugin: newUnimplementedPublicPlugin(),
+			PublicHandler:         iamModule.Public,
+			PublicOJIEventHandler: ojiModule.PublicOJIEventHandler,
 		}, logger))),
 		limits.private(newPrivateTree(iamModule, orgModule, ojdataModule, ojiModule, logger)),
 		health, sessions, iamModule.Reader, logger, registry)

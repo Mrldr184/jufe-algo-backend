@@ -103,6 +103,22 @@ func (q *Queries) ClaimPluginCode(ctx context.Context, claimCodeHash pgtype.Text
 	return i, err
 }
 
+const deletePluginAuthorizationsByUserPlatform = `-- name: DeletePluginAuthorizationsByUserPlatform :exec
+DELETE FROM oj.plugin_authorizations WHERE user_id = $1 AND platform = $2
+`
+
+type DeletePluginAuthorizationsByUserPlatformParams struct {
+	UserID   uuid.UUID `json:"user_id"`
+	Platform string    `json:"platform"`
+}
+
+// 解绑清理（08 §2.6-3）：同事务删该 (user, platform) 的插件授权。
+// sessions 有 FK ON DELETE CASCADE 指向本表，显式删会话留给 DeletePluginSyncSessions。
+func (q *Queries) DeletePluginAuthorizationsByUserPlatform(ctx context.Context, arg DeletePluginAuthorizationsByUserPlatformParams) error {
+	_, err := q.db.Exec(ctx, deletePluginAuthorizationsByUserPlatform, arg.UserID, arg.Platform)
+	return err
+}
+
 const getPluginAuthorizationByCodeHash = `-- name: GetPluginAuthorizationByCodeHash :one
 SELECT id, user_id, platform, status, token_hash, scope, code_hash, claim_code_hash, challenge, challenge_method, client_kind, client_version, risk_version, code_expires_at, claimed_at, consumed_at, expires_at, revoked_at, last_used_at, created_at FROM oj.plugin_authorizations WHERE code_hash = $1
 `
