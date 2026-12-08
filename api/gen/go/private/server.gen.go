@@ -571,6 +571,264 @@ func (e SyncStatus) Valid() bool {
 	}
 }
 
+// Defines values for TaskItemPlatform.
+const (
+	TaskItemPlatformATCODER    TaskItemPlatform = "ATCODER"
+	TaskItemPlatformCODEFORCES TaskItemPlatform = "CODEFORCES"
+	TaskItemPlatformLUOGU      TaskItemPlatform = "LUOGU"
+	TaskItemPlatformNOWCODER   TaskItemPlatform = "NOWCODER"
+	TaskItemPlatformNULL       TaskItemPlatform = "<nil>"
+	TaskItemPlatformQOJ        TaskItemPlatform = "QOJ"
+)
+
+// Valid indicates whether the value is a known member of the TaskItemPlatform enum.
+func (e TaskItemPlatform) Valid() bool {
+	switch e {
+	case TaskItemPlatformATCODER:
+		return true
+	case TaskItemPlatformCODEFORCES:
+		return true
+	case TaskItemPlatformLUOGU:
+		return true
+	case TaskItemPlatformNOWCODER:
+		return true
+	case TaskItemPlatformNULL:
+		return true
+	case TaskItemPlatformQOJ:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TaskItemInputPlatform.
+const (
+	TaskItemInputPlatformATCODER    TaskItemInputPlatform = "ATCODER"
+	TaskItemInputPlatformCODEFORCES TaskItemInputPlatform = "CODEFORCES"
+	TaskItemInputPlatformLUOGU      TaskItemInputPlatform = "LUOGU"
+	TaskItemInputPlatformNOWCODER   TaskItemInputPlatform = "NOWCODER"
+	TaskItemInputPlatformNULL       TaskItemInputPlatform = "<nil>"
+	TaskItemInputPlatformQOJ        TaskItemInputPlatform = "QOJ"
+)
+
+// Valid indicates whether the value is a known member of the TaskItemInputPlatform enum.
+func (e TaskItemInputPlatform) Valid() bool {
+	switch e {
+	case TaskItemInputPlatformATCODER:
+		return true
+	case TaskItemInputPlatformCODEFORCES:
+		return true
+	case TaskItemInputPlatformLUOGU:
+		return true
+	case TaskItemInputPlatformNOWCODER:
+		return true
+	case TaskItemInputPlatformNULL:
+		return true
+	case TaskItemInputPlatformQOJ:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TaskItemType.
+const (
+	TaskItemTypeCOUNT   TaskItemType = "COUNT"
+	TaskItemTypeMANUAL  TaskItemType = "MANUAL"
+	TaskItemTypePROBLEM TaskItemType = "PROBLEM"
+)
+
+// Valid indicates whether the value is a known member of the TaskItemType enum.
+func (e TaskItemType) Valid() bool {
+	switch e {
+	case TaskItemTypeCOUNT:
+		return true
+	case TaskItemTypeMANUAL:
+		return true
+	case TaskItemTypePROBLEM:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TaskStatus.
+const (
+	TaskStatusACTIVE   TaskStatus = "ACTIVE"
+	TaskStatusARCHIVED TaskStatus = "ARCHIVED"
+)
+
+// Valid indicates whether the value is a known member of the TaskStatus enum.
+func (e TaskStatus) Valid() bool {
+	switch e {
+	case TaskStatusACTIVE:
+		return true
+	case TaskStatusARCHIVED:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TaskStatusFilter.
+const (
+	TaskStatusFilterACTIVE   TaskStatusFilter = "ACTIVE"
+	TaskStatusFilterALL      TaskStatusFilter = "ALL"
+	TaskStatusFilterARCHIVED TaskStatusFilter = "ARCHIVED"
+)
+
+// Valid indicates whether the value is a known member of the TaskStatusFilter enum.
+func (e TaskStatusFilter) Valid() bool {
+	switch e {
+	case TaskStatusFilterACTIVE:
+		return true
+	case TaskStatusFilterALL:
+		return true
+	case TaskStatusFilterARCHIVED:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TaskTargetType.
+const (
+	TaskTargetTypeCLASS TaskTargetType = "CLASS"
+	TaskTargetTypeTEAM  TaskTargetType = "TEAM"
+	TaskTargetTypeUSER  TaskTargetType = "USER"
+)
+
+// Valid indicates whether the value is a known member of the TaskTargetType enum.
+func (e TaskTargetType) Valid() bool {
+	switch e {
+	case TaskTargetTypeCLASS:
+		return true
+	case TaskTargetTypeTEAM:
+		return true
+	case TaskTargetTypeUSER:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TeamMyRole.
+const (
+	TeamMyRoleLEADER TeamMyRole = "LEADER"
+	TeamMyRoleMEMBER TeamMyRole = "MEMBER"
+	TeamMyRoleNULL   TeamMyRole = "<nil>"
+)
+
+// Valid indicates whether the value is a known member of the TeamMyRole enum.
+func (e TeamMyRole) Valid() bool {
+	switch e {
+	case TeamMyRoleLEADER:
+		return true
+	case TeamMyRoleMEMBER:
+		return true
+	case TeamMyRoleNULL:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TeamApplicationDecision.
+const (
+	TeamApplicationDecisionAPPROVE TeamApplicationDecision = "APPROVE"
+	TeamApplicationDecisionREJECT  TeamApplicationDecision = "REJECT"
+)
+
+// Valid indicates whether the value is a known member of the TeamApplicationDecision enum.
+func (e TeamApplicationDecision) Valid() bool {
+	switch e {
+	case TeamApplicationDecisionAPPROVE:
+		return true
+	case TeamApplicationDecisionREJECT:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TeamApplicationScope.
+const (
+	TeamApplicationScopeMINE   TeamApplicationScope = "MINE"
+	TeamApplicationScopeREVIEW TeamApplicationScope = "REVIEW"
+)
+
+// Valid indicates whether the value is a known member of the TeamApplicationScope enum.
+func (e TeamApplicationScope) Valid() bool {
+	switch e {
+	case TeamApplicationScopeMINE:
+		return true
+	case TeamApplicationScopeREVIEW:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TeamApplicationStatus.
+const (
+	TeamApplicationStatusAPPROVED  TeamApplicationStatus = "APPROVED"
+	TeamApplicationStatusCANCELLED TeamApplicationStatus = "CANCELLED"
+	TeamApplicationStatusPENDING   TeamApplicationStatus = "PENDING"
+	TeamApplicationStatusREJECTED  TeamApplicationStatus = "REJECTED"
+)
+
+// Valid indicates whether the value is a known member of the TeamApplicationStatus enum.
+func (e TeamApplicationStatus) Valid() bool {
+	switch e {
+	case TeamApplicationStatusAPPROVED:
+		return true
+	case TeamApplicationStatusCANCELLED:
+		return true
+	case TeamApplicationStatusPENDING:
+		return true
+	case TeamApplicationStatusREJECTED:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TeamRole.
+const (
+	TeamRoleLEADER TeamRole = "LEADER"
+	TeamRoleMEMBER TeamRole = "MEMBER"
+)
+
+// Valid indicates whether the value is a known member of the TeamRole enum.
+func (e TeamRole) Valid() bool {
+	switch e {
+	case TeamRoleLEADER:
+		return true
+	case TeamRoleMEMBER:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for TeamStatus.
+const (
+	TeamStatusACTIVE    TeamStatus = "ACTIVE"
+	TeamStatusDISBANDED TeamStatus = "DISBANDED"
+)
+
+// Valid indicates whether the value is a known member of the TeamStatus enum.
+func (e TeamStatus) Valid() bool {
+	switch e {
+	case TeamStatusACTIVE:
+		return true
+	case TeamStatusDISBANDED:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UserRole.
 const (
 	UserRoleADMIN     UserRole = "ADMIN"
@@ -1574,6 +1832,681 @@ type SyncState struct {
 // Example: IDLE
 type SyncStatus string
 
+// Task 任务投影。targets/items 为全量（任务上限各 50，见 R-W4-12），列表与详情共用。
+// 权限与判定口径见 08 §2.11；ARCHIVED 任务的 archived_at 非 null。
+type Task struct {
+	// ArchivedAt 归档时间；ACTIVE 为 null。
+	ArchivedAt *time.Time `json:"archived_at"`
+	CreatedAt  time.Time  `json:"created_at"`
+
+	// CreatorId 创建者用户 ID。
+	CreatorId openapi_types.UUID `json:"creator_id"`
+
+	// CreatorRole 用户角色。STUDENT=学生；ASSISTANT=助教；ADMIN=管理员；TEACHER=教师（只读、不得绑定 OJ）。
+	// 权限矩阵见 08 §0.1；数据库侧为 iam.users.role CHECK 枚举，须与本枚举一致。
+	//
+	//
+	// Example: STUDENT
+	CreatorRole UserRole `json:"creator_role"`
+
+	// Description 说明；空串表示未填写。
+	Description string `json:"description"`
+
+	// DueAt 截止时间（COUNT 判定窗口右开端点）；必须晚于 start_at 且跨度 ≤366 天。
+	DueAt time.Time `json:"due_at"`
+
+	// Id 任务 UUIDv7。
+	Id openapi_types.UUID `json:"id"`
+
+	// ItemCount 题项数（items 的长度，便于列表直接展示）。
+	ItemCount int        `json:"item_count"`
+	Items     []TaskItem `json:"items"`
+
+	// MyCompleted 当前用户在该任务的完成状态：完成全部题项为 true，否则 false；
+	// **当前用户不是该任务成员（未被 targets 解析命中）时为 null**（创建者/管理员查看别人任务时常见）。
+	// 列表与徽标依赖该字段，避免前端逐任务二次请求。
+	MyCompleted *bool `json:"my_completed"`
+
+	// StartAt 开始时间（COUNT 判定窗口左闭端点）。
+	StartAt time.Time `json:"start_at"`
+
+	// Status 任务状态（task.tasks.status CHECK）。ACTIVE=进行中，实时判定；
+	// ARCHIVED=已归档，统计/进度/汇总只读归档快照，不可再修改或人工确认（08 §2.11-4）。
+	//
+	//
+	// Example: ACTIVE
+	Status  TaskStatus   `json:"status"`
+	Targets []TaskTarget `json:"targets"`
+
+	// Title 标题（1..200）。
+	Title     string    `json:"title"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// TaskBadgeCounts 任务红点（GET /api/task-badge-counts）：**别人布置给我且未完成**的 ACTIVE 任务数（R-W4-11）。
+type TaskBadgeCounts struct {
+	// UnfinishedCount 未完成任务数（自建任务不计、ARCHIVED 不计）。
+	UnfinishedCount int `json:"unfinished_count"`
+}
+
+// TaskCheckRequest 人工确认/撤销（POST /api/tasks/{id}/checks）。checked=true 写 task_checks，false 删除该行
+// （撤销确认后回自动判定）。只接受 MANUAL 题项；ARCHIVED 任务 409 FAILED_PRECONDITION。
+type TaskCheckRequest struct {
+	// Checked true=确认完成；false=撤销确认。
+	Checked bool `json:"checked"`
+
+	// ItemId 题项 ID（必须属于该任务，否则 404）。
+	ItemId openapi_types.UUID `json:"item_id"`
+
+	// Note 备注（可选，仅确认时有意义）。
+	Note *string `json:"note"`
+
+	// UserId 被确认的成员（必须是任务当前成员，否则 404）。
+	UserId openapi_types.UUID `json:"user_id"`
+}
+
+// TaskCheckResult 人工确认结果（幂等：同一 item/user 重复确认结果一致）。
+type TaskCheckResult struct {
+	Checked bool `json:"checked"`
+
+	// CheckedAt 确认时间；撤销后为 null。
+	CheckedAt *time.Time `json:"checked_at"`
+
+	// CheckedBy 执行本次确认的操作者用户 ID。
+	CheckedBy openapi_types.UUID `json:"checked_by"`
+	ItemId    openapi_types.UUID `json:"item_id"`
+	Note      *string            `json:"note"`
+	TaskId    openapi_types.UUID `json:"task_id"`
+	UserId    openapi_types.UUID `json:"user_id"`
+}
+
+// TaskCreateRequest 创建任务（POST /api/tasks）。PATCH /api/tasks/{id} 的请求体与本结构相同（修改=旧任务归档+新建）。
+// 校验上限（R-W4-12）：标题 1..200；due_at>start_at 且跨度≤366 天；items≤50；targets≤50。
+type TaskCreateRequest struct {
+	// Description 说明（可选，缺省空串）。
+	Description *string `json:"description,omitempty"`
+
+	// DueAt 截止时间（须晚于 start_at 且跨度 ≤366 天，否则 422）。
+	DueAt time.Time `json:"due_at"`
+
+	// Items 题项（PROBLEM/COUNT/MANUAL 可混选）。
+	Items []TaskItemInput `json:"items"`
+
+	// StartAt 开始时间。
+	StartAt time.Time `json:"start_at"`
+
+	// Targets 布置对象（CLASS/TEAM/USER 可混选）。
+	Targets []TaskTargetInput `json:"targets"`
+
+	// Title 标题（1..200）。
+	Title string `json:"title"`
+}
+
+// TaskItem 已有题项（读取投影）。字段按 type 互斥，未使用字段为 null（07 §3.7 的 CHECK 形态）：
+// PROBLEM 有 platform/problem_key 且 target_count=null；COUNT 有 target_count>0；
+// MANUAL 有 manual_title。力扣只能做 COUNT/MANUAL，不能做 PROBLEM。
+type TaskItem struct {
+	Id openapi_types.UUID `json:"id"`
+
+	// ManualDesc MANUAL 说明（可选）。
+	ManualDesc *string `json:"manual_desc"`
+
+	// ManualTitle MANUAL 专属标题（必填）；其余类型为 null。
+	ManualTitle *string `json:"manual_title"`
+
+	// Platform PROBLEM 专属平台；其余类型为 null（力扣仅能用于 COUNT/MANUAL，故不在本题项白名单内）。
+	Platform *TaskItemPlatform `json:"platform"`
+
+	// ProblemKey PROBLEM 专属题目 key（ojkit 归一化后）；其余类型为 null。
+	ProblemKey *string `json:"problem_key"`
+
+	// ProblemName PROBLEM 题名（可空：匿名/长尾题拿不到题名）。
+	ProblemName *string `json:"problem_name"`
+
+	// ProblemUrl PROBLEM 规范化题目链接（由 /api/problems/resolve 产出，不用用户原始 URL）。
+	ProblemUrl *string `json:"problem_url"`
+
+	// Sort 展示顺序（升序，服务端按提交顺序赋值）。
+	Sort int `json:"sort"`
+
+	// TargetCount COUNT 专属目标 AC 题数（>0）；其余类型为 null。
+	TargetCount *int `json:"target_count"`
+
+	// Type 任务题项类型（task.task_items.type CHECK）。PROBLEM=指定题，按生涯 AC 判定（布置前 AC 也算）；
+	// COUNT=窗口内 AC 题数（窗口 [start_at,due_at)，力扣不参与）；MANUAL=人工题，只看人工确认。
+	// 人工确认优先于自动判定，撤销后回自动判定（08 §2.11-2）。
+	//
+	//
+	// Example: PROBLEM
+	Type TaskItemType `json:"type"`
+}
+
+// TaskItemPlatform PROBLEM 专属平台；其余类型为 null（力扣仅能用于 COUNT/MANUAL，故不在本题项白名单内）。
+type TaskItemPlatform string
+
+// TaskItemInput 创建/修改任务时的题项入参。按 type 提交对应字段，服务端逐项校验（422 UNPROCESSABLE）：
+// PROBLEM 需 platform+problem_key；COUNT 需 target_count>0；MANUAL 需 manual_title。
+// 力扣不能做 PROBLEM。
+type TaskItemInput struct {
+	// ManualDesc MANUAL 说明（可选）。
+	ManualDesc *string `json:"manual_desc"`
+
+	// ManualTitle MANUAL 标题（必填）。
+	ManualTitle *string `json:"manual_title"`
+
+	// Platform PROBLEM 专属平台。
+	Platform *TaskItemInputPlatform `json:"platform"`
+
+	// ProblemKey PROBLEM 专属题目 key。
+	ProblemKey *string `json:"problem_key"`
+
+	// ProblemName PROBLEM 题名（可空）。
+	ProblemName *string `json:"problem_name"`
+
+	// ProblemUrl PROBLEM 规范化题目链接（可空）。
+	ProblemUrl *string `json:"problem_url"`
+
+	// Sort 展示顺序；省略时按 items 数组下标赋值。
+	Sort *int `json:"sort,omitempty"`
+
+	// TargetCount COUNT 目标 AC 题数（>0）。
+	TargetCount *int `json:"target_count"`
+
+	// Type 任务题项类型（task.task_items.type CHECK）。PROBLEM=指定题，按生涯 AC 判定（布置前 AC 也算）；
+	// COUNT=窗口内 AC 题数（窗口 [start_at,due_at)，力扣不参与）；MANUAL=人工题，只看人工确认。
+	// 人工确认优先于自动判定，撤销后回自动判定（08 §2.11-2）。
+	//
+	//
+	// Example: PROBLEM
+	Type TaskItemType `json:"type"`
+}
+
+// TaskItemInputPlatform PROBLEM 专属平台。
+type TaskItemInputPlatform string
+
+// TaskItemStatistics 题项级完成统计（题项在全体成员中的完成人数）。
+type TaskItemStatistics struct {
+	// DoneCount 完成该题项的成员数。
+	DoneCount int                `json:"done_count"`
+	ItemId    openapi_types.UUID `json:"item_id"`
+
+	// Label 展示标签（PROBLEM=平台+题号；COUNT=窗口 AC ≥ N；MANUAL=manual_title）。
+	Label string `json:"label"`
+	Sort  int    `json:"sort"`
+
+	// Type 任务题项类型（task.task_items.type CHECK）。PROBLEM=指定题，按生涯 AC 判定（布置前 AC 也算）；
+	// COUNT=窗口内 AC 题数（窗口 [start_at,due_at)，力扣不参与）；MANUAL=人工题，只看人工确认。
+	// 人工确认优先于自动判定，撤销后回自动判定（08 §2.11-2）。
+	//
+	//
+	// Example: PROBLEM
+	Type TaskItemType `json:"type"`
+}
+
+// TaskItemType 任务题项类型（task.task_items.type CHECK）。PROBLEM=指定题，按生涯 AC 判定（布置前 AC 也算）；
+// COUNT=窗口内 AC 题数（窗口 [start_at,due_at)，力扣不参与）；MANUAL=人工题，只看人工确认。
+// 人工确认优先于自动判定，撤销后回自动判定（08 §2.11-2）。
+//
+// Example: PROBLEM
+type TaskItemType string
+
+// TaskProgress 任务成员进度（GET /api/tasks/{id}/progress）。
+// ACTIVE 任务按当前 targets 实时解析成员并实时判定；ARCHIVED 任务只读归档快照（from_snapshot=true，
+// 成员、题项完成状态与 checked 全部冻结，08 §2.11-4 / R-W4-4）。
+type TaskProgress struct {
+	// FromSnapshot true=本次结果只读归档快照（ARCHIVED 任务），不重新判定、不解析成员。
+	FromSnapshot bool `json:"from_snapshot"`
+
+	// GeneratedAt 结果生成时间（实时结果即响应时间；快照结果为归档时间口径）。
+	GeneratedAt time.Time `json:"generated_at"`
+
+	// Members 成员进度（按完成状态与姓名排序；规模受任务对象成员数限制）。
+	Members []TaskProgressMember `json:"members"`
+
+	// Status 任务状态（task.tasks.status CHECK）。ACTIVE=进行中，实时判定；
+	// ARCHIVED=已归档，统计/进度/汇总只读归档快照，不可再修改或人工确认（08 §2.11-4）。
+	//
+	//
+	// Example: ACTIVE
+	Status TaskStatus         `json:"status"`
+	TaskId openapi_types.UUID `json:"task_id"`
+
+	// Totals 任务整体完成度（0 分母时 percent=0）。
+	Totals TaskProgressTotals `json:"totals"`
+}
+
+// TaskProgressItem 成员在单个题项上的完成状态（教师端人工确认矩阵用）。
+type TaskProgressItem struct {
+	// Checked 是否存在人工确认（MANUAL 题项有意义）；无人工确认记录为 false，非 MANUAL 题为 null。
+	Checked *bool `json:"checked"`
+
+	// Done 该成员在该题项上是否完成（人工确认优先于自动判定）。
+	Done   bool               `json:"done"`
+	ItemId openapi_types.UUID `json:"item_id"`
+}
+
+// TaskProgressMember 成员进度行（**不返回学号与邮箱**，08 §0.1 公共字段口径）。
+type TaskProgressMember struct {
+	// ClassName 当前行政班名（用于分组展示；无班级为 null）。
+	ClassName *string `json:"class_name"`
+
+	// Completed 是否全部题项完成（进度页只按该字段算「完成成员」）。
+	Completed bool `json:"completed"`
+
+	// Done 已完成题项数。
+	Done int `json:"done"`
+
+	// Items 逐题项完成明细（**必须返回全量**，供教师端人工确认矩阵使用）。
+	Items []TaskProgressItem `json:"items"`
+	Name  string             `json:"name"`
+
+	// Percent 完成率百分比（done/total*100；0 分母为 0）。
+	Percent float32 `json:"percent"`
+
+	// TeamName 当前团队名（用于分组展示；无团队为 null）。
+	TeamName *string `json:"team_name"`
+
+	// Total 题项总数。
+	Total    int                `json:"total"`
+	UserId   openapi_types.UUID `json:"user_id"`
+	Username string             `json:"username"`
+}
+
+// TaskProgressTotals 任务整体完成度（0 分母时 percent=0）。
+type TaskProgressTotals struct {
+	// Done 已完成成员数。
+	Done int `json:"done"`
+
+	// Percent 完成率百分比（done/total*100，保留一位小数；0 分母为 0）。
+	Percent float32 `json:"percent"`
+
+	// Total 成员总数（按任务对象实时解析的 ACTIVE 用户；ARCHIVED 取快照）。
+	Total int `json:"total"`
+}
+
+// TaskStatistics 任务统计（GET /api/tasks/{id}/statistics）：完成人数/完成率 + 题项级完成数。
+// ACTIVE 实时判定；ARCHIVED 只读归档快照（from_snapshot=true）。
+type TaskStatistics struct {
+	// CompletionRate 完成率百分比（done_members/total_members*100；0 分母为 0）。
+	CompletionRate float32              `json:"completion_rate"`
+	DoneMembers    int                  `json:"done_members"`
+	DueAt          time.Time            `json:"due_at"`
+	FromSnapshot   bool                 `json:"from_snapshot"`
+	GeneratedAt    time.Time            `json:"generated_at"`
+	Items          []TaskItemStatistics `json:"items"`
+	StartAt        time.Time            `json:"start_at"`
+
+	// Status 任务状态（task.tasks.status CHECK）。ACTIVE=进行中，实时判定；
+	// ARCHIVED=已归档，统计/进度/汇总只读归档快照，不可再修改或人工确认（08 §2.11-4）。
+	//
+	//
+	// Example: ACTIVE
+	Status       TaskStatus         `json:"status"`
+	TaskId       openapi_types.UUID `json:"task_id"`
+	Title        string             `json:"title"`
+	TotalMembers int                `json:"total_members"`
+}
+
+// TaskStatus 任务状态（task.tasks.status CHECK）。ACTIVE=进行中，实时判定；
+// ARCHIVED=已归档，统计/进度/汇总只读归档快照，不可再修改或人工确认（08 §2.11-4）。
+//
+// Example: ACTIVE
+type TaskStatus string
+
+// TaskStatusFilter 列表/汇总的 status 过滤值（**不落库**）。ALL 仅用于查询（同时包含 ACTIVE 与 ARCHIVED）。
+// 缺省为 ACTIVE；ARCHIVED 任务进不了默认列表与红点（08 §2.11-4/8）。
+//
+// Example: ACTIVE
+type TaskStatusFilter string
+
+// TaskTarget 任务对象（读取投影）。name 由后端按当前班级/团队/用户名补齐，供前端直接展示。
+type TaskTarget struct {
+	// Name 展示名（班级名 / 队名 / 姓名）。
+	Name string `json:"name"`
+
+	// TargetId 班级/团队/用户 UUIDv7。
+	TargetId openapi_types.UUID `json:"target_id"`
+
+	// Type 任务对象类型（task.task_targets.target_type CHECK，也用作 /api/task-targets/{type}/{id}/summary 的路径参数）。
+	// CLASS=行政班/选修班；TEAM=团队；USER=单个用户。一个任务可混选多种对象（08 §2.11-1）。
+	//
+	//
+	// Example: CLASS
+	Type TaskTargetType `json:"type"`
+}
+
+// TaskTargetInput 创建/修改任务时的对象入参（展示名由后端补齐，不接收客户端传入的 name）。
+type TaskTargetInput struct {
+	TargetId openapi_types.UUID `json:"target_id"`
+
+	// Type 任务对象类型（task.task_targets.target_type CHECK，也用作 /api/task-targets/{type}/{id}/summary 的路径参数）。
+	// CLASS=行政班/选修班；TEAM=团队；USER=单个用户。一个任务可混选多种对象（08 §2.11-1）。
+	//
+	//
+	// Example: CLASS
+	Type TaskTargetType `json:"type"`
+}
+
+// TaskTargetSummary 对象任务汇总行（GET /api/task-targets/{type}/{id}/summary）：**只回计数，不回成员明细**（08 B7）。
+// ARCHIVED 任务读归档快照，不重新判定。
+type TaskTargetSummary struct {
+	// CompletionRate 完成率百分比（done_members/total_members*100；0 分母为 0）。
+	CompletionRate float32   `json:"completion_rate"`
+	DoneMembers    int       `json:"done_members"`
+	DueAt          time.Time `json:"due_at"`
+	ItemCount      int       `json:"item_count"`
+
+	// Status 任务状态（task.tasks.status CHECK）。ACTIVE=进行中，实时判定；
+	// ARCHIVED=已归档，统计/进度/汇总只读归档快照，不可再修改或人工确认（08 §2.11-4）。
+	//
+	//
+	// Example: ACTIVE
+	Status TaskStatus         `json:"status"`
+	TaskId openapi_types.UUID `json:"task_id"`
+	Title  string             `json:"title"`
+
+	// TotalMembers 该对象当前成员数（目标成员按当前实时解析；ARCHIVED 取快照）。
+	TotalMembers int `json:"total_members"`
+}
+
+// TaskTargetSummaryPage 对象任务汇总页（items 已具体化，link 六字段复用 Page）。
+type TaskTargetSummaryPage struct {
+	// First 第一页 URL。
+	//
+	// Example: /api/users?limit=20
+	First string              `json:"first"`
+	Items []TaskTargetSummary `json:"items"`
+
+	// Last 末页 URL。
+	//
+	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
+	Last string `json:"last"`
+
+	// Next 下一页 URL；末页为 null。
+	//
+	// Example: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
+	Next *string `json:"next"`
+
+	// Prev 上一页 URL；第一页为 null。
+	//
+	// Example: /api/users?limit=20
+	Prev *string `json:"prev"`
+
+	// Self 当前页 URL。
+	//
+	// Example: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
+	Self string `json:"self"`
+}
+
+// TaskTargetType 任务对象类型（task.task_targets.target_type CHECK，也用作 /api/task-targets/{type}/{id}/summary 的路径参数）。
+// CLASS=行政班/选修班；TEAM=团队；USER=单个用户。一个任务可混选多种对象（08 §2.11-1）。
+//
+// Example: CLASS
+type TaskTargetType string
+
+// TaskUpdateResponse 修改任务的结果（PATCH /api/tasks/{id}，R-W4-6：旧任务归档 + 新建，响应 201 + Location 指向新任务）。
+type TaskUpdateResponse struct {
+	// ArchivedTaskId 被归档的旧任务 ID。
+	ArchivedTaskId openapi_types.UUID `json:"archived_task_id"`
+
+	// Task 任务投影。targets/items 为全量（任务上限各 50，见 R-W4-12），列表与详情共用。
+	// 权限与判定口径见 08 §2.11；ARCHIVED 任务的 archived_at 非 null。
+	Task Task `json:"task"`
+}
+
+// TasksPage 任务页（items 已具体化，link 六字段复用 Page；不返回 total）。
+// data_synced_at 是「数据同步至 xx」的唯一来源（08 §2.11-8）。
+type TasksPage struct {
+	// DataSyncedAt 全站 OJ 同步水位 = MAX(oj.sync_states.last_success_at)（**全局，不按用户**）；
+	// 无任何成功同步时为 null。前端只格式化、不二次计算（08 §2.11-8）。
+	DataSyncedAt *time.Time `json:"data_synced_at"`
+
+	// First 第一页 URL。
+	//
+	// Example: /api/users?limit=20
+	First string `json:"first"`
+	Items []Task `json:"items"`
+
+	// Last 末页 URL。
+	//
+	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
+	Last string `json:"last"`
+
+	// Next 下一页 URL；末页为 null。
+	//
+	// Example: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
+	Next *string `json:"next"`
+
+	// Prev 上一页 URL；第一页为 null。
+	//
+	// Example: /api/users?limit=20
+	Prev *string `json:"prev"`
+
+	// Self 当前页 URL。
+	//
+	// Example: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
+	Self string `json:"self"`
+}
+
+// Team 团队投影。教师只读；管理员可参与普通建队/入队与后台治理（08 §2.12-4）。
+// my_role 表示当前登录用户在该队的角色，非成员为 null（列表/详情直接消费，避免前端再查成员表）。
+type Team struct {
+	// Announcement 队内公告；空串表示未填写（组长可改，08 §2.12-3）。
+	Announcement string    `json:"announcement"`
+	CreatedAt    time.Time `json:"created_at"`
+
+	// Id 团队 UUIDv7。
+	Id openapi_types.UUID `json:"id"`
+
+	// Intro 简介；空串表示未填写。
+	Intro string `json:"intro"`
+
+	// Leader 组长展示信息（**不含学号/邮箱**）。
+	Leader TeamLeaderRef `json:"leader"`
+
+	// MemberCount 成员数（含组长，≤10）。
+	MemberCount int `json:"member_count"`
+
+	// MyRole 当前登录用户在该队的角色；非成员（含教师/管理员未入队）为 null。
+	MyRole *TeamMyRole `json:"my_role"`
+
+	// Name 队名（1..32）；ACTIVE 队名大小写不敏感唯一。
+	Name string `json:"name"`
+
+	// Status 团队状态（team.teams.status CHECK）。ACTIVE=正常；DISBANDED=已解散（成员行同事务删除，只保留队长与队名快照）。
+	//
+	// Example: ACTIVE
+	Status    TeamStatus `json:"status"`
+	UpdatedAt *time.Time `json:"updated_at,omitempty"`
+}
+
+// TeamMyRole 当前登录用户在该队的角色；非成员（含教师/管理员未入队）为 null。
+type TeamMyRole string
+
+// TeamApplication 入队申请（team.team_applications 投影）。team_name 为队名快照，便于撤回/历史页展示。
+type TeamApplication struct {
+	CreatedAt time.Time          `json:"created_at"`
+	Id        openapi_types.UUID `json:"id"`
+
+	// Reason 申请理由（申请人填写，可选）。
+	Reason *string `json:"reason"`
+
+	// ReviewedAt 审批时间；PENDING 为 null。
+	ReviewedAt *time.Time `json:"reviewed_at"`
+
+	// ReviewerId 审批人用户 ID；PENDING 为 null。
+	ReviewerId *openapi_types.UUID `json:"reviewer_id"`
+
+	// Status 入队申请状态（team.team_applications.status CHECK）。PENDING→APPROVED/REJECTED（组长审批），
+	// PENDING→CANCELLED（本人撤回）；被拒/撤回后可再次申请。
+	//
+	//
+	// Example: PENDING
+	Status   TeamApplicationStatus `json:"status"`
+	TeamId   openapi_types.UUID    `json:"team_id"`
+	TeamName string                `json:"team_name"`
+
+	// User 申请人展示信息（**不含学号/邮箱**）。
+	User TeamApplicationUser `json:"user"`
+
+	// ViewedByApplicant 申请人是否已读本次审批结果（红点口径，POST .../viewed 清零）。
+	ViewedByApplicant bool `json:"viewed_by_applicant"`
+}
+
+// TeamApplicationCreateRequest 申请入队（POST /api/team-applications）。一人一队：已在 ACTIVE 团队 409 ALREADY_EXISTS；
+// 同队已有 PENDING 申请 409 ALREADY_EXISTS；团队满员/已解散 409 FAILED_PRECONDITION。
+// 申请中不占名额（08 §2.12-2）。教师只读，403。
+type TeamApplicationCreateRequest struct {
+	// Reason 申请理由（可选）。
+	Reason *string            `json:"reason"`
+	TeamId openapi_types.UUID `json:"team_id"`
+}
+
+// TeamApplicationDecision 审批决定（PATCH /api/team-applications/{id} 的 body.decision）：APPROVE=通过；REJECT=拒绝。
+//
+// Example: APPROVE
+type TeamApplicationDecision string
+
+// TeamApplicationDecisionRequest 审批申请（PATCH /api/team-applications/{id}）。仅 PENDING 可审；APPROVE 时事务内锁 teams 行后
+// 重新数人数（满员 409 FAILED_PRECONDITION），通过后取消该用户其它 PENDING 申请并写入成员行。
+// REJECT 时 reason 可选（被拒后可再次申请）。
+type TeamApplicationDecisionRequest struct {
+	// Decision 审批决定（PATCH /api/team-applications/{id} 的 body.decision）：APPROVE=通过；REJECT=拒绝。
+	//
+	// Example: APPROVE
+	Decision TeamApplicationDecision `json:"decision"`
+
+	// Reason 审批备注（可选）。
+	Reason *string `json:"reason"`
+}
+
+// TeamApplicationScope 申请列表范围（GET /api/team-applications?scope=）。MINE=我发出的申请（本人）；
+// REVIEW=待我审批的申请（组长=本队；管理员=全部；教师不可用）。
+//
+// Example: MINE
+type TeamApplicationScope string
+
+// TeamApplicationStatus 入队申请状态（team.team_applications.status CHECK）。PENDING→APPROVED/REJECTED（组长审批），
+// PENDING→CANCELLED（本人撤回）；被拒/撤回后可再次申请。
+//
+// Example: PENDING
+type TeamApplicationStatus string
+
+// TeamApplicationUser 申请人展示信息（**不含学号/邮箱**）。
+type TeamApplicationUser struct {
+	Id       openapi_types.UUID `json:"id"`
+	Name     string             `json:"name"`
+	Username string             `json:"username"`
+}
+
+// TeamApplicationsPage 申请页（items 已具体化，link 六字段复用 Page）。
+type TeamApplicationsPage struct {
+	// First 第一页 URL。
+	//
+	// Example: /api/users?limit=20
+	First string            `json:"first"`
+	Items []TeamApplication `json:"items"`
+
+	// Last 末页 URL。
+	//
+	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
+	Last string `json:"last"`
+
+	// Next 下一页 URL；末页为 null。
+	//
+	// Example: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
+	Next *string `json:"next"`
+
+	// Prev 上一页 URL；第一页为 null。
+	//
+	// Example: /api/users?limit=20
+	Prev *string `json:"prev"`
+
+	// Self 当前页 URL。
+	//
+	// Example: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
+	Self string `json:"self"`
+}
+
+// TeamBadgeCounts 团队红点（GET /api/team-badge-counts，R-W4-11）：
+// 组长 = 本队 PENDING 申请数；非组长 = 我的申请已处理且未读（viewed_by_applicant=false）数。
+type TeamBadgeCounts struct {
+	// ApplicationUpdates 我的申请已处理未读数（组长/教师恒 0）。
+	ApplicationUpdates int `json:"application_updates"`
+
+	// PendingApplications 待我审批的申请数（非组长恒 0）。
+	PendingApplications int `json:"pending_applications"`
+}
+
+// TeamCreateRequest 创建团队（POST /api/teams）。建队者自动成为 LEADER（08 §2.12-1）。
+// 一人一队：已在任何 ACTIVE 团队时 409 ALREADY_EXISTS；ACTIVE 队名重复同样 409 ALREADY_EXISTS。
+// 含队长成员数上限 10。
+type TeamCreateRequest struct {
+	// Intro 简介（可选）。
+	Intro *string `json:"intro,omitempty"`
+
+	// Name 队名（1..32，ACTIVE 内大小写不敏感唯一）。
+	Name string `json:"name"`
+}
+
+// TeamDisbandRequest 解散团队（POST /api/teams/{id}/disband）的二次确认：confirm_name 必须与当前队名完全一致，
+// 不一致返回 422 UNPROCESSABLE（防误触）。成功后同事务把状态置 DISBANDED、删除成员行、取消 PENDING 申请。
+type TeamDisbandRequest struct {
+	// ConfirmName 需要用户手工输入的当前队名。
+	ConfirmName string `json:"confirm_name"`
+}
+
+// TeamLeaderRef 组长展示信息（**不含学号/邮箱**）。
+type TeamLeaderRef struct {
+	Id   openapi_types.UUID `json:"id"`
+	Name string             `json:"name"`
+}
+
+// TeamMember 团队成员行（**不返回学号与邮箱**，08 §0.1）。
+type TeamMember struct {
+	JoinedAt time.Time `json:"joined_at"`
+	Name     string    `json:"name"`
+
+	// Role 队内角色（team.team_members.role CHECK）。LEADER=组长（每队恰一人）；MEMBER=普通成员。
+	//
+	// Example: LEADER
+	Role     TeamRole           `json:"role"`
+	UserId   openapi_types.UUID `json:"user_id"`
+	Username string             `json:"username"`
+}
+
+// TeamMemberList 团队成员列表（成员数 ≤10，不分页）。
+type TeamMemberList struct {
+	Items []TeamMember `json:"items"`
+}
+
+// TeamOwnershipTransferRequest 转让队长（POST /api/team-ownership-transfers）：组长或管理员发起；to_user_id 必须是本队成员。
+// 事务内旧组长降为 MEMBER、新组长升为 LEADER。
+type TeamOwnershipTransferRequest struct {
+	TeamId openapi_types.UUID `json:"team_id"`
+
+	// ToUserId 目标成员用户 ID（必须是本队成员，否则 422；用户不存在 404）。
+	ToUserId openapi_types.UUID `json:"to_user_id"`
+}
+
+// TeamPatchRequest 修改团队（PATCH /api/teams/{id}）：组长或管理员可改名称/简介/公告（08 §2.12-3）。
+// 改名与其它 ACTIVE 队伍冲突 409 ALREADY_EXISTS；已解散团队 409 FAILED_PRECONDITION。
+type TeamPatchRequest struct {
+	// Announcement 新公告。
+	Announcement *string `json:"announcement,omitempty"`
+
+	// Intro 新简介。
+	Intro *string `json:"intro,omitempty"`
+
+	// Name 新队名（ACTIVE 内大小写不敏感唯一）。
+	Name *string `json:"name,omitempty"`
+}
+
+// TeamRole 队内角色（team.team_members.role CHECK）。LEADER=组长（每队恰一人）；MEMBER=普通成员。
+//
+// Example: LEADER
+type TeamRole string
+
 // TeamStatistics 团队统计。
 type TeamStatistics struct {
 	// ActiveMembers 本周活跃成员数，即 08 §1.2 team_stats 的「本周活跃」（本周有提交的成员）。
@@ -1584,6 +2517,40 @@ type TeamStatistics struct {
 	TeamName      string             `json:"team_name"`
 	TotalAc       int                `json:"total_ac"`
 	WeekAc        int                `json:"week_ac"`
+}
+
+// TeamStatus 团队状态（team.teams.status CHECK）。ACTIVE=正常；DISBANDED=已解散（成员行同事务删除，只保留队长与队名快照）。
+//
+// Example: ACTIVE
+type TeamStatus string
+
+// TeamsPage 团队页（items 已具体化，link 六字段复用 Page）。
+type TeamsPage struct {
+	// First 第一页 URL。
+	//
+	// Example: /api/users?limit=20
+	First string `json:"first"`
+	Items []Team `json:"items"`
+
+	// Last 末页 URL。
+	//
+	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
+	Last string `json:"last"`
+
+	// Next 下一页 URL；末页为 null。
+	//
+	// Example: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
+	Next *string `json:"next"`
+
+	// Prev 上一页 URL；第一页为 null。
+	//
+	// Example: /api/users?limit=20
+	Prev *string `json:"prev"`
+
+	// Self 当前页 URL。
+	//
+	// Example: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
+	Self string `json:"self"`
 }
 
 // User 用户投影。字段可见性受 08 §0.1 约束（student_id 仅本人/staff，email 仅 ADMIN；密码/令牌永不返回）。
@@ -1748,6 +2715,11 @@ type BadRequest = Problem
 // application/problem+json；未知/内部错误只回 INTERNAL + 通用文案，不回显内部信息。
 // 扩展成员固定为 code/trace_id/metadata（RFC 9457 §3.2 允许的 extension members）。
 type Conflict = Problem
+
+// FailedPrecondition RFC 9457 problem details。所有错误（handler、Session/CSRF/限流中间件、Nginx error_page）均为
+// application/problem+json；未知/内部错误只回 INTERNAL + 通用文案，不回显内部信息。
+// 扩展成员固定为 code/trace_id/metadata（RFC 9457 §3.2 允许的 extension members）。
+type FailedPrecondition = Problem
 
 // Forbidden RFC 9457 problem details。所有错误（handler、Session/CSRF/限流中间件、Nginx error_page）均为
 // application/problem+json；未知/内部错误只回 INTERNAL + 通用文案，不回显内部信息。
@@ -2009,6 +2981,157 @@ type PostSyncJobParams struct {
 	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
 }
 
+// GetTaskTargetSummaryParams defines parameters for GetTaskTargetSummary.
+type GetTaskTargetSummaryParams struct {
+	// Limit 页大小，取值 1..100，默认 20。
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor 不透明游标（keyset 分页）。首次请求省略；下一页从上一页响应 next 链接原样取用，
+	// 客户端不得解析或自行构造。
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Status 状态过滤；缺省 ACTIVE。
+	Status *TaskStatusFilter `form:"status,omitempty" json:"status,omitempty"`
+}
+
+// GetTasksParams defines parameters for GetTasks.
+type GetTasksParams struct {
+	// Limit 页大小，取值 1..100，默认 20。
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor 不透明游标（keyset 分页）。首次请求省略；下一页从上一页响应 next 链接原样取用，
+	// 客户端不得解析或自行构造。
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Status 状态过滤；缺省 ACTIVE（ALL 同时返回 ACTIVE 与 ARCHIVED）。
+	Status *TaskStatusFilter `form:"status,omitempty" json:"status,omitempty"`
+
+	// TargetType 按布置对象类型过滤；必须与 target_id 同时提供。
+	TargetType *TaskTargetType `form:"target_type,omitempty" json:"target_type,omitempty"`
+
+	// TargetId 按布置对象 ID 过滤（班级/团队/用户 UUIDv7）。
+	TargetId *openapi_types.UUID `form:"target_id,omitempty" json:"target_id,omitempty"`
+
+	// CreatorId 按创建者过滤。
+	CreatorId *openapi_types.UUID `form:"creator_id,omitempty" json:"creator_id,omitempty"`
+}
+
+// PostTaskParams defines parameters for PostTask.
+type PostTaskParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// PatchTaskParams defines parameters for PatchTask.
+type PatchTaskParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// PostTaskArchiveParams defines parameters for PostTaskArchive.
+type PostTaskArchiveParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// PostTaskCheckParams defines parameters for PostTaskCheck.
+type PostTaskCheckParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// GetTeamApplicationsParams defines parameters for GetTeamApplications.
+type GetTeamApplicationsParams struct {
+	// Limit 页大小，取值 1..100，默认 20。
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor 不透明游标（keyset 分页）。首次请求省略；下一页从上一页响应 next 链接原样取用，
+	// 客户端不得解析或自行构造。
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Scope 申请范围；缺省 MINE。
+	Scope *TeamApplicationScope `form:"scope,omitempty" json:"scope,omitempty"`
+
+	// Status 申请状态过滤（缺省不过滤）。
+	Status *TeamApplicationStatus `form:"status,omitempty" json:"status,omitempty"`
+}
+
+// PostTeamApplicationParams defines parameters for PostTeamApplication.
+type PostTeamApplicationParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// DeleteTeamApplicationParams defines parameters for DeleteTeamApplication.
+type DeleteTeamApplicationParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// PatchTeamApplicationParams defines parameters for PatchTeamApplication.
+type PatchTeamApplicationParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// PostTeamApplicationViewedParams defines parameters for PostTeamApplicationViewed.
+type PostTeamApplicationViewedParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// PostTeamOwnershipTransferParams defines parameters for PostTeamOwnershipTransfer.
+type PostTeamOwnershipTransferParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// GetTeamsParams defines parameters for GetTeams.
+type GetTeamsParams struct {
+	// Limit 页大小，取值 1..100，默认 20。
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor 不透明游标（keyset 分页）。首次请求省略；下一页从上一页响应 next 链接原样取用，
+	// 客户端不得解析或自行构造。
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Keyword 队名关键字（忽略前后空白，大小写不敏感）。
+	Keyword *string `form:"keyword,omitempty" json:"keyword,omitempty"`
+
+	// Status 状态过滤；缺省 ACTIVE。
+	Status *TeamStatus `form:"status,omitempty" json:"status,omitempty"`
+}
+
+// PostTeamParams defines parameters for PostTeam.
+type PostTeamParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// PatchTeamParams defines parameters for PatchTeam.
+type PatchTeamParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// PostTeamDisbandParams defines parameters for PostTeamDisband.
+type PostTeamDisbandParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// PostTeamLeaveParams defines parameters for PostTeamLeave.
+type PostTeamLeaveParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// DeleteTeamMemberParams defines parameters for DeleteTeamMember.
+type DeleteTeamMemberParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
 // GetUsersParams defines parameters for GetUsers.
 type GetUsersParams struct {
 	// Limit 页大小，取值 1..100，默认 20。
@@ -2090,6 +3213,33 @@ type PatchRosterImportJSONRequestBody = RosterImportPatchRequest
 
 // PostSyncJobJSONRequestBody defines body for PostSyncJob for application/json ContentType.
 type PostSyncJobJSONRequestBody = SyncJobCreateRequest
+
+// PostTaskJSONRequestBody defines body for PostTask for application/json ContentType.
+type PostTaskJSONRequestBody = TaskCreateRequest
+
+// PatchTaskJSONRequestBody defines body for PatchTask for application/json ContentType.
+type PatchTaskJSONRequestBody = TaskCreateRequest
+
+// PostTaskCheckJSONRequestBody defines body for PostTaskCheck for application/json ContentType.
+type PostTaskCheckJSONRequestBody = TaskCheckRequest
+
+// PostTeamApplicationJSONRequestBody defines body for PostTeamApplication for application/json ContentType.
+type PostTeamApplicationJSONRequestBody = TeamApplicationCreateRequest
+
+// PatchTeamApplicationJSONRequestBody defines body for PatchTeamApplication for application/json ContentType.
+type PatchTeamApplicationJSONRequestBody = TeamApplicationDecisionRequest
+
+// PostTeamOwnershipTransferJSONRequestBody defines body for PostTeamOwnershipTransfer for application/json ContentType.
+type PostTeamOwnershipTransferJSONRequestBody = TeamOwnershipTransferRequest
+
+// PostTeamJSONRequestBody defines body for PostTeam for application/json ContentType.
+type PostTeamJSONRequestBody = TeamCreateRequest
+
+// PatchTeamJSONRequestBody defines body for PatchTeam for application/json ContentType.
+type PatchTeamJSONRequestBody = TeamPatchRequest
+
+// PostTeamDisbandJSONRequestBody defines body for PostTeamDisband for application/json ContentType.
+type PostTeamDisbandJSONRequestBody = TeamDisbandRequest
 
 // PatchUserJSONRequestBody defines body for PatchUser for application/json ContentType.
 type PatchUserJSONRequestBody = UserPatchRequest
@@ -2192,6 +3342,81 @@ type ServerInterface interface {
 	// GetSyncJob 同步作业详情（轮询）
 	// (GET /api/sync-jobs/{id})
 	GetSyncJob(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// GetTaskBadgeCounts 任务红点
+	// (GET /api/task-badge-counts)
+	GetTaskBadgeCounts(w http.ResponseWriter, r *http.Request)
+	// GetTaskTargetSummary 对象任务汇总
+	// (GET /api/task-targets/{type}/{id}/summary)
+	GetTaskTargetSummary(w http.ResponseWriter, r *http.Request, pType TaskTargetType, id openapi_types.UUID, params GetTaskTargetSummaryParams)
+	// GetTasks 任务列表
+	// (GET /api/tasks)
+	GetTasks(w http.ResponseWriter, r *http.Request, params GetTasksParams)
+	// PostTask 创建任务
+	// (POST /api/tasks)
+	PostTask(w http.ResponseWriter, r *http.Request, params PostTaskParams)
+	// GetTask 任务详情
+	// (GET /api/tasks/{id})
+	GetTask(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// PatchTask 修改任务（旧任务归档 + 新建）
+	// (PATCH /api/tasks/{id})
+	PatchTask(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PatchTaskParams)
+	// PostTaskArchive 归档任务
+	// (POST /api/tasks/{id}/archive)
+	PostTaskArchive(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PostTaskArchiveParams)
+	// PostTaskCheck 人工确认 / 撤销（MANUAL）
+	// (POST /api/tasks/{id}/checks)
+	PostTaskCheck(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PostTaskCheckParams)
+	// GetTaskProgress 任务成员进度
+	// (GET /api/tasks/{id}/progress)
+	GetTaskProgress(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// GetTaskStatistics 任务统计（完成率/题项统计）
+	// (GET /api/tasks/{id}/statistics)
+	GetTaskStatistics(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// GetTeamApplications 入队申请列表
+	// (GET /api/team-applications)
+	GetTeamApplications(w http.ResponseWriter, r *http.Request, params GetTeamApplicationsParams)
+	// PostTeamApplication 申请入队
+	// (POST /api/team-applications)
+	PostTeamApplication(w http.ResponseWriter, r *http.Request, params PostTeamApplicationParams)
+	// DeleteTeamApplication 撤回申请（本人）
+	// (DELETE /api/team-applications/{id})
+	DeleteTeamApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params DeleteTeamApplicationParams)
+	// PatchTeamApplication 审批入队申请
+	// (PATCH /api/team-applications/{id})
+	PatchTeamApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PatchTeamApplicationParams)
+	// PostTeamApplicationViewed 标记申请结果已读
+	// (POST /api/team-applications/{id}/viewed)
+	PostTeamApplicationViewed(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PostTeamApplicationViewedParams)
+	// GetTeamBadgeCounts 团队红点
+	// (GET /api/team-badge-counts)
+	GetTeamBadgeCounts(w http.ResponseWriter, r *http.Request)
+	// PostTeamOwnershipTransfer 转让队长
+	// (POST /api/team-ownership-transfers)
+	PostTeamOwnershipTransfer(w http.ResponseWriter, r *http.Request, params PostTeamOwnershipTransferParams)
+	// GetTeams 团队列表
+	// (GET /api/teams)
+	GetTeams(w http.ResponseWriter, r *http.Request, params GetTeamsParams)
+	// PostTeam 创建团队
+	// (POST /api/teams)
+	PostTeam(w http.ResponseWriter, r *http.Request, params PostTeamParams)
+	// GetTeam 团队详情
+	// (GET /api/teams/{id})
+	GetTeam(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// PatchTeam 修改团队（组长/管理员）
+	// (PATCH /api/teams/{id})
+	PatchTeam(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PatchTeamParams)
+	// PostTeamDisband 解散团队（二次确认）
+	// (POST /api/teams/{id}/disband)
+	PostTeamDisband(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PostTeamDisbandParams)
+	// PostTeamLeave 退出团队
+	// (POST /api/teams/{id}/leave)
+	PostTeamLeave(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PostTeamLeaveParams)
+	// GetTeamMembers 团队成员
+	// (GET /api/teams/{id}/members)
+	GetTeamMembers(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// DeleteTeamMember 移出成员（组长/管理员）
+	// (DELETE /api/teams/{id}/members/{userId})
+	DeleteTeamMember(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, userId openapi_types.UUID, params DeleteTeamMemberParams)
 	// GetTeamStatistics 团队统计
 	// (GET /api/teams/{id}/statistics)
 	GetTeamStatistics(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -3786,6 +5011,1212 @@ func (siw *ServerInterfaceWrapper) GetSyncJob(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// GetTaskBadgeCounts operation middleware
+func (siw *ServerInterfaceWrapper) GetTaskBadgeCounts(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTaskBadgeCounts(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTaskTargetSummary operation middleware
+func (siw *ServerInterfaceWrapper) GetTaskTargetSummary(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "type" -------------
+	var pType TaskTargetType
+
+	err = runtime.BindStyledParameterWithOptions("simple", "type", r.PathValue("type"), &pType, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "type", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetTaskTargetSummaryParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTaskTargetSummary(w, r, pType, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTasks operation middleware
+func (siw *ServerInterfaceWrapper) GetTasks(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetTasksParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "target_type" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "target_type", r.URL.Query(), &params.TargetType, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "target_type"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "target_type", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "target_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "target_id", r.URL.Query(), &params.TargetId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "target_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "target_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "creator_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "creator_id", r.URL.Query(), &params.CreatorId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "creator_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "creator_id", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTasks(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostTask operation middleware
+func (siw *ServerInterfaceWrapper) PostTask(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PostTaskParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostTask(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTask operation middleware
+func (siw *ServerInterfaceWrapper) GetTask(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTask(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PatchTask operation middleware
+func (siw *ServerInterfaceWrapper) PatchTask(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PatchTaskParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PatchTask(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostTaskArchive operation middleware
+func (siw *ServerInterfaceWrapper) PostTaskArchive(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PostTaskArchiveParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostTaskArchive(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostTaskCheck operation middleware
+func (siw *ServerInterfaceWrapper) PostTaskCheck(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PostTaskCheckParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostTaskCheck(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTaskProgress operation middleware
+func (siw *ServerInterfaceWrapper) GetTaskProgress(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTaskProgress(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTaskStatistics operation middleware
+func (siw *ServerInterfaceWrapper) GetTaskStatistics(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTaskStatistics(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTeamApplications operation middleware
+func (siw *ServerInterfaceWrapper) GetTeamApplications(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetTeamApplicationsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "scope" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "scope", r.URL.Query(), &params.Scope, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "scope"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "scope", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTeamApplications(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostTeamApplication operation middleware
+func (siw *ServerInterfaceWrapper) PostTeamApplication(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PostTeamApplicationParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostTeamApplication(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteTeamApplication operation middleware
+func (siw *ServerInterfaceWrapper) DeleteTeamApplication(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteTeamApplicationParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteTeamApplication(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PatchTeamApplication operation middleware
+func (siw *ServerInterfaceWrapper) PatchTeamApplication(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PatchTeamApplicationParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PatchTeamApplication(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostTeamApplicationViewed operation middleware
+func (siw *ServerInterfaceWrapper) PostTeamApplicationViewed(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PostTeamApplicationViewedParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostTeamApplicationViewed(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTeamBadgeCounts operation middleware
+func (siw *ServerInterfaceWrapper) GetTeamBadgeCounts(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTeamBadgeCounts(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostTeamOwnershipTransfer operation middleware
+func (siw *ServerInterfaceWrapper) PostTeamOwnershipTransfer(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PostTeamOwnershipTransferParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostTeamOwnershipTransfer(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTeams operation middleware
+func (siw *ServerInterfaceWrapper) GetTeams(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetTeamsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "keyword" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "keyword", r.URL.Query(), &params.Keyword, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "keyword"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "keyword", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTeams(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostTeam operation middleware
+func (siw *ServerInterfaceWrapper) PostTeam(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PostTeamParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostTeam(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTeam operation middleware
+func (siw *ServerInterfaceWrapper) GetTeam(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTeam(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PatchTeam operation middleware
+func (siw *ServerInterfaceWrapper) PatchTeam(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PatchTeamParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PatchTeam(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostTeamDisband operation middleware
+func (siw *ServerInterfaceWrapper) PostTeamDisband(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PostTeamDisbandParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostTeamDisband(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostTeamLeave operation middleware
+func (siw *ServerInterfaceWrapper) PostTeamLeave(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PostTeamLeaveParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostTeamLeave(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetTeamMembers operation middleware
+func (siw *ServerInterfaceWrapper) GetTeamMembers(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTeamMembers(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteTeamMember operation middleware
+func (siw *ServerInterfaceWrapper) DeleteTeamMember(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "userId" -------------
+	var userId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "userId", r.PathValue("userId"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "userId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteTeamMemberParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteTeamMember(w, r, id, userId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetTeamStatistics operation middleware
 func (siw *ServerInterfaceWrapper) GetTeamStatistics(w http.ResponseWriter, r *http.Request) {
 
@@ -4340,6 +6771,31 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/plugin-authorizations", wrapper.GetPluginAuthorizations)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/plugin-authorizations", wrapper.PostPluginAuthorization)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/plugin-authorizations/{id}", wrapper.DeletePluginAuthorization)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/tasks", wrapper.GetTasks)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/tasks", wrapper.PostTask)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/tasks/{id}", wrapper.GetTask)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/tasks/{id}", wrapper.PatchTask)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/tasks/{id}/archive", wrapper.PostTaskArchive)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/tasks/{id}/statistics", wrapper.GetTaskStatistics)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/tasks/{id}/progress", wrapper.GetTaskProgress)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/tasks/{id}/checks", wrapper.PostTaskCheck)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/task-targets/{type}/{id}/summary", wrapper.GetTaskTargetSummary)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/task-badge-counts", wrapper.GetTaskBadgeCounts)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/teams", wrapper.GetTeams)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/teams", wrapper.PostTeam)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/teams/{id}", wrapper.GetTeam)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/teams/{id}", wrapper.PatchTeam)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/teams/{id}/disband", wrapper.PostTeamDisband)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/teams/{id}/members", wrapper.GetTeamMembers)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/teams/{id}/members/{userId}", wrapper.DeleteTeamMember)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/teams/{id}/leave", wrapper.PostTeamLeave)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/team-ownership-transfers", wrapper.PostTeamOwnershipTransfer)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/team-applications", wrapper.GetTeamApplications)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/team-applications", wrapper.PostTeamApplication)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/team-applications/{id}", wrapper.DeleteTeamApplication)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/team-applications/{id}", wrapper.PatchTeamApplication)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/team-applications/{id}/viewed", wrapper.PostTeamApplicationViewed)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/team-badge-counts", wrapper.GetTeamBadgeCounts)
 
 	return m
 }
@@ -4347,6 +6803,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 type BadRequestApplicationProblemPlusJSONResponse Problem
 
 type ConflictApplicationProblemPlusJSONResponse Problem
+
+type FailedPreconditionApplicationProblemPlusJSONResponse Problem
 
 type ForbiddenApplicationProblemPlusJSONResponse Problem
 
@@ -7117,6 +9575,2270 @@ func (response GetSyncJob404ApplicationProblemPlusJSONResponse) VisitGetSyncJobR
 	return err
 }
 
+type GetTaskBadgeCountsRequestObject struct {
+}
+
+type GetTaskBadgeCountsResponseObject interface {
+	VisitGetTaskBadgeCountsResponse(w http.ResponseWriter) error
+}
+
+type GetTaskBadgeCounts200JSONResponse TaskBadgeCounts
+
+func (response GetTaskBadgeCounts200JSONResponse) VisitGetTaskBadgeCountsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskBadgeCounts401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetTaskBadgeCounts401ApplicationProblemPlusJSONResponse) VisitGetTaskBadgeCountsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskTargetSummaryRequestObject struct {
+	Type   TaskTargetType     `json:"type"`
+	Id     openapi_types.UUID `json:"id"`
+	Params GetTaskTargetSummaryParams
+}
+
+type GetTaskTargetSummaryResponseObject interface {
+	VisitGetTaskTargetSummaryResponse(w http.ResponseWriter) error
+}
+
+type GetTaskTargetSummary200JSONResponse TaskTargetSummaryPage
+
+func (response GetTaskTargetSummary200JSONResponse) VisitGetTaskTargetSummaryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskTargetSummary400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetTaskTargetSummary400ApplicationProblemPlusJSONResponse) VisitGetTaskTargetSummaryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskTargetSummary401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetTaskTargetSummary401ApplicationProblemPlusJSONResponse) VisitGetTaskTargetSummaryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskTargetSummary403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetTaskTargetSummary403ApplicationProblemPlusJSONResponse) VisitGetTaskTargetSummaryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskTargetSummary404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetTaskTargetSummary404ApplicationProblemPlusJSONResponse) VisitGetTaskTargetSummaryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTasksRequestObject struct {
+	Params GetTasksParams
+}
+
+type GetTasksResponseObject interface {
+	VisitGetTasksResponse(w http.ResponseWriter) error
+}
+
+type GetTasks200JSONResponse TasksPage
+
+func (response GetTasks200JSONResponse) VisitGetTasksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTasks400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetTasks400ApplicationProblemPlusJSONResponse) VisitGetTasksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTasks401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetTasks401ApplicationProblemPlusJSONResponse) VisitGetTasksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTasks422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response GetTasks422ApplicationProblemPlusJSONResponse) VisitGetTasksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTaskRequestObject struct {
+	Params PostTaskParams
+	Body   *PostTaskJSONRequestBody
+}
+
+type PostTaskResponseObject interface {
+	VisitPostTaskResponse(w http.ResponseWriter) error
+}
+
+type PostTask201ResponseHeaders struct {
+	Location *string
+}
+
+type PostTask201JSONResponse struct {
+	Body    Task
+	Headers PostTask201ResponseHeaders
+}
+
+func (response PostTask201JSONResponse) VisitPostTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.Location != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Location", *response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Location: %w", err)
+			}
+			w.Header().Set("Location", v)
+		}
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTask400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PostTask400ApplicationProblemPlusJSONResponse) VisitPostTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTask401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PostTask401ApplicationProblemPlusJSONResponse) VisitPostTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTask403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response PostTask403ApplicationProblemPlusJSONResponse) VisitPostTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTask404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response PostTask404ApplicationProblemPlusJSONResponse) VisitPostTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTask422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response PostTask422ApplicationProblemPlusJSONResponse) VisitPostTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetTaskResponseObject interface {
+	VisitGetTaskResponse(w http.ResponseWriter) error
+}
+
+type GetTask200JSONResponse Task
+
+func (response GetTask200JSONResponse) VisitGetTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTask400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetTask400ApplicationProblemPlusJSONResponse) VisitGetTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTask401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetTask401ApplicationProblemPlusJSONResponse) VisitGetTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTask403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetTask403ApplicationProblemPlusJSONResponse) VisitGetTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTask404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetTask404ApplicationProblemPlusJSONResponse) VisitGetTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchTaskRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params PatchTaskParams
+	Body   *PatchTaskJSONRequestBody
+}
+
+type PatchTaskResponseObject interface {
+	VisitPatchTaskResponse(w http.ResponseWriter) error
+}
+
+type PatchTask201ResponseHeaders struct {
+	Location *string
+}
+
+type PatchTask201JSONResponse struct {
+	Body    TaskUpdateResponse
+	Headers PatchTask201ResponseHeaders
+}
+
+func (response PatchTask201JSONResponse) VisitPatchTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.Location != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Location", *response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Location: %w", err)
+			}
+			w.Header().Set("Location", v)
+		}
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchTask400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PatchTask400ApplicationProblemPlusJSONResponse) VisitPatchTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchTask401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PatchTask401ApplicationProblemPlusJSONResponse) VisitPatchTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchTask403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response PatchTask403ApplicationProblemPlusJSONResponse) VisitPatchTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchTask404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response PatchTask404ApplicationProblemPlusJSONResponse) VisitPatchTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchTask409ApplicationProblemPlusJSONResponse struct {
+	FailedPreconditionApplicationProblemPlusJSONResponse
+}
+
+func (response PatchTask409ApplicationProblemPlusJSONResponse) VisitPatchTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.FailedPreconditionApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchTask422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response PatchTask422ApplicationProblemPlusJSONResponse) VisitPatchTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTaskArchiveRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params PostTaskArchiveParams
+}
+
+type PostTaskArchiveResponseObject interface {
+	VisitPostTaskArchiveResponse(w http.ResponseWriter) error
+}
+
+type PostTaskArchive200JSONResponse Task
+
+func (response PostTaskArchive200JSONResponse) VisitPostTaskArchiveResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTaskArchive400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PostTaskArchive400ApplicationProblemPlusJSONResponse) VisitPostTaskArchiveResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTaskArchive401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PostTaskArchive401ApplicationProblemPlusJSONResponse) VisitPostTaskArchiveResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTaskArchive403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response PostTaskArchive403ApplicationProblemPlusJSONResponse) VisitPostTaskArchiveResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTaskArchive404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response PostTaskArchive404ApplicationProblemPlusJSONResponse) VisitPostTaskArchiveResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTaskArchive409ApplicationProblemPlusJSONResponse struct {
+	FailedPreconditionApplicationProblemPlusJSONResponse
+}
+
+func (response PostTaskArchive409ApplicationProblemPlusJSONResponse) VisitPostTaskArchiveResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.FailedPreconditionApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTaskCheckRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params PostTaskCheckParams
+	Body   *PostTaskCheckJSONRequestBody
+}
+
+type PostTaskCheckResponseObject interface {
+	VisitPostTaskCheckResponse(w http.ResponseWriter) error
+}
+
+type PostTaskCheck200JSONResponse TaskCheckResult
+
+func (response PostTaskCheck200JSONResponse) VisitPostTaskCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTaskCheck400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PostTaskCheck400ApplicationProblemPlusJSONResponse) VisitPostTaskCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTaskCheck401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PostTaskCheck401ApplicationProblemPlusJSONResponse) VisitPostTaskCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTaskCheck403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response PostTaskCheck403ApplicationProblemPlusJSONResponse) VisitPostTaskCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTaskCheck404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response PostTaskCheck404ApplicationProblemPlusJSONResponse) VisitPostTaskCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTaskCheck409ApplicationProblemPlusJSONResponse struct {
+	FailedPreconditionApplicationProblemPlusJSONResponse
+}
+
+func (response PostTaskCheck409ApplicationProblemPlusJSONResponse) VisitPostTaskCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.FailedPreconditionApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTaskCheck422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response PostTaskCheck422ApplicationProblemPlusJSONResponse) VisitPostTaskCheckResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskProgressRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetTaskProgressResponseObject interface {
+	VisitGetTaskProgressResponse(w http.ResponseWriter) error
+}
+
+type GetTaskProgress200JSONResponse TaskProgress
+
+func (response GetTaskProgress200JSONResponse) VisitGetTaskProgressResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskProgress400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetTaskProgress400ApplicationProblemPlusJSONResponse) VisitGetTaskProgressResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskProgress401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetTaskProgress401ApplicationProblemPlusJSONResponse) VisitGetTaskProgressResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskProgress403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetTaskProgress403ApplicationProblemPlusJSONResponse) VisitGetTaskProgressResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskProgress404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetTaskProgress404ApplicationProblemPlusJSONResponse) VisitGetTaskProgressResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskStatisticsRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetTaskStatisticsResponseObject interface {
+	VisitGetTaskStatisticsResponse(w http.ResponseWriter) error
+}
+
+type GetTaskStatistics200JSONResponse TaskStatistics
+
+func (response GetTaskStatistics200JSONResponse) VisitGetTaskStatisticsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskStatistics400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetTaskStatistics400ApplicationProblemPlusJSONResponse) VisitGetTaskStatisticsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskStatistics401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetTaskStatistics401ApplicationProblemPlusJSONResponse) VisitGetTaskStatisticsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskStatistics403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetTaskStatistics403ApplicationProblemPlusJSONResponse) VisitGetTaskStatisticsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTaskStatistics404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetTaskStatistics404ApplicationProblemPlusJSONResponse) VisitGetTaskStatisticsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeamApplicationsRequestObject struct {
+	Params GetTeamApplicationsParams
+}
+
+type GetTeamApplicationsResponseObject interface {
+	VisitGetTeamApplicationsResponse(w http.ResponseWriter) error
+}
+
+type GetTeamApplications200JSONResponse TeamApplicationsPage
+
+func (response GetTeamApplications200JSONResponse) VisitGetTeamApplicationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeamApplications400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetTeamApplications400ApplicationProblemPlusJSONResponse) VisitGetTeamApplicationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeamApplications401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetTeamApplications401ApplicationProblemPlusJSONResponse) VisitGetTeamApplicationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeamApplications403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetTeamApplications403ApplicationProblemPlusJSONResponse) VisitGetTeamApplicationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTeamApplicationRequestObject struct {
+	Params PostTeamApplicationParams
+	Body   *PostTeamApplicationJSONRequestBody
+}
+
+type PostTeamApplicationResponseObject interface {
+	VisitPostTeamApplicationResponse(w http.ResponseWriter) error
+}
+
+type PostTeamApplication201ResponseHeaders struct {
+	Location *string
+}
+
+type PostTeamApplication201JSONResponse struct {
+	Body    TeamApplication
+	Headers PostTeamApplication201ResponseHeaders
+}
+
+func (response PostTeamApplication201JSONResponse) VisitPostTeamApplicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.Location != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Location", *response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Location: %w", err)
+			}
+			w.Header().Set("Location", v)
+		}
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTeamApplication400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PostTeamApplication400ApplicationProblemPlusJSONResponse) VisitPostTeamApplicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTeamApplication401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PostTeamApplication401ApplicationProblemPlusJSONResponse) VisitPostTeamApplicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTeamApplication403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response PostTeamApplication403ApplicationProblemPlusJSONResponse) VisitPostTeamApplicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTeamApplication404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response PostTeamApplication404ApplicationProblemPlusJSONResponse) VisitPostTeamApplicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTeamApplication409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response PostTeamApplication409ApplicationProblemPlusJSONResponse) VisitPostTeamApplicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTeamApplication422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response PostTeamApplication422ApplicationProblemPlusJSONResponse) VisitPostTeamApplicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteTeamApplicationRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params DeleteTeamApplicationParams
+}
+
+type DeleteTeamApplicationResponseObject interface {
+	VisitDeleteTeamApplicationResponse(w http.ResponseWriter) error
+}
+
+type DeleteTeamApplication204Response struct {
+}
+
+func (response DeleteTeamApplication204Response) VisitDeleteTeamApplicationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteTeamApplication401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteTeamApplication401ApplicationProblemPlusJSONResponse) VisitDeleteTeamApplicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteTeamApplication403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteTeamApplication403ApplicationProblemPlusJSONResponse) VisitDeleteTeamApplicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteTeamApplication404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteTeamApplication404ApplicationProblemPlusJSONResponse) VisitDeleteTeamApplicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteTeamApplication409ApplicationProblemPlusJSONResponse struct {
+	FailedPreconditionApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteTeamApplication409ApplicationProblemPlusJSONResponse) VisitDeleteTeamApplicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.FailedPreconditionApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchTeamApplicationRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params PatchTeamApplicationParams
+	Body   *PatchTeamApplicationJSONRequestBody
+}
+
+type PatchTeamApplicationResponseObject interface {
+	VisitPatchTeamApplicationResponse(w http.ResponseWriter) error
+}
+
+type PatchTeamApplication200JSONResponse TeamApplication
+
+func (response PatchTeamApplication200JSONResponse) VisitPatchTeamApplicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchTeamApplication400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PatchTeamApplication400ApplicationProblemPlusJSONResponse) VisitPatchTeamApplicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchTeamApplication401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PatchTeamApplication401ApplicationProblemPlusJSONResponse) VisitPatchTeamApplicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchTeamApplication403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response PatchTeamApplication403ApplicationProblemPlusJSONResponse) VisitPatchTeamApplicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchTeamApplication404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response PatchTeamApplication404ApplicationProblemPlusJSONResponse) VisitPatchTeamApplicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchTeamApplication409ApplicationProblemPlusJSONResponse struct {
+	FailedPreconditionApplicationProblemPlusJSONResponse
+}
+
+func (response PatchTeamApplication409ApplicationProblemPlusJSONResponse) VisitPatchTeamApplicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.FailedPreconditionApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchTeamApplication422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response PatchTeamApplication422ApplicationProblemPlusJSONResponse) VisitPatchTeamApplicationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTeamApplicationViewedRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params PostTeamApplicationViewedParams
+}
+
+type PostTeamApplicationViewedResponseObject interface {
+	VisitPostTeamApplicationViewedResponse(w http.ResponseWriter) error
+}
+
+type PostTeamApplicationViewed200JSONResponse TeamApplication
+
+func (response PostTeamApplicationViewed200JSONResponse) VisitPostTeamApplicationViewedResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTeamApplicationViewed401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PostTeamApplicationViewed401ApplicationProblemPlusJSONResponse) VisitPostTeamApplicationViewedResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTeamApplicationViewed403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response PostTeamApplicationViewed403ApplicationProblemPlusJSONResponse) VisitPostTeamApplicationViewedResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTeamApplicationViewed404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response PostTeamApplicationViewed404ApplicationProblemPlusJSONResponse) VisitPostTeamApplicationViewedResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeamBadgeCountsRequestObject struct {
+}
+
+type GetTeamBadgeCountsResponseObject interface {
+	VisitGetTeamBadgeCountsResponse(w http.ResponseWriter) error
+}
+
+type GetTeamBadgeCounts200JSONResponse TeamBadgeCounts
+
+func (response GetTeamBadgeCounts200JSONResponse) VisitGetTeamBadgeCountsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeamBadgeCounts401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetTeamBadgeCounts401ApplicationProblemPlusJSONResponse) VisitGetTeamBadgeCountsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTeamOwnershipTransferRequestObject struct {
+	Params PostTeamOwnershipTransferParams
+	Body   *PostTeamOwnershipTransferJSONRequestBody
+}
+
+type PostTeamOwnershipTransferResponseObject interface {
+	VisitPostTeamOwnershipTransferResponse(w http.ResponseWriter) error
+}
+
+type PostTeamOwnershipTransfer200JSONResponse Team
+
+func (response PostTeamOwnershipTransfer200JSONResponse) VisitPostTeamOwnershipTransferResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTeamOwnershipTransfer400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PostTeamOwnershipTransfer400ApplicationProblemPlusJSONResponse) VisitPostTeamOwnershipTransferResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTeamOwnershipTransfer401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PostTeamOwnershipTransfer401ApplicationProblemPlusJSONResponse) VisitPostTeamOwnershipTransferResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTeamOwnershipTransfer403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response PostTeamOwnershipTransfer403ApplicationProblemPlusJSONResponse) VisitPostTeamOwnershipTransferResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTeamOwnershipTransfer404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response PostTeamOwnershipTransfer404ApplicationProblemPlusJSONResponse) VisitPostTeamOwnershipTransferResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTeamOwnershipTransfer409ApplicationProblemPlusJSONResponse struct {
+	FailedPreconditionApplicationProblemPlusJSONResponse
+}
+
+func (response PostTeamOwnershipTransfer409ApplicationProblemPlusJSONResponse) VisitPostTeamOwnershipTransferResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.FailedPreconditionApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTeamOwnershipTransfer422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response PostTeamOwnershipTransfer422ApplicationProblemPlusJSONResponse) VisitPostTeamOwnershipTransferResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeamsRequestObject struct {
+	Params GetTeamsParams
+}
+
+type GetTeamsResponseObject interface {
+	VisitGetTeamsResponse(w http.ResponseWriter) error
+}
+
+type GetTeams200JSONResponse TeamsPage
+
+func (response GetTeams200JSONResponse) VisitGetTeamsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeams400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetTeams400ApplicationProblemPlusJSONResponse) VisitGetTeamsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeams401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetTeams401ApplicationProblemPlusJSONResponse) VisitGetTeamsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTeamRequestObject struct {
+	Params PostTeamParams
+	Body   *PostTeamJSONRequestBody
+}
+
+type PostTeamResponseObject interface {
+	VisitPostTeamResponse(w http.ResponseWriter) error
+}
+
+type PostTeam201ResponseHeaders struct {
+	Location *string
+}
+
+type PostTeam201JSONResponse struct {
+	Body    Team
+	Headers PostTeam201ResponseHeaders
+}
+
+func (response PostTeam201JSONResponse) VisitPostTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.Location != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Location", *response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Location: %w", err)
+			}
+			w.Header().Set("Location", v)
+		}
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTeam400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PostTeam400ApplicationProblemPlusJSONResponse) VisitPostTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTeam401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PostTeam401ApplicationProblemPlusJSONResponse) VisitPostTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTeam403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response PostTeam403ApplicationProblemPlusJSONResponse) VisitPostTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTeam409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response PostTeam409ApplicationProblemPlusJSONResponse) VisitPostTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTeam422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response PostTeam422ApplicationProblemPlusJSONResponse) VisitPostTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeamRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetTeamResponseObject interface {
+	VisitGetTeamResponse(w http.ResponseWriter) error
+}
+
+type GetTeam200JSONResponse Team
+
+func (response GetTeam200JSONResponse) VisitGetTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeam400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetTeam400ApplicationProblemPlusJSONResponse) VisitGetTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeam401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetTeam401ApplicationProblemPlusJSONResponse) VisitGetTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeam404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetTeam404ApplicationProblemPlusJSONResponse) VisitGetTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchTeamRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params PatchTeamParams
+	Body   *PatchTeamJSONRequestBody
+}
+
+type PatchTeamResponseObject interface {
+	VisitPatchTeamResponse(w http.ResponseWriter) error
+}
+
+type PatchTeam200JSONResponse Team
+
+func (response PatchTeam200JSONResponse) VisitPatchTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchTeam400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PatchTeam400ApplicationProblemPlusJSONResponse) VisitPatchTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchTeam401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PatchTeam401ApplicationProblemPlusJSONResponse) VisitPatchTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchTeam403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response PatchTeam403ApplicationProblemPlusJSONResponse) VisitPatchTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchTeam404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response PatchTeam404ApplicationProblemPlusJSONResponse) VisitPatchTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchTeam409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response PatchTeam409ApplicationProblemPlusJSONResponse) VisitPatchTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchTeam422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response PatchTeam422ApplicationProblemPlusJSONResponse) VisitPatchTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTeamDisbandRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params PostTeamDisbandParams
+	Body   *PostTeamDisbandJSONRequestBody
+}
+
+type PostTeamDisbandResponseObject interface {
+	VisitPostTeamDisbandResponse(w http.ResponseWriter) error
+}
+
+type PostTeamDisband200JSONResponse Team
+
+func (response PostTeamDisband200JSONResponse) VisitPostTeamDisbandResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTeamDisband400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PostTeamDisband400ApplicationProblemPlusJSONResponse) VisitPostTeamDisbandResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTeamDisband401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PostTeamDisband401ApplicationProblemPlusJSONResponse) VisitPostTeamDisbandResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTeamDisband403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response PostTeamDisband403ApplicationProblemPlusJSONResponse) VisitPostTeamDisbandResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTeamDisband404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response PostTeamDisband404ApplicationProblemPlusJSONResponse) VisitPostTeamDisbandResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTeamDisband409ApplicationProblemPlusJSONResponse struct {
+	FailedPreconditionApplicationProblemPlusJSONResponse
+}
+
+func (response PostTeamDisband409ApplicationProblemPlusJSONResponse) VisitPostTeamDisbandResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.FailedPreconditionApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTeamDisband422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response PostTeamDisband422ApplicationProblemPlusJSONResponse) VisitPostTeamDisbandResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTeamLeaveRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params PostTeamLeaveParams
+}
+
+type PostTeamLeaveResponseObject interface {
+	VisitPostTeamLeaveResponse(w http.ResponseWriter) error
+}
+
+type PostTeamLeave204Response struct {
+}
+
+func (response PostTeamLeave204Response) VisitPostTeamLeaveResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type PostTeamLeave401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PostTeamLeave401ApplicationProblemPlusJSONResponse) VisitPostTeamLeaveResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTeamLeave404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response PostTeamLeave404ApplicationProblemPlusJSONResponse) VisitPostTeamLeaveResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostTeamLeave409ApplicationProblemPlusJSONResponse struct {
+	FailedPreconditionApplicationProblemPlusJSONResponse
+}
+
+func (response PostTeamLeave409ApplicationProblemPlusJSONResponse) VisitPostTeamLeaveResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.FailedPreconditionApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeamMembersRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetTeamMembersResponseObject interface {
+	VisitGetTeamMembersResponse(w http.ResponseWriter) error
+}
+
+type GetTeamMembers200JSONResponse TeamMemberList
+
+func (response GetTeamMembers200JSONResponse) VisitGetTeamMembersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeamMembers400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetTeamMembers400ApplicationProblemPlusJSONResponse) VisitGetTeamMembersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeamMembers401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetTeamMembers401ApplicationProblemPlusJSONResponse) VisitGetTeamMembersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetTeamMembers404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetTeamMembers404ApplicationProblemPlusJSONResponse) VisitGetTeamMembersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteTeamMemberRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	UserId openapi_types.UUID `json:"userId"`
+	Params DeleteTeamMemberParams
+}
+
+type DeleteTeamMemberResponseObject interface {
+	VisitDeleteTeamMemberResponse(w http.ResponseWriter) error
+}
+
+type DeleteTeamMember204Response struct {
+}
+
+func (response DeleteTeamMember204Response) VisitDeleteTeamMemberResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteTeamMember401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteTeamMember401ApplicationProblemPlusJSONResponse) VisitDeleteTeamMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteTeamMember403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteTeamMember403ApplicationProblemPlusJSONResponse) VisitDeleteTeamMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteTeamMember404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteTeamMember404ApplicationProblemPlusJSONResponse) VisitDeleteTeamMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteTeamMember409ApplicationProblemPlusJSONResponse struct {
+	FailedPreconditionApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteTeamMember409ApplicationProblemPlusJSONResponse) VisitDeleteTeamMemberResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.FailedPreconditionApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetTeamStatisticsRequestObject struct {
 	Id openapi_types.UUID `json:"id"`
 }
@@ -7933,6 +12655,81 @@ type StrictServerInterface interface {
 	// GetSyncJob 同步作业详情（轮询）
 	// (GET /api/sync-jobs/{id})
 	GetSyncJob(ctx context.Context, request GetSyncJobRequestObject) (GetSyncJobResponseObject, error)
+	// GetTaskBadgeCounts 任务红点
+	// (GET /api/task-badge-counts)
+	GetTaskBadgeCounts(ctx context.Context, request GetTaskBadgeCountsRequestObject) (GetTaskBadgeCountsResponseObject, error)
+	// GetTaskTargetSummary 对象任务汇总
+	// (GET /api/task-targets/{type}/{id}/summary)
+	GetTaskTargetSummary(ctx context.Context, request GetTaskTargetSummaryRequestObject) (GetTaskTargetSummaryResponseObject, error)
+	// GetTasks 任务列表
+	// (GET /api/tasks)
+	GetTasks(ctx context.Context, request GetTasksRequestObject) (GetTasksResponseObject, error)
+	// PostTask 创建任务
+	// (POST /api/tasks)
+	PostTask(ctx context.Context, request PostTaskRequestObject) (PostTaskResponseObject, error)
+	// GetTask 任务详情
+	// (GET /api/tasks/{id})
+	GetTask(ctx context.Context, request GetTaskRequestObject) (GetTaskResponseObject, error)
+	// PatchTask 修改任务（旧任务归档 + 新建）
+	// (PATCH /api/tasks/{id})
+	PatchTask(ctx context.Context, request PatchTaskRequestObject) (PatchTaskResponseObject, error)
+	// PostTaskArchive 归档任务
+	// (POST /api/tasks/{id}/archive)
+	PostTaskArchive(ctx context.Context, request PostTaskArchiveRequestObject) (PostTaskArchiveResponseObject, error)
+	// PostTaskCheck 人工确认 / 撤销（MANUAL）
+	// (POST /api/tasks/{id}/checks)
+	PostTaskCheck(ctx context.Context, request PostTaskCheckRequestObject) (PostTaskCheckResponseObject, error)
+	// GetTaskProgress 任务成员进度
+	// (GET /api/tasks/{id}/progress)
+	GetTaskProgress(ctx context.Context, request GetTaskProgressRequestObject) (GetTaskProgressResponseObject, error)
+	// GetTaskStatistics 任务统计（完成率/题项统计）
+	// (GET /api/tasks/{id}/statistics)
+	GetTaskStatistics(ctx context.Context, request GetTaskStatisticsRequestObject) (GetTaskStatisticsResponseObject, error)
+	// GetTeamApplications 入队申请列表
+	// (GET /api/team-applications)
+	GetTeamApplications(ctx context.Context, request GetTeamApplicationsRequestObject) (GetTeamApplicationsResponseObject, error)
+	// PostTeamApplication 申请入队
+	// (POST /api/team-applications)
+	PostTeamApplication(ctx context.Context, request PostTeamApplicationRequestObject) (PostTeamApplicationResponseObject, error)
+	// DeleteTeamApplication 撤回申请（本人）
+	// (DELETE /api/team-applications/{id})
+	DeleteTeamApplication(ctx context.Context, request DeleteTeamApplicationRequestObject) (DeleteTeamApplicationResponseObject, error)
+	// PatchTeamApplication 审批入队申请
+	// (PATCH /api/team-applications/{id})
+	PatchTeamApplication(ctx context.Context, request PatchTeamApplicationRequestObject) (PatchTeamApplicationResponseObject, error)
+	// PostTeamApplicationViewed 标记申请结果已读
+	// (POST /api/team-applications/{id}/viewed)
+	PostTeamApplicationViewed(ctx context.Context, request PostTeamApplicationViewedRequestObject) (PostTeamApplicationViewedResponseObject, error)
+	// GetTeamBadgeCounts 团队红点
+	// (GET /api/team-badge-counts)
+	GetTeamBadgeCounts(ctx context.Context, request GetTeamBadgeCountsRequestObject) (GetTeamBadgeCountsResponseObject, error)
+	// PostTeamOwnershipTransfer 转让队长
+	// (POST /api/team-ownership-transfers)
+	PostTeamOwnershipTransfer(ctx context.Context, request PostTeamOwnershipTransferRequestObject) (PostTeamOwnershipTransferResponseObject, error)
+	// GetTeams 团队列表
+	// (GET /api/teams)
+	GetTeams(ctx context.Context, request GetTeamsRequestObject) (GetTeamsResponseObject, error)
+	// PostTeam 创建团队
+	// (POST /api/teams)
+	PostTeam(ctx context.Context, request PostTeamRequestObject) (PostTeamResponseObject, error)
+	// GetTeam 团队详情
+	// (GET /api/teams/{id})
+	GetTeam(ctx context.Context, request GetTeamRequestObject) (GetTeamResponseObject, error)
+	// PatchTeam 修改团队（组长/管理员）
+	// (PATCH /api/teams/{id})
+	PatchTeam(ctx context.Context, request PatchTeamRequestObject) (PatchTeamResponseObject, error)
+	// PostTeamDisband 解散团队（二次确认）
+	// (POST /api/teams/{id}/disband)
+	PostTeamDisband(ctx context.Context, request PostTeamDisbandRequestObject) (PostTeamDisbandResponseObject, error)
+	// PostTeamLeave 退出团队
+	// (POST /api/teams/{id}/leave)
+	PostTeamLeave(ctx context.Context, request PostTeamLeaveRequestObject) (PostTeamLeaveResponseObject, error)
+	// GetTeamMembers 团队成员
+	// (GET /api/teams/{id}/members)
+	GetTeamMembers(ctx context.Context, request GetTeamMembersRequestObject) (GetTeamMembersResponseObject, error)
+	// DeleteTeamMember 移出成员（组长/管理员）
+	// (DELETE /api/teams/{id}/members/{userId})
+	DeleteTeamMember(ctx context.Context, request DeleteTeamMemberRequestObject) (DeleteTeamMemberResponseObject, error)
 	// GetTeamStatistics 团队统计
 	// (GET /api/teams/{id}/statistics)
 	GetTeamStatistics(ctx context.Context, request GetTeamStatisticsRequestObject) (GetTeamStatisticsResponseObject, error)
@@ -8897,6 +13694,728 @@ func (sh *strictHandler) GetSyncJob(w http.ResponseWriter, r *http.Request, id o
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetSyncJobResponseObject); ok {
 		if err := validResponse.VisitGetSyncJobResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTaskBadgeCounts operation middleware
+func (sh *strictHandler) GetTaskBadgeCounts(w http.ResponseWriter, r *http.Request) {
+	var request GetTaskBadgeCountsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetTaskBadgeCounts(ctx, request.(GetTaskBadgeCountsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTaskBadgeCounts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTaskBadgeCountsResponseObject); ok {
+		if err := validResponse.VisitGetTaskBadgeCountsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTaskTargetSummary operation middleware
+func (sh *strictHandler) GetTaskTargetSummary(w http.ResponseWriter, r *http.Request, pType TaskTargetType, id openapi_types.UUID, params GetTaskTargetSummaryParams) {
+	var request GetTaskTargetSummaryRequestObject
+
+	request.Type = pType
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetTaskTargetSummary(ctx, request.(GetTaskTargetSummaryRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTaskTargetSummary")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTaskTargetSummaryResponseObject); ok {
+		if err := validResponse.VisitGetTaskTargetSummaryResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTasks operation middleware
+func (sh *strictHandler) GetTasks(w http.ResponseWriter, r *http.Request, params GetTasksParams) {
+	var request GetTasksRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetTasks(ctx, request.(GetTasksRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTasks")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTasksResponseObject); ok {
+		if err := validResponse.VisitGetTasksResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PostTask operation middleware
+func (sh *strictHandler) PostTask(w http.ResponseWriter, r *http.Request, params PostTaskParams) {
+	var request PostTaskRequestObject
+
+	request.Params = params
+
+	var body PostTaskJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PostTask(ctx, request.(PostTaskRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PostTask")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PostTaskResponseObject); ok {
+		if err := validResponse.VisitPostTaskResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTask operation middleware
+func (sh *strictHandler) GetTask(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetTaskRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetTask(ctx, request.(GetTaskRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTask")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTaskResponseObject); ok {
+		if err := validResponse.VisitGetTaskResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PatchTask operation middleware
+func (sh *strictHandler) PatchTask(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PatchTaskParams) {
+	var request PatchTaskRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	var body PatchTaskJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PatchTask(ctx, request.(PatchTaskRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PatchTask")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PatchTaskResponseObject); ok {
+		if err := validResponse.VisitPatchTaskResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PostTaskArchive operation middleware
+func (sh *strictHandler) PostTaskArchive(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PostTaskArchiveParams) {
+	var request PostTaskArchiveRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PostTaskArchive(ctx, request.(PostTaskArchiveRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PostTaskArchive")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PostTaskArchiveResponseObject); ok {
+		if err := validResponse.VisitPostTaskArchiveResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PostTaskCheck operation middleware
+func (sh *strictHandler) PostTaskCheck(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PostTaskCheckParams) {
+	var request PostTaskCheckRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	var body PostTaskCheckJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PostTaskCheck(ctx, request.(PostTaskCheckRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PostTaskCheck")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PostTaskCheckResponseObject); ok {
+		if err := validResponse.VisitPostTaskCheckResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTaskProgress operation middleware
+func (sh *strictHandler) GetTaskProgress(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetTaskProgressRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetTaskProgress(ctx, request.(GetTaskProgressRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTaskProgress")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTaskProgressResponseObject); ok {
+		if err := validResponse.VisitGetTaskProgressResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTaskStatistics operation middleware
+func (sh *strictHandler) GetTaskStatistics(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetTaskStatisticsRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetTaskStatistics(ctx, request.(GetTaskStatisticsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTaskStatistics")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTaskStatisticsResponseObject); ok {
+		if err := validResponse.VisitGetTaskStatisticsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTeamApplications operation middleware
+func (sh *strictHandler) GetTeamApplications(w http.ResponseWriter, r *http.Request, params GetTeamApplicationsParams) {
+	var request GetTeamApplicationsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetTeamApplications(ctx, request.(GetTeamApplicationsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTeamApplications")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTeamApplicationsResponseObject); ok {
+		if err := validResponse.VisitGetTeamApplicationsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PostTeamApplication operation middleware
+func (sh *strictHandler) PostTeamApplication(w http.ResponseWriter, r *http.Request, params PostTeamApplicationParams) {
+	var request PostTeamApplicationRequestObject
+
+	request.Params = params
+
+	var body PostTeamApplicationJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PostTeamApplication(ctx, request.(PostTeamApplicationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PostTeamApplication")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PostTeamApplicationResponseObject); ok {
+		if err := validResponse.VisitPostTeamApplicationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteTeamApplication operation middleware
+func (sh *strictHandler) DeleteTeamApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params DeleteTeamApplicationParams) {
+	var request DeleteTeamApplicationRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteTeamApplication(ctx, request.(DeleteTeamApplicationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteTeamApplication")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteTeamApplicationResponseObject); ok {
+		if err := validResponse.VisitDeleteTeamApplicationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PatchTeamApplication operation middleware
+func (sh *strictHandler) PatchTeamApplication(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PatchTeamApplicationParams) {
+	var request PatchTeamApplicationRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	var body PatchTeamApplicationJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PatchTeamApplication(ctx, request.(PatchTeamApplicationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PatchTeamApplication")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PatchTeamApplicationResponseObject); ok {
+		if err := validResponse.VisitPatchTeamApplicationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PostTeamApplicationViewed operation middleware
+func (sh *strictHandler) PostTeamApplicationViewed(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PostTeamApplicationViewedParams) {
+	var request PostTeamApplicationViewedRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PostTeamApplicationViewed(ctx, request.(PostTeamApplicationViewedRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PostTeamApplicationViewed")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PostTeamApplicationViewedResponseObject); ok {
+		if err := validResponse.VisitPostTeamApplicationViewedResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTeamBadgeCounts operation middleware
+func (sh *strictHandler) GetTeamBadgeCounts(w http.ResponseWriter, r *http.Request) {
+	var request GetTeamBadgeCountsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetTeamBadgeCounts(ctx, request.(GetTeamBadgeCountsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTeamBadgeCounts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTeamBadgeCountsResponseObject); ok {
+		if err := validResponse.VisitGetTeamBadgeCountsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PostTeamOwnershipTransfer operation middleware
+func (sh *strictHandler) PostTeamOwnershipTransfer(w http.ResponseWriter, r *http.Request, params PostTeamOwnershipTransferParams) {
+	var request PostTeamOwnershipTransferRequestObject
+
+	request.Params = params
+
+	var body PostTeamOwnershipTransferJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PostTeamOwnershipTransfer(ctx, request.(PostTeamOwnershipTransferRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PostTeamOwnershipTransfer")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PostTeamOwnershipTransferResponseObject); ok {
+		if err := validResponse.VisitPostTeamOwnershipTransferResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTeams operation middleware
+func (sh *strictHandler) GetTeams(w http.ResponseWriter, r *http.Request, params GetTeamsParams) {
+	var request GetTeamsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetTeams(ctx, request.(GetTeamsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTeams")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTeamsResponseObject); ok {
+		if err := validResponse.VisitGetTeamsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PostTeam operation middleware
+func (sh *strictHandler) PostTeam(w http.ResponseWriter, r *http.Request, params PostTeamParams) {
+	var request PostTeamRequestObject
+
+	request.Params = params
+
+	var body PostTeamJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PostTeam(ctx, request.(PostTeamRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PostTeam")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PostTeamResponseObject); ok {
+		if err := validResponse.VisitPostTeamResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTeam operation middleware
+func (sh *strictHandler) GetTeam(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetTeamRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetTeam(ctx, request.(GetTeamRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTeam")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTeamResponseObject); ok {
+		if err := validResponse.VisitGetTeamResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PatchTeam operation middleware
+func (sh *strictHandler) PatchTeam(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PatchTeamParams) {
+	var request PatchTeamRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	var body PatchTeamJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PatchTeam(ctx, request.(PatchTeamRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PatchTeam")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PatchTeamResponseObject); ok {
+		if err := validResponse.VisitPatchTeamResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PostTeamDisband operation middleware
+func (sh *strictHandler) PostTeamDisband(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PostTeamDisbandParams) {
+	var request PostTeamDisbandRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	var body PostTeamDisbandJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PostTeamDisband(ctx, request.(PostTeamDisbandRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PostTeamDisband")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PostTeamDisbandResponseObject); ok {
+		if err := validResponse.VisitPostTeamDisbandResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PostTeamLeave operation middleware
+func (sh *strictHandler) PostTeamLeave(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PostTeamLeaveParams) {
+	var request PostTeamLeaveRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PostTeamLeave(ctx, request.(PostTeamLeaveRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PostTeamLeave")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PostTeamLeaveResponseObject); ok {
+		if err := validResponse.VisitPostTeamLeaveResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetTeamMembers operation middleware
+func (sh *strictHandler) GetTeamMembers(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetTeamMembersRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetTeamMembers(ctx, request.(GetTeamMembersRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetTeamMembers")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetTeamMembersResponseObject); ok {
+		if err := validResponse.VisitGetTeamMembersResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteTeamMember operation middleware
+func (sh *strictHandler) DeleteTeamMember(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, userId openapi_types.UUID, params DeleteTeamMemberParams) {
+	var request DeleteTeamMemberRequestObject
+
+	request.Id = id
+	request.UserId = userId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteTeamMember(ctx, request.(DeleteTeamMemberRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteTeamMember")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteTeamMemberResponseObject); ok {
+		if err := validResponse.VisitDeleteTeamMemberResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

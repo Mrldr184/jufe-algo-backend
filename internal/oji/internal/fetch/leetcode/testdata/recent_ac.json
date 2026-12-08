@@ -1,0 +1,28 @@
+{
+  "data": {
+    "recentACSubmissions": [
+      {
+        "submissionId": 8002,
+        "submitTime": 1700000200,
+        "lang": "C++",
+        "question": {
+          "titleSlug": "two-sum",
+          "title": "Two Sum",
+          "translatedTitle": "两数之和",
+          "questionFrontendId": "1"
+        }
+      },
+      {
+        "submissionId": 8001,
+        "submitTime": 1700000000,
+        "lang": "Python3",
+        "question": {
+          "titleSlug": "add-two-numbers",
+          "title": "Add Two Numbers",
+          "translatedTitle": "两数相加",
+          "questionFrontendId": "2"
+        }
+      }
+    ]
+  }
+}

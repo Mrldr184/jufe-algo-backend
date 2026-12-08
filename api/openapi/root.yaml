@@ -135,6 +135,45 @@ paths:
     $ref: './private.yaml#/paths/~1api~1contest-calendar'
   /api/problems/resolve:
     $ref: './private.yaml#/paths/~1api~1problems~1resolve'
+  # ---- W4（TASK / TEAM，W4-09）----
+  /api/tasks:
+    $ref: './private.yaml#/paths/~1api~1tasks'
+  /api/tasks/{id}:
+    $ref: './private.yaml#/paths/~1api~1tasks~1{id}'
+  /api/tasks/{id}/archive:
+    $ref: './private.yaml#/paths/~1api~1tasks~1{id}~1archive'
+  /api/tasks/{id}/statistics:
+    $ref: './private.yaml#/paths/~1api~1tasks~1{id}~1statistics'
+  /api/tasks/{id}/progress:
+    $ref: './private.yaml#/paths/~1api~1tasks~1{id}~1progress'
+  /api/tasks/{id}/checks:
+    $ref: './private.yaml#/paths/~1api~1tasks~1{id}~1checks'
+  /api/task-targets/{type}/{id}/summary:
+    $ref: './private.yaml#/paths/~1api~1task-targets~1{type}~1{id}~1summary'
+  /api/task-badge-counts:
+    $ref: './private.yaml#/paths/~1api~1task-badge-counts'
+  /api/teams:
+    $ref: './private.yaml#/paths/~1api~1teams'
+  /api/teams/{id}:
+    $ref: './private.yaml#/paths/~1api~1teams~1{id}'
+  /api/teams/{id}/disband:
+    $ref: './private.yaml#/paths/~1api~1teams~1{id}~1disband'
+  /api/teams/{id}/members:
+    $ref: './private.yaml#/paths/~1api~1teams~1{id}~1members'
+  /api/teams/{id}/members/{userId}:
+    $ref: './private.yaml#/paths/~1api~1teams~1{id}~1members~1{userId}'
+  /api/teams/{id}/leave:
+    $ref: './private.yaml#/paths/~1api~1teams~1{id}~1leave'
+  /api/team-ownership-transfers:
+    $ref: './private.yaml#/paths/~1api~1team-ownership-transfers'
+  /api/team-applications:
+    $ref: './private.yaml#/paths/~1api~1team-applications'
+  /api/team-applications/{id}:
+    $ref: './private.yaml#/paths/~1api~1team-applications~1{id}'
+  /api/team-applications/{id}/viewed:
+    $ref: './private.yaml#/paths/~1api~1team-applications~1{id}~1viewed'
+  /api/team-badge-counts:
+    $ref: './private.yaml#/paths/~1api~1team-badge-counts'
 components:
   securitySchemes:
     sessionCookie:
