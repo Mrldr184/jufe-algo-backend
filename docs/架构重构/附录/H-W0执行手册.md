@@ -286,6 +286,7 @@ LimitNOFILE=65535
 | 19 | Windows 开发 | 路径/CRLF/测试容器 | 统一 Git Bash + Docker；lockfile 不换行；testcontainers 验证 |
 | 20 | 生成物 diff | 本地生成器版本与 CI 不同 | 版本锁 + `make tools` 校验；CI 只用锁版本 |
 | 27 | scs `Cookie.Persist` 默认 true | 生成的 Cookie 带 **Max-Age**（持久 Cookie），违反 ADR-001「会话 Cookie（Max-Age=0）」 | 初始化 scs Manager 时显式 `Cookie.Persist = false`（`platform/session/manager.go`）；`TestSessionCookieIsNotPersistent` 断言 `MaxAge==0` 且 `Expires` 为零值 |
+| 29 | goose 的 `DO $$ ... END $$;` 块 | 不包 `-- +goose StatementBegin/StatementEnd` 时 goose 按分号错误切分 SQL | 复杂 DDL 块显式包 StatementBegin/StatementEnd（老仓踩过） |
 | 28 | oapi-codegen strict handler 默认错误体 | 400/401（及 500）返回 **`text/plain`**，不是 problem+json | 注入 `ResponseErrorHandlerFunc`=`httpapi.ErrorEncoder(logger)`、`RequestErrorHandlerFunc`=`httpapi.RequestErrorEncoder()`（`NewStrictHandlerWithOptions` 的 options）；契约测试断言 Content-Type |
 | 26 | oasdiff 用法与可扩展枚举 | ① `--base/--revision` 在 v1.39.0 不存在（只有位置参数）② 不加 `-o ERR` 时 error 级变更也可能 exit 0（假门禁）③ 新增枚举值被判 error；`x-extensible-enum` 仅在**无 enum** 时抑制，并存仍误报（实测 5 error / exit 1） | 用 `oasdiff breaking -o ERR <base-bundle> <revision-bundle>`；保留 enum 保 codegen 类型，diff 前 `scripts/strip-extensible-enums.py` 剥可扩展 schema 的 enum（**仅为降假阳性，不是绕过门禁**），删码/错码由 `scripts/check-error-codes.sh` 兜底 |
 
