@@ -89,7 +89,7 @@ func ValidateLink(raw *string) (*string, error) {
 	if err != nil || parsed.Host == "" {
 		return nil, Validation("link 必须是合法的 http/https 地址。")
 	}
-	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+	if !strings.EqualFold(parsed.Scheme, "http") && !strings.EqualFold(parsed.Scheme, "https") {
 		return nil, Validation("link 只允许 http 或 https。")
 	}
 	return &value, nil
