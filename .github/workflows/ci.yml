@@ -15,10 +15,11 @@
 name: Backend CI
 
 on:
+  # 长期重构分支也要跑：重构在主线上冻结期间，每次推送都必须在分支上过门禁。
   push:
-    branches: [main]
+    branches: [main, refactor/greenfield]
   pull_request:
-    branches: [main]
+    branches: [main, refactor/greenfield]
   workflow_dispatch:
 
 # 同一分支连续推送时取消旧跑，避免排队堆积。
