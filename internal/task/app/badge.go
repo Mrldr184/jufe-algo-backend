@@ -2,23 +2,55 @@ package app
 
 import (
 	"context"
+	"time"
 
 	"jufe-algo/internal/task/internal/domain"
 )
 
+// badgePageSize is the keyset page used while counting; the badge must not be
+// capped by a single page (>=201 unfinished tasks must all be counted).
+const badgePageSize = 100
+
 // BadgeCounts counts ACTIVE tasks assigned to me by someone else that I have not
 // finished (R-W4-11; self-created and archived tasks excluded).
+//
+// It walks every keyset page instead of silently truncating at a fixed limit.
 func (s *Service) BadgeCounts(ctx context.Context, actor Actor) (int, error) {
 	classIDs, teamIDs, err := s.myTaskScope(ctx, actor.ID)
 	if err != nil {
 		return 0, err
 	}
-	tasks, err := s.tasks.ListForMember(ctx, MemberTaskQuery{
-		UserID: actor.ID, ClassIDs: classIDs, TeamIDs: teamIDs,
-		Statuses: []string{domain.StatusActive}, Limit: 200,
-	})
-	if err != nil {
-		return 0, err
+	count := 0
+	var beforeAt *time.Time
+	beforeID := ""
+	for {
+		tasks, err := s.tasks.ListForMember(ctx, MemberTaskQuery{
+			UserID: actor.ID, ClassIDs: classIDs, TeamIDs: teamIDs,
+			Statuses:        []string{domain.StatusActive},
+			BeforeCreatedAt: beforeAt, BeforeID: beforeID,
+			Limit: badgePageSize,
+		})
+		if err != nil {
+			return 0, err
+		}
+		pageCount, err := s.countUnfinished(ctx, actor, tasks)
+		if err != nil {
+			return 0, err
+		}
+		count += pageCount
+		if len(tasks) < badgePageSize {
+			return count, nil
+		}
+		last := tasks[len(tasks)-1]
+		beforeAt = &last.CreatedAt
+		beforeID = last.ID
+	}
+}
+
+// countUnfinished judges one page for the caller (single Judge entry).
+func (s *Service) countUnfinished(ctx context.Context, actor Actor, tasks []domain.Task) (int, error) {
+	if len(tasks) == 0 {
+		return 0, nil
 	}
 	taskIDs := make([]string, 0, len(tasks))
 	for _, task := range tasks {
