@@ -39,6 +39,16 @@ func optionalText(value *string) pgtype.Text {
 	return pgtype.Text{String: *value, Valid: true}
 }
 
+// textString flattens a nullable text column into the app's plain string form
+// (NULL becomes ""). Used where the app model stores a credential hash/challenge as a
+// value rather than an optional pointer.
+func textString(value pgtype.Text) string {
+	if !value.Valid {
+		return ""
+	}
+	return value.String
+}
+
 // textPtr returns nil for a NULL text column.
 func textPtr(value pgtype.Text) *string {
 	if !value.Valid {
