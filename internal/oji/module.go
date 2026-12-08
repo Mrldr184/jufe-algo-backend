@@ -5,6 +5,7 @@ import (
 	"context"
 	"log/slog"
 
+	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/oji/app"
 	ojihttp "jufe-algo/internal/oji/internal/http"
 	ojirepo "jufe-algo/internal/oji/internal/repo"
@@ -22,10 +23,13 @@ type Deps struct {
 	Logger   *slog.Logger
 }
 
-// PrivateOJIBindingHandler aliases the binding handler so the composition root can
-// embed it without importing the internal/http package (name carries the OJI suffix to
-// avoid selector clashes with the other embedded handlers).
-type PrivateOJIBindingHandler = ojihttp.BindingHandler
+// PrivateOJIBindingHandler is a named wrapper around the binding handler so the
+// composition root can embed it without importing the internal/http package.
+//
+// It is a real type, not an alias: a named type keeps "who provides this method"
+// explicit for the assembly gate and matches the other domain handlers (OJD wraps its
+// handlers the same way). Methods are promoted from the embedded pointer.
+type PrivateOJIBindingHandler struct{ *ojihttp.BindingHandler }
 
 // Module exposes the OJI HTTP surfaces.
 type Module struct {
@@ -39,5 +43,5 @@ func New(deps Deps) *Module {
 	})
 	service := app.NewService(accounts, deps.DB, clock.System{}, ids.New(clock.System{}))
 	handler := ojihttp.NewBindingHandler(deps.Sessions, deps.Roles, service)
-	return &Module{PrivateOJIBindingHandler: handler}
+	return &Module{PrivateOJIBindingHandler: &PrivateOJIBindingHandler{BindingHandler: handler}}
 }
