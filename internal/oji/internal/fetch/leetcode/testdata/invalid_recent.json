@@ -1,0 +1,20 @@
+{
+  "data": {
+    "userProfilePublicProfile": {
+      "submissionProgress": {
+        "acTotal": 1,
+        "totalSubmissions": 1,
+        "acSubmissions": 1
+      }
+    },
+    "recentSubmissions": [
+      {
+        "id": "",
+        "status": "",
+        "lang": "",
+        "submitTime": 0,
+        "question": null
+      }
+    ]
+  }
+}
