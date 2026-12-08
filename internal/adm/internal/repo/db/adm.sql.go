@@ -8,6 +8,7 @@ package admrepo
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -80,4 +81,143 @@ func (q *Queries) InsertOperationLog(ctx context.Context, arg InsertOperationLog
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const listOperationLogs = `-- name: ListOperationLogs :many
+
+SELECT id, actor_id, actor_name, actor_role, action, target_type, target_id, detail, request_id, created_at FROM ops.operation_logs
+WHERE ($1::uuid IS NULL OR actor_id = $1::uuid)
+  AND ($2::text IS NULL OR action = $2::text)
+  AND ($3::text IS NULL OR target_type = $3::text)
+  AND ($4::text IS NULL OR target_id = $4::text)
+  AND ($5::timestamptz IS NULL OR created_at >= $5::timestamptz)
+  AND ($6::timestamptz IS NULL OR created_at < $6::timestamptz)
+  AND ($7::uuid IS NULL
+       OR (created_at, id) < ($8::timestamptz, $7::uuid))
+ORDER BY created_at DESC, id DESC
+LIMIT $9::int
+`
+
+type ListOperationLogsParams struct {
+	ActorID         *uuid.UUID  `json:"actor_id"`
+	Action          pgtype.Text `json:"action"`
+	TargetType      pgtype.Text `json:"target_type"`
+	TargetID        pgtype.Text `json:"target_id"`
+	FromAt          *time.Time  `json:"from_at"`
+	ToAt            *time.Time  `json:"to_at"`
+	BeforeID        *uuid.UUID  `json:"before_id"`
+	BeforeCreatedAt *time.Time  `json:"before_created_at"`
+	PageSize        int32       `json:"page_size"`
+}
+
+// ── W5 ADM 后台查询（operation_logs 列表 / system_configs 写入）────────────────
+// 约束不变：本条目 schema 只有 db/schema/ops.sql，只能出现 ops.*。
+// 后台审计列表：actor/action/target_type/时间区间均可选过滤；
+// 游标 (created_at DESC, id DESC)，不用 OFFSET。时间区间为半开 [from_at, to_at)。
+func (q *Queries) ListOperationLogs(ctx context.Context, arg ListOperationLogsParams) ([]OpsOperationLog, error) {
+	rows, err := q.db.Query(ctx, listOperationLogs,
+		arg.ActorID,
+		arg.Action,
+		arg.TargetType,
+		arg.TargetID,
+		arg.FromAt,
+		arg.ToAt,
+		arg.BeforeID,
+		arg.BeforeCreatedAt,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OpsOperationLog{}
+	for rows.Next() {
+		var i OpsOperationLog
+		if err := rows.Scan(
+			&i.ID,
+			&i.ActorID,
+			&i.ActorName,
+			&i.ActorRole,
+			&i.Action,
+			&i.TargetType,
+			&i.TargetID,
+			&i.Detail,
+			&i.RequestID,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSystemConfigKeys = `-- name: ListSystemConfigKeys :many
+SELECT key, updated_by, updated_at
+FROM ops.system_configs
+ORDER BY key ASC
+`
+
+type ListSystemConfigKeysRow struct {
+	Key       string     `json:"key"`
+	UpdatedBy *uuid.UUID `json:"updated_by"`
+	UpdatedAt time.Time  `json:"updated_at"`
+}
+
+// 后台配置页列表：只返回 key 与最后修改审计字段（value 由单个 GetSystemConfig 读取后脱敏展示）。
+func (q *Queries) ListSystemConfigKeys(ctx context.Context) ([]ListSystemConfigKeysRow, error) {
+	rows, err := q.db.Query(ctx, listSystemConfigKeys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSystemConfigKeysRow{}
+	for rows.Next() {
+		var i ListSystemConfigKeysRow
+		if err := rows.Scan(&i.Key, &i.UpdatedBy, &i.UpdatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const upsertSystemConfig = `-- name: UpsertSystemConfig :one
+INSERT INTO ops.system_configs (key, value, updated_by, updated_at)
+VALUES (
+    $1::text,
+    $2::jsonb,
+    $3::uuid,
+    now()
+)
+ON CONFLICT (key) DO UPDATE
+SET value = EXCLUDED.value,
+    updated_by = EXCLUDED.updated_by,
+    updated_at = now()
+RETURNING key, value, updated_by, updated_at
+`
+
+type UpsertSystemConfigParams struct {
+	Key       string          `json:"key"`
+	Value     json.RawMessage `json:"value"`
+	UpdatedBy *uuid.UUID      `json:"updated_by"`
+}
+
+// 后台配置写入；updated_at 一律库内 now()。value 必须是合法 JSON 对象（调用方校验）。
+func (q *Queries) UpsertSystemConfig(ctx context.Context, arg UpsertSystemConfigParams) (OpsSystemConfig, error) {
+	row := q.db.QueryRow(ctx, upsertSystemConfig, arg.Key, arg.Value, arg.UpdatedBy)
+	var i OpsSystemConfig
+	err := row.Scan(
+		&i.Key,
+		&i.Value,
+		&i.UpdatedBy,
+		&i.UpdatedAt,
+	)
+	return i, err
 }
