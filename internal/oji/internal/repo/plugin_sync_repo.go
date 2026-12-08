@@ -157,15 +157,31 @@ func (r *PluginSyncRepo) FinishSession(ctx context.Context, id, status string) (
 	return pluginSyncSessionFromRow(row), true, nil
 }
 
-// ExpireSessions terminates ACTIVE sessions whose expires_at passed.
-func (r *PluginSyncRepo) ExpireSessions(ctx context.Context) ([]app.PluginSyncSession, error) {
-	rows, err := r.queriesFor(ctx).ExpirePluginSyncSessions(ctx)
+// ExpireSessions terminates ACTIVE sessions whose expires_at passed at now.
+func (r *PluginSyncRepo) ExpireSessions(ctx context.Context, now time.Time) ([]app.PluginSyncSession, error) {
+	rows, err := r.queriesFor(ctx).ExpirePluginSyncSessions(ctx, now.UTC())
 	if err != nil {
 		return nil, fmt.Errorf("oji: expire plugin sync sessions: %w", err)
 	}
 	out := make([]app.PluginSyncSession, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, pluginSyncSessionFromRow(row))
+	}
+	return out, nil
+}
+
+// ListExpiredSessionRuns returns RUNNING audit rows whose session expired or terminated.
+func (r *PluginSyncRepo) ListExpiredSessionRuns(ctx context.Context, now time.Time,
+	limit int) ([]app.PluginSyncRun, error) {
+	rows, err := r.queriesFor(ctx).ListExpiredSessionRuns(ctx, ojirepo.ListExpiredSessionRunsParams{
+		NowAt: now.UTC(), RowLimit: int32(limit),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("oji: list expired plugin sync runs: %w", err)
+	}
+	out := make([]app.PluginSyncRun, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, pluginSyncRunFromRow(row))
 	}
 	return out, nil
 }

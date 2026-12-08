@@ -93,6 +93,9 @@ type Module struct {
 
 	// SyncJobs is the job state machine the composition root registers as a River runner.
 	SyncJobs *app.SyncJobService
+	// PluginSync is the browser-plugin session state machine. The composition root only
+	// needs its TTL sweep (ExpireSessions) for the periodic cleanup job (08 §2.9-4).
+	PluginSync *app.PluginSyncService
 
 	// Reader is OJI's cross-domain read surface (08 §2.11-8): the site-wide OJ sync
 	// watermark TASK renders as「数据同步至」. Read-only; OJI's business stays here.
@@ -157,6 +160,7 @@ func New(deps Deps) *Module {
 		},
 		PrivateOJIMatrixHandler: &PrivateOJIMatrixHandler{MatrixHandler: matrixHandler},
 		SyncJobs:                jobs,
+		PluginSync:              pluginSync,
 		Reader:                  reader,
 	}
 }

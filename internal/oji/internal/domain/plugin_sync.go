@@ -60,6 +60,9 @@ const (
 	PluginSyncTerminationRestartExceeded = "restart_exceeded"
 	PluginSyncTerminationPageLimit       = "page_limit"
 	PluginSyncTerminationRecordLimit     = "record_limit"
+	// PluginSyncTerminationExpired 是 TTL 过期清理写 run.completion_reason 的终态原因
+	// （08 §2.9-4：会话 30 分钟 TTL；会话过期后不允许留下 RUNNING 的运行审计行）。
+	PluginSyncTerminationExpired = "expired"
 )
 
 var (
