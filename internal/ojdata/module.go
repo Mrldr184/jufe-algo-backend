@@ -50,6 +50,8 @@ type Module struct {
 	// Purger is the narrow same-transaction port OJI uses on unbind/rebind
 	// (08 §2.6-3). It is the repo implementation, not an HTTP surface.
 	Purger app.PlatformDataPurger
+	// TeamStats is GET /api/teams/{id}/statistics.
+	TeamStats *TeamStatsOJDHandler
 }
 
 // New builds the module: repo -> use cases -> http adapter.
@@ -63,8 +65,9 @@ func New(deps Deps) *Module {
 	contests := app.NewContestService(store, store, deps.Clock)
 	signals := app.NewSignalsService(store, deps.Clock, deps.SignalSink, deps.Logger)
 	achievements := achievement.NewService(repo.NewAchievementStore(deps.Pool, deps.Clock.Now), deps.Clock.Now)
+	teamStats := app.NewTeamStatsService(store, store, deps.Clock)
 	handler := ojdatahttp.New(submissions, statistics, rankings, contests, resolve, deps.Principal, deps.Clock)
-	return &Module{Handler: handler, Purger: store, Achievements: &AchievementOJDHandler{inner: ojdatahttp.NewAchievementHandler(achievements, deps.Principal)},
+	return &Module{Handler: handler, Purger: store, TeamStats: &TeamStatsOJDHandler{inner: ojdatahttp.NewTeamStatsHandler(teamStats, deps.Principal)}, Achievements: &AchievementOJDHandler{inner: ojdatahttp.NewAchievementHandler(achievements, deps.Principal)},
 		Private:       newPrivateOJDHandler(handler),
 		RankingWorker: worker.NewRankingWorker(rankings, deps.Logger),
 		SignalsWorker: worker.NewSignalsWorker(signals, deps.Logger),
