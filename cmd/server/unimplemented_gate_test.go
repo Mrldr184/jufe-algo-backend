@@ -1,13 +1,12 @@
 package main
 
-// Gate for the W3 temporary adapters (private_unimplemented.go, public_unimplemented.go).
+// Gate for the remaining W3 temporary adapter (public_unimplemented.go).
 //
-// Contract-first batches land endpoints before their handlers exist; the adapters keep the
-// tree building and answer 503 UNAVAILABLE rather than faking success. Their danger is
-// silent growth: parking real work behind a 503 and forgetting it. These tests fail when a
-// method is ADDED to either adapter; shrinking is the expected direction, and W3 close-out
-// deletes both files and these tests (grep for `unimplementedPrivate` /
-// `unimplementedPublicPlugin` must return nothing).
+// Slice A removed the private adapter entirely (plugin authorizations now have a real
+// handler). The public adapter still covers the three plugin sync-session operations of
+// slice B; its danger is silent growth, so these tests fail when a method is ADDED.
+// Shrinking is the expected direction, and W3 close-out deletes both the file and this
+// test (grep for `unimplementedPublicPlugin` must return nothing).
 
 import (
 	"context"
@@ -16,26 +15,12 @@ import (
 	"go/token"
 	"testing"
 
-	privateapi "jufe-algo/api/gen/go/private"
 	publicapi "jufe-algo/api/gen/go/public"
 	"jufe-algo/internal/platform/problem"
 )
 
-// w3UnimplementedPrivateAllowed is the frozen set of private operations still stubbed.
-var w3UnimplementedPrivateAllowed = map[string]struct{}{
-	"DeleteOJAccount":           {},
-	"DeletePluginAuthorization": {},
-	"GetPluginAuthorizations":   {},
-	"GetSyncJob":                {},
-	"GetSyncJobs":               {},
-	"PostPluginAuthorization":   {},
-	"PostSyncJob":               {},
-}
-
 // w3UnimplementedPublicAllowed is the frozen set of PUBLIC plugin operations still stubbed.
 var w3UnimplementedPublicAllowed = map[string]struct{}{
-	"PostPluginClaim":           {},
-	"PostPluginToken":           {},
 	"PostPluginSyncSession":     {},
 	"PostPluginSyncSessionPage": {},
 	"GetPluginSyncSession":      {},
@@ -67,61 +52,35 @@ func adapterMethodNames(t *testing.T, file, receiver string) []string {
 	return names
 }
 
-// assertOnlyShrinks fails when the adapter declares an operation outside its whitelist.
-func assertOnlyShrinks(t *testing.T, file, receiver string, allowed map[string]struct{}) {
-	t.Helper()
-	names := adapterMethodNames(t, file, receiver)
+// TestPublicAdapterOnlyShrinks locks the public plugin adapter.
+func TestPublicAdapterOnlyShrinks(t *testing.T) {
+	names := adapterMethodNames(t, "public_unimplemented.go", "unimplementedPublicPlugin")
 	if len(names) == 0 {
-		t.Fatalf("%s has no methods; delete it and this test", file)
+		t.Fatalf("public_unimplemented.go has no methods; delete it and this test")
 	}
 	for _, name := range names {
-		if _, ok := allowed[name]; !ok {
-			t.Fatalf("%s was added to %s; implement it or open a task instead of parking real "+
-				"work behind a 503", name, file)
+		if _, ok := w3UnimplementedPublicAllowed[name]; !ok {
+			t.Fatalf("%s was added to public_unimplemented.go; implement it or open a task "+
+				"instead of parking real work behind a 503", name)
 		}
 	}
 }
 
-// TestPrivateAdapterOnlyShrinks locks the private adapter.
-func TestPrivateAdapterOnlyShrinks(t *testing.T) {
-	assertOnlyShrinks(t, "private_unimplemented.go", "unimplementedPrivate", w3UnimplementedPrivateAllowed)
-}
-
-// TestPublicAdapterOnlyShrinks locks the public plugin adapter.
-func TestPublicAdapterOnlyShrinks(t *testing.T) {
-	assertOnlyShrinks(t, "public_unimplemented.go", "unimplementedPublicPlugin", w3UnimplementedPublicAllowed)
-}
-
 // TestAdaptersAnswerUnavailable pins the response shape: 503 UNAVAILABLE, never success.
 func TestAdaptersAnswerUnavailable(t *testing.T) {
-	cases := []struct {
-		name string
-		err  error
-	}{
-		{"private", func() error {
-			_, e := newUnimplementedPrivate().GetPluginAuthorizations(context.Background(), privateapi.GetPluginAuthorizationsRequestObject{})
-			return e
-		}()},
-		{"public", func() error {
-			_, e := newUnimplementedPublicPlugin().PostPluginClaim(context.Background(), publicapi.PostPluginClaimRequestObject{})
-			return e
-		}()},
+	_, err := newUnimplementedPublicPlugin().PostPluginSyncSession(context.Background(),
+		publicapi.PostPluginSyncSessionRequestObject{})
+	if err == nil {
+		t.Fatal("stub must return an error, not a success response")
 	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			if c.err == nil {
-				t.Fatal("stub must return an error, not a success response")
-			}
-			problemErr := problem.AsError(c.err)
-			if problemErr == nil {
-				t.Fatalf("stub must return a problem error, got %v", c.err)
-			}
-			if problemErr.Code != problem.Unavailable {
-				t.Fatalf("code = %s, want UNAVAILABLE", problemErr.Code)
-			}
-			if status := problem.StatusFor(problemErr.Code); status != 503 {
-				t.Fatalf("status = %d, want 503", status)
-			}
-		})
+	problemErr := problem.AsError(err)
+	if problemErr == nil {
+		t.Fatalf("stub must return a problem error, got %v", err)
+	}
+	if problemErr.Code != problem.Unavailable {
+		t.Fatalf("code = %s, want UNAVAILABLE", problemErr.Code)
+	}
+	if status := problem.StatusFor(problemErr.Code); status != 503 {
+		t.Fatalf("status = %d, want 503", status)
 	}
 }

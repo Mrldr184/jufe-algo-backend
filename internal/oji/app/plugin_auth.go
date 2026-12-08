@@ -195,6 +195,9 @@ type TokenResult struct {
 	Token     string
 	ExpiresAt time.Time
 	Scope     string
+	// RiskVersion echoes the risk protocol version recorded on the authorization row
+	// (nil when the client never sent one); the token response mirrors it.
+	RiskVersion *string
 }
 
 // Exchange verifies PKCE + one-shot code and issues the 90-day device token.
@@ -224,7 +227,8 @@ func (s *PluginAuthService) Exchange(ctx context.Context, in TokenRequest) (Toke
 	if err != nil {
 		return TokenResult{}, err
 	}
-	return TokenResult{Token: token, ExpiresAt: expires, Scope: activated.Scope}, nil
+	return TokenResult{Token: token, ExpiresAt: expires, Scope: activated.Scope,
+		RiskVersion: activated.RiskVersion}, nil
 }
 
 // Authenticate validates a device token (fail-closed: revoked/expired -> 401).

@@ -134,10 +134,13 @@ func newRouter(ctx context.Context, cfg config.Config, database *db.DB, logger *
 		River:     riverHealthProbe(pool),
 	})
 	deps := newRouterDeps(
-		limits.auth(newPublicHandler(publicHandlers{
+		// The protocol gate wraps the public handler (path-scoped to /api/plugin/), so a
+		// stale userscript is rejected before auth/business and without touching the DB.
+		limits.auth(pluginProtocolGate(newPublicHandler(publicHandlers{
 			PublicHandler:             iamModule.Public,
+			PublicOJIEventHandler:     ojiModule.PublicOJIEventHandler,
 			unimplementedPublicPlugin: newUnimplementedPublicPlugin(),
-		}, logger)),
+		}, logger))),
 		limits.private(newPrivateTree(iamModule, orgModule, ojdataModule, ojiModule, logger)),
 		health, sessions, iamModule.Reader, logger, registry)
 	return httpapi.NewRouterPlatform(deps)
@@ -250,7 +253,7 @@ func newPrivateTree(iamModule *iam.Module, orgModule *org.Module, ojdataModule *
 		PrivateOJISyncJobHandler: ojiModule.PrivateOJISyncJobHandler,
 		ClassStatsOJDHandler:     ojdataModule.ClassStats,
 		TeamStatsOJDHandler:      ojdataModule.TeamStats,
-		unimplementedPrivate:     newUnimplementedPrivate(),
+		PrivateOJIEventHandler:   ojiModule.PrivateOJIEventHandler,
 	}, logger)
 	return forcePasswordChange(merged, iamModule.Private, logger)
 }

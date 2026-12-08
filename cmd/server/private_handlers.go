@@ -41,9 +41,9 @@ type privateHandlers struct {
 	// OJD class/team statistics are separate handler types (same contract-first split).
 	*ojdata.ClassStatsOJDHandler
 	*ojdata.TeamStatsOJDHandler
-	// W3 transitional: plugin authorizations are contract-only for now and answer 503
-	// (private_unimplemented.go). Remove this field when the plugin slice lands.
-	*unimplementedPrivate
+	// OJI plugin authorizations (08 §2.8): the last private slice that used to answer
+	// 503 through the temporary adapter. The adapter is gone as of W3d slice A.
+	*oji.PrivateOJIEventHandler
 }
 
 // newPrivateHandler mounts the merged surface with problem+json error mapping

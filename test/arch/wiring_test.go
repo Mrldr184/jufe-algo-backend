@@ -42,9 +42,11 @@ func realWiringConfig(t *testing.T) archsupport.WiringConfig {
 		},
 		HandlerDirs: dirs,
 		RootDirs:    []string{filepath.Join(root, "cmd", "server")},
+		// Stub files shrink with the migration: the private adapter is gone as of
+		// W3d slice A (plugin authorizations are real handlers now), so only the
+		// public sync-session slice remains.
 		StubFiles: []string{
 			filepath.Join(root, "cmd", "server", "public_unimplemented.go"),
-			filepath.Join(root, "cmd", "server", "private_unimplemented.go"),
 		},
 	}
 }

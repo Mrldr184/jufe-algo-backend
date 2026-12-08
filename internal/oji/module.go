@@ -6,6 +6,7 @@ import (
 	"log/slog"
 
 	"jufe-algo/internal/oji/app"
+	ojidomain "jufe-algo/internal/oji/internal/domain"
 	ojihttp "jufe-algo/internal/oji/internal/http"
 	ojirepo "jufe-algo/internal/oji/internal/repo"
 	ojirepodb "jufe-algo/internal/oji/internal/repo/db"
@@ -40,10 +41,29 @@ type PrivateOJIBindingHandler struct{ *ojihttp.BindingHandler }
 // PrivateOJISyncJobHandler is the named wrapper around the sync-job handler.
 type PrivateOJISyncJobHandler struct{ *ojihttp.SyncJobHandler }
 
+// PrivateOJIEventHandler is the named wrapper around the plugin-authorization handler.
+// It is a real type (not an alias) so the assembly gate can attribute every operation
+// to the domain that provides it.
+type PrivateOJIEventHandler struct{ *ojihttp.PluginAuthHandler }
+
+// PublicOJIEventHandler is the named wrapper for the two anonymous plugin operations
+// (claim + token). Same rule: a real named type, never a type alias.
+type PublicOJIEventHandler struct{ *ojihttp.PluginAuthHandler }
+
+// ProtocolOK reports whether a client X-Plugin-Protocol-Version is acceptable
+// (08 §2.9). Exported here so the composition root can gate /api/plugin/* without
+// importing the domain package across the layer boundary.
+func ProtocolOK(version int) bool { return ojidomain.ProtocolOK(version) }
+
 // Module exposes the OJI HTTP surfaces and the sync-job use case (River workers need it).
 type Module struct {
 	PrivateOJIBindingHandler *PrivateOJIBindingHandler
 	PrivateOJISyncJobHandler *PrivateOJISyncJobHandler
+
+	// Plugin surface (08 §2.8): 3 private operations behind the session, 2 public ones
+	// (claim/token) behind the protocol gate only.
+	PrivateOJIEventHandler *PrivateOJIEventHandler
+	PublicOJIEventHandler  *PublicOJIEventHandler
 
 	// SyncJobs is the job state machine the composition root registers as a River runner.
 	SyncJobs *app.SyncJobService
@@ -67,12 +87,18 @@ func New(deps Deps) *Module {
 
 	jobs := NewSyncJobService(deps.DB, deps.Enqueuer, deps.Logger)
 
+	pluginAuth := app.NewPluginAuthService(ojirepo.NewPluginRepo(deps.DB.Pool()),
+		clock.System{}, ids.New(clock.System{}), deps.Logger)
+
 	bindingHandler := ojihttp.NewBindingHandler(deps.Sessions, deps.Roles, binding)
 	jobHandler := ojihttp.NewSyncJobHandler(deps.Sessions, deps.Roles, jobs)
+	pluginHandler := ojihttp.NewPluginAuthHandler(deps.Sessions, deps.Roles, pluginAuth)
 
 	return &Module{
 		PrivateOJIBindingHandler: &PrivateOJIBindingHandler{BindingHandler: bindingHandler},
 		PrivateOJISyncJobHandler: &PrivateOJISyncJobHandler{SyncJobHandler: jobHandler},
+		PrivateOJIEventHandler:   &PrivateOJIEventHandler{PluginAuthHandler: pluginHandler},
+		PublicOJIEventHandler:    &PublicOJIEventHandler{PluginAuthHandler: pluginHandler},
 		SyncJobs:                 jobs,
 	}
 }

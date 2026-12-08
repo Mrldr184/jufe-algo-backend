@@ -13,12 +13,16 @@ import (
 
 	publicapi "jufe-algo/api/gen/go/public"
 	"jufe-algo/internal/iam"
+	"jufe-algo/internal/oji"
 	"jufe-algo/internal/platform/httpapi"
 )
 
 // publicHandlers is the merged public surface.
 type publicHandlers struct {
 	*iam.PublicHandler
+	// OJI plugin slice A (08 §2.8): claim + token are implemented; the three sync-session
+	// operations stay on the temporary adapter until slice B lands.
+	*oji.PublicOJIEventHandler
 	*unimplementedPublicPlugin
 }
 
