@@ -37,6 +37,15 @@ const (
 type stack struct {
 	baseURL string
 	client  *http.Client
+	out     *strings.Builder // server stdout+stderr, for failure diagnosis
+}
+
+// serverOutput returns the captured server log (useful when a handler 500s).
+func (s *stack) serverOutput() string {
+	if s.out == nil {
+		return ""
+	}
+	return s.out.String()
 }
 
 // startServer boots migrate+seed+serve on a throwaway database and returns a client.
@@ -72,6 +81,7 @@ func startServer(t *testing.T) (*stack, string) {
 	var out strings.Builder
 	cmd.Stdout = &out
 	cmd.Stderr = &out
+	_ = out
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("start serve: %v", err)
 	}
@@ -94,7 +104,7 @@ func startServer(t *testing.T) (*stack, string) {
 	if err != nil {
 		t.Fatalf("cookie jar: %v", err)
 	}
-	return &stack{baseURL: baseURL, client: &http.Client{Jar: jar, Timeout: 10 * time.Second}}, dsn
+	return &stack{baseURL: baseURL, client: &http.Client{Jar: jar, Timeout: 10 * time.Second}, out: &out}, dsn
 }
 
 // freeAddr reserves an ephemeral loopback port.
