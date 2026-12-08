@@ -97,7 +97,21 @@ func (c *claimRegistrar) RegisterClaim(ctx context.Context, input iamapp.Student
 		Password:  input.Password,
 	})
 	if err != nil {
-		return iamapp.User{}, err
+		// IAM's public handler only understands problem errors; ORG domain
+		// errors (e.g. roster points at a missing class) must be mapped here
+		// or they surface as 500 INTERNAL.
+		return iamapp.User{}, orgapp.AsProblem(err)
 	}
-	return iamapp.User{ID: result.UserID, Name: result.Name, Username: input.Username}, nil
+	studentID := result.StudentID
+	// Pass IAM's projection through untouched: role/status are IAM's decision,
+	// never hardcoded in ORG.
+	return iamapp.User{
+		ID:        result.UserID,
+		Username:  result.Username,
+		Name:      result.Name,
+		Role:      result.Role,
+		Status:    result.Status,
+		AvatarURL: result.AvatarURL,
+		StudentID: &studentID,
+	}, nil
 }

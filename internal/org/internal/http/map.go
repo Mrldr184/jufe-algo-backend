@@ -79,25 +79,10 @@ func toAPIRosterImport(batch orgapp.RosterBatch) (privateapi.RosterImport, error
 }
 
 // mapDomainError translates ORG domain errors into problem+json errors.
+// The mapping lives in app.AsProblem so the claim registrar adapter (IAM path)
+// and this handler render identical status/code.
 func mapDomainError(err error) error {
-	var de *domain.Error
-	if !errors.As(err, &de) {
-		return err
-	}
-	switch de.Code {
-	case domain.CodeInvalidArgument:
-		return problem.ErrInvalid(de.Message)
-	case domain.CodeNotFound:
-		return problem.ErrNotFound(de.Message)
-	case domain.CodeAlreadyExists:
-		return problem.ErrConflict(problem.AlreadyExists, de.Message)
-	case domain.CodeFailedPrecondition:
-		return problem.ErrConflict(problem.FailedPrecondition, de.Message)
-	case domain.CodeUnprocessable:
-		return problem.ErrUnprocessable(de.Message)
-	default:
-		return err
-	}
+	return orgapp.AsProblem(err)
 }
 
 // actorFrom lifts the authenticated actor off the context.

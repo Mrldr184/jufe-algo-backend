@@ -41,10 +41,17 @@ type ClaimInput struct {
 }
 
 // ClaimResult is the created account summary (no session: login follows).
+//
+// Identity fields are passed through from IAM's CreateStudent projection so the
+// HTTP layer renders exactly what IAM decided (role/status stay single-sourced).
 type ClaimResult struct {
 	UserID        string
+	Username      string
 	StudentID     string
 	Name          string
+	Role          string
+	Status        string
+	AvatarURL     string
 	AdminClass    string
 	ElectiveClass string
 }
@@ -81,7 +88,8 @@ func (s *ClaimService) Claim(ctx context.Context, in ClaimInput) (ClaimResult, e
 			return err
 		}
 		result = ClaimResult{
-			UserID: user.ID, StudentID: studentID, Name: match.Name,
+			UserID: user.ID, Username: user.Username, StudentID: studentID, Name: match.Name,
+			Role: user.Role, Status: user.Status, AvatarURL: user.AvatarURL,
 			AdminClass: match.AdminClass, ElectiveClass: match.ElectiveClass,
 		}
 		return nil

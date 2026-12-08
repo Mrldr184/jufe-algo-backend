@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"sync"
@@ -13,6 +14,7 @@ import (
 	iamapp "jufe-algo/internal/iam/app"
 	"jufe-algo/internal/org/internal/domain"
 	"jufe-algo/internal/platform/clock"
+	"jufe-algo/internal/platform/problem"
 )
 
 // ───────────────────────── fakes ─────────────────────────
@@ -228,7 +230,10 @@ func (f *fakeRegistrar) CreateStudent(_ context.Context, input iamapp.StudentReg
 		return iamapp.User{}, f.err
 	}
 	f.created = append(f.created, input)
-	return iamapp.User{ID: uuid.NewString(), Name: input.Name, Username: input.Username}, nil
+	return iamapp.User{
+		ID: uuid.NewString(), Username: input.Username, Name: input.Name,
+		Role: "STUDENT", Status: "ACTIVE",
+	}, nil
 }
 
 type immediateTx struct{ txErr error }
@@ -394,6 +399,10 @@ func TestClaimService(t *testing.T) {
 	if result.AdminClass != "软件工程251" || len(reg.created) != 1 {
 		t.Fatalf("claim = %+v / registrar = %+v", result, reg.created)
 	}
+	// F-2: role/status are IAM's projection, passed through (201 summary needs role).
+	if result.Role != "STUDENT" || result.Status != "ACTIVE" || result.Username != "zhangsan" {
+		t.Fatalf("projection not passed through: %+v", result)
+	}
 	if _, err := svc.Claim(context.Background(), ClaimInput{StudentID: "2202506853", Name: "李四", Username: "lisi", Password: "password123"}); err == nil {
 		t.Fatal("name mismatch accepted")
 	}
@@ -401,4 +410,31 @@ func TestClaimService(t *testing.T) {
 
 func testLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
+func TestClaimMissingClassMapsToConflict(t *testing.T) {
+	t.Parallel()
+	batches := newMemBatches()
+	classes := newMemClasses() // deliberately no class: roster points at missing data
+	members := newMemMembers()
+	svc := NewClaimService(batches, classes, members, &memIAM{}, &fakeRegistrar{},
+		immediateTx{}, newTestClock(), nil, testLogger())
+
+	_, err := svc.Claim(context.Background(), ClaimInput{
+		StudentID: "2202506853", Name: "张三", Username: "zhangsan", Password: "password123",
+	})
+	if err == nil {
+		t.Fatal("claim with missing roster class accepted")
+	}
+	if code, ok := domain.CodeOf(err); !ok || code != domain.CodeFailedPrecondition {
+		t.Fatalf("domain code = %q/%v, want FAILED_PRECONDITION", code, ok)
+	}
+	// F-4: the IAM-facing adapter maps it to 409 problem, never 500.
+	mapped := AsProblem(err)
+	var problemErr *problem.Error
+	if !errors.As(mapped, &problemErr) {
+		t.Fatalf("AsProblem returned %T (%v), want *problem.Error", mapped, mapped)
+	}
+	if problemErr.Code != problem.FailedPrecondition || problem.StatusFor(problemErr.Code) != 409 {
+		t.Fatalf("problem = %+v status=%d, want FAILED_PRECONDITION/409", problemErr, problem.StatusFor(problemErr.Code))
+	}
 }
