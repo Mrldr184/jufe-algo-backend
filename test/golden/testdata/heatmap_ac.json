@@ -1,0 +1,58 @@
+{
+  "availability": {
+    "ac_detail_available": true,
+    "excluded_platforms": [
+      "LEETCODE"
+    ],
+    "submit_history_available": true
+  },
+  "days": [
+    {
+      "ac": 0,
+      "date": "2026-12-01",
+      "submits": 0
+    },
+    {
+      "ac": 0,
+      "date": "2026-12-02",
+      "submits": 0
+    },
+    {
+      "ac": 0,
+      "date": "2026-12-03",
+      "submits": 0
+    },
+    {
+      "ac": 0,
+      "date": "2026-12-04",
+      "submits": 0
+    },
+    {
+      "ac": 0,
+      "date": "2026-12-05",
+      "submits": 0
+    },
+    {
+      "ac": 1,
+      "date": "2026-12-06",
+      "submits": 1
+    },
+    {
+      "ac": 2,
+      "date": "2026-12-07",
+      "submits": 2
+    },
+    {
+      "ac": 2,
+      "date": "2026-12-08",
+      "submits": 2
+    }
+  ],
+  "from": "2026-12-01",
+  "mode": "AC",
+  "to": "2026-12-08",
+  "totals": {
+    "ac": 5,
+    "submits": 5
+  }
+}

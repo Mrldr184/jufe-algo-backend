@@ -1,0 +1,23 @@
+{
+  "first": "/api/contests?limit=20&user_id=0192f0c4-7a3b-7c4d-8e9f-000000000001",
+  "items": [
+    {
+      "official_rank_available": false,
+      "ac_count": 2,
+      "end_at": "2026-12-01T14:15:00Z",
+      "external_contest_id": "1845",
+      "id": "0192f0c4-7a3b-7c4d-8e9f-0000000000e1",
+      "name": "Codeforces Round 1845 (Div. 2)",
+      "phase": "FINISHED",
+      "platform": "CODEFORCES",
+      "rank": 120,
+      "start_at": "2026-12-01T12:00:00Z",
+      "total_count": 6,
+      "url": "https://codeforces.com/contest/1845"
+    }
+  ],
+  "last": "/api/contests?limit=20&user_id=0192f0c4-7a3b-7c4d-8e9f-000000000001",
+  "next": null,
+  "prev": null,
+  "self": "/api/contests?limit=20&user_id=0192f0c4-7a3b-7c4d-8e9f-000000000001"
+}
