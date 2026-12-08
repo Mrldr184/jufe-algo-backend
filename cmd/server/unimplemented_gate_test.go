@@ -26,14 +26,10 @@ var w3UnimplementedPrivateAllowed = map[string]struct{}{
 	"DeleteOJAccount":           {},
 	"DeletePluginAuthorization": {},
 	"GetClassStatistics":        {},
-	"GetOJAccountSyncState":     {},
-	"GetOJAccounts":             {},
 	"GetPluginAuthorizations":   {},
 	"GetSyncJob":                {},
 	"GetSyncJobs":               {},
 	"GetTeamStatistics":         {},
-	"PatchOJAccount":            {},
-	"PostOJAccount":             {},
 	"PostPluginAuthorization":   {},
 	"PostSyncJob":               {},
 }
@@ -105,7 +101,7 @@ func TestAdaptersAnswerUnavailable(t *testing.T) {
 		err  error
 	}{
 		{"private", func() error {
-			_, e := newUnimplementedPrivate().GetOJAccounts(context.Background(), privateapi.GetOJAccountsRequestObject{})
+			_, e := newUnimplementedPrivate().GetPluginAuthorizations(context.Background(), privateapi.GetPluginAuthorizationsRequestObject{})
 			return e
 		}()},
 		{"public", func() error {

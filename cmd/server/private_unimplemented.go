@@ -41,16 +41,6 @@ func (u *unimplementedPrivate) GetClassStatistics(ctx context.Context, request p
 	return nil, notImplemented()
 }
 
-// GetOJAccountSyncState stubs the contract-only operation.
-func (u *unimplementedPrivate) GetOJAccountSyncState(ctx context.Context, request privateapi.GetOJAccountSyncStateRequestObject) (privateapi.GetOJAccountSyncStateResponseObject, error) {
-	return nil, notImplemented()
-}
-
-// GetOJAccounts stubs the contract-only operation.
-func (u *unimplementedPrivate) GetOJAccounts(ctx context.Context, request privateapi.GetOJAccountsRequestObject) (privateapi.GetOJAccountsResponseObject, error) {
-	return nil, notImplemented()
-}
-
 // GetPluginAuthorizations stubs the contract-only operation.
 func (u *unimplementedPrivate) GetPluginAuthorizations(ctx context.Context, request privateapi.GetPluginAuthorizationsRequestObject) (privateapi.GetPluginAuthorizationsResponseObject, error) {
 	return nil, notImplemented()
@@ -68,16 +58,6 @@ func (u *unimplementedPrivate) GetSyncJobs(ctx context.Context, request privatea
 
 // GetTeamStatistics stubs the contract-only operation.
 func (u *unimplementedPrivate) GetTeamStatistics(ctx context.Context, request privateapi.GetTeamStatisticsRequestObject) (privateapi.GetTeamStatisticsResponseObject, error) {
-	return nil, notImplemented()
-}
-
-// PatchOJAccount stubs the contract-only operation.
-func (u *unimplementedPrivate) PatchOJAccount(ctx context.Context, request privateapi.PatchOJAccountRequestObject) (privateapi.PatchOJAccountResponseObject, error) {
-	return nil, notImplemented()
-}
-
-// PostOJAccount stubs the contract-only operation.
-func (u *unimplementedPrivate) PostOJAccount(ctx context.Context, request privateapi.PostOJAccountRequestObject) (privateapi.PostOJAccountResponseObject, error) {
 	return nil, notImplemented()
 }
 
