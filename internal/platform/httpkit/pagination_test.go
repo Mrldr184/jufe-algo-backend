@@ -1,0 +1,123 @@
+package httpkit_test
+
+import (
+	"encoding/base64"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+
+	"jufe-algo/internal/platform/httpkit"
+	"jufe-algo/internal/platform/problem"
+)
+
+var fixedNow = time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+
+// TestCursorRoundTrip covers the happy path.
+func TestCursorRoundTrip(t *testing.T) {
+	encoded, err := httpkit.EncodeCursor("0192f0c4-7a3b-7c4d-8e9f-0123456789ab", fixedNow.Add(time.Hour))
+	if err != nil {
+		t.Fatalf("encode: %v", err)
+	}
+	cursor, err := httpkit.DecodeCursor(encoded, fixedNow)
+	if err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if cursor.Key != "0192f0c4-7a3b-7c4d-8e9f-0123456789ab" {
+		t.Fatalf("key = %q", cursor.Key)
+	}
+}
+
+// TestCursorInvalid covers 非法输入（B12 正反用例）. 每一例都必须是 400 而非 500。
+func TestCursorInvalid(t *testing.T) {
+	cases := []struct{ name, raw string }{
+		{"not base64", "!!!"},
+		{"not json", "bm90LWpzb24"},
+		{"empty key", encodeRaw(t, `{"v":1,"e":9999999999,"k":""}`)},
+		{"bad version", encodeRaw(t, `{"v":99,"e":9999999999,"k":"x"}`)},
+		{"too long", strings.Repeat("a", 600)},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			_, err := httpkit.DecodeCursor(testCase.raw, fixedNow)
+			if err == nil {
+				t.Fatal("expected error")
+			}
+			if code := problemCode(t, err); code != problem.InvalidArgument {
+				t.Fatalf("code = %s, want INVALID_ARGUMENT", code)
+			}
+		})
+	}
+}
+
+// TestCursorExpired covers 过期（B12 边界）. 过期游标必须是 400 且提示重新开始。
+func TestCursorExpired(t *testing.T) {
+	encoded, err := httpkit.EncodeCursor("k", fixedNow.Add(-time.Second))
+	if err != nil {
+		t.Fatalf("encode: %v", err)
+	}
+	_, err = httpkit.DecodeCursor(encoded, fixedNow)
+	if err == nil {
+		t.Fatal("expected expiry error")
+	}
+	boundary := problem.AsError(err)
+	if boundary == nil || boundary.Code != problem.InvalidArgument {
+		t.Fatalf("err = %v, want INVALID_ARGUMENT", err)
+	}
+	if !strings.Contains(boundary.Detail, "过期") {
+		t.Fatalf("detail = %q", boundary.Detail)
+	}
+}
+
+// TestEmptyCursorIsFirstPage documents that absent cursor is not an error.
+func TestEmptyCursorIsFirstPage(t *testing.T) {
+	cursor, err := httpkit.DecodeCursor("", fixedNow)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if cursor.Key != "" {
+		t.Fatalf("key = %q", cursor.Key)
+	}
+}
+
+// TestPageLinks checks the six members and that null links are really null.
+func TestPageLinks(t *testing.T) {
+	base, err := url.Parse("https://example.test/api/users?limit=20&sort=-created_at")
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	page := httpkit.NewPage(base, 20, []string{"a"}, httpkit.PageCursors{Current: "c2", Next: "c3", Prev: "c1"})
+	if page.Self == "" || page.First == "" || page.Last == "" {
+		t.Fatalf("required links missing: %+v", page.Links)
+	}
+	if page.Next == nil || !strings.Contains(*page.Next, "cursor=c3") {
+		t.Fatalf("next = %v", page.Next)
+	}
+	if page.Prev == nil || !strings.Contains(*page.Prev, "cursor=c1") {
+		t.Fatalf("prev = %v", page.Prev)
+	}
+	if !strings.Contains(page.Self, "sort=-created_at") {
+		t.Fatalf("self must preserve non-cursor params: %q", page.Self)
+	}
+	if strings.Contains(page.First, "cursor=") {
+		t.Fatalf("first must not carry a cursor: %q", page.First)
+	}
+}
+
+// TestPageEmptyNeighboursAreNull pins prev/next null semantics (ADK: 首页 prev=null).
+func TestPageEmptyNeighboursAreNull(t *testing.T) {
+	base, _ := url.Parse("https://example.test/api/users")
+	page := httpkit.NewPage(base, 20, []string{}, httpkit.PageCursors{})
+	if page.Prev != nil || page.Next != nil {
+		t.Fatalf("prev/next must be nil, got %v %v", page.Prev, page.Next)
+	}
+	if page.Items == nil {
+		t.Fatal("items must be an empty array, never null")
+	}
+}
+
+// encodeRaw builds an unsigned cursor payload for negative tests.
+func encodeRaw(t *testing.T, raw string) string {
+	t.Helper()
+	return base64.RawURLEncoding.EncodeToString([]byte(raw))
+}

@@ -74,6 +74,9 @@ PGPASSWORD="${POSTGRES_PASSWORD}" psql -h "${POSTGRES_HOST}" -p "${POSTGRES_PORT
 
 "${script_dir}/render-configs.sh"
 
+# greenfield: render conf/.env (env-only config for systemd EnvironmentFile).
+"${script_dir}/render-env.sh"
+
 echo "Building jufe-algo (single monolith binary)..."
 cd "${repo_dir}"
 go mod download
@@ -117,7 +120,7 @@ echo "(the 15~30s window right after stopping the old services is expected: ngin
 ready=0
 code=""
 for _ in $(seq 1 30); do
-  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "http://${health_addr}/v1/user/profile/list" || true)"
+  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 2 "http://${health_addr}/healthz" || true)"
   if [[ -n "${code}" && "${code}" != "000" ]]; then
     ready=1
     break

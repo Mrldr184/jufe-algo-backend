@@ -85,9 +85,11 @@ require_command psql
 require_command mktemp
 
 # ---------------------------------------------------------------- 库状态探测
-# 与 app/common/data/migrate/schema.go 的 CheckV1Schema 同一口径：
+# TODO(W0-07): 以下口径原出自旧 app/common/data/migrate/schema.go 的 CheckV1Schema（该文件已随
+# 清场删除；现由 cmd/server migrate 的 goose 版本表判定）：
 #   goose_db_version 恰 2 行 = (0,true) 哨兵 + (1,true) 基线；且 v1 结构签名成立。
 # 旧库 1..11 的 version=1 与 v1 同号，所以这里必须同时看版本 + 签名（A4 复核建议 3）。
+# 本脚本的探测/复核逻辑重写归 W1-B27，先只加注释、不改行为。
 signature_sql="
 SELECT (
   to_regclass('public.contest_calendar') IS NOT NULL
@@ -238,7 +240,7 @@ print_plan() {
       echo "  3) 目标库不存在/为空：不执行改名，直接在现有空库上迁移"
       ;;
   esac
-  echo "  5) bin/jufe-algo.migrate-${STAMP} -migrate -conf ${APP_ROOT}/conf/server（一次性建 36 表 v1 基线）"
+  echo "  5) bin/jufe-algo.migrate-${STAMP} migrate（一次性建 36 表 v1 基线）"
   echo "  6) psql 复核：goose_db_version 恰 2 行(0,1)、max(version_id)=1、v1 结构签名通过"
   echo "  7) 写状态文件 ${state_file}（0600，不含密码）；服务保持停止，由发布脚本启动新 release"
   echo "失败自动恢复："
@@ -449,7 +451,7 @@ echo "Building temporary migration binary: ${migrate_bin}"
   cd "${repo_dir}"
   go build -o "${migrate_bin}" ./cmd/server
 )
-echo "Rendering configs for -migrate..."
+echo "Rendering configs for migrate..."
 bash "${script_dir}/render-configs.sh"
 
 service_stopped=0
@@ -509,8 +511,9 @@ if ! db_exists "${NEW_DB}"; then
   psql_admin_query "CREATE DATABASE \"${NEW_DB}\"" >/dev/null
 fi
 
-echo "Running one-time publish migration（-migrate，失败则中止发布）..."
-"${migrate_bin}" -migrate -conf "${APP_ROOT}/conf/server"
+echo "Running one-time publish migration（migrate 子命令，失败则中止发布）..."
+# greenfield CLI：migrate 是子命令（env 驱动，无 -conf）；迁移目录默认 <cwd>/migrations。
+"${migrate_bin}" migrate
 
 final_state="$(probe_db_state "${NEW_DB}")"
 if [[ "${final_state}" != "v1" ]]; then

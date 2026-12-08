@@ -1,0 +1,82 @@
+# Backend CI — Release 档（W0-16 三档骨架之三）
+#
+# 依据：docs/架构重构/04 §9（Release：空库 migrate+seed+启动+健康检查）、00 §7.3。
+# W0-16 只实装 verify（同 PR 门禁）+ package（构建可发布产物）；
+# smoke（PG16 migrate → serve → curl /healthz）待 W0-04/W1-B27 完成后接入，先以 TODO 标注。
+#
+# 重要：CI **不部署**（红线：不连生产、不 ssh、不上服务器）。发布仍由 deploy/scripts/deploy-release.sh 人工执行。
+
+name: Backend Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.11"
+          cache: true
+
+      - name: Build backend
+        run: go build ./...
+
+      - name: Run go vet
+        run: go vet ./...
+
+      - name: Run tests (race)
+        run: go test -race ./...
+
+  package:
+    name: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: verify
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.11"
+          cache: true
+
+      # 版本来源：tag 推送（refs/tags/vX.Y.Z）-> X.Y.Z；workflow_dispatch 等在分支上 -> 短 commit sha。
+      - name: Build release binary
+        run: |
+          set -euo pipefail
+          version="${GITHUB_SHA:0:12}"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            version="${GITHUB_REF_NAME#v}"
+          fi
+          echo "release version: ${version}"
+          mkdir -p dist
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+            go build -ldflags "-s -w -X main.version=${version}" -o dist/jufe-algo ./cmd/server
+          ( cd dist && sha256sum jufe-algo > SHA256SUMS )
+
+      - name: Upload release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: jufe-algo-release-linux-amd64
+          path: dist
+          if-no-files-found: error
+
+  # TODO(W0-04/W1-B27): smoke job — postgres:16-alpine service，跑
+  #   ./jufe-algo migrate  →  ./jufe-algo serve  →  curl /healthz(200) 与 /api/auth/session(401 problem)
+  #   对应 04 §9 Release 档「空库 migrate+seed+启动+健康检查」。seed 待 W1-B19。

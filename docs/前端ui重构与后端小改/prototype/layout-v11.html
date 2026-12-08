@@ -1,0 +1,1154 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>JUFE Algo · 排版原型 v11（评审 demo）</title>
+<style>
+/* ===== 1. token：原样取自 v10（GoAlgo 线上 shadcn neutral） ===== */
+*{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --font:ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+  --mono:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  --r-card:calc(0.625rem + 4px);--r-ctl:calc(0.625rem - 2px);--r-pill:999px;
+  --pad-page:24px;--gap:16px;
+  --bar:32px;            /* 评审工具条高度，不属于设计 */
+  --ann:40px;            /* 公告条高度（通栏，在侧栏与顶栏之上） */
+}
+html[data-theme="dark"]{
+  --bg:oklch(20% 0 0);--bg-2:oklch(22% 0 0);--card:oklch(24% 0 0);
+  --card-2:oklch(30% 0 0);--card-3:oklch(30% 0 0);
+  --line:oklch(100% 0 0/.12);--line-soft:oklch(100% 0 0/.08);
+  --ink:oklch(98.5% 0 0);--ink-2:oklch(72% 0 0);--ink-3:oklch(62% 0 0);
+  --accent:oklch(48.8% .243 264.376);--accent-soft:oklch(48.8% .243 264.376/.16);
+  --primary:oklch(92.2% 0 0);--primary-ink:oklch(22% 0 0);
+  --ok:oklch(72% .17 152);--ok-soft:oklch(72% .17 152/.14);
+  --bad:oklch(70.4% .191 22.216);--bad-soft:oklch(70.4% .191 22.216/.14);
+  --warn:oklch(80% .13 85);--shadow:none;
+  --hl-a:oklch(74% .19 350);--hl-b:oklch(82% .13 200);--hl-c:oklch(66% 0 0);--hl-ink:#000;
+}
+html[data-theme="light"]{
+  --bg:oklch(100% 0 0);--bg-2:oklch(98.5% 0 0);--card:oklch(100% 0 0);
+  --card-2:oklch(97% 0 0);--card-3:oklch(92.2% 0 0);
+  --line:oklch(92.2% 0 0);--line-soft:oklch(94% 0 0);
+  --ink:oklch(14.5% 0 0);--ink-2:oklch(55.6% 0 0);--ink-3:oklch(65% 0 0);
+  --accent:oklch(48.8% .243 264.376);--accent-soft:oklch(48.8% .243 264.376/.10);
+  --primary:oklch(20.5% 0 0);--primary-ink:oklch(98.5% 0 0);
+  --ok:oklch(45% .14 152);--ok-soft:oklch(45% .14 152/.10);
+  --bad:oklch(57.7% .245 27.325);--bad-soft:oklch(57.7% .245 27.325/.10);
+  --warn:oklch(48% .12 85);
+  --shadow:0 1px 2px oklch(0% 0 0/.05);
+  --hl-a:oklch(52% .23 350);--hl-b:oklch(45% .13 215);--hl-c:oklch(58% 0 0);--hl-ink:#000;
+}
+/* 「酱菜红」= 江财体系里最红的那一档，做成绛红深色主题（不是暖白）。
+   取色来源（2026-12-04 实测各站 CSS 规则）：
+   - lib.jxufe.edu.cn 图书馆：#D51226（主色，饱和度 92%）、#D20117（饱和度 100%）、#A9161F
+   - www.jxufe.edu.cn 官网：#8A1617 ×24 / #8C1515 ×14 / #B81C22 / #BD081D / #FF0035
+   - zsjy.jxufe.edu.cn 招生就业：#E8271F、#BC2025
+   - jwc.jxufe.edu.cn 教务处：#D03634
+   基准取 #D51226（出现最多且最饱和的站点主色，比官网正文红一档）；
+   强调用标准色「映山红」CMYK C10 M100 Y90 K0 ≈ #E5001A；深底链接提亮到 #FF4D5E 保证可读。 */
+html[data-theme="jufe"]{
+  --bg:#2B0608;--bg-2:#370A0E;--card:#431016;
+  --card-2:#55161E;--card-3:#631C24;
+  --line:rgba(255,181,171,.16);--line-soft:rgba(255,181,171,.10);
+  --ink:#FFF2EF;--ink-2:#E8BDB6;--ink-3:#C08E88;
+  --accent:#FF4D5E;--accent-soft:rgba(213,18,38,.22);
+  --primary:#D51226;--primary-ink:#FFF6F4;
+  --ok:#5FD39B;--ok-soft:rgba(95,211,155,.14);
+  --bad:#FF8A80;--bad-soft:rgba(255,138,128,.15);
+  --warn:#F2C063;
+  --shadow:none;
+  --hl-a:#FF4D5E;--hl-b:#5EC9E0;--hl-c:#B98E88;--hl-ink:#2A0709;
+}
+body{font-family:var(--font);background:var(--bg);color:var(--ink);font-size:15px;line-height:1.55;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+button{font-family:var(--font)}
+[hidden]{display:none!important}
+.num{font-variant-numeric:tabular-nums}
+svg{display:block}
+.ico{width:18px;height:18px;flex:none}
+.muted{color:var(--ink-3);font-size:12px}
+
+/* ===== 2. 评审工具条：评审专用 demo 产物，正式页面不要带入（固定深色） ===== */
+.demo-bar{position:fixed;left:0;right:0;top:0;height:var(--bar);z-index:100;display:flex;align-items:center;gap:12px;padding:0 12px;background:#141414;color:#e6e6e6;border-bottom:1px solid #333;font:12px/1 var(--font)}
+.demo-chk{display:flex;align-items:center;gap:8px;height:24px;padding:0 10px;border:1px solid #444;border-radius:8px;cursor:pointer;white-space:nowrap}
+.demo-chk input{accent-color:#f0abfc;margin:0}
+.demo-btn{height:24px;padding:0 10px;border:1px solid #f0abfc;color:#f0abfc;background:transparent;border-radius:8px;font:12px var(--font);cursor:pointer;white-space:nowrap}
+.demo-pop{position:fixed;right:8px;top:calc(var(--bar) + 4px);width:400px;max-width:calc(100vw - 16px);max-height:calc(100vh - var(--bar) - 16px);overflow:auto;z-index:99;background:#1c1c1c;color:#e6e6e6;border:1px solid #444;border-radius:12px;padding:8px;font:12px/1.4 var(--font)}
+.demo-pop h4{font-size:12px;font-weight:600;color:#aaa;padding:4px 8px 8px}
+.pop-i{display:flex;align-items:flex-start;gap:8px;width:100%;padding:8px;border:0;background:transparent;color:inherit;font:inherit;text-align:left;border-radius:8px;cursor:pointer}
+.pop-i:hover{background:#2a2a2a}
+.pop-i .tag{flex:none;font-size:10px;font-weight:700;padding:2px 6px;border-radius:4px;color:#fff}
+.pop-i .tag.a{background:oklch(74% .19 350);color:#000}
+.pop-i .tag.b{background:oklch(82% .13 200);color:#000}
+.pop-i .tag.c{background:#666}
+.pop-i .pl{flex:1;min-width:0}
+.pop-i .pg{flex:none;color:#8a8a8a}
+
+/* ===== 3. 壳：v10 结构 + 抽屉 ===== */
+.app{display:flex;min-height:calc(100vh - var(--bar));margin-top:var(--bar)}
+.sidebar{width:256px;flex:none;background:var(--bg-2);border-right:1px solid var(--line);position:fixed;left:0;top:calc(var(--bar) + var(--ann));bottom:0;display:flex;flex-direction:column;z-index:86;transition:width .16s ease,transform .2s ease}
+.sb-head{height:64px;display:flex;align-items:center;gap:8px;padding:0 12px 0 16px;flex:none}
+.sb-brand{min-width:0;flex:1}
+.sb-toggle{width:32px;height:32px;flex:none;display:grid;place-items:center;border:0;background:transparent;color:var(--ink-3);border-radius:8px;cursor:pointer}
+.sb-toggle:hover{background:var(--card-2);color:var(--ink)}
+.space-row{display:flex;align-items:center;gap:8px;height:40px;margin:0 12px 12px;padding:0 10px;border:1px solid var(--line);border-radius:10px;background:var(--card);font-size:13px;color:var(--ink-2);cursor:pointer;flex:none}
+.space-row:hover,.space-row.on{border-color:var(--accent);color:var(--ink)}
+.space-row .sp-txt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.space-row .sp-txt b{font-weight:600;color:var(--ink)}
+.space-row .sp-chev{width:16px;height:16px;color:var(--ink-3)}
+.brand-mark{width:30px;height:30px;border-radius:9px;background:var(--primary);color:var(--primary-ink);display:grid;place-items:center;font-weight:800;font-size:14px;flex:none}
+.brand-txt{font-weight:700;font-size:15px;letter-spacing:.2px;line-height:18px}
+.sb-nav{flex:1;overflow:auto;padding:8px 12px 12px}
+.group-label{font-size:11px;color:var(--ink-3);letter-spacing:.06em;padding:12px 8px 4px;line-height:17px}
+.nav-item{display:flex;align-items:center;gap:12px;height:38px;padding:0 8px;border-radius:9px;color:var(--ink-2);font-size:14px;cursor:pointer}
+.nav-item:hover{background:var(--card-2);color:var(--ink)}
+.nav-item.on{background:var(--card-2);color:var(--ink);font-weight:500}
+.sb-foot{border-top:1px solid var(--line-soft);padding:8px 12px 12px;display:flex;flex-direction:column;gap:8px;flex:none}
+.theme-row{display:flex;align-items:center;gap:8px;height:36px;padding:0 8px;border-radius:9px;color:var(--ink-2);font-size:13px}
+.theme-seg{display:flex;margin-left:auto;padding:2px;border:1px solid var(--line);border-radius:8px;background:var(--card-2)}
+.theme-seg button{border:0;background:transparent;color:var(--ink-3);font-size:11px;height:22px;padding:0 8px;border-radius:6px;cursor:pointer}
+.theme-seg button.on{background:var(--card);color:var(--ink);font-weight:600}
+.sb-user{display:flex;align-items:center;gap:8px;padding:8px;border-radius:9px;cursor:pointer}
+.avatar{width:28px;height:28px;border-radius:50%;background:var(--card-2);display:grid;place-items:center;font-size:12px;font-weight:600;color:var(--ink-2);border:1px solid var(--line);flex:none}
+.sb-user .nm{font-size:13px;line-height:18px}
+.sb-user .role{font-size:11px;color:var(--ink-3);line-height:16px}
+.content{margin-left:256px;flex:1;min-width:0;display:flex;flex-direction:column;transition:margin-left .16s ease;padding-top:var(--ann)}
+.topbar{height:64px;display:flex;align-items:center;padding:0 var(--pad-page);border-bottom:1px solid var(--line-soft);background:var(--bg);position:sticky;top:calc(var(--bar) + var(--ann));z-index:20;flex:none}
+.topbar-in{display:flex;align-items:center;gap:12px;width:100%;min-width:0}
+.hamb{display:none;place-items:center;width:32px;height:32px;border-radius:8px;color:var(--ink-3);cursor:pointer;flex:none;border:0;background:transparent}
+.hamb:hover{background:var(--card-2);color:var(--ink)}
+.top-tt{min-width:0;flex:1}
+.top-title{font-size:16px;font-weight:600;line-height:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.top-sub{font-size:12px;color:var(--ink-3);line-height:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.top-right{margin-left:auto;display:flex;align-items:center;gap:8px;flex:none}
+.main{flex:1;padding:24px var(--pad-page);max-width:1340px;width:100%;margin:0 auto}
+.scrim{position:fixed;left:0;right:0;top:calc(var(--bar) + var(--ann));bottom:0;background:oklch(0% 0 0/.4);z-index:85;opacity:0;pointer-events:none;transition:opacity .2s}
+body.nav-open .scrim{opacity:1;pointer-events:auto}
+body.collapsed .sidebar{width:72px}
+body.collapsed .sb-brand,body.collapsed .space-row .sp-txt,body.collapsed .space-row .sp-chev,body.collapsed .group-label,body.collapsed .nav-item span,body.collapsed .theme-row span,body.collapsed .sb-user div{display:none}
+body.collapsed .nav-item,body.collapsed .theme-row,body.collapsed .sb-user{justify-content:center;padding:0}
+body.collapsed .theme-seg{display:none}
+body.collapsed .brand-mark{display:none}
+body.collapsed .sb-head{justify-content:center;height:64px;padding:0}
+body.collapsed .space-row{justify-content:center;padding:0}
+body.collapsed .content{margin-left:72px}
+body.no-shell .sidebar,body.no-shell .topbar,body.no-shell .annbar{display:none}
+body.no-shell .content{margin-left:0;padding-top:0}
+
+/* 公告条：通栏，在侧栏与顶栏之上 */
+.annbar{position:fixed;left:0;right:0;top:var(--bar);height:var(--ann);z-index:35;display:flex;align-items:center;gap:8px;padding:0 16px;background:var(--bg);border-bottom:1px solid var(--line-soft);font-size:13px}
+.annbar-in{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-width:0;height:100%}
+.annbar .ann-msg{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.annbar .ann-date{color:var(--ink-3);font-size:12px;flex:none}
+.annbar .link{flex:none}
+
+/* 去刷题菜单（顶栏，替代首页快捷入口 2×3） */
+.menu-wrap{position:relative}
+.menu{position:absolute;right:0;top:calc(100% + 8px);width:176px;display:none;z-index:50;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:4px}
+.menu.open{display:block}
+.menu-i{display:flex;align-items:center;gap:8px;height:36px;padding:0 8px;border-radius:8px;font-size:13px;color:var(--ink-2);cursor:pointer}
+.menu-i:hover{background:var(--card-2);color:var(--ink)}
+.qi{width:20px;height:20px;border-radius:6px;display:grid;place-items:center;font-size:9px;font-weight:800;color:#fff;flex:none}
+
+/* ===== 4. 卡片 / 列表 / 表格（v10 类名，卡头 48→40） ===== */
+.seg-tabs{display:inline-flex;padding:4px;background:var(--card-2);border:1px solid var(--line-soft);border-radius:10px;gap:0}
+.seg-tabs .t{height:32px;display:inline-flex;align-items:center;padding:0 16px;border-radius:8px;font-size:13px;color:var(--ink-2);cursor:pointer;border:0;background:transparent;white-space:nowrap}
+.seg-tabs .t:hover{color:var(--ink)}
+.seg-tabs .t.on{background:var(--card);color:var(--ink);font-weight:600;box-shadow:var(--shadow)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r-card);box-shadow:var(--shadow)}
+.card-h{display:flex;align-items:center;gap:8px;height:40px;padding:0 16px}
+.card-t{font-size:14px;font-weight:600;line-height:20px}
+.card-s{font-size:12px;color:var(--ink-3);line-height:20px}
+.card-h .r{margin-left:auto;color:var(--ink-3);font-size:12px;display:flex;align-items:center;gap:8px}
+.link{color:var(--accent);font-size:12px;font-weight:500;cursor:pointer}
+.card-b{padding:0 16px 12px}
+.grid3{display:grid;grid-template-columns:300px minmax(0,1fr) 320px;gap:var(--gap);align-items:start}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:var(--gap);align-items:start}
+.col,.stack{display:flex;flex-direction:column;gap:var(--gap);min-width:0}
+.screen{display:none}.screen.on{display:block}
+.rows{display:flex;flex-direction:column}
+.row{display:flex;align-items:center;gap:8px;height:44px;border-bottom:1px solid var(--line-soft);font-size:13px}
+.row:last-child{border-bottom:0}
+.row:hover{background:var(--card-2);border-radius:8px;margin:0 -8px;padding:0 8px}
+.row.tall{height:52px}
+.row.s{height:40px}
+.row.foot{height:40px;color:var(--ink-3);font-size:12px}
+.row .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.r1{display:block;font-size:13px;line-height:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.r2{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;line-height:16px;color:var(--ink-3)}
+.pdot{width:7px;height:7px;border-radius:50%;flex:none}
+.badge{display:inline-flex;align-items:center;justify-content:center;min-width:40px;height:20px;padding:0 8px;border-radius:6px;font-size:11px;font-weight:700;flex:none}
+.badge.ac{background:var(--ok-soft);color:var(--ok)}
+.badge.wa{background:var(--bad-soft);color:var(--bad)}
+.badge.other{background:var(--card-2);color:var(--ink-2)}
+.time{width:44px;color:var(--ink-3);font-size:12px;flex:none}
+.pname{width:80px;color:var(--ink-2);font-size:12px;flex:none}
+.qid{font-family:var(--mono);font-size:12px}
+.qname{color:var(--ink-3);font-size:12px}
+.rank-row{display:flex;align-items:center;gap:8px;height:44px;font-size:13px;border-bottom:1px solid var(--line-soft)}
+.rank-row:last-child{border-bottom:0}
+.rank-no{width:22px;color:var(--ink-3);font-size:12px;text-align:center;flex:none}
+.rank-row.top .rank-no{color:var(--warn);font-weight:700}
+.rank-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rank-ac{font-weight:700}
+.me-tag{font-size:10px;color:var(--ink-3);border:1px solid var(--line);border-radius:5px;padding:0 4px;line-height:16px;flex:none}
+.tbl{display:grid;align-items:center;gap:12px;border-bottom:1px solid var(--line-soft);font-size:13px}
+.tbl.th{height:34px;font-size:11px;color:var(--ink-3)}
+.tbl .num{text-align:right;font-variant-numeric:tabular-nums}
+.tbl.top3{box-shadow:inset 2px 0 0 var(--warn)}
+.tbl .who{display:flex;align-items:center;gap:8px;min-width:0}
+.tbl .who .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tbl .who .gp{color:var(--ink-3);font-size:12px;flex:none}
+.ctrow{grid-template-columns:minmax(0,1fr) 96px 200px 72px 64px;height:48px}
+.rkrow{grid-template-columns:56px minmax(0,1fr) 120px 96px 96px;height:40px}
+.mrow{grid-template-columns:minmax(0,1fr) 96px 96px 80px 96px 128px 168px;height:48px}
+.note{font-size:12px;color:var(--ink-3);line-height:18px;padding:8px 0 0}
+.foot-note{font-size:12px;color:var(--ink-3);line-height:18px}
+.btn{height:30px;display:inline-flex;align-items:center;justify-content:center;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink-2);font-size:12px;cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:var(--accent);color:var(--accent)}
+.btn.pri{background:var(--primary);border-color:var(--primary);color:var(--primary-ink);font-weight:500}
+.btn.pri:hover{color:var(--primary-ink);border-color:var(--primary);opacity:.9}
+.btn.lg{height:40px;font-size:14px;width:100%}
+.st{font-size:10px;padding:0 8px;height:20px;line-height:20px;border-radius:var(--r-pill);white-space:nowrap;display:inline-block}
+.st.ok{background:var(--ok-soft);color:var(--ok)}
+.st.wait{background:color-mix(in srgb,var(--warn) 14%,transparent);color:var(--warn)}
+.st.none{background:var(--card-2);color:var(--ink-3)}
+.st.bad{background:var(--bad-soft);color:var(--bad)}
+.ro{font-size:11px;color:var(--ink-3);border:1px solid var(--line);border-radius:5px;padding:0 8px;line-height:16px}
+
+/* ===== 5. v11 新增组件 ===== */
+/* 战报条：6 张 KPI 卡 → 1 条 */
+.strip{display:flex;align-items:center;flex-wrap:wrap;gap:8px 20px;min-height:56px;padding:8px 16px;background:var(--card);border:1px solid var(--line);border-radius:var(--r-card)}
+.strip-seg{margin-bottom:0}
+.strip-seg .t{height:28px;padding:0 12px}
+.m{display:flex;align-items:baseline;gap:8px;font-size:12px;color:var(--ink-3);white-space:nowrap}
+.m b{font-size:24px;line-height:28px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.strip .sep{width:1px;height:28px;background:var(--line-soft);flex:none}
+.gap-cell{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;font-size:13px;color:var(--ink-2);min-width:0}
+.gap-cell .lb{font-size:12px;color:var(--ink-3);white-space:nowrap}
+.gap-cell b{font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums}
+.gap-cell .dot{color:var(--ink-3)}
+.gap-cell .seg-tabs{align-self:center}
+
+/* 热力图：方格 + 右侧信息栏（省掉卡头与图例行） */
+.heat-card{display:flex;gap:20px;padding:12px 16px}
+.heat-scroll{flex:1;min-width:0}
+.heat-main{min-width:0;width:100%;max-width:951px}  /* 53 周 × 15px + 52 × 3px 间距：侧栏折叠后热力图不再长高 */
+.months{display:grid;grid-template-columns:repeat(12,1fr);font-size:10px;color:var(--ink-3);margin-bottom:8px;height:16px;line-height:16px}
+.heat{display:grid;grid-auto-flow:column;grid-template-rows:repeat(7,auto);grid-auto-columns:1fr;gap:3px;width:100%}
+.heat i{aspect-ratio:1;border-radius:3px;background:var(--card-2);min-width:0}
+.heat i.l1,.sq.l1{background:color-mix(in srgb,var(--accent) 26%,var(--card-2))}
+.heat i.l2,.sq.l2{background:color-mix(in srgb,var(--accent) 48%,var(--card-2))}
+.heat i.l3,.sq.l3{background:color-mix(in srgb,var(--accent) 72%,var(--card-2))}
+.heat i.l4,.sq.l4{background:var(--accent)}
+.heat-side{flex:none;width:186px;display:flex;flex-direction:column;justify-content:center;gap:4px;font-size:12px;color:var(--ink-2);line-height:20px}
+.heat-side b{color:var(--ink);font-variant-numeric:tabular-nums}
+.hs-row{display:flex;align-items:center;flex-wrap:wrap;gap:0 12px}
+.hs-legend{color:var(--ink-3);font-size:10px;gap:0 4px}
+.hs-legend .sq{width:10px;height:10px;border-radius:2px;background:var(--card-2);flex:none}
+
+/* 平台明细：常显 6 行（替代 hover 卡） */
+.prow{display:grid;grid-template-columns:7px 72px minmax(0,1fr) 32px 32px;align-items:center;gap:8px;height:28px;font-size:12px;color:var(--ink-2)}
+.prow.ph{height:24px;font-size:11px;color:var(--ink-3)}
+.prow .pn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.prow .pb{height:6px;border-radius:var(--r-pill);background:var(--card-2);overflow:hidden}
+.prow .pb b{display:block;height:100%;background:var(--ink-2);border-radius:var(--r-pill)}
+.prow .pv{text-align:right;color:var(--ink);font-variant-numeric:tabular-nums}
+.prow.ph .pv{color:var(--ink-3)}
+
+/* 我的资料：OJ 绑定 6 行列表（替代 3×2 卡片墙） */
+.ojl{display:grid;grid-template-columns:8px 104px minmax(0,1fr) 64px 120px 72px 124px;align-items:center;gap:12px;height:40px;font-size:13px;border-bottom:1px solid var(--line-soft)}
+.ojl:last-child{border-bottom:0}
+.ojl.oh{height:32px;font-size:11px;color:var(--ink-3)}
+.ojn{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.oju{color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:flex;align-items:center;gap:8px;min-width:0}
+.ojv{text-align:right;font-variant-numeric:tabular-nums}
+.ojs{color:var(--ink-3);font-size:12px;font-variant-numeric:tabular-nums}
+.oja{display:flex;gap:8px;justify-content:flex-end}
+.oj-input{height:30px;width:100%;min-width:0;padding:0 8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font-family:var(--font);font-size:12px;outline:0}
+.oj-input::placeholder{color:var(--ink-3)}
+.oj-input:focus{border-color:var(--accent)}
+.settings{display:grid;grid-template-columns:200px minmax(0,1fr);gap:20px;align-items:start}
+.subnav{display:flex;flex-direction:column;gap:4px}
+.subnav a{height:38px;display:flex;align-items:center;padding:0 12px;border-radius:9px;color:var(--ink-2);font-size:13px;cursor:pointer}
+.subnav a:hover{background:var(--card-2);color:var(--ink)}
+.subnav a.on{background:var(--card-2);color:var(--ink);font-weight:500}
+.form{padding:0 16px 12px}
+.frow{display:grid;grid-template-columns:88px minmax(0,1fr);align-items:center;gap:16px;height:40px;border-bottom:1px solid var(--line-soft);font-size:14px}
+.frow:last-child{border-bottom:0}
+.frow .lb{color:var(--ink-3);font-size:13px;text-align:right}
+.frow .val{display:flex;align-items:center;gap:8px;min-width:0}
+.hint{color:var(--ink-3);font-size:12px;padding:12px 16px;border-top:1px solid var(--line-soft);line-height:18px}
+
+/* 按需折叠 */
+.folds{overflow:hidden}
+.folds .fold + .fold{border-top:1px solid var(--line-soft)}
+.fold-h{display:flex;align-items:center;gap:8px;width:100%;height:42px;padding:0 16px;background:transparent;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.fold-h:hover{background:var(--card-2)}
+.fold-h .chev{margin-left:auto;color:var(--ink-3);transition:transform .16s;flex:none}
+.fold.open .chev{transform:rotate(180deg)}
+.fold-b{display:none;padding:0 16px 12px;font-size:13px;color:var(--ink-2)}
+.fold.open .fold-b{display:block}
+
+/* 五态：空 / 加载 / 错误 / 无权限 / 长文本 */
+.empty{padding:32px 24px;text-align:center}
+.empty .ic{width:40px;height:40px;border-radius:12px;background:var(--card-2);color:var(--ink-2);display:grid;place-items:center;margin:0 auto 12px}
+.empty h3{font-size:14px;font-weight:600;line-height:20px}
+.empty p{color:var(--ink-3);font-size:12px;line-height:18px;margin-top:4px}
+.empty .act{margin-top:12px;display:flex;justify-content:center;gap:8px;flex-wrap:wrap}
+.plan{display:flex;gap:8px;justify-content:center;margin-top:12px;flex-wrap:wrap}
+.plan span{border:1px solid var(--line);border-radius:var(--r-pill);padding:0 12px;line-height:24px;color:var(--ink-2);font-size:12px}
+.err{display:flex;align-items:center;gap:12px;padding:12px 16px;min-height:56px;font-size:13px;color:var(--ink-2)}
+.err .ic{width:28px;height:28px;border-radius:8px;background:var(--bad-soft);color:var(--bad);display:grid;place-items:center;flex:none}
+.err b{color:var(--ink);font-weight:600}
+.err .btn{margin-left:auto}
+.spin{width:12px;height:12px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--ink-2);animation:sp .7s linear infinite;flex:none}
+@keyframes sp{to{transform:rotate(360deg)}}
+.load-b{height:150px}
+.demo-inline{font-size:11px;color:var(--ink-3);border:1px dashed var(--line);border-radius:8px;padding:8px 12px;margin-top:12px;display:inline-block}
+
+/* 比赛详情 */
+.cd-top{display:flex;align-items:center;gap:12px;min-height:32px}
+.cd-top .seg-tabs{margin-left:auto;max-width:100%;overflow:auto}
+.cd-head{display:flex;align-items:flex-start;gap:16px;padding:4px 0 16px}
+.cd-title{font-size:20px;font-weight:700;line-height:28px;letter-spacing:-.01em}
+.cd-meta{font-size:13px;color:var(--ink-2);line-height:20px;margin-top:4px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cd-right{margin-left:auto;display:flex;align-items:center;gap:16px;flex:none}
+.cd-count{text-align:right}
+.cd-count span{display:block;font-size:12px;color:var(--ink-3);line-height:16px}
+.cd-count b{font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;line-height:28px}
+
+/* 训练页 */
+.rate{padding:4px 16px 12px}
+.rate-row{display:grid;grid-template-columns:96px 1fr 44px;align-items:center;gap:12px;height:32px;font-size:13px}
+.rate-row .b{height:6px;border-radius:var(--r-pill);background:var(--card-2);overflow:hidden}
+.rate-row .b i{display:block;height:100%;background:var(--accent);border-radius:var(--r-pill)}
+.rate-row .v{text-align:right;color:var(--ink-2);font-size:12px}
+
+/* 登录 / 注册 */
+.auth{min-height:calc(100vh - var(--bar) - 48px);display:grid;place-items:center;padding:24px 0}
+.auth-box{width:100%;max-width:400px}
+.auth-brand{display:flex;align-items:center;justify-content:center;gap:8px;margin-bottom:16px}
+.auth-card{padding:20px}
+.auth-seg{width:100%;margin-bottom:16px}
+.auth-seg .t{flex:1;justify-content:center}
+.auth-form{display:flex;flex-direction:column;gap:12px}
+.fld{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--ink-2)}
+.inp{height:40px;padding:0 12px;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--bg);color:var(--ink);font-family:var(--font);font-size:14px;outline:0}
+.inp:focus{border-color:var(--accent)}
+.auth-card .hint{border-top:1px solid var(--line-soft);margin-top:16px;padding:12px 0 0;text-align:center}
+
+.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,8px);height:40px;display:flex;align-items:center;padding:0 16px;background:var(--card);border:1px solid var(--line);border-radius:10px;font-size:13px;opacity:0;pointer-events:none;transition:opacity .16s,transform .16s;z-index:90}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+
+/* ===== 6. 「标出我的改动」：评审专用 demo 产物，正式页面不要带入 ===== */
+body.hl [data-chg]{position:relative;outline:2px solid var(--hl-a);outline-offset:2px}
+body.hl [data-chg][data-chg-t="b"]{outline-color:var(--hl-b)}
+body.hl [data-chg][data-chg-t="c"]{outline:1px dashed var(--hl-c);outline-offset:3px}
+body.hl [data-chg]::after{content:attr(data-chg);position:absolute;left:6px;top:-10px;height:16px;line-height:16px;padding:0 6px;border-radius:4px;font:600 10px/16px var(--font);background:var(--hl-a);color:var(--hl-ink);white-space:nowrap;max-width:calc(100vw - 40px);overflow:hidden;text-overflow:ellipsis;z-index:80;pointer-events:none}
+body.hl [data-chg][data-chg-t="b"]::after{background:var(--hl-b)}
+body.hl [data-chg][data-chg-t="c"]::after{background:var(--hl-c);color:#fff}
+body.hl [data-chg][data-chg-pos="b"]::after{top:auto;bottom:-10px}
+body.hl [data-chg][data-chg-pos="t"]::after{top:-14px}
+body.collapsed.hl .sb-head[data-chg]::after{display:none}
+body.collapsed.hl .space-row[data-chg]::after{top:-10px;bottom:auto}
+body.hl [data-chg][data-chg-pos="r"]::after{left:auto;right:6px}
+body.hl [data-chg][data-chg-pos="br"]::after{top:auto;bottom:-10px;left:auto;right:6px}
+@keyframes fl{0%,100%{outline-color:var(--hl-a)}50%{outline-color:var(--ink);outline-width:4px}}
+body.hl [data-chg].flash{animation:fl .6s ease 2}
+
+/* ===== 7. 断点：1200 / 1024 / 860 / 640 / 480 ===== */
+@media(max-width:1200px){
+  .grid3{grid-template-columns:minmax(0,1fr) 320px}
+  .grid3>.col:first-child{grid-column:1/-1;flex-direction:row}
+  .grid3>.col:first-child>.card{flex:1;min-width:0}
+  .heat-card{flex-wrap:wrap}
+  .heat-side{flex-basis:100%;width:auto;flex-direction:row;flex-wrap:wrap;gap:0 16px}
+  .grid2{grid-template-columns:1fr}
+  .hide-1200{display:none}
+}
+@media(max-width:1024px){
+  .grid3{grid-template-columns:1fr}
+  .grid3>.col:first-child{flex-direction:column}
+  .settings{grid-template-columns:1fr}
+  .subnav{flex-direction:row;overflow:auto}
+  .subnav a{white-space:nowrap}
+  .hide-1024{display:none}
+  .rkrow{grid-template-columns:56px minmax(0,1fr) 96px 96px}
+  .mrow{grid-template-columns:minmax(0,1fr) 88px 88px 64px 80px 120px}
+}
+@media(max-width:860px){
+  .sidebar{transform:translateX(-100%)}
+  body.nav-open .sidebar{transform:none}
+  .content,body.collapsed .content{margin-left:0}
+  .hamb{display:grid}
+  body.hl .topbar-in[data-chg]::after{display:none}
+  .hide-860{display:none}
+}
+@media(max-width:640px){
+  :root{--bar:44px;--pad-page:16px}
+  .demo-bar{height:auto;flex-wrap:wrap;padding:8px;gap:8px}
+  .annbar{padding:0 12px}
+  .heat-card{display:block}
+  .heat-scroll{overflow-x:auto}
+  .heat-main{width:898px}
+  .heat-side{width:auto;margin-top:12px}
+  .strip{gap:8px 12px}
+  .strip-seg{width:100%}
+  .strip-seg .t{flex:1;justify-content:center;padding:0 4px}
+  .strip .m{flex:1 1 auto}
+  .strip .sep{display:none}
+  .gap-cell{flex-basis:100%}
+  .card-h{padding:0 12px}
+  .card-b{padding:0 12px 12px}
+  .heat-card{padding:12px}
+  .form,.rate{padding-left:12px;padding-right:12px}
+  .ojl{grid-template-columns:8px minmax(0,1fr) auto;grid-template-areas:"dot name st" "dot user act";height:68px;row-gap:4px;column-gap:8px}
+  .ojl>i{grid-area:dot}
+  .ojl .ojn{grid-area:name}
+  .ojl .oju{grid-area:user}
+  .ojl .st{grid-area:st;justify-self:end}
+  .ojl .oja{grid-area:act}
+  .cd-top{flex-wrap:wrap}
+  .cd-top .seg-tabs{margin-left:0;width:100%}
+  .cd-head{flex-direction:column}
+  .cd-right{margin-left:0;width:100%;justify-content:space-between}
+  .hide-640{display:none}
+  .ctrow{grid-template-columns:minmax(0,1fr) 120px 64px}
+  .rkrow{grid-template-columns:40px minmax(0,1fr) 72px}
+  .mrow{grid-template-columns:minmax(0,1fr) 64px 96px}
+  .ojl .ojv{display:none}
+}
+@media(max-width:480px){
+  .hide-480{display:none}
+  .qname{display:none}
+  .ann-date{display:none}
+}
+.only-640{display:none}
+@media(max-width:640px){.only-640{display:block}}
+</style>
+</head>
+<body>
+
+<!-- ===== 评审工具条：评审专用 demo 产物，正式页面不要带入 ===== -->
+<div class="demo-bar" id="demoBar">
+    <label class="demo-chk"><input type="checkbox" id="hlChk"> 标出我的改动</label>
+  <button class="demo-btn" id="chgBtn" hidden>改动清单（<span id="chgN">0</span>）</button>
+</div>
+
+<!-- data-chg / data-chg-t / data-chg-pos 是评审高亮标记，只给 demo 用，正式页面不要保留 -->
+<div class="annbar"><div class="annbar-in" data-chg="新增 · 公告条：通栏 40px 在最上，一条最重要的公告 + 跳公告页（负责人拍板）" data-chg-t="b" data-chg-pos="br">
+  <span class="badge ac">公告</span>
+  <span class="ann-msg">本学期集训安排</span>
+  <span class="ann-date num">12-02</span>
+  <a class="link" data-go="bulletin">查看公告 →</a>
+</div></div>
+
+<div class="app">
+  <aside class="sidebar" id="sidebar">
+    <div class="sb-head" data-chg="修正 2 · 折叠按钮移到侧栏头部；侧栏落在公告条下方" data-chg-t="c" data-chg-pos="b"><span class="brand-mark">J</span><div class="sb-brand"><div class="brand-txt">JUFE Algo</div></div><button class="sb-toggle" id="sbToggle" aria-label="折叠 / 展开侧栏"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button></div>
+    <a class="space-row" data-nav="group" data-chg="新增 · 「全组」入口（参考 MiniMax 空间位）" data-chg-t="b" data-chg-pos="b"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></svg><span class="sp-txt"><b>全组</b> · 未分组</span><svg class="ico sp-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></a>
+    <nav class="sb-nav" data-chg="修正 2 · 导航分组：新增「全站」组" data-chg-t="c" data-chg-pos="b">
+      <div class="group-label">浏览</div>
+      <a class="nav-item" data-nav="home"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V21H3z"/></svg><span>主页</span></a>
+      <a class="nav-item" data-nav="training"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5 6L14 6l2.5 6H21"/></svg><span>训练</span></a>
+      <a class="nav-item" data-nav="contest"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4h11l-2 4 2 4H5"/></svg><span>比赛</span></a>
+      <a class="nav-item" data-nav="problem"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6z"/><path d="M9 9h7M9 13h7M9 17h4"/></svg><span>题目</span></a>
+      <a class="nav-item" data-nav="star"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 17l-5.4 2.8 1.1-6.1L3.2 9.4l6.1-.8z"/></svg><span>收藏</span></a>
+      <div class="group-label">全站</div>
+      <a class="nav-item" data-nav="rank"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 5H5v2a3 3 0 0 0 3 3M16 5h3v2a3 3 0 0 1-3 3"/><path d="M12 13v4M8 21h8"/></svg><span>排行榜</span></a>
+      <a class="nav-item" data-nav="statistics"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>数据统计</span></a>
+      <a class="nav-item" data-nav="activities"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2-5 4 10 2-5h6"/></svg><span>动态</span></a>
+      <a class="nav-item" data-nav="bulletin"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg><span>消息</span></a>
+      <div class="group-label">我的</div>
+      <a class="nav-item" data-nav="tasks"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3" cy="6" r="1"/><circle cx="3" cy="12" r="1"/><circle cx="3" cy="18" r="1"/></svg><span>任务</span></a>
+      <a class="nav-item" data-nav="profile"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><span>我的资料</span></a>
+      <div class="group-label">管理</div>
+      <a class="nav-item" data-nav="dashboard"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2 2 2 0 1 1-4 0 1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 4.6 15a2 2 0 1 1 0-4 1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 2.9-1.2 2 2 0 1 1 4 0 1.7 1.7 0 0 0 2.9 1.2l.1.1a2 2 0 1 1 2.8-2.8l.1-.1A1.7 1.7 0 0 0 19.4 9a2 2 0 1 1 0-4 1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 2.9-1.2 2 2 0 1 1 4 0 1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9v.1a2 2 0 1 1 0 4 1.7 1.7 0 0 0-1.2 2.9z"/></svg><span>后台管理</span></a>
+    </nav>
+    <div class="sb-foot">
+      <div class="theme-row"><span>主题</span><div class="theme-seg" id="themeSeg"><button data-t="system">系统</button><button data-t="light">白天</button><button data-t="dark" class="on">夜间</button><button data-t="jufe">酱菜红</button></div></div>
+      <div class="sb-user" id="sbUser" title="退出登录"><span class="avatar">梁</span><div><div class="nm">梁德荣</div><div class="role">教练 · 未分组</div></div></div>
+    </div>
+  </aside>
+  <div class="scrim" id="scrim"></div>
+
+  <div class="content">
+    <header class="topbar"><div class="topbar-in" data-chg="推翻 2 · 顶栏：删页头 62px 与搜索框，副标题并入顶栏" data-chg-t="a" data-chg-pos="t">
+      <button class="hamb" id="hamb" aria-label="打开抽屉导航" data-chg="新增 N2 · ≤860 抽屉导航（把窗口缩到 390 可见）" data-chg-t="b" data-chg-pos="b"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button>
+      <div class="top-tt"><div class="top-title" id="topTitle">主页</div><div class="top-sub" id="topSub">今天也来刷两题吧</div></div>
+      <div class="top-right">
+        <div class="menu-wrap" data-chg="新增 · 顶栏「去刷题」菜单：替代首页快捷入口 2×3（省 132px）" data-chg-t="b" data-chg-pos="br">
+          <button class="btn" id="goBtn" aria-haspopup="true">去刷题 ▾</button>
+          <div class="menu" id="goMenu">
+            <a class="menu-i" data-oj="AtCoder"><span class="qi" style="background:#6b7280">A</span>AtCoder</a>
+            <a class="menu-i" data-oj="洛谷"><span class="qi" style="background:#12a3a3">洛</span>洛谷</a>
+            <a class="menu-i" data-oj="牛客"><span class="qi" style="background:#e8552f">N</span>牛客</a>
+            <a class="menu-i" data-oj="CodeForces"><span class="qi" style="background:#2563eb">CF</span>CodeForces</a>
+            <a class="menu-i" data-oj="力扣"><span class="qi" style="background:#f59e0b">扣</span>力扣</a>
+            <a class="menu-i" data-oj="QOJ"><span class="qi" style="background:#7c3aed">Q</span>QOJ</a>
+          </div>
+        </div>
+        <span class="avatar">梁</span>
+      </div>
+    </div></header>
+
+    <main class="main">
+
+      <!-- ============ 首页 ============ -->
+      <section class="screen on" data-screen="home"><div class="stack">
+        <div class="strip" data-chg="推翻 4+5 · 战报条：6 张 KPI 卡合并为 1 条，5 个周期折叠进切换（不做「还差什么」）" data-chg-t="a">
+          <div class="seg-tabs strip-seg" id="periodSeg" role="tablist" aria-label="统计周期">
+            <button class="t" data-p="today">今日</button><button class="t on" data-p="week">本周</button><button class="t" data-p="month">本月</button><button class="t" data-p="year">本年</button><button class="t" data-p="all">生涯</button>
+          </div>
+          <div class="m"><span>AC</span><b id="mAc">4</b></div>
+          <div class="m"><span>提交</span><b id="mSub">6</b></div>
+          <div class="m"><span>AC 率</span><b id="mRate">66.7%</b></div>
+        </div>
+
+        <div class="card heat-card" data-chg="推翻 4 · 热力图：方格 + 右侧信息栏，省掉卡头与图例行 70px" data-chg-t="a">
+          <div class="heat-scroll"><div class="heat-main">
+            <div class="months"><span>1月</span><span>2月</span><span>3月</span><span>4月</span><span>5月</span><span>6月</span><span>7月</span><span>8月</span><span>9月</span><span>10月</span><span>11月</span><span>12月</span></div>
+            <div class="heat" id="heat" role="img" aria-label="2026 年提交热力图：活跃 87 天，最长连续 4 天"></div>
+          </div></div>
+          <div class="heat-side">
+            <div class="hs-row">2026 年 · 提交</div>
+            <div class="hs-row"><span>活跃 <b>87</b> 天</span><span>最长连续 <b>4</b> 天</span></div>
+            <div class="hs-row">最近提交 12-03 12:05</div>
+            <div class="hs-row">同步 12-03 18:01</div>
+            <div class="hs-row only-640 muted">← 左右滑动看全年</div>
+            <div class="hs-row hs-legend"><span>少</span><i class="sq"></i><i class="sq l1"></i><i class="sq l2"></i><i class="sq l3"></i><i class="sq l4"></i><span>多</span></div>
+          </div>
+        </div>
+
+        <div class="grid3" data-chg="推翻 4 · 三列重排：左 近期比赛 / 中 最近提交 / 右 排行榜+平台明细（公告移顶部公告条）" data-chg-t="a" data-chg-pos="b">
+          <div class="col">
+            <div class="card" data-chg="新增 · 比赛相对时间（明天 19:00 / 10 天后），不靠 hover" data-chg-t="b">
+              <div class="card-h"><div class="card-t">近期比赛</div><div class="r"><a class="link" data-go="contest">全部 →</a></div></div>
+              <div class="card-b"><div class="rows">
+                <a class="row tall" data-go="contest-detail" data-cd="0"><span class="pdot" style="background:#e8552f"></span><span class="grow"><span class="r1">牛客小白月赛 141</span><span class="r2"><span class="num">牛客 · 明天 19:00</span><span class="badge ac">即将开始</span></span></span></a>
+                <a class="row tall" data-go="contest-detail" data-cd="1"><span class="pdot" style="background:#2563eb"></span><span class="grow"><span class="r1">Codeforces Round 1012 (Div.2)</span><span class="r2"><span class="num">CodeForces · 后天 22:35</span><span class="badge ac">即将开始</span></span></span></a>
+                <a class="row tall" data-go="contest-detail" data-cd="2"><span class="pdot" style="background:#12a3a3"></span><span class="grow"><span class="r1">【LGR-318-Div.2】洛谷 12 月月赛</span><span class="r2"><span class="num">洛谷 · 10 天后 14:00</span><span class="badge ac">即将开始</span></span></span></a>
+                <a class="row tall" data-go="contest-detail" data-cd="3"><span class="pdot" style="background:#6b7280"></span><span class="grow"><span class="r1">AtCoder Beginner Contest 475</span><span class="r2"><span class="num">AtCoder · 09-12 20:00</span><span class="badge other">已结束</span></span></span></a>
+              </div></div>
+            </div>
+          </div>
+          <div class="col">
+            <div class="card" data-chg="修正 · 最近提交 8 行照实显示（含 WA 等错误结果），卡头标日期" data-chg-t="c">
+              <div class="card-h"><div class="card-t">最近提交</div><div class="card-s">12-03</div></div>
+              <div class="card-b"><div class="rows">
+                <div class="row"><span class="time num">12:05</span><span class="pdot" style="background:#f59e0b"></span><span class="pname">力扣</span><span class="grow"><span class="qid">abc372_c</span> <span class="qname">Stone Age Problem</span></span><span class="badge ac">AC</span></div>
+                <div class="row"><span class="time num">11:12</span><span class="pdot" style="background:#2563eb"></span><span class="pname">CodeForces</span><span class="grow"><span class="qid">105139-G</span> <span class="qname">GenShin Impact Startup Forbidden</span></span><span class="badge wa">WA</span></div>
+                <div class="row"><span class="time num">10:10</span><span class="pdot" style="background:#6b7280"></span><span class="pname">AtCoder</span><span class="grow"><span class="qid">abc475_c</span> <span class="qname">AtCoder Beginner Contest 475 C</span></span><span class="badge ac">AC</span></div>
+                <div class="row"><span class="time num">10:05</span><span class="pdot" style="background:#6b7280"></span><span class="pname">AtCoder</span><span class="grow"><span class="qid">abc343_d</span> <span class="qname">Diversity of Scores</span></span><span class="badge wa">WA</span></div>
+                <div class="row"><span class="time num">09:58</span><span class="pdot" style="background:#2563eb"></span><span class="pname">CodeForces</span><span class="grow"><span class="qid">105139-H</span> <span class="qname">GenShin Impact Startup Forbidden</span></span><span class="badge wa">WA</span></div>
+                <div class="row"><span class="time num">09:41</span><span class="pdot" style="background:#2563eb"></span><span class="pname">CodeForces</span><span class="grow"><span class="qid">1679-B</span> <span class="qname">Stone Age Problem</span></span><span class="badge ac">AC</span></div>
+                <div class="row"><span class="time num">09:12</span><span class="pdot" style="background:#6b7280"></span><span class="pname">AtCoder</span><span class="grow"><span class="qid">abc159_d</span> <span class="qname">Banned K</span></span><span class="badge ac">AC</span></div>
+                <div class="row"><span class="time num">08:50</span><span class="pdot" style="background:#2563eb"></span><span class="pname">CodeForces</span><span class="grow"><span class="qid">abc475_b</span> <span class="qname">ABC 475 B</span></span><span class="badge ac">AC</span></div>
+                <a class="row foot" data-go="activities"><span class="grow">查看全部动态</span><span>→</span></a>
+              </div></div>
+            </div>
+          </div>
+          <div class="col">
+            <div class="card">
+              <div class="card-h"><div class="card-t">排行榜</div><div class="r"><a class="link" data-go="rank">完整榜单 →</a></div></div>
+              <div class="card-b"><div class="rows">
+                <a class="rank-row top" data-go="rank"><span class="rank-no num">1</span><span class="pdot" style="background:#2563eb"></span><span class="rank-name">王飞翔</span><span class="rank-ac num">824</span></a>
+                <a class="rank-row top" data-go="rank"><span class="rank-no num">2</span><span class="pdot" style="background:#12a3a3"></span><span class="rank-name">梁德荣</span><span class="me-tag">我</span><span class="rank-ac num">51</span></a>
+                <a class="rank-row top" data-go="rank"><span class="rank-no num">3</span><span class="pdot" style="background:#6b7280"></span><span class="rank-name">何宁远</span><span class="rank-ac num">0</span></a>
+              </div></div>
+            </div>
+            <div class="card" data-chg="推翻 5 · 平台明细常显 6 行：替代 248px hover 卡，触屏/键盘可达" data-chg-t="a">
+              <div class="card-h"><div class="card-t">平台明细</div><div class="card-s">AC / 提交</div><div class="r"><a class="link" data-go="profile">去绑定 →</a></div></div>
+              <div class="card-b">
+                <div class="prow ph"><span></span><span>平台</span><span>AC 占比</span><span class="pv">AC</span><span class="pv">提交</span></div>
+                <div class="prow"><i class="pdot" style="background:#6b7280"></i><span class="pn">AtCoder</span><span class="pb"><b style="width:12%"></b></span><span class="pv">6</span><span class="pv">8</span></div>
+                <div class="prow"><i class="pdot" style="background:#2563eb"></i><span class="pn">CodeForces</span><span class="pb"><b style="width:88%"></b></span><span class="pv">45</span><span class="pv">85</span></div>
+                <div class="prow"><i class="pdot" style="background:#e8552f"></i><span class="pn">牛客</span><span class="pb"><b style="width:0%"></b></span><span class="pv">0</span><span class="pv">0</span></div>
+                <div class="prow"><i class="pdot" style="background:#12a3a3"></i><span class="pn">洛谷</span><span class="pb"><b style="width:0%"></b></span><span class="pv">0</span><span class="pv">0</span></div>
+                <div class="prow"><i class="pdot" style="background:#f59e0b"></i><span class="pn">力扣</span><span class="pb"><b style="width:0%"></b></span><span class="pv">0</span><span class="pv">0</span></div>
+                <div class="prow"><i class="pdot" style="background:#7c3aed"></i><span class="pn">QOJ</span><span class="pb"><b style="width:0%"></b></span><span class="pv">0</span><span class="pv">0</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div></section>
+
+      <!-- ============ 首页 · 新用户空态 ============ -->
+      <section class="screen" data-screen="home-empty"><div class="stack">
+        <div class="strip" data-chg="新增 N3 · 新用户：战报全 0 + 一句引导 + 一个动作" data-chg-t="b">
+          <div class="seg-tabs strip-seg"><button class="t">今日</button><button class="t on">本周</button><button class="t">本月</button><button class="t">本年</button><button class="t">生涯</button></div>
+          <div class="m"><span>AC</span><b>0</b></div>
+          <div class="m"><span>提交</span><b>0</b></div>
+          <div class="m"><span>AC 率</span><b>—</b></div>
+          <span class="sep"></span>
+          <div class="gap-cell"><span>还没绑定 OJ 账号，绑定后自动同步</span><a class="btn pri" data-go="profile">去绑定</a></div>
+        </div>
+        <div class="card heat-card">
+          <div class="heat-scroll"><div class="heat-main">
+            <div class="months"><span>1月</span><span>2月</span><span>3月</span><span>4月</span><span>5月</span><span>6月</span><span>7月</span><span>8月</span><span>9月</span><span>10月</span><span>11月</span><span>12月</span></div>
+            <div class="heat" id="heatE" role="img" aria-label="2026 年提交热力图：还没有提交记录"></div>
+          </div></div>
+          <div class="heat-side">
+            <div class="hs-row">2026 年 · 提交</div>
+            <div class="hs-row"><span>活跃 <b>0</b> 天</span><span>最长连续 <b>0</b> 天</span></div>
+            <div class="hs-row">最近提交 —</div>
+            <div class="hs-row">同步 —</div>
+            <div class="hs-row only-640 muted">← 左右滑动看全年</div>
+            <div class="hs-row hs-legend"><span>少</span><i class="sq"></i><i class="sq l1"></i><i class="sq l2"></i><i class="sq l3"></i><i class="sq l4"></i><span>多</span></div>
+          </div>
+        </div>
+        <div class="grid3">
+          <div class="col">
+            <div class="card">
+              <div class="card-h"><div class="card-t">近期比赛</div><div class="r"><a class="link" data-go="contest">全部 →</a></div></div>
+              <div class="card-b"><div class="rows">
+                <a class="row tall" data-go="contest-detail" data-cd="0"><span class="pdot" style="background:#e8552f"></span><span class="grow"><span class="r1">牛客小白月赛 141</span><span class="r2"><span class="num">牛客 · 明天 19:00</span><span class="badge ac">即将开始</span></span></span></a>
+                <a class="row tall" data-go="contest-detail" data-cd="1"><span class="pdot" style="background:#2563eb"></span><span class="grow"><span class="r1">Codeforces Round 1012 (Div.2)</span><span class="r2"><span class="num">CodeForces · 后天 22:35</span><span class="badge ac">即将开始</span></span></span></a>
+                <a class="row tall" data-go="contest-detail" data-cd="2"><span class="pdot" style="background:#12a3a3"></span><span class="grow"><span class="r1">【LGR-318-Div.2】洛谷 12 月月赛</span><span class="r2"><span class="num">洛谷 · 10 天后 14:00</span><span class="badge ac">即将开始</span></span></span></a>
+                <a class="row tall" data-go="contest-detail" data-cd="3"><span class="pdot" style="background:#6b7280"></span><span class="grow"><span class="r1">AtCoder Beginner Contest 475</span><span class="r2"><span class="num">AtCoder · 09-12 20:00</span><span class="badge other">已结束</span></span></span></a>
+              </div></div>
+            </div>
+          </div>
+          <div class="col">
+            <div class="card" data-chg="新增 N3 · 空态：图标 40 + 一句原因 + 一个动作，卡片高度不塌" data-chg-t="b">
+              <div class="card-h"><div class="card-t">最近提交</div><div class="card-s">—</div></div>
+              <div class="card-b"><div class="empty">
+                <div class="ic"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13h5l2 3h4l2-3h5"/><path d="M5 5h14l2 8v6H3v-6z"/></svg></div>
+                <h3>还没有提交记录</h3><p>绑定 OJ 账号后，提交会自动同步到这里。</p>
+                <div class="act"><a class="btn pri" data-go="profile">去绑定</a></div>
+              </div></div>
+            </div>
+          </div>
+          <div class="col">
+            <div class="card">
+              <div class="card-h"><div class="card-t">排行榜</div><div class="r"><a class="link" data-go="rank">完整榜单 →</a></div></div>
+              <div class="card-b"><div class="rows">
+                <a class="rank-row top" data-go="rank"><span class="rank-no num">1</span><span class="pdot" style="background:#2563eb"></span><span class="rank-name">王飞翔</span><span class="rank-ac num">824</span></a>
+                <a class="rank-row top" data-go="rank"><span class="rank-no num">2</span><span class="pdot" style="background:#12a3a3"></span><span class="rank-name">梁德荣</span><span class="rank-ac num">51</span></a>
+                <a class="rank-row top" data-go="rank"><span class="rank-no num">3</span><span class="pdot" style="background:#6b7280"></span><span class="rank-name">何宁远</span><span class="rank-ac num">0</span></a>
+              </div></div>
+            </div>
+            <div class="card">
+              <div class="card-h"><div class="card-t">平台明细</div><div class="card-s">AC / 提交</div><div class="r"><a class="link" data-go="profile">去绑定 →</a></div></div>
+              <div class="card-b">
+                <div class="prow ph"><span></span><span>平台</span><span>AC 占比</span><span class="pv">AC</span><span class="pv">提交</span></div>
+                <div class="prow"><i class="pdot" style="background:#6b7280"></i><span class="pn">AtCoder</span><span class="pb"><b style="width:0%"></b></span><span class="pv">0</span><span class="pv">0</span></div>
+                <div class="prow"><i class="pdot" style="background:#2563eb"></i><span class="pn">CodeForces</span><span class="pb"><b style="width:0%"></b></span><span class="pv">0</span><span class="pv">0</span></div>
+                <div class="prow"><i class="pdot" style="background:#e8552f"></i><span class="pn">牛客</span><span class="pb"><b style="width:0%"></b></span><span class="pv">0</span><span class="pv">0</span></div>
+                <div class="prow"><i class="pdot" style="background:#12a3a3"></i><span class="pn">洛谷</span><span class="pb"><b style="width:0%"></b></span><span class="pv">0</span><span class="pv">0</span></div>
+                <div class="prow"><i class="pdot" style="background:#f59e0b"></i><span class="pn">力扣</span><span class="pb"><b style="width:0%"></b></span><span class="pv">0</span><span class="pv">0</span></div>
+                <div class="prow"><i class="pdot" style="background:#7c3aed"></i><span class="pn">QOJ</span><span class="pb"><b style="width:0%"></b></span><span class="pv">0</span><span class="pv">0</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div></section>
+
+      <!-- ============ 全组状态（教练落地页） ============ -->
+      <section class="screen" data-screen="group" data-chg="新增 N1 · 教练落地页：全组状态独立页，教练登录直接进（学生首页不塞教练内容）" data-chg-t="b"><div class="stack">
+        <div class="strip">
+          <div class="m"><span>成员</span><b>3</b></div>
+          <div class="m"><span>合计 AC</span><b>875</b></div>
+          <div class="m"><span>合计提交</span><b>2938</b></div>
+          <div class="m"><span>需关注</span><b>1</b><span>人</span></div>
+          <span class="sep"></span>
+          <div class="gap-cell"><span class="lb">排序</span>
+            <div class="seg-tabs strip-seg" id="sortSeg"><button class="t on" data-s="att">需关注优先</button><button class="t" data-s="ac">AC 降序</button></div>
+          </div>
+        </div>
+        <div class="card" data-chg="修正 N1 · 本周 AC / 最后提交 直接取 ranking 接口的 period / lastSubmitTime，零后端改动" data-chg-t="c" data-chg-pos="b">
+          <div class="card-h"><div class="card-t">未分组</div><div class="card-s">3 人</div></div>
+          <div class="card-b">
+            <div class="tbl th mrow">
+              <span>成员</span><span class="num">生涯 AC</span><span class="num hide-640">生涯提交</span><span class="num hide-640">AC 率</span><span class="num">本周 AC</span><span class="num hide-1024">最后提交</span><span>状态</span>
+            </div>
+            <div id="ctRows">
+              <div class="tbl mrow" data-att="1" data-ac="0">
+                <span class="who"><span class="avatar">何</span><span class="nm">何宁远</span><span class="gp">未分组</span></span><span class="num">0</span><span class="num hide-640">0</span><span class="num hide-640">—</span><span class="num">0</span><span class="num hide-1024">—</span><span><span class="st bad">需关注</span> <span class="muted">0 提交</span></span>
+              </div>
+              <div class="tbl mrow" data-att="0" data-ac="824">
+                <span class="who"><span class="avatar">王</span><span class="nm">王飞翔</span><span class="gp">未分组</span></span><span class="num">824</span><span class="num hide-640">2845</span><span class="num hide-640">29%</span><span class="num">—</span><span class="num hide-1024">—</span><span class="muted">—</span>
+              </div>
+              <div class="tbl mrow" data-att="0" data-ac="51">
+                <span class="who"><span class="avatar">梁</span><span class="nm">梁德荣</span><span class="gp">未分组</span></span><span class="num">51</span><span class="num hide-640">93</span><span class="num hide-640">55%</span><span class="num">4</span><span class="num hide-1024">12-03 12:05</span><span class="muted">—</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="foot-note">「需关注」= 生涯 0 提交；合计 875 / 2938 = 3 人之和。本周 AC / 最后提交取自 /api/core/statistic/ranking 的 period / lastSubmitTime。</p>
+      </div></section>
+
+      <!-- ============ 我的资料 ============ -->
+      <section class="screen" data-screen="profile"><div class="settings">
+        <nav class="subnav" id="subnav">
+          <a class="on" data-sec="sec-account">账号信息</a><a data-sec="sec-oj">OJ 账号绑定</a><a data-sec="sec-safe">安全</a><a data-sec="sec-pref">偏好</a><a data-sec="sec-priv">隐私</a>
+        </nav>
+        <div class="stack">
+          <div class="card" id="sec-account" data-chg="修正 7 · 删掉「学号」提示行（交接单 §三：不出现不占位）" data-chg-t="c">
+            <div class="card-h"><div class="card-t">账号信息</div><div class="r"><a class="link">编辑</a></div></div>
+            <div class="form">
+              <div class="frow"><span class="lb">用户名</span><span class="val"><span>Mrldr</span><span class="ro">只读</span></span></div>
+              <div class="frow"><span class="lb">姓名</span><span class="val">梁德荣</span></div>
+              <div class="frow"><span class="lb">所属组</span><span class="val">未分组（系统默认）</span></div>
+              <div class="frow"><span class="lb">团队</span><span class="val">无团队 <a class="link" data-go="rank">新建团队 →</a></span></div>
+            </div>
+          </div>
+          <div class="card" id="sec-oj" data-chg="推翻 7 · OJ 绑定：6 行列表替代 3×2 卡片墙，状态一列扫完" data-chg-t="a">
+            <div class="card-h"><div class="card-t">OJ 账号绑定</div><div class="card-s">已绑定 3 / 6</div><div class="r"><button class="btn" data-act="sync">全部同步</button></div></div>
+            <div class="card-b">
+              <div class="ojl oh"><span></span><span>平台</span><span>用户名</span><span class="ojv">AC</span><span class="hide-640">上次同步</span><span>状态</span><span></span></div>
+              <div class="ojl"><i class="pdot" style="background:#2563eb"></i><span class="ojn">CodeForces</span><span class="oju" title="@MrLdr">@MrLdr</span><span class="ojv">45</span><span class="ojs hide-640">12-03 18:01</span><span class="st ok">已同步</span><span class="oja"><button class="btn" data-act="rebind">换绑</button><button class="btn" data-act="unbind">解绑</button></span></div>
+              <div class="ojl"><i class="pdot" style="background:#f59e0b"></i><span class="ojn">力扣</span><span class="oju" title="@musing-12hodesdmx" data-chg="新增 N3 · 长文本：单行省略 + title，数值列不省略" data-chg-t="b">@musing-12hodesdmx</span><span class="ojv">0</span><span class="ojs hide-640">12-03 10:10</span><span class="st ok">已同步</span><span class="oja"><button class="btn" data-act="rebind">换绑</button><button class="btn" data-act="unbind">解绑</button></span></div>
+              <div class="ojl"><i class="pdot" style="background:#12a3a3"></i><span class="ojn">洛谷</span><span class="oju" title="@1984399">@1984399</span><span class="ojv">0</span><span class="ojs hide-640">等待插件</span><span class="st wait">等待插件</span><span class="oja"><button class="btn" data-act="rebind">换绑</button><button class="btn" data-act="unbind">解绑</button></span></div>
+              <div class="ojl"><i class="pdot" style="background:#6b7280"></i><span class="ojn">AtCoder</span><span class="oju"><input class="oj-input" name="oj-1" placeholder="请输入用户名 / UID" aria-label="AtCoder 用户名"></span><span class="ojv">—</span><span class="ojs hide-640">—</span><span class="st none">未绑定</span><span class="oja"><button class="btn pri" data-act="bind">绑定</button></span></div>
+              <div class="ojl"><i class="pdot" style="background:#e8552f"></i><span class="ojn">牛客</span><span class="oju"><input class="oj-input" name="oj-2" placeholder="请输入用户 ID" aria-label="牛客用户 ID"></span><span class="ojv">—</span><span class="ojs hide-640">—</span><span class="st none">未绑定</span><span class="oja"><button class="btn pri" data-act="bind">绑定</button></span></div>
+              <div class="ojl"><i class="pdot" style="background:#7c3aed"></i><span class="ojn">QOJ</span><span class="oju"><input class="oj-input" name="oj-3" placeholder="请输入用户名" aria-label="QOJ 用户名"></span><span class="ojv">—</span><span class="ojs hide-640">—</span><span class="st none">未绑定</span><span class="oja"><button class="btn pri" data-act="bind">绑定</button></span></div>
+            </div>
+          </div>
+          <div class="card folds" data-chg="推翻 7 · 安全/偏好/隐私默认折叠并合成一张卡（首屏放得下，摘要写在标题行）" data-chg-t="a">
+          <section class="fold" id="sec-safe">
+            <button class="fold-h" aria-expanded="false"><span class="card-t">安全</span><span class="card-s">密码与登录设备</span><svg class="ico chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
+            <div class="fold-b">内容以 ChangeProfile.vue 现有实现为准，本轮未画。</div>
+          </section>
+          <section class="fold" id="sec-pref">
+            <button class="fold-h" aria-expanded="false"><span class="card-t">偏好</span><span class="card-s">主题与通知</span><svg class="ico chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
+            <div class="fold-b">内容以 ChangeProfile.vue 现有实现为准，本轮未画。</div>
+          </section>
+          <section class="fold" id="sec-priv">
+            <button class="fold-h" aria-expanded="false"><span class="card-t">隐私</span><span class="card-s">资料与提交可见性</span><svg class="ico chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>
+            <div class="fold-b">内容以 ChangeProfile.vue 现有实现为准，本轮未画。</div>
+          </section>
+          </div>
+        </div>
+      </div></section>
+
+      <!-- ============ 比赛列表（结构级） ============ -->
+      <section class="screen" data-screen="contest"><div class="stack">
+        <div class="seg-tabs" id="ctFilter"><button class="t on" data-f="all">全部</button><button class="t" data-f="up">即将开始</button><button class="t" data-f="end">已结束</button><button class="t" data-f="mine">我参加的</button></div>
+        <div class="card" data-chg="修正 10 · 排序：即将开始正序在前、已结束倒序在后（v10 列表页实现反了）" data-chg-t="c">
+          <div class="card-h"><div class="card-t">所有比赛</div><div class="card-s" id="ctCount">4 场</div></div>
+          <div class="card-b">
+            <div class="tbl th ctrow"><span>比赛</span><span class="hide-640">平台</span><span>开始时间</span><span>状态</span><span class="hide-640"></span></div>
+            <div id="ctList">
+              <a class="tbl ctrow" data-st="up" data-mine="0" data-go="contest-detail" data-cd="0"><span>牛客小白月赛 141</span><span class="hide-640">牛客</span><span class="num"><span class="hide-640">2026-</span>12-04 19:00 <span class="muted">明天</span></span><span class="badge ac">即将开始</span><span class="link hide-640">详情 →</span></a>
+              <a class="tbl ctrow" data-st="up" data-mine="0" data-go="contest-detail" data-cd="1"><span>Codeforces Round 1012 (Div.2)</span><span class="hide-640">CodeForces</span><span class="num"><span class="hide-640">2026-</span>12-05 22:35 <span class="muted">后天</span></span><span class="badge ac">即将开始</span><span class="link">详情 →</span></a>
+              <a class="tbl ctrow" data-st="up" data-mine="0" data-go="contest-detail" data-cd="2"><span>【LGR-318-Div.2】洛谷 12 月月赛</span><span class="hide-640">洛谷</span><span class="num"><span class="hide-640">2026-</span>12-13 14:00 <span class="muted">10 天后</span></span><span class="badge ac">即将开始</span><span class="link">详情 →</span></a>
+              <a class="tbl ctrow" data-st="end" data-mine="0" data-go="contest-detail" data-cd="3"><span>AtCoder Beginner Contest 475</span><span class="hide-640">AtCoder</span><span class="num"><span class="hide-640">2026-</span>09-12 20:00</span><span class="badge other">已结束</span><span class="link">详情 →</span></a>
+            </div>
+            <div class="empty" id="ctEmpty" hidden>
+              <div class="ic"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4h11l-2 4 2 4H5"/></svg></div>
+              <h3>没有符合条件的比赛</h3><p>「我参加的」依赖参赛标记接口，本轮未画操作入口。</p>
+            </div>
+          </div>
+        </div>
+      </div></section>
+
+      <!-- ============ 比赛详情 ============ -->
+      <section class="screen" data-screen="contest-detail"><div class="stack">
+        <div class="cd-top">
+          <a class="link" data-go="contest">← 比赛列表</a>
+          <div class="seg-tabs" id="cdTabs"><button class="t on" data-cd="0">牛客 141</button><button class="t" data-cd="1">CF 1012</button><button class="t" data-cd="2">洛谷 12 月</button><button class="t" data-cd="3">ABC 475</button></div>
+        </div>
+        <div class="cd-head" data-chg="新增 · 比赛详情：标题区 + 倒计时 + 站内榜 / 参赛记录（交接单 §五.1 缺口）" data-chg-t="b">
+          <div>
+            <div class="cd-title"><span id="cdName">牛客小白月赛 141</span> <span class="badge ac" id="cdBadge">即将开始</span></div>
+            <div class="cd-meta"><span id="cdMeta">牛客 · 2026-12-04 19:00 开始</span><span class="dot" id="cdDot1">·</span><span id="cdRel">明天 19:00</span><span class="dot">·</span><span class="muted">时长接口未提供</span></div>
+          </div>
+          <div class="cd-right">
+            <div class="cd-count"><span id="cdCountL">距开始</span><b id="cdCount">23 小时</b></div>
+            <button class="btn" data-act="oj">在 OJ 打开 ↗</button>
+          </div>
+        </div>
+        <div class="grid2">
+          <div class="card">
+            <div class="card-h"><div class="card-t">站内榜</div><div class="card-s">本站用户在本场的 AC / 提交</div></div>
+            <div class="card-b">
+              <div data-cd-body="empty"><div class="empty">
+                <div class="ic"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 5H5v2a3 3 0 0 0 3 3M16 5h3v2a3 3 0 0 1-3 3"/><path d="M12 13v4M8 21h8"/></svg></div>
+                <h3>比赛还没开始</h3><p>结束后生成站内榜。</p>
+              </div></div>
+              <div data-cd-body="error" data-chg="新增 N3 · 错误态：卡片内错误条 + 重试，不弹 Toast、不整页遮罩" data-chg-t="b"><div class="err">
+                <span class="ic"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8v5M12 16.5v.5"/><circle cx="12" cy="12" r="9"/></svg></span>
+                <span><b>站内榜加载失败</b> · OJ 接口超时（12-03 20:00）</span>
+                <button class="btn" data-act="retry">重试</button>
+              </div></div>
+              <div data-cd-body="data">
+                <div class="tbl th" style="grid-template-columns:48px minmax(0,1fr) 80px 80px"><span>排名</span><span>用户</span><span class="num">AC</span><span class="num">提交</span></div>
+                <div class="tbl" style="grid-template-columns:48px minmax(0,1fr) 80px 80px;height:40px"><span class="num">1</span><span>梁德荣</span><span class="num">2</span><span class="num">2</span></div>
+                <p class="note">仅统计本站抓到的提交；没有提交的用户不上榜。</p>
+              </div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-h"><div class="card-t">我的参赛记录</div></div>
+            <div class="card-b">
+              <div data-cd-body="empty,error" data-chg="新增 N3 · 空态：图标 40 + 一句原因 + 一个动作" data-chg-t="b"><div class="empty">
+                <div class="ic"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13h5l2 3h4l2-3h5"/><path d="M5 5h14l2 8v6H3v-6z"/></svg></div>
+                <h3>你还没有提交</h3><p>开赛后在 OJ 提交，会自动同步到这里。</p>
+                <div class="act"><button class="btn" data-act="oj">在 OJ 打开 ↗</button></div>
+              </div></div>
+              <div data-cd-body="data"><div class="rows">
+                <div class="row"><span class="time num">10:10</span><span class="grow"><span class="qid">abc475_c</span> <span class="qname">AtCoder Beginner Contest 475 C</span></span><span class="badge ac">AC</span></div>
+                <div class="row"><span class="time num">08:50</span><span class="grow"><span class="qid">abc475_b</span> <span class="qname">ABC 475 B</span></span><span class="badge ac">AC</span></div>
+              </div></div>
+            </div>
+          </div>
+        </div>
+      </div></section>
+
+      <!-- ============ 训练（结构级） ============ -->
+      <section class="screen" data-screen="training"><div class="stack">
+        <div class="card heat-card">
+          <div class="heat-scroll"><div class="heat-main">
+            <div class="months"><span>1月</span><span>2月</span><span>3月</span><span>4月</span><span>5月</span><span>6月</span><span>7月</span><span>8月</span><span>9月</span><span>10月</span><span>11月</span><span>12月</span></div>
+            <div class="heat" id="heat2" role="img" aria-label="2026 年提交热力图：活跃 87 天，最长连续 4 天"></div>
+          </div></div>
+          <div class="heat-side">
+            <div class="hs-row">2026 年 · 提交</div>
+            <div class="hs-row"><span>活跃 <b>87</b> 天</span><span>最长连续 <b>4</b> 天</span></div>
+            <div class="hs-row">最近提交 12-03 12:05</div>
+            <div class="hs-row">同步 12-03 18:01</div>
+            <div class="hs-row only-640 muted">← 左右滑动看全年</div>
+            <div class="hs-row hs-legend"><span>少</span><i class="sq"></i><i class="sq l1"></i><i class="sq l2"></i><i class="sq l3"></i><i class="sq l4"></i><span>多</span></div>
+          </div>
+        </div>
+        <div class="grid2">
+          <div class="card" data-chg="新增 N3 · 加载态：卡头转圈 + 占位 150px，不整页遮罩" data-chg-t="b">
+            <div class="card-h"><div class="card-t">提交趋势</div><div class="card-s">最近 30 天</div><div class="r"><span class="spin"></span><span>加载中</span></div></div>
+            <div class="card-b"><div class="load-b"></div></div>
+          </div>
+          <div class="card">
+            <div class="card-h"><div class="card-t">平台 AC 率</div><div class="card-s">AC / 提交</div></div>
+            <div class="rate">
+              <div class="rate-row"><span>AtCoder</span><span class="b"><i style="width:75%"></i></span><span class="v">75%</span></div>
+              <div class="rate-row"><span>CodeForces</span><span class="b"><i style="width:53%"></i></span><span class="v">53%</span></div>
+              <div class="rate-row"><span>牛客</span><span class="b"><i style="width:0%"></i></span><span class="v">—</span></div>
+              <div class="rate-row"><span>洛谷</span><span class="b"><i style="width:0%"></i></span><span class="v">—</span></div>
+              <div class="rate-row"><span>QOJ</span><span class="b"><i style="width:0%"></i></span><span class="v">—</span></div>
+              <div class="rate-row"><span>力扣</span><span class="b"><i style="width:0%"></i></span><span class="v">—</span></div>
+            </div>
+          </div>
+        </div>
+      </div></section>
+
+      <!-- ============ 排行榜（结构级） ============ -->
+      <section class="screen" data-screen="rank"><div class="stack">
+        <div class="seg-tabs" id="rankSeg"><button class="t on" data-v="user">用户</button><button class="t" data-v="team">团队</button></div>
+        <div class="card" data-chg="修正 8 · 前 3 名 2px 色条 + 窄屏隐列顺序（组 ≤1024，提交数 ≤640）" data-chg-t="c">
+          <div class="card-h"><div class="card-t">排行榜</div><div class="card-s">按刷题数</div></div>
+          <div class="card-b">
+            <div data-rank="user">
+              <div class="tbl th rkrow"><span>排名</span><span>用户</span><span class="hide-1024">组</span><span class="num">刷题数</span><span class="num hide-640">提交数</span></div>
+              <div class="tbl top3 rkrow"><span class="num">1</span><span>王飞翔</span><span class="muted hide-1024">未分组</span><span class="num">824</span><span class="num hide-640">2845</span></div>
+              <div class="tbl top3 rkrow"><span class="num">2</span><span>梁德荣 <span class="me-tag">我</span></span><span class="muted hide-1024">未分组</span><span class="num">51</span><span class="num hide-640">93</span></div>
+              <div class="tbl top3 rkrow"><span class="num">3</span><span>何宁远</span><span class="muted hide-1024">未分组</span><span class="num">0</span><span class="num hide-640">0</span></div>
+            </div>
+            <div data-rank="team" hidden><div class="empty">
+              <div class="ic"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 5.2a3 3 0 0 1 0 5.6M17.5 14.5A6 6 0 0 1 21 20"/></svg></div>
+              <h3>还没有团队</h3><p>新建团队后，成员会按团队汇总排名。</p>
+              <div class="act"><a class="btn pri" data-go="profile">新建团队</a></div>
+            </div></div>
+          </div>
+        </div>
+      </div></section>
+
+      <!-- ============ 消息（结构级） ============ -->
+      <section class="screen" data-screen="bulletin"><div class="stack">
+        <div class="card">
+          <div class="card-h"><div class="card-t">公告</div><div class="r"><a class="link">全部已读</a></div></div>
+          <div class="card-b"><div class="rows">
+            <div class="row tall"><span class="badge ac">全站</span><span class="grow">本学期集训安排</span><span class="muted num">12-02</span></div>
+            <div class="row tall"><span class="badge other">系统</span><span class="grow">力扣数据同步完成</span><span class="muted num">12-01</span></div>
+          </div></div>
+        </div>
+        <div class="card"><div class="empty">
+          <div class="ic"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/></svg></div>
+          <h3>站内私信建设中</h3><p>私信功能将在下一阶段开放。</p>
+        </div></div>
+      </div></section>
+
+      <!-- ============ 登录 / 注册（结构级） ============ -->
+      <section class="screen" data-screen="login"><div class="auth"><div class="auth-box">
+        <div class="auth-brand"><span class="brand-mark">J</span><span class="brand-txt">JUFE Algo</span></div>
+        <div class="card auth-card">
+          <div class="seg-tabs auth-seg" id="authSeg"><button class="t on" data-a="login">登录</button><button class="t" data-a="reg">注册</button></div>
+          <form class="auth-form" data-a="login" onsubmit="return false">
+            <label class="fld"><span>用户名</span><input class="inp" name="f-4" placeholder="请输入用户名"></label>
+            <label class="fld"><span>密码</span><input class="inp" name="f-5" type="password" placeholder="请输入密码"></label>
+            <button class="btn pri lg" data-act="login">登录</button>
+          </form>
+          <form class="auth-form" data-a="reg" onsubmit="return false" hidden>
+            <label class="fld"><span>用户名</span><input class="inp" name="f-6" placeholder="请输入用户名"></label>
+            <label class="fld"><span>密码</span><input class="inp" name="f-7" type="password" placeholder="请输入密码"></label>
+            <label class="fld"><span>确认密码</span><input class="inp" name="f-8" type="password" placeholder="再输入一次"></label>
+            <label class="fld"><span>邀请码</span><input class="inp" name="f-9" placeholder="向教练索取"></label>
+            <button class="btn pri lg" data-act="reg">注册</button>
+          </form>
+          <div class="hint">注册需邀请码 · 忘记密码请联系管理员</div>
+        </div>
+      </div></div></section>
+
+      <!-- ============ 其余页面：只在导航留位 ============ -->
+      <section class="screen" data-screen="tasks"><div class="card"><div class="empty">
+        <div class="ic"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3" cy="6" r="1"/><circle cx="3" cy="12" r="1"/><circle cx="3" cy="18" r="1"/></svg></div>
+        <h3>任务系统建设中</h3><p>教练布置题单、周目标打卡将在下一阶段上线，本轮仅占位。</p>
+        <div class="plan"><span>教练发组任务</span><span>学生自建目标</span><span>自动判定 + 教练补确认</span></div>
+      </div></div></section>
+      <section class="screen" data-screen="problem"><div class="card"><div class="empty">
+        <div class="ic"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6z"/><path d="M9 9h7M9 13h7M9 17h4"/></svg></div>
+        <h3>题目 · 本轮未画</h3><p>导航留位；现有 Problem.vue 保持不动。</p>
+      </div></div></section>
+      <section class="screen" data-screen="star"><div class="card"><div class="empty">
+        <div class="ic"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 17l-5.4 2.8 1.1-6.1L3.2 9.4l6.1-.8z"/></svg></div>
+        <h3>收藏 · 本轮未画</h3><p>导航留位；现有 Star.vue 保持不动。</p>
+      </div></div></section>
+      <section class="screen" data-screen="activities"><div class="card"><div class="empty">
+        <div class="ic"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2-5 4 10 2-5h6"/></svg></div>
+        <h3>动态 · 本轮未画</h3><p>导航留位；现有 AllActivities.vue 保持不动。</p>
+      </div></div></section>
+      <section class="screen" data-screen="statistics"><div class="card"><div class="empty">
+        <div class="ic"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></div>
+        <h3>数据统计</h3><p>全站数据深度页，保留现有能力。</p>
+      </div></div></section>
+      <section class="screen" data-screen="dashboard"><div class="card" data-chg="新增 N3 · 无权限态：整页 403 卡（教练访问后台管理）" data-chg-t="b"><div class="empty">
+        <div class="ic"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></div>
+        <h3>仅管理员可见</h3><p>你当前是教练身份，没有后台管理权限。</p>
+        <div class="act"><a class="btn" data-go="group">去全组状态</a><a class="btn" data-go="home">返回主页</a></div>
+      </div></div></section>
+
+    </main>
+  </div>
+</div>
+
+<div class="demo-pop" id="chgPop" hidden></div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+(function(){
+  var root=document.documentElement, body=document.body;
+  function $(s,c){return (c||document).querySelector(s);}
+  function $$(s,c){return [].slice.call((c||document).querySelectorAll(s));}
+  function toast(msg){var t=$('#toast');t.textContent=msg;t.classList.add('on');clearTimeout(t._t);t._t=setTimeout(function(){t.classList.remove('on');},2200);}
+
+  /* ---- 工具条高度同步到 --bar（窄屏工具条会换行） ---- */
+  var demoBar=$('#demoBar');
+  function syncBar(){ root.style.setProperty('--bar', demoBar.offsetHeight+'px'); }
+  syncBar();
+
+  /* ---- 明 / 暗 ---- */
+  function setTheme(t){
+    var real=t;
+    if(t==='system'){real=window.matchMedia('(prefers-color-scheme: light)').matches?'light':'dark';}
+    root.setAttribute('data-theme',real);
+    $$('[data-t]').forEach(function(b){b.classList.toggle('on',b.dataset.t===t);});
+  }
+  $$('[data-t]').forEach(function(b){b.addEventListener('click',function(){setTheme(b.dataset.t);});});
+
+  /* ---- 页面切换 ---- */
+  var PAGES={
+    'home':['主页','今天也来刷两题吧','home','home'],
+    'home-empty':['主页','新用户 · 还没有绑定 OJ 账号','home-empty','home'],
+    'group':['全组状态','3 人 · 未分组 · 需关注优先','group','group'],
+    'profile':['我的资料','账号信息 · OJ 绑定 · 安全 · 偏好 · 隐私','profile','profile'],
+    'contest':['比赛','比赛列表与站内榜','contest','contest'],
+    'contest-detail':['比赛','比赛详情与站内榜','contest-detail','contest'],
+    'training':['训练','热力图与趋势','training','training'],
+    'rank':['排行榜','全站 / 团队排名','rank','rank'],
+    'bulletin':['消息','站内公告与私信','bulletin','bulletin'],
+    'login':['登录 / 注册','','login',null],
+    'tasks':['任务','建设中','tasks','tasks'],
+    'problem':['题目','本轮未画','problem','problem'],
+    'star':['收藏','本轮未画','star','star'],
+    'activities':['动态','本轮未画','activities','activities'],
+    'statistics':['数据统计','全站数据','statistics','statistics'],
+    'dashboard':['后台管理','仅管理员可见','dashboard','dashboard']
+  };
+  function show(id){
+    var d=PAGES[id]; if(!d) return;
+    $$('.screen').forEach(function(s){s.classList.toggle('on',s.dataset.screen===d[2]);});
+    $$('.nav-item,.space-row').forEach(function(n){n.classList.toggle('on',n.dataset.nav===d[3]);});
+    $('#topTitle').textContent=d[0]; $('#topSub').textContent=d[1];
+    body.classList.toggle('no-shell',d[3]===null);
+    body.classList.remove('nav-open');
+    window.scrollTo(0,0);
+  }
+  $$('.nav-item,.space-row').forEach(function(n){n.addEventListener('click',function(){show(n.dataset.nav);});});
+  document.addEventListener('click',function(e){
+    var g=e.target.closest('[data-go]'); if(!g) return;
+    show(g.dataset.go);
+    if(g.dataset.cd!==undefined) setCd(g.dataset.cd);
+  });
+
+  /* ---- 侧栏折叠 / 抽屉 ---- */
+  var mq860=window.matchMedia('(max-width:860px)');
+  $('#hamb').addEventListener('click',function(){ body.classList.toggle('nav-open'); });
+  $('#sbToggle').addEventListener('click',function(){ if(!mq860.matches) body.classList.toggle('collapsed'); });
+  $('#scrim').addEventListener('click',function(){body.classList.remove('nav-open');});
+  window.addEventListener('resize',function(){ if(mq860.matches) body.classList.remove('collapsed'); heatScroll(); syncBar(); });
+
+  /* ---- 去刷题菜单 ---- */
+  var goMenu=$('#goMenu');
+  $('#goBtn').addEventListener('click',function(e){e.stopPropagation();goMenu.classList.toggle('open');});
+  $$('.menu-i').forEach(function(m){m.addEventListener('click',function(){goMenu.classList.remove('open');toast('demo：打开 '+m.dataset.oj);});});
+  document.addEventListener('click',function(){goMenu.classList.remove('open');});
+
+  /* ---- 战报条：周期切换 ---- */
+  var PERIOD={today:[4,6],week:[4,6],month:[4,6],year:[51,93],all:[51,93]};
+  $('#periodSeg').addEventListener('click',function(e){
+    var b=e.target.closest('button'); if(!b) return;
+    $$('button',this).forEach(function(x){x.classList.toggle('on',x===b);});
+    var v=PERIOD[b.dataset.p];
+    $('#mAc').textContent=v[0]; $('#mSub').textContent=v[1];
+    $('#mRate').textContent=(v[0]/v[1]*100).toFixed(1)+'%';
+  });
+
+  /* ---- 热力图：v10 的 371 格（53 周 × 7 天）原样搬过来 ---- */
+  var HEAT='00000000000000000000000000000000000000000000000000000000000000000000000000000l10000000000000000000000000000000000000000l100000l100000l100000l100000l100000l100000l100000000000000l20000l1l20000l100000l100000l100l100l100l100l100l10l2l100l10l2000l10l2000l10l2000l10l200000l20000l1l20000l100000l100000l100000l1000l10l1000l1l2l10l20l1l200l20l1l200l20l1l200l20l1l200l20l1l200l20l1l200l20l1l200l20l1l200l20l1l200l20l1l200l20l1l200l2l2l1l200l2l20l200l2l20l200l2l20l20';
+  function fillHeat(el,str){
+    var s=str.replace(/l/g,''),h='';
+    for(var i=0;i<s.length;i++){h+=s[i]==='0'?'<i></i>':'<i class="l'+s[i]+'"></i>';}
+    el.innerHTML=h;
+  }
+  fillHeat($('#heat'),HEAT); fillHeat($('#heat2'),HEAT); fillHeat($('#heatE'),'0'.repeat(371));
+  function heatScroll(){ $$('.heat-scroll').forEach(function(w){ if(w.scrollWidth>w.clientWidth) w.scrollLeft=w.scrollWidth; }); }
+  heatScroll();
+
+  /* ---- 比赛列表筛选 ---- */
+  $('#ctFilter').addEventListener('click',function(e){
+    var b=e.target.closest('button'); if(!b) return;
+    $$('.t',this).forEach(function(x){x.classList.toggle('on',x===b);});
+    var f=b.dataset.f,n=0;
+    $$('#ctList .tbl').forEach(function(r){
+      var ok=(f==='all')||(f==='mine'?r.dataset.mine==='1':r.dataset.st===f);
+      r.hidden=!ok; if(ok) n++;
+    });
+    $('#ctEmpty').hidden=n>0;
+    $('#ctCount').textContent=n+' 场';
+  });
+
+  /* ---- 比赛详情：4 场切换 ---- */
+  var CD=[
+    {n:'牛客小白月赛 141',p:'牛客',c:'#e8552f',t:'2026-12-04 19:00',rel:'明天 19:00',cd:'23 小时',st:'即将开始',mode:'empty'},
+    {n:'Codeforces Round 1012 (Div.2)',p:'CodeForces',c:'#2563eb',t:'2026-12-05 22:35',rel:'后天 22:35',cd:'2 天 2 小时',st:'即将开始',mode:'error'},
+    {n:'【LGR-318-Div.2】洛谷 12 月月赛',p:'洛谷',c:'#12a3a3',t:'2026-12-13 14:00',rel:'10 天后 14:00',cd:'9 天 18 小时',st:'即将开始',mode:'empty'},
+    {n:'AtCoder Beginner Contest 475',p:'AtCoder',c:'#6b7280',t:'2026-09-12 20:00',rel:'',cd:'82 天前',st:'已结束',mode:'data'}
+  ];
+  function setCd(i){
+    i=+i||0; var c=CD[i];
+    $$('#cdTabs .t').forEach(function(t){t.classList.toggle('on',+t.dataset.cd===i);});
+    $('#cdName').textContent=c.n;
+    $('#cdBadge').textContent=c.st; $('#cdBadge').className='badge '+(c.st==='已结束'?'other':'ac');
+    $('#cdMeta').innerHTML='<i class="pdot" style="background:'+c.c+'"></i>'+c.p+' · '+c.t+' 开始';
+    $('#cdRel').textContent=c.rel; $('#cdDot1').textContent=c.rel?'·':'';
+    $('#cdCountL').textContent=c.st==='已结束'?'已结束':'距开始';
+    $('#cdCount').textContent=c.cd;
+    $$('[data-cd-body]').forEach(function(b){b.hidden=b.dataset.cdBody.split(',').indexOf(c.mode)<0;});
+  }
+  $('#cdTabs').addEventListener('click',function(e){
+    var b=e.target.closest('button'); if(b) setCd(b.dataset.cd);
+  });
+  setCd(0);
+
+  /* ---- 我的资料：子导航 / 折叠 / 换绑 ---- */
+  $('#subnav').addEventListener('click',function(e){
+    var a=e.target.closest('a'); if(!a) return;
+    $$('a',this).forEach(function(x){x.classList.toggle('on',x===a);});
+    var sec=document.getElementById(a.dataset.sec);
+    if(sec&&sec.classList.contains('fold')){sec.classList.add('open');sec.querySelector('.fold-h').setAttribute('aria-expanded','true');}
+    if(sec) sec.scrollIntoView({block:'nearest'});
+  });
+  $$('.fold-h').forEach(function(h){h.addEventListener('click',function(){
+    var f=h.parentElement; f.classList.toggle('open');
+    h.setAttribute('aria-expanded',f.classList.contains('open')?'true':'false');
+  });});
+  $('#sec-oj').addEventListener('click',function(e){
+    var b=e.target.closest('[data-act]'); if(!b) return;
+    var act=b.dataset.act, row=b.closest('.ojl'), cell=row&&row.querySelector('.oju');
+    if(act==='sync'){toast('已触发全部同步（demo）');return;}
+    if(act==='rebind'){
+      if(cell.querySelector('input')) return;
+      var old=cell.textContent;
+      cell.innerHTML='<input class="oj-input" name="oj-rebind" value="'+old.replace(/^@/,'')+'" aria-label="新用户名"><button class="btn pri" data-act="save">保存</button><button class="btn" data-act="cancel">取消</button>';
+      cell.querySelector('input').focus();
+      return;
+    }
+    if(act==='save'){cell.textContent='@'+cell.querySelector('input').value.trim();toast('已保存（demo）');return;}
+    if(act==='cancel'){cell.textContent=cell.dataset.old||'@';return;}
+    if(act==='unbind'){toast('已解绑（demo）');return;}
+    if(act==='bind'){
+      var v=cell.querySelector('input').value.trim();
+      toast(v?'已提交绑定（demo）':'请先输入用户名');
+    }
+  });
+
+  /* ---- 全组状态：排序 ---- */
+  $('#sortSeg').addEventListener('click',function(e){
+    var b=e.target.closest('button'); if(!b) return;
+    $$('.t',this).forEach(function(x){x.classList.toggle('on',x===b);});
+    var box=$('#ctRows'), rows=$$('.tbl',box);
+    rows.sort(function(x,y){
+      if(b.dataset.s==='att') return (y.dataset.att-x.dataset.att)||(y.dataset.ac-x.dataset.ac);
+      return y.dataset.ac-x.dataset.ac;
+    });
+    rows.forEach(function(r){box.appendChild(r);});
+  });
+
+  /* ---- 排行榜视图 / 登录注册 ---- */
+  $('#rankSeg').addEventListener('click',function(e){
+    var b=e.target.closest('button'); if(!b) return;
+    $$('.t',this).forEach(function(x){x.classList.toggle('on',x===b);});
+    $$('[data-rank]').forEach(function(p){p.hidden=p.dataset.rank!==b.dataset.v;});
+  });
+  $('#authSeg').addEventListener('click',function(e){
+    var b=e.target.closest('button'); if(!b) return;
+    $$('.t',this).forEach(function(x){x.classList.toggle('on',x===b);});
+    $$('.auth-form').forEach(function(f){f.hidden=f.dataset.a!==b.dataset.a;});
+  });
+  $$('[data-act="login"]').forEach(function(b){b.addEventListener('click',function(){show('group');toast('教练登录 → 全组状态');});});
+  $$('[data-act="reg"]').forEach(function(b){b.addEventListener('click',function(){show('home-empty');toast('注册成功 → 新用户首页');});});
+  /* demo 快捷：点侧栏底部的用户行 = 退出登录，回到登录页（正式页面走真实的退出登录接口） */
+  $('#sbUser').addEventListener('click',function(){show('login');toast('已退出登录（demo）');});
+  $$('[data-act="oj"],[data-act="retry"]').forEach(function(b){b.addEventListener('click',function(){toast(b.dataset.act==='retry'?'已重试（demo）':'demo：打开 OJ 比赛页');});});
+
+  /* ---- 「标出我的改动」：评审专用 demo 产物，正式页面不要带入（到本段结束） ---- */
+  var hlChk=$('#hlChk'), chgBtn=$('#chgBtn'), pop=$('#chgPop');
+  var CHG=$$('[data-chg]').map(function(el){
+    var scr=el.closest('.screen');
+    return {el:el,label:el.dataset.chg,type:el.dataset.chgT||'a',page:scr?scr.dataset.screen:null};
+  });
+  var NAME={}; Object.keys(PAGES).forEach(function(k){NAME[PAGES[k][2]]=PAGES[k][0];});
+  $('#chgN').textContent=CHG.length;
+  pop.innerHTML='<h4>改动清单 · 点击跳到该处（' + CHG.length + ' 处）</h4>';
+  CHG.forEach(function(c){
+    var b=document.createElement('button'); b.type='button'; b.className='pop-i';
+    b.innerHTML='<span class="tag '+c.type+'">'+(c.type==='a'?'推翻':c.type==='b'?'新增':'修正')+'</span><span class="pl"></span><span class="pg">'+(c.page?NAME[c.page]:'全局')+'</span>';
+    b.querySelector('.pl').textContent=c.label;
+    b.addEventListener('click',function(){
+      if(c.page) show(c.page);
+      pop.hidden=true;
+      c.el.scrollIntoView({block:'center'});
+      c.el.classList.add('flash');
+      setTimeout(function(){c.el.classList.remove('flash');},1300);
+    });
+    pop.appendChild(b);
+  });
+  hlChk.addEventListener('change',function(){
+    body.classList.toggle('hl',hlChk.checked);
+    chgBtn.hidden=!hlChk.checked;
+    if(!hlChk.checked) pop.hidden=true;
+    syncBar();
+  });
+  chgBtn.addEventListener('click',function(e){e.stopPropagation();pop.hidden=!pop.hidden;});
+
+  document.addEventListener('keydown',function(e){
+    if(e.key==='Escape'){goMenu.classList.remove('open');body.classList.remove('nav-open');pop.hidden=true;}
+  });
+
+  show('home');
+})();
+</script>
+</body>
+</html>

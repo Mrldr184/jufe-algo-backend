@@ -1,0 +1,121 @@
+// Package authz is the single authorization decision point (00 §3.4, 08 §0.1).
+//
+// Policy is a table: Action (resource.verb) x Role -> Constraint. Use cases call
+// Authorize as their first step; handlers never inspect roles themselves.
+// Frontend guards are display-only and are NOT an authority (03 §权限).
+package authz
+
+import (
+	"fmt"
+	"sort"
+
+	"jufe-algo/internal/platform/problem"
+)
+
+// Role is the iam.users.role CHECK enum (07 §3.2).
+type Role string
+
+const (
+	RoleStudent   Role = "STUDENT"
+	RoleAssistant Role = "ASSISTANT"
+	RoleAdmin     Role = "ADMIN"
+	RoleTeacher   Role = "TEACHER"
+)
+
+// Roles returns all roles in a stable order (test/table iteration).
+func Roles() []Role {
+	return []Role{RoleStudent, RoleAssistant, RoleAdmin, RoleTeacher}
+}
+
+// Principal is the authenticated actor.
+type Principal struct {
+	UserID string
+	Role   Role
+}
+
+// Attrs are the resource facts a constraint needs. Zero value means "none".
+type Attrs struct {
+	// OwnerID is the resource owner for Self constraints.
+	OwnerID string
+	// LeaderID is the team leader for SelfOrLeader constraints.
+	LeaderID string
+	// InAssistantScope reports whether the target belongs to a class the
+	// assistant is attached to (08 §0.1: 助教=本人选班班).
+	InAssistantScope bool
+}
+
+// Constraint is the per-role decision for one action.
+type Constraint int
+
+const (
+	// Deny rejects the action for this role.
+	Deny Constraint = iota
+	// Any allows the action for any principal with this role.
+	Any
+	// Self allows only when the principal owns the resource.
+	Self
+	// SelfOrLeader allows the owner or the team leader.
+	SelfOrLeader
+	// AssistantScope allows staff-wide for ADMIN/TEACHER and only in-scope for ASSISTANT.
+	AssistantScope
+)
+
+// Authorize is the only authorization entry point.
+//
+// Unknown actions are a programming error (500), not a user error: the vocabulary
+// is closed by the Action constants below.
+func Authorize(principal Principal, action Action, attrs Attrs) error {
+	if principal.UserID == "" || principal.Role == "" {
+		return problem.ErrUnauthenticated("请先登录。")
+	}
+	byRole, ok := policies[action]
+	if !ok {
+		return problem.ErrInternal(fmt.Sprintf("unknown authz action %q", action))
+	}
+	if allows(byRole[principal.Role], principal, attrs) {
+		return nil
+	}
+	return problem.ErrForbidden("无权执行该操作。")
+}
+
+// allows evaluates one constraint. Missing role entries default to Deny.
+func allows(constraint Constraint, principal Principal, attrs Attrs) bool {
+	switch constraint {
+	case Any:
+		return true
+	case Self:
+		return attrs.OwnerID != "" && attrs.OwnerID == principal.UserID
+	case SelfOrLeader:
+		if attrs.OwnerID != "" && attrs.OwnerID == principal.UserID {
+			return true
+		}
+		return attrs.LeaderID != "" && attrs.LeaderID == principal.UserID
+	case AssistantScope:
+		if principal.Role == RoleAssistant {
+			return attrs.InAssistantScope
+		}
+		return true
+	default:
+		return false
+	}
+}
+
+// Can reports whether the principal may perform action, without building an error.
+// Prefer Authorize in use cases; Can is for UI hints and tests.
+func Can(principal Principal, action Action, attrs Attrs) bool {
+	byRole, ok := policies[action]
+	if !ok {
+		return false
+	}
+	return allows(byRole[principal.Role], principal, attrs)
+}
+
+// Actions returns every action in the policy table, sorted (table-driven tests).
+func Actions() []Action {
+	actions := make([]Action, 0, len(policies))
+	for action := range policies {
+		actions = append(actions, action)
+	}
+	sort.Slice(actions, func(i, j int) bool { return actions[i] < actions[j] })
+	return actions
+}

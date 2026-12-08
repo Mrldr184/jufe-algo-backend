@@ -1,0 +1,63 @@
+# =============================================================================
+# root.yaml — 合并契约入口（文档 + 前端 openapi-typescript；CI 的 redocly lint/oasdiff 入口）
+# 组成：通过普通外部 $ref 引用 public.yaml / private.yaml 的 Path Item 与 components/ 共享组件。
+# 生成链：先 redocly bundle root.yaml 再 openapi-typescript；public/private 各自 bundle 后交 oapi-codegen（W0-03）。
+# W0 说明：private.yaml 尚无 operation（骨架），因此 paths 只引用 public.yaml；W1 起在下方追加 private 的 Path Item 引用。
+# =============================================================================
+openapi: 3.1.2
+info:
+  title: JUFE Algo API（合并契约）
+  version: 0.1.0
+  summary: 枫零社算法训练数据平台 · 全量 HTTP 契约
+  description: |
+    合并入口，供文档（Redocly）与前端 TS 类型（openapi-typescript）使用：
+
+    - public.yaml：公开接口（/api/auth/*、/api/plugin/*），oapi-codegen publicapi 生成入口。
+    - private.yaml：私有接口（其余 /api/*，会话 Cookie 鉴权），oapi-codegen privateapi 生成入口；W0 仅骨架。
+    - components/：problem（RFC 9457）、page、enums、errors、pagination、security 六类共享组件。
+    - 契约标准见 00 §5；每个 operation 显式 operationId（稳定 camelCase，禁止重复/留空）。
+    - OpenAPI 3.1 允许子集：type: [T, "null"] + 普通 $ref；禁 webhooks/callbacks/$dynamicRef/
+      unevaluatedProperties/复杂 oneOf 判别器（ADR-005 修订）。
+    - 系统探活 GET /healthz 在 /api 之外（W0-14 手写挂载），不属于本契约 operation。
+  license:
+    name: MIT
+    url: https://opensource.org/license/mit
+servers:
+  - url: /
+    description: 同源相对路径（Nginx 反代 /api/，前端与 API 同域；契约不固定主机名）。
+tags:
+  - name: auth
+    description: 公开认证：登录 / 当前会话 / 登出。
+  - name: plugin
+    description: 浏览器插件公开接口（W1+）。
+  - name: users
+    description: IAM 私有接口（W1+）。
+  - name: classes
+    description: ORG 私有接口（W1+）。
+  - name: teams
+    description: TEAM 私有接口（W1+）。
+  - name: oj-accounts
+    description: OJI 私有接口（W1+）。
+  - name: statistics
+    description: OJD 私有接口（W1+）。
+  - name: tasks
+    description: TASK 私有接口（W1+）。
+  - name: culture
+    description: CUL 私有接口（W1+）。
+  - name: bulletins
+    description: CNT 私有接口（W1+）。
+  - name: exports
+    description: EXP 私有接口（W1+）。
+  - name: ops
+    description: ADM/OPS 私有接口（W1+）。
+paths:
+  # ---- public（W0 最小端点集）----
+  /api/auth/session:
+    $ref: './public.yaml#/paths/~1api~1auth~1session'
+  # ---- private（W0 无 operation；W1 起追加，例如）----
+  # /api/users:
+  #   $ref: './private.yaml#/paths/~1api~1users'
+components:
+  securitySchemes:
+    sessionCookie:
+      $ref: './components/security.yaml#/securitySchemes/sessionCookie'

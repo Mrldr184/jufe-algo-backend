@@ -1,0 +1,90 @@
+// Package http is IAM's thin HTTP adapter: decode -> use case -> generated types.
+//
+// It implements the generated public StrictServerInterface session operations
+// (api/gen/go/public). No SQL, no business rules here (03 §1.1 #6).
+package http
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/google/uuid"
+	openapi_types "github.com/oapi-codegen/runtime/types"
+
+	publicapi "jufe-algo/api/gen/go/public"
+	"jufe-algo/internal/iam/app"
+	"jufe-algo/internal/platform/problem"
+)
+
+// SessionHandler implements the session operations of the public contract.
+type SessionHandler struct {
+	service *app.Service
+}
+
+// NewSessionHandler builds the handler around the IAM login service.
+func NewSessionHandler(service *app.Service) *SessionHandler {
+	return &SessionHandler{service: service}
+}
+
+var _ publicapi.StrictServerInterface = (*SessionHandler)(nil)
+
+// PostAuthSession verifies credentials and starts the session (08 §2.1 #1).
+func (h *SessionHandler) PostAuthSession(ctx context.Context, request publicapi.PostAuthSessionRequestObject) (publicapi.PostAuthSessionResponseObject, error) {
+	if request.Body == nil {
+		return nil, problem.ErrInvalid("请求体缺失。")
+	}
+	result, err := h.service.Login(ctx, request.Body.Username, request.Body.Password)
+	if err != nil {
+		return nil, err
+	}
+	return publicapi.PostAuthSession200JSONResponse{
+		Body:    sessionBody(result.User, result.CSRFToken),
+		Headers: publicapi.PostAuthSession200ResponseHeaders{CacheControl: noStore()},
+	}, nil
+}
+
+// GetAuthSession returns the current session or 401 (08 §2.1 #2).
+func (h *SessionHandler) GetAuthSession(ctx context.Context, _ publicapi.GetAuthSessionRequestObject) (publicapi.GetAuthSessionResponseObject, error) {
+	current, err := h.service.Current(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return publicapi.GetAuthSession200JSONResponse{
+		Body:    sessionBody(current.User, current.CSRFToken),
+		Headers: publicapi.GetAuthSession200ResponseHeaders{CacheControl: noStore()},
+	}, nil
+}
+
+// DeleteAuthSession destroys the session; idempotent (08 §2.1 #3).
+func (h *SessionHandler) DeleteAuthSession(ctx context.Context, _ publicapi.DeleteAuthSessionRequestObject) (publicapi.DeleteAuthSessionResponseObject, error) {
+	if err := h.service.Logout(ctx); err != nil {
+		return nil, err
+	}
+	return publicapi.DeleteAuthSession204Response{}, nil
+}
+
+// sessionBody maps the domain user onto the generated Session schema.
+func sessionBody(user app.User, csrfToken string) publicapi.Session {
+	id := uuid.MustParse(user.ID)
+	avatar := user.AvatarURL
+	return publicapi.Session{
+		CsrfToken: csrfToken,
+		User: publicapi.UserSummary{
+			Id:        openapi_types.UUID(id),
+			Username:  user.Username,
+			Name:      user.Name,
+			Role:      publicapi.UserRole(user.Role),
+			StudentId: user.StudentID,
+			AvatarUrl: &avatar,
+		},
+	}
+}
+
+// noStore marks session responses as uncacheable (contract documents it).
+func noStore() *string {
+	value := "no-store"
+	return &value
+}
+
+// ensure net/http stays a direct dependency of this adapter (status helpers).
+var _ = http.StatusOK

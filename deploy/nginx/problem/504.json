@@ -1,0 +1,8 @@
+{
+  "type": "about:blank",
+  "title": "Gateway timeout",
+  "status": 504,
+  "detail": "后端处理超时，请稍后重试。",
+  "code": "UNAVAILABLE",
+  "trace_id": ""
+}

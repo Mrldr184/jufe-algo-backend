@@ -34,13 +34,15 @@ flowchart LR
 
 | 目录 | 负责什么 |
 | --- | --- |
-| `cmd/server/` | 唯一启动入口：连数据库和 Redis、校验 schema 版本（`-migrate` 模式只执行一次性发布迁移）、组装各模块、起 HTTP 服务和后台任务 |
-| `app/user/` | 注册登录、个人资料、角色权限、团队、站内私信 |
-| `app/core_data/` | OJ 账号绑定与爬虫、提交/比赛记录、统计和缓存、公告、周报/成就快照 |
-| `app/common/` | 公共配置、数据库/Redis 初始化、迁移、队列、登录鉴权、模块间接口契约 |
-| `api/` | Protobuf 接口定义（[openapi.yaml](./openapi.yaml) 覆盖全部注册接口） |
-| `migrations/` | 数据库 SQL 迁移文件（直接编译进二进制） |
+| `cmd/server/` | 唯一启动入口：`serve`/`migrate`/`seed` 三个子命令；读 env、连数据库、组装各平台模块、起 HTTP 服务 |
+| `internal/platform/` | 平台内核（config/db/problem/httpkit/session 等）；业务域在 `internal/<domain>/` |
+| `api/openapi/` | HTTP 契约（OpenAPI 3.1：root/public/private + components）；旧 `openapi.yaml` 已于 W0-07 删除 |
+| `migrations/` | goose 单目录、全局递增编号的 SQL 迁移（真相源；schema 快照在 `db/schema/`） |
 | `deploy/` | 部署脚本、配置模板、systemd 服务模板、Docker 容器编排 |
+
+> 目录结构以 [docs/架构重构/00-契约与架构重构总纲.md](./docs/架构重构/00-契约与架构重构总纲.md) §3.1 为准；
+> 旧 `app/user`、`app/core_data`、`app/common`、`third_party/`、根 `openapi.yaml` 已于 W0-07 删除
+> （见 tag `legacy-before-greenfield`）。
 
 ## 运行前需要装什么
 
@@ -51,6 +53,10 @@ flowchart LR
 ## 快速跑起来
 
 ### 本地开发
+
+> **TODO(W0-07)**：下面这段仍是旧 v1 的跑法（`-migrate` / `-conf <目录>` + YAML 配置 + Redis）。
+> greenfield 骨架已改为 env 驱动：`DATABASE_URL=... go run ./cmd/server serve`（或 `migrate`/`seed`，
+> 见 `docs/架构重构/附录/H-W0执行手册.md` §6）。整段重写归 W1-B27，本次只加注释、不改正文。
 
 ```bash
 # 1) 启动本地 PostgreSQL 16 和 Redis 7（只绑本机 127.0.0.1）
@@ -144,7 +150,8 @@ bash deploy/scripts/deploy-release.sh
 
 ## 其他文档去哪看
 
-- 全部接口清单：[openapi.yaml](./openapi.yaml)
+- 全部接口清单：[api/openapi/root.yaml](./api/openapi/root.yaml)（旧根 `openapi.yaml` 已于 W0-07 删除）
+- 架构重构总纲 / 分阶段清单：[docs/架构重构/README.md](./docs/架构重构/README.md)
 - 完整部署与运维手册：[deploy/QUICKSTART.md](./deploy/QUICKSTART.md)（精简速览：[DEPLOYMENT.md](./DEPLOYMENT.md)）
 - 给开发者和 AI 看的规矩：[AGENTS.md](./AGENTS.md)
 - 历史版本变更：[CHANGELOG.md](./CHANGELOG.md)

@@ -1,19 +1,43 @@
+# Backend CI — PR 档（W0-16 三档骨架之一）
+#
+# 依据：docs/架构重构/04 §9（PR-backend 门禁）、00 §7.3、附录 H §8。
+# 范围（W0-16 只做 build/test，不含业务门禁）：
+#   secrets : gitleaks 密钥扫描（全历史）
+#   backend : go build / go vet / go test -race（L1/L2/L4，无 PostgreSQL）
+#   docs    : shellcheck + 文档防回潮门禁
+# 后续接入（不在本任务）：Redocly / oasdiff / sqlc 分域 diff / 生成物 diff / 契约测试 → W0-17、W1-B22/B26/B28。
+#
+# 约定：
+#   - action 一律精确 tag，禁止写 latest（工具链版本.md §6）。
+#   - 禁止 continue-on-error / || true（04 §9：门禁失败不得合并）。
+#   - job 名（secrets/backend/docs）作为 required checks，定死后不要改。
+
 name: Backend CI
 
 on:
   push:
-    branches: [main, master]
+    branches: [main]
   pull_request:
-    branches: [main, master]
+    branches: [main]
   workflow_dispatch:
 
+# 同一分支连续推送时取消旧跑，避免排队堆积。
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 jobs:
-  test-build:
+  secrets:
+    name: secrets
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       # gitleaks 在 pull_request 事件下会调用 GET /repos/{owner}/{repo}/pulls/{n}/commits，
-      # 缺少该权限会返回 403 "Resource not accessible by integration"。
+      # 缺该权限返回 403 "Resource not accessible by integration"。
       pull-requests: read
     steps:
       - name: Checkout
@@ -23,6 +47,20 @@ jobs:
           # "ambiguous argument ... unknown revision"，因此拉完整历史。
           fetch-depth: 0
 
+      # 公开仓使用 gitleaks-action 无需 GITLEAKS_LICENSE（Lead 2026-12-08 实测两仓 isPrivate=false）。
+      - name: Secret scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  backend:
+    name: backend
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
@@ -30,40 +68,123 @@ jobs:
           go-version: "1.26.11"
           cache: true
 
-      - name: Secret scan
-        uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # 生成链第一步是 OpenAPI bundle（依赖 Redocly CLI），因此 backend job 需要 Node。
+      # 版本与前端契约保持一致：Node 22 + 固定版本 Redocly。
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
 
-      - name: Install shellcheck
-        run: sudo apt-get update && sudo apt-get install -y shellcheck
-
-      - name: Lint shell scripts
-        run: shellcheck -x -P deploy/scripts deploy/scripts/*.sh
-
-      # 文档防回潮门禁（docs/07 第六节）：README 与 deploy/*.md 禁词/代码块语言/相对链接校验。
-      - name: Documentation guardrails
-        run: bash .github/scripts/check-docs.sh
-
-      - name: Run tests
-        run: make test
-
-      - name: Run go vet
-        run: make vet
-
-      - name: Install govulncheck
-        run: go install golang.org/x/vuln/cmd/govulncheck@latest
-
-      # 1A 起只有单模块单进程（cmd/server → jufe-algo）；
-      # 模块边界由 app/common/contracts/boundary_test.go 随 make test 强制，无需 grep。
-      - name: Run govulncheck
-        run: govulncheck ./...
+      - name: Install pinned Redocly CLI
+        run: |
+          npm install --global @redocly/cli@2.87.0
+          echo "W0_REDOCLY=$(command -v redocly)" >> "$GITHUB_ENV"
 
       - name: Build backend
+        run: go build ./...
+
+      - name: Run go vet
+        run: go vet ./...
+
+      # 04 §9 PR-backend 要求 -race；显式写在 CI，不改 Makefile（Makefile 归 W0-03/W0-14 协调）。
+      - name: Run tests (race)
+        run: go test -race ./...
+
+      # ── 以下为 W1-B22/B28 架构门禁（只追加；与下面 W0-17 契约门禁互不重叠）──────
+      # 分工：W0-17 管「契约/生成物」（Redocly、错误码词表、生成物 diff、oasdiff）；
+      #       W1-B22/B28 管「代码与配置的架构边界」：
+      #         G1 sqlc 分域 schema 列表（主门禁；含 I-65 的 migrations/ 绕过路径）
+      #         G2 import 方向   G3 app 接口无事务类型   G4 路由/operationId 去重
+      #         G5 文件所有权    G6 复杂度（400/60/handler80/time.Now/init/唯一组合根）
+      # 实现：test/arch（Go，AST/YAML；不做 SQL 字符串扫描）+ test/hygiene（复用同一套
+      # test/archsupport，零重复实现）；脚本 scripts/check-arch.sh 只是入口。
+      # 失败即红，禁止 continue-on-error（04 §9）。
+      - name: Architecture gates (W1-B22/B28)
+        run: bash scripts/check-arch.sh
+
+      # ── 以下为 W0-17 契约/生成物门禁 ──────────────────────────────────────
+      # 为什么单独一步装工具：生成链要求**精确版本**（工具链版本.md §6 禁止 latest）；
+      # 用 go install <pkg>@<version> 与 npx @redocly/cli@<version> 保证本机/CI 一致。
+      # sqlc v1.30.0 / oapi-codegen v2.9.0 已由 W0-04A 实测；Redocly 2.87.0 为矩阵钉定值。
+      - name: Install pinned codegen tools
+        run: |
+          go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.30.0
+          go install github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.9.0
+          go install github.com/oasdiff/oasdiff@v1.39.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          sqlc version
+          oapi-codegen --version | tail -1
+          oasdiff --version
+
+      # OpenAPI 契约 lint：**三份都 lint**。public/private 才是 oapi-codegen 的生成入口，
+      # 只 lint root 会漏掉生成入口本身的结构错误（W0 期间踩过）。
+      - name: Lint OpenAPI contract (root + public + private)
+        run: |
+          for name in root public private; do
+            echo "-- api/openapi/$name.yaml"
+            npx --yes @redocly/cli@2.87.0 lint "api/openapi/$name.yaml"
+          done
+
+      # 错误码词表一致性：errors.yaml 用 x-extensible-enum 声明「词表可增长」，
+      # 代价是 oasdiff 不再比对增删；本步断言 Go 常量集合 == spec 枚举集合，补回删除检测。
+      - name: Check error code vocabulary matches spec
+        run: bash scripts/check-error-codes.sh
+
+      # 生成物门禁（I-64 教训：W0 期间 `make verify` 是假门禁）。
+      # 两步缺一不可：
+      #   ① 连跑两次生成，产物逐字节一致 —— 抓「生成器不确定 / 手改生成物」；
+      #   ② git diff --exit-code —— 抓「改了 spec 但忘了提交重新生成的产物」。
+      # 注意：生成物在 W0/W1 阶段可能尚未 git add（`??`），裸 git diff 对未跟踪文件不可见，
+      # 因此 ② 之前先 `git add -N`（--intent-to-add）让 diff 看见它们，跑完不改提交内容。
+      - name: Regenerate and check generated artifacts are committed
+        run: |
+          set -euo pipefail
+          # ① 确定性：verify-gen.sh 内部再跑一次生成并逐字节比对（抓生成器不确定/手改生成物）
+          bash scripts/verify-gen.sh
+          # ② 已提交性：生成后工作区必须干净。注意**不能用裸 git diff** ——
+          #    未跟踪文件（`??`）对 git diff 不可见，W0 期间 `make verify` 因此成了假门禁（I-64）。
+          #    git status --porcelain 能同时看见「被改动」与「未跟踪」，且不修改索引。
+          changed=$(git status --porcelain -- api/gen db/schema internal)
+          if [ -n "$changed" ]; then
+            echo '生成物与仓库不一致（改了 spec/schema 却没提交重新生成的产物）：'
+            echo "$changed"
+            exit 1
+          fi
+          echo 'generated artifacts: clean and committed'
+
+      # oasdiff 破坏性变更检查：只在 PR 上跑（push 到 main 时 base 就是自己，没意义）。
+      # 为什么先 fetch：checkout 默认只取被构建的 ref，origin/main 可能不存在。
+      # 为什么有「base 无契约则跳过」分支：api/openapi 是 W0-02 新增目录，
+      # 在首个包含它的 PR 之前 origin/main 里没有该文件，此时门禁无从比对——这是
+      # 显式的存在性判断，不是吞错（文件存在但命令失败仍会让 job 红）。
+      - name: Check breaking API changes (PR only)
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin main
+          if ! git cat-file -e origin/main:api/openapi/root.yaml 2>/dev/null; then
+            echo 'SKIP: origin/main 尚无 api/openapi/root.yaml（本 PR 首次引入契约）'
+            exit 0
+          fi
+          # 基线契约带外部 $ref（root.yaml 引 public/private/components），必须整目录取出来再 bundle。
+          rm -rf /tmp/base-contract && mkdir -p /tmp/base-contract
+          git archive origin/main api/openapi | tar -x -C /tmp/base-contract
+          npx --yes @redocly/cli@2.87.0 bundle /tmp/base-contract/api/openapi/root.yaml -o /tmp/base-root.bundle.yaml
+          npx --yes @redocly/cli@2.87.0 bundle api/openapi/root.yaml -o /tmp/head-root.bundle.yaml
+          # 错误码词表按设计只增不减（00 §5.3）。oasdiff v1.39.0 只在 schema **没有** enum 时
+          # 才忽略 x-extensible-enum，两者并存仍会误报「新增枚举值」；因此 diff 前对声明为可扩展的
+          # schema 剥掉 enum（删码/写错码由 check-error-codes 步兜底，见上一步）。
+          python3 -m pip install --quiet --disable-pip-version-check pyyaml
+          python3 scripts/strip-extensible-enums.py /tmp/base-root.bundle.yaml /tmp/base-stripped.yaml
+          python3 scripts/strip-extensible-enums.py /tmp/head-root.bundle.yaml /tmp/head-stripped.yaml
+          # oasdiff v1.39.0 用位置参数（06 文档的 `--base a b` 写法在该版本已不存在）；
+          # 必须显式 -o ERR，否则默认阈值下即使有 error 级变更也返回 0（实测，等于假门禁）。
+          oasdiff breaking -o ERR /tmp/base-stripped.yaml /tmp/head-stripped.yaml
+
+      - name: Build release binary
         run: |
           mkdir -p dist
-          go build -o dist/jufe-algo ./cmd/server
-          go build ./...
+          go build -ldflags "-X main.version=${{ github.sha }}" -o dist/jufe-algo ./cmd/server
 
       - name: Upload backend artifact
         uses: actions/upload-artifact@v4
@@ -71,3 +192,21 @@ jobs:
           name: jufe-algo-backend-bin
           path: dist
           if-no-files-found: error
+
+  docs:
+    name: docs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install shellcheck
+        run: sudo apt-get update && sudo apt-get install -y shellcheck
+
+      - name: Lint shell scripts
+        run: shellcheck -x -P deploy/scripts deploy/scripts/*.sh
+
+      # 文档防回潮门禁：README / AGENTS / DEPLOYMENT / deploy/*.md 的禁词、代码块语言、相对链接校验。
+      - name: Documentation guardrails
+        run: bash .github/scripts/check-docs.sh

@@ -1,0 +1,217 @@
+# =============================================================================
+# public.yaml — 公开接口契约（oapi-codegen publicapi 生成入口；文档/TS 入口见 root.yaml）
+# 边界（ADR-005）：/api/auth/*、/api/plugin/*（及 /healthz，见 info 说明）。
+# W0 最小 operation 集：GET/POST/DELETE /api/auth/session；W1 起在本文件追加 /api/auth/claim-registrations、
+# /api/auth/teacher-registrations 与 /api/plugin/*。
+# 生成链：先 redocly bundle 再 oapi-codegen（W0-03）。
+# =============================================================================
+openapi: 3.1.2
+info:
+  title: JUFE Algo 公开 API（public）
+  version: 0.1.0
+  summary: 枫零社算法训练数据平台 · 公开接口
+  description: |
+    枫零社算法训练数据平台（JUFE Algo）公开接口契约。
+
+    - 覆盖范围（ADR-005）：/api/auth/*（W0：登录/当前会话/登出；W1 增加学生认领与教师邀请码注册）、
+      /api/plugin/*（W1+ 插件 claim/token/同步；不读 Cookie、按精确路径豁免 CSRF）。
+    - 私有接口见 private.yaml；文档与前端 TS 类型见 root.yaml；两者都用普通外部 $ref 引用本文件。
+    - 每个 operation 显式 operationId（稳定 camelCase，禁止重复/留空——留空会按路径推导，改路径即改接口）。
+    - OpenAPI 3.1 允许子集：type: [T, "null"] + 普通 $ref；禁 webhooks/callbacks/$dynamicRef/
+      unevaluatedProperties/复杂 oneOf 判别器（ADR-005 修订）。
+    - 系统探活 GET /healthz 位于 /api 之外，由 W0-14 手写挂载，不属于本契约 operation（W1 如纳入再补）。
+  license:
+    name: MIT
+    url: https://opensource.org/license/mit
+servers:
+  - url: /
+    description: 同源相对路径（Nginx 反代 /api/，浏览器与 API 同域）。
+tags:
+  - name: auth
+    description: 公开认证：登录 / 当前会话 / 登出（POST/GET/DELETE /api/auth/session）。
+  - name: plugin
+    description: 浏览器插件公开接口（W1+）：claim 以 body claim_code 为凭证；token/sync 用 Header Token；不读 Cookie、豁免 CSRF。
+paths:
+  /api/auth/session:
+    get:
+      operationId: getAuthSession
+      tags: [auth]
+      summary: 获取当前会话
+      description: |
+        返回当前登录用户与 CSRF token。未登录或会话失效返回 401 problem（UNAUTHENTICATED）；
+        改密/停用/删号递增 session_version 后旧会话立即失效。
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: 当前会话
+          headers:
+            Cache-Control:
+              description: 会话内容禁止缓存。
+              schema:
+                type: string
+              example: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+              examples:
+                student:
+                  summary: 已登录学生
+                  value:
+                    user:
+                      id: 0192f0c4-7a3b-7c4d-8e9f-0123456789ab
+                      username: s20230001
+                      name: 张三
+                      role: STUDENT
+                      student_id: '2023123456'
+                      avatar_url: ''
+                    csrf_token: Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdoaWo
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+    post:
+      operationId: postAuthSession
+      tags: [auth]
+      summary: 登录
+      description: |
+        用户名/密码明文 → Argon2id 校验 → 创建服务端会话（PostgreSQL scs）→ Set-Cookie + 返回 user 与 csrf_token。
+        成功 200（会话由 Cookie 承载，无 Location）。失败统一 401 UNAUTHENTICATED（不区分用户不存在/密码错）；
+        限流 5r/m（IP+账号，失败也计数），超限 429 + Retry-After。
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            examples:
+              student:
+                summary: 学生账号登录
+                value:
+                  username: s20230001
+                  password: correct-horse-battery-staple
+      responses:
+        '200':
+          description: 登录成功（Set-Cookie 写入会话 Cookie，无 Location）
+          headers:
+            Set-Cookie:
+              $ref: './components/security.yaml#/headers/SetSessionCookie'
+            Cache-Control:
+              description: 会话内容禁止缓存。
+              schema:
+                type: string
+              example: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+              examples:
+                student:
+                  summary: 登录成功
+                  value:
+                    user:
+                      id: 0192f0c4-7a3b-7c4d-8e9f-0123456789ab
+                      username: s20230001
+                      name: 张三
+                      role: STUDENT
+                      student_id: '2023123456'
+                      avatar_url: ''
+                    csrf_token: Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdoaWo
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '429':
+          $ref: './components/errors.yaml#/responses/RateLimited'
+    delete:
+      operationId: deleteAuthSession
+      tags: [auth]
+      summary: 登出
+      description: |
+        幂等登出：删除服务端会话并清除 Cookie。存在会话时校验 X-CSRF-Token（缺失/不匹配 403 CSRF_FAILED）；
+        无会话时直接 204（重复登出不报错）。成功响应同时下发清除 Cookie 的 Set-Cookie（Max-Age=0）。
+      security:
+        - sessionCookie: []
+        - {}
+      parameters:
+        - name: X-CSRF-Token
+          in: header
+          required: false
+          description: 存在会话时必填（双提交）；无会话的匿名登出不校验。
+          schema:
+            type: string
+            maxLength: 128
+      responses:
+        '204':
+          description: 已登出（无响应体）
+          headers:
+            Set-Cookie:
+              description: 清除会话 Cookie（过期时间置为过去）。
+              schema:
+                type: string
+              example: 'jufe_sid=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0'
+        '403':
+          $ref: './components/security.yaml#/responses/CsrfFailed'
+components:
+  securitySchemes:
+    sessionCookie:
+      $ref: './components/security.yaml#/securitySchemes/sessionCookie'
+    # pluginToken / pluginSessionToken 定义在 components/security.yaml（唯一来源），
+    # W1 追加 /api/plugin/* operation 时在此转出引用（W0 无插件 operation，提前引用会触发
+    # redocly no-unused-components 告警），届时同步更新本注释。
+  schemas:
+    UserRole:
+      $ref: './components/enums.yaml#/UserRole'
+    LoginRequest:
+      type: object
+      description: 登录请求体（用户名 + 密码明文，经 HTTPS 传输）。
+      required: [username, password]
+      additionalProperties: false
+      properties:
+        username:
+          type: string
+          description: 用户名（3..32，字母/数字/下划线）。
+          minLength: 3
+          maxLength: 32
+          pattern: '^[A-Za-z0-9_]{3,32}$'
+        password:
+          type: string
+          description: 密码明文（服务端 Argon2id 校验，不落日志）。
+          minLength: 1
+          maxLength: 128
+    UserSummary:
+      type: object
+      description: 当前登录用户摘要（不含邮箱/密码哈希等敏感字段）。
+      required: [id, username, name, role]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: UUIDv7 用户 ID。
+        username:
+          type: string
+          description: 用户名。
+        name:
+          type: string
+          description: 姓名/昵称（1..64）。
+        role:
+          $ref: '#/components/schemas/UserRole'
+        student_id:
+          type: [string, 'null']
+          description: 10 位学号；管理员/教师等未绑定学号时为 null。
+          pattern: '^[0-9]{10}$'
+        avatar_url:
+          type: string
+          description: 头像地址；空串表示未设置。
+    Session:
+      type: object
+      description: 会话响应：用户摘要 + 后续不安全方法使用的 CSRF token。
+      required: [user, csrf_token]
+      additionalProperties: false
+      properties:
+        user:
+          $ref: '#/components/schemas/UserSummary'
+        csrf_token:
+          type: string
+          description: CSRF 双提交令牌（32B crypto/rand，存服务端 session data）；Cookie 认证的不安全方法回传于 X-CSRF-Token。

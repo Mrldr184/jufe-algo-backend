@@ -1,0 +1,31 @@
+# 架构决策记录（ADR）索引
+
+> 预发布全量重构（2026-12-07）：无过渡期、无旧数据兼容、无回滚承诺；所有决策按「最佳架构」重定。
+
+| ADR | 标题 | 状态 |
+| --- | --- | --- |
+| [ADR-001](./ADR-001-认证传输采用同源Cookie会话.md) | 认证传输采用同源 Cookie 会话 | Accepted |
+| [ADR-002](./ADR-002-无URL版本化.md) | 无 URL 版本化：/api 为唯一基线 | Accepted |
+| [ADR-003](./ADR-003-PostgreSQL作为唯一状态存储.md) | PostgreSQL 作为唯一状态存储（去掉 Redis） | Accepted |
+| [ADR-004](./ADR-004-River作为作业队列与调度.md) | River 作为作业队列与定时调度 | Accepted |
+| [ADR-005](./ADR-005-标准库net-http加OpenAPI生成.md) | 标准库 net/http + OpenAPI 生成服务端 | Accepted |
+| [ADR-006](./ADR-006-pgx加sqlc替代GORM.md) | pgx + sqlc 替代 GORM | Accepted |
+| [ADR-007](./ADR-007-每域PostgreSQL-schema.md) | 每域一个 PostgreSQL schema | Accepted |
+| [ADR-008](./ADR-008-UUIDv7主键与公开ID.md) | UUIDv7 主键与字符串公开 ID | Accepted |
+| [ADR-009](./ADR-009-审计独立写不阻塞业务.md) | 审计独立写、失败不阻塞业务 | Accepted |
+| [ADR-010](./ADR-010-限流响应头采用草案结构化字段.md) | 限流响应头采用草案 -12 | Accepted |
+| [ADR-011](./ADR-011-422语义错误与413请求体过大.md) | 422 语义错误与 413 请求体过大 | Accepted |
+| [ADR-012](./ADR-012-排行榜快照与keyset游标.md) | 排行榜快照 + keyset 游标 | Accepted |
+| [ADR-013](./ADR-013-前端feature模块与生成客户端.md) | 前端 feature 模块 + 生成客户端 | Accepted |
+| [ADR-014](./ADR-014-Node22与工具链锁定.md) | Node 22 与工具链锁定 | Accepted |
+| [ADR-015](./ADR-015-文档入后端仓库并跟踪.md) | 文档入后端仓库并跟踪 | Accepted |
+| [ADR-016](./ADR-016-空库重建与无兼容承诺.md) | 空库重建、无兼容、无回滚承诺 | Accepted |
+| [ADR-017](./ADR-017-Argon2id与无客户端预哈希.md) | Argon2id + 无客户端预哈希 | Accepted |
+| [ADR-018](./ADR-018-题目key入库归一与LeetCode口径.md) | 题目 key 入库归一 + LeetCode 口径 | Accepted |
+| [ADR-019](./ADR-019-跨域读白名单不建只读视图.md) | 跨域读白名单（不建只读视图） | Accepted |
+
+## 规则
+
+- 新增/更改影响全局的决策必须先写 ADR；代码评审以 ADR 为准。
+- ADR 是历史的：已 Accepted 不静默改；推翻需新 ADR 并在旧 ADR 标注 Superseded。
+- 2026-12-07 W0 文档整改：ADR-001/005/007/013/014 追加「修订」段（不改原决定正文）；新增 ADR-019。

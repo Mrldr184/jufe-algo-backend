@@ -1,0 +1,222 @@
+package app_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"jufe-algo/internal/iam/app"
+	"jufe-algo/internal/iam/internal/domain"
+	"jufe-algo/internal/platform/problem"
+)
+
+// fakeUsers is the repo port double.
+type fakeUsers struct {
+	byName map[string]domain.User
+	byID   map[string]domain.User
+	err    error
+}
+
+func (f *fakeUsers) FindForLogin(ctx context.Context, username string) (domain.User, error) {
+	if f.err != nil {
+		return domain.User{}, f.err
+	}
+	user, ok := f.byName[username]
+	if !ok {
+		return domain.User{}, domain.ErrInvalidCredentials
+	}
+	return user, nil
+}
+
+func (f *fakeUsers) FindByID(ctx context.Context, userID string) (domain.User, error) {
+	if f.err != nil {
+		return domain.User{}, f.err
+	}
+	user, ok := f.byID[userID]
+	if !ok {
+		return domain.User{}, domain.ErrInvalidCredentials
+	}
+	return user, nil
+}
+
+// fakeSession records what the use case did to the session.
+type fakeSession struct {
+	userID    string
+	csrf      string
+	loginFor  string
+	loginVer  int
+	logoutHit bool
+}
+
+func (f *fakeSession) UserID(ctx context.Context) string { return f.userID }
+
+func (f *fakeSession) CSRFToken(ctx context.Context) string { return f.csrf }
+
+func (f *fakeSession) Login(ctx context.Context, userID string, sessionVersion int) (string, error) {
+	f.loginFor, f.loginVer = userID, sessionVersion
+	f.userID, f.csrf = userID, "csrf-token-after-login"
+	return f.csrf, nil
+}
+
+func (f *fakeSession) Logout(ctx context.Context) error {
+	f.logoutHit = true
+	f.userID, f.csrf = "", ""
+	return nil
+}
+
+// okVerifier treats the literal hash "good" as a match.
+func okVerifier(password, hash string) (bool, error) { return hash == "good" && password != "", nil }
+
+func activeUser() domain.User {
+	return domain.User{
+		ID:             "0192f0c4-7a3b-7c4d-8e9f-0123456789ab",
+		Username:       "jufe_admin",
+		Name:           "管理员",
+		Role:           domain.RoleAdmin,
+		Status:         domain.StatusActive,
+		PasswordHash:   "good",
+		SessionVersion: 7,
+	}
+}
+
+// newService wires the fakes.
+func newService(users *fakeUsers, sessions *fakeSession) *app.Service {
+	return app.NewService(users, sessions, okVerifier)
+}
+
+// TestLoginSuccess starts a session and stamps the version.
+func TestLoginSuccess(t *testing.T) {
+	user := activeUser()
+	sessions := &fakeSession{}
+	service := newService(&fakeUsers{byName: map[string]domain.User{user.Username: user}}, sessions)
+
+	result, err := service.Login(context.Background(), user.Username, "any-password")
+	if err != nil {
+		t.Fatalf("login: %v", err)
+	}
+	if result.CSRFToken != "csrf-token-after-login" {
+		t.Fatalf("csrf = %q", result.CSRFToken)
+	}
+	if sessions.loginFor != user.ID {
+		t.Fatalf("session user = %q", sessions.loginFor)
+	}
+	if sessions.loginVer != user.SessionVersion {
+		t.Fatalf("session_version = %d, want %d (W1-B07 compares it on every request)", sessions.loginVer, user.SessionVersion)
+	}
+}
+
+// TestLoginFailuresAreIndistinguishable is the anti-enumeration assertion.
+func TestLoginFailuresAreIndistinguishable(t *testing.T) {
+	active := activeUser()
+	cases := []struct {
+		name  string
+		user  domain.User
+		found bool
+	}{
+		{"unknown user", domain.User{}, false},
+		{"disabled", withStatus(active, domain.StatusDisabled), true},
+		{"left", withStatus(active, domain.StatusLeft), true},
+		{"graduated", withStatus(active, domain.StatusGraduated), true},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			users := &fakeUsers{byName: map[string]domain.User{}}
+			if testCase.found {
+				users.byName[active.Username] = testCase.user
+			}
+			service := newService(users, &fakeSession{})
+			_, err := service.Login(context.Background(), active.Username, "any-password")
+			if err == nil {
+				t.Fatal("expected failure")
+			}
+			if code := problem.AsError(err).Code; code != problem.Unauthenticated {
+				t.Fatalf("code = %s, want UNAUTHENTICATED", code)
+			}
+		})
+	}
+}
+
+// TestLoginWrongPassword is the timing-independent wrong-password branch.
+func TestLoginWrongPassword(t *testing.T) {
+	user := activeUser()
+	user.PasswordHash = "different"
+	service := newService(&fakeUsers{byName: map[string]domain.User{user.Username: user}}, &fakeSession{})
+	_, err := service.Login(context.Background(), user.Username, "any-password")
+	if err == nil {
+		t.Fatal("expected failure")
+	}
+	if code := problem.AsError(err).Code; code != problem.Unauthenticated {
+		t.Fatalf("code = %s, want UNAUTHENTICATED", code)
+	}
+}
+
+// TestLoginBadShapeFailsBeforeDatabase keeps malformed input off the repo.
+func TestLoginBadShapeFailsBeforeDatabase(t *testing.T) {
+	users := &fakeUsers{err: errors.New("repo must not be called")}
+	service := newService(users, &fakeSession{})
+	if _, err := service.Login(context.Background(), "", "short"); err == nil {
+		t.Fatal("expected failure")
+	}
+}
+
+// TestLoginRepoErrorIsInternal keeps infrastructure failures distinguishable
+// server-side (500) rather than masking them as bad credentials.
+func TestLoginRepoErrorIsInternal(t *testing.T) {
+	users := &fakeUsers{err: errors.New("db down")}
+	service := newService(users, &fakeSession{})
+	_, err := service.Login(context.Background(), "jufe_admin", "any-password")
+	if err == nil {
+		t.Fatal("expected failure")
+	}
+	if problem.AsError(err) != nil {
+		t.Fatalf("infra error must stay a plain error (mapped to 500), got %v", err)
+	}
+}
+
+// TestCurrentRequiresSession covers the anonymous GET branch.
+func TestCurrentRequiresSession(t *testing.T) {
+	service := newService(&fakeUsers{}, &fakeSession{})
+	_, err := service.Current(context.Background())
+	if err == nil {
+		t.Fatal("expected failure")
+	}
+	if code := problem.AsError(err).Code; code != problem.Unauthenticated {
+		t.Fatalf("code = %s", code)
+	}
+}
+
+// TestCurrentReturnsFreshUserData proves GET re-reads the row (rename visible).
+func TestCurrentReturnsFreshUserData(t *testing.T) {
+	user := activeUser()
+	user.Name = "改名后"
+	sessions := &fakeSession{userID: user.ID, csrf: "csrf-existing"}
+	service := newService(&fakeUsers{byID: map[string]domain.User{user.ID: user}}, sessions)
+
+	result, err := service.Current(context.Background())
+	if err != nil {
+		t.Fatalf("current: %v", err)
+	}
+	if result.User.Name != "改名后" {
+		t.Fatalf("name = %q", result.User.Name)
+	}
+	if result.CSRFToken != "csrf-existing" {
+		t.Fatalf("csrf = %q", result.CSRFToken)
+	}
+}
+
+// TestLogoutIsIdempotent covers DELETE (no session is not an error).
+func TestLogoutIsIdempotent(t *testing.T) {
+	sessions := &fakeSession{}
+	service := newService(&fakeUsers{}, sessions)
+	if err := service.Logout(context.Background()); err != nil {
+		t.Fatalf("logout: %v", err)
+	}
+	if !sessions.logoutHit {
+		t.Fatal("logout must reach the session manager")
+	}
+}
+
+func withStatus(user domain.User, status string) domain.User {
+	user.Status = status
+	return user
+}

@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2016 # single-quoted nginx $variables are intentional in this script
+# =============================================================================
+# deploy/scripts/check-nginx.sh — 本地校验 W1-B27 Nginx 模板（不碰服务器）
+#
+# 用法：
+#   bash deploy/scripts/check-nginx.sh              # 语法校验（明文 + HTTPS 两套站点）
+#   bash deploy/scripts/check-nginx.sh --smoke      # 额外做 429/413/502 problem JSON 实测
+#
+# 原理：把 deploy/nginx/ 模板用测试值 envsubst 渲染成一套临时 nginx 配置，挂进
+#   nginx:alpine 容器跑 nginx -t（--smoke 时再起容器 + 本地 HTTP 上游做真实请求断言）。
+# 不连生产、不改本机 nginx、不需要 root。
+# =============================================================================
+set -euo pipefail
+
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo_dir="$(cd "${script_dir}/../.." && pwd)"
+tpl_dir="${repo_dir}/deploy/nginx"
+smoke=0
+[[ "${1:-}" == "--smoke" ]] && smoke=1
+
+IMAGE="${NGINX_TEST_IMAGE:-nginx:alpine}"
+SITE="algo-test"
+API_UPSTREAM="127.0.0.1:18000"
+PROBLEM_JSON_ROOT="/etc/nginx/problem-root"
+
+work="$(mktemp -d)"
+trap 'rm -rf "${work}"' EXIT
+
+die() { echo "ERROR: $*" >&2; exit 1; }
+command -v docker >/dev/null 2>&1 || die "docker not found (needed for nginx:alpine)"
+
+# Docker Desktop on Windows cannot bind-mount MSYS paths (/tmp/...); convert to a
+# Windows path when cygpath exists. On Linux this is a no-op.
+hostpath() {
+  if command -v cygpath >/dev/null 2>&1; then cygpath -w "$1"; else printf '%s' "$1"; fi
+}
+
+# Only substitute our own template variables; nginx runtime variables
+# ($host/$request_method/...) must stay intact. envsubst without an explicit
+# whitelist would blank every $var, including the map key expression.
+render() { # render <tpl> <out>
+  local tpl="$1" out="$2"
+  [[ -f "${tpl}" ]] || die "missing template: ${tpl}"
+  # Values below are CONTAINER paths: the rendered config is meant to be read
+  # inside the nginx:alpine container (mounted at /etc/nginx/...).
+  # MSYS2_ENV_CONV_EXCL stops Git Bash from rewriting POSIX-looking env values
+  # into Windows paths when envsubst (a native mingw binary) is launched.
+  export MSYS2_ENV_CONV_EXCL='SITE;DOMAIN;NGINX_PORT;APP_ROOT;API_UPSTREAM;PROBLEM_JSON_ROOT;ACME_WEBROOT;NGINX_SITE_NAME;SSL_CERT_PATH;SSL_KEY_PATH'
+  export SITE DOMAIN NGINX_PORT APP_ROOT API_UPSTREAM PROBLEM_JSON_ROOT ACME_WEBROOT
+  export NGINX_SITE_NAME SSL_CERT_PATH SSL_KEY_PATH
+  DOMAIN="localhost"; NGINX_PORT="8088"; APP_ROOT="/srv/app"
+  ACME_WEBROOT="/var/www/certbot"; NGINX_SITE_NAME="${SITE}"
+  SSL_CERT_PATH="/etc/nginx/ssl/server.crt"; SSL_KEY_PATH="/etc/nginx/ssl/server.key"
+  envsubst '${SITE} ${DOMAIN} ${NGINX_PORT} ${APP_ROOT} ${API_UPSTREAM} ${PROBLEM_JSON_ROOT} ${ACME_WEBROOT} ${NGINX_SITE_NAME} ${SSL_CERT_PATH} ${SSL_KEY_PATH}' \
+    < "${tpl}" > "${out}"
+}
+
+# --- 1. 渲染模板 -------------------------------------------------------------
+mkdir -p "${work}/snippets" "${work}/sites" "${work}/ssl" "${work}/problem-root/problem"
+render "${tpl_dir}/algo-http.inc.tpl"              "${work}/snippets/${SITE}-http.inc"
+render "${tpl_dir}/algo-server.inc.tpl"            "${work}/snippets/${SITE}-server.inc"
+render "${tpl_dir}/algo-locations.conf.tpl"       "${work}/snippets/${SITE}-locations.conf"
+render "${tpl_dir}/algo-proxy.inc.tpl"            "${work}/snippets/${SITE}-proxy.inc"
+render "${tpl_dir}/algo-site-http.conf.tpl"       "${work}/sites/${SITE}.conf"
+render "${tpl_dir}/algo-site-ssl.conf.tpl"        "${work}/sites/${SITE}-ssl.conf"
+cp "${tpl_dir}"/problem/*.json                    "${work}/problem-root/problem/"
+
+# 自签证书（仅语法校验用；不参与任何真实流量）。
+# 用 -config 而不是 -subj：Git Bash/MSYS 会把 "/CN=..." 当路径改写（跨平台坑）。
+cat > "${work}/ssl/req.cnf" <<'CNF'
+[req]
+distinguished_name = dn
+x509_extensions = v3_req
+prompt = no
+[dn]
+CN = localhost
+[v3_req]
+basicConstraints = CA:FALSE
+subjectAltName = DNS:localhost,IP:127.0.0.1
+CNF
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -config "${work}/ssl/req.cnf" \
+  -keyout "${work}/ssl/server.key" -out "${work}/ssl/server.crt" >/dev/null 2>&1
+
+cat > "${work}/nginx.conf" <<'CONF'
+worker_processes 1;
+error_log /dev/stderr warn;
+pid /tmp/nginx.pid;
+events { worker_connections 64; }
+http {
+    include /etc/nginx/mime.types;
+    default_type application/octet-stream;
+    access_log off;
+    include /etc/nginx/conf.d/*.conf;
+}
+CONF
+
+# --- 2. nginx -t（两套站点各测一次）-----------------------------------------
+for site_file in "${SITE}.conf" "${SITE}-ssl.conf"; do
+  mkdir -p "${work}/conf.d"
+  rm -f "${work}/conf.d/"*.conf
+  cp "${work}/sites/${site_file}" "${work}/conf.d/site.conf"
+  echo "Checking ${site_file} ..."
+  docker run --rm \
+    -v "$(hostpath "${work}/nginx.conf"):/etc/nginx/nginx.conf:ro" \
+    -v "$(hostpath "${work}/conf.d"):/etc/nginx/conf.d:ro" \
+    -v "$(hostpath "${work}/snippets"):/etc/nginx/snippets:ro" \
+    -v "$(hostpath "${work}/problem-root"):/etc/nginx/problem-root:ro" \
+    -v "$(hostpath "${work}/ssl"):/etc/nginx/ssl:ro" \
+    "${IMAGE}" nginx -t
+done
+echo "nginx -t OK（http 与 ssl 两套站点）"
+
+# --- 3. 静态规则断言（纯文本，不依赖容器）----------------------------------
+# 渲染后上游已替换成实际地址；断言 proxy_pass 不带 URI（即不拼 /v1）。
+grep -q "proxy_pass http://${API_UPSTREAM};" "${work}/snippets/${SITE}-locations.conf" \
+  || die "locations snippet must proxy_pass without URI (no /v1 rewrite)"
+if grep -qE 'proxy_pass http://[^;]*/v1' "${work}/snippets/${SITE}-locations.conf"; then
+  die "locations snippet still rewrites to /v1"
+fi
+grep -q 'map $request_method $login_key' "${work}/snippets/${SITE}-http.inc" \
+  || die "missing map \$request_method \$login_key (POST-only login rate limit)"
+grep -q 'limit_req_zone $login_key zone=algo_login' "${work}/snippets/${SITE}-http.inc" \
+  || die "algo_login zone must key on \$login_key"
+grep -q 'error_page 429 /problem/429.json;' "${work}/snippets/${SITE}-server.inc" \
+  || die "missing 429 problem error_page"
+grep -q 'default_type application/problem+json;' "${work}/snippets/${SITE}-server.inc" \
+  || die "problem files must be served as application/problem+json"
+grep -q 'try_files $uri =404;' "${work}/snippets/${SITE}-locations.conf" \
+  || die "userscript must 404 instead of SPA fallback"
+echo "static assertions OK（/api 直通、POST-only 登录限流、problem 错误页、userscript 404）"
+
+# --- 4. 可选：429 / 413 / 502 problem JSON 实测 ------------------------------
+if (( smoke == 1 )); then
+  bash "${script_dir}/check-nginx-smoke.sh" "${work}"
+fi
+
+echo "check-nginx: PASS"

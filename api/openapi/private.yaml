@@ -1,0 +1,58 @@
+# =============================================================================
+# private.yaml — 私有接口契约（oapi-codegen privateapi 生成入口；文档/TS 入口见 root.yaml）
+# 边界（ADR-005）：其余 /api/*（/api/users、/api/classes、/api/teams、/api/oj-accounts、/api/rankings、
+# /api/tasks、/api/culture/*、/api/bulletins、/api/export-jobs、/api/operation-logs 等，见 08 §4）。
+# 鉴权：全部私有 operation 默认浏览器会话 Cookie（sessionCookie）；不安全方法还须 X-CSRF-Token 双提交。
+# W0 阶段：仅建立文件 / security / tag 骨架，**不定义任何 W1+ 业务 operation**（不发明端点）。
+# 生成链：先 redocly bundle 再 oapi-codegen（W0-03）。
+# =============================================================================
+openapi: 3.1.2
+info:
+  title: JUFE Algo 私有 API（private）
+  version: 0.1.0
+  summary: 枫零社算法训练数据平台 · 私有接口
+  description: |
+    枫零社算法训练数据平台（JUFE Algo）私有接口契约。全部 operation 默认要求会话 Cookie（sessionCookie），
+    不安全方法还须 X-CSRF-Token 双提交（ADR-001）。插件公开接口在 public.yaml，不属于本文件。
+
+    **W0 阶段本文件只有骨架（paths 为空）**：W1 起按域追加 operation，tag 词汇表已在此固定；
+    每个 operation 必须显式 operationId（稳定 camelCase，禁止重复/留空）。
+    OpenAPI 3.1 允许子集同 public.yaml：type: [T, "null"] + 普通 $ref；禁 webhooks/callbacks/$dynamicRef/
+    unevaluatedProperties/复杂 oneOf 判别器。
+  license:
+    name: MIT
+    url: https://opensource.org/license/mit
+servers:
+  - url: /
+    description: 同源相对路径（Nginx 反代 /api/，浏览器与 API 同域）。
+tags:
+  - name: users
+    description: IAM：用户列表/详情/改密/密码重置（W1+）。
+  - name: classes
+    description: ORG：班级治理/成员/名单导入（W1+）。
+  - name: teams
+    description: TEAM：团队/成员/申请/转让（W1+）。
+  - name: oj-accounts
+    description: OJI：OJ 绑定/换绑/解绑、同步任务、插件授权（W1+）。
+  - name: statistics
+    description: OJD：个人/班级/团队统计、排行榜、提交、比赛（W1+）。
+  - name: tasks
+    description: TASK：任务/判定/统计/进度/归档（W1+）。
+  - name: culture
+    description: CUL：文化文章/审核/互动/荣誉墙/图片（W1+）。
+  - name: bulletins
+    description: CNT：公告/会话/广播（W1+）。
+  - name: exports
+    description: EXP：历史做题记录导出（W1+）。
+  - name: ops
+    description: ADM/OPS：操作日志/系统配置/后台治理（W1+）。
+security:
+  - sessionCookie: []
+paths: {}
+components:
+  securitySchemes:
+    sessionCookie:
+      $ref: './components/security.yaml#/securitySchemes/sessionCookie'
+  parameters:
+    CsrfToken:
+      $ref: './components/security.yaml#/parameters/CsrfToken'

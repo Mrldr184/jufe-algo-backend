@@ -1,0 +1,33 @@
+# =============================================================================
+# 共享组件：游标分页参数（W0-02 完整示例）
+# 口径来源：00 §5.1 #5/#6（limit+cursor；页对象见 page.yaml；不返回 total；query 参数 snake_case，
+#           未知参数 400）、ADR-012（排行榜 keyset 游标）。
+# 约定：所有列表接口复用本组参数；sort 由各资源在 operation 的 parameters 中单独声明（+field / -field）。
+# =============================================================================
+parameters:
+  Limit:
+    name: limit
+    in: query
+    required: false
+    description: 页大小，取值 1..100，默认 20。
+    schema:
+      type: integer
+      minimum: 1
+      maximum: 100
+      default: 20
+    example: 20
+  Cursor:
+    name: cursor
+    in: query
+    required: false
+    description: |
+      不透明游标（keyset 分页）。首次请求省略；下一页从上一页响应 next 链接原样取用，
+      客户端不得解析或自行构造。
+    schema:
+      type: string
+      maxLength: 512
+    example: eyJpZCI6IjAxOTJmMGM0LTdhM2ItN2M0ZC04ZTlmLTAxMjM0NTY3ODlhYiJ9
+
+# 用法（W1 起）：每次请求只增加 cursor，其余参数保持不变。
+#   GET /api/rankings?limit=20                                   → 第一页（省略 cursor）
+#   GET /api/rankings?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0LTdh...  → 下一页（原样取上一页 next）

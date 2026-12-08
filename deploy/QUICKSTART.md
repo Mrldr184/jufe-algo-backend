@@ -54,9 +54,9 @@ bash deploy/scripts/preflight.sh
 bash deploy/scripts/deploy-backend.sh
 ```
 
-脚本会自动帮你做完：启动 PostgreSQL 和 Redis 容器 → 建单库 `algo` → 渲染 `conf/server/config.yaml` → 编译 `bin/jufe-algo` → 在启动服务前执行一次性 v1 迁移（`-migrate`，空库建 36 表）→ 安装 systemd 服务和备份/巡检定时器 → 启动并等程序就绪。
+脚本会自动帮你做完：启动 PostgreSQL 和 Redis 容器 → 建单库 `algo` → 渲染 `conf/server/config.yaml` → 编译 `bin/jufe-algo` → 在启动服务前执行一次性 v1 迁移（`migrate`，空库建 36 表）→ 安装 systemd 服务和备份/巡检定时器 → 启动并等程序就绪。
 
-迁移只在发布时执行一次，服务启动只校验 schema 版本（缺失/落后会拒绝启动）。如果服务器上已有旧库（v1 之前的 1..11 结构），不要直接跑首次部署：请走 `deploy-release.sh`，它会先备份，再执行「停服 → 旧库改名 `algo_pre_v1` → 建空库 → `-migrate` → 起服务」，回滚步骤见 [DEPLOYMENT.md](../DEPLOYMENT.md)。
+迁移只在发布时执行一次，服务启动只校验 schema 版本（缺失/落后会拒绝启动）。如果服务器上已有旧库（v1 之前的 1..11 结构），不要直接跑首次部署：请走 `deploy-release.sh`，它会先备份，再执行「停服 → 旧库改名 `algo_pre_v1` → 建空库 → `migrate` → 起服务」，回滚步骤见 [DEPLOYMENT.md](../DEPLOYMENT.md)。
 
 部署完看一眼状态：
 
@@ -80,16 +80,16 @@ bash deploy/scripts/deploy-frontend.sh
 ```bash
 sudo nginx -t
 
-# 直接问后端：没登录返回 401 就说明后端活着（不是 502/500）
-curl -i http://127.0.0.1:8000/v1/user/auth/me
+# 1) 直接问后端：/healthz 返回 200 且 {"status":"ok"} 就说明进程与 DB 都活着
+curl -s -i http://127.0.0.1:8000/healthz
 
-# 经 Nginx HTTPS 问：同样应该返回 401
-curl -i https://<你的域名或IP>/api/user/auth/me
+# 2) 经 Nginx 问受保护接口：未登录必须 401 + Content-Type: application/problem+json
+curl -s -i https://<你的域名或IP>/api/auth/session
 
-# 试着登录一次，确认下发了 jufe_sid 且带有 HttpOnly / Secure / SameSite=Lax
-curl -i -c /tmp/jufe-cookie.txt -H 'Content-Type: application/json' \
+# 3) 登录（W2 起真实实现；W1 在 APP_ENV!=prod 时是 DEV_FAKE_LOGIN），确认下发 jufe_sid
+curl -s -i -c /tmp/jufe-cookie.txt -H 'Content-Type: application/json' \
   -d '{"username":"<用户名>","password":"<密码>"}' \
-  https://<你的域名或IP>/api/user/auth/login
+  https://<你的域名或IP>/api/auth/session
 grep jufe_sid /tmp/jufe-cookie.txt
 ```
 

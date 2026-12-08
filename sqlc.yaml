@@ -1,0 +1,233 @@
+# sqlc.yaml — 分域代码生成（W0-03）
+# 口径来源：H §3/§4、ADR-007（每域一个 PG schema）、ADR-019（跨域读白名单）。
+#
+# ─── schema 来源与门禁 ───────────────────────────────────────────────────
+# 1. 每域一个 sql 条目（11 个 = PLT 内核 platform + 9 业务域 + ADM）。
+# 2. schema 列表 = 本域 db/schema/<schema>.sql；**只有 ojdata 追加 ADR-019 白名单读域 platform/iam/org/team**。
+#    不要为「看起来齐全」给非白名单域加其他域 schema —— 那会破坏 W1-B22 违约门禁语义。
+# 3. 跨域读门禁**天然成立**：查询引用了不在该条目 schema: 列表里的域，sqlc 直接报
+#    `schema "xxx" does not exist`（实证见 .tmp/gen/violation/），无需额外扫描器。
+# 4. queries 里显式写 schema 限定（iam.users），不依赖 search_path。
+# 5. migrations/ **不是** sqlc 输入：用 db/schema/*.sql（由迁移在空库上 pg_dump --schema-only 生成）。
+#    实证（.tmp/gen/violation/，诚实结论）：简单 DDL 下 sqlc 其实**能**解析 goose 文件；
+#    但更危险的是——若把 migrations 当 schema 输入，iam 条目就能「看见」org.memberships 从而
+#    绕过 ADR-019 门禁（已实测放行）。故本项目一律以 db/schema/*.sql 为输入。
+#
+# ─── overrides 写法（sqlc v1.30.0 实测，最隐蔽的坑）─────────────────────
+# A. 必须是三层嵌套 overrides.go.overrides；写成 overrides.go: [...] 会报
+#    "cannot unmarshal !!seq into opts.GlobalOptions"。
+# B. 🔴 db_type 的**有效拼写取决于 DDL 里该类型的书写形态**，写错时静默失效（无报错无警告）。
+#    2×2 实测矩阵（sqlc v1.30.0，脚本 .tmp/gen/probe-override-matrix.sh 可复跑）：
+#
+#      DDL 写法                           + db_type 写法           结果
+#      --------------------------------   ----------------------   ----------------------
+#      手写  timestamptz                  裸名 timestamptz         ✅ time.Time
+#      手写  timestamptz                  pg_catalog.timestamptz   ❌ pgtype.Timestamptz
+#      pg_dump timestamp with time zone   裸名 timestamptz         ❌ pgtype.Timestamptz
+#      pg_dump timestamp with time zone   pg_catalog.timestamptz   ✅ time.Time
+#
+#    → **两者是互补关系，不是「某一前缀一律失效」**。
+#      · 本仓 db/schema/*.sql 由 `pg_dump --schema-only` 生成，类型名是 `timestamp with time zone`，
+#        因此 `pg_catalog.*` 条目**必需**（删掉会让 pgtype.Timestamptz 从 0 反弹到 115 处）。
+#      · 裸名条目覆盖「手写迁移 DDL 直接当 schema」的场景（删掉同理反弹到 140 处）。
+#    → 结论：**下方裸名 + pg_catalog 双写是刻意的，不要删任一组**。只留一组必在另一形态下静默失效。
+#      反向验证方法：删一组后重跑 sqlc generate，若生成物变了就说明该组不是死条目。
+# C. 可空列需要**单独的 nullable: true 条目**（一条 db_type 只覆盖 NOT NULL 或可空其一）：
+#    不加则仍是 pgtype.Timestamptz；加了配合 pointer: true 得到 *time.Time。
+# D. 标量 override 自动派生数组类型（uuid → uuid[] 得 []uuid.UUID；text → text[] 得 []string）。
+#
+# 验收断言（能自动抓出 B 类静默失效）：
+#   grep -rc "pgtype.Timestamptz\|pgtype.UUID" internal/*/internal/repo/db/*.go  → 必须全 0
+version: "2"
+overrides:
+  go:
+    overrides:
+      - db_type: "uuid"
+        go_type: {import: github.com/google/uuid, type: UUID}
+      - db_type: "pg_catalog.uuid"        # pg_dump 形态
+        go_type: {import: github.com/google/uuid, type: UUID}
+      - db_type: "timestamptz"            # 手写 DDL 形态
+        go_type: {import: time, type: Time}
+      - db_type: "pg_catalog.timestamptz" # pg_dump 形态（本项目实际命中这条）
+        go_type: {import: time, type: Time}
+      - db_type: "timestamptz"            # 可空列 → *time.Time
+        nullable: true
+        go_type: {import: time, type: Time, pointer: true}
+      - db_type: "pg_catalog.timestamptz" # 可空列，pg_dump 形态
+        nullable: true
+        go_type: {import: time, type: Time, pointer: true}
+      - db_type: "uuid"                   # 可空 uuid → *uuid.UUID
+        nullable: true
+        go_type: {import: github.com/google/uuid, type: UUID, pointer: true}
+      - db_type: "pg_catalog.uuid"        # 可空 uuid，pg_dump 形态
+        nullable: true
+        go_type: {import: github.com/google/uuid, type: UUID, pointer: true}
+      - db_type: "date"                   # 可空 date → *time.Time
+        nullable: true
+        go_type: {import: time, type: Time, pointer: true}
+      - db_type: "pg_catalog.date"
+        nullable: true
+        go_type: {import: time, type: Time, pointer: true}
+      - db_type: "jsonb"
+        go_type: {import: encoding/json, type: RawMessage}
+      - db_type: "pg_catalog.jsonb"
+        go_type: {import: encoding/json, type: RawMessage}
+      - db_type: "date"
+        go_type: {import: time, type: Time}
+      - db_type: "pg_catalog.date"
+        go_type: {import: time, type: Time}
+
+sql:
+  # PLT 共享内核（platform.sessions / platform.idempotency_keys）；不读其他域
+  - name: platform
+    engine: postgresql
+    schema: ["db/schema/platform.sql"]
+    queries: "internal/platform/internal/repo/queries"
+    gen:
+      go:
+        package: platformrepo
+        out: "internal/platform/internal/repo/db"
+        sql_package: pgx/v5
+        emit_json_tags: true
+        emit_empty_slices: true
+        emit_interface: false
+
+  # IAM 身份（iam.users）；不读其他域
+  - name: iam
+    engine: postgresql
+    schema: ["db/schema/iam.sql"]
+    queries: "internal/iam/internal/repo/queries"
+    gen:
+      go:
+        package: iamrepo
+        out: "internal/iam/internal/repo/db"
+        sql_package: pgx/v5
+        emit_json_tags: true
+        emit_empty_slices: true
+        emit_interface: false
+
+  # ORG 组织与名单（org.*）；不读其他域
+  - name: org
+    engine: postgresql
+    schema: ["db/schema/org.sql"]
+    queries: "internal/org/internal/repo/queries"
+    gen:
+      go:
+        package: orgrepo
+        out: "internal/org/internal/repo/db"
+        sql_package: pgx/v5
+        emit_json_tags: true
+        emit_empty_slices: true
+        emit_interface: false
+
+  # TEAM 团队（team.*）；不读其他域
+  - name: team
+    engine: postgresql
+    schema: ["db/schema/team.sql"]
+    queries: "internal/team/internal/repo/queries"
+    gen:
+      go:
+        package: teamrepo
+        out: "internal/team/internal/repo/db"
+        sql_package: pgx/v5
+        emit_json_tags: true
+        emit_empty_slices: true
+        emit_interface: false
+
+  # OJI OJ 集成（oj.*）；**不含 platform**——无跨域读需求
+  - name: oji
+    engine: postgresql
+    schema: ["db/schema/oj.sql"]
+    queries: "internal/oji/internal/repo/queries"
+    gen:
+      go:
+        package: ojirepo
+        out: "internal/oji/internal/repo/db"
+        sql_package: pgx/v5
+        emit_json_tags: true
+        emit_empty_slices: true
+        emit_interface: false
+
+  # OJD 读模型（ojdata.*）+ **ADR-019 白名单** platform/iam/org/team（唯一允许跨域 schema 的条目）
+  - name: ojdata
+    engine: postgresql
+    schema: ["db/schema/platform.sql", "db/schema/iam.sql", "db/schema/org.sql", "db/schema/team.sql", "db/schema/ojdata.sql"]
+    queries: "internal/ojdata/internal/repo/queries"
+    gen:
+      go:
+        package: ojdatarepo
+        out: "internal/ojdata/internal/repo/db"
+        sql_package: pgx/v5
+        emit_json_tags: true
+        emit_empty_slices: true
+        emit_interface: false
+
+  # TASK 任务（task.*）；不读其他域
+  - name: task
+    engine: postgresql
+    schema: ["db/schema/task.sql"]
+    queries: "internal/task/internal/repo/queries"
+    gen:
+      go:
+        package: taskrepo
+        out: "internal/task/internal/repo/db"
+        sql_package: pgx/v5
+        emit_json_tags: true
+        emit_empty_slices: true
+        emit_interface: false
+
+  # CUL 文化（culture.*）；不读其他域
+  - name: culture
+    engine: postgresql
+    schema: ["db/schema/culture.sql"]
+    queries: "internal/culture/internal/repo/queries"
+    gen:
+      go:
+        package: culturerepo
+        out: "internal/culture/internal/repo/db"
+        sql_package: pgx/v5
+        emit_json_tags: true
+        emit_empty_slices: true
+        emit_interface: false
+
+  # CNT 内容/通知（content.*）；不读其他域
+  - name: content
+    engine: postgresql
+    schema: ["db/schema/content.sql"]
+    queries: "internal/content/internal/repo/queries"
+    gen:
+      go:
+        package: contentrepo
+        out: "internal/content/internal/repo/db"
+        sql_package: pgx/v5
+        emit_json_tags: true
+        emit_empty_slices: true
+        emit_interface: false
+
+  # EXP 导出（export.*）；不读其他域
+  - name: export
+    engine: postgresql
+    schema: ["db/schema/export.sql"]
+    queries: "internal/export/internal/repo/queries"
+    gen:
+      go:
+        package: exportrepo
+        out: "internal/export/internal/repo/db"
+        sql_package: pgx/v5
+        emit_json_tags: true
+        emit_empty_slices: true
+        emit_interface: false
+
+  # ADM 横切（ops.operation_logs / ops.system_configs）；不读其他域
+  - name: adm
+    engine: postgresql
+    schema: ["db/schema/ops.sql"]
+    queries: "internal/adm/internal/repo/queries"
+    gen:
+      go:
+        package: admrepo
+        out: "internal/adm/internal/repo/db"
+        sql_package: pgx/v5
+        emit_json_tags: true
+        emit_empty_slices: true
+        emit_interface: false

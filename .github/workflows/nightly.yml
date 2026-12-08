@@ -1,0 +1,54 @@
+# Backend CI — Nightly 档（W0-16 三档骨架之二）
+#
+# 依据：docs/架构重构/04 §9（Nightly ≤20 分钟）、00 §7.3。
+# W0-16 只实装「依赖/漏洞扫描」；集成 L3 / e2e / 指标 golden 的接入点以 TODO 标注，
+# 不建空 job、不用 continue-on-error（避免假绿）。
+#
+# 后续接入（不在本任务）：
+#   integration : W1-B23 集成测试基座（PG16 service + go test -tags=integration ./...）
+#   e2e         : W1/W3 真实二进制 e2e（04 §6 的 E1~E13，含 SIGTERM 停机 E13）
+#   golden      : W4/W5 指标 golden（04 §7.2）
+#
+# 约定：action 精确 tag；禁止 latest；禁止 || true。
+
+name: Backend Nightly
+
+on:
+  schedule:
+    # 02:00 Asia/Shanghai（GitHub cron 是 UTC，18:00Z = 次日 02:00 CST）。
+    - cron: "0 18 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  vuln:
+    name: vuln
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.11"
+          cache: true
+
+      # 钉版本（工具链版本.md §6 禁止 latest；本地实测 v1.10.0 可用）。
+      - name: Install govulncheck
+        run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+
+      - name: Run govulncheck
+        run: govulncheck ./...
+
+  # TODO(W1-B23): integration job — 起 postgres:16-alpine service，跑 go test -tags=integration ./...
+  #   （每测试包一个 database、migrate once、TRUNCATE 限本域；见 04 §4）。
+  # TODO(W1/W3): e2e job — 真实二进制走登录/认领/统计/导出/停机链路（04 §6 E1~E13）。
+  # TODO(W4/W5): golden job — 指标 golden 断言（04 §7.2）。

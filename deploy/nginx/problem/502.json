@@ -1,0 +1,8 @@
+{
+  "type": "about:blank",
+  "title": "Bad gateway",
+  "status": 502,
+  "detail": "后端暂不可用，请稍后重试。",
+  "code": "UNAVAILABLE",
+  "trace_id": ""
+}

@@ -1,0 +1,14 @@
+# =============================================================================
+# 共享组件：枚举（W0-02 完整示例）
+# 口径来源：00 §5.1 #10（枚举 UPPER_SNAKE）、07 §3.2（iam.users.role CHECK 枚举）、
+#           08 §0.1 权限矩阵。
+# 约定：枚举一律 type: string + enum（禁用复杂 oneOf 判别器）；新增枚举值 = 契约变更
+#       （oasdiff 会报 breaking，须评审）。数据库 CHECK 枚举与 OpenAPI 枚举必须同 PR 同步。
+# =============================================================================
+UserRole:
+  type: string
+  description: |
+    用户角色。STUDENT=学生；ASSISTANT=助教；ADMIN=管理员；TEACHER=教师（只读、不得绑定 OJ）。
+    权限矩阵见 08 §0.1；数据库侧为 iam.users.role CHECK 枚举，须与本枚举一致。
+  enum: [STUDENT, ASSISTANT, ADMIN, TEACHER]
+  example: STUDENT

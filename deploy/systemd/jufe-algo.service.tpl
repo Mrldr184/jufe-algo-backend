@@ -1,27 +1,39 @@
 [Unit]
-Description=JUFE Algo (modular monolith)
-# PostgreSQL / Redis 跑在 docker compose 里，先等 docker 起来；
-# 进程自身带重试，docker 稍慢也不会永久失败。
-After=network.target docker.service
-Wants=docker.service
+Description=JUFE Algo backend (greenfield monolith, serve subcommand)
+Documentation=https://github.com/Mrldr184/jufe-algo-backend
+# PostgreSQL 由 docker compose 提供；进程自身 fail-fast，docker 稍慢时靠 Restart 重试。
+After=network-online.target docker.service
+Wants=network-online.target docker.service
 
 [Service]
+Type=simple
 User=${APP_USER}
-WorkingDirectory=${APP_ROOT}/tracker
-# 历史做题记录导出（PR2）：EXPORT_DIR 兜底为 APP_ROOT/data/exports（与 render-configs 创建的目录一致），
-# deploy/.env 中同名变量由下面的 EnvironmentFile 覆盖（systemd 文档：EnvironmentFile 优先于 Environment=）。
-Environment=EXPORT_DIR=${APP_ROOT}/data/exports
-# deploy/.env 里的运行期覆盖项通过 systemd 环境传给进程
-# （db-backup 单元已经在用同一个 EnvironmentFile）。
+Group=${APP_USER}
+# H §9：/opt/jufe-algo 为部署根；二进制、配置、数据、日志全在它下面。
+WorkingDirectory=${APP_ROOT}
+ExecStart=${APP_ROOT}/bin/jufe-algo serve
+
+# 运行期环境：conf/.env 是部署脚本渲染的 0600 文件（systemd EnvironmentFile）。
+# 兼容首次部署尚未渲染 conf/.env 的窗口：用 - 前缀让缺失不致命。
+EnvironmentFile=-${APP_ROOT}/conf/.env
 EnvironmentFile=-${APP_ROOT}/tracker/deploy/.env
-# 洛谷/QOJ 抓取账号（可选）：服务器上从 deploy/oj.env.example 复制为 conf/oj.env 后填写。
-# 文件不存在时 systemd 忽略（- 前缀），洛谷/QOJ 返回「账号未配置」，其余平台不受影响。
-EnvironmentFile=-${APP_ROOT}/conf/oj.env
-# 单一 Kratos HTTP Server，默认监听 127.0.0.1:8000（server.http.addr）。
-# 旧 wust-user 也占用 8000，部署脚本必须先停旧服务再启动本单元。
-ExecStart=${APP_ROOT}/bin/jufe-algo -conf ${APP_ROOT}/conf/server
-Restart=always
+
+# 停机顺序（W1-C 组合根，03 §1.7）：
+#   SIGTERM -> HTTP Shutdown(<=10s) -> River.Stop(<=15s, 超时 StopAndCancel) -> pgxpool.Close
+# TimeoutStopSec=40 给足 10+15+池关闭余量；KillSignal 必须是 SIGTERM（不是 SIGKILL）。
+TimeoutStopSec=40
+KillSignal=SIGTERM
+# 优雅停机期间信号传给整个 cgroup；进程内不再派生常驻子进程。
+KillMode=mixed
+
+Restart=on-failure
 RestartSec=3
+# 连接数与上传/导出并发需要较多 fd（H §9）。
+LimitNOFILE=65535
+
+# 基础加固（进程只需写 DATA_DIR / 上传目录 / 日志）：
+NoNewPrivileges=true
+PrivateTmp=true
 
 [Install]
 WantedBy=multi-user.target
