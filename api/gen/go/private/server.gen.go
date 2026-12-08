@@ -2328,7 +2328,7 @@ type TeamApplication struct {
 	CreatedAt time.Time          `json:"created_at"`
 	Id        openapi_types.UUID `json:"id"`
 
-	// Reason 申请理由（申请人填写，可选）。
+	// Reason 始终是申请人填写的理由（审批不会覆盖）；可选。
 	Reason *string `json:"reason"`
 
 	// ReviewedAt 审批时间；PENDING 为 null。
@@ -2353,8 +2353,10 @@ type TeamApplication struct {
 	ViewedByApplicant bool `json:"viewed_by_applicant"`
 }
 
-// TeamApplicationCreateRequest 申请入队（POST /api/team-applications）。一人一队：已在 ACTIVE 团队 409 ALREADY_EXISTS；
-// 同队已有 PENDING 申请 409 ALREADY_EXISTS；团队满员/已解散 409 FAILED_PRECONDITION。
+// TeamApplicationCreateRequest 申请入队（POST /api/team-applications）。一人一队与错误码（08 §0.1）：
+// 目标队已有该用户的 PENDING 申请 → 409 ALREADY_EXISTS；
+// 已是该队成员或已在其他 ACTIVE 团队 → 409 FAILED_PRECONDITION；
+// 团队满员/已解散 → 409 FAILED_PRECONDITION。
 // 申请中不占名额（08 §2.12-2）。教师只读，403。
 type TeamApplicationCreateRequest struct {
 	// Reason 申请理由（可选）。
@@ -2369,14 +2371,14 @@ type TeamApplicationDecision string
 
 // TeamApplicationDecisionRequest 审批申请（PATCH /api/team-applications/{id}）。仅 PENDING 可审；APPROVE 时事务内锁 teams 行后
 // 重新数人数（满员 409 FAILED_PRECONDITION），通过后取消该用户其它 PENDING 申请并写入成员行。
-// REJECT 时 reason 可选（被拒后可再次申请）。
+// REJECT 时 reason 可选（被拒后可再次申请）；该 reason 本期只作输入校验，不落库、不覆盖 TeamApplication.reason。
 type TeamApplicationDecisionRequest struct {
 	// Decision 审批决定（PATCH /api/team-applications/{id} 的 body.decision）：APPROVE=通过；REJECT=拒绝。
 	//
 	// Example: APPROVE
 	Decision TeamApplicationDecision `json:"decision"`
 
-	// Reason 审批备注（可选）。
+	// Reason 可选；本期只作输入校验，不落库、不覆盖 TeamApplication.reason（申请人理由）。
 	Reason *string `json:"reason"`
 }
 
