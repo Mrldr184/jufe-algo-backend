@@ -1,14 +1,15 @@
 package main
 
-// OJI 同步作业的 River 适配器（W3-A2 / task-62）。
+// OJI 同步作业的 River 适配器（W3-A2 / W3c-08/09）。
 //
-// 领域（internal/oji/app）只认 SyncEnqueuer 窄接口；这里用 *river.Client[pgx.Tx]
-// 实现它，并且**强制要求调用方已经在事务里**（08 §2.7-1：业务表 + 入队同一事务）：
-//   · InsertTx 从 ctx 取 ambient pgx.Tx（没有事务直接报错，绝不退化成两个事务）；
-//   · 失败向上抛错 → 调用方事务回滚 → oj.sync_jobs 不留痕。
+// 领域（internal/oji/app）只认窄接口；这里：
+//   · 用 *river.Client[pgx.Tx] 实现 app.SyncEnqueuer，并**强制要求调用方已经在事务里**
+//     （08 §2.7-1：业务表 + 入队同一事务）：InsertTx 从 ctx 取 ambient pgx.Tx，没有事务
+//     直接报错，绝不退化成两个事务；失败向上抛错 → 调用方回滚 → oj.sync_jobs 不留痕。
+//   · 把周期作业（过期清理 / 到期扫描 / 补投 / 赛历）与 worker 注册进共享 worker set。
 //
-// 另外提供 worker/periodic 注册助手（过期清理、入队补偿），由组合根在 serve.go 调用；
-// 本文件不 import internal/oji/internal/*，只依赖 oji/app 的公开端口。
+// 本文件不 import internal/oji/internal/*，只依赖 oji/app 的公开端口与组合根装配的
+// *ojiRuntime（oji_wiring.go）。
 
 import (
 	"context"
@@ -26,16 +27,30 @@ import (
 // ojiSyncQueue is the OJI queue name from ADR-004.
 const ojiSyncQueue = "oj"
 
-// ojiSyncJobKind is the River job kind for one sync job.
-const ojiSyncJobKind = "oji_sync_job"
+// River job kinds owned by OJI.
+const (
+	ojiSyncJobKind        = "oji_sync_job"
+	ojiPeriodicExpireKind = "oji_sync_expire"
+	ojiPeriodicRescanKind = "oji_sync_rescan"
+	ojiPeriodicScanKind   = "oji_sync_scan"
+	ojiCalendarKind       = "oji_calendar_sync"
+)
 
-// ojiPeriodicExpireKind is the periodic / expiry cleanup kind.
-const ojiPeriodicExpireKind = "oji_sync_expire"
+// 周期节奏（W3c-08/10）。08 未规定同步扫描节奏 → 每小时扫、6h 到期窗口（app.SyncDueWindow）；
+// 赛历沿用旧 v1 事实：CF+AtCoder 每小时第 20 分、力扣每 6 小时第 25 分。
+const (
+	ojiExpireInterval         = 10 * time.Minute
+	ojiScanInterval           = time.Hour
+	ojiRescanInterval         = time.Hour
+	ojiCalendarCFAtMinute     = 20
+	ojiCalendarLeetCodeHours  = 6
+	ojiCalendarLeetCodeMinute = 25
+	ojiPeriodicAttempts       = 3
+	ojiSyncJobMaxAttempts     = 3
+)
 
-// ojiPeriodicRescanKind re-enqueues QUEUED jobs that lost their River job.
-const ojiPeriodicRescanKind = "oji_sync_rescan"
-
-// ojiSyncArgs carries the oj.sync_jobs id into the worker.
+// ojiSyncArgs carries the oj.sync_jobs id into the worker. Only the id is trusted:
+// the worker re-reads the row (08 §2.7-2「以 job 行为准，不信 payload」).
 type ojiSyncArgs struct {
 	JobID    string  `json:"job_id" river:"unique"`
 	UserID   string  `json:"user_id"`
@@ -58,6 +73,20 @@ type ojiRescanArgs struct{}
 // Kind implements river.JobArgs.
 func (ojiRescanArgs) Kind() string { return ojiPeriodicRescanKind }
 
+// ojiScanArgs triggers one due-account scan.
+type ojiScanArgs struct{}
+
+// Kind implements river.JobArgs.
+func (ojiScanArgs) Kind() string { return ojiPeriodicScanKind }
+
+// ojiCalendarArgs names the platforms one calendar round fetches.
+type ojiCalendarArgs struct {
+	Platforms []string `json:"platforms"`
+}
+
+// Kind implements river.JobArgs.
+func (ojiCalendarArgs) Kind() string { return ojiCalendarKind }
+
 // ojiSyncEnqueuer implements app.SyncEnqueuer on top of the River client.
 type ojiSyncEnqueuer struct {
 	client *river.Client[pgx.Tx]
@@ -78,6 +107,10 @@ func newOJISyncEnqueuer(logger *slog.Logger) *ojiSyncEnqueuer {
 func (e *ojiSyncEnqueuer) bind(client *river.Client[pgx.Tx]) { e.client = client }
 
 // InsertTx inserts the River job inside the ambient transaction.
+//
+// UniqueOpts.ByArgs (job_id is tagged river:"unique") makes a duplicated insertion
+// return the existing job instead of queueing the same business job twice — that is
+// what makes the periodic rescan/scan compensation idempotent at the queue level.
 func (e *ojiSyncEnqueuer) InsertTx(ctx context.Context, envelope app.SyncJobEnvelope) (int64, error) {
 	ambient, ok := tx.FromContext(ctx)
 	if !ok {
@@ -89,48 +122,57 @@ func (e *ojiSyncEnqueuer) InsertTx(ctx context.Context, envelope app.SyncJobEnve
 	}
 	inserted, err := e.client.InsertTx(ctx, ambient, ojiSyncArgs{
 		JobID: envelope.JobID, UserID: envelope.UserID, Platform: envelope.Platform, JobKind: envelope.Kind,
-	}, &river.InsertOpts{Queue: ojiSyncQueue, MaxAttempts: 3})
+	}, &river.InsertOpts{
+		Queue:       ojiSyncQueue,
+		MaxAttempts: ojiSyncJobMaxAttempts,
+		UniqueOpts:  river.UniqueOpts{ByArgs: true},
+	})
 	if err != nil {
 		return 0, fmt.Errorf("oji: river insert sync job: %w", err)
 	}
 	return inserted.Job.ID, nil
 }
 
-// ojiSyncRunner is the OJI worker's narrow port (implemented by app.SyncJobService).
-type ojiSyncRunner interface {
-	Start(ctx context.Context, jobID string) (app.SyncJob, error)
-	Succeed(ctx context.Context, jobID string) (app.SyncJob, error)
-	Fail(ctx context.Context, jobID, code, message string) (app.SyncJob, error)
+// ojiJobRunner is the job state-machine port (expiry bookkeeping).
+type ojiJobRunner interface {
 	ExpireStale(ctx context.Context, threshold time.Duration) (int, error)
 }
 
-// ojiSyncWorker advances the state machine for one queued job. The actual OJ fetch
-// lands with the crawler slice; this slice owns the state transitions only.
+// ojiSyncRunner is the server-fetch pipeline port (implemented by app.ServerSync).
+type ojiSyncRunner interface {
+	RunJob(ctx context.Context, jobID string) error
+	ScanDue(ctx context.Context) (int, error)
+	RescanQueued(ctx context.Context) (int, error)
+}
+
+// ojiCalendarRunner is the contest-calendar port (implemented by app.CalendarSync).
+type ojiCalendarRunner interface {
+	RunPlatforms(ctx context.Context, platforms []string) error
+}
+
+// ojiSyncWorker executes one queued job through the fetch pipeline.
 type ojiSyncWorker struct {
 	river.WorkerDefaults[ojiSyncArgs]
 	runner ojiSyncRunner
 	logger *slog.Logger
 }
 
-// Work runs one sync job: QUEUED -> RUNNING -> SUCCEEDED (fetch is a later slice).
+// Work runs one sync job. Infrastructure errors are returned so River retries them;
+// recorded business failures come back as nil (the job is already terminal).
 func (w *ojiSyncWorker) Work(ctx context.Context, job *river.Job[ojiSyncArgs]) error {
 	if w.runner == nil {
 		return fmt.Errorf("oji: sync runner is not configured")
 	}
-	if _, err := w.runner.Start(ctx, job.Args.JobID); err != nil {
-		return fmt.Errorf("oji: start sync job %s: %w", job.Args.JobID, err)
+	if err := w.runner.RunJob(ctx, job.Args.JobID); err != nil {
+		return fmt.Errorf("oji: run sync job %s: %w", job.Args.JobID, err)
 	}
-	if _, err := w.runner.Succeed(ctx, job.Args.JobID); err != nil {
-		return fmt.Errorf("oji: finish sync job %s: %w", job.Args.JobID, err)
-	}
-	w.logger.InfoContext(ctx, "oji: sync job finished", "job_id", job.Args.JobID)
 	return nil
 }
 
 // ojiExpireWorker runs the periodic expiry sweep (releases stale active keys).
 type ojiExpireWorker struct {
 	river.WorkerDefaults[ojiExpireArgs]
-	runner ojiSyncRunner
+	runner ojiJobRunner
 	logger *slog.Logger
 }
 
@@ -149,46 +191,128 @@ func (w *ojiExpireWorker) Work(ctx context.Context, _ *river.Job[ojiExpireArgs])
 	return nil
 }
 
-// ojiRescanWorker logs the compensation sweep. Create() always enqueues inside the
-// same tx, so a QUEUED row without river_job_id can only come from a legacy row;
-// this sweep exists to make the periodic policy explicit and is idempotent.
-type ojiRescanWorker struct {
-	river.WorkerDefaults[ojiRescanArgs]
+// ojiScanWorker creates the CRON jobs of due accounts (W3c-08).
+type ojiScanWorker struct {
+	river.WorkerDefaults[ojiScanArgs]
+	runner ojiSyncRunner
 	logger *slog.Logger
 }
 
-// Work logs one sweep; the concrete re-enqueue lands with the retry slice.
-func (w *ojiRescanWorker) Work(ctx context.Context, _ *river.Job[ojiRescanArgs]) error {
-	w.logger.DebugContext(ctx, "oji: periodic rescan tick")
+// Work runs one due-account scan; the active unique key makes it idempotent.
+func (w *ojiScanWorker) Work(ctx context.Context, _ *river.Job[ojiScanArgs]) error {
+	if w.runner == nil {
+		return nil
+	}
+	created, err := w.runner.ScanDue(ctx)
+	if err != nil {
+		return fmt.Errorf("oji: scan due sync accounts: %w", err)
+	}
+	if created > 0 {
+		w.logger.InfoContext(ctx, "oji: periodic scan enqueued jobs", "created", created)
+	}
 	return nil
 }
 
-// registerOJIWorkers adds the OJI workers to the shared worker set.
-func registerOJIWorkers(workers *river.Workers, runner ojiSyncRunner, logger *slog.Logger) {
+// ojiRescanWorker re-enqueues QUEUED jobs that lost their River job (W3c-08 补投).
+type ojiRescanWorker struct {
+	river.WorkerDefaults[ojiRescanArgs]
+	runner ojiSyncRunner
+	logger *slog.Logger
+}
+
+// Work runs one compensation sweep; repeated runs are idempotent.
+func (w *ojiRescanWorker) Work(ctx context.Context, _ *river.Job[ojiRescanArgs]) error {
+	if w.runner == nil {
+		return nil
+	}
+	requeued, err := w.runner.RescanQueued(ctx)
+	if err != nil {
+		return fmt.Errorf("oji: rescan queued sync jobs: %w", err)
+	}
+	if requeued > 0 {
+		w.logger.InfoContext(ctx, "oji: periodic rescan re-enqueued", "count", requeued)
+	}
+	return nil
+}
+
+// ojiCalendarWorker fetches and upserts the platform contest calendar (W3c-10).
+type ojiCalendarWorker struct {
+	river.WorkerDefaults[ojiCalendarArgs]
+	runner ojiCalendarRunner
+	logger *slog.Logger
+}
+
+// Work runs one calendar round for the platforms in the payload.
+func (w *ojiCalendarWorker) Work(ctx context.Context, job *river.Job[ojiCalendarArgs]) error {
+	if w.runner == nil {
+		return nil
+	}
+	if err := w.runner.RunPlatforms(ctx, job.Args.Platforms); err != nil {
+		return fmt.Errorf("oji: contest calendar sync: %w", err)
+	}
+	return nil
+}
+
+// registerOJIWorkers adds the OJI workers to the shared worker set. A nil runtime
+// registers workers with nil runners (tests build the same set without use cases).
+func registerOJIWorkers(workers *river.Workers, runtime *ojiRuntime, logger *slog.Logger) {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	river.AddWorker(workers, &ojiSyncWorker{runner: runner, logger: logger})
-	river.AddWorker(workers, &ojiExpireWorker{runner: runner, logger: logger})
-	river.AddWorker(workers, &ojiRescanWorker{logger: logger})
+	var (
+		state    ojiJobRunner
+		syncer   ojiSyncRunner
+		calendar ojiCalendarRunner
+	)
+	if runtime != nil {
+		state, syncer, calendar = runtime.jobState, runtime.syncer, runtime.calendar
+	}
+	river.AddWorker(workers, &ojiSyncWorker{runner: syncer, logger: logger})
+	river.AddWorker(workers, &ojiExpireWorker{runner: state, logger: logger})
+	river.AddWorker(workers, &ojiScanWorker{runner: syncer, logger: logger})
+	river.AddWorker(workers, &ojiRescanWorker{runner: syncer, logger: logger})
+	river.AddWorker(workers, &ojiCalendarWorker{runner: calendar, logger: logger})
 }
 
-// ojiPeriodicJobs returns the OJI periodic jobs (expiry every 10 min, rescan hourly).
-func ojiPeriodicJobs() []*river.PeriodicJob {
-	return []*river.PeriodicJob{
-		river.NewPeriodicJob(
-			river.PeriodicInterval(10*time.Minute),
-			func() (river.JobArgs, *river.InsertOpts) {
-				return ojiExpireArgs{}, &river.InsertOpts{Queue: ojiSyncQueue}
+// ojiPeriodicSpecs is the OJI schedule (expiry 10min, scan/rescan hourly, calendar).
+func ojiPeriodicSpecs() []periodicSpec {
+	return []periodicSpec{
+		{
+			id: "oji-sync-expire", schedule: river.PeriodicInterval(ojiExpireInterval),
+			queue: ojiSyncQueue, maxAttempts: ojiPeriodicAttempts,
+			newArgs: func() river.JobArgs { return ojiExpireArgs{} },
+		},
+		{
+			id: "oji-sync-scan", schedule: river.PeriodicInterval(ojiScanInterval),
+			queue: ojiSyncQueue, maxAttempts: ojiPeriodicAttempts,
+			newArgs: func() river.JobArgs { return ojiScanArgs{} },
+		},
+		{
+			id: "oji-sync-rescan", schedule: river.PeriodicInterval(ojiRescanInterval),
+			queue: ojiSyncQueue, maxAttempts: ojiPeriodicAttempts,
+			newArgs: func() river.JobArgs { return ojiRescanArgs{} },
+		},
+		{
+			// 旧 v1：启动后 30s 跑首轮，避免部署后第一小时赛历为空；RunOnStart 等价。
+			id: "oji-calendar-cf-at", schedule: hourlyAtMinute{minute: ojiCalendarCFAtMinute},
+			queue: ojiSyncQueue, maxAttempts: ojiPeriodicAttempts, runOnStart: true,
+			newArgs: func() river.JobArgs {
+				return ojiCalendarArgs{Platforms: []string{"CODEFORCES", "ATCODER"}}
 			},
-			&river.PeriodicJobOpts{ID: "oji-sync-expire"},
-		),
-		river.NewPeriodicJob(
-			river.PeriodicInterval(time.Hour),
-			func() (river.JobArgs, *river.InsertOpts) {
-				return ojiRescanArgs{}, &river.InsertOpts{Queue: ojiSyncQueue}
+		},
+		{
+			id:       "oji-calendar-leetcode",
+			schedule: everyNthHourAtMinute{hours: ojiCalendarLeetCodeHours, minute: ojiCalendarLeetCodeMinute},
+			queue:    ojiSyncQueue, maxAttempts: ojiPeriodicAttempts, runOnStart: true,
+			newArgs: func() river.JobArgs {
+				return ojiCalendarArgs{Platforms: []string{"LEETCODE"}}
 			},
-			&river.PeriodicJobOpts{ID: "oji-sync-rescan"},
-		),
+		},
 	}
+}
+
+// ojiPeriodicJobs renders the OJI periodic jobs, rejecting duplicate IDs (River
+// panics on them, so the composition root turns it into a startup error).
+func ojiPeriodicJobs() ([]*river.PeriodicJob, error) {
+	return buildPeriodicJobs(ojiPeriodicSpecs())
 }

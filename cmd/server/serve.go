@@ -31,6 +31,7 @@ import (
 	ojdataapp "jufe-algo/internal/ojdata/app"
 	"jufe-algo/internal/oji"
 	"jufe-algo/internal/org"
+	orgapp "jufe-algo/internal/org/app"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/config"
 	"jufe-algo/internal/platform/db"
@@ -76,17 +77,15 @@ func runServe() error {
 	// Domains are built before the River client because OJI's sync-job use case is a
 	// River worker (it must exist when the worker set is assembled).
 	iamModule, orgModule, ojdataModule := newDomains(database, logger, sessions)
-	enqueuer := newOJISyncEnqueuer(logger)
-	ojiModule := newOJIBindingModule(database, logger, sessions, iamModule,
-		ojdataModule.Purger, enqueuer)
+	ojiRun := newOJIRuntime(database, logger, sessions, iamModule, ojdataModule)
 
-	riverClient, err := startRiverWithOJI(ctx, pool, logger, ojiModule.SyncJobs, enqueuer)
+	riverClient, err := startRiverWithOJI(ctx, pool, logger, ojiRun, ojdataModule)
 	if err != nil {
 		return err
 	}
 
 	router := newRouter(ctx, cfg, database, logger, metricsRegistry, sessions,
-		iamModule, orgModule, ojdataModule, ojiModule)
+		iamModule, orgModule, ojdataModule, ojiRun.module)
 	server := newHTTPServer(cfg, router)
 	logger.Info("serve: listening", "addr", cfg.HTTPAddr, "app_env", cfg.AppEnv, "version", version)
 
@@ -98,18 +97,28 @@ func runServe() error {
 	return riverErr
 }
 
-// startRiverWithOJI assembles the River client (with OJI workers + periodic jobs),
+// startRiverWithOJI assembles the River client (OJI + OJD workers and periodic jobs),
 // binds the enqueuer and starts the client. Kept out of runServe to stay inside the
 // 60-line function budget (附录 I).
+//
+// Periodic jobs wired here (2026-12 现状):
+//   - OJI: 过期清理 10min、到期扫描 1h、补投 1h、赛历 CF/AT 每小时第 20 分、力扣 6h 第 25 分；
+//   - OJD: 榜单快照 60s（W3b-03）、成就 Signals 每小时（W3b-06）。
 func startRiverWithOJI(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger,
-	runner ojiSyncRunner, enqueuer *ojiSyncEnqueuer) (*river.Client[pgx.Tx], error) {
-	client, err := newRiverClient(pool, logger, func(workers *river.Workers) {
-		registerOJIWorkers(workers, runner, logger)
-	}, ojiPeriodicJobs())
+	ojiRun *ojiRuntime, ojdataModule *ojdata.Module) (*river.Client[pgx.Tx], error) {
+	ojiPeriodic, err := ojiPeriodicJobs()
 	if err != nil {
 		return nil, err
 	}
-	enqueuer.bind(client)
+	periodic := append(ojiPeriodic, ojdPeriodicJobs()...)
+	client, err := newRiverClient(pool, logger, func(workers *river.Workers) {
+		registerOJIWorkers(workers, ojiRun, logger)
+		registerOJDWorkers(workers, ojdataModule)
+	}, periodic)
+	if err != nil {
+		return nil, err
+	}
+	ojiRun.enqueuer.bind(client)
 	if err := startRiver(ctx, client, logger); err != nil {
 		return nil, err
 	}
@@ -216,6 +225,11 @@ func newDomains(database *db.DB, logger *slog.Logger, sessions *session.Manager)
 		IDs:       ids.New(clock.System{}),
 		TxRunner:  database,
 		Principal: ojdataPrincipalResolver(sessions, iamModule.Reader),
+		Logger:    logger,
+		// Class statistics resolve members through ORG's reader (OJD never reads
+		// org.memberships, ADR-019). Missing this port used to nil-panic on
+		// GET /api/classes/{id}/statistics.
+		ClassMembers: orgClassMembers{reader: orgModule.Reader},
 	})
 	return iamModule, orgModule, ojdataModule
 }
@@ -330,4 +344,34 @@ func newMetricsAndSessions(ctx context.Context, cfg config.Config, logger *slog.
 		Logger:     logger,
 	})
 	return registry, sessions, nil
+}
+
+// orgClassMembers adapts ORG's cross-domain Reader to OJD's class-statistics port
+// (OJD never reads org.memberships directly, ADR-019).
+//
+// A missing class maps to (zero, false, nil): OJD turns that into a 404, while a raw
+// ORG NotFound error would surface as a 500 at the boundary.
+type orgClassMembers struct{ reader *orgapp.Reader }
+
+// ClassBrief implements ojdata/app.ClassMemberSource.
+func (a orgClassMembers) ClassBrief(ctx context.Context, classID string) (ojdataapp.ClassBrief, bool, error) {
+	brief, err := a.reader.GetClassBrief(ctx, classID)
+	if err != nil {
+		if isProblemStatus(orgapp.AsProblem(err), http.StatusNotFound) {
+			return ojdataapp.ClassBrief{}, false, nil
+		}
+		return ojdataapp.ClassBrief{}, false, err
+	}
+	return ojdataapp.ClassBrief{ID: brief.ID, Name: brief.Name, Type: brief.Type, Status: brief.Status}, true, nil
+}
+
+// ListClassMembers implements ojdata/app.ClassMemberSource.
+func (a orgClassMembers) ListClassMembers(ctx context.Context, classID, classType string) ([]string, error) {
+	return a.reader.ListClassMembers(ctx, classID, classType)
+}
+
+// isProblemStatus reports whether err is a boundary problem with the given status.
+func isProblemStatus(err error, status int) bool {
+	payload := problem.AsError(err)
+	return payload != nil && payload.Status == status
 }

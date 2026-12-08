@@ -58,6 +58,10 @@ type Module struct {
 	ClassStats *ClassStatsOJDHandler
 	// ClassMembers adapts ORG's app Reader for OJD class statistics.
 	ClassMembers app.ClassMemberSource
+	// AchievementSink is the achievement writer the Signals job publishes to
+	// (app.SignalSink). The composition root asserts it is wired; New also defaults
+	// Deps.SignalSink to it so the read-model job can never be a silent dry run.
+	AchievementSink app.SignalSink
 }
 
 // New builds the module: repo -> use cases -> http adapter.
@@ -69,8 +73,14 @@ func New(deps Deps) *Module {
 	resolve := app.NewResolveService()
 	rankings := app.NewRankingService(store, deps.TxRunner, deps.IDs, deps.Clock, deps.Logger)
 	contests := app.NewContestService(store, store, deps.Clock)
-	signals := app.NewSignalsService(store, deps.Clock, deps.SignalSink, deps.Logger)
 	achievements := achievement.NewService(repo.NewAchievementStore(deps.Pool, deps.Clock.Now), deps.Clock.Now)
+	// Signals 作业的产出就是 ojdata.achievement_unlocks（W3b-06）：sink 缺省指向 OJD 自己
+	// 的成就写入实现，避免组合根漏注入时作业静默变成 dry-run（历史缺陷：成就永远不落库）。
+	signalSink := deps.SignalSink
+	if signalSink == nil {
+		signalSink = achievements
+	}
+	signals := app.NewSignalsService(store, deps.Clock, signalSink, deps.Logger)
 	teamStats := app.NewTeamStatsService(store, store, deps.Clock)
 	classStats := app.NewClassStatisticsService(deps.ClassMembers, store, store, store, deps.Clock)
 	handler := ojdatahttp.New(submissions, statistics, rankings, contests, resolve, deps.Principal, deps.Clock)
@@ -82,7 +92,7 @@ func New(deps Deps) *Module {
 		SignalsWorker: worker.NewSignalsWorker(signals, deps.Logger),
 		Signals:       signals,
 		Submissions:   submissions, Statistics: statistics, Ingest: ingest, Resolve: resolve,
-		Rankings: rankings, Contests: contests}
+		Rankings: rankings, Contests: contests, AchievementSink: achievements}
 }
 
 // idAdapter adapts platform/ids to the narrow app port.

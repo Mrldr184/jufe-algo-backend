@@ -24,7 +24,11 @@ import (
 
 // DefaultExpireThreshold is how long a QUEUED/RUNNING job may sit before cleanup
 // marks it EXPIRED (releasing the active unique key).
-const DefaultExpireThreshold = 30 * time.Minute
+//
+// 08 §2.7-3 / 08 §3 定死「2h 未推进 expired」，07 §3.4 的过期清理列口径同此。这里
+// 不能取更短的值：服务端抓取一次可能是几十页 CF 历史（含 2.2s 限流），30 分钟会把
+// 仍在正常抓取的作业判死，进而释放唯一键、引入重复抓取。
+const DefaultExpireThreshold = 2 * time.Hour
 
 // SyncJobService owns the sync-job state machine.
 type SyncJobService struct {
