@@ -165,11 +165,14 @@ func TestExportClassZipAndAssistantScope(t *testing.T) {
 	first := stackUser{ID: uuid.New(), StudentID: "2202500011", Name: "张三", Username: "zhangsan", Role: "STUDENT"}
 	second := stackUser{ID: uuid.New(), StudentID: "2202500012", Name: "李四", Username: "lisi", Role: "STUDENT"}
 	assistant := stackUser{ID: uuid.New(), StudentID: "2202500013", Name: "助教甲", Username: "zhujiao", Role: "ASSISTANT"}
-	for _, user := range []stackUser{first, second, assistant} {
+	admin := stackUser{ID: uuid.New(), StudentID: "2202500014", Name: "管理员", Username: "guanliyuan", Role: "ADMIN"}
+	for _, user := range []stackUser{first, second, assistant, admin} {
 		stack.seedUser(t, user)
 	}
 	classID := uuid.New()
-	stack.seedClass(t, classID, "软件2201", "ADMIN", first.ID, second.ID, assistant.ID)
+	stack.seedClass(t, classID, "软件2201", "ELECTIVE", first.ID, second.ID, assistant.ID)
+	adminClassID := uuid.New()
+	stack.seedClass(t, adminClassID, "软件2201行政班", "ADMIN", first.ID, second.ID, assistant.ID)
 	base := time.Date(2026, 12, 2, 8, 0, 0, 0, time.UTC)
 	stack.seedSubmission(t, first.ID, "CODEFORCES", "1-A", "Theatre Square", "AC", base)
 
@@ -241,12 +244,49 @@ func TestExportClassZipAndAssistantScope(t *testing.T) {
 		t.Fatalf("zero-record member must be BOM+header only: %q", li)
 	}
 
+	// The administrative class is out of scope even though the assistant belongs
+	// to it: 08 §0.1 scopes this action to the assistant's own ELECTIVE class.
+	if _, err := stack.service.Create(ctx, actor, domain.CreateInput{
+		TargetType: domain.TargetClass, TargetID: &adminClassID, Format: domain.FormatCSV,
+	}); err == nil || problemStatus(err) != 403 {
+		t.Fatalf("assistant administrative-class error = %v, want 403", err)
+	}
+
+	// An assistant without an elective class has no exportable class at all.
+	noElective := stackUser{ID: uuid.New(), StudentID: "2202500015", Name: "助教乙", Username: "zhujiao2", Role: "ASSISTANT"}
+	stack.seedUser(t, noElective)
+	noElectiveActor, err := stack.service.Identify(ctx, noElective.ID.String())
+	if err != nil {
+		t.Fatalf("identify assistant without elective class: %v", err)
+	}
+	if _, err := stack.service.Create(ctx, noElectiveActor, domain.CreateInput{
+		TargetType: domain.TargetClass, TargetID: &adminClassID, Format: domain.FormatCSV,
+	}); err == nil || problemStatus(err) != 403 {
+		t.Fatalf("assistant without elective class error = %v, want 403", err)
+	}
+
 	outOfScope := uuid.New()
 	stack.seedClass(t, outOfScope, "外班", "ADMIN")
 	if _, err := stack.service.Create(ctx, actor, domain.CreateInput{
 		TargetType: domain.TargetClass, TargetID: &outOfScope, Format: domain.FormatCSV,
 	}); err == nil || problemStatus(err) != 403 {
 		t.Fatalf("assistant out-of-scope error = %v, want 403", err)
+	}
+
+	// ADMIN/TEACHER are not scope-restricted: any existing class is exportable.
+	stack.session.set(admin.ID)
+	adminActor, err := stack.service.Identify(ctx, admin.ID.String())
+	if err != nil {
+		t.Fatalf("identify admin: %v", err)
+	}
+	adminView, err := stack.service.Create(ctx, adminActor, domain.CreateInput{
+		TargetType: domain.TargetClass, TargetID: &adminClassID, Format: domain.FormatCSV,
+	})
+	if err != nil {
+		t.Fatalf("admin class export: %v", err)
+	}
+	if adminView.TargetType != domain.TargetClass {
+		t.Fatalf("admin job target = %s, want CLASS", adminView.TargetType)
 	}
 }
 

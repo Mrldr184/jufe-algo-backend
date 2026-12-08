@@ -124,7 +124,8 @@ func (s *exportStack) seedUser(t *testing.T, user stackUser) {
 	}
 }
 
-// seedClass inserts one class and memberships for the given users.
+// seedClass inserts one class and the matching membership column for the given
+// users: ADMIN -> admin_class_id, ELECTIVE -> elective_class_id.
 func (s *exportStack) seedClass(t *testing.T, classID uuid.UUID, name, classType string, userIDs ...uuid.UUID) {
 	t.Helper()
 	ctx := context.Background()
@@ -134,11 +135,13 @@ func (s *exportStack) seedClass(t *testing.T, classID uuid.UUID, name, classType
 		t.Fatalf("seed class: %v", err)
 	}
 	for _, userID := range userIDs {
-		_, err = s.pool.Exec(ctx,
-			`INSERT INTO org.memberships (user_id, admin_class_id) VALUES ($1, $2)
-			 ON CONFLICT (user_id) DO UPDATE SET admin_class_id = EXCLUDED.admin_class_id`,
-			userID, classID)
-		if err != nil {
+		query := `INSERT INTO org.memberships (user_id, admin_class_id) VALUES ($1, $2)
+			 ON CONFLICT (user_id) DO UPDATE SET admin_class_id = EXCLUDED.admin_class_id`
+		if classType == "ELECTIVE" {
+			query = `INSERT INTO org.memberships (user_id, elective_class_id) VALUES ($1, $2)
+			 ON CONFLICT (user_id) DO UPDATE SET elective_class_id = EXCLUDED.elective_class_id`
+		}
+		if _, err = s.pool.Exec(ctx, query, userID, classID); err != nil {
 			t.Fatalf("seed membership: %v", err)
 		}
 	}

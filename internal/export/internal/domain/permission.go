@@ -8,7 +8,8 @@ import (
 
 // AuthorizeCreate applies the 08 §0.1 export rows:
 //   - USER target uses export.create_self (Self: only the caller; TEACHER denied);
-//   - CLASS/TEAM/TASK use export.create_class_team_task (ASSISTANT scoped).
+//   - CLASS/TEAM/TASK use export.create_class_team_task (ASSISTANT: own ELECTIVE
+//     class only, 08 §0.1「助教限本人选班班」).
 func AuthorizeCreate(principal authz.Principal, target TargetType, attrs authz.Attrs) error {
 	switch target {
 	case TargetUser:

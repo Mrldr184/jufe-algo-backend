@@ -48,8 +48,9 @@ func (s *Service) Create(ctx context.Context, actor Actor, in domain.CreateInput
 	return View{Job: job}, nil
 }
 
-// authorizeCreate applies the 08 §0.1 matrix; assistant CLASS scope is resolved
-// through ORG, TEAM/TASK cannot be scoped yet (explicit 422 follows).
+// authorizeCreate applies the 08 §0.1 matrix. The ASSISTANT CLASS scope is the
+// caller's own ELECTIVE class only（助教限本人选班班）, resolved through ORG;
+// TEAM/TASK cannot be scoped yet (the explicit 422 follows).
 func (s *Service) authorizeCreate(ctx context.Context, actor Actor, in domain.CreateInput) error {
 	switch in.TargetType {
 	case domain.TargetUser:
@@ -63,7 +64,7 @@ func (s *Service) authorizeCreate(ctx context.Context, actor Actor, in domain.Cr
 		inScope := true
 		if actor.Role == authz.RoleAssistant {
 			var err error
-			inScope, err = s.assistantInClass(ctx, actor.ID, *in.TargetID)
+			inScope, err = s.assistantInElectiveClass(ctx, actor.ID, *in.TargetID)
 			if err != nil {
 				return err
 			}
@@ -78,8 +79,11 @@ func (s *Service) authorizeCreate(ctx context.Context, actor Actor, in domain.Cr
 	}
 }
 
-// assistantInClass reports whether the assistant belongs to the target class.
-func (s *Service) assistantInClass(ctx context.Context, actorID, classID uuid.UUID) (bool, error) {
+// assistantInElectiveClass reports whether targetClassID is the assistant's own
+// ELECTIVE class. 08 §0.1 scopes export.create_class_team_task to「本人选班班」:
+// the administrative class is never in scope (even when the assistant belongs to
+// it), and an assistant without an elective class is denied.
+func (s *Service) assistantInElectiveClass(ctx context.Context, actorID, targetClassID uuid.UUID) (bool, error) {
 	if s.deps.Org == nil {
 		return false, problem.ErrInternal("组织读取端口未接线。")
 	}
@@ -87,7 +91,7 @@ func (s *Service) assistantInClass(ctx context.Context, actorID, classID uuid.UU
 	if err != nil {
 		return false, err
 	}
-	return org.AdminClassID == classID.String() || org.ElectiveClassID == classID.String(), nil
+	return org.ElectiveClassID != "" && org.ElectiveClassID == targetClassID.String(), nil
 }
 
 // resolveCreateTarget loads the member set and runs the synchronous prechecks.
