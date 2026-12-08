@@ -58,6 +58,9 @@ type Module struct {
 	ClassStats *ClassStatsOJDHandler
 	// ClassMembers adapts ORG's app Reader for OJD class statistics.
 	ClassMembers app.ClassMemberSource
+	// Export is the EXP read model: keyset pages of real submissions plus the
+	// row-count precheck (08 §2.15). Only the EXP domain calls it.
+	Export *app.ExportService
 }
 
 // New builds the module: repo -> use cases -> http adapter.
@@ -77,6 +80,7 @@ func New(deps Deps) *Module {
 	return &Module{Handler: handler, Purger: store, TeamStats: &TeamStatsOJDHandler{inner: ojdatahttp.NewTeamStatsHandler(teamStats, deps.Principal)},
 		ClassStats:   &ClassStatsOJDHandler{inner: ojdatahttp.NewClassStatsHandler(classStats, deps.Principal)},
 		ClassMembers: deps.ClassMembers, Achievements: &AchievementOJDHandler{inner: ojdatahttp.NewAchievementHandler(achievements, deps.Principal)},
+		Export:        app.NewExportService(store),
 		Private:       newPrivateOJDHandler(handler),
 		RankingWorker: worker.NewRankingWorker(rankings, deps.Logger),
 		SignalsWorker: worker.NewSignalsWorker(signals, deps.Logger),
