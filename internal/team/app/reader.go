@@ -7,10 +7,14 @@ import (
 )
 
 // TeamBrief is the cross-domain team projection (no member PII).
+//
+// LeaderID is required by TASK's task.create_team authorization
+// (authz.Attrs{LeaderID: ...}, SelfOrLeader — 08 §0.1).
 type TeamBrief struct {
-	ID     string
-	Name   string
-	Status string
+	ID       string
+	Name     string
+	Status   string
+	LeaderID string
 }
 
 // Reader implements TEAM's cross-domain read port (R-W4-3, exactly 3 methods):
@@ -34,7 +38,7 @@ func (r *Reader) TeamBrief(ctx context.Context, teamID string) (TeamBrief, bool,
 		}
 		return TeamBrief{}, false, err
 	}
-	return TeamBrief{ID: team.ID, Name: team.Name, Status: team.Status}, true, nil
+	return TeamBrief{ID: team.ID, Name: team.Name, Status: team.Status, LeaderID: team.LeaderID}, true, nil
 }
 
 // ListTeamMembers returns the member user ids of one team.
