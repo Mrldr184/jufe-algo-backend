@@ -602,9 +602,31 @@ func DomainOf(relPath string) string {
 	return ""
 }
 
+// SharedPurePackages are the narrow, dependency-free packages that sit OUTSIDE the
+// domain/schema model (03 §2, extended by the W2 student-ID decision) and may therefore
+// be imported by any domain.
+//
+// Why they are exceptions, and why the set must stay tiny:
+//   - zero I/O: no pgx, no HTTP, no clock, no config — pure functions in, values out;
+//   - they import no domain package and no platform package (so including them can never
+//     create a dependency cycle);
+//   - they carry no business state, so importing them is the same class of dependency as
+//     the standard library.
+//
+// Anything that fails one of those three tests belongs behind <domain>/app instead.
+//
+// This is deliberately an explicit allowlist (not a prefix rule): adding a package here
+// is a reviewed design decision, and TestG2Violation* prove the gate still bites for
+// anything outside the set.
+var SharedPurePackages = map[string]bool{
+	"ojkit":     true, // platform enum / problem-key canonicalisation / link parsing (03 §2)
+	"studentid": true, // 7<->10 位学号归一与校验，IAM 与 ORG 共用（Q1 裁决抽包）
+}
+
 // CheckImportDirection is the G2 gate (03:285): a domain package must not import
 // another domain's internal/**. Allowed targets are its own domain, the platform
-// kernel, ojkit, and any other domain's app package (the cross-domain contract).
+// kernel, a shared pure package (SharedPurePackages), and any other domain's app
+// package (the cross-domain contract).
 func CheckImportDirection(fset *token.FileSet, files []File) ([]Finding, error) {
 	const modulePrefix = "jufe-algo/"
 	var findings []Finding
@@ -638,7 +660,9 @@ func CheckImportDirection(fset *token.FileSet, files []File) ([]Finding, error) 
 			if len(segments) >= 2 && segments[1] == "app" {
 				continue
 			}
-			if target == "ojkit" {
+			// Shared pure packages (zero I/O, no domain imports) are allowed from any
+			// domain; everything else must go through <domain>/app.
+			if SharedPurePackages[target] {
 				continue
 			}
 			if target == "platform" {

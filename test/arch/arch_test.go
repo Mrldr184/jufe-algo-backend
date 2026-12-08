@@ -222,6 +222,88 @@ func TestG2ViolationPlatformImportsDomain(t *testing.T) {
 	requireFindings(t, "G2-violation-platform", findings, "platform kernel imports domain")
 }
 
+// TestG2ViolationNonSharedPackageStillReported guards the allowlist from getting loose:
+// a package that is NOT in SharedPurePackages must still be reported when a domain
+// imports it. Without this case a careless "allow everything under internal/" edit
+// would silently turn the gate off.
+func TestG2ViolationNonSharedPackageStillReported(t *testing.T) {
+	root := t.TempDir()
+	writeModuleFile(t, root, "go.mod", "module jufe-algo\n\ngo 1.26.0\n")
+	writeModuleFile(t, root, "internal/foo/foo.go", "package foo\n")
+	writeModuleFile(t, root, "internal/iam/service.go",
+		"package iam\n\nimport (\n\t_ \"jufe-algo/internal/foo\"\n)\n")
+
+	files, err := archsupport.ProductionFiles(root)
+	if err != nil {
+		t.Fatalf("walk temp module: %v", err)
+	}
+	fset := token.NewFileSet()
+	findings, err := archsupport.CheckImportDirection(fset, files)
+	if err != nil {
+		t.Fatalf("scan: %v", err)
+	}
+	requireFindings(t, "G2-violation-non-shared", findings, "internal/foo")
+	// The message must point at the fix (app contract), not merely complain.
+	if !strings.Contains(findings[0].String(), "app instead") {
+		t.Fatalf("finding must suggest the <domain>/app escape hatch, got %q", findings[0].String())
+	}
+	// And the allowlist must not have been widened by accident.
+	if archsupport.SharedPurePackages["foo"] {
+		t.Fatalf("internal/foo must not be a shared pure package")
+	}
+}
+
+// TestG2SharedPurePackagesAllowed pins the exception: internal/studentid (the W2 学号
+// 归一包) and internal/ojkit may be imported by every domain, because they are zero-I/O
+// rule packages outside the domain/schema model.
+func TestG2SharedPurePackagesAllowed(t *testing.T) {
+	for _, shared := range []string{"studentid", "ojkit"} {
+		if !archsupport.SharedPurePackages[shared] {
+			t.Fatalf("%q must be registered in SharedPurePackages", shared)
+		}
+	}
+
+	root := t.TempDir()
+	writeModuleFile(t, root, "go.mod", "module jufe-algo\n\ngo 1.26.0\n")
+	// Both current consumers of studentid: IAM (app + domain) and ORG (domain).
+	writeModuleFile(t, root, "internal/iam/app/registration.go",
+		"package app\n\nimport (\n\t_ \"jufe-algo/internal/studentid\"\n)\n")
+	writeModuleFile(t, root, "internal/iam/internal/domain/user_rules.go",
+		"package domain\n\nimport (\n\t_ \"jufe-algo/internal/studentid\"\n)\n")
+	writeModuleFile(t, root, "internal/org/internal/domain/claim.go",
+		"package domain\n\nimport (\n\t_ \"jufe-algo/internal/studentid\"\n\t_ \"jufe-algo/internal/ojkit\"\n)\n")
+
+	files, err := archsupport.ProductionFiles(root)
+	if err != nil {
+		t.Fatalf("walk temp module: %v", err)
+	}
+	fset := token.NewFileSet()
+	findings, err := archsupport.CheckImportDirection(fset, files)
+	if err != nil {
+		t.Fatalf("scan: %v", err)
+	}
+	if len(findings) != 0 {
+		t.Fatalf("shared pure packages must be importable by any domain, got findings: %v", findings)
+	}
+
+	// The exception is package-scoped, not a prefix: importing a *domain-like* sibling
+	// that happens to start with the same letters must still be rejected.
+	strictRoot := t.TempDir()
+	writeModuleFile(t, strictRoot, "go.mod", "module jufe-algo\n\ngo 1.26.0\n")
+	writeModuleFile(t, strictRoot, "internal/studentid2/x.go", "package studentid2\n")
+	writeModuleFile(t, strictRoot, "internal/iam/service.go",
+		"package iam\n\nimport (\n\t_ \"jufe-algo/internal/studentid2\"\n)\n")
+	strictFiles, err := archsupport.ProductionFiles(strictRoot)
+	if err != nil {
+		t.Fatalf("walk strict module: %v", err)
+	}
+	strictFindings, err := archsupport.CheckImportDirection(fset, strictFiles)
+	if err != nil {
+		t.Fatalf("scan strict: %v", err)
+	}
+	requireFindings(t, "G2-violation-lookalike", strictFindings, "internal/studentid2")
+}
+
 // ───────────────────────── G3: transaction parameters ─────────────────────────
 
 // TestG3AppInterfacesHaveNoTxParams is the G3 gate (03:286). At W1 the app layer is
