@@ -2604,12 +2604,30 @@ components:
             $ref: '#/components/schemas/PluginAuthorization'
     PluginAuthorizationCreateRequest:
       type: object
-      description: 创建授权（body=platform）。
-      required: [platform]
+      description: |
+        创建授权。PKCE S256 challenge 由发起方（授权页）生成并提交；verifier 由授权页自行保存，
+        在 POST /api/plugin/tokens 交换时用 verifier 校验（标准 OAuth PKCE 语义）。
+      required: [platform, code_challenge]
       additionalProperties: false
       properties:
         platform:
           $ref: './components/enums.yaml#/PluginPlatform'
+        code_challenge:
+          type: string
+          pattern: '^[A-Za-z0-9_-]{43}$'
+          description: PKCE S256 challenge（43 字符 base64url；verifier 由发起方生成并自行保存，token 交换时校验）。
+        risk_version:
+          type: string
+          maxLength: 64
+          description: 用户确认过的风险协议版本（用于审计；与当前版本不一致时要求重新授权）。
+        client_kind:
+          type: string
+          maxLength: 32
+          description: 客户端类型（如 userscript），用于审计与排障，不参与鉴权。
+        client_version:
+          type: string
+          maxLength: 32
+          description: 客户端版本，用于审计与排障，不参与鉴权。
     PluginAuthorizationGrant:
       type: object
       description: 授权码发放结果。claim_code 只在本响应出现一次，禁止记录/示例化。
