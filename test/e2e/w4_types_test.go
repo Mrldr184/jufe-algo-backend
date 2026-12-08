@@ -174,6 +174,14 @@ type teamJSON struct {
 	CreatedAt   time.Time `json:"created_at"`
 }
 
+type teamsPageJSON struct {
+	Items []teamJSON `json:"items"`
+	Self  string     `json:"self"`
+	First string     `json:"first"`
+	Last  string     `json:"last"`
+	Next  *string    `json:"next"`
+}
+
 type teamRef struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`

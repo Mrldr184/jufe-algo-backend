@@ -59,6 +59,7 @@ func TestW4TaskChain(t *testing.T) {
 	}
 	status, headers, payload := teacher.request(http.MethodPost, "/api/tasks", createBody, teacherCSRF)
 	requireW4Status(t, status, payload, http.StatusCreated, "POST /api/tasks")
+	assertW4Schema(t, "postTask", status, headers, payload)
 	created := decodeW4JSON[taskJSON](t, payload)
 	requireW4Equal(t, headers.Get("Location"), "/api/tasks/"+created.ID, "201 Location 必须指向新任务")
 	requireW4Equal(t, created.Status, "ACTIVE", "新任务状态")
@@ -94,8 +95,9 @@ func TestW4TaskChain(t *testing.T) {
 	}
 
 	// ---- 段 2：学生列表/详情可见 + 红点=1（08 §2.11-1/8、R-W4-11）------------
-	status, _, payload = studentOne.request(http.MethodGet, "/api/tasks", nil, "")
+	status, listHeaders, payload := studentOne.request(http.MethodGet, "/api/tasks", nil, "")
 	requireW4Status(t, status, payload, http.StatusOK, "GET /api/tasks (student)")
+	assertW4Schema(t, "getTasks", status, listHeaders, payload)
 	page := decodeW4JSON[tasksPageJSON](t, payload)
 	if page.DataSyncedAt != nil {
 		t.Fatalf("没有任何成功同步时 data_synced_at 必须为 null，got=%v", page.DataSyncedAt)
@@ -104,18 +106,23 @@ func TestW4TaskChain(t *testing.T) {
 	if listed.MyCompleted == nil || *listed.MyCompleted {
 		t.Fatalf("学生尚未完成任何题项时 my_completed 必须是 false，got=%v", listed.MyCompleted)
 	}
-	status, _, payload = studentOne.request(http.MethodGet, "/api/tasks/"+created.ID, nil, "")
+	status, detailHeaders, payload := studentOne.request(http.MethodGet, "/api/tasks/"+created.ID, nil, "")
 	requireW4Status(t, status, payload, http.StatusOK, "GET /api/tasks/{id} (student)")
+	assertW4Schema(t, "getTask", status, detailHeaders, payload)
 	detail := decodeW4JSON[taskJSON](t, payload)
 	if detail.MyCompleted == nil || *detail.MyCompleted {
 		t.Fatalf("详情 my_completed 必须为 false，got=%v", detail.MyCompleted)
 	}
-	badge := decodeW4JSON[taskBadgeJSON](t, w4MustStatus(t, studentOne, http.MethodGet, "/api/task-badge-counts", nil, ""))
+	badgeHeaders, badgePayload := w4MustOK(t, studentOne, http.MethodGet, "/api/task-badge-counts")
+	assertW4Schema(t, "getTaskBadgeCounts", http.StatusOK, badgeHeaders, badgePayload)
+	badge := decodeW4JSON[taskBadgeJSON](t, badgePayload)
 	requireW4Equal(t, badge.UnfinishedCount, 1, "别人布置给我且未完成 → 任务红点=1（R-W4-11）")
 
 	// 成员按当前班级实时解析（08 §2.11-3）：行政班 2 人，与 DB 事实一致。
-	progress := decodeW4JSON[progressJSON](t, w4MustStatus(t, studentOne, http.MethodGet,
-		"/api/tasks/"+created.ID+"/progress", nil, ""))
+	progressHeaders, progressPayload := w4MustOK(t, studentOne, http.MethodGet,
+		"/api/tasks/"+created.ID+"/progress")
+	assertW4Schema(t, "getTaskProgress", http.StatusOK, progressHeaders, progressPayload)
+	progress := decodeW4JSON[progressJSON](t, progressPayload)
 	requireW4Equal(t, len(progress.Members), 2, "行政班成员数（与 DB 事实一致）")
 	requireW4Equal(t, progress.FromSnapshot, false, "ACTIVE 任务 progress 必须实时判定")
 	requireW4Equal(t, progress.Totals.Total, 2, "progress.totals.total")
@@ -193,8 +200,10 @@ func TestW4TaskChain(t *testing.T) {
 
 	// 教师统计与 DB 事实一致（08 §2.11-5）：2 成员、1 人全完成、完成率 50%；
 	// 题项级完成数：PROBLEM 2 人（都布置前 AC）、COUNT 1 人、MANUAL 2 人。
-	statistics := decodeW4JSON[statisticsJSON](t, w4MustStatus(t, teacher, http.MethodGet,
-		"/api/tasks/"+created.ID+"/statistics", nil, ""))
+	statsHeaders, statsPayload := w4MustOK(t, teacher, http.MethodGet,
+		"/api/tasks/"+created.ID+"/statistics")
+	assertW4Schema(t, "getTaskStatistics", http.StatusOK, statsHeaders, statsPayload)
+	statistics := decodeW4JSON[statisticsJSON](t, statsPayload)
 	requireW4Equal(t, statistics.TotalMembers, 2, "statistics.total_members 与 DB 成员数一致")
 	requireW4Equal(t, statistics.DoneMembers, 1, "statistics.done_members")
 	requireW4Percent(t, statistics.CompletionRate, 50, "statistics.completion_rate")
@@ -222,8 +231,10 @@ func TestW4TaskChain(t *testing.T) {
 	if result.CheckedAt != nil {
 		t.Fatalf("撤销后 checked_at 必须为 null")
 	}
-	statistics = decodeW4JSON[statisticsJSON](t, w4MustStatus(t, teacher, http.MethodGet,
-		"/api/tasks/"+created.ID+"/statistics", nil, ""))
+	archivedStatsHeaders, archivedStatsPayload := w4MustOK(t, teacher, http.MethodGet,
+		"/api/tasks/"+created.ID+"/statistics")
+	assertW4Schema(t, "getTaskStatistics", http.StatusOK, archivedStatsHeaders, archivedStatsPayload)
+	statistics = decodeW4JSON[statisticsJSON](t, archivedStatsPayload)
 	requireW4Equal(t, statistics.DoneMembers, 0, "撤销学生甲的人工确认后完成人数=0")
 	requireW4Percent(t, statistics.CompletionRate, 0, "撤销后完成率=0")
 	requireW4Equal(t, w4ItemStat(t, statistics, manualItem.ID).DoneCount, 1, "MANUAL 只剩学生乙")
@@ -265,8 +276,10 @@ func TestW4TaskChain(t *testing.T) {
 		t.Fatalf("快照 statistics.generated_at 必须是归档时间口径，got=%v archived_at=%v",
 			statistics.GeneratedAt, archived.ArchivedAt)
 	}
-	progress = decodeW4JSON[progressJSON](t, w4MustStatus(t, teacher, http.MethodGet,
-		"/api/tasks/"+created.ID+"/progress", nil, ""))
+	snapshotProgressHeaders, snapshotProgressPayload := w4MustOK(t, teacher, http.MethodGet,
+		"/api/tasks/"+created.ID+"/progress")
+	assertW4Schema(t, "getTaskProgress", http.StatusOK, snapshotProgressHeaders, snapshotProgressPayload)
+	progress = decodeW4JSON[progressJSON](t, snapshotProgressPayload)
 	requireW4Equal(t, progress.FromSnapshot, true, "归档任务 progress 必须读快照")
 	requireW4Equal(t, progress.Status, "ARCHIVED", "progress.status")
 	two = w4MemberRow(t, progress, fx.studentTwo)
@@ -279,8 +292,10 @@ func TestW4TaskChain(t *testing.T) {
 	}
 
 	// 归档任务对成员：详情仍可读，my_completed 来自快照。
-	archivedDetail := decodeW4JSON[taskJSON](t, w4MustStatus(t, studentOne, http.MethodGet,
-		"/api/tasks/"+created.ID, nil, ""))
+	archivedDetailHeaders, archivedDetailPayload := w4MustOK(t, studentOne, http.MethodGet,
+		"/api/tasks/"+created.ID)
+	assertW4Schema(t, "getTask", http.StatusOK, archivedDetailHeaders, archivedDetailPayload)
+	archivedDetail := decodeW4JSON[taskJSON](t, archivedDetailPayload)
 	requireW4Equal(t, archivedDetail.Status, "ARCHIVED", "成员读归档任务详情")
 	if archivedDetail.MyCompleted == nil || !*archivedDetail.MyCompleted {
 		t.Fatalf("归档快照里学生甲已全部完成，my_completed 必须为 true")
@@ -292,8 +307,10 @@ func TestW4TaskChain(t *testing.T) {
 	requireW4Equal(t, badge.UnfinishedCount, 0, "归档任务不计入红点")
 
 	// 对象任务汇总只回计数、且读快照（08 §2.11-6 / B7）：教师可见；成员也可读。
-	summary := decodeW4JSON[targetSummaryPageJSON](t, w4MustStatus(t, teacher, http.MethodGet,
-		"/api/task-targets/CLASS/"+fx.classAdmin+"/summary?status=ALL", nil, ""))
+	summaryHeaders, summaryPayload := w4MustOK(t, teacher, http.MethodGet,
+		"/api/task-targets/CLASS/"+fx.classAdmin+"/summary?status=ALL")
+	assertW4Schema(t, "getTaskTargetSummary", http.StatusOK, summaryHeaders, summaryPayload)
+	summary := decodeW4JSON[targetSummaryPageJSON](t, summaryPayload)
 	summaryRow := w4FindSummary(t, summary.Items, created.ID)
 	requireW4Equal(t, summaryRow.Status, "ARCHIVED", "target-summary 行状态")
 	requireW4Equal(t, summaryRow.ItemCount, 3, "target-summary.item_count")

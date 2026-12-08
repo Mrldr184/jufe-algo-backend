@@ -249,3 +249,75 @@ func TestWorkersFailLoudlyWithoutRunner(t *testing.T) {
 		t.Fatalf("sync worker error = %v, want 'not configured'", err)
 	}
 }
+
+// --- 周期清理（同步作业 + 插件会话）----------------------------------------
+
+// fixedWiringClock is the injected clock the worker must pass to the sweeper.
+type fixedWiringClock struct{ now time.Time }
+
+// Now implements app.Clock.
+func (c fixedWiringClock) Now() time.Time { return c.now }
+
+// fakeExpireRunner records sync-job expiry sweeps.
+type fakeExpireRunner struct {
+	calls int
+	count int
+	err   error
+}
+
+func (r *fakeExpireRunner) ExpireStale(context.Context, time.Duration) (int, error) {
+	r.calls++
+	return r.count, r.err
+}
+
+// fakeSessionCleaner records plugin-sync TTL sweeps.
+type fakeSessionCleaner struct {
+	calls int
+	nows  []time.Time
+	count int
+	err   error
+}
+
+func (c *fakeSessionCleaner) ExpireSessions(_ context.Context, now time.Time) (int, error) {
+	c.calls++
+	c.nows = append(c.nows, now)
+	return c.count, c.err
+}
+
+// TestExpireWorkerSweepsSyncJobsAndPluginSessions covers the 10-minute cleanup job:
+// both the sync-job expiry and the plugin-session TTL sweep run, and the sweep gets
+// the injected clock (the worker never calls time.Now itself).
+func TestExpireWorkerSweepsSyncJobsAndPluginSessions(t *testing.T) {
+	state := &fakeExpireRunner{count: 2}
+	sessions := &fakeSessionCleaner{count: 1}
+	now := time.Date(2026, 12, 9, 3, 0, 0, 0, time.UTC)
+	worker := &ojiExpireWorker{runner: state, sessions: sessions,
+		clock: fixedWiringClock{now: now}, logger: wiringLogger()}
+
+	if err := worker.Work(context.Background(), &river.Job[ojiExpireArgs]{}); err != nil {
+		t.Fatalf("Work: %v", err)
+	}
+	if state.calls != 1 || sessions.calls != 1 {
+		t.Fatalf("sweep calls = %d/%d, want 1/1（同一周期作业清两类过期行）", state.calls, sessions.calls)
+	}
+	if len(sessions.nows) != 1 || !sessions.nows[0].Equal(now) {
+		t.Fatalf("sweeper now = %v, want the injected clock %v", sessions.nows, now)
+	}
+}
+
+// TestExpireWorkerRunsBothSweepsWhenOneFails keeps the two cleanups independent: a
+// failing session sweep must not skip the sync-job sweep (and vice versa).
+func TestExpireWorkerRunsBothSweepsWhenOneFails(t *testing.T) {
+	state := &fakeExpireRunner{count: 1}
+	sessions := &fakeSessionCleaner{err: errors.New("db down")}
+	worker := &ojiExpireWorker{runner: state, sessions: sessions,
+		clock: fixedWiringClock{now: time.Date(2026, 12, 9, 3, 0, 0, 0, time.UTC)}, logger: wiringLogger()}
+
+	err := worker.Work(context.Background(), &river.Job[ojiExpireArgs]{})
+	if err == nil || !strings.Contains(err.Error(), "plugin sync sessions") {
+		t.Fatalf("Work error = %v, want the session sweep failure surfaced", err)
+	}
+	if state.calls != 1 {
+		t.Fatalf("sync-job sweep calls = %d, want 1（另一类清理照常执行）", state.calls)
+	}
+}

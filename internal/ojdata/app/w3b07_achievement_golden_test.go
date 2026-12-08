@@ -549,11 +549,86 @@ func TestW3b07DistributionAndMinimumSamples(t *testing.T) {
 	}
 }
 
-// TestW3b07TeamAchievementInputsKnownDefect documents the ratio inputs that cannot
-// currently come out right: MemberAC is solved-problem rows while TeamAC counts AC
-// submissions, MemberWA is never filled, and MemberSubmit also counts solved rows
-// rather than submissions. The test is skipped with the defect reference instead of
-// locking the wrong values in (see .tmp/w3/GOLDEN-REPORT.md).
-func TestW3b07TeamAchievementInputsKnownDefect(t *testing.T) {
-	t.Skip("DEFECT: team ratio inputs are inconsistent in Signals: MemberAC=solved rows vs TeamAC=AC submissions, MemberWA always 0 (totalWA never counted), MemberSubmit=solved rows; appendix G #45-#47 cannot be trusted until W3b-06 fixes the Signals builder")
+// TestW3b07TeamAchievementInputs asserts the team-ratio inputs now use the same
+// 08 §1 team_stats口径 as the repository aggregate query:
+//   - member AC = career AC (non-LeetCode solved rows + LeetCode GREATEST), not
+//     solved_problems rows;
+//   - member WA = lifetime WRONG_ANSWER rows (never zero because of the legacy
+//     "WA" spelling);
+//   - member submits = lifetime submissions, not solved rows;
+//   - the team totals fed to G#45-#47 are the sums of those member values.
+//
+// It replaces the former skipped known-defect placeholder (GOLDEN-REPORT D5).
+func TestW3b07TeamAchievementInputs(t *testing.T) {
+	waEvents := func(count int, at time.Time) []domain.Event {
+		events := make([]domain.Event, 0, count)
+		for i := 0; i < count; i++ {
+			events = append(events, domain.Event{
+				ProblemKey: fmt.Sprintf("wa-%02d", i), Verdict: "WRONG_ANSWER",
+				At: at.Add(time.Duration(i) * time.Minute),
+			})
+		}
+		return events
+	}
+	at := time.Date(2026, 11, 1, 10, 0, 0, 0, domain.Shanghai)
+
+	// Member A: CF 3 solved rows + LeetCode GREATEST(5, 1) = career 8; 8 WA; 11+30 submits.
+	a, _ := domain.ComputeUser(domain.UserInput{
+		UserID: "member-a",
+		Platforms: []domain.PlatformTotal{
+			{Platform: "CODEFORCES", Solved: 3, TotalSubmit: 11, ACSubmit: 3},
+			{Platform: "LEETCODE", Solved: 1, TotalAC: 5, TotalSubmit: 30, ACSubmit: 5},
+		},
+		Events: waEvents(8, at),
+	}, goldenNow)
+	if a.MemberAC != 8 {
+		t.Errorf("member A AC = %d, want 8 career AC (not 3 solved rows)", a.MemberAC)
+	}
+	if a.MemberWA != 8 {
+		t.Errorf("member A WA = %d, want 8 WRONG_ANSWER rows", a.MemberWA)
+	}
+	if a.MemberSubmit != 41 {
+		t.Errorf("member A submits = %d, want 41 (11 CF + 30 LeetCode)", a.MemberSubmit)
+	}
+
+	// Member B: 2 CF solved / 2 WA / 4 submits; member C: 1 solved / 1 submit.
+	b, _ := domain.ComputeUser(domain.UserInput{
+		UserID: "member-b",
+		Platforms: []domain.PlatformTotal{
+			{Platform: "CODEFORCES", Solved: 2, TotalSubmit: 4, ACSubmit: 2},
+		},
+		Events: waEvents(2, at),
+	}, goldenNow)
+	c, _ := domain.ComputeUser(domain.UserInput{
+		UserID: "member-c",
+		Platforms: []domain.PlatformTotal{
+			{Platform: "CODEFORCES", Solved: 1, TotalSubmit: 1, ACSubmit: 1},
+		},
+	}, goldenNow)
+
+	// The repository query computes the team totals as the sums of these same
+	// member fields (08 §1 team_stats); 8+2+1 AC and 8+2 WA.
+	teamAC := a.MemberAC + b.MemberAC + c.MemberAC
+	teamWA := a.MemberWA + b.MemberWA + c.MemberWA
+	if teamAC != 11 || teamWA != 10 {
+		t.Fatalf("team totals = AC %d / WA %d, want 11/10", teamAC, teamWA)
+	}
+	a.TeamAC, a.TeamWA = teamAC, teamWA
+	c.TeamAC, c.TeamWA = teamAC, teamWA
+
+	// 8/11 = 72.7% >= 70% (G#45); 8/10 = 80% >= 70% with team WA >= 10 (G#46).
+	for _, key := range []string{"solo-carry-double-pit", "little-jail-bro"} {
+		def, ok := achievement.DefinitionByKey(key)
+		if !ok {
+			t.Fatalf("unknown rule %q", key)
+		}
+		if unlocked, progress := def.Evaluate(a); !unlocked {
+			t.Errorf("%s unlocked = false (progress %d), want true", key, progress)
+		}
+	}
+	// C carries 1/11 = 9.09% < 10% of team AC and has a submit (G#47).
+	def, _ := achievement.DefinitionByKey("ququ-chan")
+	if unlocked, _ := def.Evaluate(c); !unlocked {
+		t.Error("ququ-chan unlocked = false for the 1/11 member, want true")
+	}
 }

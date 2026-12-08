@@ -125,6 +125,12 @@ func (s *Service) buildRow(
 	targets []domain.Target,
 	creators map[string]User,
 ) (TaskView, error) {
+	// ARCHIVED rows are rendered from the frozen snapshot only (R-W4-4):
+	// resolving CLASS/TEAM now would leak renamed classes / new members into a
+	// historical row and contradicts detail/statistics/progress behaviour.
+	if task.Status == domain.StatusArchived {
+		return s.archivedListRow(ctx, actor, task, creators)
+	}
 	scope, err := res.resolve(ctx, targets)
 	if err != nil {
 		return TaskView{}, err
@@ -137,11 +143,26 @@ func (s *Service) buildRow(
 	return view, nil
 }
 
-// completedFlag computes my_completed: nil when the caller is not a member.
-func (s *Service) completedFlag(ctx context.Context, actor Actor, task domain.Task, members []domain.Member) *bool {
-	if task.Status == domain.StatusArchived {
-		return s.archivedCompleted(ctx, task.ID, actor.ID)
+// archivedListRow renders one ARCHIVED row from task_archives.snapshot without
+// any ORG/TEAM resolution (frozen targets/items + frozen my_completed).
+func (s *Service) archivedListRow(ctx context.Context, actor Actor, task domain.Task, creators map[string]User) (TaskView, error) {
+	snapshot, err := s.archivedSnapshot(ctx, task.ID)
+	if err != nil {
+		return TaskView{}, err
 	}
+	view := snapshotTaskView(snapshot)
+	view.CreatorName = creators[task.CreatorID].Name
+	view.Targets = snapshotTargetViews(snapshot)
+	view.Items = itemViews(snapshotItems(snapshot))
+	if progress, ok := snapshot.ProgressOf(actor.ID); ok {
+		completed := progress.Completed
+		view.MyCompleted = &completed
+	}
+	return view, nil
+}
+
+// completedFlag computes my_completed for an ACTIVE row: nil when not a member.
+func (s *Service) completedFlag(ctx context.Context, actor Actor, task domain.Task, members []domain.Member) *bool {
 	member, ok := memberByID(members, actor.ID)
 	if !ok {
 		return nil
@@ -152,21 +173,6 @@ func (s *Service) completedFlag(ctx context.Context, actor Actor, task domain.Ta
 		return nil
 	}
 	completed := judgement.Completed(actor.ID)
-	return &completed
-}
-
-// archivedCompleted reads my_completed from the frozen snapshot.
-func (s *Service) archivedCompleted(ctx context.Context, taskID, userID string) *bool {
-	snapshot, err := s.archivedSnapshot(ctx, taskID)
-	if err != nil {
-		s.logger.Warn("task: read archive snapshot failed", "task_id", taskID, "err", err)
-		return nil
-	}
-	progress, ok := snapshot.ProgressOf(userID)
-	if !ok {
-		return nil
-	}
-	completed := progress.Completed
 	return &completed
 }
 

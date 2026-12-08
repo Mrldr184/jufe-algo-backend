@@ -2284,7 +2284,9 @@ type TaskUpdateResponse struct {
 	Task Task `json:"task"`
 }
 
-// TasksPage 任务页（items 已具体化，link 六字段复用 Page；不返回 total）。
+// TasksPage 任务页（items 已具体化；link 六字段按 page.yaml#/Page 的定义内联，不返回 total）。
+// 不写 allOf：Page 带 additionalProperties: false，allOf 组合时 Page 分支会把
+// data_synced_at 判成额外字段（JSON Schema 的 additionalProperties 只看所属子 schema）。
 // data_synced_at 是「数据同步至 xx」的唯一来源（08 §2.11-8）。
 type TasksPage struct {
 	// DataSyncedAt 全站 OJ 同步水位 = MAX(oj.sync_states.last_success_at)（**全局，不按用户**）；
@@ -2295,6 +2297,8 @@ type TasksPage struct {
 	//
 	// Example: /api/users?limit=20
 	First string `json:"first"`
+
+	// Items 当前页数据项；各资源在 W1+ 用具体 schema 具体化（W0 通用骨架为 object）。
 	Items []Task `json:"items"`
 
 	// Last 末页 URL。

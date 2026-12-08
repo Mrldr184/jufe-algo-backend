@@ -179,6 +179,7 @@ func newPrivateTree(modules *domainModules, logger *slog.Logger) http.Handler {
 		PrivateOJIEventHandler:   modules.oji.PrivateOJIEventHandler,
 		PrivateTaskHandler:       modules.task.Private,
 		PrivateTeamHandler:       modules.team.Private,
+		PrivateOJIMatrixHandler:  modules.oji.PrivateOJIMatrixHandler,
 	}, logger)
 	return forcePasswordChange(merged, modules.iam.Private, logger)
 }

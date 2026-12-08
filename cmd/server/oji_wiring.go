@@ -17,6 +17,7 @@ import (
 	"jufe-algo/internal/oji"
 	"jufe-algo/internal/oji/app"
 	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/db"
 	"jufe-algo/internal/platform/problem"
 	"jufe-algo/internal/platform/session"
@@ -39,30 +40,33 @@ func (r iamRoleReader) Principal(ctx context.Context, userID string) (authz.Prin
 	return authz.Principal{UserID: user.ID, Role: authz.Role(user.Role)}, nil
 }
 
-// newOJIBindingModule builds the OJI module (binding + sync jobs) for the composition
-// root. purger and pageIngest are OJD's unbind purger and plugin-page ingest adapter;
-// enqueuer is the River adapter.
+// newOJIBindingModule builds the OJI module (binding + sync jobs + contest matrix) for
+// the composition root. purger and pageIngest are OJD's unbind purger and plugin-page
+// ingest adapter; enqueuer is the River adapter; aggregates is OJD's contest read port.
 func newOJIBindingModule(database *db.DB, logger *slog.Logger, sessions *session.Manager,
 	iamModule *iam.Module, purger app.DataPurger, pageIngest app.PluginSyncPageIngest,
-	enqueuer app.SyncEnqueuer) *oji.Module {
+	enqueuer app.SyncEnqueuer, aggregates app.ContestAggregateReader) *oji.Module {
 	return oji.New(oji.Deps{
-		DB:         database,
-		Sessions:   sessions,
-		Roles:      iamRoleReader{profile: iamModule.Profile},
-		Logger:     logger,
-		Purger:     purger,
-		PageIngest: pageIngest,
-		Enqueuer:   enqueuer,
+		DB:                database,
+		Sessions:          sessions,
+		Roles:             iamRoleReader{profile: iamModule.Profile},
+		Logger:            logger,
+		Purger:            purger,
+		PageIngest:        pageIngest,
+		Enqueuer:          enqueuer,
+		ContestAggregates: aggregates,
 	})
 }
 
 // ojiRuntime bundles every OJI piece the composition root hands to River and the router.
 type ojiRuntime struct {
-	module   *oji.Module
-	jobState ojiJobRunner
-	syncer   ojiSyncRunner
-	calendar ojiCalendarRunner
-	enqueuer *ojiSyncEnqueuer
+	module     *oji.Module
+	jobState   ojiJobRunner
+	syncer     ojiSyncRunner
+	calendar   ojiCalendarRunner
+	pluginSync ojiSessionCleaner
+	clock      app.Clock
+	enqueuer   *ojiSyncEnqueuer
 }
 
 // newOJIRuntime builds the OJI module, the server-fetch pipeline (08 §2.7) and the
@@ -71,12 +75,14 @@ type ojiRuntime struct {
 func newOJIRuntime(database *db.DB, logger *slog.Logger, sessions *session.Manager,
 	iamModule *iam.Module, ojdataModule *ojdata.Module, enqueuer *ojiSyncEnqueuer) *ojiRuntime {
 	module := newOJIBindingModule(database, logger, sessions, iamModule, ojdataModule.Purger,
-		oji.OJDPluginPageIngest{Ingest: ojdataModule.Ingest}, enqueuer)
+		oji.OJDPluginPageIngest{Ingest: ojdataModule.Ingest}, enqueuer, ojdataModule.ContestAggregates)
 	return &ojiRuntime{
-		module:   module,
-		jobState: module.SyncJobs,
-		syncer:   oji.NewServerSync(database, ojdataModule.Ingest, enqueuer, logger),
-		calendar: oji.NewCalendarSync(ojdataModule.Contests, logger),
-		enqueuer: enqueuer,
+		module:     module,
+		jobState:   module.SyncJobs,
+		syncer:     oji.NewServerSync(database, ojdataModule.Ingest, enqueuer, logger),
+		calendar:   oji.NewCalendarSync(ojdataModule.Contests, logger),
+		pluginSync: module.PluginSync,
+		clock:      clock.System{},
+		enqueuer:   enqueuer,
 	}
 }

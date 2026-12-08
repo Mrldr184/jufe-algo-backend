@@ -241,3 +241,43 @@ func TestW4LeetCodeProblemRejected422(t *testing.T) {
 		t.Fatalf("COUNT/MANUAL with LeetCode context must be allowed: %v", err)
 	}
 }
+
+// TestW4TaskItemsLimitLiteralPinned pins the items ceiling with literals:
+// 50 items are accepted, 51 are rejected as 422 UNPROCESSABLE. The expectations
+// deliberately do not read domain.MaxItems, so mutating the constant (M6a) cannot
+// turn this case green; the constant itself is also asserted literally.
+func TestW4TaskItemsLimitLiteralPinned(t *testing.T) {
+	const literalLimit = 50
+	if taskdomain.MaxItems != literalLimit {
+		t.Fatalf("domain.MaxItems = %d, want literal %d (08 §2.11-7)", taskdomain.MaxItems, literalLimit)
+	}
+	one := 1
+	build := func(count int) taskdomain.CreateInput {
+		items := make([]taskdomain.ItemInput, 0, count)
+		for i := 0; i < count; i++ {
+			items = append(items, taskdomain.ItemInput{Type: "COUNT", TargetCount: &one})
+		}
+		start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+		return taskdomain.CreateInput{
+			Title: "W4 items 上限", StartAt: start, DueAt: start.Add(24 * time.Hour),
+			Items:   items,
+			Targets: []taskdomain.TargetInput{{Type: "USER", ID: "6f1f9c2e-0000-4000-8000-000000000001"}},
+		}
+	}
+	// Exactly 50 is allowed.
+	if _, err := taskdomain.Validate(build(literalLimit)); err != nil {
+		t.Fatalf("50 items must be accepted: %v", err)
+	}
+	// 51 is rejected and maps to 422 UNPROCESSABLE at the app boundary.
+	_, err := taskdomain.Validate(build(literalLimit + 1))
+	if err == nil {
+		t.Fatalf("%d items must be rejected", literalLimit+1)
+	}
+	if code, ok := taskdomain.CodeOf(err); !ok || code != taskdomain.CodeUnprocessable {
+		t.Fatalf("domain code = %q (ok=%v), want UNPROCESSABLE: %v", code, ok, err)
+	}
+	asProblem := problem.AsError(taskapp.AsProblem(err))
+	if asProblem == nil || asProblem.Status != http.StatusUnprocessableEntity || asProblem.Code != problem.Unprocessable {
+		t.Fatalf("problem mapping = %v, want 422/UNPROCESSABLE", asProblem)
+	}
+}

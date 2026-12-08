@@ -130,8 +130,15 @@ self/first/last 由 handler 用 url.Values 排序生成（limit, period, scope�
 - achievements_signals.json：真实 PG 历史 → Signals 的部分期望（只列已核对字段）。
   sig-a 的 adversarial 历史覆盖：周/日/时区边界、5m/1h/30m 滑窗、WA→AC 120 天、
   7 天 AC/30 天提交/3×20 提交、fishing month、100 次凌晨提交、25 AC 单日。
-  knownGaps 记录实现根本填不出的字段（SubmitAt4、TotalCE、WRONG_ANSWER 被当成非 WA 等），
-  测试会以 skip 形式保留规范期望，缺陷详见 .tmp/w3/GOLDEN-REPORT.md。
+  knownGaps 记录旧实现填不出的字段（SubmitAt4、TotalCE、WRONG_ANSWER 未归一、
+  totalWA/totalCE 未累计等）；修复后由 internal/ojdata/app/w3_signals_fix_integration_test.go
+  逐字段断言（不再 skip），缺陷背景见 .tmp/w3/GOLDEN-REPORT.md。逐值推导：
+  SubmitAt4=true（2026-11-01 04:30 有一条提交，G#14 只要求 04:00–05:00 有提交）；
+  TotalCE=10（2026-11-21 的 10 条 COMPILE_ERROR）；MaxWAIn5m=15（11-04 的 15 连败在 5 分钟内）；
+  **MaxWAIn1h=35**（2026-09-10 10:00–10:34 每分钟 1 条 WRONG_ANSWER，任一 1h 窗口含 35 条；
+  旧值 31 只按 06-01 的两分钟一条凌晨批次手算，漏了这段 35 连发，已更正）；
+  MaxDailyWA=100（2026-06-01 单日 100 条凌晨 WRONG_ANSWER）；HadWA10ThenAC / HadWA7ThenAC
+  来自 p-rush / p-last；WAtoACOver24h/30d/100d 来自 p-old 2025-11-01 WA → 2026-03-01 AC。
 - achievements_distribution.json：101 个有效用户的受控分布（提交数 0..100、AC 率只在 u000
   为 100、夜间 AC 只在 u100、u100 只在 03:00 提交、u099 全站单日 WA 最大、u098 今日提交最大），
   手算严格小于百分位，覆盖 night≥90/off-peak≥95/today-lucky≥99 的 11/21/101 最小样本。

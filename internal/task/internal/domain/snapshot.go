@@ -46,10 +46,11 @@ type SnapshotTarget struct {
 
 // SnapshotMember freezes one resolved active member.
 type SnapshotMember struct {
-	UserID  string `json:"user_id"`
-	Name    string `json:"name"`
-	ClassID string `json:"class_id,omitempty"`
-	TeamID  string `json:"team_id,omitempty"`
+	UserID   string `json:"user_id"`
+	Username string `json:"username"`
+	Name     string `json:"name"`
+	ClassID  string `json:"class_id,omitempty"`
+	TeamID   string `json:"team_id,omitempty"`
 }
 
 // SnapshotItem freezes one item plus its cross-member progress counts.
@@ -143,7 +144,8 @@ func snapshotMembers(members []Member) []SnapshotMember {
 	out := make([]SnapshotMember, 0, len(members))
 	for _, member := range members {
 		out = append(out, SnapshotMember{
-			UserID: member.UserID, Name: member.Name, ClassID: member.ClassID, TeamID: member.TeamID,
+			UserID: member.UserID, Username: member.Username, Name: member.Name,
+			ClassID: member.ClassID, TeamID: member.TeamID,
 		})
 	}
 	return out

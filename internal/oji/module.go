@@ -9,6 +9,7 @@ import (
 	"jufe-algo/internal/oji/app"
 	ojidomain "jufe-algo/internal/oji/internal/domain"
 	ojihttp "jufe-algo/internal/oji/internal/http"
+	ojimatrix "jufe-algo/internal/oji/internal/matrix"
 	ojirepo "jufe-algo/internal/oji/internal/repo"
 	ojirepodb "jufe-algo/internal/oji/internal/repo/db"
 	"jufe-algo/internal/platform/clock"
@@ -22,6 +23,8 @@ type Deps struct {
 	Sessions ojihttp.SessionReader
 	Roles    ojihttp.RoleReader
 	Logger   *slog.Logger
+	// Clock overrides the business clock (tests); nil keeps the system clock.
+	Clock clock.Clock
 
 	// Purger deletes the OJD datasets of a (user, platform) pair on unbind (08 §2.6-3).
 	// Implemented by OJD's repo; OJI never touches the ojdata schema directly.
@@ -33,6 +36,14 @@ type Deps struct {
 	// transaction (08 §2.9-5). Implemented by OJD's ingest use case; OJI never writes
 	// the ojdata schema itself (ADR-019).
 	PageIngest app.PluginSyncPageIngest
+
+	// ContestAggregates is OJD's site-aggregate reader for GET /api/contests/{id}/matrix
+	// (08 §2.16-3). External problem lists/ranks are fetched by OJI itself.
+	ContestAggregates app.ContestAggregateReader
+	// MatrixSources / RankSources override the external sources (tests). Nil keeps
+	// the production CodeForces/AtCoder/NowCoder implementations.
+	MatrixSources map[string]app.MatrixSource
+	RankSources   map[string]app.RankSource
 }
 
 // PrivateOJIBindingHandler is a named wrapper around the binding handler so the
@@ -50,6 +61,9 @@ type PrivateOJISyncJobHandler struct{ *ojihttp.SyncJobHandler }
 // It is a real type (not an alias) so the assembly gate can attribute every operation
 // to the domain that provides it.
 type PrivateOJIEventHandler struct{ *ojihttp.PluginAuthHandler }
+
+// PrivateOJIMatrixHandler is the named wrapper around the contest-matrix handler.
+type PrivateOJIMatrixHandler struct{ *ojihttp.MatrixHandler }
 
 // PublicOJIEventHandler is the named wrapper for the five anonymous plugin operations:
 // claim + token (slice A) and the three sync-session operations (slice B). Same rule:
@@ -74,8 +88,14 @@ type Module struct {
 	PrivateOJIEventHandler *PrivateOJIEventHandler
 	PublicOJIEventHandler  *PublicOJIEventHandler
 
+	// Contest matrix (08 §2.16-3): OJI now owns the endpoint OJD used to serve.
+	PrivateOJIMatrixHandler *PrivateOJIMatrixHandler
+
 	// SyncJobs is the job state machine the composition root registers as a River runner.
 	SyncJobs *app.SyncJobService
+	// PluginSync is the browser-plugin session state machine. The composition root only
+	// needs its TTL sweep (ExpireSessions) for the periodic cleanup job (08 §2.9-4).
+	PluginSync *app.PluginSyncService
 
 	// Reader is OJI's cross-domain read surface (08 §2.11-8): the site-wide OJ sync
 	// watermark TASK renders as「数据同步至」. Read-only; OJI's business stays here.
@@ -109,10 +129,26 @@ func New(deps Deps) *Module {
 
 	reader := app.NewReader(ojirepo.NewSyncStateReader(deps.DB.Pool()))
 
+	sources := deps.MatrixSources
+	if sources == nil {
+		sources = defaultMatrixSources()
+	}
+	ranks := deps.RankSources
+	if ranks == nil {
+		ranks = defaultRankSources()
+	}
+	clk := deps.Clock
+	if clk == nil {
+		clk = clock.System{}
+	}
+	matrixService := app.NewMatrixService(deps.ContestAggregates, accounts, sources, ranks,
+		clk, deps.Logger)
+
 	bindingHandler := ojihttp.NewBindingHandler(deps.Sessions, deps.Roles, binding)
 	jobHandler := ojihttp.NewSyncJobHandler(deps.Sessions, deps.Roles, jobs)
 	pluginHandler := ojihttp.NewPluginAuthHandler(deps.Sessions, deps.Roles, pluginAuth)
 	syncHandler := ojihttp.NewPluginSyncHandler(pluginSync)
+	matrixHandler := ojihttp.NewMatrixHandler(deps.Sessions, deps.Roles, matrixService)
 
 	return &Module{
 		PrivateOJIBindingHandler: &PrivateOJIBindingHandler{BindingHandler: bindingHandler},
@@ -122,8 +158,26 @@ func New(deps Deps) *Module {
 			PluginAuthHandler: pluginHandler,
 			PluginSyncHandler: syncHandler,
 		},
-		SyncJobs: jobs,
-		Reader:   reader,
+		PrivateOJIMatrixHandler: &PrivateOJIMatrixHandler{MatrixHandler: matrixHandler},
+		SyncJobs:                jobs,
+		PluginSync:              pluginSync,
+		Reader:                  reader,
+	}
+}
+
+// defaultMatrixSources builds the production external problem-list sources.
+func defaultMatrixSources() map[string]app.MatrixSource {
+	return map[string]app.MatrixSource{
+		app.PlatformCodeforces: ojimatrix.NewCodeforcesSource(),
+		app.PlatformAtCoder:    ojimatrix.NewAtCoderTaskSource(),
+		app.PlatformNowCoder:   ojimatrix.NewNowCoderSource(),
+	}
+}
+
+// defaultRankSources builds the production per-user official-rank sources.
+func defaultRankSources() map[string]app.RankSource {
+	return map[string]app.RankSource{
+		app.PlatformAtCoder: ojimatrix.NewAtCoderHistorySource(),
 	}
 }
 

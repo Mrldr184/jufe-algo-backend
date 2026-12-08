@@ -33,10 +33,13 @@ import (
 
 	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/iam"
+	iamapp "jufe-algo/internal/iam/app"
 	"jufe-algo/internal/ojdata"
 	ojdataapp "jufe-algo/internal/ojdata/app"
+	"jufe-algo/internal/oji"
 	"jufe-algo/internal/org"
 	orgapp "jufe-algo/internal/org/app"
+	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/db"
 	"jufe-algo/internal/platform/httpapi"
 	"jufe-algo/internal/platform/problem"
@@ -85,6 +88,7 @@ type goldenStack struct {
 	iam      *iam.Module
 	org      *org.Module
 	ojd      *ojdata.Module
+	oji      *oji.Module
 	server   *httptest.Server
 	logger   *slog.Logger
 	now      time.Time
@@ -197,6 +201,7 @@ func canonicalValue(value any) any {
 type ojdHTTP struct {
 	privateapi.StrictServerInterface
 	module *ojdata.Module
+	oji    *oji.Module
 }
 
 func (h *ojdHTTP) GetAchievements(ctx context.Context, req privateapi.GetAchievementsRequestObject) (privateapi.GetAchievementsResponseObject, error) {
@@ -212,7 +217,7 @@ func (h *ojdHTTP) GetContestCalendar(ctx context.Context, req privateapi.GetCont
 }
 
 func (h *ojdHTTP) GetContestMatrix(ctx context.Context, req privateapi.GetContestMatrixRequestObject) (privateapi.GetContestMatrixResponseObject, error) {
-	return h.module.Private.GetContestMatrix(ctx, req)
+	return h.oji.PrivateOJIMatrixHandler.GetContestMatrix(ctx, req)
 }
 
 func (h *ojdHTTP) GetContests(ctx context.Context, req privateapi.GetContestsRequestObject) (privateapi.GetContestsResponseObject, error) {
@@ -272,6 +277,29 @@ func (s teamSource) TeamBrief(ctx context.Context, teamID string) (ojdataapp.Tea
 	return ojdataapp.TeamBrief{ID: brief.ID, Name: brief.Name, Status: brief.Status}, true, nil
 }
 
+// goldenSessions pins OJI's session seam to Alice (same caller as principalResolver).
+type goldenSessions struct{}
+
+func (goldenSessions) UserID(context.Context) string { return userAlice }
+
+// goldenRoles resolves Alice's role through IAM's reader (production seam).
+type goldenRoles struct{ reader *iamapp.Reader }
+
+func (r goldenRoles) Principal(ctx context.Context, userID string) (authz.Principal, error) {
+	if userID == "" {
+		return authz.Principal{}, problem.ErrUnauthenticated("请先登录。")
+	}
+	role := authz.RoleStudent
+	users, err := r.reader.GetUsersByIDs(ctx, []string{userID})
+	if err != nil {
+		return authz.Principal{}, err
+	}
+	if len(users) > 0 {
+		role = authz.Role(users[0].Role)
+	}
+	return authz.Principal{UserID: userID, Role: role}, nil
+}
+
 // principalResolver pins the golden caller to Alice (an eligible student).
 func principalResolver(ctx context.Context) (ojdataapp.Principal, error) {
 	return ojdataapp.Principal{UserID: userAlice, Role: "STUDENT"}, nil
@@ -284,7 +312,7 @@ func (s *goldenStack) newGoldenHTTP() http.Handler {
 		ResponseErrorHandlerFunc: httpapi.ErrorEncoder(s.logger),
 	}
 	return privateapi.Handler(privateapi.NewStrictHandlerWithOptions(
-		&ojdHTTP{module: s.ojd}, nil, options))
+		&ojdHTTP{module: s.ojd, oji: s.oji}, nil, options))
 }
 
 // close releases HTTP/pool and drops the throwaway database.

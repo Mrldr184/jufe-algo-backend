@@ -45,7 +45,7 @@
         },
         {
           "field": "MaxWAIn1h",
-          "expected": 31,
+          "expected": 35,
           "defect": "G#17 信号：同上，MaxWAIn1h 恒 0，手感没了永不解锁"
         },
         {

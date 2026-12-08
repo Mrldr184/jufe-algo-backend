@@ -19,6 +19,8 @@ import (
 
 	"jufe-algo/internal/iam"
 	"jufe-algo/internal/ojdata"
+	"jufe-algo/internal/oji"
+	ojiapp "jufe-algo/internal/oji/app"
 	"jufe-algo/internal/org"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/db"
@@ -100,8 +102,20 @@ func setupSharedStack() (_ *goldenStack, err error) {
 		Principal: principalResolver, Logger: logger,
 		ClassMembers: orgClassSource{reader: orgModule.Reader},
 		Teams:        teamSource{reader: teamModule.Reader},
+		UserReader:   iamModule.Reader,
+		OrgReader:    orgModule.Reader,
 	})
-	stack.iam, stack.org, stack.ojd = iamModule, orgModule, ojdModule
+	// OJI owns GET /api/contests/{id}/matrix (W3c-11). The golden suite pins the
+	// session to Alice and uses empty external sources, so the matrix is site-only
+	// and deterministic (official_rank_available=false, no network).
+	ojiModule := oji.New(oji.Deps{
+		DB: database, Sessions: goldenSessions{}, Roles: goldenRoles{reader: iamModule.Reader},
+		Logger: logger, Clock: clk, Purger: ojdModule.Purger,
+		ContestAggregates: ojdModule.ContestAggregates,
+		MatrixSources:     map[string]ojiapp.MatrixSource{},
+		RankSources:       map[string]ojiapp.RankSource{},
+	})
+	stack.iam, stack.org, stack.ojd, stack.oji = iamModule, orgModule, ojdModule, ojiModule
 
 	// Build the ranking read-model snapshots with the frozen clock so the pages
 	// (including generated_at/expires_at) are deterministic.

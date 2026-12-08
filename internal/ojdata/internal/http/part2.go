@@ -98,19 +98,6 @@ func (h *Handler) GetContests(ctx context.Context, request privateapi.GetContest
 	return privateapi.GetContests200JSONResponse(result), nil
 }
 
-// GetContestMatrix implements GET /api/contests/{id}/matrix.
-func (h *Handler) GetContestMatrix(ctx context.Context, request privateapi.GetContestMatrixRequestObject) (privateapi.GetContestMatrixResponseObject, error) {
-	principal, err := h.principal(ctx)
-	if err != nil {
-		return nil, err
-	}
-	matrix, err := h.contests.Matrix(ctx, principal, request.Id.String())
-	if err != nil {
-		return nil, err
-	}
-	return privateapi.GetContestMatrix200JSONResponse(mapMatrix(matrix)), nil
-}
-
 // GetContestCalendar implements GET /api/contest-calendar.
 func (h *Handler) GetContestCalendar(ctx context.Context, request privateapi.GetContestCalendarRequestObject) (privateapi.GetContestCalendarResponseObject, error) {
 	principal, err := h.principal(ctx)
@@ -356,24 +343,6 @@ func mapContests(items []app.ContestItem) []privateapi.Contest {
 		out = append(out, contest)
 	}
 	return out
-}
-
-func mapMatrix(matrix app.ContestMatrix) privateapi.ContestMatrix {
-	problems := make([]privateapi.ContestMatrixProblem, 0, len(matrix.Problems))
-	for _, problem := range matrix.Problems {
-		problems = append(problems, privateapi.ContestMatrixProblem{ProblemKey: problem.ProblemKey,
-			ProblemName: &problem.ProblemName, AcCount: int(problem.ACCount)})
-	}
-	rows := make([]privateapi.ContestMatrixRow, 0, len(matrix.Rows))
-	for _, row := range matrix.Rows {
-		rank := row.Rank
-		rows = append(rows, privateapi.ContestMatrixRow{UserId: uuidOf(row.UserID),
-			Username: row.Username, Name: row.Name, ClassName: row.ClassName,
-			AcCount: int(row.ACCount), Rank: &rank})
-	}
-	return privateapi.ContestMatrix{ContestId: uuidOf(matrix.ContestID),
-		Platform: privateapi.Platform(matrix.Platform), Problems: problems, Rows: rows,
-		OfficialRankAvailable: matrix.OfficialRankAvailable, GeneratedAt: matrix.GeneratedAt}
 }
 
 func mapCalendar(entries []app.CalendarEntry, now time.Time) []privateapi.CalendarEntry {

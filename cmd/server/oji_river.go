@@ -13,6 +13,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -138,6 +139,12 @@ type ojiJobRunner interface {
 	ExpireStale(ctx context.Context, threshold time.Duration) (int, error)
 }
 
+// ojiSessionCleaner is the plugin-sync TTL sweeper (implemented by
+// app.PluginSyncService): terminate expired sessions and close their RUNNING runs.
+type ojiSessionCleaner interface {
+	ExpireSessions(ctx context.Context, now time.Time) (int, error)
+}
+
 // ojiSyncRunner is the server-fetch pipeline port (implemented by app.ServerSync).
 type ojiSyncRunner interface {
 	RunJob(ctx context.Context, jobID string) error
@@ -169,26 +176,38 @@ func (w *ojiSyncWorker) Work(ctx context.Context, job *river.Job[ojiSyncArgs]) e
 	return nil
 }
 
-// ojiExpireWorker runs the periodic expiry sweep (releases stale active keys).
+// ojiExpireWorker runs the periodic OJI cleanup sweep: stale sync jobs (releases the
+// active unique key) and expired plugin-sync sessions (terminates the session and
+// closes its still-RUNNING audit row). Both are idempotent.
 type ojiExpireWorker struct {
 	river.WorkerDefaults[ojiExpireArgs]
-	runner ojiJobRunner
-	logger *slog.Logger
+	runner   ojiJobRunner
+	sessions ojiSessionCleaner
+	clock    app.Clock
+	logger   *slog.Logger
 }
 
-// Work runs one expiry sweep; repeated runs are idempotent.
+// Work runs one cleanup sweep. A failure in one sweep never hides the other: both run,
+// and the errors are joined so River retries the whole (idempotent) job.
 func (w *ojiExpireWorker) Work(ctx context.Context, _ *river.Job[ojiExpireArgs]) error {
-	if w.runner == nil {
-		return nil
+	var failures []error
+	if w.runner != nil {
+		count, err := w.runner.ExpireStale(ctx, app.DefaultExpireThreshold)
+		if err != nil {
+			failures = append(failures, fmt.Errorf("oji: expire stale sync jobs: %w", err))
+		} else if count > 0 {
+			w.logger.InfoContext(ctx, "oji: periodic expiry", "expired", count)
+		}
 	}
-	count, err := w.runner.ExpireStale(ctx, app.DefaultExpireThreshold)
-	if err != nil {
-		return fmt.Errorf("oji: expire stale sync jobs: %w", err)
+	if w.sessions != nil && w.clock != nil {
+		expired, err := w.sessions.ExpireSessions(ctx, w.clock.Now())
+		if err != nil {
+			failures = append(failures, fmt.Errorf("oji: expire plugin sync sessions: %w", err))
+		} else if expired > 0 {
+			w.logger.InfoContext(ctx, "oji: plugin sync sessions expired", "sessions", expired)
+		}
 	}
-	if count > 0 {
-		w.logger.InfoContext(ctx, "oji: periodic expiry", "expired", count)
-	}
-	return nil
+	return errors.Join(failures...)
 }
 
 // ojiScanWorker creates the CRON jobs of due accounts (W3c-08).
@@ -260,15 +279,18 @@ func registerOJIWorkers(workers *river.Workers, runtime *ojiRuntime, logger *slo
 		logger = slog.Default()
 	}
 	var (
-		state    ojiJobRunner
-		syncer   ojiSyncRunner
-		calendar ojiCalendarRunner
+		state      ojiJobRunner
+		syncer     ojiSyncRunner
+		calendar   ojiCalendarRunner
+		pluginSync ojiSessionCleaner
+		clock      app.Clock
 	)
 	if runtime != nil {
 		state, syncer, calendar = runtime.jobState, runtime.syncer, runtime.calendar
+		pluginSync, clock = runtime.pluginSync, runtime.clock
 	}
 	river.AddWorker(workers, &ojiSyncWorker{runner: syncer, logger: logger})
-	river.AddWorker(workers, &ojiExpireWorker{runner: state, logger: logger})
+	river.AddWorker(workers, &ojiExpireWorker{runner: state, sessions: pluginSync, clock: clock, logger: logger})
 	river.AddWorker(workers, &ojiScanWorker{runner: syncer, logger: logger})
 	river.AddWorker(workers, &ojiRescanWorker{runner: syncer, logger: logger})
 	river.AddWorker(workers, &ojiCalendarWorker{runner: calendar, logger: logger})

@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"jufe-algo/internal/oji/internal/domain"
 	"jufe-algo/internal/platform/problem"
@@ -211,9 +212,17 @@ func (s *PluginSyncService) terminateAbandoned(ctx context.Context, session Plug
 	if run.Status != domain.PluginSyncRunRunning {
 		return nil
 	}
-	reason := "abandoned"
-	_, _, err = s.store.FinishRun(ctx, PluginSyncRunFinish{
-		ID: session.ID, Status: domain.PluginSyncRunTerminated,
+	return s.finishRunTerminated(ctx, run, pluginSyncReasonAbandoned)
+}
+
+// pluginSyncReasonAbandoned is the completion_reason for a superseded session.
+const pluginSyncReasonAbandoned = "abandoned"
+
+// finishRunTerminated moves one RUNNING audit row to TERMINATED (CAS; already terminal
+// is a no-op, which is what makes the periodic sweep idempotent).
+func (s *PluginSyncService) finishRunTerminated(ctx context.Context, run PluginSyncRun, reason string) error {
+	_, _, err := s.store.FinishRun(ctx, PluginSyncRunFinish{
+		ID: run.ID, Status: domain.PluginSyncRunTerminated,
 		RemoteCount: run.RemoteCount, FetchedCount: run.FetchedCount, CompletionReason: &reason,
 	})
 	return err
@@ -286,11 +295,45 @@ func (s *PluginSyncService) lastError(ctx context.Context, runID string) (*strin
 	return nil, nil
 }
 
-// ExpireSessions terminates ACTIVE sessions whose TTL passed (periodic cleanup).
-func (s *PluginSyncService) ExpireSessions(ctx context.Context) (int, error) {
-	expired, err := s.store.ExpireSessions(ctx)
+// pluginSyncExpireBatch bounds one run-cleanup page; the sweep loops until drained.
+const pluginSyncExpireBatch = 500
+
+// ExpireSessions terminates ACTIVE sessions whose TTL passed at now and closes the
+// audit rows those sessions left RUNNING (08 §2.9-4: 30 分钟会话 TTL；运行行保留 30 天，
+// 但不允许悬挂在 RUNNING —— 否则 status API 的 last_error 与清理口径都会失真).
+//
+// The sweep is idempotent and self-healing: sessions are selected by TTL, runs by
+// state (RUNNING + expired/terminated session), so a round that fails between the two
+// steps is repaired by the next periodic run. Nothing is deleted.
+func (s *PluginSyncService) ExpireSessions(ctx context.Context, now time.Time) (int, error) {
+	if now.IsZero() {
+		now = s.clock.Now()
+	}
+	expired, err := s.store.ExpireSessions(ctx, now)
 	if err != nil {
 		return 0, err
 	}
+	if err := s.closeExpiredRuns(ctx, now); err != nil {
+		return len(expired), err
+	}
 	return len(expired), nil
+}
+
+// closeExpiredRuns drains the RUNNING audit rows of expired/terminated sessions.
+func (s *PluginSyncService) closeExpiredRuns(ctx context.Context, now time.Time) error {
+	for round := 0; round < 10; round++ {
+		runs, err := s.store.ListExpiredSessionRuns(ctx, now, pluginSyncExpireBatch)
+		if err != nil {
+			return err
+		}
+		for _, run := range runs {
+			if err := s.finishRunTerminated(ctx, run, domain.PluginSyncTerminationExpired); err != nil {
+				return err
+			}
+		}
+		if len(runs) < pluginSyncExpireBatch {
+			return nil
+		}
+	}
+	return nil
 }

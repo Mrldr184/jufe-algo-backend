@@ -3,8 +3,10 @@ package ojdata
 // PrivateOJDHandler re-exports the OJD slice of the generated private interface.
 //
 // The HTTP adapter lives under internal/http (not importable from cmd/server), so
-// the module forwards its six operations. The composition root embeds this type;
-// the embedded field name (PrivateHandler) must stay unique per domain (附录 H §4-3).
+// the module forwards the OJD reads. GET /api/contests/{id}/matrix is NOT here: the
+// matrix endpoint belongs to OJI (03 §2.5), which consumes OJD's ContestAggregateReader.
+// The composition root embeds this type; the embedded field name (PrivateHandler)
+// must stay unique per domain (附录 H §4-3).
 
 import (
 	"context"
@@ -61,11 +63,6 @@ func (h *PrivateOJDHandler) GetRankings(ctx context.Context, request privateapi.
 // GetContests implements GET /api/contests.
 func (h *PrivateOJDHandler) GetContests(ctx context.Context, request privateapi.GetContestsRequestObject) (privateapi.GetContestsResponseObject, error) {
 	return h.inner.GetContests(ctx, request)
-}
-
-// GetContestMatrix implements GET /api/contests/{id}/matrix.
-func (h *PrivateOJDHandler) GetContestMatrix(ctx context.Context, request privateapi.GetContestMatrixRequestObject) (privateapi.GetContestMatrixResponseObject, error) {
-	return h.inner.GetContestMatrix(ctx, request)
 }
 
 // GetContestCalendar implements GET /api/contest-calendar.
