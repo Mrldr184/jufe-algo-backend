@@ -109,6 +109,36 @@ func TestHandlerWiringPromotion(t *testing.T) {
 		}
 	})
 
+	t.Run("same-package alias embedding resolves", func(t *testing.T) {
+		// cmd/server cannot embed *content.PrivateHandler directly: IAM already owns
+		// the embedded field name PrivateHandler, so CNT is renamed through a local
+		// alias. Go treats the alias as the same type; the checker must too, or the
+		// gate reports every CNT operation as unwired while the binary compiles.
+		report, err := archsupport.CheckHandlerWiring(writeAliasedEmbedTree(t, []string{"GetAlpha", "GetBeta"}))
+		if err != nil {
+			t.Fatalf("check: %v", err)
+		}
+		if !report.OK() {
+			t.Fatalf("同包别名嵌入必须算已装配，missing=%v extra=%v", report.MissingStubs, report.ExtraStubs)
+		}
+		if len(report.HandlerMethods) != 2 {
+			t.Fatalf("wired methods = %v, want [GetAlpha GetBeta]", report.HandlerMethods)
+		}
+	})
+
+	t.Run("alias to a missing type is still a gap", func(t *testing.T) {
+		report, err := archsupport.CheckHandlerWiring(writeAliasedEmbedTree(t, []string{"GetAlpha", "GetMissing"}))
+		if err != nil {
+			t.Fatalf("check: %v", err)
+		}
+		if report.OK() {
+			t.Fatal("别名解析不能把不存在的类型当成实现")
+		}
+		if len(report.MissingStubs) != 1 || report.MissingStubs[0] != "GetMissing" {
+			t.Fatalf("MissingStubs = %v, want [GetMissing]", report.MissingStubs)
+		}
+	})
+
 	t.Run("value and pointer embedding both resolve", func(t *testing.T) {
 		for _, mode := range []string{"pointer", "value"} {
 			dir := writeEmbeddedTree(t, embeddedTree{
@@ -296,6 +326,41 @@ func interfaceSource(methods []string) string {
 	}
 	b.WriteString("}\n")
 	return b.String()
+}
+
+// writeAliasedEmbedTree builds a root that embeds the domain handler through a
+// SAME-PACKAGE alias (the CNT field-name collision workaround in cmd/server).
+func writeAliasedEmbedTree(t *testing.T, ifaceMethods []string) archsupport.WiringConfig {
+	t.Helper()
+	root := t.TempDir()
+	iface := filepath.Join(root, "server.gen.go")
+	domainDir := filepath.Join(root, "internal", "demo")
+	rootDir := filepath.Join(root, "cmd", "server")
+	for _, dir := range []string{domainDir, rootDir} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", dir, err)
+		}
+	}
+	if err := os.WriteFile(iface, []byte(interfaceSource(ifaceMethods)), 0o644); err != nil {
+		t.Fatalf("write interface: %v", err)
+	}
+	domain := "package demo\n\ntype Handler struct{}\n\n" +
+		"func (h *Handler) GetAlpha(ctx int) error { return nil }\n" +
+		"func (h *Handler) GetBeta(ctx int) error { return nil }\n"
+	if err := os.WriteFile(filepath.Join(domainDir, "handler.go"), []byte(domain), 0o644); err != nil {
+		t.Fatalf("write domain: %v", err)
+	}
+	wrapper := "package main\n\nimport \"example/demo\"\n\n" +
+		"type contentHandler = demo.Handler\n\n" +
+		"type tree struct{ *contentHandler }\n"
+	if err := os.WriteFile(filepath.Join(rootDir, "tree.go"), []byte(wrapper), 0o644); err != nil {
+		t.Fatalf("write root: %v", err)
+	}
+	return archsupport.WiringConfig{
+		InterfaceFiles: map[string]string{"private": iface},
+		HandlerDirs:    []string{domainDir},
+		RootDirs:       []string{rootDir},
+	}
 }
 
 // --- precise (root-scoped) mode -------------------------------------------------

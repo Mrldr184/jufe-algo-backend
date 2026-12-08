@@ -445,11 +445,10 @@ func receiverTypeName(expr ast.Expr) string {
 // lookup finds the key of an embedded/imported type.
 func (index *typeIndex) lookup(fromPkg, pkgPath, typeName string) (typeofKey, bool) {
 	if pkgPath == "" {
-		key := typeofKey{pkgPath: fromPkg, name: typeName}
-		if _, ok := index.types[key]; ok {
-			return key, true
-		}
-		return typeofKey{}, false
+		// Same-package reference: it may be a local alias. cmd/server renames CNT's
+		// handler through one (both domains export the name PrivateHandler, and the
+		// embedded field name comes from the identifier written in the struct).
+		return index.resolveSamePackage(fromPkg, typeName)
 	}
 	key := typeofKey{pkgPath: pkgPath, name: typeName}
 	if resolved, ok := index.resolveAlias(key); ok {
@@ -463,6 +462,35 @@ func (index *typeIndex) lookup(fromPkg, pkgPath, typeName string) (typeofKey, bo
 	fallback := typeofKey{pkgPath: "name:" + parts[len(parts)-1], name: typeName}
 	if _, ok := index.types[fallback]; ok {
 		return fallback, true
+	}
+	return typeofKey{}, false
+}
+
+// resolveSamePackage follows "type X = ..." declarations inside one package.
+//
+// An alias is a different spelling of the SAME type, so a struct embedding *X must
+// expose the target's methods exactly like *T would. Without this the CNT merge in
+// cmd/server looked like 14 unwired operations even though the binary compiled — a
+// false ALARM, which is the failure mode this gate exists to avoid.
+func (index *typeIndex) resolveSamePackage(pkgPath, name string) (typeofKey, bool) {
+	key := typeofKey{pkgPath: pkgPath, name: name}
+	seen := map[typeofKey]bool{}
+	for depth := 0; depth < 8; depth++ {
+		if seen[key] {
+			return typeofKey{}, false
+		}
+		seen[key] = true
+		ref, isAlias := index.aliases[key]
+		if !isAlias {
+			if _, exists := index.types[key]; exists {
+				return key, true
+			}
+			return typeofKey{}, false
+		}
+		if ref.pkgPath != "" {
+			return index.lookup(key.pkgPath, ref.pkgPath, ref.name)
+		}
+		key = typeofKey{pkgPath: key.pkgPath, name: ref.name}
 	}
 	return typeofKey{}, false
 }

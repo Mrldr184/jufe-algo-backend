@@ -752,14 +752,19 @@ func renderExpr(expr ast.Expr) string {
 
 // FileOwnershipRules maps a path constant to the packages allowed to reference it
 // (03:288 G5). platform/config is the single env surface (H §6), so it may name both.
+//
+// cmd/server is in the allowlist for the CONFIG FIELD names only: the composition
+// root receives the configured directory and must hand it to the owning domain
+// (unexported fields, no store access). The env constants themselves stay with
+// platform/config plus the owning domain — nothing else may parse the environment.
 var FileOwnershipRules = []struct {
 	Constant string
 	Allowed  []string
 }{
 	{"UPLOAD_DIR", []string{"internal/platform/", "internal/culture/"}},
 	{"EXPORT_DIR", []string{"internal/platform/", "internal/export/"}},
-	{"UploadDir", []string{"internal/platform/", "internal/culture/"}},
-	{"ExportDir", []string{"internal/platform/", "internal/export/"}},
+	{"UploadDir", []string{"internal/platform/", "internal/culture/", "cmd/server/"}},
+	{"ExportDir", []string{"internal/platform/", "internal/export/", "cmd/server/"}},
 }
 
 // CheckFileOwnership is the G5 gate: UPLOAD_DIR belongs to CUL and EXPORT_DIR to EXP;

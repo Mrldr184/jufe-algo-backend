@@ -399,6 +399,20 @@ func TestG5FileOwnership(t *testing.T) {
 	requireNoFindings(t, "G5", findings)
 }
 
+// TestG5CompositionRootForwardsConfigFields pins the one allowlisted exception: the
+// composition root must hand the configured directory to the owning domain, so it may
+// name the config FIELD; the env constant itself stays with platform/config + owner.
+func TestG5CompositionRootForwardsConfigFields(t *testing.T) {
+	findings := archsupport.CheckFileOwnership([]archsupport.File{
+		{RelPath: "cmd/server/domains.go", Src: []byte("package main\n\nvar _ = cfg.UploadDir\nvar _ = cfg.ExportDir\n")},
+		{RelPath: "cmd/server/env.go", Src: []byte("package main\n\nconst bad = \"UPLOAD_DIR\"\n")},
+	})
+	requireFindings(t, "G5-composition-root", findings, "UPLOAD_DIR")
+	if len(findings) != 1 {
+		t.Fatalf("expected exactly the env-constant reference, got %v", findings)
+	}
+}
+
 // TestG5ViolationForeignUploadDir proves the rule bites: a non-CUL package naming
 // UPLOAD_DIR must be rejected.
 func TestG5ViolationForeignUploadDir(t *testing.T) {
