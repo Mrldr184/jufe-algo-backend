@@ -1,7 +1,13 @@
 package repo
 
-// TeamLookup implementation: one-row team read through the ADR-019 whitelist
-// (OJD reporting may read team.teams directly until TEAM ships its app Reader).
+// TeamLookup implementation: one-row team read through the ADR-019 whitelist.
+//
+// LEDGER (W4 must reclaim): ADR-019's whitelist permits OJD reporting to read
+// iam/org/team/ojdata only for read-model jobs; TEAM is NOT among the domains
+// whose app Reader OJD may skip in normal request paths. This direct read is a
+// temporary bridge until internal/team/app exposes TeamBrief/ListTeamMembers;
+// when TEAM lands (W4), replace this method with the TEAM app Reader and delete
+// this file's raw SQL.
 
 import (
 	"context"

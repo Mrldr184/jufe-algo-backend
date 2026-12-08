@@ -63,7 +63,11 @@ func NewTeamStatsService(teams TeamLookup, ranking TeamRanking, clock Clock) *Te
 //   - total_ac / week_ac: 行 Score（生涯 AC，含力扣 GREATEST）与 WeekScore（本周 AC，
 //     distinct(platform, problem_key)，排除力扣）求和；
 //   - avg_ac: total_ac / members（members=0 时为 0）；
-//   - active_members: 本周有提交的成员数（LastSubmit >= 上海时区周一 00:00）。
+//   - active_members: 本周有提交的成员数，窗口为上海时区周一 00:00 起。
+//     ASSUMPTION (test-locked, see .tmp/w3/TEAM-STATS-FIXTURES.md §4-1): 08 only says
+//     "本周活跃" and does not define it; this implementation deliberately uses
+//     "本周有提交" (LastSubmit), NOT "本周有 AC", so late-week submissions still
+//     count as active. Changing this requires updating the fixture contract.
 func (s *TeamStatsService) Statistics(ctx context.Context, teamID string) (TeamStatistics, error) {
 	brief, ok, err := s.teams.TeamBrief(ctx, teamID)
 	if err != nil {
