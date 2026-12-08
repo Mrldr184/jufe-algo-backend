@@ -286,6 +286,90 @@ func (e ErrorCode) Valid() bool {
 	}
 }
 
+// Defines values for ExportFormat.
+const (
+	CSV ExportFormat = "CSV"
+	TXT ExportFormat = "TXT"
+)
+
+// Valid indicates whether the value is a known member of the ExportFormat enum.
+func (e ExportFormat) Valid() bool {
+	switch e {
+	case CSV:
+		return true
+	case TXT:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ExportJobStatus.
+const (
+	ExportJobStatusFAILED    ExportJobStatus = "FAILED"
+	ExportJobStatusQUEUED    ExportJobStatus = "QUEUED"
+	ExportJobStatusRUNNING   ExportJobStatus = "RUNNING"
+	ExportJobStatusSUCCEEDED ExportJobStatus = "SUCCEEDED"
+)
+
+// Valid indicates whether the value is a known member of the ExportJobStatus enum.
+func (e ExportJobStatus) Valid() bool {
+	switch e {
+	case ExportJobStatusFAILED:
+		return true
+	case ExportJobStatusQUEUED:
+		return true
+	case ExportJobStatusRUNNING:
+		return true
+	case ExportJobStatusSUCCEEDED:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ExportPackageFormat.
+const (
+	SINGLEFILE ExportPackageFormat = "SINGLE_FILE"
+	ZIP        ExportPackageFormat = "ZIP"
+)
+
+// Valid indicates whether the value is a known member of the ExportPackageFormat enum.
+func (e ExportPackageFormat) Valid() bool {
+	switch e {
+	case SINGLEFILE:
+		return true
+	case ZIP:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ExportTargetType.
+const (
+	ExportTargetTypeCLASS ExportTargetType = "CLASS"
+	ExportTargetTypeTASK  ExportTargetType = "TASK"
+	ExportTargetTypeTEAM  ExportTargetType = "TEAM"
+	ExportTargetTypeUSER  ExportTargetType = "USER"
+)
+
+// Valid indicates whether the value is a known member of the ExportTargetType enum.
+func (e ExportTargetType) Valid() bool {
+	switch e {
+	case ExportTargetTypeCLASS:
+		return true
+	case ExportTargetTypeTASK:
+		return true
+	case ExportTargetTypeTEAM:
+		return true
+	case ExportTargetTypeUSER:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for HeatmapMode.
 const (
 	HeatmapModeAC     HeatmapMode = "AC"
@@ -426,19 +510,19 @@ func (e RankingPeriod) Valid() bool {
 
 // Defines values for RankingScope.
 const (
-	CLASS  RankingScope = "CLASS"
-	GLOBAL RankingScope = "GLOBAL"
-	TEAM   RankingScope = "TEAM"
+	RankingScopeCLASS  RankingScope = "CLASS"
+	RankingScopeGLOBAL RankingScope = "GLOBAL"
+	RankingScopeTEAM   RankingScope = "TEAM"
 )
 
 // Valid indicates whether the value is a known member of the RankingScope enum.
 func (e RankingScope) Valid() bool {
 	switch e {
-	case CLASS:
+	case RankingScopeCLASS:
 		return true
-	case GLOBAL:
+	case RankingScopeGLOBAL:
 		return true
-	case TEAM:
+	case RankingScopeTEAM:
 		return true
 	default:
 		return false
@@ -1820,6 +1904,163 @@ type DailyActivityPoint struct {
 // Example: INVALID_ARGUMENT
 type ErrorCode string
 
+// ExportFormat 内层文件格式（export.export_jobs.format CHECK）。CSV=逗号分隔、TXT=Tab 分隔（TSV）；
+// 两者均为 UTF-8 BOM + CRLF 行尾、固定 6 列（提交时间/平台/题号/题名/题目链接/状态），
+// 零记录学生也生成「BOM + 表头」文件（08 §2.15 #6）。
+//
+// Example: CSV
+type ExportFormat string
+
+// ExportJob 导出作业（export.export_jobs）。不返回 file_path 与 error_message（内部排查信息）；
+// downloadable 由服务端按「status=SUCCEEDED 且 expires_at > now 且文件仍在」实时计算。
+type ExportJob struct {
+	// Bytes 文件字节数；未生成或失败为 0。
+	Bytes     int64     `json:"bytes"`
+	CreatedAt time.Time `json:"created_at"`
+
+	// Downloadable true 当且仅当 status=SUCCEEDED 且未过期且文件仍在；false 时下载返回 409/410/404。
+	Downloadable bool `json:"downloadable"`
+
+	// ErrorCode 失败原因稳定码（如 TOO_LARGE/INTERNAL）；非 FAILED 为 null。
+	ErrorCode *string `json:"error_code"`
+
+	// ExpiresAt 下载截止时间（终态时 = finished_at + 24h）；未终态为 null。
+	ExpiresAt *time.Time `json:"expires_at"`
+
+	// FinishedAt 进入终态的时间；未终态为 null。
+	FinishedAt *time.Time `json:"finished_at"`
+
+	// Format 内层文件格式（export.export_jobs.format CHECK）。CSV=逗号分隔、TXT=Tab 分隔（TSV）；
+	// 两者均为 UTF-8 BOM + CRLF 行尾、固定 6 列（提交时间/平台/题号/题名/题目链接/状态），
+	// 零记录学生也生成「BOM + 表头」文件（08 §2.15 #6）。
+	//
+	//
+	// Example: CSV
+	Format ExportFormat       `json:"format"`
+	Id     openapi_types.UUID `json:"id"`
+
+	// PackageFormat 打包格式（export.export_jobs.package_format CHECK）。SINGLE_FILE=USER 的单文件；
+	// ZIP=CLASS/TEAM/TASK，ZIP 内只有 N 个单人文件（无目录/无说明/无合并版，08 §2.15 #8）。
+	// 由 target_type 推导，请求体不接受。
+	//
+	//
+	// Example: ZIP
+	PackageFormat ExportPackageFormat `json:"package_format"`
+
+	// Rows 已写入文件的数据行数（不含表头）；QUEUED/RUNNING 为 0。
+	Rows int64 `json:"rows"`
+
+	// Status 导出作业状态（export.export_jobs.status CHECK）：QUEUED→RUNNING→SUCCEEDED/FAILED，终态不可逆。
+	// 「过期」不是状态值：文件 24h 后由 expires_at 判定，下载返回 410；作业行保留 30 天（07 §6）。
+	//
+	//
+	// Example: SUCCEEDED
+	Status ExportJobStatus `json:"status"`
+
+	// Students 导出的学生数（USER=1；ZIP=成员数）；未开始为 0。
+	Students int `json:"students"`
+
+	// TargetId 目标 ID；USER 目标为本人时为 null（发起人即目标人）。
+	TargetId *openapi_types.UUID `json:"target_id"`
+
+	// TargetType 导出目标类型（export.export_jobs.target_type CHECK）。USER=单个学生（单文件）；
+	// CLASS=班级（行政班/选修班）、TEAM=团队、TASK=任务的实时目标成员集（后三者为 ZIP，每学生一个文件）。
+	//
+	//
+	// Example: CLASS
+	TargetType ExportTargetType `json:"target_type"`
+}
+
+// ExportJobCreateRequest 创建导出作业的请求体。target_type=USER 时 target_id 可省略/null（导出本人）；
+// 其余类型 target_id 必填，缺失 422 UNPROCESSABLE。options 省略等价于 {}。
+type ExportJobCreateRequest struct {
+	// Format 内层文件格式（export.export_jobs.format CHECK）。CSV=逗号分隔、TXT=Tab 分隔（TSV）；
+	// 两者均为 UTF-8 BOM + CRLF 行尾、固定 6 列（提交时间/平台/题号/题名/题目链接/状态），
+	// 零记录学生也生成「BOM + 表头」文件（08 §2.15 #6）。
+	//
+	//
+	// Example: CSV
+	Format ExportFormat `json:"format"`
+
+	// Options 导出过滤选项（写入 export.export_jobs.options JSONB）；全部可选，缺省=不过滤
+	// （全量流水、全平台、全部判定）。from_at/to_at 为半开区间 [from_at, to_at)。
+	Options *ExportJobOptions `json:"options,omitempty"`
+
+	// TargetId 目标 ID；USER 省略/null=本人，其余类型必填。
+	TargetId *openapi_types.UUID `json:"target_id"`
+
+	// TargetType 导出目标类型（export.export_jobs.target_type CHECK）。USER=单个学生（单文件）；
+	// CLASS=班级（行政班/选修班）、TEAM=团队、TASK=任务的实时目标成员集（后三者为 ZIP，每学生一个文件）。
+	//
+	//
+	// Example: CLASS
+	TargetType ExportTargetType `json:"target_type"`
+}
+
+// ExportJobOptions 导出过滤选项（写入 export.export_jobs.options JSONB）；全部可选，缺省=不过滤
+// （全量流水、全平台、全部判定）。from_at/to_at 为半开区间 [from_at, to_at)。
+type ExportJobOptions struct {
+	// FromAt 提交时间下界（含，RFC 3339）；null/省略=不限。
+	FromAt *time.Time `json:"from_at"`
+
+	// OnlyAc 只导出 verdict=AC 的提交；缺省 false（含 WA/TLE/RE 等全部判定）。
+	OnlyAc *bool `json:"only_ac,omitempty"`
+
+	// Platforms 平台过滤；缺省=全部平台，空数组视为空范围 422 UNPROCESSABLE。
+	Platforms *[]Platform `json:"platforms,omitempty"`
+
+	// ToAt 提交时间上界（不含，RFC 3339）；null/省略=不限；与 from_at 同时给出时必须晚于 from_at，否则 422。
+	ToAt *time.Time `json:"to_at"`
+}
+
+// ExportJobStatus 导出作业状态（export.export_jobs.status CHECK）：QUEUED→RUNNING→SUCCEEDED/FAILED，终态不可逆。
+// 「过期」不是状态值：文件 24h 后由 expires_at 判定，下载返回 410；作业行保留 30 天（07 §6）。
+//
+// Example: SUCCEEDED
+type ExportJobStatus string
+
+// ExportJobsPage 游标分页页对象（items 已具体化，link 六字段复用 Page）。
+type ExportJobsPage struct {
+	// First 第一页 URL。
+	//
+	// Example: /api/users?limit=20
+	First string      `json:"first"`
+	Items []ExportJob `json:"items"`
+
+	// Last 末页 URL。
+	//
+	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
+	Last string `json:"last"`
+
+	// Next 下一页 URL；末页为 null。
+	//
+	// Example: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
+	Next *string `json:"next"`
+
+	// Prev 上一页 URL；第一页为 null。
+	//
+	// Example: /api/users?limit=20
+	Prev *string `json:"prev"`
+
+	// Self 当前页 URL。
+	//
+	// Example: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
+	Self string `json:"self"`
+}
+
+// ExportPackageFormat 打包格式（export.export_jobs.package_format CHECK）。SINGLE_FILE=USER 的单文件；
+// ZIP=CLASS/TEAM/TASK，ZIP 内只有 N 个单人文件（无目录/无说明/无合并版，08 §2.15 #8）。
+// 由 target_type 推导，请求体不接受。
+//
+// Example: ZIP
+type ExportPackageFormat string
+
+// ExportTargetType 导出目标类型（export.export_jobs.target_type CHECK）。USER=单个学生（单文件）；
+// CLASS=班级（行政班/选修班）、TEAM=团队、TASK=任务的实时目标成员集（后三者为 ZIP，每学生一个文件）。
+//
+// Example: CLASS
+type ExportTargetType string
+
 // Heatmap 热力图（Asia/Shanghai 自然日）。
 type Heatmap struct {
 	// Availability 统计能力声明：力扣无提交流水、无当日 AC 明细，相关维度必须在响应里说明。
@@ -1954,6 +2195,65 @@ type OJAccountList struct {
 // OJAccountPatchRequest 换绑请求（只允许改 username）。
 type OJAccountPatchRequest struct {
 	Username string `json:"username"`
+}
+
+// OperationLog 操作日志行（ops.operation_logs）。actor_name 是操作时姓名快照（删号/改名后不变）；
+// detail 已脱敏（禁止密码/token/Cookie/请求体正文，ADR-009）；审计行保留 1 年、不物理删除（07 §3.11）。
+type OperationLog struct {
+	// Action 稳定点分动词（如 admin.class.create / export.job.create）。
+	Action string `json:"action"`
+
+	// ActorId 操作者用户 ID；系统/匿名动作为 null。
+	ActorId *openapi_types.UUID `json:"actor_id"`
+
+	// ActorName 操作者姓名快照；未知为空串（列 NOT NULL DEFAULT ''）。
+	ActorName string `json:"actor_name"`
+
+	// ActorRole 操作时角色文本（STUDENT/ASSISTANT/ADMIN/TEACHER）；系统任务为 null。
+	ActorRole *string   `json:"actor_role"`
+	CreatedAt time.Time `json:"created_at"`
+
+	// Detail 脱敏附加信息（JSON 对象，可为空对象）。
+	Detail map[string]any     `json:"detail"`
+	Id     openapi_types.UUID `json:"id"`
+
+	// RequestId 请求 ID（X-Request-ID），用于与日志对账；系统任务为 null。
+	RequestId *string `json:"request_id"`
+
+	// TargetId 目标 ID（UUID 或业务键字符串）；无目标为 null。
+	TargetId *string `json:"target_id"`
+
+	// TargetType 目标类型（snake_case 资源名，如 user/class/team/task/export_job/system_config）；无目标为 null。
+	TargetType *string `json:"target_type"`
+}
+
+// OperationLogsPage 游标分页页对象（items 已具体化，link 六字段复用 Page）。
+type OperationLogsPage struct {
+	// First 第一页 URL。
+	//
+	// Example: /api/users?limit=20
+	First string         `json:"first"`
+	Items []OperationLog `json:"items"`
+
+	// Last 末页 URL。
+	//
+	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
+	Last string `json:"last"`
+
+	// Next 下一页 URL；末页为 null。
+	//
+	// Example: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
+	Next *string `json:"next"`
+
+	// Prev 上一页 URL；第一页为 null。
+	//
+	// Example: /api/users?limit=20
+	Prev *string `json:"prev"`
+
+	// Self 当前页 URL。
+	//
+	// Example: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
+	Self string `json:"self"`
 }
 
 // Page 游标分页页对象。next 为 null 表示末页；prev 为 null 表示第一页。
@@ -2474,6 +2774,49 @@ type SyncState struct {
 // Example: IDLE
 type SyncStatus string
 
+// SystemConfig 单个系统配置（ops.system_configs）；value 为原样 JSON 对象。
+type SystemConfig struct {
+	// Key Example: register.invite_code.teacher
+	Key       string    `json:"key"`
+	UpdatedAt time.Time `json:"updated_at"`
+
+	// UpdatedBy 最后修改者用户 ID；系统写入为 null。
+	UpdatedBy *openapi_types.UUID `json:"updated_by"`
+
+	// Value JSON 对象配置值（教师邀请码为 {salt,hash} 十六进制结构）。
+	Value map[string]any `json:"value"`
+}
+
+// SystemConfigKey 配置键摘要（列表项；**不回显 value**，敏感配置只允许按 key 单独读取）。
+type SystemConfigKey struct {
+	// Key Example: register.invite_code.teacher
+	Key       string    `json:"key"`
+	UpdatedAt time.Time `json:"updated_at"`
+
+	// UpdatedBy 最后修改者用户 ID；系统写入为 null。
+	UpdatedBy *openapi_types.UUID `json:"updated_by"`
+}
+
+// SystemConfigKeysResponse 全部系统配置键摘要，按 key 升序；配置数量有限，不分页。
+type SystemConfigKeysResponse = []SystemConfigKey
+
+// SystemConfigPatchRequest 写入系统配置（整值替换，不合并）。value 必须是 JSON 对象；按 key 的结构校验
+// （register.invite_code.teacher 需 {salt,hash} 十六进制结构）失败返回 422 UNPROCESSABLE。
+type SystemConfigPatchRequest struct {
+	// Value 新的配置值（JSON 对象，可为空对象）。
+	Value map[string]any `json:"value"`
+}
+
+// SystemConfigWriteResult 配置写入结果（与 GET 单个配置相比不返回 updated_by）。
+type SystemConfigWriteResult struct {
+	// Key Example: register.invite_code.teacher
+	Key       string    `json:"key"`
+	UpdatedAt time.Time `json:"updated_at"`
+
+	// Value 写入后的 JSON 对象值。
+	Value map[string]any `json:"value"`
+}
+
 // TeamStatistics 团队统计。
 type TeamStatistics struct {
 	// ActiveMembers 本周活跃成员数，即 08 §1.2 team_stats 的「本周活跃」（本周有提交的成员）。
@@ -2635,6 +2978,9 @@ type CsrfToken = string
 
 // Cursor defines model for Cursor.
 type Cursor = string
+
+// IdempotencyKey defines model for IdempotencyKey.
+type IdempotencyKey = string
 
 // Limit defines model for Limit.
 type Limit = int
@@ -2977,6 +3323,34 @@ type PatchCultureHonorParams struct {
 	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
 }
 
+// GetExportJobsParams defines parameters for GetExportJobs.
+type GetExportJobsParams struct {
+	// Limit 页大小，取值 1..100，默认 20。
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor 不透明游标（keyset 分页）。首次请求省略；下一页从上一页响应 next 链接原样取用，
+	// 客户端不得解析或自行构造。
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// PostExportJobParams defines parameters for PostExportJob.
+type PostExportJobParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+
+	// IdempotencyKey 导出创建幂等键（00 §5.4）：作用域 user+method+path，键保留 24h，只存状态与结果 ID，不缓存响应体；
+	// 相同键重放返回同一作业（202）。8..128 个可打印 ASCII 字符（A-Z a-z 0-9 . _ : -）；
+	// 缺失或格式非法 400 INVALID_ARGUMENT。
+	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`
+}
+
+// GetExportJobFileParams defines parameters for GetExportJobFile.
+type GetExportJobFileParams struct {
+	// Range 可选单区间字节范围（bytes=start-end 或 bytes=start-）。满足时返回 206 + Content-Range；
+	// 语法非法或不可满足（含多区间）返回 400 INVALID_ARGUMENT。
+	Range *string `json:"Range,omitempty"`
+}
+
 // PostOJAccountParams defines parameters for PostOJAccount.
 type PostOJAccountParams struct {
 	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
@@ -2993,6 +3367,34 @@ type DeleteOJAccountParams struct {
 type PatchOJAccountParams struct {
 	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
 	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// GetOperationLogsParams defines parameters for GetOperationLogs.
+type GetOperationLogsParams struct {
+	// Limit 页大小，取值 1..100，默认 20。
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor 不透明游标（keyset 分页）。首次请求省略；下一页从上一页响应 next 链接原样取用，
+	// 客户端不得解析或自行构造。
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// ActorId 按操作者用户 ID 精确过滤。
+	ActorId *openapi_types.UUID `form:"actor_id,omitempty" json:"actor_id,omitempty"`
+
+	// Action 按动作精确过滤（稳定点分动词，如 admin.class.create）。
+	Action *string `form:"action,omitempty" json:"action,omitempty"`
+
+	// TargetType 按目标类型精确过滤（snake_case 资源名，如 user/class/team/task/export_job/system_config）。
+	TargetType *string `form:"target_type,omitempty" json:"target_type,omitempty"`
+
+	// TargetId 按目标 ID 精确过滤（UUID 或业务键字符串）。
+	TargetId *string `form:"target_id,omitempty" json:"target_id,omitempty"`
+
+	// From 时间下界（含），RFC 3339。
+	From *time.Time `form:"from,omitempty" json:"from,omitempty"`
+
+	// To 时间上界（不含），RFC 3339；与 from 同时给出时必须晚于 from，否则 400。
+	To *time.Time `form:"to,omitempty" json:"to,omitempty"`
 }
 
 // PostPluginAuthorizationParams defines parameters for PostPluginAuthorization.
@@ -3113,6 +3515,12 @@ type PostSyncJobParams struct {
 	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
 }
 
+// PatchSystemConfigParams defines parameters for PatchSystemConfig.
+type PatchSystemConfigParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
 // GetUsersParams defines parameters for GetUsers.
 type GetUsersParams struct {
 	// Limit 页大小，取值 1..100，默认 20。
@@ -3204,6 +3612,9 @@ type PostCultureHonorJSONRequestBody = CultureHonorCreateRequest
 // PatchCultureHonorJSONRequestBody defines body for PatchCultureHonor for application/json ContentType.
 type PatchCultureHonorJSONRequestBody = CultureHonorPatchRequest
 
+// PostExportJobJSONRequestBody defines body for PostExportJob for application/json ContentType.
+type PostExportJobJSONRequestBody = ExportJobCreateRequest
+
 // PostOJAccountJSONRequestBody defines body for PostOJAccount for application/json ContentType.
 type PostOJAccountJSONRequestBody = OJAccountCreateRequest
 
@@ -3224,6 +3635,9 @@ type PatchRosterImportJSONRequestBody = RosterImportPatchRequest
 
 // PostSyncJobJSONRequestBody defines body for PostSyncJob for application/json ContentType.
 type PostSyncJobJSONRequestBody = SyncJobCreateRequest
+
+// PatchSystemConfigJSONRequestBody defines body for PatchSystemConfig for application/json ContentType.
+type PatchSystemConfigJSONRequestBody = SystemConfigPatchRequest
 
 // PatchUserJSONRequestBody defines body for PatchUser for application/json ContentType.
 type PatchUserJSONRequestBody = UserPatchRequest
@@ -3359,6 +3773,18 @@ type ServerInterface interface {
 	// PatchCultureHonor 更新荣誉墙条目（管理员/教师）
 	// (PATCH /api/culture/honors/{id})
 	PatchCultureHonor(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PatchCultureHonorParams)
+	// GetExportJobs 我的导出任务列表
+	// (GET /api/export-jobs)
+	GetExportJobs(w http.ResponseWriter, r *http.Request, params GetExportJobsParams)
+	// PostExportJob 创建导出任务（异步，Idempotency-Key 必填）
+	// (POST /api/export-jobs)
+	PostExportJob(w http.ResponseWriter, r *http.Request, params PostExportJobParams)
+	// GetExportJob 导出作业详情
+	// (GET /api/export-jobs/{id})
+	GetExportJob(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// GetExportJobFile 下载导出文件
+	// (GET /api/export-jobs/{id}/file)
+	GetExportJobFile(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params GetExportJobFileParams)
 	// GetOJAccounts 我的 OJ 绑定列表（含同步状态摘要）
 	// (GET /api/oj-accounts)
 	GetOJAccounts(w http.ResponseWriter, r *http.Request)
@@ -3374,6 +3800,9 @@ type ServerInterface interface {
 	// GetOJAccountSyncState 同步状态
 	// (GET /api/oj-accounts/{id}/sync-state)
 	GetOJAccountSyncState(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// GetOperationLogs 操作日志查询（管理员）
+	// (GET /api/operation-logs)
+	GetOperationLogs(w http.ResponseWriter, r *http.Request, params GetOperationLogsParams)
 	// GetPluginAuthorizations 我的插件授权列表
 	// (GET /api/plugin-authorizations)
 	GetPluginAuthorizations(w http.ResponseWriter, r *http.Request)
@@ -3419,6 +3848,15 @@ type ServerInterface interface {
 	// GetSyncJob 同步作业详情（轮询）
 	// (GET /api/sync-jobs/{id})
 	GetSyncJob(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// GetSystemConfigs 系统配置键列表（管理员）
+	// (GET /api/system-configs)
+	GetSystemConfigs(w http.ResponseWriter, r *http.Request)
+	// GetSystemConfig 读取系统配置（管理员）
+	// (GET /api/system-configs/{key})
+	GetSystemConfig(w http.ResponseWriter, r *http.Request, key string)
+	// PatchSystemConfig 写入系统配置（管理员，upsert）
+	// (PATCH /api/system-configs/{key})
+	PatchSystemConfig(w http.ResponseWriter, r *http.Request, key string, params PatchSystemConfigParams)
 	// GetTeamStatistics 团队统计
 	// (GET /api/teams/{id}/statistics)
 	GetTeamStatistics(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -5527,6 +5965,196 @@ func (siw *ServerInterfaceWrapper) PatchCultureHonor(w http.ResponseWriter, r *h
 	handler.ServeHTTP(w, r)
 }
 
+// GetExportJobs operation middleware
+func (siw *ServerInterfaceWrapper) GetExportJobs(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetExportJobsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetExportJobs(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostExportJob operation middleware
+func (siw *ServerInterfaceWrapper) PostExportJob(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PostExportJobParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	// ------------- Required header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey IdempotencyKey
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = IdempotencyKey
+
+	} else {
+		err := fmt.Errorf("Header parameter Idempotency-Key is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "Idempotency-Key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostExportJob(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetExportJob operation middleware
+func (siw *ServerInterfaceWrapper) GetExportJob(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetExportJob(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetExportJobFile operation middleware
+func (siw *ServerInterfaceWrapper) GetExportJobFile(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetExportJobFileParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Range" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Range")]; found {
+		var Range string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Range", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Range", valueList[0], &Range, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Range", Err: err})
+			return
+		}
+
+		params.Range = &Range
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetExportJobFile(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetOJAccounts operation middleware
 func (siw *ServerInterfaceWrapper) GetOJAccounts(w http.ResponseWriter, r *http.Request) {
 
@@ -5711,6 +6339,130 @@ func (siw *ServerInterfaceWrapper) GetOJAccountSyncState(w http.ResponseWriter, 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetOJAccountSyncState(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetOperationLogs operation middleware
+func (siw *ServerInterfaceWrapper) GetOperationLogs(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetOperationLogsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "actor_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "actor_id", r.URL.Query(), &params.ActorId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "actor_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "actor_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "action" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "action", r.URL.Query(), &params.Action, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "action"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "action", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "target_type" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "target_type", r.URL.Query(), &params.TargetType, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "target_type"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "target_type", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "target_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "target_id", r.URL.Query(), &params.TargetId, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "target_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "target_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "from", r.URL.Query(), &params.From, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "from"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "from", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "to", r.URL.Query(), &params.To, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "to"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "to", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetOperationLogs(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -6486,6 +7238,100 @@ func (siw *ServerInterfaceWrapper) GetSyncJob(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// GetSystemConfigs operation middleware
+func (siw *ServerInterfaceWrapper) GetSystemConfigs(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSystemConfigs(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetSystemConfig operation middleware
+func (siw *ServerInterfaceWrapper) GetSystemConfig(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "key" -------------
+	var key string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "key", r.PathValue("key"), &key, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "key", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSystemConfig(w, r, key)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PatchSystemConfig operation middleware
+func (siw *ServerInterfaceWrapper) PatchSystemConfig(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "key" -------------
+	var key string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "key", r.PathValue("key"), &key, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "key", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PatchSystemConfigParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PatchSystemConfig(w, r, key, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetTeamStatistics operation middleware
 func (siw *ServerInterfaceWrapper) GetTeamStatistics(w http.ResponseWriter, r *http.Request) {
 
@@ -7071,6 +7917,14 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/broadcasts", wrapper.PostBroadcast)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/broadcasts/{id}/read", wrapper.PatchBroadcastRead)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/content/unread-counts", wrapper.GetContentUnreadCounts)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/export-jobs", wrapper.GetExportJobs)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/export-jobs", wrapper.PostExportJob)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/export-jobs/{id}", wrapper.GetExportJob)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/export-jobs/{id}/file", wrapper.GetExportJobFile)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/operation-logs", wrapper.GetOperationLogs)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/system-configs", wrapper.GetSystemConfigs)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/system-configs/{key}", wrapper.GetSystemConfig)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/system-configs/{key}", wrapper.PatchSystemConfig)
 
 	return m
 }
@@ -10701,6 +11555,807 @@ func (response PatchCultureHonor422ApplicationProblemPlusJSONResponse) VisitPatc
 	return err
 }
 
+type GetExportJobsRequestObject struct {
+	Params GetExportJobsParams
+}
+
+type GetExportJobsResponseObject interface {
+	VisitGetExportJobsResponse(w http.ResponseWriter) error
+}
+
+type GetExportJobs200JSONResponse ExportJobsPage
+
+func (response GetExportJobs200JSONResponse) VisitGetExportJobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetExportJobs400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetExportJobs400ApplicationProblemPlusJSONResponse) VisitGetExportJobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetExportJobs401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetExportJobs401ApplicationProblemPlusJSONResponse) VisitGetExportJobsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostExportJobRequestObject struct {
+	Params PostExportJobParams
+	Body   *PostExportJobJSONRequestBody
+}
+
+type PostExportJobResponseObject interface {
+	VisitPostExportJobResponse(w http.ResponseWriter) error
+}
+
+type PostExportJob202ResponseHeaders struct {
+	Location   *string
+	RetryAfter *int
+}
+
+type PostExportJob202JSONResponse struct {
+	Body    ExportJob
+	Headers PostExportJob202ResponseHeaders
+}
+
+func (response PostExportJob202JSONResponse) VisitPostExportJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.Location != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Location", *response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Location: %w", err)
+			}
+			w.Header().Set("Location", v)
+		}
+	}
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostExportJob400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PostExportJob400ApplicationProblemPlusJSONResponse) VisitPostExportJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostExportJob401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PostExportJob401ApplicationProblemPlusJSONResponse) VisitPostExportJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostExportJob403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response PostExportJob403ApplicationProblemPlusJSONResponse) VisitPostExportJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostExportJob409ApplicationProblemPlusJSONResponse Problem
+
+func (response PostExportJob409ApplicationProblemPlusJSONResponse) VisitPostExportJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostExportJob422ApplicationProblemPlusJSONResponse Problem
+
+func (response PostExportJob422ApplicationProblemPlusJSONResponse) VisitPostExportJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostExportJob429ApplicationProblemPlusJSONResponse struct {
+	RateLimitedApplicationProblemPlusJSONResponse
+}
+
+func (response PostExportJob429ApplicationProblemPlusJSONResponse) VisitPostExportJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetExportJobRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetExportJobResponseObject interface {
+	VisitGetExportJobResponse(w http.ResponseWriter) error
+}
+
+type GetExportJob200JSONResponse ExportJob
+
+func (response GetExportJob200JSONResponse) VisitGetExportJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetExportJob400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetExportJob400ApplicationProblemPlusJSONResponse) VisitGetExportJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetExportJob401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetExportJob401ApplicationProblemPlusJSONResponse) VisitGetExportJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetExportJob404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetExportJob404ApplicationProblemPlusJSONResponse) VisitGetExportJobResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetExportJobFileRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params GetExportJobFileParams
+}
+
+type GetExportJobFileResponseObject interface {
+	VisitGetExportJobFileResponse(w http.ResponseWriter) error
+}
+
+type GetExportJobFile200ResponseHeaders struct {
+	AcceptRanges        *string
+	CacheControl        *string
+	ContentDisposition  *string
+	ETag                *string
+	XContentTypeOptions *string
+}
+
+type GetExportJobFile200ApplicationzipResponse struct {
+	Body          io.Reader
+	Headers       GetExportJobFile200ResponseHeaders
+	ContentLength int64
+}
+
+func (response GetExportJobFile200ApplicationzipResponse) VisitGetExportJobFileResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "application/zip")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	if response.Headers.AcceptRanges != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Accept-Ranges", *response.Headers.AcceptRanges, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Accept-Ranges: %w", err)
+			}
+			w.Header().Set("Accept-Ranges", v)
+		}
+	}
+	if response.Headers.CacheControl != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", *response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Cache-Control: %w", err)
+			}
+			w.Header().Set("Cache-Control", v)
+		}
+	}
+	if response.Headers.ContentDisposition != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Content-Disposition", *response.Headers.ContentDisposition, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Content-Disposition: %w", err)
+			}
+			w.Header().Set("Content-Disposition", v)
+		}
+	}
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	if response.Headers.XContentTypeOptions != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "X-Content-Type-Options", *response.Headers.XContentTypeOptions, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header X-Content-Type-Options: %w", err)
+			}
+			w.Header().Set("X-Content-Type-Options", v)
+		}
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetExportJobFile200TextcsvCharsetUtf8Response struct {
+	Body          io.Reader
+	Headers       GetExportJobFile200ResponseHeaders
+	ContentLength int64
+}
+
+func (response GetExportJobFile200TextcsvCharsetUtf8Response) VisitGetExportJobFileResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	if response.Headers.AcceptRanges != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Accept-Ranges", *response.Headers.AcceptRanges, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Accept-Ranges: %w", err)
+			}
+			w.Header().Set("Accept-Ranges", v)
+		}
+	}
+	if response.Headers.CacheControl != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", *response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Cache-Control: %w", err)
+			}
+			w.Header().Set("Cache-Control", v)
+		}
+	}
+	if response.Headers.ContentDisposition != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Content-Disposition", *response.Headers.ContentDisposition, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Content-Disposition: %w", err)
+			}
+			w.Header().Set("Content-Disposition", v)
+		}
+	}
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	if response.Headers.XContentTypeOptions != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "X-Content-Type-Options", *response.Headers.XContentTypeOptions, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header X-Content-Type-Options: %w", err)
+			}
+			w.Header().Set("X-Content-Type-Options", v)
+		}
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetExportJobFile200TextplainCharsetUtf8Response struct {
+	Body          io.Reader
+	Headers       GetExportJobFile200ResponseHeaders
+	ContentLength int64
+}
+
+func (response GetExportJobFile200TextplainCharsetUtf8Response) VisitGetExportJobFileResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	if response.Headers.AcceptRanges != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Accept-Ranges", *response.Headers.AcceptRanges, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Accept-Ranges: %w", err)
+			}
+			w.Header().Set("Accept-Ranges", v)
+		}
+	}
+	if response.Headers.CacheControl != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", *response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Cache-Control: %w", err)
+			}
+			w.Header().Set("Cache-Control", v)
+		}
+	}
+	if response.Headers.ContentDisposition != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Content-Disposition", *response.Headers.ContentDisposition, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Content-Disposition: %w", err)
+			}
+			w.Header().Set("Content-Disposition", v)
+		}
+	}
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	if response.Headers.XContentTypeOptions != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "X-Content-Type-Options", *response.Headers.XContentTypeOptions, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header X-Content-Type-Options: %w", err)
+			}
+			w.Header().Set("X-Content-Type-Options", v)
+		}
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetExportJobFile206ResponseHeaders struct {
+	AcceptRanges        *string
+	CacheControl        *string
+	ContentDisposition  *string
+	ContentRange        *string
+	ETag                *string
+	XContentTypeOptions *string
+}
+
+type GetExportJobFile206ApplicationzipResponse struct {
+	Body          io.Reader
+	Headers       GetExportJobFile206ResponseHeaders
+	ContentLength int64
+}
+
+func (response GetExportJobFile206ApplicationzipResponse) VisitGetExportJobFileResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "application/zip")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	if response.Headers.AcceptRanges != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Accept-Ranges", *response.Headers.AcceptRanges, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Accept-Ranges: %w", err)
+			}
+			w.Header().Set("Accept-Ranges", v)
+		}
+	}
+	if response.Headers.CacheControl != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", *response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Cache-Control: %w", err)
+			}
+			w.Header().Set("Cache-Control", v)
+		}
+	}
+	if response.Headers.ContentDisposition != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Content-Disposition", *response.Headers.ContentDisposition, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Content-Disposition: %w", err)
+			}
+			w.Header().Set("Content-Disposition", v)
+		}
+	}
+	if response.Headers.ContentRange != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Content-Range", *response.Headers.ContentRange, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Content-Range: %w", err)
+			}
+			w.Header().Set("Content-Range", v)
+		}
+	}
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	if response.Headers.XContentTypeOptions != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "X-Content-Type-Options", *response.Headers.XContentTypeOptions, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header X-Content-Type-Options: %w", err)
+			}
+			w.Header().Set("X-Content-Type-Options", v)
+		}
+	}
+	w.WriteHeader(206)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetExportJobFile206TextcsvCharsetUtf8Response struct {
+	Body          io.Reader
+	Headers       GetExportJobFile206ResponseHeaders
+	ContentLength int64
+}
+
+func (response GetExportJobFile206TextcsvCharsetUtf8Response) VisitGetExportJobFileResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	if response.Headers.AcceptRanges != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Accept-Ranges", *response.Headers.AcceptRanges, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Accept-Ranges: %w", err)
+			}
+			w.Header().Set("Accept-Ranges", v)
+		}
+	}
+	if response.Headers.CacheControl != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", *response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Cache-Control: %w", err)
+			}
+			w.Header().Set("Cache-Control", v)
+		}
+	}
+	if response.Headers.ContentDisposition != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Content-Disposition", *response.Headers.ContentDisposition, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Content-Disposition: %w", err)
+			}
+			w.Header().Set("Content-Disposition", v)
+		}
+	}
+	if response.Headers.ContentRange != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Content-Range", *response.Headers.ContentRange, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Content-Range: %w", err)
+			}
+			w.Header().Set("Content-Range", v)
+		}
+	}
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	if response.Headers.XContentTypeOptions != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "X-Content-Type-Options", *response.Headers.XContentTypeOptions, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header X-Content-Type-Options: %w", err)
+			}
+			w.Header().Set("X-Content-Type-Options", v)
+		}
+	}
+	w.WriteHeader(206)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetExportJobFile206TextplainCharsetUtf8Response struct {
+	Body          io.Reader
+	Headers       GetExportJobFile206ResponseHeaders
+	ContentLength int64
+}
+
+func (response GetExportJobFile206TextplainCharsetUtf8Response) VisitGetExportJobFileResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	if response.Headers.AcceptRanges != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Accept-Ranges", *response.Headers.AcceptRanges, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Accept-Ranges: %w", err)
+			}
+			w.Header().Set("Accept-Ranges", v)
+		}
+	}
+	if response.Headers.CacheControl != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", *response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Cache-Control: %w", err)
+			}
+			w.Header().Set("Cache-Control", v)
+		}
+	}
+	if response.Headers.ContentDisposition != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Content-Disposition", *response.Headers.ContentDisposition, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Content-Disposition: %w", err)
+			}
+			w.Header().Set("Content-Disposition", v)
+		}
+	}
+	if response.Headers.ContentRange != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Content-Range", *response.Headers.ContentRange, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Content-Range: %w", err)
+			}
+			w.Header().Set("Content-Range", v)
+		}
+	}
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	if response.Headers.XContentTypeOptions != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "X-Content-Type-Options", *response.Headers.XContentTypeOptions, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header X-Content-Type-Options: %w", err)
+			}
+			w.Header().Set("X-Content-Type-Options", v)
+		}
+	}
+	w.WriteHeader(206)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetExportJobFile400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetExportJobFile400ApplicationProblemPlusJSONResponse) VisitGetExportJobFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetExportJobFile401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetExportJobFile401ApplicationProblemPlusJSONResponse) VisitGetExportJobFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetExportJobFile404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetExportJobFile404ApplicationProblemPlusJSONResponse) VisitGetExportJobFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetExportJobFile409ApplicationProblemPlusJSONResponse struct {
+	FailedPreconditionApplicationProblemPlusJSONResponse
+}
+
+func (response GetExportJobFile409ApplicationProblemPlusJSONResponse) VisitGetExportJobFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.FailedPreconditionApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetExportJobFile410ApplicationProblemPlusJSONResponse Problem
+
+func (response GetExportJobFile410ApplicationProblemPlusJSONResponse) VisitGetExportJobFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(410)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetOJAccountsRequestObject struct {
 }
 
@@ -11140,6 +12795,76 @@ func (response GetOJAccountSyncState404ApplicationProblemPlusJSONResponse) Visit
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOperationLogsRequestObject struct {
+	Params GetOperationLogsParams
+}
+
+type GetOperationLogsResponseObject interface {
+	VisitGetOperationLogsResponse(w http.ResponseWriter) error
+}
+
+type GetOperationLogs200JSONResponse OperationLogsPage
+
+func (response GetOperationLogs200JSONResponse) VisitGetOperationLogsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOperationLogs400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetOperationLogs400ApplicationProblemPlusJSONResponse) VisitGetOperationLogsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOperationLogs401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetOperationLogs401ApplicationProblemPlusJSONResponse) VisitGetOperationLogsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOperationLogs403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetOperationLogs403ApplicationProblemPlusJSONResponse) VisitGetOperationLogsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -12466,6 +14191,233 @@ func (response GetSyncJob404ApplicationProblemPlusJSONResponse) VisitGetSyncJobR
 	return err
 }
 
+type GetSystemConfigsRequestObject struct {
+}
+
+type GetSystemConfigsResponseObject interface {
+	VisitGetSystemConfigsResponse(w http.ResponseWriter) error
+}
+
+type GetSystemConfigs200JSONResponse SystemConfigKeysResponse
+
+func (response GetSystemConfigs200JSONResponse) VisitGetSystemConfigsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSystemConfigs401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetSystemConfigs401ApplicationProblemPlusJSONResponse) VisitGetSystemConfigsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSystemConfigs403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetSystemConfigs403ApplicationProblemPlusJSONResponse) VisitGetSystemConfigsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSystemConfigRequestObject struct {
+	Key string `json:"key"`
+}
+
+type GetSystemConfigResponseObject interface {
+	VisitGetSystemConfigResponse(w http.ResponseWriter) error
+}
+
+type GetSystemConfig200JSONResponse SystemConfig
+
+func (response GetSystemConfig200JSONResponse) VisitGetSystemConfigResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSystemConfig400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetSystemConfig400ApplicationProblemPlusJSONResponse) VisitGetSystemConfigResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSystemConfig401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetSystemConfig401ApplicationProblemPlusJSONResponse) VisitGetSystemConfigResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSystemConfig403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetSystemConfig403ApplicationProblemPlusJSONResponse) VisitGetSystemConfigResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSystemConfig404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetSystemConfig404ApplicationProblemPlusJSONResponse) VisitGetSystemConfigResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchSystemConfigRequestObject struct {
+	Key    string `json:"key"`
+	Params PatchSystemConfigParams
+	Body   *PatchSystemConfigJSONRequestBody
+}
+
+type PatchSystemConfigResponseObject interface {
+	VisitPatchSystemConfigResponse(w http.ResponseWriter) error
+}
+
+type PatchSystemConfig200JSONResponse SystemConfigWriteResult
+
+func (response PatchSystemConfig200JSONResponse) VisitPatchSystemConfigResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchSystemConfig400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PatchSystemConfig400ApplicationProblemPlusJSONResponse) VisitPatchSystemConfigResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchSystemConfig401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PatchSystemConfig401ApplicationProblemPlusJSONResponse) VisitPatchSystemConfigResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchSystemConfig403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response PatchSystemConfig403ApplicationProblemPlusJSONResponse) VisitPatchSystemConfigResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchSystemConfig422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response PatchSystemConfig422ApplicationProblemPlusJSONResponse) VisitPatchSystemConfigResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetTeamStatisticsRequestObject struct {
 	Id openapi_types.UUID `json:"id"`
 }
@@ -13315,6 +15267,18 @@ type StrictServerInterface interface {
 	// PatchCultureHonor 更新荣誉墙条目（管理员/教师）
 	// (PATCH /api/culture/honors/{id})
 	PatchCultureHonor(ctx context.Context, request PatchCultureHonorRequestObject) (PatchCultureHonorResponseObject, error)
+	// GetExportJobs 我的导出任务列表
+	// (GET /api/export-jobs)
+	GetExportJobs(ctx context.Context, request GetExportJobsRequestObject) (GetExportJobsResponseObject, error)
+	// PostExportJob 创建导出任务（异步，Idempotency-Key 必填）
+	// (POST /api/export-jobs)
+	PostExportJob(ctx context.Context, request PostExportJobRequestObject) (PostExportJobResponseObject, error)
+	// GetExportJob 导出作业详情
+	// (GET /api/export-jobs/{id})
+	GetExportJob(ctx context.Context, request GetExportJobRequestObject) (GetExportJobResponseObject, error)
+	// GetExportJobFile 下载导出文件
+	// (GET /api/export-jobs/{id}/file)
+	GetExportJobFile(ctx context.Context, request GetExportJobFileRequestObject) (GetExportJobFileResponseObject, error)
 	// GetOJAccounts 我的 OJ 绑定列表（含同步状态摘要）
 	// (GET /api/oj-accounts)
 	GetOJAccounts(ctx context.Context, request GetOJAccountsRequestObject) (GetOJAccountsResponseObject, error)
@@ -13330,6 +15294,9 @@ type StrictServerInterface interface {
 	// GetOJAccountSyncState 同步状态
 	// (GET /api/oj-accounts/{id}/sync-state)
 	GetOJAccountSyncState(ctx context.Context, request GetOJAccountSyncStateRequestObject) (GetOJAccountSyncStateResponseObject, error)
+	// GetOperationLogs 操作日志查询（管理员）
+	// (GET /api/operation-logs)
+	GetOperationLogs(ctx context.Context, request GetOperationLogsRequestObject) (GetOperationLogsResponseObject, error)
 	// GetPluginAuthorizations 我的插件授权列表
 	// (GET /api/plugin-authorizations)
 	GetPluginAuthorizations(ctx context.Context, request GetPluginAuthorizationsRequestObject) (GetPluginAuthorizationsResponseObject, error)
@@ -13375,6 +15342,15 @@ type StrictServerInterface interface {
 	// GetSyncJob 同步作业详情（轮询）
 	// (GET /api/sync-jobs/{id})
 	GetSyncJob(ctx context.Context, request GetSyncJobRequestObject) (GetSyncJobResponseObject, error)
+	// GetSystemConfigs 系统配置键列表（管理员）
+	// (GET /api/system-configs)
+	GetSystemConfigs(ctx context.Context, request GetSystemConfigsRequestObject) (GetSystemConfigsResponseObject, error)
+	// GetSystemConfig 读取系统配置（管理员）
+	// (GET /api/system-configs/{key})
+	GetSystemConfig(ctx context.Context, request GetSystemConfigRequestObject) (GetSystemConfigResponseObject, error)
+	// PatchSystemConfig 写入系统配置（管理员，upsert）
+	// (PATCH /api/system-configs/{key})
+	PatchSystemConfig(ctx context.Context, request PatchSystemConfigRequestObject) (PatchSystemConfigResponseObject, error)
 	// GetTeamStatistics 团队统计
 	// (GET /api/teams/{id}/statistics)
 	GetTeamStatistics(ctx context.Context, request GetTeamStatisticsRequestObject) (GetTeamStatisticsResponseObject, error)
@@ -14665,6 +16641,118 @@ func (sh *strictHandler) PatchCultureHonor(w http.ResponseWriter, r *http.Reques
 	}
 }
 
+// GetExportJobs operation middleware
+func (sh *strictHandler) GetExportJobs(w http.ResponseWriter, r *http.Request, params GetExportJobsParams) {
+	var request GetExportJobsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetExportJobs(ctx, request.(GetExportJobsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetExportJobs")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetExportJobsResponseObject); ok {
+		if err := validResponse.VisitGetExportJobsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PostExportJob operation middleware
+func (sh *strictHandler) PostExportJob(w http.ResponseWriter, r *http.Request, params PostExportJobParams) {
+	var request PostExportJobRequestObject
+
+	request.Params = params
+
+	var body PostExportJobJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PostExportJob(ctx, request.(PostExportJobRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PostExportJob")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PostExportJobResponseObject); ok {
+		if err := validResponse.VisitPostExportJobResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetExportJob operation middleware
+func (sh *strictHandler) GetExportJob(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetExportJobRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetExportJob(ctx, request.(GetExportJobRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetExportJob")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetExportJobResponseObject); ok {
+		if err := validResponse.VisitGetExportJobResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetExportJobFile operation middleware
+func (sh *strictHandler) GetExportJobFile(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params GetExportJobFileParams) {
+	var request GetExportJobFileRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetExportJobFile(ctx, request.(GetExportJobFileRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetExportJobFile")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetExportJobFileResponseObject); ok {
+		if err := validResponse.VisitGetExportJobFileResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetOJAccounts operation middleware
 func (sh *strictHandler) GetOJAccounts(w http.ResponseWriter, r *http.Request) {
 	var request GetOJAccountsRequestObject
@@ -14802,6 +16890,32 @@ func (sh *strictHandler) GetOJAccountSyncState(w http.ResponseWriter, r *http.Re
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetOJAccountSyncStateResponseObject); ok {
 		if err := validResponse.VisitGetOJAccountSyncStateResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetOperationLogs operation middleware
+func (sh *strictHandler) GetOperationLogs(w http.ResponseWriter, r *http.Request, params GetOperationLogsParams) {
+	var request GetOperationLogsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetOperationLogs(ctx, request.(GetOperationLogsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetOperationLogs")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetOperationLogsResponseObject); ok {
+		if err := validResponse.VisitGetOperationLogsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -15227,6 +17341,90 @@ func (sh *strictHandler) GetSyncJob(w http.ResponseWriter, r *http.Request, id o
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetSyncJobResponseObject); ok {
 		if err := validResponse.VisitGetSyncJobResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSystemConfigs operation middleware
+func (sh *strictHandler) GetSystemConfigs(w http.ResponseWriter, r *http.Request) {
+	var request GetSystemConfigsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetSystemConfigs(ctx, request.(GetSystemConfigsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSystemConfigs")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSystemConfigsResponseObject); ok {
+		if err := validResponse.VisitGetSystemConfigsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSystemConfig operation middleware
+func (sh *strictHandler) GetSystemConfig(w http.ResponseWriter, r *http.Request, key string) {
+	var request GetSystemConfigRequestObject
+
+	request.Key = key
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetSystemConfig(ctx, request.(GetSystemConfigRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSystemConfig")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSystemConfigResponseObject); ok {
+		if err := validResponse.VisitGetSystemConfigResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PatchSystemConfig operation middleware
+func (sh *strictHandler) PatchSystemConfig(w http.ResponseWriter, r *http.Request, key string, params PatchSystemConfigParams) {
+	var request PatchSystemConfigRequestObject
+
+	request.Key = key
+	request.Params = params
+
+	var body PatchSystemConfigJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PatchSystemConfig(ctx, request.(PatchSystemConfigRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PatchSystemConfig")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PatchSystemConfigResponseObject); ok {
+		if err := validResponse.VisitPatchSystemConfigResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

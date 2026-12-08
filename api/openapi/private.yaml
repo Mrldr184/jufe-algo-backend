@@ -8,7 +8,8 @@ info:
     不安全方法还须 X-CSRF-Token 双提交（ADR-001）。插件公开接口在 public.yaml，不属于本文件。
 
     本文件覆盖 W2 的 IAM（users）与 ORG（classes / roster-imports）、W3 的 OJD/OJI、W4 的 CUL（culture）、
-    W5 的 CNT（bulletins / conversations / broadcasts）资源（08 §4）；后续域按清单继续追加。
+    W5 的 CNT（bulletins / conversations / broadcasts）、EXP（export-jobs）与 ADM/OPS（operation-logs / system-configs）
+    资源（08 §4）；后续域按清单继续追加。
     每个 operation 必须显式 operationId（稳定 camelCase，禁止重复/留空）。
     OpenAPI 3.1 允许子集同 public.yaml：type: [T, "null"] + 普通 $ref；禁 webhooks/callbacks/$dynamicRef/
     unevaluatedProperties/复杂 oneOf 判别器。
@@ -42,9 +43,9 @@ tags:
   - name: bulletins
     description: CNT：公告（bulletins）/ 私信会话（conversations）/ 群发（broadcasts）/ 未读红点。
   - name: exports
-    description: EXP：历史做题记录导出（W5+）。
+    description: EXP：历史做题记录异步导出（创建/状态/列表/下载/过期 410）。
   - name: ops
-    description: ADM/OPS：操作日志/系统配置/后台治理（W5+）。
+    description: ADM/OPS：操作日志审计查询与系统配置读写（仅管理员）。
 security:
   - sessionCookie: []
 paths:
@@ -2486,6 +2487,501 @@ paths:
         '401':
           $ref: './components/errors.yaml#/responses/Unauthenticated'
 
+  # ── EXP：导出作业（export-jobs）────────────────────────────────────────
+  /api/export-jobs:
+    get:
+      operationId: getExportJobs
+      tags: [exports]
+      summary: 我的导出任务列表
+      description: |
+        只返回当前用户发起（export.export_jobs.requester_id=me）的导出作业，按 created_at DESC, id DESC 游标分页，
+        不返回 total（00 §5.1 #5）；未知查询参数或非法游标 400 INVALID_ARGUMENT。
+        导出在创建后异步执行：客户端按创建响应的 Retry-After 轮询本列表或 GET /api/export-jobs/{id}；
+        downloadable=true 表示文件已生成且未过期，此时才可下载。
+      parameters:
+        - $ref: './components/pagination.yaml#/parameters/Limit'
+        - $ref: './components/pagination.yaml#/parameters/Cursor'
+      responses:
+        '200':
+          description: 导出任务页
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJobsPage'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+    post:
+      operationId: postExportJob
+      tags: [exports]
+      summary: 创建导出任务（异步，Idempotency-Key 必填）
+      description: |
+        创建一次历史做题记录导出（export.export_jobs），立即返回 202 + Location + Retry-After，不等文件生成
+        （08 §2.15 #1）。文件只来自真实提交流水（零假行）。
+        权限（08 §0.1）：export.create_self（STUDENT/ASSISTANT/ADMIN）只能导出本人；
+        export.create_class_team_task（ASSISTANT/ADMIN/TEACHER）可导出 CLASS/TEAM/TASK，助教限本人选班班；
+        TEACHER 无 OJ 数据，USER 目标一律 403。目标不存在、不可见或超出允许范围统一 403 PERMISSION_DENIED
+        （不泄露资源存在性）。
+
+        **Idempotency-Key（必填，00 §5.4）**：导出创建是唯一使用幂等的私有写接口（另一个是插件 claim）。
+        作用域 = user + method + path，键保留 24h，只存状态与结果 ID（result_id），不缓存响应体。
+        请求指纹 = 规范化后的请求体（按字段语义而非原始字节比较；同一 JSON 的不同空白/键序视为同一指纹）。相同键：
+        · 记录已完成（作业已创建）且指纹相同 → 返回**同一作业**：202 + 相同 Location + Retry-After
+          （不新建、不占限流配额；重放优先于「1 个进行中」限制与限流，即使原作业仍在运行也返回同一作业）；
+        · 指纹不同 → 422 IDEMPOTENCY_KEY_REUSED；
+        · 首次请求仍在途（并发同键）→ 409 IDEMPOTENCY_IN_PROGRESS；
+        · 超过 24h → 视为新请求，创建新作业。
+        缺失或格式非法（非 8..128 个 A-Z a-z 0-9 . _ : - 字符）→ 400 INVALID_ARGUMENT。
+        业务失败（400/403/409/422/429）不固化幂等结果，可用同一键重试；只有成功创建作业才绑定结果。
+
+        处理顺序（实现必须遵守，幂等语义依赖它）：
+        1) 请求体语法/字段校验（400）；
+        2) 幂等键查询与指纹比对（409 IDEMPOTENCY_IN_PROGRESS / 422 IDEMPOTENCY_KEY_REUSED）；
+        3) 目标权限（403）；
+        4) 目标合法性、范围空否、人数 ≤300、行数预估 ≤200000（422 UNPROCESSABLE）；
+        5) 每用户最多 1 个进行中作业（409 FAILED_PRECONDITION）；
+        6) 每用户 10 次/小时限流（429 RATE_LIMITED + Retry-After；幂等重放不计数）；
+        7) 写 QUEUED 作业并投递 River 作业（202）。
+
+        format 是**内层文件格式**（CSV/TXT）；package_format 由 target_type 推导（USER=SINGLE_FILE，
+        CLASS/TEAM/TASK=ZIP，ZIP 内每学生一个文件），请求体不接受。人数上限 300、行数预估上限 200000，超限 422；
+        异步预检发现超限时作业终态 FAILED、error_code=TOO_LARGE。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ExportJobCreateRequest'
+      responses:
+        '202':
+          description: 已创建并进入异步执行（幂等重放返回同一作业）
+          headers:
+            Location:
+              description: 作业地址（/api/export-jobs/{id}）；幂等重放与原请求相同。
+              schema:
+                type: string
+            Retry-After:
+              description: 建议轮询间隔（秒）。
+              schema:
+                type: integer
+                minimum: 0
+              example: 5
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJob'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '409':
+          description: |
+            状态冲突，按 code 区分：IDEMPOTENCY_IN_PROGRESS=同 Idempotency-Key 的首次请求仍在处理；
+            FAILED_PRECONDITION=当前用户已有 QUEUED/RUNNING 的导出作业（08 §2.15 #4 每用户最多 1 个进行中）。
+          content:
+            application/problem+json:
+              schema:
+                $ref: './components/problem.yaml#/Problem'
+              examples:
+                failedPrecondition:
+                  summary: 已有进行中作业
+                  value:
+                    type: about:blank
+                    title: Failed precondition
+                    status: 409
+                    detail: 已有进行中的导出任务，请等待其完成。
+                    instance: /api/export-jobs
+                    code: FAILED_PRECONDITION
+                    trace_id: 0192f0c4-7a3b-7c4d-8e9f-0123456789ab
+                idempotencyInProgress:
+                  summary: 同幂等键在途
+                  value:
+                    type: about:blank
+                    title: Conflict
+                    status: 409
+                    detail: 同一 Idempotency-Key 的请求仍在处理，请稍后重试。
+                    instance: /api/export-jobs
+                    code: IDEMPOTENCY_IN_PROGRESS
+                    trace_id: 0192f0c4-7a3b-7c4d-8e9f-0123456789ab
+        '422':
+          description: |
+            语义校验失败：目标非法、空范围、超 300 人或 20 万行预估 → UNPROCESSABLE；
+            同一 Idempotency-Key 但请求指纹不同 → IDEMPOTENCY_KEY_REUSED。
+          content:
+            application/problem+json:
+              schema:
+                $ref: './components/problem.yaml#/Problem'
+              examples:
+                unprocessable:
+                  summary: 目标非法或范围超限
+                  value:
+                    type: about:blank
+                    title: Unprocessable entity
+                    status: 422
+                    detail: 导出目标不合法或范围为空，需重新选择。
+                    instance: /api/export-jobs
+                    code: UNPROCESSABLE
+                    trace_id: 0192f0c4-7a3b-7c4d-8e9f-0123456789ab
+                idempotencyKeyReused:
+                  summary: 幂等键复用但请求不同
+                  value:
+                    type: about:blank
+                    title: Unprocessable entity
+                    status: 422
+                    detail: 该 Idempotency-Key 已用于不同的导出请求。
+                    instance: /api/export-jobs
+                    code: IDEMPOTENCY_KEY_REUSED
+                    trace_id: 0192f0c4-7a3b-7c4d-8e9f-0123456789ab
+        '429':
+          $ref: './components/errors.yaml#/responses/RateLimited'
+  /api/export-jobs/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 导出作业 UUIDv7。
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getExportJob
+      tags: [exports]
+      summary: 导出作业详情
+      description: |
+        返回本人发起的导出作业；非本人、不存在或已随删号清除一律 404 NOT_FOUND（不返回 403，避免泄露存在性）。
+        轮询间隔取创建响应的 Retry-After；downloadable=true 表示文件已生成且未过期，可调用下载接口。
+        作业行在文件过期后仍保留（07 §6：job 记录保留 30 天），此时 downloadable=false、下载返回 410 GONE。
+      responses:
+        '200':
+          description: 导出作业
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExportJob'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+  /api/export-jobs/{id}/file:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 导出作业 UUIDv7。
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getExportJobFile
+      tags: [exports]
+      summary: 下载导出文件
+      description: |
+        下载本人导出作业生成的文件（00 §5.1 #8/#9、08 §2.15 #3）。仅发起人可下载；非本人、不存在或已随删号清除
+        一律 404 NOT_FOUND（不返回 403，避免泄露存在性）。
+        状态语义：未完成（QUEUED/RUNNING）或作业失败无文件 → 409 FAILED_PRECONDITION；
+        已过期（expires_at <= now）或文件已被清理 → 410 GONE；成功 → 200 完整文件。
+        Content-Type 由作业内层格式决定：CSV=text/csv; charset=utf-8、TXT=text/plain; charset=utf-8（TSV）、
+        ZIP=application/zip。
+        响应头固定：Content-Disposition（RFC 6266 attachment，同时给 ASCII filename 与 RFC 5987 filename*；
+        单文件名「学号-姓名.csv|txt」，ZIP 名「班级名（或队名）-历史做题记录-YYYYMMDD.zip」；学号/姓名只在文件名、
+        不进文件内容，08 §2.15 #9）、Cache-Control: no-store、X-Content-Type-Options: nosniff、
+        ETag（带引号的文件内容指纹，供条件校验/续传校验）、Accept-Ranges: bytes（声明支持单区间 Range 续传）。
+        文件以 0600 落在 EXPORT_DIR，不在 Nginx 静态目录。
+      parameters:
+        - name: Range
+          in: header
+          required: false
+          description: |
+            可选单区间字节范围（bytes=start-end 或 bytes=start-）。满足时返回 206 + Content-Range；
+            语法非法或不可满足（含多区间）返回 400 INVALID_ARGUMENT。
+          schema:
+            type: string
+          example: bytes=0-1023
+      responses:
+        '200':
+          description: 完整文件
+          headers:
+            Content-Disposition:
+              description: RFC 6266 附件名；同时提供 ASCII filename 与 RFC 5987 filename*=UTF-8''... 形式。
+              schema:
+                type: string
+              example: 'attachment; filename="2023000001-张三.csv"; filename*=UTF-8''2023000001-%E5%BC%A0%E4%B8%89.csv'
+            Cache-Control:
+              description: 固定 no-store（导出文件含个人做题记录，禁止任何缓存）。
+              schema:
+                type: string
+              example: no-store
+            X-Content-Type-Options:
+              description: 固定 nosniff，禁止浏览器按内容嗅探类型。
+              schema:
+                type: string
+              example: nosniff
+            ETag:
+              description: 带引号的文件内容强校验器。
+              schema:
+                type: string
+              example: '"sha256-5f3c9a7d"'
+            Accept-Ranges:
+              description: 固定 bytes，声明支持单区间 Range 请求。
+              schema:
+                type: string
+              example: bytes
+          content:
+            text/csv; charset=utf-8:
+              schema:
+                type: string
+                format: binary
+            text/plain; charset=utf-8:
+              schema:
+                type: string
+                format: binary
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        '206':
+          description: 部分内容（Range 命中）
+          headers:
+            Content-Disposition:
+              description: 与 200 相同（RFC 6266 + RFC 5987）。
+              schema:
+                type: string
+            Content-Range:
+              description: 本次返回的字节区间与文件总长，如 bytes 0-1023/204800。
+              schema:
+                type: string
+              example: bytes 0-1023/204800
+            Cache-Control:
+              description: 固定 no-store。
+              schema:
+                type: string
+              example: no-store
+            X-Content-Type-Options:
+              description: 固定 nosniff。
+              schema:
+                type: string
+              example: nosniff
+            ETag:
+              description: 带引号的文件内容强校验器。
+              schema:
+                type: string
+              example: '"sha256-5f3c9a7d"'
+            Accept-Ranges:
+              description: 固定 bytes。
+              schema:
+                type: string
+              example: bytes
+          content:
+            text/csv; charset=utf-8:
+              schema:
+                type: string
+                format: binary
+            text/plain; charset=utf-8:
+              schema:
+                type: string
+                format: binary
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+        '409':
+          $ref: './components/errors.yaml#/responses/FailedPrecondition'
+        '410':
+          description: 导出文件已过期或已被清理（410 GONE）；过期不是作业状态值，按 expires_at 判定（08 §2.15 #3）。
+          content:
+            application/problem+json:
+              schema:
+                $ref: './components/problem.yaml#/Problem'
+              examples:
+                gone:
+                  summary: 文件已过期
+                  value:
+                    type: about:blank
+                    title: Gone
+                    status: 410
+                    detail: 导出文件已过期或已被清理，请重新创建导出。
+                    instance: /api/export-jobs/0192f0c4-7a3b-7c4d-8e9f-0123456789ab/file
+                    code: GONE
+                    trace_id: 0192f0c4-7a3b-7c4d-8e9f-0123456789ab
+
+  # ── OPS：操作日志与系统配置（后台治理）────────────────────────────────
+  /api/operation-logs:
+    get:
+      operationId: getOperationLogs
+      tags: [ops]
+      summary: 操作日志查询（管理员）
+      description: |
+        仅 ADMIN 可读（08 §0.1 admin.operation_logs/config），其它角色 403 PERMISSION_DENIED。
+        返回审计表 ops.operation_logs 的只读视图；actor_name 是操作时的姓名快照（删号/改名后不变，07 §3.11）。
+        过滤条件全部可选、可组合（AND）：actor_id、action（精确匹配点分动词，如 admin.class.create）、
+        target_type（精确）、target_id（精确）、from/to（RFC 3339，左闭右开 [from, to)）。
+        排序固定 created_at DESC, id DESC（游标稳定），不返回 total（00 §5.1 #5）。
+        detail 是已脱敏 JSON 对象（禁止密码/token/Cookie/请求体正文，ADR-009），原样返回、不二次加工；
+        审计行不物理删除、保留 1 年（07 §3.11）。from/to 同时给出且 from >= to 返回 400 INVALID_ARGUMENT。
+      parameters:
+        - $ref: './components/pagination.yaml#/parameters/Limit'
+        - $ref: './components/pagination.yaml#/parameters/Cursor'
+        - name: actor_id
+          in: query
+          required: false
+          description: 按操作者用户 ID 精确过滤。
+          schema:
+            type: string
+            format: uuid
+        - name: action
+          in: query
+          required: false
+          description: 按动作精确过滤（稳定点分动词，如 admin.class.create）。
+          schema:
+            type: string
+            maxLength: 128
+        - name: target_type
+          in: query
+          required: false
+          description: 按目标类型精确过滤（snake_case 资源名，如 user/class/team/task/export_job/system_config）。
+          schema:
+            type: string
+            maxLength: 64
+        - name: target_id
+          in: query
+          required: false
+          description: 按目标 ID 精确过滤（UUID 或业务键字符串）。
+          schema:
+            type: string
+            maxLength: 128
+        - name: from
+          in: query
+          required: false
+          description: 时间下界（含），RFC 3339。
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: false
+          description: 时间上界（不含），RFC 3339；与 from 同时给出时必须晚于 from，否则 400。
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: 操作日志页
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperationLogsPage'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+  /api/system-configs:
+    get:
+      operationId: getSystemConfigs
+      tags: [ops]
+      summary: 系统配置键列表（管理员）
+      description: |
+        仅 ADMIN 可读，其它角色 403 PERMISSION_DENIED（不泄露配置存在性）。
+        返回全部配置键的摘要 [{key, updated_at, updated_by}]，按 key 升序；**不回显 value**
+        （教师邀请码哈希等敏感值只允许按 key 单独读取）。配置数量有限，一次性返回、不分页。
+      responses:
+        '200':
+          description: 配置键摘要列表
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemConfigKeysResponse'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+  /api/system-configs/{key}:
+    parameters:
+      - name: key
+        in: path
+        required: true
+        description: 配置键（点分小写标识符，如 register.invite_code.teacher）。
+        schema:
+          type: string
+          pattern: '^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$'
+          maxLength: 128
+    get:
+      operationId: getSystemConfig
+      tags: [ops]
+      summary: 读取系统配置（管理员）
+      description: |
+        仅 ADMIN 可读。返回单个配置的 key/value/updated_at/updated_by；value 为原样 JSON 对象。
+        键不存在（从未配置）返回 404 NOT_FOUND；非 ADMIN 一律 403 PERMISSION_DENIED（先判权限，不暴露键存在性）。
+      responses:
+        '200':
+          description: 单个系统配置
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemConfig'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+    patch:
+      operationId: patchSystemConfig
+      tags: [ops]
+      summary: 写入系统配置（管理员，upsert）
+      description: |
+        仅 ADMIN 可写（08 §2.17；CSRF 双提交）；非 ADMIN 一律 403 PERMISSION_DENIED
+        （先于键校验，不因键是否存在而不同，避免泄露配置存在性）。PATCH 为 **upsert**（07 §3.11 以 key 为主键）：
+        键不存在时创建、存在时整值替换；两种情况的成功响应一致（200），不因存在性返回不同状态码。
+        value 必须是 JSON **对象**（标量/数组/null → 400 INVALID_ARGUMENT；空对象允许）。
+        按 key 做结构校验，失败 422 UNPROCESSABLE：
+        · register.invite_code.teacher（08 §2.3 教师邀请码）：value 必须**恰好**为
+          {"salt":"<偶数长度十六进制>","hash":"<64 位十六进制>"}，其中 hash = SHA-256(hex 解码后的 salt 字节 ‖ 邀请码明文)
+          的十六进制；含其它字段、salt/hash 非十六进制或 hash 长度非 64 均 422；
+        · 其它键：只要求 JSON 对象；实现不做业务解释（未知键按通用配置保存）。
+        成功 200 + {key, value, updated_at}，并写一条审计 admin.system_config.update
+        （target_type=system_config、target_id=key；detail 只记 key，不记 value，避免敏感值入库）。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SystemConfigPatchRequest'
+      responses:
+        '200':
+          description: 写入结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemConfigWriteResult'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '422':
+          $ref: './components/errors.yaml#/responses/Unprocessable'
+
 components:
   securitySchemes:
     sessionCookie:
@@ -2493,6 +2989,20 @@ components:
   parameters:
     CsrfToken:
       $ref: './components/security.yaml#/parameters/CsrfToken'
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: |
+        导出创建幂等键（00 §5.4）：作用域 user+method+path，键保留 24h，只存状态与结果 ID，不缓存响应体；
+        相同键重放返回同一作业（202）。8..128 个可打印 ASCII 字符（A-Z a-z 0-9 . _ : -）；
+        缺失或格式非法 400 INVALID_ARGUMENT。
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 128
+        pattern: '^[A-Za-z0-9._:-]+$'
+      example: export-2026-12-09-0192f0c4
   schemas:
     UserRole:
       $ref: './components/enums.yaml#/UserRole'
@@ -4478,3 +4988,274 @@ components:
           type: integer
           minimum: 0
           description: messages + broadcasts。
+
+    ExportTargetType:
+      type: string
+      description: |
+        导出目标类型（export.export_jobs.target_type CHECK）。USER=单个学生（单文件）；
+        CLASS=班级（行政班/选修班）、TEAM=团队、TASK=任务的实时目标成员集（后三者为 ZIP，每学生一个文件）。
+      enum: [USER, CLASS, TEAM, TASK]
+      example: CLASS
+    ExportFormat:
+      type: string
+      description: |
+        内层文件格式（export.export_jobs.format CHECK）。CSV=逗号分隔、TXT=Tab 分隔（TSV）；
+        两者均为 UTF-8 BOM + CRLF 行尾、固定 6 列（提交时间/平台/题号/题名/题目链接/状态），
+        零记录学生也生成「BOM + 表头」文件（08 §2.15 #6）。
+      enum: [CSV, TXT]
+      example: CSV
+    ExportPackageFormat:
+      type: string
+      description: |
+        打包格式（export.export_jobs.package_format CHECK）。SINGLE_FILE=USER 的单文件；
+        ZIP=CLASS/TEAM/TASK，ZIP 内只有 N 个单人文件（无目录/无说明/无合并版，08 §2.15 #8）。
+        由 target_type 推导，请求体不接受。
+      enum: [SINGLE_FILE, ZIP]
+      example: ZIP
+    ExportJobStatus:
+      type: string
+      description: |
+        导出作业状态（export.export_jobs.status CHECK）：QUEUED→RUNNING→SUCCEEDED/FAILED，终态不可逆。
+        「过期」不是状态值：文件 24h 后由 expires_at 判定，下载返回 410；作业行保留 30 天（07 §6）。
+      enum: [QUEUED, RUNNING, SUCCEEDED, FAILED]
+      example: SUCCEEDED
+    ExportJobOptions:
+      type: object
+      description: |
+        导出过滤选项（写入 export.export_jobs.options JSONB）；全部可选，缺省=不过滤
+        （全量流水、全平台、全部判定）。from_at/to_at 为半开区间 [from_at, to_at)。
+      additionalProperties: false
+      properties:
+        only_ac:
+          type: boolean
+          default: false
+          description: 只导出 verdict=AC 的提交；缺省 false（含 WA/TLE/RE 等全部判定）。
+        from_at:
+          type: [string, 'null']
+          format: date-time
+          description: 提交时间下界（含，RFC 3339）；null/省略=不限。
+        to_at:
+          type: [string, 'null']
+          format: date-time
+          description: 提交时间上界（不含，RFC 3339）；null/省略=不限；与 from_at 同时给出时必须晚于 from_at，否则 422。
+        platforms:
+          type: array
+          description: 平台过滤；缺省=全部平台，空数组视为空范围 422 UNPROCESSABLE。
+          uniqueItems: true
+          items:
+            $ref: './components/enums.yaml#/Platform'
+    ExportJob:
+      type: object
+      description: |
+        导出作业（export.export_jobs）。不返回 file_path 与 error_message（内部排查信息）；
+        downloadable 由服务端按「status=SUCCEEDED 且 expires_at > now 且文件仍在」实时计算。
+      required: [id, target_type, target_id, format, package_format, status, rows, students, bytes, error_code, created_at, finished_at, expires_at, downloadable]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        target_type:
+          $ref: '#/components/schemas/ExportTargetType'
+        target_id:
+          type: [string, 'null']
+          format: uuid
+          description: 目标 ID；USER 目标为本人时为 null（发起人即目标人）。
+        format:
+          $ref: '#/components/schemas/ExportFormat'
+        package_format:
+          $ref: '#/components/schemas/ExportPackageFormat'
+        status:
+          $ref: '#/components/schemas/ExportJobStatus'
+        rows:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 已写入文件的数据行数（不含表头）；QUEUED/RUNNING 为 0。
+        students:
+          type: integer
+          minimum: 0
+          maximum: 300
+          description: 导出的学生数（USER=1；ZIP=成员数）；未开始为 0。
+        bytes:
+          type: integer
+          format: int64
+          minimum: 0
+          description: 文件字节数；未生成或失败为 0。
+        error_code:
+          type: [string, 'null']
+          maxLength: 64
+          description: 失败原因稳定码（如 TOO_LARGE/INTERNAL）；非 FAILED 为 null。
+        created_at:
+          type: string
+          format: date-time
+        finished_at:
+          type: [string, 'null']
+          format: date-time
+          description: 进入终态的时间；未终态为 null。
+        expires_at:
+          type: [string, 'null']
+          format: date-time
+          description: 下载截止时间（终态时 = finished_at + 24h）；未终态为 null。
+        downloadable:
+          type: boolean
+          description: true 当且仅当 status=SUCCEEDED 且未过期且文件仍在；false 时下载返回 409/410/404。
+    ExportJobCreateRequest:
+      type: object
+      description: |
+        创建导出作业的请求体。target_type=USER 时 target_id 可省略/null（导出本人）；
+        其余类型 target_id 必填，缺失 422 UNPROCESSABLE。options 省略等价于 {}。
+      required: [target_type, format]
+      additionalProperties: false
+      properties:
+        target_type:
+          $ref: '#/components/schemas/ExportTargetType'
+        target_id:
+          type: [string, 'null']
+          format: uuid
+          description: 目标 ID；USER 省略/null=本人，其余类型必填。
+        format:
+          $ref: '#/components/schemas/ExportFormat'
+        options:
+          $ref: '#/components/schemas/ExportJobOptions'
+    ExportJobsPage:
+      description: 游标分页页对象（items 已具体化，link 六字段复用 Page）。
+      allOf:
+        - $ref: './components/page.yaml#/Page'
+        - type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/ExportJob'
+
+    OperationLog:
+      type: object
+      description: |
+        操作日志行（ops.operation_logs）。actor_name 是操作时姓名快照（删号/改名后不变）；
+        detail 已脱敏（禁止密码/token/Cookie/请求体正文，ADR-009）；审计行保留 1 年、不物理删除（07 §3.11）。
+      required: [id, actor_id, actor_name, actor_role, action, target_type, target_id, detail, request_id, created_at]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        actor_id:
+          type: [string, 'null']
+          format: uuid
+          description: 操作者用户 ID；系统/匿名动作为 null。
+        actor_name:
+          type: string
+          description: 操作者姓名快照；未知为空串（列 NOT NULL DEFAULT ''）。
+        actor_role:
+          type: [string, 'null']
+          description: 操作时角色文本（STUDENT/ASSISTANT/ADMIN/TEACHER）；系统任务为 null。
+        action:
+          type: string
+          maxLength: 128
+          description: 稳定点分动词（如 admin.class.create / export.job.create）。
+        target_type:
+          type: [string, 'null']
+          maxLength: 64
+          description: 目标类型（snake_case 资源名，如 user/class/team/task/export_job/system_config）；无目标为 null。
+        target_id:
+          type: [string, 'null']
+          maxLength: 128
+          description: 目标 ID（UUID 或业务键字符串）；无目标为 null。
+        detail:
+          type: object
+          additionalProperties: true
+          description: 脱敏附加信息（JSON 对象，可为空对象）。
+        request_id:
+          type: [string, 'null']
+          description: 请求 ID（X-Request-ID），用于与日志对账；系统任务为 null。
+        created_at:
+          type: string
+          format: date-time
+    OperationLogsPage:
+      description: 游标分页页对象（items 已具体化，link 六字段复用 Page）。
+      allOf:
+        - $ref: './components/page.yaml#/Page'
+        - type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/OperationLog'
+
+    SystemConfigKey:
+      type: object
+      description: 配置键摘要（列表项；**不回显 value**，敏感配置只允许按 key 单独读取）。
+      required: [key, updated_at, updated_by]
+      additionalProperties: false
+      properties:
+        key:
+          type: string
+          pattern: '^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$'
+          maxLength: 128
+          example: register.invite_code.teacher
+        updated_at:
+          type: string
+          format: date-time
+        updated_by:
+          type: [string, 'null']
+          format: uuid
+          description: 最后修改者用户 ID；系统写入为 null。
+    SystemConfigKeysResponse:
+      type: array
+      description: 全部系统配置键摘要，按 key 升序；配置数量有限，不分页。
+      items:
+        $ref: '#/components/schemas/SystemConfigKey'
+    SystemConfig:
+      type: object
+      description: 单个系统配置（ops.system_configs）；value 为原样 JSON 对象。
+      required: [key, value, updated_at, updated_by]
+      additionalProperties: false
+      properties:
+        key:
+          type: string
+          pattern: '^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$'
+          maxLength: 128
+          example: register.invite_code.teacher
+        value:
+          type: object
+          additionalProperties: true
+          description: JSON 对象配置值（教师邀请码为 {salt,hash} 十六进制结构）。
+        updated_at:
+          type: string
+          format: date-time
+        updated_by:
+          type: [string, 'null']
+          format: uuid
+          description: 最后修改者用户 ID；系统写入为 null。
+    SystemConfigPatchRequest:
+      type: object
+      description: |
+        写入系统配置（整值替换，不合并）。value 必须是 JSON 对象；按 key 的结构校验
+        （register.invite_code.teacher 需 {salt,hash} 十六进制结构）失败返回 422 UNPROCESSABLE。
+      required: [value]
+      additionalProperties: false
+      properties:
+        value:
+          type: object
+          additionalProperties: true
+          description: 新的配置值（JSON 对象，可为空对象）。
+    SystemConfigWriteResult:
+      type: object
+      description: 配置写入结果（与 GET 单个配置相比不返回 updated_by）。
+      required: [key, value, updated_at]
+      additionalProperties: false
+      properties:
+        key:
+          type: string
+          pattern: '^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*$'
+          maxLength: 128
+          example: register.invite_code.teacher
+        value:
+          type: object
+          additionalProperties: true
+          description: 写入后的 JSON 对象值。
+        updated_at:
+          type: string
+          format: date-time
+
