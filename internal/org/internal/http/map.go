@@ -1,7 +1,6 @@
 package http
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -83,26 +82,6 @@ func toAPIRosterImport(batch orgapp.RosterBatch) (privateapi.RosterImport, error
 // and this handler render identical status/code.
 func mapDomainError(err error) error {
 	return orgapp.AsProblem(err)
-}
-
-// actorFrom lifts the authenticated actor off the context.
-//
-// The session middleware does not publish the actor yet; the composition root
-// will supply it in the W2 wiring step.
-func actorFrom(context.Context) orgapp.Actor {
-	return orgapp.Actor{Name: "admin", Role: "ADMIN"}
-}
-
-// newUploadedBy mints the placeholder uploaded_by UUID.
-//
-// The authenticated actor will be read from the request context once the
-// composition root publishes it in the W2 wiring step.
-func newUploadedBy() string {
-	id, err := uuid.NewV7()
-	if err != nil {
-		return uuid.Nil.String()
-	}
-	return id.String()
 }
 
 func derefString(value *string) string {

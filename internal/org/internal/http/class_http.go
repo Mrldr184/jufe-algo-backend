@@ -1,0 +1,197 @@
+// Class governance handlers (08 §2.5): POST/GET/PATCH/DELETE /api/classes,
+// GET /api/classes/{id}/members and POST /api/class-merges.
+//
+// The four writes resolve the session principal and call platform/authz before
+// touching any row, so an unauthorized caller gets 403 without existence leaks.
+package http
+
+import (
+	"context"
+	"sort"
+	"time"
+
+	privateapi "jufe-algo/api/gen/go/private"
+	orgapp "jufe-algo/internal/org/app"
+	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/problem"
+)
+
+// PostClassMerge implements POST /api/class-merges.
+func (h *PrivateHandler) PostClassMerge(ctx context.Context, request privateapi.PostClassMergeRequestObject) (privateapi.PostClassMergeResponseObject, error) {
+	if request.Body == nil {
+		return nil, problem.ErrInvalid("请求体缺失。")
+	}
+	actor, err := h.authorize(ctx, authz.ClassesWrite)
+	if err != nil {
+		return nil, err
+	}
+	sourceID, targetID := request.Body.SourceClassId.String(), request.Body.TargetClassId.String()
+	moved, err := h.classes.Merge(ctx, actor, orgapp.MergeInput{SourceID: sourceID, TargetID: targetID})
+	if err != nil {
+		return nil, mapDomainError(err)
+	}
+	source, err := h.classes.Get(ctx, sourceID)
+	if err != nil {
+		return nil, mapDomainError(err)
+	}
+	target, err := h.classes.Get(ctx, targetID)
+	if err != nil {
+		return nil, mapDomainError(err)
+	}
+	return privateapi.PostClassMerge200JSONResponse(privateapi.ClassMergeResponse{
+		MovedMembers: int(moved),
+		SourceClass:  toAPIClass(source),
+		TargetClass:  toAPIClass(target),
+	}), nil
+}
+
+// GetClasses implements GET /api/classes.
+func (h *PrivateHandler) GetClasses(ctx context.Context, request privateapi.GetClassesRequestObject) (privateapi.GetClassesResponseObject, error) {
+	query := orgapp.ListQuery{}
+	if request.Params.Type != nil {
+		query.Type = string(*request.Params.Type)
+	}
+	if request.Params.Status != nil {
+		query.Status = string(*request.Params.Status)
+	}
+	classes, err := h.classes.List(ctx, query)
+	if err != nil {
+		return nil, mapDomainError(err)
+	}
+	items := make([]privateapi.Class, 0, len(classes))
+	for _, class := range classes {
+		items = append(items, toAPIClass(class))
+	}
+	const self = "/api/classes"
+	return privateapi.GetClasses200JSONResponse(privateapi.ClassesPage{
+		Items: items, Self: self, First: self, Last: self,
+	}), nil
+}
+
+// PostClass implements POST /api/classes.
+func (h *PrivateHandler) PostClass(ctx context.Context, request privateapi.PostClassRequestObject) (privateapi.PostClassResponseObject, error) {
+	if request.Body == nil {
+		return nil, problem.ErrInvalid("请求体缺失。")
+	}
+	actor, err := h.authorize(ctx, authz.ClassesWrite)
+	if err != nil {
+		return nil, err
+	}
+	class, err := h.classes.Create(ctx, actor, orgapp.CreateClassInput{
+		Type: string(request.Body.Type), Name: request.Body.Name,
+		College: derefString(request.Body.College), Major: derefString(request.Body.Major),
+	})
+	if err != nil {
+		return nil, mapDomainError(err)
+	}
+	location := "/api/classes/" + class.ID
+	return privateapi.PostClass201JSONResponse{
+		Body:    toAPIClass(class),
+		Headers: privateapi.PostClass201ResponseHeaders{Location: &location},
+	}, nil
+}
+
+// DeleteClass implements DELETE /api/classes/{id} (archive, never physical).
+func (h *PrivateHandler) DeleteClass(ctx context.Context, request privateapi.DeleteClassRequestObject) (privateapi.DeleteClassResponseObject, error) {
+	actor, err := h.authorize(ctx, authz.ClassesWrite)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := h.classes.Archive(ctx, actor, request.Id.String()); err != nil {
+		return nil, mapDomainError(err)
+	}
+	return privateapi.DeleteClass204Response{}, nil
+}
+
+// GetClass implements GET /api/classes/{id}.
+func (h *PrivateHandler) GetClass(ctx context.Context, request privateapi.GetClassRequestObject) (privateapi.GetClassResponseObject, error) {
+	class, err := h.classes.Get(ctx, request.Id.String())
+	if err != nil {
+		return nil, mapDomainError(err)
+	}
+	return privateapi.GetClass200JSONResponse(toAPIClass(class)), nil
+}
+
+// PatchClass implements PATCH /api/classes/{id}.
+func (h *PrivateHandler) PatchClass(ctx context.Context, request privateapi.PatchClassRequestObject) (privateapi.PatchClassResponseObject, error) {
+	if request.Body == nil {
+		return nil, problem.ErrInvalid("请求体缺失。")
+	}
+	actor, err := h.authorize(ctx, authz.ClassesWrite)
+	if err != nil {
+		return nil, err
+	}
+	current, err := h.classes.Get(ctx, request.Id.String())
+	if err != nil {
+		return nil, mapDomainError(err)
+	}
+	class, err := h.classes.Update(ctx, actor, orgapp.UpdateClassInput{
+		ID:      current.ID,
+		Name:    firstNonEmpty(request.Body.Name, current.Name),
+		College: firstNonEmpty(request.Body.College, current.College),
+		Major:   firstNonEmpty(request.Body.Major, current.Major),
+	})
+	if err != nil {
+		return nil, mapDomainError(err)
+	}
+	return privateapi.PatchClass200JSONResponse(toAPIClass(class)), nil
+}
+
+// GetClassMembers implements GET /api/classes/{id}/members (keyset by user id).
+func (h *PrivateHandler) GetClassMembers(ctx context.Context, request privateapi.GetClassMembersRequestObject) (privateapi.GetClassMembersResponseObject, error) {
+	class, err := h.reader.GetClassBrief(ctx, request.Id.String())
+	if err != nil {
+		return nil, mapDomainError(err)
+	}
+	memberIDs, err := h.reader.ListClassMembers(ctx, class.ID, class.Type)
+	if err != nil {
+		return nil, err
+	}
+	sort.Strings(memberIDs)
+	limit, err := paginationLimit(request.Params.Limit)
+	if err != nil {
+		return nil, err
+	}
+	start, err := cursorStart(memberIDs, request.Params.Cursor)
+	if err != nil {
+		return nil, err
+	}
+	end := start + limit
+	if end > len(memberIDs) {
+		end = len(memberIDs)
+	}
+	pageIDs := memberIDs[start:end]
+	items := make([]privateapi.User, 0, len(pageIDs))
+	if h.users == nil {
+		return nil, problem.ErrUnavailable("用户读取端口未接线。")
+	}
+	if len(pageIDs) > 0 {
+		summaries, err := h.users.GetUsersByIDs(ctx, pageIDs)
+		if err != nil {
+			return nil, err
+		}
+		byID := make(map[string]orgapp.UserSummary, len(summaries))
+		for _, summary := range summaries {
+			byID[summary.ID] = summary
+		}
+		for _, id := range pageIDs {
+			summary, ok := byID[id]
+			if !ok {
+				continue
+			}
+			user, mapErr := toAPIUser(summary)
+			if mapErr != nil {
+				return nil, mapErr
+			}
+			items = append(items, user)
+		}
+	}
+	self := classMembersURL(class.ID, limit, request.Params.Cursor)
+	page := privateapi.UsersPage{Items: items, Self: self, First: self, Last: self}
+	if end < len(memberIDs) {
+		nextCursor := encodeCursor(time.Time{}, pageIDs[len(pageIDs)-1])
+		next := classMembersURL(class.ID, limit, &nextCursor)
+		page.Next = &next
+	}
+	return privateapi.GetClassMembers200JSONResponse(page), nil
+}
