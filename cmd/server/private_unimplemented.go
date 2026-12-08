@@ -26,11 +26,6 @@ func notImplemented() error {
 	return problem.ErrUnavailable("该接口将在本期实现。")
 }
 
-// DeleteOJAccount stubs the contract-only operation.
-func (u *unimplementedPrivate) DeleteOJAccount(ctx context.Context, request privateapi.DeleteOJAccountRequestObject) (privateapi.DeleteOJAccountResponseObject, error) {
-	return nil, notImplemented()
-}
-
 // DeletePluginAuthorization stubs the contract-only operation.
 func (u *unimplementedPrivate) DeletePluginAuthorization(ctx context.Context, request privateapi.DeletePluginAuthorizationRequestObject) (privateapi.DeletePluginAuthorizationResponseObject, error) {
 	return nil, notImplemented()
@@ -41,22 +36,7 @@ func (u *unimplementedPrivate) GetPluginAuthorizations(ctx context.Context, requ
 	return nil, notImplemented()
 }
 
-// GetSyncJob stubs the contract-only operation.
-func (u *unimplementedPrivate) GetSyncJob(ctx context.Context, request privateapi.GetSyncJobRequestObject) (privateapi.GetSyncJobResponseObject, error) {
-	return nil, notImplemented()
-}
-
-// GetSyncJobs stubs the contract-only operation.
-func (u *unimplementedPrivate) GetSyncJobs(ctx context.Context, request privateapi.GetSyncJobsRequestObject) (privateapi.GetSyncJobsResponseObject, error) {
-	return nil, notImplemented()
-}
-
 // PostPluginAuthorization stubs the contract-only operation.
 func (u *unimplementedPrivate) PostPluginAuthorization(ctx context.Context, request privateapi.PostPluginAuthorizationRequestObject) (privateapi.PostPluginAuthorizationResponseObject, error) {
-	return nil, notImplemented()
-}
-
-// PostSyncJob stubs the contract-only operation.
-func (u *unimplementedPrivate) PostSyncJob(ctx context.Context, request privateapi.PostSyncJobRequestObject) (privateapi.PostSyncJobResponseObject, error) {
 	return nil, notImplemented()
 }

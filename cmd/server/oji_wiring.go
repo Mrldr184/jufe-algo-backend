@@ -12,6 +12,7 @@ import (
 	"jufe-algo/internal/iam"
 	iamapp "jufe-algo/internal/iam/app"
 	"jufe-algo/internal/oji"
+	"jufe-algo/internal/oji/app"
 	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/db"
 	"jufe-algo/internal/platform/problem"
@@ -35,13 +36,16 @@ func (r iamRoleReader) Principal(ctx context.Context, userID string) (authz.Prin
 	return authz.Principal{UserID: user.ID, Role: authz.Role(user.Role)}, nil
 }
 
-// newOJIBindingModule builds the OJI binding module for the composition root.
-func newOJIBindingModule(database *db.DB, logger *slog.Logger,
-	sessions *session.Manager, iamModule *iam.Module) *oji.Module {
+// newOJIBindingModule builds the OJI module (binding + sync jobs) for the composition
+// root. purger is OJD's platform-data purger (unbind), enqueuer is the River adapter.
+func newOJIBindingModule(database *db.DB, logger *slog.Logger, sessions *session.Manager,
+	iamModule *iam.Module, purger app.DataPurger, enqueuer app.SyncEnqueuer) *oji.Module {
 	return oji.New(oji.Deps{
 		DB:       database,
 		Sessions: sessions,
 		Roles:    iamRoleReader{profile: iamModule.Profile},
 		Logger:   logger,
+		Purger:   purger,
+		Enqueuer: enqueuer,
 	})
 }

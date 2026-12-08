@@ -20,6 +20,13 @@ type Deps struct {
 	Sessions ojihttp.SessionReader
 	Roles    ojihttp.RoleReader
 	Logger   *slog.Logger
+
+	// Purger deletes the OJD datasets of a (user, platform) pair on unbind (08 §2.6-3).
+	// Implemented by OJD's repo; OJI never touches the ojdata schema directly.
+	Purger app.DataPurger
+	// Enqueuer inserts the River job inside the caller's transaction (wired in
+	// cmd/server from *river.Client[pgx.Tx]; the domain never imports river).
+	Enqueuer app.SyncEnqueuer
 }
 
 // PrivateOJIBindingHandler is a named wrapper around the binding handler so the
@@ -30,17 +37,42 @@ type Deps struct {
 // handlers the same way). Methods are promoted from the embedded pointer.
 type PrivateOJIBindingHandler struct{ *ojihttp.BindingHandler }
 
-// Module exposes the OJI HTTP surfaces.
+// PrivateOJISyncJobHandler is the named wrapper around the sync-job handler.
+type PrivateOJISyncJobHandler struct{ *ojihttp.SyncJobHandler }
+
+// Module exposes the OJI HTTP surfaces and the sync-job use case (River workers need it).
 type Module struct {
 	PrivateOJIBindingHandler *PrivateOJIBindingHandler
+	PrivateOJISyncJobHandler *PrivateOJISyncJobHandler
+
+	// SyncJobs is the job state machine the composition root registers as a River runner.
+	SyncJobs *app.SyncJobService
 }
 
-// New builds the module: repo -> use case -> HTTP adapter.
+// NewSyncJobService builds the sync-job use case (repos + optional River enqueuer).
+//
+// It is exported because the composition root wires it BEFORE the River client exists
+// (the service is a River worker) and integration tests need the same construction.
+func NewSyncJobService(database *db.DB, enqueuer app.SyncEnqueuer, logger *slog.Logger) *app.SyncJobService {
+	return app.NewSyncJobService(ojirepo.NewSyncJobRepo(database.Pool()), database, enqueuer,
+		clock.System{}, ids.New(clock.System{}), logger)
+}
+
+// New builds the module: repos -> use cases -> HTTP adapters.
 func New(deps Deps) *Module {
 	accounts := ojirepo.NewAccountRepo(func(ctx context.Context) ojirepodb.DBTX {
 		return deps.DB.Querier(ctx)
 	})
-	service := app.NewService(accounts, deps.DB, clock.System{}, ids.New(clock.System{}))
-	handler := ojihttp.NewBindingHandler(deps.Sessions, deps.Roles, service)
-	return &Module{PrivateOJIBindingHandler: &PrivateOJIBindingHandler{BindingHandler: handler}}
+	binding := app.NewService(accounts, deps.DB, clock.System{}, ids.New(clock.System{}), deps.Purger)
+
+	jobs := NewSyncJobService(deps.DB, deps.Enqueuer, deps.Logger)
+
+	bindingHandler := ojihttp.NewBindingHandler(deps.Sessions, deps.Roles, binding)
+	jobHandler := ojihttp.NewSyncJobHandler(deps.Sessions, deps.Roles, jobs)
+
+	return &Module{
+		PrivateOJIBindingHandler: &PrivateOJIBindingHandler{BindingHandler: bindingHandler},
+		PrivateOJISyncJobHandler: &PrivateOJISyncJobHandler{SyncJobHandler: jobHandler},
+		SyncJobs:                 jobs,
+	}
 }

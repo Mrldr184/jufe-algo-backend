@@ -36,11 +36,13 @@ type privateHandlers struct {
 	*ojdata.AchievementOJDHandler
 	// OJI binding slice (08 §2.6): platform accounts. Distinct type name, pointer embed.
 	*oji.PrivateOJIBindingHandler
+	// OJI sync-job slice (08 §2.7): POST/GET /api/sync-jobs. Same wrapper pattern.
+	*oji.PrivateOJISyncJobHandler
 	// OJD class/team statistics are separate handler types (same contract-first split).
 	*ojdata.ClassStatsOJDHandler
 	*ojdata.TeamStatsOJDHandler
-	// W3 transitional: OJD operations are contract-only for now and answer 503
-	// (private_unimplemented.go). Remove this field when the domains implement them.
+	// W3 transitional: plugin authorizations are contract-only for now and answer 503
+	// (private_unimplemented.go). Remove this field when the plugin slice lands.
 	*unimplementedPrivate
 }
 

@@ -43,10 +43,19 @@ type Repo interface {
 	GetByID(ctx context.Context, id string) (Account, error)
 	ListByUser(ctx context.Context, userID string) ([]Account, error)
 	UsernameTaken(ctx context.Context, platform, username, excludeUserID string) (bool, error)
-	UpdateUsername(ctx context.Context, id, username string) (Account, error)
+	UpdateUsername(ctx context.Context, id, username string, boundAt time.Time) (Account, error)
 	EnsureSyncState(ctx context.Context, userID, platform, mode string) error
 	GetSyncState(ctx context.Context, userID, platform string) (SyncState, error)
 	MarkPendingFullSync(ctx context.Context, userID, platform string) error
+	// Delete removes the binding and its sync_states row (unbind, 08 §2.6-3).
+	Delete(ctx context.Context, account Account) error
+}
+
+// DataPurger removes the OJD rows of one (user, platform) pair (implemented by OJD's
+// repo, 08 §2.6-3). It resolves the ambient transaction from ctx, so the unbind stays
+// one unit of work; zero rows purged is success (idempotent).
+type DataPurger interface {
+	PurgePlatformData(ctx context.Context, userID, platform string) error
 }
 
 // CreateAccount is the insert payload.

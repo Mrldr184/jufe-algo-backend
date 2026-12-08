@@ -64,13 +64,18 @@ type ojiSyncEnqueuer struct {
 	logger *slog.Logger
 }
 
-// newOJISyncEnqueuer builds the adapter (nil client = enqueue always fails loudly).
-func newOJISyncEnqueuer(client *river.Client[pgx.Tx], logger *slog.Logger) *ojiSyncEnqueuer {
+// newOJISyncEnqueuer builds the adapter. The client is bound right after newRiverClient
+// returns (the sync-job use case is a River worker, so it must exist before the client);
+// until then InsertTx fails loudly instead of enqueueing outside the transaction.
+func newOJISyncEnqueuer(logger *slog.Logger) *ojiSyncEnqueuer {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &ojiSyncEnqueuer{client: client, logger: logger}
+	return &ojiSyncEnqueuer{logger: logger}
 }
+
+// bind attaches the River client once it is constructed.
+func (e *ojiSyncEnqueuer) bind(client *river.Client[pgx.Tx]) { e.client = client }
 
 // InsertTx inserts the River job inside the ambient transaction.
 func (e *ojiSyncEnqueuer) InsertTx(ctx context.Context, envelope app.SyncJobEnvelope) (int64, error) {

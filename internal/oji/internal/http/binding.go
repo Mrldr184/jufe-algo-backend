@@ -16,9 +16,10 @@ type BindingUseCase interface {
 	List(ctx context.Context, actor authz.Principal) ([]app.BindingView, error)
 	Rebind(ctx context.Context, actor authz.Principal, id, username string) (app.BindingView, error)
 	SyncState(ctx context.Context, actor authz.Principal, id string) (app.SyncState, error)
+	Unbind(ctx context.Context, actor authz.Principal, id string) error
 }
 
-// BindingHandler implements the four oj-accounts operations.
+// BindingHandler implements the five oj-accounts operations.
 type BindingHandler struct {
 	sessions SessionReader
 	roles    RoleReader
@@ -104,4 +105,18 @@ func (h *BindingHandler) GetOJAccountSyncState(ctx context.Context,
 		return nil, err
 	}
 	return privateapi.GetOJAccountSyncState200JSONResponse(stateJSON(state)), nil
+}
+
+// DeleteOJAccount unbinds an OJ account (204). The use case purges the OJD datasets and
+// deletes the binding + sync_states in one transaction (08 §2.6-3).
+func (h *BindingHandler) DeleteOJAccount(ctx context.Context,
+	request privateapi.DeleteOJAccountRequestObject) (privateapi.DeleteOJAccountResponseObject, error) {
+	actor, err := h.principal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := h.bindings.Unbind(ctx, actor, request.Id.String()); err != nil {
+		return nil, err
+	}
+	return privateapi.DeleteOJAccount204Response{}, nil
 }

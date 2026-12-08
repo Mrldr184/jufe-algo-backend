@@ -51,6 +51,32 @@ func (q *Queries) CreatePlatformAccount(ctx context.Context, arg CreatePlatformA
 	return i, err
 }
 
+const deletePlatformAccount = `-- name: DeletePlatformAccount :exec
+DELETE FROM oj.platform_accounts WHERE id = $1::uuid
+`
+
+// 解绑：删除一条 platform_accounts（同事务内会先清 sync_states 与 OJD 数据）。
+func (q *Queries) DeletePlatformAccount(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deletePlatformAccount, id)
+	return err
+}
+
+const deleteSyncState = `-- name: DeleteSyncState :exec
+DELETE FROM oj.sync_states
+WHERE user_id = $1::uuid AND platform = $2::text
+`
+
+type DeleteSyncStateParams struct {
+	UserID   uuid.UUID `json:"user_id"`
+	Platform string    `json:"platform"`
+}
+
+// 解绑：删除该绑定的同步状态（oj.sync_states 是 OJI 写域）。
+func (q *Queries) DeleteSyncState(ctx context.Context, arg DeleteSyncStateParams) error {
+	_, err := q.db.Exec(ctx, deleteSyncState, arg.UserID, arg.Platform)
+	return err
+}
+
 const ensureSyncState = `-- name: EnsureSyncState :exec
 INSERT INTO oj.sync_states (user_id, platform, mode, status)
 VALUES ($1::uuid, $2::text, $3::text, 'IDLE')

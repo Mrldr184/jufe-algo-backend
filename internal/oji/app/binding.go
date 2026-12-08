@@ -8,6 +8,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"jufe-algo/internal/oji/internal/domain"
@@ -17,15 +18,45 @@ import (
 
 // Service is the OJI binding use case.
 type Service struct {
-	repo  Repo
-	tx    TxRunner
-	clock Clock
-	ids   IDGenerator
+	repo   Repo
+	tx     TxRunner
+	clock  Clock
+	ids    IDGenerator
+	purger DataPurger
 }
 
-// NewService builds the binding service.
-func NewService(repo Repo, tx TxRunner, clk Clock, ids IDGenerator) *Service {
-	return &Service{repo: repo, tx: tx, clock: clk, ids: ids}
+// NewService builds the binding service. purger may be nil only in unit tests that do
+// not exercise unbind; Unbind then fails loudly instead of silently skipping the purge.
+func NewService(repo Repo, tx TxRunner, clk Clock, ids IDGenerator, purger DataPurger) *Service {
+	return &Service{repo: repo, tx: tx, clock: clk, ids: ids, purger: purger}
+}
+
+// Unbind removes one binding (08 §2.6-3): in ONE transaction it purges the OJD
+// datasets (submissions / solved / platform stats / daily stats / contest
+// participations), then deletes the binding and its sync_states row.
+//
+// Idempotency: a second call finds no binding and answers 404 (ErrAccountNotFound),
+// which is also what hides other users' ids (no existence leak).
+func (s *Service) Unbind(ctx context.Context, actor authz.Principal, id string) error {
+	if err := requireUser(actor); err != nil {
+		return err
+	}
+	account, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		return err
+	}
+	if account.UserID != actor.UserID {
+		return ErrAccountNotFound
+	}
+	if s.purger == nil {
+		return fmt.Errorf("oji: unbind requires an OJD data purger")
+	}
+	return s.tx.WithTx(ctx, func(txCtx context.Context) error {
+		if err := s.purger.PurgePlatformData(txCtx, account.UserID, account.Platform); err != nil {
+			return err
+		}
+		return s.repo.Delete(txCtx, account)
+	})
 }
 
 // BindingView is one binding with its sync summary.
@@ -121,7 +152,7 @@ func (s *Service) Rebind(ctx context.Context, actor authz.Principal, id, usernam
 	var updated Account
 	err = s.tx.WithTx(ctx, func(txCtx context.Context) error {
 		var inner error
-		updated, inner = s.repo.UpdateUsername(txCtx, id, username)
+		updated, inner = s.repo.UpdateUsername(txCtx, id, username, s.clock.Now())
 		if inner != nil {
 			return inner
 		}

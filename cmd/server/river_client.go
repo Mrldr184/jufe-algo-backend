@@ -40,9 +40,17 @@ var riverQueues = map[string]river.QueueConfig{
 
 // newRiverClient assembles the River client with the river schema, queues,
 // workers and periodic-job skeleton.
-func newRiverClient(pool *pgxpool.Pool, logger *slog.Logger) (*river.Client[pgx.Tx], error) {
+func newRiverClient(pool *pgxpool.Pool, logger *slog.Logger,
+	extraWorkers func(*river.Workers), extraPeriodic []*river.PeriodicJob) (*river.Client[pgx.Tx], error) {
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &demoWorker{logger: logger})
+	// Domains register their workers/periodic jobs here instead of this file reaching
+	// into their use cases (the command root owns assembly, domains own behaviour).
+	if extraWorkers != nil {
+		extraWorkers(workers)
+	}
+	periodic := periodicJobs()
+	periodic = append(periodic, extraPeriodic...)
 
 	client, err := river.NewClient[pgx.Tx](riverpgxv5.New(pool), &river.Config{
 		Schema:          riverSchema, // I-34 setting #2
@@ -50,7 +58,7 @@ func newRiverClient(pool *pgxpool.Pool, logger *slog.Logger) (*river.Client[pgx.
 		SoftStopTimeout: riverSoftStopTimeout,
 		Queues:          riverQueues,
 		Workers:         workers,
-		PeriodicJobs:    periodicJobs(),
+		PeriodicJobs:    periodic,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("create river client: %w", err)

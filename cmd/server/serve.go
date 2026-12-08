@@ -18,7 +18,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river"
 
 	"jufe-algo/internal/adm"
 	"jufe-algo/internal/adm/seed"
@@ -66,28 +68,25 @@ func runServe() error {
 		return err
 	}
 
-	metricsRegistry := metrics.New()
-	metricsServer, err := metrics.NewServer(cfg.MetricsAddr, metricsRegistry, logger)
+	metricsRegistry, sessions, err := newMetricsAndSessions(ctx, cfg, logger, pool)
 	if err != nil {
 		return err
 	}
-	go runMetrics(ctx, metricsServer, logger)
 
-	sessions := session.NewManager(session.NewStore(pool), session.Options{
-		CookieName: cfg.SessionCookieName,
-		Secure:     cfg.AppEnv == "prod",
-		Logger:     logger,
-	})
+	// Domains are built before the River client because OJI's sync-job use case is a
+	// River worker (it must exist when the worker set is assembled).
+	iamModule, orgModule, ojdataModule := newDomains(database, logger, sessions)
+	enqueuer := newOJISyncEnqueuer(logger)
+	ojiModule := newOJIBindingModule(database, logger, sessions, iamModule,
+		ojdataModule.Purger, enqueuer)
 
-	riverClient, err := newRiverClient(pool, logger)
+	riverClient, err := startRiverWithOJI(ctx, pool, logger, ojiModule.SyncJobs, enqueuer)
 	if err != nil {
 		return err
 	}
-	if err := startRiver(ctx, riverClient, logger); err != nil {
-		return err
-	}
 
-	router := newRouter(ctx, cfg, database, logger, metricsRegistry, sessions)
+	router := newRouter(ctx, cfg, database, logger, metricsRegistry, sessions,
+		iamModule, orgModule, ojdataModule, ojiModule)
 	server := newHTTPServer(cfg, router)
 	logger.Info("serve: listening", "addr", cfg.HTTPAddr, "app_env", cfg.AppEnv, "version", version)
 
@@ -99,15 +98,33 @@ func runServe() error {
 	return riverErr
 }
 
+// startRiverWithOJI assembles the River client (with OJI workers + periodic jobs),
+// binds the enqueuer and starts the client. Kept out of runServe to stay inside the
+// 60-line function budget (附录 I).
+func startRiverWithOJI(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger,
+	runner ojiSyncRunner, enqueuer *ojiSyncEnqueuer) (*river.Client[pgx.Tx], error) {
+	client, err := newRiverClient(pool, logger, func(workers *river.Workers) {
+		registerOJIWorkers(workers, runner, logger)
+	}, ojiPeriodicJobs())
+	if err != nil {
+		return nil, err
+	}
+	enqueuer.bind(client)
+	if err := startRiver(ctx, client, logger); err != nil {
+		return nil, err
+	}
+	return client, nil
+}
+
 // newRouter wires the composed router: IAM public + merged IAM/ORG private + /healthz.
 //
 // Construction is split into three helpers so each function stays inside the
 // complexity budget (附录 I §1: 单函数 ≤60 行).
 func newRouter(ctx context.Context, cfg config.Config, database *db.DB, logger *slog.Logger,
-	registry *metrics.Metrics, sessions *session.Manager) http.Handler {
+	registry *metrics.Metrics, sessions *session.Manager,
+	iamModule *iam.Module, orgModule *org.Module, ojdataModule *ojdata.Module,
+	ojiModule *oji.Module) http.Handler {
 	pool := database.Pool()
-	iamModule, orgModule, ojdataModule := newDomains(database, logger, sessions)
-	ojiModule := newOJIBindingModule(database, logger, sessions, iamModule)
 	limits := newRateLimits(trustForwardedFor(), logger)
 	go limits.sweepLoop(ctx)
 	health := httpapi.HealthHandler(httpapi.HealthDeps{
@@ -230,6 +247,7 @@ func newPrivateTree(iamModule *iam.Module, orgModule *org.Module, ojdataModule *
 		PrivateOJDHandler:        ojdataModule.Private,
 		AchievementOJDHandler:    ojdataModule.Achievements,
 		PrivateOJIBindingHandler: ojiModule.PrivateOJIBindingHandler,
+		PrivateOJISyncJobHandler: ojiModule.PrivateOJISyncJobHandler,
 		ClassStatsOJDHandler:     ojdataModule.ClassStats,
 		TeamStatsOJDHandler:      ojdataModule.TeamStats,
 		unimplementedPrivate:     newUnimplementedPrivate(),
@@ -291,4 +309,22 @@ func serveUntilSignal(ctx context.Context, server *http.Server, logger *slog.Log
 	}
 	logger.Info("serve: http stopped")
 	return nil
+}
+
+// newMetricsAndSessions starts the metrics server and builds the session manager.
+// Extracted from runServe to stay inside the 60-line function budget (附录 I).
+func newMetricsAndSessions(ctx context.Context, cfg config.Config, logger *slog.Logger,
+	pool *pgxpool.Pool) (*metrics.Metrics, *session.Manager, error) {
+	registry := metrics.New()
+	server, err := metrics.NewServer(cfg.MetricsAddr, registry, logger)
+	if err != nil {
+		return nil, nil, err
+	}
+	go runMetrics(ctx, server, logger)
+	sessions := session.NewManager(session.NewStore(pool), session.Options{
+		CookieName: cfg.SessionCookieName,
+		Secure:     cfg.AppEnv == "prod",
+		Logger:     logger,
+	})
+	return registry, sessions, nil
 }

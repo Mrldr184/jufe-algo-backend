@@ -98,14 +98,15 @@ func (r *AccountRepo) UsernameTaken(ctx context.Context, platform, username, exc
 	return true, nil
 }
 
-// UpdateUsername performs the rebind (binding_version + 1 happens in SQL).
-func (r *AccountRepo) UpdateUsername(ctx context.Context, id, username string) (app.Account, error) {
+// UpdateUsername performs the rebind (binding_version + 1 happens in SQL). boundAt comes
+// from the caller's injected clock (附录 I: production code must not call time.Now).
+func (r *AccountRepo) UpdateUsername(ctx context.Context, id, username string, boundAt time.Time) (app.Account, error) {
 	parsed, err := uuid.Parse(id)
 	if err != nil {
 		return app.Account{}, app.ErrAccountNotFound
 	}
 	row, err := r.queries(ctx).UpdatePlatformAccountUsername(ctx, ojirepo.UpdatePlatformAccountUsernameParams{
-		Username: username, ID: parsed, BoundAt: time.Now(),
+		Username: username, ID: parsed, BoundAt: boundAt,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return app.Account{}, app.ErrAccountNotFound
@@ -188,4 +189,22 @@ func parseIDs(id, userID string) (uuid.UUID, uuid.UUID, error) {
 		return uuid.Nil, uuid.Nil, fmt.Errorf("oji: parse user id: %w", err)
 	}
 	return parsedID, parsedUser, nil
+}
+
+// Delete removes the platform binding and its sync_states row.
+//
+// Both deletes run on the ambient transaction: the caller (unbind use case) purges the
+// OJD datasets first in the same transaction, so a partial failure leaves nothing behind.
+func (r *AccountRepo) Delete(ctx context.Context, account app.Account) error {
+	queries := r.queries(ctx)
+	if err := queries.DeletePlatformAccount(ctx, uuid.MustParse(account.ID)); err != nil {
+		return fmt.Errorf("oji: delete platform account: %w", err)
+	}
+	if err := queries.DeleteSyncState(ctx, ojirepo.DeleteSyncStateParams{
+		UserID:   uuidValue(account.UserID),
+		Platform: account.Platform,
+	}); err != nil {
+		return fmt.Errorf("oji: delete sync state: %w", err)
+	}
+	return nil
 }
