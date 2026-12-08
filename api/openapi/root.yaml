@@ -2,8 +2,8 @@
 # root.yaml — 合并契约入口（文档 + 前端 openapi-typescript；CI 的 redocly lint/oasdiff 入口）
 # 组成：通过普通外部 $ref 引用 public.yaml / private.yaml 的 Path Item 与 components/ 共享组件。
 # 生成链：先 redocly bundle root.yaml 再 openapi-typescript；public/private 各自 bundle 后交 oapi-codegen（W0-03）。
-# 覆盖范围（按落地批次追加）：public（auth / plugin）+ private（IAM / ORG / OJD / OJI / TASK / TEAM / CUL / CNT）。
-# W0 说明：private.yaml 骨架期 paths 只引用 public.yaml；W1 起在下方追加 private 的 Path Item 引用；W5 追加 CUL 与 CNT。
+# 覆盖范围（按落地批次追加）：public（auth / plugin）+ private（IAM / ORG / OJD / OJI / CUL / CNT / EXP / ADM-OPS）。
+# W0 说明：private.yaml 骨架期 paths 只引用 public.yaml；W1 起在下方追加 private 的 Path Item 引用；W5 追加 CUL / CNT / EXP / ADM-OPS。
 # =============================================================================
 openapi: 3.1.2
 info:
@@ -14,7 +14,7 @@ info:
     合并入口，供文档（Redocly）与前端 TS 类型（openapi-typescript）使用：
 
     - public.yaml：公开接口（/api/auth/*、/api/plugin/*），oapi-codegen publicapi 生成入口。
-    - private.yaml：私有接口（其余 /api/*，会话 Cookie 鉴权），oapi-codegen privateapi 生成入口；已覆盖 IAM/ORG/OJD/OJI/TASK/TEAM 与 W5 的 CUL/CNT。
+    - private.yaml：私有接口（其余 /api/*，会话 Cookie 鉴权），oapi-codegen privateapi 生成入口；已覆盖 IAM/ORG/OJD/OJI 与 W5 的 CUL/CNT/EXP/ADM-OPS。
     - components/：problem（RFC 9457）、page、enums、errors、pagination、security 六类共享组件。
     - 契约标准见 00 §5；每个 operation 显式 operationId（稳定 camelCase，禁止重复/留空）。
     - OpenAPI 3.1 允许子集：type: [T, "null"] + 普通 $ref；禁 webhooks/callbacks/$dynamicRef/
@@ -170,6 +170,19 @@ paths:
     $ref: './private.yaml#/paths/~1api~1broadcasts~1{id}~1read'
   /api/content/unread-counts:
     $ref: './private.yaml#/paths/~1api~1content~1unread-counts'
+  # ---- EXP / OPS（W5：导出作业 / 操作日志 / 系统配置）----
+  /api/export-jobs:
+    $ref: './private.yaml#/paths/~1api~1export-jobs'
+  /api/export-jobs/{id}:
+    $ref: './private.yaml#/paths/~1api~1export-jobs~1{id}'
+  /api/export-jobs/{id}/file:
+    $ref: './private.yaml#/paths/~1api~1export-jobs~1{id}~1file'
+  /api/operation-logs:
+    $ref: './private.yaml#/paths/~1api~1operation-logs'
+  /api/system-configs:
+    $ref: './private.yaml#/paths/~1api~1system-configs'
+  /api/system-configs/{key}:
+    $ref: './private.yaml#/paths/~1api~1system-configs~1{key}'
 components:
   securitySchemes:
     sessionCookie:
