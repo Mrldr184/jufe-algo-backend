@@ -1,0 +1,191 @@
+// Package repo adapts the generated OJI queries to the app ports.
+//
+// It owns the oj schema writes (platform_accounts / sync_states); OJD only reads the
+// whitelisted ojdata schema, never the reverse (ADR-019).
+package repo
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"jufe-algo/internal/oji/app"
+	ojirepo "jufe-algo/internal/oji/internal/repo/db"
+)
+
+// AccountRepo implements the binding ports over generated queries.
+type AccountRepo struct {
+	src func(ctx context.Context) ojirepo.DBTX
+}
+
+// NewAccountRepo builds the repository; src returns the tx-aware handle.
+func NewAccountRepo(src func(ctx context.Context) ojirepo.DBTX) *AccountRepo {
+	return &AccountRepo{src: src}
+}
+
+// queries binds the generated query set to the ambient handle.
+func (r *AccountRepo) queries(ctx context.Context) *ojirepo.Queries {
+	return ojirepo.New(r.src(ctx))
+}
+
+// Create inserts one binding row.
+func (r *AccountRepo) Create(ctx context.Context, in app.CreateAccount) (app.Account, error) {
+	id, user, err := parseIDs(in.ID, in.UserID)
+	if err != nil {
+		return app.Account{}, err
+	}
+	row, err := r.queries(ctx).CreatePlatformAccount(ctx, ojirepo.CreatePlatformAccountParams{
+		ID: id, UserID: user, Platform: in.Platform, Username: in.Username, BoundAt: in.BoundAt,
+	})
+	if err != nil {
+		return app.Account{}, err
+	}
+	return accountFromRow(row), nil
+}
+
+// GetByID loads one binding; a missing row is reported as app.ErrAccountNotFound.
+func (r *AccountRepo) GetByID(ctx context.Context, id string) (app.Account, error) {
+	parsed, err := uuid.Parse(id)
+	if err != nil {
+		return app.Account{}, app.ErrAccountNotFound
+	}
+	row, err := r.queries(ctx).GetPlatformAccountByID(ctx, parsed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return app.Account{}, app.ErrAccountNotFound
+	}
+	if err != nil {
+		return app.Account{}, err
+	}
+	return accountFromRow(row), nil
+}
+
+// ListByUser returns the caller's bindings ordered by platform.
+func (r *AccountRepo) ListByUser(ctx context.Context, userID string) ([]app.Account, error) {
+	parsed, err := uuid.Parse(userID)
+	if err != nil {
+		return nil, app.ErrAccountNotFound
+	}
+	rows, err := r.queries(ctx).ListPlatformAccountsByUser(ctx, parsed)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]app.Account, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, accountFromRow(row))
+	}
+	return out, nil
+}
+
+// UsernameTaken reports whether another user already bound this platform handle.
+func (r *AccountRepo) UsernameTaken(ctx context.Context, platform, username, excludeUserID string) (bool, error) {
+	excluded, err := uuid.Parse(excludeUserID)
+	if err != nil {
+		return false, fmt.Errorf("oji: parse user id: %w", err)
+	}
+	_, err = r.queries(ctx).PlatformUsernameTaken(ctx, ojirepo.PlatformUsernameTakenParams{
+		Platform: platform, Username: username, UserID: excluded,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// UpdateUsername performs the rebind (binding_version + 1 happens in SQL).
+func (r *AccountRepo) UpdateUsername(ctx context.Context, id, username string) (app.Account, error) {
+	parsed, err := uuid.Parse(id)
+	if err != nil {
+		return app.Account{}, app.ErrAccountNotFound
+	}
+	row, err := r.queries(ctx).UpdatePlatformAccountUsername(ctx, ojirepo.UpdatePlatformAccountUsernameParams{
+		Username: username, ID: parsed, BoundAt: time.Now(),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return app.Account{}, app.ErrAccountNotFound
+	}
+	if err != nil {
+		return app.Account{}, err
+	}
+	return accountFromRow(row), nil
+}
+
+// EnsureSyncState creates the IDLE state row once (idempotent on the PK).
+func (r *AccountRepo) EnsureSyncState(ctx context.Context, userID, platform, mode string) error {
+	parsed, err := uuid.Parse(userID)
+	if err != nil {
+		return fmt.Errorf("oji: parse user id: %w", err)
+	}
+	return r.queries(ctx).EnsureSyncState(ctx, ojirepo.EnsureSyncStateParams{
+		UserID: parsed, Platform: platform, Mode: mode,
+	})
+}
+
+// GetSyncState loads the sync summary of one binding.
+func (r *AccountRepo) GetSyncState(ctx context.Context, userID, platform string) (app.SyncState, error) {
+	parsed, err := uuid.Parse(userID)
+	if err != nil {
+		return app.SyncState{}, app.ErrAccountNotFound
+	}
+	row, err := r.queries(ctx).GetSyncState(ctx, ojirepo.GetSyncStateParams{UserID: parsed, Platform: platform})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return app.SyncState{}, app.ErrAccountNotFound
+	}
+	if err != nil {
+		return app.SyncState{}, err
+	}
+	return syncStateFromRow(row), nil
+}
+
+// MarkPendingFullSync flags the binding for a full resync after a rebind.
+func (r *AccountRepo) MarkPendingFullSync(ctx context.Context, userID, platform string) error {
+	parsed, err := uuid.Parse(userID)
+	if err != nil {
+		return fmt.Errorf("oji: parse user id: %w", err)
+	}
+	return r.queries(ctx).MarkPendingFullSync(ctx, ojirepo.MarkPendingFullSyncParams{UserID: parsed, Platform: platform})
+}
+
+// accountFromRow maps the generated row onto the app type.
+func accountFromRow(row ojirepo.OjPlatformAccount) app.Account {
+	return app.Account{
+		ID: row.ID.String(), UserID: row.UserID.String(), Platform: row.Platform,
+		Username: row.Username, BindingVersion: int(row.BindingVersion), BoundAt: row.BoundAt,
+	}
+}
+
+// syncStateFromRow maps the generated sync state onto the app type.
+func syncStateFromRow(row ojirepo.OjSyncState) app.SyncState {
+	state := app.SyncState{
+		UserID: row.UserID.String(), Platform: row.Platform, Mode: row.Mode, Status: row.Status,
+		Checkpoint: row.Checkpoint, PendingFullSync: row.PendingFullSync,
+		LastFetchedCount: int(row.LastFetchedCount), ConsecutiveFail: int(row.ConsecutiveFailure),
+	}
+	if row.LastSuccessAt != nil {
+		state.LastSuccessAt = row.LastSuccessAt
+	}
+	if row.LastError.Valid {
+		errText := row.LastError.String
+		state.LastError = &errText
+	}
+	return state
+}
+
+// parseIDs parses the two required uuids for an insert.
+func parseIDs(id, userID string) (uuid.UUID, uuid.UUID, error) {
+	parsedID, err := uuid.Parse(id)
+	if err != nil {
+		return uuid.Nil, uuid.Nil, fmt.Errorf("oji: parse account id: %w", err)
+	}
+	parsedUser, err := uuid.Parse(userID)
+	if err != nil {
+		return uuid.Nil, uuid.Nil, fmt.Errorf("oji: parse user id: %w", err)
+	}
+	return parsedID, parsedUser, nil
+}

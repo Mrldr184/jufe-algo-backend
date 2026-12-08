@@ -1,0 +1,176 @@
+package app
+
+// Binding use cases: create / list / rebind / sync-state (08 §2.6).
+//
+// The rebind follows the spec's data semantics: version bumps, and for platforms the
+// server can scrape the sync state is flagged for a full resync. The follow-up job
+// enrolment and the in-flight binding_version guard land with the job slice (58b).
+
+import (
+	"context"
+	"strings"
+
+	"jufe-algo/internal/oji/internal/domain"
+	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/problem"
+)
+
+// Service is the OJI binding use case.
+type Service struct {
+	repo  Repo
+	tx    TxRunner
+	clock Clock
+	ids   IDGenerator
+}
+
+// NewService builds the binding service.
+func NewService(repo Repo, tx TxRunner, clk Clock, ids IDGenerator) *Service {
+	return &Service{repo: repo, tx: tx, clock: clk, ids: ids}
+}
+
+// BindingView is one binding with its sync summary.
+type BindingView struct {
+	Account Account
+	State   SyncState
+}
+
+// Create binds a platform handle for the caller.
+func (s *Service) Create(ctx context.Context, actor authz.Principal, platform, username string) (BindingView, error) {
+	if err := requireUser(actor); err != nil {
+		return BindingView{}, err
+	}
+	if actor.Role == authz.RoleTeacher {
+		return BindingView{}, ErrTeacherForbidden
+	}
+	platform = strings.ToUpper(strings.TrimSpace(platform))
+	if err := domain.ValidatePlatform(platform); err != nil {
+		return BindingView{}, err
+	}
+	username = strings.TrimSpace(username)
+	if err := domain.ValidateUsername(username); err != nil {
+		return BindingView{}, err
+	}
+	if err := s.ensureFree(ctx, platform, username, actor.UserID); err != nil {
+		return BindingView{}, err
+	}
+	id, err := s.ids.New()
+	if err != nil {
+		return BindingView{}, err
+	}
+	var created Account
+	err = s.tx.WithTx(ctx, func(txCtx context.Context) error {
+		var inner error
+		created, inner = s.repo.Create(txCtx, CreateAccount{
+			ID: id.String(), UserID: actor.UserID, Platform: platform,
+			Username: username, BoundAt: s.clock.Now(),
+		})
+		if inner != nil {
+			return inner
+		}
+		return s.repo.EnsureSyncState(txCtx, actor.UserID, platform, domain.SyncModeFor(platform))
+	})
+	if err != nil {
+		return BindingView{}, err
+	}
+	state, err := s.repo.GetSyncState(ctx, actor.UserID, platform)
+	if err != nil {
+		return BindingView{}, err
+	}
+	return BindingView{Account: created, State: state}, nil
+}
+
+// List returns the caller's bindings with sync summaries.
+func (s *Service) List(ctx context.Context, actor authz.Principal) ([]BindingView, error) {
+	if err := requireUser(actor); err != nil {
+		return nil, err
+	}
+	accounts, err := s.repo.ListByUser(ctx, actor.UserID)
+	if err != nil {
+		return nil, err
+	}
+	views := make([]BindingView, 0, len(accounts))
+	for _, account := range accounts {
+		state, err := s.repo.GetSyncState(ctx, account.UserID, account.Platform)
+		if err != nil {
+			return nil, err
+		}
+		views = append(views, BindingView{Account: account, State: state})
+	}
+	return views, nil
+}
+
+// Rebind changes the handle of one of the caller's bindings.
+func (s *Service) Rebind(ctx context.Context, actor authz.Principal, id, username string) (BindingView, error) {
+	if err := requireUser(actor); err != nil {
+		return BindingView{}, err
+	}
+	account, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		return BindingView{}, err
+	}
+	if account.UserID != actor.UserID {
+		return BindingView{}, ErrAccountNotFound
+	}
+	username = strings.TrimSpace(username)
+	if err := domain.ValidateUsername(username); err != nil {
+		return BindingView{}, err
+	}
+	if err := s.ensureFree(ctx, account.Platform, username, actor.UserID); err != nil {
+		return BindingView{}, err
+	}
+	var updated Account
+	err = s.tx.WithTx(ctx, func(txCtx context.Context) error {
+		var inner error
+		updated, inner = s.repo.UpdateUsername(txCtx, id, username)
+		if inner != nil {
+			return inner
+		}
+		if domain.ServerSyncEnabled(account.Platform) {
+			return s.repo.MarkPendingFullSync(txCtx, account.UserID, account.Platform)
+		}
+		return nil
+	})
+	if err != nil {
+		return BindingView{}, err
+	}
+	state, err := s.repo.GetSyncState(ctx, account.UserID, account.Platform)
+	if err != nil {
+		return BindingView{}, err
+	}
+	return BindingView{Account: updated, State: state}, nil
+}
+
+// SyncState returns the sync summary of one of the caller's bindings.
+func (s *Service) SyncState(ctx context.Context, actor authz.Principal, id string) (SyncState, error) {
+	if err := requireUser(actor); err != nil {
+		return SyncState{}, err
+	}
+	account, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		return SyncState{}, err
+	}
+	if account.UserID != actor.UserID {
+		return SyncState{}, ErrAccountNotFound
+	}
+	return s.repo.GetSyncState(ctx, account.UserID, account.Platform)
+}
+
+// ensureFree rejects a handle already bound by another user on that platform.
+func (s *Service) ensureFree(ctx context.Context, platform, username, userID string) error {
+	taken, err := s.repo.UsernameTaken(ctx, platform, username, userID)
+	if err != nil {
+		return err
+	}
+	if taken {
+		return ErrUsernameTaken
+	}
+	return nil
+}
+
+// requireUser rejects anonymous callers (the router already enforces a session).
+func requireUser(actor authz.Principal) error {
+	if actor.UserID == "" {
+		return problem.ErrUnauthenticated("请先登录。")
+	}
+	return nil
+}

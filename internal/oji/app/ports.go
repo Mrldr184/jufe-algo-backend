@@ -1,0 +1,79 @@
+// Package app holds the OJI binding use cases (08 §2.6).
+//
+// It owns the oj schema writes for platform_accounts / sync_states. Cross-domain
+// deletions (unbind) come later, behind an injected OJD purger port (58b+).
+package app
+
+import (
+	"context"
+	"time"
+
+	"github.com/google/uuid"
+
+	"jufe-algo/internal/platform/problem"
+)
+
+// Account is one platform binding row (oj.platform_accounts).
+type Account struct {
+	ID             string
+	UserID         string
+	Platform       string
+	Username       string
+	BindingVersion int
+	BoundAt        time.Time
+}
+
+// SyncState is the sync summary for one binding (oj.sync_states).
+type SyncState struct {
+	UserID           string
+	Platform         string
+	Mode             string
+	Status           string
+	Checkpoint       string
+	PendingFullSync  bool
+	LastSuccessAt    *time.Time
+	LastError        *string
+	LastFetchedCount int
+	ConsecutiveFail  int
+}
+
+// Repo is the persistence port (implemented by internal/repo).
+type Repo interface {
+	Create(ctx context.Context, in CreateAccount) (Account, error)
+	GetByID(ctx context.Context, id string) (Account, error)
+	ListByUser(ctx context.Context, userID string) ([]Account, error)
+	UsernameTaken(ctx context.Context, platform, username, excludeUserID string) (bool, error)
+	UpdateUsername(ctx context.Context, id, username string) (Account, error)
+	EnsureSyncState(ctx context.Context, userID, platform, mode string) error
+	GetSyncState(ctx context.Context, userID, platform string) (SyncState, error)
+	MarkPendingFullSync(ctx context.Context, userID, platform string) error
+}
+
+// CreateAccount is the insert payload.
+type CreateAccount struct {
+	ID       string
+	UserID   string
+	Platform string
+	Username string
+	BoundAt  time.Time
+}
+
+// TxRunner runs one unit of work in a transaction (platform/db).
+type TxRunner interface {
+	WithTx(ctx context.Context, fn func(ctx context.Context) error) error
+}
+
+// Clock is the injectable time source.
+type Clock interface{ Now() time.Time }
+
+// IDGenerator mints UUIDv7 ids (platform/ids).
+type IDGenerator interface{ New() (uuid.UUID, error) }
+
+// ErrAccountNotFound hides both "missing" and "not yours" (no existence leak).
+var ErrAccountNotFound = problem.ErrNotFound("绑定不存在。")
+
+// ErrUsernameTaken is the 409 for a platform handle bound by another user.
+var ErrUsernameTaken = problem.ErrConflict(problem.AlreadyExists, "该平台用户名已被其他账号绑定。")
+
+// ErrTeacherForbidden: teachers have no OJ binding (08 §2.6-1).
+var ErrTeacherForbidden = problem.ErrForbidden("教师账号不绑定 OJ 账号。")
