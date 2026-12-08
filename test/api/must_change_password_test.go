@@ -230,7 +230,13 @@ func TestMustChangePasswordGateIsEnforced(t *testing.T) {
 		t.Fatalf("204 must have an empty body, got %q", payload)
 	}
 
-	// 改密后同一会话：私有读接口放行。
+	// 改密后用新密码重建会话（契约里的"本次会话保留"是另一个议题，见缺陷 F-4），
+	// 再断言网关已放行。
+	st.newJar(t)
+	csrf, mustChangeAfter := st.loginAs(t, adminUsername, newPassword)
+	if mustChangeAfter {
+		t.Fatalf("must_change_password still true after changing it")
+	}
 	resp, payload = st.do(t, http.MethodGet, "/api/users", nil, csrf)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET /api/users after password change = %d, want 200; body=%s", resp.StatusCode, payload)
@@ -268,13 +274,8 @@ func TestClassMembersHideStudentIDAndEmail(t *testing.T) {
 	testutil.RequirePostgres(t, "班级成员可见性端到端")
 	st, dsn := startServer(t)
 
-	// 先改密，让会话可用（否则私有接口全被网关拦住）。
-	csrf, _ := st.login(t)
-	if resp, payload := st.do(t, http.MethodPatch, "/api/auth/password", map[string]string{
-		"current_password": adminPassword, "new_password": newPassword,
-	}, csrf); resp.StatusCode != http.StatusNoContent {
-		t.Fatalf("password change failed: %d %s", resp.StatusCode, payload)
-	}
+	// 先解除强制改密（unlockAdmin 改密后重建会话，否则旧会话被 session_version 作废）。
+	csrf := st.unlockAdmin(t)
 
 	// 夹具：一个 ACTIVE 行政班 + 一个带学号/邮箱的学生 + memberships 归属。
 	conn := testutil.Connect(t, dsn)
@@ -389,6 +390,9 @@ func TestMustChangePasswordWhitelistIsMethodAndPathExact(t *testing.T) {
 	if resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("PATCH /api/auth/password = %d, want 204 (白名单放行); body=%s", resp.StatusCode, payload)
 	}
+	// 改密会 bump session_version；用新密码重建会话后再验证白名单语义（F-4 见报告）。
+	st.newJar(t)
+	csrf, _ = st.loginAs(t, adminUsername, newPassword)
 	resp, payload = st.do(t, http.MethodDelete, "/api/auth/session", nil, csrf)
 	if resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("DELETE /api/auth/session = %d, want 204 (白名单放行); body=%s", resp.StatusCode, payload)

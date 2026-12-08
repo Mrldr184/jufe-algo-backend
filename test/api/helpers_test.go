@@ -105,3 +105,48 @@ func jsonBody(t *testing.T, v any) io.Reader {
 	}
 	return bytes.NewReader(raw)
 }
+
+// loginAs authenticates an explicit username/password pair (login() is pinned to the
+// seeded admin credentials).
+func (s *stack) loginAs(t *testing.T, username, password string) (csrf string, mustChange bool) {
+	t.Helper()
+	resp, payload := s.do(t, http.MethodPost, "/api/auth/session", map[string]string{
+		"username": username, "password": password,
+	}, "")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("login %s = %d, want 200; body=%s", username, resp.StatusCode, payload)
+	}
+	var session struct {
+		CSRFToken        string `json:"csrf_token"`
+		MustChangePasswd bool   `json:"must_change_password"`
+	}
+	if err := json.Unmarshal(payload, &session); err != nil {
+		t.Fatalf("decode session for %s: %v (%s)", username, err, payload)
+	}
+	if session.CSRFToken == "" {
+		t.Fatalf("login %s returned an empty csrf_token", username)
+	}
+	return session.CSRFToken, session.MustChangePasswd
+}
+
+// unlockAdmin ensures a usable ADMIN session on the current jar: if the seeded admin
+// still must change its password, it changes it and then **re-logs in** (the session
+// stamped with the old session_version is invalidated by the bump).
+func (s *stack) unlockAdmin(t *testing.T) string {
+	t.Helper()
+	csrf, mustChange := s.loginAs(t, adminUsername, adminPassword)
+	if !mustChange {
+		return csrf
+	}
+	if resp, payload := s.do(t, http.MethodPatch, "/api/auth/password", map[string]string{
+		"current_password": adminPassword, "new_password": newPassword,
+	}, csrf); resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("unlock admin (change password): %d %s", resp.StatusCode, payload)
+	}
+	s.newJar(t) // 旧会话可能已被 session_version 递增作废：换干净会话重新登录
+	csrf, mustChange = s.loginAs(t, adminUsername, newPassword)
+	if mustChange {
+		t.Fatalf("admin still reports must_change_password after changing it")
+	}
+	return csrf
+}

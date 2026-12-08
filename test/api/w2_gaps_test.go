@@ -18,19 +18,10 @@ import (
 	"jufe-algo/test/testutil"
 )
 
-// adminToken logs in as the seeded ADMIN and clears the forced-password-change gate,
-// returning a usable CSRF token (most admin endpoints need it).
+// adminToken returns a CSRF token for a usable ADMIN session (delegates to unlockAdmin).
 func adminToken(t *testing.T, st *stack) string {
 	t.Helper()
-	csrf, mustChange := st.login(t)
-	if mustChange {
-		if resp, payload := st.do(t, http.MethodPatch, "/api/auth/password", map[string]string{
-			"current_password": adminPassword, "new_password": newPassword,
-		}, csrf); resp.StatusCode != http.StatusNoContent {
-			t.Fatalf("unlock admin: %d %s", resp.StatusCode, payload)
-		}
-	}
-	return csrf
+	return st.unlockAdmin(t)
 }
 
 // insertCommittedRoster seeds a COMMITTED roster entry directly (fixture for claim).
@@ -163,10 +154,14 @@ func TestB01Claim201WithoutLocation(t *testing.T) {
 	if status, body := st.loginStatus(t, "claim_b01", "claim-password-2026"); status != http.StatusOK {
 		t.Fatalf("claimed student login = %d: %s", status, body)
 	}
-	// 重复认领 → 409。
-	if resp2, body2 := st.do(t, http.MethodPost, "/api/auth/claim-registrations", map[string]string{
+	// 重复认领 → 409。用**干净 jar**：首次请求后服务端可能已下发会话 Cookie，
+	// 带 Cookie 的公开 POST 会被 CSRF 拦成 403（那是会话层的拒绝，不是重复判定）。
+	prevJar := st.newJar(t)
+	resp2, body2 := st.do(t, http.MethodPost, "/api/auth/claim-registrations", map[string]string{
 		"student_id": "2202506861", "name": "张三", "username": "claim_b01b", "password": "claim-password-2026",
-	}, ""); resp2.StatusCode != http.StatusConflict {
+	}, "")
+	st.useJar(prevJar)
+	if resp2.StatusCode != http.StatusConflict {
 		t.Fatalf("duplicate claim = %d, want 409; body=%s", resp2.StatusCode, body2)
 	}
 }
@@ -176,11 +171,13 @@ func TestC01TeacherInviteCode(t *testing.T) {
 	testutil.RequirePostgres(t, "教师邀请码")
 	st, dsn := startServer(t)
 
-	// 未配置邀请码的库：教师注册未开放 → 403（fail-closed）。
-	if resp, body := st.do(t, http.MethodPost, "/api/auth/teacher-registrations", map[string]string{
+	// 未配置邀请码：契约要求与「错码」不可区分 —— 同为 422 + 同 code + 同文案。
+	unsetResp, unsetBody := st.do(t, http.MethodPost, "/api/auth/teacher-registrations", map[string]string{
 		"invite_code": "any-code-12345", "username": "t_unset", "name": "教师甲", "password": "teacher-password-2026",
-	}, ""); resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("teacher registration without config = %d, want 403; body=%s", resp.StatusCode, body)
+	}, "")
+	if unsetResp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("teacher registration without config = %d, want 422 (与错码不可区分); body=%s",
+			unsetResp.StatusCode, unsetBody)
 	}
 
 	const invite = "teacher-invite-code-2026"
@@ -236,6 +233,15 @@ func TestC02InviteCodeIsStoredAsHash(t *testing.T) {
 		"invite_code": code, "username": "teacher_plain", "name": "教师戊", "password": "teacher-password-2026",
 	}, ""); resp.StatusCode != http.StatusUnprocessableEntity {
 		t.Fatalf("plaintext-stored code = %d, want 422 (实现必须比对哈希，不是明文); body=%s", resp.StatusCode, body)
+	}
+	// 更强的断言：账号确实没有被创建。
+	var created int
+	if err := conn.QueryRow(context.Background(),
+		"SELECT count(*) FROM iam.users WHERE username='teacher_plain'").Scan(&created); err != nil {
+		t.Fatalf("count teacher_plain: %v", err)
+	}
+	if created != 0 {
+		t.Fatalf("plaintext-code attempt created an account (rows=%d)", created)
 	}
 }
 

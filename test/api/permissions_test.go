@@ -143,13 +143,8 @@ func TestH01PermissionMatrix(t *testing.T) {
 		t.Fatalf("Content-Type = %q, want application/problem+json", ct)
 	}
 
-	// 管理员登录并改密（解除强制改密网关）后应 200。
-	csrf, _ := st.login(t)
-	if r, p := st.do(t, http.MethodPatch, "/api/auth/password", map[string]string{
-		"current_password": adminPassword, "new_password": newPassword,
-	}, csrf); r.StatusCode != http.StatusNoContent {
-		t.Fatalf("admin password change = %d: %s", r.StatusCode, p)
-	}
+	// 管理员解除强制改密后（unlockAdmin 会在改密后重建会话）应 200。
+	csrf := st.unlockAdmin(t)
 	if r, p := st.do(t, http.MethodGet, "/api/users", nil, csrf); r.StatusCode != http.StatusOK {
 		t.Fatalf("admin GET /api/users = %d, want 200; body=%s", r.StatusCode, p)
 	}
