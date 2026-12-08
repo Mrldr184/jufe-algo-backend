@@ -67,6 +67,9 @@ type Module struct {
 	// TaskJudge is the narrow batch read port TASK's judging engine consumes
 	// (08 §2.11-2). It is the repo implementation, not an HTTP surface.
 	TaskJudge app.TaskJudgeSource
+	// UserPurger removes all OJD rows on account deletion (08 §2.18 / 06 W2-07).
+	// It is distinct from Purger (OJI unbind) and satisfies iam.app.Purger.
+	UserPurger app.UserDataPurger
 }
 
 // New builds the module: repo -> use cases -> http adapter.
@@ -92,7 +95,7 @@ func New(deps Deps) *Module {
 		SignalsWorker: worker.NewSignalsWorker(signals, deps.Logger),
 		Signals:       signals,
 		Submissions:   submissions, Statistics: statistics, Ingest: ingest, Resolve: resolve,
-		Rankings: rankings, Contests: contests, ContestWriter: contestWriter, TaskJudge: store}
+		Rankings: rankings, Contests: contests, ContestWriter: contestWriter, TaskJudge: store, UserPurger: store}
 }
 
 // idAdapter adapts platform/ids to the narrow app port.
