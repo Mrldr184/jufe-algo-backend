@@ -14,8 +14,21 @@ import (
 type StudentIDLookup interface {
 	UsersByStudentIDs(ctx context.Context, studentIDs []string) (map[string]string, error)
 	UsersByIDs(ctx context.Context, ids []uuid.UUID) ([]UserSummary, error)
+	UsersExportIdentities(ctx context.Context, ids []uuid.UUID) ([]ExportIdentity, error)
 	ActiveUserIDs(ctx context.Context) ([]uuid.UUID, error)
 	SessionVersion(ctx context.Context, userID string) (int, error)
+}
+
+// ExportIdentity is the EXP-only projection used to name export files
+// (08 §2.15 #8: 学号/姓名只在文件名，不进文件内容/日志/审计).
+//
+// It deliberately carries the student number, so it must never be exposed on a
+// public contract: only the EXP worker calls GetExportIdentities.
+type ExportIdentity struct {
+	UserID    string
+	StudentID *string
+	Name      string
+	Username  string
 }
 
 // UserSummary is the public member projection (08 §0.1: no student id, no email).
@@ -73,6 +86,33 @@ func (r *Reader) GetUsersByIDs(ctx context.Context, ids []string) ([]UserSummary
 	result, err := r.users.UsersByIDs(ctx, parsed)
 	if err != nil {
 		return nil, fmt.Errorf("reader: users by ids: %w", err)
+	}
+	return result, nil
+}
+
+// GetExportIdentities returns the export-only identity of the requested users.
+//
+// Unknown or malformed ids are simply absent from the map: the EXP worker falls
+// back to user-<id> in the file name (08 §2.15 #8) instead of failing the job.
+func (r *Reader) GetExportIdentities(ctx context.Context, userIDs []string) (map[string]ExportIdentity, error) {
+	result := make(map[string]ExportIdentity, len(userIDs))
+	ids := make([]uuid.UUID, 0, len(userIDs))
+	for _, raw := range userIDs {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			continue // malformed ids cannot come from the database
+		}
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		return result, nil
+	}
+	rows, err := r.users.UsersExportIdentities(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("reader: export identities: %w", err)
+	}
+	for _, row := range rows {
+		result[row.UserID] = row
 	}
 	return result, nil
 }

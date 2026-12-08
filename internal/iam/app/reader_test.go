@@ -43,6 +43,13 @@ func (f *fakeStudentLookup) UsersByIDs(ctx context.Context, ids []uuid.UUID) ([]
 	return f.summaries, nil
 }
 
+func (f *fakeStudentLookup) UsersExportIdentities(ctx context.Context, ids []uuid.UUID) ([]app.ExportIdentity, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	return nil, nil
+}
+
 func (f *fakeStudentLookup) ActiveUserIDs(ctx context.Context) ([]uuid.UUID, error) {
 	f.activeCalls++
 	if f.err != nil {
