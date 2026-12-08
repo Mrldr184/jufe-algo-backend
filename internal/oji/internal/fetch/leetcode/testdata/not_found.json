@@ -1,0 +1,13 @@
+{
+  "data": {
+    "userProfilePublicProfile": null
+  },
+  "errors": [
+    {
+      "message": "user does not exist",
+      "path": [
+        "userProfilePublicProfile"
+      ]
+    }
+  ]
+}

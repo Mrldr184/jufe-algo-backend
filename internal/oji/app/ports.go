@@ -43,12 +43,17 @@ type Repo interface {
 	GetByID(ctx context.Context, id string) (Account, error)
 	ListByUser(ctx context.Context, userID string) ([]Account, error)
 	UsernameTaken(ctx context.Context, platform, username, excludeUserID string) (bool, error)
+	// UserPlatformTaken reports whether the caller already bound this platform.
+	UserPlatformTaken(ctx context.Context, userID, platform string) (bool, error)
 	UpdateUsername(ctx context.Context, id, username string, boundAt time.Time) (Account, error)
 	EnsureSyncState(ctx context.Context, userID, platform, mode string) error
 	GetSyncState(ctx context.Context, userID, platform string) (SyncState, error)
 	MarkPendingFullSync(ctx context.Context, userID, platform string) error
 	// Delete removes the binding and its sync_states row (unbind, 08 §2.6-3).
 	Delete(ctx context.Context, account Account) error
+	// DeletePluginData removes the four plugin tables of one (user, platform) pair in
+	// the caller's transaction (unbind, 08 §2.6-3).
+	DeletePluginData(ctx context.Context, userID, platform string) error
 }
 
 // DataPurger removes the OJD rows of one (user, platform) pair (implemented by OJD's
@@ -83,6 +88,14 @@ var ErrAccountNotFound = problem.ErrNotFound("绑定不存在。")
 
 // ErrUsernameTaken is the 409 for a platform handle bound by another user.
 var ErrUsernameTaken = problem.ErrConflict(problem.AlreadyExists, "该平台用户名已被其他账号绑定。")
+
+// ErrBindingExists is the 409 for a duplicate (user_id, platform) binding.
+var ErrBindingExists = problem.ErrConflict(problem.AlreadyExists, "该平台已绑定，请勿重复绑定。")
+
+// ErrBindingConflict is the safety net for any other unique violation on the binding
+// table: a constraint the use case did not pre-check must still answer 409 ALREADY_EXISTS,
+// never a 500 (I-169).
+var ErrBindingConflict = problem.ErrConflict(problem.AlreadyExists, "平台账号冲突，请检查后重试。")
 
 // ErrTeacherForbidden: teachers have no OJ binding (08 §2.6-1).
 var ErrTeacherForbidden = problem.ErrForbidden("教师账号不绑定 OJ 账号。")

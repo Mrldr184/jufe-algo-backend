@@ -15,6 +15,8 @@ import (
 	"jufe-algo/internal/oji/internal/calendar"
 	"jufe-algo/internal/oji/internal/fetch/atcoder"
 	"jufe-algo/internal/oji/internal/fetch/codeforces"
+	"jufe-algo/internal/oji/internal/fetch/leetcode"
+	"jufe-algo/internal/oji/internal/fetch/nowcoder"
 	ojirepo "jufe-algo/internal/oji/internal/repo"
 	ojirepodb "jufe-algo/internal/oji/internal/repo/db"
 	"jufe-algo/internal/platform/clock"
@@ -22,13 +24,17 @@ import (
 	"jufe-algo/internal/platform/ids"
 )
 
-// ServerFetchers returns the platform fetchers the server can scrape today.
-//
-// NowCoder (W3c-06) and LeetCode (W3c-07) register here when their fetchers land;
-// until then the pipeline records FETCHER_UNAVAILABLE on their jobs instead of
-// silently skipping the platform (see app.ServerSync).
+// ServerFetchers returns every platform fetcher the server can scrape (08 §2.6-4:
+// CF / AtCoder / NowCoder / LeetCode). Order is stable so tests can assert the set;
+// the pipeline indexes it by platform code, so adding one here is the only wiring a
+// new fetcher needs.
 func ServerFetchers() []app.PlatformFetcher {
-	return []app.PlatformFetcher{codeforces.New(), atcoder.New()}
+	return []app.PlatformFetcher{
+		codeforces.New(),
+		atcoder.New(),
+		nowcoder.New(),
+		leetcode.New(),
+	}
 }
 
 // CalendarFetchers returns the three platform calendar fetchers (08 §2.16-2).

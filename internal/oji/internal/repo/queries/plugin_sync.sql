@@ -149,6 +149,15 @@ SELECT count(*)::bigint AS pages,
 FROM oj.plugin_sync_pages
 WHERE run_id = $1;
 
+-- name: DeletePluginSyncSessionsByUserPlatform :exec
+-- 解绑清理（08 §2.6-3）：删该 (user, platform) 的同步会话；授权表的级联之外再显式兜底。
+DELETE FROM oj.plugin_sync_sessions WHERE user_id = $1 AND platform = $2;
+
+-- name: DeletePluginSyncRunsByUserPlatform :exec
+-- 解绑清理（08 §2.6-3）：删该 (user, platform) 的运行审计行；
+-- 分页回执 plugin_sync_pages 由 FK ON DELETE CASCADE 随之删除。
+DELETE FROM oj.plugin_sync_runs WHERE user_id = $1 AND platform = $2;
+
 -- name: ExpirePluginSyncSessions :many
 -- 过期清理：ACTIVE 且 expires_at <= now() -> TERMINATED；返回被终止的会话行供审计/日志。
 -- 只负责会话状态；运行审计行（plugin_sync_runs）由上层按需一并收尾。

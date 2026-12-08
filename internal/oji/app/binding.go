@@ -33,7 +33,8 @@ func NewService(repo Repo, tx TxRunner, clk Clock, ids IDGenerator, purger DataP
 
 // Unbind removes one binding (08 §2.6-3): in ONE transaction it purges the OJD
 // datasets (submissions / solved / platform stats / daily stats / contest
-// participations), then deletes the binding and its sync_states row.
+// participations), deletes the four plugin tables (authorizations / sessions / runs /
+// page receipts) and finally the binding with its sync_states row.
 //
 // Idempotency: a second call finds no binding and answers 404 (ErrAccountNotFound),
 // which is also what hides other users' ids (no existence leak).
@@ -53,6 +54,9 @@ func (s *Service) Unbind(ctx context.Context, actor authz.Principal, id string) 
 	}
 	return s.tx.WithTx(ctx, func(txCtx context.Context) error {
 		if err := s.purger.PurgePlatformData(txCtx, account.UserID, account.Platform); err != nil {
+			return err
+		}
+		if err := s.repo.DeletePluginData(txCtx, account.UserID, account.Platform); err != nil {
 			return err
 		}
 		return s.repo.Delete(txCtx, account)
@@ -79,6 +83,9 @@ func (s *Service) Create(ctx context.Context, actor authz.Principal, platform, u
 	}
 	username = strings.TrimSpace(username)
 	if err := domain.ValidateUsername(username); err != nil {
+		return BindingView{}, err
+	}
+	if err := s.ensurePlatformFree(ctx, actor.UserID, platform); err != nil {
 		return BindingView{}, err
 	}
 	if err := s.ensureFree(ctx, platform, username, actor.UserID); err != nil {
@@ -184,6 +191,20 @@ func (s *Service) SyncState(ctx context.Context, actor authz.Principal, id strin
 		return SyncState{}, ErrAccountNotFound
 	}
 	return s.repo.GetSyncState(ctx, account.UserID, account.Platform)
+}
+
+// ensurePlatformFree rejects a second binding of the same platform by the caller.
+// The unique constraint still guards the concurrent race (its 23505 maps to 409 in the
+// repository); this pre-check only turns the serial duplicate into the same answer.
+func (s *Service) ensurePlatformFree(ctx context.Context, userID, platform string) error {
+	taken, err := s.repo.UserPlatformTaken(ctx, userID, platform)
+	if err != nil {
+		return err
+	}
+	if taken {
+		return ErrBindingExists
+	}
+	return nil
 }
 
 // ensureFree rejects a handle already bound by another user on that platform.

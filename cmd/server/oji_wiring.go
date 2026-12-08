@@ -40,16 +40,19 @@ func (r iamRoleReader) Principal(ctx context.Context, userID string) (authz.Prin
 }
 
 // newOJIBindingModule builds the OJI module (binding + sync jobs) for the composition
-// root. purger is OJD's platform-data purger (unbind), enqueuer is the River adapter.
+// root. purger and pageIngest are OJD's unbind purger and plugin-page ingest adapter;
+// enqueuer is the River adapter.
 func newOJIBindingModule(database *db.DB, logger *slog.Logger, sessions *session.Manager,
-	iamModule *iam.Module, purger app.DataPurger, enqueuer app.SyncEnqueuer) *oji.Module {
+	iamModule *iam.Module, purger app.DataPurger, pageIngest app.PluginSyncPageIngest,
+	enqueuer app.SyncEnqueuer) *oji.Module {
 	return oji.New(oji.Deps{
-		DB:       database,
-		Sessions: sessions,
-		Roles:    iamRoleReader{profile: iamModule.Profile},
-		Logger:   logger,
-		Purger:   purger,
-		Enqueuer: enqueuer,
+		DB:         database,
+		Sessions:   sessions,
+		Roles:      iamRoleReader{profile: iamModule.Profile},
+		Logger:     logger,
+		Purger:     purger,
+		PageIngest: pageIngest,
+		Enqueuer:   enqueuer,
 	})
 }
 
@@ -63,12 +66,12 @@ type ojiRuntime struct {
 }
 
 // newOJIRuntime builds the OJI module, the server-fetch pipeline (08 §2.7) and the
-// contest-calendar sync (08 §2.16). Extracted from runServe so that function stays
-// inside the 60-line budget (附录 I).
+// contest-calendar sync (08 §2.16). enqueuer is the SAME River adapter the domain set
+// binds after the client exists, so job creation and compensation share one instance.
 func newOJIRuntime(database *db.DB, logger *slog.Logger, sessions *session.Manager,
-	iamModule *iam.Module, ojdataModule *ojdata.Module) *ojiRuntime {
-	enqueuer := newOJISyncEnqueuer(logger)
-	module := newOJIBindingModule(database, logger, sessions, iamModule, ojdataModule.Purger, enqueuer)
+	iamModule *iam.Module, ojdataModule *ojdata.Module, enqueuer *ojiSyncEnqueuer) *ojiRuntime {
+	module := newOJIBindingModule(database, logger, sessions, iamModule, ojdataModule.Purger,
+		oji.OJDPluginPageIngest{Ingest: ojdataModule.Ingest}, enqueuer)
 	return &ojiRuntime{
 		module:   module,
 		jobState: module.SyncJobs,

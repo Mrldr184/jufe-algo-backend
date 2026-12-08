@@ -58,7 +58,8 @@ func TestIntegrationDomainsWireClassMembersAndAchievementSink(t *testing.T) {
 		CookieName: "jufe_sid", Logger: logger,
 	})
 
-	_, _, ojdataModule := newDomains(database, logger, sessions)
+	modules := newDomains(database, logger, sessions)
+	ojdataModule := modules.ojdata
 
 	// ① 班级成员端口必须非 nil，且对不存在的班级返回 (false, nil) → OJD 映射 404。
 	if ojdataModule.ClassMembers == nil {
@@ -107,7 +108,8 @@ func TestIntegrationClassMembersAdapterReadsRealClasses(t *testing.T) {
 	sessions := session.NewManager(session.NewStore(database.Pool()), session.Options{
 		CookieName: "jufe_sid", Logger: logger,
 	})
-	_, _, ojdataModule := newDomains(database, logger, sessions)
+	modules := newDomains(database, logger, sessions)
+	ojdataModule := modules.ojdata
 
 	ctx := context.Background()
 	classID := uuid.New()

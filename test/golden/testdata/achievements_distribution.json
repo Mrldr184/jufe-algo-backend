@@ -1,0 +1,188 @@
+{
+  "facts": 101,
+  "description": "101 eligible users: TodaySubmit=10 for all, TotalSubmit=i (0..100), AcRate=100 for u000 and 0 for the rest, NightAC=5 only for u100, u100 submits at 03:00 while everyone else is at 12:00, u099 has the site max daily WA=20, u098 is the site top today-submitter=20. Percentile semantics = strict-less/total.",
+  "users": [
+    {
+      "id": "u000",
+      "expect": {
+        "NightAcPercentile": 0,
+        "SubmitPercentile": 0,
+        "AcRatePercentile": 99.00990099009901,
+        "SiteSubmitMedian": 50,
+        "SiteAcRateMedian": 0,
+        "OffPeakPercentile": 0,
+        "UniqueAcMinute": false,
+        "SiteDailyWAFirst": false,
+        "SiteTodaySubmitFirst": false,
+        "TodaySubmit": 10,
+        "TodayAcRatePercentile": 99.00990099009901
+      },
+      "rules": {
+        "today-lucky-ac": true,
+        "quiet-master": true,
+        "volume-king-trainee": false,
+        "night-limited-skin": false,
+        "off-peak-master": false,
+        "reckless-submitter": false
+      }
+    },
+    {
+      "id": "u050",
+      "expect": {
+        "NightAcPercentile": 0,
+        "SubmitPercentile": 49.504950495049506,
+        "AcRatePercentile": 0,
+        "SiteSubmitMedian": 50,
+        "SiteAcRateMedian": 0,
+        "OffPeakPercentile": 0,
+        "UniqueAcMinute": false,
+        "SiteDailyWAFirst": false,
+        "SiteTodaySubmitFirst": false,
+        "TodaySubmit": 10,
+        "TodayAcRatePercentile": 0
+      },
+      "rules": {
+        "today-lucky-ac": false,
+        "quiet-master": false,
+        "volume-king-trainee": false,
+        "night-limited-skin": false,
+        "off-peak-master": false,
+        "reckless-submitter": false
+      }
+    },
+    {
+      "id": "u098",
+      "expect": {
+        "NightAcPercentile": 0,
+        "SubmitPercentile": 97.02970297029702,
+        "AcRatePercentile": 0,
+        "SiteSubmitMedian": 50,
+        "SiteAcRateMedian": 0,
+        "OffPeakPercentile": 0,
+        "UniqueAcMinute": false,
+        "SiteDailyWAFirst": false,
+        "SiteTodaySubmitFirst": true,
+        "TodaySubmit": 20,
+        "TodayAcRatePercentile": 0
+      },
+      "rules": {
+        "today-lucky-ac": false,
+        "quiet-master": false,
+        "volume-king-trainee": true,
+        "night-limited-skin": false,
+        "off-peak-master": false,
+        "reckless-submitter": false
+      }
+    },
+    {
+      "id": "u099",
+      "expect": {
+        "NightAcPercentile": 0,
+        "SubmitPercentile": 98.01980198019803,
+        "AcRatePercentile": 0,
+        "SiteSubmitMedian": 50,
+        "SiteAcRateMedian": 0,
+        "OffPeakPercentile": 0,
+        "UniqueAcMinute": false,
+        "SiteDailyWAFirst": true,
+        "SiteTodaySubmitFirst": false,
+        "TodaySubmit": 10,
+        "TodayAcRatePercentile": 0
+      },
+      "rules": {
+        "today-lucky-ac": false,
+        "quiet-master": false,
+        "volume-king-trainee": true,
+        "night-limited-skin": false,
+        "off-peak-master": false,
+        "reckless-submitter": false
+      }
+    },
+    {
+      "id": "u100",
+      "expect": {
+        "NightAcPercentile": 99.00990099009901,
+        "SubmitPercentile": 99.00990099009901,
+        "AcRatePercentile": 0,
+        "SiteSubmitMedian": 50,
+        "SiteAcRateMedian": 0,
+        "OffPeakPercentile": 99.00990099009901,
+        "UniqueAcMinute": true,
+        "SiteDailyWAFirst": false,
+        "SiteTodaySubmitFirst": false,
+        "TodaySubmit": 10,
+        "TodayAcRatePercentile": 0
+      },
+      "rules": {
+        "today-lucky-ac": false,
+        "quiet-master": false,
+        "volume-king-trainee": true,
+        "night-limited-skin": true,
+        "off-peak-master": true,
+        "reckless-submitter": false
+      }
+    }
+  ],
+  "min_samples": [
+    {
+      "metric": "night",
+      "total": 10,
+      "min_sample": 11,
+      "less": 9,
+      "ok": false,
+      "percentile": 0,
+      "why": "10 人 <11，样本不足不产出（连 90% 都拿不到）"
+    },
+    {
+      "metric": "night",
+      "total": 11,
+      "min_sample": 11,
+      "less": 10,
+      "ok": true,
+      "percentile": 90.9090909090909,
+      "why": "恰好 11 人，最高分 10/11=90.9% 可解锁"
+    },
+    {
+      "metric": "off-peak",
+      "total": 20,
+      "min_sample": 21,
+      "less": 19,
+      "ok": false,
+      "percentile": 0,
+      "why": "20 人 <21 不产出"
+    },
+    {
+      "metric": "off-peak",
+      "total": 21,
+      "min_sample": 21,
+      "less": 20,
+      "ok": true,
+      "percentile": 95.23809523809524,
+      "why": "恰好 21 人，20/21=95.2% 可解锁"
+    },
+    {
+      "metric": "today-lucky",
+      "total": 100,
+      "min_sample": 101,
+      "less": 99,
+      "ok": false,
+      "percentile": 0,
+      "why": "100 人 <101 不产出"
+    },
+    {
+      "metric": "today-lucky",
+      "total": 101,
+      "min_sample": 101,
+      "less": 100,
+      "ok": true,
+      "percentile": 99.00990099009901,
+      "why": "恰好 101 人，100/101=99.0099% 可解锁"
+    }
+  ],
+  "insufficient_sample_probe": {
+    "facts": 10,
+    "top_night_ac": 5,
+    "expect_night_percentile": 0,
+    "why": "10 人时即使某人夜间 AC 最高也不得产出百分位（0，不是 100）"
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "data": {
+    "userProfilePublicProfile": {
+      "submissionProgress": {
+        "acTotal": 20,
+        "totalSubmissions": 40,
+        "acSubmissions": 25
+      }
+    },
+    "recentSubmissions": null
+  },
+  "errors": [
+    {
+      "message": "recentSubmissions is temporarily unavailable",
+      "path": [
+        "recentSubmissions"
+      ]
+    }
+  ]
+}

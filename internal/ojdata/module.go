@@ -31,6 +31,9 @@ type Deps struct {
 	Principal ojdatahttp.PrincipalResolver
 	// ClassMembers is ORG's app Reader adapter (class brief + member ids).
 	ClassMembers app.ClassMemberSource
+	// Teams is TEAM's app Reader adapter: team statistics resolve the team header
+	// through TEAM's read port instead of reading team.teams directly (W4 / R-W4-3).
+	Teams app.TeamLookup
 }
 
 // Module exposes the OJD HTTP handler and the read ports other domains use.
@@ -62,6 +65,9 @@ type Module struct {
 	// (app.SignalSink). The composition root asserts it is wired; New also defaults
 	// Deps.SignalSink to it so the read-model job can never be a silent dry run.
 	AchievementSink app.SignalSink
+	// TaskJudge is the narrow batch read port TASK's judging engine consumes
+	// (08 §2.11-2). It is the repo implementation, not an HTTP surface.
+	TaskJudge app.TaskJudgeSource
 }
 
 // New builds the module: repo -> use cases -> http adapter.
@@ -81,7 +87,7 @@ func New(deps Deps) *Module {
 		signalSink = achievements
 	}
 	signals := app.NewSignalsService(store, deps.Clock, signalSink, deps.Logger)
-	teamStats := app.NewTeamStatsService(store, store, deps.Clock)
+	teamStats := app.NewTeamStatsService(deps.Teams, store, deps.Clock)
 	classStats := app.NewClassStatisticsService(deps.ClassMembers, store, store, store, deps.Clock)
 	handler := ojdatahttp.New(submissions, statistics, rankings, contests, resolve, deps.Principal, deps.Clock)
 	return &Module{Handler: handler, Purger: store, TeamStats: &TeamStatsOJDHandler{inner: ojdatahttp.NewTeamStatsHandler(teamStats, deps.Principal)},
@@ -92,7 +98,7 @@ func New(deps Deps) *Module {
 		SignalsWorker: worker.NewSignalsWorker(signals, deps.Logger),
 		Signals:       signals,
 		Submissions:   submissions, Statistics: statistics, Ingest: ingest, Resolve: resolve,
-		Rankings: rankings, Contests: contests, AchievementSink: achievements}
+		Rankings: rankings, Contests: contests, AchievementSink: achievements, TaskJudge: store}
 }
 
 // idAdapter adapts platform/ids to the narrow app port.

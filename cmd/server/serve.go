@@ -22,23 +22,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 
-	"jufe-algo/internal/adm"
 	"jufe-algo/internal/adm/seed"
-	"jufe-algo/internal/iam"
-	"jufe-algo/internal/iam/app"
-	iamapp "jufe-algo/internal/iam/app"
 	"jufe-algo/internal/ojdata"
-	ojdataapp "jufe-algo/internal/ojdata/app"
-	"jufe-algo/internal/oji"
-	"jufe-algo/internal/org"
-	orgapp "jufe-algo/internal/org/app"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/config"
 	"jufe-algo/internal/platform/db"
 	"jufe-algo/internal/platform/httpapi"
-	"jufe-algo/internal/platform/ids"
 	"jufe-algo/internal/platform/metrics"
-	"jufe-algo/internal/platform/problem"
 	"jufe-algo/internal/platform/session"
 )
 
@@ -76,16 +66,14 @@ func runServe() error {
 
 	// Domains are built before the River client because OJI's sync-job use case is a
 	// River worker (it must exist when the worker set is assembled).
-	iamModule, orgModule, ojdataModule := newDomains(database, logger, sessions)
-	ojiRun := newOJIRuntime(database, logger, sessions, iamModule, ojdataModule)
+	modules := newDomains(database, logger, sessions)
 
-	riverClient, err := startRiverWithOJI(ctx, pool, logger, ojiRun, ojdataModule)
+	riverClient, err := startRiverWithOJI(ctx, pool, logger, modules.ojiRun, modules.ojdata)
 	if err != nil {
 		return err
 	}
 
-	router := newRouter(ctx, cfg, database, logger, metricsRegistry, sessions,
-		iamModule, orgModule, ojdataModule, ojiRun.module)
+	router := newRouter(ctx, cfg, database, logger, metricsRegistry, sessions, modules)
 	server := newHTTPServer(cfg, router)
 	logger.Info("serve: listening", "addr", cfg.HTTPAddr, "app_env", cfg.AppEnv, "version", version)
 
@@ -125,14 +113,13 @@ func startRiverWithOJI(ctx context.Context, pool *pgxpool.Pool, logger *slog.Log
 	return client, nil
 }
 
-// newRouter wires the composed router: IAM public + merged IAM/ORG private + /healthz.
+// newRouter wires the composed router: public (IAM + OJI plugin) / merged private
+// (IAM ORG OJD OJI TASK TEAM) / /healthz.
 //
 // Construction is split into three helpers so each function stays inside the
 // complexity budget (附录 I §1: 单函数 ≤60 行).
 func newRouter(ctx context.Context, cfg config.Config, database *db.DB, logger *slog.Logger,
-	registry *metrics.Metrics, sessions *session.Manager,
-	iamModule *iam.Module, orgModule *org.Module, ojdataModule *ojdata.Module,
-	ojiModule *oji.Module) http.Handler {
+	registry *metrics.Metrics, sessions *session.Manager, modules *domainModules) http.Handler {
 	pool := database.Pool()
 	limits := newRateLimits(trustForwardedFor(), logger)
 	go limits.sweepLoop(ctx)
@@ -146,12 +133,11 @@ func newRouter(ctx context.Context, cfg config.Config, database *db.DB, logger *
 		// The protocol gate wraps the public handler (path-scoped to /api/plugin/), so a
 		// stale userscript is rejected before auth/business and without touching the DB.
 		limits.auth(pluginProtocolGate(newPublicHandler(publicHandlers{
-			PublicHandler:             iamModule.Public,
-			PublicOJIEventHandler:     ojiModule.PublicOJIEventHandler,
-			unimplementedPublicPlugin: newUnimplementedPublicPlugin(),
+			PublicHandler:         modules.iam.Public,
+			PublicOJIEventHandler: modules.oji.PublicOJIEventHandler,
 		}, logger))),
-		limits.private(newPrivateTree(iamModule, orgModule, ojdataModule, ojiModule, logger)),
-		health, sessions, iamModule.Reader, logger, registry)
+		limits.private(newPrivateTree(modules, logger)),
+		health, sessions, modules.iam.Reader, logger, registry)
 	return httpapi.NewRouterPlatform(deps)
 }
 
@@ -177,99 +163,24 @@ func newRouterDeps(public, private http.Handler, health http.HandlerFunc,
 	}
 }
 
-// newDomains builds the IAM and ORG modules and returns both.
-//
-// IAM and ORG depend on each other: IAM claims a student through ORG's roster match,
-// while ORG resolves student numbers and member summaries through IAM's reader. The
-// closure below defers the ORG reference until after both constructors ran; it is
-// assigned before the HTTP server starts, so no request observes the nil window.
-// A package-level variable would be mutable global state (arch gate forbids it).
-func newDomains(database *db.DB, logger *slog.Logger, sessions *session.Manager) (*iam.Module, *org.Module, *ojdata.Module) {
-	pool := database.Pool()
-	var orgModule *org.Module
-	claim := claimRegistrarFunc(func(ctx context.Context, input app.StudentRegistration) (app.User, error) {
-		if orgModule == nil {
-			return app.User{}, problem.ErrUnavailable("学生认领注册尚未接线。")
-		}
-		return orgModule.Claim.RegisterClaim(ctx, input)
-	})
-	iamModule := iam.New(iam.Deps{
-		DB:                  database,
-		Sessions:            sessions,
-		ErrorHandler:        httpapi.ErrorEncoder(logger),
-		RequestErrorHandler: httpapi.RequestErrorEncoder(),
-		IDs:                 ids.New(clock.System{}),
-		Clock:               clock.System{},
-		Audit:               adm.NewAuditWriter(pool, logger),
-		Config:              adm.NewConfigReader(pool),
-		// Per-domain DB-only deleters: W3/W4/W5 inject real implementations;
-		// nil is documented as TODO in app.Purgers (no package-level registry).
-		Purgers: app.Purgers{},
-		// TODO(W3): export archive file cleanup after commit (EXP domain).
-		ExportFiles:    nil,
-		ClaimRegistrar: claim,
-		Logger:         logger,
-	})
-	orgModule = org.New(org.Deps{
-		Database:   database,
-		Clock:      clock.System{},
-		Audit:      adm.NewAuditWriter(pool, logger),
-		Logger:     logger,
-		IAMReader:  iamModule.Reader,
-		UserReader: iamModule.Reader,
-		Registrar:  iamModule.Registration,
-	})
-	ojdataModule := ojdata.New(ojdata.Deps{
-		Pool:      pool,
-		Clock:     clock.System{},
-		IDs:       ids.New(clock.System{}),
-		TxRunner:  database,
-		Principal: ojdataPrincipalResolver(sessions, iamModule.Reader),
-		Logger:    logger,
-		// Class statistics resolve members through ORG's reader (OJD never reads
-		// org.memberships, ADR-019). Missing this port used to nil-panic on
-		// GET /api/classes/{id}/statistics.
-		ClassMembers: orgClassMembers{reader: orgModule.Reader},
-	})
-	return iamModule, orgModule, ojdataModule
-}
-
-// ojdataPrincipalResolver maps the session user onto an OJD principal (role from
-// the IAM reader; OJD never reads iam.users directly, ADR-019).
-func ojdataPrincipalResolver(sessions *session.Manager, reader *iamapp.Reader) func(context.Context) (ojdataapp.Principal, error) {
-	return func(ctx context.Context) (ojdataapp.Principal, error) {
-		userID := sessions.UserID(ctx)
-		if userID == "" {
-			return ojdataapp.Principal{}, problem.ErrUnauthenticated("请先登录。")
-		}
-		users, err := reader.GetUsersByIDs(ctx, []string{userID})
-		if err != nil {
-			return ojdataapp.Principal{}, err
-		}
-		role := "STUDENT"
-		if len(users) > 0 {
-			role = users[0].Role
-		}
-		return ojdataapp.Principal{UserID: userID, Role: role}, nil
-	}
-}
-
-// newPrivateTree merges the two domain private handlers and wraps them with the
-// forced-password-change gateway.
-func newPrivateTree(iamModule *iam.Module, orgModule *org.Module, ojdataModule *ojdata.Module,
-	ojiModule *oji.Module, logger *slog.Logger) http.Handler {
+// newPrivateTree merges every domain private handler and wraps them with the
+// forced-password-change gateway. A missing embed shows up as a 503 at request time,
+// so TestHandlerWiringComplete and scripts/check-handler-wiring.py lock this list.
+func newPrivateTree(modules *domainModules, logger *slog.Logger) http.Handler {
 	merged := newPrivateHandler(privateHandlers{
-		PrivateHandler:           iamModule.Private,
-		PrivateOrgHandler:        orgModule.Private,
-		PrivateOJDHandler:        ojdataModule.Private,
-		AchievementOJDHandler:    ojdataModule.Achievements,
-		PrivateOJIBindingHandler: ojiModule.PrivateOJIBindingHandler,
-		PrivateOJISyncJobHandler: ojiModule.PrivateOJISyncJobHandler,
-		ClassStatsOJDHandler:     ojdataModule.ClassStats,
-		TeamStatsOJDHandler:      ojdataModule.TeamStats,
-		PrivateOJIEventHandler:   ojiModule.PrivateOJIEventHandler,
+		PrivateHandler:           modules.iam.Private,
+		PrivateOrgHandler:        modules.org.Private,
+		PrivateOJDHandler:        modules.ojdata.Private,
+		AchievementOJDHandler:    modules.ojdata.Achievements,
+		PrivateOJIBindingHandler: modules.oji.PrivateOJIBindingHandler,
+		PrivateOJISyncJobHandler: modules.oji.PrivateOJISyncJobHandler,
+		ClassStatsOJDHandler:     modules.ojdata.ClassStats,
+		TeamStatsOJDHandler:      modules.ojdata.TeamStats,
+		PrivateOJIEventHandler:   modules.oji.PrivateOJIEventHandler,
+		PrivateTaskHandler:       modules.task.Private,
+		PrivateTeamHandler:       modules.team.Private,
 	}, logger)
-	return forcePasswordChange(merged, iamModule.Private, logger)
+	return forcePasswordChange(merged, modules.iam.Private, logger)
 }
 
 // runMetrics runs the loopback-only metrics listener until shutdown.
@@ -344,34 +255,4 @@ func newMetricsAndSessions(ctx context.Context, cfg config.Config, logger *slog.
 		Logger:     logger,
 	})
 	return registry, sessions, nil
-}
-
-// orgClassMembers adapts ORG's cross-domain Reader to OJD's class-statistics port
-// (OJD never reads org.memberships directly, ADR-019).
-//
-// A missing class maps to (zero, false, nil): OJD turns that into a 404, while a raw
-// ORG NotFound error would surface as a 500 at the boundary.
-type orgClassMembers struct{ reader *orgapp.Reader }
-
-// ClassBrief implements ojdata/app.ClassMemberSource.
-func (a orgClassMembers) ClassBrief(ctx context.Context, classID string) (ojdataapp.ClassBrief, bool, error) {
-	brief, err := a.reader.GetClassBrief(ctx, classID)
-	if err != nil {
-		if isProblemStatus(orgapp.AsProblem(err), http.StatusNotFound) {
-			return ojdataapp.ClassBrief{}, false, nil
-		}
-		return ojdataapp.ClassBrief{}, false, err
-	}
-	return ojdataapp.ClassBrief{ID: brief.ID, Name: brief.Name, Type: brief.Type, Status: brief.Status}, true, nil
-}
-
-// ListClassMembers implements ojdata/app.ClassMemberSource.
-func (a orgClassMembers) ListClassMembers(ctx context.Context, classID, classType string) ([]string, error) {
-	return a.reader.ListClassMembers(ctx, classID, classType)
-}
-
-// isProblemStatus reports whether err is a boundary problem with the given status.
-func isProblemStatus(err error, status int) bool {
-	payload := problem.AsError(err)
-	return payload != nil && payload.Status == status
 }

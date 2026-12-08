@@ -57,6 +57,37 @@ func (q *Queries) CountPluginSyncRecords(ctx context.Context, runID uuid.UUID) (
 	return column_1, err
 }
 
+const deletePluginSyncRunsByUserPlatform = `-- name: DeletePluginSyncRunsByUserPlatform :exec
+DELETE FROM oj.plugin_sync_runs WHERE user_id = $1 AND platform = $2
+`
+
+type DeletePluginSyncRunsByUserPlatformParams struct {
+	UserID   uuid.UUID `json:"user_id"`
+	Platform string    `json:"platform"`
+}
+
+// 解绑清理（08 §2.6-3）：删该 (user, platform) 的运行审计行；
+// 分页回执 plugin_sync_pages 由 FK ON DELETE CASCADE 随之删除。
+func (q *Queries) DeletePluginSyncRunsByUserPlatform(ctx context.Context, arg DeletePluginSyncRunsByUserPlatformParams) error {
+	_, err := q.db.Exec(ctx, deletePluginSyncRunsByUserPlatform, arg.UserID, arg.Platform)
+	return err
+}
+
+const deletePluginSyncSessionsByUserPlatform = `-- name: DeletePluginSyncSessionsByUserPlatform :exec
+DELETE FROM oj.plugin_sync_sessions WHERE user_id = $1 AND platform = $2
+`
+
+type DeletePluginSyncSessionsByUserPlatformParams struct {
+	UserID   uuid.UUID `json:"user_id"`
+	Platform string    `json:"platform"`
+}
+
+// 解绑清理（08 §2.6-3）：删该 (user, platform) 的同步会话；授权表的级联之外再显式兜底。
+func (q *Queries) DeletePluginSyncSessionsByUserPlatform(ctx context.Context, arg DeletePluginSyncSessionsByUserPlatformParams) error {
+	_, err := q.db.Exec(ctx, deletePluginSyncSessionsByUserPlatform, arg.UserID, arg.Platform)
+	return err
+}
+
 const expirePluginSyncSessions = `-- name: ExpirePluginSyncSessions :many
 UPDATE oj.plugin_sync_sessions
 SET status = 'TERMINATED'
