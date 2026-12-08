@@ -1,6 +1,13 @@
 # JUFE Algo Backend — 开发者与 AI 必读
 
-> ⚠️ **2026-12-07 greenfield 全量重构中（预发布，无旧数据兼容/无回滚）**：本文件描述旧 v1 实现，仅作业务知识来源；新架构以 [docs/架构重构/00-总纲](./docs/架构重构/00-契约与架构重构总纲.md) 与 03/07/08 为准，旧代码将在 W0 删除。重构期间以新设计为准。**若干旧机制已改（如初始管理员：greenfield 改为部署时 seed 创建、serve 只校验，见 docs/架构重构/06 W1-B19/W2-08）**。
+> ⚠️ **旧实现已删除（2026-12-08 合并）**：`app/user`、`app/core_data`、`api/core|user`、`third_party/`、根 `openapi.yaml`
+> 与旧的 Kratos/Redis/asynq 技术栈**已从仓库移除**，仅保留在 git 历史（tag `legacy-before-greenfield`）。
+>
+> **当前代码是新架构**：Go 1.26 标准库 `net/http` + OpenAPI 生成（strict-server）· PostgreSQL 16（pgx/v5 + sqlc + goose）· 作业队列 River · 会话 scs + 自研 PG Store · 无 Redis。
+> 权威设计见 [docs/架构重构/README.md](./docs/架构重构/README.md)（00 总纲 / 03 架构 / 06 清单 / 07 数据库 / 08 业务规格 / 附录 H 执行手册 / 附录 I 复杂度与测试规范）。
+>
+> 本文档第二~七章仍描述**旧 v1 的业务知识与历史机制**（爬虫口径、力扣例外、插件同步、导出等），可作为业务知识来源，
+> 但**其中的路径、技术栈、命令、部署方式均已过时**；全文重写排在 W7-07。
 
 > **这是后端仓库对 AI 和协作者的唯一权威说明。** 动手改代码前先读完这篇；其他文档各管各的事，别在别处重复抄一份导致内容打架。
 
@@ -14,44 +21,54 @@
 
 ## 二、核心技术栈
 
-Go 1.26 · [Kratos](https://go-kratos.dev) v2 · PostgreSQL 16 单库 `algo`（GORM + `pressly/goose/v3`）· Redis 7（缓存 + `scs` 服务端 Cookie 会话 + `hibiken/asynq` 抓取队列）· 单进程模块化单体（`cmd/server`）
+Go 1.26 · 标准库 `net/http` + `oapi-codegen` 生成的 strict-server · PostgreSQL 16 单库（pgx/v5 + sqlc + goose）
+· River（PostgreSQL 作业队列，替代 Redis/asynq）· `scs` + 自研 PG 会话存储 · 单二进制（`cmd/server`，serve/migrate/seed 子命令）
+
+> 精确版本矩阵见 [docs/架构重构/工具链版本.md](./docs/架构重构/工具链版本.md)；**不再使用 Kratos / GORM / Redis / asynq**。
 
 ## 三、代码目录怎么分的
 
 ```text
-cmd/server/                  # 唯一启动入口：连库、校验 schema 版本（-migrate 只跑一次性发布迁移）、组装模块、起后台任务
-migrations/                  # goose/v3 版本化 SQL 迁移（通过 embed.go 打进二进制）
-api/                         # Protobuf 定义的 HTTP 接口（openapi.yaml 覆盖全部路由）
-app/
-├── common/                  # 配置、DB/Redis、迁移、asynq 队列、登录会话与权限、跨模块契约
-│   └── contracts/           # 模块间接口定义 + boundary_test.go（CI 自动拦截跨模块乱查表）
-├── user/                    # 注册登录、个人资料、角色权限、团队、站内私信
-│   ├── module.go            # 模块对外入口（NewModule 和 Bridge）
-│   └── internal/{biz,data,server,service}
-├── core_data/               # OJ 绑定与抓取、提交/比赛数据、统计、公告、定时任务
-│   ├── module.go
-│   ├── task/                # asynq 任务、定时 cron、抓取任务状态机
-│   └── internal/{biz,data,spider,server,service}
-deploy/                      # 部署脚本、配置模板、systemd 模板、Docker 编排
-.github/scripts/             # check-docs.sh：CI 文档检查脚本
+cmd/server/                  # 唯一组合根：main / serve / migrate / river / river_client / health / seed
+migrations/                  # goose 单目录、全局递增编号（真相源；数据库 schema 由此而来）
+db/schema/                   # 由迁移后的空库 pg_dump 生成，供 sqlc 消费（分域 schema 门禁的输入）
+api/openapi/                 # OpenAPI 3.1 契约：root / public / private + components/
+api/gen/go/{public,private}/ # oapi-codegen 生成的 strict-server（禁止手改）
+internal/platform/           # 共享内核：config db tx session authz httpapi httpkit problem ids clock log metrics ratelimit storage
+internal/ojkit/              # 纯函数：平台枚举 / 题目 key 归一 / 链接解析（多域共用）
+internal/<domain>/           # 业务域（当前已落地 IAM；其余按清单推进）
+  app/ module.go            # 跨域可见的窄接口 + 组合入口
+  internal/{domain,repo,http,worker}  # 纯规则 / sqlc 仓储 / 薄 handler / 作业
+internal/adm/                # 审计与系统配置（横切）
+test/                        # 独立测试层：contract contractkit router security unit integration arch hygiene server seed cli
+scripts/                     # 生成链与门禁：gen / verify-gen / tools-check / check-arch / check-error-codes / strip-extensible-enums
+deploy/                      # Nginx 模板 + problem 错误页、systemd、部署脚本、环境变量清单
+docs/                        # 设计文档受控副本（00~08 + ADR + 附录），先看 docs/README.md
 ```
 
 **分层与边界铁律**：
-- 模块内部遵循 `internal/biz`（业务逻辑）→ `internal/data`（模型与数据库读写）→ `internal/server`（路由注册）→ `internal/service`（接口处理）。
-- **模块之间不许直接 import 对方的 `internal/`，也不许在 `user` 代码里直接写 SQL 查 `core_data` 的表**——跨模块协作一律走 `app/common/contracts`，CI 里的 `boundary_test.go` 会自动拦。
+- 业务域内部：`internal/<domain>/internal/domain`（纯规则，无 pgx/http）→ `repo`（sqlc 生成 + 适配）→ `http`（薄 handler，不写 SQL）→ `worker`（可选作业）；跨域只允许 import 对方的 `app` 包。
+- **跨域读写边界由机器保证**：分域 sqlc 配置让「非本域 schema 的查询」在代码生成期就失败；架构测试再校验依赖方向、事务参数、复杂度与单一组合根。
+- 时间统一走 `platform/clock`，ID 统一走 `platform/ids`；事务用 `platform/db.WithTx`（可重入），提交后副作用用 `AfterCommit`（仅最外层、禁止 goroutine 继承）。
 
 ## 四、平时常用的命令
 
 ```bash
-make build            # 编译单个程序到 ./bin/jufe-algo
-make test             # 跑单元测试（go test ./...）
-make vet              # 静态检查（go vet ./...）
-make ci               # 本地跑完 test + vet + build
+# 构建与本地门禁（与 CI 同一套脚本）
+make build            # 编译到 ./bin/jufe-algo
+make test             # go test ./...（不需要数据库）
+make vet              # go vet ./...
+make gen              # 重新生成：OpenAPI bundle → sqlc → oapi-codegen（+ 前端类型）
+make verify           # 生成物确定性 + 已提交性校验
 
-go run ./cmd/server -migrate -conf <配置目录>  # 发布窗口/本地首次：一次性执行数据库迁移后退出
-go run ./cmd/server -conf <配置目录>          # 本地跑起来（启动只校验 schema，不再自动建表）
-go test ./app/core_data/...                   # 只测爬虫和统计模块
-go build -o /tmp/jufe-algo ./cmd/server
+# 运行：三个子命令
+go run ./cmd/server migrate -migrations migrations   # 执行迁移（goose + River），须在仓库根执行
+go run ./cmd/server seed                             # 幂等创建初始管理员（密码从 env 读一次）
+go run ./cmd/server serve                            # 起服务（启动不迁移，只校验状态）
+
+# 集成测试：显式提供测试库 DSN 才会执行，否则跳过（PR 档不依赖数据库）
+JUFE_TEST_POSTGRES_DSN="postgres://postgres:postgres@127.0.0.1:5432/algo_test?sslmode=disable" \
+  go test -p 1 -tags=integration ./...
 ```
 
 集成测试（`-tags=integration`）使用**共享一次性 PostgreSQL 容器**（`jufe-pg-v1-rehearsal`，`127.0.0.1:15433`）：
