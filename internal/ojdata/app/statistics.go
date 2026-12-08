@@ -43,6 +43,16 @@ func (s *StatisticsService) Statistics(ctx context.Context, principal Principal,
 		if err := s.fillPeriod(ctx, userID, from, to, &result); err != nil {
 			return Statistics{}, err
 		}
+	} else {
+		// active_days = "窗口内有提交的上海自然日数" (08 §1); the CAREER window is
+		// all history, so it must be filled like every other period instead of
+		// staying at the zero value (GOLDEN-REPORT D9). LeetCode has no submission
+		// rows, so its aggregate days never count — same as the windowed periods.
+		activeDays, err := s.repo.CountActiveDays(ctx, userID, from, to)
+		if err != nil {
+			return Statistics{}, err
+		}
+		result.ActiveDays = activeDays
 	}
 	last, err := s.repo.LastSubmitAt(ctx, userID)
 	if err != nil {

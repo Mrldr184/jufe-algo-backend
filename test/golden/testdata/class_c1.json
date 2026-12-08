@@ -1,7 +1,7 @@
 {
   "active_members": 2,
   "availability": {
-    "ac_detail_available": false,
+    "ac_detail_available": true,
     "excluded_platforms": [
       "LEETCODE"
     ],

@@ -547,7 +547,10 @@ SELECT u.id, u.username, u.name, u.role,
        mem.admin_class_id AS class_id, cls.name AS class_name,
        tm.team_id AS team_id, team.name AS team_name
 FROM iam.users u
-JOIN org.memberships mem ON mem.user_id = u.id AND mem.admin_class_id = $1::uuid
+JOIN org.classes class_scope ON class_scope.id = $1::uuid
+JOIN org.memberships mem ON mem.user_id = u.id
+  AND ((class_scope.type = 'ELECTIVE' AND mem.elective_class_id = class_scope.id)
+    OR (class_scope.type = 'ADMIN' AND mem.admin_class_id = class_scope.id))
 LEFT JOIN org.classes cls ON cls.id = mem.admin_class_id
 LEFT JOIN solved ON solved.user_id = u.id
 LEFT JOIN ll_stats ON ll_stats.user_id = u.id
@@ -583,6 +586,9 @@ type RankClassRow struct {
 	TeamName     pgtype.Text `json:"team_name"`
 }
 
+// 班级成员集合按 org.classes.type 选择 memberships 的正确列（ADMIN→admin_class_id，
+// ELECTIVE→elective_class_id）：必须与 365 天序列/成员表同源，否则选修班会 0 成员
+// 而序列非空（08 §1 class_detail）。
 func (q *Queries) RankClass(ctx context.Context, arg RankClassParams) ([]RankClassRow, error) {
 	rows, err := q.db.Query(ctx, rankClass,
 		arg.ScopeID,
