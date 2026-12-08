@@ -107,9 +107,9 @@ type SyncLimits struct {
 // LimitsFor returns the caps for one plugin platform.
 func LimitsFor(platform string) SyncLimits {
 	if strings.EqualFold(platform, "QOJ") {
-		return SyncLimits{PerPage: 100, MaxPages: 200, MaxRecords: 20000}
+		return SyncLimits{PerPage: PluginQOJPerPage, MaxPages: PluginQOJMaxPages, MaxRecords: PluginQOJMaxRecords}
 	}
-	return SyncLimits{PerPage: 20, MaxPages: 500, MaxRecords: 10000}
+	return SyncLimits{PerPage: PluginLuoguPerPage, MaxPages: PluginLuoguMaxPages, MaxRecords: PluginLuoguMaxRecords}
 }
 
 // ValidatePerPage rejects a page size above the platform cap.

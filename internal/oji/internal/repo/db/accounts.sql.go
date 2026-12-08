@@ -114,6 +114,32 @@ func (q *Queries) GetPlatformAccountByID(ctx context.Context, id uuid.UUID) (OjP
 	return i, err
 }
 
+const getPlatformAccountByUserPlatform = `-- name: GetPlatformAccountByUserPlatform :one
+SELECT id, user_id, platform, username, binding_version, bound_at, created_at, updated_at FROM oj.platform_accounts
+WHERE user_id = $1::uuid AND platform = $2::text
+`
+
+type GetPlatformAccountByUserPlatformParams struct {
+	UserID   uuid.UUID `json:"user_id"`
+	Platform string    `json:"platform"`
+}
+
+func (q *Queries) GetPlatformAccountByUserPlatform(ctx context.Context, arg GetPlatformAccountByUserPlatformParams) (OjPlatformAccount, error) {
+	row := q.db.QueryRow(ctx, getPlatformAccountByUserPlatform, arg.UserID, arg.Platform)
+	var i OjPlatformAccount
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.Platform,
+		&i.Username,
+		&i.BindingVersion,
+		&i.BoundAt,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const getSyncState = `-- name: GetSyncState :one
 SELECT user_id, platform, mode, status, checkpoint, pending_full_sync, last_started_at, last_finished_at, last_success_at, last_error, last_fetched_count, consecutive_failure, updated_at FROM oj.sync_states
 WHERE user_id = $1::uuid AND platform = $2::text

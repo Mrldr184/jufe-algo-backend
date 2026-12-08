@@ -12,6 +12,10 @@ SELECT * FROM oj.platform_accounts WHERE id = sqlc.arg(id)::uuid;
 -- name: ListPlatformAccountsByUser :many
 SELECT * FROM oj.platform_accounts WHERE user_id = sqlc.arg(user_id)::uuid ORDER BY platform;
 
+-- name: GetPlatformAccountByUserPlatform :one
+SELECT * FROM oj.platform_accounts
+WHERE user_id = sqlc.arg(user_id)::uuid AND platform = sqlc.arg(platform)::text;
+
 -- name: PlatformUsernameTaken :one
 SELECT id FROM oj.platform_accounts
 WHERE platform = sqlc.arg(platform)::text

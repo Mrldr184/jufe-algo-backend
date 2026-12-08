@@ -252,6 +252,29 @@ func (q *Queries) GetPluginSyncPageReceipt(ctx context.Context, arg GetPluginSyn
 	return i, err
 }
 
+const getPluginSyncRunByID = `-- name: GetPluginSyncRunByID :one
+SELECT id, authorization_id, user_id, platform, status, client_version, remote_count, fetched_count, completion_reason, started_at, finished_at FROM oj.plugin_sync_runs WHERE id = $1
+`
+
+func (q *Queries) GetPluginSyncRunByID(ctx context.Context, id uuid.UUID) (OjPluginSyncRun, error) {
+	row := q.db.QueryRow(ctx, getPluginSyncRunByID, id)
+	var i OjPluginSyncRun
+	err := row.Scan(
+		&i.ID,
+		&i.AuthorizationID,
+		&i.UserID,
+		&i.Platform,
+		&i.Status,
+		&i.ClientVersion,
+		&i.RemoteCount,
+		&i.FetchedCount,
+		&i.CompletionReason,
+		&i.StartedAt,
+		&i.FinishedAt,
+	)
+	return i, err
+}
+
 const getPluginSyncSessionByAuthorizationAndRequestIDHash = `-- name: GetPluginSyncSessionByAuthorizationAndRequestIDHash :one
 SELECT id, authorization_id, user_id, platform, token_hash, request_id_hash, generation, status, expected_page, per_page, remote_count, checkpoint, expires_at, last_progress_at, created_at FROM oj.plugin_sync_sessions
 WHERE authorization_id = $1 AND request_id_hash = $2
@@ -599,6 +622,45 @@ func (q *Queries) UpdatePluginSyncRunProgress(ctx context.Context, arg UpdatePlu
 		&i.CompletionReason,
 		&i.StartedAt,
 		&i.FinishedAt,
+	)
+	return i, err
+}
+
+const updatePluginSyncSessionToken = `-- name: UpdatePluginSyncSessionToken :one
+UPDATE oj.plugin_sync_sessions
+SET token_hash = $2,
+    expires_at = $3,
+    last_progress_at = now()
+WHERE id = $1
+RETURNING id, authorization_id, user_id, platform, token_hash, request_id_hash, generation, status, expected_page, per_page, remote_count, checkpoint, expires_at, last_progress_at, created_at
+`
+
+type UpdatePluginSyncSessionTokenParams struct {
+	ID        uuid.UUID   `json:"id"`
+	TokenHash pgtype.Text `json:"token_hash"`
+	ExpiresAt time.Time   `json:"expires_at"`
+}
+
+// start 重放/恢复：轮换 session token（只存 sha256 hex）并续期；不改变进度与终态。
+func (q *Queries) UpdatePluginSyncSessionToken(ctx context.Context, arg UpdatePluginSyncSessionTokenParams) (OjPluginSyncSession, error) {
+	row := q.db.QueryRow(ctx, updatePluginSyncSessionToken, arg.ID, arg.TokenHash, arg.ExpiresAt)
+	var i OjPluginSyncSession
+	err := row.Scan(
+		&i.ID,
+		&i.AuthorizationID,
+		&i.UserID,
+		&i.Platform,
+		&i.TokenHash,
+		&i.RequestIDHash,
+		&i.Generation,
+		&i.Status,
+		&i.ExpectedPage,
+		&i.PerPage,
+		&i.RemoteCount,
+		&i.Checkpoint,
+		&i.ExpiresAt,
+		&i.LastProgressAt,
+		&i.CreatedAt,
 	)
 	return i, err
 }

@@ -59,6 +59,9 @@ VALUES ($1, $2, $3, $4, 'RUNNING', $5, $6)
 ON CONFLICT (id) DO NOTHING
 RETURNING *;
 
+-- name: GetPluginSyncRunByID :one
+SELECT * FROM oj.plugin_sync_runs WHERE id = $1;
+
 -- name: UpdatePluginSyncRunProgress :one
 -- 页处理中的运行进度：fetched_count/remote_count/completion_reason；仅 RUNNING 可更新。
 -- 终态（SUCCEEDED/FAILED/TERMINATED）由 FinishPluginSyncRun 写。
@@ -79,6 +82,15 @@ SET status = $2,
     completion_reason = $5,
     finished_at = now()
 WHERE id = $1 AND status = 'RUNNING'
+RETURNING *;
+
+-- name: UpdatePluginSyncSessionToken :one
+-- start 重放/恢复：轮换 session token（只存 sha256 hex）并续期；不改变进度与终态。
+UPDATE oj.plugin_sync_sessions
+SET token_hash = $2,
+    expires_at = $3,
+    last_progress_at = now()
+WHERE id = $1
 RETURNING *;
 
 -- name: TouchPluginSyncSessionProgress :one
