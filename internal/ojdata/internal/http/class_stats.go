@@ -33,12 +33,55 @@ func (h *ClassStatsHandler) GetClassStatistics(ctx context.Context, request priv
 	if err != nil {
 		return nil, err
 	}
+	response, err := buildClassStatistics(data)
+	if err != nil {
+		return nil, err
+	}
+	return privateapi.GetClassStatistics200JSONResponse(*response), nil
+}
+
+// buildClassStatistics assembles the contract response from the service data.
+func buildClassStatistics(data app.ClassStatisticsData) (*privateapi.ClassStatistics, error) {
 	classID, err := uuid.Parse(data.Brief.ID)
 	if err != nil {
 		return nil, err
 	}
-	members := make([]privateapi.ClassMemberRow, 0, len(data.MemberRows))
-	for _, member := range data.MemberRows {
+	members, err := mapClassMembers(data.MemberRows)
+	if err != nil {
+		return nil, err
+	}
+	daily, err := mapClassDaily(data.Daily)
+	if err != nil {
+		return nil, err
+	}
+	teams, err := mapClassTeams(data.Teams)
+	if err != nil {
+		return nil, err
+	}
+	active := data.Summary.ActiveMembers
+	availability := privateapi.StatisticsAvailability{
+		AcDetailAvailable: false, SubmitHistoryAvailable: true,
+		ExcludedPlatforms: []privateapi.Platform{privateapi.Platform("LEETCODE")},
+	}
+	return &privateapi.ClassStatistics{
+		ClassId:       openapi_types.UUID(classID),
+		ClassName:     data.Brief.Name,
+		MemberCount:   data.Summary.Members,
+		TotalAc:       data.Summary.TotalAC,
+		WeekAc:        data.Summary.WeekAC,
+		AvgAc:         float32(data.Summary.AvgAC),
+		ActiveMembers: &active,
+		Members:       &members,
+		DailySeries:   &daily,
+		Teams:         &teams,
+		Availability:  &availability,
+	}, nil
+}
+
+// mapClassMembers maps member rows (rank comes from the ranking SQL order).
+func mapClassMembers(rows []app.ClassMember) ([]privateapi.ClassMemberRow, error) {
+	members := make([]privateapi.ClassMemberRow, 0, len(rows))
+	for _, member := range rows {
 		uid, err := uuid.Parse(member.UserID)
 		if err != nil {
 			return nil, err
@@ -54,8 +97,13 @@ func (h *ClassStatsHandler) GetClassStatistics(ctx context.Context, request priv
 			LastSubmitAt: member.LastSubmitAt,
 		})
 	}
-	daily := make([]privateapi.DailyActivityPoint, 0, len(data.Daily))
-	for _, point := range data.Daily {
+	return members, nil
+}
+
+// mapClassDaily maps the fixed 365-point Shanghai-date series.
+func mapClassDaily(points []app.DailyActivity) ([]privateapi.DailyActivityPoint, error) {
+	daily := make([]privateapi.DailyActivityPoint, 0, len(points))
+	for _, point := range points {
 		date, err := time.Parse("2006-01-02", point.Date)
 		if err != nil {
 			return nil, err
@@ -64,29 +112,26 @@ func (h *ClassStatsHandler) GetClassStatistics(ctx context.Context, request priv
 			Date: openapi_types.Date{Time: date}, Ac: point.AC, ActiveUsers: point.ActiveUsers,
 		})
 	}
-	teams := make([]privateapi.ClassTeamSummary, 0, len(data.Teams))
-	for _, team := range data.Teams {
+	return daily, nil
+}
+
+// mapClassTeams maps this-class ACTIVE teams and their summaries.
+func mapClassTeams(stats []app.ClassTeamStat) ([]privateapi.ClassTeamSummary, error) {
+	teams := make([]privateapi.ClassTeamSummary, 0, len(stats))
+	for _, team := range stats {
 		teamID, err := uuid.Parse(team.TeamID)
 		if err != nil {
 			return nil, err
 		}
 		avg := float32(team.AvgAC)
 		teams = append(teams, privateapi.ClassTeamSummary{
-			TeamId: openapi_types.UUID(teamID), TeamName: team.TeamName, Members: team.Members,
-			TotalAc: team.TotalAC, WeekAc: team.WeekAC, AvgAc: &avg,
+			TeamId:   openapi_types.UUID(teamID),
+			TeamName: team.TeamName,
+			Members:  team.Members,
+			TotalAc:  team.TotalAC,
+			WeekAc:   team.WeekAC,
+			AvgAc:    &avg,
 		})
 	}
-	active := data.Summary.ActiveMembers
-	availability := privateapi.StatisticsAvailability{
-		AcDetailAvailable: false, SubmitHistoryAvailable: true,
-		ExcludedPlatforms: []privateapi.Platform{privateapi.Platform("LEETCODE")},
-	}
-	response := privateapi.ClassStatistics{
-		ClassId: openapi_types.UUID(classID), ClassName: data.Brief.Name,
-		MemberCount: data.Summary.Members, TotalAc: data.Summary.TotalAC,
-		WeekAc: data.Summary.WeekAC, AvgAc: float32(data.Summary.AvgAC),
-		ActiveMembers: &active, Members: &members, DailySeries: &daily,
-		Teams: &teams, Availability: &availability,
-	}
-	return privateapi.GetClassStatistics200JSONResponse(response), nil
+	return teams, nil
 }
