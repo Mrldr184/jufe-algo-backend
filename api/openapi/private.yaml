@@ -7,7 +7,8 @@ info:
     枫零社算法训练数据平台（JUFE Algo）私有接口契约。全部 operation 默认要求会话 Cookie（sessionCookie），
     不安全方法还须 X-CSRF-Token 双提交（ADR-001）。插件公开接口在 public.yaml，不属于本文件。
 
-    本文件覆盖 W2 的 IAM（users）与 ORG（classes / roster-imports）、W3 的 OJD/OJI、W4 的 CUL（culture）资源（08 §4）；后续域按清单继续追加。
+    本文件覆盖 W2 的 IAM（users）与 ORG（classes / roster-imports）、W3 的 OJD/OJI、W4 的 CUL（culture）、
+    W5 的 CNT（bulletins / conversations / broadcasts）资源（08 §4）；后续域按清单继续追加。
     每个 operation 必须显式 operationId（稳定 camelCase，禁止重复/留空）。
     OpenAPI 3.1 允许子集同 public.yaml：type: [T, "null"] + 普通 $ref；禁 webhooks/callbacks/$dynamicRef/
     unevaluatedProperties/复杂 oneOf 判别器。
@@ -39,7 +40,7 @@ tags:
   - name: culture
     description: CUL：文化文章/审核/互动/荣誉墙/图片。
   - name: bulletins
-    description: CNT：公告/会话/广播（W4+）。
+    description: CNT：公告（bulletins）/ 私信会话（conversations）/ 群发（broadcasts）/ 未读红点。
   - name: exports
     description: EXP：历史做题记录导出（W5+）。
   - name: ops
@@ -2037,8 +2038,453 @@ paths:
           $ref: './components/errors.yaml#/responses/Unauthenticated'
         '403':
           $ref: './components/errors.yaml#/responses/Forbidden'
+
+  # ── CNT：公告（bulletins）──────────────────────────────────────────────
+  /api/bulletins:
+    get:
+      operationId: getBulletins
+      tags: [bulletins]
+      summary: 公告列表
+      description: |
+        所有登录用户可读。游标分页，排序固定 is_pinned DESC, created_at DESC（并列按 id DESC 保证游标稳定），
+        不返回 total（00 §5.1 #5）；未知查询参数或非法游标返回 400 INVALID_ARGUMENT。
+        **列表项不含 content_md**，正文只在详情返回。
+      parameters:
+        - $ref: './components/pagination.yaml#/parameters/Limit'
+        - $ref: './components/pagination.yaml#/parameters/Cursor'
+      responses:
+        '200':
+          description: 公告页
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BulletinsPage'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+    post:
+      operationId: postBulletin
+      tags: [bulletins]
+      summary: 发布公告（staff）
+      description: |
+        仅 bulletin.write（助教/管理员/教师）可写，学生 403 PERMISSION_DENIED（08 §0.1）；
+        is_pinned 同样由 bulletin.write 直接设置，**公告置顶没有篇数上限**（与文化置顶 ≤3 的规则不同）。
+        title 1..200、content_md 1..200000 且**必填非空**（07 §3.9 content_md NOT NULL；08 §2.14-1）；
+        content_md 只存 Markdown 源，服务端不渲染、不执行 HTML。author_id/author_name 取自会话，
+        author_name 落姓名快照（删号/改名后公告仍按快照展示）。成功 201 + Location: /api/bulletins/{id}。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BulletinCreateRequest'
+      responses:
+        '201':
+          description: 已发布
+          headers:
+            Location:
+              description: 新公告地址（/api/bulletins/{id}）。
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Bulletin'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+  /api/bulletins/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 公告 UUIDv7。
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getBulletin
+      tags: [bulletins]
+      summary: 公告详情
+      description: 所有登录用户可读；不存在 404 NOT_FOUND。返回正文 content_md。
+      responses:
+        '200':
+          description: 公告详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Bulletin'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
         '404':
           $ref: './components/errors.yaml#/responses/NotFound'
+    patch:
+      operationId: patchBulletin
+      tags: [bulletins]
+      summary: 更新公告（staff）
+      description: |
+        仅 bulletin.write（助教/管理员/教师）可改，学生 403 PERMISSION_DENIED。字段全可选，出现即更新：
+        title 1..200、content_md 1..200000（不接受空串清空正文）、is_pinned 布尔；
+        空对象请求 400 INVALID_ARGUMENT。不存在 404。返回更新后的完整公告（含正文）。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BulletinPatchRequest'
+      responses:
+        '200':
+          description: 更新后的公告
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Bulletin'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+    delete:
+      operationId: deleteBulletin
+      tags: [bulletins]
+      summary: 删除公告（staff）
+      description: |
+        仅 bulletin.write（助教/管理员/教师）可删，学生 403 PERMISSION_DENIED。公告表无状态列，
+        删除为**物理删除、不可恢复**（不走归档；08 §2.14 未定义公告状态机）。成功 204 无响应体；
+        不存在 404 NOT_FOUND（重复删除同样 404）。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      responses:
+        '204':
+          description: 已删除（无响应体）
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+
+  # ── CNT：私信会话（conversations）──────────────────────────────────────
+  /api/conversations:
+    get:
+      operationId: getConversations
+      tags: [bulletins]
+      summary: 我的会话列表
+      description: |
+        只返回当前用户参与的会话（user_a_id 或 user_b_id = 我），对端投影为 peer_user_id/peer_name。
+        游标分页，排序 last_message_at DESC NULLS LAST, created_at DESC, id DESC（尚未发消息的新会话排最后），
+        不返回 total。last_message_preview 为最后一条消息正文的服务端截断（最多 80 个 Unicode 字符，
+        不追加省略号）；unread_count 为该会话中 receiver=me 且 read_at IS NULL 的消息数。
+      parameters:
+        - $ref: './components/pagination.yaml#/parameters/Limit'
+        - $ref: './components/pagination.yaml#/parameters/Cursor'
+      responses:
+        '200':
+          description: 会话页
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationsPage'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+    post:
+      operationId: postConversation
+      tags: [bulletins]
+      summary: 发起会话（get-or-create）
+      description: |
+        按规范化 pair 取或建会话（DB CHECK user_a_id<user_b_id + UNIQUE(user_a_id,user_b_id)，07 §3.9）：
+        **已存在返回 200（同一会话 id 不变）；不存在则新建并 201 + Location: /api/conversations/{id}**。
+        并发重复创建由唯一约束兜底：冲突后回读返回既有会话（200），不返回 409。
+        校验：peer_user_id = 自己 → 422 UNPROCESSABLE；peer 不存在、已删除或 DISABLED → 404 NOT_FOUND
+        （不泄露账号状态）；不按班级/团队限制对象（08 §0.1 conversation.read_write 无范围谓词）。
+        账号删除时由 CNT Purger 删除该用户参与的会话与消息（08 §2.18）。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConversationCreateRequest'
+      responses:
+        '200':
+          description: 会话已存在（返回同一会话，不重复创建）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationSummary'
+        '201':
+          description: 已新建会话
+          headers:
+            Location:
+              description: 新会话地址（/api/conversations/{id}）。
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationSummary'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+        '422':
+          $ref: './components/errors.yaml#/responses/Unprocessable'
+  /api/conversations/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 会话 UUIDv7。
+        schema:
+          type: string
+          format: uuid
+    patch:
+      operationId: patchConversation
+      tags: [bulletins]
+      summary: 标记会话已读
+      description: |
+        仅会话参与者可调用；非参与者、会话不存在或已随删号清除一律 404 NOT_FOUND（不返回 403，避免泄露存在性）。
+        事务内把该会话中 receiver=me 且 read_at IS NULL 的消息全部置 read_at=now()，返回本次标记条数 read
+        与操作后剩余未读数 unread_count（正常情况下为 0；并发插入的新消息由后续
+        GET /api/content/unread-counts 校正）。幂等：无未读时重复调用返回 read=0、unread_count=0。
+        请求无 body。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      responses:
+        '200':
+          description: 标记结果
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConversationReadReceipt'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+  /api/conversations/{id}/messages:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 会话 UUIDv7。
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getConversationMessages
+      tags: [bulletins]
+      summary: 会话消息列表
+      description: |
+        仅会话参与者可读；非参与者或会话不存在一律 404 NOT_FOUND（不泄露存在性）。游标分页，排序
+        created_at DESC, id DESC，不返回 total。read_at 为对端读取该消息的时间，未读为 null。
+      parameters:
+        - $ref: './components/pagination.yaml#/parameters/Limit'
+        - $ref: './components/pagination.yaml#/parameters/Cursor'
+      responses:
+        '200':
+          description: 消息页
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessagesPage'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+    post:
+      operationId: postConversationMessage
+      tags: [bulletins]
+      summary: 发送私信
+      description: |
+        仅会话参与者可发；非参与者或会话不存在一律 404。sender=我、receiver=会话对端（服务端决定，
+        请求体不接受）；body 先 trim 首尾空白，trim 后必须 1..2000 字符，空白正文 422 UNPROCESSABLE。
+        同事务内更新 conversations.last_message_at=now()；不会改变我自己的未读数。
+        成功 201 + Location: /api/conversations/{id}/messages/{message_id}。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MessageCreateRequest'
+      responses:
+        '201':
+          description: 已发送
+          headers:
+            Location:
+              description: 新消息地址（/api/conversations/{id}/messages/{message_id}）。
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Message'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+        '422':
+          $ref: './components/errors.yaml#/responses/Unprocessable'
+
+  # ── CNT：群发（broadcasts）────────────────────────────────────────────
+  /api/broadcasts:
+    get:
+      operationId: getBroadcasts
+      tags: [bulletins]
+      summary: 群发消息中心
+      description: |
+        缺省 scope=received：返回**投递给我**的群发（join broadcast_deliveries，含本条 delivery 的 read_at），
+        排序 (read_at IS NULL) DESC, broadcasts.created_at DESC, id DESC（未读优先、再按时间倒序），
+        游标分页、不返回 total。
+        staff（broadcast.send）传 scope=sent 查看自己发出的群发（author_id=me），排序 broadcasts.created_at DESC, id DESC；
+        非 staff 传 scope=sent 返回 403 PERMISSION_DENIED。sent 结果的 read_at 恒为 null（该字段只表达接收方已读）。
+        投递由异步作业写入：刚创建（202）的群发可能暂时不在 received 结果里，轮询本接口观察。
+      parameters:
+        - name: scope
+          in: query
+          required: false
+          description: received=消息中心收到的群发（缺省）；sent=我发出的群发（仅 staff）。
+          schema:
+            type: string
+            enum: [received, sent]
+            default: received
+          example: received
+        - $ref: './components/pagination.yaml#/parameters/Limit'
+        - $ref: './components/pagination.yaml#/parameters/Cursor'
+      responses:
+        '200':
+          description: 群发页
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BroadcastsPage'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+    post:
+      operationId: postBroadcast
+      tags: [bulletins]
+      summary: 发送群发（staff，异步投递）
+      description: |
+        仅 broadcast.send（助教/管理员/教师）可发，学生 403 PERMISSION_DENIED（08 §0.1）；受应用层限流，
+        超限 429 RATE_LIMITED + Retry-After（ADR-010）。同一事务内写 broadcasts（author_name 快照）并投递
+        River 作业；作业为该广播给**执行时 ACTIVE 的用户**写 broadcast_deliveries
+        （PK(broadcast_id,user_id)，ON CONFLICT DO NOTHING，重跑幂等、不重复投递）。
+        接口立即返回 202 + Location: /api/broadcasts/{id} + Retry-After，不等投递完成；
+        客户端轮询 GET /api/broadcasts?scope=sent 观察自己发出的群发。
+        本接口不使用 Idempotency-Key（00 §5.4 仅导出与插件 claim 使用幂等键），重复提交会创建多条群发。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BroadcastCreateRequest'
+      responses:
+        '202':
+          description: 已创建并进入异步投递
+          headers:
+            Location:
+              description: 群发地址（/api/broadcasts/{id}）。
+              schema:
+                type: string
+            Retry-After:
+              description: 建议轮询间隔（秒）。
+              schema:
+                type: integer
+              example: 5
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Broadcast'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '429':
+          $ref: './components/errors.yaml#/responses/RateLimited'
+  /api/broadcasts/{id}/read:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 群发 UUIDv7（broadcasts.id）。
+        schema:
+          type: string
+          format: uuid
+    patch:
+      operationId: patchBroadcastRead
+      tags: [bulletins]
+      summary: 标记群发已读
+      description: |
+        把我对这条群发的 delivery 置 read_at=now()。没有我的投递行（群发不存在、未投递给我、或已随删号清除）
+        一律 404 NOT_FOUND；已读时重复调用幂等，返回原 read_at 且不改变时间。返回 200 + 该投递的已读时间。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      responses:
+        '200':
+          description: 该投递的已读时间
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BroadcastReadResult'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+
+  # ── CNT：未读红点 ─────────────────────────────────────────────────────
+  /api/content/unread-counts:
+    get:
+      operationId: getContentUnreadCounts
+      tags: [bulletins]
+      summary: 内容未读红点
+      description: |
+        侧栏一个红点用：messages = receiver=me 且 read_at IS NULL 的私信数；
+        broadcasts = user_id=me 且 read_at IS NULL 的群发投递数；total = messages + broadcasts。
+        全部为服务端实时计数（恒 ≥0）。
+      responses:
+        '200':
+          description: 未读计数
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ContentUnreadCounts'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
 
 components:
   securitySchemes:
@@ -3686,3 +4132,349 @@ components:
               type: array
               items:
                 $ref: '#/components/schemas/CultureHonor'
+    # ── CNT：公告 / 私信 / 群发（08 §2.14、07 §3.9）────────────────────────
+    BulletinListItem:
+      type: object
+      description: |
+        公告列表项（**不含 content_md**，正文只在详情 Bulletin 返回）。author_name 是发布时的姓名快照，
+        删号/改名后仍按快照展示；删号不删公告（08 §2.18 的 CNT Purger 只清会话/消息）。
+      required: [id, title, is_pinned, author_id, author_name, created_at, updated_at]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: 公告 UUIDv7。
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 标题（1..200）。
+        is_pinned:
+          type: boolean
+          description: 是否置顶；列表按 is_pinned DESC, created_at DESC 排序，公告置顶无篇数上限。
+        author_id:
+          type: string
+          format: uuid
+          description: 发布者用户 ID。
+        author_name:
+          type: string
+          description: 发布者姓名快照（删号/改名后仍按写入时的值展示）。
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    Bulletin:
+      description: 公告详情 = 列表项 + Markdown 正文。
+      allOf:
+        - $ref: '#/components/schemas/BulletinListItem'
+        - type: object
+          required: [content_md]
+          properties:
+            content_md:
+              type: string
+              minLength: 1
+              maxLength: 200000
+              description: Markdown 源（NOT NULL 必填；服务端只存不渲染，前端 marked + DOMPurify）。
+    BulletinCreateRequest:
+      type: object
+      description: 发布公告（仅 bulletin.write）；author/时间由服务端决定，请求体不接受。
+      required: [title, content_md]
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 标题（1..200）。
+        content_md:
+          type: string
+          minLength: 1
+          maxLength: 200000
+          description: Markdown 正文（必填非空；服务端不渲染）。
+        is_pinned:
+          type: boolean
+          default: false
+          description: 是否置顶；缺省 false，公告置顶无篇数上限。
+    BulletinPatchRequest:
+      type: object
+      description: |
+        更新公告（仅 bulletin.write）。字段全可选，出现即更新；空对象请求 400 INVALID_ARGUMENT；
+        content_md 不接受空串（不能清空正文）。
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 标题。
+        content_md:
+          type: string
+          minLength: 1
+          maxLength: 200000
+          description: Markdown 正文源（空串 400，不允许清空）。
+        is_pinned:
+          type: boolean
+          description: 置顶开关。
+    BulletinsPage:
+      description: 游标分页页对象（items 已具体化，link 六字段复用 Page）。
+      allOf:
+        - $ref: './components/page.yaml#/Page'
+        - type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/BulletinListItem'
+
+    ConversationSummary:
+      type: object
+      description: |
+        会话摘要（会话列表项；POST get-or-create 也返回该结构）。对端字段均按当前用户视角给出；
+        会话 pair 唯一且 user_a_id<user_b_id（07 §3.9）。peer_name 读时由 IAM 补全，
+        账号删除会同时删除其参与会话（08 §2.18），因此正常数据里对端姓名恒可读。
+      required: [id, peer_user_id, peer_name, last_message_at, last_message_preview, unread_count, created_at]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: 会话 UUIDv7。
+        peer_user_id:
+          type: string
+          format: uuid
+          description: 对端用户 ID（当前用户是 user_a 时对端为 user_b，反之亦然）。
+        peer_name:
+          type: string
+          description: 对端姓名（IAM 投影）。
+        last_message_at:
+          type: [string, 'null']
+          format: date-time
+          description: 最后一条消息时间；新建但尚未发消息的会话为 null。
+        last_message_preview:
+          type: [string, 'null']
+          maxLength: 80
+          description: 最后一条消息正文的服务端截断（最多 80 个 Unicode 字符，不追加省略号）；无消息为 null。
+        unread_count:
+          type: integer
+          minimum: 0
+          description: 该会话中 receiver=me 且 read_at IS NULL 的消息数。
+        created_at:
+          type: string
+          format: date-time
+          description: 会话创建时间。
+    ConversationCreateRequest:
+      type: object
+      description: 发起会话。peer_user_id 不能是自己（422）；不存在/已删除/DISABLED 的 peer 返回 404。
+      required: [peer_user_id]
+      additionalProperties: false
+      properties:
+        peer_user_id:
+          type: string
+          format: uuid
+          description: 对端用户 ID（必须存在、未删除且非 DISABLED）。
+    ConversationReadReceipt:
+      type: object
+      description: 标记会话已读的结果（幂等：无未读时 read=0）。
+      required: [unread_count, read]
+      additionalProperties: false
+      properties:
+        unread_count:
+          type: integer
+          minimum: 0
+          description: 操作后该会话中 receiver=me 的剩余未读数（正常为 0）。
+        read:
+          type: integer
+          minimum: 0
+          description: 本次标记为已读的消息条数。
+    ConversationsPage:
+      description: 游标分页页对象（items 已具体化，link 六字段复用 Page）。
+      allOf:
+        - $ref: './components/page.yaml#/Page'
+        - type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/ConversationSummary'
+
+    Message:
+      type: object
+      description: 私信消息（content.messages）。read_at 为接收方读取时间，未读为 null。
+      required: [id, conversation_id, sender_id, receiver_id, body, read_at, created_at]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        conversation_id:
+          type: string
+          format: uuid
+        sender_id:
+          type: string
+          format: uuid
+          description: 发送者用户 ID。
+        receiver_id:
+          type: string
+          format: uuid
+          description: 接收者用户 ID。
+        body:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: 正文（1..2000 字符，已 trim 首尾空白）。
+        read_at:
+          type: [string, 'null']
+          format: date-time
+          description: 接收方读取时间（我发出的消息由对端读取时写入；我收到的消息由我读取时写入）；未读为 null。
+        created_at:
+          type: string
+          format: date-time
+          description: 消息创建时间。
+    MessageCreateRequest:
+      type: object
+      description: 发送私信；sender/receiver 由服务端决定，请求体不接受。
+      required: [body]
+      additionalProperties: false
+      properties:
+        body:
+          type: string
+          minLength: 1
+          maxLength: 2000
+          description: 正文（trim 后 1..2000 字符；空白正文 422 UNPROCESSABLE）。
+    MessagesPage:
+      description: 游标分页页对象（items 已具体化，link 六字段复用 Page）。
+      allOf:
+        - $ref: './components/page.yaml#/Page'
+        - type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/Message'
+
+    Broadcast:
+      type: object
+      description: |
+        群发记录（content.broadcasts）。author_name 为姓名快照，删号不删群发（08 §2.18 只清会话/消息）。
+        投递行由异步 River 作业写入，本结构**不含接收人数/已读人数**（投递进度用 GET /api/broadcasts 观察）。
+      required: [id, author_id, author_name, title, body, created_at]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        author_id:
+          type: string
+          format: uuid
+        author_name:
+          type: string
+          description: 发送者姓名快照。
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        body:
+          type: string
+          minLength: 1
+          maxLength: 20000
+          description: 正文（Markdown 源；服务端只存不渲染）。
+        created_at:
+          type: string
+          format: date-time
+          description: 群发创建时间。
+    BroadcastCreateRequest:
+      type: object
+      description: 发送群发（仅 broadcast.send）；author/时间由服务端决定，请求体不接受。
+      required: [title, body]
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 标题（1..200）。
+        body:
+          type: string
+          minLength: 1
+          maxLength: 20000
+          description: 正文（Markdown 源，1..20000；服务端不渲染）。
+    BroadcastInboxItem:
+      type: object
+      description: |
+        群发消息中心行（broadcast + 我的 delivery）。scope=received 时 read_at 是我的已读时间；
+        scope=sent 时是查看自己发出的群发，read_at 恒为 null（该字段只表达接收方已读状态）。
+      required: [id, title, body, author_id, author_name, created_at, read_at]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: 群发 UUIDv7（同时也是 PATCH /api/broadcasts/{id}/read 的路径 ID）。
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        body:
+          type: string
+          minLength: 1
+          maxLength: 20000
+          description: 正文（Markdown 源）。
+        author_id:
+          type: string
+          format: uuid
+        author_name:
+          type: string
+          description: 发送者姓名快照。
+        created_at:
+          type: string
+          format: date-time
+          description: 群发创建时间（received/sent 排序的时间键，非 delivery 创建时间）。
+        read_at:
+          type: [string, 'null']
+          format: date-time
+          description: 我的 delivery 已读时间；未读或 scope=sent 为 null。
+    BroadcastsPage:
+      description: 游标分页页对象（items 已具体化，link 六字段复用 Page）。
+      allOf:
+        - $ref: './components/page.yaml#/Page'
+        - type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/BroadcastInboxItem'
+    BroadcastReadResult:
+      type: object
+      description: 标记群发已读的结果（已读重复调用返回原 read_at，不改变时间）。
+      required: [broadcast_id, read_at]
+      additionalProperties: false
+      properties:
+        broadcast_id:
+          type: string
+          format: uuid
+          description: 群发 ID。
+        read_at:
+          type: string
+          format: date-time
+          description: 我的 delivery 已读时间。
+    ContentUnreadCounts:
+      type: object
+      description: 内容域未读计数（侧栏一个红点；实时统计，恒 ≥0）。
+      required: [messages, broadcasts, total]
+      additionalProperties: false
+      properties:
+        messages:
+          type: integer
+          minimum: 0
+          description: receiver=me 且 read_at IS NULL 的私信数。
+        broadcasts:
+          type: integer
+          minimum: 0
+          description: user_id=me 且 read_at IS NULL 的群发投递数。
+        total:
+          type: integer
+          minimum: 0
+          description: messages + broadcasts。

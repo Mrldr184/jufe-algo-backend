@@ -775,6 +775,24 @@ func (e Verdict) Valid() bool {
 	}
 }
 
+// Defines values for GetBroadcastsParamsScope.
+const (
+	Received GetBroadcastsParamsScope = "received"
+	Sent     GetBroadcastsParamsScope = "sent"
+)
+
+// Valid indicates whether the value is a known member of the GetBroadcastsParamsScope enum.
+func (e GetBroadcastsParamsScope) Valid() bool {
+	switch e {
+	case Received:
+		return true
+	case Sent:
+		return true
+	default:
+		return false
+	}
+}
+
 // AchievementItem 单条成就。隐藏且未解锁时 description/target 为 null（08 §1.3-4 不泄露条件）。
 type AchievementItem struct {
 	Description *string                `json:"description"`
@@ -795,6 +813,190 @@ type AchievementItemSource string
 type AchievementsResponse struct {
 	Items       []AchievementItem `json:"items"`
 	RuleVersion string            `json:"rule_version"`
+}
+
+// Broadcast 群发记录（content.broadcasts）。author_name 为姓名快照，删号不删群发（08 §2.18 只清会话/消息）。
+// 投递行由异步 River 作业写入，本结构**不含接收人数/已读人数**（投递进度用 GET /api/broadcasts 观察）。
+type Broadcast struct {
+	AuthorId openapi_types.UUID `json:"author_id"`
+
+	// AuthorName 发送者姓名快照。
+	AuthorName string `json:"author_name"`
+
+	// Body 正文（Markdown 源；服务端只存不渲染）。
+	Body string `json:"body"`
+
+	// CreatedAt 群发创建时间。
+	CreatedAt time.Time          `json:"created_at"`
+	Id        openapi_types.UUID `json:"id"`
+	Title     string             `json:"title"`
+}
+
+// BroadcastCreateRequest 发送群发（仅 broadcast.send）；author/时间由服务端决定，请求体不接受。
+type BroadcastCreateRequest struct {
+	// Body 正文（Markdown 源，1..20000；服务端不渲染）。
+	Body string `json:"body"`
+
+	// Title 标题（1..200）。
+	Title string `json:"title"`
+}
+
+// BroadcastInboxItem 群发消息中心行（broadcast + 我的 delivery）。scope=received 时 read_at 是我的已读时间；
+// scope=sent 时是查看自己发出的群发，read_at 恒为 null（该字段只表达接收方已读状态）。
+type BroadcastInboxItem struct {
+	AuthorId openapi_types.UUID `json:"author_id"`
+
+	// AuthorName 发送者姓名快照。
+	AuthorName string `json:"author_name"`
+
+	// Body 正文（Markdown 源）。
+	Body string `json:"body"`
+
+	// CreatedAt 群发创建时间（received/sent 排序的时间键，非 delivery 创建时间）。
+	CreatedAt time.Time `json:"created_at"`
+
+	// Id 群发 UUIDv7（同时也是 PATCH /api/broadcasts/{id}/read 的路径 ID）。
+	Id openapi_types.UUID `json:"id"`
+
+	// ReadAt 我的 delivery 已读时间；未读或 scope=sent 为 null。
+	ReadAt *time.Time `json:"read_at"`
+	Title  string     `json:"title"`
+}
+
+// BroadcastReadResult 标记群发已读的结果（已读重复调用返回原 read_at，不改变时间）。
+type BroadcastReadResult struct {
+	// BroadcastId 群发 ID。
+	BroadcastId openapi_types.UUID `json:"broadcast_id"`
+
+	// ReadAt 我的 delivery 已读时间。
+	ReadAt time.Time `json:"read_at"`
+}
+
+// BroadcastsPage 游标分页页对象（items 已具体化，link 六字段复用 Page）。
+type BroadcastsPage struct {
+	// First 第一页 URL。
+	//
+	// Example: /api/users?limit=20
+	First string               `json:"first"`
+	Items []BroadcastInboxItem `json:"items"`
+
+	// Last 末页 URL。
+	//
+	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
+	Last string `json:"last"`
+
+	// Next 下一页 URL；末页为 null。
+	//
+	// Example: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
+	Next *string `json:"next"`
+
+	// Prev 上一页 URL；第一页为 null。
+	//
+	// Example: /api/users?limit=20
+	Prev *string `json:"prev"`
+
+	// Self 当前页 URL。
+	//
+	// Example: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
+	Self string `json:"self"`
+}
+
+// Bulletin 公告详情 = 列表项 + Markdown 正文。
+type Bulletin struct {
+	// AuthorId 发布者用户 ID。
+	AuthorId openapi_types.UUID `json:"author_id"`
+
+	// AuthorName 发布者姓名快照（删号/改名后仍按写入时的值展示）。
+	AuthorName string `json:"author_name"`
+
+	// ContentMd Markdown 源（NOT NULL 必填；服务端只存不渲染，前端 marked + DOMPurify）。
+	ContentMd string    `json:"content_md"`
+	CreatedAt time.Time `json:"created_at"`
+
+	// Id 公告 UUIDv7。
+	Id openapi_types.UUID `json:"id"`
+
+	// IsPinned 是否置顶；列表按 is_pinned DESC, created_at DESC 排序，公告置顶无篇数上限。
+	IsPinned bool `json:"is_pinned"`
+
+	// Title 标题（1..200）。
+	Title     string    `json:"title"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// BulletinCreateRequest 发布公告（仅 bulletin.write）；author/时间由服务端决定，请求体不接受。
+type BulletinCreateRequest struct {
+	// ContentMd Markdown 正文（必填非空；服务端不渲染）。
+	ContentMd string `json:"content_md"`
+
+	// IsPinned 是否置顶；缺省 false，公告置顶无篇数上限。
+	IsPinned *bool `json:"is_pinned,omitempty"`
+
+	// Title 标题（1..200）。
+	Title string `json:"title"`
+}
+
+// BulletinListItem 公告列表项（**不含 content_md**，正文只在详情 Bulletin 返回）。author_name 是发布时的姓名快照，
+// 删号/改名后仍按快照展示；删号不删公告（08 §2.18 的 CNT Purger 只清会话/消息）。
+type BulletinListItem struct {
+	// AuthorId 发布者用户 ID。
+	AuthorId openapi_types.UUID `json:"author_id"`
+
+	// AuthorName 发布者姓名快照（删号/改名后仍按写入时的值展示）。
+	AuthorName string    `json:"author_name"`
+	CreatedAt  time.Time `json:"created_at"`
+
+	// Id 公告 UUIDv7。
+	Id openapi_types.UUID `json:"id"`
+
+	// IsPinned 是否置顶；列表按 is_pinned DESC, created_at DESC 排序，公告置顶无篇数上限。
+	IsPinned bool `json:"is_pinned"`
+
+	// Title 标题（1..200）。
+	Title     string    `json:"title"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// BulletinPatchRequest 更新公告（仅 bulletin.write）。字段全可选，出现即更新；空对象请求 400 INVALID_ARGUMENT；
+// content_md 不接受空串（不能清空正文）。
+type BulletinPatchRequest struct {
+	// ContentMd Markdown 正文源（空串 400，不允许清空）。
+	ContentMd *string `json:"content_md,omitempty"`
+
+	// IsPinned 置顶开关。
+	IsPinned *bool `json:"is_pinned,omitempty"`
+
+	// Title 标题。
+	Title *string `json:"title,omitempty"`
+}
+
+// BulletinsPage 游标分页页对象（items 已具体化，link 六字段复用 Page）。
+type BulletinsPage struct {
+	// First 第一页 URL。
+	//
+	// Example: /api/users?limit=20
+	First string             `json:"first"`
+	Items []BulletinListItem `json:"items"`
+
+	// Last 末页 URL。
+	//
+	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
+	Last string `json:"last"`
+
+	// Next 下一页 URL；末页为 null。
+	//
+	// Example: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
+	Next *string `json:"next"`
+
+	// Prev 上一页 URL；第一页为 null。
+	//
+	// Example: /api/users?limit=20
+	Prev *string `json:"prev"`
+
+	// Self 当前页 URL。
+	//
+	// Example: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
+	Self string `json:"self"`
 }
 
 // CalendarEntry 赛历条目（ojdata.contest_calendar；只 upsert 不删）。
@@ -994,6 +1196,18 @@ type ClassesPage struct {
 	Self string `json:"self"`
 }
 
+// ContentUnreadCounts 内容域未读计数（侧栏一个红点；实时统计，恒 ≥0）。
+type ContentUnreadCounts struct {
+	// Broadcasts user_id=me 且 read_at IS NULL 的群发投递数。
+	Broadcasts int `json:"broadcasts"`
+
+	// Messages receiver=me 且 read_at IS NULL 的私信数。
+	Messages int `json:"messages"`
+
+	// Total messages + broadcasts。
+	Total int `json:"total"`
+}
+
 // Contest 站内比赛 + 个人参赛成绩。
 type Contest struct {
 	AcCount               *int               `json:"ac_count"`
@@ -1076,6 +1290,76 @@ type ContestsPage struct {
 	Next  *string   `json:"next"`
 	Prev  *string   `json:"prev"`
 	Self  string    `json:"self"`
+}
+
+// ConversationCreateRequest 发起会话。peer_user_id 不能是自己（422）；不存在/已删除/DISABLED 的 peer 返回 404。
+type ConversationCreateRequest struct {
+	// PeerUserId 对端用户 ID（必须存在、未删除且非 DISABLED）。
+	PeerUserId openapi_types.UUID `json:"peer_user_id"`
+}
+
+// ConversationReadReceipt 标记会话已读的结果（幂等：无未读时 read=0）。
+type ConversationReadReceipt struct {
+	// Read 本次标记为已读的消息条数。
+	Read int `json:"read"`
+
+	// UnreadCount 操作后该会话中 receiver=me 的剩余未读数（正常为 0）。
+	UnreadCount int `json:"unread_count"`
+}
+
+// ConversationSummary 会话摘要（会话列表项；POST get-or-create 也返回该结构）。对端字段均按当前用户视角给出；
+// 会话 pair 唯一且 user_a_id<user_b_id（07 §3.9）。peer_name 读时由 IAM 补全，
+// 账号删除会同时删除其参与会话（08 §2.18），因此正常数据里对端姓名恒可读。
+type ConversationSummary struct {
+	// CreatedAt 会话创建时间。
+	CreatedAt time.Time `json:"created_at"`
+
+	// Id 会话 UUIDv7。
+	Id openapi_types.UUID `json:"id"`
+
+	// LastMessageAt 最后一条消息时间；新建但尚未发消息的会话为 null。
+	LastMessageAt *time.Time `json:"last_message_at"`
+
+	// LastMessagePreview 最后一条消息正文的服务端截断（最多 80 个 Unicode 字符，不追加省略号）；无消息为 null。
+	LastMessagePreview *string `json:"last_message_preview"`
+
+	// PeerName 对端姓名（IAM 投影）。
+	PeerName string `json:"peer_name"`
+
+	// PeerUserId 对端用户 ID（当前用户是 user_a 时对端为 user_b，反之亦然）。
+	PeerUserId openapi_types.UUID `json:"peer_user_id"`
+
+	// UnreadCount 该会话中 receiver=me 且 read_at IS NULL 的消息数。
+	UnreadCount int `json:"unread_count"`
+}
+
+// ConversationsPage 游标分页页对象（items 已具体化，link 六字段复用 Page）。
+type ConversationsPage struct {
+	// First 第一页 URL。
+	//
+	// Example: /api/users?limit=20
+	First string                `json:"first"`
+	Items []ConversationSummary `json:"items"`
+
+	// Last 末页 URL。
+	//
+	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
+	Last string `json:"last"`
+
+	// Next 下一页 URL；末页为 null。
+	//
+	// Example: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
+	Next *string `json:"next"`
+
+	// Prev 上一页 URL；第一页为 null。
+	//
+	// Example: /api/users?limit=20
+	Prev *string `json:"prev"`
+
+	// Self 当前页 URL。
+	//
+	// Example: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
+	Self string `json:"self"`
 }
 
 // CultureArticleCategory 文化栏目（culture.articles.category CHECK）。NEWS=新闻活动；NOTE=题解心得；GALLERY=图集照片；
@@ -1569,6 +1853,61 @@ type HeatmapMode string
 type HeatmapTotals struct {
 	Ac      *int `json:"ac"`
 	Submits int  `json:"submits"`
+}
+
+// Message 私信消息（content.messages）。read_at 为接收方读取时间，未读为 null。
+type Message struct {
+	// Body 正文（1..2000 字符，已 trim 首尾空白）。
+	Body           string             `json:"body"`
+	ConversationId openapi_types.UUID `json:"conversation_id"`
+
+	// CreatedAt 消息创建时间。
+	CreatedAt time.Time          `json:"created_at"`
+	Id        openapi_types.UUID `json:"id"`
+
+	// ReadAt 接收方读取时间（我发出的消息由对端读取时写入；我收到的消息由我读取时写入）；未读为 null。
+	ReadAt *time.Time `json:"read_at"`
+
+	// ReceiverId 接收者用户 ID。
+	ReceiverId openapi_types.UUID `json:"receiver_id"`
+
+	// SenderId 发送者用户 ID。
+	SenderId openapi_types.UUID `json:"sender_id"`
+}
+
+// MessageCreateRequest 发送私信；sender/receiver 由服务端决定，请求体不接受。
+type MessageCreateRequest struct {
+	// Body 正文（trim 后 1..2000 字符；空白正文 422 UNPROCESSABLE）。
+	Body string `json:"body"`
+}
+
+// MessagesPage 游标分页页对象（items 已具体化，link 六字段复用 Page）。
+type MessagesPage struct {
+	// First 第一页 URL。
+	//
+	// Example: /api/users?limit=20
+	First string    `json:"first"`
+	Items []Message `json:"items"`
+
+	// Last 末页 URL。
+	//
+	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
+	Last string `json:"last"`
+
+	// Next 下一页 URL；末页为 null。
+	//
+	// Example: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
+	Next *string `json:"next"`
+
+	// Prev 上一页 URL；第一页为 null。
+	//
+	// Example: /api/users?limit=20
+	Prev *string `json:"prev"`
+
+	// Self 当前页 URL。
+	//
+	// Example: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
+	Self string `json:"self"`
 }
 
 // OJAccount 平台绑定 + 同步状态摘要（进度属 OJI）。
@@ -2350,6 +2689,62 @@ type Unprocessable = Problem
 // 扩展成员固定为 code/trace_id/metadata（RFC 9457 §3.2 允许的 extension members）。
 type UnsupportedMediaType = Problem
 
+// GetBroadcastsParams defines parameters for GetBroadcasts.
+type GetBroadcastsParams struct {
+	// Scope received=消息中心收到的群发（缺省）；sent=我发出的群发（仅 staff）。
+	Scope *GetBroadcastsParamsScope `form:"scope,omitempty" json:"scope,omitempty"`
+
+	// Limit 页大小，取值 1..100，默认 20。
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor 不透明游标（keyset 分页）。首次请求省略；下一页从上一页响应 next 链接原样取用，
+	// 客户端不得解析或自行构造。
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// GetBroadcastsParamsScope defines parameters for GetBroadcasts.
+type GetBroadcastsParamsScope string
+
+// PostBroadcastParams defines parameters for PostBroadcast.
+type PostBroadcastParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// PatchBroadcastReadParams defines parameters for PatchBroadcastRead.
+type PatchBroadcastReadParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// GetBulletinsParams defines parameters for GetBulletins.
+type GetBulletinsParams struct {
+	// Limit 页大小，取值 1..100，默认 20。
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor 不透明游标（keyset 分页）。首次请求省略；下一页从上一页响应 next 链接原样取用，
+	// 客户端不得解析或自行构造。
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// PostBulletinParams defines parameters for PostBulletin.
+type PostBulletinParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// DeleteBulletinParams defines parameters for DeleteBulletin.
+type DeleteBulletinParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// PatchBulletinParams defines parameters for PatchBulletin.
+type PatchBulletinParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
 // PostClassMergeParams defines parameters for PostClassMerge.
 type PostClassMergeParams struct {
 	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
@@ -2437,6 +2832,44 @@ type GetContestsParams struct {
 
 	// Phase 按阶段过滤（计算值）。
 	Phase *ContestPhase `form:"phase,omitempty" json:"phase,omitempty"`
+}
+
+// GetConversationsParams defines parameters for GetConversations.
+type GetConversationsParams struct {
+	// Limit 页大小，取值 1..100，默认 20。
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor 不透明游标（keyset 分页）。首次请求省略；下一页从上一页响应 next 链接原样取用，
+	// 客户端不得解析或自行构造。
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// PostConversationParams defines parameters for PostConversation.
+type PostConversationParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// PatchConversationParams defines parameters for PatchConversation.
+type PatchConversationParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// GetConversationMessagesParams defines parameters for GetConversationMessages.
+type GetConversationMessagesParams struct {
+	// Limit 页大小，取值 1..100，默认 20。
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor 不透明游标（keyset 分页）。首次请求省略；下一页从上一页响应 next 链接原样取用，
+	// 客户端不得解析或自行构造。
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// PostConversationMessageParams defines parameters for PostConversationMessage.
+type PostConversationMessageParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
 }
 
 // GetCultureArticlesParams defines parameters for GetCultureArticles.
@@ -2732,6 +3165,15 @@ type GetUserStatisticsHeatmapParams struct {
 	Mode *HeatmapMode `form:"mode,omitempty" json:"mode,omitempty"`
 }
 
+// PostBroadcastJSONRequestBody defines body for PostBroadcast for application/json ContentType.
+type PostBroadcastJSONRequestBody = BroadcastCreateRequest
+
+// PostBulletinJSONRequestBody defines body for PostBulletin for application/json ContentType.
+type PostBulletinJSONRequestBody = BulletinCreateRequest
+
+// PatchBulletinJSONRequestBody defines body for PatchBulletin for application/json ContentType.
+type PatchBulletinJSONRequestBody = BulletinPatchRequest
+
 // PostClassMergeJSONRequestBody defines body for PostClassMerge for application/json ContentType.
 type PostClassMergeJSONRequestBody = ClassMergeRequest
 
@@ -2740,6 +3182,12 @@ type PostClassJSONRequestBody = ClassCreateRequest
 
 // PatchClassJSONRequestBody defines body for PatchClass for application/json ContentType.
 type PatchClassJSONRequestBody = ClassPatchRequest
+
+// PostConversationJSONRequestBody defines body for PostConversation for application/json ContentType.
+type PostConversationJSONRequestBody = ConversationCreateRequest
+
+// PostConversationMessageJSONRequestBody defines body for PostConversationMessage for application/json ContentType.
+type PostConversationMessageJSONRequestBody = MessageCreateRequest
 
 // PostCultureArticleJSONRequestBody defines body for PostCultureArticle for application/json ContentType.
 type PostCultureArticleJSONRequestBody = CultureArticleCreateRequest
@@ -2785,6 +3233,30 @@ type ServerInterface interface {
 	// GetAchievements 成就定义与进度
 	// (GET /api/achievements)
 	GetAchievements(w http.ResponseWriter, r *http.Request)
+	// GetBroadcasts 群发消息中心
+	// (GET /api/broadcasts)
+	GetBroadcasts(w http.ResponseWriter, r *http.Request, params GetBroadcastsParams)
+	// PostBroadcast 发送群发（staff，异步投递）
+	// (POST /api/broadcasts)
+	PostBroadcast(w http.ResponseWriter, r *http.Request, params PostBroadcastParams)
+	// PatchBroadcastRead 标记群发已读
+	// (PATCH /api/broadcasts/{id}/read)
+	PatchBroadcastRead(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PatchBroadcastReadParams)
+	// GetBulletins 公告列表
+	// (GET /api/bulletins)
+	GetBulletins(w http.ResponseWriter, r *http.Request, params GetBulletinsParams)
+	// PostBulletin 发布公告（staff）
+	// (POST /api/bulletins)
+	PostBulletin(w http.ResponseWriter, r *http.Request, params PostBulletinParams)
+	// DeleteBulletin 删除公告（staff）
+	// (DELETE /api/bulletins/{id})
+	DeleteBulletin(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params DeleteBulletinParams)
+	// GetBulletin 公告详情
+	// (GET /api/bulletins/{id})
+	GetBulletin(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// PatchBulletin 更新公告（staff）
+	// (PATCH /api/bulletins/{id})
+	PatchBulletin(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PatchBulletinParams)
 	// PostClassMerge 合并班级（管理员）
 	// (POST /api/class-merges)
 	PostClassMerge(w http.ResponseWriter, r *http.Request, params PostClassMergeParams)
@@ -2809,6 +3281,9 @@ type ServerInterface interface {
 	// GetClassStatistics 班级统计
 	// (GET /api/classes/{id}/statistics)
 	GetClassStatistics(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// GetContentUnreadCounts 内容未读红点
+	// (GET /api/content/unread-counts)
+	GetContentUnreadCounts(w http.ResponseWriter, r *http.Request)
 	// GetContestCalendar 比赛赛历
 	// (GET /api/contest-calendar)
 	GetContestCalendar(w http.ResponseWriter, r *http.Request, params GetContestCalendarParams)
@@ -2818,6 +3293,21 @@ type ServerInterface interface {
 	// GetContestMatrix 比赛站内榜
 	// (GET /api/contests/{id}/matrix)
 	GetContestMatrix(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// GetConversations 我的会话列表
+	// (GET /api/conversations)
+	GetConversations(w http.ResponseWriter, r *http.Request, params GetConversationsParams)
+	// PostConversation 发起会话（get-or-create）
+	// (POST /api/conversations)
+	PostConversation(w http.ResponseWriter, r *http.Request, params PostConversationParams)
+	// PatchConversation 标记会话已读
+	// (PATCH /api/conversations/{id})
+	PatchConversation(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PatchConversationParams)
+	// GetConversationMessages 会话消息列表
+	// (GET /api/conversations/{id}/messages)
+	GetConversationMessages(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params GetConversationMessagesParams)
+	// PostConversationMessage 发送私信
+	// (POST /api/conversations/{id}/messages)
+	PostConversationMessage(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PostConversationMessageParams)
 	// GetCultureArticles 文化文章列表
 	// (GET /api/culture/articles)
 	GetCultureArticles(w http.ResponseWriter, r *http.Request, params GetCultureArticlesParams)
@@ -2969,6 +3459,389 @@ func (siw *ServerInterfaceWrapper) GetAchievements(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetAchievements(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetBroadcasts operation middleware
+func (siw *ServerInterfaceWrapper) GetBroadcasts(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetBroadcastsParams
+
+	// ------------- Optional query parameter "scope" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "scope", r.URL.Query(), &params.Scope, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "scope"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "scope", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetBroadcasts(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostBroadcast operation middleware
+func (siw *ServerInterfaceWrapper) PostBroadcast(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PostBroadcastParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostBroadcast(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PatchBroadcastRead operation middleware
+func (siw *ServerInterfaceWrapper) PatchBroadcastRead(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PatchBroadcastReadParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PatchBroadcastRead(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetBulletins operation middleware
+func (siw *ServerInterfaceWrapper) GetBulletins(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetBulletinsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetBulletins(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostBulletin operation middleware
+func (siw *ServerInterfaceWrapper) PostBulletin(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PostBulletinParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostBulletin(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteBulletin operation middleware
+func (siw *ServerInterfaceWrapper) DeleteBulletin(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteBulletinParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteBulletin(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetBulletin operation middleware
+func (siw *ServerInterfaceWrapper) GetBulletin(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetBulletin(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PatchBulletin operation middleware
+func (siw *ServerInterfaceWrapper) PatchBulletin(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PatchBulletinParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PatchBulletin(w, r, id, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3355,6 +4228,20 @@ func (siw *ServerInterfaceWrapper) GetClassStatistics(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
+// GetContentUnreadCounts operation middleware
+func (siw *ServerInterfaceWrapper) GetContentUnreadCounts(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetContentUnreadCounts(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetContestCalendar operation middleware
 func (siw *ServerInterfaceWrapper) GetContestCalendar(w http.ResponseWriter, r *http.Request) {
 
@@ -3555,6 +4442,260 @@ func (siw *ServerInterfaceWrapper) GetContestMatrix(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetContestMatrix(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetConversations operation middleware
+func (siw *ServerInterfaceWrapper) GetConversations(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetConversationsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetConversations(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostConversation operation middleware
+func (siw *ServerInterfaceWrapper) PostConversation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PostConversationParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostConversation(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PatchConversation operation middleware
+func (siw *ServerInterfaceWrapper) PatchConversation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PatchConversationParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PatchConversation(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetConversationMessages operation middleware
+func (siw *ServerInterfaceWrapper) GetConversationMessages(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetConversationMessagesParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetConversationMessages(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostConversationMessage operation middleware
+func (siw *ServerInterfaceWrapper) PostConversationMessage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PostConversationMessageParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostConversationMessage(w, r, id, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -5916,6 +7057,20 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/culture/honors/{id}", wrapper.DeleteCultureHonor)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/culture/honors/{id}", wrapper.GetCultureHonor)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/culture/honors/{id}", wrapper.PatchCultureHonor)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bulletins", wrapper.GetBulletins)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/bulletins", wrapper.PostBulletin)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/bulletins/{id}", wrapper.DeleteBulletin)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/bulletins/{id}", wrapper.GetBulletin)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/bulletins/{id}", wrapper.PatchBulletin)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/conversations", wrapper.GetConversations)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/conversations", wrapper.PostConversation)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/conversations/{id}", wrapper.PatchConversation)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/conversations/{id}/messages", wrapper.GetConversationMessages)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/conversations/{id}/messages", wrapper.PostConversationMessage)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/broadcasts", wrapper.GetBroadcasts)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/broadcasts", wrapper.PostBroadcast)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/broadcasts/{id}/read", wrapper.PatchBroadcastRead)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/content/unread-counts", wrapper.GetContentUnreadCounts)
 
 	return m
 }
@@ -5980,6 +7135,633 @@ func (response GetAchievements401ApplicationProblemPlusJSONResponse) VisitGetAch
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBroadcastsRequestObject struct {
+	Params GetBroadcastsParams
+}
+
+type GetBroadcastsResponseObject interface {
+	VisitGetBroadcastsResponse(w http.ResponseWriter) error
+}
+
+type GetBroadcasts200JSONResponse BroadcastsPage
+
+func (response GetBroadcasts200JSONResponse) VisitGetBroadcastsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBroadcasts400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetBroadcasts400ApplicationProblemPlusJSONResponse) VisitGetBroadcastsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBroadcasts401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetBroadcasts401ApplicationProblemPlusJSONResponse) VisitGetBroadcastsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBroadcasts403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetBroadcasts403ApplicationProblemPlusJSONResponse) VisitGetBroadcastsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostBroadcastRequestObject struct {
+	Params PostBroadcastParams
+	Body   *PostBroadcastJSONRequestBody
+}
+
+type PostBroadcastResponseObject interface {
+	VisitPostBroadcastResponse(w http.ResponseWriter) error
+}
+
+type PostBroadcast202ResponseHeaders struct {
+	Location   *string
+	RetryAfter *int
+}
+
+type PostBroadcast202JSONResponse struct {
+	Body    Broadcast
+	Headers PostBroadcast202ResponseHeaders
+}
+
+func (response PostBroadcast202JSONResponse) VisitPostBroadcastResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.Location != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Location", *response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Location: %w", err)
+			}
+			w.Header().Set("Location", v)
+		}
+	}
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostBroadcast400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PostBroadcast400ApplicationProblemPlusJSONResponse) VisitPostBroadcastResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostBroadcast401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PostBroadcast401ApplicationProblemPlusJSONResponse) VisitPostBroadcastResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostBroadcast403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response PostBroadcast403ApplicationProblemPlusJSONResponse) VisitPostBroadcastResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostBroadcast429ApplicationProblemPlusJSONResponse struct {
+	RateLimitedApplicationProblemPlusJSONResponse
+}
+
+func (response PostBroadcast429ApplicationProblemPlusJSONResponse) VisitPostBroadcastResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchBroadcastReadRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params PatchBroadcastReadParams
+}
+
+type PatchBroadcastReadResponseObject interface {
+	VisitPatchBroadcastReadResponse(w http.ResponseWriter) error
+}
+
+type PatchBroadcastRead200JSONResponse BroadcastReadResult
+
+func (response PatchBroadcastRead200JSONResponse) VisitPatchBroadcastReadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchBroadcastRead400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PatchBroadcastRead400ApplicationProblemPlusJSONResponse) VisitPatchBroadcastReadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchBroadcastRead401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PatchBroadcastRead401ApplicationProblemPlusJSONResponse) VisitPatchBroadcastReadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchBroadcastRead404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response PatchBroadcastRead404ApplicationProblemPlusJSONResponse) VisitPatchBroadcastReadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBulletinsRequestObject struct {
+	Params GetBulletinsParams
+}
+
+type GetBulletinsResponseObject interface {
+	VisitGetBulletinsResponse(w http.ResponseWriter) error
+}
+
+type GetBulletins200JSONResponse BulletinsPage
+
+func (response GetBulletins200JSONResponse) VisitGetBulletinsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBulletins400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetBulletins400ApplicationProblemPlusJSONResponse) VisitGetBulletinsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBulletins401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetBulletins401ApplicationProblemPlusJSONResponse) VisitGetBulletinsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostBulletinRequestObject struct {
+	Params PostBulletinParams
+	Body   *PostBulletinJSONRequestBody
+}
+
+type PostBulletinResponseObject interface {
+	VisitPostBulletinResponse(w http.ResponseWriter) error
+}
+
+type PostBulletin201ResponseHeaders struct {
+	Location *string
+}
+
+type PostBulletin201JSONResponse struct {
+	Body    Bulletin
+	Headers PostBulletin201ResponseHeaders
+}
+
+func (response PostBulletin201JSONResponse) VisitPostBulletinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.Location != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Location", *response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Location: %w", err)
+			}
+			w.Header().Set("Location", v)
+		}
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostBulletin400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PostBulletin400ApplicationProblemPlusJSONResponse) VisitPostBulletinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostBulletin401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PostBulletin401ApplicationProblemPlusJSONResponse) VisitPostBulletinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostBulletin403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response PostBulletin403ApplicationProblemPlusJSONResponse) VisitPostBulletinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteBulletinRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params DeleteBulletinParams
+}
+
+type DeleteBulletinResponseObject interface {
+	VisitDeleteBulletinResponse(w http.ResponseWriter) error
+}
+
+type DeleteBulletin204Response struct {
+}
+
+func (response DeleteBulletin204Response) VisitDeleteBulletinResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteBulletin401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteBulletin401ApplicationProblemPlusJSONResponse) VisitDeleteBulletinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteBulletin403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteBulletin403ApplicationProblemPlusJSONResponse) VisitDeleteBulletinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteBulletin404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteBulletin404ApplicationProblemPlusJSONResponse) VisitDeleteBulletinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBulletinRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetBulletinResponseObject interface {
+	VisitGetBulletinResponse(w http.ResponseWriter) error
+}
+
+type GetBulletin200JSONResponse Bulletin
+
+func (response GetBulletin200JSONResponse) VisitGetBulletinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBulletin400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetBulletin400ApplicationProblemPlusJSONResponse) VisitGetBulletinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBulletin401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetBulletin401ApplicationProblemPlusJSONResponse) VisitGetBulletinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBulletin404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetBulletin404ApplicationProblemPlusJSONResponse) VisitGetBulletinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchBulletinRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params PatchBulletinParams
+	Body   *PatchBulletinJSONRequestBody
+}
+
+type PatchBulletinResponseObject interface {
+	VisitPatchBulletinResponse(w http.ResponseWriter) error
+}
+
+type PatchBulletin200JSONResponse Bulletin
+
+func (response PatchBulletin200JSONResponse) VisitPatchBulletinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchBulletin400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PatchBulletin400ApplicationProblemPlusJSONResponse) VisitPatchBulletinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchBulletin401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PatchBulletin401ApplicationProblemPlusJSONResponse) VisitPatchBulletinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchBulletin403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response PatchBulletin403ApplicationProblemPlusJSONResponse) VisitPatchBulletinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchBulletin404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response PatchBulletin404ApplicationProblemPlusJSONResponse) VisitPatchBulletinResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -6720,6 +8502,43 @@ func (response GetClassStatistics404ApplicationProblemPlusJSONResponse) VisitGet
 	return err
 }
 
+type GetContentUnreadCountsRequestObject struct {
+}
+
+type GetContentUnreadCountsResponseObject interface {
+	VisitGetContentUnreadCountsResponse(w http.ResponseWriter) error
+}
+
+type GetContentUnreadCounts200JSONResponse ContentUnreadCounts
+
+func (response GetContentUnreadCounts200JSONResponse) VisitGetContentUnreadCountsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetContentUnreadCounts401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetContentUnreadCounts401ApplicationProblemPlusJSONResponse) VisitGetContentUnreadCountsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetContestCalendarRequestObject struct {
 	Params GetContestCalendarParams
 }
@@ -6926,6 +8745,423 @@ func (response GetContestMatrix404ApplicationProblemPlusJSONResponse) VisitGetCo
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConversationsRequestObject struct {
+	Params GetConversationsParams
+}
+
+type GetConversationsResponseObject interface {
+	VisitGetConversationsResponse(w http.ResponseWriter) error
+}
+
+type GetConversations200JSONResponse ConversationsPage
+
+func (response GetConversations200JSONResponse) VisitGetConversationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConversations400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetConversations400ApplicationProblemPlusJSONResponse) VisitGetConversationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConversations401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetConversations401ApplicationProblemPlusJSONResponse) VisitGetConversationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostConversationRequestObject struct {
+	Params PostConversationParams
+	Body   *PostConversationJSONRequestBody
+}
+
+type PostConversationResponseObject interface {
+	VisitPostConversationResponse(w http.ResponseWriter) error
+}
+
+type PostConversation200JSONResponse ConversationSummary
+
+func (response PostConversation200JSONResponse) VisitPostConversationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostConversation201ResponseHeaders struct {
+	Location *string
+}
+
+type PostConversation201JSONResponse struct {
+	Body    ConversationSummary
+	Headers PostConversation201ResponseHeaders
+}
+
+func (response PostConversation201JSONResponse) VisitPostConversationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.Location != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Location", *response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Location: %w", err)
+			}
+			w.Header().Set("Location", v)
+		}
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostConversation400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PostConversation400ApplicationProblemPlusJSONResponse) VisitPostConversationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostConversation401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PostConversation401ApplicationProblemPlusJSONResponse) VisitPostConversationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostConversation404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response PostConversation404ApplicationProblemPlusJSONResponse) VisitPostConversationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostConversation422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response PostConversation422ApplicationProblemPlusJSONResponse) VisitPostConversationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchConversationRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params PatchConversationParams
+}
+
+type PatchConversationResponseObject interface {
+	VisitPatchConversationResponse(w http.ResponseWriter) error
+}
+
+type PatchConversation200JSONResponse ConversationReadReceipt
+
+func (response PatchConversation200JSONResponse) VisitPatchConversationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchConversation400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PatchConversation400ApplicationProblemPlusJSONResponse) VisitPatchConversationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchConversation401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PatchConversation401ApplicationProblemPlusJSONResponse) VisitPatchConversationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchConversation404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response PatchConversation404ApplicationProblemPlusJSONResponse) VisitPatchConversationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConversationMessagesRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params GetConversationMessagesParams
+}
+
+type GetConversationMessagesResponseObject interface {
+	VisitGetConversationMessagesResponse(w http.ResponseWriter) error
+}
+
+type GetConversationMessages200JSONResponse MessagesPage
+
+func (response GetConversationMessages200JSONResponse) VisitGetConversationMessagesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConversationMessages400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetConversationMessages400ApplicationProblemPlusJSONResponse) VisitGetConversationMessagesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConversationMessages401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetConversationMessages401ApplicationProblemPlusJSONResponse) VisitGetConversationMessagesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConversationMessages404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetConversationMessages404ApplicationProblemPlusJSONResponse) VisitGetConversationMessagesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostConversationMessageRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params PostConversationMessageParams
+	Body   *PostConversationMessageJSONRequestBody
+}
+
+type PostConversationMessageResponseObject interface {
+	VisitPostConversationMessageResponse(w http.ResponseWriter) error
+}
+
+type PostConversationMessage201ResponseHeaders struct {
+	Location *string
+}
+
+type PostConversationMessage201JSONResponse struct {
+	Body    Message
+	Headers PostConversationMessage201ResponseHeaders
+}
+
+func (response PostConversationMessage201JSONResponse) VisitPostConversationMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.Location != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Location", *response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Location: %w", err)
+			}
+			w.Header().Set("Location", v)
+		}
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostConversationMessage400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PostConversationMessage400ApplicationProblemPlusJSONResponse) VisitPostConversationMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostConversationMessage401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PostConversationMessage401ApplicationProblemPlusJSONResponse) VisitPostConversationMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostConversationMessage404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response PostConversationMessage404ApplicationProblemPlusJSONResponse) VisitPostConversationMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostConversationMessage422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response PostConversationMessage422ApplicationProblemPlusJSONResponse) VisitPostConversationMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -8287,22 +10523,6 @@ func (response DeleteCultureHonor403ApplicationProblemPlusJSONResponse) VisitDel
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type DeleteCultureHonor404ApplicationProblemPlusJSONResponse struct {
-	NotFoundApplicationProblemPlusJSONResponse
-}
-
-func (response DeleteCultureHonor404ApplicationProblemPlusJSONResponse) VisitDeleteCultureHonorResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -10969,6 +13189,30 @@ type StrictServerInterface interface {
 	// GetAchievements 成就定义与进度
 	// (GET /api/achievements)
 	GetAchievements(ctx context.Context, request GetAchievementsRequestObject) (GetAchievementsResponseObject, error)
+	// GetBroadcasts 群发消息中心
+	// (GET /api/broadcasts)
+	GetBroadcasts(ctx context.Context, request GetBroadcastsRequestObject) (GetBroadcastsResponseObject, error)
+	// PostBroadcast 发送群发（staff，异步投递）
+	// (POST /api/broadcasts)
+	PostBroadcast(ctx context.Context, request PostBroadcastRequestObject) (PostBroadcastResponseObject, error)
+	// PatchBroadcastRead 标记群发已读
+	// (PATCH /api/broadcasts/{id}/read)
+	PatchBroadcastRead(ctx context.Context, request PatchBroadcastReadRequestObject) (PatchBroadcastReadResponseObject, error)
+	// GetBulletins 公告列表
+	// (GET /api/bulletins)
+	GetBulletins(ctx context.Context, request GetBulletinsRequestObject) (GetBulletinsResponseObject, error)
+	// PostBulletin 发布公告（staff）
+	// (POST /api/bulletins)
+	PostBulletin(ctx context.Context, request PostBulletinRequestObject) (PostBulletinResponseObject, error)
+	// DeleteBulletin 删除公告（staff）
+	// (DELETE /api/bulletins/{id})
+	DeleteBulletin(ctx context.Context, request DeleteBulletinRequestObject) (DeleteBulletinResponseObject, error)
+	// GetBulletin 公告详情
+	// (GET /api/bulletins/{id})
+	GetBulletin(ctx context.Context, request GetBulletinRequestObject) (GetBulletinResponseObject, error)
+	// PatchBulletin 更新公告（staff）
+	// (PATCH /api/bulletins/{id})
+	PatchBulletin(ctx context.Context, request PatchBulletinRequestObject) (PatchBulletinResponseObject, error)
 	// PostClassMerge 合并班级（管理员）
 	// (POST /api/class-merges)
 	PostClassMerge(ctx context.Context, request PostClassMergeRequestObject) (PostClassMergeResponseObject, error)
@@ -10993,6 +13237,9 @@ type StrictServerInterface interface {
 	// GetClassStatistics 班级统计
 	// (GET /api/classes/{id}/statistics)
 	GetClassStatistics(ctx context.Context, request GetClassStatisticsRequestObject) (GetClassStatisticsResponseObject, error)
+	// GetContentUnreadCounts 内容未读红点
+	// (GET /api/content/unread-counts)
+	GetContentUnreadCounts(ctx context.Context, request GetContentUnreadCountsRequestObject) (GetContentUnreadCountsResponseObject, error)
 	// GetContestCalendar 比赛赛历
 	// (GET /api/contest-calendar)
 	GetContestCalendar(ctx context.Context, request GetContestCalendarRequestObject) (GetContestCalendarResponseObject, error)
@@ -11002,6 +13249,21 @@ type StrictServerInterface interface {
 	// GetContestMatrix 比赛站内榜
 	// (GET /api/contests/{id}/matrix)
 	GetContestMatrix(ctx context.Context, request GetContestMatrixRequestObject) (GetContestMatrixResponseObject, error)
+	// GetConversations 我的会话列表
+	// (GET /api/conversations)
+	GetConversations(ctx context.Context, request GetConversationsRequestObject) (GetConversationsResponseObject, error)
+	// PostConversation 发起会话（get-or-create）
+	// (POST /api/conversations)
+	PostConversation(ctx context.Context, request PostConversationRequestObject) (PostConversationResponseObject, error)
+	// PatchConversation 标记会话已读
+	// (PATCH /api/conversations/{id})
+	PatchConversation(ctx context.Context, request PatchConversationRequestObject) (PatchConversationResponseObject, error)
+	// GetConversationMessages 会话消息列表
+	// (GET /api/conversations/{id}/messages)
+	GetConversationMessages(ctx context.Context, request GetConversationMessagesRequestObject) (GetConversationMessagesResponseObject, error)
+	// PostConversationMessage 发送私信
+	// (POST /api/conversations/{id}/messages)
+	PostConversationMessage(ctx context.Context, request PostConversationMessageRequestObject) (PostConversationMessageResponseObject, error)
 	// GetCultureArticles 文化文章列表
 	// (GET /api/culture/articles)
 	GetCultureArticles(ctx context.Context, request GetCultureArticlesRequestObject) (GetCultureArticlesResponseObject, error)
@@ -11198,6 +13460,238 @@ func (sh *strictHandler) GetAchievements(w http.ResponseWriter, r *http.Request)
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetAchievementsResponseObject); ok {
 		if err := validResponse.VisitGetAchievementsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetBroadcasts operation middleware
+func (sh *strictHandler) GetBroadcasts(w http.ResponseWriter, r *http.Request, params GetBroadcastsParams) {
+	var request GetBroadcastsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetBroadcasts(ctx, request.(GetBroadcastsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetBroadcasts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetBroadcastsResponseObject); ok {
+		if err := validResponse.VisitGetBroadcastsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PostBroadcast operation middleware
+func (sh *strictHandler) PostBroadcast(w http.ResponseWriter, r *http.Request, params PostBroadcastParams) {
+	var request PostBroadcastRequestObject
+
+	request.Params = params
+
+	var body PostBroadcastJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PostBroadcast(ctx, request.(PostBroadcastRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PostBroadcast")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PostBroadcastResponseObject); ok {
+		if err := validResponse.VisitPostBroadcastResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PatchBroadcastRead operation middleware
+func (sh *strictHandler) PatchBroadcastRead(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PatchBroadcastReadParams) {
+	var request PatchBroadcastReadRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PatchBroadcastRead(ctx, request.(PatchBroadcastReadRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PatchBroadcastRead")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PatchBroadcastReadResponseObject); ok {
+		if err := validResponse.VisitPatchBroadcastReadResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetBulletins operation middleware
+func (sh *strictHandler) GetBulletins(w http.ResponseWriter, r *http.Request, params GetBulletinsParams) {
+	var request GetBulletinsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetBulletins(ctx, request.(GetBulletinsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetBulletins")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetBulletinsResponseObject); ok {
+		if err := validResponse.VisitGetBulletinsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PostBulletin operation middleware
+func (sh *strictHandler) PostBulletin(w http.ResponseWriter, r *http.Request, params PostBulletinParams) {
+	var request PostBulletinRequestObject
+
+	request.Params = params
+
+	var body PostBulletinJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PostBulletin(ctx, request.(PostBulletinRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PostBulletin")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PostBulletinResponseObject); ok {
+		if err := validResponse.VisitPostBulletinResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteBulletin operation middleware
+func (sh *strictHandler) DeleteBulletin(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params DeleteBulletinParams) {
+	var request DeleteBulletinRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteBulletin(ctx, request.(DeleteBulletinRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteBulletin")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteBulletinResponseObject); ok {
+		if err := validResponse.VisitDeleteBulletinResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetBulletin operation middleware
+func (sh *strictHandler) GetBulletin(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetBulletinRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetBulletin(ctx, request.(GetBulletinRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetBulletin")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetBulletinResponseObject); ok {
+		if err := validResponse.VisitGetBulletinResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PatchBulletin operation middleware
+func (sh *strictHandler) PatchBulletin(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PatchBulletinParams) {
+	var request PatchBulletinRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	var body PatchBulletinJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PatchBulletin(ctx, request.(PatchBulletinRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PatchBulletin")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PatchBulletinResponseObject); ok {
+		if err := validResponse.VisitPatchBulletinResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -11437,6 +13931,30 @@ func (sh *strictHandler) GetClassStatistics(w http.ResponseWriter, r *http.Reque
 	}
 }
 
+// GetContentUnreadCounts operation middleware
+func (sh *strictHandler) GetContentUnreadCounts(w http.ResponseWriter, r *http.Request) {
+	var request GetContentUnreadCountsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetContentUnreadCounts(ctx, request.(GetContentUnreadCountsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetContentUnreadCounts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetContentUnreadCountsResponseObject); ok {
+		if err := validResponse.VisitGetContentUnreadCountsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetContestCalendar operation middleware
 func (sh *strictHandler) GetContestCalendar(w http.ResponseWriter, r *http.Request, params GetContestCalendarParams) {
 	var request GetContestCalendarRequestObject
@@ -11508,6 +14026,153 @@ func (sh *strictHandler) GetContestMatrix(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetContestMatrixResponseObject); ok {
 		if err := validResponse.VisitGetContestMatrixResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetConversations operation middleware
+func (sh *strictHandler) GetConversations(w http.ResponseWriter, r *http.Request, params GetConversationsParams) {
+	var request GetConversationsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetConversations(ctx, request.(GetConversationsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetConversations")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetConversationsResponseObject); ok {
+		if err := validResponse.VisitGetConversationsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PostConversation operation middleware
+func (sh *strictHandler) PostConversation(w http.ResponseWriter, r *http.Request, params PostConversationParams) {
+	var request PostConversationRequestObject
+
+	request.Params = params
+
+	var body PostConversationJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PostConversation(ctx, request.(PostConversationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PostConversation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PostConversationResponseObject); ok {
+		if err := validResponse.VisitPostConversationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PatchConversation operation middleware
+func (sh *strictHandler) PatchConversation(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PatchConversationParams) {
+	var request PatchConversationRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PatchConversation(ctx, request.(PatchConversationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PatchConversation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PatchConversationResponseObject); ok {
+		if err := validResponse.VisitPatchConversationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetConversationMessages operation middleware
+func (sh *strictHandler) GetConversationMessages(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params GetConversationMessagesParams) {
+	var request GetConversationMessagesRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetConversationMessages(ctx, request.(GetConversationMessagesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetConversationMessages")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetConversationMessagesResponseObject); ok {
+		if err := validResponse.VisitGetConversationMessagesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PostConversationMessage operation middleware
+func (sh *strictHandler) PostConversationMessage(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PostConversationMessageParams) {
+	var request PostConversationMessageRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	var body PostConversationMessageJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PostConversationMessage(ctx, request.(PostConversationMessageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PostConversationMessage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PostConversationMessageResponseObject); ok {
+		if err := validResponse.VisitPostConversationMessageResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
