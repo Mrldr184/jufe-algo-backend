@@ -193,6 +193,16 @@ func TestMaskedDetail(t *testing.T) {
 	}
 }
 
+func TestMaskedDetailPreservesLargeNumbers(t *testing.T) {
+	got, err := maskedDetail(json.RawMessage(`{"big":9007199254740993}`))
+	if err != nil {
+		t.Fatalf("maskedDetail = %v", err)
+	}
+	if !strings.Contains(string(got), "9007199254740993") {
+		t.Fatalf("large integer lost precision: %s", got)
+	}
+}
+
 func TestMaskDetailLargeStringValue(t *testing.T) {
 	// A long non-sensitive string is preserved (only the structure budget is capped).
 	long := strings.Repeat("a", 4096)

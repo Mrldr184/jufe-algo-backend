@@ -9,6 +9,7 @@
 package adm
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -113,8 +114,11 @@ func maskedDetail(raw json.RawMessage) (json.RawMessage, error) {
 	if len(raw) == 0 || string(raw) == "null" {
 		return json.RawMessage(`{}`), nil
 	}
+	// UseNumber keeps large integers byte-exact through unmask -> re-encode.
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
 	var detail map[string]any
-	if err := json.Unmarshal(raw, &detail); err != nil {
+	if err := decoder.Decode(&detail); err != nil {
 		return nil, fmt.Errorf("audit: detail must be a JSON object: %w", err)
 	}
 	if detail == nil {
