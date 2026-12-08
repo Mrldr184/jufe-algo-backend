@@ -10,6 +10,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/oapi-codegen/runtime"
 	openapi_types "github.com/oapi-codegen/runtime/types"
@@ -87,6 +88,60 @@ func (e ErrorCode) Valid() bool {
 	}
 }
 
+// Defines values for PluginClaimResponseChallengeMethod.
+const (
+	S256 PluginClaimResponseChallengeMethod = "S256"
+)
+
+// Valid indicates whether the value is a known member of the PluginClaimResponseChallengeMethod enum.
+func (e PluginClaimResponseChallengeMethod) Valid() bool {
+	switch e {
+	case S256:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PluginPlatform.
+const (
+	LUOGU PluginPlatform = "LUOGU"
+	QOJ   PluginPlatform = "QOJ"
+)
+
+// Valid indicates whether the value is a known member of the PluginPlatform enum.
+func (e PluginPlatform) Valid() bool {
+	switch e {
+	case LUOGU:
+		return true
+	case QOJ:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PluginSyncSessionStatus2.
+const (
+	ACTIVE     PluginSyncSessionStatus2 = "ACTIVE"
+	DONE       PluginSyncSessionStatus2 = "DONE"
+	TERMINATED PluginSyncSessionStatus2 = "TERMINATED"
+)
+
+// Valid indicates whether the value is a known member of the PluginSyncSessionStatus2 enum.
+func (e PluginSyncSessionStatus2) Valid() bool {
+	switch e {
+	case ACTIVE:
+		return true
+	case DONE:
+		return true
+	case TERMINATED:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for UserRole.
 const (
 	ADMIN     UserRole = "ADMIN"
@@ -105,6 +160,45 @@ func (e UserRole) Valid() bool {
 	case STUDENT:
 		return true
 	case TEACHER:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for Verdict.
+const (
+	AC                  Verdict = "AC"
+	COMPILEERROR        Verdict = "COMPILE_ERROR"
+	MEMORYLIMITEXCEEDED Verdict = "MEMORY_LIMIT_EXCEEDED"
+	OUTPUTLIMITEXCEEDED Verdict = "OUTPUT_LIMIT_EXCEEDED"
+	PRESENTATIONERROR   Verdict = "PRESENTATION_ERROR"
+	RUNTIMEERROR        Verdict = "RUNTIME_ERROR"
+	TIMELIMITEXCEEDED   Verdict = "TIME_LIMIT_EXCEEDED"
+	UNKNOWN             Verdict = "UNKNOWN"
+	WRONGANSWER         Verdict = "WRONG_ANSWER"
+)
+
+// Valid indicates whether the value is a known member of the Verdict enum.
+func (e Verdict) Valid() bool {
+	switch e {
+	case AC:
+		return true
+	case COMPILEERROR:
+		return true
+	case MEMORYLIMITEXCEEDED:
+		return true
+	case OUTPUTLIMITEXCEEDED:
+		return true
+	case PRESENTATIONERROR:
+		return true
+	case RUNTIMEERROR:
+		return true
+	case TIMELIMITEXCEEDED:
+		return true
+	case UNKNOWN:
+		return true
+	case WRONGANSWER:
 		return true
 	default:
 		return false
@@ -148,6 +242,173 @@ type PasswordChangeRequest struct {
 
 	// NewPassword 新密码（10..128；不得与当前密码相同）。
 	NewPassword string `json:"new_password"`
+}
+
+// PluginClaimRequest 领取请求：凭证就是 body 里的 claim_code。
+type PluginClaimRequest struct {
+	// ClaimCode 授权页显示的一次性领取码（服务端只存哈希）。
+	ClaimCode string `json:"claim_code"`
+}
+
+// PluginClaimResponse 一次性 code；用于 PKCE 交换，不得持久化。
+type PluginClaimResponse struct {
+	// ChallengeMethod PKCE 方法固定 S256。
+	ChallengeMethod *PluginClaimResponseChallengeMethod `json:"challenge_method,omitempty"`
+	ExpiresAt       time.Time                           `json:"expires_at"`
+
+	// PluginCode 一次性 code（仅本次返回；不写日志、不入示例）。
+	PluginCode *string `json:"plugin_code,omitempty"`
+}
+
+// PluginClaimResponseChallengeMethod PKCE 方法固定 S256。
+type PluginClaimResponseChallengeMethod string
+
+// PluginPlatform 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ 服务端抓取已硬禁用）。
+//
+// Example: LUOGU
+type PluginPlatform string
+
+// PluginSyncLimits 会话硬上限（按平台：洛谷 500 页/10000 条；QOJ 200 页/20000 条）。
+type PluginSyncLimits struct {
+	MaxPages   int `json:"max_pages"`
+	MaxRecords int `json:"max_records"`
+	PerPage    int `json:"per_page"`
+}
+
+// PluginSyncPageReceipt 分页回执（幂等：重复页返回 duplicated=true，不重复计数）。
+type PluginSyncPageReceipt struct {
+	// Accepted 本页实际落库（去重后）条数。
+	Accepted   int     `json:"accepted"`
+	Checkpoint *string `json:"checkpoint"`
+
+	// Completed 远程结束/断点达成时为 true。
+	Completed        bool `json:"completed"`
+	Duplicated       bool `json:"duplicated"`
+	NextExpectedPage *int `json:"next_expected_page,omitempty"`
+	Page             int  `json:"page"`
+}
+
+// PluginSyncPageRequest 一页数据。第 1 页起、页内条数不得超过会话 per_page。
+type PluginSyncPageRequest struct {
+	// Checkpoint 客户端断点（不透明字符串）。
+	Checkpoint *string `json:"checkpoint"`
+
+	// Digest 本页内容的 SHA-256（服务端复核；不一致返回 422）。
+	Digest  string             `json:"digest"`
+	HasNext bool               `json:"has_next"`
+	Page    int                `json:"page"`
+	Records []PluginSyncRecord `json:"records"`
+}
+
+// PluginSyncRecord 单条提交记录（插件上报的最小字段集；服务端不补合成行）。
+type PluginSyncRecord struct {
+	// ContestId 平台比赛号；空串表示非比赛提交。
+	ContestId        *string `json:"contest_id,omitempty"`
+	ExternalSubmitId string  `json:"external_submit_id"`
+	Language         *string `json:"language,omitempty"`
+	ProblemKey       string  `json:"problem_key"`
+	ProblemName      *string `json:"problem_name,omitempty"`
+
+	// Solved 该记录是否使题目首次通过（插件判定，服务端仍按 problem_key 去重）。
+	Solved      *bool     `json:"solved,omitempty"`
+	SubmittedAt time.Time `json:"submitted_at"`
+
+	// Verdict 判题结果（ojdata.submissions.verdict CHECK）。AC=通过；其余为失败详情；UNKNOWN=平台未给出可识别状态。
+	//
+	// Example: AC
+	Verdict Verdict `json:"verdict"`
+}
+
+// PluginSyncSession 会话创建/恢复结果。
+type PluginSyncSession struct {
+	ExpectedPage int       `json:"expected_page"`
+	ExpiresAt    time.Time `json:"expires_at"`
+
+	// Limits 会话硬上限（按平台：洛谷 500 页/10000 条；QOJ 200 页/20000 条）。
+	Limits PluginSyncLimits `json:"limits"`
+
+	// PageDelaySeconds 建议的页间延迟（旧脚本据此节流）。
+	PageDelaySeconds int                `json:"page_delay_seconds"`
+	SessionId        openapi_types.UUID `json:"session_id"`
+
+	// SessionToken 会话 token（仅本次返回；后续分页/状态请求放 X-Plugin-Session-Token）。
+	SessionToken *string `json:"session_token,omitempty"`
+}
+
+// PluginSyncSessionCreateRequest 创建/恢复同步会话请求。
+type PluginSyncSessionCreateRequest struct {
+	// PerPage 每页条数（洛谷 ≤20；QOJ ≤100）。
+	PerPage int `json:"per_page"`
+
+	// Platform 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ 服务端抓取已硬禁用）。
+	//
+	// Example: LUOGU
+	Platform PluginPlatform `json:"platform"`
+
+	// RemoteCount 远端报告的总条数（服务端据此算 pages=ceil(records/per_page) 并硬校验）。
+	RemoteCount int `json:"remote_count"`
+
+	// RequestId 客户端请求 id；同 id 重放返回同一会话（幂等）。
+	RequestId string `json:"request_id"`
+}
+
+// PluginSyncSessionStatus 会话状态（完成后可幂等读取）。
+type PluginSyncSessionStatus struct {
+	Checkpoint    *string   `json:"checkpoint"`
+	Completed     bool      `json:"completed"`
+	ExpectedPage  int       `json:"expected_page"`
+	ExpiresAt     time.Time `json:"expires_at"`
+	LastError     *string   `json:"last_error"`
+	PagesReceived int       `json:"pages_received"`
+
+	// Platform 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ 服务端抓取已硬禁用）。
+	//
+	// Example: LUOGU
+	Platform        PluginPlatform     `json:"platform"`
+	RecordsReceived int                `json:"records_received"`
+	SessionId       openapi_types.UUID `json:"session_id"`
+
+	// Status 插件同步会话状态（会话表由插件同步作业维护，PG 30min TTL；不进 oj schema 的 CHECK，属运行态）。
+	//
+	// Example: ACTIVE
+	Status PluginSyncSessionStatus2 `json:"status"`
+}
+
+// PluginSyncSessionStatus2 插件同步会话状态（会话表由插件同步作业维护，PG 30min TTL；不进 oj schema 的 CHECK，属运行态）。
+//
+// Example: ACTIVE
+type PluginSyncSessionStatus2 string
+
+// PluginTokenRequest code + PKCE verifier 交换 device token。
+type PluginTokenRequest struct {
+	// ClientKind 客户端类型（如 userscript）。
+	ClientKind *string `json:"client_kind,omitempty"`
+
+	// ClientVersion 脚本版本（用于排障，不参与鉴权）。
+	ClientVersion *string `json:"client_version,omitempty"`
+
+	// Code 上一步领取到的一次性 code。
+	Code string `json:"code"`
+
+	// CodeVerifier PKCE verifier（43..128 字符 base64url）。
+	CodeVerifier string `json:"code_verifier"`
+
+	// RiskVersion 用户确认过的风险协议版本；与当前不一致返回 422（要求重新授权）。
+	RiskVersion *string `json:"risk_version,omitempty"`
+}
+
+// PluginTokenResponse device token（一次性下发；写入本地存储，不得回传服务端以外的地方）。
+type PluginTokenResponse struct {
+	ExpiresAt time.Time `json:"expires_at"`
+
+	// RiskVersion 本次授权对应的风险协议版本。
+	RiskVersion *string `json:"risk_version,omitempty"`
+
+	// Scope 授权范围；固定 oj.sync。
+	Scope string `json:"scope"`
+
+	// Token device token 明文（仅本次响应；服务端只存 SHA-256）。
+	Token *string `json:"token,omitempty"`
 }
 
 // Problem RFC 9457 problem details。所有错误（handler、Session/CSRF/限流中间件、Nginx error_page）均为
@@ -249,8 +510,22 @@ type UserSummary struct {
 	Username string `json:"username"`
 }
 
+// Verdict 判题结果（ojdata.submissions.verdict CHECK）。AC=通过；其余为失败详情；UNKNOWN=平台未给出可识别状态。
+//
+// Example: AC
+type Verdict string
+
 // CsrfToken defines model for CsrfToken.
 type CsrfToken = string
+
+// PluginProtocolVersion defines model for PluginProtocolVersion.
+type PluginProtocolVersion = int
+
+// PluginSessionTokenHeader defines model for PluginSessionTokenHeader.
+type PluginSessionTokenHeader = string
+
+// PluginTokenHeader defines model for PluginTokenHeader.
+type PluginTokenHeader = string
 
 // BadRequest RFC 9457 problem details。所有错误（handler、Session/CSRF/限流中间件、Nginx error_page）均为
 // application/problem+json；未知/内部错误只回 INTERNAL + 通用文案，不回显内部信息。
@@ -287,6 +562,11 @@ type Unauthenticated = Problem
 // 扩展成员固定为 code/trace_id/metadata（RFC 9457 §3.2 允许的 extension members）。
 type Unprocessable = Problem
 
+// UpgradeRequired RFC 9457 problem details。所有错误（handler、Session/CSRF/限流中间件、Nginx error_page）均为
+// application/problem+json；未知/内部错误只回 INTERNAL + 通用文案，不回显内部信息。
+// 扩展成员固定为 code/trace_id/metadata（RFC 9457 §3.2 允许的 extension members）。
+type UpgradeRequired = Problem
+
 // PatchAuthPasswordParams defines parameters for PatchAuthPassword.
 type PatchAuthPasswordParams struct {
 	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
@@ -297,6 +577,45 @@ type PatchAuthPasswordParams struct {
 type DeleteAuthSessionParams struct {
 	// XCSRFToken 存在会话时必填（双提交）；无会话的匿名登出不校验。
 	XCSRFToken *string `json:"X-CSRF-Token,omitempty"`
+}
+
+// PostPluginClaimParams defines parameters for PostPluginClaim.
+type PostPluginClaimParams struct {
+	// XPluginProtocolVersion 插件协议版本（整数，最低 1）。低于服务端最低版本返回 426 UPGRADE_REQUIRED，脚本应提示用户升级。
+	XPluginProtocolVersion PluginProtocolVersion `json:"X-Plugin-Protocol-Version"`
+}
+
+// PostPluginSyncSessionParams defines parameters for PostPluginSyncSession.
+type PostPluginSyncSessionParams struct {
+	// XPluginProtocolVersion 插件协议版本（整数，最低 1）。低于服务端最低版本返回 426 UPGRADE_REQUIRED，脚本应提示用户升级。
+	XPluginProtocolVersion PluginProtocolVersion `json:"X-Plugin-Protocol-Version"`
+
+	// XPluginToken device token（90 天有效；仅在 POST /api/plugin/tokens 响应中发放一次；不读 Cookie）。
+	XPluginToken PluginTokenHeader `json:"X-Plugin-Token"`
+}
+
+// GetPluginSyncSessionParams defines parameters for GetPluginSyncSession.
+type GetPluginSyncSessionParams struct {
+	// XPluginProtocolVersion 插件协议版本（整数，最低 1）。低于服务端最低版本返回 426 UPGRADE_REQUIRED，脚本应提示用户升级。
+	XPluginProtocolVersion PluginProtocolVersion `json:"X-Plugin-Protocol-Version"`
+
+	// XPluginSessionToken 同步会话 token（30 分钟 TTL；由创建/恢复会话的响应发放，只对该会话有效）。
+	XPluginSessionToken PluginSessionTokenHeader `json:"X-Plugin-Session-Token"`
+}
+
+// PostPluginSyncSessionPageParams defines parameters for PostPluginSyncSessionPage.
+type PostPluginSyncSessionPageParams struct {
+	// XPluginProtocolVersion 插件协议版本（整数，最低 1）。低于服务端最低版本返回 426 UPGRADE_REQUIRED，脚本应提示用户升级。
+	XPluginProtocolVersion PluginProtocolVersion `json:"X-Plugin-Protocol-Version"`
+
+	// XPluginSessionToken 同步会话 token（30 分钟 TTL；由创建/恢复会话的响应发放，只对该会话有效）。
+	XPluginSessionToken PluginSessionTokenHeader `json:"X-Plugin-Session-Token"`
+}
+
+// PostPluginTokenParams defines parameters for PostPluginToken.
+type PostPluginTokenParams struct {
+	// XPluginProtocolVersion 插件协议版本（整数，最低 1）。低于服务端最低版本返回 426 UPGRADE_REQUIRED，脚本应提示用户升级。
+	XPluginProtocolVersion PluginProtocolVersion `json:"X-Plugin-Protocol-Version"`
 }
 
 // PostAuthClaimRegistrationJSONRequestBody defines body for PostAuthClaimRegistration for application/json ContentType.
@@ -310,6 +629,18 @@ type PostAuthSessionJSONRequestBody = LoginRequest
 
 // PostAuthTeacherRegistrationJSONRequestBody defines body for PostAuthTeacherRegistration for application/json ContentType.
 type PostAuthTeacherRegistrationJSONRequestBody = TeacherRegistrationRequest
+
+// PostPluginClaimJSONRequestBody defines body for PostPluginClaim for application/json ContentType.
+type PostPluginClaimJSONRequestBody = PluginClaimRequest
+
+// PostPluginSyncSessionJSONRequestBody defines body for PostPluginSyncSession for application/json ContentType.
+type PostPluginSyncSessionJSONRequestBody = PluginSyncSessionCreateRequest
+
+// PostPluginSyncSessionPageJSONRequestBody defines body for PostPluginSyncSessionPage for application/json ContentType.
+type PostPluginSyncSessionPageJSONRequestBody = PluginSyncPageRequest
+
+// PostPluginTokenJSONRequestBody defines body for PostPluginToken for application/json ContentType.
+type PostPluginTokenJSONRequestBody = PluginTokenRequest
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -331,6 +662,21 @@ type ServerInterface interface {
 	// PostAuthTeacherRegistration 教师邀请码注册
 	// (POST /api/auth/teacher-registrations)
 	PostAuthTeacherRegistration(w http.ResponseWriter, r *http.Request)
+	// PostPluginClaim 用领取码换一次性插件 code
+	// (POST /api/plugin/claims)
+	PostPluginClaim(w http.ResponseWriter, r *http.Request, params PostPluginClaimParams)
+	// PostPluginSyncSession 创建/恢复同步会话
+	// (POST /api/plugin/sync-sessions)
+	PostPluginSyncSession(w http.ResponseWriter, r *http.Request, params PostPluginSyncSessionParams)
+	// GetPluginSyncSession 同步会话状态
+	// (GET /api/plugin/sync-sessions/{id})
+	GetPluginSyncSession(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params GetPluginSyncSessionParams)
+	// PostPluginSyncSessionPage 上报一页同步数据
+	// (POST /api/plugin/sync-sessions/{id}/pages)
+	PostPluginSyncSessionPage(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PostPluginSyncSessionPageParams)
+	// PostPluginToken 用 code + PKCE verifier 换 device token
+	// (POST /api/plugin/tokens)
+	PostPluginToken(w http.ResponseWriter, r *http.Request, params PostPluginTokenParams)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -484,6 +830,318 @@ func (siw *ServerInterfaceWrapper) PostAuthTeacherRegistration(w http.ResponseWr
 	handler.ServeHTTP(w, r)
 }
 
+// PostPluginClaim operation middleware
+func (siw *ServerInterfaceWrapper) PostPluginClaim(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PostPluginClaimParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-Plugin-Protocol-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Plugin-Protocol-Version")]; found {
+		var XPluginProtocolVersion PluginProtocolVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Plugin-Protocol-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Plugin-Protocol-Version", valueList[0], &XPluginProtocolVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "integer", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Plugin-Protocol-Version", Err: err})
+			return
+		}
+
+		params.XPluginProtocolVersion = XPluginProtocolVersion
+
+	} else {
+		err := fmt.Errorf("Header parameter X-Plugin-Protocol-Version is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Plugin-Protocol-Version", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostPluginClaim(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostPluginSyncSession operation middleware
+func (siw *ServerInterfaceWrapper) PostPluginSyncSession(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PostPluginSyncSessionParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-Plugin-Protocol-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Plugin-Protocol-Version")]; found {
+		var XPluginProtocolVersion PluginProtocolVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Plugin-Protocol-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Plugin-Protocol-Version", valueList[0], &XPluginProtocolVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "integer", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Plugin-Protocol-Version", Err: err})
+			return
+		}
+
+		params.XPluginProtocolVersion = XPluginProtocolVersion
+
+	} else {
+		err := fmt.Errorf("Header parameter X-Plugin-Protocol-Version is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Plugin-Protocol-Version", Err: err})
+		return
+	}
+
+	// ------------- Required header parameter "X-Plugin-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Plugin-Token")]; found {
+		var XPluginToken PluginTokenHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Plugin-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Plugin-Token", valueList[0], &XPluginToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Plugin-Token", Err: err})
+			return
+		}
+
+		params.XPluginToken = XPluginToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-Plugin-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Plugin-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostPluginSyncSession(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetPluginSyncSession operation middleware
+func (siw *ServerInterfaceWrapper) GetPluginSyncSession(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetPluginSyncSessionParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-Plugin-Protocol-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Plugin-Protocol-Version")]; found {
+		var XPluginProtocolVersion PluginProtocolVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Plugin-Protocol-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Plugin-Protocol-Version", valueList[0], &XPluginProtocolVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "integer", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Plugin-Protocol-Version", Err: err})
+			return
+		}
+
+		params.XPluginProtocolVersion = XPluginProtocolVersion
+
+	} else {
+		err := fmt.Errorf("Header parameter X-Plugin-Protocol-Version is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Plugin-Protocol-Version", Err: err})
+		return
+	}
+
+	// ------------- Required header parameter "X-Plugin-Session-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Plugin-Session-Token")]; found {
+		var XPluginSessionToken PluginSessionTokenHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Plugin-Session-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Plugin-Session-Token", valueList[0], &XPluginSessionToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Plugin-Session-Token", Err: err})
+			return
+		}
+
+		params.XPluginSessionToken = XPluginSessionToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-Plugin-Session-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Plugin-Session-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPluginSyncSession(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostPluginSyncSessionPage operation middleware
+func (siw *ServerInterfaceWrapper) PostPluginSyncSessionPage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PostPluginSyncSessionPageParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-Plugin-Protocol-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Plugin-Protocol-Version")]; found {
+		var XPluginProtocolVersion PluginProtocolVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Plugin-Protocol-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Plugin-Protocol-Version", valueList[0], &XPluginProtocolVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "integer", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Plugin-Protocol-Version", Err: err})
+			return
+		}
+
+		params.XPluginProtocolVersion = XPluginProtocolVersion
+
+	} else {
+		err := fmt.Errorf("Header parameter X-Plugin-Protocol-Version is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Plugin-Protocol-Version", Err: err})
+		return
+	}
+
+	// ------------- Required header parameter "X-Plugin-Session-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Plugin-Session-Token")]; found {
+		var XPluginSessionToken PluginSessionTokenHeader
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Plugin-Session-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Plugin-Session-Token", valueList[0], &XPluginSessionToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Plugin-Session-Token", Err: err})
+			return
+		}
+
+		params.XPluginSessionToken = XPluginSessionToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-Plugin-Session-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Plugin-Session-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostPluginSyncSessionPage(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostPluginToken operation middleware
+func (siw *ServerInterfaceWrapper) PostPluginToken(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PostPluginTokenParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-Plugin-Protocol-Version" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-Plugin-Protocol-Version")]; found {
+		var XPluginProtocolVersion PluginProtocolVersion
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-Plugin-Protocol-Version", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-Plugin-Protocol-Version", valueList[0], &XPluginProtocolVersion, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "integer", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-Plugin-Protocol-Version", Err: err})
+			return
+		}
+
+		params.XPluginProtocolVersion = XPluginProtocolVersion
+
+	} else {
+		err := fmt.Errorf("Header parameter X-Plugin-Protocol-Version is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-Plugin-Protocol-Version", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostPluginToken(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -610,6 +1268,11 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/auth/claim-registrations", wrapper.PostAuthClaimRegistration)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/auth/teacher-registrations", wrapper.PostAuthTeacherRegistration)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/auth/password", wrapper.PatchAuthPassword)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/plugin/claims", wrapper.PostPluginClaim)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/plugin/tokens", wrapper.PostPluginToken)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/plugin/sync-sessions", wrapper.PostPluginSyncSession)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/plugin/sync-sessions/{id}/pages", wrapper.PostPluginSyncSessionPage)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/plugin/sync-sessions/{id}", wrapper.GetPluginSyncSession)
 
 	return m
 }
@@ -634,6 +1297,8 @@ type RateLimitedApplicationProblemPlusJSONResponse struct {
 type UnauthenticatedApplicationProblemPlusJSONResponse Problem
 
 type UnprocessableApplicationProblemPlusJSONResponse Problem
+
+type UpgradeRequiredApplicationProblemPlusJSONResponse Problem
 
 type PostAuthClaimRegistrationRequestObject struct {
 	Body *PostAuthClaimRegistrationJSONRequestBody
@@ -1126,6 +1791,620 @@ func (response PostAuthTeacherRegistration429ApplicationProblemPlusJSONResponse)
 	return err
 }
 
+type PostPluginClaimRequestObject struct {
+	Params PostPluginClaimParams
+	Body   *PostPluginClaimJSONRequestBody
+}
+
+type PostPluginClaimResponseObject interface {
+	VisitPostPluginClaimResponse(w http.ResponseWriter) error
+}
+
+type PostPluginClaim200JSONResponse PluginClaimResponse
+
+func (response PostPluginClaim200JSONResponse) VisitPostPluginClaimResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostPluginClaim400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PostPluginClaim400ApplicationProblemPlusJSONResponse) VisitPostPluginClaimResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostPluginClaim409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response PostPluginClaim409ApplicationProblemPlusJSONResponse) VisitPostPluginClaimResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostPluginClaim422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response PostPluginClaim422ApplicationProblemPlusJSONResponse) VisitPostPluginClaimResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostPluginClaim426ApplicationProblemPlusJSONResponse struct {
+	UpgradeRequiredApplicationProblemPlusJSONResponse
+}
+
+func (response PostPluginClaim426ApplicationProblemPlusJSONResponse) VisitPostPluginClaimResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UpgradeRequiredApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostPluginClaim429ApplicationProblemPlusJSONResponse struct {
+	RateLimitedApplicationProblemPlusJSONResponse
+}
+
+func (response PostPluginClaim429ApplicationProblemPlusJSONResponse) VisitPostPluginClaimResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostPluginSyncSessionRequestObject struct {
+	Params PostPluginSyncSessionParams
+	Body   *PostPluginSyncSessionJSONRequestBody
+}
+
+type PostPluginSyncSessionResponseObject interface {
+	VisitPostPluginSyncSessionResponse(w http.ResponseWriter) error
+}
+
+type PostPluginSyncSession200JSONResponse PluginSyncSession
+
+func (response PostPluginSyncSession200JSONResponse) VisitPostPluginSyncSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostPluginSyncSession201ResponseHeaders struct {
+	Location *string
+}
+
+type PostPluginSyncSession201JSONResponse struct {
+	Body    PluginSyncSession
+	Headers PostPluginSyncSession201ResponseHeaders
+}
+
+func (response PostPluginSyncSession201JSONResponse) VisitPostPluginSyncSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.Location != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Location", *response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Location: %w", err)
+			}
+			w.Header().Set("Location", v)
+		}
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostPluginSyncSession400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PostPluginSyncSession400ApplicationProblemPlusJSONResponse) VisitPostPluginSyncSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostPluginSyncSession401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PostPluginSyncSession401ApplicationProblemPlusJSONResponse) VisitPostPluginSyncSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostPluginSyncSession409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response PostPluginSyncSession409ApplicationProblemPlusJSONResponse) VisitPostPluginSyncSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostPluginSyncSession422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response PostPluginSyncSession422ApplicationProblemPlusJSONResponse) VisitPostPluginSyncSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostPluginSyncSession426ApplicationProblemPlusJSONResponse struct {
+	UpgradeRequiredApplicationProblemPlusJSONResponse
+}
+
+func (response PostPluginSyncSession426ApplicationProblemPlusJSONResponse) VisitPostPluginSyncSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UpgradeRequiredApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostPluginSyncSession429ApplicationProblemPlusJSONResponse struct {
+	RateLimitedApplicationProblemPlusJSONResponse
+}
+
+func (response PostPluginSyncSession429ApplicationProblemPlusJSONResponse) VisitPostPluginSyncSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPluginSyncSessionRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params GetPluginSyncSessionParams
+}
+
+type GetPluginSyncSessionResponseObject interface {
+	VisitGetPluginSyncSessionResponse(w http.ResponseWriter) error
+}
+
+type GetPluginSyncSession200JSONResponse PluginSyncSessionStatus
+
+func (response GetPluginSyncSession200JSONResponse) VisitGetPluginSyncSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPluginSyncSession400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetPluginSyncSession400ApplicationProblemPlusJSONResponse) VisitGetPluginSyncSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPluginSyncSession401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetPluginSyncSession401ApplicationProblemPlusJSONResponse) VisitGetPluginSyncSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPluginSyncSession404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetPluginSyncSession404ApplicationProblemPlusJSONResponse) VisitGetPluginSyncSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPluginSyncSession426ApplicationProblemPlusJSONResponse struct {
+	UpgradeRequiredApplicationProblemPlusJSONResponse
+}
+
+func (response GetPluginSyncSession426ApplicationProblemPlusJSONResponse) VisitGetPluginSyncSessionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UpgradeRequiredApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostPluginSyncSessionPageRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params PostPluginSyncSessionPageParams
+	Body   *PostPluginSyncSessionPageJSONRequestBody
+}
+
+type PostPluginSyncSessionPageResponseObject interface {
+	VisitPostPluginSyncSessionPageResponse(w http.ResponseWriter) error
+}
+
+type PostPluginSyncSessionPage200JSONResponse PluginSyncPageReceipt
+
+func (response PostPluginSyncSessionPage200JSONResponse) VisitPostPluginSyncSessionPageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostPluginSyncSessionPage400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PostPluginSyncSessionPage400ApplicationProblemPlusJSONResponse) VisitPostPluginSyncSessionPageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostPluginSyncSessionPage401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PostPluginSyncSessionPage401ApplicationProblemPlusJSONResponse) VisitPostPluginSyncSessionPageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostPluginSyncSessionPage404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response PostPluginSyncSessionPage404ApplicationProblemPlusJSONResponse) VisitPostPluginSyncSessionPageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostPluginSyncSessionPage409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response PostPluginSyncSessionPage409ApplicationProblemPlusJSONResponse) VisitPostPluginSyncSessionPageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostPluginSyncSessionPage422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response PostPluginSyncSessionPage422ApplicationProblemPlusJSONResponse) VisitPostPluginSyncSessionPageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostPluginSyncSessionPage426ApplicationProblemPlusJSONResponse struct {
+	UpgradeRequiredApplicationProblemPlusJSONResponse
+}
+
+func (response PostPluginSyncSessionPage426ApplicationProblemPlusJSONResponse) VisitPostPluginSyncSessionPageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UpgradeRequiredApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostPluginSyncSessionPage429ApplicationProblemPlusJSONResponse struct {
+	RateLimitedApplicationProblemPlusJSONResponse
+}
+
+func (response PostPluginSyncSessionPage429ApplicationProblemPlusJSONResponse) VisitPostPluginSyncSessionPageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostPluginTokenRequestObject struct {
+	Params PostPluginTokenParams
+	Body   *PostPluginTokenJSONRequestBody
+}
+
+type PostPluginTokenResponseObject interface {
+	VisitPostPluginTokenResponse(w http.ResponseWriter) error
+}
+
+type PostPluginToken200JSONResponse PluginTokenResponse
+
+func (response PostPluginToken200JSONResponse) VisitPostPluginTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostPluginToken400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PostPluginToken400ApplicationProblemPlusJSONResponse) VisitPostPluginTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostPluginToken401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PostPluginToken401ApplicationProblemPlusJSONResponse) VisitPostPluginTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostPluginToken422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response PostPluginToken422ApplicationProblemPlusJSONResponse) VisitPostPluginTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostPluginToken426ApplicationProblemPlusJSONResponse struct {
+	UpgradeRequiredApplicationProblemPlusJSONResponse
+}
+
+func (response PostPluginToken426ApplicationProblemPlusJSONResponse) VisitPostPluginTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UpgradeRequiredApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(426)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostPluginToken429ApplicationProblemPlusJSONResponse struct {
+	RateLimitedApplicationProblemPlusJSONResponse
+}
+
+func (response PostPluginToken429ApplicationProblemPlusJSONResponse) VisitPostPluginTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// PostAuthClaimRegistration 学生认领注册
@@ -1146,6 +2425,21 @@ type StrictServerInterface interface {
 	// PostAuthTeacherRegistration 教师邀请码注册
 	// (POST /api/auth/teacher-registrations)
 	PostAuthTeacherRegistration(ctx context.Context, request PostAuthTeacherRegistrationRequestObject) (PostAuthTeacherRegistrationResponseObject, error)
+	// PostPluginClaim 用领取码换一次性插件 code
+	// (POST /api/plugin/claims)
+	PostPluginClaim(ctx context.Context, request PostPluginClaimRequestObject) (PostPluginClaimResponseObject, error)
+	// PostPluginSyncSession 创建/恢复同步会话
+	// (POST /api/plugin/sync-sessions)
+	PostPluginSyncSession(ctx context.Context, request PostPluginSyncSessionRequestObject) (PostPluginSyncSessionResponseObject, error)
+	// GetPluginSyncSession 同步会话状态
+	// (GET /api/plugin/sync-sessions/{id})
+	GetPluginSyncSession(ctx context.Context, request GetPluginSyncSessionRequestObject) (GetPluginSyncSessionResponseObject, error)
+	// PostPluginSyncSessionPage 上报一页同步数据
+	// (POST /api/plugin/sync-sessions/{id}/pages)
+	PostPluginSyncSessionPage(ctx context.Context, request PostPluginSyncSessionPageRequestObject) (PostPluginSyncSessionPageResponseObject, error)
+	// PostPluginToken 用 code + PKCE verifier 换 device token
+	// (POST /api/plugin/tokens)
+	PostPluginToken(ctx context.Context, request PostPluginTokenRequestObject) (PostPluginTokenResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -1359,6 +2653,166 @@ func (sh *strictHandler) PostAuthTeacherRegistration(w http.ResponseWriter, r *h
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PostAuthTeacherRegistrationResponseObject); ok {
 		if err := validResponse.VisitPostAuthTeacherRegistrationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PostPluginClaim operation middleware
+func (sh *strictHandler) PostPluginClaim(w http.ResponseWriter, r *http.Request, params PostPluginClaimParams) {
+	var request PostPluginClaimRequestObject
+
+	request.Params = params
+
+	var body PostPluginClaimJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PostPluginClaim(ctx, request.(PostPluginClaimRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PostPluginClaim")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PostPluginClaimResponseObject); ok {
+		if err := validResponse.VisitPostPluginClaimResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PostPluginSyncSession operation middleware
+func (sh *strictHandler) PostPluginSyncSession(w http.ResponseWriter, r *http.Request, params PostPluginSyncSessionParams) {
+	var request PostPluginSyncSessionRequestObject
+
+	request.Params = params
+
+	var body PostPluginSyncSessionJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PostPluginSyncSession(ctx, request.(PostPluginSyncSessionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PostPluginSyncSession")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PostPluginSyncSessionResponseObject); ok {
+		if err := validResponse.VisitPostPluginSyncSessionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPluginSyncSession operation middleware
+func (sh *strictHandler) GetPluginSyncSession(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params GetPluginSyncSessionParams) {
+	var request GetPluginSyncSessionRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetPluginSyncSession(ctx, request.(GetPluginSyncSessionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPluginSyncSession")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPluginSyncSessionResponseObject); ok {
+		if err := validResponse.VisitGetPluginSyncSessionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PostPluginSyncSessionPage operation middleware
+func (sh *strictHandler) PostPluginSyncSessionPage(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PostPluginSyncSessionPageParams) {
+	var request PostPluginSyncSessionPageRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	var body PostPluginSyncSessionPageJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PostPluginSyncSessionPage(ctx, request.(PostPluginSyncSessionPageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PostPluginSyncSessionPage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PostPluginSyncSessionPageResponseObject); ok {
+		if err := validResponse.VisitPostPluginSyncSessionPageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PostPluginToken operation middleware
+func (sh *strictHandler) PostPluginToken(w http.ResponseWriter, r *http.Request, params PostPluginTokenParams) {
+	var request PostPluginTokenRequestObject
+
+	request.Params = params
+
+	var body PostPluginTokenJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PostPluginToken(ctx, request.(PostPluginTokenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PostPluginToken")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PostPluginTokenResponseObject); ok {
+		if err := validResponse.VisitPostPluginTokenResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -30,7 +30,7 @@ tags:
   - name: auth
     description: 公开认证：登录 / 当前会话 / 登出（POST/GET/DELETE /api/auth/session）。
   - name: plugin
-    description: 浏览器插件公开接口（W1+）：claim 以 body claim_code 为凭证；token/sync 用 Header Token；不读 Cookie、豁免 CSRF。
+    description: 插件公开接口：领取码换 code、code 换 device token、同步会话与分页上报；全部不读 Cookie（security 为空）。
 paths:
   /api/auth/session:
     get:
@@ -248,10 +248,240 @@ paths:
         '422':
           $ref: './components/errors.yaml#/responses/Unprocessable'
 
+  # ── 插件公开接口（security: []；凭证走 body / Header；独立鉴权域）──
+  /api/plugin/claims:
+    post:
+      operationId: postPluginClaim
+      tags: [plugin]
+      summary: 用领取码换一次性插件 code
+      description: |
+        公开接口：**不读 Cookie**（security: []）。凭证 = 请求体中的 claim_code（授权页显示的一次性领取码）。
+        写 claimed_at；重复领取返回 409。成功返回一次性 code（供 /api/plugin/tokens 做 PKCE 交换），
+        code 只在本次响应出现，**不得写入日志或长期保存**。
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PluginProtocolVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PluginClaimRequest'
+      responses:
+        '200':
+          description: 一次性 code（响应不含任何设备凭据）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PluginClaimResponse'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '409':
+          $ref: './components/errors.yaml#/responses/Conflict'
+        '422':
+          $ref: './components/errors.yaml#/responses/Unprocessable'
+        '426':
+          $ref: './components/errors.yaml#/responses/UpgradeRequired'
+        '429':
+          $ref: './components/errors.yaml#/responses/RateLimited'
+  /api/plugin/tokens:
+    post:
+      operationId: postPluginToken
+      tags: [plugin]
+      summary: 用 code + PKCE verifier 换 device token
+      description: |
+        公开接口：**不读 Cookie**（security: []）。凭证 = 一次性 code + PKCE S256 code_verifier。
+        校验一次性语义与 challenge；成功写 token_hash、status=ACTIVE、expires_at=90 天，返回 device token
+        （**仅在本次响应出现一次**）。risk_version 不一致返回 422，要求重新授权。
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PluginProtocolVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PluginTokenRequest'
+      responses:
+        '200':
+          description: device token（一次性下发；样例中不含真实值）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PluginTokenResponse'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '422':
+          $ref: './components/errors.yaml#/responses/Unprocessable'
+        '426':
+          $ref: './components/errors.yaml#/responses/UpgradeRequired'
+        '429':
+          $ref: './components/errors.yaml#/responses/RateLimited'
+  /api/plugin/sync-sessions:
+    post:
+      operationId: postPluginSyncSession
+      tags: [plugin]
+      summary: 创建/恢复同步会话
+      description: |
+        公开接口：**不读 Cookie**（security: []）。凭证 = Header `X-Plugin-Token`（device token）。
+        新建返回 201 + Location；同 request_id 重放或恢复未完成会话返回 200（幂等）。
+        并发会话存在时按 2 分钟无进展视为 abandoned 后可替换；restart ≤3。
+        响应给出 expected_page 与 page_delay_seconds，旧协议脚本据此节流。
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PluginProtocolVersion'
+        - $ref: '#/components/parameters/PluginTokenHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PluginSyncSessionCreateRequest'
+      responses:
+        '201':
+          description: 新会话已创建
+          headers:
+            Location:
+              description: 会话状态地址（/api/plugin/sync-sessions/{id}）。
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PluginSyncSession'
+        '200':
+          description: 重放/恢复已有会话（不新建）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PluginSyncSession'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '409':
+          $ref: './components/errors.yaml#/responses/Conflict'
+        '422':
+          $ref: './components/errors.yaml#/responses/Unprocessable'
+        '426':
+          $ref: './components/errors.yaml#/responses/UpgradeRequired'
+        '429':
+          $ref: './components/errors.yaml#/responses/RateLimited'
+  /api/plugin/sync-sessions/{id}/pages:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 同步会话 id。
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: postPluginSyncSessionPage
+      tags: [plugin]
+      summary: 上报一页同步数据
+      description: |
+        公开接口：**不读 Cookie**（security: []）。凭证 = Header `X-Plugin-Session-Token`（30 分钟 TTL）。
+        校验页大小/顺序/digest 后同事务 ingest + 回执（重复页幂等，返回 duplicate=true）。
+        只写 ojdata.submissions 与 ojdata.solved_problems，绝不写汇总表（08 §2.9-5）。
+        非法页返回 422；超限（洛谷 500 页/10000 条，QOJ 200 页/20000 条）也返回 422。
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PluginProtocolVersion'
+        - $ref: '#/components/parameters/PluginSessionTokenHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PluginSyncPageRequest'
+      responses:
+        '200':
+          description: 已接收（或重复页幂等确认）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PluginSyncPageReceipt'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+        '409':
+          $ref: './components/errors.yaml#/responses/Conflict'
+        '422':
+          $ref: './components/errors.yaml#/responses/Unprocessable'
+        '426':
+          $ref: './components/errors.yaml#/responses/UpgradeRequired'
+        '429':
+          $ref: './components/errors.yaml#/responses/RateLimited'
+  /api/plugin/sync-sessions/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 同步会话 id。
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getPluginSyncSession
+      tags: [plugin]
+      summary: 同步会话状态
+      description: |
+        公开接口：**不读 Cookie**（security: []）。凭证 = Header `X-Plugin-Session-Token`。
+        返回会话进度/完成标志；完成后可幂等读取（不改变状态）。
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/PluginProtocolVersion'
+        - $ref: '#/components/parameters/PluginSessionTokenHeader'
+      responses:
+        '200':
+          description: 会话状态
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PluginSyncSessionStatus'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+        '426':
+          $ref: './components/errors.yaml#/responses/UpgradeRequired'
 components:
   securitySchemes:
     sessionCookie:
       $ref: './components/security.yaml#/securitySchemes/sessionCookie'
+  parameters:
+    PluginProtocolVersion:
+      name: X-Plugin-Protocol-Version
+      in: header
+      required: true
+      description: 插件协议版本（整数，最低 1）。低于服务端最低版本返回 426 UPGRADE_REQUIRED，脚本应提示用户升级。
+      schema:
+        type: integer
+        minimum: 1
+    PluginTokenHeader:
+      name: X-Plugin-Token
+      in: header
+      required: true
+      description: device token（90 天有效；仅在 POST /api/plugin/tokens 响应中发放一次；不读 Cookie）。
+      schema:
+        type: string
+        maxLength: 256
+    PluginSessionTokenHeader:
+      name: X-Plugin-Session-Token
+      in: header
+      required: true
+      description: 同步会话 token（30 分钟 TTL；由创建/恢复会话的响应发放，只对该会话有效）。
+      schema:
+        type: string
+        maxLength: 256
   schemas:
     UserRole:
       $ref: './components/enums.yaml#/UserRole'
@@ -376,3 +606,254 @@ components:
             是否必须先修改密码（true 表示当前密码是 seed / 管理员下发的临时密码）。
             判定口径（零 DDL）：iam.users.password_changed_at IS NULL ⇔ 仍在使用初始/临时密码。
             为 true 时，除「查会话 / 改密 / 登出」外的私有接口返回 403 FAILED_PRECONDITION。
+    PluginClaimRequest:
+      type: object
+      description: 领取请求：凭证就是 body 里的 claim_code。
+      required: [claim_code]
+      additionalProperties: false
+      properties:
+        claim_code:
+          type: string
+          description: 授权页显示的一次性领取码（服务端只存哈希）。
+          minLength: 16
+          maxLength: 128
+    PluginClaimResponse:
+      type: object
+      description: 一次性 code；用于 PKCE 交换，不得持久化。
+      required: [plugin_code, expires_at]
+      additionalProperties: false
+      properties:
+        plugin_code:
+          type: string
+          writeOnly: true
+          description: 一次性 code（仅本次返回；不写日志、不入示例）。
+        challenge_method:
+          type: string
+          enum: [S256]
+          description: PKCE 方法固定 S256。
+        expires_at:
+          type: string
+          format: date-time
+    PluginTokenRequest:
+      type: object
+      description: code + PKCE verifier 交换 device token。
+      required: [code, code_verifier]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          description: 上一步领取到的一次性 code。
+          maxLength: 256
+        code_verifier:
+          type: string
+          description: PKCE verifier（43..128 字符 base64url）。
+          minLength: 43
+          maxLength: 128
+        client_kind:
+          type: string
+          description: 客户端类型（如 userscript）。
+          maxLength: 32
+        client_version:
+          type: string
+          description: 脚本版本（用于排障，不参与鉴权）。
+          maxLength: 32
+        risk_version:
+          type: string
+          description: 用户确认过的风险协议版本；与当前不一致返回 422（要求重新授权）。
+          maxLength: 32
+    PluginTokenResponse:
+      type: object
+      description: device token（一次性下发；写入本地存储，不得回传服务端以外的地方）。
+      required: [token, expires_at, scope]
+      additionalProperties: false
+      properties:
+        token:
+          type: string
+          writeOnly: true
+          description: device token 明文（仅本次响应；服务端只存 SHA-256）。
+        expires_at:
+          type: string
+          format: date-time
+        scope:
+          type: string
+          description: 授权范围；固定 oj.sync。
+          maxLength: 32
+        risk_version:
+          type: string
+          description: 本次授权对应的风险协议版本。
+          maxLength: 32
+    PluginSyncSessionCreateRequest:
+      type: object
+      description: 创建/恢复同步会话请求。
+      required: [platform, request_id, per_page, remote_count]
+      additionalProperties: false
+      properties:
+        platform:
+          $ref: './components/enums.yaml#/PluginPlatform'
+        request_id:
+          type: string
+          description: 客户端请求 id；同 id 重放返回同一会话（幂等）。
+          minLength: 8
+          maxLength: 64
+        per_page:
+          type: integer
+          description: 每页条数（洛谷 ≤20；QOJ ≤100）。
+          minimum: 1
+          maximum: 100
+        remote_count:
+          type: integer
+          description: 远端报告的总条数（服务端据此算 pages=ceil(records/per_page) 并硬校验）。
+          minimum: 0
+          maximum: 10000000
+    PluginSyncSession:
+      type: object
+      description: 会话创建/恢复结果。
+      required: [session_id, session_token, expected_page, page_delay_seconds, expires_at, limits]
+      additionalProperties: false
+      properties:
+        session_id:
+          type: string
+          format: uuid
+        session_token:
+          type: string
+          writeOnly: true
+          description: 会话 token（仅本次返回；后续分页/状态请求放 X-Plugin-Session-Token）。
+        expected_page:
+          type: integer
+          minimum: 1
+        page_delay_seconds:
+          type: integer
+          minimum: 0
+          description: 建议的页间延迟（旧脚本据此节流）。
+        expires_at:
+          type: string
+          format: date-time
+        limits:
+          $ref: '#/components/schemas/PluginSyncLimits'
+    PluginSyncLimits:
+      type: object
+      description: 会话硬上限（按平台：洛谷 500 页/10000 条；QOJ 200 页/20000 条）。
+      required: [max_pages, max_records, per_page]
+      additionalProperties: false
+      properties:
+        max_pages:
+          type: integer
+          minimum: 1
+        max_records:
+          type: integer
+          minimum: 1
+        per_page:
+          type: integer
+          minimum: 1
+    PluginSyncPageRequest:
+      type: object
+      description: 一页数据。第 1 页起、页内条数不得超过会话 per_page。
+      required: [page, records, digest, has_next]
+      additionalProperties: false
+      properties:
+        page:
+          type: integer
+          minimum: 1
+        records:
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/PluginSyncRecord'
+        digest:
+          type: string
+          description: 本页内容的 SHA-256（服务端复核；不一致返回 422）。
+          minLength: 64
+          maxLength: 64
+          pattern: '^[0-9a-f]{64}$'
+        has_next:
+          type: boolean
+        checkpoint:
+          type: [string, 'null']
+          description: 客户端断点（不透明字符串）。
+          maxLength: 128
+    PluginSyncRecord:
+      type: object
+      description: 单条提交记录（插件上报的最小字段集；服务端不补合成行）。
+      required: [external_submit_id, problem_key, verdict, submitted_at]
+      additionalProperties: false
+      properties:
+        external_submit_id:
+          type: string
+          maxLength: 64
+        problem_key:
+          type: string
+          maxLength: 128
+        problem_name:
+          type: string
+          maxLength: 200
+        verdict:
+          $ref: './components/enums.yaml#/Verdict'
+        language:
+          type: string
+          maxLength: 64
+        submitted_at:
+          type: string
+          format: date-time
+        contest_id:
+          type: string
+          description: 平台比赛号；空串表示非比赛提交。
+          maxLength: 64
+        solved:
+          type: boolean
+          description: 该记录是否使题目首次通过（插件判定，服务端仍按 problem_key 去重）。
+    PluginSyncPageReceipt:
+      type: object
+      description: 分页回执（幂等：重复页返回 duplicated=true，不重复计数）。
+      required: [page, accepted, duplicated, completed]
+      additionalProperties: false
+      properties:
+        page:
+          type: integer
+          minimum: 1
+        accepted:
+          type: integer
+          description: 本页实际落库（去重后）条数。
+        duplicated:
+          type: boolean
+        completed:
+          type: boolean
+          description: 远程结束/断点达成时为 true。
+        next_expected_page:
+          type: integer
+          minimum: 1
+        checkpoint:
+          type: [string, 'null']
+          maxLength: 128
+    PluginSyncSessionStatus:
+      type: object
+      description: 会话状态（完成后可幂等读取）。
+      required: [session_id, platform, status, pages_received, records_received, expected_page, completed, expires_at]
+      additionalProperties: false
+      properties:
+        session_id:
+          type: string
+          format: uuid
+        platform:
+          $ref: './components/enums.yaml#/PluginPlatform'
+        status:
+          $ref: './components/enums.yaml#/PluginSyncSessionStatus'
+        pages_received:
+          type: integer
+          minimum: 0
+        records_received:
+          type: integer
+          minimum: 0
+        expected_page:
+          type: integer
+          minimum: 1
+        completed:
+          type: boolean
+        checkpoint:
+          type: [string, 'null']
+          maxLength: 128
+        expires_at:
+          type: string
+          format: date-time
+        last_error:
+          type: [string, 'null']
+          maxLength: 500

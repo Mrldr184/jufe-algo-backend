@@ -63,7 +63,16 @@ paths:
     $ref: './public.yaml#/paths/~1api~1auth~1teacher-registrations'
   /api/auth/password:
     $ref: './public.yaml#/paths/~1api~1auth~1password'
-  # ---- private.yaml（私有接口，需会话）----
+  /api/plugin/claims:
+    $ref: './public.yaml#/paths/~1api~1plugin~1claims'
+  /api/plugin/tokens:
+    $ref: './public.yaml#/paths/~1api~1plugin~1tokens'
+  /api/plugin/sync-sessions:
+    $ref: './public.yaml#/paths/~1api~1plugin~1sync-sessions'
+  /api/plugin/sync-sessions/{id}/pages:
+    $ref: './public.yaml#/paths/~1api~1plugin~1sync-sessions~1{id}~1pages'
+  /api/plugin/sync-sessions/{id}:
+    $ref: './public.yaml#/paths/~1api~1plugin~1sync-sessions~1{id}'  # ---- private.yaml（私有接口，需会话）----
   /api/users:
     $ref: './private.yaml#/paths/~1api~1users'
   /api/users/{id}:

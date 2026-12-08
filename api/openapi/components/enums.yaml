@@ -158,3 +158,9 @@ PluginPlatform:
   description: 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ 服务端抓取已硬禁用）。
   enum: [LUOGU, QOJ]
   example: LUOGU
+
+PluginSyncSessionStatus:
+  type: string
+  description: 插件同步会话状态（会话表由插件同步作业维护，PG 30min TTL；不进 oj schema 的 CHECK，属运行态）。
+  enum: [ACTIVE, DONE, TERMINATED]
+  example: ACTIVE

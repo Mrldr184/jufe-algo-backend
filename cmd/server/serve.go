@@ -115,7 +115,10 @@ func newRouter(ctx context.Context, cfg config.Config, database *db.DB, logger *
 		River:     riverHealthProbe(pool),
 	})
 	deps := newRouterDeps(
-		limits.auth(iamModule.PublicHandler()),
+		limits.auth(newPublicHandler(publicHandlers{
+			PublicHandler:             iamModule.Public,
+			unimplementedPublicPlugin: newUnimplementedPublicPlugin(),
+		}, logger)),
 		limits.private(newPrivateTree(iamModule, orgModule, ojdataModule, logger)),
 		health, sessions, iamModule.Reader, logger, registry)
 	return httpapi.NewRouterPlatform(deps)

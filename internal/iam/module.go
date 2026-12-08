@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 
-	publicapi "jufe-algo/api/gen/go/public"
 	"jufe-algo/internal/iam/app"
 	iamhttp "jufe-algo/internal/iam/internal/http"
 	"jufe-algo/internal/iam/internal/repo"
@@ -98,19 +97,6 @@ func New(deps Deps) *Module {
 		Deletion:     deletion,
 		errorHandler: deps.ErrorHandler, requestErrorHandler: deps.RequestErrorHandler,
 	}
-}
-
-// PublicHandler returns the generated public handler for /api/auth/*.
-//
-// Response/request error handlers are injected so that a use-case error (401) and a
-// body-decode error (400) leave as problem+json instead of the generator's default
-// text/plain (H §10 #28).
-func (m *Module) PublicHandler() http.Handler {
-	options := publicapi.StrictHTTPServerOptions{
-		RequestErrorHandlerFunc:  m.requestErrorHandler,
-		ResponseErrorHandlerFunc: m.errorHandler,
-	}
-	return publicapi.Handler(publicapi.NewStrictHandlerWithOptions(m.Public, nil, options))
 }
 
 // PrincipalOf builds an authz principal for the app ports (cmd/server owns the

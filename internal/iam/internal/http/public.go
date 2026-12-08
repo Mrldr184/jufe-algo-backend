@@ -39,7 +39,23 @@ func NewPublicHandler(session *SessionHandler, reg *app.RegistrationService,
 	return &PublicHandler{session: session, reg: reg, profile: profile, claim: claim}
 }
 
-var _ publicapi.StrictServerInterface = (*PublicHandler)(nil)
+// iamPublicOps is the IAM-owned slice of the public contract.
+//
+// IAM no longer asserts the FULL generated interface: the public surface also includes
+// plugin operations implemented by another domain, and the composition root merges the
+// two handler sets. Asserting the narrow slice keeps the compile-time check where it
+// belongs (IAM implements these five) without forcing IAM to stub operations it does not
+// own.
+type iamPublicOps interface {
+	PostAuthSession(ctx context.Context, request publicapi.PostAuthSessionRequestObject) (publicapi.PostAuthSessionResponseObject, error)
+	GetAuthSession(ctx context.Context, request publicapi.GetAuthSessionRequestObject) (publicapi.GetAuthSessionResponseObject, error)
+	DeleteAuthSession(ctx context.Context, request publicapi.DeleteAuthSessionRequestObject) (publicapi.DeleteAuthSessionResponseObject, error)
+	PostAuthClaimRegistration(ctx context.Context, request publicapi.PostAuthClaimRegistrationRequestObject) (publicapi.PostAuthClaimRegistrationResponseObject, error)
+	PostAuthTeacherRegistration(ctx context.Context, request publicapi.PostAuthTeacherRegistrationRequestObject) (publicapi.PostAuthTeacherRegistrationResponseObject, error)
+	PatchAuthPassword(ctx context.Context, request publicapi.PatchAuthPasswordRequestObject) (publicapi.PatchAuthPasswordResponseObject, error)
+}
+
+var _ iamPublicOps = (*PublicHandler)(nil)
 
 // PostAuthTeacherRegistration creates a TEACHER account from an invite code.
 func (h *PublicHandler) PostAuthTeacherRegistration(ctx context.Context,

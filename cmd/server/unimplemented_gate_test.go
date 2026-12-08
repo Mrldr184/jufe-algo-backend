@@ -1,11 +1,13 @@
 package main
 
-// Gate for the W3 temporary adapter (private_unimplemented.go).
+// Gate for the W3 temporary adapters (private_unimplemented.go, public_unimplemented.go).
 //
-// The adapter exists so the contract can land before its implementation without breaking
-// the build. Its danger is silent growth: someone could park a real endpoint behind a 503
-// and forget it. This test therefore fails when a method is ADDED; deleting methods (the
-// expected direction) is always allowed, and W3 close-out removes the file entirely.
+// Contract-first batches land endpoints before their handlers exist; the adapters keep the
+// tree building and answer 503 UNAVAILABLE rather than faking success. Their danger is
+// silent growth: parking real work behind a 503 and forgetting it. These tests fail when a
+// method is ADDED to either adapter; shrinking is the expected direction, and W3 close-out
+// deletes both files and these tests (grep for `unimplementedPrivate` /
+// `unimplementedPublicPlugin` must return nothing).
 
 import (
 	"context"
@@ -15,41 +17,49 @@ import (
 	"testing"
 
 	privateapi "jufe-algo/api/gen/go/private"
+	publicapi "jufe-algo/api/gen/go/public"
 	"jufe-algo/internal/platform/problem"
 )
 
-// w3UnimplementedAllowed is the frozen set of OJD operations still stubbed.
-//
-// Shrinking this list is the goal; growing it is a bug (a new 503 would hide unfinished
-// work). W3 close-out deletes both the file and this map.
-var w3UnimplementedAllowed = map[string]struct{}{
-	"DeleteOJAccount":           {},
-	"DeletePluginAuthorization": {},
-	"GetAchievements":           {},
+// w3UnimplementedPrivateAllowed is the frozen set of private operations still stubbed.
+var w3UnimplementedPrivateAllowed = map[string]struct{}{
 	"GetClassStatistics":        {},
-	"GetContestCalendar":        {},
-	"GetContestMatrix":          {},
-	"GetContests":               {},
-	"GetOJAccountSyncState":     {},
-	"GetOJAccounts":             {},
-	"GetPluginAuthorizations":   {},
-	"GetRankings":               {},
-	"GetSyncJob":                {},
-	"GetSyncJobs":               {},
 	"GetTeamStatistics":         {},
-	"PatchOJAccount":            {},
+	"GetRankings":               {},
+	"GetAchievements":           {},
+	"GetContests":               {},
+	"GetContestMatrix":          {},
+	"GetContestCalendar":        {},
+	"GetOJAccounts":             {},
 	"PostOJAccount":             {},
-	"PostPluginAuthorization":   {},
+	"PatchOJAccount":            {},
+	"DeleteOJAccount":           {},
+	"GetOJAccountSyncState":     {},
+	"GetSyncJobs":               {},
 	"PostSyncJob":               {},
+	"GetSyncJob":                {},
+	"GetPluginAuthorizations":   {},
+	"PostPluginAuthorization":   {},
+	"DeletePluginAuthorization": {},
 }
 
-// TestUnimplementedAdapterOnlyShrinks locks the "no new stubs" rule.
-func TestUnimplementedAdapterOnlyShrinks(t *testing.T) {
-	parsed, err := parser.ParseFile(token.NewFileSet(), "private_unimplemented.go", nil, 0)
+// w3UnimplementedPublicAllowed is the frozen set of PUBLIC plugin operations still stubbed.
+var w3UnimplementedPublicAllowed = map[string]struct{}{
+	"PostPluginClaim":           {},
+	"PostPluginToken":           {},
+	"PostPluginSyncSession":     {},
+	"PostPluginSyncSessionPage": {},
+	"GetPluginSyncSession":      {},
+}
+
+// adapterMethodNames parses one adapter file and returns its method names.
+func adapterMethodNames(t *testing.T, file, receiver string) []string {
+	t.Helper()
+	parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, 0)
 	if err != nil {
-		t.Fatalf("parse adapter: %v", err)
+		t.Fatalf("parse %s: %v", file, err)
 	}
-	methods := 0
+	var names []string
 	for _, decl := range parsed.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
 		if !ok || fn.Recv == nil || len(fn.Recv.List) == 0 {
@@ -60,36 +70,69 @@ func TestUnimplementedAdapterOnlyShrinks(t *testing.T) {
 			continue
 		}
 		ident, ok := star.X.(*ast.Ident)
-		if !ok || ident.Name != "unimplementedPrivate" {
+		if !ok || ident.Name != receiver {
 			continue
 		}
-		methods++
-		if _, allowed := w3UnimplementedAllowed[fn.Name.Name]; !allowed {
-			t.Fatalf("%s was added to the temporary adapter; implement it or open a task "+
-				"instead of parking real work behind a 503", fn.Name.Name)
-		}
+		names = append(names, fn.Name.Name)
 	}
-	if methods == 0 {
-		t.Fatal("adapter has no methods; delete private_unimplemented.go and this test")
+	return names
+}
+
+// assertOnlyShrinks fails when the adapter declares an operation outside its whitelist.
+func assertOnlyShrinks(t *testing.T, file, receiver string, allowed map[string]struct{}) {
+	t.Helper()
+	names := adapterMethodNames(t, file, receiver)
+	if len(names) == 0 {
+		t.Fatalf("%s has no methods; delete it and this test", file)
+	}
+	for _, name := range names {
+		if _, ok := allowed[name]; !ok {
+			t.Fatalf("%s was added to %s; implement it or open a task instead of parking real "+
+				"work behind a 503", name, file)
+		}
 	}
 }
 
-// TestUnimplementedAdapterAnswersUnavailable pins the response shape: 503 UNAVAILABLE,
-// never a fake success.
-func TestUnimplementedAdapterAnswersUnavailable(t *testing.T) {
-	_, err := newUnimplementedPrivate().GetRankings(context.Background(),
-		privateapi.GetRankingsRequestObject{})
-	if err == nil {
-		t.Fatal("stub must return an error, not a success response")
+// TestPrivateAdapterOnlyShrinks locks the private adapter.
+func TestPrivateAdapterOnlyShrinks(t *testing.T) {
+	assertOnlyShrinks(t, "private_unimplemented.go", "unimplementedPrivate", w3UnimplementedPrivateAllowed)
+}
+
+// TestPublicAdapterOnlyShrinks locks the public plugin adapter.
+func TestPublicAdapterOnlyShrinks(t *testing.T) {
+	assertOnlyShrinks(t, "public_unimplemented.go", "unimplementedPublicPlugin", w3UnimplementedPublicAllowed)
+}
+
+// TestAdaptersAnswerUnavailable pins the response shape: 503 UNAVAILABLE, never success.
+func TestAdaptersAnswerUnavailable(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+	}{
+		{"private", func() error {
+			_, e := newUnimplementedPrivate().GetRankings(context.Background(), privateapi.GetRankingsRequestObject{})
+			return e
+		}()},
+		{"public", func() error {
+			_, e := newUnimplementedPublicPlugin().PostPluginClaim(context.Background(), publicapi.PostPluginClaimRequestObject{})
+			return e
+		}()},
 	}
-	problemErr := problem.AsError(err)
-	if problemErr == nil {
-		t.Fatalf("stub must return a problem error, got %v", err)
-	}
-	if problemErr.Code != problem.Unavailable {
-		t.Fatalf("code = %s, want UNAVAILABLE", problemErr.Code)
-	}
-	if status := problem.StatusFor(problemErr.Code); status != 503 {
-		t.Fatalf("status = %d, want 503", status)
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if c.err == nil {
+				t.Fatal("stub must return an error, not a success response")
+			}
+			problemErr := problem.AsError(c.err)
+			if problemErr == nil {
+				t.Fatalf("stub must return a problem error, got %v", c.err)
+			}
+			if problemErr.Code != problem.Unavailable {
+				t.Fatalf("code = %s, want UNAVAILABLE", problemErr.Code)
+			}
+			if status := problem.StatusFor(problemErr.Code); status != 503 {
+				t.Fatalf("status = %d, want 503", status)
+			}
+		})
 	}
 }

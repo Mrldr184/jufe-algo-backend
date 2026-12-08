@@ -243,3 +243,21 @@ responses:
               instance: /api/auth/session
               code: RATE_LIMITED
               trace_id: 0192f0c4-7a3b-7c4d-8e9f-0123456789ab
+
+  UpgradeRequired:
+    description: 客户端协议版本过旧（426 UPGRADE_REQUIRED）；插件接口专用，detail 会给出最低支持版本。
+    content:
+      application/problem+json:
+        schema:
+          $ref: './problem.yaml#/Problem'
+        examples:
+          upgradeRequired:
+            summary: 协议版本过旧
+            value:
+              type: about:blank
+              title: Upgrade required
+              status: 426
+              detail: 插件协议版本过低，请升级到 >= 1。
+              instance: /api/plugin/sync-sessions
+              code: UPGRADE_REQUIRED
+              trace_id: 0192f0c4-7a3b-7c4d-8e9f-0123456789ab
