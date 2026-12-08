@@ -8,8 +8,9 @@ import (
 	"context"
 	"log/slog"
 
-	"jufe-algo/internal/iam/app"
+	iamapp "jufe-algo/internal/iam/app"
 	orgapp "jufe-algo/internal/org/app"
+	orghttp "jufe-algo/internal/org/internal/http"
 	"jufe-algo/internal/org/internal/repo"
 	orgrepo "jufe-algo/internal/org/internal/repo/db"
 	"jufe-algo/internal/platform/audit"
@@ -30,7 +31,20 @@ type Deps struct {
 	// IAMReader resolves student ids to user ids (implemented by IAM's Reader).
 	IAMReader orgapp.IAMReader
 	// Registrar creates student accounts inside ORG's transaction (IAM's app.Registrar).
-	Registrar app.Registrar
+	Registrar iamapp.Registrar
+}
+
+// PrivateOrgHandler is the ORG private-contract handler.
+//
+// The alias exists because cmd/server cannot import internal/org/internal/http
+// (Go internal rule), and the name carries the Org suffix so the composition
+// root can embed it next to IAM's PrivateHandler without a field-name clash.
+type PrivateOrgHandler = orghttp.PrivateHandler
+
+// ClaimRegistrar is ORG's implementation of IAM's claim-registration port
+// (structurally identical to iamhttp.ClaimRegistrar; imported by the root).
+type ClaimRegistrar interface {
+	RegisterClaim(ctx context.Context, input iamapp.StudentRegistration) (iamapp.User, error)
 }
 
 // Module exposes ORG's use cases and cross-domain Reader.
@@ -39,6 +53,10 @@ type Module struct {
 	Roster  *orgapp.RosterService
 	Claims  *orgapp.ClaimService
 	Reader  *orgapp.Reader
+	// Private is the class/roster private-contract handler.
+	Private *PrivateOrgHandler
+	// Claim is the claim-registration port the public auth handler consumes.
+	Claim ClaimRegistrar
 }
 
 // New builds the module: repo -> use case.
@@ -48,10 +66,36 @@ func New(deps Deps) *Module {
 	members := repo.NewMembershipRepo(src)
 	batches := repo.NewRosterRepo(src)
 
+	claims := orgapp.NewClaimService(batches, classes, members, deps.IAMReader, deps.Registrar, deps.Database, deps.Clock, deps.Audit, deps.Logger)
+	reader := orgapp.NewReader(classes, members)
+	classService := orgapp.NewClassService(classes, deps.Database, deps.Clock, deps.Audit, deps.Logger)
+	rosterService := orgapp.NewRosterService(batches, classes, members, deps.IAMReader, deps.Database, deps.Clock, deps.Audit, deps.Logger)
+
 	return &Module{
-		Classes: orgapp.NewClassService(classes, deps.Database, deps.Clock, deps.Audit, deps.Logger),
-		Roster:  orgapp.NewRosterService(batches, classes, members, deps.IAMReader, deps.Database, deps.Clock, deps.Audit, deps.Logger),
-		Claims:  orgapp.NewClaimService(batches, classes, members, deps.IAMReader, deps.Registrar, deps.Database, deps.Clock, deps.Audit, deps.Logger),
-		Reader:  orgapp.NewReader(classes, members),
+		Classes: classService,
+		Roster:  rosterService,
+		Claims:  claims,
+		Reader:  reader,
+		Private: orghttp.NewPrivateHandler(classService, rosterService, reader),
+		Claim:   &claimRegistrar{claims: claims},
 	}
+}
+
+// claimRegistrar adapts ClaimService to the IAM claim port.
+type claimRegistrar struct {
+	claims *orgapp.ClaimService
+}
+
+// RegisterClaim implements ClaimRegistrar.
+func (c *claimRegistrar) RegisterClaim(ctx context.Context, input iamapp.StudentRegistration) (iamapp.User, error) {
+	result, err := c.claims.Claim(ctx, orgapp.ClaimInput{
+		StudentID: input.StudentID,
+		Name:      input.Name,
+		Username:  input.Username,
+		Password:  input.Password,
+	})
+	if err != nil {
+		return iamapp.User{}, err
+	}
+	return iamapp.User{ID: result.UserID, Name: result.Name, Username: input.Username}, nil
 }

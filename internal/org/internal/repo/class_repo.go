@@ -159,6 +159,7 @@ func toClass(row orgrepo.OrgClass) domain.Class {
 	return domain.Class{
 		ID: uuidString(row.ID), Type: row.Type, Name: row.Name,
 		College: row.College, Major: row.Major, Status: row.Status,
+		CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
 	}
 }
 

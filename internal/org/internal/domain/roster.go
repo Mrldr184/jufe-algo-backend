@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"jufe-algo/internal/studentid"
 )
 
 // Roster kinds (kind column CHECK in 07 §3.3).
@@ -85,9 +87,9 @@ func ValidateRosterKind(raw string) (string, error) {
 // ValidateRosterRow normalizes one raw row. studentID may be 7 or 10 digits.
 // Errors carry the row number so the caller can return "文件 X 第 N 行".
 func ValidateRosterRow(rowNo int, studentID, name, college, major, className string, sourceRow map[string]string) (RosterRow, error) {
-	canonical, err := NormalizeStudentID(studentID)
+	canonical, err := studentid.Normalize(studentID)
 	if err != nil {
-		return RosterRow{}, rowError(rowNo, err)
+		return RosterRow{}, rowError(rowNo, InvalidArgument("%v", err))
 	}
 	name = strings.TrimSpace(name)
 	if name == "" || utf8.RuneCountInString(name) > 64 {

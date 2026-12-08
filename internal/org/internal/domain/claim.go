@@ -6,7 +6,11 @@
 
 package domain
 
-import "strings"
+import (
+	"strings"
+
+	"jufe-algo/internal/studentid"
+)
 
 // ClaimEntry is one previously committed roster line relevant to a claim.
 type ClaimEntry struct {
@@ -26,9 +30,9 @@ type ClaimMatch struct {
 
 // ValidateClaimInput trims and validates the two user-supplied fields.
 func ValidateClaimInput(studentID, name string) (string, string, error) {
-	canonical, err := NormalizeStudentID(studentID)
+	canonical, err := studentid.Normalize(studentID)
 	if err != nil {
-		return "", "", err
+		return "", "", InvalidArgument("%v", err)
 	}
 	trimmed := strings.TrimSpace(name)
 	if trimmed == "" {

@@ -5,59 +5,6 @@ import (
 	"testing"
 )
 
-func TestNormalizeStudentID(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name    string
-		in      string
-		want    string
-		wantErr bool
-	}{
-		{name: "10-digit passes through", in: "2202506853", want: "2202506853"},
-		{name: "trims whitespace", in: "  2202506853 ", want: "2202506853"},
-		{name: "7-digit to 10", in: "0256853", want: "2202506853"},
-		{name: "empty", in: "", wantErr: true},
-		{name: "non numeric", in: "22025068a3", wantErr: true},
-		{name: "8 digits", in: "22025068", wantErr: true},
-		{name: "10-digit wrong prefix", in: "2302506853", wantErr: true},
-		{name: "10-digit missing separator", in: "2202566853", wantErr: true},
-	}
-	for _, tc := range tests {
-		tc := tc
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			got, err := NormalizeStudentID(tc.in)
-			if tc.wantErr {
-				if err == nil {
-					t.Fatalf("NormalizeStudentID(%q) = %q, want error", tc.in, got)
-				}
-				if code, ok := CodeOf(err); !ok || code != CodeInvalidArgument {
-					t.Fatalf("code = %q/%v, want INVALID_ARGUMENT", code, ok)
-				}
-				return
-			}
-			if err != nil || got != tc.want {
-				t.Fatalf("NormalizeStudentID(%q) = %q, %v; want %q", tc.in, got, err, tc.want)
-			}
-		})
-	}
-}
-
-func TestStudentID7RoundTrip(t *testing.T) {
-	t.Parallel()
-	got, err := StudentID7("2202506853")
-	if err != nil {
-		t.Fatalf("StudentID7: %v", err)
-	}
-	if got != "0256853" {
-		t.Fatalf("StudentID7 = %q, want 0256853", got)
-	}
-	back, err := NormalizeStudentID(got)
-	if err != nil || back != "2202506853" {
-		t.Fatalf("round trip = %q, %v", back, err)
-	}
-}
-
 func TestClassValidation(t *testing.T) {
 	t.Parallel()
 	if _, err := ValidateClassType("admin"); err != nil {

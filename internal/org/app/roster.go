@@ -44,6 +44,11 @@ type PreviewResult struct {
 	Diff  domain.DiffSummary
 }
 
+// GetBatch returns one batch by id (details page / commit response).
+func (s *RosterService) GetBatch(ctx context.Context, batchID string) (RosterBatch, error) {
+	return s.batches.GetBatch(ctx, batchID)
+}
+
 // Preview parses the file, diffs against each student's latest committed entry
 // and stores a PREVIEWED batch (08 §2.4 #1).
 func (s *RosterService) Preview(ctx context.Context, actor Actor, in PreviewInput) (PreviewResult, error) {

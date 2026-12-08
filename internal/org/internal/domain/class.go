@@ -5,6 +5,7 @@ package domain
 
 import (
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -19,12 +20,14 @@ const (
 
 // Class is the class projection used by use cases and the Reader.
 type Class struct {
-	ID      string
-	Type    string
-	Name    string
-	College string
-	Major   string
-	Status  string
+	ID        string
+	Type      string
+	Name      string
+	College   string
+	Major     string
+	Status    string
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 // IsActive reports whether the class can receive members/merges.
