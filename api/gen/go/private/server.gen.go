@@ -1563,6 +1563,7 @@ type SyncStatus string
 
 // TeamStatistics 团队统计。
 type TeamStatistics struct {
+	// ActiveMembers 本周活跃成员数，即 08 §1.2 team_stats 的「本周活跃」（本周有提交的成员）。
 	ActiveMembers *int               `json:"active_members,omitempty"`
 	AvgAc         float32            `json:"avg_ac"`
 	Members       int                `json:"members"`

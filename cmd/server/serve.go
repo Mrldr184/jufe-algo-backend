@@ -27,6 +27,7 @@ import (
 	iamapp "jufe-algo/internal/iam/app"
 	"jufe-algo/internal/ojdata"
 	ojdataapp "jufe-algo/internal/ojdata/app"
+	"jufe-algo/internal/oji"
 	"jufe-algo/internal/org"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/config"
@@ -106,6 +107,7 @@ func newRouter(ctx context.Context, cfg config.Config, database *db.DB, logger *
 	registry *metrics.Metrics, sessions *session.Manager) http.Handler {
 	pool := database.Pool()
 	iamModule, orgModule, ojdataModule := newDomains(database, logger, sessions)
+	ojiModule := newOJIBindingModule(database, logger, sessions, iamModule)
 	limits := newRateLimits(trustForwardedFor(), logger)
 	go limits.sweepLoop(ctx)
 	health := httpapi.HealthHandler(httpapi.HealthDeps{
@@ -119,7 +121,7 @@ func newRouter(ctx context.Context, cfg config.Config, database *db.DB, logger *
 			PublicHandler:             iamModule.Public,
 			unimplementedPublicPlugin: newUnimplementedPublicPlugin(),
 		}, logger)),
-		limits.private(newPrivateTree(iamModule, orgModule, ojdataModule, logger)),
+		limits.private(newPrivateTree(iamModule, orgModule, ojdataModule, ojiModule, logger)),
 		health, sessions, iamModule.Reader, logger, registry)
 	return httpapi.NewRouterPlatform(deps)
 }
@@ -220,13 +222,15 @@ func ojdataPrincipalResolver(sessions *session.Manager, reader *iamapp.Reader) f
 
 // newPrivateTree merges the two domain private handlers and wraps them with the
 // forced-password-change gateway.
-func newPrivateTree(iamModule *iam.Module, orgModule *org.Module, ojdataModule *ojdata.Module, logger *slog.Logger) http.Handler {
+func newPrivateTree(iamModule *iam.Module, orgModule *org.Module, ojdataModule *ojdata.Module,
+	ojiModule *oji.Module, logger *slog.Logger) http.Handler {
 	merged := newPrivateHandler(privateHandlers{
-		PrivateHandler:        iamModule.Private,
-		PrivateOrgHandler:     orgModule.Private,
-		PrivateOJDHandler:     ojdataModule.Private,
-		AchievementOJDHandler: ojdataModule.Achievements,
-		unimplementedPrivate:  newUnimplementedPrivate(),
+		PrivateHandler:           iamModule.Private,
+		PrivateOrgHandler:        orgModule.Private,
+		PrivateOJDHandler:        ojdataModule.Private,
+		AchievementOJDHandler:    ojdataModule.Achievements,
+		PrivateOJIBindingHandler: ojiModule.PrivateOJIBindingHandler,
+		unimplementedPrivate:     newUnimplementedPrivate(),
 	}, logger)
 	return forcePasswordChange(merged, iamModule.Private, logger)
 }

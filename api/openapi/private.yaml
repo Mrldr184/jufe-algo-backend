@@ -2038,7 +2038,6 @@ components:
       type: object
       description: 团队统计。
       required: [team_id, team_name, members, total_ac, week_ac, avg_ac]
-      # week_active_members: 08 §1.2 team_stats 的「本周活跃」
       additionalProperties: false
       properties:
         team_id:
@@ -2056,6 +2055,7 @@ components:
         avg_ac:
           type: number
         active_members:
+          description: 本周活跃成员数，即 08 §1.2 team_stats 的「本周活跃」（本周有提交的成员）。
           type: integer
     RankingsPage:
       type: object

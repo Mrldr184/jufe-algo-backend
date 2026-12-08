@@ -21,6 +21,7 @@ import (
 	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/iam"
 	"jufe-algo/internal/ojdata"
+	"jufe-algo/internal/oji"
 	"jufe-algo/internal/org"
 	"jufe-algo/internal/platform/httpapi"
 )
@@ -33,6 +34,8 @@ type privateHandlers struct {
 	// Achievements is a separate OJD handler type (contract-first split); embedding it
 	// here is what makes the merged method set complete for GET /api/achievements.
 	*ojdata.AchievementOJDHandler
+	// OJI binding slice (08 §2.6): platform accounts. Distinct type name, pointer embed.
+	*oji.PrivateOJIBindingHandler
 	// W3 transitional: OJD operations are contract-only for now and answer 503
 	// (private_unimplemented.go). Remove this field when the domains implement them.
 	*unimplementedPrivate

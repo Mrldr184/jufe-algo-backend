@@ -1,0 +1,43 @@
+// Package oji is the OJI domain module: the single assembly entry point.
+package oji
+
+import (
+	"context"
+	"log/slog"
+
+	"jufe-algo/internal/oji/app"
+	ojihttp "jufe-algo/internal/oji/internal/http"
+	ojirepo "jufe-algo/internal/oji/internal/repo"
+	ojirepodb "jufe-algo/internal/oji/internal/repo/db"
+	"jufe-algo/internal/platform/clock"
+	"jufe-algo/internal/platform/db"
+	"jufe-algo/internal/platform/ids"
+)
+
+// Deps are the collaborators cmd/server injects.
+type Deps struct {
+	DB       *db.DB
+	Sessions ojihttp.SessionReader
+	Roles    ojihttp.RoleReader
+	Logger   *slog.Logger
+}
+
+// PrivateOJIBindingHandler aliases the binding handler so the composition root can
+// embed it without importing the internal/http package (name carries the OJI suffix to
+// avoid selector clashes with the other embedded handlers).
+type PrivateOJIBindingHandler = ojihttp.BindingHandler
+
+// Module exposes the OJI HTTP surfaces.
+type Module struct {
+	PrivateOJIBindingHandler *PrivateOJIBindingHandler
+}
+
+// New builds the module: repo -> use case -> HTTP adapter.
+func New(deps Deps) *Module {
+	accounts := ojirepo.NewAccountRepo(func(ctx context.Context) ojirepodb.DBTX {
+		return deps.DB.Querier(ctx)
+	})
+	service := app.NewService(accounts, deps.DB, clock.System{}, ids.New(clock.System{}))
+	handler := ojihttp.NewBindingHandler(deps.Sessions, deps.Roles, service)
+	return &Module{PrivateOJIBindingHandler: handler}
+}
