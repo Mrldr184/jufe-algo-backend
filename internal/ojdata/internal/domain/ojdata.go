@@ -65,26 +65,94 @@ func ExcludedHistoryPlatforms() []string {
 	return out
 }
 
-// verdictAliases normalizes legacy/raw judge results to the 9-value enum.
-var verdictAliases = map[string]string{
-	"AC": "AC", "ACCEPTED": "AC", "OK": "AC", "答案正确": "AC", "通过": "AC",
-	"WA": "WRONG_ANSWER", "WRONG_ANSWER": "WRONG_ANSWER", "WRONG ANSWER": "WRONG_ANSWER",
-	"TLE": "TIME_LIMIT_EXCEEDED", "TIME_LIMIT_EXCEEDED": "TIME_LIMIT_EXCEEDED",
-	"MLE": "MEMORY_LIMIT_EXCEEDED", "MEMORY_LIMIT_EXCEEDED": "MEMORY_LIMIT_EXCEEDED",
-	"RE": "RUNTIME_ERROR", "RUNTIME_ERROR": "RUNTIME_ERROR",
-	"CE": "COMPILE_ERROR", "COMPILE_ERROR": "COMPILE_ERROR",
-	"OLE": "OUTPUT_LIMIT_EXCEEDED", "OUTPUT_LIMIT_EXCEEDED": "OUTPUT_LIMIT_EXCEEDED",
-	"PE": "PRESENTATION_ERROR", "PRESENTATION_ERROR": "PRESENTATION_ERROR",
-	"UNKNOWN": "UNKNOWN",
-}
-
-// NormalizeVerdict maps a raw verdict to the stored enum; unknown -> UNKNOWN.
+// NormalizeVerdict maps a raw judge status from any platform to the 9-value
+// verdict enum (07 §3.6). Matching trims surrounding whitespace and ignores
+// ASCII case. The substring rules follow legacy v1 so NowCoder Chinese statuses
+// and LeetCode A_* codes are normalized at the ingest boundary instead of
+// collapsing to UNKNOWN; the original text is still stored in raw_status.
 func NormalizeVerdict(raw string) string {
-	key := strings.ToUpper(strings.TrimSpace(raw))
-	if v, ok := verdictAliases[key]; ok {
+	status := strings.TrimSpace(raw)
+	if status == "" {
+		return "UNKNOWN"
+	}
+	upper := strings.ToUpper(status)
+
+	// Partial credit must be classified before any "correct" branch: both
+	// "部分正确" and "PARTIAL..." contain text that otherwise maps to AC.
+	if strings.Contains(status, "部分正确") || strings.Contains(upper, "PARTIAL") {
+		return "WRONG_ANSWER"
+	}
+	// LeetCode's enum is exact; see leetcodeVerdict for A_16/A_30 handling.
+	if v, ok := leetcodeVerdict(upper); ok {
 		return v
 	}
-	return "UNKNOWN"
+	if upper == "AC" || upper == "ACCEPTED" || upper == "OK" || status == "✓" {
+		return "AC"
+	}
+	if isFullScoreStatus(upper) || strings.Contains(status, "✓") ||
+		strings.Contains(status, "正确") || strings.Contains(status, "通过") {
+		return "AC"
+	}
+	switch {
+	case upper == "WA" || strings.HasPrefix(upper, "WRONG") || strings.Contains(status, "答案错误"):
+		return "WRONG_ANSWER"
+	case upper == "TLE" || strings.Contains(upper, "TIME LIMIT") ||
+		strings.Contains(upper, "TIME_LIMIT") || strings.Contains(status, "超时"):
+		return "TIME_LIMIT_EXCEEDED"
+	case upper == "MLE" || strings.Contains(upper, "MEMORY LIMIT") ||
+		strings.Contains(upper, "MEMORY_LIMIT") || strings.Contains(status, "超内存") ||
+		strings.Contains(status, "内存超限"):
+		return "MEMORY_LIMIT_EXCEEDED"
+	case upper == "RE" || strings.Contains(upper, "RUNTIME") || strings.Contains(status, "运行错误"):
+		return "RUNTIME_ERROR"
+	case upper == "CE" || strings.Contains(upper, "COMPIL") || strings.Contains(status, "编译错误"):
+		return "COMPILE_ERROR"
+	case upper == "OLE" || strings.Contains(upper, "OUTPUT LIMIT") ||
+		strings.Contains(upper, "OUTPUT_LIMIT") || strings.Contains(status, "输出超限"):
+		return "OUTPUT_LIMIT_EXCEEDED"
+	case upper == "PE" || strings.Contains(upper, "PRESENTATION") || strings.Contains(status, "格式错误"):
+		return "PRESENTATION_ERROR"
+	default:
+		return "UNKNOWN"
+	}
+}
+
+// isFullScoreStatus reports an exact full-score status (input already upper).
+// A "100" prefix is NOT a full score: "100/200" is partial credit, never AC.
+func isFullScoreStatus(upper string) bool {
+	switch upper {
+	case "100", "100/100", "100 PTS", "100 分", "100分":
+		return true
+	default:
+		return false
+	}
+}
+
+// leetcodeVerdict maps LeetCode's SubmissionStatus enum (08 §1 力扣 CN
+// GraphQL). A_16 (internal error) and A_30 (platform queue timeout) are not
+// judge verdicts, so they are pinned to UNKNOWN instead of AC/TLE; pinning
+// them also keeps later substring rules from reinterpreting these codes.
+func leetcodeVerdict(upper string) (string, bool) {
+	switch upper {
+	case "A_10":
+		return "AC", true
+	case "A_11":
+		return "WRONG_ANSWER", true
+	case "A_12":
+		return "MEMORY_LIMIT_EXCEEDED", true
+	case "A_13":
+		return "OUTPUT_LIMIT_EXCEEDED", true
+	case "A_14":
+		return "TIME_LIMIT_EXCEEDED", true
+	case "A_15":
+		return "RUNTIME_ERROR", true
+	case "A_16", "A_30":
+		return "UNKNOWN", true
+	case "A_20":
+		return "COMPILE_ERROR", true
+	default:
+		return "", false
+	}
 }
 
 // IsAC reports whether a raw verdict means accepted.
