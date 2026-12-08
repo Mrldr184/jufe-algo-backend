@@ -31,6 +31,9 @@ type Deps struct {
 	Principal ojdatahttp.PrincipalResolver
 	// ClassMembers is ORG's app Reader adapter (class brief + member ids).
 	ClassMembers app.ClassMemberSource
+	// Teams is TEAM's app Reader adapter: team statistics resolve the team header
+	// through TEAM's read port instead of reading team.teams directly (W4 / R-W4-3).
+	Teams app.TeamLookup
 }
 
 // Module exposes the OJD HTTP handler and the read ports other domains use.
@@ -74,7 +77,7 @@ func New(deps Deps) *Module {
 	contests := app.NewContestService(store, store, deps.Clock)
 	signals := app.NewSignalsService(store, deps.Clock, deps.SignalSink, deps.Logger)
 	achievements := achievement.NewService(repo.NewAchievementStore(deps.Pool, deps.Clock.Now), deps.Clock.Now)
-	teamStats := app.NewTeamStatsService(store, store, deps.Clock)
+	teamStats := app.NewTeamStatsService(deps.Teams, store, deps.Clock)
 	classStats := app.NewClassStatisticsService(deps.ClassMembers, store, store, store, deps.Clock)
 	handler := ojdatahttp.New(submissions, statistics, rankings, contests, resolve, deps.Principal, deps.Clock)
 	return &Module{Handler: handler, Purger: store, TeamStats: &TeamStatsOJDHandler{inner: ojdatahttp.NewTeamStatsHandler(teamStats, deps.Principal)},

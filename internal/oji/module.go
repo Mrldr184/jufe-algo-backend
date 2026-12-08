@@ -76,6 +76,10 @@ type Module struct {
 
 	// SyncJobs is the job state machine the composition root registers as a River runner.
 	SyncJobs *app.SyncJobService
+
+	// Reader is OJI's cross-domain read surface (08 §2.11-8): the site-wide OJ sync
+	// watermark TASK renders as「数据同步至」. Read-only; OJI's business stays here.
+	Reader *app.Reader
 }
 
 // NewSyncJobService builds the sync-job use case (repos + optional River enqueuer).
@@ -103,6 +107,8 @@ func New(deps Deps) *Module {
 	pluginSync := app.NewPluginSyncService(syncRepo, syncRepo, deps.PageIngest, deps.DB,
 		clock.System{}, ids.New(clock.System{}))
 
+	reader := app.NewReader(ojirepo.NewSyncStateReader(deps.DB.Pool()))
+
 	bindingHandler := ojihttp.NewBindingHandler(deps.Sessions, deps.Roles, binding)
 	jobHandler := ojihttp.NewSyncJobHandler(deps.Sessions, deps.Roles, jobs)
 	pluginHandler := ojihttp.NewPluginAuthHandler(deps.Sessions, deps.Roles, pluginAuth)
@@ -117,6 +123,7 @@ func New(deps Deps) *Module {
 			PluginSyncHandler: syncHandler,
 		},
 		SyncJobs: jobs,
+		Reader:   reader,
 	}
 }
 

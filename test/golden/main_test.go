@@ -23,6 +23,7 @@ import (
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/db"
 	"jufe-algo/internal/platform/ids"
+	"jufe-algo/internal/team"
 	"jufe-algo/test/testutil"
 )
 
@@ -88,10 +89,17 @@ func setupSharedStack() (_ *goldenStack, err error) {
 		IAMReader: iamModule.Reader, UserReader: iamModule.Reader,
 		Registrar: iamModule.Registration,
 	})
+	// TEAM's cross-domain reader is the production path for team statistics (W4): the
+	// module is built through its public constructor exactly like cmd/server does.
+	teamModule := team.New(team.Deps{
+		Database: database, Clock: clk, IDs: ids.New(clk), Logger: logger,
+		Users: iamModule.Reader,
+	})
 	ojdModule := ojdata.New(ojdata.Deps{
 		Pool: stack.pool, Clock: clk, IDs: ids.New(clk), TxRunner: database,
 		Principal: principalResolver, Logger: logger,
 		ClassMembers: orgClassSource{reader: orgModule.Reader},
+		Teams:        teamSource{reader: teamModule.Reader},
 	})
 	stack.iam, stack.org, stack.ojd = iamModule, orgModule, ojdModule
 
