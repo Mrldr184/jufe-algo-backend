@@ -64,5 +64,3 @@ func TestTeamStatisticsNotFoundAndEmpty(t *testing.T) {
 		t.Fatalf("empty team = %+v, %v", stats, err)
 	}
 }
-
-var _ = domain.CodeOf
