@@ -90,6 +90,48 @@ func TestGetOperationLogsPreservesFiltersInLinks(t *testing.T) {
 	}
 }
 
+func TestGetOperationLogsCursorRoundTrip(t *testing.T) {
+	fx, ctx := newAdminFixture()
+	fx.logs.rows = []admapp.OperationLog{
+		{ID: uuid.New(), Action: "admin.class.create", CreatedAt: fixedNow},
+		{ID: uuid.New(), Action: "admin.class.update", CreatedAt: fixedNow.Add(-time.Minute)},
+		{ID: uuid.New(), Action: "admin.class.delete", CreatedAt: fixedNow.Add(-2 * time.Minute)},
+	}
+	limit := privateapi.Limit(2)
+	resp, err := fx.handler.GetOperationLogs(ctx, privateapi.GetOperationLogsRequestObject{
+		Params: privateapi.GetOperationLogsParams{Limit: &limit},
+	})
+	if err != nil {
+		t.Fatalf("first page = %v", err)
+	}
+	first := resp.(privateapi.GetOperationLogs200JSONResponse)
+	if first.Next == nil {
+		t.Fatal("first page has no next link")
+	}
+	// The next link carries the cursor; a second request must narrow the query.
+	second := strings.TrimPrefix(*first.Next, "/api/operation-logs?")
+	var cursor string
+	for _, pair := range strings.Split(second, "&") {
+		if strings.HasPrefix(pair, "cursor=") {
+			cursor = strings.TrimPrefix(pair, "cursor=")
+		}
+	}
+	if cursor == "" {
+		t.Fatalf("next link has no cursor parameter: %q", *first.Next)
+	}
+	if _, err := fx.handler.GetOperationLogs(ctx, privateapi.GetOperationLogsRequestObject{
+		Params: privateapi.GetOperationLogsParams{Cursor: &cursor},
+	}); err != nil {
+		t.Fatalf("second page = %v", err)
+	}
+	if fx.logs.filter.BeforeID == nil || *fx.logs.filter.BeforeID != fx.logs.rows[1].ID {
+		t.Fatalf("decoded cursor before id = %v, want %s", fx.logs.filter.BeforeID, fx.logs.rows[1].ID)
+	}
+	if fx.logs.filter.BeforeCreatedAt == nil || !fx.logs.filter.BeforeCreatedAt.Equal(fx.logs.rows[1].CreatedAt) {
+		t.Fatalf("decoded cursor created_at = %v", fx.logs.filter.BeforeCreatedAt)
+	}
+}
+
 func TestGetOperationLogsRejectsBadCursor(t *testing.T) {
 	fx, ctx := newAdminFixture()
 	tampered, err := httpkit.EncodeCursor("not-a-cursor-key", fixedNow.Add(time.Hour))

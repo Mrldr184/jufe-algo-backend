@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -107,6 +108,23 @@ func TestOperationLogListRejectsInvalidRange(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := NewOperationLogService(&memLogRepo{}).List(context.Background(),
 				OperationLogQuery{From: tt.from, To: tt.to})
+			assertProblem(t, err, 400)
+		})
+	}
+}
+
+func TestOperationLogListRejectsOverlongFilters(t *testing.T) {
+	tests := []struct {
+		name  string
+		query OperationLogQuery
+	}{
+		{name: "action", query: OperationLogQuery{Action: strings.Repeat("a", 129)}},
+		{name: "target_type", query: OperationLogQuery{TargetType: strings.Repeat("a", 65)}},
+		{name: "target_id", query: OperationLogQuery{TargetID: strings.Repeat("a", 129)}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := NewOperationLogService(&memLogRepo{}).List(context.Background(), tt.query)
 			assertProblem(t, err, 400)
 		})
 	}

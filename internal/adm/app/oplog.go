@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -63,6 +64,9 @@ func (s *OperationLogService) List(ctx context.Context, query OperationLogQuery)
 	if err != nil {
 		return OperationLogPage{}, err
 	}
+	if err := validateOperationLogFilters(query); err != nil {
+		return OperationLogPage{}, err
+	}
 	if query.From != nil && query.To != nil && !query.From.Before(*query.To) {
 		return OperationLogPage{}, problem.ErrInvalid("参数 from 必须早于 to。")
 	}
@@ -85,6 +89,27 @@ func (s *OperationLogService) List(ctx context.Context, query OperationLogQuery)
 		page.Items = []OperationLog{}
 	}
 	return page, nil
+}
+
+// filter maxLength values from private.yaml#getOperationLogs.
+const (
+	maxActionLength     = 128
+	maxTargetTypeLength = 64
+	maxTargetIDLength   = 128
+)
+
+// validateOperationLogFilters enforces the contract maxLength (400, no truncation).
+func validateOperationLogFilters(query OperationLogQuery) error {
+	if utf8.RuneCountInString(query.Action) > maxActionLength {
+		return problem.ErrInvalid("参数 action 长度不能超过 128。")
+	}
+	if utf8.RuneCountInString(query.TargetType) > maxTargetTypeLength {
+		return problem.ErrInvalid("参数 target_type 长度不能超过 64。")
+	}
+	if utf8.RuneCountInString(query.TargetID) > maxTargetIDLength {
+		return problem.ErrInvalid("参数 target_id 长度不能超过 128。")
+	}
+	return nil
 }
 
 // resolveOperationLogLimit applies the contract bounds (default 20, 1..100).
