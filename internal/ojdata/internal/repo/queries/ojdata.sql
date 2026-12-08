@@ -21,6 +21,29 @@ VALUES (
     sqlc.arg(first_ac_at)::timestamptz
 ) ON CONFLICT (user_id, platform, problem_key) DO NOTHING;
 
+-- 插件分页专用（08 §2.9-5）：只写事实表并报告是否真正新增；DO NOTHING 命中时无行返回。
+-- name: InsertSubmissionReturning :one
+INSERT INTO ojdata.submissions (
+    id, user_id, platform, external_submit_id, problem_key, problem_name,
+    verdict, language, submitted_at, contest_id
+) VALUES (
+    sqlc.arg(id)::uuid, sqlc.arg(user_id)::uuid, sqlc.arg(platform)::text,
+    sqlc.arg(external_submit_id)::text, sqlc.arg(problem_key)::text,
+    sqlc.arg(problem_name)::text, sqlc.arg(verdict)::text,
+    sqlc.arg(language)::text, sqlc.arg(submitted_at)::timestamptz,
+    sqlc.arg(contest_id)::text
+) ON CONFLICT (user_id, platform, external_submit_id) DO NOTHING
+RETURNING id;
+
+-- name: InsertSolvedProblemReturning :one
+INSERT INTO ojdata.solved_problems (user_id, platform, problem_key, problem_name, first_ac_at)
+VALUES (
+    sqlc.arg(user_id)::uuid, sqlc.arg(platform)::text,
+    sqlc.arg(problem_key)::text, sqlc.arg(problem_name)::text,
+    sqlc.arg(first_ac_at)::timestamptz
+) ON CONFLICT (user_id, platform, problem_key) DO NOTHING
+RETURNING user_id;
+
 -- name: RecomputeHistoryStats :exec
 INSERT INTO ojdata.platform_stats (user_id, platform, total_ac, total_submits, ac_submits, updated_at)
 SELECT

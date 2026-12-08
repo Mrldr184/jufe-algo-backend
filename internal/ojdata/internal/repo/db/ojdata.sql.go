@@ -280,6 +280,37 @@ func (q *Queries) InsertSolvedProblem(ctx context.Context, arg InsertSolvedProbl
 	return err
 }
 
+const insertSolvedProblemReturning = `-- name: InsertSolvedProblemReturning :one
+INSERT INTO ojdata.solved_problems (user_id, platform, problem_key, problem_name, first_ac_at)
+VALUES (
+    $1::uuid, $2::text,
+    $3::text, $4::text,
+    $5::timestamptz
+) ON CONFLICT (user_id, platform, problem_key) DO NOTHING
+RETURNING user_id
+`
+
+type InsertSolvedProblemReturningParams struct {
+	UserID      uuid.UUID `json:"user_id"`
+	Platform    string    `json:"platform"`
+	ProblemKey  string    `json:"problem_key"`
+	ProblemName string    `json:"problem_name"`
+	FirstAcAt   time.Time `json:"first_ac_at"`
+}
+
+func (q *Queries) InsertSolvedProblemReturning(ctx context.Context, arg InsertSolvedProblemReturningParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, insertSolvedProblemReturning,
+		arg.UserID,
+		arg.Platform,
+		arg.ProblemKey,
+		arg.ProblemName,
+		arg.FirstAcAt,
+	)
+	var user_id uuid.UUID
+	err := row.Scan(&user_id)
+	return user_id, err
+}
+
 const insertSubmission = `-- name: InsertSubmission :exec
 
 INSERT INTO ojdata.submissions (
@@ -323,6 +354,52 @@ func (q *Queries) InsertSubmission(ctx context.Context, arg InsertSubmissionPara
 		arg.ContestID,
 	)
 	return err
+}
+
+const insertSubmissionReturning = `-- name: InsertSubmissionReturning :one
+INSERT INTO ojdata.submissions (
+    id, user_id, platform, external_submit_id, problem_key, problem_name,
+    verdict, language, submitted_at, contest_id
+) VALUES (
+    $1::uuid, $2::uuid, $3::text,
+    $4::text, $5::text,
+    $6::text, $7::text,
+    $8::text, $9::timestamptz,
+    $10::text
+) ON CONFLICT (user_id, platform, external_submit_id) DO NOTHING
+RETURNING id
+`
+
+type InsertSubmissionReturningParams struct {
+	ID               uuid.UUID `json:"id"`
+	UserID           uuid.UUID `json:"user_id"`
+	Platform         string    `json:"platform"`
+	ExternalSubmitID string    `json:"external_submit_id"`
+	ProblemKey       string    `json:"problem_key"`
+	ProblemName      string    `json:"problem_name"`
+	Verdict          string    `json:"verdict"`
+	Language         string    `json:"language"`
+	SubmittedAt      time.Time `json:"submitted_at"`
+	ContestID        string    `json:"contest_id"`
+}
+
+// 插件分页专用（08 §2.9-5）：只写事实表并报告是否真正新增；DO NOTHING 命中时无行返回。
+func (q *Queries) InsertSubmissionReturning(ctx context.Context, arg InsertSubmissionReturningParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, insertSubmissionReturning,
+		arg.ID,
+		arg.UserID,
+		arg.Platform,
+		arg.ExternalSubmitID,
+		arg.ProblemKey,
+		arg.ProblemName,
+		arg.Verdict,
+		arg.Language,
+		arg.SubmittedAt,
+		arg.ContestID,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const lastSubmitAt = `-- name: LastSubmitAt :one
