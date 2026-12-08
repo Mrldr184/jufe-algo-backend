@@ -167,6 +167,7 @@ type strictHandlers struct {
 | `UPLOAD_DIR` / `EXPORT_DIR` | 否 | `$DATA_DIR/{uploads,exports}` | CUL/EXP 独占 |
 | `HTTP_ADDR` | 否 | `127.0.0.1:8000` | Nginx 反代 |
 | `METRICS_ADDR` | 否 | `127.0.0.1:9090` | `/metrics` 仅本机；**强制 loopback**——非 loopback 地址（如 `0.0.0.0:9090`）拒绝启动（W1-A 已实现，见 `internal/platform/metrics`） |
+| `TRUST_FORWARDED_FOR` | 否 | `false` | **生产必须 `true`**（前面是 Nginx）。true 时应用层限流取 `X-Forwarded-For` 最左值；false 时取连接对端（`RemoteAddr`），**忽略**转发头。安全前提：只有边缘代理**覆盖**写入 `X-Forwarded-For`（单跳 `proxy_set_header X-Forwarded-For $remote_addr`；CDN 用 realip 模块 + 可信 CIDR）时才可开启；若代理是「追加」语义（`$proxy_add_x_forwarded_for`），开启后客户端可伪造头绕过限流。**触发后果**：未开而实际在 Nginx 之后 → 应用层限流按 Nginx 的 IP 计数，等于**全体用户共享一个登录桶**。完整对照表与 nginx 行级证据见 `deploy/ENV.md` §6 |
 | `APP_ENV` | 否 | `dev` | dev/prod；prod 强制 Secure Cookie |
 | `LOG_LEVEL` | 否 | `info` | slog |
 | `PLUGIN_MIN_PROTOCOL` | 否 | `1` | 426 闸门 |
