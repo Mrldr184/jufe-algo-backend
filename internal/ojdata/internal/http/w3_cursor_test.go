@@ -45,6 +45,10 @@ func TestDecodeRankCursorAcceptsRoundTrip(t *testing.T) {
 }
 
 // TestDecodeRankCursorRejectsInvalid 覆盖非法/过期/负数游标一律 400。
+//
+// 分层说明（O-4，Lead 已裁决接受）：非法游标的 400 **只在这里**（HTTP 解码层）校验；
+// usecase 的 RankingQuery.After 收到的是已解码的 rank 整数，因此 service 层不重复校验
+// 不是漏测，而是有意的分层（若要 defense-in-depth，应先在规范里写明再两头都测）。
 func TestDecodeRankCursorRejectsInvalid(t *testing.T) {
 	now := time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)
 
