@@ -49,6 +49,21 @@ func (s *RosterService) GetBatch(ctx context.Context, batchID string) (RosterBat
 	return s.batches.GetBatch(ctx, batchID)
 }
 
+// ListBatches returns one keyset page of roster batches (admin list).
+func (s *RosterService) ListBatches(ctx context.Context, filter BatchFilter) ([]RosterBatch, error) {
+	if filter.Kind != "" {
+		kind, err := domain.ValidateRosterKind(filter.Kind)
+		if err != nil {
+			return nil, err
+		}
+		filter.Kind = kind
+	}
+	if filter.Limit <= 0 || filter.Limit > 101 {
+		return nil, domain.InvalidArgument("limit 必须在 1..100")
+	}
+	return s.batches.ListBatches(ctx, filter)
+}
+
 // Preview parses the file, diffs against each student's latest committed entry
 // and stores a PREVIEWED batch (08 §2.4 #1).
 func (s *RosterService) Preview(ctx context.Context, actor Actor, in PreviewInput) (PreviewResult, error) {

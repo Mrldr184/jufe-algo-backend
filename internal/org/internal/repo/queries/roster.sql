@@ -83,3 +83,12 @@ JOIN org.roster_batches b ON b.id = e.batch_id
 WHERE e.student_id = sqlc.arg(student_id)::varchar
   AND e.committed_at IS NOT NULL
 ORDER BY b.kind, e.committed_at DESC;
+-- name: ListRosterBatches :many
+-- 管理端批次列表（keyset：created_at DESC, id DESC），支持 kind/status 过滤。
+SELECT * FROM org.roster_batches
+WHERE (sqlc.narg(kind)::text IS NULL OR kind = sqlc.narg(kind)::text)
+  AND (sqlc.narg(status)::text IS NULL OR status = sqlc.narg(status)::text)
+  AND (sqlc.narg(before_created_at)::timestamptz IS NULL
+       OR (created_at, id) < (sqlc.narg(before_created_at)::timestamptz, sqlc.narg(before_id)::uuid))
+ORDER BY created_at DESC, id DESC
+LIMIT sqlc.arg(page_size)::int;

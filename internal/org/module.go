@@ -30,6 +30,8 @@ type Deps struct {
 	Logger *slog.Logger
 	// IAMReader resolves student ids to user ids (implemented by IAM's Reader).
 	IAMReader orgapp.IAMReader
+	// UserReader loads user summaries by id (implemented by IAM, staff visibility).
+	UserReader orgapp.UserReader
 	// Registrar creates student accounts inside ORG's transaction (IAM's app.Registrar).
 	Registrar iamapp.Registrar
 }
@@ -76,7 +78,7 @@ func New(deps Deps) *Module {
 		Roster:  rosterService,
 		Claims:  claims,
 		Reader:  reader,
-		Private: orghttp.NewPrivateHandler(classService, rosterService, reader),
+		Private: orghttp.NewPrivateHandler(classService, rosterService, reader, deps.UserReader),
 		Claim:   &claimRegistrar{claims: claims},
 	}
 }

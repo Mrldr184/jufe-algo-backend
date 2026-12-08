@@ -180,6 +180,32 @@ func (r *RosterRepo) ListEntries(ctx context.Context, batchID string) ([]app.Ros
 	return out, nil
 }
 
+// ListBatches returns one keyset page of roster batches (newest first).
+func (r *RosterRepo) ListBatches(ctx context.Context, filter app.BatchFilter) ([]app.RosterBatch, error) {
+	params := orgrepo.ListRosterBatchesParams{
+		Kind:            optionalText(filter.Kind),
+		Status:          optionalText(filter.Status),
+		BeforeCreatedAt: filter.BeforeCreatedAt,
+		PageSize:        int32(filter.Limit),
+	}
+	if filter.BeforeID != "" {
+		beforeID, err := parseUUID(filter.BeforeID)
+		if err != nil {
+			return nil, err
+		}
+		params.BeforeID = &beforeID
+	}
+	rows, err := r.q(ctx).ListRosterBatches(ctx, params)
+	if err != nil {
+		return nil, fmt.Errorf("org: list roster batches: %w", err)
+	}
+	out := make([]app.RosterBatch, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, toBatch(row))
+	}
+	return out, nil
+}
+
 // LatestCommitted returns the latest committed entry per (student, kind).
 func (r *RosterRepo) LatestCommitted(ctx context.Context, studentIDs []string) ([]app.CommittedEntry, error) {
 	rows, err := r.q(ctx).ListLatestCommittedEntries(ctx, studentIDs)

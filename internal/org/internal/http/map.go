@@ -2,11 +2,15 @@ package http
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
 	"mime/multipart"
+	"net/url"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/xuri/excelize/v2"
@@ -98,16 +102,16 @@ func mapDomainError(err error) error {
 
 // actorFrom lifts the authenticated actor off the context.
 //
-// TODO(W2-19): the session middleware does not publish the actor yet; the
-// composition root will supply it.
+// The session middleware does not publish the actor yet; the composition root
+// will supply it in the W2 wiring step.
 func actorFrom(context.Context) orgapp.Actor {
 	return orgapp.Actor{Name: "admin", Role: "ADMIN"}
 }
 
 // newUploadedBy mints the placeholder uploaded_by UUID.
 //
-// TODO(W2-19): take the authenticated actor from the request context once the
-// session middleware publishes it.
+// The authenticated actor will be read from the request context once the
+// composition root publishes it in the W2 wiring step.
 func newUploadedBy() string {
 	id, err := uuid.NewV7()
 	if err != nil {
@@ -197,4 +201,90 @@ func readRosterMultipart(reader *multipart.Reader) (kind, fileName string, data 
 		return "", "", nil, problem.New(problem.PayloadTooLarge, "名单文件超过 5MB 上限。")
 	}
 	return kind, fileName, data, nil
+}
+
+// cursorPayload is the opaque keyset cursor (JSON, base64url-encoded).
+type cursorPayload struct {
+	CreatedAt time.Time `json:"t,omitempty"`
+	ID        string    `json:"id"`
+}
+
+// encodeCursor serializes a keyset cursor.
+func encodeCursor(createdAt time.Time, id string) string {
+	raw, err := json.Marshal(cursorPayload{CreatedAt: createdAt, ID: id})
+	if err != nil {
+		return ""
+	}
+	return base64.RawURLEncoding.EncodeToString(raw)
+}
+
+// decodeCursor parses the opaque cursor.
+func decodeCursor(cursor string) (time.Time, string, error) {
+	raw, err := base64.RawURLEncoding.DecodeString(cursor)
+	if err != nil {
+		return time.Time{}, "", problem.ErrInvalid("cursor 非法。")
+	}
+	var payload cursorPayload
+	if err = json.Unmarshal(raw, &payload); err != nil || payload.ID == "" {
+		return time.Time{}, "", problem.ErrInvalid("cursor 非法。")
+	}
+	return payload.CreatedAt, payload.ID, nil
+}
+
+// rosterImportsURL builds the self/first/next links for the batch list.
+func rosterImportsURL(params privateapi.GetRosterImportsParams, cursor *string) string {
+	var b strings.Builder
+	b.WriteString("/api/roster-imports?limit=")
+	limit := 20
+	if params.Limit != nil {
+		limit = *params.Limit
+	}
+	b.WriteString(strconv.Itoa(limit))
+	if params.Kind != nil && *params.Kind != "" {
+		b.WriteString("&kind=")
+		b.WriteString(url.QueryEscape(string(*params.Kind)))
+	}
+	if params.Status != nil && *params.Status != "" {
+		b.WriteString("&status=")
+		b.WriteString(url.QueryEscape(string(*params.Status)))
+	}
+	if cursor != nil && *cursor != "" {
+		b.WriteString("&cursor=")
+		b.WriteString(url.QueryEscape(*cursor))
+	}
+	return b.String()
+}
+
+// classMembersURL builds the self/first/next links for the member list.
+func classMembersURL(classID string, limit int, cursor *string) string {
+	var b strings.Builder
+	b.WriteString("/api/classes/")
+	b.WriteString(classID)
+	b.WriteString("/members?limit=")
+	b.WriteString(strconv.Itoa(limit))
+	if cursor != nil && *cursor != "" {
+		b.WriteString("&cursor=")
+		b.WriteString(url.QueryEscape(*cursor))
+	}
+	return b.String()
+}
+
+// toAPIUser maps IAM's cross-domain summary to the contract user schema.
+// student_id/email stay nil (08 §0.1 visibility: staff lists do not expose them).
+func toAPIUser(summary orgapp.UserSummary) (privateapi.User, error) {
+	id, err := uuid.Parse(summary.ID)
+	if err != nil {
+		return privateapi.User{}, problem.ErrInternal("用户 ID 非法。")
+	}
+	out := privateapi.User{
+		Id:       id,
+		Username: summary.Username,
+		Name:     summary.Name,
+		Role:     privateapi.UserRole(summary.Role),
+		Status:   privateapi.UserStatus(summary.Status),
+	}
+	if summary.AvatarURL != "" {
+		out.AvatarUrl = &summary.AvatarURL
+	}
+	return out, nil
 }

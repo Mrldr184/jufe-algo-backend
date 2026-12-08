@@ -201,6 +201,10 @@ func (m *memBatches) ListEntries(_ context.Context, batchID string) ([]RosterEnt
 func (m *memBatches) LatestCommitted(context.Context, []string) ([]CommittedEntry, error) {
 	return nil, nil
 }
+func (m *memBatches) ListBatches(context.Context, BatchFilter) ([]RosterBatch, error) {
+	return nil, nil
+}
+
 func (m *memBatches) LatestCommittedForStudent(_ context.Context, studentID string) ([]CommittedEntry, error) {
 	return []CommittedEntry{{
 		StudentID: studentID, Name: "张三", ClassName: "软件工程251",

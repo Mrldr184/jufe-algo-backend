@@ -93,6 +93,32 @@ type CommittedEntry struct {
 	BatchID   string
 }
 
+// BatchFilter is the admin batch-list query (keyset, newest first).
+type BatchFilter struct {
+	Kind   string
+	Status string
+	Limit  int
+	// BeforeCreatedAt/BeforeID are the exclusive keyset cursor (nil = first page).
+	BeforeCreatedAt *time.Time
+	BeforeID        string
+}
+
+// UserSummary is IAM's cross-domain user projection for class member lists.
+// Visibility per 08 §0.1: no student_id, no email.
+type UserSummary struct {
+	ID        string
+	Username  string
+	Name      string
+	Role      string
+	Status    string
+	AvatarURL string
+}
+
+// UserReader loads user summaries by id (implemented by IAM).
+type UserReader interface {
+	GetUsersByIDs(ctx context.Context, userIDs []string) ([]UserSummary, error)
+}
+
 // RosterRepo persists roster batches/entries.
 type RosterRepo interface {
 	CreateBatch(ctx context.Context, batch RosterBatch) (RosterBatch, error)
@@ -105,6 +131,7 @@ type RosterRepo interface {
 	CreateEntry(ctx context.Context, entry RosterEntry) error
 	MarkEntriesCommitted(ctx context.Context, batchID string) (int64, error)
 	ListEntries(ctx context.Context, batchID string) ([]RosterEntry, error)
+	ListBatches(ctx context.Context, filter BatchFilter) ([]RosterBatch, error)
 	LatestCommitted(ctx context.Context, studentIDs []string) ([]CommittedEntry, error)
 	LatestCommittedForStudent(ctx context.Context, studentID string) ([]CommittedEntry, error)
 }

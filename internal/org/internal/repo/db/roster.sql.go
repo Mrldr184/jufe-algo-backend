@@ -8,8 +8,10 @@ package orgrepo
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const commitRosterBatch = `-- name: CommitRosterBatch :one
@@ -332,6 +334,66 @@ func (q *Queries) ListLatestCommittedEntriesForStudent(ctx context.Context, stud
 			&i.ClassName,
 			&i.Kind,
 			&i.BatchID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRosterBatches = `-- name: ListRosterBatches :many
+SELECT id, kind, file_name, file_size_bytes, file_sha256, status, total_rows, added_rows, updated_rows, unchanged_rows, diff, uploaded_by, created_at, committed_at FROM org.roster_batches
+WHERE ($1::text IS NULL OR kind = $1::text)
+  AND ($2::text IS NULL OR status = $2::text)
+  AND ($3::timestamptz IS NULL
+       OR (created_at, id) < ($3::timestamptz, $4::uuid))
+ORDER BY created_at DESC, id DESC
+LIMIT $5::int
+`
+
+type ListRosterBatchesParams struct {
+	Kind            pgtype.Text `json:"kind"`
+	Status          pgtype.Text `json:"status"`
+	BeforeCreatedAt *time.Time  `json:"before_created_at"`
+	BeforeID        *uuid.UUID  `json:"before_id"`
+	PageSize        int32       `json:"page_size"`
+}
+
+// 管理端批次列表（keyset：created_at DESC, id DESC），支持 kind/status 过滤。
+func (q *Queries) ListRosterBatches(ctx context.Context, arg ListRosterBatchesParams) ([]OrgRosterBatch, error) {
+	rows, err := q.db.Query(ctx, listRosterBatches,
+		arg.Kind,
+		arg.Status,
+		arg.BeforeCreatedAt,
+		arg.BeforeID,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrgRosterBatch{}
+	for rows.Next() {
+		var i OrgRosterBatch
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.FileName,
+			&i.FileSizeBytes,
+			&i.FileSha256,
+			&i.Status,
+			&i.TotalRows,
+			&i.AddedRows,
+			&i.UpdatedRows,
+			&i.UnchangedRows,
+			&i.Diff,
+			&i.UploadedBy,
+			&i.CreatedAt,
+			&i.CommittedAt,
 		); err != nil {
 			return nil, err
 		}

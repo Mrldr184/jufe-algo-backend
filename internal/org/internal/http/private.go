@@ -8,7 +8,9 @@ package http
 import (
 	"bytes"
 	"context"
+	"sort"
 	"strings"
+	"time"
 
 	privateapi "jufe-algo/api/gen/go/private"
 	orgapp "jufe-algo/internal/org/app"
@@ -22,11 +24,12 @@ type PrivateHandler struct {
 	classes *orgapp.ClassService
 	roster  *orgapp.RosterService
 	reader  *orgapp.Reader
+	users   orgapp.UserReader
 }
 
 // NewPrivateHandler wires the ORG private handler.
-func NewPrivateHandler(classes *orgapp.ClassService, roster *orgapp.RosterService, reader *orgapp.Reader) *PrivateHandler {
-	return &PrivateHandler{classes: classes, roster: roster, reader: reader}
+func NewPrivateHandler(classes *orgapp.ClassService, roster *orgapp.RosterService, reader *orgapp.Reader, users orgapp.UserReader) *PrivateHandler {
+	return &PrivateHandler{classes: classes, roster: roster, reader: reader, users: users}
 }
 
 // The composition root embeds this handler next to IAM's; per-domain handlers
@@ -136,20 +139,111 @@ func (h *PrivateHandler) PatchClass(ctx context.Context, request privateapi.Patc
 	return privateapi.PatchClass200JSONResponse(toAPIClass(class)), nil
 }
 
-// GetClassMembers implements GET /api/classes/{id}/members.
-//
-// TODO(W2-19): the contract returns full user summaries, which needs IAM's
-// user-by-ids reader; ORG only exposes member user ids today.
-func (h *PrivateHandler) GetClassMembers(_ context.Context, _ privateapi.GetClassMembersRequestObject) (privateapi.GetClassMembersResponseObject, error) {
-	return nil, problem.ErrUnavailable("班级成员用户信息待 IAM Reader 接线后提供。")
+// GetClassMembers implements GET /api/classes/{id}/members (keyset by user id).
+func (h *PrivateHandler) GetClassMembers(ctx context.Context, request privateapi.GetClassMembersRequestObject) (privateapi.GetClassMembersResponseObject, error) {
+	class, err := h.reader.GetClassBrief(ctx, request.Id.String())
+	if err != nil {
+		return nil, mapDomainError(err)
+	}
+	memberIDs, err := h.reader.ListClassMembers(ctx, class.ID, class.Type)
+	if err != nil {
+		return nil, err
+	}
+	sort.Strings(memberIDs)
+	limit, err := paginationLimit(request.Params.Limit)
+	if err != nil {
+		return nil, err
+	}
+	start, err := cursorStart(memberIDs, request.Params.Cursor)
+	if err != nil {
+		return nil, err
+	}
+	end := start + limit
+	if end > len(memberIDs) {
+		end = len(memberIDs)
+	}
+	pageIDs := memberIDs[start:end]
+	items := make([]privateapi.User, 0, len(pageIDs))
+	if h.users == nil {
+		return nil, problem.ErrUnavailable("用户读取端口未接线。")
+	}
+	if len(pageIDs) > 0 {
+		summaries, err := h.users.GetUsersByIDs(ctx, pageIDs)
+		if err != nil {
+			return nil, err
+		}
+		byID := make(map[string]orgapp.UserSummary, len(summaries))
+		for _, summary := range summaries {
+			byID[summary.ID] = summary
+		}
+		for _, id := range pageIDs {
+			summary, ok := byID[id]
+			if !ok {
+				continue
+			}
+			user, mapErr := toAPIUser(summary)
+			if mapErr != nil {
+				return nil, mapErr
+			}
+			items = append(items, user)
+		}
+	}
+	self := classMembersURL(class.ID, limit, request.Params.Cursor)
+	page := privateapi.UsersPage{Items: items, Self: self, First: self, Last: self}
+	if end < len(memberIDs) {
+		nextCursor := encodeCursor(time.Time{}, pageIDs[len(pageIDs)-1])
+		next := classMembersURL(class.ID, limit, &nextCursor)
+		page.Next = &next
+	}
+	return privateapi.GetClassMembers200JSONResponse(page), nil
 }
 
-// GetRosterImports implements GET /api/roster-imports.
-//
-// TODO(W2-19): keyset pagination over org.roster_batches is not part of the
-// current repo surface.
-func (h *PrivateHandler) GetRosterImports(_ context.Context, _ privateapi.GetRosterImportsRequestObject) (privateapi.GetRosterImportsResponseObject, error) {
-	return nil, problem.ErrUnavailable("名单批次列表待仓库层补 keyset 查询后提供。")
+// GetRosterImports implements GET /api/roster-imports (keyset, newest first).
+func (h *PrivateHandler) GetRosterImports(ctx context.Context, request privateapi.GetRosterImportsRequestObject) (privateapi.GetRosterImportsResponseObject, error) {
+	limit, err := paginationLimit(request.Params.Limit)
+	if err != nil {
+		return nil, err
+	}
+	filter := orgapp.BatchFilter{Limit: limit + 1}
+	if request.Params.Kind != nil {
+		filter.Kind = string(*request.Params.Kind)
+	}
+	if request.Params.Status != nil {
+		filter.Status = string(*request.Params.Status)
+	}
+	if request.Params.Cursor != nil && *request.Params.Cursor != "" {
+		createdAt, id, decodeErr := decodeCursor(*request.Params.Cursor)
+		if decodeErr != nil {
+			return nil, decodeErr
+		}
+		filter.BeforeCreatedAt = &createdAt
+		filter.BeforeID = id
+	}
+	batches, err := h.roster.ListBatches(ctx, filter)
+	if err != nil {
+		return nil, mapDomainError(err)
+	}
+	hasMore := len(batches) > limit
+	if hasMore {
+		batches = batches[:limit]
+	}
+	items := make([]privateapi.RosterImport, 0, len(batches))
+	for _, batch := range batches {
+		apiBatch, mapErr := toAPIRosterImport(batch)
+		if mapErr != nil {
+			return nil, mapErr
+		}
+		items = append(items, apiBatch)
+	}
+	self := rosterImportsURL(request.Params, request.Params.Cursor)
+	page := privateapi.RosterImportsPage{Items: items, Self: self, First: self, Last: self}
+	if hasMore && len(batches) > 0 {
+		last := batches[len(batches)-1]
+		nextCursor := encodeCursor(last.CreatedAt, last.ID)
+		next := rosterImportsURL(request.Params, &nextCursor)
+		page.Next = &next
+	}
+	return privateapi.GetRosterImports200JSONResponse(page), nil
 }
 
 // GetRosterImport implements GET /api/roster-imports/{id}.
@@ -223,4 +317,32 @@ func (h *PrivateHandler) GetRosterTemplate(_ context.Context, request privateapi
 		Headers:       privateapi.GetRosterTemplate200ResponseHeaders{ContentDisposition: &disposition},
 		ContentLength: int64(len(data)),
 	}, nil
+}
+
+// paginationLimit clamps the contract limit (1..100, default 20).
+func paginationLimit(raw *privateapi.Limit) (int, error) {
+	if raw == nil {
+		return 20, nil
+	}
+	limit := int(*raw)
+	if limit < 1 || limit > 100 {
+		return 0, problem.ErrInvalid("limit 必须在 1..100。")
+	}
+	return limit, nil
+}
+
+// cursorStart resolves the member-list cursor to a slice offset.
+func cursorStart(sortedIDs []string, cursor *privateapi.Cursor) (int, error) {
+	if cursor == nil || *cursor == "" {
+		return 0, nil
+	}
+	_, id, err := decodeCursor(*cursor)
+	if err != nil {
+		return 0, err
+	}
+	idx := sort.SearchStrings(sortedIDs, id)
+	if idx < len(sortedIDs) && sortedIDs[idx] == id {
+		return idx + 1, nil
+	}
+	return idx, nil
 }
