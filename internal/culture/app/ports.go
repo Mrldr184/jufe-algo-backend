@@ -47,7 +47,7 @@ type ArticleRepo interface {
 	ListPublished(ctx context.Context, filter PublishedFilter) ([]domain.Article, error)
 	ListForStaff(ctx context.Context, filter StaffFilter) ([]domain.Article, error)
 	UpdateContent(ctx context.Context, id string, content domain.ArticleContent) (domain.Article, error)
-	UpdateStatus(ctx context.Context, id, status, reviewerID string, reason *string, publishedAt *time.Time) (domain.Article, error)
+	UpdateStatus(ctx context.Context, id string, update StatusUpdate) (domain.Article, error)
 	SetPinned(ctx context.Context, id string, pinned bool) (domain.Article, error)
 	LockPin(ctx context.Context) error
 	CountPinnedPublished(ctx context.Context) (int, error)
@@ -86,6 +86,14 @@ type HonorRepo interface {
 	List(ctx context.Context, filter HonorFilter) ([]domain.Honor, error)
 	Update(ctx context.Context, honor domain.Honor) (domain.Honor, error)
 	Delete(ctx context.Context, id string) (int64, error)
+}
+
+// StatusUpdate is one review transition payload.
+type StatusUpdate struct {
+	Status       string
+	ReviewerID   string
+	RejectReason *string
+	PublishedAt  *time.Time
 }
 
 // PublishedFilter is the PUBLISHED, non-HONOR keyset page (pinned, sort_at, id).

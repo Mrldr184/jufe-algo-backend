@@ -149,7 +149,9 @@ func (s *Service) applyReview(ctx context.Context, actor Actor, current domain.A
 		now := s.clock.Now().UTC()
 		publishedAt = &now
 	}
-	updated, err := s.articles.UpdateStatus(ctx, current.ID, target, actor.UserID, reason, publishedAt)
+	updated, err := s.articles.UpdateStatus(ctx, current.ID, StatusUpdate{
+		Status: target, ReviewerID: actor.UserID, RejectReason: reason, PublishedAt: publishedAt,
+	})
 	if err != nil {
 		return domain.Article{}, pendingAudit{}, err
 	}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -167,18 +166,18 @@ func (r *ArticleRepo) UpdateContent(ctx context.Context, id string, content doma
 }
 
 // UpdateStatus applies one review transition and rewrites the publish stamp.
-func (r *ArticleRepo) UpdateStatus(ctx context.Context, id, status, reviewerID string, reason *string, publishedAt *time.Time) (domain.Article, error) {
+func (r *ArticleRepo) UpdateStatus(ctx context.Context, id string, update cultureapp.StatusUpdate) (domain.Article, error) {
 	uid, err := parseUUID(id)
 	if err != nil {
 		return domain.Article{}, err
 	}
-	reviewer, err := parseUUID(reviewerID)
+	reviewer, err := parseUUID(update.ReviewerID)
 	if err != nil {
 		return domain.Article{}, err
 	}
 	row, err := r.q(ctx).UpdateArticleStatus(ctx, culturerepo.UpdateArticleStatusParams{
-		Status: status, ReviewerID: &reviewer, RejectReason: textValue(reason),
-		PublishedAt: publishedAt, ID: uid,
+		Status: update.Status, ReviewerID: &reviewer, RejectReason: textValue(update.RejectReason),
+		PublishedAt: update.PublishedAt, ID: uid,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.Article{}, domain.NotFound("文章不存在。")
