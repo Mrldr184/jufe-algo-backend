@@ -31,6 +31,12 @@ type UpdateHonorInput struct {
 	Link               *string
 }
 
+// HasAny reports whether the PATCH carries at least one field.
+func (in UpdateHonorInput) HasAny() bool {
+	return in.ContestName != nil || in.AwardLevel != nil || in.MemberUserIDs != nil ||
+		in.AwardedOn != nil || in.CertificateAssetID != nil || in.ArticleID != nil || in.Link != nil
+}
+
 // CreateHonor implements POST /api/culture/honors (honor_write only).
 func (s *Service) CreateHonor(ctx context.Context, actor Actor, input CreateHonorInput) (HonorView, error) {
 	if !s.can(actor, authz.CultureHonorWrite) {
@@ -64,6 +70,9 @@ func (s *Service) CreateHonor(ctx context.Context, actor Actor, input CreateHono
 func (s *Service) UpdateHonor(ctx context.Context, actor Actor, honorID string, input UpdateHonorInput) (HonorView, error) {
 	if !s.can(actor, authz.CultureHonorWrite) {
 		return HonorView{}, AsProblem(domain.Forbidden("只有教师或管理员可以维护荣誉墙。"))
+	}
+	if !input.HasAny() {
+		return HonorView{}, AsProblem(domain.InvalidArgument("请求体不能为空。"))
 	}
 	current, err := s.honors.Get(ctx, honorID)
 	if err != nil {

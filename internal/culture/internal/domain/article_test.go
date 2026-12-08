@@ -30,6 +30,8 @@ func TestCheckReviewTransition(t *testing.T) {
 		{domain.StatusPublished, domain.StatusRejected},
 		{domain.StatusRejected, domain.StatusPublished},
 		{domain.StatusArchived, domain.StatusPublished},
+		{domain.StatusPublished, domain.StatusPublished},
+		{domain.StatusPending, domain.StatusPending},
 	}
 	for _, pair := range denied {
 		err := domain.CheckReviewTransition(pair[0], pair[1])
@@ -53,6 +55,19 @@ func TestCheckArchive(t *testing.T) {
 		if err := domain.CheckArchive(status); !errors.Is(err, domain.ErrInvalidTransition) {
 			t.Errorf("CheckArchive(%s) = %v, want ErrInvalidTransition", status, err)
 		}
+	}
+}
+
+func TestCheckContentEditable(t *testing.T) {
+	t.Parallel()
+	for _, status := range []string{domain.StatusDraft, domain.StatusPending,
+		domain.StatusPublished, domain.StatusRejected} {
+		if err := domain.CheckContentEditable(status); err != nil {
+			t.Errorf("CheckContentEditable(%s) = %v, want nil", status, err)
+		}
+	}
+	if err := domain.CheckContentEditable(domain.StatusArchived); !errors.Is(err, domain.ErrInvalidTransition) {
+		t.Fatalf("archived edit err = %v, want ErrInvalidTransition", err)
 	}
 }
 

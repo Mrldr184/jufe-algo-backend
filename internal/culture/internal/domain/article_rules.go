@@ -87,6 +87,14 @@ func CheckContentEditor(actorID string, article Article) error {
 	return nil
 }
 
+// CheckContentEditable blocks edits to archived articles (delete is final).
+func CheckContentEditable(status string) error {
+	if status == StatusArchived {
+		return FailedPrecondition(ErrInvalidTransition, "已归档文章不能再编辑。")
+	}
+	return nil
+}
+
 // CheckPatchCombination forbids status and content fields in one PATCH
 // (Lead ruling: avoids "review while editing" ambiguity).
 func CheckPatchCombination(hasStatus, hasContent bool) error {
@@ -103,9 +111,6 @@ func CheckPatchCombination(hasStatus, hasContent bool) error {
 //	REJECTED  -> PENDING (author edit; not reachable through PATCH status)
 //	PUBLISHED -> ARCHIVED (delete; not reachable through PATCH status)
 func CheckReviewTransition(from, to string) error {
-	if from == to {
-		return nil
-	}
 	allowed := false
 	switch from {
 	case StatusDraft:

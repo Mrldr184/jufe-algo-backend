@@ -94,6 +94,9 @@ func (s *Service) applyContent(ctx context.Context, actor Actor, current domain.
 	if err := domain.CheckContentEditor(actor.UserID, current); err != nil {
 		return domain.Article{}, err
 	}
+	if err := domain.CheckContentEditable(current.Status); err != nil {
+		return domain.Article{}, err
+	}
 	content := domain.ArticleContent{
 		Title: current.Title, Summary: current.Summary, ContentMD: current.ContentMD,
 		CoverAssetID: current.CoverAssetID, Tags: current.Tags,

@@ -70,6 +70,11 @@ func InvalidArgument(format string, args ...any) error {
 	return newError(CodeInvalidArgument, ErrInvalidArgument, format, args...)
 }
 
+// EmptyPatch reports a PATCH body with no field at all (400).
+func EmptyPatch(format string, args ...any) error {
+	return newError(CodeInvalidArgument, ErrEmptyPatch, format, args...)
+}
+
 // Forbidden reports a denied action (403).
 func Forbidden(format string, args ...any) error {
 	return newError(CodeForbidden, ErrForbidden, format, args...)

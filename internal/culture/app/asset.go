@@ -41,19 +41,29 @@ func (s *Service) ensureOwnedAsset(ctx context.Context, actorID, assetID string)
 // is server-chosen; the file is written before the row and removed if the insert
 // fails (no file IO inside a transaction).
 func (s *Service) UploadAsset(ctx context.Context, actor Actor, reader io.Reader, originalName, declaredMIME string) (domain.Asset, error) {
+	data, kind, mime, err := imagestore.ReadUpload(reader, "")
+	if err != nil {
+		// Size (413) wins first; an unsupported *declaration* is 415 even when
+		// the bytes are also unreadable as an image (contract order 413->415->422).
+		if errors.Is(err, imagestore.ErrUnsupported) && declaredUnsupported(declaredMIME) {
+			return domain.Asset{}, problem.New(problem.UnsupportedMediaType, "仅支持 jpeg/png/webp 图片。")
+		}
+		return domain.Asset{}, uploadProblem(err)
+	}
 	if err := checkDeclaredMIME(declaredMIME); err != nil {
 		return domain.Asset{}, err
 	}
-	data, kind, mime, err := imagestore.ReadUpload(reader, declaredMIME)
-	if err != nil {
-		return domain.Asset{}, uploadProblem(err)
+	if declared := normalizeMIME(declaredMIME); declared != "" && declared != mime {
+		return domain.Asset{}, problem.ErrUnprocessable("图片内容与声明类型不一致。")
 	}
 	storedName, err := imagestore.RandomName(kind.Ext())
 	if err != nil {
 		return domain.Asset{}, fmt.Errorf("culture: random image name: %w", err)
 	}
 	if _, err := imagestore.WriteAtomic(s.uploadDir, storedName, data, 0); err != nil {
-		return domain.Asset{}, fmt.Errorf("culture: write image: %w", err)
+		// Never surface or log the stored name / local path (08 §2.13 #4).
+		s.logger.WarnContext(ctx, "culture: image write failed")
+		return domain.Asset{}, problem.ErrInternal("图片保存失败。")
 	}
 	id, err := s.ids.New()
 	if err != nil {
@@ -67,7 +77,8 @@ func (s *Service) UploadAsset(ctx context.Context, actor Actor, reader io.Reader
 	})
 	if err != nil {
 		_ = imagestore.Remove(s.uploadDir, storedName)
-		return domain.Asset{}, err
+		s.logger.WarnContext(ctx, "culture: asset row insert failed")
+		return domain.Asset{}, problem.ErrInternal("图片保存失败。")
 	}
 	s.writeAudits(ctx, actor, []pendingAudit{{
 		Action: "culture.asset.upload", TargetType: "culture_asset", TargetID: created.ID,
@@ -110,7 +121,8 @@ func (s *Service) GetAssetContent(ctx context.Context, assetID string) (AssetCon
 		return AssetContent{}, problem.ErrNotFound("图片不存在。")
 	}
 	if err != nil {
-		return AssetContent{}, fmt.Errorf("culture: read image: %w", err)
+		s.logger.WarnContext(ctx, "culture: image read failed")
+		return AssetContent{}, problem.ErrInternal("图片读取失败。")
 	}
 	sum := sha256.Sum256(data)
 	return AssetContent{Data: data, MIME: asset.MIME,
@@ -119,15 +131,23 @@ func (s *Service) GetAssetContent(ctx context.Context, assetID string) (AssetCon
 
 // checkDeclaredMIME rejects a declared part type outside the allow-list (415).
 func checkDeclaredMIME(raw string) error {
+	if declaredUnsupported(raw) {
+		return problem.New(problem.UnsupportedMediaType, "仅支持 jpeg/png/webp 图片。")
+	}
+	return nil
+}
+
+// declaredUnsupported reports a non-empty declared MIME outside the allow-list.
+func declaredUnsupported(raw string) bool {
 	value := normalizeMIME(raw)
 	if value == "" {
-		return nil
+		return false
 	}
 	switch value {
 	case imagestore.KindJPEG.MIME(), imagestore.KindPNG.MIME(), imagestore.KindWebP.MIME():
-		return nil
+		return false
 	default:
-		return problem.New(problem.UnsupportedMediaType, "仅支持 jpeg/png/webp 图片。")
+		return true
 	}
 }
 
