@@ -92,3 +92,16 @@ LIMIT sqlc.arg('limit')::int;
 
 -- name: CountUsersByRole :one
 SELECT count(*) FROM iam.users WHERE role = sqlc.arg(role)::text AND deleted_at IS NULL;
+
+-- name: GetUsersByStudentIDs :many
+-- ORG 名单 COMMITTED 需要把学号批量映射到已有用户（跨域只读走 app.Reader）。
+SELECT id, student_id FROM iam.users
+WHERE student_id = ANY(sqlc.arg(student_ids)::text[])
+  AND deleted_at IS NULL;
+
+-- name: GetUsersByIDs :many
+-- ORG 班级成员展示需要按 user_id 批量取公开字段（08 §0.1：成员列表不返回学号/邮箱）。
+SELECT id, username, name, role, status, avatar_url FROM iam.users
+WHERE id = ANY(sqlc.arg(ids)::uuid[])
+  AND deleted_at IS NULL
+ORDER BY username, id;

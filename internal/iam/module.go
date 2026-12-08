@@ -58,9 +58,11 @@ type Module struct {
 	// App ports other domains may call (ORG calls Registrar inside its tx).
 	Login        *app.Service
 	Registration *app.RegistrationService
-	Profile      *app.ProfileService
-	AdminUsers   *app.AdminUserService
-	Deletion     *app.DeleteService
+	// Reader is the cross-domain read surface ORG uses for roster commits.
+	Reader     *app.Reader
+	Profile    *app.ProfileService
+	AdminUsers *app.AdminUserService
+	Deletion   *app.DeleteService
 
 	errorHandler        func(http.ResponseWriter, *http.Request, error)
 	requestErrorHandler func(http.ResponseWriter, *http.Request, error)
@@ -89,6 +91,7 @@ func New(deps Deps) *Module {
 		Private:      privateHandler,
 		Login:        login,
 		Registration: registration,
+		Reader:       app.NewReader(users),
 		Profile:      profile,
 		AdminUsers:   adminUsers,
 		Deletion:     deletion,

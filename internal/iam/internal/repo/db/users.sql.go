@@ -124,6 +124,82 @@ func (q *Queries) GetUserByUsername(ctx context.Context, username string) (GetUs
 	return i, err
 }
 
+const getUsersByIDs = `-- name: GetUsersByIDs :many
+SELECT id, username, name, role, status, avatar_url FROM iam.users
+WHERE id = ANY($1::uuid[])
+  AND deleted_at IS NULL
+ORDER BY username, id
+`
+
+type GetUsersByIDsRow struct {
+	ID        uuid.UUID `json:"id"`
+	Username  string    `json:"username"`
+	Name      string    `json:"name"`
+	Role      string    `json:"role"`
+	Status    string    `json:"status"`
+	AvatarUrl string    `json:"avatar_url"`
+}
+
+// ORG 班级成员展示需要按 user_id 批量取公开字段（08 §0.1：成员列表不返回学号/邮箱）。
+func (q *Queries) GetUsersByIDs(ctx context.Context, ids []uuid.UUID) ([]GetUsersByIDsRow, error) {
+	rows, err := q.db.Query(ctx, getUsersByIDs, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetUsersByIDsRow{}
+	for rows.Next() {
+		var i GetUsersByIDsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Username,
+			&i.Name,
+			&i.Role,
+			&i.Status,
+			&i.AvatarUrl,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const getUsersByStudentIDs = `-- name: GetUsersByStudentIDs :many
+SELECT id, student_id FROM iam.users
+WHERE student_id = ANY($1::text[])
+  AND deleted_at IS NULL
+`
+
+type GetUsersByStudentIDsRow struct {
+	ID        uuid.UUID   `json:"id"`
+	StudentID pgtype.Text `json:"student_id"`
+}
+
+// ORG 名单 COMMITTED 需要把学号批量映射到已有用户（跨域只读走 app.Reader）。
+func (q *Queries) GetUsersByStudentIDs(ctx context.Context, studentIds []string) ([]GetUsersByStudentIDsRow, error) {
+	rows, err := q.db.Query(ctx, getUsersByStudentIDs, studentIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetUsersByStudentIDsRow{}
+	for rows.Next() {
+		var i GetUsersByStudentIDsRow
+		if err := rows.Scan(&i.ID, &i.StudentID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const insertUser = `-- name: InsertUser :one
 INSERT INTO iam.users (
     id, username, name, email, role, status, student_id, avatar_url,

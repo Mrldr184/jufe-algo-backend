@@ -24,12 +24,14 @@ import (
 	"jufe-algo/internal/adm/seed"
 	"jufe-algo/internal/iam"
 	"jufe-algo/internal/iam/app"
+	"jufe-algo/internal/org"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/config"
 	"jufe-algo/internal/platform/db"
 	"jufe-algo/internal/platform/httpapi"
 	"jufe-algo/internal/platform/ids"
 	"jufe-algo/internal/platform/metrics"
+	"jufe-algo/internal/platform/problem"
 	"jufe-algo/internal/platform/session"
 )
 
@@ -93,13 +95,47 @@ func runServe() error {
 	return riverErr
 }
 
-// newRouter wires the router: IAM public handler + /healthz + middleware.
-// Private endpoints are W2+ (generated private StrictServerInterface is empty).
+// newRouter wires the composed router: IAM public + merged IAM/ORG private + /healthz.
+//
+// Construction is split into three helpers so each function stays inside the
+// complexity budget (附录 I §1: 单函数 ≤60 行).
 func newRouter(cfg config.Config, database *db.DB, logger *slog.Logger,
 	registry *metrics.Metrics, sessions *session.Manager) http.Handler {
 	pool := database.Pool()
-	// IAM module owns /api/auth/* (W2-03: real Argon2id login; no placeholder path).
-	// W2-02/04/05/06/07 use cases are constructed here with explicit collaborators.
+	iamModule, orgModule := newDomains(database, logger, sessions)
+	health := httpapi.HealthHandler(httpapi.HealthDeps{
+		Version:   version,
+		DB:        dbHealthProbe(pool),
+		Migration: migrationHealthProbe(pool),
+		River:     riverHealthProbe(pool),
+	})
+	return httpapi.NewRouterPlatform(httpapi.RouterDeps{
+		Public:   iamModule.PublicHandler(),
+		Private:  newPrivateTree(iamModule, orgModule, logger),
+		Health:   health,
+		Sessions: sessions,
+		Logger:   logger,
+		Metrics:  registry,
+		Clock:    clock.System{},
+	})
+}
+
+// newDomains builds the IAM and ORG modules and returns both.
+//
+// IAM and ORG depend on each other: IAM claims a student through ORG's roster match,
+// while ORG resolves student numbers and member summaries through IAM's reader. The
+// closure below defers the ORG reference until after both constructors ran; it is
+// assigned before the HTTP server starts, so no request observes the nil window.
+// A package-level variable would be mutable global state (arch gate forbids it).
+func newDomains(database *db.DB, logger *slog.Logger, sessions *session.Manager) (*iam.Module, *org.Module) {
+	pool := database.Pool()
+	var orgModule *org.Module
+	claim := claimRegistrarFunc(func(ctx context.Context, input app.StudentRegistration) (app.User, error) {
+		if orgModule == nil {
+			return app.User{}, problem.ErrUnavailable("学生认领注册尚未接线。")
+		}
+		return orgModule.Claim.RegisterClaim(ctx, input)
+	})
 	iamModule := iam.New(iam.Deps{
 		DB:                  database,
 		Sessions:            sessions,
@@ -113,27 +149,29 @@ func newRouter(cfg config.Config, database *db.DB, logger *slog.Logger,
 		// nil is documented as TODO in app.Purgers (no package-level registry).
 		Purgers: app.Purgers{},
 		// TODO(W3): export archive file cleanup after commit (EXP domain).
-		ExportFiles: nil,
-		// TODO(ORG W2): inject the ORG claim orchestration once it lands; until
-		// then POST /api/auth/claim-registrations answers 503 UNAVAILABLE.
-		ClaimRegistrar: nil,
+		ExportFiles:    nil,
+		ClaimRegistrar: claim,
 		Logger:         logger,
 	})
-	public := iamModule.PublicHandler()
-	health := httpapi.HealthHandler(httpapi.HealthDeps{
-		Version:   version,
-		DB:        dbHealthProbe(pool),
-		Migration: migrationHealthProbe(pool),
-		River:     riverHealthProbe(pool),
+	orgModule = org.New(org.Deps{
+		Database:  database,
+		Clock:     clock.System{},
+		Audit:     adm.NewAuditWriter(pool, logger),
+		Logger:    logger,
+		IAMReader: iamModule.Reader,
+		Registrar: iamModule.Registration,
 	})
-	return httpapi.NewRouterPlatform(httpapi.RouterDeps{
-		Public:   public,
-		Health:   health,
-		Sessions: sessions,
-		Logger:   logger,
-		Metrics:  registry,
-		Clock:    clock.System{},
-	})
+	return iamModule, orgModule
+}
+
+// newPrivateTree merges the two domain private handlers and wraps them with the
+// forced-password-change gateway.
+func newPrivateTree(iamModule *iam.Module, orgModule *org.Module, logger *slog.Logger) http.Handler {
+	merged := newPrivateHandler(privateHandlers{
+		PrivateHandler:    iamModule.Private,
+		PrivateOrgHandler: orgModule.Private,
+	}, logger)
+	return forcePasswordChange(merged, iamModule.Private, logger)
 }
 
 // runMetrics runs the loopback-only metrics listener until shutdown.

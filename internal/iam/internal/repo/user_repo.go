@@ -315,3 +315,51 @@ func optionalString(value string) pgtype.Text {
 	}
 	return pgtype.Text{String: value, Valid: true}
 }
+
+// UsersByStudentIDs maps canonical student ids to user ids in one query.
+//
+// ORG's roster commit calls this through its IAMReader port. An empty input returns
+// an empty map without touching the database (a commit with no existing students is
+// a normal, not an error, case).
+func (r *UserRepo) UsersByStudentIDs(ctx context.Context, studentIDs []string) (map[string]string, error) {
+	result := make(map[string]string, len(studentIDs))
+	if len(studentIDs) == 0 {
+		return result, nil
+	}
+	rows, err := r.queriesFor(ctx).GetUsersByStudentIDs(ctx, studentIDs)
+	if err != nil {
+		return nil, fmt.Errorf("iam: load users by student ids: %w", err)
+	}
+	for _, row := range rows {
+		if row.StudentID.Valid {
+			result[row.StudentID.String] = row.ID.String()
+		}
+	}
+	return result, nil
+}
+
+// UsersByIDs loads public member summaries in one query (ORG class members).
+//
+// It deliberately selects only the public projection from 08 §0.1: a class member
+// list must never expose student numbers or emails.
+func (r *UserRepo) UsersByIDs(ctx context.Context, ids []uuid.UUID) ([]app.UserSummary, error) {
+	if len(ids) == 0 {
+		return []app.UserSummary{}, nil
+	}
+	rows, err := r.queriesFor(ctx).GetUsersByIDs(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("iam: load users by ids: %w", err)
+	}
+	summaries := make([]app.UserSummary, 0, len(rows))
+	for _, row := range rows {
+		summaries = append(summaries, app.UserSummary{
+			ID:        row.ID.String(),
+			Username:  row.Username,
+			Name:      row.Name,
+			Role:      row.Role,
+			Status:    row.Status,
+			AvatarURL: row.AvatarUrl,
+		})
+	}
+	return summaries, nil
+}
