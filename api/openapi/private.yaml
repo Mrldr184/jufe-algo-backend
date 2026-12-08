@@ -7,7 +7,7 @@ info:
     枫零社算法训练数据平台（JUFE Algo）私有接口契约。全部 operation 默认要求会话 Cookie（sessionCookie），
     不安全方法还须 X-CSRF-Token 双提交（ADR-001）。插件公开接口在 public.yaml，不属于本文件。
 
-    本文件覆盖 W2 的 IAM（users）与 ORG（classes / roster-imports）资源（08 §4）；后续域按清单继续追加。
+    本文件覆盖 W2 的 IAM（users）与 ORG（classes / roster-imports）、W3 的 OJD/OJI、W4 的 CUL（culture）资源（08 §4）；后续域按清单继续追加。
     每个 operation 必须显式 operationId（稳定 camelCase，禁止重复/留空）。
     OpenAPI 3.1 允许子集同 public.yaml：type: [T, "null"] + 普通 $ref；禁 webhooks/callbacks/$dynamicRef/
     unevaluatedProperties/复杂 oneOf 判别器。
@@ -37,7 +37,7 @@ tags:
   - name: tasks
     description: TASK：任务/判定/统计/进度/归档（W4+）。
   - name: culture
-    description: CUL：文化文章/审核/互动/荣誉墙/图片（W4+）。
+    description: CUL：文化文章/审核/互动/荣誉墙/图片。
   - name: bulletins
     description: CNT：公告/会话/广播（W4+）。
   - name: exports
@@ -1494,6 +1494,551 @@ paths:
         '404':
           $ref: './components/errors.yaml#/responses/NotFound'
 
+  # ── culture（CUL）──────────────────────────────────────────────────────
+  /api/culture/articles:
+    get:
+      operationId: getCultureArticles
+      tags: [culture]
+      summary: 文化文章列表
+      description: |
+        游标分页列出文章，支持 category/status/pinned 过滤；排序固定 `pinned DESC, published_at DESC`
+        （published_at 为空的未发布文章排最后），不返回 total（00 §5.1 #5）。**列表项不含 content_md**，正文只在详情返回。
+
+        可见性：学生只可见 PUBLISHED，传其他 status 返回 403 PERMISSION_DENIED；
+        staff（教师/助教/管理员）可显式查询 PENDING/REJECTED/ARCHIVED；不传 status 时按 PUBLISHED 处理。
+        category=HONOR 一律 400 INVALID_ARGUMENT：HONOR 只作荣誉墙条目的关联长文，不进普通文章列表（08 §2.13-7）。
+      parameters:
+        - $ref: './components/pagination.yaml#/parameters/Limit'
+        - $ref: './components/pagination.yaml#/parameters/Cursor'
+        - name: category
+          in: query
+          required: false
+          description: 栏目过滤；HONOR 不允许（400 INVALID_ARGUMENT）。
+          schema:
+            $ref: '#/components/schemas/CultureArticleCategory'
+        - name: status
+          in: query
+          required: false
+          description: 状态过滤；学生传 PUBLISHED 以外的值返回 403；staff 可查 PENDING/REJECTED/ARCHIVED（DRAFT 不经本接口暴露）。
+          schema:
+            $ref: '#/components/schemas/CultureArticleListStatus'
+        - name: pinned
+          in: query
+          required: false
+          description: 置顶过滤；true 只返回置顶文章，false 只返回非置顶，省略不区分。
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: 文章页
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CultureArticlesPage'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+    post:
+      operationId: postCultureArticle
+      tags: [culture]
+      summary: 创建文化文章（投稿 / 直接发布）
+      description: |
+        学生投稿 → PENDING（待审）；拥 culture.publish_direct 的 staff（助教/教师/管理员）→ PUBLISHED 且 published_at=now
+        （08 §2.13-1、§0.1）。status/pinned/author 由服务端决定，请求体不接受（additionalProperties: false → 400）。
+        content_md 只存 Markdown 源、不渲染；author_name 落作者姓名快照（删号/改名后仍可读）。
+        cover_asset_id 必须是本人已上传的图片，否则 422 UNPROCESSABLE。成功 201 + Location: /api/culture/articles/{id}。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CultureArticleCreateRequest'
+      responses:
+        '201':
+          description: 已创建
+          headers:
+            Location:
+              description: 新文章地址（/api/culture/articles/{id}）。
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CultureArticleDetail'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '422':
+          $ref: './components/errors.yaml#/responses/Unprocessable'
+  /api/culture/articles/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 文章 UUIDv7。
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getCultureArticle
+      tags: [culture]
+      summary: 文化文章详情
+      description: |
+        返回正文 content_md 与**当前用户视角**的 liked/favorited（这两个字段只在详情返回，列表不带）。
+        可见性：非 PUBLISHED 的文章仅作者与 staff 可见，其他人一律 404（不返回 403，避免泄露存在性）。
+        view_count/like_count/favorite_count 是服务端维护的冗余计数（08 §2.13），恒 ≥0。
+      responses:
+        '200':
+          description: 文章详情
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CultureArticleDetail'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+    patch:
+      operationId: patchCultureArticle
+      tags: [culture]
+      summary: 更新文化文章（内容编辑 / 审核 / 置顶）
+      description: |
+        同一 PATCH 承担三件事，**按字段判权限**（08 §2.13、§3 状态机）：
+
+        1. **作者改内容**（title/summary/content_md/tags/cover_asset_id）：作者本人；改后状态回 PENDING、pinned=false、
+           清空 reject_reason（防「先审后改」）。
+        2. **staff 审核 status**：仅 PENDING→PUBLISHED / PENDING→REJECTED（REJECTED 必须同时给 reject_reason，
+           缺失返回 422 UNPROCESSABLE）；DRAFT→PUBLISHED 仅 staff。
+        3. **staff 置顶 pinned**：culture.pin（教师/管理员），全局置顶 ≤3 篇，超限 409 FAILED_PRECONDITION。
+
+        越权字段返回 403 PERMISSION_DENIED（学生改 status/pinned、助教置顶、非作者非 staff 改内容）；
+        状态机不允许的迁移返回 409 FAILED_PRECONDITION；空对象请求 400 INVALID_ARGUMENT。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CultureArticlePatchRequest'
+      responses:
+        '200':
+          description: 更新后的文章（含正文与当前用户互动状态）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CultureArticleDetail'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+        '409':
+          $ref: './components/errors.yaml#/responses/FailedPrecondition'
+        '422':
+          $ref: './components/errors.yaml#/responses/Unprocessable'
+    delete:
+      operationId: deleteCultureArticle
+      tags: [culture]
+      summary: 归档文化文章
+      description: |
+        删除即归档（PUBLISHED→ARCHIVED），204 无响应体（00 §5.1 #1）。作者本人或 staff 可归档；
+        其他人 403 PERMISSION_DENIED，不存在 404。已 ARCHIVED 视为幂等仍返回 204；
+        状态机不允许归档的状态（PENDING/REJECTED/DRAFT）返回 409 FAILED_PRECONDITION。
+        归档不删荣誉墙条目：honors.article_id 由应用置 NULL（08 §2.13-6）。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      responses:
+        '204':
+          description: 已归档（无响应体）
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+        '409':
+          $ref: './components/errors.yaml#/responses/FailedPrecondition'
+  /api/culture/articles/{id}/likes:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 文章 UUIDv7。
+        schema:
+          type: string
+          format: uuid
+    put:
+      operationId: putCultureArticleLike
+      tags: [culture]
+      summary: 点赞文章（幂等）
+      description: |
+        幂等：已点赞再 PUT 仍 200 且计数不变（08 §2.13-3）；计数在事务内 ±1 且恒 ≥0，由服务端维护。
+        仅 PUBLISHED 文章可互动，否则 409 FAILED_PRECONDITION；不可见或不存在的文章 404。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      responses:
+        '200':
+          description: 当前点赞状态与总数
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CultureLikeState'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+        '409':
+          $ref: './components/errors.yaml#/responses/FailedPrecondition'
+    delete:
+      operationId: deleteCultureArticleLike
+      tags: [culture]
+      summary: 取消点赞（幂等）
+      description: |
+        幂等：未点赞再 DELETE 仍 200 且计数不变。仅 PUBLISHED 文章可互动，否则 409 FAILED_PRECONDITION；
+        不可见或不存在的文章 404。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      responses:
+        '200':
+          description: 当前点赞状态与总数
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CultureLikeState'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+        '409':
+          $ref: './components/errors.yaml#/responses/FailedPrecondition'
+  /api/culture/articles/{id}/favorites:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 文章 UUIDv7。
+        schema:
+          type: string
+          format: uuid
+    put:
+      operationId: putCultureArticleFavorite
+      tags: [culture]
+      summary: 收藏文章（幂等）
+      description: |
+        幂等：已收藏再 PUT 仍 200 且计数不变（08 §2.13-3）；计数在事务内 ±1 且恒 ≥0，由服务端维护。
+        仅 PUBLISHED 文章可互动，否则 409 FAILED_PRECONDITION；不可见或不存在的文章 404。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      responses:
+        '200':
+          description: 当前收藏状态与总数
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CultureFavoriteState'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+        '409':
+          $ref: './components/errors.yaml#/responses/FailedPrecondition'
+    delete:
+      operationId: deleteCultureArticleFavorite
+      tags: [culture]
+      summary: 取消收藏（幂等）
+      description: |
+        幂等：未收藏再 DELETE 仍 200 且计数不变。仅 PUBLISHED 文章可互动，否则 409 FAILED_PRECONDITION；
+        不可见或不存在的文章 404。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      responses:
+        '200':
+          description: 当前收藏状态与总数
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CultureFavoriteState'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+        '409':
+          $ref: './components/errors.yaml#/responses/FailedPrecondition'
+  /api/culture/assets:
+    get:
+      operationId: getCultureAssets
+      tags: [culture]
+      summary: 我的图片资产列表
+      description: |
+        游标分页列出**本人上传**的图片资产（发布文章选封面时用）。不返回 stored_name 与任何落盘路径；
+        他人上传的资产只能通过 GET /api/culture/assets/{id} 按 id 直接读取。
+      parameters:
+        - $ref: './components/pagination.yaml#/parameters/Limit'
+        - $ref: './components/pagination.yaml#/parameters/Cursor'
+      responses:
+        '200':
+          description: 资产页
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CultureAssetsPage'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+    post:
+      operationId: postCultureAsset
+      tags: [culture]
+      summary: 上传文化图片（multipart）
+      description: |
+        单文件，multipart/form-data 字段名 `file`。上限 2MB、仅 jpeg/png/webp（08 §2.13-4、§2.13-8）：
+        - 文件 >2MB → 413 PAYLOAD_TOO_LARGE；
+        - 声明的 part Content-Type 不在白名单 → 415 UNSUPPORTED_MEDIA_TYPE；
+        - 服务端按字节嗅探，嗅探结果与声明不符或图片解码失败 → 422 UNPROCESSABLE。
+
+        落盘使用服务端随机文件名（扩展名由服务端决定），原始文件名只作元数据；**响应不含任何服务器路径**。
+        成功 201 + Location: /api/culture/assets/{id}。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/CultureAssetUploadRequest'
+      responses:
+        '201':
+          description: 已上传
+          headers:
+            Location:
+              description: 新资产地址（/api/culture/assets/{id}）。
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CultureAsset'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '413':
+          $ref: './components/errors.yaml#/responses/PayloadTooLarge'
+        '415':
+          $ref: './components/errors.yaml#/responses/UnsupportedMediaType'
+        '422':
+          $ref: './components/errors.yaml#/responses/Unprocessable'
+  /api/culture/assets/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 图片资产 UUIDv7。
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getCultureAsset
+      tags: [culture]
+      summary: 读取文化图片（二进制）
+      description: |
+        返回图片二进制，Content-Type 为服务端登记的真实类型（image/jpeg / image/png / image/webp）。
+        响应头固定：`Cache-Control: private, max-age=86400`（私有缓存一天，不进共享缓存）、
+        `X-Content-Type-Options: nosniff`（禁止浏览器嗅探）、`ETag`（内容指纹，供条件请求校验）。
+        契约不暴露服务器本地路径或存储名；不存在 404。
+      responses:
+        '200':
+          description: 图片二进制
+          headers:
+            Cache-Control:
+              description: 私有缓存一天（值为 private, max-age=86400）。
+              schema:
+                type: string
+              example: private, max-age=86400
+            X-Content-Type-Options:
+              description: 固定 nosniff，禁止浏览器按内容嗅探类型。
+              schema:
+                type: string
+              example: nosniff
+            ETag:
+              description: 内容指纹（带引号的强校验器），用于 If-None-Match 缓存校验。
+              schema:
+                type: string
+              example: '"sha256-5f3c9a7d"'
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+  /api/culture/honors:
+    get:
+      operationId: getCultureHonors
+      tags: [culture]
+      summary: 荣誉墙列表
+      description: |
+        游标分页列出荣誉条目，排序 awarded_on DESC（空值排最后）、created_at DESC。
+        member_user_ids 是权威成员集合，members 是 IAM 批量补全的展示行（已删号成员 name 为 null，08 §2.13-5）。
+      parameters:
+        - $ref: './components/pagination.yaml#/parameters/Limit'
+        - $ref: './components/pagination.yaml#/parameters/Cursor'
+      responses:
+        '200':
+          description: 荣誉页
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CultureHonorsPage'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+    post:
+      operationId: postCultureHonor
+      tags: [culture]
+      summary: 新增荣誉墙条目（管理员/教师）
+      description: |
+        仅 culture.honor_write（管理员与教师）；助教与学生 403 PERMISSION_DENIED（08 §0.1）。
+        certificate_asset_id/article_id 为**逻辑引用、无 FK**（07 §3.8）：引用目标不存在或已删除时返回 422 UNPROCESSABLE。
+        成功 201 + Location: /api/culture/honors/{id}。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CultureHonorCreateRequest'
+      responses:
+        '201':
+          description: 已创建
+          headers:
+            Location:
+              description: 新荣誉条目地址（/api/culture/honors/{id}）。
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CultureHonor'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '422':
+          $ref: './components/errors.yaml#/responses/Unprocessable'
+  /api/culture/honors/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 荣誉条目 UUIDv7。
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getCultureHonor
+      tags: [culture]
+      summary: 荣誉条目详情
+      description: 所有登录用户可读；不存在 404。
+      responses:
+        '200':
+          description: 荣誉条目
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CultureHonor'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+    patch:
+      operationId: patchCultureHonor
+      tags: [culture]
+      summary: 更新荣誉墙条目（管理员/教师）
+      description: |
+        仅 culture.honor_write（管理员与教师），其他人 403 PERMISSION_DENIED。字段全可选；
+        member_user_ids 出现即**整体替换**（空数组 = 清空成员）。空对象请求 400 INVALID_ARGUMENT。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CultureHonorPatchRequest'
+      responses:
+        '200':
+          description: 更新后的荣誉条目
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CultureHonor'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+        '422':
+          $ref: './components/errors.yaml#/responses/Unprocessable'
+    delete:
+      operationId: deleteCultureHonor
+      tags: [culture]
+      summary: 删除荣誉墙条目（管理员/教师）
+      description: |
+        物理删除该条目（culture.honors 无软删状态），204 无响应体；其他人 403，不存在 404。
+        删除文章或图片**不会**连带删除荣誉条目（08 §2.13-6）。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      responses:
+        '204':
+          description: 已删除（无响应体）
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
 
 components:
   securitySchemes:
@@ -2715,3 +3260,429 @@ components:
           type: integer
         avg_ac:
           type: number
+
+    CultureArticleCategory:
+      type: string
+      description: |
+        文化栏目（culture.articles.category CHECK）。NEWS=新闻活动；NOTE=题解心得；GALLERY=图集照片；
+        HONOR=荣誉墙长文（只作荣誉条目的关联长文，不进普通文章列表，按 HONOR 查询一律 400 INVALID_ARGUMENT）；
+        CLUB=社团介绍。与数据库 CHECK 枚举逐值一致，新增取值即契约变更。
+      enum: [NEWS, NOTE, GALLERY, HONOR, CLUB]
+      example: NOTE
+    CultureArticleStatus:
+      type: string
+      description: |
+        文章状态（culture.articles.status CHECK）。DRAFT=草稿；PENDING=待审；PUBLISHED=已发布；
+        REJECTED=已驳回（必有 reject_reason）；ARCHIVED=已归档（删除即归档）。状态机见 08 §3。
+      enum: [DRAFT, PENDING, PUBLISHED, REJECTED, ARCHIVED]
+      example: PUBLISHED
+    CultureArticleListStatus:
+      type: string
+      description: 列表可查询的状态，**不含 DRAFT**（草稿不通过本 API 暴露；DRAFT→PUBLISHED 仅 staff 在 PATCH 中触发）。
+      enum: [PUBLISHED, PENDING, REJECTED, ARCHIVED]
+      example: PUBLISHED
+    CultureReviewStatus:
+      type: string
+      description: PATCH 审核动作允许的目标状态；REJECTED 必须同时提交 reject_reason，缺失返回 422 UNPROCESSABLE。
+      enum: [PUBLISHED, REJECTED]
+      example: PUBLISHED
+    CultureArticleListItem:
+      type: object
+      description: |
+        文章列表项（**不含 content_md**；正文只在详情 CultureArticleDetail 返回）。
+        view_count/like_count/favorite_count 均由服务端维护且恒 ≥0；author_name 是作者姓名快照。
+      required: [id, category, status, title, summary, cover_asset_id, author_id, author_name, pinned, published_at, reject_reason, view_count, like_count, favorite_count, tags, created_at, updated_at]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: 文章 UUIDv7。
+        category:
+          $ref: '#/components/schemas/CultureArticleCategory'
+        status:
+          $ref: '#/components/schemas/CultureArticleStatus'
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 标题（1..200）。
+        summary:
+          type: [string, 'null']
+          maxLength: 500
+          description: 摘要（≤500）；null 表示未填写。
+        cover_asset_id:
+          type: [string, 'null']
+          format: uuid
+          description: 封面图片资产 ID（culture.assets）；null 表示无封面。
+        author_id:
+          type: string
+          format: uuid
+          description: 作者用户 ID。
+        author_name:
+          type: string
+          description: 作者姓名快照（删号/改名后仍按写入时的值展示，08 §2.13-5）。
+        pinned:
+          type: boolean
+          description: 是否置顶；全局置顶 ≤3 篇（08 §2.13-2）。
+        published_at:
+          type: [string, 'null']
+          format: date-time
+          description: 发布时间（RFC 3339 UTC）；未发布为 null。
+        reject_reason:
+          type: [string, 'null']
+          description: 驳回理由；仅 REJECTED 有值，其余状态为 null。
+        view_count:
+          type: integer
+          minimum: 0
+          description: 阅读数（服务端维护，恒 ≥0）。
+        like_count:
+          type: integer
+          minimum: 0
+          description: 点赞总数（服务端维护，恒 ≥0）。
+        favorite_count:
+          type: integer
+          minimum: 0
+          description: 收藏总数（服务端维护，恒 ≥0）。
+        tags:
+          type: array
+          description: 标签（原样保存，不做大小写归一）。
+          items:
+            type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    CultureArticleDetail:
+      description: |
+        文章详情 = 列表项 + 正文 + **当前用户视角**的互动状态（liked/favorited 只在详情返回，08 §2.13）。
+        非 PUBLISHED 文章仅作者与 staff 可读到，其他人 404（不返回 403，避免泄露存在性）。
+      allOf:
+        - $ref: '#/components/schemas/CultureArticleListItem'
+        - type: object
+          required: [content_md, liked, favorited]
+          properties:
+            content_md:
+              type: string
+              description: Markdown 源（服务端只存源、不渲染；前端 marked + DOMPurify）。
+            liked:
+              type: boolean
+              description: 当前用户是否已点赞。
+            favorited:
+              type: boolean
+              description: 当前用户是否已收藏。
+    CultureArticleCreateRequest:
+      type: object
+      description: |
+        创建文章。status/pinned/author_id/author_name 由服务端决定，请求体不接受（additionalProperties: false）。
+        学生落 PENDING；拥 culture.publish_direct 的 staff 落 PUBLISHED（published_at=now）。
+      required: [category, title, content_md]
+      additionalProperties: false
+      properties:
+        category:
+          $ref: '#/components/schemas/CultureArticleCategory'
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 标题（1..200）。
+        summary:
+          type: [string, 'null']
+          maxLength: 500
+          description: 摘要（≤500）。
+        content_md:
+          type: string
+          description: Markdown 源（必填；服务端不渲染、不执行 HTML）。
+        cover_asset_id:
+          type: [string, 'null']
+          format: uuid
+          description: 封面图片资产 ID；必须是本人已上传的图片，否则 422 UNPROCESSABLE。
+        tags:
+          type: array
+          description: 标签列表（可选）。
+          items:
+            type: string
+    CultureArticlePatchRequest:
+      type: object
+      description: |
+        文章更新请求，**按字段判权限**（08 §2.13）：
+        ① 作者内容字段（title/summary/content_md/tags/cover_asset_id）：改后回 PENDING、pinned=false、清空 reject_reason；
+        ② staff 审核 status（PENDING→PUBLISHED / PENDING→REJECTED；DRAFT→PUBLISHED 仅 staff），REJECTED 必带 reject_reason；
+        ③ staff 置顶 pinned（culture.pin：教师/管理员；全局 ≤3 篇，超限 409 FAILED_PRECONDITION）。
+        越权字段 403 PERMISSION_DENIED；空对象请求 400 INVALID_ARGUMENT。
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 标题。
+        summary:
+          type: [string, 'null']
+          maxLength: 500
+          description: 摘要；null 表示清空。
+        content_md:
+          type: string
+          description: Markdown 正文源。
+        cover_asset_id:
+          type: [string, 'null']
+          format: uuid
+          description: 封面图片资产 ID；null 表示清空封面。
+        tags:
+          type: array
+          description: 标签列表；出现即整体替换。
+          items:
+            type: string
+        status:
+          $ref: '#/components/schemas/CultureReviewStatus'
+        reject_reason:
+          type: [string, 'null']
+          maxLength: 500
+          description: 驳回理由；status=REJECTED 时必填（缺失 422 UNPROCESSABLE），其余情况置 null。
+        pinned:
+          type: boolean
+          description: 置顶开关；仅 culture.pin（教师/管理员），超 3 篇 409 FAILED_PRECONDITION。
+    CultureArticlesPage:
+      description: 游标分页页对象（items 已具体化，link 六字段复用 Page）。
+      allOf:
+        - $ref: './components/page.yaml#/Page'
+        - type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/CultureArticleListItem'
+    CultureAsset:
+      type: object
+      description: |
+        文化图片资产（culture.assets）。**不返回 stored_name 与任何落盘路径**（防目录穿越与信息泄露）。
+        mime 是服务端按字节嗅探后的真实类型，不是客户端声明值。
+      required: [id, uploader_id, mime, original_name, size_bytes, created_at]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: 资产 UUIDv7（也是 GET /api/culture/assets/{id} 的路径 ID）。
+        uploader_id:
+          type: string
+          format: uuid
+          description: 上传者用户 ID。
+        mime:
+          type: string
+          description: 服务端嗅探后的真实图片类型（白名单三值）。
+          enum: [image/jpeg, image/png, image/webp]
+          example: image/png
+        original_name:
+          type: string
+          maxLength: 255
+          description: 上传时的原始文件名（仅元数据，不参与落盘路径）。
+        size_bytes:
+          type: integer
+          minimum: 1
+          maximum: 2097152
+          description: 字节数（1..2MiB）。
+        created_at:
+          type: string
+          format: date-time
+    CultureAssetsPage:
+      description: 游标分页页对象（items 已具体化，link 六字段复用 Page）。
+      allOf:
+        - $ref: './components/page.yaml#/Page'
+        - type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/CultureAsset'
+    CultureAssetUploadRequest:
+      type: object
+      description: 图片上传的 multipart 请求体（单文件，字段名 file）。
+      required: [file]
+      additionalProperties: false
+      properties:
+        file:
+          type: string
+          format: binary
+          description: 图片文件（jpeg/png/webp，≤2MB）；服务端按字节嗅探，不信客户端声明的 Content-Type。
+    CultureLikeState:
+      type: object
+      description: 点赞后的当前状态（PUT/DELETE 都幂等，重复调用计数不变）。
+      required: [liked, like_count]
+      additionalProperties: false
+      properties:
+        liked:
+          type: boolean
+          description: 当前用户是否已点赞。
+        like_count:
+          type: integer
+          minimum: 0
+          description: 文章点赞总数（服务端维护，恒 ≥0）。
+    CultureFavoriteState:
+      type: object
+      description: 收藏后的当前状态（PUT/DELETE 都幂等，重复调用计数不变）。
+      required: [favorited, favorite_count]
+      additionalProperties: false
+      properties:
+        favorited:
+          type: boolean
+          description: 当前用户是否已收藏。
+        favorite_count:
+          type: integer
+          minimum: 0
+          description: 文章收藏总数（服务端维护，恒 ≥0）。
+    CultureHonorMember:
+      type: object
+      description: 荣誉成员展示行（IAM 批量补全的姓名投影；已删号成员 name 为 null）。
+      required: [user_id, name]
+      additionalProperties: false
+      properties:
+        user_id:
+          type: string
+          format: uuid
+          description: 成员用户 ID。
+        name:
+          type: [string, 'null']
+          description: 成员姓名；用户已删除时为 null（条目与 user_id 仍保留）。
+    CultureHonor:
+      type: object
+      description: |
+        荣誉墙条目（culture.honors）。member_user_ids 是权威成员集合，members 是展示行；
+        certificate_asset_id / article_id 为**逻辑引用、无 FK**：图片或文章删除后由应用置 NULL，条目本身保留（08 §2.13-6）。
+      required: [id, contest_name, award_level, member_user_ids, members, awarded_on, certificate_asset_id, article_id, link, created_by, created_at, updated_at]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: 条目 UUIDv7。
+        contest_name:
+          type: string
+          maxLength: 200
+          description: 比赛/赛事名称。
+        award_level:
+          type: string
+          maxLength: 100
+          description: 奖项级别或名次（如「国家级一等奖」）；空串表示未填写。
+        member_user_ids:
+          type: array
+          description: 获奖成员用户 ID（权威集合，顺序即展示顺序）；成员删号后 ID 仍保留。
+          items:
+            type: string
+            format: uuid
+        members:
+          type: array
+          description: 成员展示行（按 member_user_ids 顺序补全姓名）。
+          items:
+            $ref: '#/components/schemas/CultureHonorMember'
+        awarded_on:
+          type: [string, 'null']
+          format: date
+          description: 获奖日期；null 表示未填写。
+        certificate_asset_id:
+          type: [string, 'null']
+          format: uuid
+          description: 证书图片资产 ID；图片删除后置 null。
+        article_id:
+          type: [string, 'null']
+          format: uuid
+          description: 关联荣誉长文（category=HONOR 的文章）ID；文章归档后置 null。
+        link:
+          type: [string, 'null']
+          maxLength: 512
+          description: 外部链接（赛事公告等）；null 表示无。
+        created_by:
+          type: string
+          format: uuid
+          description: 创建者用户 ID。
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    CultureHonorCreateRequest:
+      type: object
+      description: 新增荣誉条目（仅 culture.honor_write：管理员/教师）。引用字段不存在时 422 UNPROCESSABLE。
+      required: [contest_name, award_level, member_user_ids]
+      additionalProperties: false
+      properties:
+        contest_name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 比赛/赛事名称。
+        award_level:
+          type: string
+          maxLength: 100
+          description: 奖项级别或名次；可为空串。
+        member_user_ids:
+          type: array
+          description: 获奖成员用户 ID（可空数组）。
+          items:
+            type: string
+            format: uuid
+        awarded_on:
+          type: [string, 'null']
+          format: date
+          description: 获奖日期；null 表示未填写。
+        certificate_asset_id:
+          type: [string, 'null']
+          format: uuid
+          description: 证书图片资产 ID。
+        article_id:
+          type: [string, 'null']
+          format: uuid
+          description: 关联荣誉长文 ID（category=HONOR 的文章）。
+        link:
+          type: [string, 'null']
+          maxLength: 512
+          description: 外部链接。
+    CultureHonorPatchRequest:
+      type: object
+      description: 更新荣誉条目（仅 culture.honor_write）；字段全可选，member_user_ids 出现即整体替换（空数组 = 清空）。
+      additionalProperties: false
+      properties:
+        contest_name:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 比赛/赛事名称。
+        award_level:
+          type: string
+          maxLength: 100
+          description: 奖项级别或名次。
+        member_user_ids:
+          type: array
+          description: 获奖成员用户 ID；整体替换，空数组表示清空成员。
+          items:
+            type: string
+            format: uuid
+        awarded_on:
+          type: [string, 'null']
+          format: date
+          description: 获奖日期；null 表示清空。
+        certificate_asset_id:
+          type: [string, 'null']
+          format: uuid
+          description: 证书图片资产 ID；null 表示清空。
+        article_id:
+          type: [string, 'null']
+          format: uuid
+          description: 关联荣誉长文 ID；null 表示取消关联。
+        link:
+          type: [string, 'null']
+          maxLength: 512
+          description: 外部链接；null 表示清空。
+    CultureHonorsPage:
+      description: 游标分页页对象（items 已具体化，link 六字段复用 Page）。
+      allOf:
+        - $ref: './components/page.yaml#/Page'
+        - type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/CultureHonor'

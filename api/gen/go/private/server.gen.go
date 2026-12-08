@@ -97,6 +97,123 @@ func (e ContestPhase) Valid() bool {
 	}
 }
 
+// Defines values for CultureArticleCategory.
+const (
+	CLUB    CultureArticleCategory = "CLUB"
+	GALLERY CultureArticleCategory = "GALLERY"
+	HONOR   CultureArticleCategory = "HONOR"
+	NEWS    CultureArticleCategory = "NEWS"
+	NOTE    CultureArticleCategory = "NOTE"
+)
+
+// Valid indicates whether the value is a known member of the CultureArticleCategory enum.
+func (e CultureArticleCategory) Valid() bool {
+	switch e {
+	case CLUB:
+		return true
+	case GALLERY:
+		return true
+	case HONOR:
+		return true
+	case NEWS:
+		return true
+	case NOTE:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CultureArticleListStatus.
+const (
+	CultureArticleListStatusARCHIVED  CultureArticleListStatus = "ARCHIVED"
+	CultureArticleListStatusPENDING   CultureArticleListStatus = "PENDING"
+	CultureArticleListStatusPUBLISHED CultureArticleListStatus = "PUBLISHED"
+	CultureArticleListStatusREJECTED  CultureArticleListStatus = "REJECTED"
+)
+
+// Valid indicates whether the value is a known member of the CultureArticleListStatus enum.
+func (e CultureArticleListStatus) Valid() bool {
+	switch e {
+	case CultureArticleListStatusARCHIVED:
+		return true
+	case CultureArticleListStatusPENDING:
+		return true
+	case CultureArticleListStatusPUBLISHED:
+		return true
+	case CultureArticleListStatusREJECTED:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CultureArticleStatus.
+const (
+	CultureArticleStatusARCHIVED  CultureArticleStatus = "ARCHIVED"
+	CultureArticleStatusDRAFT     CultureArticleStatus = "DRAFT"
+	CultureArticleStatusPENDING   CultureArticleStatus = "PENDING"
+	CultureArticleStatusPUBLISHED CultureArticleStatus = "PUBLISHED"
+	CultureArticleStatusREJECTED  CultureArticleStatus = "REJECTED"
+)
+
+// Valid indicates whether the value is a known member of the CultureArticleStatus enum.
+func (e CultureArticleStatus) Valid() bool {
+	switch e {
+	case CultureArticleStatusARCHIVED:
+		return true
+	case CultureArticleStatusDRAFT:
+		return true
+	case CultureArticleStatusPENDING:
+		return true
+	case CultureArticleStatusPUBLISHED:
+		return true
+	case CultureArticleStatusREJECTED:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CultureAssetMime.
+const (
+	Imagejpeg CultureAssetMime = "image/jpeg"
+	Imagepng  CultureAssetMime = "image/png"
+	Imagewebp CultureAssetMime = "image/webp"
+)
+
+// Valid indicates whether the value is a known member of the CultureAssetMime enum.
+func (e CultureAssetMime) Valid() bool {
+	switch e {
+	case Imagejpeg:
+		return true
+	case Imagepng:
+		return true
+	case Imagewebp:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CultureReviewStatus.
+const (
+	CultureReviewStatusPUBLISHED CultureReviewStatus = "PUBLISHED"
+	CultureReviewStatusREJECTED  CultureReviewStatus = "REJECTED"
+)
+
+// Valid indicates whether the value is a known member of the CultureReviewStatus enum.
+func (e CultureReviewStatus) Valid() bool {
+	switch e {
+	case CultureReviewStatusPUBLISHED:
+		return true
+	case CultureReviewStatusREJECTED:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ErrorCode.
 const (
 	ALREADYEXISTS         ErrorCode = "ALREADY_EXISTS"
@@ -961,6 +1078,450 @@ type ContestsPage struct {
 	Self  string    `json:"self"`
 }
 
+// CultureArticleCategory 文化栏目（culture.articles.category CHECK）。NEWS=新闻活动；NOTE=题解心得；GALLERY=图集照片；
+// HONOR=荣誉墙长文（只作荣誉条目的关联长文，不进普通文章列表，按 HONOR 查询一律 400 INVALID_ARGUMENT）；
+// CLUB=社团介绍。与数据库 CHECK 枚举逐值一致，新增取值即契约变更。
+//
+// Example: NOTE
+type CultureArticleCategory string
+
+// CultureArticleCreateRequest 创建文章。status/pinned/author_id/author_name 由服务端决定，请求体不接受（additionalProperties: false）。
+// 学生落 PENDING；拥 culture.publish_direct 的 staff 落 PUBLISHED（published_at=now）。
+type CultureArticleCreateRequest struct {
+	// Category 文化栏目（culture.articles.category CHECK）。NEWS=新闻活动；NOTE=题解心得；GALLERY=图集照片；
+	// HONOR=荣誉墙长文（只作荣誉条目的关联长文，不进普通文章列表，按 HONOR 查询一律 400 INVALID_ARGUMENT）；
+	// CLUB=社团介绍。与数据库 CHECK 枚举逐值一致，新增取值即契约变更。
+	//
+	//
+	// Example: NOTE
+	Category CultureArticleCategory `json:"category"`
+
+	// ContentMd Markdown 源（必填；服务端不渲染、不执行 HTML）。
+	ContentMd string `json:"content_md"`
+
+	// CoverAssetId 封面图片资产 ID；必须是本人已上传的图片，否则 422 UNPROCESSABLE。
+	CoverAssetId *openapi_types.UUID `json:"cover_asset_id"`
+
+	// Summary 摘要（≤500）。
+	Summary *string `json:"summary"`
+
+	// Tags 标签列表（可选）。
+	Tags *[]string `json:"tags,omitempty"`
+
+	// Title 标题（1..200）。
+	Title string `json:"title"`
+}
+
+// CultureArticleDetail 文章详情 = 列表项 + 正文 + **当前用户视角**的互动状态（liked/favorited 只在详情返回，08 §2.13）。
+// 非 PUBLISHED 文章仅作者与 staff 可读到，其他人 404（不返回 403，避免泄露存在性）。
+type CultureArticleDetail struct {
+	// AuthorId 作者用户 ID。
+	AuthorId openapi_types.UUID `json:"author_id"`
+
+	// AuthorName 作者姓名快照（删号/改名后仍按写入时的值展示，08 §2.13-5）。
+	AuthorName string `json:"author_name"`
+
+	// Category 文化栏目（culture.articles.category CHECK）。NEWS=新闻活动；NOTE=题解心得；GALLERY=图集照片；
+	// HONOR=荣誉墙长文（只作荣誉条目的关联长文，不进普通文章列表，按 HONOR 查询一律 400 INVALID_ARGUMENT）；
+	// CLUB=社团介绍。与数据库 CHECK 枚举逐值一致，新增取值即契约变更。
+	//
+	//
+	// Example: NOTE
+	Category CultureArticleCategory `json:"category"`
+
+	// ContentMd Markdown 源（服务端只存源、不渲染；前端 marked + DOMPurify）。
+	ContentMd string `json:"content_md"`
+
+	// CoverAssetId 封面图片资产 ID（culture.assets）；null 表示无封面。
+	CoverAssetId *openapi_types.UUID `json:"cover_asset_id"`
+	CreatedAt    time.Time           `json:"created_at"`
+
+	// FavoriteCount 收藏总数（服务端维护，恒 ≥0）。
+	FavoriteCount int `json:"favorite_count"`
+
+	// Favorited 当前用户是否已收藏。
+	Favorited bool `json:"favorited"`
+
+	// Id 文章 UUIDv7。
+	Id openapi_types.UUID `json:"id"`
+
+	// LikeCount 点赞总数（服务端维护，恒 ≥0）。
+	LikeCount int `json:"like_count"`
+
+	// Liked 当前用户是否已点赞。
+	Liked bool `json:"liked"`
+
+	// Pinned 是否置顶；全局置顶 ≤3 篇（08 §2.13-2）。
+	Pinned bool `json:"pinned"`
+
+	// PublishedAt 发布时间（RFC 3339 UTC）；未发布为 null。
+	PublishedAt *time.Time `json:"published_at"`
+
+	// RejectReason 驳回理由；仅 REJECTED 有值，其余状态为 null。
+	RejectReason *string `json:"reject_reason"`
+
+	// Status 文章状态（culture.articles.status CHECK）。DRAFT=草稿；PENDING=待审；PUBLISHED=已发布；
+	// REJECTED=已驳回（必有 reject_reason）；ARCHIVED=已归档（删除即归档）。状态机见 08 §3。
+	//
+	//
+	// Example: PUBLISHED
+	Status CultureArticleStatus `json:"status"`
+
+	// Summary 摘要（≤500）；null 表示未填写。
+	Summary *string `json:"summary"`
+
+	// Tags 标签（原样保存，不做大小写归一）。
+	Tags []string `json:"tags"`
+
+	// Title 标题（1..200）。
+	Title     string    `json:"title"`
+	UpdatedAt time.Time `json:"updated_at"`
+
+	// ViewCount 阅读数（服务端维护，恒 ≥0）。
+	ViewCount int `json:"view_count"`
+}
+
+// CultureArticleListItem 文章列表项（**不含 content_md**；正文只在详情 CultureArticleDetail 返回）。
+// view_count/like_count/favorite_count 均由服务端维护且恒 ≥0；author_name 是作者姓名快照。
+type CultureArticleListItem struct {
+	// AuthorId 作者用户 ID。
+	AuthorId openapi_types.UUID `json:"author_id"`
+
+	// AuthorName 作者姓名快照（删号/改名后仍按写入时的值展示，08 §2.13-5）。
+	AuthorName string `json:"author_name"`
+
+	// Category 文化栏目（culture.articles.category CHECK）。NEWS=新闻活动；NOTE=题解心得；GALLERY=图集照片；
+	// HONOR=荣誉墙长文（只作荣誉条目的关联长文，不进普通文章列表，按 HONOR 查询一律 400 INVALID_ARGUMENT）；
+	// CLUB=社团介绍。与数据库 CHECK 枚举逐值一致，新增取值即契约变更。
+	//
+	//
+	// Example: NOTE
+	Category CultureArticleCategory `json:"category"`
+
+	// CoverAssetId 封面图片资产 ID（culture.assets）；null 表示无封面。
+	CoverAssetId *openapi_types.UUID `json:"cover_asset_id"`
+	CreatedAt    time.Time           `json:"created_at"`
+
+	// FavoriteCount 收藏总数（服务端维护，恒 ≥0）。
+	FavoriteCount int `json:"favorite_count"`
+
+	// Id 文章 UUIDv7。
+	Id openapi_types.UUID `json:"id"`
+
+	// LikeCount 点赞总数（服务端维护，恒 ≥0）。
+	LikeCount int `json:"like_count"`
+
+	// Pinned 是否置顶；全局置顶 ≤3 篇（08 §2.13-2）。
+	Pinned bool `json:"pinned"`
+
+	// PublishedAt 发布时间（RFC 3339 UTC）；未发布为 null。
+	PublishedAt *time.Time `json:"published_at"`
+
+	// RejectReason 驳回理由；仅 REJECTED 有值，其余状态为 null。
+	RejectReason *string `json:"reject_reason"`
+
+	// Status 文章状态（culture.articles.status CHECK）。DRAFT=草稿；PENDING=待审；PUBLISHED=已发布；
+	// REJECTED=已驳回（必有 reject_reason）；ARCHIVED=已归档（删除即归档）。状态机见 08 §3。
+	//
+	//
+	// Example: PUBLISHED
+	Status CultureArticleStatus `json:"status"`
+
+	// Summary 摘要（≤500）；null 表示未填写。
+	Summary *string `json:"summary"`
+
+	// Tags 标签（原样保存，不做大小写归一）。
+	Tags []string `json:"tags"`
+
+	// Title 标题（1..200）。
+	Title     string    `json:"title"`
+	UpdatedAt time.Time `json:"updated_at"`
+
+	// ViewCount 阅读数（服务端维护，恒 ≥0）。
+	ViewCount int `json:"view_count"`
+}
+
+// CultureArticleListStatus 列表可查询的状态，**不含 DRAFT**（草稿不通过本 API 暴露；DRAFT→PUBLISHED 仅 staff 在 PATCH 中触发）。
+//
+// Example: PUBLISHED
+type CultureArticleListStatus string
+
+// CultureArticlePatchRequest 文章更新请求，**按字段判权限**（08 §2.13）：
+// ① 作者内容字段（title/summary/content_md/tags/cover_asset_id）：改后回 PENDING、pinned=false、清空 reject_reason；
+// ② staff 审核 status（PENDING→PUBLISHED / PENDING→REJECTED；DRAFT→PUBLISHED 仅 staff），REJECTED 必带 reject_reason；
+// ③ staff 置顶 pinned（culture.pin：教师/管理员；全局 ≤3 篇，超限 409 FAILED_PRECONDITION）。
+// 越权字段 403 PERMISSION_DENIED；空对象请求 400 INVALID_ARGUMENT。
+type CultureArticlePatchRequest struct {
+	// ContentMd Markdown 正文源。
+	ContentMd *string `json:"content_md,omitempty"`
+
+	// CoverAssetId 封面图片资产 ID；null 表示清空封面。
+	CoverAssetId *openapi_types.UUID `json:"cover_asset_id"`
+
+	// Pinned 置顶开关；仅 culture.pin（教师/管理员），超 3 篇 409 FAILED_PRECONDITION。
+	Pinned *bool `json:"pinned,omitempty"`
+
+	// RejectReason 驳回理由；status=REJECTED 时必填（缺失 422 UNPROCESSABLE），其余情况置 null。
+	RejectReason *string `json:"reject_reason"`
+
+	// Status PATCH 审核动作允许的目标状态；REJECTED 必须同时提交 reject_reason，缺失返回 422 UNPROCESSABLE。
+	//
+	// Example: PUBLISHED
+	Status *CultureReviewStatus `json:"status,omitempty"`
+
+	// Summary 摘要；null 表示清空。
+	Summary *string `json:"summary"`
+
+	// Tags 标签列表；出现即整体替换。
+	Tags *[]string `json:"tags,omitempty"`
+
+	// Title 标题。
+	Title *string `json:"title,omitempty"`
+}
+
+// CultureArticleStatus 文章状态（culture.articles.status CHECK）。DRAFT=草稿；PENDING=待审；PUBLISHED=已发布；
+// REJECTED=已驳回（必有 reject_reason）；ARCHIVED=已归档（删除即归档）。状态机见 08 §3。
+//
+// Example: PUBLISHED
+type CultureArticleStatus string
+
+// CultureArticlesPage 游标分页页对象（items 已具体化，link 六字段复用 Page）。
+type CultureArticlesPage struct {
+	// First 第一页 URL。
+	//
+	// Example: /api/users?limit=20
+	First string                   `json:"first"`
+	Items []CultureArticleListItem `json:"items"`
+
+	// Last 末页 URL。
+	//
+	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
+	Last string `json:"last"`
+
+	// Next 下一页 URL；末页为 null。
+	//
+	// Example: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
+	Next *string `json:"next"`
+
+	// Prev 上一页 URL；第一页为 null。
+	//
+	// Example: /api/users?limit=20
+	Prev *string `json:"prev"`
+
+	// Self 当前页 URL。
+	//
+	// Example: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
+	Self string `json:"self"`
+}
+
+// CultureAsset 文化图片资产（culture.assets）。**不返回 stored_name 与任何落盘路径**（防目录穿越与信息泄露）。
+// mime 是服务端按字节嗅探后的真实类型，不是客户端声明值。
+type CultureAsset struct {
+	CreatedAt time.Time `json:"created_at"`
+
+	// Id 资产 UUIDv7（也是 GET /api/culture/assets/{id} 的路径 ID）。
+	Id openapi_types.UUID `json:"id"`
+
+	// Mime 服务端嗅探后的真实图片类型（白名单三值）。
+	//
+	// Example: image/png
+	Mime CultureAssetMime `json:"mime"`
+
+	// OriginalName 上传时的原始文件名（仅元数据，不参与落盘路径）。
+	OriginalName string `json:"original_name"`
+
+	// SizeBytes 字节数（1..2MiB）。
+	SizeBytes int `json:"size_bytes"`
+
+	// UploaderId 上传者用户 ID。
+	UploaderId openapi_types.UUID `json:"uploader_id"`
+}
+
+// CultureAssetMime 服务端嗅探后的真实图片类型（白名单三值）。
+//
+// Example: image/png
+type CultureAssetMime string
+
+// CultureAssetUploadRequest 图片上传的 multipart 请求体（单文件，字段名 file）。
+type CultureAssetUploadRequest struct {
+	// File 图片文件（jpeg/png/webp，≤2MB）；服务端按字节嗅探，不信客户端声明的 Content-Type。
+	File openapi_types.File `json:"file"`
+}
+
+// CultureAssetsPage 游标分页页对象（items 已具体化，link 六字段复用 Page）。
+type CultureAssetsPage struct {
+	// First 第一页 URL。
+	//
+	// Example: /api/users?limit=20
+	First string         `json:"first"`
+	Items []CultureAsset `json:"items"`
+
+	// Last 末页 URL。
+	//
+	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
+	Last string `json:"last"`
+
+	// Next 下一页 URL；末页为 null。
+	//
+	// Example: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
+	Next *string `json:"next"`
+
+	// Prev 上一页 URL；第一页为 null。
+	//
+	// Example: /api/users?limit=20
+	Prev *string `json:"prev"`
+
+	// Self 当前页 URL。
+	//
+	// Example: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
+	Self string `json:"self"`
+}
+
+// CultureFavoriteState 收藏后的当前状态（PUT/DELETE 都幂等，重复调用计数不变）。
+type CultureFavoriteState struct {
+	// FavoriteCount 文章收藏总数（服务端维护，恒 ≥0）。
+	FavoriteCount int `json:"favorite_count"`
+
+	// Favorited 当前用户是否已收藏。
+	Favorited bool `json:"favorited"`
+}
+
+// CultureHonor 荣誉墙条目（culture.honors）。member_user_ids 是权威成员集合，members 是展示行；
+// certificate_asset_id / article_id 为**逻辑引用、无 FK**：图片或文章删除后由应用置 NULL，条目本身保留（08 §2.13-6）。
+type CultureHonor struct {
+	// ArticleId 关联荣誉长文（category=HONOR 的文章）ID；文章归档后置 null。
+	ArticleId *openapi_types.UUID `json:"article_id"`
+
+	// AwardLevel 奖项级别或名次（如「国家级一等奖」）；空串表示未填写。
+	AwardLevel string `json:"award_level"`
+
+	// AwardedOn 获奖日期；null 表示未填写。
+	AwardedOn *openapi_types.Date `json:"awarded_on"`
+
+	// CertificateAssetId 证书图片资产 ID；图片删除后置 null。
+	CertificateAssetId *openapi_types.UUID `json:"certificate_asset_id"`
+
+	// ContestName 比赛/赛事名称。
+	ContestName string    `json:"contest_name"`
+	CreatedAt   time.Time `json:"created_at"`
+
+	// CreatedBy 创建者用户 ID。
+	CreatedBy openapi_types.UUID `json:"created_by"`
+
+	// Id 条目 UUIDv7。
+	Id openapi_types.UUID `json:"id"`
+
+	// Link 外部链接（赛事公告等）；null 表示无。
+	Link *string `json:"link"`
+
+	// MemberUserIds 获奖成员用户 ID（权威集合，顺序即展示顺序）；成员删号后 ID 仍保留。
+	MemberUserIds []openapi_types.UUID `json:"member_user_ids"`
+
+	// Members 成员展示行（按 member_user_ids 顺序补全姓名）。
+	Members   []CultureHonorMember `json:"members"`
+	UpdatedAt time.Time            `json:"updated_at"`
+}
+
+// CultureHonorCreateRequest 新增荣誉条目（仅 culture.honor_write：管理员/教师）。引用字段不存在时 422 UNPROCESSABLE。
+type CultureHonorCreateRequest struct {
+	// ArticleId 关联荣誉长文 ID（category=HONOR 的文章）。
+	ArticleId *openapi_types.UUID `json:"article_id"`
+
+	// AwardLevel 奖项级别或名次；可为空串。
+	AwardLevel string `json:"award_level"`
+
+	// AwardedOn 获奖日期；null 表示未填写。
+	AwardedOn *openapi_types.Date `json:"awarded_on"`
+
+	// CertificateAssetId 证书图片资产 ID。
+	CertificateAssetId *openapi_types.UUID `json:"certificate_asset_id"`
+
+	// ContestName 比赛/赛事名称。
+	ContestName string `json:"contest_name"`
+
+	// Link 外部链接。
+	Link *string `json:"link"`
+
+	// MemberUserIds 获奖成员用户 ID（可空数组）。
+	MemberUserIds []openapi_types.UUID `json:"member_user_ids"`
+}
+
+// CultureHonorMember 荣誉成员展示行（IAM 批量补全的姓名投影；已删号成员 name 为 null）。
+type CultureHonorMember struct {
+	// Name 成员姓名；用户已删除时为 null（条目与 user_id 仍保留）。
+	Name *string `json:"name"`
+
+	// UserId 成员用户 ID。
+	UserId openapi_types.UUID `json:"user_id"`
+}
+
+// CultureHonorPatchRequest 更新荣誉条目（仅 culture.honor_write）；字段全可选，member_user_ids 出现即整体替换（空数组 = 清空）。
+type CultureHonorPatchRequest struct {
+	// ArticleId 关联荣誉长文 ID；null 表示取消关联。
+	ArticleId *openapi_types.UUID `json:"article_id"`
+
+	// AwardLevel 奖项级别或名次。
+	AwardLevel *string `json:"award_level,omitempty"`
+
+	// AwardedOn 获奖日期；null 表示清空。
+	AwardedOn *openapi_types.Date `json:"awarded_on"`
+
+	// CertificateAssetId 证书图片资产 ID；null 表示清空。
+	CertificateAssetId *openapi_types.UUID `json:"certificate_asset_id"`
+
+	// ContestName 比赛/赛事名称。
+	ContestName *string `json:"contest_name,omitempty"`
+
+	// Link 外部链接；null 表示清空。
+	Link *string `json:"link"`
+
+	// MemberUserIds 获奖成员用户 ID；整体替换，空数组表示清空成员。
+	MemberUserIds *[]openapi_types.UUID `json:"member_user_ids,omitempty"`
+}
+
+// CultureHonorsPage 游标分页页对象（items 已具体化，link 六字段复用 Page）。
+type CultureHonorsPage struct {
+	// First 第一页 URL。
+	//
+	// Example: /api/users?limit=20
+	First string         `json:"first"`
+	Items []CultureHonor `json:"items"`
+
+	// Last 末页 URL。
+	//
+	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
+	Last string `json:"last"`
+
+	// Next 下一页 URL；末页为 null。
+	//
+	// Example: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
+	Next *string `json:"next"`
+
+	// Prev 上一页 URL；第一页为 null。
+	//
+	// Example: /api/users?limit=20
+	Prev *string `json:"prev"`
+
+	// Self 当前页 URL。
+	//
+	// Example: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
+	Self string `json:"self"`
+}
+
+// CultureLikeState 点赞后的当前状态（PUT/DELETE 都幂等，重复调用计数不变）。
+type CultureLikeState struct {
+	// LikeCount 文章点赞总数（服务端维护，恒 ≥0）。
+	LikeCount int `json:"like_count"`
+
+	// Liked 当前用户是否已点赞。
+	Liked bool `json:"liked"`
+}
+
+// CultureReviewStatus PATCH 审核动作允许的目标状态；REJECTED 必须同时提交 reject_reason，缺失返回 422 UNPROCESSABLE。
+//
+// Example: PUBLISHED
+type CultureReviewStatus string
+
 // DailyActivityPoint 单日聚合点（零填充：无活动日 submits/ac 均为 0，但力扣日 AC 缺失用 availability 表达而不是 0）。
 type DailyActivityPoint struct {
 	// Ac 当日去重 AC 数（distinct platform+problem_key，排除力扣日 AC）。
@@ -1749,6 +2310,11 @@ type BadRequest = Problem
 // 扩展成员固定为 code/trace_id/metadata（RFC 9457 §3.2 允许的 extension members）。
 type Conflict = Problem
 
+// FailedPrecondition RFC 9457 problem details。所有错误（handler、Session/CSRF/限流中间件、Nginx error_page）均为
+// application/problem+json；未知/内部错误只回 INTERNAL + 通用文案，不回显内部信息。
+// 扩展成员固定为 code/trace_id/metadata（RFC 9457 §3.2 允许的 extension members）。
+type FailedPrecondition = Problem
+
 // Forbidden RFC 9457 problem details。所有错误（handler、Session/CSRF/限流中间件、Nginx error_page）均为
 // application/problem+json；未知/内部错误只回 INTERNAL + 通用文案，不回显内部信息。
 // 扩展成员固定为 code/trace_id/metadata（RFC 9457 §3.2 允许的 extension members）。
@@ -1871,6 +2437,111 @@ type GetContestsParams struct {
 
 	// Phase 按阶段过滤（计算值）。
 	Phase *ContestPhase `form:"phase,omitempty" json:"phase,omitempty"`
+}
+
+// GetCultureArticlesParams defines parameters for GetCultureArticles.
+type GetCultureArticlesParams struct {
+	// Limit 页大小，取值 1..100，默认 20。
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor 不透明游标（keyset 分页）。首次请求省略；下一页从上一页响应 next 链接原样取用，
+	// 客户端不得解析或自行构造。
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Category 栏目过滤；HONOR 不允许（400 INVALID_ARGUMENT）。
+	Category *CultureArticleCategory `form:"category,omitempty" json:"category,omitempty"`
+
+	// Status 状态过滤；学生传 PUBLISHED 以外的值返回 403；staff 可查 PENDING/REJECTED/ARCHIVED（DRAFT 不经本接口暴露）。
+	Status *CultureArticleListStatus `form:"status,omitempty" json:"status,omitempty"`
+
+	// Pinned 置顶过滤；true 只返回置顶文章，false 只返回非置顶，省略不区分。
+	Pinned *bool `form:"pinned,omitempty" json:"pinned,omitempty"`
+}
+
+// PostCultureArticleParams defines parameters for PostCultureArticle.
+type PostCultureArticleParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// DeleteCultureArticleParams defines parameters for DeleteCultureArticle.
+type DeleteCultureArticleParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// PatchCultureArticleParams defines parameters for PatchCultureArticle.
+type PatchCultureArticleParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// DeleteCultureArticleFavoriteParams defines parameters for DeleteCultureArticleFavorite.
+type DeleteCultureArticleFavoriteParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// PutCultureArticleFavoriteParams defines parameters for PutCultureArticleFavorite.
+type PutCultureArticleFavoriteParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// DeleteCultureArticleLikeParams defines parameters for DeleteCultureArticleLike.
+type DeleteCultureArticleLikeParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// PutCultureArticleLikeParams defines parameters for PutCultureArticleLike.
+type PutCultureArticleLikeParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// GetCultureAssetsParams defines parameters for GetCultureAssets.
+type GetCultureAssetsParams struct {
+	// Limit 页大小，取值 1..100，默认 20。
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor 不透明游标（keyset 分页）。首次请求省略；下一页从上一页响应 next 链接原样取用，
+	// 客户端不得解析或自行构造。
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// PostCultureAssetParams defines parameters for PostCultureAsset.
+type PostCultureAssetParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// GetCultureHonorsParams defines parameters for GetCultureHonors.
+type GetCultureHonorsParams struct {
+	// Limit 页大小，取值 1..100，默认 20。
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor 不透明游标（keyset 分页）。首次请求省略；下一页从上一页响应 next 链接原样取用，
+	// 客户端不得解析或自行构造。
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// PostCultureHonorParams defines parameters for PostCultureHonor.
+type PostCultureHonorParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// DeleteCultureHonorParams defines parameters for DeleteCultureHonor.
+type DeleteCultureHonorParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// PatchCultureHonorParams defines parameters for PatchCultureHonor.
+type PatchCultureHonorParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
 }
 
 // PostOJAccountParams defines parameters for PostOJAccount.
@@ -2070,6 +2741,21 @@ type PostClassJSONRequestBody = ClassCreateRequest
 // PatchClassJSONRequestBody defines body for PatchClass for application/json ContentType.
 type PatchClassJSONRequestBody = ClassPatchRequest
 
+// PostCultureArticleJSONRequestBody defines body for PostCultureArticle for application/json ContentType.
+type PostCultureArticleJSONRequestBody = CultureArticleCreateRequest
+
+// PatchCultureArticleJSONRequestBody defines body for PatchCultureArticle for application/json ContentType.
+type PatchCultureArticleJSONRequestBody = CultureArticlePatchRequest
+
+// PostCultureAssetMultipartRequestBody defines body for PostCultureAsset for multipart/form-data ContentType.
+type PostCultureAssetMultipartRequestBody = CultureAssetUploadRequest
+
+// PostCultureHonorJSONRequestBody defines body for PostCultureHonor for application/json ContentType.
+type PostCultureHonorJSONRequestBody = CultureHonorCreateRequest
+
+// PatchCultureHonorJSONRequestBody defines body for PatchCultureHonor for application/json ContentType.
+type PatchCultureHonorJSONRequestBody = CultureHonorPatchRequest
+
 // PostOJAccountJSONRequestBody defines body for PostOJAccount for application/json ContentType.
 type PostOJAccountJSONRequestBody = OJAccountCreateRequest
 
@@ -2132,6 +2818,57 @@ type ServerInterface interface {
 	// GetContestMatrix 比赛站内榜
 	// (GET /api/contests/{id}/matrix)
 	GetContestMatrix(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// GetCultureArticles 文化文章列表
+	// (GET /api/culture/articles)
+	GetCultureArticles(w http.ResponseWriter, r *http.Request, params GetCultureArticlesParams)
+	// PostCultureArticle 创建文化文章（投稿 / 直接发布）
+	// (POST /api/culture/articles)
+	PostCultureArticle(w http.ResponseWriter, r *http.Request, params PostCultureArticleParams)
+	// DeleteCultureArticle 归档文化文章
+	// (DELETE /api/culture/articles/{id})
+	DeleteCultureArticle(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params DeleteCultureArticleParams)
+	// GetCultureArticle 文化文章详情
+	// (GET /api/culture/articles/{id})
+	GetCultureArticle(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// PatchCultureArticle 更新文化文章（内容编辑 / 审核 / 置顶）
+	// (PATCH /api/culture/articles/{id})
+	PatchCultureArticle(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PatchCultureArticleParams)
+	// DeleteCultureArticleFavorite 取消收藏（幂等）
+	// (DELETE /api/culture/articles/{id}/favorites)
+	DeleteCultureArticleFavorite(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params DeleteCultureArticleFavoriteParams)
+	// PutCultureArticleFavorite 收藏文章（幂等）
+	// (PUT /api/culture/articles/{id}/favorites)
+	PutCultureArticleFavorite(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PutCultureArticleFavoriteParams)
+	// DeleteCultureArticleLike 取消点赞（幂等）
+	// (DELETE /api/culture/articles/{id}/likes)
+	DeleteCultureArticleLike(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params DeleteCultureArticleLikeParams)
+	// PutCultureArticleLike 点赞文章（幂等）
+	// (PUT /api/culture/articles/{id}/likes)
+	PutCultureArticleLike(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PutCultureArticleLikeParams)
+	// GetCultureAssets 我的图片资产列表
+	// (GET /api/culture/assets)
+	GetCultureAssets(w http.ResponseWriter, r *http.Request, params GetCultureAssetsParams)
+	// PostCultureAsset 上传文化图片（multipart）
+	// (POST /api/culture/assets)
+	PostCultureAsset(w http.ResponseWriter, r *http.Request, params PostCultureAssetParams)
+	// GetCultureAsset 读取文化图片（二进制）
+	// (GET /api/culture/assets/{id})
+	GetCultureAsset(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// GetCultureHonors 荣誉墙列表
+	// (GET /api/culture/honors)
+	GetCultureHonors(w http.ResponseWriter, r *http.Request, params GetCultureHonorsParams)
+	// PostCultureHonor 新增荣誉墙条目（管理员/教师）
+	// (POST /api/culture/honors)
+	PostCultureHonor(w http.ResponseWriter, r *http.Request, params PostCultureHonorParams)
+	// DeleteCultureHonor 删除荣誉墙条目（管理员/教师）
+	// (DELETE /api/culture/honors/{id})
+	DeleteCultureHonor(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params DeleteCultureHonorParams)
+	// GetCultureHonor 荣誉条目详情
+	// (GET /api/culture/honors/{id})
+	GetCultureHonor(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// PatchCultureHonor 更新荣誉墙条目（管理员/教师）
+	// (PATCH /api/culture/honors/{id})
+	PatchCultureHonor(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PatchCultureHonorParams)
 	// GetOJAccounts 我的 OJ 绑定列表（含同步状态摘要）
 	// (GET /api/oj-accounts)
 	GetOJAccounts(w http.ResponseWriter, r *http.Request)
@@ -2818,6 +3555,828 @@ func (siw *ServerInterfaceWrapper) GetContestMatrix(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetContestMatrix(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetCultureArticles operation middleware
+func (siw *ServerInterfaceWrapper) GetCultureArticles(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetCultureArticlesParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "category" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "category", r.URL.Query(), &params.Category, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "category"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "category", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "pinned" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "pinned", r.URL.Query(), &params.Pinned, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "pinned"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "pinned", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetCultureArticles(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostCultureArticle operation middleware
+func (siw *ServerInterfaceWrapper) PostCultureArticle(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PostCultureArticleParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostCultureArticle(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteCultureArticle operation middleware
+func (siw *ServerInterfaceWrapper) DeleteCultureArticle(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteCultureArticleParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteCultureArticle(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetCultureArticle operation middleware
+func (siw *ServerInterfaceWrapper) GetCultureArticle(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetCultureArticle(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PatchCultureArticle operation middleware
+func (siw *ServerInterfaceWrapper) PatchCultureArticle(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PatchCultureArticleParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PatchCultureArticle(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteCultureArticleFavorite operation middleware
+func (siw *ServerInterfaceWrapper) DeleteCultureArticleFavorite(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteCultureArticleFavoriteParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteCultureArticleFavorite(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutCultureArticleFavorite operation middleware
+func (siw *ServerInterfaceWrapper) PutCultureArticleFavorite(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PutCultureArticleFavoriteParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutCultureArticleFavorite(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteCultureArticleLike operation middleware
+func (siw *ServerInterfaceWrapper) DeleteCultureArticleLike(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteCultureArticleLikeParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteCultureArticleLike(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutCultureArticleLike operation middleware
+func (siw *ServerInterfaceWrapper) PutCultureArticleLike(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PutCultureArticleLikeParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutCultureArticleLike(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetCultureAssets operation middleware
+func (siw *ServerInterfaceWrapper) GetCultureAssets(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetCultureAssetsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetCultureAssets(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostCultureAsset operation middleware
+func (siw *ServerInterfaceWrapper) PostCultureAsset(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PostCultureAssetParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostCultureAsset(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetCultureAsset operation middleware
+func (siw *ServerInterfaceWrapper) GetCultureAsset(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetCultureAsset(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetCultureHonors operation middleware
+func (siw *ServerInterfaceWrapper) GetCultureHonors(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetCultureHonorsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetCultureHonors(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostCultureHonor operation middleware
+func (siw *ServerInterfaceWrapper) PostCultureHonor(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PostCultureHonorParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostCultureHonor(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteCultureHonor operation middleware
+func (siw *ServerInterfaceWrapper) DeleteCultureHonor(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteCultureHonorParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteCultureHonor(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetCultureHonor operation middleware
+func (siw *ServerInterfaceWrapper) GetCultureHonor(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetCultureHonor(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PatchCultureHonor operation middleware
+func (siw *ServerInterfaceWrapper) PatchCultureHonor(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PatchCultureHonorParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PatchCultureHonor(w, r, id, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4340,6 +5899,23 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/plugin-authorizations", wrapper.GetPluginAuthorizations)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/plugin-authorizations", wrapper.PostPluginAuthorization)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/plugin-authorizations/{id}", wrapper.DeletePluginAuthorization)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/culture/articles", wrapper.GetCultureArticles)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/culture/articles", wrapper.PostCultureArticle)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/culture/articles/{id}", wrapper.DeleteCultureArticle)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/culture/articles/{id}", wrapper.GetCultureArticle)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/culture/articles/{id}", wrapper.PatchCultureArticle)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/culture/articles/{id}/likes", wrapper.DeleteCultureArticleLike)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/culture/articles/{id}/likes", wrapper.PutCultureArticleLike)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/culture/articles/{id}/favorites", wrapper.DeleteCultureArticleFavorite)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/culture/articles/{id}/favorites", wrapper.PutCultureArticleFavorite)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/culture/assets", wrapper.GetCultureAssets)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/culture/assets", wrapper.PostCultureAsset)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/culture/assets/{id}", wrapper.GetCultureAsset)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/culture/honors", wrapper.GetCultureHonors)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/culture/honors", wrapper.PostCultureHonor)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/culture/honors/{id}", wrapper.DeleteCultureHonor)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/culture/honors/{id}", wrapper.GetCultureHonor)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/culture/honors/{id}", wrapper.PatchCultureHonor)
 
 	return m
 }
@@ -4347,6 +5923,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 type BadRequestApplicationProblemPlusJSONResponse Problem
 
 type ConflictApplicationProblemPlusJSONResponse Problem
+
+type FailedPreconditionApplicationProblemPlusJSONResponse Problem
 
 type ForbiddenApplicationProblemPlusJSONResponse Problem
 
@@ -5348,6 +6926,1557 @@ func (response GetContestMatrix404ApplicationProblemPlusJSONResponse) VisitGetCo
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCultureArticlesRequestObject struct {
+	Params GetCultureArticlesParams
+}
+
+type GetCultureArticlesResponseObject interface {
+	VisitGetCultureArticlesResponse(w http.ResponseWriter) error
+}
+
+type GetCultureArticles200JSONResponse CultureArticlesPage
+
+func (response GetCultureArticles200JSONResponse) VisitGetCultureArticlesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCultureArticles400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetCultureArticles400ApplicationProblemPlusJSONResponse) VisitGetCultureArticlesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCultureArticles401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetCultureArticles401ApplicationProblemPlusJSONResponse) VisitGetCultureArticlesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCultureArticles403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetCultureArticles403ApplicationProblemPlusJSONResponse) VisitGetCultureArticlesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostCultureArticleRequestObject struct {
+	Params PostCultureArticleParams
+	Body   *PostCultureArticleJSONRequestBody
+}
+
+type PostCultureArticleResponseObject interface {
+	VisitPostCultureArticleResponse(w http.ResponseWriter) error
+}
+
+type PostCultureArticle201ResponseHeaders struct {
+	Location *string
+}
+
+type PostCultureArticle201JSONResponse struct {
+	Body    CultureArticleDetail
+	Headers PostCultureArticle201ResponseHeaders
+}
+
+func (response PostCultureArticle201JSONResponse) VisitPostCultureArticleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.Location != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Location", *response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Location: %w", err)
+			}
+			w.Header().Set("Location", v)
+		}
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostCultureArticle400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PostCultureArticle400ApplicationProblemPlusJSONResponse) VisitPostCultureArticleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostCultureArticle401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PostCultureArticle401ApplicationProblemPlusJSONResponse) VisitPostCultureArticleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostCultureArticle422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response PostCultureArticle422ApplicationProblemPlusJSONResponse) VisitPostCultureArticleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteCultureArticleRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params DeleteCultureArticleParams
+}
+
+type DeleteCultureArticleResponseObject interface {
+	VisitDeleteCultureArticleResponse(w http.ResponseWriter) error
+}
+
+type DeleteCultureArticle204Response struct {
+}
+
+func (response DeleteCultureArticle204Response) VisitDeleteCultureArticleResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteCultureArticle401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteCultureArticle401ApplicationProblemPlusJSONResponse) VisitDeleteCultureArticleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteCultureArticle403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteCultureArticle403ApplicationProblemPlusJSONResponse) VisitDeleteCultureArticleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteCultureArticle404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteCultureArticle404ApplicationProblemPlusJSONResponse) VisitDeleteCultureArticleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteCultureArticle409ApplicationProblemPlusJSONResponse struct {
+	FailedPreconditionApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteCultureArticle409ApplicationProblemPlusJSONResponse) VisitDeleteCultureArticleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.FailedPreconditionApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCultureArticleRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetCultureArticleResponseObject interface {
+	VisitGetCultureArticleResponse(w http.ResponseWriter) error
+}
+
+type GetCultureArticle200JSONResponse CultureArticleDetail
+
+func (response GetCultureArticle200JSONResponse) VisitGetCultureArticleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCultureArticle400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetCultureArticle400ApplicationProblemPlusJSONResponse) VisitGetCultureArticleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCultureArticle401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetCultureArticle401ApplicationProblemPlusJSONResponse) VisitGetCultureArticleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCultureArticle404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetCultureArticle404ApplicationProblemPlusJSONResponse) VisitGetCultureArticleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchCultureArticleRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params PatchCultureArticleParams
+	Body   *PatchCultureArticleJSONRequestBody
+}
+
+type PatchCultureArticleResponseObject interface {
+	VisitPatchCultureArticleResponse(w http.ResponseWriter) error
+}
+
+type PatchCultureArticle200JSONResponse CultureArticleDetail
+
+func (response PatchCultureArticle200JSONResponse) VisitPatchCultureArticleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchCultureArticle400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PatchCultureArticle400ApplicationProblemPlusJSONResponse) VisitPatchCultureArticleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchCultureArticle401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PatchCultureArticle401ApplicationProblemPlusJSONResponse) VisitPatchCultureArticleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchCultureArticle403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response PatchCultureArticle403ApplicationProblemPlusJSONResponse) VisitPatchCultureArticleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchCultureArticle404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response PatchCultureArticle404ApplicationProblemPlusJSONResponse) VisitPatchCultureArticleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchCultureArticle409ApplicationProblemPlusJSONResponse struct {
+	FailedPreconditionApplicationProblemPlusJSONResponse
+}
+
+func (response PatchCultureArticle409ApplicationProblemPlusJSONResponse) VisitPatchCultureArticleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.FailedPreconditionApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchCultureArticle422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response PatchCultureArticle422ApplicationProblemPlusJSONResponse) VisitPatchCultureArticleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteCultureArticleFavoriteRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params DeleteCultureArticleFavoriteParams
+}
+
+type DeleteCultureArticleFavoriteResponseObject interface {
+	VisitDeleteCultureArticleFavoriteResponse(w http.ResponseWriter) error
+}
+
+type DeleteCultureArticleFavorite200JSONResponse CultureFavoriteState
+
+func (response DeleteCultureArticleFavorite200JSONResponse) VisitDeleteCultureArticleFavoriteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteCultureArticleFavorite400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteCultureArticleFavorite400ApplicationProblemPlusJSONResponse) VisitDeleteCultureArticleFavoriteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteCultureArticleFavorite401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteCultureArticleFavorite401ApplicationProblemPlusJSONResponse) VisitDeleteCultureArticleFavoriteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteCultureArticleFavorite404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteCultureArticleFavorite404ApplicationProblemPlusJSONResponse) VisitDeleteCultureArticleFavoriteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteCultureArticleFavorite409ApplicationProblemPlusJSONResponse struct {
+	FailedPreconditionApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteCultureArticleFavorite409ApplicationProblemPlusJSONResponse) VisitDeleteCultureArticleFavoriteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.FailedPreconditionApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutCultureArticleFavoriteRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params PutCultureArticleFavoriteParams
+}
+
+type PutCultureArticleFavoriteResponseObject interface {
+	VisitPutCultureArticleFavoriteResponse(w http.ResponseWriter) error
+}
+
+type PutCultureArticleFavorite200JSONResponse CultureFavoriteState
+
+func (response PutCultureArticleFavorite200JSONResponse) VisitPutCultureArticleFavoriteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutCultureArticleFavorite400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PutCultureArticleFavorite400ApplicationProblemPlusJSONResponse) VisitPutCultureArticleFavoriteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutCultureArticleFavorite401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PutCultureArticleFavorite401ApplicationProblemPlusJSONResponse) VisitPutCultureArticleFavoriteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutCultureArticleFavorite404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response PutCultureArticleFavorite404ApplicationProblemPlusJSONResponse) VisitPutCultureArticleFavoriteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutCultureArticleFavorite409ApplicationProblemPlusJSONResponse struct {
+	FailedPreconditionApplicationProblemPlusJSONResponse
+}
+
+func (response PutCultureArticleFavorite409ApplicationProblemPlusJSONResponse) VisitPutCultureArticleFavoriteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.FailedPreconditionApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteCultureArticleLikeRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params DeleteCultureArticleLikeParams
+}
+
+type DeleteCultureArticleLikeResponseObject interface {
+	VisitDeleteCultureArticleLikeResponse(w http.ResponseWriter) error
+}
+
+type DeleteCultureArticleLike200JSONResponse CultureLikeState
+
+func (response DeleteCultureArticleLike200JSONResponse) VisitDeleteCultureArticleLikeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteCultureArticleLike400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteCultureArticleLike400ApplicationProblemPlusJSONResponse) VisitDeleteCultureArticleLikeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteCultureArticleLike401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteCultureArticleLike401ApplicationProblemPlusJSONResponse) VisitDeleteCultureArticleLikeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteCultureArticleLike404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteCultureArticleLike404ApplicationProblemPlusJSONResponse) VisitDeleteCultureArticleLikeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteCultureArticleLike409ApplicationProblemPlusJSONResponse struct {
+	FailedPreconditionApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteCultureArticleLike409ApplicationProblemPlusJSONResponse) VisitDeleteCultureArticleLikeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.FailedPreconditionApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutCultureArticleLikeRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params PutCultureArticleLikeParams
+}
+
+type PutCultureArticleLikeResponseObject interface {
+	VisitPutCultureArticleLikeResponse(w http.ResponseWriter) error
+}
+
+type PutCultureArticleLike200JSONResponse CultureLikeState
+
+func (response PutCultureArticleLike200JSONResponse) VisitPutCultureArticleLikeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutCultureArticleLike400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PutCultureArticleLike400ApplicationProblemPlusJSONResponse) VisitPutCultureArticleLikeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutCultureArticleLike401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PutCultureArticleLike401ApplicationProblemPlusJSONResponse) VisitPutCultureArticleLikeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutCultureArticleLike404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response PutCultureArticleLike404ApplicationProblemPlusJSONResponse) VisitPutCultureArticleLikeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutCultureArticleLike409ApplicationProblemPlusJSONResponse struct {
+	FailedPreconditionApplicationProblemPlusJSONResponse
+}
+
+func (response PutCultureArticleLike409ApplicationProblemPlusJSONResponse) VisitPutCultureArticleLikeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.FailedPreconditionApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCultureAssetsRequestObject struct {
+	Params GetCultureAssetsParams
+}
+
+type GetCultureAssetsResponseObject interface {
+	VisitGetCultureAssetsResponse(w http.ResponseWriter) error
+}
+
+type GetCultureAssets200JSONResponse CultureAssetsPage
+
+func (response GetCultureAssets200JSONResponse) VisitGetCultureAssetsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCultureAssets400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetCultureAssets400ApplicationProblemPlusJSONResponse) VisitGetCultureAssetsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCultureAssets401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetCultureAssets401ApplicationProblemPlusJSONResponse) VisitGetCultureAssetsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostCultureAssetRequestObject struct {
+	Params PostCultureAssetParams
+	Body   *multipart.Reader
+}
+
+type PostCultureAssetResponseObject interface {
+	VisitPostCultureAssetResponse(w http.ResponseWriter) error
+}
+
+type PostCultureAsset201ResponseHeaders struct {
+	Location *string
+}
+
+type PostCultureAsset201JSONResponse struct {
+	Body    CultureAsset
+	Headers PostCultureAsset201ResponseHeaders
+}
+
+func (response PostCultureAsset201JSONResponse) VisitPostCultureAssetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.Location != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Location", *response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Location: %w", err)
+			}
+			w.Header().Set("Location", v)
+		}
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostCultureAsset400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PostCultureAsset400ApplicationProblemPlusJSONResponse) VisitPostCultureAssetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostCultureAsset401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PostCultureAsset401ApplicationProblemPlusJSONResponse) VisitPostCultureAssetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostCultureAsset413ApplicationProblemPlusJSONResponse struct {
+	PayloadTooLargeApplicationProblemPlusJSONResponse
+}
+
+func (response PostCultureAsset413ApplicationProblemPlusJSONResponse) VisitPostCultureAssetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.PayloadTooLargeApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(413)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostCultureAsset415ApplicationProblemPlusJSONResponse struct {
+	UnsupportedMediaTypeApplicationProblemPlusJSONResponse
+}
+
+func (response PostCultureAsset415ApplicationProblemPlusJSONResponse) VisitPostCultureAssetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnsupportedMediaTypeApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(415)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostCultureAsset422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response PostCultureAsset422ApplicationProblemPlusJSONResponse) VisitPostCultureAssetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCultureAssetRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetCultureAssetResponseObject interface {
+	VisitGetCultureAssetResponse(w http.ResponseWriter) error
+}
+
+type GetCultureAsset200ResponseHeaders struct {
+	CacheControl        *string
+	ETag                *string
+	XContentTypeOptions *string
+}
+
+type GetCultureAsset200ImagejpegResponse struct {
+	Body          io.Reader
+	Headers       GetCultureAsset200ResponseHeaders
+	ContentLength int64
+}
+
+func (response GetCultureAsset200ImagejpegResponse) VisitGetCultureAssetResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "image/jpeg")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	if response.Headers.CacheControl != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", *response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Cache-Control: %w", err)
+			}
+			w.Header().Set("Cache-Control", v)
+		}
+	}
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	if response.Headers.XContentTypeOptions != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "X-Content-Type-Options", *response.Headers.XContentTypeOptions, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header X-Content-Type-Options: %w", err)
+			}
+			w.Header().Set("X-Content-Type-Options", v)
+		}
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetCultureAsset200ImagepngResponse struct {
+	Body          io.Reader
+	Headers       GetCultureAsset200ResponseHeaders
+	ContentLength int64
+}
+
+func (response GetCultureAsset200ImagepngResponse) VisitGetCultureAssetResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "image/png")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	if response.Headers.CacheControl != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", *response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Cache-Control: %w", err)
+			}
+			w.Header().Set("Cache-Control", v)
+		}
+	}
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	if response.Headers.XContentTypeOptions != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "X-Content-Type-Options", *response.Headers.XContentTypeOptions, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header X-Content-Type-Options: %w", err)
+			}
+			w.Header().Set("X-Content-Type-Options", v)
+		}
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetCultureAsset200ImagewebpResponse struct {
+	Body          io.Reader
+	Headers       GetCultureAsset200ResponseHeaders
+	ContentLength int64
+}
+
+func (response GetCultureAsset200ImagewebpResponse) VisitGetCultureAssetResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", "image/webp")
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	if response.Headers.CacheControl != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", *response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Cache-Control: %w", err)
+			}
+			w.Header().Set("Cache-Control", v)
+		}
+	}
+	if response.Headers.ETag != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "ETag", *response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header ETag: %w", err)
+			}
+			w.Header().Set("ETag", v)
+		}
+	}
+	if response.Headers.XContentTypeOptions != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "X-Content-Type-Options", *response.Headers.XContentTypeOptions, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header X-Content-Type-Options: %w", err)
+			}
+			w.Header().Set("X-Content-Type-Options", v)
+		}
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetCultureAsset400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetCultureAsset400ApplicationProblemPlusJSONResponse) VisitGetCultureAssetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCultureAsset401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetCultureAsset401ApplicationProblemPlusJSONResponse) VisitGetCultureAssetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCultureAsset404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetCultureAsset404ApplicationProblemPlusJSONResponse) VisitGetCultureAssetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCultureHonorsRequestObject struct {
+	Params GetCultureHonorsParams
+}
+
+type GetCultureHonorsResponseObject interface {
+	VisitGetCultureHonorsResponse(w http.ResponseWriter) error
+}
+
+type GetCultureHonors200JSONResponse CultureHonorsPage
+
+func (response GetCultureHonors200JSONResponse) VisitGetCultureHonorsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCultureHonors400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetCultureHonors400ApplicationProblemPlusJSONResponse) VisitGetCultureHonorsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCultureHonors401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetCultureHonors401ApplicationProblemPlusJSONResponse) VisitGetCultureHonorsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostCultureHonorRequestObject struct {
+	Params PostCultureHonorParams
+	Body   *PostCultureHonorJSONRequestBody
+}
+
+type PostCultureHonorResponseObject interface {
+	VisitPostCultureHonorResponse(w http.ResponseWriter) error
+}
+
+type PostCultureHonor201ResponseHeaders struct {
+	Location *string
+}
+
+type PostCultureHonor201JSONResponse struct {
+	Body    CultureHonor
+	Headers PostCultureHonor201ResponseHeaders
+}
+
+func (response PostCultureHonor201JSONResponse) VisitPostCultureHonorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.Location != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Location", *response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Location: %w", err)
+			}
+			w.Header().Set("Location", v)
+		}
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostCultureHonor400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PostCultureHonor400ApplicationProblemPlusJSONResponse) VisitPostCultureHonorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostCultureHonor401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PostCultureHonor401ApplicationProblemPlusJSONResponse) VisitPostCultureHonorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostCultureHonor403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response PostCultureHonor403ApplicationProblemPlusJSONResponse) VisitPostCultureHonorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostCultureHonor422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response PostCultureHonor422ApplicationProblemPlusJSONResponse) VisitPostCultureHonorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteCultureHonorRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params DeleteCultureHonorParams
+}
+
+type DeleteCultureHonorResponseObject interface {
+	VisitDeleteCultureHonorResponse(w http.ResponseWriter) error
+}
+
+type DeleteCultureHonor204Response struct {
+}
+
+func (response DeleteCultureHonor204Response) VisitDeleteCultureHonorResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteCultureHonor401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteCultureHonor401ApplicationProblemPlusJSONResponse) VisitDeleteCultureHonorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteCultureHonor403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteCultureHonor403ApplicationProblemPlusJSONResponse) VisitDeleteCultureHonorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteCultureHonor404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteCultureHonor404ApplicationProblemPlusJSONResponse) VisitDeleteCultureHonorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCultureHonorRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetCultureHonorResponseObject interface {
+	VisitGetCultureHonorResponse(w http.ResponseWriter) error
+}
+
+type GetCultureHonor200JSONResponse CultureHonor
+
+func (response GetCultureHonor200JSONResponse) VisitGetCultureHonorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCultureHonor400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetCultureHonor400ApplicationProblemPlusJSONResponse) VisitGetCultureHonorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCultureHonor401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetCultureHonor401ApplicationProblemPlusJSONResponse) VisitGetCultureHonorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCultureHonor404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetCultureHonor404ApplicationProblemPlusJSONResponse) VisitGetCultureHonorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchCultureHonorRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params PatchCultureHonorParams
+	Body   *PatchCultureHonorJSONRequestBody
+}
+
+type PatchCultureHonorResponseObject interface {
+	VisitPatchCultureHonorResponse(w http.ResponseWriter) error
+}
+
+type PatchCultureHonor200JSONResponse CultureHonor
+
+func (response PatchCultureHonor200JSONResponse) VisitPatchCultureHonorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchCultureHonor400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PatchCultureHonor400ApplicationProblemPlusJSONResponse) VisitPatchCultureHonorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchCultureHonor401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PatchCultureHonor401ApplicationProblemPlusJSONResponse) VisitPatchCultureHonorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchCultureHonor403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response PatchCultureHonor403ApplicationProblemPlusJSONResponse) VisitPatchCultureHonorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchCultureHonor404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response PatchCultureHonor404ApplicationProblemPlusJSONResponse) VisitPatchCultureHonorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchCultureHonor422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response PatchCultureHonor422ApplicationProblemPlusJSONResponse) VisitPatchCultureHonorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -7873,6 +11002,57 @@ type StrictServerInterface interface {
 	// GetContestMatrix 比赛站内榜
 	// (GET /api/contests/{id}/matrix)
 	GetContestMatrix(ctx context.Context, request GetContestMatrixRequestObject) (GetContestMatrixResponseObject, error)
+	// GetCultureArticles 文化文章列表
+	// (GET /api/culture/articles)
+	GetCultureArticles(ctx context.Context, request GetCultureArticlesRequestObject) (GetCultureArticlesResponseObject, error)
+	// PostCultureArticle 创建文化文章（投稿 / 直接发布）
+	// (POST /api/culture/articles)
+	PostCultureArticle(ctx context.Context, request PostCultureArticleRequestObject) (PostCultureArticleResponseObject, error)
+	// DeleteCultureArticle 归档文化文章
+	// (DELETE /api/culture/articles/{id})
+	DeleteCultureArticle(ctx context.Context, request DeleteCultureArticleRequestObject) (DeleteCultureArticleResponseObject, error)
+	// GetCultureArticle 文化文章详情
+	// (GET /api/culture/articles/{id})
+	GetCultureArticle(ctx context.Context, request GetCultureArticleRequestObject) (GetCultureArticleResponseObject, error)
+	// PatchCultureArticle 更新文化文章（内容编辑 / 审核 / 置顶）
+	// (PATCH /api/culture/articles/{id})
+	PatchCultureArticle(ctx context.Context, request PatchCultureArticleRequestObject) (PatchCultureArticleResponseObject, error)
+	// DeleteCultureArticleFavorite 取消收藏（幂等）
+	// (DELETE /api/culture/articles/{id}/favorites)
+	DeleteCultureArticleFavorite(ctx context.Context, request DeleteCultureArticleFavoriteRequestObject) (DeleteCultureArticleFavoriteResponseObject, error)
+	// PutCultureArticleFavorite 收藏文章（幂等）
+	// (PUT /api/culture/articles/{id}/favorites)
+	PutCultureArticleFavorite(ctx context.Context, request PutCultureArticleFavoriteRequestObject) (PutCultureArticleFavoriteResponseObject, error)
+	// DeleteCultureArticleLike 取消点赞（幂等）
+	// (DELETE /api/culture/articles/{id}/likes)
+	DeleteCultureArticleLike(ctx context.Context, request DeleteCultureArticleLikeRequestObject) (DeleteCultureArticleLikeResponseObject, error)
+	// PutCultureArticleLike 点赞文章（幂等）
+	// (PUT /api/culture/articles/{id}/likes)
+	PutCultureArticleLike(ctx context.Context, request PutCultureArticleLikeRequestObject) (PutCultureArticleLikeResponseObject, error)
+	// GetCultureAssets 我的图片资产列表
+	// (GET /api/culture/assets)
+	GetCultureAssets(ctx context.Context, request GetCultureAssetsRequestObject) (GetCultureAssetsResponseObject, error)
+	// PostCultureAsset 上传文化图片（multipart）
+	// (POST /api/culture/assets)
+	PostCultureAsset(ctx context.Context, request PostCultureAssetRequestObject) (PostCultureAssetResponseObject, error)
+	// GetCultureAsset 读取文化图片（二进制）
+	// (GET /api/culture/assets/{id})
+	GetCultureAsset(ctx context.Context, request GetCultureAssetRequestObject) (GetCultureAssetResponseObject, error)
+	// GetCultureHonors 荣誉墙列表
+	// (GET /api/culture/honors)
+	GetCultureHonors(ctx context.Context, request GetCultureHonorsRequestObject) (GetCultureHonorsResponseObject, error)
+	// PostCultureHonor 新增荣誉墙条目（管理员/教师）
+	// (POST /api/culture/honors)
+	PostCultureHonor(ctx context.Context, request PostCultureHonorRequestObject) (PostCultureHonorResponseObject, error)
+	// DeleteCultureHonor 删除荣誉墙条目（管理员/教师）
+	// (DELETE /api/culture/honors/{id})
+	DeleteCultureHonor(ctx context.Context, request DeleteCultureHonorRequestObject) (DeleteCultureHonorResponseObject, error)
+	// GetCultureHonor 荣誉条目详情
+	// (GET /api/culture/honors/{id})
+	GetCultureHonor(ctx context.Context, request GetCultureHonorRequestObject) (GetCultureHonorResponseObject, error)
+	// PatchCultureHonor 更新荣誉墙条目（管理员/教师）
+	// (PATCH /api/culture/honors/{id})
+	PatchCultureHonor(ctx context.Context, request PatchCultureHonorRequestObject) (PatchCultureHonorResponseObject, error)
 	// GetOJAccounts 我的 OJ 绑定列表（含同步状态摘要）
 	// (GET /api/oj-accounts)
 	GetOJAccounts(ctx context.Context, request GetOJAccountsRequestObject) (GetOJAccountsResponseObject, error)
@@ -8328,6 +11508,491 @@ func (sh *strictHandler) GetContestMatrix(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetContestMatrixResponseObject); ok {
 		if err := validResponse.VisitGetContestMatrixResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetCultureArticles operation middleware
+func (sh *strictHandler) GetCultureArticles(w http.ResponseWriter, r *http.Request, params GetCultureArticlesParams) {
+	var request GetCultureArticlesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetCultureArticles(ctx, request.(GetCultureArticlesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetCultureArticles")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetCultureArticlesResponseObject); ok {
+		if err := validResponse.VisitGetCultureArticlesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PostCultureArticle operation middleware
+func (sh *strictHandler) PostCultureArticle(w http.ResponseWriter, r *http.Request, params PostCultureArticleParams) {
+	var request PostCultureArticleRequestObject
+
+	request.Params = params
+
+	var body PostCultureArticleJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PostCultureArticle(ctx, request.(PostCultureArticleRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PostCultureArticle")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PostCultureArticleResponseObject); ok {
+		if err := validResponse.VisitPostCultureArticleResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteCultureArticle operation middleware
+func (sh *strictHandler) DeleteCultureArticle(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params DeleteCultureArticleParams) {
+	var request DeleteCultureArticleRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteCultureArticle(ctx, request.(DeleteCultureArticleRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteCultureArticle")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteCultureArticleResponseObject); ok {
+		if err := validResponse.VisitDeleteCultureArticleResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetCultureArticle operation middleware
+func (sh *strictHandler) GetCultureArticle(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetCultureArticleRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetCultureArticle(ctx, request.(GetCultureArticleRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetCultureArticle")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetCultureArticleResponseObject); ok {
+		if err := validResponse.VisitGetCultureArticleResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PatchCultureArticle operation middleware
+func (sh *strictHandler) PatchCultureArticle(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PatchCultureArticleParams) {
+	var request PatchCultureArticleRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	var body PatchCultureArticleJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PatchCultureArticle(ctx, request.(PatchCultureArticleRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PatchCultureArticle")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PatchCultureArticleResponseObject); ok {
+		if err := validResponse.VisitPatchCultureArticleResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteCultureArticleFavorite operation middleware
+func (sh *strictHandler) DeleteCultureArticleFavorite(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params DeleteCultureArticleFavoriteParams) {
+	var request DeleteCultureArticleFavoriteRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteCultureArticleFavorite(ctx, request.(DeleteCultureArticleFavoriteRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteCultureArticleFavorite")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteCultureArticleFavoriteResponseObject); ok {
+		if err := validResponse.VisitDeleteCultureArticleFavoriteResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutCultureArticleFavorite operation middleware
+func (sh *strictHandler) PutCultureArticleFavorite(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PutCultureArticleFavoriteParams) {
+	var request PutCultureArticleFavoriteRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutCultureArticleFavorite(ctx, request.(PutCultureArticleFavoriteRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutCultureArticleFavorite")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutCultureArticleFavoriteResponseObject); ok {
+		if err := validResponse.VisitPutCultureArticleFavoriteResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteCultureArticleLike operation middleware
+func (sh *strictHandler) DeleteCultureArticleLike(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params DeleteCultureArticleLikeParams) {
+	var request DeleteCultureArticleLikeRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteCultureArticleLike(ctx, request.(DeleteCultureArticleLikeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteCultureArticleLike")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteCultureArticleLikeResponseObject); ok {
+		if err := validResponse.VisitDeleteCultureArticleLikeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutCultureArticleLike operation middleware
+func (sh *strictHandler) PutCultureArticleLike(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PutCultureArticleLikeParams) {
+	var request PutCultureArticleLikeRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutCultureArticleLike(ctx, request.(PutCultureArticleLikeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutCultureArticleLike")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutCultureArticleLikeResponseObject); ok {
+		if err := validResponse.VisitPutCultureArticleLikeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetCultureAssets operation middleware
+func (sh *strictHandler) GetCultureAssets(w http.ResponseWriter, r *http.Request, params GetCultureAssetsParams) {
+	var request GetCultureAssetsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetCultureAssets(ctx, request.(GetCultureAssetsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetCultureAssets")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetCultureAssetsResponseObject); ok {
+		if err := validResponse.VisitGetCultureAssetsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PostCultureAsset operation middleware
+func (sh *strictHandler) PostCultureAsset(w http.ResponseWriter, r *http.Request, params PostCultureAssetParams) {
+	var request PostCultureAssetRequestObject
+
+	request.Params = params
+
+	if reader, err := r.MultipartReader(); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode multipart body: %w", err))
+		return
+	} else {
+		request.Body = reader
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PostCultureAsset(ctx, request.(PostCultureAssetRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PostCultureAsset")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PostCultureAssetResponseObject); ok {
+		if err := validResponse.VisitPostCultureAssetResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetCultureAsset operation middleware
+func (sh *strictHandler) GetCultureAsset(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetCultureAssetRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetCultureAsset(ctx, request.(GetCultureAssetRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetCultureAsset")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetCultureAssetResponseObject); ok {
+		if err := validResponse.VisitGetCultureAssetResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetCultureHonors operation middleware
+func (sh *strictHandler) GetCultureHonors(w http.ResponseWriter, r *http.Request, params GetCultureHonorsParams) {
+	var request GetCultureHonorsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetCultureHonors(ctx, request.(GetCultureHonorsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetCultureHonors")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetCultureHonorsResponseObject); ok {
+		if err := validResponse.VisitGetCultureHonorsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PostCultureHonor operation middleware
+func (sh *strictHandler) PostCultureHonor(w http.ResponseWriter, r *http.Request, params PostCultureHonorParams) {
+	var request PostCultureHonorRequestObject
+
+	request.Params = params
+
+	var body PostCultureHonorJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PostCultureHonor(ctx, request.(PostCultureHonorRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PostCultureHonor")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PostCultureHonorResponseObject); ok {
+		if err := validResponse.VisitPostCultureHonorResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteCultureHonor operation middleware
+func (sh *strictHandler) DeleteCultureHonor(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params DeleteCultureHonorParams) {
+	var request DeleteCultureHonorRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteCultureHonor(ctx, request.(DeleteCultureHonorRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteCultureHonor")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteCultureHonorResponseObject); ok {
+		if err := validResponse.VisitDeleteCultureHonorResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetCultureHonor operation middleware
+func (sh *strictHandler) GetCultureHonor(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetCultureHonorRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetCultureHonor(ctx, request.(GetCultureHonorRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetCultureHonor")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetCultureHonorResponseObject); ok {
+		if err := validResponse.VisitGetCultureHonorResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PatchCultureHonor operation middleware
+func (sh *strictHandler) PatchCultureHonor(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PatchCultureHonorParams) {
+	var request PatchCultureHonorRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	var body PatchCultureHonorJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PatchCultureHonor(ctx, request.(PatchCultureHonorRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PatchCultureHonor")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PatchCultureHonorResponseObject); ok {
+		if err := validResponse.VisitPatchCultureHonorResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
