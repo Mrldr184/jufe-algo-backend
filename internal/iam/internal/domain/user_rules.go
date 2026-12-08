@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"strings"
 
+	"jufe-algo/internal/studentid"
+
 	"jufe-algo/internal/platform/problem"
 )
 
@@ -36,9 +38,6 @@ var (
 
 // usernamePattern mirrors the iam.users CHECK constraint (07 §3.2).
 var usernamePattern = regexp.MustCompile(`^[A-Za-z0-9_]{3,32}$`)
-
-// studentIDPattern mirrors the roster/student_id CHECK (07 §3.2).
-var studentIDPattern = regexp.MustCompile(`^[0-9]{10}$`)
 
 // Name length bounds from 07 §3.2 (name text 1..64).
 const (
@@ -84,13 +83,12 @@ func ValidateUsername(username string) error {
 	return nil
 }
 
-// NormalizeStudentID trims the 10-digit student number from the request.
-func NormalizeStudentID(studentID string) string { return strings.TrimSpace(studentID) }
-
-// ValidateStudentID enforces the 10-digit rule for account creation.
+// ValidateStudentID checks the canonical 10-digit form for callers that already
+// hold a normalized value. The rule lives in internal/studentid (shared with ORG);
+// this forwarder exists only so callers do not import the shared package directly.
 func ValidateStudentID(studentID string) error {
-	if !studentIDPattern.MatchString(strings.TrimSpace(studentID)) {
-		return problem.ErrInvalid("学号必须为 10 位数字。")
+	if err := studentid.ValidateCanonical(strings.TrimSpace(studentID)); err != nil {
+		return problem.ErrInvalid(err.Error())
 	}
 	return nil
 }

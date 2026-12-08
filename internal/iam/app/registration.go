@@ -14,6 +14,7 @@ import (
 	"jufe-algo/internal/platform/problem"
 
 	"jufe-algo/internal/iam/internal/domain"
+	"jufe-algo/internal/studentid"
 )
 
 // TeacherInviteConfigKey is the ops.system_configs key holding the invite hash.
@@ -91,9 +92,12 @@ func (s *RegistrationService) CreateStudent(ctx context.Context, input StudentRe
 	if err != nil {
 		return User{}, err
 	}
-	studentID := domain.NormalizeStudentID(input.StudentID)
-	if err := domain.ValidateStudentID(studentID); err != nil {
-		return User{}, err
+	// Shared pure rule package (internal/studentid): the claim entry point accepts
+	// 7-digit, full-width and Excel-apostrophe input exactly like ORG does, so both
+	// registration paths normalize identically instead of keeping two implementations.
+	studentID, err := studentid.Normalize(input.StudentID)
+	if err != nil {
+		return User{}, problem.ErrInvalid(err.Error())
 	}
 	return s.create(ctx, NewUser{
 		Username: username, Name: name, Role: domain.RoleStudent, Status: domain.StatusActive,

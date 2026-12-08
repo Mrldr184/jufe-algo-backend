@@ -3,9 +3,16 @@ package main
 // Private handler composition (附录 H §4-3).
 //
 // Neither IAM nor ORG implements the whole generated private interface on its own:
-// each domain owns its operations only. Embedding both types in one struct merges
-// their method sets, so the generator sees a complete StrictServerInterface without
-// any domain stubbing methods it does not own (no 501 placeholders).
+// each domain owns its operations only. Embedding both handler types in one struct
+// merges their method sets, so the generator sees a complete StrictServerInterface
+// without any domain stubbing operations it does not own (no 501 placeholders).
+//
+// Two details matter here:
+//   - the embedded fields must be POINTERS, because the handler methods have
+//     pointer receivers (value embedding would not promote them);
+//   - the two types must have DIFFERENT names, because Go derives the embedded
+//     field name from the type name (two `PrivateHandler`s would collide).
+//     ORG therefore exposes its type as `org.PrivateOrgHandler`.
 
 import (
 	"log/slog"
@@ -19,8 +26,8 @@ import (
 
 // privateHandlers is the merged IAM + ORG private surface.
 type privateHandlers struct {
-	iam.PrivateHandler
-	org.PrivateHandler
+	*iam.PrivateHandler
+	*org.PrivateOrgHandler
 }
 
 // newPrivateHandler mounts the merged surface with problem+json error mapping
