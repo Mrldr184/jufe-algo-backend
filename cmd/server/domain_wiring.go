@@ -146,6 +146,9 @@ func newIdentityModules(database *db.DB, logger *slog.Logger, sessions *session.
 		IAMReader:  iamModule.Reader,
 		UserReader: iamModule.Reader,
 		Registrar:  iamModule.Registration,
+		// Management writes resolve the real session principal (W5 P0-1/P0-2);
+		// org.New fails fast when this is missing instead of forging an actor.
+		Sessions: sessions,
 	})
 	return iamModule, orgModule
 }
