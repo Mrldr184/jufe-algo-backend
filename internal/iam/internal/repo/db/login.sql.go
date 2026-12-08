@@ -7,6 +7,7 @@ package iamrepo
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -14,15 +15,9 @@ import (
 
 const getUserForLogin = `-- name: GetUserForLogin :one
 SELECT
-    id,
-    username,
-    name,
-    role,
-    status,
-    password_hash,
-    session_version,
-    avatar_url,
-    student_id
+    id, username, name, email, role, status, student_id, avatar_url,
+    password_hash, password_changed_at, password_change_count,
+    session_version, is_test, created_at
 FROM iam.users
 WHERE lower(username) = lower($1::text)
   AND deleted_at IS NULL
@@ -30,15 +25,20 @@ LIMIT 1
 `
 
 type GetUserForLoginRow struct {
-	ID             uuid.UUID   `json:"id"`
-	Username       string      `json:"username"`
-	Name           string      `json:"name"`
-	Role           string      `json:"role"`
-	Status         string      `json:"status"`
-	PasswordHash   string      `json:"password_hash"`
-	SessionVersion int32       `json:"session_version"`
-	AvatarUrl      string      `json:"avatar_url"`
-	StudentID      pgtype.Text `json:"student_id"`
+	ID                  uuid.UUID   `json:"id"`
+	Username            string      `json:"username"`
+	Name                string      `json:"name"`
+	Email               pgtype.Text `json:"email"`
+	Role                string      `json:"role"`
+	Status              string      `json:"status"`
+	StudentID           pgtype.Text `json:"student_id"`
+	AvatarUrl           string      `json:"avatar_url"`
+	PasswordHash        string      `json:"password_hash"`
+	PasswordChangedAt   *time.Time  `json:"password_changed_at"`
+	PasswordChangeCount int32       `json:"password_change_count"`
+	SessionVersion      int32       `json:"session_version"`
+	IsTest              bool        `json:"is_test"`
+	CreatedAt           time.Time   `json:"created_at"`
 }
 
 // IAM 登录查询（W2-03）。
@@ -51,12 +51,17 @@ func (q *Queries) GetUserForLogin(ctx context.Context, username string) (GetUser
 		&i.ID,
 		&i.Username,
 		&i.Name,
+		&i.Email,
 		&i.Role,
 		&i.Status,
-		&i.PasswordHash,
-		&i.SessionVersion,
-		&i.AvatarUrl,
 		&i.StudentID,
+		&i.AvatarUrl,
+		&i.PasswordHash,
+		&i.PasswordChangedAt,
+		&i.PasswordChangeCount,
+		&i.SessionVersion,
+		&i.IsTest,
+		&i.CreatedAt,
 	)
 	return i, err
 }

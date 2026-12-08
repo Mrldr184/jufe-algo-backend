@@ -7,6 +7,7 @@ package iamrepo
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -14,34 +15,33 @@ import (
 
 const getUserByID = `-- name: GetUserByID :one
 SELECT
-    id,
-    username,
-    name,
-    role,
-    status,
-    password_hash,
-    session_version,
-    avatar_url,
-    student_id
+    id, username, name, email, role, status, student_id, avatar_url,
+    password_hash, password_changed_at, password_change_count,
+    session_version, is_test, created_at
 FROM iam.users
 WHERE id = $1::uuid
   AND deleted_at IS NULL
 `
 
 type GetUserByIDRow struct {
-	ID             uuid.UUID   `json:"id"`
-	Username       string      `json:"username"`
-	Name           string      `json:"name"`
-	Role           string      `json:"role"`
-	Status         string      `json:"status"`
-	PasswordHash   string      `json:"password_hash"`
-	SessionVersion int32       `json:"session_version"`
-	AvatarUrl      string      `json:"avatar_url"`
-	StudentID      pgtype.Text `json:"student_id"`
+	ID                  uuid.UUID   `json:"id"`
+	Username            string      `json:"username"`
+	Name                string      `json:"name"`
+	Email               pgtype.Text `json:"email"`
+	Role                string      `json:"role"`
+	Status              string      `json:"status"`
+	StudentID           pgtype.Text `json:"student_id"`
+	AvatarUrl           string      `json:"avatar_url"`
+	PasswordHash        string      `json:"password_hash"`
+	PasswordChangedAt   *time.Time  `json:"password_changed_at"`
+	PasswordChangeCount int32       `json:"password_change_count"`
+	SessionVersion      int32       `json:"session_version"`
+	IsTest              bool        `json:"is_test"`
+	CreatedAt           time.Time   `json:"created_at"`
 }
 
 // IAM 当前会话查询（W2-03）：GET /api/auth/session 用 user_id 读回展示字段。
-// session_version 由 middleware 校验；此处只取展示所需最小字段。
+// session_version 由 middleware 校验；此处取登录/资料渲染所需字段。
 func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (GetUserByIDRow, error) {
 	row := q.db.QueryRow(ctx, getUserByID, id)
 	var i GetUserByIDRow
@@ -49,12 +49,17 @@ func (q *Queries) GetUserByID(ctx context.Context, id uuid.UUID) (GetUserByIDRow
 		&i.ID,
 		&i.Username,
 		&i.Name,
+		&i.Email,
 		&i.Role,
 		&i.Status,
-		&i.PasswordHash,
-		&i.SessionVersion,
-		&i.AvatarUrl,
 		&i.StudentID,
+		&i.AvatarUrl,
+		&i.PasswordHash,
+		&i.PasswordChangedAt,
+		&i.PasswordChangeCount,
+		&i.SessionVersion,
+		&i.IsTest,
+		&i.CreatedAt,
 	)
 	return i, err
 }

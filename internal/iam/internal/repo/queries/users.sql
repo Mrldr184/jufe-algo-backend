@@ -1,0 +1,94 @@
+-- IAM 用户查询/写入（W2-02/04/05/06/07）。
+-- schema 列表只有 db/schema/iam.sql（G1 门禁）；跨域读一律走 app Reader。
+-- 软删过滤：除管理列表外，所有读都带 deleted_at IS NULL。
+
+-- name: GetUserByUsername :one
+SELECT id, username, name, email, role, status, student_id, avatar_url, password_hash,
+       password_changed_at, password_change_count, session_version, is_test, created_at
+FROM iam.users
+WHERE lower(username) = lower(sqlc.arg(username)::text)
+  AND deleted_at IS NULL
+LIMIT 1;
+
+-- name: GetUserByStudentID :one
+SELECT id, username, name, email, role, status, student_id, avatar_url, password_hash,
+       password_changed_at, password_change_count, session_version, is_test, created_at
+FROM iam.users
+WHERE student_id = sqlc.arg(student_id)::text
+  AND deleted_at IS NULL
+LIMIT 1;
+
+-- name: InsertUser :one
+INSERT INTO iam.users (
+    id, username, name, email, role, status, student_id, avatar_url,
+    password_hash, password_changed_at, is_test
+) VALUES (
+    sqlc.arg(id)::uuid,
+    sqlc.arg(username)::text,
+    sqlc.arg(name)::text,
+    sqlc.narg(email)::text,
+    sqlc.arg(role)::text,
+    sqlc.arg(status)::text,
+    sqlc.narg(student_id)::text,
+    sqlc.arg(avatar_url)::text,
+    sqlc.arg(password_hash)::text,
+    sqlc.narg(password_changed_at)::timestamptz,
+    sqlc.arg(is_test)::boolean
+)
+RETURNING id, username, name, email, role, status, student_id, avatar_url, password_hash,
+          password_changed_at, password_change_count, session_version, is_test, created_at;
+
+-- name: UpdateUserProfile :one
+UPDATE iam.users
+SET name = sqlc.arg(name)::text,
+    avatar_url = sqlc.arg(avatar_url)::text,
+    updated_at = now()
+WHERE id = sqlc.arg(id)::uuid
+  AND deleted_at IS NULL
+RETURNING id, username, name, email, role, status, student_id, avatar_url, password_hash,
+          password_changed_at, password_change_count, session_version, is_test, created_at;
+
+-- name: UpdateUserPassword :exec
+UPDATE iam.users
+SET password_hash = sqlc.arg(password_hash)::text,
+    password_changed_at = sqlc.narg(password_changed_at)::timestamptz,
+    password_change_count = password_change_count + sqlc.arg(bump_change_count)::int,
+    session_version = session_version + sqlc.arg(bump_session_version)::int,
+    updated_at = now()
+WHERE id = sqlc.arg(id)::uuid
+  AND deleted_at IS NULL;
+
+-- name: UpdateUserRoleStatus :exec
+UPDATE iam.users
+SET role = sqlc.arg(role)::text,
+    status = sqlc.arg(status)::text,
+    session_version = session_version + sqlc.arg(bump_session_version)::int,
+    updated_at = now()
+WHERE id = sqlc.arg(id)::uuid
+  AND deleted_at IS NULL;
+
+-- name: SoftDeleteUser :exec
+UPDATE iam.users
+SET deleted_at = sqlc.arg(deleted_at)::timestamptz,
+    session_version = session_version + 1,
+    updated_at = now()
+WHERE id = sqlc.arg(id)::uuid
+  AND deleted_at IS NULL;
+
+-- name: ListUsers :many
+SELECT id, username, name, email, role, status, student_id, avatar_url, password_hash,
+       password_changed_at, password_change_count, session_version, is_test, created_at
+FROM iam.users
+WHERE deleted_at IS NULL
+  AND (sqlc.narg(role)::text IS NULL OR role = sqlc.narg(role)::text)
+  AND (sqlc.narg(status)::text IS NULL OR status = sqlc.narg(status)::text)
+  AND (sqlc.narg(keyword)::text IS NULL
+       OR username ILIKE '%' || sqlc.narg(keyword)::text || '%'
+       OR name ILIKE '%' || sqlc.narg(keyword)::text || '%')
+  AND (sqlc.narg(after_created_at)::timestamptz IS NULL
+       OR (created_at, id) < (sqlc.narg(after_created_at)::timestamptz, sqlc.narg(after_id)::uuid))
+ORDER BY created_at DESC, id DESC
+LIMIT sqlc.arg('limit')::int;
+
+-- name: CountUsersByRole :one
+SELECT count(*) FROM iam.users WHERE role = sqlc.arg(role)::text AND deleted_at IS NULL;

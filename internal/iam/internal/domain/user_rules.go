@@ -1,0 +1,159 @@
+package domain
+
+// User account rules shared by registration, profile, admin management and
+// deletion (08 §2.2/§2.3/§2.18/§2.19, 07 §3.2). Pure functions only: no pgx, no
+// http, no clock globals.
+//
+// Errors map directly onto problem codes (00 §5.3) so the HTTP adapter never
+// re-invents a status: 400 INVALID_ARGUMENT, 403 PERMISSION_DENIED,
+// 404 NOT_FOUND, 409 ALREADY_EXISTS, 422 UNPROCESSABLE.
+
+import (
+	"regexp"
+	"strings"
+
+	"jufe-algo/internal/platform/problem"
+)
+
+// Domain errors reused across IAM use cases.
+var (
+	// ErrUserNotFound is returned when the target id/username does not exist.
+	ErrUserNotFound = problem.ErrNotFound("用户不存在。")
+	// ErrForbidden is the generic permission failure for protected targets.
+	ErrForbidden = problem.ErrForbidden("没有权限执行该操作。")
+	// ErrUsernameTaken maps the unique-index violation on lower(username).
+	ErrUsernameTaken = problem.ErrConflict(problem.AlreadyExists, "用户名已被使用。")
+	// ErrStudentIDTaken maps the unique-index violation on student_id.
+	ErrStudentIDTaken = problem.ErrConflict(problem.AlreadyExists, "该学号已注册。")
+	// ErrStudentIDImmutable is the 422 for admin attempts to rewrite student_id.
+	ErrStudentIDImmutable = problem.ErrUnprocessable(
+		"学号不可修改；如需纠正，请删除账号后重建并重新导入名单。")
+	// ErrCannotModifySelf blocks self role/status changes (08 §2.19 #2).
+	ErrCannotModifySelf = problem.ErrForbidden("不能修改自己的角色或状态。")
+	// ErrCannotModifyAdmin blocks changes to another ADMIN (08 §2.19 #2).
+	ErrCannotModifyAdmin = problem.ErrForbidden("不能修改其他管理员账号。")
+)
+
+// usernamePattern mirrors the iam.users CHECK constraint (07 §3.2).
+var usernamePattern = regexp.MustCompile(`^[A-Za-z0-9_]{3,32}$`)
+
+// studentIDPattern mirrors the roster/student_id CHECK (07 §3.2).
+var studentIDPattern = regexp.MustCompile(`^[0-9]{10}$`)
+
+// Name length bounds from 07 §3.2 (name text 1..64).
+const (
+	MinNameLen = 1
+	MaxNameLen = 64
+)
+
+// ValidRole reports whether role is one of the four enum values.
+func ValidRole(role string) bool {
+	switch role {
+	case RoleStudent, RoleAssistant, RoleAdmin, RoleTeacher:
+		return true
+	}
+	return false
+}
+
+// ValidStatus reports whether status is one of the four enum values.
+func ValidStatus(status string) bool {
+	switch status {
+	case StatusActive, StatusLeft, StatusGraduated, StatusDisabled:
+		return true
+	}
+	return false
+}
+
+// NormalizeName trims the display name (08 uses trim for roster matching).
+func NormalizeName(name string) string { return strings.TrimSpace(name) }
+
+// ValidateName enforces the 1..64 length rule.
+func ValidateName(name string) error {
+	length := len([]rune(NormalizeName(name)))
+	if length < MinNameLen || length > MaxNameLen {
+		return problem.ErrInvalid("姓名长度必须在 1..64 个字符之间。")
+	}
+	return nil
+}
+
+// ValidateUsername enforces the ^[A-Za-z0-9_]{3,32}$ rule.
+func ValidateUsername(username string) error {
+	if !usernamePattern.MatchString(strings.TrimSpace(username)) {
+		return problem.ErrInvalid("用户名必须为 3..32 位字母、数字或下划线。")
+	}
+	return nil
+}
+
+// NormalizeStudentID trims the 10-digit student number from the request.
+func NormalizeStudentID(studentID string) string { return strings.TrimSpace(studentID) }
+
+// ValidateStudentID enforces the 10-digit rule for account creation.
+func ValidateStudentID(studentID string) error {
+	if !studentIDPattern.MatchString(strings.TrimSpace(studentID)) {
+		return problem.ErrInvalid("学号必须为 10 位数字。")
+	}
+	return nil
+}
+
+// ValidateRoleInput rejects unknown roles before they reach the DB CHECK.
+func ValidateRoleInput(role string) error {
+	if !ValidRole(role) {
+		return problem.ErrInvalid("角色必须是 STUDENT/ASSISTANT/ADMIN/TEACHER 之一。")
+	}
+	return nil
+}
+
+// ValidateStatusInput rejects unknown statuses before they reach the DB CHECK.
+func ValidateStatusInput(status string) error {
+	if !ValidStatus(status) {
+		return problem.ErrInvalid("状态必须是 ACTIVE/LEFT/GRADUATED/DISABLED 之一。")
+	}
+	return nil
+}
+
+// ValidateAvatarURL is a cheap sanity check (empty means "no avatar").
+func ValidateAvatarURL(avatarURL string) error {
+	if len(avatarURL) > 512 {
+		return problem.ErrInvalid("头像地址过长（最多 512 字符）。")
+	}
+	return nil
+}
+
+// CheckAdminTargetRules enforces the protected-target rules of 08 §2.19 #2.
+//
+//	actorID == targetID                -> 403 (cannot change own role/status)
+//	actorRole == ADMIN && target ADMIN -> 403 (cannot modify another ADMIN)
+//
+// Only ADMIN may reach these use cases at all (authz users.role_status), so the
+// actor role check here is defence in depth.
+func CheckAdminTargetRules(actorID, actorRole, targetID, targetRole string) error {
+	if actorRole != RoleAdmin {
+		return ErrForbidden
+	}
+	if actorID == targetID {
+		return ErrCannotModifySelf
+	}
+	if targetRole == RoleAdmin {
+		return ErrCannotModifyAdmin
+	}
+	return nil
+}
+
+// CheckStudentIDUnchanged is the 422 guard for PATCH /api/users/{id}.
+//
+// 08 §2.19 #2: 管理员不得改 student_id；纠正学号走删号重建+名单重导. A nil request
+// value means "field absent" and is always allowed.
+func CheckStudentIDUnchanged(current *string, requested *string) error {
+	if requested == nil {
+		return nil
+	}
+	if current == nil || strings.TrimSpace(*requested) != *current {
+		return ErrStudentIDImmutable
+	}
+	return nil
+}
+
+// EnsureAssignableRole prevents promoting an account into ADMIN through the
+// generic role switch without an explicit, audited decision: 08 §2.19 allows
+// the four roles, so ADMIN remains allowed but the caller MUST audit it.
+func EnsureAssignableRole(role string) error { return ValidateRoleInput(role) }

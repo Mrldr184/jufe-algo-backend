@@ -108,6 +108,10 @@ func (s *Service) Current(ctx context.Context) (LoginResult, error) {
 	return LoginResult{User: user, CSRFToken: s.sessions.CSRFToken(ctx)}, nil
 }
 
+// UserID returns the current session's user id ("" when anonymous). Sibling
+// use cases (self password change) need the id without reloading the row.
+func (s *Service) UserID(ctx context.Context) string { return s.sessions.UserID(ctx) }
+
 // Logout destroys the session; it is idempotent (anonymous logout is a no-op).
 func (s *Service) Logout(ctx context.Context) error { return s.sessions.Logout(ctx) }
 

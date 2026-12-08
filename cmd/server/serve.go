@@ -20,11 +20,15 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"jufe-algo/internal/adm"
 	"jufe-algo/internal/adm/seed"
 	"jufe-algo/internal/iam"
+	"jufe-algo/internal/iam/app"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/config"
+	"jufe-algo/internal/platform/db"
 	"jufe-algo/internal/platform/httpapi"
+	"jufe-algo/internal/platform/ids"
 	"jufe-algo/internal/platform/metrics"
 	"jufe-algo/internal/platform/session"
 )
@@ -38,11 +42,19 @@ func runServe() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	pool, err := openDB(ctx, cfg.DatabaseURL)
+	// W2: the tx-aware platform/db facade (Querier(ctx)/WithTx/AfterCommit) is
+	// required by cross-domain units of work such as ORG claim registration.
+	database, err := db.New(ctx, db.Config{
+		URL:         cfg.DatabaseURL,
+		MaxConns:    cfg.DBMaxConns,
+		MinConns:    cfg.DBMinConns,
+		LockTimeout: cfg.DBLockTimeout,
+	}, logger)
 	if err != nil {
 		return err
 	}
-	defer pool.Close()
+	defer database.Close()
+	pool := database.Pool()
 
 	if err := requireAdmin(ctx, pool); err != nil {
 		return err
@@ -69,7 +81,7 @@ func runServe() error {
 		return err
 	}
 
-	router := newRouter(cfg, pool, logger, metricsRegistry, sessions)
+	router := newRouter(cfg, database, logger, metricsRegistry, sessions)
 	server := newHTTPServer(cfg, router)
 	logger.Info("serve: listening", "addr", cfg.HTTPAddr, "app_env", cfg.AppEnv, "version", version)
 
@@ -83,14 +95,29 @@ func runServe() error {
 
 // newRouter wires the router: IAM public handler + /healthz + middleware.
 // Private endpoints are W2+ (generated private StrictServerInterface is empty).
-func newRouter(cfg config.Config, pool *pgxpool.Pool, logger *slog.Logger,
+func newRouter(cfg config.Config, database *db.DB, logger *slog.Logger,
 	registry *metrics.Metrics, sessions *session.Manager) http.Handler {
+	pool := database.Pool()
 	// IAM module owns /api/auth/* (W2-03: real Argon2id login; no placeholder path).
+	// W2-02/04/05/06/07 use cases are constructed here with explicit collaborators.
 	iamModule := iam.New(iam.Deps{
-		Pool:                pool,
+		DB:                  database,
 		Sessions:            sessions,
 		ErrorHandler:        httpapi.ErrorEncoder(logger),
 		RequestErrorHandler: httpapi.RequestErrorEncoder(),
+		IDs:                 ids.New(clock.System{}),
+		Clock:               clock.System{},
+		Audit:               adm.NewAuditWriter(pool, logger),
+		Config:              adm.NewConfigReader(pool),
+		// Per-domain DB-only deleters: W3/W4/W5 inject real implementations;
+		// nil is documented as TODO in app.Purgers (no package-level registry).
+		Purgers: app.Purgers{},
+		// TODO(W3): export archive file cleanup after commit (EXP domain).
+		ExportFiles: nil,
+		// TODO(ORG W2): inject the ORG claim orchestration once it lands; until
+		// then POST /api/auth/claim-registrations answers 503 UNAVAILABLE.
+		ClaimRegistrar: nil,
+		Logger:         logger,
 	})
 	public := iamModule.PublicHandler()
 	health := httpapi.HealthHandler(httpapi.HealthDeps{

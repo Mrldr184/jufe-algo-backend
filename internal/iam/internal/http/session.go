@@ -26,7 +26,8 @@ func NewSessionHandler(service *app.Service) *SessionHandler {
 	return &SessionHandler{service: service}
 }
 
-var _ publicapi.StrictServerInterface = (*SessionHandler)(nil)
+// UserID exposes the current session user id to sibling public handlers.
+func (h *SessionHandler) UserID(ctx context.Context) string { return h.service.UserID(ctx) }
 
 // PostAuthSession verifies credentials and starts the session (08 §2.1 #1).
 func (h *SessionHandler) PostAuthSession(ctx context.Context, request publicapi.PostAuthSessionRequestObject) (publicapi.PostAuthSessionResponseObject, error) {
@@ -68,7 +69,8 @@ func sessionBody(user app.User, csrfToken string) publicapi.Session {
 	id := uuid.MustParse(user.ID)
 	avatar := user.AvatarURL
 	return publicapi.Session{
-		CsrfToken: csrfToken,
+		CsrfToken:          csrfToken,
+		MustChangePassword: user.MustChangePassword(),
 		User: publicapi.UserSummary{
 			Id:        openapi_types.UUID(id),
 			Username:  user.Username,
