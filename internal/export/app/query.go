@@ -95,6 +95,16 @@ func (s *Service) ownedJob(ctx context.Context, requester, jobID uuid.UUID) (Job
 	return job, nil
 }
 
+// OpenArtifact opens one stored artifact for the HTTP download response.
+func (s *Service) OpenArtifact(rel string) (*os.File, error) {
+	return s.deps.Files.Open(rel)
+}
+
+// ArtifactPath resolves one stored artifact to its absolute path (tests/ops).
+func (s *Service) ArtifactPath(rel string) (string, error) {
+	return s.deps.Files.Path(rel)
+}
+
 // jobETag is a strong validator derived from the immutable job identity plus the
 // finished artifact's size and finish instant: a regenerated file always has a
 // new job id, so two different bodies can never share this value.
