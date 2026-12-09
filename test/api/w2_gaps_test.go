@@ -86,6 +86,75 @@ func countAuditRows(t *testing.T, dsn, action string) int {
 	return n
 }
 
+// apiAuditRow is one ops.operation_logs row asserted by W2 D-07.
+type apiAuditRow struct {
+	ActorID   *string
+	ActorName string
+	ActorRole *string
+	RequestID *string
+	Detail    string
+}
+
+// auditRowsFor loads every row of one action in insertion order.
+func auditRowsFor(t *testing.T, dsn, action string) []apiAuditRow {
+	t.Helper()
+	conn := testutil.Connect(t, dsn)
+	rows, err := conn.Query(context.Background(), `
+		SELECT actor_id::text, actor_name, actor_role, request_id, detail::text
+		FROM ops.operation_logs WHERE action = $1 ORDER BY created_at, id`, action)
+	if err != nil {
+		t.Fatalf("query audit %s: %v", action, err)
+	}
+	defer rows.Close()
+	var out []apiAuditRow
+	for rows.Next() {
+		var row apiAuditRow
+		if err := rows.Scan(&row.ActorID, &row.ActorName, &row.ActorRole, &row.RequestID, &row.Detail); err != nil {
+			t.Fatalf("scan audit %s: %v", action, err)
+		}
+		out = append(out, row)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("iterate audit %s: %v", action, err)
+	}
+	return out
+}
+
+// requireAPIAudit asserts the attribution columns are real and the detail has no
+// student-id key or exact PII value (08 §2.15-9). A bare 10-digit regex is not
+// used: it misreads UUID chunks (the W5-07 ORG flaky).
+func requireAPIAudit(t *testing.T, row apiAuditRow, action, actorName, actorRole string, forbiddenValues ...string) {
+	t.Helper()
+	if row.ActorID == nil || *row.ActorID == "" {
+		t.Fatalf("%s actor_id = %v, want a real user id", action, row.ActorID)
+	}
+	if row.ActorName != actorName {
+		t.Fatalf("%s actor_name = %q, want %q", action, row.ActorName, actorName)
+	}
+	if row.ActorRole == nil || *row.ActorRole != actorRole {
+		t.Fatalf("%s actor_role = %v, want %s", action, row.ActorRole, actorRole)
+	}
+	if row.RequestID == nil || *row.RequestID == "" {
+		t.Fatalf("%s request_id = %v, want a request trace id", action, row.RequestID)
+	}
+	var detail map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(row.Detail), &detail); err != nil {
+		t.Fatalf("%s detail is not a JSON object: %v (%s)", action, err, row.Detail)
+	}
+	for key := range detail {
+		normalized := strings.ToLower(strings.ReplaceAll(key, "_", ""))
+		switch normalized {
+		case "studentid", "email", "token", "password", "contentmd", "rejectreason":
+			t.Fatalf("%s detail carries a sensitive key %q: %s", action, key, row.Detail)
+		}
+	}
+	for _, value := range forbiddenValues {
+		if strings.Contains(row.Detail, value) {
+			t.Fatalf("%s detail contains the exact value %q: %s", action, value, row.Detail)
+		}
+	}
+}
+
 // TestA02AnonymousSessionIs401Problem covers A-02：未登录 GET /api/auth/session 直接 HTTP 断言。
 func TestA02AnonymousSessionIs401Problem(t *testing.T) {
 	testutil.RequirePostgres(t, "未登录会话 401")
@@ -370,32 +439,45 @@ func TestD07AuditRowsCoverW2Writes(t *testing.T) {
 	}, ""); resp.StatusCode != http.StatusCreated {
 		t.Fatalf("claim = %d: %s", resp.StatusCode, body)
 	}
-	// 认领应产生 iam.student.register 审计。
+	// 认领只写一条审计（auth.claim-register，ORG 在事务提交后写）；IAM 侧不再
+	// 双写 iam.student.register（06 W5-07 P0-10）。
 	st.useJar(adminJar)
-	if got := countAuditRows(t, dsn, "iam.student.register"); got < 1 {
-		t.Fatalf("claim produced %d audit rows, want >=1 (action=iam.student.register)", got)
-	}
-
-	// 管理员改角色/状态 + 重置密码。
 	conn := testutil.Connect(t, dsn)
 	var targetID string
 	if err := conn.QueryRow(context.Background(),
 		"SELECT id::text FROM iam.users WHERE username='audit_student'").Scan(&targetID); err != nil {
 		t.Fatalf("read target id: %v", err)
 	}
+	claimRows := auditRowsFor(t, dsn, "auth.claim-register")
+	if len(claimRows) != 1 {
+		t.Fatalf("claim audit rows = %d, want exactly 1 (auth.claim-register)", len(claimRows))
+	}
+	requireAPIAudit(t, claimRows[0], "auth.claim-register", "审计学生", "STUDENT", "2202506881")
+	if claimRows[0].ActorID == nil || *claimRows[0].ActorID != targetID {
+		t.Fatalf("claim actor_id = %v, want the new user %q", claimRows[0].ActorID, targetID)
+	}
+	if got := countAuditRows(t, dsn, "iam.student.register"); got != 0 {
+		t.Fatalf("claim double-wrote iam.student.register: %d rows, want 0", got)
+	}
+
+	// 管理员改角色/状态 + 重置密码：actor_name 必须是真实姓名快照、request_id 非空。
 	csrf := st.sessionCSRF(t)
 	if resp, body := st.do(t, http.MethodPatch, "/api/users/"+targetID, map[string]string{"status": "DISABLED"}, csrf); resp.StatusCode != http.StatusOK {
 		t.Fatalf("patch user = %d: %s", resp.StatusCode, body)
 	}
-	if got := countAuditRows(t, dsn, "iam.user.update_role_status"); got < 1 {
-		t.Fatalf("status change produced %d audit rows, want >=1", got)
+	statusRows := auditRowsFor(t, dsn, "iam.user.update_role_status")
+	if len(statusRows) != 1 {
+		t.Fatalf("status change audit rows = %d, want exactly 1", len(statusRows))
 	}
+	requireAPIAudit(t, statusRows[0], "iam.user.update_role_status", "管理员", "ADMIN")
 	if resp, body := st.do(t, http.MethodPost, "/api/users/"+targetID+"/password-resets", nil, csrf); resp.StatusCode != http.StatusOK {
 		t.Fatalf("reset = %d: %s", resp.StatusCode, body)
 	}
-	if got := countAuditRows(t, dsn, "iam.password.reset"); got < 1 {
-		t.Fatalf("reset produced %d audit rows, want >=1", got)
+	resetRows := auditRowsFor(t, dsn, "iam.password.reset")
+	if len(resetRows) != 1 {
+		t.Fatalf("reset audit rows = %d, want exactly 1", len(resetRows))
 	}
+	requireAPIAudit(t, resetRows[0], "iam.password.reset", "管理员", "ADMIN")
 
 	// detail 脱敏：所有审计 detail 里不得出现任何口令明文。
 	var details []string

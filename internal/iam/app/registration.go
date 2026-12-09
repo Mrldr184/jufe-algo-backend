@@ -99,10 +99,14 @@ func (s *RegistrationService) CreateStudent(ctx context.Context, input StudentRe
 	if err != nil {
 		return User{}, problem.ErrInvalid(err.Error())
 	}
+	// No IAM audit row here: ORG owns the claim use case and writes the single
+	// auth.claim-register row after its outer transaction commits. Writing
+	// iam.student.register inside that tx would both double-count the claim
+	// (06 W5-07 P0-10) and violate ADR-009 (audit must not join the business tx).
 	return s.create(ctx, NewUser{
 		Username: username, Name: name, Role: domain.RoleStudent, Status: domain.StatusActive,
 		StudentID: &studentID,
-	}, input.Password, "iam.student.register")
+	}, input.Password, "")
 }
 
 // create runs the uniqueness checks, hash and insert in one transaction.
@@ -123,7 +127,11 @@ func (s *RegistrationService) create(ctx context.Context, newUser NewUser, passw
 	if err != nil {
 		return User{}, err
 	}
-	s.recordAudit(ctx, action, created)
+	// An empty action means the caller owns the audit row (student claim is
+	// audited by ORG as auth.claim-register after commit).
+	if action != "" {
+		s.recordAudit(ctx, action, created)
+	}
 	return created, nil
 }
 
