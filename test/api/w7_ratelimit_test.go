@@ -84,11 +84,18 @@ type rateResult struct {
 func TestG03PrivateAPIRateLimit(t *testing.T) {
 	testutil.RequirePostgres(t, "G-03 普通 API 限流")
 	st, _ := startServer(t)
+	// 带真实会话打私有树：be-sec 的私有路由默认登录门在限流层之外，匿名请求会在
+	// 进入限流桶之前被 401 拦下；用已登录（仍是强制改密锁定态）的会话才能证明
+	// 30r/s 桶本身生效（锁定态的 403 也经过限流层）。
+	if _, mustChange := st.login(t); !mustChange {
+		t.Fatal("seed ADMIN should still be in must_change_password state for this fixture")
+	}
 
 	const attempts = 200
 	results := make([]rateResult, attempts)
 	var wg sync.WaitGroup
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := st.client
+	client.Timeout = 15 * time.Second
 	for i := 0; i < attempts; i++ {
 		wg.Add(1)
 		go func(index int) {
@@ -127,8 +134,8 @@ func TestG03PrivateAPIRateLimit(t *testing.T) {
 			if r.code != "RATE_LIMITED" {
 				t.Errorf("429 code = %q, want RATE_LIMITED", r.code)
 			}
-		case http.StatusUnauthorized:
-			unauthenticated++
+		case http.StatusForbidden:
+			unauthenticated++ // 强制改密锁定态的 403（限流层已计数）
 		}
 	}
 	if limited == 0 {
