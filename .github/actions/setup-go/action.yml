@@ -1,0 +1,16 @@
+# 后端工具链唯一入口：Go 1.26.11 + 模块缓存。
+#
+# 为什么是复合 action：ci / nightly / release / deploy-drill 共 7 处各抄一遍同样的
+# setup-go 配置，Go patch 一升级就会漂移。版本唯一来源 docs/架构重构/工具链版本.md。
+# 为什么钉 1.26.11：1.25 分支已停止安全维护，GO-2026-6859（net/http）仅在 1.26.11+ 修复。
+name: Setup Go (pinned)
+description: Go 1.26.11 + module cache；后端各 workflow 共用。
+
+runs:
+  using: composite
+  steps:
+    - name: Setup Go
+      uses: actions/setup-go@v5
+      with:
+        go-version: "1.26.11"
+        cache: true

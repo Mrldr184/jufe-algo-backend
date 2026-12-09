@@ -1,13 +1,15 @@
-# Backend CI — Nightly 档（W0-16 三档骨架之二）
+# Backend CI — Nightly 档
 #
 # 依据：docs/架构重构/04 §9（Nightly ≤20 分钟）、00 §7.3。
-# W0-16 只实装「依赖/漏洞扫描」；集成 L3 / e2e / 指标 golden 的接入点以 TODO 标注，
-# 不建空 job、不用 continue-on-error（避免假绿）。
+# 两个 job：
+#   vuln        : govulncheck（依赖/漏洞扫描）
+#   integration : 真 PG16 上的 L3/L5 串行测试（go test -p 1 -tags=integration ./...）
 #
-# 后续接入（不在本任务）：
-#   integration : W1-B23 集成测试基座（PG16 service + go test -tags=integration ./...）
-#   e2e         : W1/W3 真实二进制 e2e（04 §6 的 E1~E13，含 SIGTERM 停机 E13）
-#   golden      : W4/W5 指标 golden（04 §7.2）
+# 覆盖说明（2026-12-09 核对，不再留 TODO）：
+#   - test/e2e、test/golden 都在本仓、都随 integration job 的 `-tags=integration ./...`
+#     实际执行（golden 由 JUFE_TEST_POSTGRES_DSN 触发真实建库；无 DSN 时会显式 skip）；
+#   - 「真二进制 + 浏览器」的端到端在 frontend 仓 .github/workflows/e2e.yml（nightly）。
+#   因此这里没有空的 e2e / golden job：空 job 与假 TODO 都是假门禁。
 #
 # 约定：action 精确 tag；禁止 latest；禁止 || true。
 
@@ -36,10 +38,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Go
-        uses: actions/setup-go@v5
-        with:
-          go-version: "1.26.11"
-          cache: true
+        uses: ./.github/actions/setup-go
 
       # 钉版本（工具链版本.md §6 禁止 latest；本地实测 v1.10.0 可用）。
       - name: Install govulncheck
@@ -48,7 +47,7 @@ jobs:
       - name: Run govulncheck
         run: govulncheck ./...
 
-  # W1-B23 / task-39: 集成测试（L3）——PR 档按设计不跑 DB，nightly 必须真跑一次，
+  # 集成测试（L3/L5）——PR 档按设计不跑 DB，nightly 必须真跑一次，
   # 否则「集成测试在 CI 里从未执行过」。测试自己创建/删除 algo_test_* 库，因此必须 -p 1 串行；
   # 绝不能指向生产/共享库（DSN 只用 service 的 postgres 维护库，测试在它里面 CREATE DATABASE）。
   integration:
@@ -79,10 +78,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Go
-        uses: actions/setup-go@v5
-        with:
-          go-version: "1.26.11"
-          cache: true
+        uses: ./.github/actions/setup-go
 
       # 复核 service 真的接受连接（服务容器不会自动等 ready）。
       - name: Wait for PostgreSQL
@@ -100,5 +96,3 @@ jobs:
       # -p 1：集成测试共用一个实例、各自 CREATE/DROP 数据库，必须串行（04 §4 / 附录 I §4）。
       - name: Run integration tests (serial)
         run: go test -p 1 -tags=integration ./... -count=1
-  # TODO(W1/W3): e2e job — 真实二进制走登录/认领/统计/导出/停机链路（04 §6 E1~E13）。
-  # TODO(W4/W5): golden job — 指标 golden 断言（04 §7.2）。

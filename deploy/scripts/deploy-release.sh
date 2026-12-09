@@ -362,15 +362,14 @@ trap rollback_release ERR
 echo "Deploying backend (migrate + seed + systemd install + /healthz gate)..."
 bash "${script_dir}/deploy-backend.sh"
 
-echo "Deploying frontend..."
+echo "Building frontend dist..."
 (
   cd "${FRONTEND_DIR}"
-  bash deploy/scripts/deploy-frontend.sh
+  bash deploy/scripts/build-frontend.sh
 )
 
-# W1-B27: backend owns the authoritative Nginx v2 templates (deploy/nginx/).
-# The frontend script still installs the legacy locations.inc shape, so install
-# the v2 set afterwards (idempotent: renders snippets/site, nginx -t, reload).
+# Nginx 的唯一来源是本仓 deploy/nginx/ 模板 + render-nginx.sh。前端仓的 v1
+# deploy/nginx/* 与 deploy-frontend.sh 已删除（不再有两套反代实现、不再先装 v1 再覆盖）。
 echo "Installing backend Nginx v2 templates..."
 bash "${script_dir}/render-nginx.sh"
 
