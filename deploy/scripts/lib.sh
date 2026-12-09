@@ -19,7 +19,7 @@ apply_compat_defaults() {
   export POSTGRES_DB="${POSTGRES_DB:-algo}"
   export SERVER_HTTP_ADDR="${SERVER_HTTP_ADDR:-127.0.0.1:8000}"
 
-  # 3 批：Redis 水位/服务健康巡检 timer 的日历（默认每 10 分钟），渲染进
+  # 服务健康巡检 timer 的日历（默认每 10 分钟），渲染进
   # jufe-algo-healthcheck.timer；旧 .env 没有该变量时用这个默认值。
   export HEALTHCHECK_TIMER_ON_CALENDAR="${HEALTHCHECK_TIMER_ON_CALENDAR:-*:0/10}"
 

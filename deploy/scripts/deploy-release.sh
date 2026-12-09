@@ -224,7 +224,9 @@ health_probe_unknown_api_problem() {
   return 1
 }
 
-# W2/W3 后再补：登录成功 / 限流 429 / 插件 claim-token 探针（W1 只提供 /api/auth/session）。
+# 探针边界（greenfield 现状）：发布脚本只做匿名探针（healthz / 登录门 401 / userscript 404 /
+# 未知 /api/ 401 problem+json）。登录成功、限流 429、插件 claim-token 需要真实凭据或压测流量：
+# 429/413/502 的 problem+json 由 check-nginx.sh --smoke 覆盖，登录与插件链路由 test/api、test/e2e 覆盖。
 
 check_health() {
   health_probe_backend || return 1

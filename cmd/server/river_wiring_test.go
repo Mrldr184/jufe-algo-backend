@@ -51,8 +51,6 @@ func expectRegistered(t *testing.T, workers *river.Workers, kind string, worker 
 		requireDuplicate(t, kind, river.AddWorkerSafely(workers, typed))
 	case *ojiCalendarWorker:
 		requireDuplicate(t, kind, river.AddWorkerSafely(workers, typed))
-	case *demoWorker:
-		requireDuplicate(t, kind, river.AddWorkerSafely(workers, typed))
 	case *ojdataworker.RankingWorker:
 		requireDuplicate(t, kind, river.AddWorkerSafely(workers, typed))
 	case *ojdataworker.SignalsWorker:
@@ -77,11 +75,10 @@ func requireDuplicate(t *testing.T, kind string, err error) {
 // that no kind was registered twice: the second AddWorker would have panicked).
 func TestRiverWorkerRegistryCoversEveryKind(t *testing.T) {
 	logger := wiringLogger()
-	workers := newRiverWorkers(logger,
+	workers := newRiverWorkers(
 		func(w *river.Workers) { registerOJIWorkers(w, nil, logger) },
 		func(w *river.Workers) { registerOJDWorkers(w, testOJDataModule(logger)) },
 	)
-	expectRegistered(t, workers, "w1c_demo", &demoWorker{logger: logger})
 	expectRegistered(t, workers, ojiSyncJobKind, &ojiSyncWorker{logger: logger})
 	expectRegistered(t, workers, ojiPeriodicExpireKind, &ojiExpireWorker{logger: logger})
 	expectRegistered(t, workers, ojiPeriodicScanKind, &ojiScanWorker{logger: logger})

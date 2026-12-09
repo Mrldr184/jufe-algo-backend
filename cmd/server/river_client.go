@@ -35,9 +35,8 @@ const (
 	riverSoftStopTimeout = 15 * time.Second
 	// riverStopTimeout bounds one Stop call (soft or hard).
 	riverStopTimeout = 15 * time.Second
-	// riverDemoPeriodicInterval is the W1 placeholder cadence for the demo job.
-	riverDemoPeriodicInterval = time.Minute
-	// riverOpsQueue carries the W1 demo job (ADR-004 queue names).
+	// riverOpsQueue is the ops queue from ADR-004 (清理 / 群发); it carries the
+	// hourly idempotency-key prune (w5_river.go).
 	riverOpsQueue = "ops"
 	// riverReportingQueue carries the OJD read-model jobs (ADR-004).
 	riverReportingQueue = "reporting"
@@ -133,12 +132,11 @@ func (s everyNthHourAtMinute) Next(current time.Time) time.Time {
 	return base.Add(time.Duration(s.hours) * time.Hour)
 }
 
-// newRiverWorkers assembles the worker registry: the W1 demo plus one registration
-// per domain. AddWorker panics on a duplicate kind, so a copy-paste mistake fails the
-// process at startup (and the unit test that builds the same set).
-func newRiverWorkers(logger *slog.Logger, registrations ...func(*river.Workers)) *river.Workers {
+// newRiverWorkers assembles the worker registry from the per-domain registrations.
+// AddWorker panics on a duplicate kind, so a copy-paste mistake fails the process at
+// startup (and the unit test that builds the same set).
+func newRiverWorkers(registrations ...func(*river.Workers)) *river.Workers {
 	workers := river.NewWorkers()
-	river.AddWorker(workers, &demoWorker{logger: logger})
 	for _, register := range registrations {
 		if register != nil {
 			register(workers)
@@ -152,8 +150,8 @@ func newRiverWorkers(logger *slog.Logger, registrations ...func(*river.Workers))
 // composition root passes the Prometheus job-metrics hook (metrics_wire.go).
 func newRiverClient(pool *pgxpool.Pool, logger *slog.Logger, hooks []rivertype.Hook,
 	extraWorkers func(*river.Workers), extraPeriodic []*river.PeriodicJob) (*river.Client[pgx.Tx], error) {
-	workers := newRiverWorkers(logger, extraWorkers)
-	periodic := append(periodicJobs(), extraPeriodic...)
+	workers := newRiverWorkers(extraWorkers)
+	periodic := extraPeriodic
 
 	client, err := river.NewClient[pgx.Tx](riverpgxv5.New(pool), &river.Config{
 		Schema:          riverSchema, // I-34 setting #2
@@ -169,20 +167,6 @@ func newRiverClient(pool *pgxpool.Pool, logger *slog.Logger, hooks []rivertype.H
 		return nil, fmt.Errorf("create river client: %w", err)
 	}
 	return client, nil
-}
-
-// periodicJobs is the W1 scheduling skeleton. Domain periodic jobs register through
-// their own specs in serve.go (OJI: ojiPeriodicJobs; OJD: ojdPeriodicJobs).
-func periodicJobs() []*river.PeriodicJob {
-	return []*river.PeriodicJob{
-		river.NewPeriodicJob(
-			river.PeriodicInterval(riverDemoPeriodicInterval),
-			func() (river.JobArgs, *river.InsertOpts) {
-				return demoArgs{}, &river.InsertOpts{Queue: riverOpsQueue}
-			},
-			&river.PeriodicJobOpts{ID: "w1c-demo-periodic"},
-		),
-	}
 }
 
 // registerOJDWorkers adds OJD's read-model jobs (W3b-03 ranking / W3b-06 signals).
@@ -208,24 +192,6 @@ func ojdPeriodicJobs() []*river.PeriodicJob {
 	}
 }
 
-// demoArgs is the W1 demo job proving queue wiring (W1-B21 acceptance).
-type demoArgs struct{}
-
-// Kind implements river.JobArgs.
-func (demoArgs) Kind() string { return "w1c_demo" }
-
-// demoWorker logs one line per demo job.
-type demoWorker struct {
-	river.WorkerDefaults[demoArgs]
-	logger *slog.Logger
-}
-
-// Work runs the demo job.
-func (w *demoWorker) Work(ctx context.Context, job *river.Job[demoArgs]) error {
-	w.logger.InfoContext(ctx, "river: demo job ran", "job_id", job.ID, "queue", riverOpsQueue)
-	return nil
-}
-
 // startRiver starts the client and returns an error instead of panicking.
 func startRiver(ctx context.Context, client *river.Client[pgx.Tx], logger *slog.Logger) error {
 	if err := client.Start(ctx); err != nil {
@@ -237,6 +203,12 @@ func startRiver(ctx context.Context, client *river.Client[pgx.Tx], logger *slog.
 
 // stopRiver performs the bounded River shutdown. A soft stop that exceeds
 // riverStopTimeout falls back to StopAndCancel (03 §1.7).
+//
+// Both paths emit the SAME lifecycle pair once River is really down:
+// "serve: river stopping" (with the stop timeout) and "serve: river stopped".
+// OPERATIONS §生命周期日志 tells operators to grep that pair, so the completion
+// signal must not depend on which path ran: the hard-stop fallback is a successful
+// shutdown too, and neither line carries a field that only one branch would set.
 func stopRiver(client *river.Client[pgx.Tx], logger *slog.Logger) error {
 	if client == nil {
 		return nil
@@ -251,6 +223,9 @@ func stopRiver(client *river.Client[pgx.Tx], logger *slog.Logger) error {
 		if stopErr := client.StopAndCancel(hardCtx); stopErr != nil {
 			return fmt.Errorf("river hard stop: %w", stopErr)
 		}
+		// Hard stop succeeded: still log the completion line (W7-R46 follow-up), exactly
+		// as the soft-stop path below does, so "river stopped" is path-independent.
+		logger.Info("serve: river stopped")
 		return nil
 	}
 	logger.Info("serve: river stopped")
