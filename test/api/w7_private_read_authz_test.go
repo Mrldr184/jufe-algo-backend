@@ -416,6 +416,7 @@ func uploadW7Asset(t *testing.T, st *stack, csrf string) string {
 	}
 	request.Header.Set("Content-Type", writer.FormDataContentType())
 	request.Header.Set("X-CSRF-Token", csrf)
+	st.injectClientIP(request)
 	resp, err := st.client.Do(request)
 	if err != nil {
 		t.Fatalf("upload asset: %v", err)

@@ -61,6 +61,7 @@ func (s *stack) requestWithCookieBody(t *testing.T, cookie *http.Cookie, method,
 		req.AddCookie(cookie)
 	}
 	// A bare client so the jar never injects a fresher cookie.
+	s.injectClientIP(req)
 	resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
 	if err != nil {
 		t.Fatalf("%s %s: %v", method, path, err)
