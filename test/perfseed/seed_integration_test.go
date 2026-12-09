@@ -21,7 +21,9 @@ func TestPerfBaseline(t *testing.T) {
 		t.Skip("JUFE_TEST_POSTGRES_DSN not set: the perf baseline needs the 127.0.0.1:15433/algo rehearsal database")
 	}
 	if err := perfseed.ValidateDSN(dsn); err != nil {
-		t.Fatalf("invalid DSN: %v", err)
+		// 性能基线种子器不是 PR 门禁：CI 的集成 DSN（127.0.0.1:5432/postgres）会落到这里。
+		// 显式 skip 而不是 Fatal —— 跳过必须带原因出现在 -v / CI 日志里，不能静默通过。
+		t.Skipf("perfseed 需要演练库 127.0.0.1:15433/algo；当前 DSN 不匹配：%v", err)
 	}
 	root, err := moduleRoot()
 	if err != nil {

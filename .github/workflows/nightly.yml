@@ -11,6 +11,13 @@
 #   - 「真二进制 + 浏览器」的端到端在 frontend 仓 .github/workflows/e2e.yml（nightly）。
 #   因此这里没有空的 e2e / golden job：空 job 与假 TODO 都是假门禁。
 #
+# WAVE-3a 状态（2026-12-09）：本文件的 schedule / workflow_dispatch 只认**默认分支**，而默认分支
+# 仍是 main（greenfield 在 refactor/greenfield）→ 本文件从未触发（actions/workflows/nightly.yml/
+# runs 实测 404）。同一套门禁已前移到 ci.yml 的 vuln / integration job；本文件保留原样，
+# cutover 换默认分支后恢复生效。顺带修掉两个此前从未暴露的潜伏 bug：
+#   ① 集成 job 没装 postgresql-client → 下一步 pg_isready 会 command not found；
+#   ② test/perfseed 在非 127.0.0.1:15433/algo 的 DSN 上 Fatal → 现改为显式 skip（带原因，不静默）。
+#
 # 约定：action 精确 tag；禁止 latest；禁止 || true。
 
 name: Backend Nightly
@@ -80,6 +87,16 @@ jobs:
       - name: Setup Go
         uses: ./.github/actions/setup-go
 
+      # runner 镜像不保证带 pg_isready（现为 Ubuntu 26.04/resolute）：deploy-drill.yml 的两个 job
+      # 同样先 apt 装 postgresql-client 再等库。少了这步会在下一步 command not found —— 门禁变红
+      # 是真的红，但看不到任何集成测试结果（这是 nightly 从未运行、因此从未暴露的潜伏 bug）。
+      - name: Install PostgreSQL client
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+          pg_isready --version
+
       # 复核 service 真的接受连接（服务容器不会自动等 ready）。
       - name: Wait for PostgreSQL
         run: |
@@ -94,5 +111,7 @@ jobs:
           exit 1
 
       # -p 1：集成测试共用一个实例、各自 CREATE/DROP 数据库，必须串行（04 §4 / 附录 I §4）。
+      # ./... 全量：test/perfseed 只在 127.0.0.1:15433/algo 演练库上真跑，其他 DSN 显式 skip
+      # （带原因打印，不静默），所以它不会再把这步跑红。
       - name: Run integration tests (serial)
         run: go test -p 1 -tags=integration ./... -count=1

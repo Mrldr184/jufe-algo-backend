@@ -6,6 +6,15 @@
 #             → 架构边界（check-arch）→ OpenAPI lint → 错误码 → 生成物确定性 + 已提交
 #             → oasdiff 破坏性变更（仅 PR，基线 = PR 目标分支）
 #   docs    : shellcheck（deploy + .github/scripts）+ 文档防回潮
+#   vuln    : govulncheck（漏洞扫描；原 nightly 专属，见下 WAVE-3a）
+#   integration : 服务容器 PG16 上的 L3/L5 串行集成测试（原 nightly 专属，见下 WAVE-3a）
+#
+# WAVE-3a（2026-12-09）：nightly.yml 的 schedule / workflow_dispatch 只认**默认分支**，而本仓
+# 默认分支是 main（greenfield 在 refactor/greenfield），因此 nightly 的 vuln / integration
+# **从未执行过**（实测 GET /repos/.../actions/workflows/nightly.yml/runs → 404）——那就是两个
+# 从不执行的门禁。决策 D1：不改默认分支，直接把它们搬进 PR CI（本文件）；nightly.yml 保持原样，
+# cutover 换默认分支后按原设计恢复。注意：vuln / integration 目前**还不是** required checks，
+# 需要在仓库分支保护里逐项勾选后才真正拦合并（secrets/backend/docs 三个必须保持原名）。
 #
 # 约定：action 一律精确 tag；禁止 latest；禁止 continue-on-error / || true
 #   （门禁失败不得合并，见 docs/架构重构/04 §9）。
@@ -204,6 +213,100 @@ jobs:
           name: jufe-algo-backend-bin
           path: dist
           if-no-files-found: error
+
+  # ── WAVE-3a：把「从未运行的次级门禁」接进 PR CI ─────────────────────────────
+  # nightly.yml 的 schedule / workflow_dispatch 只认默认分支（本仓默认分支是 main，
+  # greenfield 在 refactor/greenfield）→ nightly 从未执行（实测 runs 接口 404）。
+  # 决策 D1：不改默认分支，直接前移；两个 job 都不加 if:，push 与 PR 都跑。
+  # 不设 continue-on-error：有可达漏洞 / 集成测试失败就红，门禁失败不得合并。
+
+  vuln:
+    name: vuln
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Go 版本唯一来源：.github/actions/setup-go（1.26.11 + module cache）。
+      - name: Setup Go
+        uses: ./.github/actions/setup-go
+
+      # 钉版本（工具链版本.md §6 禁止 latest；与 nightly.yml 同值 v1.10.0，本地实测可用）。
+      # go install 的产物落在 $(go env GOPATH)/bin，必须显式加进 PATH（与 backend job 同做法），
+      # 否则下一步 govulncheck 会 command not found —— 那就又成了「看着有、实际没跑」的假门禁。
+      - name: Install govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Run govulncheck
+        run: govulncheck ./...
+
+  # L3/L5 集成测试：PR 档原设计不跑 DB，但 nightly 从未运行 = 集成测试在 CI 里从未执行过。
+  # 测试自己在维护库上 CREATE/DROP algo_test_* 库，必须 -p 1 串行；DSN 只指向本次 service
+  # 容器（postgres/postgres 的维护库 postgres），绝不能指向生产 / 共享库。
+  integration:
+    name: integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        # health-cmd 在 **容器内** 执行（postgres 镜像自带 pg_isready），与 runner 上有没有
+        # 客户端无关；带重试与启动宽限，避免「容器还没能接受连接就开始跑」。
+        # 写法与 nightly.yml 逐字一致（health cmd 的引号在 YAML 折叠块里原样传给 docker）。
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+          --health-start-period 10s
+    env:
+      # 维护库 DSN：测试会在此实例上自行 CREATE/DROP algo_test_* 数据库（见 test/integration）。
+      JUFE_TEST_POSTGRES_DSN: postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: ./.github/actions/setup-go
+
+      # runner 镜像不保证带 pg_isready（现为 Ubuntu 26.04/resolute，仓库无 postgresql-client-16）：
+      # deploy-drill.yml 的两个 job 同样先 apt 装 postgresql-client 再等库。
+      # 不装就会在下一步 command not found —— 门禁变红是真的红，但看不到任何集成测试结果。
+      - name: Install PostgreSQL client
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+          pg_isready --version
+
+      # 服务容器不会自动等 ready；循环体与 nightly.yml 完全一致（30 次 × 1s，超时即红）。
+      - name: Wait for PostgreSQL
+        run: |
+          for attempt in $(seq 1 30); do
+            if pg_isready -h 127.0.0.1 -p 5432 -U postgres 2>/dev/null; then
+              echo "postgres ready after ${attempt}s"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "postgres did not become ready" >&2
+          exit 1
+
+      # -p 1：集成测试共用一个实例、各自 CREATE/DROP 数据库，必须串行（04 §4 / 附录 I §4）。
+      # ./... 全量跑，不按包排除：test/perfseed 是「性能基线」种子器而非 L3 正确性门禁，
+      # 它现在自己判断 DSN —— 不是 127.0.0.1:15433/algo 演练库时**显式 skip 并打印原因**
+      # （见 test/perfseed/seed_integration_test.go），所以这里的 5432/postgres 不会把它跑红。
+      - name: Run integration tests (serial)
+        run: go test -p 1 -tags=integration ./... -count=1
 
   docs:
     name: docs

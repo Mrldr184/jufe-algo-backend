@@ -112,7 +112,7 @@ func renderBaseline(r *Report) string {
 		b.WriteString("\n")
 	}
 	b.WriteString("\n> 本轮未新增或变更任何索引。")
-	b.WriteString("索引调整必须单独报 Lead 裁决，不能在性能基线任务里顺手加。\n")
+	b.WriteString("索引调整必须单独报负责人裁决，不能在性能基线任务里顺手加。\n")
 	return b.String()
 }
 
@@ -163,7 +163,7 @@ func yesNo(value bool) string {
 
 func riskNotes(r *Report) []string {
 	notes := []string{
-		"- 本次只生成 fixture 与证据，未新增/变更任何索引；索引调整必须另报 Lead 裁决。",
+		"- 本次只生成 fixture 与证据，未新增/变更任何索引；索引调整必须另报负责人裁决。",
 		"- ojdata.solved_problems 主键 (user_id, platform, problem_key) 正好覆盖 SolvedKeys 的过滤列；ojdata.submissions 有 (user_id, submitted_at DESC) WHERE verdict='AC' 部分索引与 (user_id, platform, problem_key) 索引。",
 		"- LeetCode 不写 ojdata.submissions（零假行）；COUNT 的 platform <> 'LEETCODE' 过滤在真实数据上同样生效。",
 	}
