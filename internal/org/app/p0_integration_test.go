@@ -131,8 +131,10 @@ func TestP0CommitConcurrentCASOnlyOneWins(t *testing.T) {
 			success++
 			continue
 		}
+		// 并发 CAS 未命中是状态冲突，按 08 §0 / private.yaml#patchRosterImport
+		// 返回 FAILED_PRECONDITION（不是重复资源 ALREADY_EXISTS）。
 		code, ok := domain.CodeOf(err)
-		if !ok || code != "ALREADY_EXISTS" {
+		if !ok || code != "FAILED_PRECONDITION" {
 			t.Fatalf("unexpected commit error: %v", err)
 		}
 		conflicts++
@@ -149,9 +151,9 @@ func TestP0CommitConcurrentCASOnlyOneWins(t *testing.T) {
 		t.Fatalf("%d entries still have committed_at NULL after commit", got)
 	}
 
-	// 提交后再 commit 一次 → 409，且不产生第二套 memberships/classes。
+	// 提交后再 commit 一次 → 409 FAILED_PRECONDITION，且不产生第二套 memberships/classes。
 	_, err := st.Org.Roster.Commit(context.Background(), adminActor(), batchID)
-	requireCode(t, err, "ALREADY_EXISTS")
+	requireCode(t, err, "FAILED_PRECONDITION")
 	if got := countRows(t, st, "SELECT count(*) FROM org.classes WHERE name='SE-221'"); got != 1 {
 		t.Fatalf("class rows = %d after repeated commit, want 1", got)
 	}

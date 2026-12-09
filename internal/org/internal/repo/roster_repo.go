@@ -115,7 +115,9 @@ func (r *RosterRepo) CommitBatch(ctx context.Context, id string, counts domain.D
 		UpdatedRows: int32(counts.Updated), UnchangedRows: int32(counts.Unchanged), Diff: diff,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return app.RosterBatch{}, domain.AlreadyExists("名单批次已提交或状态不允许提交")
+		// CAS 未命中 = 状态已变（并发提交/非 PREVIEWED），按状态冲突回答
+		// 409 FAILED_PRECONDITION（08 §0；private.yaml#patchRosterImport）。
+		return app.RosterBatch{}, domain.FailedPrecondition("名单批次已提交或状态不允许提交")
 	}
 	if err != nil {
 		return app.RosterBatch{}, mapError(err, "commit roster batch")

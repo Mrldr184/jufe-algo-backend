@@ -68,6 +68,12 @@ func (s *RosterService) ListBatches(ctx context.Context, filter BatchFilter) ([]
 
 // Preview parses the file, diffs against each student's latest committed entry
 // and stores a PREVIEWED batch (08 §2.4 #1).
+//
+// A parse/validation failure leaves a FAILED batch (no entries, no diff) so the
+// admin "failed imports" surface can observe it (08 §3 PREVIEWED→FAILED;
+// enums.yaml RosterBatchStatus FAILED=解析/校验失败; 附录 J A01). The request
+// still answers 422 with file+line: the archive is an audit trail, not a
+// half-written import (08 §2.4 整批失败不半写).
 func (s *RosterService) Preview(ctx context.Context, actor Actor, in PreviewInput) (PreviewResult, error) {
 	kind, err := domain.ValidateRosterKind(in.Kind)
 	if err != nil {
@@ -75,6 +81,7 @@ func (s *RosterService) Preview(ctx context.Context, actor Actor, in PreviewInpu
 	}
 	rows, err := parser.Parse(kind, in.FileName, in.Data)
 	if err != nil {
+		s.archiveFailedBatch(ctx, actor, kind, in, err)
 		return PreviewResult{}, err
 	}
 	sha := sha256Hex(in.Data)
@@ -121,6 +128,47 @@ func (s *RosterService) Preview(ctx context.Context, actor Actor, in PreviewInpu
 		map[string]any{"kind": kind, "total": result.Diff.Total, "added": result.Diff.Added,
 			"updated": result.Diff.Updated, "unchanged": result.Diff.Unchanged})
 	return result, nil
+}
+
+// archiveFailedBatch records an upload that failed parsing/validation as a FAILED
+// roster batch. The state machine is PREVIEWED→FAILED (08 §3) and the row keeps
+// the file metadata, so GET /api/roster-imports?status=FAILED is meaningful.
+//
+// Best effort: the caller must return the original validation error (422) even
+// if this archive write fails; a DB outage is logged, never turned into a 500
+// that hides the user's real problem. No entries/diff are written.
+func (s *RosterService) archiveFailedBatch(ctx context.Context, actor Actor, kind string, in PreviewInput, cause error) {
+	id, err := newID()
+	if err != nil {
+		s.logArchiveFailure(err, in.FileName)
+		return
+	}
+	err = s.tx.WithTx(ctx, func(ctx context.Context) error {
+		batch, err := s.batches.CreateBatch(ctx, RosterBatch{
+			ID: id, Kind: kind, FileName: in.FileName,
+			FileSizeBytes: int64(len(in.Data)), FileSHA256: sha256Hex(in.Data),
+			UploadedBy: actor.ID,
+		})
+		if err != nil {
+			return err
+		}
+		return s.batches.MarkFailed(ctx, batch.ID)
+	})
+	if err != nil {
+		s.logArchiveFailure(err, in.FileName)
+		return
+	}
+	detail := map[string]any{"kind": kind}
+	if code, ok := domain.CodeOf(cause); ok {
+		detail["error_code"] = code
+	}
+	writeAudit(ctx, s.logger, s.audit, actor, "admin.roster.preview_failed", "roster_batch", id, detail)
+}
+
+func (s *RosterService) logArchiveFailure(err error, fileName string) {
+	if s.logger != nil {
+		s.logger.Error("无法记录失败的名单批次", "error", err, "file_name", fileName)
+	}
 }
 
 // diffAgainstLatest compares rows with the latest committed entry of the same kind.

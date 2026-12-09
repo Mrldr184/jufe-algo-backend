@@ -124,8 +124,10 @@ func TestParseRejectsBadRowsWithLineNumbers(t *testing.T) {
 			if !strings.Contains(err.Error(), tc.wantRow) || !strings.Contains(err.Error(), "bad.csv") {
 				t.Fatalf("error = %v, want file+row", err)
 			}
-			if code, ok := domain.CodeOf(err); !ok || code != domain.CodeInvalidArgument {
-				t.Fatalf("code = %q/%v, want INVALID_ARGUMENT", code, ok)
+			// 异常行是「语法正确、语义不可处理」→ 422 UNPROCESSABLE
+			// （private.yaml#postRosterImport / ADR-011），不是 400。
+			if code, ok := domain.CodeOf(err); !ok || code != domain.CodeUnprocessable {
+				t.Fatalf("code = %q/%v, want UNPROCESSABLE", code, ok)
 			}
 		})
 	}

@@ -315,6 +315,8 @@ paths:
           $ref: './components/errors.yaml#/responses/Unauthenticated'
         '422':
           $ref: './components/errors.yaml#/responses/Unprocessable'
+        '409':
+          $ref: './components/errors.yaml#/responses/Conflict'
         '426':
           $ref: './components/errors.yaml#/responses/UpgradeRequired'
         '429':

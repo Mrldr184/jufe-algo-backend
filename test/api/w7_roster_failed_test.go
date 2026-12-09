@@ -6,12 +6,11 @@ package api_test
 // （roster_batch PREVIEWED→COMMITTED / FAILED）、enums.yaml#RosterBatchStatus
 // （FAILED=解析/校验失败）、private.yaml#getRosterImports（status 过滤）。
 //
-// 本文件分两部分：
-//   · 契约可满足部分（本次实现已具备）：422 + 文件/行号 + 零半写；FAILED 批次的列表过滤/
-//     详情/提交被拒（用 SQL 夹具构造 FAILED 行，证明读取面支持该状态）。
-//   · 08 §3 状态机部分（本次实现缺口）：解析失败应留下 FAILED 批次以便后台
-//     「失败批次」页观测；当前 Preview 先解析后建批，MarkRosterBatchFailed 无调用者。
-//     缺口断言单独放在 TestW7RosterParseFailureMarksBatchFailedG38，红=缺陷信号。
+// 本文件覆盖：
+//   · 整批校验失败：422 + 文件/行号 + 不半写（不产生 PREVIEWED 批次 / entries）；
+//   · 解析失败留 FAILED 批次（08 §3 PREVIEWED→FAILED；enums.yaml FAILED=解析/校验失败；
+//     附录 J A01 的「失败批次」页依赖它，故有独立 FAILED 行、无 entries）；
+//   · FAILED 批次的读取面（列表过滤/详情/提交 CAS 拒绝）用 SQL 夹具证明。
 
 import (
 	"bytes"
@@ -89,9 +88,10 @@ func (f *w4PermFixture) w7RosterRowCount(t *testing.T, batchID string) int {
 // half-write; plus FAILED batch observability through the read APIs.
 func TestW7RosterParseFailureG38(t *testing.T) {
 	f := newW4PermFixture(t)
-	before := len(f.w7RosterBatches(t, "admin", "?limit=100"))
+	before := len(f.w7RosterBatches(t, "admin", "?status=PREVIEWED&limit=100"))
 
-	// 反例：第 3 行学号非法（非 0 开头 7 位）→ 422；错误必须带文件名+行号；整批不落库。
+	// 反例：第 3 行学号非法（非 0 开头 7 位）→ 422；错误必须带文件名+行号；
+	// 不产生 PREVIEWED 批次/entries（失败以 FAILED 留档，见下）。
 	bad := w7RosterCSV(
 		"2202507001,甲,信息,计科,W7-G38-A",
 		"1256853,乙,信息,计科,W7-G38-A",
@@ -101,8 +101,8 @@ func TestW7RosterParseFailureG38(t *testing.T) {
 	if resp.StatusCode < 400 || resp.StatusCode >= 500 {
 		t.Fatalf("invalid roster = %d, want a 4xx rejection; body=%s", resp.StatusCode, payload)
 	}
-	if after := len(f.w7RosterBatches(t, "admin", "?limit=100")); after != before {
-		t.Fatalf("failed parse wrote %d batch row(s)，want 0（不半写）", after-before)
+	if after := len(f.w7RosterBatches(t, "admin", "?status=PREVIEWED&limit=100")); after != before {
+		t.Fatalf("failed parse wrote %d PREVIEWED batch row(s)，want 0（不半写；失败以 FAILED 留档）", after-before)
 	}
 
 	// 反例 2：重复学号整批拒绝，并同时给两行行号。
@@ -114,8 +114,8 @@ func TestW7RosterParseFailureG38(t *testing.T) {
 	if resp.StatusCode < 400 || resp.StatusCode >= 500 {
 		t.Fatalf("duplicate roster = %d, want a 4xx rejection; body=%s", resp.StatusCode, payload)
 	}
-	if after := len(f.w7RosterBatches(t, "admin", "?limit=100")); after != before {
-		t.Fatalf("duplicate roster wrote %d batch row(s)，want 0（不半写）", after-before)
+	if after := len(f.w7RosterBatches(t, "admin", "?status=PREVIEWED&limit=100")); after != before {
+		t.Fatalf("duplicate roster wrote %d PREVIEWED batch row(s)，want 0（不半写）", after-before)
 	}
 
 	// 权限：教师无权导入（403）。

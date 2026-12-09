@@ -75,7 +75,10 @@ func (r *PluginRepo) GetByID(ctx context.Context, id string) (app.PluginAuthoriz
 	return pluginFromRow(row), nil
 }
 
-// Revoke flips PENDING/ACTIVE -> REVOKED; 0 rows means already revoked or not yours.
+// Revoke flips the caller's authorization to REVOKED. The UPDATE is idempotent:
+// an already-REVOKED row still matches (revoked_at keeps the first value), so a
+// repeated DELETE reaches the 204 answer required by the contract. 0 rows means
+// "missing or not yours" and stays a 404 (no existence leak).
 func (r *PluginRepo) Revoke(ctx context.Context, id, userID string) (app.PluginAuthorization, error) {
 	row, err := r.queriesFor(ctx).RevokePluginAuthorization(ctx, ojirepo.RevokePluginAuthorizationParams{
 		ID: uuidValue(id), UserID: uuidValue(userID),
@@ -87,6 +90,36 @@ func (r *PluginRepo) Revoke(ctx context.Context, id, userID string) (app.PluginA
 		return app.PluginAuthorization{}, fmt.Errorf("oji: revoke plugin authorization: %w", err)
 	}
 	return pluginFromRow(row), nil
+}
+
+// ActiveExists reports whether the caller already holds a live device token for
+// the platform. Contract private.yaml#postPluginAuthorization: a second grant for
+// the same platform answers 409 until the ACTIVE one is revoked (08 §2.8).
+func (r *PluginRepo) ActiveExists(ctx context.Context, userID, platform string) (bool, error) {
+	active, err := r.queriesFor(ctx).ActivePluginAuthorizationExists(ctx,
+		ojirepo.ActivePluginAuthorizationExistsParams{
+			UserID: uuidValue(userID), Platform: platform,
+		})
+	if err != nil {
+		return false, fmt.Errorf("oji: check active plugin authorization: %w", err)
+	}
+	return active, nil
+}
+
+// ActiveExistsExcept reports whether another ACTIVE authorization (id != exceptID)
+// exists for the caller's (user, platform). The guarded activation UPDATE returns
+// 0 rows both for "code already used/expired" and for "another token is live";
+// the use case uses this to answer 409 (revoke first) instead of 422 (invalid code),
+// while excluding the row being exchanged so a replay of a consumed code stays 422.
+func (r *PluginRepo) ActiveExistsExcept(ctx context.Context, userID, platform, exceptID string) (bool, error) {
+	active, err := r.queriesFor(ctx).ActivePluginAuthorizationExistsExcept(ctx,
+		ojirepo.ActivePluginAuthorizationExistsExceptParams{
+			UserID: uuidValue(userID), Platform: platform, ID: uuidValue(exceptID),
+		})
+	if err != nil {
+		return false, fmt.Errorf("oji: check other active plugin authorization: %w", err)
+	}
+	return active, nil
 }
 
 // Claim consumes the one-time claim code atomically (0 rows = replayed/expired).
@@ -101,11 +134,16 @@ func (r *PluginRepo) Claim(ctx context.Context, claimCodeHash string) (app.Plugi
 	return pluginFromRow(row), nil
 }
 
-// Activate exchanges the one-time code for a device token (0 rows = consumed/expired).
-func (r *PluginRepo) Activate(ctx context.Context, codeHash, tokenHash, clientKind, clientVersion string,
-	expiresAt time.Time) (app.PluginAuthorization, error) {
+// Activate exchanges the one-time code for a device token.
+//
+// The UPDATE carries the single-ACTIVE guard in the same statement (08 §2.8-7):
+// 0 rows means either the code is invalid/consumed/expired OR another ACTIVE
+// authorization already exists. The use case tells them apart (409 vs 422).
+func (r *PluginRepo) Activate(ctx context.Context, codeHash, userID, platform, tokenHash,
+	clientKind, clientVersion string, expiresAt time.Time) (app.PluginAuthorization, error) {
 	row, err := r.queriesFor(ctx).ActivatePluginAuthorization(ctx, ojirepo.ActivatePluginAuthorizationParams{
-		CodeHash: optionalText(&codeHash), TokenHash: optionalText(&tokenHash), ExpiresAt: &expiresAt,
+		CodeHash: optionalText(&codeHash), UserID: uuidValue(userID), Platform: platform,
+		TokenHash: optionalText(&tokenHash), ExpiresAt: &expiresAt,
 		ClientKind: optionalText(&clientKind), ClientVersion: optionalText(&clientVersion),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {

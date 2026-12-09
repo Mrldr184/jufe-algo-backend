@@ -20,7 +20,9 @@ func (s *RosterService) Commit(ctx context.Context, actor Actor, batchID string)
 			return err
 		}
 		if batch.Status != "PREVIEWED" {
-			return domain.AlreadyExists("名单批次已提交或状态不允许提交")
+			// 状态机冲突，不是重复资源（08 §0：409 状态冲突用 FAILED_PRECONDITION；
+			// private.yaml#patchRosterImport 明文要求该码）。
+			return domain.FailedPrecondition("名单批次已提交或状态不允许提交")
 		}
 		rows, err := s.loadRows(ctx, batch)
 		if err != nil {

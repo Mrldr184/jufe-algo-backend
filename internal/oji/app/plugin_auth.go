@@ -8,6 +8,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 	"time"
@@ -44,11 +45,18 @@ type PluginStore interface {
 	Insert(ctx context.Context, in PluginAuthorization) (PluginAuthorization, error)
 	ListByUser(ctx context.Context, userID string) ([]PluginAuthorization, error)
 	GetByID(ctx context.Context, id string) (PluginAuthorization, error)
+	// ActiveExists reports whether the user already holds a live device token
+	// for the platform (contract 409 on a second grant until revoked).
+	ActiveExists(ctx context.Context, userID, platform string) (bool, error)
+	// ActiveExistsExcept is ActiveExists excluding one row id (the exchange target).
+	ActiveExistsExcept(ctx context.Context, userID, platform, exceptID string) (bool, error)
 	Revoke(ctx context.Context, id, userID string) (PluginAuthorization, error)
 	Claim(ctx context.Context, claimCodeHash string) (PluginAuthorization, error)
 	ByCodeHash(ctx context.Context, codeHash string) (PluginAuthorization, error)
 	SetCode(ctx context.Context, id, codeHash string, expiresAt time.Time) error
-	Activate(ctx context.Context, codeHash, tokenHash, clientKind, clientVersion string,
+	// Activate performs the PENDING→ACTIVE exchange with the single-ACTIVE guard in
+	// the same SQL statement; 0 rows is classified by Exchange (409 vs 422).
+	Activate(ctx context.Context, codeHash, userID, platform, tokenHash, clientKind, clientVersion string,
 		expiresAt time.Time) (PluginAuthorization, error)
 	ByTokenHash(ctx context.Context, tokenHash string) (PluginAuthorization, error)
 }
@@ -63,6 +71,10 @@ var (
 	ErrPluginCodeInvalid = problem.ErrUnprocessable("授权码无效或已使用，请重新授权。")
 	// ErrPluginTokenInvalid: revoked/unknown token (401 fail-closed).
 	ErrPluginTokenInvalid = problem.ErrUnauthenticated("插件凭据无效或已撤销。")
+	// ErrPluginAuthorizationActive: the platform already has a live device token;
+	// revoke it first (409 ALREADY_EXISTS, private.yaml#postPluginAuthorization).
+	ErrPluginAuthorizationActive = problem.ErrConflict(problem.AlreadyExists,
+		"该平台已有生效中的插件授权，请先撤销后再重新授权。")
 	// ErrPluginProtocolTooOld: X-Plugin-Protocol-Version below the minimum (426).
 	ErrPluginProtocolTooOld = problem.New(problem.UpgradeRequired,
 		"插件协议版本过旧，请升级到最新版本后重试。")
@@ -92,10 +104,17 @@ type PluginGrant struct {
 }
 
 // CreateGrant issues a PENDING authorization (code + claim code + PKCE challenge).
+//
+// Authorization is the first step (00 §3.4): the matrix row oj_account.bind/sync
+// is self-only and TEACHER is denied (08 §0.1/§2.8-4), so a teacher gets 403
+// before any row is written. A platform may hold at most one live device token:
+// while an ACTIVE authorization exists a new grant answers 409 ALREADY_EXISTS
+// and the caller must revoke first (private.yaml#postPluginAuthorization).
 func (s *PluginAuthService) CreateGrant(ctx context.Context, actor authz.Principal,
 	platform, challenge, clientKind, clientVersion, riskVersion string) (PluginGrant, error) {
-	if actor.UserID == "" {
-		return PluginGrant{}, problem.ErrUnauthenticated("请先登录。")
+	if err := authz.Authorize(actor, authz.OJAccountBindSync,
+		authz.Attrs{OwnerID: actor.UserID}); err != nil {
+		return PluginGrant{}, err
 	}
 	platform = strings.ToUpper(strings.TrimSpace(platform))
 	if err := domain.ValidatePluginPlatform(platform); err != nil {
@@ -106,6 +125,13 @@ func (s *PluginAuthService) CreateGrant(ctx context.Context, actor authz.Princip
 	}
 	if riskVersion != "" && riskVersion != domain.PluginRiskVersion {
 		return PluginGrant{}, problem.ErrUnprocessable("风险协议版本已更新，请重新阅读并确认。")
+	}
+	active, err := s.store.ActiveExists(ctx, actor.UserID, platform)
+	if err != nil {
+		return PluginGrant{}, err
+	}
+	if active {
+		return PluginGrant{}, ErrPluginAuthorizationActive
 	}
 	id, err := s.ids.New()
 	if err != nil {
@@ -143,7 +169,11 @@ func (s *PluginAuthService) List(ctx context.Context, actor authz.Principal) ([]
 	return s.store.ListByUser(ctx, actor.UserID)
 }
 
-// Revoke flips the authorization to REVOKED (fail-closed; idempotent 404 on replay).
+// Revoke flips the authorization to REVOKED (fail-closed).
+//
+// Idempotent: revoking an already-revoked authorization of the caller still
+// answers 204 and leaves the first revoked_at untouched
+// (private.yaml#deletePluginAuthorization). Missing/foreign ids stay 404.
 func (s *PluginAuthService) Revoke(ctx context.Context, actor authz.Principal, id string) error {
 	if actor.UserID == "" {
 		return problem.ErrUnauthenticated("请先登录。")
@@ -201,6 +231,14 @@ type TokenResult struct {
 }
 
 // Exchange verifies PKCE + one-shot code and issues the 90-day device token.
+//
+// The PENDING→ACTIVE transition is guarded inside the UPDATE itself (08 §2.8-7):
+// if another ACTIVE authorization already exists for the same (user, platform),
+// the statement updates 0 rows and this method answers 409 ALREADY_EXISTS. The
+// rejected row stays PENDING (not consumed), so revoking the old token and
+// retrying the same code works inside its 2-minute window. A consumed code or
+// an expired one still answers 422 (the row itself is excluded from the guard),
+// preserving the one-shot semantics.
 func (s *PluginAuthService) Exchange(ctx context.Context, in TokenRequest) (TokenResult, error) {
 	if err := domain.ValidateCodeVerifier(in.CodeVerifier); err != nil {
 		return TokenResult{}, err
@@ -222,9 +260,21 @@ func (s *PluginAuthService) Exchange(ctx context.Context, in TokenRequest) (Toke
 		return TokenResult{}, err
 	}
 	expires := s.clock.Now().Add(domain.PluginTokenTTL)
-	activated, err := s.store.Activate(ctx, codeHash, domain.HashSecret(token),
-		derefString(in.ClientKind), derefString(in.ClientVersion), expires)
+	activated, err := s.store.Activate(ctx, codeHash, pending.UserID, pending.Platform,
+		domain.HashSecret(token), derefString(in.ClientKind), derefString(in.ClientVersion), expires)
 	if err != nil {
+		if errors.Is(err, ErrPluginCodeInvalid) {
+			// 0 rows is ambiguous at the SQL layer: invalid/consumed/expired code, or
+			// another live token. Only the latter is a 409; the row being exchanged is
+			// excluded so replaying an already-activated code still answers 422.
+			blocked, checkErr := s.store.ActiveExistsExcept(ctx, pending.UserID, pending.Platform, pending.ID)
+			if checkErr != nil {
+				return TokenResult{}, checkErr
+			}
+			if blocked {
+				return TokenResult{}, ErrPluginAuthorizationActive
+			}
+		}
 		return TokenResult{}, err
 	}
 	return TokenResult{Token: token, ExpiresAt: expires, Scope: activated.Scope,

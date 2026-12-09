@@ -7,6 +7,7 @@
 package domain
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -114,7 +115,8 @@ func ValidateRosterRow(rowNo int, studentID, name, college, major, className str
 	}, nil
 }
 
-// CheckRosterSize enforces the 5 MB / 2000-row limits before parsing starts.
+// CheckRosterSize enforces the 5 MB / 2000-row limits. The size check also runs
+// before decoding (parser.checkFileSize); the row count is only known after it.
 func CheckRosterSize(fileSizeBytes int64, rows int) error {
 	if fileSizeBytes <= 0 {
 		return InvalidArgument("名单文件为空")
@@ -126,7 +128,8 @@ func CheckRosterSize(fileSizeBytes int64, rows int) error {
 		return InvalidArgument("名单里没有数据行")
 	}
 	if rows > MaxRosterRows {
-		return InvalidArgument("名单超过 %d 行上限（收到 %d 行）", MaxRosterRows, rows)
+		// 业务上限（08 §2.4 #1）不是请求体过大：按 ADR-011 用 422，不用 413/400。
+		return Unprocessable("名单超过 %d 行上限（收到 %d 行）", MaxRosterRows, rows)
 	}
 	return nil
 }
@@ -145,7 +148,8 @@ func CheckDuplicateStudentIDs(rows []RosterRow) error {
 		seen[row.StudentID] = row.RowNo
 	}
 	if len(dups) > 0 {
-		return InvalidArgument("名单存在重复学号，整批拒绝：%s", strings.Join(dups, "；"))
+		// 整批语义校验失败 → 422 UNPROCESSABLE（private.yaml#postRosterImport / ADR-011）。
+		return Unprocessable("名单存在重复学号，整批拒绝：%s", strings.Join(dups, "；"))
 	}
 	return nil
 }
@@ -185,7 +189,16 @@ func samePlacement(prev RosterEntry, row RosterRow) bool {
 		prev.ClassName == row.ClassName
 }
 
-// rowError wraps err with the 1-based row number.
+// rowError wraps one row-level validation failure with the 1-based row number.
+//
+// A bad row is a well-formed upload whose data cannot be processed, so the batch
+// is rejected with 422 UNPROCESSABLE (private.yaml#postRosterImport; ADR-011).
+// Re-code here so field checks shared with plain request validation (class name,
+// college/major) still inherit the batch semantics.
 func rowError(rowNo int, err error) error {
+	var de *Error
+	if errors.As(err, &de) {
+		err = &Error{Code: CodeUnprocessable, Message: de.Message}
+	}
 	return fmt.Errorf("第 %d 行：%w", rowNo, err)
 }

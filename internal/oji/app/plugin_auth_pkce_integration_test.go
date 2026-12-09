@@ -93,7 +93,9 @@ func TestIntegrationPluginAuthorizationPKCEExchange(t *testing.T) {
 	if err != nil {
 		t.Fatalf("other verifier: %v", err)
 	}
-	secondGrant, err := service.CreateGrant(env.ctx, actor, "LUOGU", challenge, "userscript", "0.1.5", "")
+	// 第二次授权换一个平台：同平台已有 ACTIVE 授权时 CreateGrant 按契约 409
+	// （private.yaml#postPluginAuthorization），本用例只验证错误 verifier 被拒。
+	secondGrant, err := service.CreateGrant(env.ctx, actor, "QOJ", challenge, "userscript", "0.1.5", "")
 	if err != nil {
 		t.Fatalf("second CreateGrant: %v", err)
 	}

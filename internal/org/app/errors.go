@@ -15,23 +15,29 @@ import (
 //
 // Status choice (Lead ruling 2026-12-08): roster data pointing at a missing or
 // archived class is UNPROCESSABLE (422) — the data does not satisfy a
-// precondition. 409 stays reserved for CAS/uniqueness conflicts.
+// precondition. 409 stays reserved for state/CAS conflicts and duplicates.
+//
+// The rendered detail keeps the *outer* message, not just the inner domain
+// message: the roster parser wraps row failures as "文件 X：第 N 行：…" and
+// 08 §2.4 #6 requires the file+line in the response, so unwrapping to
+// de.Message would drop exactly the part an admin needs to fix the file.
 func AsProblem(err error) error {
 	var de *domain.Error
 	if !errors.As(err, &de) {
 		return err
 	}
+	detail := err.Error()
 	switch de.Code {
 	case domain.CodeInvalidArgument:
-		return problem.ErrInvalid(de.Message)
+		return problem.ErrInvalid(detail)
 	case domain.CodeNotFound:
-		return problem.ErrNotFound(de.Message)
+		return problem.ErrNotFound(detail)
 	case domain.CodeAlreadyExists:
-		return problem.ErrConflict(problem.AlreadyExists, de.Message)
+		return problem.ErrConflict(problem.AlreadyExists, detail)
 	case domain.CodeFailedPrecondition:
-		return problem.ErrConflict(problem.FailedPrecondition, de.Message)
+		return problem.ErrConflict(problem.FailedPrecondition, detail)
 	case domain.CodeUnprocessable:
-		return problem.ErrUnprocessable(de.Message)
+		return problem.ErrUnprocessable(detail)
 	default:
 		return err
 	}

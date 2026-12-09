@@ -184,7 +184,7 @@ func (m *memBatches) UpdatePreview(context.Context, string, domain.DiffSummary, 
 func (m *memBatches) CommitBatch(_ context.Context, id string, _ domain.DiffSummary, _ []byte) (RosterBatch, error) {
 	batch, ok := m.batches[id]
 	if !ok || batch.Status != "PREVIEWED" {
-		return RosterBatch{}, domain.AlreadyExists("名单批次已提交")
+		return RosterBatch{}, domain.FailedPrecondition("名单批次已提交")
 	}
 	batch.Status = "COMMITTED"
 	m.batches[id] = batch
