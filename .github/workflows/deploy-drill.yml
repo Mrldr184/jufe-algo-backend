@@ -60,7 +60,18 @@ jobs:
           cache: true
 
       - name: Install runtime dependencies
-        run: sudo apt-get update && sudo apt-get install -y nginx gettext-base postgresql-client jq
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y nginx gettext-base jq
+          # 生产是 PostgreSQL 16；dump/restore 必须用同大版本客户端，否则 PG17 客户端
+          # 写进 dump 的 SET transaction_timeout 会让 PG16 的 pg_restore 直接失败。
+          if ! /usr/lib/postgresql/16/bin/pg_dump --version >/dev/null 2>&1; then
+            sudo apt-get install -y postgresql-client-16
+          fi
+          /usr/lib/postgresql/16/bin/pg_dump --version
+          /usr/lib/postgresql/16/bin/pg_restore --version
+          echo "/usr/lib/postgresql/16/bin" >> "${GITHUB_PATH}"
 
       - name: Wait for PostgreSQL
         run: |
@@ -293,8 +304,21 @@ jobs:
           echo "nginx /healthz external: 404 PASS"
 
           # 3) /api/ 直通：未登录 401 problem+json
-          code="$(curl -s -o "${RUNNER_TEMP}/api.body" -D "${RUNNER_TEMP}/api.hdr" \
-            -w '%{http_code}' "${base}/api/auth/session")"
+          # 先打印实际状态/头/体：这一步失败时必须能从日志看出是 429/404/200/传输失败，
+          # 断言本身不放宽（仍要求 401 + problem+json）。
+          direct_code="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/healthz)"
+          echo "direct backend /healthz=${direct_code}"
+          code=""
+          if ! code="$(curl -s -S -o "${RUNNER_TEMP}/api.body" -D "${RUNNER_TEMP}/api.hdr" \
+            -w '%{http_code}' "${base}/api/auth/session")"; then
+            echo "ERROR: curl ${base}/api/auth/session failed (transport)"
+            exit 1
+          fi
+          echo "nginx /api/auth/session -> HTTP ${code}"
+          echo "--- headers ---"
+          cat "${RUNNER_TEMP}/api.hdr"
+          echo "--- body (first 400 bytes) ---"
+          head -c 400 "${RUNNER_TEMP}/api.body" || true
           test "${code}" = "401"
           grep -qi '^content-type: application/problem+json' "${RUNNER_TEMP}/api.hdr"
 
@@ -506,8 +530,19 @@ jobs:
           go-version: "1.26.11"
           cache: true
 
-      - name: Install runtime dependencies
-        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Install runtime dependencies (PostgreSQL 16 client)
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          # 生产 PostgreSQL 16；必须用 16 的 pg_dump/pg_restore（PG17 客户端会写
+          # SET transaction_timeout=0，PG16 恢复时报 unrecognized configuration parameter）。
+          if ! /usr/lib/postgresql/16/bin/pg_dump --version >/dev/null 2>&1; then
+            sudo apt-get install -y postgresql-client-16
+          fi
+          /usr/lib/postgresql/16/bin/pg_dump --version
+          /usr/lib/postgresql/16/bin/pg_restore --version
+          /usr/lib/postgresql/16/bin/psql --version
+          echo "/usr/lib/postgresql/16/bin" >> "${GITHUB_PATH}"
 
       - name: Wait for PostgreSQL
         run: |
@@ -579,6 +614,13 @@ jobs:
       - name: Backup with fingerprints
         run: |
           set -euo pipefail
+          export PATH="/usr/lib/postgresql/16/bin:$PATH"
+          pg_dump --version
+          pg_restore --version
+          if ! pg_dump --version | grep -Eq ' 16\.'; then
+            echo "ERROR: pg_dump is not PostgreSQL 16 (production parity)" >&2
+            exit 1
+          fi
           bash deploy/scripts/backup-db.sh
           archive="$(ls -1t "${DB_BACKUP_DIR}"/db-*.tar.gz | head -n 1)"
           echo "archive=${archive}"
@@ -589,6 +631,12 @@ jobs:
       - name: Restore into a NEW database and verify fingerprints
         run: |
           set -euo pipefail
+          export PATH="/usr/lib/postgresql/16/bin:$PATH"
+          pg_restore --version
+          if ! pg_restore --version | grep -Eq ' 16\.'; then
+            echo "ERROR: pg_restore is not PostgreSQL 16 (production parity)" >&2
+            exit 1
+          fi
           archive="$(ls -1t "${DB_BACKUP_DIR}"/db-*.tar.gz | head -n 1)"
           bash deploy/scripts/db-restore.sh --dump "${archive}" --target-db algo_restored \
             | tee "${RUNNER_TEMP}/restore.log"
