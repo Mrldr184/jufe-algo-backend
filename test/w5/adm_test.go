@@ -204,6 +204,10 @@ func TestADMSystemConfigs(t *testing.T) {
 	if count := s.countRows(t, "SELECT count(*) FROM ops.operation_logs WHERE action = 'admin.system_config.update' AND target_id = 'feature.demo.flag'"); count != 2 {
 		t.Fatalf("config audit rows = %d, want 2 (two successful writes)", count)
 	}
+	// 归因必须是真实操作者（A1 判据）：actor_id/name/role 精确匹配、request_id 非空。
+	for _, row := range s.operationLogs(t, "admin.system_config.update", "feature.demo.flag") {
+		requireAuditActor(t, row, "admin.system_config.update", adminID, "配置管理员", "ADMIN", "key", "fields")
+	}
 	var detailText string
 	if err := s.Pool.QueryRow(context.Background(),
 		"SELECT detail::text FROM ops.operation_logs WHERE action = 'admin.system_config.update' AND target_id = $1 ORDER BY created_at ASC LIMIT 1",

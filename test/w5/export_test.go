@@ -440,11 +440,15 @@ func TestExportAuditTriad(t *testing.T) {
 	student := s.seedUser(t, "STUDENT", "审计学生", "exp_audit_student", &studentID).String()
 	s.seedSubmission(t, uuid.MustParse(student), "CODEFORCES", "1-A", "A. Theatre Square", "AC", time.Now().UTC().Add(-time.Hour))
 
-	_, job := createExportJob(t, s, student, map[string]any{"target_type": "USER", "format": "CSV"}, "audit-key-0001")
+	createResp, job := createExportJob(t, s, student, map[string]any{"target_type": "USER", "format": "CSV"}, "audit-key-0001")
 	jobID := job["id"].(string)
 	if count := s.countOperationLogs(t, "export.job.create", jobID); count != 1 {
 		t.Fatalf("export.job.create audit rows = %d, want 1", count)
 	}
+	// C1 是用户发起的写：actor 必须是发起人，detail 只记 id/格式/枚举。
+	requireManagementAudit(t, s.singleOperationLog(t, "export.job.create", jobID),
+		"export.job.create", student, "审计学生", "STUDENT", createResp.RequestID,
+		"jobId", "targetType", "format", "idempotentReplay")
 	runExportJob(t, s, jobID)
 	if count := s.countOperationLogs(t, "export.job.succeed", jobID); count != 1 {
 		t.Fatalf("export.job.succeed audit rows = %d, want 1", count)

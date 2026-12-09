@@ -148,7 +148,7 @@ func requireAPIAudit(t *testing.T, row apiAuditRow, action, actorName, actorRole
 			t.Fatalf("%s detail carries a sensitive key %q: %s", action, key, row.Detail)
 		}
 	}
-	for _, value := range forbiddenValues {
+	for _, value := range append(forbiddenValues, "审计学生", "管理员") {
 		if strings.Contains(row.Detail, value) {
 			t.Fatalf("%s detail contains the exact value %q: %s", action, value, row.Detail)
 		}
