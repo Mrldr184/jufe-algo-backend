@@ -119,7 +119,11 @@ elif (( goose_version > local_version )); then
 else
   status="current"
 fi
-print_state "yes" "yes" "${goose_version}" "${status}"
+managed="no"
+if [[ "${has_goose}" == "t" ]]; then
+  managed="yes"
+fi
+print_state "yes" "${managed}" "${goose_version}" "${status}"
 
 if (( check_only == 1 )); then
   case "${status}" in

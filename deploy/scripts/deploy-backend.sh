@@ -91,6 +91,10 @@ fi
 echo "Running database migrations (unique entry: deploy/scripts/migrate-db.sh)..."
 bash "${script_dir}/migrate-db.sh"
 
+# seed 需要 conf/.env 的 DATABASE_URL：migrate-db.sh 在自己的子进程里加载 conf/.env，
+# 不会污染父 shell，所以这里必须显式再加载一次（否则 seed 会报 DATABASE_URL is required）。
+load_conf_env
+
 # 初始管理员：seed 幂等（已存在则 no-op）。只有 deploy/.env 提供了 BOOTSTRAP_ADMIN_PASSWORD
 # 时 render-env 才会把该键写进 conf/.env；空库首次部署必须提供，否则 serve 会 fail-fast。
 if [[ -n "${BOOTSTRAP_ADMIN_PASSWORD:-}" ]]; then
