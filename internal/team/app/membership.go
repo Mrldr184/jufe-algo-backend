@@ -42,9 +42,13 @@ func (s *Service) KickMember(ctx context.Context, actor Actor, teamID, userID st
 	if err != nil {
 		return err
 	}
+	// Both the leader and the administrator path change another user's state, so
+	// both must leave a row. Administrator rows keep admin.team.* (W5-07 ruling).
+	action := "team.member.remove"
 	if actor.Principal.Role == authz.RoleAdmin {
-		s.auditAdmin(ctx, actor, "admin.team.member.remove", teamID, map[string]string{"userId": userID})
+		action = "admin.team.member.remove"
 	}
+	s.auditWrite(ctx, actor, action, "team", teamID, map[string]any{"teamId": teamID, "userId": userID})
 	return nil
 }
 
@@ -123,9 +127,11 @@ func (s *Service) TransferOwnership(ctx context.Context, actor Actor, teamID, ta
 	if err != nil {
 		return domain.Team{}, err
 	}
+	action := "team.owner.transfer"
 	if actor.Principal.Role == authz.RoleAdmin {
-		s.auditAdmin(ctx, actor, "admin.team.owner.transfer", out.ID, map[string]string{"leaderId": targetUserID})
+		action = "admin.team.owner.transfer"
 	}
+	s.auditWrite(ctx, actor, action, "team", out.ID, map[string]any{"teamId": out.ID, "leaderId": targetUserID})
 	return out, nil
 }
 
@@ -133,7 +139,7 @@ func (s *Service) TransferOwnership(ctx context.Context, actor Actor, teamID, ta
 // in one transaction after the confirmName check (08 §2.12 #3).
 func (s *Service) Disband(ctx context.Context, actor Actor, teamID, confirmName string) (domain.Team, error) {
 	var out domain.Team
-	var teamName string
+	var memberCount int64
 	err := s.tx.WithTx(ctx, func(txCtx context.Context) error {
 		team, err := s.teams.Lock(txCtx, teamID)
 		if err != nil {
@@ -151,19 +157,21 @@ func (s *Service) Disband(ctx context.Context, actor Actor, teamID, confirmName 
 		if _, err := s.applications.CancelByTeam(txCtx, team.ID, s.clock.Now()); err != nil {
 			return err
 		}
-		if _, err := s.members.DeleteByTeam(txCtx, team.ID); err != nil {
+		if memberCount, err = s.members.DeleteByTeam(txCtx, team.ID); err != nil {
 			return err
 		}
 		out, err = s.teams.Disband(txCtx, team.ID)
-		teamName = team.Name
 		return err
 	})
 	if err != nil {
 		return domain.Team{}, err
 	}
+	action := "team.disband"
 	if actor.Principal.Role == authz.RoleAdmin {
-		s.auditAdmin(ctx, actor, "admin.team.disband", teamID, map[string]string{"name": teamName})
+		action = "admin.team.disband"
 	}
+	s.auditWrite(ctx, actor, action, "team", teamID,
+		map[string]any{"teamId": teamID, "memberCount": memberCount})
 	return out, nil
 }
 

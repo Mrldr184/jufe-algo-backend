@@ -93,6 +93,10 @@ func (s *Service) CreateTeam(ctx context.Context, actor Actor, in CreateTeamInpu
 	if err != nil {
 		return domain.Team{}, err
 	}
+	// Creating a team is the first management write of the team lifecycle; the
+	// audit row records the id only (the name is mutable and already returned by
+	// the API). Best effort after commit, per ADR-009.
+	s.auditWrite(ctx, actor, "team.create", "team", out.ID, map[string]any{"teamId": out.ID})
 	return out, nil
 }
 
@@ -136,9 +140,24 @@ func (s *Service) UpdateTeam(ctx context.Context, actor Actor, teamID string, in
 	if err != nil {
 		return domain.Team{}, err
 	}
-	if actor.Principal.Role == authz.RoleAdmin {
-		s.auditAdmin(ctx, actor, "admin.team.update", out.ID, map[string]string{"name": out.Name})
+	// Field-name list only: intro/announcement are user text and must never enter
+	// the audit detail (audit matrix §4.7). The administrator path keeps its
+	// historical admin.team.* action name (front-end filter compatibility).
+	fields := make([]string, 0, 3)
+	if in.Name != nil {
+		fields = append(fields, "name")
 	}
+	if in.Intro != nil {
+		fields = append(fields, "intro")
+	}
+	if in.Announcement != nil {
+		fields = append(fields, "announcement")
+	}
+	action := "team.update"
+	if actor.Principal.Role == authz.RoleAdmin {
+		action = "admin.team.update"
+	}
+	s.auditWrite(ctx, actor, action, "team", out.ID, map[string]any{"teamId": out.ID, "fields": fields})
 	return out, nil
 }
 
