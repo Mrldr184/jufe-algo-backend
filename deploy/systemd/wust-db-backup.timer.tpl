@@ -1,5 +1,5 @@
 [Unit]
-Description=Run WUST Algo PostgreSQL Backup
+Description=Run JUFE Algo PostgreSQL backup
 
 [Timer]
 OnCalendar=${DB_BACKUP_TIMER_ON_CALENDAR}

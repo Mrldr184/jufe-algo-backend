@@ -1,16 +1,26 @@
 #!/usr/bin/env bash
-# rebuild-db-v1.sh —— v1 空库基线「发布时迁移」的库改名/重建与回滚脚本（C0）。
+# =============================================================================
+# ⚠️ LEGACY / 归档脚本：**不得被 deploy-release.sh / deploy-backend.sh 调用**。
 #
-# 用途（15 决策 11 / §8，18 D9）：把旧库整体改名保留，再新建同名空库并执行一次性 v1 迁移，
-# 取代「启动时自动迁移」。升级与回滚都是数据库改名，不需要 dump/回灌、不执行 Down。
+# greenfield 发布链的唯一迁移入口是 deploy/scripts/migrate-db.sh：
+#   - 库存在即 migrate、空库也 migrate；脚本内不含任何库名操作；
+#   - 不做旧库改名、不做 v1 探测、不改库名回滚（ADR-016 / 00 §8）。
 #
-# 升级（deploy-release.sh / deploy-backend.sh 自动调用，也可手工执行）：
-#   bash deploy/scripts/rebuild-db-v1.sh              # 交互输入 REBUILD-V1 后执行
-#   bash deploy/scripts/rebuild-db-v1.sh --dry-run    # 只打印当前状态与将执行的步骤，不改任何东西
-#   bash deploy/scripts/rebuild-db-v1.sh --yes        # 跳过确认词（自动化用）
+# 本文件只保留给「v1 时代旧库」的人工排查参考，默认行为已被阉割：
+#   - 任何会改库名的执行都必须显式传 --i-understand-this-renames-databases；
+#   - 旧库分支（非空、非 v1 结构）从 rename_create 改成**报错退出**（宁失败不改库名）。
+# 一次性 v1→greenfield 切换请用 deploy/scripts/legacy/cutover-v1-to-greenfield.sh。
 #
-# 回滚（把库名切回旧库 + 回退上一 release；可重复执行，已回滚则直接退出 0）：
-#   bash deploy/scripts/rebuild-db-v1.sh --rollback --state-file <状态文件>
+# 原用途（15 决策 11 / §8，18 D9）：把旧库整体改名保留，再新建同名空库并执行一次性 v1 迁移。
+#
+# 升级（仅历史参考）：
+#   bash deploy/scripts/legacy/rebuild-db-v1.sh --dry-run
+#   bash deploy/scripts/legacy/rebuild-db-v1.sh --i-understand-this-renames-databases
+#
+# 回滚（仅历史参考；greenfield 灾难恢复走 db-restore.sh）：
+#   bash deploy/scripts/legacy/rebuild-db-v1.sh --rollback --state-file <状态文件> \
+#     --i-understand-this-renames-databases
+# =============================================================================
 #
 # 状态文件（0600，不含密码）：DB_REBUILD_PHASE / NEW_DB / OLD_DB / STAMP / RELEASE_ID / 时间。
 # 默认位置 ${APP_ROOT}/backups/db-rebuild-v1.state；deploy-release.sh 会传本次 release 备份目录里的路径。
@@ -23,17 +33,22 @@
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+scripts_dir="$(cd "${script_dir}/.." && pwd)"
 # shellcheck source=lib.sh
-source "${script_dir}/lib.sh"
+source "${scripts_dir}/lib.sh"
 
 usage() {
   cat <<'USAGE'
-用法: bash deploy/scripts/rebuild-db-v1.sh [--dry-run] [--yes]
-      bash deploy/scripts/rebuild-db-v1.sh --rollback [--yes] [--state-file PATH]
+用法: bash deploy/scripts/legacy/rebuild-db-v1.sh --dry-run
+      bash deploy/scripts/legacy/rebuild-db-v1.sh --i-understand-this-renames-databases [--yes]
+      bash deploy/scripts/legacy/rebuild-db-v1.sh --rollback [--yes] [--state-file PATH] \
+        --i-understand-this-renames-databases
 
   --dry-run         只打印当前库状态、将执行的步骤与失败恢复方式，不做任何修改
   --yes             跳过确认词（自动化用；deploy-release.sh 正常发布仍会要求人工确认）
-  --rollback        把库名切回旧库（依赖状态文件；已回滚过则幂等退出 0）
+  --rollback        把库名切回旧库（仅历史参考；greenfield 灾难恢复走 db-restore.sh）
+  --i-understand-this-renames-databases
+                    LEGACY 安全门：确认知道本脚本会执行库名操作（发布链禁止使用）
   --state-file PATH 状态文件路径（默认 ${APP_ROOT}/backups/db-rebuild-v1.state）
   -h, --help        显示本帮助
 
@@ -44,6 +59,7 @@ USAGE
 dry_run=0
 assume_yes=0
 rollback=0
+acknowledge_rename=0
 state_file=""
 
 while (( $# > 0 )); do
@@ -51,6 +67,7 @@ while (( $# > 0 )); do
     --dry-run) dry_run=1; shift ;;
     --yes) assume_yes=1; shift ;;
     --rollback) rollback=1; shift ;;
+    --i-understand-this-renames-databases) acknowledge_rename=1; shift ;;
     --state-file)
       if [[ $# -lt 2 || -z "$2" ]]; then
         echo "ERROR: --state-file 需要文件路径" >&2
@@ -67,6 +84,13 @@ while (( $# > 0 )); do
       ;;
   esac
 done
+
+# 安全门：本脚本会改库名；非 dry-run 必须显式确认（发布链永远不来这里）。
+if (( dry_run == 0 && acknowledge_rename == 0 )); then
+  echo "ERROR: legacy 脚本不得用于发布链；确需人工排查请加 --i-understand-this-renames-databases" >&2
+  echo "greenfield 迁移请用 deploy/scripts/migrate-db.sh；一次性切换用 deploy/scripts/legacy/cutover-v1-to-greenfield.sh" >&2
+  exit 2
+fi
 
 load_env
 
@@ -393,7 +417,13 @@ fi
 case "${db_state}" in
   v1) plan="noop" ;;
   absent | empty | managed_empty) plan="create" ;;
-  old) plan="rename_create" ;;
+  old)
+    echo "ERROR: 目标库 ${NEW_DB} 是旧结构/非 v1；本 legacy 脚本已禁止改名重建。" >&2
+    echo "请改用一次性切换脚本（保留旧库，不原地改名）：" >&2
+    echo "  bash deploy/scripts/legacy/cutover-v1-to-greenfield.sh --confirm ${NEW_DB} --dry-run" >&2
+    echo "  bash deploy/scripts/legacy/cutover-v1-to-greenfield.sh --confirm ${NEW_DB}" >&2
+    exit 1
+    ;;
   dirty)
     echo "ERROR: 目标库 ${NEW_DB} 是脏库（goose 版本表只有 0 哨兵但已有业务表），版本记录与结构不一致。" >&2
     echo "拒绝自动重建；请按 DEPLOYMENT.md 人工确认数据价值后处理。" >&2
@@ -451,8 +481,9 @@ echo "Building temporary migration binary: ${migrate_bin}"
   cd "${repo_dir}"
   go build -o "${migrate_bin}" ./cmd/server
 )
-echo "Rendering configs for migrate..."
-bash "${script_dir}/render-configs.sh"
+echo "Rendering conf/.env for migrate..."
+bash "${scripts_dir}/render-env.sh"
+load_conf_env
 
 service_stopped=0
 if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet jufe-algo.service 2>/dev/null; then
@@ -511,9 +542,9 @@ if ! db_exists "${NEW_DB}"; then
   psql_admin_query "CREATE DATABASE \"${NEW_DB}\"" >/dev/null
 fi
 
-echo "Running one-time publish migration（migrate 子命令，失败则中止发布）..."
-# greenfield CLI：migrate 是子命令（env 驱动，无 -conf）；迁移目录默认 <cwd>/migrations。
-"${migrate_bin}" migrate
+echo "Running one-time publish migration（migrate 子命令，失败则中止）..."
+# greenfield CLI：migrate 是子命令（env 驱动）；始终显式传 -migrations，不依赖 cwd。
+"${migrate_bin}" migrate -migrations "${repo_dir}/migrations"
 
 final_state="$(probe_db_state "${NEW_DB}")"
 if [[ "${final_state}" != "v1" ]]; then

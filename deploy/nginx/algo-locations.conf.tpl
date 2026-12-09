@@ -1,7 +1,7 @@
 # =============================================================================
 # W1-B27 · Nginx 共享 location 片段（greenfield v2）
 #
-# 由 deploy-frontend.sh 渲染进 /etc/nginx/snippets/<site>-locations.conf：
+# 由后端 deploy/scripts/render-nginx.sh 渲染进 /etc/nginx/snippets/<site>-locations.conf：
 #   只替换 ${API_UPSTREAM} / ${PROBLEM_JSON_DIR}，nginx 自身的 $host/$remote_addr 必须原样保留。
 #
 # 与旧 locations.inc 的关键差异：
@@ -10,6 +10,17 @@
 #      /api/auth/session 的 key 为空（空 key 不计入限流），不会被 5r/m 误伤；
 #   3. 429/413/502/504 统一走 @problem_json + 固定 JSON 文件（RFC 9457）。
 # =============================================================================
+
+# ---- 健康检查：仅本机可访问；外网 404，绝不回落 SPA -------------------------
+# /healthz 是内部探针（08 §2.17：本机/内网），外网拿不到版本与依赖状态；
+# 必须用精确匹配 + 显式 return，避免被下面的 SPA try_files 兜底成 200 HTML。
+location = /healthz {
+    if ($healthz_allowed = 0) {
+        return 404;
+    }
+    proxy_pass http://${API_UPSTREAM};
+    include /etc/nginx/snippets/${NGINX_SITE_NAME}-proxy.inc;
+}
 
 # ---- 认证入口：登录限流（zone 只对 POST 有 key） ------------------------------
 # POST /api/auth/session：登录 5r/m（burst 5）；GET 同路径不计数（见站点模板的 map）。

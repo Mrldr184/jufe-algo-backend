@@ -128,6 +128,19 @@ grep -q 'default_type application/problem+json;' "${work}/snippets/${SITE}-serve
   || die "problem files must be served as application/problem+json"
 grep -q 'try_files $uri =404;' "${work}/snippets/${SITE}-locations.conf" \
   || die "userscript must 404 instead of SPA fallback"
+# 健康检查门禁（W7-F04）：map 放行本机、location 显式 return 404 + proxy_pass，
+# 且不能被 SPA 兜底。这里断言渲染产物里的生效指令。
+grep -q 'map $remote_addr $healthz_allowed' "${work}/snippets/${SITE}-http.inc" \
+  || die "missing map \$healthz_allowed (local-only /healthz)"
+healthz_location="$(awk '/location = \/healthz \{/,/^}/' "${work}/snippets/${SITE}-locations.conf")"
+[[ -n "${healthz_location}" ]] || die "missing location = /healthz (healthz must not fall back to SPA)"
+printf '%s\n' "${healthz_location}" | grep -q 'if ($healthz_allowed = 0)' \
+  || die "healthz location must deny non-loopback sources"
+printf '%s\n' "${healthz_location}" | grep -q 'return 404;' \
+  || die "healthz location must return 404 for non-loopback sources"
+printf '%s\n' "${healthz_location}" | grep -qF "proxy_pass http://${API_UPSTREAM};" \
+  || die "healthz location must proxy to the backend for loopback"
+echo "healthz guard OK（仅本机放行、外网 404、精确匹配先于 SPA）"
 # 客户端 IP 信任链：必须是「覆盖」而不是「追加」。$proxy_add_x_forwarded_for 会把
 # 客户端自带的 XFF 拼在最左边，后端（TRUST_FORWARDED_FOR=true 取最左值）就能被伪造 IP
 # 绕过登录 5r/m —— 这里把语义钉死，改回追加会立刻红。

@@ -1,0 +1,655 @@
+# 部署演练（W7-05/W7-06）— 在真实 Ubuntu runner 上跑通发布链与备份恢复。
+#
+# 触发：push 到 refactor/greenfield，或手动 workflow_dispatch。
+# 自包含：PostgreSQL 16 用 service 容器；不连生产、不 ssh、不需要任何 secret。
+# 失败即红：禁止 continue-on-error / 吞错兜底；所有断言的失败都必须让 job 变红。
+#
+# 覆盖：
+#   Tier A（必须绿）：构建二进制 → render-env → migrate（空库 12 schema/45 表）→ 幂等二次
+#                     迁移（goose/river=0）→ 保留库共存不受影响 → seed 幂等两次 → serve →
+#                     /healthz 200+status=ok → /api/auth/session 401 problem+json →
+#                     Nginx 真实渲染 + nginx -t + /api 直通 / healthz 本机放行·外网 404 /
+#                     未知 api 404 / 429/413/502 静态 problem / XFF 覆盖 / SPA 不兜底健康检查。
+#   Tier B：systemd-analyze verify + 真实 systemctl start/stop（hosted runner 有 PID1），
+#           验证 TimeoutStopSec=60 与 SIGTERM 优雅停机日志。Tier B 不可跳过（无 systemd 即红）。
+#
+# 说明：Ubuntu hosted runner 是 VM 型（有 systemd PID1）；容器型 runner 没有，届时 Tier B
+# 会明确失败而不是静默跳过。
+name: Deploy Drill
+
+on:
+  push:
+    branches: [refactor/greenfield]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-drill:
+    name: deploy-drill
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+          --health-start-period 10s
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.11"
+          cache: true
+
+      - name: Install runtime dependencies
+        run: sudo apt-get update && sudo apt-get install -y nginx gettext-base postgresql-client jq
+
+      - name: Wait for PostgreSQL
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 30); do
+            if pg_isready -h 127.0.0.1 -p 5432 -U postgres >/dev/null 2>&1; then
+              echo "postgres ready after ${attempt}s"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "ERROR: postgres did not become ready" >&2
+          exit 1
+
+      - name: Prepare self-contained deploy env
+        run: |
+          set -euo pipefail
+          APP_ROOT="${RUNNER_TEMP}/jufe-algo"
+          DB_BACKUP_DIR="${APP_ROOT}/backups/database"
+          {
+            echo "APP_ROOT=${APP_ROOT}"
+            echo "DB_BACKUP_DIR=${DB_BACKUP_DIR}"
+          } >> "${GITHUB_ENV}"
+          mkdir -p "${APP_ROOT}/bin" "${DB_BACKUP_DIR}"
+          cat > deploy/.env <<EOF
+          APP_ROOT=${APP_ROOT}
+          APP_USER=$(id -un)
+          APP_ENV=prod
+          TRUST_FORWARDED_FOR=true
+          SERVER_HTTP_ADDR=127.0.0.1:8000
+          DATA_DIR=${APP_ROOT}/data
+          UPLOAD_DIR=${APP_ROOT}/data/uploads
+          EXPORT_DIR=${APP_ROOT}/data/exports
+          METRICS_ADDR=127.0.0.1:9090
+          LOG_LEVEL=info
+          SESSION_COOKIE_NAME=jufe_sid
+          PLUGIN_MIN_PROTOCOL=1
+          DB_MAX_CONNS=10
+          DB_MIN_CONNS=1
+          DB_LOCK_TIMEOUT=4s
+          POSTGRES_HOST=127.0.0.1
+          POSTGRES_PORT=5432
+          POSTGRES_USER=postgres
+          POSTGRES_PASSWORD=postgres
+          POSTGRES_DB=algo_drill
+          BOOTSTRAP_ADMIN_USERNAME=drill_admin
+          BOOTSTRAP_ADMIN_NAME=演练管理员
+          BOOTSTRAP_ADMIN_PASSWORD=drill-password-2026
+          DB_BACKUP_RETENTION_DAYS=7
+          DB_BACKUP_KEEP_RECENT=5
+          DB_BACKUP_TIMER_ON_CALENDAR=daily
+          HEALTHCHECK_TIMER_ON_CALENDAR=*:0/10
+          NGINX_PORT=8088
+          EOF
+          # 演练用 SPA 哨兵：若 /healthz 被 SPA try_files 兜底，body 会出现该标题。
+          mkdir -p "${APP_ROOT}/frontend/dist"
+          printf '<!doctype html><title>spa-fallback-sentinel</title>' > "${APP_ROOT}/frontend/dist/index.html"
+
+      - name: Static deploy contract checks
+        run: |
+          set -euo pipefail
+          echo "-- 发布链三脚本不得含库名操作"
+          if grep -nE 'ALTER DATABASE|DROP DATABASE' \
+            deploy/scripts/deploy-release.sh deploy/scripts/deploy-backend.sh deploy/scripts/migrate-db.sh; then
+            echo "ERROR: release chain must not contain database rename/drop" >&2
+            exit 1
+          fi
+          echo "-- 发布链不得调用 legacy/rebuild-db-v1"
+          if grep -rn 'rebuild-db-v1' deploy/scripts/deploy-release.sh deploy/scripts/deploy-backend.sh deploy/scripts/migrate-db.sh; then
+            echo "ERROR: release chain still references rebuild-db-v1" >&2
+            exit 1
+          fi
+          echo "-- 旧部署根路径 0 命中（deploy/**）"
+          if grep -rn '/opt/wust-algo' deploy; then
+            echo "ERROR: legacy deploy path remains under deploy/" >&2
+            exit 1
+          fi
+          echo "-- systemd 只有一份 EnvironmentFile（W7-F06）"
+          test "$(grep -c '^EnvironmentFile=' deploy/systemd/jufe-algo.service.tpl)" = "1"
+          grep -q '^TimeoutStopSec=60$' deploy/systemd/jufe-algo.service.tpl
+          grep -q '^Restart=on-failure$' deploy/systemd/jufe-algo.service.tpl
+          echo "-- 全部部署脚本 bash -n 语法检查（含 legacy）"
+          for script in deploy/scripts/*.sh deploy/scripts/legacy/*.sh; do
+            bash -n "${script}"
+          done
+          echo "static deploy contract checks: PASS"
+
+      - name: Nginx template checks (check-nginx.sh --smoke)
+        run: bash deploy/scripts/check-nginx.sh --smoke
+
+      - name: Build binary and render conf/.env
+        run: |
+          set -euo pipefail
+          CGO_ENABLED=0 go build -ldflags "-X main.version=drill-${GITHUB_SHA:0:12}" \
+            -o "${APP_ROOT}/bin/jufe-algo" ./cmd/server
+          bash deploy/scripts/render-env.sh
+          test "$(stat -c '%a' "${APP_ROOT}/conf/.env")" = "600"
+          grep -q '^HTTP_ADDR=127.0.0.1:8000$' "${APP_ROOT}/conf/.env"
+          grep -q '^APP_ENV=prod$' "${APP_ROOT}/conf/.env"
+          if grep -qE '^(REDIS_|JWT_SECRET|SESSION_COOKIE_SECURE|EXPORT_ENABLED|TEACHER_INVITE_CODE)' \
+            "${APP_ROOT}/conf/.env"; then
+            echo "ERROR: dead v1 keys leaked into conf/.env" >&2
+            exit 1
+          fi
+          echo "render-env: PASS"
+
+      - name: Migrate empty database and assert greenfield baseline
+        run: |
+          set -euo pipefail
+          bash deploy/scripts/migrate-db.sh | tee "${RUNNER_TEMP}/migrate-1.log"
+          grep -Eq '"goose_applied":[1-9]' "${RUNNER_TEMP}/migrate-1.log"
+          grep -Eq '"river_applied":[1-9]' "${RUNNER_TEMP}/migrate-1.log"
+
+          q() { PGPASSWORD=postgres psql -h 127.0.0.1 -p 5432 -U postgres -d algo_drill -tA -c "$1"; }
+          schemas="$(q "SELECT count(*) FROM pg_namespace WHERE nspname IN ('platform','iam','org','team','oj','ojdata','task','culture','content','export','ops','river')")"
+          tables="$(q "SELECT count(*) FROM pg_tables WHERE schemaname IN ('platform','iam','org','team','oj','ojdata','task','culture','content','export','ops')")"
+          goose="$(q "SELECT max(version_id) FROM goose_db_version WHERE is_applied")"
+          river="$(q "SELECT to_regclass('river.river_job') IS NOT NULL")"
+          public_leak="$(q "SELECT count(*) FROM pg_tables WHERE schemaname='public' AND tablename <> 'goose_db_version'")"
+          echo "schemas=${schemas} tables=${tables} goose=${goose} river=${river} public_leak=${public_leak}"
+          test "${schemas}" = "12"
+          test "${tables}" = "45"
+          test "${goose}" = "1"
+          test "${river}" = "t"
+          test "${public_leak}" = "0"
+
+      - name: Prove second publish is a no-op (same db, twice)
+        run: |
+          set -euo pipefail
+          bash deploy/scripts/migrate-db.sh | tee "${RUNNER_TEMP}/migrate-2.log"
+          grep -q '"goose_applied":0' "${RUNNER_TEMP}/migrate-2.log"
+          grep -q '"river_applied":0' "${RUNNER_TEMP}/migrate-2.log"
+
+          q() { PGPASSWORD=postgres psql -h 127.0.0.1 -p 5432 -U postgres -d algo_drill -tA -c "$1"; }
+          test "$(q "SELECT max(version_id) FROM goose_db_version WHERE is_applied")" = "1"
+          test "$(q "SELECT count(*) FROM goose_db_version WHERE version_id = 0")" = "1"
+
+          # 保留库共存时连续两次发布：库名/保留库/行数都不变，发布 exit 0。
+          PGPASSWORD=postgres psql -h 127.0.0.1 -p 5432 -U postgres -d postgres \
+            -c 'CREATE DATABASE algo_drill_pre_v1'
+          PGPASSWORD=postgres psql -h 127.0.0.1 -p 5432 -U postgres -d algo_drill_pre_v1 \
+            -c 'CREATE TABLE preserved_marker(id int primary key); INSERT INTO preserved_marker VALUES (1),(2);'
+          before="$(PGPASSWORD=postgres psql -h 127.0.0.1 -p 5432 -U postgres -d algo_drill_pre_v1 -tA \
+            -c 'SELECT count(*) FROM preserved_marker')"
+          bash deploy/scripts/migrate-db.sh
+          bash deploy/scripts/migrate-db.sh
+          after="$(PGPASSWORD=postgres psql -h 127.0.0.1 -p 5432 -U postgres -d algo_drill_pre_v1 -tA \
+            -c 'SELECT count(*) FROM preserved_marker')"
+          echo "preserved rows before=${before} after=${after}"
+          test "${before}" = "${after}"
+          got="$(PGPASSWORD=postgres psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -tA \
+            -c "SELECT string_agg(datname, ',' ORDER BY datname) FROM pg_database WHERE datname LIKE 'algo_drill%'")"
+          echo "databases=${got}"
+          test "${got}" = "algo_drill,algo_drill_pre_v1"
+          test "$(PGPASSWORD=postgres psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -tA \
+            -c "SELECT count(*) FROM pg_database WHERE datname LIKE 'algo_drill_failed%'")" = "0"
+
+      - name: Seed admin idempotently (twice)
+        run: |
+          set -euo pipefail
+          set -a
+          . "${APP_ROOT}/conf/.env"
+          set +a
+          "${APP_ROOT}/bin/jufe-algo" seed | tee "${RUNNER_TEMP}/seed-1.log"
+          grep -q 'created' "${RUNNER_TEMP}/seed-1.log"
+          "${APP_ROOT}/bin/jufe-algo" seed | tee "${RUNNER_TEMP}/seed-2.log"
+          grep -q 'already present' "${RUNNER_TEMP}/seed-2.log"
+
+      - name: Start serve and assert health/session contract
+        run: |
+          set -euo pipefail
+          set -a
+          . "${APP_ROOT}/conf/.env"
+          set +a
+          "${APP_ROOT}/bin/jufe-algo" serve > "${RUNNER_TEMP}/serve.log" 2>&1 &
+          echo $! > "${RUNNER_TEMP}/serve.pid"
+          ready=0
+          for attempt in $(seq 1 30); do
+            resp=""
+            if ! resp="$(curl -s --max-time 2 -w '\n%{http_code}' http://127.0.0.1:8000/healthz 2>/dev/null)"; then
+              resp=""
+            fi
+            code="${resp##*$'\n'}"
+            body="${resp%$'\n'*}"
+            if [[ "${code}" == "200" ]] && printf '%s' "${body}" | jq -e '.status == "ok" and .db == "ok" and .migration.ok == true' >/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          test "${ready}" = "1"
+          echo "healthz: PASS (${body})"
+
+          code="$(curl -s -o "${RUNNER_TEMP}/session.body" -D "${RUNNER_TEMP}/session.hdr" \
+            -w '%{http_code}' http://127.0.0.1:8000/api/auth/session)"
+          test "${code}" = "401"
+          grep -qi '^content-type: application/problem+json' "${RUNNER_TEMP}/session.hdr"
+          grep -q '"code"' "${RUNNER_TEMP}/session.body"
+          echo "unauthenticated /api/auth/session: 401 problem+json PASS"
+
+      - name: Start Nginx and assert proxy/limit/problem contracts
+        run: |
+          set -euo pipefail
+          sudo systemctl start nginx
+          bash deploy/scripts/render-nginx.sh
+          sudo nginx -t
+
+          base="http://127.0.0.1:8088"
+          # 1) /healthz：本机放行 → 200 JSON，而不是 SPA HTML
+          resp="$(curl -s -w '\n%{http_code}' "${base}/healthz")"
+          code="${resp##*$'\n'}"
+          body="${resp%$'\n'*}"
+          test "${code}" = "200"
+          printf '%s' "${body}" | jq -e '.status == "ok"' >/dev/null
+          if printf '%s' "${body}" | grep -q 'spa-fallback-sentinel'; then
+            echo "ERROR: /healthz fell back to SPA" >&2
+            exit 1
+          fi
+          echo "nginx /healthz: 200 JSON (not SPA) PASS"
+
+          # 2) 外网来源（非 127.0.0.1）访问 /healthz 必须 404
+          host_ip="$(hostname -I | awk '{print $1}')"
+          test -n "${host_ip}"
+          ext_code="$(curl -s -o "${RUNNER_TEMP}/healthz-ext.body" -w '%{http_code}' "http://${host_ip}:8088/healthz")"
+          test "${ext_code}" = "404"
+          if grep -q 'spa-fallback-sentinel' "${RUNNER_TEMP}/healthz-ext.body"; then
+            echo "ERROR: external /healthz fell back to SPA" >&2
+            exit 1
+          fi
+          echo "nginx /healthz external: 404 PASS"
+
+          # 3) /api/ 直通：未登录 401 problem+json
+          code="$(curl -s -o "${RUNNER_TEMP}/api.body" -D "${RUNNER_TEMP}/api.hdr" \
+            -w '%{http_code}' "${base}/api/auth/session")"
+          test "${code}" = "401"
+          grep -qi '^content-type: application/problem+json' "${RUNNER_TEMP}/api.hdr"
+
+          # 4) 未知 /api：404 problem+json（由 Go 返回）
+          code="$(curl -s -o "${RUNNER_TEMP}/unknown.body" -D "${RUNNER_TEMP}/unknown.hdr" \
+            -w '%{http_code}' "${base}/api/__probe_not_found__")"
+          test "${code}" = "404"
+          grep -qi '^content-type: application/problem+json' "${RUNNER_TEMP}/unknown.hdr"
+
+          # 5) /userscript/ 不存在路径 404，不能回落 SPA
+          code="$(curl -s -o "${RUNNER_TEMP}/us.body" -w '%{http_code}' "${base}/userscript/not-found.meta.js")"
+          test "${code}" = "404"
+          if grep -q 'spa-fallback-sentinel' "${RUNNER_TEMP}/us.body"; then
+            echo "ERROR: userscript 404 fell back to SPA" >&2
+            exit 1
+          fi
+
+          # 6) SPA 兜底仍工作（证明确实有 try_files，只是 /healthz 不被它兜底）
+          code="$(curl -s -o "${RUNNER_TEMP}/spa.body" -w '%{http_code}' "${base}/dashboard")"
+          test "${code}" = "200"
+          grep -q 'spa-fallback-sentinel' "${RUNNER_TEMP}/spa.body"
+
+          # 7) 429：连续 POST /api/auth/session 触发登录限流，响应为静态 problem+json
+          got429=0
+          for i in $(seq 1 15); do
+            code="$(curl -s -o "${RUNNER_TEMP}/429.body" -D "${RUNNER_TEMP}/429.hdr" -X POST \
+              -H 'Content-Type: application/json' -d '{}' -w '%{http_code}' "${base}/api/auth/session")"
+            if [[ "${code}" == "429" ]]; then
+              got429=1
+              break
+            fi
+          done
+          test "${got429}" = "1"
+          grep -qi '^content-type: application/problem+json' "${RUNNER_TEMP}/429.hdr"
+          grep -q '"status": 429' "${RUNNER_TEMP}/429.body"
+
+          # 8) 413：请求体超过 8m，响应为静态 problem+json
+          head -c 9437184 /dev/zero > "${RUNNER_TEMP}/big.bin"
+          code="$(curl -s -o "${RUNNER_TEMP}/413.body" -D "${RUNNER_TEMP}/413.hdr" -X POST \
+            --data-binary "@${RUNNER_TEMP}/big.bin" -w '%{http_code}' "${base}/api/upload-probe")"
+          test "${code}" = "413"
+          grep -qi '^content-type: application/problem+json' "${RUNNER_TEMP}/413.hdr"
+          grep -q '"status": 413' "${RUNNER_TEMP}/413.body"
+          echo "nginx limits: 429/413 problem+json PASS"
+
+          # 9) 504 静态 problem 映射（无法在 CI 制造 120s 上游超时，只断言配置与文件）
+          grep -q 'error_page 504 /problem/504.json;' /etc/nginx/snippets/jufe-algo-server.inc
+          grep -q '"status": 504' /etc/nginx/problem/504.json
+
+          # 10) healthz 门禁指令确实存在（外网 404 的来源）
+          grep -q 'map $remote_addr $healthz_allowed' /etc/nginx/snippets/jufe-algo-http.inc
+          grep -q 'location = /healthz {' /etc/nginx/snippets/jufe-algo-locations.conf
+          grep -q 'if ($healthz_allowed = 0)' /etc/nginx/snippets/jufe-algo-locations.conf
+          echo "nginx templates: PASS"
+
+      - name: Graceful shutdown, 502 problem, X-Forwarded-For overwrite
+        run: |
+          set -euo pipefail
+          pid="$(cat "${RUNNER_TEMP}/serve.pid")"
+          kill -TERM "${pid}"
+          for attempt in $(seq 1 60); do
+            if ! kill -0 "${pid}" 2>/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          if kill -0 "${pid}" 2>/dev/null; then
+            echo "ERROR: jufe-algo did not exit within 60s after SIGTERM" >&2
+            exit 1
+          fi
+          grep -q 'shutdown signal received' "${RUNNER_TEMP}/serve.log"
+          grep -q 'http stopped' "${RUNNER_TEMP}/serve.log"
+          echo "graceful shutdown order: PASS"
+
+          # 后端已停：Nginx 上游不可达 → 502 + 静态 problem+json
+          code="$(curl -s -o "${RUNNER_TEMP}/502.body" -D "${RUNNER_TEMP}/502.hdr" \
+            -w '%{http_code}' http://127.0.0.1:8088/api/auth/session)"
+          test "${code}" = "502"
+          grep -qi '^content-type: application/problem+json' "${RUNNER_TEMP}/502.hdr"
+          grep -q '"status": 502' "${RUNNER_TEMP}/502.body"
+          echo "nginx upstream down: 502 problem+json PASS"
+
+          # XFF 覆盖：mock 上游回显收到的头，客户端伪造的 XFF 必须被 Nginx 覆盖成真实对端。
+          cat > "${RUNNER_TEMP}/echo_server.py" <<'PY'
+          import json
+          from http.server import BaseHTTPRequestHandler, HTTPServer
+
+          class Handler(BaseHTTPRequestHandler):
+              def do_GET(self):
+                  payload = json.dumps({
+                      "xff": self.headers.get("X-Forwarded-For"),
+                      "real_ip": self.headers.get("X-Real-IP"),
+                  }).encode()
+                  self.send_response(200)
+                  self.send_header("Content-Type", "application/json")
+                  self.send_header("Content-Length", str(len(payload)))
+                  self.end_headers()
+                  self.wfile.write(payload)
+
+              def log_message(self, *args):
+                  pass
+
+          HTTPServer(("127.0.0.1", 8000), Handler).serve_forever()
+          PY
+          python3 "${RUNNER_TEMP}/echo_server.py" &
+          echo $! > "${RUNNER_TEMP}/echo.pid"
+          mock_ready=0
+          for attempt in $(seq 1 20); do
+            if curl -s --max-time 1 http://127.0.0.1:8000/ping >/dev/null 2>&1; then
+              mock_ready=1
+              break
+            fi
+            sleep 0.5
+          done
+          test "${mock_ready}" = "1"
+          echoed="$(curl -s -H 'X-Forwarded-For: 203.0.113.9' -H 'X-Real-IP: 203.0.113.9' \
+            http://127.0.0.1:8088/api/echo)"
+          echo "echoed=${echoed}"
+          printf '%s' "${echoed}" | jq -e '.xff == "127.0.0.1" and .real_ip == "127.0.0.1"' >/dev/null
+          kill "$(cat "${RUNNER_TEMP}/echo.pid")"
+          mock_stopped=0
+          for attempt in $(seq 1 20); do
+            if ! curl -s --max-time 1 http://127.0.0.1:8000/ping >/dev/null 2>&1; then
+              mock_stopped=1
+              break
+            fi
+            sleep 0.5
+          done
+          test "${mock_stopped}" = "1"
+          echo "X-Forwarded-For overwrite: PASS"
+
+      - name: Tier B — systemd verify + real start/stop
+        run: |
+          set -euo pipefail
+          if [[ ! -d /run/systemd/system ]]; then
+            echo "ERROR: no systemd PID1 on this runner; Tier B must be verified, not skipped" >&2
+            exit 1
+          fi
+          set -a
+          . deploy/.env
+          set +a
+          export APP_ROOT APP_USER HEALTHCHECK_TIMER_ON_CALENDAR DB_BACKUP_TIMER_ON_CALENDAR
+          for tpl in deploy/systemd/*.tpl; do
+            out="/tmp/$(basename "${tpl%.tpl}")"
+            envsubst < "${tpl}" > "${out}"
+          done
+          grep -q '^TimeoutStopSec=60$' /tmp/jufe-algo.service
+          grep -q '^Restart=on-failure$' /tmp/jufe-algo.service
+          # 静态校验：unit 语法/依赖（不实际启动）；实际启动/停机在下面用 systemctl 验证。
+          systemd-analyze verify /tmp/jufe-algo.service /tmp/jufe-algo-healthcheck.service \
+            /tmp/jufe-algo-healthcheck.timer /tmp/wust-db-backup.service /tmp/wust-db-backup.timer
+
+          sudo install -m 0644 /tmp/jufe-algo.service /etc/systemd/system/jufe-algo.service
+          sudo systemctl daemon-reload
+          sudo systemctl start jufe-algo.service
+          ready=0
+          for attempt in $(seq 1 30); do
+            resp=""
+            if ! resp="$(curl -s --max-time 2 -w '\n%{http_code}' http://127.0.0.1:8000/healthz 2>/dev/null)"; then
+              resp=""
+            fi
+            code="${resp##*$'\n'}"
+            body="${resp%$'\n'*}"
+            if [[ "${code}" == "200" ]] && printf '%s' "${body}" | jq -e '.status == "ok"' >/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          test "${ready}" = "1"
+          echo "systemd service healthz: PASS"
+
+          start_ts="$(date +%s)"
+          sudo systemctl stop jufe-algo.service
+          elapsed=$(( $(date +%s) - start_ts ))
+          echo "systemctl stop elapsed=${elapsed}s (budget 10+15s + margin, TimeoutStopSec=60)"
+          test "${elapsed}" -lt 60
+          sudo journalctl -u jufe-algo.service --no-pager -n 200 > "${RUNNER_TEMP}/journal.log"
+          grep -q 'shutdown signal received' "${RUNNER_TEMP}/journal.log"
+          grep -q 'http stopped' "${RUNNER_TEMP}/journal.log"
+          echo "Tier B: PASS"
+
+  backup-restore-drill:
+    name: backup-restore-drill
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+          --health-start-period 10s
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.11"
+          cache: true
+
+      - name: Install runtime dependencies
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Wait for PostgreSQL
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 30); do
+            if pg_isready -h 127.0.0.1 -p 5432 -U postgres >/dev/null 2>&1; then
+              echo "postgres ready after ${attempt}s"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "ERROR: postgres did not become ready" >&2
+          exit 1
+
+      - name: Prepare env, migrate and seed source database
+        run: |
+          set -euo pipefail
+          APP_ROOT="${RUNNER_TEMP}/jufe-algo-backup"
+          DB_BACKUP_DIR="${APP_ROOT}/backups/database"
+          {
+            echo "APP_ROOT=${APP_ROOT}"
+            echo "DB_BACKUP_DIR=${DB_BACKUP_DIR}"
+          } >> "${GITHUB_ENV}"
+          mkdir -p "${APP_ROOT}/bin" "${DB_BACKUP_DIR}"
+          cat > deploy/.env <<EOF
+          APP_ROOT=${APP_ROOT}
+          APP_USER=$(id -un)
+          APP_ENV=prod
+          TRUST_FORWARDED_FOR=true
+          SERVER_HTTP_ADDR=127.0.0.1:8000
+          DATA_DIR=${APP_ROOT}/data
+          UPLOAD_DIR=${APP_ROOT}/data/uploads
+          EXPORT_DIR=${APP_ROOT}/data/exports
+          METRICS_ADDR=127.0.0.1:9090
+          LOG_LEVEL=info
+          SESSION_COOKIE_NAME=jufe_sid
+          PLUGIN_MIN_PROTOCOL=1
+          DB_MAX_CONNS=10
+          DB_MIN_CONNS=1
+          DB_LOCK_TIMEOUT=4s
+          POSTGRES_HOST=127.0.0.1
+          POSTGRES_PORT=5432
+          POSTGRES_USER=postgres
+          POSTGRES_PASSWORD=postgres
+          POSTGRES_DB=algo_src
+          BOOTSTRAP_ADMIN_USERNAME=drill_admin
+          BOOTSTRAP_ADMIN_NAME=演练管理员
+          BOOTSTRAP_ADMIN_PASSWORD=drill-password-2026
+          DB_BACKUP_RETENTION_DAYS=7
+          DB_BACKUP_KEEP_RECENT=5
+          DB_BACKUP_TIMER_ON_CALENDAR=daily
+          HEALTHCHECK_TIMER_ON_CALENDAR=*:0/10
+          EOF
+          CGO_ENABLED=0 go build -o "${APP_ROOT}/bin/jufe-algo" ./cmd/server
+          bash deploy/scripts/render-env.sh
+          bash deploy/scripts/migrate-db.sh
+          set -a
+          . "${APP_ROOT}/conf/.env"
+          set +a
+          "${APP_ROOT}/bin/jufe-algo" seed
+          # 造一点真实数据，保证内容指纹不是“只有种子管理员”。
+          PGPASSWORD=postgres psql -h 127.0.0.1 -p 5432 -U postgres -d algo_src <<'SQL'
+          INSERT INTO ops.system_configs(key, value) VALUES
+            ('drill.sample.a', '{"n": 1}'::jsonb),
+            ('drill.sample.b', '{"n": 2}'::jsonb)
+          ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
+          SQL
+
+      - name: Backup with fingerprints
+        run: |
+          set -euo pipefail
+          bash deploy/scripts/backup-db.sh
+          archive="$(ls -1t "${DB_BACKUP_DIR}"/db-*.tar.gz | head -n 1)"
+          echo "archive=${archive}"
+          tar -tzf "${archive}" | grep -q 'FINGERPRINTS.tsv'
+          tar -tzf "${archive}" | grep -q 'SHA256SUMS'
+          tar -tzf "${archive}" | grep -q 'algo_src.dump'
+
+      - name: Restore into a NEW database and verify fingerprints
+        run: |
+          set -euo pipefail
+          archive="$(ls -1t "${DB_BACKUP_DIR}"/db-*.tar.gz | head -n 1)"
+          bash deploy/scripts/db-restore.sh --dump "${archive}" --target-db algo_restored \
+            | tee "${RUNNER_TEMP}/restore.log"
+          grep -q 'fingerprint matches' "${RUNNER_TEMP}/restore.log"
+
+          # 独立复算：源库 vs 恢复库逐表 count+hash 必须完全一致（W7-06）。
+          set -a
+          . deploy/.env
+          set +a
+          # shellcheck source=deploy/scripts/lib.sh
+          source deploy/scripts/lib.sh
+          { echo 'table_name|row_count|fingerprint'; psql_db_query algo_src "$(db_fingerprint_sql)"; } \
+            > "${RUNNER_TEMP}/src.fp"
+          { echo 'table_name|row_count|fingerprint'; psql_db_query algo_restored "$(db_fingerprint_sql)"; } \
+            > "${RUNNER_TEMP}/restored.fp"
+          diff -u "${RUNNER_TEMP}/src.fp" "${RUNNER_TEMP}/restored.fp"
+          echo "source vs restored fingerprints: PASS"
+
+          # 恢复演练库不能覆盖生产库名（硬拒绝）。
+          if bash deploy/scripts/db-restore.sh --dump "${archive}" --target-db algo_src \
+            > "${RUNNER_TEMP}/refuse.log" 2>&1; then
+            echo "ERROR: restore into production database must be refused" >&2
+            exit 1
+          fi
+          grep -q '拒绝恢复到生产库' "${RUNNER_TEMP}/refuse.log"
+
+          # 目标库非空必须显式 --yes（非生产库）。
+          PGPASSWORD=postgres psql -h 127.0.0.1 -p 5432 -U postgres -d postgres \
+            -c 'CREATE DATABASE algo_busy'
+          PGPASSWORD=postgres psql -h 127.0.0.1 -p 5432 -U postgres -d algo_busy \
+            -c 'CREATE TABLE busy(x int); INSERT INTO busy VALUES (1);'
+          if bash deploy/scripts/db-restore.sh --dump "${archive}" --target-db algo_busy \
+            > "${RUNNER_TEMP}/busy.log" 2>&1; then
+            echo "ERROR: non-empty target without --yes must be refused" >&2
+            exit 1
+          fi
+          grep -q '需显式 --yes' "${RUNNER_TEMP}/busy.log"
+          bash deploy/scripts/db-restore.sh --dump "${archive}" --target-db algo_busy --yes
+
+      - name: Preserved DB cleanup guards
+        run: |
+          set -euo pipefail
+          PGPASSWORD=postgres psql -h 127.0.0.1 -p 5432 -U postgres -d postgres \
+            -c 'CREATE DATABASE algo_src_pre_v1'
+          PGPASSWORD=postgres psql -h 127.0.0.1 -p 5432 -U postgres -d algo_src_pre_v1 \
+            -c 'CREATE TABLE old_marker(x int); INSERT INTO old_marker VALUES (1);'
+
+          if bash deploy/scripts/drop-preserved-db.sh --name algo_src_pre_v1 --confirm wrong \
+            > "${RUNNER_TEMP}/drop1.log" 2>&1; then
+            echo "ERROR: mismatched --confirm must be refused" >&2
+            exit 1
+          fi
+          if bash deploy/scripts/drop-preserved-db.sh --name algo_src --confirm algo_src \
+            > "${RUNNER_TEMP}/drop2.log" 2>&1; then
+            echo "ERROR: dropping production database must be refused" >&2
+            exit 1
+          fi
+          test "$(PGPASSWORD=postgres psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -tA \
+            -c "SELECT count(*) FROM pg_database WHERE datname = 'algo_src_pre_v1'")" = "1"
+
+          bash deploy/scripts/drop-preserved-db.sh --name algo_src_pre_v1 --confirm algo_src_pre_v1
+          test "$(PGPASSWORD=postgres psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -tA \
+            -c "SELECT count(*) FROM pg_database WHERE datname = 'algo_src_pre_v1'")" = "0"
+          echo "preserved DB cleanup guards: PASS"
