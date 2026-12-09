@@ -40,6 +40,14 @@ const (
 // (unknown user, soft-deleted, non-ACTIVE, wrong password) maps to it.
 var ErrInvalidCredentials = problem.ErrUnauthenticated("用户名或密码错误。")
 
+// ErrNotLoggedIn is the 401 for an ABSENT session on GET /api/auth/session.
+//
+// It deliberately differs from ErrInvalidCredentials: the contract documents the
+// unauthenticated-session 401 example detail as 「请先登录。」 (errors.yaml
+// Unauthenticated). Reusing the credentials text there was F13 (契约不符). Login
+// failures must keep the uniform credentials wording instead (08 §2.1 #5).
+var ErrNotLoggedIn = problem.ErrUnauthenticated("请先登录。")
+
 // NormalizeUsername trims surrounding space; case folding is done in SQL
 // (lower(username)) because the unique index is on lower(username).
 func NormalizeUsername(username string) string { return strings.TrimSpace(username) }

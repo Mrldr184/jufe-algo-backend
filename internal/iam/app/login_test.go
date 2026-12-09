@@ -173,15 +173,25 @@ func TestLoginRepoErrorIsInternal(t *testing.T) {
 	}
 }
 
-// TestCurrentRequiresSession covers the anonymous GET branch.
+// TestCurrentRequiresSession covers the anonymous GET branch (F13).
+//
+// The unauthenticated session must carry the contract detail 「请先登录。」, not the
+// login-failure text: reusing ErrInvalidCredentials here was the F13 mismatch.
 func TestCurrentRequiresSession(t *testing.T) {
 	service := newService(&fakeUsers{}, &fakeSession{})
 	_, err := service.Current(context.Background())
 	if err == nil {
 		t.Fatal("expected failure")
 	}
-	if code := problem.AsError(err).Code; code != problem.Unauthenticated {
-		t.Fatalf("code = %s", code)
+	boundary := problem.AsError(err)
+	if boundary == nil {
+		t.Fatalf("anonymous Current must return a problem error, got %v", err)
+	}
+	if boundary.Code != problem.Unauthenticated {
+		t.Fatalf("code = %s", boundary.Code)
+	}
+	if boundary.Detail != "请先登录。" {
+		t.Fatalf("detail = %q, want 请先登录。 (F13 contract)", boundary.Detail)
 	}
 }
 

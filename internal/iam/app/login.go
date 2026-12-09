@@ -88,15 +88,18 @@ func (s *Service) Login(ctx context.Context, username, password string) (LoginRe
 	return LoginResult{User: user, CSRFToken: csrfToken}, nil
 }
 
-// Current returns the logged-in user and CSRF token, or ErrInvalidCredentials.
+// Current returns the logged-in user and CSRF token, or ErrNotLoggedIn (absent session).
 //
+// The anonymous branch must NOT reuse ErrInvalidCredentials: that would render the
+// login-failure detail 「用户名或密码错误。」 on an unauthenticated GET, while the
+// contract's 401 example is 「请先登录。」 (F13, errors.yaml Unauthenticated).
 // It reads the session (user_id) then the user row so the response always carries
 // current profile data (a rename must show immediately). session_version itself is
 // enforced by platform/session middleware on every private request (W1-B07).
 func (s *Service) Current(ctx context.Context) (LoginResult, error) {
 	userID := s.sessions.UserID(ctx)
 	if userID == "" {
-		return LoginResult{}, domain.ErrInvalidCredentials
+		return LoginResult{}, domain.ErrNotLoggedIn
 	}
 	user, err := s.users.FindByID(ctx, userID)
 	if err != nil {

@@ -170,6 +170,7 @@ func TestA02AnonymousSessionIs401Problem(t *testing.T) {
 	var body struct {
 		Code    string `json:"code"`
 		Status  int    `json:"status"`
+		Detail  string `json:"detail"`
 		TraceID string `json:"trace_id"`
 		Type    string `json:"type"`
 	}
@@ -178,6 +179,11 @@ func TestA02AnonymousSessionIs401Problem(t *testing.T) {
 	}
 	if body.Code != "UNAUTHENTICATED" || body.Status != http.StatusUnauthorized {
 		t.Fatalf("code/status = %q/%d, want UNAUTHENTICATED/401", body.Code, body.Status)
+	}
+	// F13 契约：未登录会话的 detail 必须是 errors.yaml Unauthenticated 的示例文案，
+	// 不能复用登录失败的「用户名或密码错误。」（后者只属于 POST）。
+	if body.Detail != "请先登录。" {
+		t.Fatalf("detail = %q, want 请先登录。 (F13: errors.yaml Unauthenticated example)", body.Detail)
 	}
 	if body.TraceID == "" || body.Type == "" {
 		t.Fatalf("problem must carry type+trace_id: %s", payload)
