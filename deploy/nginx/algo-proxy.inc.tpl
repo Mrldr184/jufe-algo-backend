@@ -1,4 +1,4 @@
-# Nginx 反代公共头（deploy-frontend.sh 渲染 -> snippets/<site>-proxy.inc）。
+# Nginx 反代公共头（后端 render-nginx.sh 渲染 -> snippets/<site>-proxy.inc）。
 #
 # /api/ 直通：proxy_pass 不带 URI，Nginx 原样转发请求路径（不拼 /v1）。
 proxy_http_version 1.1;

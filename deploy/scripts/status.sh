@@ -1,15 +1,35 @@
 #!/usr/bin/env bash
+# =============================================================================
+# deploy/scripts/status.sh — JUFE Algo greenfield 巡检（无 Redis / 旧队列）
+#
+# 两种模式：
+#   status.sh          人读全量巡检（unit / 容器 / 端口 / healthz / 磁盘 / timer / 备份）
+#   status.sh --cron   定时巡检（deploy/systemd/jufe-algo-healthcheck.timer 调用）：
+#                      只输出 WARN，无问题静默退出 0；有问题 exit 1 并写入 journal。
+#
+# 健康判据（W7-F04，三层一致）：
+#   /healthz 必须 HTTP 200 且 JSON status=ok（与 deploy-backend.sh、deploy-release.sh 一致，
+#   不能只看数据库连接）；PostgreSQL 用容器 healthcheck / pg_isready；磁盘 >=85% 告警。
+# greenfield 口径：无 Redis / 旧队列水位巡检；会话在 PostgreSQL（platform.sessions）。
+# =============================================================================
 set -euo pipefail
 
-# 状态巡检：systemctl / docker / ss，原则上不依赖 deploy/.env。
-# 两种模式：
-#   status.sh          人读全量巡检（单元/容器/端口/Redis 水位/asynq 概览）
-#   status.sh --cron   定时巡检（deploy/systemd/jufe-algo-healthcheck.timer 调用）：
-#                      只输出问题（WARN），无问题静默退出 0；有问题 exit 1 并写入 journal。
-# 2A 起 Redis 同时承载缓存 / SCS 会话 / Asynq 任务队列，水位与 asynq 概览需要
-# REDIS_PASSWORD，因此仅在 deploy/.env 存在时读取；缺 .env 时跳过而不是整脚本失败。
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 deploy_dir="$(cd "${script_dir}/.." && pwd)"
+repo_dir="$(cd "${deploy_dir}/.." && pwd)"
+
+# APP_ROOT 默认取仓库父目录（服务器上是 ${APP_ROOT}/tracker）；deploy/.env 存在时以它为准。
+APP_ROOT="${APP_ROOT:-$(cd "${repo_dir}/.." && pwd)}"
+SERVER_HTTP_ADDR="${SERVER_HTTP_ADDR:-127.0.0.1:8000}"
+
+if [[ -f "${deploy_dir}/.env" ]]; then
+  set -a
+  # shellcheck disable=SC1090,SC1091
+  source "${deploy_dir}/.env"
+  set +a
+fi
+APP_ROOT="${APP_ROOT:-$(cd "${repo_dir}/.." && pwd)}"
+health_addr="${SERVER_HTTP_ADDR:-127.0.0.1:8000}"
 
 cron_mode=false
 case "${1:-}" in
@@ -26,150 +46,160 @@ case "${1:-}" in
     ;;
 esac
 
-redis_password=""
-if [[ -f "${deploy_dir}/.env" ]]; then
-  set -a
-  # shellcheck disable=SC1090,SC1091
-  source "${deploy_dir}/.env"
-  set +a
-  redis_password="${REDIS_PASSWORD:-}"
-fi
-
 warn_count=0
 warn() {
   echo "WARN: $*"
   warn_count=$((warn_count + 1))
 }
 
-if [[ "${cron_mode}" == "true" ]]; then
-  backend_state="$(systemctl is-active jufe-algo.service 2>/dev/null || true)"
-  if [[ "${backend_state}" != "active" ]]; then
-    warn "jufe-algo.service is ${backend_state:-unknown} (expected active)"
+check_service() {
+  local state
+  state="$(systemctl is-active jufe-algo.service 2>/dev/null || true)"
+  if [[ "${state}" != "active" ]]; then
+    warn "jufe-algo.service is ${state:-unknown} (expected active)"
+    return 0
   fi
-else
+  [[ "${cron_mode}" == "true" ]] || echo "OK: jufe-algo.service is active"
+}
+
+check_healthz() {
+  if ! command -v curl >/dev/null 2>&1; then
+    warn "curl not found; /healthz check skipped"
+    return 0
+  fi
+  local resp code body
+  resp="$(curl -s --max-time 5 -w '\n%{http_code}' "http://${health_addr}/healthz" 2>/dev/null || true)"
+  code="${resp##*$'\n'}"
+  body="${resp%$'\n'*}"
+  if [[ "${code}" == "200" ]] && grep -Eq '"status"[[:space:]]*:[[:space:]]*"ok"' <<<"${body}"; then
+    [[ "${cron_mode}" == "true" ]] || echo "OK: /healthz HTTP 200 status=ok (${health_addr})"
+    return 0
+  fi
+  warn "/healthz http://${health_addr}/healthz -> HTTP ${code:-000}, expect HTTP 200 + status=ok; body=${body:0:200}"
+}
+
+check_postgres() {
+  local health
+  if command -v docker >/dev/null 2>&1 \
+    && docker ps --format '{{.Names}}' 2>/dev/null | grep -qx 'wust-algo-postgres'; then
+    health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' wust-algo-postgres 2>/dev/null || true)"
+    case "${health}" in
+      healthy)
+        [[ "${cron_mode}" == "true" ]] || echo "OK: PostgreSQL container is healthy"
+        ;;
+      none)
+        if docker exec wust-algo-postgres pg_isready -q >/dev/null 2>&1; then
+          [[ "${cron_mode}" == "true" ]] || echo "OK: PostgreSQL is accepting connections (no healthcheck configured)"
+        else
+          warn "PostgreSQL container is running but pg_isready failed"
+        fi
+        ;;
+      *)
+        warn "PostgreSQL container health=${health:-unknown} (expected healthy)"
+        ;;
+    esac
+    return 0
+  fi
+
+  # 宿主机 PostgreSQL 回退：用 conf/.env 的 DATABASE_URL 做连接探测（不做认证）。
+  if [[ -f "${APP_ROOT}/conf/.env" ]]; then
+    set -a
+    # shellcheck disable=SC1090,SC1091
+    source "${APP_ROOT}/conf/.env"
+    set +a
+  fi
+  if command -v pg_isready >/dev/null 2>&1 && [[ -n "${DATABASE_URL:-}" ]]; then
+    if pg_isready -q -d "${DATABASE_URL}" >/dev/null 2>&1; then
+      [[ "${cron_mode}" == "true" ]] || echo "OK: PostgreSQL is accepting connections (host)"
+    else
+      warn "pg_isready failed for PostgreSQL (host)"
+    fi
+    return 0
+  fi
+  warn "PostgreSQL container is not running and host pg_isready/DATABASE_URL unavailable"
+}
+
+check_disk() {
+  if ! command -v df >/dev/null 2>&1; then
+    warn "df not found; disk usage check skipped"
+    return 0
+  fi
+  if [[ ! -d "${APP_ROOT}" ]]; then
+    warn "APP_ROOT does not exist: ${APP_ROOT}"
+    return 0
+  fi
+  local usage
+  usage="$(df -Pk "${APP_ROOT}" | awk 'NR==2 {gsub(/%/, "", $5); print $5}')"
+  if [[ ! "${usage}" =~ ^[0-9]+$ ]]; then
+    warn "cannot parse disk usage for ${APP_ROOT}"
+    return 0
+  fi
+  if (( usage >= 85 )); then
+    warn "disk usage ${usage}% on ${APP_ROOT} (>=85%); clean backups/logs before it fills up"
+  else
+    [[ "${cron_mode}" == "true" ]] || echo "OK: disk usage ${usage}% on ${APP_ROOT}"
+  fi
+}
+
+check_timers() {
+  local unit state
+  for unit in jufe-algo-healthcheck.timer wust-db-backup.timer; do
+    state="$(systemctl is-active "${unit}" 2>/dev/null || true)"
+    if [[ "${state}" != "active" ]]; then
+      warn "${unit} is ${state:-unknown} (expected active)"
+    else
+      [[ "${cron_mode}" == "true" ]] || echo "OK: ${unit} is active"
+    fi
+  done
+}
+
+check_latest_backup() {
+  local latest age_hours now mtime
+  latest="${DB_BACKUP_DIR:-${APP_ROOT}/backups/database}/latest"
+  if [[ ! -e "${latest}" ]]; then
+    warn "no database backup found at ${latest}"
+    return 0
+  fi
+  now="$(date +%s)"
+  mtime="$(stat -Lc %Y "${latest}" 2>/dev/null || true)"
+  if [[ ! "${mtime}" =~ ^[0-9]+$ ]]; then
+    warn "cannot stat latest database backup: ${latest}"
+    return 0
+  fi
+  age_hours=$(( (now - mtime) / 3600 ))
+  if (( age_hours > 26 )); then
+    warn "latest database backup is ${age_hours}h old (>26h): ${latest}"
+  else
+    [[ "${cron_mode}" == "true" ]] || echo "OK: latest database backup ${age_hours}h old"
+  fi
+}
+
+if [[ "${cron_mode}" == "false" ]]; then
+  echo "==== units ===="
   systemctl --no-pager --full status jufe-algo.service || true
   systemctl --no-pager --full status wust-db-backup.timer || true
 
-  echo "---- legacy units (should be inactive/disabled after 1A) ----"
-  for old_unit in wust-user.service wust-core-data.service wust-gateway.service wust-agent.service; do
-    state="$(systemctl is-active "${old_unit}" 2>/dev/null || true)"
-    enabled="$(systemctl is-enabled "${old_unit}" 2>/dev/null || true)"
-    echo "${old_unit}: active=${state:-unknown} enabled=${enabled:-unknown}"
-  done
-fi
-
-redis_ready=false
-if command -v docker >/dev/null 2>&1; then
-  if [[ "${cron_mode}" == "false" ]]; then
-    echo "---- containers (2A target: wust-algo-postgres + wust-algo-redis only) ----"
+  if command -v docker >/dev/null 2>&1; then
+    echo "==== containers (greenfield: PostgreSQL only) ===="
     docker ps --filter "name=wust-algo" || true
-  fi
-
-  if docker ps -a --format '{{.Names}}' 2>/dev/null | grep -qx 'wust-algo-rabbitmq'; then
-    warn "legacy wust-algo-rabbitmq container still exists; deploy-backend.sh 会幂等清理（2A 已下线 RabbitMQ）"
-  fi
-
-  if docker ps --format '{{.Names}}' 2>/dev/null | grep -qx 'wust-algo-redis'; then
-    redis_ready=true
-  fi
-else
-  if [[ "${cron_mode}" == "true" ]]; then
-    warn "docker not found; Redis watermark check skipped"
   else
-    echo "---- containers: SKIP (docker not found) ----"
+    echo "==== containers: SKIP (docker not found) ===="
   fi
-fi
 
-if [[ "${cron_mode}" == "false" ]]; then
-  echo "---- listening ports (8000 only; 8001/8500/15672/18080 were retired) ----"
+  echo "==== listening ports ===="
   if command -v ss >/dev/null 2>&1; then
     ss -ltn
   fi
+
+  echo "==== health / postgres / disk / timers / backup ===="
 fi
 
-redis_cli() {
-  docker exec wust-algo-redis redis-cli --no-auth-warning -a "${redis_password}" "$@" 2>/dev/null
-}
-
-# 2A/3 批：noeviction 写满会直接拒绝写入（登录会话写不进 = 登录死锁），80% 水位必须告警。
-check_redis_memory() {
-  if [[ "${redis_ready}" != "true" ]]; then
-    if [[ "${cron_mode}" == "true" ]]; then
-      warn "wust-algo-redis container is not running; Redis memory watermark unknown"
-    else
-      echo "SKIP: wust-algo-redis container is not running"
-    fi
-    return 0
-  fi
-  if [[ -z "${redis_password}" ]]; then
-    if [[ "${cron_mode}" == "true" ]]; then
-      warn "REDIS_PASSWORD unavailable (deploy/.env missing); Redis memory watermark unknown"
-    else
-      echo "SKIP: deploy/.env missing or REDIS_PASSWORD unset"
-    fi
-    return 0
-  fi
-
-  local memory_info used_memory max_memory policy percent
-  memory_info="$(redis_cli INFO memory || true)"
-  used_memory="$(printf '%s\n' "${memory_info}" | awk -F: '/^used_memory:/{print $2}' | tr -d '\r')"
-  max_memory="$(printf '%s\n' "${memory_info}" | awk -F: '/^maxmemory:/{print $2}' | tr -d '\r')"
-  policy="$(redis_cli CONFIG GET maxmemory-policy || true)"
-
-  if ! [[ "${used_memory}" =~ ^[0-9]+$ && "${max_memory}" =~ ^[0-9]+$ ]]; then
-    warn "cannot parse Redis INFO memory output"
-  elif (( max_memory == 0 )); then
-    warn "Redis maxmemory=0 (unlimited); expected 512mb from docker-compose.infra.yml"
-  else
-    percent=$(( used_memory * 100 / max_memory ))
-    if (( percent >= 80 )); then
-      warn "Redis memory ${percent}% used (used_memory=${used_memory} maxmemory=${max_memory})"
-      warn "已超 80% 水位：清理统计缓存/排查大 key，noeviction 写满会导致登录会话写入失败"
-    elif [[ "${cron_mode}" == "false" ]]; then
-      echo "OK: Redis memory ${percent}% used (used_memory=${used_memory} maxmemory=${max_memory})"
-    fi
-  fi
-
-  if [[ "${cron_mode}" == "false" && -n "${policy}" ]]; then
-    printf '%s\n' "${policy}" | sed 's/^/  /'
-  fi
-  return 0
-}
-
-# 2A：asynq 队列概览，只用 redis-cli --scan 统计键数，不依赖 Go 进程（仅人读模式输出）。
-show_asynq_queues() {
-  if [[ "${cron_mode}" == "true" ]]; then
-    return 0
-  fi
-  if [[ "${redis_ready}" != "true" ]]; then
-    echo "SKIP: wust-algo-redis container is not running"
-    return 0
-  fi
-  if [[ -z "${redis_password}" ]]; then
-    echo "SKIP: deploy/.env missing or REDIS_PASSWORD unset"
-    return 0
-  fi
-  local total state count
-  total="$(redis_cli --scan --pattern 'asynq:*' | wc -l | tr -d ' ' || true)"
-  echo "asynq keys total: ${total:-0}"
-  for queue in spider summary; do
-    for state in pending active scheduled retry archived; do
-      count="$(redis_cli --scan --pattern "asynq:{${queue}}:${state}*" | wc -l | tr -d ' ' || true)"
-      echo "  queue=${queue} state=${state}: ${count:-0}"
-    done
-  done
-  return 0
-}
-
-if [[ "${cron_mode}" == "false" ]]; then
-  echo "---- redis memory watermark (WARN at >=80%) ----"
-fi
-check_redis_memory
-
-if [[ "${cron_mode}" == "false" ]]; then
-  echo "---- asynq queues (spider / summary) ----"
-fi
-show_asynq_queues
+check_service
+check_healthz
+check_postgres
+check_disk
+check_timers
+check_latest_backup
 
 if [[ "${cron_mode}" == "true" ]]; then
   if (( warn_count > 0 )); then
@@ -179,4 +209,4 @@ if [[ "${cron_mode}" == "true" ]]; then
   exit 0
 fi
 
-echo "---- status check finished (${warn_count} warning(s)) ----"
+echo "==== status check finished (${warn_count} warning(s)) ===="

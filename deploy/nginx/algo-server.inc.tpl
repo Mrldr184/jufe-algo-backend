@@ -1,7 +1,7 @@
 # =============================================================================
 # W1-B27 · Nginx server 上下文块（greenfield v2）
 #
-# 由 deploy-frontend.sh 渲染进 /etc/nginx/snippets/<site>-server.inc，站点模板在
+# 由后端 deploy/scripts/render-nginx.sh 渲染进 /etc/nginx/snippets/<site>-server.inc，站点模板在
 # `server { }` **内部** include。这里放 server 级指令：错误页、problem 文件、
 # 安全头、请求体上限。
 # 替换变量：${PROBLEM_JSON_ROOT}
