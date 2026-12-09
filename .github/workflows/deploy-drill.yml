@@ -526,6 +526,13 @@ jobs:
           . deploy/.env
           set +a
           export APP_ROOT APP_USER HEALTHCHECK_TIMER_ON_CALENDAR DB_BACKUP_TIMER_ON_CALENDAR
+          # 生产布局是 ${APP_ROOT}/tracker = 仓库 checkout；drill 里建同样的符号链接，
+          # 让 healthcheck/backup unit 的 ExecStart 路径真实存在（systemd-analyze verify
+          # 会检查可执行文件），而不是为了过校验去改 unit。
+          ln -sfn "$(pwd)" "${APP_ROOT}/tracker"
+          chmod +x "${APP_ROOT}/tracker/deploy/scripts/status.sh" \
+            "${APP_ROOT}/tracker/deploy/scripts/backup-db.sh"
+          ls -l "${APP_ROOT}/tracker/deploy/scripts/status.sh"
           for tpl in deploy/systemd/*.tpl; do
             out="/tmp/$(basename "${tpl%.tpl}")"
             envsubst < "${tpl}" > "${out}"
@@ -710,9 +717,12 @@ jobs:
           bash deploy/scripts/backup-db.sh
           archive="$(ls -1t "${DB_BACKUP_DIR}"/db-*.tar.gz | head -n 1)"
           echo "archive=${archive}"
-          tar -tzf "${archive}" | grep -q 'FINGERPRINTS.tsv'
-          tar -tzf "${archive}" | grep -q 'SHA256SUMS'
-          tar -tzf "${archive}" | grep -q 'algo_src.dump'
+          # 不要用 tar | grep -q：grep 命中即退出会让 tar 收到 SIGPIPE，pipefail 下
+          # 误报 "tar: stdout: write error"（exit 2）。先落盘清单再 grep。
+          tar -tzf "${archive}" > "${RUNNER_TEMP}/archive.list"
+          grep -q 'FINGERPRINTS.tsv' "${RUNNER_TEMP}/archive.list"
+          grep -q 'SHA256SUMS' "${RUNNER_TEMP}/archive.list"
+          grep -q 'algo_src.dump' "${RUNNER_TEMP}/archive.list"
 
       - name: Restore into a NEW database and verify fingerprints
         run: |
