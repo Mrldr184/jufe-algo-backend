@@ -380,11 +380,15 @@ jobs:
           fi
           echo "nginx SPA fallback: 200 sentinel PASS"
 
-          # 7) 429：连续 POST /api/auth/session 触发登录限流，响应为静态 problem+json
+          # 7) 429：Nginx 边缘登录限流（zone=algo_login，key=IP）→ 静态 problem+json。
+          # 应用层登录限流是 IP+username 且 burst 相同，会先于 Nginx 触发；这里每次用
+          # 不同 username 让应用层各自放行，专门验证 Nginx 边缘限流/静态错误页。
           got429=0
           for i in $(seq 1 15); do
             code="$(curl -s -o "${RUNNER_TEMP}/429.body" -D "${RUNNER_TEMP}/429.hdr" -X POST \
-              -H 'Content-Type: application/json' -d '{}' -w '%{http_code}' "${base}/api/auth/session")"
+              -H 'Content-Type: application/json' \
+              -d "{\"username\":\"limit-probe-${i}\",\"password\":\"x\"}" \
+              -w '%{http_code}' "${base}/api/auth/session")"
             if [[ "${code}" == "429" ]]; then
               got429=1
               break
