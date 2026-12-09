@@ -64,6 +64,8 @@ type Module struct {
 	Private *PrivateOrgHandler
 	// Claim is the claim-registration port the public auth handler consumes.
 	Claim ClaimRegistrar
+	// Purger removes a user's memberships on account deletion (08 §2.18).
+	Purger *orgapp.Purger
 }
 
 // New builds the module: repo -> use case.
@@ -91,6 +93,7 @@ func New(deps Deps) *Module {
 		Reader:  reader,
 		Private: orghttp.NewPrivateHandler(classService, rosterService, reader, deps.UserReader, deps.Sessions),
 		Claim:   &claimRegistrar{claims: claims},
+		Purger:  orgapp.NewPurger(deps.Database, members),
 	}
 }
 

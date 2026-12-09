@@ -69,7 +69,9 @@ func newDomains(database *db.DB, logger *slog.Logger, sessions *session.Manager)
 	enqueuers := newW5Enqueuers()
 	auditWriter := adm.NewAuditWriter(database.Pool(), logger)
 	purgers := purgerHolders{
+		org:  &deferredPurger{domain: "org"},
 		team: &deferredPurger{domain: "team"},
+		oji:  &deferredPurger{domain: "oji"},
 		ojd:  &deferredPurger{domain: "ojd"},
 		task: &deferredPurger{domain: "task"},
 	}
@@ -78,6 +80,7 @@ func newDomains(database *db.DB, logger *slog.Logger, sessions *session.Manager)
 	late := &lateModules{}
 
 	iamModule, orgModule := newIdentityModules(database, logger, sessions, auditWriter, purgers, late)
+	purgers.org.bind(orgModule.Purger)
 	teamModule := newTeamModule(database, logger, sessions, auditWriter, iamModule)
 	// Each purger is handed to IAM as soon as its domain exists; every holder is bound
 	// before the HTTP server starts, so the deletion transaction never sees a nil.
@@ -93,6 +96,7 @@ func newDomains(database *db.DB, logger *slog.Logger, sessions *session.Manager)
 	purgers.ojd.bind(modules.ojdata.UserPurger)
 	modules.ojiRun = newOJIRuntime(database, logger, sessions, iamModule, modules.ojdata, enqueuer)
 	modules.oji = modules.ojiRun.module
+	purgers.oji.bind(modules.oji.Purger)
 	modules.task = newTaskModule(database, logger, sessions, auditWriter, modules)
 	purgers.task.bind(modules.task.Purger)
 	modules.enqueuer = enqueuer
@@ -129,7 +133,7 @@ func newIdentityModules(database *db.DB, logger *slog.Logger, sessions *session.
 		// account deletion must purge their rows in the same transaction (08 §2.18);
 		// newDomains binds each holder right after its domain exists.
 		Purgers: iamapp.Purgers{
-			Team: purgers.team, OJD: purgers.ojd, Task: purgers.task,
+			Org: purgers.org, Team: purgers.team, OJI: purgers.oji, OJD: purgers.ojd, Task: purgers.task,
 			Culture: purgerFunc(late.deleteCulture), Content: purgerFunc(late.deleteContent),
 			Export: purgerFunc(late.deleteExport),
 		},
