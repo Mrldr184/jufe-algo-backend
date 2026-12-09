@@ -6,9 +6,8 @@ package api_test
 //   · 认领/教师注册 5r/m（IP，burst 5）—— 同一 IP 共享一个桶；
 //   · 普通私有 API 30r/s（IP，burst 60）—— 429 + Retry-After + RATE_LIMITED；
 //   · 登录 5r/m 回归（已有 permissions_test.go，这里补跨桶隔离）；
-//   · 插件 claim/token 5r/m（IP，burst 15）：应用层未实现（设计上由 Nginx 边缘承担，
-//     见 deploy/nginx/algo-locations.conf.tpl）。按 Lead 裁决只断言应用层现状（无 429）
-//     并在 REPORT 标注缺口，不把 Nginx 当已验证。
+//   · 插件 claim/token 5r/m（IP，burst 15）：应用层桶（W7-R21）；Nginx 30r/s 边缘模板
+//     只是叠加的第二层，本文件同时断言两层都在。
 
 import (
 	"encoding/json"
@@ -263,42 +262,65 @@ func TestG03ClientIPIdentityIsolation(t *testing.T) {
 	}
 }
 
-// TestG03PluginClaimTokenAppLayerGap documents the application-layer state.
-func TestG03PluginClaimTokenAppLayerGap(t *testing.T) {
-	testutil.RequirePostgres(t, "G-03 插件 claim/token 应用层现状")
+// TestG03PluginClaimTokenRateLimit covers 插件 claim/token 5r/m per IP + burst 15
+// (08 §2.1-5 / I-132, W7-R21)：应用层桶，Nginx 30r/s 只是叠加的第二层。
+func TestG03PluginClaimTokenRateLimit(t *testing.T) {
+	testutil.RequirePostgres(t, "G-03 插件 claim/token 限流")
 	st, _ := startServer(t)
+	st.pinClientIP("10.77.20.1") // 插件桶按 IP 建桶：固定同一客户端才能打满
 
-	sendPlugin := func(path string, body map[string]any) int {
-		req, err := http.NewRequest(http.MethodPost, st.baseURL+path, jsonBody(t, body))
-		if err != nil {
-			t.Fatalf("build plugin request: %v", err)
-		}
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("X-Plugin-Protocol-Version", "1")
-		st.injectClientIP(req)
-		resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
-		if err != nil {
-			t.Fatalf("POST %s: %v", path, err)
-		}
-		defer resp.Body.Close()
-		_, _ = io.Copy(io.Discard, resp.Body)
-		return resp.StatusCode
-	}
+	claimBody := map[string]any{"claim_code": "w7-rate-limit-claim"}
 
-	for i := 0; i < 20; i++ {
-		status := sendPlugin("/api/plugin/claims", map[string]any{"claim_code": "w7-missing-claim-code"})
-		if status == http.StatusTooManyRequests {
-			t.Fatalf("plugin claims request %d = 429: application layer unexpectedly implemented the 5r/m bucket; update the report and remove this gap test", i+1)
+	// burst 15：前 15 次进入业务层（4xx 也算，限流在鉴权/业务之前），第 16 次 429。
+	for attempt := 1; attempt <= 15; attempt++ {
+		resp, payload := st.pluginPost(t, "/api/plugin/claims", claimBody)
+		if resp.StatusCode == http.StatusTooManyRequests {
+			t.Fatalf("plugin claims 第 %d 次 = 429，burst 15 未生效; body=%s", attempt, payload)
 		}
 	}
-	for i := 0; i < 20; i++ {
-		status := sendPlugin("/api/plugin/tokens", map[string]any{"code": "w7-missing-code", "verifier": strings.Repeat("a", 43)})
-		if status == http.StatusTooManyRequests {
-			t.Fatalf("plugin tokens request %d = 429: application layer unexpectedly implemented the 5r/m bucket", i+1)
-		}
+	resp, payload := st.pluginPost(t, "/api/plugin/claims", claimBody)
+	if resp.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("plugin claims 第 16 次 = %d，want 429（应用层 5r/m burst 15 未生效）; body=%s",
+			resp.StatusCode, payload)
+	}
+	requireRateLimited(t, resp, payload, "plugin claims 第 16 次")
+
+	// claims 与 tokens 同属「插件凭据交换」一档：同一 IP 共享一个桶。
+	resp, _ = st.pluginPost(t, "/api/plugin/tokens", map[string]any{
+		"code": "w7-rate-limit-code", "verifier": strings.Repeat("a", 43)})
+	if resp.StatusCode != http.StatusTooManyRequests {
+		t.Errorf("plugin tokens 在 claims 打满同 IP 桶后 = %d，want 429（08 §2.1-5 同档）", resp.StatusCode)
 	}
 
-	// 静态配置证据（不是运行验证）：Nginx 边缘模板确有 plugin 5r/m + burst 15。
+	// 换客户端 IP 立即恢复：按 IP 建桶，不是全局熔断。
+	st.pinClientIP("10.77.20.2")
+	if resp, payload := st.pluginPost(t, "/api/plugin/claims", claimBody); resp.StatusCode == http.StatusTooManyRequests {
+		t.Fatalf("换一个 X-Forwarded-For 后仍是 429（桶没有按 IP 隔离）; body=%s", payload)
+	}
+
+	// 与登录桶互不影响（同 IP 两个方向都验证）。
+	st.pinClientIP("10.77.20.1")
+	if status, body := st.loginStatus(t, adminUsername, adminPassword); status != http.StatusOK {
+		t.Fatalf("插件桶打满后同 IP 登录 = %d，want 200（桶相互独立）; body=%s", status, body)
+	}
+	// 登录成功会种下会话 Cookie；后续 POST 没有 X-CSRF-Token 会被 CSRF 双提交拦成 403，
+	// 那不是本用例要验证的登录桶。先清 Cookie 再打登录桶。
+	st.resetCookies(t)
+	st.pinClientIP("10.77.20.3")
+	for i := 0; i < 5; i++ {
+		if status, _ := st.loginStatus(t, adminUsername, "wrong-plugin-"+itoa(i)); status != http.StatusUnauthorized {
+			t.Fatalf("wrong login %d = %d, want 401 inside burst", i+1, status)
+		}
+	}
+	if status, _ := st.loginStatus(t, adminUsername, adminPassword); status != http.StatusTooManyRequests {
+		t.Fatalf("6th login = %d, want 429（登录桶打满）", status)
+	}
+	if resp, payload := st.pluginPost(t, "/api/plugin/claims", claimBody); resp.StatusCode == http.StatusTooManyRequests {
+		t.Fatalf("登录桶打满后同 IP 的插件请求 = 429（桶相互独立被破坏）; body=%s", payload)
+	}
+
+	// 静态配置证据（不是运行验证）：Nginx 边缘模板同样保留 plugin 5r/m + burst 15，
+	// 应用层桶是叠加而不是替代（08 §2.1-5 边缘 + 应用两层）。
 	raw, err := readRepoFile(t, "deploy/nginx/algo-locations.conf.tpl")
 	if err != nil {
 		t.Fatalf("read nginx template: %v", err)
@@ -307,6 +329,45 @@ func TestG03PluginClaimTokenAppLayerGap(t *testing.T) {
 		if !strings.Contains(raw, want) {
 			t.Errorf("nginx template missing %q (static evidence only)", want)
 		}
+	}
+}
+
+// pluginPost posts a plugin-credential request with the protocol header the public
+// tree requires (the version gate sits INSIDE limits.auth, so a request counts even
+// when the gate would reject it — verified implicitly by the burst loop above).
+func (s *stack) pluginPost(t *testing.T, path string, body map[string]any) (*http.Response, []byte) {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodPost, s.baseURL+path, jsonBody(t, body))
+	if err != nil {
+		t.Fatalf("build plugin request: %v", err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Plugin-Protocol-Version", "1")
+	s.injectClientIP(req)
+	resp, err := s.client.Do(req)
+	if err != nil {
+		t.Fatalf("POST %s: %v", path, err)
+	}
+	defer resp.Body.Close()
+	payload, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read POST %s: %v", path, err)
+	}
+	return resp, payload
+}
+
+// requireRateLimited asserts the 429 contract: Retry-After + problem+json + RATE_LIMITED (ADR-010).
+func requireRateLimited(t *testing.T, resp *http.Response, payload []byte, what string) {
+	t.Helper()
+	if resp.Header.Get("Retry-After") == "" {
+		t.Errorf("%s 429 missing Retry-After (ADR-010)", what)
+	}
+	if ct := resp.Header.Get("Content-Type"); ct != "application/problem+json" {
+		t.Errorf("%s 429 Content-Type = %q, want application/problem+json", what, ct)
+	}
+	problemBody := decodeProblem(t, payload)
+	if problemBody["code"] != "RATE_LIMITED" || problemBody["status"] != float64(http.StatusTooManyRequests) {
+		t.Errorf("%s 429 code/status = %v/%v, want RATE_LIMITED/429", what, problemBody["code"], problemBody["status"])
 	}
 }
 

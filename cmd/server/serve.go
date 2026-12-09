@@ -6,7 +6,14 @@ package main
 // (IAM/ORG/TEAM/OJD/OJI/TASK/ADM, then the W5 CUL/CNT/EXP attach) -> River ->
 // router -> HTTP server.
 // Shutdown order: HTTP Shutdown(<=10s) -> River.Stop(<=15s, hard stop on timeout)
-// -> deferred pgxpool.Close.
+// -> cancel the River parent ctx -> deferred pgxpool.Close.
+//
+// River MUST NOT inherit the signal ctx (W7-R46): canceling it at SIGTERM aborts the
+// maintenance services' in-flight transactions ("maintenance.PeriodicJobEnqueuer:
+// Error starting transaction error=context canceled" — PeriodicJobEnqueuer's
+// staggered start is a CancellableSleep, so an early signal goes straight into its
+// first INSERT with a dead ctx) and leaves no room for SoftStopTimeout to work.
+// River therefore gets its own ctx, canceled only after Stop returns (03 §1.7).
 
 import (
 	"context"
@@ -36,8 +43,11 @@ func runServe() error {
 	if err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop, riverCtx, cancelRiver := serveContexts()
 	defer stop()
+	// Covers every early return (config/db/admin failures) as well as the happy path:
+	// the River ctx is canceled before the deferred pool.Close runs (defers are LIFO).
+	defer cancelRiver()
 
 	database, err := openServeDatabase(ctx, cfg, logger)
 	if err != nil {
@@ -66,7 +76,7 @@ func runServe() error {
 	// The export HTTP handler owns its own store; this root instance only drives the
 	// hourly expiry sweep (the store is stateless over the shared pool).
 	idempotency := httpapi.NewIdempotencyStore(pool, clock.System{})
-	riverClient, err := startRiverWithDomains(ctx, pool, logger, metricsRegistry, modules, idempotency)
+	riverClient, err := startRiverWithDomains(riverCtx, pool, logger, metricsRegistry, modules, idempotency)
 	if err != nil {
 		return err
 	}
@@ -77,10 +87,27 @@ func runServe() error {
 
 	httpErr := serveUntilSignal(ctx, server, logger)
 	riverErr := stopRiver(riverClient, logger)
+	// Only now: the soft stop (15s) is what lets in-flight jobs finish; canceling the
+	// parent ctx first would kill them and turn River.Stop into a no-op deadline race.
+	cancelRiver()
 	if httpErr != nil {
 		return httpErr
 	}
 	return riverErr
+}
+
+// serveContexts wires the two contexts the process needs at shutdown:
+//
+//   - ctx: the signal ctx (SIGTERM/SIGINT). HTTP shutdown, the metrics listener and
+//     the rate-limit sweeper follow it — they must stop the moment the signal lands.
+//   - riverCtx: an independent child of context.Background(). River's maintenance
+//     services and workers keep it until River.Stop returns, so an in-flight periodic
+//     INSERT / job is never canceled mid-transaction (W7-R46) and SoftStopTimeout
+//     really applies. cancelRiver is called after stopRiver (runServe), never before.
+func serveContexts() (ctx context.Context, stop func(), riverCtx context.Context, cancelRiver func()) {
+	ctx, stop = signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	riverCtx, cancelRiver = context.WithCancel(context.Background())
+	return ctx, stop, riverCtx, cancelRiver
 }
 
 // openServeDatabase opens the tx-aware platform/db facade and fails fast on a dead

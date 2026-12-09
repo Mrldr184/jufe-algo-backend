@@ -36,7 +36,7 @@ const (
 	// (flag -migrations > env MIGRATIONS_DIR > this default), always resolved to
 	// an absolute path so a wrong cwd can never silently skip migrations.
 	//
-	// TODO(W1-B27): embed migrations into the binary (go:embed) to remove the
+	// TODO: embed migrations into the binary (go:embed) to remove the
 	// cwd/filesystem dependency entirely.
 	defaultMigrationsDir = "migrations"
 

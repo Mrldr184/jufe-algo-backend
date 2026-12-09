@@ -161,7 +161,7 @@ func TestW4TeamChain(t *testing.T) {
 
 	// 待审批队列清空、组长红点归零；申请人红点=1（已处理未读）→ viewed 清零。
 	//
-	// REVIEW 语义（08 §2.12-2 申请制 + Lead F-1 裁决）：**缺省只返回待我审批（PENDING）**；
+	// REVIEW 语义（08 §2.12-2 申请制 + 负责人 F-1 裁决）：**缺省只返回待我审批（PENDING）**；
 	// 显式 status 按值过滤；status=ALL 返回该队全部历史。刚审批掉唯一一条申请后，
 	// 缺省 REVIEW 必须是 0 行，历史只能靠显式 status 取回。
 	emptyReviewHeaders, emptyReviewPayload := w4MustOK(t, leader, http.MethodGet,

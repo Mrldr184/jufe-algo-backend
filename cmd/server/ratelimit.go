@@ -3,8 +3,15 @@ package main
 // Request rate limits (08 §2.1-5). Numbers come from the spec, not from tuning:
 //   login                 5/min per IP+account, burst 5
 //   claim / teacher reg   5/min per IP,          burst 5
+//   plugin claim/token    5/min per IP,          burst 15   (W7-R21)
 //   normal private API   30/s  per IP,           burst 60
 // Export limits (10/h per user + 1 in flight) belong to W5/W6 and are NOT here.
+//
+// The plugin bucket is the application-layer half of 08 §2.1-5 / I-132
+// (「插件 claim/token 5r/m（IP，burst 15），应用层，另受 Nginx 30r/s 叠加」).
+// The edge limit is a second layer, never the only defense: claim_code / verifier
+// are high-entropy so brute force is not the risk — a single IP hammering these two
+// UPDATE paths (或边缘配置漂移后裸奔) is.
 //
 // Client IP policy (must stay explicit, never guess):
 //   - default: the connection peer (RemoteAddr). X-Forwarded-For is IGNORED,
@@ -22,7 +29,7 @@ package main
 // chosen value — every forged value becomes a fresh bucket, which defeats both the
 // 5/min login limit and its "failures count too" enumeration resistance. The deploy
 // templates enforce the overwrite (deploy/scripts/check-nginx.sh asserts it and
-// preflight.sh fails if the template regresses); see deploy/ENV.md §6.
+// preflight.sh fails if the template regresses); see deploy/ENV.md §1.
 //
 // If a CDN/SLB is ever added in front: do NOT trust the raw header. Enable
 // ngx_http_realip_module in nginx (`set_real_ip_from <trusted CIDR>` plus
@@ -54,6 +61,10 @@ const (
 	// registrationPerMinute covers claim and teacher registration (5r/m per IP).
 	registrationPerMinute = 5
 	registrationBurst     = 5
+	// pluginPerMinute covers the browser-extension claim/token exchange (5r/m per IP,
+	// burst 15) — 08 §2.1-5 / I-132, W7-R21.
+	pluginPerMinute = 5
+	pluginBurst     = 15
 	// apiPerSecond is the普通 API 30r/s per IP with burst 60.
 	apiPerSecond = 30
 	apiBurst     = 60
@@ -65,13 +76,16 @@ const (
 	loginPath          = "/api/auth/session"
 	claimPath          = "/api/auth/claim-registrations"
 	teacherPath        = "/api/auth/teacher-registrations"
+	pluginClaimPath    = "/api/plugin/claims"
+	pluginTokenPath    = "/api/plugin/tokens"
 	forwardedForHeader = "X-Forwarded-For"
 )
 
-// rateLimits holds the three spec-mandated buckets.
+// rateLimits holds the four spec-mandated buckets.
 type rateLimits struct {
 	login        *ratelimit.Limiter
 	registration *ratelimit.Limiter
+	plugin       *ratelimit.Limiter
 	api          *ratelimit.Limiter
 	trustProxy   bool
 	logger       *slog.Logger
@@ -87,6 +101,8 @@ func newRateLimits(trustProxy bool, logger *slog.Logger) *rateLimits {
 			Limit: rate.Every(time.Minute / loginPerMinute), Burst: loginBurst}),
 		registration: ratelimit.New(ratelimit.Config{
 			Limit: rate.Every(time.Minute / registrationPerMinute), Burst: registrationBurst}),
+		plugin: ratelimit.New(ratelimit.Config{
+			Limit: rate.Every(time.Minute / pluginPerMinute), Burst: pluginBurst}),
 		api:        ratelimit.New(ratelimit.Config{Limit: rate.Limit(apiPerSecond), Burst: apiBurst}),
 		trustProxy: trustProxy,
 		logger:     logger,
@@ -98,8 +114,10 @@ func trustForwardedFor() bool {
 	return strings.EqualFold(strings.TrimSpace(os.Getenv("TRUST_FORWARDED_FOR")), "true")
 }
 
-// auth wraps the public handler: login and both registrations are limited,
-// every other public path passes through untouched.
+// auth wraps the public handler: login, both registrations and the two plugin
+// credential endpoints are limited; every other public path passes through untouched.
+// Wrapping order matters for auth semantics: the plugin protocol gate lives INSIDE
+// this middleware (serve.go), so a stale/wrong version still consumes a token.
 func (l *rateLimits) auth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -111,6 +129,12 @@ func (l *rateLimits) auth(next http.Handler) http.Handler {
 			// Registrations count on IP only (08 §2.1-5) and count failures too.
 			if !l.registration.Allow(l.clientIP(r)) {
 				l.reject(w, r, "注册请求过于频繁，请稍后再试。")
+				return
+			}
+		case r.Method == http.MethodPost && (r.URL.Path == pluginClaimPath || r.URL.Path == pluginTokenPath):
+			// Plugin claim/token counts on IP only, failures included (08 §2.1-5 / I-132).
+			if !l.plugin.Allow(l.clientIP(r)) {
+				l.reject(w, r, "插件请求过于频繁，请稍后再试。")
 				return
 			}
 		}
@@ -196,6 +220,7 @@ func (l *rateLimits) sweepLoop(ctx context.Context) {
 		case <-ticker.C:
 			l.login.Sweep()
 			l.registration.Sweep()
+			l.plugin.Sweep()
 			l.api.Sweep()
 		}
 	}

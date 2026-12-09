@@ -8,7 +8,7 @@ package e2e_test
 // 匹配），actor_id / actor_name / actor_role 来自真实 session→IAM 解析，request_id
 // 与请求头 X-Request-ID 精确一致；detail 用严格允许键集合校验。
 //
-// 团队治理按 Lead 裁决保留两套 action 名：组长路径 team.*，既有管理员路径
+// 团队治理按负责人裁决保留两套 action 名：组长路径 team.*，既有管理员路径
 // admin.team.*（前端 action 过滤兼容），两条路径都必须在测试里覆盖。
 
 import (

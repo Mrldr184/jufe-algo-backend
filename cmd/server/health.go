@@ -11,10 +11,11 @@ import (
 	"jufe-algo/internal/platform/db"
 )
 
-// expectedMigrationVersion is the goose baseline this binary ships.
+// expectedMigrationVersion is the goose baseline this binary ships (migrations/
+// currently holds a single baseline, 00001_init.sql).
 //
-// TODO(W5): derive it from embedded migrations once go:embed lands (W1-B27/W5);
-// a hard-coded constant is deliberate for W1 so a stale schema is visible.
+// TODO: derive it from embedded migrations once go:embed lands; the hard-coded
+// constant is deliberate so a stale schema is visible in /healthz.
 const expectedMigrationVersion int64 = 1
 
 // dbHealthProbe reports connection pool health.

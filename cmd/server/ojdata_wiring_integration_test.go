@@ -2,7 +2,7 @@
 
 package main
 
-// 组合根接线回归（Lead 2026-12-09 独立 golden 套件发现的两个 P0）：
+// 组合根接线回归（负责人 2026-12-09 独立 golden 套件发现的两个 P0）：
 //
 //	① ojdata.Deps.ClassMembers 未传 → GET /api/classes/{id}/statistics 命中 nil 接口，panic；
 //	② ojdata.Deps.SignalSink 未传 → 成就 Signals 作业永远 dry-run，ojdata.achievement_unlocks 空表。

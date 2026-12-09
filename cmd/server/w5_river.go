@@ -203,7 +203,10 @@ func (w *exportJobWorker) Work(ctx context.Context, job *river.Job[exportJobArgs
 	return nil
 }
 
-// exportCleanupWorker runs the hourly expired-artifact sweep.
+// exportCleanupWorker runs the hourly EXP housekeeping sweep: reclaim stale
+// QUEUED/RUNNING jobs as FAILED/TIMEOUT (W5-R10c), then delete expired artifacts
+// and, 30 days later, the job rows. One job so a stuck job is reclaimed on the
+// same cadence as the files it would have produced.
 type exportCleanupWorker struct {
 	river.WorkerDefaults[exportCleanupArgs]
 	cleaner exportCleaner
@@ -290,7 +293,7 @@ func w5PeriodicJobs() []*river.PeriodicJob {
 // Periodic jobs wired here (2026-12 现状):
 //   - OJI: 过期清理 10min、到期扫描 1h、补投 1h、赛历 CF/AT 每小时第 20 分、力扣 6h 第 25 分；
 //   - OJD: 榜单快照 60s（W3b-03）、成就 Signals 每小时（W3b-06）；
-//   - W5: 导出 ZIP 清理 1h、幂等键清理 1h。
+//   - W5: 导出卡死回收 + ZIP 清理 1h（同一作业，见 exportCleanupWorker）、幂等键清理 1h。
 func startRiverWithDomains(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger,
 	metricSet *metrics.Metrics, modules *domainModules,
 	idempotency *httpapi.IdempotencyStore) (*river.Client[pgx.Tx], error) {
