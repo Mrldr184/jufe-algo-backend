@@ -409,96 +409,6 @@ func (q *Queries) ListArticlesForStaff(ctx context.Context, arg ListArticlesForS
 	return items, nil
 }
 
-const listFavoriteArticles = `-- name: ListFavoriteArticles :many
-SELECT a.id, a.category, a.status, a.title, a.summary, a.content_md, a.cover_asset_id, a.author_id, a.author_name, a.pinned, a.published_at, a.reviewer_id, a.reject_reason, a.view_count, a.like_count, a.favorite_count, a.tags, a.created_at, a.updated_at, f.created_at AS favorited_at
-FROM culture.favorites f
-JOIN culture.articles a ON a.id = f.article_id
-WHERE f.user_id = $1::uuid
-  AND ($2::uuid IS NULL
-       OR (f.created_at, a.id) < (
-            $3::timestamptz,
-            $2::uuid))
-ORDER BY f.created_at DESC, a.id DESC
-LIMIT $4::int
-`
-
-type ListFavoriteArticlesParams struct {
-	UserID            uuid.UUID  `json:"user_id"`
-	BeforeArticleID   *uuid.UUID `json:"before_article_id"`
-	BeforeFavoritedAt *time.Time `json:"before_favorited_at"`
-	PageSize          int32      `json:"page_size"`
-}
-
-type ListFavoriteArticlesRow struct {
-	ID            uuid.UUID   `json:"id"`
-	Category      string      `json:"category"`
-	Status        string      `json:"status"`
-	Title         string      `json:"title"`
-	Summary       pgtype.Text `json:"summary"`
-	ContentMd     pgtype.Text `json:"content_md"`
-	CoverAssetID  *uuid.UUID  `json:"cover_asset_id"`
-	AuthorID      uuid.UUID   `json:"author_id"`
-	AuthorName    string      `json:"author_name"`
-	Pinned        bool        `json:"pinned"`
-	PublishedAt   *time.Time  `json:"published_at"`
-	ReviewerID    *uuid.UUID  `json:"reviewer_id"`
-	RejectReason  pgtype.Text `json:"reject_reason"`
-	ViewCount     int32       `json:"view_count"`
-	LikeCount     int32       `json:"like_count"`
-	FavoriteCount int32       `json:"favorite_count"`
-	Tags          []string    `json:"tags"`
-	CreatedAt     time.Time   `json:"created_at"`
-	UpdatedAt     time.Time   `json:"updated_at"`
-	FavoritedAt   time.Time   `json:"favorited_at"`
-}
-
-// 我的收藏：文章全字段 + 收藏时间，游标 (favorites.created_at, article_id)。
-func (q *Queries) ListFavoriteArticles(ctx context.Context, arg ListFavoriteArticlesParams) ([]ListFavoriteArticlesRow, error) {
-	rows, err := q.db.Query(ctx, listFavoriteArticles,
-		arg.UserID,
-		arg.BeforeArticleID,
-		arg.BeforeFavoritedAt,
-		arg.PageSize,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ListFavoriteArticlesRow{}
-	for rows.Next() {
-		var i ListFavoriteArticlesRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.Category,
-			&i.Status,
-			&i.Title,
-			&i.Summary,
-			&i.ContentMd,
-			&i.CoverAssetID,
-			&i.AuthorID,
-			&i.AuthorName,
-			&i.Pinned,
-			&i.PublishedAt,
-			&i.ReviewerID,
-			&i.RejectReason,
-			&i.ViewCount,
-			&i.LikeCount,
-			&i.FavoriteCount,
-			&i.Tags,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.FavoritedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const listPublishedArticles = `-- name: ListPublishedArticles :many
 WITH published AS (
     SELECT a.id, a.category, a.status, a.title, a.summary, a.content_md, a.cover_asset_id, a.author_id, a.author_name, a.pinned, a.published_at, a.reviewer_id, a.reject_reason, a.view_count, a.like_count, a.favorite_count, a.tags, a.created_at, a.updated_at, COALESCE(a.published_at, a.created_at) AS sort_at
@@ -507,6 +417,11 @@ WITH published AS (
       AND a.category <> 'HONOR'
       AND ($5::text IS NULL OR a.category = $5::text)
       AND ($6::boolean IS NULL OR a.pinned = $6::boolean)
+      AND ($7::uuid IS NULL
+           OR EXISTS (
+               SELECT 1 FROM culture.favorites f
+               WHERE f.article_id = a.id AND f.user_id = $7::uuid
+           ))
 )
 SELECT id, category, status, title, summary, content_md, cover_asset_id, author_id, author_name, pinned, published_at, reviewer_id, reject_reason, view_count, like_count, favorite_count, tags, created_at, updated_at, sort_at FROM published
 WHERE ($1::uuid IS NULL
@@ -525,6 +440,7 @@ type ListPublishedArticlesParams struct {
 	PageSize     int32       `json:"page_size"`
 	Category     pgtype.Text `json:"category"`
 	Pinned       pgtype.Bool `json:"pinned"`
+	ViewerID     *uuid.UUID  `json:"viewer_id"`
 }
 
 type ListPublishedArticlesRow struct {
@@ -554,6 +470,8 @@ type ListPublishedArticlesRow struct {
 // category 为空表示不限（HONOR 恒排除）；游标三元组 (pinned, sort_at, id)，before_id 为空即首屏
 // （此时 before_pinned 传 false 即可，不参与比较）。
 // sort_at = COALESCE(published_at, created_at)，保证 published_at 为历史脏数据时仍可翻页。
+// viewer_id 非空时只保留该用户在 culture.favorites 有记录的已发布文章（收藏过滤，
+// 附录 J P12）；**排序键与游标不变**（不按收藏时间排序），故不需要收藏时间列。
 func (q *Queries) ListPublishedArticles(ctx context.Context, arg ListPublishedArticlesParams) ([]ListPublishedArticlesRow, error) {
 	rows, err := q.db.Query(ctx, listPublishedArticles,
 		arg.BeforeID,
@@ -562,6 +480,7 @@ func (q *Queries) ListPublishedArticles(ctx context.Context, arg ListPublishedAr
 		arg.PageSize,
 		arg.Category,
 		arg.Pinned,
+		arg.ViewerID,
 	)
 	if err != nil {
 		return nil, err

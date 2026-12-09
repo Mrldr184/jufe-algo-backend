@@ -541,3 +541,16 @@ func (q *Queries) UpdateUserRoleStatus(ctx context.Context, arg UpdateUserRoleSt
 	)
 	return err
 }
+
+const userExistsIncludingDeleted = `-- name: UserExistsIncludingDeleted :one
+SELECT EXISTS(SELECT 1 FROM iam.users WHERE id = $1::uuid)
+`
+
+// 删号幂等的存在性检查（W7-R23）：软删后 GetUserByID 查不到，但 id 仍占用；
+// 重复 DELETE 必须 204 且不再执行 Purger，只有真正不存在的 id 才 404。
+func (q *Queries) UserExistsIncludingDeleted(ctx context.Context, id uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, userExistsIncludingDeleted, id)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}

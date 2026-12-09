@@ -48,6 +48,8 @@ SELECT * FROM culture.articles WHERE id = sqlc.arg(id)::uuid FOR UPDATE;
 -- category 为空表示不限（HONOR 恒排除）；游标三元组 (pinned, sort_at, id)，before_id 为空即首屏
 -- （此时 before_pinned 传 false 即可，不参与比较）。
 -- sort_at = COALESCE(published_at, created_at)，保证 published_at 为历史脏数据时仍可翻页。
+-- viewer_id 非空时只保留该用户在 culture.favorites 有记录的已发布文章（收藏过滤，
+-- 附录 J P12）；**排序键与游标不变**（不按收藏时间排序），故不需要收藏时间列。
 WITH published AS (
     SELECT a.*, COALESCE(a.published_at, a.created_at) AS sort_at
     FROM culture.articles a
@@ -55,6 +57,11 @@ WITH published AS (
       AND a.category <> 'HONOR'
       AND (sqlc.narg(category)::text IS NULL OR a.category = sqlc.narg(category)::text)
       AND (sqlc.narg(pinned)::boolean IS NULL OR a.pinned = sqlc.narg(pinned)::boolean)
+      AND (sqlc.narg(viewer_id)::uuid IS NULL
+           OR EXISTS (
+               SELECT 1 FROM culture.favorites f
+               WHERE f.article_id = a.id AND f.user_id = sqlc.narg(viewer_id)::uuid
+           ))
 )
 SELECT * FROM published
 WHERE (sqlc.narg(before_id)::uuid IS NULL
@@ -164,16 +171,3 @@ UPDATE culture.articles SET favorite_count = favorite_count + 1 WHERE id = sqlc.
 
 -- name: DecArticleFavorite :execrows
 UPDATE culture.articles SET favorite_count = GREATEST(favorite_count - 1, 0) WHERE id = sqlc.arg(id)::uuid;
-
--- name: ListFavoriteArticles :many
--- 我的收藏：文章全字段 + 收藏时间，游标 (favorites.created_at, article_id)。
-SELECT a.*, f.created_at AS favorited_at
-FROM culture.favorites f
-JOIN culture.articles a ON a.id = f.article_id
-WHERE f.user_id = sqlc.arg(user_id)::uuid
-  AND (sqlc.narg(before_article_id)::uuid IS NULL
-       OR (f.created_at, a.id) < (
-            sqlc.narg(before_favorited_at)::timestamptz,
-            sqlc.narg(before_article_id)::uuid))
-ORDER BY f.created_at DESC, a.id DESC
-LIMIT sqlc.arg(page_size)::int;

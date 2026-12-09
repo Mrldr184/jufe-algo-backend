@@ -47,6 +47,16 @@ WHERE claim_code_hash = $1 AND claimed_at IS NULL AND status = 'PENDING'
   AND (code_expires_at IS NULL OR code_expires_at > now())
 RETURNING *;
 
+-- name: LockPluginAuthorizationSlot :exec
+-- 单 ACTIVE 不变式的事务级串行化点（08 §2.8-7）：同一 (user_id, platform) 的
+-- 「发起授权」与「token 交换」共用同一把 advisory xact 锁，且必须在任何授权行
+-- 读写之前取得（先锁后读，否则 READ COMMITTED 下两条不同 PENDING 行的
+-- NOT EXISTS 守卫各自成立，仍会留下两条 ACTIVE）。
+-- key = user_id || ':' || platform；hashtextextended 返回 int8，与
+-- pg_advisory_xact_lock(bigint) 精确匹配（哈希碰撞只会多串行化一对无关用户）。
+-- 事务级锁：COMMIT/ROLLBACK 释放，不绑定会话（PgBouncer 事务池安全）。
+SELECT pg_advisory_xact_lock(hashtextextended(sqlc.arg(lock_key)::text, 0));
+
 -- name: ActivatePluginAuthorization :one
 -- code + PKCE 交换：一次性（consumed_at 为空）且未过期才成功。
 -- 原子守卫（08 §2.8-7）：同一 (user_id, platform) 已有其它 ACTIVE 授权时本次交换失败

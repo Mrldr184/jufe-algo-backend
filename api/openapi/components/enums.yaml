@@ -45,8 +45,9 @@ RosterBatchKind:
 RosterBatchStatus:
   type: string
   description: |
-    名单批次状态（org.roster_batches.status CHECK）。PREVIEWED=已解析待确认；COMMITTED=已提交（唯一终态）；
-    FAILED=解析/校验失败。状态机见 08 §3（CAS PREVIEWED→COMMITTED，无回退）。
+    名单批次状态（org.roster_batches.status CHECK）。PREVIEWED=已解析待确认；COMMITTED=已提交；
+    **COMMITTED / FAILED 均为终态**（FAILED=解析/校验失败，只保留文件元数据与审计，见 08 §2.4-1）。
+    状态机见 08 §3（CAS PREVIEWED→COMMITTED 或 →FAILED，终态无回退）。
   enum: [PREVIEWED, COMMITTED, FAILED]
   example: PREVIEWED
 

@@ -75,6 +75,11 @@ SET deleted_at = sqlc.arg(deleted_at)::timestamptz,
 WHERE id = sqlc.arg(id)::uuid
   AND deleted_at IS NULL;
 
+-- name: UserExistsIncludingDeleted :one
+-- 删号幂等的存在性检查（W7-R23）：软删后 GetUserByID 查不到，但 id 仍占用；
+-- 重复 DELETE 必须 204 且不再执行 Purger，只有真正不存在的 id 才 404。
+SELECT EXISTS(SELECT 1 FROM iam.users WHERE id = sqlc.arg(id)::uuid);
+
 -- name: ListUsers :many
 SELECT id, username, name, email, role, status, student_id, avatar_url, password_hash,
        password_changed_at, password_change_count, session_version, is_test, created_at

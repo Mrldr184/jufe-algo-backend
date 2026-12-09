@@ -1162,6 +1162,21 @@ func (e GetBroadcastsParamsScope) Valid() bool {
 	}
 }
 
+// Defines values for GetCultureArticlesParamsFavorited.
+const (
+	Me GetCultureArticlesParamsFavorited = "me"
+)
+
+// Valid indicates whether the value is a known member of the GetCultureArticlesParamsFavorited enum.
+func (e GetCultureArticlesParamsFavorited) Valid() bool {
+	switch e {
+	case Me:
+		return true
+	default:
+		return false
+	}
+}
+
 // AchievementItem 单条成就。隐藏且未解锁时 description/target 为 null（08 §1.3-4 不泄露条件）。
 type AchievementItem struct {
 	Description *string                `json:"description"`
@@ -1765,7 +1780,9 @@ type CultureArticleCreateRequest struct {
 	Title string `json:"title"`
 }
 
-// CultureArticleDetail 文章详情 = 列表项 + 正文 + **当前用户视角**的互动状态（liked/favorited 只在详情返回，08 §2.13）。
+// CultureArticleDetail 文章详情 = 列表项全部字段 + 正文 + **当前用户视角**的互动状态（liked/favorited 只在详情返回，08 §2.13）。
+// 字段集合与 CultureArticleListItem 完全一致（列表项字段逐条复制，required 再叠加 content_md/liked/favorited），
+// 因而与 allOf 展开前的 JSON 字段集合等价。
 // 非 PUBLISHED 文章仅作者与 staff 可读到，其他人 404（不返回 403，避免泄露存在性）。
 type CultureArticleDetail struct {
 	// AuthorId 作者用户 ID。
@@ -1908,7 +1925,8 @@ type CultureArticlePatchRequest struct {
 	// ContentMd Markdown 正文源。
 	ContentMd *string `json:"content_md,omitempty"`
 
-	// CoverAssetId 封面图片资产 ID；null 表示清空封面。
+	// CoverAssetId 封面图片资产 ID；null 等同未提供（保留原值）；**当前不支持清空封面**
+	// （UUID 字段传空串会在请求解码阶段被拒，服务端不会收到）。
 	CoverAssetId *openapi_types.UUID `json:"cover_asset_id"`
 
 	// Pinned 置顶开关；仅 culture.pin（教师/管理员），超 3 篇 409 FAILED_PRECONDITION。
@@ -1922,7 +1940,7 @@ type CultureArticlePatchRequest struct {
 	// Example: PUBLISHED
 	Status *CultureReviewStatus `json:"status,omitempty"`
 
-	// Summary 摘要；null 表示清空。
+	// Summary 摘要；null 等同未提供（保留原值）；清空请传空串 ""。
 	Summary *string `json:"summary"`
 
 	// Tags 标签列表；出现即整体替换。
@@ -2739,10 +2757,12 @@ type ProblemResolveItem struct {
 // ProblemResolveItemPlatform defines model for ProblemResolveItem.Platform.
 type ProblemResolveItemPlatform string
 
-// ProblemResolveRequest 题目解析请求：urls 或 text 至少给一个（都为空返回 400）。
+// ProblemResolveRequest 题目解析请求：urls 与 text 至少给一个（都为空返回 400 INVALID_ARGUMENT）。
+// 两者拼接后（text 按行拆分）的条目合计**最多 50 条**，超出返回 400 INVALID_ARGUMENT；
+// 服务端**不静默截断**，以保证响应 items 与输入顺序一一对应。
 type ProblemResolveRequest struct {
-	Text *string  `json:"text"`
-	Urls []string `json:"urls"`
+	Text *string   `json:"text"`
+	Urls *[]string `json:"urls,omitempty"`
 }
 
 // ProblemResolveResponse 解析结果（顺序与输入一致）。
@@ -2809,8 +2829,9 @@ type RankingsPage struct {
 // Example: ADMIN
 type RosterBatchKind string
 
-// RosterBatchStatus 名单批次状态（org.roster_batches.status CHECK）。PREVIEWED=已解析待确认；COMMITTED=已提交（唯一终态）；
-// FAILED=解析/校验失败。状态机见 08 §3（CAS PREVIEWED→COMMITTED，无回退）。
+// RosterBatchStatus 名单批次状态（org.roster_batches.status CHECK）。PREVIEWED=已解析待确认；COMMITTED=已提交；
+// **COMMITTED / FAILED 均为终态**（FAILED=解析/校验失败，只保留文件元数据与审计，见 08 §2.4-1）。
+// 状态机见 08 §3（CAS PREVIEWED→COMMITTED 或 →FAILED，终态无回退）。
 //
 // Example: PREVIEWED
 type RosterBatchStatus string
@@ -2841,8 +2862,9 @@ type RosterImport struct {
 	// Example: ADMIN
 	Kind RosterBatchKind `json:"kind"`
 
-	// Status 名单批次状态（org.roster_batches.status CHECK）。PREVIEWED=已解析待确认；COMMITTED=已提交（唯一终态）；
-	// FAILED=解析/校验失败。状态机见 08 §3（CAS PREVIEWED→COMMITTED，无回退）。
+	// Status 名单批次状态（org.roster_batches.status CHECK）。PREVIEWED=已解析待确认；COMMITTED=已提交；
+	// **COMMITTED / FAILED 均为终态**（FAILED=解析/校验失败，只保留文件元数据与审计，见 08 §2.4-1）。
+	// 状态机见 08 §3（CAS PREVIEWED→COMMITTED 或 →FAILED，终态无回退）。
 	//
 	//
 	// Example: PREVIEWED
@@ -3859,7 +3881,8 @@ type User struct {
 	// ElectiveClassName 当前选修班名称。
 	ElectiveClassName *string `json:"elective_class_name"`
 
-	// Email 邮箱；仅 ADMIN 可见，其余角色恒为 null。
+	// Email 当前只读：提交 email 返回 422（平台以 username/学号识别，无邮件登录/通知）。
+	// 仅 ADMIN 可见，其余角色恒为 null。
 	Email *string `json:"email"`
 
 	// Id UUIDv7 用户 ID。
@@ -3892,7 +3915,8 @@ type User struct {
 // UserPatchRequest 用户更新请求。本人可改 name/email；ADMIN 另可改 role/status。
 // student_id 为**拒改字段**：出现非 null 值时服务端返回 422 UNPROCESSABLE。
 type UserPatchRequest struct {
-	// Email 邮箱；null 表示清空。
+	// Email 当前只读：提交任意非 null 值返回 422 UNPROCESSABLE（平台以 username/学号识别，无邮件登录/通知）。
+	// 属性保留以备将来开放；null 等同未提供。
 	Email *string `json:"email"`
 
 	// Name 姓名/昵称（1..64）。
@@ -4245,7 +4269,13 @@ type GetCultureArticlesParams struct {
 
 	// Pinned 置顶过滤；true 只返回置顶文章，false 只返回非置顶，省略不区分。
 	Pinned *bool `form:"pinned,omitempty" json:"pinned,omitempty"`
+
+	// Favorited 仅返回当前用户已收藏的已发布文章；只接受 me，其他取值 400 INVALID_ARGUMENT。排序仍按 pinned / published_at。
+	Favorited *GetCultureArticlesParamsFavorited `form:"favorited,omitempty" json:"favorited,omitempty"`
 }
+
+// GetCultureArticlesParamsFavorited defines parameters for GetCultureArticles.
+type GetCultureArticlesParamsFavorited string
 
 // PostCultureArticleParams defines parameters for PostCultureArticle.
 type PostCultureArticleParams struct {
@@ -4359,6 +4389,10 @@ type GetExportJobFileParams struct {
 	// Range 可选单区间字节范围（bytes=start-end 或 bytes=start-）。满足时返回 206 + Content-Range；
 	// 语法非法或不可满足（含多区间）返回 400 INVALID_ARGUMENT。
 	Range *string `json:"Range,omitempty"`
+
+	// IfNoneMatch 可选条件请求：与上一次 200/206 下发的 ETag 相同 → 返回 304（无响应体），客户端可复用本地副本；
+	// 缺失或不匹配 → 正常返回 200/206。
+	IfNoneMatch *string `json:"If-None-Match,omitempty"`
 }
 
 // PostOJAccountParams defines parameters for PostOJAccount.
@@ -4475,6 +4509,9 @@ type PatchRosterImportParams struct {
 type GetRosterTemplateParams struct {
 	// Kind 模板类型。
 	Kind RosterBatchKind `form:"kind" json:"kind"`
+
+	// IfNoneMatch 可选条件请求：与当前模板校验器一致 → 304（无响应体）；缺失或不匹配 → 200 完整文件。
+	IfNoneMatch *string `json:"If-None-Match,omitempty"`
 }
 
 // GetSubmissionsParams defines parameters for GetSubmissions.
@@ -4703,6 +4740,12 @@ type GetUsersParams struct {
 
 	// Keyword 模糊匹配 username / name / student_id（忽略前后空白）。
 	Keyword *string `form:"keyword,omitempty" json:"keyword,omitempty"`
+}
+
+// DeleteUserParams defines parameters for DeleteUser.
+type DeleteUserParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
 }
 
 // PatchUserParams defines parameters for PatchUser.
@@ -5124,9 +5167,12 @@ type ServerInterface interface {
 	// GetTeamStatistics 团队统计
 	// (GET /api/teams/{id}/statistics)
 	GetTeamStatistics(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
-	// GetUsers 用户列表（staff）
+	// GetUsers 用户列表（ADMIN）
 	// (GET /api/users)
 	GetUsers(w http.ResponseWriter, r *http.Request, params GetUsersParams)
+	// DeleteUser 删除用户（管理员，不可逆）
+	// (DELETE /api/users/{id})
+	DeleteUser(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params DeleteUserParams)
 	// GetUser 用户详情
 	// (GET /api/users/{id})
 	GetUser(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -6481,6 +6527,19 @@ func (siw *ServerInterfaceWrapper) GetCultureArticles(w http.ResponseWriter, r *
 		return
 	}
 
+	// ------------- Optional query parameter "favorited" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "favorited", r.URL.Query(), &params.Favorited, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "favorited"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "favorited", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetCultureArticles(w, r, params)
 	}))
@@ -7408,6 +7467,25 @@ func (siw *ServerInterfaceWrapper) GetExportJobFile(w http.ResponseWriter, r *ht
 
 	}
 
+	// ------------- Optional header parameter "If-None-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-None-Match")]; found {
+		var IfNoneMatch string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-None-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-None-Match", valueList[0], &IfNoneMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-None-Match", Err: err})
+			return
+		}
+
+		params.IfNoneMatch = &IfNoneMatch
+
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetExportJobFile(w, r, id, params)
 	}))
@@ -8196,6 +8274,27 @@ func (siw *ServerInterfaceWrapper) GetRosterTemplate(w http.ResponseWriter, r *h
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
 		}
 		return
+	}
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "If-None-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-None-Match")]; found {
+		var IfNoneMatch string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-None-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-None-Match", valueList[0], &IfNoneMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-None-Match", Err: err})
+			return
+		}
+
+		params.IfNoneMatch = &IfNoneMatch
+
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -9926,6 +10025,60 @@ func (siw *ServerInterfaceWrapper) GetUsers(w http.ResponseWriter, r *http.Reque
 	handler.ServeHTTP(w, r)
 }
 
+// DeleteUser operation middleware
+func (siw *ServerInterfaceWrapper) DeleteUser(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteUserParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteUser(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetUser operation middleware
 func (siw *ServerInterfaceWrapper) GetUser(w http.ResponseWriter, r *http.Request) {
 
@@ -10317,6 +10470,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	}
 
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/users", wrapper.GetUsers)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/users/{id}", wrapper.DeleteUser)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/users/{id}", wrapper.GetUser)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/users/{id}", wrapper.PatchUser)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/users/{id}/password-resets", wrapper.PostUserPasswordReset)
@@ -14773,6 +14927,14 @@ func (response GetExportJobFile206TextplainCharsetUtf8Response) VisitGetExportJo
 	return err
 }
 
+type GetExportJobFile304Response struct {
+}
+
+func (response GetExportJobFile304Response) VisitGetExportJobFileResponse(w http.ResponseWriter) error {
+	w.WriteHeader(304)
+	return nil
+}
+
 type GetExportJobFile400ApplicationProblemPlusJSONResponse struct {
 	BadRequestApplicationProblemPlusJSONResponse
 }
@@ -16115,13 +16277,13 @@ func (response PatchRosterImport404ApplicationProblemPlusJSONResponse) VisitPatc
 }
 
 type PatchRosterImport409ApplicationProblemPlusJSONResponse struct {
-	ConflictApplicationProblemPlusJSONResponse
+	FailedPreconditionApplicationProblemPlusJSONResponse
 }
 
 func (response PatchRosterImport409ApplicationProblemPlusJSONResponse) VisitPatchRosterImportResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+	if err := runtime.JSONMarshalWrite(&buf, response.FailedPreconditionApplicationProblemPlusJSONResponse); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
@@ -16186,6 +16348,14 @@ func (response GetRosterTemplate200ApplicationvndOpenxmlformatsOfficedocumentSpr
 	}
 	_, err := io.Copy(w, response.Body)
 	return err
+}
+
+type GetRosterTemplate304Response struct {
+}
+
+func (response GetRosterTemplate304Response) VisitGetRosterTemplateResponse(w http.ResponseWriter) error {
+	w.WriteHeader(304)
+	return nil
 }
 
 type GetRosterTemplate400ApplicationProblemPlusJSONResponse struct {
@@ -19333,6 +19503,87 @@ func (response GetUsers403ApplicationProblemPlusJSONResponse) VisitGetUsersRespo
 	return err
 }
 
+type DeleteUserRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params DeleteUserParams
+}
+
+type DeleteUserResponseObject interface {
+	VisitDeleteUserResponse(w http.ResponseWriter) error
+}
+
+type DeleteUser204Response struct {
+}
+
+func (response DeleteUser204Response) VisitDeleteUserResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteUser400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteUser400ApplicationProblemPlusJSONResponse) VisitDeleteUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteUser401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteUser401ApplicationProblemPlusJSONResponse) VisitDeleteUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteUser403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteUser403ApplicationProblemPlusJSONResponse) VisitDeleteUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteUser404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteUser404ApplicationProblemPlusJSONResponse) VisitDeleteUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetUserRequestObject struct {
 	Id openapi_types.UUID `json:"id"`
 }
@@ -20188,9 +20439,12 @@ type StrictServerInterface interface {
 	// GetTeamStatistics 团队统计
 	// (GET /api/teams/{id}/statistics)
 	GetTeamStatistics(ctx context.Context, request GetTeamStatisticsRequestObject) (GetTeamStatisticsResponseObject, error)
-	// GetUsers 用户列表（staff）
+	// GetUsers 用户列表（ADMIN）
 	// (GET /api/users)
 	GetUsers(ctx context.Context, request GetUsersRequestObject) (GetUsersResponseObject, error)
+	// DeleteUser 删除用户（管理员，不可逆）
+	// (DELETE /api/users/{id})
+	DeleteUser(ctx context.Context, request DeleteUserRequestObject) (DeleteUserResponseObject, error)
 	// GetUser 用户详情
 	// (GET /api/users/{id})
 	GetUser(ctx context.Context, request GetUserRequestObject) (GetUserResponseObject, error)
@@ -23033,6 +23287,33 @@ func (sh *strictHandler) GetUsers(w http.ResponseWriter, r *http.Request, params
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetUsersResponseObject); ok {
 		if err := validResponse.VisitGetUsersResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteUser operation middleware
+func (sh *strictHandler) DeleteUser(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params DeleteUserParams) {
+	var request DeleteUserRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteUser(ctx, request.(DeleteUserRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteUser")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteUserResponseObject); ok {
+		if err := validResponse.VisitDeleteUserResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

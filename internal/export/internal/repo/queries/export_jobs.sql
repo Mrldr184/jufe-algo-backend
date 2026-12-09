@@ -3,7 +3,8 @@
 -- 约定：
 --   · 状态推进一律 CAS（WHERE status=...），重复推进返回 0 行。
 --   · 幂等键不在本表：唯一来源是共享内核的幂等中间件表（08 §2.15 #1）。
---   · 过期时间在终态时由库内 now() + 24h 生成；QUEUED/RUNNING 不参与过期清理。
+--   · 过期时间在终态时由库内 now() + 24h 生成；QUEUED/RUNNING 不参与过期清理，
+--     它们由 FailStaleExportJobs 的超时回收（卡死 2h → FAILED/TIMEOUT）兜底。
 --   · 行数/人数/字节/文件路径只在 SUCCEEDED 时写入。
 
 -- name: CreateExportJob :one
@@ -82,6 +83,22 @@ WHERE status IN ('SUCCEEDED', 'FAILED')
   AND expires_at < now()
 ORDER BY expires_at ASC, id ASC
 LIMIT sqlc.arg(page_size)::int;
+
+-- name: FailStaleExportJobs :many
+-- 超时回收（W5-R10(c)）：QUEUED/RUNNING 卡死超过 2 小时的作业视为 worker 已失联
+-- （进程崩溃 / 被 kill -9），置 FAILED + error_code=TIMEOUT。
+-- 不做这一步，「每用户 1 个进行中」的门闩会让该用户永久 409。
+-- 与 ListExpiredJobs 相反：这里只碰非终态行，终态行永不被改写（08 §3 CAS 口径）。
+-- 阈值 2h 与 08 §3 sync_job 的 2h 过期口径一致；running 作业的合法执行上限远小于它。
+UPDATE export.export_jobs
+SET status = 'FAILED',
+    error_code = 'TIMEOUT',
+    error_message = '导出执行超时，请重新创建导出。',
+    finished_at = now(),
+    expires_at = now() + interval '24 hours'
+WHERE status IN ('QUEUED', 'RUNNING')
+  AND created_at < now() - interval '2 hours'
+RETURNING id, requester_id;
 
 -- name: DeleteJob :execrows
 DELETE FROM export.export_jobs WHERE id = sqlc.arg(id)::uuid;
