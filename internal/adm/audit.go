@@ -3,9 +3,10 @@
 //
 // Boundary (03 §1.2 / ADR-019): ADM owns the ops schema. Its sqlc entry lists
 // only db/schema/ops.sql, so audit/config queries cannot reach other schemas.
-// The one deliberate exception is the ADMIN bootstrap in seed.go, which must
-// touch iam.users before the IAM domain exists; it is a W1 bootstrap path and
-// moves behind the IAM Registrar in W2-01 (see the TODO there).
+// The one deliberate exception is the ADMIN bootstrap in seed.go: the first
+// ADMIN must exist before any domain is wired, so seed intentionally writes
+// iam.users directly instead of going through IAM's student Registrar (see the
+// comment there).
 package adm
 
 import (

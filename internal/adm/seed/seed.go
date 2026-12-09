@@ -9,9 +9,11 @@
 //   - repeated runs are a no-op (idempotent): an existing ADMIN with the same
 //     username is reported as "already present".
 //
-// TODO(W2-01): move the iam.users access behind the IAM Registrar once the IAM
-// domain repo exists. This package is the W1 bootstrap exception to G1: ADM does
-// not own iam.users, but seed must run before IAM is wired.
+// This package is the documented bootstrap exception to G1: ADM does not own
+// iam.users, but the first ADMIN must exist before any domain is wired. IAM's
+// Registrar (iam/app.RegistrationService) creates STUDENT accounts inside ORG's
+// claim flow and stays bound to a fully wired module; seed is an out-of-band
+// bootstrap that deliberately keeps its own direct iam.users insert.
 package seed
 
 import (

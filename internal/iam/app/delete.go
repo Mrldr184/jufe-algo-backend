@@ -96,7 +96,7 @@ func (s *DeleteService) DeleteUser(ctx context.Context, actor authz.Principal, t
 		}
 		for _, purger := range s.purgers.all() {
 			if purger == nil {
-				continue // W2: domains not yet implemented inject nil + TODO
+				continue // defensive: nil slots exist only in partial test wiring; production wires all eight
 			}
 			if err := purger.DeleteUserData(txCtx, targetID); err != nil {
 				return fmt.Errorf("purge user data: %w", err)

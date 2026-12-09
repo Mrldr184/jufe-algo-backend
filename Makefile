@@ -1,9 +1,8 @@
 # JUFE Algo backend — W0-14 minimal Makefile (greenfield rewrite).
 # Tool versions come from docs/架构重构/工具链版本.md (single source of truth).
 #
-# TODO(W0-03): implement tools/gen (redocly bundle -> sqlc -> oapi-codegen) once
-#              api/openapi (W0-02) and db/schema (W0-15) are frozen.
-# TODO(W0-12): pin exact tool patch versions below; do not guess them here.
+# The generation chain (redocly bundle -> sqlc -> oapi-codegen) landed in W0-03;
+# tool versions are pinned below per W0-12 (never "latest").
 
 SHELL := /bin/sh
 GO ?= go
@@ -15,9 +14,9 @@ SQLC_VERSION ?= v1.30.0
 GOOSE_VERSION ?= v3.30.2
 OAPI_CODEGEN_VERSION ?= v2.9.0
 
-# TODO(W0-07): the legacy protoc/kratos targets (init/config/api/generate/all) were dropped
-# together with api/core, api/user and third_party/ in W0-07; the replacement chain
-# (redocly bundle -> sqlc -> oapi-codegen) is W0-03 and will land in the targets below.
+# W0-07 dropped the legacy protoc/kratos targets (init/config/api/generate/all)
+# together with api/core, api/user and third_party/; the replacement chain
+# (redocly bundle -> sqlc -> oapi-codegen) lives in the targets below.
 
 .PHONY: build
 # Build the single monolith binary (cmd/server -> bin/jufe-algo).
@@ -26,7 +25,7 @@ build:
 	$(GO) build -ldflags "-X main.version=$(VERSION)" -o $(BIN) ./cmd/server
 
 .PHONY: test
-# Unit tests (L1/L2/L4, no PostgreSQL); integration tests are nightly (W0-16).
+# Unit tests (L1/L2/L4, no PostgreSQL); integration tests are nightly.
 test:
 	$(GO) test ./...
 
@@ -41,17 +40,17 @@ serve:
 	$(GO) run ./cmd/server serve
 
 .PHONY: migrate
-# Apply goose migrations; requires DATABASE_URL. TODO(W1-B19): River migration.
+# Apply goose + River migrations; requires DATABASE_URL.
 migrate:
 	$(GO) run ./cmd/server migrate
 
 .PHONY: seed
-# Placeholder until the idempotent admin seed lands in W1-B19.
+# Create the initial ADMIN idempotently (BOOTSTRAP_ADMIN_* env).
 seed:
 	$(GO) run ./cmd/server seed
 
 .PHONY: ci
-# Local W0 gate; W0-16 extends this into the GitHub Actions pipeline.
+# Local build/vet/test gate (full PR-equivalent: make ci-full).
 ci: build vet test
 
 # ── W0-03 生成链（本段由 W0-03 追加；上面的 build/test/vet/serve/migrate/seed/ci 保持不变）──

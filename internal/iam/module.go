@@ -33,9 +33,9 @@ type Deps struct {
 	Clock       app.Clock
 	Audit       audit.Writer
 	Config      app.ConfigReader // teacher invite code lives in ops.system_configs
-	Purgers     app.Purgers      // per-domain DB-only deleters (W2: nil = TODO)
+	Purgers     app.Purgers      // per-domain DB-only deleters (production wires all eight)
 	ExportFiles app.FilePurger   // after-commit export archive cleanup (W3)
-	// ClaimRegistrar is the ORG-owned claim orchestration (nil until ORG lands).
+	// ClaimRegistrar is the ORG-owned claim orchestration (nil only in partial test wiring).
 	ClaimRegistrar iamhttp.ClaimRegistrar
 	Logger         *slog.Logger
 }

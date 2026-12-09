@@ -769,7 +769,8 @@ var FileOwnershipRules = []struct {
 
 // CheckFileOwnership is the G5 gate: UPLOAD_DIR belongs to CUL and EXPORT_DIR to EXP;
 // only the platform kernel (env parsing) may name both.
-// TODO(W5): once CUL/EXP exist, assert they are the *only* consumers of each store.
+// FileOwnershipRules pin CUL as the only UPLOAD_DIR consumer and EXP as the only
+// EXPORT_DIR consumer (plus the platform kernel that parses the env).
 func CheckFileOwnership(files []File) []Finding {
 	var findings []Finding
 	for _, file := range files {
