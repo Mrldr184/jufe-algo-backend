@@ -77,12 +77,36 @@ func (p *w3bPurger) PurgePlatformData(_ context.Context, userID, platform string
 	return nil
 }
 
+// w3bBindSync is the bind-time enqueue fake (W7-R59). The real "business row + River job
+// in one transaction" path is unit-tested with fake stores; these DB tests only need
+// Create to enrol successfully and to observe which platforms were enrolled.
+type w3bBindSync struct {
+	mu    sync.Mutex
+	calls int
+}
+
+func (b *w3bBindSync) EnqueueBind(_ context.Context, userID, platform string) (bool, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.calls++
+	return true, nil
+}
+
+// countCalls is race-safe: the concurrent-create case calls EnqueueBind from two goroutines.
+func (b *w3bBindSync) countCalls() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.calls
+}
+
 type w3bEnv struct {
-	ctx     context.Context
-	pool    *pgxpool.Pool
-	service *app.Service
-	clock   *w3bClock
-	purger  *w3bPurger
+	ctx      context.Context
+	database *db.DB
+	pool     *pgxpool.Pool
+	service  *app.Service
+	clock    *w3bClock
+	purger   *w3bPurger
+	bindSync *w3bBindSync
 }
 
 // w3bOpen builds a scratch database with the baseline schema and the real repo/tx.
@@ -106,12 +130,15 @@ func w3bOpen(t *testing.T) *w3bEnv {
 	})
 	clock := &w3bClock{now: w3bT0}
 	purger := &w3bPurger{}
+	bindSync := &w3bBindSync{}
 	return &w3bEnv{
-		ctx:     ctx,
-		pool:    database.Pool(),
-		service: app.NewService(accounts, database, clock, &w3bIDs{}, purger),
-		clock:   clock,
-		purger:  purger,
+		ctx:      ctx,
+		database: database,
+		pool:     database.Pool(),
+		service:  app.NewService(accounts, database, clock, &w3bIDs{}, purger, bindSync),
+		clock:    clock,
+		purger:   purger,
+		bindSync: bindSync,
 	}
 }
 
@@ -504,25 +531,28 @@ func TestBindingCrossUserIs404(t *testing.T) {
 	}
 }
 
-// B5（08 §2.6-1 / §2.6-4 / 07 §3.5）：创建绑定的同时建 sync_states（IDLE；mode 按平台）。
+// B5（08 §2.6-1 / §2.6-4 / 07 §3.5）：创建绑定的同时建 sync_states（IDLE；mode 按平台），
+// 服务端抓取平台还要标记首次全量并入队 BIND（W7-R59）；插件平台不投递。
 func TestBindingCreatesSyncState(t *testing.T) {
 	env := w3bOpen(t)
 	actor := w3bStudent(w3bUserA)
 
 	// 08 §2.6-4：服务端抓取 = CF/AtCoder/NowCoder/力扣；洛谷/QOJ 只能插件同步。
 	cases := []struct {
-		platform string
-		wantMode string
+		platform    string
+		wantMode    string
+		wantPending bool
 	}{
-		{"CODEFORCES", "SERVER"},
-		{"ATCODER", "SERVER"},
-		{"NOWCODER", "SERVER"},
-		{"LEETCODE", "SERVER"},
-		{"LUOGU", "PLUGIN"},
-		{"QOJ", "PLUGIN"},
+		{"CODEFORCES", "SERVER", true},
+		{"ATCODER", "SERVER", true},
+		{"NOWCODER", "SERVER", true},
+		{"LEETCODE", "SERVER", true},
+		{"LUOGU", "PLUGIN", false},
+		{"QOJ", "PLUGIN", false},
 	}
 	for _, tc := range cases {
 		username := "b5_" + strings.ToLower(tc.platform)
+		before := env.bindSync.countCalls()
 		view := w3bCreate(t, env, actor, tc.platform, username)
 		if view.Account.Platform != tc.platform || view.Account.Username != username {
 			t.Fatalf("%s 绑定返回 platform/username = %s/%q，want %s/%q",
@@ -537,15 +567,23 @@ func TestBindingCreatesSyncState(t *testing.T) {
 		if view.State.Mode != tc.wantMode {
 			t.Fatalf("%s 返回 mode = %q，want %q", tc.platform, view.State.Mode, tc.wantMode)
 		}
-		if view.State.Status != "IDLE" || view.State.PendingFullSync {
-			t.Fatalf("%s 返回 status/pending = %q/%v，want IDLE/false",
-				tc.platform, view.State.Status, view.State.PendingFullSync)
+		wantEnqueue := 0
+		if tc.wantPending {
+			wantEnqueue = 1
+		}
+		if got := env.bindSync.countCalls() - before; got != wantEnqueue {
+			t.Fatalf("%s EnqueueBind 调用 %d 次，want %d（W7-R59：仅服务端抓取平台入队）",
+				tc.platform, got, wantEnqueue)
+		}
+		if view.State.Status != "IDLE" || view.State.PendingFullSync != tc.wantPending {
+			t.Fatalf("%s 返回 status/pending = %q/%v，want IDLE/%v",
+				tc.platform, view.State.Status, view.State.PendingFullSync, tc.wantPending)
 		}
 
 		row := w3bLoadSync(t, env, w3bUserA, tc.platform)
-		if row.Mode != tc.wantMode || row.Status != "IDLE" || row.Pending || row.Checkpoint != "" {
-			t.Fatalf("%s 库内 sync_states = %+v，want mode=%s/status=IDLE/pending=false/checkpoint=''",
-				tc.platform, row, tc.wantMode)
+		if row.Mode != tc.wantMode || row.Status != "IDLE" || row.Pending != tc.wantPending || row.Checkpoint != "" {
+			t.Fatalf("%s 库内 sync_states = %+v，want mode=%s/status=IDLE/pending=%v/checkpoint=''",
+				tc.platform, row, tc.wantMode, tc.wantPending)
 		}
 	}
 

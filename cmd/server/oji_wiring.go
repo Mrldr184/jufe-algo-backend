@@ -42,10 +42,12 @@ func (r iamRoleReader) Principal(ctx context.Context, userID string) (authz.Prin
 
 // newOJIBindingModule builds the OJI module (binding + sync jobs + contest matrix) for
 // the composition root. purger and pageIngest are OJD's unbind purger and plugin-page
-// ingest adapter; enqueuer is the River adapter; aggregates is OJD's contest read port.
+// ingest adapter; ingest is OJD's server-fetch ingest (the module builds the sync
+// pipeline itself); enqueuer is the River adapter; aggregates is OJD's contest read port.
 func newOJIBindingModule(database *db.DB, logger *slog.Logger, sessions *session.Manager,
 	iamModule *iam.Module, purger app.DataPurger, pageIngest app.PluginSyncPageIngest,
-	enqueuer app.SyncEnqueuer, aggregates app.ContestAggregateReader) *oji.Module {
+	ingest app.OJDIngest, enqueuer app.SyncEnqueuer,
+	aggregates app.ContestAggregateReader) *oji.Module {
 	return oji.New(oji.Deps{
 		DB:                database,
 		Sessions:          sessions,
@@ -53,6 +55,7 @@ func newOJIBindingModule(database *db.DB, logger *slog.Logger, sessions *session
 		Logger:            logger,
 		Purger:            purger,
 		PageIngest:        pageIngest,
+		Ingest:            ingest,
 		Enqueuer:          enqueuer,
 		ContestAggregates: aggregates,
 	})
@@ -69,17 +72,18 @@ type ojiRuntime struct {
 	enqueuer   *ojiSyncEnqueuer
 }
 
-// newOJIRuntime builds the OJI module, the server-fetch pipeline (08 §2.7) and the
-// contest-calendar sync (08 §2.16). enqueuer is the SAME River adapter the domain set
-// binds after the client exists, so job creation and compensation share one instance.
+// newOJIRuntime builds the OJI module, which owns the server-fetch pipeline (08 §2.7),
+// and the contest-calendar sync (08 §2.16). enqueuer is the SAME River adapter the domain
+// set binds after the client exists, so job creation and compensation share one instance.
 func newOJIRuntime(database *db.DB, logger *slog.Logger, sessions *session.Manager,
 	iamModule *iam.Module, ojdataModule *ojdata.Module, enqueuer *ojiSyncEnqueuer) *ojiRuntime {
 	module := newOJIBindingModule(database, logger, sessions, iamModule, ojdataModule.Purger,
-		oji.OJDPluginPageIngest{Ingest: ojdataModule.Ingest}, enqueuer, ojdataModule.ContestAggregates)
+		oji.OJDPluginPageIngest{Ingest: ojdataModule.Ingest}, ojdataModule.Ingest, enqueuer,
+		ojdataModule.ContestAggregates)
 	return &ojiRuntime{
 		module:     module,
 		jobState:   module.SyncJobs,
-		syncer:     oji.NewServerSync(database, ojdataModule.Ingest, enqueuer, logger),
+		syncer:     module.ServerSync,
 		calendar:   oji.NewCalendarSync(ojdataModule.Contests, logger),
 		pluginSync: module.PluginSync,
 		clock:      clock.System{},

@@ -3,8 +3,9 @@ package app
 // Binding use cases: create / list / rebind / sync-state (08 §2.6).
 //
 // The rebind follows the spec's data semantics: version bumps, and for platforms the
-// server can scrape the sync state is flagged for a full resync. The follow-up job
-// enrolment and the in-flight binding_version guard land with the job slice (58b).
+// server can scrape the sync state is flagged for a full resync. A fresh server-scraped
+// binding does the same and enqueues its first full sync (domain.KindBind) in the same
+// transaction (W7-R59); plugin-only platforms push their own pages and are not enrolled.
 
 import (
 	"context"
@@ -18,17 +19,20 @@ import (
 
 // Service is the OJI binding use case.
 type Service struct {
-	repo   Repo
-	tx     TxRunner
-	clock  Clock
-	ids    IDGenerator
-	purger DataPurger
+	repo     Repo
+	tx       TxRunner
+	clock    Clock
+	ids      IDGenerator
+	purger   DataPurger
+	bindSync BindSyncEnqueuer
 }
 
-// NewService builds the binding service. purger may be nil only in unit tests that do
-// not exercise unbind; Unbind then fails loudly instead of silently skipping the purge.
-func NewService(repo Repo, tx TxRunner, clk Clock, ids IDGenerator, purger DataPurger) *Service {
-	return &Service{repo: repo, tx: tx, clock: clk, ids: ids, purger: purger}
+// NewService builds the binding service. purger and bindSync may be nil only in unit
+// tests that do not exercise the matching side effect; Unbind and Create then fail
+// loudly instead of silently skipping the purge or the first full sync.
+func NewService(repo Repo, tx TxRunner, clk Clock, ids IDGenerator, purger DataPurger,
+	bindSync BindSyncEnqueuer) *Service {
+	return &Service{repo: repo, tx: tx, clock: clk, ids: ids, purger: purger, bindSync: bindSync}
 }
 
 // Unbind removes one binding (08 §2.6-3): in ONE transaction it purges the OJD
@@ -105,7 +109,11 @@ func (s *Service) Create(ctx context.Context, actor authz.Principal, platform, u
 		if inner != nil {
 			return inner
 		}
-		return s.repo.EnsureSyncState(txCtx, actor.UserID, platform, domain.SyncModeFor(platform))
+		if inner = s.repo.EnsureSyncState(txCtx, actor.UserID, platform,
+			domain.SyncModeFor(platform)); inner != nil {
+			return inner
+		}
+		return s.enrolFirstSync(txCtx, actor.UserID, platform)
 	})
 	if err != nil {
 		return BindingView{}, err
@@ -115,6 +123,26 @@ func (s *Service) Create(ctx context.Context, actor authz.Principal, platform, u
 		return BindingView{}, err
 	}
 	return BindingView{Account: created, State: state}, nil
+}
+
+// enrolFirstSync flags a fresh server-scraped binding for a full sync and enqueues the
+// first BIND job inside the caller's transaction (W7-R59). Plugin-only platforms are
+// skipped: the browser plugin pushes their pages, so the server must not enqueue.
+//
+// (false, nil) from EnqueueBind means an active job already covers this binding; that is
+// success, not a failure. Any error rolls the whole Create back.
+func (s *Service) enrolFirstSync(ctx context.Context, userID, platform string) error {
+	if !domain.ServerSyncEnabled(platform) {
+		return nil
+	}
+	if s.bindSync == nil {
+		return fmt.Errorf("oji: binding requires a sync enqueuer")
+	}
+	if err := s.repo.MarkPendingFullSync(ctx, userID, platform); err != nil {
+		return err
+	}
+	_, err := s.bindSync.EnqueueBind(ctx, userID, platform)
+	return err
 }
 
 // List returns the caller's bindings with sync summaries.

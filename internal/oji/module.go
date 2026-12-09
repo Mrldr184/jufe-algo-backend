@@ -32,6 +32,9 @@ type Deps struct {
 	// Enqueuer inserts the River job inside the caller's transaction (wired in
 	// cmd/server from *river.Client[pgx.Tx]; the domain never imports river).
 	Enqueuer app.SyncEnqueuer
+	// Ingest is OJD's server-fetch ingest port (08 §2.7-2). The pipeline built here is
+	// also the one binding uses to enqueue the first full sync (W7-R59).
+	Ingest app.OJDIngest
 	// PageIngest writes one plugin page into OJD's fact tables inside the ambient
 	// transaction (08 §2.9-5). Implemented by OJD's ingest use case; OJI never writes
 	// the ojdata schema itself (ADR-019).
@@ -93,6 +96,9 @@ type Module struct {
 
 	// SyncJobs is the job state machine the composition root registers as a River runner.
 	SyncJobs *app.SyncJobService
+	// ServerSync is the server-fetch pipeline (08 §2.7). The composition root registers it
+	// as a River runner; binding already holds it as its BindSyncEnqueuer (W7-R59).
+	ServerSync *app.ServerSync
 	// PluginSync is the browser-plugin session state machine. The composition root only
 	// needs its TTL sweep (ExpireSessions) for the periodic cleanup job (08 §2.9-4).
 	PluginSync *app.PluginSyncService
@@ -120,7 +126,11 @@ func New(deps Deps) *Module {
 	accounts := ojirepo.NewAccountRepo(func(ctx context.Context) ojirepodb.DBTX {
 		return deps.DB.Querier(ctx)
 	})
-	binding := app.NewService(accounts, deps.DB, clock.System{}, ids.New(clock.System{}), deps.Purger)
+	// The pipeline is built FIRST: binding Create enqueues its first full sync through
+	// ServerSync.EnqueueBind (W7-R59); the composition root reuses this instance.
+	serverSync := NewServerSync(deps.DB, deps.Ingest, deps.Enqueuer, deps.Logger)
+	binding := app.NewService(accounts, deps.DB, clock.System{}, ids.New(clock.System{}),
+		deps.Purger, serverSync)
 
 	jobs := NewSyncJobService(deps.DB, deps.Enqueuer, deps.Logger)
 
@@ -166,6 +176,7 @@ func New(deps Deps) *Module {
 		},
 		PrivateOJIMatrixHandler: &PrivateOJIMatrixHandler{MatrixHandler: matrixHandler},
 		SyncJobs:                jobs,
+		ServerSync:              serverSync,
 		PluginSync:              pluginSync,
 		Reader:                  reader,
 		Purger:                  app.NewUserPurger(accounts),

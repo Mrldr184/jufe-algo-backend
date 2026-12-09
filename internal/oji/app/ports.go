@@ -63,6 +63,15 @@ type DataPurger interface {
 	PurgePlatformData(ctx context.Context, userID, platform string) error
 }
 
+// BindSyncEnqueuer enqueues the first full sync of a freshly bound server-scraped
+// platform (W7-R59, 08 §2.6-4). Implemented by *ServerSync, so the binding use case
+// reuses the one "business row + River job in the same transaction" path instead of
+// opening a second enqueue route; (false, nil) means an active job already exists and
+// is an idempotent no-op, never a failure.
+type BindSyncEnqueuer interface {
+	EnqueueBind(ctx context.Context, userID, platform string) (bool, error)
+}
+
 // CreateAccount is the insert payload.
 type CreateAccount struct {
 	ID       string

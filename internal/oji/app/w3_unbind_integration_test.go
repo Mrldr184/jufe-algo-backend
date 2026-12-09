@@ -51,7 +51,8 @@ func w3uService(t *testing.T, env *w3bEnv, purger app.DataPurger) *app.Service {
 	accounts := repo.NewAccountRepo(func(ctx context.Context) ojirepodb.DBTX {
 		return database.Querier(ctx)
 	})
-	return app.NewService(accounts, database, env.clock, &w3bIDs{}, purger)
+	// The bind-time enqueue (W7-R59) is not exercised here: this harness only unbinds.
+	return app.NewService(accounts, database, env.clock, &w3bIDs{}, purger, nil)
 }
 
 // w3uPurger is the OJD purge port test double for the unbind transaction.

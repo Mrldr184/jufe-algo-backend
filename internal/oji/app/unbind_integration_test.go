@@ -158,7 +158,9 @@ func TestIntegrationUnbindPurgesOJDAndBinding(t *testing.T) {
 	accountID := seedBinding(t, pool, userID, "CODEFORCES")
 
 	accounts := repo.NewAccountRepo(func(context.Context) ojirepodb.DBTX { return pool })
-	service := app.NewService(accounts, database, fixedClock{now: time.Now()}, seqIDs{}, sqlPurger{pool: pool})
+	// The bind-time enqueue (W7-R59) is not exercised here: this test only unbinds.
+	service := app.NewService(accounts, database, fixedClock{now: time.Now()}, seqIDs{},
+		sqlPurger{pool: pool}, nil)
 	if err := service.Unbind(ctx, actor, accountID); err != nil {
 		t.Fatalf("Unbind: %v", err)
 	}
@@ -195,7 +197,7 @@ func TestIntegrationUnbindIsAtomicWhenPurgeFails(t *testing.T) {
 
 	accounts := repo.NewAccountRepo(func(context.Context) ojirepodb.DBTX { return pool })
 	service := app.NewService(accounts, database, fixedClock{now: time.Now()}, seqIDs{},
-		sqlPurger{pool: pool, fail: true})
+		sqlPurger{pool: pool, fail: true}, nil)
 	if err := service.Unbind(ctx, actor, accountID); err == nil {
 		t.Fatal("Unbind must fail when the purge fails")
 	}

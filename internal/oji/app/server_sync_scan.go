@@ -78,6 +78,15 @@ func (s *ServerSync) RescanQueued(ctx context.Context) (int, error) {
 	return requeued, nil
 }
 
+// EnqueueBind enqueues the first full sync of a freshly bound server-scraped platform
+// (W7-R59, 08 §2.6-4). It deliberately reuses enqueueJob so the oj.sync_jobs row and the
+// River job land in the caller's transaction (a bind must never leave a half-enrolled
+// binding behind). (false, nil) means an active job already exists — the idempotent
+// no-op path, not a failure.
+func (s *ServerSync) EnqueueBind(ctx context.Context, userID, platform string) (bool, error) {
+	return s.enqueueJob(ctx, userID, platform, domain.KindBind)
+}
+
 // enqueueJob inserts one job row and its River job in the same transaction.
 // (false, nil) means an active job already exists — the idempotent no-op path.
 func (s *ServerSync) enqueueJob(ctx context.Context, userID, platform, kind string) (bool, error) {
