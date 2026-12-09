@@ -13,9 +13,9 @@ package http_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"mime/multipart"
-	"regexp"
 	"strings"
 	"testing"
 
@@ -207,7 +207,38 @@ func queryAudit(t *testing.T, st *testutil.OrgStack, action string) []auditRecor
 	return out
 }
 
-var tenDigitID = regexp.MustCompile(`[0-9]{10}`)
+// detailKeys returns the normalized top-level keys of one audit detail object.
+func detailKeys(t *testing.T, detail string) map[string]struct{} {
+	t.Helper()
+	var decoded map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(detail), &decoded); err != nil {
+		t.Fatalf("audit detail is not a JSON object: %v (%s)", err, detail)
+	}
+	keys := make(map[string]struct{}, len(decoded))
+	for key := range decoded {
+		keys[strings.ToLower(strings.ReplaceAll(key, "_", ""))] = struct{}{}
+	}
+	return keys
+}
+
+// requireNoStudentIDDetail asserts the detail has no student-id key and no exact
+// test student id. The previous bare `[0-9]{10}` regex matched numeric chunks
+// inside UUIDs and made the suite flaky (W5-07 §1.2); exact values + JSON keys
+// are the stable assertion.
+func requireNoStudentIDDetail(t *testing.T, detail string, studentIDs ...string) {
+	t.Helper()
+	if _, found := detailKeys(t, detail)["studentid"]; found {
+		t.Fatalf("audit detail carries a studentId key: %s", detail)
+	}
+	if strings.Contains(detail, "@") {
+		t.Fatalf("audit detail contains '@' (email/name leak): %s", detail)
+	}
+	for _, studentID := range studentIDs {
+		if strings.Contains(detail, studentID) {
+			t.Fatalf("audit detail contains the exact student id %q: %s", studentID, detail)
+		}
+	}
+}
 
 // requireAuditAttribution asserts every row names the real operator and carries
 // no PII in detail (08 §2.15-9).
@@ -232,12 +263,7 @@ func requireAuditAttribution(t *testing.T, rows []auditRecord, wantCount int, wa
 		if rec.requestID == nil || *rec.requestID != wantRequestID {
 			t.Fatalf("row %d request_id = %v, want %q", i, rec.requestID, wantRequestID)
 		}
-		if tenDigitID.MatchString(rec.detail) {
-			t.Fatalf("row %d detail contains a 10-digit student id: %s", i, rec.detail)
-		}
-		if strings.Contains(rec.detail, "@") {
-			t.Fatalf("row %d detail contains '@' (email/name leak): %s", i, rec.detail)
-		}
+		requireNoStudentIDDetail(t, rec.detail)
 	}
 }
 
@@ -339,6 +365,14 @@ func TestManagementWritesAuditRealAdmin(t *testing.T) {
 	requireAuditAttribution(t, queryAudit(t, st, "admin.class.delete"), 1, adminID, "审计管理员", requestID)
 	requireAuditAttribution(t, queryAudit(t, st, "admin.roster.preview"), 1, adminID, "审计管理员", requestID)
 	requireAuditAttribution(t, queryAudit(t, st, "admin.roster.commit"), 1, adminID, "审计管理员", requestID)
+	// The roster rows are the only six writes that see a real student id; assert
+	// the exact test value is absent from their detail (the JSON key check runs in
+	// requireAuditAttribution).
+	for _, action := range []string{"admin.roster.preview", "admin.roster.commit"} {
+		for _, rec := range queryAudit(t, st, action) {
+			requireNoStudentIDDetail(t, rec.detail, "2202506860")
+		}
+	}
 
 	// uploaded_by must be the operator, never a random placeholder UUID.
 	conn := testutil.Connect(t, st.DSN)
@@ -391,13 +425,12 @@ func TestClaimAuditDetailHasNoStudentID(t *testing.T) {
 	if rec.requestID == nil || *rec.requestID != "req-sec-claim" {
 		t.Fatalf("claim audit request_id = %v, want context id", rec.requestID)
 	}
-	if strings.Contains(rec.detail, "2202506865") || tenDigitID.MatchString(rec.detail) {
-		t.Fatalf("claim audit detail leaks the student id: %s", rec.detail)
-	}
-	if strings.Contains(rec.detail, "@") {
-		t.Fatalf("claim audit detail leaks an email: %s", rec.detail)
-	}
-	if strings.Contains(strings.ToLower(rec.detail), "studentid") {
-		t.Fatalf("claim audit detail still carries a studentId key: %s", rec.detail)
+	requireNoStudentIDDetail(t, rec.detail, "2202506865")
+
+	// P0-10 dedupe: the claim is ONE audit action (auth.claim-register, written
+	// by ORG after commit). IAM must not also write iam.student.register inside
+	// the same transaction.
+	if rows := queryAudit(t, st, "iam.student.register"); len(rows) != 0 {
+		t.Fatalf("claim still double-writes iam.student.register: %d rows", len(rows))
 	}
 }

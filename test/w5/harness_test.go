@@ -115,6 +115,13 @@ func newPrivateHTTPHandler(h privateapi.StrictServerInterface, logger *slog.Logg
 		},
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Mirror the real composition root's RequestID middleware: tests set
+		// X-Request-ID so audit rows can be matched to the exact request.
+		traceID := r.Header.Get("X-Request-ID")
+		if traceID == "" {
+			traceID = "w5-test-" + uuid.NewString()
+		}
+		r = r.WithContext(problem.WithTraceID(r.Context(), traceID))
 		if uid := r.Header.Get("X-Test-User"); uid != "" {
 			r = r.WithContext(context.WithValue(r.Context(), sessionCtxKey{}, uid))
 		}
@@ -458,6 +465,9 @@ type httpResponse struct {
 	Status int
 	Header http.Header
 	Body   []byte
+	// RequestID is the X-Request-ID the harness attached to the request, so
+	// audit assertions can match request_id exactly.
+	RequestID string
 }
 
 func (r httpResponse) String() string {
@@ -471,6 +481,7 @@ func (r httpResponse) String() string {
 func (s *w5Stack) request(t *testing.T, method, path, userID string, body []byte, contentType string) httpResponse {
 	t.Helper()
 	req := httptest.NewRequest(method, path, bytes.NewReader(body))
+	req.Header.Set("X-Request-ID", "w5-test-"+uuid.NewString())
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
@@ -486,6 +497,7 @@ func (s *w5Stack) request(t *testing.T, method, path, userID string, body []byte
 // serve executes one prepared request and reads the response.
 func (s *w5Stack) serve(t *testing.T, req *http.Request) httpResponse {
 	t.Helper()
+	requestID := req.Header.Get("X-Request-ID")
 	recorder := httptest.NewRecorder()
 	s.HTTP.ServeHTTP(recorder, req)
 	result := recorder.Result()
@@ -494,7 +506,7 @@ func (s *w5Stack) serve(t *testing.T, req *http.Request) httpResponse {
 	if err != nil {
 		t.Fatalf("%s %s: read body: %v", req.Method, req.URL.Path, err)
 	}
-	return httpResponse{Status: result.StatusCode, Header: result.Header, Body: raw}
+	return httpResponse{Status: result.StatusCode, Header: result.Header, Body: raw, RequestID: requestID}
 }
 
 // doJSON performs a JSON request.
@@ -521,6 +533,7 @@ func (s *w5Stack) postJSONWith(t *testing.T, path, userID string, payload any, h
 	req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(encoded))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-CSRF-Token", "test-csrf-token")
+	req.Header.Set("X-Request-ID", "w5-test-"+uuid.NewString())
 	if userID != "" {
 		req.Header.Set("X-Test-User", userID)
 	}

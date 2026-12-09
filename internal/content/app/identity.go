@@ -50,7 +50,11 @@ func (s *Service) Identify(ctx context.Context, userID string) (Actor, error) {
 	if len(summaries) != 1 || summaries[0].ID != userID {
 		return Actor{}, problem.ErrUnauthenticated("登录状态已失效。")
 	}
-	return Actor{ID: id, Name: summaries[0].Name, Role: authz.Role(summaries[0].Role)}, nil
+	name := summaries[0].Name
+	if name == "" {
+		name = summaries[0].Username
+	}
+	return Actor{ID: id, Name: name, Role: authz.Role(summaries[0].Role)}, nil
 }
 
 // validatePeer rejects missing, deleted or DISABLED peers with 404 (never leak

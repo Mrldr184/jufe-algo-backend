@@ -10,6 +10,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 
@@ -121,7 +122,12 @@ func (s *AdminUserService) UpdateRoleStatus(ctx context.Context, actor authz.Pri
 	if err != nil {
 		return User{}, err
 	}
-	s.recordAudit(ctx, actor, "iam.user.update_role_status", targetID)
+	// Record what changed (role/status enums only) so the audit row is useful
+	// without a second lookup after the fact.
+	s.recordAudit(ctx, actor, "iam.user.update_role_status", targetID, map[string]any{
+		"fromRole": target.Role, "toRole": role,
+		"fromStatus": target.Status, "toStatus": status,
+	})
 	return s.users.FindByID(ctx, targetID)
 }
 
@@ -160,7 +166,9 @@ func (s *AdminUserService) ResetPassword(ctx context.Context, actor authz.Princi
 	if err != nil {
 		return ResetResult{}, err
 	}
-	s.recordAudit(ctx, actor, "iam.password.reset", targetID)
+	// No detail: the temporary password and its hash must never reach the audit
+	// table (08 §2.19 / §2.15-9).
+	s.recordAudit(ctx, actor, "iam.password.reset", targetID, nil)
 	return ResetResult{UserID: targetID, TemporaryPassword: tempPassword}, nil
 }
 
@@ -179,15 +187,36 @@ func resolveListLimit(requested int) (int, error) {
 	return requested, nil
 }
 
-// recordAudit writes one best-effort audit row with the actor snapshot.
-func (s *AdminUserService) recordAudit(ctx context.Context, actor authz.Principal, action, targetID string) {
+// recordAudit writes one best-effort audit row with the real actor snapshot.
+//
+// 07 §3.11 requires actor_name to be a display-name snapshot and request_id to
+// carry the request trace. The principal only carries id/role, so the name is
+// loaded best-effort (an IAM hiccup must not fail the business write) and the
+// request id comes from the trace middleware via problem.TraceID.
+func (s *AdminUserService) recordAudit(ctx context.Context, actor authz.Principal, action, targetID string, detail map[string]any) {
 	uid := actor.UserID
 	var actorUUID *uuid.UUID
 	if parsed, err := uuid.Parse(uid); err == nil {
 		actorUUID = &parsed
 	}
+	actorName := ""
+	if uid != "" {
+		if user, err := s.users.FindByID(ctx, uid); err == nil {
+			actorName = user.Name
+			if actorName == "" {
+				actorName = user.Username
+			}
+		}
+	}
+	var raw json.RawMessage
+	if detail != nil {
+		if encoded, err := json.Marshal(detail); err == nil {
+			raw = encoded
+		}
+	}
 	audit.BestEffort(ctx, s.logger, s.audit, audit.Entry{
-		ActorID: actorUUID, ActorRole: string(actor.Role), ActorName: "",
-		Action: action, TargetType: "user", TargetID: targetID,
+		ActorID: actorUUID, ActorRole: string(actor.Role), ActorName: actorName,
+		Action: action, TargetType: "user", TargetID: targetID, Detail: raw,
+		RequestID: problem.TraceID(ctx),
 	})
 }

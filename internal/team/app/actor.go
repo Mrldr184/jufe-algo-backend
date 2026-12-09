@@ -18,10 +18,16 @@ type Actor struct {
 	RequestID string
 }
 
-// auditAdmin emits one best-effort audit record for administrator governance
-// actions only (强制解散/踢人). A nil writer is skipped so unit tests need no
-// audit double; ADR-009 keeps audit outside the business transaction.
-func (s *Service) auditAdmin(ctx context.Context, actor Actor, action, targetID string, detail map[string]string) {
+// auditWrite emits one best-effort audit record for every TEAM management
+// write, on both the leader and the administrator path. A nil writer is skipped
+// so unit tests need no audit double; ADR-009 keeps audit outside the business
+// transaction (it runs after the tx commits, like the W4 administrator rows).
+//
+// The action prefix is chosen by the caller: new rows use team.*, while the four
+// pre-existing administrator actions keep their admin.team.* names so the
+// back-office action filter does not break (W5-07 Lead ruling). Detail is limited
+// to ids/enums/counts — never intro, announcement or applicant text.
+func (s *Service) auditWrite(ctx context.Context, actor Actor, action, targetType, targetID string, detail map[string]any) {
 	if s.audit == nil {
 		return
 	}
@@ -29,7 +35,7 @@ func (s *Service) auditAdmin(ctx context.Context, actor Actor, action, targetID 
 		ActorName:  actor.Name,
 		ActorRole:  string(actor.Principal.Role),
 		Action:     action,
-		TargetType: "team",
+		TargetType: targetType,
 		TargetID:   targetID,
 		RequestID:  actor.RequestID,
 	}

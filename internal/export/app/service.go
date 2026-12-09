@@ -68,7 +68,11 @@ func (s *Service) Identify(ctx context.Context, userID string) (Actor, error) {
 	if len(users) == 0 {
 		return Actor{}, problem.ErrUnauthenticated("登录状态已失效，请重新登录。")
 	}
-	return Actor{ID: id, Name: users[0].Name, Role: authz.Role(users[0].Role)}, nil
+	name := users[0].Name
+	if name == "" {
+		name = users[0].Username
+	}
+	return Actor{ID: id, Name: name, Role: authz.Role(users[0].Role)}, nil
 }
 
 // location is the mandatory export time zone (Asia/Shanghai; no DST since 1991,

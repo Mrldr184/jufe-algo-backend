@@ -26,9 +26,10 @@ import (
 
 // sessionUser is the authenticated caller resolved once from the session + IAM reader.
 type sessionUser struct {
-	ID   string
-	Name string
-	Role authz.Role
+	ID       string
+	Name     string
+	Username string
+	Role     authz.Role
 }
 
 // resolveSessionUser loads the caller for every principal adapter below so OJD, TASK
@@ -46,6 +47,7 @@ func resolveSessionUser(ctx context.Context, sessions *session.Manager, reader *
 	}
 	if len(users) > 0 {
 		user.Name = users[0].Name
+		user.Username = users[0].Username
 		user.Role = authz.Role(users[0].Role)
 	}
 	return user, nil
@@ -71,8 +73,12 @@ func taskPrincipalResolver(sessions *session.Manager, reader *iamapp.Reader) fun
 		if err != nil {
 			return taskapp.Actor{}, err
 		}
+		name := user.Name
+		if name == "" {
+			name = user.Username
+		}
 		return taskapp.Actor{
-			ID: user.ID, Name: user.Name, Role: user.Role, RequestID: problem.TraceID(ctx),
+			ID: user.ID, Name: name, Role: user.Role, RequestID: problem.TraceID(ctx),
 		}, nil
 	}
 }

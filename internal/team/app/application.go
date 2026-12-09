@@ -117,6 +117,10 @@ func (s *Service) ReviewApplication(ctx context.Context, actor Actor, applicatio
 	if err != nil {
 		return ApplicationView{}, err
 	}
+	// One audit row per decided application (08 §2.12 review is a management
+	// write): ids + decision enum only, never the applicant's reason text.
+	s.auditWrite(ctx, actor, "team.application.review", "team_application", applicationID,
+		map[string]any{"applicationId": applicationID, "decision": decision})
 	return s.applicationView(ctx, out, teamName)
 }
 

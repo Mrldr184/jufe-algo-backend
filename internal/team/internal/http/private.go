@@ -56,7 +56,12 @@ func (h *PrivateHandler) actor(ctx context.Context) (teamapp.Actor, error) {
 	actor := teamapp.Actor{Principal: principal, RequestID: problem.TraceID(ctx)}
 	if h.users != nil {
 		if users, lookupErr := h.users.GetUsersByIDs(ctx, []string{principal.UserID}); lookupErr == nil && len(users) > 0 {
+			// Display-name snapshot, falling back to username so a profile with an
+			// empty name can still be attributed (07 §3.11 actor_name).
 			actor.Name = users[0].Name
+			if actor.Name == "" {
+				actor.Name = users[0].Username
+			}
 		}
 	}
 	return actor, nil
