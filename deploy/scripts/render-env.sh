@@ -77,6 +77,13 @@ data_dir="${DATA_DIR:-${app_root}/data}"
 upload_dir="${UPLOAD_DIR:-${data_dir}/uploads}"
 export_dir="${EXPORT_DIR:-${data_dir}/exports}"
 
+# prod 的 DATA_DIR 必须是绝对路径（config.go 的 I-23 fail-fast 前置到这里，
+# 避免服务启动/迁移阶段才报错）。
+if [[ "${APP_ENV:-prod}" == "prod" && "${data_dir}" != /* ]]; then
+  echo "ERROR: APP_ENV=prod 时 DATA_DIR 必须是绝对路径（当前 '${data_dir}'）" >&2
+  exit 1
+fi
+
 # ensure_dir <dir> <mode>：创建目录、显式权限；root 执行时交给运行账号。
 ensure_dir() {
   local dir="$1" mode="$2"
