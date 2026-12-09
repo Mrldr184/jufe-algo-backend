@@ -1,0 +1,25 @@
+# gitleaks 配置（W7）：只做测试夹具豁免，不降低对真实凭据的扫描强度。
+#
+# 为什么需要 [extend] useDefault：gitleaks 发现 .gitleaks.toml 时会用**本文件替代**
+# 默认规则集；不写 useDefault = true 就等于拿一份只有 allowlist 的空规则集去扫描
+# （全绿但什么都没扫）。这是本仓此前 full-history 扫描红、push 区间扫描绿的原因之一。
+#
+# 豁免 1：test/perf/w7/harness.go 的 perfPassword 是 W7 压测专用一次性库口令
+#   （只连本机/CI 临时库，不连生产），值为固定测试字面量，不是真实凭据。
+# 豁免 2：internal/oji/app/sync_jobs_authz_test.go 的 authz*ID 是固定 UUIDv7 测试
+#   夹具（构造 Principal 用），被 generic-api-key 按高熵 ID 误报。
+# 只允许这两个文件 + 这两个字面量，禁止把整个仓库/其他目录加入白名单。
+[extend]
+  useDefault = true
+
+[allowlist]
+  description = "W7 测试夹具的假口令与固定 UUID（非真实凭据）"
+  paths = [
+    '''test/perf/w7/harness\.go''',
+    '''internal/oji/app/sync_jobs_authz_test\.go'''
+  ]
+  regexTarget = "match"
+  regexes = [
+    '''w7perf-pass-123''',
+    '''01a254d2-e24a-7ab7-8694-6ba00f83000[1-6]'''
+  ]
