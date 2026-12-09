@@ -3,7 +3,8 @@
 # 依据：docs/架构重构/04 §9（PR-backend 门禁）、00 §7.3、附录 H §8。
 # 范围（W0-16 只做 build/test，不含业务门禁）：
 #   secrets : gitleaks 密钥扫描（全历史）
-#   backend : go build / go vet / go test -race（L1/L2/L4，无 PostgreSQL）
+#   backend : go build / go vet / go mod tidy -diff / go mod verify / go test -race
+#             （L1/L2/L4，无 PostgreSQL）
 #   docs    : shellcheck + 文档防回潮门禁
 # 后续接入（不在本任务）：Redocly / oasdiff / sqlc 分域 diff / 生成物 diff / 契约测试 → W0-17、W1-B22/B26/B28。
 #
@@ -86,6 +87,17 @@ jobs:
 
       - name: Run go vet
         run: go vet ./...
+
+      # 依赖漂移门禁：go.mod / go.sum 必须与源码的真实 import 口径一致。
+      # 有漂移时 -diff 只把差异打到 stdout 并以非 0 退出（不改写文件），因此不会「顺手改绿」；
+      # 修复方式固定为本地跑 go mod tidy 后提交 go.mod / go.sum（禁止手改）。
+      - name: Check go.mod is tidy
+        run: go mod tidy -diff
+
+      # 校验模块校验和本体：go.sum 与本地模块缓存里的包内容必须对得上，
+      # 抓「go.sum 被手工拼凑 / 校验和被改」这类 tidy 看不出的问题。
+      - name: Verify module checksums
+        run: go mod verify
 
       # 04 §9 PR-backend 要求 -race；显式写在 CI，不改 Makefile（Makefile 归 W0-03/W0-14 协调）。
       - name: Run tests (race)
