@@ -55,6 +55,11 @@ func (s *Service) generate(ctx context.Context, job Job) (JobResult, error) {
 }
 
 // resolveJobTarget re-resolves the member set at execution time (08 §2.15 #2).
+//
+// TEAM/TASK are re-read through their owner readers: a dissolved team or a task
+// that no longer allows export fails with TARGET_UNAVAILABLE (rule error), while
+// an ARCHIVED task is exported from the frozen snapshot through TaskMembers
+// (08 §2.11-4). An unknown target kind keeps the historical UNSUPPORTED_TARGET.
 func (s *Service) resolveJobTarget(ctx context.Context, job Job) ([]string, int, string, error) {
 	switch job.TargetType {
 	case domain.TargetUser:
@@ -79,9 +84,43 @@ func (s *Service) resolveJobTarget(ctx context.Context, job Job) ([]string, int,
 			return nil, 0, "", err
 		}
 		return members, len(members), brief.Name, nil
+	case domain.TargetTeam:
+		if job.TargetID == nil {
+			return nil, 0, "", domain.ErrTargetGone()
+		}
+		if s.deps.Team == nil {
+			return nil, 0, "", domain.ErrTargetUnavailable()
+		}
+		members, name, err := s.teamScope(ctx, *job.TargetID)
+		if err != nil {
+			return nil, 0, "", workerScopeError(err)
+		}
+		return members, len(members), name, nil
+	case domain.TargetTask:
+		if job.TargetID == nil {
+			return nil, 0, "", domain.ErrTargetGone()
+		}
+		if s.deps.Task == nil {
+			return nil, 0, "", domain.ErrTargetUnavailable()
+		}
+		members, name, err := s.taskScope(ctx, *job.TargetID)
+		if err != nil {
+			return nil, 0, "", workerScopeError(err)
+		}
+		return members, len(members), name, nil
 	default:
 		return nil, 0, "", domain.ErrTargetUnavailable()
 	}
+}
+
+// workerScopeError converts a create-style 403 (missing/invisible/ineligible
+// target) into the worker's stable TARGET_UNAVAILABLE classification. Other
+// errors (DB faults) stay INTERNAL and are never masked.
+func workerScopeError(err error) error {
+	if boundary := problem.AsError(err); boundary != nil && boundary.Code == problem.PermissionDenied {
+		return domain.ErrTargetGone()
+	}
+	return err
 }
 
 // generateSingle writes the USER single file.

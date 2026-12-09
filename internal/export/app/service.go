@@ -21,6 +21,8 @@ type Deps struct {
 	Repo        Repo
 	Identities  IdentitySource
 	Org         OrgSource
+	Team        TeamSource
+	Task        TaskSource
 	Submissions SubmissionSource
 	Enqueuer    Enqueuer
 	Tx          TxRunner
