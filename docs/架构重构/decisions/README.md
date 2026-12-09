@@ -23,9 +23,11 @@
 | [ADR-017](./ADR-017-Argon2id与无客户端预哈希.md) | Argon2id + 无客户端预哈希 | Accepted |
 | [ADR-018](./ADR-018-题目key入库归一与LeetCode口径.md) | 题目 key 入库归一 + LeetCode 口径 | Accepted |
 | [ADR-019](./ADR-019-跨域读白名单不建只读视图.md) | 跨域读白名单（不建只读视图） | Accepted |
+| [ADR-020](./ADR-020-CSP暂不启用.md) | CSP 暂不启用（理由 / 启用前置条件 / 验证方式） | Accepted |
 
 ## 规则
 
 - 新增/更改影响全局的决策必须先写 ADR；代码评审以 ADR 为准。
 - ADR 是历史的：已 Accepted 不静默改；推翻需新 ADR 并在旧 ADR 标注 Superseded。
 - 2026-12-07 W0 文档整改：ADR-001/005/007/013/014 追加「修订」段（不改原决定正文）；新增 ADR-019。
+- 2026-12-09：新增 ADR-020（CSP 暂不启用，记录取舍与启用前置条件）。

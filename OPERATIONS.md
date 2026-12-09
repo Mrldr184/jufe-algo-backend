@@ -83,6 +83,20 @@ systemctl status jufe-algo-healthcheck --no-pager
 - 人读全量巡检（unit / 容器 / 端口 / healthz / PG / 磁盘 / timer / 备份）：`bash deploy/scripts/status.sh`。
 - 发布前体检：`bash deploy/scripts/preflight.sh`（命令/凭据/证书/迁移状态/XFF/端口；大于 5 份/7 天的备份保留设置会给 WARN）。
 
+### 3.1 周期清理作业（进程内作业，无需人工触发）
+
+| 项 | 保留 / 回收口径 | 触发 |
+| --- | --- | --- |
+| `platform.sessions` | 按 `expiry` 删过期行（删号不逐行删，靠 `session_version+1` 使旧会话 401） | 每分钟 |
+| `platform.idempotency_keys` | 24h TTL | 每分钟 |
+| `ojdata.ranking_snapshots` | TTL **2 分钟**（= 最近 2 轮） | 周期作业 |
+| 导出文件 | 文件 24h 过期即删；job 行保留 30 天 | 小时清理 |
+| **`export.export_jobs` 卡死回收** | **QUEUED/RUNNING 超过 2 小时 → FAILED + `error_code=TIMEOUT`**（写审计 `export.failed`） | 小时清理 |
+| `plugin_sync_runs` / `plugin_sync_pages` | 30 天 | 周期作业 |
+| `ops.operation_logs` | **不自动删除（长期保留）**；如需归档由运维先导出再手工清理（不在代码里自动删，D12） | 无自动脚本 |
+
+> 导出卡死回收（W5-R10(c)）解决的是 worker 崩溃/被杀后作业永远 RUNNING、`CountInFlight` 长期 ≥1 导致用户永久 409 的问题；回收后用户可重新创建导出。
+
 ## 4. 日志与 trace_id
 
 - 日志**只进 journald**（JSON），没有日志文件：
@@ -101,6 +115,7 @@ journalctl -u jufe-algo.service --since today --no-pager | grep <trace_id>
 ```
 
 - 生命周期日志：`serve: listening`（addr/app_env/version）、`shutdown signal received`、`http stopped`、`river stopping` / `river stopped`；迁移日志 `migrate: done`（`goose_applied`/`river_applied`，0 表示 no-op）。
+- **停机日志口径（W7-R46/R50/R52）**：软停成功与超时 `StopAndCancel` 两条路径都会打 `serve: river stopped`（路径无关，改造后仍如此）。若在**启动后数秒内立即停机**，仍可能看到一条 `maintenance.PeriodicJobEnqueuer: Error starting transaction ... context canceled` —— 这是 River 维护协程的在飞事务被停机打断的内部行为（窗口只存在于「启动即停」），**不作故障判据**；正常长时运行后停机不应出现。
 - 日志与审计**不得**出现密码、Token、Cookie、完整请求体（08 §2.15-9 隐私红线）。
 
 ## 5. 证书 / 端口 / 安全组 / 磁盘
@@ -122,6 +137,7 @@ curl -s http://127.0.0.1:9090/metrics | grep '^jufe_'
 
 - **已接线**（HTTP 中间件，实时打点）：`jufe_http_requests_total{method,route,status}`、`jufe_http_request_duration_seconds{method,route}`（status 按 2xx/4xx 分类聚合）。
 - **已接线**（serve 每 15s 采样，`metrics.SampleInterval`，随进程退出）：`jufe_river_jobs_total`、`jufe_river_queue_depth`（state=available 作业数，按队列）、`jufe_db_pool_conns`、`jufe_db_pool_acquires_total`、`jufe_db_pool_acquire_duration_seconds_total`（river 官方 `HookWorkEnd` + ticker）。队列/连接池的**告警判据**仍以 §8 的 `/healthz`（`river.queued`、`db`）与 SQL 为准，指标用于看趋势。
+- 值守口径（条件请求）：导出下载与名单模板下载支持 `If-None-Match`；命中时返回 **304** 且无响应体，属**正常缓存命中**，不计入错误率（`jufe_http_*` 的 status 标签按 2xx/4xx 聚合，304 不在错误分类里）。若客户端抱怨「下载内容为空」，先确认是否 304 + 本地副本可用，再查文件是否存在（可能已 24h 过期）。
 - 排障顺序：`/healthz` → journal → `status.sh` → SQL/指标。
 
 ## 7. 发布窗口 checklist
@@ -182,3 +198,14 @@ bash deploy/scripts/drop-preserved-db.sh --name algo_pre_v1 --confirm algo_pre_v
 - 不在安全组开 8000 / 5432 / 9090；不关 80/443。
 - 不用 `DROP DATABASE` / 手动改名代替恢复演练与发布。
 - 不把密码、Token、邀请码写进文档、工单、日志或聊天记录。
+
+## 12. 本机开发环境限制（不要据此判断产品缺陷）
+
+开发者机器（Windows + PowerShell）当前限制与结论：
+
+- **没有可用 bash**：WSL 的 `bash.exe` 返回 `E_ACCESSDENIED`；Git Bash 在沙箱内报 `couldn't create signal pipe, Win32 error 5` → 两仓 `scripts/*.sh`、后端 `make` 目标、`check-docs.sh`、`ci-local.sh` 在本机跑不了。
+- **没有 docker / 浏览器**：testcontainers 集成、Playwright 真栈与视觉回归在本机跑不了。
+- **构建缓存**：`GOCACHE` / `GOTMPDIR` 必须指到 **ASCII 路径**（默认 `C:\Users\...\go-build` 会被沙箱拒绝）；`-race` 需要 ASCII 的 `$env:TEMP`，否则 MinGW 链接失败（非代码问题）。
+- **env.ps1**：需 `$PSScriptRoot` 与 `-ExecutionPolicy Bypass` 才生效。
+- **测试跳过语义**：`test/perfseed` 只在演练库 `127.0.0.1:15433/algo` 运行，其他 DSN **显式 `t.Skip` 并打印原因**（跳过 ≠ 通过）；`JUFE_TEST_POSTGRES_DSN` 未设时 L3 全 skip。
+- **结论：本机跑不了 ≠ 失败，本机跑通 ≠ 通过 —— 一律以 GitHub CI（PR 档 `vuln` + `integration`）为准。**

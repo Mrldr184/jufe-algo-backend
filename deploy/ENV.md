@@ -64,7 +64,8 @@
 | `TEACHER_INVITE_CODE` | 删除。教师邀请码只从 `system_configs.register.invite_code.teacher` 读。 |
 | `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` | 删除。greenfield 无 Redis（队列 River、会话 PostgreSQL）。 |
 
-`preflight.sh` 若发现这些键仍留在 `deploy/.env`，只输出 WARN 提示清理（不会让发布失败）。
+这些键已从 `render-env.sh` 的渲染清单与 `preflight.sh` 的检查清单删除；仍留在 `deploy/.env` 也不会被读取，
+但应手工清理，避免误导后续维护者。
 
 ## 6. 启动失败对照（fail-fast 信息）
 
@@ -82,7 +83,7 @@
 
 - **迁移唯一入口**：`deploy/scripts/migrate-db.sh`（deploy-backend.sh 调用）：
   库不存在先建库 → `<APP_ROOT>/bin/jufe-algo migrate -migrations <repo>/migrations`。
-  脚本内没有任何库名操作；`--check` 只读输出 `status=current|behind|ahead|absent|unmanaged`。
+  脚本内没有任何库名操作；`--check` 只读输出 `status=current|behind|ahead|absent|unmanaged|unreachable`（连不上库时 `unreachable` 并退出 3）。
 - **二次发布安全**：migrate 幂等。同一库连续发布两次，第二次 goose/river 都是 0 条（no-op），
   库名、保留库、goose 0 哨兵行都不变；发布脚本退出 0。
 - **健康判据**（三层一致）：`/healthz` HTTP 200 且 JSON `status=ok`；deploy-backend 等待、

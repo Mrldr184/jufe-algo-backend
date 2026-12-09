@@ -13,7 +13,6 @@
 - 百分位口径（沿用旧后端）：比例 = 严格小于该用户指标的人数 / 全站有效人数；阈值语义不变。最小样本量：night ≥90 需 ≥11 人、off-peak ≥95 需 ≥21 人、today-lucky ≥99 需 ≥101 人；样本不足时该条不产出（进度 0），不得用 `(n-1)/n` 伪造 100%。
 - 全站分布不新增表：由 OJD reporting 作业按 ADR-019 直读 iam/org/team/ojdata 计算，解锁结果写 `ojdata.achievement_unlocks`；45 表/12 schema 不变。
 - 解锁持久化：`ojdata.achievement_unlocks(user_id, achievement_key)`，写入幂等；删号由 OJD Purger 清理。
-- 旧实现的坑：Profile 页只扫最近 ≤1000 条提交（附录 B/C 已证实），连续/时序类对活跃用户失真；新后端必须用全历史/日聚合/全站快照。
 
 ## 1. 规则表
 

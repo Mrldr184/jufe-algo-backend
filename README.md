@@ -10,7 +10,7 @@
 
 ## 当前状态
 
-greenfield 全量重构收口中（预发布、空库重建、无旧数据兼容、无回滚旧版承诺）。旧 v1（Kratos / GORM / Redis / asynq）已在 W0-07 清场，只保留在 git tag `legacy-before-greenfield`。设计与进度见 [docs/架构重构/README.md](./docs/架构重构/README.md)，**进度唯一权威是 [06](./docs/架构重构/06-全量重构清单.md)**。
+greenfield 全量重构已完成（预发布、空库重建、无旧数据兼容、无回滚旧版承诺）。旧 v1（Kratos / GORM / Redis / asynq）已在 W0-07 清场，只保留在 git tag `legacy-before-greenfield`。设计与进度见 [docs/架构重构/README.md](./docs/架构重构/README.md)，**进度唯一权威是 [06](./docs/架构重构/06-全量重构清单.md)**。
 
 ## 技术栈
 

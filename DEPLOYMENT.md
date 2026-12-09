@@ -100,7 +100,7 @@ bash deploy/scripts/deploy-release.sh
 
 - **发布 = build → migrate → restart**：迁移只在发布窗口、用本次新构建的二进制、显式 `-migrations` 执行；`serve` 启动不迁移，只校验版本/schema。
 - **二次发布 = no-op**：同一库连续发布第二次，goose 与 River 都是 0 条、退出 0；不做库改名、不建空库（`deploy-drill` workflow 有固定断言）。
-- 发布成功的判据：四段探针全 OK —— `/healthz` 200+status=ok、entry 未登录 401 problem+json、`/userscript/` 不存在路径 404、未知 `/api/` 404 problem+json。
+- 发布成功的判据：四段探针全 OK —— `/healthz` 200+status=ok、entry 未登录 401 problem+json、`/userscript/` 不存在路径 404、未知 `/api/` **401 problem+json**（默认登录门先于路由，不泄露路径是否存在）。
 
 只跑迁移 / 只看状态：
 

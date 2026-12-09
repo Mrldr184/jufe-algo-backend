@@ -1,6 +1,6 @@
 # J · 前端信息架构（IA）清单
 
-> 状态：本轮新增（2026-12-08，W0-06 收口）。依据 Lead 裁决（`.tmp/lead/W0-06-DECISIONS.md`，17 项）从 IA 草案精炼落盘。
+> 状态：新增（2026-12-08，W0-06 定稿）。依据负责人裁决（`.tmp/lead/W0-06-DECISIONS.md`，17 项）从 IA 草案精炼落盘。
 > 口径：本文是**前端页面/路由/守卫/feature/权限/API 的唯一清单**；与 03 §4（模块映射）、08 §0.1（权限）、08 §4（API 资源）、ADR-013（四层 + 生成客户端）一致。06 W0-06 的验收 = 本文落盘 + 03/08 回写 + 双副本 diff 0。
 > 旧实现基线：`juxfe-algo-frontend` tag `legacy-before-greenfield`（ff574ef）；旧 `src/views` 42 个文件已在 W0-08 清场，本文「旧页面列」来自 tag 内只读读取。
 
@@ -10,21 +10,24 @@
 
 | 项 | 结论 |
 | --- | --- |
-| 页面总数 | **43 个路由级页面** = 用户侧 P01~P32（32）+ 后台 A01~A11（11，A08 复用 P26 组件） |
+| 页面总数 | **43 个路由级页面** = 用户侧 P01~P32（32）+ 后台 A01~A11（11，A08 复用 P26 组件）；**另有 4 条已实现扩展路由**（`/teams/applications`、`/messages/notifications`、`/broadcasts/new`、`/dashboard/sync-jobs`），**不计入 43 页**；实现以 `src/app/router/index.ts` 为准（**53 条路由记录**） |
 | pages 目录 | 43 个 `src/pages/<kebab>/`（`pages/admin/*` 11 个） |
 | 全局态 | 4 个非路由态（500 异常 / 401 会话过期 / 维护降级 / 加载骨架） |
-| features | **13 个**：auth / users / org / team / oj / stats / rank / contest / task / culture / content / export / admin |
+| features | **13 个（设计口径）**：auth / users / org / team / oj / stats / rank / contest / task / culture / content / export / admin（实现落地为 15 个目录，见下表注） |
 | 旧页面覆盖 | 旧 42 个 view → 新 43 页，**无遗漏**（§7） |
 | 复用资产 | components 38 → 3 类去向；utils 30 纯函数 → `shared/utils` 或废；CSS 5 → `shared/ui/styles`（§8） |
 | 已定口径 | 原草案 7 问 + 10 缺口全部裁决为定论，见 §6（**无待定项**） |
 
-**一句话 IA**：`/login|/register`（公开）→ 壳内 6 组（浏览 / 我的 / 全站 / 团队 / 管理 / 系统）→ `/dashboard/*` 管理员 11 页；所有页面只经 `features/*/index.ts` 取数，页面自身不写 HTTP。
+**一句话 IA**：`/login|/register`（公开）→ 壳内 6 组（浏览 / 我的 / 全站 / 团队 / 管理 / 系统）→ `/dashboard/*` 管理员 11 页（+ 扩展 `/dashboard/sync-jobs`）；所有页面只经 `features/*/index.ts` 取数，页面自身不写 HTTP。**4 条扩展路由**（团队申请 / 通知中心 / 群发新建 / 同步作业）已实现但**不计入 43 页**，见 §1 表内 `—（扩展）` 行。
+
+> 实现落地（2026-12-09，W6-01）：`src/features/` 为 15 个目录——`admin` 拆成 `admin-users/admin-roster/admin-classes/admin-ops`，`export` 目录名为 `exports`；§3 的 13 feature 是设计口径，页面-域归属不变。
 
 ---
 
 ## 1. 页面主表
 
 > 角色 S=学生 A=助教 D=管理员 T=教师（08 §0）。五态 = 空/加载/错误/无权限/长文本（见 §5）。移动 = ≤640 断点要点。
+> **路由口径**：43 页为目标 IA；实现以 `src/app/router/index.ts` 为准（**53 条路由记录**，含扩展路由、子路由与旧 `/admin/*` 永久 redirect）。扩展路由在表内以 `—（扩展）` 标注、**不计入 43 页**。
 
 ### 1.1 公开页（`meta.public`，无会话）
 
@@ -45,7 +48,7 @@
 | P06 | 用户主页（他人） | `/users/:id` | `pages/user-profile` | stats + org + team | S A D T | `/api/users/{id}`、`/statistics*`、`/api/classes/{id}/statistics`、`/api/teams/{id}` |
 | P07 | 我的资料（含**成就卡**） | `/me/profile` | `pages/me-profile` | auth + org + oj + stats | S A D（T 无 OJ 段） | `PATCH /api/users/{id}`、`/api/users/{id}/password-resets`、`/api/oj-accounts*`、`/api/users/{id}/statistics`、`GET /api/achievements` |
 | P08 | OJ 绑定与同步进度 | `/me/oj` | `pages/me-oj` | oj | S A D（T 403/隐藏） | `/api/oj-accounts*`、`/api/oj-accounts/{id}/sync-state`、`/api/sync-jobs/{id}`、`/api/plugin-authorizations*` |
-| P09 | 插件安装说明 | `/userscript` | `pages/userscript-help` | oj | S A D T（只读） | 无（静态，内容源 `docs/04`；展示脚本版本与协议要求） |
+| P09 | 插件安装说明 | `/userscript` | `pages/userscript-help` | oj | S A D T（只读） | 无（静态，内容源 `pages/userscript-help`；展示脚本版本与协议要求） |
 | P10 | 我的提交（动态流，游标分页） | `/me/submissions` | `pages/me-submissions` | stats | S A D T | `GET /api/submissions`（游标） |
 | P11 | 我的导出 | `/me/exports` | `pages/my-exports` | export | S A D（T 无导出权限） | `GET /api/export-jobs`、`/api/export-jobs/{id}`、`/api/export-jobs/{id}/file` |
 | P12 | 我的收藏 | `/me/favorites` | `pages/favorites` | culture | S A D T | `GET /api/culture/articles`（`favorited=me`） |
@@ -57,6 +60,7 @@
 | P13 | 排行榜（原 `/statistics` 已并入） | `/rank` | `pages/rank` | rank + org | S A D T | `GET /api/rankings?scope=GLOBAL|CLASS|TEAM&period=CAREER|WEEK&cursor` |
 | P14 | 班级详情 | `/classes/:id` | `pages/class-detail` | stats + org + rank | S A D T（只读） | `GET /api/classes/{id}`、`/statistics`、`/members` |
 | P15 | 团队列表 | `/teams` | `pages/teams` | team | S A D（T 只读） | `GET /api/teams`、`GET /api/team-applications` |
+| —（扩展） | 我的入队申请（组长待审批） | `/teams/applications` | `pages/teams/TeamApplicationsPage.vue` | team | S A D | `GET /api/team-applications`、`PATCH /api/team-applications/{id}`、`POST /api/team-applications/{id}/viewed`、`DELETE /api/team-applications/{id}`（**扩展，不计入 43 页**） |
 | P16 | 团队详情 | `/teams/:id` | `pages/team-detail` | team + stats + rank | S A D T（T 只读） | `/api/teams/{id}`、`/members`、`/statistics`、`/api/team-applications`、`/api/team-ownership-transfers` |
 | P17 | 任务列表 | `/tasks` | `pages/tasks` | task | S A D T | `GET /api/tasks`（scope）、`/api/task-badge-counts` |
 | P18 | 任务详情 | `/tasks/:id` | `pages/task-detail` | task + stats | 参与者/创建者/staff | `/api/tasks/{id}`、`/statistics`、`/checks`、`/progress`、`/api/task-targets/{type}/{id}/summary` |
@@ -70,6 +74,8 @@
 | P26 | 文化审核 | `/culture/review` | `pages/culture-review` | culture | A D T | `GET /api/culture/articles?status=PENDING`、`PATCH .../{id}` |
 | P27 | 荣誉墙 | `/culture/honors` | `pages/culture-honors` | culture | S A D T（写 D/T） | `GET/POST/PATCH/DELETE /api/culture/honors` |
 | P28 | 公告 | `/bulletins` | `pages/bulletins` | content | S A D T（写 A D T） | `GET /api/bulletins` |
+| —（扩展） | 群发新建（异步投递 + 轮询确认） | `/broadcasts/new` | `pages/content/broadcasts/BroadcastComposePage.vue` | content | A D T（staff） | `POST /api/broadcasts`、`GET /api/broadcasts?scope=sent`（**扩展，不计入 43 页**） |
+| —（扩展） | 通知中心（群发投递收件箱） | `/messages/notifications` | `pages/content/notifications/NotificationsPage.vue` | content | S A D T | `GET /api/broadcasts?scope=received`、`PATCH /api/broadcasts/{id}/read`、`GET /api/content/unread-counts`（**扩展，不计入 43 页**） |
 | P29 | 消息中心（**完整会话**：列表+消息+已读+未读红点；W5 落地） | `/messages`、`/messages/:conversationId` | `pages/messages` | content | S A D T | `GET /api/conversations`、`/api/conversations/{id}/messages`、`POST /api/broadcasts`（staff） |
 | P30 | 全组状态（CoachOverview） | `/coach/overview` | `pages/coach-overview` | stats + org | A D T（staff） | `GET /api/classes`、`/api/classes/{id}/statistics`、`/api/users/{id}/statistics`、`/api/rankings?scope=CLASS` |
 | P31 | 403 无权限 | `/403` | `pages/forbidden` | 无（`shared/ui` NoPermission） | 全员 | 无 |
@@ -90,6 +96,7 @@
 | A09 | 任务管理 | `/dashboard/tasks` | `pages/admin/tasks` | task | `GET /api/tasks?scope=ALL`、`PATCH /api/tasks/{id}` |
 | A10 | 公告管理 | `/dashboard/bulletins` | `pages/admin/bulletins` | content | `/api/bulletins*` |
 | A11 | 运维与系统 | `/dashboard/system` | `pages/admin/system` | admin | `GET /api/operation-logs`、`GET/PATCH /api/system-configs/{key}`、`GET /healthz` |
+| —（扩展） | 同步作业（既有能力） | `/dashboard/sync-jobs` | `pages/admin/sync-jobs` | oj | `GET/POST /api/sync-jobs`（GET 列表/轮询，POST 触发重试或新建，409=已有活跃作业；W7-R36 补录；**扩展，不计入 43 页**） |
 
 ### 1.5 全局态（非路由页，ErrorBoundary / 守卫 / 拦截器渲染）
 
@@ -120,6 +127,7 @@
 /rank                        P13
 /classes/:id                 P14
 /teams                       P15
+/teams/applications          —    （扩展：我的入队申请；不计入 43 页）
 /teams/:id                   P16
 /tasks                       P17
 /tasks/new                   P19
@@ -135,7 +143,9 @@
 /culture/:id                 P24
 /culture/:id/edit            P25
 /bulletins                   P28
+/broadcasts/new              —    （扩展：群发新建，requiresRole: staff；不计入 43 页）
 /messages                    P29
+/messages/notifications      —    （扩展：通知中心；不计入 43 页）
 /messages/:conversationId    P29
 /coach/overview              P30   (requiresRole: staff)
 /dashboard                   A01  ┐
@@ -149,6 +159,7 @@
 /dashboard/tasks             A09  │
 /dashboard/bulletins         A10  │
 /dashboard/system            A11  ┘
+/dashboard/sync-jobs         —    （扩展：同步作业；W7-R36 补录，不计入 43 页）
 /403                         P31
 /:pathMatch(.*)*             P32
 ```
@@ -166,7 +177,7 @@
 
 ---
 
-## 3. feature 目录职责（13 个）
+## 3. feature 目录职责（13 个，设计口径）
 
 统一结构 `src/features/<domain>/{api.ts,queries.ts,components/,index.ts}`。**禁止**：features 之间互相 import；feature 内写页面编排；页面直接 import 生成类型；页面直接 fetch/axios。
 
@@ -286,7 +297,7 @@
 | 维护页（G5） | SPA **不做**全局维护页；停机维护由 Nginx 静态页承担（W1-B27）；后台 A11 仅展示 `/healthz`。 |
 | 赛历（G7） | 拆两页：`/contests`（我的比赛，P20）与 `/contest-calendar`（赛历，P22）。 |
 | 插件授权页（G8） | `/plugin/authorize`（P03，SPA 内部路由）；旧 `/plugin/sync/authorize` 作废，W3d-08 按此改。 |
-| userscript 说明页（G9） | 保留 `/userscript`（P09），内容源 `docs/04`，W1-F 起实现。 |
+| userscript 说明页（G9） | 保留 `/userscript`（P09），内容源 `pages/userscript-help`（版本/协议要求来自运行时常量），W1-F 起实现。 |
 | 用户公开字段（G10） | 公开：id/username/name/avatar_url/role/班级名/团队名/统计数字；非公开：student_id（仅本人，ADMIN/staff 按需）、email（仅 ADMIN）、OJ 账号名（仅本人与 ADMIN）；密码与令牌永不返回（08 §0.1）。 |
 
 ---
@@ -374,7 +385,7 @@
 
 | 验收项 | 结果 |
 | --- | --- |
-| 页面-路由-域-权限-API 清单齐备 | §1（43 页）+ §3（13 feature）+ §4（权限）+ §5（API） |
+| 页面-路由-域-权限-API 清单齐备 | §1（43 页）+ §3（13 个设计 feature）+ §4（权限）+ §5（API） |
 | 含 `src/pages` 分层 | §1 pages 列 + §3 shared/features 划分 + ADR-013 四层 |
 | 含 CoachOverview 全组页 | P30 |
 | 含油猴脚本页面 | P03（授权页）+ P09（说明页）+ §5「`/api/plugin/*` 仅脚本调用」 |

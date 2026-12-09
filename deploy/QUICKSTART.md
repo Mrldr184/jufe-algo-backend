@@ -109,12 +109,12 @@ bash deploy/scripts/deploy-release.sh
 - **二次发布安全**：migrate 幂等。同一个库连续发布两次，第二次 goose/river 都是 0 条（no-op），
   库名与数据不变；这也是 deploy-drill 的固定断言。
 - `deploy-release.sh` 末尾跑四段探针：直连 `/healthz` 200+status=ok、经 Nginx 的
-  `/api/auth/session` 401 problem+json、`/userscript/` 不存在路径 404、未知 `/api/` 404 problem+json。
+  `/api/auth/session` 401 problem+json、`/userscript/` 不存在路径 404、未知 `/api/` **401 problem+json**（登录门先于路由）。
 
 ## 5. 数据库：迁移、备份、恢复
 
 ~~~bash
-# 只读检查当前版本（status=current|behind|ahead|absent|unmanaged）
+# 只读检查当前版本（status=current|behind|ahead|absent|unmanaged|unreachable）
 bash deploy/scripts/migrate-db.sh --check
 
 # 单独执行迁移（幂等；发布链已自动调用）

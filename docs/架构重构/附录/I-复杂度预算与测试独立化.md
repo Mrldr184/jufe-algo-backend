@@ -1,6 +1,6 @@
 # I · 复杂度预算与测试独立化规范
 
-> 状态：本轮新增（2026-12-07）。目标：业务逻辑保持简单可读；测试由独立测试子代理按规范与边界编写，避免“实现者自写测试/自证正确”；空库不背旧结构包袱。
+> 状态：新增（2026-12-07）。目标：业务逻辑保持简单可读；测试由独立测试子代理按规范与边界编写，避免“实现者自写测试/自证正确”；空库不背旧结构包袱。
 > 适用：所有 Go/Vue 业务代码、测试代码、数据库设计与 W0~W7 验收。
 
 ## 0. 五条原则
@@ -47,7 +47,7 @@
 | # | 热点 | 复杂度来源 | 裁决 |
 | --- | --- | --- | --- |
 | 1 | strict-server 多域装配 | 生成的请求/响应对象 + 组合结构体 | **保留**，但每域只做薄适配；禁止在 cmd/server 写业务；生成代码不手改 |
-| 2 | 幂等 | 指纹/在途/响应缓存 | **只用于导出创建 + 插件 claim**；只存 result_id、不缓存 response_body；不做全站通用中间件 |
+| 2 | 幂等 | 指纹/在途/响应缓存 | **仅导出创建写幂等表**（插件 claim 靠 claim_code 一次性）；只存 result_id、不缓存 response_body；不做全站通用中间件 |
 | 3 | 任务判定 | 3 类型 × 人工覆盖 × 动态成员 | **纯函数 + 判定矩阵**；唯一入口 Judge()；**删除 TASK 60s 缓存/OJD LRU/CacheInvalidator**（500 人规模不值） |
 | 4 | 排行榜快照 | 多 scope/period 聚合 | **单 River 作业 + SQL + 快照表**；不引入缓存层 |
 | 5 | 成就 48 条 | 规则多、阈值多 | **规则表数据驱动 + 纯函数**；禁止 48 个 if/else 或前端二次计算 |
@@ -90,7 +90,7 @@
 
 - 单测文件仅 `_test.go`；app/http/repo 测试放**外部测试包**（`package foo_test`），只调公开接口/HTTP/DB。
 - domain 纯函数可在同包测试（无副作用），但不得 import 其他域/DB/HTTP。
-- 集成测试放 `test/integration`（独立包）；fixture 放 `test/fixture`；testkit 放 `internal/platform/testkit` 或 `internal/<domain>/testkit`，**只允许测试 import**。
+- 集成测试放 `test/integration`（独立包）；fixture 放 `test/golden/testdata`、`test/perfseed` 等测试包内（当前无独立 `test/fixture` 目录）；testkit 若引入放 `internal/platform/testkit` 或 `internal/<domain>/testkit`，**只允许测试 import**（当前测试基座为 `test/testutil` + `test/archsupport`）。
 - 禁止生产代码 import testkit；禁止测试专用导出/hook/分支；禁止 sleep 等时间（用 fake clock/轮询上限）。
 - CI 增加：生产包不得 import testkit；测试文件不得出现业务包私有符号（除 domain 纯函数）；测试不得改全局状态。
 
@@ -122,11 +122,11 @@
 - 空库重建（ADR-016）：无旧数据、无兼容、无回滚承诺；不保留旧列/旧表/旧命名。
 - **45 表/12 schema 是当前设计值，不是目标**：W0-05 评审允许**减表/减列/减约束/合并 schema**，不允许为“未来可能”加表。
 - 禁止：历史表/审计分区/软删（iam.users 除外）/版本表/多租户/分库分表/事件表/outbox。
-- 本轮已砍列（45 表不变）：iam.users.email_enabled、ojdata.contest_calendar.raw、ojdata.platform_daily_stats.ac_submits/ac_count、ojdata.achievement_unlocks.first_unlocked_at、platform.idempotency_keys.response_body（→result_id）。
+- W0-05 已砍列（45 表不变）：iam.users.email_enabled、ojdata.contest_calendar.raw、ojdata.platform_daily_stats.ac_submits/ac_count、ojdata.achievement_unlocks.first_unlocked_at、platform.idempotency_keys.response_body（→result_id）。
 - 迁移：单目录全局递增编号 + 单 goose 版本表（不再 13 目录/13 版本表）。
 - 仅在确有并发/审计/恢复需求时保留：session_version、binding_version、operation_logs、快照表。
 - **已拍板（2026-12-07）：reporting schema 并入 ojdata**（12 schema，45 表不变，读白名单不变）；ADR-007/019 与 00/03/07 计数已同步。
-- **2026-12-08 W0-05 减项**：删除 4 个冗余索引（iam.users.deleted_at / team.team_members.user_id / org.roster_entries.batch_id / ojdata.solved_problems.user_id），补 8 列 platform CHECK（约束 128→136、索引 132→128）。`ojdata.ranking_entries.week_score` 列**保留**（P1 待 W3 裁决，本轮不删）。
+- **2026-12-08 W0-05 减项**：删除 4 个冗余索引（iam.users.deleted_at / team.team_members.user_id / org.roster_entries.batch_id / ojdata.solved_problems.user_id），补 8 列 platform CHECK（约束 128→136、索引 132→128）。`ojdata.ranking_entries.week_score` 列**保留**（P1 待 W3 裁决，W0-05 不删）。
 
 ## 6. 验收与门禁
 

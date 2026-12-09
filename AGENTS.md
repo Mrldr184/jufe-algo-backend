@@ -2,7 +2,7 @@
 
 > **这是后端仓对 AI 和协作者的唯一权威说明。** 动手改代码前先读完；其他文档各管各的事，别在别处重复抄一份导致内容打架。
 >
-> **状态（2026-12-09）**：greenfield 全量重构收口中（预发布、无过渡期、无旧数据兼容、无旧版回滚）。旧 v1 的 Kratos / GORM / Redis / asynq 实现与 `app/`、`api/core|user`、根 `openapi.yaml` 已在 W0-07 删除，只保留在 git tag `legacy-before-greenfield`，**不要按旧分支 / 旧文档开发**。
+> **状态（2026-12-09）**：greenfield 全量重构已完成（预发布、无过渡期、无旧数据兼容、无旧版回滚）。旧 v1 的 Kratos / GORM / Redis / asynq 实现与 `app/`、`api/core|user`、根 `openapi.yaml` 已在 W0-07 删除，只保留在 git tag `legacy-before-greenfield`，**不要按旧分支 / 旧文档开发**。
 >
 > 设计看 [docs/架构重构/00](./docs/架构重构/00-契约与架构重构总纲.md) / [03](./docs/架构重构/03-业务域拆分与目标架构.md) / [07](./docs/架构重构/07-数据库设计-v2.md) / [08](./docs/架构重构/08-业务规则与流程规格.md)；进度只看 [06](./docs/架构重构/06-全量重构清单.md)；执行细节与坑见 [附录 H](./docs/架构重构/附录/H-W0执行手册.md)、[附录 I](./docs/架构重构/附录/I-复杂度预算与测试独立化.md)。
 
@@ -131,7 +131,7 @@ bash scripts/ci-local.sh --with-integration # 加 L3（需 DSN）
 | `DB_MAX_CONNS` / `DB_MIN_CONNS` / `DB_LOCK_TIMEOUT` | 否 | 连接池参数（默认 10 / 1 / 4s） |
 | `UPLOAD_DIR` / `EXPORT_DIR` | 否 | 默认 `$DATA_DIR/{uploads,exports}` |
 | `BOOTSTRAP_ADMIN_USERNAME` / `_PASSWORD` / `_NAME` | seed 用 | 初始管理员；只在 `seed` 使用，密码不落库明文、不打印 |
-| `TRUST_FORWARDED_FOR` | prod 建议 true | 应用层限流取 `X-Forwarded-For` 最左值；语义与安全前提见 [ENV.md §6](./deploy/ENV.md) |
+| `TRUST_FORWARDED_FOR` | prod 建议 true | 应用层限流取 `X-Forwarded-For` 最左值；语义与安全前提见 [ENV.md §1](./deploy/ENV.md) |
 
 - **没有 `SESSION_SECRET`**：Cookie 只含随机 token，服务端按 SHA-256 查库。
 - 法务 / 安全：不要提交 `deploy/.env`；日志禁止打印密码、Token、Cookie、完整请求体。

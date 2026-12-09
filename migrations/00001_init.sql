@@ -745,7 +745,7 @@ CREATE INDEX IF NOT EXISTS idx_export_jobs_expires ON export.export_jobs (expire
 -- 11. ops（运维/审计，2 表）
 -- ============================================================================
 
--- 11.1 ops.operation_logs（唯一审计表；detail 脱敏；actor_name 为快照列；保留 1 年）
+-- 11.1 ops.operation_logs（唯一审计表；detail 脱敏；actor_name 为快照列；长期保留（不自动删除））
 CREATE TABLE IF NOT EXISTS ops.operation_logs (
   id          uuid        PRIMARY KEY,
   actor_id    uuid,

@@ -291,7 +291,7 @@ var Catalog = map[MetricID]MetricSpec{ /* A1..C14 一行一个 */ }
 ### 4.4 golden / 对账测试设计（重构安全网）
 
 1. **SQL golden 测试（无 DB）**：每个 repo 方法已有部分"占位符数=参数数"断言（如 `statistic_perf_test.go:59-115,240-259`），补"字段→metric id"映射断言，SQL 文本变更必须同步改 golden。
-2. **真实 PG fixture 集成测试**（在现有 `127.0.0.1:15433` 集成库跑，串行）：固定 8 类用户 fixture——0 提交、仅力扣(有 ups 无流水)、仅力扣(有流水无 ups)、力扣+其它平台、教师、测试号、disabled、删号；每类断言 A1~C14 期望值；用固定 `at`（注入 clock）避免时钟抖动。
+2. **真实 PG fixture 集成测试**（在现有 `127.0.0.1:15433` 集成库跑，串行）：固定 8 类用户 fixture——0 提交、仅力扣（有 ups 无流水）、仅力扣（有流水无 ups）、力扣+其它平台、教师、测试号、disabled、删号；每类断言 A1~C14 期望值；用固定 `at`（注入 clock）避免时钟抖动。
 3. **不变量测试**：`0 ≤ today ≤ thisWeek ≤ thisMonth ≤ thisYear ≤ total`；`class.summary.totalAc == Σ member.totalAc`；`ranking class total == class-detail total`；`team detail total == ranking team total`（在成员集合统一后）；`热力图 AC 去重版 == 每日去重题数`。
 4. **双跑对账（新旧实现）**：见 4.5。
 5. **前端 golden**：禁止页面二次计算 server 指标；对"AC 率/平均"等必须调后端字段；组件测试断言显示值直接来自接口。

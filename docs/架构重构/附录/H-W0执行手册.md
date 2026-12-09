@@ -1,6 +1,6 @@
-# H · W0 执行手册（下一个 Agent 可直接开工）
+# H · W0 执行手册（环境 / 生成链 / 坑清单 / 验收命令）
 
-> 状态：本轮新增（2026-12-07）。配套 06 的 W0-01~W0-13；目标：拿到 06 清单不必再问设计问题。
+> 状态：W0 执行手册（2026-12-07 起草；W0~W7 已于 2026-12-09 完成，本文保留为环境/生成链/坑清单/验收命令参考）。配套 06 的 W0-01~W0-13；目标：拿到 06 清单不必再问设计问题。
 > 约定：本文给的是**默认值/推荐实现**；标「W0-01 待确认」的项需负责人签字后才算冻结；标「W0-04 实测」的必须在工具链 smoke 里验证并回填。
 
 ## 0. 本机环境矩阵（2026-12-07 实测）
@@ -35,7 +35,7 @@ jufe-algo/
   internal/<domain>/{app,module.go,internal/{domain,repo,http,worker}}
   db/schema/<schema>.sql          # sqlc 用的纯 schema（由迁移生成，见 §7）
   migrations/                     # goose 单目录、全局递增编号（真相源）
-  test/fixture/                   # seed/golden 共用 SQL
+  test/                           # 独立测试层；fixture 见 test/golden/testdata、test/perfseed
   web/                            # 可选内嵌 OpenAPI 静态页
   deploy/{systemd,nginx}/
   docs/                           # 本目录（由本地 docs 复制）
@@ -195,7 +195,7 @@ pg_dump --schema-only --no-owner --no-privileges --schema=<schema> "$DATABASE_UR
 
 > 本机未装 psql/pg_dump：用 `docker exec <pg容器> pg_dump ... > db/schema/x.sql`；CI 用 postgres:16 镜像自带 pg_dump。
 6. 本地/CI 测试库：docker `postgres:16-alpine`；testcontainers 或 CI service；每个测试包一个 database（`algo_test_<pkg>`，内含 12 schema），migrate 一次，测试内 `TRUNCATE` 限本域 schema。
-7. seed：`cmd/seed` 幂等；**生产唯一 ADMIN 创建入口**（serve 只校验至少一个 ADMIN）；W1 只建 ADMIN；W2~W5 逐 W 追加 fixture；测试 fixture 与 seed 同源（test/fixture/*.sql）。
+7. seed：`cmd/seed` 幂等；**生产唯一 ADMIN 创建入口**（serve 只校验至少一个 ADMIN）；W1 只建 ADMIN；W2~W5 逐 W 追加 fixture；测试 fixture 与 seed 同源（`test/golden/testdata`、`test/perfseed`）。
 8. 生产 `migrate` 在发布前单独执行（systemd ExecStartPre 或部署脚本），serve 启动不迁移。
 
 ## 8. Makefile / CI 骨架
@@ -330,7 +330,7 @@ WantedBy=multi-user.target
 | 13 | Excel 解析内存/公式 | ORG 名单 | 流式读取、限制 5MB/2000 行、忽略公式值取缓存值 |
 | 14 | 前端生成类型与页面模型漂移 | 前端 | 只在 feature api 层转换；ESLint 禁页面 import gen types |
 | 15 | 测试库 schema 隔离/并发 | L3 测试 | 每包独立 database；migrate once；TRUNCATE 本域；串行到域级 |
-## 11. W0-01 / W0-13 验收自检（本轮）
+## 11. W0-01 / W0-13 验收自检
 
 ### 11.1 ADR 评审（W0-01）
 
@@ -384,7 +384,7 @@ WantedBy=multi-user.target
 | 3 | `grep -cE '^- \[( |x)\] \*\*W' docs/架构重构/06-全量重构清单.md` | **157（全部勾选，0 未勾）**（统计全部任务行，勾选状态不影响该数；2026-12-09 负责人签字 W7-10 后清单收口；W1-F09 已于 2026-12-09 删除，原 158） |
 | 4 | `grep -o "\*\*W[0-9][A-Za-z0-9-]*" ... \| sort -u \| wc -l` | **157（全部勾选，0 未勾）**（ID 无重复） |
 | 5 | 旧名 grep（范围：00~08 + README + ADR + F/G/H；**排除 01/A~D 历史稿与 07 §7 旧库映射**） | 0 命中（说明性提及除外） |
-| 6 | `ls docs/架构重构/decisions/ADR-0*.md \| wc -l` | **19** |
+| 6 | `ls docs/架构重构/decisions/ADR-0*.md \| wc -l` | **20**（ADR-001~020；ADR-020 于 2026-12-09 新增） |
 | 7 | 数字抽查：105~136 人日、45 业务表/12 schema、48 成就、10 模块（9 业务域 + ADM） | 00/05/06/07/08/G 一致 |
 
 旧名 grep 示例（只查当前文档）：
@@ -408,7 +408,7 @@ grep -rn -E "submit_logs|user_solved_problems|app/ojdata|7-10 位|202/200|202/20
 4. **W0-03（1 天）**：`make tools` + redocly bundle + sqlc/oapi-codegen/Redocly/oasdiff；生成 strict-server 空实现；`git diff --exit-code` 红/绿演练。
 5. **W0-14（1~2 天）**：按 §1.1 写最小骨架；build + healthz 200 + session 401 problem。
 6. **W0-07（入口替换）**：打 tag，按显式清单替换/删除旧入口与旧文件（禁止 `rm -rf migrations`）；新骨架可编译。
-7. **W0-04（1 天）**：起 PG16，跑骨架版 migrate + healthz + 前端 401；逐条验证 §10 的 28 个坑；记录版本/命令/耗时；违约样例必须红。
+7. **W0-04（1 天）**：起 PG16，跑骨架版 migrate + healthz + 前端 401；逐条验证 §10 的 29 个坑；记录版本/命令/耗时；违约样例必须红。
 8. **W0-15/05（1~2 天）**：写 12 schema/45 表 DDL（db/schema + `migrations/00001_init.sql` 单目录）；生成 pg_dump 基线；评审 DDL + 07 对照（只减项同步 07）。
 9. **W0-06/08**：IA（pages/CoachOverview/userscript 页面）；旧前端清场 + userscript 源码考古 + vite proxy 去 /v1。
 10. **W0-16/09b**：CI 三档骨架 → W1 再接业务门禁；W0-10 指针段 + 副本 diff；W0-11 Node22 收紧；W0-12 版本矩阵钉 patch；W0-13 可复算自检。
