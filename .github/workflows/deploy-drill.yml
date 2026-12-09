@@ -338,16 +338,32 @@ jobs:
 
           # 5) /userscript/ 不存在路径 404，不能回落 SPA
           code="$(curl -s -o "${RUNNER_TEMP}/us.body" -w '%{http_code}' "${base}/userscript/not-found.meta.js")"
-          test "${code}" = "404"
+          echo "nginx /userscript/not-found.meta.js -> HTTP ${code}"
+          if [[ "${code}" != "404" ]]; then
+            echo "ERROR: userscript missing -> ${code}, want 404" >&2
+            head -c 300 "${RUNNER_TEMP}/us.body" >&2 || true
+            exit 1
+          fi
           if grep -q 'spa-fallback-sentinel' "${RUNNER_TEMP}/us.body"; then
             echo "ERROR: userscript 404 fell back to SPA" >&2
             exit 1
           fi
+          echo "nginx /userscript missing: 404 not-SPA PASS"
 
           # 6) SPA 兜底仍工作（证明确实有 try_files，只是 /healthz 不被它兜底）
           code="$(curl -s -o "${RUNNER_TEMP}/spa.body" -w '%{http_code}' "${base}/dashboard")"
-          test "${code}" = "200"
-          grep -q 'spa-fallback-sentinel' "${RUNNER_TEMP}/spa.body"
+          echo "nginx SPA /dashboard -> HTTP ${code}"
+          if [[ "${code}" != "200" ]]; then
+            echo "ERROR: SPA /dashboard -> ${code}, want 200" >&2
+            head -c 300 "${RUNNER_TEMP}/spa.body" >&2 || true
+            exit 1
+          fi
+          if ! grep -q 'spa-fallback-sentinel' "${RUNNER_TEMP}/spa.body"; then
+            echo "ERROR: SPA /dashboard did not serve index.html sentinel" >&2
+            head -c 300 "${RUNNER_TEMP}/spa.body" >&2 || true
+            exit 1
+          fi
+          echo "nginx SPA fallback: 200 sentinel PASS"
 
           # 7) 429：连续 POST /api/auth/session 触发登录限流，响应为静态 problem+json
           got429=0
@@ -359,18 +375,40 @@ jobs:
               break
             fi
           done
-          test "${got429}" = "1"
-          grep -qi '^content-type: application/problem+json' "${RUNNER_TEMP}/429.hdr"
-          grep -q '"status": 429' "${RUNNER_TEMP}/429.body"
+          if [[ "${got429}" != "1" ]]; then
+            echo "ERROR: login POST burst did not reach 429 (last HTTP ${code})" >&2
+            exit 1
+          fi
+          if ! grep -qi '^content-type: application/problem+json' "${RUNNER_TEMP}/429.hdr"; then
+            echo "ERROR: 429 content-type is not problem+json" >&2
+            exit 1
+          fi
+          if ! grep -q '"status": 429' "${RUNNER_TEMP}/429.body"; then
+            echo "ERROR: 429 body is not the static problem JSON" >&2
+            head -c 300 "${RUNNER_TEMP}/429.body" >&2 || true
+            exit 1
+          fi
+          echo "nginx login limit: 429 problem+json PASS"
 
           # 8) 413：请求体超过 8m，响应为静态 problem+json
           head -c 9437184 /dev/zero > "${RUNNER_TEMP}/big.bin"
           code="$(curl -s -o "${RUNNER_TEMP}/413.body" -D "${RUNNER_TEMP}/413.hdr" -X POST \
             --data-binary "@${RUNNER_TEMP}/big.bin" -w '%{http_code}' "${base}/api/upload-probe")"
-          test "${code}" = "413"
-          grep -qi '^content-type: application/problem+json' "${RUNNER_TEMP}/413.hdr"
-          grep -q '"status": 413' "${RUNNER_TEMP}/413.body"
-          echo "nginx limits: 429/413 problem+json PASS"
+          echo "nginx oversized body -> HTTP ${code}"
+          if [[ "${code}" != "413" ]]; then
+            echo "ERROR: oversized body -> ${code}, want 413" >&2
+            exit 1
+          fi
+          if ! grep -qi '^content-type: application/problem+json' "${RUNNER_TEMP}/413.hdr"; then
+            echo "ERROR: 413 content-type is not problem+json" >&2
+            exit 1
+          fi
+          if ! grep -q '"status": 413' "${RUNNER_TEMP}/413.body"; then
+            echo "ERROR: 413 body is not the static problem JSON" >&2
+            head -c 300 "${RUNNER_TEMP}/413.body" >&2 || true
+            exit 1
+          fi
+          echo "nginx body limit: 413 problem+json PASS"
 
           # 9) 504 静态 problem 映射（无法在 CI 制造 120s 上游超时，只断言配置与文件）
           grep -q 'error_page 504 /problem/504.json;' /etc/nginx/snippets/jufe-algo-server.inc
