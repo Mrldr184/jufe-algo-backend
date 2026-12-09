@@ -129,7 +129,9 @@ cleanup_backups() {
 #   1) 直连后端 GET /healthz -> 200 且 JSON status=ok；
 #   2) 经 Nginx GET /api/auth/session -> 401 + application/problem+json（验证 /api/ 直通、无 /v1 改写）；
 #   3) 经 Nginx 的 /userscript/ 不存在路径 -> 404（不能回落 SPA 外壳）；
-#   4) 经 Nginx 的未知 /api/ 路径 -> problem+json 404（证明反代接的是 Go，而不是 Nginx 静态兜底）。
+#   4) 经 Nginx 的未知 /api/ 路径 -> 401 problem+json。安全收口后默认登录门先于路由，
+#      匿名访问一律 401，不泄露路径是否存在；401 仍能证明反代接的是 Go（Nginx 没有
+#      这个 401 problem 静态页，也不会兜底成 SPA HTML）。
 probe_code() {
   curl -s -k -o /dev/null -w '%{http_code}' --max-time 5 "$@" || true
 }
@@ -197,7 +199,8 @@ health_probe_userscript_404() {
   return 1
 }
 
-# 4) 未知 /api/ 路径：Nginx 反代到 Go 后由 Go 返回 problem+json 404（不是 Nginx 的 404 HTML）。
+# 4) 未知 /api/ 路径：默认登录门先于路由，匿名请求由 Go 返回 401 problem+json
+#    （不泄露路径存在性；不是 Nginx 的 404 HTML，也不是 SPA 兜底）。
 health_probe_unknown_api_problem() {
   local -a entry_urls=(
     "https://127.0.0.1/api/__probe_not_found__"
@@ -212,11 +215,11 @@ health_probe_unknown_api_problem() {
     fi
     code="${resp##*HTTP_CODE:}"
     headers="${resp%HTTP_CODE:*}"
-    if [[ "${code}" == "404" ]] && grep -qi '^content-type: application/problem+json' <<<"${headers}"; then
-      echo "OK: unknown-api probe ${url} -> HTTP 404 + application/problem+json"
+    if [[ "${code}" == "401" ]] && grep -qi '^content-type: application/problem+json' <<<"${headers}"; then
+      echo "OK: unknown-api probe ${url} -> HTTP 401 + application/problem+json (default login gate before routing)"
       return 0
     fi
-    echo "WARN: unknown-api probe ${url} -> HTTP ${code:-000} (expect 404 problem+json from Go)" >&2
+    echo "WARN: unknown-api probe ${url} -> HTTP ${code:-000} (expect 401 problem+json from Go's default login gate)" >&2
   done
   return 1
 }
@@ -228,7 +231,7 @@ check_health() {
   health_probe_entry || return 1
   health_probe_userscript_404 || return 1
   health_probe_unknown_api_problem || return 1
-  echo "Health checks passed (healthz 200 + session 401 problem+json + userscript 404 + unknown-api 404 problem+json)."
+  echo "Health checks passed (healthz 200 + session 401 problem+json + userscript 404 + unknown-api 401 problem+json)."
   return 0
 }
 
