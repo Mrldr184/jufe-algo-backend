@@ -309,9 +309,11 @@ func TestUsersPatchGuardsAndSessionVersionG10G30(t *testing.T) {
 		t.Fatalf("session_version after status change = %d, want %d (+1)", got, beforeStatusVersion+1)
 	}
 	status, body = targetClient.requestWithCookieBody(t, currentCookie, http.MethodGet, "/api/auth/session")
-	if status != http.StatusUnauthorized {
-		t.Fatalf("old session after status change = %d, want 401; body=%s", status, body)
-	}
+	// 停用后旧会话不是「登录失败」，而是「会话失效」：401 UNAUTHENTICATED + 请先登录。，
+	// 且服务端会话必须被销毁（旧 Cookie 再打也不会反复查 iam.users）。
+	requireSessionInvalid(t, dsn, currentCookie, status, body)
+	status, body = targetClient.requestWithCookieBody(t, currentCookie, http.MethodGet, "/api/auth/session")
+	requireSessionInvalid(t, dsn, currentCookie, status, body)
 
 	// 写操作审计：iam.user.update_role_status 落在目标用户上（08 §2.19-4）。
 	conn := testutil.Connect(t, dsn)

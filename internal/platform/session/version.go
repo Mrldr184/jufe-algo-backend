@@ -66,5 +66,8 @@ func invalidate(w http.ResponseWriter, r *http.Request, manager *Manager, logger
 	if err := manager.Logout(r.Context()); err != nil {
 		logger.WarnContext(r.Context(), "destroy stale session failed", "error", err)
 	}
-	problem.Write(w, r, problem.FromError(problem.ErrUnauthenticated("会话已失效，请重新登录。")))
+	// Same detail as an absent session and IAM's getAuthSession (errors.yaml
+	// Unauthenticated example 「请先登录。」): to the client a revoked session is
+	// simply "not logged in". The destroy above is what keeps a replay cheap.
+	problem.Write(w, r, problem.FromError(problem.ErrUnauthenticated("请先登录。")))
 }
