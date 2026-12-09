@@ -288,6 +288,38 @@ func (r *AccountRepo) DeletePluginData(ctx context.Context, userID, platform str
 	return nil
 }
 
+// DeleteUserData removes every OJ-owned row of one user on the ambient transaction
+// (08 §2.18 account deletion). Order keeps the FK graph satisfied: page receipts
+// follow their run, sessions follow their authorization, sync states their binding.
+// Every statement filters user_id only, so other users' rows are untouched and a
+// retry is a harmless no-op.
+func (r *AccountRepo) DeleteUserData(ctx context.Context, userID string) error {
+	parsed, err := uuid.Parse(userID)
+	if err != nil {
+		return fmt.Errorf("oji: purge invalid user id %q: %w", userID, err)
+	}
+	handle := r.src(ctx)
+	steps := []struct {
+		name string
+		sql  string
+	}{
+		{"plugin pages", `DELETE FROM oj.plugin_sync_pages
+			WHERE run_id IN (SELECT id FROM oj.plugin_sync_runs WHERE user_id = $1::uuid)`},
+		{"plugin runs", `DELETE FROM oj.plugin_sync_runs WHERE user_id = $1::uuid`},
+		{"plugin sessions", `DELETE FROM oj.plugin_sync_sessions WHERE user_id = $1::uuid`},
+		{"plugin authorizations", `DELETE FROM oj.plugin_authorizations WHERE user_id = $1::uuid`},
+		{"sync jobs", `DELETE FROM oj.sync_jobs WHERE user_id = $1::uuid`},
+		{"sync states", `DELETE FROM oj.sync_states WHERE user_id = $1::uuid`},
+		{"platform accounts", `DELETE FROM oj.platform_accounts WHERE user_id = $1::uuid`},
+	}
+	for _, step := range steps {
+		if _, err := handle.Exec(ctx, step.sql, parsed); err != nil {
+			return fmt.Errorf("oji: purge %s: %w", step.name, err)
+		}
+	}
+	return nil
+}
+
 // mapBindingWriteError turns the two platform_accounts unique constraints into the
 // contract's 409 ALREADY_EXISTS. The pre-check cannot cover the concurrent case, so the
 // database rejection must not leak as a 500 INTERNAL (I-169).

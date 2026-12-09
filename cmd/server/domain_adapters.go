@@ -14,6 +14,7 @@ import (
 
 	iamapp "jufe-algo/internal/iam/app"
 	ojdataapp "jufe-algo/internal/ojdata/app"
+	ojiapp "jufe-algo/internal/oji/app"
 	orgapp "jufe-algo/internal/org/app"
 	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/problem"
@@ -163,7 +164,9 @@ func (l ojdTeamLookup) TeamBrief(ctx context.Context, teamID string) (ojdataapp.
 // purgerHolders is the deferred Purger set IAM captures at construction. newDomains
 // fills each holder as the owning domain is built (see deferredPurger).
 type purgerHolders struct {
+	org  *deferredPurger
 	team *deferredPurger
+	oji  *deferredPurger
 	ojd  *deferredPurger
 	task *deferredPurger
 }
@@ -199,7 +202,9 @@ var (
 	_ taskapp.TeamDirectory       = taskTeamDirectory{}
 	_ ojdataapp.TeamLookup        = ojdTeamLookup{}
 	_ iamapp.Purger               = (*deferredPurger)(nil)
+	_ iamapp.Purger               = (*orgapp.Purger)(nil)
 	_ iamapp.Purger               = (*teamapp.Purger)(nil)
+	_ iamapp.Purger               = (*ojiapp.UserPurger)(nil)
 	_ iamapp.Purger               = (*taskapp.Purger)(nil)
 	_ iamapp.Purger               = (ojdataapp.UserDataPurger)(nil)
 )

@@ -100,6 +100,10 @@ type Module struct {
 	// Reader is OJI's cross-domain read surface (08 §2.11-8): the site-wide OJ sync
 	// watermark TASK renders as「数据同步至」. Read-only; OJI's business stays here.
 	Reader *app.Reader
+
+	// Purger removes a user's bindings/authorizations/sync state on account deletion
+	// (08 §2.18). IAM's DeleteService orchestrates it inside the deletion transaction.
+	Purger *app.UserPurger
 }
 
 // NewSyncJobService builds the sync-job use case (repos + optional River enqueuer).
@@ -162,6 +166,7 @@ func New(deps Deps) *Module {
 		SyncJobs:                jobs,
 		PluginSync:              pluginSync,
 		Reader:                  reader,
+		Purger:                  app.NewUserPurger(accounts),
 	}
 }
 
