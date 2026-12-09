@@ -140,12 +140,13 @@ echo "Recording table-level counts and content fingerprints..."
 fingerprints_file="${backup_dir}/FINGERPRINTS.tsv"
 {
   echo 'table_name|row_count|fingerprint'
+  # PGTZ=UTC：timestamptz 的 t::text 与会话时区无关，恢复库在不同时区也能比对。
   if [[ "${use_postgres_container}" == "true" ]]; then
-    docker exec wust-algo-postgres env PGPASSFILE="${container_pgpass}" psql \
+    docker exec wust-algo-postgres env PGPASSFILE="${container_pgpass}" PGTZ=UTC psql \
       -X -v ON_ERROR_STOP=1 -U "${POSTGRES_USER}" -d "${dump_db}" -tA \
       -c "$(db_fingerprint_sql)"
   else
-    PGPASSFILE="${pgpass_file}" psql \
+    PGTZ=UTC PGPASSFILE="${pgpass_file}" psql \
       -X -v ON_ERROR_STOP=1 \
       -h "${POSTGRES_HOST}" -p "${POSTGRES_PORT}" -U "${POSTGRES_USER}" \
       -d "${dump_db}" -tA -c "$(db_fingerprint_sql)"

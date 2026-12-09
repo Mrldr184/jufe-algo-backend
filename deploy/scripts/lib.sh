@@ -98,7 +98,9 @@ psql_admin_query() {
 psql_db_query() {
   local db="$1"
   local sql="$2"
-  PGPASSWORD="${POSTGRES_PASSWORD}" psql -X -v ON_ERROR_STOP=1 \
+  # PGTZ=UTC：让 timestamptz 的 t::text 输出与会话时区无关；备份/恢复指纹比对
+  # 可能发生在不同时区的服务器上，必须固定成 UTC（否则会被误判为内容不一致）。
+  PGTZ=UTC PGPASSWORD="${POSTGRES_PASSWORD}" psql -X -v ON_ERROR_STOP=1 \
     -h "${POSTGRES_HOST}" -p "${POSTGRES_PORT}" -U "${POSTGRES_USER}" \
     -d "${db}" -tA -c "${sql}"
 }
