@@ -5,6 +5,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -58,6 +59,12 @@ func (s *ContestService) ListContests(ctx context.Context, principal Principal, 
 	return ContestPage{Items: items}, nil
 }
 
+// Calendar page bounds mirrored by the OpenAPI contract (limit 1..200, default 50).
+const (
+	CalendarDefaultLimit = 50
+	CalendarMaxLimit     = 200
+)
+
 // CalendarQueryView is the validated calendar request.
 type CalendarQueryView struct {
 	From     time.Time
@@ -74,6 +81,7 @@ type CalendarPage struct {
 }
 
 // ListCalendar returns the calendar between from/to ordered by start_at ASC.
+// A zero Limit means the default; an out-of-range one is 400, never clamped.
 func (s *ContestService) ListCalendar(ctx context.Context, principal Principal, view CalendarQueryView) (CalendarPage, error) {
 	if principal.UserID == "" {
 		return CalendarPage{}, problem.ErrUnauthenticated("请先登录。")
@@ -94,8 +102,11 @@ func (s *ContestService) ListCalendar(ctx context.Context, principal Principal, 
 		return CalendarPage{}, problem.ErrInvalid("phase 必须是 UPCOMING/RUNNING/FINISHED。")
 	}
 	limit := view.Limit
-	if limit <= 0 || limit > 200 {
-		limit = 50
+	if limit == 0 {
+		limit = CalendarDefaultLimit
+	}
+	if limit < 1 || limit > CalendarMaxLimit {
+		return CalendarPage{}, problem.ErrInvalid(fmt.Sprintf("limit 必须在 1..%d 之间。", CalendarMaxLimit))
 	}
 	entries, err := s.calendar.ListCalendar(ctx, CalendarQuery{
 		From: from, To: to, Platform: strings.ToUpper(view.Platform),

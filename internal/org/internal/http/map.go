@@ -17,6 +17,7 @@ import (
 	privateapi "jufe-algo/api/gen/go/private"
 	orgapp "jufe-algo/internal/org/app"
 	"jufe-algo/internal/org/internal/domain"
+	"jufe-algo/internal/org/internal/parser"
 	"jufe-algo/internal/platform/problem"
 )
 
@@ -80,7 +81,15 @@ func toAPIRosterImport(batch orgapp.RosterBatch) (privateapi.RosterImport, error
 // mapDomainError translates ORG domain errors into problem+json errors.
 // The mapping lives in app.AsProblem so the claim registrar adapter (IAM path)
 // and this handler render identical status/code.
+//
+// The roster parser reports an unsupported extension as a transport-level
+// media-type error (R43): it is mapped to 415 UNSUPPORTED_MEDIA_TYPE here, not
+// through the domain-code switch (which would render it as 400).
 func mapDomainError(err error) error {
+	var unsupported *parser.UnsupportedMediaTypeError
+	if errors.As(err, &unsupported) {
+		return problem.New(problem.UnsupportedMediaType, err.Error())
+	}
 	return orgapp.AsProblem(err)
 }
 

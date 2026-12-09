@@ -168,10 +168,10 @@ func TestW7RosterParseFailureG38(t *testing.T) {
 	if err := json.Unmarshal(payload, &committed); err != nil || committed.Status != "COMMITTED" {
 		t.Fatalf("committed batch = %s (%v), want COMMITTED", payload, err)
 	}
-	// 重复提交的状态冲突码由 w7_g38_contract_gaps_test.go 的红测试按契约断言。
+	// 重复提交 → 409 FAILED_PRECONDITION（08 §0：状态冲突 ≠ 重复资源）。
 	resp, payload = f.doAs(t, "admin", http.MethodPatch, "/api/roster-imports/"+created.ID,
 		map[string]any{"status": "COMMITTED"})
-	requireW4Status(t, resp, payload, http.StatusConflict)
+	requireW4Problem(t, resp, payload, http.StatusConflict, "FAILED_PRECONDITION")
 
 	// 读取面支持 FAILED：用 SQL 夹具构造一条 FAILED 批次，验证列表过滤/详情/提交 CAS 拒绝。
 	failedID := uuid.NewString()
@@ -205,5 +205,5 @@ func TestW7RosterParseFailureG38(t *testing.T) {
 	}
 	resp, payload = f.doAs(t, "admin", http.MethodPatch, "/api/roster-imports/"+failedID,
 		map[string]any{"status": "COMMITTED"})
-	requireW4Status(t, resp, payload, http.StatusConflict)
+	requireW4Problem(t, resp, payload, http.StatusConflict, "FAILED_PRECONDITION")
 }

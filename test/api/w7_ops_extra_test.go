@@ -268,9 +268,10 @@ func TestTaskTargetSummary(t *testing.T) {
 	// 对象不存在 404；非法 type 400。
 	resp, payload = st.do(t, http.MethodGet, "/api/task-targets/CLASS/01930000-0000-7000-8000-000000000404/summary", nil, "")
 	requireProblemCode(t, resp, payload, http.StatusNotFound, "NOT_FOUND", "missing class summary")
-	// 非法 path enum：实现返回 422 UNPROCESSABLE（契约只列 400，见 REPORT D-5）。
+	// 非法 path enum → 400 INVALID_ARGUMENT（path 参数是请求形状错误，R30-5；
+	// body enum 才走 422 UNPROCESSABLE）。
 	resp, payload = st.do(t, http.MethodGet, "/api/task-targets/BOGUS/"+classID+"/summary", nil, "")
-	requireProblemCode(t, resp, payload, http.StatusUnprocessableEntity, "UNPROCESSABLE", "bad target type")
+	requireProblemCode(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT", "bad target type")
 }
 
 // TestContestCalendarPhaseG20 covers private.yaml#getContestCalendar + 08 §2.16-2:
@@ -350,10 +351,11 @@ func TestContestCalendarPhaseG20(t *testing.T) {
 	if len(windowItems) != 1 || windowItems[0].(map[string]any)["platform"] != "NOWCODER" {
 		t.Fatalf("from/to items = %v, want only NOWCODER", body["items"])
 	}
-	// limit 越界（>200）实现未拒绝而是按默认页返回 200（契约 schema max=200，见 REPORT D-6）。
-	resp, payload := st.do(t, http.MethodGet, "/api/contest-calendar?limit=201", nil, "")
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("calendar limit=201 = %d, want 200 (当前实现未校验上限；见 REPORT D-6); body=%s", resp.StatusCode, payload)
+	// limit 越界 → 400 INVALID_ARGUMENT：契约 schema 是 1..200（default 50），
+	// 越界不得静默夹取（R30-2）；显式 limit=0 等价缺省仍走默认页。
+	for _, limit := range []string{"201", "-1"} {
+		resp, payload := st.do(t, http.MethodGet, "/api/contest-calendar?limit="+limit, nil, "")
+		requireProblemCode(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT", "calendar limit="+limit)
 	}
 }
 
@@ -380,7 +382,15 @@ func TestClassesArchiveMergeG12(t *testing.T) {
 	if resp, payload := st.do(t, http.MethodDelete, "/api/classes/"+empty, nil, adminCSRF); resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("delete empty class = %d, want 204; body=%s", resp.StatusCode, payload)
 	}
-	// 显式 status=ACTIVE 过滤正确（缺省省略 status 时实现未默认 ACTIVE —— 见 REPORT D-7）。
+	// 缺省省略 status 只返回 ACTIVE（显式 ARCHIVED 才查归档；R30-3），
+	// 显式 status=ACTIVE 与缺省等价。
+	defaultList := decodeBodyMap(t, getBody(t, st, "/api/classes?limit=100", ""))
+	if strings.Contains(fmt.Sprint(defaultList["items"]), empty) {
+		t.Fatalf("archived class must not appear in the default (ACTIVE) list: %v", defaultList["items"])
+	}
+	if !strings.Contains(fmt.Sprint(defaultList["items"]), withMember) {
+		t.Fatalf("active class missing from the default (ACTIVE) list: %v", defaultList["items"])
+	}
 	activeList := decodeBodyMap(t, getBody(t, st, "/api/classes?status=ACTIVE&limit=100", ""))
 	if strings.Contains(fmt.Sprint(activeList["items"]), empty) {
 		t.Fatalf("archived class must not appear in status=ACTIVE list: %v", activeList["items"])
@@ -453,4 +463,32 @@ func TestRosterUploadTooLargeG33(t *testing.T) {
 	}
 	resp, payload := st.doRaw(t, http.MethodPost, "/api/roster-imports", adminCSRF, &buf, writer.FormDataContentType())
 	requireProblemCode(t, resp, payload, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "oversize roster upload")
+}
+
+// TestRosterUploadUnsupportedExtensionG43 covers private.yaml#postRosterImport R43:
+// 扩展名既不是 .xlsx 也不是 .csv → 415 UNSUPPORTED_MEDIA_TYPE（媒体类型错误，
+// 不是 400 INVALID_ARGUMENT；parser.UnsupportedMediaTypeError 由 ORG HTTP 边界映射）。
+func TestRosterUploadUnsupportedExtensionG43(t *testing.T) {
+	testutil.RequirePostgres(t, "名单导入 415")
+	st, _ := startServer(t)
+	adminCSRF := st.unlockAdmin(t)
+
+	var buf bytes.Buffer
+	writer := multipart.NewWriter(&buf)
+	if err := writer.WriteField("kind", "ADMIN"); err != nil {
+		t.Fatalf("write kind: %v", err)
+	}
+	part, err := writer.CreateFormFile("file", "roster.txt")
+	if err != nil {
+		t.Fatalf("create file part: %v", err)
+	}
+	if _, err := part.Write([]byte("2202507021,甲,信息,计科,W7")); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatalf("close multipart: %v", err)
+	}
+	resp, payload := st.doRaw(t, http.MethodPost, "/api/roster-imports", adminCSRF, &buf, writer.FormDataContentType())
+	requireProblemCode(t, resp, payload, http.StatusUnsupportedMediaType, "UNSUPPORTED_MEDIA_TYPE",
+		"unsupported roster extension")
 }

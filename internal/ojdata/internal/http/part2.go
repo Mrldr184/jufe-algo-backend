@@ -98,13 +98,30 @@ func (h *Handler) GetContests(ctx context.Context, request privateapi.GetContest
 	return privateapi.GetContests200JSONResponse(result), nil
 }
 
+// resolveCalendarLimit validates the requested page size against the contract
+// bound for GET /api/contest-calendar (limit 1..200, default 50). Out-of-range
+// values are rejected, never clamped (Zalando 160; R30-6). 0 means absent.
+func resolveCalendarLimit(raw *int) (int, error) {
+	requested := 0
+	if raw != nil {
+		requested = *raw
+	}
+	limits := httpkit.Limits{Default: app.CalendarDefaultLimit, Max: app.CalendarMaxLimit}
+	return limits.Resolve(requested)
+}
+
 // GetContestCalendar implements GET /api/contest-calendar.
 func (h *Handler) GetContestCalendar(ctx context.Context, request privateapi.GetContestCalendarRequestObject) (privateapi.GetContestCalendarResponseObject, error) {
 	principal, err := h.principal(ctx)
 	if err != nil {
 		return nil, err
 	}
-	view := app.CalendarQueryView{Limit: 50}
+	view := app.CalendarQueryView{}
+	limit, err := resolveCalendarLimit(request.Params.Limit)
+	if err != nil {
+		return nil, err
+	}
+	view.Limit = limit
 	if request.Params.From != nil {
 		view.From = *request.Params.From
 	}
@@ -116,9 +133,6 @@ func (h *Handler) GetContestCalendar(ctx context.Context, request privateapi.Get
 	}
 	if request.Params.Phase != nil {
 		view.Phase = strings.ToUpper(string(*request.Params.Phase))
-	}
-	if request.Params.Limit != nil {
-		view.Limit = *request.Params.Limit
 	}
 	if request.Params.Cursor != nil && *request.Params.Cursor != "" {
 		cursor, err := decodeCalendarCursor(*request.Params.Cursor, h.now())

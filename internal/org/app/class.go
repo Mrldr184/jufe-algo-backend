@@ -204,6 +204,10 @@ type ListQuery struct {
 }
 
 // List returns classes for the admin page.
+//
+// An absent status means ACTIVE (contract: 缺省只返回 ACTIVE); an explicit
+// ARCHIVED is honoured. R30-7: archived classes must not leak into the default
+// admin list just because the query string was omitted.
 func (s *ClassService) List(ctx context.Context, q ListQuery) ([]domain.Class, error) {
 	classType := ""
 	if q.Type != "" {
@@ -213,7 +217,7 @@ func (s *ClassService) List(ctx context.Context, q ListQuery) ([]domain.Class, e
 		}
 		classType = normalized
 	}
-	status := ""
+	status := domain.ClassStatusActive
 	if q.Status != "" {
 		switch q.Status {
 		case domain.ClassStatusActive, domain.ClassStatusArchived:

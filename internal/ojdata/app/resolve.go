@@ -4,11 +4,16 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"jufe-algo/internal/ojdata/internal/domain"
 	"jufe-algo/internal/ojkit"
+	"jufe-algo/internal/platform/problem"
 )
+
+// maxResolveInputs is the contract cap for POST /api/problems/resolve.
+const maxResolveInputs = 50
 
 // ResolveService parses pasted links/text into platform + canonical key + URL.
 type ResolveService struct{}
@@ -17,7 +22,8 @@ type ResolveService struct{}
 func NewResolveService() *ResolveService { return &ResolveService{} }
 
 // Resolve maps every input to a result; unrecognized inputs keep recognized=false
-// and no fabricated fields.
+// and no fabricated fields. More than 50 combined inputs is a 400, never a
+// silent truncation (R30-1: the contract promises output order/length).
 func (s *ResolveService) Resolve(_ context.Context, urls []string, text string) ([]ResolveItem, error) {
 	inputs := make([]string, 0, len(urls)+8)
 	inputs = append(inputs, urls...)
@@ -25,8 +31,8 @@ func (s *ResolveService) Resolve(_ context.Context, urls []string, text string) 
 	if len(inputs) == 0 {
 		return nil, domain.ErrUnsupportedInput
 	}
-	if len(inputs) > 50 {
-		inputs = inputs[:50]
+	if len(inputs) > maxResolveInputs {
+		return nil, problem.ErrInvalid(fmt.Sprintf("单次最多解析 %d 条链接或文本，收到 %d 条。", maxResolveInputs, len(inputs)))
 	}
 	items := make([]ResolveItem, 0, len(inputs))
 	for _, input := range inputs {

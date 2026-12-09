@@ -146,7 +146,13 @@ func (h *Handler) PostProblemsResolve(ctx context.Context, request privateapi.Po
 	if request.Body.Text != nil {
 		text = *request.Body.Text
 	}
-	items, err := h.resolve.Resolve(ctx, request.Body.Urls, text)
+	// urls is optional in the contract: nil means "not provided" and maps to no
+	// inputs (text alone is a valid request). Never pass the pointer through.
+	urls := []string{}
+	if request.Body.Urls != nil {
+		urls = *request.Body.Urls
+	}
+	items, err := h.resolve.Resolve(ctx, urls, text)
 	if err != nil {
 		return nil, err
 	}

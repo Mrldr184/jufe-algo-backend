@@ -20,6 +20,18 @@ var (
 	columnsElective = []string{"学号", "姓名", "班级"}
 )
 
+// UnsupportedMediaTypeError reports a roster upload whose extension is neither
+// .xlsx nor .csv. The HTTP boundary maps it to 415 UNSUPPORTED_MEDIA_TYPE
+// (R43); the parser itself stays transport-agnostic.
+type UnsupportedMediaTypeError struct {
+	FileName string
+}
+
+// Error implements error.
+func (e *UnsupportedMediaTypeError) Error() string {
+	return fmt.Sprintf("仅支持 .xlsx 或 .csv 名单文件，收到 %q", e.FileName)
+}
+
 // Parse decodes fileName's content into validated roster rows.
 //
 // fileSize is the uploaded size (checked against the 5 MB cap before parsing);
@@ -39,7 +51,7 @@ func Parse(kind, fileName string, data []byte) ([]domain.RosterRow, error) {
 	case ".csv":
 		raw, err = parseCSV(data)
 	default:
-		return nil, domain.InvalidArgument("仅支持 .xlsx 或 .csv 名单文件，收到 %q", fileName)
+		return nil, &UnsupportedMediaTypeError{FileName: fileName}
 	}
 	if err != nil {
 		return nil, fmt.Errorf("文件 %s：%w", fileName, err)

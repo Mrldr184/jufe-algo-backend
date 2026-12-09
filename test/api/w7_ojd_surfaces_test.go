@@ -327,22 +327,27 @@ func TestG05ProblemsResolve(t *testing.T) {
 		requireW4Problem(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT")
 	}
 
-	// 现行契约 maxItems=50：>50 行按实现截断到 50（08 §2.11-10 的 ≤20 是契约缺口，
-	// 见 REPORT/ISSUES；不在此硬断言 21→400）。
+	// maxItems=50（urls 与 text 拆分后合计）：>50 条 → 400 INVALID_ARGUMENT，
+	// 不静默截断（private.yaml#postProblemsResolve 明文；R30-1）。
 	many := make([]string, 0, 60)
 	for i := 0; i < 60; i++ {
 		many = append(many, fmt.Sprintf("https://codeforces.com/problemset/problem/1679/%c", 'A'+i%6))
 	}
 	resp, payload = f.doAs(t, "leader", http.MethodPost, "/api/problems/resolve", map[string]any{"urls": many})
+	requireW4Problem(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT")
+
+	// 边界另一侧：恰好 50 条仍 200 且逐条返回（上限是 >50 拒绝，不是 ≥50）。
+	fifty := many[:50]
+	resp, payload = f.doAs(t, "leader", http.MethodPost, "/api/problems/resolve", map[string]any{"urls": fifty})
 	requireW4Status(t, resp, payload, http.StatusOK)
-	var capped struct {
+	var atCap struct {
 		Items []resolveItem `json:"items"`
 	}
-	if err := json.Unmarshal(payload, &capped); err != nil {
-		t.Fatalf("decode capped resolve: %v", err)
+	if err := json.Unmarshal(payload, &atCap); err != nil {
+		t.Fatalf("decode at-cap resolve: %v", err)
 	}
-	if len(capped.Items) != 50 {
-		t.Errorf("61+ inputs items = %d, want 50 (contract maxItems=50 truncation)", len(capped.Items))
+	if len(atCap.Items) != 50 {
+		t.Errorf("50 inputs items = %d, want 50", len(atCap.Items))
 	}
 
 	// 匿名 401。

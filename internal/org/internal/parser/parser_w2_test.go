@@ -9,6 +9,7 @@ package parser_test
 import (
 	"bytes"
 	"encoding/csv"
+	"errors"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -79,13 +80,18 @@ func TestE01ParseGBK(t *testing.T) {
 	}
 }
 
-// TestE01RejectUnsupportedExtension 覆盖只接受 .xlsx/.csv。
+// TestE01RejectUnsupportedExtension 覆盖只接受 .xlsx/.csv，且返回 415 语义错误
+// （R43：HTTP 层映射为 UNSUPPORTED_MEDIA_TYPE，而不是 400）。
 func TestE01RejectUnsupportedExtension(t *testing.T) {
-	if _, err := parser.Parse("ADMIN", "roster.txt", []byte("x")); err == nil {
-		t.Fatalf("(.txt) must be rejected")
-	}
-	if _, err := parser.Parse("ADMIN", "roster", []byte("x")); err == nil {
-		t.Fatalf("extensionless file must be rejected")
+	for _, fileName := range []string{"roster.txt", "roster", "roster.xls"} {
+		_, err := parser.Parse("ADMIN", fileName, []byte("x"))
+		var mediaTypeErr *parser.UnsupportedMediaTypeError
+		if !errors.As(err, &mediaTypeErr) {
+			t.Fatalf("Parse(%q) err = %T (%v), want *parser.UnsupportedMediaTypeError", fileName, err, err)
+		}
+		if mediaTypeErr.FileName != fileName {
+			t.Fatalf("Parse(%q) FileName = %q", fileName, mediaTypeErr.FileName)
+		}
 	}
 }
 

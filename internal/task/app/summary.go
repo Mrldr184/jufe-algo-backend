@@ -144,7 +144,9 @@ func normalizeTargetType(raw string) (string, error) {
 	case domain.TargetTypeUser:
 		return domain.TargetTypeUser, nil
 	default:
-		return "", domain.Unprocessable("targetType 仅支持 CLASS/TEAM/USER")
+		// Path-parameter enum: a malformed value is a request-shape error -> 400
+		// (R30-5). Body enums keep their 422 semantics elsewhere.
+		return "", problem.ErrInvalid("targetType 仅支持 CLASS/TEAM/USER")
 	}
 }
 
