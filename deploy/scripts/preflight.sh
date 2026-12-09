@@ -161,6 +161,12 @@ done
 
 require_strong_secret POSTGRES_PASSWORD
 
+# 非 root 部署时，conf/.env 与数据目录会以当前用户落盘；与 systemd User 不一致会让
+# 服务读不到配置。提前失败（render-env 也会再校验一次）。
+if [[ "${EUID}" -ne 0 && "$(id -un)" != "${APP_USER:-}" ]]; then
+  fail "当前用户 $(id -un) 与 APP_USER '${APP_USER:-<unset>}' 不一致；请以 APP_USER 运行部署脚本，或用 root"
+fi
+
 # 示例=校验=代码读取：v1 死配置已从 .env.example/preflight 删除（清单见 deploy/ENV.md §5）。
 
 # 3 批（OPS-04）：备份保留收紧为「最近 5 份 / 7 天」，旧 .env 的 14/30 会被 backup-db.sh

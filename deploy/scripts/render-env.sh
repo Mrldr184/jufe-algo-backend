@@ -37,6 +37,11 @@ if [[ "${EUID}" -eq 0 ]]; then
     echo "ERROR: APP_USER '${APP_USER}' 不存在" >&2
     exit 1
   fi
+elif [[ "$(id -un)" != "${APP_USER:-}" ]]; then
+  # 非 root 部署时，conf/.env 会以当前用户 0600 落盘；与 systemd User 不一致会导致
+  # 服务读不到配置。显式失败，避免发布后才在 journal 里发现 permission denied。
+  echo "ERROR: 当前用户 $(id -un) 与 APP_USER '${APP_USER:-<unset>}' 不一致；请以 APP_USER 运行部署脚本，或用 root（会 chown）" >&2
+  exit 1
 fi
 
 # 监听地址：必须是 host:port，端口收口为十进制，主机强制回环（Nginx 同机反代）。
