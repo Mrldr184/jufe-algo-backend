@@ -173,15 +173,71 @@ func TestLoginRepoErrorIsInternal(t *testing.T) {
 	}
 }
 
-// TestCurrentRequiresSession covers the anonymous GET branch.
+// TestCurrentRequiresSession covers the anonymous GET branch (F13).
+//
+// The unauthenticated session must carry the contract detail 「请先登录。」, not the
+// login-failure text: reusing ErrInvalidCredentials here was the F13 mismatch.
 func TestCurrentRequiresSession(t *testing.T) {
 	service := newService(&fakeUsers{}, &fakeSession{})
 	_, err := service.Current(context.Background())
 	if err == nil {
 		t.Fatal("expected failure")
 	}
-	if code := problem.AsError(err).Code; code != problem.Unauthenticated {
-		t.Fatalf("code = %s", code)
+	boundary := problem.AsError(err)
+	if boundary == nil {
+		t.Fatalf("anonymous Current must return a problem error, got %v", err)
+	}
+	if boundary.Code != problem.Unauthenticated {
+		t.Fatalf("code = %s", boundary.Code)
+	}
+	if boundary.Detail != "请先登录。" {
+		t.Fatalf("detail = %q, want 请先登录。 (F13 contract)", boundary.Detail)
+	}
+}
+
+// TestCurrentInvalidatesGoneOrInactiveSession covers the stale-session branches:
+// a user deleted after login or one that became non-ACTIVE must produce the
+// unauthenticated detail 「请先登录。」 AND destroy the cookie session, so the
+// client cannot keep replaying a cookie that would hit the user table each time.
+func TestCurrentInvalidatesGoneOrInactiveSession(t *testing.T) {
+	active := activeUser()
+	disabled := withStatus(active, domain.StatusDisabled)
+	cases := []struct {
+		name     string
+		users    *fakeUsers
+		sessions *fakeSession
+	}{
+		{
+			name:     "deleted user (ErrUserNotFound)",
+			users:    &fakeUsers{err: domain.ErrUserNotFound},
+			sessions: &fakeSession{userID: active.ID},
+		},
+		{
+			name:     "missing row (ErrInvalidCredentials)",
+			users:    &fakeUsers{byID: map[string]domain.User{}},
+			sessions: &fakeSession{userID: active.ID},
+		},
+		{
+			name:     "disabled user",
+			users:    &fakeUsers{byID: map[string]domain.User{disabled.ID: disabled}},
+			sessions: &fakeSession{userID: disabled.ID},
+		},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			service := newService(testCase.users, testCase.sessions)
+			_, err := service.Current(context.Background())
+			boundary := problem.AsError(err)
+			if boundary == nil {
+				t.Fatalf("stale session must return a problem error, got %v", err)
+			}
+			if boundary.Code != problem.Unauthenticated || boundary.Detail != "请先登录。" {
+				t.Fatalf("problem = %s/%q, want UNAUTHENTICATED/请先登录。", boundary.Code, boundary.Detail)
+			}
+			if !testCase.sessions.logoutHit {
+				t.Fatal("stale session must be destroyed (Logout) to stop repeated user lookups")
+			}
+		})
 	}
 }
 

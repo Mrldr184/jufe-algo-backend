@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -228,6 +229,17 @@ func TestRequireUserRejectsAnonymous(t *testing.T) {
 		t.Fatalf("status = %d, want 401", recorder.Code)
 	}
 	assertCode(t, recorder.Body.String(), problem.Unauthenticated)
+	// F13 consistency: the platform login gate and IAM's getAuthSession must render
+	// the same unauthenticated detail (errors.yaml Unauthenticated example).
+	var payload struct {
+		Detail string `json:"detail"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode RequireUser problem: %v (%s)", err, recorder.Body.String())
+	}
+	if payload.Detail != "请先登录。" {
+		t.Fatalf("RequireUser detail = %q, want 请先登录。", payload.Detail)
+	}
 }
 
 var _ = context.Background

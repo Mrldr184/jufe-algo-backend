@@ -88,24 +88,45 @@ func (s *Service) Login(ctx context.Context, username, password string) (LoginRe
 	return LoginResult{User: user, CSRFToken: csrfToken}, nil
 }
 
-// Current returns the logged-in user and CSRF token, or ErrInvalidCredentials.
+// Current returns the logged-in user and CSRF token, or ErrNotLoggedIn.
 //
+// The anonymous branch must NOT reuse ErrInvalidCredentials: that would render the
+// login-failure detail 「用户名或密码错误。」 on an unauthenticated GET, while the
+// contract's 401 example is 「请先登录。」 (F13, errors.yaml Unauthenticated).
+// The same detail applies to a stale session whose user is gone or no longer
+// ACTIVE: those are "session invalid", not "login failed". Such a session is
+// destroyed before the error is returned, so a client cannot keep replaying a
+// cookie that would otherwise hit the user table on every request.
 // It reads the session (user_id) then the user row so the response always carries
 // current profile data (a rename must show immediately). session_version itself is
 // enforced by platform/session middleware on every private request (W1-B07).
 func (s *Service) Current(ctx context.Context) (LoginResult, error) {
 	userID := s.sessions.UserID(ctx)
 	if userID == "" {
-		return LoginResult{}, domain.ErrInvalidCredentials
+		return LoginResult{}, domain.ErrNotLoggedIn
 	}
 	user, err := s.users.FindByID(ctx, userID)
 	if err != nil {
-		return LoginResult{}, loginError(err)
-	}
-	if err := domain.CheckLoginState(user.Status); err != nil {
+		if errors.Is(err, domain.ErrUserNotFound) || errors.Is(err, domain.ErrInvalidCredentials) {
+			return LoginResult{}, s.invalidateSession(ctx)
+		}
 		return LoginResult{}, err
 	}
+	if domain.CheckLoginState(user.Status) != nil {
+		return LoginResult{}, s.invalidateSession(ctx)
+	}
 	return LoginResult{User: user, CSRFToken: s.sessions.CSRFToken(ctx)}, nil
+}
+
+// invalidateSession destroys a session whose backing user is gone or not ACTIVE,
+// then reports it as unauthenticated (401 UNAUTHENTICATED / 请先登录。).
+//
+// The destroy is best-effort on purpose: the caller must still receive the
+// contract 401 rather than an infrastructure error, and a failed delete is
+// retried by the session store's expiry sweep instead of looping in the handler.
+func (s *Service) invalidateSession(ctx context.Context) error {
+	_ = s.sessions.Logout(ctx)
+	return domain.ErrNotLoggedIn
 }
 
 // UserID returns the current session's user id ("" when anonymous). Sibling

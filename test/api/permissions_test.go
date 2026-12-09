@@ -67,6 +67,10 @@ func TestA01LoginFailuresAreUniform401(t *testing.T) {
 	if p1.Code != "UNAUTHENTICATED" || p2.Code != "UNAUTHENTICATED" {
 		t.Fatalf("codes = %q/%q, want UNAUTHENTICATED (不区分原因)", p1.Code, p2.Code)
 	}
+	// F13：登录失败保留统一原文案；未登录 GET 的 detail 修复不得误伤 POST。
+	if p1.Detail != "用户名或密码错误。" || p2.Detail != "用户名或密码错误。" {
+		t.Fatalf("login failure details = %q/%q, want 用户名或密码错误。", p1.Detail, p2.Detail)
+	}
 	for _, body := range [][]byte{body1, body2} {
 		text := string(body)
 		for _, leak := range []string{"不存在", "未知用户", "no such user"} {
