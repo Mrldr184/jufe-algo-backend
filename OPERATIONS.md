@@ -4,7 +4,7 @@
 >
 > 命令默认在服务器 `${APP_ROOT}/tracker`（`/opt/jufe-algo/tracker`）执行；脚本都是仓库里的那一份，**不要手改服务器上的脚本/Nginx/systemd**。
 >
-> 与脚本核对日期：**2026-12-09**。实现现状（不要想当然）：**`data/` 文件目录没有自动备份脚本**；River / DB 指标已在代码里定义但**未接线**到 `/metrics`（见 §6）。
+> 与脚本核对日期：**2026-12-09**。实现现状（不要想当然）：**`data/` 文件目录没有自动备份脚本**；River / DB 指标已**接线**到 `/metrics`（serve 每 15s 采样，见 §6）。
 
 ## 1. 每日备份与保留
 
@@ -120,8 +120,8 @@ journalctl -u jufe-algo.service --since today --no-pager | grep <trace_id>
 curl -s http://127.0.0.1:9090/metrics | grep '^jufe_'
 ```
 
-- **已接线**（HTTP 中间件）：`jufe_http_requests_total{method,route,status}`、`jufe_http_request_duration_seconds{method,route}`（status 按 2xx/4xx 分类聚合）。
-- **已定义但生产未调用**：`jufe_river_jobs_total`、`jufe_river_queue_depth`、`jufe_db_pool_conns`、`jufe_db_pool_acquires_total`、`jufe_db_pool_acquire_duration_seconds_total`。值守**不要**据此判断队列/连接池，用 §8 的 `/healthz` 与 SQL。
+- **已接线**（HTTP 中间件，实时打点）：`jufe_http_requests_total{method,route,status}`、`jufe_http_request_duration_seconds{method,route}`（status 按 2xx/4xx 分类聚合）。
+- **已接线**（serve 每 15s 采样，`metrics.SampleInterval`，随进程退出）：`jufe_river_jobs_total`、`jufe_river_queue_depth`（state=available 作业数，按队列）、`jufe_db_pool_conns`、`jufe_db_pool_acquires_total`、`jufe_db_pool_acquire_duration_seconds_total`（river 官方 `HookWorkEnd` + ticker）。队列/连接池的**告警判据**仍以 §8 的 `/healthz`（`river.queued`、`db`）与 SQL 为准，指标用于看趋势。
 - 排障顺序：`/healthz` → journal → `status.sh` → SQL/指标。
 
 ## 7. 发布窗口 checklist
