@@ -1,17 +1,15 @@
-# Backend CI — PR 档（W0-16 三档骨架之一）
+# Backend CI — PR 档
 #
-# 依据：docs/架构重构/04 §9（PR-backend 门禁）、00 §7.3、附录 H §8。
-# 范围（W0-16 只做 build/test，不含业务门禁）：
-#   secrets : gitleaks 密钥扫描（全历史）
-#   backend : go build / go vet / go mod tidy -diff / go mod verify / go test -race
-#             （L1/L2/L4，无 PostgreSQL）
-#   docs    : shellcheck + 文档防回潮门禁
-# 后续接入（不在本任务）：Redocly / oasdiff / sqlc 分域 diff / 生成物 diff / 契约测试 → W0-17、W1-B22/B26/B28。
+# 门禁（job 名 secrets/backend/docs 是 required checks，定死后不要改）：
+#   secrets : gitleaks 全历史密钥扫描
+#   backend : Go 1.26.11 → build / vet / go mod tidy -diff / go mod verify / go test -race
+#             → 架构边界（check-arch）→ OpenAPI lint → 错误码 → 生成物确定性 + 已提交
+#             → oasdiff 破坏性变更（仅 PR，基线 = PR 目标分支）
+#   docs    : shellcheck（deploy + .github/scripts）+ 文档防回潮
 #
-# 约定：
-#   - action 一律精确 tag，禁止写 latest（工具链版本.md §6）。
-#   - 禁止 continue-on-error / || true（04 §9：门禁失败不得合并）。
-#   - job 名（secrets/backend/docs）作为 required checks，定死后不要改。
+# 约定：action 一律精确 tag；禁止 latest；禁止 continue-on-error / || true
+#   （门禁失败不得合并，见 docs/架构重构/04 §9）。
+# 工具链版本唯一来源 docs/架构重构/工具链版本.md；Redocly 2.87.0 与前端契约解析脚本同值。
 
 name: Backend CI
 
@@ -22,6 +20,11 @@ on:
   pull_request:
     branches: [main, refactor/greenfield]
   workflow_dispatch:
+    inputs:
+      base_ref:
+        description: "破坏性契约检查的基线分支（空 = 跳过；PR 自动用 github.base_ref，排障用）"
+        required: false
+        default: ""
 
 # 同一分支连续推送时取消旧跑，避免排队堆积。
 concurrency:
@@ -30,6 +33,10 @@ concurrency:
 
 permissions:
   contents: read
+
+env:
+  # 单一 pin：本文件所有 redocly 调用都用它；与前端 .github/scripts/resolve-contract.sh 一致。
+  REDOCLY_CLI: "@redocly/cli@2.87.0"
 
 jobs:
   secrets:
@@ -49,7 +56,7 @@ jobs:
           # "ambiguous argument ... unknown revision"，因此拉完整历史。
           fetch-depth: 0
 
-      # 公开仓使用 gitleaks-action 无需 GITLEAKS_LICENSE（Lead 2026-12-08 实测两仓 isPrivate=false）。
+      # 公开仓使用 gitleaks-action 无需 GITLEAKS_LICENSE（2026-12-08 实测两仓 isPrivate=false）。
       - name: Secret scan
         uses: gitleaks/gitleaks-action@v2
         env:
@@ -63,24 +70,16 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # Go 版本唯一来源：.github/actions/setup-go（1.26.11 + module cache）。
       - name: Setup Go
-        uses: actions/setup-go@v5
-        with:
-          # 1.25 分支已停止安全维护，GO-2026-6859（net/http）仅在 1.26.11+ 修复。
-          go-version: "1.26.11"
-          cache: true
+        uses: ./.github/actions/setup-go
 
       # 生成链第一步是 OpenAPI bundle（依赖 Redocly CLI），因此 backend job 需要 Node。
-      # 版本与前端契约保持一致：Node 22 + 固定版本 Redocly。
+      # 版本与工具链版本.md 一致：Node 22.23.5（不是漂浮的 22.x）。
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
-
-      - name: Install pinned Redocly CLI
-        run: |
-          npm install --global @redocly/cli@2.87.0
-          echo "W0_REDOCLY=$(command -v redocly)" >> "$GITHUB_ENV"
+          node-version: "22.23.5"
 
       - name: Build backend
         run: go build ./...
@@ -99,26 +98,23 @@ jobs:
       - name: Verify module checksums
         run: go mod verify
 
-      # 04 §9 PR-backend 要求 -race；显式写在 CI，不改 Makefile（Makefile 归 W0-03/W0-14 协调）。
+      # 04 §9 PR-backend 要求 -race；显式写在 CI，不改 Makefile。
       - name: Run tests (race)
         run: go test -race ./...
 
-      # ── 以下为 W1-B22/B28 架构门禁（只追加；与下面 W0-17 契约门禁互不重叠）──────
-      # 分工：W0-17 管「契约/生成物」（Redocly、错误码词表、生成物 diff、oasdiff）；
-      #       W1-B22/B28 管「代码与配置的架构边界」：
-      #         G1 sqlc 分域 schema 列表（主门禁；含 I-65 的 migrations/ 绕过路径）
-      #         G2 import 方向   G3 app 接口无事务类型   G4 路由/operationId 去重
-      #         G5 文件所有权    G6 复杂度（400/60/handler80/time.Now/init/唯一组合根）
-      # 实现：test/arch（Go，AST/YAML；不做 SQL 字符串扫描）+ test/hygiene（复用同一套
-      # test/archsupport，零重复实现）；脚本 scripts/check-arch.sh 只是入口。
-      # 失败即红，禁止 continue-on-error（04 §9）。
+      # ── W1-B22/B28 架构门禁（与 W0-17 契约门禁互不重叠）────────────────────
+      # G1 sqlc 分域 schema 列表（含 I-65 的 migrations/ 绕过路径）
+      # G2 import 方向   G3 app 接口无事务类型   G4 路由/operationId 去重
+      # G5 文件所有权   G6 复杂度（400/60/handler80/time.Now/init/唯一组合根）
+      # 实现：test/arch（Go，AST/YAML）+ test/hygiene（复用同一套 test/archsupport）；
+      # 脚本 scripts/check-arch.sh 只是入口。失败即红。
       - name: Architecture gates (W1-B22/B28)
         run: bash scripts/check-arch.sh
 
-      # ── 以下为 W0-17 契约/生成物门禁 ──────────────────────────────────────
-      # 为什么单独一步装工具：生成链要求**精确版本**（工具链版本.md §6 禁止 latest）；
-      # 用 go install <pkg>@<version> 与 npx @redocly/cli@<version> 保证本机/CI 一致。
-      # sqlc v1.30.0 / oapi-codegen v2.9.0 已由 W0-04A 实测；Redocly 2.87.0 为矩阵钉定值。
+      # ── W0-17 契约/生成物门禁 ──────────────────────────────────────────────
+      # 工具必须精确版本（工具链版本.md §6 禁止 latest）：go install @<version> +
+      # npx <pkg>@<version> 保证本机/CI 一致。sqlc v1.30.0 / oapi-codegen v2.9.0 /
+      # oasdiff v1.39.0 已实测；Redocly 2.87.0 由 workflow env REDOCLY_CLI 单点固定。
       - name: Install pinned codegen tools
         run: |
           go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.30.0
@@ -135,7 +131,7 @@ jobs:
         run: |
           for name in root public private; do
             echo "-- api/openapi/$name.yaml"
-            npx --yes @redocly/cli@2.87.0 lint "api/openapi/$name.yaml"
+            npx --yes "$REDOCLY_CLI" lint "api/openapi/$name.yaml"
           done
 
       # 错误码词表一致性：errors.yaml 用 x-extensible-enum 声明「词表可增长」，
@@ -143,20 +139,14 @@ jobs:
       - name: Check error code vocabulary matches spec
         run: bash scripts/check-error-codes.sh
 
-      # 生成物门禁（I-64 教训：W0 期间 `make verify` 是假门禁）。
-      # 两步缺一不可：
-      #   ① 连跑两次生成，产物逐字节一致 —— 抓「生成器不确定 / 手改生成物」；
-      #   ② git diff --exit-code —— 抓「改了 spec 但忘了提交重新生成的产物」。
-      # 注意：生成物在 W0/W1 阶段可能尚未 git add（`??`），裸 git diff 对未跟踪文件不可见，
-      # 因此 ② 之前先 `git add -N`（--intent-to-add）让 diff 看见它们，跑完不改提交内容。
+      # 生成物门禁（I-64 教训：W0 期间 `make verify` 是假门禁）。两步缺一不可：
+      #   ① verify-gen.sh 连跑两次生成、产物逐字节一致 —— 抓生成器不确定 / 手改生成物；
+      #   ② git status 必须干净 —— 抓「改了 spec 但忘了提交生成物」。
+      # 注意：裸 git diff 对未跟踪文件（??）不可见，必须用 git status --porcelain。
       - name: Regenerate and check generated artifacts are committed
         run: |
           set -euo pipefail
-          # ① 确定性：verify-gen.sh 内部再跑一次生成并逐字节比对（抓生成器不确定/手改生成物）
           bash scripts/verify-gen.sh
-          # ② 已提交性：生成后工作区必须干净。注意**不能用裸 git diff** ——
-          #    未跟踪文件（`??`）对 git diff 不可见，W0 期间 `make verify` 因此成了假门禁（I-64）。
-          #    git status --porcelain 能同时看见「被改动」与「未跟踪」，且不修改索引。
           changed=$(git status --porcelain -- api/gen db/schema internal)
           if [ -n "$changed" ]; then
             echo '生成物与仓库不一致（改了 spec/schema 却没提交重新生成的产物）：'
@@ -165,29 +155,38 @@ jobs:
           fi
           echo 'generated artifacts: clean and committed'
 
-      # oasdiff 破坏性变更检查：只在 PR 上跑（push 到 main 时 base 就是自己，没意义）。
-      # 为什么先 fetch：checkout 默认只取被构建的 ref，origin/main 可能不存在。
-      # 为什么有「base 无契约则跳过」分支：api/openapi 是 W0-02 新增目录，
-      # 在首个包含它的 PR 之前 origin/main 里没有该文件，此时门禁无从比对——这是
-      # 显式的存在性判断，不是吞错（文件存在但命令失败仍会让 job 红）。
+      # oasdiff 破坏性变更检查：只在 PR 上跑。
+      # 基线必须是 **PR 的目标分支**（github.base_ref，greenfield 为 refactor/greenfield），
+      # 不能写死 main：main 是 v1 冻结线、没有 api/openapi/，会永远走到「基线无契约」的
+      # SKIP 分支 —— 那就成了一个从不执行的门禁（本次修复的既有 dead gate）。
+      # base 分支确实还没有契约时显式 SKIP 并打印原因；文件存在但命令失败仍然红。
       - name: Check breaking API changes (PR only)
-        if: github.event_name == 'pull_request'
+        # PR 自动用 github.base_ref；workflow_dispatch 可显式给 base_ref 做同链路验证。
+        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.base_ref != '')
+        env:
+          BASE_REF: ${{ github.event_name == 'pull_request' && github.base_ref || inputs.base_ref }}
         run: |
           set -euo pipefail
-          git fetch --no-tags --depth=1 origin main
-          if ! git cat-file -e origin/main:api/openapi/root.yaml 2>/dev/null; then
-            echo 'SKIP: origin/main 尚无 api/openapi/root.yaml（本 PR 首次引入契约）'
+          git fetch --no-tags --depth=1 origin "${BASE_REF}"
+          if ! git cat-file -e FETCH_HEAD:api/openapi/root.yaml 2>/dev/null; then
+            echo "SKIP: ${BASE_REF} 尚无 api/openapi/root.yaml（基线分支尚未引入契约）"
             exit 0
           fi
           # 基线契约带外部 $ref（root.yaml 引 public/private/components），必须整目录取出来再 bundle。
           rm -rf /tmp/base-contract && mkdir -p /tmp/base-contract
-          git archive origin/main api/openapi | tar -x -C /tmp/base-contract
-          npx --yes @redocly/cli@2.87.0 bundle /tmp/base-contract/api/openapi/root.yaml -o /tmp/base-root.bundle.yaml
-          npx --yes @redocly/cli@2.87.0 bundle api/openapi/root.yaml -o /tmp/head-root.bundle.yaml
-          # 错误码词表按设计只增不减（00 §5.3）。oasdiff v1.39.0 只在 schema **没有** enum 时
-          # 才忽略 x-extensible-enum，两者并存仍会误报「新增枚举值」；因此 diff 前对声明为可扩展的
-          # schema 剥掉 enum（删码/写错码由 check-error-codes 步兜底，见上一步）。
-          python3 -m pip install --quiet --disable-pip-version-check pyyaml
+          git archive FETCH_HEAD api/openapi | tar -x -C /tmp/base-contract
+          npx --yes "$REDOCLY_CLI" bundle /tmp/base-contract/api/openapi/root.yaml -o /tmp/base-root.bundle.yaml
+          npx --yes "$REDOCLY_CLI" bundle api/openapi/root.yaml -o /tmp/head-root.bundle.yaml
+          # 错误码词表按设计只增不减（00 §5.3）。oasdiff v1.39.0 只在 schema **没有** enum
+          # 时才忽略 x-extensible-enum，两者并存仍会误报「新增枚举值」；因此 diff 前对声明
+          # 为可扩展的 schema 剥掉 enum（删码/写错码由 check-error-codes 步兜底，见上一步）。
+          # Ubuntu 24.04 的系统 Python 受 PEP 668 管理，直接 pip install 会被拒；
+          # 先 import，缺了才装，普通安装失败再退 --break-system-packages（两步都失败即红）。
+          if ! python3 -c 'import yaml' >/dev/null 2>&1; then
+            if ! python3 -m pip install --quiet --disable-pip-version-check pyyaml; then
+              python3 -m pip install --quiet --disable-pip-version-check --break-system-packages pyyaml
+            fi
+          fi
           python3 scripts/strip-extensible-enums.py /tmp/base-root.bundle.yaml /tmp/base-stripped.yaml
           python3 scripts/strip-extensible-enums.py /tmp/head-root.bundle.yaml /tmp/head-stripped.yaml
           # oasdiff v1.39.0 用位置参数（06 文档的 `--base a b` 写法在该版本已不存在）；
@@ -217,9 +216,14 @@ jobs:
       - name: Install shellcheck
         run: sudo apt-get update && sudo apt-get install -y shellcheck
 
+      # deploy 脚本 + 仓库级 CI 脚本都过 shellcheck（check-docs.sh 不再被漏检）。
       - name: Lint shell scripts
-        run: shellcheck -x -P deploy/scripts deploy/scripts/*.sh
+        run: |
+          set -euo pipefail
+          shellcheck -x -P deploy/scripts deploy/scripts/*.sh
+          shellcheck -x .github/scripts/*.sh
 
-      # 文档防回潮门禁：README / AGENTS / DEPLOYMENT / deploy/*.md 的禁词、代码块语言、相对链接校验。
+      # 文档防回潮门禁：README / AGENTS / DEPLOYMENT / deploy/*.md 的禁词、代码块语言、
+      # 相对链接校验；docs/ 受控副本存在时一并扫（两仓同源脚本，core 段哈希自校验）。
       - name: Documentation guardrails
         run: bash .github/scripts/check-docs.sh

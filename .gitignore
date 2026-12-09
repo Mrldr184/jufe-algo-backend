@@ -1,6 +1,7 @@
 .*
 !.gitignore
 !.github/
+!.gitleaks.toml
 !deploy/.env.example
 
 deploy/.env
@@ -43,7 +44,7 @@ Thumbs.db
 *.key
 *.log
 bin/
-# 本地运行产生（文化图片 UPLOAD_DIR / 导出 ZIP EXPORT_DIR 默认都在 ./data 下）
+# 本地运行产生（文化图�?UPLOAD_DIR / 导出 ZIP EXPORT_DIR 默认都在 ./data 下）
 /data/
 
 # Develop tools

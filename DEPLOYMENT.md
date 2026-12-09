@@ -72,7 +72,7 @@ bash deploy/scripts/deploy-backend.sh   # 后端一条龙（含建库、迁移�
 
 ```bash
 cd /opt/jufe-algo/frontend
-bash deploy/scripts/deploy-frontend.sh     # 只构建 dist，不渲染 Nginx
+bash deploy/scripts/build-frontend.sh      # 只构建 dist，不渲染 Nginx
 
 cd /opt/jufe-algo/tracker
 # 证书路径写在**后端** deploy/.env：SSL_CERT_PATH / SSL_KEY_PATH / DOMAIN
@@ -96,7 +96,7 @@ bash deploy/scripts/preflight.sh
 bash deploy/scripts/deploy-release.sh
 ```
 
-`deploy-release.sh` 的顺序：`preflight.sh` → 备份到 `${APP_ROOT}/backups/release-<时间戳>/`（bin、conf、infra compose、前端 dist、Nginx 站点/snippet/problem JSON、5 个 systemd unit）→ `deploy-backend.sh`（含迁移与 seed）→ 前端 `deploy-frontend.sh` → `render-nginx.sh` → 四段探针 → 清理过期备份。
+`deploy-release.sh` 的顺序：`preflight.sh` → 备份到 `${APP_ROOT}/backups/release-<时间戳>/`（bin、conf、infra compose、前端 dist、Nginx 站点/snippet/problem JSON、5 个 systemd unit）→ `deploy-backend.sh`（含迁移与 seed）→ 前端 `build-frontend.sh`（只构建 dist）→ `render-nginx.sh` → 四段探针 → 清理过期备份。
 
 - **发布 = build → migrate → restart**：迁移只在发布窗口、用本次新构建的二进制、显式 `-migrations` 执行；`serve` 启动不迁移，只校验版本/schema。
 - **二次发布 = no-op**：同一库连续发布第二次，goose 与 River 都是 0 条、退出 0；不做库改名、不建空库（`deploy-drill` workflow 有固定断言）。

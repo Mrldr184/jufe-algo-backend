@@ -1,10 +1,12 @@
-# Backend CI — Release 档（W0-16 三档骨架之三）
+# Backend CI — Release 档
 #
-# 依据：docs/架构重构/04 §9（Release：空库 migrate+seed+启动+健康检查）、00 §7.3。
-# W0-16 只实装 verify（同 PR 门禁）+ package（构建可发布产物）；
-# smoke（PG16 migrate → serve → curl /healthz）待 W0-04/W1-B27 完成后接入，先以 TODO 标注。
+# 依据：docs/架构重构/04 §9（Release）、00 §7.3。
+# 只做 verify（同 PR 门禁）+ package（可发布产物）；**CI 不部署**（红线：不连生产、
+# 不 ssh、不上服务器）。发布仍由 deploy/scripts/deploy-release.sh 人工执行。
 #
-# 重要：CI **不部署**（红线：不连生产、不 ssh、不上服务器）。发布仍由 deploy/scripts/deploy-release.sh 人工执行。
+# Release 档不再另建 smoke job：空库 migrate → seed → serve → /healthz / problem+json
+# 四段探针已经由 .github/workflows/deploy-drill.yml 在真实 Ubuntu runner + PG16 上覆盖；
+# 在这里再抄一份只会得到第二套实现（2026-12-09 核对后删除原 TODO）。
 
 name: Backend Release
 
@@ -27,10 +29,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Go
-        uses: actions/setup-go@v5
-        with:
-          go-version: "1.26.11"
-          cache: true
+        uses: ./.github/actions/setup-go
 
       - name: Build backend
         run: go build ./...
@@ -51,10 +50,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup Go
-        uses: actions/setup-go@v5
-        with:
-          go-version: "1.26.11"
-          cache: true
+        uses: ./.github/actions/setup-go
 
       # 版本来源：tag 推送（refs/tags/vX.Y.Z）-> X.Y.Z；workflow_dispatch 等在分支上 -> 短 commit sha。
       - name: Build release binary
@@ -76,7 +72,3 @@ jobs:
           name: jufe-algo-release-linux-amd64
           path: dist
           if-no-files-found: error
-
-  # TODO(W0-04/W1-B27): smoke job — postgres:16-alpine service，跑
-  #   ./jufe-algo migrate  →  ./jufe-algo serve  →  curl /healthz(200) 与 /api/auth/session(401 problem)
-  #   对应 04 §9 Release 档「空库 migrate+seed+启动+健康检查」。seed 待 W1-B19。

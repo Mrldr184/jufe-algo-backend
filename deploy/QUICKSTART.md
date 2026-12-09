@@ -71,8 +71,7 @@ bash deploy/scripts/deploy-backend.sh
 
 ~~~bash
 cd /opt/jufe-algo/frontend
-cp deploy/.env.example deploy/.env
-bash deploy/scripts/deploy-frontend.sh
+bash deploy/scripts/build-frontend.sh    # 只构建 dist；前端仓没有 deploy/.env
 
 # HTTPS 证书路径写在**后端** deploy/.env：Nginx 统一由后端 render-nginx.sh 渲染。
 cd /opt/jufe-algo/tracker
