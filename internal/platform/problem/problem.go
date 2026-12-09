@@ -2,8 +2,8 @@
 //
 // Design source: 00 §5.1 #2 / §5.3, 08 §2, api/openapi/components/problem.yaml.
 // Fixed members: type/title/status/detail/instance/code/trace_id/metadata.
-// Full error mapping (middleware, Nginx, OpenAPI error encoder) is W1-B11; this
-// file only provides the minimal writer + trace-id plumbing needed by W0-14.
+// Handlers, middleware and cmd/server all go through Write/WriteError so the
+// body shape and trace id stay in one place.
 package problem
 
 import (
@@ -54,7 +54,7 @@ func Write(w http.ResponseWriter, r *http.Request, p Problem) {
 	_ = json.NewEncoder(w).Encode(p)
 }
 
-// WriteError is the minimal status+code -> problem mapping used by W0 handlers.
+// WriteError is the status+code -> problem shorthand used by handlers and middleware.
 func WriteError(w http.ResponseWriter, r *http.Request, status int, code, detail string) {
 	Write(w, r, Problem{Status: status, Code: code, Detail: detail})
 }

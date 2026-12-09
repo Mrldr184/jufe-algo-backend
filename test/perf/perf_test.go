@@ -149,7 +149,7 @@ func TestPerformanceBaseline(t *testing.T) {
 	writePerfReport(t, report)
 	for _, scenario := range results {
 		if !scenario.Pass {
-			t.Errorf("%s: p95=%.2fms exceeds budget %s; see .tmp/w3/PERF-RESULT.md for index/query suggestions",
+			t.Errorf("%s: p95=%.2fms exceeds budget %s; see the perf report written by this test for index/query suggestions",
 				scenario.Name, scenario.P95ms, scenario.Budget)
 		}
 	}

@@ -151,8 +151,8 @@ func TestProblemSchemaExists(t *testing.T) {
 	}
 }
 
-// TestAssertPage verifies the cursor-Page contract (no list operation exists in
-// W0/W1 yet, so this exercises the helper itself with a synthetic body).
+// TestAssertPage verifies the cursor-Page helper with a synthetic body (the
+// helper must work independently of any concrete list operation).
 func TestAssertPage(t *testing.T) {
 	good := []byte(`{"items":[],"self":"/api/x?limit=20","first":"/api/x?limit=20","prev":null,"next":null,"last":"/api/x?limit=20"}`)
 	reporter := &fakeReporter{}

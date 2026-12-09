@@ -10,7 +10,6 @@ package app_test
 // 任何第三种结果（确认丢失、快照缺失、双归档行）都是缺陷。
 // 只对 PostgreSQL 瞬时错误（55P03/40001/40P01）做最多 3 次有界重试，不 sleep。
 //
-// 规范条款见 .tmp/lead/TEST-PLAN-W4.md 的 T-B05。
 
 import (
 	"context"

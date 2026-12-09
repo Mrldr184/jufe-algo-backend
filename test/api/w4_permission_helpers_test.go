@@ -1,6 +1,6 @@
 package api_test
 
-// W4-12 权限矩阵 HTTP 级（Lead 追加交付）。
+// W4-12 权限矩阵 HTTP 级（负责人追加交付）。
 //
 // 真实二进制路由（cmd/server serve）+ 真 PostgreSQL + 真 scs 会话 + 真双提交 CSRF，
 // 不使用 fake 中间件。4 角色（STUDENT / ASSISTANT / ADMIN / TEACHER）x TASK/TEAM 关键格。

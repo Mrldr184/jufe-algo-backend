@@ -3,7 +3,7 @@ package problem
 // Code is a stable UPPER_SNAKE business error code (00 §5.3).
 //
 // It is a type alias (not a defined type) on purpose: the rest of the codebase
-// already passes plain strings around (W0 skeleton), and the alias keeps both
+// already passes plain strings around, and the alias keeps both
 // forms assignable while giving us one documented vocabulary.
 type Code = string
 
@@ -15,7 +15,7 @@ const (
 	PermissionDenied      Code = "PERMISSION_DENIED"       // 403
 	CSRFFailed            Code = "CSRF_FAILED"             // 403
 	NotFound              Code = "NOT_FOUND"               // 404
-	MethodNotAllowed      Code = "METHOD_NOT_ALLOWED"      // 405  (I-24: W0 skeleton already used it)
+	MethodNotAllowed      Code = "METHOD_NOT_ALLOWED"      // 405  (I-24: 历史骨架已使用该码)
 	NotAcceptable         Code = "NOT_ACCEPTABLE"          // 406
 	AlreadyExists         Code = "ALREADY_EXISTS"          // 409
 	FailedPrecondition    Code = "FAILED_PRECONDITION"     // 409

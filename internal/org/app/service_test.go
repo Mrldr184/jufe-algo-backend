@@ -414,6 +414,43 @@ func TestClaimService(t *testing.T) {
 	}
 }
 
+// TestClassServiceListDefaultsToActive covers R30-7: the contract says the
+// default (status omitted) list returns ACTIVE classes only; an explicit
+// ARCHIVED filter still works.
+func TestClassServiceListDefaultsToActive(t *testing.T) {
+	t.Parallel()
+	classes := newMemClasses()
+	svc := NewClassService(classes, immediateTx{}, newTestClock(), nil, testLogger())
+
+	active, err := svc.Create(context.Background(), testAdminActor(), CreateClassInput{Type: "ADMIN", Name: "在办班"})
+	if err != nil {
+		t.Fatalf("Create active: %v", err)
+	}
+	archived, err := svc.Create(context.Background(), testAdminActor(), CreateClassInput{Type: "ADMIN", Name: "已归档班"})
+	if err != nil {
+		t.Fatalf("Create archived: %v", err)
+	}
+	classes.items[archived.ID] = domain.Class{
+		ID: archived.ID, Type: archived.Type, Name: archived.Name, Status: domain.ClassStatusArchived,
+	}
+
+	defaultList, err := svc.List(context.Background(), ListQuery{})
+	if err != nil {
+		t.Fatalf("List default: %v", err)
+	}
+	if len(defaultList) != 1 || defaultList[0].ID != active.ID {
+		t.Fatalf("default list = %+v, want only ACTIVE class %s", defaultList, active.ID)
+	}
+
+	archivedList, err := svc.List(context.Background(), ListQuery{Status: domain.ClassStatusArchived})
+	if err != nil {
+		t.Fatalf("List ARCHIVED: %v", err)
+	}
+	if len(archivedList) != 1 || archivedList[0].ID != archived.ID {
+		t.Fatalf("ARCHIVED list = %+v, want only %s", archivedList, archived.ID)
+	}
+}
+
 func testLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }
@@ -434,7 +471,7 @@ func TestClaimMissingClassMapsToUnprocessable(t *testing.T) {
 	if code, ok := domain.CodeOf(err); !ok || code != domain.CodeUnprocessable {
 		t.Fatalf("domain code = %q/%v, want UNPROCESSABLE", code, ok)
 	}
-	// F-4 (Lead ruling): maps to 422 UNPROCESSABLE, never 500.
+	// F-4 (project owner ruling): maps to 422 UNPROCESSABLE, never 500.
 	mapped := AsProblem(err)
 	var problemErr *problem.Error
 	if !errors.As(mapped, &problemErr) {

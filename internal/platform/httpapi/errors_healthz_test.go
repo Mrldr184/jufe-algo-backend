@@ -86,7 +86,7 @@ func TestProblemFallbackRewritesPlainTextErrors(t *testing.T) {
 		if recorder.Code != http.StatusMethodNotAllowed {
 			t.Fatalf("status = %d", recorder.Code)
 		}
-		// I-24: this code was used by the W0 skeleton but missing from the dictionary.
+		// I-24: an early skeleton used this code before it was added to the dictionary.
 		assertCode(t, recorder.Body.String(), problem.MethodNotAllowed)
 		if got := recorder.Header().Get("Allow"); got != "GET, HEAD" {
 			t.Fatalf("Allow = %q, want preserved", got)

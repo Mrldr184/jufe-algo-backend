@@ -2,10 +2,10 @@ package golden_test
 
 // W3b-07 — contests/matrix/calendar golden tests (08 §2.16).
 //
-// The site matrix is deliberately asserted with official_rank_available=false: OJI's
-// official-rank pull (W3c-11) is not implemented yet, so the current contract must
-// stay honest instead of pretending a rank exists. TODO(W3c-11): add the official
-// rank branch once external data lands.
+// The site matrix is deliberately asserted with official_rank_available=false:
+// this golden stack wires empty external sources (main_test.go), so the matrix is
+// site-only and deterministic. Official ranks (W3c-11) are covered by OJI's
+// unit/integration tests with fake sources instead.
 
 import (
 	"net/http"
@@ -75,9 +75,9 @@ func TestContestCalendarValidation(t *testing.T) {
 	}
 
 	// The oapi-codegen query binder rejects an unparsable date before the handler.
-	// It returns 400, but as text/plain instead of problem+json: recorded as a
-	// contract deviation in .tmp/w3/GOLDEN-REPORT.md (the generated wrapper owns
-	// this path; the handler's own parameter errors are problem+json).
+	// It returns 400, but as text/plain instead of problem+json: a known contract
+	// deviation (the generated wrapper owns this path; the handler's own parameter
+	// errors are problem+json).
 	if status, body := stack.get(t, "/api/contest-calendar?from=not-a-date"); status != http.StatusBadRequest {
 		t.Fatalf("bad date status = %d, want 400; body=%s", status, body)
 	}

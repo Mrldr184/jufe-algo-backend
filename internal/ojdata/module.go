@@ -134,6 +134,6 @@ func (a idAdapter) NewID() (string, error) {
 	return value.String(), nil
 }
 
-// WaitForReady is a compile-time artifact so ctx stays imported when the module
-// grows worker wiring in later waves.
+// WaitForReady is a compile-time artifact so ctx stays imported; it can go once
+// this file needs context.Context for a real constructor.
 var _ = context.Background

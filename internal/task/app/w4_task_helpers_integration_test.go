@@ -9,7 +9,7 @@ package app_test
 // 内存 ORG/TEAM/IAM 目录（班级/团队成员可随时改动，用来验证「归档后只读快照」）。
 // 时间统一用 clock.Fixed，禁止 sleep。
 //
-// 规范条款见 .tmp/lead/TEST-PLAN-W4.md 的 A/B 段。
+// 规范条款见 06 W4 段 / 08 §2.11。
 
 import (
 	"context"

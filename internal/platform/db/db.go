@@ -165,8 +165,8 @@ func (d *DB) Stats() *pgxpool.Stat {
 	return d.pool.Stat()
 }
 
-// Open keeps the W0 composition root working until W1-C rewires cmd/server.
-// New code should use New with an explicit Config.
+// Open opens a pool from a bare DSN for one-shot commands (migrate/seed) and
+// tests; the serve path uses New with the full Config.
 func Open(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
 	cfg, err := parseConfig(Config{URL: databaseURL})
 	if err != nil {
@@ -183,7 +183,7 @@ func Open(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
-// Ping keeps the W0 /healthz handler working until W1-B17 replaces it.
+// Ping pings a pool for /healthz and one-shot checks without the DB facade.
 func Ping(ctx context.Context, pool *pgxpool.Pool) error {
 	if pool == nil {
 		return errors.New("database pool is nil")

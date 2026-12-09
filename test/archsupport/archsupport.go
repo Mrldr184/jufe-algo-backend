@@ -526,7 +526,7 @@ var ReadAllowlist = map[string][]string{
 // CheckSQLC is the G1 main gate (03:284): each domain may only compile against its own
 // schema plus the ADR-019 whitelist, and no entry may point at migrations/ — that path
 // lets a domain "see" other schemas and silently disables the cross-domain read gate
-// (I-65, verified in .tmp/gen/violation).
+// (I-65, verified with a throw-away probe tree).
 func CheckSQLC(entries []SQLCEntry, schemaDirExists func(string) bool) []Finding {
 	var findings []Finding
 	seen := map[string]bool{}
@@ -864,8 +864,8 @@ func CheckRouting(root string) ([]Finding, error) {
 		if err != nil {
 			return nil, err
 		}
-		// public.yaml must be non-empty (W0 already declares the auth operations);
-		// private.yaml is a W0 skeleton and may legitimately be empty until W1.
+		// public.yaml must be non-empty (the auth operations live there);
+		// an empty public spec would make this gate blind (00 §5.1).
 		if name == "public" && len(summary.Paths) == 0 {
 			findings = append(findings, Finding{RelPath: "api/openapi/public.yaml",
 				Message: "public spec declares no path — the gate would be blind (00 §5.1)"})

@@ -112,7 +112,7 @@ func TestG1SQLCSchemaOwnership(t *testing.T) {
 
 // TestG1ViolationMigrationsBypass is violation sample ① (I-65): pointing an entry at
 // migrations/ must be rejected, because that directory contains every schema and would
-// let e.g. iam compile org.memberships (verified in .tmp/gen/violation).
+// let e.g. iam compile org.memberships (verified with a throw-away probe tree).
 func TestG1ViolationMigrationsBypass(t *testing.T) {
 	entries := loadSQLC(t)
 	for i := range entries {
@@ -392,8 +392,8 @@ func TestG4ViolationMissingStrictInterface(t *testing.T) {
 
 // ───────────────────────── G5: file ownership ─────────────────────────
 
-// TestG5FileOwnership is the G5 gate (03:288).
-// TODO(W5): until CUL/EXP exist, only platform/config may name the two env constants.
+// TestG5FileOwnership is the G5 gate (03:288): UPLOAD_DIR belongs to CUL and
+// EXPORT_DIR to EXP; only the platform kernel and the owning domain may name them.
 func TestG5FileOwnership(t *testing.T) {
 	findings := archsupport.CheckFileOwnership(productionFiles(t))
 	requireNoFindings(t, "G5", findings)

@@ -1,6 +1,6 @@
 package api_test
 
-// Lead 指定的两条「必须覆盖」的既有事实（端到端，真实二进制 + 真实 PG）：
+// 负责人指定的两条「必须覆盖」的既有事实（端到端，真实二进制 + 真实 PG）：
 //
 //  1. 强制改密网关：seed ADMIN 登录 → must_change_password=true；此时 GET /api/users
 //     → 403 + application/problem+json + code=FAILED_PRECONDITION（该码默认映射 409，
@@ -200,7 +200,7 @@ func (s *stack) resetCookies(t *testing.T) {
 	s.client.Jar = jar
 }
 
-// TestMustChangePasswordGateIsEnforced covers 事实①（Lead 已实测，此处固化）。
+// TestMustChangePasswordGateIsEnforced covers 事实①（负责人已实测，此处固化）。
 func TestMustChangePasswordGateIsEnforced(t *testing.T) {
 	testutil.RequirePostgres(t, "must_change_password 端到端网关")
 	st, dsn := startServer(t)
@@ -342,7 +342,7 @@ func TestClassMembersHideStudentIDAndEmail(t *testing.T) {
 			t.Errorf("member.%s missing/empty: %v", key, member[key])
 		}
 	}
-	// avatar_url 在 User schema 里不是 required（private.yaml:606 只要求 id/username/name/role/status），
+	// avatar_url 在 User schema 里不是 required（private.yaml#User 只要求 id/username/name/role/status），
 	// 因此「不出现」是合法形态；只断言：若出现则必须是字符串（不允许 null 混型）。
 	if value, ok := member["avatar_url"]; ok {
 		if _, isString := value.(string); !isString {

@@ -1,8 +1,8 @@
 package studentid_test
 
-// S 组 — 学号规则（Lead 权威口径 + internal/studentid 共享纯包）。
+// S 组 — 学号规则（负责人权威口径 + internal/studentid 共享纯包）。
 //
-// 规范来源：Lead 2026-12-08 裁决（旧 v1 app/user/internal/service/student_no.go 与
+// 规范来源：负责人 2026-12-08 裁决（旧 v1 app/user/internal/service/student_no.go 与
 // 负责人测试向量核实）：
 //   7 位  = 0 + 入学年份后两位 + 学号后 4 位       ^0[0-9]{6}$            例 0256853
 //   10 位 = 22 + 入学年份后两位 + 0 + 学号后 4 位  ^220[0-9]{2}0[0-9]{4}$ 例 2202506853
@@ -31,7 +31,7 @@ func mustNormalize(t *testing.T, raw string) string {
 // TestS01To10Formula 覆盖 to10 公式（S-01）。
 func TestS01To10Formula(t *testing.T) {
 	cases := map[string]string{
-		"0256853": "2202506853", // Lead 给的样例
+		"0256853": "2202506853", // 负责人给的样例
 		"0987654": "2209807654", // 换一组，确保不是硬编码特例（7 位仍以 0 开头）
 		"0000000": "2200000000", // 全零边界
 		"0999999": "2209909999", // 上限：22 + 0 + 99 + 0 + 9999
@@ -82,7 +82,7 @@ func TestS02To7Formula(t *testing.T) {
 // TestS03SevenDigitValidation 覆盖 ^0[0-9]{6}$（S-03）：不以 0 开头必须拒绝。
 func TestS03SevenDigitValidation(t *testing.T) {
 	if _, err := studentid.Normalize("1256853"); err == nil {
-		t.Fatalf("7-digit id not starting with 0 must be rejected (Lead 规则)")
+		t.Fatalf("7-digit id not starting with 0 must be rejected (负责人规则)")
 	}
 	bad := []string{"02568a3", "025685", "02568530", "", "   ", "'"}
 	for _, in := range bad {
@@ -146,7 +146,7 @@ func TestS06ExcelApostrophe(t *testing.T) {
 	// 多个前导单引号：实测口径（实现只去一个前缀引号）。
 	// 期望：第二个引号把剩余内容变成非数字 -> 拒绝；若实现接受则说明它循环去引号。
 	got, err := studentid.Normalize("''0256853")
-	t.Logf("multiple leading apostrophes: result=%q err=%v (recorded as measured, per Lead: do not预设)", got, err)
+	t.Logf("multiple leading apostrophes: result=%q err=%v (recorded as measured, per owner: no preset)", got, err)
 	if err == nil && got != "2202506853" {
 		t.Fatalf("if accepted, %q must normalize to 2202506853, got %q", "''0256853", got)
 	}

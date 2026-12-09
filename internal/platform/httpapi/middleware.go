@@ -21,7 +21,7 @@ const traceIDHeader = "X-Request-ID"
 const maxRequestIDLen = 128
 
 // MetricsRecorder is the metrics seam; cmd/server injects the real implementation.
-// A nil recorder is valid and disables recording (W1-A owns platform/metrics).
+// A nil recorder is valid and disables recording.
 type MetricsRecorder interface {
 	ObserveHTTP(method, route string, status int, elapsed time.Duration)
 }

@@ -54,8 +54,8 @@ type Writer interface {
 //
 // This is the only correct way to call a Writer from a business path: audit is
 // observability, not correctness, so it must never turn a successful business
-// operation into an error. A nil writer is tolerated (W0/W1 bootstrapping and
-// tests) and also only warns.
+// operation into an error. A nil writer is tolerated (tests and partial wiring)
+// and also only warns.
 func BestEffort(ctx context.Context, logger *slog.Logger, writer Writer, entry Entry) {
 	if writer == nil {
 		logger.Warn("audit: writer not configured; entry dropped", "action", entry.Action)

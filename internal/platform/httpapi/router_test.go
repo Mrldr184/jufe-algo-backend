@@ -37,7 +37,7 @@ type staticVersionReader int
 // SessionVersion implements session.VersionReader.
 func (s staticVersionReader) SessionVersion(context.Context, string) (int, error) { return int(s), nil }
 
-// newTestRouter builds the W1 platform router with stub handlers.
+// newTestRouter builds the platform router with stub handlers.
 func newTestRouter(t *testing.T, metrics httpapi.MetricsRecorder, clk clock.Clock) *httpapi.Router {
 	t.Helper()
 	manager := session.NewManager(memstore.New(), session.Options{

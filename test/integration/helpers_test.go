@@ -25,7 +25,7 @@ import (
 
 const testDBPrefix = "algo_test_"
 
-// protectedDatabases are other agents' evidence databases (Lead instruction).
+// protectedDatabases are other agents' evidence databases (project owner instruction).
 var protectedDatabases = map[string]bool{
 	"algo":              true,
 	"algo_w0_05":        true,

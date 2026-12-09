@@ -2,7 +2,7 @@ package http_test
 
 // ORG P0 security integration tests (real PostgreSQL, JUFE_TEST_POSTGRES_DSN).
 //
-// Covers the Lead ruling for W5 ORG: the six management writes must reject every
+// Covers the project owner ruling for W5 ORG: the six management writes must reject every
 // non-ADMIN role with 403 (problem+json PERMISSION_DENIED) and leave no side
 // effect, while an ADMIN write must succeed and persist a truthful audit row
 // (real actor id / name snapshot / role / request id, PII-free detail) plus the

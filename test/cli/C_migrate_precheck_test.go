@@ -82,7 +82,7 @@ func TestMigrateWrongCwdHardFails(t *testing.T) {
 	requireDirFailure(t, result, wantAbs, dir)
 }
 
-// TestMigrateFromRepoSubdirFails covers the Lead-confirmed stricter case (Q1):
+// TestMigrateFromRepoSubdirFails covers the project owner-confirmed stricter case (Q1):
 // running from a subdirectory of the repository root must also fail, because the
 // default "migrations" is resolved relative to cwd (migrations/migrations).
 func TestMigrateFromRepoSubdirFails(t *testing.T) {
@@ -104,7 +104,7 @@ func TestMigrateFromRepoSubdirFails(t *testing.T) {
 	}
 }
 
-// TestMigrateFromSiblingRepoFails covers the Lead-requested case: the sibling
+// TestMigrateFromSiblingRepoFails covers the project owner-requested case: the sibling
 // frontend repository is the most likely wrong cwd in practice.
 func TestMigrateFromSiblingRepoFails(t *testing.T) {
 	bin := testutil.Binary(t)

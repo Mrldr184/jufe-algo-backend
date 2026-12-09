@@ -2,7 +2,7 @@ package api_test
 
 // W4-12 权限矩阵 HTTP 级 · TASK（真实路由 + 真 PG + 真 session/CSRF）。
 //
-// 覆盖 Lead 指定的 TASK 1~4 关键格：
+// 覆盖负责人指定的 TASK 1~4 关键格：
 //   POST /api/tasks（学生只给自己 / 助教本班 / 教师 / 管理员 / 匿名 401 / 无 CSRF 403）
 //   POST /api/tasks/{id}/archive（创建者 200 / 无关学生 403 / 管理员 200 / 重复 409）
 //   POST /api/tasks/{id}/checks（学生 403 / 助教本班 200 / 跨班 403 / 教师 200 / 管理员 200 / 非 MANUAL 422）

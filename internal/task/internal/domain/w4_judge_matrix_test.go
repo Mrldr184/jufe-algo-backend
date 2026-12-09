@@ -10,7 +10,6 @@ package domain
 // 过期后新 AC 不计）由 internal/task/app/w4_judge_integration_test.go 用
 // 真 PG + 真 OJD JudgeSource 锁住；这里只锁纯规则。
 //
-// 规范条款见 .tmp/lead/TEST-PLAN-W4.md 的 T-A01/A02/A10。
 
 import (
 	"testing"

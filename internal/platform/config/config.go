@@ -2,7 +2,7 @@
 //
 // Design sources:
 //   - docs/架构重构/附录/H-W0执行手册.md §6 (env table; DATA_DIR is required only in prod)
-//   - .tmp/lead/ISSUES.md I-23 (DATA_DIR layering: dev defaults to ./data, prod must be explicit)
+//   - I-23 (DATA_DIR layering: dev defaults to ./data, prod must be explicit)
 //   - 00 §8 (fail-fast on missing required values)
 //
 // The package is pure: it reads an injected getenv function, performs no I/O, and

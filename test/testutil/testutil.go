@@ -1,4 +1,4 @@
-// Package testutil holds shared helpers for the W0 independent tests.
+// Package testutil holds shared helpers for the repository's integration and e2e tests.
 //
 // Scope (docs/架构重构/附录/I §3.2): helpers live under test/ and are imported
 // only by *_test packages; no production package may import this package.

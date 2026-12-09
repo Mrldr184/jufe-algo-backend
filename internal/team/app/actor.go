@@ -25,7 +25,7 @@ type Actor struct {
 //
 // The action prefix is chosen by the caller: new rows use team.*, while the four
 // pre-existing administrator actions keep their admin.team.* names so the
-// back-office action filter does not break (W5-07 Lead ruling). Detail is limited
+// back-office action filter does not break (W5-07 project owner ruling). Detail is limited
 // to ids/enums/counts — never intro, announcement or applicant text.
 func (s *Service) auditWrite(ctx context.Context, actor Actor, action, targetType, targetID string, detail map[string]any) {
 	if s.audit == nil {

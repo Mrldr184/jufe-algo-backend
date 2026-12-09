@@ -112,7 +112,7 @@ func lowerRune(r rune) rune {
 
 // TestA06LoginRateLimited covers 08:105 "登录 5r/m（IP+账号，burst 5）".
 // task-43 wires the limiter; if it is not wired yet the test reports the gap and
-// fails loudly instead of silently passing (Lead: 未接完就记缺口).
+// fails loudly instead of silently passing (负责人：未接完就记缺口).
 func TestA06LoginRateLimited(t *testing.T) {
 	testutil.RequirePostgres(t, "登录限流")
 	st, _ := startServer(t)

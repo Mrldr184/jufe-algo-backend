@@ -34,7 +34,7 @@ const (
 	MaxConfigKeyLength = 128
 	// MaxConfigValueBytes caps one stored value. The contract only requires a
 	// JSON object; the cap keeps an accidental 1MB paste out of the ops schema
-	// (Lead ruling for unknown keys).
+	// (project owner ruling for unknown keys).
 	MaxConfigValueBytes = 8 * 1024
 )
 

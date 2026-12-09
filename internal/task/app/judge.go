@@ -21,8 +21,8 @@ func NewJudge(checks CheckRepo, source JudgeSource) *Judge {
 
 // Judge computes every member's completion on one task.
 //
-// Batch shape (hard constraint from the OJD perf baseline, .tmp/w4/perf/
-// PERF-BASELINE.md, 500 users / 200k submissions / real PG):
+// Batch shape (hard constraint from the OJD perf baseline: 500 users / 200k
+// submissions / real PG):
 //   - PROBLEM items are grouped by platform: ONE SolvedKeys([all members],
 //     platform, union of that platform's keys) per platform — never per item;
 //   - COUNT items share the task window, so ONE

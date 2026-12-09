@@ -8,7 +8,6 @@ package app_test
 // statistics/progress/target-summary/Get 只读快照（新增 AC/转班/退队不改数字）、
 // 归档后 manual-check 409、PATCH=旧任务归档+新任务新建。
 //
-// 规范条款见 .tmp/lead/TEST-PLAN-W4.md 的 T-B01~B04/B06/B07。
 
 import (
 	"context"

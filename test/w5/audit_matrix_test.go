@@ -3,7 +3,7 @@ package w5_test
 // W5-07 审计覆盖（CUL/CNT）：每个管理写恰好落一条 ops.operation_logs，且
 // actor_id/actor_name/actor_role/request_id 是真实值、detail 只含 id/计数/枚举。
 //
-// 断言口径（W5-AUDIT-MATRIX §7.1 + Lead 裁决）：
+// 断言口径（W5-AUDIT-MATRIX §7.1 + 负责人裁决）：
 //  1. 按 action + target_id 精确取行，行数必须恰好 1（重放/双写都会红）；
 //  2. actor_id/actor_name/actor_role 用真实用户精确匹配，request_id 与本次请求
 //     附带的 X-Request-ID 精确匹配（harness 模拟真实 RequestID 中间件）；

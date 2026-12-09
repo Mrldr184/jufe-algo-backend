@@ -2,7 +2,7 @@ package contract_test
 
 // W1-B24 — 契约测试基座接入点。
 //
-// 背景：W1 的独立测试子代理把 W0 的 test/contract 拆成了 test/{router,security,unit,integration}，
+// 背景：W1 期间 test/contract 被拆成 test/{router,security,unit,integration}，
 // 本文件因此以「合入点」形式存在：用 test/contractkit 的 kin-openapi 基座，对**真实生产代码**
 // 产生的响应做 schema 级校验（而不是手写字段循环），保证 `go test ./test/contract/...` 仍是一条
 // 可执行的契约门禁。
@@ -10,8 +10,8 @@ package contract_test
 // 覆盖边界（如实说明）：
 //   - 404/405/problem 由 internal/platform/httpapi 的 ProblemFallback 产出，**可 import**，因此校验的是
 //     真实响应；
-//   - /api/auth/session 的 handler 在 cmd/server（package main，不可 import），其 schema 校验由
-//     test/security 的会话测试 + 本文档示例体校验共同承担；W1-B25 接入 strict handler 后再直接校验真实响应；
+//   - /api/auth/session 的 handler 在 internal/iam，其真实响应的会话/CSRF 行为由 test/security 覆盖；
+//     本文只校验 public.yaml 的 Session schema 与示例体，避免在契约包里重复搭业务栈；
 //   - GET /healthz 按 root.yaml 注释「不属于本契约 operation」，不做 OpenAPI 校验。
 
 import (
@@ -53,7 +53,7 @@ func newPlatformRouter(t *testing.T) *httpapi.Router {
 }
 
 // sessionExample is the shape pinned by public.yaml components.schemas.Session.
-// must_change_password is a required member (public.yaml:365) since the
+// must_change_password is a required member (public.yaml#Session.required) since the
 // seed/temporary-password verdict landed, hence it appears here too.
 const sessionExample = `{"user":{"id":"0192f0c4-7a3b-7c4d-8e9f-0123456789ab","username":"s20230001","name":"张三","role":"STUDENT","student_id":"2023123456","avatar_url":""},"csrf_token":"Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdoaWo","must_change_password":false}`
 
@@ -99,7 +99,7 @@ func TestSessionExampleMatchesSpecSchema(t *testing.T) {
 	}
 
 	// Both values of the boolean member are legal; only its absence is a contract
-	// violation (public.yaml:365 lists it in `required`).
+	// violation (public.yaml#Session.required lists it).
 	mustChange := []byte(`{"user":{"id":"0192f0c4-7a3b-7c4d-8e9f-0123456789ab","username":"s20230001","name":"张三","role":"STUDENT","student_id":"2023123456","avatar_url":""},"csrf_token":"Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdoaWo","must_change_password":true}`)
 	if err := contractkit.CheckResponse(doc, "postAuthSession", http.StatusOK, header, mustChange); err != nil {
 		t.Fatalf("must_change_password=true must be schema-valid: %v", err)

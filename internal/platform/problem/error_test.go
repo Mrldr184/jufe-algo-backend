@@ -22,7 +22,7 @@ func TestStatusForEveryCode(t *testing.T) {
 		{problem.PermissionDenied, http.StatusForbidden},
 		{problem.CSRFFailed, http.StatusForbidden},
 		{problem.NotFound, http.StatusNotFound},
-		// I-24: the W0 skeleton used this code before it existed in the dictionary.
+		// I-24: an early skeleton used this code before it was added to the dictionary.
 		{problem.MethodNotAllowed, http.StatusMethodNotAllowed},
 		{problem.NotAcceptable, http.StatusNotAcceptable},
 		{problem.AlreadyExists, http.StatusConflict},

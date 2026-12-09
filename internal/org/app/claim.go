@@ -132,7 +132,7 @@ func (s *ClaimService) resolveClaimClasses(ctx context.Context, match domain.Cla
 			return nil, err
 		}
 		if !found || !class.IsActive() {
-			// 422 UNPROCESSABLE (Lead ruling): the roster data points at a class
+			// 422 UNPROCESSABLE (project owner ruling): the roster data points at a class
 			// that does not exist / is archived — the data does not satisfy a
 			// precondition. 409 is reserved for CAS/uniqueness conflicts.
 			return nil, domain.Unprocessable("名单中的班级 %q 不存在或已归档，请联系管理员重新导入名单", name)

@@ -11,7 +11,6 @@ package app_test
 //   · MANUAL 人工确认即完成、撤销回自动、人工优先、非成员确认被拒；
 //   · 成员按当前班级实时解析。
 //
-// 规范条款见 .tmp/lead/TEST-PLAN-W4.md 的 T-A01~A11/A13/A14。
 
 import (
 	"context"

@@ -314,7 +314,7 @@ func writeExportEvidence(b *strings.Builder, r *perfReport) {
 		"ZIP 中无目录条目；job 行的 rows/students/bytes 与磁盘文件一致。" + nl + nl)
 }
 
-// w3bBaseline is the W3b-09 evidence (.tmp/w3/PERF-RESULT.md): P50/P95 in ms.
+// w3bBaseline is the W3b-09 evidence (historical W3 perf record): P50/P95 in ms.
 var w3bBaseline = map[string][2]float64{
 	"personal-statistics-career":         {2.05, 2.57},
 	"personal-statistics-week":           {3.48, 7.77},
@@ -353,7 +353,7 @@ func writeComparison(b *strings.Builder, results []scenarioResult) {
 			result.P50MS, result.P95MS, note)
 	}
 	b.WriteString(nl)
-	b.WriteString("W3b-09 证据：`.tmp/w3/PERF-RESULT.md`（500 用户 / 20 万提交、20 班 × 25 人、25 队 × 20 人、handler 级 httptest）。" +
+	b.WriteString("W3b-09 证据（历史 W3 性能记录，.tmp 未入仓）：500 用户 / 20 万提交、20 班 × 25 人、25 队 × 20 人、handler 级 httptest。" +
 		"本次是更严的生产路径（完整 router/middleware）且导出/并发/250 人班级为新场景。" + nl + nl)
 }
 

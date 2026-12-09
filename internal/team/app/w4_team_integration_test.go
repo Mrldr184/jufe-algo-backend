@@ -6,7 +6,6 @@ package app_test
 // （06 W4-07；08 §2.12-1~3、§6-8；07 §3.4）。
 //
 // 全部走真 PG + 真行锁；并发用例用 WaitGroup + channel gate，不 sleep。
-// 规范条款见 .tmp/lead/TEST-PLAN-W4.md 的 T-C01~C08。
 
 import (
 	"context"

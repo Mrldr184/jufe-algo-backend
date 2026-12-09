@@ -6,7 +6,6 @@ package app_test
 // OJD 调用（有 COUNT 项时），绝不允许退化成 O(items) 或 O(members)。
 // 同时验证「力扣不能做 PROBLEM」在 domain 校验层就是 422 UNPROCESSABLE。
 //
-// 规范条款见 .tmp/lead/TEST-PLAN-W4.md 的 T-A03/A12。
 
 import (
 	"context"

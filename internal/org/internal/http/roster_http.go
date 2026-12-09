@@ -5,7 +5,6 @@
 package http
 
 import (
-	"bytes"
 	"context"
 	"strings"
 
@@ -137,19 +136,28 @@ func (h *PrivateHandler) PostRosterImport(ctx context.Context, request privateap
 }
 
 // GetRosterTemplate implements GET /api/roster-templates (xlsx download).
+//
+// The workbook is regenerated per request, so the conditional request compares
+// the stable template validator (roster_template.go) instead of the bytes: a
+// match returns 304 without building the file, a miss returns the custom 200
+// object that carries the ETag the contract's 200 response does not declare.
 func (h *PrivateHandler) GetRosterTemplate(ctx context.Context, request privateapi.GetRosterTemplateRequestObject) (privateapi.GetRosterTemplateResponseObject, error) {
 	if _, err := h.authorize(ctx, authz.RosterRead); err != nil {
 		return nil, err
 	}
-	data, err := rosterTemplateXLSX(string(request.Params.Kind))
+	kind := string(request.Params.Kind)
+	etag := rosterTemplateETag(kind)
+	if etag != "" && httpkit.IfNoneMatch(request.Params.IfNoneMatch, etag) {
+		return privateapi.GetRosterTemplate304Response{}, nil
+	}
+	data, err := rosterTemplateXLSX(kind)
 	if err != nil {
 		return nil, err
 	}
-	fileName := "roster-" + strings.ToLower(string(request.Params.Kind)) + ".xlsx"
-	disposition := httpkit.ContentDisposition(fileName)
-	return privateapi.GetRosterTemplate200ApplicationvndOpenxmlformatsOfficedocumentSpreadsheetmlSheetResponse{
-		Body:          bytes.NewReader(data),
-		Headers:       privateapi.GetRosterTemplate200ResponseHeaders{ContentDisposition: &disposition},
-		ContentLength: int64(len(data)),
+	fileName := "roster-" + strings.ToLower(kind) + ".xlsx"
+	return &rosterTemplateResponse{
+		data:               data,
+		contentDisposition: httpkit.ContentDisposition(fileName),
+		etag:               etag,
 	}, nil
 }

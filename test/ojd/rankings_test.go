@@ -172,7 +172,7 @@ func TestRankingsCursorBeyondEndIsEmptyPage(t *testing.T) {
 	}
 }
 
-// 说明（O-4，Lead 裁决：接受该分层）：非法游标的 400 发生在 HTTP 解码层
+// 说明（O-4，负责人裁决：接受该分层）：非法游标的 400 发生在 HTTP 解码层
 // （decodeRankCursor：非法/负数/过期 → 400 INVALID_ARGUMENT），服务层收到的是
 // **已解码的 rank**；因此该断言放在 internal/ojdata/internal/http/w3_cursor_test.go，
 // 而不是在这里对 service 传负数。service 层不重复校验不是漏测。

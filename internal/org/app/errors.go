@@ -13,7 +13,7 @@ import (
 // handler and the claim registrar adapter (called by IAM's public handler) must
 // render the same status/code.
 //
-// Status choice (Lead ruling 2026-12-08): roster data pointing at a missing or
+// Status choice (project owner ruling 2026-12-08): roster data pointing at a missing or
 // archived class is UNPROCESSABLE (422) — the data does not satisfy a
 // precondition. 409 stays reserved for state/CAS conflicts and duplicates.
 //

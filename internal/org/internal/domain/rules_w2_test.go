@@ -274,7 +274,7 @@ func TestB02ClaimResolution(t *testing.T) {
 	}
 }
 
-// TestB02ClaimRejectsMixedStudentIDs 是 O-1 的回归锁（Lead 已判真缺陷）：
+// TestB02ClaimRejectsMixedStudentIDs 是 O-1 的回归锁（负责人已判真缺陷）：
 // 若调用方把不同学号的条目混进来，必须 FailedPrecondition 拒绝，**不得**返回任何班级匹配，
 // 否则会出现「静默认领到别人班级」。
 func TestB02ClaimRejectsMixedStudentIDs(t *testing.T) {

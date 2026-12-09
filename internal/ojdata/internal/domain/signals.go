@@ -6,7 +6,7 @@ package domain
 //
 // This file keeps the shared types, canonical-verdict normalization and the
 // per-user totals entry point. Sliding-window/streak rules live in
-// signals_windows.go and the boolean flag rules in signals_flags.go.
+// signals_windowstats.go and the boolean flag rules in signals_flags.go.
 
 import (
 	"time"

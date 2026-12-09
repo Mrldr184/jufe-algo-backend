@@ -24,7 +24,7 @@ var rewriteableStatuses = map[int]struct{}{
 }
 
 // ProblemFallback guarantees the problem+json contract for responses produced by
-// **nested** handlers (generated strict-server, W0 shim, any http.Handler we mount).
+// **nested** handlers (generated strict-server, any http.Handler we mount).
 //
 // Why this exists (00 §5.1 #2 + H §10 pit #4/#17): our top-level mux only sees the
 // routes it registers. Once a request matches a mounted subtree (e.g. /api/auth/),

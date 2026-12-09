@@ -4,7 +4,7 @@ package hygiene_test
 //
 // The rules themselves live in test/archsupport so that test/arch (W1-B22/B28) can
 // reuse the exact same implementation instead of copying it (task-28: 复用不要复制).
-// This package keeps the W0-facing assertions and their human-readable diagnostics.
+// This package keeps the structure/hygiene assertions and their human-readable diagnostics.
 
 import (
 	"go/token"

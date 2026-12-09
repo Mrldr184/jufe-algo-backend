@@ -7,7 +7,6 @@ package app_test
 // 队长删号 -> 团队解散 + 成员清空 + 该队 pending 取消；普通成员删号 -> 仅退出；
 // 重复调用幂等；不触碰别队。全部真 PG + 真仓储（Purger 自己开事务）。
 //
-// 规范条款见 .tmp/lead/TEST-PLAN-W4.md 的 T-D01~D04。
 
 import (
 	"context"

@@ -5,7 +5,6 @@ package app_test
 // W4 独立测试（C1）· TEAM 解散/管理员治理/教师只读/红点/跨域读口
 // （08 §2.12-3/4/5、§6-8、§6-11；07 §3.4）。
 //
-// 规范条款见 .tmp/lead/TEST-PLAN-W4.md 的 T-C09~C14。
 
 import (
 	"context"

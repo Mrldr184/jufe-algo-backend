@@ -50,8 +50,8 @@ type IdempotencyOutcome struct {
 //
 // It is deliberately NOT a general middleware (附录 I §2 #2). Anonymous plugin
 // claim does not use this table: platform.idempotency_keys.user_id is NOT NULL and
-// claim replay is already covered by the one-time claim_code (409). See the
-// W2 decision note in the task log before adding an anonymous path.
+// claim replay is already covered by the one-time claim_code (409). Any
+// anonymous path must bring its own replay protection.
 type IdempotencyStore struct {
 	db  IdempotencyQuerier
 	now func() time.Time
