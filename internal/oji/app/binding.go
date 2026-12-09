@@ -3,9 +3,11 @@ package app
 // Binding use cases: create / list / rebind / sync-state (08 §2.6).
 //
 // The rebind follows the spec's data semantics: version bumps, and for platforms the
-// server can scrape the sync state is flagged for a full resync. A fresh server-scraped
-// binding does the same and enqueues its first full sync (domain.KindBind) in the same
-// transaction (W7-R59); plugin-only platforms push their own pages and are not enrolled.
+// server can scrape the sync state is flagged for a full resync AND a BIND job is
+// enqueued in the same transaction, because the hourly scan only looks at last_success_at
+// and would otherwise leave a new handle stale for up to 6h. A fresh server-scraped
+// binding is enrolled the same way (domain.KindBind, W7-R59); plugin-only platforms push
+// their own pages and are never enrolled.
 
 import (
 	"context"
@@ -113,7 +115,7 @@ func (s *Service) Create(ctx context.Context, actor authz.Principal, platform, u
 			domain.SyncModeFor(platform)); inner != nil {
 			return inner
 		}
-		return s.enrolFirstSync(txCtx, actor.UserID, platform)
+		return s.enrolFullSync(txCtx, actor.UserID, platform)
 	})
 	if err != nil {
 		return BindingView{}, err
@@ -125,13 +127,20 @@ func (s *Service) Create(ctx context.Context, actor authz.Principal, platform, u
 	return BindingView{Account: created, State: state}, nil
 }
 
-// enrolFirstSync flags a fresh server-scraped binding for a full sync and enqueues the
-// first BIND job inside the caller's transaction (W7-R59). Plugin-only platforms are
-// skipped: the browser plugin pushes their pages, so the server must not enqueue.
+// enrolFullSync flags a server-scraped binding for a full resync and enqueues one BIND
+// job inside the caller's transaction (W7-R59, 08 §2.6-4). Create uses it for the first
+// full sync of a fresh binding; Rebind uses it so a new handle is re-fetched immediately
+// instead of waiting for the hourly scan, which only looks at last_success_at and would
+// leave the new handle stale for up to 6h.
+//
+// It is the ONLY place that flags pending_full_sync, so a rebind marks exactly once (the
+// caller must not flag separately). Plugin-only platforms are skipped: the browser
+// plugin pushes their pages, so the server must neither flag nor enqueue.
 //
 // (false, nil) from EnqueueBind means an active job already covers this binding; that is
-// success, not a failure. Any error rolls the whole Create back.
-func (s *Service) enrolFirstSync(ctx context.Context, userID, platform string) error {
+// success, not a failure. Any error — missing port included — rolls the whole
+// Create/Rebind back, so a server binding is never left pending with no job.
+func (s *Service) enrolFullSync(ctx context.Context, userID, platform string) error {
 	if !domain.ServerSyncEnabled(platform) {
 		return nil
 	}
@@ -191,10 +200,9 @@ func (s *Service) Rebind(ctx context.Context, actor authz.Principal, id, usernam
 		if inner != nil {
 			return inner
 		}
-		if domain.ServerSyncEnabled(account.Platform) {
-			return s.repo.MarkPendingFullSync(txCtx, account.UserID, account.Platform)
-		}
-		return nil
+		// Same transaction: flag pending_full_sync + enqueue the BIND job, so the new
+		// handle re-syncs now rather than on the next hourly stale scan.
+		return s.enrolFullSync(txCtx, account.UserID, account.Platform)
 	})
 	if err != nil {
 		return BindingView{}, err

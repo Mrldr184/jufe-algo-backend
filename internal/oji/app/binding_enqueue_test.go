@@ -1,12 +1,14 @@
 package app_test
 
-// Binding use-case tests for the bind-time full-sync enrolment (W7-R59, 08 §2.6-4).
+// Binding use-case tests for the full-sync enrolment on bind AND rebind (W7-R59,
+// 08 §2.6-4).
 //
 // L2 layer: fake repo / tx / enqueuer, no SQL. The real transaction + partial unique
 // index stay covered by the integration tests (w3_binding_integration_test.go); here we
 // pin the use-case boundary: a server-scraped platform is flagged for a full sync and
-// enqueued as one BIND job in the same transaction, a plugin-only platform is not, and
-// an enqueue failure rolls the whole Create back.
+// enqueued as one BIND job in the same transaction (Create, and Rebind so the new handle
+// does not wait for the hourly stale scan), a plugin-only platform is not, and an
+// enqueue failure rolls the whole Create/Rebind back.
 
 import (
 	"context"
@@ -353,5 +355,126 @@ func TestEnqueueBindActiveJobIsIdempotentNoOp(t *testing.T) {
 	}
 	if len(enqueuer.calls) != 0 {
 		t.Fatalf("已有活跃作业时不得重复入队，envelopes = %+v", enqueuer.calls)
+	}
+}
+
+// seedExistingBinding puts one pre-existing binding + its sync state into the fake repo
+// WITHOUT going through Create, so the rebind cases observe only the rebind side effects
+// (Create would enrol its own full sync and pollute the call counters).
+func seedExistingBinding(repo *fakeBindingRepo, platform, username string) string {
+	account := app.Account{
+		ID: bindingID, UserID: bindingUserID, Platform: platform, Username: username,
+		BindingVersion: 1, BoundAt: bindingNow,
+	}
+	repo.accounts = append(repo.accounts, account)
+	repo.states[bindingKey(bindingUserID, platform)] = app.SyncState{
+		UserID: bindingUserID, Platform: platform, Mode: domain.SyncModeFor(platform), Status: "IDLE",
+	}
+	return account.ID
+}
+
+// TestRebindEnrolsFullSyncForServerPlatform pins the fix: a server-scraped rebind must
+// flag pending_full_sync AND enqueue the BIND job in the same transaction, otherwise the
+// new handle waits for the hourly scan (up to 6h). The flag must be written exactly once.
+func TestRebindEnrolsFullSyncForServerPlatform(t *testing.T) {
+	repo := newFakeBindingRepo()
+	spy := &bindSyncSpy{created: true}
+	id := seedExistingBinding(repo, bindingServer, "cf_old")
+
+	view, err := newBindingService(repo, spy).Rebind(context.Background(), bindingStudent, id, "cf_new")
+	if err != nil {
+		t.Fatalf("Rebind(SERVER): %v", err)
+	}
+	want := bindingCall{userID: bindingUserID, platform: bindingServer}
+	if len(repo.marks) != 1 || repo.marks[0] != want {
+		t.Fatalf("换绑 MarkPendingFullSync calls = %+v，want exactly %+v（只标记一次，不重复两次）",
+			repo.marks, want)
+	}
+	if !view.State.PendingFullSync {
+		t.Fatal("服务端换绑后 sync state 必须 pending_full_sync=true（新 handle 立刻全量重抓）")
+	}
+	if len(spy.calls) != 1 || spy.calls[0] != want {
+		t.Fatalf("换绑 EnqueueBind calls = %+v，want exactly %+v（同一事务内入队一次）",
+			spy.calls, want)
+	}
+	if view.Account.Username != "cf_new" || view.Account.BindingVersion != 2 {
+		t.Fatalf("换绑返回 username/version = %q/%d，want cf_new/2",
+			view.Account.Username, view.Account.BindingVersion)
+	}
+}
+
+// TestRebindSkipsEnrolmentForPluginPlatform: plugin-only platforms push their own pages;
+// a rebind must neither flag nor enqueue, and must not touch the plugin checkpoint.
+func TestRebindSkipsEnrolmentForPluginPlatform(t *testing.T) {
+	repo := newFakeBindingRepo()
+	spy := &bindSyncSpy{created: true}
+	id := seedExistingBinding(repo, bindingPlugin, "luogu_old")
+	key := bindingKey(bindingUserID, bindingPlugin)
+	state := repo.states[key]
+	state.Checkpoint = "plugin-cp" // 插件断点是插件自己的进度
+	repo.states[key] = state
+
+	view, err := newBindingService(repo, spy).Rebind(context.Background(), bindingStudent, id, "luogu_new")
+	if err != nil {
+		t.Fatalf("Rebind(PLUGIN): %v", err)
+	}
+	if len(spy.calls) != 0 {
+		t.Fatalf("插件平台换绑不得入队，EnqueueBind calls = %+v", spy.calls)
+	}
+	if len(repo.marks) != 0 {
+		t.Fatalf("插件平台换绑不得标记全量，MarkPendingFullSync calls = %+v", repo.marks)
+	}
+	if view.State.PendingFullSync || view.State.Mode != domain.SyncModePlugin {
+		t.Fatalf("插件平台换绑后 sync state = %+v，want mode=PLUGIN/pending=false", view.State)
+	}
+	if view.State.Checkpoint != "plugin-cp" {
+		t.Fatalf("插件平台换绑后 checkpoint = %q，want 原值 plugin-cp", view.State.Checkpoint)
+	}
+	if view.Account.Username != "luogu_new" {
+		t.Fatalf("插件平台换绑 username = %q，want luogu_new", view.Account.Username)
+	}
+}
+
+// TestRebindRollsBackWhenEnqueueFails: the new handle, the version bump and the pending
+// flag must all roll back when the BIND job cannot be enqueued (username stays unchanged).
+func TestRebindRollsBackWhenEnqueueFails(t *testing.T) {
+	repo := newFakeBindingRepo()
+	enqueueErr := errors.New("river unavailable")
+	spy := &bindSyncSpy{err: enqueueErr}
+	id := seedExistingBinding(repo, bindingServer, "cf_old")
+
+	_, err := newBindingService(repo, spy).Rebind(context.Background(), bindingStudent, id, "cf_new")
+	if !errors.Is(err, enqueueErr) {
+		t.Fatalf("Rebind error = %v，want it to wrap the enqueue failure", err)
+	}
+	if len(spy.calls) != 1 {
+		t.Fatalf("EnqueueBind calls = %+v，want 1（证明确实走到入队才失败）", spy.calls)
+	}
+	if len(repo.accounts) != 1 {
+		t.Fatalf("换绑后绑定行数 = %d，want 1（更新不是新建）", len(repo.accounts))
+	}
+	if account := repo.accounts[0]; account.Username != "cf_old" || account.BindingVersion != 1 {
+		t.Fatalf("入队失败后绑定行 = %+v，want username=cf_old/version=1（同事务回滚）", account)
+	}
+	if len(repo.marks) != 0 {
+		t.Fatalf("入队失败后 pending_full_sync 标记 = %+v，want 回滚为空", repo.marks)
+	}
+	if state := repo.states[bindingKey(bindingUserID, bindingServer)]; state.PendingFullSync {
+		t.Fatal("入队失败后 pending_full_sync = true，want 回滚为 false")
+	}
+}
+
+// TestRebindFailsLoudlyWithoutEnqueuePort: a server-scraped rebind without the port must
+// fail instead of leaving pending_full_sync set with no job behind it.
+func TestRebindFailsLoudlyWithoutEnqueuePort(t *testing.T) {
+	repo := newFakeBindingRepo()
+	id := seedExistingBinding(repo, bindingServer, "cf_old")
+
+	_, err := newBindingService(repo, nil).Rebind(context.Background(), bindingStudent, id, "cf_new")
+	if err == nil || !strings.Contains(err.Error(), "sync enqueuer") {
+		t.Fatalf("Rebind error = %v，want an explicit sync-enqueuer error", err)
+	}
+	if account := repo.accounts[0]; account.Username != "cf_old" || account.BindingVersion != 1 {
+		t.Fatalf("缺端口时不得落库：绑定行 = %+v，want username=cf_old/version=1", account)
 	}
 }
