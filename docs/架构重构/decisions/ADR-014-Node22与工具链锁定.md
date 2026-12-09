@@ -25,3 +25,8 @@
 - Vite 8 的打包器已改为 **rolldown**，**不提供 esbuild**；`juxfe-algo-frontend` 现无 esbuild 依赖（实测 package.json + package-lock）。
 - **esbuild 作为独立 devDependency 引入**，用途**限定**为 `packages/userscript` 的 IIFE 单文件构建（需要 IIFE 格式 + `@version` banner + 无 module 预加载），不复用于 SPA 构建；纯构建期工具、无运行时依赖。
 - esbuild 版本在 W0-03 / W1-F02 骨架落地时按 [工具链版本](../工具链版本.md) 钉精确 patch（升级同样需新 ADR）。
+
+## 现状修正（2026-12-09，代码事实）
+
+- **@tanstack/vue-query 未被代码使用，已于 2026-12-09 从 `package.json` / `package-lock` 移除**：lock 依赖树同步减少 6 条（vue-query / query-core / match-sorter-utils / vue-demi / @vue/devtools-api / remove-accents），生成物与契约 0 漂移。
+- Node 22 与其余工具版本锁定不变；本 ADR 正文保留 2026-12-07 的选型记录。

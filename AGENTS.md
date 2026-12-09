@@ -140,9 +140,10 @@ bash scripts/ci-local.sh --with-integration # 加 L3（需 DSN）
 
 ## 五、迁移、发布与回滚
 
-- 迁移：`migrations/` 单目录、全局递增编号；每个文件内部先 `CREATE SCHEMA IF NOT EXISTS`，表名带 schema 限定；**不写 Down 段**（空库重建，生产不回滚旧版）。
+- 迁移：`migrations/` 单目录、全局递增编号；每个文件内部先 `CREATE SCHEMA IF NOT EXISTS`，表名带 schema 限定；**不写 Down 段**（无旧版本回滚）。
 - `migrate` 子命令：goose → River（`rivermigrate`）→ 校验 12 schema 与版本；重复执行为 no-op（幂等）；迁移目录为空 / 不存在时**非零退出**，防止「没迁移却报成功」。
 - **`serve` 启动不迁移**，只校验 schema / 版本；迁移只在发布窗口执行。
+- **上线后按 [ADR-021](./docs/架构重构/decisions/ADR-021-上线后迁移纪律切换.md) 切增量模式**：所有 schema 变更前向增量应用到既有库；空库重建仅限上线前 / CI，生产库有数据后禁止以空库重建作为恢复手段；破坏性变更（删列 / 改类型 / 大量回填）需备份 + 发布窗口 + 预演。发布前必须用最新备份恢复到 staging 库跑一次 `migrate`（W7-06 演练口径）。
 - 发布顺序：构建 `bin/jufe-algo` → 安装到 `/opt/jufe-algo/bin` → 渲染 `conf/.env` → `jufe-algo migrate` → 重启 `jufe-algo.service` → 检查 `/healthz`。
 - 部署目标目录：`/opt/jufe-algo/{tracker,frontend,bin,conf,data/{uploads,exports},infra,backups}`；日志只进 journald（无 `logs/`）；systemd `jufe-algo.service`（唯一 `EnvironmentFile`、`KillSignal=SIGTERM`、`TimeoutStopSec=60`、停机顺序 HTTP → River → pgxpool）。
 - 备份：每日 `pg_dump`（`deploy/scripts/backup-db.sh`，含表级 count/指纹）；**`data/` 文件目录暂无自动备份**；恢复演练见 [OPERATIONS.md](./OPERATIONS.md) §2。
@@ -169,7 +170,7 @@ bash scripts/ci-local.sh --with-integration # 加 L3（需 DSN）
 - **golden**：`test/golden`（指标 / 榜单 / 成就 / 赛历，期望值手算，见 [README](./test/golden/README.md)）；性能基准在 `test/perf` 与 `test/perfseed`。
 - 架构 / 边界门禁：`test/arch` + `test/archsupport`（依赖方向、路由、组合根、handler 行数）；`scripts/check-arch.sh`、`scripts/check-handler-wiring.py`。
 - 路由 / 中间件：`test/router`、`test/security`、`test/server`；seed：`test/seed`；CLI：`test/cli`；卫生检查：`test/hygiene`（400 行 / 60 行 / `time.Now` / `init`）。
-- **L3 必须真实 PG，禁止 sqlmock**；PR 档不跑 L3，nightly 跑全量。
+- **L3 必须真实 PG，禁止 sqlmock**；PR 档跑 L3（`integration` job，required check），nightly 每日复跑全量。
 - **golden 期望不得由实现者 `-update` 自签**；每个 golden 至少做一次变异自检（改实现必须变红）。
 
 ---

@@ -177,17 +177,17 @@
 
 ---
 
-## 3. feature 目录职责（13 个，设计口径）
+## 3. feature 目录职责（设计 13 域；当前实现 15 个目录见 §3.1）
 
-统一结构 `src/features/<domain>/{api.ts,queries.ts,components/,index.ts}`。**禁止**：features 之间互相 import；feature 内写页面编排；页面直接 import 生成类型；页面直接 fetch/axios。
+统一结构（当前实现）`src/features/<domain>/{api.ts,use<X>.ts,components/,index.ts}`。**当前服务端状态由 feature composable（`use<X>.ts`）+ `ref/computed` + 显式轮询承载；@tanstack/vue-query 已于 2026-12-09 移除（代码从未使用）**。以下 13 域是设计目标口径，当前实现目录见 §3.1。**禁止**：features 之间互相 import；feature 内写页面编排；页面直接 import 生成类型；页面直接 fetch/axios。
 
-| feature | 域 | api.ts（只做传输转换） | queries.ts（vue-query） | components/ |
+| feature（设计） | 域 | api.ts（只做传输转换） | composable（设计：`use<X>.ts`；ref + 显式轮询） | components/ |
 | --- | --- | --- | --- | --- |
 | `auth` | IAM | 登录/登出/会话、认领注册、教师注册、改密 | `useSessionQuery`（staleTime 长、401 不重试）、`useLoginMutation` | 登录表单、注册双 Tab、改密卡 |
 | `users` | IAM | 用户列表/详情/更新/重置密码/状态与角色 | `useUserQuery`、`useUsersQuery` | 用户卡、重置密码弹窗、角色/状态选择器 |
 | `org` | ORG | 班级 CRUD/合并/成员、名单导入预览确认、模板下载 | `useClassesQuery`、`useClassMembersQuery`、`useRosterBatchQuery` | 班级选择器、名单差异表、上传组件 |
 | `team` | TEAM | 团队 CRUD、成员、申请审批、转让 | `useTeamsQuery`、`useTeamDetailQuery`、`useMyApplicationQuery` | 团队卡、申请弹窗、成员表 |
-| `oj` | OJI | OJ 绑定/换绑/解绑、sync-state、插件授权码、同步进度 | `useOjAccountsQuery`、`useSyncStateQuery`（refetchInterval + 页面隐藏暂停） | OJ 绑定行、插件授权卡、进度条 |
+| `oj` | OJI | OJ 绑定/换绑/解绑、sync-state、插件授权码、同步进度 | `useOjAccounts`、`useSyncState`（显式轮询 + 页面隐藏暂停） | OJ 绑定行、插件授权卡、进度条 |
 | `stats` | OJD | 个人统计/热力图/平台、提交流、班级统计、成就 | `useUserStatisticsQuery`、`useHeatmapQuery`、`useSubmissionsInfiniteQuery`、`useAchievementsQuery` | 战报条、热力图卡、平台明细、趋势图、成就卡 |
 | `rank` | OJD | 排行榜（游标）、班级/团队榜 | `useRankingsInfiniteQuery` | 排行榜表、范围切换 |
 | `contest` | OJI+OJD | 比赛列表/详情矩阵、赛历 | `useContestsQuery`、`useContestMatrixQuery`、`useCalendarQuery` | 比赛卡、矩阵表、赛历项 |
@@ -195,7 +195,31 @@
 | `culture` | CUL | 文章 CRUD/审核/点赞收藏、荣誉、图片上传 | `useArticlesQuery`、`useArticleQuery`、`useHonorsQuery` | 文章卡、审核队列、Markdown 编辑/渲染、图片上传、标签 |
 | `content` | CNT | 公告 CRUD、会话/消息、群发 | `useBulletinsQuery`、`useConversationsQuery`、`useMessagesInfiniteQuery` | 公告卡、会话列表、消息气泡、群发表单 |
 | `export` | EXP | 导出创建（Idempotency-Key）、状态轮询、列表、下载 | `useExportJobsQuery`、`useExportJobQuery`、`useCreateExportMutation` | 导出弹窗、状态徽章、下载按钮 |
-| `admin` | ADM | operation-logs、system-configs、healthz | `useOperationLogsQuery`、`useSystemConfigQuery` | 日志表、配置表单、后台卡 |
+| `admin` | ADM | operation-logs、system-configs、healthz | `useOperationLogs`、`useSystemConfigs` | 日志表、配置表单、后台卡 |
+
+> 上表是**设计口径**（13 域）；表中 `use*Query` 为设计期命名。当前实现没有 vue-query，目录与 composable 命名以 `src/features/` 为准（见 §3.1）。
+
+### 3.1 当前实现目录（代码事实：15 个，以 `src/features` 为准）
+
+| 当前目录 | 对应设计域 | 说明 |
+| --- | --- | --- |
+| `auth` | auth | 会话 / 登录 / 注册 / 改密 |
+| `users` | users（含 org 个人侧） | 资料 / 用户列表；org 的班级个人侧能力落此 |
+| `admin-users` | admin（用户） | 后台用户 / 教师管理 |
+| `admin-roster` | org（管理员侧） | 名单批次 / 导入预览 / 差异确认 |
+| `admin-classes` | org（管理员侧） | 班级 CRUD / 合并 / 成员 |
+| `admin-ops` | admin（运维） | operation-logs / system-configs |
+| `team` | team | 团队 / 申请审批 / 转让 |
+| `oj` | oj | OJ 绑定 / 同步进度 / 插件授权 |
+| `stats` | stats | 统计 / 热力图 / 提交 / 成就 |
+| `rank` | rank | 排行榜（游标） |
+| `contest` | contest | 比赛 / 矩阵 / 赛历 |
+| `task` | task | 任务 / 判定 / 统计 / 题目解析 |
+| `culture` | culture | 文章 / 审核 / 荣誉 / 图片 |
+| `content` | content | 公告 / 会话 / 消息 / 群发 |
+| `exports` | export（设计名 `export`） | 导出创建 / 轮询 / 下载；目录名为复数 |
+
+> 当前 **15 个目录** 与设计 **13 域** 的差异是收口期状态：`admin` 拆成 4 个目录，`org` 无独立目录，`export` 落为 `exports`。新增代码按 13 域边界收口，不扩大拆分；目录 / 路由冲突以代码（`src/features`、router）为准。
 
 **shared（跨 feature，不属于任何域）**
 
@@ -249,7 +273,7 @@
 
 ## 5. 与 08 §4 的 API 资源对齐
 
-> 规则：每页只经 feature api 调用；**分页**一律游标（`cursor`+`limit`，`useInfiniteQuery`）；**轮询**仅导出/同步进度/消息未读，且页面隐藏暂停。
+> 规则：每页只经 feature api 调用；**分页**一律游标（`cursor`+`limit`，composable 内手写 `nextCursorOf` + 加载更多；vue-query 已移除）；**轮询**仅导出/同步进度/消息未读，用显式 `setTimeout` 且页面隐藏暂停。
 
 | 08 §4 资源 | 页面 | 分页 | 轮询 | 备注 |
 | --- | --- | --- | --- | --- |

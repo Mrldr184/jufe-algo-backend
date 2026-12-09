@@ -143,6 +143,7 @@ curl -s http://127.0.0.1:9090/metrics | grep '^jufe_'
 ## 7. 发布窗口 checklist
 
 - **前**：两仓 `git pull`；`preflight.sh` 0 error；`latest` 备份 ≤24h；磁盘 <85%；证书有效；安全组未变；避开 OJ 集中提交/导出高峰；在群里公告窗口。
+- **前置硬门禁（ADR-021）**：用最新备份恢复到 staging 库并跑 `migrate` 预演通过（W7-06 演练；`db-restore.sh` + `migrate-db.sh --check`），否则不进入发布窗口。
 - **中**：`bash deploy/scripts/deploy-release.sh`；确认四段探针全 OK；`journalctl -u jufe-algo --since "5 min ago"` 无 ERROR（重点看 5xx/429/迁移）。
 - **后**：`bash deploy/scripts/migrate-db.sh --check` = `status=current`；`curl -fsS http://127.0.0.1:8000/healthz`；`bash deploy/scripts/status.sh` 0 warning；记录发布 commit 与时间。
 - **二次发布安全**：迁移幂等，第二次 goose/River 都是 0；发布链不改库名、不建空库，不需要额外操作。
@@ -184,12 +185,13 @@ bash deploy/scripts/drop-preserved-db.sh --name algo_pre_v1 --confirm algo_pre_v
   4. 目标库没有其它活动连接（脚本不自动踢连接）。
 - 删前先按 §2 做一次恢复演练，确认 `latest` 可用；**不要手写 `DROP DATABASE`**。
 
-## 10. 回滚边界（ADR-016）
+## 10. 回滚边界（ADR-016 / ADR-021）
 
 - 发布失败：`deploy-release.sh` 自动**文件级回滚**（bin / conf / 前端 dist / Nginx / systemd），并重启上一版二进制；备份目录保留供人工核对。
 - **数据库不回滚、不改名**：迁移是幂等的加法规版本；库级恢复只能走 §2 的备份恢复（恢复到新库 + 指纹校验 + 人工切换）。
 - **不承诺回滚旧版本**：不保留旧二进制/旧 schema 兼容层，失败就修、修好重发。
 - 需要库级回退是最后手段：先停服、先备份、再按 §2 执行；不要手工 `DROP` 生产库或改库名。
+- **cutover 后按 ADR-021 切增量模式**：空库重建仅限上线前 / CI；生产库有数据后禁止以空库重建作为恢复手段，只有备份恢复或前向修复。
 
 ## 11. 日常禁止清单
 

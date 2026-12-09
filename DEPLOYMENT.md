@@ -99,6 +99,7 @@ bash deploy/scripts/deploy-release.sh
 `deploy-release.sh` 的顺序：`preflight.sh` → 备份到 `${APP_ROOT}/backups/release-<时间戳>/`（bin、conf、infra compose、前端 dist、Nginx 站点/snippet/problem JSON、5 个 systemd unit）→ `deploy-backend.sh`（含迁移与 seed）→ 前端 `build-frontend.sh`（只构建 dist）→ `render-nginx.sh` → 四段探针 → 清理过期备份。
 
 - **发布 = build → migrate → restart**：迁移只在发布窗口、用本次新构建的二进制、显式 `-migrations` 执行；`serve` 启动不迁移，只校验版本/schema。
+- **上线后按 ADR-021 切增量模式**：空库重建仅限上线前 / CI；生产库有数据后禁止以空库重建作为恢复手段；发布前必须用最新备份恢复到 staging 库跑一次 `migrate`（W7-06 演练）。
 - **二次发布 = no-op**：同一库连续发布第二次，goose 与 River 都是 0 条、退出 0；不做库改名、不建空库（`deploy-drill` workflow 有固定断言）。
 - 发布成功的判据：四段探针全 OK —— `/healthz` 200+status=ok、entry 未登录 401 problem+json、`/userscript/` 不存在路径 404、未知 `/api/` **401 problem+json**（默认登录门先于路由，不泄露路径是否存在）。
 
@@ -175,6 +176,7 @@ sudo bash deploy/scripts/legacy/cutover-v1-to-greenfield.sh --confirm algo      
 - 脚本**不 seed、不启动服务**；完成后按它打印的命令执行 `seed` 和 `deploy-release.sh`。
 - 改名前失败 = 无副作用；改名后失败 = 旧库仍完整保留在 `algo_pre_v1`，脚本只打印人工恢复建议，**不会自动改回**。
 - 保留库到期只允许 `deploy/scripts/drop-preserved-db.sh --name algo_pre_v1 --confirm algo_pre_v1` 清理（护栏见 OPERATIONS §9）。
+- **cutover 完成后即进入 ADR-021 增量模式**：生产库禁止再以空库重建恢复，后续发布只应用前向增量迁移。
 
 ## 9. 备份与恢复（摘要）
 

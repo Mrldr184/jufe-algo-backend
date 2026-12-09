@@ -19,28 +19,12 @@
 | Redocly / oasdiff / golangci-lint | 未装 | 锁版本 / 可选 | Redocly 走 npm devDependency；oasdiff 走官方二进制；golangci 可选 |
 | Go 模块网络 | 默认 GOPROXY 不可达（2026-12-08 实测 curl exit 28） | 本机 `https://goproxy.cn,direct`；CI 默认 `proxy.golang.org,direct` | 本机 `export GOPROXY=https://goproxy.cn,direct`（可代理 sumdb，无需关 GOSUMDB）；**CI 不得用镜像** |
 
-## 1. 仓库、module 与目录（默认，W0-01 待确认）
+## 1. 仓库、module 与目录（W0 计划图，历史）
+
+> **目录树以 [00 §3.1](../00-契约与架构重构总纲.md) 为唯一来源**（当前实现树；平台包 / 测试层以该节为准）。本节只保留 W0 计划期确定、至今仍生效的固定项；与 00 §3.1 重复的目录树已删除，避免两处漂移。db/schema 等生成链目录见 §7；W0-14 最小骨架见 §1.1（历史）。
 
 - Go module：沿用现有 `module jufe-algo`（旧 go.mod 已是该值；改名需同步所有 import，W0 前定）。
 - 二进制名：`jufe-algo`（serve / migrate / seed 子命令）。
-- 目录按 00 §3.1 与 03 §1.1：
-
-```text
-jufe-algo/
-  cmd/server/main.go
-  api/openapi/{root,public,private}.yaml + components/
-  api/gen/go/{public,private}/
-  internal/platform/{config,db,tx,session,authz,httpapi,problem,ids,clock,log,metrics,ratelimit,storage,web}
-  internal/ojkit/
-  internal/<domain>/{app,module.go,internal/{domain,repo,http,worker}}
-  db/schema/<schema>.sql          # sqlc 用的纯 schema（由迁移生成，见 §7）
-  migrations/                     # goose 单目录、全局递增编号（真相源）
-  test/                           # 独立测试层；fixture 见 test/golden/testdata、test/perfseed
-  web/                            # 可选内嵌 OpenAPI 静态页
-  deploy/{systemd,nginx}/
-  docs/                           # 本目录（由本地 docs 复制）
-```
-
 - 前端：`jufe-algo-frontend/` 的 `src/{app,pages,features,shared,api/gen}` + `packages/userscript/`；旧 `views/utils/api.ts` 在 W0-08 删除。
 
 ### 1.1 W0-14 最小骨架（文件清单）
@@ -62,7 +46,7 @@ jufe-algo/
 
 后端：Go 1.26.x；pgx/v5 + pgxpool；sqlc（sql_package=pgx/v5）；goose/v3；river v0.45.x；scs/v2 v2.9.x；alexedwards/argon2id；google/uuid v1.6+；prometheus/client_golang；golang.org/x/time/rate；golang.org/x/sync（errgroup）；xuri/excelize/v2；log/slog。
 
-前端：Vue 3.5、TypeScript 5.9、Vite 8、Pinia、vue-router、@tanstack/vue-query 5、openapi-fetch 0.17.x、openapi-typescript 7.13.x、ECharts、marked、DOMPurify、Vitest/happy-dom/@vue/test-utils/MSW、Playwright、esbuild（userscript IIFE）。
+前端：Vue 3.5、TypeScript 5.9、Vite 8、Pinia、vue-router、openapi-fetch 0.17.x、openapi-typescript 7.13.x、ECharts、marked、DOMPurify、Vitest/happy-dom/@vue/test-utils/MSW、Playwright、esbuild（userscript IIFE）；**@tanstack/vue-query 已于 2026-12-09 移除（代码从未使用）**；当前服务端状态由 feature composable（`use<X>.ts`）+ `ref/computed` + 显式轮询承载。
 
 规则：全部锁精确版本；W0-04 记录实际安装命令/版本；W0-12 回填 00 §2 与 ADR-014。
 
@@ -384,7 +368,7 @@ WantedBy=multi-user.target
 | 3 | `grep -cE '^- \[( |x)\] \*\*W' docs/架构重构/06-全量重构清单.md` | **157（全部勾选，0 未勾）**（统计全部任务行，勾选状态不影响该数；2026-12-09 负责人签字 W7-10 后清单收口；W1-F09 已于 2026-12-09 删除，原 158） |
 | 4 | `grep -o "\*\*W[0-9][A-Za-z0-9-]*" ... \| sort -u \| wc -l` | **157（全部勾选，0 未勾）**（ID 无重复） |
 | 5 | 旧名 grep（范围：00~08 + README + ADR + F/G/H；**排除 01/A~D 历史稿与 07 §7 旧库映射**） | 0 命中（说明性提及除外） |
-| 6 | `ls docs/架构重构/decisions/ADR-0*.md \| wc -l` | **20**（ADR-001~020；ADR-020 于 2026-12-09 新增） |
+| 6 | `ls docs/架构重构/decisions/ADR-0*.md \| wc -l` | **21**（ADR-001~021；ADR-021 于 2026-12-09 新增） |
 | 7 | 数字抽查：105~136 人日、45 业务表/12 schema、48 成就、10 模块（9 业务域 + ADM） | 00/05/06/07/08/G 一致 |
 
 旧名 grep 示例（只查当前文档）：

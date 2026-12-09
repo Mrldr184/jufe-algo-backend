@@ -24,3 +24,8 @@
 - 目录细化为四层：`src/app`（入口/router/store/query provider）、`src/pages`（路由级编排，可组合多个 feature）、`src/features/<domain>/{api,queries,components,index.ts}`、`src/shared`。
 - 边界：features 之间禁止互相 import；pages 只能 import feature 的 `index.ts`；页面不直接 import `src/api/gen/types.ts`（传输转换只在 feature api 层）。用 ESLint 核心 `no-restricted-imports` 实现，不引入 `eslint-plugin-boundaries`。
 - 油猴脚本源码收编进 `packages/userscript/`（esbuild 出 IIFE），随前端版本构建与发布。
+
+## 现状修正（2026-12-09，代码事实）
+
+- **@tanstack/vue-query 从未被业务代码使用**（`git grep` 0 引用），依赖与 `VueQueryPlugin` 注册已于 2026-12-09 移除；当前服务端状态由 feature composable（`use<X>.ts`）+ `ref/computed` + 显式轮询承载。
+- 本 ADR 的 feature 模块、生成客户端、传输转换决定仍然有效，与 vue-query 无关；上述 2026-12-07 正文作为历史设计口径保留不改。
