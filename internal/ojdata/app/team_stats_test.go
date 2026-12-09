@@ -21,6 +21,16 @@ func (f fakeTeamRanking) RankTeam(context.Context, string, string, time.Time, ti
 	return f.rows, nil
 }
 
+// RankTeams satisfies ClassTeamRanking; the batch result maps every requested id
+// to the fixture rows so class-statistics tests keep exercising the same numbers.
+func (f fakeTeamRanking) RankTeams(_ context.Context, scopeIDs []string, _ string, _ time.Time, _ time.Time) (map[string][]RankSourceRow, error) {
+	out := make(map[string][]RankSourceRow, len(scopeIDs))
+	for _, id := range scopeIDs {
+		out[id] = f.rows
+	}
+	return out, nil
+}
+
 type fixedClock struct{ now time.Time }
 
 func (c fixedClock) Now() time.Time { return c.now }
