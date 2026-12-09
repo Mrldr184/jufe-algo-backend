@@ -7,7 +7,8 @@ source "${script_dir}/lib.sh"
 
 load_env
 
-export PATH="/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin:${PATH}"
+# 保留调用方 PATH 优先级（CI/自定义 shim），系统路径只作兜底。
+export PATH="${PATH:-/usr/local/bin:/usr/bin:/bin}:/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin"
 
 FRONTEND_DIR="${FRONTEND_DIR:-${APP_ROOT}/frontend}"
 BACKUP_ROOT="${BACKUP_ROOT:-${APP_ROOT}/backups}"

@@ -60,7 +60,11 @@ jobs:
           cache: true
 
       - name: Install runtime dependencies
-        run: sudo apt-get update && sudo apt-get install -y nginx gettext-base postgresql-client jq
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y nginx gettext-base jq postgresql-client
+          psql --version
 
       - name: Wait for PostgreSQL
         run: |
@@ -118,6 +122,14 @@ jobs:
           # 演练用 SPA 哨兵：若 /healthz 被 SPA try_files 兜底，body 会出现该标题。
           mkdir -p "${APP_ROOT}/frontend/dist"
           printf '<!doctype html><title>spa-fallback-sentinel</title>' > "${APP_ROOT}/frontend/dist/index.html"
+          # nginx worker（www-data）需要能遍历到 dist；runner 的 HOME/_temp 权限在 hosted VM
+          # 上可能收紧，导致 try_files 找不到 index.html 并内部重定向成环（500）。
+          chmod -R a+rX "${APP_ROOT}/frontend"
+          for d in "${HOME}" "${HOME}/work" "${RUNNER_TEMP}"; do
+            if [[ -d "${d}" ]]; then
+              chmod o+x "${d}"
+            fi
+          done
 
       - name: Static deploy contract checks
         run: |
@@ -290,55 +302,132 @@ jobs:
             echo "ERROR: external /healthz fell back to SPA" >&2
             exit 1
           fi
-          echo "nginx /healthz external: 404 PASS"
+          echo "nginx /healthz external: 404 PASS (source=${host_ip})"
 
           # 3) /api/ 直通：未登录 401 problem+json
-          code="$(curl -s -o "${RUNNER_TEMP}/api.body" -D "${RUNNER_TEMP}/api.hdr" \
-            -w '%{http_code}' "${base}/api/auth/session")"
-          test "${code}" = "401"
-          grep -qi '^content-type: application/problem+json' "${RUNNER_TEMP}/api.hdr"
+          # 先打印实际状态/头/体：这一步失败时必须能从日志看出是 429/404/200/传输失败，
+          # 断言本身不放宽（仍要求 401 + problem+json）。
+          direct_code="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/healthz)"
+          echo "direct backend /healthz=${direct_code}"
+          code=""
+          if ! code="$(curl -s -S -o "${RUNNER_TEMP}/api.body" -D "${RUNNER_TEMP}/api.hdr" \
+            -w '%{http_code}' "${base}/api/auth/session")"; then
+            echo "ERROR: curl ${base}/api/auth/session failed (transport)"
+            exit 1
+          fi
+          echo "nginx /api/auth/session -> HTTP ${code}"
+          echo "--- headers ---"
+          cat "${RUNNER_TEMP}/api.hdr"
+          echo "--- body (first 400 bytes) ---"
+          head -c 400 "${RUNNER_TEMP}/api.body" || true
+          if [[ "${code}" != "401" ]]; then
+            echo "ERROR: nginx /api/auth/session -> ${code}, want 401" >&2
+            exit 1
+          fi
+          if ! grep -qi '^content-type: application/problem+json' "${RUNNER_TEMP}/api.hdr"; then
+            echo "ERROR: content-type is not application/problem+json" >&2
+            grep -i '^content-type' "${RUNNER_TEMP}/api.hdr" >&2 || true
+            exit 1
+          fi
+          echo "nginx /api/auth/session: 401 problem+json PASS"
 
           # 4) 未知 /api：404 problem+json（由 Go 返回）
           code="$(curl -s -o "${RUNNER_TEMP}/unknown.body" -D "${RUNNER_TEMP}/unknown.hdr" \
             -w '%{http_code}' "${base}/api/__probe_not_found__")"
-          test "${code}" = "404"
-          grep -qi '^content-type: application/problem+json' "${RUNNER_TEMP}/unknown.hdr"
+          if [[ "${code}" != "404" ]]; then
+            echo "ERROR: unknown /api -> ${code}, want 404" >&2
+            exit 1
+          fi
+          if ! grep -qi '^content-type: application/problem+json' "${RUNNER_TEMP}/unknown.hdr"; then
+            echo "ERROR: unknown /api content-type is not problem+json" >&2
+            exit 1
+          fi
+          echo "nginx unknown /api: 404 problem+json PASS"
 
           # 5) /userscript/ 不存在路径 404，不能回落 SPA
           code="$(curl -s -o "${RUNNER_TEMP}/us.body" -w '%{http_code}' "${base}/userscript/not-found.meta.js")"
-          test "${code}" = "404"
+          echo "nginx /userscript/not-found.meta.js -> HTTP ${code}"
+          if [[ "${code}" != "404" ]]; then
+            echo "ERROR: userscript missing -> ${code}, want 404" >&2
+            head -c 300 "${RUNNER_TEMP}/us.body" >&2 || true
+            exit 1
+          fi
           if grep -q 'spa-fallback-sentinel' "${RUNNER_TEMP}/us.body"; then
             echo "ERROR: userscript 404 fell back to SPA" >&2
             exit 1
           fi
+          echo "nginx /userscript missing: 404 not-SPA PASS"
 
           # 6) SPA 兜底仍工作（证明确实有 try_files，只是 /healthz 不被它兜底）
+          echo "site root: $(grep -E '^[[:space:]]*root ' /etc/nginx/sites-available/jufe-algo)"
+          ls -ld "${APP_ROOT}" "${APP_ROOT}/frontend" "${APP_ROOT}/frontend/dist"
+          ls -l "${APP_ROOT}/frontend/dist/index.html"
           code="$(curl -s -o "${RUNNER_TEMP}/spa.body" -w '%{http_code}' "${base}/dashboard")"
-          test "${code}" = "200"
-          grep -q 'spa-fallback-sentinel' "${RUNNER_TEMP}/spa.body"
+          echo "nginx SPA /dashboard -> HTTP ${code}"
+          if [[ "${code}" != "200" ]]; then
+            echo "ERROR: SPA /dashboard -> ${code}, want 200" >&2
+            head -c 300 "${RUNNER_TEMP}/spa.body" >&2 || true
+            if [[ -f /var/log/nginx/error.log ]]; then
+              echo "--- nginx error.log ---" >&2
+              sudo tail -n 40 /var/log/nginx/error.log >&2
+            fi
+            exit 1
+          fi
+          if ! grep -q 'spa-fallback-sentinel' "${RUNNER_TEMP}/spa.body"; then
+            echo "ERROR: SPA /dashboard did not serve index.html sentinel" >&2
+            head -c 300 "${RUNNER_TEMP}/spa.body" >&2 || true
+            exit 1
+          fi
+          echo "nginx SPA fallback: 200 sentinel PASS"
 
-          # 7) 429：连续 POST /api/auth/session 触发登录限流，响应为静态 problem+json
+          # 7) 429：Nginx 边缘登录限流（zone=algo_login，key=IP）→ 静态 problem+json。
+          # 应用层登录限流是 IP+username 且 burst 相同，会先于 Nginx 触发；这里每次用
+          # 不同 username 让应用层各自放行，专门验证 Nginx 边缘限流/静态错误页。
           got429=0
           for i in $(seq 1 15); do
             code="$(curl -s -o "${RUNNER_TEMP}/429.body" -D "${RUNNER_TEMP}/429.hdr" -X POST \
-              -H 'Content-Type: application/json' -d '{}' -w '%{http_code}' "${base}/api/auth/session")"
+              -H 'Content-Type: application/json' \
+              -d "{\"username\":\"limit-probe-${i}\",\"password\":\"x\"}" \
+              -w '%{http_code}' "${base}/api/auth/session")"
             if [[ "${code}" == "429" ]]; then
               got429=1
               break
             fi
           done
-          test "${got429}" = "1"
-          grep -qi '^content-type: application/problem+json' "${RUNNER_TEMP}/429.hdr"
-          grep -q '"status": 429' "${RUNNER_TEMP}/429.body"
+          if [[ "${got429}" != "1" ]]; then
+            echo "ERROR: login POST burst did not reach 429 (last HTTP ${code})" >&2
+            exit 1
+          fi
+          if ! grep -qi '^content-type: application/problem+json' "${RUNNER_TEMP}/429.hdr"; then
+            echo "ERROR: 429 content-type is not problem+json" >&2
+            exit 1
+          fi
+          if ! grep -q '"status": 429' "${RUNNER_TEMP}/429.body"; then
+            echo "ERROR: 429 body is not the static problem JSON" >&2
+            head -c 300 "${RUNNER_TEMP}/429.body" >&2 || true
+            exit 1
+          fi
+          echo "nginx login limit: 429 problem+json PASS"
 
           # 8) 413：请求体超过 8m，响应为静态 problem+json
           head -c 9437184 /dev/zero > "${RUNNER_TEMP}/big.bin"
           code="$(curl -s -o "${RUNNER_TEMP}/413.body" -D "${RUNNER_TEMP}/413.hdr" -X POST \
             --data-binary "@${RUNNER_TEMP}/big.bin" -w '%{http_code}' "${base}/api/upload-probe")"
-          test "${code}" = "413"
-          grep -qi '^content-type: application/problem+json' "${RUNNER_TEMP}/413.hdr"
-          grep -q '"status": 413' "${RUNNER_TEMP}/413.body"
-          echo "nginx limits: 429/413 problem+json PASS"
+          echo "nginx oversized body -> HTTP ${code}"
+          if [[ "${code}" != "413" ]]; then
+            echo "ERROR: oversized body -> ${code}, want 413" >&2
+            exit 1
+          fi
+          if ! grep -qi '^content-type: application/problem+json' "${RUNNER_TEMP}/413.hdr"; then
+            echo "ERROR: 413 content-type is not problem+json" >&2
+            exit 1
+          fi
+          if ! grep -q '"status": 413' "${RUNNER_TEMP}/413.body"; then
+            echo "ERROR: 413 body is not the static problem JSON" >&2
+            head -c 300 "${RUNNER_TEMP}/413.body" >&2 || true
+            exit 1
+          fi
+          echo "nginx body limit: 413 problem+json PASS"
 
           # 9) 504 静态 problem 映射（无法在 CI 制造 120s 上游超时，只断言配置与文件）
           grep -q 'error_page 504 /problem/504.json;' /etc/nginx/snippets/jufe-algo-server.inc
@@ -437,6 +526,13 @@ jobs:
           . deploy/.env
           set +a
           export APP_ROOT APP_USER HEALTHCHECK_TIMER_ON_CALENDAR DB_BACKUP_TIMER_ON_CALENDAR
+          # 生产布局是 ${APP_ROOT}/tracker = 仓库 checkout；drill 里建同样的符号链接，
+          # 让 healthcheck/backup unit 的 ExecStart 路径真实存在（systemd-analyze verify
+          # 会检查可执行文件），而不是为了过校验去改 unit。
+          ln -sfn "$(pwd)" "${APP_ROOT}/tracker"
+          chmod +x "${APP_ROOT}/tracker/deploy/scripts/status.sh" \
+            "${APP_ROOT}/tracker/deploy/scripts/backup-db.sh"
+          ls -l "${APP_ROOT}/tracker/deploy/scripts/status.sh"
           for tpl in deploy/systemd/*.tpl; do
             out="/tmp/$(basename "${tpl%.tpl}")"
             envsubst < "${tpl}" > "${out}"
@@ -506,8 +602,40 @@ jobs:
           go-version: "1.26.11"
           cache: true
 
-      - name: Install runtime dependencies
-        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Install runtime deps and PostgreSQL 16 client shims
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          # psql 只做查询，17 客户端连 16 服务端没问题；dump/restore 必须 major=16。
+          sudo apt-get install -y postgresql-client
+          # 当前 hosted runner 是 Ubuntu 26.04（resolute），仓库没有 postgresql-client-16，
+          # 默认客户端是 17；用官方 postgres:16-alpine 镜像提供 pg_dump/pg_restore shim，
+          # 与生产 PostgreSQL 16 严格同大版本（PG17 dump 会带 SET transaction_timeout=0）。
+          shim_dir="${RUNNER_TEMP}/pg16-bin"
+          mkdir -p "${shim_dir}"
+          cat > "${shim_dir}/pg16-docker" <<'SHIM'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          tool="$(basename "$0")"
+          exec docker run --rm -i --network host \
+            --user "$(id -u):$(id -g)" \
+            -e PGPASSFILE -e PGPASSWORD -e PGTZ \
+            -v "${HOME}:${HOME}" -v /tmp:/tmp -w "${PWD}" \
+            postgres:16-alpine "${tool}" "$@"
+          SHIM
+          chmod +x "${shim_dir}/pg16-docker"
+          ln -sf "${shim_dir}/pg16-docker" "${shim_dir}/pg_dump"
+          ln -sf "${shim_dir}/pg16-docker" "${shim_dir}/pg_restore"
+          docker pull postgres:16-alpine
+          export PATH="${shim_dir}:$PATH"
+          pg_dump --version
+          pg_restore --version
+          if ! pg_dump --version | grep -Eq ' 16\.'; then
+            echo "ERROR: pg_dump shim is not PostgreSQL 16" >&2
+            exit 1
+          fi
+          echo "PG16_BIN=${shim_dir}" >> "${GITHUB_ENV}"
+          echo "${shim_dir}" >> "${GITHUB_PATH}"
 
       - name: Wait for PostgreSQL
         run: |
@@ -579,16 +707,32 @@ jobs:
       - name: Backup with fingerprints
         run: |
           set -euo pipefail
+          export PATH="${PG16_BIN}:$PATH"
+          pg_dump --version
+          pg_restore --version
+          if ! pg_dump --version | grep -Eq ' 16\.'; then
+            echo "ERROR: pg_dump is not PostgreSQL 16 (production parity)" >&2
+            exit 1
+          fi
           bash deploy/scripts/backup-db.sh
           archive="$(ls -1t "${DB_BACKUP_DIR}"/db-*.tar.gz | head -n 1)"
           echo "archive=${archive}"
-          tar -tzf "${archive}" | grep -q 'FINGERPRINTS.tsv'
-          tar -tzf "${archive}" | grep -q 'SHA256SUMS'
-          tar -tzf "${archive}" | grep -q 'algo_src.dump'
+          # 不要用 tar | grep -q：grep 命中即退出会让 tar 收到 SIGPIPE，pipefail 下
+          # 误报 "tar: stdout: write error"（exit 2）。先落盘清单再 grep。
+          tar -tzf "${archive}" > "${RUNNER_TEMP}/archive.list"
+          grep -q 'FINGERPRINTS.tsv' "${RUNNER_TEMP}/archive.list"
+          grep -q 'SHA256SUMS' "${RUNNER_TEMP}/archive.list"
+          grep -q 'algo_src.dump' "${RUNNER_TEMP}/archive.list"
 
       - name: Restore into a NEW database and verify fingerprints
         run: |
           set -euo pipefail
+          export PATH="${PG16_BIN}:$PATH"
+          pg_restore --version
+          if ! pg_restore --version | grep -Eq ' 16\.'; then
+            echo "ERROR: pg_restore is not PostgreSQL 16 (production parity)" >&2
+            exit 1
+          fi
           archive="$(ls -1t "${DB_BACKUP_DIR}"/db-*.tar.gz | head -n 1)"
           bash deploy/scripts/db-restore.sh --dump "${archive}" --target-db algo_restored \
             | tee "${RUNNER_TEMP}/restore.log"
