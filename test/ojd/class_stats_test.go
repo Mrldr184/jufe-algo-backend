@@ -44,6 +44,15 @@ func (f *fakeTeamRanking) RankTeam(ctx context.Context, scopeID, period string, 
 	return f.rows[scopeID], nil
 }
 
+// RankTeams is the batch sibling of RankTeam; it returns the same rows per team.
+func (f *fakeTeamRanking) RankTeams(ctx context.Context, scopeIDs []string, period string, weekStart, now time.Time) (map[string][]app.RankSourceRow, error) {
+	out := make(map[string][]app.RankSourceRow, len(scopeIDs))
+	for _, id := range scopeIDs {
+		out[id] = f.rows[id]
+	}
+	return out, nil
+}
+
 type fakeClassStatsRepo struct {
 	daily []app.DailyActivity
 	teams []app.TeamBrief
@@ -192,6 +201,82 @@ func TestClassStatisticsTeamsOnlyLeaderTeams(t *testing.T) {
 	}
 	if data.Teams[0].TotalAC != 60 || data.Teams[0].WeekAC != 6 || data.Teams[0].AvgAC != 30 {
 		t.Fatalf("team stat = %+v, want total=60 week=6 avg=30", data.Teams[0])
+	}
+}
+
+// countingTeamRanking records how class statistics reaches the ranking read port.
+type countingTeamRanking struct {
+	rows        map[string][]app.RankSourceRow
+	batchCalls  int
+	singleCalls int
+}
+
+func (f *countingTeamRanking) RankTeam(ctx context.Context, scopeID, period string, weekStart, now time.Time) ([]app.RankSourceRow, error) {
+	f.singleCalls++
+	return f.rows[scopeID], nil
+}
+
+func (f *countingTeamRanking) RankTeams(ctx context.Context, scopeIDs []string, period string, weekStart, now time.Time) (map[string][]app.RankSourceRow, error) {
+	f.batchCalls++
+	out := make(map[string][]app.RankSourceRow, len(scopeIDs))
+	for _, id := range scopeIDs {
+		out[id] = f.rows[id]
+	}
+	return out, nil
+}
+
+// TestClassStatisticsLeaderTeamsAreOneBatchCall locks the N+1 fix: a class with N
+// leader teams must issue ONE RankTeams call and ZERO RankTeam calls, while the
+// per-team numbers stay those of the old loop (scan the same fixture rows).
+func TestClassStatisticsLeaderTeamsAreOneBatchCall(t *testing.T) {
+	now := time.Date(2026, 12, 8, 15, 0, 0, 0, time.FixedZone("CST", 8*3600))
+	teams := []app.TeamBrief{
+		{ID: "t1", Name: "Team A", Status: "ACTIVE"},
+		{ID: "t2", Name: "Team B", Status: "ACTIVE"},
+		{ID: "t3", Name: "Team C", Status: "ACTIVE"},
+	}
+	ranking := &countingTeamRanking{rows: map[string][]app.RankSourceRow{
+		"t1": {{UserID: "u1", Score: 40, WeekScore: 4}, {UserID: "u2", Score: 20, WeekScore: 2}},
+		"t2": {{UserID: "u3", Score: 10, WeekScore: 0}},
+		"t3": nil,
+	}}
+	service := app.NewClassStatisticsService(
+		&fakeClassSource{brief: app.ClassBrief{ID: "c1", Name: "SE", Type: "ADMIN", Status: "ACTIVE"}, found: true},
+		&fakeClassRanking{}, ranking,
+		&fakeClassStatsRepo{teams: teams}, fixedStatsClock(now))
+	data, err := service.Statistics(context.Background(), "c1")
+	if err != nil {
+		t.Fatalf("Statistics: %v", err)
+	}
+	if ranking.batchCalls != 1 || ranking.singleCalls != 0 {
+		t.Fatalf("ranking calls = batch %d / single %d, want batch 1 / single 0 (N+1 regression)",
+			ranking.batchCalls, ranking.singleCalls)
+	}
+	if len(data.Teams) != 3 {
+		t.Fatalf("teams = %d, want 3", len(data.Teams))
+	}
+	want := []app.ClassTeamStat{
+		{TeamID: "t1", TeamName: "Team A", Members: 2, TotalAC: 60, WeekAC: 6, AvgAC: 30},
+		{TeamID: "t2", TeamName: "Team B", Members: 1, TotalAC: 10, WeekAC: 0, AvgAC: 10},
+		{TeamID: "t3", TeamName: "Team C", Members: 0, TotalAC: 0, WeekAC: 0, AvgAC: 0},
+	}
+	for i := range want {
+		if data.Teams[i] != want[i] {
+			t.Errorf("team %d = %+v, want %+v", i, data.Teams[i], want[i])
+		}
+	}
+
+	// A class with no leader team must not issue a batch query at all.
+	emptyRanking := &countingTeamRanking{}
+	empty := app.NewClassStatisticsService(
+		&fakeClassSource{brief: app.ClassBrief{ID: "c2", Type: "ADMIN", Status: "ACTIVE"}, found: true},
+		&fakeClassRanking{}, emptyRanking, &fakeClassStatsRepo{}, fixedStatsClock(now))
+	if _, err := empty.Statistics(context.Background(), "c2"); err != nil {
+		t.Fatalf("empty class Statistics: %v", err)
+	}
+	if emptyRanking.batchCalls != 0 || emptyRanking.singleCalls != 0 {
+		t.Fatalf("empty class ranking calls = batch %d / single %d, want 0/0",
+			emptyRanking.batchCalls, emptyRanking.singleCalls)
 	}
 }
 

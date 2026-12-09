@@ -58,17 +58,26 @@ type ClassStatsRepo interface {
 	ClassLeaderTeams(ctx context.Context, classID, classType string) ([]TeamBrief, error)
 }
 
+// ClassTeamRanking is the batch ranking read class statistics needs.
+//
+// One class detail page resolves every leader team at once; calling RankTeam in a
+// loop made the page O(teams) SQL round trips (a 250-student class has 25 leader
+// teams, each a full ranking CTE).
+type ClassTeamRanking interface {
+	RankTeams(ctx context.Context, scopeIDs []string, period string, weekStart, now time.Time) (map[string][]RankSourceRow, error)
+}
+
 // ClassStatisticsService assembles class statistics.
 type ClassStatisticsService struct {
 	classes ClassMemberSource
 	ranking ClassRanking
-	teams   TeamRanking
+	teams   ClassTeamRanking
 	repo    ClassStatsRepo
 	clock   Clock
 }
 
 // NewClassStatisticsService wires the class statistics service.
-func NewClassStatisticsService(classes ClassMemberSource, ranking ClassRanking, teams TeamRanking, repo ClassStatsRepo, clock Clock) *ClassStatisticsService {
+func NewClassStatisticsService(classes ClassMemberSource, ranking ClassRanking, teams ClassTeamRanking, repo ClassStatsRepo, clock Clock) *ClassStatisticsService {
 	return &ClassStatisticsService{classes: classes, ranking: ranking, teams: teams, repo: repo, clock: clock}
 }
 
@@ -116,16 +125,32 @@ func (s *ClassStatisticsService) Statistics(ctx context.Context, classID string)
 	if err != nil {
 		return ClassStatisticsData{}, err
 	}
+	teamRowsByID, err := s.leaderTeamRanking(ctx, teams, weekStart, now)
+	if err != nil {
+		return ClassStatisticsData{}, err
+	}
 	for _, team := range teams {
-		teamRows, err := s.teams.RankTeam(ctx, team.ID, "life", weekStart, now)
-		if err != nil {
-			return ClassStatisticsData{}, err
-		}
-		stat := SummarizeClass(teamRows, weekStart)
+		stat := SummarizeClass(teamRowsByID[team.ID], weekStart)
 		data.Teams = append(data.Teams, ClassTeamStat{
 			TeamID: team.ID, TeamName: team.Name, Members: stat.Members,
 			TotalAC: stat.TotalAC, WeekAC: stat.WeekAC, AvgAC: stat.AvgAC,
 		})
 	}
 	return data, nil
+}
+
+// leaderTeamRanking resolves every leader team in ONE batch query.
+//
+// The per-team result must stay byte-identical to RankTeam: the batch SQL keeps
+// the same CTEs, filters and ordering, only the team predicate becomes a list.
+func (s *ClassStatisticsService) leaderTeamRanking(ctx context.Context, teams []TeamBrief,
+	weekStart, now time.Time) (map[string][]RankSourceRow, error) {
+	if len(teams) == 0 {
+		return map[string][]RankSourceRow{}, nil
+	}
+	teamIDs := make([]string, 0, len(teams))
+	for _, team := range teams {
+		teamIDs = append(teamIDs, team.ID)
+	}
+	return s.teams.RankTeams(ctx, teamIDs, "life", weekStart, now)
 }
