@@ -116,6 +116,7 @@ func lowerRune(r rune) rune {
 func TestA06LoginRateLimited(t *testing.T) {
 	testutil.RequirePostgres(t, "登录限流")
 	st, _ := startServer(t)
+	st.pinClientIP("10.77.11.1") // 登录 5r/m 是 IP+账号桶：显式固定客户端 IP
 
 	// burst=5：前 5 次应是 401，第 6 次应 429。
 	statuses := make([]int, 0, 6)
@@ -178,6 +179,7 @@ func TestH01PermissionMatrix(t *testing.T) {
 func TestA06RateLimitCountsFailuresAndSetsRetryAfter(t *testing.T) {
 	testutil.RequirePostgres(t, "登录限流计数语义")
 	st, _ := startServer(t)
+	st.pinClientIP("10.77.11.2")
 
 	// burst=5：5 次错密码都应是 401（不是 429）。
 	for i := 0; i < 5; i++ {
@@ -224,6 +226,7 @@ func TestA06RateLimitCountsFailuresAndSetsRetryAfter(t *testing.T) {
 func TestA06RateLimitKeyIsAccountScoped(t *testing.T) {
 	testutil.RequirePostgres(t, "限流 key 维度")
 	st, _ := startServer(t)
+	st.pinClientIP("10.77.11.3") // 同 IP 下比较两个账号
 
 	// 打满 admin 账号额度。
 	for i := 0; i < 6; i++ {

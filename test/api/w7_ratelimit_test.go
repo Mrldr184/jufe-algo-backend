@@ -28,6 +28,8 @@ import (
 func TestG03RegistrationRateLimit(t *testing.T) {
 	testutil.RequirePostgres(t, "G-03 注册限流")
 	st, _ := startServer(t)
+	// 限流用例显式固定客户端 IP：所有请求共用同一个注册桶（真实语义：同一客户端）。
+	st.pinClientIP("10.77.10.1")
 
 	claimBody := map[string]any{
 		"student_no": "2202506853", "name": "限流学生",
@@ -84,6 +86,8 @@ type rateResult struct {
 func TestG03PrivateAPIRateLimit(t *testing.T) {
 	testutil.RequirePostgres(t, "G-03 普通 API 限流")
 	st, _ := startServer(t)
+	// 限流用例显式固定客户端 IP（burst 必须落在同一个 30r/s 桶里）。
+	st.pinClientIP("10.77.10.2")
 	// 带真实会话打私有树：be-sec 的私有路由默认登录门在限流层之外，匿名请求会在
 	// 进入限流桶之前被 401 拦下；用已登录（仍是强制改密锁定态）的会话才能证明
 	// 30r/s 桶本身生效（锁定态的 403 也经过限流层）。
@@ -104,6 +108,7 @@ func TestG03PrivateAPIRateLimit(t *testing.T) {
 			if err != nil {
 				return
 			}
+			st.injectClientIP(req)
 			resp, err := client.Do(req)
 			if err != nil {
 				return
@@ -156,6 +161,8 @@ func TestG03PrivateAPIRateLimit(t *testing.T) {
 func TestG03LoginLimitRegression(t *testing.T) {
 	testutil.RequirePostgres(t, "G-03 登录限流回归")
 	st, _ := startServer(t)
+	// 登录 5r/m 是 IP+账号维度：固定 IP 才能打满同一个桶。
+	st.pinClientIP("10.77.10.3")
 
 	for i := 0; i < 5; i++ {
 		status, _ := st.loginStatus(t, adminUsername, "wrong-password-"+itoa(i))
@@ -184,6 +191,78 @@ func TestG03LoginLimitRegression(t *testing.T) {
 	}
 }
 
+// TestG03ClientIPIdentityIsolation 锁住测试基建的客户端身份语义（W7-02 合跑稳定）：
+//
+//	· 默认每请求唯一 X-Forwarded-For → 互不共享 30r/s 桶（150 并发 0×429）；
+//	· pinClientIP 固定同一 IP → 真正共享一个桶（150 并发必然出现 429）。
+//
+// 该用例是「权限矩阵不再因共享 IP 被误限」的确定性回归证据；合跑时它自己也走独立 IP。
+func TestG03ClientIPIdentityIsolation(t *testing.T) {
+	testutil.RequirePostgres(t, "G-03 客户端 IP 身份隔离")
+	st, _ := startServer(t)
+	// 私有树需要会话（锁定态 403 也经过限流层，非 429 即可）。
+	if _, mustChange := st.login(t); !mustChange {
+		t.Fatal("seed ADMIN should still be in must_change_password state for this fixture")
+	}
+	st.client.Timeout = 15 * time.Second
+
+	burst := func(attempts int) []rateResult {
+		t.Helper()
+		results := make([]rateResult, attempts)
+		var wg sync.WaitGroup
+		for i := 0; i < attempts; i++ {
+			wg.Add(1)
+			go func(index int) {
+				defer wg.Done()
+				req, err := http.NewRequest(http.MethodGet, st.baseURL+"/api/users", nil)
+				if err != nil {
+					return
+				}
+				st.injectClientIP(req)
+				resp, err := st.client.Do(req)
+				if err != nil {
+					return
+				}
+				defer resp.Body.Close()
+				body, _ := io.ReadAll(resp.Body)
+				var problemBody struct {
+					Code string `json:"code"`
+				}
+				_ = json.Unmarshal(body, &problemBody)
+				results[index] = rateResult{status: resp.StatusCode, retryAfter: resp.Header.Get("Retry-After"),
+					ctype: resp.Header.Get("Content-Type"), code: problemBody.Code}
+			}(i)
+		}
+		wg.Wait()
+		return results
+	}
+
+	const attempts = 150
+	unique := burst(attempts)
+	for _, result := range unique {
+		if result.status == http.StatusTooManyRequests {
+			t.Fatalf("唯一 X-Forwarded-For 的独立客户端被误限：150 并发出现 429（%v），"+
+				"每个请求必须落在自己的桶里", result)
+		}
+	}
+
+	st.pinClientIP("10.77.99.9")
+	shared := burst(attempts)
+	limited := 0
+	for _, result := range shared {
+		if result.status == http.StatusTooManyRequests {
+			limited++
+			if result.retryAfter == "" || result.ctype != "application/problem+json" || result.code != "RATE_LIMITED" {
+				t.Errorf("429 语义不完整：Retry-After=%q Content-Type=%q code=%q", result.retryAfter, result.ctype, result.code)
+			}
+		}
+	}
+	if limited == 0 {
+		t.Fatalf("固定同一 IP 的 150 并发 0×429：pinClientIP 没有把客户端并入同一个桶；statuses=%v",
+			ratesSummary(shared))
+	}
+}
+
 // TestG03PluginClaimTokenAppLayerGap documents the application-layer state.
 func TestG03PluginClaimTokenAppLayerGap(t *testing.T) {
 	testutil.RequirePostgres(t, "G-03 插件 claim/token 应用层现状")
@@ -196,6 +275,7 @@ func TestG03PluginClaimTokenAppLayerGap(t *testing.T) {
 		}
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("X-Plugin-Protocol-Version", "1")
+		st.injectClientIP(req)
 		resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req)
 		if err != nil {
 			t.Fatalf("POST %s: %v", path, err)
