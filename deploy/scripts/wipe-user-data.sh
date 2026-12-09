@@ -1,24 +1,27 @@
 #!/usr/bin/env bash
-# wipe-user-data.sh —— 二期上线停机窗口「清空用户体系数据」脚本（spec §13.2 / §15.2 / R24、R25）。
+# wipe-user-data.sh —— 【LEGACY / 仅 v1 旧库参考】清空用户体系数据脚本。
 #
-# 用途：在服务器上清空用户体系数据（账号/组织/团队/任务/文化/提交/比赛参与/插件授权/私信/会话），
-# 为二期上线做一次性初始化；公告、比赛、系统配置、迁移版本表**保留**。
+# greenfield 口径（W7-F03/Q4）：
+#   - 本脚本**不在发布链**，deploy-release.sh / deploy-backend.sh / systemd 均不调用；
+#   - greenfield 无 Redis（会话在 PostgreSQL platform.sessions），因此已删除全部 Redis 清理逻辑；
+#   - 表清单与 public schema 探测沿用 v1 旧库口径，**不适用于 greenfield 的 12 schema**；
+#     新环境不需要清库，如确需清空请按 07 schema 清单人工编写/复核后再执行。
 #
-# 执行前提（顺序红线）：
+# 原用途（v1）：二期上线停机窗口清空账号/组织/团队/任务/文化/提交/比赛参与/插件授权/私信，
+# 公告、比赛、系统配置、迁移版本表保留。
+#
+# 执行前提（顺序红线，仅 v1）：
 #   1. 先停旧服务（避免清库期间写入）；
 #   2. 先跑 deploy/scripts/backup-db.sh 并确认 dump 可读（本脚本只做「最近备份存在」提示，不代跑备份）；
-#   3. 再跑本脚本；最后启动新版二进制（迁移 0007 会 DROP 旧 groups 表，顺序反了会外键失败）。
+#   3. 再跑本脚本；最后按 deploy/QUICKSTART.md 发布新版二进制。
 #
 # 用法：
-#   bash deploy/scripts/wipe-user-data.sh --dry-run   # 只打印将清空的表/行数/Redis 键数，不改任何数据
+#   bash deploy/scripts/wipe-user-data.sh --dry-run   # 只打印将清空的表/行数，不改任何数据
 #   bash deploy/scripts/wipe-user-data.sh             # 交互输入 CONFIRM 后执行
 #
 # 安全约束：
 #   - 数据库：TRUNCATE 清单内表（不 RESTART IDENTITY；用户 ID 序列继续递增，保留公告作者不撞号）；
-#     脚本按 pg_tables 实际存在的表裁剪，兼容「旧库结构（goose=6，尚无 classes/teams/tasks/culture）」；
-#   - Redis：只对会话/统计缓存前缀做有限 SCAN + DEL，**禁止 FLUSHDB**（同库还有 asynq 队列）；
-#   - 数据库/Redis 连接方式与 lib.sh、deploy/.env、backup-db.sh、status.sh 一致：
-#     优先 docker exec 现有容器（wust-algo-postgres / wust-algo-redis），否则回退宿主机 psql/redis-cli；
+#     脚本按 pg_tables 实际存在的表裁剪；表不存在时整体拒绝，不猜。
 #   - 不改 Nginx / deploy-release.sh / backup-db.sh。
 set -euo pipefail
 
@@ -32,7 +35,7 @@ usage() {
   cat <<'USAGE'
 用法: bash deploy/scripts/wipe-user-data.sh [--dry-run]
 
-  --dry-run   只打印待清空表/行数与 Redis 键数，不做任何修改
+  --dry-run   只打印待清空表/行数，不做任何修改
   -h, --help  显示本帮助
 USAGE
 }
@@ -97,18 +100,8 @@ preserve_tables=(
   goose_db_version
 )
 
-# Redis 只删「会话 + 统计缓存」前缀，不动 asynq 队列（禁止 FLUSHDB）。
-redis_patterns=(
-  "scs:session:*"
-  "statistic:*"
-  "core:submit_log:user:*"
-  "core:contest_log:user:*"
-  "user:*:lastSubmitTime"
-)
-
 db_name="${POSTGRES_DB:-algo}"
 use_pg_container=0
-use_redis_container=0
 use_pgpass=0
 pgpass_file=""
 container_pgpass="/tmp/wust-algo-wipe.pgpass"
@@ -129,9 +122,6 @@ require_command grep
 
 if command -v docker >/dev/null 2>&1 && docker ps --format '{{.Names}}' 2>/dev/null | grep -qx 'wust-algo-postgres'; then
   use_pg_container=1
-fi
-if command -v docker >/dev/null 2>&1 && docker ps --format '{{.Names}}' 2>/dev/null | grep -qx 'wust-algo-redis'; then
-  use_redis_container=1
 fi
 
 # ---------------------------------------------------------------- PostgreSQL 连接（与 backup-db.sh 同款 .pgpass）
@@ -197,27 +187,6 @@ count_rows() {
   psql_exec "${union} ORDER BY table_name;"
 }
 
-# ---------------------------------------------------------------- Redis 连接（与 status.sh 同款 -a；--no-auth-warning）
-
-redis_exec() {
-  local -a auth_args=()
-  if [[ -n "${REDIS_PASSWORD:-}" ]]; then
-    auth_args=(-a "${REDIS_PASSWORD}" --no-auth-warning)
-  fi
-  if [[ "${use_redis_container}" == "1" ]]; then
-    docker exec wust-algo-redis redis-cli "${auth_args[@]}" "$@"
-  else
-    require_command redis-cli
-    redis-cli -h "${REDIS_HOST:-127.0.0.1}" -p "${REDIS_PORT:-6379}" "${auth_args[@]}" "$@"
-  fi
-}
-
-# scan_keys <pattern>：有限 SCAN 输出键名（每行一个）。
-scan_keys() {
-  local pattern="$1"
-  redis_exec --scan --pattern "${pattern}" 2>/dev/null || true
-}
-
 # ---------------------------------------------------------------- 主流程
 
 echo "=== 清空用户体系数据（dry-run=${dry_run}）==="
@@ -262,27 +231,6 @@ if [[ "${#existing_preserve[@]}" -gt 0 ]]; then
   count_rows "${existing_preserve[@]}" | sed 's/^/  /'
 fi
 
-echo ""
-echo "--- Redis 待删除前缀（SCAN + DEL，不 FLUSHDB）---"
-redis_total=0
-declare -A redis_seen=()
-redis_keys=()
-for pattern in "${redis_patterns[@]}"; do
-  pattern_count=0
-  while IFS= read -r key; do
-    [[ -z "${key}" ]] && continue
-    if [[ -n "${redis_seen[${key}]:-}" ]]; then
-      continue
-    fi
-    redis_seen["${key}"]=1
-    redis_keys+=("${key}")
-    pattern_count=$((pattern_count + 1))
-  done < <(scan_keys "${pattern}")
-  redis_total=$((redis_total + pattern_count))
-  echo "  ${pattern}: ${pattern_count} 个键"
-done
-echo "  合计 ${redis_total} 个键"
-
 if [[ "${dry_run}" == "1" ]]; then
   echo ""
   echo "DRY-RUN：未做任何修改。去掉 --dry-run 并输入 CONFIRM 后才会清空。"
@@ -300,7 +248,7 @@ else
 fi
 
 echo ""
-echo "即将 TRUNCATE 上述 ${#ordered_clear[@]} 张表（不 RESTART IDENTITY），并删除 ${redis_total} 个 Redis 键。"
+echo "即将 TRUNCATE 上述 ${#ordered_clear[@]} 张表（不 RESTART IDENTITY）。"
 echo "公告/比赛/系统配置/迁移版本表保留；UPLOAD_DIR 文化图片文件不在本脚本处理范围。"
 read -r -p "输入 CONFIRM 确认执行（其他任何输入取消）: " confirm_text || confirm_text=""
 if [[ "${confirm_text}" != "CONFIRM" ]]; then
@@ -324,24 +272,6 @@ echo "TRUNCATE 完成。"
 # 已不被后端读取（B1 改为只认 register.invite_code.teacher），如需清理请在上线后由管理员显式处理。
 
 echo ""
-echo "开始删除 Redis 会话/统计缓存键 ..."
-deleted_keys=0
-if [[ "${#redis_keys[@]}" -gt 0 ]]; then
-  batch=()
-  for key in "${redis_keys[@]}"; do
-    batch+=("${key}")
-    if [[ "${#batch[@]}" -ge 100 ]]; then
-      deleted_keys=$((deleted_keys + $(redis_exec DEL "${batch[@]}" | tr -d '[:space:]')))
-      batch=()
-    fi
-  done
-  if [[ "${#batch[@]}" -gt 0 ]]; then
-    deleted_keys=$((deleted_keys + $(redis_exec DEL "${batch[@]}" | tr -d '[:space:]')))
-  fi
-fi
-echo "Redis 已删除 ${deleted_keys} 个键（asynq 队列与其它键未动）。"
-
-echo ""
 echo "--- 清空后校验（待清空表应为 0 行）---"
 count_rows "${ordered_clear[@]}" | sed 's/^/  /'
 echo ""
@@ -351,4 +281,4 @@ if [[ "${#existing_preserve[@]}" -gt 0 ]]; then
 fi
 
 echo ""
-echo "完成。下一步：按 DEPLOYMENT.md 发布流程启动新版二进制（v1 基线由 migrate 一次性执行，启动只校验 schema）→ 用 BOOTSTRAP_ADMIN_* 建初始管理员 → 导入名单。"
+echo "完成（LEGACY 脚本，不进入 greenfield 发布链）。下一步按 deploy/QUICKSTART.md 发布新版二进制。"

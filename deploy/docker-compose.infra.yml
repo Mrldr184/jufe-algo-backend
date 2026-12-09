@@ -1,3 +1,6 @@
+# greenfield 基础设施：只有 PostgreSQL 16（无 Redis / 无消息队列）。
+# 队列 River 直接跑在 PostgreSQL 里（07 §3.13），会话也存 PostgreSQL（platform.sessions）。
+# 容器名沿用历史 `wust-algo-postgres`，部署脚本/备份脚本按此名探测，改名另立 ISSUES。
 services:
   postgres:
     image: postgres:16
@@ -36,26 +39,3 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
-
-  redis:
-    image: redis:7
-    container_name: wust-algo-redis
-    restart: unless-stopped
-    # 严禁 allkeys-lru：session/缓存被挤掉会造成登录态随机失效与统计缓存穿透。
-    # 2A 起 Redis 同时承载统计缓存 / SCS 会话 / Asynq 任务队列（RabbitMQ 已下线），
-    # noeviction 下写满会报错而不是静默丢数据，故上限提到 512mb（mem_limit 640m）；
-    # 内存水位由 deploy/scripts/status.sh 巡检（used_memory/maxmemory 超 80% 输出 WARN）。
-    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD} --maxmemory 512mb --maxmemory-policy noeviction
-    ports:
-      - "127.0.0.1:${REDIS_PORT}:6379"
-    volumes:
-      - ./data/redis:/data
-    mem_limit: 640m
-    healthcheck:
-      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD}", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-
-# 2A 终态：只有 PostgreSQL + Redis 两个容器（RabbitMQ 已下线，队列改走 Redis + Asynq；
-# Consul 已于 1A 下线，单进程无需服务发现）。回滚 pre-1a 时用旧 compose 重建即可。
