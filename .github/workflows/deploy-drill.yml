@@ -9,7 +9,8 @@
 #                     迁移（goose/river=0）→ 保留库共存不受影响 → seed 幂等两次 → serve →
 #                     /healthz 200+status=ok → /api/auth/session 401 problem+json →
 #                     Nginx 真实渲染 + nginx -t + /api 直通 / healthz 本机放行·外网 404 /
-#                     未知 api 404 / 429/413/502 静态 problem / XFF 覆盖 / SPA 不兜底健康检查。
+#                     未知 api 401（默认登录门先于路由）/ 429/413/502 静态 problem / XFF 覆盖 /
+#                     SPA 不兜底健康检查。
 #   Tier B：systemd-analyze verify + 真实 systemctl start/stop（hosted runner 有 PID1），
 #           验证 TimeoutStopSec=60 与 SIGTERM 优雅停机日志。Tier B 不可跳过（无 systemd 即红）。
 #
@@ -331,18 +332,19 @@ jobs:
           fi
           echo "nginx /api/auth/session: 401 problem+json PASS"
 
-          # 4) 未知 /api：404 problem+json（由 Go 返回）
+          # 4) 未知 /api：默认登录门先于路由，匿名一律 401 problem+json（不泄露路径存在性）。
+          # 401 同时证明请求被反代到了 Go：Nginx 没有这个 401 静态页，也不会兜底成 SPA HTML。
           code="$(curl -s -o "${RUNNER_TEMP}/unknown.body" -D "${RUNNER_TEMP}/unknown.hdr" \
             -w '%{http_code}' "${base}/api/__probe_not_found__")"
-          if [[ "${code}" != "404" ]]; then
-            echo "ERROR: unknown /api -> ${code}, want 404" >&2
+          if [[ "${code}" != "401" ]]; then
+            echo "ERROR: unknown /api -> ${code}, want 401 from Go's default login gate" >&2
             exit 1
           fi
           if ! grep -qi '^content-type: application/problem+json' "${RUNNER_TEMP}/unknown.hdr"; then
             echo "ERROR: unknown /api content-type is not problem+json" >&2
             exit 1
           fi
-          echo "nginx unknown /api: 404 problem+json PASS"
+          echo "nginx unknown /api: 401 problem+json (default login gate before routing) PASS"
 
           # 5) /userscript/ 不存在路径 404，不能回落 SPA
           code="$(curl -s -o "${RUNNER_TEMP}/us.body" -w '%{http_code}' "${base}/userscript/not-found.meta.js")"
