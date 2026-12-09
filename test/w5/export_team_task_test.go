@@ -191,8 +191,8 @@ func requireW5ZipMember(t *testing.T, entries map[string][]byte, name string, da
 }
 
 // TestExportTeam covers 08 §2.15-1/8 and §2.12: TEAM -> 202 ZIP with exactly one
-// file per current member, idempotent replay of the same job, and one create plus
-// one succeed audit row.
+// file per current member, idempotent replay of the same job (audited as
+// idempotentReplay=true, W5-R10(g)), and one succeed audit row.
 func TestExportTeam(t *testing.T) {
 	s := newW5Stack(t)
 	admin := s.seedUser(t, "ADMIN", "团队导出管理员", "exp_team_admin", nil)
@@ -232,8 +232,17 @@ func TestExportTeam(t *testing.T) {
 	requireW5ZipMember(t, entries, "2202500102-李四.csv", 0, exportCSVHeader)
 	requireW5ZipMember(t, entries, "2202500103-王五.csv", 0, exportCSVHeader)
 
-	if count := s.countOperationLogs(t, "export.job.create", jobID); count != 1 {
-		t.Fatalf("export.job.create audit rows = %d, want exactly 1", count)
+	// 创建 + 同键重放各一条 export.job.create：重放没有新建行，所以必须自报
+	// idempotentReplay=true，否则审计在说谎（W5-R10(g)）。
+	createLogs := s.operationLogs(t, "export.job.create", jobID)
+	if len(createLogs) != 2 {
+		t.Fatalf("export.job.create audit rows = %d, want 2 (create + replay)", len(createLogs))
+	}
+	if created := decodeAuditDetail(t, createLogs[0]); created["idempotentReplay"] != false {
+		t.Fatalf("create detail = %v, want idempotentReplay=false", created)
+	}
+	if replayed := decodeAuditDetail(t, createLogs[1]); replayed["idempotentReplay"] != true || replayed["jobId"] != jobID {
+		t.Fatalf("replay detail = %v, want idempotentReplay=true jobId=%s", replayed, jobID)
 	}
 	if count := s.countOperationLogs(t, "export.job.succeed", jobID); count != 1 {
 		t.Fatalf("export.job.succeed audit rows = %d, want exactly 1", count)

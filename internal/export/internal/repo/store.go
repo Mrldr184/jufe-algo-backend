@@ -152,6 +152,22 @@ func (r *Store) ListExpired(ctx context.Context, limit int) ([]app.Job, error) {
 	return out, nil
 }
 
+// FailStaleJobs applies the timeout reclaim: QUEUED/RUNNING rows older than the
+// 2h execution guard become FAILED/TIMEOUT and are returned for auditing
+// (W5-R10c). The 2h threshold lives in the SQL so it can never drift from the
+// database clock.
+func (r *Store) FailStaleJobs(ctx context.Context) ([]app.ReclaimedJob, error) {
+	rows, err := r.q(ctx).FailStaleExportJobs(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("export: fail stale jobs: %w", err)
+	}
+	out := make([]app.ReclaimedJob, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, app.ReclaimedJob{ID: row.ID, RequesterID: row.RequesterID})
+	}
+	return out, nil
+}
+
 // ClearFilePath forgets an artifact the cleanup job already deleted.
 func (r *Store) ClearFilePath(ctx context.Context, id uuid.UUID) error {
 	if err := r.q(ctx).ClearJobFilePath(ctx, id); err != nil {

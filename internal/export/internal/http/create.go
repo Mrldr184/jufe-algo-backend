@@ -46,7 +46,9 @@ func (h *PrivateHandler) PostExportJob(ctx context.Context, request requestPostE
 		return nil, err
 	}
 	if outcome.Replay && outcome.ResultID != nil {
-		view, err := h.service.Get(ctx, actor, *outcome.ResultID)
+		// The idempotency layer owns the verdict: Replay records the C1 audit with
+		// idempotentReplay=true and returns the existing job (W5-R10g).
+		view, err := h.service.Replay(ctx, actor, *outcome.ResultID)
 		if err != nil {
 			return nil, err
 		}

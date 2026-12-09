@@ -121,6 +121,37 @@ func TestExportUserJobEndToEnd(t *testing.T) {
 		t.Fatal("served body differs from the stored artifact")
 	}
 
+	// 条件请求（W5-R10(b)）：命中 → 304 且无 body；不匹配 → 200 + 同一 ETag。
+	etag := headers.Get("ETag")
+	notModified, err := handler.GetExportJobFile(ctx, privateapi.GetExportJobFileRequestObject{
+		Id: openapi_types.UUID(view.ID), Params: privateapi.GetExportJobFileParams{IfNoneMatch: &etag},
+	})
+	if err != nil {
+		t.Fatalf("conditional file handler: %v", err)
+	}
+	notModifiedRecorder := httptest.NewRecorder()
+	if err := notModified.VisitGetExportJobFileResponse(notModifiedRecorder); err != nil {
+		t.Fatalf("conditional visit: %v", err)
+	}
+	if notModifiedRecorder.Code != 304 || notModifiedRecorder.Body.Len() != 0 {
+		t.Fatalf("conditional status/body = %d/%d, want 304/0", notModifiedRecorder.Code, notModifiedRecorder.Body.Len())
+	}
+	staleETag := `"sha256-0000000000000000"`
+	stale, err := handler.GetExportJobFile(ctx, privateapi.GetExportJobFileRequestObject{
+		Id: openapi_types.UUID(view.ID), Params: privateapi.GetExportJobFileParams{IfNoneMatch: &staleETag},
+	})
+	if err != nil {
+		t.Fatalf("stale conditional handler: %v", err)
+	}
+	staleRecorder := httptest.NewRecorder()
+	if err := stale.VisitGetExportJobFileResponse(staleRecorder); err != nil {
+		t.Fatalf("stale visit: %v", err)
+	}
+	if staleRecorder.Code != 200 || staleRecorder.Header().Get("ETag") != etag || !bytes.Equal(staleRecorder.Body.Bytes(), content) {
+		t.Fatalf("stale conditional status/etag = %d/%q, want 200 + %q + full body",
+			staleRecorder.Code, staleRecorder.Header().Get("ETag"), etag)
+	}
+
 	full := download.Size
 	rangeHeader := "bytes=0-9"
 	ranged, err := handler.GetExportJobFile(ctx, privateapi.GetExportJobFileRequestObject{

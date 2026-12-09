@@ -22,6 +22,7 @@ type Repo interface {
 	MarkFailed(ctx context.Context, id uuid.UUID, code, message string) (bool, error)
 	SetRiverJobID(ctx context.Context, id uuid.UUID, riverJobID int64) error
 	ListExpired(ctx context.Context, limit int) ([]Job, error)
+	FailStaleJobs(ctx context.Context) ([]ReclaimedJob, error)
 	ClearFilePath(ctx context.Context, id uuid.UUID) error
 	Delete(ctx context.Context, id uuid.UUID) (bool, error)
 	CountInFlight(ctx context.Context, requester uuid.UUID) (int, error)

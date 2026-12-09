@@ -56,7 +56,9 @@ func NewCleaner(service Service, logger *slog.Logger) *Cleaner {
 	return &Cleaner{service: service, logger: logger}
 }
 
-// Run performs one sweep; repeated runs are idempotent.
+// Run performs one sweep: stale QUEUED/RUNNING reclaim (2h guard),
+// expired artifacts (24h) and expired rows (30 days). Repeated runs are
+// idempotent.
 func (c *Cleaner) Run(ctx context.Context) error {
 	if c.service == nil {
 		return fmt.Errorf("export: cleanup service is not configured")

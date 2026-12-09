@@ -8,6 +8,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
@@ -466,6 +467,26 @@ func TestExportAuditTriad(t *testing.T) {
 	requireManagementAudit(t, s.singleOperationLog(t, "export.job.create", jobID),
 		"export.job.create", student, "审计学生", "STUDENT", createResp.RequestID,
 		"jobId", "targetType", "format", "idempotentReplay")
+	// W5-R10(g)：同 key 第二次创建命中幂等层 → 同一作业，且审计说真话（detail
+	// idempotentReplay=true）；第一次创建必须是 false，不能被一起写成 true。
+	replayResp, replayedJob := createExportJob(t, s, student,
+		map[string]any{"target_type": "USER", "format": "CSV"}, "audit-key-0001")
+	if replayedJob["id"] != jobID {
+		t.Fatalf("replayed job = %v, want the same job %s", replayedJob["id"], jobID)
+	}
+	createLogs := s.operationLogs(t, "export.job.create", jobID)
+	if len(createLogs) != 2 {
+		t.Fatalf("export.job.create audit rows = %d, want 2 (create + replay)", len(createLogs))
+	}
+	requireManagementAudit(t, createLogs[1], "export.job.create", student, "审计学生", "STUDENT",
+		replayResp.RequestID, "jobId", "targetType", "format", "idempotentReplay")
+	if first := decodeAuditDetail(t, createLogs[0]); first["idempotentReplay"] != false {
+		t.Fatalf("first create detail = %v, want idempotentReplay=false", first)
+	}
+	replayDetail := decodeAuditDetail(t, createLogs[1])
+	if replayDetail["idempotentReplay"] != true || replayDetail["jobId"] != jobID {
+		t.Fatalf("replay detail = %v, want idempotentReplay=true jobId=%s", replayDetail, jobID)
+	}
 	runExportJob(t, s, jobID)
 	if count := s.countOperationLogs(t, "export.job.succeed", jobID); count != 1 {
 		t.Fatalf("export.job.succeed audit rows = %d, want 1", count)
@@ -506,6 +527,81 @@ func TestExportAuditTriad(t *testing.T) {
 		t.Fatalf("export.job.failed audit rows = %d, want 1", count)
 	}
 	requireProblem(t, s.get(t, filePath(failJobID), admin), http.StatusConflict, "FAILED_PRECONDITION")
+}
+
+// TestExportStaleJobReclaim covers 08 §2.15-4 / W5-R10(c): a worker that dies
+// leaves its row non-terminal, which keeps the "one in-flight job per user" latch
+// closed forever. The hourly sweep must reclaim such a job as FAILED with
+// error_code=TIMEOUT, audit it once, and free the requester to export again.
+func TestExportStaleJobReclaim(t *testing.T) {
+	s := newW5Stack(t)
+	student := s.seedUser(t, "STUDENT", "回收学生", "exp_stale_student", nil).String()
+	other := s.seedUser(t, "STUDENT", "未卡死学生", "exp_stale_other", nil).String()
+	payload := map[string]any{"target_type": "USER", "format": "CSV"}
+
+	_, job := createExportJob(t, s, student, payload, "stale-key-0001")
+	jobID := job["id"].(string)
+	// worker 崩溃：行停在 RUNNING，且已经过去 3 小时（阈值 2h）。
+	if _, err := s.Pool.Exec(context.Background(),
+		"UPDATE export.export_jobs SET status = 'RUNNING', started_at = now() - interval '3 hours', "+
+			"created_at = now() - interval '3 hours' WHERE id = $1", jobID); err != nil {
+		t.Fatalf("age export job: %v", err)
+	}
+	// 对照组：只过去 1 小时，未到阈值，必须保持 RUNNING（防一刀切回收）。
+	freshID := uuid.NewString()
+	if _, err := s.Pool.Exec(context.Background(),
+		"INSERT INTO export.export_jobs (id, requester_id, target_type, format, package_format, status, created_at) "+
+			"VALUES ($1, $2, 'USER', 'CSV', 'SINGLE_FILE', 'RUNNING', now() - interval '1 hour')",
+		freshID, other); err != nil {
+		t.Fatalf("seed fresh running job: %v", err)
+	}
+
+	if err := s.Export.Cleanup.Run(context.Background()); err != nil {
+		t.Fatalf("cleanup run: %v", err)
+	}
+
+	if status, errorCode := exportJobRow(t, s, jobID); status != "FAILED" || errorCode == nil || *errorCode != "TIMEOUT" {
+		t.Fatalf("reclaimed job = %q/%v, want FAILED with error_code=TIMEOUT", status, errorCode)
+	}
+	if status, errorCode := exportJobRow(t, s, freshID); status != "RUNNING" || errorCode != nil {
+		t.Fatalf("fresh running job = %q/%v, want RUNNING with no error_code", status, errorCode)
+	}
+	// 每条被回收的作业恰好一条 export.job.failed 系统审计，detail 带 errorCode=TIMEOUT。
+	if count := s.countOperationLogs(t, "export.job.failed", jobID); count != 1 {
+		t.Fatalf("export.job.failed audit rows = %d, want 1", count)
+	}
+	reclaimLog := s.singleOperationLog(t, "export.job.failed", jobID)
+	if reclaimLog.ActorID != nil || reclaimLog.ActorName != "" {
+		t.Fatalf("reclaim audit actor = %v/%q, want the system actor", reclaimLog.ActorID, reclaimLog.ActorName)
+	}
+	if detail := decodeAuditDetail(t, reclaimLog); detail["errorCode"] != "TIMEOUT" || detail["jobId"] != jobID {
+		t.Fatalf("reclaim audit detail = %v, want errorCode=TIMEOUT jobId=%s", detail, jobID)
+	}
+	// 门闩解除：同一用户可再建导出（之前是永久 409 FAILED_PRECONDITION）。
+	_, next := createExportJob(t, s, student, payload, "stale-key-0002")
+	if next["id"] == jobID {
+		t.Fatalf("second export reused the reclaimed job %s", jobID)
+	}
+	// 幂等：再跑一次清理，终态行不再被改写，审计也不重复。
+	if err := s.Export.Cleanup.Run(context.Background()); err != nil {
+		t.Fatalf("cleanup run 2: %v", err)
+	}
+	if status, _ := exportJobRow(t, s, jobID); status != "FAILED" {
+		t.Fatalf("reclaimed job status after second sweep = %q, want FAILED", status)
+	}
+	if count := s.countOperationLogs(t, "export.job.failed", jobID); count != 1 {
+		t.Fatalf("export.job.failed audit rows after second sweep = %d, want 1", count)
+	}
+}
+
+// decodeAuditDetail parses one audit row's detail JSON object.
+func decodeAuditDetail(t *testing.T, row operationLogRow) map[string]any {
+	t.Helper()
+	var detail map[string]any
+	if err := json.Unmarshal([]byte(row.Detail), &detail); err != nil {
+		t.Fatalf("decode audit detail: %v (%s)", err, row.Detail)
+	}
+	return detail
 }
 
 // mapKeys returns the keys of a map for failure messages.

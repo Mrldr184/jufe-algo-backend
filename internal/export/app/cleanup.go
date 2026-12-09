@@ -21,9 +21,14 @@ import (
 const cleanupBatch = 200
 
 // CleanupExpired deletes expired artifacts and, 30 days after the file window,
-// the job rows (07 §6). Safe to run repeatedly: missing files are not errors and
-// file_path is cleared after the first successful removal.
+// the job rows (07 §6). It first reclaims stale non-terminal jobs (W5-R10c).
+// Safe to run repeatedly: missing files are not errors and file_path is cleared
+// after the first successful removal.
+//
+// A reclaim failure is reported only after the expired sweep, so a stuck job can
+// never block the file cleanup; the hourly River job retries the whole sweep.
 func (s *Service) CleanupExpired(ctx context.Context) (int, error) {
+	reclaimErr := s.reclaimStale(ctx)
 	jobs, err := s.deps.Repo.ListExpired(ctx, cleanupBatch)
 	if err != nil {
 		return 0, fmt.Errorf("export: list expired jobs: %w", err)
@@ -56,7 +61,52 @@ func (s *Service) CleanupExpired(ctx context.Context) (int, error) {
 	if deleted > 0 {
 		s.recordCleanupAudit(ctx, deleted)
 	}
-	return deleted, nil
+	return deleted, reclaimErr
+}
+
+// FailStale reclaims QUEUED/RUNNING jobs stuck past the 2h execution guard
+// (W5-R10c). Without it a crashed or killed worker leaves the row non-terminal
+// forever, CountInFlight stays at 1 and the requester is pinned to 409.
+//
+// Each reclaimed job gets one export.job.failed audit row carrying errorCode=
+// TIMEOUT; audit is best-effort (ADR-009) and never blocks the sweep.
+func (s *Service) FailStale(ctx context.Context) (int, error) {
+	reclaimed, err := s.deps.Repo.FailStaleJobs(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("export: reclaim stale jobs: %w", err)
+	}
+	for i := range reclaimed {
+		s.recordTimeoutAudit(ctx, reclaimed[i])
+	}
+	return len(reclaimed), nil
+}
+
+// reclaimStale runs the timeout reclaim and reports a failure without skipping
+// the expired-artifact sweep that follows it.
+func (s *Service) reclaimStale(ctx context.Context) error {
+	reclaimed, err := s.FailStale(ctx)
+	if err != nil {
+		s.logger.WarnContext(ctx, "export: reclaim stale jobs failed", "error", err)
+		return err
+	}
+	if reclaimed > 0 {
+		s.logger.InfoContext(ctx, "export: stale jobs reclaimed", "count", reclaimed)
+	}
+	return nil
+}
+
+// recordTimeoutAudit is one system-actor export.job.failed row: only the job id
+// and the stable code, never a file name or PII (08 §2.15-9).
+func (s *Service) recordTimeoutAudit(ctx context.Context, job ReclaimedJob) {
+	detail, err := json.Marshal(map[string]any{
+		"jobId": job.ID.String(), "errorCode": string(domain.FailureTimeout),
+	})
+	if err != nil {
+		return
+	}
+	s.audit(ctx, audit.Entry{
+		Action: "export.job.failed", TargetType: "export_job", TargetID: job.ID.String(), Detail: detail,
+	})
 }
 
 // DeleteUserData is IAM's DB-only Purger: it removes the requester's job rows in

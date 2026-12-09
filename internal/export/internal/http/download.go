@@ -1,10 +1,13 @@
 package http
 
-// GET /api/export-jobs/{id}/file: ownership -> state/expiry -> bytes.
+// GET /api/export-jobs/{id}/file: ownership -> state/expiry -> conditional 304
+// -> bytes.
 //
 // The generated file response only writes 200, so the handler returns a custom
 // ResponseObject whose Visit method sets the fixed security headers and serves
-// exactly one byte range (00 §5.1 #9, 08 §2.15 #3).
+// exactly one byte range (00 §5.1 #9, 08 §2.15 #3). The conditional request uses
+// the generated 304 response (private.yaml If-None-Match) before opening the
+// artifact, so a hit costs no file IO.
 
 import (
 	"context"
@@ -18,8 +21,10 @@ import (
 
 	"github.com/google/uuid"
 
+	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/export/internal/domain"
 	"jufe-algo/internal/export/internal/filefmt"
+	"jufe-algo/internal/platform/httpkit"
 	"jufe-algo/internal/platform/problem"
 )
 
@@ -33,6 +38,11 @@ func (h *PrivateHandler) GetExportJobFile(ctx context.Context,
 	download, err := h.service.Download(ctx, actor.ID, uuid.UUID(request.Id))
 	if err != nil {
 		return nil, err
+	}
+	// If-None-Match is evaluated before Range (RFC 9110 §13.1.2): a matching
+	// validator answers 304 with no body, whatever the Range header says.
+	if httpkit.IfNoneMatch(request.Params.IfNoneMatch, download.ETag) {
+		return privateapi.GetExportJobFile304Response{}, nil
 	}
 	start, end, ranged, err := parseSingleRange(stringValue(request.Params.Range), download.Size)
 	if err != nil {

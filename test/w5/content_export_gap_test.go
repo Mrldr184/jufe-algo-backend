@@ -217,7 +217,8 @@ func TestContentBroadcastPaginationG41(t *testing.T) {
 
 // TestExportDownloadRangeG21 covers private.yaml#getExportJobFile + 08 §2.15-3:
 // 单区间 Range 206 + Content-Range、语法非法/多区间/越界一律 400 INVALID_ARGUMENT；
-// ETag/Accept-Ranges 固定头。契约未声明 304，故不断言 If-None-Match（见 REPORT）。
+// ETag/Accept-Ranges 固定头。条件请求（If-None-Match → 304）见
+// conditional_download_test.go。
 func TestExportDownloadRangeG21(t *testing.T) {
 	s := newW5Stack(t)
 	studentID := "2202507021"

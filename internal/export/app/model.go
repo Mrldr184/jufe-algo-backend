@@ -51,6 +51,12 @@ type JobResult struct {
 	FilePath string
 }
 
+// ReclaimedJob is one non-terminal job the timeout sweep turned into FAILED.
+type ReclaimedJob struct {
+	ID          uuid.UUID
+	RequesterID uuid.UUID
+}
+
 // Cursor is the keyset position of (created_at, id) descending.
 type Cursor struct {
 	CreatedAt time.Time

@@ -44,8 +44,23 @@ func (s *Service) Create(ctx context.Context, actor Actor, in domain.CreateInput
 	if err != nil {
 		return View{}, err
 	}
-	s.recordCreateAudit(ctx, actor, job)
+	s.recordCreateAudit(ctx, actor, job, false)
 	return View{Job: job}, nil
+}
+
+// Replay returns the job an Idempotency-Key already produced and records the C1
+// audit point with idempotentReplay=true (W5-R10g).
+//
+// The HTTP adapter owns platform.idempotency_keys (07 §3.10), so it hands the
+// stored result id here instead of re-running Create: the replay creates no row,
+// yet the audit must still describe the request truthfully.
+func (s *Service) Replay(ctx context.Context, actor Actor, jobID uuid.UUID) (View, error) {
+	view, err := s.Get(ctx, actor, jobID)
+	if err != nil {
+		return View{}, err
+	}
+	s.recordCreateAudit(ctx, actor, view.Job, true)
+	return view, nil
 }
 
 // authorizeCreate applies the 08 §0.1 matrix. The ASSISTANT CLASS scope is the
@@ -53,7 +68,7 @@ func (s *Service) Create(ctx context.Context, actor Actor, in domain.CreateInput
 //
 // TEAM/TASK are staff-only: neither TEAM's TeamBrief nor TASK's TaskBrief carries
 // the target classes, so an assistant's「本人选班班」scope cannot be proven
-// without reading another domain's internals. The conservative ruling (Lead,
+// without reading another domain's internals. The conservative ruling (project owner,
 // 2026-12-09) is therefore to deny every ASSISTANT TEAM/TASK creation with 403;
 // ADMIN/TEACHER pass through the policy table's Any constraint.
 func (s *Service) authorizeCreate(ctx context.Context, actor Actor, in domain.CreateInput) error {
@@ -282,11 +297,15 @@ func (s *Service) rateLimited(ctx context.Context, requester uuid.UUID) (error, 
 	return domain.ErrRateLimit(retry), nil
 }
 
-// recordCreateAudit is the C1 audit point from the W5 audit matrix.
-func (s *Service) recordCreateAudit(ctx context.Context, actor Actor, job Job) {
+// recordCreateAudit is the C1 audit point from the W5 audit matrix. replayed is
+// the idempotency layer's verdict, not a constant: a completed key returns the
+// existing job, so the detail must say so instead of always claiming a new row
+// (W5-R10g). A retry after a recorded business failure creates a real job and is
+// therefore reported as false.
+func (s *Service) recordCreateAudit(ctx context.Context, actor Actor, job Job, replayed bool) {
 	detail, err := json.Marshal(map[string]any{
 		"jobId": job.ID.String(), "targetType": string(job.TargetType),
-		"format": string(job.Format), "idempotentReplay": false,
+		"format": string(job.Format), "idempotentReplay": replayed,
 	})
 	if err != nil {
 		return
