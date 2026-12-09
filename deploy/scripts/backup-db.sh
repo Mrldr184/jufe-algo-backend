@@ -100,6 +100,8 @@ else
   echo "Backing up ${dump_db} from ${POSTGRES_HOST}:${POSTGRES_PORT} (host pg_dump/pg_restore + .pgpass)..."
   require_command pg_dump
   require_command pg_restore
+  # 指纹查询走宿主机 psql（容器模式用容器内 psql）。
+  require_command psql
 fi
 
 dump_file="${backup_dir}/${dump_db}.dump"

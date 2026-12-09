@@ -77,6 +77,7 @@ require_command psql
 require_command pg_restore
 require_command sha256sum
 require_command find
+require_command tar
 
 [[ -n "${dump_arg}" ]] || { usage >&2; fail "--dump 必填"; }
 [[ -e "${dump_arg}" ]] || fail "备份路径不存在：${dump_arg}"
