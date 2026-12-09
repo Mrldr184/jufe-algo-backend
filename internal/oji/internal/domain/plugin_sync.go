@@ -80,7 +80,7 @@ type PluginSyncRecordDigest struct {
 	SubmittedAt      time.Time
 }
 
-// PluginSyncPageDigest 按 Lead 裁决 I-166 逐字节计算：
+// PluginSyncPageDigest 按负责人裁决 I-166 逐字节计算：
 // hex(sha256(UTF-8))；每条 record 用 0x1f 连接四个字段，record 之间用 0x1e，末尾不加；
 // 时间戳取 Unix 毫秒的十进制表示。
 func PluginSyncPageDigest(records []PluginSyncRecordDigest) string {

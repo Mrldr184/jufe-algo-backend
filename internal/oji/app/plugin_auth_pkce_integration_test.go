@@ -17,6 +17,7 @@ import (
 	"jufe-algo/internal/oji/internal/domain"
 	"jufe-algo/internal/oji/internal/repo"
 	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/tx"
 )
 
 func TestIntegrationPluginAuthorizationPKCEExchange(t *testing.T) {
@@ -31,7 +32,7 @@ func TestIntegrationPluginAuthorizationPKCEExchange(t *testing.T) {
 	challenge := domain.PKCEChallenge(verifier)
 
 	pluginRepo := repo.NewPluginRepo(env.pool)
-	service := app.NewPluginAuthService(pluginRepo, env.clock, &w3bIDs{},
+	service := app.NewPluginAuthService(pluginRepo, tx.NewManager(env.pool, nil), env.clock, &w3bIDs{},
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
 	actor := authz.Principal{UserID: w3bUserA, Role: authz.RoleStudent}
 

@@ -124,7 +124,9 @@ func New(deps Deps) *Module {
 
 	jobs := NewSyncJobService(deps.DB, deps.Enqueuer, deps.Logger)
 
-	pluginAuth := app.NewPluginAuthService(ojirepo.NewPluginRepo(deps.DB.Pool()),
+	// deps.DB is the composition root's TxRunner (platform/db): CreateGrant and
+	// Exchange serialize on the (user, platform) advisory lock inside it.
+	pluginAuth := app.NewPluginAuthService(ojirepo.NewPluginRepo(deps.DB.Pool()), deps.DB,
 		clock.System{}, ids.New(clock.System{}), deps.Logger)
 
 	syncRepo := ojirepo.NewPluginSyncRepo(deps.DB.Pool())

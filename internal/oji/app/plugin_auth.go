@@ -42,6 +42,12 @@ type PluginAuthorization struct {
 
 // PluginStore is the persistence port for plugin authorizations (tx-aware via ctx).
 type PluginStore interface {
+	// LockSlot takes the transaction-scoped advisory lock of one (user, platform)
+	// slot. It MUST be called inside the caller's transaction and BEFORE any read
+	// or write of the authorization rows of that pair: the single-ACTIVE invariant
+	// is enforced by a guarded UPDATE, and without the lock two concurrent
+	// exchanges of two different PENDING rows each pass their own NOT EXISTS.
+	LockSlot(ctx context.Context, userID, platform string) error
 	Insert(ctx context.Context, in PluginAuthorization) (PluginAuthorization, error)
 	ListByUser(ctx context.Context, userID string) ([]PluginAuthorization, error)
 	GetByID(ctx context.Context, id string) (PluginAuthorization, error)
@@ -81,19 +87,26 @@ var (
 )
 
 // PluginAuthService owns the authorization state machine.
+//
+// CreateGrant and Exchange both serialize on the (user, platform) advisory lock
+// inside one transaction: the single-ACTIVE invariant (08 §2.8-7) is only
+// guaranteed when the guard read/write is serialized with its competitor.
 type PluginAuthService struct {
 	store  PluginStore
+	tx     TxRunner
 	clock  Clock
 	ids    IDGenerator
 	logger *slog.Logger
 }
 
-// NewPluginAuthService builds the service.
-func NewPluginAuthService(store PluginStore, clk Clock, ids IDGenerator, logger *slog.Logger) *PluginAuthService {
+// NewPluginAuthService builds the service. tx must be the composition root's
+// transaction runner (platform/db); the grant/exchange paths run in it.
+func NewPluginAuthService(store PluginStore, tx TxRunner, clk Clock, ids IDGenerator,
+	logger *slog.Logger) *PluginAuthService {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &PluginAuthService{store: store, clock: clk, ids: ids, logger: logger}
+	return &PluginAuthService{store: store, tx: tx, clock: clk, ids: ids, logger: logger}
 }
 
 // PluginGrant is the authorization response; ClaimCode is the only plaintext exit.
@@ -110,6 +123,10 @@ type PluginGrant struct {
 // before any row is written. A platform may hold at most one live device token:
 // while an ACTIVE authorization exists a new grant answers 409 ALREADY_EXISTS
 // and the caller must revoke first (private.yaml#postPluginAuthorization).
+//
+// The pre-check and the INSERT are one transaction behind the (user, platform)
+// advisory lock (PluginStore.LockSlot), so a concurrent exchange of a sibling
+// PENDING row cannot become ACTIVE between this check and this INSERT.
 func (s *PluginAuthService) CreateGrant(ctx context.Context, actor authz.Principal,
 	platform, challenge, clientKind, clientVersion, riskVersion string) (PluginGrant, error) {
 	if err := authz.Authorize(actor, authz.OJAccountBindSync,
@@ -126,7 +143,41 @@ func (s *PluginAuthService) CreateGrant(ctx context.Context, actor authz.Princip
 	if riskVersion != "" && riskVersion != domain.PluginRiskVersion {
 		return PluginGrant{}, problem.ErrUnprocessable("风险协议版本已更新，请重新阅读并确认。")
 	}
-	active, err := s.store.ActiveExists(ctx, actor.UserID, platform)
+	var grant PluginGrant
+	err := s.tx.WithTx(ctx, func(txCtx context.Context) error {
+		var inner error
+		grant, inner = s.insertGrant(txCtx, actor.UserID, platform, grantInput{
+			Challenge: challenge, ClientKind: clientKind,
+			ClientVersion: clientVersion, RiskVersion: riskVersion,
+		})
+		return inner
+	})
+	if err != nil {
+		return PluginGrant{}, err
+	}
+	return grant, nil
+}
+
+// grantInput carries the optional fields of one authorization request.
+type grantInput struct {
+	Challenge     string
+	ClientKind    string
+	ClientVersion string
+	RiskVersion   string
+}
+
+// insertGrant is CreateGrant's locked critical section: take the (user, platform)
+// slot lock, re-check the single-ACTIVE rule, insert the PENDING row.
+//
+// Lock first, read second: the ActiveExists pre-check is only a sound guard when no
+// concurrent grant/exchange of the same pair can slip in between check and INSERT.
+// It MUST run inside the caller's transaction (advisory xact lock semantics).
+func (s *PluginAuthService) insertGrant(ctx context.Context, userID, platform string,
+	in grantInput) (PluginGrant, error) {
+	if err := s.store.LockSlot(ctx, userID, platform); err != nil {
+		return PluginGrant{}, err
+	}
+	active, err := s.store.ActiveExists(ctx, userID, platform)
 	if err != nil {
 		return PluginGrant{}, err
 	}
@@ -145,14 +196,13 @@ func (s *PluginAuthService) CreateGrant(ctx context.Context, actor authz.Princip
 	if err != nil {
 		return PluginGrant{}, err
 	}
-	now := s.clock.Now()
-	expires := now.Add(domain.PluginCodeTTL)
+	expires := s.clock.Now().Add(domain.PluginCodeTTL)
 	created, err := s.store.Insert(ctx, PluginAuthorization{
-		ID: id.String(), UserID: actor.UserID, Platform: platform, Status: "PENDING",
-		Scope: domain.PluginScope, ClientKind: optionalString(clientKind),
-		ClientVersion: optionalString(clientVersion), RiskVersion: optionalString(riskVersion),
+		ID: id.String(), UserID: userID, Platform: platform, Status: "PENDING",
+		Scope: domain.PluginScope, ClientKind: optionalString(in.ClientKind),
+		ClientVersion: optionalString(in.ClientVersion), RiskVersion: optionalString(in.RiskVersion),
 		CodeHash: domain.HashSecret(code), ClaimCodeHash: domain.HashSecret(claimCode),
-		Challenge: challenge, CodeExpiresAt: &expires,
+		Challenge: in.Challenge, CodeExpiresAt: &expires,
 	})
 	if err != nil {
 		return PluginGrant{}, err
@@ -239,6 +289,11 @@ type TokenResult struct {
 // retrying the same code works inside its 2-minute window. A consumed code or
 // an expired one still answers 422 (the row itself is excluded from the guard),
 // preserving the one-shot semantics.
+//
+// The guarded UPDATE runs in one transaction behind the same (user, platform)
+// advisory lock CreateGrant takes. That serialization is what makes the guard
+// sound: without it two concurrent exchanges of two *different* PENDING rows of
+// the same pair both read a snapshot without the other and both commit ACTIVE.
 func (s *PluginAuthService) Exchange(ctx context.Context, in TokenRequest) (TokenResult, error) {
 	if err := domain.ValidateCodeVerifier(in.CodeVerifier); err != nil {
 		return TokenResult{}, err
@@ -260,21 +315,35 @@ func (s *PluginAuthService) Exchange(ctx context.Context, in TokenRequest) (Toke
 		return TokenResult{}, err
 	}
 	expires := s.clock.Now().Add(domain.PluginTokenTTL)
-	activated, err := s.store.Activate(ctx, codeHash, pending.UserID, pending.Platform,
-		domain.HashSecret(token), derefString(in.ClientKind), derefString(in.ClientVersion), expires)
-	if err != nil {
-		if errors.Is(err, ErrPluginCodeInvalid) {
-			// 0 rows is ambiguous at the SQL layer: invalid/consumed/expired code, or
-			// another live token. Only the latter is a 409; the row being exchanged is
-			// excluded so replaying an already-activated code still answers 422.
-			blocked, checkErr := s.store.ActiveExistsExcept(ctx, pending.UserID, pending.Platform, pending.ID)
-			if checkErr != nil {
-				return TokenResult{}, checkErr
-			}
-			if blocked {
-				return TokenResult{}, ErrPluginAuthorizationActive
-			}
+	var activated PluginAuthorization
+	err = s.tx.WithTx(ctx, func(txCtx context.Context) error {
+		// The lock key is the PENDING row's (user, platform): the pair CreateGrant
+		// locks and the pair the guarded UPDATE inspects. It only locates the lock;
+		// authentication stays with the code + PKCE check above.
+		if err := s.store.LockSlot(txCtx, pending.UserID, pending.Platform); err != nil {
+			return err
 		}
+		row, err := s.store.Activate(txCtx, codeHash, pending.UserID, pending.Platform,
+			domain.HashSecret(token), derefString(in.ClientKind), derefString(in.ClientVersion), expires)
+		if err != nil {
+			if errors.Is(err, ErrPluginCodeInvalid) {
+				// 0 rows is ambiguous at the SQL layer: invalid/consumed/expired code, or
+				// another live token. Only the latter is a 409; the row being exchanged is
+				// excluded so replaying an already-activated code still answers 422.
+				blocked, checkErr := s.store.ActiveExistsExcept(txCtx, pending.UserID, pending.Platform, pending.ID)
+				if checkErr != nil {
+					return checkErr
+				}
+				if blocked {
+					return ErrPluginAuthorizationActive
+				}
+			}
+			return err
+		}
+		activated = row
+		return nil
+	})
+	if err != nil {
 		return TokenResult{}, err
 	}
 	return TokenResult{Token: token, ExpiresAt: expires, Scope: activated.Scope,

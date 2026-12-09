@@ -2,7 +2,7 @@
 
 package app_test
 
-// deleteOJAccount 集成测试（W3 收口 / 08 §2.6-3）：
+// deleteOJAccount 集成测试（W3 / 08 §2.6-3）：
 //   · 解绑在一个事务里先清 OJD 五类数据，再删绑定与 sync_states；
 //   · 幂等：第二次解绑 404（ErrAccountNotFound）；
 //   · 原子性：清理失败则绑定与 OJD 数据都保留。

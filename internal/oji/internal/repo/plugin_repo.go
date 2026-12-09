@@ -35,6 +35,22 @@ func (r *PluginRepo) queriesFor(ctx context.Context) *ojirepo.Queries {
 	return r.queries
 }
 
+// LockSlot serializes the grant / token-exchange critical section of one
+// (user, platform) pair on a transaction-scoped advisory lock (08 §2.8-7).
+//
+// It MUST be called inside the caller's transaction and before any read or write
+// of the authorization rows: under READ COMMITTED each statement takes a fresh
+// snapshot, and the guarded UPDATE only locks the rows it matches, so two
+// concurrent exchanges of two different PENDING rows would both pass their own
+// NOT EXISTS and both commit an ACTIVE row. The lock is released by COMMIT /
+// ROLLBACK and is not session-bound (PgBouncer transaction pooling is safe).
+func (r *PluginRepo) LockSlot(ctx context.Context, userID, platform string) error {
+	if err := r.queriesFor(ctx).LockPluginAuthorizationSlot(ctx, userID+":"+platform); err != nil {
+		return fmt.Errorf("oji: lock plugin authorization slot: %w", err)
+	}
+	return nil
+}
+
 // InsertPersistent writes the PENDING authorization row (hashes only).
 func (r *PluginRepo) Insert(ctx context.Context, in app.PluginAuthorization) (app.PluginAuthorization, error) {
 	row, err := r.queriesFor(ctx).InsertPluginAuthorization(ctx, ojirepo.InsertPluginAuthorizationParams{

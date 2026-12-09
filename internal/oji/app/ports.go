@@ -1,7 +1,7 @@
 // Package app holds the OJI binding use cases (08 §2.6).
 //
 // It owns the oj schema writes for platform_accounts / sync_states. Cross-domain
-// deletions (unbind) come later, behind an injected OJD purger port (58b+).
+// deletions (unbind) go through the injected OJD purger port (DataPurger).
 package app
 
 import (
