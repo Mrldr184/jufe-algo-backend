@@ -10,7 +10,7 @@
 
 ## 当前状态
 
-greenfield 全量重构已完成（预发布、空库重建、无旧数据兼容、无回滚旧版承诺）。旧 v1（Kratos / GORM / Redis / asynq）已在 W0-07 清场，只保留在 git tag `legacy-before-greenfield`。设计与进度见 [docs/架构重构/README.md](./docs/架构重构/README.md)，**进度唯一权威是 [06](./docs/架构重构/06-全量重构清单.md)**。
+greenfield 全量重构已完成（预发布、空库重建、无旧数据兼容、无回滚旧版承诺）。旧 v1（Kratos / GORM / Redis / asynq）已清场，只保留在 git tag `legacy-before-greenfield`。设计见 [docs/架构重构/README.md](./docs/架构重构/README.md)，**进度表不随仓库维护**。
 
 ## 技术栈
 
@@ -130,7 +130,6 @@ L3 每个测试包自建 `algo_test_*` 数据库并 DROP；未设置 DSN 时自�
 | [AGENTS.md](./AGENTS.md) | 开发者 / AI 必读：分层、命令、配置、测试、坑、红线 |
 | [docs/README.md](./docs/README.md) | 文档唯一导航 |
 | [00 总纲](./docs/架构重构/00-契约与架构重构总纲.md) / [03 架构](./docs/架构重构/03-业务域拆分与目标架构.md) | 技术栈与域边界 |
-| [06 清单](./docs/架构重构/06-全量重构清单.md) | 唯一权威进度表 |
 | [07 数据库](./docs/架构重构/07-数据库设计-v2.md) / [08 业务规则](./docs/架构重构/08-业务规则与流程规格.md) | 12 schema / 45 表；权限 / 指标 / 流程 / API |
 | [DEPLOYMENT.md](./DEPLOYMENT.md) | 一页部署：拓扑 / 目录 / 环境变量 / 发布与回滚 / v1 切换 / 备份恢复 |
 | [OPERATIONS.md](./OPERATIONS.md) | 日常运维：备份与恢复演练 / 巡检 / 日志 / 指标 / 证书 / 故障处理 |

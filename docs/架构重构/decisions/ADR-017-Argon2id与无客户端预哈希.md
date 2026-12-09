@@ -13,7 +13,7 @@
 - 密码策略：最少 10 字符、最长 128；登录失败不区分用户不存在/密码错；登录/注册按 IP+账号限流。
 - 改密/停用/删号递增 session_version。
 
-## 修订（2026-12-07，W0 文档整改）
+## 修订（2026-12-07）
 
 - 硬参数：Argon2id `m=64MiB, t=3, p=2`，salt 16B，key 32B，PHC 字符串存储；参数变更需新 ADR 并支持旧哈希校验+惰性升级。
 - session token / 插件 device token / 授权 code / claim_code 一律随机 32B + SHA-256 hex 存储；邀请码用 SHA-256(随机盐) 存 config；禁止在这些路径使用可逆加密。

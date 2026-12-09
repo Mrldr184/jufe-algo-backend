@@ -22,7 +22,7 @@
 public_docs=(README.md AGENTS.md DEPLOYMENT.md)
 scan_docs_tree=1
 docs_link_allowlist=(
-  "docs/README.md|../research-notes.md" # TODO(W7-07/W7-F10): 修复 docs/README.md 后删除
+  # 无已知待修死链（2026-12-10 docs/README.md 已不再引用工作区 research-notes.md）。
 )
 # ---- end repo config ----
 

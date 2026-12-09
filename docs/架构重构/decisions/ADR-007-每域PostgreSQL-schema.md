@@ -18,7 +18,7 @@
 - 迁移单目录全局递增编号（单 goose 版本表），文件内建 schema/表名带 schema 限定；本地/测试可整库重建。
 - 查询需带 schema 限定，sqlc 生成代码稍长但边界清晰。
 
-## 修订（2026-12-07，W0 文档整改）
+## 修订（2026-12-07）
 
 - 「明确 allowlist」由 **ADR-019** 定义：不建 v_* 只读视图；仅 OJD 的读模型派生作业可直读 iam.users / org.memberships / team.team_members / ojdata.*；其余跨域读必须经 owner 域 app Reader。
 - G1 扩展为「非 owner 不得写 + 跨 schema SELECT 仅白名单/Reader」；CI 由 boundary test + 分域 sqlc（codegen 期）双层检查。

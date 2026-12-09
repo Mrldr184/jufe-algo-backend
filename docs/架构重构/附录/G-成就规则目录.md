@@ -1,6 +1,6 @@
 # G · 成就规则目录（旧实现 → 后端迁移）
 
-> 状态：本轮新增。来源：旧前端 `src/utils/v11Features.ts` 的 `buildAchievementBadges`（约 437–1051 行）与旧后端 `statistic_ops.go` 的成就/百分位 SQL；旧口径审计见附录 C（A12~A16）与附录 B（R2）。
+> 状态：现行。来源：旧前端 `src/utils/v11Features.ts` 的 `buildAchievementBadges`（约 437–1051 行）与旧后端 `statistic_ops.go` 的成就/百分位 SQL。
 > 原则：**规则与阈值全部迁后端 OJD（ojdata 读模型）**；前端只保留展示元数据（label/description/icon/tone/rarity/hidden/hiddenDescription）与解锁状态，不计算、不 localStorage 永久解锁。
 
 ## 0. 统计与口径
@@ -79,7 +79,7 @@
 
 ## 3. 迁移与验收
 
-1. 08 §1.3 定义原则；本附录给规则表；06 W3b-06 实现、W3b-07 golden 逐条断言。
+1. 08 §1.3 定义原则；本附录给规则表；实现按本表逐条断言。
 2. 前端 `v11Features.ts` 的 `buildAchievementBadges` 删除计算逻辑，保留 `ACHIEVEMENT_META`（key/label/description/icon/tone/rarity/hidden/hiddenDescription）与解锁查询。
 3. 阈值/窗口必须用 `platform/clock` 可注入时间；时区 Asia/Shanghai；周边界沿用 08 §1。
 4. 验收：48 条规则逐条 fixture（含边界：8/9/10 次、23:59/00:00、跨年、跨平台、力扣只有汇总、团队恰好 70%）；解锁幂等；删号清理；无 localStorage 永久解锁。
@@ -95,8 +95,7 @@
 | 3 | 全站类快照 hash 不含 nightAcPercentile/siteContexts，server 成就解锁不写快照，解锁率系统性偏低 | Profile.vue:1183-1200 vs 1101-1168 | reporting 作业统一计算 9 条全站规则并写 unlocks |
 | 4 | localStorage 永久解锁覆盖全部 48 条（不只 permanent:true），无版本/审计，换设备丢历史 | Profile.vue:1097-1127 | greenfield 不导入旧 localStorage（ADR-016）；后端表为准，首次上线按全历史回填一次 |
 | 5 | AC 率混源：分子=窗口 AC 条数、分母=生涯提交 | v11:460-462 | 统一用 reporting 口径（AC 率 = AC 提交/总提交，窗口与全期分列）；成就阈值按新口径重算并 golden |
-| 6 | 全站 SQL 无 status/role/is_test 过滤；解锁率分母=访问过个人页的快照数；global-snapshot 登录即可读全区 userId | 附录 C P1-4；http.go:246-254 | 资格统一用 08 §1（ACTIVE/deleted_at NULL/非教师/非测试号）；全局接口按角色返回，禁止泄露全站 userId |
-| 7 | 附录 C A12 只列 5 条总量（漏 ten-ac，实为 6）；A14 只列 6 条全站（漏 reckless/quiet/off-peak，实为 9） | 对照 v11:487-1043 | 以本附录 48 条为准；C 为历史审计稿不改，本表已纠正 |
+| 6 | 全站 SQL 无 status/role/is_test 过滤；解锁率分母=访问过个人页的快照数；global-snapshot 登录即可读全区 userId | http.go:246-254 | 资格统一用 08 §1（ACTIVE/deleted_at NULL/非教师/非测试号）；全局接口按角色返回，禁止泄露全站 userId |
 
 ## 6. 后端字段与口径决策
 
@@ -106,14 +105,14 @@
 4. 隐藏成就 API：未解锁不返回条件/描述；已解锁返回名称+描述+解锁时间；非隐藏返回进度。前端只存展示元数据。
 5. 旧 localStorage 不导入；如需展示“历史解锁”，由后端按全历史重算后回填（source=BACKFILL）。
 
-## 7. 产品决策（默认，随 08/06 落）
+## 7. 产品决策（默认）
 
 1. 48 条全部保留；团队 3 条修数据后保留；amnesia 保留并补 `password_change_count`。
 2. 百分位最小样本量按 §0；样本不足时规则不产出，不伪造。
 3. 隐藏成就按 §6-4 暴露；不做“前端永久解锁”。
 4. 成就不做运营后台（本期）；下一期可加“手动授予/撤销”但不改表（source/ADMIN）。
 
-## 8. 验收（W3b-06）
+## 8. 验收
 
 1. 48 条规则正例/反例/阈值 ±1；隐藏 13 条；团队 3 条；全站 9 条。
 2. 时区边界（Asia/Shanghai 周边界、00:00/04:00/05:00 边界、跨年 1 月 1 日 00:00-01:00）。
@@ -127,4 +126,4 @@
 
 - 旧实现的 `hiddenDescription`、稀有度/颜色只是展示元数据，不参与规则；迁移时原样保留即可。
 - 部分全站指标旧后端已有 `achievement/global-snapshot`；新 reporting 作业需覆盖：全站提交/AC 率百分位、中位数、日 WA/提交第一、今日提交第一/AC 率前 1%、夜间 AC 百分位、错峰百分位、唯一 AC 分钟。
-- 成就解锁是否需要“补发历史”在 W3b-06 决定：建议首次上线按全历史计算一次回填，不写前端。
+- 成就解锁是否“补发历史”待定：建议首次上线按全历史计算一次回填，不写前端。

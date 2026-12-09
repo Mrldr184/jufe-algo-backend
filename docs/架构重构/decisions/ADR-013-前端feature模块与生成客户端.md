@@ -19,7 +19,7 @@
 - 生成类型文件入库、CI diff；openapi-typescript 处于维护模式，锁定版本并预留换生成器（types-only，无运行时锁定）。
 - 旧 api.ts/旧 views 删除，纯函数与设计系统按需迁移。
 
-## 修订（2026-12-07，W0 文档整改）
+## 修订（2026-12-07）
 
 - 目录细化为四层：`src/app`（入口/router/store/query provider）、`src/pages`（路由级编排，可组合多个 feature）、`src/features/<domain>/{api,queries,components,index.ts}`、`src/shared`。
 - 边界：features 之间禁止互相 import；pages 只能 import feature 的 `index.ts`；页面不直接 import `src/api/gen/types.ts`（传输转换只在 feature api 层）。用 ESLint 核心 `no-restricted-imports` 实现，不引入 `eslint-plugin-boundaries`。

@@ -17,7 +17,7 @@
 - 开放第三方 API 时再增加 Bearer 方案，不影响现有契约。
 - 会话存储随 ADR-003 放 PostgreSQL；改密/停用/删号递增 session_version 使旧会话失效。
 
-## 修订（2026-12-07，W0 文档整改）
+## 修订（2026-12-07）
 
 - 插件公开接口凭证细分：`/api/plugin/claims` 以 **body 中的 claim_code** 为凭证（此时脚本尚无 device token）；`/api/plugin/tokens`、`/api/plugin/sync-sessions*` 用 Header Token。两者都不读 Cookie。
 - 创建/撤销插件授权走私有 `/api/plugin-authorizations`（Session+CSRF），不放在豁免前缀下。
@@ -29,7 +29,7 @@
 
 **CrossOriginProtection 是「跨域防护」，不是「CSRF token 校验」**（实测 11 项，见 `.tmp/w0-smoke/research/RESEARCH-W0-TOOLCHAIN.md` §问题 2）：
 
-- 它只用 `Sec-Fetch-Site` / `Origin` 判跨域，**完全不看 CSRF token**；因此**双提交 `X-CSRF-Token` 校验必须自行实现**，二者互补而非替代（W1-B08 实现要求）。
+- 它只用 `Sec-Fetch-Site` / `Origin` 判跨域，**完全不看 CSRF token**；因此**双提交 `X-CSRF-Token` 校验必须自行实现**，二者互补而非替代。
 - **缺少 `Origin` 且缺少 `Sec-Fetch-Site` 的请求一律放行**（非浏览器客户端/部分代理会绕过）→ 双提交 token 是必须项，不是可选加固。
 - **GET/HEAD/OPTIONS 永远放行**（即使 `Sec-Fetch-Site: cross-site` 也 200）→ 不得依赖它保护有副作用的 GET。
 - `Sec-Fetch-Site: same-site` 也**判定为跨域并拒绝**（403）；将来若有子域需 `AddTrustedOrigin`。

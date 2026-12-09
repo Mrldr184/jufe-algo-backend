@@ -1,7 +1,7 @@
 # I · 复杂度预算与测试独立化规范
 
-> 状态：新增（2026-12-07）。目标：业务逻辑保持简单可读；测试由独立测试子代理按规范与边界编写，避免“实现者自写测试/自证正确”；空库不背旧结构包袱。
-> 适用：所有 Go/Vue 业务代码、测试代码、数据库设计与 W0~W7 验收。
+> 状态：现行（2026-12-07）。目标：业务逻辑保持简单可读；测试由独立测试子代理按规范与边界编写，避免“实现者自写测试/自证正确”；空库不背旧结构包袱。
+> 适用：所有 Go/Vue 业务代码、测试代码、数据库设计与验收。
 
 ## 0. 五条原则
 
@@ -9,13 +9,13 @@
 2. **复杂度预算**：函数/分支/嵌套/参数有硬上限（§1）；超限必须拆分，不得用注释糊过去。
 3. **测试独立**：实现者不写最终测试、不签测试通过；测试由独立测试子代理从规范/边界出发编写（§3）。
 4. **测试边界**：测试 API/DB/并发/权限/状态机/文件/停机等边界，不只测“业务函数返回值符合预期”（§4）。
-5. **空库自由**：不为旧数据/旧代码/假想未来留表、留列、留兼容；W0-05 只允许“减表/减列/减约束”（§5）。
+5. **空库自由**：不为旧数据/旧代码/假想未来留表、留列、留兼容；只允许“减表/减列/减约束”（§5）。
 
 ## 1. 生产代码复杂度预算（硬上限）
 
 | 指标 | 上限 | 检查方式 |
 | --- | --- | --- |
-| 单函数行数 | ≤60 行 | AST 检查（W1-B22 扩展）+ review |
+| 单函数行数 | ≤60 行 | AST 检查 + review |
 | 圈复杂度 | ≤10 | gocyclo（可选）或 review |
 | 嵌套深度 | ≤3 层 | review + AST |
 | 参数个数 | ≤5 个 | review；多参数用结构体 |
@@ -42,9 +42,9 @@
 
 > 例外：超过预算必须有 PR 说明、拆分计划、reviewer 签字；不得以“逻辑复杂”为由保留。
 
-## 2. 已识别的复杂热点与裁决
+## 2. 已识别的复杂热点与设计取舍
 
-| # | 热点 | 复杂度来源 | 裁决 |
+| # | 热点 | 复杂度来源 | 取舍 |
 | --- | --- | --- | --- |
 | 1 | strict-server 多域装配 | 生成的请求/响应对象 + 组合结构体 | **保留**，但每域只做薄适配；禁止在 cmd/server 写业务；生成代码不手改 |
 | 2 | 幂等 | 指纹/在途/响应缓存 | **仅导出创建写幂等表**（插件 claim 靠 claim_code 一次性）；只存 result_id、不缓存 response_body；不做全站通用中间件 |
@@ -58,22 +58,6 @@
 | 10 | scs PG Store | 自定义 Store | **窄实现（Delete/Find/Commit）+ 每分钟清理**；不扩展成通用会话框架 |
 | 11 | 前端成就计算 | 旧 v11Features 1080 行/48 条二次实现 | **删除**；前端只渲染后端结果；CI grep 禁止阈值/规则 |
 | 12 | 迁移装配 | 13 目录/13 版本表 | **单目录全局递增编号 + 单版本表**（简化） |
-
-## 2.1 复核提案裁决（2026-12-07）
-
-| 提案 | 裁决 | 理由 |
-| --- | --- | --- |
-| 删 AfterCommit/WithoutTx，改 WithTx 返回 []Effect | **不采纳** | 会污染所有 app 方法签名/跨域调用，复杂度更高；AfterCommit 是局部小机制，保留并限制“仅最外层、回调去 tx” |
-| 删 TASK 60s 缓存 + OJD LRU + CacheInvalidator | **采纳** | 500 用户规模收益低、失效路径多；已改 00 §3.6/03 §1.5/08 §2.11/06 W4-06 |
-| 删前端 v11Features 成就计算（1080 行） | **采纳** | 规则已迁后端/附录 G；W0-08 删除 + CI grep |
-| G1 只留 sqlc schema 门禁，删 SQL 字符串扫描 | **采纳** | 字符串扫描可被 fmt.Sprintf/search_path 绕过；sqlc 分域是 codegen 期硬门禁 |
-| cmd/server 显式字段+转发代替 embedding | **不采纳** | 会写上百个转发方法，样板更多；embedding + 每域窄接口更简单 |
-| 幂等缩到导出+claim，不存 response_body | **采纳** | 降为两处小机制；07 改 result_id |
-| 空库砍 1 表 + 11 列 | **部分采纳（只砍列）** | 砍列已采纳；砍表（plugin_sync_runs 等）会破坏审计/预览/计数，暂不砍 |
-| 13 迁移目录改单目录 | **采纳** | 单版本表装配更简单；07/H/06 已改 |
-| 覆盖率/数量门禁改规范覆盖矩阵 | **采纳** | 数量门禁会诱导凑数测试；改为规范条目 1 正 1 反 1 边界矩阵 |
-| L4 用真实 Session/CSRF/ErrorEncoder | **采纳** | fake 中间件会漏契约漂移；04 §5 已改 |
-| golden 期望值归测试代理、禁 -update、变异自检 | **采纳** | 04 §5 已加 |
 
 ## 3. 测试独立化协议（硬流程）
 
@@ -120,18 +104,18 @@
 ## 5. 空库自由度（数据库只减不增）
 
 - 空库重建（ADR-016）：无旧数据、无兼容、无回滚承诺；不保留旧列/旧表/旧命名。
-- **45 表/12 schema 是当前设计值，不是目标**：W0-05 评审允许**减表/减列/减约束/合并 schema**，不允许为“未来可能”加表。
+- **45 表/12 schema 是当前设计值，不是目标**：评审允许**减表/减列/减约束/合并 schema**，不允许为“未来可能”加表。
 - 禁止：历史表/审计分区/软删（iam.users 除外）/版本表/多租户/分库分表/事件表/outbox。
-- W0-05 已砍列（45 表不变）：iam.users.email_enabled、ojdata.contest_calendar.raw、ojdata.platform_daily_stats.ac_submits/ac_count、ojdata.achievement_unlocks.first_unlocked_at、platform.idempotency_keys.response_body（→result_id）。
+- 已砍列（45 表不变）：iam.users.email_enabled、ojdata.contest_calendar.raw、ojdata.platform_daily_stats.ac_submits/ac_count、ojdata.achievement_unlocks.first_unlocked_at、platform.idempotency_keys.response_body（→result_id）。
 - 迁移：单目录全局递增编号 + 单 goose 版本表（不再 13 目录/13 版本表）。
 - 仅在确有并发/审计/恢复需求时保留：session_version、binding_version、operation_logs、快照表。
-- **已拍板（2026-12-07）：reporting schema 并入 ojdata**（12 schema，45 表不变，读白名单不变）；ADR-007/019 与 00/03/07 计数已同步。
-- **2026-12-08 W0-05 减项**：删除 4 个冗余索引（iam.users.deleted_at / team.team_members.user_id / org.roster_entries.batch_id / ojdata.solved_problems.user_id），补 8 列 platform CHECK（约束 128→136、索引 132→128）。`ojdata.ranking_entries.week_score` 列**保留**（P1 待 W3 裁决，W0-05 不删）。
+- **reporting schema 并入 ojdata**（12 schema，45 表不变，读白名单不变）；ADR-007/019 与 00/03/07 计数已同步。
+- **2026-12-08 减项**：删除 4 个冗余索引（iam.users.deleted_at / team.team_members.user_id / org.roster_entries.batch_id / ojdata.solved_problems.user_id），补 8 列 platform CHECK（约束 128→136、索引 132→128）。`ojdata.ranking_entries.week_score` 列**保留**（暂不删）。
 
 ## 6. 验收与门禁
 
-1. **W0-01**：评审本附录（复杂度预算/测试协议/空库自由）。
-2. **W0-05**：schema 评审需给出“可减项”清单；只减不增。
-3. **每个 W 出口**：实现完成 → 自检 → 独立测试子代理 → 独立验证子代理；测试通过才算完成。
-4. **W1-B22/04 CI**：复杂度 AST 检查、testkit import 检查、测试位置检查。
-5. **W7-01/02**：测试总攻由独立测试/验证子代理执行；实现者只修 bug，不签测试通过。
+1. 复杂度预算/测试协议/空库自由随代码评审执行。
+2. schema 评审需给出“可减项”清单；只减不增。
+3. **每个任务完成**：实现完成 → 自检 → 独立测试子代理 → 独立验证子代理；测试通过才算完成。
+4. **CI**：复杂度 AST 检查、testkit import 检查、测试位置检查。
+5. 测试由独立测试/验证子代理执行；实现者只修 bug，不签测试通过。

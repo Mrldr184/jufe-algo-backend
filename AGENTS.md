@@ -2,9 +2,9 @@
 
 > **这是后端仓对 AI 和协作者的唯一权威说明。** 动手改代码前先读完；其他文档各管各的事，别在别处重复抄一份导致内容打架。
 >
-> **状态（2026-12-09）**：greenfield 全量重构已完成（预发布、无过渡期、无旧数据兼容、无旧版回滚）。旧 v1 的 Kratos / GORM / Redis / asynq 实现与 `app/`、`api/core|user`、根 `openapi.yaml` 已在 W0-07 删除，只保留在 git tag `legacy-before-greenfield`，**不要按旧分支 / 旧文档开发**。
+> **状态（2026-12-09）**：greenfield 全量重构已完成（预发布、无过渡期、无旧数据兼容、无旧版回滚）。旧 v1 的 Kratos / GORM / Redis / asynq 实现与 `app/`、`api/core|user`、根 `openapi.yaml` 已删除，只保留在 git tag `legacy-before-greenfield`，**不要按旧分支 / 旧文档开发**。
 >
-> 设计看 [docs/架构重构/00](./docs/架构重构/00-契约与架构重构总纲.md) / [03](./docs/架构重构/03-业务域拆分与目标架构.md) / [07](./docs/架构重构/07-数据库设计-v2.md) / [08](./docs/架构重构/08-业务规则与流程规格.md)；进度只看 [06](./docs/架构重构/06-全量重构清单.md)；执行细节与坑见 [附录 H](./docs/架构重构/附录/H-W0执行手册.md)、[附录 I](./docs/架构重构/附录/I-复杂度预算与测试独立化.md)。
+> 设计看 [docs/架构重构/00](./docs/架构重构/00-契约与架构重构总纲.md) / [03](./docs/架构重构/03-业务域拆分与目标架构.md) / [07](./docs/架构重构/07-数据库设计-v2.md) / [08](./docs/架构重构/08-业务规则与流程规格.md)；**进度表不随仓库维护**；执行细节与坑见 [附录 H](./docs/架构重构/附录/H-W0执行手册.md)、[附录 I](./docs/架构重构/附录/I-复杂度预算与测试独立化.md)。
 
 ---
 
@@ -143,7 +143,7 @@ bash scripts/ci-local.sh --with-integration # 加 L3（需 DSN）
 - 迁移：`migrations/` 单目录、全局递增编号；每个文件内部先 `CREATE SCHEMA IF NOT EXISTS`，表名带 schema 限定；**不写 Down 段**（无旧版本回滚）。
 - `migrate` 子命令：goose → River（`rivermigrate`）→ 校验 12 schema 与版本；重复执行为 no-op（幂等）；迁移目录为空 / 不存在时**非零退出**，防止「没迁移却报成功」。
 - **`serve` 启动不迁移**，只校验 schema / 版本；迁移只在发布窗口执行。
-- **上线后按 [ADR-021](./docs/架构重构/decisions/ADR-021-上线后迁移纪律切换.md) 切增量模式**：所有 schema 变更前向增量应用到既有库；空库重建仅限上线前 / CI，生产库有数据后禁止以空库重建作为恢复手段；破坏性变更（删列 / 改类型 / 大量回填）需备份 + 发布窗口 + 预演。发布前必须用最新备份恢复到 staging 库跑一次 `migrate`（W7-06 演练口径）。
+- **上线后按 [ADR-021](./docs/架构重构/decisions/ADR-021-上线后迁移纪律切换.md) 切增量模式**：所有 schema 变更前向增量应用到既有库；空库重建仅限上线前 / CI，生产库有数据后禁止以空库重建作为恢复手段；破坏性变更（删列 / 改类型 / 大量回填）需备份 + 发布窗口 + 预演。发布前必须用最新备份恢复到 staging 库跑一次 `migrate`。
 - 发布顺序：构建 `bin/jufe-algo` → 安装到 `/opt/jufe-algo/bin` → 渲染 `conf/.env` → `jufe-algo migrate` → 重启 `jufe-algo.service` → 检查 `/healthz`。
 - 部署目标目录：`/opt/jufe-algo/{tracker,frontend,bin,conf,data/{uploads,exports},infra,backups}`；日志只进 journald（无 `logs/`）；systemd `jufe-algo.service`（唯一 `EnvironmentFile`、`KillSignal=SIGTERM`、`TimeoutStopSec=60`、停机顺序 HTTP → River → pgxpool）。
 - 备份：每日 `pg_dump`（`deploy/scripts/backup-db.sh`，含表级 count/指纹）；**`data/` 文件目录暂无自动备份**；恢复演练见 [OPERATIONS.md](./OPERATIONS.md) §2。
@@ -198,11 +198,59 @@ bash scripts/ci-local.sh --with-integration # 加 L3（需 DSN）
 
 1. **走 PR**：分支 → 推送 → CI 全绿 → squash 合并 → 删除远端分支；greenfield 基线是 `refactor/greenfield`，**负责人批准前不提 PR、不推 `main`**。
 2. **CI 必须绿**：`go test -race`、`vet`、生成物 diff、Redocly、oasdiff、错误码、arch / hygiene、shellcheck、docs check 都不许绕过；**禁止 `|| true`、`continue-on-error`、删检查项**。
-3. **提交信息写「做了什么、为什么」**；一个 PR 一个主题，小 PR（≤800 行）优先。
+3. **提交信息按下方「提交信息规范」**；一个 PR 一个主题，小 PR（≤800 行）优先。
 4. **`git add` 用显式路径**，不要 `git add -A` 带入无关文件 / 本地配置 / 生成物垃圾。
 5. **不改生成物**：`api/gen/go/**`、`internal/*/internal/repo/db/**`、`db/schema/**` 只能由 `make gen` 重生成；生成物与契约同 PR。
 6. **不提交密钥**：`deploy/.env`、Token、Cookie、数据库密码、证书私钥永不进 git；gitleaks 会拦。
 7. **文档**：改 `docs/` 必须同步受控副本（见下），前后端 README / AGENTS 改动要过链接检查。
+
+### 提交信息规范
+
+提交信息是写给后来的人看的记录。读者没有参与过任何决策，他手上只有 commit 和 diff。
+
+格式：
+
+```
+type(scope): 一句话摘要
+
+为什么改、边界在哪。有行为或契约变化时必写；纯机械改动可以只留标题。
+```
+
+- `type`：feat / fix / refactor / perf / docs / test / build / ci / chore
+- `scope`：受影响的模块（web、api、oji、org、deploy…），不确定可省
+- 摘要：中文，50 字以内，动词开头，不加句号，只回答「改了什么」
+- 正文：回答「为什么」和「影响哪里」；一件事一行，3~5 行为宜——写不下说明该拆 PR
+- 正文不复述 diff：标题加 diff 就能看懂的，不写
+
+不要出现：
+
+- 内部编号与阶段名（W1、M2、D21、R59 之类）——读者没参与过那些决策
+- 讨论过程、需求转述、「按负责人要求」
+- 「优化了体验」「提升健壮性」这类没有信息量的话
+- AI 生成的痕迹与自我描述
+
+好：
+
+```
+refactor(web): 去掉顶栏，标题下沉到内容区
+
+顶栏标题与页面 h1 重复，副标题多在讲实现（OJD、游标、分页偏移）。
+改为面包屑承载层级，页面头只留标题与右侧操作。
+```
+
+差：
+
+```
+refactor(web): W1-F04 按讨论结论删 subtitle（第 3 轮）
+```
+
+需要时再加页脚：`Refs: #123`、`BREAKING CHANGE: <影响与迁移方式>`。
+
+### 文档只写现状
+
+仓库里只保留描述**当前状态**的文档：架构、契约、规则、设计基线。
+计划、进度、决策记录、踩坑过程不进仓库——过程材料放工作区 `worknotes/`（不在任何 git 仓内），
+稳定结论回写到本文档或对应设计文档，**变更的理由写进 commit 正文**。
 
 ---
 
@@ -214,7 +262,6 @@ bash scripts/ci-local.sh --with-integration # 加 L3（需 DSN）
 | [00 总纲](./docs/架构重构/00-契约与架构重构总纲.md) | 技术栈决策 / 10 模块 / 契约 / 部署 / v1 现网事实 |
 | [03 目标架构](./docs/架构重构/03-业务域拆分与目标架构.md) | 域边界 / 依赖 / 读契约 / 事务 / 权限 |
 | [04 测试策略](./docs/架构重构/04-测试策略与可测性.md) | L1~L6 / 各域最低测试集 / golden / CI |
-| [06 清单](./docs/架构重构/06-全量重构清单.md) | **唯一权威进度表**（W0~W7） |
 | [07 数据库](./docs/架构重构/07-数据库设计-v2.md) | 12 schema / 45 表 / 约束 / 索引 |
 | [08 业务规则](./docs/架构重构/08-业务规则与流程规格.md) | 权限矩阵 / 指标 / 流程 / 状态机 / API 资源 |
 | [附录 H](./docs/架构重构/附录/H-W0执行手册.md) | 环境 / 生成链 / env / 迁移 / 部署 / 已知坑 |

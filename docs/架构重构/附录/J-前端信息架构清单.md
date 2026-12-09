@@ -1,8 +1,8 @@
 # J · 前端信息架构（IA）清单
 
-> 状态：新增（2026-12-08，W0-06 定稿）。依据负责人裁决（`.tmp/lead/W0-06-DECISIONS.md`，17 项）从 IA 草案精炼落盘。
-> 口径：本文是**前端页面/路由/守卫/feature/权限/API 的唯一清单**；与 03 §4（模块映射）、08 §0.1（权限）、08 §4（API 资源）、ADR-013（四层 + 生成客户端）一致。06 W0-06 的验收 = 本文落盘 + 03/08 回写 + 双副本 diff 0。
-> 旧实现基线：`juxfe-algo-frontend` tag `legacy-before-greenfield`（ff574ef）；旧 `src/views` 42 个文件已在 W0-08 清场，本文「旧页面列」来自 tag 内只读读取。
+> 状态：现行（2026-12-08）。
+> 口径：本文是**前端页面/路由/守卫/feature/权限/API 的唯一清单**；与 03 §4（模块映射）、08 §0.1（权限）、08 §4（API 资源）、ADR-013（四层 + 生成客户端）一致。**进度表不随仓库维护**。
+> 旧实现基线：`juxfe-algo-frontend` tag `legacy-before-greenfield`（ff574ef）；旧 `src/views` 42 个文件已清场，本文「旧页面列」来自 tag 内只读读取。
 
 ---
 
@@ -16,11 +16,11 @@
 | features | **13 个（设计口径）**：auth / users / org / team / oj / stats / rank / contest / task / culture / content / export / admin（实现落地为 15 个目录，见下表注） |
 | 旧页面覆盖 | 旧 42 个 view → 新 43 页，**无遗漏**（§7） |
 | 复用资产 | components 38 → 3 类去向；utils 30 纯函数 → `shared/utils` 或废；CSS 5 → `shared/ui/styles`（§8） |
-| 已定口径 | 原草案 7 问 + 10 缺口全部裁决为定论，见 §6（**无待定项**） |
+| 已定口径 | 见 §6（**无待定项**） |
 
 **一句话 IA**：`/login|/register`（公开）→ 壳内 6 组（浏览 / 我的 / 全站 / 团队 / 管理 / 系统）→ `/dashboard/*` 管理员 11 页（+ 扩展 `/dashboard/sync-jobs`）；所有页面只经 `features/*/index.ts` 取数，页面自身不写 HTTP。**4 条扩展路由**（团队申请 / 通知中心 / 群发新建 / 同步作业）已实现但**不计入 43 页**，见 §1 表内 `—（扩展）` 行。
 
-> 实现落地（2026-12-09，W6-01）：`src/features/` 为 15 个目录——`admin` 拆成 `admin-users/admin-roster/admin-classes/admin-ops`，`export` 目录名为 `exports`；§3 的 13 feature 是设计口径，页面-域归属不变。
+> 实现落地（2026-12-09）：`src/features/` 为 15 个目录——`admin` 拆成 `admin-users/admin-roster/admin-classes/admin-ops`，`export` 目录名为 `exports`；§3 的 13 feature 是设计口径，页面-域归属不变。
 
 ---
 
@@ -76,7 +76,7 @@
 | P28 | 公告 | `/bulletins` | `pages/bulletins` | content | S A D T（写 A D T） | `GET /api/bulletins` |
 | —（扩展） | 群发新建（异步投递 + 轮询确认） | `/broadcasts/new` | `pages/content/broadcasts/BroadcastComposePage.vue` | content | A D T（staff） | `POST /api/broadcasts`、`GET /api/broadcasts?scope=sent`（**扩展，不计入 43 页**） |
 | —（扩展） | 通知中心（群发投递收件箱） | `/messages/notifications` | `pages/content/notifications/NotificationsPage.vue` | content | S A D T | `GET /api/broadcasts?scope=received`、`PATCH /api/broadcasts/{id}/read`、`GET /api/content/unread-counts`（**扩展，不计入 43 页**） |
-| P29 | 消息中心（**完整会话**：列表+消息+已读+未读红点；W5 落地） | `/messages`、`/messages/:conversationId` | `pages/messages` | content | S A D T | `GET /api/conversations`、`/api/conversations/{id}/messages`、`POST /api/broadcasts`（staff） |
+| P29 | 消息中心（**完整会话**：列表+消息+已读+未读红点） | `/messages`、`/messages/:conversationId` | `pages/messages` | content | S A D T | `GET /api/conversations`、`/api/conversations/{id}/messages`、`POST /api/broadcasts`（staff） |
 | P30 | 全组状态（CoachOverview） | `/coach/overview` | `pages/coach-overview` | stats + org | A D T（staff） | `GET /api/classes`、`/api/classes/{id}/statistics`、`/api/users/{id}/statistics`、`/api/rankings?scope=CLASS` |
 | P31 | 403 无权限 | `/403` | `pages/forbidden` | 无（`shared/ui` NoPermission） | 全员 | 无 |
 | P32 | 404 兜底 | `/:pathMatch(.*)*` | `pages/not-found` | 无 | 全员 | 无 |
@@ -96,15 +96,15 @@
 | A09 | 任务管理 | `/dashboard/tasks` | `pages/admin/tasks` | task | `GET /api/tasks?scope=ALL`、`PATCH /api/tasks/{id}` |
 | A10 | 公告管理 | `/dashboard/bulletins` | `pages/admin/bulletins` | content | `/api/bulletins*` |
 | A11 | 运维与系统 | `/dashboard/system` | `pages/admin/system` | admin | `GET /api/operation-logs`、`GET/PATCH /api/system-configs/{key}`、`GET /healthz` |
-| —（扩展） | 同步作业（既有能力） | `/dashboard/sync-jobs` | `pages/admin/sync-jobs` | oj | `GET/POST /api/sync-jobs`（GET 列表/轮询，POST 触发重试或新建，409=已有活跃作业；W7-R36 补录；**扩展，不计入 43 页**） |
+| —（扩展） | 同步作业（既有能力） | `/dashboard/sync-jobs` | `pages/admin/sync-jobs` | oj | `GET/POST /api/sync-jobs`（GET 列表/轮询，POST 触发重试或新建，409=已有活跃作业；**扩展，不计入 43 页**） |
 
 ### 1.5 全局态（非路由页，ErrorBoundary / 守卫 / 拦截器渲染）
 
 | 态 | 触发 | 组件 | 出口 |
 | --- | --- | --- | --- |
-| 500 / 渲染异常 | ErrorBoundary（W1-F07） | `shared/ui/ErrorState` 整页变体 | 刷新 / 回首页 |
+| 500 / 渲染异常 | ErrorBoundary | `shared/ui/ErrorState` 整页变体 | 刷新 / 回首页 |
 | 会话过期 | 客户端 401 拦截（`/api/auth/session` 与登录接口豁免） | 跳 `/login?redirect=` + Toast | 登录后回跳 |
-| 维护降级 | 后端 `/healthz` 503 或全局请求失败率 | **SPA 不做全局维护页**；停机页由 Nginx 静态页承担（W1-B27）；后台 A11 仅展示 `/healthz` 状态 | — |
+| 维护降级 | 后端 `/healthz` 503 或全局请求失败率 | **SPA 不做全局维护页**；停机页由 Nginx 静态页承担；后台 A11 仅展示 `/healthz` 状态 | — |
 | 加载骨架 | 路由懒加载 | `shared/ui/LoadingState`（不整页遮罩） | — |
 
 ---
@@ -159,12 +159,12 @@
 /dashboard/tasks             A09  │
 /dashboard/bulletins         A10  │
 /dashboard/system            A11  ┘
-/dashboard/sync-jobs         —    （扩展：同步作业；W7-R36 补录，不计入 43 页）
+/dashboard/sync-jobs         —    （扩展：同步作业；不计入 43 页）
 /403                         P31
 /:pathMatch(.*)*             P32
 ```
 
-**守卫规则（`src/app/router`，W1-F03）**
+**守卫规则（`src/app/router`）**
 
 1. `meta.public = true` 仅 `/login`、`/register`；`/plugin/authorize` **不公开**（未登录 → 跳登录并带 `?redirect=`）。
 2. 全局 `beforeEach`：非 public 先 `await userStore.ensureInitialized()`（并发去重、失败不缓存）；未登录 → `/login?redirect=<fullPath>`；回跳只接受站内相对路径（防开放重定向）。
@@ -229,7 +229,7 @@
 | `shared/utils` | date / verdict / platform / role / pagination / format / validate / markdown / link / imageCompress |
 | `shared/stores` | auth（用户/角色）、theme |
 | `shared/api` | `client.ts`（openapi-fetch：credentials/CSRF/problem/request-id/401）、`types.ts`（openapi-typescript 生成） |
-| `shared/testing` | MSW handlers 基座（W1-F01） |
+| `shared/testing` | MSW handlers 基座 |
 
 ---
 
@@ -280,7 +280,7 @@
 | `/api/auth/session` | P01、全局守卫 | 否 | 否 | GET 恢复会话 |
 | `/api/auth/claim-registrations`、`/api/auth/teacher-registrations` | P02 | 否 | 否 | 201 后引导登录 |
 | `/api/plugin-authorizations*`（私有） | P03、P08 | 否 | 否 | Session+CSRF |
-| `/api/plugin/*`（公开） | **无页面** | — | — | 仅油猴脚本调用（W3d-08） |
+| `/api/plugin/*`（公开） | **无页面** | — | — | 仅油猴脚本调用 |
 | `/api/users*`、`/password-resets` | P06、P07、A02、A03 | 是 | 否 | 改 student_id → 422 |
 | `/api/classes*`、`/class-merges`、`/roster-imports*`、`/roster-templates` | P14、P19、P30、A01、A04、A05、A06 | 是 | 否 | 模板下载走 Blob |
 | `/api/teams*`、`/team-applications`、`/team-ownership-transfers` | P15、P16、P17(对象)、A07 | 是 | 否 | 审批并发 409 |
@@ -295,7 +295,7 @@
 | `POST /api/problems/resolve` | **P19**（任务项粘贴解析） | 否 | 否 | 纯函数解析，无写库 |
 | `/api/tasks*`、`/api/task-targets/*`、`/api/task-badge-counts` | P04、P17、P18、P19、A09 | 是 | 否 | ARCHIVED 只读快照 |
 | `/api/culture/*` | P12、P23、P24、P25、P26、A01、A08 | 是 | 否 | 图片 ≤2MB |
-| `/api/bulletins*`、`/api/conversations*`、`/api/broadcasts` | P28、P29、A02、A10 | 是（消息） | 可选（未读轮询） | 私信 W5 完整落地 |
+| `/api/bulletins*`、`/api/conversations*`、`/api/broadcasts` | P28、P29、A02、A10 | 是（消息） | 可选（未读轮询） | 私信完整会话 |
 | `/api/export-jobs*` | P11、P18、A06 | 是 | **是** | job 轮询 + Retry-After；Idempotency-Key 必填 |
 | `/api/operation-logs`、`/api/system-configs/{key}` | A11 | 是（日志） | 否 | 配置保存确认 |
 | `/healthz` | A11、全局维护态判定 | 否 | 否 | 仅本机/内网；前端只读 |
@@ -304,25 +304,25 @@
 
 ---
 
-## 6. 已定口径（原草案 7 问 + 10 缺口，均为最终裁决）
+## 6. 已定口径
 
 | 项 | 已定口径 |
 | --- | --- |
-| 首页路由（Q1） | `/` 即首页（P04）；不设 `/home`、不做重定向。 |
-| 旧 `/statistics` 概览页（Q2） | **删除**，信息并入 `/rank`（P13）。 |
-| 班级详情（Q3） | 独立页 `/classes/:id`（P14），可深链。 |
-| 私信 UI 范围（Q4 / G4） | **完整会话**（列表+消息+已读+未读红点），W5 落地；W1~W4 只做公告与群发投递收件箱。 |
-| 教师任务入口（Q5） | **显示**（教师可建个人任务，08 §0.1 `task.create_personal`=✅）。 |
-| 403/404（Q6 / G6） | 新增 `/403`（P31）与 404 兜底（P32）；守卫**跳转** `/403` 而非静默回首页。 |
-| 用户主页路径（Q7） | `/users/:id`（与 `/api/users/{id}` 同形）。 |
-| 成就展示（G1） | 并入资料页 `/me/profile`（P07）的「成就」卡，只渲染 `GET /api/achievements`，**不建独立路由**。 |
-| 提交流（G2） | `/me/submissions`（P10），游标分页。 |
-| 题目解析（G3） | 新增私有资源 `POST /api/problems/resolve`（OJD，W3a-06；入参 urls[]/text，出参 平台+题目 key+题名+规范化 URL；**纯函数无写库**），P19 粘贴解析依赖它（08 §4 已列）。 |
-| 维护页（G5） | SPA **不做**全局维护页；停机维护由 Nginx 静态页承担（W1-B27）；后台 A11 仅展示 `/healthz`。 |
-| 赛历（G7） | 拆两页：`/contests`（我的比赛，P20）与 `/contest-calendar`（赛历，P22）。 |
-| 插件授权页（G8） | `/plugin/authorize`（P03，SPA 内部路由）；旧 `/plugin/sync/authorize` 作废，W3d-08 按此改。 |
-| userscript 说明页（G9） | 保留 `/userscript`（P09），内容源 `pages/userscript-help`（版本/协议要求来自运行时常量），W1-F 起实现。 |
-| 用户公开字段（G10） | 公开：id/username/name/avatar_url/role/班级名/团队名/统计数字；非公开：student_id（仅本人，ADMIN/staff 按需）、email（仅 ADMIN）、OJ 账号名（仅本人与 ADMIN）；密码与令牌永不返回（08 §0.1）。 |
+| 首页路由 | `/` 即首页（P04）；不设 `/home`、不做重定向。 |
+| 旧 `/statistics` 概览页 | **删除**，信息并入 `/rank`（P13）。 |
+| 班级详情 | 独立页 `/classes/:id`（P14），可深链。 |
+| 私信 UI 范围 | **完整会话**（列表+消息+已读+未读红点）；公告与群发投递收件箱另计。 |
+| 教师任务入口 | **显示**（教师可建个人任务，08 §0.1 `task.create_personal`=✅）。 |
+| 403/404 | 新增 `/403`（P31）与 404 兜底（P32）；守卫**跳转** `/403` 而非静默回首页。 |
+| 用户主页路径 | `/users/:id`（与 `/api/users/{id}` 同形）。 |
+| 成就展示 | 并入资料页 `/me/profile`（P07）的「成就」卡，只渲染 `GET /api/achievements`，**不建独立路由**。 |
+| 提交流 | `/me/submissions`（P10），游标分页。 |
+| 题目解析 | 新增私有资源 `POST /api/problems/resolve`（OJD；入参 urls[]/text，出参 平台+题目 key+题名+规范化 URL；**纯函数无写库**），P19 粘贴解析依赖它（08 §4 已列）。 |
+| 维护页 | SPA **不做**全局维护页；停机维护由 Nginx 静态页承担；后台 A11 仅展示 `/healthz`。 |
+| 赛历 | 拆两页：`/contests`（我的比赛，P20）与 `/contest-calendar`（赛历，P22）。 |
+| 插件授权页 | `/plugin/authorize`（P03，SPA 内部路由）；旧 `/plugin/sync/authorize` 作废。 |
+| userscript 说明页 | 保留 `/userscript`（P09），内容源 `pages/userscript-help`（版本/协议要求来自运行时常量）。 |
+| 用户公开字段 | 公开：id/username/name/avatar_url/role/班级名/团队名/统计数字；非公开：student_id（仅本人，ADMIN/staff 按需）、email（仅 ADMIN）、OJ 账号名（仅本人与 ADMIN）；密码与令牌永不返回（08 §0.1）。 |
 
 ---
 
@@ -361,8 +361,8 @@
 
 | 旧文件 | 去向 |
 | --- | --- |
-| `ui/AppButton.vue`、`ui/AppModal.vue` | `shared/ui`（v11 基线，W1-F06） |
-| `states/{EmptyState,ErrorState,LoadingState,NoPermission}.vue` | `shared/ui/states`（补 LongText，W1-F05） |
+| `ui/AppButton.vue`、`ui/AppModal.vue` | `shared/ui`（v11 基线） |
+| `states/{EmptyState,ErrorState,LoadingState,NoPermission}.vue` | `shared/ui/states`（补 LongText） |
 | `ToastNotification.vue`、`toastIds.ts` | `shared/ui/toast`（事件总线改 store/composable） |
 | `BaseLayout.vue`、`Footer.vue` | `src/app/layout`（壳拆分 + 主题切换） |
 | `HeatmapCard.vue`、`heatmapUtils.ts`、`AsyncLineChart.vue`、`PlatformRows.vue` | `features/stats/components`（依赖 `utils/api` 的部分改 props） |
@@ -373,7 +373,7 @@
 | `admin/ResetPasswordDialog.vue` | `features/users/components` |
 | `auth/AuthBrand.vue` | `features/auth/components` |
 | `confirm.vue`、`LoadingOverlay.vue` | `shared/ui`（并入 AppModal / LoadingState） |
-| `__tests__/*`（3 个） | 随组件迁移或删除，由 W1-F0x 重写（附录 I §3 测试独立化） |
+| `__tests__/*`（3 个） | 随组件迁移或删除，测试按附录 I §3 独立化重写 |
 
 ### 8.2 utils（30 个非测试文件；\* = 依赖已删 api.ts，需改签名）
 
@@ -389,7 +389,7 @@
 | `trainingStatus.ts` \*、`rank.ts` \*、`statistics.ts` \* | `features/stats/utils`、`features/rank/utils` |
 | `exportQuery.ts` \*、`task.ts` \*、`taskDraft.ts` \* | `features/export/utils`、`features/task/utils` |
 | `team.ts` \*、`culture.ts` \*、`admin.ts` \*、`anno.ts` \*、`syncTime.ts` \*、`activationRefresh.ts` \* | 相应 `features/*/utils` |
-| `pluginSync.ts` \*（627 行，最大） | `features/oj/utils`；与脚本协议耦合，随 W3d-08 重写 |
+| `pluginSync.ts` \*（627 行，最大） | `features/oj/utils`；与脚本协议耦合，重写时处理 |
 | `problemPaste.ts` \* | `features/task/utils`（依赖 `POST /api/problems/resolve`） |
 | `bulletinEditor.ts`、`type.ts` | **删除**（00 §6-7；旧 stdResponse 类型由生成类型替代） |
 
@@ -400,18 +400,5 @@
 | `assets/css/theme.css`（三主题 token） | `shared/ui/styles/theme.css`（v11 基线，不动色值） |
 | `assets/css/design-system.css` | `shared/ui/styles/design-system.css` |
 | `assets/css/{table,navagation,fontsize}.css` | `shared/ui/styles/`（fontsize 仅老页兜底，新页不引） |
-| `public/userscript/*.js`（2 个，101KB bundle） | **保持不动**（W0-08 已确认源码缺失）；W3d-08 以 bundle 为 oracle 在 `packages/userscript/` 重写 |
-| `deploy/nginx/locations.inc` | 留到 W1-B27 重写 |
-
----
-
-## 9. 验收自检（对照 06 W0-06）
-
-| 验收项 | 结果 |
-| --- | --- |
-| 页面-路由-域-权限-API 清单齐备 | §1（43 页）+ §3（13 个设计 feature）+ §4（权限）+ §5（API） |
-| 含 `src/pages` 分层 | §1 pages 列 + §3 shared/features 划分 + ADR-013 四层 |
-| 含 CoachOverview 全组页 | P30 |
-| 含油猴脚本页面 | P03（授权页）+ P09（说明页）+ §5「`/api/plugin/*` 仅脚本调用」 |
-| 无未归属页面 | §7：旧 42 view 100% 归属；§6 全部口径已定，无待定项 |
-| 双副本一致 | `diff -rq docs/架构重构 juxfe-algo-backend/docs/架构重构` 0 输出 |
+| `public/userscript/*.js`（2 个，101KB bundle） | **保持不动**（已确认源码缺失）；以 bundle 为 oracle 在 `packages/userscript/` 重写 |
+| `deploy/nginx/locations.inc` | 已重写为新 `/api/` 直通 |

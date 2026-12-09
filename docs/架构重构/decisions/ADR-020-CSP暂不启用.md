@@ -4,9 +4,9 @@
 
 ## 背景
 
-- 现网 Nginx 模板未下发 Content-Security-Policy，只在 `deploy/nginx/algo-server.inc.tpl` 以注释形式说明「暂不设」，00/ADR 无正式记录（W7-R27）。
+- 现网 Nginx 模板未下发 Content-Security-Policy，只在 `deploy/nginx/algo-server.inc.tpl` 以注释形式说明「暂不设」，00/ADR 无正式记录。
 - 前端仍有内联样式来源：Vue scoped 样式编译为内联 `<style>`，主题切换依赖 `<html data-theme>`；ECharts / DOMPurify 在运行期注入 DOM。
-- 强制 CSP 需先清内联 style/script，属 W8 级改造；本轮 greenfield 上线不做，但必须显式记录取舍，避免「沉默不设」。
+- 强制 CSP 需先清内联 style/script，属较大改造；本轮 greenfield 上线不做，但必须显式记录取舍，避免「沉默不设」。
 
 ## 决定
 
@@ -28,4 +28,4 @@
 ## 后果
 
 - 不设 CSP 期间，XSS 防线依赖服务端模板 + Markdown DOMPurify + 无 `eval`，缺一层防御纵深。
-- 补齐属 W8 级工作量（前端样式体系 + 发布模板 + e2e），不阻塞本次 pre-release 上线；启用前不得宣称「已加固 CSP」。
+- 补齐属较大工作量（前端样式体系 + 发布模板 + e2e），不阻塞本次 pre-release 上线；启用前不得宣称「已加固 CSP」。
