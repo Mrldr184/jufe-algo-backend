@@ -143,6 +143,19 @@ else
   warn "nginx is not installed or not in PATH; release health checks may fail on frontend hosts"
 fi
 
+# HTTPS 站点：render-nginx 只在两项都配置且文件存在时启用 443；否则安装明文站点。
+# 生产缺证书必须显式告警（不阻断首次引导，但要让发布者看到）。
+if [[ -z "${SSL_CERT_PATH:-}" || -z "${SSL_KEY_PATH:-}" ]]; then
+  warn "SSL_CERT_PATH/SSL_KEY_PATH 未配置；render-nginx.sh 会安装明文站点（生产必须配置 HTTPS）"
+else
+  for cert_file in "${SSL_CERT_PATH}" "${SSL_KEY_PATH}"; do
+    if [[ ! -f "${cert_file}" ]]; then
+      fail "HTTPS 证书文件不存在：${cert_file}"
+    fi
+  done
+  ok "HTTPS certificate/key configured: ${SSL_CERT_PATH}"
+fi
+
 # 示例 = 校验 = 代码读取：只要求 internal/platform/config 与部署脚本真正使用的键。
 required_env=(
   APP_ROOT
