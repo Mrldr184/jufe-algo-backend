@@ -6,7 +6,9 @@ deploy_dir="$(cd "${script_dir}/.." && pwd)"
 # shellcheck disable=SC2034
 repo_dir="$(cd "${deploy_dir}/.." && pwd)"
 
-export PATH="/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin:${PATH}"
+# 保留调用方 PATH 的优先级（CI 会把 pg_dump/pg_restore 16 shim 放最前），只把
+# 系统默认路径补在末尾；否则脚本会把 shim 覆盖成 runner 自带的 PG17 客户端。
+export PATH="${PATH:-/usr/local/bin:/usr/bin:/bin}:/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin"
 
 # 1A 起是单服务（jufe-algo）+ 单库（POSTGRES_DB）。
 # 服务器上的 deploy/.env 不在 git 里，旧 .env 里只有 POSTGRES_USER_DB/POSTGRES_CORE_DB，

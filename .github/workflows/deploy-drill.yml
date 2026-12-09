@@ -294,7 +294,7 @@ jobs:
             echo "ERROR: external /healthz fell back to SPA" >&2
             exit 1
           fi
-          echo "nginx /healthz external: 404 PASS"
+          echo "nginx /healthz external: 404 PASS (source=${host_ip})"
 
           # 3) /api/ 直通：未登录 401 problem+json
           # 先打印实际状态/头/体：这一步失败时必须能从日志看出是 429/404/200/传输失败，
@@ -312,14 +312,29 @@ jobs:
           cat "${RUNNER_TEMP}/api.hdr"
           echo "--- body (first 400 bytes) ---"
           head -c 400 "${RUNNER_TEMP}/api.body" || true
-          test "${code}" = "401"
-          grep -qi '^content-type: application/problem+json' "${RUNNER_TEMP}/api.hdr"
+          if [[ "${code}" != "401" ]]; then
+            echo "ERROR: nginx /api/auth/session -> ${code}, want 401" >&2
+            exit 1
+          fi
+          if ! grep -qi '^content-type: application/problem+json' "${RUNNER_TEMP}/api.hdr"; then
+            echo "ERROR: content-type is not application/problem+json" >&2
+            grep -i '^content-type' "${RUNNER_TEMP}/api.hdr" >&2 || true
+            exit 1
+          fi
+          echo "nginx /api/auth/session: 401 problem+json PASS"
 
           # 4) 未知 /api：404 problem+json（由 Go 返回）
           code="$(curl -s -o "${RUNNER_TEMP}/unknown.body" -D "${RUNNER_TEMP}/unknown.hdr" \
             -w '%{http_code}' "${base}/api/__probe_not_found__")"
-          test "${code}" = "404"
-          grep -qi '^content-type: application/problem+json' "${RUNNER_TEMP}/unknown.hdr"
+          if [[ "${code}" != "404" ]]; then
+            echo "ERROR: unknown /api -> ${code}, want 404" >&2
+            exit 1
+          fi
+          if ! grep -qi '^content-type: application/problem+json' "${RUNNER_TEMP}/unknown.hdr"; then
+            echo "ERROR: unknown /api content-type is not problem+json" >&2
+            exit 1
+          fi
+          echo "nginx unknown /api: 404 problem+json PASS"
 
           # 5) /userscript/ 不存在路径 404，不能回落 SPA
           code="$(curl -s -o "${RUNNER_TEMP}/us.body" -w '%{http_code}' "${base}/userscript/not-found.meta.js")"
