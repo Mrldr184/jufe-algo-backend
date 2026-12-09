@@ -122,6 +122,14 @@ jobs:
           # 演练用 SPA 哨兵：若 /healthz 被 SPA try_files 兜底，body 会出现该标题。
           mkdir -p "${APP_ROOT}/frontend/dist"
           printf '<!doctype html><title>spa-fallback-sentinel</title>' > "${APP_ROOT}/frontend/dist/index.html"
+          # nginx worker（www-data）需要能遍历到 dist；runner 的 HOME/_temp 权限在 hosted VM
+          # 上可能收紧，导致 try_files 找不到 index.html 并内部重定向成环（500）。
+          chmod -R a+rX "${APP_ROOT}/frontend"
+          for d in "${HOME}" "${HOME}/work" "${RUNNER_TEMP}"; do
+            if [[ -d "${d}" ]]; then
+              chmod o+x "${d}"
+            fi
+          done
 
       - name: Static deploy contract checks
         run: |
@@ -351,11 +359,18 @@ jobs:
           echo "nginx /userscript missing: 404 not-SPA PASS"
 
           # 6) SPA 兜底仍工作（证明确实有 try_files，只是 /healthz 不被它兜底）
+          echo "site root: $(grep -E '^[[:space:]]*root ' /etc/nginx/sites-available/jufe-algo)"
+          ls -ld "${APP_ROOT}" "${APP_ROOT}/frontend" "${APP_ROOT}/frontend/dist"
+          ls -l "${APP_ROOT}/frontend/dist/index.html"
           code="$(curl -s -o "${RUNNER_TEMP}/spa.body" -w '%{http_code}' "${base}/dashboard")"
           echo "nginx SPA /dashboard -> HTTP ${code}"
           if [[ "${code}" != "200" ]]; then
             echo "ERROR: SPA /dashboard -> ${code}, want 200" >&2
             head -c 300 "${RUNNER_TEMP}/spa.body" >&2 || true
+            if [[ -f /var/log/nginx/error.log ]]; then
+              echo "--- nginx error.log ---" >&2
+              sudo tail -n 40 /var/log/nginx/error.log >&2
+            fi
             exit 1
           fi
           if ! grep -q 'spa-fallback-sentinel' "${RUNNER_TEMP}/spa.body"; then
