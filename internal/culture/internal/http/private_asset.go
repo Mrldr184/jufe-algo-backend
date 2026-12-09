@@ -83,6 +83,11 @@ func (h *PrivateHandler) PostCultureAsset(ctx context.Context, request privateap
 
 // GetCultureAsset implements GET /api/culture/assets/{id} (binary image).
 func (h *PrivateHandler) GetCultureAsset(ctx context.Context, request privateapi.GetCultureAssetRequestObject) (privateapi.GetCultureAssetResponseObject, error) {
+	// 08 §2.13: the asset bytes require a session; any logged-in role may read
+	// (the contract exposes other users' assets by id to authenticated users).
+	if _, err := h.actor(ctx); err != nil {
+		return nil, err
+	}
 	content, err := h.service.GetAssetContent(ctx, request.Id.String())
 	if err != nil {
 		return nil, cultureapp.AsProblem(err)
