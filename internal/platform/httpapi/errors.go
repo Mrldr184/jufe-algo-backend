@@ -44,6 +44,8 @@ func RequestErrorEncoder() func(http.ResponseWriter, *http.Request, error) {
 
 // RequireUser rejects anonymous requests on private routes with 401 problem+json.
 //
+// NewRouterPlatform mounts it around the whole private tree when Sessions is set,
+// so every private route (including ones added later) gets a default login gate.
 // It runs after the session middleware, so the session is already loaded.
 func RequireUser(sessions *session.Manager) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {

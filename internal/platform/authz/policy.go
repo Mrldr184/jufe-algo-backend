@@ -4,14 +4,23 @@ package authz
 type Action string
 
 const (
-	UsersRead              Action = "users.read"
-	UsersUpdateSelf        Action = "users.update_self"
-	UsersUpdateOther       Action = "users.update_other"
-	UsersDelete            Action = "users.delete"
-	UsersRoleStatus        Action = "users.role_status"
-	ClassesRead            Action = "classes.read"
-	ClassesWrite           Action = "classes.write"
-	RosterWrite            Action = "roster.write"
+	UsersRead        Action = "users.read"
+	UsersUpdateSelf  Action = "users.update_self"
+	UsersUpdateOther Action = "users.update_other"
+	UsersDelete      Action = "users.delete"
+	UsersRoleStatus  Action = "users.role_status"
+	ClassesRead      Action = "classes.read"
+	// ClassesReadStaff is the class-catalog read surface (list/detail/members).
+	// 08 §0.1 attaches the scope note "学生走统计接口，不读列表" to classes.read:
+	// students read their class through the statistics endpoints, so the catalog
+	// endpoints themselves are staff-only (STUDENT absent below means Deny).
+	ClassesReadStaff Action = "classes.read_staff"
+	ClassesWrite     Action = "classes.write"
+	RosterWrite      Action = "roster.write"
+	// RosterRead is the admin roster-batch read surface (list/detail/template).
+	// 08 §0.1 admin.roster is ADMIN-only, and the preview diff contains
+	// student_id + name + class (the P0 leak this action closes).
+	RosterRead             Action = "roster.read"
 	TeamCreateApply        Action = "team.create_apply"
 	TeamReview             Action = "team.review"
 	OJAccountBindSync      Action = "oj_account.bind_sync"
@@ -51,7 +60,9 @@ var policies = map[Action]map[Role]Constraint{
 	UsersDelete:      {RoleAdmin: Any},
 	UsersRoleStatus:  {RoleAdmin: Any},
 	ClassesRead:      {RoleStudent: Any, RoleAssistant: Any, RoleAdmin: Any, RoleTeacher: Any},
+	ClassesReadStaff: {RoleAssistant: Any, RoleAdmin: Any, RoleTeacher: Any},
 	ClassesWrite:     {RoleAdmin: Any},
+	RosterRead:       {RoleAdmin: Any},
 	RosterWrite:      {RoleAdmin: Any},
 	// 08 §0.1: 教师只读，不能建/入队。
 	TeamCreateApply: {RoleStudent: Any, RoleAssistant: Any, RoleAdmin: Any},

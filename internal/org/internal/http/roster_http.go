@@ -18,6 +18,9 @@ import (
 
 // GetRosterImports implements GET /api/roster-imports (keyset, newest first).
 func (h *PrivateHandler) GetRosterImports(ctx context.Context, request privateapi.GetRosterImportsRequestObject) (privateapi.GetRosterImportsResponseObject, error) {
+	if _, err := h.authorize(ctx, authz.RosterRead); err != nil {
+		return nil, err
+	}
 	limit, err := paginationLimit(request.Params.Limit)
 	if err != nil {
 		return nil, err
@@ -66,6 +69,9 @@ func (h *PrivateHandler) GetRosterImports(ctx context.Context, request privateap
 
 // GetRosterImport implements GET /api/roster-imports/{id}.
 func (h *PrivateHandler) GetRosterImport(ctx context.Context, request privateapi.GetRosterImportRequestObject) (privateapi.GetRosterImportResponseObject, error) {
+	if _, err := h.authorize(ctx, authz.RosterRead); err != nil {
+		return nil, err
+	}
 	batch, err := h.roster.GetBatch(ctx, request.Id.String())
 	if err != nil {
 		return nil, mapDomainError(err)
@@ -131,7 +137,10 @@ func (h *PrivateHandler) PostRosterImport(ctx context.Context, request privateap
 }
 
 // GetRosterTemplate implements GET /api/roster-templates (xlsx download).
-func (h *PrivateHandler) GetRosterTemplate(_ context.Context, request privateapi.GetRosterTemplateRequestObject) (privateapi.GetRosterTemplateResponseObject, error) {
+func (h *PrivateHandler) GetRosterTemplate(ctx context.Context, request privateapi.GetRosterTemplateRequestObject) (privateapi.GetRosterTemplateResponseObject, error) {
+	if _, err := h.authorize(ctx, authz.RosterRead); err != nil {
+		return nil, err
+	}
 	data, err := rosterTemplateXLSX(string(request.Params.Kind))
 	if err != nil {
 		return nil, err

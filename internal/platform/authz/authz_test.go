@@ -31,6 +31,16 @@ func TestMatrixSpotChecks(t *testing.T) {
 		// 学生不能进后台。
 		{"student cannot write classes", student, authz.ClassesWrite, authz.Attrs{}, false},
 		{"admin writes classes", admin, authz.ClassesWrite, authz.Attrs{}, true},
+		// 班级目录读取是 staff 面（学生走统计接口，08 §0.1 classes.read 范围注）。
+		{"student cannot read class catalog", student, authz.ClassesReadStaff, authz.Attrs{}, false},
+		{"assistant reads class catalog", assistant, authz.ClassesReadStaff, authz.Attrs{}, true},
+		{"teacher reads class catalog", teacher, authz.ClassesReadStaff, authz.Attrs{}, true},
+		{"admin reads class catalog", admin, authz.ClassesReadStaff, authz.Attrs{}, true},
+		// 名单批次读取仅 ADMIN（diff 含学号/姓名/班级，08 §0.1 admin.roster）。
+		{"student cannot read roster batch", student, authz.RosterRead, authz.Attrs{}, false},
+		{"assistant cannot read roster batch", assistant, authz.RosterRead, authz.Attrs{}, false},
+		{"teacher cannot read roster batch", teacher, authz.RosterRead, authz.Attrs{}, false},
+		{"admin reads roster batch", admin, authz.RosterRead, authz.Attrs{}, true},
 		// 学生只能改自己。
 		{"student updates self", student, authz.UsersUpdateSelf, authz.Attrs{OwnerID: "u1"}, true},
 		{"student updates other", student, authz.UsersUpdateSelf, authz.Attrs{OwnerID: "u2"}, false},

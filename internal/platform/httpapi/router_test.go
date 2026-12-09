@@ -66,20 +66,72 @@ func newTestRouter(t *testing.T, metrics httpapi.MetricsRecorder, clk clock.Cloc
 	})
 }
 
-// TestRouterMountsRouteGroups pins the 00 §3.3 split.
+// TestRouterMountsRouteGroups pins the 00 §3.3 split and the default private
+// login gate: public groups answer anonymously, the private group is 401 (not 404)
+// before the stub handler runs.
 func TestRouterMountsRouteGroups(t *testing.T) {
 	router := newTestRouter(t, nil, nil)
-	cases := []struct{ method, path string }{
-		{http.MethodGet, "/api/auth/session"},
-		{http.MethodGet, "/api/plugin/claims"},
-		{http.MethodGet, "/api/users"},
+	cases := []struct {
+		method, path string
+		want         int
+	}{
+		{http.MethodGet, "/api/auth/session", http.StatusOK},
+		{http.MethodGet, "/api/plugin/claims", http.StatusOK},
+		{http.MethodGet, "/api/users", http.StatusUnauthorized},
 	}
 	for _, testCase := range cases {
 		recorder := httptest.NewRecorder()
 		router.ServeHTTP(recorder, httptest.NewRequest(testCase.method, testCase.path, nil))
-		if recorder.Code != http.StatusOK {
-			t.Fatalf("%s %s status = %d", testCase.method, testCase.path, recorder.Code)
+		if recorder.Code != testCase.want {
+			t.Fatalf("%s %s status = %d, want %d (body=%s)",
+				testCase.method, testCase.path, recorder.Code, testCase.want, recorder.Body.String())
 		}
+	}
+}
+
+// loginCookie establishes a real scs session and returns its cookie, so a test can
+// exercise the authenticated branch through the production LoadAndSave chain.
+func loginCookie(t *testing.T, manager *session.Manager) *http.Cookie {
+	t.Helper()
+	recorder := httptest.NewRecorder()
+	login := manager.LoadAndSave(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		if _, err := manager.Login(r.Context(), "user-1", 0); err != nil {
+			t.Errorf("login: %v", err)
+		}
+	}))
+	login.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/login", nil))
+	for _, cookie := range recorder.Result().Cookies() {
+		if cookie.Name == manager.Cookie.Name {
+			return cookie
+		}
+	}
+	t.Fatal("login did not set a session cookie")
+	return nil
+}
+
+// TestRouterPrivateGroupPassesAuthenticatedRequests proves the gate is a gate and
+// not a wall: a real session reaches the private mux (the stub answers 200).
+func TestRouterPrivateGroupPassesAuthenticatedRequests(t *testing.T) {
+	manager := session.NewManager(memstore.New(), session.Options{
+		CookieName: "jufe_sid",
+		Logger:     slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	ok := func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	}
+	router := httpapi.NewRouterPlatform(httpapi.RouterDeps{
+		Private:  http.HandlerFunc(ok),
+		Sessions: manager,
+		Versions: staticVersionReader(0),
+		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	request := httptest.NewRequest(http.MethodGet, "/api/users", nil)
+	request.AddCookie(loginCookie(t, manager))
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("authenticated private request = %d, want 200 (body=%s)", recorder.Code, recorder.Body.String())
 	}
 }
 

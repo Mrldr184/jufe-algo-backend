@@ -22,11 +22,14 @@ type Router struct {
 type RouterDeps struct {
 	// Public serves /api/auth/* and /api/plugin/* (browser session or plugin token).
 	Public http.Handler
-	// Private serves the rest of /api/* behind Session -> version -> CSRF -> auth.
+	// Private serves the rest of /api/* behind the private chain
+	// Session -> CSRF -> session_version -> login gate (00 §3.3; the gate and the
+	// forced-password gateway are added by this router / the composition root).
 	Private http.Handler
 	// Health serves /healthz (outside /api, local-only).
 	Health http.HandlerFunc
-	// Sessions loads/saves the cookie session. Nil disables all session stages.
+	// Sessions loads/saves the cookie session. Nil disables all session stages and
+	// is only valid for routing-only test shims (no production caller does it).
 	Sessions *session.Manager
 	// Versions enforces session_version on every request carrying a session.
 	Versions session.VersionReader
@@ -65,7 +68,20 @@ func buildMux(deps RouterDeps) *http.ServeMux {
 		mux.Handle("/api/plugin/", deps.Public)
 	}
 	if deps.Private != nil {
-		mux.Handle("/api/", deps.Private)
+		private := deps.Private
+		// Default login gate for every private route (08 §0.1 + private.yaml root
+		// security: every operation requires sessionCookie). Mounting it here — not
+		// in each handler — makes "a new route forgot its session check" impossible.
+		//
+		// deps.Sessions == nil is a routing-only test shim (e.g. a bare private mux
+		// in the fallback tests); the production composition root
+		// (cmd/server.newRouterDeps) always passes a *session.Manager, so production
+		// always gets the gate. RequireUser runs after LoadAndSave in withSession,
+		// so the session is already loaded when it checks.
+		if deps.Sessions != nil {
+			private = RequireUser(deps.Sessions)(private)
+		}
+		mux.Handle("/api/", private)
 	}
 	if deps.Health != nil {
 		mux.HandleFunc("GET /healthz", deps.Health)
@@ -85,7 +101,14 @@ func validateSecurityDeps(deps RouterDeps) {
 	}
 }
 
-// withSession adds Session -> session_version -> CSRF (order per 00 §3.3).
+// withSession adds Session -> CSRF -> session_version.
+//
+// 00 §3.3 fixes the private order as Session -> CSRF -> handler. The
+// session_version check is an extra stage installed between CSRF and the mux, so
+// the nesting below is LoadAndSave(CSRF(RequireCurrentVersion(mux))): a stale
+// session that also lacks a CSRF token fails with CSRF_FAILED before the version
+// lookup. Keep this comment in sync with the actual nesting (the old comment had
+// version and CSRF swapped).
 func withSession(deps RouterDeps, logger *slog.Logger, next http.Handler) http.Handler {
 	if deps.Sessions == nil {
 		return next

@@ -45,8 +45,11 @@ func (h *PrivateHandler) PostClassMerge(ctx context.Context, request privateapi.
 	}), nil
 }
 
-// GetClasses implements GET /api/classes.
+// GetClasses implements GET /api/classes (staff catalog read; STUDENT 403).
 func (h *PrivateHandler) GetClasses(ctx context.Context, request privateapi.GetClassesRequestObject) (privateapi.GetClassesResponseObject, error) {
+	if _, err := h.authorize(ctx, authz.ClassesReadStaff); err != nil {
+		return nil, err
+	}
 	query := orgapp.ListQuery{}
 	if request.Params.Type != nil {
 		query.Type = string(*request.Params.Type)
@@ -103,8 +106,11 @@ func (h *PrivateHandler) DeleteClass(ctx context.Context, request privateapi.Del
 	return privateapi.DeleteClass204Response{}, nil
 }
 
-// GetClass implements GET /api/classes/{id}.
+// GetClass implements GET /api/classes/{id} (staff catalog read; STUDENT 403).
 func (h *PrivateHandler) GetClass(ctx context.Context, request privateapi.GetClassRequestObject) (privateapi.GetClassResponseObject, error) {
+	if _, err := h.authorize(ctx, authz.ClassesReadStaff); err != nil {
+		return nil, err
+	}
 	class, err := h.classes.Get(ctx, request.Id.String())
 	if err != nil {
 		return nil, mapDomainError(err)
@@ -137,8 +143,11 @@ func (h *PrivateHandler) PatchClass(ctx context.Context, request privateapi.Patc
 	return privateapi.PatchClass200JSONResponse(toAPIClass(class)), nil
 }
 
-// GetClassMembers implements GET /api/classes/{id}/members (keyset by user id).
+// GetClassMembers implements GET /api/classes/{id}/members (staff only).
 func (h *PrivateHandler) GetClassMembers(ctx context.Context, request privateapi.GetClassMembersRequestObject) (privateapi.GetClassMembersResponseObject, error) {
+	if _, err := h.authorize(ctx, authz.ClassesReadStaff); err != nil {
+		return nil, err
+	}
 	class, err := h.reader.GetClassBrief(ctx, request.Id.String())
 	if err != nil {
 		return nil, mapDomainError(err)
@@ -161,30 +170,9 @@ func (h *PrivateHandler) GetClassMembers(ctx context.Context, request privateapi
 		end = len(memberIDs)
 	}
 	pageIDs := memberIDs[start:end]
-	items := make([]privateapi.User, 0, len(pageIDs))
-	if h.users == nil {
-		return nil, problem.ErrUnavailable("用户读取端口未接线。")
-	}
-	if len(pageIDs) > 0 {
-		summaries, err := h.users.GetUsersByIDs(ctx, pageIDs)
-		if err != nil {
-			return nil, err
-		}
-		byID := make(map[string]orgapp.UserSummary, len(summaries))
-		for _, summary := range summaries {
-			byID[summary.ID] = summary
-		}
-		for _, id := range pageIDs {
-			summary, ok := byID[id]
-			if !ok {
-				continue
-			}
-			user, mapErr := toAPIUser(summary)
-			if mapErr != nil {
-				return nil, mapErr
-			}
-			items = append(items, user)
-		}
+	items, err := h.classMemberUsers(ctx, pageIDs)
+	if err != nil {
+		return nil, err
 	}
 	self := classMembersURL(class.ID, limit, request.Params.Cursor)
 	page := privateapi.UsersPage{Items: items, Self: self, First: self, Last: self}
@@ -194,4 +182,35 @@ func (h *PrivateHandler) GetClassMembers(ctx context.Context, request privateapi
 		page.Next = &next
 	}
 	return privateapi.GetClassMembers200JSONResponse(page), nil
+}
+
+// classMemberUsers renders one member page; a nil user reader fails closed.
+func (h *PrivateHandler) classMemberUsers(ctx context.Context, ids []string) ([]privateapi.User, error) {
+	if h.users == nil {
+		return nil, problem.ErrUnavailable("用户读取端口未接线。")
+	}
+	items := make([]privateapi.User, 0, len(ids))
+	if len(ids) == 0 {
+		return items, nil
+	}
+	summaries, err := h.users.GetUsersByIDs(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]orgapp.UserSummary, len(summaries))
+	for _, summary := range summaries {
+		byID[summary.ID] = summary
+	}
+	for _, id := range ids {
+		summary, ok := byID[id]
+		if !ok {
+			continue
+		}
+		user, mapErr := toAPIUser(summary)
+		if mapErr != nil {
+			return nil, mapErr
+		}
+		items = append(items, user)
+	}
+	return items, nil
 }
