@@ -105,6 +105,13 @@ func (r *ArticleRepo) ListPublished(ctx context.Context, filter cultureapp.Publi
 		}
 		params.BeforeID = &id
 	}
+	if filter.ViewerID != "" {
+		viewer, err := parseUUID(filter.ViewerID)
+		if err != nil {
+			return nil, err
+		}
+		params.ViewerID = &viewer
+	}
 	rows, err := r.q(ctx).ListPublishedArticles(ctx, params)
 	if err != nil {
 		return nil, fmt.Errorf("culture: list published articles: %w", err)

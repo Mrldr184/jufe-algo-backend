@@ -41,7 +41,7 @@ func (in UpdateArticleInput) HasAny() bool {
 //  2. staff review status (PENDING/DRAFT -> PUBLISHED|REJECTED)
 //  3. staff pin (teacher/admin; global <= 3, advisory lock + count)
 //
-// status + content in one request is 422 (Lead ruling).
+// status + content in one request is 422 (project owner ruling).
 func (s *Service) UpdateArticle(ctx context.Context, actor Actor, articleID string, input UpdateArticleInput) (ArticleDetail, error) {
 	if err := domain.CheckPatchCombination(input.Status != nil, input.HasContent()); err != nil {
 		return ArticleDetail{}, AsProblem(err)

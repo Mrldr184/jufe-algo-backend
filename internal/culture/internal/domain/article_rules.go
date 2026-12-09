@@ -96,7 +96,7 @@ func CheckContentEditable(status string) error {
 }
 
 // CheckPatchCombination forbids status and content fields in one PATCH
-// (Lead ruling: avoids "review while editing" ambiguity).
+// (project owner ruling: avoids "review while editing" ambiguity).
 func CheckPatchCombination(hasStatus, hasContent bool) error {
 	if hasStatus && hasContent {
 		return Validation("status 不能与内容字段同时提交。")
@@ -130,7 +130,7 @@ func CheckReviewTransition(from, to string) error {
 }
 
 // CheckArchive implements the DELETE rule: only PUBLISHED -> ARCHIVED;
-// ARCHIVED is idempotent; everything else is 409 (Lead ruling).
+// ARCHIVED is idempotent; everything else is 409 (project owner ruling).
 func CheckArchive(status string) error {
 	switch status {
 	case StatusArchived:

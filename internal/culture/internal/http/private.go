@@ -42,7 +42,11 @@ func (h *PrivateHandler) GetCultureArticles(ctx context.Context, request private
 	if err != nil {
 		return nil, err
 	}
-	query := cultureapp.ListArticlesQuery{PageSize: limit, Pinned: request.Params.Pinned}
+	favorited, err := favoriteFilter(request.Params.Favorited)
+	if err != nil {
+		return nil, err
+	}
+	query := cultureapp.ListArticlesQuery{PageSize: limit, Pinned: request.Params.Pinned, Favorited: favorited}
 	if request.Params.Status != nil {
 		query.Status = string(*request.Params.Status)
 	}
@@ -75,15 +79,31 @@ func (h *PrivateHandler) GetCultureArticles(ctx context.Context, request private
 	for _, article := range page.Items {
 		items = append(items, toArticleListItem(article))
 	}
-	self := articleListURL(limit, query.Status, query.Category, query.Pinned, cursorParam)
+	self := articleListURL(limit, query.Status, query.Category, favorited, query.Pinned, cursorParam)
 	result := privateapi.CultureArticlesPage{
-		Items: items, Self: self, First: articleListURL(limit, query.Status, query.Category, query.Pinned, ""), Last: self,
+		Items: items, Self: self,
+		First: articleListURL(limit, query.Status, query.Category, favorited, query.Pinned, ""),
+		Last:  self,
 	}
 	if next := nextArticleCursor(page.Items, page.HasMore, effective == domain.StatusPublished); next != "" {
-		link := articleListURL(limit, query.Status, query.Category, query.Pinned, next)
+		link := articleListURL(limit, query.Status, query.Category, favorited, query.Pinned, next)
 		result.Next = &link
 	}
 	return privateapi.GetCultureArticles200JSONResponse(result), nil
+}
+
+// favoriteFilter validates the favorited query enum. The generated enum type
+// Validate()s nothing and the query binder accepts any string, so this is the
+// only gate: "me" is the sole accepted value, everything else is 400.
+func favoriteFilter(raw *privateapi.GetCultureArticlesParamsFavorited) (string, error) {
+	if raw == nil {
+		return "", nil
+	}
+	favorited, err := domain.ValidateListFavorited(string(*raw))
+	if err != nil {
+		return "", cultureapp.AsProblem(err)
+	}
+	return favorited, nil
 }
 
 // nextArticleCursor encodes the last item of a page for the "next" link.

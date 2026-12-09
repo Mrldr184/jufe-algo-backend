@@ -35,6 +35,10 @@ const (
 	MaxPinnedArticles = 3
 )
 
+// FavoriteMe is the only accepted value of the list's favorited filter
+// (private.yaml getCultureArticles, 附录 J P12): "my favorites", nothing else.
+const FavoriteMe = "me"
+
 // Article is the domain projection handed between repo, use cases and HTTP.
 type Article struct {
 	ID            string
@@ -108,6 +112,18 @@ func ValidateListStatus(raw string) (string, error) {
 		return raw, nil
 	default:
 		return "", InvalidArgument("status 参数不合法。")
+	}
+}
+
+// ValidateListFavorited validates the favorited list filter ("" = no filter).
+// The generated enum type does not validate itself, so this is the only gate:
+// any value other than "me" is 400 INVALID_ARGUMENT (contract description).
+func ValidateListFavorited(raw string) (string, error) {
+	switch raw {
+	case "", FavoriteMe:
+		return raw, nil
+	default:
+		return "", InvalidArgument("favorited 只接受 me。")
 	}
 }
 

@@ -97,9 +97,14 @@ type StatusUpdate struct {
 }
 
 // PublishedFilter is the PUBLISHED, non-HONOR keyset page (pinned, sort_at, id).
+//
+// ViewerID is the optional favorites filter: empty means "no filter", otherwise
+// only articles the user has a culture.favorites row for are returned. It does
+// not change the sort key or cursor shape (08 §2.13, 附录 J P12).
 type PublishedFilter struct {
 	Category     string
 	Pinned       *bool
+	ViewerID     string
 	BeforeID     string
 	BeforePinned bool
 	BeforeSortAt *time.Time

@@ -7,7 +7,7 @@ import (
 )
 
 // DeleteArticle implements DELETE /api/culture/articles/{id}: archive, never
-// physical delete (08 §2.13 #6, Lead ruling).
+// physical delete (08 §2.13 #6, project owner ruling).
 //
 // PUBLISHED -> ARCHIVED; ARCHIVED is idempotent; PENDING/REJECTED/DRAFT -> 409.
 // Archiving detaches honor entries from the article in the same transaction.

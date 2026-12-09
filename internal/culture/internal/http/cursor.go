@@ -130,7 +130,11 @@ func stringOrEmpty(value *string) string {
 }
 
 // articleListURL rebuilds the current filter query for page links.
-func articleListURL(limit int, status, category string, pinned *bool, cursor string) string {
+//
+// Every filter that changes the result set must be echoed back (self/first/next),
+// including favorited=me: dropping it on the next link would silently turn page 2
+// into the unfiltered list.
+func articleListURL(limit int, status, category, favorited string, pinned *bool, cursor string) string {
 	query := url.Values{}
 	query.Set("limit", strconv.Itoa(limit))
 	if status != "" {
@@ -138,6 +142,9 @@ func articleListURL(limit int, status, category string, pinned *bool, cursor str
 	}
 	if category != "" {
 		query.Set("category", category)
+	}
+	if favorited != "" {
+		query.Set("favorited", favorited)
 	}
 	if pinned != nil {
 		query.Set("pinned", strconv.FormatBool(*pinned))
