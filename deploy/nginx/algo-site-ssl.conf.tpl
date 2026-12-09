@@ -21,9 +21,10 @@ server {
 }
 
 server {
-    # 新版 nginx 推荐 listen + 独立 http2 指令（旧 listen ... http2 已 deprecated，会产生 warn）。
-    listen 443 ssl;
-    http2 on;
+    # 兼容性优先：`http2 on;` 需要 nginx >= 1.25.1，而 Ubuntu 22.04/24.04 自带 1.18/1.24；
+    # 用 `listen ... http2` 在 1.18~1.24 可用，1.25+ 仅产生 deprecated warn（仍生效）。
+    # 待服务器 nginx 升到 1.25+ 后再切独立指令（届时改这一处）。
+    listen 443 ssl http2;
     server_name ${DOMAIN};
 
     ssl_certificate     ${SSL_CERT_PATH};
