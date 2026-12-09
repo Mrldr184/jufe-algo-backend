@@ -4,7 +4,7 @@
 #
 # 用法：
 #   bash deploy/scripts/db-restore.sh --dump <algo.dump|db-*.tar.gz|db-*目录> \
-#       [--target-db NAME] [--yes] [--allow-production] [--no-verify]
+#       [--target-db NAME] [--yes] [--no-verify]
 #
 # 行为：
 #   1. 支持裸 .dump、backup-db.sh 产出的 db-<时间戳>.tar.gz，或解包后的目录；
@@ -17,7 +17,7 @@
 #
 # 生产库保护（禁止误覆盖）：
 #   目标库等于生产库 POSTGRES_DB 时**硬拒绝**；本脚本永远只恢复到新库名，恢复并校验通过后
-#   打印人工切换命令（先停服、二次确认后再 rename）。灾难恢复流程见 QUICKSTART §6。
+#   打印人工切换命令（先停服、二次确认后再 rename）。演练/恢复流程见 QUICKSTART §5。
 # =============================================================================
 set -euo pipefail
 
@@ -36,7 +36,7 @@ workdir=""
 usage() {
   cat <<'USAGE'
 用法: bash deploy/scripts/db-restore.sh --dump <algo.dump|db-*.tar.gz|db-*目录>
-        [--target-db NAME] [--yes] [--allow-production] [--no-verify]
+        [--target-db NAME] [--yes] [--no-verify]
 
   --dump PATH          备份文件/目录（必填）
   --target-db NAME     恢复到的目标库（默认 <POSTGRES_DB>_restore_<时间戳>）
