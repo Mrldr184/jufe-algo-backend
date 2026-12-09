@@ -35,7 +35,7 @@ func (l Limits) Resolve(requested int) (int, error) {
 		return l.Default, nil
 	}
 	if requested < 1 || requested > l.Max {
-		return 0, problem.ErrInvalid(fmt.Sprintf("参数 limit 必须在 1..%d 之间。", l.Max))
+		return 0, problem.ErrInvalid(fmt.Sprintf("每页数量需在 1 到 %d 之间。", l.Max))
 	}
 	return requested, nil
 }
@@ -57,11 +57,11 @@ const DefaultCursorTTL = 24 * time.Hour
 // EncodeCursor serializes a continuation key with an expiry stamp.
 func EncodeCursor(key string, expiry time.Time) (string, error) {
 	if key == "" {
-		return "", problem.ErrInternal("empty cursor key")
+		return "", problem.ErrInternal("分页参数无效，请刷新页面重试。")
 	}
 	payload, err := json.Marshal(Cursor{Version: cursorVersion, Expiry: expiry.Unix(), Key: key})
 	if err != nil {
-		return "", problem.ErrInternal("encode cursor")
+		return "", problem.ErrInternal("分页参数无效，请刷新页面重试。")
 	}
 	return base64.RawURLEncoding.EncodeToString(payload), nil
 }
@@ -90,7 +90,7 @@ func DecodeCursor(raw string, now time.Time) (Cursor, error) {
 		return Cursor{}, problem.ErrInvalid("参数 cursor 不合法。")
 	}
 	if cursor.Expiry <= now.Unix() {
-		return Cursor{}, problem.ErrInvalid("参数 cursor 已过期，请重新从第一页开始。")
+		return Cursor{}, problem.ErrInvalid("列表已过期，请刷新页面重新加载。")
 	}
 	return cursor, nil
 }

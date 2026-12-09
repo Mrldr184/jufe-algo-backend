@@ -98,7 +98,7 @@ func (s *IdempotencyStore) Complete(ctx context.Context, scope IdempotencyScope,
 			"WHERE user_id = $1 AND method = $2 AND path = $3 AND key_hash = $4",
 		scope.UserID, scope.Method, scope.Path, hashKey(scope.Key), stateCompleted, statusCode, resultID)
 	if err != nil {
-		return problem.ErrInternal("idempotency complete failed")
+		return problem.ErrInternal("请求重复，请稍后重试。")
 	}
 	return nil
 }
@@ -115,7 +115,7 @@ func (s *IdempotencyStore) DeleteExpired(ctx context.Context) (int64, error) {
 // validateScope rejects incomplete scopes early (programming errors, 500 not 4xx).
 func validateScope(scope IdempotencyScope) error {
 	if scope.UserID == uuid.Nil || scope.Method == "" || scope.Path == "" || scope.Key == "" {
-		return problem.ErrInternal("incomplete idempotency scope")
+		return problem.ErrInternal("请求重复，请稍后重试。")
 	}
 	return nil
 }
@@ -139,7 +139,7 @@ func (s *IdempotencyStore) tryClaim(ctx context.Context, scope IdempotencyScope)
 		return false, nil
 	}
 	if err != nil {
-		return false, problem.ErrInternal("idempotency begin failed")
+		return false, problem.ErrInternal("请求重复，请稍后重试。")
 	}
 	return true, nil
 }
@@ -159,7 +159,7 @@ func (s *IdempotencyStore) previousOutcome(ctx context.Context, scope Idempotenc
 		return IdempotencyOutcome{}, nil
 	}
 	if err != nil {
-		return IdempotencyOutcome{}, problem.ErrInternal("idempotency lookup failed")
+		return IdempotencyOutcome{}, problem.ErrInternal("请求重复，请稍后重试。")
 	}
 	if storedHash != scope.Fingerprint {
 		return IdempotencyOutcome{}, problem.New(problem.IdempotencyKeyReused,

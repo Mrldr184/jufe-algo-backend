@@ -85,7 +85,7 @@ func PathUUID(r *http.Request, name string) (uuid.UUID, error) {
 	raw := r.PathValue(name)
 	id, err := uuid.Parse(raw)
 	if err != nil {
-		return uuid.Nil, problem.ErrInvalid(fmt.Sprintf("路径参数 %s 不是合法 ID。", name))
+		return uuid.Nil, problem.ErrInvalid("链接无效，请返回列表重新进入。")
 	}
 	return id, nil
 }

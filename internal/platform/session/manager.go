@@ -99,17 +99,17 @@ func (m *Manager) CSRFToken(ctx context.Context) string { return m.GetString(ctx
 // Returns the CSRF token the client must echo in X-CSRF-Token.
 func (m *Manager) Login(ctx context.Context, userID string, sessionVersion int) (string, error) {
 	if userID == "" {
-		return "", problem.ErrInternal("login with empty user id")
+		return "", problem.ErrInternal("会话操作失败，请重新登录。")
 	}
 	if err := m.RenewToken(ctx); err != nil {
-		return "", problem.ErrInternal("rotate session token")
+		return "", problem.ErrInternal("会话操作失败，请重新登录。")
 	}
 	m.Clear(ctx)
 	m.Put(ctx, keyUserID, userID)
 	m.Put(ctx, keyVersion, sessionVersion)
 	token, err := NewCSRFToken()
 	if err != nil {
-		return "", problem.ErrInternal("issue csrf token")
+		return "", problem.ErrInternal("会话操作失败，请重新登录。")
 	}
 	m.Put(ctx, keyCSRF, token)
 	return token, nil
@@ -131,7 +131,7 @@ func (m *Manager) SetSessionVersion(ctx context.Context, version int) {
 // anonymous request is safe and needs no special case.
 func (m *Manager) Logout(ctx context.Context) error {
 	if err := m.Destroy(ctx); err != nil {
-		return problem.ErrInternal("destroy session")
+		return problem.ErrInternal("会话操作失败，请重新登录。")
 	}
 	return nil
 }

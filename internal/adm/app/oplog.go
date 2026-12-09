@@ -119,7 +119,7 @@ func resolveOperationLogLimit(limit int) (int, error) {
 		return OperationLogDefaultLimit, nil
 	}
 	if limit < 1 || limit > OperationLogMaxLimit {
-		return 0, problem.ErrInvalid(fmt.Sprintf("参数 limit 必须在 1..%d 之间。", OperationLogMaxLimit))
+		return 0, problem.ErrInvalid(fmt.Sprintf("每页数量需在 1 到 %d 之间。", OperationLogMaxLimit))
 	}
 	return limit, nil
 }

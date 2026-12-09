@@ -58,7 +58,7 @@ responses:
               type: about:blank
               title: CSRF failed
               status: 403
-              detail: 缺少或无效的 X-CSRF-Token。
+              detail: 页面校验已过期，请刷新后重试。
               instance: /api/auth/session
               code: CSRF_FAILED
               trace_id: 0192f0c4-7a3b-7c4d-8e9f-0123456789ab

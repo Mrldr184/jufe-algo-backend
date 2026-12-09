@@ -63,7 +63,7 @@ func CSRF(config CSRFConfig) func(http.Handler) http.Handler {
 				return
 			}
 			if !validToken(config.Sessions, r) {
-				problem.Write(w, r, problem.FromError(problem.ErrCSRF("缺少或无效的 X-CSRF-Token。")))
+				problem.Write(w, r, problem.FromError(problem.ErrCSRF("页面校验已过期，请刷新后重试。")))
 				return
 			}
 			next.ServeHTTP(w, r)
