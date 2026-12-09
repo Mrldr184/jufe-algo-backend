@@ -70,7 +70,7 @@ export DATA_DIR=./data                     # dev 可省略，默认 ./data
 export BOOTSTRAP_ADMIN_PASSWORD='change-me' # 仅 seed 读取
 ```
 
-注意：**没有 `SESSION_SECRET`**；生产 `APP_ENV=prod` 时 `DATA_DIR` 必须是绝对路径。`deploy/.env.example` 仍带 v1 注释，键名以 [deploy/ENV.md](./deploy/ENV.md) 为准。
+注意：**没有 `SESSION_SECRET`**；生产 `APP_ENV=prod` 时 `DATA_DIR` 必须是绝对路径。`deploy/.env.example` 已是 greenfield 口径（无 Redis / 旧目录），键名仍以 [deploy/ENV.md](./deploy/ENV.md) 为准。
 
 ### 3. 迁移、种子、启动
 
@@ -119,9 +119,9 @@ L3 每个测试包自建 `algo_test_*` 数据库并 DROP；未设置 DSN 时自�
 
 - 进程只读环境变量（systemd `EnvironmentFile`），不读 YAML；完整变量见 [deploy/ENV.md](./deploy/ENV.md) 与 [附录 H §6](./docs/架构重构/附录/H-W0执行手册.md)。
 - 关键项：`DATABASE_URL`（必填）、`APP_ENV`、`DATA_DIR`（prod 必填绝对路径）、`HTTP_ADDR`、`METRICS_ADDR`（仅 loopback）、`BOOTSTRAP_ADMIN_*`（仅 seed）、`UPLOAD_DIR` / `EXPORT_DIR`。
-- greenfield 部署：`/opt/jufe-algo/{bin,conf,data,logs}` + systemd；发布 = **构建 → `jufe-algo migrate` → 重启 `serve` → `/healthz` 200**；迁移失败中止发布；每日备份 + 恢复演练。
+- greenfield 部署：`/opt/jufe-algo/{tracker,frontend,bin,conf,data,infra,backups}` + systemd（日志进 journald，无 `logs/`）；发布 = **构建 → `jufe-algo migrate` → 重启 `serve` → `/healthz` 200**；迁移失败中止发布；每日备份 + 恢复演练。
 - **不承诺回滚旧版本**（ADR-016）；发布失败就修。禁止在服务器上手改 Nginx / systemd / 部署脚本；`deploy/.env` 不进 git、不能丢。
-- `deploy/QUICKSTART.md` 与 [DEPLOYMENT.md](./DEPLOYMENT.md) 仍是 v1 稿；greenfield 契约以 [00 §8](./docs/架构重构/00-契约与架构重构总纲.md) 与 [附录 H §9](./docs/架构重构/附录/H-W0执行手册.md) 为准，部署脚本随 W7-05 收口。
+- 部署文档（greenfield）：[DEPLOYMENT.md](./DEPLOYMENT.md)（一页部署）、[OPERATIONS.md](./OPERATIONS.md)（日常运维）、[deploy/QUICKSTART.md](./deploy/QUICKSTART.md)（装机 / 排障）；环境变量以 [deploy/ENV.md](./deploy/ENV.md) 为准，部署契约见 [00 §8](./docs/架构重构/00-契约与架构重构总纲.md) 与 [附录 H §9](./docs/架构重构/附录/H-W0执行手册.md)。
 
 ## 文档
 
@@ -132,6 +132,8 @@ L3 每个测试包自建 `algo_test_*` 数据库并 DROP；未设置 DSN 时自�
 | [00 总纲](./docs/架构重构/00-契约与架构重构总纲.md) / [03 架构](./docs/架构重构/03-业务域拆分与目标架构.md) | 技术栈与域边界 |
 | [06 清单](./docs/架构重构/06-全量重构清单.md) | 唯一权威进度表 |
 | [07 数据库](./docs/架构重构/07-数据库设计-v2.md) / [08 业务规则](./docs/架构重构/08-业务规则与流程规格.md) | 12 schema / 45 表；权限 / 指标 / 流程 / API |
+| [DEPLOYMENT.md](./DEPLOYMENT.md) | 一页部署：拓扑 / 目录 / 环境变量 / 发布与回滚 / v1 切换 / 备份恢复 |
+| [OPERATIONS.md](./OPERATIONS.md) | 日常运维：备份与恢复演练 / 巡检 / 日志 / 指标 / 证书 / 故障处理 |
 | [CHANGELOG.md](./CHANGELOG.md) | 版本变更历史 |
 
 ## 开源协议与上游

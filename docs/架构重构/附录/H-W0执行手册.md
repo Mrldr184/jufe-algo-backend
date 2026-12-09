@@ -233,28 +233,49 @@ verify-integration:  # docker PG16 + go test -tags=integration ./...
 
 **Nginx（W1-B27 重写，替代旧 locations.inc）**：
 - `/api/` → `proxy_pass http://127.0.0.1:8000`（**路径不改写**）；`/userscript/` → 静态；其余 → SPA `try_files $uri /index.html`。
+- `/healthz` 用精确 `location = /healthz`：`map $remote_addr $healthz_allowed` 只放行 `127.0.0.1`/`::1`，其余 `return 404`；**绝不能落到 SPA try_files**（否则外网探针拿到 200 HTML，监控永远看不到故障）。
 - **登录限流只对 POST**：用 `map $request_method $login_key { default ""; POST $binary_remote_addr; }` + `limit_req_zone $login_key zone=algo_login ...`（空 key 不计入），避免 GET `/api/auth/session` 被 5r/m 误伤；认领/教师注册按 IP 5r/m；插件 claim/token 5r/m（burst 15）。
 - 精确匹配先于前缀：`location = /api/auth/session`、`/api/auth/claim-registrations`、`/api/plugin/claims`、`/api/plugin/tokens` 分别挂上述 zone。
 - 普通 `/api/` 30r/s burst 60；`client_max_body_size 8m`（上传/名单）；`proxy_read_timeout 120s`（导出创建/长查询）。
-- 错误页：429/413/502/504 → `error_page ... = @problem_json` + `deploy/nginx/problem/{429,413,502,504}.json`（固定 type/code/title/status）；`trace_id` 不能由 Nginx 动态写，由 Go 日志用 `$request_id` 关联；`limit_req_status 429`；安全头（HSTS/CSP 按现状）。
+- 错误页：429/413/502/504 → `error_page <code> /problem/<code>.json;` + `deploy/nginx/problem/{429,413,502,504}.json`（固定 type/code/title/status）。**不带 `=`**：带 `=` 会把响应码改写成静态文件的 200，错误页必须保留原状态码；`trace_id` 不能由 Nginx 动态写，由 Go 日志用 `$request_id` 关联；`limit_req_status 429`；安全头（HSTS/CSP 按现状）。
 - 同源部署，不需要 CORS；Cookie Secure 依赖 HTTPS（IP 证书）。
 
-**systemd**：
+**systemd（与 `deploy/systemd/jufe-algo.service.tpl` 对齐，2026-12-09）**：
 
 ```ini
+[Unit]
+Description=JUFE Algo backend (greenfield monolith, serve subcommand)
+After=network-online.target docker.service
+Wants=network-online.target docker.service
+StartLimitIntervalSec=60
+StartLimitBurst=10
+
 [Service]
-ExecStart=/opt/jufe-algo/bin/jufe-algo serve
-EnvironmentFile=/opt/jufe-algo/conf/.env
-WorkingDirectory=/opt/jufe-algo
+Type=simple
 User=jufe
-Restart=on-failure
-TimeoutStopSec=40
+Group=jufe
+WorkingDirectory=/opt/jufe-algo
+ExecStart=/opt/jufe-algo/bin/jufe-algo serve
+# 唯一 EnvironmentFile：deploy/scripts/render-env.sh 渲染的 0600 文件；
+# 不要再叠加 tracker/deploy/.env（后加载会覆盖 HTTP_ADDR 等键）。
+EnvironmentFile=-/opt/jufe-algo/conf/.env
 KillSignal=SIGTERM
+TimeoutStopSec=60
+KillMode=mixed
+Restart=on-failure
+RestartSec=3
 LimitNOFILE=65535
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
 ```
 
-- 目录：`/opt/jufe-algo/{bin,conf,data/{uploads,exports},logs}`；conf/.env 0600；uploads/exports 0700。
-- 备份：每日 pg_dump + data 目录同步；恢复演练见 06 W7-06。
+- `TimeoutStopSec=60` = HTTP Shutdown（≤10s）+ River.Stop（≤15s，失败再 StopAndCancel ≤15s）+ 余量；`Restart=on-failure` 覆盖非 0 退出 / 被信号杀死 / 启动超时，配 `StartLimit*` 防崩溃循环。
+- unit 由 `deploy/scripts/deploy-backend.sh` 用 `envsubst` + `install 0644` 安装；另装 `jufe-algo-healthcheck.{service,timer}`（每 10 分钟 `status.sh --cron`）与 `wust-db-backup.{service,timer}`（每日 `backup-db.sh`）。**不要手改** `/etc/systemd/system/`，改模板后重跑部署。
+- 目录：`/opt/jufe-algo/{tracker,frontend,bin,conf,data/{uploads,exports},infra,backups/{database,release-<时间戳>}}`；账号 `jufe:jufe`；`conf/.env` 0600；`data`（含 uploads/exports）0700；**日志只进 journald，没有 `logs/` 目录**。
+- 备份：每日 `pg_dump`（`backup-db.sh`，默认与生产同盘，OSS 钩子可选未配）；**`data/` 文件目录暂无自动备份**；恢复演练见后端仓根 `OPERATIONS.md` §2。
 
 ## 10. 已知代码坑（W0-04 必须逐条验证）
 
