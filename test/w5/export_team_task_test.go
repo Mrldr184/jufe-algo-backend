@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -148,6 +149,24 @@ func downloadZip(t *testing.T, s *w5Stack, owner, jobID string) map[string][]byt
 	return entries
 }
 
+// exportFilename decodes the RFC 5987 download name of one artifact.
+func exportFilename(t *testing.T, s *w5Stack, owner, jobID string) string {
+	t.Helper()
+	resp := s.get(t, filePath(jobID), owner)
+	requireStatus(t, resp, http.StatusOK)
+	disposition := resp.Header.Get("Content-Disposition")
+	const marker = "filename*=UTF-8''"
+	index := strings.Index(disposition, marker)
+	if index < 0 {
+		t.Fatalf("Content-Disposition = %q, want RFC 5987 filename*", disposition)
+	}
+	decoded, err := url.PathUnescape(disposition[index+len(marker):])
+	if err != nil {
+		t.Fatalf("decode filename*: %v", err)
+	}
+	return decoded
+}
+
 // requireW5ZipMember asserts BOM + header + expected data-row count.
 func requireW5ZipMember(t *testing.T, entries map[string][]byte, name string, dataRows int, header string) {
 	t.Helper()
@@ -270,6 +289,12 @@ func TestExportTaskArchivedSnapshot(t *testing.T) {
 	taskID := seedW5Task(t, s, "W5 归档导出任务", adminID, "ARCHIVED", "")
 	archiveW5Task(t, s, taskID, "W5 归档导出任务", adminID, []uuid.UUID{first, second})
 
+	// 归档后任务行标题即使被改动，导出也必须用快照标题（08 §2.11-4）。
+	if _, err := s.Pool.Exec(context.Background(),
+		"UPDATE task.tasks SET title = '篡改后的标题' WHERE id = $1", taskID); err != nil {
+		t.Fatalf("tamper archived task title: %v", err)
+	}
+
 	// 归档后：甲转班、丙加入、乙退出——快照成员仍是 甲/乙。
 	if _, err := s.Pool.Exec(context.Background(),
 		"UPDATE org.memberships SET admin_class_id = NULL WHERE user_id = $1", first); err != nil {
@@ -298,6 +323,10 @@ func TestExportTaskArchivedSnapshot(t *testing.T) {
 	requireW5ZipMember(t, entries, "2202500302-乙.csv", 0, exportCSVHeader)
 	if _, exists := entries["2202500303-丙.csv"]; exists {
 		t.Fatal("member who joined after archiving must not appear in an ARCHIVED export")
+	}
+	filename := exportFilename(t, s, adminID, jobID)
+	if !strings.Contains(filename, "W5 归档导出任务-历史做题记录-") || strings.Contains(filename, "篡改后的标题") {
+		t.Fatalf("archived export filename = %q, want the frozen task title", filename)
 	}
 }
 

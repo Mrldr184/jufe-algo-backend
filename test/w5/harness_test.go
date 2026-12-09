@@ -364,7 +364,15 @@ func (a w5TaskSourceAdapter) TaskBrief(ctx context.Context, taskID string) (expo
 		}
 		return exportapp.TaskBrief{}, false, err
 	}
-	return exportapp.TaskBrief{ID: brief.ID, Title: brief.Title, Status: brief.Status}, true, nil
+	title := brief.Title
+	if brief.Status == "ARCHIVED" {
+		if snapshot, ok, snapErr := a.reader.TaskSnapshot(ctx, taskID); snapErr != nil {
+			return exportapp.TaskBrief{}, false, snapErr
+		} else if ok {
+			title = snapshot.Title
+		}
+	}
+	return exportapp.TaskBrief{ID: brief.ID, Title: title, Status: brief.Status}, true, nil
 }
 
 func (a w5TaskSourceAdapter) TaskMembers(ctx context.Context, taskID string) ([]exportapp.TaskMember, error) {

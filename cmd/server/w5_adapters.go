@@ -166,7 +166,17 @@ func (a taskSourceAdapter) TaskBrief(ctx context.Context, taskID string) (export
 		}
 		return exportapp.TaskBrief{}, false, err
 	}
-	return exportapp.TaskBrief{ID: brief.ID, Title: brief.Title, Status: brief.Status}, true, nil
+	title := brief.Title
+	if brief.Status == "ARCHIVED" {
+		// 08 §2.11-4: an archived export reads the frozen title from the snapshot,
+		// not the live row. TaskMembers below already returns frozen membership.
+		if snapshot, ok, snapErr := a.reader.TaskSnapshot(ctx, taskID); snapErr != nil {
+			return exportapp.TaskBrief{}, false, snapErr
+		} else if ok {
+			title = snapshot.Title
+		}
+	}
+	return exportapp.TaskBrief{ID: brief.ID, Title: title, Status: brief.Status}, true, nil
 }
 
 // TaskMembers returns current members for ACTIVE tasks and the frozen snapshot
