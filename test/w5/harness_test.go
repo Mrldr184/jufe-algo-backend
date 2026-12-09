@@ -48,7 +48,9 @@ import (
 	"jufe-algo/internal/platform/ids"
 	"jufe-algo/internal/platform/problem"
 	"jufe-algo/internal/task"
+	taskapp "jufe-algo/internal/task/app"
 	"jufe-algo/internal/team"
+	teamapp "jufe-algo/internal/team/app"
 	"jufe-algo/test/testutil"
 )
 
@@ -134,9 +136,11 @@ type w5Stack struct {
 	Pool *pgxpool.Pool
 	Log  *slog.Logger
 
-	IAM *iam.Module
-	Org *org.Module
-	OJD *ojdata.Module
+	IAM  *iam.Module
+	Org  *org.Module
+	OJD  *ojdata.Module
+	Task *task.Module
+	Team *team.Module
 
 	Culture *culture.Module
 	Content *content.Module
@@ -191,6 +195,18 @@ func newW5Stack(t *testing.T) *w5Stack {
 			return ojdataapp.Principal{}, nil
 		},
 	})
+	teamModule := team.New(team.Deps{
+		Database: database, Clock: clk, IDs: idGen, Audit: auditWriter, Logger: logger,
+		Users: iamModule.Reader,
+	})
+	taskModule := task.New(task.Deps{
+		Database: database, Clock: clk, IDs: idGen, Audit: auditWriter, Logger: logger,
+		Classes:       orgModule.Reader,
+		Teams:         w5TaskTeamDirectory{reader: teamModule.Reader},
+		Users:         iamModule.Reader,
+		JudgeSource:   ojdataModule.TaskJudge,
+		SyncWatermark: nil,
+	})
 
 	cultureModule := culture.New(culture.Deps{
 		DB: database, Sessions: headerSession{}, Clock: clk, IDs: idGen,
@@ -212,6 +228,8 @@ func newW5Stack(t *testing.T) *w5Stack {
 		Sessions:    headerSession{},
 		Identities:  iamIdentityAdapter{reader: iamModule.Reader},
 		Org:         orgReaderAdapter{reader: orgModule.Reader},
+		Team:        w5TeamSourceAdapter{reader: teamModule.Reader},
+		Task:        w5TaskSourceAdapter{reader: taskModule.Reader},
 		Submissions: submissionAdapter{service: ojdataModule.Export},
 		Enqueuer:    exportEnqueuer,
 		ExportDir:   t.TempDir(),
@@ -232,7 +250,7 @@ func newW5Stack(t *testing.T) *w5Stack {
 	}
 	return &w5Stack{
 		t: t, DSN: dsn, DB: database, Pool: pool, Log: logger,
-		IAM: iamModule, Org: orgModule, OJD: ojdataModule,
+		IAM: iamModule, Org: orgModule, OJD: ojdataModule, Task: taskModule, Team: teamModule,
 		Culture: cultureModule, Content: contentModule, Export: exportModule, Adm: admModule,
 		ExportEnqueuer: exportEnqueuer, BroadcastEnqueuer: broadcastEnqueuer,
 		HTTP: newPrivateHTTPHandler(handlers, logger),
@@ -301,6 +319,70 @@ func (a orgReaderAdapter) GetUserOrg(ctx context.Context, userID string) (export
 	}
 	if userOrg.ElectiveClass != nil {
 		out.ElectiveClassID = userOrg.ElectiveClass.ID
+	}
+	return out, nil
+}
+
+// w5TaskTeamDirectory adapts TEAM's Reader to TASK's TeamDirectory port.
+type w5TaskTeamDirectory struct{ reader *teamapp.Reader }
+
+func (d w5TaskTeamDirectory) TeamBrief(ctx context.Context, teamID string) (taskapp.TeamBrief, bool, error) {
+	brief, ok, err := d.reader.TeamBrief(ctx, teamID)
+	if err != nil || !ok {
+		return taskapp.TeamBrief{}, ok, err
+	}
+	return taskapp.TeamBrief{ID: brief.ID, Name: brief.Name, Status: brief.Status, LeaderID: brief.LeaderID}, true, nil
+}
+
+func (d w5TaskTeamDirectory) ListTeamMembers(ctx context.Context, teamID string) ([]string, error) {
+	return d.reader.ListTeamMembers(ctx, teamID)
+}
+
+// w5TeamSourceAdapter implements export/app.TeamSource on TEAM's Reader.
+type w5TeamSourceAdapter struct{ reader *teamapp.Reader }
+
+func (a w5TeamSourceAdapter) TeamBrief(ctx context.Context, teamID string) (exportapp.TeamBrief, bool, error) {
+	brief, ok, err := a.reader.TeamBrief(ctx, teamID)
+	if err != nil || !ok {
+		return exportapp.TeamBrief{}, ok, err
+	}
+	return exportapp.TeamBrief{ID: brief.ID, Name: brief.Name, Status: brief.Status}, true, nil
+}
+
+func (a w5TeamSourceAdapter) ListTeamMembers(ctx context.Context, teamID string) ([]string, error) {
+	return a.reader.ListTeamMembers(ctx, teamID)
+}
+
+// w5TaskSourceAdapter implements export/app.TaskSource on TASK's Reader.
+type w5TaskSourceAdapter struct{ reader *task.Reader }
+
+func (a w5TaskSourceAdapter) TaskBrief(ctx context.Context, taskID string) (exportapp.TaskBrief, bool, error) {
+	brief, err := a.reader.TaskBrief(ctx, taskID)
+	if err != nil {
+		if boundary := problem.AsError(taskapp.AsProblem(err)); boundary != nil && boundary.Code == problem.NotFound {
+			return exportapp.TaskBrief{}, false, nil
+		}
+		return exportapp.TaskBrief{}, false, err
+	}
+	title := brief.Title
+	if brief.Status == "ARCHIVED" {
+		if snapshot, ok, snapErr := a.reader.TaskSnapshot(ctx, taskID); snapErr != nil {
+			return exportapp.TaskBrief{}, false, snapErr
+		} else if ok {
+			title = snapshot.Title
+		}
+	}
+	return exportapp.TaskBrief{ID: brief.ID, Title: title, Status: brief.Status}, true, nil
+}
+
+func (a w5TaskSourceAdapter) TaskMembers(ctx context.Context, taskID string) ([]exportapp.TaskMember, error) {
+	members, err := a.reader.TaskMembers(ctx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]exportapp.TaskMember, 0, len(members))
+	for _, member := range members {
+		out = append(out, exportapp.TaskMember{UserID: member.UserID, Name: member.Name})
 	}
 	return out, nil
 }

@@ -46,10 +46,15 @@ type FailureKind string
 
 // Worker failure codes written to export_jobs.error_code.
 const (
-	FailureTooLarge          FailureKind = "TOO_LARGE"
+	FailureTooLarge FailureKind = "TOO_LARGE"
+	// FailureTargetUnavailable is the historical fallback: a queued job whose
+	// target type this build cannot resolve (pre-TEAM/TASK jobs, unknown kinds).
 	FailureTargetUnavailable FailureKind = "UNSUPPORTED_TARGET"
-	FailureEmptyScope        FailureKind = "EMPTY_SCOPE"
-	FailureInternal          FailureKind = "INTERNAL"
+	// FailureTargetGone is a TEAM/TASK target that disappeared or changed state
+	// between create and execution (team dissolved, task gone; 08 §2.15-2).
+	FailureTargetGone FailureKind = "TARGET_UNAVAILABLE"
+	FailureEmptyScope FailureKind = "EMPTY_SCOPE"
+	FailureInternal   FailureKind = "INTERNAL"
 )
 
 // RuleError wraps a boundary error with the worker's stable classification.
@@ -83,9 +88,17 @@ func FailureKindOf(err error) FailureKind {
 	return FailureInternal
 }
 
-// ErrTargetUnavailable is the explicit 422 for TEAM/TASK until W4 readers land.
+// ErrTargetUnavailable is the historical fallback for a target kind this build
+// cannot resolve (it maps to FAILED error_code=UNSUPPORTED_TARGET).
 func ErrTargetUnavailable() error {
 	return ruleError(FailureTargetUnavailable, problem.ErrUnprocessable("该导出目标类型暂不可用，请稍后再试。"))
+}
+
+// ErrTargetGone is the worker failure for a TEAM/TASK target that no longer
+// allows an export at execution time. It is never shown to a client (creation
+// hides existence behind 403), so only the stable error_code matters.
+func ErrTargetGone() error {
+	return ruleError(FailureTargetGone, problem.ErrUnprocessable("导出目标在排队后已不可用。"))
 }
 
 // ErrEmptyScope is the 422 for a target with no members or an empty platform set.

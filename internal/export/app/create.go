@@ -22,7 +22,7 @@ import (
 type createTarget struct {
 	members   []string
 	students  int
-	scopeName string // class name for the ZIP file name (CLASS only)
+	scopeName string // class/team/task name for the ZIP file name
 }
 
 // Create validates and queues one export job. The handler renders 202 + Location.
@@ -49,8 +49,13 @@ func (s *Service) Create(ctx context.Context, actor Actor, in domain.CreateInput
 }
 
 // authorizeCreate applies the 08 §0.1 matrix. The ASSISTANT CLASS scope is the
-// caller's own ELECTIVE class only（助教限本人选班班）, resolved through ORG;
-// TEAM/TASK cannot be scoped yet (the explicit 422 follows).
+// caller's own ELECTIVE class only（助教限本人选班班）, resolved through ORG.
+//
+// TEAM/TASK are staff-only: neither TEAM's TeamBrief nor TASK's TaskBrief carries
+// the target classes, so an assistant's「本人选班班」scope cannot be proven
+// without reading another domain's internals. The conservative ruling (Lead,
+// 2026-12-09) is therefore to deny every ASSISTANT TEAM/TASK creation with 403;
+// ADMIN/TEACHER pass through the policy table's Any constraint.
 func (s *Service) authorizeCreate(ctx context.Context, actor Actor, in domain.CreateInput) error {
 	switch in.TargetType {
 	case domain.TargetUser:
@@ -72,10 +77,10 @@ func (s *Service) authorizeCreate(ctx context.Context, actor Actor, in domain.Cr
 		return domain.AuthorizeCreate(actor.Principal(), domain.TargetClass,
 			authz.Attrs{InAssistantScope: inScope})
 	default:
-		// Role gate only: the target kind is unavailable, so there is no scope to
-		// resolve; a STUDENT is still denied by the policy table.
+		// TEAM/TASK: staff-only. InAssistantScope=false denies an ASSISTANT while
+		// ADMIN/TEACHER remain allowed by the policy table.
 		return domain.AuthorizeCreate(actor.Principal(), in.TargetType,
-			authz.Attrs{InAssistantScope: true})
+			authz.Attrs{InAssistantScope: false})
 	}
 }
 
@@ -117,9 +122,67 @@ func (s *Service) resolveCreateTarget(ctx context.Context, actor Actor, in domai
 			return createTarget{}, err
 		}
 		return s.sizedTarget(ctx, members, brief.Name, query)
+	case domain.TargetTeam:
+		if s.deps.Team == nil {
+			return createTarget{}, problem.ErrUnavailable("团队读取端口未接线。")
+		}
+		members, name, err := s.teamScope(ctx, *in.TargetID)
+		if err != nil {
+			return createTarget{}, err
+		}
+		return s.sizedTarget(ctx, members, name, query)
+	case domain.TargetTask:
+		if s.deps.Task == nil {
+			return createTarget{}, problem.ErrUnavailable("任务读取端口未接线。")
+		}
+		members, name, err := s.taskScope(ctx, *in.TargetID)
+		if err != nil {
+			return createTarget{}, err
+		}
+		return s.sizedTarget(ctx, members, name, query)
 	default:
 		return createTarget{}, domain.ErrTargetUnavailable()
 	}
+}
+
+// teamScope resolves one ACTIVE team's current members. Missing, invisible or
+// dissolved targets all render as 403 (no existence leak, contract text).
+func (s *Service) teamScope(ctx context.Context, teamID uuid.UUID) ([]string, string, error) {
+	brief, ok, err := s.deps.Team.TeamBrief(ctx, teamID.String())
+	if err != nil {
+		return nil, "", err
+	}
+	if !ok || brief.Status != "ACTIVE" {
+		return nil, "", domain.ErrForbiddenTarget()
+	}
+	members, err := s.deps.Team.ListTeamMembers(ctx, teamID.String())
+	if err != nil {
+		return nil, "", err
+	}
+	return members, brief.Name, nil
+}
+
+// taskScope resolves one TASK export. ACTIVE tasks use live membership; ARCHIVED
+// tasks use TASK's frozen snapshot through the same reader (08 §2.11-4). The
+// archived title is the task row's immutable title, so TaskBrief is still the
+// single source for the ZIP name.
+func (s *Service) taskScope(ctx context.Context, taskID uuid.UUID) ([]string, string, error) {
+	brief, ok, err := s.deps.Task.TaskBrief(ctx, taskID.String())
+	if err != nil {
+		return nil, "", err
+	}
+	if !ok || (brief.Status != "ACTIVE" && brief.Status != "ARCHIVED") {
+		return nil, "", domain.ErrForbiddenTarget()
+	}
+	members, err := s.deps.Task.TaskMembers(ctx, taskID.String())
+	if err != nil {
+		return nil, "", err
+	}
+	ids := make([]string, 0, len(members))
+	for _, member := range members {
+		ids = append(ids, member.UserID)
+	}
+	return ids, brief.Title, nil
 }
 
 // sizedTarget enforces 1..300 members and the 200k row estimate (422).

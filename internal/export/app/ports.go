@@ -47,6 +47,22 @@ type OrgSource interface {
 	GetUserOrg(ctx context.Context, userID string) (UserOrg, error)
 }
 
+// TeamSource is TEAM's cross-domain read surface for the TEAM target (08 §2.15):
+// the team header plus its current member ids. Two methods only, and no member
+// PII beyond the ids the export already needs.
+type TeamSource interface {
+	TeamBrief(ctx context.Context, teamID string) (TeamBrief, bool, error)
+	ListTeamMembers(ctx context.Context, teamID string) ([]string, error)
+}
+
+// TaskSource is TASK's cross-domain read surface for the TASK target. Two
+// methods only: TASK's reader already applies the ARCHIVED snapshot semantics to
+// TaskMembers (08 §2.11-4), so the export never re-resolves a frozen membership.
+type TaskSource interface {
+	TaskBrief(ctx context.Context, taskID string) (TaskBrief, bool, error)
+	TaskMembers(ctx context.Context, taskID string) ([]TaskMember, error)
+}
+
 // SubmissionSource is OJD's export read model (08 §2.15 #5: 零假行).
 type SubmissionSource interface {
 	ExportPage(ctx context.Context, userID string, query ExportQuery, after ExportCursor, limit int) ([]ExportRow, ExportCursor, error)

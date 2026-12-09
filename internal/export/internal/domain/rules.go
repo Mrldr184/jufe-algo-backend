@@ -208,16 +208,15 @@ func validPlatform(value string) bool {
 	}
 }
 
-// EnsureSupportedTarget rejects target types this slice cannot resolve yet.
-// TEAM/TASK readers land with W4; until then the contract surfaces 422.
+// EnsureSupportedTarget rejects target types this build cannot resolve. All four
+// contract targets are supported; the fallback remains for a future/unknown value
+// so the worker keeps its historical UNSUPPORTED_TARGET classification.
 func EnsureSupportedTarget(t TargetType) error {
 	switch t {
-	case TargetUser, TargetClass:
+	case TargetUser, TargetClass, TargetTeam, TargetTask:
 		return nil
-	case TargetTeam, TargetTask:
-		return ErrTargetUnavailable()
 	default:
-		return problem.ErrInvalid("target_type 只允许 USER、CLASS、TEAM 或 TASK。")
+		return ErrTargetUnavailable()
 	}
 }
 

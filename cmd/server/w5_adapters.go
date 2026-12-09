@@ -15,6 +15,10 @@ import (
 	iamapp "jufe-algo/internal/iam/app"
 	ojdataapp "jufe-algo/internal/ojdata/app"
 	orgapp "jufe-algo/internal/org/app"
+	"jufe-algo/internal/platform/problem"
+	taskmodule "jufe-algo/internal/task"
+	taskapp "jufe-algo/internal/task/app"
+	teamapp "jufe-algo/internal/team/app"
 )
 
 // iamIdentityAdapter implements export/app.IdentitySource on IAM's reader.
@@ -120,4 +124,77 @@ func (a submissionAdapter) CountExportRows(ctx context.Context, userIDs []string
 	return a.service.CountExportRows(ctx, userIDs, ojdataapp.ExportQuery{
 		From: query.From, To: query.To, Platforms: query.Platforms, OnlyAC: query.OnlyAC,
 	})
+}
+
+// --- TEAM/TASK export targets (W5-04/05) ------------------------------------
+
+// teamSourceAdapter implements export/app.TeamSource on TEAM's Reader.
+type teamSourceAdapter struct {
+	reader *teamapp.Reader
+}
+
+// TeamBrief projects the team header; missing/dissolved teams stay ok=false and
+// the EXP use case renders the contract's 403 (no existence leak).
+func (a teamSourceAdapter) TeamBrief(ctx context.Context, teamID string) (exportapp.TeamBrief, bool, error) {
+	brief, ok, err := a.reader.TeamBrief(ctx, teamID)
+	if err != nil || !ok {
+		return exportapp.TeamBrief{}, ok, err
+	}
+	return exportapp.TeamBrief{ID: brief.ID, Name: brief.Name, Status: brief.Status}, true, nil
+}
+
+// ListTeamMembers returns the current team member ids (TEAM export members).
+func (a teamSourceAdapter) ListTeamMembers(ctx context.Context, teamID string) ([]string, error) {
+	return a.reader.ListTeamMembers(ctx, teamID)
+}
+
+// taskSourceAdapter implements export/app.TaskSource on TASK's Reader.
+//
+// TASK's Reader already returns snapshot membership for ARCHIVED tasks, so the
+// export gets 08 §2.11-4 semantics without reading task.* itself.
+type taskSourceAdapter struct {
+	reader *taskmodule.Reader
+}
+
+// TaskBrief projects the task header; a missing task stays ok=false (403 at the
+// EXP boundary).
+func (a taskSourceAdapter) TaskBrief(ctx context.Context, taskID string) (exportapp.TaskBrief, bool, error) {
+	brief, err := a.reader.TaskBrief(ctx, taskID)
+	if err != nil {
+		if taskNotFound(err) {
+			return exportapp.TaskBrief{}, false, nil
+		}
+		return exportapp.TaskBrief{}, false, err
+	}
+	title := brief.Title
+	if brief.Status == "ARCHIVED" {
+		// 08 §2.11-4: an archived export reads the frozen title from the snapshot,
+		// not the live row. TaskMembers below already returns frozen membership.
+		if snapshot, ok, snapErr := a.reader.TaskSnapshot(ctx, taskID); snapErr != nil {
+			return exportapp.TaskBrief{}, false, snapErr
+		} else if ok {
+			title = snapshot.Title
+		}
+	}
+	return exportapp.TaskBrief{ID: brief.ID, Title: title, Status: brief.Status}, true, nil
+}
+
+// TaskMembers returns current members for ACTIVE tasks and the frozen snapshot
+// for ARCHIVED ones.
+func (a taskSourceAdapter) TaskMembers(ctx context.Context, taskID string) ([]exportapp.TaskMember, error) {
+	members, err := a.reader.TaskMembers(ctx, taskID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]exportapp.TaskMember, 0, len(members))
+	for _, member := range members {
+		out = append(out, exportapp.TaskMember{UserID: member.UserID, Name: member.Name})
+	}
+	return out, nil
+}
+
+// taskNotFound classifies TASK's domain NOT_FOUND through its problem mapping.
+func taskNotFound(err error) bool {
+	boundary := problem.AsError(taskapp.AsProblem(err))
+	return boundary != nil && boundary.Code == problem.NotFound
 }

@@ -396,6 +396,23 @@ func TestExportLimits(t *testing.T) {
 	requireProblem(t, s.postJSONWith(t, "/api/export-jobs", student,
 		map[string]any{"target_type": "USER", "format": "CSV"},
 		map[string]string{"Idempotency-Key": "limit-key-0002"}), http.StatusUnprocessableEntity, "UNPROCESSABLE")
+
+	// TEAM/TASK 目标走同一 300 人 / 20 万行预检：单人 20 万行同样 422。
+	leader := s.seedUser(t, "STUDENT", "上限队长", "exp_limit_leader", nil)
+	bigTeam := seedW5Team(t, s, "上限测试队", leader, uuid.MustParse(student))
+	requireProblem(t, s.postJSONWith(t, "/api/export-jobs", admin,
+		map[string]any{"target_type": "TEAM", "target_id": bigTeam.String(), "format": "CSV"},
+		map[string]string{"Idempotency-Key": "limit-key-0003"}), http.StatusUnprocessableEntity, "UNPROCESSABLE")
+
+	limitTask := seedW5Task(t, s, "上限测试任务", admin, "ACTIVE", "")
+	if _, err := s.Pool.Exec(context.Background(),
+		"INSERT INTO task.task_targets (id, task_id, target_type, target_id) VALUES ($1, $2, 'USER', $3)",
+		uuid.New(), limitTask, student); err != nil {
+		t.Fatalf("seed task user target: %v", err)
+	}
+	requireProblem(t, s.postJSONWith(t, "/api/export-jobs", admin,
+		map[string]any{"target_type": "TASK", "target_id": limitTask, "format": "CSV"},
+		map[string]string{"Idempotency-Key": "limit-key-0004"}), http.StatusUnprocessableEntity, "UNPROCESSABLE")
 }
 
 // TestExportDownloadStates covers 08 §2.15-3 and private.yaml export-jobs/{id}/file:

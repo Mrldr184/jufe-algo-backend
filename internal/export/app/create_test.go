@@ -118,3 +118,39 @@ func statusOf(err error) int {
 	}
 	return 0
 }
+
+// TestAuthorizeCreateTeamTaskIsStaffOnly pins the W5-04/05 security ruling:
+// TEAM/TASK targets never resolve an assistant's class scope, so an ASSISTANT is
+// always denied; ADMIN/TEACHER pass the policy table's Any constraint and STUDENT
+// stays denied.
+func TestAuthorizeCreateTeamTaskIsStaffOnly(t *testing.T) {
+	targetID := uuid.New()
+	for _, target := range []domain.TargetType{domain.TargetTeam, domain.TargetTask} {
+		in := domain.CreateInput{TargetType: target, TargetID: &targetID, Format: domain.FormatCSV}
+		cases := []struct {
+			name   string
+			actor  Actor
+			status int // 0 = allowed
+		}{
+			{"assistant denied", Actor{ID: uuid.New(), Role: authz.RoleAssistant}, 403},
+			{"student denied", Actor{ID: uuid.New(), Role: authz.RoleStudent}, 403},
+			{"admin allowed", Actor{ID: uuid.New(), Role: authz.RoleAdmin}, 0},
+			{"teacher allowed", Actor{ID: uuid.New(), Role: authz.RoleTeacher}, 0},
+		}
+		for _, tc := range cases {
+			t.Run(string(target)+"/"+tc.name, func(t *testing.T) {
+				service := &Service{deps: Deps{}}
+				err := service.authorizeCreate(context.Background(), tc.actor, in)
+				if tc.status == 0 {
+					if err != nil {
+						t.Fatalf("%s %s: unexpected error: %v", target, tc.name, err)
+					}
+					return
+				}
+				if statusOf(err) != tc.status {
+					t.Fatalf("%s %s error = %v, want %d", target, tc.name, err, tc.status)
+				}
+			})
+		}
+	}
+}

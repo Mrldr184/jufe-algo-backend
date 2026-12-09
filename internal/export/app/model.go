@@ -91,6 +91,26 @@ type ClassBrief struct {
 	Name string
 }
 
+// TeamBrief is the TEAM projection needed to resolve a TEAM export.
+type TeamBrief struct {
+	ID     string
+	Name   string
+	Status string
+}
+
+// TaskBrief is the TASK header projection needed to resolve a live TASK export.
+type TaskBrief struct {
+	ID     string
+	Title  string
+	Status string
+}
+
+// TaskMember is one resolved (or frozen) TASK member.
+type TaskMember struct {
+	UserID string
+	Name   string
+}
+
 // UserOrg is the caller's current class membership (assistant scope check).
 type UserOrg struct {
 	AdminClassID    string

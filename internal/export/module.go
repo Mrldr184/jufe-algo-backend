@@ -37,6 +37,10 @@ type Deps struct {
 	Identities app.IdentitySource
 	// Org is ORG's cross-domain reader (CLASS members, assistant scope).
 	Org app.OrgSource
+	// Team is TEAM's cross-domain reader (TEAM member resolution).
+	Team app.TeamSource
+	// Task is TASK's cross-domain reader (TASK member resolution, snapshot-aware).
+	Task app.TaskSource
 	// Submissions is OJD's export read model (real rows only, zero fake rows).
 	Submissions app.SubmissionSource
 	// Enqueuer inserts the River job inside the caller's ambient transaction.
@@ -86,7 +90,8 @@ func New(deps Deps) *Module {
 	source := func(ctx context.Context) exportrepo.DBTX { return deps.Database.Querier(ctx) }
 	store := repo.New(source)
 	service := app.NewService(app.Deps{
-		Repo: store, Identities: deps.Identities, Org: deps.Org, Submissions: deps.Submissions,
+		Repo: store, Identities: deps.Identities, Org: deps.Org, Team: deps.Team,
+		Task: deps.Task, Submissions: deps.Submissions,
 		Enqueuer: deps.Enqueuer, Tx: deps.Database, Clock: deps.Clock, IDs: deps.IDs,
 		Audit: deps.Audit, Files: files, Logger: deps.Logger,
 	})

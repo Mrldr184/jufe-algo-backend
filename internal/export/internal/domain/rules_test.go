@@ -138,17 +138,23 @@ func TestMembersAndRowsLimits(t *testing.T) {
 }
 
 func TestEnsureSupportedTarget(t *testing.T) {
-	if err := domain.EnsureSupportedTarget(domain.TargetUser); err != nil {
-		t.Fatalf("USER should be supported: %v", err)
-	}
-	if err := domain.EnsureSupportedTarget(domain.TargetClass); err != nil {
-		t.Fatalf("CLASS should be supported: %v", err)
-	}
-	for _, target := range []domain.TargetType{domain.TargetTeam, domain.TargetTask} {
-		err := domain.EnsureSupportedTarget(target)
-		if err == nil || problemStatus(t, err) != 422 {
-			t.Fatalf("%s must be 422 while W4 readers are missing, got %v", target, err)
+	for _, target := range []domain.TargetType{
+		domain.TargetUser, domain.TargetClass, domain.TargetTeam, domain.TargetTask,
+	} {
+		if err := domain.EnsureSupportedTarget(target); err != nil {
+			t.Fatalf("%s should be supported: %v", target, err)
 		}
+	}
+	// Unknown values keep the historical worker fallback (UNSUPPORTED_TARGET).
+	err := domain.EnsureSupportedTarget("OTHER")
+	if err == nil || problemStatus(t, err) != 422 {
+		t.Fatalf("unknown target error = %v, want 422 rule error", err)
+	}
+	if kind := domain.FailureKindOf(err); kind != domain.FailureTargetUnavailable {
+		t.Fatalf("unknown target failure kind = %s, want %s", kind, domain.FailureTargetUnavailable)
+	}
+	if kind := domain.FailureKindOf(domain.ErrTargetGone()); kind != domain.FailureTargetGone {
+		t.Fatalf("target gone failure kind = %s, want %s", kind, domain.FailureTargetGone)
 	}
 }
 
