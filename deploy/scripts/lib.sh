@@ -21,10 +21,9 @@ apply_compat_defaults() {
   # jufe-algo-healthcheck.timer；旧 .env 没有该变量时用这个默认值。
   export HEALTHCHECK_TIMER_ON_CALENDAR="${HEALTHCHECK_TIMER_ON_CALENDAR:-*:0/10}"
 
-  # 历史做题记录导出（PR2）：旧 .env 没有这两个变量时补默认值，保证渲染/预检/进程同一口径
-  # （进程侧另有 ./data/exports 兜底；EXPORT_ENABLED 缺省 true）。
-  export EXPORT_ENABLED="${EXPORT_ENABLED:-true}"
-  export EXPORT_DIR="${EXPORT_DIR:-${APP_ROOT:-/opt/wust-algo}/data/exports}"
+  # 导出目录：greenfield 进程只读 EXPORT_DIR（缺省从 DATA_DIR 派生）；部署侧统一落到
+  # ${APP_ROOT}/data/exports，保证渲染/预检/进程同一口径。
+  export EXPORT_DIR="${EXPORT_DIR:-${APP_ROOT:-/opt/jufe-algo}/data/exports}"
 }
 
 load_env() {
@@ -102,4 +101,80 @@ psql_db_query() {
   PGPASSWORD="${POSTGRES_PASSWORD}" psql -X -v ON_ERROR_STOP=1 \
     -h "${POSTGRES_HOST}" -p "${POSTGRES_PORT}" -U "${POSTGRES_USER}" \
     -d "${db}" -tA -c "${sql}"
+}
+
+# ---------------------------------------------------------------- 部署链共用助手（greenfield）
+# load_conf_env：把 render-env.sh 生成的 ${APP_ROOT}/conf/.env 读进当前进程环境。
+# 用于「不经过 systemd」的一次性命令（migrate / seed）；值不打印到终端。
+load_conf_env() {
+  local file="${1:-${APP_ROOT}/conf/.env}"
+  if [[ ! -f "${file}" ]]; then
+    echo "ERROR: 缺少 ${file}（先运行 deploy/scripts/render-env.sh）" >&2
+    return 1
+  fi
+  set -a
+  # shellcheck disable=SC1090,SC1091
+  source "${file}"
+  set +a
+}
+
+# db_exists <db>：维护库上判断目标数据库是否存在。
+db_exists() {
+  local db="$1"
+  [[ "$(psql_admin_query "SELECT count(*) FROM pg_database WHERE datname = '${db}'")" == "1" ]]
+}
+
+# terminate_db_connections <db>：DROP/恢复前踢掉目标库上的其它连接。
+terminate_db_connections() {
+  local db="$1"
+  psql_admin_query "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '${db}' AND pid <> pg_backend_pid()" >/dev/null
+}
+
+# count_user_tables <db>：统计库里非系统 schema 的普通表数量（含 goose 表）。
+count_user_tables() {
+  local db="$1"
+  psql_db_query "${db}" "SELECT count(*) FROM pg_tables WHERE schemaname NOT IN ('pg_catalog', 'information_schema')"
+}
+
+# assert_migratable_db <db>：只允许「空库」或「已有 goose 版本表的受管库」跑 migrate。
+# greenfield 不兼容旧库：非空但没有 goose 表的库必须人工处理，绝不混入 greenfield schema。
+assert_migratable_db() {
+  local db="$1"
+  require_safe_db_identifier "${db}" "POSTGRES_DB"
+  if ! db_exists "${db}"; then
+    echo "ERROR: 数据库 ${db} 不存在；先创建数据库（deploy-backend.sh 会自动建库）" >&2
+    return 1
+  fi
+  local has_goose tables
+  has_goose="$(psql_db_query "${db}" "SELECT to_regclass('public.goose_db_version') IS NOT NULL")"
+  tables="$(count_user_tables "${db}")"
+  if [[ "${has_goose}" != "t" && "${tables}" != "0" ]]; then
+    echo "ERROR: 数据库 ${db} 非空（${tables} 张表）且没有 goose 版本表（非受管库）。" >&2
+    echo "greenfield 不兼容旧库结构：请先备份，并按 OPERATIONS 手册把旧库改名/清理后再发布。" >&2
+    return 1
+  fi
+  return 0
+}
+
+# db_fingerprint_sql：表级「行数 + 内容指纹」SQL（备份/恢复校验共用，PG11+）。
+# 指纹 = sum(hashtextextended(行文本, 0))；空表记 0。输出格式为 psql -tA 的
+# schema.table|row_count|fingerprint，供 diff 逐行比对。
+db_fingerprint_sql() {
+  cat <<'SQL'
+SELECT n.nspname || '.' || c.relname || '|' ||
+       ((xpath('/row/c/text()', q.xml))[1])::text || '|' ||
+       ((xpath('/row/h/text()', q.xml))[1])::text
+FROM pg_class c
+JOIN pg_namespace n ON n.oid = c.relnamespace
+CROSS JOIN LATERAL (
+  SELECT query_to_xml(
+    format('SELECT count(*)::bigint AS c, coalesce(sum(hashtextextended(t::text, 0)), 0)::text AS h FROM %I.%I t',
+           n.nspname, c.relname),
+    false, true, '') AS xml
+) q
+WHERE c.relkind = 'r'
+  AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+  AND n.nspname NOT LIKE 'pg_toast%'
+ORDER BY 1;
+SQL
 }

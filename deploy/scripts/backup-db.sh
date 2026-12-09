@@ -1,4 +1,11 @@
 #!/usr/bin/env bash
+# backup-db.sh — PostgreSQL 单库逻辑备份（greenfield）
+#
+# 产出：${DB_BACKUP_DIR}/db-<时间戳>.tar.gz
+#   ├── algo.dump          pg_dump --format=custom --no-owner --no-privileges
+#   ├── SHA256SUMS         dump 校验
+#   └── FINGERPRINTS.tsv   表级 count(*) + 内容指纹（sum(hashtextextended(row::text,0))）
+# 「latest」软链指向最新归档。恢复与指纹比对见 deploy/scripts/db-restore.sh（W7-06）。
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -123,6 +130,30 @@ if [[ ! -s "${dump_file}" ]]; then
   exit 1
 fi
 sha256sum "${dump_file}" > "${backup_dir}/SHA256SUMS"
+
+# 表级 count + 内容指纹（W7-F09 / W7-06）：备份内容的「可复算」基线。
+# db-restore.sh 恢复后重算同一 SQL 并逐行 diff；不一致即判定恢复不可用。
+# 说明：先 dump 后指纹，备份窗口内的写入可能造成极小偏差；生产备份安排在低峰执行。
+echo "Recording table-level counts and content fingerprints..."
+fingerprints_file="${backup_dir}/FINGERPRINTS.tsv"
+{
+  echo 'table_name|row_count|fingerprint'
+  if [[ "${use_postgres_container}" == "true" ]]; then
+    docker exec wust-algo-postgres env PGPASSFILE="${container_pgpass}" psql \
+      -X -v ON_ERROR_STOP=1 -U "${POSTGRES_USER}" -d "${dump_db}" -tA \
+      -c "$(db_fingerprint_sql)"
+  else
+    PGPASSFILE="${pgpass_file}" psql \
+      -X -v ON_ERROR_STOP=1 \
+      -h "${POSTGRES_HOST}" -p "${POSTGRES_PORT}" -U "${POSTGRES_USER}" \
+      -d "${dump_db}" -tA -c "$(db_fingerprint_sql)"
+  fi
+} > "${fingerprints_file}"
+if [[ "$(wc -l < "${fingerprints_file}")" -le 1 ]]; then
+  echo "ERROR: fingerprints file contains no table rows: ${fingerprints_file}" >&2
+  exit 1
+fi
+echo "Fingerprints: ${fingerprints_file} ($(( $(wc -l < "${fingerprints_file}") - 1 )) table(s))"
 
 # 压缩归档：一个 db-<时间戳>.tar.gz 对应一次备份，方便保留清理与后续 OSS 单对象上传。
 echo "Compressing database backup: ${archive_file}"
