@@ -188,8 +188,8 @@ func TestIntegrationDeleteChainPurgesEightDomains(t *testing.T) {
 
 // deleteChainSeed holds the ids the assertions need.
 type deleteChainSeed struct {
-	adminID, studentID, otherID  string
-	classID, electiveID          string
+	adminID, studentID, otherID string
+	classID, electiveID         string
 	teamID, applicationID       string
 	accountID, authorizationID  string
 	runID, contestID            string
@@ -210,7 +210,7 @@ func seedDeleteChain(t *testing.T, pool *pgxpool.Pool, exportDir string) deleteC
 		runID: uuid.NewString(), contestID: uuid.NewString(),
 		articleByStudent: uuid.NewString(), articleID: uuid.NewString(),
 		broadcastID: uuid.NewString(),
-		taskID: uuid.NewString(), itemID: uuid.NewString(),
+		taskID:      uuid.NewString(), itemID: uuid.NewString(),
 		auditID: uuid.NewString(), exportJobID: uuid.NewString(),
 	}
 	ctx := context.Background()

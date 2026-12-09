@@ -21,15 +21,30 @@ import (
 type deleteFakeUsers struct{ target app.User }
 
 func (f deleteFakeUsers) FindByID(context.Context, string) (app.User, error) { return f.target, nil }
-func (f deleteFakeUsers) FindByUsername(context.Context, string) (app.User, error) { return app.User{}, errors.New("unused") }
-func (f deleteFakeUsers) FindByStudentID(context.Context, string) (app.User, error) { return app.User{}, errors.New("unused") }
+func (f deleteFakeUsers) FindByUsername(context.Context, string) (app.User, error) {
+	return app.User{}, errors.New("unused")
+}
+func (f deleteFakeUsers) FindByStudentID(context.Context, string) (app.User, error) {
+	return app.User{}, errors.New("unused")
+}
 
-type deleteFakeWriter struct{ softDeleted string; at time.Time }
+type deleteFakeWriter struct {
+	softDeleted string
+	at          time.Time
+}
 
-func (w *deleteFakeWriter) Insert(context.Context, app.NewUser) (app.User, error) { return app.User{}, errors.New("unused") }
-func (w *deleteFakeWriter) UpdateProfile(context.Context, string, string, string) (app.User, error) { return app.User{}, errors.New("unused") }
-func (w *deleteFakeWriter) UpdatePassword(context.Context, app.PasswordUpdate) error { return errors.New("unused") }
-func (w *deleteFakeWriter) UpdateRoleStatus(context.Context, string, string, string) error { return errors.New("unused") }
+func (w *deleteFakeWriter) Insert(context.Context, app.NewUser) (app.User, error) {
+	return app.User{}, errors.New("unused")
+}
+func (w *deleteFakeWriter) UpdateProfile(context.Context, string, string, string) (app.User, error) {
+	return app.User{}, errors.New("unused")
+}
+func (w *deleteFakeWriter) UpdatePassword(context.Context, app.PasswordUpdate) error {
+	return errors.New("unused")
+}
+func (w *deleteFakeWriter) UpdateRoleStatus(context.Context, string, string, string) error {
+	return errors.New("unused")
+}
 func (w *deleteFakeWriter) SoftDelete(_ context.Context, userID string, at time.Time) error {
 	w.softDeleted, w.at = userID, at
 	return nil
@@ -45,7 +60,9 @@ func (t *deleteFakeTx) WithTx(ctx context.Context, fn func(context.Context) erro
 	t.inTx = true
 	err := fn(ctx)
 	t.inTx = false
-	if err == nil { t.committed = true }
+	if err == nil {
+		t.committed = true
+	}
 	return err
 }
 
@@ -68,7 +85,11 @@ func (p deleteFakePurger) DeleteUserData(context.Context, string) error {
 	return p.err
 }
 
-type deleteFakeFiles struct { calls int; inTxWhenCalled bool; tx *deleteFakeTx }
+type deleteFakeFiles struct {
+	calls          int
+	inTxWhenCalled bool
+	tx             *deleteFakeTx
+}
 
 func (f *deleteFakeFiles) DeleteUserFiles(context.Context, string) error {
 	f.calls++
@@ -108,14 +129,14 @@ func TestDeleteUserPurgerOrder(t *testing.T) {
 	files.tx = fakeTx
 	auditWriter := &deleteFakeAudit{}
 	purgers := app.Purgers{
-		Org: deleteFakePurger{name: "ORG", order: &order},
-		Team: deleteFakePurger{name: "TEAM", order: &order},
-		OJI: deleteFakePurger{name: "OJI", order: &order},
-		OJD: deleteFakePurger{name: "OJD", order: &order},
+		Org:     deleteFakePurger{name: "ORG", order: &order},
+		Team:    deleteFakePurger{name: "TEAM", order: &order},
+		OJI:     deleteFakePurger{name: "OJI", order: &order},
+		OJD:     deleteFakePurger{name: "OJD", order: &order},
 		Culture: deleteFakePurger{name: "CUL", order: &order},
 		Content: deleteFakePurger{name: "CNT", order: &order},
-		Export: deleteFakePurger{name: "EXP", order: &order},
-		Task: deleteFakePurger{name: "TASK", order: &order},
+		Export:  deleteFakePurger{name: "EXP", order: &order},
+		Task:    deleteFakePurger{name: "TASK", order: &order},
 	}
 	service := newDeleteService(t, files, writer, fakeTx, purgers, auditWriter)
 	actor := authz.Principal{UserID: "01920000-0000-7000-8000-000000000001", Role: authz.RoleAdmin}
@@ -127,17 +148,31 @@ func TestDeleteUserPurgerOrder(t *testing.T) {
 		t.Fatalf("purger order = %v, want %v", order, want)
 	}
 	for i := range want {
-		if order[i] != want[i] { t.Fatalf("purger order = %v, want %v", order, want) }
+		if order[i] != want[i] {
+			t.Fatalf("purger order = %v, want %v", order, want)
+		}
 	}
-	if writer.softDeleted != testTargetUser().ID { t.Errorf("SoftDelete target = %q, want the user id", writer.softDeleted) }
-	if !writer.at.Equal(deleteFakeClock{}.Now()) { t.Errorf("SoftDelete time = %v, want clock time", writer.at) }
-	if files.calls != 0 { t.Errorf("file purger ran %d times inside the transaction, want 0 (08 §2.18 #2)", files.calls) }
-	if len(fakeTx.hooks) != 1 { t.Fatalf("AfterCommit hooks = %d, want 1 (EXP files)", len(fakeTx.hooks)) }
-	if err := fakeTx.hooks[0](context.Background()); err != nil { t.Fatalf("file cleanup hook: %v", err) }
+	if writer.softDeleted != testTargetUser().ID {
+		t.Errorf("SoftDelete target = %q, want the user id", writer.softDeleted)
+	}
+	if !writer.at.Equal(deleteFakeClock{}.Now()) {
+		t.Errorf("SoftDelete time = %v, want clock time", writer.at)
+	}
+	if files.calls != 0 {
+		t.Errorf("file purger ran %d times inside the transaction, want 0 (08 §2.18 #2)", files.calls)
+	}
+	if len(fakeTx.hooks) != 1 {
+		t.Fatalf("AfterCommit hooks = %d, want 1 (EXP files)", len(fakeTx.hooks))
+	}
+	if err := fakeTx.hooks[0](context.Background()); err != nil {
+		t.Fatalf("file cleanup hook: %v", err)
+	}
 	if files.calls != 1 || files.inTxWhenCalled {
 		t.Errorf("file purger calls/inTx = %d/%v, want 1/false (AfterCommit only)", files.calls, files.inTxWhenCalled)
 	}
-	if len(auditWriter.entries) != 1 { t.Fatalf("audit entries = %d, want 1", len(auditWriter.entries)) }
+	if len(auditWriter.entries) != 1 {
+		t.Fatalf("audit entries = %d, want 1", len(auditWriter.entries))
+	}
 	entry := auditWriter.entries[0]
 	if entry.Action != "iam.user.delete" || entry.TargetType != "user" || entry.TargetID != testTargetUser().ID {
 		t.Errorf("audit entry = %+v, want iam.user.delete/user/<target>", entry)
@@ -155,23 +190,33 @@ func TestDeleteUserPurgerFailureAborts(t *testing.T) {
 	files.tx = fakeTx
 	auditWriter := &deleteFakeAudit{}
 	purgers := app.Purgers{
-		Org: deleteFakePurger{name: "ORG", order: &order},
-		Team: deleteFakePurger{name: "TEAM", order: &order},
-		OJI: deleteFakePurger{name: "OJI", order: &order},
-		OJD: deleteFakePurger{name: "OJD", order: &order, err: boom},
+		Org:     deleteFakePurger{name: "ORG", order: &order},
+		Team:    deleteFakePurger{name: "TEAM", order: &order},
+		OJI:     deleteFakePurger{name: "OJI", order: &order},
+		OJD:     deleteFakePurger{name: "OJD", order: &order, err: boom},
 		Culture: deleteFakePurger{name: "CUL", order: &order},
 		Content: deleteFakePurger{name: "CNT", order: &order},
-		Export: deleteFakePurger{name: "EXP", order: &order},
-		Task: deleteFakePurger{name: "TASK", order: &order},
+		Export:  deleteFakePurger{name: "EXP", order: &order},
+		Task:    deleteFakePurger{name: "TASK", order: &order},
 	}
 	service := newDeleteService(t, files, writer, fakeTx, purgers, auditWriter)
 	actor := authz.Principal{UserID: "01920000-0000-7000-8000-000000000001", Role: authz.RoleAdmin}
 	err := service.DeleteUser(context.Background(), actor, testTargetUser().ID)
-	if err == nil || !errors.Is(err, boom) { t.Fatalf("DeleteUser error = %v, want wrapped %v", err, boom) }
-	if len(order) != 4 { t.Errorf("purger order = %v, want to stop at OJD", order) }
-	if fakeTx.committed { t.Error("transaction must not commit after a purger failure") }
-	if len(fakeTx.hooks) != 0 || files.calls != 0 { t.Errorf("file cleanup ran after failure (hooks=%d calls=%d)", len(fakeTx.hooks), files.calls) }
-	if len(auditWriter.entries) != 0 { t.Error("failed deletion must not write the success audit row") }
+	if err == nil || !errors.Is(err, boom) {
+		t.Fatalf("DeleteUser error = %v, want wrapped %v", err, boom)
+	}
+	if len(order) != 4 {
+		t.Errorf("purger order = %v, want to stop at OJD", order)
+	}
+	if fakeTx.committed {
+		t.Error("transaction must not commit after a purger failure")
+	}
+	if len(fakeTx.hooks) != 0 || files.calls != 0 {
+		t.Errorf("file cleanup ran after failure (hooks=%d calls=%d)", len(fakeTx.hooks), files.calls)
+	}
+	if len(auditWriter.entries) != 0 {
+		t.Error("failed deletion must not write the success audit row")
+	}
 }
 
 // TestDeleteUserRejectsSelfAndAdmin covers 08 §0.1 users.delete scope.
@@ -193,5 +238,7 @@ func TestDeleteUserRejectsSelfAndAdmin(t *testing.T) {
 	if err := service.DeleteUser(context.Background(), otherAdmin, adminActor.UserID); err == nil {
 		t.Error("deleting an ADMIN must be rejected (08 §0.1)")
 	}
-	if len(order) != 0 { t.Errorf("purgers ran for a rejected deletion: %v", order) }
+	if len(order) != 0 {
+		t.Errorf("purgers ran for a rejected deletion: %v", order)
+	}
 }

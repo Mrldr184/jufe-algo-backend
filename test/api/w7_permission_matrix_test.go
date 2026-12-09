@@ -45,16 +45,26 @@ func TestW7PermissionMatrixHTTP(t *testing.T) {
 		resp, payload = f.doAs(t, "leader", http.MethodGet, "/api/users/"+f.users.leader, nil)
 		requireW4Status(t, resp, payload, http.StatusOK)
 		var self map[string]any
-		if err := json.Unmarshal(payload, &self); err != nil { t.Fatalf("decode self: %v", err) }
-		if self["student_id"] == nil { t.Error("users.read self must expose student_id (08 §0.1)") }
+		if err := json.Unmarshal(payload, &self); err != nil {
+			t.Fatalf("decode self: %v", err)
+		}
+		if self["student_id"] == nil {
+			t.Error("users.read self must expose student_id (08 §0.1)")
+		}
 
 		// 他人：公开字段可读，但 student_id/email 不可见（仅本人/ADMIN）。
 		resp, payload = f.doAs(t, "leader", http.MethodGet, "/api/users/"+f.users.other, nil)
 		requireW4Status(t, resp, payload, http.StatusOK)
 		var other map[string]any
-		if err := json.Unmarshal(payload, &other); err != nil { t.Fatalf("decode other: %v", err) }
-		if other["student_id"] != nil { t.Errorf("student_id leaked to a peer: %v", other["student_id"]) }
-		if other["email"] != nil { t.Errorf("email leaked to a peer: %v", other["email"]) }
+		if err := json.Unmarshal(payload, &other); err != nil {
+			t.Fatalf("decode other: %v", err)
+		}
+		if other["student_id"] != nil {
+			t.Errorf("student_id leaked to a peer: %v", other["student_id"])
+		}
+		if other["email"] != nil {
+			t.Errorf("email leaked to a peer: %v", other["email"])
+		}
 
 		// users.update_self：本人 200；改他人 403。
 		resp, payload = f.doAs(t, "leader", http.MethodPatch, "/api/users/"+f.users.leader, map[string]any{"name": "W7 组长"})
@@ -262,17 +272,25 @@ func multipartRoster(t *testing.T, kind string, data []byte) ([]byte, string) {
 func (f *w4PermFixture) doMultipartAs(t *testing.T, key, method, path string, body []byte, contentType string) (*http.Response, []byte) {
 	t.Helper()
 	session, ok := f.sessions[key]
-	if !ok { t.Fatalf("no session for role %q", key) }
+	if !ok {
+		t.Fatalf("no session for role %q", key)
+	}
 	f.st.useJar(session.jar)
 	req, err := http.NewRequest(method, f.st.baseURL+path, strings.NewReader(string(body)))
-	if err != nil { t.Fatalf("build multipart request: %v", err) }
+	if err != nil {
+		t.Fatalf("build multipart request: %v", err)
+	}
 	req.Header.Set("Content-Type", contentType)
 	req.Header.Set("X-CSRF-Token", session.csrf)
 	resp, err := f.st.client.Do(req)
-	if err != nil { t.Fatalf("%s %s: %v", method, path, err) }
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, path, err)
+	}
 	defer resp.Body.Close()
 	payload, err := ioReadAll(resp)
-	if err != nil { t.Fatalf("read multipart body: %v", err) }
+	if err != nil {
+		t.Fatalf("read multipart body: %v", err)
+	}
 	return resp, payload
 }
 
@@ -280,26 +298,40 @@ func (f *w4PermFixture) doMultipartAs(t *testing.T, key, method, path string, bo
 func (f *w4PermFixture) doAsHeaders(t *testing.T, key, method, path string, body any, headers map[string]string) (*http.Response, []byte) {
 	t.Helper()
 	session, ok := f.sessions[key]
-	if !ok { t.Fatalf("no session for role %q", key) }
+	if !ok {
+		t.Fatalf("no session for role %q", key)
+	}
 	f.st.useJar(session.jar)
 	var reader *strings.Reader
 	if body != nil {
 		raw, err := json.Marshal(body)
-		if err != nil { t.Fatalf("marshal body: %v", err) }
+		if err != nil {
+			t.Fatalf("marshal body: %v", err)
+		}
 		reader = strings.NewReader(string(raw))
 	} else {
 		reader = strings.NewReader("")
 	}
 	req, err := http.NewRequest(method, f.st.baseURL+path, reader)
-	if err != nil { t.Fatalf("build request: %v", err) }
-	if body != nil { req.Header.Set("Content-Type", "application/json") }
+	if err != nil {
+		t.Fatalf("build request: %v", err)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	req.Header.Set("X-CSRF-Token", session.csrf)
-	for name, value := range headers { req.Header.Set(name, value) }
+	for name, value := range headers {
+		req.Header.Set(name, value)
+	}
 	resp, err := f.st.client.Do(req)
-	if err != nil { t.Fatalf("%s %s: %v", method, path, err) }
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, path, err)
+	}
 	defer resp.Body.Close()
 	payload, readErr := io.ReadAll(resp.Body)
-	if readErr != nil { t.Fatalf("read body: %v", readErr) }
+	if readErr != nil {
+		t.Fatalf("read body: %v", readErr)
+	}
 	return resp, payload
 }
 

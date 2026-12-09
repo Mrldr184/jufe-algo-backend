@@ -35,13 +35,13 @@ var permissionMatrix = map[authz.Action]map[authz.Role]matrixCell{
 	authz.UsersDelete:      {authz.RoleStudent: cellDeny, authz.RoleAssistant: cellDeny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellDeny},
 	authz.UsersRoleStatus:  {authz.RoleStudent: cellDeny, authz.RoleAssistant: cellDeny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellDeny},
 	// classes / roster
-	authz.ClassesRead: {authz.RoleStudent: cellAny, authz.RoleAssistant: cellAny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellAny},
+	authz.ClassesRead:  {authz.RoleStudent: cellAny, authz.RoleAssistant: cellAny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellAny},
 	authz.ClassesWrite: {authz.RoleStudent: cellDeny, authz.RoleAssistant: cellDeny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellDeny},
 	authz.RosterWrite:  {authz.RoleStudent: cellDeny, authz.RoleAssistant: cellDeny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellDeny},
 	// be-sec 修复（w7/sec 127f36b）新增的两个派生动作；用字符串常量保持本测试在
 	// be-sec 合并前后都能编译/运行（合并后覆盖，合并前只记录）。
 	authz.Action("classes.read_staff"): {authz.RoleStudent: cellDeny, authz.RoleAssistant: cellAny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellAny},
-	authz.Action("roster.read"):       {authz.RoleStudent: cellDeny, authz.RoleAssistant: cellDeny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellDeny},
+	authz.Action("roster.read"):        {authz.RoleStudent: cellDeny, authz.RoleAssistant: cellDeny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellDeny},
 	// team (教师只读)
 	authz.TeamCreateApply: {authz.RoleStudent: cellAny, authz.RoleAssistant: cellAny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellDeny},
 	authz.TeamReview:      {authz.RoleStudent: cellLeader, authz.RoleAssistant: cellLeader, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellDeny},
@@ -65,10 +65,10 @@ var permissionMatrix = map[authz.Action]map[authz.Role]matrixCell{
 	authz.ConversationReadWrite: {authz.RoleStudent: cellSelf, authz.RoleAssistant: cellSelf, authz.RoleAdmin: cellSelf, authz.RoleTeacher: cellSelf},
 	authz.BroadcastSend:         {authz.RoleStudent: cellDeny, authz.RoleAssistant: cellAny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellAny},
 	// statistics / export
-	authz.StatisticsRead:          {authz.RoleStudent: cellAny, authz.RoleAssistant: cellAny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellAny},
-	authz.ExportCreateSelf:        {authz.RoleStudent: cellSelf, authz.RoleAssistant: cellSelf, authz.RoleAdmin: cellSelf, authz.RoleTeacher: cellDeny},
-	authz.ExportCreateClassTeam:   {authz.RoleStudent: cellDeny, authz.RoleAssistant: cellScope, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellAny},
-	authz.ExportDownload:          {authz.RoleStudent: cellSelf, authz.RoleAssistant: cellSelf, authz.RoleAdmin: cellSelf, authz.RoleTeacher: cellSelf},
+	authz.StatisticsRead:        {authz.RoleStudent: cellAny, authz.RoleAssistant: cellAny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellAny},
+	authz.ExportCreateSelf:      {authz.RoleStudent: cellSelf, authz.RoleAssistant: cellSelf, authz.RoleAdmin: cellSelf, authz.RoleTeacher: cellDeny},
+	authz.ExportCreateClassTeam: {authz.RoleStudent: cellDeny, authz.RoleAssistant: cellScope, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellAny},
+	authz.ExportDownload:        {authz.RoleStudent: cellSelf, authz.RoleAssistant: cellSelf, authz.RoleAdmin: cellSelf, authz.RoleTeacher: cellSelf},
 	// admin
 	authz.AdminRosterClassesUser: {authz.RoleStudent: cellDeny, authz.RoleAssistant: cellDeny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellDeny},
 	authz.AdminOperationLogs:     {authz.RoleStudent: cellDeny, authz.RoleAssistant: cellDeny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellDeny},

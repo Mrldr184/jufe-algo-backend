@@ -220,12 +220,12 @@ func TestG04SubmissionsListAndDetail(t *testing.T) {
 // resolveItem mirrors ProblemResolveItem (schema fields only; all optional fields are
 // pointers so the test can prove they stay null for unrecognized input).
 type resolveItem struct {
-	Input      string  `json:"input"`
-	Recognized bool    `json:"recognized"`
-	Platform   *string `json:"platform"`
-	ProblemKey *string `json:"problem_key"`
+	Input       string  `json:"input"`
+	Recognized  bool    `json:"recognized"`
+	Platform    *string `json:"platform"`
+	ProblemKey  *string `json:"problem_key"`
 	ProblemName *string `json:"problem_name"`
-	Url        *string `json:"url"`
+	Url         *string `json:"url"`
 }
 
 // TestG05ProblemsResolve covers G-05 per the current OpenAPI contract.
@@ -292,7 +292,9 @@ func TestG05ProblemsResolve(t *testing.T) {
 	resp, payload = f.doAs(t, "leader", http.MethodPost, "/api/problems/resolve",
 		map[string]any{"urls": []string{"https://leetcode.com/problems/two-sum/"}})
 	requireW4Status(t, resp, payload, http.StatusOK)
-	var intl struct{ Items []resolveItem `json:"items"` }
+	var intl struct {
+		Items []resolveItem `json:"items"`
+	}
 	if err := json.Unmarshal(payload, &intl); err != nil || len(intl.Items) != 1 {
 		t.Fatalf("decode intl resolve: %v (%s)", err, payload)
 	}
@@ -306,7 +308,9 @@ func TestG05ProblemsResolve(t *testing.T) {
 		"text": "https://codeforces.com/problemset/problem/4/A https://atcoder.jp/contests/abc300/tasks/abc300_a",
 	})
 	requireW4Status(t, resp, payload, http.StatusOK)
-	var textResolved struct{ Items []resolveItem `json:"items"` }
+	var textResolved struct {
+		Items []resolveItem `json:"items"`
+	}
 	if err := json.Unmarshal(payload, &textResolved); err != nil {
 		t.Fatalf("decode text resolve: %v", err)
 	}
@@ -331,7 +335,9 @@ func TestG05ProblemsResolve(t *testing.T) {
 	}
 	resp, payload = f.doAs(t, "leader", http.MethodPost, "/api/problems/resolve", map[string]any{"urls": many})
 	requireW4Status(t, resp, payload, http.StatusOK)
-	var capped struct{ Items []resolveItem `json:"items"` }
+	var capped struct {
+		Items []resolveItem `json:"items"`
+	}
 	if err := json.Unmarshal(payload, &capped); err != nil {
 		t.Fatalf("decode capped resolve: %v", err)
 	}

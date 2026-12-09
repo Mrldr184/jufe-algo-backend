@@ -112,16 +112,24 @@ func TestW7PermissionMatrixDomainsHTTP(t *testing.T) {
 		requireW4Status(t, resp, payload, http.StatusCreated)
 		studentArticle := decodeW4ID(t, payload)
 		var detail map[string]any
-		if err := json.Unmarshal(payload, &detail); err != nil { t.Fatalf("decode article: %v", err) }
-		if detail["status"] != "PENDING" { t.Errorf("student article status = %v, want PENDING（culture.publish_direct ❌ STUDENT）", detail["status"]) }
+		if err := json.Unmarshal(payload, &detail); err != nil {
+			t.Fatalf("decode article: %v", err)
+		}
+		if detail["status"] != "PENDING" {
+			t.Errorf("student article status = %v, want PENDING（culture.publish_direct ❌ STUDENT）", detail["status"])
+		}
 
 		// staff 直接发布：201 + PUBLISHED。
 		for _, role := range []string{"assistant", "teacher", "admin"} {
-			resp, payload = f.doAs(t, role, http.MethodPost, "/api/culture/articles", map[string]any{"category": "NEWS", "title": "W7 "+role+" 公告", "content_md": "正文"})
+			resp, payload = f.doAs(t, role, http.MethodPost, "/api/culture/articles", map[string]any{"category": "NEWS", "title": "W7 " + role + " 公告", "content_md": "正文"})
 			requireW4Status(t, resp, payload, http.StatusCreated)
 			var created map[string]any
-			if err := json.Unmarshal(payload, &created); err != nil { t.Fatalf("decode staff article: %v", err) }
-			if created["status"] != "PUBLISHED" { t.Errorf("%s article status = %v, want PUBLISHED（staff 直接发布）", role, created["status"]) }
+			if err := json.Unmarshal(payload, &created); err != nil {
+				t.Fatalf("decode staff article: %v", err)
+			}
+			if created["status"] != "PUBLISHED" {
+				t.Errorf("%s article status = %v, want PUBLISHED（staff 直接发布）", role, created["status"])
+			}
 		}
 
 		// culture.review：学生 403；staff 200（一次 PENDING→PUBLISHED 即可，重复发布 409）。
@@ -160,7 +168,7 @@ func TestW7PermissionMatrixDomainsHTTP(t *testing.T) {
 		resp, payload := f.doAs(t, "leader", http.MethodPost, "/api/bulletins", bulletin)
 		requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
 		for _, role := range []string{"assistant", "teacher", "admin"} {
-			resp, payload = f.doAs(t, role, http.MethodPost, "/api/bulletins", map[string]any{"title": "W7 "+role+" 公告", "content_md": "正文"})
+			resp, payload = f.doAs(t, role, http.MethodPost, "/api/bulletins", map[string]any{"title": "W7 " + role + " 公告", "content_md": "正文"})
 			requireW4Status(t, resp, payload, http.StatusCreated)
 		}
 
@@ -179,7 +187,7 @@ func TestW7PermissionMatrixDomainsHTTP(t *testing.T) {
 		resp, payload = f.doAs(t, "leader", http.MethodPost, "/api/broadcasts", map[string]any{"title": "W7 群发", "body": "正文"})
 		requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
 		for _, role := range []string{"teacher", "assistant"} {
-			resp, payload = f.doAs(t, role, http.MethodPost, "/api/broadcasts", map[string]any{"title": "W7 "+role+" 群发", "body": "正文"})
+			resp, payload = f.doAs(t, role, http.MethodPost, "/api/broadcasts", map[string]any{"title": "W7 " + role + " 群发", "body": "正文"})
 			requireW4Status(t, resp, payload, http.StatusAccepted)
 		}
 	})
@@ -193,7 +201,9 @@ func TestW7PermissionMatrixDomainsHTTP(t *testing.T) {
 			resp, payload := f.doAsHeaders(t, role, http.MethodPost, "/api/export-jobs",
 				map[string]any{"target_type": "USER", "format": "CSV"}, map[string]string{"Idempotency-Key": key})
 			requireW4Status(t, resp, payload, http.StatusAccepted)
-			if location := resp.Header.Get("Location"); location == "" { t.Errorf("%s export 202 missing Location", role) }
+			if location := resp.Header.Get("Location"); location == "" {
+				t.Errorf("%s export 202 missing Location", role)
+			}
 		}
 		resp, payload := f.doAsHeaders(t, "teacher", http.MethodPost, "/api/export-jobs",
 			map[string]any{"target_type": "USER", "format": "CSV"}, map[string]string{"Idempotency-Key": "w7-export-teacher-" + uuid.NewString()})
@@ -211,23 +221,35 @@ func TestW7PermissionMatrixDomainsHTTP(t *testing.T) {
 		requireW4Status(t, resp, payload, http.StatusAccepted)
 
 		// export.download：发起人轮询到 downloadable 后 200；他人 404。
-		var job struct{ ID string `json:"id"` }
-		var list struct{ Items []map[string]any `json:"items"` }
+		var job struct {
+			ID string `json:"id"`
+		}
+		var list struct {
+			Items []map[string]any `json:"items"`
+		}
 		deadline := time.Now().Add(30 * time.Second)
 		for {
 			resp, payload = f.doAs(t, "leader", http.MethodGet, "/api/export-jobs", nil)
 			requireW4Status(t, resp, payload, http.StatusOK)
-			if err := json.Unmarshal(payload, &list); err != nil { t.Fatalf("decode export list: %v", err) }
+			if err := json.Unmarshal(payload, &list); err != nil {
+				t.Fatalf("decode export list: %v", err)
+			}
 			if len(list.Items) > 0 {
 				job.ID, _ = list.Items[0]["id"].(string)
-				if downloadable, _ := list.Items[0]["downloadable"].(bool); downloadable { break }
+				if downloadable, _ := list.Items[0]["downloadable"].(bool); downloadable {
+					break
+				}
 			}
-			if time.Now().After(deadline) { t.Fatalf("export job never became downloadable: %s", payload) }
+			if time.Now().After(deadline) {
+				t.Fatalf("export job never became downloadable: %s", payload)
+			}
 			time.Sleep(100 * time.Millisecond)
 		}
 		resp, payload = f.doAs(t, "leader", http.MethodGet, "/api/export-jobs/"+job.ID+"/file", nil)
 		requireW4Status(t, resp, payload, http.StatusOK)
-		if len(payload) == 0 { t.Error("export file body is empty") }
+		if len(payload) == 0 {
+			t.Error("export file body is empty")
+		}
 		resp, payload = f.doAs(t, "other", http.MethodGet, "/api/export-jobs/"+job.ID+"/file", nil)
 		requireW4Problem(t, resp, payload, http.StatusNotFound, "NOT_FOUND")
 
