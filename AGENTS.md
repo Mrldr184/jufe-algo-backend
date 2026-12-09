@@ -116,7 +116,7 @@ bash scripts/ci-local.sh --with-integration # 加 L3（需 DSN）
 ## 四、配置与环境变量
 
 - **真相源**：`internal/platform/config/config.go`（实际读取项 + 默认值 + fail-fast 校验）与 [`deploy/ENV.md`](./deploy/ENV.md)。进程只读环境变量（systemd `EnvironmentFile`），不读 YAML。
-- `deploy/.env.example` 仍带 v1 注释（Redis / 旧目录），**键名与默认值以 ENV.md 为准**；部署收口（W7-05）时同步该文件。
+- `deploy/.env.example` 已是 greenfield 口径（无 Redis / 旧目录；示例 = preflight 校验 = 代码读取），**键名与默认值以 ENV.md 为准**。
 
 | 变量 | 必填 | 说明 |
 | --- | --- | --- |
@@ -144,11 +144,11 @@ bash scripts/ci-local.sh --with-integration # 加 L3（需 DSN）
 - `migrate` 子命令：goose → River（`rivermigrate`）→ 校验 12 schema 与版本；重复执行为 no-op（幂等）；迁移目录为空 / 不存在时**非零退出**，防止「没迁移却报成功」。
 - **`serve` 启动不迁移**，只校验 schema / 版本；迁移只在发布窗口执行。
 - 发布顺序：构建 `bin/jufe-algo` → 安装到 `/opt/jufe-algo/bin` → 渲染 `conf/.env` → `jufe-algo migrate` → 重启 `jufe-algo.service` → 检查 `/healthz`。
-- 部署目标目录：`/opt/jufe-algo/{bin,conf,data/{uploads,exports},logs}`；systemd `jufe-algo.service`（`EnvironmentFile`、`KillSignal=SIGTERM`、停机顺序 HTTP → River → pgxpool）。
-- 备份：每日 `pg_dump` + `data/` 文件备份；恢复演练见 06 W7-06 与 `deploy/scripts/backup-db.sh`。
+- 部署目标目录：`/opt/jufe-algo/{tracker,frontend,bin,conf,data/{uploads,exports},infra,backups}`；日志只进 journald（无 `logs/`）；systemd `jufe-algo.service`（唯一 `EnvironmentFile`、`KillSignal=SIGTERM`、`TimeoutStopSec=60`、停机顺序 HTTP → River → pgxpool）。
+- 备份：每日 `pg_dump`（`deploy/scripts/backup-db.sh`，含表级 count/指纹）；**`data/` 文件目录暂无自动备份**；恢复演练见 [OPERATIONS.md](./OPERATIONS.md) §2。
 - **不承诺回滚旧版本**（ADR-016）：发布失败就修；数据库备份只用于灾难恢复。
 - greenfield 没有「旧库改名 / rebuild-db / 一次性 v1 基线」流程：空库直接 `migrate` 建齐 12 schema；发布只应用增量迁移。
-- 部署脚本（`deploy/scripts`）正按 greenfield 契约改造（W7-05）。改造完成前，脚本里仍可能出现 v1 的 `/opt/wust-algo`、Redis / docker-compose 步骤——**那是遗留，不是目标架构**；以 00 §8 与附录 H §9 为准。
+- 部署脚本（`deploy/scripts`）已按 greenfield 契约改造：发布链 = `deploy-release.sh` → `deploy-backend.sh`（含 `migrate-db.sh`）→ Nginx 渲染；一次性 v1 切换只在 `deploy/scripts/legacy/`。命令、护栏与回滚边界见 [DEPLOYMENT.md](./DEPLOYMENT.md) / [OPERATIONS.md](./OPERATIONS.md)。
 - **禁止在服务器上手改** Nginx / systemd / 部署脚本；`deploy/.env` / `conf/.env` 不进 git、不能丢。
 
 ---
@@ -219,5 +219,7 @@ bash scripts/ci-local.sh --with-integration # 加 L3（需 DSN）
 | [附录 H](./docs/架构重构/附录/H-W0执行手册.md) | 环境 / 生成链 / env / 迁移 / 部署 / 已知坑 |
 | [附录 I](./docs/架构重构/附录/I-复杂度预算与测试独立化.md) | 复杂度预算 / 独立测试协议 |
 | [deploy/ENV.md](./deploy/ENV.md) | 环境变量权威清单（与 config.go 对齐） |
-| [deploy/QUICKSTART.md](./deploy/QUICKSTART.md) / [DEPLOYMENT.md](./DEPLOYMENT.md) | 服务器部署 / 排障（v1 稿，greenfield 契约以 00 §8 / H §9 为准，W7-05 收口后更新） |
+| [DEPLOYMENT.md](./DEPLOYMENT.md) | 一页部署（greenfield）：拓扑 / 目录 / 环境变量 / 发布与回滚 / v1 切换 |
+| [OPERATIONS.md](./OPERATIONS.md) | 日常运维：备份与恢复演练 / 巡检 / 日志 / 指标 / 证书 / 故障处理 |
+| [deploy/QUICKSTART.md](./deploy/QUICKSTART.md) | 装机细节 / 常见排障 |
 | [CHANGELOG.md](./CHANGELOG.md) | 版本变更历史 |

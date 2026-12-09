@@ -1,102 +1,197 @@
-# 后端部署速览
+# 后端部署（greenfield 一页版）
 
-> 这篇是 1 分钟速查版。要从零装环境、配 HTTPS、做数据库恢复或排错，请看详细手册 [deploy/QUICKSTART.md](./deploy/QUICKSTART.md)；项目介绍见 [README.md](./README.md)。
+> 本文只讲**部署一次**：目标拓扑、目录/账号、环境变量、构建与迁移、发布与回滚、v1 切换、备份恢复、禁止事项。
+> 装机细节（系统依赖、建账号、clone 两仓、证书申请）见 [deploy/QUICKSTART.md](./deploy/QUICKSTART.md)；日常值守 / 恢复演练 / 故障处理见 [OPERATIONS.md](./OPERATIONS.md)；环境变量逐项口径见 [deploy/ENV.md](./deploy/ENV.md)。
+>
+> 所有命令都在**后端仓根**执行（服务器上是 `${APP_ROOT}/tracker`，默认 `/opt/jufe-algo/tracker`）。服务器上的 Nginx / systemd / 部署脚本 / `conf/.env` 一律由仓库模板渲染，**禁止手改**。
+>
+> 与代码核对日期：**2026-12-09**（`deploy/scripts/*.sh`、`deploy/systemd/*.tpl`、`deploy/nginx/*.tpl`）。
 
-## 线上跑着什么
-
-- **Nginx**：对外开 HTTPS 443（80 端口只做跳 HTTPS 和证书续期校验），托管前端静态文件，并把 `/api/*` 转给后端。
-- **1 个 Go 后端程序 `jufe-algo`**：由 systemd 管理（`jufe-algo.service`），只听本机 `127.0.0.1:8000`，里面装了 `user`、`core_data` 和可选的 `agent` 模块。
-- **2 个 Docker 容器**：PostgreSQL 16（单库 `algo`）和 Redis 7（缓存、登录会话、抓取队列共用），都只听本机 `127.0.0.1`。
-- **表结构和配置**：迁移由 `pressly/goose/v3` 管理，只在发布窗口执行一次（`./jufe-algo -migrate`，deploy 脚本自动调用）；服务启动只校验 schema 版本（缺失/落后拒绝启动），不再自动改表。配置文件由 `deploy/.env` 渲染到 `conf/server/config.yaml`（权限 `0600`）。
-- **登录态**：走 HttpOnly Cookie `jufe_sid`（Secure + SameSite=Lax），线上 `.env` 里必须开 `SESSION_COOKIE_SECURE=true`。
-
-## 服务器目录长什么样
+## 1. 目标拓扑与目录
 
 ```text
-/opt/wust-algo/
-├── tracker/        # 后端代码仓库（里面有没进 git 的 deploy/.env）
-├── frontend/       # 前端代码仓库
-├── bin/            # 编译出来的后端程序 jufe-algo
-├── conf/           # 脚本生成的配置文件；oj.env 已废弃（洛谷/QOJ 服务端抓取已下线，禁止配置其凭据）
-├── infra/          # PostgreSQL / Redis 容器编排和数据
-└── backups/        # 发版自动备份和每日数据库归档
+公网 443/80 ── Nginx（TLS；前端 dist；/api/ 直通；problem JSON 错误页）
+                 ├── /api/*         → jufe-algo serve 127.0.0.1:8000（systemd）
+                 ├── /healthz       → 仅 127.0.0.1/::1 放行，其余 404（不回落 SPA）
+                 ├── /userscript/*  → 静态文件（不存在 404，不回落 SPA）
+                 └── /*             → frontend/dist（SPA try_files）
+PostgreSQL 16（docker compose 容器 wust-algo-postgres，仅发布 127.0.0.1:${POSTGRES_PORT}）
 ```
 
-默认运行用户叫 `acm_tracker`，路径和用户名可以在 `deploy/.env` 里通过 `APP_ROOT` / `APP_USER` 改。
+**没有 Redis**：登录会话在 `platform.sessions`，异步队列/调度是 PostgreSQL 里的 River。
 
-## 首次部署
+```text
+/opt/jufe-algo/                 APP_ROOT，属主 jufe:jufe
+├── tracker/                    后端仓（deploy/.env 在仓库根，不进 git）
+├── frontend/                   前端仓（dist 由前端发布脚本构建）
+├── bin/jufe-algo               部署脚本构建出的单二进制
+├── conf/.env                   0600，systemd 唯一 EnvironmentFile（render-env.sh 渲染）
+├── data/{uploads,exports}      0700，运行账号可写
+├── infra/                      docker-compose.yml + .env(0600) + data/postgres
+└── backups/{database,release-<时间戳>}
+```
+
+- 账号：`APP_USER=jufe`（systemd `User`/`Group`、文件属主）。部署脚本要么以 `jufe` 运行，要么用 root（root 会把 `conf/.env` 与数据目录 chown 给 `jufe`）。
+- 日志：**只进 journald**，没有 `logs/` 目录；不要在 `APP_ROOT` 下手建日志文件。
+- PostgreSQL 数据在 `${APP_ROOT}/infra/data/postgres`（compose 卷 `./data/postgres`）。`deploy-backend.sh` 硬依赖 `docker`/`docker compose`；改用宿主自建 PG 需要自己改造发布链。
+
+## 2. 环境变量
+
+- 唯一权威清单：[deploy/ENV.md](./deploy/ENV.md)（与 `internal/platform/config/config.go` 对齐，示例 = preflight 校验 = 代码读取）。
+- 服务器上**只维护** `/opt/jufe-algo/tracker/deploy/.env`（不进 git；**丢了就是一套新随机密码，和数据库对不上，全站起不来**）。
+- `deploy/scripts/render-env.sh` 把它渲染成 `/opt/jufe-algo/conf/.env`（0600）：`POSTGRES_*` 组合 `DATABASE_URL`（密码 URL 编码），`SERVER_HTTP_ADDR` 映射为 `HTTP_ADDR` 并强制 `127.0.0.1`。进程只读环境变量，不读 YAML。
+- prod 必查：`APP_ENV=prod`、`DATA_DIR` 为绝对路径、`TRUST_FORWARDED_FOR=true`（服务在 Nginx 之后）、`BOOTSTRAP_ADMIN_PASSWORD`（空库首次）、`METRICS_ADDR` 只能是回环地址。
+- 已删除的 v1 死配置（`SESSION_COOKIE_SECURE` / `JWT_SECRET` / `EXPORT_ENABLED` / `TEACHER_INVITE_CODE` / `REDIS_*`）不要再写，清单见 ENV.md §5。
+
+## 3. 首次部署（空库）
+
+前置：Ubuntu 22.04+、Go 1.26.x、nginx、gettext-base（`envsubst`）、postgresql-client、docker + compose、git/curl；`jufe` 账号；两仓分别在 `${APP_ROOT}/tracker` 与 `${APP_ROOT}/frontend`（见 QUICKSTART §1）。
 
 ```bash
-cd /opt/wust-algo/tracker
+cd /opt/jufe-algo/tracker
 cp deploy/.env.example deploy/.env
-nano deploy/.env     # 至少改好：POSTGRES_PASSWORD / REDIS_PASSWORD / JWT_SECRET / REGISTER_INVITE_CODE
+$EDITOR deploy/.env    # 至少改 POSTGRES_PASSWORD、BOOTSTRAP_ADMIN_PASSWORD、APP_ROOT、APP_USER、TRUST_FORWARDED_FOR=true
 
-bash deploy/scripts/preflight.sh
-bash deploy/scripts/deploy-backend.sh
-
-# 前端先去前端目录部署一次（以后日常更新就都统一走 deploy-release.sh）
-cd /opt/wust-algo/frontend
-cp deploy/.env.example deploy/.env && nano deploy/.env
-bash deploy/scripts/deploy-frontend.sh
+bash deploy/scripts/preflight.sh        # 命令/凭据/证书/迁移状态/端口自检
+bash deploy/scripts/deploy-backend.sh   # 后端一条龙（含建库、迁移、seed、systemd、健康门禁）
 ```
 
-## 日常更新（带自动备份和失败回滚）
+`deploy-backend.sh` 的固定顺序（任一步失败即非 0，不降级启动）：
+
+1. 安装 `docker-compose.infra.yml` → `${APP_ROOT}/infra/docker-compose.yml`，`deploy/.env` → `${APP_ROOT}/infra/.env`（0600）；
+2. `docker compose up -d` 起 PostgreSQL 16，最多等 60s；
+3. `render-env.sh`：写 `conf/.env`（0600），建 `data/{uploads,exports}`（0700）；
+4. `go build -o ${APP_ROOT}/bin/jufe-algo ./cmd/server`；
+5. 若 `jufe-algo.service` 在跑，先停（避免旧二进制在新 schema 上读写）；
+6. `migrate-db.sh`：库不存在先建库，再执行 `jufe-algo migrate -migrations <repo>/migrations`（**幂等**）；
+7. `seed`（仅当 `deploy/.env` 给了 `BOOTSTRAP_ADMIN_PASSWORD`；幂等，已存在则 no-op）；
+8. 渲染安装 5 个 systemd unit，`enable --now` 两个 timer；
+9. 启动 `jufe-algo.service`，最多等 30s：`/healthz` 必须 **HTTP 200 且 JSON `status=ok`**，否则退出 1 并打印 journal。
+
+前端与 Nginx（首次）：
 
 ```bash
-cd /opt/wust-algo/tracker && git pull
-cd /opt/wust-algo/frontend && git pull
-cd /opt/wust-algo/tracker
+cd /opt/jufe-algo/frontend
+bash deploy/scripts/deploy-frontend.sh     # 只构建 dist，不渲染 Nginx
 
+cd /opt/jufe-algo/tracker
+# 证书路径写在**后端** deploy/.env：SSL_CERT_PATH / SSL_KEY_PATH / DOMAIN
+bash deploy/scripts/render-nginx.sh        # 渲染 4 个 snippet + 站点 + problem JSON；nginx -t 通过才 reload
+sudo nginx -t
+```
+
+- `render-nginx.sh` 只在 `SSL_CERT_PATH`/`SSL_KEY_PATH` **都存在**时启用 443；否则装明文站点（仅演练，生产必须配证书，`preflight.sh` 会告警、路径不存在直接失败）。
+- 首次验收三段（都在服务器本机执行）：
+  1. `curl -fsS http://127.0.0.1:8000/healthz` → 200 且含 `"status":"ok"`；
+  2. 经 Nginx 未登录 `GET /api/auth/session` → `401` + `application/problem+json`；
+  3. 外网 `GET /healthz` → `404`（不是 SPA 的 200 HTML）。
+
+## 4. 日常发布与二次发布
+
+```bash
+cd /opt/jufe-algo/tracker  && git pull
+cd /opt/jufe-algo/frontend && git pull
+cd /opt/jufe-algo/tracker
 bash deploy/scripts/preflight.sh
 bash deploy/scripts/deploy-release.sh
 ```
 
-`deploy-release.sh` 会先把旧的二进制、配置、前端网页、Nginx 和 systemd 配置备份到 `/opt/wust-algo/backups/release-<时间戳>/`，再构建上线，最后发真实接口请求验收（未登录必须返回 401）。哪一步失败就会自动退回备份。从 v1 起，发布流程还会在起服务前执行一次性数据库迁移（见下一节）；目标库已经是 v1 时不额外停服、不改库。
+`deploy-release.sh` 的顺序：`preflight.sh` → 备份到 `${APP_ROOT}/backups/release-<时间戳>/`（bin、conf、infra compose、前端 dist、Nginx 站点/snippet/problem JSON、5 个 systemd unit）→ `deploy-backend.sh`（含迁移与 seed）→ 前端 `deploy-frontend.sh` → `render-nginx.sh` → 四段探针 → 清理过期备份。
 
-## v1 基线首次上线（空库窗口，一次性）
+- **发布 = build → migrate → restart**：迁移只在发布窗口、用本次新构建的二进制、显式 `-migrations` 执行；`serve` 启动不迁移，只校验版本/schema。
+- **二次发布 = no-op**：同一库连续发布第二次，goose 与 River 都是 0 条、退出 0；不做库改名、不建空库（`deploy-drill` workflow 有固定断言）。
+- 发布成功的判据：四段探针全 OK —— `/healthz` 200+status=ok、entry 未登录 401 problem+json、`/userscript/` 不存在路径 404、未知 `/api/` 404 problem+json。
 
-v1 是空库基线：旧库（v1 之前的 1..11 版结构）不能原地升级（goose 的 version=1 与 v1 新基线同号，会被误判为已迁移），必须先改名旧库再建空库。
-
-1. `bash deploy/scripts/preflight.sh`：看输出确认本次发布走「旧库改名重建」路径，且 `algo_pre_v1` 不存在；
-2. `bash deploy/scripts/deploy-release.sh`：脚本按以下顺序自动执行，任一步失败即中止发布并走既有回滚：
-   - 备份上一 release（二进制/配置/前端/Nginx/systemd）并武装自动回滚；
-   - 停服 `jufe-algo`；
-   - `ALTER DATABASE algo RENAME TO algo_pre_v1`（旧库整库保留，不备份、不导数据、不回灌）；
-   - `CREATE DATABASE algo`；
-   - 用新编译的 `jufe-algo -migrate` 一次性建 v1 基线（36 表）；
-   - psql 复核 goose 版本与 v1 结构签名，通过后才启动新服务、切流量。
-3. 只想看计划或手工执行：`bash deploy/scripts/rebuild-db-v1.sh --dry-run` / `bash deploy/scripts/rebuild-db-v1.sh`
-   （手工执行需输入确认词 `REBUILD-V1`）。
-4. 已经迁到 v1 后再发布：上述步骤为 no-op（不停服、不改库）；服务启动只校验 schema 版本。
-
-## 数据库回滚（v1 发布失败 / 上线后需回退）
-
-- **自动回滚**：`deploy-release.sh` 发布失败时，若本次发布做过「旧库改名 + v1 迁移」，会先调用
-  `rebuild-db-v1.sh --rollback` 把库名切回旧库，再恢复上一 release 的二进制/配置并重启。
-- **手工回滚**（先停服，再切库，最后回退上一 release）：
-  1. `sudo systemctl stop jufe-algo`；
-  2. `bash deploy/scripts/rebuild-db-v1.sh --rollback --state-file <状态文件>`（幂等；已回滚过会直接退出 0）；
-     状态文件默认在 `/opt/wust-algo/backups/release-<时间戳>/db-rebuild-v1.state`，发布成功后归档为
-     `.state.done`（手工回滚时把路径直接指向该 `.done` 文件即可）；
-  3. 从 `release-<时间戳>` 备份恢复上一版 `bin/`、`conf/` 后重启，或按既有流程重新部署上一 release。
-- 回滚只改库名：不做 dump 回灌、不执行 Down；v1 新库保留为 `algo_v1_<时间戳>`，确认无事后手工 `DROP DATABASE`。
-
-## 数据库备份和恢复（单库 `algo`）
-
-- 每天由 `wust-db-backup.timer` 自动备份（也可以手动跑 `bash deploy/scripts/backup-db.sh`），生成 `backups/database/db-<时间戳>.tar.gz`（含 `algo.dump` 和 `SHA256SUMS` 校验文件），`latest` 软链指向最新一份；默认保留最近 5 份且不超过 7 天。
-- 恢复流程：停掉 `jufe-algo` → 解压并核对校验码 → 重建空库 `algo` → `pg_restore` 导入 → 重启服务。完整复制粘贴命令见 [deploy/QUICKSTART.md](./deploy/QUICKSTART.md) 第 6 节。
-
-## 常用检查命令
+只跑迁移 / 只看状态：
 
 ```bash
-systemctl status jufe-algo --no-pager
-journalctl -u jufe-algo -n 100 --no-pager
-bash deploy/scripts/status.sh
-bash deploy/scripts/preflight.sh
+bash deploy/scripts/migrate-db.sh --check   # status=current|behind|ahead|absent|unmanaged|unreachable
+bash deploy/scripts/migrate-db.sh           # 幂等；发布链已自动调用；脚本内不做任何库名操作
 ```
 
-## 千万注意这 3 件事
+## 5. systemd 与启停
 
-- `deploy/.env` 里全是密码和邀请码，**绝对不能提交到 Git**，也**千万别 `rm -rf` 服务器上的代码目录**（删了重生成会导致数据库密码对不上）。
-- 别上服务器手工改脚本、Nginx 配置或 systemd 服务文件，统一改完仓库再跑脚本发布。
-- **洛谷和 QOJ 的服务端抓取已下线（v5 §6.7 / D9）**：`/opt/wust-algo/conf/oj.env` 禁止再出现 `LUOGU_USERNAME`/`LUOGU_PASSWORD`/`QOJ_USERNAME`/`QOJ_PASSWORD`；这两个平台只能通过浏览器同步插件上传，`preflight.sh` 会拦截残留凭据。
+5 个 unit 由 `deploy-backend.sh` 用 `envsubst` 渲染安装：
+
+- `jufe-algo.service`（后端进程）
+- `wust-db-backup.service` / `wust-db-backup.timer`（每日数据库备份；unit 名沿用历史前缀）
+- `jufe-algo-healthcheck.service` / `jufe-algo-healthcheck.timer`（每 10 分钟巡检）
+
+关键字段（与 `deploy/systemd/jufe-algo.service.tpl` 一致）：
+
+```ini
+User=jufe
+Group=jufe
+WorkingDirectory=/opt/jufe-algo
+ExecStart=/opt/jufe-algo/bin/jufe-algo serve
+EnvironmentFile=-/opt/jufe-algo/conf/.env   # 唯一一份；不要再叠加 tracker/deploy/.env
+KillSignal=SIGTERM
+TimeoutStopSec=60                            # HTTP ≤10s + River ≤15s + 余量
+Restart=on-failure
+RestartSec=3
+StartLimitIntervalSec=60
+StartLimitBurst=10
+LimitNOFILE=65535
+```
+
+停机顺序：SIGTERM → HTTP Shutdown（≤10s）→ River.Stop（≤15s，失败再 StopAndCancel ≤15s）→ pgxpool.Close；`TimeoutStopSec=60` 覆盖这个最坏预算。
+
+```bash
+sudo systemctl status jufe-algo --no-pager
+sudo systemctl restart jufe-algo
+sudo systemctl stop jufe-algo
+journalctl -u jufe-algo -n 100 --no-pager
+systemctl list-timers 'wust-db-backup*' 'jufe-algo-healthcheck*'
+```
+
+**不要手改 `/etc/systemd/system/jufe-algo.service`**：改 `deploy/systemd/*.tpl` 后重跑部署脚本（unit 会被覆盖）。
+
+## 6. /healthz 判据
+
+- 直连：`curl -fsS http://127.0.0.1:8000/healthz`；判据是 **HTTP 200 且 JSON `"status":"ok"`**（响应还带 `db`、`migration{version,ok}`、`river{queued}`、`version`）。
+- 任一依赖异常 → **503** `"status":"degraded"`；`migration.ok=false` 表示库版本落后于二进制。
+- Nginx 侧是精确 `location = /healthz`：只放行 `127.0.0.1`/`::1`，**外网 404**，绝不回落 SPA（回落成 200 HTML 会让监控永远看不到故障）。
+- 三层同一判据：`deploy-backend.sh` 启动等待、`deploy-release.sh` 探针、`status.sh` 巡检。
+
+## 7. 发布失败与回滚边界
+
+- 发布失败：`deploy-release.sh` 的 ERR trap 自动恢复发布前的 **bin / conf / 前端 dist / infra compose / Nginx 站点+snippet+problem JSON / systemd unit**，`daemon-reload`、重启 `jufe-algo`、`nginx -t` 通过才 reload；备份目录保留，脚本退出非 0。
+- **回滚边界（ADR-016）**：只自动回滚**文件**；**数据库不回滚、不改名**（迁移是幂等的加法规版本）。失败就修，修好重发。
+- 库级恢复只有一条路：备份 → `db-restore.sh` 恢复到**新库** + 表级指纹校验 → 人工切换（步骤见 [OPERATIONS.md](./OPERATIONS.md) §2）。
+- **不承诺回滚旧版本**：不保留旧二进制、不做旧 schema 兼容层。
+
+## 8. 从 v1 一次性切换（只跑一次，人工窗口）
+
+greenfield 是空库基线，v1 旧库不能原地升级（goose version=1 同号）。脚本在 LEGACY 目录、**不属于发布链**：
+
+```bash
+cd /opt/jufe-algo/tracker
+sudo bash deploy/scripts/legacy/cutover-v1-to-greenfield.sh --confirm algo --dry-run   # 先看计划
+sudo bash deploy/scripts/legacy/cutover-v1-to-greenfield.sh --confirm algo            # 人工窗口执行
+```
+
+- 需要 root；`--confirm` 必须与 `POSTGRES_DB` 完全一致。
+- 动作：校验（旧库存在、`algo_pre_v1` 不存在、不是 greenfield、非空）→ 停服 → 建 `APP_USER`（默认 `jufe`）账号并 chown `/opt/jufe-algo` → 旧库整库改名 `algo_pre_v1`（保留，不导出/不回灌/不删）→ 建空库 `algo` → `render-env.sh` + 构建 + `migrate`。
+- 脚本**不 seed、不启动服务**；完成后按它打印的命令执行 `seed` 和 `deploy-release.sh`。
+- 改名前失败 = 无副作用；改名后失败 = 旧库仍完整保留在 `algo_pre_v1`，脚本只打印人工恢复建议，**不会自动改回**。
+- 保留库到期只允许 `deploy/scripts/drop-preserved-db.sh --name algo_pre_v1 --confirm algo_pre_v1` 清理（护栏见 OPERATIONS §9）。
+
+## 9. 备份与恢复（摘要）
+
+- 每日 `wust-db-backup.timer` → `backup-db.sh`：产出 `${APP_ROOT}/backups/database/db-<时间戳>.tar.gz`（`<db>.dump` + `SHA256SUMS` + `FINGERPRINTS.tsv`），`latest` 指向最新；保留最近 5 份 / 7 天。
+- 恢复**永远先落到新库**，不碰生产库：
+
+```bash
+bash deploy/scripts/db-restore.sh --dump /opt/jufe-algo/backups/database/db-<时间戳>.tar.gz
+```
+
+  脚本校验 SHA256、执行 `pg_restore --single-transaction --exit-on-error`，恢复后逐表 `count(*) + 内容指纹` 与 `FINGERPRINTS.tsv` 比对；目标库默认 `<db>_restore_<时间戳>`，生产库名**硬拒绝**。
+- 切换是人工步骤（脚本只打印命令）：停服 → 旧库改名 `<db>_pre_restore_<时间戳>` → 恢复库改名 `<db>` → 起服 + `/healthz`。
+- 每日巡检、故障处理、保留库清理见 [OPERATIONS.md](./OPERATIONS.md)。
+
+## 10. 禁止手改服务器
+
+- 配置只改仓库模板（`deploy/nginx/`、`deploy/systemd/`、`deploy/scripts/`），发布时渲染；手改会在下次发布被覆盖，线上与仓库不一致就无法复现。
+- `deploy/.env` / `conf/.env` 不进 git、**不能丢**；`rm -rf` 代码目录可能连密码一起丢。
+- 阿里云安全组只开 **22/80/443**；后端 8000、PostgreSQL、`/metrics` 只监听 `127.0.0.1`。
+- 不在服务器上手工 `ALTER DATABASE` / `DROP DATABASE`；一次性切换与灾难恢复按 §8、§9 与 [OPERATIONS.md](./OPERATIONS.md) 执行。
