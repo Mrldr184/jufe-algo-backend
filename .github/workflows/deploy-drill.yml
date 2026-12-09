@@ -63,15 +63,8 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y nginx gettext-base jq
-          # 生产是 PostgreSQL 16；dump/restore 必须用同大版本客户端，否则 PG17 客户端
-          # 写进 dump 的 SET transaction_timeout 会让 PG16 的 pg_restore 直接失败。
-          if ! /usr/lib/postgresql/16/bin/pg_dump --version >/dev/null 2>&1; then
-            sudo apt-get install -y postgresql-client-16
-          fi
-          /usr/lib/postgresql/16/bin/pg_dump --version
-          /usr/lib/postgresql/16/bin/pg_restore --version
-          echo "/usr/lib/postgresql/16/bin" >> "${GITHUB_PATH}"
+          sudo apt-get install -y nginx gettext-base jq postgresql-client
+          psql --version
 
       - name: Wait for PostgreSQL
         run: |
@@ -530,19 +523,40 @@ jobs:
           go-version: "1.26.11"
           cache: true
 
-      - name: Install runtime dependencies (PostgreSQL 16 client)
+      - name: Install runtime deps and PostgreSQL 16 client shims
         run: |
           set -euo pipefail
           sudo apt-get update
-          # 生产 PostgreSQL 16；必须用 16 的 pg_dump/pg_restore（PG17 客户端会写
-          # SET transaction_timeout=0，PG16 恢复时报 unrecognized configuration parameter）。
-          if ! /usr/lib/postgresql/16/bin/pg_dump --version >/dev/null 2>&1; then
-            sudo apt-get install -y postgresql-client-16
+          # psql 只做查询，17 客户端连 16 服务端没问题；dump/restore 必须 major=16。
+          sudo apt-get install -y postgresql-client
+          # 当前 hosted runner 是 Ubuntu 26.04（resolute），仓库没有 postgresql-client-16，
+          # 默认客户端是 17；用官方 postgres:16-alpine 镜像提供 pg_dump/pg_restore shim，
+          # 与生产 PostgreSQL 16 严格同大版本（PG17 dump 会带 SET transaction_timeout=0）。
+          shim_dir="${RUNNER_TEMP}/pg16-bin"
+          mkdir -p "${shim_dir}"
+          cat > "${shim_dir}/pg16-docker" <<'SHIM'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          tool="$(basename "$0")"
+          exec docker run --rm -i --network host \
+            --user "$(id -u):$(id -g)" \
+            -e PGPASSFILE -e PGPASSWORD -e PGTZ \
+            -v "${HOME}:${HOME}" -v /tmp:/tmp -w "${PWD}" \
+            postgres:16-alpine "${tool}" "$@"
+          SHIM
+          chmod +x "${shim_dir}/pg16-docker"
+          ln -sf "${shim_dir}/pg16-docker" "${shim_dir}/pg_dump"
+          ln -sf "${shim_dir}/pg16-docker" "${shim_dir}/pg_restore"
+          docker pull postgres:16-alpine
+          export PATH="${shim_dir}:$PATH"
+          pg_dump --version
+          pg_restore --version
+          if ! pg_dump --version | grep -Eq ' 16\.'; then
+            echo "ERROR: pg_dump shim is not PostgreSQL 16" >&2
+            exit 1
           fi
-          /usr/lib/postgresql/16/bin/pg_dump --version
-          /usr/lib/postgresql/16/bin/pg_restore --version
-          /usr/lib/postgresql/16/bin/psql --version
-          echo "/usr/lib/postgresql/16/bin" >> "${GITHUB_PATH}"
+          echo "PG16_BIN=${shim_dir}" >> "${GITHUB_ENV}"
+          echo "${shim_dir}" >> "${GITHUB_PATH}"
 
       - name: Wait for PostgreSQL
         run: |
@@ -614,7 +628,7 @@ jobs:
       - name: Backup with fingerprints
         run: |
           set -euo pipefail
-          export PATH="/usr/lib/postgresql/16/bin:$PATH"
+          export PATH="${PG16_BIN}:$PATH"
           pg_dump --version
           pg_restore --version
           if ! pg_dump --version | grep -Eq ' 16\.'; then
@@ -631,7 +645,7 @@ jobs:
       - name: Restore into a NEW database and verify fingerprints
         run: |
           set -euo pipefail
-          export PATH="/usr/lib/postgresql/16/bin:$PATH"
+          export PATH="${PG16_BIN}:$PATH"
           pg_restore --version
           if ! pg_restore --version | grep -Eq ' 16\.'; then
             echo "ERROR: pg_restore is not PostgreSQL 16 (production parity)" >&2
