@@ -46,7 +46,7 @@ type AdminUseCase interface {
 }
 
 // PrivateHandler implements the private StrictServerInterface user operations.
-// It intentionally declares only the four IAM methods: cmd/server embeds it next
+// It intentionally declares only the five IAM methods: cmd/server embeds it next
 // to the ORG handler so the composite satisfies the generated interface
 // (附录 H §4-3 嵌入式复合), instead of filling unowned operations with stubs.
 type PrivateHandler struct {
@@ -54,13 +54,15 @@ type PrivateHandler struct {
 	users    UserReader
 	profile  ProfileUseCase
 	admin    AdminUseCase
+	deletion UserDeleter
 	clock    app.Clock
 }
 
 // NewPrivateHandler builds the handler from narrow ports.
 func NewPrivateHandler(sessions SessionReader, users UserReader, profile ProfileUseCase,
-	admin AdminUseCase, clk app.Clock) *PrivateHandler {
-	return &PrivateHandler{sessions: sessions, users: users, profile: profile, admin: admin, clock: clk}
+	admin AdminUseCase, deletion UserDeleter, clk app.Clock) *PrivateHandler {
+	return &PrivateHandler{sessions: sessions, users: users, profile: profile, admin: admin,
+		deletion: deletion, clock: clk}
 }
 
 // GetUsers lists users for staff (08 §2.19).

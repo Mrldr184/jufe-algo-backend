@@ -81,10 +81,10 @@ func New(deps Deps) *Module {
 	profile := app.NewProfileService(users, users, nil, hasher, deps.DB, deps.Clock, deps.Audit,
 		deps.Sessions, logger)
 	adminUsers := app.NewAdminUserService(users, users, users, deps.DB, hasher, deps.Clock, deps.Audit, logger)
-	deletion := app.NewDeleteService(users, users, deps.DB, deps.Purgers, deps.ExportFiles,
-		deps.Clock, deps.Audit, logger)
+	deletion := app.NewDeleteService(users, users, users, deps.DB, deps.Purgers,
+		deps.ExportFiles, deps.Clock, deps.Audit, logger)
 	sessionHandler := iamhttp.NewSessionHandler(login)
-	privateHandler := iamhttp.NewPrivateHandler(deps.Sessions, users, profile, adminUsers, deps.Clock)
+	privateHandler := iamhttp.NewPrivateHandler(deps.Sessions, users, profile, adminUsers, deletion, deps.Clock)
 	return &Module{
 		Sessions:     sessionHandler,
 		Public:       iamhttp.NewPublicHandler(sessionHandler, registration, profile, deps.ClaimRegistrar),

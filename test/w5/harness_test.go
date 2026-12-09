@@ -98,6 +98,14 @@ type w5PrivateHandlers struct {
 	*adm.PrivateADMHandler
 }
 
+// Compile-time merge check (W7-R23): the generated private interface grows with
+// every new operation (DeleteUser is the latest), and a missing method would only
+// surface as a compile error at the newPrivateHTTPHandler call. DeleteUser comes
+// from the embedded *iam.PrivateHandler; its route stays unexercised here because
+// newW5Stack intentionally leaves the IAM handler nil (this harness serves only
+// the four W5 domains and an unowned route panics loudly).
+var _ privateapi.StrictServerInterface = (*w5PrivateHandlers)(nil)
+
 // newPrivateHTTPHandler mounts the generated strict-server router with the same
 // problem+json error mapping as the composition root, plus the test-session
 // injection middleware (X-Test-User header → request context).

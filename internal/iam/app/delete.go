@@ -12,6 +12,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 
@@ -31,6 +32,13 @@ type Purger interface {
 // FilePurger removes a user's non-DB files after commit (EXP export archives).
 type FilePurger interface {
 	DeleteUserFiles(ctx context.Context, userID string) error
+}
+
+// UserExistence answers "did this id ever exist?", soft-deleted rows included.
+// FindByID filters deleted_at IS NULL, so a repeated DELETE of a soft-deleted
+// account must be told apart from an id that never existed (08 §2.18).
+type UserExistence interface {
+	UserExistsIncludingDeleted(ctx context.Context, userID string) (bool, error)
 }
 
 // Purgers is the explicitly injected set of the eight business domains
@@ -56,6 +64,7 @@ func (p Purgers) all() []Purger {
 // DeleteService performs the admin account deletion.
 type DeleteService struct {
 	users       UserLookup
+	existence   UserExistence
 	writer      UserWriter
 	tx          TxRunner
 	purgers     Purgers
@@ -66,13 +75,14 @@ type DeleteService struct {
 }
 
 // NewDeleteService builds the deletion orchestrator.
-func NewDeleteService(users UserLookup, writer UserWriter, tx TxRunner, purgers Purgers,
-	exportFiles FilePurger, clk Clock, auditWriter audit.Writer, logger *slog.Logger) *DeleteService {
+func NewDeleteService(users UserLookup, existence UserExistence, writer UserWriter, tx TxRunner,
+	purgers Purgers, exportFiles FilePurger, clk Clock, auditWriter audit.Writer,
+	logger *slog.Logger) *DeleteService {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &DeleteService{users: users, writer: writer, tx: tx, purgers: purgers,
-		exportFiles: exportFiles, clock: clk, audit: auditWriter, logger: logger}
+	return &DeleteService{users: users, existence: existence, writer: writer, tx: tx,
+		purgers: purgers, exportFiles: exportFiles, clock: clk, audit: auditWriter, logger: logger}
 }
 
 // DeleteUser soft-deletes the account and purges its domain data atomically.
@@ -85,7 +95,7 @@ func (s *DeleteService) DeleteUser(ctx context.Context, actor authz.Principal, t
 	}
 	target, err := s.users.FindByID(ctx, targetID)
 	if err != nil {
-		return err
+		return s.resolveDeletedTarget(ctx, actor, targetID, err)
 	}
 	if err := checkDeletable(actor, target); err != nil {
 		return err
@@ -112,13 +122,33 @@ func (s *DeleteService) DeleteUser(ctx context.Context, actor authz.Principal, t
 	return nil
 }
 
+// resolveDeletedTarget distinguishes a repeated DELETE of an already soft-deleted
+// account (idempotent 204 + one audit row, no Purger re-run) from an id that never
+// existed (404). FindByID cannot see soft-deleted rows, which is exactly why the
+// existence port is consulted here.
+func (s *DeleteService) resolveDeletedTarget(ctx context.Context, actor authz.Principal,
+	targetID string, findErr error) error {
+	if !errors.Is(findErr, domain.ErrUserNotFound) {
+		return findErr
+	}
+	exists, err := s.existence.UserExistsIncludingDeleted(ctx, targetID)
+	if err != nil {
+		return fmt.Errorf("check deleted user %s: %w", targetID, err)
+	}
+	if !exists {
+		return findErr
+	}
+	s.recordAudit(ctx, actor, targetID)
+	return nil
+}
+
 // checkDeletable enforces 08 §0.1 users.delete scope: no self-delete, no ADMIN.
 func checkDeletable(actor authz.Principal, target User) error {
 	if actor.UserID == target.ID {
-		return domain.ErrCannotModifySelf
+		return domain.ErrCannotDeleteSelf
 	}
 	if target.Role == domain.RoleAdmin {
-		return domain.ErrCannotModifyAdmin
+		return domain.ErrCannotDeleteAdmin
 	}
 	return nil
 }

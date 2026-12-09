@@ -18,9 +18,25 @@ import (
 	"jufe-algo/internal/platform/tx"
 )
 
-type deleteFakeUsers struct{ target app.User }
+type deleteFakeUsers struct {
+	target app.User
+	// err is returned by FindByID (nil = found); exists answers the
+	// include-deleted existence check for the idempotent repeated-delete case.
+	err    error
+	exists bool
+	checks int
+}
 
-func (f deleteFakeUsers) FindByID(context.Context, string) (app.User, error) { return f.target, nil }
+func (f deleteFakeUsers) FindByID(context.Context, string) (app.User, error) {
+	if f.err != nil {
+		return app.User{}, f.err
+	}
+	return f.target, nil
+}
+func (f *deleteFakeUsers) UserExistsIncludingDeleted(context.Context, string) (bool, error) {
+	f.checks++
+	return f.exists, nil
+}
 func (f deleteFakeUsers) FindByUsername(context.Context, string) (app.User, error) {
 	return app.User{}, errors.New("unused")
 }
@@ -111,7 +127,8 @@ func (a *deleteFakeAudit) Write(_ context.Context, entry audit.Entry) error {
 func newDeleteService(t *testing.T, files *deleteFakeFiles, writer *deleteFakeWriter,
 	fakeTx *deleteFakeTx, purgers app.Purgers, auditWriter *deleteFakeAudit) *app.DeleteService {
 	t.Helper()
-	return app.NewDeleteService(deleteFakeUsers{target: testTargetUser()}, writer, fakeTx, purgers,
+	users := &deleteFakeUsers{target: testTargetUser()}
+	return app.NewDeleteService(users, users, writer, fakeTx, purgers,
 		files, deleteFakeClock{}, auditWriter, slog.New(slog.NewTextHandler(io.Discard, nil)))
 }
 
@@ -225,8 +242,9 @@ func TestDeleteUserRejectsSelfAndAdmin(t *testing.T) {
 	files := &deleteFakeFiles{}
 	fakeTx := &deleteFakeTx{}
 	files.tx = fakeTx
+	users := &deleteFakeUsers{target: app.User{ID: "01920000-0000-7000-8000-000000000001", Role: string(domain.RoleAdmin)}}
 	service := app.NewDeleteService(
-		deleteFakeUsers{target: app.User{ID: "01920000-0000-7000-8000-000000000001", Role: string(domain.RoleAdmin)}},
+		users, users,
 		&deleteFakeWriter{}, fakeTx,
 		app.Purgers{Org: deleteFakePurger{name: "ORG", order: &order}}, files, deleteFakeClock{},
 		&deleteFakeAudit{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -240,5 +258,54 @@ func TestDeleteUserRejectsSelfAndAdmin(t *testing.T) {
 	}
 	if len(order) != 0 {
 		t.Errorf("purgers ran for a rejected deletion: %v", order)
+	}
+}
+
+// TestDeleteUserRepeatedDeleteIsIdempotent covers private.yaml#deleteUser /
+// 08 §2.18: a second DELETE of a soft-deleted account still succeeds (204), writes
+// exactly one audit row, and never re-runs the purgers or the file cleanup.
+func TestDeleteUserRepeatedDeleteIsIdempotent(t *testing.T) {
+	files := &deleteFakeFiles{}
+	fakeTx := &deleteFakeTx{}
+	files.tx = fakeTx
+	auditWriter := &deleteFakeAudit{}
+	users := &deleteFakeUsers{err: domain.ErrUserNotFound, exists: true}
+	writer := &deleteFakeWriter{}
+	service := app.NewDeleteService(users, users, writer, fakeTx, app.Purgers{}, files,
+		deleteFakeClock{}, auditWriter, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	actor := authz.Principal{UserID: "01920000-0000-7000-8000-000000000001", Role: authz.RoleAdmin}
+	if err := service.DeleteUser(context.Background(), actor, testTargetUser().ID); err != nil {
+		t.Fatalf("repeated DeleteUser = %v, want nil (204, idempotent)", err)
+	}
+	if users.checks != 1 {
+		t.Errorf("existence checks = %d, want 1", users.checks)
+	}
+	if writer.softDeleted != "" || fakeTx.committed || len(fakeTx.hooks) != 0 || files.calls != 0 {
+		t.Errorf("repeated delete touched data: softDeleted=%q committed=%v hooks=%d fileCalls=%d",
+			writer.softDeleted, fakeTx.committed, len(fakeTx.hooks), files.calls)
+	}
+	if len(auditWriter.entries) != 1 {
+		t.Fatalf("audit entries = %d, want 1 (one row per accepted DELETE)", len(auditWriter.entries))
+	}
+	if entry := auditWriter.entries[0]; entry.Action != "iam.user.delete" || entry.TargetID != testTargetUser().ID {
+		t.Errorf("audit entry = %+v, want iam.user.delete/<target>", entry)
+	}
+}
+
+// TestDeleteUserUnknownTargetIs404 covers the other half of the existence check:
+// an id that never existed still returns the not-found problem and writes no audit.
+func TestDeleteUserUnknownTargetIs404(t *testing.T) {
+	auditWriter := &deleteFakeAudit{}
+	users := &deleteFakeUsers{err: domain.ErrUserNotFound, exists: false}
+	service := app.NewDeleteService(users, users, &deleteFakeWriter{}, &deleteFakeTx{}, app.Purgers{},
+		&deleteFakeFiles{}, deleteFakeClock{}, auditWriter,
+		slog.New(slog.NewTextHandler(io.Discard, nil)))
+	actor := authz.Principal{UserID: "01920000-0000-7000-8000-000000000001", Role: authz.RoleAdmin}
+	err := service.DeleteUser(context.Background(), actor, "01930000-0000-7000-8000-00000000dead")
+	if !errors.Is(err, domain.ErrUserNotFound) {
+		t.Fatalf("DeleteUser error = %v, want domain.ErrUserNotFound (404)", err)
+	}
+	if len(auditWriter.entries) != 0 {
+		t.Errorf("audit entries = %d, want 0 for an unknown id", len(auditWriter.entries))
 	}
 }

@@ -34,6 +34,10 @@ var (
 	ErrCannotModifySelf = problem.ErrForbidden("不能修改自己的角色或状态。")
 	// ErrCannotModifyAdmin blocks changes to another ADMIN (08 §2.19 #2).
 	ErrCannotModifyAdmin = problem.ErrForbidden("不能修改其他管理员账号。")
+	// ErrCannotDeleteSelf blocks self-deletion (08 §2.18; 403 on the delete route).
+	ErrCannotDeleteSelf = problem.ErrForbidden("不能删除自己的账号。")
+	// ErrCannotDeleteAdmin blocks deleting another ADMIN (08 §2.18; 403).
+	ErrCannotDeleteAdmin = problem.ErrForbidden("不能删除其他管理员账号。")
 )
 
 // usernamePattern mirrors the iam.users CHECK constraint (07 §3.2).

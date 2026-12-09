@@ -90,11 +90,14 @@ func TestW7PermissionMatrixHTTP(t *testing.T) {
 		resp, payload = f.doAs(t, "leader", http.MethodPost, "/api/users/"+extraStudent+"/password-resets", nil)
 		requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
 
-		// users.delete：契约（private.yaml/08 §4）没有 DELETE operation，记录现状。
-		resp, payload = f.doAs(t, "admin", http.MethodDelete, "/api/users/"+f.users.other, nil)
-		if resp.StatusCode != http.StatusNotFound && resp.StatusCode != http.StatusMethodNotAllowed {
-			t.Errorf("DELETE /api/users/{id} = %d, want 404/405 while the operation is absent; body=%s", resp.StatusCode, payload)
-		}
+		// users.delete：W7-R23 已暴露 DELETE operation。ADMIN 删普通用户 204；
+		// 学生 403。用一次性目标（f.users.other 后续 subtest 还要用，不能真删）。
+		deleteTarget := uuid.NewString()
+		f.exec(t, "INSERT INTO iam.users (id, username, name, role, status, password_hash, password_changed_at) VALUES ($1::uuid,'w7_perm_delete_target','W7 待删学生','STUDENT','ACTIVE','x',now())", deleteTarget)
+		resp, payload = f.doAs(t, "admin", http.MethodDelete, "/api/users/"+deleteTarget, nil)
+		requireW4Status(t, resp, payload, http.StatusNoContent)
+		resp, payload = f.doAs(t, "leader", http.MethodDelete, "/api/users/"+deleteTarget, nil)
+		requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
 	})
 
 	t.Run("classes.read/write + roster.write", func(t *testing.T) {

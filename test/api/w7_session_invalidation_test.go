@@ -54,8 +54,8 @@ func requireSessionInvalid(t *testing.T, dsn string, cookie *http.Cookie, status
 }
 
 // TestAuthSessionInvalidAfterUserDeleted covers "user deleted while the cookie
-// session still exists". users.delete has no HTTP route yet (audit S3), so the
-// soft delete is applied with SQL exactly like iam/app/delete.go would.
+// session still exists". The deletion goes through the real ADMIN route
+// (DELETE /api/users/{id}, W7-R23), not raw SQL.
 func TestAuthSessionInvalidAfterUserDeleted(t *testing.T) {
 	testutil.RequirePostgres(t, "删号后旧会话 GET /api/auth/session")
 	st, dsn := startServer(t)
@@ -64,12 +64,10 @@ func TestAuthSessionInvalidAfterUserDeleted(t *testing.T) {
 	client, _ := loginInto(t, st, "w7_session_deleted")
 	cookie := client.sessionCookie(t)
 
-	conn := testutil.Connect(t, dsn)
-	if _, err := conn.Exec(context.Background(), `
-		UPDATE iam.users SET deleted_at = now(), session_version = session_version + 1
-		WHERE id = $1`, targetID); err != nil {
-		t.Fatalf("soft delete user: %v", err)
-	}
+	st.resetCookies(t)
+	adminCSRF := st.unlockAdmin(t)
+	resp, payload := st.do(t, http.MethodDelete, "/api/users/"+targetID, nil, adminCSRF)
+	requireW4Status(t, resp, payload, http.StatusNoContent)
 
 	status, body := client.requestWithCookieBody(t, cookie, http.MethodGet, "/api/auth/session")
 	requireSessionInvalid(t, dsn, cookie, status, body)

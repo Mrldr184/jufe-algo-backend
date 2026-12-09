@@ -20,7 +20,7 @@ type User struct {
 
 	// PasswordChangedAt is the "password was set by the user" marker.
 	//
-	// SEMANTICS (Lead decision 2026-12-08, no DDL): NULL means the current
+	// SEMANTICS (project owner decision 2026-12-08, no DDL): NULL means the current
 	// password was issued by a machine/administrator (seed bootstrap admin or
 	// admin password reset) and the user MUST change it before using anything
 	// else. A successful user-initiated change sets it to the change time.
