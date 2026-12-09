@@ -631,14 +631,17 @@ func TestW3CIntegrationRestartExceeded(t *testing.T) {
 	if got := env.count("SELECT count(*) FROM oj.plugin_sync_pages"); got != 4 {
 		t.Fatalf("receipts = %d，want 4（1 正常页 + 3 重扫，超限页不写回执）", got)
 	}
-	// 规范要求“终止会话/运行并保留断点”（I-167、08 §2.9-4）。当前实现先写
-	// TERMINATED 再把 409 错误返回给 WithTx，事务因 err!=nil 整体回滚，终止状态没有落库。
-	// 这是实现缺陷（见交付 defect 清单），修复前只记录证据、不做硬断言。
+	// 规范要求“终止会话/运行并保留断点”（I-167、08 §2.9-4）：终止态必须落库。
+	// G-34（P3）：实现已修复（internal/oji/app/plugin_sync_page_integration_test.go:105 独立
+	// 硬验证），此处由 KNOWN DEFECT 软断言升级为硬断言，防止回退。
 	row, run := env.sessionRow(sessionID), env.runRow(sessionID)
 	if row.Status != "TERMINATED" || run.Status != "TERMINATED" {
-		t.Logf("KNOWN DEFECT: restart 超限后终止状态被回滚：session=%s expected_page=%d run=%s；"+
-			"规范要求 TERMINATED 且 completion_reason=restart_exceeded（修复后此处应改为硬断言）",
+		t.Fatalf("restart 超限后终止状态未落库：session=%s expected_page=%d run=%s；"+
+			"规范要求 TERMINATED 且 completion_reason=restart_exceeded（08 §2.9-4 / I-167）",
 			row.Status, row.ExpectedPage, run.Status)
+	}
+	if run.Reason == nil || *run.Reason != "restart_exceeded" {
+		t.Fatalf("restart 超限 completion_reason = %v，want restart_exceeded", run.Reason)
 	}
 }
 
@@ -661,13 +664,16 @@ func TestW3CIntegrationPageLimitExceeded(t *testing.T) {
 		uuid.MustParse(env.userID)); got != 0 {
 		t.Fatalf("超限页被 ingest：submissions = %d", got)
 	}
-	// 规范要求超限“终止会话并保留断点”（08 §2.9-4）。当前实现把 TERMINATED 写入与
-	// 422 错误放进同一 WithTx，错误返回导致回滚；修复前只记录证据（见 defect 清单）。
+	// 规范要求超限“终止会话并保留断点”（08 §2.9-4）：终止态必须落库。
+	// G-34（P3）：硬断言化（实现修复见 internal/oji/app/plugin_sync_page_integration_test.go:130）。
 	row, run := env.sessionRow(sessionID), env.runRow(sessionID)
 	if row.Status != "TERMINATED" || run.Status != "TERMINATED" {
-		t.Logf("KNOWN DEFECT: 页超限后终止状态被回滚：session=%s expected_page=%d run=%s；"+
-			"规范要求 TERMINATED 且 completion_reason=page_limit（修复后此处应改为硬断言）",
+		t.Fatalf("页超限后终止状态未落库：session=%s expected_page=%d run=%s；"+
+			"规范要求 TERMINATED 且 completion_reason=page_limit（08 §2.9-4）",
 			row.Status, row.ExpectedPage, run.Status)
+	}
+	if run.Reason == nil || *run.Reason != "page_limit" {
+		t.Fatalf("页超限 completion_reason = %v，want page_limit", run.Reason)
 	}
 }
 

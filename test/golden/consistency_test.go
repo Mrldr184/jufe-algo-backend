@@ -8,8 +8,9 @@ package golden_test
 //   class summary         == sum(member rows) == sum(CLASS ranking rows)
 //   team summary          == sum(TEAM ranking rows)
 //   class team block      == the team's own /statistics response
-// Export is not part of the current private contract (EXP is W5), so that leg is
-// explicitly N/A instead of being silently dropped.
+// The export leg was moved out of this golden stack (it does not assemble the EXP
+// module/River worker) to test/e2e/w7_export_consistency_test.go, which compares the
+// same statistics numbers with the CSV produced by the real export pipeline.
 
 import (
 	"encoding/json"
@@ -187,9 +188,9 @@ func TestCrossInterfaceConsistency(t *testing.T) {
 		t.Fatalf("today period_ac=%d, heatmap=%+v", today.PeriodAC, heatmap.Days)
 	}
 
-	t.Run("export", func(t *testing.T) {
-		t.Skip("N/A: EXP (historical record export) is not part of the current private OpenAPI contract; W5 owns the implementation and its own consistency test")
-	})
+	// Export leg: test/e2e/w7_export_consistency_test.go（G-25）在同一 seed 用户上断言
+	// statistics week/career 与导出 CSV 的行数/AC distinct 一致；本 golden 栈未装配
+	// EXP 模块与 River worker，不能在这里伪造一次导出。
 }
 
 type consistencyHeatmap struct {

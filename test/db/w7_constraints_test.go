@@ -195,6 +195,42 @@ func TestW7PartialUniqueIndexesG32(t *testing.T) {
 		VALUES (gen_random_uuid(), $1, 'LUOGU', 'PENDING', 'code-1')`, user)
 }
 
+// TestW7UsersEmailUniqueG32 covers 07 §3.2 uq_users_email_lower:
+// lower(email) 仅对「非 NULL 且未软删」的行唯一；NULL 可重复，软删释放。
+func TestW7UsersEmailUniqueG32(t *testing.T) {
+	testutil.RequirePostgres(t, "DB 约束")
+	conn := newSchemaDB(t)
+
+	execOK(t, conn, `INSERT INTO iam.users (id, username, name, role, email, password_hash)
+		VALUES (gen_random_uuid(), 'email_u1', 'A', 'STUDENT', 'Alice@Example.com', 'x')`)
+	// 反例：大小写不同的同一邮箱（lower(email) 撞唯一索引）。
+	execViolates(t, conn, "uq_users_email_lower",
+		`INSERT INTO iam.users (id, username, name, role, email, password_hash)
+		VALUES (gen_random_uuid(), 'email_u2', 'B', 'STUDENT', 'alice@example.com', 'x')`)
+	// 边界：email 为 NULL 的多行允许（部分唯一索引 NULL 不参与）。
+	execOK(t, conn, `INSERT INTO iam.users (id, username, name, role, password_hash)
+		VALUES (gen_random_uuid(), 'email_u3', 'C', 'STUDENT', 'x')`)
+	execOK(t, conn, `INSERT INTO iam.users (id, username, name, role, password_hash)
+		VALUES (gen_random_uuid(), 'email_u4', 'D', 'STUDENT', 'x')`)
+	// 正例：软删后同一邮箱释放（deleted_at IS NULL 谓词）。
+	execOK(t, conn, `UPDATE iam.users SET deleted_at = now() WHERE lower(email) = 'alice@example.com'`)
+	execOK(t, conn, `INSERT INTO iam.users (id, username, name, role, email, password_hash)
+		VALUES (gen_random_uuid(), 'email_u5', 'E', 'STUDENT', 'ALICE@example.com', 'x')`)
+	// 软删行仍在库里（不是物理删除），只是不参与唯一性。
+	var rows int
+	if err := conn.QueryRow(context.Background(),
+		`SELECT count(*) FROM iam.users WHERE lower(email) = 'alice@example.com'`).Scan(&rows); err != nil {
+		t.Fatalf("count email rows: %v", err)
+	}
+	if rows != 2 {
+		t.Fatalf("lower(email) rows = %d, want 2 (one soft-deleted + one live)", rows)
+	}
+	// 再次撞唯一：两个活跃同邮箱（大小写不同）必须被拒绝。
+	execViolates(t, conn, "uq_users_email_lower",
+		`INSERT INTO iam.users (id, username, name, role, email, password_hash)
+		VALUES (gen_random_uuid(), 'email_u6', 'F', 'STUDENT', 'alice@EXAMPLE.com', 'x')`)
+}
+
 // TestW7ContentCascadesG39 covers 07 §3.9 ON DELETE CASCADE：删除会话/群发后
 // messages / broadcast_deliveries 子行级联删除（直撞 DB，不经过 API）。
 func TestW7ContentCascadesG39(t *testing.T) {

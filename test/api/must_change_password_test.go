@@ -51,6 +51,13 @@ func (s *stack) serverOutput() string {
 // startServer boots migrate+seed+serve on a throwaway database and returns a client.
 func startServer(t *testing.T) (*stack, string) {
 	t.Helper()
+	return startServerWithAppEnv(t, "dev")
+}
+
+// startServerWithAppEnv is startServer with an explicit APP_ENV (cookie Secure flag is
+// derived from APP_ENV per cmd/server/serve.go).
+func startServerWithAppEnv(t *testing.T, appEnv string) (*stack, string) {
+	t.Helper()
 	dsn := testutil.NewTestDatabase(t)
 	bin := testutil.Binary(t)
 	root := testutil.ModuleRoot(t)
@@ -74,7 +81,7 @@ func startServer(t *testing.T) (*stack, string) {
 		"DATABASE_URL="+dsn,
 		"HTTP_ADDR="+httpAddr,
 		"METRICS_ADDR="+metricsAddr,
-		"APP_ENV=dev",
+		"APP_ENV="+appEnv,
 		"DATA_DIR="+t.TempDir(),
 		"LOG_LEVEL=warn",
 	)
