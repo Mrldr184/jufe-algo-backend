@@ -59,7 +59,7 @@ func TestIntegrationOJISyncJobUsesRiverInSameTransaction(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 
 	enqueuer := newOJISyncEnqueuer(logger)
-	client, err := newRiverClient(database.Pool(), logger, func(workers *river.Workers) {
+	client, err := newRiverClient(database.Pool(), logger, nil, func(workers *river.Workers) {
 		// Register the kind so InsertTx accepts it; the runner is nil because this test
 		// does not start the client (it verifies the transaction, not the fetch).
 		registerOJIWorkers(workers, nil, logger)

@@ -23,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+	"github.com/riverqueue/river/rivertype"
 
 	"jufe-algo/internal/ojdata"
 	ojdataworker "jufe-algo/internal/ojdata/worker"
@@ -146,9 +147,10 @@ func newRiverWorkers(logger *slog.Logger, registrations ...func(*river.Workers))
 	return workers
 }
 
-// newRiverClient assembles the River client with the river schema, queues, workers
-// and periodic jobs.
-func newRiverClient(pool *pgxpool.Pool, logger *slog.Logger,
+// newRiverClient assembles the River client with the river schema, queues, hooks,
+// workers and periodic jobs. hooks are River's global lifecycle hooks: the
+// composition root passes the Prometheus job-metrics hook (metrics_wire.go).
+func newRiverClient(pool *pgxpool.Pool, logger *slog.Logger, hooks []rivertype.Hook,
 	extraWorkers func(*river.Workers), extraPeriodic []*river.PeriodicJob) (*river.Client[pgx.Tx], error) {
 	workers := newRiverWorkers(logger, extraWorkers)
 	periodic := append(periodicJobs(), extraPeriodic...)
@@ -159,6 +161,7 @@ func newRiverClient(pool *pgxpool.Pool, logger *slog.Logger,
 		JobTimeout:      riverJobTimeout,
 		SoftStopTimeout: riverSoftStopTimeout,
 		Queues:          riverQueues,
+		Hooks:           hooks,
 		Workers:         workers,
 		PeriodicJobs:    periodic,
 	})

@@ -53,6 +53,7 @@ func runServe() error {
 	if err != nil {
 		return err
 	}
+	startMetricsSampler(ctx, pool, metricsRegistry, logger)
 
 	// Domains are built before the River client because OJI's sync-job use case is a
 	// River worker (it must exist when the worker set is assembled). The W5 domains are
@@ -65,7 +66,7 @@ func runServe() error {
 	// The export HTTP handler owns its own store; this root instance only drives the
 	// hourly expiry sweep (the store is stateless over the shared pool).
 	idempotency := httpapi.NewIdempotencyStore(pool, clock.System{})
-	riverClient, err := startRiverWithDomains(ctx, pool, logger, modules, idempotency)
+	riverClient, err := startRiverWithDomains(ctx, pool, logger, metricsRegistry, modules, idempotency)
 	if err != nil {
 		return err
 	}

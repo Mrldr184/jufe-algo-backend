@@ -57,7 +57,7 @@ func New() *Metrics {
 			Namespace: Namespace,
 			Subsystem: "river",
 			Name:      "queue_depth",
-			Help:      "Pending River jobs per queue (sampled by the worker loop).",
+			Help:      "Pending River jobs per queue (sampled periodically by serve).",
 		}, []string{"queue"}),
 		dbConns: prometheus.NewGaugeVec(prometheus.GaugeOpts{
 			Namespace: Namespace,

@@ -26,6 +26,7 @@ import (
 	"github.com/riverqueue/river"
 
 	"jufe-algo/internal/platform/httpapi"
+	"jufe-algo/internal/platform/metrics"
 	"jufe-algo/internal/platform/tx"
 )
 
@@ -291,14 +292,15 @@ func w5PeriodicJobs() []*river.PeriodicJob {
 //   - OJD: 榜单快照 60s（W3b-03）、成就 Signals 每小时（W3b-06）；
 //   - W5: 导出 ZIP 清理 1h、幂等键清理 1h。
 func startRiverWithDomains(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger,
-	modules *domainModules, idempotency *httpapi.IdempotencyStore) (*river.Client[pgx.Tx], error) {
+	metricSet *metrics.Metrics, modules *domainModules,
+	idempotency *httpapi.IdempotencyStore) (*river.Client[pgx.Tx], error) {
 	ojiPeriodic, err := ojiPeriodicJobs()
 	if err != nil {
 		return nil, err
 	}
 	periodic := append(ojiPeriodic, ojdPeriodicJobs()...)
 	periodic = append(periodic, w5PeriodicJobs()...)
-	client, err := newRiverClient(pool, logger, func(workers *river.Workers) {
+	client, err := newRiverClient(pool, logger, riverMetricsHooks(metricSet), func(workers *river.Workers) {
 		registerOJIWorkers(workers, modules.ojiRun, logger)
 		registerOJDWorkers(workers, modules.ojdata)
 		registerW5Workers(workers, w5WorkerSet{
