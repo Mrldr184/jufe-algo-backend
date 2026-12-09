@@ -4,190 +4,140 @@
 [![Go 1.26](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
 
-> **校队算法训练数据平台（JUFE Algo / 枫零社）后端**：定时去 CodeForces、AtCoder、NowCoder 和力扣中国站（`leetcode.cn`）抓公开提交与比赛记录；洛谷/QOJ 走浏览器同步插件（阶段 2 上线，阶段 1 先完成账号底座），给网页提供刷题统计、排行榜、热力图、团队、私信和后台管理接口。
+> **校队算法训练数据平台（JUFE Algo / 枫零社）后端**：单二进制 `jufe-algo`，提供认证 / 组织 / 团队 / OJ 数据与统计 / 任务 / 文化 / 内容 / 导出 / 后台能力。服务端抓取 CodeForces、AtCoder、NowCoder、力扣中国站（`leetcode.cn`）；洛谷 / QOJ 只通过浏览器插件在学生本人登录态下同步。
 >
 > 前端仓库：[jufe-algo-frontend](https://github.com/Mrldr184/jufe-algo-frontend) ｜ 版本记录：[CHANGELOG.md](./CHANGELOG.md)
 
-## 这个后端能做什么
+## 当前状态
 
-- **一个程序跑全站**：打包出来只有 1 个二进制 `jufe-algo`，内部按目录拆成 `user`（账号/团队/私信）、`core_data`（爬虫/统计/比赛/公告），跨模块通过接口直调，省内存也好维护。
-- **一个数据库 + 发布时一次性迁移**：所有数据都存在 PostgreSQL 单库 `algo` 里，由 `pressly/goose/v3` 管理版本化 SQL。迁移只在发布窗口执行一次（`./jufe-algo -migrate`，deploy 脚本自动调用），服务启动只校验 schema 版本，缺失/落后直接拒绝启动，不会在启动时改表。
-- **更稳的登录方式**：用 HttpOnly Cookie（`jufe_sid`）+ Redis 会话（`alexedwards/scs`），最长 30 天、连续 7 天不活跃自动失效；前端摸不到凭证，改密码或降级后旧登录态立刻失效。
-- **6 大 OJ 统一接入**：CodeForces / AtCoder / NowCoder / 力扣中国站由服务端队列（Redis + `hibiken/asynq`）定时抓取，网络抖动自动退避重试、彻底失败进归档记录；洛谷/QOJ 阶段 1 完成账号底座（用户名解析 UID、34 种语言映射、无服务端凭据时跳过定时重爬），浏览器插件在阶段 2 接入。所有平台统一 30 秒超时，判题状态归一化为 `AC`/`WA` 等标准词。
-- **算题数又快又准**：提交记录和去重过题表 `user_solved_problems` 在同一事务里更新，同一道题 AC 十次只算 1 题；力扣中国站采用零假行双汇总表（`user_platform_stats` / `user_platform_daily_stats`）避免流水膨胀；周期统计走覆盖索引，排行榜支持一次请求算完。
-- **力扣中国站口径（仅 `leetcode.cn`）**：每次同步 1 次日历 GET（增量窗口 90 天、全量按接口返回抓）+ 1 次合并 GraphQL POST（生涯总提交 / 生涯 AC 提交 `acSubmits` / 去重 AC + 最近 30 条全状态提交，接口降级时兜底最近 15 条 AC）；`submit_logs` 只存真实近期明细，绝不为凑数写合成假行。周赛公开接口只有官方排名与积分、不公开单场过题数，页面「通过」列显示 `-`。
-- **完整的校队协作和后台**：团队管理、站内私信、公告富文本防 XSS 清洗、后台操作审计日志与抓取状态排查。
-- **发布自带安全网**：`deploy-release.sh` 上线前先备份，发完用真实接口探活，出问题自动退回上一版。
+greenfield 全量重构收口中（预发布、空库重建、无旧数据兼容、无回滚旧版承诺）。旧 v1（Kratos / GORM / Redis / asynq）已在 W0-07 清场，只保留在 git tag `legacy-before-greenfield`。设计与进度见 [docs/架构重构/README.md](./docs/架构重构/README.md)，**进度唯一权威是 [06](./docs/架构重构/06-全量重构清单.md)**。
 
-## 整体长什么样
+## 技术栈
 
-```mermaid
-flowchart LR
-    U["浏览器 / 手机"] -->|HTTPS 443| N["Nginx<br/>静态网页 + /api/* 反代 + 限流"]
-    N -->|"/api/* → /v1/*"| A["jufe-algo 单进程<br/>127.0.0.1:8000<br/>user · core_data"]
-    A -->|GORM| P[("PostgreSQL 16<br/>单库 algo")]
-    A -->|"缓存 / 登录会话 / 抓取队列"| R[("Redis 7<br/>noeviction")]
-    A -->|"排队抓取（asynq）"| OJ["CodeForces · AtCoder · NowCoder · LuoGu · QOJ · LeetCode(CN)"]
+- **Go 1.26** 标准库 `net/http` + `ServeMux`；`oapi-codegen` 生成 **strict-server**
+- **PostgreSQL 16** 单库 `algo`：`pgx/v5` + `sqlc`（分域 schema）+ `goose` 迁移
+- **River**（PostgreSQL 作业队列 / 周期调度），业务写与 `InsertTx` 同事务
+- `alexedwards/scs/v2` + 自研 PG 会话存储；Argon2id；UUIDv7
+- `log/slog` JSON + Prometheus `/metrics`（仅本机）
+- **没有 Redis / asynq / Kratos / GORM / gRPC**；部署组件只有 Nginx + Go + PostgreSQL
+
+## 目录
+
+```text
+cmd/server/                  # 唯一组合根：serve / migrate / seed 子命令
+cmd/seed/                    # 可选：独立 ADMIN 种子二进制
+api/openapi/                 # OpenAPI 3.1 契约（root / public / private + components）
+api/gen/go/                  # oapi-codegen 生成物（禁止手改）
+internal/platform/           # 共享内核（config/db/tx/session/authz/httpapi/httpkit/problem/ids/...）
+internal/<domain>/           # 10 个模块：iam org team oji ojdata task culture content export adm
+migrations/                  # goose 单目录、全局递增编号（schema 真相源）
+db/schema/                   # 迁移后的 schema 快照（sqlc 输入；禁止手改）
+test/                        # 独立测试层（contract/golden/integration/arch/e2e/...）
+scripts/                     # 生成链与门禁（gen/verify-gen/check-arch/ci-local/...）
+deploy/                      # Nginx/systemd 模板、发布/备份脚本、ENV.md
+docs/                        # 设计文档受控副本（00~08 + ADR + 附录）
 ```
 
-线上只需要 **Nginx + 1 个 Go 程序 + 2 个容器（PostgreSQL 和 Redis）**。除了 Nginx 的 443/80，其余所有组件只监听本机 `127.0.0.1`。
+分层规则见 [AGENTS.md](./AGENTS.md) §二；域职责见 [03](./docs/架构重构/03-业务域拆分与目标架构.md)。
 
-| 目录 | 负责什么 |
+## 快速开始
+
+### 依赖
+
+- **Go 1.26.x**（`go.mod` = 1.26.0；CI 用 1.26.11）
+- **PostgreSQL 16**（本机安装或 Docker）
+- 生成链需要 `sqlc` v1.30.0、`oapi-codegen` v2.9.0、Node 22 + npm（Redocly / openapi-typescript）；版本见 [工具链版本](./docs/架构重构/工具链版本.md)
+- 部署脚本 / CI 本地门禁需要 `bash`；Windows 用 Git Bash 或 WSL
+
+### 1. 起一个本地 PostgreSQL
+
+```bash
+docker run --rm --name jufe-pg \
+  -e POSTGRES_PASSWORD=postgres -p 55432:5432 -d postgres:16-alpine
+docker exec jufe-pg psql -U postgres -c 'CREATE DATABASE algo;'
+```
+
+没有 Docker 时，用任意 PostgreSQL 16 实例并把下面的 `DATABASE_URL` 指过去即可。
+
+### 2. 环境变量
+
+最小集（其余都有默认值，完整清单见 [deploy/ENV.md](./deploy/ENV.md)）：
+
+```bash
+export DATABASE_URL='postgres://postgres:postgres@127.0.0.1:55432/algo?sslmode=disable'
+export APP_ENV=dev
+export DATA_DIR=./data                     # dev 可省略，默认 ./data
+export BOOTSTRAP_ADMIN_PASSWORD='change-me' # 仅 seed 读取
+```
+
+注意：**没有 `SESSION_SECRET`**；生产 `APP_ENV=prod` 时 `DATA_DIR` 必须是绝对路径。`deploy/.env.example` 仍带 v1 注释，键名以 [deploy/ENV.md](./deploy/ENV.md) 为准。
+
+### 3. 迁移、种子、启动
+
+在仓库根执行（`migrations/` 默认相对当前目录；也可用 `-migrations <dir>` 或 `MIGRATIONS_DIR`）：
+
+```bash
+make build
+./bin/jufe-algo migrate     # goose + River；幂等；serve 启动不迁移
+./bin/jufe-algo seed        # 幂等创建初始 ADMIN；密码不落库明文、不打印
+./bin/jufe-algo serve       # 默认监听 127.0.0.1:8000
+curl -fsS http://127.0.0.1:8000/healthz
+```
+
+未登录访问受保护接口应得到 `401` + `application/problem+json`：
+
+```bash
+curl -s -i http://127.0.0.1:8000/api/auth/session
+```
+
+### 4. 测试
+
+```bash
+make test                    # go test ./...（PR 档，无 DB）
+go test -race ./...          # 与 CI 一致
+make vet
+bash scripts/ci-local.sh     # 等价 CI PR 档（需要 bash / sqlc / oapi-codegen / shellcheck）
+```
+
+集成测试（L3，真实 PostgreSQL，必须串行）：
+
+```bash
+JUFE_TEST_POSTGRES_DSN='postgres://postgres:postgres@127.0.0.1:15433/algo?sslmode=disable' \
+  go test -p 1 -tags=integration ./...
+```
+
+L3 每个测试包自建 `algo_test_*` 数据库并 DROP；未设置 DSN 时自动 skip（skip ≠ 通过）。golden 与性能基准见 [test/golden/README.md](./test/golden/README.md)。
+
+## API 契约与生成
+
+- 契约真相源：[`api/openapi/root.yaml`](./api/openapi/root.yaml)（引用 `public.yaml` / `private.yaml` 与 `components/`）。
+- 生成链：`redocly bundle` → `sqlc generate` → `oapi-codegen`（public/private，strict-server）→ `openapi-typescript`（前端仓存在时）。
+- 日常：`make gen` 重生成；`make verify` 校验生成物确定性与已提交性。**不要手改 `api/gen/go/**`、`db/schema/**`、各域 `internal/repo/db/**`**。
+- CI 会跑 Redocly lint、oasdiff breaking、生成物 diff、错误码词表；本地命令见 [AGENTS.md](./AGENTS.md) §三。
+
+## 配置与部署
+
+- 进程只读环境变量（systemd `EnvironmentFile`），不读 YAML；完整变量见 [deploy/ENV.md](./deploy/ENV.md) 与 [附录 H §6](./docs/架构重构/附录/H-W0执行手册.md)。
+- 关键项：`DATABASE_URL`（必填）、`APP_ENV`、`DATA_DIR`（prod 必填绝对路径）、`HTTP_ADDR`、`METRICS_ADDR`（仅 loopback）、`BOOTSTRAP_ADMIN_*`（仅 seed）、`UPLOAD_DIR` / `EXPORT_DIR`。
+- greenfield 部署：`/opt/jufe-algo/{bin,conf,data,logs}` + systemd；发布 = **构建 → `jufe-algo migrate` → 重启 `serve` → `/healthz` 200**；迁移失败中止发布；每日备份 + 恢复演练。
+- **不承诺回滚旧版本**（ADR-016）；发布失败就修。禁止在服务器上手改 Nginx / systemd / 部署脚本；`deploy/.env` 不进 git、不能丢。
+- `deploy/QUICKSTART.md` 与 [DEPLOYMENT.md](./DEPLOYMENT.md) 仍是 v1 稿；greenfield 契约以 [00 §8](./docs/架构重构/00-契约与架构重构总纲.md) 与 [附录 H §9](./docs/架构重构/附录/H-W0执行手册.md) 为准，部署脚本随 W7-05 收口。
+
+## 文档
+
+| 文档 | 内容 |
 | --- | --- |
-| `cmd/server/` | 唯一启动入口：`serve`/`migrate`/`seed` 三个子命令；读 env、连数据库、组装各平台模块、起 HTTP 服务 |
-| `internal/platform/` | 平台内核（config/db/problem/httpkit/session 等）；业务域在 `internal/<domain>/` |
-| `api/openapi/` | HTTP 契约（OpenAPI 3.1：root/public/private + components）；旧 `openapi.yaml` 已于 W0-07 删除 |
-| `migrations/` | goose 单目录、全局递增编号的 SQL 迁移（真相源；schema 快照在 `db/schema/`） |
-| `deploy/` | 部署脚本、配置模板、systemd 服务模板、Docker 容器编排 |
+| [AGENTS.md](./AGENTS.md) | 开发者 / AI 必读：分层、命令、配置、测试、坑、红线 |
+| [docs/README.md](./docs/README.md) | 文档唯一导航 |
+| [00 总纲](./docs/架构重构/00-契约与架构重构总纲.md) / [03 架构](./docs/架构重构/03-业务域拆分与目标架构.md) | 技术栈与域边界 |
+| [06 清单](./docs/架构重构/06-全量重构清单.md) | 唯一权威进度表 |
+| [07 数据库](./docs/架构重构/07-数据库设计-v2.md) / [08 业务规则](./docs/架构重构/08-业务规则与流程规格.md) | 12 schema / 45 表；权限 / 指标 / 流程 / API |
+| [CHANGELOG.md](./CHANGELOG.md) | 版本变更历史 |
 
-> 目录结构以 [docs/架构重构/00-契约与架构重构总纲.md](./docs/架构重构/00-契约与架构重构总纲.md) §3.1 为准；
-> 旧 `app/user`、`app/core_data`、`app/common`、`third_party/`、根 `openapi.yaml` 已于 W0-07 删除
-> （见 tag `legacy-before-greenfield`）。
+## 开源协议与上游
 
-## 运行前需要装什么
+本项目采用 **MIT License**（详见 [LICENSE](./LICENSE)，完整保留上游版权行 `Copyright (c) 2020 go-kratos`）。
 
-- Go **1.26+**（CI 用的是 1.26.11）
-- Docker 和 Docker Compose（用来跑 PostgreSQL 16 和 Redis 7）
-- 生产服务器用 Ubuntu 22.04+，需装 `envsubst`（`gettext-base`）、`psql`/`pg_dump`、`nginx`、`sudo`、`systemctl`（构建前端需要 Node.js 22+）
-
-## 快速跑起来
-
-### 本地开发
-
-> **TODO(W0-07)**：下面这段仍是旧 v1 的跑法（`-migrate` / `-conf <目录>` + YAML 配置 + Redis）。
-> greenfield 骨架已改为 env 驱动：`DATABASE_URL=... go run ./cmd/server serve`（或 `migrate`/`seed`，
-> 见 `docs/架构重构/附录/H-W0执行手册.md` §6）。整段重写归 W1-B27，本次只加注释、不改正文。
-
-```bash
-# 1) 启动本地 PostgreSQL 16 和 Redis 7（只绑本机 127.0.0.1）
-cd deploy
-cp .env.example .env
-# 打开 .env 把里面的密码和邀请码改成自己的
-set -a && source .env && set +a
-docker compose --env-file .env -f docker-compose.infra.yml up -d
-
-# 建出单库 algo（线上部署脚本会自动建，本地手动建一次就行）
-docker exec -i wust-algo-postgres psql -U "$POSTGRES_USER" -d postgres -c 'CREATE DATABASE algo;'
-
-# 2) 准备一份本地配置文件
-mkdir -p ../.local/conf/server
-cat > ../.local/conf/server/config.yaml <<'YAML'
-server:
-  http:
-    addr: 127.0.0.1:8000
-    timeout: 10s
-  jwt_secret: replace-with-at-least-32-random-characters
-data:
-  database:
-    driver: postgres
-    source: host=127.0.0.1 user=jufe password=replace-with-strong-password dbname=algo port=5432 sslmode=disable TimeZone=Asia/Shanghai
-  redis:
-    addr: 127.0.0.1:6379
-    password: replace-with-strong-password
-    read_timeout: 1s
-    write_timeout: 1s
-YAML
-
-# 3) 先执行一次性 v1 迁移（发布时迁移；启动只校验 schema，不会自动建表）
-cd ..
-SESSION_COOKIE_SECURE=false go run ./cmd/server -migrate -conf .local/conf/server
-# 4) 启动后端（本地走 HTTP 调试要关掉 Secure Cookie）
-SESSION_COOKIE_SECURE=false go run ./cmd/server -conf .local/conf/server
-```
-
-试一下通没通——没登录调这个接口，返回 `401` 就对了：
-
-```bash
-curl -i http://127.0.0.1:8000/v1/user/auth/me
-```
-
-前端那边跑 `npm run dev` 后，Vite 会自动把 `/api/*` 转到这里的 `127.0.0.1:8000`。
-
-### 常用开发命令
-
-| 命令 | 干嘛的 |
-| --- | --- |
-| `make build` | 编译单个程序到 `bin/jufe-algo` |
-| `make test` / `go test ./...` | 跑单元测试（含模块边界检查） |
-| `make vet` / `go vet ./...` | 静态代码检查 |
-| `make ci` | 本地一口气跑完 test + vet + build |
-
-### 服务器首次部署和日常发版
-
-```bash
-# 首次部署：填好 deploy/.env 后交给脚本
-cd /opt/wust-algo/tracker
-cp deploy/.env.example deploy/.env
-nano deploy/.env                    # 必填：POSTGRES_PASSWORD / REDIS_PASSWORD / JWT_SECRET / REGISTER_INVITE_CODE
-bash deploy/scripts/preflight.sh
-bash deploy/scripts/deploy-backend.sh
-
-# 日常更新（前后端一起发，失败自动回滚）
-git pull
-bash deploy/scripts/preflight.sh
-bash deploy/scripts/deploy-release.sh
-```
-
-完整一步步部署、HTTPS 巡检、备份恢复和排障命令，看 [deploy/QUICKSTART.md](./deploy/QUICKSTART.md)。
-
-## 重要环境变量（`deploy/.env`）
-
-从 `deploy/.env.example` 复制一份改，**绝对不要把 `deploy/.env` 提交到 Git**。
-
-| 变量名 | 必填 | 默认值 | 人话说明 |
-| --- | --- | --- | --- |
-| `APP_ROOT` / `APP_USER` | 是 | `/opt/wust-algo` / `acm_tracker` | 服务器部署目录和运行账号 |
-| `POSTGRES_HOST` / `POSTGRES_PORT` | 是 | `127.0.0.1` / `5432` | 数据库地址 |
-| `POSTGRES_USER` / `POSTGRES_PASSWORD` | 是 | - | 数据库用户名和强密码 |
-| `POSTGRES_DB` | 是 | `algo` | 数据库名 |
-| `REDIS_HOST` / `REDIS_PORT` / `REDIS_PASSWORD` | 是 | `127.0.0.1` / `6379` / - | 缓存、登录会话和抓取队列共用这一个 Redis |
-| `SERVER_HTTP_ADDR` | 是 | `127.0.0.1:8000` | 后端监听地址（脚本强制锁在 `127.0.0.1`） |
-| `JWT_SECRET` | 是 | - | 至少 32 位随机字符（配置保留字段，自检会校验长度） |
-| `SESSION_COOKIE_SECURE` | 建议 | `true` | 线上 HTTPS 必须 `true`；只有本地 HTTP 调试才写 `false` |
-| `REGISTER_INVITE_CODE` | 是 | - | 校队注册邀请码，代码里不再写死默认值 |
-| `DB_BACKUP_*` | 否 | 见 `.env.example` | 数据库备份目录和保留策略（默认留最近 5 份且 7 天内） |
-| `OSS_BUCKET` / `OSS_PREFIX` / `OSS_ENDPOINT` | 否 | - | 可选：配了会把数据库备份顺手传到同地域阿里云 OSS |
-
-## 其他文档去哪看
-
-- 全部接口清单：[api/openapi/root.yaml](./api/openapi/root.yaml)（旧根 `openapi.yaml` 已于 W0-07 删除）
-- 架构重构总纲 / 分阶段清单：[docs/架构重构/README.md](./docs/架构重构/README.md)
-- 完整部署与运维手册：[deploy/QUICKSTART.md](./deploy/QUICKSTART.md)（精简速览：[DEPLOYMENT.md](./DEPLOYMENT.md)）
-- 给开发者和 AI 看的规矩：[AGENTS.md](./AGENTS.md)
-- 历史版本变更：[CHANGELOG.md](./CHANGELOG.md)
-
-## 开源协议与致谢
-
-本项目采用 **MIT License** 开源（详见 [LICENSE](./LICENSE)，完整保留原始版权行 `Copyright (c) 2020 go-kratos`）。
-
-### 上游来源
-
-- 后端改自 [WUSTACM/WUST-Algo-tracker](https://github.com/WUSTACM/WUST-Algo-tracker)（MIT 协议）。
-- 前端改自 [WUSTACM/WUST-Algo-Frontend](https://github.com/WUSTACM/WUST-Algo-Frontend)。
-
-### 用到的主要开源组件（与 `go.mod` 一致）
-
-| 项目 / 组件 | 拿来干嘛的 | 许可证（SPDX） |
-| --- | --- | --- |
-| [WUSTACM/WUST-Algo-tracker](https://github.com/WUSTACM/WUST-Algo-tracker) | 上游基础代码与业务原型 | MIT（见 `LICENSE`） |
-| [go-kratos/kratos](https://github.com/go-kratos/kratos) | Go Web 框架与中间件 | `MIT` |
-| [pressly/goose](https://github.com/pressly/goose)（v3） | PostgreSQL SQL 迁移与数据库锁 | `MIT` |
-| [alexedwards/scs](https://github.com/alexedwards/scs)（v2 + `goredisstore`） | HttpOnly Cookie 登录会话（存 Redis） | `MIT` |
-| [hibiken/asynq](https://github.com/hibiken/asynq) | 基于 Redis 的抓取任务队列、重试与死信归档 | `MIT` |
-| [go-gorm/gorm](https://github.com/go-gorm/gorm) | PostgreSQL 数据库访问层 | `MIT` |
-| [gorm.io/driver/postgres](https://github.com/go-gorm/postgres) | GORM 的 PostgreSQL 驱动 | `MIT` |
-| [redis/go-redis](https://github.com/redis/go-redis)（v9） | Redis 客户端 | `BSD-2-Clause` |
-| [microcosm-cc/bluemonday](https://github.com/microcosm-cc/bluemonday) | 公告富文本 HTML 白名单清洗（防 XSS） | `BSD-3-Clause` |
-| [PuerkitoBio/goquery](https://github.com/PuerkitoBio/goquery) | 解析 OJ 网页 HTML | `BSD-3-Clause` |
-| [robfig/cron](https://github.com/robfig/cron) | 定时触发自动抓取 | `MIT` |
-| [golang.org/x/sync](https://github.com/golang/sync) | 并发编排与 `singleflight` 防缓存击穿 | `BSD-3-Clause` |
-| [golang.org/x/crypto](https://github.com/golang/crypto) | bcrypt 密码哈希与加密工具 | `BSD-3-Clause` |
-| [golang.org/x/time](https://github.com/golang/time) | 抓取限流 | `BSD-3-Clause` |
-| [go.uber.org/automaxprocs](https://github.com/uber-go/automaxprocs) | 按容器 CPU 配额自动设 GOMAXPROCS | `MIT` |
-| [protobuf](https://github.com/protocolbuffers/protobuf-go) / [grpc-go](https://github.com/grpc/grpc-go) / [genproto](https://github.com/googleapis/go-genproto) | 接口类型生成与框架依赖 | `BSD-3-Clause` |
-| Go 标准库（含 `net/http` Cookie 与防 CSRF） | 运行时与 HTTP 基础能力 | `BSD-3-Clause` |
-
-### 特别感谢
-
-- 感谢 WUSTACM 开源社区提供的原始工程。
-- AtCoder 提交数据借用了社区开源接口 [kenkoooo/AtCoderProblems](https://github.com/kenkoooo/AtCoderProblems)（`MIT`），非常感谢。
+- 后端改自 [WUSTACM/WUST-Algo-tracker](https://github.com/WUSTACM/WUST-Algo-tracker)（MIT）。
+- 主要依赖：Go 标准库、`pgx/v5`、`sqlc`、`goose`、`River`、`scs`、`argon2id`、`uuid`、`excelize`、`prometheus/client_golang` 等；精确版本见 [go.mod](./go.mod) 与 [工具链版本](./docs/架构重构/工具链版本.md)，各依赖 SPDX 协议以模块自带 `LICENSE` 为准。
+- AtCoder 数据接入参考社区项目 [kenkoooo/AtCoderProblems](https://github.com/kenkoooo/AtCoderProblems)（MIT）。
