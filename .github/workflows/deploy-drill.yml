@@ -180,6 +180,12 @@ jobs:
       - name: Migrate empty database and assert greenfield baseline
         run: |
           set -euo pipefail
+          # Empty DB must apply every migration exactly once, so goose 的最高 version_id
+          # 必须等于 migrations/ 下的迁移文件数（单目录全局递增，见 migrations/README.md）；
+          # 这里动态取「含 -- +goose Up 的文件数」，加 00002 等新迁移时无需再改断言。
+          expected="$(grep -l -- '-- +goose Up' migrations/*.sql | wc -l | tr -d ' ')"
+          echo "EXPECTED_GOOSE_VERSION=${expected}" >> "${GITHUB_ENV}"
+          echo "migrations with -- +goose Up: ${expected}"
           bash deploy/scripts/migrate-db.sh | tee "${RUNNER_TEMP}/migrate-1.log"
           grep -Eq '"goose_applied":[1-9]' "${RUNNER_TEMP}/migrate-1.log"
           grep -Eq '"river_applied":[1-9]' "${RUNNER_TEMP}/migrate-1.log"
@@ -190,22 +196,25 @@ jobs:
           goose="$(q "SELECT max(version_id) FROM goose_db_version WHERE is_applied")"
           river="$(q "SELECT to_regclass('river.river_job') IS NOT NULL")"
           public_leak="$(q "SELECT count(*) FROM pg_tables WHERE schemaname='public' AND tablename <> 'goose_db_version'")"
-          echo "schemas=${schemas} tables=${tables} goose=${goose} river=${river} public_leak=${public_leak}"
+          echo "schemas=${schemas} tables=${tables} goose=${goose} expected_goose=${expected} river=${river} public_leak=${public_leak}"
           test "${schemas}" = "12"
           test "${tables}" = "45"
-          test "${goose}" = "1"
+          test "${goose}" = "${expected}"
           test "${river}" = "t"
           test "${public_leak}" = "0"
 
       - name: Prove second publish is a no-op (same db, twice)
         run: |
           set -euo pipefail
+          # 二次发布不改版本：仍应等于仓库迁移数（上一步动态写入 EXPECTED_GOOSE_VERSION）。
+          expected="${EXPECTED_GOOSE_VERSION}"
+          echo "expected goose version: ${expected}"
           bash deploy/scripts/migrate-db.sh | tee "${RUNNER_TEMP}/migrate-2.log"
           grep -q '"goose_applied":0' "${RUNNER_TEMP}/migrate-2.log"
           grep -q '"river_applied":0' "${RUNNER_TEMP}/migrate-2.log"
 
           q() { PGPASSWORD=postgres psql -h 127.0.0.1 -p 5432 -U postgres -d algo_drill -tA -c "$1"; }
-          test "$(q "SELECT max(version_id) FROM goose_db_version WHERE is_applied")" = "1"
+          test "$(q "SELECT max(version_id) FROM goose_db_version WHERE is_applied")" = "${expected}"
           test "$(q "SELECT count(*) FROM goose_db_version WHERE version_id = 0")" = "1"
 
           # 保留库共存时连续两次发布：库名/保留库/行数都不变，发布 exit 0。

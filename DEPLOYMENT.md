@@ -100,7 +100,7 @@ bash deploy/scripts/deploy-release.sh
 
 - **发布 = build → migrate → restart**：迁移只在发布窗口、用本次新构建的二进制、显式 `-migrations` 执行；`serve` 启动不迁移，只校验版本/schema。
 - **上线后按 ADR-021 切增量模式**：空库重建仅限上线前 / CI；生产库有数据后禁止以空库重建作为恢复手段；发布前必须用最新备份恢复到 staging 库跑一次 `migrate`（W7-06 演练）。
-- **二次发布 = no-op**：同一库连续发布第二次，goose 与 River 都是 0 条、退出 0；不做库改名、不建空库（`deploy-drill` workflow 有固定断言）。
+- **二次发布 = no-op**：同一库连续发布第二次，goose 与 River 都是 0 条、退出 0；不做库改名、不建空库（`deploy-drill` workflow 断言 `goose=max(version_id)` 等于 `migrations/` 的迁移数，二次发布保持不变）。
 - 发布成功的判据：四段探针全 OK —— `/healthz` 200+status=ok、entry 未登录 401 problem+json、`/userscript/` 不存在路径 404、未知 `/api/` **401 problem+json**（默认登录门先于路由，不泄露路径是否存在）。
 
 只跑迁移 / 只看状态：
