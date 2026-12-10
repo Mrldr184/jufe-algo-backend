@@ -3,7 +3,7 @@
 > 本文只讲**部署一次**：目标拓扑、目录/账号、环境变量、构建与迁移、发布与回滚、v1 切换、备份恢复、禁止事项。
 > 装机细节（系统依赖、建账号、clone 两仓、证书申请）见 [deploy/QUICKSTART.md](./deploy/QUICKSTART.md)；日常值守 / 恢复演练 / 故障处理见 [OPERATIONS.md](./OPERATIONS.md)；环境变量逐项口径见 [deploy/ENV.md](./deploy/ENV.md)。
 >
-> 所有命令都在**后端仓根**执行（服务器上是 `${APP_ROOT}/tracker`，默认 `/opt/jufe-algo/tracker`）。服务器上的 Nginx / systemd / 部署脚本 / `conf/.env` 一律由仓库模板渲染，**禁止手改**。
+> 所有命令都在**仓库根**执行（服务器上是 `${APP_ROOT}/tracker`，默认 `/opt/jufe-algo/tracker`）。服务器上的 Nginx / systemd / 部署脚本 / `conf/.env` 一律由仓库模板渲染，**禁止手改**。
 >
 > 与代码核对日期：**2026-12-09**（`deploy/scripts/*.sh`、`deploy/systemd/*.tpl`、`deploy/nginx/*.tpl`）。
 
@@ -22,8 +22,8 @@ PostgreSQL 16（docker compose 容器 wust-algo-postgres，仅发布 127.0.0.1:$
 
 ```text
 /opt/jufe-algo/                 APP_ROOT，属主 jufe:jufe
-├── tracker/                    后端仓（deploy/.env 在仓库根，不进 git）
-├── frontend/                   前端仓（dist 由前端发布脚本构建）
+├── tracker/                    后端代码（deploy/.env 在仓库根，不进 git）
+├── frontend/                   前端产物 dist（由构建脚本产出）
 ├── bin/jufe-algo               部署脚本构建出的单二进制
 ├── conf/.env                   0600，systemd 唯一 EnvironmentFile（render-env.sh 渲染）
 ├── data/{uploads,exports}      0700，运行账号可写

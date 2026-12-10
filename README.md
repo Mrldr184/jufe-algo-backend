@@ -6,11 +6,11 @@
 
 > **校队算法训练数据平台（JUFE Algo / 枫零社）后端**：单二进制 `jufe-algo`，提供认证 / 组织 / 团队 / OJ 数据与统计 / 任务 / 文化 / 内容 / 导出 / 后台能力。服务端抓取 CodeForces、AtCoder、NowCoder、力扣中国站（`leetcode.cn`）；洛谷 / QOJ 只通过浏览器插件在学生本人登录态下同步。
 >
-> 前端仓库：[jufe-algo-frontend](https://github.com/Mrldr184/jufe-algo-frontend) ｜ 版本记录：[CHANGELOG.md](./CHANGELOG.md)
+> 版本记录：[CHANGELOG.md](./CHANGELOG.md)
 
 ## 当前状态
 
-greenfield 全量重构已完成（预发布、空库重建、无旧数据兼容、无回滚旧版承诺）。旧 v1（Kratos / GORM / Redis / asynq）已清场，只保留在 git tag `legacy-before-greenfield`。设计见 [docs/架构重构/README.md](./docs/架构重构/README.md)，**进度表不随仓库维护**。
+空库可直接 `migrate` 建齐 schema；不承诺兼容旧数据，也不承诺回滚旧版本。设计见 [docs/架构重构/README.md](./docs/架构重构/README.md)，**进度表不随仓库维护**。
 
 ## 技术栈
 
@@ -35,7 +35,7 @@ db/schema/                   # 迁移后的 schema 快照（sqlc 输入；禁止
 test/                        # 独立测试层（contract/golden/integration/arch/e2e/...）
 scripts/                     # 生成链与门禁（gen/verify-gen/check-arch/ci-local/...）
 deploy/                      # Nginx/systemd 模板、发布/备份脚本、ENV.md
-docs/                        # 设计文档受控副本（00~08 + ADR + 附录）
+docs/                        # 设计文档（00~08 + ADR + 附录）
 ```
 
 分层规则见 [AGENTS.md](./AGENTS.md) §二；域职责见 [03](./docs/架构重构/03-业务域拆分与目标架构.md)。
@@ -111,7 +111,7 @@ L3 每个测试包自建 `algo_test_*` 数据库并 DROP；未设置 DSN 时自�
 ## API 契约与生成
 
 - 契约真相源：[`api/openapi/root.yaml`](./api/openapi/root.yaml)（引用 `public.yaml` / `private.yaml` 与 `components/`）。
-- 生成链：`redocly bundle` → `sqlc generate` → `oapi-codegen`（public/private，strict-server）→ `openapi-typescript`（前端仓存在时）。
+- 生成链：`redocly bundle` → `sqlc generate` → `oapi-codegen`（public/private，strict-server）→ `openapi-typescript`（产出客户端类型）。
 - 日常：`make gen` 重生成；`make verify` 校验生成物确定性与已提交性。**不要手改 `api/gen/go/**`、`db/schema/**`、各域 `internal/repo/db/**`**。
 - CI 会跑 Redocly lint、oasdiff breaking、生成物 diff、错误码词表；本地命令见 [AGENTS.md](./AGENTS.md) §三。
 
