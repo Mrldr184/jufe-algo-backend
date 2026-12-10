@@ -1,6 +1,6 @@
 package api_test
 
-// G-24（P2，矩阵 A17 / 04 §6 E2）：名单导入（committed 批次夹具）→ 学生认领 →
+// G-24（P2，矩阵 A17 / 04 §6 E2）：名单学生（org.students 夹具）→ 学生认领 →
 // 登录 → 班级归属 → 统计可见 的 API 级真栈链路。
 //
 // 规范来源：04 §6 E2「名单导入 → 学生认领 → 登录 → 班级归属」、08 §2.2（认领）、
@@ -40,7 +40,7 @@ func TestW7E2ClaimToClassChainG24(t *testing.T) {
 	st, dsn := startServer(t)
 	csrf := st.unlockAdmin(t)
 
-	// ---- 段 1：管理员建班（真实 API），committed 名单批次以夹具落库（导入结果） ----
+	// ---- 段 1：管理员建班（真实 API），名单学生以夹具落库（等同导入结果） ----
 	const className = "W7-E2 计算机2401"
 	resp, payload := st.do(t, http.MethodPost, "/api/classes", map[string]any{
 		"type": "ADMIN", "name": className, "college": "信息管理学院", "major": "计算机科学与技术",
@@ -58,7 +58,7 @@ func TestW7E2ClaimToClassChainG24(t *testing.T) {
 	if class.Name != className {
 		t.Fatalf("class name = %q, want %q", class.Name, className)
 	}
-	insertCommittedRoster(t, dsn, "2202506901", "认领学生", className)
+	insertRosterStudent(t, dsn, "2202506901", "认领学生", className)
 
 	// ---- 段 2：学生认领 → 201 + STUDENT 摘要（无 Location，先验匿名公开接口） ----
 	resp, payload = w7ClaimRegistration(t, st, "2202506901", "认领学生", "w7_e2_student", w7E2Password)

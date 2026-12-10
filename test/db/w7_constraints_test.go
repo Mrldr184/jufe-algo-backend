@@ -119,9 +119,9 @@ func TestW7CultureCountersNonNegativeG31(t *testing.T) {
 	execOK(t, conn, `UPDATE culture.articles SET view_count = 0, like_count = 0, favorite_count = 0 WHERE id = $1`, articleID)
 }
 
-// TestW7PartialUniqueIndexesG32 covers 07 §3 的四条部分唯一索引：
+// TestW7PartialUniqueIndexesG32 covers 07 §3 的部分唯一索引：
 // classes ACTIVE 同名、teams ACTIVE 同名、team_applications PENDING 唯一、
-// sync_jobs 活跃唯一、roster_batches 活跃 (kind,sha) 唯一、plugin_authorizations 三哈希唯一。
+// sync_jobs 活跃唯一、plugin_authorizations 三哈希唯一。
 func TestW7PartialUniqueIndexesG32(t *testing.T) {
 	testutil.RequirePostgres(t, "DB 约束")
 	conn := newSchemaDB(t)
@@ -168,15 +168,7 @@ func TestW7PartialUniqueIndexesG32(t *testing.T) {
 		`INSERT INTO oj.sync_jobs (id, user_id, platform, kind, status)
 		VALUES (gen_random_uuid(), $1, NULL, 'CRON', 'RUNNING')`, user)
 
-	// roster_batches：同 kind+sha256 仅 PREVIEWED/COMMITTED 唯一，FAILED 释放。
-	adminID := "00000000-0000-7000-8000-0000000000d1"
-	execOK(t, conn, `INSERT INTO org.roster_batches (id, kind, file_name, file_size_bytes, file_sha256, status, uploaded_by)
-		VALUES (gen_random_uuid(), 'ADMIN', 'a.csv', 10, 'sha-w7t2', 'PREVIEWED', $1)`, adminID)
-	execViolates(t, conn, "uq_roster_batches_kind_sha",
-		`INSERT INTO org.roster_batches (id, kind, file_name, file_size_bytes, file_sha256, status, uploaded_by)
-		VALUES (gen_random_uuid(), 'ADMIN', 'b.csv', 10, 'sha-w7t2', 'COMMITTED', $1)`, adminID)
-	execOK(t, conn, `INSERT INTO org.roster_batches (id, kind, file_name, file_size_bytes, file_sha256, status, uploaded_by)
-		VALUES (gen_random_uuid(), 'ADMIN', 'c.csv', 10, 'sha-w7t2', 'FAILED', $1)`, adminID)
+
 
 	// plugin_authorizations：token_hash/code_hash/claim_code_hash 非 NULL 唯一，多个 NULL 允许。
 	execOK(t, conn, `INSERT INTO oj.plugin_authorizations (id, user_id, platform, status, token_hash)

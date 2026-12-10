@@ -67,11 +67,20 @@ func ValidateCollegeMajor(college, major string) (string, string, error) {
 	return c, m, nil
 }
 
-// CheckArchiveWithMembers blocks archiving a class that still has members
-// (08 §2.5 #2: 409, transfer or merge first).
-func CheckArchiveWithMembers(members int) error {
-	if members > 0 {
-		return FailedPrecondition("班级仍有 %d 名成员，请先转班或合并后再归档", members)
+// ClassRefs counts the rows that still point at one class.
+type ClassRefs struct {
+	Students int64 // org.students rows in this class column
+	Members  int64 // org.memberships rows in this class column
+}
+
+// CheckArchiveRefs blocks archiving a class that is still referenced by roster
+// students or claimed members (08 §2.5 #2: 409, transfer or merge first).
+// Both counts matter: a class full of unclaimed students cannot be archived,
+// otherwise those students could never claim again.
+func CheckArchiveRefs(refs ClassRefs) error {
+	if refs.Students > 0 || refs.Members > 0 {
+		return FailedPrecondition("班级仍有 %d 名名单学生、%d 名已认领成员，请先转班或合并后再归档",
+			refs.Students, refs.Members)
 	}
 	return nil
 }

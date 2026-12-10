@@ -41,41 +41,26 @@ func toAPIClass(class domain.Class) privateapi.Class {
 	return out
 }
 
-// toAPIRosterImport maps a batch to the contract schema.
-func toAPIRosterImport(batch orgapp.RosterBatch) (privateapi.RosterImport, error) {
-	id, err := uuid.Parse(batch.ID)
+// toAPIRosterImport maps an import log to the contract schema.
+func toAPIRosterImport(log orgapp.RosterImport) (privateapi.RosterImport, error) {
+	id, err := uuid.Parse(log.ID)
 	if err != nil {
-		return privateapi.RosterImport{}, problem.ErrInternal("名单批次 ID 非法。")
+		return privateapi.RosterImport{}, problem.ErrInternal("导入日志 ID 非法。")
 	}
-	uploadedBy, err := uuid.Parse(batch.UploadedBy)
+	uploadedBy, err := uuid.Parse(log.UploadedBy)
 	if err != nil {
 		return privateapi.RosterImport{}, problem.ErrInternal("上传人 ID 非法。")
 	}
-	out := privateapi.RosterImport{
-		Id:            id,
-		Kind:          privateapi.RosterBatchKind(batch.Kind),
-		FileName:      batch.FileName,
-		FileSha256:    batch.FileSHA256,
-		Status:        privateapi.RosterBatchStatus(batch.Status),
-		TotalRows:     batch.TotalRows,
-		AddedRows:     batch.AddedRows,
-		UpdatedRows:   batch.UpdatedRows,
-		UnchangedRows: batch.UnchangedRows,
-		UploadedBy:    uploadedBy,
-		CreatedAt:     batch.CreatedAt,
-		CommittedAt:   batch.CommittedAt,
+	var errorMessage *string
+	if log.ErrorMessage != "" {
+		errorMessage = &log.ErrorMessage
 	}
-	if batch.FileSizeBytes > 0 {
-		size := int(batch.FileSizeBytes)
-		out.FileSizeBytes = &size
-	}
-	if len(batch.Diff) > 0 {
-		var diff map[string]any
-		if json.Unmarshal(batch.Diff, &diff) == nil {
-			out.Diff = &diff
-		}
-	}
-	return out, nil
+	return privateapi.RosterImport{
+		Id: id, Kind: privateapi.RosterKind(log.Kind), FileName: log.FileName,
+		TotalRows: log.TotalRows, InsertedRows: log.InsertedRows, UpdatedRows: log.UpdatedRows,
+		UnchangedRows: log.UnchangedRows, Status: privateapi.RosterImportStatus(log.Status),
+		ErrorMessage: errorMessage, UploadedBy: uploadedBy, CreatedAt: log.CreatedAt,
+	}, nil
 }
 
 // mapDomainError translates ORG domain errors into problem+json errors.
@@ -138,42 +123,48 @@ func rosterTemplateXLSX(kind string) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// readRosterMultipart extracts kind + file bytes from the upload.
-func readRosterMultipart(reader *multipart.Reader) (kind, fileName string, data []byte, err error) {
+// readRosterMultipart extracts kind + source + file bytes from the upload.
+func readRosterMultipart(reader *multipart.Reader) (kind, source, fileName string, data []byte, err error) {
 	for {
 		part, partErr := reader.NextPart()
 		if errors.Is(partErr, io.EOF) {
 			break
 		}
 		if partErr != nil {
-			return "", "", nil, problem.ErrInvalid("multipart 解析失败。")
+			return "", "", "", nil, problem.ErrInvalid("multipart 解析失败。")
 		}
 		switch part.FormName() {
 		case "kind":
 			raw, readErr := io.ReadAll(io.LimitReader(part, 64))
 			if readErr != nil {
-				return "", "", nil, problem.ErrInvalid("kind 字段读取失败。")
+				return "", "", "", nil, problem.ErrInvalid("kind 字段读取失败。")
 			}
 			kind = strings.TrimSpace(string(raw))
+		case "source":
+			raw, readErr := io.ReadAll(io.LimitReader(part, 64))
+			if readErr != nil {
+				return "", "", "", nil, problem.ErrInvalid("source 字段读取失败。")
+			}
+			source = strings.TrimSpace(string(raw))
 		case "file":
 			fileName = part.FileName()
 			raw, readErr := io.ReadAll(io.LimitReader(part, domain.MaxRosterFileBytes+1))
 			if readErr != nil {
-				return "", "", nil, problem.ErrInvalid("文件读取失败。")
+				return "", "", "", nil, problem.ErrInvalid("文件读取失败。")
 			}
 			data = raw
 		}
 	}
 	if kind == "" {
-		return "", "", nil, problem.ErrInvalid("缺少 kind 字段（ADMIN/ELECTIVE）。")
+		return "", "", "", nil, problem.ErrInvalid("缺少 kind 字段（ADMIN/ELECTIVE）。")
 	}
 	if len(data) == 0 {
-		return "", "", nil, problem.ErrInvalid("缺少文件。")
+		return "", "", "", nil, problem.ErrInvalid("缺少文件。")
 	}
 	if int64(len(data)) > domain.MaxRosterFileBytes {
-		return "", "", nil, problem.New(problem.PayloadTooLarge, "名单文件超过 5MB 上限。")
+		return "", "", "", nil, problem.New(problem.PayloadTooLarge, "名单文件超过 5MB 上限。")
 	}
-	return kind, fileName, data, nil
+	return kind, source, fileName, data, nil
 }
 
 // cursorPayload is the opaque keyset cursor (JSON, base64url-encoded).

@@ -25,10 +25,15 @@ var (
 // (R43); the parser itself stays transport-agnostic.
 type UnsupportedMediaTypeError struct {
 	FileName string
+	// Detail overrides the default message (for sources with a narrower format set).
+	Detail string
 }
 
 // Error implements error.
 func (e *UnsupportedMediaTypeError) Error() string {
+	if e.Detail != "" {
+		return e.Detail
+	}
 	return fmt.Sprintf("仅支持 .xlsx 或 .csv 名单文件，收到 %q", e.FileName)
 }
 

@@ -133,9 +133,10 @@ func seedW7User(t *testing.T, dsn, username, name, role string) string {
 	return id
 }
 
-// seedW7RosterBatch persists a PREVIEWED roster batch whose diff contains the PII
-// fixture, proving the anonymous assertions run against real leaked data.
-func seedW7RosterBatch(t *testing.T, dsn string) string {
+// seedW7RosterImport persists a FAILED import log whose error_message carries the PII
+// fixture, proving the anonymous assertions run against real server data (the list is
+// admin-only; a FAILED row is the only import surface that can contain student text).
+func seedW7RosterImport(t *testing.T, dsn string) string {
 	t.Helper()
 	conn := testutil.Connect(t, dsn)
 	var adminID string
@@ -143,17 +144,17 @@ func seedW7RosterBatch(t *testing.T, dsn string) string {
 		`SELECT id::text FROM iam.users WHERE username = $1`, adminUsername).Scan(&adminID); err != nil {
 		t.Fatalf("load seeded admin: %v", err)
 	}
-	diff := fmt.Sprintf(`{"changes":[{"change_type":"ADDED","row":{"student_id":%q,"name":%q,"college":"信息","major":"计科","class_name":%q}}]}`,
+	message := fmt.Sprintf("文件 w7-secret-roster.xlsx：第 2 行：学号 %s（%s，%s）无法解析",
 		w7PIIStudentID, w7PIIName, w7PIIClassName)
-	var batchID string
+	var importID string
 	if err := conn.QueryRow(context.Background(), `
-		INSERT INTO org.roster_batches
-		  (id, kind, file_name, file_size_bytes, file_sha256, status, total_rows, added_rows, updated_rows, unchanged_rows, diff, uploaded_by)
-		VALUES (gen_random_uuid(), 'ADMIN', 'w7-secret-roster.xlsx', 100, md5(random()::text), 'PREVIEWED', 1, 1, 0, 0, $1::jsonb, $2::uuid)
-		RETURNING id::text`, diff, adminID).Scan(&batchID); err != nil {
-		t.Fatalf("seed roster batch: %v", err)
+		INSERT INTO org.roster_imports
+		  (id, kind, file_name, status, error_message, uploaded_by)
+		VALUES (gen_random_uuid(), 'ADMIN', 'w7-secret-roster.xlsx', 'FAILED', $1, $2::uuid)
+		RETURNING id::text`, message, adminID).Scan(&importID); err != nil {
+		t.Fatalf("seed roster import: %v", err)
 	}
-	return batchID
+	return importID
 }
 
 // seedW7Class inserts one ACTIVE administrative class.
@@ -187,7 +188,7 @@ func loginFresh(t *testing.T, st *stack, username string) string {
 func TestW7AnonymousPrivateOperationsAre401(t *testing.T) {
 	testutil.RequirePostgres(t, "私有路由默认登录门（匿名 401 全量矩阵）")
 	st, dsn := startServer(t)
-	batchID := seedW7RosterBatch(t, dsn)
+	seedW7RosterImport(t, dsn)
 
 	for _, op := range loadPrivateOperations(t) {
 		path := fillPathParams(op.path)
@@ -207,7 +208,6 @@ func TestW7AnonymousPrivateOperationsAre401(t *testing.T) {
 		{http.MethodGet, "/api/classes/" + w7TestUUID},
 		{http.MethodGet, "/api/classes/" + w7TestUUID + "/members"},
 		{http.MethodGet, "/api/roster-imports"},
-		{http.MethodGet, "/api/roster-imports/" + batchID},
 		{http.MethodGet, "/api/roster-templates?kind=ADMIN"},
 		{http.MethodGet, "/api/bulletins"},
 		{http.MethodGet, "/api/bulletins/" + w7TestUUID},
@@ -236,16 +236,15 @@ func TestW7AnonymousPrivateOperationsAre401(t *testing.T) {
 	}
 }
 
-// TestW7RosterReadsAreAdminOnly pins the roster read authorization: the preview diff
-// contains student_id/name/class, so STUDENT/ASSISTANT/TEACHER must get 403 and ADMIN
-// must still receive the diff (otherwise the fixture could silently be empty).
+// TestW7RosterReadsAreAdminOnly pins the roster read authorization: the import log's
+// error_message can carry student text, so STUDENT/ASSISTANT/TEACHER must get 403 and
+// ADMIN must still receive the row (otherwise the fixture could silently be empty).
 func TestW7RosterReadsAreAdminOnly(t *testing.T) {
 	testutil.RequirePostgres(t, "名单读取仅管理员")
 	st, dsn := startServer(t)
-	batchID := seedW7RosterBatch(t, dsn)
+	seedW7RosterImport(t, dsn)
 	paths := []string{
 		"/api/roster-imports",
-		"/api/roster-imports/" + batchID,
 		"/api/roster-templates?kind=ADMIN",
 	}
 
@@ -253,7 +252,7 @@ func TestW7RosterReadsAreAdminOnly(t *testing.T) {
 		username := fmt.Sprintf("w7_roster_%d", index)
 		seedW7User(t, dsn, username, "名单用户"+role, role)
 		loginFresh(t, st, username)
-		for _, path := range append(paths, "/api/roster-imports/"+w7TestUUID) {
+		for _, path := range paths {
 			resp, body := st.do(t, http.MethodGet, path, nil, "")
 			label := role + " GET " + path
 			requireW7Problem(t, label, resp.StatusCode, resp.Header.Get("Content-Type"), body,
@@ -268,12 +267,8 @@ func TestW7RosterReadsAreAdminOnly(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("ADMIN GET /api/roster-imports = %d, want 200; body=%s", resp.StatusCode, body)
 	}
-	resp, body = st.do(t, http.MethodGet, "/api/roster-imports/"+batchID, nil, "")
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("ADMIN GET /api/roster-imports/{id} = %d, want 200; body=%s", resp.StatusCode, body)
-	}
 	if !bytes.Contains(body, []byte(w7PIIStudentID)) || !bytes.Contains(body, []byte(w7PIIName)) {
-		t.Fatalf("ADMIN detail must expose the seeded diff (fixture sanity), body=%s", body)
+		t.Fatalf("ADMIN list must expose the seeded error_message (fixture sanity), body=%s", body)
 	}
 	resp, body = st.do(t, http.MethodGet, "/api/roster-templates?kind=ADMIN", nil, "")
 	if resp.StatusCode != http.StatusOK {

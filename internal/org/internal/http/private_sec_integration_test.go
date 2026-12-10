@@ -2,11 +2,11 @@ package http_test
 
 // ORG P0 security integration tests (real PostgreSQL, JUFE_TEST_POSTGRES_DSN).
 //
-// Covers the project owner ruling for W5 ORG: the six management writes must reject every
+// Covers the project owner ruling for W5 ORG: the five management writes must reject every
 // non-ADMIN role with 403 (problem+json PERMISSION_DENIED) and leave no side
 // effect, while an ADMIN write must succeed and persist a truthful audit row
 // (real actor id / name snapshot / role / request id, PII-free detail) plus the
-// real operator as roster_batches.uploaded_by.
+// real operator as roster_imports.uploaded_by.
 //
 // Without JUFE_TEST_POSTGRES_DSN the stack helper skips (PR tier has no DB).
 
@@ -93,7 +93,7 @@ func rosterUpload(t *testing.T, kind, fileName string, data []byte) *multipart.R
 	return multipart.NewReader(&buf, w.Boundary())
 }
 
-// managementCalls enumerates the six contract management writes.
+// managementCalls enumerates the five contract management writes.
 //
 // Each entry invokes exactly one handler with a syntactically valid request, so a
 // 403 can only come from authorization (never from body validation).
@@ -133,13 +133,6 @@ func managementCalls(t *testing.T) []struct {
 		{"POST /api/roster-imports", func(ctx context.Context, h *org.PrivateOrgHandler) error {
 			_, err := h.PostRosterImport(ctx, privateapi.PostRosterImportRequestObject{
 				Body: rosterUpload(t, "ADMIN", "denied.csv", rosterCSV("2202506860", "李四", "SE-SEC-DENIED")),
-			})
-			return err
-		}},
-		{"PATCH /api/roster-imports/{id}", func(ctx context.Context, h *org.PrivateOrgHandler) error {
-			_, err := h.PatchRosterImport(ctx, privateapi.PatchRosterImportRequestObject{
-				Id:   randomID(),
-				Body: &privateapi.PatchRosterImportJSONRequestBody{Status: privateapi.RosterImportCommitStatusCOMMITTED},
 			})
 			return err
 		}},
@@ -268,7 +261,7 @@ func requireAuditAttribution(t *testing.T, rows []auditRecord, wantCount int, wa
 }
 
 // TestManagementWritesRejectNonAdminWithoutSideEffects is the P0-2 gate: every
-// non-ADMIN role is rejected on all six writes and nothing is persisted.
+// non-ADMIN role is rejected on all five writes and nothing is persisted.
 func TestManagementWritesRejectNonAdminWithoutSideEffects(t *testing.T) {
 	st := testutil.NewOrgStack(t)
 	session := &fakeSession{}
@@ -291,15 +284,18 @@ func TestManagementWritesRejectNonAdminWithoutSideEffects(t *testing.T) {
 	if n := countRows(t, st, "SELECT count(*) FROM org.classes"); n != 0 {
 		t.Fatalf("classes after denied writes = %d, want 0", n)
 	}
-	if n := countRows(t, st, "SELECT count(*) FROM org.roster_batches"); n != 0 {
-		t.Fatalf("roster batches after denied writes = %d, want 0", n)
+	if n := countRows(t, st, "SELECT count(*) FROM org.roster_imports"); n != 0 {
+		t.Fatalf("roster import logs after denied writes = %d, want 0", n)
+	}
+	if n := countRows(t, st, "SELECT count(*) FROM org.students"); n != 0 {
+		t.Fatalf("roster students after denied writes = %d, want 0", n)
 	}
 	if n := countRows(t, st, "SELECT count(*) FROM ops.operation_logs"); n != 0 {
 		t.Fatalf("audit rows after denied writes = %d, want 0", n)
 	}
 }
 
-// TestManagementWritesAuditRealAdmin runs the six writes as ADMIN and checks
+// TestManagementWritesAuditRealAdmin runs the five writes as ADMIN and checks
 // that each success persists a truthful audit row and the real uploader.
 func TestManagementWritesAuditRealAdmin(t *testing.T) {
 	st := testutil.NewOrgStack(t)
@@ -350,34 +346,26 @@ func TestManagementWritesAuditRealAdmin(t *testing.T) {
 		Body: rosterUpload(t, "ADMIN", "sec-admin.csv", rosterCSV("2202506860", "李四", "SE-SEC-ROSTER")),
 	})
 	if err != nil {
-		t.Fatalf("roster preview: %v", err)
+		t.Fatalf("roster import: %v", err)
 	}
 	batch := upload.(privateapi.PostRosterImport201JSONResponse).Body
-	if _, err := h.PatchRosterImport(ctx, privateapi.PatchRosterImportRequestObject{
-		Id: batch.Id, Body: &privateapi.PatchRosterImportJSONRequestBody{Status: privateapi.RosterImportCommitStatusCOMMITTED},
-	}); err != nil {
-		t.Fatalf("roster commit: %v", err)
-	}
 
 	requireAuditAttribution(t, queryAudit(t, st, "admin.class.create"), 2, adminID, "审计管理员", requestID)
 	requireAuditAttribution(t, queryAudit(t, st, "admin.class.update"), 1, adminID, "审计管理员", requestID)
 	requireAuditAttribution(t, queryAudit(t, st, "admin.class.merge"), 1, adminID, "审计管理员", requestID)
 	requireAuditAttribution(t, queryAudit(t, st, "admin.class.delete"), 1, adminID, "审计管理员", requestID)
-	requireAuditAttribution(t, queryAudit(t, st, "admin.roster.preview"), 1, adminID, "审计管理员", requestID)
-	requireAuditAttribution(t, queryAudit(t, st, "admin.roster.commit"), 1, adminID, "审计管理员", requestID)
-	// The roster rows are the only six writes that see a real student id; assert
-	// the exact test value is absent from their detail (the JSON key check runs in
+	requireAuditAttribution(t, queryAudit(t, st, "admin.roster.import"), 1, adminID, "审计管理员", requestID)
+	// The roster write is the only one that sees a real student id; assert the
+	// exact test value is absent from its detail (the JSON key check runs in
 	// requireAuditAttribution).
-	for _, action := range []string{"admin.roster.preview", "admin.roster.commit"} {
-		for _, rec := range queryAudit(t, st, action) {
-			requireNoStudentIDDetail(t, rec.detail, "2202506860")
-		}
+	for _, rec := range queryAudit(t, st, "admin.roster.import") {
+		requireNoStudentIDDetail(t, rec.detail, "2202506860")
 	}
 
 	// uploaded_by must be the operator, never a random placeholder UUID.
 	conn := testutil.Connect(t, st.DSN)
 	var uploadedBy string
-	if err := conn.QueryRow(ctx, "SELECT uploaded_by::text FROM org.roster_batches WHERE id = $1::uuid", batch.Id.String()).Scan(&uploadedBy); err != nil {
+	if err := conn.QueryRow(ctx, "SELECT uploaded_by::text FROM org.roster_imports WHERE id = $1::uuid", batch.Id.String()).Scan(&uploadedBy); err != nil {
 		t.Fatalf("read uploaded_by: %v", err)
 	}
 	if uploadedBy != adminID {
@@ -395,17 +383,10 @@ func TestClaimAuditDetailHasNoStudentID(t *testing.T) {
 	h := module.Private
 	ctx := problem.WithTraceID(context.Background(), "req-sec-claim")
 
-	upload, err := h.PostRosterImport(ctx, privateapi.PostRosterImportRequestObject{
+	if _, err := h.PostRosterImport(ctx, privateapi.PostRosterImportRequestObject{
 		Body: rosterUpload(t, "ADMIN", "claim.csv", rosterCSV("2202506865", "张三", "SE-SEC-CLAIM")),
-	})
-	if err != nil {
-		t.Fatalf("roster preview: %v", err)
-	}
-	batch := upload.(privateapi.PostRosterImport201JSONResponse).Body
-	if _, err := h.PatchRosterImport(ctx, privateapi.PatchRosterImportRequestObject{
-		Id: batch.Id, Body: &privateapi.PatchRosterImportJSONRequestBody{Status: privateapi.RosterImportCommitStatusCOMMITTED},
 	}); err != nil {
-		t.Fatalf("roster commit: %v", err)
+		t.Fatalf("roster import: %v", err)
 	}
 
 	if _, err := module.Claims.Claim(ctx, orgapp.ClaimInput{

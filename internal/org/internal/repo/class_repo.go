@@ -119,42 +119,6 @@ func (r *ClassRepo) SetStatus(ctx context.Context, id, status string) (domain.Cl
 	return toClass(row), nil
 }
 
-// CountMembers counts memberships referencing the class in the given role column.
-func (r *ClassRepo) CountMembers(ctx context.Context, classID, classType string) (int, error) {
-	uid, err := parseUUID(classID)
-	if err != nil {
-		return 0, err
-	}
-	if classType == domain.ClassTypeElective {
-		n, err := r.q(ctx).CountElectiveMembers(ctx, uid)
-		return int(n), wrapCount(err)
-	}
-	n, err := r.q(ctx).CountAdminMembers(ctx, uid)
-	return int(n), wrapCount(err)
-}
-
-// MoveMembers repoints memberships from source to target (merge).
-func (r *ClassRepo) MoveMembers(ctx context.Context, sourceID, targetID, classType string) (int64, error) {
-	src, err := parseUUID(sourceID)
-	if err != nil {
-		return 0, err
-	}
-	dst, err := parseUUID(targetID)
-	if err != nil {
-		return 0, err
-	}
-	if classType == domain.ClassTypeElective {
-		n, err := r.q(ctx).MoveElectiveMemberships(ctx, orgrepo.MoveElectiveMembershipsParams{
-			SourceClassID: src, TargetClassID: dst,
-		})
-		return n, wrapCount(err)
-	}
-	n, err := r.q(ctx).MoveAdminMemberships(ctx, orgrepo.MoveAdminMembershipsParams{
-		SourceClassID: src, TargetClassID: dst,
-	})
-	return n, wrapCount(err)
-}
-
 func toClass(row orgrepo.OrgClass) domain.Class {
 	return domain.Class{
 		ID: uuidString(row.ID), Type: row.Type, Name: row.Name,

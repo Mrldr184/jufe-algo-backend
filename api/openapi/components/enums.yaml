@@ -36,26 +36,29 @@ ClassStatus:
   enum: [ACTIVE, ARCHIVED]
   example: ACTIVE
 
-RosterBatchKind:
+RosterKind:
   type: string
-  description: 名单批次类型（org.roster_batches.kind CHECK），决定导入后写入哪一类班级归属。
+  description: |
+    名单类型（org.students / org.roster_imports 的 kind CHECK；与 org.classes.type 同值）。
+    ADMIN=行政班名单；ELECTIVE=选课班名单。决定这次导入写学生/成员表的哪一列。
   enum: [ADMIN, ELECTIVE]
   example: ADMIN
 
-RosterBatchStatus:
+RosterImportStatus:
   type: string
   description: |
-    名单批次状态（org.roster_batches.status CHECK）。PREVIEWED=已解析待确认；COMMITTED=已提交；
-    **COMMITTED / FAILED 均为终态**（FAILED=解析/校验失败，只保留文件元数据与审计，见 08 §2.4-1）。
-    状态机见 08 §3（CAS PREVIEWED→COMMITTED 或 →FAILED，终态无回退）。
-  enum: [PREVIEWED, COMMITTED, FAILED]
-  example: PREVIEWED
+    名单导入日志状态（org.roster_imports.status CHECK）。SUCCEEDED=本次导入已写入；FAILED=文件无法解析或行校验失败，
+    整份文件没有写入任何学生（error_message 记录文件名与行号，仅后台可见）。没有「等待提交」的中间态。
+  enum: [SUCCEEDED, FAILED]
+  example: SUCCEEDED
 
-RosterImportCommitStatus:
+RosterSource:
   type: string
-  description: PATCH /api/roster-imports/{id} 允许提交的目标状态；只允许 COMMITTED（08 §2.4 #2 的 CAS）。
-  enum: [COMMITTED]
-  example: COMMITTED
+  description: |
+    名单来源（multipart 表单字段，不落库）。TEMPLATE=平台提供的 xlsx/csv 模板；JWC=教务处「班级名册」导出。
+    本轮 JWC 解析器未实现，提交 source=JWC 返回 422（下一任务补齐）。
+  enum: [TEMPLATE, JWC]
+  example: TEMPLATE
 
 # -----------------------------------------------------------------------------
 # W3 新增枚举（OJD）。取值与 07 §3.6 的 CHECK 约束逐值一致；派生枚举标注来源。

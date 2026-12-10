@@ -49,20 +49,23 @@ func TestF02ClassNameAndType(t *testing.T) {
 	}
 }
 
-// TestF03ArchiveWithMembers 覆盖 08:131「有成员引用时 409」。
-func TestF03ArchiveWithMembers(t *testing.T) {
-	if err := domain.CheckArchiveWithMembers(0); err != nil {
+// TestF03ArchiveRefs 覆盖 08:131「有学生或成员引用时 409」。
+func TestF03ArchiveRefs(t *testing.T) {
+	if err := domain.CheckArchiveRefs(domain.ClassRefs{}); err != nil {
 		t.Fatalf("archiving an empty class must be allowed: %v", err)
 	}
-	err := domain.CheckArchiveWithMembers(3)
-	if err == nil {
-		t.Fatalf("archiving a class with members must fail (08 §2.5 #2)")
+	for _, refs := range []domain.ClassRefs{{Students: 3}, {Members: 2}, {Students: 1, Members: 1}} {
+		err := domain.CheckArchiveRefs(refs)
+		if err == nil {
+			t.Fatalf("archiving a class with refs %+v must fail (08 §2.5 #2)", refs)
+		}
+		if code, ok := domain.CodeOf(err); !ok || code != "FAILED_PRECONDITION" {
+			t.Fatalf("error code = %q, want FAILED_PRECONDITION (409) — got %v", code, err)
+		}
 	}
-	if code, ok := domain.CodeOf(err); !ok || code != "FAILED_PRECONDITION" {
-		t.Fatalf("error code = %q, want FAILED_PRECONDITION (409) — got %v", code, err)
-	}
-	if !strings.Contains(err.Error(), "3") {
-		t.Errorf("error should name the member count, got %q", err.Error())
+	err := domain.CheckArchiveRefs(domain.ClassRefs{Students: 4, Members: 2})
+	if !strings.Contains(err.Error(), "4") || !strings.Contains(err.Error(), "2") {
+		t.Errorf("error should name both counts, got %q", err.Error())
 	}
 }
 
@@ -155,6 +158,19 @@ func TestE01RosterKindAndSize(t *testing.T) {
 	}
 }
 
+// TestE02SourceValidation 覆盖 source 缺省 TEMPLATE、大小写归一与非法值。
+func TestE02SourceValidation(t *testing.T) {
+	if source, err := domain.ValidateRosterSource(""); err != nil || source != domain.RosterSourceTemplate {
+		t.Fatalf("empty source = %q/%v, want TEMPLATE default", source, err)
+	}
+	if source, err := domain.ValidateRosterSource(" jwc "); err != nil || source != domain.RosterSourceJWC {
+		t.Fatalf("jwc = %q/%v", source, err)
+	}
+	if _, err := domain.ValidateRosterSource("MANUAL"); err == nil {
+		t.Fatal("unknown source accepted")
+	}
+}
+
 // TestE03DuplicateStudentIDs 覆盖 08:125「重复学号整批拒绝并给行号」。
 func TestE03DuplicateStudentIDs(t *testing.T) {
 	unique := []domain.RosterRow{
@@ -180,33 +196,7 @@ func TestE03DuplicateStudentIDs(t *testing.T) {
 	}
 }
 
-// TestE05DiffDoesNotInferRemovals 覆盖 08:124「不自动移除」。
-func TestE05DiffDoesNotInferRemovals(t *testing.T) {
-	previous := map[string]domain.RosterEntry{
-		"2202506853": {StudentID: "2202506853", Name: "张三", College: "信息", Major: "计科", ClassName: "A"},
-		"2202506854": {StudentID: "2202506854", Name: "李四", College: "信息", Major: "计科", ClassName: "A"},
-	}
-	// 新文件只含一个学生，且信息未变 -> 只应有 UNCHANGED，没有 REMOVED 概念。
-	rows := []domain.RosterRow{{RowNo: 2, StudentID: "2202506853", Name: "张三", College: "信息", Major: "计科", ClassName: "A"}}
-	summary := domain.ComputeDiff(rows, previous)
-	if summary.Total != 1 || summary.Unchanged != 1 || summary.Added != 0 || summary.Updated != 0 {
-		t.Fatalf("diff = %+v, want total=1 unchanged=1 (未出现的学生不得被推断为移除)", summary)
-	}
-	// 变化检测：只有班级变化 -> UPDATED。
-	changed := []domain.RosterRow{{RowNo: 2, StudentID: "2202506853", Name: "张三", College: "信息", Major: "计科", ClassName: "B"}}
-	summary = domain.ComputeDiff(changed, previous)
-	if summary.Updated != 1 {
-		t.Fatalf("changed class must be UPDATED, got %+v", summary)
-	}
-	// 新增：名单里没有的学号 -> ADDED。
-	fresh := []domain.RosterRow{{RowNo: 2, StudentID: "2202509999", Name: "新人", College: "信息", Major: "计科", ClassName: "A"}}
-	summary = domain.ComputeDiff(fresh, previous)
-	if summary.Added != 1 {
-		t.Fatalf("unknown student must be ADDED, got %+v", summary)
-	}
-}
-
-// TestE07RosterRowNormalizesStudentID 覆盖 08:122+学号规则「7 位归一 10 位」。
+// TestE07RosterRowNormalizesStudentID 覆盖 08:122+学号规则「导入链路 7 位归一 10 位」。
 func TestE07RosterRowNormalizesStudentID(t *testing.T) {
 	row, err := domain.ValidateRosterRow(2, "0256853", "张三", "信息", "计科", "A", map[string]string{"A": "0256853"})
 	if err != nil {
@@ -224,142 +214,5 @@ func TestE07RosterRowNormalizesStudentID(t *testing.T) {
 	// 反例：空姓名。
 	if _, err := domain.ValidateRosterRow(2, "2202506853", "   ", "信息", "计科", "A", nil); err == nil {
 		t.Fatalf("empty name must be rejected")
-	}
-}
-
-// TestB02ClaimResolution 覆盖 08:111-113（名单无→404、姓名不符→422、命中→match）。
-func TestB02ClaimResolution(t *testing.T) {
-	entries := []domain.ClaimEntry{
-		{Kind: domain.RosterKindAdmin, StudentID: "2202506853", Name: "张三", ClassName: "计算机2301"},
-		{Kind: domain.RosterKindElective, StudentID: "2202506853", Name: "张三", ClassName: "算法选班"},
-	}
-	// 正例：两条 kind 都命中 → 两个班级都拿到。
-	match, err := domain.ResolveClaim(entries, "2202506853", "张三")
-	if err != nil {
-		t.Fatalf("claim must resolve: %v", err)
-	}
-	if match.AdminClass != "计算机2301" || match.ElectiveClass != "算法选班" {
-		t.Fatalf("both class names must be resolved per kind, got %+v", match)
-	}
-	if match.StudentID != "2202506853" {
-		t.Fatalf("match must echo the canonical student id, got %q", match.StudentID)
-	}
-	// 反例：姓名不符 → UNPROCESSABLE(422)。
-	if _, err := domain.ResolveClaim(entries, "2202506853", "李四"); err == nil {
-		t.Fatalf("name mismatch must fail (08 §2.2 #4 422)")
-	} else if code, ok := domain.CodeOf(err); !ok || code != "UNPROCESSABLE" {
-		t.Errorf("code = %q, want UNPROCESSABLE", code)
-	}
-	// 反例：名单无此人 → NOT_FOUND(404)。
-	// 契约：entries 是「调用方已按学号过滤后」的记录集合，空集合即"名单无此人"。
-	if _, err := domain.ResolveClaim(nil, "2202509999", "张三"); err == nil {
-		t.Fatalf("empty entries must be NOT_FOUND")
-	} else if code, ok := domain.CodeOf(err); !ok || code != "NOT_FOUND" {
-		t.Errorf("code = %q, want NOT_FOUND", code)
-	}
-	// 观察项（非本次断言）：传入学号不匹配的 entries 时，ResolveClaim 只比对姓名、
-	// 不回看 entry.StudentID，因此会返回空班级的 match 而不是报错。当前契约把过滤
-	// 责任放在调用方；若未来有调用方忘记预过滤，这里会静默通过 —— 已在结果报告记录。
-	// 边界：08:111「精确匹配(trim)」——trim 发生在入口校验（ValidateClaimInput），
-	// ResolveClaim 收到的是已归一的值。按真实流水线断言，而不是绕过归一直接喂脏输入。
-	canonicalID, trimmedName, err := domain.ValidateClaimInput(" 0256853 ", "  张三  ")
-	if err != nil {
-		t.Fatalf("ValidateClaimInput must trim and normalize: %v", err)
-	}
-	if canonicalID != "2202506853" || trimmedName != "张三" {
-		t.Fatalf("normalized = (%q,%q), want (2202506853, 张三)", canonicalID, trimmedName)
-	}
-	if _, err := domain.ResolveClaim(entries, canonicalID, trimmedName); err != nil {
-		t.Errorf("normalized claim must resolve: %v", err)
-	}
-}
-
-// TestB02ClaimRejectsMixedStudentIDs 是 O-1 的回归锁（负责人已判真缺陷）：
-// 若调用方把不同学号的条目混进来，必须 FailedPrecondition 拒绝，**不得**返回任何班级匹配，
-// 否则会出现「静默认领到别人班级」。
-func TestB02ClaimRejectsMixedStudentIDs(t *testing.T) {
-	entries := []domain.ClaimEntry{
-		{Kind: domain.RosterKindAdmin, StudentID: "2202506853", Name: "张三", ClassName: "计算机2301"},
-		{Kind: domain.RosterKindElective, StudentID: "2202509999", Name: "张三", ClassName: "别人班"},
-	}
-	match, err := domain.ResolveClaim(entries, "2202506853", "张三")
-	if err == nil {
-		t.Fatalf("mixed student ids must be rejected, got match %+v", match)
-	}
-	if code, ok := domain.CodeOf(err); !ok || code != "FAILED_PRECONDITION" {
-		t.Fatalf("code = %q, want FAILED_PRECONDITION (调用方违反前置条件)", code)
-	}
-	// 关键：绝不能带着部分班级返回（那正是"认领到别人班级"的事故形态）。
-	if match.AdminClass != "" || match.ElectiveClass != "" || match.StudentID != "" {
-		t.Fatalf("rejected claim must not carry any class match, got %+v", match)
-	}
-
-	// 反向确认：学号一致的条目仍然正常解析（避免修过头）。
-	consistent := []domain.ClaimEntry{
-		{Kind: domain.RosterKindAdmin, StudentID: "2202506853", Name: "张三", ClassName: "计算机2301"},
-		{Kind: domain.RosterKindElective, StudentID: "2202506853", Name: "张三", ClassName: "算法选班"},
-	}
-	ok, err := domain.ResolveClaim(consistent, "2202506853", "张三")
-	if err != nil {
-		t.Fatalf("consistent entries must resolve: %v", err)
-	}
-	if ok.AdminClass != "计算机2301" || ok.ElectiveClass != "算法选班" {
-		t.Fatalf("resolved classes = %+v", ok)
-	}
-}
-
-// TestB02ClaimTrimsInputName 是 O-2 的回归锁：入参姓名的首尾空白（含全角空格 U+3000）
-// 必须被容忍，与名单条目匹配成功。
-func TestB02ClaimTrimsInputName(t *testing.T) {
-	entries := []domain.ClaimEntry{
-		{Kind: domain.RosterKindAdmin, StudentID: "2202506853", Name: "张三", ClassName: "计算机2301"},
-	}
-	for _, name := range []string{"  张三  ", "\u3000张三\u3000", " \u3000张三 "} {
-		match, err := domain.ResolveClaim(entries, "2202506853", name)
-		if err != nil {
-			t.Errorf("padded name %q must match after trim (O-2): %v", name, err)
-			continue
-		}
-		if match.AdminClass != "计算机2301" {
-			t.Errorf("padded name %q resolved class = %q", name, match.AdminClass)
-		}
-	}
-	// 内部空白不是首尾空白：仍然不匹配（不得过度宽容）。
-	if _, err := domain.ResolveClaim(entries, "2202506853", "张 三"); err == nil {
-		t.Fatalf("internal whitespace must still fail (422)")
-	}
-}
-
-// TestB02ClaimErrorRegression 回归：姓名不符仍 422、entries 为空仍 404。
-func TestB02ClaimErrorRegression(t *testing.T) {
-	entries := []domain.ClaimEntry{
-		{Kind: domain.RosterKindAdmin, StudentID: "2202506853", Name: "张三", ClassName: "计算机2301"},
-	}
-	if _, err := domain.ResolveClaim(entries, "2202506853", "李四"); err == nil {
-		t.Fatalf("name mismatch must fail")
-	} else if code, ok := domain.CodeOf(err); !ok || code != "UNPROCESSABLE" {
-		t.Fatalf("name mismatch code = %q, want UNPROCESSABLE", code)
-	}
-	if _, err := domain.ResolveClaim(nil, "2202506853", "张三"); err == nil {
-		t.Fatalf("empty entries must fail")
-	} else if code, ok := domain.CodeOf(err); !ok || code != "NOT_FOUND" {
-		t.Fatalf("empty entries code = %q, want NOT_FOUND", code)
-	}
-}
-
-// TestB05ClaimInputValidation 覆盖 08:113「400 INVALID_ARGUMENT」的输入面。
-func TestB05ClaimInputValidation(t *testing.T) {
-	if _, _, err := domain.ValidateClaimInput("0256853", "张三"); err != nil {
-		t.Fatalf("7-digit input must be accepted after normalization: %v", err)
-	}
-	for _, tc := range []struct{ id, name string }{
-		{"1256853", "张三"},    // 7 位不以 0 开头
-		{"", "张三"},           // 空学号
-		{"2202506853", ""},   // 空姓名
-		{"2202506853", "  "}, // 空白姓名
-	} {
-		if _, _, err := domain.ValidateClaimInput(tc.id, tc.name); err == nil {
-			t.Errorf("ValidateClaimInput(%q,%q) must fail (400)", tc.id, tc.name)
-		}
 	}
 }

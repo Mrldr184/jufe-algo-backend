@@ -219,7 +219,7 @@ type GetUsersByStudentIDsRow struct {
 	StudentID pgtype.Text `json:"student_id"`
 }
 
-// ORG 名单 COMMITTED 需要把学号批量映射到已有用户（跨域只读走 app.Reader）。
+// ORG 名单导入需要把学号批量映射到已有用户（跨域只读走 app.Reader）。
 func (q *Queries) GetUsersByStudentIDs(ctx context.Context, studentIds []string) ([]GetUsersByStudentIDsRow, error) {
 	rows, err := q.db.Query(ctx, getUsersByStudentIDs, studentIds)
 	if err != nil {

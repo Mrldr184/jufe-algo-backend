@@ -1,28 +1,34 @@
-// Roster row validation and diff (W2-10 / W2-11).
+// Roster row validation and import limits (08 §2.4).
 //
-// A roster row is one student's current placement; the diff compares each row
-// with that student's most recently COMMITTED entry and never infers removals
-// (08 §2.4 #3: students missing from the file keep their current state).
+// A roster row is one student's placement in the current file. Import writes the
+// row into org.students; students missing from the file keep their current state
+// (the file is never a full snapshot).
 
 package domain
 
 import (
 	"errors"
 	"fmt"
-	"sort"
 	"strings"
 	"unicode/utf8"
 
 	"jufe-algo/internal/studentid"
 )
 
-// Roster kinds (kind column CHECK in 07 §3.3).
+// Roster kinds (kind CHECK in 07 §3.3).
 const (
 	RosterKindAdmin    = "ADMIN"
 	RosterKindElective = "ELECTIVE"
 )
 
-// Limits from 08 §2.4 / 07 §3.3.
+// Roster sources: TEMPLATE is the downloadable template; JWC is the academic
+// affairs office export (parser lands with the JWC task; until then it answers 422).
+const (
+	RosterSourceTemplate = "TEMPLATE"
+	RosterSourceJWC      = "JWC"
+)
+
+// Import limits (08 §2.4).
 const (
 	MaxRosterFileBytes = 5 * 1024 * 1024
 	MaxRosterRows      = 2000
@@ -31,47 +37,12 @@ const (
 // RosterRow is one normalized roster line.
 type RosterRow struct {
 	RowNo     int
-	StudentID string // canonical 10-digit
+	StudentID string // canonical 10-digit (7-digit input is expanded here)
 	Name      string
 	College   string
 	Major     string
 	ClassName string
-	SourceRow map[string]string // original cells, for audit/traceability
-}
-
-// RosterEntry is a previously committed roster line (projection for diff).
-type RosterEntry struct {
-	StudentID string
-	Name      string
-	College   string
-	Major     string
-	ClassName string
-}
-
-// ChangeKind is the diff verdict for one row.
-type ChangeKind string
-
-// Diff verdicts.
-const (
-	ChangeAdded     ChangeKind = "ADDED"
-	ChangeUpdated   ChangeKind = "UPDATED"
-	ChangeUnchanged ChangeKind = "UNCHANGED"
-)
-
-// RowChange is one diff record. Previous is nil for ADDED rows.
-type RowChange struct {
-	Change   ChangeKind   `json:"change"`
-	Row      RosterRow    `json:"row"`
-	Previous *RosterEntry `json:"previous,omitempty"`
-}
-
-// DiffSummary is the aggregate stored in roster_batches counts + jsonb diff.
-type DiffSummary struct {
-	Total     int         `json:"total"`
-	Added     int         `json:"added"`
-	Updated   int         `json:"updated"`
-	Unchanged int         `json:"unchanged"`
-	Changes   []RowChange `json:"changes"`
+	SourceRow map[string]string // original cells, for traceability
 }
 
 // ValidateRosterKind normalizes the import kind.
@@ -82,6 +53,21 @@ func ValidateRosterKind(raw string) (string, error) {
 		return k, nil
 	default:
 		return "", InvalidArgument("名单类型必须是 ADMIN 或 ELECTIVE，收到 %q", raw)
+	}
+}
+
+// ValidateRosterSource normalizes the import source; an empty value means the
+// template (the contract default).
+func ValidateRosterSource(raw string) (string, error) {
+	s := strings.ToUpper(strings.TrimSpace(raw))
+	if s == "" {
+		return RosterSourceTemplate, nil
+	}
+	switch s {
+	case RosterSourceTemplate, RosterSourceJWC:
+		return s, nil
+	default:
+		return "", InvalidArgument("名单来源必须是 TEMPLATE 或 JWC，收到 %q", raw)
 	}
 }
 
@@ -152,41 +138,6 @@ func CheckDuplicateStudentIDs(rows []RosterRow) error {
 		return Unprocessable("名单存在重复学号，整批拒绝：%s", strings.Join(dups, "；"))
 	}
 	return nil
-}
-
-// ComputeDiff compares rows against the student's latest committed entry.
-// previous is keyed by canonical student id. Rows missing from the file are not
-// inferred as removals (08 §2.4 #3).
-func ComputeDiff(rows []RosterRow, previous map[string]RosterEntry) DiffSummary {
-	summary := DiffSummary{Total: len(rows)}
-	for _, row := range rows {
-		prev, ok := previous[row.StudentID]
-		if !ok {
-			summary.Added++
-			summary.Changes = append(summary.Changes, RowChange{Change: ChangeAdded, Row: row})
-			continue
-		}
-		prevCopy := prev
-		if samePlacement(prev, row) {
-			summary.Unchanged++
-			summary.Changes = append(summary.Changes, RowChange{Change: ChangeUnchanged, Row: row, Previous: &prevCopy})
-			continue
-		}
-		summary.Updated++
-		summary.Changes = append(summary.Changes, RowChange{Change: ChangeUpdated, Row: row, Previous: &prevCopy})
-	}
-	sort.SliceStable(summary.Changes, func(i, j int) bool {
-		return summary.Changes[i].Row.RowNo < summary.Changes[j].Row.RowNo
-	})
-	return summary
-}
-
-// samePlacement compares the fields a roster controls (name/college/major/class).
-func samePlacement(prev RosterEntry, row RosterRow) bool {
-	return prev.Name == row.Name &&
-		prev.College == row.College &&
-		prev.Major == row.Major &&
-		prev.ClassName == row.ClassName
 }
 
 // rowError wraps one row-level validation failure with the 1-based row number.

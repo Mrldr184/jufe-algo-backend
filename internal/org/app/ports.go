@@ -27,8 +27,23 @@ type ClassRepo interface {
 	List(ctx context.Context, classType, status string) ([]domain.Class, error)
 	Update(ctx context.Context, id, name, college, major string) (domain.Class, error)
 	SetStatus(ctx context.Context, id, status string) (domain.Class, error)
-	CountMembers(ctx context.Context, classID, classType string) (int, error)
-	MoveMembers(ctx context.Context, sourceID, targetID, classType string) (int64, error)
+}
+
+// StudentRepo persists org.students.
+type StudentRepo interface {
+	// GetForShare locks the row for claim registration (concurrent claims serialize).
+	GetForShare(ctx context.Context, studentID string) (domain.Student, bool, error)
+	// GetForUpdate locks the row for import so the inserted/updated/unchanged
+	// decision and the write are atomic.
+	GetForUpdate(ctx context.Context, studentID string) (domain.Student, bool, error)
+	Insert(ctx context.Context, student domain.Student) error
+	UpdateAdmin(ctx context.Context, student domain.Student) error
+	UpdateElective(ctx context.Context, studentID, classID string) error
+	MoveAdmin(ctx context.Context, sourceID, targetID string) (int64, error)
+	MoveElective(ctx context.Context, sourceID, targetID string) (int64, error)
+	CountAdmin(ctx context.Context, classID string) (int64, error)
+	CountElective(ctx context.Context, classID string) (int64, error)
+	ListByIDs(ctx context.Context, studentIDs []string) ([]domain.Student, error)
 }
 
 // Membership is org.memberships' projection.
@@ -36,72 +51,56 @@ type Membership struct {
 	UserID          string
 	AdminClassID    string
 	ElectiveClassID string
-	SourceBatchID   string
 	UpdatedAt       time.Time
 }
 
 // MembershipRepo persists org.memberships (ORG is the only writer).
 type MembershipRepo interface {
 	Get(ctx context.Context, userID string) (Membership, bool, error)
-	UpsertAdmin(ctx context.Context, userID, classID, batchID string) error
-	UpsertElective(ctx context.Context, userID, classID, batchID string) error
+	// Create writes both class columns for one user (claim registration).
+	Create(ctx context.Context, userID, adminClassID, electiveClassID string) error
+	SetAdmin(ctx context.Context, userID, classID string) error
+	SetElective(ctx context.Context, userID, classID string) error
 	MoveAdmin(ctx context.Context, sourceID, targetID string) (int64, error)
 	MoveElective(ctx context.Context, sourceID, targetID string) (int64, error)
 	Delete(ctx context.Context, userID string) error
 	ListByClass(ctx context.Context, classID, classType string) ([]string, error)
 	ListAll(ctx context.Context) ([]Membership, error)
+	CountAdmin(ctx context.Context, classID string) (int64, error)
+	CountElective(ctx context.Context, classID string) (int64, error)
 }
 
-// RosterBatch is org.roster_batches' projection.
-type RosterBatch struct {
+// RosterImport is org.roster_imports' projection.
+type RosterImport struct {
 	ID            string
 	Kind          string
 	FileName      string
-	FileSizeBytes int64
-	FileSHA256    string
-	Status        string
 	TotalRows     int
-	AddedRows     int
+	InsertedRows  int
 	UpdatedRows   int
 	UnchangedRows int
-	Diff          []byte
+	Status        string
+	ErrorMessage  string
 	UploadedBy    string
 	CreatedAt     time.Time
-	CommittedAt   *time.Time
 }
 
-// RosterEntry is org.roster_entries' projection.
-type RosterEntry struct {
-	ID        string
-	BatchID   string
-	RowNo     int
-	StudentID string
-	Name      string
-	College   string
-	Major     string
-	ClassName string
-	SourceRow []byte
-}
-
-// CommittedEntry is the latest committed roster line for one (student, kind).
-type CommittedEntry struct {
-	StudentID string
-	Name      string
-	College   string
-	Major     string
-	ClassName string
-	Kind      string
-	BatchID   string
-}
-
-// BatchFilter is the admin batch-list query (keyset, newest first).
-type BatchFilter struct {
+// RosterImportFilter is the admin import-log query (keyset, newest first).
+type RosterImportFilter struct {
 	Kind   string
 	Status string
 	Limit  int
 	// BeforeCreatedAt/BeforeID are the exclusive keyset cursor (nil = first page).
 	BeforeCreatedAt *time.Time
 	BeforeID        string
+}
+
+// RosterImportRepo persists the import log and serializes imports.
+type RosterImportRepo interface {
+	// AcquireLock takes the transaction-scoped import lock (imports run one at a time).
+	AcquireLock(ctx context.Context) error
+	Create(ctx context.Context, log RosterImport) (RosterImport, error)
+	List(ctx context.Context, filter RosterImportFilter) ([]RosterImport, error)
 }
 
 // UserSummary is IAM's cross-domain user projection for class member lists.
@@ -116,38 +115,7 @@ type UserReader interface {
 	GetUsersByIDs(ctx context.Context, userIDs []string) ([]UserSummary, error)
 }
 
-// RosterRepo persists roster batches/entries.
-type RosterRepo interface {
-	CreateBatch(ctx context.Context, batch RosterBatch) (RosterBatch, error)
-	GetBatch(ctx context.Context, id string) (RosterBatch, error)
-	LockBatch(ctx context.Context, id string) (RosterBatch, error)
-	FindBatchBySHA(ctx context.Context, kind, sha string) (RosterBatch, bool, error)
-	UpdatePreview(ctx context.Context, id string, counts domain.DiffSummary, diff []byte) error
-	CommitBatch(ctx context.Context, id string, counts domain.DiffSummary, diff []byte) (RosterBatch, error)
-	MarkFailed(ctx context.Context, id string) error
-	CreateEntry(ctx context.Context, entry RosterEntry) error
-	MarkEntriesCommitted(ctx context.Context, batchID string) (int64, error)
-	ListEntries(ctx context.Context, batchID string) ([]RosterEntry, error)
-	ListBatches(ctx context.Context, filter BatchFilter) ([]RosterBatch, error)
-	LatestCommitted(ctx context.Context, studentIDs []string) ([]CommittedEntry, error)
-	LatestCommittedForStudent(ctx context.Context, studentID string) ([]CommittedEntry, error)
-}
-
 // IAMReader is IAM's cross-domain read port (student ids -> user ids).
 type IAMReader interface {
 	GetUsersByStudentIDs(ctx context.Context, studentIDs []string) (map[string]string, error)
-}
-
-// Registrar creates the IAM user row for a claiming student.
-// IAM owns credentials and uniqueness; ORG owns the roster match.
-type Registrar interface {
-	CreateStudent(ctx context.Context, params RegistrarCreateStudent) (string, error)
-}
-
-// RegistrarCreateStudent is ORG's input for IAM.CreateStudent.
-type RegistrarCreateStudent struct {
-	StudentID string
-	Name      string
-	Username  string
-	Password  string
 }

@@ -50,14 +50,13 @@ func TestRouterDepsWireSessionVersion(t *testing.T) {
 const privateProbeUUID = "01930000-0000-7000-8000-000000000001"
 
 // privateProbePaths are the shape of the private contract: the nine GETs that used
-// to answer anonymously (roster list/detail/template, class list/detail/members,
+// to answer anonymously (roster list/template, class list/detail/members,
 // bulletins list/detail, culture asset) plus representative writes.
 var privateProbePaths = []struct{ method, path string }{
 	{http.MethodGet, "/api/classes"},
 	{http.MethodGet, "/api/classes/" + privateProbeUUID},
 	{http.MethodGet, "/api/classes/" + privateProbeUUID + "/members"},
 	{http.MethodGet, "/api/roster-imports"},
-	{http.MethodGet, "/api/roster-imports/" + privateProbeUUID},
 	{http.MethodGet, "/api/roster-templates?kind=ADMIN"},
 	{http.MethodGet, "/api/bulletins"},
 	{http.MethodGet, "/api/bulletins/" + privateProbeUUID},

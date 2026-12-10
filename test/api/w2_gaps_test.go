@@ -24,31 +24,33 @@ func adminToken(t *testing.T, st *stack) string {
 	return st.unlockAdmin(t)
 }
 
-// insertCommittedRoster seeds a COMMITTED roster entry directly (fixture for claim).
-func insertCommittedRoster(t *testing.T, dsn, studentID, name, className string) {
+// insertRosterStudent seeds one org.students row (fixture for claim registration).
+//
+// The claim path reads org.students directly now; the class row is created first because
+// students requires at least one class (07 §3.3).
+func insertRosterStudent(t *testing.T, dsn, studentID, name, className string) {
 	t.Helper()
 	conn := testutil.Connect(t, dsn)
 	ctx := context.Background()
-	// claim 需要按「班级名」解析 org.classes，因此夹具必须先建班（真实 commit 路径也会建班）。
 	if _, err := conn.Exec(ctx, `
 		INSERT INTO org.classes (id, type, name, college, major, status)
 		SELECT gen_random_uuid(), 'ADMIN', $1, '信息', '计科', 'ACTIVE'
-		WHERE NOT EXISTS (SELECT 1 FROM org.classes WHERE type='ADMIN' AND lower(name)=lower($1) AND status='ACTIVE')`,
-		className); err != nil {
+		WHERE NOT EXISTS (SELECT 1 FROM org.classes WHERE type='ADMIN' AND lower(name)=lower($1) AND status='ACTIVE')`, className); err != nil {
 		t.Fatalf("insert class: %v", err)
 	}
-	var batchID string
+	var classID string
 	if err := conn.QueryRow(ctx, `
-		INSERT INTO org.roster_batches (id, kind, file_name, file_size_bytes, file_sha256, status, total_rows, uploaded_by, committed_at)
-		SELECT gen_random_uuid(), 'ADMIN', $1, 100, $2, 'COMMITTED', 1, id, now() FROM iam.users WHERE role='ADMIN' LIMIT 1
-		RETURNING id::text`, "fixture-"+studentID+".csv", "sha-"+studentID).Scan(&batchID); err != nil {
-		t.Fatalf("insert roster batch: %v", err)
+		SELECT id::text FROM org.classes
+		WHERE type='ADMIN' AND lower(name)=lower($1) AND status='ACTIVE'
+		LIMIT 1`, className).Scan(&classID); err != nil {
+		t.Fatalf("load class: %v", err)
 	}
 	if _, err := conn.Exec(ctx, `
-		INSERT INTO org.roster_entries (id, batch_id, row_no, student_id, name, college, major, class_name, committed_at)
-		VALUES (gen_random_uuid(), $1, 1, $2, $3, '信息', '计科', $4, now())`,
-		batchID, studentID, name, className); err != nil {
-		t.Fatalf("insert roster entry: %v", err)
+		INSERT INTO org.students (student_id, name, college, major, admin_class_id)
+		VALUES ($1, $2, '信息', '计科', $3)
+		ON CONFLICT (student_id) DO UPDATE
+		SET name = EXCLUDED.name, admin_class_id = EXCLUDED.admin_class_id`, studentID, name, classID); err != nil {
+		t.Fatalf("insert roster student: %v", err)
 	}
 }
 
@@ -198,7 +200,7 @@ func TestA02AnonymousSessionIs401Problem(t *testing.T) {
 func TestB01Claim201WithoutLocation(t *testing.T) {
 	testutil.RequirePostgres(t, "认领 201 契约")
 	st, dsn := startServer(t)
-	insertCommittedRoster(t, dsn, "2202506861", "张三", "计算机2301")
+	insertRosterStudent(t, dsn, "2202506861", "张三", "计算机2301")
 
 	resp, payload := st.do(t, http.MethodPost, "/api/auth/claim-registrations", map[string]string{
 		"student_id": "2202506861", "name": "张三", "username": "claim_b01", "password": "claim-password-2026",
@@ -436,7 +438,7 @@ func TestD07AuditRowsCoverW2Writes(t *testing.T) {
 	st, dsn := startServer(t)
 	adminToken(t, st)
 
-	insertCommittedRoster(t, dsn, "2202506881", "审计学生", "计算机2301")
+	insertRosterStudent(t, dsn, "2202506881", "审计学生", "计算机2301")
 	claimPassword := "claim-audit-password-2026"
 	adminJar := st.newJar(t) // 认领是匿名公开接口：换成无会话 jar 以免 CSRF 拦截
 	defer st.useJar(adminJar)

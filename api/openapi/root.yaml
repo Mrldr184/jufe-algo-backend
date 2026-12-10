@@ -90,8 +90,6 @@ paths:
     $ref: './private.yaml#/paths/~1api~1class-merges'
   /api/roster-imports:
     $ref: './private.yaml#/paths/~1api~1roster-imports'
-  /api/roster-imports/{id}:
-    $ref: './private.yaml#/paths/~1api~1roster-imports~1{id}'
   /api/roster-templates:
     $ref: './private.yaml#/paths/~1api~1roster-templates'
   # ---- OJI / 插件（W3 批 2）----

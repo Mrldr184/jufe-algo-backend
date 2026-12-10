@@ -12,28 +12,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const countAdminMembers = `-- name: CountAdminMembers :one
-SELECT count(*) FROM org.memberships WHERE admin_class_id = $1::uuid
-`
-
-func (q *Queries) CountAdminMembers(ctx context.Context, classID uuid.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, countAdminMembers, classID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
-const countElectiveMembers = `-- name: CountElectiveMembers :one
-SELECT count(*) FROM org.memberships WHERE elective_class_id = $1::uuid
-`
-
-func (q *Queries) CountElectiveMembers(ctx context.Context, classID uuid.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, countElectiveMembers, classID)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const createClass = `-- name: CreateClass :one
 
 INSERT INTO org.classes (id, type, name, college, major, status)

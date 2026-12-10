@@ -46,16 +46,21 @@ func TestMergeAndArchiveRules(t *testing.T) {
 		{"self merge", admin, admin},
 		{"type mismatch", admin, elective},
 		{"archived target", admin, archived},
+		{"archived source", archived, admin},
 	} {
 		if err := CheckMerge(tc.src, tc.dst); err == nil {
 			t.Fatalf("%s: merge accepted", tc.name)
 		}
 	}
-	if err := CheckArchiveWithMembers(0); err != nil {
+	if err := CheckArchiveRefs(ClassRefs{}); err != nil {
 		t.Fatalf("empty class should archive: %v", err)
 	}
-	if err := CheckArchiveWithMembers(2); err == nil {
-		t.Fatal("class with members archived")
+	// 未认领学生也算引用：只统计 memberships 会放过「归档后无法认领」的班级。
+	if err := CheckArchiveRefs(ClassRefs{Students: 2}); err == nil {
+		t.Fatal("class with roster students archived")
+	}
+	if err := CheckArchiveRefs(ClassRefs{Members: 1}); err == nil {
+		t.Fatal("class with claimed members archived")
 	}
 	if RestoreDecision(&archived) != true || RestoreDecision(&admin) != false || RestoreDecision(nil) != false {
 		t.Fatal("RestoreDecision wrong")

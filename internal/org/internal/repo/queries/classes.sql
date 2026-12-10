@@ -42,8 +42,3 @@ SET status = sqlc.arg(status),
 WHERE id = sqlc.arg(id)::uuid
 RETURNING *;
 
--- name: CountAdminMembers :one
-SELECT count(*) FROM org.memberships WHERE admin_class_id = sqlc.arg(class_id)::uuid;
-
--- name: CountElectiveMembers :one
-SELECT count(*) FROM org.memberships WHERE elective_class_id = sqlc.arg(class_id)::uuid;

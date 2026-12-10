@@ -11,16 +11,18 @@ import (
 
 // ClassService is the class-governance use case (W2-09 / 08 §2.5).
 type ClassService struct {
-	classes ClassRepo
-	tx      TxRunner
-	clock   clock.Clock
-	audit   audit.Writer
-	logger  *slog.Logger
+	classes   ClassRepo
+	placement *PlacementService
+	tx        TxRunner
+	clock     clock.Clock
+	audit     audit.Writer
+	logger    *slog.Logger
 }
 
 // NewClassService wires the class use case.
-func NewClassService(classes ClassRepo, tx TxRunner, clk clock.Clock, writer audit.Writer, logger *slog.Logger) *ClassService {
-	return &ClassService{classes: classes, tx: tx, clock: clk, audit: writer, logger: logger}
+func NewClassService(classes ClassRepo, placement *PlacementService, tx TxRunner, clk clock.Clock,
+	writer audit.Writer, logger *slog.Logger) *ClassService {
+	return &ClassService{classes: classes, placement: placement, tx: tx, clock: clk, audit: writer, logger: logger}
 }
 
 // CreateClassInput is the create payload.
@@ -130,7 +132,7 @@ func (s *ClassService) Update(ctx context.Context, actor Actor, in UpdateClassIn
 	return out, nil
 }
 
-// Archive soft-deletes a class; members block it (409).
+// Archive soft-deletes a class; roster students or claimed members block it (409).
 func (s *ClassService) Archive(ctx context.Context, actor Actor, classID string) (domain.Class, error) {
 	var out domain.Class
 	err := s.tx.WithTx(ctx, func(ctx context.Context) error {
@@ -138,11 +140,11 @@ func (s *ClassService) Archive(ctx context.Context, actor Actor, classID string)
 		if err != nil {
 			return err
 		}
-		members, err := s.classes.CountMembers(ctx, current.ID, current.Type)
+		refs, err := s.placement.ClassRefs(ctx, current.Type, current.ID)
 		if err != nil {
 			return err
 		}
-		if err := domain.CheckArchiveWithMembers(members); err != nil {
+		if err := domain.CheckArchiveRefs(refs); err != nil {
 			return err
 		}
 		out, err = s.classes.SetStatus(ctx, current.ID, domain.ClassStatusArchived)
@@ -161,7 +163,8 @@ type MergeInput struct {
 	TargetID string
 }
 
-// Merge moves memberships then archives the source class (08 §2.5 #3).
+// Merge moves roster students and memberships, then archives the source class
+// (08 §2.5 #3). The source must end with zero references.
 func (s *ClassService) Merge(ctx context.Context, actor Actor, in MergeInput) (int64, error) {
 	var moved int64
 	err := s.tx.WithTx(ctx, func(ctx context.Context) error {
@@ -176,11 +179,11 @@ func (s *ClassService) Merge(ctx context.Context, actor Actor, in MergeInput) (i
 		if err := domain.CheckMerge(source, target); err != nil {
 			return err
 		}
-		n, err := s.classes.MoveMembers(ctx, source.ID, target.ID, source.Type)
+		counts, err := s.placement.MoveClass(ctx, source.Type, source.ID, target.ID)
 		if err != nil {
 			return err
 		}
-		moved = n
+		moved = counts.Members
 		_, err = s.classes.SetStatus(ctx, source.ID, domain.ClassStatusArchived)
 		return err
 	})

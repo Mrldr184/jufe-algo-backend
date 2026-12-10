@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 
 	iamapp "jufe-algo/internal/iam/app"
 	"jufe-algo/internal/org/internal/domain"
+	"jufe-algo/internal/org/internal/parser"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/problem"
 )
@@ -30,6 +32,9 @@ func (m *memClasses) Create(_ context.Context, class domain.Class) (domain.Class
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	class.Status = domain.ClassStatusActive
+	if class.CreatedAt.IsZero() {
+		class.CreatedAt = time.Now()
+	}
 	m.items[class.ID] = class
 	return class, nil
 }
@@ -95,16 +100,117 @@ func (m *memClasses) SetStatus(_ context.Context, id, status string) (domain.Cla
 	return class, nil
 }
 
-func (m *memClasses) CountMembers(_ context.Context, classID, classType string) (int, error) {
-	return m.memberCount(classID, classType), nil
+type memStudents struct {
+	mu    sync.Mutex
+	items map[string]domain.Student
 }
 
-func (m *memClasses) memberCount(classID, classType string) int {
-	return 0 // overridden by tests that need members
+func newMemStudents() *memStudents { return &memStudents{items: map[string]domain.Student{}} }
+
+func (m *memStudents) GetForShare(_ context.Context, studentID string) (domain.Student, bool, error) {
+	return m.get(studentID)
 }
 
-func (m *memClasses) MoveMembers(_ context.Context, sourceID, targetID, classType string) (int64, error) {
-	return 0, nil
+func (m *memStudents) GetForUpdate(_ context.Context, studentID string) (domain.Student, bool, error) {
+	return m.get(studentID)
+}
+
+func (m *memStudents) get(studentID string) (domain.Student, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	student, ok := m.items[studentID]
+	return student, ok, nil
+}
+
+func (m *memStudents) Insert(_ context.Context, student domain.Student) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.items[student.StudentID] = student
+	return nil
+}
+
+func (m *memStudents) UpdateAdmin(_ context.Context, student domain.Student) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.items[student.StudentID] = student
+	return nil
+}
+
+func (m *memStudents) UpdateElective(_ context.Context, studentID, classID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	student := m.items[studentID]
+	student.ElectiveClassID = classID
+	m.items[studentID] = student
+	return nil
+}
+
+func (m *memStudents) move(classType, sourceID, targetID string) int64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var moved int64
+	for id, student := range m.items {
+		if classType == domain.ClassTypeElective {
+			if student.ElectiveClassID == sourceID {
+				student.ElectiveClassID = targetID
+				m.items[id] = student
+				moved++
+			}
+			continue
+		}
+		if student.AdminClassID == sourceID {
+			student.AdminClassID = targetID
+			m.items[id] = student
+			moved++
+		}
+	}
+	return moved
+}
+
+func (m *memStudents) MoveAdmin(_ context.Context, sourceID, targetID string) (int64, error) {
+	return m.move(domain.ClassTypeAdmin, sourceID, targetID), nil
+}
+
+func (m *memStudents) MoveElective(_ context.Context, sourceID, targetID string) (int64, error) {
+	return m.move(domain.ClassTypeElective, sourceID, targetID), nil
+}
+
+func (m *memStudents) count(classType, classID string) int64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var n int64
+	for _, student := range m.items {
+		if classType == domain.ClassTypeElective {
+			if student.ElectiveClassID == classID {
+				n++
+			}
+			continue
+		}
+		if student.AdminClassID == classID {
+			n++
+		}
+	}
+	return n
+}
+
+func (m *memStudents) CountAdmin(_ context.Context, classID string) (int64, error) {
+	return m.count(domain.ClassTypeAdmin, classID), nil
+}
+
+func (m *memStudents) CountElective(_ context.Context, classID string) (int64, error) {
+	return m.count(domain.ClassTypeElective, classID), nil
+}
+
+func (m *memStudents) ListByIDs(_ context.Context, ids []string) ([]domain.Student, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]domain.Student, 0, len(ids))
+	for _, id := range ids {
+		if student, ok := m.items[id]; ok {
+			out = append(out, student)
+		}
+	}
+	return out, nil
 }
 
 type memMembers struct {
@@ -121,97 +227,157 @@ func (m *memMembers) Get(_ context.Context, userID string) (Membership, bool, er
 	return row, ok, nil
 }
 
-func (m *memMembers) UpsertAdmin(_ context.Context, userID, classID, batchID string) error {
+func (m *memMembers) Create(_ context.Context, userID, adminClassID, electiveClassID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.rows[userID] = Membership{UserID: userID, AdminClassID: adminClassID, ElectiveClassID: electiveClassID}
+	return nil
+}
+
+func (m *memMembers) SetAdmin(_ context.Context, userID, classID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	row := m.rows[userID]
-	row.UserID, row.AdminClassID, row.SourceBatchID = userID, classID, batchID
+	row.UserID, row.AdminClassID = userID, classID
 	m.rows[userID] = row
 	return nil
 }
 
-func (m *memMembers) UpsertElective(_ context.Context, userID, classID, batchID string) error {
+func (m *memMembers) SetElective(_ context.Context, userID, classID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	row := m.rows[userID]
-	row.UserID, row.ElectiveClassID, row.SourceBatchID = userID, classID, batchID
+	row.UserID, row.ElectiveClassID = userID, classID
 	m.rows[userID] = row
 	return nil
 }
 
-func (m *memMembers) MoveAdmin(context.Context, string, string) (int64, error)    { return 0, nil }
-func (m *memMembers) MoveElective(context.Context, string, string) (int64, error) { return 0, nil }
-func (m *memMembers) Delete(context.Context, string) error                        { return nil }
-func (m *memMembers) ListByClass(context.Context, string, string) ([]string, error) {
-	return nil, nil
-}
-func (m *memMembers) ListAll(context.Context) ([]Membership, error) { return nil, nil }
-
-type memBatches struct {
-	batches map[string]RosterBatch
-	entries map[string][]RosterEntry
-}
-
-func newMemBatches() *memBatches {
-	return &memBatches{batches: map[string]RosterBatch{}, entries: map[string][]RosterEntry{}}
-}
-
-func (m *memBatches) CreateBatch(_ context.Context, batch RosterBatch) (RosterBatch, error) {
-	m.batches[batch.ID] = batch
-	return batch, nil
-}
-
-func (m *memBatches) GetBatch(_ context.Context, id string) (RosterBatch, error) {
-	batch, ok := m.batches[id]
-	if !ok {
-		return RosterBatch{}, domain.NotFound("名单批次不存在")
+func (m *memMembers) move(classType, sourceID, targetID string) int64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var moved int64
+	for id, row := range m.rows {
+		if classType == domain.ClassTypeElective {
+			if row.ElectiveClassID == sourceID {
+				row.ElectiveClassID = targetID
+				m.rows[id] = row
+				moved++
+			}
+			continue
+		}
+		if row.AdminClassID == sourceID {
+			row.AdminClassID = targetID
+			m.rows[id] = row
+			moved++
+		}
 	}
-	return batch, nil
+	return moved
 }
 
-func (m *memBatches) LockBatch(ctx context.Context, id string) (RosterBatch, error) {
-	return m.GetBatch(ctx, id)
+func (m *memMembers) MoveAdmin(_ context.Context, sourceID, targetID string) (int64, error) {
+	return m.move(domain.ClassTypeAdmin, sourceID, targetID), nil
 }
 
-func (m *memBatches) FindBatchBySHA(context.Context, string, string) (RosterBatch, bool, error) {
-	return RosterBatch{}, false, nil
+func (m *memMembers) MoveElective(_ context.Context, sourceID, targetID string) (int64, error) {
+	return m.move(domain.ClassTypeElective, sourceID, targetID), nil
 }
 
-func (m *memBatches) UpdatePreview(context.Context, string, domain.DiffSummary, []byte) error {
+func (m *memMembers) Delete(_ context.Context, userID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.rows, userID)
 	return nil
 }
 
-func (m *memBatches) CommitBatch(_ context.Context, id string, _ domain.DiffSummary, _ []byte) (RosterBatch, error) {
-	batch, ok := m.batches[id]
-	if !ok || batch.Status != "PREVIEWED" {
-		return RosterBatch{}, domain.FailedPrecondition("名单批次已提交")
+func (m *memMembers) ListByClass(_ context.Context, classID, classType string) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []string
+	for id, row := range m.rows {
+		if (classType == domain.ClassTypeElective && row.ElectiveClassID == classID) ||
+			(classType != domain.ClassTypeElective && row.AdminClassID == classID) {
+			out = append(out, id)
+		}
 	}
-	batch.Status = "COMMITTED"
-	m.batches[id] = batch
-	return batch, nil
+	return out, nil
 }
 
-func (m *memBatches) MarkFailed(context.Context, string) error { return nil }
-func (m *memBatches) CreateEntry(_ context.Context, entry RosterEntry) error {
-	m.entries[entry.BatchID] = append(m.entries[entry.BatchID], entry)
-	return nil
-}
-func (m *memBatches) MarkEntriesCommitted(context.Context, string) (int64, error) { return 1, nil }
-func (m *memBatches) ListEntries(_ context.Context, batchID string) ([]RosterEntry, error) {
-	return m.entries[batchID], nil
-}
-func (m *memBatches) LatestCommitted(context.Context, []string) ([]CommittedEntry, error) {
-	return nil, nil
-}
-func (m *memBatches) ListBatches(context.Context, BatchFilter) ([]RosterBatch, error) {
-	return nil, nil
+func (m *memMembers) ListAll(_ context.Context) ([]Membership, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]Membership, 0, len(m.rows))
+	for _, row := range m.rows {
+		out = append(out, row)
+	}
+	return out, nil
 }
 
-func (m *memBatches) LatestCommittedForStudent(_ context.Context, studentID string) ([]CommittedEntry, error) {
-	return []CommittedEntry{{
-		StudentID: studentID, Name: "张三", ClassName: "软件工程251",
-		Kind: domain.RosterKindAdmin, BatchID: uuid.NewString(),
-	}}, nil
+func (m *memMembers) count(classType, classID string) int64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var n int64
+	for _, row := range m.rows {
+		if classType == domain.ClassTypeElective {
+			if row.ElectiveClassID == classID {
+				n++
+			}
+			continue
+		}
+		if row.AdminClassID == classID {
+			n++
+		}
+	}
+	return n
+}
+
+func (m *memMembers) CountAdmin(_ context.Context, classID string) (int64, error) {
+	return m.count(domain.ClassTypeAdmin, classID), nil
+}
+
+func (m *memMembers) CountElective(_ context.Context, classID string) (int64, error) {
+	return m.count(domain.ClassTypeElective, classID), nil
+}
+
+type memImports struct {
+	mu      sync.Mutex
+	items   []RosterImport
+	locked  int
+	nextErr error
+}
+
+func newMemImports() *memImports { return &memImports{} }
+
+func (m *memImports) AcquireLock(context.Context) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.locked++
+	return m.nextErr
+}
+
+func (m *memImports) Create(_ context.Context, log RosterImport) (RosterImport, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if log.CreatedAt.IsZero() {
+		log.CreatedAt = time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC)
+	}
+	m.items = append(m.items, log)
+	return log, nil
+}
+
+func (m *memImports) List(_ context.Context, filter RosterImportFilter) ([]RosterImport, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]RosterImport, 0, len(m.items))
+	for _, log := range m.items {
+		if filter.Kind != "" && log.Kind != filter.Kind {
+			continue
+		}
+		if filter.Status != "" && log.Status != filter.Status {
+			continue
+		}
+		out = append(out, log)
+	}
+	return out, nil
 }
 
 type memIAM struct{ users map[string]string }
@@ -245,24 +411,7 @@ func (f immediateTx) WithTx(ctx context.Context, fn func(context.Context) error)
 	return fn(ctx)
 }
 
-func equalFold(a, b string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := 0; i < len(a); i++ {
-		ca, cb := a[i], b[i]
-		if ca >= 'A' && ca <= 'Z' {
-			ca += 'a' - 'A'
-		}
-		if cb >= 'A' && cb <= 'Z' {
-			cb += 'a' - 'A'
-		}
-		if ca != cb {
-			return false
-		}
-	}
-	return true
-}
+func equalFold(a, b string) bool { return strings.EqualFold(a, b) }
 
 func newTestClock() *clock.Fixed { return clock.NewFixed(time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)) }
 
@@ -272,12 +421,18 @@ func testAdminActor() Actor {
 	return Actor{ID: "0192f0c4-7a3b-7c4d-8e9f-000000000001", Name: "管理员", Role: "ADMIN"}
 }
 
+// newPlacementFor builds a placement service over the in-memory repos.
+func newPlacementFor(students *memStudents, members *memMembers) *PlacementService {
+	return NewPlacementService(students, members)
+}
+
 // ───────────────────────── class service ─────────────────────────
 
 func TestClassServiceCreateRestoreArchive(t *testing.T) {
 	t.Parallel()
 	classes := newMemClasses()
-	svc := NewClassService(classes, immediateTx{}, newTestClock(), nil, testLogger())
+	placement := newPlacementFor(newMemStudents(), newMemMembers())
+	svc := NewClassService(classes, placement, immediateTx{}, newTestClock(), nil, testLogger())
 
 	created, err := svc.Create(context.Background(), testAdminActor(), CreateClassInput{Type: "admin", Name: " 软件工程251 "})
 	if err != nil {
@@ -303,124 +458,99 @@ func TestClassServiceCreateRestoreArchive(t *testing.T) {
 	}
 }
 
-func TestClassServiceArchiveBlockedByMembers(t *testing.T) {
+func TestClassServiceArchiveBlockedByRosterStudent(t *testing.T) {
 	t.Parallel()
 	classes := newMemClasses()
-	svc := NewClassService(classes, immediateTx{}, newTestClock(), nil, testLogger())
+	students := newMemStudents()
+	members := newMemMembers()
+	placement := newPlacementFor(students, members)
+	svc := NewClassService(classes, placement, immediateTx{}, newTestClock(), nil, testLogger())
 	created, err := svc.Create(context.Background(), testAdminActor(), CreateClassInput{Type: "ADMIN", Name: "软工252"})
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	// Force a member count by pretending the class has members.
-	classes.items[created.ID] = domain.Class{ID: created.ID, Type: created.Type, Name: created.Name, Status: domain.ClassStatusActive}
-	blocker := memberBlockingClasses{ClassRepo: classes, count: 2}
-	svc = NewClassService(blocker, immediateTx{}, newTestClock(), nil, testLogger())
-	if _, err := svc.Archive(context.Background(), testAdminActor(), created.ID); err == nil {
-		t.Fatal("archive with members accepted")
-	} else if code, ok := domain.CodeOf(err); !ok || code != domain.CodeFailedPrecondition {
+	// 未认领的名单学生也算引用：否则班级归档后这些学生永远无法认领。
+	if err := students.Insert(context.Background(), domain.Student{
+		StudentID: "2202506853", Name: "张三", AdminClassID: created.ID,
+	}); err != nil {
+		t.Fatalf("seed student: %v", err)
+	}
+	_, err = svc.Archive(context.Background(), testAdminActor(), created.ID)
+	if err == nil {
+		t.Fatal("archive with roster students accepted")
+	}
+	if code, ok := domain.CodeOf(err); !ok || code != domain.CodeFailedPrecondition {
 		t.Fatalf("code = %q/%v", code, ok)
+	}
+	// 迁移学生后再归档必须成功（合并/转班是唯一出路）。
+	delete(students.items, "2202506853")
+	if _, err := svc.Archive(context.Background(), testAdminActor(), created.ID); err != nil {
+		t.Fatalf("archive after removing the student: %v", err)
 	}
 }
 
-type memberBlockingClasses struct {
-	ClassRepo
-	count int
-}
-
-func (m memberBlockingClasses) CountMembers(context.Context, string, string) (int, error) {
-	return m.count, nil
-}
-
-func TestClassServiceMerge(t *testing.T) {
+func TestClassServiceArchiveBlockedByMembership(t *testing.T) {
 	t.Parallel()
 	classes := newMemClasses()
-	svc := NewClassService(classes, immediateTx{}, newTestClock(), nil, testLogger())
+	students := newMemStudents()
+	members := newMemMembers()
+	placement := newPlacementFor(students, members)
+	svc := NewClassService(classes, placement, immediateTx{}, newTestClock(), nil, testLogger())
+	created, err := svc.Create(context.Background(), testAdminActor(), CreateClassInput{Type: "ADMIN", Name: "软工253"})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := members.SetAdmin(context.Background(), uuid.NewString(), created.ID); err != nil {
+		t.Fatalf("seed membership: %v", err)
+	}
+	if _, err := svc.Archive(context.Background(), testAdminActor(), created.ID); err == nil {
+		t.Fatal("archive with claimed members accepted")
+	}
+}
+
+func TestClassServiceMergeMovesStudentsAndMembers(t *testing.T) {
+	t.Parallel()
+	classes := newMemClasses()
+	students := newMemStudents()
+	members := newMemMembers()
+	placement := newPlacementFor(students, members)
+	svc := NewClassService(classes, placement, immediateTx{}, newTestClock(), nil, testLogger())
 	src, _ := svc.Create(context.Background(), testAdminActor(), CreateClassInput{Type: "ADMIN", Name: "源班"})
 	dst, _ := svc.Create(context.Background(), testAdminActor(), CreateClassInput{Type: "ADMIN", Name: "目标班"})
-	if _, err := svc.Merge(context.Background(), testAdminActor(), MergeInput{SourceID: src.ID, TargetID: dst.ID}); err != nil {
+	if err := students.Insert(context.Background(), domain.Student{StudentID: "2202506853", Name: "张三", AdminClassID: src.ID}); err != nil {
+		t.Fatalf("seed student: %v", err)
+	}
+	userID := uuid.NewString()
+	if err := members.SetAdmin(context.Background(), userID, src.ID); err != nil {
+		t.Fatalf("seed membership: %v", err)
+	}
+	moved, err := svc.Merge(context.Background(), testAdminActor(), MergeInput{SourceID: src.ID, TargetID: dst.ID})
+	if err != nil {
 		t.Fatalf("Merge: %v", err)
+	}
+	if moved != 1 {
+		t.Fatalf("moved_members = %d, want 1 (only claimed members count)", moved)
 	}
 	archived, err := svc.Get(context.Background(), src.ID)
 	if err != nil || archived.Status != domain.ClassStatusArchived {
 		t.Fatalf("source after merge = %+v, %v", archived, err)
+	}
+	if students.items["2202506853"].AdminClassID != dst.ID {
+		t.Fatalf("student admin class = %q, want %q", students.items["2202506853"].AdminClassID, dst.ID)
+	}
+	if members.rows[userID].AdminClassID != dst.ID {
+		t.Fatalf("membership admin class = %q, want %q", members.rows[userID].AdminClassID, dst.ID)
 	}
 	if _, err := svc.Merge(context.Background(), testAdminActor(), MergeInput{SourceID: src.ID, TargetID: dst.ID}); err == nil {
 		t.Fatal("repeat merge accepted")
 	}
 }
 
-func TestRosterPreviewAndCommit(t *testing.T) {
-	t.Parallel()
-	batches := newMemBatches()
-	classes := newMemClasses()
-	members := newMemMembers()
-	iam := &memIAM{users: map[string]string{"2202506853": uuid.NewString()}}
-	svc := NewRosterService(batches, classes, members, iam, immediateTx{}, newTestClock(), nil, testLogger())
-
-	csv := "学号,姓名,学院,专业,班级\n0256853,张三,信息学院,软件工程,软件工程251\n"
-	preview, err := svc.Preview(context.Background(), testAdminActor(), PreviewInput{Kind: "ADMIN", FileName: "r.csv", Data: []byte(csv)})
-	if err != nil {
-		t.Fatalf("Preview: %v", err)
-	}
-	if preview.Diff.Total != 1 || preview.Diff.Added != 1 {
-		t.Fatalf("diff = %+v", preview.Diff)
-	}
-	result, err := svc.Commit(context.Background(), testAdminActor(), preview.Batch.ID)
-	if err != nil {
-		t.Fatalf("Commit: %v", err)
-	}
-	if result.Batch.Status != "COMMITTED" {
-		t.Fatalf("batch = %+v", result.Batch)
-	}
-	class, found, err := classes.GetByTypeAndName(context.Background(), domain.ClassTypeAdmin, "软件工程251")
-	if err != nil || !found {
-		t.Fatalf("class not created: %v", err)
-	}
-	row, ok, _ := members.Get(context.Background(), iam.users["2202506853"])
-	if !ok || row.AdminClassID != class.ID {
-		t.Fatalf("membership = %+v ok=%v", row, ok)
-	}
-	if _, err := svc.Commit(context.Background(), testAdminActor(), preview.Batch.ID); err == nil {
-		t.Fatal("second commit accepted (CAS should reject)")
-	}
-}
-
-func TestClaimService(t *testing.T) {
-	t.Parallel()
-	batches := newMemBatches()
-	classes := newMemClasses()
-	members := newMemMembers()
-	reg := &fakeRegistrar{}
-	svc := NewClaimService(batches, classes, members, &memIAM{}, reg, immediateTx{}, newTestClock(), nil, testLogger())
-
-	// Seed the class named by the fake latest committed entry.
-	if _, err := NewClassService(classes, immediateTx{}, newTestClock(), nil, testLogger()).
-		Create(context.Background(), testAdminActor(), CreateClassInput{Type: "ADMIN", Name: "软件工程251"}); err != nil {
-		t.Fatalf("seed class: %v", err)
-	}
-	result, err := svc.Claim(context.Background(), ClaimInput{StudentID: "2202506853", Name: "张三", Username: "zhangsan", Password: "password123"})
-	if err != nil {
-		t.Fatalf("Claim: %v", err)
-	}
-	if result.AdminClass != "软件工程251" || len(reg.created) != 1 {
-		t.Fatalf("claim = %+v / registrar = %+v", result, reg.created)
-	}
-	// F-2: role/status are IAM's projection, passed through (201 summary needs role).
-	if result.Role != "STUDENT" || result.Status != "ACTIVE" || result.Username != "zhangsan" {
-		t.Fatalf("projection not passed through: %+v", result)
-	}
-	if _, err := svc.Claim(context.Background(), ClaimInput{StudentID: "2202506853", Name: "李四", Username: "lisi", Password: "password123"}); err == nil {
-		t.Fatal("name mismatch accepted")
-	}
-}
-
-// TestClassServiceListDefaultsToActive covers R30-7: the contract says the
-// default (status omitted) list returns ACTIVE classes only; an explicit
-// ARCHIVED filter still works.
 func TestClassServiceListDefaultsToActive(t *testing.T) {
 	t.Parallel()
 	classes := newMemClasses()
-	svc := NewClassService(classes, immediateTx{}, newTestClock(), nil, testLogger())
+	placement := newPlacementFor(newMemStudents(), newMemMembers())
+	svc := NewClassService(classes, placement, immediateTx{}, newTestClock(), nil, testLogger())
 
 	active, err := svc.Create(context.Background(), testAdminActor(), CreateClassInput{Type: "ADMIN", Name: "在办班"})
 	if err != nil {
@@ -451,33 +581,271 @@ func TestClassServiceListDefaultsToActive(t *testing.T) {
 	}
 }
 
-func testLogger() *slog.Logger {
-	return slog.New(slog.NewTextHandler(io.Discard, nil))
-}
-func TestClaimMissingClassMapsToUnprocessable(t *testing.T) {
-	t.Parallel()
-	batches := newMemBatches()
-	classes := newMemClasses() // deliberately no class: roster points at missing data
+// ───────────────────────── roster import ─────────────────────────
+
+const adminCSV = "学号,姓名,学院,专业,班级\n0256853,张三,信息学院,软件工程,软件工程251\n"
+
+func newRosterFixture() (*RosterService, *memClasses, *memStudents, *memMembers, *memImports) {
+	classes := newMemClasses()
+	students := newMemStudents()
 	members := newMemMembers()
-	svc := NewClaimService(batches, classes, members, &memIAM{}, &fakeRegistrar{},
+	imports := newMemImports()
+	placement := newPlacementFor(students, members)
+	svc := NewRosterService(placement, classes, imports, &memIAM{users: map[string]string{}}, immediateTx{}, newTestClock(), nil, testLogger())
+	return svc, classes, students, members, imports
+}
+
+func TestRosterImportWritesStudentsAndLog(t *testing.T) {
+	t.Parallel()
+	svc, classes, students, _, imports := newRosterFixture()
+	actor := testAdminActor()
+
+	result, err := svc.Import(context.Background(), actor, ImportInput{
+		Kind: "ADMIN", FileName: "r.csv", Data: []byte(adminCSV),
+	})
+	if err != nil {
+		t.Fatalf("Import: %v", err)
+	}
+	if result.Import.Status != domain.RosterImportStatusSucceeded || result.Import.TotalRows != 1 ||
+		result.Import.InsertedRows != 1 || result.Import.UpdatedRows != 0 || result.Import.UnchangedRows != 0 {
+		t.Fatalf("import log = %+v", result.Import)
+	}
+	class, found, err := classes.GetByTypeAndName(context.Background(), domain.ClassTypeAdmin, "软件工程251")
+	if err != nil || !found {
+		t.Fatalf("class not created: %v", err)
+	}
+	student := students.items["2202506853"]
+	if student.AdminClassID != class.ID || student.Name != "张三" || student.College != "信息学院" {
+		t.Fatalf("student = %+v", student)
+	}
+	if len(imports.items) != 1 || imports.locked != 1 {
+		t.Fatalf("imports = %d locked=%d, want 1/1", len(imports.items), imports.locked)
+	}
+
+	// 重复导入同一文件：幂等，计 reported unchanged，不产生第二条学生。
+	again, err := svc.Import(context.Background(), actor, ImportInput{
+		Kind: "ADMIN", FileName: "r.csv", Data: []byte(adminCSV),
+	})
+	if err != nil {
+		t.Fatalf("second Import: %v", err)
+	}
+	if again.Import.TotalRows != 1 || again.Import.InsertedRows != 0 || again.Import.UpdatedRows != 0 || again.Import.UnchangedRows != 1 {
+		t.Fatalf("second import log = %+v", again.Import)
+	}
+	if len(students.items) != 1 {
+		t.Fatalf("students = %d after repeat import, want 1", len(students.items))
+	}
+}
+
+func TestRosterImportKeepsEmptyOptionalFields(t *testing.T) {
+	t.Parallel()
+	svc, _, students, _, _ := newRosterFixture()
+	actor := testAdminActor()
+	if _, err := svc.Import(context.Background(), actor, ImportInput{
+		Kind: "ADMIN", FileName: "a.csv", Data: []byte(adminCSV),
+	}); err != nil {
+		t.Fatalf("first import: %v", err)
+	}
+	// 学院/专业留空：不得把已有值清掉。
+	sparse := "学号,姓名,学院,专业,班级\n2202506853,张三,,,软件工程251\n"
+	if _, err := svc.Import(context.Background(), actor, ImportInput{
+		Kind: "ADMIN", FileName: "b.csv", Data: []byte(sparse),
+	}); err != nil {
+		t.Fatalf("sparse import: %v", err)
+	}
+	if students.items["2202506853"].College != "信息学院" || students.items["2202506853"].Major != "软件工程" {
+		t.Fatalf("empty optional fields overwrote stored values: %+v", students.items["2202506853"])
+	}
+}
+
+func TestRosterImportElectiveOnly(t *testing.T) {
+	t.Parallel()
+	svc, classes, students, _, _ := newRosterFixture()
+	actor := testAdminActor()
+	if _, err := svc.Import(context.Background(), actor, ImportInput{
+		Kind: "ADMIN", FileName: "a.csv", Data: []byte(adminCSV),
+	}); err != nil {
+		t.Fatalf("admin import: %v", err)
+	}
+	elective := "学号,姓名,班级\n2202506853,张三,算法选班A\n2202507000,李四,算法选班A\n"
+	result, err := svc.Import(context.Background(), actor, ImportInput{
+		Kind: "ELECTIVE", FileName: "e.csv", Data: []byte(elective),
+	})
+	if err != nil {
+		t.Fatalf("elective import: %v", err)
+	}
+	if result.Import.InsertedRows != 1 || result.Import.UpdatedRows != 1 {
+		t.Fatalf("elective log = %+v", result.Import)
+	}
+	class, found, _ := classes.GetByTypeAndName(context.Background(), domain.ClassTypeElective, "算法选班A")
+	if !found {
+		t.Fatal("elective class not created")
+	}
+	existing := students.items["2202506853"]
+	if existing.AdminClassID == "" || existing.ElectiveClassID != class.ID || existing.College != "信息学院" {
+		t.Fatalf("existing student = %+v", existing)
+	}
+	fresh := students.items["2202507000"]
+	if fresh.AdminClassID != "" || fresh.ElectiveClassID != class.ID || fresh.Name != "李四" {
+		t.Fatalf("elective-only student = %+v", fresh)
+	}
+}
+
+func TestRosterImportFailedLeavesLog(t *testing.T) {
+	t.Parallel()
+	svc, _, students, _, imports := newRosterFixture()
+	_, err := svc.Import(context.Background(), testAdminActor(), ImportInput{
+		Kind: "ADMIN", FileName: "dup.csv",
+		Data: []byte("学号,姓名,学院,专业,班级\n2202506853,张三,信息,计科,A\n2202506853,张三,信息,计科,B\n"),
+	})
+	if err == nil {
+		t.Fatal("duplicate student ids accepted")
+	}
+	if code, ok := domain.CodeOf(err); !ok || code != domain.CodeUnprocessable {
+		t.Fatalf("code = %q/%v, want UNPROCESSABLE", code, ok)
+	}
+	if len(students.items) != 0 {
+		t.Fatalf("students written despite validation failure: %d", len(students.items))
+	}
+	if len(imports.items) != 1 || imports.items[0].Status != domain.RosterImportStatusFailed {
+		t.Fatalf("failed import log = %+v", imports.items)
+	}
+	if !strings.Contains(imports.items[0].ErrorMessage, "dup.csv") || !strings.Contains(imports.items[0].ErrorMessage, "第 3 行") {
+		t.Fatalf("error_message = %q, want file+row", imports.items[0].ErrorMessage)
+	}
+}
+
+func TestRosterImportJWCReturnsUnprocessable(t *testing.T) {
+	t.Parallel()
+	svc, _, _, _, imports := newRosterFixture()
+	_, err := svc.Import(context.Background(), testAdminActor(), ImportInput{
+		Kind: "ADMIN", Source: "JWC", FileName: "jwc.xlsx", Data: []byte("x"),
+	})
+	if err == nil {
+		t.Fatal("JWC import accepted before the parser exists")
+	}
+	if code, ok := domain.CodeOf(err); !ok || code != domain.CodeUnprocessable {
+		t.Fatalf("code = %q/%v, want UNPROCESSABLE", code, ok)
+	}
+	if len(imports.items) != 1 || imports.items[0].Status != domain.RosterImportStatusFailed {
+		t.Fatalf("failed import log = %+v", imports.items)
+	}
+	// csv + JWC 属于媒体类型不支持（415），不是语义 422。
+	_, err = svc.Import(context.Background(), testAdminActor(), ImportInput{
+		Kind: "ADMIN", Source: "JWC", FileName: "jwc.csv", Data: []byte("x"),
+	})
+	var mediaTypeErr *parser.UnsupportedMediaTypeError
+	if !errors.As(err, &mediaTypeErr) {
+		t.Fatalf("csv+JWC err = %T (%v), want UnsupportedMediaTypeError", err, err)
+	}
+}
+
+// ───────────────────────── claim ─────────────────────────
+
+func TestClaimService(t *testing.T) {
+	t.Parallel()
+	classes := newMemClasses()
+	students := newMemStudents()
+	members := newMemMembers()
+	placement := newPlacementFor(students, members)
+	reg := &fakeRegistrar{}
+	svc := NewClaimService(placement, reg, immediateTx{}, newTestClock(), nil, testLogger())
+
+	class, err := NewClassService(classes, placement, immediateTx{}, newTestClock(), nil, testLogger()).
+		Create(context.Background(), testAdminActor(), CreateClassInput{Type: "ADMIN", Name: "软件工程251"})
+	if err != nil {
+		t.Fatalf("seed class: %v", err)
+	}
+	if err := students.Insert(context.Background(), domain.Student{
+		StudentID: "2202506853", Name: "张三", College: "信息", AdminClassID: class.ID,
+	}); err != nil {
+		t.Fatalf("seed student: %v", err)
+	}
+	result, err := svc.Claim(context.Background(), ClaimInput{StudentID: "2202506853", Name: "张三", Username: "zhangsan", Password: "password123"})
+	if err != nil {
+		t.Fatalf("Claim: %v", err)
+	}
+	if result.AdminClassID != class.ID || len(reg.created) != 1 {
+		t.Fatalf("claim = %+v / registrar = %+v", result, reg.created)
+	}
+	// users.name 来自名单，不是提交时的拼写。
+	if reg.created[0].Name != "张三" {
+		t.Fatalf("registrar name = %q, want roster name 张三", reg.created[0].Name)
+	}
+	if result.Role != "STUDENT" || result.Status != "ACTIVE" || result.Username != "zhangsan" {
+		t.Fatalf("projection not passed through: %+v", result)
+	}
+	if row := members.rows[result.UserID]; row.AdminClassID != class.ID || row.ElectiveClassID != "" {
+		t.Fatalf("membership = %+v", row)
+	}
+	// 姓名不符 → 422；名单无此人 → 404；7 位学号 → 400。
+	if _, err := svc.Claim(context.Background(), ClaimInput{StudentID: "2202506853", Name: "李四", Username: "lisi", Password: "password123"}); err == nil {
+		t.Fatal("name mismatch accepted")
+	}
+	if _, err := svc.Claim(context.Background(), ClaimInput{StudentID: "2202509999", Name: "无名", Username: "nobody", Password: "password123"}); err == nil {
+		t.Fatal("unknown student accepted")
+	} else if code, _ := domain.CodeOf(err); code != domain.CodeNotFound {
+		t.Fatalf("unknown student code = %q, want NOT_FOUND", code)
+	}
+	if _, err := svc.Claim(context.Background(), ClaimInput{StudentID: "0256853", Name: "张三", Username: "short", Password: "password123"}); err == nil {
+		t.Fatal("7-digit student id accepted (claim must not normalize)")
+	} else if code, _ := domain.CodeOf(err); code != domain.CodeInvalidArgument {
+		t.Fatalf("7-digit code = %q, want INVALID_ARGUMENT", code)
+	}
+}
+
+func TestClaimServiceElectiveOnly(t *testing.T) {
+	t.Parallel()
+	classes := newMemClasses()
+	students := newMemStudents()
+	members := newMemMembers()
+	placement := newPlacementFor(students, members)
+	reg := &fakeRegistrar{}
+	svc := NewClaimService(placement, reg, immediateTx{}, newTestClock(), nil, testLogger())
+
+	class, err := NewClassService(classes, placement, immediateTx{}, newTestClock(), nil, testLogger()).
+		Create(context.Background(), testAdminActor(), CreateClassInput{Type: "ELECTIVE", Name: "算法选班A"})
+	if err != nil {
+		t.Fatalf("seed class: %v", err)
+	}
+	if err := students.Insert(context.Background(), domain.Student{
+		StudentID: "2202507000", Name: "李四", ElectiveClassID: class.ID,
+	}); err != nil {
+		t.Fatalf("seed student: %v", err)
+	}
+	result, err := svc.Claim(context.Background(), ClaimInput{StudentID: "2202507000", Name: "李四", Username: "lisi", Password: "password123"})
+	if err != nil {
+		t.Fatalf("elective-only claim: %v", err)
+	}
+	row := members.rows[result.UserID]
+	if row.AdminClassID != "" || row.ElectiveClassID != class.ID {
+		t.Fatalf("elective-only membership = %+v", row)
+	}
+}
+
+func TestClaimErrorMapsToProblem(t *testing.T) {
+	t.Parallel()
+	students := newMemStudents()
+	members := newMemMembers()
+	svc := NewClaimService(newPlacementFor(students, members), &fakeRegistrar{},
 		immediateTx{}, newTestClock(), nil, testLogger())
 
 	_, err := svc.Claim(context.Background(), ClaimInput{
 		StudentID: "2202506853", Name: "张三", Username: "zhangsan", Password: "password123",
 	})
 	if err == nil {
-		t.Fatal("claim with missing roster class accepted")
+		t.Fatal("claim without a roster row accepted")
 	}
-	if code, ok := domain.CodeOf(err); !ok || code != domain.CodeUnprocessable {
-		t.Fatalf("domain code = %q/%v, want UNPROCESSABLE", code, ok)
-	}
-	// F-4 (project owner ruling): maps to 422 UNPROCESSABLE, never 500.
 	mapped := AsProblem(err)
 	var problemErr *problem.Error
 	if !errors.As(mapped, &problemErr) {
 		t.Fatalf("AsProblem returned %T (%v), want *problem.Error", mapped, mapped)
 	}
-	if problemErr.Code != problem.Unprocessable || problem.StatusFor(problemErr.Code) != 422 {
-		t.Fatalf("problem = %+v status=%d, want UNPROCESSABLE/422", problemErr, problem.StatusFor(problemErr.Code))
+	if problemErr.Code != problem.NotFound || problem.StatusFor(problemErr.Code) != 404 {
+		t.Fatalf("problem = %+v status=%d, want NOT_FOUND/404", problemErr, problem.StatusFor(problemErr.Code))
 	}
+}
+
+func testLogger() *slog.Logger {
+	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }

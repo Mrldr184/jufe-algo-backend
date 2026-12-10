@@ -44,27 +44,42 @@ func (r *MembershipRepo) Get(ctx context.Context, userID string) (app.Membership
 	return toMembership(row), true, nil
 }
 
-// UpsertAdmin sets the administrative class, preserving the elective one.
-func (r *MembershipRepo) UpsertAdmin(ctx context.Context, userID, classID, batchID string) error {
+// Create writes both class columns for one user (claim registration).
+func (r *MembershipRepo) Create(ctx context.Context, userID, adminClassID, electiveClassID string) error {
+	uid, err := parseUUID(userID)
+	if err != nil {
+		return err
+	}
+	adminID, err := optionalUUID(adminClassID)
+	if err != nil {
+		return err
+	}
+	electiveID, err := optionalUUID(electiveClassID)
+	if err != nil {
+		return err
+	}
+	return mapError(r.q(ctx).CreateMembership(ctx, orgrepo.CreateMembershipParams{
+		UserID: uid, AdminClassID: adminID, ElectiveClassID: electiveID,
+	}), "create membership")
+}
+
+// SetAdmin sets the administrative class, preserving the elective one.
+func (r *MembershipRepo) SetAdmin(ctx context.Context, userID, classID string) error {
 	uid, err := parseUUID(userID)
 	if err != nil {
 		return err
 	}
 	cid, err := parseUUID(classID)
-	if err != nil {
-		return err
-	}
-	bid, err := parseUUID(batchID)
 	if err != nil {
 		return err
 	}
 	return mapError(r.q(ctx).UpsertAdminMembership(ctx, orgrepo.UpsertAdminMembershipParams{
-		UserID: uid, ClassID: cid, BatchID: bid,
+		UserID: uid, ClassID: cid,
 	}), "upsert admin membership")
 }
 
-// UpsertElective sets the elective class, preserving the administrative one.
-func (r *MembershipRepo) UpsertElective(ctx context.Context, userID, classID, batchID string) error {
+// SetElective sets the elective class, preserving the administrative one.
+func (r *MembershipRepo) SetElective(ctx context.Context, userID, classID string) error {
 	uid, err := parseUUID(userID)
 	if err != nil {
 		return err
@@ -73,22 +88,14 @@ func (r *MembershipRepo) UpsertElective(ctx context.Context, userID, classID, ba
 	if err != nil {
 		return err
 	}
-	bid, err := parseUUID(batchID)
-	if err != nil {
-		return err
-	}
 	return mapError(r.q(ctx).UpsertElectiveMembership(ctx, orgrepo.UpsertElectiveMembershipParams{
-		UserID: uid, ClassID: cid, BatchID: bid,
+		UserID: uid, ClassID: cid,
 	}), "upsert elective membership")
 }
 
 // MoveAdmin repoints administrative memberships (class merge).
 func (r *MembershipRepo) MoveAdmin(ctx context.Context, sourceID, targetID string) (int64, error) {
-	src, err := parseUUID(sourceID)
-	if err != nil {
-		return 0, err
-	}
-	dst, err := parseUUID(targetID)
+	src, dst, err := parsePair(sourceID, targetID)
 	if err != nil {
 		return 0, err
 	}
@@ -100,11 +107,7 @@ func (r *MembershipRepo) MoveAdmin(ctx context.Context, sourceID, targetID strin
 
 // MoveElective repoints elective memberships (class merge).
 func (r *MembershipRepo) MoveElective(ctx context.Context, sourceID, targetID string) (int64, error) {
-	src, err := parseUUID(sourceID)
-	if err != nil {
-		return 0, err
-	}
-	dst, err := parseUUID(targetID)
+	src, dst, err := parsePair(sourceID, targetID)
 	if err != nil {
 		return 0, err
 	}
@@ -162,12 +165,31 @@ func (r *MembershipRepo) ListAll(ctx context.Context) ([]app.Membership, error) 
 	return out, nil
 }
 
+// CountAdmin counts memberships in an administrative class.
+func (r *MembershipRepo) CountAdmin(ctx context.Context, classID string) (int64, error) {
+	cid, err := parseUUID(classID)
+	if err != nil {
+		return 0, err
+	}
+	n, err := r.q(ctx).CountAdminMembers(ctx, cid)
+	return n, wrapCount(err)
+}
+
+// CountElective counts memberships in an elective class.
+func (r *MembershipRepo) CountElective(ctx context.Context, classID string) (int64, error) {
+	cid, err := parseUUID(classID)
+	if err != nil {
+		return 0, err
+	}
+	n, err := r.q(ctx).CountElectiveMembers(ctx, cid)
+	return n, wrapCount(err)
+}
+
 func toMembership(row orgrepo.OrgMembership) app.Membership {
 	return app.Membership{
 		UserID:          uuidString(row.UserID),
 		AdminClassID:    uuidPtrString(row.AdminClassID),
 		ElectiveClassID: uuidPtrString(row.ElectiveClassID),
-		SourceBatchID:   uuidPtrString(row.SourceBatchID),
 		UpdatedAt:       row.UpdatedAt,
 	}
 }

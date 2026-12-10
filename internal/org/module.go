@@ -78,13 +78,15 @@ func New(deps Deps) *Module {
 	}
 	src := func(ctx context.Context) orgrepo.DBTX { return deps.Database.Querier(ctx) }
 	classes := repo.NewClassRepo(src)
+	students := repo.NewStudentRepo(src)
 	members := repo.NewMembershipRepo(src)
-	batches := repo.NewRosterRepo(src)
+	imports := repo.NewRosterImportRepo(src)
+	placement := orgapp.NewPlacementService(students, members)
 
-	claims := orgapp.NewClaimService(batches, classes, members, deps.IAMReader, deps.Registrar, deps.Database, deps.Clock, deps.Audit, deps.Logger)
+	claims := orgapp.NewClaimService(placement, deps.Registrar, deps.Database, deps.Clock, deps.Audit, deps.Logger)
 	reader := orgapp.NewReader(classes, members)
-	classService := orgapp.NewClassService(classes, deps.Database, deps.Clock, deps.Audit, deps.Logger)
-	rosterService := orgapp.NewRosterService(batches, classes, members, deps.IAMReader, deps.Database, deps.Clock, deps.Audit, deps.Logger)
+	classService := orgapp.NewClassService(classes, placement, deps.Database, deps.Clock, deps.Audit, deps.Logger)
+	rosterService := orgapp.NewRosterService(placement, classes, imports, deps.IAMReader, deps.Database, deps.Clock, deps.Audit, deps.Logger)
 
 	return &Module{
 		Classes: classService,

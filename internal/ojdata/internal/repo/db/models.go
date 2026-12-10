@@ -153,39 +153,32 @@ type OrgMembership struct {
 	UserID          uuid.UUID  `json:"user_id"`
 	AdminClassID    *uuid.UUID `json:"admin_class_id"`
 	ElectiveClassID *uuid.UUID `json:"elective_class_id"`
-	SourceBatchID   *uuid.UUID `json:"source_batch_id"`
 	UpdatedAt       time.Time  `json:"updated_at"`
 }
 
-type OrgRosterBatch struct {
-	ID            uuid.UUID  `json:"id"`
-	Kind          string     `json:"kind"`
-	FileName      string     `json:"file_name"`
-	FileSizeBytes int64      `json:"file_size_bytes"`
-	FileSha256    string     `json:"file_sha256"`
-	Status        string     `json:"status"`
-	TotalRows     int32      `json:"total_rows"`
-	AddedRows     int32      `json:"added_rows"`
-	UpdatedRows   int32      `json:"updated_rows"`
-	UnchangedRows int32      `json:"unchanged_rows"`
-	Diff          []byte     `json:"diff"`
-	UploadedBy    uuid.UUID  `json:"uploaded_by"`
-	CreatedAt     time.Time  `json:"created_at"`
-	CommittedAt   *time.Time `json:"committed_at"`
+type OrgRosterImport struct {
+	ID            uuid.UUID   `json:"id"`
+	Kind          string      `json:"kind"`
+	FileName      string      `json:"file_name"`
+	TotalRows     int32       `json:"total_rows"`
+	InsertedRows  int32       `json:"inserted_rows"`
+	UpdatedRows   int32       `json:"updated_rows"`
+	UnchangedRows int32       `json:"unchanged_rows"`
+	Status        string      `json:"status"`
+	ErrorMessage  pgtype.Text `json:"error_message"`
+	UploadedBy    uuid.UUID   `json:"uploaded_by"`
+	CreatedAt     time.Time   `json:"created_at"`
 }
 
-type OrgRosterEntry struct {
-	ID          uuid.UUID  `json:"id"`
-	BatchID     uuid.UUID  `json:"batch_id"`
-	RowNo       int32      `json:"row_no"`
-	StudentID   string     `json:"student_id"`
-	Name        string     `json:"name"`
-	College     string     `json:"college"`
-	Major       string     `json:"major"`
-	ClassName   string     `json:"class_name"`
-	SourceRow   []byte     `json:"source_row"`
-	CommittedAt *time.Time `json:"committed_at"`
-	CreatedAt   time.Time  `json:"created_at"`
+type OrgStudent struct {
+	StudentID       string     `json:"student_id"`
+	Name            string     `json:"name"`
+	College         string     `json:"college"`
+	Major           string     `json:"major"`
+	AdminClassID    *uuid.UUID `json:"admin_class_id"`
+	ElectiveClassID *uuid.UUID `json:"elective_class_id"`
+	CreatedAt       time.Time  `json:"created_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
 }
 
 type PlatformIdempotencyKey struct {

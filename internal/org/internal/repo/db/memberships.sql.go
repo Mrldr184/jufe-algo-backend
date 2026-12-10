@@ -11,6 +11,54 @@ import (
 	"github.com/google/uuid"
 )
 
+const countAdminMembers = `-- name: CountAdminMembers :one
+SELECT count(*) FROM org.memberships WHERE admin_class_id = $1::uuid
+`
+
+func (q *Queries) CountAdminMembers(ctx context.Context, classID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countAdminMembers, classID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countElectiveMembers = `-- name: CountElectiveMembers :one
+SELECT count(*) FROM org.memberships WHERE elective_class_id = $1::uuid
+`
+
+func (q *Queries) CountElectiveMembers(ctx context.Context, classID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countElectiveMembers, classID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const createMembership = `-- name: CreateMembership :exec
+INSERT INTO org.memberships (user_id, admin_class_id, elective_class_id, updated_at)
+VALUES (
+  $1::uuid,
+  $2::uuid,
+  $3::uuid,
+  now()
+)
+ON CONFLICT (user_id) DO UPDATE
+SET admin_class_id = EXCLUDED.admin_class_id,
+    elective_class_id = EXCLUDED.elective_class_id,
+    updated_at = now()
+`
+
+type CreateMembershipParams struct {
+	UserID          uuid.UUID  `json:"user_id"`
+	AdminClassID    *uuid.UUID `json:"admin_class_id"`
+	ElectiveClassID *uuid.UUID `json:"elective_class_id"`
+}
+
+// 认领：两列一次写入（学生可能只有选课班）。
+func (q *Queries) CreateMembership(ctx context.Context, arg CreateMembershipParams) error {
+	_, err := q.db.Exec(ctx, createMembership, arg.UserID, arg.AdminClassID, arg.ElectiveClassID)
+	return err
+}
+
 const deleteMembership = `-- name: DeleteMembership :exec
 DELETE FROM org.memberships WHERE user_id = $1::uuid
 `
@@ -22,11 +70,11 @@ func (q *Queries) DeleteMembership(ctx context.Context, userID uuid.UUID) error 
 
 const getMembership = `-- name: GetMembership :one
 
-SELECT user_id, admin_class_id, elective_class_id, source_batch_id, updated_at FROM org.memberships WHERE user_id = $1::uuid
+SELECT user_id, admin_class_id, elective_class_id, updated_at FROM org.memberships WHERE user_id = $1::uuid
 `
 
-// ORG 归属投影（W2-09/W2-12/W2-14）：org.memberships 唯一写者 ORG。
-// 一个用户一行；admin/elective 两列分别对应两类班级。
+// ORG 归属投影（org.memberships）：唯一写者 ORG 的 PlacementService。
+// 一个用户一行；admin/elective 两列分别对应两类班级，均可为空。
 func (q *Queries) GetMembership(ctx context.Context, userID uuid.UUID) (OrgMembership, error) {
 	row := q.db.QueryRow(ctx, getMembership, userID)
 	var i OrgMembership
@@ -34,7 +82,6 @@ func (q *Queries) GetMembership(ctx context.Context, userID uuid.UUID) (OrgMembe
 		&i.UserID,
 		&i.AdminClassID,
 		&i.ElectiveClassID,
-		&i.SourceBatchID,
 		&i.UpdatedAt,
 	)
 	return i, err
@@ -93,10 +140,10 @@ func (q *Queries) ListMembersByElectiveClass(ctx context.Context, classID uuid.U
 }
 
 const listMemberships = `-- name: ListMemberships :many
-SELECT user_id, admin_class_id, elective_class_id, source_batch_id, updated_at FROM org.memberships ORDER BY user_id
+SELECT user_id, admin_class_id, elective_class_id, updated_at FROM org.memberships ORDER BY user_id
 `
 
-// W2-14 Reader：ListRankingSnapshot 的组织部分一次取全量（500 用户规模）。
+// Reader：ListRankingSnapshot 的归属部分一次取全量。
 func (q *Queries) ListMemberships(ctx context.Context) ([]OrgMembership, error) {
 	rows, err := q.db.Query(ctx, listMemberships)
 	if err != nil {
@@ -110,7 +157,6 @@ func (q *Queries) ListMemberships(ctx context.Context) ([]OrgMembership, error) 
 			&i.UserID,
 			&i.AdminClassID,
 			&i.ElectiveClassID,
-			&i.SourceBatchID,
 			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
@@ -164,42 +210,38 @@ func (q *Queries) MoveElectiveMemberships(ctx context.Context, arg MoveElectiveM
 }
 
 const upsertAdminMembership = `-- name: UpsertAdminMembership :exec
-INSERT INTO org.memberships (user_id, admin_class_id, source_batch_id, updated_at)
-VALUES ($1::uuid, $2::uuid, $3::uuid, now())
+INSERT INTO org.memberships (user_id, admin_class_id, updated_at)
+VALUES ($1::uuid, $2::uuid, now())
 ON CONFLICT (user_id) DO UPDATE
 SET admin_class_id = EXCLUDED.admin_class_id,
-    source_batch_id = EXCLUDED.source_batch_id,
     updated_at = now()
 `
 
 type UpsertAdminMembershipParams struct {
 	UserID  uuid.UUID `json:"user_id"`
 	ClassID uuid.UUID `json:"class_id"`
-	BatchID uuid.UUID `json:"batch_id"`
 }
 
-// ADMIN 名单行：只改 admin_class_id，保留 elective（两列互不影响）。
+// 导入 ADMIN：只改 admin_class_id，保留 elective（两列互不影响）。
 func (q *Queries) UpsertAdminMembership(ctx context.Context, arg UpsertAdminMembershipParams) error {
-	_, err := q.db.Exec(ctx, upsertAdminMembership, arg.UserID, arg.ClassID, arg.BatchID)
+	_, err := q.db.Exec(ctx, upsertAdminMembership, arg.UserID, arg.ClassID)
 	return err
 }
 
 const upsertElectiveMembership = `-- name: UpsertElectiveMembership :exec
-INSERT INTO org.memberships (user_id, elective_class_id, source_batch_id, updated_at)
-VALUES ($1::uuid, $2::uuid, $3::uuid, now())
+INSERT INTO org.memberships (user_id, elective_class_id, updated_at)
+VALUES ($1::uuid, $2::uuid, now())
 ON CONFLICT (user_id) DO UPDATE
 SET elective_class_id = EXCLUDED.elective_class_id,
-    source_batch_id = EXCLUDED.source_batch_id,
     updated_at = now()
 `
 
 type UpsertElectiveMembershipParams struct {
 	UserID  uuid.UUID `json:"user_id"`
 	ClassID uuid.UUID `json:"class_id"`
-	BatchID uuid.UUID `json:"batch_id"`
 }
 
 func (q *Queries) UpsertElectiveMembership(ctx context.Context, arg UpsertElectiveMembershipParams) error {
-	_, err := q.db.Exec(ctx, upsertElectiveMembership, arg.UserID, arg.ClassID, arg.BatchID)
+	_, err := q.db.Exec(ctx, upsertElectiveMembership, arg.UserID, arg.ClassID)
 	return err
 }

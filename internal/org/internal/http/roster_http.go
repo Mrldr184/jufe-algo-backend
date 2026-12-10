@@ -1,7 +1,8 @@
-// Roster import handlers (08 §2.4): POST/GET/PATCH /api/roster-imports and the
+// Roster import handlers (08 §2.4): POST/GET /api/roster-imports and the
 // xlsx template download.
 //
-// The two writes authorize before parsing the multipart body or touching a batch.
+// The write authorizes before reading the multipart body, so an unauthorized
+// caller is rejected without the server buffering an upload.
 package http
 
 import (
@@ -24,7 +25,7 @@ func (h *PrivateHandler) GetRosterImports(ctx context.Context, request privateap
 	if err != nil {
 		return nil, err
 	}
-	filter := orgapp.BatchFilter{Limit: limit + 1}
+	filter := orgapp.RosterImportFilter{Limit: limit + 1}
 	if request.Params.Kind != nil {
 		filter.Kind = string(*request.Params.Kind)
 	}
@@ -39,70 +40,31 @@ func (h *PrivateHandler) GetRosterImports(ctx context.Context, request privateap
 		filter.BeforeCreatedAt = &createdAt
 		filter.BeforeID = id
 	}
-	batches, err := h.roster.ListBatches(ctx, filter)
+	imports, err := h.roster.ListImports(ctx, filter)
 	if err != nil {
 		return nil, mapDomainError(err)
 	}
-	hasMore := len(batches) > limit
+	hasMore := len(imports) > limit
 	if hasMore {
-		batches = batches[:limit]
+		imports = imports[:limit]
 	}
-	items := make([]privateapi.RosterImport, 0, len(batches))
-	for _, batch := range batches {
-		apiBatch, mapErr := toAPIRosterImport(batch)
+	items := make([]privateapi.RosterImport, 0, len(imports))
+	for _, log := range imports {
+		apiImport, mapErr := toAPIRosterImport(log)
 		if mapErr != nil {
 			return nil, mapErr
 		}
-		items = append(items, apiBatch)
+		items = append(items, apiImport)
 	}
 	self := rosterImportsURL(request.Params, request.Params.Cursor)
 	page := privateapi.RosterImportsPage{Items: items, Self: self, First: self, Last: self}
-	if hasMore && len(batches) > 0 {
-		last := batches[len(batches)-1]
+	if hasMore && len(imports) > 0 {
+		last := imports[len(imports)-1]
 		nextCursor := encodeCursor(last.CreatedAt, last.ID)
 		next := rosterImportsURL(request.Params, &nextCursor)
 		page.Next = &next
 	}
 	return privateapi.GetRosterImports200JSONResponse(page), nil
-}
-
-// GetRosterImport implements GET /api/roster-imports/{id}.
-func (h *PrivateHandler) GetRosterImport(ctx context.Context, request privateapi.GetRosterImportRequestObject) (privateapi.GetRosterImportResponseObject, error) {
-	if _, err := h.authorize(ctx, authz.RosterRead); err != nil {
-		return nil, err
-	}
-	batch, err := h.roster.GetBatch(ctx, request.Id.String())
-	if err != nil {
-		return nil, mapDomainError(err)
-	}
-	apiBatch, err := toAPIRosterImport(batch)
-	if err != nil {
-		return nil, err
-	}
-	return privateapi.GetRosterImport200JSONResponse(apiBatch), nil
-}
-
-// PatchRosterImport implements PATCH /api/roster-imports/{id} (commit CAS).
-func (h *PrivateHandler) PatchRosterImport(ctx context.Context, request privateapi.PatchRosterImportRequestObject) (privateapi.PatchRosterImportResponseObject, error) {
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
-	}
-	if request.Body.Status != privateapi.RosterImportCommitStatusCOMMITTED {
-		return nil, problem.ErrInvalid("status 只允许 COMMITTED。")
-	}
-	actor, err := h.authorize(ctx, authz.RosterWrite)
-	if err != nil {
-		return nil, err
-	}
-	result, err := h.roster.Commit(ctx, actor, request.Id.String())
-	if err != nil {
-		return nil, mapDomainError(err)
-	}
-	apiBatch, err := toAPIRosterImport(result.Batch)
-	if err != nil {
-		return nil, err
-	}
-	return privateapi.PatchRosterImport200JSONResponse(apiBatch), nil
 }
 
 // PostRosterImport implements POST /api/roster-imports (multipart upload).
@@ -114,23 +76,23 @@ func (h *PrivateHandler) PostRosterImport(ctx context.Context, request privateap
 	if err != nil {
 		return nil, err
 	}
-	kind, fileName, data, err := readRosterMultipart(request.Body)
+	kind, source, fileName, data, err := readRosterMultipart(request.Body)
 	if err != nil {
 		return nil, err
 	}
-	result, err := h.roster.Preview(ctx, actor, orgapp.PreviewInput{
-		Kind: kind, FileName: fileName, Data: data,
+	result, err := h.roster.Import(ctx, actor, orgapp.ImportInput{
+		Kind: kind, Source: source, FileName: fileName, Data: data,
 	})
 	if err != nil {
 		return nil, mapDomainError(err)
 	}
-	apiBatch, err := toAPIRosterImport(result.Batch)
+	apiImport, err := toAPIRosterImport(result.Import)
 	if err != nil {
 		return nil, err
 	}
-	location := "/api/roster-imports/" + result.Batch.ID
+	location := "/api/roster-imports/" + result.Import.ID
 	return privateapi.PostRosterImport201JSONResponse{
-		Body:    apiBatch,
+		Body:    apiImport,
 		Headers: privateapi.PostRosterImport201ResponseHeaders{Location: &location},
 	}, nil
 }

@@ -121,12 +121,31 @@ func TestRemovedRedundantIndexesStayRemoved(t *testing.T) {
 			t.Errorf("index %q still exists; it was removed in W0-05 rev3 (M1)", name)
 		}
 	}
-	kept := []string{"uq_team_members_user", "uq_roster_entries_batch_row", "uq_roster_entries_batch_student", "idx_solved_problems_platform_problem", "idx_users_role_status"}
+	kept := []string{"uq_team_members_user", "idx_students_admin_class", "idx_students_elective_class", "idx_roster_imports_created", "idx_solved_problems_platform_problem", "idx_users_role_status"}
 	for _, name := range kept {
 		found := scalarInt(t, conn, "SELECT count(*) FROM pg_indexes WHERE schemaname = ANY($1) AND indexname = $2", businessSchemas, name)
 		if found == 0 {
 			t.Errorf("index %q is missing but must be kept — the deletion went too far", name)
 		}
+	}
+}
+
+// TestRosterTablesReplaced covers 07 §3.3: the batch/entry pair is gone, students and
+// roster_imports took their place, and memberships no longer carries source_batch_id.
+func TestRosterTablesReplaced(t *testing.T) {
+	conn := connect(t, migratedDSN(t))
+	for _, table := range []string{"roster_batches", "roster_entries"} {
+		if n := scalarInt(t, conn, "SELECT count(*) FROM pg_tables WHERE schemaname='org' AND tablename=$1", table); n != 0 {
+			t.Errorf("org.%s still exists; it was replaced by org.students + org.roster_imports", table)
+		}
+	}
+	for _, table := range []string{"students", "roster_imports"} {
+		if n := scalarInt(t, conn, "SELECT count(*) FROM pg_tables WHERE schemaname='org' AND tablename=$1", table); n != 1 {
+			t.Errorf("org.%s is missing", table)
+		}
+	}
+	if n := scalarInt(t, conn, "SELECT count(*) FROM information_schema.columns WHERE table_schema='org' AND table_name='memberships' AND column_name='source_batch_id'"); n != 0 {
+		t.Errorf("org.memberships.source_batch_id still exists")
 	}
 }
 

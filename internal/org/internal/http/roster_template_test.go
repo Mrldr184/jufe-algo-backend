@@ -30,7 +30,7 @@ func newRosterTemplateHandler() *PrivateHandler {
 }
 
 // serveRosterTemplate runs one template request and records the response.
-func serveRosterTemplate(t *testing.T, kind privateapi.RosterBatchKind, ifNoneMatch *string) *httptest.ResponseRecorder {
+func serveRosterTemplate(t *testing.T, kind privateapi.RosterKind, ifNoneMatch *string) *httptest.ResponseRecorder {
 	t.Helper()
 	response, err := newRosterTemplateHandler().GetRosterTemplate(context.Background(),
 		privateapi.GetRosterTemplateRequestObject{Params: privateapi.GetRosterTemplateParams{
@@ -51,7 +51,7 @@ func stringPtr(value string) *string { return &value }
 // TestRosterTemplateConditionalGet covers the three contract shapes: no header
 // -> 200, matching validator -> 304 (empty body), stale validator -> 200 + ETag.
 func TestRosterTemplateConditionalGet(t *testing.T) {
-	unconditional := serveRosterTemplate(t, privateapi.RosterBatchKindADMIN, nil)
+	unconditional := serveRosterTemplate(t, privateapi.RosterKindADMIN, nil)
 	if unconditional.Code != http.StatusOK {
 		t.Fatalf("no header status = %d, want 200", unconditional.Code)
 	}
@@ -71,20 +71,20 @@ func TestRosterTemplateConditionalGet(t *testing.T) {
 	}
 
 	// 命中 → 304，无响应体；再次无条件请求仍下发同一校验器。
-	hit := serveRosterTemplate(t, privateapi.RosterBatchKindADMIN, stringPtr(etag))
+	hit := serveRosterTemplate(t, privateapi.RosterKindADMIN, stringPtr(etag))
 	if hit.Code != http.StatusNotModified {
 		t.Fatalf("matching If-None-Match status = %d, want 304", hit.Code)
 	}
 	if hit.Body.Len() != 0 {
 		t.Fatalf("304 body = %d bytes, want empty", hit.Body.Len())
 	}
-	again := serveRosterTemplate(t, privateapi.RosterBatchKindADMIN, nil)
+	again := serveRosterTemplate(t, privateapi.RosterKindADMIN, nil)
 	if again.Header().Get("ETag") != etag {
 		t.Fatalf("ETag changed across calls: %q then %q (must be stable)", etag, again.Header().Get("ETag"))
 	}
 
 	// 不匹配 → 200 完整文件 + 同一 ETag。
-	miss := serveRosterTemplate(t, privateapi.RosterBatchKindADMIN, stringPtr(`"sha256-0000000000000000"`))
+	miss := serveRosterTemplate(t, privateapi.RosterKindADMIN, stringPtr(`"sha256-0000000000000000"`))
 	if miss.Code != http.StatusOK {
 		t.Fatalf("stale If-None-Match status = %d, want 200", miss.Code)
 	}
@@ -96,12 +96,12 @@ func TestRosterTemplateConditionalGet(t *testing.T) {
 	}
 
 	// RFC 9110 §13.1.2: 列表形式与 "*" 同样按命中处理。
-	list := serveRosterTemplate(t, privateapi.RosterBatchKindADMIN,
+	list := serveRosterTemplate(t, privateapi.RosterKindADMIN,
 		stringPtr(`"sha256-1111111111111111", `+etag))
 	if list.Code != http.StatusNotModified {
 		t.Fatalf("list If-None-Match status = %d, want 304", list.Code)
 	}
-	wildcard := serveRosterTemplate(t, privateapi.RosterBatchKindADMIN, stringPtr("*"))
+	wildcard := serveRosterTemplate(t, privateapi.RosterKindADMIN, stringPtr("*"))
 	if wildcard.Code != http.StatusNotModified {
 		t.Fatalf("wildcard If-None-Match status = %d, want 304", wildcard.Code)
 	}
@@ -110,21 +110,21 @@ func TestRosterTemplateConditionalGet(t *testing.T) {
 // TestRosterTemplateValidatorIsKindScoped covers the ELECTIVE template: it has a
 // different header row, so its validator must differ from ADMIN's.
 func TestRosterTemplateValidatorIsKindScoped(t *testing.T) {
-	admin := rosterTemplateETag(string(privateapi.RosterBatchKindADMIN))
-	elective := rosterTemplateETag(string(privateapi.RosterBatchKindELECTIVE))
+	admin := rosterTemplateETag(string(privateapi.RosterKindADMIN))
+	elective := rosterTemplateETag(string(privateapi.RosterKindELECTIVE))
 	if admin == "" || elective == "" {
 		t.Fatalf("validators = %q / %q, want both kinds to have one", admin, elective)
 	}
 	if admin == elective {
 		t.Fatalf("ADMIN and ELECTIVE share ETag %q, want distinct validators", admin)
 	}
-	adminETag := serveRosterTemplate(t, privateapi.RosterBatchKindADMIN, nil).Header().Get("ETag")
-	electiveETag := serveRosterTemplate(t, privateapi.RosterBatchKindELECTIVE, nil).Header().Get("ETag")
+	adminETag := serveRosterTemplate(t, privateapi.RosterKindADMIN, nil).Header().Get("ETag")
+	electiveETag := serveRosterTemplate(t, privateapi.RosterKindELECTIVE, nil).Header().Get("ETag")
 	if adminETag != admin || electiveETag != elective {
 		t.Fatalf("served ETags = %q / %q, want %q / %q", adminETag, electiveETag, admin, elective)
 	}
 	// 跨 kind 的条件请求不得命中。
-	if response := serveRosterTemplate(t, privateapi.RosterBatchKindADMIN, stringPtr(elective)); response.Code != http.StatusOK {
+	if response := serveRosterTemplate(t, privateapi.RosterKindADMIN, stringPtr(elective)); response.Code != http.StatusOK {
 		t.Fatalf("cross-kind If-None-Match status = %d, want 200", response.Code)
 	}
 }
@@ -134,7 +134,7 @@ func TestRosterTemplateValidatorIsKindScoped(t *testing.T) {
 func TestRosterTemplateUnknownKind(t *testing.T) {
 	_, err := newRosterTemplateHandler().GetRosterTemplate(context.Background(),
 		privateapi.GetRosterTemplateRequestObject{Params: privateapi.GetRosterTemplateParams{
-			Kind: privateapi.RosterBatchKind("STUDENT"),
+			Kind: privateapi.RosterKind("STUDENT"),
 		}})
 	if p := problem.AsError(err); p == nil || p.Status != http.StatusBadRequest || p.Code != problem.InvalidArgument {
 		t.Fatalf("unknown kind error = %v, want 400 %s", err, problem.InvalidArgument)

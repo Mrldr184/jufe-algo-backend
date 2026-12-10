@@ -85,38 +85,43 @@ func TestI03EnumChecks(t *testing.T) {
 	execOK(t, conn, `INSERT INTO org.classes (id, type, name) VALUES (gen_random_uuid(), 'ADMIN', 'OK')`)
 }
 
-// TestI04RosterEntryConstraints covers 07:162-170: per-batch uniqueness, the 10-digit
-// CHECK, and the CASCADE from roster_batches.
-func TestI04RosterEntryConstraints(t *testing.T) {
+// TestI04StudentConstraints covers 07 §3.3: the 10-digit primary key, the name/class
+// CHECKs, the RESTRICT foreign keys, and the import-log CHECKs.
+func TestI04StudentConstraints(t *testing.T) {
 	testutil.RequirePostgres(t, "DB 约束")
 	conn := newSchemaDB(t)
 
-	execOK(t, conn, `INSERT INTO iam.users (id, username, name, role, password_hash)
-		VALUES (gen_random_uuid(), 'uploader', 'A', 'ADMIN', 'x')`)
-	var batchID string
+	var classID string
 	if err := conn.QueryRow(context.Background(), `
-		INSERT INTO org.roster_batches (id, kind, file_name, file_size_bytes, file_sha256, status, uploaded_by)
-		SELECT gen_random_uuid(), 'ADMIN', 'x.csv', 100, 'sha-1', 'PREVIEWED', id FROM iam.users WHERE username='uploader'
-		RETURNING id::text`).Scan(&batchID); err != nil {
-		t.Fatalf("insert batch: %v", err)
+		INSERT INTO org.classes (id, type, name) VALUES (gen_random_uuid(), 'ADMIN', 'SE-I04') RETURNING id::text`).Scan(&classID); err != nil {
+		t.Fatalf("insert class: %v", err)
 	}
-	execOK(t, conn, `INSERT INTO org.roster_entries (id, batch_id, row_no, student_id, name, college, major, class_name)
-		VALUES (gen_random_uuid(), $1, 1, '2202506853', '张三', '信息', '计科', 'A')`, batchID)
-	// (batch_id, student_id) 唯一。
-	execFail(t, conn, `INSERT INTO org.roster_entries (id, batch_id, row_no, student_id, name, college, major, class_name)
-		VALUES (gen_random_uuid(), $1, 2, '2202506853', '张三', '信息', '计科', 'A')`, batchID)
-	// student_id 必须 10 位数字（7 位脏值不得入库）。
-	execFail(t, conn, `INSERT INTO org.roster_entries (id, batch_id, row_no, student_id, name, college, major, class_name)
-		VALUES (gen_random_uuid(), $1, 3, '0256853', '张三', '信息', '计科', 'A')`, batchID)
-	// CASCADE：删批次连带删条目。
-	execOK(t, conn, `DELETE FROM org.roster_batches WHERE id = $1`, batchID)
-	var left int
-	if err := conn.QueryRow(context.Background(), `SELECT count(*) FROM org.roster_entries WHERE batch_id=$1`, batchID).Scan(&left); err != nil {
-		t.Fatalf("count entries: %v", err)
-	}
-	if left != 0 {
-		t.Fatalf("roster_entries left after batch delete: %d (want CASCADE)", left)
-	}
+	execOK(t, conn, `INSERT INTO org.students (student_id, name, admin_class_id) VALUES ('2202506853', '张三', $1)`, classID)
+	// 主键：同一学号重复插入 → 23505。
+	execFail(t, conn, `INSERT INTO org.students (student_id, name, admin_class_id) VALUES ('2202506853', '张三', $1)`, classID)
+	// 学号必须是 10 位数字。
+	execFail(t, conn, `INSERT INTO org.students (student_id, name, admin_class_id) VALUES ('0256853', '张三', $1)`, classID)
+	// 两个班都空 → CHECK 拒绝；任一非空即可。
+	execFail(t, conn, `INSERT INTO org.students (student_id, name) VALUES ('2202506854', '李四')`)
+	execOK(t, conn, `INSERT INTO org.students (student_id, name, elective_class_id) VALUES ('2202506854', '李四', $1)`, classID)
+	// 姓名 1..64。
+	execFail(t, conn, `INSERT INTO org.students (student_id, name, admin_class_id) VALUES ('2202506855', '', $1)`, classID)
+	// FK RESTRICT：班级仍有名单学生时不能物理删。
+	execFail(t, conn, `DELETE FROM org.classes WHERE id = $1`, classID)
+	// 学生全部迁走/删除后，班级可删。
+	execOK(t, conn, `DELETE FROM org.students WHERE student_id IN ('2202506853','2202506854')`)
+	execOK(t, conn, `DELETE FROM org.classes WHERE id = $1`, classID)
+
+	// roster_imports：状态枚举与计数非负。
+	uploader := "00000000-0000-7000-8000-0000000000e1"
+	execOK(t, conn, `INSERT INTO org.roster_imports (id, kind, file_name, status, uploaded_by)
+		VALUES (gen_random_uuid(), 'ADMIN', 'x.csv', 'FAILED', $1)`, uploader)
+	execFail(t, conn, `INSERT INTO org.roster_imports (id, kind, file_name, status, uploaded_by)
+		VALUES (gen_random_uuid(), 'ADMIN', 'x.csv', 'PREVIEWED', $1)`, uploader)
+	execFail(t, conn, `INSERT INTO org.roster_imports (id, kind, file_name, status, total_rows, uploaded_by)
+		VALUES (gen_random_uuid(), 'ADMIN', 'x.csv', 'SUCCEEDED', -1, $1)`, uploader)
+	execFail(t, conn, `INSERT INTO org.roster_imports (id, kind, file_name, status, uploaded_by)
+		VALUES (gen_random_uuid(), 'STUDENT', 'x.csv', 'SUCCEEDED', $1)`, uploader)
 }
 
 // TestI05MembershipFKSetNull covers 07:177-179: deleting a class NULLs the membership

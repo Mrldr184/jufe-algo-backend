@@ -1,6 +1,6 @@
 package app_test
 
-// ORG P0 集成测试（task-37 第二批）：只靠真实 PostgreSQL 才能证明的约束/事务/并发语义。
+// ORG P0 集成测试：只靠真实 PostgreSQL 才能证明的迁移/事务/并发语义。
 //
 // 位置说明：放在 internal/org/app 旁边（外部测试包 app_test），因为需要
 // internal/org/internal/domain.CodeOf 做错误码断言，而 test/** 受 Go internal 规则
@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -46,19 +47,19 @@ func rosterCSV(lines ...string) []byte {
 	return b.Bytes()
 }
 
-// preview creates a PREVIEWED batch and returns its id.
-func preview(t *testing.T, st *testutil.OrgStack, payload []byte, fileName string) string {
+// importRoster imports one ADMIN file and returns its log.
+func importRoster(t *testing.T, st *testutil.OrgStack, payload []byte, fileName string) app.RosterImport {
 	t.Helper()
-	result, err := st.Org.Roster.Preview(context.Background(), adminActor(), app.PreviewInput{
+	result, err := st.Org.Roster.Import(context.Background(), adminActor(), app.ImportInput{
 		Kind: "ADMIN", FileName: fileName, Data: payload,
 	})
 	if err != nil {
-		t.Fatalf("preview %s: %v", fileName, err)
+		t.Fatalf("import %s: %v", fileName, err)
 	}
-	if result.Batch.ID == "" {
-		t.Fatalf("preview returned an empty batch id")
+	if result.Import.ID == "" {
+		t.Fatalf("import returned an empty log id")
 	}
-	return result.Batch.ID
+	return result.Import
 }
 
 // requireCode asserts the domain problem code.
@@ -108,10 +109,12 @@ func countRows(t *testing.T, st *testutil.OrgStack, query string, args ...any) i
 	return n
 }
 
-// TestP0CommitConcurrentCASOnlyOneWins covers checklist §1.1 + §1.3.
-func TestP0CommitConcurrentCASOnlyOneWins(t *testing.T) {
+// TestP0ImportSerializedAndIdempotent covers the import lock and the
+// repeated-file semantics: two imports never interleave, and the same file twice
+// changes nothing (unchanged count, no error, no second student row).
+func TestP0ImportSerializedAndIdempotent(t *testing.T) {
 	st := testutil.NewOrgStack(t)
-	batchID := preview(t, st, rosterCSV("2202506853,张三,信息,计科,SE-221"), "concurrent.csv")
+	payload := rosterCSV("2202506853,张三,信息,计科,SE-IMPORT")
 
 	var wg sync.WaitGroup
 	results := make([]error, 2)
@@ -119,42 +122,28 @@ func TestP0CommitConcurrentCASOnlyOneWins(t *testing.T) {
 		wg.Add(1)
 		go func(idx int) {
 			defer wg.Done()
-			_, results[idx] = st.Org.Roster.Commit(context.Background(), adminActor(), batchID)
+			_, results[idx] = st.Org.Roster.Import(context.Background(), adminActor(), app.ImportInput{
+				Kind: "ADMIN", FileName: "import.csv", Data: payload,
+			})
 		}(i)
 	}
 	wg.Wait()
-
-	success, conflicts := 0, 0
-	for _, err := range results {
-		if err == nil {
-			success++
-			continue
+	for i, err := range results {
+		if err != nil {
+			t.Fatalf("concurrent import %d failed: %v", i, err)
 		}
-		// 并发 CAS 未命中是状态冲突，按 08 §0 / private.yaml#patchRosterImport
-		// 返回 FAILED_PRECONDITION（不是重复资源 ALREADY_EXISTS）。
-		code, ok := domain.CodeOf(err)
-		if !ok || code != "FAILED_PRECONDITION" {
-			t.Fatalf("unexpected commit error: %v", err)
-		}
-		conflicts++
 	}
-	if success != 1 || conflicts != 1 {
-		t.Fatalf("success=%d conflicts=%d, want exactly one winner and one 409 (checklist 1)", success, conflicts)
+	if got := countRows(t, st, "SELECT count(*) FROM org.students WHERE student_id='2202506853'"); got != 1 {
+		t.Fatalf("students = %d, want 1", got)
 	}
-
-	// 状态只能置一次；committed_at 与 entries.committed_at 均非空。
-	if got := countRows(t, st, "SELECT count(*) FROM org.roster_batches WHERE id=$1 AND status='COMMITTED' AND committed_at IS NOT NULL", batchID); got != 1 {
-		t.Fatalf("batch status/committed_at wrong (%d matching rows)", got)
+	if got := countRows(t, st, "SELECT count(*) FROM org.roster_imports WHERE status='SUCCEEDED'"); got != 2 {
+		t.Fatalf("succeeded import logs = %d, want 2", got)
 	}
-	if got := countRows(t, st, "SELECT count(*) FROM org.roster_entries WHERE batch_id=$1 AND committed_at IS NULL", batchID); got != 0 {
-		t.Fatalf("%d entries still have committed_at NULL after commit", got)
+	if got := countRows(t, st, "SELECT coalesce(sum(unchanged_rows),0) FROM org.roster_imports WHERE status='SUCCEEDED'"); got != 1 {
+		t.Fatalf("unchanged rows total = %d, want 1 (second import is a no-op)", got)
 	}
-
-	// 提交后再 commit 一次 → 409 FAILED_PRECONDITION，且不产生第二套 memberships/classes。
-	_, err := st.Org.Roster.Commit(context.Background(), adminActor(), batchID)
-	requireCode(t, err, "FAILED_PRECONDITION")
-	if got := countRows(t, st, "SELECT count(*) FROM org.classes WHERE name='SE-221'"); got != 1 {
-		t.Fatalf("class rows = %d after repeated commit, want 1", got)
+	if got := countRows(t, st, "SELECT count(*) FROM org.classes WHERE name='SE-IMPORT'"); got != 1 {
+		t.Fatalf("class rows = %d, want 1", got)
 	}
 }
 
@@ -171,11 +160,10 @@ func (f failingIAMReader) GetUsersByStudentIDs(ctx context.Context, ids []string
 	return f.inner.GetUsersByStudentIDs(ctx, ids)
 }
 
-// TestP0CommitRollsBackOnMidwayFailure covers checklist §2.4: a mid-transaction
-// failure must roll everything back (real ROLLBACK, not an immediateTx fake).
-func TestP0CommitRollsBackOnMidwayFailure(t *testing.T) {
+// TestP0ImportRollsBackOnMidwayFailure covers the all-or-nothing rule: a failure
+// after classes/students were written must leave nothing behind (real ROLLBACK).
+func TestP0ImportRollsBackOnMidwayFailure(t *testing.T) {
 	st := testutil.NewOrgStack(t)
-	batchID := preview(t, st, rosterCSV("2202506853,张三,信息,计科,SE-ROLLBACK"), "rollback.csv")
 
 	broken := org.New(org.Deps{
 		Database:   st.DB,
@@ -186,41 +174,41 @@ func TestP0CommitRollsBackOnMidwayFailure(t *testing.T) {
 		Registrar:  st.IAM.Registration,
 		Sessions:   emptySession{},
 	})
-	if _, err := broken.Roster.Commit(context.Background(), adminActor(), batchID); err == nil {
-		t.Fatalf("commit must fail when the IAM reader errors")
-	}
-
-	if got := countRows(t, st, "SELECT count(*) FROM org.roster_batches WHERE id=$1 AND status='PREVIEWED'", batchID); got != 1 {
-		t.Fatalf("batch must stay PREVIEWED after rollback (%d matching rows)", got)
-	}
-	if got := countRows(t, st, "SELECT count(*) FROM org.roster_entries WHERE batch_id=$1 AND committed_at IS NOT NULL", batchID); got != 0 {
-		t.Fatalf("%d entries were stamped despite rollback", got)
+	_, err := broken.Roster.Import(context.Background(), adminActor(), app.ImportInput{
+		Kind: "ADMIN", FileName: "rollback.csv", Data: rosterCSV("2202506853,张三,信息,计科,SE-ROLLBACK"),
+	})
+	if err == nil {
+		t.Fatalf("import must fail when the IAM reader errors")
 	}
 	if got := countRows(t, st, "SELECT count(*) FROM org.classes WHERE name='SE-ROLLBACK'"); got != 0 {
-		t.Fatalf("class was created despite rollback (checklist 4)")
+		t.Fatalf("class was created despite rollback (%d rows)", got)
+	}
+	if got := countRows(t, st, "SELECT count(*) FROM org.students WHERE student_id='2202506853'"); got != 0 {
+		t.Fatalf("student was written despite rollback (%d rows)", got)
+	}
+	if got := countRows(t, st, "SELECT count(*) FROM org.roster_imports"); got != 0 {
+		t.Fatalf("import log was written despite rollback (%d rows)", got)
 	}
 }
 
-// TestP0RosterSHADedup covers checklist §3.7.
-func TestP0RosterSHADedup(t *testing.T) {
+// TestP0FailedValidationLeavesOnlyLog covers 422 + FAILED log: no student is
+// written, and the log keeps file+line for the admin.
+func TestP0FailedValidationLeavesOnlyLog(t *testing.T) {
 	st := testutil.NewOrgStack(t)
-	payload := rosterCSV("2202506853,张三,信息,计科,SE-SHA")
-	_ = preview(t, st, payload, "dup-a.csv")
-
-	_, err := st.Org.Roster.Preview(context.Background(), adminActor(), app.PreviewInput{
-		Kind: "ADMIN", FileName: "dup-b.csv", Data: payload,
+	_, err := st.Org.Roster.Import(context.Background(), adminActor(), app.ImportInput{
+		Kind: "ADMIN", FileName: "dup.csv",
+		Data: rosterCSV("2202506853,张三,信息,计科,SE-DUP", "2202506853,张三,信息,计科,SE-DUP2"),
 	})
-	requireCode(t, err, "ALREADY_EXISTS")
-
-	if _, err := st.Org.Roster.Preview(context.Background(), adminActor(), app.PreviewInput{
-		Kind: "ADMIN", FileName: "dup-c.csv",
-		Data: rosterCSV("2202506854,李四,信息,计科,SE-SHA2"),
-	}); err != nil {
-		t.Fatalf("different content must be accepted: %v", err)
+	requireCode(t, err, "UNPROCESSABLE")
+	if got := countRows(t, st, "SELECT count(*) FROM org.students"); got != 0 {
+		t.Fatalf("students = %d, want 0", got)
+	}
+	if got := countRows(t, st, "SELECT count(*) FROM org.roster_imports WHERE status='FAILED' AND error_message LIKE '%dup.csv%第 3 行%'"); got != 1 {
+		t.Fatalf("FAILED log with file+row = %d, want 1", got)
 	}
 }
 
-// TestP0ArchivedClassRestoredWithSameID covers checklist §3.9.
+// TestP0ArchivedClassRestoredWithSameID covers the revive rule (08 §2.5 #1).
 func TestP0ArchivedClassRestoredWithSameID(t *testing.T) {
 	st := testutil.NewOrgStack(t)
 	ctx := context.Background()
@@ -241,7 +229,7 @@ func TestP0ArchivedClassRestoredWithSameID(t *testing.T) {
 		t.Fatalf("re-create: %v", err)
 	}
 	if revived.ID != created.ID {
-		t.Fatalf("revived id = %s, want the archived row %s (checklist 9)", revived.ID, created.ID)
+		t.Fatalf("revived id = %s, want the archived row %s", revived.ID, created.ID)
 	}
 	if !revived.IsActive() {
 		t.Fatalf("revived status = %s, want ACTIVE", revived.Status)
@@ -251,15 +239,86 @@ func TestP0ArchivedClassRestoredWithSameID(t *testing.T) {
 	}
 }
 
-// TestP0ClaimConcurrentOnlyOneWins covers checklist §3.12 / §5.18.
+// TestP0ImportAdminElectiveUnion covers the acceptance scenario: 300 ADMIN rows
+// plus 200 ELECTIVE rows produce 400 students; the 100 overlaps carry both
+// classes, the 100 elective-only rows have no administrative class, and a repeat
+// import changes nothing.
+func TestP0ImportAdminElectiveUnion(t *testing.T) {
+	st := testutil.NewOrgStack(t)
+	ctx := context.Background()
+
+	var admin, elective strings.Builder
+	admin.WriteString("学号,姓名,学院,专业,班级\n")
+	for i := 0; i < 300; i++ {
+		fmt.Fprintf(&admin, "%s,学生%03d,信息,计科,SE-UNION-A\n", unionStudentID(i), i)
+	}
+	elective.WriteString("学号,姓名,班级\n")
+	for i := 100; i < 200; i++ { // 100 行与行政班重合
+		fmt.Fprintf(&elective, "%s,学生%03d,SE-UNION-E\n", unionStudentID(100+(i-100)), i)
+	}
+	for i := 300; i < 400; i++ { // 100 行只有选课班
+		fmt.Fprintf(&elective, "%s,学生%03d,SE-UNION-E\n", unionStudentID(i), i)
+	}
+
+	adminLog, err := st.Org.Roster.Import(ctx, adminActor(), app.ImportInput{
+		Kind: "ADMIN", FileName: "union-admin.csv", Data: []byte(admin.String()),
+	})
+	if err != nil {
+		t.Fatalf("admin import: %v", err)
+	}
+	if adminLog.Import.InsertedRows != 300 || adminLog.Import.TotalRows != 300 {
+		t.Fatalf("admin log = %+v, want 300 inserted", adminLog.Import)
+	}
+	electiveLog, err := st.Org.Roster.Import(ctx, adminActor(), app.ImportInput{
+		Kind: "ELECTIVE", FileName: "union-elective.csv", Data: []byte(elective.String()),
+	})
+	if err != nil {
+		t.Fatalf("elective import: %v", err)
+	}
+	if electiveLog.Import.InsertedRows != 100 || electiveLog.Import.UpdatedRows != 100 ||
+		electiveLog.Import.UnchangedRows != 0 || electiveLog.Import.TotalRows != 200 {
+		t.Fatalf("elective log = %+v, want 100 inserted / 100 updated", electiveLog.Import)
+	}
+	if got := countRows(t, st, "SELECT count(*) FROM org.students"); got != 400 {
+		t.Fatalf("students = %d, want the union 400", got)
+	}
+	if got := countRows(t, st, `SELECT count(*) FROM org.students WHERE admin_class_id IS NOT NULL`); got != 300 {
+		t.Fatalf("students with an admin class = %d, want 300", got)
+	}
+	if got := countRows(t, st, `SELECT count(*) FROM org.students WHERE elective_class_id IS NOT NULL`); got != 200 {
+		t.Fatalf("students with an elective class = %d, want 200", got)
+	}
+	if got := countRows(t, st, `SELECT count(*) FROM org.students WHERE admin_class_id IS NULL AND elective_class_id IS NOT NULL`); got != 100 {
+		t.Fatalf("elective-only students = %d, want 100", got)
+	}
+
+	// 重复导入两份文件：结果不变（全部 unchanged），学生数仍是 400。
+	again, err := st.Org.Roster.Import(ctx, adminActor(), app.ImportInput{
+		Kind: "ADMIN", FileName: "union-admin.csv", Data: []byte(admin.String()),
+	})
+	if err != nil || again.Import.UnchangedRows != 300 {
+		t.Fatalf("repeat admin import = %+v (%v), want 300 unchanged", again.Import, err)
+	}
+	again, err = st.Org.Roster.Import(ctx, adminActor(), app.ImportInput{
+		Kind: "ELECTIVE", FileName: "union-elective.csv", Data: []byte(elective.String()),
+	})
+	if err != nil || again.Import.UnchangedRows != 200 {
+		t.Fatalf("repeat elective import = %+v (%v), want 200 unchanged", again.Import, err)
+	}
+	if got := countRows(t, st, "SELECT count(*) FROM org.students"); got != 400 {
+		t.Fatalf("students after repeat = %d, want 400", got)
+	}
+}
+
+// unionStudentID builds a canonical 10-digit id for the 300+200 fixture.
+func unionStudentID(i int) string { return fmt.Sprintf("22025%05d", i) }
+
+// TestP0ClaimConcurrentOnlyOneWins covers concurrent claim serialization.
 func TestP0ClaimConcurrentOnlyOneWins(t *testing.T) {
 	st := testutil.NewOrgStack(t)
 	ctx := context.Background()
 
-	batchID := preview(t, st, rosterCSV("2202506853,张三,信息,计科,SE-CLAIM"), "claim.csv")
-	if _, err := st.Org.Roster.Commit(ctx, adminActor(), batchID); err != nil {
-		t.Fatalf("commit roster: %v", err)
-	}
+	importRoster(t, st, rosterCSV("2202506853,张三,信息,计科,SE-CLAIM"), "claim.csv")
 
 	claim := app.ClaimInput{StudentID: "2202506853", Name: "张三", Username: "claim_user", Password: "claim-password-2026"}
 	var wg sync.WaitGroup
@@ -285,7 +344,7 @@ func TestP0ClaimConcurrentOnlyOneWins(t *testing.T) {
 		}
 	}
 	if success != 1 {
-		t.Fatalf("successful claims = %d, want exactly 1 (checklist 12/18)", success)
+		t.Fatalf("successful claims = %d, want exactly 1", success)
 	}
 	if got := countRows(t, st, "SELECT count(*) FROM iam.users WHERE student_id='2202506853'"); got != 1 {
 		t.Fatalf("user rows = %d, want 1", got)
@@ -295,47 +354,7 @@ func TestP0ClaimConcurrentOnlyOneWins(t *testing.T) {
 	}
 }
 
-// TestP0LatestCommittedBaseline covers checklist §4.13/§4.14: only COMMITTED
-// entries feed the baseline; the newest commit wins.
-func TestP0LatestCommittedBaseline(t *testing.T) {
-	st := testutil.NewOrgStack(t)
-	ctx := context.Background()
-
-	first := preview(t, st, rosterCSV("2202506853,张三,信息,计科,SE-A"), "a.csv")
-	if _, err := st.Org.Roster.Commit(ctx, adminActor(), first); err != nil {
-		t.Fatalf("commit A: %v", err)
-	}
-	second := preview(t, st, rosterCSV("2202506853,张三,信息,计科,SE-B"), "b.csv")
-	if _, err := st.Org.Roster.Commit(ctx, adminActor(), second); err != nil {
-		t.Fatalf("commit B: %v", err)
-	}
-	// 只预览、不提交的第三批不得改变基线。
-	_ = preview(t, st, rosterCSV("2202506853,张三,信息,计科,SE-C"), "c.csv")
-
-	// 学生尚未认领 → 先认领，再读 Reader 投影。
-	if _, err := st.Org.Claims.Claim(ctx, app.ClaimInput{
-		StudentID: "2202506853", Name: "张三", Username: "baseline_user", Password: "baseline-password-2026",
-	}); err != nil {
-		t.Fatalf("claim: %v", err)
-	}
-	conn := testutil.Connect(t, st.DSN)
-	var userID string
-	if err := conn.QueryRow(ctx, "SELECT id::text FROM iam.users WHERE student_id='2202506853'").Scan(&userID); err != nil {
-		t.Fatalf("read user id: %v", err)
-	}
-	orgView, err := st.Org.Reader.GetUserOrg(ctx, userID)
-	if err != nil {
-		t.Fatalf("reader: %v", err)
-	}
-	if orgView.AdminClass == nil {
-		t.Fatalf("membership missing after claim")
-	}
-	if orgView.AdminClass.Name != "SE-B" {
-		t.Fatalf("baseline class = %q, want SE-B (PREVIEWED 批次不参与基线)", orgView.AdminClass.Name)
-	}
-}
-
-// TestP0ClaimErrorMapping covers checklist §5.18: 404 / 422 / 400 / 409.
+// TestP0ClaimErrorMapping covers 404 / 422 / 400 / 409.
 func TestP0ClaimErrorMapping(t *testing.T) {
 	st := testutil.NewOrgStack(t)
 	ctx := context.Background()
@@ -344,18 +363,15 @@ func TestP0ClaimErrorMapping(t *testing.T) {
 	_, err := st.Org.Claims.Claim(ctx, app.ClaimInput{StudentID: "2202509999", Name: "无名", Username: "nobody", Password: "password-2026-ok"})
 	requireCode(t, err, "NOT_FOUND")
 
-	batchID := preview(t, st, rosterCSV("2202506853,张三,信息,计科,SE-ERR"), "err.csv")
-	if _, err := st.Org.Roster.Commit(ctx, adminActor(), batchID); err != nil {
-		t.Fatalf("commit: %v", err)
-	}
+	importRoster(t, st, rosterCSV("2202506853,张三,信息,计科,SE-ERR"), "err.csv")
 	// 422：姓名不符。
 	_, err = st.Org.Claims.Claim(ctx, app.ClaimInput{StudentID: "2202506853", Name: "李四", Username: "wrongname", Password: "password-2026-ok"})
 	requireCode(t, err, "UNPROCESSABLE")
-	// 400：学号格式非法（7 位不以 0 开头）。
-	_, err = st.Org.Claims.Claim(ctx, app.ClaimInput{StudentID: "1256853", Name: "张三", Username: "badfmt", Password: "password-2026-ok"})
+	// 400：7 位学号不再归一，直接拒绝。
+	_, err = st.Org.Claims.Claim(ctx, app.ClaimInput{StudentID: "0256853", Name: "张三", Username: "badfmt", Password: "password-2026-ok"})
 	requireCode(t, err, "INVALID_ARGUMENT")
-	// 首次认领成功（7 位输入归一）。
-	if _, err := st.Org.Claims.Claim(ctx, app.ClaimInput{StudentID: "0256853", Name: "张三", Username: "ok_user", Password: "password-2026-ok"}); err != nil {
+	// 首次认领成功。
+	if _, err := st.Org.Claims.Claim(ctx, app.ClaimInput{StudentID: "2202506853", Name: "张三", Username: "ok_user", Password: "password-2026-ok"}); err != nil {
 		t.Fatalf("first claim must succeed: %v", err)
 	}
 	// 409：重复认领。
@@ -368,36 +384,73 @@ func TestP0ClaimErrorMapping(t *testing.T) {
 	}
 }
 
-// TestP0MembershipsHideNothingButCountsMembers covers checklist §6.19: member counting
-// per column (archive guard depends on it).
-func TestP0MembershipsCountPerColumn(t *testing.T) {
+// TestP0ArchiveBlockedByUnclaimedStudent covers the fixed defect: a class whose
+// only references are unclaimed roster students must not archive.
+func TestP0ArchiveBlockedByUnclaimedStudent(t *testing.T) {
 	st := testutil.NewOrgStack(t)
 	ctx := context.Background()
 
-	class, err := st.Org.Classes.Create(ctx, adminActor(), app.CreateClassInput{Type: "ADMIN", Name: "SE-COUNT"})
-	if err != nil {
-		t.Fatalf("create class: %v", err)
+	importRoster(t, st, rosterCSV("2202506853,张三,信息,计科,SE-ARCH"), "arch.csv")
+	class, err := st.Org.Classes.List(ctx, app.ListQuery{Type: "ADMIN"})
+	if err != nil || len(class) == 0 {
+		t.Fatalf("list classes: %v (%d rows)", err, len(class))
 	}
-	// 无成员时可归档。
-	if _, err := st.Org.Classes.Archive(ctx, adminActor(), class.ID); err != nil {
-		t.Fatalf("archiving an empty class must succeed: %v", err)
+	var sourceID string
+	for _, item := range class {
+		if item.Name == "SE-ARCH" {
+			sourceID = item.ID
+		}
 	}
-	// 有成员时禁归档：先恢复，再加一个成员。
-	revived, err := st.Org.Classes.Create(ctx, adminActor(), app.CreateClassInput{Type: "ADMIN", Name: "SE-COUNT"})
-	if err != nil {
-		t.Fatalf("re-create class: %v", err)
+	if sourceID == "" {
+		t.Fatalf("imported class not found")
 	}
-	conn := testutil.Connect(t, st.DSN)
-	var userID string
-	if err := conn.QueryRow(ctx, `
-		INSERT INTO iam.users (id, username, name, role, status, student_id, password_hash)
-		VALUES (gen_random_uuid(), 'count_member', '成员', 'STUDENT', 'ACTIVE', '2202507777', 'x')
-		RETURNING id::text`).Scan(&userID); err != nil {
-		t.Fatalf("insert user: %v", err)
-	}
-	if _, err := conn.Exec(ctx, "INSERT INTO org.memberships (user_id, admin_class_id) VALUES ($1,$2)", userID, revived.ID); err != nil {
-		t.Fatalf("insert membership: %v", err)
-	}
-	_, err = st.Org.Classes.Archive(ctx, adminActor(), revived.ID)
+	_, err = st.Org.Classes.Archive(ctx, adminActor(), sourceID)
 	requireCode(t, err, "FAILED_PRECONDITION")
+}
+
+// TestP0MergeMovesUnclaimedStudents covers merge semantics: roster students and
+// memberships move to the target, the source archives with zero references, and
+// an unclaimed student can claim into the target class afterwards.
+func TestP0MergeMovesUnclaimedStudents(t *testing.T) {
+	st := testutil.NewOrgStack(t)
+	ctx := context.Background()
+
+	importRoster(t, st, rosterCSV(
+		"2202506853,张三,信息,计科,SE-SRC",
+		"2202506854,李四,信息,计科,SE-SRC",
+	), "merge.csv")
+	classes, err := st.Org.Classes.List(ctx, app.ListQuery{Type: "ADMIN"})
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	var sourceID string
+	for _, item := range classes {
+		if item.Name == "SE-SRC" {
+			sourceID = item.ID
+		}
+	}
+	if sourceID == "" {
+		t.Fatalf("source class missing")
+	}
+	target, err := st.Org.Classes.Create(ctx, adminActor(), app.CreateClassInput{Type: "ADMIN", Name: "SE-DST"})
+	if err != nil {
+		t.Fatalf("create target: %v", err)
+	}
+	if _, err := st.Org.Classes.Merge(ctx, adminActor(), app.MergeInput{SourceID: sourceID, TargetID: target.ID}); err != nil {
+		t.Fatalf("merge: %v", err)
+	}
+	if got := countRows(t, st, "SELECT count(*) FROM org.students WHERE admin_class_id=$1", sourceID); got != 0 {
+		t.Fatalf("source students = %d, want 0", got)
+	}
+	if got := countRows(t, st, "SELECT count(*) FROM org.students WHERE admin_class_id=$1", target.ID); got != 2 {
+		t.Fatalf("target students = %d, want 2", got)
+	}
+	// 未认领学生合并后可认领到目标班。
+	result, err := st.Org.Claims.Claim(ctx, app.ClaimInput{StudentID: "2202506854", Name: "李四", Username: "merge_user", Password: "merge-password-2026"})
+	if err != nil {
+		t.Fatalf("claim after merge: %v", err)
+	}
+	if result.AdminClassID != target.ID {
+		t.Fatalf("claim admin class = %q, want target %q", result.AdminClassID, target.ID)
+	}
 }

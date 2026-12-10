@@ -2,10 +2,9 @@ package app
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"log/slog"
+	"path/filepath"
+	"strings"
 
 	"jufe-algo/internal/org/internal/domain"
 	"jufe-algo/internal/org/internal/parser"
@@ -13,46 +12,48 @@ import (
 	"jufe-algo/internal/platform/clock"
 )
 
-// RosterService is the roster import use case (W2-10/W2-11/W2-12).
+// RosterService is the roster import use case (08 §2.4).
+//
+// One upload writes everything at once: parse the whole file, validate every row,
+// then in one transaction ensure the named classes, write org.students row by row,
+// project already-claimed users into org.memberships and record one import log.
+// There is no preview/commit step and no partially written file.
 type RosterService struct {
-	batches RosterRepo
-	classes ClassRepo
-	members MembershipRepo
-	iam     IAMReader
-	tx      TxRunner
-	clock   clock.Clock
-	audit   audit.Writer
-	logger  *slog.Logger
+	placement *PlacementService
+	classes   ClassRepo
+	imports   RosterImportRepo
+	iam       IAMReader
+	tx        TxRunner
+	clock     clock.Clock
+	audit     audit.Writer
+	logger    *slog.Logger
 }
 
-// NewRosterService wires the roster use case.
-func NewRosterService(batches RosterRepo, classes ClassRepo, members MembershipRepo, iam IAMReader, tx TxRunner, clk clock.Clock, writer audit.Writer, logger *slog.Logger) *RosterService {
-	return &RosterService{batches: batches, classes: classes, members: members, iam: iam, tx: tx, clock: clk, audit: writer, logger: logger}
+// NewRosterService wires the roster import use case.
+func NewRosterService(placement *PlacementService, classes ClassRepo, imports RosterImportRepo,
+	iam IAMReader, tx TxRunner, clk clock.Clock, writer audit.Writer, logger *slog.Logger) *RosterService {
+	return &RosterService{placement: placement, classes: classes, imports: imports, iam: iam,
+		tx: tx, clock: clk, audit: writer, logger: logger}
 }
 
-// PreviewInput is the upload payload.
+// ImportInput is the upload payload.
 //
 // The uploader is not part of the payload: uploaded_by is always the
 // authenticated operator (actor.ID), never a caller-supplied placeholder.
-type PreviewInput struct {
+type ImportInput struct {
 	Kind     string
+	Source   string // TEMPLATE (default) or JWC
 	FileName string
 	Data     []byte
 }
 
-// PreviewResult is the batch plus the freshly computed diff.
-type PreviewResult struct {
-	Batch RosterBatch
-	Diff  domain.DiffSummary
+// ImportResult carries the import log row written for this upload.
+type ImportResult struct {
+	Import RosterImport
 }
 
-// GetBatch returns one batch by id (details page / commit response).
-func (s *RosterService) GetBatch(ctx context.Context, batchID string) (RosterBatch, error) {
-	return s.batches.GetBatch(ctx, batchID)
-}
-
-// ListBatches returns one keyset page of roster batches (admin list).
-func (s *RosterService) ListBatches(ctx context.Context, filter BatchFilter) ([]RosterBatch, error) {
+// ListImports returns one keyset page of import logs (admin list).
+func (s *RosterService) ListImports(ctx context.Context, filter RosterImportFilter) ([]RosterImport, error) {
 	if filter.Kind != "" {
 		kind, err := domain.ValidateRosterKind(filter.Kind)
 		if err != nil {
@@ -60,160 +61,245 @@ func (s *RosterService) ListBatches(ctx context.Context, filter BatchFilter) ([]
 		}
 		filter.Kind = kind
 	}
+	if filter.Status != "" {
+		status, err := domain.ValidateRosterImportStatus(filter.Status)
+		if err != nil {
+			return nil, err
+		}
+		filter.Status = status
+	}
 	if filter.Limit <= 0 || filter.Limit > 101 {
 		return nil, domain.InvalidArgument("limit 必须在 1..100")
 	}
-	return s.batches.ListBatches(ctx, filter)
+	return s.imports.List(ctx, filter)
 }
 
-// Preview parses the file, diffs against each student's latest committed entry
-// and stores a PREVIEWED batch (08 §2.4 #1).
+// Import parses the file, validates every row, then writes students, classes,
+// memberships and the import log in one transaction.
 //
-// A parse/validation failure leaves a FAILED batch (no entries, no diff) so the
-// admin "failed imports" surface can observe it (08 §3 PREVIEWED→FAILED;
-// enums.yaml RosterBatchStatus FAILED=解析/校验失败; 附录 J A01). The request
-// still answers 422 with file+line: the archive is an audit trail, not a
-// half-written import (08 §2.4 整批失败不半写).
-func (s *RosterService) Preview(ctx context.Context, actor Actor, in PreviewInput) (PreviewResult, error) {
+// A parse/row failure writes one FAILED log (file+row in error_message, visible to
+// admins only) and answers 422; nothing else is written. A JWC upload answers 422
+// until the academic-affairs parser lands (next task).
+func (s *RosterService) Import(ctx context.Context, actor Actor, in ImportInput) (ImportResult, error) {
 	kind, err := domain.ValidateRosterKind(in.Kind)
 	if err != nil {
-		return PreviewResult{}, err
+		return ImportResult{}, err
+	}
+	source, err := domain.ValidateRosterSource(in.Source)
+	if err != nil {
+		return ImportResult{}, err
+	}
+	if source == domain.RosterSourceJWC {
+		if !strings.EqualFold(filepath.Ext(in.FileName), ".xlsx") {
+			// 教务处「班级名册」只有 xlsx；csv 属于媒体类型不支持（415），不写导入日志。
+			return ImportResult{}, &parser.UnsupportedMediaTypeError{
+				FileName: in.FileName, Detail: "教务处名单只支持 .xlsx 文件，收到 " + in.FileName,
+			}
+		}
+		unsupported := domain.Unprocessable("教务处名单解析暂未支持")
+		s.archiveFailed(ctx, actor, kind, in.FileName, unsupported)
+		return ImportResult{}, unsupported
 	}
 	rows, err := parser.Parse(kind, in.FileName, in.Data)
 	if err != nil {
-		s.archiveFailedBatch(ctx, actor, kind, in, err)
-		return PreviewResult{}, err
+		s.archiveFailed(ctx, actor, kind, in.FileName, err)
+		return ImportResult{}, err
 	}
-	sha := sha256Hex(in.Data)
-	var result PreviewResult
-	err = s.tx.WithTx(ctx, func(ctx context.Context) error {
-		if _, found, err := s.batches.FindBatchBySHA(ctx, kind, sha); err != nil {
-			return err
-		} else if found {
-			return domain.AlreadyExists("相同内容的名单文件已导入过")
-		}
-		diff, err := s.diffAgainstLatest(ctx, kind, rows)
-		if err != nil {
-			return err
-		}
-		batchID, err := newID()
-		if err != nil {
-			return err
-		}
-		diffJSON, err := json.Marshal(diff)
-		if err != nil {
-			return err
-		}
-		batch, err := s.batches.CreateBatch(ctx, RosterBatch{
-			ID: batchID, Kind: kind, FileName: in.FileName, FileSizeBytes: int64(len(in.Data)),
-			FileSHA256: sha, Status: "PREVIEWED", TotalRows: diff.Total,
-			AddedRows: diff.Added, UpdatedRows: diff.Updated, UnchangedRows: diff.Unchanged,
-			Diff: diffJSON, UploadedBy: actor.ID,
-		})
-		if err != nil {
-			return err
-		}
-		for _, row := range rows {
-			if err := createEntry(ctx, s.batches, batch.ID, row); err != nil {
-				return err
-			}
-		}
-		result = PreviewResult{Batch: batch, Diff: diff}
-		return nil
-	})
+	result, err := s.importInTx(ctx, actor, kind, in.FileName, rows)
 	if err != nil {
-		return PreviewResult{}, err
+		return ImportResult{}, err
 	}
-	writeAudit(ctx, s.logger, s.audit, actor, "admin.roster.preview", "roster_batch", result.Batch.ID,
-		map[string]any{"kind": kind, "total": result.Diff.Total, "added": result.Diff.Added,
-			"updated": result.Diff.Updated, "unchanged": result.Diff.Unchanged})
+	writeAudit(ctx, s.logger, s.audit, actor, "admin.roster.import", "roster_import", result.Import.ID,
+		map[string]any{"kind": kind, "total": result.Import.TotalRows,
+			"inserted": result.Import.InsertedRows, "updated": result.Import.UpdatedRows,
+			"unchanged": result.Import.UnchangedRows})
 	return result, nil
 }
 
-// archiveFailedBatch records an upload that failed parsing/validation as a FAILED
-// roster batch. The state machine is PREVIEWED→FAILED (08 §3) and the row keeps
-// the file metadata, so GET /api/roster-imports?status=FAILED is meaningful.
-//
-// Best effort: the caller must return the original validation error (422) even
-// if this archive write fails; a DB outage is logged, never turned into a 500
-// that hides the user's real problem. No entries/diff are written.
-func (s *RosterService) archiveFailedBatch(ctx context.Context, actor Actor, kind string, in PreviewInput, cause error) {
-	id, err := newID()
-	if err != nil {
-		s.logArchiveFailure(err, in.FileName)
-		return
-	}
-	err = s.tx.WithTx(ctx, func(ctx context.Context) error {
-		batch, err := s.batches.CreateBatch(ctx, RosterBatch{
-			ID: id, Kind: kind, FileName: in.FileName,
-			FileSizeBytes: int64(len(in.Data)), FileSHA256: sha256Hex(in.Data),
-			UploadedBy: actor.ID,
+// importInTx writes classes, students, memberships and the log in one transaction.
+func (s *RosterService) importInTx(ctx context.Context, actor Actor, kind, fileName string, rows []domain.RosterRow) (ImportResult, error) {
+	var result ImportResult
+	err := s.tx.WithTx(ctx, func(ctx context.Context) error {
+		if err := s.imports.AcquireLock(ctx); err != nil {
+			return err
+		}
+		classIDs, err := s.ensureClasses(ctx, kind, rows)
+		if err != nil {
+			return err
+		}
+		counts, err := s.writeStudents(ctx, kind, rows, classIDs)
+		if err != nil {
+			return err
+		}
+		if err := s.writeMemberships(ctx, kind, rows, classIDs); err != nil {
+			return err
+		}
+		id, err := newID()
+		if err != nil {
+			return err
+		}
+		logged, err := s.imports.Create(ctx, RosterImport{
+			ID: id, Kind: kind, FileName: fileName, TotalRows: len(rows),
+			InsertedRows: counts.inserted, UpdatedRows: counts.updated, UnchangedRows: counts.unchanged,
+			Status: domain.RosterImportStatusSucceeded, UploadedBy: actor.ID,
 		})
 		if err != nil {
 			return err
 		}
-		return s.batches.MarkFailed(ctx, batch.ID)
+		result.Import = logged
+		return nil
+	})
+	return result, err
+}
+
+// importCounts is one successful upload's outcome totals.
+type importCounts struct {
+	inserted  int
+	updated   int
+	unchanged int
+}
+
+// writeStudents writes every row through PlacementService and counts outcomes.
+func (s *RosterService) writeStudents(ctx context.Context, kind string, rows []domain.RosterRow, classIDs map[string]string) (importCounts, error) {
+	var counts importCounts
+	for _, row := range rows {
+		outcome, err := s.upsertStudent(ctx, kind, row, classIDs[row.ClassName])
+		if err != nil {
+			return counts, err
+		}
+		switch outcome {
+		case RowInserted:
+			counts.inserted++
+		case RowUpdated:
+			counts.updated++
+		default:
+			counts.unchanged++
+		}
+	}
+	return counts, nil
+}
+
+func (s *RosterService) upsertStudent(ctx context.Context, kind string, row domain.RosterRow, classID string) (UpsertOutcome, error) {
+	if kind == domain.RosterKindElective {
+		return s.placement.UpsertElectiveStudent(ctx, row, classID)
+	}
+	return s.placement.UpsertAdminStudent(ctx, row, classID)
+}
+
+// writeMemberships projects roster students that already have an account onto
+// org.memberships. Students who have not claimed yet get their row at claim time.
+func (s *RosterService) writeMemberships(ctx context.Context, kind string, rows []domain.RosterRow, classIDs map[string]string) error {
+	studentIDs := make([]string, 0, len(rows))
+	for _, row := range rows {
+		studentIDs = append(studentIDs, row.StudentID)
+	}
+	users, err := s.iam.GetUsersByStudentIDs(ctx, studentIDs)
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		userID := users[row.StudentID]
+		if userID == "" {
+			continue
+		}
+		classID := classIDs[row.ClassName]
+		if kind == domain.RosterKindElective {
+			if err := s.placement.SetElectiveClass(ctx, userID, classID); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := s.placement.SetAdminClass(ctx, userID, classID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ensureClasses creates/restores every class named in the roster and returns
+// name -> class id (08 §2.4: create missing classes, revive an ARCHIVED same-name one).
+func (s *RosterService) ensureClasses(ctx context.Context, kind string, rows []domain.RosterRow) (map[string]string, error) {
+	classType := domain.ClassTypeAdmin
+	if kind == domain.RosterKindElective {
+		classType = domain.ClassTypeElective
+	}
+	ids := make(map[string]string, len(rows))
+	for _, row := range rows {
+		if _, done := ids[row.ClassName]; done {
+			continue
+		}
+		id, err := s.ensureClass(ctx, classType, row)
+		if err != nil {
+			return nil, err
+		}
+		ids[row.ClassName] = id
+	}
+	return ids, nil
+}
+
+// ensureClass resolves one class name, restoring ARCHIVED rows.
+func (s *RosterService) ensureClass(ctx context.Context, classType string, row domain.RosterRow) (string, error) {
+	existing, found, err := s.classes.GetByTypeAndName(ctx, classType, row.ClassName)
+	if err != nil {
+		return "", err
+	}
+	if found {
+		if existing.IsActive() {
+			return existing.ID, nil
+		}
+		restored, err := s.classes.SetStatus(ctx, existing.ID, domain.ClassStatusActive)
+		if err != nil {
+			return "", err
+		}
+		return restored.ID, nil
+	}
+	id, err := newID()
+	if err != nil {
+		return "", err
+	}
+	created, err := s.classes.Create(ctx, domain.Class{
+		ID: id, Type: classType, Name: row.ClassName, College: row.College, Major: row.Major,
 	})
 	if err != nil {
-		s.logArchiveFailure(err, in.FileName)
+		return "", err
+	}
+	return created.ID, nil
+}
+
+// archiveFailed records an upload that failed parsing/validation as a FAILED
+// import log. Best effort: the caller must return the original error even if
+// this write fails; a DB outage is logged, never turned into a 500 that hides
+// the user's real problem.
+func (s *RosterService) archiveFailed(ctx context.Context, actor Actor, kind, fileName string, cause error) {
+	id, err := newID()
+	if err != nil {
+		s.logArchiveFailure(err, fileName)
+		return
+	}
+	message := cause.Error()
+	if fileName != "" && !strings.Contains(message, fileName) {
+		message = "文件 " + fileName + "：" + message
+	}
+	err = s.tx.WithTx(ctx, func(ctx context.Context) error {
+		_, createErr := s.imports.Create(ctx, RosterImport{
+			ID: id, Kind: kind, FileName: fileName,
+			Status: domain.RosterImportStatusFailed, ErrorMessage: message, UploadedBy: actor.ID,
+		})
+		return createErr
+	})
+	if err != nil {
+		s.logArchiveFailure(err, fileName)
 		return
 	}
 	detail := map[string]any{"kind": kind}
 	if code, ok := domain.CodeOf(cause); ok {
 		detail["error_code"] = code
 	}
-	writeAudit(ctx, s.logger, s.audit, actor, "admin.roster.preview_failed", "roster_batch", id, detail)
+	writeAudit(ctx, s.logger, s.audit, actor, "admin.roster.import_failed", "roster_import", id, detail)
 }
 
 func (s *RosterService) logArchiveFailure(err error, fileName string) {
 	if s.logger != nil {
-		s.logger.Error("无法记录失败的名单批次", "error", err, "file_name", fileName)
+		s.logger.Error("无法记录失败的名单导入", "error", err, "file_name", fileName)
 	}
-}
-
-// diffAgainstLatest compares rows with the latest committed entry of the same kind.
-func (s *RosterService) diffAgainstLatest(ctx context.Context, kind string, rows []domain.RosterRow) (domain.DiffSummary, error) {
-	ids := make([]string, 0, len(rows))
-	for _, row := range rows {
-		ids = append(ids, row.StudentID)
-	}
-	entries, err := s.batches.LatestCommitted(ctx, ids)
-	if err != nil {
-		return domain.DiffSummary{}, err
-	}
-	previous := make(map[string]domain.RosterEntry, len(entries))
-	for _, entry := range entries {
-		if entry.Kind != kind {
-			continue
-		}
-		if _, exists := previous[entry.StudentID]; exists {
-			continue
-		}
-		previous[entry.StudentID] = domain.RosterEntry{
-			StudentID: entry.StudentID, Name: entry.Name, College: entry.College,
-			Major: entry.Major, ClassName: entry.ClassName,
-		}
-	}
-	return domain.ComputeDiff(rows, previous), nil
-}
-
-func createEntry(ctx context.Context, batches RosterRepo, batchID string, row domain.RosterRow) error {
-	id, err := newID()
-	if err != nil {
-		return err
-	}
-	sourceRow, err := json.Marshal(row.SourceRow)
-	if err != nil {
-		return err
-	}
-	return batches.CreateEntry(ctx, RosterEntry{
-		ID: id, BatchID: batchID, RowNo: row.RowNo, StudentID: row.StudentID,
-		Name: row.Name, College: row.College, Major: row.Major,
-		ClassName: row.ClassName, SourceRow: sourceRow,
-	})
-}
-
-func sha256Hex(data []byte) string {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
 }

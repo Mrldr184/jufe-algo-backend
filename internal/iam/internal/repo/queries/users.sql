@@ -99,7 +99,7 @@ LIMIT sqlc.arg('limit')::int;
 SELECT count(*) FROM iam.users WHERE role = sqlc.arg(role)::text AND deleted_at IS NULL;
 
 -- name: GetUsersByStudentIDs :many
--- ORG 名单 COMMITTED 需要把学号批量映射到已有用户（跨域只读走 app.Reader）。
+-- ORG 名单导入需要把学号批量映射到已有用户（跨域只读走 app.Reader）。
 SELECT id, student_id FROM iam.users
 WHERE student_id = ANY(sqlc.arg(student_ids)::text[])
   AND deleted_at IS NULL;

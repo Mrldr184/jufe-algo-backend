@@ -1,7 +1,7 @@
 package app
 
 // Cross-domain read port: ORG resolves student numbers to user ids during roster
-// commits (名单 COMMITTED) without touching the iam schema itself (ADR-007).
+// imports (名单导入) without touching the iam schema itself (ADR-007).
 
 import (
 	"context"

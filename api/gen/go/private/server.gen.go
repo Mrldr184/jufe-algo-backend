@@ -529,54 +529,54 @@ func (e RankingScope) Valid() bool {
 	}
 }
 
-// Defines values for RosterBatchKind.
+// Defines values for RosterImportStatus.
 const (
-	RosterBatchKindADMIN    RosterBatchKind = "ADMIN"
-	RosterBatchKindELECTIVE RosterBatchKind = "ELECTIVE"
+	RosterImportStatusFAILED    RosterImportStatus = "FAILED"
+	RosterImportStatusSUCCEEDED RosterImportStatus = "SUCCEEDED"
 )
 
-// Valid indicates whether the value is a known member of the RosterBatchKind enum.
-func (e RosterBatchKind) Valid() bool {
+// Valid indicates whether the value is a known member of the RosterImportStatus enum.
+func (e RosterImportStatus) Valid() bool {
 	switch e {
-	case RosterBatchKindADMIN:
+	case RosterImportStatusFAILED:
 		return true
-	case RosterBatchKindELECTIVE:
+	case RosterImportStatusSUCCEEDED:
 		return true
 	default:
 		return false
 	}
 }
 
-// Defines values for RosterBatchStatus.
+// Defines values for RosterKind.
 const (
-	RosterBatchStatusCOMMITTED RosterBatchStatus = "COMMITTED"
-	RosterBatchStatusFAILED    RosterBatchStatus = "FAILED"
-	RosterBatchStatusPREVIEWED RosterBatchStatus = "PREVIEWED"
+	RosterKindADMIN    RosterKind = "ADMIN"
+	RosterKindELECTIVE RosterKind = "ELECTIVE"
 )
 
-// Valid indicates whether the value is a known member of the RosterBatchStatus enum.
-func (e RosterBatchStatus) Valid() bool {
+// Valid indicates whether the value is a known member of the RosterKind enum.
+func (e RosterKind) Valid() bool {
 	switch e {
-	case RosterBatchStatusCOMMITTED:
+	case RosterKindADMIN:
 		return true
-	case RosterBatchStatusFAILED:
-		return true
-	case RosterBatchStatusPREVIEWED:
+	case RosterKindELECTIVE:
 		return true
 	default:
 		return false
 	}
 }
 
-// Defines values for RosterImportCommitStatus.
+// Defines values for RosterSource.
 const (
-	RosterImportCommitStatusCOMMITTED RosterImportCommitStatus = "COMMITTED"
+	JWC      RosterSource = "JWC"
+	TEMPLATE RosterSource = "TEMPLATE"
 )
 
-// Valid indicates whether the value is a known member of the RosterImportCommitStatus enum.
-func (e RosterImportCommitStatus) Valid() bool {
+// Valid indicates whether the value is a known member of the RosterSource enum.
+func (e RosterSource) Valid() bool {
 	switch e {
-	case RosterImportCommitStatusCOMMITTED:
+	case JWC:
+		return true
+	case TEMPLATE:
 		return true
 	default:
 		return false
@@ -2824,82 +2824,68 @@ type RankingsPage struct {
 	Self  string       `json:"self"`
 }
 
-// RosterBatchKind 名单批次类型（org.roster_batches.kind CHECK），决定导入后写入哪一类班级归属。
-//
-// Example: ADMIN
-type RosterBatchKind string
-
-// RosterBatchStatus 名单批次状态（org.roster_batches.status CHECK）。PREVIEWED=已解析待确认；COMMITTED=已提交；
-// **COMMITTED / FAILED 均为终态**（FAILED=解析/校验失败，只保留文件元数据与审计，见 08 §2.4-1）。
-// 状态机见 08 §3（CAS PREVIEWED→COMMITTED 或 →FAILED，终态无回退）。
-//
-// Example: PREVIEWED
-type RosterBatchStatus string
-
-// RosterImport 名单批次（org.roster_batches）。实现注意：契约字段名 diff 对应数据库列 org.roster_batches.diff（避免与 SQL 关键字/JSON 命名冲突）。
+// RosterImport 名单导入日志（org.roster_imports）。只记计数与状态，不存文件内容、哈希或差异。
 type RosterImport struct {
-	AddedRows int `json:"added_rows"`
+	CreatedAt time.Time `json:"created_at"`
 
-	// CommittedAt 提交时间；PREVIEWED 为 null。
-	CommittedAt *time.Time `json:"committed_at"`
-	CreatedAt   time.Time  `json:"created_at"`
-
-	// Diff preview diff 快照；null 表示无快照（需重新上传）。
-	Diff *map[string]any `json:"diff"`
+	// ErrorMessage 失败原因（含文件名与行号），仅后台可见；成功为 null。
+	ErrorMessage *string `json:"error_message"`
 
 	// FileName 原始文件名。
-	FileName string `json:"file_name"`
+	FileName string             `json:"file_name"`
+	Id       openapi_types.UUID `json:"id"`
 
-	// FileSha256 文件 SHA-256（同 kind+sha256 的 PREVIEWED/COMMITTED 批次唯一）。
-	FileSha256 string `json:"file_sha256"`
+	// InsertedRows 新建学生数。
+	InsertedRows int `json:"inserted_rows"`
 
-	// FileSizeBytes 文件大小（字节，≤5MiB）。
-	FileSizeBytes *int               `json:"file_size_bytes,omitempty"`
-	Id            openapi_types.UUID `json:"id"`
-
-	// Kind 名单批次类型（org.roster_batches.kind CHECK），决定导入后写入哪一类班级归属。
+	// Kind 名单类型（org.students / org.roster_imports 的 kind CHECK；与 org.classes.type 同值）。
+	// ADMIN=行政班名单；ELECTIVE=选课班名单。决定这次导入写学生/成员表的哪一列。
+	//
 	//
 	// Example: ADMIN
-	Kind RosterBatchKind `json:"kind"`
+	Kind RosterKind `json:"kind"`
 
-	// Status 名单批次状态（org.roster_batches.status CHECK）。PREVIEWED=已解析待确认；COMMITTED=已提交；
-	// **COMMITTED / FAILED 均为终态**（FAILED=解析/校验失败，只保留文件元数据与审计，见 08 §2.4-1）。
-	// 状态机见 08 §3（CAS PREVIEWED→COMMITTED 或 →FAILED，终态无回退）。
+	// Status 名单导入日志状态（org.roster_imports.status CHECK）。SUCCEEDED=本次导入已写入；FAILED=文件无法解析或行校验失败，
+	// 整份文件没有写入任何学生（error_message 记录文件名与行号，仅后台可见）。没有「等待提交」的中间态。
 	//
 	//
-	// Example: PREVIEWED
-	Status        RosterBatchStatus `json:"status"`
-	TotalRows     int               `json:"total_rows"`
-	UnchangedRows int               `json:"unchanged_rows"`
-	UpdatedRows   int               `json:"updated_rows"`
+	// Example: SUCCEEDED
+	Status RosterImportStatus `json:"status"`
 
-	// UploadedBy 上传者用户 ID。
+	// TotalRows 解析出的数据行数（空行不计）。
+	TotalRows int `json:"total_rows"`
+
+	// UnchangedRows 已存在且本次字段无变化的学生数。
+	UnchangedRows int `json:"unchanged_rows"`
+
+	// UpdatedRows 已存在且本次字段有变化的学生数。
+	UpdatedRows int `json:"updated_rows"`
+
+	// UploadedBy 操作人用户 ID。
 	UploadedBy openapi_types.UUID `json:"uploaded_by"`
 }
 
-// RosterImportCommitStatus PATCH /api/roster-imports/{id} 允许提交的目标状态；只允许 COMMITTED（08 §2.4
-//
-// Example: COMMITTED
-type RosterImportCommitStatus string
-
 // RosterImportCreateRequest 名单上传的 multipart 请求体（xlsx/csv）。
 type RosterImportCreateRequest struct {
-	// File 名单文件（xlsx/csv，≤5MB、≤2000 行）。
+	// File 名单文件（xlsx/csv，≤5MiB、≤2000 行）。
 	File openapi_types.File `json:"file"`
 
-	// Kind 名单批次类型（org.roster_batches.kind CHECK），决定导入后写入哪一类班级归属。
+	// Kind 名单类型（org.students / org.roster_imports 的 kind CHECK；与 org.classes.type 同值）。
+	// ADMIN=行政班名单；ELECTIVE=选课班名单。决定这次导入写学生/成员表的哪一列。
+	//
 	//
 	// Example: ADMIN
-	Kind RosterBatchKind `json:"kind"`
+	Kind RosterKind `json:"kind"`
+
+	// Source 名单来源；缺省 TEMPLATE。JWC（教务处导出）本轮返回 422「暂未支持」。
+	Source *RosterSource `json:"source,omitempty"`
 }
 
-// RosterImportPatchRequest 提交名单批次；只允许 status=COMMITTED（CAS PREVIEWED→COMMITTED）。
-type RosterImportPatchRequest struct {
-	// Status PATCH /api/roster-imports/{id} 允许提交的目标状态；只允许 COMMITTED（08 §2.4
-	//
-	// Example: COMMITTED
-	Status RosterImportCommitStatus `json:"status"`
-}
+// RosterImportStatus 名单导入日志状态（org.roster_imports.status CHECK）。SUCCEEDED=本次导入已写入；FAILED=文件无法解析或行校验失败，
+// 整份文件没有写入任何学生（error_message 记录文件名与行号，仅后台可见）。没有「等待提交」的中间态。
+//
+// Example: SUCCEEDED
+type RosterImportStatus string
 
 // RosterImportsPage 游标分页页对象（items 已具体化，link 六字段复用 Page）。
 type RosterImportsPage struct {
@@ -2929,6 +2915,18 @@ type RosterImportsPage struct {
 	// Example: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
 	Self string `json:"self"`
 }
+
+// RosterKind 名单类型（org.students / org.roster_imports 的 kind CHECK；与 org.classes.type 同值）。
+// ADMIN=行政班名单；ELECTIVE=选课班名单。决定这次导入写学生/成员表的哪一列。
+//
+// Example: ADMIN
+type RosterKind string
+
+// RosterSource 名单来源（multipart 表单字段，不落库）。TEMPLATE=平台提供的 xlsx/csv 模板；JWC=教务处「班级名册」导出。
+// 本轮 JWC 解析器未实现，提交 source=JWC 返回 422（下一任务补齐）。
+//
+// Example: TEMPLATE
+type RosterSource string
 
 // StatisticsAvailability 统计能力声明：力扣无提交流水、无当日 AC 明细，相关维度必须在响应里说明。
 type StatisticsAvailability struct {
@@ -4491,11 +4489,11 @@ type GetRosterImportsParams struct {
 	// 客户端不得解析或自行构造。
 	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
-	// Kind 批次类型过滤。
-	Kind *RosterBatchKind `form:"kind,omitempty" json:"kind,omitempty"`
+	// Kind 名单类型过滤。
+	Kind *RosterKind `form:"kind,omitempty" json:"kind,omitempty"`
 
-	// Status 批次状态过滤。
-	Status *RosterBatchStatus `form:"status,omitempty" json:"status,omitempty"`
+	// Status 导入状态过滤（后台首页用 FAILED 查看失败记录）。
+	Status *RosterImportStatus `form:"status,omitempty" json:"status,omitempty"`
 }
 
 // PostRosterImportParams defines parameters for PostRosterImport.
@@ -4504,16 +4502,10 @@ type PostRosterImportParams struct {
 	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
 }
 
-// PatchRosterImportParams defines parameters for PatchRosterImport.
-type PatchRosterImportParams struct {
-	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
-	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
-}
-
 // GetRosterTemplateParams defines parameters for GetRosterTemplate.
 type GetRosterTemplateParams struct {
 	// Kind 模板类型。
-	Kind RosterBatchKind `form:"kind" json:"kind"`
+	Kind RosterKind `form:"kind" json:"kind"`
 
 	// IfNoneMatch 可选条件请求：与当前模板校验器一致 → 304（无响应体）；缺失或不匹配 → 200 完整文件。
 	IfNoneMatch *string `json:"If-None-Match,omitempty"`
@@ -4840,9 +4832,6 @@ type PostProblemsResolveJSONRequestBody = ProblemResolveRequest
 // PostRosterImportMultipartRequestBody defines body for PostRosterImport for multipart/form-data ContentType.
 type PostRosterImportMultipartRequestBody = RosterImportCreateRequest
 
-// PatchRosterImportJSONRequestBody defines body for PatchRosterImport for application/json ContentType.
-type PatchRosterImportJSONRequestBody = RosterImportPatchRequest
-
 // PostSyncJobJSONRequestBody defines body for PostSyncJob for application/json ContentType.
 type PostSyncJobJSONRequestBody = SyncJobCreateRequest
 
@@ -5055,18 +5044,12 @@ type ServerInterface interface {
 	// GetRankings 排行榜
 	// (GET /api/rankings)
 	GetRankings(w http.ResponseWriter, r *http.Request, params GetRankingsParams)
-	// GetRosterImports 名单批次列表（管理员）
+	// GetRosterImports 名单导入日志列表（管理员）
 	// (GET /api/roster-imports)
 	GetRosterImports(w http.ResponseWriter, r *http.Request, params GetRosterImportsParams)
-	// PostRosterImport 上传名单（管理员，multipart）
+	// PostRosterImport 导入名单（管理员，multipart，立即生效）
 	// (POST /api/roster-imports)
 	PostRosterImport(w http.ResponseWriter, r *http.Request, params PostRosterImportParams)
-	// GetRosterImport 名单批次详情
-	// (GET /api/roster-imports/{id})
-	GetRosterImport(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
-	// PatchRosterImport 提交名单批次（管理员）
-	// (PATCH /api/roster-imports/{id})
-	PatchRosterImport(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PatchRosterImportParams)
 	// GetRosterTemplate 下载名单模板（管理员）
 	// (GET /api/roster-templates)
 	GetRosterTemplate(w http.ResponseWriter, r *http.Request, params GetRosterTemplateParams)
@@ -8179,86 +8162,6 @@ func (siw *ServerInterfaceWrapper) PostRosterImport(w http.ResponseWriter, r *ht
 	handler.ServeHTTP(w, r)
 }
 
-// GetRosterImport operation middleware
-func (siw *ServerInterfaceWrapper) GetRosterImport(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id openapi_types.UUID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetRosterImport(w, r, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// PatchRosterImport operation middleware
-func (siw *ServerInterfaceWrapper) PatchRosterImport(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id openapi_types.UUID
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params PatchRosterImportParams
-
-	headers := r.Header
-
-	// ------------- Required header parameter "X-CSRF-Token" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
-		var XCSRFToken CsrfToken
-		n := len(valueList)
-		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
-			return
-		}
-
-		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
-		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
-			return
-		}
-
-		params.XCSRFToken = XCSRFToken
-
-	} else {
-		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
-		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.PatchRosterImport(w, r, id, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // GetRosterTemplate operation middleware
 func (siw *ServerInterfaceWrapper) GetRosterTemplate(w http.ResponseWriter, r *http.Request) {
 
@@ -10488,8 +10391,6 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/class-merges", wrapper.PostClassMerge)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/roster-imports", wrapper.GetRosterImports)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/roster-imports", wrapper.PostRosterImport)
-	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/roster-imports/{id}", wrapper.GetRosterImport)
-	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/roster-imports/{id}", wrapper.PatchRosterImport)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/roster-templates", wrapper.GetRosterTemplate)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/submissions", wrapper.GetSubmissions)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/submissions/{id}", wrapper.GetSubmission)
@@ -16043,22 +15944,6 @@ func (response PostRosterImport403ApplicationProblemPlusJSONResponse) VisitPostR
 	return err
 }
 
-type PostRosterImport409ApplicationProblemPlusJSONResponse struct {
-	ConflictApplicationProblemPlusJSONResponse
-}
-
-func (response PostRosterImport409ApplicationProblemPlusJSONResponse) VisitPostRosterImportResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type PostRosterImport413ApplicationProblemPlusJSONResponse struct {
 	PayloadTooLargeApplicationProblemPlusJSONResponse
 }
@@ -16096,212 +15981,6 @@ type PostRosterImport422ApplicationProblemPlusJSONResponse struct {
 }
 
 func (response PostRosterImport422ApplicationProblemPlusJSONResponse) VisitPostRosterImportResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(422)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetRosterImportRequestObject struct {
-	Id openapi_types.UUID `json:"id"`
-}
-
-type GetRosterImportResponseObject interface {
-	VisitGetRosterImportResponse(w http.ResponseWriter) error
-}
-
-type GetRosterImport200JSONResponse RosterImport
-
-func (response GetRosterImport200JSONResponse) VisitGetRosterImportResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetRosterImport400ApplicationProblemPlusJSONResponse struct {
-	BadRequestApplicationProblemPlusJSONResponse
-}
-
-func (response GetRosterImport400ApplicationProblemPlusJSONResponse) VisitGetRosterImportResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetRosterImport401ApplicationProblemPlusJSONResponse struct {
-	UnauthenticatedApplicationProblemPlusJSONResponse
-}
-
-func (response GetRosterImport401ApplicationProblemPlusJSONResponse) VisitGetRosterImportResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetRosterImport403ApplicationProblemPlusJSONResponse struct {
-	ForbiddenApplicationProblemPlusJSONResponse
-}
-
-func (response GetRosterImport403ApplicationProblemPlusJSONResponse) VisitGetRosterImportResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type GetRosterImport404ApplicationProblemPlusJSONResponse struct {
-	NotFoundApplicationProblemPlusJSONResponse
-}
-
-func (response GetRosterImport404ApplicationProblemPlusJSONResponse) VisitGetRosterImportResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type PatchRosterImportRequestObject struct {
-	Id     openapi_types.UUID `json:"id"`
-	Params PatchRosterImportParams
-	Body   *PatchRosterImportJSONRequestBody
-}
-
-type PatchRosterImportResponseObject interface {
-	VisitPatchRosterImportResponse(w http.ResponseWriter) error
-}
-
-type PatchRosterImport200JSONResponse RosterImport
-
-func (response PatchRosterImport200JSONResponse) VisitPatchRosterImportResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(200)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type PatchRosterImport400ApplicationProblemPlusJSONResponse struct {
-	BadRequestApplicationProblemPlusJSONResponse
-}
-
-func (response PatchRosterImport400ApplicationProblemPlusJSONResponse) VisitPatchRosterImportResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(400)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type PatchRosterImport401ApplicationProblemPlusJSONResponse struct {
-	UnauthenticatedApplicationProblemPlusJSONResponse
-}
-
-func (response PatchRosterImport401ApplicationProblemPlusJSONResponse) VisitPatchRosterImportResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(401)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type PatchRosterImport403ApplicationProblemPlusJSONResponse struct {
-	ForbiddenApplicationProblemPlusJSONResponse
-}
-
-func (response PatchRosterImport403ApplicationProblemPlusJSONResponse) VisitPatchRosterImportResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(403)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type PatchRosterImport404ApplicationProblemPlusJSONResponse struct {
-	NotFoundApplicationProblemPlusJSONResponse
-}
-
-func (response PatchRosterImport404ApplicationProblemPlusJSONResponse) VisitPatchRosterImportResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type PatchRosterImport409ApplicationProblemPlusJSONResponse struct {
-	FailedPreconditionApplicationProblemPlusJSONResponse
-}
-
-func (response PatchRosterImport409ApplicationProblemPlusJSONResponse) VisitPatchRosterImportResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.FailedPreconditionApplicationProblemPlusJSONResponse); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(409)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type PatchRosterImport422ApplicationProblemPlusJSONResponse struct {
-	UnprocessableApplicationProblemPlusJSONResponse
-}
-
-func (response PatchRosterImport422ApplicationProblemPlusJSONResponse) VisitPatchRosterImportResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
@@ -20327,18 +20006,12 @@ type StrictServerInterface interface {
 	// GetRankings 排行榜
 	// (GET /api/rankings)
 	GetRankings(ctx context.Context, request GetRankingsRequestObject) (GetRankingsResponseObject, error)
-	// GetRosterImports 名单批次列表（管理员）
+	// GetRosterImports 名单导入日志列表（管理员）
 	// (GET /api/roster-imports)
 	GetRosterImports(ctx context.Context, request GetRosterImportsRequestObject) (GetRosterImportsResponseObject, error)
-	// PostRosterImport 上传名单（管理员，multipart）
+	// PostRosterImport 导入名单（管理员，multipart，立即生效）
 	// (POST /api/roster-imports)
 	PostRosterImport(ctx context.Context, request PostRosterImportRequestObject) (PostRosterImportResponseObject, error)
-	// GetRosterImport 名单批次详情
-	// (GET /api/roster-imports/{id})
-	GetRosterImport(ctx context.Context, request GetRosterImportRequestObject) (GetRosterImportResponseObject, error)
-	// PatchRosterImport 提交名单批次（管理员）
-	// (PATCH /api/roster-imports/{id})
-	PatchRosterImport(ctx context.Context, request PatchRosterImportRequestObject) (PatchRosterImportResponseObject, error)
 	// GetRosterTemplate 下载名单模板（管理员）
 	// (GET /api/roster-templates)
 	GetRosterTemplate(ctx context.Context, request GetRosterTemplateRequestObject) (GetRosterTemplateResponseObject, error)
@@ -22211,66 +21884,6 @@ func (sh *strictHandler) PostRosterImport(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PostRosterImportResponseObject); ok {
 		if err := validResponse.VisitPostRosterImportResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// GetRosterImport operation middleware
-func (sh *strictHandler) GetRosterImport(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
-	var request GetRosterImportRequestObject
-
-	request.Id = id
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.GetRosterImport(ctx, request.(GetRosterImportRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "GetRosterImport")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(GetRosterImportResponseObject); ok {
-		if err := validResponse.VisitGetRosterImportResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
-// PatchRosterImport operation middleware
-func (sh *strictHandler) PatchRosterImport(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PatchRosterImportParams) {
-	var request PatchRosterImportRequestObject
-
-	request.Id = id
-	request.Params = params
-
-	var body PatchRosterImportJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.PatchRosterImport(ctx, request.(PatchRosterImportRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "PatchRosterImport")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(PatchRosterImportResponseObject); ok {
-		if err := validResponse.VisitPatchRosterImportResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

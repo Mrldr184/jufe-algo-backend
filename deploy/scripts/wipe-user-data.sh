@@ -75,8 +75,8 @@ clear_tables=(
   client_sync_page_receipts
   operation_logs
   classes
-  roster_batches
-  roster_entries
+  students
+  roster_imports
   teams
   team_members
   team_applications

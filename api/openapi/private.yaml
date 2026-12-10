@@ -25,7 +25,7 @@ tags:
   - name: classes
     description: ORG：班级列表/创建/详情/更新/归档/成员/合并。
   - name: roster-imports
-    description: ORG：名单导入（multipart）、批次列表/详情、COMMITTED 提交、模板下载。
+    description: ORG：名单导入（multipart，上传即生效）、导入日志列表、模板下载。
   - name: teams
     description: TEAM：团队/成员/申请/转让（W3+）。
   - name: oj-accounts
@@ -442,26 +442,27 @@ paths:
     get:
       operationId: getRosterImports
       tags: [roster-imports]
-      summary: 名单批次列表（管理员）
-      description: 按 kind/status 过滤的分页列表；同一 (kind, sha256) 的 PREVIEWED/COMMITTED 批次唯一（07 §3.3）。
+      summary: 名单导入日志列表（管理员）
+      description: |
+        游标分页、按 kind/status 过滤；每次导入一条日志。解析失败也会留一条 FAILED（error_message 仅后台可见）。
       parameters:
         - $ref: './components/pagination.yaml#/parameters/Limit'
         - $ref: './components/pagination.yaml#/parameters/Cursor'
         - name: kind
           in: query
           required: false
-          description: 批次类型过滤。
+          description: 名单类型过滤。
           schema:
-            $ref: './components/enums.yaml#/RosterBatchKind'
+            $ref: './components/enums.yaml#/RosterKind'
         - name: status
           in: query
           required: false
-          description: 批次状态过滤。
+          description: 导入状态过滤（后台首页用 FAILED 查看失败记录）。
           schema:
-            $ref: './components/enums.yaml#/RosterBatchStatus'
+            $ref: './components/enums.yaml#/RosterImportStatus'
       responses:
         '200':
-          description: 批次页
+          description: 导入日志页
           content:
             application/json:
               schema:
@@ -475,11 +476,13 @@ paths:
     post:
       operationId: postRosterImport
       tags: [roster-imports]
-      summary: 上传名单（管理员，multipart）
+      summary: 导入名单（管理员，multipart，立即生效）
       description: |
-        上传 xlsx/csv（≤5MB、≤2000 行、BOM/GBK 兼容）→ 逐人对比「该学生最近一条 committed 记录」→
-        写 PREVIEWED 批次 + entries + diff，返回 201 + Location: /api/roster-imports/{id}。
-        整批校验失败（重复学号/异常行）不半写，返回 422 并给文件+行号。
+        上传 xlsx/csv（≤5MiB、≤2000 行、BOM/GBK 兼容）→ 整份文件校验 → 一个事务内按学号逐行写入
+        org.students（新建或更新）、按需创建/恢复班级、同步已认领用户的班级归属，并记录一条导入日志。
+        没有「预览 / 提交」两步，重复导入同一文件结果不变（计为 unchanged，不返回 409）。
+        解析或行校验失败时整份文件不写入任何学生，返回 422（错误信息含文件名与行号），同时留一条 FAILED 日志。
+        source=JWC（教务处导出）本轮返回 422「教务处名单解析暂未支持」。
       parameters:
         - $ref: './components/security.yaml#/parameters/CsrfToken'
       requestBody:
@@ -490,10 +493,10 @@ paths:
               $ref: '#/components/schemas/RosterImportCreateRequest'
       responses:
         '201':
-          description: 已创建 PREVIEWED 批次
+          description: 导入完成（成功）
           headers:
             Location:
-              description: 批次地址（/api/roster-imports/{id}）。
+              description: 导入日志地址（/api/roster-imports/{id}）。
               schema:
                 type: string
           content:
@@ -506,75 +509,10 @@ paths:
           $ref: './components/errors.yaml#/responses/Unauthenticated'
         '403':
           $ref: './components/errors.yaml#/responses/Forbidden'
-        '409':
-          $ref: './components/errors.yaml#/responses/Conflict'
         '413':
           $ref: './components/errors.yaml#/responses/PayloadTooLarge'
         '415':
           $ref: './components/errors.yaml#/responses/UnsupportedMediaType'
-        '422':
-          $ref: './components/errors.yaml#/responses/Unprocessable'
-  /api/roster-imports/{id}:
-    parameters:
-      - name: id
-        in: path
-        required: true
-        description: 名单批次 UUIDv7。
-        schema:
-          type: string
-          format: uuid
-    get:
-      operationId: getRosterImport
-      tags: [roster-imports]
-      summary: 名单批次详情
-      description: 返回批次汇总与 preview diff；diff 为 null 表示该批次无 diff 快照（需重新上传）。
-      responses:
-        '200':
-          description: 批次详情
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/RosterImport'
-        '400':
-          $ref: './components/errors.yaml#/responses/BadRequest'
-        '401':
-          $ref: './components/errors.yaml#/responses/Unauthenticated'
-        '403':
-          $ref: './components/errors.yaml#/responses/Forbidden'
-        '404':
-          $ref: './components/errors.yaml#/responses/NotFound'
-    patch:
-      operationId: patchRosterImport
-      tags: [roster-imports]
-      summary: 提交名单批次（管理员）
-      description: |
-        仅允许 status=COMMITTED（CAS PREVIEWED→COMMITTED，08 §2.4 #2 / §3）。事务内重算 diff、建缺失班级（同名归档恢复）、
-        写 memberships + committed_at + 审计，返回 200 + 最新汇总。非 PREVIEWED 状态提交返回 409 FAILED_PRECONDITION（不是 409 ALREADY_EXISTS）。
-      parameters:
-        - $ref: './components/security.yaml#/parameters/CsrfToken'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/RosterImportPatchRequest'
-      responses:
-        '200':
-          description: 提交后的批次
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/RosterImport'
-        '400':
-          $ref: './components/errors.yaml#/responses/BadRequest'
-        '401':
-          $ref: './components/errors.yaml#/responses/Unauthenticated'
-        '403':
-          $ref: './components/errors.yaml#/responses/Forbidden'
-        '404':
-          $ref: './components/errors.yaml#/responses/NotFound'
-        '409':
-          $ref: './components/errors.yaml#/responses/FailedPrecondition'
         '422':
           $ref: './components/errors.yaml#/responses/Unprocessable'
   /api/roster-templates:
@@ -591,7 +529,7 @@ paths:
           required: true
           description: 模板类型。
           schema:
-            $ref: './components/enums.yaml#/RosterBatchKind'
+            $ref: './components/enums.yaml#/RosterKind'
         - name: If-None-Match
           in: header
           required: false
@@ -3953,12 +3891,12 @@ components:
       $ref: './components/enums.yaml#/ClassType'
     ClassStatus:
       $ref: './components/enums.yaml#/ClassStatus'
-    RosterBatchKind:
-      $ref: './components/enums.yaml#/RosterBatchKind'
-    RosterBatchStatus:
-      $ref: './components/enums.yaml#/RosterBatchStatus'
-    RosterImportCommitStatus:
-      $ref: './components/enums.yaml#/RosterImportCommitStatus'
+    RosterKind:
+      $ref: './components/enums.yaml#/RosterKind'
+    RosterImportStatus:
+      $ref: './components/enums.yaml#/RosterImportStatus'
+    RosterSource:
+      $ref: './components/enums.yaml#/RosterSource'
     User:
       type: object
       description: 用户投影。字段可见性受 08 §0.1 约束（student_id 仅本人/staff，email 仅 ADMIN；密码/令牌永不返回）。
@@ -4147,55 +4085,46 @@ components:
           description: 迁移的成员数。
     RosterImport:
       type: object
-      description: 名单批次（org.roster_batches）。实现注意：契约字段名 diff 对应数据库列 org.roster_batches.diff（避免与 SQL 关键字/JSON 命名冲突）。
-      required: [id, kind, file_name, file_sha256, status, total_rows, added_rows, updated_rows, unchanged_rows, uploaded_by, created_at]
+      description: 名单导入日志（org.roster_imports）。只记计数与状态，不存文件内容、哈希或差异。
+      required: [id, kind, file_name, total_rows, inserted_rows, updated_rows, unchanged_rows, status, error_message, uploaded_by, created_at]
       additionalProperties: false
       properties:
         id:
           type: string
           format: uuid
         kind:
-          $ref: '#/components/schemas/RosterBatchKind'
+          $ref: '#/components/schemas/RosterKind'
         file_name:
           type: string
           description: 原始文件名。
-        file_size_bytes:
-          type: integer
-          minimum: 1
-          maximum: 5242880
-          description: 文件大小（字节，≤5MiB）。
-        file_sha256:
-          type: string
-          description: 文件 SHA-256（同 kind+sha256 的 PREVIEWED/COMMITTED 批次唯一）。
-        status:
-          $ref: '#/components/schemas/RosterBatchStatus'
         total_rows:
           type: integer
           minimum: 0
-        added_rows:
+          description: 解析出的数据行数（空行不计）。
+        inserted_rows:
           type: integer
           minimum: 0
+          description: 新建学生数。
         updated_rows:
           type: integer
           minimum: 0
+          description: 已存在且本次字段有变化的学生数。
         unchanged_rows:
           type: integer
           minimum: 0
-        diff:
-          type: [object, 'null']
-          description: preview diff 快照；null 表示无快照（需重新上传）。
-          additionalProperties: true
+          description: 已存在且本次字段无变化的学生数。
+        status:
+          $ref: '#/components/schemas/RosterImportStatus'
+        error_message:
+          type: [string, 'null']
+          description: 失败原因（含文件名与行号），仅后台可见；成功为 null。
         uploaded_by:
           type: string
           format: uuid
-          description: 上传者用户 ID。
+          description: 操作人用户 ID。
         created_at:
           type: string
           format: date-time
-        committed_at:
-          type: [string, 'null']
-          format: date-time
-          description: 提交时间；PREVIEWED 为 null。
     RosterImportCreateRequest:
       type: object
       description: 名单上传的 multipart 请求体（xlsx/csv）。
@@ -4203,19 +4132,15 @@ components:
       additionalProperties: false
       properties:
         kind:
-          $ref: '#/components/schemas/RosterBatchKind'
+          $ref: '#/components/schemas/RosterKind'
+        source:
+          allOf:
+            - $ref: '#/components/schemas/RosterSource'
+          description: 名单来源；缺省 TEMPLATE。JWC（教务处导出）本轮返回 422「暂未支持」。
         file:
           type: string
           format: binary
-          description: 名单文件（xlsx/csv，≤5MB、≤2000 行）。
-    RosterImportPatchRequest:
-      type: object
-      description: 提交名单批次；只允许 status=COMMITTED（CAS PREVIEWED→COMMITTED）。
-      required: [status]
-      additionalProperties: false
-      properties:
-        status:
-          $ref: '#/components/schemas/RosterImportCommitStatus'
+          description: 名单文件（xlsx/csv，≤5MiB、≤2000 行）。
     UsersPage:
       description: 游标分页页对象（items 已具体化，link 六字段复用 Page）。
       allOf:
