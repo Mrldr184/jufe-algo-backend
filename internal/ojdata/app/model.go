@@ -169,6 +169,7 @@ type ReadRepo interface {
 	CountPeriodSubmissions(ctx context.Context, userID string, from, to time.Time) (int64, error)
 	CountPeriodAC(ctx context.Context, userID string, from, to time.Time) (int64, error)
 	CountPeriodACSubmits(ctx context.Context, userID string, from, to time.Time) (int64, error)
+	CountPeriodSubmissionsNonLeetCode(ctx context.Context, userID string, from, to time.Time) (int64, error)
 	CountActiveDays(ctx context.Context, userID string, from, to time.Time) (int64, error)
 	LastSubmitAt(ctx context.Context, userID string) (*time.Time, error)
 	ListDailyStats(ctx context.Context, userID string, from, to time.Time) ([]DailyStat, error)

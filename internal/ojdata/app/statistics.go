@@ -59,14 +59,19 @@ func (s *StatisticsService) Statistics(ctx context.Context, principal Principal,
 		return Statistics{}, err
 	}
 	result.LastSubmitAt = last
-	// period_ac_rate (08 §1): numerator = AC submission rows, denominator = the
-	// same period submit count already assembled above (includes the LeetCode
-	// daily aggregate); a zero denominator yields null.
+	// period_ac_rate (08 §1): numerator and denominator are both submission rows,
+	// exclude LeetCode, and come from the same window. The denominator is
+	// deliberately NOT result.PeriodSubmits: that metric adds the LeetCode
+	// platform daily aggregate, which would understate the rate.
 	acSubmits, err := s.repo.CountPeriodACSubmits(ctx, userID, from, to)
 	if err != nil {
 		return Statistics{}, err
 	}
-	result.PeriodACRate = domain.ACRate(acSubmits, result.PeriodSubmits)
+	submits, err := s.repo.CountPeriodSubmissionsNonLeetCode(ctx, userID, from, to)
+	if err != nil {
+		return Statistics{}, err
+	}
+	result.PeriodACRate = domain.ACRate(acSubmits, submits)
 	return result, nil
 }
 

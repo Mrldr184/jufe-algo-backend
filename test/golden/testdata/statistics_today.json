@@ -13,6 +13,6 @@
   "active_days": 1,
   "period": "TODAY",
   "period_ac": 2,
-  "period_ac_rate": 0.2857142857142857,
+  "period_ac_rate": 0.5,
   "period_submits": 7
 }

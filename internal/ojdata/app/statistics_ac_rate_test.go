@@ -44,8 +44,9 @@ func TestStatisticsPeriodACRate(t *testing.T) {
 		t.Fatalf("today period_ac_rate = %v, want 0.8 (4 AC submission rows / 5 rows)", today.PeriodACRate)
 	}
 
-	// The LeetCode daily aggregate joins the denominator (submission_count caliber)
-	// but can never join the numerator (no submission rows).
+	// The LeetCode daily aggregate joins period_submits (submission_count caliber)
+	// but must never join the rate denominator: both sides of the rate come from
+	// the same submissions source and exclude LeetCode.
 	if _, err := pool.Exec(ctx, "INSERT INTO ojdata.platform_daily_stats (user_id, platform, stat_date, submits, updated_at) VALUES ($1, 'LEETCODE', $2, 5, now())",
 		user, time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)); err != nil {
 		t.Fatalf("insert leetcode daily: %v", err)
@@ -57,8 +58,8 @@ func TestStatisticsPeriodACRate(t *testing.T) {
 	if today.PeriodSubmits != 10 {
 		t.Fatalf("today period_submits = %d, want 10 (5 rows + 5 LeetCode aggregate)", today.PeriodSubmits)
 	}
-	if today.PeriodACRate == nil || *today.PeriodACRate != 0.4 {
-		t.Fatalf("today period_ac_rate = %v, want 0.4 (LeetCode only in the denominator)", today.PeriodACRate)
+	if today.PeriodACRate == nil || *today.PeriodACRate != 0.8 {
+		t.Fatalf("today period_ac_rate = %v, want 0.8 (rate denominator excludes the LeetCode aggregate)", today.PeriodACRate)
 	}
 
 	// A window with no submissions returns null, never a fabricated 0.

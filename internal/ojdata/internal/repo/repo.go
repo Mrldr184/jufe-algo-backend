@@ -249,6 +249,18 @@ func (r *Repo) CountPeriodACSubmits(ctx context.Context, userID string, from, to
 	})
 }
 
+// CountPeriodSubmissionsNonLeetCode counts submission rows excluding LeetCode
+// (period_ac_rate denominator, 08 §1: same source as the numerator).
+func (r *Repo) CountPeriodSubmissionsNonLeetCode(ctx context.Context, userID string, from, to time.Time) (int64, error) {
+	uid, err := uuid.Parse(userID)
+	if err != nil {
+		return 0, domain.ErrForbiddenView
+	}
+	return r.queriesFor(ctx).CountPeriodSubmissionsNonLeetCode(ctx, ojdatarepo.CountPeriodSubmissionsNonLeetCodeParams{
+		UserID: uid, FromAt: from, ToAt: to,
+	})
+}
+
 // CountActiveDays counts distinct Shanghai days with submissions.
 func (r *Repo) CountActiveDays(ctx context.Context, userID string, from, to time.Time) (int64, error) {
 	uid, err := uuid.Parse(userID)

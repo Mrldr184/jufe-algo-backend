@@ -13,6 +13,6 @@
   "active_days": 6,
   "period": "YEAR",
   "period_ac": 9,
-  "period_ac_rate": 0.45,
+  "period_ac_rate": 0.75,
   "period_submits": 20
 }

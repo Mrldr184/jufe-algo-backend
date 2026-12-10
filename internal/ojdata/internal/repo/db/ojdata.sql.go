@@ -186,6 +186,30 @@ func (q *Queries) CountPeriodSubmissions(ctx context.Context, arg CountPeriodSub
 	return column_1, err
 }
 
+const countPeriodSubmissionsNonLeetCode = `-- name: CountPeriodSubmissionsNonLeetCode :one
+SELECT count(*)::bigint FROM ojdata.submissions
+WHERE user_id = $1::uuid
+  AND submitted_at >= $2::timestamptz
+  AND submitted_at < $3::timestamptz
+  AND platform <> 'LEETCODE'
+`
+
+type CountPeriodSubmissionsNonLeetCodeParams struct {
+	UserID uuid.UUID `json:"user_id"`
+	FromAt time.Time `json:"from_at"`
+	ToAt   time.Time `json:"to_at"`
+}
+
+// CountPeriodSubmissionsNonLeetCode 是 period_ac_rate 的分母（08 §1）：与
+// CountPeriodACSubmits 同一 submissions 源与窗口过滤，只是不限 verdict；排除力扣。
+// 刻意不复用 period_submits——后者含力扣平台日汇总，会把率算低。
+func (q *Queries) CountPeriodSubmissionsNonLeetCode(ctx context.Context, arg CountPeriodSubmissionsNonLeetCodeParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countPeriodSubmissionsNonLeetCode, arg.UserID, arg.FromAt, arg.ToAt)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countSolvedProblems = `-- name: CountSolvedProblems :one
 SELECT count(*)::bigint FROM ojdata.solved_problems WHERE user_id = $1::uuid
 `
