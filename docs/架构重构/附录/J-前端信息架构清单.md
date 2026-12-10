@@ -47,11 +47,11 @@
 | P04 | 首页（仪表盘 / 公告 / 我的提交 / 近期比赛 四张卡 + 新手引导） | `/` | `pages/home` | home | S A D T | `/api/users/{id}/statistics`（TODAY/WEEK）、`/api/submissions`（最新 5）、`/api/bulletins`（最新 3）、`/api/contests`（最近 3）、`/api/oj-accounts`（新手引导判定） |
 | P05 | 训练（战报 / 热力图 / 趋势 / 平台维度） | `/training` | `pages/training` | stats | S A D T | `/api/users/{id}/statistics`、`/heatmap`（`mode=submit|ac`、`from/to`）、`/platforms` |
 | P06 | 用户主页（他人） | `/users/:id` | `pages/user-profile` | stats + org + team | S A D T | `/api/users/{id}`、`/statistics*`、`/api/classes/{id}/statistics`、`/api/teams/{id}` |
-| P07 | 我的资料（含**成就卡**） | `/me/profile` | `pages/me-profile` | auth + org + oj + stats | S A D（T 无 OJ 段） | `PATCH /api/users/{id}`、`/api/users/{id}/password-resets`、`/api/oj-accounts*`、`/api/users/{id}/statistics`、`GET /api/achievements` |
-| P08 | OJ 绑定与同步进度 | `/me/oj` | `pages/me-oj` | oj | S A D（T 403/隐藏） | `/api/oj-accounts*`、`/api/oj-accounts/{id}/sync-state`、`/api/sync-jobs/{id}`、`/api/plugin-authorizations*` |
+| P07 | 我的资料（含**成就卡**） | `/me/profile` | `pages/me` | auth + org + oj + stats | S A D（T 无 OJ 段） | `PATCH /api/users/{id}`、`/api/users/{id}/password-resets`、`/api/oj-accounts*`、`/api/users/{id}/statistics`、`GET /api/achievements` |
+| P08 | OJ 绑定与同步进度 | `/me/oj` | `pages/me/oj` | oj | S A D（T 403/隐藏） | `/api/oj-accounts*`、`/api/oj-accounts/{id}/sync-state`、`/api/sync-jobs/{id}`、`/api/plugin-authorizations*` |
 | P09 | 插件安装说明 | `/userscript` | `pages/userscript-help` | oj | S A D T（只读） | 无（静态，内容源 `pages/userscript-help`；展示脚本版本与协议要求） |
-| P10 | 我的提交（动态流，游标分页） | `/me/submissions` | `pages/me-submissions` | stats | S A D T | `GET /api/submissions`（游标） |
-| P11 | 我的导出 | `/me/exports` | `pages/my-exports` | export | S A D（T 无导出权限） | `GET /api/export-jobs`、`/api/export-jobs/{id}`、`/api/export-jobs/{id}/file` |
+| P10 | 我的提交（动态流，游标分页） | `/me/submissions` | `pages/me/submissions` | stats | S A D T | `GET /api/submissions`（游标） |
+| P11 | 我的导出 | `/me/exports` | `pages/exports` | export | S A D（T 无导出权限） | `GET /api/export-jobs`、`/api/export-jobs/{id}`、`/api/export-jobs/{id}/file` |
 | P12 | 我的收藏 | `/me/favorites` | `pages/favorites` | culture | S A D T | `GET /api/culture/articles`（`favorited=me`） |
 
 ### 1.3 全站浏览
@@ -62,21 +62,21 @@
 | P14 | 班级详情 | `/classes/:id` | `pages/class-detail` | stats + org + rank | S A D T（只读） | `GET /api/classes/{id}`、`/statistics`、`/members` |
 | P15 | 团队列表 | `/teams` | `pages/teams` | team | S A D（T 只读） | `GET /api/teams`、`GET /api/team-applications` |
 | —（扩展） | 我的入队申请（组长待审批） | `/teams/applications` | `pages/teams/TeamApplicationsPage.vue` | team | S A D | `GET /api/team-applications`、`PATCH /api/team-applications/{id}`、`POST /api/team-applications/{id}/viewed`、`DELETE /api/team-applications/{id}`（**扩展，不计入 41 页**） |
-| P16 | 团队详情 | `/teams/:id` | `pages/team-detail` | team + stats + rank | S A D T（T 只读） | `/api/teams/{id}`、`/members`、`/statistics`、`/api/team-applications`、`/api/team-ownership-transfers` |
+| P16 | 团队详情 | `/teams/:id` | `pages/teams` | team + stats + rank | S A D T（T 只读） | `/api/teams/{id}`、`/members`、`/statistics`、`/api/team-applications`、`/api/team-ownership-transfers` |
 | P17 | 任务列表 | `/tasks` | `pages/tasks` | task | S A D T | `GET /api/tasks`（scope）、`/api/task-badge-counts` |
-| P18 | 任务详情 | `/tasks/:id` | `pages/task-detail` | task + stats | 参与者/创建者/staff | `/api/tasks/{id}`、`/statistics`、`/checks`、`/progress`、`/api/task-targets/{type}/{id}/summary` |
-| P19 | 任务表单（新建/编辑） | `/tasks/new`、`/tasks/:id/edit` | `pages/task-form` | task + org + team | 按 08 §0.1 `task.create_*` | `POST/PATCH /api/tasks*`、`/api/classes`、`/api/teams`、`POST /api/problems/resolve`（粘贴解析） |
+| P18 | 任务详情 | `/tasks/:id` | `pages/tasks` | task + stats | 参与者/创建者/staff | `/api/tasks/{id}`、`/statistics`、`/checks`、`/progress`、`/api/task-targets/{type}/{id}/summary` |
+| P19 | 任务表单（新建/编辑） | `/tasks/new`、`/tasks/:id/edit` | `pages/tasks` | task + org + team | 按 08 §0.1 `task.create_*` | `POST/PATCH /api/tasks*`、`/api/classes`、`/api/teams`、`POST /api/problems/resolve`（粘贴解析） |
 | P20 | 比赛（单页三 Tab：我参加过的 / 全部比赛 / 赛历） | `/contests`（`?tab=`：joined / all / calendar） | `pages/contests` | contest | S A D T | `GET /api/contests`、`GET /api/contest-calendar` |
-| P21 | 比赛详情（排行榜） | `/contests/:id` | `pages/contest-detail` | contest + rank | S A D T | `GET /api/contests/{id}/matrix` |
+| P21 | 比赛详情（排行榜） | `/contests/:id` | `pages/contests` | contest + rank | S A D T | `GET /api/contests/{id}/matrix` |
 | P23 | 文化列表 | `/culture` | `pages/culture` | culture | S A D T | `GET /api/culture/articles` |
-| P24 | 文化详情 | `/culture/:id` | `pages/culture-detail` | culture | S A D T | `/api/culture/articles/{id}`、`/likes`、`/favorites` |
-| P25 | 文化投稿/编辑 | `/culture/new`、`/culture/:id/edit` | `pages/culture-form` | culture | S（投稿）/A D T（直接发布） | `POST/PATCH /api/culture/articles*`、`POST /api/culture/assets` |
-| P26 | 文化审核 | `/culture/review` | `pages/culture-review` | culture | A D T | `GET /api/culture/articles?status=PENDING`、`PATCH .../{id}` |
-| P27 | 荣誉墙 | `/culture/honors` | `pages/culture-honors` | culture | S A D T（写 D/T） | `GET/POST/PATCH/DELETE /api/culture/honors` |
-| P28 | 公告 | `/bulletins` | `pages/bulletins` | content | S A D T（写 A D T） | `GET /api/bulletins` |
+| P24 | 文化详情 | `/culture/:id` | `pages/culture` | culture | S A D T | `/api/culture/articles/{id}`、`/likes`、`/favorites` |
+| P25 | 文化投稿/编辑 | `/culture/new`、`/culture/:id/edit` | `pages/culture` | culture | S（投稿）/A D T（直接发布） | `POST/PATCH /api/culture/articles*`、`POST /api/culture/assets` |
+| P26 | 文化审核 | `/culture/review` | `pages/culture` | culture | A D T | `GET /api/culture/articles?status=PENDING`、`PATCH .../{id}` |
+| P27 | 荣誉墙 | `/culture/honors` | `pages/culture` | culture | S A D T（写 D/T） | `GET/POST/PATCH/DELETE /api/culture/honors` |
+| P28 | 公告 | `/bulletins` | `pages/content/bulletins` | content | S A D T（写 A D T） | `GET /api/bulletins` |
 | —（扩展） | 群发新建（异步投递 + 轮询确认） | `/broadcasts/new` | `pages/content/broadcasts/BroadcastComposePage.vue` | content | A D T（staff） | `POST /api/broadcasts`、`GET /api/broadcasts?scope=sent`（**扩展，不计入 41 页**） |
 | —（扩展） | 通知中心（群发投递收件箱） | `/messages/notifications` | `pages/content/notifications/NotificationsPage.vue` | content | S A D T | `GET /api/broadcasts?scope=received`、`PATCH /api/broadcasts/{id}/read`、`GET /api/content/unread-counts`（**扩展，不计入 41 页**） |
-| P29 | 消息中心（**完整会话**：列表+消息+已读+未读红点；可从用户主页 / 团队成员 / 班级成员发起） | `/messages`、`/messages/:conversationId` | `pages/messages` | content | S A D T | `GET /api/conversations`、`/api/conversations/{id}/messages`、`POST /api/broadcasts`（staff） |
+| P29 | 消息中心（**完整会话**：列表+消息+已读+未读红点；可从用户主页 / 团队成员 / 班级成员发起） | `/messages`、`/messages/:conversationId` | `pages/content/messages` | content | S A D T | `GET /api/conversations`、`/api/conversations/{id}/messages`、`POST /api/broadcasts`（staff） |
 | P30 | 全组状态（CoachOverview） | `/coach/overview` | `pages/coach-overview` | stats + org | A D T（staff） | `GET /api/classes`、`/api/classes/{id}/statistics`、`/api/users/{id}/statistics`、`/api/rankings?scope=CLASS` |
 | P31 | 403 无权限 | `/403` | `pages/forbidden` | 无（`shared/ui` NoPermission） | 全员 | 无 |
 | P32 | 404 兜底 | `/:pathMatch(.*)*` | `pages/not-found` | 无 | 全员 | 无 |
@@ -350,7 +350,7 @@
 | Bulletin.vue | `/bulletin` | P28 + P29（公告与私信拆分） |
 | plugin/SyncAuthorize.vue | `/plugin/sync/authorize` | P03（`/plugin/authorize`） |
 | NotFound.vue | `/:pathMatch(.*)*` | P32 |
-| Dashboard/*.vue（12） | `/dashboard/*` | A01~A11（A05 名单预览并入 A04；Layout 归 `pages/admin/layout`） |
+| Dashboard/*.vue（12） | `/dashboard/*` | A01~A11（A05 名单预览并入 A04；Layout 归 `app/layout`） |
 | （无） | — | P08、P09、P31（3 个新增页）+ §1.5 四个全局态 |
 
 **结论**：旧 42 个 view 100% 有归属，无未归属页面。
