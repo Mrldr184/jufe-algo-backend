@@ -77,6 +77,12 @@ location /userscript/ {
     }
 }
 
+# /userscript（无尾斜杠）是前端「插件安装说明」SPA 路由；上面的静态前缀只吃 /userscript/。
+# 不加精确匹配时，下面 SPA 的 $uri/ 会把它 301 到 /userscript/，再被静态块 404。
+location = /userscript {
+    try_files /index.html =404;
+}
+
 # ---- SPA 兜底：前端构建产物 ------------------------------------------------
 location / {
     try_files $uri $uri/ /index.html;
