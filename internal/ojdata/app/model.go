@@ -92,11 +92,14 @@ type SubmissionQuery struct {
 
 // Statistics is the /statistics response projection (08 §1).
 type Statistics struct {
-	UserID         string
-	Period         string
-	CareerAC       int64
-	PeriodAC       int64
-	PeriodSubmits  int64
+	UserID        string
+	Period        string
+	CareerAC      int64
+	PeriodAC      int64
+	PeriodSubmits int64
+	// PeriodACRate is the 08 §1 AC rate (AC submission rows / period submits);
+	// nil when the denominator is zero (JSON null, never a fabricated 0).
+	PeriodACRate   *float64
 	SolvedProblems int64
 	ActiveDays     int64
 	LastSubmitAt   *time.Time
@@ -165,6 +168,7 @@ type ReadRepo interface {
 	PlatformStats(ctx context.Context, userID string) ([]PlatformStatRow, error)
 	CountPeriodSubmissions(ctx context.Context, userID string, from, to time.Time) (int64, error)
 	CountPeriodAC(ctx context.Context, userID string, from, to time.Time) (int64, error)
+	CountPeriodACSubmits(ctx context.Context, userID string, from, to time.Time) (int64, error)
 	CountActiveDays(ctx context.Context, userID string, from, to time.Time) (int64, error)
 	LastSubmitAt(ctx context.Context, userID string) (*time.Time, error)
 	ListDailyStats(ctx context.Context, userID string, from, to time.Time) ([]DailyStat, error)

@@ -231,6 +231,17 @@ func CareerAC(nonLeetCodeSolved int64, leetCodeTotalAC int64, leetCodeSolved int
 	return nonLeetCodeSolved + leetcode
 }
 
+// ACRate applies the 08 §1 period_ac_rate caliber: AC submission rows over period
+// submission rows (both submit-level). A zero denominator returns nil so the API
+// emits null instead of a fabricated 0.
+func ACRate(acSubmits, submits int64) *float64 {
+	if submits <= 0 {
+		return nil
+	}
+	rate := float64(acSubmits) / float64(submits)
+	return &rate
+}
+
 // Availability describes which dimensions are trustworthy (08 §1 力扣例外).
 type Availability struct {
 	SubmitHistoryAvailable bool

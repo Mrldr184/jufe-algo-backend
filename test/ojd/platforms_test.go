@@ -40,6 +40,9 @@ func (f *fakeReadRepo) CountPeriodSubmissions(ctx context.Context, userID string
 func (f *fakeReadRepo) CountPeriodAC(ctx context.Context, userID string, from, to time.Time) (int64, error) {
 	return 0, nil
 }
+func (f *fakeReadRepo) CountPeriodACSubmits(ctx context.Context, userID string, from, to time.Time) (int64, error) {
+	return 0, nil
+}
 func (f *fakeReadRepo) CountActiveDays(ctx context.Context, userID string, from, to time.Time) (int64, error) {
 	return 0, nil
 }

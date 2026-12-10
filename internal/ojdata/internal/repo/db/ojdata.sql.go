@@ -142,6 +142,30 @@ func (q *Queries) CountPeriodAC(ctx context.Context, arg CountPeriodACParams) (i
 	return column_1, err
 }
 
+const countPeriodACSubmits = `-- name: CountPeriodACSubmits :one
+SELECT count(*)::bigint FROM ojdata.submissions
+WHERE user_id = $1::uuid
+  AND verdict = 'AC'
+  AND submitted_at >= $2::timestamptz
+  AND submitted_at < $3::timestamptz
+  AND platform <> 'LEETCODE'
+`
+
+type CountPeriodACSubmitsParams struct {
+	UserID uuid.UUID `json:"user_id"`
+	FromAt time.Time `json:"from_at"`
+	ToAt   time.Time `json:"to_at"`
+}
+
+// CountPeriodACSubmits 是 period_ac_rate 的分子（08 §1）：与 CountPeriodAC 同一
+// user/窗口/verdict/platform 过滤，但数 AC 提交行而不是 distinct 题目。
+func (q *Queries) CountPeriodACSubmits(ctx context.Context, arg CountPeriodACSubmitsParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countPeriodACSubmits, arg.UserID, arg.FromAt, arg.ToAt)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const countPeriodSubmissions = `-- name: CountPeriodSubmissions :one
 SELECT count(*)::bigint FROM ojdata.submissions
 WHERE user_id = $1::uuid

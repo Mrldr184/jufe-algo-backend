@@ -238,6 +238,17 @@ func (r *Repo) CountPeriodAC(ctx context.Context, userID string, from, to time.T
 	})
 }
 
+// CountPeriodACSubmits counts AC submission rows (period_ac_rate numerator, 08 §1).
+func (r *Repo) CountPeriodACSubmits(ctx context.Context, userID string, from, to time.Time) (int64, error) {
+	uid, err := uuid.Parse(userID)
+	if err != nil {
+		return 0, domain.ErrForbiddenView
+	}
+	return r.queriesFor(ctx).CountPeriodACSubmits(ctx, ojdatarepo.CountPeriodACSubmitsParams{
+		UserID: uid, FromAt: from, ToAt: to,
+	})
+}
+
 // CountActiveDays counts distinct Shanghai days with submissions.
 func (r *Repo) CountActiveDays(ctx context.Context, userID string, from, to time.Time) (int64, error) {
 	uid, err := uuid.Parse(userID)

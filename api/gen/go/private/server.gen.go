@@ -3960,8 +3960,13 @@ type UserStatistics struct {
 	//
 	//
 	// Example: CAREER
-	Period         StatsPeriod        `json:"period"`
-	PeriodAc       int                `json:"period_ac"`
+	Period   StatsPeriod `json:"period"`
+	PeriodAc int         `json:"period_ac"`
+
+	// PeriodAcRate 周期 AC 率 = 周期内 AC 提交数 ÷ 周期提交数（08 §1 period_ac_rate；两者同为提交级、
+	// 同一 submissions 源）。分子排除力扣（无提交流水），由 availability.excluded_platforms
+	// 声明；**分母为 0 时为 null**，不用 0 冒充；不在 required 内（向后兼容）。
+	PeriodAcRate   *float64           `json:"period_ac_rate"`
 	PeriodSubmits  int                `json:"period_submits"`
 	SolvedProblems *int               `json:"solved_problems,omitempty"`
 	UserId         openapi_types.UUID `json:"user_id"`

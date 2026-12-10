@@ -300,6 +300,7 @@ func mapStatistics(s app.Statistics) privateapi.UserStatistics {
 	return privateapi.UserStatistics{
 		UserId: uuidOf(s.UserID), Period: privateapi.StatsPeriod(s.Period),
 		CareerAc: int(s.CareerAC), PeriodAc: int(s.PeriodAC), PeriodSubmits: int(s.PeriodSubmits),
+		PeriodAcRate:   s.PeriodACRate,
 		SolvedProblems: &solved, ActiveDays: &active, LastSubmitAt: s.LastSubmitAt,
 		Availability: &availability,
 	}

@@ -138,6 +138,16 @@ SELECT count(*)::bigint FROM (
       AND platform <> 'LEETCODE'
 ) x;
 
+-- CountPeriodACSubmits 是 period_ac_rate 的分子（08 §1）：与 CountPeriodAC 同一
+-- user/窗口/verdict/platform 过滤，但数 AC 提交行而不是 distinct 题目。
+-- name: CountPeriodACSubmits :one
+SELECT count(*)::bigint FROM ojdata.submissions
+WHERE user_id = sqlc.arg(user_id)::uuid
+  AND verdict = 'AC'
+  AND submitted_at >= sqlc.arg(from_at)::timestamptz
+  AND submitted_at < sqlc.arg(to_at)::timestamptz
+  AND platform <> 'LEETCODE';
+
 -- name: CountActiveDays :one
 SELECT count(DISTINCT (submitted_at AT TIME ZONE 'Asia/Shanghai')::date)::bigint
 FROM ojdata.submissions
