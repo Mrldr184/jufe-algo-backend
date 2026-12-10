@@ -180,15 +180,20 @@ func registerOJDWorkers(workers *river.Workers, module *ojdata.Module) {
 	if module.SignalsWorker != nil {
 		river.AddWorker(workers, module.SignalsWorker)
 	}
+	if module.ContestBackfillWorker != nil {
+		river.AddWorker(workers, module.ContestBackfillWorker)
+	}
 }
 
-// ojdPeriodicJobs returns OJD's periodic jobs: the 60s ranking snapshot (07 §6) and
-// the hourly achievement Signals recompute (SIGNALS-SPEC §4). Both carry RunOnStart
-// so a fresh deployment fills the read model immediately.
+// ojdPeriodicJobs returns OJD's periodic jobs: the 60s ranking snapshot (07 §6),
+// the hourly achievement Signals recompute (SIGNALS-SPEC §4) and the hourly contest
+// backfill (08 §2.16「参赛记录来源」). All carry RunOnStart so a fresh deployment
+// fills the read model immediately.
 func ojdPeriodicJobs() []*river.PeriodicJob {
 	return []*river.PeriodicJob{
 		ojdataworker.PeriodicJob(riverRankingInterval),
 		ojdataworker.SignalsPeriodicJob(),
+		ojdataworker.ContestBackfillPeriodicJob(),
 	}
 }
 

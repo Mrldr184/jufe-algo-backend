@@ -153,6 +153,7 @@ CREATE INDEX idx_ranking_entries_week_score ON ojdata.ranking_entries USING btre
 CREATE INDEX idx_ranking_snapshots_expires ON ojdata.ranking_snapshots USING btree (expires_at);
 CREATE INDEX idx_ranking_snapshots_scope ON ojdata.ranking_snapshots USING btree (scope_type, scope_id, period, generated_at DESC);
 CREATE INDEX idx_solved_problems_platform_problem ON ojdata.solved_problems USING btree (platform, problem_key);
+CREATE INDEX idx_submissions_platform_contest ON ojdata.submissions USING btree (platform, contest_id);
 CREATE INDEX idx_submissions_platform_problem ON ojdata.submissions USING btree (platform, problem_key);
 CREATE INDEX idx_submissions_user_platform_problem ON ojdata.submissions USING btree (user_id, platform, problem_key);
 CREATE INDEX idx_submissions_user_submitted ON ojdata.submissions USING btree (user_id, submitted_at DESC);

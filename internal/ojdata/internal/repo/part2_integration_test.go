@@ -8,8 +8,6 @@ import (
 	"context"
 	"io"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -35,20 +33,13 @@ func newStackWithDB(t *testing.T, now time.Time) (*app.IngestService, *repo.Repo
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	dsn := testutil.NewTestDatabase(t)
-	migration := filepath.Join(testutil.ModuleRoot(t), "migrations", "00001_init.sql")
-	sqlBytes, err := os.ReadFile(migration)
-	if err != nil {
-		t.Fatalf("read migration: %v", err)
-	}
+	testutil.ApplyMigrations(t, dsn)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	database, err := db.New(ctx, db.Config{URL: dsn}, logger)
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
 	t.Cleanup(database.Close)
-	if _, err := database.Pool().Exec(ctx, string(sqlBytes)); err != nil {
-		t.Fatalf("apply migration: %v", err)
-	}
 	store := repo.New(database.Pool())
 	ingest := app.NewIngestService(store, database, part2Clock{now: now}, itIDs{})
 	return ingest, store, database.Pool(), database

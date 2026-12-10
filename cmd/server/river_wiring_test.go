@@ -31,8 +31,9 @@ func wiringLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discar
 // registration, never Work.
 func testOJDataModule(logger *slog.Logger) *ojdata.Module {
 	return &ojdata.Module{
-		RankingWorker: ojdataworker.NewRankingWorker(nil, logger),
-		SignalsWorker: ojdataworker.NewSignalsWorker(nil, logger),
+		RankingWorker:         ojdataworker.NewRankingWorker(nil, logger),
+		SignalsWorker:         ojdataworker.NewSignalsWorker(nil, logger),
+		ContestBackfillWorker: ojdataworker.NewContestBackfillWorker(nil, logger),
 	}
 }
 
@@ -54,6 +55,8 @@ func expectRegistered(t *testing.T, workers *river.Workers, kind string, worker 
 	case *ojdataworker.RankingWorker:
 		requireDuplicate(t, kind, river.AddWorkerSafely(workers, typed))
 	case *ojdataworker.SignalsWorker:
+		requireDuplicate(t, kind, river.AddWorkerSafely(workers, typed))
+	case *ojdataworker.ContestBackfillWorker:
 		requireDuplicate(t, kind, river.AddWorkerSafely(workers, typed))
 	default:
 		t.Fatalf("expectRegistered: unsupported worker type %T", worker)
@@ -86,6 +89,7 @@ func TestRiverWorkerRegistryCoversEveryKind(t *testing.T) {
 	expectRegistered(t, workers, ojiCalendarKind, &ojiCalendarWorker{logger: logger})
 	expectRegistered(t, workers, "ojdata_refresh_rankings", ojdataworker.NewRankingWorker(nil, logger))
 	expectRegistered(t, workers, "ojdata_signals_refresh", ojdataworker.NewSignalsWorker(nil, logger))
+	expectRegistered(t, workers, "ojdata_contest_backfill", ojdataworker.NewContestBackfillWorker(nil, logger))
 }
 
 // TestRiverPeriodicJobsAreUniqueAndComplete covers ID 唯一性与必填字段。

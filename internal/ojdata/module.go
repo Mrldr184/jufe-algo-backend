@@ -50,12 +50,16 @@ type Module struct {
 	RankingWorker *worker.RankingWorker
 	SignalsWorker *worker.SignalsWorker
 	Signals       *app.SignalsService
-	Submissions   *app.SubmissionService
-	Statistics    *app.StatisticsService
-	Ingest        *app.IngestService
-	Resolve       *app.ResolveService
-	Rankings      *app.RankingService
-	Contests      *app.ContestService
+	// ContestBackfill materializes contests/participations from the calendar and
+	// stored submissions (08 §2.16「参赛记录来源」); the worker runs it hourly.
+	ContestBackfill       *app.ContestBackfillService
+	ContestBackfillWorker *worker.ContestBackfillWorker
+	Submissions           *app.SubmissionService
+	Statistics            *app.StatisticsService
+	Ingest                *app.IngestService
+	Resolve               *app.ResolveService
+	Rankings              *app.RankingService
+	Contests              *app.ContestService
 	// ContestWriter is the narrow write port OJI/workers use to upsert contests
 	// and participation rows (08 §2.16). It is not an HTTP surface.
 	ContestWriter app.ContestWriter
@@ -105,18 +109,20 @@ func New(deps Deps) *Module {
 		signalSink = achievements
 	}
 	signals := app.NewSignalsService(store, deps.Clock, signalSink, deps.Logger)
+	contestBackfill := app.NewContestBackfillService(store, deps.TxRunner, deps.Clock)
 	teamStats := app.NewTeamStatsService(deps.Teams, store, deps.Clock)
 	classStats := app.NewClassStatisticsService(deps.ClassMembers, store, store, store, deps.Clock)
 	handler := ojdatahttp.New(submissions, statistics, rankings, contests, resolve, deps.Principal, deps.Clock)
 	return &Module{Handler: handler, Purger: store, TeamStats: &TeamStatsOJDHandler{inner: ojdatahttp.NewTeamStatsHandler(teamStats, deps.Principal)},
 		ClassStats:   &ClassStatsOJDHandler{inner: ojdatahttp.NewClassStatsHandler(classStats, deps.Principal)},
 		ClassMembers: deps.ClassMembers, Achievements: &AchievementOJDHandler{inner: ojdatahttp.NewAchievementHandler(achievements, deps.Principal)},
-		Export:        app.NewExportService(store),
-		Private:       newPrivateOJDHandler(handler),
-		RankingWorker: worker.NewRankingWorker(rankings, deps.Logger),
-		SignalsWorker: worker.NewSignalsWorker(signals, deps.Logger),
-		Signals:       signals,
-		Submissions:   submissions, Statistics: statistics, Ingest: ingest, Resolve: resolve,
+		Export:          app.NewExportService(store),
+		Private:         newPrivateOJDHandler(handler),
+		RankingWorker:   worker.NewRankingWorker(rankings, deps.Logger),
+		SignalsWorker:   worker.NewSignalsWorker(signals, deps.Logger),
+		Signals:         signals,
+		ContestBackfill: contestBackfill, ContestBackfillWorker: worker.NewContestBackfillWorker(contestBackfill, deps.Logger),
+		Submissions: submissions, Statistics: statistics, Ingest: ingest, Resolve: resolve,
 		Rankings: rankings, Contests: contests, ContestWriter: contestWriter,
 		ContestAggregates: contestAggregates, AchievementSink: achievements,
 		TaskJudge: store, UserPurger: store}
