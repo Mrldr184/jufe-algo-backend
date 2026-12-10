@@ -97,7 +97,7 @@ responses:
               code: NOT_FOUND
               trace_id: 0192f0c4-7a3b-7c4d-8e9f-0123456789ab
   Conflict:
-    description: 重复资源（409 ALREADY_EXISTS）；如班级重名、名单文件重复、重复合并。
+    description: 重复资源（409 ALREADY_EXISTS）；如班级重名、团队重名、重复认领。
     content:
       application/problem+json:
         schema:
@@ -114,7 +114,7 @@ responses:
               code: ALREADY_EXISTS
               trace_id: 0192f0c4-7a3b-7c4d-8e9f-0123456789ab
   FailedPrecondition:
-    description: 当前状态不允许该操作（409 FAILED_PRECONDITION）；如班级仍有成员却要归档、非 PREVIEWED 批次要提交。
+    description: 当前状态不允许该操作（409 FAILED_PRECONDITION）；如班级仍有学生或成员却要归档、合并的源班已归档。
     content:
       application/problem+json:
         schema:

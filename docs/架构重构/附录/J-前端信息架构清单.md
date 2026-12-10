@@ -10,8 +10,8 @@
 
 | 项 | 结论 |
 | --- | --- |
-| 页面总数 | **41 个路由级页面** = 用户侧 31（P01~P32；P22 赛历已并入 P20）+ 后台 10（A01~A11，A05 名单预览/确认页取消（后台名单导入改为上传即生效），A08 复用 P26 组件）；**另有 4 条扩展路由**（`/teams/applications`、`/messages/notifications`、`/broadcasts/new`、`/dashboard/sync-jobs`），**不计入 41 页**；实现以 `src/app/router/index.ts` 为准（A05 页删除后为 **52 条路由记录**） |
-| pages 目录 | 41 个 `src/pages/<kebab>/`（`pages/admin/*` 10 个） |
+| 页面总数 | **41 个路由级页面** = 用户侧 31（P01~P32；P22 赛历已并入 P20）+ 后台 10（A01~A11，A05 名单预览/确认页已取消，A08 复用 P26 组件）；**另有 4 条扩展路由**（`/teams/applications`、`/messages/notifications`、`/broadcasts/new`、`/dashboard/sync-jobs`），**不计入 41 页**；实现以 `src/app/router/index.ts` 为准（按路由表中带页面组件的记录计 **51 条路由**） |
+| pages 目录 | 顶层 21 个页面目录（另有 `__tests__`）；`pages/admin/*` 13 个页面目录；页面组件 49 个（47 个直接挂在路由上，2 个是系统页嵌入子页） |
 | 外壳 | 无顶栏；侧栏 260px（>860 可折叠为 72px 图标栏，≤860 变抽屉）；6 组菜单可折叠；内容区最大 1200px 居中；页面标题由面包屑末级承担（`shared/ui/PageHeader`） |
 | 全局态 | 4 个非路由态（500 异常 / 401 会话过期 / 维护降级 / 加载骨架） |
 | features | **13 个（设计口径）**：auth / users / org / team / oj / stats / rank / contest / task / culture / content / export / admin（实现落地为 16 个目录，见 §3.1） |
@@ -28,7 +28,7 @@
 ## 1. 页面主表
 
 > 角色 S=学生 A=助教 D=管理员 T=教师（08 §0）。五态 = 空/加载/错误/无权限/长文本（见 §5）。移动 = ≤640 断点要点。
-> **路由口径**：41 页为目标 IA；实现以 `src/app/router/index.ts` 为准（A05 页删除后 **52 条路由记录**，含扩展路由、子路由与旧 `/admin/*` 永久 redirect）。扩展路由在表内以 `—（扩展）` 标注、**不计入 41 页**。
+> **路由口径**：41 页为目标 IA；实现以 `src/app/router/index.ts` 为准（路由表中带页面组件的记录 **51 条**，另有扩展路由、子路由与旧 `/admin/*` 永久 redirect）。扩展路由在表内以 `—（扩展）` 标注、**不计入 41 页**。
 
 ### 1.1 公开页（`meta.public`，无会话）
 
@@ -185,7 +185,7 @@
 | --- | --- | --- | --- | --- |
 | `auth` | IAM | 登录/登出/会话、认领注册、教师注册、改密 | `useSessionQuery`（staleTime 长、401 不重试）、`useLoginMutation` | 登录表单、注册双 Tab、改密卡 |
 | `users` | IAM | 用户列表/详情/更新/重置密码/状态与角色 | `useUserQuery`、`useUsersQuery` | 用户卡、重置密码弹窗、角色/状态选择器 |
-| `org` | ORG | 班级 CRUD/合并/成员、名单导入（上传即生效）、导入记录、模板下载 | `useClassesQuery`、`useClassMembersQuery`、`useRosterImportsQuery` | 班级选择器、导入记录表、上传组件 |
+| `org` | ORG | 班级 CRUD/合并/成员、名单导入（上传即生效）、导入记录、模板下载 | `useAdminClasses`（班级）、`useRosterImports`（导入日志） | 班级选择器、导入记录表、上传组件 |
 | `team` | TEAM | 团队 CRUD、成员、申请审批、转让 | `useTeamsQuery`、`useTeamDetailQuery`、`useMyApplicationQuery` | 团队卡、申请弹窗、成员表 |
 | `oj` | OJI | OJ 绑定/换绑/解绑、sync-state、插件授权码、同步进度 | `useOjAccounts`、`useSyncState`（显式轮询 + 页面隐藏暂停） | OJ 绑定行、插件授权卡、进度条 |
 | `stats` | OJD | 个人统计/热力图/平台、提交流、班级统计、成就 | `useUserStatisticsQuery`、`useHeatmapQuery`、`useSubmissionsInfiniteQuery`、`useAchievementsQuery` | 战报条、热力图卡、平台明细、趋势图、成就卡 |
