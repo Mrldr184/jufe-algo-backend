@@ -93,7 +93,7 @@
 | 1 | 29 条流水类只扫最近 ≤1000 条提交，连续/峰值/首末次/日历类失真 | Profile.vue:1538-1565 | 新后端用全历史 `ojdata.submissions` 或日聚合；golden 覆盖活跃用户 |
 | 2 | 团队成就 members 的 submitTotal/waTotal 恒 0，little-jail-bro/ququ-chan 恒不解锁 | Profile.vue:1149-1156 | TEAM Reader + OJD 聚合真实成员 AC/WA/提交；验收覆盖 |
 | 3 | 全站类快照 hash 不含 nightAcPercentile/siteContexts，server 成就解锁不写快照，解锁率系统性偏低 | Profile.vue:1183-1200 vs 1101-1168 | reporting 作业统一计算 9 条全站规则并写 unlocks |
-| 4 | localStorage 永久解锁覆盖全部 48 条（不只 permanent:true），无版本/审计，换设备丢历史 | Profile.vue:1097-1127 | greenfield 不导入旧 localStorage（ADR-016）；后端表为准，首次上线按全历史回填一次 |
+| 4 | localStorage 永久解锁覆盖全部 48 条（不只 permanent:true），无版本/审计，换设备丢历史 | Profile.vue:1097-1127 | greenfield 不导入旧 localStorage（ADR-016）；后端表为准，首次上线按全历史补算一次 |
 | 5 | AC 率混源：分子=窗口 AC 条数、分母=生涯提交 | v11:460-462 | 统一用 reporting 口径（AC 率 = AC 提交/总提交，窗口与全期分列）；成就阈值按新口径重算并 golden |
 | 6 | 全站 SQL 无 status/role/is_test 过滤；解锁率分母=访问过个人页的快照数；global-snapshot 登录即可读全区 userId | http.go:246-254 | 资格统一用 08 §1（ACTIVE/deleted_at NULL/非教师/非测试号）；全局接口按角色返回，禁止泄露全站 userId |
 
@@ -103,7 +103,7 @@
 2. `iam.users` 增列 `password_change_count int NOT NULL DEFAULT 0`（健忘症 #48）；改密用例 +1。
 3. 全站分布不落表：每个 reporting 周期从 iam/org/team/ojdata 计算（ADR-019 白名单），写 unlocks；需要调试时可临时导出 JSON，不建长期缓存表。
 4. 隐藏成就 API：未解锁不返回条件/描述；已解锁返回名称+描述+解锁时间；非隐藏返回进度。前端只存展示元数据。
-5. 旧 localStorage 不导入；如需展示“历史解锁”，由后端按全历史重算后回填（source=BACKFILL）。
+5. 旧 localStorage 不导入；如需展示“历史解锁”，由后端按全历史重算后补录（source=BACKFILL）。
 
 ## 7. 产品决策（默认）
 
@@ -126,4 +126,4 @@
 
 - 旧实现的 `hiddenDescription`、稀有度/颜色只是展示元数据，不参与规则；迁移时原样保留即可。
 - 部分全站指标旧后端已有 `achievement/global-snapshot`；新 reporting 作业需覆盖：全站提交/AC 率百分位、中位数、日 WA/提交第一、今日提交第一/AC 率前 1%、夜间 AC 百分位、错峰百分位、唯一 AC 分钟。
-- 成就解锁是否“补发历史”待定：建议首次上线按全历史计算一次回填，不写前端。
+- 成就解锁是否“补发历史”待定：建议首次上线按全历史计算一次并补录，不写前端。

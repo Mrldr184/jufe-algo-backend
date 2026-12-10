@@ -118,7 +118,7 @@ type strictHandlers struct {
 6. 路由：public/private 两个 StrictHandler + ServeMux；`/healthz` 独立。
 7. 信号：`signal.NotifyContext(SIGTERM/SIGINT)` → HTTP Shutdown(≤10s) → River.Stop(≤15s，SoftStopTimeout=15s，超时 StopAndCancel) → pgxpool.Close。
 
-注意：OJD 构造时需要 IAM/ORG/TEAM 的 Reader，OJI 构造时需要 OJD Writer；上述顺序已避开环。**删号 Purger 是典型倒置**：IAM 只定义 `Purger` 接口；cmd/server 先构造 8 域 + reporting 的 Purger，最后构造 `iam.DeleteService` 并注入 IAM handler（不要包级注册表）。若某域构造需要回填接口（如 ADM audit），同样「先定义接口、实现后注入」，不允许包级全局。
+注意：OJD 构造时需要 IAM/ORG/TEAM 的 Reader，OJI 构造时需要 OJD Writer；上述顺序已避开环。**删号 Purger 是典型倒置**：IAM 只定义 `Purger` 接口；cmd/server 先构造 8 域 + reporting 的 Purger，最后构造 `iam.DeleteService` 并注入 IAM handler（不要包级注册表）。若某域构造需要事后注入的接口（如 ADM audit），同样「先定义接口、实现后注入」，不允许包级全局。
 
 ## 6. 环境变量与配置（默认）
 
@@ -284,7 +284,7 @@ WantedBy=multi-user.target
 
 | # | 风险 | 触发点 | 先手 |
 | --- | --- | --- | --- |
-| 1 | 20 万 submissions 写入/统计慢 | ingest 批量 upsert、排行榜聚合 | 批量 upsert（每批 500~1000）+ 必要索引；压测；避免逐条 INSERT |
+| 1 | 20 万 submissions 写入/统计慢 | ingest 批量写入或更新、排行榜聚合 | 批量写入或更新（每批 500~1000）+ 必要索引；压测；避免逐条 INSERT |
 | 2 | 导出 ZIP/10 万行内存爆 | EXP worker | 流式写 + 临时文件 + 原子 rename；限额；字节 golden |
 | 3 | 文件上传安全 | CUL 图片 | MIME 嗅探、大小、随机名、防穿越、0600；不信任 Content-Type |
 | 4 | 插件页 payload/重放 | OJI sync pages | 页 ≤20/100、digest、restart ≤3、幂等 receipt；限流 |
@@ -294,7 +294,7 @@ WantedBy=multi-user.target
 | 8 | 时区/周边界 | 统计/任务/榜单 | 统一 clock + Asia/Shanghai；golden 固定 2026-12-07T12:00Z |
 | 9 | 角色/状态变更后旧权限残留 | IAM 改角色/禁用 | session_version+1；每次请求校验；权限矩阵 |
 | 10 | 删号事务过长 | IAM Purger | 只做 DB；文件异步；分批删 submissions；集成测试 |
-| 11 | River 作业重复执行 | OJI/EXP | 业务唯一键 + CAS + 幂等；集成测试 |
+| 11 | River 作业重复执行 | OJI/EXP | 业务唯一键 + 状态条件更新 + 幂等；集成测试 |
 | 12 | Nginx 缓冲下载大文件 | EXP 下载 | `proxy_buffering off` 或分块；Range/ETag |
 | 13 | Excel 解析内存/公式 | ORG 名单 | 流式读取、限制 5MB/2000 行、忽略公式值取缓存值 |
 | 14 | 前端生成类型与页面模型漂移 | 前端 | 只在 feature api 层转换；ESLint 禁页面 import gen types |

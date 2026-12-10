@@ -181,23 +181,23 @@
 
 统一结构（当前实现）`src/features/<domain>/{api.ts,use<X>.ts,components/,index.ts}`。**当前服务端状态由 feature composable（`use<X>.ts`）+ `ref/computed` + 显式轮询承载；@tanstack/vue-query 已于 2026-12-09 移除（代码从未使用）**。以下 13 域是设计目标口径，当前实现目录见 §3.1。**禁止**：features 之间互相 import；feature 内写页面编排；页面直接 import 生成类型；页面直接 fetch/axios。
 
-| feature（设计） | 域 | api.ts（只做传输转换） | composable（设计：`use<X>.ts`；ref + 显式轮询） | components/ |
+| feature（设计） | 域 | api.ts（只做传输转换） | composable（当前实现：`use<X>.ts`；ref + 显式轮询；无则写 api/组件） | components/ |
 | --- | --- | --- | --- | --- |
-| `auth` | IAM | 登录/登出/会话、认领注册、教师注册、改密 | `useSessionQuery`（staleTime 长、401 不重试）、`useLoginMutation` | 登录表单、注册双 Tab、改密卡 |
-| `users` | IAM | 用户列表/详情/更新/重置密码/状态与角色 | `useUserQuery`、`useUsersQuery` | 用户卡、重置密码弹窗、角色/状态选择器 |
+| `auth` | IAM | 登录/登出/会话、认领注册、教师注册、改密 | `useAuthStore`（`shared/stores/auth`：会话与登录态）；提交用 `claimRegister`/`teacherRegister`/`changePassword` | 登录表单、注册双 Tab、改密卡 |
+| `users` | IAM | 用户列表/详情/更新/重置密码/状态与角色 | 无 composable；`fetchUser`/`updateUser`（页面直接调用 api） | 用户卡、重置密码弹窗、角色/状态选择器 |
 | `org` | ORG | 班级 CRUD/合并/成员、名单导入（上传即生效）、导入记录、模板下载 | `useAdminClasses`（班级）、`useRosterImports`（导入日志） | 班级选择器、导入记录表、上传组件 |
-| `team` | TEAM | 团队 CRUD、成员、申请审批、转让 | `useTeamsQuery`、`useTeamDetailQuery`、`useMyApplicationQuery` | 团队卡、申请弹窗、成员表 |
-| `oj` | OJI | OJ 绑定/换绑/解绑、sync-state、插件授权码、同步进度 | `useOjAccounts`、`useSyncState`（显式轮询 + 页面隐藏暂停） | OJ 绑定行、插件授权卡、进度条 |
-| `stats` | OJD | 个人统计/热力图/平台、提交流、班级统计、成就 | `useUserStatisticsQuery`、`useHeatmapQuery`、`useSubmissionsInfiniteQuery`、`useAchievementsQuery` | 战报条、热力图卡、平台明细、趋势图、成就卡 |
-| `rank` | OJD | 排行榜（游标）、班级/团队榜 | `useRankingsInfiniteQuery` | 排行榜表、范围切换 |
-| `contest` | OJI+OJD | 比赛列表/详情矩阵、赛历 | `useContestsQuery`、`useContestMatrixQuery`、`useCalendarQuery` | 比赛卡、矩阵表、赛历项 |
-| `task` | TASK | 任务 CRUD/统计/checks/progress/目标汇总/红点、**题目解析** | `useTasksQuery`、`useTaskDetailQuery`、`useTaskStatsQuery`、`useTaskBadgeQuery` | 任务卡、任务项编辑器、对象选择器、粘贴解析 |
-| `culture` | CUL | 文章 CRUD/审核/点赞收藏、荣誉、图片上传 | `useArticlesQuery`、`useArticleQuery`、`useHonorsQuery` | 文章卡、审核队列、Markdown 编辑/渲染、图片上传、标签 |
-| `content` | CNT | 公告 CRUD、会话/消息、群发 | `useBulletinsQuery`、`useConversationsQuery`、`useMessagesInfiniteQuery` | 公告卡、会话列表、消息气泡、群发表单 |
-| `export` | EXP | 导出创建（Idempotency-Key）、状态轮询、列表、下载 | `useExportJobsQuery`、`useExportJobQuery`、`useCreateExportMutation` | 导出弹窗、状态徽章、下载按钮 |
-| `admin` | ADM | operation-logs、system-configs、healthz | `useOperationLogs`、`useSystemConfigs` | 日志表、配置表单、后台卡 |
+| `team` | TEAM | 团队 CRUD、成员、申请审批、转让 | `useTeamList`、`useTeamDetail`、`useTeamApplications`、`useTeamBadge`、`useAdminTeams` | 团队卡、申请弹窗、成员表 |
+| `oj` | OJI | OJ 绑定/换绑/解绑、sync-state、插件授权码、同步进度 | `useOjAccounts`、`useSyncState`（显式轮询 + 页面隐藏暂停）、`usePluginAuthorizations`、`useSyncJobs` | OJ 绑定行、插件授权卡、进度条 |
+| `stats` | OJD | 个人统计/热力图/平台、提交流、班级统计、成就 | `useUserStats`、`useSubmissions` | 战报条、热力图卡、平台明细、趋势图、成就卡 |
+| `rank` | OJD | 排行榜（游标）、班级/团队榜 | `useRankings` | 排行榜表、范围切换 |
+| `contest` | OJI+OJD | 比赛列表/详情矩阵、赛历 | `useContests`、`useContestCalendar` | 比赛卡、矩阵表、赛历项 |
+| `task` | TASK | 任务 CRUD/统计/checks/progress/目标汇总/红点、**题目解析** | `useTasks`、`useTaskDetail`、`useTaskTargets`；题目解析与红点计数走 api（`resolveProblems`、`getTaskBadgeCounts`） | 任务卡、任务项编辑器、对象选择器、粘贴解析 |
+| `culture` | CUL | 文章 CRUD/审核/点赞收藏、荣誉、图片上传 | `useCultureArticles`、`useCultureArticle`、`useCultureEditor`、`useHonors` | 文章卡、审核队列、Markdown 编辑/渲染、图片上传、标签 |
+| `content` | CNT | 公告 CRUD、会话/消息、群发 | `useBulletins`、`useMessages`、`useBroadcasts` | 公告卡、会话列表、消息气泡、群发表单 |
+| `export` | EXP | 导出创建（Idempotency-Key）、状态轮询、列表、下载 | `useExportJobs`（`features/exports`） | 导出弹窗、状态徽章、下载按钮 |
+| `admin` | ADM | operation-logs、system-configs、healthz | `useOperationLogs`、`useSystemConfigs`（`features/admin-ops`） | 日志表、配置表单、后台卡 |
 
-> 上表是**设计口径**（13 域）；表中 `use*Query` 为设计期命名。当前实现没有 vue-query，目录与 composable 命名以 `src/features/` 为准（见 §3.1）。
+> 上表 13 域是设计口径；composable 名称按当前实现（`src/features/<domain>/`）填写，目录差异见 §3.1。当前实现没有 vue-query，服务端状态用 `ref/computed` + 显式轮询。
 
 ### 3.1 当前实现目录（代码事实：16 个，以 `src/features` 为准）
 
