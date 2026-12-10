@@ -2,7 +2,7 @@ package parser
 
 // Header handling shared by both roster layouts: a header row is located by
 // name within the first rows, then each field's column index is resolved from
-// aliases (00 §8.3).
+// aliases (08 §2.4).
 //
 // This is deliberately name-based. The old parser read fixed column positions,
 // which silently mis-imported any export that reordered columns (the JWC sample
@@ -32,7 +32,7 @@ func emptyColumns() columns {
 	return columns{student: -1, name: -1, college: -1, major: -1, class: -1}
 }
 
-// columnAliases lists the recognized header names per field (00 §8.3).
+// columnAliases lists the recognized header names per field (08 §2.4).
 var columnAliases = []struct {
 	key     string
 	label   string

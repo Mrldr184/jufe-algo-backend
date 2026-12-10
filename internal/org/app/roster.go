@@ -75,14 +75,12 @@ func (s *RosterService) ListImports(ctx context.Context, filter RosterImportFilt
 	return s.imports.List(ctx, filter)
 }
 
-// Import parses the file, validates every row, then writes students, classes,
-// memberships and the import log in one transaction.
+// Import 按 source 选择文件布局（TEMPLATE：平台模板；JWC：教务处导出的班级名册），
+// 解析并校验整份文件后，在一个事务里写入学生、班级、成员归属和导入日志。
 //
-// Parse/row failures leave one FAILED log (file+row in error_message, visible to
-// admins only) and answer 400/422; nothing else is written. Request-level
-// rejections (403/413/415 and a request without a file field) happen before this
-// use case and leave no log. A JWC upload answers 422 until the academic-affairs
-// parser lands (next task).
+// 解析或行校验失败时留一条 FAILED 导入日志（error_message 带文件名与行号，仅后台可见）
+// 并返回 400/422，不写任何学生；请求在进入导入前就被拒绝的（403、413、415、缺少 file
+// 字段）不写日志。
 func (s *RosterService) Import(ctx context.Context, actor Actor, in ImportInput) (ImportResult, error) {
 	kind, err := domain.ValidateRosterKind(in.Kind)
 	if err != nil {

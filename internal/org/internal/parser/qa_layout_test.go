@@ -1,7 +1,7 @@
 package parser
 
 // 独立验证（t9）：两种名单来源的列映射与失败边界。期望来自 08 §2.4-6/7、
-// 00 §8.1/§8.5 与 07 §3.3，不复用实现者的用例文本。
+// 08 §2.4 与 07 §3.3，不复用实现者的用例文本。
 
 import (
 	"errors"
@@ -21,7 +21,7 @@ func qaParseTemplate(t *testing.T, fileName string, data []byte) ([]domain.Roste
 }
 
 func TestQATemplateMapsColumnsByHeaderName(t *testing.T) {
-	// 列顺序故意打乱：按列位解析会把班级当学号（00 §8.5 #2）。
+	// 列顺序故意打乱：按列位解析会把班级当学号（08 §2.4-6）。
 	csv := "班级,学号,专业,学院,姓名\n软件工程251,0256853,软件工程,信息学院,张三\n"
 	rows, err := qaParseTemplate(t, "reordered.csv", []byte(csv))
 	if err != nil {
@@ -110,7 +110,7 @@ func TestQAJWCTitleRowBlankRowsAndExtraColumns(t *testing.T) {
 }
 
 func TestQAJWCNumericStudentIDIs422WithTextHint(t *testing.T) {
-	// Excel 数字单元格把 0256853 存成 256853；不得猜测补 0（00 §8.5 #7、08 §2.4-7）。
+	// Excel 数字单元格把 0256853 存成 256853；不得猜测补 0（08 §2.4-7）。
 	data := buildWorkbook(t, sheetFixture{name: "班级名册", rows: [][]any{
 		{"学号/工号", "姓名", "班级"},
 		{256853, "张三", "虚拟现实技术261"},

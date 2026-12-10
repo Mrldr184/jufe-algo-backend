@@ -1,6 +1,6 @@
 package parser
 
-// Parser-level tests for the JWC layout (00 §8.5). Fixtures are synthetic and
+// Parser-level tests for the JWC layout. Fixtures are synthetic and
 // built with excelize in memory: no real student data is ever stored here.
 
 import (
@@ -52,7 +52,7 @@ func buildWorkbook(t *testing.T, sheets ...sheetFixture) []byte {
 	return buffer.Bytes()
 }
 
-// jwcHeader is the real export's header row (00 §8.1), including the columns
+// jwcHeader is the real export's header row, including the columns
 // the import ignores.
 func jwcHeader() []any {
 	return []any{"学号/工号", "姓名", "院系", "专业", "班级", "加入时间", "入学年份", "学校代码", "学校"}
@@ -128,7 +128,7 @@ func parseJWC(t *testing.T, fileName string, data []byte) ([]domain.RosterRow, e
 	return parser.Parse("ADMIN", fileName, data)
 }
 
-// TestJWCParsesRealStructure covers 00 §8.5 #1: 48 rows, four classes with the
+// TestJWCParsesRealStructure covers the real export shape: 48 rows, four classes with the
 // real counts, and the first/last spreadsheet row numbers.
 func TestJWCParsesRealStructure(t *testing.T) {
 	t.Parallel()
@@ -168,7 +168,7 @@ func TestJWCParsesRealStructure(t *testing.T) {
 	}
 }
 
-// TestJWCHeaderRenamedAndReordered covers 00 §8.5 #2: aliases 学号/工号 and 院系
+// TestJWCHeaderRenamedAndReordered covers aliases 学号/工号 and 院系
 // resolve, and a different column order still maps correctly.
 func TestJWCHeaderRenamedAndReordered(t *testing.T) {
 	t.Parallel()
@@ -193,7 +193,7 @@ func TestJWCHeaderRenamedAndReordered(t *testing.T) {
 	}
 }
 
-// TestJWCHeaderAfterTitleRow covers 00 §8.5 #3: a report title above the header
+// TestJWCHeaderAfterTitleRow covers a report title above the header
 // must not break header detection.
 func TestJWCHeaderAfterTitleRow(t *testing.T) {
 	t.Parallel()
@@ -230,7 +230,7 @@ func TestJWCHeaderInSecondSheet(t *testing.T) {
 	}
 }
 
-// TestJWCMissingRequiredColumn covers 00 §8.5 #4.
+// TestJWCMissingRequiredColumn covers a header without a required column.
 func TestJWCMissingRequiredColumn(t *testing.T) {
 	t.Parallel()
 	rows := [][]any{
@@ -292,7 +292,7 @@ func TestJWCDuplicateColumn(t *testing.T) {
 	}
 }
 
-// TestJWCDuplicateStudentID covers 00 §8.5 #5: the batch is rejected with both
+// TestJWCDuplicateStudentID covers the batch being rejected with both
 // row numbers.
 func TestJWCDuplicateStudentID(t *testing.T) {
 	t.Parallel()
@@ -311,7 +311,7 @@ func TestJWCDuplicateStudentID(t *testing.T) {
 	}
 }
 
-// TestJWCBlankRowSkipped covers 00 §8.5 #6: blank rows are skipped and later
+// TestJWCBlankRowSkipped covers blank rows being skipped while later
 // rows keep their spreadsheet line numbers.
 func TestJWCBlankRowSkipped(t *testing.T) {
 	t.Parallel()
@@ -334,7 +334,7 @@ func TestJWCBlankRowSkipped(t *testing.T) {
 	}
 }
 
-// TestJWCNumericStudentIDIsRejected covers 00 §8.5 #7: a numeric cell drops the
+// TestJWCNumericStudentIDIsRejected covers a numeric cell dropping the
 // leading zero; the parser must explain the Excel behavior instead of guessing.
 func TestJWCNumericStudentIDIsRejected(t *testing.T) {
 	t.Parallel()
@@ -394,7 +394,7 @@ func TestJWCNormalizesHeaderNoise(t *testing.T) {
 	}
 }
 
-// TestJWCRejectsNonXLSX covers 00 §8.5 #9: JWC accepts only xlsx.
+// TestJWCRejectsNonXLSX covers JWC accepting only xlsx.
 func TestJWCRejectsNonXLSX(t *testing.T) {
 	t.Parallel()
 	for _, fileName := range []string{"roster.csv", "roster.xls", "roster"} {

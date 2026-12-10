@@ -2877,7 +2877,7 @@ type RosterImportCreateRequest struct {
 	// Example: ADMIN
 	Kind RosterKind `json:"kind"`
 
-	// Source 名单来源；缺省 TEMPLATE。JWC（教务处导出）本轮返回 422「暂未支持」。
+	// Source 名单来源；缺省 TEMPLATE（平台模板）。JWC 使用教务处导出的「班级名册」xlsx。
 	Source *RosterSource `json:"source,omitempty"`
 }
 

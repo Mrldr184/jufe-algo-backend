@@ -10,7 +10,7 @@
 //     export (xlsx only).
 //
 // Both map columns by header name instead of by position, so a reordered
-// export cannot silently swap 姓名 and 班级 (00 §8).
+// export cannot silently swap 姓名 and 班级.
 package parser
 
 import (

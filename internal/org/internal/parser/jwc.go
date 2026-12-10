@@ -3,7 +3,7 @@ package parser
 // The academic affairs office (JWC) roster layout: a "班级名册" workbook with a
 // header somewhere in the first rows of any sheet. Header names differ from the
 // platform template (学号/工号, 院系), and the export carries extra columns
-// (加入时间/入学年份/学校代码/学校) that the import ignores (00 §8.1).
+// (加入时间/入学年份/学校代码/学校) that the import ignores.
 
 import (
 	"bytes"
@@ -95,7 +95,7 @@ func locateJWCHeader(workbook *excelize.File) (string, int, []string, error) {
 // numericStudentIDHint explains the one failure Excel itself causes: a numeric
 // cell drops leading zeros, so a 7-digit id 0256853 arrives as the number
 // 256853. The import never guesses the missing digit; it asks the operator to
-// format the column as text and re-export (00 §8.5 #7).
+// format the column as text and re-export.
 func numericStudentIDHint(workbook *excelize.File, sheet string, rowNo int, cols columns, cells []string) error {
 	if cols.student < 0 {
 		return nil
