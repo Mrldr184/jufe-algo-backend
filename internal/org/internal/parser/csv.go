@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"unicode/utf8"
 
 	"golang.org/x/text/encoding/simplifiedchinese"
 
@@ -19,7 +20,7 @@ func parseCSV(data []byte) ([][]string, error) {
 		return nil, err
 	}
 	reader := csv.NewReader(bytes.NewReader(decoded))
-	reader.FieldsPerRecord = -1 // tolerate ragged rows; buildRows pads them
+	reader.FieldsPerRecord = -1 // tolerate ragged rows; convertRows pads them
 	records, err := reader.ReadAll()
 	if err != nil {
 		return nil, csvError(err)
@@ -37,6 +38,20 @@ func csvError(err error) error {
 		return domain.InvalidArgument("CSV 内容被截断")
 	}
 	return fmt.Errorf("CSV 解析失败：%w", err)
+}
+
+// decodeTextBOM strips a UTF-8 BOM and, when the payload is not valid UTF-8,
+// decodes GB18030 (superset of GBK; 08 §2.4 requires GBK compatibility).
+func decodeTextBOM(data []byte) ([]byte, error) {
+	data = bytes.TrimPrefix(data, []byte{0xEF, 0xBB, 0xBF})
+	if utf8.Valid(data) {
+		return data, nil
+	}
+	decoded, err := decodeGB18030(data)
+	if err != nil {
+		return nil, domain.InvalidArgument("文件编码无法识别（需要 UTF-8 或 GBK）")
+	}
+	return decoded, nil
 }
 
 // decodeGB18030 decodes GBK/GB18030 bytes (ragged decoded output is rejected by

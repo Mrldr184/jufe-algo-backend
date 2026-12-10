@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/xuri/excelize/v2"
 
 	iamapp "jufe-algo/internal/iam/app"
 	"jufe-algo/internal/org/internal/domain"
@@ -788,31 +789,86 @@ func TestRosterImportArchiveFailureReturnsInternal(t *testing.T) {
 	}
 }
 
-func TestRosterImportJWCReturnsUnprocessable(t *testing.T) {
+// jwcWorkbook builds a small academic-affairs "班级名册" workbook. The ids and
+// names are synthetic; real student data never enters the repository.
+func jwcWorkbook(t *testing.T, rows [][]string) []byte {
+	t.Helper()
+	workbook := excelize.NewFile()
+	defer func() { _ = workbook.Close() }()
+	sheet := workbook.GetSheetName(0)
+	for rowIndex, row := range rows {
+		for colIndex, value := range row {
+			axis, err := excelize.CoordinatesToCellName(colIndex+1, rowIndex+1)
+			if err != nil {
+				t.Fatalf("cell name: %v", err)
+			}
+			if err := workbook.SetCellValue(sheet, axis, value); err != nil {
+				t.Fatalf("set cell %s: %v", axis, err)
+			}
+		}
+	}
+	buffer, err := workbook.WriteToBuffer()
+	if err != nil {
+		t.Fatalf("write workbook: %v", err)
+	}
+	return buffer.Bytes()
+}
+
+// TestRosterImportJWCWorkbook covers the source=JWC chain end to end at the use
+// case: header aliases resolve, extra columns are ignored, and the same
+// students/classes/log writes happen as with the template source.
+func TestRosterImportJWCWorkbook(t *testing.T) {
+	t.Parallel()
+	svc, classes, students, _, imports := newRosterFixture()
+	workbook := jwcWorkbook(t, [][]string{
+		{"学号/工号", "姓名", "院系", "专业", "班级", "加入时间", "入学年份", "学校代码", "学校"},
+		{"0256853", "张三", "虚拟现实（VR）现代产业学院", "虚拟现实技术", "虚拟现实技术261", "2026-09-01", "2026", "10421", "江西财经大学"},
+		{"2202506854", "李四", "虚拟现实（VR）现代产业学院", "软件工程", "虚拟现实技术262", "2026-09-01", "2026", "10421", "江西财经大学"},
+	})
+	result, err := svc.Import(context.Background(), testAdminActor(), ImportInput{
+		Kind: "ADMIN", Source: "JWC", FileName: "2026VR1班学生名单_161006966.xlsx", Data: workbook,
+	})
+	if err != nil {
+		t.Fatalf("JWC import: %v", err)
+	}
+	if result.Import.TotalRows != 2 || result.Import.InsertedRows != 2 {
+		t.Fatalf("JWC import log = %+v", result.Import)
+	}
+	if len(imports.items) != 1 || imports.items[0].Status != domain.RosterImportStatusSucceeded {
+		t.Fatalf("import logs = %+v", imports.items)
+	}
+	class, found, err := classes.GetByTypeAndName(context.Background(), domain.ClassTypeAdmin, "虚拟现实技术261")
+	if err != nil || !found {
+		t.Fatalf("JWC class not created: %v", err)
+	}
+	student := students.items["2202506853"]
+	if student.AdminClassID != class.ID || student.Name != "张三" || student.College != "虚拟现实（VR）现代产业学院" {
+		t.Fatalf("JWC student = %+v", student)
+	}
+	// 重复导入同一文件：幂等，计 unchanged。
+	again, err := svc.Import(context.Background(), testAdminActor(), ImportInput{
+		Kind: "ADMIN", Source: "JWC", FileName: "2026VR1班学生名单_161006966.xlsx", Data: workbook,
+	})
+	if err != nil || again.Import.UnchangedRows != 2 || again.Import.InsertedRows != 0 {
+		t.Fatalf("repeat JWC import = %+v (%v), want 2 unchanged", again.Import, err)
+	}
+}
+
+// TestRosterImportJWCRejectsCSVWithoutLog pins the 415 rule for JWC: only xlsx
+// is accepted, and a media-type rejection leaves no import log.
+func TestRosterImportJWCRejectsCSVWithoutLog(t *testing.T) {
 	t.Parallel()
 	svc, _, _, _, imports := newRosterFixture()
 	_, err := svc.Import(context.Background(), testAdminActor(), ImportInput{
-		Kind: "ADMIN", Source: "JWC", FileName: "jwc.xlsx", Data: []byte("x"),
-	})
-	if err == nil {
-		t.Fatal("JWC import accepted before the parser exists")
-	}
-	if code, ok := domain.CodeOf(err); !ok || code != domain.CodeUnprocessable {
-		t.Fatalf("code = %q/%v, want UNPROCESSABLE", code, ok)
-	}
-	if len(imports.items) != 1 || imports.items[0].Status != domain.RosterImportStatusFailed {
-		t.Fatalf("failed import log = %+v", imports.items)
-	}
-	// csv + JWC 属于媒体类型不支持（415），不是语义 422。
-	_, err = svc.Import(context.Background(), testAdminActor(), ImportInput{
-		Kind: "ADMIN", Source: "JWC", FileName: "jwc.csv", Data: []byte("x"),
+		Kind: "ADMIN", Source: "JWC", FileName: "jwc.csv",
+		Data: []byte("学号,姓名,班级\n2202506853,张三,虚拟现实技术261\n"),
 	})
 	var mediaTypeErr *parser.UnsupportedMediaTypeError
 	if !errors.As(err, &mediaTypeErr) {
 		t.Fatalf("csv+JWC err = %T (%v), want UnsupportedMediaTypeError", err, err)
 	}
-	if len(imports.items) != 1 {
-		t.Fatalf("csv+JWC 415 wrote an extra import log (%d total), want only the 422 placeholder log", len(imports.items))
+	if len(imports.items) != 0 {
+		t.Fatalf("csv+JWC wrote %d import logs, want 0", len(imports.items))
 	}
 }
 

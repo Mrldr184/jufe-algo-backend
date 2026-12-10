@@ -26,7 +26,7 @@ func TestParseCSVBasicAndBOM(t *testing.T) {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			rows, err := Parse("ADMIN", "roster.csv", tc.data)
+			rows, err := parseTemplate(t, "ADMIN", "roster.csv", tc.data)
 			if err != nil {
 				t.Fatalf("Parse: %v", err)
 			}
@@ -53,7 +53,7 @@ func TestParseCSVGBK(t *testing.T) {
 	if err != nil {
 		t.Fatalf("encode gbk: %v", err)
 	}
-	rows, err := Parse("ADMIN", "roster.csv", gbk)
+	rows, err := parseTemplate(t, "ADMIN", "roster.csv", gbk)
 	if err != nil {
 		t.Fatalf("Parse GBK: %v", err)
 	}
@@ -69,7 +69,7 @@ func TestParseXLSX(t *testing.T) {
 		{"0256853", "张三", "信息学院", "软件工程", "软件工程251"},
 		{"2202506854", "李四", "信息学院", "软件工程", "软件工程252"},
 	})
-	rows, err := Parse("ADMIN", "roster.xlsx", data)
+	rows, err := parseTemplate(t, "ADMIN", "roster.xlsx", data)
 	if err != nil {
 		t.Fatalf("Parse xlsx: %v", err)
 	}
@@ -81,7 +81,7 @@ func TestParseXLSX(t *testing.T) {
 func TestParseElectiveLayout(t *testing.T) {
 	t.Parallel()
 	content := "学号,姓名,班级\n0256853,张三,算法选班A\n"
-	rows, err := Parse("ELECTIVE", "elective.csv", []byte(content))
+	rows, err := parseTemplate(t, "ELECTIVE", "elective.csv", []byte(content))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -93,7 +93,7 @@ func TestParseElectiveLayout(t *testing.T) {
 func TestParseRejectsDuplicateStudentIDsWithRows(t *testing.T) {
 	t.Parallel()
 	content := "学号,姓名,学院,专业,班级\n0256853,张三,信息学院,软件工程,软件工程251\n2202506853,张三2,信息学院,软件工程,软件工程251\n"
-	_, err := Parse("ADMIN", "dup.csv", []byte(content))
+	_, err := parseTemplate(t, "ADMIN", "dup.csv", []byte(content))
 	if err == nil {
 		t.Fatal("duplicate student ids accepted")
 	}
@@ -117,7 +117,7 @@ func TestParseRejectsBadRowsWithLineNumbers(t *testing.T) {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			_, err := Parse("ADMIN", "bad.csv", []byte(tc.content))
+			_, err := parseTemplate(t, "ADMIN", "bad.csv", []byte(tc.content))
 			if err == nil {
 				t.Fatal("bad row accepted")
 			}
@@ -136,7 +136,7 @@ func TestParseRejectsBadRowsWithLineNumbers(t *testing.T) {
 func TestParseRejectsOversizeAndTooManyRows(t *testing.T) {
 	t.Parallel()
 	big := make([]byte, domain.MaxRosterFileBytes+1)
-	if _, err := Parse("ADMIN", "big.csv", big); err == nil || !strings.Contains(err.Error(), "5MB") {
+	if _, err := parseTemplate(t, "ADMIN", "big.csv", big); err == nil || !strings.Contains(err.Error(), "5MB") {
 		t.Fatalf("oversize error = %v", err)
 	}
 	var lines strings.Builder
@@ -146,29 +146,40 @@ func TestParseRejectsOversizeAndTooManyRows(t *testing.T) {
 		lines.WriteString(pad4(i))
 		lines.WriteString(",张三,信息学院,软件工程,软件工程251\n")
 	}
-	if _, err := Parse("ADMIN", "many.csv", []byte(lines.String())); err == nil || !strings.Contains(err.Error(), "2000") {
+	if _, err := parseTemplate(t, "ADMIN", "many.csv", []byte(lines.String())); err == nil || !strings.Contains(err.Error(), "2000") {
 		t.Fatalf("row-limit error = %v", err)
 	}
 }
 
 func TestParseRejectsUnknownExtensionAndEmpty(t *testing.T) {
 	t.Parallel()
-	if _, err := Parse("ADMIN", "roster.txt", []byte("x")); err == nil {
+	if _, err := parseTemplate(t, "ADMIN", "roster.txt", []byte("x")); err == nil {
 		t.Fatal("unknown extension accepted")
 	}
-	if _, err := Parse("ADMIN", "roster.csv", nil); err == nil {
+	if _, err := parseTemplate(t, "ADMIN", "roster.csv", nil); err == nil {
 		t.Fatal("empty file accepted")
 	}
-	if _, err := Parse("OTHER", "roster.csv", []byte("a")); err == nil {
+	if _, err := parseTemplate(t, "OTHER", "roster.csv", []byte("a")); err == nil {
 		t.Fatal("unknown kind accepted")
 	}
 }
 
 func TestParseCSVMalformedQuotes(t *testing.T) {
 	t.Parallel()
-	if _, err := Parse("ADMIN", "broken.csv", []byte("学号,姓名\n\"unterminated,张三\n")); err == nil {
+	if _, err := parseTemplate(t, "ADMIN", "broken.csv", []byte("学号,姓名\n\"unterminated,张三\n")); err == nil {
 		t.Fatal("malformed csv accepted")
 	}
+}
+
+// parseTemplate is the TEMPLATE entry point the pre-source tests were written
+// against; the package now picks a layout per source.
+func parseTemplate(t *testing.T, kind, fileName string, data []byte) ([]domain.RosterRow, error) {
+	t.Helper()
+	parser, err := For(domain.RosterSourceTemplate)
+	if err != nil {
+		t.Fatalf("For(TEMPLATE): %v", err)
+	}
+	return parser.Parse(kind, fileName, data)
 }
 
 func buildXLSX(t *testing.T, rows [][]string) []byte {

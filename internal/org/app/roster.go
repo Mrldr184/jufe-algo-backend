@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"path/filepath"
 	"strings"
 
 	"jufe-algo/internal/org/internal/domain"
@@ -103,20 +102,11 @@ func (s *RosterService) Import(ctx context.Context, actor Actor, in ImportInput)
 		}
 		return ImportResult{}, cause
 	}
-	if source == domain.RosterSourceJWC {
-		if !strings.EqualFold(filepath.Ext(in.FileName), ".xlsx") {
-			// 教务处「班级名册」只有 xlsx；csv 属于媒体类型不支持（415），不写导入日志。
-			return ImportResult{}, &parser.UnsupportedMediaTypeError{
-				FileName: in.FileName, Detail: "教务处名单只支持 .xlsx 文件，收到 " + in.FileName,
-			}
-		}
-		unsupported := domain.Unprocessable("教务处名单解析暂未支持")
-		if archiveErr := s.archiveFailed(ctx, actor, kind, in.FileName, unsupported); archiveErr != nil {
-			return ImportResult{}, archiveErr
-		}
-		return ImportResult{}, unsupported
+	parserForSource, err := parser.For(source)
+	if err != nil {
+		return ImportResult{}, err
 	}
-	rows, err := parser.Parse(kind, in.FileName, in.Data)
+	rows, err := parserForSource.Parse(kind, in.FileName, in.Data)
 	if err != nil {
 		// An unsupported extension is a request-level rejection (415), not an
 		// import attempt: it leaves no FAILED log, like 413 and 403.

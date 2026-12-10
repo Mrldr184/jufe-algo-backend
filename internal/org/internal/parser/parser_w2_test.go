@@ -20,6 +20,16 @@ import (
 
 const header = "学号,姓名,学院,专业,班级\n"
 
+// parseTemplate is the TEMPLATE entry point these tests were written against.
+func parseTemplate(t *testing.T, kind, fileName string, data []byte) ([]domain.RosterRow, error) {
+	t.Helper()
+	p, err := parser.For(domain.RosterSourceTemplate)
+	if err != nil {
+		t.Fatalf("For(TEMPLATE): %v", err)
+	}
+	return p.Parse(kind, fileName, data)
+}
+
 // csvPayload builds a UTF-8 csv body with the given data lines (already comma-joined).
 func csvPayload(prefix string, lines ...string) []byte {
 	var b bytes.Buffer
@@ -37,7 +47,7 @@ func csvPayload(prefix string, lines ...string) []byte {
 // TestE01ParseCSVWithBOM 覆盖 BOM 兼容（正例）。
 func TestE01ParseCSVWithBOM(t *testing.T) {
 	data := csvPayload(header, "0256853,张三,信息,计科,计算机2301")
-	rows, err := parser.Parse("ADMIN", "roster.csv", data)
+	rows, err := parseTemplate(t, "ADMIN", "roster.csv", data)
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
@@ -68,7 +78,7 @@ func TestE01ParseGBK(t *testing.T) {
 		0xBC, 0xC6, 0xBF, 0xC6, ',', // 计科
 		0xBC, 0xC6, 0xCB, 0xE3, 0xBB, 0xFA, '2', '3', '0', '1', '\n', // 计算机2301
 	}
-	rows, err := parser.Parse("ADMIN", "roster.csv", gbk)
+	rows, err := parseTemplate(t, "ADMIN", "roster.csv", gbk)
 	if err != nil {
 		t.Fatalf("GBK Parse: %v", err)
 	}
@@ -84,7 +94,7 @@ func TestE01ParseGBK(t *testing.T) {
 // （R43：HTTP 层映射为 UNSUPPORTED_MEDIA_TYPE，而不是 400）。
 func TestE01RejectUnsupportedExtension(t *testing.T) {
 	for _, fileName := range []string{"roster.txt", "roster", "roster.xls"} {
-		_, err := parser.Parse("ADMIN", fileName, []byte("x"))
+		_, err := parseTemplate(t, "ADMIN", fileName, []byte("x"))
 		var mediaTypeErr *parser.UnsupportedMediaTypeError
 		if !errors.As(err, &mediaTypeErr) {
 			t.Fatalf("Parse(%q) err = %T (%v), want *parser.UnsupportedMediaTypeError", fileName, err, err)
@@ -101,7 +111,7 @@ func TestE03DuplicateStudentIDsWithRowNumbers(t *testing.T) {
 		"2202506853,张三,信息,计科,A",
 		"2202506853,张三,信息,计科,B",
 	)
-	_, err := parser.Parse("ADMIN", "roster.csv", data)
+	_, err := parseTemplate(t, "ADMIN", "roster.csv", data)
 	if err == nil {
 		t.Fatalf("duplicate student ids must reject the whole batch")
 	}
@@ -124,12 +134,12 @@ func TestE02RowLimit(t *testing.T) {
 		}
 		return csvPayload(header, lines...)
 	}
-	if rows, err := parser.Parse("ADMIN", "roster.csv", build(domain.MaxRosterRows)); err != nil {
+	if rows, err := parseTemplate(t, "ADMIN", "roster.csv", build(domain.MaxRosterRows)); err != nil {
 		t.Fatalf("exactly %d rows must pass: %v", domain.MaxRosterRows, err)
 	} else if len(rows) != domain.MaxRosterRows {
 		t.Fatalf("parsed %d rows, want %d", len(rows), domain.MaxRosterRows)
 	}
-	if _, err := parser.Parse("ADMIN", "roster.csv", build(domain.MaxRosterRows+1)); err == nil {
+	if _, err := parseTemplate(t, "ADMIN", "roster.csv", build(domain.MaxRosterRows+1)); err == nil {
 		t.Fatalf("%d rows must be rejected (08 §2.4 #1)", domain.MaxRosterRows+1)
 	}
 }
@@ -148,10 +158,10 @@ func pad5(i int) string {
 // TestE02FileSizeLimit 覆盖 5MB 上限（便宜拒绝，不该进解码）。
 func TestE02FileSizeLimit(t *testing.T) {
 	big := bytes.Repeat([]byte("a"), domain.MaxRosterFileBytes+1)
-	if _, err := parser.Parse("ADMIN", "roster.csv", big); err == nil {
+	if _, err := parseTemplate(t, "ADMIN", "roster.csv", big); err == nil {
 		t.Fatalf(">5MB file must be rejected before decoding")
 	}
-	if _, err := parser.Parse("ADMIN", "roster.csv", nil); err == nil {
+	if _, err := parseTemplate(t, "ADMIN", "roster.csv", nil); err == nil {
 		t.Fatalf("empty file must be rejected")
 	}
 }
@@ -162,7 +172,7 @@ func TestE07InvalidRowReportsFileAndRow(t *testing.T) {
 		"2202506853,张三,信息,计科,A",
 		"1256853,李四,信息,计科,A", // 7 位不以 0 开头
 	)
-	_, err := parser.Parse("ADMIN", "2026级名单.csv", data)
+	_, err := parseTemplate(t, "ADMIN", "2026级名单.csv", data)
 	if err == nil {
 		t.Fatalf("invalid student id must fail the batch")
 	}
@@ -182,7 +192,7 @@ func TestE01CSVQuoting(t *testing.T) {
 	_ = w.Write([]string{"学号", "姓名", "学院", "专业", "班级"})
 	_ = w.Write([]string{"0256853", "张三,三", "信息", "计科", "计算机2301"})
 	w.Flush()
-	rows, err := parser.Parse("ADMIN", "roster.csv", buf.Bytes())
+	rows, err := parseTemplate(t, "ADMIN", "roster.csv", buf.Bytes())
 	if err != nil {
 		t.Fatalf("quoted csv Parse: %v", err)
 	}

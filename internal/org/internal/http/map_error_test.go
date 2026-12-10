@@ -8,12 +8,17 @@ import (
 	"errors"
 	"testing"
 
+	"jufe-algo/internal/org/internal/domain"
 	"jufe-algo/internal/org/internal/parser"
 	"jufe-algo/internal/platform/problem"
 )
 
 func TestMapDomainErrorUnsupportedMediaType(t *testing.T) {
-	_, parseErr := parser.Parse("ADMIN", "roster.txt", []byte("x"))
+	template, err := parser.For(domain.RosterSourceTemplate)
+	if err != nil {
+		t.Fatalf("For(TEMPLATE): %v", err)
+	}
+	_, parseErr := template.Parse("ADMIN", "roster.txt", []byte("x"))
 	if parseErr == nil {
 		t.Fatal("parser accepted an unsupported extension")
 	}
