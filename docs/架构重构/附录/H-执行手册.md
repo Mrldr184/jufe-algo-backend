@@ -8,7 +8,7 @@
 | 项 | 本机 | 要求 | 动作 |
 | --- | --- | --- | --- |
 | Go | 1.26.11 | 1.26.x | 可用 |
-| Node | 24.15.0 | 22.12+（CI/部署统一 22 LTS） | 用 nvm/fnm 切 22.12+ 做 smoke；本机 24 仅开发；**本机已装便携 v22.23.5 于 `.tmp/w0-smoke/node22`**（npm 10.9.9） |
+| Node | 24.15.0 | 22.12+（CI/部署统一 22 LTS） | 用 nvm/fnm 切 22.12+ 做 smoke；本机 24 仅开发；**本机已装便携 v22.23.5**（npm 10.9.9） |
 | npm | 11.12.1 | 随 Node | 用 `npm ci`（package-lock 进 git） |
 | Docker | CLI 29.9.3；daemon 未启动（2026-12-07 实测 npipe 连接失败） | 任意 | 启动 Docker Desktop（**本机实际路径 `D:\Docker\Docker\Docker Desktop.exe`**，非 C 盘）；用 PG16 容器（本机无 psql） |
 | PostgreSQL | 无本地 psql | 16.x | `docker run --name jufe-pg -e POSTGRES_PASSWORD=dev -p 55432:5432 -d postgres:16-alpine` |

@@ -1,6 +1,6 @@
 # deploy/ENV.md — 后端环境变量清单（greenfield）
 
-> 真相源：`internal/platform/config/config.go`（实际读取项）+ `docs/架构重构/附录/H-W0执行手册.md` §6/§9。
+> 真相源：`internal/platform/config/config.go`（实际读取项）+ `docs/架构重构/附录/H-执行手册.md` §6/§9。
 > **本文件与代码不一致时以代码为准**，并同步改本文件。
 > 部署方式：`deploy/scripts/render-env.sh` 把 `deploy/.env`（运维手写）渲染成
 > `<APP_ROOT>/conf/.env`（0600，systemd **唯一** `EnvironmentFile`）；进程不读 YAML。

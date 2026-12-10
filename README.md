@@ -117,11 +117,11 @@ L3 每个测试包自建 `algo_test_*` 数据库并 DROP；未设置 DSN 时自�
 
 ## 配置与部署
 
-- 进程只读环境变量（systemd `EnvironmentFile`），不读 YAML；完整变量见 [deploy/ENV.md](./deploy/ENV.md) 与 [附录 H §6](./docs/架构重构/附录/H-W0执行手册.md)。
+- 进程只读环境变量（systemd `EnvironmentFile`），不读 YAML；完整变量见 [deploy/ENV.md](./deploy/ENV.md) 与 [附录 H §6](./docs/架构重构/附录/H-执行手册.md)。
 - 关键项：`DATABASE_URL`（必填）、`APP_ENV`、`DATA_DIR`（prod 必填绝对路径）、`HTTP_ADDR`、`METRICS_ADDR`（仅 loopback）、`BOOTSTRAP_ADMIN_*`（仅 seed）、`UPLOAD_DIR` / `EXPORT_DIR`。
 - greenfield 部署：`/opt/jufe-algo/{tracker,frontend,bin,conf,data,infra,backups}` + systemd（日志进 journald，无 `logs/`）；发布 = **构建 → `jufe-algo migrate` → 重启 `serve` → `/healthz` 200**；迁移失败中止发布；每日备份 + 恢复演练。
 - **不承诺回滚旧版本**（ADR-016）；发布失败就修。禁止在服务器上手改 Nginx / systemd / 部署脚本；`deploy/.env` 不进 git、不能丢。
-- 部署文档（greenfield）：[DEPLOYMENT.md](./DEPLOYMENT.md)（一页部署）、[OPERATIONS.md](./OPERATIONS.md)（日常运维）、[deploy/QUICKSTART.md](./deploy/QUICKSTART.md)（装机 / 排障）；环境变量以 [deploy/ENV.md](./deploy/ENV.md) 为准，部署契约见 [00 §8](./docs/架构重构/00-契约与架构重构总纲.md) 与 [附录 H §9](./docs/架构重构/附录/H-W0执行手册.md)。
+- 部署文档（greenfield）：[DEPLOYMENT.md](./DEPLOYMENT.md)（一页部署）、[OPERATIONS.md](./OPERATIONS.md)（日常运维）、[deploy/QUICKSTART.md](./deploy/QUICKSTART.md)（装机 / 排障）；环境变量以 [deploy/ENV.md](./deploy/ENV.md) 为准，部署契约见 [00 §8](./docs/架构重构/00-契约与架构重构总纲.md) 与 [附录 H §9](./docs/架构重构/附录/H-执行手册.md)。
 
 ## 文档
 

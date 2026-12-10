@@ -1,7 +1,7 @@
 // Package config loads the process environment configuration.
 //
 // Design sources:
-//   - docs/架构重构/附录/H-W0执行手册.md §6 (env table; DATA_DIR is required only in prod)
+//   - docs/架构重构/附录/H-执行手册.md §6 (env table; DATA_DIR is required only in prod)
 //   - I-23 (DATA_DIR layering: dev defaults to ./data, prod must be explicit)
 //   - 00 §8 (fail-fast on missing required values)
 //
