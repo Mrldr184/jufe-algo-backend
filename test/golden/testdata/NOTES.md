@@ -59,6 +59,8 @@ period_ac_rate 是**提交级**比率（08 §1）：分子 = 窗口内 verdict=A
 alice 的窗口提交行数：今日 4（a04..a07）、本周 6（a02..a07）、本月 7（a01..a07）、生涯/本年 12（a01..a12）。
 **不能用 period_ac 当分子**——period_ac 是 distinct 题目数，与提交数不同量纲。分母为 0 时返回 null
 （本 fixture 的用户都有提交，该分支由 internal/ojdata/app 的 AC 率集成测试覆盖）。
+CAREER 与 YEAR 在本 fixture 上同为 0.75 是巧合（Alice 的 12 条提交全部落在 2026 年）；
+CAREER 的窗口是 [零值, now) 全历史，不是复制 YEAR 的期望值。
 
 career 的 active_days=6 按 08 §1「窗口内有提交的上海自然日数」手算：CAREER 窗口 = 全历史，
 alice 的 6 个提交日 11-01、11-02、11-20、12-06、12-07、12-08 各算一天。力扣只有平台日汇总

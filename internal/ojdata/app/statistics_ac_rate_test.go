@@ -1,9 +1,9 @@
 package app_test
 
 // 08 §1 period_ac_rate integration: the numerator counts AC submission rows (not
-// distinct problems), the denominator is the same period submit count as
-// period_submits (including the LeetCode daily aggregate), and an empty window
-// returns null instead of 0.
+// distinct problems) and the denominator counts submission rows from the same
+// submissions source; both sides exclude LeetCode and neither uses the LeetCode
+// daily aggregate. An empty window returns null instead of 0.
 
 import (
 	"context"
@@ -60,6 +60,24 @@ func TestStatisticsPeriodACRate(t *testing.T) {
 	}
 	if today.PeriodACRate == nil || *today.PeriodACRate != 0.8 {
 		t.Fatalf("today period_ac_rate = %v, want 0.8 (rate denominator excludes the LeetCode aggregate)", today.PeriodACRate)
+	}
+
+	// platform <> 'LEETCODE' is defensive today (LeetCode writes no submission
+	// rows by design), so pin it with fabricated rows: adding one AC + one WA
+	// LeetCode submission must not move either side of the rate.
+	if _, err := pool.Exec(ctx, "INSERT INTO ojdata.submissions (id, user_id, platform, external_submit_id, problem_key, problem_name, verdict, submitted_at) VALUES (gen_random_uuid(), $1, 'LEETCODE', 'lc-r1', 'lc-1', 'lc-1', 'AC', $2), (gen_random_uuid(), $1, 'LEETCODE', 'lc-r2', 'lc-1', 'lc-1', 'WRONG_ANSWER', $3)",
+		user, day.Add(5*time.Minute), day.Add(6*time.Minute)); err != nil {
+		t.Fatalf("insert leetcode submissions: %v", err)
+	}
+	today, err = service.Statistics(ctx, principal, user, "TODAY")
+	if err != nil {
+		t.Fatalf("today statistics after LeetCode submissions: %v", err)
+	}
+	if today.PeriodAC != 3 {
+		t.Fatalf("today period_ac = %d after LeetCode rows, want 3 (platform filter)", today.PeriodAC)
+	}
+	if today.PeriodACRate == nil || *today.PeriodACRate != 0.8 {
+		t.Fatalf("today period_ac_rate = %v after LeetCode rows, want 0.8 (platform filter)", today.PeriodACRate)
 	}
 
 	// A window with no submissions returns null, never a fabricated 0.
