@@ -339,10 +339,11 @@ func (m *memMembers) CountElective(_ context.Context, classID string) (int64, er
 }
 
 type memImports struct {
-	mu      sync.Mutex
-	items   []RosterImport
-	locked  int
-	nextErr error
+	mu        sync.Mutex
+	items     []RosterImport
+	locked    int
+	nextErr   error
+	createErr error
 }
 
 func newMemImports() *memImports { return &memImports{} }
@@ -357,6 +358,9 @@ func (m *memImports) AcquireLock(context.Context) error {
 func (m *memImports) Create(_ context.Context, log RosterImport) (RosterImport, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.createErr != nil {
+		return RosterImport{}, m.createErr
+	}
 	if log.CreatedAt.IsZero() {
 		log.CreatedAt = time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC)
 	}
@@ -715,6 +719,75 @@ func TestRosterImportFailedLeavesLog(t *testing.T) {
 	}
 }
 
+// TestRosterImportMediaTypeLeavesNoLog pins the 415 rule: an unsupported
+// extension is rejected before the import starts, so no FAILED log is written.
+func TestRosterImportMediaTypeLeavesNoLog(t *testing.T) {
+	t.Parallel()
+	svc, _, _, _, imports := newRosterFixture()
+	_, err := svc.Import(context.Background(), testAdminActor(), ImportInput{
+		Kind: "ADMIN", FileName: "roster.txt", Data: []byte("x"),
+	})
+	var mediaTypeErr *parser.UnsupportedMediaTypeError
+	if !errors.As(err, &mediaTypeErr) {
+		t.Fatalf("err = %T (%v), want UnsupportedMediaTypeError", err, err)
+	}
+	if len(imports.items) != 0 {
+		t.Fatalf("415 wrote %d import logs, want 0", len(imports.items))
+	}
+}
+
+// TestRosterImportEmptyFileLeavesFailedLog pins the zero-byte upload rule: the
+// file field existed, so the admin must see one FAILED log with zero counts.
+func TestRosterImportEmptyFileLeavesFailedLog(t *testing.T) {
+	t.Parallel()
+	svc, _, students, _, imports := newRosterFixture()
+	_, err := svc.Import(context.Background(), testAdminActor(), ImportInput{
+		Kind: "ADMIN", FileName: "empty.xlsx", Data: nil,
+	})
+	if code, ok := domain.CodeOf(err); !ok || code != domain.CodeInvalidArgument {
+		t.Fatalf("code = %q/%v, want INVALID_ARGUMENT (err=%v)", code, ok, err)
+	}
+	if len(students.items) != 0 {
+		t.Fatalf("students written for an empty file: %d", len(students.items))
+	}
+	if len(imports.items) != 1 {
+		t.Fatalf("failed logs = %d, want 1", len(imports.items))
+	}
+	logged := imports.items[0]
+	if logged.Status != domain.RosterImportStatusFailed || logged.TotalRows != 0 {
+		t.Fatalf("failed log = %+v, want FAILED with zero counts", logged)
+	}
+	if !strings.Contains(logged.ErrorMessage, "empty.xlsx") || !strings.Contains(logged.ErrorMessage, "名单文件为空") {
+		t.Fatalf("error_message = %q, want file + empty-file reason", logged.ErrorMessage)
+	}
+}
+
+// TestRosterImportArchiveFailureReturnsInternal pins the 500 rule: when the
+// FAILED log itself cannot be written, the outage must not be hidden behind the
+// original 4xx.
+func TestRosterImportArchiveFailureReturnsInternal(t *testing.T) {
+	t.Parallel()
+	svc, _, students, _, imports := newRosterFixture()
+	imports.createErr = errors.New("database is down")
+	_, err := svc.Import(context.Background(), testAdminActor(), ImportInput{
+		Kind: "ADMIN", FileName: "dup.csv",
+		Data: []byte("学号,姓名,学院,专业,班级\n2202506853,张三,信息,计科,A\n2202506853,张三,信息,计科,B\n"),
+	})
+	if err == nil {
+		t.Fatal("expected an internal error")
+	}
+	p := problem.AsError(err)
+	if p == nil || p.Status != 500 || p.Code != problem.Internal {
+		t.Fatalf("problem = %+v, want 500 INTERNAL (err=%v)", p, err)
+	}
+	if len(students.items) != 0 {
+		t.Fatalf("students written despite the failure: %d", len(students.items))
+	}
+	if len(imports.items) != 0 {
+		t.Fatalf("logs = %d, want 0 (the log write itself failed)", len(imports.items))
+	}
+}
+
 func TestRosterImportJWCReturnsUnprocessable(t *testing.T) {
 	t.Parallel()
 	svc, _, _, _, imports := newRosterFixture()
@@ -737,6 +810,9 @@ func TestRosterImportJWCReturnsUnprocessable(t *testing.T) {
 	var mediaTypeErr *parser.UnsupportedMediaTypeError
 	if !errors.As(err, &mediaTypeErr) {
 		t.Fatalf("csv+JWC err = %T (%v), want UnsupportedMediaTypeError", err, err)
+	}
+	if len(imports.items) != 1 {
+		t.Fatalf("csv+JWC 415 wrote an extra import log (%d total), want only the 422 placeholder log", len(imports.items))
 	}
 }
 

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"path/filepath"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"jufe-algo/internal/org/internal/parser"
 	"jufe-algo/internal/platform/audit"
 	"jufe-algo/internal/platform/clock"
+	"jufe-algo/internal/platform/problem"
 )
 
 // RosterService is the roster import use case (08 §2.4).
@@ -77,9 +79,11 @@ func (s *RosterService) ListImports(ctx context.Context, filter RosterImportFilt
 // Import parses the file, validates every row, then writes students, classes,
 // memberships and the import log in one transaction.
 //
-// A parse/row failure writes one FAILED log (file+row in error_message, visible to
-// admins only) and answers 422; nothing else is written. A JWC upload answers 422
-// until the academic-affairs parser lands (next task).
+// Parse/row failures leave one FAILED log (file+row in error_message, visible to
+// admins only) and answer 400/422; nothing else is written. Request-level
+// rejections (403/413/415 and a request without a file field) happen before this
+// use case and leave no log. A JWC upload answers 422 until the academic-affairs
+// parser lands (next task).
 func (s *RosterService) Import(ctx context.Context, actor Actor, in ImportInput) (ImportResult, error) {
 	kind, err := domain.ValidateRosterKind(in.Kind)
 	if err != nil {
@@ -89,6 +93,16 @@ func (s *RosterService) Import(ctx context.Context, actor Actor, in ImportInput)
 	if err != nil {
 		return ImportResult{}, err
 	}
+	// A file field with zero bytes is still an upload attempt and must show up in
+	// the admin's failure list. A request without a file field never reaches this
+	// use case: the HTTP boundary answers 400 before opening a transaction.
+	if len(in.Data) == 0 {
+		cause := domain.InvalidArgument("名单文件为空")
+		if archiveErr := s.archiveFailed(ctx, actor, kind, in.FileName, cause); archiveErr != nil {
+			return ImportResult{}, archiveErr
+		}
+		return ImportResult{}, cause
+	}
 	if source == domain.RosterSourceJWC {
 		if !strings.EqualFold(filepath.Ext(in.FileName), ".xlsx") {
 			// 教务处「班级名册」只有 xlsx；csv 属于媒体类型不支持（415），不写导入日志。
@@ -97,12 +111,22 @@ func (s *RosterService) Import(ctx context.Context, actor Actor, in ImportInput)
 			}
 		}
 		unsupported := domain.Unprocessable("教务处名单解析暂未支持")
-		s.archiveFailed(ctx, actor, kind, in.FileName, unsupported)
+		if archiveErr := s.archiveFailed(ctx, actor, kind, in.FileName, unsupported); archiveErr != nil {
+			return ImportResult{}, archiveErr
+		}
 		return ImportResult{}, unsupported
 	}
 	rows, err := parser.Parse(kind, in.FileName, in.Data)
 	if err != nil {
-		s.archiveFailed(ctx, actor, kind, in.FileName, err)
+		// An unsupported extension is a request-level rejection (415), not an
+		// import attempt: it leaves no FAILED log, like 413 and 403.
+		var mediaTypeErr *parser.UnsupportedMediaTypeError
+		if errors.As(err, &mediaTypeErr) {
+			return ImportResult{}, err
+		}
+		if archiveErr := s.archiveFailed(ctx, actor, kind, in.FileName, err); archiveErr != nil {
+			return ImportResult{}, archiveErr
+		}
 		return ImportResult{}, err
 	}
 	result, err := s.importInTx(ctx, actor, kind, in.FileName, rows)
@@ -267,14 +291,14 @@ func (s *RosterService) ensureClass(ctx context.Context, classType string, row d
 }
 
 // archiveFailed records an upload that failed parsing/validation as a FAILED
-// import log. Best effort: the caller must return the original error even if
-// this write fails; a DB outage is logged, never turned into a 500 that hides
-// the user's real problem.
-func (s *RosterService) archiveFailed(ctx context.Context, actor Actor, kind, fileName string, cause error) {
+// import log. A write failure here is a real server error: the caller must
+// surface 500 INTERNAL instead of hiding the outage behind the original 4xx
+// (08 §2.4 #4).
+func (s *RosterService) archiveFailed(ctx context.Context, actor Actor, kind, fileName string, cause error) error {
 	id, err := newID()
 	if err != nil {
 		s.logArchiveFailure(err, fileName)
-		return
+		return problem.ErrInternal("导入失败，失败记录也没能保存，请稍后重试。")
 	}
 	message := cause.Error()
 	if fileName != "" && !strings.Contains(message, fileName) {
@@ -289,13 +313,14 @@ func (s *RosterService) archiveFailed(ctx context.Context, actor Actor, kind, fi
 	})
 	if err != nil {
 		s.logArchiveFailure(err, fileName)
-		return
+		return problem.ErrInternal("导入失败，失败记录也没能保存，请稍后重试。")
 	}
 	detail := map[string]any{"kind": kind}
 	if code, ok := domain.CodeOf(cause); ok {
 		detail["error_code"] = code
 	}
 	writeAudit(ctx, s.logger, s.audit, actor, "admin.roster.import_failed", "roster_import", id, detail)
+	return nil
 }
 
 func (s *RosterService) logArchiveFailure(err error, fileName string) {

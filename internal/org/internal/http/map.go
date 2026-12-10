@@ -124,7 +124,12 @@ func rosterTemplateXLSX(kind string) ([]byte, error) {
 }
 
 // readRosterMultipart extracts kind + source + file bytes from the upload.
+//
+// A request without a file field is rejected here (400, no import log). A file
+// field with zero bytes is a real upload attempt: its bytes are passed through
+// so the import use case records one FAILED log with zero counts.
 func readRosterMultipart(reader *multipart.Reader) (kind, source, fileName string, data []byte, err error) {
+	var hasFile bool
 	for {
 		part, partErr := reader.NextPart()
 		if errors.Is(partErr, io.EOF) {
@@ -147,6 +152,7 @@ func readRosterMultipart(reader *multipart.Reader) (kind, source, fileName strin
 			}
 			source = strings.TrimSpace(string(raw))
 		case "file":
+			hasFile = true
 			fileName = part.FileName()
 			raw, readErr := io.ReadAll(io.LimitReader(part, domain.MaxRosterFileBytes+1))
 			if readErr != nil {
@@ -158,8 +164,8 @@ func readRosterMultipart(reader *multipart.Reader) (kind, source, fileName strin
 	if kind == "" {
 		return "", "", "", nil, problem.ErrInvalid("缺少 kind 字段（ADMIN/ELECTIVE）。")
 	}
-	if len(data) == 0 {
-		return "", "", "", nil, problem.ErrInvalid("缺少文件。")
+	if !hasFile {
+		return "", "", "", nil, problem.ErrInvalid("缺少文件字段。")
 	}
 	if int64(len(data)) > domain.MaxRosterFileBytes {
 		return "", "", "", nil, problem.New(problem.PayloadTooLarge, "名单文件超过 5MB 上限。")

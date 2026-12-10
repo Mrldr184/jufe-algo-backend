@@ -339,8 +339,8 @@ func TestP0ClaimConcurrentOnlyOneWins(t *testing.T) {
 			continue
 		}
 		code, ok := errorCodeAny(err)
-		if !ok || (code != "ALREADY_EXISTS" && code != "FAILED_PRECONDITION") {
-			t.Fatalf("unexpected claim error (code=%q ok=%v): %v", code, ok, err)
+		if !ok || code != "ALREADY_EXISTS" {
+			t.Fatalf("loser of a concurrent claim must get 409 ALREADY_EXISTS (code=%q ok=%v): %v", code, ok, err)
 		}
 	}
 	if success != 1 {
@@ -379,8 +379,8 @@ func TestP0ClaimErrorMapping(t *testing.T) {
 	if err == nil {
 		t.Fatalf("duplicate claim must fail")
 	}
-	if code, ok := errorCodeAny(err); !ok || (code != "ALREADY_EXISTS" && code != "FAILED_PRECONDITION") {
-		t.Fatalf("duplicate claim code = %q, want ALREADY_EXISTS (err=%v)", code, err)
+	if code, ok := errorCodeAny(err); !ok || code != "ALREADY_EXISTS" {
+		t.Fatalf("duplicate claim code = %q, want only ALREADY_EXISTS (err=%v)", code, err)
 	}
 }
 
