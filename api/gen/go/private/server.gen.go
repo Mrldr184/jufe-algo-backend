@@ -2922,8 +2922,7 @@ type RosterImportsPage struct {
 // Example: ADMIN
 type RosterKind string
 
-// RosterSource 名单来源（multipart 表单字段，不落库）。TEMPLATE=平台提供的 xlsx/csv 模板；JWC=教务处「班级名册」导出。
-// 本轮 JWC 解析器未实现，提交 source=JWC 返回 422（下一任务补齐）。
+// RosterSource 名单来源（multipart 表单字段，不落库）。TEMPLATE=平台提供的 xlsx/csv 模板；JWC=教务处「班级名册」导出，只收 xlsx。
 //
 // Example: TEMPLATE
 type RosterSource string
