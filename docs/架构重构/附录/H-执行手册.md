@@ -7,7 +7,7 @@
 
 | 项 | 本机 | 要求 | 动作 |
 | --- | --- | --- | --- |
-| Go | 1.26.12 | 1.26.x | 可用 |
+| Go | 1.27.5 | 1.27.x | 可用 |
 | Node | 24.15.0 | 22.12+（CI/部署统一 22 LTS） | 用 nvm/fnm 切 22.12+ 做 smoke；本机 24 仅开发；**本机已装便携 v22.23.5**（npm 10.9.9） |
 | npm | 11.12.1 | 随 Node | 用 `npm ci`（package-lock 进 git） |
 | Docker | CLI 29.9.3；daemon 未启动（2026-12-07 实测 npipe 连接失败） | 任意 | 启动 Docker Desktop（**本机实际路径 `D:\Docker\Docker\Docker Desktop.exe`**，非 C 盘）；用 PG16 容器（本机无 psql） |
@@ -29,7 +29,7 @@
 
 ## 2. 依赖与版本
 
-后端：Go 1.26.x；pgx/v5 + pgxpool；sqlc（sql_package=pgx/v5）；goose/v3；river v0.45.x；scs/v2 v2.9.x；alexedwards/argon2id；google/uuid v1.6+；prometheus/client_golang；golang.org/x/sync（errgroup）；xuri/excelize/v2；log/slog。
+后端：Go 1.27.x；pgx/v5 + pgxpool；sqlc（sql_package=pgx/v5）；goose/v3；river v0.45.x；scs/v2 v2.9.x；alexedwards/argon2id；google/uuid v1.6+；prometheus/client_golang；golang.org/x/sync（errgroup）；xuri/excelize/v2；log/slog。
 
 前端：Vue 3.5、TypeScript 5.9、Vite 8、Pinia、vue-router、openapi-fetch 0.17.x、openapi-typescript 7.13.x、ECharts、marked、DOMPurify、Vitest/happy-dom/@vue/test-utils/MSW、Playwright、esbuild（userscript IIFE）；**@tanstack/vue-query 已于 2026-12-09 移除（代码从未使用）**；当前服务端状态由 feature composable（`use<X>.ts`）+ `ref/computed` + 显式轮询承载。
 
@@ -264,7 +264,7 @@ WantedBy=multi-user.target
 | 7 | pgx tx in context | 内层另开事务/AfterCommit 提前 | 单测：嵌套复用、最外层提交、回调去 tx、禁止异步逃逸 |
 | 8 | River v0.45 | Stop 卡住/作业重复执行 | SoftStopTimeout=15s + StopAndCancel 兜底；worker 幂等；InsertTx 同事务 |
 | 9 | River migrate | 启动时报 river 表不存在 | migrate 子命令最后执行 rivermigrate |
-| 10 | CrossOriginProtection | Go 版本 API 不存在/行为不符 | 实测 Go 1.26 API；不可用则双提交 CSRF 自实现 |
+| 10 | CrossOriginProtection | Go 版本 API 不存在/行为不符 | 实测 Go 1.27 API；不可用则双提交 CSRF 自实现 |
 | 11 | Argon2id 参数 | 登录慢/内存爆 | 定参数（建议 64MiB/t=3/p=2，实测 2C3.5G）；PHC 存储 |
 | 12 | excelize/GBK | 名单解析乱码/公式 | GBK 转 UTF-8、BOM、sheet 选择、行号错误；≤5MB/≤2000 行 |
 | 13 | 前端 Vite 8 + Node 22 | 本地 24 与 CI 22 行为差异 | CI/部署统一 22.12+；engines 与 lockfile 固定 |

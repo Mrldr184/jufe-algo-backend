@@ -89,7 +89,7 @@ hr
 # ---------------------------------------------------------------- 0. 前置工具
 log "[preflight] 检查本地工具"
 MISSING=0
-need go "Go 1.26" || MISSING=1
+need go "Go 1.27" || MISSING=1
 need git || MISSING=1
 need npx "Node/npm：生成链要跑 redocly bundle，与 CI backend job 相同" || MISSING=1
 need sqlc "工具链固定版本；可 source .tmp/w0-smoke/scripts/env.sh 或 go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.30.0" || MISSING=1

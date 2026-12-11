@@ -6,7 +6,7 @@
 
 | 层 | 选型 |
 | --- | --- |
-| 语言 | Go 1.26（`go.mod` 1.26.0；CI 1.26.12） |
+| 语言 | Go 1.27（`go.mod` 1.27.5；CI 1.27.5） |
 | HTTP | `net/http` + `ServeMux`；`oapi-codegen` strict-server |
 | 数据库 | PostgreSQL 16 单库 `algo`；`pgx/v5` + `pgxpool` + `sqlc` |
 | 迁移 | `goose/v3`，`migrations/` 单目录、全局递增 |

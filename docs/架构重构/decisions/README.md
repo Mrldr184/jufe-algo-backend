@@ -25,12 +25,13 @@
 | [ADR-019](./ADR-019-跨域读白名单不建只读视图.md) | 跨域读白名单（不建只读视图） | Accepted |
 | [ADR-020](./ADR-020-CSP暂不启用.md) | CSP 暂不启用（理由 / 启用前置条件 / 验证方式） | Accepted |
 | [ADR-021](./ADR-021-上线后迁移纪律切换.md) | 上线后迁移纪律切换（空库重建 → 前向增量） | Accepted |
-| [ADR-022](./ADR-022-Go-1.26.12与x-net-v0.64.0安全升级.md) | Go 1.26.12 与 x/net v0.64.0 安全升级 | Accepted |
+| [ADR-022](./ADR-022-Go-1.26.12与x-net-v0.64.0安全升级.md) | Go 1.26.12 与 x/net v0.64.0 安全升级 | Superseded by ADR-028 |
 | [ADR-023](./ADR-023-删除邮箱列.md) | 删除邮箱列 | Accepted |
 | [ADR-024](./ADR-024-姓名只读与名单同步.md) | 姓名只读与 ADMIN 名单同步 | Accepted |
 | [ADR-025](./ADR-025-用户名自助修改.md) | 用户名自助修改 | Accepted |
 | [ADR-026](./ADR-026-用户团队反查接口.md) | 用户 → 团队反查接口 | Accepted |
 | [ADR-027](./ADR-027-删除入口限流.md) | 删除入口 IP 限流 | Accepted |
+| [ADR-028](./ADR-028-升级Go-1.27.5清除安全公告.md) | 升级 Go 1.27.5 清除最后一条安全公告 | Accepted |
 
 ## 规则
 

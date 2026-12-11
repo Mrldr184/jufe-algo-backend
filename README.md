@@ -1,7 +1,7 @@
 # JUFE Algo Backend
 
 [![Backend CI](https://github.com/Mrldr184/jufe-algo-backend/actions/workflows/ci.yml/badge.svg)](https://github.com/Mrldr184/jufe-algo-backend/actions/workflows/ci.yml)
-[![Go 1.26](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)](https://go.dev/)
+[![Go 1.27](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
 
 > **校队算法训练数据平台（JUFE Algo / 枫零社）后端**：单二进制 `jufe-algo`，提供认证 / 组织 / 团队 / OJ 数据与统计 / 任务 / 文化 / 内容 / 导出 / 后台能力。服务端抓取 CodeForces、AtCoder、NowCoder、力扣中国站（`leetcode.cn`）；洛谷 / QOJ 只通过浏览器插件在学生本人登录态下同步。
@@ -14,7 +14,7 @@
 
 ## 技术栈
 
-- **Go 1.26** 标准库 `net/http` + `ServeMux`；`oapi-codegen` 生成 **strict-server**
+- **Go 1.27** 标准库 `net/http` + `ServeMux`；`oapi-codegen` 生成 **strict-server**
 - **PostgreSQL 16** 单库 `algo`：`pgx/v5` + `sqlc`（分域 schema）+ `goose` 迁移
 - **River**（PostgreSQL 作业队列 / 周期调度），业务写与 `InsertTx` 同事务
 - `alexedwards/scs/v2` + 自研 PG 会话存储；Argon2id；UUIDv7
@@ -44,7 +44,7 @@ docs/                        # 设计文档（00~08 + ADR + 附录）
 
 ### 依赖
 
-- **Go 1.26.x**（`go.mod` = 1.26.0；CI 用 1.26.12）
+- **Go 1.27.x**（`go.mod` = 1.27.5；CI 用 1.27.5）
 - **PostgreSQL 16**（本机安装或 Docker）
 - 生成链需要 `sqlc` v1.30.0、`oapi-codegen` v2.9.0、Node 22 + npm（Redocly / openapi-typescript）；版本见 [工具链版本](./docs/架构重构/工具链版本.md)
 - 部署脚本 / CI 本地门禁需要 `bash`；Windows 用 Git Bash 或 WSL

@@ -45,7 +45,7 @@ PostgreSQL 16（docker compose 容器 wust-algo-postgres，仅发布 127.0.0.1:$
 
 ## 3. 首次部署（空库）
 
-前置：Ubuntu 22.04+、Go 1.26.x、nginx、gettext-base（`envsubst`）、postgresql-client、docker + compose、git/curl；`jufe` 账号；两仓分别在 `${APP_ROOT}/tracker` 与 `${APP_ROOT}/frontend`（见 QUICKSTART §1）。
+前置：Ubuntu 22.04+、Go 1.27.x、nginx、gettext-base（`envsubst`）、postgresql-client、docker + compose、git/curl；`jufe` 账号；两仓分别在 `${APP_ROOT}/tracker` 与 `${APP_ROOT}/frontend`（见 QUICKSTART §1）。
 
 ```bash
 cd /opt/jufe-algo/tracker
