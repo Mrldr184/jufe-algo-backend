@@ -2358,6 +2358,37 @@ paths:
         '401':
           $ref: './components/errors.yaml#/responses/Unauthenticated'
 
+  # ── TEAM：用户 → 团队反查（08 §2.12-7）─────────────────────────────────
+  /api/users/{id}/team:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 目标用户 UUIDv7。
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getUserTeam
+      tags: [teams]
+      summary: 查看用户所属团队
+      description: |
+        返回目标用户当前的团队、队内角色与加入时间；没有团队时 team 为 null（08 §2.12-7）。
+        任何登录用户可读（队名属公开字段）；目标用户不存在或已软删返回 404；不返回学号与邮箱。
+      responses:
+        '200':
+          description: 用户所属团队（可空）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserTeamResponse'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+
   # ── culture（CUL）──────────────────────────────────────────────────────
   /api/culture/articles:
     get:
@@ -6324,6 +6355,10 @@ components:
       $ref: './components/team.yaml#/TeamApplicationDecisionRequest'
     TeamBadgeCounts:
       $ref: './components/team.yaml#/TeamBadgeCounts'
+    UserTeam:
+      $ref: './components/team.yaml#/UserTeam'
+    UserTeamResponse:
+      $ref: './components/team.yaml#/UserTeamResponse'
     TeamsPage:
       $ref: './components/team.yaml#/TeamsPage'
     TeamApplicationsPage:

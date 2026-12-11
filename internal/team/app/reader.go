@@ -54,14 +54,19 @@ func (r *Reader) ListTeamMembers(ctx context.Context, teamID string) ([]string, 
 	return ids, nil
 }
 
-// GetUserTeam returns the user's current team; ok is false when they are in none.
-func (r *Reader) GetUserTeam(ctx context.Context, userID string) (TeamBrief, bool, error) {
+// GetUserTeam returns the user's current team with their role and join time;
+// ok is false when they are in none (08 §2.12-7).
+func (r *Reader) GetUserTeam(ctx context.Context, userID string) (UserTeamView, bool, error) {
 	member, found, err := r.members.GetByUser(ctx, userID)
 	if err != nil {
-		return TeamBrief{}, false, err
+		return UserTeamView{}, false, err
 	}
 	if !found {
-		return TeamBrief{}, false, nil
+		return UserTeamView{}, false, nil
 	}
-	return r.TeamBrief(ctx, member.TeamID)
+	brief, ok, err := r.TeamBrief(ctx, member.TeamID)
+	if err != nil || !ok {
+		return UserTeamView{}, false, err
+	}
+	return UserTeamView{ID: brief.ID, Name: brief.Name, Role: member.Role, JoinedAt: member.JoinedAt}, true, nil
 }

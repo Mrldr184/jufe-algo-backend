@@ -30,6 +30,7 @@ type Service struct {
 	members      MemberRepo
 	applications ApplicationRepo
 	users        UserDirectory
+	reader       *Reader
 	tx           TxRunner
 	clock        clock.Clock
 	ids          IDGenerator
@@ -45,7 +46,8 @@ func NewService(deps Deps) *Service {
 	}
 	return &Service{
 		teams: deps.Teams, members: deps.Members, applications: deps.Applications,
-		users: deps.Users, tx: deps.Tx, clock: deps.Clock, ids: deps.IDs,
+		users: deps.Users, reader: NewReader(deps.Teams, deps.Members),
+		tx: deps.Tx, clock: deps.Clock, ids: deps.IDs,
 		audit: deps.Audit, logger: logger,
 	}
 }
@@ -159,6 +161,23 @@ func (s *Service) UpdateTeam(ctx context.Context, actor Actor, teamID string, in
 	}
 	s.auditWrite(ctx, actor, action, "team", out.ID, map[string]any{"teamId": out.ID, "fields": fields})
 	return out, nil
+}
+
+// GetUserTeam returns the target user's current team with their role and join
+// time (08 §2.12-7). Any signed-in caller may read it; the target must be an
+// existing, non-deleted user — IAM's directory already hides soft-deleted rows,
+// so an empty answer is the 404 signal.
+func (s *Service) GetUserTeam(ctx context.Context, targetUserID string) (UserTeamView, bool, error) {
+	if s.users != nil {
+		users, err := s.users.GetUsersByIDs(ctx, []string{targetUserID})
+		if err != nil {
+			return UserTeamView{}, false, err
+		}
+		if len(users) == 0 {
+			return UserTeamView{}, false, domain.NotFound("用户不存在。")
+		}
+	}
+	return s.reader.GetUserTeam(ctx, targetUserID)
 }
 
 // ListTeams returns one keyset page. Empty status defaults to ACTIVE;

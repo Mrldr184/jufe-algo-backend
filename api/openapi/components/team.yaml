@@ -134,6 +134,42 @@ TeamMember:
       type: string
       format: date-time
 
+UserTeam:
+  type: object
+  description: |
+    用户当前所属团队（用户 → 团队反查，08 §2.12-7）。只提供队名、队内角色与加入时间，
+    **不含学号/邮箱**（08 §0.1 公共字段口径）。
+  required: [id, name, role, joined_at]
+  additionalProperties: false
+  properties:
+    id:
+      type: string
+      format: uuid
+      description: 团队 UUIDv7。
+    name:
+      type: string
+      minLength: 1
+      maxLength: 32
+      description: 队名。
+    role:
+      $ref: '#/TeamRole'
+    joined_at:
+      type: string
+      format: date-time
+      description: 加入团队时间（RFC 3339 UTC）；由成员行记录。
+
+UserTeamResponse:
+  type: object
+  description: 用户所属团队响应；不在任何团队时 team 为 null（08 §2.12-7）。
+  required: [team]
+  additionalProperties: false
+  properties:
+    team:
+      description: 当前团队；没有团队时为 null。
+      oneOf:
+        - $ref: '#/UserTeam'
+        - type: 'null'
+
 TeamCreateRequest:
   type: object
   description: |

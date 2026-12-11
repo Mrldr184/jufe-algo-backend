@@ -3995,6 +3995,30 @@ type UserStatistics struct {
 // Example: ACTIVE
 type UserStatus string
 
+// UserTeam 用户当前所属团队（用户 → 团队反查，08 §2.12-7）。只提供队名、队内角色与加入时间，
+// **不含学号/邮箱**（08 §0.1 公共字段口径）。
+type UserTeam struct {
+	// Id 团队 UUIDv7。
+	Id openapi_types.UUID `json:"id"`
+
+	// JoinedAt 加入团队时间（RFC 3339 UTC）；由成员行记录。
+	JoinedAt time.Time `json:"joined_at"`
+
+	// Name 队名。
+	Name string `json:"name"`
+
+	// Role 队内角色（team.team_members.role CHECK）。LEADER=组长（每队恰一人）；MEMBER=普通成员。
+	//
+	// Example: LEADER
+	Role TeamRole `json:"role"`
+}
+
+// UserTeamResponse 用户所属团队响应；不在任何团队时 team 为 null（08 §2.12-7）。
+type UserTeamResponse struct {
+	// Team 当前团队；没有团队时为 null。
+	Team *UserTeam `json:"team"`
+}
+
 // UsersPage 游标分页页对象（items 已具体化，link 六字段复用 Page）。
 type UsersPage struct {
 	// First 第一页 URL。
@@ -5198,6 +5222,9 @@ type ServerInterface interface {
 	// GetUserStatisticsPlatforms 个人分平台统计
 	// (GET /api/users/{id}/statistics/platforms)
 	GetUserStatisticsPlatforms(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// GetUserTeam 查看用户所属团队
+	// (GET /api/users/{id}/team)
+	GetUserTeam(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -10276,6 +10303,32 @@ func (siw *ServerInterfaceWrapper) GetUserStatisticsPlatforms(w http.ResponseWri
 	handler.ServeHTTP(w, r)
 }
 
+// GetUserTeam operation middleware
+func (siw *ServerInterfaceWrapper) GetUserTeam(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetUserTeam(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -10460,6 +10513,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/team-applications/{id}", wrapper.PatchTeamApplication)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/team-applications/{id}/viewed", wrapper.PostTeamApplicationViewed)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/team-badge-counts", wrapper.GetTeamBadgeCounts)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/users/{id}/team", wrapper.GetUserTeam)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/culture/articles", wrapper.GetCultureArticles)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/culture/articles", wrapper.PostCultureArticle)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/culture/articles/{id}", wrapper.DeleteCultureArticle)
@@ -19865,6 +19919,76 @@ func (response GetUserStatisticsPlatforms404ApplicationProblemPlusJSONResponse) 
 	return err
 }
 
+type GetUserTeamRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetUserTeamResponseObject interface {
+	VisitGetUserTeamResponse(w http.ResponseWriter) error
+}
+
+type GetUserTeam200JSONResponse UserTeamResponse
+
+func (response GetUserTeam200JSONResponse) VisitGetUserTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUserTeam400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetUserTeam400ApplicationProblemPlusJSONResponse) VisitGetUserTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUserTeam401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetUserTeam401ApplicationProblemPlusJSONResponse) VisitGetUserTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUserTeam404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetUserTeam404ApplicationProblemPlusJSONResponse) VisitGetUserTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// GetAchievements 成就定义与进度
@@ -20176,6 +20300,9 @@ type StrictServerInterface interface {
 	// GetUserStatisticsPlatforms 个人分平台统计
 	// (GET /api/users/{id}/statistics/platforms)
 	GetUserStatisticsPlatforms(ctx context.Context, request GetUserStatisticsPlatformsRequestObject) (GetUserStatisticsPlatformsResponseObject, error)
+	// GetUserTeam 查看用户所属团队
+	// (GET /api/users/{id}/team)
+	GetUserTeam(ctx context.Context, request GetUserTeamRequestObject) (GetUserTeamResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -23134,6 +23261,32 @@ func (sh *strictHandler) GetUserStatisticsPlatforms(w http.ResponseWriter, r *ht
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetUserStatisticsPlatformsResponseObject); ok {
 		if err := validResponse.VisitGetUserStatisticsPlatformsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetUserTeam operation middleware
+func (sh *strictHandler) GetUserTeam(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetUserTeamRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetUserTeam(ctx, request.(GetUserTeamRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetUserTeam")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetUserTeamResponseObject); ok {
+		if err := validResponse.VisitGetUserTeamResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

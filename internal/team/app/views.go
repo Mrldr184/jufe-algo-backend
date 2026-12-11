@@ -44,6 +44,15 @@ type TeamPage struct {
 	HasMore    bool
 }
 
+// UserTeamView is the user → team lookup projection (08 §2.12-7): team identity
+// plus the target user's role and join time. No student id, no email (08 §0.1).
+type UserTeamView struct {
+	ID       string
+	Name     string
+	Role     string
+	JoinedAt time.Time
+}
+
 // MemberView is one member with its IAM summary.
 type MemberView struct {
 	User     UserSummary

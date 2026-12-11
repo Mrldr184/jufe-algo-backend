@@ -29,6 +29,7 @@
 | [ADR-023](./ADR-023-删除邮箱列.md) | 删除邮箱列 | Accepted |
 | [ADR-024](./ADR-024-姓名只读与名单同步.md) | 姓名只读与 ADMIN 名单同步 | Accepted |
 | [ADR-025](./ADR-025-用户名自助修改.md) | 用户名自助修改 | Accepted |
+| [ADR-026](./ADR-026-用户团队反查接口.md) | 用户 → 团队反查接口 | Accepted |
 
 ## 规则
 

@@ -17,7 +17,7 @@ import (
 // PrincipalResolver loads the authenticated caller (cmd/server wires session+IAM).
 type PrincipalResolver func(ctx context.Context) (authz.Principal, error)
 
-// PrivateHandler implements the 15 TEAM operations of the private contract.
+// PrivateHandler implements the 16 TEAM operations of the private contract.
 type PrivateHandler struct {
 	service   *teamapp.Service
 	principal PrincipalResolver
@@ -86,6 +86,7 @@ type privateTeamOperations interface {
 	DeleteTeamApplication(context.Context, privateapi.DeleteTeamApplicationRequestObject) (privateapi.DeleteTeamApplicationResponseObject, error)
 	PostTeamApplicationViewed(context.Context, privateapi.PostTeamApplicationViewedRequestObject) (privateapi.PostTeamApplicationViewedResponseObject, error)
 	GetTeamBadgeCounts(context.Context, privateapi.GetTeamBadgeCountsRequestObject) (privateapi.GetTeamBadgeCountsResponseObject, error)
+	GetUserTeam(context.Context, privateapi.GetUserTeamRequestObject) (privateapi.GetUserTeamResponseObject, error)
 }
 
 // derefString unwraps an optional JSON string ("" when absent).
