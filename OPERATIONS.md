@@ -154,13 +154,13 @@ curl -s http://127.0.0.1:9090/metrics | grep '^jufe_'
 | --- | --- | --- |
 | 502（problem+json） | 后端进程是否在跑：`systemctl status jufe-algo`、`journalctl -n 200`、`ss -ltn \| grep 8000` | 上游不可达，Nginx 返回静态 502；按日志修起进程，再重启并等 `/healthz` 200+status=ok |
 | 503 / healthz degraded | `curl -s http://127.0.0.1:8000/healthz` 看 `db` / `migration.ok` / `river` | DB 挂了按下一行；`migration.ok=false` 说明库版本落后/二进制不匹配，跑 `migrate-db.sh --check` |
-| 429 过多 | 业务配额：导出 10/h（用户）+ 1 in-flight、广播 10/h；入口不再做 IP 限流 | 按 `Retry-After` 等一会儿再试；同一用户短时间内重复导出/广播属正常限流，不需要改 Nginx |
+| 429 过多 | 业务配额：导出创建每用户滚动 1 小时 10 次 + 同时 1 个进行中；入口不做 IP 限流，广播没有配额 | 按 `Retry-After` 等一会儿再试；同一用户频繁导出属正常配额，不需要改 Nginx |
 | DB 连不上 | `docker ps` / `docker logs --tail 100 wust-algo-postgres` / `docker exec -i wust-algo-postgres pg_isready -U <POSTGRES_USER>` | 起容器；核对 `deploy/.env` 与 `conf/.env` 的 `POSTGRES_*` 是否一致（`.env` 丢过就会密码对不上，不要盲目重生成） |
 | migrate 失败 | 发布输出、`migrate-db.sh --check` | 发布已中止、服务可能已停；库保持**最后一次成功迁移的版本**。修复代码/迁移后重发；`status=ahead` 说明库比代码新，换匹配的 release。**不要改名/重建生产库** |
 | 磁盘接近满 | `status.sh`、`du -sh /opt/jufe-algo/backups/* /opt/jufe-algo/data/*` | 清旧 release 备份/导出文件；必要时 `journalctl --vacuum-size=200M`；不要删 `deploy/.env` 或数据库目录 |
 | River 积压 | `/healthz` 的 `river.queued`；SQL 见下 | worker 在 `jufe-algo` 进程内，重启后会继续；反复失败看日志与 job 的 attempt；导出任务长期 QUEUED 时先看 worker 是否在跑 |
 | 证书失效 / HTTPS 失败 | `preflight.sh`、`acme.sh` 日志、80 是否可达 | 续期/修证书；路径变化后重渲染 Nginx；80 被关会直接断掉续期 |
-| 登录后掉线 | 是否 HTTPS（prod Cookie 自动 Secure）、`platform.sessions`、系统时钟 | 生产必须 443；时钟漂移会让会话/限流异常（`timedatectl`） |
+| 登录后掉线 | 是否 HTTPS（prod Cookie 自动 Secure）、`platform.sessions`、系统时钟 | 生产必须 443；时钟漂移会让会话异常（`timedatectl`） |
 
 River 积压查询（只读；需要本机 `psql`）：
 

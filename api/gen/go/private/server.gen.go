@@ -10788,31 +10788,6 @@ func (response PostBroadcast403ApplicationProblemPlusJSONResponse) VisitPostBroa
 	return err
 }
 
-type PostBroadcast429ApplicationProblemPlusJSONResponse struct {
-	RateLimitedApplicationProblemPlusJSONResponse
-}
-
-func (response PostBroadcast429ApplicationProblemPlusJSONResponse) VisitPostBroadcastResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	if response.Headers.RetryAfter != nil {
-		{
-			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
-			if err != nil {
-				return fmt.Errorf("error styling response header Retry-After: %w", err)
-			}
-			w.Header().Set("Retry-After", v)
-		}
-	}
-	w.WriteHeader(429)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type PatchBroadcastReadRequestObject struct {
 	Id     openapi_types.UUID `json:"id"`
 	Params PatchBroadcastReadParams

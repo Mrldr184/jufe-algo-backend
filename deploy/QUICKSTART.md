@@ -168,8 +168,8 @@ bash deploy/scripts/preflight.sh                       # 发布前体检
 - **/healthz 非 200 或 status=degraded**：看 `journalctl -u jufe-algo`；常见是数据库连不上
   或迁移版本不符（`serve` 只校验、不迁移）。
 - **发布后 502**：确认 `jufe-algo` 是否已启动并监听 `127.0.0.1:8000`，再看 `nginx -t`。
-- **登录后掉线**：确认走 HTTPS（prod 的 Cookie 自动 Secure），以及 Nginx 是否覆盖了
-  `X-Forwarded-For`（模板已固定，`preflight.sh` 会断言）。
+- **登录后掉线**：确认走 HTTPS（prod 的 Cookie 自动 Secure），以及系统时钟正常
+  （时钟漂移会让会话失效）。
 - **洛谷/QOJ 抓不到**：服务端抓取已下线，只能由学生用浏览器插件同步；不要往
   `/opt/jufe-algo/conf/oj.env` 填账号（`preflight.sh` 会拦截）。
 

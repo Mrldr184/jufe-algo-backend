@@ -1,8 +1,8 @@
 package api_test
 
 // 入口 IP 限流已删除（ADR-027 / Q-B7）：登录、认领、教师注册、插件 claim/token、
-// 普通私有 API 反复请求都不再出现 429。业务配额（导出 10/h + 1 in-flight、广播 10/h）
-// 的 429 仍在各自用例覆盖（test/w5/export_test.go 等）。
+// 普通私有 API 反复请求都不再出现 429。导出业务配额（10/h + 1 in-flight）的 429
+// 仍由 test/w5/export_test.go 覆盖。
 
 import (
 	"fmt"
