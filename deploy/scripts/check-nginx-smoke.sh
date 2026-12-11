@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 # =============================================================================
-# deploy/scripts/check-nginx-smoke.sh — 429/413/502 problem JSON 实测（本地容器）
+# deploy/scripts/check-nginx-smoke.sh — 413/502 problem JSON 实测（本地容器）
 #
 # 由 check-nginx.sh --smoke 调用；参数 1 是 check-nginx.sh 建好的渲染目录。
 # 起一个 nginx:alpine 容器（内含本地 mock 上游），用 curl 断言：
-#   1) GET /api/auth/session 连发 10 次不会被 5r/m 误伤（POST-only 限流的关键验证）；
-#   2) 连续 POST /api/auth/session 超过 burst 后返回 429 + application/problem+json；
-#   3) 超过 8m 的请求体返回 413 + application/problem+json；
+#   1) GET /api/auth/session 连发 10 次、POST 连发 8 次都不出现 429（入口限流已删除）；
+#   2) 超过 8m 的请求体返回 413 + application/problem+json；
 #   4) 上游不可达返回 502 + application/problem+json；
 #   5) /userscript/不存在.js 返回 404 且不是 SPA HTML。
 # 不连生产、不改本机 nginx。
@@ -71,21 +70,16 @@ assert_problem_json() { # assert_problem_json <label> <url> <expected-status> <e
   echo "  OK ${label}: HTTP ${code} + application/problem+json"
 }
 
-# 1) GET 不计数：10 次都应 200（不会被 429 误伤）。
+# 1) 入口限流已删除：GET x10 与 POST x8 都不应出现 429（mock 上游恒 200）。
 for i in $(seq 1 10); do
   code="$("${curl_bin}" -s -o /dev/null -w '%{http_code}' --max-time 5 "${base}/api/auth/session" || true)"
-  [[ "${code}" == "200" ]] || die "GET /api/auth/session #${i} = HTTP ${code}, want 200 (POST-only limit)"
+  [[ "${code}" == "200" ]] || die "GET /api/auth/session #${i} = HTTP ${code}, want 200"
 done
-echo "  OK GET /api/auth/session x10: 200（未被登录限流误伤）"
-
-# 2) POST 连续超过 burst 5 -> 429。
-got429=0
 for i in $(seq 1 8); do
   code="$("${curl_bin}" -s -o /dev/null -w '%{http_code}' -X POST -d '{}' --max-time 5 "${base}/api/auth/session" || true)"
-  if [[ "${code}" == "429" ]]; then got429=1; break; fi
+  [[ "${code}" != "429" ]] || die "POST /api/auth/session #${i} returned 429; entry rate limiting must be removed"
 done
-(( got429 == 1 )) || die "POST /api/auth/session x8 never returned 429"
-assert_problem_json "429 rate limit" "${base}/api/auth/session" 429 -X POST -d '{}'
+echo "  OK /api/auth/session GET x10 + POST x8: 无 429（入口限流已删除）"
 
 # 3) 413：请求体超过 8m。用实体文件（Git Bash 的 curl 读不了进程替换 /dev/fd）。
 head -c 9437184 /dev/zero > "${work}/big.bin"
@@ -101,4 +95,4 @@ code="$("${curl_bin}" -s -o "${work}/us.body" -w '%{http_code}' --max-time 5 "${
 grep -qi 'id="app"' "${work}/us.body" && die "userscript 404 fell back to SPA index.html"
 echo "  OK /userscript/not-found.js: 404（未回落 SPA）"
 
-echo "check-nginx-smoke: PASS（429/413/502 problem+json + POST-only 限流 + userscript 404）"
+echo "check-nginx-smoke: PASS（413/502 problem+json + 入口无 429 + userscript 404）"

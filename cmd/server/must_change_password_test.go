@@ -3,7 +3,7 @@ package main
 // 强制改密网关（forcePasswordChange）的中间件级用例。
 //
 // ⚠️ 结构前提（后来人最容易搞错的一点，务必先读）：
-//   forcePasswordChange 只包**私有 mux**（serve.go: Private: limits.private(...)），
+//   forcePasswordChange 只包**私有 mux**（serve.go: Private: newPrivateTree(...)），
 //   public auth 路由（/api/auth/*）由 Public handler 处理，**结构上不经过本网关**。
 //   因此本网关不需要、也不应维护任何 /api/auth/* 白名单：用户需要放行的
 //   「查会话 / 改密 / 登出」都走 public handler，天然不受影响。

@@ -7,7 +7,7 @@
 Problem:
   type: object
   description: |
-    RFC 9457 problem details。所有错误（handler、Session/CSRF/限流中间件、Nginx error_page）均为
+    RFC 9457 problem details。所有错误（handler、Session/CSRF 中间件、Nginx error_page）均为
     application/problem+json；未知/内部错误只回 INTERNAL + 通用文案，不回显内部信息。
     扩展成员固定为 code/trace_id/metadata（RFC 9457 §3.2 允许的 extension members）。
   required: [type, title, status, code, trace_id]

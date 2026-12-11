@@ -36,7 +36,7 @@ type w4PermUsers struct {
 	admin       string // ADMIN
 }
 
-// w4PermSession 保存一个角色的 Cookie jar 与 CSRF token（每用户只登录一次，避开 5r/m）。
+// w4PermSession 保存一个角色的 Cookie jar 与 CSRF token（每用户只登录一次，测试更快）。
 type w4PermSession struct {
 	userID string
 	jar    http.CookieJar
@@ -94,7 +94,7 @@ func newW4PermFixture(t *testing.T) *w4PermFixture {
 		admin:       insertUser("w4_perm_admin", "W4 管理员", "ADMIN", "", ""),
 	}
 
-	// 每个角色只登录一次并缓存 jar/CSRF（登录限流 5r/m/账号）。
+	// 每个角色登录一次并缓存 jar/CSRF（少重复登录，测试更快）。
 	for key, username := range map[string]string{
 		"leader": "w4_perm_leader", "member": "w4_perm_member", "other": "w4_perm_other",
 		"applicant": "w4_perm_applicant", "kickee": "w4_perm_kickee", "teamCreator": "w4_perm_teamcreator",

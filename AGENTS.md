@@ -53,7 +53,7 @@ L3 集成测试要真 PG，`-p 1` 串行；未设 `JUFE_TEST_POSTGRES_DSN` 时 s
 
 ## 4. 配置
 
-真相源：`internal/platform/config/config.go` + [`deploy/ENV.md`](./deploy/ENV.md)。只读环境变量，不读 YAML。必填 `DATABASE_URL`；`APP_ENV`、`DATA_DIR`、`HTTP_ADDR`（默认 `127.0.0.1:8000`）、`METRICS_ADDR`（仅 loopback）、`PLUGIN_MIN_PROTOCOL`、`LOG_LEVEL`、连接池四项、`BOOTSTRAP_ADMIN_*`（仅 seed）、`TRUST_FORWARDED_FOR`。
+真相源：`internal/platform/config/config.go` + [`deploy/ENV.md`](./deploy/ENV.md)。只读环境变量，不读 YAML。必填 `DATABASE_URL`；`APP_ENV`、`DATA_DIR`、`HTTP_ADDR`（默认 `127.0.0.1:8000`）、`METRICS_ADDR`（仅 loopback）、`PLUGIN_MIN_PROTOCOL`、`LOG_LEVEL`、连接池四项、`BOOTSTRAP_ADMIN_*`（仅 seed）。
 
 无 `SESSION_SECRET`（Cookie 只含随机 token）；日志禁止打印密码、Token、Cookie、请求体。
 

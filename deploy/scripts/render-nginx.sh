@@ -3,12 +3,12 @@
 # deploy/scripts/render-nginx.sh — 渲染并安装 W1-B27 Nginx v2 模板
 #
 # 模板在 deploy/nginx/（greenfield 真相源，替代旧 locations.inc 的 /v1 拼路径写法）：
-#   algo-http.inc.tpl      -> /etc/nginx/snippets/<site>-http.inc      （http 上下文：map/limit_req_zone）
+#   algo-http.inc.tpl      -> /etc/nginx/snippets/<site>-http.inc      （http 上下文：map）
 #   algo-server.inc.tpl    -> /etc/nginx/snippets/<site>-server.inc    （server 上下文：problem 错误页/安全头）
 #   algo-locations.conf.tpl-> /etc/nginx/snippets/<site>-locations.conf（/api/ 直通、/userscript/、SPA）
 #   algo-proxy.inc.tpl     -> /etc/nginx/snippets/<site>-proxy.inc     （反代公共头）
 #   algo-site-{http,ssl}.conf.tpl -> /etc/nginx/sites-available/<site>[-ssl]
-#   problem/*.json         -> /etc/nginx/problem/{413,429,502,504}.json
+#   problem/*.json         -> /etc/nginx/problem/{413,502,504}.json
 #
 # 幂等；渲染后先 nginx -t 再 reload（失败保留旧配置，不会整站挂掉）。
 # =============================================================================
@@ -82,7 +82,7 @@ fi
 
 # problem JSON 固定文件（RFC 9457）。trace_id 留空：Nginx 不能动态生成，
 # 由 Go 日志用请求 id 关联（H §9）。
-for code in 413 429 502 504; do
+for code in 413 502 504; do
   run_sudo install -m 0644 "${tpl_dir}/problem/${code}.json" "${problem_dir}/${code}.json"
 done
 

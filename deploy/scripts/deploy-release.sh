@@ -225,8 +225,8 @@ health_probe_unknown_api_problem() {
 }
 
 # 探针边界（greenfield 现状）：发布脚本只做匿名探针（healthz / 登录门 401 / userscript 404 /
-# 未知 /api/ 401 problem+json）。登录成功、限流 429、插件 claim-token 需要真实凭据或压测流量：
-# 429/413/502 的 problem+json 由 check-nginx.sh --smoke 覆盖，登录与插件链路由 test/api、test/e2e 覆盖。
+# 未知 /api/ 401 problem+json）。登录成功、插件 claim-token 需要真实凭据或压测流量：
+# 413/502 的 problem+json 由 check-nginx.sh --smoke 覆盖，登录与插件链路由 test/api、test/e2e 覆盖。
 
 check_health() {
   health_probe_backend || return 1
@@ -347,7 +347,7 @@ done
 for snippet in locations.conf http.inc server.inc proxy.inc; do
   backup_path "/etc/nginx/snippets/${NGINX_SITE_NAME:-jufe-algo}-${snippet}" "${BACKUP_DIR}/nginx/${NGINX_SITE_NAME:-jufe-algo}-${snippet}"
 done
-for code in 413 429 502 504; do
+for code in 413 502 504; do
   backup_path "/etc/nginx/problem/${code}.json" "${BACKUP_DIR}/nginx/problem/${code}.json"
 done
 # 只备份本 release 会安装/覆盖的 unit（greenfield 单服务 + 备份/巡检 timer）。

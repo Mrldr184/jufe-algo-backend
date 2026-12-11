@@ -9,7 +9,7 @@
 #                     迁移（goose/river=0）→ 保留库共存不受影响 → seed 幂等两次 → serve →
 #                     /healthz 200+status=ok → /api/auth/session 401 problem+json →
 #                     Nginx 真实渲染 + nginx -t + /api 直通 / healthz 本机放行·外网 404 /
-#                     未知 api 401（默认登录门先于路由）/ 429/413/502 静态 problem / XFF 覆盖 /
+#                     未知 api 401（默认登录门先于路由）/ 413/502 静态 problem / XFF 覆盖 /
 #                     SPA 不兜底健康检查。
 #   Tier B：systemd-analyze verify + 真实 systemctl start/stop（hosted runner 有 PID1），
 #           验证 TimeoutStopSec=60 与 SIGTERM 优雅停机日志。Tier B 不可跳过（无 systemd 即红）。
@@ -91,7 +91,6 @@ jobs:
           APP_ROOT=${APP_ROOT}
           APP_USER=$(id -un)
           APP_ENV=prod
-          TRUST_FORWARDED_FOR=true
           SERVER_HTTP_ADDR=127.0.0.1:8000
           DATA_DIR=${APP_ROOT}/data
           UPLOAD_DIR=${APP_ROOT}/data/uploads
@@ -312,7 +311,7 @@ jobs:
           echo "nginx /healthz external: 404 PASS (source=${host_ip})"
 
           # 3) /api/ 直通：未登录 401 problem+json
-          # 先打印实际状态/头/体：这一步失败时必须能从日志看出是 429/404/200/传输失败，
+          # 先打印实际状态/头/体：这一步失败时必须能从日志看出是 413/404/200/传输失败，
           # 断言本身不放宽（仍要求 401 + problem+json）。
           direct_code="$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/healthz)"
           echo "direct backend /healthz=${direct_code}"
@@ -388,36 +387,7 @@ jobs:
           fi
           echo "nginx SPA fallback: 200 sentinel PASS"
 
-          # 7) 429：Nginx 边缘登录限流（zone=algo_login，key=IP）→ 静态 problem+json。
-          # 应用层登录限流是 IP+username 且 burst 相同，会先于 Nginx 触发；这里每次用
-          # 不同 username 让应用层各自放行，专门验证 Nginx 边缘限流/静态错误页。
-          got429=0
-          for i in $(seq 1 15); do
-            code="$(curl -s -o "${RUNNER_TEMP}/429.body" -D "${RUNNER_TEMP}/429.hdr" -X POST \
-              -H 'Content-Type: application/json' \
-              -d "{\"username\":\"limit-probe-${i}\",\"password\":\"x\"}" \
-              -w '%{http_code}' "${base}/api/auth/session")"
-            if [[ "${code}" == "429" ]]; then
-              got429=1
-              break
-            fi
-          done
-          if [[ "${got429}" != "1" ]]; then
-            echo "ERROR: login POST burst did not reach 429 (last HTTP ${code})" >&2
-            exit 1
-          fi
-          if ! grep -qi '^content-type: application/problem+json' "${RUNNER_TEMP}/429.hdr"; then
-            echo "ERROR: 429 content-type is not problem+json" >&2
-            exit 1
-          fi
-          if ! grep -q '"status": 429' "${RUNNER_TEMP}/429.body"; then
-            echo "ERROR: 429 body is not the static problem JSON" >&2
-            head -c 300 "${RUNNER_TEMP}/429.body" >&2 || true
-            exit 1
-          fi
-          echo "nginx login limit: 429 problem+json PASS"
-
-          # 8) 413：请求体超过 8m，响应为静态 problem+json
+          # 7) 413：请求体超过 8m，响应为静态 problem+json
           head -c 9437184 /dev/zero > "${RUNNER_TEMP}/big.bin"
           code="$(curl -s -o "${RUNNER_TEMP}/413.body" -D "${RUNNER_TEMP}/413.hdr" -X POST \
             --data-binary "@${RUNNER_TEMP}/big.bin" -w '%{http_code}' "${base}/api/upload-probe")"
@@ -437,11 +407,11 @@ jobs:
           fi
           echo "nginx body limit: 413 problem+json PASS"
 
-          # 9) 504 静态 problem 映射（无法在 CI 制造 120s 上游超时，只断言配置与文件）
+          # 8) 504 静态 problem 映射（无法在 CI 制造 120s 上游超时，只断言配置与文件）
           grep -q 'error_page 504 /problem/504.json;' /etc/nginx/snippets/jufe-algo-server.inc
           grep -q '"status": 504' /etc/nginx/problem/504.json
 
-          # 10) healthz 门禁指令确实存在（外网 404 的来源）
+          # 9) healthz 门禁指令确实存在（外网 404 的来源）
           grep -q 'map $remote_addr $healthz_allowed' /etc/nginx/snippets/jufe-algo-http.inc
           grep -q 'location = /healthz {' /etc/nginx/snippets/jufe-algo-locations.conf
           grep -q 'if ($healthz_allowed = 0)' /etc/nginx/snippets/jufe-algo-locations.conf
@@ -669,7 +639,6 @@ jobs:
           APP_ROOT=${APP_ROOT}
           APP_USER=$(id -un)
           APP_ENV=prod
-          TRUST_FORWARDED_FOR=true
           SERVER_HTTP_ADDR=127.0.0.1:8000
           DATA_DIR=${APP_ROOT}/data
           UPLOAD_DIR=${APP_ROOT}/data/uploads

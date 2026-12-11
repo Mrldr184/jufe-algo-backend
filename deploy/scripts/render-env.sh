@@ -123,9 +123,6 @@ cat > "${tmp}" <<ENVEOF
 # 由 deploy/scripts/render-env.sh 渲染；源：deploy/.env（不要手改本文件）。
 # internal/platform/config 读取项，口径见 deploy/ENV.md 与 H §6。
 APP_ENV=${APP_ENV:-prod}
-# 客户端 IP 信任开关（cmd/server 限流用；见 deploy/ENV.md §6 与 nginx 模板注释）。
-# 默认 false 是安全侧默认：直连时忽略 X-Forwarded-For；生产必须由 deploy/.env 显式设 true。
-TRUST_FORWARDED_FOR=${TRUST_FORWARDED_FOR:-false}
 DATABASE_URL=${db_url}
 DATA_DIR=${data_dir}
 UPLOAD_DIR=${upload_dir}

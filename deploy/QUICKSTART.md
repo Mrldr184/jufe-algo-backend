@@ -50,7 +50,6 @@ nano deploy/.env
 - `POSTGRES_PASSWORD`（同时用于容器与 DSN）
 - `BOOTSTRAP_ADMIN_USERNAME` / `BOOTSTRAP_ADMIN_PASSWORD`（空库首次部署必须给密码，seed 幂等创建管理员）
 - `APP_ROOT=/opt/jufe-algo`、`APP_USER=jufe`（应与 systemd 运行账号一致）
-- `TRUST_FORWARDED_FOR=true`（生产在 Nginx 之后）
 
 先自检、再部署：
 

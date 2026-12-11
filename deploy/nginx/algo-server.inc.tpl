@@ -10,9 +10,9 @@
 # 错误页统一 problem+json（RFC 9457 / 00 §5.1 #2 / 15 §7）。
 # 说明：H §9 写的是 error_page ... = @problem_json；带 "=" 会把响应码改写成内部跳转的
 # 结果（静态文件为 200），所以这里用「不带 = 的 error_page -> 内部静态文件」，保留
-# 429/413/502/504 原状态码。trace_id 不由 Nginx 生成，Go 日志用 $request_id 关联。
+# 413/502/504 原状态码。应用返回的 429（业务配额）不在这里拦截，原样透传。
+# trace_id 不由 Nginx 生成，Go 日志用 $request_id 关联。
 error_page 413 /problem/413.json;
-error_page 429 /problem/429.json;
 error_page 502 /problem/502.json;
 error_page 504 /problem/504.json;
 

@@ -37,10 +37,8 @@ type w7r47TokenOutcome struct {
 // safe to call from several goroutines (the shared helpers call t.Fatalf).
 //
 // POST /api/plugin/* is cookie/CSRF exempt by design (httpapi.PluginExempt): the
-// credential is the body code + PKCE verifier, so no session is attached. Each
-// caller pins its own X-Forwarded-For so the edge-shaped per-IP bucket can never
-// turn a probe into a 429.
-func w7R47PostToken(baseURL, code, verifier, clientIP string) w7r47TokenOutcome {
+// credential is the body code + PKCE verifier, so no session is attached.
+func w7R47PostToken(baseURL, code, verifier string) w7r47TokenOutcome {
 	payload, err := json.Marshal(map[string]any{"code": code, "code_verifier": verifier})
 	if err != nil {
 		return w7r47TokenOutcome{err: fmt.Errorf("marshal token body: %w", err)}
@@ -51,7 +49,6 @@ func w7R47PostToken(baseURL, code, verifier, clientIP string) w7r47TokenOutcome 
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Plugin-Protocol-Version", "1")
-	req.Header.Set("X-Forwarded-For", clientIP)
 	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
 	if err != nil {
 		return w7r47TokenOutcome{err: fmt.Errorf("POST /api/plugin/tokens: %w", err)}
@@ -75,8 +72,7 @@ func w7R47RaceExchange(baseURL string, codes, verifiers []string) []w7r47TokenOu
 		go func(i int) {
 			defer wg.Done()
 			<-start
-			outcomes[i] = w7R47PostToken(baseURL, codes[i], verifiers[i],
-				fmt.Sprintf("10.47.%d.%d", i+1, 7))
+			outcomes[i] = w7R47PostToken(baseURL, codes[i], verifiers[i])
 		}(i)
 	}
 	close(start)

@@ -40,7 +40,7 @@ PostgreSQL 16（docker compose 容器 wust-algo-postgres，仅发布 127.0.0.1:$
 - 唯一权威清单：[deploy/ENV.md](./deploy/ENV.md)（与 `internal/platform/config/config.go` 对齐，示例 = preflight 校验 = 代码读取）。
 - 服务器上**只维护** `/opt/jufe-algo/tracker/deploy/.env`（不进 git；**丢了就是一套新随机密码，和数据库对不上，全站起不来**）。
 - `deploy/scripts/render-env.sh` 把它渲染成 `/opt/jufe-algo/conf/.env`（0600）：`POSTGRES_*` 组合 `DATABASE_URL`（密码 URL 编码），`SERVER_HTTP_ADDR` 映射为 `HTTP_ADDR` 并强制 `127.0.0.1`。进程只读环境变量，不读 YAML。
-- prod 必查：`APP_ENV=prod`、`DATA_DIR` 为绝对路径、`TRUST_FORWARDED_FOR=true`（服务在 Nginx 之后）、`BOOTSTRAP_ADMIN_PASSWORD`（空库首次）、`METRICS_ADDR` 只能是回环地址。
+- prod 必查：`APP_ENV=prod`、`DATA_DIR` 为绝对路径、`BOOTSTRAP_ADMIN_PASSWORD`（空库首次）、`METRICS_ADDR` 只能是回环地址。
 - 已删除的 v1 死配置（`SESSION_COOKIE_SECURE` / `JWT_SECRET` / `EXPORT_ENABLED` / `TEACHER_INVITE_CODE` / `REDIS_*`）不要再写，清单见 ENV.md §5。
 
 ## 3. 首次部署（空库）
@@ -50,7 +50,7 @@ PostgreSQL 16（docker compose 容器 wust-algo-postgres，仅发布 127.0.0.1:$
 ```bash
 cd /opt/jufe-algo/tracker
 cp deploy/.env.example deploy/.env
-$EDITOR deploy/.env    # 至少改 POSTGRES_PASSWORD、BOOTSTRAP_ADMIN_PASSWORD、APP_ROOT、APP_USER、TRUST_FORWARDED_FOR=true
+$EDITOR deploy/.env    # 至少改 POSTGRES_PASSWORD、BOOTSTRAP_ADMIN_PASSWORD、APP_ROOT、APP_USER
 
 bash deploy/scripts/preflight.sh        # 命令/凭据/证书/迁移状态/端口自检
 bash deploy/scripts/deploy-backend.sh   # 后端一条龙（含建库、迁移、seed、systemd、健康门禁）

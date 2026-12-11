@@ -111,7 +111,6 @@ func (f *w4PermFixture) doWithHeaders(t *testing.T, key, method, path string, bo
 	for name, value := range headers {
 		req.Header.Set(name, value)
 	}
-	f.st.injectClientIP(req)
 	resp, err := f.st.client.Do(req)
 	if err != nil {
 		t.Fatalf("%s %s: %v", method, path, err)

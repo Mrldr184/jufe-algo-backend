@@ -7,7 +7,7 @@ package e2e_test
 // 栈形态直接复用 W4 搭好的 e2e harness（w4_helpers_test.go / w4_fixture_test.go）：
 //   - 真 PostgreSQL：testutil.NewTestDatabase 建一次性 algo_test_* 库，测试结束即 DROP；
 //   - 真迁移 + 真组合根：cmd/server migrate 子命令 + serve 子进程（真 scs 会话 / CSRF /
-//     problem+json / 限流 / /api/plugin/* 协议版本闸门）；
+//     problem+json / /api/plugin/* 协议版本闸门）；
 //   - 管理员用**正式 seed 子命令**创建（serve 启动要求至少一个 ADMIN，08 §2.3-2），
 //     学生按 W4 fixture 的方式写 ACTIVE + password_changed_at（绕开强制改密网关）。
 //

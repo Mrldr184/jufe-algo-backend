@@ -411,7 +411,7 @@ type PluginTokenResponse struct {
 	Token *string `json:"token,omitempty"`
 }
 
-// Problem RFC 9457 problem details。所有错误（handler、Session/CSRF/限流中间件、Nginx error_page）均为
+// Problem RFC 9457 problem details。所有错误（handler、Session/CSRF 中间件、Nginx error_page）均为
 // application/problem+json；未知/内部错误只回 INTERNAL + 通用文案，不回显内部信息。
 // 扩展成员固定为 code/trace_id/metadata（RFC 9457 §3.2 允许的 extension members）。
 type Problem struct {
@@ -527,42 +527,37 @@ type PluginSessionTokenHeader = string
 // PluginTokenHeader defines model for PluginTokenHeader.
 type PluginTokenHeader = string
 
-// BadRequest RFC 9457 problem details。所有错误（handler、Session/CSRF/限流中间件、Nginx error_page）均为
+// BadRequest RFC 9457 problem details。所有错误（handler、Session/CSRF 中间件、Nginx error_page）均为
 // application/problem+json；未知/内部错误只回 INTERNAL + 通用文案，不回显内部信息。
 // 扩展成员固定为 code/trace_id/metadata（RFC 9457 §3.2 允许的 extension members）。
 type BadRequest = Problem
 
-// Conflict RFC 9457 problem details。所有错误（handler、Session/CSRF/限流中间件、Nginx error_page）均为
+// Conflict RFC 9457 problem details。所有错误（handler、Session/CSRF 中间件、Nginx error_page）均为
 // application/problem+json；未知/内部错误只回 INTERNAL + 通用文案，不回显内部信息。
 // 扩展成员固定为 code/trace_id/metadata（RFC 9457 §3.2 允许的 extension members）。
 type Conflict = Problem
 
-// CsrfFailed RFC 9457 problem details。所有错误（handler、Session/CSRF/限流中间件、Nginx error_page）均为
+// CsrfFailed RFC 9457 problem details。所有错误（handler、Session/CSRF 中间件、Nginx error_page）均为
 // application/problem+json；未知/内部错误只回 INTERNAL + 通用文案，不回显内部信息。
 // 扩展成员固定为 code/trace_id/metadata（RFC 9457 §3.2 允许的 extension members）。
 type CsrfFailed = Problem
 
-// NotFound RFC 9457 problem details。所有错误（handler、Session/CSRF/限流中间件、Nginx error_page）均为
+// NotFound RFC 9457 problem details。所有错误（handler、Session/CSRF 中间件、Nginx error_page）均为
 // application/problem+json；未知/内部错误只回 INTERNAL + 通用文案，不回显内部信息。
 // 扩展成员固定为 code/trace_id/metadata（RFC 9457 §3.2 允许的 extension members）。
 type NotFound = Problem
 
-// RateLimited RFC 9457 problem details。所有错误（handler、Session/CSRF/限流中间件、Nginx error_page）均为
-// application/problem+json；未知/内部错误只回 INTERNAL + 通用文案，不回显内部信息。
-// 扩展成员固定为 code/trace_id/metadata（RFC 9457 §3.2 允许的 extension members）。
-type RateLimited = Problem
-
-// Unauthenticated RFC 9457 problem details。所有错误（handler、Session/CSRF/限流中间件、Nginx error_page）均为
+// Unauthenticated RFC 9457 problem details。所有错误（handler、Session/CSRF 中间件、Nginx error_page）均为
 // application/problem+json；未知/内部错误只回 INTERNAL + 通用文案，不回显内部信息。
 // 扩展成员固定为 code/trace_id/metadata（RFC 9457 §3.2 允许的 extension members）。
 type Unauthenticated = Problem
 
-// Unprocessable RFC 9457 problem details。所有错误（handler、Session/CSRF/限流中间件、Nginx error_page）均为
+// Unprocessable RFC 9457 problem details。所有错误（handler、Session/CSRF 中间件、Nginx error_page）均为
 // application/problem+json；未知/内部错误只回 INTERNAL + 通用文案，不回显内部信息。
 // 扩展成员固定为 code/trace_id/metadata（RFC 9457 §3.2 允许的 extension members）。
 type Unprocessable = Problem
 
-// UpgradeRequired RFC 9457 problem details。所有错误（handler、Session/CSRF/限流中间件、Nginx error_page）均为
+// UpgradeRequired RFC 9457 problem details。所有错误（handler、Session/CSRF 中间件、Nginx error_page）均为
 // application/problem+json；未知/内部错误只回 INTERNAL + 通用文案，不回显内部信息。
 // 扩展成员固定为 code/trace_id/metadata（RFC 9457 §3.2 允许的 extension members）。
 type UpgradeRequired = Problem
@@ -1285,15 +1280,6 @@ type CsrfFailedApplicationProblemPlusJSONResponse Problem
 
 type NotFoundApplicationProblemPlusJSONResponse Problem
 
-type RateLimitedResponseHeaders struct {
-	RetryAfter *int
-}
-type RateLimitedApplicationProblemPlusJSONResponse struct {
-	Body Problem
-
-	Headers RateLimitedResponseHeaders
-}
-
 type UnauthenticatedApplicationProblemPlusJSONResponse Problem
 
 type UnprocessableApplicationProblemPlusJSONResponse Problem
@@ -1382,31 +1368,6 @@ func (response PostAuthClaimRegistration422ApplicationProblemPlusJSONResponse) V
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(422)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type PostAuthClaimRegistration429ApplicationProblemPlusJSONResponse struct {
-	RateLimitedApplicationProblemPlusJSONResponse
-}
-
-func (response PostAuthClaimRegistration429ApplicationProblemPlusJSONResponse) VisitPostAuthClaimRegistrationResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	if response.Headers.RetryAfter != nil {
-		{
-			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
-			if err != nil {
-				return fmt.Errorf("error styling response header Retry-After: %w", err)
-			}
-			w.Header().Set("Retry-After", v)
-		}
-	}
-	w.WriteHeader(429)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -1671,31 +1632,6 @@ func (response PostAuthSession401ApplicationProblemPlusJSONResponse) VisitPostAu
 	return err
 }
 
-type PostAuthSession429ApplicationProblemPlusJSONResponse struct {
-	RateLimitedApplicationProblemPlusJSONResponse
-}
-
-func (response PostAuthSession429ApplicationProblemPlusJSONResponse) VisitPostAuthSessionResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	if response.Headers.RetryAfter != nil {
-		{
-			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
-			if err != nil {
-				return fmt.Errorf("error styling response header Retry-After: %w", err)
-			}
-			w.Header().Set("Retry-After", v)
-		}
-	}
-	w.WriteHeader(429)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type PostAuthTeacherRegistrationRequestObject struct {
 	Body *PostAuthTeacherRegistrationJSONRequestBody
 }
@@ -1762,31 +1698,6 @@ func (response PostAuthTeacherRegistration422ApplicationProblemPlusJSONResponse)
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(422)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type PostAuthTeacherRegistration429ApplicationProblemPlusJSONResponse struct {
-	RateLimitedApplicationProblemPlusJSONResponse
-}
-
-func (response PostAuthTeacherRegistration429ApplicationProblemPlusJSONResponse) VisitPostAuthTeacherRegistrationResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	if response.Headers.RetryAfter != nil {
-		{
-			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
-			if err != nil {
-				return fmt.Errorf("error styling response header Retry-After: %w", err)
-			}
-			w.Header().Set("Retry-After", v)
-		}
-	}
-	w.WriteHeader(429)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -1874,31 +1785,6 @@ func (response PostPluginClaim426ApplicationProblemPlusJSONResponse) VisitPostPl
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(426)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type PostPluginClaim429ApplicationProblemPlusJSONResponse struct {
-	RateLimitedApplicationProblemPlusJSONResponse
-}
-
-func (response PostPluginClaim429ApplicationProblemPlusJSONResponse) VisitPostPluginClaimResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	if response.Headers.RetryAfter != nil {
-		{
-			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
-			if err != nil {
-				return fmt.Errorf("error styling response header Retry-After: %w", err)
-			}
-			w.Header().Set("Retry-After", v)
-		}
-	}
-	w.WriteHeader(429)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -2032,31 +1918,6 @@ func (response PostPluginSyncSession426ApplicationProblemPlusJSONResponse) Visit
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(426)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type PostPluginSyncSession429ApplicationProblemPlusJSONResponse struct {
-	RateLimitedApplicationProblemPlusJSONResponse
-}
-
-func (response PostPluginSyncSession429ApplicationProblemPlusJSONResponse) VisitPostPluginSyncSessionResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	if response.Headers.RetryAfter != nil {
-		{
-			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
-			if err != nil {
-				return fmt.Errorf("error styling response header Retry-After: %w", err)
-			}
-			w.Header().Set("Retry-After", v)
-		}
-	}
-	w.WriteHeader(429)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -2268,31 +2129,6 @@ func (response PostPluginSyncSessionPage426ApplicationProblemPlusJSONResponse) V
 	return err
 }
 
-type PostPluginSyncSessionPage429ApplicationProblemPlusJSONResponse struct {
-	RateLimitedApplicationProblemPlusJSONResponse
-}
-
-func (response PostPluginSyncSessionPage429ApplicationProblemPlusJSONResponse) VisitPostPluginSyncSessionPageResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	if response.Headers.RetryAfter != nil {
-		{
-			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
-			if err != nil {
-				return fmt.Errorf("error styling response header Retry-After: %w", err)
-			}
-			w.Header().Set("Retry-After", v)
-		}
-	}
-	w.WriteHeader(429)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type PostPluginTokenRequestObject struct {
 	Params PostPluginTokenParams
 	Body   *PostPluginTokenJSONRequestBody
@@ -2392,31 +2228,6 @@ func (response PostPluginToken426ApplicationProblemPlusJSONResponse) VisitPostPl
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(426)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type PostPluginToken429ApplicationProblemPlusJSONResponse struct {
-	RateLimitedApplicationProblemPlusJSONResponse
-}
-
-func (response PostPluginToken429ApplicationProblemPlusJSONResponse) VisitPostPluginTokenResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/problem+json")
-	if response.Headers.RetryAfter != nil {
-		{
-			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
-			if err != nil {
-				return fmt.Errorf("error styling response header Retry-After: %w", err)
-			}
-			w.Header().Set("Retry-After", v)
-		}
-	}
-	w.WriteHeader(429)
 	_, err := buf.WriteTo(w)
 	return err
 }

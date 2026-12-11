@@ -38,9 +38,6 @@ type stack struct {
 	baseURL string
 	client  *http.Client
 	out     *strings.Builder // server stdout+stderr, for failure diagnosis
-	// identity injects a per-request X-Forwarded-For so tests look like distinct
-	// clients; see clientip_test.go. Rate-limit cases pin it.
-	identity clientIdentity
 }
 
 // serverOutput returns the captured server log (useful when a handler 500s).
@@ -85,10 +82,6 @@ func startServerWithAppEnv(t *testing.T, appEnv string) (*stack, string) {
 		"HTTP_ADDR="+httpAddr,
 		"METRICS_ADDR="+metricsAddr,
 		"APP_ENV="+appEnv,
-		// Test servers stand in for the Nginx edge: the edge overwrites X-Forwarded-For
-		// with the real client, so the opt-in must be on and every helper below stamps a
-		// per-request value (see clientip_test.go).
-		"TRUST_FORWARDED_FOR=true",
 		"DATA_DIR="+t.TempDir(),
 		"LOG_LEVEL=warn",
 	)
@@ -154,7 +147,6 @@ func (s *stack) do(t *testing.T, method, path string, body any, csrf string) (*h
 	if csrf != "" {
 		req.Header.Set("X-CSRF-Token", csrf)
 	}
-	s.injectClientIP(req)
 	resp, err := s.client.Do(req)
 	if err != nil {
 		t.Fatalf("%s %s: %v", method, path, err)

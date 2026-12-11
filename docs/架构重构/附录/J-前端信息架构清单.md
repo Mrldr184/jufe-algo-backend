@@ -34,7 +34,7 @@
 
 | # | 页面 | 路由 | pages 目录 | features | 角色 | 依赖 API | 五态/移动 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| P01 | 登录 | `/login` | `pages/login` | auth | 未登录 | `POST/GET/DELETE /api/auth/session` | 表单错误态 + 429 提示 / 单列卡片 |
+| P01 | 登录 | `/login` | `pages/login` | auth | 未登录 | `POST/GET/DELETE /api/auth/session` | 表单错误态 / 单列卡片 |
 | P02 | 注册（学生认领 / 教师邀请码 双 Tab） | `/register` | `pages/register` | auth | 未登录 | `POST /api/auth/claim-registrations`、`POST /api/auth/teacher-registrations` | 400/404/409/422 行内提示 / 单列 |
 | P03 | 插件授权（**非弹窗上下文则阻断**） | `/plugin/authorize` | `pages/plugin-authorize` | oj | S A D（T 403） | `POST /api/plugin-authorizations`、`DELETE /api/plugin-authorizations/{id}` | 成功/失败/超时三态 / 单卡居中 |
 

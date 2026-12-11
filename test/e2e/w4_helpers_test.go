@@ -7,8 +7,8 @@ package e2e_test
 // 栈形态（与 test/server、test/api 同一套办法，不是自造的假中间件）：
 //   · 真 PostgreSQL：testutil.NewTestDatabase 建一次性 algo_test_* 库，测试结束即 DROP；
 //   · 真迁移 + 真组合根：testutil.Binary 构建 cmd/server，MigrateDatabase 跑 migrate 子命令，
-//     然后以 serve 子进程起服务（真 scs 会话 / 真 session_version / 真 CSRF / 真 problem+json /
-//     真 30r/s 限流），测试只通过 Cookie 会话 + X-CSRF-Token 访问 /api；
+//     然后以 serve 子进程起服务（真 scs 会话 / 真 session_version / 真 CSRF / 真 problem+json），
+//     测试只通过 Cookie 会话 + X-CSRF-Token 访问 /api；
 //   · 真判定：任务完成度由 TASK 的 Judge→OJD TaskJudgeSource 读 ojdata.solved_problems /
 //     ojdata.submissions；本测试用 SQL 直接写这两张事实表（真实抓取链路不参与 W4，08 §2.11-2）；
 //   · 真统计：团队统计 GET /api/teams/{id}/statistics 与排行榜 GET /api/rankings?scope=TEAM
@@ -53,7 +53,7 @@ type w4Stack struct {
 	out     *lockedBuffer
 }
 
-// startW4Stack 以 serve 子进程起真实组合根（真 session/CSRF/problem 编码/限流）。
+// startW4Stack 以 serve 子进程起真实组合根（真 session/CSRF/problem 编码）。
 //
 // 只传 DATABASE_URL 与监听地址；APP_ENV=dev + DATA_DIR=t.TempDir() 满足配置校验，
 // LOG_LEVEL=warn 让失败时的输出更聚焦。启动就绪用 healthz 200 判定（H §8）。

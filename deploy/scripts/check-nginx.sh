@@ -5,7 +5,7 @@
 #
 # 用法：
 #   bash deploy/scripts/check-nginx.sh              # 语法校验（明文 + HTTPS 两套站点）
-#   bash deploy/scripts/check-nginx.sh --smoke      # 额外做 429/413/502 problem JSON 实测
+#   bash deploy/scripts/check-nginx.sh --smoke      # 额外做 413/502 problem JSON 实测
 #
 # 原理：把 deploy/nginx/ 模板用测试值 envsubst 渲染成一套临时 nginx 配置，挂进
 #   nginx:alpine 容器跑 nginx -t（--smoke 时再起容器 + 本地 HTTP 上游做真实请求断言）。
@@ -118,12 +118,15 @@ grep -q "proxy_pass http://${API_UPSTREAM};" "${work}/snippets/${SITE}-locations
 if grep -qE 'proxy_pass http://[^;]*/v1' "${work}/snippets/${SITE}-locations.conf"; then
   die "locations snippet still rewrites to /v1"
 fi
-grep -q 'map $request_method $login_key' "${work}/snippets/${SITE}-http.inc" \
-  || die "missing map \$request_method \$login_key (POST-only login rate limit)"
-grep -q 'limit_req_zone $login_key zone=algo_login' "${work}/snippets/${SITE}-http.inc" \
-  || die "algo_login zone must key on \$login_key"
-grep -q 'error_page 429 /problem/429.json;' "${work}/snippets/${SITE}-server.inc" \
-  || die "missing 429 problem error_page"
+# 入口限流已删除（ADR-027）：渲染产物里不得再出现 limit_req / limit_req_zone / limit_req_status，
+# 也不得再有静态 429 错误页（业务配额的 429 由 Go 返回并原样透传）。
+if grep -Eq 'limit_req(_zone|_status)?[[:space:]]' "${work}/snippets/${SITE}-http.inc" \
+  "${work}/snippets/${SITE}-locations.conf"; then
+  die "entry rate limiting must be removed from the nginx templates (limit_req*)"
+fi
+if grep -q 'error_page 429' "${work}/snippets/${SITE}-server.inc"; then
+  die "429 static problem page must be removed; application business-quota 429 must pass through"
+fi
 grep -q 'default_type application/problem+json;' "${work}/snippets/${SITE}-server.inc" \
   || die "problem files must be served as application/problem+json"
 grep -q 'try_files $uri =404;' "${work}/snippets/${SITE}-locations.conf" \
@@ -141,9 +144,8 @@ printf '%s\n' "${healthz_location}" | grep -q 'return 404;' \
 printf '%s\n' "${healthz_location}" | grep -qF "proxy_pass http://${API_UPSTREAM};" \
   || die "healthz location must proxy to the backend for loopback"
 echo "healthz guard OK（仅本机放行、外网 404、精确匹配先于 SPA）"
-# 客户端 IP 信任链：必须是「覆盖」而不是「追加」。$proxy_add_x_forwarded_for 会把
-# 客户端自带的 XFF 拼在最左边，后端（TRUST_FORWARDED_FOR=true 取最左值）就能被伪造 IP
-# 绕过登录 5r/m —— 这里把语义钉死，改回追加会立刻红。
+# 反向代理头：X-Forwarded-For 统一用 $remote_addr 覆盖（不追加客户端自带值）。
+# 入口限流已删除，当前没有代码消费 XFF；保留覆盖语义 + 断言，避免未来误用可伪造的最左值。
 #
 # 断言只看**生效指令**：渲染产物里的注释行（模板特意写了警告文字）既不能触发误报，
 # 也不能被用来「假装有覆盖」——所以先剥掉注释行再判。
@@ -160,9 +162,9 @@ fi
 if ! printf '%s\n' "${effective_proxy}" | grep -qF 'proxy_set_header X-Real-IP $remote_addr;'; then
   die "proxy snippet must forward X-Real-IP"
 fi
-echo "static assertions OK（/api 直通、POST-only 登录限流、problem 错误页、userscript 404、XFF 覆盖语义）"
+echo "static assertions OK（/api 直通、无入口限流、problem 错误页、userscript 404、XFF 覆盖语义）"
 
-# --- 4. 可选：429 / 413 / 502 problem JSON 实测 ------------------------------
+# --- 4. 可选：413 / 502 problem JSON 实测 ------------------------------------
 if (( smoke == 1 )); then
   bash "${script_dir}/check-nginx-smoke.sh" "${work}"
 fi

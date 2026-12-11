@@ -133,8 +133,6 @@ func openServeDatabase(ctx context.Context, cfg config.Config, logger *slog.Logg
 func newRouter(ctx context.Context, cfg config.Config, database *db.DB, logger *slog.Logger,
 	registry *metrics.Metrics, sessions *session.Manager, modules *domainModules) http.Handler {
 	pool := database.Pool()
-	limits := newRateLimits(trustForwardedFor(), logger)
-	go limits.sweepLoop(ctx)
 	health := httpapi.HealthHandler(httpapi.HealthDeps{
 		Version:   version,
 		DB:        dbHealthProbe(pool),
@@ -144,11 +142,11 @@ func newRouter(ctx context.Context, cfg config.Config, database *db.DB, logger *
 	deps := newRouterDeps(
 		// The protocol gate wraps the public handler (path-scoped to /api/plugin/), so a
 		// stale userscript is rejected before auth/business and without touching the DB.
-		limits.auth(pluginProtocolGate(newPublicHandler(publicHandlers{
+		pluginProtocolGate(newPublicHandler(publicHandlers{
 			PublicHandler:         modules.iam.Public,
 			PublicOJIEventHandler: modules.oji.PublicOJIEventHandler,
-		}, logger))),
-		limits.private(newPrivateTree(modules, logger)),
+		}, logger)),
+		newPrivateTree(modules, logger),
 		health, sessions, modules.iam.Reader, logger, registry)
 	return httpapi.NewRouterPlatform(deps)
 }

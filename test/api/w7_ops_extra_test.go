@@ -34,7 +34,6 @@ func (s *stack) doRaw(t *testing.T, method, path, csrf string, body io.Reader, c
 	if csrf != "" {
 		req.Header.Set("X-CSRF-Token", csrf)
 	}
-	s.injectClientIP(req)
 	resp, err := s.client.Do(req)
 	if err != nil {
 		t.Fatalf("%s %s: %v", method, path, err)

@@ -1,6 +1,6 @@
 # =============================================================================
 # 共享组件：错误码字典 + 可复用错误响应（W0-02）
-# 口径来源：00 §5.3（错误码字典）、ADR-011（400/413/422 语义）、ADR-010（429 + Retry-After）。
+# 口径来源：00 §5.3（错误码字典）、ADR-011（400/413/422 语义）、ADR-027（业务配额 429 + Retry-After）。
 # 约定：code 只增不改语义；新增码 = 契约变更（oasdiff 必报 breaking，需评审 + 前端同步）。
 # 响应体固定 application/problem+json，schema 指向 problem.yaml#/Problem。
 # =============================================================================
@@ -220,7 +220,7 @@ responses:
               code: UNAUTHENTICATED
               trace_id: 0192f0c4-7a3b-7c4d-8e9f-0123456789ab
   RateLimited:
-    description: 触发限流（429 RATE_LIMITED）；客户端只依赖 Retry-After 退避（ADR-010），不解析限流头。
+    description: 触发业务配额（429 RATE_LIMITED，如导出每小时次数/并发上限、广播每小时次数）；客户端只依赖 Retry-After 退避（ADR-027），不解析额外响应头。
     headers:
       Retry-After:
         description: 建议重试等待秒数（RFC 9110 §10.2.3）。
@@ -234,13 +234,13 @@ responses:
           $ref: './problem.yaml#/Problem'
         examples:
           rateLimited:
-            summary: 登录限流（IP+账号 5r/m）
+            summary: 业务配额（导出每小时上限）
             value:
               type: about:blank
               title: Rate limited
               status: 429
-              detail: 登录尝试过于频繁，请稍后再试。
-              instance: /api/auth/session
+              detail: 导出过于频繁（每小时最多 10 次），请稍后再试。
+              instance: /api/export-jobs
               code: RATE_LIMITED
               trace_id: 0192f0c4-7a3b-7c4d-8e9f-0123456789ab
 

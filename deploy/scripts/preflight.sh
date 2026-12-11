@@ -229,38 +229,6 @@ if [[ -n "${APP_ROOT:-}" && -f "${oj_env_file}" ]]; then
   fi
 fi
 
-# 客户端 IP 信任开关（限流 key）：生产在 Nginx 之后，若为 false/缺失，所有请求的
-# RemoteAddr 都是 127.0.0.1 → 登录 5r/m 会变成全站共用一个桶（等同全站封锁）。
-check_forwarded_for_trust() {
-  local app_env="${APP_ENV:-prod}"
-  local trust="${TRUST_FORWARDED_FOR:-}"
-
-  # 模板回归护栏：覆盖语义一旦被改回追加，应用侧的「最左值」就会被伪造。
-  local proxy_tpl="${repo_dir}/deploy/nginx/algo-proxy.inc.tpl"
-  if [[ -f "${proxy_tpl}" ]]; then
-    if grep -Fq "X-Forwarded-For \$remote_addr;" "${proxy_tpl}" \
-      && ! grep -Fq "X-Forwarded-For \$proxy_add_x_forwarded_for;" "${proxy_tpl}"; then
-      ok "nginx template overwrites X-Forwarded-For with the real peer address"
-    else
-      fail "deploy/nginx/algo-proxy.inc.tpl 必须用 'X-Forwarded-For \$remote_addr;' 覆盖（禁止 \$proxy_add_x_forwarded_for 追加语义：客户端可伪造最左值绕过限流）"
-    fi
-  fi
-
-  if [[ "${app_env}" == "prod" ]]; then
-    if [[ "${trust}" == "true" ]]; then
-      ok "TRUST_FORWARDED_FOR=true（Nginx 之后；限流按真实客户端 IP 计）"
-    else
-      fail "APP_ENV=prod 时 TRUST_FORWARDED_FOR 必须显式设为 true（当前 '${trust:-<unset>}'）。原因：生产在 Nginx 后面，所有请求 RemoteAddr 都是 127.0.0.1，false 会让登录 5r/m 变成全站共用一个桶。修复：在 deploy/.env 增加 TRUST_FORWARDED_FOR=true 后重跑本脚本。"
-    fi
-  else
-    if [[ "${trust}" == "true" ]]; then
-      warn "TRUST_FORWARDED_FOR=true 但 APP_ENV=${app_env}（非生产）：本机直连时该值会让伪造的 X-Forwarded-For 生效，建议设为 false"
-    else
-      ok "TRUST_FORWARDED_FOR=false（直连形态：只信 RemoteAddr）"
-    fi
-  fi
-}
-
 # 迁移状态预检（唯一入口 migrate-db.sh --check）：
 #   behind → WARN（发布时会补迁移）；ahead → FAIL（库比代码新，必须用匹配的 release）；
 #   连不上数据库 → WARN（deploy-backend 会先启动 PostgreSQL 容器）。
@@ -287,7 +255,6 @@ check_migration_state() {
   esac
 }
 
-check_forwarded_for_trust
 check_migration_state
 
 check_port_hint "jufe-algo" "${SERVER_HTTP_ADDR:-}"

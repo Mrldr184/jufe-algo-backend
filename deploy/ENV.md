@@ -13,7 +13,6 @@
 | `DATABASE_URL` | **是** | — | config | PostgreSQL DSN；缺失启动 fail-fast。render-env 由 `POSTGRES_*` 组合（密码 URL 编码）。 |
 | `DATA_DIR` | **prod 必填** | dev `./data` | config | uploads/exports 根。**APP_ENV=prod 时必须显式且绝对路径**（I-23），否则 fail-fast。 |
 | `APP_ENV` | 否 | `dev` | config | `dev`/`prod`（其它值 fail-fast）；prod 强制 Secure Cookie（由 APP_ENV 决定，无 `SESSION_COOKIE_SECURE` 开关）。 |
-| `TRUST_FORWARDED_FOR` | **prod 必须为 `true`** | `false` | cmd/server（限流） | 是否信任 `X-Forwarded-For` 的最左值作为客户端 IP。**prod 缺失或 `false` 时 preflight 直接失败**：Nginx 后面所有人 `RemoteAddr` 都是 `127.0.0.1`，登录 5r/m 会退化成「全站共用一个桶」。 |
 | `HTTP_ADDR` | 否 | `127.0.0.1:8000` | config | 后端监听；必须 host:port（Nginx 反代入口）。由 `SERVER_HTTP_ADDR` 渲染，不在 `deploy/.env` 里重复配置。 |
 | `METRICS_ADDR` | 否 | `127.0.0.1:9090` | config → metrics | Prometheus `/metrics`；**只允许 loopback**，非回环地址启动报错。 |
 

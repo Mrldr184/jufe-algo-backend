@@ -7,10 +7,9 @@ package w7perf_test
 //   - ranking: 100 concurrent x 10 rounds = 1000 authenticated GET /api/rankings over
 //     four scopes; asserts 0 errors and P95 within the 00 §7.4 ranking budget.
 //
-// The per-IP DoS rate limiters (login 5/min per IP+account, private API 30r/s per IP)
-// are security controls and are deliberately outside this harness: the load target is
-// the login/session and ranking read path, and 50/100 concurrent clients from one
-// loopback IP would otherwise only measure the throttler.
+// Entry IP rate limiting was removed (ADR-027), so 50/100 concurrent clients from one
+// loopback IP exercise the real login/session and ranking read paths without a
+// throttler in front (business quotas do not apply to these endpoints).
 
 import (
 	"context"

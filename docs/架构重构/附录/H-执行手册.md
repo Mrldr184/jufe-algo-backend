@@ -29,7 +29,7 @@
 
 ## 2. 依赖与版本
 
-后端：Go 1.26.x；pgx/v5 + pgxpool；sqlc（sql_package=pgx/v5）；goose/v3；river v0.45.x；scs/v2 v2.9.x；alexedwards/argon2id；google/uuid v1.6+；prometheus/client_golang；golang.org/x/time/rate；golang.org/x/sync（errgroup）；xuri/excelize/v2；log/slog。
+后端：Go 1.26.x；pgx/v5 + pgxpool；sqlc（sql_package=pgx/v5）；goose/v3；river v0.45.x；scs/v2 v2.9.x；alexedwards/argon2id；google/uuid v1.6+；prometheus/client_golang；golang.org/x/sync（errgroup）；xuri/excelize/v2；log/slog。
 
 前端：Vue 3.5、TypeScript 5.9、Vite 8、Pinia、vue-router、openapi-fetch 0.17.x、openapi-typescript 7.13.x、ECharts、marked、DOMPurify、Vitest/happy-dom/@vue/test-utils/MSW、Playwright、esbuild（userscript IIFE）；**@tanstack/vue-query 已于 2026-12-09 移除（代码从未使用）**；当前服务端状态由 feature composable（`use<X>.ts`）+ `ref/computed` + 显式轮询承载。
 
@@ -136,7 +136,6 @@ type strictHandlers struct {
 | `UPLOAD_DIR` / `EXPORT_DIR` | 否 | `$DATA_DIR/{uploads,exports}` | CUL/EXP 独占 |
 | `HTTP_ADDR` | 否 | `127.0.0.1:8000` | Nginx 反代 |
 | `METRICS_ADDR` | 否 | `127.0.0.1:9090` | `/metrics` 仅本机；**强制 loopback**——非 loopback 地址（如 `0.0.0.0:9090`）拒绝启动（已实现，见 `internal/platform/metrics`） |
-| `TRUST_FORWARDED_FOR` | 否 | `false` | **生产必须 `true`**（前面是 Nginx）。true 时应用层限流取 `X-Forwarded-For` 最左值；false 时取连接对端（`RemoteAddr`），**忽略**转发头。安全前提：只有边缘代理**覆盖**写入 `X-Forwarded-For`（单跳 `proxy_set_header X-Forwarded-For $remote_addr`；CDN 用 realip 模块 + 可信 CIDR）时才可开启；若代理是「追加」语义（`$proxy_add_x_forwarded_for`），开启后客户端可伪造头绕过限流。**触发后果**：未开而实际在 Nginx 之后 → 应用层限流按 Nginx 的 IP 计数，等于**全体用户共享一个登录桶**。完整对照表与 nginx 行级证据见 `deploy/ENV.md` §6 |
 | `APP_ENV` | 否 | `dev` | dev/prod；prod 强制 Secure Cookie |
 | `LOG_LEVEL` | 否 | `info` | slog |
 | `PLUGIN_MIN_PROTOCOL` | 否 | `1` | 426 闸门 |
@@ -203,10 +202,9 @@ verify-integration:  # docker PG16 + go test -tags=integration ./...
 **Nginx（替代旧 locations.inc）**：
 - `/api/` → `proxy_pass http://127.0.0.1:8000`（**路径不改写**）；`/userscript/` → 静态；其余 → SPA `try_files $uri /index.html`。
 - `/healthz` 用精确 `location = /healthz`：`map $remote_addr $healthz_allowed` 只放行 `127.0.0.1`/`::1`，其余 `return 404`；**绝不能落到 SPA try_files**（否则外网探针拿到 200 HTML，监控永远看不到故障）。
-- **登录限流只对 POST**：用 `map $request_method $login_key { default ""; POST $binary_remote_addr; }` + `limit_req_zone $login_key zone=algo_login ...`（空 key 不计入），避免 GET `/api/auth/session` 被 5r/m 误伤；认领/教师注册按 IP 5r/m；插件 claim/token 5r/m（burst 15）。
-- 精确匹配先于前缀：`location = /api/auth/session`、`/api/auth/claim-registrations`、`/api/plugin/claims`、`/api/plugin/tokens` 分别挂上述 zone。
-- 普通 `/api/` 30r/s burst 60；`client_max_body_size 8m`（上传/名单）；`proxy_read_timeout 120s`（导出创建/长查询）。
-- 错误页：429/413/502/504 → `error_page <code> /problem/<code>.json;` + `deploy/nginx/problem/{429,413,502,504}.json`（固定 type/code/title/status）。**不带 `=`**：带 `=` 会把响应码改写成静态文件的 200，错误页必须保留原状态码；`trace_id` 不能由 Nginx 动态写，由 Go 日志用 `$request_id` 关联；`limit_req_status 429`；安全头（HSTS/CSP 按现状）。
+- 入口不做 IP 限流（ADR-027）：Nginx 不配置 `limit_req`；登录/认领/教师注册/插件/普通 API 的 429 已从契约删除。
+- `/api/` 直通；`client_max_body_size 8m`（上传/名单）；`proxy_read_timeout 120s`（导出创建/长查询）。
+- 错误页：413/502/504 → `error_page <code> /problem/<code>.json;` + `deploy/nginx/problem/{413,502,504}.json`（固定 type/code/title/status）。**不带 `=`**：带 `=` 会把响应码改写成静态文件的 200，错误页必须保留原状态码；应用返回的 429（业务配额）原样透传；`trace_id` 不能由 Nginx 动态写，由 Go 日志用 `$request_id` 关联；安全头（HSTS/CSP 按现状）。
 - 同源部署，不需要 CORS；Cookie Secure 依赖 HTTPS（IP 证书）。
 
 **systemd（与 `deploy/systemd/jufe-algo.service.tpl` 对齐，2026-12-09）**：

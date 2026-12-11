@@ -13,7 +13,7 @@
 | [ADR-007](./ADR-007-每域PostgreSQL-schema.md) | 每域一个 PostgreSQL schema | Accepted |
 | [ADR-008](./ADR-008-UUIDv7主键与公开ID.md) | UUIDv7 主键与字符串公开 ID | Accepted |
 | [ADR-009](./ADR-009-审计独立写不阻塞业务.md) | 审计独立写、失败不阻塞业务 | Accepted |
-| [ADR-010](./ADR-010-限流响应头采用草案结构化字段.md) | 限流响应头采用草案 -12 | Accepted |
+| [ADR-010](./ADR-010-限流响应头采用草案结构化字段.md) | 限流响应头采用草案 -12 | Superseded by ADR-027 |
 | [ADR-011](./ADR-011-422语义错误与413请求体过大.md) | 422 语义错误与 413 请求体过大 | Accepted |
 | [ADR-012](./ADR-012-排行榜快照与keyset游标.md) | 排行榜快照 + keyset 游标 | Accepted |
 | [ADR-013](./ADR-013-前端feature模块与生成客户端.md) | 前端 feature 模块 + 生成客户端 | Accepted |
@@ -30,6 +30,7 @@
 | [ADR-024](./ADR-024-姓名只读与名单同步.md) | 姓名只读与 ADMIN 名单同步 | Accepted |
 | [ADR-025](./ADR-025-用户名自助修改.md) | 用户名自助修改 | Accepted |
 | [ADR-026](./ADR-026-用户团队反查接口.md) | 用户 → 团队反查接口 | Accepted |
+| [ADR-027](./ADR-027-删除入口限流.md) | 删除入口 IP 限流 | Accepted |
 
 ## 规则
 

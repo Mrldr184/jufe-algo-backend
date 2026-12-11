@@ -76,8 +76,7 @@ paths:
       summary: 登录
       description: |
         用户名/密码明文 → Argon2id 校验 → 创建服务端会话（PostgreSQL scs）→ Set-Cookie + 返回 user 与 csrf_token。
-        成功 200（会话由 Cookie 承载，无 Location）。失败统一 401 UNAUTHENTICATED（不区分用户不存在/密码错）；
-        限流 5r/m（IP+账号，失败也计数），超限 429 + Retry-After。
+        成功 200（会话由 Cookie 承载，无 Location）。失败统一 401 UNAUTHENTICATED（不区分用户不存在/密码错）。
       security: []
       requestBody:
         required: true
@@ -123,8 +122,6 @@ paths:
           $ref: './components/errors.yaml#/responses/BadRequest'
         '401':
           $ref: './components/errors.yaml#/responses/Unauthenticated'
-        '429':
-          $ref: './components/errors.yaml#/responses/RateLimited'
     delete:
       operationId: deleteAuthSession
       tags: [auth]
@@ -185,8 +182,6 @@ paths:
           $ref: './components/errors.yaml#/responses/Conflict'
         '422':
           $ref: './components/errors.yaml#/responses/Unprocessable'
-        '429':
-          $ref: './components/errors.yaml#/responses/RateLimited'
   /api/auth/teacher-registrations:
     post:
       operationId: postAuthTeacherRegistration
@@ -215,8 +210,6 @@ paths:
           $ref: './components/errors.yaml#/responses/Conflict'
         '422':
           $ref: './components/errors.yaml#/responses/Unprocessable'
-        '429':
-          $ref: './components/errors.yaml#/responses/RateLimited'
   # ── 本人改密（需会话；路由把 /api/auth/* 挂给公开生成 handler，故必须在 public.yaml）
   /api/auth/password:
     patch:
@@ -282,8 +275,6 @@ paths:
           $ref: './components/errors.yaml#/responses/Unprocessable'
         '426':
           $ref: './components/errors.yaml#/responses/UpgradeRequired'
-        '429':
-          $ref: './components/errors.yaml#/responses/RateLimited'
   /api/plugin/tokens:
     post:
       operationId: postPluginToken
@@ -319,8 +310,6 @@ paths:
           $ref: './components/errors.yaml#/responses/Conflict'
         '426':
           $ref: './components/errors.yaml#/responses/UpgradeRequired'
-        '429':
-          $ref: './components/errors.yaml#/responses/RateLimited'
   /api/plugin/sync-sessions:
     post:
       operationId: postPluginSyncSession
@@ -369,8 +358,6 @@ paths:
           $ref: './components/errors.yaml#/responses/Unprocessable'
         '426':
           $ref: './components/errors.yaml#/responses/UpgradeRequired'
-        '429':
-          $ref: './components/errors.yaml#/responses/RateLimited'
   /api/plugin/sync-sessions/{id}/pages:
     parameters:
       - name: id
@@ -418,8 +405,6 @@ paths:
           $ref: './components/errors.yaml#/responses/Unprocessable'
         '426':
           $ref: './components/errors.yaml#/responses/UpgradeRequired'
-        '429':
-          $ref: './components/errors.yaml#/responses/RateLimited'
   /api/plugin/sync-sessions/{id}:
     parameters:
       - name: id

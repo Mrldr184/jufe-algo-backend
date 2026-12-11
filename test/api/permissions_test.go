@@ -4,8 +4,9 @@ package api_test
 //
 // 覆盖：
 //   A-01 登录失败统一 401（不区分"用户不存在/密码错"，08:105）
-//   A-06 登录限流 5r/m（IP+账号组合 key，08:105）——task-43 接线中；未接完则如实记缺口
 //   H-01 权限矩阵最小集：匿名 401 / 学生访问 staff 接口 403 / 管理员 200
+//
+// 入口 IP 限流已删除（ADR-027）；「入口不再 429」的回归在 entry_no_rate_limit_test.go。
 //
 // 复用 must_change_password_test.go 里的 startServer/login 脚手架。
 
@@ -14,7 +15,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
-	"time"
 
 	iamapp "jufe-algo/internal/iam/app"
 	"jufe-algo/test/testutil"
@@ -110,30 +110,6 @@ func lowerRune(r rune) rune {
 	return r
 }
 
-// TestA06LoginRateLimited covers 08:105 "登录 5r/m（IP+账号，burst 5）".
-// task-43 wires the limiter; if it is not wired yet the test reports the gap and
-// fails loudly instead of silently passing (负责人：未接完就记缺口).
-func TestA06LoginRateLimited(t *testing.T) {
-	testutil.RequirePostgres(t, "登录限流")
-	st, _ := startServer(t)
-	st.pinClientIP("10.77.11.1") // 登录 5r/m 是 IP+账号桶：显式固定客户端 IP
-
-	// burst=5：前 5 次应是 401，第 6 次应 429。
-	statuses := make([]int, 0, 6)
-	for i := 0; i < 6; i++ {
-		status, _ := st.loginStatus(t, adminUsername, "wrong-password-"+time.Now().Format("150405.000"))
-		statuses = append(statuses, status)
-	}
-	for i, status := range statuses[:5] {
-		if status != http.StatusUnauthorized {
-			t.Fatalf("attempt %d status = %d, want 401 (burst 内)", i+1, status)
-		}
-	}
-	if statuses[5] != http.StatusTooManyRequests {
-		t.Fatalf("attempt 6 status = %d, want 429 (登录 5r/m 未被限流，属 task-43 缺口) — statuses=%v", statuses[5], statuses)
-	}
-}
-
 // TestH01PermissionMatrix covers 08 `0.1 最小矩阵：匿名 401、非 staff 403、staff 200。
 func TestH01PermissionMatrix(t *testing.T) {
 	testutil.RequirePostgres(t, "权限矩阵")
@@ -170,87 +146,4 @@ func TestH01PermissionMatrix(t *testing.T) {
 	if r, p := st.do(t, http.MethodGet, "/api/users", nil, ""); r.StatusCode != http.StatusForbidden {
 		t.Fatalf("student GET /api/users = %d, want 403; body=%s", r.StatusCode, p)
 	}
-}
-
-// TestA06RateLimitCountsFailuresAndSetsRetryAfter 覆盖 08:105 的三条语义：
-//
-//	· 失败也计数（连续错密码后，即使第 6 次密码正确也必须 429 —— 防口令枚举的关键）
-//	· 429 必须带 Retry-After 与 problem+json + code RATE_LIMITED（ADR-010）
-func TestA06RateLimitCountsFailuresAndSetsRetryAfter(t *testing.T) {
-	testutil.RequirePostgres(t, "登录限流计数语义")
-	st, _ := startServer(t)
-	st.pinClientIP("10.77.11.2")
-
-	// burst=5：5 次错密码都应是 401（不是 429）。
-	for i := 0; i < 5; i++ {
-		status, body := st.loginStatus(t, adminUsername, "wrong-password-attempt-"+itoa(i))
-		if status != http.StatusUnauthorized {
-			t.Fatalf("attempt %d = %d, want 401 (burst 内); body=%s", i+1, status, body)
-		}
-	}
-
-	// 第 6 次用**正确**密码：失败已计数，必须仍然 429。
-	status, body := st.loginStatus(t, adminUsername, adminPassword)
-	if status != http.StatusTooManyRequests {
-		t.Fatalf("6th attempt with the CORRECT password = %d, want 429 (失败必须计数); body=%s", status, body)
-	}
-
-	// Retry-After + problem+json + code（ADR-010：客户端只依赖 Retry-After）。
-	resp, payload := st.do(t, http.MethodPost, "/api/auth/session", map[string]string{
-		"username": adminUsername, "password": adminPassword,
-	}, "")
-	if resp.StatusCode != http.StatusTooManyRequests {
-		t.Fatalf("repeat attempt = %d, want 429", resp.StatusCode)
-	}
-	if ct := resp.Header.Get("Content-Type"); ct != "application/problem+json" {
-		t.Fatalf("Content-Type = %q, want application/problem+json", ct)
-	}
-	retryAfter := resp.Header.Get("Retry-After")
-	if retryAfter == "" {
-		t.Fatalf("Retry-After header missing on 429 (ADR-010)")
-	}
-	var problemBody struct {
-		Code   string `json:"code"`
-		Status int    `json:"status"`
-	}
-	if err := json.Unmarshal(payload, &problemBody); err != nil {
-		t.Fatalf("decode 429 problem: %v (%s)", err, payload)
-	}
-	if problemBody.Code != "RATE_LIMITED" || problemBody.Status != http.StatusTooManyRequests {
-		t.Fatalf("code/status = %q/%d, want RATE_LIMITED/429", problemBody.Code, problemBody.Status)
-	}
-}
-
-// TestA06RateLimitKeyIsAccountScoped 覆盖 08:105「IP+账号」：同 IP 下另一个账号
-// 不共享额度（否则一个用户被爆破会锁死全站登录）。
-func TestA06RateLimitKeyIsAccountScoped(t *testing.T) {
-	testutil.RequirePostgres(t, "限流 key 维度")
-	st, _ := startServer(t)
-	st.pinClientIP("10.77.11.3") // 同 IP 下比较两个账号
-
-	// 打满 admin 账号额度。
-	for i := 0; i < 6; i++ {
-		st.loginStatus(t, adminUsername, "exhaust-"+itoa(i))
-	}
-	if status, _ := st.loginStatus(t, adminUsername, adminPassword); status != http.StatusTooManyRequests {
-		t.Fatalf("admin should be rate limited, got %d", status)
-	}
-	// 另一个账号（同 IP）不应被牵连。
-	status, body := st.loginStatus(t, "another_account", "whatever-password")
-	if status == http.StatusTooManyRequests {
-		t.Fatalf("a different account must not share the limiter bucket (08:105 IP+账号); body=%s", body)
-	}
-}
-
-// itoa avoids importing strconv for a single call.
-func itoa(i int) string {
-	if i == 0 {
-		return "0"
-	}
-	var digits []byte
-	for i > 0 {
-		digits = append([]byte{byte('0' + i%10)}, digits...)
-		i /= 10
-	}
-	return string(digits)
 }

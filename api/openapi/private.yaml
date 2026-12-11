@@ -230,8 +230,6 @@ paths:
           $ref: './components/errors.yaml#/responses/Forbidden'
         '404':
           $ref: './components/errors.yaml#/responses/NotFound'
-        '429':
-          $ref: './components/errors.yaml#/responses/RateLimited'
   # ── classes（ORG）───────────────────────────────────────────────────────
   /api/classes:
     get:
@@ -1354,8 +1352,6 @@ paths:
           $ref: './components/errors.yaml#/responses/Conflict'
         '422':
           $ref: './components/errors.yaml#/responses/Unprocessable'
-        '429':
-          $ref: './components/errors.yaml#/responses/RateLimited'
 
   /api/sync-jobs/{id}:
     parameters:
@@ -1441,8 +1437,6 @@ paths:
           $ref: './components/errors.yaml#/responses/Conflict'
         '422':
           $ref: './components/errors.yaml#/responses/Unprocessable'
-        '429':
-          $ref: './components/errors.yaml#/responses/RateLimited'
 
   /api/plugin-authorizations/{id}:
     parameters:
@@ -3293,8 +3287,8 @@ paths:
       tags: [bulletins]
       summary: 发送群发（staff，异步投递）
       description: |
-        仅 broadcast.send（助教/管理员/教师）可发，学生 403 PERMISSION_DENIED（08 §0.1）；受应用层限流，
-        超限 429 RATE_LIMITED + Retry-After（ADR-010）。同一事务内写 broadcasts（author_name 快照）并投递
+        仅 broadcast.send（助教/管理员/教师）可发，学生 403 PERMISSION_DENIED（08 §0.1）；受业务配额限制，
+        超限 429 RATE_LIMITED + Retry-After（ADR-027）。同一事务内写 broadcasts（author_name 快照）并投递
         River 作业；作业为该广播给**执行时 ACTIVE 的用户**写 broadcast_deliveries
         （PK(broadcast_id,user_id)，ON CONFLICT DO NOTHING，重跑幂等、不重复投递）。
         接口立即返回 202 + Location: /api/broadcasts/{id} + Retry-After，不等投递完成；
@@ -3426,7 +3420,7 @@ paths:
         作用域 = user + method + path，键保留 24h，只存状态与结果 ID（result_id），不缓存响应体。
         请求指纹 = 规范化后的请求体（按字段语义而非原始字节比较；同一 JSON 的不同空白/键序视为同一指纹）。相同键：
         · 记录已完成（作业已创建）且指纹相同 → 返回**同一作业**：202 + 相同 Location + Retry-After
-          （不新建、不占限流配额；重放优先于「1 个进行中」限制与限流，即使原作业仍在运行也返回同一作业）；
+          （不新建、不占业务配额；重放优先于「1 个进行中」限制与配额，即使原作业仍在运行也返回同一作业）；
         · 指纹不同 → 422 IDEMPOTENCY_KEY_REUSED；
         · 首次请求仍在途（并发同键）→ 409 IDEMPOTENCY_IN_PROGRESS；
         · 超过 24h → 视为新请求，创建新作业。
@@ -3439,7 +3433,7 @@ paths:
         3) 目标权限（403）；
         4) 目标合法性、范围空否、人数 ≤300、行数预估 ≤200000（422 UNPROCESSABLE）；
         5) 每用户最多 1 个进行中作业（409 FAILED_PRECONDITION）；
-        6) 每用户 10 次/小时限流（429 RATE_LIMITED + Retry-After；幂等重放不计数）；
+        6) 每用户每小时 10 次业务配额（429 RATE_LIMITED + Retry-After；幂等重放不计数）；
         7) 写 QUEUED 作业并投递 River 作业（202）。
 
         format 是**内层文件格式**（CSV/TXT）；package_format 由 target_type 推导（USER=SINGLE_FILE，
