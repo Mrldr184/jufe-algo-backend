@@ -66,9 +66,10 @@ func (r *Repo) InsertSubmission(ctx context.Context, userID string, sub app.NewS
 	return nil
 }
 
-// InsertPlatformSnapshot appends one lifetime aggregate observation. A replay with
-// the same instant is a no-op; later observations are kept and the view takes max,
-// so totals never shrink (08 §1.1 保序约束).
+// InsertPlatformSnapshot records one lifetime aggregate observation. A replay with
+// the same observed_at is merged per column with GREATEST (a same-instant larger
+// observation is never swallowed); later observations are kept and the view takes
+// max, so totals never shrink (08 §1.1 保序约束).
 func (r *Repo) InsertPlatformSnapshot(ctx context.Context, userID string, stat app.AggregateStat) error {
 	uid, err := uuid.Parse(userID)
 	if err != nil {

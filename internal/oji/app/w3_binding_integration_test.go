@@ -539,20 +539,23 @@ func TestBindingCreatesSyncState(t *testing.T) {
 	actor := w3bStudent(w3bUserA)
 
 	// 08 §2.6-4：服务端抓取 = CF/AtCoder/NowCoder/力扣；洛谷/QOJ 只能插件同步。
+	// 08 §2.6-7：牛客用户名必须是数字 ID（个人主页链接里的那串数字），昵称会被 400 拒绝，
+	// 因此这里每行显式给出规范值，而不是用平台名拼昵称。
 	cases := []struct {
 		platform    string
+		username    string
 		wantMode    string
 		wantPending bool
 	}{
-		{"CODEFORCES", "SERVER", true},
-		{"ATCODER", "SERVER", true},
-		{"NOWCODER", "SERVER", true},
-		{"LEETCODE", "SERVER", true},
-		{"LUOGU", "PLUGIN", false},
-		{"QOJ", "PLUGIN", false},
+		{"CODEFORCES", "b5_codeforces", "SERVER", true},
+		{"ATCODER", "b5_atcoder", "SERVER", true},
+		{"NOWCODER", "1001", "SERVER", true},
+		{"LEETCODE", "b5_leetcode", "SERVER", true},
+		{"LUOGU", "b5_luogu", "PLUGIN", false},
+		{"QOJ", "b5_qoj", "PLUGIN", false},
 	}
 	for _, tc := range cases {
-		username := "b5_" + strings.ToLower(tc.platform)
+		username := tc.username
 		before := env.bindSync.countCalls()
 		view := w3bCreate(t, env, actor, tc.platform, username)
 		if view.Account.Platform != tc.platform || view.Account.Username != username {

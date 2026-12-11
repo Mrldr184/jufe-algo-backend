@@ -70,15 +70,19 @@ func insertSubmission(t *testing.T, conn *pgx.Conn, userID, platform, externalID
 	}
 }
 
-// insertSnapshot appends one official aggregate observation (INSERT only, never
-// UPDATE), matching InsertPlatformSnapshot's ON CONFLICT DO NOTHING.
+// insertSnapshot writes one official aggregate observation through the same upsert as
+// the ingest path: different observed_at appends a new row; the same observed_at can
+// only raise each column (per-column GREATEST), never regress the snapshot.
 func insertSnapshot(t *testing.T, conn *pgx.Conn, userID, platform string, at time.Time, totalAC, acSubmits, totalSubmits int64) {
 	t.Helper()
 	_, err := conn.Exec(context.Background(), `
 		INSERT INTO ojdata.platform_snapshots
 			(user_id, platform, observed_at, total_ac, ac_submits, total_submits)
 		VALUES ($1::uuid, $2, $3, $4, $5, $6)
-		ON CONFLICT (user_id, platform, observed_at) DO NOTHING`,
+		ON CONFLICT (user_id, platform, observed_at) DO UPDATE SET
+			total_ac = GREATEST(platform_snapshots.total_ac, EXCLUDED.total_ac),
+			ac_submits = GREATEST(platform_snapshots.ac_submits, EXCLUDED.ac_submits),
+			total_submits = GREATEST(platform_snapshots.total_submits, EXCLUDED.total_submits)`,
 		userID, platform, at, totalAC, acSubmits, totalSubmits)
 	if err != nil {
 		t.Fatalf("insert snapshot %s: %v", platform, err)
@@ -249,7 +253,8 @@ func TestStatsFactsOnlyReplayIsIdempotent(t *testing.T) {
 				base.Add(time.Duration(i)*time.Minute))
 		}
 	}
-	writePage()
+	writePage() // 首报
+	first, _ := platformTotals(t, conn, userID, "QOJ")
 	writePage() // 同一页重复投递
 	writePage() // 再重放一次
 
@@ -262,9 +267,13 @@ func TestStatsFactsOnlyReplayIsIdempotent(t *testing.T) {
 		t.Fatalf("重放后 submissions 行数 = %d，want 3（(user,platform,external_id) 唯一）", rows)
 	}
 	row, _ := platformTotals(t, conn, userID, "QOJ")
-	// 手算：3 条流水，1 条 AC 行，distinct AC 题 QOJ-1 = 1。
-	if row.solved != 1 || row.acSubmits != 1 || row.submits != 3 {
-		t.Fatalf("重放后三数 = %d/%d/%d，want 1/1/3（重复页不翻倍）",
+	// 幂等的证据是「重放前后三数完全相同」，而不是靠期望值凑低。
+	if row != first {
+		t.Fatalf("重放改变了三数：首报 %+v -> 重放后 %+v（重复页必须幂等）", first, row)
+	}
+	// 手算：3 条流水，2 条 AC 行（q-1/q-2），distinct AC 题 QOJ-1/QOJ-2 = 2。
+	if row.solved != 2 || row.acSubmits != 2 || row.submits != 3 {
+		t.Fatalf("重放后三数 = %d/%d/%d，want 2/2/3（重复页不翻倍）",
 			row.solved, row.acSubmits, row.submits)
 	}
 
@@ -272,8 +281,9 @@ func TestStatsFactsOnlyReplayIsIdempotent(t *testing.T) {
 	insertSubmission(t, conn, userID, "QOJ", "q-4", "QOJ-1", "AC", base.Add(4*time.Minute))
 	insertSubmission(t, conn, userID, "QOJ", "q-5", "QOJ-1", "AC", base.Add(5*time.Minute))
 	again, _ := platformTotals(t, conn, userID, "QOJ")
-	if again.solved != 1 || again.acSubmits != 3 || again.submits != 5 {
-		t.Fatalf("同题多 AC 后 = %d/%d/%d，want 1/3/5（distinct 题不变、AC 行增加）",
+	// 手算：5 条流水，4 条 AC 行，distinct AC 题仍是 QOJ-1/QOJ-2 = 2。
+	if again.solved != 2 || again.acSubmits != 4 || again.submits != 5 {
+		t.Fatalf("同题多 AC 后 = %d/%d/%d，want 2/4/5（distinct 题不变、AC 行增加）",
 			again.solved, again.acSubmits, again.submits)
 	}
 	assertOrdered(t, "QOJ", again)

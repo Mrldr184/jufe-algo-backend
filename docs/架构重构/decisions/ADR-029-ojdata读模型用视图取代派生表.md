@@ -19,7 +19,7 @@
 1. **取代 ADR-019 决定第 1 条**（「不建 v_* 只读视图」）：该条收窄为「不建跨域只读视图」。ADR-019 其余内容（跨域读白名单、分域 sqlc schema 列表、G1 边界）继续有效；ADR-019 后果第 1 条中的「不新增视图」同样收窄为「不新增跨域视图」。
 2. 本域读模型视图允许，条件是：建在 owner 自己的 schema 内（`ojdata.v_*`）、只读本域表、不跨 schema JOIN；跨域读仍走 ADR-019 白名单或对方 `app` Reader，不得借视图绕过。
 3. `ojdata` 的读模型只用视图：`v_platform_totals`（逐平台三数 `solved` / `ac_submits` / `submits`）与 `v_solved_problems`（逐题最早 AC）。**禁止增量汇总表**——包括「汇总表 + 刷新作业」与三数字段缓存，展示数值只能由视图现算。排行榜 60s 快照（ADR-012）是整份生成、可丢弃重建的读模型，不属于本条的增量汇总表。
-4. 力扣无流水：官方汇总写入追加型快照 `ojdata.platform_snapshots`，视图逐 `(user_id, platform)` 取各列 max 后夹取，保证 `solved <= ac_submits <= submits`；写 0、降级、抖动都不回退已展示的数值。
+4. 力扣无流水：官方汇总写入快照 `ojdata.platform_snapshots`——不同 `observed_at` 追加，同一 `observed_at` 逐列 `GREATEST` 合并（单调不减）；视图逐 `(user_id, platform)` 取各列 max 后夹取，保证 `solved <= ac_submits <= submits`；写 0、降级、抖动都不回退已展示的数值。
 5. 读时聚合变慢时，**唯一允许的物化方式是物化视图整份刷新**（`REFRESH MATERIALIZED VIEW CONCURRENTLY`），永远不做增量累加；需要时另立 ADR。
 
 ## 后果

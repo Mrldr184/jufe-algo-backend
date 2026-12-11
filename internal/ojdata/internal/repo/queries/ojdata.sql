@@ -29,8 +29,12 @@ INSERT INTO ojdata.submissions (
 ) ON CONFLICT (user_id, platform, external_submit_id) DO NOTHING
 RETURNING id;
 
--- 无流水平台的官方快照（力扣）：追加不覆盖，同一 (user, platform, observed_at) 重放是 no-op；
--- 降级 / 抖动 / 返回 0 都无害，视图对每个 (user, platform) 取 max（08 §1.1 夹取）。
+-- 无流水平台的官方快照（力扣）：同一 (user, platform, observed_at) 的重复写入按
+-- GREATEST 合并，而不是 DO NOTHING——同一时刻的两次观测必须有一致的、无丢失的语义
+-- （固定时钟 / 时钟回拨 / 并发重放时，更大的观测不能被先写入的那条吞掉）。
+-- 单调不减：每个数值列只升不降；recent_logs_source 取非空的新值。
+-- 降级 / 抖动 / 返回 0 仍然无害：GREATEST 与视图的逐列 max 都不回退
+-- （08 §1.1 夹取；视图按 (user, platform) 取 max）。
 -- name: InsertPlatformSnapshot :exec
 INSERT INTO ojdata.platform_snapshots (
     user_id, platform, observed_at, total_ac, ac_submits, total_submits, recent_logs_source
@@ -39,7 +43,11 @@ INSERT INTO ojdata.platform_snapshots (
     sqlc.arg(observed_at)::timestamptz, sqlc.arg(total_ac)::bigint,
     sqlc.arg(ac_submits)::bigint, sqlc.arg(total_submits)::bigint,
     sqlc.narg(recent_logs_source)::text
-) ON CONFLICT (user_id, platform, observed_at) DO NOTHING;
+) ON CONFLICT (user_id, platform, observed_at) DO UPDATE SET
+    total_ac = GREATEST(platform_snapshots.total_ac, EXCLUDED.total_ac),
+    ac_submits = GREATEST(platform_snapshots.ac_submits, EXCLUDED.ac_submits),
+    total_submits = GREATEST(platform_snapshots.total_submits, EXCLUDED.total_submits),
+    recent_logs_source = COALESCE(EXCLUDED.recent_logs_source, platform_snapshots.recent_logs_source);
 
 -- ── 读：submissions ───────────────────────────────────────────────────
 -- name: ListSubmissions :many

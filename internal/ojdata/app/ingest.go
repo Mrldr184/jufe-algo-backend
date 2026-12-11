@@ -9,7 +9,8 @@ package app
 //
 // Idempotency contract: the same batch applied twice produces exactly the same
 // facts. submissions use ON CONFLICT DO NOTHING; a snapshot is keyed by
-// (user, platform, observed_at), so a replay inside the same instant is a no-op,
+// (user, platform, observed_at), so a replay inside the same instant merges per
+// column with GREATEST (a larger same-instant observation is never swallowed),
 // and a later replay appends a row while the view takes max — totals never
 // shrink or double.
 //
