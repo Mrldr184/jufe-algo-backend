@@ -213,7 +213,7 @@ type ClaimRegistrationRequest struct {
 	// Password 密码明文（10..128，服务端 Argon2id）。
 	Password string `json:"password"`
 
-	// StudentId 10 位学号（7 位输入由服务端归一为 10 位）。
+	// StudentId 10 位学号；认领只接受规范 10 位，7 位不会归一、按格式校验拒绝（400）；7 位补全只发生在名单导入链路。
 	StudentId string `json:"student_id"`
 
 	// Username 期望用户名（3..32，字母/数字/下划线）。

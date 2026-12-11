@@ -497,7 +497,7 @@ components:
       properties:
         student_id:
           type: string
-          description: 10 位学号（7 位输入由服务端归一为 10 位）。
+          description: 10 位学号；认领只接受规范 10 位，7 位不会归一、按格式校验拒绝（400）；7 位补全只发生在名单导入链路。
           pattern: '^[0-9]{10}$'
         name:
           type: string

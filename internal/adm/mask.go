@@ -117,8 +117,8 @@ func normalizeKey(key string) string {
 	return strings.ReplaceAll(normalized, "-", "")
 }
 
-// sensitiveString reports whether a detail value is a 10-digit student number or
-// an e-mail address (08 §2.15-9 privacy red line).
+// sensitiveString reports whether a detail value is a 10-digit student number
+// (08 §2.15-9 privacy red line).
 func sensitiveString(value string) bool {
 	return studentNumberValue.MatchString(value)
 }
