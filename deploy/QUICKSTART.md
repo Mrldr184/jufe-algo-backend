@@ -15,9 +15,9 @@ docker compose version    # 确认 Docker / Compose 插件可用（PostgreSQL �
 
 # Go 1.26+（与 go.mod 一致）
 cd /tmp
-wget https://go.dev/dl/go1.26.11.linux-amd64.tar.gz
+wget https://go.dev/dl/go1.26.12.linux-amd64.tar.gz
 sudo rm -rf /usr/local/go
-sudo tar -C /usr/local -xzf go1.26.11.linux-amd64.tar.gz
+sudo tar -C /usr/local -xzf go1.26.12.linux-amd64.tar.gz
 echo 'export PATH=/usr/local/go/bin:$PATH' >> ~/.bashrc
 source ~/.bashrc
 ~~~

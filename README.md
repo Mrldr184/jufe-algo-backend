@@ -44,7 +44,7 @@ docs/                        # 设计文档（00~08 + ADR + 附录）
 
 ### 依赖
 
-- **Go 1.26.x**（`go.mod` = 1.26.0；CI 用 1.26.11）
+- **Go 1.26.x**（`go.mod` = 1.26.0；CI 用 1.26.12）
 - **PostgreSQL 16**（本机安装或 Docker）
 - 生成链需要 `sqlc` v1.30.0、`oapi-codegen` v2.9.0、Node 22 + npm（Redocly / openapi-typescript）；版本见 [工具链版本](./docs/架构重构/工具链版本.md)
 - 部署脚本 / CI 本地门禁需要 `bash`；Windows 用 Git Bash 或 WSL

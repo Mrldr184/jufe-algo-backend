@@ -2,7 +2,7 @@
 #
 # 门禁（job 名 secrets/backend/docs 是 required checks，定死后不要改）：
 #   secrets : gitleaks 全历史密钥扫描
-#   backend : Go 1.26.11 → build / vet / go mod tidy -diff / go mod verify / go test -race
+#   backend : Go 1.26.12 → build / vet / go mod tidy -diff / go mod verify / go test -race
 #             → 架构边界（check-arch）→ OpenAPI lint → 错误码 → 生成物确定性 + 已提交
 #             → oasdiff 破坏性变更（仅 PR，基线 = PR 目标分支）
 #   docs    : shellcheck（deploy + .github/scripts）+ 文档防回潮
@@ -79,7 +79,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # Go 版本唯一来源：.github/actions/setup-go（1.26.11 + module cache）。
+      # Go 版本唯一来源：.github/actions/setup-go（1.26.12 + module cache）。
       - name: Setup Go
         uses: ./.github/actions/setup-go
 
@@ -228,7 +228,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # Go 版本唯一来源：.github/actions/setup-go（1.26.11 + module cache）。
+      # Go 版本唯一来源：.github/actions/setup-go（1.26.12 + module cache）。
       - name: Setup Go
         uses: ./.github/actions/setup-go
 
