@@ -147,8 +147,8 @@ func TestW4TaskChain(t *testing.T) {
 	//   学生甲：窗口内 w4-a / w4-b 两题 → 2 ≥ 2 完成；重复 AC 去重、端点和 verdict 反例各一条。
 	//   学生乙：只有 w4-x（start_at 前 1s）与 w4-y（恰好 due_at）→ 正确口径 0 题，
 	//          若实现把任一端点当闭区间就会凑到 2，完成人数随之变化（可判别）。
-	w4InsertSolved(t, conn, fx.studentOne, "CODEFORCES", "1845-A", start.Add(-48*time.Hour))
-	w4InsertSolved(t, conn, fx.studentTwo, "CODEFORCES", "1845-A", start.Add(-48*time.Hour))
+	w4InsertACSubmission(t, conn, fx.studentOne, "CODEFORCES", "w4-s1-solved", "1845-A", start.Add(-48*time.Hour))
+	w4InsertACSubmission(t, conn, fx.studentTwo, "CODEFORCES", "w4-s2-solved", "1845-A", start.Add(-48*time.Hour))
 	w4InsertSubmission(t, conn, fx.studentOne, "CODEFORCES", "w4-s1-1", "w4-a", "AC", start.Add(time.Hour))
 	w4InsertSubmission(t, conn, fx.studentOne, "CODEFORCES", "w4-s1-2", "w4-b", "AC", due.Add(-time.Hour))
 	w4InsertSubmission(t, conn, fx.studentOne, "CODEFORCES", "w4-s1-3", "w4-a", "AC", start.Add(2*time.Hour))  // 同题重复 AC 去重

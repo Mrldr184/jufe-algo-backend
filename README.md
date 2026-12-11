@@ -130,7 +130,7 @@ L3 每个测试包自建 `algo_test_*` 数据库并 DROP；未设置 DSN 时自�
 | [AGENTS.md](./AGENTS.md) | 开发者 / AI 必读：分层、命令、配置、测试、坑、红线 |
 | [docs/README.md](./docs/README.md) | 文档唯一导航 |
 | [00 总纲](./docs/架构重构/00-契约与架构重构总纲.md) / [03 架构](./docs/架构重构/03-业务域拆分与目标架构.md) | 技术栈与域边界 |
-| [07 数据库](./docs/架构重构/07-数据库设计-v2.md) / [08 业务规则](./docs/架构重构/08-业务规则与流程规格.md) | 12 schema / 45 表；权限 / 指标 / 流程 / API |
+| [07 数据库](./docs/架构重构/07-数据库设计-v2.md) / [08 业务规则](./docs/架构重构/08-业务规则与流程规格.md) | 12 schema / 43 表 + 2 只读视图；权限 / 指标 / 流程 / API |
 | [DEPLOYMENT.md](./DEPLOYMENT.md) | 一页部署：拓扑 / 目录 / 环境变量 / 发布与回滚 / v1 切换 / 备份恢复 |
 | [OPERATIONS.md](./OPERATIONS.md) | 日常运维：备份与恢复演练 / 巡检 / 日志 / 指标 / 证书 / 故障处理 |
 | [CHANGELOG.md](./CHANGELOG.md) | 版本变更历史 |

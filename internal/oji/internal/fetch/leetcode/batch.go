@@ -62,7 +62,7 @@ type snapshot struct {
 }
 
 // buildBatch converts the snapshot into the shared fetch contract.
-func buildBatch(snapshot snapshot, daily []fetch.DailyStat) (fetch.Batch, error) {
+func buildBatch(snapshot snapshot) (fetch.Batch, error) {
 	submissions := make([]fetch.Submission, 0, len(snapshot.recent))
 	seen := make(map[string]struct{}, len(snapshot.recent))
 	for _, row := range snapshot.recent {
@@ -90,7 +90,6 @@ func buildBatch(snapshot snapshot, daily []fetch.DailyStat) (fetch.Batch, error)
 		Submissions: submissions,
 		Solved:      fetch.DeriveSolved(submissions, isAcceptedVerdict),
 		Aggregate:   aggregate,
-		Daily:       daily,
 		FullHistory: false,
 	}, nil
 }

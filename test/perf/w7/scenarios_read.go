@@ -139,7 +139,7 @@ func (s *perfStack) capturePlans(ctx context.Context) []planEvidence {
 SELECT count(*)::bigint FROM ojdata.submissions
 WHERE user_id = ANY($1::uuid[])`, allUsers)
 	add("SolvedKeys 250 members / Codeforces", `
-SELECT user_id, problem_key FROM ojdata.solved_problems
+SELECT user_id, problem_key FROM ojdata.v_solved_problems
 WHERE user_id = ANY($1::uuid[]) AND platform = $2::text AND problem_key = ANY($3::text[])`,
 		classMembers, "CODEFORCES", keys)
 	add("CountDistinctACInWindow 250 members / 365d", `

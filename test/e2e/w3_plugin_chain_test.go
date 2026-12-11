@@ -17,14 +17,15 @@ package e2e_test
 //   → POST /api/plugin/tokens（code+verifier 换 90 天 device token）
 //   → POST /api/plugin/sync-sessions（X-Plugin-Token，201+Location）
 //   → 两页真实记录 + digest（I-166 字节布局）→ GET 会话状态 DONE / remote_end
-//   → ojdata.submissions/solved_problems 精确行集（零合成、零汇总表）
+//   → ojdata.submissions 精确行集（零合成、零汇总表；已解决题数由视图 v_solved_problems 现算）
 //   → GET 个人统计 / 热力图 / 平台统计；GET /api/rankings（CAREER）看到该学生。
 //
 // 黄金值全部从本文件写入的 6 条记录推导：
 //   · P1001 AC（1001）、P1002 AC（1005，前一条 WA）、P1003 AC（1006，前一条 TLE）；
 //     另有 1002 WA、1003 TLE、1004（P1001 重复 AC）。
-//   · submissions=6、AC 提交=4、distinct AC 题=3、solved_problems=3；
-//   · 生涯 AC=3（非力扣 solved 行数）；本周 AC=3（distinct (platform,key)，08 §1）；
+//   · 生涯（CAREER）三数：已解决题数 3 / AC 次数 4 / 提交次数 6；
+//   · 本周（WEEK）三数：3 / 4 / 6（插件只写流水平台，力扣不参与窗口）；
+//   · 平台统计：洛谷已绑定 → bound=true 且三数 3/4/6；其余平台未绑定 → null。
 //   · 今日热力图：SUBMIT=6、AC=3（AC 模式是去重题数，不是 AC 提交次数）。
 //
 // 运行（必须显式给 DSN；没有 DSN 时整包 skip，PR 档无数据库，04 §9）：
@@ -82,6 +83,13 @@ func TestW3PluginChain(t *testing.T) {
 	stack := startW4Stack(t, dsn)
 	student := stack.newClient("w3-plugin-student")
 	studentCSRF := student.login(w3StudentUsername, w3StudentPassword)
+
+	// 数据新鲜度（08 §2.11-8）：全站从未成功同步时任务页 data_synced_at 必须为 null
+	// （不能用「空字符串 / 1970」冒充有水位）。
+	noSyncTasks := decodeW4JSON[tasksPageJSON](t, w4MustStatus(t, student, http.MethodGet, "/api/tasks", nil, ""))
+	if noSyncTasks.DataSyncedAt != nil {
+		t.Fatalf("从未成功同步时 data_synced_at 必须为 null，got=%v", noSyncTasks.DataSyncedAt)
+	}
 
 	// 6 条记录共用一个提交时刻：都落在「今天/本周」窗口内（见 w3SubmissionInstant 的边界处理）。
 	now := time.Now()
@@ -351,11 +359,10 @@ func TestW3PluginChain(t *testing.T) {
 	w3AssertSolvedFacts(t, conn, studentID, map[string]time.Time{
 		"P1001": base, "P1002": base, "P1003": base,
 	})
-	// 08 §2.9-5 红线：插件页绝不写汇总表（零合成行）。
-	requireW4Equal(t, w4DBCount(t, conn, `SELECT count(*) FROM ojdata.platform_stats WHERE user_id = $1::uuid`,
-		studentID), 0, "插件页不得写 ojdata.platform_stats（08 §2.9-5）")
-	requireW4Equal(t, w4DBCount(t, conn, `SELECT count(*) FROM ojdata.platform_daily_stats WHERE user_id = $1::uuid`,
-		studentID), 0, "插件页不得写 ojdata.platform_daily_stats（08 §2.9-5）")
+	// 08 §2.9-5 红线：插件页只写 submissions 事实，绝不写平台快照（快照只由无流水平台的服务端
+	// 抓取写入）；00005 后也没有任何汇总表可写。
+	requireW4Equal(t, w4DBCount(t, conn, `SELECT count(*) FROM ojdata.platform_snapshots WHERE user_id = $1::uuid`,
+		studentID), 0, "插件页不得写 ojdata.platform_snapshots（08 §2.9-5）")
 	runStatus, runReason, runFetched, runRemote := w3RunFact(t, conn, session.SessionID)
 	requireW4Equal(t, runStatus, "SUCCEEDED", "同步运行终态")
 	if runReason != "remote_end" {
@@ -366,25 +373,48 @@ func TestW3PluginChain(t *testing.T) {
 	requireW4Equal(t, w4DBCount(t, conn, `SELECT count(*) FROM oj.plugin_sync_pages WHERE run_id = $1::uuid`,
 		session.SessionID), 2, "DB 事实：两页回执")
 
+	// 数据新鲜度（08 §2.11-8）：纯插件用户同步成功后，任务页 data_synced_at = 插件 run 的
+	// finished_at（插件链路不写 sync_states，全局水位必须并入插件运行审计行）。
+	runFinishedAt := w3RunFinishedAt(t, conn, session.SessionID)
+	syncedTasks := decodeW4JSON[tasksPageJSON](t, w4MustStatus(t, student, http.MethodGet, "/api/tasks", nil, ""))
+	if syncedTasks.DataSyncedAt == nil {
+		t.Fatal("插件同步成功后 data_synced_at 不得为 null（纯插件用户也要有数据同步水位）")
+	}
+	if !syncedTasks.DataSyncedAt.Equal(runFinishedAt) {
+		t.Fatalf("data_synced_at = %v，want 插件 run finished_at %v", *syncedTasks.DataSyncedAt, runFinishedAt)
+	}
+
 	// ---- 段 9：OJD 个人统计 / 热力图（08 §1 / §2.10-1）-----------------------
 	statsPayload := w4MustStatus(t, student, http.MethodGet,
 		"/api/users/"+studentID+"/statistics?period=WEEK", nil, "")
 	stats := decodeW4JSON[w3UserStatistics](t, statsPayload)
 	requireW4Equal(t, stats.UserID, studentID, "statistics.user_id")
 	requireW4Equal(t, stats.Period, "WEEK", "statistics.period")
-	requireW4Equal(t, stats.CareerAC, 3, "career_ac = 非力扣 solved 行数（P1001/P1002/P1003）")
-	requireW4Equal(t, stats.SolvedProblems, 3, "solved_problems = 去重 AC 题数（重复 AC 不重复计）")
-	requireW4Equal(t, stats.PeriodAC, w3BoolInt(weekInWindow, 3), "period_ac = 本周 distinct AC 题数")
-	requireW4Equal(t, stats.PeriodSubmits, w3BoolInt(weekInWindow, 6), "period_submits = 本周提交行数")
+	requireW4Equal(t, stats.SolvedProblems, w3BoolInt(weekInWindow, 3), "solved_problems = 本周 distinct AC 题数（重复 AC 不重复计）")
+	requireW4Equal(t, stats.ACSubmits, w3BoolInt(weekInWindow, 4), "ac_submits = 本周 AC 提交行数")
+	requireW4Equal(t, stats.Submits, w3BoolInt(weekInWindow, 6), "submits = 本周提交行数")
 	requireW4Equal(t, stats.ActiveDays, w3BoolInt(weekInWindow, 1), "active_days = 本周有提交的自然日数")
-	if !stats.LastSubmitAt.Equal(base) {
-		t.Fatalf("statistics.last_submit_at = %v，want %v", stats.LastSubmitAt, base)
+	// last_submit_at 在窗口为空时是 null（契约 [string,'null']），不能在周边界把 null 当时间解。
+	if weekInWindow {
+		if stats.LastSubmitAt == nil || !stats.LastSubmitAt.Equal(base) {
+			t.Fatalf("statistics.last_submit_at = %v，want %v", stats.LastSubmitAt, base)
+		}
+	} else if stats.LastSubmitAt != nil {
+		t.Fatalf("本周窗口为空时 last_submit_at 必须为 null，got=%v", *stats.LastSubmitAt)
 	}
 	if !stats.Availability.SubmitHistoryAvailable || !stats.Availability.ACDetailAvailable {
 		t.Fatalf("statistics.availability = %+v，want 全流派可用", stats.Availability)
 	}
 	requireW4Equal(t, w3ContainsPlatform(stats.Availability.ExcludedPlatforms, "LEETCODE"), true,
 		"availability.excluded_platforms 必须显式列出力扣（08 §1 力扣例外）")
+
+	// CAREER 三数读视图（含力扣快照；本夹具只有洛谷事实 → 3/4/6）。
+	careerStats := decodeW4JSON[w3UserStatistics](t, w4MustStatus(t, student, http.MethodGet,
+		"/api/users/"+studentID+"/statistics?period=CAREER", nil, ""))
+	requireW4Equal(t, careerStats.Period, "CAREER", "statistics.period（CAREER）")
+	requireW4Equal(t, careerStats.SolvedProblems, 3, "CAREER solved_problems = distinct AC 题数（P1001/P1002/P1003）")
+	requireW4Equal(t, careerStats.ACSubmits, 4, "CAREER ac_submits = AC 提交行数（1001/1004/1005/1006）")
+	requireW4Equal(t, careerStats.Submits, 6, "CAREER submits = 全部提交行数")
 
 	// 热力图 SUBMIT：今日 6 条提交；区间只查今天一天（Asia/Shanghai）。
 	submitHeatmap := decodeW4JSON[w3Heatmap](t, w4MustStatus(t, student, http.MethodGet,
@@ -413,22 +443,46 @@ func TestW3PluginChain(t *testing.T) {
 		t.Fatalf("AC 模式 totals.ac = %v，want 3", acHeatmap.Totals.AC)
 	}
 
-	// 平台统计：契约把 bound/数值定义为「服务端汇总行存在」的口径；插件链路按 08 §2.9-5
-	// 只写 submissions/solved，因此洛谷行为未绑定 + null（不得伪造 0），能力标记仍为 true。
-	// 数值一致性已由上面的 statistics/heatmap 覆盖。
+	// 三数来源（08 §1 六平台来源矩阵）：授权-only 用户没有平台快照，洛谷三数只能来自
+	// submissions 流水（视图现算），本夹具是 6 条流水 / 0 条快照。
+	requireW4Equal(t, w4DBCount(t, conn, `SELECT count(*) FROM ojdata.submissions
+		WHERE user_id = $1::uuid AND platform = 'LUOGU'`, studentID), 6, "洛谷提交流水行数")
+	requireW4Equal(t, w4DBCount(t, conn, `SELECT count(*) FROM ojdata.platform_snapshots
+		WHERE user_id = $1::uuid AND platform = 'LUOGU'`, studentID), 0, "洛谷平台快照行数（授权-only 无快照）")
+
+	// 平台统计：bound 由绑定关系判定（不是「有没有汇总行」）。学生已通过插件授权绑定洛谷，
+	// 故洛谷行必须 bound=true 且三数非空（3/4/6）；其余平台未绑定 → 三数为 null（不是 0）。
 	platforms := decodeW4JSON[w3PlatformList](t, w4MustStatus(t, student, http.MethodGet,
 		"/api/users/"+studentID+"/statistics/platforms", nil, ""))
 	requireW4Equal(t, len(platforms.Items), 6, "平台统计必须覆盖 6 个平台")
 	for _, row := range platforms.Items {
-		if row.Bound {
+		if !row.Bound {
+			if row.Solved != nil || row.ACSubmits != nil || row.Submits != nil {
+				t.Fatalf("%s 未绑定却返回数值（必须 null，不是 0）: %+v", row.Platform, row)
+			}
+			if row.ObservedAt != nil {
+				t.Fatalf("%s 未绑定却返回 observed_at（08 §1：只有快照平台有值）: %+v", row.Platform, row)
+			}
 			continue
 		}
-		if row.TotalAC != nil || row.TotalSubmits != nil || row.ACSubmits != nil {
-			t.Fatalf("%s 未绑定却返回数值（必须 null，不是 0）: %+v", row.Platform, row)
+		if row.Solved == nil || row.ACSubmits == nil || row.Submits == nil {
+			t.Fatalf("%s 已绑定但三数缺失（绑定无数据应为 0，不是 null）: %+v", row.Platform, row)
+		}
+		if !(*row.Solved <= *row.ACSubmits && *row.ACSubmits <= *row.Submits) {
+			t.Fatalf("%s 三数倒挂：solved=%d ac_submits=%d submits=%d（08 §3.3 保序）",
+				row.Platform, *row.Solved, *row.ACSubmits, *row.Submits)
 		}
 	}
 	luogu := w3PlatformRow(t, platforms, "LUOGU")
-	requireW4Equal(t, luogu.Bound, false, "无服务端汇总/绑定时洛谷 bound=false")
+	requireW4Equal(t, luogu.Bound, true, "已绑定插件平台的洛谷 bound=true（绑定关系判定）")
+	if luogu.Solved == nil || *luogu.Solved != 3 || luogu.ACSubmits == nil || *luogu.ACSubmits != 4 ||
+		luogu.Submits == nil || *luogu.Submits != 6 {
+		t.Fatalf("洛谷三数 = solved:%v ac:%v submits:%v，want 3/4/6（读视图，不是提交页面汇总）",
+			luogu.Solved, luogu.ACSubmits, luogu.Submits)
+	}
+	if luogu.ObservedAt != nil {
+		t.Fatalf("洛谷没有平台快照，observed_at 必须为 null，got=%v", luogu.ObservedAt)
+	}
 	if luogu.SubmitHistoryAvailable == nil || !*luogu.SubmitHistoryAvailable ||
 		luogu.DailyACAvailable == nil || !*luogu.DailyACAvailable {
 		t.Fatalf("洛谷能力标记 = history:%v daily:%v，want true/true（完整流水平台）",
@@ -455,7 +509,7 @@ func TestW3PluginChain(t *testing.T) {
 	studentRow := w3RankingRow(t, rankings.Items, studentID)
 	requireW4Equal(t, studentRow.Username, w3StudentUsername, "排行榜行 username")
 	requireW4Equal(t, studentRow.Role, "STUDENT", "排行榜行 role（非教师）")
-	requireW4Equal(t, studentRow.Score, 3, "排行榜 CAREER score = 生涯 AC 3（P1001/P1002/P1003）")
+	requireW4Equal(t, studentRow.Score, 3, "排行榜 CAREER score = 生涯已解决题数 3（P1001/P1002/P1003）")
 	if studentRow.WeekScore == nil {
 		t.Fatal("排行榜行必须返回 week_score（08 §1 week_ac）")
 	}
@@ -463,9 +517,9 @@ func TestW3PluginChain(t *testing.T) {
 	if studentRow.LastSubmitAt == nil || !studentRow.LastSubmitAt.Equal(base) {
 		t.Fatalf("排行榜 last_submit_at = %v，want %v", studentRow.LastSubmitAt, base)
 	}
-	// 不和接口自证：排行榜分数必须等于 DB 事实表按 career_ac 口径聚合的值。
-	requireW4Equal(t, studentRow.Score, w4CareerACFromDB(t, conn, studentID),
-		"排行榜 score 必须与 DB solved_problems 的 career_ac 口径一致")
+	// 不和接口自证：排行榜分数必须等于视图 v_platform_totals 的生涯已解决题数。
+	requireW4Equal(t, studentRow.Score, w4CareerSolvedFromDB(t, conn, studentID),
+		"排行榜 score 必须与视图 solved 口径一致")
 
 	// ---- 段 11：撤销授权 → 插件同步 fail-closed 401（08 §2.8-3）--------------
 	status, _, payload = student.request(http.MethodDelete,
@@ -478,6 +532,71 @@ func TestW3PluginChain(t *testing.T) {
 		createBody, w3PluginHeaders(map[string]string{"X-Plugin-Token": deviceToken.Token}))
 	w3RequireProblem(t, status, hdrs, body, http.StatusUnauthorized, "UNAUTHENTICATED",
 		"撤销后的 device token 必须 fail-closed 401")
+
+	// 撤销授权 = 绑定关系消失（08 §2.6 / §2.9-6）：/statistics/platforms 的洛谷 bound 必须
+	// 回落 false，三数回到 null（事实仍在，但平台不再「已绑定」）。
+	revokedPlatforms := decodeW4JSON[w3PlatformList](t, w4MustStatus(t, student, http.MethodGet,
+		"/api/users/"+studentID+"/statistics/platforms", nil, ""))
+	revokedLuogu := w3PlatformRow(t, revokedPlatforms, "LUOGU")
+	requireW4Equal(t, revokedLuogu.Bound, false, "撤销授权后洛谷 bound 必须回落 false")
+	if revokedLuogu.Solved != nil || revokedLuogu.ACSubmits != nil || revokedLuogu.Submits != nil {
+		t.Fatalf("撤销授权后洛谷三数必须回到 null，got solved=%v ac=%v submits=%v",
+			revokedLuogu.Solved, revokedLuogu.ACSubmits, revokedLuogu.Submits)
+	}
+	if revokedLuogu.ObservedAt != nil {
+		t.Fatalf("撤销授权后 observed_at 也必须为 null，got=%v", revokedLuogu.ObservedAt)
+	}
+
+	// ---- 段 12：绑定页水位 last_success_at（08 §2.11-8）----------------------
+	//
+	// 插件授权本身不是 oj.platform_accounts 行，所以授权-only 用户的绑定列表为空；
+	// 手工绑一个洛谷账号后，绑定页水位必须并入「最近一次 SUCCEEDED 插件 run」。
+	noAccounts := decodeW4JSON[w3OJAccountList](t, w4MustStatus(t, student, http.MethodGet, "/api/oj-accounts", nil, ""))
+	requireW4Equal(t, len(noAccounts.Items), 0, "授权-only 用户的绑定列表为空（插件授权不是绑定行）")
+
+	luoguAccount := w3CreateOJAccount(t, student, studentCSRF, "LUOGU", "w3_luogu_manual")
+	if luoguAccount.LastSuccessAt == nil || !luoguAccount.LastSuccessAt.Equal(runFinishedAt) {
+		t.Fatalf("绑定洛谷后 last_success_at = %v，want 插件 run finished_at %v（插件链路不写 sync_states）",
+			luoguAccount.LastSuccessAt, runFinishedAt)
+	}
+	qojAccount := w3CreateOJAccount(t, student, studentCSRF, "QOJ", "w3_qoj_manual")
+	if qojAccount.LastSuccessAt != nil {
+		t.Fatalf("从未成功同步的 QOJ last_success_at 必须为 null，got=%v", qojAccount.LastSuccessAt)
+	}
+
+	// 插件同步晚于服务端：把 sync_states.last_success_at 调到插件 run 之前，水位仍取插件时间。
+	w4Exec(t, conn, `UPDATE oj.sync_states SET last_success_at = $3
+		WHERE user_id = $1::uuid AND platform = $2`, studentID, "LUOGU", runFinishedAt.Add(-time.Hour))
+	status, headers, payload = student.request(http.MethodGet, "/api/oj-accounts", nil, "")
+	requireW4Status(t, status, payload, http.StatusOK, "GET /api/oj-accounts（插件晚于服务端）")
+	assertW4Schema(t, "getOJAccounts", status, headers, payload)
+	accounts := decodeW4JSON[w3OJAccountList](t, payload)
+	requireW4Equal(t, len(accounts.Items), 2, "手工绑定后应有 2 个平台账号")
+	luoguRow := w3OJAccountOf(t, accounts, "LUOGU")
+	if luoguRow.LastSuccessAt == nil || !luoguRow.LastSuccessAt.Equal(runFinishedAt) {
+		t.Fatalf("插件晚于服务端时 last_success_at = %v，want %v", luoguRow.LastSuccessAt, runFinishedAt)
+	}
+	qojRow := w3OJAccountOf(t, accounts, "QOJ")
+	if qojRow.LastSuccessAt != nil {
+		t.Fatalf("QOJ 从未成功同步，last_success_at 必须为 null，got=%v", qojRow.LastSuccessAt)
+	}
+	// 同步状态详情与列表同口径。
+	syncHeaders, syncPayload := w4MustOK(t, student, http.MethodGet, "/api/oj-accounts/"+luoguAccount.ID+"/sync-state")
+	assertW4Schema(t, "getOJAccountSyncState", http.StatusOK, syncHeaders, syncPayload)
+	syncState := decodeW4JSON[w3AccountSyncState](t, syncPayload)
+	if syncState.LastSuccessAt == nil || !syncState.LastSuccessAt.Equal(runFinishedAt) {
+		t.Fatalf("sync-state.last_success_at = %v，want %v（与绑定列表同口径）", syncState.LastSuccessAt, runFinishedAt)
+	}
+
+	// 服务端水位更晚时取服务端（max 语义的另一个方向）。
+	serverLater := runFinishedAt.Add(time.Hour)
+	w4Exec(t, conn, `UPDATE oj.sync_states SET last_success_at = $3
+		WHERE user_id = $1::uuid AND platform = $2`, studentID, "LUOGU", serverLater)
+	accounts = decodeW4JSON[w3OJAccountList](t, w4MustStatus(t, student, http.MethodGet, "/api/oj-accounts", nil, ""))
+	luoguRow = w3OJAccountOf(t, accounts, "LUOGU")
+	if luoguRow.LastSuccessAt == nil || !luoguRow.LastSuccessAt.Equal(serverLater) {
+		t.Fatalf("服务端晚于插件时 last_success_at = %v，want %v", luoguRow.LastSuccessAt, serverLater)
+	}
 
 	// 未登录读私有统计 → 401（真会话中间件；08 §0.1 statistics.read 需登录）。
 	anonymous := stack.newClient("anonymous")
@@ -628,12 +747,11 @@ type w3StatisticsAvailability struct {
 type w3UserStatistics struct {
 	UserID         string                   `json:"user_id"`
 	Period         string                   `json:"period"`
-	CareerAC       int                      `json:"career_ac"`
-	PeriodAC       int                      `json:"period_ac"`
-	PeriodSubmits  int                      `json:"period_submits"`
 	SolvedProblems int                      `json:"solved_problems"`
+	ACSubmits      int                      `json:"ac_submits"`
+	Submits        int                      `json:"submits"`
 	ActiveDays     int                      `json:"active_days"`
-	LastSubmitAt   time.Time                `json:"last_submit_at"`
+	LastSubmitAt   *time.Time               `json:"last_submit_at"`
 	Availability   w3StatisticsAvailability `json:"availability"`
 }
 
@@ -655,16 +773,35 @@ type w3Heatmap struct {
 type w3PlatformStat struct {
 	Platform               string     `json:"platform"`
 	Bound                  bool       `json:"bound"`
-	TotalAC                *int       `json:"total_ac"`
-	TotalSubmits           *int       `json:"total_submits"`
+	Solved                 *int       `json:"solved"`
 	ACSubmits              *int       `json:"ac_submits"`
+	Submits                *int       `json:"submits"`
 	SubmitHistoryAvailable *bool      `json:"submit_history_available"`
 	DailyACAvailable       *bool      `json:"daily_ac_available"`
-	UpdatedAt              *time.Time `json:"updated_at"`
+	ObservedAt             *time.Time `json:"observed_at"`
 }
 
 type w3PlatformList struct {
 	Items []w3PlatformStat `json:"items"`
+}
+
+// w3OJAccount 是绑定页 OJAccount 的断言子集（private.yaml#OJAccount）。
+type w3OJAccount struct {
+	ID            string     `json:"id"`
+	Platform      string     `json:"platform"`
+	Username      string     `json:"username"`
+	LastSuccessAt *time.Time `json:"last_success_at"`
+}
+
+type w3OJAccountList struct {
+	Items []w3OJAccount `json:"items"`
+}
+
+// w3AccountSyncState 是同步状态详情的断言子集（private.yaml#SyncState）。
+type w3AccountSyncState struct {
+	AccountID     string     `json:"account_id"`
+	Platform      string     `json:"platform"`
+	LastSuccessAt *time.Time `json:"last_success_at"`
 }
 
 // ===========================================================================
@@ -703,6 +840,16 @@ func w3Do(t *testing.T, client *http.Client, baseURL, method, path string,
 		t.Fatalf("read %s %s: %v", method, path, err)
 	}
 	return resp.StatusCode, resp.Header, payload
+}
+
+// w3CreateOJAccount 通过正式绑定接口创建一个 OJ 账号，并要求 201 + 契约 schema。
+func w3CreateOJAccount(t *testing.T, client *w4Client, csrf, platform, username string) w3OJAccount {
+	t.Helper()
+	status, headers, payload := client.request(http.MethodPost, "/api/oj-accounts",
+		map[string]any{"platform": platform, "username": username}, csrf)
+	requireW4Status(t, status, payload, http.StatusCreated, "POST /api/oj-accounts "+platform)
+	assertW4Schema(t, "postOJAccount", status, headers, payload)
+	return decodeW4JSON[w3OJAccount](t, payload)
 }
 
 // w3PluginHeaders 返回带协议版本的最小插件 Header 集。
@@ -827,6 +974,18 @@ func w3PlatformRow(t *testing.T, list w3PlatformList, platform string) w3Platfor
 	return w3PlatformStat{}
 }
 
+// w3OJAccountOf 取绑定列表里的指定平台行。
+func w3OJAccountOf(t *testing.T, list w3OJAccountList, platform string) w3OJAccount {
+	t.Helper()
+	for _, item := range list.Items {
+		if item.Platform == platform {
+			return item
+		}
+	}
+	t.Fatalf("绑定列表缺少 %s: %+v", platform, list.Items)
+	return w3OJAccount{}
+}
+
 func w3RankingRow(t *testing.T, rows []rankingRowJSON, userID string) rankingRowJSON {
 	t.Helper()
 	for _, row := range rows {
@@ -894,15 +1053,16 @@ func w3AssertSubmissionFacts(t *testing.T, conn *pgx.Conn, userID string,
 	}
 }
 
-// w3AssertSolvedFacts 断言 solved_problems 恰好是期望的 (problem_key → first_ac_at) 集合。
+// w3AssertSolvedFacts 断言视图 v_solved_problems 恰好是期望的 (problem_key → first_ac_at) 集合。
+// 派生表已删除（00005），已解决题明细只能来自 AC 流水。
 func w3AssertSolvedFacts(t *testing.T, conn *pgx.Conn, userID string, want map[string]time.Time) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	rows, err := conn.Query(ctx, `
-		SELECT problem_key, first_ac_at FROM ojdata.solved_problems WHERE user_id = $1::uuid`, userID)
+		SELECT problem_key, first_ac_at FROM ojdata.v_solved_problems WHERE user_id = $1::uuid`, userID)
 	if err != nil {
-		t.Fatalf("query solved_problems: %v", err)
+		t.Fatalf("query v_solved_problems: %v", err)
 	}
 	defer rows.Close()
 	got := map[string]time.Time{}
@@ -929,6 +1089,19 @@ func w3AssertSolvedFacts(t *testing.T, conn *pgx.Conn, userID string, want map[s
 			t.Fatalf("solved_problems %s first_ac_at = %v，want %v", key, gotAt, wantAt)
 		}
 	}
+}
+
+// w3RunFinishedAt 读取插件同步运行行的 finished_at（数据新鲜度水位的来源事实）。
+func w3RunFinishedAt(t *testing.T, conn *pgx.Conn, runID string) time.Time {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	var finished time.Time
+	if err := conn.QueryRow(ctx, `
+		SELECT finished_at FROM oj.plugin_sync_runs WHERE id = $1::uuid`, runID).Scan(&finished); err != nil {
+		t.Fatalf("query plugin_sync_runs.finished_at: %v", err)
+	}
+	return finished.UTC()
 }
 
 // w3RunFact 读取一次插件同步运行行的终态/计数（07 §3.5 plugin_sync_runs）。

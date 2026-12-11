@@ -5,7 +5,7 @@
       "id": "0192f0c4-7a3b-7c4d-8e9f-00000000b001",
       "name": "sig-a",
       "expect": {
-        "TotalAC": 13,
+        "TotalAC": 64,
         "PlatformCount": 4,
         "MaxConsecutiveAC": 25,
         "MaxConsecutiveWA": 110,

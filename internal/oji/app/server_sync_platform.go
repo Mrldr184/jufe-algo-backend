@@ -160,10 +160,5 @@ func toIngestInput(userID, platform string, batch fetch.Batch) ojdataapp.IngestI
 			RecentLogsSource: batch.Aggregate.RecentLogsSource,
 		}
 	}
-	for _, daily := range batch.Daily {
-		input.Daily = append(input.Daily, ojdataapp.DailyStat{
-			Platform: platform, Date: daily.Date, Submits: daily.Submits,
-		})
-	}
 	return input
 }

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"jufe-algo/internal/ojdata/app"
@@ -65,11 +66,14 @@ func TestG1RankingTiebreakIsStableAcrossPages(t *testing.T) {
 			t.Fatalf("insert user %d: %v", i, err)
 		}
 		for solved := 0; solved < 3; solved++ {
+			// 已解决题数现在只能来自 AC 流水（00005 删除了 solved_problems）。
 			if _, err := pool.Exec(ctx, `
-				INSERT INTO ojdata.solved_problems (user_id, platform, problem_key, first_ac_at)
-				VALUES ($1, 'CODEFORCES', $2, now())`,
-				userID, "P"+string(rune('A'+solved))); err != nil {
-				t.Fatalf("insert solved %d/%d: %v", i, solved, err)
+				INSERT INTO ojdata.submissions
+					(id, user_id, platform, external_submit_id, problem_key, verdict, submitted_at)
+				VALUES ($1, $2, 'CODEFORCES', $3, $4, 'AC', now())`,
+				uuid.New(), userID, "g1-"+string(rune('a'+i))+"-"+string(rune('a'+solved)),
+				"P"+string(rune('A'+solved))); err != nil {
+				t.Fatalf("insert AC submission %d/%d: %v", i, solved, err)
 			}
 		}
 	}

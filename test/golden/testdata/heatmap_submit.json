@@ -10,7 +10,7 @@
     {
       "ac": null,
       "date": "2026-12-01",
-      "submits": 5
+      "submits": 0
     },
     {
       "ac": null,
@@ -45,7 +45,7 @@
     {
       "ac": null,
       "date": "2026-12-08",
-      "submits": 7
+      "submits": 4
     }
   ],
   "from": "2026-12-01",
@@ -53,6 +53,6 @@
   "to": "2026-12-08",
   "totals": {
     "ac": null,
-    "submits": 15
+    "submits": 7
   }
 }

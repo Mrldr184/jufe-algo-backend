@@ -38,7 +38,7 @@
       "name": "戴夫",
       "rank": 3,
       "role": "STUDENT",
-      "score": 7,
+      "score": 5,
       "team_id": "0192f0c4-7a3b-7c4d-8e9f-0000000000d2",
       "team_name": "Beta",
       "user_id": "0192f0c4-7a3b-7c4d-8e9f-000000000004",
@@ -48,7 +48,7 @@
     {
       "class_id": "0192f0c4-7a3b-7c4d-8e9f-0000000000c2",
       "class_name": "计算机2402",
-      "last_submit_at": null,
+      "last_submit_at": "2025-06-15T02:00:00Z",
       "name": "朱迪",
       "rank": 4,
       "role": "ADMIN",

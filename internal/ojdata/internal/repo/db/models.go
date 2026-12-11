@@ -78,22 +78,14 @@ type OjdataContestParticipation struct {
 	CreatedAt  time.Time `json:"created_at"`
 }
 
-type OjdataPlatformDailyStat struct {
-	UserID    uuid.UUID `json:"user_id"`
-	Platform  string    `json:"platform"`
-	StatDate  time.Time `json:"stat_date"`
-	Submits   int32     `json:"submits"`
-	UpdatedAt time.Time `json:"updated_at"`
-}
-
-type OjdataPlatformStat struct {
+type OjdataPlatformSnapshot struct {
 	UserID           uuid.UUID   `json:"user_id"`
 	Platform         string      `json:"platform"`
+	ObservedAt       time.Time   `json:"observed_at"`
 	TotalAc          int64       `json:"total_ac"`
-	TotalSubmits     int64       `json:"total_submits"`
 	AcSubmits        int64       `json:"ac_submits"`
+	TotalSubmits     int64       `json:"total_submits"`
 	RecentLogsSource pgtype.Text `json:"recent_logs_source"`
-	UpdatedAt        time.Time   `json:"updated_at"`
 }
 
 type OjdataRankingEntry struct {
@@ -115,14 +107,6 @@ type OjdataRankingSnapshot struct {
 	ExpiresAt   time.Time  `json:"expires_at"`
 }
 
-type OjdataSolvedProblem struct {
-	UserID      uuid.UUID `json:"user_id"`
-	Platform    string    `json:"platform"`
-	ProblemKey  string    `json:"problem_key"`
-	ProblemName string    `json:"problem_name"`
-	FirstAcAt   time.Time `json:"first_ac_at"`
-}
-
 type OjdataSubmission struct {
 	ID               uuid.UUID `json:"id"`
 	UserID           uuid.UUID `json:"user_id"`
@@ -135,6 +119,22 @@ type OjdataSubmission struct {
 	SubmittedAt      time.Time `json:"submitted_at"`
 	ContestID        string    `json:"contest_id"`
 	CreatedAt        time.Time `json:"created_at"`
+}
+
+type OjdataVPlatformTotal struct {
+	UserID    uuid.UUID `json:"user_id"`
+	Platform  string    `json:"platform"`
+	Solved    int64     `json:"solved"`
+	AcSubmits int64     `json:"ac_submits"`
+	Submits   int64     `json:"submits"`
+}
+
+type OjdataVSolvedProblem struct {
+	UserID      uuid.UUID   `json:"user_id"`
+	Platform    string      `json:"platform"`
+	ProblemKey  string      `json:"problem_key"`
+	FirstAcAt   interface{} `json:"first_ac_at"`
+	ProblemName interface{} `json:"problem_name"`
 }
 
 type OrgClass struct {

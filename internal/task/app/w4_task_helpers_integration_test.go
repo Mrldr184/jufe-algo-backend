@@ -4,7 +4,7 @@ package app_test
 
 // W4 独立测试（C1）· TASK 域真 PG 测试基座。
 //
-// 组合：真 PostgreSQL（testutil 一次性库 + 00001_init.sql）+ 真 task 仓储 +
+// 组合：真 PostgreSQL（testutil 一次性库 + 整条迁移链，含 00005 视图）+ 真 task 仓储 +
 // 真 OJD JudgeSource（internal/ojdata.Module.TaskJudge，走生产 SQL）+
 // 内存 ORG/TEAM/IAM 目录（班级/团队成员可随时改动，用来验证「归档后只读快照」）。
 // 时间统一用 clock.Fixed，禁止 sleep。
@@ -215,15 +215,18 @@ func w4NewUserID() string { return uuid.NewString() }
 func w4NewClassID() string { return uuid.NewString() }
 func w4NewTeamID() string  { return uuid.NewString() }
 
-// seedSolved inserts one career-AC fact (08 §2.11-2: no time filter).
+// seedSolved inserts one AC submission (= career-AC fact; 08 §2.11-2 has no time
+// filter, the view v_solved_problems derives it). seedSolved 只写事实：00005 删除了
+// solved_problems 派生表。
 func (s *taskStack) seedSolved(t *testing.T, userID, platform, key string, firstAC time.Time) {
 	t.Helper()
 	_, err := s.Pool.Exec(context.Background(), `
-INSERT INTO ojdata.solved_problems (user_id, platform, problem_key, problem_name, first_ac_at)
-VALUES ($1::uuid, $2, $3, '', $4)
-ON CONFLICT (user_id, platform, problem_key) DO NOTHING`, userID, platform, key, firstAC)
+INSERT INTO ojdata.submissions (id, user_id, platform, external_submit_id, problem_key, verdict, submitted_at)
+VALUES ($1::uuid, $2::uuid, $3, $4, $5, 'AC', $6)
+ON CONFLICT (user_id, platform, external_submit_id) DO NOTHING`,
+		uuid.NewString(), userID, platform, "solved:"+platform+":"+key, key, firstAC)
 	if err != nil {
-		t.Fatalf("seed solved %s/%s: %v", platform, key, err)
+		t.Fatalf("seed solved submission %s/%s: %v", platform, key, err)
 	}
 }
 

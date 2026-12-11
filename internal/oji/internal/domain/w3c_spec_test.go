@@ -186,13 +186,14 @@ func TestW3CPlatformCapabilityAndLimits(t *testing.T) {
 // TestW3CUsernameBounds（08 §2.6-1；public.yaml OJAccountCreateRequest maxLength 64）
 func TestW3CUsernameBounds(t *testing.T) {
 	t.Parallel()
+	// NOWCODER 走数字 ID 规则（TestNowCoderUsernameRules），这里锁其它平台的 1..64。
 	for _, username := range []string{"a", strings.Repeat("a", 64), "  padded  "} {
-		if err := domain.ValidateUsername(username); err != nil {
+		if err := domain.ValidateUsername("ATCODER", username); err != nil {
 			t.Fatalf("ValidateUsername(%q) = %v，want nil", username, err)
 		}
 	}
 	for _, username := range []string{"", "   ", strings.Repeat("a", 65)} {
-		if err := domain.ValidateUsername(username); err == nil {
+		if err := domain.ValidateUsername("CODEFORCES", username); err == nil {
 			t.Fatalf("ValidateUsername(%q) 应拒绝（1..64）", username)
 		}
 	}

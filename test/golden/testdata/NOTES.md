@@ -1,27 +1,39 @@
 # Golden 期望值推导（W3b-07）
 
 > 本目录的 JSON **不是**跑一遍接口保存的输出，而是按固定 seed 手算的期望值。
+> **禁止用 `-update` 自签**：期望值来自下面的逐条推导与 08 §1/§3.3 的口径，
+> 改动前先按本文件重算，再对照变异自检（§9）说明这条期望确实会红。
 > 运行方式见 ../README.md；种子数据在 ../fixture_test.go 与
 > internal/ojdata/app/w3b07_achievement_golden_test.go。
 
 固定时钟：**2026-12-08 12:00:00 +08:00（周二）**。因此本周 = 2026-12-07 00:00（周一）
-至 now；今日 = 2026-12-08 00:00 至 now。所有期望 JSON 里的时间戳都规范化为 UTC
-（测试会把实际响应里的时间戳统一转 UTC 再比较，+08:00 与 Z 表示同一瞬间）。
+至 now；今日 = 2026-12-08 00:00 至 now；本月 = 12-01 00:00；本年 = 2026-01-01 00:00。
+所有期望 JSON 里的时间戳都规范化为 UTC（测试会把实际响应里的时间戳统一转 UTC 再比较，
++08:00 与 Z 表示同一瞬间）。
+
+口径底座（ADR-029 / 08 §1）：库里只存事实，三数全部由视图现算。
+
+- `ojdata.submissions`：五个有流水的平台（CF/AT/NC/洛谷/QOJ）的提交事实；
+- `ojdata.platform_snapshots`：力扣官方汇总的追加型快照，视图取各列 `max`；
+- `v_platform_totals`：逐平台 `solved`（distinct AC 题）/ `ac_submits`（AC 行数）/
+  `submits`（全部行数）；力扣行再按 `greatest` 夹取保证 `solved <= ac_submits <= submits`；
+- `v_solved_problems`：逐题最早 AC（任务判定/成就/导出用）；
+- `bound` 由 OJI 的绑定关系（`oj.platform_accounts`）判定，**不是**「有没有汇总行」。
 
 ## 1. 用户与数据（fixture_test.go）
 
-| 用户 | 角色/状态 | 班级 | 团队 | 生涯 AC | 本周 AC | 说明 |
+| 用户 | 角色/状态 | 班级 | 团队 | 已解决题数(CAREER) | 本周已解决 | 说明 |
 | --- | --- | --- | --- | --- | --- | --- |
-| alice | STUDENT/ACTIVE | c1 软件工程2401 | Alpha | 21 | 4 | 主样本：9 道非力扣 solved + 力扣 GREATEST(12,2)=12 |
-| bob | STUDENT/ACTIVE | c1 | Alpha | 19 | 1 | 19 道 CF solved；与 alice 同班同队 |
+| alice | STUDENT/ACTIVE | c1 软件工程2401 | Alpha | 21 | 4 | 主样本：9 道非力扣 distinct AC + 力扣快照 total_ac=12 |
+| bob | STUDENT/ACTIVE | c1 | Alpha | 19 | 1 | 18 道历史 AC（b-p-01..18）+ 1845-A |
 | carol | STUDENT/ACTIVE | c2 计算机2402 | Gamma(队长) | 0 | 0 | 零贡献仍上榜 |
-| dave | STUDENT/ACTIVE | c2 | Beta(队长) | 7 | 0 | 只有力扣：solved 行 7 > 汇总 5 → GREATEST 取 7 |
+| dave | STUDENT/ACTIVE | c2 | Beta(队长) | 5 | 0 | 只有力扣快照 total_ac=5（ac_submits=3 被夹到 5） |
 | erin | ASSISTANT/ACTIVE | c2 | Beta | 2 | 2 | 助教属于榜单资格 |
 | frank | TEACHER/ACTIVE | c1 | — | 100 | 0 | 教师必须被排除（否则 class c1 合计会变成 140） |
 | gina | STUDENT/is_test | c1 | — | 50 | 0 | 测试号必须被排除 |
 | hank | STUDENT/LEFT | c1 | — | 30 | 0 | 非 ACTIVE 必须被排除 |
 | ivan | 已删除(deleted_at) | c1 | — | 10 | 0 | 软删必须被排除 |
-| judy | ADMIN/ACTIVE | c2 | Gamma | 5 | 0 | 管理员参与榜单 |
+| judy | ADMIN/ACTIVE | c2 | Gamma | 5 | 0 | 管理员参与榜单；5 条历史 AC 落在 2025-06 |
 
 alice 的原始事实（Asia/Shanghai）：
 
@@ -39,51 +51,71 @@ alice 的原始事实（Asia/Shanghai）：
 | a11 | at-p1 | AC | 2026-11-01 | AtCoder |
 | a12 | nc-p1 | AC | 2026-11-02 | NowCoder |
 
-力扣只有汇总行：platform_stats = (LEETCODE, total_ac=12, total_submits=30, ac_submits=12)，
-另有 2 条力扣 solved 明细；按 08 §1 生涯 AC = 9 + GREATEST(12,2) = **21**。
+力扣只有快照：`platform_snapshots(user=alice, LEETCODE) = (total_ac=12, ac_submits=12,
+total_submits=30)`，视图夹取后仍是 12/12/30。**没有力扣流水、也没有力扣日汇总表**。
+按 08 §1：CAREER 已解决题数 = 9（非力扣 distinct AC）+ 12（力扣 acTotal）= **21**。
+
+绑定的平台（`oj.platform_accounts`）：alice = CF/AT/NC/LEETCODE；dave = LEETCODE。
+洛谷/QOJ 未绑定，因此分平台三数为 null（不是 0）。
+
+「bob 的 18 条历史 AC」与 judy/frank/gina/hank/ivan 的历史行都写成 2025-06 的
+**提交流水**（不是已删除的 solved 表行）：日期早于 365 天班级序列（2025-12-09 起）
+且不在任何 2026 窗口内，所以只影响生涯口径，窗口与班级日序列仍可手算。
+bob 的 b-p-01 有两条 AC 行（b01 今日 + 历史），因此 bob 的 solved=19 < ac_submits=20。
 
 ## 2. 个人统计（statistics_*.json）
 
+三数均为**该周期**的值：CAREER 读 `v_platform_totals` 求和（含力扣）；窗口读窗口内
+的 submission 行（力扣无流水、不参与）。
+
 | 指标 | 公式 | career | week | today | month | year |
 | --- | --- | --- | --- | --- | --- | --- |
-| career_ac | 9 + GREATEST(12,2) | 21 | 21 | 21 | 21 | 21 |
-| period_ac | 窗口内 distinct(platform,problem) AC，排除力扣 | 21（=career） | a02,a03,a04,a05=4 | a04,a05=2 | a01..a05 的 p1..p5=5 | p1..p5 + 1845-A/B + at-p1 + nc-p1 = 9 |
-| period_submits | 窗口内提交流水 + 力扣平台日汇总 | 平台汇总 10+1+1+30=42 | 6 条流水 + 12-08 力扣日汇总 3 = 9 | 4 条流水 + 3 = 7 | 7 条流水 + 12-01(5)+12-08(3)=15 | 12 条流水 + 8 = 20 |
-| period_ac_rate | 窗口内 AC **提交行数**（排除力扣）÷ 同窗口**提交行数**（排除力扣） | 9/12 = 0.75 | 4/6 = 0.6666666666666666 | 2/4 = 0.5 | 5/7 = 0.7142857142857143 | 9/12 = 0.75 |
-| active_days | 窗口内有提交的上海自然日数 | 11-01/02/20、12-06/07/08 = 6 | 12-07、12-08 = 2 | 1 | 12-06/07/08 = 3 | 11-01/02/20、12-06/07/08 = 6 |
-| solved_problems | solved 明细行数（含力扣 2 行） | 11 | 11 | 11 | 11 | 11 |
+| solved_problems | 窗口内 distinct(platform,problem) AC；CAREER 用视图 | 21 | a02,a03,a04,a05=4 | a04,a05=2 | a01..a05 的 p1..p5=5 | p1..p5 + 1845-A/B + at-p1 + nc-p1 = 9 |
+| ac_submits | AC 提交行数；CAREER 含力扣 ac_submits=12 | 9+12=21 | 4 | 2 | 5 | 9 |
+| submits | 全部提交行数；CAREER 含力扣 total_submits=30 | 12+30=42 | a02..a07=6 | a04..a07=4 | a01..a07=7 | a01..a12=12 |
+| active_days | 窗口内有提交的上海自然日数 | 11-01/02/20、12-06/07/08 = 6 | 12-07、12-08 = 2 | 1 | 12-06/07/08 = 3 | 同 career = 6 |
 | last_submit_at | 全历史最后一条 | a07 = 2026-12-08T03:45Z | 同左 | 同左 | 同左 | 同左 |
 
-period_ac_rate 是**提交级**比率（08 §1）：分子 = 窗口内 verdict=AC 的提交行数（排除力扣），
-分母 = 同窗口提交行数（同样排除力扣，**不是** period_submits——后者含力扣平台日汇总会把率算低）。
-alice 的窗口提交行数：今日 4（a04..a07）、本周 6（a02..a07）、本月 7（a01..a07）、生涯/本年 12（a01..a12）。
-**不能用 period_ac 当分子**——period_ac 是 distinct 题目数，与提交数不同量纲。分母为 0 时返回 null
-（本 fixture 的用户都有提交，该分支由 internal/ojdata/app 的 AC 率集成测试覆盖）。
-CAREER 与 YEAR 在本 fixture 上同为 0.75 是巧合（Alice 的 12 条提交全部落在 2026 年）；
-CAREER 的窗口是 [零值, now) 全历史，不是复制 YEAR 的期望值。
+逐周期推导：
 
-career 的 active_days=6 按 08 §1「窗口内有提交的上海自然日数」手算：CAREER 窗口 = 全历史，
-alice 的 6 个提交日 11-01、11-02、11-20、12-06、12-07、12-08 各算一天。力扣只有平台日汇总
-（12-01/12-08）且无提交流水，按既有口径不进入 active_days，因此 12-01 不计。
-（旧期望 0 是「CAREER 不填该字段」的 known-gap，不是口径；GOLDEN-REPORT D9 已修复。）
+- CAREER：非力扣 AC 题 = cf-p1..p5、cf-1845-A/B、at-p1、nc-p1 = 9；AC 行同样是 9
+  （没有重复 AC）；全部行 = 12。加力扣 12/12/30 → **21 / 21 / 42**。
+- TODAY（12-08 00:00 起）：行 a04（正点）、a05、a06、a07 = 4；AC 行 a04、a05 = 2；
+  distinct 题 cf-p4、cf-p5 = 2 → **2 / 2 / 4**。
+- WEEK（12-07 00:00 起）：行 a02..a07 = 6；AC 行 a02..a05 = 4；distinct p2..p5 = 4
+  → **4 / 4 / 6**。
+- MONTH（12-01 00:00 起）：行 a01..a07 = 7；AC 行 a01..a05 = 5；distinct p1..p5 = 5
+  → **5 / 5 / 7**。
+- YEAR（2026-01-01 起）：行 a01..a12 = 12；AC 行 9；distinct 9 → **9 / 9 / 12**。
+
+保序自检：五期都满足 `solved_problems <= ac_submits <= submits`，CAREER 的
+21 <= 21 <= 42 也把「力扣只有汇总」这一幂等事实包含在内——不存在「已解决 > 提交」。
+
+`period_ac_rate` / `career_ac` / `period_ac` / `period_submits` 已按 ADR-029 删除，
+不再出现在契约与 golden 里；通过率整条链路不做。
 
 ## 3. 热力图（heatmap_submit.json / heatmap_ac.json，2026-12-01..12-08）
 
-SUBMIT（流水 + 力扣日汇总）：
-- 12-01：力扣日汇总 5；12-06：a01=1；12-07：a02+a03=2；12-08：a04..a07=4 + 力扣 3 = 7；合计 15。
-- 其余日 0。AC 字段在 SUBMIT 模式为 null（不是 0）。
+热力图只读 `ojdata.submissions`（力扣没有流水，日汇总表已删除）。
 
-AC（只算完整流水平台，distinct 题目）：
-- 12-06：p1=1；12-07：p2,p3=2；12-08：p4,p5=2；合计 5。
-- 力扣日汇总**不进入** AC 模式（12-01 为 0，证明没有拿汇总冒充日 AC）。
+SUBMIT（行数）：
+- 12-01：0（**旧期望的 5 来自已删除的力扣日汇总**）；12-06：a01=1；12-07：a02+a03=2；
+  12-08：a04..a07=4；合计 7。其余日 0。AC 字段在 SUBMIT 模式为 null（不是 0）。
+
+AC（distinct 题目）：
+- 12-06：p1=1；12-07：p2,p3=2；12-08：p4,p5=2；合计 5。数值不变（力扣本来就不参与）。
 
 ## 4. 分平台（platforms.json）
 
 顺序 = ojkit.Platforms()：CF / AT / NC / Luogu / QOJ / LeetCode。
-- CF 7/10/7，AT 1/1/1，NC 1/1/1（total_ac/total_submits/ac_submits）；
-- Luogu/QOJ 未绑定 → bound=false，数值 null；
-- LeetCode 12/30/12，bound=true，但 submit_history_available=false、daily_ac_available=false；
-- updated_at = 固定时钟（固定 fixture 写入的 now）。
+字段是 `solved` / `ac_submits` / `submits`（三数）与 `observed_at`（只有快照平台有值）。
+
+- CF 7/7/10（七道题全 AC 一次、共 10 行）；AT 1/1/1；NC 1/1/1。
+- `bound` 来自绑定：CF/AT/NC/LEETCODE = true；Luogu/QOJ = false → 三数 **null**
+  （不是 0，未绑定 ≠ 零贡献）。
+- `observed_at`：只有 LEETCODE 有快照（固定时钟 = 2026-12-08T04:00Z）；其余 null。
+- LeetCode 12/12/30，`submit_history_available=false`、`daily_ac_available=false`
+  （力扣没有流水与日 AC 明细，用 availability 说明而不是画 0）。
 
 ## 5. 班级/团队（class_*.json / team_*.json）
 
@@ -94,25 +126,30 @@ AC（只算完整流水平台，distinct 题目）：
   - 11-02：alice nc-p1 → 1/1
   - 11-20：alice 1845-A/B + bob 1845-A → distinct AC=2，提交人=2
   - 12-06：1/1；12-07：alice p2,p3 → 2 AC / 1 人；12-08：alice p4,p5 + bob b-p-01 → 3 AC / 2 人
+  - 2025-06 的历史行不在序列窗口内（序列从 2025-12-09 起），因此不出现。
 - 本班团队：队长 alice 的 Alpha；Alpha 合计 = 40，week = 5，avg = 20，members = 2。
 
-班级 c2 = carol(0) + dave(7) + erin(2) + judy(5)：total=14，week=2（erin），avg=3.5，
-active=1；365 天唯一非零日 12-08：erin 两题 AC → ac=2, active=1（dave 的力扣日 AC 排除）。
-本班团队：Beta（dave 队长）total=9/week=2/avg=4.5；Gamma（carol 队长）total=5/week=0/avg=2.5。
+班级 c2 = carol(0) + dave(5) + erin(2) + judy(5)：total=12，week=2（erin），avg=12/4=3，
+active=1；365 天唯一非零日 12-08：erin 两题 AC → ac=2, active=1（dave 的力扣快照没有
+也不会产生日 AC）。
+本班团队：Beta（dave 队长）total=7/week=2/avg=3.5；Gamma（carol 队长）total=5/week=0/avg=2.5。
 
 团队 t1/t2/t3 与班级成员行同源，数值见上表；active_members = 本周有提交的成员数
-（alice+bob=2；Beta 只有 erin=1；Gamma 0）。
+（alice+bob=2；Beta 只有 erin=1；Gamma 0——judy 的提交在 2025-06，不是本周）。
+judy 的 `last_submit_at` 因此从 null 变为 2025-06-15T02:00Z（最后一条历史 AC 10:00 +08）。
 
 availability（班级 c1/c2）：365 天序列提供的是**完整的非力扣日 AC**（AC 模式按
 distinct(platform,problem_key) 聚合，力扣无日 AC 明细），因此 `ac_detail_available=true`；
-力扣以 `excluded_platforms=["LEETCODE"]` 显式声明，不用 0 冒充（08 §1 力扣例外；GOLDEN-REPORT D8）。
-旧期望 `false` 是把 known-gap 写进了期望，语义上与随响应返回的完整序列自相矛盾。
+力扣以 `excluded_platforms=["LEETCODE"]` 显式声明，不用 0 冒充（08 §1 力扣例外）。
 
 ## 6. 排行榜（rank_*.json，按固定时钟生成快照）
 
-GLOBAL CAREER：alice 21、bob 19、dave 7、judy 5、erin 2、carol 0。
+GLOBAL CAREER：alice 21、bob 19、dave 5、judy 5、erin 2、carol 0
+（dave 与 judy 同为 5，按 user_id ASC 排序：0004 在 0010 前）。
+**dave 的 7 是旧口径**（solved 明细行 7 > 力扣汇总 5 时 GREATEST 取明细）；明细表删除后
+生涯只能来自快照 total_ac=5。
 GLOBAL WEEK（降序，并列按 user_id ASC）：alice 4、erin 2、bob 1、carol/dave/judy 0
-（0 分并列顺序 0003/0004/0010）。
+（0 分并列顺序 0003/0004/0010）；row 里的 `score` 仍是生涯分。
 CLASS c1：alice、bob；CLASS c2：dave、judy、erin、carol；TEAM Alpha：alice、bob。
 页面元数据：generated_at = 固定时钟，expires_at = +2min（07 §6 快照 TTL），
 self/first/last 由 handler 用 url.Values 排序生成（limit, period, scope），next/prev 为 null
@@ -151,3 +188,34 @@ self/first/last 由 handler 用 url.Values 排序生成（limit, period, scope�
 - achievements_distribution.json：101 个有效用户的受控分布（提交数 0..100、AC 率只在 u000
   为 100、夜间 AC 只在 u100、u100 只在 03:00 提交、u099 全站单日 WA 最大、u098 今日提交最大），
   手算严格小于百分位，覆盖 night≥90/off-peak≥95/today-lucky≥99 的 11/21/101 最小样本。
+
+## 9. 变异自检（禁止 -update 自签）
+
+本批期望值全部按上文手算，没有跑 -update 生成。为证明这些期望真的会红，分两组做变异自检。
+
+### 9.1 本机实际执行过（改一处 → 断言红 → 还原）
+
+1. platforms.json 的 CF solved 7→8：TestGoldenPlatformsSumToCareer 立即报
+   「CODEFORCES 分平台三数倒挂：8/7/10」，因为分平台合计必须等于生涯三数。
+2. class_c2.json 的 total_ac 12→14：TestGoldenRankingsAgreeWithStatistics 报
+   「班级 c2 汇总 14/2 != 成员求和 12/2」。
+3. 契约负例（test/contract/statistics_contract_test.go 本身就是变异）：响应缺 ac_submits、
+   带 career_ac、submits 写成字符串、平台行缺 bound、带 total_ac/total_submits —— 五种都被
+   schema 拒绝。
+
+两次 JSON 变异还原后重跑恢复绿色（derivation_test.go 与契约用例都不需要 PG）。
+
+### 9.2 CI 上由 L3 用例钉住（本机无 PostgreSQL，写好后在 PR 档 skip）
+
+test/integration/qa_stats_facts_views_test.go 直接读视图，逐条对应：
+
+- 快照追加一条 0 观测不回退（TestStatsFactsOnlySnapshotZeroDoesNotRegress）；
+- 重复页 / 重放不翻倍（TestStatsFactsOnlyReplayIsIdempotent）；
+- 同题多次 AC 只算 1 题（同上，以及 TestStatsFactsOnlySolvedViewTakesEarliestAC 的
+  first_ac_at = 最早 AC）；
+- 解绑清掉事实后视图无行（TestStatsFactsOnlyLuoguFlowOnly 尾部）；
+- 力扣快照夹取（total_ac=5 / ac_submits=7 / total_submits=3 → 5/7/7）。
+
+fixture 侧也留了一个能在 golden 里看到的去重样本：bob 的 b-p-01 有两条 AC 行
+（2025-06 历史 + 12-08 今日），因此 bob 生涯 solved=19 < ac_submits=20；
+如果视图按行数算 solved，bob 会变 20，榜单/班级/团队的全部期望都会跟着错。

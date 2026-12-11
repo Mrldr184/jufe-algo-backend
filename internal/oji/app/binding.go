@@ -37,10 +37,10 @@ func NewService(repo Repo, tx TxRunner, clk Clock, ids IDGenerator, purger DataP
 	return &Service{repo: repo, tx: tx, clock: clk, ids: ids, purger: purger, bindSync: bindSync}
 }
 
-// Unbind removes one binding (08 §2.6-3): in ONE transaction it purges the OJD
-// datasets (submissions / solved / platform stats / daily stats / contest
-// participations), deletes the four plugin tables (authorizations / sessions / runs /
-// page receipts) and finally the binding with its sync_states row.
+// Unbind removes one binding (08 §2.6-3): in ONE transaction it purges the OJD fact
+// datasets (submissions / platform_snapshots / contest participations), so the
+// derived views become empty, deletes the four plugin tables (authorizations /
+// sessions / runs / page receipts) and finally the binding with its sync_states row.
 //
 // Idempotency: a second call finds no binding and answers 404 (ErrAccountNotFound),
 // which is also what hides other users' ids (no existence leak).
@@ -87,8 +87,8 @@ func (s *Service) Create(ctx context.Context, actor authz.Principal, platform, u
 	if err := domain.ValidatePlatform(platform); err != nil {
 		return BindingView{}, err
 	}
-	username = strings.TrimSpace(username)
-	if err := domain.ValidateUsername(username); err != nil {
+	username, err := domain.NormalizeUsername(platform, username)
+	if err != nil {
 		return BindingView{}, err
 	}
 	if err := s.ensurePlatformFree(ctx, actor.UserID, platform); err != nil {
@@ -186,8 +186,8 @@ func (s *Service) Rebind(ctx context.Context, actor authz.Principal, id, usernam
 	if account.UserID != actor.UserID {
 		return BindingView{}, ErrAccountNotFound
 	}
-	username = strings.TrimSpace(username)
-	if err := domain.ValidateUsername(username); err != nil {
+	username, err = domain.NormalizeUsername(account.Platform, username)
+	if err != nil {
 		return BindingView{}, err
 	}
 	if err := s.ensureFree(ctx, account.Platform, username, actor.UserID); err != nil {

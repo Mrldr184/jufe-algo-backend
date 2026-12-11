@@ -4,61 +4,61 @@
       "ac_submits": 7,
       "bound": true,
       "daily_ac_available": true,
+      "observed_at": null,
       "platform": "CODEFORCES",
+      "solved": 7,
       "submit_history_available": true,
-      "total_ac": 7,
-      "total_submits": 10,
-      "updated_at": "2026-12-08T04:00:00Z"
+      "submits": 10
     },
     {
       "ac_submits": 1,
       "bound": true,
       "daily_ac_available": true,
+      "observed_at": null,
       "platform": "ATCODER",
+      "solved": 1,
       "submit_history_available": true,
-      "total_ac": 1,
-      "total_submits": 1,
-      "updated_at": "2026-12-08T04:00:00Z"
+      "submits": 1
     },
     {
       "ac_submits": 1,
       "bound": true,
       "daily_ac_available": true,
+      "observed_at": null,
       "platform": "NOWCODER",
+      "solved": 1,
       "submit_history_available": true,
-      "total_ac": 1,
-      "total_submits": 1,
-      "updated_at": "2026-12-08T04:00:00Z"
+      "submits": 1
     },
     {
       "ac_submits": null,
       "bound": false,
       "daily_ac_available": true,
+      "observed_at": null,
       "platform": "LUOGU",
+      "solved": null,
       "submit_history_available": true,
-      "total_ac": null,
-      "total_submits": null,
-      "updated_at": null
+      "submits": null
     },
     {
       "ac_submits": null,
       "bound": false,
       "daily_ac_available": true,
+      "observed_at": null,
       "platform": "QOJ",
+      "solved": null,
       "submit_history_available": true,
-      "total_ac": null,
-      "total_submits": null,
-      "updated_at": null
+      "submits": null
     },
     {
       "ac_submits": 12,
       "bound": true,
       "daily_ac_available": false,
+      "observed_at": "2026-12-08T04:00:00Z",
       "platform": "LEETCODE",
+      "solved": 12,
       "submit_history_available": false,
-      "total_ac": 12,
-      "total_submits": 30,
-      "updated_at": "2026-12-08T04:00:00Z"
+      "submits": 30
     }
   ]
 }

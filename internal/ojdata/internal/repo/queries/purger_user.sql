@@ -4,14 +4,8 @@
 -- name: DeleteSubmissionsByUser :exec
 DELETE FROM ojdata.submissions WHERE user_id = sqlc.arg(user_id)::uuid;
 
--- name: DeleteSolvedProblemsByUser :exec
-DELETE FROM ojdata.solved_problems WHERE user_id = sqlc.arg(user_id)::uuid;
-
--- name: DeletePlatformStatsByUser :exec
-DELETE FROM ojdata.platform_stats WHERE user_id = sqlc.arg(user_id)::uuid;
-
--- name: DeletePlatformDailyStatsByUser :exec
-DELETE FROM ojdata.platform_daily_stats WHERE user_id = sqlc.arg(user_id)::uuid;
+-- name: DeletePlatformSnapshotsByUser :exec
+DELETE FROM ojdata.platform_snapshots WHERE user_id = sqlc.arg(user_id)::uuid;
 
 -- name: DeleteContestParticipationsByUser :exec
 DELETE FROM ojdata.contest_participations WHERE user_id = sqlc.arg(user_id)::uuid;

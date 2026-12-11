@@ -395,6 +395,22 @@ func (q *Queries) GetPluginSyncSessionByTokenHash(ctx context.Context, tokenHash
 	return i, err
 }
 
+const globalPluginLastSuccessAt = `-- name: GlobalPluginLastSuccessAt :one
+SELECT max(finished_at) AS finished_at FROM oj.plugin_sync_runs
+WHERE status = 'SUCCEEDED'
+`
+
+// 全站插件同步成功水位（任务页「数据同步至」）：所有 SUCCEEDED 运行的
+// MAX(finished_at)；从未成功过返回 NULL。
+// 说明：与 GlobalLastSuccessAt 相同，sqlc 无法推断 max() 聚合的类型，
+// 生成 interface{}，仓库层用 time.Time 类型断言归一。
+func (q *Queries) GlobalPluginLastSuccessAt(ctx context.Context) (interface{}, error) {
+	row := q.db.QueryRow(ctx, globalPluginLastSuccessAt)
+	var finished_at interface{}
+	err := row.Scan(&finished_at)
+	return finished_at, err
+}
+
 const insertPluginSyncPageReceipt = `-- name: InsertPluginSyncPageReceipt :execrows
 INSERT INTO oj.plugin_sync_pages (run_id, restart, page, digest, records_count)
 VALUES ($1, $2, $3, $4, $5)
@@ -550,6 +566,29 @@ func (q *Queries) InsertPluginSyncSession(ctx context.Context, arg InsertPluginS
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const lastSucceededPluginSyncAt = `-- name: LastSucceededPluginSyncAt :one
+SELECT max(finished_at) AS finished_at FROM oj.plugin_sync_runs
+WHERE user_id = $1::uuid
+  AND platform = $2::text
+  AND status = 'SUCCEEDED'
+`
+
+type LastSucceededPluginSyncAtParams struct {
+	UserID   uuid.UUID `json:"user_id"`
+	Platform string    `json:"platform"`
+}
+
+// 单个绑定的插件同步成功水位（08 §2.11-8 的绑定页 last_success_at）：
+// 该用户该平台最近一次状态为 SUCCEEDED 的运行结束时间；从未成功过返回 NULL。
+// 插件链路只写 plugin_sync_runs，不更新 sync_states；仓库层取
+// max(sync_states.last_success_at, 本值) 作为「这个账号最后一次数据更新」。
+func (q *Queries) LastSucceededPluginSyncAt(ctx context.Context, arg LastSucceededPluginSyncAtParams) (interface{}, error) {
+	row := q.db.QueryRow(ctx, lastSucceededPluginSyncAt, arg.UserID, arg.Platform)
+	var finished_at interface{}
+	err := row.Scan(&finished_at)
+	return finished_at, err
 }
 
 const listExpiredSessionRuns = `-- name: ListExpiredSessionRuns :many

@@ -66,63 +66,20 @@ func (r *Repo) InsertSubmission(ctx context.Context, userID string, sub app.NewS
 	return nil
 }
 
-// InsertSolvedProblem inserts one deduplicated AC (conflict = no-op).
-func (r *Repo) InsertSolvedProblem(ctx context.Context, userID string, solved app.SolvedProblem) error {
+// InsertPlatformSnapshot appends one lifetime aggregate observation. A replay with
+// the same instant is a no-op; later observations are kept and the view takes max,
+// so totals never shrink (08 §1.1 保序约束).
+func (r *Repo) InsertPlatformSnapshot(ctx context.Context, userID string, stat app.AggregateStat) error {
 	uid, err := uuid.Parse(userID)
 	if err != nil {
 		return domain.ErrSubmissionNotFound
 	}
-	if err := r.queriesFor(ctx).InsertSolvedProblem(ctx, ojdatarepo.InsertSolvedProblemParams{
-		UserID: uid, Platform: solved.Platform, ProblemKey: solved.ProblemKey,
-		ProblemName: solved.ProblemName, FirstAcAt: solved.FirstACAt.UTC(),
-	}); err != nil {
-		return fmt.Errorf("ojdata: insert solved problem: %w", err)
-	}
-	return nil
-}
-
-// RecomputeHistoryStats rewrites absolute counters from the stored rows, which
-// makes a replayed ingest produce exactly the same values (idempotency).
-func (r *Repo) RecomputeHistoryStats(ctx context.Context, userID, platform string) error {
-	uid, err := uuid.Parse(userID)
-	if err != nil {
-		return domain.ErrSubmissionNotFound
-	}
-	if err := r.queriesFor(ctx).RecomputeHistoryStats(ctx, ojdatarepo.RecomputeHistoryStatsParams{
-		UserID: uid, Platform: platform,
-	}); err != nil {
-		return fmt.Errorf("ojdata: recompute stats: %w", err)
-	}
-	return nil
-}
-
-// UpsertAggregateStats applies GREATEST so a replay never shrinks totals.
-func (r *Repo) UpsertAggregateStats(ctx context.Context, userID string, stat app.AggregateStat) error {
-	uid, err := uuid.Parse(userID)
-	if err != nil {
-		return domain.ErrSubmissionNotFound
-	}
-	if err := r.queriesFor(ctx).UpsertAggregateStats(ctx, ojdatarepo.UpsertAggregateStatsParams{
-		UserID: uid, Platform: stat.Platform, TotalAc: stat.TotalAC,
-		TotalSubmits: stat.TotalSubmits, AcSubmits: stat.ACSubmits,
+	if err := r.queriesFor(ctx).InsertPlatformSnapshot(ctx, ojdatarepo.InsertPlatformSnapshotParams{
+		UserID: uid, Platform: stat.Platform, ObservedAt: stat.ObservedAt.UTC(),
+		TotalAc: stat.TotalAC, AcSubmits: stat.ACSubmits, TotalSubmits: stat.TotalSubmits,
 		RecentLogsSource: optionalText(stat.RecentLogsSource),
 	}); err != nil {
-		return fmt.Errorf("ojdata: upsert aggregate stats: %w", err)
-	}
-	return nil
-}
-
-// UpsertDailyStat applies GREATEST per day (idempotent replay).
-func (r *Repo) UpsertDailyStat(ctx context.Context, userID string, stat app.DailyStat) error {
-	uid, err := uuid.Parse(userID)
-	if err != nil {
-		return domain.ErrSubmissionNotFound
-	}
-	if err := r.queriesFor(ctx).UpsertPlatformDailyStat(ctx, ojdatarepo.UpsertPlatformDailyStatParams{
-		UserID: uid, Platform: stat.Platform,
-		StatDate: dateOnly(stat.Date), Submits: stat.Submits,
-	}); err != nil {
-		return fmt.Errorf("ojdata: upsert daily stat: %w", err)
+		return fmt.Errorf("ojdata: insert platform snapshot: %w", err)
 	}
 	return nil
 }
@@ -175,27 +132,35 @@ func (r *Repo) GetSubmission(ctx context.Context, id string) (app.Submission, er
 	return submissionFromRow(row), nil
 }
 
-// CountSolvedProblems counts the user's deduplicated solved rows.
-func (r *Repo) CountSolvedProblems(ctx context.Context, userID string) (int64, error) {
+// CareerTotals is the one SUM over v_platform_totals (08 §5.2).
+func (r *Repo) CareerTotals(ctx context.Context, userID string) (app.Totals, error) {
 	uid, err := uuid.Parse(userID)
 	if err != nil {
-		return 0, domain.ErrForbiddenView
+		return app.Totals{}, domain.ErrForbiddenView
 	}
-	return r.queriesFor(ctx).CountSolvedProblems(ctx, uid)
+	row, err := r.queriesFor(ctx).CareerTotals(ctx, uid)
+	if err != nil {
+		return app.Totals{}, fmt.Errorf("ojdata: career totals: %w", err)
+	}
+	return app.Totals{Solved: row.Solved, ACSubmits: row.AcSubmits, Submits: row.Submits}, nil
 }
 
-// CountSolvedByPlatform counts solved rows for one platform.
-func (r *Repo) CountSolvedByPlatform(ctx context.Context, userID, platform string) (int64, error) {
+// PeriodTotals counts the submission rows inside [from, to) (LeetCode excluded).
+func (r *Repo) PeriodTotals(ctx context.Context, userID string, from, to time.Time) (app.Totals, error) {
 	uid, err := uuid.Parse(userID)
 	if err != nil {
-		return 0, domain.ErrForbiddenView
+		return app.Totals{}, domain.ErrForbiddenView
 	}
-	return r.queriesFor(ctx).CountSolvedProblemsByPlatform(ctx, ojdatarepo.CountSolvedProblemsByPlatformParams{
-		UserID: uid, Platform: platform,
+	row, err := r.queriesFor(ctx).PeriodTotals(ctx, ojdatarepo.PeriodTotalsParams{
+		UserID: uid, FromAt: from, ToAt: to,
 	})
+	if err != nil {
+		return app.Totals{}, fmt.Errorf("ojdata: period totals: %w", err)
+	}
+	return app.Totals{Solved: row.Solved, ACSubmits: row.AcSubmits, Submits: row.Submits}, nil
 }
 
-// PlatformStats returns the user's stored per-platform counters.
+// PlatformStats projects the user's per-platform totals from the view.
 func (r *Repo) PlatformStats(ctx context.Context, userID string) ([]app.PlatformStatRow, error) {
 	uid, err := uuid.Parse(userID)
 	if err != nil {
@@ -208,57 +173,28 @@ func (r *Repo) PlatformStats(ctx context.Context, userID string) ([]app.Platform
 	out := make([]app.PlatformStatRow, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, app.PlatformStatRow{
-			Platform: row.Platform, TotalAC: row.TotalAc, TotalSubmits: row.TotalSubmits,
-			ACSubmits: row.AcSubmits, RecentLogsSource: textOrEmpty(row.RecentLogsSource),
-			UpdatedAt: row.UpdatedAt,
+			Platform: row.Platform, Solved: row.Solved,
+			ACSubmits: row.AcSubmits, Submits: row.Submits,
 		})
 	}
 	return out, nil
 }
 
-// CountPeriodSubmissions counts stored submission rows in [from, to).
-func (r *Repo) CountPeriodSubmissions(ctx context.Context, userID string, from, to time.Time) (int64, error) {
+// PlatformSnapshotTimes returns the latest observation instant per platform.
+func (r *Repo) PlatformSnapshotTimes(ctx context.Context, userID string) (map[string]time.Time, error) {
 	uid, err := uuid.Parse(userID)
 	if err != nil {
-		return 0, domain.ErrForbiddenView
+		return nil, domain.ErrForbiddenView
 	}
-	return r.queriesFor(ctx).CountPeriodSubmissions(ctx, ojdatarepo.CountPeriodSubmissionsParams{
-		UserID: uid, FromAt: from, ToAt: to,
-	})
-}
-
-// CountPeriodAC counts distinct (platform, key) ACs, excluding LeetCode.
-func (r *Repo) CountPeriodAC(ctx context.Context, userID string, from, to time.Time) (int64, error) {
-	uid, err := uuid.Parse(userID)
+	rows, err := r.queriesFor(ctx).ListPlatformSnapshotTimes(ctx, uid)
 	if err != nil {
-		return 0, domain.ErrForbiddenView
+		return nil, fmt.Errorf("ojdata: platform snapshot times: %w", err)
 	}
-	return r.queriesFor(ctx).CountPeriodAC(ctx, ojdatarepo.CountPeriodACParams{
-		UserID: uid, FromAt: from, ToAt: to,
-	})
-}
-
-// CountPeriodACSubmits counts AC submission rows (period_ac_rate numerator, 08 §1).
-func (r *Repo) CountPeriodACSubmits(ctx context.Context, userID string, from, to time.Time) (int64, error) {
-	uid, err := uuid.Parse(userID)
-	if err != nil {
-		return 0, domain.ErrForbiddenView
+	out := make(map[string]time.Time, len(rows))
+	for _, row := range rows {
+		out[row.Platform] = row.ObservedAt
 	}
-	return r.queriesFor(ctx).CountPeriodACSubmits(ctx, ojdatarepo.CountPeriodACSubmitsParams{
-		UserID: uid, FromAt: from, ToAt: to,
-	})
-}
-
-// CountPeriodSubmissionsNonLeetCode counts submission rows excluding LeetCode
-// (period_ac_rate denominator, 08 §1: same source as the numerator).
-func (r *Repo) CountPeriodSubmissionsNonLeetCode(ctx context.Context, userID string, from, to time.Time) (int64, error) {
-	uid, err := uuid.Parse(userID)
-	if err != nil {
-		return 0, domain.ErrForbiddenView
-	}
-	return r.queriesFor(ctx).CountPeriodSubmissionsNonLeetCode(ctx, ojdatarepo.CountPeriodSubmissionsNonLeetCodeParams{
-		UserID: uid, FromAt: from, ToAt: to,
-	})
+	return out, nil
 }
 
 // CountActiveDays counts distinct Shanghai days with submissions.
@@ -287,25 +223,6 @@ func (r *Repo) LastSubmitAt(ctx context.Context, userID string) (*time.Time, err
 	}
 	utc := value.UTC()
 	return &utc, nil
-}
-
-// ListDailyStats returns aggregate daily rows for the Shanghai date range.
-func (r *Repo) ListDailyStats(ctx context.Context, userID string, from, to time.Time) ([]app.DailyStat, error) {
-	uid, err := uuid.Parse(userID)
-	if err != nil {
-		return nil, domain.ErrForbiddenView
-	}
-	rows, err := r.queriesFor(ctx).ListDailyStats(ctx, ojdatarepo.ListDailyStatsParams{
-		UserID: uid, FromDate: dateOnly(from), ToDate: dateOnly(to),
-	})
-	if err != nil {
-		return nil, fmt.Errorf("ojdata: list daily stats: %w", err)
-	}
-	out := make([]app.DailyStat, 0, len(rows))
-	for _, row := range rows {
-		out = append(out, app.DailyStat{Platform: row.Platform, Date: row.StatDate, Submits: row.Submits})
-	}
-	return out, nil
 }
 
 // AggregateSubmitDays groups submissions per Shanghai day.
@@ -359,24 +276,10 @@ func submissionFromRow(row ojdatarepo.OjdataSubmission) app.Submission {
 // dayKey formats a Shanghai date for the heatmap map.
 func dayKey(t time.Time) string { return t.In(domain.Shanghai).Format("2006-01-02") }
 
-// dateOnly drops the time part for a DATE column argument.
-func dateOnly(t time.Time) time.Time {
-	local := t.In(domain.Shanghai)
-	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC)
-}
-
 // optionalText maps "" to SQL NULL.
 func optionalText(value string) pgtype.Text {
 	if value == "" {
 		return pgtype.Text{}
 	}
 	return pgtype.Text{String: value, Valid: true}
-}
-
-// textOrEmpty maps SQL NULL to "".
-func textOrEmpty(value pgtype.Text) string {
-	if !value.Valid {
-		return ""
-	}
-	return value.String
 }

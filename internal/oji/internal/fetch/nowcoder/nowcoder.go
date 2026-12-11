@@ -177,14 +177,24 @@ func (f *Fetcher) Fetch(ctx context.Context, req fetch.Request) (fetch.Batch, er
 	return buildBatch(rows), nil
 }
 
+// invalidHandleHint is the fixed, operator-facing message for a bound handle that
+// is not NowCoder's numeric user id (legacy nickname bindings). The sync worker
+// copies it to sync_states.last_error verbatim, so it must stay free of user
+// input and upstream text.
+const invalidHandleHint = "牛客绑定需要数字 ID（个人主页链接里的那串数字），请解绑后重新绑定。"
+
 // validateUsername requires NowCoder's numeric user id (the profile page is
 // uid-based; the legacy fetcher also only fetched numeric handles).
+//
+// A non-numeric handle is a typed fetch.InvalidHandleError: Fetch returns it before
+// any HTTP request, and the sync worker surfaces the hint to the user instead of a
+// generic 404/parse failure.
 func validateUsername(username string) error {
 	if username == "" {
 		return errors.New("nowcoder: username is empty")
 	}
 	if len(username) > 20 || !isDigits(username) {
-		return fmt.Errorf("nowcoder: username %q must be the numeric NowCoder user id", username)
+		return &fetch.InvalidHandleError{Platform: string(ojkit.NowCoder), Hint: invalidHandleHint}
 	}
 	return nil
 }

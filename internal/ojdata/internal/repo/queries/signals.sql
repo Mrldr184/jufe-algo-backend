@@ -14,22 +14,16 @@ WHERE u.deleted_at IS NULL AND u.status = 'ACTIVE' AND u.role <> 'TEACHER' AND u
 ORDER BY b.user_id, b.submitted_at, b.id;
 
 -- name: ListSignalPlatformTotals :many
-WITH solved AS (
-    SELECT user_id, platform, count(*)::bigint AS solved
-    FROM ojdata.solved_problems GROUP BY user_id, platform
-), stats AS (
-    SELECT user_id, platform, total_ac, total_submits, ac_submits
-    FROM ojdata.platform_stats
-)
+-- 三数来自视图 v_platform_totals（力扣已按 08 §3.3 夹取）：力扣行 Solved 即
+-- greatest(ac_submits, total_ac)，所以 total_ac 与 solved 同源，不再有汇总副本。
 SELECT u.id AS user_id, p.platform,
-       COALESCE(s.solved, 0)::bigint AS solved,
-       COALESCE(st.total_ac, 0)::bigint AS total_ac,
-       COALESCE(st.total_submits, 0)::bigint AS total_submits,
-       COALESCE(st.ac_submits, 0)::bigint AS ac_submits
+       COALESCE(t.solved, 0)::bigint AS solved,
+       COALESCE(t.solved, 0)::bigint AS total_ac,
+       COALESCE(t.submits, 0)::bigint AS total_submits,
+       COALESCE(t.ac_submits, 0)::bigint AS ac_submits
 FROM iam.users u
-JOIN (SELECT DISTINCT platform FROM ojdata.platform_stats UNION SELECT DISTINCT platform FROM ojdata.solved_problems) p ON true
-LEFT JOIN solved s ON s.user_id = u.id AND s.platform = p.platform
-LEFT JOIN stats st ON st.user_id = u.id AND st.platform = p.platform
+JOIN (SELECT DISTINCT platform FROM ojdata.v_platform_totals) p ON true
+LEFT JOIN ojdata.v_platform_totals t ON t.user_id = u.id AND t.platform = p.platform
 WHERE u.deleted_at IS NULL AND u.status = 'ACTIVE' AND u.role <> 'TEACHER' AND u.is_test = false
 ORDER BY u.id, p.platform;
 
@@ -38,9 +32,9 @@ SELECT id, password_change_count FROM iam.users
 WHERE deleted_at IS NULL AND status = 'ACTIVE' AND role <> 'TEACHER' AND is_test = false;
 
 -- 团队成就（G#45-#47）拿「成员」和「团队合计」作比，两边必须同源，口径按 08 §1
--- team_stats：团队 AC = 成员 career_ac 之和（非力扣 solved 行 + 力扣
--- GREATEST(total_ac, solved 行)）；团队 WA = 成员 WRONG_ANSWER 提交数之和
--- （完整流水平台，力扣无流水）。只统计榜单资格成员（08 §1 统一资格）。
+-- team_stats：团队 AC = 成员已解决题数之和（视图 v_platform_totals 的 solved，
+-- 力扣已夹取）；团队 WA = 成员 WRONG_ANSWER 提交数之和（完整流水平台，力扣无流水）。
+-- 只统计榜单资格成员（08 §1 统一资格）。
 -- name: ListSignalTeamAggregates :many
 WITH eligible_members AS (
     SELECT tm.team_id, u.id AS user_id
@@ -48,23 +42,14 @@ WITH eligible_members AS (
     JOIN iam.users u ON u.id = tm.user_id
     WHERE u.deleted_at IS NULL AND u.status = 'ACTIVE'
       AND u.role <> 'TEACHER' AND u.is_test = false
-), solved AS (
-    SELECT user_id,
-           count(*) FILTER (WHERE platform <> 'LEETCODE') AS non_ll,
-           count(*) FILTER (WHERE platform = 'LEETCODE') AS ll_solved
-    FROM ojdata.solved_problems
-    GROUP BY user_id
-), ll_stats AS (
-    SELECT user_id, max(total_ac) FILTER (WHERE platform = 'LEETCODE') AS ll_total
-    FROM ojdata.platform_stats
+), totals AS (
+    SELECT user_id, sum(solved)::bigint AS solved
+    FROM ojdata.v_platform_totals
     GROUP BY user_id
 ), member_ac AS (
-    SELECT m.team_id, m.user_id,
-           COALESCE(s.non_ll, 0)
-             + GREATEST(COALESCE(l.ll_total, 0), COALESCE(s.ll_solved, 0)) AS career_ac
+    SELECT m.team_id, m.user_id, COALESCE(t.solved, 0) AS member_solved
     FROM eligible_members m
-    LEFT JOIN solved s ON s.user_id = m.user_id
-    LEFT JOIN ll_stats l ON l.user_id = m.user_id
+    LEFT JOIN totals t ON t.user_id = m.user_id
 ), member_wa AS (
     SELECT m.team_id, m.user_id, count(b.*)::bigint AS wa
     FROM eligible_members m
@@ -72,7 +57,7 @@ WITH eligible_members AS (
       AND b.verdict = 'WRONG_ANSWER' AND b.platform <> 'LEETCODE'
     GROUP BY m.team_id, m.user_id
 ), team_totals AS (
-    SELECT a.team_id, sum(a.career_ac)::bigint AS ac, sum(w.wa)::bigint AS wa
+    SELECT a.team_id, sum(a.member_solved)::bigint AS ac, sum(w.wa)::bigint AS wa
     FROM member_ac a
     JOIN member_wa w ON w.team_id = a.team_id AND w.user_id = a.user_id
     GROUP BY a.team_id

@@ -86,9 +86,10 @@ func newDomains(database *db.DB, logger *slog.Logger, sessions *session.Manager)
 	// before the HTTP server starts, so the deletion transaction never sees a nil.
 	purgers.team.bind(teamModule.Purger)
 
+	boundPlatforms := &deferredBoundPlatforms{}
 	modules := &domainModules{
 		iam: iamModule, org: orgModule, team: teamModule,
-		ojdata:    newOJDModule(database, sessions, iamModule, orgModule, teamModule),
+		ojdata:    newOJDModule(database, sessions, iamModule, orgModule, teamModule, boundPlatforms),
 		adm:       newADMModule(database, logger, sessions, iamModule),
 		enqueuers: enqueuers,
 		late:      late,
@@ -96,6 +97,7 @@ func newDomains(database *db.DB, logger *slog.Logger, sessions *session.Manager)
 	purgers.ojd.bind(modules.ojdata.UserPurger)
 	modules.ojiRun = newOJIRuntime(database, logger, sessions, iamModule, modules.ojdata, enqueuer)
 	modules.oji = modules.ojiRun.module
+	boundPlatforms.bind(modules.oji.Reader)
 	purgers.oji.bind(modules.oji.Purger)
 	modules.task = newTaskModule(database, logger, sessions, auditWriter, modules)
 	purgers.task.bind(modules.task.Purger)
@@ -204,7 +206,7 @@ func newTeamModule(database *db.DB, logger *slog.Logger, sessions *session.Manag
 // members through ORG's reader (OJD never reads org.memberships, ADR-019), so
 // GET /api/classes/{id}/statistics no longer panics on a nil member source.
 func newOJDModule(database *db.DB, sessions *session.Manager, iamModule *iam.Module,
-	orgModule *org.Module, teamModule *team.Module) *ojdata.Module {
+	orgModule *org.Module, teamModule *team.Module, boundPlatforms boundPlatformSource) *ojdata.Module {
 	return ojdata.New(ojdata.Deps{
 		Pool:         database.Pool(),
 		Clock:        clock.System{},
@@ -215,7 +217,31 @@ func newOJDModule(database *db.DB, sessions *session.Manager, iamModule *iam.Mod
 		Teams:        ojdTeamLookup{reader: teamModule.Reader},
 		UserReader:   iamModule.Reader,
 		OrgReader:    orgModule.Reader,
+		// OJD is built before OJI (OJI consumes OJD's ingest/purger ports), so this
+		// adapter is bound to OJI's reader once the OJI module exists.
+		BoundPlatforms: boundPlatforms,
 	})
+}
+
+// boundPlatformSource is the narrow binding read surface OJD needs from OJI.
+type boundPlatformSource interface {
+	ListBoundPlatforms(ctx context.Context, userID string) ([]string, error)
+}
+
+// deferredBoundPlatforms late-binds OJI's reader into OJD. An unbound adapter
+// fails loudly: reporting every platform as unbound would silently turn the
+// statistics page into "not linked" instead of surfacing the wiring bug.
+type deferredBoundPlatforms struct{ reader boundPlatformSource }
+
+// bind attaches OJI's reader; newDomains calls it before the HTTP server starts.
+func (d *deferredBoundPlatforms) bind(reader boundPlatformSource) { d.reader = reader }
+
+// ListBoundPlatforms implements ojdata/app.BoundPlatformSource.
+func (d *deferredBoundPlatforms) ListBoundPlatforms(ctx context.Context, userID string) ([]string, error) {
+	if d.reader == nil {
+		return nil, errHookUnbound("oji bound platforms")
+	}
+	return d.reader.ListBoundPlatforms(ctx, userID)
 }
 
 // newTaskModule builds TASK wired to every port it declares (R-W4): ORG classes, TEAM

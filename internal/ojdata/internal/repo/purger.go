@@ -1,7 +1,9 @@
 package repo
 
-// PlatformDataPurger implementation: deletes the five (user, platform) OJD
+// PlatformDataPurger implementation: deletes the (user, platform) OJD fact
 // datasets inside the caller's transaction (OJI unbind/rebind, 08 §2.6-3).
+// Only facts exist now, so unbind clears submissions + snapshots and leaves the
+// views empty for that platform.
 
 import (
 	"context"
@@ -21,9 +23,7 @@ var _ app.PlatformDataPurger = (*Repo)(nil)
 // ojdata.contests (contest_id FK-less logical reference), hence the USING join.
 var purgeStatements = []string{
 	"DELETE FROM ojdata.submissions WHERE user_id = $1 AND platform = $2",
-	"DELETE FROM ojdata.solved_problems WHERE user_id = $1 AND platform = $2",
-	"DELETE FROM ojdata.platform_stats WHERE user_id = $1 AND platform = $2",
-	"DELETE FROM ojdata.platform_daily_stats WHERE user_id = $1 AND platform = $2",
+	"DELETE FROM ojdata.platform_snapshots WHERE user_id = $1 AND platform = $2",
 	`DELETE FROM ojdata.contest_participations p
 USING ojdata.contests c
 WHERE p.contest_id = c.id AND p.user_id = $1 AND c.platform = $2`,

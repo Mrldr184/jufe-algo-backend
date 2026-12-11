@@ -2,8 +2,9 @@ package golden_test
 
 // W3b-07 — golden suite entry point.
 //
-// TestMain provisions exactly one throwaway database, applies the v1 baseline,
-// seeds the frozen fixture and assembles the real modules + HTTP adapter once.
+// TestMain provisions exactly one throwaway database, applies the whole migration
+// chain, seeds the frozen fixture (facts + bindings only, ADR-029) and assembles
+// the real modules + HTTP adapter once.
 // Without JUFE_TEST_POSTGRES_DSN it does not provision anything and each test
 // skips with a visible reason (the PR tier runs without PostgreSQL, 04 §9).
 
@@ -63,7 +64,7 @@ func setupSharedStack() (_ *goldenStack, err error) {
 			cleanup()
 		}
 	}()
-	if err := applyBaseline(dsn); err != nil {
+	if err := applyMigrations(dsn); err != nil {
 		return nil, err
 	}
 
@@ -100,13 +101,17 @@ func setupSharedStack() (_ *goldenStack, err error) {
 		Database: database, Clock: clk, IDs: ids.New(clk), Logger: logger,
 		Users: iamModule.Reader,
 	})
+	// OJD is built before OJI (OJI needs OJD's ingest/purger ports), so the binding
+	// read port is late-bound exactly like cmd/server's deferredBoundPlatforms.
+	boundPlatforms := &goldenBoundPlatforms{}
 	ojdModule := ojdata.New(ojdata.Deps{
 		Pool: stack.pool, Clock: clk, IDs: ids.New(clk), TxRunner: database,
 		Principal: principalResolver, Logger: logger,
-		ClassMembers: orgClassSource{reader: orgModule.Reader},
-		Teams:        teamSource{reader: teamModule.Reader},
-		UserReader:   iamModule.Reader,
-		OrgReader:    orgModule.Reader,
+		ClassMembers:   orgClassSource{reader: orgModule.Reader},
+		Teams:          teamSource{reader: teamModule.Reader},
+		UserReader:     iamModule.Reader,
+		OrgReader:      orgModule.Reader,
+		BoundPlatforms: boundPlatforms,
 	})
 	// OJI owns GET /api/contests/{id}/matrix (W3c-11). The golden suite pins the
 	// session to Alice and uses empty external sources, so the matrix is site-only
@@ -118,6 +123,9 @@ func setupSharedStack() (_ *goldenStack, err error) {
 		MatrixSources:     map[string]ojiapp.MatrixSource{},
 		RankSources:       map[string]ojiapp.RankSource{},
 	})
+	// /statistics/platforms decides bound from OJI's binding relation; bind the port
+	// only after OJI exists so the fixture state (not the wiring) drives the answer.
+	boundPlatforms.bind(ojiModule.Reader)
 	stack.iam, stack.org, stack.ojd, stack.oji = iamModule, orgModule, ojdModule, ojiModule
 
 	// Build the ranking read-model snapshots with the frozen clock so the pages

@@ -38,6 +38,11 @@ type Deps struct {
 	// display fields through them instead of joining iam/org in SQL (ADR-019).
 	UserReader app.UserReader
 	OrgReader  app.OrgReader
+	// BoundPlatforms is OJI's binding read port: /statistics/platforms decides
+	// bound from the binding relation, and OJD must never read oj.platform_accounts
+	// itself (ADR-019). The composition root late-binds it because OJD is built
+	// before OJI (OJI depends on OJD's ingest/purger ports).
+	BoundPlatforms app.BoundPlatformSource
 }
 
 // Module exposes the OJD HTTP handler and the read ports other domains use.
@@ -94,7 +99,7 @@ type Module struct {
 func New(deps Deps) *Module {
 	store := repo.New(deps.Pool)
 	submissions := app.NewSubmissionService(store)
-	statistics := app.NewStatisticsService(store, deps.Clock)
+	statistics := app.NewStatisticsService(store, deps.Clock, deps.BoundPlatforms)
 	ingest := app.NewIngestService(store, deps.TxRunner, deps.Clock, idAdapter{deps.IDs})
 	resolve := app.NewResolveService()
 	rankings := app.NewRankingService(store, deps.TxRunner, deps.IDs, deps.Clock, deps.Logger)

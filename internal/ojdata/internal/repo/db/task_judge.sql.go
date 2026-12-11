@@ -58,7 +58,7 @@ func (q *Queries) CountDistinctACInWindow(ctx context.Context, arg CountDistinct
 const solvedKeys = `-- name: SolvedKeys :many
 
 SELECT user_id, problem_key
-FROM ojdata.solved_problems
+FROM ojdata.v_solved_problems
 WHERE user_id = ANY($1::uuid[])
   AND platform = $2::text
   AND problem_key = ANY($3::text[])

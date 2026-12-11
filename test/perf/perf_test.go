@@ -300,26 +300,15 @@ func (s *perfStack) seed(t *testing.T, ctx context.Context) {
 		t.Fatalf("copy team members: %v", err)
 	}
 
-	// 50k solved facts (100 per user): career scores feed the ranking SQL.
-	solvedRows := make([][]any, 0, perfSolvedRows)
-	firstAC := perfNow.AddDate(0, 0, -60)
-	for _, userID := range userIDs {
-		for problem := 0; problem < perfSolvedEach; problem++ {
-			solvedRows = append(solvedRows, []any{userID, "CODEFORCES", fmt.Sprintf("perf-p-%03d", problem), "", firstAC})
-		}
-	}
-	if _, err := s.pool.CopyFrom(ctx, pgx.Identifier{"ojdata", "solved_problems"},
-		[]string{"user_id", "platform", "problem_key", "problem_name", "first_ac_at"}, pgx.CopyFromRows(solvedRows)); err != nil {
-		t.Fatalf("copy solved problems: %v", err)
-	}
-
-	// 200k submission facts spread over 365 days; 30% AC, 10% AT, 10% NC.
+	// 已解决题数不再单独写入：00005 后它由视图 v_solved_problems / v_platform_totals
+	// 从 AC 流水现算。下面让每个 key 恰好一条 AC，等价于原来 100 条/人 solved 事实。
+	// 200k submission facts spread over 365 days; 25% AC, 10% AT, 10% NC.
 	platforms := []string{"CODEFORCES", "CODEFORCES", "CODEFORCES", "CODEFORCES", "CODEFORCES", "CODEFORCES", "CODEFORCES", "CODEFORCES", "ATCODER", "NOWCODER"}
 	submissionRows := make([][]any, 0, perfSubmissions)
 	for _, userID := range userIDs {
 		for i := 0; i < perfSubmitsEach; i++ {
 			verdict := "WRONG_ANSWER"
-			if i%10 < 3 {
+			if i < perfSolvedEach {
 				verdict = "AC"
 			}
 			at := perfNow.AddDate(0, 0, -(i % 365)).Add(-time.Duration(i%24) * time.Hour)
@@ -334,13 +323,7 @@ func (s *perfStack) seed(t *testing.T, ctx context.Context) {
 		pgx.CopyFromRows(submissionRows)); err != nil {
 		t.Fatalf("copy submissions: %v", err)
 	}
-
-	// Platform aggregates (one row per user; personal statistics read them).
-	if _, err := s.pool.Exec(ctx, `INSERT INTO ojdata.platform_stats
-		(user_id, platform, total_ac, total_submits, ac_submits, recent_logs_source, updated_at)
-		SELECT id, 'CODEFORCES', 100, 400, 120, 'FULL', $1 FROM iam.users`, perfNow); err != nil {
-		t.Fatalf("seed platform stats: %v", err)
-	}
+	// 三数全部由视图现算：不再写 platform_stats 汇总行（写了会与 submissions 重复计）。
 }
 
 func (s *perfStack) loadIDs(t *testing.T, ctx context.Context) (users, classes, teams []string) {

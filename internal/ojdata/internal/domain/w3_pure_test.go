@@ -13,37 +13,6 @@ import (
 // shanghai 是 Asia/Shanghai 时区（DST 已废除，恒 +08:00）。
 var shanghai = time.FixedZone("CST", 8*3600)
 
-// TestCareerACGreatestBothWays 覆盖 08 §1 career_ac 口径：
-// 非力扣 solved + GREATEST(力扣汇总 total_ac, 力扣明细 solved)。
-func TestCareerACGreatestBothWays(t *testing.T) {
-	cases := []struct {
-		name                                 string
-		nonLeetCode, leetCodeTotal, lcSolved int64
-		want                                 int64
-	}{
-		{"汇总大于明细：保留汇总（下调不生效）", 10, 100, 3, 110},
-		{"明细大于汇总：明细上调（上调生效）", 10, 2, 5, 15},
-		{"两者相等：不双计", 10, 7, 7, 17},
-		{"全零", 0, 0, 0, 0},
-		{"只有力扣", 0, 321, 30, 321},
-		{"只有其他平台", 42, 0, 0, 42},
-	}
-	for _, tc := range cases {
-		if got := domain.CareerAC(tc.nonLeetCode, tc.leetCodeTotal, tc.lcSolved); got != tc.want {
-			t.Errorf("%s: CareerAC(%d,%d,%d) = %d, want %d",
-				tc.name, tc.nonLeetCode, tc.leetCodeTotal, tc.lcSolved, got, tc.want)
-		}
-	}
-	// 单调性：任一路径上调都必须抬高结果，任一路径下调都不得降低结果。
-	base := domain.CareerAC(1, 5, 5)
-	if up := domain.CareerAC(1, 9, 5); up <= base {
-		t.Errorf("aggregate increase must raise career AC: %d -> %d", base, up)
-	}
-	if down := domain.CareerAC(1, 1, 5); down != base {
-		t.Errorf("aggregate decrease must not lower career AC: %d -> %d", base, down)
-	}
-}
-
 // TestWeekStartsMondayMidnightShanghai 覆盖 08 §1 week_ac：周起点 = 上海时间周一 00:00。
 func TestWeekStartsMondayMidnightShanghai(t *testing.T) {
 	// 2026-12-07 是周一。上海 2026-12-07 00:00 == UTC 2026-12-06 16:00。

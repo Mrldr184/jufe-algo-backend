@@ -133,8 +133,8 @@ func assertFixtureScale(t *testing.T, facts seedFacts) {
 		{"teams", facts.Teams, perfTeams},
 		{"team_members", facts.TeamMembers, perfTeams * perfTeamSize},
 		{"submissions", facts.Submissions, perfSubmissions},
-		{"solved_problems", facts.SolvedProblems, perfUsers * perfSolvedEach},
-		{"platform_stats", facts.PlatformStats, perfUsers*perfPlatforms + 100},
+		{"solved_problems(view)", facts.SolvedProblems, perfUsers * perfSolvedEach},
+		{"platform_snapshots", facts.PlatformSnapshots, 100},
 		{"tasks", facts.Tasks, 3},
 		{"task_targets", facts.TaskTargets, 3},
 	}

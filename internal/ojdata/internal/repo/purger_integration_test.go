@@ -12,8 +12,6 @@ import (
 	"context"
 	"io"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -31,20 +29,13 @@ func newPurgeStack(t *testing.T) (*db.DB, *repo.Repo, *pgxpool.Pool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	t.Cleanup(cancel)
 	dsn := testutil.NewTestDatabase(t)
-	migration := filepath.Join(testutil.ModuleRoot(t), "migrations", "00001_init.sql")
-	sqlBytes, err := os.ReadFile(migration)
-	if err != nil {
-		t.Fatalf("read migration: %v", err)
-	}
+	testutil.ApplyMigrations(t, dsn) // 全链：00005 已删派生表并建 platform_snapshots
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	database, err := db.New(ctx, db.Config{URL: dsn}, logger)
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
 	t.Cleanup(database.Close)
-	if _, err := database.Pool().Exec(ctx, string(sqlBytes)); err != nil {
-		t.Fatalf("apply migration: %v", err)
-	}
 	return database, repo.New(database.Pool()), database.Pool()
 }
 
@@ -64,11 +55,7 @@ func insertPurgeFixtures(t *testing.T, pool *pgxpool.Pool, userID, platform stri
 	upserts := []upsert{
 		{"INSERT INTO ojdata.submissions (id, user_id, platform, external_submit_id, problem_key, problem_name, verdict, language, submitted_at) VALUES ($1, $2, $3, $4, '1-A', 'A', 'AC', 'Go', now())",
 			[]any{uuid.New(), uid, platform, uuid.NewString()}},
-		{"INSERT INTO ojdata.solved_problems (user_id, platform, problem_key, problem_name, first_ac_at) VALUES ($1, $2, '1-A', 'A', now())",
-			[]any{uid, platform}},
-		{"INSERT INTO ojdata.platform_stats (user_id, platform, total_ac, total_submits, ac_submits) VALUES ($1, $2, 1, 1, 1)",
-			[]any{uid, platform}},
-		{"INSERT INTO ojdata.platform_daily_stats (user_id, platform, stat_date, submits) VALUES ($1, $2, current_date, 1)",
+		{"INSERT INTO ojdata.platform_snapshots (user_id, platform, observed_at, total_ac, ac_submits, total_submits) VALUES ($1, $2, now(), 1, 1, 1)",
 			[]any{uid, platform}},
 	}
 	for _, u := range upserts {
@@ -88,9 +75,7 @@ func purgeCounts(t *testing.T, pool *pgxpool.Pool, userID, platform string) map[
 	uid := uuid.MustParse(userID)
 	queries := map[string]string{
 		"submissions":    "SELECT count(*) FROM ojdata.submissions WHERE user_id = $1 AND platform = $2",
-		"solved":         "SELECT count(*) FROM ojdata.solved_problems WHERE user_id = $1 AND platform = $2",
-		"stats":          "SELECT count(*) FROM ojdata.platform_stats WHERE user_id = $1 AND platform = $2",
-		"daily":          "SELECT count(*) FROM ojdata.platform_daily_stats WHERE user_id = $1 AND platform = $2",
+		"snapshots":      "SELECT count(*) FROM ojdata.platform_snapshots WHERE user_id = $1 AND platform = $2",
 		"participations": "SELECT count(*) FROM ojdata.contest_participations p JOIN ojdata.contests c ON c.id = p.contest_id WHERE p.user_id = $1 AND c.platform = $2",
 	}
 	counts := map[string]int{}

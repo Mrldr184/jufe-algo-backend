@@ -36,28 +36,16 @@ type NewSubmission struct {
 	ContestID        string
 }
 
-// SolvedProblem is one deduplicated AC problem.
-type SolvedProblem struct {
-	Platform    string
-	ProblemKey  string
-	ProblemName string
-	FirstACAt   time.Time
-}
-
-// AggregateStat is the lifetime aggregate supplied by aggregate-only platforms.
+// AggregateStat is the lifetime aggregate observation supplied by
+// aggregate-only platforms (LeetCode). ObservedAt is set by the ingest use case
+// from the server clock; each observation is appended, never overwritten.
 type AggregateStat struct {
 	Platform         string
+	ObservedAt       time.Time
 	TotalAC          int64
 	TotalSubmits     int64
 	ACSubmits        int64
 	RecentLogsSource string
-}
-
-// DailyStat is one (platform, Shanghai date) submission count.
-type DailyStat struct {
-	Platform string
-	Date     time.Time
-	Submits  int32
 }
 
 // IngestInput is one fetched batch for one user/platform (08 §2.5).
@@ -66,14 +54,12 @@ type IngestInput struct {
 	Platform    string
 	Submissions []NewSubmission
 	Aggregate   *AggregateStat
-	Daily       []DailyStat
 	FullHistory bool // false for aggregate-only platforms (LeetCode)
 }
 
 // IngestResult reports what one idempotent run did.
 type IngestResult struct {
 	Submissions int
-	Solved      int
 	Aggregate   bool
 }
 
@@ -90,32 +76,44 @@ type SubmissionQuery struct {
 	Limit     int
 }
 
+// Totals is the three-metric triple (08 §1): 已解决题数 / AC 次数 / 提交次数.
+type Totals struct {
+	Solved    int64
+	ACSubmits int64
+	Submits   int64
+}
+
 // Statistics is the /statistics response projection (08 §1).
+//
+// The three metrics belong to the requested period: CAREER sums the
+// v_platform_totals view (LeetCode included); a windowed period counts the
+// submission rows inside the window, so LeetCode never participates (08 §1.1).
 type Statistics struct {
-	UserID        string
-	Period        string
-	CareerAC      int64
-	PeriodAC      int64
-	PeriodSubmits int64
-	// PeriodACRate is the 08 §1 AC rate (AC submission rows / period submits);
-	// nil when the denominator is zero (JSON null, never a fabricated 0).
-	PeriodACRate   *float64
+	UserID         string
+	Period         string
 	SolvedProblems int64
+	ACSubmits      int64
+	Submits        int64
 	ActiveDays     int64
 	LastSubmitAt   *time.Time
 	Availability   domain.Availability
 }
 
 // PlatformRow is one /statistics/platforms row.
+//
+// Bound comes from OJI's binding relation, never from "a totals row exists":
+// a bound platform always carries the three numbers (0 when it has no facts
+// yet); an unbound platform leaves them null. ObservedAt is the latest snapshot
+// instant and only aggregate-only platforms (LeetCode) ever have one.
 type PlatformRow struct {
 	Platform               string
 	Bound                  bool
-	TotalAC                *int64
-	TotalSubmits           *int64
+	Solved                 *int64
 	ACSubmits              *int64
+	Submits                *int64
 	SubmitHistoryAvailable bool
 	DailyACAvailable       bool
-	UpdatedAt              *time.Time
+	ObservedAt             *time.Time
 }
 
 // Heatmap is the /statistics/heatmap response projection.
@@ -151,40 +149,46 @@ type TxRunner interface {
 }
 
 // IngestRepo is the write port (implementation: internal/ojdata/internal/repo).
+//
+// Two fact writes only: submission rows (complete-history platforms) and snapshot
+// rows (aggregate-only platforms). There is no "recompute aggregate" method.
 type IngestRepo interface {
 	InsertSubmission(ctx context.Context, userID string, sub NewSubmission) error
-	InsertSolvedProblem(ctx context.Context, userID string, solved SolvedProblem) error
-	RecomputeHistoryStats(ctx context.Context, userID, platform string) error
-	UpsertAggregateStats(ctx context.Context, userID string, stat AggregateStat) error
-	UpsertDailyStat(ctx context.Context, userID string, stat DailyStat) error
+	InsertPlatformSnapshot(ctx context.Context, userID string, stat AggregateStat) error
 }
 
-// ReadRepo is the read port.
+// ReadRepo is the read port. Every metric read goes through the ojdata views
+// (v_platform_totals / v_solved_problems); there is no stored aggregate.
 type ReadRepo interface {
 	ListSubmissions(ctx context.Context, query SubmissionQuery) ([]Submission, error)
 	GetSubmission(ctx context.Context, id string) (Submission, error)
-	CountSolvedProblems(ctx context.Context, userID string) (int64, error)
-	CountSolvedByPlatform(ctx context.Context, userID, platform string) (int64, error)
+	// CareerTotals is the one SUM over v_platform_totals for the user.
+	CareerTotals(ctx context.Context, userID string) (Totals, error)
+	// PeriodTotals counts the submission rows inside [from, to) (LeetCode excluded).
+	PeriodTotals(ctx context.Context, userID string, from, to time.Time) (Totals, error)
+	// PlatformStats projects one row per platform that has view rows.
 	PlatformStats(ctx context.Context, userID string) ([]PlatformStatRow, error)
-	CountPeriodSubmissions(ctx context.Context, userID string, from, to time.Time) (int64, error)
-	CountPeriodAC(ctx context.Context, userID string, from, to time.Time) (int64, error)
-	CountPeriodACSubmits(ctx context.Context, userID string, from, to time.Time) (int64, error)
-	CountPeriodSubmissionsNonLeetCode(ctx context.Context, userID string, from, to time.Time) (int64, error)
+	// PlatformSnapshotTimes returns the latest observation instant per platform.
+	PlatformSnapshotTimes(ctx context.Context, userID string) (map[string]time.Time, error)
 	CountActiveDays(ctx context.Context, userID string, from, to time.Time) (int64, error)
 	LastSubmitAt(ctx context.Context, userID string) (*time.Time, error)
-	ListDailyStats(ctx context.Context, userID string, from, to time.Time) ([]DailyStat, error)
 	AggregateSubmitDays(ctx context.Context, userID string, from, to time.Time) (map[string]int64, error)
 	AggregateACDays(ctx context.Context, userID string, from, to time.Time) (map[string]int64, error)
 }
 
-// PlatformStatRow is a stored platform_stats row.
+// BoundPlatformSource reports which OJ platforms a user has bound. OJI owns the
+// oj schema, so OJD consumes this narrow port instead of reading
+// oj.platform_accounts itself (ADR-019).
+type BoundPlatformSource interface {
+	ListBoundPlatforms(ctx context.Context, userID string) ([]string, error)
+}
+
+// PlatformStatRow is one platform row projected from v_platform_totals.
 type PlatformStatRow struct {
-	Platform         string
-	TotalAC          int64
-	TotalSubmits     int64
-	ACSubmits        int64
-	RecentLogsSource string
-	UpdatedAt        time.Time
+	Platform  string
+	Solved    int64
+	ACSubmits int64
+	Submits   int64
 }
 
 // Clock is the injectable time source (platform/clock).

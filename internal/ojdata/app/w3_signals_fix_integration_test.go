@@ -54,23 +54,29 @@ func fixUser(t *testing.T, pool *pgxpool.Pool, id, username, role, status string
 	}
 }
 
+// fixSolved writes one AC fact as a submission row (00005 删除了 solved_problems 派生表；
+// 已解决题数由视图 v_solved_problems / v_platform_totals 现算)。
 func fixSolved(t *testing.T, pool *pgxpool.Pool, user, platform, key string, at time.Time) {
 	t.Helper()
 	_, err := pool.Exec(context.Background(), `
-		INSERT INTO ojdata.solved_problems (user_id, platform, problem_key, problem_name, first_ac_at)
-		VALUES ($1, $2, $3, $3, $4)`, user, platform, key, at)
+		INSERT INTO ojdata.submissions
+			(id, user_id, platform, external_submit_id, problem_key, problem_name, verdict, submitted_at)
+		VALUES ($1, $2, $3, $4, $5, $5, 'AC', $6)`,
+		uuid.New(), user, platform, "fix-solved:"+platform+":"+key, key, at)
 	if err != nil {
-		t.Fatalf("insert solved %s/%s: %v", user, key, err)
+		t.Fatalf("insert solved submission %s/%s: %v", user, key, err)
 	}
 }
 
+// fixPlatformStats writes one platform snapshot. Only no-stream platforms have snapshots
+// (LEETCODE in production); the view takes max() and clamps ac>=solved / submits>=ac.
 func fixPlatformStats(t *testing.T, pool *pgxpool.Pool, user, platform string, totalAC, totalSubmits, acSubmits int64) {
 	t.Helper()
 	_, err := pool.Exec(context.Background(), `
-		INSERT INTO ojdata.platform_stats (user_id, platform, total_ac, total_submits, ac_submits, updated_at)
-		VALUES ($1, $2, $3, $4, $5, now())`, user, platform, totalAC, totalSubmits, acSubmits)
+		INSERT INTO ojdata.platform_snapshots (user_id, platform, observed_at, total_ac, ac_submits, total_submits)
+		VALUES ($1, $2, now(), $3, $5, $4)`, user, platform, totalAC, totalSubmits, acSubmits)
 	if err != nil {
-		t.Fatalf("insert platform stats %s/%s: %v", user, platform, err)
+		t.Fatalf("insert platform snapshot %s/%s: %v", user, platform, err)
 	}
 }
 
@@ -157,25 +163,14 @@ func TestFixTeamAggregatesUseCareerAC(t *testing.T) {
 	testutil.RequirePostgres(t, "signals team aggregates")
 	pool := fixNewDB(t)
 	ctx := context.Background()
-	at := goldenNow
 
 	fixUser(t, pool, fixUserA, "fixa", "STUDENT", "ACTIVE")
 	fixUser(t, pool, fixUserB, "fixb", "STUDENT", "ACTIVE")
 	fixUser(t, pool, fixUserC, "fixc", "STUDENT", "ACTIVE")
 
-	// Career AC: A = 3 non-LeetCode + GREATEST(5, 2) = 8; B = 2; C = 1.
-	fixSolved(t, pool, fixUserA, "CODEFORCES", "a-1", at)
-	fixSolved(t, pool, fixUserA, "CODEFORCES", "a-2", at)
-	fixSolved(t, pool, fixUserA, "CODEFORCES", "a-3", at)
-	fixSolved(t, pool, fixUserA, "LEETCODE", "a-lc-1", at)
-	fixSolved(t, pool, fixUserA, "LEETCODE", "a-lc-2", at)
-	fixSolved(t, pool, fixUserB, "CODEFORCES", "b-1", at)
-	fixSolved(t, pool, fixUserB, "CODEFORCES", "b-2", at)
-	fixSolved(t, pool, fixUserC, "CODEFORCES", "c-1", at)
-	fixPlatformStats(t, pool, fixUserA, "CODEFORCES", 3, 11, 3)
+	// Career AC（视图现算）：A = 3 条 CF AC 流水 + 力扣快照 5 = 8；B = 2；C = 1。
+	// 只有无流水平台写快照；CODEFORCES 的三数全部来自 submissions（写快照会重复计）。
 	fixPlatformStats(t, pool, fixUserA, "LEETCODE", 5, 30, 5)
-	fixPlatformStats(t, pool, fixUserB, "CODEFORCES", 2, 4, 2)
-	fixPlatformStats(t, pool, fixUserC, "CODEFORCES", 1, 1, 1)
 
 	// Real submissions: 3 AC + 8 WA for A, 2 AC + 2 WA for B, 1 AC for C.
 	day := time.Date(2026, 12, 1, 10, 0, 0, 0, domain.Shanghai)
@@ -297,15 +292,15 @@ func TestFixClassStatisticsElectiveMembers(t *testing.T) {
 	}
 
 	// Career AC: A=3, B=2, C=1. Weekly AC (2026-12-08): one distinct AC each.
+	// 事实全是 submissions：额外的生涯 AC 放在 365 天序列之外（2025-01-01），
+	// 否则它们同时落进本周窗口，week AC 与系列 AC 会被抬高。
+	careerOnly := time.Date(2025, 1, 1, 10, 0, 0, 0, domain.Shanghai)
 	fixSolved(t, pool, fixUserA, "CODEFORCES", "a-1", now)
 	fixSolved(t, pool, fixUserB, "CODEFORCES", "b-1", now)
 	fixSolved(t, pool, fixUserC, "CODEFORCES", "c-1", now)
-	fixSolved(t, pool, fixUserA, "CODEFORCES", "a-2", now)
-	fixSolved(t, pool, fixUserA, "CODEFORCES", "a-3", now)
-	fixSolved(t, pool, fixUserB, "CODEFORCES", "b-2", now)
-	fixPlatformStats(t, pool, fixUserA, "CODEFORCES", 3, 1, 1)
-	fixPlatformStats(t, pool, fixUserB, "CODEFORCES", 2, 1, 1)
-	fixPlatformStats(t, pool, fixUserC, "CODEFORCES", 1, 1, 1)
+	fixSolved(t, pool, fixUserA, "CODEFORCES", "a-2", careerOnly)
+	fixSolved(t, pool, fixUserA, "CODEFORCES", "a-3", careerOnly)
+	fixSolved(t, pool, fixUserB, "CODEFORCES", "b-2", careerOnly)
 	day := time.Date(2026, 12, 8, 9, 0, 0, 0, domain.Shanghai)
 	fixSubmission(t, pool, fixUserA, "CODEFORCES", "a-ac", "a-1", "AC", day)
 	fixSubmission(t, pool, fixUserB, "CODEFORCES", "b-ac", "b-1", "AC", day.Add(10*time.Minute))
@@ -370,7 +365,7 @@ func TestFixCareerActiveDays(t *testing.T) {
 	testutil.RequirePostgres(t, "statistics career active days")
 	pool := fixNewDB(t)
 	store := repo.New(pool)
-	service := app.NewStatisticsService(store, fixedGoldenClock{})
+	service := app.NewStatisticsService(store, fixedGoldenClock{}, nil)
 
 	fixUser(t, pool, fixUserD, "fixd", "STUDENT", "ACTIVE")
 	for i, day := range []time.Time{

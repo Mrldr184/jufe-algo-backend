@@ -1,6 +1,7 @@
 package nowcoder
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"jufe-algo/internal/oji/internal/fetch"
+	"jufe-algo/internal/ojkit"
 )
 
 // recorder records the page/pageSize query of every fixture request.
@@ -100,7 +102,7 @@ func TestFetchFullHistoryParsesSubmissionsAndSolved(t *testing.T) {
 	if batch.Platform != "NowCoder" || !batch.FullHistory {
 		t.Fatalf("batch meta = %+v", batch)
 	}
-	if batch.Aggregate != nil || len(batch.Daily) != 0 {
+	if batch.Aggregate != nil {
 		t.Fatalf("NowCoder must not emit aggregate/daily: %+v", batch)
 	}
 	wantIDs := []string{"105", "104", "103", "102"}
@@ -248,12 +250,17 @@ func TestFetchRejectsInvalidInputWithoutSendingRequest(t *testing.T) {
 		return nil, nil
 	})))
 	cases := []struct {
-		name    string
-		request fetch.Request
-		wantErr string
+		name      string
+		request   fetch.Request
+		wantErr   string
+		wantTyped bool
 	}{
 		{name: "empty username", request: fetch.Request{}, wantErr: "username is empty"},
-		{name: "non numeric username", request: fetch.Request{Username: "tester"}, wantErr: "numeric NowCoder user id"},
+		// 存量脏绑定（t19 之前写入的牛客昵称）必须在发请求前被类型化拒绝。
+		{name: "legacy nickname", request: fetch.Request{Username: "tester"}, wantErr: "牛客绑定需要数字 ID", wantTyped: true},
+		{name: "nickname with digits", request: fetch.Request{Username: "user123"}, wantErr: "牛客绑定需要数字 ID", wantTyped: true},
+		{name: "too long id", request: fetch.Request{Username: strings.Repeat("9", 21)}, wantErr: "牛客绑定需要数字 ID", wantTyped: true},
+		{name: "full-width digits", request: fetch.Request{Username: "１２３４５６"}, wantErr: "牛客绑定需要数字 ID", wantTyped: true},
 		{name: "invalid checkpoint", request: fetch.Request{Username: "123", SinceSubmitID: "later"}, wantErr: "invalid since checkpoint"},
 		{name: "negative checkpoint", request: fetch.Request{Username: "123", SinceSubmitID: "-1"}, wantErr: "invalid since checkpoint"},
 	}
@@ -262,6 +269,18 @@ func TestFetchRejectsInvalidInputWithoutSendingRequest(t *testing.T) {
 			_, err := fetcher.Fetch(t.Context(), test.request)
 			if err == nil || !strings.Contains(err.Error(), test.wantErr) {
 				t.Fatalf("error = %v, want %q", err, test.wantErr)
+			}
+			var invalidHandle *fetch.InvalidHandleError
+			if got := errors.As(err, &invalidHandle); got != test.wantTyped {
+				t.Fatalf("errors.As(*fetch.InvalidHandleError) = %v，want %v（错误必须类型化）", got, test.wantTyped)
+			}
+			if test.wantTyped {
+				if invalidHandle.Platform != string(ojkit.NowCoder) {
+					t.Fatalf("Platform = %q，want NowCoder", invalidHandle.Platform)
+				}
+				if !strings.Contains(invalidHandle.Hint, "请解绑后重新绑定") {
+					t.Fatalf("Hint = %q，必须给出处置指引", invalidHandle.Hint)
+				}
 			}
 		})
 	}

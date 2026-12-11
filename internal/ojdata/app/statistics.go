@@ -2,8 +2,11 @@ package app
 
 // Statistics read use cases: /statistics, /statistics/heatmap, /statistics/platforms.
 //
-// All numbers come from OJD (08 §1) and the LeetCode exception is expressed with
-// availability flags + null, never by fabricating zeros.
+// Three metrics only (08 §1): 已解决题数 / AC 次数 / 提交次数. Every number comes
+// from the ojdata views — never from a stored aggregate. The LeetCode exception
+// (no submission history) is expressed with availability flags + null, never by
+// fabricating zeros: CAREER includes LeetCode through v_platform_totals, while
+// every windowed period counts submission rows and therefore excludes it.
 
 import (
 	"context"
@@ -16,128 +19,61 @@ import (
 
 // StatisticsService serves the personal statistics endpoints.
 type StatisticsService struct {
-	repo ReadRepo
-	now  func() time.Time
+	repo  ReadRepo
+	bound BoundPlatformSource
+	now   func() time.Time
 }
 
-// NewStatisticsService builds the statistics use case (now is injectable).
-func NewStatisticsService(repo ReadRepo, clock Clock) *StatisticsService {
-	return &StatisticsService{repo: repo, now: clock.Now}
+// NewStatisticsService builds the statistics use case (now is injectable). bound
+// supplies the binding relation behind PlatformRow.Bound; a nil source (tests
+// that do not exercise /statistics/platforms) reports no bound platform.
+func NewStatisticsService(repo ReadRepo, clock Clock, bound BoundPlatformSource) *StatisticsService {
+	return &StatisticsService{repo: repo, bound: bound, now: clock.Now}
 }
 
-// Statistics returns the aggregate metrics for one period.
+// Statistics returns the three metrics for one period.
 func (s *StatisticsService) Statistics(ctx context.Context, principal Principal, userID, period string) (Statistics, error) {
 	if err := requireSelfOrStaff(principal, userID); err != nil {
 		return Statistics{}, err
 	}
 	period = normalizePeriod(period)
-	result := Statistics{UserID: userID, Period: period,
-		Availability: domain.StatisticsAvailability()}
-	if err := s.fillCareer(ctx, userID, &result); err != nil {
+	from, to := domain.StartOfPeriod(period, s.now())
+	totals, err := s.periodTotals(ctx, userID, period, from, to)
+	if err != nil {
 		return Statistics{}, err
 	}
-	from, to := domain.StartOfPeriod(period, s.now())
-	result.PeriodAC = result.CareerAC
-	result.PeriodSubmits = s.totalSubmits(ctx, userID)
-	if period != "CAREER" {
-		if err := s.fillPeriod(ctx, userID, from, to, &result); err != nil {
-			return Statistics{}, err
-		}
-	} else {
-		// active_days = "窗口内有提交的上海自然日数" (08 §1); the CAREER window is
-		// all history, so it must be filled like every other period instead of
-		// staying at the zero value (GOLDEN-REPORT D9). LeetCode has no submission
-		// rows, so its aggregate days never count — same as the windowed periods.
-		activeDays, err := s.repo.CountActiveDays(ctx, userID, from, to)
-		if err != nil {
-			return Statistics{}, err
-		}
-		result.ActiveDays = activeDays
+	// active_days = "窗口内有提交的上海自然日数" (08 §1). The CAREER window is all
+	// history, so it is filled like every other period instead of staying at the
+	// zero value (GOLDEN-REPORT D9). LeetCode has no submission rows, so its days
+	// never count — same as the windowed periods.
+	activeDays, err := s.repo.CountActiveDays(ctx, userID, from, to)
+	if err != nil {
+		return Statistics{}, err
 	}
 	last, err := s.repo.LastSubmitAt(ctx, userID)
 	if err != nil {
 		return Statistics{}, err
 	}
-	result.LastSubmitAt = last
-	// period_ac_rate (08 §1): numerator and denominator are both submission rows,
-	// exclude LeetCode, and come from the same window. The denominator is
-	// deliberately NOT result.PeriodSubmits: that metric adds the LeetCode
-	// platform daily aggregate, which would understate the rate.
-	acSubmits, err := s.repo.CountPeriodACSubmits(ctx, userID, from, to)
-	if err != nil {
-		return Statistics{}, err
-	}
-	submits, err := s.repo.CountPeriodSubmissionsNonLeetCode(ctx, userID, from, to)
-	if err != nil {
-		return Statistics{}, err
-	}
-	result.PeriodACRate = domain.ACRate(acSubmits, submits)
-	return result, nil
+	return Statistics{UserID: userID, Period: period,
+		SolvedProblems: totals.Solved, ACSubmits: totals.ACSubmits, Submits: totals.Submits,
+		ActiveDays: activeDays, LastSubmitAt: last,
+		Availability: domain.StatisticsAvailability()}, nil
 }
 
-// fillCareer applies the 08 §1 career_ac rule (non-LL solved + LL GREATEST).
-func (s *StatisticsService) fillCareer(ctx context.Context, userID string, result *Statistics) error {
-	solved, err := s.repo.CountSolvedProblems(ctx, userID)
-	if err != nil {
-		return err
+// periodTotals reads the three metrics for one period: CAREER sums the view,
+// every other period counts the submission rows inside the window.
+func (s *StatisticsService) periodTotals(ctx context.Context, userID, period string,
+	from, to time.Time) (Totals, error) {
+	if period == "CAREER" {
+		return s.repo.CareerTotals(ctx, userID)
 	}
-	rows, err := s.repo.PlatformStats(ctx, userID)
-	if err != nil {
-		return err
-	}
-	var leetCodeTotal int64
-	for _, row := range rows {
-		if row.Platform == "LEETCODE" {
-			leetCodeTotal = row.TotalAC
-		}
-	}
-	leetCodeSolved, err := s.repo.CountSolvedByPlatform(ctx, userID, "LEETCODE")
-	if err != nil {
-		return err
-	}
-	result.SolvedProblems = solved
-	result.CareerAC = domain.CareerAC(solved-leetCodeSolved, leetCodeTotal, leetCodeSolved)
-	return nil
-}
-
-// fillPeriod fills the windowed metrics (AC excludes LeetCode, 08 §1).
-func (s *StatisticsService) fillPeriod(ctx context.Context, userID string, from, to time.Time, result *Statistics) error {
-	ac, err := s.repo.CountPeriodAC(ctx, userID, from, to)
-	if err != nil {
-		return err
-	}
-	submits, err := s.repo.CountPeriodSubmissions(ctx, userID, from, to)
-	if err != nil {
-		return err
-	}
-	activeDays, err := s.repo.CountActiveDays(ctx, userID, from, to)
-	if err != nil {
-		return err
-	}
-	daily, err := s.repo.ListDailyStats(ctx, userID, toShanghaiDates(from), toShanghaiDates(to))
-	if err != nil {
-		return err
-	}
-	result.PeriodAC = ac
-	result.PeriodSubmits = submits + sumDaily(daily)
-	result.ActiveDays = activeDays
-	return nil
-}
-
-// totalSubmits sums lifetime totals from platform_stats (covers LeetCode).
-func (s *StatisticsService) totalSubmits(ctx context.Context, userID string) int64 {
-	rows, err := s.repo.PlatformStats(ctx, userID)
-	if err != nil {
-		return 0
-	}
-	var total int64
-	for _, row := range rows {
-		total += row.TotalSubmits
-	}
-	return total
+	return s.repo.PeriodTotals(ctx, userID, from, to)
 }
 
 // Heatmap returns per-day counts for the Asia/Shanghai date range.
+//
+// Both modes read submission rows only; LeetCode has no history, so it never
+// appears in either mode (08 §1.1).
 func (s *StatisticsService) Heatmap(ctx context.Context, principal Principal, userID string,
 	from, to time.Time, mode string) (Heatmap, error) {
 	if err := requireSelfOrStaff(principal, userID); err != nil {
@@ -168,7 +104,7 @@ func (s *StatisticsService) Heatmap(ctx context.Context, principal Principal, us
 	return result, nil
 }
 
-// heatmapCounts folds submissions (+ aggregate daily stats in SUBMIT mode).
+// heatmapCounts folds submission rows into Shanghai days.
 func (s *StatisticsService) heatmapCounts(ctx context.Context, userID, mode string,
 	fromInstant, toInstant time.Time) (map[string]int64, error) {
 	counts, err := s.repo.AggregateSubmitDays(ctx, userID, fromInstant, toInstant)
@@ -178,18 +114,14 @@ func (s *StatisticsService) heatmapCounts(ctx context.Context, userID, mode stri
 	if mode == "AC" {
 		return s.repo.AggregateACDays(ctx, userID, fromInstant, toInstant)
 	}
-	daily, err := s.repo.ListDailyStats(ctx, userID,
-		toShanghaiDates(fromInstant), toShanghaiDates(toInstant))
-	if err != nil {
-		return nil, err
-	}
-	for _, row := range daily {
-		counts[row.Date.Format("2006-01-02")] += int64(row.Submits)
-	}
 	return counts, nil
 }
 
 // Platforms returns one row per supported platform (08 §2.1 力扣例外).
+//
+// Bound is decided by the OJI binding relation. A bound platform always carries
+// the three numbers (0 when no facts have been ingested yet); an unbound platform
+// leaves them null, so the frontend never mistakes "not linked" for "zero solved".
 func (s *StatisticsService) Platforms(ctx context.Context, principal Principal, userID string) ([]PlatformRow, error) {
 	if err := requireSelfOrStaff(principal, userID); err != nil {
 		return nil, err
@@ -202,22 +134,51 @@ func (s *StatisticsService) Platforms(ctx context.Context, principal Principal, 
 	for _, row := range rows {
 		byPlatform[row.Platform] = row
 	}
+	observed, err := s.repo.PlatformSnapshotTimes(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	bound, err := s.boundPlatforms(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
 	platforms := domain.Platforms()
 	out := make([]PlatformRow, 0, len(platforms))
 	for _, p := range platforms {
 		code := domain.DBPlatform(p)
 		aggregateOnly := domain.IsAggregateOnly(p)
-		item := PlatformRow{Platform: code, Bound: false,
+		item := PlatformRow{Platform: code, Bound: bound[code],
 			SubmitHistoryAvailable: !aggregateOnly, DailyACAvailable: !aggregateOnly}
-		if stat, ok := byPlatform[code]; ok {
-			item.Bound = true
-			totalAC, totalSubmits, acSubmits := stat.TotalAC, stat.TotalSubmits, stat.ACSubmits
-			updated := stat.UpdatedAt
-			item.TotalAC, item.TotalSubmits, item.ACSubmits, item.UpdatedAt = &totalAC, &totalSubmits, &acSubmits, &updated
+		if item.Bound {
+			var solved, acSubmits, submits int64
+			if stat, ok := byPlatform[code]; ok {
+				solved, acSubmits, submits = stat.Solved, stat.ACSubmits, stat.Submits
+			}
+			item.Solved, item.ACSubmits, item.Submits = &solved, &acSubmits, &submits
+			if at, ok := observed[code]; ok {
+				item.ObservedAt = &at
+			}
 		}
 		out = append(out, item)
 	}
 	return out, nil
+}
+
+// boundPlatforms resolves the user's bound platform set (empty when no source is
+// wired, e.g. a statistics unit test without OJI).
+func (s *StatisticsService) boundPlatforms(ctx context.Context, userID string) (map[string]bool, error) {
+	if s.bound == nil {
+		return map[string]bool{}, nil
+	}
+	codes, err := s.bound.ListBoundPlatforms(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	bound := make(map[string]bool, len(codes))
+	for _, code := range codes {
+		bound[code] = true
+	}
+	return bound, nil
 }
 
 func normalizePeriod(period string) string {
@@ -232,19 +193,6 @@ func normalizePeriod(period string) string {
 func startOfDate(t time.Time) time.Time {
 	local := t.In(domain.Shanghai)
 	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, domain.Shanghai)
-}
-
-func toShanghaiDates(t time.Time) time.Time {
-	local := t.In(domain.Shanghai)
-	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, domain.Shanghai)
-}
-
-func sumDaily(rows []DailyStat) int64 {
-	var total int64
-	for _, row := range rows {
-		total += int64(row.Submits)
-	}
-	return total
 }
 
 func sumCounts(counts map[string]int64) int64 {

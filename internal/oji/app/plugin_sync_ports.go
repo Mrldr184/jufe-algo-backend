@@ -3,7 +3,7 @@ package app
 // 插件同步会话的窄端口与数据结构（W3d 切片 B）。
 //
 // 跨域写入只经 PageIngest：契约要求调用方已在 ambient tx，且实现只写
-// ojdata.submissions + ojdata.solved_problems；不得写任何汇总/排行表。
+// ojdata.submissions 一张事实表；三数由视图现算，不得写任何汇总/排行表。
 
 import (
 	"context"
@@ -106,7 +106,6 @@ type PluginSyncPageIngestInput struct {
 // PluginSyncPageIngestResult reports newly inserted rows only (ON CONFLICT misses excluded).
 type PluginSyncPageIngestResult struct {
 	Accepted int
-	Solved   int
 }
 
 // PluginSyncAuthLookup resolves a device token and records its last use.
@@ -115,7 +114,7 @@ type PluginSyncAuthLookup interface {
 	Touch(ctx context.Context, id string) error
 }
 
-// PluginSyncPageIngest is the only cross-domain write port (ojdata submissions + solved).
+// PluginSyncPageIngest is the only cross-domain write port (ojdata submissions).
 type PluginSyncPageIngest interface {
 	IngestPluginPage(ctx context.Context, in PluginSyncPageIngestInput) (PluginSyncPageIngestResult, error)
 }

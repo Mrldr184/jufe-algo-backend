@@ -30,9 +30,9 @@ import (
 func ojdataTableCounts(t *testing.T, pool *pgxpool.Pool) map[string]int64 {
 	t.Helper()
 	tables := []string{
-		"ojdata.submissions", "ojdata.solved_problems", "ojdata.platform_stats",
-		"ojdata.platform_daily_stats", "ojdata.contests", "ojdata.contest_calendar",
-		"ojdata.ranking_snapshots", "ojdata.ranking_entries", "ojdata.achievement_unlocks",
+		"ojdata.submissions", "ojdata.platform_snapshots", "ojdata.contests",
+		"ojdata.contest_calendar", "ojdata.ranking_snapshots", "ojdata.ranking_entries",
+		"ojdata.achievement_unlocks",
 	}
 	out := map[string]int64{}
 	for _, table := range tables {

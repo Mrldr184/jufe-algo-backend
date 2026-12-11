@@ -176,3 +176,21 @@ WHERE r.status = 'RUNNING'
   AND (s.status = 'TERMINATED' OR s.expires_at <= sqlc.arg(now_at)::timestamptz)
 ORDER BY r.started_at, r.id
 LIMIT sqlc.arg(row_limit)::int;
+
+-- name: LastSucceededPluginSyncAt :one
+-- 单个绑定的插件同步成功水位（08 §2.11-8 的绑定页 last_success_at）：
+-- 该用户该平台最近一次状态为 SUCCEEDED 的运行结束时间；从未成功过返回 NULL。
+-- 插件链路只写 plugin_sync_runs，不更新 sync_states；仓库层取
+-- max(sync_states.last_success_at, 本值) 作为「这个账号最后一次数据更新」。
+SELECT max(finished_at) AS finished_at FROM oj.plugin_sync_runs
+WHERE user_id = sqlc.arg(user_id)::uuid
+  AND platform = sqlc.arg(platform)::text
+  AND status = 'SUCCEEDED';
+
+-- name: GlobalPluginLastSuccessAt :one
+-- 全站插件同步成功水位（任务页「数据同步至」）：所有 SUCCEEDED 运行的
+-- MAX(finished_at)；从未成功过返回 NULL。
+-- 说明：与 GlobalLastSuccessAt 相同，sqlc 无法推断 max() 聚合的类型，
+-- 生成 interface{}，仓库层用 time.Time 类型断言归一。
+SELECT max(finished_at) AS finished_at FROM oj.plugin_sync_runs
+WHERE status = 'SUCCEEDED';

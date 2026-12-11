@@ -390,23 +390,27 @@ func seedSignalsFixture(t *testing.T, pool *pgxpool.Pool) {
 			t.Fatalf("insert user %s: %v", user.id, err)
 		}
 	}
-	// Solved rows: 6 CF + 1 AtCoder + 1 NowCoder + 2 LeetCode; LeetCode aggregate 5 > rows 2.
-	for _, row := range []struct{ user, platform, key string }{
-		{signalsUserA, "CODEFORCES", "a-cf-1"}, {signalsUserA, "CODEFORCES", "a-cf-2"},
-		{signalsUserA, "CODEFORCES", "a-cf-3"}, {signalsUserA, "CODEFORCES", "a-cf-4"},
-		{signalsUserA, "CODEFORCES", "a-cf-5"}, {signalsUserA, "CODEFORCES", "a-cf-6"},
-		{signalsUserA, "ATCODER", "a-at-1"}, {signalsUserA, "NOWCODER", "a-nc-1"},
-		{signalsUserA, "LEETCODE", "a-lc-1"}, {signalsUserA, "LEETCODE", "a-lc-2"},
+	// 已解决题数只来自事实（00005 删除了 solved_problems）：
+	//   CF 的 57 个 distinct AC 键来自下面的 adversarial 事件流；
+	//   ATCODER / NOWCODER 各补一条 AC 事实，使 PlatformCount=4；
+	//   力扣走快照（无流水）：solved=5、ac_submits=10、submits=100。
+	// 这两条放在 2026-11-30（不是 today、不是 AC 峰值日），避免影响 TodaySubmit /
+	// MaxDailyAC / MaxConsecutiveAC 等事件流断言。
+	for _, row := range []struct{ platform, key string }{
+		{"ATCODER", "a-at-1"}, {"NOWCODER", "a-nc-1"},
 	} {
-		if _, err := pool.Exec(ctx, `INSERT INTO ojdata.solved_problems (user_id, platform, problem_key, first_ac_at)
-			VALUES ($1, $2, $3, $4)`, row.user, row.platform, row.key, goldenNow); err != nil {
-			t.Fatalf("insert solved %s/%s: %v", row.user, row.key, err)
+		if _, err := pool.Exec(ctx, `INSERT INTO ojdata.submissions
+			(id, user_id, platform, external_submit_id, problem_key, problem_name, verdict, submitted_at)
+			VALUES ($1, $2, $3, $4, $5, $5, 'AC', $6)`,
+			uuid.New(), signalsUserA, row.platform, "sig-solved-"+row.key, row.key,
+			shTime(2026, 11, 30, 10, 0, 0)); err != nil {
+			t.Fatalf("insert solved submission %s: %v", row.key, err)
 		}
 	}
-	if _, err := pool.Exec(ctx, `INSERT INTO ojdata.platform_stats
-		(user_id, platform, total_ac, total_submits, ac_submits, recent_logs_source, updated_at)
-		VALUES ($1, 'LEETCODE', 5, 100, 10, 'RECENT_30', $2)`, signalsUserA, goldenNow); err != nil {
-		t.Fatalf("insert LeetCode aggregate: %v", err)
+	if _, err := pool.Exec(ctx, `INSERT INTO ojdata.platform_snapshots
+		(user_id, platform, observed_at, total_ac, ac_submits, total_submits, recent_logs_source)
+		VALUES ($1, 'LEETCODE', $2, 5, 10, 100, 'RECENT_30')`, signalsUserA, goldenNow); err != nil {
+		t.Fatalf("insert LeetCode snapshot: %v", err)
 	}
 
 	events := buildSignalEvents()

@@ -19,11 +19,15 @@ import (
 	"time"
 )
 
+// consistencyStatistics mirrors the three-metric contract (08 §1): the period's
+// 已解决题数 / AC 次数 / 提交次数. The retired career_ac / period_ac / period_submits /
+// period_ac_rate members are gone; decoding into this struct would leave them at
+// zero if they ever came back, so the golden documents below pin the exact shape.
 type consistencyStatistics struct {
-	CareerAC      int     `json:"career_ac"`
-	PeriodAC      int     `json:"period_ac"`
-	PeriodSubmits int     `json:"period_submits"`
-	LastSubmitAt  *string `json:"last_submit_at"`
+	SolvedProblems int     `json:"solved_problems"`
+	ACSubmits      int     `json:"ac_submits"`
+	Submits        int     `json:"submits"`
+	LastSubmitAt   *string `json:"last_submit_at"`
 }
 
 type consistencyRankingRow struct {
@@ -83,6 +87,12 @@ func TestCrossInterfaceConsistency(t *testing.T) {
 
 	career := getDecoded[consistencyStatistics](t, stack, userPath+"/statistics?period=career")
 	week := getDecoded[consistencyStatistics](t, stack, userPath+"/statistics?period=week")
+	// 08 §3.3 保序：逐平台由构造保证，加法保序 → 每个周期都必须满足
+	// solved <= ac_submits <= submits. 任何页面出现「已解决 > 提交」都是回归。
+	for _, period := range []string{"today", "week", "month", "year", "career"} {
+		got := getDecoded[consistencyStatistics](t, stack, userPath+"/statistics?period="+period)
+		assertThreeMetricOrder(t, period, got)
+	}
 
 	globalCareer := getDecoded[consistencyRankingPage](t, stack,
 		"/api/rankings?scope=GLOBAL&period=CAREER&limit=20")
@@ -90,11 +100,11 @@ func TestCrossInterfaceConsistency(t *testing.T) {
 		"/api/rankings?scope=GLOBAL&period=WEEK&limit=20")
 	careerRow := findRankingRow(t, globalCareer.Items, userAlice)
 	weekRow := findRankingRow(t, globalWeek.Items, userAlice)
-	if careerRow.Score != career.CareerAC {
-		t.Fatalf("career_ac: statistics=%d ranking=%d", career.CareerAC, careerRow.Score)
+	if careerRow.Score != career.SolvedProblems {
+		t.Fatalf("career solved_problems: statistics=%d ranking=%d", career.SolvedProblems, careerRow.Score)
 	}
-	if weekRow.WeekScore == nil || *weekRow.WeekScore != week.PeriodAC {
-		t.Fatalf("week period_ac: statistics=%d ranking=%v", week.PeriodAC, weekRow.WeekScore)
+	if weekRow.WeekScore == nil || *weekRow.WeekScore != week.SolvedProblems {
+		t.Fatalf("week solved_problems: statistics=%d ranking=%v", week.SolvedProblems, weekRow.WeekScore)
 	}
 	if !sameInstant(career.LastSubmitAt, careerRow.LastSubmitAt) {
 		t.Fatalf("last_submit_at: statistics=%v ranking=%v", deref(career.LastSubmitAt), deref(careerRow.LastSubmitAt))
@@ -119,9 +129,9 @@ func TestCrossInterfaceConsistency(t *testing.T) {
 	if aliceMember == nil {
 		t.Fatalf("alice missing from class members")
 	}
-	if aliceMember.TotalAC != career.CareerAC || aliceMember.WeekAC != week.PeriodAC {
+	if aliceMember.TotalAC != career.SolvedProblems || aliceMember.WeekAC != week.SolvedProblems {
 		t.Fatalf("class member row = %d/%d, statistics = %d/%d",
-			aliceMember.TotalAC, aliceMember.WeekAC, career.CareerAC, week.PeriodAC)
+			aliceMember.TotalAC, aliceMember.WeekAC, career.SolvedProblems, week.SolvedProblems)
 	}
 	if class.MemberCount != len(class.Members) || class.TotalAC != classTotal || class.WeekAC != classWeek {
 		t.Fatalf("class summary = members %d total %d week %d, rows = %d/%d/%d",
@@ -184,8 +194,8 @@ func TestCrossInterfaceConsistency(t *testing.T) {
 	today := getDecoded[consistencyStatistics](t, stack, userPath+"/statistics?period=today")
 	heatmap := getDecoded[consistencyHeatmap](t, stack,
 		userPath+"/statistics/heatmap?from=2026-12-08&to=2026-12-08&mode=ac")
-	if len(heatmap.Days) != 1 || heatmap.Days[0].AC == nil || *heatmap.Days[0].AC != today.PeriodAC {
-		t.Fatalf("today period_ac=%d, heatmap=%+v", today.PeriodAC, heatmap.Days)
+	if len(heatmap.Days) != 1 || heatmap.Days[0].AC == nil || *heatmap.Days[0].AC != today.SolvedProblems {
+		t.Fatalf("today solved_problems=%d, heatmap=%+v", today.SolvedProblems, heatmap.Days)
 	}
 
 	// Export leg: test/e2e/w7_export_consistency_test.go（G-25）在同一 seed 用户上断言
@@ -215,6 +225,16 @@ func findRankingRow(t *testing.T, rows []consistencyRankingRow, userID string) c
 	}
 	t.Fatalf("user %s not found in ranking rows", userID)
 	return consistencyRankingRow{}
+}
+
+// assertThreeMetricOrder pins 08 §3.3 on every period: the three numbers can never
+// be inverted (solved <= ac_submits <= submits), so no page can show「已解决 > 提交」.
+func assertThreeMetricOrder(t *testing.T, period string, got consistencyStatistics) {
+	t.Helper()
+	if got.SolvedProblems > got.ACSubmits || got.ACSubmits > got.Submits {
+		t.Fatalf("%s 三数倒挂：solved_problems=%d ac_submits=%d submits=%d（08 §3.3 保序）",
+			period, got.SolvedProblems, got.ACSubmits, got.Submits)
+	}
 }
 
 func deref(value *string) any {

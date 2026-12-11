@@ -5,8 +5,8 @@ package app_test
 // W3 第二批独立测试 · 解绑（08 §2.6-3；07 §3.5/§3.6；TEST-PLAN-W3B §3.4）。
 //
 // 覆盖 U1~U5：
-//   U1 同事务清 ojdata 五类数据（submissions / solved_problems / platform_stats /
-//      platform_daily_stats / contest_participations），且只动 (user, platform) 范围内的行；
+//   U1 同事务清 ojdata 事实数据（submissions / platform_snapshots / contest_participations；
+//      00005 后派生表已删除），且只动 (user, platform) 范围内的行；
 //   U2 同事务删绑定 + sync_states + 插件授权/同步会话/运行/分页回执；
 //   U3 重复解绑 → 404（幂等），不再触发清理、无副作用；
 //   U4 purger 失败 → 整体回滚（含 purger 已在事务内执行的 DELETE）；
@@ -59,8 +59,8 @@ func w3uService(t *testing.T, env *w3bEnv, purger app.DataPurger) *app.Service {
 //
 // It mirrors ojdata/internal/repo/purger.go statement for statement and, like the real
 // adapter, resolves the ambient transaction from ctx instead of opening its own. That is
-// what lets U4 prove the deletes themselves roll back: failAfter runs all five DELETEs
-// inside the caller's transaction and only then returns an error.
+// what lets U4 prove the deletes themselves roll back: failAfter runs all DELETE
+// statements inside the caller's transaction and only then returns an error.
 type w3uPurger struct {
 	pool      *pgxpool.Pool
 	failAfter bool
@@ -70,9 +70,7 @@ type w3uPurger struct {
 
 var w3uPurgeStatements = []string{
 	"DELETE FROM ojdata.submissions WHERE user_id = $1 AND platform = $2",
-	"DELETE FROM ojdata.solved_problems WHERE user_id = $1 AND platform = $2",
-	"DELETE FROM ojdata.platform_stats WHERE user_id = $1 AND platform = $2",
-	"DELETE FROM ojdata.platform_daily_stats WHERE user_id = $1 AND platform = $2",
+	"DELETE FROM ojdata.platform_snapshots WHERE user_id = $1 AND platform = $2",
 	`DELETE FROM ojdata.contest_participations p USING ojdata.contests c
      WHERE p.contest_id = c.id AND p.user_id = $1 AND c.platform = $2`,
 }
@@ -100,15 +98,13 @@ func (p *w3uPurger) PurgePlatformData(ctx context.Context, userID, platform stri
 	return nil
 }
 
-// w3uOJDCounts returns the five OJD dataset counts of one (user, platform) pair.
+// w3uOJDCounts returns the OJD fact dataset counts of one (user, platform) pair.
 func w3uOJDCounts(t *testing.T, env *w3bEnv, userID, platform string) map[string]int {
 	t.Helper()
 	uid := uuid.MustParse(userID)
 	queries := map[string]string{
 		"submissions":    "SELECT count(*) FROM ojdata.submissions WHERE user_id = $1 AND platform = $2",
-		"solved":         "SELECT count(*) FROM ojdata.solved_problems WHERE user_id = $1 AND platform = $2",
-		"stats":          "SELECT count(*) FROM ojdata.platform_stats WHERE user_id = $1 AND platform = $2",
-		"daily":          "SELECT count(*) FROM ojdata.platform_daily_stats WHERE user_id = $1 AND platform = $2",
+		"snapshots":      "SELECT count(*) FROM ojdata.platform_snapshots WHERE user_id = $1 AND platform = $2",
 		"participations": "SELECT count(*) FROM ojdata.contest_participations p JOIN ojdata.contests c ON c.id = p.contest_id WHERE p.user_id = $1 AND c.platform = $2",
 	}
 	counts := make(map[string]int, len(queries))
@@ -153,19 +149,15 @@ func w3uSeedContest(t *testing.T, env *w3bEnv, platform string) string {
 	return contestID
 }
 
-// w3uSeedOJD inserts one row in each of the five datasets the purge must delete.
+// w3uSeedOJD inserts one row in each OJD fact dataset the purge must delete.
 func w3uSeedOJD(t *testing.T, env *w3bEnv, userID, platform, contestID string) {
 	t.Helper()
 	uid := uuid.MustParse(userID)
 	w3bExec(t, env, `INSERT INTO ojdata.submissions (id, user_id, platform, external_submit_id, problem_key, problem_name, verdict, language, submitted_at)
         VALUES ($1, $2, $3, $4, 'u-1', 'U1', 'AC', 'Go', now())`,
 		uuid.New(), uid, platform, "w3u-"+uuid.NewString())
-	w3bExec(t, env, `INSERT INTO ojdata.solved_problems (user_id, platform, problem_key, problem_name, first_ac_at)
-        VALUES ($1, $2, 'u-1', 'U1', now())`, uid, platform)
-	w3bExec(t, env, `INSERT INTO ojdata.platform_stats (user_id, platform, total_ac, total_submits, ac_submits)
-        VALUES ($1, $2, 1, 1, 1)`, uid, platform)
-	w3bExec(t, env, `INSERT INTO ojdata.platform_daily_stats (user_id, platform, stat_date, submits)
-        VALUES ($1, $2, current_date, 1)`, uid, platform)
+	w3bExec(t, env, `INSERT INTO ojdata.platform_snapshots (user_id, platform, observed_at, total_ac, ac_submits, total_submits)
+        VALUES ($1, $2, now(), 1, 1, 1)`, uid, platform)
 	w3bExec(t, env, `INSERT INTO ojdata.contest_participations (contest_id, user_id, rank, ac_count, total_count)
         VALUES ($1, $2, 1, 1, 1)`, uuid.MustParse(contestID), uid)
 }
@@ -195,8 +187,8 @@ func w3uSeedPlugin(t *testing.T, env *w3bEnv, userID, platform string) {
 		uuid.MustParse(sessionID), "w3u-digest-"+suffix)
 }
 
-// U1（08 §2.6-3 / 07 §3.6）：解绑在同一事务里清 ojdata 五类数据，且只清目标 (user, platform)。
-func TestUnbindPurgesFiveDatasets(t *testing.T) {
+// U1（08 §2.6-3 / 07 §3.6）：解绑在同一事务里清 ojdata 事实数据，且只清目标 (user, platform)。
+func TestUnbindPurgesOJDData(t *testing.T) {
 	env := w3bOpen(t)
 	purger := &w3uPurger{pool: env.pool}
 	service := w3uService(t, env, purger)
@@ -369,7 +361,7 @@ func TestUnbindIsIdempotent(t *testing.T) {
 		t.Fatalf("重复解绑后 purger calls = %d，want 1（404 必须在清理前返回）", purger.calls)
 	}
 
-	// 无副作用：目标五类数据、绑定、同步态仍为 0。
+	// 无副作用：目标 OJD 事实数据、绑定、同步态仍为 0。
 	for name, n := range w3uOJDCounts(t, env, w3bUserA, "CODEFORCES") {
 		if n != 0 {
 			t.Fatalf("重复解绑后 ojdata %s（userA/CF）= %d，want 0", name, n)
@@ -409,8 +401,8 @@ func TestUnbindRollsBackOnPurgerFailure(t *testing.T) {
 	contest := w3uSeedContest(t, env, "CODEFORCES")
 	w3uSeedOJD(t, env, w3bUserA, "CODEFORCES", contest)
 	before := w3uOJDCounts(t, env, w3bUserA, "CODEFORCES")
-	if len(before) != 5 {
-		t.Fatalf("夹具不完整：五类数据只统计到 %d 类", len(before))
+	if len(before) != 3 {
+		t.Fatalf("夹具不完整：OJD 事实数据只统计到 %d 类", len(before))
 	}
 	for name, n := range before {
 		if n != 1 {
@@ -444,7 +436,7 @@ func TestUnbindRollsBackOnPurgerFailure(t *testing.T) {
 	if row := w3bLoadAccount(t, env, created.Account.ID); row.Username != "u4_owner" || row.Version != 1 {
 		t.Fatalf("回滚后绑定行被改动: %+v", row)
 	}
-	// purger 已在事务内执行了五条 DELETE：整体回滚后逐表计数必须与解绑前一致。
+	// purger 已在事务内执行了全部 DELETE：整体回滚后逐表计数必须与解绑前一致。
 	after := w3uOJDCounts(t, env, w3bUserA, "CODEFORCES")
 	for name, want := range before {
 		if after[name] != want {
@@ -472,7 +464,7 @@ func TestUnbindCrossUserIs404(t *testing.T) {
 		t.Fatalf("越权/不存在的解绑触发 purger %d 次（%v），want 0", env.purger.calls, env.purger.seen)
 	}
 
-	// 数据零副作用：owner 的绑定、同步态、五类数据原样保留；other 没有任何落库。
+	// 数据零副作用：owner 的绑定、同步态、OJD 事实数据原样保留；other 没有任何落库。
 	if row := w3bLoadAccount(t, env, created.Account.ID); row.Username != "u5_owner" || row.Version != 1 {
 		t.Fatalf("越权解绑后 owner 绑定被改动: %+v", row)
 	}

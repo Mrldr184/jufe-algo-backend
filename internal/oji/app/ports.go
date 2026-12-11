@@ -23,7 +23,8 @@ type Account struct {
 	BoundAt        time.Time
 }
 
-// SyncState is the sync summary for one binding (oj.sync_states).
+// SyncState is the sync summary for one binding: oj.sync_states plus the latest
+// SUCCEEDED plugin run of the same (user, platform).
 type SyncState struct {
 	UserID           string
 	Platform         string
@@ -31,7 +32,7 @@ type SyncState struct {
 	Status           string
 	Checkpoint       string
 	PendingFullSync  bool
-	LastSuccessAt    *time.Time
+	LastSuccessAt    *time.Time // max(server watermark, latest SUCCEEDED plugin run); nil = never
 	LastError        *string
 	LastFetchedCount int
 	ConsecutiveFail  int

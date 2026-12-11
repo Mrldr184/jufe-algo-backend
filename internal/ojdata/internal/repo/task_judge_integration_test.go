@@ -23,14 +23,12 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// insertSolvedRow writes one AC fact as a submission row; SolvedKeys reads the
+// view v_solved_problems, whose first_ac_at = min(submitted_at) (00005 删除了
+// solved_problems 派生表).
 func insertSolvedRow(t *testing.T, pool *pgxpool.Pool, userID, platform, key string, firstAC time.Time) {
 	t.Helper()
-	_, err := pool.Exec(context.Background(), `
-INSERT INTO ojdata.solved_problems (user_id, platform, problem_key, problem_name, first_ac_at)
-VALUES ($1::uuid, $2::text, $3::text, '', $4::timestamptz)`, userID, platform, key, firstAC)
-	if err != nil {
-		t.Fatalf("insert solved %s/%s: %v", platform, key, err)
-	}
+	insertSubmissionRow(t, pool, userID, platform, "solved:"+platform+":"+key, key, "AC", firstAC)
 }
 
 func insertSubmissionRow(t *testing.T, pool *pgxpool.Pool, userID, platform, externalID, key, verdict string, at time.Time) {

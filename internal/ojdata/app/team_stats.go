@@ -60,7 +60,7 @@ func NewTeamStatsService(teams TeamLookup, ranking TeamRanking, clock Clock) *Te
 //
 // 口径（与排行榜同源）:
 //   - members: RankTeam 返回的合格成员行数（排行资格 = ACTIVE/未删/非教师/非测试号）；
-//   - total_ac / week_ac: 行 Score（生涯 AC，含力扣 GREATEST）与 WeekScore（本周 AC，
+//   - total_ac / week_ac: 行 Score（全期已解决题数，含力扣快照夹取）与 WeekScore（本周已解决题数，
 //     distinct(platform, problem_key)，排除力扣）求和；
 //   - avg_ac: total_ac / members（members=0 时为 0）；
 //   - active_members: 本周有提交的成员数，窗口为上海时区周一 00:00 起。

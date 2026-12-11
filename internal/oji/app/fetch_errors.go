@@ -5,11 +5,16 @@ package app
 // 硬约束：**error_code 是稳定的机器码，error_message 是固定中文提示**。fetcher 的
 // error 文本只用于分类，绝不原样落库——上游响应体、重定向地址、用户名都可能出现在
 // 错误里，写进 oj.sync_jobs.error_message 就等于把外部内容存进了自家数据库。
+//
+// 唯一例外是 fetch.InvalidHandleError：它的 Hint 是本仓编译期常量（不含上游内容或
+// 用户名），已经是一句面向用户的处置指引，直接作为 error_message 使用。
 
 import (
 	"context"
 	"errors"
 	"strings"
+
+	"jufe-algo/internal/oji/internal/fetch"
 )
 
 // 作业 error_code 枚举（oj.sync_jobs.error_code，长度<=64）。
@@ -32,6 +37,9 @@ const (
 	CodeFetchRateLimited = "FETCH_RATE_LIMITED"
 	// CodeFetchHandleMissing: 平台账号不存在（用户名写错/改名）。
 	CodeFetchHandleMissing = "FETCH_HANDLE_NOT_FOUND"
+	// CodeFetchHandleInvalid: 存量脏绑定，账号格式不符合平台要求（例如牛客昵称
+	// 绑定）：重试不会恢复，必须解绑后按平台规范重新绑定。
+	CodeFetchHandleInvalid = "FETCH_HANDLE_INVALID"
 	// CodeFetchParseFailed: 响应解析失败（页面改版/返回异常页）。
 	CodeFetchParseFailed = "FETCH_PARSE_FAILED"
 	// CodeFetchFailed: 其余外部失败。
@@ -42,6 +50,12 @@ const (
 func classifyFetchError(err error) (string, string) {
 	if err == nil {
 		return CodeFetchFailed, "抓取失败，已保留旧数据。"
+	}
+	// Typed refusal from the fetcher: the stored handle can never be fetched, and
+	// the hint already tells the user how to fix the binding.
+	var invalidHandle *fetch.InvalidHandleError
+	if errors.As(err, &invalidHandle) && invalidHandle.Hint != "" {
+		return CodeFetchHandleInvalid, invalidHandle.Hint
 	}
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 		return CodeFetchTimeout, "抓取平台数据超时，已保留旧数据，稍后重试。"

@@ -114,9 +114,7 @@ func TestIntegrationDeleteChainPurgesEightDomains(t *testing.T) {
 		{"OJI plugin runs", "SELECT count(*) FROM oj.plugin_sync_runs WHERE user_id=$1::uuid", []any{seed.studentID}},
 		{"OJI plugin pages", "SELECT count(*) FROM oj.plugin_sync_pages WHERE run_id=$1::uuid", []any{seed.runID}},
 		{"OJD submissions", "SELECT count(*) FROM ojdata.submissions WHERE user_id=$1::uuid", []any{seed.studentID}},
-		{"OJD solved", "SELECT count(*) FROM ojdata.solved_problems WHERE user_id=$1::uuid", []any{seed.studentID}},
-		{"OJD platform stats", "SELECT count(*) FROM ojdata.platform_stats WHERE user_id=$1::uuid", []any{seed.studentID}},
-		{"OJD daily stats", "SELECT count(*) FROM ojdata.platform_daily_stats WHERE user_id=$1::uuid", []any{seed.studentID}},
+		{"OJD platform snapshots", "SELECT count(*) FROM ojdata.platform_snapshots WHERE user_id=$1::uuid", []any{seed.studentID}},
 		{"OJD participations", "SELECT count(*) FROM ojdata.contest_participations WHERE user_id=$1::uuid", []any{seed.studentID}},
 		{"OJD achievements", "SELECT count(*) FROM ojdata.achievement_unlocks WHERE user_id=$1::uuid", []any{seed.studentID}},
 		{"CUL likes", "SELECT count(*) FROM culture.likes WHERE user_id=$1::uuid", []any{seed.studentID}},
@@ -239,13 +237,11 @@ func seedDeleteChain(t *testing.T, pool *pgxpool.Pool, exportDir string) deleteC
 	exec("INSERT INTO oj.plugin_sync_sessions (id, authorization_id, user_id, platform, request_id_hash, per_page, status, expires_at) VALUES ($1::uuid,$2::uuid,$3::uuid,'LUOGU','w7-req-hash',20,'ACTIVE',now()+interval '30 minutes')", uuid.NewString(), s.authorizationID, s.studentID)
 	exec("INSERT INTO oj.plugin_sync_runs (id, authorization_id, user_id, platform, status) VALUES ($1::uuid,$2::uuid,$3::uuid,'LUOGU','RUNNING')", s.runID, s.authorizationID, s.studentID)
 	exec("INSERT INTO oj.plugin_sync_pages (run_id, restart, page, digest) VALUES ($1::uuid,0,1,'w7-digest')", s.runID)
-	// OJD：提交/过题/平台汇总/日汇总/参赛/成就读模型。
+	// OJD：提交/平台快照/参赛/成就读模型（00005 后只有事实表）。
 	exec("INSERT INTO ojdata.contests (id, platform, external_contest_id, name, start_at) VALUES ($1::uuid,'CODEFORCES','w7-contest','W7 Contest',now())", s.contestID)
 	exec("INSERT INTO ojdata.contest_participations (contest_id, user_id, rank, ac_count, total_count) VALUES ($1::uuid,$2::uuid,1,1,3)", s.contestID, s.studentID)
 	exec("INSERT INTO ojdata.submissions (id, user_id, platform, external_submit_id, problem_key, verdict, submitted_at) VALUES ($1::uuid,$2::uuid,'CODEFORCES','w7-sub-1','1-A','AC',now())", uuid.NewString(), s.studentID)
-	exec("INSERT INTO ojdata.solved_problems (user_id, platform, problem_key, first_ac_at) VALUES ($1::uuid,'CODEFORCES','1-A',now())", s.studentID)
-	exec("INSERT INTO ojdata.platform_stats (user_id, platform, total_ac, total_submits, ac_submits) VALUES ($1::uuid,'CODEFORCES',1,1,1)", s.studentID)
-	exec("INSERT INTO ojdata.platform_daily_stats (user_id, platform, stat_date, submits) VALUES ($1::uuid,'CODEFORCES',current_date,1)", s.studentID)
+	exec("INSERT INTO ojdata.platform_snapshots (user_id, platform, observed_at, total_ac, ac_submits, total_submits) VALUES ($1::uuid,'LEETCODE',now(),1,1,1)", s.studentID)
 	exec("INSERT INTO ojdata.achievement_unlocks (user_id, achievement_key, unlocked_at, progress) VALUES ($1::uuid,'first-ac',now(),1)", s.studentID)
 	// CUL：他人文章的点赞/收藏；本人文章保留 + author_name 快照。
 	exec("INSERT INTO culture.articles (id, category, status, title, author_id, author_name, published_at) VALUES ($1::uuid,'NOTE','PUBLISHED','保留文章',$2::uuid,'学生乙',now())", s.articleID, s.otherID)

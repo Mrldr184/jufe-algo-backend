@@ -5,7 +5,7 @@ package oji_test
 // W3 独立测试（第二段）· 插件同步公开接口的真 PG 端到端（08 §2.9；public.yaml）。
 //
 // 链路：生成的 public strict-server -> 生产错误编码器 -> OJI Module（真 repo/事务）
-//       -> OJD IngestPluginPage（真写 ojdata.submissions / solved_problems）。
+//       -> OJD IngestPluginPage（真写 ojdata.submissions 事实；已解决题数由视图 v_solved_problems 现算）。
 // 因此断言同时覆盖 HTTP 契约、会话状态机、落库事实与审计行。
 //
 // 门控：JUFE_TEST_POSTGRES_DSN + -tags=integration；每个用例自建 algo_test_* 库并 DROP
@@ -475,7 +475,7 @@ func TestW3CIntegrationStartAuthReplay(t *testing.T) {
 // TestW3CIntegrationPageLifecycle（08 §2.9-2/2.9-3/2.9-5）
 //
 // 正常页 -> 重复页幂等 -> 页序/digest/页大小 422 -> 完成 -> 完成态幂等读取；
-// 同时断言只写 submissions/solved_problems。
+// 同时断言只写 submissions 事实（不写平台快照 / 汇总）。
 func TestW3CIntegrationPageLifecycle(t *testing.T) {
 	env := w3cOpen(t, "LUOGU")
 	env.seedAuthorization("LUOGU", "device-token-page", "ACTIVE", time.Now().Add(90*24*time.Hour))
@@ -504,9 +504,9 @@ func TestW3CIntegrationPageLifecycle(t *testing.T) {
 		uuid.MustParse(env.userID)); got != 2 {
 		t.Fatalf("submissions = %d，want 2（插件页只写真实明细）", got)
 	}
-	if got := env.count("SELECT count(*) FROM ojdata.solved_problems WHERE user_id = $1 AND platform = 'LUOGU'",
+	if got := env.count("SELECT count(*) FROM ojdata.v_solved_problems WHERE user_id = $1 AND platform = 'LUOGU'",
 		uuid.MustParse(env.userID)); got != 1 {
-		t.Fatalf("solved = %d，want 1（仅 AC 题）", got)
+		t.Fatalf("v_solved_problems = %d，want 1（仅 AC 题；视图现算）", got)
 	}
 	if row := env.sessionRow(sessionID); row.ExpectedPage != 2 || row.Checkpoint != checkpoint {
 		t.Fatalf("session = %+v，want expected_page=2 checkpoint=cp-1", row)
@@ -586,14 +586,11 @@ func TestW3CIntegrationPageLifecycle(t *testing.T) {
 		uuid.MustParse(env.userID)); got != 2 {
 		t.Fatalf("完成后 submissions = %d，want 2", got)
 	}
-	// 写死红线：不得有汇总表行（插件页只写两张事实表）。
-	if got := env.count("SELECT count(*) FROM ojdata.platform_stats WHERE user_id = $1",
+	// 写死红线：插件页只写 submissions 事实，不写平台快照（快照只由无流水平台的服务端抓取写）；
+	// 00005 后也没有任何汇总表可写。
+	if got := env.count("SELECT count(*) FROM ojdata.platform_snapshots WHERE user_id = $1",
 		uuid.MustParse(env.userID)); got != 0 {
-		t.Fatalf("plugin page 写了 platform_stats %d 行（08 §2.9-5 红线）", got)
-	}
-	if got := env.count("SELECT count(*) FROM ojdata.platform_daily_stats WHERE user_id = $1",
-		uuid.MustParse(env.userID)); got != 0 {
-		t.Fatalf("plugin page 写了 platform_daily_stats %d 行（08 §2.9-5 红线）", got)
+		t.Fatalf("plugin page 写了 platform_snapshots %d 行（08 §2.9-5 红线）", got)
 	}
 }
 

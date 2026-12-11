@@ -5,7 +5,7 @@
 # 失败即红：禁止 continue-on-error / 吞错兜底；所有断言的失败都必须让 job 变红。
 #
 # 覆盖：
-#   Tier A（必须绿）：构建二进制 → render-env → migrate（空库 12 schema/45 表）→ 幂等二次
+#   Tier A（必须绿）：构建二进制 → render-env → migrate（空库 12 schema / 43 表 + 2 只读视图）→ 幂等二次
 #                     迁移（goose/river=0）→ 保留库共存不受影响 → seed 幂等两次 → serve →
 #                     /healthz 200+status=ok → /api/auth/session 401 problem+json →
 #                     Nginx 真实渲染 + nginx -t + /api 直通 / healthz 本机放行·外网 404 /

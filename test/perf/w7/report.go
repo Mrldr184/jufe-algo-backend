@@ -257,13 +257,13 @@ func writeSeed(b *strings.Builder, facts seedFacts) {
 	line(b, "| team.teams / team_members | %d / %d（每队 %d 人） |", facts.Teams, facts.TeamMembers, perfTeamSize)
 	line(b, "| ojdata.submissions | **%d**（%d 人 × %d 条；365 天；4 平台） |", facts.Submissions, perfUsers, perfSubmitsEach)
 	line(b, "| 其中 AC | %d（%.1f%%） |", facts.ACSubmissions, percent(facts.ACSubmissions, facts.Submissions))
-	line(b, "| ojdata.solved_problems | %d（每人 %d 个不同 key） |", facts.SolvedProblems, perfSolvedEach)
-	line(b, "| ojdata.platform_stats | %d（4 平台/人 + 100 条 LeetCode 汇总） |", facts.PlatformStats)
+	line(b, "| ojdata.v_solved_problems（视图） | %d（每人 %d 个不同 key，由 AC 流水现算） |", facts.SolvedProblems, perfSolvedEach)
+	line(b, "| ojdata.platform_snapshots | %d（100 条 LeetCode 快照；无流水平台专用） |", facts.PlatformSnapshots)
 	line(b, "| task.tasks / items / targets / checks | %d / %d / %d / %d |", facts.Tasks, facts.TaskItems, facts.TaskTargets, facts.TaskChecks)
 	line(b, "| 数据库大小 | %s |", facts.DatabaseSize)
 	line(b, "| seed 耗时 | %.0f ms（COPY 批量装载 + VACUUM ANALYZE） |", facts.SeedDurationMS)
 	b.WriteString(nl)
-	b.WriteString("分布：Codeforces / AtCoder / NowCoder / QOJ 四家完整流水（LeetCode 只写 platform_stats 汇总，零假行）；" +
+	b.WriteString("分布：Codeforces / AtCoder / NowCoder / QOJ 四家完整流水（LeetCode 只写 platform_snapshots 快照，零假行）；" +
 		"verdict 覆盖 AC / WA / TLE / MLE / RE / CE / UNKNOWN；提交时间均匀铺满 365 天，每人约 10% 落在最近 7 天。" + nl)
 	line(b, "班级：class01 = %d 人（导出 10 万行来源），class02 = 14 人（典型班级），其余 18 个班 13/14 人；"+
 		"团队：50 队 × 10 人（class01 覆盖 25 支队长；修复前班级统计会触发 25 次 RankTeam，修复后为一次批量 RankTeams，见 §11）。",

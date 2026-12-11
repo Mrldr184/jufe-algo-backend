@@ -37,7 +37,8 @@ func TestIntegrationRankTeamsMatchesRankTeam(t *testing.T) {
 	}
 
 	weekStart := time.Date(2026, 1, 5, 0, 0, 0, 0, time.FixedZone("CST", 8*3600)).UTC()
-	// Career scores: alice 2, bob 2 (tie -> u.id order), carol 1, dave 3 + LL 5 = 8.
+	// Career scores（视图 distinct AC 题数；历史 AC 也是 submission 事实）：
+	// alice 2+2=4, bob 2+2=4（并列 -> u.id order）, carol 1, dave 3+2+LL 5=10。
 	for i := 0; i < 2; i++ {
 		insertRtbSolved(t, pool, alice, "rtb-a-"+itoa(i))
 		insertRtbSolved(t, pool, bob, "rtb-b-"+itoa(i))
@@ -51,10 +52,11 @@ func TestIntegrationRankTeamsMatchesRankTeam(t *testing.T) {
 	}
 	insertRtbPlatformStats(t, pool, dave, "LEETCODE", 5)
 
-	// This-week AC: alice 2, bob 1, carol 0, dave 2 (distinct platform+key).
+	// This-week AC: alice 2, bob 2, carol 0, dave 2 (distinct platform+key).
 	insertRtbSubmission(t, pool, alice, "rtb-wa-0", "rtb-w-key-0", now.Add(-2*time.Hour))
 	insertRtbSubmission(t, pool, alice, "rtb-wa-1", "rtb-w-key-1", now.Add(-90*time.Minute))
 	insertRtbSubmission(t, pool, bob, "rtb-wb-0", "rtb-w-key-2", now.Add(-3*time.Hour))
+	insertRtbSubmission(t, pool, bob, "rtb-wb-1", "rtb-w-key-6", now.Add(-2*time.Hour))
 	insertRtbSubmission(t, pool, dave, "rtb-wd-0", "rtb-w-key-3", now.Add(-40*time.Minute))
 	insertRtbSubmission(t, pool, dave, "rtb-wd-1", "rtb-w-key-4", now.Add(-30*time.Minute))
 	// carol has a non-AC submission in the window (last_submit_at only, no week AC).
@@ -100,8 +102,8 @@ func TestIntegrationRankTeamsMatchesRankTeam(t *testing.T) {
 		t.Fatalf("RankTeams career: %v", err)
 	}
 	rows := career[team1]
-	if len(rows) != 3 || rows[0].Score != 2 || rows[1].Score != 2 || rows[2].Score != 1 {
-		t.Fatalf("career scores = %+v, want 2,2,1", rows)
+	if len(rows) != 3 || rows[0].Score != 4 || rows[1].Score != 4 || rows[2].Score != 1 {
+		t.Fatalf("career scores = %+v, want 4,4,1", rows)
 	}
 	first, second := uuid.MustParse(rows[0].UserID), uuid.MustParse(rows[1].UserID)
 	if first.String() == second.String() || uuidCompare(first, second) > 0 {
@@ -142,22 +144,27 @@ func insertRtbMember(t *testing.T, pool *pgxpool.Pool, teamID, userID string, le
 	}
 }
 
+// insertRtbSolved writes one career AC fact as a submission row (historical date, outside
+// the week window); 已解决题数 is derived by v_platform_totals / v_solved_problems.
 func insertRtbSolved(t *testing.T, pool *pgxpool.Pool, userID, key string) {
 	t.Helper()
-	if _, err := pool.Exec(context.Background(), `INSERT INTO ojdata.solved_problems
-        (user_id, platform, problem_key, problem_name, first_ac_at)
-        VALUES ($1::uuid, 'CODEFORCES', $2, 'x', '2025-12-01T00:00:00Z')`, userID, key); err != nil {
-		t.Fatalf("insert solved: %v", err)
+	if _, err := pool.Exec(context.Background(), `INSERT INTO ojdata.submissions
+        (id, user_id, platform, external_submit_id, problem_key, problem_name, verdict, language, submitted_at)
+        VALUES ($1, $2::uuid, 'CODEFORCES', $3, $4, 'x', 'AC', 'Go', '2025-12-01T00:00:00Z')`,
+		uuid.New(), userID, "rtb-solved-"+key, key); err != nil {
+		t.Fatalf("insert career AC submission: %v", err)
 	}
 }
 
+// insertRtbPlatformStats writes one LeetCode snapshot (the only platform without a
+// submission stream); the view takes max() and clamps.
 func insertRtbPlatformStats(t *testing.T, pool *pgxpool.Pool, userID, platform string, totalAC int) {
 	t.Helper()
-	if _, err := pool.Exec(context.Background(), `INSERT INTO ojdata.platform_stats
-        (user_id, platform, total_ac, total_submits, ac_submits, recent_logs_source, updated_at)
-        VALUES ($1::uuid, $2, $3, 0, 0, 'SUMMARY', '2025-12-01T00:00:00Z')`,
+	if _, err := pool.Exec(context.Background(), `INSERT INTO ojdata.platform_snapshots
+        (user_id, platform, observed_at, total_ac, ac_submits, total_submits)
+        VALUES ($1::uuid, $2, '2025-12-01T00:00:00Z', $3, $3, $3)`,
 		userID, platform, totalAC); err != nil {
-		t.Fatalf("insert platform stats: %v", err)
+		t.Fatalf("insert platform snapshot: %v", err)
 	}
 }
 

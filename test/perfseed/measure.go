@@ -18,9 +18,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// SolvedKeys 读视图 v_solved_problems（00005 后没有派生表；底层是 AC 部分索引）。
 const solvedKeysSQL = `
 SELECT user_id, problem_key
-FROM ojdata.solved_problems
+FROM ojdata.v_solved_problems
 WHERE user_id = ANY($1::uuid[])
   AND platform = $2::text
   AND problem_key = ANY($3::text[])`

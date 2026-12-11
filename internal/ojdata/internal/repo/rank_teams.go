@@ -24,14 +24,9 @@ import (
 )
 
 const rankTeamsSQL = `
-WITH solved AS (
-    SELECT user_id,
-           count(*) FILTER (WHERE platform <> 'LEETCODE') AS non_ll,
-           count(*) FILTER (WHERE platform = 'LEETCODE') AS ll_solved
-    FROM ojdata.solved_problems GROUP BY user_id
-), ll_stats AS (
-    SELECT user_id, max(total_ac) FILTER (WHERE platform = 'LEETCODE') AS ll_total
-    FROM ojdata.platform_stats GROUP BY user_id
+WITH totals AS (
+    SELECT user_id, sum(solved)::bigint AS solved
+    FROM ojdata.v_platform_totals GROUP BY user_id
 ), week AS (
     SELECT user_id, count(DISTINCT (platform, problem_key)) AS cnt
     FROM ojdata.submissions
@@ -43,7 +38,7 @@ WITH solved AS (
     SELECT user_id, max(submitted_at) AS m FROM ojdata.submissions GROUP BY user_id
 )
 SELECT tm.team_id, u.id, u.username, u.name, u.role,
-       COALESCE(solved.non_ll, 0) + GREATEST(COALESCE(ll_stats.ll_total, 0), COALESCE(solved.ll_solved, 0)) AS score,
+       COALESCE(totals.solved, 0) AS score,
        COALESCE(week.cnt, 0) AS week_score,
        last.m AS last_submit_at,
        mem.admin_class_id AS class_id, cls.name AS class_name,
@@ -53,15 +48,14 @@ JOIN team.team_members tm ON tm.user_id = u.id AND tm.team_id = ANY($1::uuid[])
 LEFT JOIN team.teams team ON team.id = tm.team_id
 LEFT JOIN org.memberships mem ON mem.user_id = u.id
 LEFT JOIN org.classes cls ON cls.id = mem.admin_class_id
-LEFT JOIN solved ON solved.user_id = u.id
-LEFT JOIN ll_stats ON ll_stats.user_id = u.id
+LEFT JOIN totals ON totals.user_id = u.id
 LEFT JOIN week ON week.user_id = u.id
 LEFT JOIN last ON last.user_id = u.id
 WHERE u.deleted_at IS NULL AND u.status = 'ACTIVE' AND u.role <> 'TEACHER' AND u.is_test = false
 ORDER BY tm.team_id ASC,
          CASE WHEN $2::text = 'WEEK'
               THEN COALESCE(week.cnt, 0)
-              ELSE COALESCE(solved.non_ll, 0) + GREATEST(COALESCE(ll_stats.ll_total, 0), COALESCE(solved.ll_solved, 0))
+              ELSE COALESCE(totals.solved, 0)
          END DESC, u.id ASC
 `
 

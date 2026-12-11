@@ -36,7 +36,7 @@ TaskTargetType:
 TaskItemType:
   type: string
   description: |
-    任务题项类型（task.task_items.type CHECK）。PROBLEM=指定题，按生涯 AC 判定（布置前 AC 也算）；
+    任务题项类型（task.task_items.type CHECK）。PROBLEM=指定题，按全期已解决题判定（布置前 AC 也算）；
     COUNT=窗口内 AC 题数（窗口 [start_at,due_at)，力扣不参与）；MANUAL=人工题，只看人工确认。
     人工确认优先于自动判定，撤销后回自动判定（08 §2.11-2）。
   enum: [PROBLEM, COUNT, MANUAL]
@@ -640,8 +640,8 @@ TasksPage:
       type: [string, 'null']
       format: date-time
       description: |
-        全站 OJ 同步水位 = MAX(oj.sync_states.last_success_at)（**全局，不按用户**）；
-        无任何成功同步时为 null。前端只格式化、不二次计算（08 §2.11-8）。
+        全站 OJ 同步水位 = 最近一次成功同步（服务端抓取或插件同步，取两者较晚者；
+        **全局，不按用户**）；无任何成功同步时为 null。前端只格式化、不二次计算（08 §2.11-8）。
 
 TaskTargetSummaryPage:
   description: 对象任务汇总页（items 已具体化，link 六字段复用 Page）。

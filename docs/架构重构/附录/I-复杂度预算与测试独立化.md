@@ -104,12 +104,12 @@
 ## 5. 空库自由度（数据库只减不增）
 
 - 空库重建（ADR-016）：无旧数据、无兼容、无回滚承诺；不保留旧列/旧表/旧命名。
-- **45 表/12 schema 是当前设计值，不是目标**：评审允许**减表/减列/减约束/合并 schema**，不允许为“未来可能”加表。
+- **43 表 + 2 视图 / 12 schema 是当前值，不是目标**：评审允许**减表/减列/减约束/合并 schema**，不允许为“未来可能”加表。
 - 禁止：历史表/审计分区/软删（iam.users 除外）/版本表/多租户/分库分表/事件表/outbox。
-- 已砍列（45 表不变）：iam.users.email_enabled、ojdata.contest_calendar.raw、ojdata.platform_daily_stats.ac_submits/ac_count、ojdata.achievement_unlocks.first_unlocked_at、platform.idempotency_keys.response_body（→result_id）。
+- 已砍列（表数不变）：iam.users.email_enabled、ojdata.contest_calendar.raw、ojdata.platform_daily_stats.ac_submits/ac_count（该表已整表删除，见 ADR-029）、ojdata.achievement_unlocks.first_unlocked_at、platform.idempotency_keys.response_body（→result_id）。
 - 迁移：单目录全局递增编号 + 单 goose 版本表（不再 13 目录/13 版本表）。
 - 仅在确有并发/审计/恢复需求时保留：session_version、binding_version、operation_logs、快照表。
-- **reporting schema 并入 ojdata**（12 schema，45 表不变，读白名单不变）；ADR-007/019 与 00/03/07 计数已同步。
+- **reporting schema 并入 ojdata**（12 schema，表数不变，读白名单不变）；ADR-007/019 与 00/03/07 计数已同步。
 - **2026-12-08 减项**：删除 4 个冗余索引（iam.users.deleted_at / team.team_members.user_id / org.roster_entries.batch_id / ojdata.solved_problems.user_id），补 8 列 platform CHECK（约束 128→136、索引 132→128）。`ojdata.ranking_entries.week_score` 列**保留**（暂不删）。
 
 ## 6. 验收与门禁

@@ -67,7 +67,7 @@ func TestFetchParsesSubmissionsAndSolved(t *testing.T) {
 	if batch.Platform != "AtCoder" || !batch.FullHistory {
 		t.Fatalf("batch meta = %+v", batch)
 	}
-	if batch.Aggregate != nil || len(batch.Daily) != 0 {
+	if batch.Aggregate != nil {
 		t.Fatalf("AtCoder must not emit aggregate/daily: %+v", batch)
 	}
 	if len(batch.Submissions) != 4 {

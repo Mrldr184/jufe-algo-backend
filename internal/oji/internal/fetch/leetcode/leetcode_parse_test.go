@@ -1,113 +1,13 @@
 package leetcode
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
-
-	"jufe-algo/internal/oji/internal/fetch"
 )
-
-func TestParseCalendarShapes(t *testing.T) {
-	type dayCount struct {
-		year, month, day int
-		submits          int32
-	}
-	cases := []struct {
-		name    string
-		body    string
-		want    []dayCount
-		wantErr bool
-	}{
-		{
-			name: "unquoted object skips zero counts",
-			body: `{"1704067200":3,"1704153600":0,"1704240000":5}`,
-			want: []dayCount{{2024, 1, 1, 3}, {2024, 1, 3, 5}},
-		},
-		{
-			name: "quoted object",
-			body: `"{\"1704067200\":2}"`,
-			want: []dayCount{{2024, 1, 1, 2}},
-		},
-		{
-			name: "quoted empty string",
-			body: `""`,
-			want: nil,
-		},
-		{
-			name: "null object",
-			body: `null`,
-			want: nil,
-		},
-		{
-			name: "non integer key skipped",
-			body: `{"not-a-day":9,"1704067200":1}`,
-			want: []dayCount{{2024, 1, 1, 1}},
-		},
-		{
-			name: "negative count skipped",
-			body: `{"1704067200":-2}`,
-			want: nil,
-		},
-		{
-			name: "same utc day summed",
-			body: `{"1704067200":2,"1704070800":3}`,
-			want: []dayCount{{2024, 1, 1, 5}},
-		},
-		{name: "empty body", body: "", wantErr: true},
-		{name: "invalid json", body: "{", wantErr: true},
-	}
-	for _, test := range cases {
-		t.Run(test.name, func(t *testing.T) {
-			daily, err := parseCalendar([]byte(test.body))
-			if test.wantErr {
-				if err == nil {
-					t.Fatalf("expected an error, got daily=%+v", daily)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("parseCalendar returned error: %v", err)
-			}
-			if len(daily) != len(test.want) {
-				t.Fatalf("daily = %+v, want %d entries", daily, len(test.want))
-			}
-			for index, want := range test.want {
-				if daily[index].Date.Year() != want.year || int(daily[index].Date.Month()) != want.month ||
-					daily[index].Date.Day() != want.day || daily[index].Submits != want.submits {
-					t.Errorf("daily[%d] = %+v, want %+v", index, daily[index], want)
-				}
-				if location := daily[index].Date.Location().String(); location != "Asia/Shanghai" {
-					t.Errorf("daily[%d] location = %q, want Asia/Shanghai", index, location)
-				}
-			}
-		})
-	}
-}
-
-func TestDecodeCalendarQuotedRoundTrip(t *testing.T) {
-	inner := map[string]int64{"1704067200": 4}
-	encoded, err := json.Marshal(inner)
-	if err != nil {
-		t.Fatalf("marshal inner calendar: %v", err)
-	}
-	quoted, err := json.Marshal(string(encoded))
-	if err != nil {
-		t.Fatalf("marshal quoted calendar: %v", err)
-	}
-	counts, err := decodeCalendar(quoted)
-	if err != nil {
-		t.Fatalf("decodeCalendar returned error: %v", err)
-	}
-	if !reflect.DeepEqual(counts, inner) {
-		t.Fatalf("counts = %v, want %v", counts, inner)
-	}
-}
 
 func TestDecodeRecentSubmissionsShapes(t *testing.T) {
 	cases := []struct {
@@ -180,8 +80,7 @@ func TestBuildBatchNeverPadsSubmissions(t *testing.T) {
 		progress: profileProgress{ACTotal: 7, TotalSubmissions: 9, ACSubmissions: 8},
 		source:   recentLogsSourceRecentSubmissions,
 	}
-	daily := []fetch.DailyStat{{Date: shanghaiMidnight(2024, 1, 1), Submits: 2}}
-	batch, err := buildBatch(snapshot, daily)
+	batch, err := buildBatch(snapshot)
 	if err != nil {
 		t.Fatalf("buildBatch returned error: %v", err)
 	}
@@ -193,9 +92,6 @@ func TestBuildBatchNeverPadsSubmissions(t *testing.T) {
 	}
 	if batch.Aggregate == nil || batch.Aggregate.TotalAC != 7 || batch.Aggregate.RecentLogsSource != recentLogsSourceRecentSubmissions {
 		t.Fatalf("aggregate = %+v", batch.Aggregate)
-	}
-	if len(batch.Daily) != 1 || !batch.Daily[0].Date.Equal(shanghaiMidnight(2024, 1, 1)) {
-		t.Fatalf("daily = %+v", batch.Daily)
 	}
 }
 
@@ -214,7 +110,7 @@ func TestBuildBatchSkipsUnusableRowsButKeepsRealOnes(t *testing.T) {
 		},
 		source: recentLogsSourceRecentSubmissions,
 	}
-	batch, err := buildBatch(snapshot, nil)
+	batch, err := buildBatch(snapshot)
 	if err != nil {
 		t.Fatalf("buildBatch returned error: %v", err)
 	}
@@ -232,7 +128,7 @@ func TestBuildBatchRejectsAllUnusableRows(t *testing.T) {
 		recent:   []recentSubmission{{ID: "", Verdict: "", SubmittedAt: 0, Question: nil}},
 		source:   recentLogsSourceRecentSubmissions,
 	}
-	if _, err := buildBatch(snapshot, nil); err == nil {
+	if _, err := buildBatch(snapshot); err == nil {
 		t.Fatal("expected an error when a non-empty window has no usable row")
 	}
 }
@@ -273,25 +169,5 @@ func TestRecentWindowsAreCapped(t *testing.T) {
 	}
 	if len(recent) != recentACSubmissionLimit {
 		t.Fatalf("recent AC rows = %d, want %d", len(recent), recentACSubmissionLimit)
-	}
-}
-
-func TestFetchQuotedCalendarFixture(t *testing.T) {
-	backend := newFakeBackend(t, "calendar_quoted.json")
-	backend.fixtures["leetcodeAggregate"] = "recent_ok.json"
-	fetcher := newTestFetcher(t, backend)
-
-	batch, err := fetcher.Fetch(t.Context(), fetch.Request{Username: "tester"})
-	if err != nil {
-		t.Fatalf("Fetch returned error: %v", err)
-	}
-	if len(batch.Daily) != 2 {
-		t.Fatalf("daily = %+v, want two days", batch.Daily)
-	}
-	if !batch.Daily[0].Date.Equal(shanghaiMidnight(2024, 1, 1)) || batch.Daily[0].Submits != 2 {
-		t.Errorf("daily[0] = %+v", batch.Daily[0])
-	}
-	if !batch.Daily[1].Date.Equal(shanghaiMidnight(2024, 1, 4)) || batch.Daily[1].Submits != 4 {
-		t.Errorf("daily[1] = %+v", batch.Daily[1])
 	}
 }

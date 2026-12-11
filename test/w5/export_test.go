@@ -173,16 +173,12 @@ func TestExportUserCSV(t *testing.T) {
 	s.seedSubmission(t, student, "ATCODER", "abc372_c", "ABC372 C", "WRONG_ANSWER", base.Add(40*time.Hour+30*time.Minute))
 	s.seedSubmission(t, student, "NOWCODER", "12345", "牛客题", "AC", base.Add(71*time.Hour+59*time.Minute+59*time.Second))
 
-	// 读模型之外的汇总/过题行不得变成导出假行（08 §2.15-5）。
+	// 汇总类事实不得变成导出假行（08 §2.15-5）。00005 后派生表已删除，等价负例是
+	// 平台快照（力扣无流水，只有三数快照）：CSV 仍必须只含真实 submission 行。
 	if _, err := s.Pool.Exec(context.Background(),
-		"INSERT INTO ojdata.solved_problems (user_id, platform, problem_key, first_ac_at) "+
-			"VALUES ($1, 'CODEFORCES', '1679-B', now())", userID); err != nil {
-		t.Fatalf("seed solved problem: %v", err)
-	}
-	if _, err := s.Pool.Exec(context.Background(),
-		"INSERT INTO ojdata.platform_stats (user_id, platform, total_ac, total_submits) "+
-			"VALUES ($1, 'CODEFORCES', 99, 200)", userID); err != nil {
-		t.Fatalf("seed platform stats: %v", err)
+		"INSERT INTO ojdata.platform_snapshots (user_id, platform, observed_at, total_ac, ac_submits, total_submits) "+
+			"VALUES ($1, 'LEETCODE', now(), 99, 120, 200)", userID); err != nil {
+		t.Fatalf("seed platform snapshot: %v", err)
 	}
 
 	_, job := createExportJob(t, s, userID, map[string]any{"target_type": "USER", "format": "CSV"}, "csv-key-0001")

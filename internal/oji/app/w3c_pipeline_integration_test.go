@@ -260,18 +260,19 @@ func TestIntegrationPipelineSuccessWritesFactsAndState(t *testing.T) {
 		uuid.MustParse(w3cUserA)); got != 2 {
 		t.Fatalf("ojdata.submissions = %d, want 2", got)
 	}
-	if got := stack.count(t, `SELECT count(*) FROM ojdata.solved_problems WHERE user_id = $1`,
+	if got := stack.count(t, `SELECT count(*) FROM ojdata.v_solved_problems WHERE user_id = $1`,
 		uuid.MustParse(w3cUserA)); got != 1 {
-		t.Fatalf("ojdata.solved_problems = %d, want 1（只有 OK 计入）", got)
+		t.Fatalf("ojdata.v_solved_problems = %d, want 1（只有 OK 计入；视图现算）", got)
 	}
-	var totalSubmits, acSubmits, totalAC int
-	if err := stack.pool.QueryRow(stack.ctx, `SELECT total_submits, ac_submits, total_ac
-		FROM ojdata.platform_stats WHERE user_id = $1 AND platform = 'CODEFORCES'`,
-		uuid.MustParse(w3cUserA)).Scan(&totalSubmits, &acSubmits, &totalAC); err != nil {
-		t.Fatalf("platform_stats: %v", err)
+	// 三数由视图 v_platform_totals 现算（00005 后没有 platform_stats 汇总表）。
+	var submits, acSubmits, solved int
+	if err := stack.pool.QueryRow(stack.ctx, `SELECT submits, ac_submits, solved
+		FROM ojdata.v_platform_totals WHERE user_id = $1 AND platform = 'CODEFORCES'`,
+		uuid.MustParse(w3cUserA)).Scan(&submits, &acSubmits, &solved); err != nil {
+		t.Fatalf("v_platform_totals: %v", err)
 	}
-	if totalSubmits != 2 || acSubmits != 1 || totalAC != 1 {
-		t.Fatalf("platform_stats = %d/%d/%d, want 2/1/1", totalSubmits, acSubmits, totalAC)
+	if submits != 2 || acSubmits != 1 || solved != 1 {
+		t.Fatalf("v_platform_totals = %d/%d/%d, want 2/1/1", submits, acSubmits, solved)
 	}
 	if len(stack.fetcher.requests) != 1 || !stack.fetcher.requests[0].NeedAll {
 		t.Fatalf("fetch request = %+v, want NeedAll=true（pending_full_sync）", stack.fetcher.requests)
@@ -299,7 +300,7 @@ func TestIntegrationPipelineFailureWritesNoFacts(t *testing.T) {
 	if state.Checkpoint != "100" || state.Failures != 1 || state.LastError == nil || state.Status != "IDLE" {
 		t.Fatalf("state = %+v, want checkpoint kept + failure counted + IDLE", state)
 	}
-	for _, table := range []string{"ojdata.submissions", "ojdata.solved_problems", "ojdata.platform_stats"} {
+	for _, table := range []string{"ojdata.submissions", "ojdata.platform_snapshots"} {
 		if got := stack.count(t, "SELECT count(*) FROM "+table+" WHERE user_id = $1",
 			uuid.MustParse(w3cUserA)); got != 0 {
 			t.Fatalf("%s = %d rows after a failed fetch, want 0（失败不得写事实表）", table, got)
@@ -330,9 +331,9 @@ func TestIntegrationPipelineIsIdempotentOnReplay(t *testing.T) {
 		uuid.MustParse(w3cUserA)); got != 2 {
 		t.Fatalf("ojdata.submissions = %d after replay, want 2", got)
 	}
-	if got := stack.count(t, `SELECT count(*) FROM ojdata.solved_problems WHERE user_id = $1`,
+	if got := stack.count(t, `SELECT count(*) FROM ojdata.v_solved_problems WHERE user_id = $1`,
 		uuid.MustParse(w3cUserA)); got != 1 {
-		t.Fatalf("ojdata.solved_problems = %d after replay, want 1", got)
+		t.Fatalf("ojdata.v_solved_problems = %d after replay, want 1", got)
 	}
 	state := stack.loadState(t, w3cUserA, "CODEFORCES")
 	if state.Checkpoint != "106" || state.Fetched != 2 {

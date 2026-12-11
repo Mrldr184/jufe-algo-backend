@@ -196,7 +196,7 @@ func TestPluginSyncSubmitRestartIngestsUnderNewRestart(t *testing.T) {
 	store.receipts[receiptKey(session.ID, 0, 1)] = app.PluginSyncPageReceipt{
 		RunID: session.ID, Restart: 0, Page: 1, Digest: "old-digest", RecordsCount: 1,
 	}
-	ingest := &fakePageIngest{result: app.PluginSyncPageIngestResult{Accepted: 1, Solved: 1}}
+	ingest := &fakePageIngest{result: app.PluginSyncPageIngestResult{Accepted: 1}}
 	svc := newPluginSyncService(store, &fakeSyncAuth{row: syncAuthorization()}, ingest)
 
 	result, err := svc.SubmitPage(context.Background(), app.SubmitPluginSyncPageInput{
@@ -231,7 +231,7 @@ func TestPluginSyncSubmitCompletesOnRemoteCount(t *testing.T) {
 	store.runs[session.ID] = app.PluginSyncRun{ID: session.ID, Status: domain.PluginSyncRunRunning, RemoteCount: 1}
 	records := syncRecords()
 	digest := syncDigest(records)
-	ingest := &fakePageIngest{result: app.PluginSyncPageIngestResult{Accepted: 1, Solved: 1}}
+	ingest := &fakePageIngest{result: app.PluginSyncPageIngestResult{Accepted: 1}}
 	svc := newPluginSyncService(store, &fakeSyncAuth{row: syncAuthorization()}, ingest)
 
 	result, err := svc.SubmitPage(context.Background(), app.SubmitPluginSyncPageInput{

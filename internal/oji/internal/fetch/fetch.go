@@ -52,19 +52,17 @@ type Aggregate struct {
 	RecentLogsSource string
 }
 
-// DailyStat is one Shanghai-local calendar day submission count.
-type DailyStat struct {
-	Date    time.Time
-	Submits int32
-}
-
 // Batch is one fetched user/platform snapshot.
+//
+// Aggregate is the only lifetime summary a platform may report (LeetCode, whose
+// API exposes no submission history); there is no per-day aggregate: the
+// window/heatmap numbers come from the stored submission rows, and LeetCode has
+// no submission history at all (08 §1.1).
 type Batch struct {
 	Platform    string
 	Submissions []Submission
 	Solved      []SolvedProblem
 	Aggregate   *Aggregate
-	Daily       []DailyStat
 	FullHistory bool
 }
 
@@ -79,6 +77,27 @@ type Request struct {
 	Username      string
 	NeedAll       bool
 	SinceSubmitID string
+}
+
+// InvalidHandleError reports a stored handle that cannot be valid on that
+// platform (for example a legacy NowCoder nickname binding created before the
+// numeric-id rule). A fetcher returns it before sending any HTTP request, because
+// retrying the same handle can never succeed.
+//
+// Hint is a fixed, operator-facing sentence compiled into the fetcher (never
+// upstream response text or user input); the sync worker copies it to
+// oj.sync_states.last_error so the binding page can tell the user how to fix it
+// (08 §2.7-5).
+type InvalidHandleError struct {
+	// Platform is the canonical platform name (the fetcher's Platform()).
+	Platform string
+	// Hint explains the required handle form and the remedy.
+	Hint string
+}
+
+// Error implements the error interface.
+func (e *InvalidHandleError) Error() string {
+	return "fetch: invalid " + e.Platform + " handle: " + e.Hint
 }
 
 // Fetcher is one platform's server-side submission fetcher.

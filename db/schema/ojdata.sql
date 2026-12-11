@@ -51,23 +51,15 @@ CREATE TABLE ojdata.contests (
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT ck_contests_platform CHECK ((platform = ANY (ARRAY['CODEFORCES'::text, 'ATCODER'::text, 'NOWCODER'::text, 'LUOGU'::text, 'QOJ'::text, 'LEETCODE'::text])))
 );
-CREATE TABLE ojdata.platform_daily_stats (
+CREATE TABLE ojdata.platform_snapshots (
     user_id uuid NOT NULL,
     platform text NOT NULL,
-    stat_date date NOT NULL,
-    submits integer DEFAULT 0 NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT ck_platform_daily_stats_platform CHECK ((platform = ANY (ARRAY['CODEFORCES'::text, 'ATCODER'::text, 'NOWCODER'::text, 'LUOGU'::text, 'QOJ'::text, 'LEETCODE'::text])))
-);
-CREATE TABLE ojdata.platform_stats (
-    user_id uuid NOT NULL,
-    platform text NOT NULL,
+    observed_at timestamp with time zone NOT NULL,
     total_ac bigint DEFAULT 0 NOT NULL,
-    total_submits bigint DEFAULT 0 NOT NULL,
     ac_submits bigint DEFAULT 0 NOT NULL,
+    total_submits bigint DEFAULT 0 NOT NULL,
     recent_logs_source text,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT ck_platform_stats_platform CHECK ((platform = ANY (ARRAY['CODEFORCES'::text, 'ATCODER'::text, 'NOWCODER'::text, 'LUOGU'::text, 'QOJ'::text, 'LEETCODE'::text])))
+    CONSTRAINT ck_platform_snapshots_platform CHECK ((platform = ANY (ARRAY['CODEFORCES'::text, 'ATCODER'::text, 'NOWCODER'::text, 'LUOGU'::text, 'QOJ'::text, 'LEETCODE'::text])))
 );
 CREATE TABLE ojdata.ranking_entries (
     snapshot_id uuid NOT NULL,
@@ -90,14 +82,6 @@ CREATE TABLE ojdata.ranking_snapshots (
     CONSTRAINT ck_ranking_snapshots_scope_id CHECK (((scope_type = 'GLOBAL'::text) = (scope_id IS NULL))),
     CONSTRAINT ck_ranking_snapshots_scope_type CHECK ((scope_type = ANY (ARRAY['GLOBAL'::text, 'CLASS'::text, 'TEAM'::text])))
 );
-CREATE TABLE ojdata.solved_problems (
-    user_id uuid NOT NULL,
-    platform text NOT NULL,
-    problem_key text NOT NULL,
-    problem_name text DEFAULT ''::text NOT NULL,
-    first_ac_at timestamp with time zone NOT NULL,
-    CONSTRAINT ck_solved_problems_platform CHECK ((platform = ANY (ARRAY['CODEFORCES'::text, 'ATCODER'::text, 'NOWCODER'::text, 'LUOGU'::text, 'QOJ'::text, 'LEETCODE'::text])))
-);
 CREATE TABLE ojdata.submissions (
     id uuid NOT NULL,
     user_id uuid NOT NULL,
@@ -113,6 +97,36 @@ CREATE TABLE ojdata.submissions (
     CONSTRAINT ck_submissions_platform CHECK ((platform = ANY (ARRAY['CODEFORCES'::text, 'ATCODER'::text, 'NOWCODER'::text, 'LUOGU'::text, 'QOJ'::text, 'LEETCODE'::text]))),
     CONSTRAINT ck_submissions_verdict CHECK ((verdict = ANY (ARRAY['AC'::text, 'WRONG_ANSWER'::text, 'TIME_LIMIT_EXCEEDED'::text, 'MEMORY_LIMIT_EXCEEDED'::text, 'RUNTIME_ERROR'::text, 'COMPILE_ERROR'::text, 'OUTPUT_LIMIT_EXCEEDED'::text, 'PRESENTATION_ERROR'::text, 'UNKNOWN'::text])))
 );
+CREATE VIEW ojdata.v_platform_totals AS
+ SELECT submissions.user_id,
+    submissions.platform,
+    count(DISTINCT submissions.problem_key) FILTER (WHERE (submissions.verdict = 'AC'::text)) AS solved,
+    count(*) FILTER (WHERE (submissions.verdict = 'AC'::text)) AS ac_submits,
+    count(*) AS submits
+   FROM ojdata.submissions
+  GROUP BY submissions.user_id, submissions.platform
+UNION ALL
+ SELECT x.user_id,
+    x.platform,
+    x.s,
+    GREATEST(x.a, x.s),
+    GREATEST(x.t, GREATEST(x.a, x.s))
+   FROM ( SELECT platform_snapshots.user_id,
+            platform_snapshots.platform,
+            max(platform_snapshots.total_ac) AS s,
+            max(platform_snapshots.ac_submits) AS a,
+            max(platform_snapshots.total_submits) AS t
+           FROM ojdata.platform_snapshots
+          GROUP BY platform_snapshots.user_id, platform_snapshots.platform) x;
+CREATE VIEW ojdata.v_solved_problems AS
+ SELECT user_id,
+    platform,
+    problem_key,
+    min(submitted_at) AS first_ac_at,
+    min(problem_name) AS problem_name
+   FROM ojdata.submissions
+  WHERE (verdict = 'AC'::text)
+  GROUP BY user_id, platform, problem_key;
 ALTER TABLE ONLY ojdata.achievement_unlocks
     ADD CONSTRAINT achievement_unlocks_pkey PRIMARY KEY (user_id, achievement_key);
 ALTER TABLE ONLY ojdata.contest_calendar
@@ -121,16 +135,12 @@ ALTER TABLE ONLY ojdata.contest_participations
     ADD CONSTRAINT contest_participations_pkey PRIMARY KEY (contest_id, user_id);
 ALTER TABLE ONLY ojdata.contests
     ADD CONSTRAINT contests_pkey PRIMARY KEY (id);
-ALTER TABLE ONLY ojdata.platform_daily_stats
-    ADD CONSTRAINT platform_daily_stats_pkey PRIMARY KEY (user_id, platform, stat_date);
-ALTER TABLE ONLY ojdata.platform_stats
-    ADD CONSTRAINT platform_stats_pkey PRIMARY KEY (user_id, platform);
+ALTER TABLE ONLY ojdata.platform_snapshots
+    ADD CONSTRAINT platform_snapshots_pkey PRIMARY KEY (user_id, platform, observed_at);
 ALTER TABLE ONLY ojdata.ranking_entries
     ADD CONSTRAINT ranking_entries_pkey PRIMARY KEY (snapshot_id, user_id);
 ALTER TABLE ONLY ojdata.ranking_snapshots
     ADD CONSTRAINT ranking_snapshots_pkey PRIMARY KEY (id);
-ALTER TABLE ONLY ojdata.solved_problems
-    ADD CONSTRAINT solved_problems_pkey PRIMARY KEY (user_id, platform, problem_key);
 ALTER TABLE ONLY ojdata.submissions
     ADD CONSTRAINT submissions_pkey PRIMARY KEY (id);
 ALTER TABLE ONLY ojdata.contest_calendar
@@ -147,14 +157,13 @@ CREATE INDEX idx_contest_calendar_start ON ojdata.contest_calendar USING btree (
 CREATE INDEX idx_contest_participations_user ON ojdata.contest_participations USING btree (user_id);
 CREATE INDEX idx_contests_platform_start ON ojdata.contests USING btree (platform, start_at DESC);
 CREATE INDEX idx_contests_start ON ojdata.contests USING btree (start_at DESC);
-CREATE INDEX idx_platform_daily_stats_date_platform ON ojdata.platform_daily_stats USING btree (stat_date, platform);
 CREATE INDEX idx_ranking_entries_score ON ojdata.ranking_entries USING btree (snapshot_id, score DESC, user_id);
 CREATE INDEX idx_ranking_entries_week_score ON ojdata.ranking_entries USING btree (snapshot_id, week_score DESC, user_id);
 CREATE INDEX idx_ranking_snapshots_expires ON ojdata.ranking_snapshots USING btree (expires_at);
 CREATE INDEX idx_ranking_snapshots_scope ON ojdata.ranking_snapshots USING btree (scope_type, scope_id, period, generated_at DESC);
-CREATE INDEX idx_solved_problems_platform_problem ON ojdata.solved_problems USING btree (platform, problem_key);
 CREATE INDEX idx_submissions_platform_contest ON ojdata.submissions USING btree (platform, contest_id);
 CREATE INDEX idx_submissions_platform_problem ON ojdata.submissions USING btree (platform, problem_key);
+CREATE INDEX idx_submissions_user_platform_ac ON ojdata.submissions USING btree (user_id, platform, problem_key) WHERE (verdict = 'AC'::text);
 CREATE INDEX idx_submissions_user_platform_problem ON ojdata.submissions USING btree (user_id, platform, problem_key);
 CREATE INDEX idx_submissions_user_submitted ON ojdata.submissions USING btree (user_id, submitted_at DESC);
 CREATE INDEX idx_submissions_user_submitted_ac ON ojdata.submissions USING btree (user_id, submitted_at DESC) WHERE (verdict = 'AC'::text);

@@ -12,9 +12,8 @@ import "context"
 //
 // Tables (all keyed by user + platform):
 //   - ojdata.submissions
-//   - ojdata.solved_problems
-//   - ojdata.platform_stats
-//   - ojdata.platform_daily_stats
+//   - ojdata.platform_snapshots
+
 //   - ojdata.contest_participations (joined to ojdata.contests for the platform —
 //     this table has no platform column of its own)
 //

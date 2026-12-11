@@ -7,11 +7,11 @@ package e2e_test
 //   → GET /api/teams/{id}/statistics 的 members/total_ac/week_ac
 //     与 GET /api/rankings?scope=TEAM&scope_id= 的行数/分数之和一致，且与 SQL 事实一致。
 //
-// 黄金值（08 §1 career_ac / week_ac）：
-//   · 组长：非力扣 solved 2 题 + 力扣汇总 total_ac=4 → 生涯 6；本周 distinct AC 1；
-//   · 申请人：ATCODER solved 1 题 → 生涯 1；本周 distinct AC 1；
-//   · 团队统计：members=2 / total_ac=7 / week_ac=2（跨周边界时按事实推导）/ avg_ac=3.5 /
-//     active_members=2；排行榜 TEAM 榜行同样 2 行、score 之和 7、week_score 之和 2。
+// 黄金值（08 §1 已解决题数 / week_ac；全部由事实现算）：
+//   · 组长：非力扣 AC 3 题（w4-l-1/w4-l-2/w4-l-week-1）+ 力扣快照 total_ac=4 → 生涯 7；本周 AC 1；
+//   · 申请人：ATCODER AC 2 题（w4-p-1/w4-p-week-1）→ 生涯 2；本周 AC 1；
+//   · 团队统计：members=2 / total_ac=9 / week_ac=2（跨周边界时按事实推导）/ avg_ac=4.5 /
+//     active_members=2；排行榜 TEAM 榜行同样 2 行、score 之和 9、week_score 之和 2。
 
 import (
 	"bytes"
@@ -34,18 +34,18 @@ func TestW4TeamChain(t *testing.T) {
 	applicant := stack.newClient("applicant")
 	applicantCSRF := applicant.login("w4_applicant", w4Password)
 
-	// 排行榜 / 团队统计的 OJ 事实（08 §1 career_ac / week_ac）：
-	//   组长：CODEFORCES 2 题 solved + 力扣汇总 total_ac=4 → 生涯 6；本周 AC 1。
-	//   申请人：ATCODER 1 题 solved → 生涯 1；本周 AC 1。
-	// 力扣只进生涯（GREATEST(汇总, 明细)），时间窗 AC 排除力扣——两条口径一次覆盖。
+	// 排行榜 / 团队统计的 OJ 事实（08 §1 已解决题数 / week_ac）：
+	//   组长：CODEFORCES 3 条 AC 流水（2 条历史 + 1 条本周）+ 力扣快照 total_ac=4 → 生涯 7；本周 AC 1。
+	//   申请人：ATCODER 2 条 AC 流水（1 条历史 + 1 条本周）→ 生涯 2；本周 AC 1。
+	// 力扣只进生涯（视图按快照夹取），时间窗三数排除力扣——两条口径一次覆盖。
 	now := time.Now().UTC()
 	recent := w4RecentThisWeek(now)
 	weekStart := w4WeekStart(now)
-	w4InsertSolved(t, conn, fx.leader, "CODEFORCES", "w4-l-1", now.Add(-30*24*time.Hour))
-	w4InsertSolved(t, conn, fx.leader, "CODEFORCES", "w4-l-2", now.Add(-29*24*time.Hour))
-	w4InsertPlatformStat(t, conn, fx.leader, "LEETCODE", 4)
+	w4InsertACSubmission(t, conn, fx.leader, "CODEFORCES", "w4-l-1", "w4-l-1", now.Add(-30*24*time.Hour))
+	w4InsertACSubmission(t, conn, fx.leader, "CODEFORCES", "w4-l-2", "w4-l-2", now.Add(-29*24*time.Hour))
+	w4InsertPlatformSnapshot(t, conn, fx.leader, "LEETCODE", 4, 4, 4, now.Add(-24*time.Hour))
 	w4InsertSubmission(t, conn, fx.leader, "CODEFORCES", "w4-l-week", "w4-l-week-1", "AC", recent)
-	w4InsertSolved(t, conn, fx.applicant, "ATCODER", "w4-p-1", now.Add(-10*24*time.Hour))
+	w4InsertACSubmission(t, conn, fx.applicant, "ATCODER", "w4-p-1", "w4-p-1", now.Add(-10*24*time.Hour))
 	w4InsertSubmission(t, conn, fx.applicant, "ATCODER", "w4-p-week", "w4-p-week-1", "AC", recent)
 
 	// 本周窗口边界：跨周（周一 00:00 前后几秒）时本周 AC/活跃人数为 0，期望值随事实推导，
@@ -242,9 +242,9 @@ func TestW4TeamChain(t *testing.T) {
 	if !ok {
 		t.Fatalf("TEAM 榜缺少申请人员工行: %s", payloadString(rankings))
 	}
-	requireW4Equal(t, leaderRow.Rank, 1, "组长生涯 AC 更高，排名第一")
-	requireW4Equal(t, leaderRow.Score, 6, "组长生涯 AC = 非力扣 solved 2 + GREATEST(力扣汇总 4, 明细 0)")
-	requireW4Equal(t, applicantRow.Score, 1, "申请人涯 AC = ATCODER 1 题")
+	requireW4Equal(t, leaderRow.Rank, 1, "组长已解决题数更高，排名第一")
+	requireW4Equal(t, leaderRow.Score, 7, "组长已解决题数 = 非力扣 3 题 + 力扣快照 4")
+	requireW4Equal(t, applicantRow.Score, 2, "申请人已解决题数 = ATCODER 2 题")
 	if leaderRow.WeekScore == nil || applicantRow.WeekScore == nil {
 		t.Fatalf("week_score 必须返回（本周 AC 口径 08 §1）")
 	}
@@ -253,9 +253,9 @@ func TestW4TeamChain(t *testing.T) {
 	if leaderRow.TeamID == nil || *leaderRow.TeamID != team.ID || leaderRow.TeamName == nil || *leaderRow.TeamName != teamName {
 		t.Fatalf("TEAM 榜行的组织字段必须指向该队，got team_id=%v team_name=%v", leaderRow.TeamID, leaderRow.TeamName)
 	}
-	// 与 SQL 事实交叉验证（08 §1 career_ac 唯一口径，不是拿接口自证）。
-	requireW4Equal(t, leaderRow.Score, w4CareerACFromDB(t, conn, fx.leader), "组长 career_ac 必须与 DB 事实一致")
-	requireW4Equal(t, applicantRow.Score, w4CareerACFromDB(t, conn, fx.applicant), "申请人的 career_ac 必须与 DB 事实一致")
+	// 与视图交叉验证（08 §1 唯一口径，不是拿接口自证）。
+	requireW4Equal(t, leaderRow.Score, w4CareerSolvedFromDB(t, conn, fx.leader), "组长已解决题数必须与视图一致")
+	requireW4Equal(t, applicantRow.Score, w4CareerSolvedFromDB(t, conn, fx.applicant), "申请人已解决题数必须与视图一致")
 
 	teamStatsHeaders, teamStatsPayload := w4MustOK(t, leader, http.MethodGet,
 		"/api/teams/"+team.ID+"/statistics")
@@ -264,10 +264,10 @@ func TestW4TeamChain(t *testing.T) {
 	requireW4Equal(t, stats.TeamID, team.ID, "team-statistics.team_id")
 	requireW4Equal(t, stats.TeamName, teamName, "team-statistics.team_name")
 	requireW4Equal(t, stats.Members, 2, "team-statistics.members")
-	requireW4Equal(t, stats.TotalAC, 7, "team-statistics.total_ac")
+	requireW4Equal(t, stats.TotalAC, 9, "team-statistics.total_ac（视图生涯已解决题数求和）")
 	requireW4Equal(t, stats.WeekAC, expectedWeekAC, "team-statistics.week_ac（排除力扣的本周 distinct AC）")
-	if stats.AvgAC != 3.5 {
-		t.Fatalf("team-statistics.avg_ac = %v, want 3.5", stats.AvgAC)
+	if stats.AvgAC != 4.5 {
+		t.Fatalf("team-statistics.avg_ac = %v, want 4.5", stats.AvgAC)
 	}
 	if stats.ActiveMembers == nil || *stats.ActiveMembers != expectedActive {
 		t.Fatalf("team-statistics.active_members = %v, want %d（本周有提交的成员数）",

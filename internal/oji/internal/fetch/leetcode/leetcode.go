@@ -4,15 +4,14 @@
 //
 // # Public surface
 //
-// Three anonymous HTTP calls are used (the calendar endpoint and the noj-go
-// fallback path are legacy-observed; 08 §5.1 names the fields but not the URLs):
+// Two anonymous HTTP calls are used (the noj-go fallback path is
+// legacy-observed; 08 §5.1 names the fields but not the URLs):
 //
 //   - POST {base}/graphql/ with one merged GraphQL document:
 //     userProfilePublicProfile(userSlug).submissionProgress
 //     {acTotal,totalSubmissions,acSubmissions} plus recentSubmissions (30 rows,
 //     all statuses, with id/status/lang/submitTime/question{titleSlug,title,
 //     translatedTitle,questionFrontendId});
-//   - GET {base}/api/user_submission_calendar/{slug}/ returning a day→count map;
 //   - POST {base}/graphql/noj-go/ recentACSubmissions (15 accepted rows) only
 //     when the recent-submission window is unavailable.
 //
@@ -26,27 +25,24 @@
 // values are passed through verbatim (OJD normalizes verdicts); language ids are
 // mapped to their display names, with unknown ids passed through unchanged.
 //
-// # Aggregates, daily stats and checkpoints
+// # Aggregates and checkpoints
 //
-// Batch.FullHistory is false: LeetCode exposes lifetime aggregates, a recent
-// window and the calendar, but never the historical submission stream.
-// Aggregate carries total AC (acTotal), total submissions (totalSubmissions) and
-// AC submissions (acSubmissions); Daily carries one Shanghai-calendar-day
-// submission count per calendar day with a positive count.
+// Batch.FullHistory is false: LeetCode exposes lifetime aggregates and a recent
+// window, but never the historical submission stream. Aggregate carries total AC
+// (acTotal), total submissions (totalSubmissions) and AC submissions
+// (acSubmissions). There is no per-day aggregate: LeetCode does not participate
+// in the window metrics, the heatmap, the recent-submission list or the WEEK
+// ranking (08 §1.1), so no daily count is fetched or stored.
 //
 // LeetCode has no incremental checkpoint: Request.NeedAll and
 // Request.SinceSubmitID are ignored. Every run reads the same fixed snapshot and
-// replay is idempotent (OJD upserts the aggregate with GREATEST and the daily
-// counts per day). A "full" run cannot retrieve older submissions because the
-// platform does not expose them, so the fetcher must not synthesize them.
+// replay is idempotent (OJD appends one platform snapshot and the view takes the
+// max). A "full" run cannot retrieve older submissions because the platform does
+// not expose them, so the fetcher must not synthesize them.
 //
 // # Time
 //
-// The calendar endpoint keys a day by the Unix second of that date's 00:00 UTC
-// (legacy-observed; 08 §5.1 does not restate the encoding). The fetcher reads the
-// UTC year/month/day and anchors the DailyStat at 00:00 Asia/Shanghai, which is
-// what the ojdata.platform_daily_stats DATE column stores. Submission times are
-// Unix seconds and are returned as UTC instants.
+// Submission times are Unix seconds and are returned as UTC instants.
 //
 // # Failure and traffic policy
 //
@@ -61,7 +57,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"strings"
 	"time"
 
@@ -75,8 +70,6 @@ const (
 	graphQLPath = "/graphql/"
 	// graphQLNojPath is the endpoint serving the degraded recent-AC query.
 	graphQLNojPath = "/graphql/noj-go/"
-	// calendarPathFormat is the submission calendar; %s is the escaped user slug.
-	calendarPathFormat = "/api/user_submission_calendar/%s/"
 	// defaultMinInterval spaces two requests from the same fetcher.
 	defaultMinInterval = 200 * time.Millisecond
 	// defaultMaxAttempts is the total attempt budget (initial call included).
@@ -154,7 +147,7 @@ func WithRateLimit(interval time.Duration) Option {
 // Platform returns the canonical platform name stored by OJD.
 func (f *Fetcher) Platform() string { return "LeetCode" }
 
-// Fetch pulls the calendar, the lifetime aggregate and the recent window.
+// Fetch pulls the lifetime aggregate and the recent window.
 //
 // Request.NeedAll/Request.SinceSubmitID have no effect on LeetCode (see the
 // package comment): the platform publishes no history cursor.
@@ -163,15 +156,11 @@ func (f *Fetcher) Fetch(ctx context.Context, req fetch.Request) (fetch.Batch, er
 	if err != nil {
 		return fetch.Batch{}, err
 	}
-	daily, err := f.fetchCalendar(ctx, slug)
-	if err != nil {
-		return fetch.Batch{}, err
-	}
 	snapshot, err := f.fetchSnapshot(ctx, slug)
 	if err != nil {
 		return fetch.Batch{}, err
 	}
-	return buildBatch(snapshot, daily)
+	return buildBatch(snapshot)
 }
 
 // normalizeUsername validates the China-site user slug and rejects the
@@ -219,9 +208,4 @@ func (f *Fetcher) fetchSnapshot(ctx context.Context, slug string) (snapshot, err
 		return snapshot{}, err
 	}
 	return snapshot{progress: progress, recent: recent, source: recentLogsSourceRecentAC}, nil
-}
-
-// calendarEndpoint builds the submission-calendar URL for one slug.
-func (f *Fetcher) calendarEndpoint(slug string) string {
-	return f.endpoint(fmt.Sprintf(calendarPathFormat, url.PathEscape(slug)))
 }

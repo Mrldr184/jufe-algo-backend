@@ -29,30 +29,12 @@ func (q *Queries) DeleteContestParticipationsByUser(ctx context.Context, userID 
 	return err
 }
 
-const deletePlatformDailyStatsByUser = `-- name: DeletePlatformDailyStatsByUser :exec
-DELETE FROM ojdata.platform_daily_stats WHERE user_id = $1::uuid
+const deletePlatformSnapshotsByUser = `-- name: DeletePlatformSnapshotsByUser :exec
+DELETE FROM ojdata.platform_snapshots WHERE user_id = $1::uuid
 `
 
-func (q *Queries) DeletePlatformDailyStatsByUser(ctx context.Context, userID uuid.UUID) error {
-	_, err := q.db.Exec(ctx, deletePlatformDailyStatsByUser, userID)
-	return err
-}
-
-const deletePlatformStatsByUser = `-- name: DeletePlatformStatsByUser :exec
-DELETE FROM ojdata.platform_stats WHERE user_id = $1::uuid
-`
-
-func (q *Queries) DeletePlatformStatsByUser(ctx context.Context, userID uuid.UUID) error {
-	_, err := q.db.Exec(ctx, deletePlatformStatsByUser, userID)
-	return err
-}
-
-const deleteSolvedProblemsByUser = `-- name: DeleteSolvedProblemsByUser :exec
-DELETE FROM ojdata.solved_problems WHERE user_id = $1::uuid
-`
-
-func (q *Queries) DeleteSolvedProblemsByUser(ctx context.Context, userID uuid.UUID) error {
-	_, err := q.db.Exec(ctx, deleteSolvedProblemsByUser, userID)
+func (q *Queries) DeletePlatformSnapshotsByUser(ctx context.Context, userID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deletePlatformSnapshotsByUser, userID)
 	return err
 }
 

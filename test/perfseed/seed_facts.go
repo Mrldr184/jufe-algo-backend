@@ -3,15 +3,14 @@
 package perfseed
 
 // Submission facts: 200k rows across 4 platforms and 2 years, with a deterministic
-// AC/WA mix. Solved problems are derived from AC rows (one row per user/platform/
-// key with the earliest AC instant), so the two tables stay consistent.
+// AC/WA mix. 00005 后只写 ojdata.submissions：已解决题数 / first_ac_at 由视图
+// v_solved_problems / v_platform_totals 现算，不再维护派生行。
 
 import (
 	"context"
 	"fmt"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -35,13 +34,6 @@ func platformSpecs() []platformSpec {
 	}
 }
 
-type solvedRow struct {
-	userID    uuid.UUID
-	platform  string
-	key       string
-	firstACAt time.Time
-}
-
 func seedSubmissions(ctx context.Context, pool *pgxpool.Pool, cfg Config, fx *fixture) error {
 	perUser := cfg.Submissions / cfg.Users
 	slots := perUser / (len(fx.platforms) * KeysPerPlatform)
@@ -49,28 +41,24 @@ func seedSubmissions(ctx context.Context, pool *pgxpool.Pool, cfg Config, fx *fi
 		return fmt.Errorf("perfseed: submissions/user %d does not fit %d platforms x %d keys",
 			perUser, len(fx.platforms), KeysPerPlatform)
 	}
-	solved := make([]solvedRow, 0, cfg.Users*len(fx.platforms)*KeysPerPlatform)
 	for start := 0; start < cfg.Submissions; start += factBatchSize {
 		n := cfg.Submissions - start
 		if n > factBatchSize {
 			n = factBatchSize
 		}
 		src := pgx.CopyFromSlice(n, func(i int) ([]any, error) {
-			return factRow(start+i, cfg, fx, perUser, slots, &solved), nil
+			return factRow(start+i, cfg, fx, perUser, slots), nil
 		})
 		if _, err := pool.CopyFrom(ctx, pgx.Identifier{"ojdata", "submissions"},
 			submissionColumns(), src); err != nil {
 			return fmt.Errorf("perfseed: copy submissions: %w", err)
 		}
 	}
-	if err := copySolved(ctx, pool, solved); err != nil {
-		return err
-	}
 	return nil
 }
 
 // factRow turns a global submission index into one deterministic row.
-func factRow(global int, cfg Config, fx *fixture, perUser, slots int, solved *[]solvedRow) []any {
+func factRow(global int, cfg Config, fx *fixture, perUser, slots int) []any {
 	userIdx := global / perUser
 	pos := global % perUser
 	keysPerPlatform := KeysPerPlatform * slots
@@ -87,9 +75,6 @@ func factRow(global int, cfg Config, fx *fixture, perUser, slots int, solved *[]
 		verdict = "AC"
 	}
 	at := fx.submissionTime(pos, userIdx, cfg)
-	if hasAC && slot == 0 {
-		*solved = append(*solved, solvedRow{fx.userIDs[userIdx], spec.name, key, at})
-	}
 	return []any{
 		fixtureID("submission", global), fx.userIDs[userIdx], spec.name,
 		fmt.Sprintf("perf-%d-%d", userIdx, pos), key, "perf " + key, verdict, "Go", at, "",
@@ -109,16 +94,4 @@ func submissionColumns() []string {
 		"id", "user_id", "platform", "external_submit_id", "problem_key",
 		"problem_name", "verdict", "language", "submitted_at", "contest_id",
 	}
-}
-
-func copySolved(ctx context.Context, pool *pgxpool.Pool, solved []solvedRow) error {
-	columns := []string{"user_id", "platform", "problem_key", "problem_name", "first_ac_at"}
-	src := pgx.CopyFromSlice(len(solved), func(i int) ([]any, error) {
-		row := solved[i]
-		return []any{row.userID, row.platform, row.key, "perf " + row.key, row.firstACAt}, nil
-	})
-	if _, err := pool.CopyFrom(ctx, pgx.Identifier{"ojdata", "solved_problems"}, columns, src); err != nil {
-		return fmt.Errorf("perfseed: copy solved problems: %w", err)
-	}
-	return nil
 }

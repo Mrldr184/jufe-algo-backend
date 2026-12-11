@@ -1,4 +1,6 @@
 {
+  "ac_submits": 9,
+  "active_days": 6,
   "availability": {
     "ac_detail_available": true,
     "excluded_platforms": [
@@ -6,13 +8,9 @@
     ],
     "submit_history_available": true
   },
-  "career_ac": 21,
   "last_submit_at": "2026-12-08T03:45:00Z",
-  "solved_problems": 11,
-  "user_id": "0192f0c4-7a3b-7c4d-8e9f-000000000001",
-  "active_days": 6,
   "period": "YEAR",
-  "period_ac": 9,
-  "period_ac_rate": 0.75,
-  "period_submits": 20
+  "solved_problems": 9,
+  "submits": 12,
+  "user_id": "0192f0c4-7a3b-7c4d-8e9f-000000000001"
 }

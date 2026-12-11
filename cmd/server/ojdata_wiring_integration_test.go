@@ -29,8 +29,8 @@ import (
 // wiringUser is the seeded student the Signals job evaluates.
 const wiringUser = "0192f0c4-7a3b-7c4d-8e9f-0000000d0001"
 
-// wiringSeedStudent inserts one eligible student with a single solved CodeForces
-// problem: TotalAC=1 unlocks the "first-ac" badge.
+// wiringSeedStudent inserts one eligible student with a single AC CodeForces fact
+// (submissions only; the view derives solved): TotalAC=1 unlocks the "first-ac" badge.
 func wiringSeedStudent(t *testing.T, database *db.DB) {
 	t.Helper()
 	ctx := context.Background()
@@ -40,10 +40,11 @@ func wiringSeedStudent(t *testing.T, database *db.DB) {
 		t.Fatalf("seed user: %v", err)
 	}
 	if _, err := database.Pool().Exec(ctx, `
-		INSERT INTO ojdata.solved_problems (user_id, platform, problem_key, problem_name, first_ac_at)
-		VALUES ($1, 'CODEFORCES', '1699-A', 'A. The Third Three Number Problem', now())`,
-		uuid.MustParse(wiringUser)); err != nil {
-		t.Fatalf("seed solved problem: %v", err)
+		INSERT INTO ojdata.submissions
+			(id, user_id, platform, external_submit_id, problem_key, problem_name, verdict, submitted_at)
+		VALUES ($1, $2, 'CODEFORCES', 'wiring-sub-1', '1699-A', 'A. The Third Three Number Problem', 'AC', now())`,
+		uuid.New(), uuid.MustParse(wiringUser)); err != nil {
+		t.Fatalf("seed solved submission: %v", err)
 	}
 }
 

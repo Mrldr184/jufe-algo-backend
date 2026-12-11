@@ -15,8 +15,6 @@ import (
 	"context"
 	"io"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -44,8 +42,9 @@ func (itIDs) NewID() (string, error) {
 	return id.String(), nil
 }
 
-// newStack boots a throwaway database, applies the baseline migration and wires
-// the real db.DB transaction facade into the ingest use case.
+// newStack boots a throwaway database, applies the full migration chain (00005
+// drops the derived tables and creates platform_snapshots + the two views) and
+// wires the real db.DB transaction facade into the ingest use case.
 func newStack(t *testing.T, now time.Time) (*app.IngestService, *repo.Repo, *pgxpool.Pool) {
 	t.Helper()
 	_ = testutil.RequirePostgres(t, "OJD ingest idempotency / zero-fake-row")
@@ -53,20 +52,13 @@ func newStack(t *testing.T, now time.Time) (*app.IngestService, *repo.Repo, *pgx
 	defer cancel()
 
 	dsn := testutil.NewTestDatabase(t)
-	migration := filepath.Join(testutil.ModuleRoot(t), "migrations", "00001_init.sql")
-	sqlBytes, err := os.ReadFile(migration)
-	if err != nil {
-		t.Fatalf("read migration: %v", err)
-	}
+	testutil.ApplyMigrations(t, dsn)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	database, err := db.New(ctx, db.Config{URL: dsn}, logger)
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
 	t.Cleanup(database.Close)
-	if _, err := database.Pool().Exec(ctx, string(sqlBytes)); err != nil {
-		t.Fatalf("apply migration: %v", err)
-	}
 	store := repo.New(database.Pool())
 	ingest := app.NewIngestService(store, database, itClock{now: now}, itIDs{})
 	return ingest, store, database.Pool()
@@ -132,7 +124,7 @@ func TestIntegrationIngestIsIdempotent(t *testing.T) {
 		t.Fatalf("first ingest: %v", err)
 	}
 	firstStats := statsSnapshot(t, store, userID)
-	firstSubs, firstSolved := countRows(t, pool, "submissions", userID), countRows(t, pool, "solved_problems", userID)
+	firstSubs, firstSolved := countRows(t, pool, "submissions", userID), countRows(t, pool, "v_solved_problems", userID)
 
 	if _, err := ingest.Ingest(ctx, batch); err != nil {
 		t.Fatalf("second ingest (replay): %v", err)
@@ -141,17 +133,17 @@ func TestIntegrationIngestIsIdempotent(t *testing.T) {
 	if firstSubs != countRows(t, pool, "submissions", userID) {
 		t.Fatalf("replay changed submissions rows: %d -> %d", firstSubs, countRows(t, pool, "submissions", userID))
 	}
-	if firstSolved != countRows(t, pool, "solved_problems", userID) {
-		t.Fatalf("replay changed solved rows: %d -> %d", firstSolved, countRows(t, pool, "solved_problems", userID))
+	if firstSolved != countRows(t, pool, "v_solved_problems", userID) {
+		t.Fatalf("replay changed solved rows: %d -> %d", firstSolved, countRows(t, pool, "v_solved_problems", userID))
 	}
 	if firstSubs != 3 || firstSolved != 2 {
 		t.Fatalf("unexpected first-run rows: submissions=%d solved=%d", firstSubs, firstSolved)
 	}
 	first, second := firstStats["CODEFORCES"], secondStats["CODEFORCES"]
-	if second.TotalSubmits != first.TotalSubmits || second.ACSubmits != first.ACSubmits || second.TotalAC != first.TotalAC {
+	if second.Submits != first.Submits || second.ACSubmits != first.ACSubmits || second.Solved != first.Solved {
 		t.Fatalf("replay changed stats: first=%+v second=%+v", first, second)
 	}
-	if second.TotalSubmits != 3 || second.ACSubmits != 2 || second.TotalAC != 2 {
+	if second.Submits != 3 || second.ACSubmits != 2 || second.Solved != 2 {
 		t.Fatalf("unexpected stats: %+v", second)
 	}
 }
@@ -165,7 +157,6 @@ func TestIntegrationLeetCodeWritesNoFakeRows(t *testing.T) {
 	batch := app.IngestInput{UserID: userID, Platform: "LEETCODE", FullHistory: true,
 		Submissions: submissionsBatch(),
 		Aggregate:   &app.AggregateStat{Platform: "LEETCODE", TotalAC: 120, TotalSubmits: 300, ACSubmits: 120},
-		Daily:       []app.DailyStat{{Platform: "LEETCODE", Date: time.Date(2026, 1, 1, 0, 0, 0, 0, domain.Shanghai), Submits: 7}},
 	}
 	if _, err := ingest.Ingest(ctx, batch); err != nil {
 		t.Fatalf("ingest: %v", err)
@@ -173,11 +164,11 @@ func TestIntegrationLeetCodeWritesNoFakeRows(t *testing.T) {
 	if subs := countRows(t, pool, "submissions", userID); subs != 0 {
 		t.Fatalf("LeetCode wrote %d synthetic submission rows; must be 0", subs)
 	}
-	if solved := countRows(t, pool, "solved_problems", userID); solved != 0 {
+	if solved := countRows(t, pool, "v_solved_problems", userID); solved != 0 {
 		t.Fatalf("LeetCode wrote %d synthetic solved rows; must be 0", solved)
 	}
 	stats := statsSnapshot(t, store, userID)["LEETCODE"]
-	if stats.TotalAC != 120 || stats.TotalSubmits != 300 {
+	if stats.Solved != 120 || stats.Submits != 300 {
 		t.Fatalf("aggregate not applied: %+v", stats)
 	}
 }
@@ -200,13 +191,13 @@ func TestIntegrationAggregateUsesGreatest(t *testing.T) {
 		return statsSnapshot(t, store, userID)["LEETCODE"]
 	}
 
-	if got := run(100, 300); got.TotalAC != 100 {
-		t.Fatalf("first total_ac = %d", got.TotalAC)
+	if got := run(100, 300); got.Solved != 100 {
+		t.Fatalf("first total_ac = %d", got.Solved)
 	}
-	if got := run(80, 250); got.TotalAC != 100 || got.TotalSubmits != 300 {
+	if got := run(80, 250); got.Solved != 100 || got.Submits != 300 {
 		t.Fatalf("GREATEST failed on lower replay: %+v", got)
 	}
-	if got := run(140, 350); got.TotalAC != 140 || got.TotalSubmits != 350 {
+	if got := run(140, 350); got.Solved != 140 || got.Submits != 350 {
 		t.Fatalf("GREATEST failed on growth: %+v", got)
 	}
 }
@@ -230,11 +221,11 @@ func TestIntegrationShanghaiWeekBoundary(t *testing.T) {
 		t.Fatalf("ingest: %v", err)
 	}
 	from, to := domain.StartOfPeriod("WEEK", now)
-	ac, err := store.CountPeriodAC(ctx, userID, from, to)
+	totals, err := store.PeriodTotals(ctx, userID, from, to)
 	if err != nil {
 		t.Fatalf("count week ac: %v", err)
 	}
-	if ac != 1 {
+	if ac := totals.Solved; ac != 1 {
 		t.Fatalf("week ac = %d, want 1 (cross-year Monday boundary)", ac)
 	}
 	days, err := store.AggregateSubmitDays(ctx, userID,

@@ -3,8 +3,9 @@
 package integration_test
 
 // Group D — DDL structure assertions against the database built by migrate.
-// Spec: 07 §0/§1/§3 (12 schemas, 45 tables, 0 views, 19 intra-schema FKs),
-// ADR-008:12 (no DB-side UUID generation), ADR-019:13 (no views),
+// Spec: 07 §0/§1/§3 (12 schemas, 43 tables + 2 ojdata read-model views, 19 intra-schema FKs),
+// ADR-008:12 (no DB-side UUID generation), ADR-019 (no cross-domain views) narrowed by
+// ADR-029 (ojdata read model = v_platform_totals / v_solved_problems),
 // W0-05 review R-1~R-4 (4 redundant indexes removed) and 07:202/07:250 (CHECK + composite FK).
 
 import (
@@ -51,15 +52,15 @@ func TestSchemaSetExact(t *testing.T) {
 	}
 }
 
-// TestBusinessTableCount covers 07:14「45 业务表」and the per-schema distribution.
+// TestBusinessTableCount covers 07:14「43 业务表 + 2 视图」and the per-schema distribution.
 func TestBusinessTableCount(t *testing.T) {
 	conn := connect(t, migratedDSN(t))
 	total := scalarInt(t, conn, "SELECT count(*) FROM pg_tables WHERE schemaname = ANY($1)", businessSchemas)
-	if total != 45 {
-		t.Fatalf("business table count = %d, want 45 (07:14)", total)
+	if total != 43 {
+		t.Fatalf("business table count = %d, want 43 (07:14)", total)
 	}
 	wantDistribution := map[string]int{
-		"platform": 2, "iam": 1, "org": 4, "team": 3, "oj": 7, "ojdata": 10,
+		"platform": 2, "iam": 1, "org": 4, "team": 3, "oj": 7, "ojdata": 8,
 		"task": 5, "culture": 5, "content": 5, "export": 1, "ops": 2,
 	}
 	for schema, want := range wantDistribution {
@@ -70,12 +71,33 @@ func TestBusinessTableCount(t *testing.T) {
 	}
 }
 
-// TestNoViews covers ADR-019:13 / 07:296: read models are tables, never v_* views.
-func TestNoViews(t *testing.T) {
+// TestOnlyDomainReadModelViews covers ADR-029 (收窄 ADR-019 决定第 1 条为「不建跨域只读视图」):
+// the only allowed views are ojdata.v_platform_totals / ojdata.v_solved_problems, and their
+// column sets are the 08 §1 read model (no derived-table columns may sneak back in).
+func TestOnlyDomainReadModelViews(t *testing.T) {
 	conn := connect(t, migratedDSN(t))
-	views := stringSet(t, conn, "SELECT schemaname || '.' || viewname FROM pg_views WHERE schemaname = ANY($1)", businessSchemas)
-	if len(views) != 0 {
-		t.Fatalf("views found %v, want none (ADR-019 不建只读视图)", views)
+	got := stringSet(t, conn, "SELECT schemaname || '.' || viewname FROM pg_views WHERE schemaname = ANY($1)", businessSchemas)
+	want := map[string][]string{
+		"ojdata.v_platform_totals": {"ac_submits", "platform", "solved", "submits", "user_id"},
+		"ojdata.v_solved_problems": {"first_ac_at", "platform", "problem_key", "problem_name", "user_id"},
+	}
+	for name, columns := range want {
+		if !got[name] {
+			t.Errorf("view %q missing; ADR-029 allows exactly the two ojdata read-model views", name)
+			continue
+		}
+		actual := stringSet(t, conn, "SELECT column_name FROM information_schema.columns WHERE table_schema = 'ojdata' AND table_name = $1", strings.TrimPrefix(name, "ojdata."))
+		for _, column := range columns {
+			if !actual[column] {
+				t.Errorf("%s missing column %q (08 §1)", name, column)
+			}
+		}
+		if len(actual) != len(columns) {
+			t.Errorf("%s columns = %v, want exactly %v (08 §1)", name, actual, columns)
+		}
+	}
+	if len(got) != len(want) {
+		t.Fatalf("views found %v, want exactly %v (ADR-029；跨域只读视图仍禁止)", got, want)
 	}
 }
 
@@ -121,12 +143,23 @@ func TestRemovedRedundantIndexesStayRemoved(t *testing.T) {
 			t.Errorf("index %q still exists; it was removed in W0-05 rev3 (M1)", name)
 		}
 	}
-	kept := []string{"uq_team_members_user", "idx_students_admin_class", "idx_students_elective_class", "idx_roster_imports_created", "idx_solved_problems_platform_problem", "idx_users_role_status"}
+	kept := []string{"uq_team_members_user", "idx_students_admin_class", "idx_students_elective_class", "idx_roster_imports_created", "idx_submissions_user_platform_ac", "idx_users_role_status"}
 	for _, name := range kept {
 		found := scalarInt(t, conn, "SELECT count(*) FROM pg_indexes WHERE schemaname = ANY($1) AND indexname = $2", businessSchemas, name)
 		if found == 0 {
 			t.Errorf("index %q is missing but must be kept — the deletion went too far", name)
 		}
+	}
+	// 00005 §4.3: 任务判定 / 成就 / 导出点查用 AC 部分索引（partial WHERE verdict='AC'）。
+	var definition string
+	if err := conn.QueryRow(t.Context(), "SELECT indexdef FROM pg_indexes WHERE schemaname = 'ojdata' AND indexname = 'idx_submissions_user_platform_ac'").Scan(&definition); err != nil {
+		t.Fatalf("read idx_submissions_user_platform_ac: %v", err)
+	}
+	if !strings.Contains(definition, "(user_id, platform, problem_key)") {
+		t.Errorf("idx_submissions_user_platform_ac columns = %q, want (user_id, platform, problem_key) (00005 §4.3)", definition)
+	}
+	if !strings.Contains(definition, "WHERE") || !strings.Contains(definition, "verdict") || !strings.Contains(definition, "'AC'") {
+		t.Errorf("idx_submissions_user_platform_ac must be partial WHERE verdict='AC', got %q (00005 §4.3)", definition)
 	}
 }
 

@@ -50,8 +50,10 @@ func OJPlatform(code string) (ojkit.Platform, bool) {
 	return "", false
 }
 
-// IsAggregateOnly reports platforms with life-time aggregates but no full
-// submission history (currently only LeetCode, 08 §1 力扣例外).
+// IsAggregateOnly reports platforms without a submission stream (currently only
+// LeetCode, 08 §1 力扣例外). It decides exactly one thing: whether the platform
+// contributes submission rows (window metrics / heatmap / recent list / WEEK
+// ranking). CAREER totals still include it through the snapshot view (08 §1.1).
 func IsAggregateOnly(p ojkit.Platform) bool { return p == ojkit.LeetCode }
 
 // ExcludedHistoryPlatforms lists platforms that never contribute submission rows.
@@ -219,27 +221,6 @@ func HeatmapCounting(from, to time.Time, rows map[string]int64) []DayCount {
 type DayCount struct {
 	Date  time.Time
 	Count int64
-}
-
-// CareerAC applies the metric catalog rule (08 §1): non-LeetCode solved rows
-// plus GREATEST(LeetCode aggregate total_ac, LeetCode solved rows).
-func CareerAC(nonLeetCodeSolved int64, leetCodeTotalAC int64, leetCodeSolved int64) int64 {
-	leetcode := leetCodeTotalAC
-	if leetCodeSolved > leetcode {
-		leetcode = leetCodeSolved
-	}
-	return nonLeetCodeSolved + leetcode
-}
-
-// ACRate applies the 08 §1 period_ac_rate caliber: AC submission rows over period
-// submission rows (both submit-level). A zero denominator returns nil so the API
-// emits null instead of a fabricated 0.
-func ACRate(acSubmits, submits int64) *float64 {
-	if submits <= 0 {
-		return nil
-	}
-	rate := float64(acSubmits) / float64(submits)
-	return &rate
 }
 
 // Availability describes which dimensions are trustworthy (08 §1 力扣例外).

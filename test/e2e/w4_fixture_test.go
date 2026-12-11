@@ -152,28 +152,19 @@ func w4DBCount(t *testing.T, conn *pgx.Conn, query string, args ...any) int {
 	return int(value)
 }
 
-// w4CareerACFromDB 按 08 §1 career_ac 口径直接读事实表（用于交叉验证排行榜分数）：
-// 非力扣 solved 行数 + GREATEST(力扣 platform_stats.total_ac, 力扣 solved 行数)。
-func w4CareerACFromDB(t *testing.T, conn *pgx.Conn, userID string) int {
+// w4CareerSolvedFromDB 按 08 §1 口径直接读视图（用于交叉验证排行榜分数）：
+// 生涯已解决题数 = sum(v_platform_totals.solved)；力扣部分已由视图按快照夹取。
+func w4CareerSolvedFromDB(t *testing.T, conn *pgx.Conn, userID string) int {
 	t.Helper()
 	return w4DBCount(t, conn, `
-		SELECT
-		    (SELECT count(*) FROM ojdata.solved_problems WHERE user_id = $1::uuid AND platform <> 'LEETCODE')
-		  + GREATEST(
-		      COALESCE((SELECT max(total_ac) FROM ojdata.platform_stats
-		                WHERE user_id = $1::uuid AND platform = 'LEETCODE'), 0),
-		      (SELECT count(*) FROM ojdata.solved_problems
-		       WHERE user_id = $1::uuid AND platform = 'LEETCODE')
-		    )`, userID)
+		SELECT COALESCE(sum(solved), 0) FROM ojdata.v_platform_totals WHERE user_id = $1::uuid`, userID)
 }
 
-func w4InsertSolved(t *testing.T, conn *pgx.Conn, userID, platform, key string, firstAC time.Time) {
+// w4InsertACSubmission 写一条「已 AC」事实；已解决题数与 first_ac_at 由视图
+// v_solved_problems / v_platform_totals 现算，夹具不再写任何派生表。
+func w4InsertACSubmission(t *testing.T, conn *pgx.Conn, userID, platform, externalID, key string, at time.Time) {
 	t.Helper()
-	w4Exec(t, conn, `
-		INSERT INTO ojdata.solved_problems (user_id, platform, problem_key, problem_name, first_ac_at)
-		VALUES ($1::uuid, $2, $3, '', $4)
-		ON CONFLICT (user_id, platform, problem_key) DO NOTHING`,
-		userID, platform, key, firstAC.UTC())
+	w4InsertSubmission(t, conn, userID, platform, externalID, key, "AC", at)
 }
 
 func w4InsertSubmission(t *testing.T, conn *pgx.Conn, userID, platform, externalID, key, verdict string, at time.Time) {
@@ -184,13 +175,16 @@ func w4InsertSubmission(t *testing.T, conn *pgx.Conn, userID, platform, external
 		newW4UUID(t), userID, platform, externalID, key, verdict, at.UTC())
 }
 
-func w4InsertPlatformStat(t *testing.T, conn *pgx.Conn, userID, platform string, totalAC int) {
+// w4InsertPlatformSnapshot 写一条无流水平台的官方快照（platform_snapshots 追加型）；
+// 三数由视图 v_platform_totals 取 max 并夹取（ac>=solved、submits>=ac）。
+func w4InsertPlatformSnapshot(t *testing.T, conn *pgx.Conn, userID, platform string,
+	totalAC, acSubmits, totalSubmits int, observedAt time.Time) {
 	t.Helper()
 	w4Exec(t, conn, `
-		INSERT INTO ojdata.platform_stats (user_id, platform, total_ac, total_submits, ac_submits)
-		VALUES ($1::uuid, $2, $3, 0, 0)
-		ON CONFLICT (user_id, platform) DO UPDATE SET total_ac = EXCLUDED.total_ac`,
-		userID, platform, totalAC)
+		INSERT INTO ojdata.platform_snapshots (user_id, platform, observed_at, total_ac, ac_submits, total_submits)
+		VALUES ($1::uuid, $2, $3, $4, $5, $6)
+		ON CONFLICT (user_id, platform, observed_at) DO NOTHING`,
+		userID, platform, observedAt.UTC(), totalAC, acSubmits, totalSubmits)
 }
 
 // w4WeekStart 返回 Asia/Shanghai 本周一 00:00 的时刻（08 §1 week_ac 窗口左端）。

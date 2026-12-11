@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -119,8 +120,9 @@ func seedAll(ctx context.Context, pool *pgxpool.Pool, cfg Config, started time.T
 	return fx, nil
 }
 
-// ensureBaseline applies migrations/00001_init.sql only when iam.users is absent.
-// The migration is itself idempotent (CREATE ... IF NOT EXISTS).
+// ensureBaseline applies the whole migrations/ chain when iam.users is absent.
+// The migrations are themselves idempotent (CREATE ... IF NOT EXISTS)；00005 删除
+// 派生表并创建 platform_snapshots + 两个视图，只灌 00001 会让读侧（视图）全红。
 func ensureBaseline(ctx context.Context, pool *pgxpool.Pool) (bool, error) {
 	var exists bool
 	err := pool.QueryRow(ctx, `
@@ -137,12 +139,25 @@ SELECT EXISTS (
 	if err != nil {
 		return false, err
 	}
-	raw, err := os.ReadFile(filepath.Join(root, "migrations", "00001_init.sql"))
+	paths, err := filepath.Glob(filepath.Join(root, "migrations", "*.sql"))
 	if err != nil {
-		return false, fmt.Errorf("perfseed: read baseline migration: %w", err)
+		return false, fmt.Errorf("perfseed: list migrations: %w", err)
 	}
-	if _, err := pool.Exec(ctx, stripGoose(string(raw))); err != nil {
-		return false, fmt.Errorf("perfseed: apply baseline migration: %w", err)
+	if len(paths) == 0 {
+		return false, fmt.Errorf("perfseed: no migrations found under %s", filepath.Join(root, "migrations"))
+	}
+	sort.Strings(paths)
+	var script strings.Builder
+	for _, path := range paths {
+		raw, readErr := os.ReadFile(path)
+		if readErr != nil {
+			return false, fmt.Errorf("perfseed: read migration %s: %w", path, readErr)
+		}
+		script.WriteString(stripGoose(string(raw)))
+		script.WriteString("\n")
+	}
+	if _, err := pool.Exec(ctx, script.String()); err != nil {
+		return false, fmt.Errorf("perfseed: apply baseline migrations: %w", err)
 	}
 	return true, nil
 }
@@ -163,7 +178,7 @@ func cleanupFixture(ctx context.Context, pool *pgxpool.Pool) error {
 	if len(ids) > 0 {
 		userSteps := []string{
 			`DELETE FROM ojdata.submissions WHERE user_id = ANY($1::uuid[])`,
-			`DELETE FROM ojdata.solved_problems WHERE user_id = ANY($1::uuid[])`,
+			`DELETE FROM ojdata.platform_snapshots WHERE user_id = ANY($1::uuid[])`,
 			`DELETE FROM team.team_members WHERE user_id = ANY($1::uuid[])`,
 			`DELETE FROM org.memberships WHERE user_id = ANY($1::uuid[])`,
 		}
@@ -219,7 +234,7 @@ func perfUserIDs(ctx context.Context, pool *pgxpool.Pool) ([]uuid.UUID, error) {
 func analyzeFixture(ctx context.Context, pool *pgxpool.Pool) error {
 	tables := []string{
 		"iam.users", "org.classes", "org.memberships", "team.teams", "team.team_members",
-		"ojdata.submissions", "ojdata.solved_problems",
+		"ojdata.submissions", "ojdata.platform_snapshots",
 		"task.tasks", "task.task_items", "task.task_targets", "task.task_checks",
 	}
 	for _, table := range tables {
@@ -254,7 +269,7 @@ func fixtureCounts(ctx context.Context, pool *pgxpool.Pool) ([]CountRow, error) 
 		{"team_members", `SELECT count(*) FROM team.team_members tm JOIN iam.users u ON u.id = tm.user_id WHERE starts_with(u.username, $1)`, UserPrefix},
 		{"submissions", `SELECT count(*) FROM ojdata.submissions s JOIN iam.users u ON u.id = s.user_id WHERE starts_with(u.username, $1)`, UserPrefix},
 		{"ac_submissions", `SELECT count(*) FROM ojdata.submissions s JOIN iam.users u ON u.id = s.user_id WHERE starts_with(u.username, $1) AND s.verdict = 'AC'`, UserPrefix},
-		{"solved_problems", `SELECT count(*) FROM ojdata.solved_problems p JOIN iam.users u ON u.id = p.user_id WHERE starts_with(u.username, $1)`, UserPrefix},
+		{"solved_problems(view)", `SELECT count(*) FROM ojdata.v_solved_problems p JOIN iam.users u ON u.id = p.user_id WHERE starts_with(u.username, $1)`, UserPrefix},
 		{"tasks", `SELECT count(*) FROM task.tasks WHERE starts_with(title, $1)`, TaskPrefix},
 		{"task_items", `SELECT count(*) FROM task.task_items i JOIN task.tasks t ON t.id = i.task_id WHERE starts_with(t.title, $1)`, TaskPrefix},
 		{"task_targets", `SELECT count(*) FROM task.task_targets g JOIN task.tasks t ON t.id = g.task_id WHERE starts_with(t.title, $1)`, TaskPrefix},

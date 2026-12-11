@@ -233,10 +233,11 @@ func TestG05ProblemsResolve(t *testing.T) {
 	_ = testutil.RequirePostgres(t, "G-05 problems/resolve")
 	f := newW4PermFixture(t)
 
-	// 无写库：请求前后所有 OJD 事实表行数不变。
+	// 无写库：请求前后所有 OJD 事实表行数不变（00005 后只剩事实表：submissions +
+	// platform_snapshots，派生三表已删除）。
 	countTables := []string{
-		"ojdata.submissions", "ojdata.solved_problems", "ojdata.platform_stats",
-		"ojdata.platform_daily_stats", "ojdata.contest_participations", "ojdata.achievement_unlocks",
+		"ojdata.submissions", "ojdata.platform_snapshots",
+		"ojdata.contest_participations", "ojdata.achievement_unlocks",
 	}
 	before := tableCounts(t, f, countTables)
 

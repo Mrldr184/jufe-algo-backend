@@ -70,8 +70,7 @@ func (s *PluginSyncService) validateCreate(ctx context.Context, in CreatePluginS
 	if err := domain.ValidatePluginPlatform(platform); err != nil {
 		return PluginAuthorization{}, "", "", err
 	}
-	if auth.Status != pluginAuthorizationActive || auth.RevokedAt != nil ||
-		auth.ExpiresAt == nil || !auth.ExpiresAt.After(s.clock.Now()) || auth.Platform != platform {
+	if !auth.Syncable(s.clock.Now()) || auth.Platform != platform {
 		return PluginAuthorization{}, "", "", ErrPluginSyncAuthorizationInvalid
 	}
 	requestID := strings.TrimSpace(in.RequestID)

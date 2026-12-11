@@ -40,6 +40,17 @@ type PluginAuthorization struct {
 	CreatedAt     time.Time
 }
 
+// Syncable reports whether the authorization currently grants a usable device
+// token: ACTIVE, not revoked, and not expired (08 §2.8-2: the token lives 90
+// days). It is the rule the plugin sync start applies, so an authorization that
+// can no longer start a sync cannot keep its platform bound either.
+func (a PluginAuthorization) Syncable(now time.Time) bool {
+	if a.Status != pluginAuthorizationActive || a.RevokedAt != nil {
+		return false
+	}
+	return a.ExpiresAt != nil && a.ExpiresAt.After(now)
+}
+
 // PluginStore is the persistence port for plugin authorizations (tx-aware via ctx).
 type PluginStore interface {
 	// LockSlot takes the transaction-scoped advisory lock of one (user, platform)

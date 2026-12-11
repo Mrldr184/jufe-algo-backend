@@ -96,6 +96,29 @@ func (q *Queries) AggregateSubmitDays(ctx context.Context, arg AggregateSubmitDa
 	return items, nil
 }
 
+const careerTotals = `-- name: CareerTotals :one
+SELECT COALESCE(sum(solved), 0)::bigint    AS solved,
+       COALESCE(sum(ac_submits), 0)::bigint AS ac_submits,
+       COALESCE(sum(submits), 0)::bigint    AS submits
+FROM ojdata.v_platform_totals
+WHERE user_id = $1::uuid
+`
+
+type CareerTotalsRow struct {
+	Solved    int64 `json:"solved"`
+	AcSubmits int64 `json:"ac_submits"`
+	Submits   int64 `json:"submits"`
+}
+
+// ── 读：statistics / heatmap / platforms（派生全用视图，见 08 §1.1）──────
+// CareerTotals：一条 SUM 取生涯三数（力扣已在视图里按 08 §1.1 夹取，含在内）。
+func (q *Queries) CareerTotals(ctx context.Context, userID uuid.UUID) (CareerTotalsRow, error) {
+	row := q.db.QueryRow(ctx, careerTotals, userID)
+	var i CareerTotalsRow
+	err := row.Scan(&i.Solved, &i.AcSubmits, &i.Submits)
+	return i, err
+}
+
 const countActiveDays = `-- name: CountActiveDays :one
 SELECT count(DISTINCT (submitted_at AT TIME ZONE 'Asia/Shanghai')::date)::bigint
 FROM ojdata.submissions
@@ -117,152 +140,28 @@ func (q *Queries) CountActiveDays(ctx context.Context, arg CountActiveDaysParams
 	return column_1, err
 }
 
-const countPeriodAC = `-- name: CountPeriodAC :one
-SELECT count(*)::bigint FROM (
-    SELECT DISTINCT platform, problem_key
-    FROM ojdata.submissions
-    WHERE user_id = $1::uuid
-      AND verdict = 'AC'
-      AND submitted_at >= $2::timestamptz
-      AND submitted_at < $3::timestamptz
-      AND platform <> 'LEETCODE'
-) x
-`
-
-type CountPeriodACParams struct {
-	UserID uuid.UUID `json:"user_id"`
-	FromAt time.Time `json:"from_at"`
-	ToAt   time.Time `json:"to_at"`
-}
-
-func (q *Queries) CountPeriodAC(ctx context.Context, arg CountPeriodACParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countPeriodAC, arg.UserID, arg.FromAt, arg.ToAt)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
-const countPeriodACSubmits = `-- name: CountPeriodACSubmits :one
-SELECT count(*)::bigint FROM ojdata.submissions
-WHERE user_id = $1::uuid
-  AND verdict = 'AC'
-  AND submitted_at >= $2::timestamptz
-  AND submitted_at < $3::timestamptz
-  AND platform <> 'LEETCODE'
-`
-
-type CountPeriodACSubmitsParams struct {
-	UserID uuid.UUID `json:"user_id"`
-	FromAt time.Time `json:"from_at"`
-	ToAt   time.Time `json:"to_at"`
-}
-
-// CountPeriodACSubmits 是 period_ac_rate 的分子（08 §1）：与 CountPeriodAC 同一
-// user/窗口/verdict/platform 过滤，但数 AC 提交行而不是 distinct 题目。
-func (q *Queries) CountPeriodACSubmits(ctx context.Context, arg CountPeriodACSubmitsParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countPeriodACSubmits, arg.UserID, arg.FromAt, arg.ToAt)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
-const countPeriodSubmissions = `-- name: CountPeriodSubmissions :one
-SELECT count(*)::bigint FROM ojdata.submissions
-WHERE user_id = $1::uuid
-  AND submitted_at >= $2::timestamptz
-  AND submitted_at < $3::timestamptz
-`
-
-type CountPeriodSubmissionsParams struct {
-	UserID uuid.UUID `json:"user_id"`
-	FromAt time.Time `json:"from_at"`
-	ToAt   time.Time `json:"to_at"`
-}
-
-func (q *Queries) CountPeriodSubmissions(ctx context.Context, arg CountPeriodSubmissionsParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countPeriodSubmissions, arg.UserID, arg.FromAt, arg.ToAt)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
-const countPeriodSubmissionsNonLeetCode = `-- name: CountPeriodSubmissionsNonLeetCode :one
-SELECT count(*)::bigint FROM ojdata.submissions
-WHERE user_id = $1::uuid
-  AND submitted_at >= $2::timestamptz
-  AND submitted_at < $3::timestamptz
-  AND platform <> 'LEETCODE'
-`
-
-type CountPeriodSubmissionsNonLeetCodeParams struct {
-	UserID uuid.UUID `json:"user_id"`
-	FromAt time.Time `json:"from_at"`
-	ToAt   time.Time `json:"to_at"`
-}
-
-// CountPeriodSubmissionsNonLeetCode 是 period_ac_rate 的分母（08 §1）：与
-// CountPeriodACSubmits 同一 submissions 源与窗口过滤，只是不限 verdict；排除力扣。
-// 刻意不复用 period_submits——后者含力扣平台日汇总，会把率算低。
-func (q *Queries) CountPeriodSubmissionsNonLeetCode(ctx context.Context, arg CountPeriodSubmissionsNonLeetCodeParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countPeriodSubmissionsNonLeetCode, arg.UserID, arg.FromAt, arg.ToAt)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
-const countSolvedProblems = `-- name: CountSolvedProblems :one
-SELECT count(*)::bigint FROM ojdata.solved_problems WHERE user_id = $1::uuid
-`
-
-// ── 读：statistics / heatmap / platforms ──────────────────────────────
-func (q *Queries) CountSolvedProblems(ctx context.Context, userID uuid.UUID) (int64, error) {
-	row := q.db.QueryRow(ctx, countSolvedProblems, userID)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
-const countSolvedProblemsByPlatform = `-- name: CountSolvedProblemsByPlatform :one
-SELECT count(*)::bigint FROM ojdata.solved_problems
-WHERE user_id = $1::uuid AND platform = $2::text
-`
-
-type CountSolvedProblemsByPlatformParams struct {
-	UserID   uuid.UUID `json:"user_id"`
-	Platform string    `json:"platform"`
-}
-
-func (q *Queries) CountSolvedProblemsByPlatform(ctx context.Context, arg CountSolvedProblemsByPlatformParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countSolvedProblemsByPlatform, arg.UserID, arg.Platform)
-	var column_1 int64
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
 const getPlatformStats = `-- name: GetPlatformStats :many
-SELECT user_id, platform, total_ac, total_submits, ac_submits, recent_logs_source, updated_at
-FROM ojdata.platform_stats
+SELECT user_id, platform, solved, ac_submits, submits
+FROM ojdata.v_platform_totals
 WHERE user_id = $1::uuid
 ORDER BY platform
 `
 
-func (q *Queries) GetPlatformStats(ctx context.Context, userID uuid.UUID) ([]OjdataPlatformStat, error) {
+func (q *Queries) GetPlatformStats(ctx context.Context, userID uuid.UUID) ([]OjdataVPlatformTotal, error) {
 	rows, err := q.db.Query(ctx, getPlatformStats, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []OjdataPlatformStat{}
+	items := []OjdataVPlatformTotal{}
 	for rows.Next() {
-		var i OjdataPlatformStat
+		var i OjdataVPlatformTotal
 		if err := rows.Scan(
 			&i.UserID,
 			&i.Platform,
-			&i.TotalAc,
-			&i.TotalSubmits,
+			&i.Solved,
 			&i.AcSubmits,
-			&i.RecentLogsSource,
-			&i.UpdatedAt,
+			&i.Submits,
 		); err != nil {
 			return nil, err
 		}
@@ -300,63 +199,40 @@ func (q *Queries) GetSubmission(ctx context.Context, id uuid.UUID) (OjdataSubmis
 	return i, err
 }
 
-const insertSolvedProblem = `-- name: InsertSolvedProblem :exec
-INSERT INTO ojdata.solved_problems (user_id, platform, problem_key, problem_name, first_ac_at)
-VALUES (
+const insertPlatformSnapshot = `-- name: InsertPlatformSnapshot :exec
+INSERT INTO ojdata.platform_snapshots (
+    user_id, platform, observed_at, total_ac, ac_submits, total_submits, recent_logs_source
+) VALUES (
     $1::uuid, $2::text,
-    $3::text, $4::text,
-    $5::timestamptz
-) ON CONFLICT (user_id, platform, problem_key) DO NOTHING
+    $3::timestamptz, $4::bigint,
+    $5::bigint, $6::bigint,
+    $7::text
+) ON CONFLICT (user_id, platform, observed_at) DO NOTHING
 `
 
-type InsertSolvedProblemParams struct {
-	UserID      uuid.UUID `json:"user_id"`
-	Platform    string    `json:"platform"`
-	ProblemKey  string    `json:"problem_key"`
-	ProblemName string    `json:"problem_name"`
-	FirstAcAt   time.Time `json:"first_ac_at"`
+type InsertPlatformSnapshotParams struct {
+	UserID           uuid.UUID   `json:"user_id"`
+	Platform         string      `json:"platform"`
+	ObservedAt       time.Time   `json:"observed_at"`
+	TotalAc          int64       `json:"total_ac"`
+	AcSubmits        int64       `json:"ac_submits"`
+	TotalSubmits     int64       `json:"total_submits"`
+	RecentLogsSource pgtype.Text `json:"recent_logs_source"`
 }
 
-func (q *Queries) InsertSolvedProblem(ctx context.Context, arg InsertSolvedProblemParams) error {
-	_, err := q.db.Exec(ctx, insertSolvedProblem,
+// 无流水平台的官方快照（力扣）：追加不覆盖，同一 (user, platform, observed_at) 重放是 no-op；
+// 降级 / 抖动 / 返回 0 都无害，视图对每个 (user, platform) 取 max（08 §1.1 夹取）。
+func (q *Queries) InsertPlatformSnapshot(ctx context.Context, arg InsertPlatformSnapshotParams) error {
+	_, err := q.db.Exec(ctx, insertPlatformSnapshot,
 		arg.UserID,
 		arg.Platform,
-		arg.ProblemKey,
-		arg.ProblemName,
-		arg.FirstAcAt,
+		arg.ObservedAt,
+		arg.TotalAc,
+		arg.AcSubmits,
+		arg.TotalSubmits,
+		arg.RecentLogsSource,
 	)
 	return err
-}
-
-const insertSolvedProblemReturning = `-- name: InsertSolvedProblemReturning :one
-INSERT INTO ojdata.solved_problems (user_id, platform, problem_key, problem_name, first_ac_at)
-VALUES (
-    $1::uuid, $2::text,
-    $3::text, $4::text,
-    $5::timestamptz
-) ON CONFLICT (user_id, platform, problem_key) DO NOTHING
-RETURNING user_id
-`
-
-type InsertSolvedProblemReturningParams struct {
-	UserID      uuid.UUID `json:"user_id"`
-	Platform    string    `json:"platform"`
-	ProblemKey  string    `json:"problem_key"`
-	ProblemName string    `json:"problem_name"`
-	FirstAcAt   time.Time `json:"first_ac_at"`
-}
-
-func (q *Queries) InsertSolvedProblemReturning(ctx context.Context, arg InsertSolvedProblemReturningParams) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, insertSolvedProblemReturning,
-		arg.UserID,
-		arg.Platform,
-		arg.ProblemKey,
-		arg.ProblemName,
-		arg.FirstAcAt,
-	)
-	var user_id uuid.UUID
-	err := row.Scan(&user_id)
-	return user_id, err
 }
 
 const insertSubmission = `-- name: InsertSubmission :exec
@@ -387,6 +263,8 @@ type InsertSubmissionParams struct {
 }
 
 // OJD 写入/读取查询（08 §1/§2.5；ADR-018 canonical key 由 ingest 边界负责归一，SQL 不再二次归一）。
+// 只写事实：submissions（完整流水平台）+ platform_snapshots（无流水平台官方快照）。
+// 三数一律读视图 v_platform_totals / v_solved_problems（派生全用视图，库里不存汇总副本）。
 // ── ingest：提交事实（幂等 ON CONFLICT；力扣不写本表）─────────────────────
 func (q *Queries) InsertSubmission(ctx context.Context, arg InsertSubmissionParams) error {
 	_, err := q.db.Exec(ctx, insertSubmission,
@@ -464,36 +342,29 @@ func (q *Queries) LastSubmitAt(ctx context.Context, userID uuid.UUID) (time.Time
 	return submitted_at, err
 }
 
-const listDailyStats = `-- name: ListDailyStats :many
-SELECT user_id, platform, stat_date, submits, updated_at
-FROM ojdata.platform_daily_stats
+const listPlatformSnapshotTimes = `-- name: ListPlatformSnapshotTimes :many
+SELECT platform, max(observed_at)::timestamptz AS observed_at
+FROM ojdata.platform_snapshots
 WHERE user_id = $1::uuid
-  AND stat_date >= $2::date
-  AND stat_date <= $3::date
+GROUP BY platform
 `
 
-type ListDailyStatsParams struct {
-	UserID   uuid.UUID `json:"user_id"`
-	FromDate time.Time `json:"from_date"`
-	ToDate   time.Time `json:"to_date"`
+type ListPlatformSnapshotTimesRow struct {
+	Platform   string    `json:"platform"`
+	ObservedAt time.Time `json:"observed_at"`
 }
 
-func (q *Queries) ListDailyStats(ctx context.Context, arg ListDailyStatsParams) ([]OjdataPlatformDailyStat, error) {
-	rows, err := q.db.Query(ctx, listDailyStats, arg.UserID, arg.FromDate, arg.ToDate)
+// ListPlatformSnapshotTimes：每个快照平台（力扣）最近一次观测时间；无快照的平台不出现。
+func (q *Queries) ListPlatformSnapshotTimes(ctx context.Context, userID uuid.UUID) ([]ListPlatformSnapshotTimesRow, error) {
+	rows, err := q.db.Query(ctx, listPlatformSnapshotTimes, userID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []OjdataPlatformDailyStat{}
+	items := []ListPlatformSnapshotTimesRow{}
 	for rows.Next() {
-		var i OjdataPlatformDailyStat
-		if err := rows.Scan(
-			&i.UserID,
-			&i.Platform,
-			&i.StatDate,
-			&i.Submits,
-			&i.UpdatedAt,
-		); err != nil {
+		var i ListPlatformSnapshotTimesRow
+		if err := rows.Scan(&i.Platform, &i.ObservedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -575,94 +446,33 @@ func (q *Queries) ListSubmissions(ctx context.Context, arg ListSubmissionsParams
 	return items, nil
 }
 
-const recomputeHistoryStats = `-- name: RecomputeHistoryStats :exec
-INSERT INTO ojdata.platform_stats (user_id, platform, total_ac, total_submits, ac_submits, updated_at)
-SELECT
-    $1::uuid,
-    $2::text,
-    (SELECT count(*) FROM ojdata.solved_problems s
-      WHERE s.user_id = $1::uuid AND s.platform = $2::text),
-    (SELECT count(*) FROM ojdata.submissions b
-      WHERE b.user_id = $1::uuid AND b.platform = $2::text),
-    (SELECT count(*) FROM ojdata.submissions b
-      WHERE b.user_id = $1::uuid AND b.platform = $2::text
-        AND b.verdict = 'AC'),
-    now()
-ON CONFLICT (user_id, platform) DO UPDATE SET
-    total_ac = GREATEST(ojdata.platform_stats.total_ac, EXCLUDED.total_ac),
-    total_submits = EXCLUDED.total_submits,
-    ac_submits = EXCLUDED.ac_submits,
-    updated_at = now()
+const periodTotals = `-- name: PeriodTotals :one
+SELECT (count(DISTINCT problem_key) FILTER (WHERE verdict = 'AC'))::bigint AS solved,
+       (count(*) FILTER (WHERE verdict = 'AC'))::bigint                    AS ac_submits,
+       count(*)::bigint                                                    AS submits
+FROM ojdata.submissions
+WHERE user_id = $1::uuid
+  AND submitted_at >= $2::timestamptz
+  AND submitted_at < $3::timestamptz
+  AND platform <> 'LEETCODE'
 `
 
-type RecomputeHistoryStatsParams struct {
-	UserID   uuid.UUID `json:"user_id"`
-	Platform string    `json:"platform"`
+type PeriodTotalsParams struct {
+	UserID uuid.UUID `json:"user_id"`
+	FromAt time.Time `json:"from_at"`
+	ToAt   time.Time `json:"to_at"`
 }
 
-func (q *Queries) RecomputeHistoryStats(ctx context.Context, arg RecomputeHistoryStatsParams) error {
-	_, err := q.db.Exec(ctx, recomputeHistoryStats, arg.UserID, arg.Platform)
-	return err
+type PeriodTotalsRow struct {
+	Solved    int64 `json:"solved"`
+	AcSubmits int64 `json:"ac_submits"`
+	Submits   int64 `json:"submits"`
 }
 
-const upsertAggregateStats = `-- name: UpsertAggregateStats :exec
-INSERT INTO ojdata.platform_stats (
-    user_id, platform, total_ac, total_submits, ac_submits, recent_logs_source, updated_at
-) VALUES (
-    $1::uuid, $2::text,
-    $3::bigint, $4::bigint,
-    $5::bigint, $6::text, now()
-) ON CONFLICT (user_id, platform) DO UPDATE SET
-    total_ac = GREATEST(ojdata.platform_stats.total_ac, EXCLUDED.total_ac),
-    total_submits = GREATEST(ojdata.platform_stats.total_submits, EXCLUDED.total_submits),
-    ac_submits = GREATEST(ojdata.platform_stats.ac_submits, EXCLUDED.ac_submits),
-    recent_logs_source = COALESCE(EXCLUDED.recent_logs_source, ojdata.platform_stats.recent_logs_source),
-    updated_at = now()
-`
-
-type UpsertAggregateStatsParams struct {
-	UserID           uuid.UUID   `json:"user_id"`
-	Platform         string      `json:"platform"`
-	TotalAc          int64       `json:"total_ac"`
-	TotalSubmits     int64       `json:"total_submits"`
-	AcSubmits        int64       `json:"ac_submits"`
-	RecentLogsSource pgtype.Text `json:"recent_logs_source"`
-}
-
-func (q *Queries) UpsertAggregateStats(ctx context.Context, arg UpsertAggregateStatsParams) error {
-	_, err := q.db.Exec(ctx, upsertAggregateStats,
-		arg.UserID,
-		arg.Platform,
-		arg.TotalAc,
-		arg.TotalSubmits,
-		arg.AcSubmits,
-		arg.RecentLogsSource,
-	)
-	return err
-}
-
-const upsertPlatformDailyStat = `-- name: UpsertPlatformDailyStat :exec
-INSERT INTO ojdata.platform_daily_stats (user_id, platform, stat_date, submits, updated_at)
-VALUES ($1::uuid, $2::text,
-        $3::date, $4::int, now())
-ON CONFLICT (user_id, platform, stat_date) DO UPDATE SET
-    submits = GREATEST(ojdata.platform_daily_stats.submits, EXCLUDED.submits),
-    updated_at = now()
-`
-
-type UpsertPlatformDailyStatParams struct {
-	UserID   uuid.UUID `json:"user_id"`
-	Platform string    `json:"platform"`
-	StatDate time.Time `json:"stat_date"`
-	Submits  int32     `json:"submits"`
-}
-
-func (q *Queries) UpsertPlatformDailyStat(ctx context.Context, arg UpsertPlatformDailyStatParams) error {
-	_, err := q.db.Exec(ctx, upsertPlatformDailyStat,
-		arg.UserID,
-		arg.Platform,
-		arg.StatDate,
-		arg.Submits,
-	)
-	return err
+// PeriodTotals：窗口三数直接数流水（力扣无流水、不参与，08 §1.1）。
+func (q *Queries) PeriodTotals(ctx context.Context, arg PeriodTotalsParams) (PeriodTotalsRow, error) {
+	row := q.db.QueryRow(ctx, periodTotals, arg.UserID, arg.FromAt, arg.ToAt)
+	var i PeriodTotalsRow
+	err := row.Scan(&i.Solved, &i.AcSubmits, &i.Submits)
+	return i, err
 }

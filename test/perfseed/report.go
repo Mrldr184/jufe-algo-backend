@@ -133,7 +133,7 @@ func renderConclusion(r *Report) string {
 	fmt.Fprintf(&b, "- 500 用户批量 P95：SolvedKeys %s ms、CountDistinctACInWindow %s ms；单班判定 P95 分别为 %s ms / %s ms。\n",
 		ms(solvedBatch.P95), ms(countBatch.P95), ms(solvedClass.P95), ms(countClass.P95))
 	fmt.Fprintf(&b, "- 全部 %d 条判定/任务查询的 P95 最大值为 %s ms（每查询 25 次采样）。\n", len(r.Latencies), ms(maxP95))
-	b.WriteString("- 关键判定查询在本 fixture 上未出现大表 Seq Scan：SolvedKeys 走 idx_solved_problems_platform_problem，COUNT 走 idx_submissions_user_submitted_ac（AC 部分索引）。\n")
+	b.WriteString("- 关键判定查询在本 fixture 上未出现大表 Seq Scan：SolvedKeys 走视图 v_solved_problems（底层 idx_submissions_user_platform_ac 部分索引），COUNT 走 idx_submissions_user_submitted_ac（AC 部分索引）。\n")
 	b.WriteString("- 唯一规模风险是 task.task_targets 缺少按 (target_type,target_id) 反查的索引；当前小表 seq scan 最优，本次不加索引。\n\n")
 	return b.String()
 }
@@ -149,7 +149,7 @@ func lookupLatency(r *Report, name string) LatencyStats {
 
 func baselineLabel(applied bool) string {
 	if applied {
-		return "本次在空库上应用 migrations/00001_init.sql"
+		return "本次在空库上应用整条 migrations 链（含 00005 视图）"
 	}
 	return "库内已存在基线 schema（未重复应用）"
 }
@@ -164,7 +164,7 @@ func yesNo(value bool) string {
 func riskNotes(r *Report) []string {
 	notes := []string{
 		"- 本次只生成 fixture 与证据，未新增/变更任何索引；索引调整必须另报负责人裁决。",
-		"- ojdata.solved_problems 主键 (user_id, platform, problem_key) 正好覆盖 SolvedKeys 的过滤列；ojdata.submissions 有 (user_id, submitted_at DESC) WHERE verdict='AC' 部分索引与 (user_id, platform, problem_key) 索引。",
+		"- SolvedKeys 读视图 ojdata.v_solved_problems（base 表 ojdata.submissions），走 (user_id, platform, problem_key) WHERE verdict='AC' 部分索引；窗口 COUNT 走 (user_id, submitted_at DESC) WHERE verdict='AC' 部分索引。",
 		"- LeetCode 不写 ojdata.submissions（零假行）；COUNT 的 platform <> 'LEETCODE' 过滤在真实数据上同样生效。",
 	}
 	for _, plan := range r.Plans {

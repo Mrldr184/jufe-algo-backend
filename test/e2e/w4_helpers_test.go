@@ -9,8 +9,8 @@ package e2e_test
 //   · 真迁移 + 真组合根：testutil.Binary 构建 cmd/server，MigrateDatabase 跑 migrate 子命令，
 //     然后以 serve 子进程起服务（真 scs 会话 / 真 session_version / 真 CSRF / 真 problem+json），
 //     测试只通过 Cookie 会话 + X-CSRF-Token 访问 /api；
-//   · 真判定：任务完成度由 TASK 的 Judge→OJD TaskJudgeSource 读 ojdata.solved_problems /
-//     ojdata.submissions；本测试用 SQL 直接写这两张事实表（真实抓取链路不参与 W4，08 §2.11-2）；
+//   · 真判定：任务完成度由 TASK 的 Judge→OJD TaskJudgeSource 读视图 ojdata.v_solved_problems
+//     （底层事实表 ojdata.submissions）；本测试用 SQL 直接写提交流水（真实抓取链路不参与 W4，08 §2.11-2）；
 //   · 真统计：团队统计 GET /api/teams/{id}/statistics 与排行榜 GET /api/rankings?scope=TEAM
 //     都走 OJD 读模型，本测试断言两者同源一致（08 §1 team_stats / ranking 同一口径）。
 //

@@ -78,3 +78,31 @@ func int8Ptr(value pgtype.Int8) *int64 {
 
 // timestampPtr normalizes a nullable timestamp column (already a *time.Time).
 func timestampPtr(value *time.Time) *time.Time { return value }
+
+// sqlMaxInstant normalizes the interface{} that a sqlc-generated
+// max(timestamptz) aggregate returns (sqlc cannot infer the aggregate type; see
+// queries/sync_state.sql) into a UTC pointer. SQL NULL becomes nil.
+func sqlMaxInstant(value any) *time.Time {
+	at, ok := value.(time.Time)
+	if !ok {
+		return nil
+	}
+	utc := at.UTC()
+	return &utc
+}
+
+// latestInstant returns the later of two optional instants, or nil when neither
+// side has a value. It combines the server-side and plugin-side sync watermarks
+// (08 §2.11-8): both record the same fact from different ingestion paths.
+func latestInstant(a, b *time.Time) *time.Time {
+	switch {
+	case a == nil:
+		return b
+	case b == nil:
+		return a
+	case b.After(*a):
+		return b
+	default:
+		return a
+	}
+}

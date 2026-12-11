@@ -60,25 +60,25 @@ type fixtureIDs struct {
 }
 
 type seedFacts struct {
-	SeedDurationMS float64           `json:"seed_duration_ms"`
-	Users          int64             `json:"users"`
-	Students       int64             `json:"students"`
-	Classes        int64             `json:"classes"`
-	Memberships    int64             `json:"memberships"`
-	Teams          int64             `json:"teams"`
-	TeamMembers    int64             `json:"team_members"`
-	Submissions    int64             `json:"submissions"`
-	ACSubmissions  int64             `json:"ac_submissions"`
-	SolvedProblems int64             `json:"solved_problems"`
-	PlatformStats  int64             `json:"platform_stats"`
-	Tasks          int64             `json:"tasks"`
-	TaskItems      int64             `json:"task_items"`
-	TaskTargets    int64             `json:"task_targets"`
-	TaskChecks     int64             `json:"task_checks"`
-	DatabaseSize   string            `json:"database_size"`
-	Snapshots      int64             `json:"ranking_snapshots"`
-	Postgres       string            `json:"postgres"`
-	Ranks          map[string]string `json:"ranks"`
+	SeedDurationMS    float64           `json:"seed_duration_ms"`
+	Users             int64             `json:"users"`
+	Students          int64             `json:"students"`
+	Classes           int64             `json:"classes"`
+	Memberships       int64             `json:"memberships"`
+	Teams             int64             `json:"teams"`
+	TeamMembers       int64             `json:"team_members"`
+	Submissions       int64             `json:"submissions"`
+	ACSubmissions     int64             `json:"ac_submissions"`
+	SolvedProblems    int64             `json:"solved_problems"` // 视图 v_solved_problems 行数
+	PlatformSnapshots int64             `json:"platform_snapshots"`
+	Tasks             int64             `json:"tasks"`
+	TaskItems         int64             `json:"task_items"`
+	TaskTargets       int64             `json:"task_targets"`
+	TaskChecks        int64             `json:"task_checks"`
+	DatabaseSize      string            `json:"database_size"`
+	Snapshots         int64             `json:"ranking_snapshots"`
+	Postgres          string            `json:"postgres"`
+	Ranks             map[string]string `json:"ranks"`
 }
 
 func fixtureID(kind string, index int) uuid.UUID {
@@ -190,9 +190,8 @@ func (s *perfStack) cleanupFixture(ctx context.Context) error {
 		{`DELETE FROM platform.sessions`, nil},
 		{`DELETE FROM ojdata.ranking_snapshots`, nil},
 		{`DELETE FROM ojdata.achievement_unlocks WHERE user_id = ANY($1)`, []any{allUsers}},
-		{`DELETE FROM ojdata.platform_stats WHERE user_id = ANY($1)`, []any{allUsers}},
+		{`DELETE FROM ojdata.platform_snapshots WHERE user_id = ANY($1)`, []any{allUsers}},
 		{`DELETE FROM ojdata.submissions WHERE user_id = ANY($1)`, []any{allUsers}},
-		{`DELETE FROM ojdata.solved_problems WHERE user_id = ANY($1)`, []any{allUsers}},
 		{`DELETE FROM team.team_members WHERE user_id = ANY($1) OR team_id = ANY($2)`, []any{allUsers, allTeams}},
 		{`DELETE FROM org.memberships WHERE user_id = ANY($1)`, []any{allUsers}},
 		{`DELETE FROM team.teams WHERE starts_with(name, 'w7perf ')`, nil},
@@ -266,7 +265,9 @@ func (s *perfStack) seedClassesAndTeams(ctx context.Context, fx fixtureIDs) erro
 		[]string{"team_id", "user_id", "role", "joined_at"}, members)
 }
 
-// seedFacts loads submissions, solved problems and platform aggregates.
+// seedFacts loads submissions and LeetCode snapshots. 已解决题数不落表：视图
+// v_solved_problems / v_platform_totals 从 AC 流水现算（每个 key 的 slot 0 恒为 AC，
+// 因此每人仍是 100 个不同已解决题）。
 func (s *perfStack) seedFacts(ctx context.Context, fx fixtureIDs) error {
 	submissionSrc := pgx.CopyFromSlice(perfSubmissions, func(global int) ([]any, error) {
 		userIdx := global / perfSubmitsEach
@@ -285,33 +286,18 @@ func (s *perfStack) seedFacts(ctx context.Context, fx fixtureIDs) error {
 			"verdict", "language", "submitted_at", "contest_id"}, submissionSrc); err != nil {
 		return fmt.Errorf("copy submissions: %w", err)
 	}
-	solvedSrc := pgx.CopyFromSlice(perfUsers*perfSolvedEach, func(global int) ([]any, error) {
-		userIdx := global / perfSolvedEach
-		rem := global % perfSolvedEach
-		platform, keyIdx := rem/perfKeysPerPlat, rem%perfKeysPerPlat
-		return []any{fx.Users[userIdx], perfPlatformNames[platform], problemKey(platform, keyIdx),
-			"W7 Problem " + problemKey(platform, keyIdx), submissionTime(userIdx, platform*100+keyIdx*perfSlotsPerKey)}, nil
-	})
-	if _, err := s.Pool.CopyFrom(ctx, pgx.Identifier{"ojdata", "solved_problems"},
-		[]string{"user_id", "platform", "problem_key", "problem_name", "first_ac_at"}, solvedSrc); err != nil {
-		return fmt.Errorf("copy solved problems: %w", err)
-	}
-	return s.seedPlatformStats(ctx, fx)
+	return s.seedPlatformSnapshots(ctx, fx)
 }
 
-func (s *perfStack) seedPlatformStats(ctx context.Context, fx fixtureIDs) error {
-	rows := make([][]any, 0, perfUsers*perfPlatforms+100)
-	for u := range fx.Users {
-		for p := 0; p < perfPlatforms; p++ {
-			rows = append(rows, []any{fx.Users[u], perfPlatformNames[p], perfKeysPerPlat,
-				perfKeysPerPlat * perfSlotsPerKey, acSubmitsFor(u, p), "FULL", perfNow})
-		}
-		if u < 100 {
-			rows = append(rows, []any{fx.Users[u], "LEETCODE", 5 + u%20, 150, 0, "SUMMARY", perfNow})
-		}
+// seedPlatformSnapshots writes the only platform without a submission stream:
+// LeetCode (100 users). 非力扣平台的三数全部来自 submissions，写快照会重复计。
+func (s *perfStack) seedPlatformSnapshots(ctx context.Context, fx fixtureIDs) error {
+	rows := make([][]any, 0, 100)
+	for u := 0; u < 100; u++ {
+		rows = append(rows, []any{fx.Users[u], "LEETCODE", perfNow, 5 + u%20, 0, 150, "SUMMARY"})
 	}
-	return copyRows(ctx, s.Pool, "ojdata", "platform_stats",
-		[]string{"user_id", "platform", "total_ac", "total_submits", "ac_submits", "recent_logs_source", "updated_at"}, rows)
+	return copyRows(ctx, s.Pool, "ojdata", "platform_snapshots",
+		[]string{"user_id", "platform", "observed_at", "total_ac", "ac_submits", "total_submits", "recent_logs_source"}, rows)
 }
 
 func acSubmitsFor(userIdx, platform int) int {
@@ -435,7 +421,7 @@ func (s *perfStack) seedTasks(ctx context.Context, fx fixtureIDs) error {
 
 func (s *perfStack) analyze(ctx context.Context) error {
 	tables := []string{"iam.users", "org.classes", "org.memberships", "team.teams", "team.team_members",
-		"ojdata.submissions", "ojdata.solved_problems", "ojdata.platform_stats",
+		"ojdata.submissions", "ojdata.platform_snapshots",
 		"task.tasks", "task.task_items", "task.task_targets", "task.task_checks",
 		"platform.sessions", "ojdata.ranking_snapshots", "ojdata.ranking_entries", "export.export_jobs"}
 	for _, table := range tables {
@@ -484,8 +470,8 @@ func (s *perfStack) readSeedFacts(ctx context.Context) (seedFacts, error) {
 		{"team_members", `SELECT count(*) FROM team.team_members tm JOIN iam.users u ON u.id=tm.user_id WHERE starts_with(u.username,'w7perf_')`, &facts.TeamMembers},
 		{"submissions", `SELECT count(*) FROM ojdata.submissions s JOIN iam.users u ON u.id=s.user_id WHERE starts_with(u.username,'w7perf_')`, &facts.Submissions},
 		{"ac_submissions", `SELECT count(*) FROM ojdata.submissions s JOIN iam.users u ON u.id=s.user_id WHERE starts_with(u.username,'w7perf_') AND s.verdict='AC'`, &facts.ACSubmissions},
-		{"solved_problems", `SELECT count(*) FROM ojdata.solved_problems p JOIN iam.users u ON u.id=p.user_id WHERE starts_with(u.username,'w7perf_')`, &facts.SolvedProblems},
-		{"platform_stats", `SELECT count(*) FROM ojdata.platform_stats p JOIN iam.users u ON u.id=p.user_id WHERE starts_with(u.username,'w7perf_')`, &facts.PlatformStats},
+		{"solved_problems(view)", `SELECT count(*) FROM ojdata.v_solved_problems p JOIN iam.users u ON u.id=p.user_id WHERE starts_with(u.username,'w7perf_')`, &facts.SolvedProblems},
+		{"platform_snapshots", `SELECT count(*) FROM ojdata.platform_snapshots p JOIN iam.users u ON u.id=p.user_id WHERE starts_with(u.username,'w7perf_')`, &facts.PlatformSnapshots},
 		{"tasks", `SELECT count(*) FROM task.tasks WHERE starts_with(title,'w7perf ')`, &facts.Tasks},
 		{"task_items", `SELECT count(*) FROM task.task_items i JOIN task.tasks t ON t.id=i.task_id WHERE starts_with(t.title,'w7perf ')`, &facts.TaskItems},
 		{"task_targets", `SELECT count(*) FROM task.task_targets g JOIN task.tasks t ON t.id=g.task_id WHERE starts_with(t.title,'w7perf ')`, &facts.TaskTargets},

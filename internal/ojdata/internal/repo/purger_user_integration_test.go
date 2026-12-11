@@ -20,8 +20,8 @@ import (
 )
 
 // seedUserOJDData inserts one row per OJD table plus a second platform for the
-// five (user, platform) tables, so a full-user purge is distinguishable from the
-// platform purge.
+// (user, platform) fact tables, so a full-user purge is distinguishable from the
+// platform purge. 00005 后 OJD 只存事实：submissions + platform_snapshots。
 func seedUserOJDData(t *testing.T, pool *pgxpool.Pool, userID string) {
 	t.Helper()
 	ctx := context.Background()
@@ -43,18 +43,10 @@ VALUES ($1, $2, 'CODEFORCES', $3, '1-A', 'A', 'AC', 'Go', now())`,
 		{`INSERT INTO ojdata.submissions (id, user_id, platform, external_submit_id, problem_key, problem_name, verdict, language, submitted_at)
 VALUES ($1, $2, 'ATCODER', $3, 'abc-1', 'A', 'AC', 'Go', now())`,
 			[]any{uuid.New(), uid, uuid.NewString()}},
-		{`INSERT INTO ojdata.solved_problems (user_id, platform, problem_key, problem_name, first_ac_at)
-VALUES ($1, 'CODEFORCES', '1-A', 'A', now())`, []any{uid}},
-		{`INSERT INTO ojdata.solved_problems (user_id, platform, problem_key, problem_name, first_ac_at)
-VALUES ($1, 'ATCODER', 'abc-1', 'A', now())`, []any{uid}},
-		{`INSERT INTO ojdata.platform_stats (user_id, platform, total_ac, total_submits, ac_submits)
-VALUES ($1, 'CODEFORCES', 1, 1, 1)`, []any{uid}},
-		{`INSERT INTO ojdata.platform_stats (user_id, platform, total_ac, total_submits, ac_submits)
-VALUES ($1, 'ATCODER', 1, 1, 1)`, []any{uid}},
-		{`INSERT INTO ojdata.platform_daily_stats (user_id, platform, stat_date, submits)
-VALUES ($1, 'CODEFORCES', current_date, 1)`, []any{uid}},
-		{`INSERT INTO ojdata.platform_daily_stats (user_id, platform, stat_date, submits)
-VALUES ($1, 'ATCODER', current_date, 1)`, []any{uid}},
+		{`INSERT INTO ojdata.platform_snapshots (user_id, platform, observed_at, total_ac, ac_submits, total_submits)
+VALUES ($1, 'CODEFORCES', now(), 1, 1, 1)`, []any{uid}},
+		{`INSERT INTO ojdata.platform_snapshots (user_id, platform, observed_at, total_ac, ac_submits, total_submits)
+VALUES ($1, 'ATCODER', now(), 1, 1, 1)`, []any{uid}},
 		{`INSERT INTO ojdata.contest_participations (contest_id, user_id, rank, ac_count, total_count)
 VALUES ($1, $2, 1, 1, 1)`, []any{contestID, uid}},
 		{`INSERT INTO ojdata.achievement_unlocks (user_id, achievement_key, unlocked_at)
@@ -67,16 +59,14 @@ VALUES ($1, 'it-ach', now())`, []any{uid}},
 	}
 }
 
-// userOJDCounts counts the six tables the account-deletion purger owns.
+// userOJDCounts counts the four tables the account-deletion purger owns.
 func userOJDCounts(t *testing.T, pool *pgxpool.Pool, userID string) map[string]int {
 	t.Helper()
 	ctx := context.Background()
 	uid := uuid.MustParse(userID)
 	specs := map[string]string{
 		"submissions":            "SELECT count(*) FROM ojdata.submissions WHERE user_id = $1",
-		"solved_problems":        "SELECT count(*) FROM ojdata.solved_problems WHERE user_id = $1",
-		"platform_stats":         "SELECT count(*) FROM ojdata.platform_stats WHERE user_id = $1",
-		"platform_daily_stats":   "SELECT count(*) FROM ojdata.platform_daily_stats WHERE user_id = $1",
+		"platform_snapshots":     "SELECT count(*) FROM ojdata.platform_snapshots WHERE user_id = $1",
 		"contest_participations": "SELECT count(*) FROM ojdata.contest_participations WHERE user_id = $1",
 		"achievement_unlocks":    "SELECT count(*) FROM ojdata.achievement_unlocks WHERE user_id = $1",
 	}
@@ -93,8 +83,8 @@ func userOJDCounts(t *testing.T, pool *pgxpool.Pool, userID string) map[string]i
 
 func seededUserOJDCounts() map[string]int {
 	return map[string]int{
-		"submissions": 2, "solved_problems": 2, "platform_stats": 2,
-		"platform_daily_stats": 2, "contest_participations": 1, "achievement_unlocks": 1,
+		"submissions": 2, "platform_snapshots": 2,
+		"contest_participations": 1, "achievement_unlocks": 1,
 	}
 }
 

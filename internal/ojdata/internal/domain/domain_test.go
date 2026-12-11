@@ -66,20 +66,6 @@ func TestStartOfDayIsShanghaiMidnight(t *testing.T) {
 	}
 }
 
-func TestCareerACGreatest(t *testing.T) {
-	if got := CareerAC(10, 5, 0); got != 15 {
-		t.Fatalf("career = %d, want 15", got)
-	}
-	// GREATEST: aggregate 20 beats solved rows 3.
-	if got := CareerAC(10, 20, 3); got != 30 {
-		t.Fatalf("career = %d, want 30", got)
-	}
-	// Solved rows beat a stale aggregate.
-	if got := CareerAC(10, 2, 7); got != 17 {
-		t.Fatalf("career = %d, want 17", got)
-	}
-}
-
 func TestValidateRange(t *testing.T) {
 	from := time.Date(2025, 1, 1, 0, 0, 0, 0, Shanghai)
 	if err := ValidateRange(from, from.AddDate(0, 0, 365)); err != nil {

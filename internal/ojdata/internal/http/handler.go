@@ -294,15 +294,11 @@ func mapPlatformCodes(codes []string) []privateapi.Platform {
 }
 
 func mapStatistics(s app.Statistics) privateapi.UserStatistics {
-	availability := mapStatisticsAvailability(s.Availability)
-	active := int(s.ActiveDays)
-	solved := int(s.SolvedProblems)
 	return privateapi.UserStatistics{
 		UserId: uuidOf(s.UserID), Period: privateapi.StatsPeriod(s.Period),
-		CareerAc: int(s.CareerAC), PeriodAc: int(s.PeriodAC), PeriodSubmits: int(s.PeriodSubmits),
-		PeriodAcRate:   s.PeriodACRate,
-		SolvedProblems: &solved, ActiveDays: &active, LastSubmitAt: s.LastSubmitAt,
-		Availability: &availability,
+		SolvedProblems: int(s.SolvedProblems), AcSubmits: int(s.ACSubmits), Submits: int(s.Submits),
+		ActiveDays: int(s.ActiveDays), LastSubmitAt: s.LastSubmitAt,
+		Availability: mapStatisticsAvailability(s.Availability),
 	}
 }
 
@@ -330,21 +326,21 @@ func mapPlatforms(rows []app.PlatformRow) []privateapi.PlatformStatistics {
 	out := make([]privateapi.PlatformStatistics, 0, len(rows))
 	for _, row := range rows {
 		item := privateapi.PlatformStatistics{Platform: privateapi.Platform(row.Platform), Bound: row.Bound}
-		if row.TotalAC != nil {
-			value := int(*row.TotalAC)
-			item.TotalAc = &value
-		}
-		if row.TotalSubmits != nil {
-			value := int(*row.TotalSubmits)
-			item.TotalSubmits = &value
+		if row.Solved != nil {
+			value := int(*row.Solved)
+			item.Solved = &value
 		}
 		if row.ACSubmits != nil {
 			value := int(*row.ACSubmits)
 			item.AcSubmits = &value
 		}
+		if row.Submits != nil {
+			value := int(*row.Submits)
+			item.Submits = &value
+		}
 		submitHistory, dailyAC := row.SubmitHistoryAvailable, row.DailyACAvailable
 		item.SubmitHistoryAvailable, item.DailyAcAvailable = &submitHistory, &dailyAC
-		item.UpdatedAt = row.UpdatedAt
+		item.ObservedAt = row.ObservedAt
 		out = append(out, item)
 	}
 	return out

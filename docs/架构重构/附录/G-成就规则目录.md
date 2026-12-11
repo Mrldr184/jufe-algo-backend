@@ -11,7 +11,7 @@
 - 平台范围：时间窗/日聚合/连续类规则只对“完整流水”平台生效（力扣仅生涯汇总 + 最近采样流水，时间窗不可信）；生涯总量类允许力扣生涯汇总（GREATEST 防双计）。
 - 全站类（34/37~44）必须读读模型快照（ojdata）/全站聚合，不允许在单用户请求里现算全站百分位。
 - 百分位口径（沿用旧后端）：比例 = 严格小于该用户指标的人数 / 全站有效人数；阈值语义不变。最小样本量：night ≥90 需 ≥11 人、off-peak ≥95 需 ≥21 人、today-lucky ≥99 需 ≥101 人；样本不足时该条不产出（进度 0），不得用 `(n-1)/n` 伪造 100%。
-- 全站分布不新增表：由 OJD reporting 作业按 ADR-019 直读 iam/org/team/ojdata 计算，解锁结果写 `ojdata.achievement_unlocks`；45 表/12 schema 不变。
+- 全站分布不新增表：由 OJD reporting 作业按 ADR-019 直读 iam/org/team/ojdata 计算，解锁结果写 `ojdata.achievement_unlocks`；表数不变（43 表 + 2 视图 / 12 schema）。
 - 解锁持久化：`ojdata.achievement_unlocks(user_id, achievement_key)`，写入幂等；删号由 OJD Purger 清理。
 
 ## 1. 规则表
@@ -72,7 +72,7 @@
 | 数据 | 来源 | 用途 |
 | --- | --- | --- |
 | 全历史 `ojdata.submissions`（verdict/time/platform/problem_key） | OJD | 时序/连续/日聚合/WA→AC/时间分布 |
-| `ojdata.solved_problems` / `ojdata.platform_stats` / `ojdata.platform_daily_stats` | OJD | 生涯 AC/平台数/日聚合（含力扣汇总） |
+| 只读视图 `ojdata.v_platform_totals` / `ojdata.v_solved_problems`（力扣汇总来自快照 `ojdata.platform_snapshots`） | OJD | 已解决题数/平台数/日聚合（含力扣官方快照） |
 | reporting 竞技快照 + 全站指标（百分位/中位数/日榜/今日榜/唯一 AC 分钟/错峰分布） | OJD reporting 作业 | 全站类 34/37~44 |
 | 团队聚合（成员 AC/WA/提交） | TEAM Reader + OJD | 团队类 45~47 |
 | 改密事件计数 | IAM | 48 健忘症 |
@@ -99,7 +99,7 @@
 
 ## 6. 后端字段与口径决策
 
-1. `ojdata.achievement_unlocks` 增列：`rule_version int`、`progress int`、`source text`（ALGO/ADMIN/BACKFILL）、`computed_at timestamptz`；`context jsonb` 存中间量（百分位/排名/窗口）。仍为同一张表，45 表不变。
+1. `ojdata.achievement_unlocks` 增列：`rule_version int`、`progress int`、`source text`（ALGO/ADMIN/BACKFILL）、`computed_at timestamptz`；`context jsonb` 存中间量（百分位/排名/窗口）。仍为同一张表，表数不变。
 2. `iam.users` 增列 `password_change_count int NOT NULL DEFAULT 0`（健忘症 #48）；改密用例 +1。
 3. 全站分布不落表：每个 reporting 周期从 iam/org/team/ojdata 计算（ADR-019 白名单），写 unlocks；需要调试时可临时导出 JSON，不建长期缓存表。
 4. 隐藏成就 API：未解锁不返回条件/描述；已解锁返回名称+描述+解锁时间；非隐藏返回进度。前端只存展示元数据。

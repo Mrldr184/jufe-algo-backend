@@ -34,9 +34,7 @@ func (r *Repo) DeleteUserData(ctx context.Context, userID string) error {
 		run   func() error
 	}{
 		{"submissions", func() error { return queries.DeleteSubmissionsByUser(ctx, uid) }},
-		{"solved_problems", func() error { return queries.DeleteSolvedProblemsByUser(ctx, uid) }},
-		{"platform_stats", func() error { return queries.DeletePlatformStatsByUser(ctx, uid) }},
-		{"platform_daily_stats", func() error { return queries.DeletePlatformDailyStatsByUser(ctx, uid) }},
+		{"platform_snapshots", func() error { return queries.DeletePlatformSnapshotsByUser(ctx, uid) }},
 		{"contest_participations", func() error { return queries.DeleteContestParticipationsByUser(ctx, uid) }},
 		{"achievement_unlocks", func() error { return queries.DeleteAchievementUnlocksByUser(ctx, uid) }},
 	}

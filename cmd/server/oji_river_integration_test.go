@@ -11,8 +11,6 @@ import (
 	"context"
 	"io"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -40,13 +38,9 @@ func ojiTestStack(t *testing.T) *db.DB {
 		t.Fatalf("db.New: %v", err)
 	}
 	t.Cleanup(database.Close)
-	raw, err := os.ReadFile(filepath.Join(testutil.ModuleRoot(t), "migrations", "00001_init.sql"))
-	if err != nil {
-		t.Fatalf("read migration: %v", err)
-	}
-	if _, err := database.Pool().Exec(ctx, string(raw)); err != nil {
-		t.Fatalf("apply migration: %v", err)
-	}
+	// 整条迁移链：00005 已删派生表、建 platform_snapshots + 两个视图；ojdata_wiring 的
+	// Signals 读 v_platform_totals，只灌 00001 会让读侧全红。
+	testutil.ApplyMigrations(t, dsn)
 	if _, err := applyRiverMigrations(ctx, database.Pool(), logger); err != nil {
 		t.Fatalf("apply river migrations: %v", err)
 	}

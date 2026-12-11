@@ -20,8 +20,8 @@ import (
 //     set / zero count.
 type TaskJudgeSource interface {
 	// SolvedKeys returns, per user, the problem keys AC'd on platform. It reads
-	// ojdata.solved_problems only, so ACs earned before a task was assigned still
-	// count (08 §2.11-2 "布置前 AC 也算").
+	// the ojdata.v_solved_problems view only, so ACs earned before a task was
+	// assigned still count (08 §2.11-2 "布置前 AC 也算").
 	SolvedKeys(ctx context.Context, userIDs []string, platform string, keys []string) (map[string]map[string]bool, error)
 
 	// CountDistinctACInWindow returns, per user, the number of distinct

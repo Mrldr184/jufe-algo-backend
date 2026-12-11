@@ -6,6 +6,26 @@
 > （删除清单见 W0-07 清场记录，文件可从 tag `legacy-before-greenfield` 恢复）。
 > 历史条目按原样保留、不回改；当前架构见 [docs/架构重构/README.md](./docs/架构重构/README.md)。
 
+## 未发布（统计口径：只存事实，三数由视图现算）
+
+个人统计只保留三个数：**已解决题数 / AC 次数 / 提交次数**；「生涯 AC」复合口径与「AC 率」删除，
+页面不会再出现「已解决 > 提交」的倒挂。库里只存「抓到了什么」，三个数由视图现算。
+
+- **数据模型**：新增 `ojdata.platform_snapshots`（力扣官方汇总，追加型，视图取各列 max）；删除派生表
+  `ojdata.platform_stats` / `ojdata.solved_problems` / `ojdata.platform_daily_stats`；新增只读视图
+  `ojdata.v_platform_totals`（逐平台三数，力扣夹取保证 `solved <= ac_submits <= submits`）与
+  `ojdata.v_solved_problems`（逐题最早 AC）。迁移 `00005_stats_facts_only.sql`，`db/schema/ojdata.sql` 同步。
+- **契约（breaking）**：`UserStatistics` 改为 `solved_problems` / `ac_submits` / `submits`（必填），删
+  `career_ac` / `period_ac` / `period_submits` / `period_ac_rate`；`PlatformStatistics` 用
+  `solved` / `ac_submits` / `submits`，`updated_at` 改 `observed_at`（只有力扣快照有值），
+  `bound` 改由绑定关系判定（不再由「有没有汇总行」推断）；排行榜 `score` 含义 = 已解决题数（字段名不变）。
+- **读写路径**：写侧只写事实（`submissions` + 力扣快照），插件页只写 `submissions`；读侧统一走两个视图，
+  删除统计汇总的刷新/重建/巡检路径与统计缓存（排行榜、成就读模型快照按 ADR-012 保留）。
+- **清理语义**：解绑删 `submissions` / `platform_snapshots` / `contest_participations` 三类事实数据，
+  视图随之变空；删号在此基础上加 `achievement_unlocks`。
+- **力扣**：CAREER 三数含官方快照；窗口、热力图、最近提交、排行榜 WEEK 不含力扣，由
+  `availability.excluded_platforms` 声明。
+
 ## 未发布（清理：删除可选 AI 系统）
 
 用户确认「AI 系统没有任何意义」，整体删除可选 AI 训练总结模块及其链路（后端，未 push）。

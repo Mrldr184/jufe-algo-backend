@@ -23,6 +23,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -168,29 +169,50 @@ func reportDir(root string) string {
 	return filepath.Join(root, ".tmp", "w7perf")
 }
 
-// applyBaseline runs the idempotent baseline migration (all DDL is IF NOT EXISTS).
+// applyBaseline runs the whole migrations/ chain on a fresh database, once.
 // It is applied directly through pgx so the perf package never depends on cmd/server.
+//
+// 00005 不是纯幂等 DDL（先搬迁 platform_stats 再 DROP），重复执行会红，所以用
+// v_platform_totals 是否存在作为「已迁移」标记：存在即跳过，空库/旧库才灌整条链。
 func applyBaseline(ctx context.Context, dsn string) error {
-	raw, err := os.ReadFile(filepath.Join(moduleRootForMigration(), "migrations", "00001_init.sql"))
-	if err != nil {
-		return fmt.Errorf("read baseline migration: %w", err)
-	}
-	var sb strings.Builder
-	for _, line := range strings.Split(string(raw), "\n") {
-		trimmed := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmed, "-- +goose") || strings.HasPrefix(trimmed, "--+goose") {
-			continue
-		}
-		sb.WriteString(line)
-		sb.WriteString("\n")
-	}
 	conn, err := pgx.Connect(ctx, dsn)
 	if err != nil {
 		return fmt.Errorf("connect for migration: %w", err)
 	}
 	defer conn.Close(ctx)
+	var migrated bool
+	if err := conn.QueryRow(ctx,
+		"SELECT to_regclass('ojdata.v_platform_totals') IS NOT NULL").Scan(&migrated); err != nil {
+		return fmt.Errorf("check baseline: %w", err)
+	}
+	if migrated {
+		return nil
+	}
+	paths, err := filepath.Glob(filepath.Join(moduleRootForMigration(), "migrations", "*.sql"))
+	if err != nil {
+		return fmt.Errorf("list migrations: %w", err)
+	}
+	if len(paths) == 0 {
+		return fmt.Errorf("no migrations found")
+	}
+	sort.Strings(paths)
+	var sb strings.Builder
+	for _, path := range paths {
+		raw, readErr := os.ReadFile(path)
+		if readErr != nil {
+			return fmt.Errorf("read migration %s: %w", path, readErr)
+		}
+		for _, line := range strings.Split(string(raw), "\n") {
+			trimmed := strings.TrimSpace(line)
+			if strings.HasPrefix(trimmed, "-- +goose") || strings.HasPrefix(trimmed, "--+goose") {
+				continue
+			}
+			sb.WriteString(line)
+			sb.WriteString("\n")
+		}
+	}
 	if _, err := conn.Exec(ctx, sb.String()); err != nil {
-		return fmt.Errorf("apply baseline migration: %w", err)
+		return fmt.Errorf("apply baseline migrations: %w", err)
 	}
 	return nil
 }

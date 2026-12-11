@@ -3,18 +3,27 @@ package golden_test
 // Fixed seed for W3b-07. Every row below is hand-specified so the expected JSON in
 // testdata/ can be derived from the same numbers; see testdata/NOTES.md.
 //
+// The seed writes FACTS ONLY (08 §1, ADR-029): ojdata.submissions rows for the five
+// platforms with a submission history, ojdata.platform_snapshots rows for the
+// aggregate-only platform (LeetCode), and the OJI binding relation that decides
+// platform.bound. There is no aggregate table left to seed.
+//
 // Shape of the fixture (all timestamps Asia/Shanghai unless a UTC instant is more
 // natural):
-//   Alice   student, class c1, team Alpha, rich 2026 history + LeetCode aggregate
+//   Alice   student, class c1, team Alpha, rich 2026 history + LeetCode snapshot
 //   Bob     student, class c1, team Alpha, ties Alice in CLASS-scope week ordering
 //   Carol   zero-contribution leader of team Gamma
-//   Dave    LeetCode-only career (solved rows > aggregate -> GREATEST picks rows)
+//   Dave    LeetCode-only career (aggregate ac_submits < total_ac -> view clamps)
 //   Erin    assistant (eligible), class c2, team Beta, two AC today
 //   Frank   teacher  -> excluded from rankings/signals/class stats
 //   Gina    is_test  -> excluded
 //   Hank    LEFT      -> excluded
 //   Ivan    deleted   -> excluded
 //   Judy    admin (eligible), class c2, team Gamma
+//
+// Career history rows of Bob/Judy/Frank/Gina/Hank/Ivan are dated 2025-06, before the
+// 365-day class series (starts 2025-12-09) and outside every 2026 stats window, so
+// they only move career aggregates — which is exactly what they are for.
 //
 // There are exactly 6 eligible users, which is intentionally below the achievement
 // percentile minimum samples: min-n=11/21/101 behaviour is covered by
@@ -56,8 +65,8 @@ func batchExec(ctx context.Context, pool *pgxpool.Pool, stmts []fixtureStmt) err
 // seedFixture writes the full deterministic dataset in one batch per table.
 func seedFixture(ctx context.Context, pool *pgxpool.Pool) error {
 	sections := []func() ([]fixtureStmt, error){}
-	sections = append(sections, seedUsers, seedOrg, seedTeams, seedSolved, seedSubmissions,
-		seedPlatformStats, seedDailyStats, seedContests, seedCalendar, seedAchievementUnlocks)
+	sections = append(sections, seedUsers, seedOrg, seedTeams, seedPlatformAccounts, seedSubmissions,
+		seedPlatformSnapshots, seedContests, seedCalendar, seedAchievementUnlocks)
 	for _, section := range sections {
 		stmts, err := section()
 		if err != nil {
@@ -129,51 +138,26 @@ func seedTeams() ([]fixtureStmt, error) {
 	}, nil
 }
 
-// solvedKeys expands N synthetic solved problems for excluded users.
-func solvedRows(userID, platform, prefix string, count int, at time.Time) []fixtureStmt {
-	stmts := make([]fixtureStmt, 0, count)
-	for i := 1; i <= count; i++ {
-		stmts = append(stmts, fixtureStmt{
-			sql: `INSERT INTO ojdata.solved_problems (user_id, platform, problem_key, problem_name, first_ac_at)
-				VALUES ($1, $2, $3, $3, $4)`,
-			args: []any{userID, platform, fmt.Sprintf("%s-%02d", prefix, i), at},
-		})
-	}
-	return stmts
+// accountStmt writes one OJI binding. platform.bound is decided by this relation
+// (never by "a totals row exists"), so the fixture has to state it explicitly.
+func accountStmt(id, userID, platform, username string) fixtureStmt {
+	return fixtureStmt{sql: `INSERT INTO oj.platform_accounts (id, user_id, platform, username, bound_at, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $5, $5)`,
+		args: []any{id, userID, platform, username, sh(2026, 10, 1, 9, 0, 0)}}
 }
 
-func seedSolved() ([]fixtureStmt, error) {
-	at := sh(2026, 11, 1, 10, 0, 0)
-	stmts := []fixtureStmt{}
-	// Alice: 7 CodeForces + 1 AtCoder + 1 NowCoder + 2 LeetCode solved rows.
-	for _, key := range []string{"cf-p1", "cf-p2", "cf-p3", "cf-p4", "cf-p5", "cf-1845-A", "cf-1845-B"} {
-		stmts = append(stmts, fixtureStmt{sql: `INSERT INTO ojdata.solved_problems (user_id, platform, problem_key, problem_name, first_ac_at)
-			VALUES ($1, 'CODEFORCES', $2, $2, $3)`, args: []any{userAlice, key, at}})
-	}
-	stmts = append(stmts,
-		fixtureStmt{sql: `INSERT INTO ojdata.solved_problems (user_id, platform, problem_key, problem_name, first_ac_at)
-			VALUES ($1, 'ATCODER', 'at-p1', 'at-p1', $2)`, args: []any{userAlice, at}},
-		fixtureStmt{sql: `INSERT INTO ojdata.solved_problems (user_id, platform, problem_key, problem_name, first_ac_at)
-			VALUES ($1, 'NOWCODER', 'nc-p1', 'nc-p1', $2)`, args: []any{userAlice, at}},
-		fixtureStmt{sql: `INSERT INTO ojdata.solved_problems (user_id, platform, problem_key, problem_name, first_ac_at)
-			VALUES ($1, 'LEETCODE', 'lc-1', 'lc-1', $2)`, args: []any{userAlice, at}},
-		fixtureStmt{sql: `INSERT INTO ojdata.solved_problems (user_id, platform, problem_key, problem_name, first_ac_at)
-			VALUES ($1, 'LEETCODE', 'lc-2', 'lc-2', $2)`, args: []any{userAlice, at}},
-	)
-	// Bob: 18 synthetic + the 1845-A contest problem = 19 solved.
-	stmts = append(stmts, solvedRows(userBob, "CODEFORCES", "b-p", 18, at)...)
-	stmts = append(stmts, fixtureStmt{sql: `INSERT INTO ojdata.solved_problems (user_id, platform, problem_key, problem_name, first_ac_at)
-		VALUES ($1, 'CODEFORCES', 'cf-1845-A', 'cf-1845-A', $2)`, args: []any{userBob, at}})
-	// Dave: LeetCode-only (7 solved rows > platform_stats.total_ac=5).
-	stmts = append(stmts, solvedRows(userDave, "LEETCODE", "lc-d", 7, at)...)
-	stmts = append(stmts, solvedRows(userErin, "CODEFORCES", "e-p", 2, at)...)
-	stmts = append(stmts, solvedRows(userJudy, "CODEFORCES", "j-p", 5, at)...)
-	// Ineligible users still own real rows; the eligibility filter must hide them.
-	stmts = append(stmts, solvedRows(userFrank, "CODEFORCES", "f-p", 100, at)...)
-	stmts = append(stmts, solvedRows(userGina, "CODEFORCES", "g-p", 50, at)...)
-	stmts = append(stmts, solvedRows(userHank, "CODEFORCES", "h-p", 30, at)...)
-	stmts = append(stmts, solvedRows(userIvan, "CODEFORCES", "i-p", 10, at)...)
-	return stmts, nil
+func seedPlatformAccounts() ([]fixtureStmt, error) {
+	// Alice bound four platforms: CF/AT/NC have submission facts, LeetCode has one
+	// snapshot. Luogu and QOJ stay unbound (three values must be null, not 0).
+	// Dave is LeetCode-only, so his single binding is the aggregate platform.
+	return []fixtureStmt{
+		accountStmt("0192f0c4-7a3b-7c4d-8e9f-000000000a01", userAlice, "CODEFORCES", "alice-cf"),
+		accountStmt("0192f0c4-7a3b-7c4d-8e9f-000000000a02", userAlice, "ATCODER", "alice-at"),
+		// 牛客的规范值是数字用户 ID（08 §2.6-7）；夹具直接写库也必须与 API 归一后的值一致。
+		accountStmt("0192f0c4-7a3b-7c4d-8e9f-000000000a03", userAlice, "NOWCODER", "1001"),
+		accountStmt("0192f0c4-7a3b-7c4d-8e9f-000000000a04", userAlice, "LEETCODE", "alice-lc"),
+		accountStmt("0192f0c4-7a3b-7c4d-8e9f-000000000a05", userDave, "LEETCODE", "dave-lc"),
+	}, nil
 }
 
 type submissionRow struct {
@@ -213,6 +197,14 @@ func seedSubmissions() ([]fixtureStmt, error) {
 		{userErin, "CODEFORCES", "e01", "e-p-01", "AC", sh(2026, 12, 8, 9, 0, 0), ""},
 		{userErin, "CODEFORCES", "e02", "e-p-02", "AC", sh(2026, 12, 8, 9, 30, 0), ""},
 	}
+	rows = append(rows, careerOnlyRows(userBob, "b-p", 18, sh(2025, 6, 1, 10, 0, 0))...)
+	rows = append(rows, careerOnlyRows(userJudy, "j-p", 5, sh(2025, 6, 15, 9, 55, 0))...)
+	// Ineligible users still own real facts; the eligibility filter must hide them.
+	// If Frank leaked into class c1 the career total would become 140 instead of 40.
+	rows = append(rows, careerOnlyRows(userFrank, "f-p", 100, sh(2025, 6, 20, 10, 0, 0))...)
+	rows = append(rows, careerOnlyRows(userGina, "g-p", 50, sh(2025, 6, 21, 10, 0, 0))...)
+	rows = append(rows, careerOnlyRows(userHank, "h-p", 30, sh(2025, 6, 22, 10, 0, 0))...)
+	rows = append(rows, careerOnlyRows(userIvan, "i-p", 10, sh(2025, 6, 23, 10, 0, 0))...)
 	stmts := make([]fixtureStmt, 0, len(rows))
 	for _, row := range rows {
 		stmts = append(stmts, submissionStmt(row))
@@ -220,37 +212,44 @@ func seedSubmissions() ([]fixtureStmt, error) {
 	return stmts, nil
 }
 
-func statStmt(user, platform string, totalAC, totalSubmits, acSubmits int, source string) fixtureStmt {
-	return fixtureStmt{sql: `INSERT INTO ojdata.platform_stats
-		(user_id, platform, total_ac, total_submits, ac_submits, recent_logs_source, updated_at)
+// careerOnlyRows expands N AC submissions that only exist for the career aggregate.
+//
+// They are dated 2025-06 (before the 365-day class series and outside every 2026
+// window) so the windowed numbers and the class daily series stay hand-derivable.
+// Under the fact-only model a user's career solved count is the number of distinct
+// AC problem keys in their submissions, so career history has to be rows.
+func careerOnlyRows(userID, prefix string, count int, at time.Time) []submissionRow {
+	rows := make([]submissionRow, 0, count)
+	for i := 1; i <= count; i++ {
+		key := fmt.Sprintf("%s-%02d", prefix, i)
+		rows = append(rows, submissionRow{
+			user: userID, platform: "CODEFORCES",
+			externalID: "h-" + key, key: key,
+			verdict: "AC", at: at.Add(time.Duration(i) * time.Minute),
+		})
+	}
+	return rows
+}
+
+// snapshotStmt appends one aggregate observation. Rows are never updated: the view
+// takes max() per (user, platform), so a stale or zero observation cannot regress.
+func snapshotStmt(user, platform string, observedAt time.Time, totalAC, acSubmits, totalSubmits int, source string) fixtureStmt {
+	return fixtureStmt{sql: `INSERT INTO ojdata.platform_snapshots
+		(user_id, platform, observed_at, total_ac, ac_submits, total_submits, recent_logs_source)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-		args: []any{user, platform, totalAC, totalSubmits, acSubmits, source, fixedNow}}
+		args: []any{user, platform, observedAt, totalAC, acSubmits, totalSubmits, source}}
 }
 
-func seedPlatformStats() ([]fixtureStmt, error) {
+// seedPlatformSnapshots seeds the only aggregate-only facts in the fixture.
+//
+// Alice: acTotal=12 / acSubmissions=12 / totalSubmissions=30 -> the view clamps to
+// 12 / 12 / 30 (career). Dave: total_ac=5 > ac_submits=3, so the view must clamp
+// ac_submits up to solved (5/5/8) — an inconsistent upstream payload must never
+// produce "solved > submits".
+func seedPlatformSnapshots() ([]fixtureStmt, error) {
 	return []fixtureStmt{
-		statStmt(userAlice, "CODEFORCES", 7, 10, 7, "FULL"),
-		statStmt(userAlice, "ATCODER", 1, 1, 1, "FULL"),
-		statStmt(userAlice, "NOWCODER", 1, 1, 1, "FULL"),
-		statStmt(userAlice, "LEETCODE", 12, 30, 12, "RECENT_30"),
-		// Bob: 19 solved rows, 3 submission rows (2 AC), to prove career uses solved rows.
-		statStmt(userBob, "CODEFORCES", 19, 3, 2, "FULL"),
-		// Dave: aggregate 5 < solved rows 7 -> GREATEST picks the rows (career 7).
-		statStmt(userDave, "LEETCODE", 5, 8, 3, "RECENT_30"),
-		statStmt(userErin, "CODEFORCES", 2, 2, 2, "FULL"),
-		statStmt(userJudy, "CODEFORCES", 5, 0, 0, "FULL"),
-		statStmt(userFrank, "CODEFORCES", 100, 0, 0, "FULL"),
-		statStmt(userGina, "CODEFORCES", 50, 0, 0, "FULL"),
-		statStmt(userHank, "CODEFORCES", 30, 0, 0, "FULL"),
-		statStmt(userIvan, "CODEFORCES", 10, 0, 0, "FULL"),
-	}, nil
-}
-
-func seedDailyStats() ([]fixtureStmt, error) {
-	return []fixtureStmt{
-		{sql: `INSERT INTO ojdata.platform_daily_stats (user_id, platform, stat_date, submits, updated_at)
-			VALUES ($1, 'LEETCODE', '2026-12-01', 5, $2), ($1, 'LEETCODE', '2026-12-08', 3, $2)`,
-			args: []any{userAlice, fixedNow}},
+		snapshotStmt(userAlice, "LEETCODE", fixedNow, 12, 12, 30, "RECENT_30"),
+		snapshotStmt(userDave, "LEETCODE", fixedNow, 5, 3, 8, "RECENT_30"),
 	}, nil
 }
 

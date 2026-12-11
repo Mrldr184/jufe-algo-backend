@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"jufe-algo/internal/oji/app"
 	"jufe-algo/internal/oji/internal/domain"
 	"jufe-algo/internal/oji/internal/fetch"
+	"jufe-algo/internal/oji/internal/fetch/nowcoder"
 )
 
 // ---- fakes -------------------------------------------------------------
@@ -414,15 +416,23 @@ func TestRunJobRejectsPluginPlatform(t *testing.T) {
 
 // TestRunJobClassifiesFetchErrors covers 失败分类（08 §2.7-5）与脱敏。
 func TestRunJobClassifiesFetchErrors(t *testing.T) {
+	const invalidHandleHint = "牛客绑定需要数字 ID（个人主页链接里的那串数字），请解绑后重新绑定。"
 	cases := []struct {
-		name string
-		err  error
-		want string
+		name        string
+		err         error
+		want        string
+		wantMessage string
 	}{
 		{name: "http 403", err: errors.New("codeforces: http 403: <html>blocked</html>"), want: app.CodeFetchForbidden},
 		{name: "call limit", err: errors.New("codeforces: api status: Call limit exceeded"), want: app.CodeFetchRateLimited},
 		{name: "parse", err: errors.New("atcoder: decode user/submissions: invalid character '<'"), want: app.CodeFetchParseFailed},
 		{name: "handle", err: errors.New("codeforces: api status: handle: User with handle nobody not found"), want: app.CodeFetchHandleMissing},
+		// 类型化的存量脏绑定错误：code 独立，message 是本仓固定提示，用户可直接照做。
+		{
+			name: "invalid handle",
+			err:  &fetch.InvalidHandleError{Platform: "NowCoder", Hint: invalidHandleHint},
+			want: app.CodeFetchHandleInvalid, wantMessage: invalidHandleHint,
+		},
 		{name: "timeout", err: context.DeadlineExceeded, want: app.CodeFetchTimeout},
 		{name: "other", err: errors.New("dial tcp: connection refused"), want: app.CodeFetchFailed},
 	}
@@ -446,7 +456,13 @@ func TestRunJobClassifiesFetchErrors(t *testing.T) {
 				strings.Contains(*job.ErrorMessage, "invalid character") {
 				t.Fatalf("error_message = %v, want sanitized Chinese hint", job.ErrorMessage)
 			}
+			if tc.wantMessage != "" && (job.ErrorMessage == nil || *job.ErrorMessage != tc.wantMessage) {
+				t.Fatalf("error_message = %v，want %q（可读处置提示）", job.ErrorMessage, tc.wantMessage)
+			}
 			state := rig.states.states[stateKey(rigUser, "CODEFORCES")]
+			if tc.wantMessage != "" && (state.LastError == nil || *state.LastError != tc.wantMessage) {
+				t.Fatalf("sync_state.last_error = %v，want %q（绑定页要能直接展示）", state.LastError, tc.wantMessage)
+			}
 			if state.Checkpoint != "100" || state.ConsecutiveFail != 1 {
 				t.Fatalf("sync state = %+v, want checkpoint kept + failure counted", state)
 			}
@@ -454,5 +470,43 @@ func TestRunJobClassifiesFetchErrors(t *testing.T) {
 				t.Fatalf("ingest calls = %d, want 0（失败不得写事实表）", len(rig.ingest.calls))
 			}
 		})
+	}
+}
+
+// TestRunJobLegacyNowCoderNicknameFailsFast covers t24: a NOWCODER binding written
+// before the numeric-id rule must fail before any HTTP request, with a readable
+// last_error the binding page can show instead of a generic 404/parse failure.
+func TestRunJobLegacyNowCoderNicknameFailsFast(t *testing.T) {
+	httpCalls := 0
+	fetcher := nowcoder.New(nowcoder.WithHTTPDoer(fetch.HTTPDoerFunc(func(*http.Request) (*http.Response, error) {
+		httpCalls++
+		return nil, errors.New("must not reach NowCoder")
+	})))
+	rig := newPipelineRig(t, fetcher)
+	rig.states.seed(rigUser, "NOWCODER", "legacy_nickname", app.SyncState{
+		Mode: domain.SyncModeServer, Status: "IDLE",
+	})
+	jobID := rig.queueJob(t, rigUser, "NOWCODER", domain.KindCron)
+
+	if err := rig.pipeline.RunJob(context.Background(), jobID); err != nil {
+		t.Fatalf("RunJob: %v", err)
+	}
+	const wantHint = "牛客绑定需要数字 ID（个人主页链接里的那串数字），请解绑后重新绑定。"
+	job := rig.jobs.jobs[jobID]
+	if job.Status != domain.JobFailed || job.ErrorCode == nil || *job.ErrorCode != app.CodeFetchHandleInvalid {
+		t.Fatalf("job = %+v，want FAILED/%s", job, app.CodeFetchHandleInvalid)
+	}
+	if job.ErrorMessage == nil || *job.ErrorMessage != wantHint {
+		t.Fatalf("error_message = %v，want %q", job.ErrorMessage, wantHint)
+	}
+	state := rig.states.states[stateKey(rigUser, "NOWCODER")]
+	if state.LastError == nil || *state.LastError != wantHint {
+		t.Fatalf("sync_state.last_error = %v，want %q（用户绑定页看到的句子）", state.LastError, wantHint)
+	}
+	if httpCalls != 0 {
+		t.Fatalf("http calls = %d，want 0（非数字 handle 不得请求牛客）", httpCalls)
+	}
+	if len(rig.ingest.calls) != 0 {
+		t.Fatalf("ingest calls = %d，want 0（失败不得写事实表）", len(rig.ingest.calls))
 	}
 }

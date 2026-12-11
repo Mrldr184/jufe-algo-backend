@@ -21,8 +21,8 @@
 | [ADR-015](./ADR-015-文档入后端仓库并跟踪.md) | 文档入后端仓库并跟踪 | Accepted |
 | [ADR-016](./ADR-016-空库重建与无兼容承诺.md) | 空库重建、无兼容、无回滚承诺 | Accepted |
 | [ADR-017](./ADR-017-Argon2id与无客户端预哈希.md) | Argon2id + 无客户端预哈希 | Accepted |
-| [ADR-018](./ADR-018-题目key入库归一与LeetCode口径.md) | 题目 key 入库归一 + LeetCode 口径 | Accepted |
-| [ADR-019](./ADR-019-跨域读白名单不建只读视图.md) | 跨域读白名单（不建只读视图） | Accepted |
+| [ADR-018](./ADR-018-题目key入库归一与LeetCode口径.md) | 题目 key 入库归一 + LeetCode 口径 | Superseded（部分：决定 2 的力扣生涯 AC 复合算法、决定 3 的力扣写路径）by ADR-029；力扣口径以 08 §1 为准 |
+| [ADR-019](./ADR-019-跨域读白名单不建只读视图.md) | 跨域读白名单（不建只读视图） | Superseded（部分：决定第 1 条）by ADR-029 |
 | [ADR-020](./ADR-020-CSP暂不启用.md) | CSP 暂不启用（理由 / 启用前置条件 / 验证方式） | Accepted |
 | [ADR-021](./ADR-021-上线后迁移纪律切换.md) | 上线后迁移纪律切换（空库重建 → 前向增量） | Accepted |
 | [ADR-022](./ADR-022-Go-1.26.12与x-net-v0.64.0安全升级.md) | Go 1.26.12 与 x/net v0.64.0 安全升级 | Superseded by ADR-028 |
@@ -32,6 +32,7 @@
 | [ADR-026](./ADR-026-用户团队反查接口.md) | 用户 → 团队反查接口 | Accepted |
 | [ADR-027](./ADR-027-删除入口限流.md) | 删除入口 IP 限流 | Accepted |
 | [ADR-028](./ADR-028-升级Go-1.27.5清除安全公告.md) | 升级 Go 1.27.5 清除最后一条安全公告 | Accepted |
+| [ADR-029](./ADR-029-ojdata读模型用视图取代派生表.md) | ojdata 读模型用视图取代派生表 | Accepted |
 
 ## 规则
 

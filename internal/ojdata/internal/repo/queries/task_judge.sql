@@ -3,7 +3,7 @@
 
 -- name: SolvedKeys :many
 SELECT user_id, problem_key
-FROM ojdata.solved_problems
+FROM ojdata.v_solved_problems
 WHERE user_id = ANY(sqlc.arg(user_ids)::uuid[])
   AND platform = sqlc.arg(platform)::text
   AND problem_key = ANY(sqlc.arg(keys)::text[]);

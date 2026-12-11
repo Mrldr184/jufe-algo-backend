@@ -3,12 +3,13 @@
 package app_test
 
 // deleteOJAccount 集成测试（W3 / 08 §2.6-3）：
-//   · 解绑在一个事务里先清 OJD 五类数据，再删绑定与 sync_states；
+//   · 解绑在一个事务里先清 OJD 事实数据（submissions + platform_snapshots +
+//     contest_participations），再删绑定与 sync_states（00005 后派生表已删除）；
 //   · 幂等：第二次解绑 404（ErrAccountNotFound）；
 //   · 原子性：清理失败则绑定与 OJD 数据都保留。
 //
 // 说明：OJD 的 PlatformDataPurger 实现（internal/ojdata/internal/repo）受 Go internal
-// 规则限制不能从 OJI 侧 import，因此这里用一个同名同 SQL 的测试实现（五条 DELETE 与
+// 规则限制不能从 OJI 侧 import，因此这里用一个同名同 SQL 的测试实现（三条 DELETE 与
 // ojdata/internal/repo/purger.go 逐条对应）；真实适配器由 OJD 自己的
 // purger_integration_test.go 覆盖。
 
@@ -17,8 +18,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -54,9 +53,7 @@ func (p sqlPurger) PurgePlatformData(ctx context.Context, userID, platform strin
 	uid := uuid.MustParse(userID)
 	statements := []string{
 		"DELETE FROM ojdata.submissions WHERE user_id = $1 AND platform = $2",
-		"DELETE FROM ojdata.solved_problems WHERE user_id = $1 AND platform = $2",
-		"DELETE FROM ojdata.platform_stats WHERE user_id = $1 AND platform = $2",
-		"DELETE FROM ojdata.platform_daily_stats WHERE user_id = $1 AND platform = $2",
+		"DELETE FROM ojdata.platform_snapshots WHERE user_id = $1 AND platform = $2",
 		"DELETE FROM ojdata.contest_participations p USING ojdata.contests c" +
 			" WHERE p.contest_id = c.id AND p.user_id = $1 AND c.platform = $2",
 	}
@@ -81,13 +78,8 @@ func integrationStack(t *testing.T) (*db.DB, *pgxpool.Pool) {
 		t.Fatalf("db.New: %v", err)
 	}
 	t.Cleanup(database.Close)
-	raw, err := os.ReadFile(filepath.Join(testutil.ModuleRoot(t), "migrations", "00001_init.sql"))
-	if err != nil {
-		t.Fatalf("read migration: %v", err)
-	}
-	if _, err := database.Pool().Exec(ctx, string(raw)); err != nil {
-		t.Fatalf("apply migration: %v", err)
-	}
+	// 整条迁移链：00005 删派生表并建 platform_snapshots + 两个视图，夹具必须跑全链。
+	testutil.ApplyMigrations(t, dsn)
 	return database, database.Pool()
 }
 
@@ -108,7 +100,7 @@ func seedBinding(t *testing.T, pool *pgxpool.Pool, userID, platform string) stri
 	return accountID.String()
 }
 
-// seedOJD inserts the five OJD datasets the purge must delete.
+// seedOJD inserts the OJD fact datasets the purge must delete.
 func seedOJD(t *testing.T, pool *pgxpool.Pool, userID, platform string) {
 	t.Helper()
 	ctx := context.Background()
@@ -124,11 +116,7 @@ func seedOJD(t *testing.T, pool *pgxpool.Pool, userID, platform string) {
 	}{
 		{"INSERT INTO ojdata.submissions (id, user_id, platform, external_submit_id, problem_key, problem_name, verdict, language, submitted_at) VALUES ($1,$2,$3,$4,'1-A','A','AC','Go',now())",
 			[]any{uuid.New(), uid, platform, uuid.NewString()}},
-		{"INSERT INTO ojdata.solved_problems (user_id, platform, problem_key, problem_name, first_ac_at) VALUES ($1,$2,'1-A','A',now())",
-			[]any{uid, platform}},
-		{"INSERT INTO ojdata.platform_stats (user_id, platform, total_ac, total_submits, ac_submits) VALUES ($1,$2,1,1,1)",
-			[]any{uid, platform}},
-		{"INSERT INTO ojdata.platform_daily_stats (user_id, platform, stat_date, submits) VALUES ($1,$2,current_date,1)",
+		{"INSERT INTO ojdata.platform_snapshots (user_id, platform, observed_at, total_ac, ac_submits, total_submits) VALUES ($1,$2,now(),1,1,1)",
 			[]any{uid, platform}},
 		{"INSERT INTO ojdata.contest_participations (contest_id, user_id, rank, ac_count) VALUES ($1,$2,1,1)",
 			[]any{contestID, uid}},
@@ -172,9 +160,9 @@ func TestIntegrationUnbindPurgesOJDAndBinding(t *testing.T) {
 	if n := count(t, pool, "SELECT count(*) FROM oj.sync_states WHERE user_id = $1", uid); n != 0 {
 		t.Fatalf("sync_states = %d, want 0", n)
 	}
-	for _, table := range []string{"submissions", "solved_problems", "platform_stats", "platform_daily_stats"} {
+	for _, table := range []string{"submissions", "platform_snapshots"} {
 		if n := count(t, pool, "SELECT count(*) FROM ojdata."+table+" WHERE user_id = $1", uid); n != 0 {
-			t.Fatalf("ojdata.%s = %d, want 0 (five-class purge)", table, n)
+			t.Fatalf("ojdata.%s = %d, want 0 (purge facts)", table, n)
 		}
 	}
 	if n := count(t, pool, "SELECT count(*) FROM ojdata.contest_participations WHERE user_id = $1", uid); n != 0 {

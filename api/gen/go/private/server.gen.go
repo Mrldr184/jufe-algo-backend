@@ -1456,7 +1456,7 @@ type ClassCreateRequest struct {
 	Type ClassType `json:"type"`
 }
 
-// ClassMemberRow 班级成员行（08 §0.1：**不返回学号与邮箱**）；含生涯/本周 AC 与班内排名。
+// ClassMemberRow 班级成员行（08 §0.1：**不返回学号与邮箱**）；含全期/本周已解决题数与班内排名。
 type ClassMemberRow struct {
 	LastSubmitAt *time.Time `json:"last_submit_at"`
 	Name         string     `json:"name"`
@@ -2493,7 +2493,11 @@ type OJAccountCreateRequest struct {
 	//
 	// Example: CODEFORCES
 	Platform Platform `json:"platform"`
-	Username string   `json:"username"`
+
+	// Username 平台用户名。NOWCODER 必须是 1..20 位纯数字的用户 ID（个人主页链接里的那串数字）；
+	// 可直接粘贴含 nowcoder.com 的个人主页链接，服务端会提取其中的数字 ID。
+	// 其它平台为平台用户名（Codeforces handle 区分大小写）。
+	Username string `json:"username"`
 }
 
 // OJAccountList 我的绑定列表。
@@ -2503,6 +2507,9 @@ type OJAccountList struct {
 
 // OJAccountPatchRequest 换绑请求（只允许改 username）。
 type OJAccountPatchRequest struct {
+	// Username 平台用户名。NOWCODER 必须是 1..20 位纯数字的用户 ID（个人主页链接里的那串数字）；
+	// 可直接粘贴含 nowcoder.com 的个人主页链接，服务端会提取其中的数字 ID。
+	// 其它平台为平台用户名（Codeforces handle 区分大小写）。
 	Username string `json:"username"`
 }
 
@@ -2610,20 +2617,28 @@ type PasswordResetResponse struct {
 // Example: CODEFORCES
 type Platform string
 
-// PlatformStatistics 单平台统计；未绑定平台数值为 null（不是 0），力扣能力差异显式声明。
+// PlatformStatistics 单平台统计。bound 由绑定关系判定（不是「有没有汇总行」）：未绑定平台三数为 null（不是 0）；
+// 已绑定但尚未抓到数据时三数为 0。力扣能力差异显式声明（无提交流水、无当日 AC 明细）。
 type PlatformStatistics struct {
+	// AcSubmits AC 次数；未绑定为 null。
 	AcSubmits        *int  `json:"ac_submits"`
 	Bound            bool  `json:"bound"`
 	DailyAcAvailable *bool `json:"daily_ac_available,omitempty"`
 
+	// ObservedAt 最近一次平台快照的观测时间；只有快照平台（力扣）有值，其余为 null。
+	ObservedAt *time.Time `json:"observed_at"`
+
 	// Platform OJ 平台（07 §3.6 / ADR-018 的 6 平台；力扣只支持中国站 leetcode.cn）。数据库侧为 ojdata.*.platform CHECK 枚举。
 	//
 	// Example: CODEFORCES
-	Platform               Platform   `json:"platform"`
-	SubmitHistoryAvailable *bool      `json:"submit_history_available,omitempty"`
-	TotalAc                *int       `json:"total_ac"`
-	TotalSubmits           *int       `json:"total_submits"`
-	UpdatedAt              *time.Time `json:"updated_at"`
+	Platform Platform `json:"platform"`
+
+	// Solved 已解决题数；未绑定为 null。
+	Solved                 *int  `json:"solved"`
+	SubmitHistoryAvailable *bool `json:"submit_history_available,omitempty"`
+
+	// Submits 提交次数；未绑定为 null。
+	Submits *int `json:"submits"`
 }
 
 // PlatformStatisticsList 分平台统计。
@@ -3270,7 +3285,7 @@ type TaskItem struct {
 	// TargetCount COUNT 专属目标 AC 题数（>0）；其余类型为 null。
 	TargetCount *int `json:"target_count"`
 
-	// Type 任务题项类型（task.task_items.type CHECK）。PROBLEM=指定题，按生涯 AC 判定（布置前 AC 也算）；
+	// Type 任务题项类型（task.task_items.type CHECK）。PROBLEM=指定题，按全期已解决题判定（布置前 AC 也算）；
 	// COUNT=窗口内 AC 题数（窗口 [start_at,due_at)，力扣不参与）；MANUAL=人工题，只看人工确认。
 	// 人工确认优先于自动判定，撤销后回自动判定（08 §2.11-2）。
 	//
@@ -3310,7 +3325,7 @@ type TaskItemInput struct {
 	// TargetCount COUNT 目标 AC 题数（>0）。
 	TargetCount *int `json:"target_count"`
 
-	// Type 任务题项类型（task.task_items.type CHECK）。PROBLEM=指定题，按生涯 AC 判定（布置前 AC 也算）；
+	// Type 任务题项类型（task.task_items.type CHECK）。PROBLEM=指定题，按全期已解决题判定（布置前 AC 也算）；
 	// COUNT=窗口内 AC 题数（窗口 [start_at,due_at)，力扣不参与）；MANUAL=人工题，只看人工确认。
 	// 人工确认优先于自动判定，撤销后回自动判定（08 §2.11-2）。
 	//
@@ -3332,7 +3347,7 @@ type TaskItemStatistics struct {
 	Label string `json:"label"`
 	Sort  int    `json:"sort"`
 
-	// Type 任务题项类型（task.task_items.type CHECK）。PROBLEM=指定题，按生涯 AC 判定（布置前 AC 也算）；
+	// Type 任务题项类型（task.task_items.type CHECK）。PROBLEM=指定题，按全期已解决题判定（布置前 AC 也算）；
 	// COUNT=窗口内 AC 题数（窗口 [start_at,due_at)，力扣不参与）；MANUAL=人工题，只看人工确认。
 	// 人工确认优先于自动判定，撤销后回自动判定（08 §2.11-2）。
 	//
@@ -3341,7 +3356,7 @@ type TaskItemStatistics struct {
 	Type TaskItemType `json:"type"`
 }
 
-// TaskItemType 任务题项类型（task.task_items.type CHECK）。PROBLEM=指定题，按生涯 AC 判定（布置前 AC 也算）；
+// TaskItemType 任务题项类型（task.task_items.type CHECK）。PROBLEM=指定题，按全期已解决题判定（布置前 AC 也算）；
 // COUNT=窗口内 AC 题数（窗口 [start_at,due_at)，力扣不参与）；MANUAL=人工题，只看人工确认。
 // 人工确认优先于自动判定，撤销后回自动判定（08 §2.11-2）。
 //
@@ -3557,8 +3572,8 @@ type TaskUpdateResponse struct {
 // data_synced_at 判成额外字段（JSON Schema 的 additionalProperties 只看所属子 schema）。
 // data_synced_at 是「数据同步至 xx」的唯一来源（08 §2.11-8）。
 type TasksPage struct {
-	// DataSyncedAt 全站 OJ 同步水位 = MAX(oj.sync_states.last_success_at)（**全局，不按用户**）；
-	// 无任何成功同步时为 null。前端只格式化、不二次计算（08 §2.11-8）。
+	// DataSyncedAt 全站 OJ 同步水位 = 最近一次成功同步（服务端抓取或插件同步，取两者较晚者；
+	// **全局，不按用户**）；无任何成功同步时为 null。前端只格式化、不二次计算（08 §2.11-8）。
 	DataSyncedAt *time.Time `json:"data_synced_at"`
 
 	// First 第一页 URL。
@@ -3963,30 +3978,33 @@ type UserPatchRequest struct {
 // Example: STUDENT
 type UserRole string
 
-// UserStatistics 个人统计（OJD 唯一口径；前端不二次计算）。
+// UserStatistics 个人统计（OJD 唯一口径；前端不二次计算）。三数词表固定：已解决题数 / AC 次数 / 提交次数。
+// CAREER 三数含力扣；窗口（TODAY/WEEK/MONTH/YEAR）三数不含力扣（无提交流水，见
+// availability.excluded_platforms），由窗口内提交流水现算。
 type UserStatistics struct {
-	ActiveDays *int `json:"active_days,omitempty"`
+	// AcSubmits 该周期的 AC 次数 = 判定为 AC 的提交条数；CAREER 含力扣（acSubmissions）。
+	AcSubmits int `json:"ac_submits"`
+
+	// ActiveDays 窗口内有提交的上海自然日数（力扣无流水，不计）。
+	ActiveDays int `json:"active_days"`
 
 	// Availability 统计能力声明：力扣无提交流水、无当日 AC 明细，相关维度必须在响应里说明。
-	Availability *StatisticsAvailability `json:"availability,omitempty"`
-	CareerAc     int                     `json:"career_ac"`
-	LastSubmitAt *time.Time              `json:"last_submit_at"`
+	Availability StatisticsAvailability `json:"availability"`
+	LastSubmitAt *time.Time             `json:"last_submit_at"`
 
 	// Period 统计周期（08 §2.1 第 1 条：today|week|month|year|career，对外用大写）。
 	// 与 07 无关（不落库）；CAREER 为全期，其余按 Asia/Shanghai 自然日边界计算。
 	//
 	//
 	// Example: CAREER
-	Period   StatsPeriod `json:"period"`
-	PeriodAc int         `json:"period_ac"`
+	Period StatsPeriod `json:"period"`
 
-	// PeriodAcRate 周期 AC 率 = 周期内 AC 提交数 ÷ 周期提交数（08 §1 period_ac_rate；两者同为提交级、
-	// 同一 submissions 源）。分子排除力扣（无提交流水），由 availability.excluded_platforms
-	// 声明；**分母为 0 时为 null**，不用 0 冒充；不在 required 内（向后兼容）。
-	PeriodAcRate   *float64           `json:"period_ac_rate"`
-	PeriodSubmits  int                `json:"period_submits"`
-	SolvedProblems *int               `json:"solved_problems,omitempty"`
-	UserId         openapi_types.UUID `json:"user_id"`
+	// SolvedProblems 该周期的已解决题数 = AC 过的不同题数；CAREER 含力扣（acTotal 口径已按视图夹取）。
+	SolvedProblems int `json:"solved_problems"`
+
+	// Submits 该周期的提交次数 = 全部提交条数；CAREER 含力扣（totalSubmissions），窗口不含（力扣无流水）。
+	Submits int                `json:"submits"`
+	UserId  openapi_types.UUID `json:"user_id"`
 }
 
 // UserStatus 用户状态（iam.users.status CHECK）。ACTIVE=在校可用；LEFT=离校；GRADUATED=毕业；DISABLED=禁用。

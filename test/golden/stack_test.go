@@ -24,6 +24,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -37,6 +38,7 @@ import (
 	"jufe-algo/internal/ojdata"
 	ojdataapp "jufe-algo/internal/ojdata/app"
 	"jufe-algo/internal/oji"
+	ojiapp "jufe-algo/internal/oji/app"
 	"jufe-algo/internal/org"
 	orgapp "jufe-algo/internal/org/app"
 	"jufe-algo/internal/platform/authz"
@@ -282,6 +284,19 @@ type goldenSessions struct{}
 
 func (goldenSessions) UserID(context.Context) string { return userAlice }
 
+// goldenBoundPlatforms late-binds OJI's cross-domain reader into OJD, mirroring
+// cmd/server's deferredBoundPlatforms (OJD is constructed before OJI).
+type goldenBoundPlatforms struct{ reader *ojiapp.Reader }
+
+func (g *goldenBoundPlatforms) bind(reader *ojiapp.Reader) { g.reader = reader }
+
+func (g *goldenBoundPlatforms) ListBoundPlatforms(ctx context.Context, userID string) ([]string, error) {
+	if g == nil || g.reader == nil {
+		return nil, nil
+	}
+	return g.reader.ListBoundPlatforms(ctx, userID)
+}
+
 // goldenRoles resolves Alice's role through IAM's reader (production seam).
 type goldenRoles struct{ reader *iamapp.Reader }
 
@@ -378,17 +393,31 @@ func dropGoldenDatabase(name string) {
 	_, _ = conn.Exec(ctx, "DROP DATABASE IF EXISTS "+pgx.Identifier{name}.Sanitize())
 }
 
-// applyBaseline executes migrations/00001_init.sql (goose markers are SQL
-// comments, so the whole file runs in one simple-protocol round trip).
-func applyBaseline(dsn string) error {
+// applyMigrations executes every migration in filename order (goose markers are
+// SQL comments, so each file runs in one simple-protocol round trip). The whole
+// chain is applied — not just the baseline — so the golden database has the
+// production schema, including ADR-029's platform_snapshots table and the two
+// ojdata views the read model depends on.
+func applyMigrations(dsn string) error {
 	root, err := findModuleRoot()
 	if err != nil {
 		return err
 	}
-	raw, err := os.ReadFile(filepath.Join(root, "migrations", "00001_init.sql"))
+	entries, err := os.ReadDir(filepath.Join(root, "migrations"))
 	if err != nil {
-		return fmt.Errorf("read baseline migration: %w", err)
+		return fmt.Errorf("read migrations: %w", err)
 	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".sql") {
+			continue
+		}
+		names = append(names, entry.Name())
+	}
+	if len(names) == 0 {
+		return errors.New("no migrations found")
+	}
+	sort.Strings(names)
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	conn, err := pgx.Connect(ctx, dsn)
@@ -396,8 +425,14 @@ func applyBaseline(dsn string) error {
 		return fmt.Errorf("connect migration database: %w", err)
 	}
 	defer conn.Close(ctx)
-	if _, err := conn.Exec(ctx, string(raw)); err != nil {
-		return fmt.Errorf("apply baseline migration: %w", err)
+	for _, name := range names {
+		raw, readErr := os.ReadFile(filepath.Join(root, "migrations", name))
+		if readErr != nil {
+			return fmt.Errorf("read migration %s: %w", name, readErr)
+		}
+		if _, execErr := conn.Exec(ctx, string(raw)); execErr != nil {
+			return fmt.Errorf("apply migration %s: %w", name, execErr)
+		}
 	}
 	return nil
 }

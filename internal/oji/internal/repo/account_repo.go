@@ -17,16 +17,18 @@ import (
 
 	"jufe-algo/internal/oji/app"
 	ojirepo "jufe-algo/internal/oji/internal/repo/db"
+	"jufe-algo/internal/platform/clock"
 )
 
 // AccountRepo implements the binding ports over generated queries.
 type AccountRepo struct {
 	src func(ctx context.Context) ojirepo.DBTX
+	clk clock.Clock
 }
 
 // NewAccountRepo builds the repository; src returns the tx-aware handle.
 func NewAccountRepo(src func(ctx context.Context) ojirepo.DBTX) *AccountRepo {
-	return &AccountRepo{src: src}
+	return &AccountRepo{src: src, clk: clock.System{}}
 }
 
 // queries binds the generated query set to the ambient handle.
@@ -183,20 +185,31 @@ func (r *AccountRepo) EnsureSyncState(ctx context.Context, userID, platform, mod
 	})
 }
 
-// GetSyncState loads the sync summary of one binding.
+// GetSyncState loads the sync summary of one binding. last_success_at is the later
+// of the server watermark (oj.sync_states) and the newest SUCCEEDED plugin run of
+// the same (user, platform): plugin syncs never write sync_states, so the binding
+// list would otherwise keep saying「尚未同步」after a successful plugin push.
 func (r *AccountRepo) GetSyncState(ctx context.Context, userID, platform string) (app.SyncState, error) {
 	parsed, err := uuid.Parse(userID)
 	if err != nil {
 		return app.SyncState{}, app.ErrAccountNotFound
 	}
-	row, err := r.queries(ctx).GetSyncState(ctx, ojirepo.GetSyncStateParams{UserID: parsed, Platform: platform})
+	queries := r.queries(ctx)
+	row, err := queries.GetSyncState(ctx, ojirepo.GetSyncStateParams{UserID: parsed, Platform: platform})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return app.SyncState{}, app.ErrAccountNotFound
 	}
 	if err != nil {
 		return app.SyncState{}, err
 	}
-	return syncStateFromRow(row), nil
+	pluginAt, err := queries.LastSucceededPluginSyncAt(ctx,
+		ojirepo.LastSucceededPluginSyncAtParams{UserID: parsed, Platform: platform})
+	if err != nil {
+		return app.SyncState{}, fmt.Errorf("oji: plugin sync watermark: %w", err)
+	}
+	state := syncStateFromRow(row)
+	state.LastSuccessAt = latestInstant(state.LastSuccessAt, sqlMaxInstant(pluginAt))
+	return state, nil
 }
 
 // MarkPendingFullSync flags the binding for a full resync after a rebind.

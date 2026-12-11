@@ -186,24 +186,36 @@ func TestW7E2ClaimToClassChainG24(t *testing.T) {
 			classStats.TotalAC, classStats.WeekAC, classStats.AvgAC)
 	}
 
-	// ---- 段 6：个人统计（本人读）200，数字为 0 而不是 null ----
+	// ---- 段 6：个人统计（本人读）200，三数为 0 而不是 null ----
 	st.client.Jar = studentJar
 	resp, payload = st.do(t, http.MethodGet, "/api/users/"+claimed.ID+"/statistics?period=CAREER", nil, "")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET user statistics = %d; body=%s", resp.StatusCode, payload)
 	}
 	var userStats struct {
-		UserID   string `json:"user_id"`
-		Period   string `json:"period"`
-		CareerAC int    `json:"career_ac"`
-		Solved   int    `json:"solved_problems"`
+		UserID     string `json:"user_id"`
+		Period     string `json:"period"`
+		Solved     int    `json:"solved_problems"`
+		ACSubmits  int    `json:"ac_submits"`
+		Submits    int    `json:"submits"`
+		ActiveDays int    `json:"active_days"`
 	}
 	if err := json.Unmarshal(payload, &userStats); err != nil {
 		t.Fatalf("decode user statistics: %v (%s)", err, payload)
 	}
 	if userStats.UserID != claimed.ID || userStats.Period != "CAREER" ||
-		userStats.CareerAC != 0 || userStats.Solved != 0 {
-		t.Fatalf("user statistics = %+v, want CAREER/career_ac=0", userStats)
+		userStats.Solved != 0 || userStats.ACSubmits != 0 || userStats.Submits != 0 {
+		t.Fatalf("user statistics = %+v, want CAREER/三数=0（新账号无事实）", userStats)
+	}
+	// 旧字段整条删除：解码到 map 才能证明它们真的不在响应里（解码进结构体会静默变 0）。
+	var userStatsRaw map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &userStatsRaw); err != nil {
+		t.Fatalf("decode user statistics raw: %v", err)
+	}
+	for _, retired := range []string{"career_ac", "period_ac", "period_submits", "period_ac_rate"} {
+		if _, present := userStatsRaw[retired]; present {
+			t.Errorf("user statistics still carries the retired field %q: %s", retired, payload)
+		}
 	}
 
 	// ---- 反例 1：名单里不存在的学号 → 404 NOT_FOUND（不泄露名单内容） ----

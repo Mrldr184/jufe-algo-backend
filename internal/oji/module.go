@@ -143,7 +143,7 @@ func New(deps Deps) *Module {
 	pluginSync := app.NewPluginSyncService(syncRepo, syncRepo, deps.PageIngest, deps.DB,
 		clock.System{}, ids.New(clock.System{}))
 
-	reader := app.NewReader(ojirepo.NewSyncStateReader(deps.DB.Pool()))
+	reader := app.NewReader(ojirepo.NewSyncStateReader(deps.DB.Pool()), accounts)
 
 	sources := deps.MatrixSources
 	if sources == nil {
@@ -201,7 +201,7 @@ func defaultRankSources() map[string]app.RankSource {
 
 // OJDPluginPageIngest adapts OJD's ingest use case to the OJI page-ingest port. The
 // cross-domain boundary stays explicit: OJI passes records in, OJD owns validation and
-// writes only ojdata.submissions + ojdata.solved_problems in the caller's transaction.
+// writes only ojdata.submissions in the caller's transaction.
 type OJDPluginPageIngest struct{ Ingest *ojdataapp.IngestService }
 
 // IngestPluginPage maps the OJI payload onto OJD's plugin page contract.
@@ -217,7 +217,6 @@ func (a OJDPluginPageIngest) IngestPluginPage(ctx context.Context,
 			Language:         record.Language,
 			ContestID:        record.ContestID,
 			SubmittedAt:      record.SubmittedAt,
-			Solved:           record.Solved,
 		})
 	}
 	accepted, err := a.Ingest.IngestPluginPage(ctx, in.UserID, in.Platform, records)

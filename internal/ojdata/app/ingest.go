@@ -2,14 +2,19 @@ package app
 
 // Ingest use case: the only write path into ojdata (08 §2.5, 07 §3.6).
 //
+// Facts only: a full-history platform writes ojdata.submissions; an aggregate-only
+// platform (LeetCode, no submission history) writes ojdata.platform_snapshots.
+// Nothing derived is stored here — 已解决题数 / AC 次数 / 提交次数 are computed by
+// the views v_platform_totals / v_solved_problems (08 §1).
+//
 // Idempotency contract: the same batch applied twice produces exactly the same
-// rows and aggregates as applying it once. It is achieved structurally, not by
-// "not returning an error": submissions/solved use ON CONFLICT DO NOTHING, and
-// platform_stats is recomputed from the stored rows (absolute values), while
-// aggregate-only platforms use GREATEST so a replay can never shrink totals.
+// facts. submissions use ON CONFLICT DO NOTHING; a snapshot is keyed by
+// (user, platform, observed_at), so a replay inside the same instant is a no-op,
+// and a later replay appends a row while the view takes max — totals never
+// shrink or double.
 //
 // Zero-fake-row contract: LeetCode has no submission history; its batch never
-// writes submissions or solved rows, only the aggregate/daily tables.
+// writes submissions rows.
 
 import (
 	"context"
@@ -64,6 +69,7 @@ func (s *IngestService) normalize(input IngestInput) (IngestInput, error) {
 	if input.Aggregate != nil {
 		aggregate := *input.Aggregate
 		aggregate.Platform = code
+		aggregate.ObservedAt = s.clock.Now().UTC()
 		out.Aggregate = &aggregate
 	}
 	if out.FullHistory {
@@ -74,9 +80,6 @@ func (s *IngestService) normalize(input IngestInput) (IngestInput, error) {
 			}
 			out.Submissions = append(out.Submissions, normalized)
 		}
-	}
-	for _, daily := range input.Daily {
-		out.Daily = append(out.Daily, DailyStat{Platform: code, Date: daily.Date, Submits: daily.Submits})
 	}
 	return out, nil
 }
@@ -96,42 +99,18 @@ func normalizeSubmission(platform ojkit.Platform, sub NewSubmission) (NewSubmiss
 	return sub, nil
 }
 
-// write performs the transactional writes (submissions/solved/stats/daily).
+// write performs the transactional fact writes (submissions / snapshot).
 func (s *IngestService) write(ctx context.Context, input IngestInput, result *IngestResult) error {
-	if input.FullHistory {
-		if err := s.writeHistory(ctx, input, result); err != nil {
-			return err
-		}
-	}
-	if input.Aggregate != nil {
-		if err := s.repo.UpsertAggregateStats(ctx, input.UserID, *input.Aggregate); err != nil {
-			return err
-		}
-	}
-	for _, daily := range input.Daily {
-		if err := s.repo.UpsertDailyStat(ctx, input.UserID, daily); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// writeHistory upserts submissions/solved and recomputes absolute stats.
-func (s *IngestService) writeHistory(ctx context.Context, input IngestInput, result *IngestResult) error {
 	for _, sub := range input.Submissions {
 		if err := s.repo.InsertSubmission(ctx, input.UserID, sub); err != nil {
 			return err
 		}
 		result.Submissions++
-		if domain.IsAC(sub.Verdict) {
-			if err := s.repo.InsertSolvedProblem(ctx, input.UserID, SolvedProblem{
-				Platform: input.Platform, ProblemKey: sub.ProblemKey,
-				ProblemName: sub.ProblemName, FirstACAt: sub.SubmittedAt,
-			}); err != nil {
-				return err
-			}
-			result.Solved++
+	}
+	if input.Aggregate != nil {
+		if err := s.repo.InsertPlatformSnapshot(ctx, input.UserID, *input.Aggregate); err != nil {
+			return err
 		}
 	}
-	return s.repo.RecomputeHistoryStats(ctx, input.UserID, input.Platform)
+	return nil
 }

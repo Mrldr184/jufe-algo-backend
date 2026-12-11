@@ -4,7 +4,8 @@ package integration_test
 
 // Group C (integration tier) — migrate CLI against real PostgreSQL.
 // Spec: task-20 acceptance c/d/e + 07 §5 (single goose directory) + 06 W0-15
-// ("空库一次建齐 12 schema/45 表") + H §7.4 (empty/duplicate runs).
+// ("空库一次建齐 12 schema / 43 表 + 2 本域只读视图"；不建跨域只读视图（ADR-019），
+// ojdata 读模型视图见 ADR-029) + H §7.4 (empty/duplicate runs).
 
 import (
 	"os"
@@ -41,8 +42,8 @@ func runMigrateOK(t *testing.T, bin, root, dsn string, extraEnv []string, extraA
 }
 
 // TestMigrateFreshDatabaseAppliesBaseline covers task-20 (c) + 06 W0-15:
-// a correct dir against a fresh database exits 0 and produces 12 schemas / 45 tables,
-// leaving only goose metadata in public.
+// a correct dir against a fresh database exits 0 and produces 12 schemas / 43 tables
+// + 2 ojdata read-model views (ADR-029), leaving only goose metadata in public.
 func TestMigrateFreshDatabaseAppliesBaseline(t *testing.T) {
 	bin := testutil.Binary(t)
 	root := testutil.ModuleRoot(t)
@@ -58,8 +59,8 @@ func TestMigrateFreshDatabaseAppliesBaseline(t *testing.T) {
 	}
 	tables := scalarInt(t, conn, "SELECT count(*) FROM pg_tables WHERE schemaname IN "+
 		"('platform','iam','org','team','oj','ojdata','task','culture','content','export','ops')")
-	if tables != 45 {
-		t.Fatalf("business table count = %d, want 45 (07:14)", tables)
+	if tables != 43 {
+		t.Fatalf("business table count = %d, want 43 (07:14：00005 删 3 张派生表、加 1 张平台快照表)", tables)
 	}
 	// 07 §5.2: "部署 jufe-algo migrate：goose up → River migrate → 校验 schema 版本".
 	// So after the migrate command the river schema MUST hold the River-managed tables
@@ -89,10 +90,17 @@ func TestMigrateFreshDatabaseAppliesBaseline(t *testing.T) {
 	if publicRiver != 0 {
 		t.Fatalf("river tables leaked into public: %d (both rivermigrate and river client schemas must be \"river\")", publicRiver)
 	}
-	views := scalarInt(t, conn, "SELECT count(*) FROM pg_views WHERE schemaname IN "+
+	// ADR-029 收窄 ADR-019：允许 ojdata 的本域读模型视图，仍然禁止跨域只读视图。
+	views := stringSet(t, conn, "SELECT schemaname || '.' || viewname FROM pg_views WHERE schemaname IN "+
 		"('platform','iam','org','team','oj','ojdata','task','culture','content','export','ops','river')")
-	if views != 0 {
-		t.Fatalf("view count = %d, want 0 (ADR-019:13)", views)
+	wantViews := []string{"ojdata.v_platform_totals", "ojdata.v_solved_problems"}
+	for _, name := range wantViews {
+		if !views[name] {
+			t.Errorf("view %q missing (ADR-029)", name)
+		}
+	}
+	if len(views) != len(wantViews) {
+		t.Fatalf("view set = %v, want exactly %v (ADR-029: 只允许 ojdata 本域读模型视图)", views, wantViews)
 	}
 
 	publicTables := stringSet(t, conn, "SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
@@ -161,8 +169,8 @@ func TestMigrateFlagOverridesEnv(t *testing.T) {
 	conn := connect(t, dsn)
 	tables := scalarInt(t, conn, "SELECT count(*) FROM pg_tables WHERE schemaname IN "+
 		"('platform','iam','org','team','oj','ojdata','task','culture','content','export','ops')")
-	if tables != 45 {
-		t.Fatalf("table count = %d, want 45 after a flag-driven migrate", tables)
+	if tables != 43 {
+		t.Fatalf("table count = %d, want 43 after a flag-driven migrate", tables)
 	}
 }
 

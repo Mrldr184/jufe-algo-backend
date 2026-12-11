@@ -15,26 +15,23 @@ import (
 	"jufe-algo/internal/oji/internal/fetch"
 )
 
-// fakeBackend serves the three LeetCode endpoints from fixtures and records the
-// request paths/attempt counts.
+// fakeBackend serves the two GraphQL LeetCode endpoints from fixtures and records
+// the request paths/attempt counts.
 type fakeBackend struct {
-	t              *testing.T
-	calendar       string
-	calendarStatus int
-	fixtures       map[string]string
-	statuses       map[string]int
-	failFirst      map[string]int
+	t         *testing.T
+	fixtures  map[string]string
+	statuses  map[string]int
+	failFirst map[string]int
 
 	mu       sync.Mutex
 	paths    []string
 	attempts map[string]int
 }
 
-func newFakeBackend(t *testing.T, calendar string) *fakeBackend {
+func newFakeBackend(t *testing.T) *fakeBackend {
 	t.Helper()
 	return &fakeBackend{
 		t:         t,
-		calendar:  calendar,
 		fixtures:  make(map[string]string),
 		statuses:  make(map[string]int),
 		failFirst: make(map[string]int),
@@ -47,10 +44,6 @@ func (b *fakeBackend) handler() http.Handler {
 		b.mu.Lock()
 		b.paths = append(b.paths, request.URL.Path)
 		b.mu.Unlock()
-		if strings.HasPrefix(request.URL.Path, "/api/user_submission_calendar/") {
-			b.serve(writer, b.calendar, b.calendarStatus)
-			return
-		}
 		operation := graphQLOperation(request)
 		b.mu.Lock()
 		b.attempts[operation]++
@@ -121,11 +114,6 @@ func newTestFetcher(t *testing.T, backend *fakeBackend, opts ...Option) *Fetcher
 	return New(append(base, opts...)...)
 }
 
-func shanghaiMidnight(year int, month time.Month, day int) time.Time {
-	location := time.FixedZone("Asia/Shanghai", 8*60*60)
-	return time.Date(year, month, day, 0, 0, 0, 0, location)
-}
-
 func submissionIDs(batch fetch.Batch) []string {
 	ids := make([]string, 0, len(batch.Submissions))
 	for _, submission := range batch.Submissions {
@@ -135,7 +123,7 @@ func submissionIDs(batch fetch.Batch) []string {
 }
 
 func TestFetchNormalPath(t *testing.T) {
-	backend := newFakeBackend(t, "calendar.json")
+	backend := newFakeBackend(t)
 	backend.fixtures["leetcodeAggregate"] = "recent_ok.json"
 	fetcher := newTestFetcher(t, backend)
 
@@ -183,25 +171,15 @@ func TestFetchNormalPath(t *testing.T) {
 	if len(batch.Solved) != 1 || batch.Solved[0].ProblemKey != "two-sum" {
 		t.Fatalf("solved = %+v, want one two-sum entry", batch.Solved)
 	}
-	if len(batch.Daily) != 2 {
-		t.Fatalf("daily = %+v, want Jan 1 and Jan 3 (Jan 2 has zero submits)", batch.Daily)
-	}
-	if !batch.Daily[0].Date.Equal(shanghaiMidnight(2024, 1, 1)) || batch.Daily[0].Submits != 3 {
-		t.Errorf("daily[0] = %+v", batch.Daily[0])
-	}
-	if !batch.Daily[1].Date.Equal(shanghaiMidnight(2024, 1, 3)) || batch.Daily[1].Submits != 5 {
-		t.Errorf("daily[1] = %+v", batch.Daily[1])
-	}
-
 	paths := backend.requestPaths()
-	wantPaths := []string{"/api/user_submission_calendar/tester/", "/graphql/"}
+	wantPaths := []string{"/graphql/"}
 	if !reflect.DeepEqual(paths, wantPaths) {
 		t.Fatalf("request paths = %v, want %v", paths, wantPaths)
 	}
 }
 
 func TestFetchDegradesToRecentAC(t *testing.T) {
-	backend := newFakeBackend(t, "calendar.json")
+	backend := newFakeBackend(t)
 	backend.fixtures["leetcodeAggregate"] = "recent_partial.json"
 	backend.fixtures["recentACSubmissions"] = "recent_ac.json"
 	fetcher := newTestFetcher(t, backend)
@@ -231,14 +209,14 @@ func TestFetchDegradesToRecentAC(t *testing.T) {
 		t.Fatalf("solved = %+v, want 2", batch.Solved)
 	}
 	paths := backend.requestPaths()
-	wantPaths := []string{"/api/user_submission_calendar/tester/", "/graphql/", "/graphql/noj-go/"}
+	wantPaths := []string{"/graphql/", "/graphql/noj-go/"}
 	if !reflect.DeepEqual(paths, wantPaths) {
 		t.Fatalf("request paths = %v, want %v", paths, wantPaths)
 	}
 }
 
 func TestFetchFallsBackToProfileOnly(t *testing.T) {
-	backend := newFakeBackend(t, "calendar.json")
+	backend := newFakeBackend(t)
 	backend.fixtures["userPublicProfile"] = "profile_only.json"
 	backend.fixtures["recentACSubmissions"] = "recent_ac.json"
 	backend.statuses["leetcodeAggregate"] = http.StatusBadRequest
@@ -253,7 +231,6 @@ func TestFetchFallsBackToProfileOnly(t *testing.T) {
 	}
 	paths := backend.requestPaths()
 	wantPaths := []string{
-		"/api/user_submission_calendar/tester/",
 		"/graphql/",
 		"/graphql/",
 		"/graphql/noj-go/",
@@ -264,7 +241,7 @@ func TestFetchFallsBackToProfileOnly(t *testing.T) {
 }
 
 func TestFetchRejectsMissingProfile(t *testing.T) {
-	backend := newFakeBackend(t, "calendar.json")
+	backend := newFakeBackend(t)
 	backend.fixtures["leetcodeAggregate"] = "not_found.json"
 	backend.fixtures["userPublicProfile"] = "not_found.json"
 	fetcher := newTestFetcher(t, backend)
@@ -279,7 +256,7 @@ func TestFetchRejectsMissingProfile(t *testing.T) {
 }
 
 func TestFetchRetriesRateLimit(t *testing.T) {
-	backend := newFakeBackend(t, "calendar.json")
+	backend := newFakeBackend(t)
 	backend.fixtures["leetcodeAggregate"] = "recent_ok.json"
 	backend.failFirst["leetcodeAggregate"] = 2
 	fetcher := newTestFetcher(t, backend, WithRetry(3, 0))
@@ -297,7 +274,7 @@ func TestFetchRetriesRateLimit(t *testing.T) {
 }
 
 func TestFetchEmptyRecentWindowIsNotPadded(t *testing.T) {
-	backend := newFakeBackend(t, "calendar.json")
+	backend := newFakeBackend(t)
 	backend.fixtures["leetcodeAggregate"] = "empty_recent.json"
 	fetcher := newTestFetcher(t, backend)
 
@@ -317,7 +294,7 @@ func TestFetchEmptyRecentWindowIsNotPadded(t *testing.T) {
 }
 
 func TestFetchRejectsUnusableRecentRows(t *testing.T) {
-	backend := newFakeBackend(t, "calendar.json")
+	backend := newFakeBackend(t)
 	backend.fixtures["leetcodeAggregate"] = "invalid_recent.json"
 	fetcher := newTestFetcher(t, backend)
 
@@ -328,7 +305,7 @@ func TestFetchRejectsUnusableRecentRows(t *testing.T) {
 }
 
 func TestFetchIsIdempotentAndIgnoresCheckpoint(t *testing.T) {
-	backend := newFakeBackend(t, "calendar.json")
+	backend := newFakeBackend(t)
 	backend.fixtures["leetcodeAggregate"] = "recent_ok.json"
 	fetcher := newTestFetcher(t, backend)
 
@@ -346,7 +323,7 @@ func TestFetchIsIdempotentAndIgnoresCheckpoint(t *testing.T) {
 }
 
 func TestFetchRejectsInvalidUsernameWithoutRequest(t *testing.T) {
-	backend := newFakeBackend(t, "calendar.json")
+	backend := newFakeBackend(t)
 	fetcher := newTestFetcher(t, backend)
 	cases := []struct {
 		name     string
@@ -367,21 +344,6 @@ func TestFetchRejectsInvalidUsernameWithoutRequest(t *testing.T) {
 	}
 	if paths := backend.requestPaths(); len(paths) != 0 {
 		t.Fatalf("invalid usernames sent requests: %v", paths)
-	}
-}
-
-func TestFetchSurfacesCalendarError(t *testing.T) {
-	backend := newFakeBackend(t, "calendar.json")
-	backend.fixtures["leetcodeAggregate"] = "recent_ok.json"
-	backend.calendarStatus = http.StatusInternalServerError
-	fetcher := newTestFetcher(t, backend)
-
-	_, err := fetcher.Fetch(t.Context(), fetch.Request{Username: "tester"})
-	if err == nil || !strings.Contains(err.Error(), "http 500") {
-		t.Fatalf("error = %v, want http 500", err)
-	}
-	if got := backend.attemptCount("leetcodeAggregate"); got != 0 {
-		t.Fatalf("GraphQL was called after a calendar failure (%d)", got)
 	}
 }
 

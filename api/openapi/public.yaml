@@ -374,7 +374,7 @@ paths:
       description: |
         公开接口：**不读 Cookie**（security: []）。凭证 = Header `X-Plugin-Session-Token`（30 分钟 TTL）。
         校验页大小/顺序/digest 后同事务 ingest + 回执（重复页幂等，返回 duplicate=true）。
-        只写 ojdata.submissions 与 ojdata.solved_problems，绝不写汇总表（08 §2.9-5）。
+        只写 ojdata.submissions 一张事实表；三数由视图现算，绝不写任何汇总（08 §2.9-5）。
         非法页返回 422；超限（洛谷 500 页/10000 条，QOJ 200 页/20000 条）也返回 422。
       security: []
       parameters:

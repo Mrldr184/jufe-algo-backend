@@ -4,7 +4,7 @@ package app_test
 
 // W4 独立测试（C1）· TEAM 域真 PG 测试基座。
 //
-// 真 PostgreSQL（testutil 一次性库 + 00001_init.sql）+ 真 team 仓储 +
+// 真 PostgreSQL（testutil 一次性库 + 整条迁移链，含 00005 视图）+ 真 team 仓储 +
 // 真事务行锁。时间用 clock.Fixed；不 sleep；并发用 WaitGroup + channel gate。
 //
 // 规范条款见 06 W4 段 / 08 §2.12。

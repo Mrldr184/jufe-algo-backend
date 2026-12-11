@@ -373,8 +373,9 @@ func TestBindingUserPlatformUnique(t *testing.T) {
 	t.Run("sequential_duplicate", func(t *testing.T) {
 		// 串行重复（同 user+platform、不同 username）也必须 409，不能把数据库唯一冲突
 		// 当成 500 INTERNAL 漏出去。
-		w3bCreate(t, env, actor, "NOWCODER", "b1_delta")
-		_, err := env.service.Create(env.ctx, actor, "NOWCODER", "b1_epsilon")
+		// NOWCODER 的用户名就是数字 uid（牛客抓取 URL 是 profile/{uid}）。
+		w3bCreate(t, env, actor, "NOWCODER", "1001")
+		_, err := env.service.Create(env.ctx, actor, "NOWCODER", "1002")
 		w3bWantProblem(t, err, 409, problem.AlreadyExists)
 		if got := w3bCount(t, env,
 			`SELECT count(*) FROM oj.platform_accounts WHERE user_id = $1 AND platform = 'NOWCODER'`,
