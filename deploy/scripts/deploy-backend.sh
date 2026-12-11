@@ -75,10 +75,18 @@ fi
 echo "Rendering runtime env (${APP_ROOT}/conf/.env)..."
 bash "${script_dir}/render-env.sh"
 
-echo "Building jufe-algo (single monolith binary)..."
+# 构建版本：优先 tag，没有 tag 用短 hash；工作树有未提交改动时带 -dirty。
+# 读不到版本说明源码不是 git 检出，此时拒绝构建，避免 healthz 永远显示 dev。
+build_version="$(git -C "${repo_dir}" describe --tags --always --dirty 2>/dev/null || true)"
+if [[ -z "${build_version}" ]]; then
+  echo "ERROR: 无法从 git 读取构建版本（git describe）；拒绝构建 version=dev 的二进制" >&2
+  exit 1
+fi
+
+echo "Building jufe-algo (single monolith binary, version ${build_version})..."
 cd "${repo_dir}"
 go mod download
-go build -o "${APP_ROOT}/bin/jufe-algo" ./cmd/server
+go build -ldflags "-X main.version=${build_version}" -o "${APP_ROOT}/bin/jufe-algo" ./cmd/server
 
 # 迁移前停旧进程：避免旧二进制在新 schema 上继续读写，也避免 DDL 与线上请求抢锁。
 # 失败时脚本非 0 退出，deploy-release.sh 的回滚会恢复上一 release 并重启它。

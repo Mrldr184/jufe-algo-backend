@@ -61,7 +61,7 @@ bash deploy/scripts/deploy-backend.sh   # 后端一条龙（含建库、迁移�
 1. 安装 `docker-compose.infra.yml` → `${APP_ROOT}/infra/docker-compose.yml`，`deploy/.env` → `${APP_ROOT}/infra/.env`（0600）；
 2. `docker compose up -d` 起 PostgreSQL 16，最多等 60s；
 3. `render-env.sh`：写 `conf/.env`（0600），建 `data/{uploads,exports}`（0700）；
-4. `go build -o ${APP_ROOT}/bin/jufe-algo ./cmd/server`；
+4. `go build -ldflags "-X main.version=$(git describe --tags --always --dirty)" -o ${APP_ROOT}/bin/jufe-algo ./cmd/server`（发布脚本自动注入；无 tag 用短 hash，读不到 git 版本则拒绝构建）；
 5. 若 `jufe-algo.service` 在跑，先停（避免旧二进制在新 schema 上读写）；
 6. `migrate-db.sh`：库不存在先建库，再执行 `jufe-algo migrate -migrations <repo>/migrations`（**幂等**）；
 7. `seed`（仅当 `deploy/.env` 给了 `BOOTSTRAP_ADMIN_PASSWORD`；幂等，已存在则 no-op）；
@@ -149,7 +149,7 @@ systemctl list-timers 'wust-db-backup*' 'jufe-algo-healthcheck*'
 
 ## 6. /healthz 判据
 
-- 直连：`curl -fsS http://127.0.0.1:8000/healthz`；判据是 **HTTP 200 且 JSON `"status":"ok"`**（响应还带 `db`、`migration{version,ok}`、`river{queued}`、`version`）。
+- 直连：`curl -fsS http://127.0.0.1:8000/healthz`；判据是 **HTTP 200 且 JSON `"status":"ok"`**（响应还带 `db`、`migration{version,ok}`、`river{queued}`、`version`）。`version` 是发布构建注入的 `git describe` 值（无 tag 用短 hash，工作树脏带 `-dirty`），不是 `dev`。
 - 任一依赖异常 → **503** `"status":"degraded"`；`migration.ok=false` 表示库版本落后于二进制。
 - Nginx 侧是精确 `location = /healthz`：只放行 `127.0.0.1`/`::1`，**外网 404**，绝不回落 SPA（回落成 200 HTML 会让监控永远看不到故障）。
 - 三层同一判据：`deploy-backend.sh` 启动等待、`deploy-release.sh` 探针、`status.sh` 巡检。

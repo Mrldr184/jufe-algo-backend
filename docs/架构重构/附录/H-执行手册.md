@@ -177,6 +177,7 @@ lint:       # go vet + golangci-lint（可选）+ redocly lint
 test:       # go test -race ./...（L1/L2/L4 + boundary tests）
 verify: gen   # 生成物 diff 0 + redocly + oasdiff + go test + 前端 lint/type/test/build + userscript build
 verify-integration:  # docker PG16 + go test -tags=integration ./...
+build:      # go build -ldflags "-X main.version=$(git describe --tags --always --dirty)" -o bin/jufe-algo ./cmd/server
 ```
 
 - CI 分两段：先做三档 workflow + Go/Node 版本/缓存/artifacts + build/test（空流水线绿）；再接 Redocly/oasdiff/sqlc diff/生成物 diff/跨域读违规样例（违约必须红）。
@@ -240,6 +241,7 @@ WantedBy=multi-user.target
 ```
 
 - `TimeoutStopSec=60` = HTTP Shutdown（≤10s）+ River.Stop（≤15s，失败再 StopAndCancel ≤15s）+ 余量；`Restart=on-failure` 覆盖非 0 退出 / 被信号杀死 / 启动超时，配 `StartLimit*` 防崩溃循环。
+- 二进制由 `deploy/scripts/deploy-backend.sh` 用 `go build -ldflags "-X main.version=$(git describe --tags --always --dirty)"` 构建；`/healthz` 的 `version` 即该值（无 tag 用短 hash），不是 `dev`，读不到 git 版本时脚本拒绝构建。
 - unit 由 `deploy/scripts/deploy-backend.sh` 用 `envsubst` + `install 0644` 安装；另装 `jufe-algo-healthcheck.{service,timer}`（每 10 分钟 `status.sh --cron`）与 `wust-db-backup.{service,timer}`（每日 `backup-db.sh`）。**不要手改** `/etc/systemd/system/`，改模板后重跑部署。
 - 目录：`/opt/jufe-algo/{tracker,frontend,bin,conf,data/{uploads,exports},infra,backups/{database,release-<时间戳>}}`；账号 `jufe:jufe`；`conf/.env` 0600；`data`（含 uploads/exports）0700；**日志只进 journald，没有 `logs/` 目录**。
 - 备份：每日 `pg_dump`（`backup-db.sh`，默认与生产同盘，OSS 钩子可选未配）；**`data/` 文件目录暂无自动备份**；恢复演练见后端仓根 `OPERATIONS.md` §2。
