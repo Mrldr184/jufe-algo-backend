@@ -10,7 +10,7 @@
 
 ## 决定
 
-1. `go.mod`：`go 1.27.5` + `toolchain go1.27.5`。
+1. `go.mod`：`go 1.27.5`（按 `go mod tidy` 的规范形态，不再单列 `toolchain` 行）。
 2. CI 唯一版本入口 `.github/actions/setup-go` 改为 1.27.5；ci / nightly / release /
    deploy-drill 共用这一处。
 3. 本机与服务器构建统一用 Go 1.27.5（`GOTOOLCHAIN` 可自动下载；离线环境需预装）。

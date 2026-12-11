@@ -80,6 +80,8 @@ paths:
     $ref: './private.yaml#/paths/~1api~1users~1{id}'
   /api/users/{id}/password-resets:
     $ref: './private.yaml#/paths/~1api~1users~1{id}~1password-resets'
+  /api/users/{id}/team:
+    $ref: './private.yaml#/paths/~1api~1users~1{id}~1team'
   /api/classes:
     $ref: './private.yaml#/paths/~1api~1classes'
   /api/classes/{id}:
