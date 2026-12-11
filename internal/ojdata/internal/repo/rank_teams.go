@@ -3,11 +3,17 @@ package repo
 // Batch ranking read for class statistics: ONE query for every leader team of a
 // class instead of the previous RankTeam-per-team loop.
 //
-// The SQL keeps the exact CTEs / joins / filters / ordering of the sqlc RankTeam
-// query; only the team predicate changes from "tm.team_id = $1" to
+// The SQL keeps the exact joins / filters / ordering of the sqlc RankTeam query;
+// only the team predicate changes from "tm.team_id = $1" to
 // "tm.team_id = ANY($1)" and the team id is returned so rows can be grouped in Go.
 // That is what makes batch results identical to per-team RankTeam results
 // (including score tiebreak and empty teams).
+//
+// Like RankTeam (and RankClass), the member set is pushed down: scope_users only
+// contains members of the requested teams, and solved/week/last are computed per
+// member through index-backed lateral scans instead of aggregating the global
+// v_platform_totals / submissions. Equivalence derivation: see the RankClass
+// comment in queries/ojdata_part2.sql.
 
 import (
 	"context"
@@ -24,22 +30,51 @@ import (
 )
 
 const rankTeamsSQL = `
-WITH totals AS (
-    SELECT user_id, sum(solved)::bigint AS solved
-    FROM ojdata.v_platform_totals GROUP BY user_id
-), week AS (
-    SELECT user_id, count(DISTINCT (platform, problem_key)) AS cnt
-    FROM ojdata.submissions
-    WHERE verdict = 'AC' AND platform <> 'LEETCODE'
-      AND submitted_at >= $3::timestamptz
-      AND submitted_at < $4::timestamptz
-    GROUP BY user_id
+WITH scope_users AS (
+    SELECT DISTINCT tm.user_id
+    FROM team.team_members tm
+    JOIN iam.users u ON u.id = tm.user_id
+    WHERE tm.team_id = ANY($1::uuid[])
+      AND u.deleted_at IS NULL AND u.status = 'ACTIVE' AND u.role <> 'TEACHER' AND u.is_test = false
+), stats AS (
+    SELECT s.user_id,
+           (COALESCE(a.solved, 0) + COALESCE(snap.total_ac, 0))::bigint AS solved,
+           COALESCE(w.week, 0)::bigint AS week
+    FROM scope_users s
+    LEFT JOIN LATERAL (
+        SELECT count(DISTINCT (b.platform, b.problem_key)) AS solved
+        FROM ojdata.submissions b
+        WHERE b.user_id = s.user_id AND b.verdict = 'AC'
+    ) a ON true
+    LEFT JOIN LATERAL (
+        SELECT count(DISTINCT (b.platform, b.problem_key)) AS week
+        FROM ojdata.submissions b
+        WHERE b.user_id = s.user_id AND b.verdict = 'AC'
+          AND b.platform <> 'LEETCODE'
+          AND b.submitted_at >= $3::timestamptz
+          AND b.submitted_at < $4::timestamptz
+    ) w ON true
+    LEFT JOIN LATERAL (
+        SELECT COALESCE(sum(x.total_ac), 0)::bigint AS total_ac
+        FROM (
+            SELECT max(ps.total_ac)::bigint AS total_ac
+            FROM ojdata.platform_snapshots ps
+            WHERE ps.user_id = s.user_id
+            GROUP BY ps.platform
+        ) x
+    ) snap ON true
 ), last AS (
-    SELECT user_id, max(submitted_at) AS m FROM ojdata.submissions GROUP BY user_id
+    SELECT s.user_id, l.m
+    FROM scope_users s
+    LEFT JOIN LATERAL (
+        SELECT max(b.submitted_at) AS m
+        FROM ojdata.submissions b
+        WHERE b.user_id = s.user_id
+    ) l ON true
 )
 SELECT tm.team_id, u.id, u.username, u.name, u.role,
-       COALESCE(totals.solved, 0) AS score,
-       COALESCE(week.cnt, 0) AS week_score,
+       COALESCE(stats.solved, 0)::bigint AS score,
+       COALESCE(stats.week, 0)::bigint AS week_score,
        last.m AS last_submit_at,
        mem.admin_class_id AS class_id, cls.name AS class_name,
        team.name AS team_name
@@ -48,14 +83,13 @@ JOIN team.team_members tm ON tm.user_id = u.id AND tm.team_id = ANY($1::uuid[])
 LEFT JOIN team.teams team ON team.id = tm.team_id
 LEFT JOIN org.memberships mem ON mem.user_id = u.id
 LEFT JOIN org.classes cls ON cls.id = mem.admin_class_id
-LEFT JOIN totals ON totals.user_id = u.id
-LEFT JOIN week ON week.user_id = u.id
+LEFT JOIN stats ON stats.user_id = u.id
 LEFT JOIN last ON last.user_id = u.id
 WHERE u.deleted_at IS NULL AND u.status = 'ACTIVE' AND u.role <> 'TEACHER' AND u.is_test = false
 ORDER BY tm.team_id ASC,
          CASE WHEN $2::text = 'WEEK'
-              THEN COALESCE(week.cnt, 0)
-              ELSE COALESCE(totals.solved, 0)
+              THEN COALESCE(stats.week, 0)
+              ELSE COALESCE(stats.solved, 0)
          END DESC, u.id ASC
 `
 

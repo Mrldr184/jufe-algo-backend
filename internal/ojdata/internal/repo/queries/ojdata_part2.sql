@@ -36,62 +36,143 @@ ORDER BY CASE WHEN sqlc.arg(period)::text = 'WEEK'
          END DESC, u.id ASC;
 
 -- name: RankClass :many
-WITH totals AS (
-    SELECT user_id, sum(solved)::bigint AS solved
-    FROM ojdata.v_platform_totals GROUP BY user_id
-), week AS (
-    SELECT user_id, count(DISTINCT (platform, problem_key)) AS cnt
-    FROM ojdata.submissions
-    WHERE verdict = 'AC' AND platform <> 'LEETCODE'
-      AND submitted_at >= sqlc.arg(week_start)::timestamptz
-      AND submitted_at < sqlc.arg(now_at)::timestamptz
-    GROUP BY user_id
+-- 班级榜：成员集合先下推（scope_users），只聚合本班成员的提交。旧版的
+-- totals CTE 先对全库 v_platform_totals 聚合再按班级过滤，200k 提交时把
+-- class-statistics p95 放大到 1.4s；本版的扫描量只与班级人数成正比。
+--
+-- 与视图逐值等价（08 §1）：
+--   · 提交侧：v_platform_totals 的 solved 逐 (user, platform) =
+--     count(DISTINCT problem_key) FILTER (WHERE verdict = 'AC')；按 user 求和后
+--     等于 count(DISTINCT (platform, problem_key)) FILTER (WHERE verdict = 'AC')
+--     （视图按平台分组，故这里按元组去重；只按 problem_key 去重在跨平台同 key 时会少算）。
+--   · 快照侧：视图逐 (user, platform) 的 solved = max(total_ac)（greatest 只夹取
+--     ac_submits / submits，solved 本身不夹取），按 user 求和即 sum(max(total_ac))。
+--   · ingest 保证力扣只写快照、不写 submissions，故 solved = 提交侧 distinct 元组数
+--     + 力扣 max(total_ac)，与视图求和结果逐值相等。
+-- week_score / last_submit_at 维持原口径（submissions 直算）。
+-- 索引：solved 走 idx_submissions_user_platform_ac（部分索引，只读 AC），
+-- week 走 idx_submissions_user_submitted_ac（部分索引 + submitted_at 范围），
+-- last 走 idx_submissions_user_submitted（(user_id, submitted_at DESC) 取 max）。
+WITH scope_users AS (
+    SELECT u.id AS user_id
+    FROM iam.users u
+    -- 班级成员集合按 org.classes.type 选择 memberships 的正确列（ADMIN→admin_class_id，
+    -- ELECTIVE→elective_class_id）：必须与 365 天序列/成员表同源，否则选修班会 0 成员
+    -- 而序列非空（08 §1 class_detail）。
+    JOIN org.classes class_scope ON class_scope.id = sqlc.arg(scope_id)::uuid
+    JOIN org.memberships mem ON mem.user_id = u.id
+      AND ((class_scope.type = 'ELECTIVE' AND mem.elective_class_id = class_scope.id)
+        OR (class_scope.type = 'ADMIN' AND mem.admin_class_id = class_scope.id))
+    WHERE u.deleted_at IS NULL AND u.status = 'ACTIVE' AND u.role <> 'TEACHER' AND u.is_test = false
+), stats AS (
+    SELECT s.user_id,
+           (COALESCE(a.solved, 0) + COALESCE(snap.total_ac, 0))::bigint AS solved,
+           COALESCE(w.week, 0)::bigint AS week
+    FROM scope_users s
+    LEFT JOIN LATERAL (
+        SELECT count(DISTINCT (b.platform, b.problem_key)) AS solved
+        FROM ojdata.submissions b
+        WHERE b.user_id = s.user_id AND b.verdict = 'AC'
+    ) a ON true
+    LEFT JOIN LATERAL (
+        SELECT count(DISTINCT (b.platform, b.problem_key)) AS week
+        FROM ojdata.submissions b
+        WHERE b.user_id = s.user_id AND b.verdict = 'AC'
+          AND b.platform <> 'LEETCODE'
+          AND b.submitted_at >= sqlc.arg(week_start)::timestamptz
+          AND b.submitted_at < sqlc.arg(now_at)::timestamptz
+    ) w ON true
+    LEFT JOIN LATERAL (
+        SELECT COALESCE(sum(x.total_ac), 0)::bigint AS total_ac
+        FROM (
+            SELECT max(ps.total_ac)::bigint AS total_ac
+            FROM ojdata.platform_snapshots ps
+            WHERE ps.user_id = s.user_id
+            GROUP BY ps.platform
+        ) x
+    ) snap ON true
 ), last AS (
-    SELECT user_id, max(submitted_at) AS m FROM ojdata.submissions GROUP BY user_id
+    SELECT s.user_id, l.m
+    FROM scope_users s
+    LEFT JOIN LATERAL (
+        SELECT max(b.submitted_at) AS m
+        FROM ojdata.submissions b
+        WHERE b.user_id = s.user_id
+    ) l ON true
 )
 SELECT u.id, u.username, u.name, u.role,
-       COALESCE(totals.solved, 0) AS score,
-       COALESCE(week.cnt, 0) AS week_score,
+       COALESCE(stats.solved, 0)::bigint AS score,
+       COALESCE(stats.week, 0)::bigint AS week_score,
        last.m AS last_submit_at,
        mem.admin_class_id AS class_id, cls.name AS class_name,
        tm.team_id AS team_id, team.name AS team_name
 FROM iam.users u
--- 班级成员集合按 org.classes.type 选择 memberships 的正确列（ADMIN→admin_class_id，
--- ELECTIVE→elective_class_id）：必须与 365 天序列/成员表同源，否则选修班会 0 成员
--- 而序列非空（08 §1 class_detail）。
 JOIN org.classes class_scope ON class_scope.id = sqlc.arg(scope_id)::uuid
 JOIN org.memberships mem ON mem.user_id = u.id
   AND ((class_scope.type = 'ELECTIVE' AND mem.elective_class_id = class_scope.id)
     OR (class_scope.type = 'ADMIN' AND mem.admin_class_id = class_scope.id))
 LEFT JOIN org.classes cls ON cls.id = mem.admin_class_id
-LEFT JOIN totals ON totals.user_id = u.id
-LEFT JOIN week ON week.user_id = u.id
+LEFT JOIN stats ON stats.user_id = u.id
 LEFT JOIN last ON last.user_id = u.id
 LEFT JOIN team.team_members tm ON tm.user_id = u.id
 LEFT JOIN team.teams team ON team.id = tm.team_id AND team.status = 'ACTIVE'
 WHERE u.deleted_at IS NULL AND u.status = 'ACTIVE' AND u.role <> 'TEACHER' AND u.is_test = false
 ORDER BY CASE WHEN sqlc.arg(period)::text = 'WEEK'
-              THEN COALESCE(week.cnt, 0)
-              ELSE COALESCE(totals.solved, 0)
+              THEN COALESCE(stats.week, 0)
+              ELSE COALESCE(stats.solved, 0)
          END DESC, u.id ASC;
 
 -- name: RankTeam :many
-WITH totals AS (
-    SELECT user_id, sum(solved)::bigint AS solved
-    FROM ojdata.v_platform_totals GROUP BY user_id
-), week AS (
-    SELECT user_id, count(DISTINCT (platform, problem_key)) AS cnt
-    FROM ojdata.submissions
-    WHERE verdict = 'AC' AND platform <> 'LEETCODE'
-      AND submitted_at >= sqlc.arg(week_start)::timestamptz
-      AND submitted_at < sqlc.arg(now_at)::timestamptz
-    GROUP BY user_id
+-- 战队榜：与 RankClass 相同的「成员集合下推」改写，只聚合本队成员（scope_users =
+-- team_members 的本队成员），不再先聚合全库 v_platform_totals。
+-- 等价推导与索引选择见 RankClass 注释：提交侧 solved = count(DISTINCT (platform,
+-- problem_key)) FILTER (WHERE verdict='AC')，快照侧 = sum(max(total_ac))；力扣只写
+-- 快照不写 submissions，故两者之和与视图 v_platform_totals 的求和逐值相等。
+WITH scope_users AS (
+    SELECT DISTINCT tm.user_id
+    FROM team.team_members tm
+    JOIN iam.users u ON u.id = tm.user_id
+    WHERE tm.team_id = sqlc.arg(scope_id)::uuid
+      AND u.deleted_at IS NULL AND u.status = 'ACTIVE' AND u.role <> 'TEACHER' AND u.is_test = false
+), stats AS (
+    SELECT s.user_id,
+           (COALESCE(a.solved, 0) + COALESCE(snap.total_ac, 0))::bigint AS solved,
+           COALESCE(w.week, 0)::bigint AS week
+    FROM scope_users s
+    LEFT JOIN LATERAL (
+        SELECT count(DISTINCT (b.platform, b.problem_key)) AS solved
+        FROM ojdata.submissions b
+        WHERE b.user_id = s.user_id AND b.verdict = 'AC'
+    ) a ON true
+    LEFT JOIN LATERAL (
+        SELECT count(DISTINCT (b.platform, b.problem_key)) AS week
+        FROM ojdata.submissions b
+        WHERE b.user_id = s.user_id AND b.verdict = 'AC'
+          AND b.platform <> 'LEETCODE'
+          AND b.submitted_at >= sqlc.arg(week_start)::timestamptz
+          AND b.submitted_at < sqlc.arg(now_at)::timestamptz
+    ) w ON true
+    LEFT JOIN LATERAL (
+        SELECT COALESCE(sum(x.total_ac), 0)::bigint AS total_ac
+        FROM (
+            SELECT max(ps.total_ac)::bigint AS total_ac
+            FROM ojdata.platform_snapshots ps
+            WHERE ps.user_id = s.user_id
+            GROUP BY ps.platform
+        ) x
+    ) snap ON true
 ), last AS (
-    SELECT user_id, max(submitted_at) AS m FROM ojdata.submissions GROUP BY user_id
+    SELECT s.user_id, l.m
+    FROM scope_users s
+    LEFT JOIN LATERAL (
+        SELECT max(b.submitted_at) AS m
+        FROM ojdata.submissions b
+        WHERE b.user_id = s.user_id
+    ) l ON true
 )
 SELECT u.id, u.username, u.name, u.role,
-       COALESCE(totals.solved, 0) AS score,
-       COALESCE(week.cnt, 0) AS week_score,
+       COALESCE(stats.solved, 0)::bigint AS score,
+       COALESCE(stats.week, 0)::bigint AS week_score,
        last.m AS last_submit_at,
        mem.admin_class_id AS class_id, cls.name AS class_name,
        tm.team_id AS team_id, team.name AS team_name
@@ -100,13 +181,12 @@ JOIN team.team_members tm ON tm.user_id = u.id AND tm.team_id = sqlc.arg(scope_i
 LEFT JOIN team.teams team ON team.id = tm.team_id
 LEFT JOIN org.memberships mem ON mem.user_id = u.id
 LEFT JOIN org.classes cls ON cls.id = mem.admin_class_id
-LEFT JOIN totals ON totals.user_id = u.id
-LEFT JOIN week ON week.user_id = u.id
+LEFT JOIN stats ON stats.user_id = u.id
 LEFT JOIN last ON last.user_id = u.id
 WHERE u.deleted_at IS NULL AND u.status = 'ACTIVE' AND u.role <> 'TEACHER' AND u.is_test = false
 ORDER BY CASE WHEN sqlc.arg(period)::text = 'WEEK'
-              THEN COALESCE(week.cnt, 0)
-              ELSE COALESCE(totals.solved, 0)
+              THEN COALESCE(stats.week, 0)
+              ELSE COALESCE(stats.solved, 0)
          END DESC, u.id ASC;
 
 -- name: ListActiveClassIDs :many
