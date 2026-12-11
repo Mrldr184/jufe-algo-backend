@@ -149,6 +149,20 @@ func TestRosterTablesReplaced(t *testing.T) {
 	}
 }
 
+// TestUserEmailRemoved covers 00 D13: iam.users has no email column and no email
+// index anymore (the value must not be retained anywhere).
+func TestUserEmailRemoved(t *testing.T) {
+	conn := connect(t, migratedDSN(t))
+	columns := scalarInt(t, conn, "SELECT count(*) FROM information_schema.columns WHERE table_schema='iam' AND table_name='users' AND column_name='email'")
+	if columns != 0 {
+		t.Errorf("iam.users.email still exists; 邮箱列应已删除")
+	}
+	indexes := scalarInt(t, conn, "SELECT count(*) FROM pg_indexes WHERE schemaname='iam' AND indexname='uq_users_email_lower'")
+	if indexes != 0 {
+		t.Errorf("uq_users_email_lower still exists; 邮箱唯一索引应已删除")
+	}
+}
+
 // TestPluginAuthorizationPlatformCheckIsSubset covers 07:202: plugin_authorizations is
 // restricted to the two plugin platforms (LUOGU, QOJ) — the W0-05 M2 platform CHECKs
 // on other tables must not have widened this one.

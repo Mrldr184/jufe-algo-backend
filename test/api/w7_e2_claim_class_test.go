@@ -148,9 +148,12 @@ func TestW7E2ClaimToClassChainG24(t *testing.T) {
 	if members.Items[0]["id"] != claimed.ID || members.Items[0]["username"] != "w7_e2_student" {
 		t.Fatalf("class member row = %+v", members.Items[0])
 	}
-	// 08 §0.1：class members 返回 User，student_id/email 只能为 null（键存在但值不泄露）。
-	if members.Items[0]["student_id"] != nil || members.Items[0]["email"] != nil {
-		t.Fatalf("class member list leaks student_id/email values: %s", payload)
+	// 08 §0.1：class members 返回 User，student_id 为 null；email 字段已删除（不出现）。
+	if members.Items[0]["student_id"] != nil {
+		t.Fatalf("class member list leaks student_id: %s", payload)
+	}
+	if _, ok := members.Items[0]["email"]; ok {
+		t.Fatalf("class member list still carries the removed email field: %s", payload)
 	}
 	if strings.Contains(string(payload), "2202506901") || strings.Contains(string(payload), "@") {
 		t.Fatalf("class member list leaks the roster identity: %s", payload)

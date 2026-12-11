@@ -138,7 +138,7 @@ func TestOpsSystemConfigsAndLogs(t *testing.T) {
 	requireProblemCode(t, resp, payload, http.StatusNotFound, "NOT_FOUND", "missing system config")
 
 	// 非 ADMIN 一律 403（先判权限，不暴露键存在性）。
-	studentID := seedLoginUser(t, dsn, "w7t2_ops_student", "后台学生", "STUDENT", "ACTIVE", nil, nil)
+	studentID := seedLoginUser(t, dsn, "w7t2_ops_student", "后台学生", "STUDENT", "ACTIVE", nil)
 	studentClient, studentCSRF := loginInto(t, st, "w7t2_ops_student")
 	_ = studentID
 	for _, path := range []string{"/api/system-configs", "/api/system-configs/w7t2.secret_key"} {
@@ -181,7 +181,7 @@ func TestAchievementsAndTaskBadges(t *testing.T) {
 	testutil.RequirePostgres(t, "成就与任务红点")
 	st, dsn := startServer(t)
 	_ = st.unlockAdmin(t)
-	seedLoginUser(t, dsn, "w7t2_ach_student", "成就学生", "STUDENT", "ACTIVE", nil, nil)
+	seedLoginUser(t, dsn, "w7t2_ach_student", "成就学生", "STUDENT", "ACTIVE", nil)
 	studentClient, _ := loginInto(t, st, "w7t2_ach_student")
 
 	resp, payload := studentClient.do(t, http.MethodGet, "/api/achievements", nil, "")
@@ -260,7 +260,7 @@ func TestTaskTargetSummary(t *testing.T) {
 	}
 
 	// 非成员学生 → 403（修复旧 IDOR：staff 或对象成员才可读）。
-	seedLoginUser(t, dsn, "w7t2_summary_student", "汇总外班学生", "STUDENT", "ACTIVE", nil, nil)
+	seedLoginUser(t, dsn, "w7t2_summary_student", "汇总外班学生", "STUDENT", "ACTIVE", nil)
 	studentClient, _ := loginInto(t, st, "w7t2_summary_student")
 	resp, payload = studentClient.do(t, http.MethodGet, "/api/task-targets/CLASS/"+classID+"/summary", nil, "")
 	requireProblemCode(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED", "outsider target summary")

@@ -60,7 +60,7 @@ func TestAuthSessionInvalidAfterUserDeleted(t *testing.T) {
 	testutil.RequirePostgres(t, "删号后旧会话 GET /api/auth/session")
 	st, dsn := startServer(t)
 
-	targetID := seedLoginUser(t, dsn, "w7_session_deleted", "删号学生", "STUDENT", "ACTIVE", nil, nil)
+	targetID := seedLoginUser(t, dsn, "w7_session_deleted", "删号学生", "STUDENT", "ACTIVE", nil)
 	client, _ := loginInto(t, st, "w7_session_deleted")
 	cookie := client.sessionCookie(t)
 

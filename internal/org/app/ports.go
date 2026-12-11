@@ -107,7 +107,7 @@ type RosterImportRepo interface {
 //
 // It is an ALIAS, not a copy: the data source is IAM, so ORG must not own a second
 // structurally identical struct that can drift (same lesson as the student-number
-// rule). Visibility per 08 §0.1 lives in IAM's projection: no student_id, no email.
+// rule). Visibility per 08 §0.1 lives in IAM's projection: no student_id.
 type UserSummary = iamapp.UserSummary
 
 // UserReader loads user summaries by id (implemented by IAM).
@@ -118,4 +118,11 @@ type UserReader interface {
 // IAMReader is IAM's cross-domain read port (student ids -> user ids).
 type IAMReader interface {
 	GetUsersByStudentIDs(ctx context.Context, studentIDs []string) (map[string]string, error)
+}
+
+// NameSyncer projects ADMIN roster names onto claimed accounts. It runs inside
+// the import transaction (implemented by IAM's app.NameSyncer), so a failed
+// import also rolls the names back. ELECTIVE imports never call it.
+type NameSyncer interface {
+	SyncNamesFromRoster(ctx context.Context, updates map[string]string) error
 }

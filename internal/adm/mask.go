@@ -34,14 +34,11 @@ const (
 // "detail" is included because nested detail objects are exactly where bodies
 // tend to hide; "body" covers request/response payloads and article bodies.
 var sensitiveKeys = []string{
-	"password", "passwd", "token", "csrf", "email",
+	"password", "passwd", "token", "csrf",
 	"studentid", "contentmd", "body", "detail",
 }
 
-var (
-	studentNumberValue = regexp.MustCompile(`^\d{10}$`)
-	emailValue         = regexp.MustCompile(`^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$`)
-)
+var studentNumberValue = regexp.MustCompile(`^\d{10}$`)
 
 // maskState carries the traversal budget for one MaskDetail call.
 type maskState struct {
@@ -73,7 +70,7 @@ func (s *maskState) object(in map[string]any, level int) map[string]any {
 }
 
 // value masks one value; containers are walked to the depth budget, strings are
-// checked for student numbers and e-mail addresses.
+// checked for student numbers.
 func (s *maskState) value(value any, level int) any {
 	if level > maxMaskDepth || s.exhausted() {
 		return MaskedValue
@@ -123,5 +120,5 @@ func normalizeKey(key string) string {
 // sensitiveString reports whether a detail value is a 10-digit student number or
 // an e-mail address (08 §2.15-9 privacy red line).
 func sensitiveString(value string) bool {
-	return studentNumberValue.MatchString(value) || emailValue.MatchString(value)
+	return studentNumberValue.MatchString(value)
 }

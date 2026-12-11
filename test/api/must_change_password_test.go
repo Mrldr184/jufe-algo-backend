@@ -291,7 +291,7 @@ func TestMustChangePasswordGateIsEnforced(t *testing.T) {
 	}
 }
 
-// TestClassMembersHideStudentIDAndEmail covers 事实②（08 §0.1 可见性）。
+// TestClassMembersHideStudentIDAndEmail covers 事实②（08 §0.1 可见性：成员列表无学号、无邮箱字段）。
 func TestClassMembersHideStudentIDAndEmail(t *testing.T) {
 	testutil.RequirePostgres(t, "班级成员可见性端到端")
 	st, dsn := startServer(t)
@@ -299,7 +299,7 @@ func TestClassMembersHideStudentIDAndEmail(t *testing.T) {
 	// 先解除强制改密（unlockAdmin 改密后重建会话，否则旧会话被 session_version 作废）。
 	csrf := st.unlockAdmin(t)
 
-	// 夹具：一个 ACTIVE 行政班 + 一个带学号/邮箱的学生 + memberships 归属。
+	// 夹具：一个 ACTIVE 行政班 + 一个带学号的学生 + memberships 归属。
 	conn := testutil.Connect(t, dsn)
 	ctx := context.Background()
 	var classID, userID string
@@ -310,8 +310,8 @@ func TestClassMembersHideStudentIDAndEmail(t *testing.T) {
 		t.Fatalf("insert class: %v", err)
 	}
 	if err := conn.QueryRow(ctx, `
-		INSERT INTO iam.users (id, username, name, email, role, status, student_id, password_hash)
-		VALUES (gen_random_uuid(), 'stu_visibility', '张三', 'zhangsan@example.com', 'STUDENT', 'ACTIVE', '2202506853', 'x')
+		INSERT INTO iam.users (id, username, name, role, status, student_id, password_hash)
+		VALUES (gen_random_uuid(), 'stu_visibility', '张三', 'STUDENT', 'ACTIVE', '2202506853', 'x')
 		RETURNING id::text`).Scan(&userID); err != nil {
 		t.Fatalf("insert user: %v", err)
 	}
@@ -353,8 +353,8 @@ func TestClassMembersHideStudentIDAndEmail(t *testing.T) {
 	if value, ok := member["student_id"]; ok && value != nil {
 		t.Errorf("member.student_id leaked: %v (08 §0.1 成员列表不含学号)", value)
 	}
-	if value, ok := member["email"]; ok && value != nil {
-		t.Errorf("member.email leaked: %v (08 §0.1 仅 ADMIN 可见)", value)
+	if _, ok := member["email"]; ok {
+		t.Errorf("member.email must not exist anymore (邮箱列已删除): %v", member)
 	}
 }
 

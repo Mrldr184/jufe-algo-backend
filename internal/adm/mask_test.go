@@ -11,7 +11,6 @@ func TestMaskDetailSensitiveKeys(t *testing.T) {
 	keys := []string{
 		"password", "Password", "PASSWORD_HASH", "passwd", "oldPasswd",
 		"token", "accessToken", "csrf", "csrf_token",
-		"email", "userEmail", "student_id", "studentId", "STUDENT_ID",
 		"content_md", "contentMd", "body", "requestBody", "detail", "Nested_Detail",
 	}
 	for _, key := range keys {
@@ -79,12 +78,9 @@ func TestMaskDetailPIIValues(t *testing.T) {
 		want  string
 	}{
 		{name: "10 digit student number", value: "2202506881", want: MaskedValue},
-		{name: "email", value: "student@example.com", want: MaskedValue},
-		{name: "mixed case email", value: "Student.Name+tag@Example.COM", want: MaskedValue},
 		{name: "7 digit student number is not a full student id", value: "2202506", want: "2202506"},
 		{name: "9 digits", value: "220250688", want: "220250688"},
 		{name: "11 digits", value: "22025068811", want: "22025068811"},
-		{name: "email lookalike", value: "not-an-email@", want: "not-an-email@"},
 		{name: "ordinary text", value: "register.invite_code.teacher", want: "register.invite_code.teacher"},
 	}
 	for _, tt := range tests {

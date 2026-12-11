@@ -15,7 +15,6 @@ type IamUser struct {
 	ID                  uuid.UUID   `json:"id"`
 	Username            string      `json:"username"`
 	Name                string      `json:"name"`
-	Email               pgtype.Text `json:"email"`
 	AvatarUrl           string      `json:"avatar_url"`
 	Role                string      `json:"role"`
 	Status              string      `json:"status"`

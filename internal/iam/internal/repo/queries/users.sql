@@ -3,7 +3,7 @@
 -- 软删过滤：除管理列表外，所有读都带 deleted_at IS NULL。
 
 -- name: GetUserByUsername :one
-SELECT id, username, name, email, role, status, student_id, avatar_url, password_hash,
+SELECT id, username, name, role, status, student_id, avatar_url, password_hash,
        password_changed_at, password_change_count, session_version, is_test, created_at
 FROM iam.users
 WHERE lower(username) = lower(sqlc.arg(username)::text)
@@ -11,7 +11,7 @@ WHERE lower(username) = lower(sqlc.arg(username)::text)
 LIMIT 1;
 
 -- name: GetUserByStudentID :one
-SELECT id, username, name, email, role, status, student_id, avatar_url, password_hash,
+SELECT id, username, name, role, status, student_id, avatar_url, password_hash,
        password_changed_at, password_change_count, session_version, is_test, created_at
 FROM iam.users
 WHERE student_id = sqlc.arg(student_id)::text
@@ -20,13 +20,12 @@ LIMIT 1;
 
 -- name: InsertUser :one
 INSERT INTO iam.users (
-    id, username, name, email, role, status, student_id, avatar_url,
+    id, username, name, role, status, student_id, avatar_url,
     password_hash, password_changed_at, is_test
 ) VALUES (
     sqlc.arg(id)::uuid,
     sqlc.arg(username)::text,
     sqlc.arg(name)::text,
-    sqlc.narg(email)::text,
     sqlc.arg(role)::text,
     sqlc.arg(status)::text,
     sqlc.narg(student_id)::text,
@@ -35,17 +34,7 @@ INSERT INTO iam.users (
     sqlc.narg(password_changed_at)::timestamptz,
     sqlc.arg(is_test)::boolean
 )
-RETURNING id, username, name, email, role, status, student_id, avatar_url, password_hash,
-          password_changed_at, password_change_count, session_version, is_test, created_at;
-
--- name: UpdateUserProfile :one
-UPDATE iam.users
-SET name = sqlc.arg(name)::text,
-    avatar_url = sqlc.arg(avatar_url)::text,
-    updated_at = now()
-WHERE id = sqlc.arg(id)::uuid
-  AND deleted_at IS NULL
-RETURNING id, username, name, email, role, status, student_id, avatar_url, password_hash,
+RETURNING id, username, name, role, status, student_id, avatar_url, password_hash,
           password_changed_at, password_change_count, session_version, is_test, created_at;
 
 -- name: UpdateUserPassword :exec
@@ -67,6 +56,29 @@ SET role = sqlc.arg(role)::text,
 WHERE id = sqlc.arg(id)::uuid
   AND deleted_at IS NULL;
 
+-- name: UpdateUserUsername :one
+-- 本人自助修改用户名；唯一索引 lower(username) WHERE deleted_at IS NULL 兜底冲突（409）。
+UPDATE iam.users
+SET username = sqlc.arg(username)::text,
+    updated_at = now()
+WHERE id = sqlc.arg(id)::uuid
+  AND deleted_at IS NULL
+RETURNING id, username, name, role, status, student_id, avatar_url, password_hash,
+          password_changed_at, password_change_count, session_version, is_test, created_at;
+
+-- name: UpdateUserNames :execrows
+-- ADMIN 名单导入同步姓名：批量更新已认领账号，姓名未变的行不写。
+UPDATE iam.users AS u
+SET name = v.name,
+    updated_at = now()
+FROM (
+  SELECT unnest(sqlc.arg(user_ids)::uuid[]) AS id,
+         unnest(sqlc.arg(names)::text[]) AS name
+) AS v
+WHERE u.id = v.id
+  AND u.deleted_at IS NULL
+  AND u.name <> v.name;
+
 -- name: SoftDeleteUser :exec
 UPDATE iam.users
 SET deleted_at = sqlc.arg(deleted_at)::timestamptz,
@@ -81,7 +93,7 @@ WHERE id = sqlc.arg(id)::uuid
 SELECT EXISTS(SELECT 1 FROM iam.users WHERE id = sqlc.arg(id)::uuid);
 
 -- name: ListUsers :many
-SELECT id, username, name, email, role, status, student_id, avatar_url, password_hash,
+SELECT id, username, name, role, status, student_id, avatar_url, password_hash,
        password_changed_at, password_change_count, session_version, is_test, created_at
 FROM iam.users
 WHERE deleted_at IS NULL

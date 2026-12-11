@@ -62,14 +62,14 @@ func TestW7PermissionMatrixHTTP(t *testing.T) {
 		if other["student_id"] != nil {
 			t.Errorf("student_id leaked to a peer: %v", other["student_id"])
 		}
-		if other["email"] != nil {
-			t.Errorf("email leaked to a peer: %v", other["email"])
+		if _, ok := other["email"]; ok {
+			t.Errorf("email field must be gone (邮箱列已删除): %v", other)
 		}
 
-		// users.update_self：本人 200；改他人 403。
-		resp, payload = f.doAs(t, "leader", http.MethodPatch, "/api/users/"+f.users.leader, map[string]any{"name": "W7 组长"})
+		// users.update_self：本人可改用户名（200）；改他人用户名 403。
+		resp, payload = f.doAs(t, "leader", http.MethodPatch, "/api/users/"+f.users.leader, map[string]any{"username": "w7_leader_renamed"})
 		requireW4Status(t, resp, payload, http.StatusOK)
-		resp, payload = f.doAs(t, "leader", http.MethodPatch, "/api/users/"+f.users.other, map[string]any{"name": "越权"})
+		resp, payload = f.doAs(t, "leader", http.MethodPatch, "/api/users/"+f.users.other, map[string]any{"username": "w7_other_renamed"})
 		requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
 
 		// users.role_status：仅 ADMIN；ADMIN 不得改自己/其他管理员（用无会话目标）。

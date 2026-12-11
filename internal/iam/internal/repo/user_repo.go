@@ -9,11 +9,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -59,7 +57,7 @@ func (r *UserRepo) FindForLogin(ctx context.Context, username string) (domain.Us
 		ID: row.ID.String(), Username: row.Username, Name: row.Name,
 		Role: row.Role, Status: row.Status, PasswordHash: row.PasswordHash,
 		SessionVersion: int(row.SessionVersion), AvatarURL: row.AvatarUrl,
-		StudentID: textOrNil(row.StudentID), Email: textOrNil(row.Email),
+		StudentID:           textOrNil(row.StudentID),
 		PasswordChangedAt:   row.PasswordChangedAt,
 		PasswordChangeCount: int(row.PasswordChangeCount),
 		IsTest:              row.IsTest, CreatedAt: row.CreatedAt,
@@ -83,7 +81,7 @@ func (r *UserRepo) FindByID(ctx context.Context, userID string) (domain.User, er
 		ID: row.ID.String(), Username: row.Username, Name: row.Name,
 		Role: row.Role, Status: row.Status, PasswordHash: row.PasswordHash,
 		SessionVersion: int(row.SessionVersion), AvatarURL: row.AvatarUrl,
-		StudentID: textOrNil(row.StudentID), Email: textOrNil(row.Email),
+		StudentID:           textOrNil(row.StudentID),
 		PasswordChangedAt:   row.PasswordChangedAt,
 		PasswordChangeCount: int(row.PasswordChangeCount),
 		IsTest:              row.IsTest, CreatedAt: row.CreatedAt,
@@ -103,7 +101,7 @@ func (r *UserRepo) FindByUsername(ctx context.Context, username string) (domain.
 		ID: row.ID.String(), Username: row.Username, Name: row.Name,
 		Role: row.Role, Status: row.Status, PasswordHash: row.PasswordHash,
 		SessionVersion: int(row.SessionVersion), AvatarURL: row.AvatarUrl,
-		StudentID: textOrNil(row.StudentID), Email: textOrNil(row.Email),
+		StudentID:           textOrNil(row.StudentID),
 		PasswordChangedAt:   row.PasswordChangedAt,
 		PasswordChangeCount: int(row.PasswordChangeCount),
 		IsTest:              row.IsTest, CreatedAt: row.CreatedAt,
@@ -123,116 +121,11 @@ func (r *UserRepo) FindByStudentID(ctx context.Context, studentID string) (domai
 		ID: row.ID.String(), Username: row.Username, Name: row.Name,
 		Role: row.Role, Status: row.Status, PasswordHash: row.PasswordHash,
 		SessionVersion: int(row.SessionVersion), AvatarURL: row.AvatarUrl,
-		StudentID: textOrNil(row.StudentID), Email: textOrNil(row.Email),
+		StudentID:           textOrNil(row.StudentID),
 		PasswordChangedAt:   row.PasswordChangedAt,
 		PasswordChangeCount: int(row.PasswordChangeCount),
 		IsTest:              row.IsTest, CreatedAt: row.CreatedAt,
 	}, nil
-}
-
-// Insert creates a user and maps unique-index conflicts onto domain errors.
-func (r *UserRepo) Insert(ctx context.Context, user app.NewUser) (domain.User, error) {
-	id, err := uuid.NewV7()
-	if err != nil {
-		return domain.User{}, fmt.Errorf("iam: generate user id: %w", err)
-	}
-	row, err := r.queriesFor(ctx).InsertUser(ctx, iamrepo.InsertUserParams{
-		ID: id, Username: user.Username, Name: user.Name,
-		Email: optionalText(user.Email), Role: user.Role, Status: user.Status,
-		StudentID: optionalText(user.StudentID), AvatarUrl: "",
-		PasswordHash: user.PasswordHash, PasswordChangedAt: nil,
-		IsTest: user.IsTest,
-	})
-	if err != nil {
-		return domain.User{}, mapWriteError(err)
-	}
-	return domain.User{
-		ID: row.ID.String(), Username: row.Username, Name: row.Name,
-		Role: row.Role, Status: row.Status, PasswordHash: row.PasswordHash,
-		SessionVersion: int(row.SessionVersion), AvatarURL: row.AvatarUrl,
-		StudentID: textOrNil(row.StudentID), Email: textOrNil(row.Email),
-		PasswordChangedAt:   row.PasswordChangedAt,
-		PasswordChangeCount: int(row.PasswordChangeCount),
-		IsTest:              row.IsTest, CreatedAt: row.CreatedAt,
-	}, nil
-}
-
-// UpdateProfile rewrites name/avatar_url only.
-func (r *UserRepo) UpdateProfile(ctx context.Context, userID, name, avatarURL string) (domain.User, error) {
-	id, err := uuid.Parse(userID)
-	if err != nil {
-		return domain.User{}, domain.ErrUserNotFound
-	}
-	row, err := r.queriesFor(ctx).UpdateUserProfile(ctx, iamrepo.UpdateUserProfileParams{
-		Name: name, AvatarUrl: avatarURL, ID: id,
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return domain.User{}, domain.ErrUserNotFound
-	}
-	if err != nil {
-		return domain.User{}, fmt.Errorf("iam: update profile: %w", err)
-	}
-	return domain.User{
-		ID: row.ID.String(), Username: row.Username, Name: row.Name,
-		Role: row.Role, Status: row.Status, PasswordHash: row.PasswordHash,
-		SessionVersion: int(row.SessionVersion), AvatarURL: row.AvatarUrl,
-		StudentID: textOrNil(row.StudentID), Email: textOrNil(row.Email),
-		PasswordChangedAt:   row.PasswordChangedAt,
-		PasswordChangeCount: int(row.PasswordChangeCount),
-		IsTest:              row.IsTest, CreatedAt: row.CreatedAt,
-	}, nil
-}
-
-// UpdatePassword applies hash/marker/counters in one statement.
-func (r *UserRepo) UpdatePassword(ctx context.Context, update app.PasswordUpdate) error {
-	id, err := uuid.Parse(update.UserID)
-	if err != nil {
-		return domain.ErrUserNotFound
-	}
-	bumpCount := int32(0)
-	if update.BumpChangeCount {
-		bumpCount = 1
-	}
-	bumpSession := int32(0)
-	if update.BumpSessionVersion {
-		bumpSession = 1
-	}
-	err = r.queriesFor(ctx).UpdateUserPassword(ctx, iamrepo.UpdateUserPasswordParams{
-		PasswordHash: update.PasswordHash, PasswordChangedAt: update.PasswordChangedAt,
-		BumpChangeCount: bumpCount, BumpSessionVersion: bumpSession, ID: id,
-	})
-	if err != nil {
-		return fmt.Errorf("iam: update password: %w", err)
-	}
-	return nil
-}
-
-// UpdateRoleStatus rewrites role/status and bumps session_version.
-func (r *UserRepo) UpdateRoleStatus(ctx context.Context, userID, role, status string) error {
-	id, err := uuid.Parse(userID)
-	if err != nil {
-		return domain.ErrUserNotFound
-	}
-	err = r.queriesFor(ctx).UpdateUserRoleStatus(ctx, iamrepo.UpdateUserRoleStatusParams{
-		Role: role, Status: status, BumpSessionVersion: 1, ID: id,
-	})
-	if err != nil {
-		return fmt.Errorf("iam: update role/status: %w", err)
-	}
-	return nil
-}
-
-// SoftDelete stamps deleted_at and bumps session_version (08 §2.18).
-func (r *UserRepo) SoftDelete(ctx context.Context, userID string, deletedAt time.Time) error {
-	id, err := uuid.Parse(userID)
-	if err != nil {
-		return domain.ErrUserNotFound
-	}
-	err = r.queriesFor(ctx).SoftDeleteUser(ctx, iamrepo.SoftDeleteUserParams{DeletedAt: deletedAt, ID: id})
-	if err != nil {
-		return fmt.Errorf("iam: soft delete user: %w", err)
-	}
-	return nil
 }
 
 // List returns one keyset page (created_at, id descending).
@@ -260,7 +153,7 @@ func (r *UserRepo) List(ctx context.Context, filter app.ListFilter) ([]domain.Us
 			ID: row.ID.String(), Username: row.Username, Name: row.Name,
 			Role: row.Role, Status: row.Status, PasswordHash: row.PasswordHash,
 			SessionVersion: int(row.SessionVersion), AvatarURL: row.AvatarUrl,
-			StudentID: textOrNil(row.StudentID), Email: textOrNil(row.Email),
+			StudentID:           textOrNil(row.StudentID),
 			PasswordChangedAt:   row.PasswordChangedAt,
 			PasswordChangeCount: int(row.PasswordChangeCount),
 			IsTest:              row.IsTest, CreatedAt: row.CreatedAt,
@@ -276,20 +169,6 @@ func (r *UserRepo) CountByRole(ctx context.Context, role string) (int, error) {
 		return 0, fmt.Errorf("iam: count users by role: %w", err)
 	}
 	return int(count), nil
-}
-
-// mapWriteError turns unique-index conflicts into domain errors.
-func mapWriteError(err error) error {
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == uniqueViolation {
-		switch pgErr.ConstraintName {
-		case "uq_users_username_lower":
-			return domain.ErrUsernameTaken
-		case "uq_users_student_id":
-			return domain.ErrStudentIDTaken
-		}
-	}
-	return fmt.Errorf("iam: insert user: %w", err)
 }
 
 // textOrNil converts a nullable text column into *string (NULL, not empty string).

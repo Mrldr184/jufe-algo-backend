@@ -19,6 +19,7 @@ import (
 	"jufe-algo/internal/org"
 	"jufe-algo/internal/org/app"
 	"jufe-algo/internal/org/internal/domain"
+	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/test/testutil"
 )
@@ -312,6 +313,60 @@ func TestP0ImportAdminElectiveUnion(t *testing.T) {
 
 // unionStudentID builds a canonical 10-digit id for the 300+200 fixture.
 func unionStudentID(i int) string { return fmt.Sprintf("22025%05d", i) }
+
+// TestP0AdminImportSyncsClaimedUserName covers D14 / Q-B5: an ADMIN import updates
+// claimed users' display names in the same transaction; ELECTIVE does not; a
+// soft-deleted user is skipped (re-claiming takes the name from the roster again).
+func TestP0AdminImportSyncsClaimedUserName(t *testing.T) {
+	st := testutil.NewOrgStack(t)
+	ctx := context.Background()
+
+	importRoster(t, st, rosterCSV("2202506853,张三,信息,计科,SE-NAME"), "name-a.csv")
+	if _, err := st.Org.Claims.Claim(ctx, app.ClaimInput{
+		StudentID: "2202506853", Name: "张三", Username: "name_sync_user", Password: "name-sync-password-2026",
+	}); err != nil {
+		t.Fatalf("claim: %v", err)
+	}
+	conn := testutil.Connect(t, st.DSN)
+	var userID string
+	if err := conn.QueryRow(ctx, "SELECT id::text FROM iam.users WHERE username='name_sync_user'").Scan(&userID); err != nil {
+		t.Fatalf("load user: %v", err)
+	}
+	// ADMIN 重导改名 → users.name 同步。
+	importRoster(t, st, rosterCSV("2202506853,张三丰,信息,计科,SE-NAME"), "name-b.csv")
+	if got := queryName(t, st, userID); got != "张三丰" {
+		t.Fatalf("name after ADMIN import = %q, want 张三丰", got)
+	}
+	// ELECTIVE 导入不改姓名。
+	elective := []byte("学号,姓名,班级\n2202506853,别的名字,SE-NAME-E\n")
+	if _, err := st.Org.Roster.Import(ctx, adminActor(), app.ImportInput{
+		Kind: "ELECTIVE", FileName: "name-e.csv", Data: elective,
+	}); err != nil {
+		t.Fatalf("elective import: %v", err)
+	}
+	if got := queryName(t, st, userID); got != "张三丰" {
+		t.Fatalf("name after ELECTIVE import = %q, want 张三丰", got)
+	}
+	// 软删后再次 ADMIN 导入：已删用户不参与同步（Q-B5），行内旧名保留。
+	if err := st.IAM.Deletion.DeleteUser(ctx, authz.Principal{UserID: adminActorID, Role: authz.RoleAdmin}, userID); err != nil {
+		t.Fatalf("delete user: %v", err)
+	}
+	importRoster(t, st, rosterCSV("2202506853,王五,信息,计科,SE-NAME"), "name-c.csv")
+	if got := queryName(t, st, userID); got != "张三丰" {
+		t.Fatalf("soft-deleted user name = %q, want 张三丰 (同步跳过软删用户)", got)
+	}
+}
+
+// queryName reads iam.users.name for one id (including soft-deleted rows).
+func queryName(t *testing.T, st *testutil.OrgStack, userID string) string {
+	t.Helper()
+	conn := testutil.Connect(t, st.DSN)
+	var name string
+	if err := conn.QueryRow(context.Background(), "SELECT name FROM iam.users WHERE id=$1", userID).Scan(&name); err != nil {
+		t.Fatalf("query user name: %v", err)
+	}
+	return name
+}
 
 // TestP0ClaimConcurrentOnlyOneWins covers concurrent claim serialization.
 func TestP0ClaimConcurrentOnlyOneWins(t *testing.T) {

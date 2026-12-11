@@ -13,12 +13,6 @@ import (
 	"jufe-algo/internal/iam/internal/domain"
 )
 
-// ProfileUpdate is the editable self-service profile (email/student_id excluded).
-type ProfileUpdate struct {
-	Name      string
-	AvatarURL string
-}
-
 // SessionVersionStamper refreshes the current session's stamped version.
 //
 // Implemented by platform/session.Manager. Optional: tests and future call sites that
@@ -61,26 +55,29 @@ func (s *ProfileService) Get(ctx context.Context, userID string) (User, error) {
 	return s.users.FindByID(ctx, userID)
 }
 
-// UpdateProfile changes name/avatar only. Role, status, email and student_id are
-// deliberately absent from the input type (08 §2.19: student_id is immutable).
-func (s *ProfileService) UpdateProfile(ctx context.Context, userID string, input ProfileUpdate) (User, error) {
-	name := domain.NormalizeName(input.Name)
-	if err := domain.ValidateName(name); err != nil {
-		return User{}, err
-	}
-	if err := domain.ValidateAvatarURL(input.AvatarURL); err != nil {
-		return User{}, err
+// UpdateUsername changes the caller's own username (08 §2.19 / D15).
+//
+// Only the user may change their own username; the HTTP layer enforces "self".
+// Uniqueness is case-insensitive and enforced by the partial unique index on
+// lower(username); a conflict maps to 409 ALREADY_EXISTS. Sessions are bound to
+// the user id, so the current session keeps working and the old name is released
+// for reuse right away.
+func (s *ProfileService) UpdateUsername(ctx context.Context, userID, raw string) (User, error) {
+	username := domain.NormalizeUsername(raw)
+	if err := domain.ValidateUsername(username); err != nil {
+		// 00 §3.6: 用户名非法是 422（与同一接口的 student_id 拒改同码），400 留给请求结构错误。
+		return User{}, problem.ErrUnprocessable("用户名必须为 3..32 位字母、数字或下划线。")
 	}
 	var updated User
 	err := s.tx.WithTx(ctx, func(txCtx context.Context) error {
 		var err error
-		updated, err = s.writer.UpdateProfile(txCtx, userID, name, input.AvatarURL)
+		updated, err = s.writer.UpdateUsername(txCtx, userID, username)
 		return err
 	})
 	if err != nil {
 		return User{}, err
 	}
-	s.recordAudit(ctx, "iam.profile.update", userID)
+	s.recordAudit(ctx, "iam.username.update", userID)
 	return updated, nil
 }
 

@@ -30,6 +30,9 @@ type Deps struct {
 	Logger *slog.Logger
 	// IAMReader resolves student ids to user ids (implemented by IAM's Reader).
 	IAMReader orgapp.IAMReader
+	// NameSyncer projects ADMIN roster names onto claimed accounts (implemented
+	// by IAM's app.NameSyncer; called inside the import transaction).
+	NameSyncer orgapp.NameSyncer
 	// UserReader loads user summaries by id (implemented by IAM, staff visibility).
 	UserReader orgapp.UserReader
 	// Registrar creates student accounts inside ORG's transaction (IAM's app.Registrar).
@@ -86,7 +89,8 @@ func New(deps Deps) *Module {
 	claims := orgapp.NewClaimService(placement, deps.Registrar, deps.Database, deps.Clock, deps.Audit, deps.Logger)
 	reader := orgapp.NewReader(classes, members)
 	classService := orgapp.NewClassService(classes, placement, deps.Database, deps.Clock, deps.Audit, deps.Logger)
-	rosterService := orgapp.NewRosterService(placement, classes, imports, deps.IAMReader, deps.Database, deps.Clock, deps.Audit, deps.Logger)
+	rosterService := orgapp.NewRosterService(placement, classes, imports, deps.IAMReader, deps.NameSyncer,
+		deps.Database, deps.Clock, deps.Audit, deps.Logger)
 
 	return &Module{
 		Classes: classService,

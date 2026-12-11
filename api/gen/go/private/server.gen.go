@@ -1507,6 +1507,12 @@ type ClassPatchRequest struct {
 	Name *string `json:"name,omitempty"`
 }
 
+// ClassRef 班级引用（展示用，只有 id 与名称）。
+type ClassRef struct {
+	Id   openapi_types.UUID `json:"id"`
+	Name string             `json:"name"`
+}
+
 // ClassStatistics 班级统计（成员按当前 memberships 实时解析）。
 type ClassStatistics struct {
 	ActiveMembers *int `json:"active_members,omitempty"`
@@ -3858,34 +3864,18 @@ type TeamsPage struct {
 	Self string `json:"self"`
 }
 
-// User 用户投影。字段可见性受 08 §0.1 约束（student_id 仅本人/staff，email 仅 ADMIN；密码/令牌永不返回）。
+// User 用户投影（列表/成员）。字段可见性受 08 §0.1 约束（student_id 仅本人/staff；密码/令牌永不返回）。
 type User struct {
-	// AdminClassId 当前行政班 ID（org.memberships 投影）。
-	AdminClassId *openapi_types.UUID `json:"admin_class_id"`
-
-	// AdminClassName 当前行政班名称。
-	AdminClassName *string `json:"admin_class_name"`
-
 	// AvatarUrl 头像地址；空串表示未设置。
 	AvatarUrl *string `json:"avatar_url,omitempty"`
 
 	// CreatedAt 创建时间（RFC 3339 UTC）。
 	CreatedAt *time.Time `json:"created_at,omitempty"`
 
-	// ElectiveClassId 当前选修班 ID。
-	ElectiveClassId *openapi_types.UUID `json:"elective_class_id"`
-
-	// ElectiveClassName 当前选修班名称。
-	ElectiveClassName *string `json:"elective_class_name"`
-
-	// Email 当前只读：提交 email 返回 422（平台以 username/学号识别，无邮件登录/通知）。
-	// 仅 ADMIN 可见，其余角色恒为 null。
-	Email *string `json:"email"`
-
 	// Id UUIDv7 用户 ID。
 	Id openapi_types.UUID `json:"id"`
 
-	// Name 姓名/昵称（1..64）。
+	// Name 姓名/昵称（1..64），只读，由 ADMIN 名单导入同步。
 	Name string `json:"name"`
 
 	// Role 用户角色。STUDENT=学生；ASSISTANT=助教；ADMIN=管理员；TEACHER=教师（只读、不得绑定 OJ）。
@@ -3909,16 +3899,43 @@ type User struct {
 	Username string `json:"username"`
 }
 
-// UserPatchRequest 用户更新请求。本人可改 name/email；ADMIN 另可改 role/status。
-// student_id 为**拒改字段**：出现非 null 值时服务端返回 422 UNPROCESSABLE。
+// UserDetail 用户详情（本人/他人资料页）。不含邮箱；班级整体可空，前端显示「暂无信息」。
+type UserDetail struct {
+	// AdminClass 当前行政班；没有班级时为 null。
+	AdminClass *ClassRef  `json:"admin_class"`
+	AvatarUrl  *string    `json:"avatar_url,omitempty"`
+	CreatedAt  *time.Time `json:"created_at,omitempty"`
+
+	// ElectiveClass 当前选课班；没有班级时为 null。
+	ElectiveClass *ClassRef          `json:"elective_class"`
+	Id            openapi_types.UUID `json:"id"`
+
+	// Name 姓名/昵称（只读，来自 ADMIN 名单导入）。
+	Name string `json:"name"`
+
+	// Role 用户角色。STUDENT=学生；ASSISTANT=助教；ADMIN=管理员；TEACHER=教师（只读、不得绑定 OJ）。
+	// 权限矩阵见 08 §0.1；数据库侧为 iam.users.role CHECK 枚举，须与本枚举一致。
+	//
+	//
+	// Example: STUDENT
+	Role UserRole `json:"role"`
+
+	// Status 用户状态（iam.users.status CHECK）。ACTIVE=在校可用；LEFT=离校；GRADUATED=毕业；DISABLED=禁用。
+	// 只有 ACTIVE 能登录与进入榜单/统计资格（08 §0.1 统一资格）。
+	//
+	//
+	// Example: ACTIVE
+	Status UserStatus `json:"status"`
+
+	// StudentId 10 位学号；仅本人/staff 可见，其余为 null。
+	StudentId *string `json:"student_id"`
+	Username  string  `json:"username"`
+}
+
+// UserPatchRequest 用户更新请求。本人可改 username；ADMIN 另可改 role/status。
+// 姓名只读（改名走 ADMIN 名单重导），邮箱已删除：提交 name/email 等未声明字段返回 400 INVALID_ARGUMENT（严格解码拒绝未知字段）。
+// student_id 为拒改字段：出现非 null 值时服务端返回 422 UNPROCESSABLE。
 type UserPatchRequest struct {
-	// Email 当前只读：提交任意非 null 值返回 422 UNPROCESSABLE（平台以 username/学号识别，无邮件登录/通知）。
-	// 属性保留以备将来开放；null 等同未提供。
-	Email *string `json:"email"`
-
-	// Name 姓名/昵称（1..64）。
-	Name *string `json:"name,omitempty"`
-
 	// Role 用户角色。STUDENT=学生；ASSISTANT=助教；ADMIN=管理员；TEACHER=教师（只读、不得绑定 OJ）。
 	// 权限矩阵见 08 §0.1；数据库侧为 iam.users.role CHECK 枚举，须与本枚举一致。
 	//
@@ -3935,6 +3952,9 @@ type UserPatchRequest struct {
 
 	// StudentId 禁止修改；出现非 null 值即 422（学号纠正走删号重建 + 名单重导）。
 	StudentId *string `json:"student_id"`
+
+	// Username 新用户名（仅本人可改；大小写不敏感唯一，冲突 409；不要求二次密码，不影响当前会话）。
+	Username *string `json:"username,omitempty"`
 }
 
 // UserRole 用户角色。STUDENT=学生；ASSISTANT=助教；ADMIN=管理员；TEACHER=教师（只读、不得绑定 OJ）。
@@ -5163,7 +5183,7 @@ type ServerInterface interface {
 	// GetUser 用户详情
 	// (GET /api/users/{id})
 	GetUser(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
-	// PatchUser 更新用户（本人改资料 / 管理员改角色状态）
+	// PatchUser 更新用户（本人改用户名 / 管理员改角色状态）
 	// (PATCH /api/users/{id})
 	PatchUser(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PatchUserParams)
 	// PostUserPasswordReset 重置用户密码（管理员）
@@ -19275,7 +19295,7 @@ type GetUserResponseObject interface {
 	VisitGetUserResponse(w http.ResponseWriter) error
 }
 
-type GetUser200JSONResponse User
+type GetUser200JSONResponse UserDetail
 
 func (response GetUser200JSONResponse) VisitGetUserResponse(w http.ResponseWriter) error {
 
@@ -19363,7 +19383,7 @@ type PatchUserResponseObject interface {
 	VisitPatchUserResponse(w http.ResponseWriter) error
 }
 
-type PatchUser200JSONResponse User
+type PatchUser200JSONResponse UserDetail
 
 func (response PatchUser200JSONResponse) VisitPatchUserResponse(w http.ResponseWriter) error {
 
@@ -19437,6 +19457,22 @@ func (response PatchUser404ApplicationProblemPlusJSONResponse) VisitPatchUserRes
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchUser409ApplicationProblemPlusJSONResponse struct {
+	ConflictApplicationProblemPlusJSONResponse
+}
+
+func (response PatchUser409ApplicationProblemPlusJSONResponse) VisitPatchUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -20125,7 +20161,7 @@ type StrictServerInterface interface {
 	// GetUser 用户详情
 	// (GET /api/users/{id})
 	GetUser(ctx context.Context, request GetUserRequestObject) (GetUserResponseObject, error)
-	// PatchUser 更新用户（本人改资料 / 管理员改角色状态）
+	// PatchUser 更新用户（本人改用户名 / 管理员改角色状态）
 	// (PATCH /api/users/{id})
 	PatchUser(ctx context.Context, request PatchUserRequestObject) (PatchUserResponseObject, error)
 	// PostUserPasswordReset 重置用户密码（管理员）

@@ -15,7 +15,7 @@ import (
 
 const getUserForLogin = `-- name: GetUserForLogin :one
 SELECT
-    id, username, name, email, role, status, student_id, avatar_url,
+    id, username, name, role, status, student_id, avatar_url,
     password_hash, password_changed_at, password_change_count,
     session_version, is_test, created_at
 FROM iam.users
@@ -28,7 +28,6 @@ type GetUserForLoginRow struct {
 	ID                  uuid.UUID   `json:"id"`
 	Username            string      `json:"username"`
 	Name                string      `json:"name"`
-	Email               pgtype.Text `json:"email"`
 	Role                string      `json:"role"`
 	Status              string      `json:"status"`
 	StudentID           pgtype.Text `json:"student_id"`
@@ -51,7 +50,6 @@ func (q *Queries) GetUserForLogin(ctx context.Context, username string) (GetUser
 		&i.ID,
 		&i.Username,
 		&i.Name,
-		&i.Email,
 		&i.Role,
 		&i.Status,
 		&i.StudentID,

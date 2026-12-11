@@ -16,7 +16,6 @@ type User struct {
 	SessionVersion int
 	AvatarURL      string
 	StudentID      *string
-	Email          *string
 
 	// PasswordChangedAt is the "password was set by the user" marker.
 	//

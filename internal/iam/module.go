@@ -5,6 +5,7 @@
 package iam
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 
@@ -37,7 +38,10 @@ type Deps struct {
 	ExportFiles app.FilePurger   // after-commit export archive cleanup (W3)
 	// ClaimRegistrar is the ORG-owned claim orchestration (nil only in partial test wiring).
 	ClaimRegistrar iamhttp.ClaimRegistrar
-	Logger         *slog.Logger
+	// Classes resolves a user's current classes for GET /api/users/{id}; the
+	// composition root adapts ORG's Reader (IAM must not import ORG).
+	Classes ClassDirectory
+	Logger  *slog.Logger
 }
 
 // Handler type aliases so cmd/server can compose them without importing the
@@ -46,7 +50,18 @@ type (
 	PublicHandler  = iamhttp.PublicHandler
 	SessionHandler = iamhttp.SessionHandler
 	PrivateHandler = iamhttp.PrivateHandler
+	ClassRef       = iamhttp.ClassRef
+	ClassDirectory = iamhttp.ClassDirectory
 )
+
+// ClassDirectoryFunc adapts a plain function to ClassDirectory (cmd/server uses
+// it to resolve ORG lazily, because ORG is constructed after IAM).
+type ClassDirectoryFunc func(ctx context.Context, userID string) (admin, elective *ClassRef, err error)
+
+// GetUserClasses implements ClassDirectory.
+func (f ClassDirectoryFunc) GetUserClasses(ctx context.Context, userID string) (admin, elective *ClassRef, err error) {
+	return f(ctx, userID)
+}
 
 // Module exposes the IAM HTTP surface and the cross-domain app ports.
 type Module struct {
@@ -62,6 +77,8 @@ type Module struct {
 	Profile    *app.ProfileService
 	AdminUsers *app.AdminUserService
 	Deletion   *app.DeleteService
+	// NameSync is the ADMIN-roster name projection ORG calls inside its import tx.
+	NameSync *app.NameSyncer
 
 	errorHandler        func(http.ResponseWriter, *http.Request, error)
 	requestErrorHandler func(http.ResponseWriter, *http.Request, error)
@@ -84,7 +101,8 @@ func New(deps Deps) *Module {
 	deletion := app.NewDeleteService(users, users, users, deps.DB, deps.Purgers,
 		deps.ExportFiles, deps.Clock, deps.Audit, logger)
 	sessionHandler := iamhttp.NewSessionHandler(login)
-	privateHandler := iamhttp.NewPrivateHandler(deps.Sessions, users, profile, adminUsers, deletion, deps.Clock)
+	privateHandler := iamhttp.NewPrivateHandler(deps.Sessions, users, profile, adminUsers, deletion,
+		deps.Classes, deps.Clock)
 	return &Module{
 		Sessions:     sessionHandler,
 		Public:       iamhttp.NewPublicHandler(sessionHandler, registration, profile, deps.ClaimRegistrar),
@@ -95,6 +113,7 @@ func New(deps Deps) *Module {
 		Profile:      profile,
 		AdminUsers:   adminUsers,
 		Deletion:     deletion,
+		NameSync:     app.NewNameSyncer(users),
 		errorHandler: deps.ErrorHandler, requestErrorHandler: deps.RequestErrorHandler,
 	}
 }

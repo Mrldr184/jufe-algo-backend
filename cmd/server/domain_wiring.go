@@ -120,6 +120,7 @@ func newIdentityModules(database *db.DB, logger *slog.Logger, sessions *session.
 		}
 		return orgModule.Claim.RegisterClaim(ctx, input)
 	})
+	classes := newClassDirectory(func() *org.Module { return orgModule })
 	iamModule := iam.New(iam.Deps{
 		DB:                  database,
 		Sessions:            sessions,
@@ -140,6 +141,7 @@ func newIdentityModules(database *db.DB, logger *slog.Logger, sessions *session.
 		// EXP archive files are removed after commit (08 §2.18 #2), never inside the tx.
 		ExportFiles:    late.exportFiles(),
 		ClaimRegistrar: claim,
+		Classes:        classes,
 		Logger:         logger,
 	})
 	orgModule = org.New(org.Deps{
@@ -150,11 +152,36 @@ func newIdentityModules(database *db.DB, logger *slog.Logger, sessions *session.
 		IAMReader:  iamModule.Reader,
 		UserReader: iamModule.Reader,
 		Registrar:  iamModule.Registration,
+		// ADMIN roster imports sync display names inside the same transaction.
+		NameSyncer: iamModule.NameSync,
 		// Management writes resolve the real session principal (W5 P0-1/P0-2);
 		// org.New fails fast when this is missing instead of forging an actor.
 		Sessions: sessions,
 	})
 	return iamModule, orgModule
+}
+
+// newClassDirectory adapts ORG's Reader to IAM's class port. The getter keeps
+// the ORG reference late-bound: IAM is constructed before ORG.
+func newClassDirectory(module func() *org.Module) iam.ClassDirectory {
+	return iam.ClassDirectoryFunc(func(ctx context.Context, userID string) (*iam.ClassRef, *iam.ClassRef, error) {
+		current := module()
+		if current == nil {
+			return nil, nil, nil
+		}
+		view, err := current.Reader.GetUserOrg(ctx, userID)
+		if err != nil {
+			return nil, nil, err
+		}
+		var admin, elective *iam.ClassRef
+		if view.AdminClass != nil {
+			admin = &iam.ClassRef{ID: view.AdminClass.ID, Name: view.AdminClass.Name}
+		}
+		if view.ElectiveClass != nil {
+			elective = &iam.ClassRef{ID: view.ElectiveClass.ID, Name: view.ElectiveClass.Name}
+		}
+		return admin, elective, nil
+	})
 }
 
 // newTeamModule builds TEAM. Its only cross-domain dependency is IAM's user reader;

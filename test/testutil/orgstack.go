@@ -107,6 +107,8 @@ func newOrg(t *testing.T, database *db.DB, iamModule *iam.Module, logger *slog.L
 		IAMReader:  iamModule.Reader,
 		UserReader: iamModule.Reader,
 		Registrar:  iamModule.Registration,
+		// ADMIN roster imports sync claimed users' display names in the same tx.
+		NameSyncer: iamModule.NameSync,
 		Sessions:   anonymousSession{},
 	})
 }

@@ -240,7 +240,7 @@ func classMembersURL(classID string, limit int, cursor *string) string {
 }
 
 // toAPIUser maps IAM's cross-domain summary to the contract user schema.
-// student_id/email stay nil (08 §0.1 visibility: staff lists do not expose them).
+// student_id stays nil (08 §0.1 visibility: staff lists do not expose it).
 func toAPIUser(summary orgapp.UserSummary) (privateapi.User, error) {
 	id, err := uuid.Parse(summary.ID)
 	if err != nil {

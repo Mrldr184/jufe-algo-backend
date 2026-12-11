@@ -240,7 +240,7 @@
 
 | 08 §0.1 动作 | S | A | D | T | 前端落点 |
 | --- | --- | --- | --- | --- | --- |
-| users.read | 显 | 显 | 显（含 email） | 显 | P06；email 仅 A02/A03；字段边界见 08 §0.1 |
+| users.read | 显 | 显 | 显 | 显 | P06；无 email 字段；字段边界见 08 §0.1 |
 | users.update_self | 显 | 显 | 显 | 显 | P07 资料编辑区 |
 | users.update_other / delete / role_status | 隐 | 隐 | 显 | 隐 | A02；A03 教师禁用/启用 |
 | classes.read | 显 | 显 | 显 | 显 | P14；A06 |
@@ -324,7 +324,7 @@
 | 赛历 | 并入 `/contests` 的「赛历」Tab（P20）；`/contest-calendar` 保留永久 redirect 到 `/contests?tab=calendar`，不再单列页面。 |
 | 插件授权页 | `/plugin/authorize`（P03，SPA 内部路由）；旧 `/plugin/sync/authorize` 作废。 |
 | userscript 说明页 | 保留 `/userscript`（P09），内容源 `pages/userscript-help`（版本/协议要求来自运行时常量）。 |
-| 用户公开字段 | 公开：id/username/name/avatar_url/role/班级名/团队名/统计数字；非公开：student_id（仅本人，ADMIN/staff 按需）、email（仅 ADMIN）、OJ 账号名（仅本人与 ADMIN）；密码与令牌永不返回（08 §0.1）。 |
+| 用户公开字段 | 公开：id/username/name/avatar_url/role/班级名/团队名/统计数字；非公开：student_id（仅本人，ADMIN/staff 按需）、OJ 账号名（仅本人与 ADMIN）；**不存在 email 字段**；密码与令牌永不返回（08 §0.1）。 |
 
 ---
 

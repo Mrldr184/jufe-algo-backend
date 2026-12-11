@@ -33,8 +33,8 @@ func TestDeleteUserHTTPR23(t *testing.T) {
 		t.Fatalf("read seeded admin id: %v", err)
 	}
 
-	victimID := seedLoginUser(t, dsn, "w7r23_victim", "R23 被删学生", "STUDENT", "ACTIVE", nil, nil)
-	otherAdminID := seedLoginUser(t, dsn, "w7r23_admin2", "R23 另一管理员", "ADMIN", "ACTIVE", nil, nil)
+	victimID := seedLoginUser(t, dsn, "w7r23_victim", "R23 被删学生", "STUDENT", "ACTIVE", nil)
+	otherAdminID := seedLoginUser(t, dsn, "w7r23_admin2", "R23 另一管理员", "ADMIN", "ACTIVE", nil)
 
 	exec := func(query string, args ...any) {
 		t.Helper()

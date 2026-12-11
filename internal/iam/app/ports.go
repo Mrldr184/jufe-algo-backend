@@ -28,7 +28,7 @@ type UserLookup interface {
 // UserWriter mutates iam.users rows. All writes are tx-aware via ctx.
 type UserWriter interface {
 	Insert(ctx context.Context, user NewUser) (User, error)
-	UpdateProfile(ctx context.Context, userID, name, avatarURL string) (User, error)
+	UpdateUsername(ctx context.Context, userID, username string) (User, error)
 	UpdatePassword(ctx context.Context, update PasswordUpdate) error
 	UpdateRoleStatus(ctx context.Context, userID, role, status string) error
 	SoftDelete(ctx context.Context, userID string, deletedAt time.Time) error
@@ -44,7 +44,6 @@ type UserLister interface {
 type NewUser struct {
 	Username     string
 	Name         string
-	Email        *string
 	Role         string
 	Status       string
 	StudentID    *string

@@ -596,7 +596,7 @@ func newRosterFixture() (*RosterService, *memClasses, *memStudents, *memMembers,
 	members := newMemMembers()
 	imports := newMemImports()
 	placement := newPlacementFor(students, members)
-	svc := NewRosterService(placement, classes, imports, &memIAM{users: map[string]string{}}, immediateTx{}, newTestClock(), nil, testLogger())
+	svc := NewRosterService(placement, classes, imports, &memIAM{users: map[string]string{}}, nil, immediateTx{}, newTestClock(), nil, testLogger())
 	return svc, classes, students, members, imports
 }
 

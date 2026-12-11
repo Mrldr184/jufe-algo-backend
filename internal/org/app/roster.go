@@ -24,6 +24,7 @@ type RosterService struct {
 	classes   ClassRepo
 	imports   RosterImportRepo
 	iam       IAMReader
+	names     NameSyncer
 	tx        TxRunner
 	clock     clock.Clock
 	audit     audit.Writer
@@ -32,9 +33,9 @@ type RosterService struct {
 
 // NewRosterService wires the roster import use case.
 func NewRosterService(placement *PlacementService, classes ClassRepo, imports RosterImportRepo,
-	iam IAMReader, tx TxRunner, clk clock.Clock, writer audit.Writer, logger *slog.Logger) *RosterService {
+	iam IAMReader, names NameSyncer, tx TxRunner, clk clock.Clock, writer audit.Writer, logger *slog.Logger) *RosterService {
 	return &RosterService{placement: placement, classes: classes, imports: imports, iam: iam,
-		tx: tx, clock: clk, audit: writer, logger: logger}
+		names: names, tx: tx, clock: clk, audit: writer, logger: logger}
 }
 
 // ImportInput is the upload payload.
@@ -143,8 +144,14 @@ func (s *RosterService) importInTx(ctx context.Context, actor Actor, kind, fileN
 		if err != nil {
 			return err
 		}
-		if err := s.writeMemberships(ctx, kind, rows, classIDs); err != nil {
+		users, err := s.writeMemberships(ctx, kind, rows, classIDs)
+		if err != nil {
 			return err
+		}
+		if kind == domain.RosterKindAdmin {
+			if err := s.syncNames(ctx, rows, users); err != nil {
+				return err
+			}
 		}
 		id, err := newID()
 		if err != nil {
@@ -200,14 +207,17 @@ func (s *RosterService) upsertStudent(ctx context.Context, kind string, row doma
 
 // writeMemberships projects roster students that already have an account onto
 // org.memberships. Students who have not claimed yet get their row at claim time.
-func (s *RosterService) writeMemberships(ctx context.Context, kind string, rows []domain.RosterRow, classIDs map[string]string) error {
+//
+// It returns the student_id -> user_id map so the ADMIN branch can reuse it for
+// the name projection instead of querying IAM again.
+func (s *RosterService) writeMemberships(ctx context.Context, kind string, rows []domain.RosterRow, classIDs map[string]string) (map[string]string, error) {
 	studentIDs := make([]string, 0, len(rows))
 	for _, row := range rows {
 		studentIDs = append(studentIDs, row.StudentID)
 	}
 	users, err := s.iam.GetUsersByStudentIDs(ctx, studentIDs)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, row := range rows {
 		userID := users[row.StudentID]
@@ -217,15 +227,35 @@ func (s *RosterService) writeMemberships(ctx context.Context, kind string, rows 
 		classID := classIDs[row.ClassName]
 		if kind == domain.RosterKindElective {
 			if err := s.placement.SetElectiveClass(ctx, userID, classID); err != nil {
-				return err
+				return nil, err
 			}
 			continue
 		}
 		if err := s.placement.SetAdminClass(ctx, userID, classID); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return users, nil
+}
+
+// syncNames pushes ADMIN roster names onto claimed accounts in the same
+// transaction (00 D14: 姓名以 ADMIN 名单为准；ELECTIVE 不改姓名).
+func (s *RosterService) syncNames(ctx context.Context, rows []domain.RosterRow, users map[string]string) error {
+	if s.names == nil || len(users) == 0 {
+		return nil
+	}
+	updates := make(map[string]string, len(rows))
+	for _, row := range rows {
+		userID := users[row.StudentID]
+		if userID == "" {
+			continue
+		}
+		updates[userID] = row.Name
+	}
+	if len(updates) == 0 {
+		return nil
+	}
+	return s.names.SyncNamesFromRoster(ctx, updates)
 }
 
 // ensureClasses creates/restores every class named in the roster and returns

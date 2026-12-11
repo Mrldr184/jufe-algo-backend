@@ -91,7 +91,7 @@ func (s *ClaimService) Claim(ctx context.Context, in ClaimInput) (ClaimResult, e
 	if err != nil {
 		return ClaimResult{}, err
 	}
-	// Detail must stay PII-free (08 §2.15-9): no student id, name or email.
+	// Detail must stay PII-free (08 §2.15-9): no student id or name.
 	writeAudit(ctx, s.logger, s.audit, Actor{ID: result.UserID, Name: result.Name, Role: result.Role,
 		RequestID: problem.TraceID(ctx)},
 		"auth.claim-register", "user", result.UserID, map[string]any{

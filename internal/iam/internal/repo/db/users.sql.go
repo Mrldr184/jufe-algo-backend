@@ -65,7 +65,7 @@ func (q *Queries) GetSessionVersion(ctx context.Context, id uuid.UUID) (int32, e
 }
 
 const getUserByStudentID = `-- name: GetUserByStudentID :one
-SELECT id, username, name, email, role, status, student_id, avatar_url, password_hash,
+SELECT id, username, name, role, status, student_id, avatar_url, password_hash,
        password_changed_at, password_change_count, session_version, is_test, created_at
 FROM iam.users
 WHERE student_id = $1::text
@@ -77,7 +77,6 @@ type GetUserByStudentIDRow struct {
 	ID                  uuid.UUID   `json:"id"`
 	Username            string      `json:"username"`
 	Name                string      `json:"name"`
-	Email               pgtype.Text `json:"email"`
 	Role                string      `json:"role"`
 	Status              string      `json:"status"`
 	StudentID           pgtype.Text `json:"student_id"`
@@ -97,7 +96,6 @@ func (q *Queries) GetUserByStudentID(ctx context.Context, studentID string) (Get
 		&i.ID,
 		&i.Username,
 		&i.Name,
-		&i.Email,
 		&i.Role,
 		&i.Status,
 		&i.StudentID,
@@ -114,7 +112,7 @@ func (q *Queries) GetUserByStudentID(ctx context.Context, studentID string) (Get
 
 const getUserByUsername = `-- name: GetUserByUsername :one
 
-SELECT id, username, name, email, role, status, student_id, avatar_url, password_hash,
+SELECT id, username, name, role, status, student_id, avatar_url, password_hash,
        password_changed_at, password_change_count, session_version, is_test, created_at
 FROM iam.users
 WHERE lower(username) = lower($1::text)
@@ -126,7 +124,6 @@ type GetUserByUsernameRow struct {
 	ID                  uuid.UUID   `json:"id"`
 	Username            string      `json:"username"`
 	Name                string      `json:"name"`
-	Email               pgtype.Text `json:"email"`
 	Role                string      `json:"role"`
 	Status              string      `json:"status"`
 	StudentID           pgtype.Text `json:"student_id"`
@@ -149,7 +146,6 @@ func (q *Queries) GetUserByUsername(ctx context.Context, username string) (GetUs
 		&i.ID,
 		&i.Username,
 		&i.Name,
-		&i.Email,
 		&i.Role,
 		&i.Status,
 		&i.StudentID,
@@ -242,7 +238,7 @@ func (q *Queries) GetUsersByStudentIDs(ctx context.Context, studentIds []string)
 
 const insertUser = `-- name: InsertUser :one
 INSERT INTO iam.users (
-    id, username, name, email, role, status, student_id, avatar_url,
+    id, username, name, role, status, student_id, avatar_url,
     password_hash, password_changed_at, is_test
 ) VALUES (
     $1::uuid,
@@ -253,11 +249,10 @@ INSERT INTO iam.users (
     $6::text,
     $7::text,
     $8::text,
-    $9::text,
-    $10::timestamptz,
-    $11::boolean
+    $9::timestamptz,
+    $10::boolean
 )
-RETURNING id, username, name, email, role, status, student_id, avatar_url, password_hash,
+RETURNING id, username, name, role, status, student_id, avatar_url, password_hash,
           password_changed_at, password_change_count, session_version, is_test, created_at
 `
 
@@ -265,7 +260,6 @@ type InsertUserParams struct {
 	ID                uuid.UUID   `json:"id"`
 	Username          string      `json:"username"`
 	Name              string      `json:"name"`
-	Email             pgtype.Text `json:"email"`
 	Role              string      `json:"role"`
 	Status            string      `json:"status"`
 	StudentID         pgtype.Text `json:"student_id"`
@@ -279,7 +273,6 @@ type InsertUserRow struct {
 	ID                  uuid.UUID   `json:"id"`
 	Username            string      `json:"username"`
 	Name                string      `json:"name"`
-	Email               pgtype.Text `json:"email"`
 	Role                string      `json:"role"`
 	Status              string      `json:"status"`
 	StudentID           pgtype.Text `json:"student_id"`
@@ -297,7 +290,6 @@ func (q *Queries) InsertUser(ctx context.Context, arg InsertUserParams) (InsertU
 		arg.ID,
 		arg.Username,
 		arg.Name,
-		arg.Email,
 		arg.Role,
 		arg.Status,
 		arg.StudentID,
@@ -311,7 +303,6 @@ func (q *Queries) InsertUser(ctx context.Context, arg InsertUserParams) (InsertU
 		&i.ID,
 		&i.Username,
 		&i.Name,
-		&i.Email,
 		&i.Role,
 		&i.Status,
 		&i.StudentID,
@@ -327,7 +318,7 @@ func (q *Queries) InsertUser(ctx context.Context, arg InsertUserParams) (InsertU
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT id, username, name, email, role, status, student_id, avatar_url, password_hash,
+SELECT id, username, name, role, status, student_id, avatar_url, password_hash,
        password_changed_at, password_change_count, session_version, is_test, created_at
 FROM iam.users
 WHERE deleted_at IS NULL
@@ -355,7 +346,6 @@ type ListUsersRow struct {
 	ID                  uuid.UUID   `json:"id"`
 	Username            string      `json:"username"`
 	Name                string      `json:"name"`
-	Email               pgtype.Text `json:"email"`
 	Role                string      `json:"role"`
 	Status              string      `json:"status"`
 	StudentID           pgtype.Text `json:"student_id"`
@@ -388,7 +378,6 @@ func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUse
 			&i.ID,
 			&i.Username,
 			&i.Name,
-			&i.Email,
 			&i.Role,
 			&i.Status,
 			&i.StudentID,
@@ -429,6 +418,33 @@ func (q *Queries) SoftDeleteUser(ctx context.Context, arg SoftDeleteUserParams) 
 	return err
 }
 
+const updateUserNames = `-- name: UpdateUserNames :execrows
+UPDATE iam.users AS u
+SET name = v.name,
+    updated_at = now()
+FROM (
+  SELECT unnest($1::uuid[]) AS id,
+         unnest($2::text[]) AS name
+) AS v
+WHERE u.id = v.id
+  AND u.deleted_at IS NULL
+  AND u.name <> v.name
+`
+
+type UpdateUserNamesParams struct {
+	UserIds []uuid.UUID `json:"user_ids"`
+	Names   []string    `json:"names"`
+}
+
+// ADMIN 名单导入同步姓名：批量更新已认领账号，姓名未变的行不写。
+func (q *Queries) UpdateUserNames(ctx context.Context, arg UpdateUserNamesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, updateUserNames, arg.UserIds, arg.Names)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const updateUserPassword = `-- name: UpdateUserPassword :exec
 UPDATE iam.users
 SET password_hash = $1::text,
@@ -459,62 +475,6 @@ func (q *Queries) UpdateUserPassword(ctx context.Context, arg UpdateUserPassword
 	return err
 }
 
-const updateUserProfile = `-- name: UpdateUserProfile :one
-UPDATE iam.users
-SET name = $1::text,
-    avatar_url = $2::text,
-    updated_at = now()
-WHERE id = $3::uuid
-  AND deleted_at IS NULL
-RETURNING id, username, name, email, role, status, student_id, avatar_url, password_hash,
-          password_changed_at, password_change_count, session_version, is_test, created_at
-`
-
-type UpdateUserProfileParams struct {
-	Name      string    `json:"name"`
-	AvatarUrl string    `json:"avatar_url"`
-	ID        uuid.UUID `json:"id"`
-}
-
-type UpdateUserProfileRow struct {
-	ID                  uuid.UUID   `json:"id"`
-	Username            string      `json:"username"`
-	Name                string      `json:"name"`
-	Email               pgtype.Text `json:"email"`
-	Role                string      `json:"role"`
-	Status              string      `json:"status"`
-	StudentID           pgtype.Text `json:"student_id"`
-	AvatarUrl           string      `json:"avatar_url"`
-	PasswordHash        string      `json:"password_hash"`
-	PasswordChangedAt   *time.Time  `json:"password_changed_at"`
-	PasswordChangeCount int32       `json:"password_change_count"`
-	SessionVersion      int32       `json:"session_version"`
-	IsTest              bool        `json:"is_test"`
-	CreatedAt           time.Time   `json:"created_at"`
-}
-
-func (q *Queries) UpdateUserProfile(ctx context.Context, arg UpdateUserProfileParams) (UpdateUserProfileRow, error) {
-	row := q.db.QueryRow(ctx, updateUserProfile, arg.Name, arg.AvatarUrl, arg.ID)
-	var i UpdateUserProfileRow
-	err := row.Scan(
-		&i.ID,
-		&i.Username,
-		&i.Name,
-		&i.Email,
-		&i.Role,
-		&i.Status,
-		&i.StudentID,
-		&i.AvatarUrl,
-		&i.PasswordHash,
-		&i.PasswordChangedAt,
-		&i.PasswordChangeCount,
-		&i.SessionVersion,
-		&i.IsTest,
-		&i.CreatedAt,
-	)
-	return i, err
-}
-
 const updateUserRoleStatus = `-- name: UpdateUserRoleStatus :exec
 UPDATE iam.users
 SET role = $1::text,
@@ -540,6 +500,59 @@ func (q *Queries) UpdateUserRoleStatus(ctx context.Context, arg UpdateUserRoleSt
 		arg.ID,
 	)
 	return err
+}
+
+const updateUserUsername = `-- name: UpdateUserUsername :one
+UPDATE iam.users
+SET username = $1::text,
+    updated_at = now()
+WHERE id = $2::uuid
+  AND deleted_at IS NULL
+RETURNING id, username, name, role, status, student_id, avatar_url, password_hash,
+          password_changed_at, password_change_count, session_version, is_test, created_at
+`
+
+type UpdateUserUsernameParams struct {
+	Username string    `json:"username"`
+	ID       uuid.UUID `json:"id"`
+}
+
+type UpdateUserUsernameRow struct {
+	ID                  uuid.UUID   `json:"id"`
+	Username            string      `json:"username"`
+	Name                string      `json:"name"`
+	Role                string      `json:"role"`
+	Status              string      `json:"status"`
+	StudentID           pgtype.Text `json:"student_id"`
+	AvatarUrl           string      `json:"avatar_url"`
+	PasswordHash        string      `json:"password_hash"`
+	PasswordChangedAt   *time.Time  `json:"password_changed_at"`
+	PasswordChangeCount int32       `json:"password_change_count"`
+	SessionVersion      int32       `json:"session_version"`
+	IsTest              bool        `json:"is_test"`
+	CreatedAt           time.Time   `json:"created_at"`
+}
+
+// 本人自助修改用户名；唯一索引 lower(username) WHERE deleted_at IS NULL 兜底冲突（409）。
+func (q *Queries) UpdateUserUsername(ctx context.Context, arg UpdateUserUsernameParams) (UpdateUserUsernameRow, error) {
+	row := q.db.QueryRow(ctx, updateUserUsername, arg.Username, arg.ID)
+	var i UpdateUserUsernameRow
+	err := row.Scan(
+		&i.ID,
+		&i.Username,
+		&i.Name,
+		&i.Role,
+		&i.Status,
+		&i.StudentID,
+		&i.AvatarUrl,
+		&i.PasswordHash,
+		&i.PasswordChangedAt,
+		&i.PasswordChangeCount,
+		&i.SessionVersion,
+		&i.IsTest,
+		&i.CreatedAt,
+	)
+	return i, err
 }
 
 const userExistsIncludingDeleted = `-- name: UserExistsIncludingDeleted :one

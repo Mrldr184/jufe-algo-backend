@@ -115,14 +115,15 @@ paths:
       tags: [users]
       summary: 用户详情
       description: |
-        本人或任意登录用户可读公开字段（08 §0.1）。字段可见性：student_id 仅本人/staff、email 仅 ADMIN；密码与令牌永不返回。
+        本人或任意登录用户可读公开字段（08 §0.1）。字段可见性：student_id 仅本人/staff；密码与令牌永不返回。
+        班级以 admin_class/elective_class 返回，没有班级时为 null（前端显示「暂无信息」）。
       responses:
         '200':
           description: 用户详情
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/User'
+                $ref: '#/components/schemas/UserDetail'
         '400':
           $ref: './components/errors.yaml#/responses/BadRequest'
         '401':
@@ -134,11 +135,12 @@ paths:
     patch:
       operationId: patchUser
       tags: [users]
-      summary: 更新用户（本人改资料 / 管理员改角色状态）
+      summary: 更新用户（本人改用户名 / 管理员改角色状态）
       description: |
-        本人可改 name（**email 当前只读**，提交即 422 UNPROCESSABLE）；ADMIN 另可改 role/status（08 §2.19）。
+        本人可改 username（3..32 位字母、数字或下划线；大小写不敏感唯一，冲突 409；不要求二次密码，不影响当前会话，改后用新用户名登录）。
+        姓名只读：改名只能由 ADMIN 重新导入行政班名单；请求体出现 name/email 等未声明字段返回 400 INVALID_ARGUMENT（严格解码拒绝未知字段）。
+        ADMIN 另可改 role/status（08 §2.19），但不能改他人用户名，也不得改自己的 role/status，或修改其他 ADMIN（403）。
         **student_id 禁止修改**：请求体出现非 null 的 student_id 一律 422 UNPROCESSABLE（学号纠正走删号重建 + 名单重导）。
-        ADMIN 不得改自己的 role/status，也不得修改其他 ADMIN（403）。
       parameters:
         - $ref: './components/security.yaml#/parameters/CsrfToken'
       requestBody:
@@ -153,7 +155,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/User'
+                $ref: '#/components/schemas/UserDetail'
         '400':
           $ref: './components/errors.yaml#/responses/BadRequest'
         '401':
@@ -162,6 +164,8 @@ paths:
           $ref: './components/errors.yaml#/responses/Forbidden'
         '404':
           $ref: './components/errors.yaml#/responses/NotFound'
+        '409':
+          $ref: './components/errors.yaml#/responses/Conflict'
         '422':
           $ref: './components/errors.yaml#/responses/Unprocessable'
     delete:
@@ -3897,9 +3901,20 @@ components:
       $ref: './components/enums.yaml#/RosterImportStatus'
     RosterSource:
       $ref: './components/enums.yaml#/RosterSource'
+    ClassRef:
+      type: object
+      description: 班级引用（展示用，只有 id 与名称）。
+      required: [id, name]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
     User:
       type: object
-      description: 用户投影。字段可见性受 08 §0.1 约束（student_id 仅本人/staff，email 仅 ADMIN；密码/令牌永不返回）。
+      description: 用户投影（列表/成员）。字段可见性受 08 §0.1 约束（student_id 仅本人/staff；密码/令牌永不返回）。
       required: [id, username, name, role, status]
       additionalProperties: false
       properties:
@@ -3912,7 +3927,7 @@ components:
           description: 用户名（3..32，字母/数字/下划线）。
         name:
           type: string
-          description: 姓名/昵称（1..64）。
+          description: 姓名/昵称（1..64），只读，由 ADMIN 名单导入同步。
         role:
           $ref: '#/components/schemas/UserRole'
         status:
@@ -3921,51 +3936,62 @@ components:
           type: [string, 'null']
           description: 10 位学号；未绑定为 null。
           pattern: '^[0-9]{10}$'
-        email:
-          type: [string, 'null']
-          readOnly: true
-          description: |
-            当前只读：提交 email 返回 422（平台以 username/学号识别，无邮件登录/通知）。
-            仅 ADMIN 可见，其余角色恒为 null。
         avatar_url:
           type: string
           description: 头像地址；空串表示未设置。
-        admin_class_id:
-          type: [string, 'null']
-          format: uuid
-          description: 当前行政班 ID（org.memberships 投影）。
-        admin_class_name:
-          type: [string, 'null']
-          description: 当前行政班名称。
-        elective_class_id:
-          type: [string, 'null']
-          format: uuid
-          description: 当前选修班 ID。
-        elective_class_name:
-          type: [string, 'null']
-          description: 当前选修班名称。
         created_at:
           type: string
           format: date-time
           description: 创建时间（RFC 3339 UTC）。
+    UserDetail:
+      type: object
+      description: 用户详情（本人/他人资料页）。不含邮箱；班级整体可空，前端显示「暂无信息」。
+      required: [id, username, name, role, status, admin_class, elective_class]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        name:
+          type: string
+          description: 姓名/昵称（只读，来自 ADMIN 名单导入）。
+        role:
+          $ref: '#/components/schemas/UserRole'
+        status:
+          $ref: '#/components/schemas/UserStatus'
+        student_id:
+          type: [string, 'null']
+          description: 10 位学号；仅本人/staff 可见，其余为 null。
+          pattern: '^[0-9]{10}$'
+        avatar_url:
+          type: string
+        admin_class:
+          description: 当前行政班；没有班级时为 null。
+          oneOf:
+            - $ref: '#/components/schemas/ClassRef'
+            - type: 'null'
+        elective_class:
+          description: 当前选课班；没有班级时为 null。
+          oneOf:
+            - $ref: '#/components/schemas/ClassRef'
+            - type: 'null'
+        created_at:
+          type: string
+          format: date-time
     UserPatchRequest:
       type: object
       description: |
-        用户更新请求。本人可改 name/email；ADMIN 另可改 role/status。
-        student_id 为**拒改字段**：出现非 null 值时服务端返回 422 UNPROCESSABLE。
+        用户更新请求。本人可改 username；ADMIN 另可改 role/status。
+        姓名只读（改名走 ADMIN 名单重导），邮箱已删除：提交 name/email 等未声明字段返回 400 INVALID_ARGUMENT（严格解码拒绝未知字段）。
+        student_id 为拒改字段：出现非 null 值时服务端返回 422 UNPROCESSABLE。
       additionalProperties: false
       properties:
-        name:
+        username:
           type: string
-          description: 姓名/昵称（1..64）。
-          minLength: 1
-          maxLength: 64
-        email:
-          type: [string, 'null']
-          readOnly: true
-          description: |
-            当前只读：提交任意非 null 值返回 422 UNPROCESSABLE（平台以 username/学号识别，无邮件登录/通知）。
-            属性保留以备将来开放；null 等同未提供。
+          pattern: '^[A-Za-z0-9_]{3,32}$'
+          description: 新用户名（仅本人可改；大小写不敏感唯一，冲突 409；不要求二次密码，不影响当前会话）。
         role:
           $ref: '#/components/schemas/UserRole'
         status:

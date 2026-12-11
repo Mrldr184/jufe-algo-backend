@@ -91,6 +91,10 @@ func newPrivateHandler(handlers privateHandlers, logger *slog.Logger) http.Handl
 	// HandlerWithOptions (not the generated Handler shortcut): path/query/header
 	// binding failures leave through StdHTTPServerOptions.ErrorHandlerFunc, so the
 	// default text/plain has to be replaced here (see request_errors.go).
-	return privateapi.HandlerWithOptions(privateapi.NewStrictHandlerWithOptions(handlers, nil, options),
-		privateapi.StdHTTPServerOptions{ErrorHandlerFunc: privateRequestErrorEncoder()})
+	//
+	// The outer guard rejects removed/unknown JSON members before decoding; the
+	// runtime binder would otherwise ignore them (PATCH /api/users/{id}).
+	return rejectUnknownUserPatchFields(
+		privateapi.HandlerWithOptions(privateapi.NewStrictHandlerWithOptions(handlers, nil, options),
+			privateapi.StdHTTPServerOptions{ErrorHandlerFunc: privateRequestErrorEncoder()}))
 }
