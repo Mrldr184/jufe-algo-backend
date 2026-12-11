@@ -46,7 +46,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | P04 | 首页（仪表盘 / 公告 / 我的提交 / 近期比赛 四张卡 + 新手引导） | `/` | `pages/home` | home | S A D T | `/api/users/{id}/statistics`（TODAY/WEEK）、`/api/submissions`（最新 5）、`/api/bulletins`（最新 3）、`/api/contests`（最近 3）、`/api/oj-accounts`（新手引导判定） |
 | P05 | 训练（战报 / 热力图 / 趋势 / 平台维度） | `/training` | `pages/training` | stats | S A D T | `/api/users/{id}/statistics`、`/heatmap`（`mode=submit|ac`、`from/to`）、`/platforms` |
-| P06 | 用户主页（他人） | `/users/:id` | `pages/user-profile` | stats + org + team | S A D T | `/api/users/{id}`、`/statistics*`、`/api/classes/{id}/statistics`、`/api/users/{id}/team`、`/api/teams/{id}` |
+| P06 | 用户主页（他人） | `/users/:id` | `pages/user-profile` | stats + users（团队归属卡） | S A D T | `/api/users/{id}`、`/statistics*`、`/api/classes/{id}/statistics`、`/api/users/{id}/team` |
 | P07 | 我的资料（含**成就卡**） | `/me/profile` | `pages/me` | auth + org + oj + stats | S A D（T 无 OJ 段） | `PATCH /api/users/{id}`、`/api/users/{id}/password-resets`、`/api/oj-accounts*`、`/api/users/{id}/statistics`、`GET /api/achievements` |
 | P08 | OJ 绑定与同步进度 | `/me/oj` | `pages/me/oj` | oj | S A D（T 403/隐藏） | `/api/oj-accounts*`、`/api/oj-accounts/{id}/sync-state`、`/api/sync-jobs/{id}`、`/api/plugin-authorizations*` |
 | P09 | 插件安装说明 | `/userscript` | `pages/userscript-help` | oj | S A D T（只读） | 无（静态，内容源 `pages/userscript-help`；展示脚本版本与协议要求） |
@@ -184,7 +184,7 @@
 | feature（设计） | 域 | api.ts（只做传输转换） | composable（当前实现：`use<X>.ts`；ref + 显式轮询；无则写 api/组件） | components/ |
 | --- | --- | --- | --- | --- |
 | `auth` | IAM | 登录/登出/会话、认领注册、教师注册、改密 | `useAuthStore`（`shared/stores/auth`：会话与登录态）；提交用 `claimRegister`/`teacherRegister`/`changePassword` | 登录表单、注册双 Tab、改密卡 |
-| `users` | IAM | 用户列表/详情/更新/重置密码/状态与角色 | 无 composable；`fetchUser`/`updateUser`（页面直接调用 api） | 用户卡、重置密码弹窗、角色/状态选择器 |
+| `users` | IAM | 用户列表/详情/更新/重置密码/状态与角色、他人团队归属卡 | `fetchUser`/`updateUser`（页面直接调用 api）、`useUserTeam`（团队归属卡） | 用户卡、资料卡、团队归属卡、重置密码弹窗、角色/状态选择器 |
 | `org` | ORG | 班级 CRUD/合并/成员、名单导入（上传即生效）、导入记录、模板下载 | `useAdminClasses`（班级）、`useRosterImports`（导入日志） | 班级选择器、导入记录表、上传组件 |
 | `team` | TEAM | 团队 CRUD、成员、申请审批、转让 | `useTeamList`、`useTeamDetail`、`useTeamApplications`、`useTeamBadge`、`useAdminTeams` | 团队卡、申请弹窗、成员表 |
 | `oj` | OJI | OJ 绑定/换绑/解绑、sync-state、插件授权码、同步进度 | `useOjAccounts`、`useSyncState`（显式轮询 + 页面隐藏暂停）、`usePluginAuthorizations`、`useSyncJobs` | OJ 绑定行、插件授权卡、进度条 |
