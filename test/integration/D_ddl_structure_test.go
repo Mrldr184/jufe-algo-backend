@@ -149,7 +149,7 @@ func TestRosterTablesReplaced(t *testing.T) {
 	}
 }
 
-// TestUserEmailRemoved covers 00 D13: iam.users has no email column and no email
+// TestUserEmailRemoved covers ADR-023: iam.users has no email column and no email
 // index anymore (the value must not be retained anywhere).
 func TestUserEmailRemoved(t *testing.T) {
 	conn := connect(t, migratedDSN(t))

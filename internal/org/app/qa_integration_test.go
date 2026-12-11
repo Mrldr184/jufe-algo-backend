@@ -152,7 +152,7 @@ func TestQAClassArchiveMergeAndClaim(t *testing.T) {
 		t.Fatalf("merge: %v", err)
 	}
 	if moved != 0 {
-		t.Fatalf("moved_members = %d, want 0 (no claimed members; Q14 counts memberships only)", moved)
+		t.Fatalf("moved_members = %d, want 0 (no claimed members; counts memberships only)", moved)
 	}
 	if got := countRows(t, st, "SELECT count(*) FROM org.students WHERE admin_class_id=$1::uuid", target.ID); got != 2 {
 		t.Fatalf("students in target = %d, want 2 (merge must move unclaimed students)", got)
@@ -163,7 +163,7 @@ func TestQAClassArchiveMergeAndClaim(t *testing.T) {
 	if _, err := st.Org.Classes.Merge(ctx, actor, app.MergeInput{SourceID: src, TargetID: target.ID}); err == nil {
 		t.Fatal("repeat merge accepted")
 	} else if code, ok := errorCodeAny(err); !ok || code != "FAILED_PRECONDITION" {
-		t.Fatalf("repeat merge code = %q/%v, want FAILED_PRECONDITION (Q6)", code, ok)
+		t.Fatalf("repeat merge code = %q/%v, want FAILED_PRECONDITION", code, ok)
 	}
 
 	// 合并后未认领学生可认领到目标班（08 §2.5-3）。
@@ -181,7 +181,7 @@ func TestQAClassArchiveMergeAndClaim(t *testing.T) {
 	}); err == nil {
 		t.Fatal("duplicate claim accepted")
 	} else if code, ok := errorCodeAny(err); !ok || code != "ALREADY_EXISTS" {
-		t.Fatalf("duplicate claim code = %q/%v, want ALREADY_EXISTS (Q6)", code, ok)
+		t.Fatalf("duplicate claim code = %q/%v, want ALREADY_EXISTS", code, ok)
 	}
 
 	// 空班归档成功；重复归档幂等成功；同名重建恢复同一行。
@@ -193,7 +193,7 @@ func TestQAClassArchiveMergeAndClaim(t *testing.T) {
 		t.Fatalf("archive empty: %v", err)
 	}
 	if _, err := st.Org.Classes.Archive(ctx, actor, empty.ID); err != nil {
-		t.Fatalf("repeat archive must be idempotent success (Q7): %v", err)
+		t.Fatalf("repeat archive must be idempotent success: %v", err)
 	}
 	restored, err := st.Org.Classes.Create(ctx, actor, app.CreateClassInput{Type: "ADMIN", Name: "QA-EMPTY"})
 	if err != nil {
@@ -203,7 +203,6 @@ func TestQAClassArchiveMergeAndClaim(t *testing.T) {
 		t.Fatalf("restored = %+v, want same id %s ACTIVE", restored, empty.ID)
 	}
 }
-
 
 func TestQAImportUpdatesClaimedMembership(t *testing.T) {
 	st := testutil.NewOrgStack(t)
@@ -302,7 +301,7 @@ func TestQAConcurrentClaimsSameStudent(t *testing.T) {
 			continue
 		}
 		if code, ok := errorCodeAny(err); !ok || code != "ALREADY_EXISTS" {
-			t.Fatalf("losing claim err = %v, want ALREADY_EXISTS (Q6)", err)
+			t.Fatalf("losing claim err = %v, want ALREADY_EXISTS", err)
 		}
 	}
 	if success != 1 {

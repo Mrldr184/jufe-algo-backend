@@ -177,7 +177,7 @@ func TestQARosterHTTPContract(t *testing.T) {
 		t.Fatalf("students after rejected import = %d, want 2 (no partial write)", got)
 	}
 
-	// 415：扩展名不支持 → 不写 FAILED 日志（Q12）。
+	// 415：扩展名不支持 → 不写 FAILED 日志（失败日志边界）。
 	failedBefore = f.qaFailedLogCount(t)
 	resp, payload = f.qaRosterUpload(t, "admin", "ADMIN", "", "qa-http.txt", []byte("学号,姓名,班级\n2205900009,戊,QA-HTTP-A\n"))
 	requireW4Problem(t, resp, payload, http.StatusUnsupportedMediaType, "UNSUPPORTED_MEDIA_TYPE")
@@ -185,7 +185,7 @@ func TestQARosterHTTPContract(t *testing.T) {
 		t.Fatalf("415 must not write a FAILED log; logs = %d want %d", got, failedBefore)
 	}
 
-	// 413：>5MiB → 不写 FAILED 日志（Q12）。
+	// 413：>5MiB → 不写 FAILED 日志（失败日志边界）。
 	failedBefore = f.qaFailedLogCount(t)
 	resp, payload = f.qaRosterUpload(t, "admin", "ADMIN", "", "qa-http-big.csv", bytes.Repeat([]byte("x"), 5*1024*1024+1))
 	requireW4Problem(t, resp, payload, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE")
@@ -193,15 +193,15 @@ func TestQARosterHTTPContract(t *testing.T) {
 		t.Fatalf("413 must not write a FAILED log; logs = %d want %d", got, failedBefore)
 	}
 
-	// 0 字节文件：400 + FAILED 日志（Q12）。
+	// 0 字节文件：400 + FAILED 日志（失败日志边界）。
 	failedBefore = f.qaFailedLogCount(t)
 	resp, payload = f.qaRosterUpload(t, "admin", "ADMIN", "", "qa-http-empty.csv", nil)
 	requireW4Problem(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT")
 	if got := f.qaFailedLogCount(t); got != failedBefore+1 {
-		t.Fatalf("empty upload FAILED logs = %d, want %d (Q12)", got, failedBefore+1)
+		t.Fatalf("empty upload FAILED logs = %d, want %d", got, failedBefore+1)
 	}
 
-	// 缺 file 字段：400，不写 FAILED 日志（Q12/Q16）。
+	// 缺 file 字段：400，不写 FAILED 日志（失败日志边界）。
 	failedBefore = f.qaFailedLogCount(t)
 	resp, payload = f.qaRosterUploadWithoutFile(t, "admin", "ADMIN")
 	requireW4Problem(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT")
@@ -337,7 +337,7 @@ func TestQAClassHTTPContract(t *testing.T) {
 	resp, payload := f.doAs(t, "admin", http.MethodPost, "/api/classes", map[string]any{"type": "ADMIN", "name": "QA-HTTP-CLASS"})
 	requireW4Problem(t, resp, payload, http.StatusConflict, "ALREADY_EXISTS")
 
-	// 归档：空班 204；重复归档幂等 204（Q7）。
+	// 归档：空班 204；重复归档幂等 204。
 	resp, payload = f.doAs(t, "admin", http.MethodDelete, "/api/classes/"+classID, nil)
 	requireW4Status(t, resp, payload, http.StatusNoContent)
 	resp, payload = f.doAs(t, "admin", http.MethodDelete, "/api/classes/"+classID, nil)
@@ -354,7 +354,7 @@ func TestQAClassHTTPContract(t *testing.T) {
 	resp, payload = f.doAs(t, "admin", http.MethodDelete, "/api/classes/"+busy, nil)
 	requireW4Problem(t, resp, payload, http.StatusConflict, "FAILED_PRECONDITION")
 
-	// 合并：迁移 students，moved_members 只数 memberships（Q14）；重复/类型不同 409 FAILED_PRECONDITION。
+	// 合并：迁移 students，moved_members 只数 memberships；重复/类型不同 409 FAILED_PRECONDITION。
 	src := createClass("QA-HTTP-SRC", "ADMIN")
 	dst := createClass("QA-HTTP-DST", "ADMIN")
 	f.exec(t, "INSERT INTO org.students (student_id, name, admin_class_id) VALUES ('2205900010','学生2',$1::uuid)", src)

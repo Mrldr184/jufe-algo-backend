@@ -253,7 +253,7 @@ func requireNoCredentialFields(t *testing.T, payload []byte) {
 	}
 }
 
-// TestUsersPatchNameIsReadOnlyG10 covers 00 D14 + 02 Q-B2: name/email are not
+// TestUsersPatchNameIsReadOnlyG10 covers 08 §2.19: name/email are not
 // part of UserPatchRequest; the strict boundary rejects them with 400, so nobody
 // (including ADMIN) can rename through the API.
 func TestUsersPatchNameIsReadOnlyG10(t *testing.T) {
@@ -297,7 +297,7 @@ func TestUsersPatchNameIsReadOnlyG10(t *testing.T) {
 	requireProblemCode(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED", "admin renames another user")
 }
 
-// TestUsersUsernameSelfServiceG12G30 covers 00 D15: 本人改用户名成功、旧名释放、
+// TestUsersUsernameSelfServiceG12G30 covers 08 §2.19/ADR-025: 本人改用户名成功、旧名释放、
 // 新名可登录、重复 409、非法 422、审计一条、不影响当前会话；软删后用户名释放。
 func TestUsersUsernameSelfServiceG12G30(t *testing.T) {
 	testutil.RequirePostgres(t, "用户名自助修改")

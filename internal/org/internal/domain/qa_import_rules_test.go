@@ -171,7 +171,7 @@ func TestQAClassGovernanceRules(t *testing.T) {
 		if err := CheckMerge(c.source, c.target); err == nil {
 			t.Errorf("%s merge accepted", c.name)
 		} else if code, ok := CodeOf(err); !ok || code != CodeFailedPrecondition {
-			t.Errorf("%s code = %q/%v, want FAILED_PRECONDITION (Q6)", c.name, code, ok)
+			t.Errorf("%s code = %q/%v, want FAILED_PRECONDITION", c.name, code, ok)
 		}
 	}
 }

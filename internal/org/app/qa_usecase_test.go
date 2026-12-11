@@ -143,7 +143,7 @@ func TestQAImportFailureLogWriteErrorIsInternal(t *testing.T) {
 	dup := "学号,姓名,班级\n2202507001,甲,A\n2202507001,乙,B\n"
 	_, err := svc.Import(context.Background(), actorForQA(), ImportInput{Kind: "ADMIN", FileName: "qa-dup.csv", Data: []byte(dup)})
 	if code, ok := qaCode(err); !ok || code != "INTERNAL" {
-		t.Fatalf("log-write failure code = %q/%v, want INTERNAL (Q12: never hide it behind the 4xx)", code, ok)
+		t.Fatalf("log-write failure code = %q/%v, want INTERNAL (never hide the log-write error behind the 4xx)", code, ok)
 	}
 	if len(students.items) != 0 {
 		t.Fatalf("students after log-write failure = %d, want 0", len(students.items))
@@ -294,7 +294,7 @@ func TestQAClassGovernance(t *testing.T) {
 	if _, err := svc.Merge(ctx, actor, MergeInput{SourceID: src.ID, TargetID: dst.ID}); err == nil {
 		t.Fatal("repeat merge accepted")
 	} else if code, ok := qaCode(err); !ok || code != domain.CodeFailedPrecondition {
-		t.Fatalf("repeat merge code = %q/%v, want FAILED_PRECONDITION (Q6)", code, ok)
+		t.Fatalf("repeat merge code = %q/%v, want FAILED_PRECONDITION", code, ok)
 	}
 	elective, err := svc.Create(ctx, actor, CreateClassInput{Type: "ELECTIVE", Name: "QA 选班"})
 	if err != nil {
@@ -315,7 +315,7 @@ func TestQAClassGovernance(t *testing.T) {
 		t.Fatalf("archive empty: %v", err)
 	}
 	if _, err := svc.Archive(ctx, actor, empty.ID); err != nil {
-		t.Fatalf("repeat archive must be idempotent success (Q7): %v", err)
+		t.Fatalf("repeat archive must be idempotent success: %v", err)
 	}
 	restored, err := svc.Create(ctx, actor, CreateClassInput{Type: "ADMIN", Name: "QA 空班"})
 	if err != nil {

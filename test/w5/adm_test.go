@@ -246,7 +246,7 @@ func TestADMSystemConfigs(t *testing.T) {
 // line of defence and must persist sensitive keys and PII values as [REDACTED].
 func TestADMAuditMasking(t *testing.T) {
 	s := newW5Stack(t)
-	raw := json.RawMessage("{\"password\":\"p@ss\",\"token\":\"tok-123\",\"email\":\"a@b.com\",\"student_id\":\"2202500001\",\"remark\":\"2202500001\",\"note\":\"keep\"}")
+	raw := json.RawMessage("{\"password\":\"p@ss\",\"token\":\"tok-123\",\"student_id\":\"2202500001\",\"remark\":\"2202500001\",\"note\":\"keep\"}")
 	if err := s.Adm.Writer.Write(context.Background(), audit.Entry{
 		ActorName: "脱敏测试", Action: "test.mask", TargetType: "test", TargetID: "mask-1", Detail: raw,
 	}); err != nil {
@@ -262,7 +262,7 @@ func TestADMAuditMasking(t *testing.T) {
 	if err := json.Unmarshal([]byte(stored), &detail); err != nil {
 		t.Fatalf("decode masked detail: %v", err)
 	}
-	for _, key := range []string{"password", "token", "email", "student_id", "remark"} {
+	for _, key := range []string{"password", "token", "student_id", "remark"} {
 		if detail[key] != "[REDACTED]" {
 			t.Fatalf("masked detail[%q] = %v, want [REDACTED]; full=%v", key, detail[key], detail)
 		}
@@ -271,7 +271,7 @@ func TestADMAuditMasking(t *testing.T) {
 		t.Fatalf("non-sensitive note = %v, want keep", detail["note"])
 	}
 	if strings.Contains(stored, "p@ss") || strings.Contains(stored, "tok-123") ||
-		strings.Contains(stored, "a@b.com") || strings.Contains(stored, "2202500001") {
+		strings.Contains(stored, "2202500001") {
 		t.Fatalf("sensitive value leaked into ops.operation_logs: %s", stored)
 	}
 }

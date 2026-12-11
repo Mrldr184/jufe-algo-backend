@@ -1,6 +1,6 @@
 package contract_test
 
-// L4: the user-profile contract after the B-package changes (00 D13/D14/D15):
+// L4: the user-profile contract after the B-package changes (ADR-023/024/025):
 // no email anywhere, detail classes are ClassRef|null, and the patch body only
 // accepts username/role/status/student_id.
 
