@@ -17,7 +17,7 @@
 --      等库表由应用启动时的 rivermigrate 创建，不在本 DDL 内（07 §3.13）。
 --   8. 07 未逐字给出 NOT NULL/DEFAULT 的紧凑表，按 07 §1 命名/类型总原则与同文其它表的既有写法
 --      补齐（created_at/updated_at = NOT NULL DEFAULT now()；计数列 NOT NULL DEFAULT 0；
---      可选业务字段留 NULL），逐项记录在 .tmp/w0-smoke/ddl-author/EVIDENCE-W0-15.md「歧义/推断表」。
+--      可选业务字段留 NULL）。
 --
 -- +goose Up
 

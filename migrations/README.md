@@ -34,4 +34,5 @@
 - `00001_init.sql`：12 schema / 45 表一次建齐（空库基线）。
 - `00002_submissions_platform_contest_index.sql`：提交表的 `(platform, contest_id)` 索引。
 - `00003_roster_single_table.sql`：名单改 `org.students` 单表 + `org.roster_imports` 导入日志；`memberships` 去 `source_batch_id`；删 `roster_batches` / `roster_entries`（旧表数据不迁移，随删表丢弃）。
-- 生成/校对脚本：`.tmp/w0-smoke/scripts/ddl/gen-db-schema.sh`、`verify-db-schema.sh`（W0-16 接入 CI 时移入仓内 `scripts/`）。
+- `00004_drop_user_email.sql`：删除 `iam.users.email` 与 `uq_users_email_lower`；不保留、不导出邮箱数据。
+- `db/schema/<schema>.sql` 由 PG16 `pg_dump --schema-only --no-owner --no-privileges --schema=<schema>` 生成；CI 重新生成后以 `git diff --exit-code` 校验快照与迁移一致。

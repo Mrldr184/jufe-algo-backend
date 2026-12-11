@@ -74,7 +74,7 @@ func (r *UserRepo) UpdateUsername(ctx context.Context, userID, username string) 
 	}, nil
 }
 
-// UpdateNames bulk-renames claimed accounts (ADMIN roster import; D14).
+// UpdateNames bulk-renames claimed accounts (ADMIN roster import; 08 §2.4).
 //
 // The map key is the user id; unknown/deleted users are skipped by the query.
 // It runs inside the caller's transaction, so a failed import rolls the names back.

@@ -14,7 +14,7 @@ import (
 // ValidateClaimInput trims and validates the two user-supplied fields.
 //
 // Only the canonical 10-digit form is accepted: unlike the roster import, the
-// claim entry point never expands 7-digit input (D1 / 08 §2.2). A 7-digit value
+// claim entry point never expands 7-digit input (08 §2.2). A 7-digit value
 // is an INVALID_ARGUMENT (400), not a silent rewrite.
 func ValidateClaimInput(studentID, name string) (string, string, error) {
 	id := strings.TrimSpace(studentID)

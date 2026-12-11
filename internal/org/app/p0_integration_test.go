@@ -314,7 +314,7 @@ func TestP0ImportAdminElectiveUnion(t *testing.T) {
 // unionStudentID builds a canonical 10-digit id for the 300+200 fixture.
 func unionStudentID(i int) string { return fmt.Sprintf("22025%05d", i) }
 
-// TestP0AdminImportSyncsClaimedUserName covers D14 / Q-B5: an ADMIN import updates
+// TestP0AdminImportSyncsClaimedUserName covers 08 §2.4: an ADMIN import updates
 // claimed users' display names in the same transaction; ELECTIVE does not; a
 // soft-deleted user is skipped (re-claiming takes the name from the roster again).
 func TestP0AdminImportSyncsClaimedUserName(t *testing.T) {
@@ -347,7 +347,7 @@ func TestP0AdminImportSyncsClaimedUserName(t *testing.T) {
 	if got := queryName(t, st, userID); got != "张三丰" {
 		t.Fatalf("name after ELECTIVE import = %q, want 张三丰", got)
 	}
-	// 软删后再次 ADMIN 导入：已删用户不参与同步（Q-B5），行内旧名保留。
+	// 软删后再次 ADMIN 导入：已删用户不参与同步，行内旧名保留。
 	if err := st.IAM.Deletion.DeleteUser(ctx, authz.Principal{UserID: adminActorID, Role: authz.RoleAdmin}, userID); err != nil {
 		t.Fatalf("delete user: %v", err)
 	}

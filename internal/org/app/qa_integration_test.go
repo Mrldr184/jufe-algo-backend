@@ -1,8 +1,8 @@
 package app_test
 
 // 独立验证（t9）：真 PostgreSQL 才能证明的语义（迁移后的约束、并集、幂等、
-// 归档/合并、并发与行锁）。期望来自 07 §3.3/§4、08 §2.2/§2.4/§2.5 与绑定口径
-// （Q2/Q6/Q7/Q12/Q14）；通过 testutil.NewOrgStack 走导出组合根。
+// 归档/合并、并发与行锁）。期望来自 07 §3.3/§4、08 §2.2/§2.4/§2.5；
+// 通过 testutil.NewOrgStack 走导出组合根。
 // 未设 JUFE_TEST_POSTGRES_DSN 时 NewOrgStack 会 skip（PR 档无 DB）。
 
 import (
@@ -184,7 +184,7 @@ func TestQAClassArchiveMergeAndClaim(t *testing.T) {
 		t.Fatalf("duplicate claim code = %q/%v, want ALREADY_EXISTS (Q6)", code, ok)
 	}
 
-	// 空班归档成功；重复归档幂等成功（Q7）；同名重建恢复同一行。
+	// 空班归档成功；重复归档幂等成功；同名重建恢复同一行。
 	empty, err := st.Org.Classes.Create(ctx, actor, app.CreateClassInput{Type: "ADMIN", Name: "QA-EMPTY"})
 	if err != nil {
 		t.Fatalf("create empty class: %v", err)

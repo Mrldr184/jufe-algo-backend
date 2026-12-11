@@ -239,7 +239,7 @@ func (s *RosterService) writeMemberships(ctx context.Context, kind string, rows 
 }
 
 // syncNames pushes ADMIN roster names onto claimed accounts in the same
-// transaction (00 D14: 姓名以 ADMIN 名单为准；ELECTIVE 不改姓名).
+// transaction (08 §2.4：姓名以 ADMIN 名单为准；ELECTIVE 不改姓名).
 func (s *RosterService) syncNames(ctx context.Context, rows []domain.RosterRow, users map[string]string) error {
 	if s.names == nil || len(users) == 0 {
 		return nil

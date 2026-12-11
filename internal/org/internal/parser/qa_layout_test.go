@@ -130,7 +130,7 @@ func TestQAJWCNumericStudentIDIs422WithTextHint(t *testing.T) {
 }
 
 func TestQAJWCNameRequiredAndOptionalColumns(t *testing.T) {
-	// Q8：数据行姓名为空 → 422 带行号。
+	// 姓名规则：数据行姓名为空 → 422 带行号。
 	blank := buildWorkbook(t, sheetFixture{name: "班级名册", rows: [][]any{
 		{"学号/工号", "姓名", "班级"},
 		{"0256853", "", "虚拟现实技术261"},
@@ -144,7 +144,7 @@ func TestQAJWCNameRequiredAndOptionalColumns(t *testing.T) {
 		t.Fatalf("blank-name error must carry the row number: %v", err)
 	}
 
-	// Q8：表头缺「姓名」列 → 422。
+	// 姓名规则：表头缺「姓名」列 → 422。
 	noName := buildWorkbook(t, sheetFixture{name: "班级名册", rows: [][]any{
 		{"学号/工号", "班级"},
 		{"0256853", "虚拟现实技术261"},
@@ -155,7 +155,7 @@ func TestQAJWCNameRequiredAndOptionalColumns(t *testing.T) {
 		t.Fatalf("missing-name header code = %q/%v, want UNPROCESSABLE", code, ok)
 	}
 
-	// 学院/专业可空（Q8）：解析成功。
+	// 学院/专业可空（姓名规则）：解析成功。
 	noCollege := buildWorkbook(t, sheetFixture{name: "班级名册", rows: [][]any{
 		{"学号/工号", "姓名", "班级"},
 		{"0256853", "张三", "虚拟现实技术261"},

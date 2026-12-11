@@ -1,6 +1,6 @@
 package http
 
-// Class references for the user-detail contract (00 §2.1 ClassRef).
+// Class references for the user-detail contract (private.yaml#ClassRef).
 //
 // IAM must not import ORG (ORG already imports IAM's app), so the composition
 // root injects a narrow adapter over ORG's Reader. Only id + name are exposed:

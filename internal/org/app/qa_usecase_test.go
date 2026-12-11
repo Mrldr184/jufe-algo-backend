@@ -1,7 +1,7 @@
 package app
 
 // 独立验证（t9）：名单导入/认领/班级治理的用例编排（端口 fake）。
-// 期望来自 08 §2.2/§2.4/§2.5、07 §3.3 与 02-口径裁决（Q2/Q6/Q7/Q12/Q14），
+// 期望来自 08 §2.2/§2.4/§2.5、07 §3.3 与 private.yaml（计数、错误码与合并口径），
 // 不复用实现者的断言；只通过导出的 app API 与内存端口观察行为。
 
 import (
@@ -48,7 +48,7 @@ func TestQAImportCountsAndFieldOwnership(t *testing.T) {
 		t.Fatalf("first import log = %+v", l)
 	}
 
-	// 同一文件第二次：幂等 → 全部 unchanged，不新增学生（Q2/Q9）。
+	// 同一文件第二次：幂等 → 全部 unchanged，不新增学生（计数与幂等）。
 	second, err := svc.Import(ctx, actor, ImportInput{Kind: "ADMIN", FileName: "qa-admin.csv", Data: []byte(qaAdminCSV)})
 	if err != nil {
 		t.Fatalf("second import: %v", err)
@@ -99,7 +99,7 @@ func TestQAImportFailureLogCoverage(t *testing.T) {
 	svc, _, students, _, imports := newRosterFixture()
 	ctx := context.Background()
 
-	// 文件内重复学号：422 + 一条 FAILED 日志（计数 0），零学生（Q12）。
+	// 文件内重复学号：422 + 一条 FAILED 日志（计数 0），零学生（失败日志规则）。
 	dup := "学号,姓名,学院,专业,班级\n2202507001,甲,信息,计科,A\n2202507001,乙,信息,计科,B\n"
 	_, err := svc.Import(ctx, actorForQA(), ImportInput{Kind: "ADMIN", FileName: "qa-dup.csv", Data: []byte(dup)})
 	if code, ok := qaCode(err); !ok || code != domain.CodeUnprocessable {
@@ -117,7 +117,7 @@ func TestQAImportFailureLogCoverage(t *testing.T) {
 		t.Fatalf("FAILED log = %+v", failed)
 	}
 
-	// 0 字节文件：400 + 一条 FAILED 日志（Q12）。
+	// 0 字节文件：400 + 一条 FAILED 日志（失败日志规则）。
 	_, err = svc.Import(ctx, actorForQA(), ImportInput{Kind: "ADMIN", FileName: "qa-empty.csv", Data: []byte{}})
 	if code, ok := qaCode(err); !ok || code != domain.CodeInvalidArgument {
 		t.Fatalf("empty file code = %q/%v, want INVALID_ARGUMENT", code, ok)
@@ -126,7 +126,7 @@ func TestQAImportFailureLogCoverage(t *testing.T) {
 		t.Fatalf("empty-file FAILED log missing: %+v", imports.items)
 	}
 
-	// 415（扩展名不支持）：请求级拒绝，不写日志（Q12）。
+	// 415（扩展名不支持）：请求级拒绝，不写日志（失败日志规则）。
 	_, err = svc.Import(ctx, actorForQA(), ImportInput{Kind: "ADMIN", FileName: "qa.txt", Data: []byte("学号,姓名,班级\n")})
 	var unsupported *parser.UnsupportedMediaTypeError
 	if !errors.As(err, &unsupported) {
@@ -269,7 +269,7 @@ func TestQAClassGovernance(t *testing.T) {
 		t.Fatalf("archive-with-student code = %q/%v, want FAILED_PRECONDITION", code, ok)
 	}
 
-	// 合并：students 与 memberships 都迁移；moved_members 只数 memberships（Q14）。
+	// 合并：students 与 memberships 都迁移；moved_members 只数 memberships。
 	userID := "0192f0c4-7a3b-7c4d-8e9f-00000000qa01"
 	if err := members.SetAdmin(ctx, userID, src.ID); err != nil {
 		t.Fatalf("seed membership: %v", err)
@@ -306,7 +306,7 @@ func TestQAClassGovernance(t *testing.T) {
 		t.Fatalf("cross-type merge code = %q/%v, want FAILED_PRECONDITION", code, ok)
 	}
 
-	// 空班：归档成功；重复归档幂等成功（Q7）；同名重建恢复同一行（08 §2.5-1）。
+	// 空班：归档成功；重复归档幂等成功；同名重建恢复同一行（08 §2.5-1）。
 	empty, err := svc.Create(ctx, actor, CreateClassInput{Type: "ADMIN", Name: "QA 空班"})
 	if err != nil {
 		t.Fatalf("create empty: %v", err)
