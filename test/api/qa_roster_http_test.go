@@ -2,7 +2,7 @@ package api_test
 
 // 独立验证（t9）：名单 A 核心包的 HTTP 契约（真实二进制 + 真 PG + 真会话/CSRF）。
 // 期望来自 08 §2.2/§2.4/§2.5、private.yaml/public.yaml 与错误码字典；
-// 201 Location 指向已删除的 GET 详情属已知例外，测试只校验 body、不依赖可回读。
+// 导入 201 不返回 Location（导入日志不提供单条读取），只校验 body 与计数。
 
 import (
 	"bytes"
@@ -139,7 +139,10 @@ func TestQARosterHTTPContract(t *testing.T) {
 		created.TotalRows != 2 || created.InsertedRows != 2 || created.UpdatedRows != 0 || created.Unchanged != 0 {
 		t.Fatalf("import body = %+v", created)
 	}
-	// 已知例外：Location 指向已删除详情，不作为成功/可回读依据。
+	// 不提供单条读取：201 不带 Location。
+	if loc := resp.Header.Get("Location"); loc != "" {
+		t.Fatalf("roster import 201 must not carry Location: %q", loc)
+	}
 	if got := f.qaStudentCount(t); got != 2 {
 		t.Fatalf("students = %d, want 2", got)
 	}

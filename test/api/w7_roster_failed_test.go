@@ -8,7 +8,7 @@ package api_test
 // 本文件覆盖：
 //   · 整批校验失败：422 + 文件/行号 + 不写任何学生，但留一条 FAILED 导入日志；
 //   · 重复学号整批拒绝并同时给两行行号；
-//   · 成功导入：201 + Location + SUCCEEDED 计数；重复导入幂等（unchanged，不 409）；
+//   · 成功导入：201 + SUCCEEDED 计数（不带 Location，导入日志不提供单条读取）；重复导入幂等；
 //   · 旧「详情 / 提交」接口已删除。
 
 import (
@@ -144,7 +144,7 @@ func TestW7RosterImportFailureLeavesLog(t *testing.T) {
 }
 
 // TestW7RosterImportSuccessAndIdempotent covers the happy path and the removed
-// preview/commit pair: 201 + Location + SUCCEEDED, then the same file again reports
+// preview/commit pair: 201 + SUCCEEDED (no Location), then the same file again reports
 // unchanged rows instead of 409.
 func TestW7RosterImportSuccessAndIdempotent(t *testing.T) {
 	f := newW4PermFixture(t)
@@ -168,8 +168,8 @@ func TestW7RosterImportSuccessAndIdempotent(t *testing.T) {
 	if created.ID == "" || created.Status != "SUCCEEDED" || created.TotalRows != 2 || created.InsertedRows != 2 {
 		t.Fatalf("created import = %+v, want SUCCEEDED/2 inserted", created)
 	}
-	if location := resp.Header.Get("Location"); location != "/api/roster-imports/"+created.ID {
-		t.Fatalf("201 Location = %q, want /api/roster-imports/%s", location, created.ID)
+	if location := resp.Header.Get("Location"); location != "" {
+		t.Fatalf("201 must not carry Location (the import log has no single-record GET): %q", location)
 	}
 	if got := f.w7StudentCount(t); got != 2 {
 		t.Fatalf("students = %d, want 2", got)

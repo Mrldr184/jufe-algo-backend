@@ -497,12 +497,7 @@ paths:
               $ref: '#/components/schemas/RosterImportCreateRequest'
       responses:
         '201':
-          description: 导入完成（成功）
-          headers:
-            Location:
-              description: 导入日志地址（/api/roster-imports/{id}）。
-              schema:
-                type: string
+          description: 创建成功返回导入结果；该记录不提供单条读取。
           content:
             application/json:
               schema:

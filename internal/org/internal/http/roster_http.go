@@ -90,11 +90,8 @@ func (h *PrivateHandler) PostRosterImport(ctx context.Context, request privateap
 	if err != nil {
 		return nil, err
 	}
-	location := "/api/roster-imports/" + result.Import.ID
-	return privateapi.PostRosterImport201JSONResponse{
-		Body:    apiImport,
-		Headers: privateapi.PostRosterImport201ResponseHeaders{Location: &location},
-	}, nil
+	// No Location: the import log has no single-record GET endpoint.
+	return privateapi.PostRosterImport201JSONResponse(apiImport), nil
 }
 
 // GetRosterTemplate implements GET /api/roster-templates (xlsx download).

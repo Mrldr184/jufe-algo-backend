@@ -15939,31 +15939,15 @@ type PostRosterImportResponseObject interface {
 	VisitPostRosterImportResponse(w http.ResponseWriter) error
 }
 
-type PostRosterImport201ResponseHeaders struct {
-	Location *string
-}
-
-type PostRosterImport201JSONResponse struct {
-	Body    RosterImport
-	Headers PostRosterImport201ResponseHeaders
-}
+type PostRosterImport201JSONResponse RosterImport
 
 func (response PostRosterImport201JSONResponse) VisitPostRosterImportResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
 		return err
 	}
 	w.Header().Set("Content-Type", "application/json")
-	if response.Headers.Location != nil {
-		{
-			v, err := runtime.StyleParamWithOptions("simple", false, "Location", *response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
-			if err != nil {
-				return fmt.Errorf("error styling response header Location: %w", err)
-			}
-			w.Header().Set("Location", v)
-		}
-	}
 	w.WriteHeader(201)
 	_, err := buf.WriteTo(w)
 	return err

@@ -348,7 +348,7 @@ func TestManagementWritesAuditRealAdmin(t *testing.T) {
 	if err != nil {
 		t.Fatalf("roster import: %v", err)
 	}
-	batch := upload.(privateapi.PostRosterImport201JSONResponse).Body
+	batch := privateapi.RosterImport(upload.(privateapi.PostRosterImport201JSONResponse))
 
 	requireAuditAttribution(t, queryAudit(t, st, "admin.class.create"), 2, adminID, "审计管理员", requestID)
 	requireAuditAttribution(t, queryAudit(t, st, "admin.class.update"), 1, adminID, "审计管理员", requestID)

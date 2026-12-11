@@ -46,7 +46,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | P04 | 首页（仪表盘 / 公告 / 我的提交 / 近期比赛 四张卡 + 新手引导） | `/` | `pages/home` | home | S A D T | `/api/users/{id}/statistics`（TODAY/WEEK）、`/api/submissions`（最新 5）、`/api/bulletins`（最新 3）、`/api/contests`（最近 3）、`/api/oj-accounts`（新手引导判定） |
 | P05 | 训练（战报 / 热力图 / 趋势 / 平台维度） | `/training` | `pages/training` | stats | S A D T | `/api/users/{id}/statistics`、`/heatmap`（`mode=submit|ac`、`from/to`）、`/platforms` |
-| P06 | 用户主页（他人） | `/users/:id` | `pages/user-profile` | stats + org + team | S A D T | `/api/users/{id}`、`/statistics*`、`/api/classes/{id}/statistics`、`/api/teams/{id}` |
+| P06 | 用户主页（他人） | `/users/:id` | `pages/user-profile` | stats + org + team | S A D T | `/api/users/{id}`、`/statistics*`、`/api/classes/{id}/statistics`、`/api/users/{id}/team`、`/api/teams/{id}` |
 | P07 | 我的资料（含**成就卡**） | `/me/profile` | `pages/me` | auth + org + oj + stats | S A D（T 无 OJ 段） | `PATCH /api/users/{id}`、`/api/users/{id}/password-resets`、`/api/oj-accounts*`、`/api/users/{id}/statistics`、`GET /api/achievements` |
 | P08 | OJ 绑定与同步进度 | `/me/oj` | `pages/me/oj` | oj | S A D（T 403/隐藏） | `/api/oj-accounts*`、`/api/oj-accounts/{id}/sync-state`、`/api/sync-jobs/{id}`、`/api/plugin-authorizations*` |
 | P09 | 插件安装说明 | `/userscript` | `pages/userscript-help` | oj | S A D T（只读） | 无（静态，内容源 `pages/userscript-help`；展示脚本版本与协议要求） |
