@@ -4,7 +4,7 @@
 
 | ADR | 标题 | 状态 |
 | --- | --- | --- |
-| [ADR-001](./ADR-001-认证传输采用同源Cookie会话.md) | 认证传输采用同源 Cookie 会话 | Accepted |
+| [ADR-001](./ADR-001-认证传输采用同源Cookie会话.md) | 认证传输采用同源 Cookie 会话 | Accepted（部分：会话 Cookie 持久化与时长那半句）Superseded by [ADR-030](./ADR-030-记住我的会话时长.md) |
 | [ADR-002](./ADR-002-无URL版本化.md) | 无 URL 版本化：/api 为唯一基线 | Accepted |
 | [ADR-003](./ADR-003-PostgreSQL作为唯一状态存储.md) | PostgreSQL 作为唯一状态存储（去掉 Redis） | Accepted |
 | [ADR-004](./ADR-004-River作为作业队列与调度.md) | River 作为作业队列与定时调度 | Accepted |
@@ -33,6 +33,7 @@
 | [ADR-027](./ADR-027-删除入口限流.md) | 删除入口 IP 限流 | Accepted |
 | [ADR-028](./ADR-028-升级Go-1.27.5清除安全公告.md) | 升级 Go 1.27.5 清除最后一条安全公告 | Accepted |
 | [ADR-029](./ADR-029-ojdata读模型用视图取代派生表.md) | ojdata 读模型用视图取代派生表 | Accepted |
+| [ADR-030](./ADR-030-记住我的会话时长.md) | 「记住我」的会话时长（普通 30 分钟滑动 / 7 天，记住我 7 天滑动 / 30 天） | Accepted（取代 ADR-001 的会话 Cookie 持久化与时长半句） |
 
 ## 规则
 

@@ -10,8 +10,8 @@
 
 | 项 | 结论 |
 | --- | --- |
-| 页面总数 | **41 个路由级页面** = 用户侧 31（P01~P32；P22 赛历已并入 P20）+ 后台 10（A01~A11，A05 名单预览/确认页已取消，A08 复用 P26 组件）；**另有 4 条扩展路由**（`/teams/applications`、`/messages/notifications`、`/broadcasts/new`、`/dashboard/sync-jobs`），**不计入 41 页**；实现以 `src/app/router/index.ts` 为准（按路由表中带页面组件的记录计 **51 条路由**） |
-| pages 目录 | 顶层 21 个页面目录（另有 `__tests__`）；`pages/admin/*` 13 个页面目录；页面组件 49 个（47 个直接挂在路由上，2 个是系统页嵌入子页） |
+| 页面总数 | **41 个路由级页面** = 用户侧 31（P01~P32；P22 赛历已并入 P20）+ 后台 10（A01~A11，A05 名单预览/确认页已取消，A08 复用 P26 组件）；**另有 2 条扩展路由**（`/teams/applications`、`/dashboard/sync-jobs`），**不计入 41 页**；实现以 `src/app/router/index.ts` 为准（按路由表中带页面组件的记录计 **50 条路由**） |
+| pages 目录 | 顶层 21 个页面目录（另有 `__tests__`）；`pages/admin/*` 13 个页面目录；页面组件 48 个（46 个直接挂在路由上，其中 4 个被两条路由复用；另 2 个是系统页嵌入子页） |
 | 外壳 | 无顶栏；侧栏 260px（>860 可折叠为 72px 图标栏，≤860 变抽屉）；6 组菜单可折叠；内容区最大 1200px 居中；页面标题由面包屑末级承担（`shared/ui/PageHeader`） |
 | 全局态 | 4 个非路由态（500 异常 / 401 会话过期 / 维护降级 / 加载骨架） |
 | features | **13 个（设计口径）**：auth / users / org / team / oj / stats / rank / contest / task / culture / content / export / admin（实现落地为 16 个目录，见 §3.1） |
@@ -19,7 +19,7 @@
 | 复用资产 | components 38 → 3 类去向；utils 30 纯函数 → `shared/utils` 或废；CSS 5 → `shared/ui/styles`（§8） |
 | 已定口径 | 见 §6（**无待定项**） |
 
-**一句话 IA**：`/login|/register`（公开）→ 壳内 6 组（主菜单 / 社区与内容 / 我的 / 内容管理 / 后台管理 / 游客）→ `/dashboard/*` 管理员 10 页（+ 扩展 `/dashboard/sync-jobs`）；所有页面只经 `features/*/index.ts` 取数，页面自身不写 HTTP。**4 条扩展路由**（团队申请 / 通知中心 / 群发新建 / 同步作业）已实现但**不计入 41 页**，见 §1 表内 `—（扩展）` 行。
+**一句话 IA**：`/login|/register`（公开）→ 壳内 6 组（主菜单 / 社区与内容 / 我的 / 内容管理 / 后台管理 / 游客）→ `/dashboard/*` 管理员 10 页（+ 扩展 `/dashboard/sync-jobs`）；所有页面只经 `features/*/index.ts` 取数，页面自身不写 HTTP。**2 条扩展路由**（团队申请 / 同步作业）已实现但**不计入 41 页**，见 §1 表内 `—（扩展）` 行；通知中心与群发新建已随消息中心下线删除，旧路径改为永久 redirect。
 
 > 实现落地（2026-12-10）：`src/features/` 为 16 个目录——`admin` 拆成 `admin-users/admin-roster/admin-classes/admin-ops`，`home` 为首页卡片编排目录，`export` 目录名为 `exports`；§3 的 13 feature 是设计口径，页面-域归属不变。
 
@@ -34,7 +34,7 @@
 
 | # | 页面 | 路由 | pages 目录 | features | 角色 | 依赖 API | 五态/移动 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| P01 | 登录 | `/login` | `pages/login` | auth | 未登录 | `POST/GET/DELETE /api/auth/session` | 表单错误态 / 单列卡片 |
+| P01 | 登录（含「记住我（最长 30 天）」复选框，默认勾选，ADR-030） | `/login` | `pages/login` | auth | 未登录 | `POST/GET/DELETE /api/auth/session`（`LoginRequest.remember`） | 表单错误态 / 单列卡片 |
 | P02 | 注册（学生认领 / 教师邀请码 双 Tab） | `/register` | `pages/register` | auth | 未登录 | `POST /api/auth/claim-registrations`、`POST /api/auth/teacher-registrations` | 400/404/409/422 行内提示 / 单列 |
 | P03 | 插件授权（**非弹窗上下文则阻断**） | `/plugin/authorize` | `pages/plugin-authorize` | oj | S A D（T 403） | `POST /api/plugin-authorizations`、`DELETE /api/plugin-authorizations/{id}` | 成功/失败/超时三态 / 单卡居中 |
 
@@ -69,14 +69,12 @@
 | P20 | 比赛（单页三 Tab：我参加过的 / 全部比赛 / 赛历） | `/contests`（`?tab=`：joined / all / calendar） | `pages/contests` | contest | S A D T | `GET /api/contests`、`GET /api/contest-calendar` |
 | P21 | 比赛详情（排行榜） | `/contests/:id` | `pages/contests` | contest + rank | S A D T | `GET /api/contests/{id}/matrix` |
 | P23 | 文化列表 | `/culture` | `pages/culture` | culture | S A D T | `GET /api/culture/articles` |
-| P24 | 文化详情 | `/culture/:id` | `pages/culture` | culture | S A D T | `/api/culture/articles/{id}`、`/likes`、`/favorites` |
+| P24 | 文化详情 | `/culture/:id` | `pages/culture` | culture | S A D T | `/api/culture/articles/{id}`、`/likes`、`/favorites`、`DELETE /api/culture/articles/{id}?confirm_title=`（作者或 staff，硬删除） |
 | P25 | 文化投稿/编辑 | `/culture/new`、`/culture/:id/edit` | `pages/culture` | culture | S（投稿）/A D T（直接发布） | `POST/PATCH /api/culture/articles*`、`POST /api/culture/assets` |
-| P26 | 文化审核 | `/culture/review` | `pages/culture` | culture | A D T | `GET /api/culture/articles?status=PENDING`、`PATCH .../{id}` |
+| P26 | 文化审核 | `/culture/review` | `pages/culture` | culture | A D T | `GET /api/culture/articles?status=PENDING`、`PATCH .../{id}`、`DELETE .../{id}?confirm_title=`（逐行删除） |
 | P27 | 荣誉墙 | `/culture/honors` | `pages/culture` | culture | S A D T（写 D/T） | `GET/POST/PATCH/DELETE /api/culture/honors` |
 | P28 | 公告 | `/bulletins` | `pages/content/bulletins` | content | S A D T（写 A D T） | `GET /api/bulletins` |
-| —（扩展） | 群发新建（异步投递 + 轮询确认） | `/broadcasts/new` | `pages/content/broadcasts/BroadcastComposePage.vue` | content | A D T（staff） | `POST /api/broadcasts`、`GET /api/broadcasts?scope=sent`（**扩展，不计入 41 页**） |
-| —（扩展） | 通知中心（群发投递收件箱） | `/messages/notifications` | `pages/content/notifications/NotificationsPage.vue` | content | S A D T | `GET /api/broadcasts?scope=received`、`PATCH /api/broadcasts/{id}/read`、`GET /api/content/unread-counts`（**扩展，不计入 41 页**） |
-| P29 | 消息中心（**完整会话**：列表+消息+已读+未读红点；可从用户主页 / 团队成员 / 班级成员发起） | `/messages`、`/messages/:conversationId` | `pages/content/messages` | content | S A D T | `GET /api/conversations`、`/api/conversations/{id}/messages`、`POST /api/broadcasts`（staff） |
+| P29 | 私信（**完整会话**：列表+消息+已读+未读红点；可从用户主页 / 团队成员 / 班级成员发起） | `/messages`、`/messages/:conversationId` | `pages/content/messages` | content | S A D T | `GET /api/conversations`、`/api/conversations/{id}/messages`、`GET /api/content/unread-counts` |
 | P30 | 全组状态（CoachOverview） | `/coach/overview` | `pages/coach-overview` | stats + org | A D T（staff） | `GET /api/classes`、`/api/classes/{id}/statistics`、`/api/users/{id}/statistics`、`/api/rankings?scope=CLASS` |
 | P31 | 403 无权限 | `/403` | `pages/forbidden` | 无（`shared/ui` NoPermission） | 全员 | 无 |
 | P32 | 404 兜底 | `/:pathMatch(.*)*` | `pages/not-found` | 无 | 全员 | 无 |
@@ -88,12 +86,12 @@
 | # | 页面 | 路由 | pages 目录 | features | 依赖 API |
 | --- | --- | --- | --- | --- | --- |
 | A01 | 后台首页 | `/dashboard` | `pages/admin/home` | admin | `GET /api/culture/articles?status=PENDING`、`/api/roster-imports?status=FAILED` |
-| A02 | 用户管理 | `/dashboard/users` | `pages/admin/users` | users + org | `GET/PATCH /api/users*`、`POST /api/users/{id}/password-resets`、`/api/classes`、`POST /api/broadcasts` |
+| A02 | 用户管理 | `/dashboard/users` | `pages/admin/users` | users + org | `GET/PATCH /api/users*`、`POST /api/users/{id}/password-resets`、`/api/classes` |
 | A03 | 教师账号 | `/dashboard/teachers` | `pages/admin/teachers` | users | `GET /api/users?role=TEACHER`、`PATCH /api/users/{id}`、`/password-resets` |
-| A04 | 名单导入（上传即生效）+ 导入记录 | `/dashboard/roster` | `pages/admin/roster` | org | `POST /api/roster-imports`（multipart：kind/source/file）、`GET /api/roster-imports`（游标，kind/status 过滤）、`GET /api/roster-templates?kind=` |
+| A04 | 名单导入（上传即生效）+ 导入记录 + 学生名单（浏览 / **单条新增** / 改删 / 按班型清空） | `/dashboard/roster`（`?tab=students` 切学生名单） | `pages/admin/roster` | org | `POST /api/roster-imports`（multipart：kind/source/file）、`GET /api/roster-imports`（游标，kind/status 过滤）、`GET /api/roster-templates?kind=`、`GET/POST /api/roster-students`、`PUT/DELETE /api/roster-students/{studentId}`、`POST /api/roster-clear` |
 | A06 | 班级管理 | `/dashboard/classes` | `pages/admin/classes` | org | `/api/classes*`、`/api/class-merges` |
 | A07 | 团队管理 | `/dashboard/teams` | `pages/admin/teams` | team | `GET /api/teams`、`PATCH /api/teams/{id}`、`DELETE /api/teams/{id}/members/{uid}` |
-| A08 | 文化审核（后台，复用 P26 组件） | `/dashboard/culture` | `pages/admin/culture` | culture | 同 P26 |
+| A08 | 文化管理（后台，复用 P26 组件并开 adminMode） | `/dashboard/culture` | `pages/admin/culture` | culture | 同 P26；另有状态 Tab（待审核 / 已发布 / 已驳回）与逐行删除（硬删除，`confirm_title`） |
 | A09 | 任务管理 | `/dashboard/tasks` | `pages/admin/tasks` | task | `GET /api/tasks?scope=ALL`、`PATCH /api/tasks/{id}` |
 | A10 | 公告管理 | `/dashboard/bulletins` | `pages/admin/bulletins` | content | `/api/bulletins*` |
 | A11 | 运维与系统 | `/dashboard/system` | `pages/admin/system` | admin | `GET /api/operation-logs`、`GET/PATCH /api/system-configs/{key}`、`GET /healthz` |
@@ -144,9 +142,9 @@
 /culture/:id                 P24
 /culture/:id/edit            P25
 /bulletins                   P28
-/broadcasts/new              —    （扩展：群发新建，requiresRole: staff；不计入 41 页）
+/broadcasts/new              →     （永久 redirect 到 /bulletins/new：群发新建已下线，目标路由仍走 staff 守卫）
 /messages                    P29
-/messages/notifications      —    （扩展：通知中心；不计入 41 页）
+/messages/notifications      →     （永久 redirect 到 /bulletins：通知中心已下线）
 /messages/:conversationId    P29
 /coach/overview              P30   (requiresRole: staff)
 /dashboard                   A01  ┐
@@ -168,7 +166,7 @@
 
 1. `meta.public = true` 仅 `/login`、`/register`；`/plugin/authorize` **不公开**（未登录 → 跳登录并带 `?redirect=`）。
 2. 全局 `beforeEach`：非 public 先 `await userStore.ensureInitialized()`（并发去重、失败不缓存）；未登录 → `/login?redirect=<fullPath>`；回跳只接受站内相对路径（防开放重定向）。
-3. 角色守卫统一 `meta.requiresRole: 'staff' | 'admin'`（不写两份 guard）：`staff`(A/D/T) → `/coach/overview`、`/culture/review`、`/tasks/new`、`/tasks/:id/edit`；`admin`(D) → `/dashboard/*`；不满足 → **`/403`**（显式渲染 P31，不静默回首页）。
+3. 角色守卫统一 `meta.requiresRole: 'staff' | 'admin'`（不写两份 guard）：`staff`(A/D/T) → `/coach/overview`、`/culture/review`、`/tasks/new`、`/tasks/:id/edit`、`/bulletins/new`、`/bulletins/:id/edit`；`admin`(D) → `/dashboard/*`；不满足 → **`/403`**（显式渲染 P31，不静默回首页）。
 4. 不越权渲染：角色只控制显示/入口；数据权限以服务端 403/404 为准（08 §0.1 末句）。
 5. 401 统一拦截在 `shared/api/client.ts`：清 store → 跳登录。
 6. 已登录访问 `/login`、`/register` → 重定向 `/`。
@@ -193,7 +191,7 @@
 | `contest` | OJI+OJD | 比赛列表/详情矩阵、赛历 | `useContests`、`useContestCalendar` | 比赛卡、矩阵表、赛历项 |
 | `task` | TASK | 任务 CRUD/统计/checks/progress/目标汇总/红点、**题目解析** | `useTasks`、`useTaskDetail`、`useTaskTargets`；题目解析与红点计数走 api（`resolveProblems`、`getTaskBadgeCounts`） | 任务卡、任务项编辑器、对象选择器、粘贴解析 |
 | `culture` | CUL | 文章 CRUD/审核/点赞收藏、荣誉、图片上传 | `useCultureArticles`、`useCultureArticle`、`useCultureEditor`、`useHonors` | 文章卡、审核队列、Markdown 编辑/渲染、图片上传、标签 |
-| `content` | CNT | 公告 CRUD、会话/消息、群发 | `useBulletins`、`useMessages`、`useBroadcasts` | 公告卡、会话列表、消息气泡、群发表单 |
+| `content` | CNT | 公告 CRUD、会话/消息 | `useBulletins`、`useMessages` | 公告卡、会话列表、消息气泡 |
 | `export` | EXP | 导出创建（Idempotency-Key）、状态轮询、列表、下载 | `useExportJobs`（`features/exports`） | 导出弹窗、状态徽章、下载按钮 |
 | `admin` | ADM | operation-logs、system-configs、healthz | `useOperationLogs`、`useSystemConfigs`（`features/admin-ops`） | 日志表、配置表单、后台卡 |
 
@@ -215,8 +213,8 @@
 | `rank` | rank | 排行榜（游标） |
 | `contest` | contest | 比赛 / 矩阵 / 赛历 |
 | `task` | task | 任务 / 判定 / 统计 / 题目解析 |
-| `culture` | culture | 文章 / 审核 / 荣誉 / 图片 |
-| `content` | content | 公告 / 会话 / 消息 / 群发 |
+| `culture` | culture | 文章 / 审核 / 删除确认 / 荣誉 / 图片 |
+| `content` | content | 公告 / 会话 / 消息 |
 | `home` | —（页面聚合） | 首页四张卡与新手引导；经各域 `index.ts` 公开出口取数 |
 | `exports` | export（设计名 `export`） | 导出创建 / 轮询 / 下载；目录名为复数 |
 
@@ -261,7 +259,7 @@
 | culture.honor_write | 隐 | 隐 | 显 | 显 | P27 |
 | bulletin.write | 隐 | 显 | 显 | 显 | P28；A10 |
 | conversation.read_write | 显 | 显 | 显 | 显 | P29（仅本人会话） |
-| broadcast.send | 隐 | 显 | 显 | 显 | P29；A02 页头群发 |
+| broadcast.send | 隐 | 隐 | 隐 | 隐 | 消息中心已下线（08 §2.14）：无入口、无页面；策略行只留在后端 |
 | statistics.read | 显 | 显 | 显 | 显 | P04/P05/P06/P13/P14 |
 | export.create_self | 显 | 显 | 显 | **隐** | P11/P07（T 不显示） |
 | export.create_class_team_task | 隐 | 显（自班） | 显 | 显 | 导出弹窗（P18、A06） |
@@ -296,7 +294,7 @@
 | `POST /api/problems/resolve` | **P19**（任务项粘贴解析） | 否 | 否 | 纯函数解析，无写库 |
 | `/api/tasks*`、`/api/task-targets/*`、`/api/task-badge-counts` | P17、P18、P19、A09 | 是 | 否 | ARCHIVED 只读快照 |
 | `/api/culture/*` | P12、P23、P24、P25、P26、A01、A08 | 是 | 否 | 图片 ≤2MB |
-| `/api/bulletins*`、`/api/conversations*`、`/api/broadcasts` | P04（首页最新 3 条）、P28、P29、A02、A10 | 是（消息） | 可选（未读轮询） | 私信完整会话 |
+| `/api/bulletins*`、`/api/conversations*`、`GET /api/content/unread-counts` | P04（首页最新 3 条）、P28、P29、A02、A10 | 是（消息） | 可选（未读轮询） | 私信完整会话；群发接口已下线 |
 | `/api/export-jobs*` | P11、P18、A06 | 是 | **是** | job 轮询 + Retry-After；Idempotency-Key 必填 |
 | `/api/operation-logs`、`/api/system-configs/{key}` | A11 | 是（日志） | 否 | 配置保存确认 |
 | `/healthz` | A11、全局维护态判定 | 否 | 否 | 仅本机/内网；前端只读 |
@@ -313,7 +311,7 @@
 | 旧 `/statistics` 概览页 | **删除**，信息并入 `/rank`（P13）。 |
 | 排行榜范围 | 下拉选择全站 / 我的班级 / 我的团队；`scope_id` 取自本人资料与团队，不手填 UUID。 |
 | 班级详情 | 独立页 `/classes/:id`（P14），可深链。 |
-| 私信 UI 范围 | **完整会话**（列表+消息+已读+未读红点）；可从用户主页、团队成员、班级成员发起；公告与群发投递收件箱另计。 |
+| 私信 UI 范围 | **完整会话**（列表+消息+已读+未读红点）；可从用户主页、团队成员、班级成员发起；公告另计，群发投递收件箱随消息中心下线不再提供。 |
 | 教师任务入口 | **显示**（教师可建个人任务，08 §0.1 `task.create_personal`=✅）。 |
 | 403/404 | 新增 `/403`（P31）与 404 兜底（P32）；守卫**跳转** `/403` 而非静默回首页。 |
 | 用户主页路径 | `/users/:id`（与 `/api/users/{id}` 同形）。 |
