@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -132,7 +133,9 @@ func (r *UserRepo) FindByStudentID(ctx context.Context, studentID string) (domai
 func (r *UserRepo) List(ctx context.Context, filter app.ListFilter) ([]domain.User, error) {
 	params := iamrepo.ListUsersParams{
 		Role: optionalString(filter.Role), Status: optionalString(filter.Status),
-		Keyword: optionalString(filter.Keyword), Limit: int32(filter.Limit),
+		// The keyword is escaped here — the single place ListUsersParams is built —
+		// so no caller can reach the SQL pattern with raw wildcards (see escapeLike).
+		Keyword: optionalString(escapeLike(filter.Keyword)), Limit: int32(filter.Limit),
 	}
 	if filter.After != nil {
 		afterID, err := uuid.Parse(filter.After.ID)
@@ -242,6 +245,19 @@ func (r *UserRepo) UsersByIDs(ctx context.Context, ids []uuid.UUID) ([]app.UserS
 		})
 	}
 	return summaries, nil
+}
+
+// escapeLike keeps an admin keyword literal inside the SQL ILIKE pattern.
+//
+// "%" and "_" are LIKE wildcards: without escaping, searching "2202_1" would also
+// match "22021" and "%" would match every user. Same rule as the ORG roster and
+// TEAM list queries; the query declares ESCAPE '\' so the escape character never
+// depends on the server default.
+func escapeLike(keyword string) string {
+	if keyword == "" {
+		return ""
+	}
+	return strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(keyword)
 }
 
 // ActiveUserIDs returns every ACTIVE, non-deleted user id in one query.
