@@ -6,6 +6,20 @@
 > （删除清单见 W0-07 清场记录，文件可从 tag `legacy-before-greenfield` 恢复）。
 > 历史条目按原样保留、不回改；当前架构见 [docs/架构重构/README.md](./docs/架构重构/README.md)。
 
+## 未发布（名单管理 + 任务硬删除）
+
+后台名单从「只能导入」补上浏览、逐行纠错与按作用域清空；任务新增不可逆的硬删除入口。
+
+- **名单管理（ORG，仅 ADMIN，复用 `roster.read` / `roster.write`）**：新增 `GET /api/roster-students`（`kind` 取当前归属列、`class_id`、`keyword`，学号 keyset 游标）、
+  `PUT /api/roster-students/{studentId}`（整行替换姓名/学院/专业/两列班级；学号不可改；两列不能同时为空；班级必须 ACTIVE 且类型匹配；已认领学生同事务重写归属，姓名变化才同步账号姓名）、
+  `DELETE /api/roster-students/{studentId}`（物理删名单行，**已认领账号保留**、只清归属）与
+  `POST /api/roster-clear`（`DETACH` 清该班型列、两列全空的行随之删除；`DELETE_ROWS` 整行删除；按 `kind`+`class_id`+`keyword` 收窄，支持 `dry_run` 预演，与导入共用 advisory lock，重复调用返回全 0 计数）。
+  清空只动 `org.students` 与 `org.memberships`：班级、导入日志、账号与 OJ 绑定/提交/任务数据都不变；导入日志只有计数、没有行级快照，清理按当前作用域执行、不按批次回滚。
+- **任务硬删除（TASK）**：`DELETE /api/tasks/{id}?confirm_title=…` → 204（标题去首尾空白须完全一致，否则 422；重复删/不存在 404；**不声明 409**：任何状态、含人工确认或在跑导出都可删）。
+  一条 DELETE 由既有外键级联删除 items / targets / checks / archives（零迁移、无阻塞）；已成功导出文件不受影响，排队中或运行中的任务型导出以 `FAILED + TARGET_UNAVAILABLE` 结束，对已删任务重新发起导出 403。
+  权限复用 `task.update_archive`（创建者本人或 ADMIN，助教/教师限本人创建）；审计 `task.delete` 在删除前算好摘要（标题/状态/创建者/时间窗/各项计数/题项与对象摘要），不含成员名单与学号。
+- **契约与文档**：`private.yaml` 新增 roster-students 4 个 operation 与 `deleteTask`，修正 4 处「选班班」→「选课班」笔误，生成物同步重生成；08 §2.4 补「名单管理」、§2.11 补「删除 vs 归档」双路径、§2.15-2 补导出降级、§0.1/§3/§4 同步。
+
 ## 未发布（统计口径：只存事实，三数由视图现算）
 
 个人统计只保留三个数：**已解决题数 / AC 次数 / 提交次数**；「生涯 AC」复合口径与「AC 率」删除，
