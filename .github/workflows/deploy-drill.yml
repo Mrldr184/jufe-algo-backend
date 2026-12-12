@@ -1,6 +1,6 @@
 # 部署演练（W7-05/W7-06）— 在真实 Ubuntu runner 上跑通发布链与备份恢复。
 #
-# 触发：push 到 refactor/greenfield，或手动 workflow_dispatch。
+# 触发：手动 workflow_dispatch，或 push 到 main（发布分支）。
 # 自包含：PostgreSQL 16 用 service 容器；不连生产、不 ssh、不需要任何 secret。
 # 失败即红：禁止 continue-on-error / 吞错兜底；所有断言的失败都必须让 job 变红。
 #
@@ -20,7 +20,7 @@ name: Deploy Drill
 
 on:
   push:
-    branches: [refactor/greenfield]
+    branches: [main]
   workflow_dispatch:
 
 concurrency:
@@ -176,7 +176,7 @@ jobs:
           fi
           echo "render-env: PASS"
 
-      - name: Migrate empty database and assert greenfield baseline
+      - name: Migrate empty database and assert schema baseline
         run: |
           set -euo pipefail
           # Empty DB must apply every migration exactly once, so goose 的最高 version_id
