@@ -44,6 +44,32 @@ type StudentRepo interface {
 	CountAdmin(ctx context.Context, classID string) (int64, error)
 	CountElective(ctx context.Context, classID string) (int64, error)
 	ListByIDs(ctx context.Context, studentIDs []string) ([]domain.Student, error)
+	// ListInScope returns the roster rows a browse page or a cleanup request
+	// covers, ordered by student_id (keyset). Limit 0 means "every match".
+	ListInScope(ctx context.Context, scope StudentScope) ([]domain.Student, error)
+	// UpdateManual rewrites one roster row: name/college/major and both class
+	// columns (the student number is the primary key and never changes).
+	UpdateManual(ctx context.Context, student domain.Student) error
+	// DeleteByIDs physically removes roster rows (there is no soft-delete column).
+	DeleteByIDs(ctx context.Context, studentIDs []string) (int64, error)
+	// DetachAdminByIDs / DetachElectiveByIDs clear one class column on the given
+	// rows. Rows left without any class must be deleted first (table CHECK).
+	DetachAdminByIDs(ctx context.Context, studentIDs []string) (int64, error)
+	DetachElectiveByIDs(ctx context.Context, studentIDs []string) (int64, error)
+}
+
+// StudentScope narrows roster rows by their current placement.
+//
+// It is the shared input of the browse page and the bulk cleanup: Kind selects
+// the class column ("" = both), ClassID narrows to one class, Keyword matches a
+// student-number prefix or a name substring, and BeforeStudentID is the exclusive
+// keyset cursor. Limit 0 means "no limit" (cleanup reads every match).
+type StudentScope struct {
+	Kind            string
+	ClassID         string
+	Keyword         string
+	BeforeStudentID string
+	Limit           int
 }
 
 // Membership is org.memberships' projection.
@@ -68,6 +94,15 @@ type MembershipRepo interface {
 	ListAll(ctx context.Context) ([]Membership, error)
 	CountAdmin(ctx context.Context, classID string) (int64, error)
 	CountElective(ctx context.Context, classID string) (int64, error)
+	// ClearAdmin / ClearElective clear one class column and keep the membership
+	// row: a roster cleanup detaches the projection, it never deletes accounts.
+	// An empty classID clears every row of that column.
+	ClearAdmin(ctx context.Context, classID string) (int64, error)
+	ClearElective(ctx context.Context, classID string) (int64, error)
+	// ClearAdminByUserIDs / ClearElectiveByUserIDs do the same for the given
+	// accounts only (keyword-scoped cleanup and single-row deletion).
+	ClearAdminByUserIDs(ctx context.Context, userIDs []string) (int64, error)
+	ClearElectiveByUserIDs(ctx context.Context, userIDs []string) (int64, error)
 }
 
 // RosterImport is org.roster_imports' projection.

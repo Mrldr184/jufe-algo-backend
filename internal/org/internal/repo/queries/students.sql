@@ -58,3 +58,47 @@ SELECT count(*) FROM org.students WHERE elective_class_id = sqlc.arg(class_id)::
 
 -- name: ListStudentsByIDs :many
 SELECT * FROM org.students WHERE student_id = ANY(sqlc.arg(student_ids)::varchar[]);
+
+-- name: ListStudentsInScope :many
+-- 名单浏览 / 清空预演：kind（按当前归属列）+ class_id + keyword 收窄，按 student_id keyset。
+-- page_size 为 NULL 表示不限制：清空要一次取全量命中行（表规模 ≤ 数千行，08 §2.4）。
+-- keyword 由调用方先转义（\ % _ 按字面），这里用 ESCAPE '\' 把转义字符写死，
+-- 否则 keyword 里的 % / _ 会变成通配符 —— 而 postRosterClear 是破坏性接口。
+SELECT * FROM org.students
+WHERE (sqlc.narg(kind)::text IS NULL
+       OR (sqlc.narg(kind)::text = 'ADMIN' AND admin_class_id IS NOT NULL)
+       OR (sqlc.narg(kind)::text = 'ELECTIVE' AND elective_class_id IS NOT NULL))
+  AND (sqlc.narg(class_id)::uuid IS NULL
+       OR admin_class_id = sqlc.narg(class_id)::uuid
+       OR elective_class_id = sqlc.narg(class_id)::uuid)
+  AND (sqlc.narg(keyword)::text IS NULL
+       OR student_id LIKE sqlc.narg(keyword)::text || '%' ESCAPE '\'
+       OR name ILIKE '%' || sqlc.narg(keyword)::text || '%' ESCAPE '\')
+  AND (sqlc.narg(before_student_id)::varchar IS NULL
+       OR student_id > sqlc.narg(before_student_id)::varchar)
+ORDER BY student_id ASC
+LIMIT sqlc.narg(page_size)::int;
+
+-- name: UpdateStudentManual :exec
+-- 管理员手动纠错：整行替换姓名/学院/专业/两个班级列（学号不可改）。
+UPDATE org.students
+SET name = sqlc.arg(name),
+    college = sqlc.arg(college),
+    major = sqlc.arg(major),
+    admin_class_id = sqlc.narg(admin_class_id)::uuid,
+    elective_class_id = sqlc.narg(elective_class_id)::uuid,
+    updated_at = now()
+WHERE student_id = sqlc.arg(student_id)::varchar;
+
+-- name: DeleteStudentsByIDs :execrows
+-- 名单行物理删除（无软删列）；调用方在同一事务里清空这些学生账号的 memberships 列。
+DELETE FROM org.students WHERE student_id = ANY(sqlc.arg(student_ids)::varchar[]);
+
+-- name: DetachAdminClassesByIDs :execrows
+-- 清空行政班归属；两列都为 NULL 的行必须先删掉，否则触发 ck_students_has_class。
+UPDATE org.students SET admin_class_id = NULL, updated_at = now()
+WHERE student_id = ANY(sqlc.arg(student_ids)::varchar[]);
+
+-- name: DetachElectiveClassesByIDs :execrows
+UPDATE org.students SET elective_class_id = NULL, updated_at = now()
+WHERE student_id = ANY(sqlc.arg(student_ids)::varchar[]);

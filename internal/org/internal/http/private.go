@@ -25,11 +25,12 @@ import (
 // The composition root embeds this handler next to IAM's; per-domain handlers
 // only implement their own operations, so no full-interface assertion here.
 type PrivateHandler struct {
-	classes  *orgapp.ClassService
-	roster   *orgapp.RosterService
-	reader   *orgapp.Reader
-	users    orgapp.UserReader
-	sessions SessionReader
+	classes     *orgapp.ClassService
+	roster      *orgapp.RosterService
+	rosterAdmin *orgapp.RosterAdminService
+	reader      *orgapp.Reader
+	users       orgapp.UserReader
+	sessions    SessionReader
 }
 
 // SessionReader exposes the authenticated session user id.
@@ -41,8 +42,11 @@ type SessionReader interface {
 }
 
 // NewPrivateHandler wires the ORG private handler.
-func NewPrivateHandler(classes *orgapp.ClassService, roster *orgapp.RosterService, reader *orgapp.Reader, users orgapp.UserReader, sessions SessionReader) *PrivateHandler {
-	return &PrivateHandler{classes: classes, roster: roster, reader: reader, users: users, sessions: sessions}
+func NewPrivateHandler(classes *orgapp.ClassService, roster *orgapp.RosterService,
+	rosterAdmin *orgapp.RosterAdminService, reader *orgapp.Reader, users orgapp.UserReader,
+	sessions SessionReader) *PrivateHandler {
+	return &PrivateHandler{classes: classes, roster: roster, rosterAdmin: rosterAdmin,
+		reader: reader, users: users, sessions: sessions}
 }
 
 // actor resolves the real operator of a management write from the session.

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -214,6 +215,104 @@ func (m *memStudents) ListByIDs(_ context.Context, ids []string) ([]domain.Stude
 	return out, nil
 }
 
+// ListInScope mirrors the SQL filter/keyset semantics on the in-memory map.
+func (m *memStudents) ListInScope(_ context.Context, scope StudentScope) ([]domain.Student, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	ids := make([]string, 0, len(m.items))
+	for id := range m.items {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	out := make([]domain.Student, 0, len(ids))
+	for _, id := range ids {
+		student := m.items[id]
+		if !studentInScope(scope, student) {
+			continue
+		}
+		if scope.BeforeStudentID != "" && student.StudentID <= scope.BeforeStudentID {
+			continue
+		}
+		if scope.Limit > 0 && len(out) == scope.Limit {
+			break
+		}
+		out = append(out, student)
+	}
+	return out, nil
+}
+
+// studentInScope mirrors the kind/class/keyword predicates of the list query.
+func studentInScope(scope StudentScope, student domain.Student) bool {
+	if scope.Kind == domain.RosterKindAdmin && !student.AdminClass() {
+		return false
+	}
+	if scope.Kind == domain.RosterKindElective && !student.ElectiveClass() {
+		return false
+	}
+	if scope.ClassID != "" && student.AdminClassID != scope.ClassID && student.ElectiveClassID != scope.ClassID {
+		return false
+	}
+	if scope.Keyword != "" && !strings.HasPrefix(student.StudentID, scope.Keyword) &&
+		!strings.Contains(student.Name, scope.Keyword) {
+		return false
+	}
+	return true
+}
+
+func (m *memStudents) UpdateManual(_ context.Context, student domain.Student) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	current, ok := m.items[student.StudentID]
+	if !ok {
+		return nil
+	}
+	current.Name, current.College, current.Major = student.Name, student.College, student.Major
+	current.AdminClassID, current.ElectiveClassID = student.AdminClassID, student.ElectiveClassID
+	m.items[student.StudentID] = current
+	return nil
+}
+
+func (m *memStudents) DeleteByIDs(_ context.Context, studentIDs []string) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var deleted int64
+	for _, id := range studentIDs {
+		if _, ok := m.items[id]; ok {
+			delete(m.items, id)
+			deleted++
+		}
+	}
+	return deleted, nil
+}
+
+func (m *memStudents) DetachAdminByIDs(_ context.Context, studentIDs []string) (int64, error) {
+	return m.detach(studentIDs, domain.ClassTypeAdmin), nil
+}
+
+func (m *memStudents) DetachElectiveByIDs(_ context.Context, studentIDs []string) (int64, error) {
+	return m.detach(studentIDs, domain.ClassTypeElective), nil
+}
+
+func (m *memStudents) detach(studentIDs []string, classType string) int64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var detached int64
+	for _, id := range studentIDs {
+		student, ok := m.items[id]
+		if !ok {
+			continue
+		}
+		if classType == domain.ClassTypeElective {
+			student.ElectiveClassID = ""
+		} else {
+			student.AdminClassID = ""
+		}
+		m.items[id] = student
+		detached++
+	}
+	return detached
+}
+
 type memMembers struct {
 	mu   sync.Mutex
 	rows map[string]Membership
@@ -337,6 +436,53 @@ func (m *memMembers) CountAdmin(_ context.Context, classID string) (int64, error
 
 func (m *memMembers) CountElective(_ context.Context, classID string) (int64, error) {
 	return m.count(domain.ClassTypeElective, classID), nil
+}
+
+func (m *memMembers) ClearAdmin(_ context.Context, classID string) (int64, error) {
+	return m.clear(domain.ClassTypeAdmin, classID, nil), nil
+}
+
+func (m *memMembers) ClearElective(_ context.Context, classID string) (int64, error) {
+	return m.clear(domain.ClassTypeElective, classID, nil), nil
+}
+
+func (m *memMembers) ClearAdminByUserIDs(_ context.Context, userIDs []string) (int64, error) {
+	return m.clear(domain.ClassTypeAdmin, "", userIDs), nil
+}
+
+func (m *memMembers) ClearElectiveByUserIDs(_ context.Context, userIDs []string) (int64, error) {
+	return m.clear(domain.ClassTypeElective, "", userIDs), nil
+}
+
+// clear mirrors the column clears: classID "" means every row, userIDs nil means
+// every account.
+func (m *memMembers) clear(classType, classID string, userIDs []string) int64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	only := make(map[string]bool, len(userIDs))
+	for _, id := range userIDs {
+		only[id] = true
+	}
+	var cleared int64
+	for id, row := range m.rows {
+		if len(only) > 0 && !only[id] {
+			continue
+		}
+		if classType == domain.ClassTypeElective {
+			if row.ElectiveClassID == "" || (classID != "" && row.ElectiveClassID != classID) {
+				continue
+			}
+			row.ElectiveClassID = ""
+		} else {
+			if row.AdminClassID == "" || (classID != "" && row.AdminClassID != classID) {
+				continue
+			}
+			row.AdminClassID = ""
+		}
+		m.rows[id] = row
+		cleared++
+	}
+	return cleared
 }
 
 type memImports struct {

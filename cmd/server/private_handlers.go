@@ -94,7 +94,7 @@ func newPrivateHandler(handlers privateHandlers, logger *slog.Logger) http.Handl
 	//
 	// The outer guard rejects removed/unknown JSON members before decoding; the
 	// runtime binder would otherwise ignore them (PATCH /api/users/{id}).
-	return rejectUnknownUserPatchFields(
+	return rejectUndeclaredRosterFields(rejectUnknownUserPatchFields(
 		privateapi.HandlerWithOptions(privateapi.NewStrictHandlerWithOptions(handlers, nil, options),
-			privateapi.StdHTTPServerOptions{ErrorHandlerFunc: privateRequestErrorEncoder()}))
+			privateapi.StdHTTPServerOptions{ErrorHandlerFunc: privateRequestErrorEncoder()})))
 }

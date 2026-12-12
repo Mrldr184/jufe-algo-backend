@@ -185,6 +185,52 @@ func (r *MembershipRepo) CountElective(ctx context.Context, classID string) (int
 	return n, wrapCount(err)
 }
 
+// ClearAdmin clears the administrative class column (membership row kept).
+func (r *MembershipRepo) ClearAdmin(ctx context.Context, classID string) (int64, error) {
+	id, err := optionalUUID(classID)
+	if err != nil {
+		return 0, err
+	}
+	n, err := r.q(ctx).ClearAdminMemberships(ctx, id)
+	return n, wrapCount(err)
+}
+
+// ClearElective clears the elective class column (membership row kept).
+func (r *MembershipRepo) ClearElective(ctx context.Context, classID string) (int64, error) {
+	id, err := optionalUUID(classID)
+	if err != nil {
+		return 0, err
+	}
+	n, err := r.q(ctx).ClearElectiveMemberships(ctx, id)
+	return n, wrapCount(err)
+}
+
+// ClearAdminByUserIDs clears the administrative class of the given accounts.
+func (r *MembershipRepo) ClearAdminByUserIDs(ctx context.Context, userIDs []string) (int64, error) {
+	ids, err := parseUUIDs(userIDs)
+	if err != nil {
+		return 0, err
+	}
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	n, err := r.q(ctx).ClearAdminMembershipsByUserIDs(ctx, ids)
+	return n, wrapCount(err)
+}
+
+// ClearElectiveByUserIDs clears the elective class of the given accounts.
+func (r *MembershipRepo) ClearElectiveByUserIDs(ctx context.Context, userIDs []string) (int64, error) {
+	ids, err := parseUUIDs(userIDs)
+	if err != nil {
+		return 0, err
+	}
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	n, err := r.q(ctx).ClearElectiveMembershipsByUserIDs(ctx, ids)
+	return n, wrapCount(err)
+}
+
 func toMembership(row orgrepo.OrgMembership) app.Membership {
 	return app.Membership{
 		UserID:          uuidString(row.UserID),

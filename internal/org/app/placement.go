@@ -110,6 +110,70 @@ func (p *PlacementService) SetElectiveClass(ctx context.Context, userID, classID
 	return p.members.SetElective(ctx, userID, classID)
 }
 
+// ReplaceStudent rewrites one roster row (admin correction: name/college/major
+// and both class columns). The student number is the primary key and never moves.
+func (p *PlacementService) ReplaceStudent(ctx context.Context, student domain.Student) error {
+	return p.students.UpdateManual(ctx, student)
+}
+
+// DeleteStudents removes roster rows outright and reports how many disappeared.
+// The caller clears the matching memberships in the same transaction.
+func (p *PlacementService) DeleteStudents(ctx context.Context, studentIDs []string) (int64, error) {
+	return p.students.DeleteByIDs(ctx, studentIDs)
+}
+
+// DetachStudents clears one class column on the given rows. The caller deletes the
+// rows that would lose their last class first (ck_students_has_class).
+func (p *PlacementService) DetachStudents(ctx context.Context, kind string, studentIDs []string) (int64, error) {
+	if kind == domain.RosterKindElective {
+		return p.students.DetachElectiveByIDs(ctx, studentIDs)
+	}
+	return p.students.DetachAdminByIDs(ctx, studentIDs)
+}
+
+// ReplacePlacement overwrites both membership columns of one claimed account
+// (manual correction of an already claimed student).
+func (p *PlacementService) ReplacePlacement(ctx context.Context, userID string, student domain.Student) error {
+	return p.members.Create(ctx, userID, student.AdminClassID, student.ElectiveClassID)
+}
+
+// ClearPlacementByClass clears one membership column, optionally limited to one
+// class. Rows stay: the account is detached, never deleted. Without a keyword the
+// column-wide form also detaches members whose roster row is already gone, which
+// is what makes the class archivable again (08 §2.5).
+func (p *PlacementService) ClearPlacementByClass(ctx context.Context, kind, classID string) (int64, error) {
+	if kind == domain.RosterKindElective {
+		return p.members.ClearElective(ctx, classID)
+	}
+	return p.members.ClearAdmin(ctx, classID)
+}
+
+// ClearPlacementByUsers clears one membership column for the given accounts
+// (keyword-scoped cleanup: only the students the keyword actually matched).
+func (p *PlacementService) ClearPlacementByUsers(ctx context.Context, kind string, userIDs []string) (int64, error) {
+	if kind == domain.RosterKindElective {
+		return p.members.ClearElectiveByUserIDs(ctx, userIDs)
+	}
+	return p.members.ClearAdminByUserIDs(ctx, userIDs)
+}
+
+// ClearPlacementsByUsers clears both membership columns of the given accounts
+// (their roster rows were deleted; the accounts survive without a class).
+func (p *PlacementService) ClearPlacementsByUsers(ctx context.Context, userIDs []string) (int64, error) {
+	if len(userIDs) == 0 {
+		return 0, nil
+	}
+	admin, err := p.members.ClearAdminByUserIDs(ctx, userIDs)
+	if err != nil {
+		return 0, err
+	}
+	elective, err := p.members.ClearElectiveByUserIDs(ctx, userIDs)
+	if err != nil {
+		return 0, err
+	}
+	return admin + elective, nil
+}
+
 // ClassRefs counts the roster students and claimed members still pointing at a class.
 func (p *PlacementService) ClassRefs(ctx context.Context, classType, classID string) (domain.ClassRefs, error) {
 	students, err := p.countStudents(ctx, classType, classID)

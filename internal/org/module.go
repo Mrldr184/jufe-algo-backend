@@ -61,8 +61,10 @@ type ClaimRegistrar interface {
 type Module struct {
 	Classes *orgapp.ClassService
 	Roster  *orgapp.RosterService
-	Claims  *orgapp.ClaimService
-	Reader  *orgapp.Reader
+	// RosterAdmin is the roster browse/correct/delete/clear use case (08 §2.4).
+	RosterAdmin *orgapp.RosterAdminService
+	Claims      *orgapp.ClaimService
+	Reader      *orgapp.Reader
 	// Private is the class/roster private-contract handler.
 	Private *PrivateOrgHandler
 	// Claim is the claim-registration port the public auth handler consumes.
@@ -91,15 +93,21 @@ func New(deps Deps) *Module {
 	classService := orgapp.NewClassService(classes, placement, deps.Database, deps.Clock, deps.Audit, deps.Logger)
 	rosterService := orgapp.NewRosterService(placement, classes, imports, deps.IAMReader, deps.NameSyncer,
 		deps.Database, deps.Clock, deps.Audit, deps.Logger)
+	rosterAdmin := orgapp.NewRosterAdminService(orgapp.RosterAdminDeps{
+		Placement: placement, Students: students, Memberships: members, Classes: classes,
+		Imports: imports, IAM: deps.IAMReader, Users: deps.UserReader, Names: deps.NameSyncer,
+		Tx: deps.Database, Audit: deps.Audit, Logger: deps.Logger,
+	})
 
 	return &Module{
-		Classes: classService,
-		Roster:  rosterService,
-		Claims:  claims,
-		Reader:  reader,
-		Private: orghttp.NewPrivateHandler(classService, rosterService, reader, deps.UserReader, deps.Sessions),
-		Claim:   &claimRegistrar{claims: claims},
-		Purger:  orgapp.NewPurger(deps.Database, members),
+		Classes:     classService,
+		Roster:      rosterService,
+		RosterAdmin: rosterAdmin,
+		Claims:      claims,
+		Reader:      reader,
+		Private:     orghttp.NewPrivateHandler(classService, rosterService, rosterAdmin, reader, deps.UserReader, deps.Sessions),
+		Claim:       &claimRegistrar{claims: claims},
+		Purger:      orgapp.NewPurger(deps.Database, members),
 	}
 }
 

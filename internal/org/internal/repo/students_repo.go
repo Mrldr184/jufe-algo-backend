@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"jufe-algo/internal/org/app"
 	"jufe-algo/internal/org/internal/domain"
@@ -145,6 +147,93 @@ func (r *StudentRepo) ListByIDs(ctx context.Context, studentIDs []string) ([]dom
 		out = append(out, toStudent(row))
 	}
 	return out, nil
+}
+
+// ListInScope returns the rows a browse page or a bulk cleanup covers.
+//
+// The keyword is escaped here so a "%" in an admin's input matches a literal
+// character instead of widening the pattern.
+func (r *StudentRepo) ListInScope(ctx context.Context, scope app.StudentScope) ([]domain.Student, error) {
+	classID, err := optionalUUID(scope.ClassID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := r.q(ctx).ListStudentsInScope(ctx, orgrepo.ListStudentsInScopeParams{
+		Kind:            optionalTextValue(scope.Kind),
+		ClassID:         classID,
+		Keyword:         optionalTextValue(escapeLike(scope.Keyword)),
+		BeforeStudentID: optionalTextValue(scope.BeforeStudentID),
+		PageSize:        pgtype.Int4{Int32: int32(scope.Limit), Valid: scope.Limit > 0},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("org: list students in scope: %w", err)
+	}
+	out := make([]domain.Student, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, toStudent(row))
+	}
+	return out, nil
+}
+
+// UpdateManual rewrites one roster row (admin correction).
+func (r *StudentRepo) UpdateManual(ctx context.Context, student domain.Student) error {
+	adminClassID, err := optionalUUID(student.AdminClassID)
+	if err != nil {
+		return err
+	}
+	electiveClassID, err := optionalUUID(student.ElectiveClassID)
+	if err != nil {
+		return err
+	}
+	return mapError(r.q(ctx).UpdateStudentManual(ctx, orgrepo.UpdateStudentManualParams{
+		Name: student.Name, College: student.College, Major: student.Major,
+		AdminClassID: adminClassID, ElectiveClassID: electiveClassID, StudentID: student.StudentID,
+	}), "update student manual")
+}
+
+// DeleteByIDs physically removes roster rows.
+func (r *StudentRepo) DeleteByIDs(ctx context.Context, studentIDs []string) (int64, error) {
+	if len(studentIDs) == 0 {
+		return 0, nil
+	}
+	n, err := r.q(ctx).DeleteStudentsByIDs(ctx, studentIDs)
+	return n, wrapCount(err)
+}
+
+// DetachAdminByIDs clears the administrative class on the given rows.
+func (r *StudentRepo) DetachAdminByIDs(ctx context.Context, studentIDs []string) (int64, error) {
+	if len(studentIDs) == 0 {
+		return 0, nil
+	}
+	n, err := r.q(ctx).DetachAdminClassesByIDs(ctx, studentIDs)
+	return n, wrapCount(err)
+}
+
+// DetachElectiveByIDs clears the elective class on the given rows.
+func (r *StudentRepo) DetachElectiveByIDs(ctx context.Context, studentIDs []string) (int64, error) {
+	if len(studentIDs) == 0 {
+		return 0, nil
+	}
+	n, err := r.q(ctx).DetachElectiveClassesByIDs(ctx, studentIDs)
+	return n, wrapCount(err)
+}
+
+// escapeLike escapes the SQL LIKE metacharacters so a keyword is literal.
+//
+// It lives in the repo — the single choke point of ListStudentsInScope — rather
+// than at each call site, so the browse page and the destructive clear cannot
+// drift apart (same semantics as team's app-level helper; the query declares
+// ESCAPE '\' so the escape character never depends on the server default).
+func escapeLike(raw string) string {
+	if raw == "" {
+		return ""
+	}
+	return strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(raw)
+}
+
+// optionalTextValue renders a nullable text parameter ("" -> NULL).
+func optionalTextValue(value string) pgtype.Text {
+	return pgtype.Text{String: value, Valid: value != ""}
 }
 
 func toStudent(row orgrepo.OrgStudent) domain.Student {

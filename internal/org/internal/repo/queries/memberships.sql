@@ -67,3 +67,24 @@ SELECT count(*) FROM org.memberships WHERE admin_class_id = sqlc.arg(class_id)::
 
 -- name: CountElectiveMembers :one
 SELECT count(*) FROM org.memberships WHERE elective_class_id = sqlc.arg(class_id)::uuid;
+
+-- name: ClearAdminMemberships :execrows
+-- 清空行政班归属（行保留）：class_id 为空表示清空全部行政班归属。
+UPDATE org.memberships SET admin_class_id = NULL, updated_at = now()
+WHERE admin_class_id IS NOT NULL
+  AND (sqlc.narg(class_id)::uuid IS NULL OR admin_class_id = sqlc.narg(class_id)::uuid);
+
+-- name: ClearElectiveMemberships :execrows
+-- 清空选课班归属（行保留）：class_id 为空表示清空全部选课班归属。
+UPDATE org.memberships SET elective_class_id = NULL, updated_at = now()
+WHERE elective_class_id IS NOT NULL
+  AND (sqlc.narg(class_id)::uuid IS NULL OR elective_class_id = sqlc.narg(class_id)::uuid);
+
+-- name: ClearAdminMembershipsByUserIDs :execrows
+-- 只清命中学生的账号归属（keyword 作用域 / 单行删除），避免误伤同班其他成员。
+UPDATE org.memberships SET admin_class_id = NULL, updated_at = now()
+WHERE admin_class_id IS NOT NULL AND user_id = ANY(sqlc.arg(user_ids)::uuid[]);
+
+-- name: ClearElectiveMembershipsByUserIDs :execrows
+UPDATE org.memberships SET elective_class_id = NULL, updated_at = now()
+WHERE elective_class_id IS NOT NULL AND user_id = ANY(sqlc.arg(user_ids)::uuid[]);
