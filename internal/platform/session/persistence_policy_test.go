@@ -91,10 +91,11 @@ func (s *policyStore) has(token string) bool {
 // policyHarness runs the production private middleware shape over one manager:
 // LoadAndSave(SlideNonRemember(...)) with an authenticated-only terminal route.
 type policyHarness struct {
-	clk     *clock.Fixed
-	store   *policyStore
-	manager *session.Manager
-	csrf    string
+	clk      *clock.Fixed
+	store    *policyStore
+	manager  *session.Manager
+	csrf     string
+	deadline time.Time // scs absolute deadline captured during the last login
 }
 
 func policyTestLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
@@ -147,6 +148,7 @@ func (h *policyHarness) login(t *testing.T, existing *http.Cookie, remember bool
 			t.Errorf("Login: %v", err)
 		}
 		h.csrf = csrf
+		h.deadline = h.manager.Deadline(r.Context())
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	request := httptest.NewRequest(http.MethodPost, "/api/auth/session", nil)
@@ -313,6 +315,11 @@ func TestPolicyRememberCookieIsPersistentForSevenDays(t *testing.T) {
 	}
 	if cookie.Expires.IsZero() {
 		t.Fatal("a persistent cookie must carry Expires")
+	}
+	// 绝对截止必须是 login+30d：只断言 Max-Age≈7d 无法发现「Lifetime 被误设成 7d」
+	// 这类回归（Cookie 会看起来完全正常，但记住我永远撑不到 30 天）。
+	if want := h.clk.Now().Add(policyRememberLifetime); h.deadline.Before(want.Add(-2*time.Minute)) || h.deadline.After(want.Add(2*time.Minute)) {
+		t.Fatalf("absolute session deadline = %v, want about %v (login+30d)", h.deadline, want)
 	}
 	if drift := time.Until(cookie.Expires) - maxAge; drift > 5*time.Minute || drift < -5*time.Minute {
 		t.Fatalf("Expires-MaxAge drift = %v, want within 5 minutes", drift)
