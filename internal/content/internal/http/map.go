@@ -54,6 +54,24 @@ func toAPIMessage(message domain.Message) privateapi.Message {
 	}
 }
 
+// toAPIBroadcast maps the broadcast record returned by POST /api/broadcasts.
+func toAPIBroadcast(broadcast domain.Broadcast) privateapi.Broadcast {
+	return privateapi.Broadcast{
+		Id: broadcast.ID, AuthorId: broadcast.AuthorID, AuthorName: broadcast.AuthorName,
+		Title: broadcast.Title, Body: broadcast.Body, CreatedAt: broadcast.CreatedAt,
+	}
+}
+
+// toAPIBroadcastInbox maps a message-center row (broadcast + my delivery).
+func toAPIBroadcastInbox(item contentapp.BroadcastInboxItem) privateapi.BroadcastInboxItem {
+	broadcast := item.Broadcast
+	return privateapi.BroadcastInboxItem{
+		Id: broadcast.ID, Title: broadcast.Title, Body: broadcast.Body,
+		AuthorId: broadcast.AuthorID, AuthorName: broadcast.AuthorName,
+		CreatedAt: broadcast.CreatedAt, ReadAt: item.ReadAt,
+	}
+}
+
 // --- keyset cursors ---------------------------------------------------------
 
 // encodeTimeCursor encodes "<RFC3339Nano>|<uuid>" with the shared TTL.
@@ -182,6 +200,58 @@ func (h *PrivateHandler) messageBefore(raw *string) (*contentapp.MessageCursor, 
 		return nil, err
 	}
 	return &contentapp.MessageCursor{CreatedAt: createdAt, ID: id}, nil
+}
+
+// encodeBroadcastCursor encodes the received (unread, created, id) cursor or the
+// sent (created, id) cursor.
+func (h *PrivateHandler) encodeBroadcastCursor(cursor *contentapp.BroadcastCursor) (string, error) {
+	if cursor.Unread == nil {
+		return h.encodeTimeCursor(cursor.CreatedAt, cursor.ID)
+	}
+	key := strconv.FormatBool(*cursor.Unread) + "|" +
+		cursor.CreatedAt.UTC().Format(time.RFC3339Nano) + "|" + cursor.ID.String()
+	return httpkit.EncodeCursor(key, h.clock.Now().Add(httpkit.DefaultCursorTTL))
+}
+
+// decodeBroadcastCursor parses the cursor for the requested scope: received pages
+// carry the unread flag, sent pages are time-only.
+func (h *PrivateHandler) decodeBroadcastCursor(raw, scope string) (*contentapp.BroadcastCursor, error) {
+	if scope == contentapp.BroadcastScopeSent {
+		createdAt, id, err := h.decodeTimeCursor(raw)
+		if err != nil {
+			return nil, err
+		}
+		return &contentapp.BroadcastCursor{CreatedAt: createdAt, ID: id}, nil
+	}
+	cursor, err := httpkit.DecodeCursor(raw, h.clock.Now())
+	if err != nil {
+		return nil, err
+	}
+	parts := strings.Split(cursor.Key, "|")
+	if len(parts) != 3 {
+		return nil, problem.ErrInvalid("参数 cursor 不合法。")
+	}
+	unread, err := strconv.ParseBool(parts[0])
+	if err != nil {
+		return nil, problem.ErrInvalid("参数 cursor 不合法。")
+	}
+	createdAt, err := time.Parse(time.RFC3339Nano, parts[1])
+	if err != nil {
+		return nil, problem.ErrInvalid("参数 cursor 不合法。")
+	}
+	id, err := uuid.Parse(parts[2])
+	if err != nil {
+		return nil, problem.ErrInvalid("参数 cursor 不合法。")
+	}
+	return &contentapp.BroadcastCursor{Unread: &unread, CreatedAt: createdAt, ID: id}, nil
+}
+
+// broadcastBefore decodes the broadcast cursor when present (scope-aware).
+func (h *PrivateHandler) broadcastBefore(raw *string, scope string) (*contentapp.BroadcastCursor, error) {
+	if raw == nil || *raw == "" {
+		return nil, nil
+	}
+	return h.decodeBroadcastCursor(*raw, scope)
 }
 
 // --- page links -------------------------------------------------------------

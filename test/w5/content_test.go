@@ -7,14 +7,10 @@ package w5_test
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
-
-	"github.com/google/uuid"
-
-	contentapp "jufe-algo/internal/content/app"
-	"jufe-algo/internal/platform/authz"
 )
 
 // TestContentBulletinValidation covers 08 §2.14-1 and private.yaml bulletins:
@@ -247,17 +243,15 @@ func TestContentConversationRead(t *testing.T) {
 	}
 }
 
-// TestContentBroadcastFanOutKeepsWritingDeliveries keeps the fan-out contract of the
-// RETIRED message center (08 §2.14-3): the three broadcast operations are gone from
-// private.yaml, so every broadcast path answers 404, but CreateBroadcast and the River
-// fan-out runner stay wired. A broadcast created through the use case must still write
-// exactly one delivery per ACTIVE (non-deleted) user, including the author, and a retry
-// must stay idempotent (ON CONFLICT DO NOTHING).
-func TestContentBroadcastFanOutKeepsWritingDeliveries(t *testing.T) {
+// TestContentBroadcastFanOut covers 08 §2.14-3 and private.yaml broadcasts:
+// 202 + Location + Retry-After, asynchronous fan-out writes exactly one delivery
+// per ACTIVE user (including the author), retries are idempotent, read is
+// idempotent, and non-recipients / non-staff are rejected.
+func TestContentBroadcastFanOut(t *testing.T) {
 	s := newW5Stack(t)
 	author := s.seedUser(t, "TEACHER", "群发教师", "cnt_bc_author", nil).String()
-	s.seedUser(t, "STUDENT", "活跃甲", "cnt_bc_active_a", nil)
-	s.seedUser(t, "STUDENT", "活跃乙", "cnt_bc_active_b", nil)
+	activeA := s.seedUser(t, "STUDENT", "活跃甲", "cnt_bc_active_a", nil).String()
+	activeB := s.seedUser(t, "STUDENT", "活跃乙", "cnt_bc_active_b", nil).String()
 	inactive := uuidForTest(t)
 	if err := s.insertUser(t, inactive, "STUDENT", "停用丙", "cnt_bc_inactive", nil, "DISABLED"); err != nil {
 		t.Fatalf("seed inactive user: %v", err)
@@ -270,46 +264,45 @@ func TestContentBroadcastFanOutKeepsWritingDeliveries(t *testing.T) {
 		t.Fatalf("soft delete: %v", err)
 	}
 
-	// 消息中心已下线：三个群发 operation 都不在契约里，路径一律 404（不是 403/405）。
-	for _, probe := range []struct {
-		method string
-		path   string
-	}{
-		{http.MethodPost, "/api/broadcasts"},
-		{http.MethodGet, "/api/broadcasts"},
-		{http.MethodGet, "/api/broadcasts?scope=sent"},
-		{http.MethodPatch, "/api/broadcasts/" + uuidForTest(t).String() + "/read"},
-	} {
-		requireStatus(t, s.doJSON(t, probe.method, probe.path, author, nil), http.StatusNotFound)
-	}
+	// 学生无 broadcast.send → 403。
+	requireProblem(t, s.doJSON(t, http.MethodPost, "/api/broadcasts", activeA,
+		map[string]any{"title": "越权", "body": "正文"}), http.StatusForbidden, "PERMISSION_DENIED")
 
-	// 用例层仍可创建（服务保留），扇出由 River 作业执行。
-	created, err := s.Content.Service.CreateBroadcast(context.Background(), contentapp.Actor{
-		ID: uuid.MustParse(author), Name: "群发教师", Role: authz.RoleTeacher,
-	}, contentapp.CreateBroadcastInput{Title: "期末安排", Body: "# 请查看"})
-	if err != nil {
-		t.Fatalf("create broadcast: %v", err)
+	created := s.doJSON(t, http.MethodPost, "/api/broadcasts", author,
+		map[string]any{"title": "期末安排", "body": "# 请查看"})
+	requireStatus(t, created, http.StatusAccepted)
+	broadcast := decodeMap(t, created)
+	broadcastID := broadcast["id"].(string)
+	if location := created.Header.Get("Location"); location != "/api/broadcasts/"+broadcastID {
+		t.Fatalf("Location = %q", location)
 	}
-	broadcastID := created.ID.String()
+	retryAfter := created.Header.Get("Retry-After")
+	if seconds, err := strconv.Atoi(retryAfter); err != nil || seconds < 0 {
+		t.Fatalf("Retry-After = %q, want non-negative integer seconds", retryAfter)
+	}
 	if enqueued := s.BroadcastEnqueuer.IDs(); len(enqueued) != 1 || enqueued[0].String() != broadcastID {
 		t.Fatalf("enqueued fan-out = %v, want the new broadcast id", enqueued)
 	}
+
+	// 异步作业尚未执行时没有 delivery。
 	if count := s.countRows(t, "SELECT count(*) FROM content.broadcast_deliveries"); count != 0 {
 		t.Fatalf("deliveries before fan-out = %d, want 0", count)
 	}
 	if err := s.Content.FanOut.Run(context.Background(), broadcastID); err != nil {
 		t.Fatalf("fan-out: %v", err)
 	}
+	// 每位 ACTIVE（且未删除）用户恰好 1 条 delivery，含作者自己。
 	if count := s.countRows(t, "SELECT count(*) FROM content.broadcast_deliveries WHERE broadcast_id = $1", broadcastID); count != 3 {
 		t.Fatalf("deliveries after fan-out = %d, want 3 (author + 2 active students)", count)
 	}
 	if count := s.countRows(t, "SELECT count(*) FROM content.broadcast_deliveries WHERE broadcast_id = $1 AND user_id = $2", broadcastID, author); count != 1 {
 		t.Fatalf("author delivery = %d, want 1（08 §2.14-3 每位 ACTIVE 用户，含作者）", count)
 	}
-	for _, skipped := range []string{inactive.String(), deleted.String()} {
-		if count := s.countRows(t, "SELECT count(*) FROM content.broadcast_deliveries WHERE broadcast_id = $1 AND user_id = $2", broadcastID, skipped); count != 0 {
-			t.Fatalf("non-ACTIVE user %s deliveries = %d, want 0", skipped, count)
-		}
+	if count := s.countRows(t, "SELECT count(*) FROM content.broadcast_deliveries WHERE broadcast_id = $1 AND user_id = $2", broadcastID, inactive); count != 0 {
+		t.Fatalf("DISABLED user delivery = %d, want 0", count)
+	}
+	if count := s.countRows(t, "SELECT count(*) FROM content.broadcast_deliveries WHERE broadcast_id = $1 AND user_id = $2", broadcastID, deleted); count != 0 {
+		t.Fatalf("deleted user delivery = %d, want 0", count)
 	}
 
 	// 重跑 fan-out 幂等（ON CONFLICT DO NOTHING）。
@@ -320,10 +313,43 @@ func TestContentBroadcastFanOutKeepsWritingDeliveries(t *testing.T) {
 		t.Fatalf("deliveries after retry = %d, want 3 (idempotent)", count)
 	}
 
-	// 未读红点接口保留：fan-out 之后才建的账号没有任何投递，三个计数都为 0。
-	emptyUser := s.seedUser(t, "STUDENT", "空收件箱", "cnt_bc_empty", nil).String()
-	counts := decodeMap(t, s.get(t, "/api/content/unread-counts", emptyUser))
-	if counts["messages"] != float64(0) || counts["broadcasts"] != float64(0) || counts["total"] != float64(0) {
-		t.Fatalf("unread counts = %v, want all zero", counts)
+	// 消息中心：received 行带 read_at=null，标已读幂等。
+	inbox := s.get(t, "/api/broadcasts", activeA)
+	requireStatus(t, inbox, http.StatusOK)
+	inboxBody := decodeMap(t, inbox)
+	items, _ := inboxBody["items"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("inbox items = %v, want 1", inboxBody["items"])
+	}
+	if row := items[0].(map[string]any); row["id"] != broadcastID || row["read_at"] != nil {
+		t.Fatalf("inbox row = %v", row)
+	}
+	if counts := decodeMap(t, s.get(t, "/api/content/unread-counts", activeA)); counts["broadcasts"] != float64(1) {
+		t.Fatalf("broadcast unread = %v, want 1", counts)
+	}
+	read := s.doJSON(t, http.MethodPatch, "/api/broadcasts/"+broadcastID+"/read", activeA, nil)
+	requireStatus(t, read, http.StatusOK)
+	firstReadAt := decodeMap(t, read)["read_at"]
+	if firstReadAt == nil {
+		t.Fatal("read_at = null after marking read")
+	}
+	repeat := s.doJSON(t, http.MethodPatch, "/api/broadcasts/"+broadcastID+"/read", activeA, nil)
+	requireStatus(t, repeat, http.StatusOK)
+	if repeatReadAt := decodeMap(t, repeat)["read_at"]; repeatReadAt != firstReadAt {
+		t.Fatalf("repeat read_at = %v, want unchanged %v", repeatReadAt, firstReadAt)
+	}
+	if counts := decodeMap(t, s.get(t, "/api/content/unread-counts", activeA)); counts["broadcasts"] != float64(0) {
+		t.Fatalf("broadcast unread after read = %v, want 0", counts)
+	}
+
+	// 没有投递行的用户标已读 → 404；学生 scope=sent → 403；staff scope=sent 可见。
+	requireProblem(t, s.doJSON(t, http.MethodPatch, "/api/broadcasts/"+broadcastID+"/read", inactive.String(), nil),
+		http.StatusNotFound, "NOT_FOUND")
+	requireProblem(t, s.get(t, "/api/broadcasts?scope=sent", activeB),
+		http.StatusForbidden, "PERMISSION_DENIED")
+	sent := s.get(t, "/api/broadcasts?scope=sent", author)
+	requireStatus(t, sent, http.StatusOK)
+	if !strings.Contains(string(sent.Body), broadcastID) {
+		t.Fatalf("staff sent scope missing broadcast: %s", sent.Body)
 	}
 }

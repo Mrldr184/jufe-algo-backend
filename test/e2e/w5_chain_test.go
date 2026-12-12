@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // ---------------------------------------------------------------------------
@@ -50,6 +51,34 @@ type w5CultureArticle struct {
 	RejectReason *string `json:"reject_reason"`
 	LikeCount    int     `json:"like_count"`
 	Liked        bool    `json:"liked"`
+}
+
+type w5Broadcast struct {
+	ID         string `json:"id"`
+	Title      string `json:"title"`
+	Body       string `json:"body"`
+	AuthorName string `json:"author_name"`
+}
+
+type w5BroadcastInbox struct {
+	ID     string  `json:"id"`
+	Title  string  `json:"title"`
+	ReadAt *string `json:"read_at"`
+}
+
+type w5BroadcastsPage struct {
+	Items []w5BroadcastInbox `json:"items"`
+}
+
+type w5UnreadCounts struct {
+	Messages   int `json:"messages"`
+	Broadcasts int `json:"broadcasts"`
+	Total      int `json:"total"`
+}
+
+type w5BroadcastRead struct {
+	BroadcastID string `json:"broadcast_id"`
+	ReadAt      string `json:"read_at"`
 }
 
 type w5LikeState struct {
@@ -127,6 +156,21 @@ func w5IntHeader(t *testing.T, headers http.Header, name string) int {
 		t.Fatalf("%s = %q, want non-negative seconds", name, value)
 	}
 	return int(parsed.Seconds())
+}
+
+// w5WaitDeliveries polls content.broadcast_deliveries until the River fan-out
+// reaches the expected count (the 202 response means "queued", 08 §2.14-4).
+func w5WaitDeliveries(t *testing.T, conn *pgx.Conn, broadcastID string, want int) {
+	t.Helper()
+	deadline := time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) {
+		if got := w4DBCount(t, conn,
+			"SELECT count(*) FROM content.broadcast_deliveries WHERE broadcast_id = $1::uuid", broadcastID); got == want {
+			return
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+	t.Fatalf("broadcast %s fan-out did not reach %d deliveries within 20s", broadcastID, want)
 }
 
 // w5WaitExport polls GET /api/export-jobs/{id} until the River worker reaches a
@@ -282,6 +326,94 @@ func TestW5CultureChain(t *testing.T) {
 		"pinned": true,
 	}, teacherCSRF)
 	mustW5Status(t, status, headers, payload, http.StatusOK, "PATCH pin after unpin")
+}
+
+// ---------------------------------------------------------------------------
+// 链路②：群发 → River fan-out → 消息中心 → 已读
+// ---------------------------------------------------------------------------
+
+func TestW5BroadcastChain(t *testing.T) {
+	dsn, conn := newW4Database(t)
+	seedW4Base(t, conn)
+	stack := startW4Stack(t, dsn)
+
+	teacher := stack.newClient("broadcast-teacher")
+	teacherCSRF := teacher.login("w4_teacher", w4Password)
+	student := stack.newClient("broadcast-student")
+	studentCSRF := student.login("w4_student_one", w4Password)
+
+	// 202 + Location + Retry-After（08 §2.14-3/4；投递是异步的）。
+	status, headers, payload := teacher.request(http.MethodPost, "/api/broadcasts", map[string]any{
+		"title": "W5 E2E 群发", "body": "全体 ACTIVE 可见。",
+	}, teacherCSRF)
+	mustW5Status(t, status, headers, payload, http.StatusAccepted, "POST /api/broadcasts")
+	assertW4Schema(t, "postBroadcast", status, headers, payload)
+	broadcast := decodeW4JSON[w5Broadcast](t, payload)
+	if broadcast.Title != "W5 E2E 群发" || broadcast.AuthorName != "W4 教师" {
+		t.Fatalf("broadcast = %+v", broadcast)
+	}
+	if location := headers.Get("Location"); location != "/api/broadcasts/"+broadcast.ID {
+		t.Fatalf("202 Location = %q, want the broadcast path", location)
+	}
+	if seconds := w5IntHeader(t, headers, "Retry-After"); seconds < 0 {
+		t.Fatalf("Retry-After = %d", seconds)
+	}
+
+	// fan-out 在作业执行时取 ACTIVE 用户；等 River worker 落完全部 delivery。
+	activeUsers := w4DBCount(t, conn,
+		"SELECT count(*) FROM iam.users WHERE status = 'ACTIVE' AND deleted_at IS NULL")
+	if activeUsers == 0 {
+		t.Fatal("fixture must have ACTIVE users")
+	}
+	w5WaitDeliveries(t, conn, broadcast.ID, activeUsers)
+	if inserted := w4DBCount(t, conn,
+		"SELECT count(*) FROM content.broadcast_deliveries WHERE broadcast_id = $1::uuid", broadcast.ID); inserted != activeUsers {
+		t.Fatalf("deliveries = %d, want %d", inserted, activeUsers)
+	}
+
+	// 学生消息中心可见，未读。
+	status, headers, payload = student.request(http.MethodGet, "/api/broadcasts", nil, "")
+	mustW5Status(t, status, headers, payload, http.StatusOK, "GET /api/broadcasts")
+	assertW4Schema(t, "getBroadcasts", status, headers, payload)
+	inbox := decodeW4JSON[w5BroadcastsPage](t, payload)
+	var row *w5BroadcastInbox
+	for i := range inbox.Items {
+		if inbox.Items[i].ID == broadcast.ID {
+			row = &inbox.Items[i]
+			break
+		}
+	}
+	if row == nil || row.ReadAt != nil {
+		t.Fatalf("broadcast inbox = %+v, want the new broadcast unread", inbox.Items)
+	}
+
+	status, headers, payload = student.request(http.MethodGet, "/api/content/unread-counts", nil, "")
+	mustW5Status(t, status, headers, payload, http.StatusOK, "GET /api/content/unread-counts")
+	assertW4Schema(t, "getContentUnreadCounts", status, headers, payload)
+	unread := decodeW4JSON[w5UnreadCounts](t, payload)
+	if unread.Broadcasts < 1 || unread.Total < 1 {
+		t.Fatalf("unread counts = %+v, want at least one broadcast", unread)
+	}
+
+	// 已读：PATCH 返回 read_at；重复调用返回同一 read_at（幂等）。
+	status, headers, payload = student.request(http.MethodPatch, "/api/broadcasts/"+broadcast.ID+"/read", nil, studentCSRF)
+	mustW5Status(t, status, headers, payload, http.StatusOK, "PATCH /api/broadcasts/{id}/read")
+	assertW4Schema(t, "patchBroadcastRead", status, headers, payload)
+	read := decodeW4JSON[w5BroadcastRead](t, payload)
+	if read.BroadcastID != broadcast.ID || read.ReadAt == "" {
+		t.Fatalf("broadcast read = %+v", read)
+	}
+	status, headers, payload = student.request(http.MethodPatch, "/api/broadcasts/"+broadcast.ID+"/read", nil, studentCSRF)
+	mustW5Status(t, status, headers, payload, http.StatusOK, "PATCH broadcast read replay")
+	if again := decodeW4JSON[w5BroadcastRead](t, payload); again.ReadAt != read.ReadAt {
+		t.Fatalf("idempotent read changed read_at: %q -> %q", read.ReadAt, again.ReadAt)
+	}
+
+	status, headers, payload = student.request(http.MethodGet, "/api/content/unread-counts", nil, "")
+	mustW5Status(t, status, headers, payload, http.StatusOK, "GET unread counts after read")
+	if after := decodeW4JSON[w5UnreadCounts](t, payload); after.Broadcasts != 0 {
+		t.Fatalf("unread broadcasts after read = %d, want 0", after.Broadcasts)
+	}
 }
 
 // ---------------------------------------------------------------------------

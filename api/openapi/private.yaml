@@ -8,7 +8,7 @@ info:
     不安全方法还须 X-CSRF-Token 双提交（ADR-001）。插件公开接口在 public.yaml，不属于本文件。
 
     本文件覆盖 W2 的 IAM（users）与 ORG（classes / roster-imports）、W3 的 OJD/OJI、W4 的 CUL（culture）、
-    W5 的 CNT（bulletins / conversations；broadcasts 已下线）、EXP（export-jobs）与 ADM/OPS（operation-logs / system-configs）
+    W5 的 CNT（bulletins / conversations；broadcasts 已下线但以 deprecated 过渡保留）、EXP（export-jobs）与 ADM/OPS（operation-logs / system-configs）
     资源（08 §4）；后续域按清单继续追加。
     每个 operation 必须显式 operationId（稳定 camelCase，禁止重复/留空）。
     OpenAPI 3.1 允许子集同 public.yaml：type: [T, "null"] + 普通 $ref；禁 webhooks/callbacks/$dynamicRef/
@@ -43,7 +43,7 @@ tags:
   - name: culture
     description: CUL：文化文章/审核/互动/荣誉墙/图片。
   - name: bulletins
-    description: CNT：公告（bulletins）/ 私信会话（conversations）/ 未读红点（群发 broadcasts 已下线）。
+    description: CNT：公告（bulletins）/ 私信会话（conversations）/ 未读红点（群发 broadcasts 已下线，仅以 deprecated 过渡保留）。
   - name: exports
     description: EXP：历史做题记录异步导出（创建/状态/列表/下载/过期 410）。
   - name: ops
@@ -2798,14 +2798,19 @@ paths:
         权限：作者本人或 staff（助教/教师/管理员），其他人 403 PERMISSION_DENIED。鉴权先于标题比对，
         无权者拿不到 422（不泄露标题是否匹配）。任何状态都可删（DRAFT/PENDING/REJECTED/PUBLISHED/ARCHIVED）；
         ARCHIVED 是历史状态，本接口不再产生它。
-        confirm_title 必须与文章标题（去首尾空白）完全一致，否则 422 UNPROCESSABLE（防误触，与 deleteTask 同口径）。
+        confirm_title 为二次确认（防误触，与 deleteTask 同口径）：服务端要求它必须与文章标题（去首尾空白）
+        完全一致，缺失或不一致一律 422 UNPROCESSABLE 且不删除。该参数在契约里声明为 optional（过渡期
+        不新增必填参数），服务端强制语义不变。
         重复删除同一 id 返回 404 NOT_FOUND（硬删除无残留行，不做 204 幂等）。
       parameters:
         - $ref: './components/security.yaml#/parameters/CsrfToken'
         - name: confirm_title
           in: query
-          required: true
-          description: 二次确认：必须与文章标题完全一致（去首尾空白）。
+          required: false
+          description: |
+            二次确认：必须与文章标题完全一致（去首尾空白）。
+            契约层标记为可选（过渡期不新增必填参数），但服务端**强制**：缺失或与标题不一致
+            一律 422 UNPROCESSABLE，不会删除任何文章。
           schema:
             type: string
             minLength: 1
@@ -3503,6 +3508,124 @@ paths:
         '422':
           $ref: './components/errors.yaml#/responses/Unprocessable'
 
+  # ── CNT：群发（broadcasts）────────────────────────────────────────────
+  /api/broadcasts:
+    get:
+      operationId: getBroadcasts
+      tags: [bulletins]
+      deprecated: true
+      summary: 群发消息中心
+      description: |
+        缺省 scope=received：返回**投递给我**的群发（join broadcast_deliveries，含本条 delivery 的 read_at），
+        **已下线（deprecated 过渡保留）**：消息中心整体下线，前端不再调用本接口；为不引入新的破坏性契约变更，operation 暂以 deprecated 保留，下个版本删除。
+        排序 (read_at IS NULL) DESC, broadcasts.created_at DESC, id DESC（未读优先、再按时间倒序），
+        游标分页、不返回 total。
+        staff（broadcast.send）传 scope=sent 查看自己发出的群发（author_id=me），排序 broadcasts.created_at DESC, id DESC；
+        非 staff 传 scope=sent 返回 403 PERMISSION_DENIED。sent 结果的 read_at 恒为 null（该字段只表达接收方已读）。
+        投递由异步作业写入：刚创建（202）的群发可能暂时不在 received 结果里，轮询本接口观察。
+      parameters:
+        - name: scope
+          in: query
+          required: false
+          description: received=消息中心收到的群发（缺省）；sent=我发出的群发（仅 staff）。
+          schema:
+            type: string
+            enum: [received, sent]
+            default: received
+          example: received
+        - $ref: './components/pagination.yaml#/parameters/Limit'
+        - $ref: './components/pagination.yaml#/parameters/Cursor'
+      responses:
+        '200':
+          description: 群发页
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BroadcastsPage'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+    post:
+      operationId: postBroadcast
+      tags: [bulletins]
+      deprecated: true
+      summary: 发送群发（staff，异步投递）
+      description: |
+        仅 broadcast.send（助教/管理员/教师）可发，学生 403 PERMISSION_DENIED（08 §0.1）。当前没有配额限制；
+        **已下线（deprecated 过渡保留）**：消息中心整体下线，前端不再调用本接口；为不引入新的破坏性契约变更，operation 暂以 deprecated 保留，下个版本删除。
+        同一事务内写 broadcasts（author_name 快照）并投递
+        River 作业；作业为该广播给**执行时 ACTIVE 的用户**写 broadcast_deliveries
+        （PK(broadcast_id,user_id)，ON CONFLICT DO NOTHING，重跑幂等、不重复投递）。
+        接口立即返回 202 + Location: /api/broadcasts/{id} + Retry-After，不等投递完成；
+        客户端轮询 GET /api/broadcasts?scope=sent 观察自己发出的群发。
+        本接口不使用 Idempotency-Key（00 §5.4 仅导出与插件 claim 使用幂等键），重复提交会创建多条群发。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BroadcastCreateRequest'
+      responses:
+        '202':
+          description: 已创建并进入异步投递
+          headers:
+            Location:
+              description: 群发地址（/api/broadcasts/{id}）。
+              schema:
+                type: string
+            Retry-After:
+              description: 建议轮询间隔（秒）。
+              schema:
+                type: integer
+              example: 5
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Broadcast'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+  /api/broadcasts/{id}/read:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: 群发 UUIDv7（broadcasts.id）。
+        schema:
+          type: string
+          format: uuid
+    patch:
+      operationId: patchBroadcastRead
+      tags: [bulletins]
+      deprecated: true
+      summary: 标记群发已读
+      description: |
+        把我对这条群发的 delivery 置 read_at=now()。没有我的投递行（群发不存在、未投递给我、或已随删号清除）
+        **已下线（deprecated 过渡保留）**：消息中心整体下线，前端不再调用本接口；为不引入新的破坏性契约变更，operation 暂以 deprecated 保留，下个版本删除。
+        一律 404 NOT_FOUND；已读时重复调用幂等，返回原 read_at 且不改变时间。返回 200 + 该投递的已读时间。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      responses:
+        '200':
+          description: 该投递的已读时间
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BroadcastReadResult'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
   # ── CNT：未读红点 ─────────────────────────────────────────────────────
   /api/content/unread-counts:
     get:
@@ -3513,8 +3636,9 @@ paths:
         侧栏一个红点用：messages = receiver=me 且 read_at IS NULL 的私信数；
         broadcasts = user_id=me 且 read_at IS NULL 的群发投递数；total = messages + broadcasts。
         全部为服务端实时计数（恒 ≥0）。
-        群发（消息中心）已下线（08 §2.14）：本接口保留，但 broadcasts 只可能反映历史投递行，
-        新登录用户恒为 0；前端不应再为 broadcasts 渲染红点。
+        群发（消息中心）已从产品下线（08 §2.14，前端无入口）；其三个 operation 仅以 deprecated
+        过渡保留，所以 broadcasts 仍会统计这些调用产生的投递，正常情况下是历史数据的残值。
+        前端不应再为 broadcasts 渲染红点。
       responses:
         '200':
           description: 未读计数
@@ -6223,6 +6347,111 @@ components:
               items:
                 $ref: '#/components/schemas/Message'
 
+    Broadcast:
+      type: object
+      description: |
+        群发记录（content.broadcasts）。author_name 为姓名快照，删号不删群发（08 §2.18 只清会话/消息）。
+        投递行由异步 River 作业写入，本结构**不含接收人数/已读人数**（投递进度用 GET /api/broadcasts 观察）。
+      required: [id, author_id, author_name, title, body, created_at]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        author_id:
+          type: string
+          format: uuid
+        author_name:
+          type: string
+          description: 发送者姓名快照。
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        body:
+          type: string
+          minLength: 1
+          maxLength: 20000
+          description: 正文（Markdown 源；服务端只存不渲染）。
+        created_at:
+          type: string
+          format: date-time
+          description: 群发创建时间。
+    BroadcastCreateRequest:
+      type: object
+      description: 发送群发（仅 broadcast.send）；author/时间由服务端决定，请求体不接受。
+      required: [title, body]
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 标题（1..200）。
+        body:
+          type: string
+          minLength: 1
+          maxLength: 20000
+          description: 正文（Markdown 源，1..20000；服务端不渲染）。
+    BroadcastInboxItem:
+      type: object
+      description: |
+        群发消息中心行（broadcast + 我的 delivery）。scope=received 时 read_at 是我的已读时间；
+        scope=sent 时是查看自己发出的群发，read_at 恒为 null（该字段只表达接收方已读状态）。
+      required: [id, title, body, author_id, author_name, created_at, read_at]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: 群发 UUIDv7（同时也是 PATCH /api/broadcasts/{id}/read 的路径 ID）。
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        body:
+          type: string
+          minLength: 1
+          maxLength: 20000
+          description: 正文（Markdown 源）。
+        author_id:
+          type: string
+          format: uuid
+        author_name:
+          type: string
+          description: 发送者姓名快照。
+        created_at:
+          type: string
+          format: date-time
+          description: 群发创建时间（received/sent 排序的时间键，非 delivery 创建时间）。
+        read_at:
+          type: [string, 'null']
+          format: date-time
+          description: 我的 delivery 已读时间；未读或 scope=sent 为 null。
+    BroadcastsPage:
+      description: 游标分页页对象（items 已具体化，link 六字段复用 Page）。
+      allOf:
+        - $ref: './components/page.yaml#/Page'
+        - type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/BroadcastInboxItem'
+    BroadcastReadResult:
+      type: object
+      description: 标记群发已读的结果（已读重复调用返回原 read_at，不改变时间）。
+      required: [broadcast_id, read_at]
+      additionalProperties: false
+      properties:
+        broadcast_id:
+          type: string
+          format: uuid
+          description: 群发 ID。
+        read_at:
+          type: string
+          format: date-time
+          description: 我的 delivery 已读时间。
     ContentUnreadCounts:
       type: object
       description: 内容域未读计数（侧栏一个红点；实时统计，恒 ≥0）。
@@ -6236,7 +6465,7 @@ components:
         broadcasts:
           type: integer
           minimum: 0
-          description: user_id=me 且 read_at IS NULL 的群发投递数（群发已下线，仅历史数据；恒 ≥0）。
+          description: user_id=me 且 read_at IS NULL 的群发投递数（群发已下线、接口 deprecated 保留；恒 ≥0）。
         total:
           type: integer
           minimum: 0

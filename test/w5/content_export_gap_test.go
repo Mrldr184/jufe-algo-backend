@@ -136,6 +136,85 @@ func TestContentMessagePaginationG40(t *testing.T) {
 	}
 }
 
+// TestContentBroadcastPaginationG41 covers private.yaml#getBroadcasts:
+// received 未读优先 + created_at DESC、limit/cursor 分页、空收件箱、非法 scope 400，
+// 以及 /api/content/unread-counts 的零值边界。
+func TestContentBroadcastPaginationG41(t *testing.T) {
+	s := newW5Stack(t)
+	author := s.seedUser(t, "TEACHER", "群发分页教师", "w7t2_bc_author", nil).String()
+	recipient := s.seedUser(t, "STUDENT", "群发接收者", "w7t2_bc_recipient", nil).String()
+
+	createBroadcast := func(title string) string {
+		t.Helper()
+		resp := s.doJSON(t, http.MethodPost, "/api/broadcasts", author, map[string]any{"title": title, "body": "正文"})
+		requireStatus(t, resp, http.StatusAccepted)
+		return decodeMap(t, resp)["id"].(string)
+	}
+	firstID := createBroadcast("第一封")
+	secondID := createBroadcast("第二封")
+	for _, id := range []string{firstID, secondID} {
+		if err := s.Content.FanOut.Run(context.Background(), id); err != nil {
+			t.Fatalf("fan out %s: %v", id, err)
+		}
+	}
+	// 空收件箱用户必须在 fan-out 之后创建（作业给「执行时 ACTIVE」的用户投递）。
+	emptyUser := s.seedUser(t, "STUDENT", "空收件箱", "w7t2_bc_empty", nil).String()
+
+	// 首次读取：两封都未读 → created_at DESC（第二封在前）。
+	page := decodeMap(t, s.get(t, "/api/broadcasts?limit=100", recipient))
+	items, _ := page["items"].([]any)
+	if len(items) != 2 {
+		t.Fatalf("received broadcasts = %v, want 2", page["items"])
+	}
+	if items[0].(map[string]any)["id"] != secondID || items[1].(map[string]any)["id"] != firstID {
+		t.Fatalf("received order = %v, want [%s %s]", items, secondID, firstID)
+	}
+
+	// 标记第二封已读 → 未读优先：第一封排前，第二封 read_at 非 null。
+	read := s.doJSON(t, http.MethodPatch, "/api/broadcasts/"+secondID+"/read", recipient, nil)
+	requireStatus(t, read, http.StatusOK)
+	reordered := decodeMap(t, s.get(t, "/api/broadcasts?limit=100", recipient))
+	reorderedItems, _ := reordered["items"].([]any)
+	if reorderedItems[0].(map[string]any)["id"] != firstID {
+		t.Fatalf("unread-first order = %v, want first=%s", reorderedItems, firstID)
+	}
+	if reorderedItems[1].(map[string]any)["read_at"] == nil {
+		t.Fatalf("read broadcast read_at = nil: %v", reorderedItems[1])
+	}
+
+	// limit=1 游标分页：两页拼起来恰好两封、无重复。
+	collected := make([]string, 0, 2)
+	path := "/api/broadcasts?limit=1"
+	for pageNo := 0; pageNo < 4; pageNo++ {
+		resp := s.get(t, path, recipient)
+		requireStatus(t, resp, http.StatusOK)
+		body := decodeMap(t, resp)
+		pageItems, _ := body["items"].([]any)
+		for _, item := range pageItems {
+			collected = append(collected, item.(map[string]any)["id"].(string))
+		}
+		next, _ := body["next"].(string)
+		if next == "" {
+			break
+		}
+		path = next
+	}
+	if len(collected) != 2 || collected[0] != firstID || collected[1] != secondID {
+		t.Fatalf("paged broadcasts = %v, want [%s %s]", collected, firstID, secondID)
+	}
+
+	// 空收件箱 + 未读红点零值 + 非法 scope。
+	empty := decodeMap(t, s.get(t, "/api/broadcasts", emptyUser))
+	if items := empty["items"].([]any); len(items) != 0 {
+		t.Fatalf("empty inbox = %v, want []", empty["items"])
+	}
+	counts := decodeMap(t, s.get(t, "/api/content/unread-counts", emptyUser))
+	if counts["messages"] != float64(0) || counts["broadcasts"] != float64(0) || counts["total"] != float64(0) {
+		t.Fatalf("empty unread counts = %v, want all zero", counts)
+	}
+	requireProblem(t, s.get(t, "/api/broadcasts?scope=unknown", recipient), http.StatusBadRequest, "INVALID_ARGUMENT")
+}
+
 // TestExportDownloadRangeG21 covers private.yaml#getExportJobFile + 08 §2.15-3:
 // 单区间 Range 206 + Content-Range、语法非法/多区间/越界一律 400 INVALID_ARGUMENT；
 // ETag/Accept-Ranges 固定头。条件请求（If-None-Match → 304）见

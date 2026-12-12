@@ -51,16 +51,18 @@ func TestDeleteCultureArticleHardDeleteContract(t *testing.T) {
 	doc := privateSpec(t)
 	op := qaOperation(t, doc, "deleteCultureArticle", http.MethodDelete, "/api/culture/articles/{id}")
 
-	// 闭集：204 成功 + 400（缺 confirm_title）/401/403/404（重复删）/422（标题不符）。
+	// 闭集：204 成功 + 400（保留的通用 bad request）/401/403/404（重复删）/422（标题缺失或不等）。
 	qaRequireStatuses(t, "deleteCultureArticle", op, "204", "400", "401", "403", "404", "422")
 	qaRequireNoContent(t, "deleteCultureArticle", op, http.StatusNoContent)
 	requireNoStatus(t, "deleteCultureArticle", op, http.StatusConflict)
 	requireNoStatus(t, "deleteCultureArticle", op, http.StatusOK)
 
-	// confirm_title 必填：去首尾空白后与标题完全一致（422 由业务规则产生）。
+	// confirm_title 在契约里是**可选**参数（过渡期不新增必填参数，oasdiff 不把新增必填当兼容），
+	// 但服务端语义是强制的：缺失与不一致都返回 422，见
+	// test/w5/hard_delete_roster_create_integration_test.go 的缺参用例。
 	confirm := qaParameter(t, doc, "deleteCultureArticle", "query", "confirm_title")
-	if !confirm.Required {
-		t.Error("deleteCultureArticle.confirm_title must be required (防误触，与 deleteTask 同口径)")
+	if confirm.Required {
+		t.Error("deleteCultureArticle.confirm_title must stay optional in the contract (server enforces it: 422)")
 	}
 	qaRequireStringLimits(t, "deleteCultureArticle", "confirm_title", confirm, 1, 200)
 	qaRequireCSRF(t, doc, "deleteCultureArticle")

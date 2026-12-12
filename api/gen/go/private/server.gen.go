@@ -1162,6 +1162,24 @@ func (e Verdict) Valid() bool {
 	}
 }
 
+// Defines values for GetBroadcastsParamsScope.
+const (
+	Received GetBroadcastsParamsScope = "received"
+	Sent     GetBroadcastsParamsScope = "sent"
+)
+
+// Valid indicates whether the value is a known member of the GetBroadcastsParamsScope enum.
+func (e GetBroadcastsParamsScope) Valid() bool {
+	switch e {
+	case Received:
+		return true
+	case Sent:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetCultureArticlesParamsFavorited.
 const (
 	Me GetCultureArticlesParamsFavorited = "me"
@@ -1197,6 +1215,92 @@ type AchievementItemSource string
 type AchievementsResponse struct {
 	Items       []AchievementItem `json:"items"`
 	RuleVersion string            `json:"rule_version"`
+}
+
+// Broadcast 群发记录（content.broadcasts）。author_name 为姓名快照，删号不删群发（08 §2.18 只清会话/消息）。
+// 投递行由异步 River 作业写入，本结构**不含接收人数/已读人数**（投递进度用 GET /api/broadcasts 观察）。
+type Broadcast struct {
+	AuthorId openapi_types.UUID `json:"author_id"`
+
+	// AuthorName 发送者姓名快照。
+	AuthorName string `json:"author_name"`
+
+	// Body 正文（Markdown 源；服务端只存不渲染）。
+	Body string `json:"body"`
+
+	// CreatedAt 群发创建时间。
+	CreatedAt time.Time          `json:"created_at"`
+	Id        openapi_types.UUID `json:"id"`
+	Title     string             `json:"title"`
+}
+
+// BroadcastCreateRequest 发送群发（仅 broadcast.send）；author/时间由服务端决定，请求体不接受。
+type BroadcastCreateRequest struct {
+	// Body 正文（Markdown 源，1..20000；服务端不渲染）。
+	Body string `json:"body"`
+
+	// Title 标题（1..200）。
+	Title string `json:"title"`
+}
+
+// BroadcastInboxItem 群发消息中心行（broadcast + 我的 delivery）。scope=received 时 read_at 是我的已读时间；
+// scope=sent 时是查看自己发出的群发，read_at 恒为 null（该字段只表达接收方已读状态）。
+type BroadcastInboxItem struct {
+	AuthorId openapi_types.UUID `json:"author_id"`
+
+	// AuthorName 发送者姓名快照。
+	AuthorName string `json:"author_name"`
+
+	// Body 正文（Markdown 源）。
+	Body string `json:"body"`
+
+	// CreatedAt 群发创建时间（received/sent 排序的时间键，非 delivery 创建时间）。
+	CreatedAt time.Time `json:"created_at"`
+
+	// Id 群发 UUIDv7（同时也是 PATCH /api/broadcasts/{id}/read 的路径 ID）。
+	Id openapi_types.UUID `json:"id"`
+
+	// ReadAt 我的 delivery 已读时间；未读或 scope=sent 为 null。
+	ReadAt *time.Time `json:"read_at"`
+	Title  string     `json:"title"`
+}
+
+// BroadcastReadResult 标记群发已读的结果（已读重复调用返回原 read_at，不改变时间）。
+type BroadcastReadResult struct {
+	// BroadcastId 群发 ID。
+	BroadcastId openapi_types.UUID `json:"broadcast_id"`
+
+	// ReadAt 我的 delivery 已读时间。
+	ReadAt time.Time `json:"read_at"`
+}
+
+// BroadcastsPage 游标分页页对象（items 已具体化，link 六字段复用 Page）。
+type BroadcastsPage struct {
+	// First 第一页 URL。
+	//
+	// Example: /api/users?limit=20
+	First string               `json:"first"`
+	Items []BroadcastInboxItem `json:"items"`
+
+	// Last 末页 URL。
+	//
+	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
+	Last string `json:"last"`
+
+	// Next 下一页 URL；末页为 null。
+	//
+	// Example: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
+	Next *string `json:"next"`
+
+	// Prev 上一页 URL；第一页为 null。
+	//
+	// Example: /api/users?limit=20
+	Prev *string `json:"prev"`
+
+	// Self 当前页 URL。
+	//
+	// Example: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
+	Self string `json:"self"`
 }
 
 // Bulletin 公告详情 = 列表项 + Markdown 正文。
@@ -1502,7 +1606,7 @@ type ClassesPage struct {
 
 // ContentUnreadCounts 内容域未读计数（侧栏一个红点；实时统计，恒 ≥0）。
 type ContentUnreadCounts struct {
-	// Broadcasts user_id=me 且 read_at IS NULL 的群发投递数（群发已下线，仅历史数据；恒 ≥0）。
+	// Broadcasts user_id=me 且 read_at IS NULL 的群发投递数（群发已下线、接口 deprecated 保留；恒 ≥0）。
 	Broadcasts int `json:"broadcasts"`
 
 	// Messages receiver=me 且 read_at IS NULL 的私信数。
@@ -4217,6 +4321,34 @@ type Unprocessable = Problem
 // 扩展成员固定为 code/trace_id/metadata（RFC 9457 §3.2 允许的 extension members）。
 type UnsupportedMediaType = Problem
 
+// GetBroadcastsParams defines parameters for GetBroadcasts.
+type GetBroadcastsParams struct {
+	// Scope received=消息中心收到的群发（缺省）；sent=我发出的群发（仅 staff）。
+	Scope *GetBroadcastsParamsScope `form:"scope,omitempty" json:"scope,omitempty"`
+
+	// Limit 页大小，取值 1..100，默认 20。
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor 不透明游标（keyset 分页）。首次请求省略；下一页从上一页响应 next 链接原样取用，
+	// 客户端不得解析或自行构造。
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// GetBroadcastsParamsScope defines parameters for GetBroadcasts.
+type GetBroadcastsParamsScope string
+
+// PostBroadcastParams defines parameters for PostBroadcast.
+type PostBroadcastParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// PatchBroadcastReadParams defines parameters for PatchBroadcastRead.
+type PatchBroadcastReadParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
 // GetBulletinsParams defines parameters for GetBulletins.
 type GetBulletinsParams struct {
 	// Limit 页大小，取值 1..100，默认 20。
@@ -4406,7 +4538,9 @@ type PostCultureArticleParams struct {
 // DeleteCultureArticleParams defines parameters for DeleteCultureArticle.
 type DeleteCultureArticleParams struct {
 	// ConfirmTitle 二次确认：必须与文章标题完全一致（去首尾空白）。
-	ConfirmTitle string `form:"confirm_title" json:"confirm_title"`
+	// 契约层标记为可选（过渡期不新增必填参数），但服务端**强制**：缺失或与标题不一致
+	// 一律 422 UNPROCESSABLE，不会删除任何文章。
+	ConfirmTitle *string `form:"confirm_title,omitempty" json:"confirm_title,omitempty"`
 
 	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
 	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
@@ -4947,6 +5081,11 @@ type GetUserStatisticsHeatmapParams struct {
 	Mode *HeatmapMode `form:"mode,omitempty" json:"mode,omitempty"`
 }
 
+// PostBroadcastJSONRequestBody defines body for PostBroadcast for application/json ContentType.
+//
+// Deprecated: this type has been marked as deprecated upstream, but no `x-deprecated-reason` was set
+type PostBroadcastJSONRequestBody = BroadcastCreateRequest
+
 // PostBulletinJSONRequestBody defines body for PostBulletin for application/json ContentType.
 type PostBulletinJSONRequestBody = BulletinCreateRequest
 
@@ -5051,6 +5190,21 @@ type ServerInterface interface {
 	// GetAchievements 成就定义与进度
 	// (GET /api/achievements)
 	GetAchievements(w http.ResponseWriter, r *http.Request)
+	// GetBroadcasts 群发消息中心
+	// (GET /api/broadcasts)
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
+	GetBroadcasts(w http.ResponseWriter, r *http.Request, params GetBroadcastsParams)
+	// PostBroadcast 发送群发（staff，异步投递）
+	// (POST /api/broadcasts)
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
+	PostBroadcast(w http.ResponseWriter, r *http.Request, params PostBroadcastParams)
+	// PatchBroadcastRead 标记群发已读
+	// (PATCH /api/broadcasts/{id}/read)
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
+	PatchBroadcastRead(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PatchBroadcastReadParams)
 	// GetBulletins 公告列表
 	// (GET /api/bulletins)
 	GetBulletins(w http.ResponseWriter, r *http.Request, params GetBulletinsParams)
@@ -5385,6 +5539,164 @@ func (siw *ServerInterfaceWrapper) GetAchievements(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetAchievements(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetBroadcasts operation middleware
+func (siw *ServerInterfaceWrapper) GetBroadcasts(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetBroadcastsParams
+
+	// ------------- Optional query parameter "scope" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "scope", r.URL.Query(), &params.Scope, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "scope"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "scope", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetBroadcasts(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PostBroadcast operation middleware
+func (siw *ServerInterfaceWrapper) PostBroadcast(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PostBroadcastParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostBroadcast(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PatchBroadcastRead operation middleware
+func (siw *ServerInterfaceWrapper) PatchBroadcastRead(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PatchBroadcastReadParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PatchBroadcastRead(w, r, id, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -6634,9 +6946,9 @@ func (siw *ServerInterfaceWrapper) DeleteCultureArticle(w http.ResponseWriter, r
 	// Parameter object where we will unmarshal all parameters from the context
 	var params DeleteCultureArticleParams
 
-	// ------------- Required query parameter "confirm_title" -------------
+	// ------------- Optional query parameter "confirm_title" -------------
 
-	err = runtime.BindQueryParameterWithOptions("form", true, true, "confirm_title", r.URL.Query(), &params.ConfirmTitle, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "confirm_title", r.URL.Query(), &params.ConfirmTitle, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
 	if err != nil {
 		var requiredError *runtime.RequiredParameterError
 		if errors.As(err, &requiredError) {
@@ -10896,6 +11208,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/conversations/{id}", wrapper.PatchConversation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/conversations/{id}/messages", wrapper.GetConversationMessages)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/conversations/{id}/messages", wrapper.PostConversationMessage)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/broadcasts", wrapper.GetBroadcasts)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/broadcasts", wrapper.PostBroadcast)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/broadcasts/{id}/read", wrapper.PatchBroadcastRead)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/content/unread-counts", wrapper.GetContentUnreadCounts)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/export-jobs", wrapper.GetExportJobs)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/export-jobs", wrapper.PostExportJob)
@@ -10969,6 +11284,244 @@ func (response GetAchievements401ApplicationProblemPlusJSONResponse) VisitGetAch
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBroadcastsRequestObject struct {
+	Params GetBroadcastsParams
+}
+
+type GetBroadcastsResponseObject interface {
+	VisitGetBroadcastsResponse(w http.ResponseWriter) error
+}
+
+type GetBroadcasts200JSONResponse BroadcastsPage
+
+func (response GetBroadcasts200JSONResponse) VisitGetBroadcastsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBroadcasts400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetBroadcasts400ApplicationProblemPlusJSONResponse) VisitGetBroadcastsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBroadcasts401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetBroadcasts401ApplicationProblemPlusJSONResponse) VisitGetBroadcastsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetBroadcasts403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetBroadcasts403ApplicationProblemPlusJSONResponse) VisitGetBroadcastsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostBroadcastRequestObject struct {
+	Params PostBroadcastParams
+	Body   *PostBroadcastJSONRequestBody
+}
+
+type PostBroadcastResponseObject interface {
+	VisitPostBroadcastResponse(w http.ResponseWriter) error
+}
+
+type PostBroadcast202ResponseHeaders struct {
+	Location   *string
+	RetryAfter *int
+}
+
+type PostBroadcast202JSONResponse struct {
+	Body    Broadcast
+	Headers PostBroadcast202ResponseHeaders
+}
+
+func (response PostBroadcast202JSONResponse) VisitPostBroadcastResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.Location != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Location", *response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Location: %w", err)
+			}
+			w.Header().Set("Location", v)
+		}
+	}
+	if response.Headers.RetryAfter != nil {
+		{
+			v, err := runtime.StyleParamWithOptions("simple", false, "Retry-After", *response.Headers.RetryAfter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "integer", Format: ""})
+			if err != nil {
+				return fmt.Errorf("error styling response header Retry-After: %w", err)
+			}
+			w.Header().Set("Retry-After", v)
+		}
+	}
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostBroadcast400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PostBroadcast400ApplicationProblemPlusJSONResponse) VisitPostBroadcastResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostBroadcast401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PostBroadcast401ApplicationProblemPlusJSONResponse) VisitPostBroadcastResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostBroadcast403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response PostBroadcast403ApplicationProblemPlusJSONResponse) VisitPostBroadcastResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchBroadcastReadRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params PatchBroadcastReadParams
+}
+
+type PatchBroadcastReadResponseObject interface {
+	VisitPatchBroadcastReadResponse(w http.ResponseWriter) error
+}
+
+type PatchBroadcastRead200JSONResponse BroadcastReadResult
+
+func (response PatchBroadcastRead200JSONResponse) VisitPatchBroadcastReadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchBroadcastRead400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PatchBroadcastRead400ApplicationProblemPlusJSONResponse) VisitPatchBroadcastReadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchBroadcastRead401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PatchBroadcastRead401ApplicationProblemPlusJSONResponse) VisitPatchBroadcastReadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchBroadcastRead404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response PatchBroadcastRead404ApplicationProblemPlusJSONResponse) VisitPatchBroadcastReadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -20614,6 +21167,21 @@ type StrictServerInterface interface {
 	// GetAchievements 成就定义与进度
 	// (GET /api/achievements)
 	GetAchievements(ctx context.Context, request GetAchievementsRequestObject) (GetAchievementsResponseObject, error)
+	// GetBroadcasts 群发消息中心
+	// (GET /api/broadcasts)
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
+	GetBroadcasts(ctx context.Context, request GetBroadcastsRequestObject) (GetBroadcastsResponseObject, error)
+	// PostBroadcast 发送群发（staff，异步投递）
+	// (POST /api/broadcasts)
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
+	PostBroadcast(ctx context.Context, request PostBroadcastRequestObject) (PostBroadcastResponseObject, error)
+	// PatchBroadcastRead 标记群发已读
+	// (PATCH /api/broadcasts/{id}/read)
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
+	PatchBroadcastRead(ctx context.Context, request PatchBroadcastReadRequestObject) (PatchBroadcastReadResponseObject, error)
 	// GetBulletins 公告列表
 	// (GET /api/bulletins)
 	GetBulletins(ctx context.Context, request GetBulletinsRequestObject) (GetBulletinsResponseObject, error)
@@ -20993,6 +21561,92 @@ func (sh *strictHandler) GetAchievements(w http.ResponseWriter, r *http.Request)
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetAchievementsResponseObject); ok {
 		if err := validResponse.VisitGetAchievementsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetBroadcasts operation middleware
+func (sh *strictHandler) GetBroadcasts(w http.ResponseWriter, r *http.Request, params GetBroadcastsParams) {
+	var request GetBroadcastsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetBroadcasts(ctx, request.(GetBroadcastsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetBroadcasts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetBroadcastsResponseObject); ok {
+		if err := validResponse.VisitGetBroadcastsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PostBroadcast operation middleware
+func (sh *strictHandler) PostBroadcast(w http.ResponseWriter, r *http.Request, params PostBroadcastParams) {
+	var request PostBroadcastRequestObject
+
+	request.Params = params
+
+	var body PostBroadcastJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PostBroadcast(ctx, request.(PostBroadcastRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PostBroadcast")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PostBroadcastResponseObject); ok {
+		if err := validResponse.VisitPostBroadcastResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PatchBroadcastRead operation middleware
+func (sh *strictHandler) PatchBroadcastRead(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PatchBroadcastReadParams) {
+	var request PatchBroadcastReadRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PatchBroadcastRead(ctx, request.(PatchBroadcastReadRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PatchBroadcastRead")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PatchBroadcastReadResponseObject); ok {
+		if err := validResponse.VisitPatchBroadcastReadResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

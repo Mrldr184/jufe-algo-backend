@@ -58,10 +58,13 @@ func TestCultureHardDeleteIntegration(t *testing.T) {
 		t.Fatalf("honor reference before delete = %d, want 1", rows)
 	}
 
-	// 非作者学生 -> 403；标题不符 -> 422；两者都不得删行。
+	// 非作者学生 -> 403；标题不符 -> 422；缺 confirm_title -> 422（参数在契约里可选，
+	// 服务端仍强制）；三者都不得删行。
 	requireProblem(t, deleteCultureArticle(t, s, liker, articleID, title),
 		http.StatusForbidden, "PERMISSION_DENIED")
 	requireProblem(t, deleteCultureArticle(t, s, teacher, articleID, title+"（副本）"),
+		http.StatusUnprocessableEntity, "UNPROCESSABLE")
+	requireProblem(t, s.doJSON(t, http.MethodDelete, "/api/culture/articles/"+articleID, teacher, nil),
 		http.StatusUnprocessableEntity, "UNPROCESSABLE")
 	if rows := s.countRows(t, "SELECT count(*) FROM culture.articles WHERE id = $1", articleID); rows != 1 {
 		t.Fatalf("articles after rejected deletes = %d, want 1", rows)
