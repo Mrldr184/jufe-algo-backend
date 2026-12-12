@@ -259,7 +259,7 @@
 | culture.honor_write | 隐 | 隐 | 显 | 显 | P27 |
 | bulletin.write | 隐 | 显 | 显 | 显 | P28；A10 |
 | conversation.read_write | 显 | 显 | 显 | 显 | P29（仅本人会话） |
-| broadcast.send | 隐 | 隐 | 隐 | 隐 | 消息中心已下线（08 §2.14）：无入口、无页面；策略行只留在后端 |
+| broadcast.send | 隐 | 隐 | 隐 | 隐 | 前端无入口、无页面（消息中心已下线）；后端 `/api/broadcasts*` 标 `deprecated` 过渡保留（08 §2.14） |
 | statistics.read | 显 | 显 | 显 | 显 | P04/P05/P06/P13/P14 |
 | export.create_self | 显 | 显 | 显 | **隐** | P11/P07（T 不显示） |
 | export.create_class_team_task | 隐 | 显（自班） | 显 | 显 | 导出弹窗（P18、A06） |
@@ -294,12 +294,12 @@
 | `POST /api/problems/resolve` | **P19**（任务项粘贴解析） | 否 | 否 | 纯函数解析，无写库 |
 | `/api/tasks*`、`/api/task-targets/*`、`/api/task-badge-counts` | P17、P18、P19、A09 | 是 | 否 | ARCHIVED 只读快照 |
 | `/api/culture/*` | P12、P23、P24、P25、P26、A01、A08 | 是 | 否 | 图片 ≤2MB |
-| `/api/bulletins*`、`/api/conversations*`、`GET /api/content/unread-counts` | P04（首页最新 3 条）、P28、P29、A02、A10 | 是（消息） | 可选（未读轮询） | 私信完整会话；群发接口已下线 |
+| `/api/bulletins*`、`/api/conversations*`、`GET /api/content/unread-counts` | P04（首页最新 3 条）、P28、P29、A02、A10 | 是（消息） | 可选（未读轮询） | 私信完整会话；`/api/broadcasts*` 已弃用且前端不调用 |
 | `/api/export-jobs*` | P11、P18、A06 | 是 | **是** | job 轮询 + Retry-After；Idempotency-Key 必填 |
 | `/api/operation-logs`、`/api/system-configs/{key}` | A11 | 是（日志） | 否 | 配置保存确认 |
 | `/healthz` | A11、全局维护态判定 | 否 | 否 | 仅本机/内网；前端只读 |
 
-**无前端调用方的资源**：全部 `/api/plugin/*`（公开，仅脚本）。**无资源对应的页面**：P09、P31、P32。
+**无前端调用方的资源**：全部 `/api/plugin/*`（公开，仅脚本）、`/api/broadcasts*`（已弃用，前端无入口）。**无资源对应的页面**：P09、P31、P32。
 
 ---
 

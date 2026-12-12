@@ -8,12 +8,13 @@
 
 ## 未发布（文化硬删除 + 名单单条新增 + 记住我 + 消息中心下线）
 
-文化文章删除不再只是归档；后台加一个人不必再做 Excel；登录可选「记住我」；群发（消息中心）接口下线。
+文化文章删除不再只是归档；后台加一个人不必再做 Excel；登录可选「记住我」；群发（消息中心）接口弃用并过渡保留一个版本。
 
-- **文化文章改硬删除（CUL，契约 breaking）**：`DELETE /api/culture/articles/{id}` 从「PUBLISHED→ARCHIVED」改为物理删除——`likes` / `favorites` 由外键级联，荣誉墙条目保留并同事务把 `honors.article_id` 置 NULL，封面资产在已无任何引用时事务提交后 best-effort 删除元数据与磁盘文件。新增必填 query `confirm_title`（去首尾空白须与标题完全一致，否则 422），**鉴权先于标题比对**；作者本人或 staff 可删、**任何状态可删**、重复删/不存在 404（不做 204 幂等）、不再声明 409。ARCHIVED 成为历史状态，列表契约注明「不再产生该状态」。
+- **文化文章改硬删除（CUL，语义变更）**：`DELETE /api/culture/articles/{id}` 从「PUBLISHED→ARCHIVED」改为物理删除——`likes` / `favorites` 由外键级联，荣誉墙条目保留并同事务把 `honors.article_id` 置 NULL，封面资产在已无任何引用时事务提交后 best-effort 删除元数据与磁盘文件。新增 query `confirm_title`（契约层声明为**可选**以免引入新的必填参数；**服务端强制**：缺失或去首尾空白后与标题不一致一律 422 且不删行），**鉴权先于标题比对**；作者本人或 staff 可删、**任何状态可删**、重复删/不存在 404（不做 204 幂等）、不再声明 409。ARCHIVED 成为历史状态，列表契约注明「不再产生该状态」。
 - **名单支持单条新增（ORG，仅 ADMIN）**：`POST /api/roster-students` 写一行名单（学号 10 位原样校验；两个班级列可各自为空但不能同时为空；班级须存在、ACTIVE 且类型匹配；学号已存在 409、**不做 upsert**），**不建账号 / 不自动建班 / 不写导入日志**；已认领学号同事务 upsert 归属并同步账号姓名（ADR-024），审计 `admin.roster.student.create`。
 - **登录「记住我」（IAM，ADR-030）+ 过期会话清理接线**：`POST /api/auth/session` 新增可选 `remember`（缺省 false）。true → 持久 Cookie（Max-Age ≈ 7 天、空闲 7 天滑动、绝对 30 天）；false → 会话 Cookie（无 Max-Age、空闲 30 分钟滑动、绝对 7 天）。`serve` 启动后每 60 秒删除过期会话行（此前清理函数没有调用方）。会话 payload 增加 `remember` / `login_at` 两个键。
-- **消息中心（群发）接口下线（CNT，契约 breaking）**：删除 `/api/broadcasts` 的 3 个 operation（列表 / 创建 / 标已读）与 5 个 schema，生成物同步缩减，对应 handler 删除、剩余未读数 handler 独立成文件。域内用例、表、River fan-out 作业、`authz.BroadcastSend` 与 `content.broadcast.send` 审计**保留**以支撑历史行与删号清理——没有 HTTP 入口即不会产生新群发。`GET /api/content/unread-counts` 保留，`broadcasts` 键只统计历史投递行。
+- **消息中心（群发）接口弃用（CNT，过渡保留）**：`/api/broadcasts` 的 3 个 operation（列表 / 创建 / 标已读）与 5 个 schema 原样保留，并在契约标记 `deprecated: true`；handler、投影与游标 helper 一并保留，接口行为不变（学生 403、staff 创建 202）。产品层已下线：前端无消息中心与群发入口，旧 `/messages/notifications` 跳公告页、`/broadcasts/new` 跳发布公告。域内用例、表、River fan-out 作业、`authz.BroadcastSend` 与 `content.broadcast.send` 审计全部保留；`GET /api/content/unread-counts` 的 `broadcasts` 键按投递未读数计算。下一版本随前后端协同删除这 3 个 operation。
+
 ## 未发布（名单管理 + 任务硬删除）
 
 后台名单从「只能导入」补上浏览、逐行纠错与按作用域清空；任务新增不可逆的硬删除入口。
