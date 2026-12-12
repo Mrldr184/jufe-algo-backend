@@ -13,6 +13,18 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countChecksByTask = `-- name: CountChecksByTask :one
+SELECT count(*) FROM task.task_checks WHERE task_id = $1::uuid
+`
+
+// 删除前摘要用：只 COUNT，不拉行（成员 × 题项上限 500×50）。
+func (q *Queries) CountChecksByTask(ctx context.Context, taskID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countChecksByTask, taskID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteTaskCheck = `-- name: DeleteTaskCheck :execrows
 DELETE FROM task.task_checks
 WHERE task_id = $1::uuid

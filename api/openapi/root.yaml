@@ -94,6 +94,12 @@ paths:
     $ref: './private.yaml#/paths/~1api~1roster-imports'
   /api/roster-templates:
     $ref: './private.yaml#/paths/~1api~1roster-templates'
+  /api/roster-students:
+    $ref: './private.yaml#/paths/~1api~1roster-students'
+  /api/roster-students/{studentId}:
+    $ref: './private.yaml#/paths/~1api~1roster-students~1{studentId}'
+  /api/roster-clear:
+    $ref: './private.yaml#/paths/~1api~1roster-clear'
   # ---- OJI / 插件（W3 批 2）----
   /api/oj-accounts:
     $ref: './private.yaml#/paths/~1api~1oj-accounts'

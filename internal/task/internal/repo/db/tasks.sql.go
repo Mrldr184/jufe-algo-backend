@@ -40,7 +40,7 @@ type CreateTaskParams struct {
 }
 
 // TASK 任务主体（task.tasks）：ACTIVE→ARCHIVED 单向状态机（08 §3）。
-// 归档只改状态、不物理删除；CAS 语义由 WHERE status='ACTIVE' 保证（R-W4-5）。
+// 归档只改状态；删除是物理删除（级联 4 张子表），归档≠删除。CAS 语义由 WHERE status='ACTIVE' 保证（R-W4-5）。
 func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (TaskTask, error) {
 	row := q.db.QueryRow(ctx, createTask,
 		arg.ID,
@@ -67,6 +67,20 @@ func (q *Queries) CreateTask(ctx context.Context, arg CreateTaskParams) (TaskTas
 		&i.UpdatedAt,
 	)
 	return i, err
+}
+
+const deleteTask = `-- name: DeleteTask :execrows
+DELETE FROM task.tasks WHERE id = $1::uuid
+`
+
+// 硬删除（负责人拍板）：4 张子表外键全部 ON DELETE CASCADE
+// （task_items → task_checks 由复合 FK 传递），任务域外无外键引用 task.*。
+func (q *Queries) DeleteTask(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteTask, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const getTaskByID = `-- name: GetTaskByID :one

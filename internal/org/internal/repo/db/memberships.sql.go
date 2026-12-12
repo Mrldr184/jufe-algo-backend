@@ -11,6 +11,63 @@ import (
 	"github.com/google/uuid"
 )
 
+const clearAdminMemberships = `-- name: ClearAdminMemberships :execrows
+UPDATE org.memberships SET admin_class_id = NULL, updated_at = now()
+WHERE admin_class_id IS NOT NULL
+  AND ($1::uuid IS NULL OR admin_class_id = $1::uuid)
+`
+
+// 清空行政班归属（行保留）：class_id 为空表示清空全部行政班归属。
+func (q *Queries) ClearAdminMemberships(ctx context.Context, classID *uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, clearAdminMemberships, classID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const clearAdminMembershipsByUserIDs = `-- name: ClearAdminMembershipsByUserIDs :execrows
+UPDATE org.memberships SET admin_class_id = NULL, updated_at = now()
+WHERE admin_class_id IS NOT NULL AND user_id = ANY($1::uuid[])
+`
+
+// 只清命中学生的账号归属（keyword 作用域 / 单行删除），避免误伤同班其他成员。
+func (q *Queries) ClearAdminMembershipsByUserIDs(ctx context.Context, userIds []uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, clearAdminMembershipsByUserIDs, userIds)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const clearElectiveMemberships = `-- name: ClearElectiveMemberships :execrows
+UPDATE org.memberships SET elective_class_id = NULL, updated_at = now()
+WHERE elective_class_id IS NOT NULL
+  AND ($1::uuid IS NULL OR elective_class_id = $1::uuid)
+`
+
+// 清空选课班归属（行保留）：class_id 为空表示清空全部选课班归属。
+func (q *Queries) ClearElectiveMemberships(ctx context.Context, classID *uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, clearElectiveMemberships, classID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const clearElectiveMembershipsByUserIDs = `-- name: ClearElectiveMembershipsByUserIDs :execrows
+UPDATE org.memberships SET elective_class_id = NULL, updated_at = now()
+WHERE elective_class_id IS NOT NULL AND user_id = ANY($1::uuid[])
+`
+
+func (q *Queries) ClearElectiveMembershipsByUserIDs(ctx context.Context, userIds []uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, clearElectiveMembershipsByUserIDs, userIds)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const countAdminMembers = `-- name: CountAdminMembers :one
 SELECT count(*) FROM org.memberships WHERE admin_class_id = $1::uuid
 `

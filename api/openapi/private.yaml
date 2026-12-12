@@ -26,6 +26,8 @@ tags:
     description: ORG：班级列表/创建/详情/更新/归档/成员/合并。
   - name: roster-imports
     description: ORG：名单导入（multipart，上传即生效）、导入日志列表、模板下载。
+  - name: roster-students
+    description: ORG：名单学生浏览/纠错/单行删除/批量清空（ADMIN-only，含学号）。
   - name: teams
     description: TEAM：团队/成员/申请/转让（W3+）。
   - name: oj-accounts
@@ -84,7 +86,7 @@ paths:
         - name: keyword
           in: query
           required: false
-          description: 模糊匹配 username / name / student_id（忽略前后空白）。
+          description: 模糊匹配 username / name / student_id（忽略前后空白）；% 与 _ 按字面匹配（不当作通配符）。
           schema:
             type: string
             maxLength: 64
@@ -555,6 +557,171 @@ paths:
           $ref: './components/errors.yaml#/responses/Unauthenticated'
         '403':
           $ref: './components/errors.yaml#/responses/Forbidden'
+  # ── roster-students（ORG）───────────────────────────────────────────────
+  /api/roster-students:
+    get:
+      operationId: getRosterStudents
+      tags: [roster-students]
+      summary: 名单学生列表（管理员）
+      description: |
+        浏览 org.students（名单事实源；ADMIN-only，返回学号，08 §0.1 roster.read）。
+        kind=ADMIN 表示「有行政班归属」、ELECTIVE 表示「有选课班归属」；同一学生两个班都有时会同时出现在两种筛选里。
+        kind 与 class_id 同时给出时班级类型必须与 kind 一致（否则 422 UNPROCESSABLE）；只给 class_id 时按该班所在列过滤。
+        keyword 匹配 10 位学号前缀或姓名包含（trim 后 1..32 字符）。
+        排序固定 student_id ASC（主键 keyset，游标不透明）；不返回 total（00 §5.1 #5）。
+        claimed/account 由 IAM Reader 批量解析（student_id -> user_id -> 摘要），不 join iam schema（ADR-019）。
+      parameters:
+        - $ref: './components/pagination.yaml#/parameters/Limit'
+        - $ref: './components/pagination.yaml#/parameters/Cursor'
+        - name: kind
+          in: query
+          required: false
+          description: 按当前归属班型过滤。
+          schema:
+            $ref: './components/enums.yaml#/RosterKind'
+        - name: class_id
+          in: query
+          required: false
+          description: 按具体班级过滤（与 kind 同时给出时类型必须与 kind 一致）。
+          schema:
+            type: string
+            format: uuid
+        - name: keyword
+          in: query
+          required: false
+          description: 学号前缀或姓名包含；trim 后 1..32 字符。% 与 _ 按字面匹配（不当作通配符）。
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 32
+      responses:
+        '200':
+          description: 名单学生页
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RosterStudentsPage'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+        '422':
+          $ref: './components/errors.yaml#/responses/Unprocessable'
+  /api/roster-students/{studentId}:
+    parameters:
+      - name: studentId
+        in: path
+        required: true
+        description: 10 位学号（名单主键；不可修改）。
+        schema:
+          type: string
+          pattern: '^[0-9]{10}$'
+    put:
+      operationId: putRosterStudent
+      tags: [roster-students]
+      summary: 修改一个名单学生（管理员，整行替换）
+      description: |
+        整行替换；学生不存在 404 NOT_FOUND。学号不可改：请求体没有 student_id 字段，出现未声明字段或缺失必填字段按严格解码 400。
+        两个班级列必须出现、可各自为 null，但不能同时为 null（422）；班级必须存在、ACTIVE、且类型与列匹配（admin_class_id 只收 ADMIN 班），
+        否则 422 UNPROCESSABLE（08 口径：名单指向缺失/归档班级是 422）。
+        已认领学生：同一事务重写 org.memberships 两列；姓名变化时同一事务同步 iam.users.name（NameSyncer：名单是姓名的唯一来源）。
+        写审计 admin.roster.student.update。幂等：同一请求体重复提交结果不变。下一次导入仍会按名单覆盖同 kind 字段。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RosterStudentUpdateRequest'
+      responses:
+        '200':
+          description: 修改后的名单学生
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RosterStudent'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+        '422':
+          $ref: './components/errors.yaml#/responses/Unprocessable'
+    delete:
+      operationId: deleteRosterStudent
+      tags: [roster-students]
+      summary: 删除一个名单学生（管理员，物理删除，破坏性）
+      description: |
+        物理删除 org.students 一行（名单行没有软删列/状态）。
+        已认领学生：iam.users 账号保留；同一事务把 org.memberships 两列置 NULL（行保留），避免遗留指向班级的投影。
+        删除后该学生无法再「认领」（名单里已无此人），重新导入会按导入 kind 重建行并恢复对应归属（另一列不会自动恢复）。
+        班级不删不归档（仍走 DELETE /api/classes/{id}）；导入日志不动。写审计 admin.roster.student.delete。
+        幂等：效果幂等；学号不存在（含重复删除）返回 404 NOT_FOUND。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      responses:
+        '204':
+          description: 已删除（无响应体）
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+  /api/roster-clear:
+    post:
+      operationId: postRosterClear
+      tags: [roster-students]
+      summary: 批量清空名单归属 / 删除名单行（管理员，破坏性）
+      description: |
+        作用域 = kind（必填）+ class_id（可选）+ keyword（可选）。一次只处理一个班型列。
+        mode=DETACH（默认）：把作用域内的该班型列置 NULL；置空后两列都为 NULL 的行被物理删除
+        （CHECK ck_students_has_class 不允许无班行）；memberships 对应列置 NULL（行保留，账号保留）；
+        org.classes / org.roster_imports / iam.users 一律 0 行改动。
+        mode=DELETE_ROWS：直接物理删除作用域内的名单行（不保留另一班归属），并清空这些学生账号的 memberships 两列。
+        dry_run=true 只统计不写库，响应结构相同（供 UI 二次确认展示）。
+        与导入共用同一把 advisory lock，不会与导入交错；幂等：重复调用返回 200 + 全 0 计数。
+        class_id 不存在 404；class_id 已归档 409 FAILED_PRECONDITION（归档班必为 0 引用，清空无意义）；
+        class_id 类型与 kind 不一致 422 UNPROCESSABLE；keyword 非法 400。
+        keyword 的 % 与 _ 按字面匹配（不当作 LIKE 通配符）：输入 % 只命中姓名/学号里真含 % 的行，不会清空整档名单。
+        写审计 admin.roster.clear（一次请求一条，含 scope 与计数，不含姓名）。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RosterClearRequest'
+      responses:
+        '200':
+          description: 清空/删除结果（dry_run 时是预演计数）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RosterClearResult'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+        '409':
+          $ref: './components/errors.yaml#/responses/FailedPrecondition'
+        '422':
+          $ref: './components/errors.yaml#/responses/Unprocessable'
   # ── OJD：submissions ──────────────────────────────────────────────────
   /api/submissions:
     get:
@@ -1527,7 +1694,7 @@ paths:
       summary: 创建任务
       description: |
         targets（CLASS/TEAM/USER 混选）+ items（PROBLEM/COUNT/MANUAL），201 + Location: /api/tasks/{id}。
-        权限（08 §0.1）：学生仅 target=自己；助教限本人选班班（CLASS 且本班）；组长限本队；
+        权限（08 §0.1）：学生仅 target=自己；助教限本人选课班（CLASS 且本班）；组长限本队；
         教师/管理员不限。目标对象不存在 404；对无权对象布置 403。
         校验上限（422 UNPROCESSABLE，R-W4-12）：标题 1..200；due_at>start_at 且跨度≤366 天；
         items≤50；targets≤50；题项字段必须与 type 匹配。
@@ -1633,6 +1800,41 @@ paths:
           $ref: './components/errors.yaml#/responses/FailedPrecondition'
         '422':
           $ref: './components/errors.yaml#/responses/Unprocessable'
+    delete:
+      operationId: deleteTask
+      tags: [tasks]
+      summary: 删除任务（硬删除，不可逆）
+      description: |
+        **不可逆**：物理删除 task.tasks 行，级联删除 task_items / task_targets / task_checks / task_archives
+        （四张子表外键均 ON DELETE CASCADE，07 §3.7）。删除后该任务从任务列表、红点、对象汇总、统计中消失；
+        任务侧唯一的人为数据 task_checks（人工确认/覆盖）一并消失；PROBLEM/COUNT 的判定证据在 OJD 提交流水，不受影响。
+        已生成的导出文件不受影响（24h 内仍可下载）；排队中/运行中的 TASK 导出将以 FAILED + error_code=TARGET_UNAVAILABLE 结束（08 §2.15-2）。
+        权限（08 §0.1 task.update_archive，复用同一动作）：创建者本人或 ADMIN；助教/教师仅本人创建的任务，无班级范围谓词；ARCHIVED 任务也可删。
+        confirm_title 必须与任务标题（去首尾空白）完全一致，否则 422 UNPROCESSABLE（防误触，与解散团队 confirm_name 同口径）。
+        重复删除同一 id 返回 404 NOT_FOUND（硬删除无残留行，不做 204 幂等）。归档仍走 POST /api/tasks/{id}/archive（归档≠删除）。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+        - name: confirm_title
+          in: query
+          required: true
+          description: 二次确认：必须与任务标题完全一致（去首尾空白）。
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 200
+      responses:
+        '204':
+          description: 已删除（无响应体）；再次删除同一 id 返回 404。
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+        '422':
+          $ref: './components/errors.yaml#/responses/Unprocessable'
   /api/tasks/{id}/archive:
     parameters:
       - name: id
@@ -1685,7 +1887,7 @@ paths:
       description: |
         返回完成人数、完成率与题项级完成数。ACTIVE 实时判定（唯一入口 Judge()）；
         ARCHIVED 只读归档快照（from_snapshot=true），不重新判定、不解析成员（R-W4-4）。
-        权限：创建者/staff；助教仅本人选班班；学生 403（08 §0.1 task.stats_export）。
+        权限：创建者/staff；助教仅本人选课班；学生 403（08 §0.1 task.stats_export）。
       responses:
         '200':
           description: 任务统计
@@ -1751,7 +1953,7 @@ paths:
         checked=true 写入 task_checks（人工确认优先于自动判定）；checked=false 删除该行（撤销后回自动判定）。
         仅 MANUAL 题项接受（PROBLEM/COUNT 返回 422 UNPROCESSABLE）；user_id 必须是任务当前成员（否则 404）；
         题项必须属于该任务（否则 404）。ARCHIVED 任务返回 409 FAILED_PRECONDITION。
-        权限（08 §0.1 task.manual_check）：教师/管理员；助教仅本人选班班；学生 403。
+        权限（08 §0.1 task.manual_check）：教师/管理员；助教仅本人选课班；学生 403。
       parameters:
         - $ref: './components/security.yaml#/parameters/CsrfToken'
       requestBody:
@@ -3412,7 +3614,7 @@ paths:
         创建一次历史做题记录导出（export.export_jobs），立即返回 202 + Location + Retry-After，不等文件生成
         （08 §2.15 #1）。文件只来自真实提交流水（零假行）。
         权限（08 §0.1）：export.create_self（STUDENT/ASSISTANT/ADMIN）只能导出本人；
-        export.create_class_team_task（ASSISTANT/ADMIN/TEACHER）可导出 CLASS/TEAM/TASK，助教限本人选班班；
+        export.create_class_team_task（ASSISTANT/ADMIN/TEACHER）可导出 CLASS/TEAM/TASK，助教限本人选课班；
         TEACHER 无 OJ 数据，USER 目标一律 403。目标不存在、不可见或超出允许范围统一 403 PERMISSION_DENIED
         （不泄露资源存在性）。
 
@@ -4217,6 +4419,175 @@ components:
               type: array
               items:
                 $ref: '#/components/schemas/RosterImport'
+
+    RosterStudent:
+      type: object
+      description: 名单学生（org.students）+ 当前归属投影；ADMIN-only（含学号，08 §0.1）。
+      required: [student_id, name, college, major, claimed, created_at, updated_at]
+      additionalProperties: false
+      properties:
+        student_id:
+          type: string
+          pattern: '^[0-9]{10}$'
+          description: 10 位学号（主键，不可改）。
+        name:
+          type: string
+          maxLength: 64
+        college:
+          type: string
+          maxLength: 128
+          description: 学院；空串表示未填写。
+        major:
+          type: string
+          maxLength: 128
+          description: 专业；空串表示未填写。
+        admin_class:
+          description: 当前行政班；没有时为 null。
+          oneOf:
+            - $ref: '#/components/schemas/ClassRef'
+            - type: 'null'
+        elective_class:
+          description: 当前选课班；没有时为 null。
+          oneOf:
+            - $ref: '#/components/schemas/ClassRef'
+            - type: 'null'
+        claimed:
+          type: boolean
+          description: 是否存在未删除的 iam.users 账号（student_id 相同）；由 IAM Reader 批量解析。
+        account:
+          description: 已认领账号摘要；未认领为 null。
+          oneOf:
+            - $ref: '#/components/schemas/RosterStudentAccount'
+            - type: 'null'
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    RosterStudentAccount:
+      type: object
+      description: 名单行对应的账号摘要（只读，来自 IAM；不返回姓名/学号副本）。
+      required: [id, username]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+    RosterStudentUpdateRequest:
+      type: object
+      description: |
+        整行替换。学号不可改：请求体没有 student_id 字段（出现未声明字段或缺失必填字段 → 400）。
+        两个班级列必须出现、可各自为 null，但不能同时为 null（422）。
+      required: [name, college, major, admin_class_id, elective_class_id]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+          description: 姓名（1..64）；名单是姓名的唯一来源。
+        college:
+          type: string
+          maxLength: 128
+          description: 学院；空串表示未填写。
+        major:
+          type: string
+          maxLength: 128
+          description: 专业；空串表示未填写。
+        admin_class_id:
+          type: [string, 'null']
+          format: uuid
+          description: 行政班 id（必须是 ACTIVE 的 ADMIN 班）；null 表示清除该归属。
+        elective_class_id:
+          type: [string, 'null']
+          format: uuid
+          description: 选课班 id（必须是 ACTIVE 的 ELECTIVE 班）；null 表示清除该归属。
+    RosterClearMode:
+      type: string
+      description: |
+        DETACH：清空该班型列（置 NULL），两列都为 NULL 的行随之删除；账号与班级保留。
+        DELETE_ROWS：直接物理删除名单行（另一班归属一并丢失）；账号保留、归属两列清空。
+      enum: [DETACH, DELETE_ROWS]
+      example: DETACH
+    RosterClearScope:
+      type: object
+      description: 生效的作用域（响应回显）。
+      required: [kind]
+      additionalProperties: false
+      properties:
+        kind:
+          $ref: '#/components/schemas/RosterKind'
+        class_id:
+          type: [string, 'null']
+          format: uuid
+        keyword:
+          type: [string, 'null']
+    RosterClearRequest:
+      type: object
+      description: 批量清空/删除的作用域（kind 必填；一次只处理一个班型列）。
+      required: [kind, mode]
+      additionalProperties: false
+      properties:
+        kind:
+          $ref: '#/components/schemas/RosterKind'
+        class_id:
+          type: [string, 'null']
+          format: uuid
+          description: 限定到一个班级；null 或省略表示该班型全部名单。
+        keyword:
+          type: [string, 'null']
+          minLength: 1
+          maxLength: 32
+          description: 只收窄名单行（学号前缀或姓名包含），trim 后 1..32 字符；% 与 _ 按字面匹配（不当作通配符）。
+        mode:
+          $ref: '#/components/schemas/RosterClearMode'
+        dry_run:
+          type: boolean
+          default: false
+          description: true 只统计不写库；false（默认）执行并返回实际计数。
+    RosterClearResult:
+      type: object
+      description: 一次清空/删除的计数；dry_run=true 时是预演计数（未写库）。
+      required: [scope, dry_run, matched_rows, detached_rows, deleted_rows, memberships_cleared, claimed_rows]
+      additionalProperties: false
+      properties:
+        scope:
+          $ref: '#/components/schemas/RosterClearScope'
+        dry_run:
+          type: boolean
+        matched_rows:
+          type: integer
+          minimum: 0
+          description: 命中的名单行数。
+        detached_rows:
+          type: integer
+          minimum: 0
+          description: 保留行、清空该班型列的条数（DETACH）。
+        deleted_rows:
+          type: integer
+          minimum: 0
+          description: 物理删除的名单行数。
+        memberships_cleared:
+          type: integer
+          minimum: 0
+          description: 被置 NULL 的 memberships 列数（账号与行都保留）。
+        claimed_rows:
+          type: integer
+          minimum: 0
+          description: 命中行中已认领（存在未删除账号）的行数，仅供确认展示。
+    RosterStudentsPage:
+      description: 游标分页页对象（items 已具体化，link 六字段复用 Page）。
+      allOf:
+        - $ref: './components/page.yaml#/Page'
+        - type: object
+          properties:
+            items:
+              type: array
+              items:
+                $ref: '#/components/schemas/RosterStudent'
 
     Submission:
       type: object

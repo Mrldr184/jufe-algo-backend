@@ -9,6 +9,7 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const countAdminStudents = `-- name: CountAdminStudents :one
@@ -31,6 +32,46 @@ func (q *Queries) CountElectiveStudents(ctx context.Context, classID uuid.UUID) 
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const deleteStudentsByIDs = `-- name: DeleteStudentsByIDs :execrows
+DELETE FROM org.students WHERE student_id = ANY($1::varchar[])
+`
+
+// 名单行物理删除（无软删列）；调用方在同一事务里清空这些学生账号的 memberships 列。
+func (q *Queries) DeleteStudentsByIDs(ctx context.Context, studentIds []string) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteStudentsByIDs, studentIds)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const detachAdminClassesByIDs = `-- name: DetachAdminClassesByIDs :execrows
+UPDATE org.students SET admin_class_id = NULL, updated_at = now()
+WHERE student_id = ANY($1::varchar[])
+`
+
+// 清空行政班归属；两列都为 NULL 的行必须先删掉，否则触发 ck_students_has_class。
+func (q *Queries) DetachAdminClassesByIDs(ctx context.Context, studentIds []string) (int64, error) {
+	result, err := q.db.Exec(ctx, detachAdminClassesByIDs, studentIds)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const detachElectiveClassesByIDs = `-- name: DetachElectiveClassesByIDs :execrows
+UPDATE org.students SET elective_class_id = NULL, updated_at = now()
+WHERE student_id = ANY($1::varchar[])
+`
+
+func (q *Queries) DetachElectiveClassesByIDs(ctx context.Context, studentIds []string) (int64, error) {
+	result, err := q.db.Exec(ctx, detachElectiveClassesByIDs, studentIds)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const getStudentForShare = `-- name: GetStudentForShare :one
@@ -144,6 +185,70 @@ func (q *Queries) ListStudentsByIDs(ctx context.Context, studentIds []string) ([
 	return items, nil
 }
 
+const listStudentsInScope = `-- name: ListStudentsInScope :many
+SELECT student_id, name, college, major, admin_class_id, elective_class_id, created_at, updated_at FROM org.students
+WHERE ($1::text IS NULL
+       OR ($1::text = 'ADMIN' AND admin_class_id IS NOT NULL)
+       OR ($1::text = 'ELECTIVE' AND elective_class_id IS NOT NULL))
+  AND ($2::uuid IS NULL
+       OR admin_class_id = $2::uuid
+       OR elective_class_id = $2::uuid)
+  AND ($3::text IS NULL
+       OR student_id LIKE $3::text || '%' ESCAPE '\'
+       OR name ILIKE '%' || $3::text || '%' ESCAPE '\')
+  AND ($4::varchar IS NULL
+       OR student_id > $4::varchar)
+ORDER BY student_id ASC
+LIMIT $5::int
+`
+
+type ListStudentsInScopeParams struct {
+	Kind            pgtype.Text `json:"kind"`
+	ClassID         *uuid.UUID  `json:"class_id"`
+	Keyword         pgtype.Text `json:"keyword"`
+	BeforeStudentID pgtype.Text `json:"before_student_id"`
+	PageSize        pgtype.Int4 `json:"page_size"`
+}
+
+// 名单浏览 / 清空预演：kind（按当前归属列）+ class_id + keyword 收窄，按 student_id keyset。
+// page_size 为 NULL 表示不限制：清空要一次取全量命中行（表规模 ≤ 数千行，08 §2.4）。
+// keyword 由调用方先转义（\ % _ 按字面），这里用 ESCAPE '\' 把转义字符写死，
+// 否则 keyword 里的 % / _ 会变成通配符 —— 而 postRosterClear 是破坏性接口。
+func (q *Queries) ListStudentsInScope(ctx context.Context, arg ListStudentsInScopeParams) ([]OrgStudent, error) {
+	rows, err := q.db.Query(ctx, listStudentsInScope,
+		arg.Kind,
+		arg.ClassID,
+		arg.Keyword,
+		arg.BeforeStudentID,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []OrgStudent{}
+	for rows.Next() {
+		var i OrgStudent
+		if err := rows.Scan(
+			&i.StudentID,
+			&i.Name,
+			&i.College,
+			&i.Major,
+			&i.AdminClassID,
+			&i.ElectiveClassID,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const moveAdminStudents = `-- name: MoveAdminStudents :execrows
 UPDATE org.students
 SET admin_class_id = $1::uuid,
@@ -230,5 +335,38 @@ type UpdateStudentElectiveParams struct {
 // ELECTIVE 名单：只改选课班，姓名/学院/专业/行政班保持原样。
 func (q *Queries) UpdateStudentElective(ctx context.Context, arg UpdateStudentElectiveParams) error {
 	_, err := q.db.Exec(ctx, updateStudentElective, arg.ElectiveClassID, arg.StudentID)
+	return err
+}
+
+const updateStudentManual = `-- name: UpdateStudentManual :exec
+UPDATE org.students
+SET name = $1,
+    college = $2,
+    major = $3,
+    admin_class_id = $4::uuid,
+    elective_class_id = $5::uuid,
+    updated_at = now()
+WHERE student_id = $6::varchar
+`
+
+type UpdateStudentManualParams struct {
+	Name            string     `json:"name"`
+	College         string     `json:"college"`
+	Major           string     `json:"major"`
+	AdminClassID    *uuid.UUID `json:"admin_class_id"`
+	ElectiveClassID *uuid.UUID `json:"elective_class_id"`
+	StudentID       string     `json:"student_id"`
+}
+
+// 管理员手动纠错：整行替换姓名/学院/专业/两个班级列（学号不可改）。
+func (q *Queries) UpdateStudentManual(ctx context.Context, arg UpdateStudentManualParams) error {
+	_, err := q.db.Exec(ctx, updateStudentManual,
+		arg.Name,
+		arg.College,
+		arg.Major,
+		arg.AdminClassID,
+		arg.ElectiveClassID,
+		arg.StudentID,
+	)
 	return err
 }

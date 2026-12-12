@@ -529,6 +529,24 @@ func (e RankingScope) Valid() bool {
 	}
 }
 
+// Defines values for RosterClearMode.
+const (
+	DELETEROWS RosterClearMode = "DELETE_ROWS"
+	DETACH     RosterClearMode = "DETACH"
+)
+
+// Valid indicates whether the value is a known member of the RosterClearMode enum.
+func (e RosterClearMode) Valid() bool {
+	switch e {
+	case DELETEROWS:
+		return true
+	case DETACH:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RosterImportStatus.
 const (
 	RosterImportStatusFAILED    RosterImportStatus = "FAILED"
@@ -2845,6 +2863,73 @@ type RankingsPage struct {
 	Self  string       `json:"self"`
 }
 
+// RosterClearMode DETACH：清空该班型列（置 NULL），两列都为 NULL 的行随之删除；账号与班级保留。
+// DELETE_ROWS：直接物理删除名单行（另一班归属一并丢失）；账号保留、归属两列清空。
+//
+// Example: DETACH
+type RosterClearMode string
+
+// RosterClearRequest 批量清空/删除的作用域（kind 必填；一次只处理一个班型列）。
+type RosterClearRequest struct {
+	// ClassId 限定到一个班级；null 或省略表示该班型全部名单。
+	ClassId *openapi_types.UUID `json:"class_id"`
+
+	// DryRun true 只统计不写库；false（默认）执行并返回实际计数。
+	DryRun *bool `json:"dry_run,omitempty"`
+
+	// Keyword 只收窄名单行（学号前缀或姓名包含），trim 后 1..32 字符；% 与 _ 按字面匹配（不当作通配符）。
+	Keyword *string `json:"keyword"`
+
+	// Kind 名单类型（org.students / org.roster_imports 的 kind CHECK；与 org.classes.type 同值）。
+	// ADMIN=行政班名单；ELECTIVE=选课班名单。决定这次导入写学生/成员表的哪一列。
+	//
+	//
+	// Example: ADMIN
+	Kind RosterKind `json:"kind"`
+
+	// Mode DETACH：清空该班型列（置 NULL），两列都为 NULL 的行随之删除；账号与班级保留。
+	// DELETE_ROWS：直接物理删除名单行（另一班归属一并丢失）；账号保留、归属两列清空。
+	//
+	//
+	// Example: DETACH
+	Mode RosterClearMode `json:"mode"`
+}
+
+// RosterClearResult 一次清空/删除的计数；dry_run=true 时是预演计数（未写库）。
+type RosterClearResult struct {
+	// ClaimedRows 命中行中已认领（存在未删除账号）的行数，仅供确认展示。
+	ClaimedRows int `json:"claimed_rows"`
+
+	// DeletedRows 物理删除的名单行数。
+	DeletedRows int `json:"deleted_rows"`
+
+	// DetachedRows 保留行、清空该班型列的条数（DETACH）。
+	DetachedRows int  `json:"detached_rows"`
+	DryRun       bool `json:"dry_run"`
+
+	// MatchedRows 命中的名单行数。
+	MatchedRows int `json:"matched_rows"`
+
+	// MembershipsCleared 被置 NULL 的 memberships 列数（账号与行都保留）。
+	MembershipsCleared int `json:"memberships_cleared"`
+
+	// Scope 生效的作用域（响应回显）。
+	Scope RosterClearScope `json:"scope"`
+}
+
+// RosterClearScope 生效的作用域（响应回显）。
+type RosterClearScope struct {
+	ClassId *openapi_types.UUID `json:"class_id"`
+	Keyword *string             `json:"keyword"`
+
+	// Kind 名单类型（org.students / org.roster_imports 的 kind CHECK；与 org.classes.type 同值）。
+	// ADMIN=行政班名单；ELECTIVE=选课班名单。决定这次导入写学生/成员表的哪一列。
+	//
+	//
+	// Example: ADMIN
+	Kind RosterKind `json:"kind"`
+}
+
 // RosterImport 名单导入日志（org.roster_imports）。只记计数与状态，不存文件内容、哈希或差异。
 type RosterImport struct {
 	CreatedAt time.Time `json:"created_at"`
@@ -2947,6 +3032,87 @@ type RosterKind string
 //
 // Example: TEMPLATE
 type RosterSource string
+
+// RosterStudent 名单学生（org.students）+ 当前归属投影；ADMIN-only（含学号，08 §0.1）。
+type RosterStudent struct {
+	// Account 已认领账号摘要；未认领为 null。
+	Account *RosterStudentAccount `json:"account"`
+
+	// AdminClass 当前行政班；没有时为 null。
+	AdminClass *ClassRef `json:"admin_class"`
+
+	// Claimed 是否存在未删除的 iam.users 账号（student_id 相同）；由 IAM Reader 批量解析。
+	Claimed bool `json:"claimed"`
+
+	// College 学院；空串表示未填写。
+	College   string    `json:"college"`
+	CreatedAt time.Time `json:"created_at"`
+
+	// ElectiveClass 当前选课班；没有时为 null。
+	ElectiveClass *ClassRef `json:"elective_class"`
+
+	// Major 专业；空串表示未填写。
+	Major string `json:"major"`
+	Name  string `json:"name"`
+
+	// StudentId 10 位学号（主键，不可改）。
+	StudentId string    `json:"student_id"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// RosterStudentAccount 名单行对应的账号摘要（只读，来自 IAM；不返回姓名/学号副本）。
+type RosterStudentAccount struct {
+	Id       openapi_types.UUID `json:"id"`
+	Username string             `json:"username"`
+}
+
+// RosterStudentUpdateRequest 整行替换。学号不可改：请求体没有 student_id 字段（出现未声明字段或缺失必填字段 → 400）。
+// 两个班级列必须出现、可各自为 null，但不能同时为 null（422）。
+type RosterStudentUpdateRequest struct {
+	// AdminClassId 行政班 id（必须是 ACTIVE 的 ADMIN 班）；null 表示清除该归属。
+	AdminClassId *openapi_types.UUID `json:"admin_class_id"`
+
+	// College 学院；空串表示未填写。
+	College string `json:"college"`
+
+	// ElectiveClassId 选课班 id（必须是 ACTIVE 的 ELECTIVE 班）；null 表示清除该归属。
+	ElectiveClassId *openapi_types.UUID `json:"elective_class_id"`
+
+	// Major 专业；空串表示未填写。
+	Major string `json:"major"`
+
+	// Name 姓名（1..64）；名单是姓名的唯一来源。
+	Name string `json:"name"`
+}
+
+// RosterStudentsPage 游标分页页对象（items 已具体化，link 六字段复用 Page）。
+type RosterStudentsPage struct {
+	// First 第一页 URL。
+	//
+	// Example: /api/users?limit=20
+	First string          `json:"first"`
+	Items []RosterStudent `json:"items"`
+
+	// Last 末页 URL。
+	//
+	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
+	Last string `json:"last"`
+
+	// Next 下一页 URL；末页为 null。
+	//
+	// Example: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
+	Next *string `json:"next"`
+
+	// Prev 上一页 URL；第一页为 null。
+	//
+	// Example: /api/users?limit=20
+	Prev *string `json:"prev"`
+
+	// Self 当前页 URL。
+	//
+	// Example: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
+	Self string `json:"self"`
+}
 
 // StatisticsAvailability 统计能力声明：力扣无提交流水、无当日 AC 明细，相关维度必须在响应里说明。
 type StatisticsAvailability struct {
@@ -4541,6 +4707,12 @@ type GetRankingsParams struct {
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
+// PostRosterClearParams defines parameters for PostRosterClear.
+type PostRosterClearParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
 // GetRosterImportsParams defines parameters for GetRosterImports.
 type GetRosterImportsParams struct {
 	// Limit 页大小，取值 1..100，默认 20。
@@ -4559,6 +4731,37 @@ type GetRosterImportsParams struct {
 
 // PostRosterImportParams defines parameters for PostRosterImport.
 type PostRosterImportParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// GetRosterStudentsParams defines parameters for GetRosterStudents.
+type GetRosterStudentsParams struct {
+	// Limit 页大小，取值 1..100，默认 20。
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor 不透明游标（keyset 分页）。首次请求省略；下一页从上一页响应 next 链接原样取用，
+	// 客户端不得解析或自行构造。
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Kind 按当前归属班型过滤。
+	Kind *RosterKind `form:"kind,omitempty" json:"kind,omitempty"`
+
+	// ClassId 按具体班级过滤（与 kind 同时给出时类型必须与 kind 一致）。
+	ClassId *openapi_types.UUID `form:"class_id,omitempty" json:"class_id,omitempty"`
+
+	// Keyword 学号前缀或姓名包含；trim 后 1..32 字符。% 与 _ 按字面匹配（不当作通配符）。
+	Keyword *string `form:"keyword,omitempty" json:"keyword,omitempty"`
+}
+
+// DeleteRosterStudentParams defines parameters for DeleteRosterStudent.
+type DeleteRosterStudentParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// PutRosterStudentParams defines parameters for PutRosterStudent.
+type PutRosterStudentParams struct {
 	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
 	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
 }
@@ -4663,6 +4866,15 @@ type GetTasksParams struct {
 
 // PostTaskParams defines parameters for PostTask.
 type PostTaskParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
+// DeleteTaskParams defines parameters for DeleteTask.
+type DeleteTaskParams struct {
+	// ConfirmTitle 二次确认：必须与任务标题完全一致（去首尾空白）。
+	ConfirmTitle string `form:"confirm_title" json:"confirm_title"`
+
 	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
 	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
 }
@@ -4796,7 +5008,7 @@ type GetUsersParams struct {
 	// ClassId 按当前班级过滤（行政班或选修班命中即可）。
 	ClassId *openapi_types.UUID `form:"class_id,omitempty" json:"class_id,omitempty"`
 
-	// Keyword 模糊匹配 username / name / student_id（忽略前后空白）。
+	// Keyword 模糊匹配 username / name / student_id（忽略前后空白）；% 与 _ 按字面匹配（不当作通配符）。
 	Keyword *string `form:"keyword,omitempty" json:"keyword,omitempty"`
 }
 
@@ -4890,8 +5102,14 @@ type PostPluginAuthorizationJSONRequestBody = PluginAuthorizationCreateRequest
 // PostProblemsResolveJSONRequestBody defines body for PostProblemsResolve for application/json ContentType.
 type PostProblemsResolveJSONRequestBody = ProblemResolveRequest
 
+// PostRosterClearJSONRequestBody defines body for PostRosterClear for application/json ContentType.
+type PostRosterClearJSONRequestBody = RosterClearRequest
+
 // PostRosterImportMultipartRequestBody defines body for PostRosterImport for multipart/form-data ContentType.
 type PostRosterImportMultipartRequestBody = RosterImportCreateRequest
+
+// PutRosterStudentJSONRequestBody defines body for PutRosterStudent for application/json ContentType.
+type PutRosterStudentJSONRequestBody = RosterStudentUpdateRequest
 
 // PostSyncJobJSONRequestBody defines body for PostSyncJob for application/json ContentType.
 type PostSyncJobJSONRequestBody = SyncJobCreateRequest
@@ -5105,12 +5323,24 @@ type ServerInterface interface {
 	// GetRankings 排行榜
 	// (GET /api/rankings)
 	GetRankings(w http.ResponseWriter, r *http.Request, params GetRankingsParams)
+	// PostRosterClear 批量清空名单归属 / 删除名单行（管理员，破坏性）
+	// (POST /api/roster-clear)
+	PostRosterClear(w http.ResponseWriter, r *http.Request, params PostRosterClearParams)
 	// GetRosterImports 名单导入日志列表（管理员）
 	// (GET /api/roster-imports)
 	GetRosterImports(w http.ResponseWriter, r *http.Request, params GetRosterImportsParams)
 	// PostRosterImport 导入名单（管理员，multipart，立即生效）
 	// (POST /api/roster-imports)
 	PostRosterImport(w http.ResponseWriter, r *http.Request, params PostRosterImportParams)
+	// GetRosterStudents 名单学生列表（管理员）
+	// (GET /api/roster-students)
+	GetRosterStudents(w http.ResponseWriter, r *http.Request, params GetRosterStudentsParams)
+	// DeleteRosterStudent 删除一个名单学生（管理员，物理删除，破坏性）
+	// (DELETE /api/roster-students/{studentId})
+	DeleteRosterStudent(w http.ResponseWriter, r *http.Request, studentId string, params DeleteRosterStudentParams)
+	// PutRosterStudent 修改一个名单学生（管理员，整行替换）
+	// (PUT /api/roster-students/{studentId})
+	PutRosterStudent(w http.ResponseWriter, r *http.Request, studentId string, params PutRosterStudentParams)
 	// GetRosterTemplate 下载名单模板（管理员）
 	// (GET /api/roster-templates)
 	GetRosterTemplate(w http.ResponseWriter, r *http.Request, params GetRosterTemplateParams)
@@ -5150,6 +5380,9 @@ type ServerInterface interface {
 	// PostTask 创建任务
 	// (POST /api/tasks)
 	PostTask(w http.ResponseWriter, r *http.Request, params PostTaskParams)
+	// DeleteTask 删除任务（硬删除，不可逆）
+	// (DELETE /api/tasks/{id})
+	DeleteTask(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params DeleteTaskParams)
 	// GetTask 任务详情
 	// (GET /api/tasks/{id})
 	GetTask(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -8109,6 +8342,51 @@ func (siw *ServerInterfaceWrapper) GetRankings(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// PostRosterClear operation middleware
+func (siw *ServerInterfaceWrapper) PostRosterClear(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PostRosterClearParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PostRosterClear(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetRosterImports operation middleware
 func (siw *ServerInterfaceWrapper) GetRosterImports(w http.ResponseWriter, r *http.Request) {
 
@@ -8217,6 +8495,199 @@ func (siw *ServerInterfaceWrapper) PostRosterImport(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PostRosterImport(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetRosterStudents operation middleware
+func (siw *ServerInterfaceWrapper) GetRosterStudents(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetRosterStudentsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "kind" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "kind", r.URL.Query(), &params.Kind, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "kind"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "class_id" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "class_id", r.URL.Query(), &params.ClassId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "class_id"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "class_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "keyword" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "keyword", r.URL.Query(), &params.Keyword, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "keyword"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "keyword", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetRosterStudents(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteRosterStudent operation middleware
+func (siw *ServerInterfaceWrapper) DeleteRosterStudent(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "studentId" -------------
+	var studentId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "studentId", r.PathValue("studentId"), &studentId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "studentId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteRosterStudentParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteRosterStudent(w, r, studentId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutRosterStudent operation middleware
+func (siw *ServerInterfaceWrapper) PutRosterStudent(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "studentId" -------------
+	var studentId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "studentId", r.PathValue("studentId"), &studentId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "studentId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PutRosterStudentParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutRosterStudent(w, r, studentId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -8892,6 +9363,73 @@ func (siw *ServerInterfaceWrapper) PostTask(w http.ResponseWriter, r *http.Reque
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PostTask(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteTask operation middleware
+func (siw *ServerInterfaceWrapper) DeleteTask(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteTaskParams
+
+	// ------------- Required query parameter "confirm_title" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "confirm_title", r.URL.Query(), &params.ConfirmTitle, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "confirm_title"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "confirm_title", Err: err})
+		}
+		return
+	}
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteTask(w, r, id, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -10482,6 +11020,10 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/roster-imports", wrapper.GetRosterImports)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/roster-imports", wrapper.PostRosterImport)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/roster-templates", wrapper.GetRosterTemplate)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/roster-students", wrapper.GetRosterStudents)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/roster-students/{studentId}", wrapper.DeleteRosterStudent)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/roster-students/{studentId}", wrapper.PutRosterStudent)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/roster-clear", wrapper.PostRosterClear)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/submissions", wrapper.GetSubmissions)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/submissions/{id}", wrapper.GetSubmission)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/users/{id}/statistics", wrapper.GetUserStatistics)
@@ -10508,6 +11050,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/plugin-authorizations/{id}", wrapper.DeletePluginAuthorization)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/tasks", wrapper.GetTasks)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/tasks", wrapper.PostTask)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/tasks/{id}", wrapper.DeleteTask)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/tasks/{id}", wrapper.GetTask)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/tasks/{id}", wrapper.PatchTask)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/tasks/{id}/archive", wrapper.PostTaskArchive)
@@ -15828,6 +16371,125 @@ func (response GetRankings401ApplicationProblemPlusJSONResponse) VisitGetRanking
 	return err
 }
 
+type PostRosterClearRequestObject struct {
+	Params PostRosterClearParams
+	Body   *PostRosterClearJSONRequestBody
+}
+
+type PostRosterClearResponseObject interface {
+	VisitPostRosterClearResponse(w http.ResponseWriter) error
+}
+
+type PostRosterClear200JSONResponse RosterClearResult
+
+func (response PostRosterClear200JSONResponse) VisitPostRosterClearResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostRosterClear400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PostRosterClear400ApplicationProblemPlusJSONResponse) VisitPostRosterClearResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostRosterClear401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PostRosterClear401ApplicationProblemPlusJSONResponse) VisitPostRosterClearResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostRosterClear403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response PostRosterClear403ApplicationProblemPlusJSONResponse) VisitPostRosterClearResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostRosterClear404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response PostRosterClear404ApplicationProblemPlusJSONResponse) VisitPostRosterClearResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostRosterClear409ApplicationProblemPlusJSONResponse struct {
+	FailedPreconditionApplicationProblemPlusJSONResponse
+}
+
+func (response PostRosterClear409ApplicationProblemPlusJSONResponse) VisitPostRosterClearResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.FailedPreconditionApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PostRosterClear422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response PostRosterClear422ApplicationProblemPlusJSONResponse) VisitPostRosterClearResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetRosterImportsRequestObject struct {
 	Params GetRosterImportsParams
 }
@@ -16006,6 +16668,293 @@ type PostRosterImport422ApplicationProblemPlusJSONResponse struct {
 }
 
 func (response PostRosterImport422ApplicationProblemPlusJSONResponse) VisitPostRosterImportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRosterStudentsRequestObject struct {
+	Params GetRosterStudentsParams
+}
+
+type GetRosterStudentsResponseObject interface {
+	VisitGetRosterStudentsResponse(w http.ResponseWriter) error
+}
+
+type GetRosterStudents200JSONResponse RosterStudentsPage
+
+func (response GetRosterStudents200JSONResponse) VisitGetRosterStudentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRosterStudents400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetRosterStudents400ApplicationProblemPlusJSONResponse) VisitGetRosterStudentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRosterStudents401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetRosterStudents401ApplicationProblemPlusJSONResponse) VisitGetRosterStudentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRosterStudents403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetRosterStudents403ApplicationProblemPlusJSONResponse) VisitGetRosterStudentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRosterStudents404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetRosterStudents404ApplicationProblemPlusJSONResponse) VisitGetRosterStudentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRosterStudents422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response GetRosterStudents422ApplicationProblemPlusJSONResponse) VisitGetRosterStudentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRosterStudentRequestObject struct {
+	StudentId string `json:"studentId"`
+	Params    DeleteRosterStudentParams
+}
+
+type DeleteRosterStudentResponseObject interface {
+	VisitDeleteRosterStudentResponse(w http.ResponseWriter) error
+}
+
+type DeleteRosterStudent204Response struct {
+}
+
+func (response DeleteRosterStudent204Response) VisitDeleteRosterStudentResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteRosterStudent400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteRosterStudent400ApplicationProblemPlusJSONResponse) VisitDeleteRosterStudentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRosterStudent401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteRosterStudent401ApplicationProblemPlusJSONResponse) VisitDeleteRosterStudentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRosterStudent403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteRosterStudent403ApplicationProblemPlusJSONResponse) VisitDeleteRosterStudentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteRosterStudent404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteRosterStudent404ApplicationProblemPlusJSONResponse) VisitDeleteRosterStudentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutRosterStudentRequestObject struct {
+	StudentId string `json:"studentId"`
+	Params    PutRosterStudentParams
+	Body      *PutRosterStudentJSONRequestBody
+}
+
+type PutRosterStudentResponseObject interface {
+	VisitPutRosterStudentResponse(w http.ResponseWriter) error
+}
+
+type PutRosterStudent200JSONResponse RosterStudent
+
+func (response PutRosterStudent200JSONResponse) VisitPutRosterStudentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutRosterStudent400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response PutRosterStudent400ApplicationProblemPlusJSONResponse) VisitPutRosterStudentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutRosterStudent401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response PutRosterStudent401ApplicationProblemPlusJSONResponse) VisitPutRosterStudentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutRosterStudent403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response PutRosterStudent403ApplicationProblemPlusJSONResponse) VisitPutRosterStudentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutRosterStudent404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response PutRosterStudent404ApplicationProblemPlusJSONResponse) VisitPutRosterStudentResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutRosterStudent422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response PutRosterStudent422ApplicationProblemPlusJSONResponse) VisitPutRosterStudentResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
@@ -17070,6 +18019,103 @@ type PostTask422ApplicationProblemPlusJSONResponse struct {
 }
 
 func (response PostTask422ApplicationProblemPlusJSONResponse) VisitPostTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteTaskRequestObject struct {
+	Id     openapi_types.UUID `json:"id"`
+	Params DeleteTaskParams
+}
+
+type DeleteTaskResponseObject interface {
+	VisitDeleteTaskResponse(w http.ResponseWriter) error
+}
+
+type DeleteTask204Response struct {
+}
+
+func (response DeleteTask204Response) VisitDeleteTaskResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteTask400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteTask400ApplicationProblemPlusJSONResponse) VisitDeleteTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteTask401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteTask401ApplicationProblemPlusJSONResponse) VisitDeleteTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteTask403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteTask403ApplicationProblemPlusJSONResponse) VisitDeleteTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteTask404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteTask404ApplicationProblemPlusJSONResponse) VisitDeleteTaskResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteTask422ApplicationProblemPlusJSONResponse struct {
+	UnprocessableApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteTask422ApplicationProblemPlusJSONResponse) VisitDeleteTaskResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.UnprocessableApplicationProblemPlusJSONResponse); err != nil {
@@ -20067,12 +21113,24 @@ type StrictServerInterface interface {
 	// GetRankings 排行榜
 	// (GET /api/rankings)
 	GetRankings(ctx context.Context, request GetRankingsRequestObject) (GetRankingsResponseObject, error)
+	// PostRosterClear 批量清空名单归属 / 删除名单行（管理员，破坏性）
+	// (POST /api/roster-clear)
+	PostRosterClear(ctx context.Context, request PostRosterClearRequestObject) (PostRosterClearResponseObject, error)
 	// GetRosterImports 名单导入日志列表（管理员）
 	// (GET /api/roster-imports)
 	GetRosterImports(ctx context.Context, request GetRosterImportsRequestObject) (GetRosterImportsResponseObject, error)
 	// PostRosterImport 导入名单（管理员，multipart，立即生效）
 	// (POST /api/roster-imports)
 	PostRosterImport(ctx context.Context, request PostRosterImportRequestObject) (PostRosterImportResponseObject, error)
+	// GetRosterStudents 名单学生列表（管理员）
+	// (GET /api/roster-students)
+	GetRosterStudents(ctx context.Context, request GetRosterStudentsRequestObject) (GetRosterStudentsResponseObject, error)
+	// DeleteRosterStudent 删除一个名单学生（管理员，物理删除，破坏性）
+	// (DELETE /api/roster-students/{studentId})
+	DeleteRosterStudent(ctx context.Context, request DeleteRosterStudentRequestObject) (DeleteRosterStudentResponseObject, error)
+	// PutRosterStudent 修改一个名单学生（管理员，整行替换）
+	// (PUT /api/roster-students/{studentId})
+	PutRosterStudent(ctx context.Context, request PutRosterStudentRequestObject) (PutRosterStudentResponseObject, error)
 	// GetRosterTemplate 下载名单模板（管理员）
 	// (GET /api/roster-templates)
 	GetRosterTemplate(ctx context.Context, request GetRosterTemplateRequestObject) (GetRosterTemplateResponseObject, error)
@@ -20112,6 +21170,9 @@ type StrictServerInterface interface {
 	// PostTask 创建任务
 	// (POST /api/tasks)
 	PostTask(ctx context.Context, request PostTaskRequestObject) (PostTaskResponseObject, error)
+	// DeleteTask 删除任务（硬删除，不可逆）
+	// (DELETE /api/tasks/{id})
+	DeleteTask(ctx context.Context, request DeleteTaskRequestObject) (DeleteTaskResponseObject, error)
 	// GetTask 任务详情
 	// (GET /api/tasks/{id})
 	GetTask(ctx context.Context, request GetTaskRequestObject) (GetTaskResponseObject, error)
@@ -21896,6 +22957,39 @@ func (sh *strictHandler) GetRankings(w http.ResponseWriter, r *http.Request, par
 	}
 }
 
+// PostRosterClear operation middleware
+func (sh *strictHandler) PostRosterClear(w http.ResponseWriter, r *http.Request, params PostRosterClearParams) {
+	var request PostRosterClearRequestObject
+
+	request.Params = params
+
+	var body PostRosterClearJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PostRosterClear(ctx, request.(PostRosterClearRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PostRosterClear")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PostRosterClearResponseObject); ok {
+		if err := validResponse.VisitPostRosterClearResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetRosterImports operation middleware
 func (sh *strictHandler) GetRosterImports(w http.ResponseWriter, r *http.Request, params GetRosterImportsParams) {
 	var request GetRosterImportsRequestObject
@@ -21948,6 +23042,93 @@ func (sh *strictHandler) PostRosterImport(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PostRosterImportResponseObject); ok {
 		if err := validResponse.VisitPostRosterImportResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetRosterStudents operation middleware
+func (sh *strictHandler) GetRosterStudents(w http.ResponseWriter, r *http.Request, params GetRosterStudentsParams) {
+	var request GetRosterStudentsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetRosterStudents(ctx, request.(GetRosterStudentsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetRosterStudents")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetRosterStudentsResponseObject); ok {
+		if err := validResponse.VisitGetRosterStudentsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteRosterStudent operation middleware
+func (sh *strictHandler) DeleteRosterStudent(w http.ResponseWriter, r *http.Request, studentId string, params DeleteRosterStudentParams) {
+	var request DeleteRosterStudentRequestObject
+
+	request.StudentId = studentId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteRosterStudent(ctx, request.(DeleteRosterStudentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteRosterStudent")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteRosterStudentResponseObject); ok {
+		if err := validResponse.VisitDeleteRosterStudentResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutRosterStudent operation middleware
+func (sh *strictHandler) PutRosterStudent(w http.ResponseWriter, r *http.Request, studentId string, params PutRosterStudentParams) {
+	var request PutRosterStudentRequestObject
+
+	request.StudentId = studentId
+	request.Params = params
+
+	var body PutRosterStudentJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutRosterStudent(ctx, request.(PutRosterStudentRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutRosterStudent")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutRosterStudentResponseObject); ok {
+		if err := validResponse.VisitPutRosterStudentResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -22306,6 +23487,33 @@ func (sh *strictHandler) PostTask(w http.ResponseWriter, r *http.Request, params
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PostTaskResponseObject); ok {
 		if err := validResponse.VisitPostTaskResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteTask operation middleware
+func (sh *strictHandler) DeleteTask(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params DeleteTaskParams) {
+	var request DeleteTaskRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteTask(ctx, request.(DeleteTaskRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteTask")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteTaskResponseObject); ok {
+		if err := validResponse.VisitDeleteTaskResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
