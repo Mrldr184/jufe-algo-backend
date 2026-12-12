@@ -130,18 +130,17 @@ func TestCultureFavoriteListR35(t *testing.T) {
 		t.Fatal("two-row first page of a three-row favorite set must advertise next")
 	}
 
-	// 3) 非 PUBLISHED 不出现（收藏行存在也不返回）：归档后文章从列表消失，但收藏行保留。
-	requireStatus(t, s.doJSON(t, http.MethodDelete, "/api/culture/articles/"+id2, teacher, nil),
-		http.StatusNoContent)
-	afterArchive := favoriteListIDs(decodeMap(t, s.get(t, "/api/culture/articles?favorited=me&limit=100", alice)))
-	if hasID(afterArchive, id2) {
-		t.Fatalf("favorites list leaked ARCHIVED article %s: %v", id2, afterArchive)
+	// 3) 硬删除带走收藏行：culture.favorites 由 FK ON DELETE CASCADE 清掉，列表自然不再返回。
+	requireStatus(t, deleteCultureArticle(t, s, teacher, id2, "收藏二"), http.StatusNoContent)
+	afterDelete := favoriteListIDs(decodeMap(t, s.get(t, "/api/culture/articles?favorited=me&limit=100", alice)))
+	if hasID(afterDelete, id2) {
+		t.Fatalf("favorites list leaked deleted article %s: %v", id2, afterDelete)
 	}
-	if !sameIDOrder(afterArchive, []string{id3, id1}) {
-		t.Fatalf("favorites after archive = %v, want [%s %s]", afterArchive, id3, id1)
+	if !sameIDOrder(afterDelete, []string{id3, id1}) {
+		t.Fatalf("favorites after delete = %v, want [%s %s]", afterDelete, id3, id1)
 	}
-	if rows := s.countRows(t, `SELECT count(*) FROM culture.favorites WHERE article_id = $1 AND user_id = $2`, id2, alice); rows != 1 {
-		t.Fatalf("favorite row for archived article = %d, want 1 (archive keeps interactions)", rows)
+	if rows := s.countRows(t, `SELECT count(*) FROM culture.favorites WHERE article_id = $1 AND user_id = $2`, id2, alice); rows != 0 {
+		t.Fatalf("favorite rows for deleted article = %d, want 0 (FK CASCADE)", rows)
 	}
 
 	// 待审文章即便有收藏行也不会出现（防御历史脏数据/并发归档）。

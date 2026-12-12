@@ -13,24 +13,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const archiveArticle = `-- name: ArchiveArticle :execrows
-UPDATE culture.articles
-SET status = 'ARCHIVED',
-    pinned = false,
-    updated_at = now()
-WHERE id = $1::uuid
-  AND status <> 'ARCHIVED'
-`
-
-// 归档不物理删除；幂等（已归档再归档返回 0 行）。
-func (q *Queries) ArchiveArticle(ctx context.Context, id uuid.UUID) (int64, error) {
-	result, err := q.db.Exec(ctx, archiveArticle, id)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const countArticlesByStatus = `-- name: CountArticlesByStatus :one
 SELECT count(*) FROM culture.articles WHERE status = $1::text
 `
@@ -174,6 +156,21 @@ UPDATE culture.articles SET like_count = GREATEST(like_count - 1, 0) WHERE id = 
 // 取消点赞：GREATEST 保证计数不为负（08 §2.13 #3）。
 func (q *Queries) DecArticleLike(ctx context.Context, id uuid.UUID) (int64, error) {
 	result, err := q.db.Exec(ctx, decArticleLike, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteArticle = `-- name: DeleteArticle :execrows
+DELETE FROM culture.articles WHERE id = $1::uuid
+`
+
+// 物理删除（08 §2.13-6）：子表 culture.likes / culture.favorites 由外键 ON DELETE CASCADE 带走；
+// culture.honors.article_id 是裸 uuid（无 FK），必须由调用方在**同一事务**里先置 NULL。
+// 返回 0 行表示行已不在（并发删除）→ 调用方映射 404。
+func (q *Queries) DeleteArticle(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteArticle, id)
 	if err != nil {
 		return 0, err
 	}

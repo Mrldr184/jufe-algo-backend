@@ -194,13 +194,16 @@ func updateArticleInput(body privateapi.CultureArticlePatchRequest) cultureapp.U
 	return input
 }
 
-// DeleteCultureArticle implements DELETE /api/culture/articles/{id} (archive).
+// DeleteCultureArticle implements DELETE /api/culture/articles/{id} (hard delete).
+//
+// confirm_title is a required query parameter (contract), so a missing value is
+// rejected by the strict decoder (400) before this handler runs.
 func (h *PrivateHandler) DeleteCultureArticle(ctx context.Context, request privateapi.DeleteCultureArticleRequestObject) (privateapi.DeleteCultureArticleResponseObject, error) {
 	actor, err := h.actor(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := h.service.DeleteArticle(ctx, actor, request.Id.String()); err != nil {
+	if err := h.service.DeleteArticle(ctx, actor, request.Id.String(), request.Params.ConfirmTitle); err != nil {
 		return nil, cultureapp.AsProblem(err)
 	}
 	return privateapi.DeleteCultureArticle204Response{}, nil

@@ -129,20 +129,6 @@ func CheckReviewTransition(from, to string) error {
 	return nil
 }
 
-// CheckArchive implements the DELETE rule: only PUBLISHED -> ARCHIVED;
-// ARCHIVED is idempotent; everything else is 409 (project owner ruling).
-func CheckArchive(status string) error {
-	switch status {
-	case StatusArchived:
-		return nil
-	case StatusPublished:
-		return nil
-	default:
-		return FailedPrecondition(ErrInvalidTransition,
-			"只有已发布文章可以归档，当前状态 %s。", status)
-	}
-}
-
 // ReviewReason validates the reject_reason pairing for a review action:
 //
 //	REJECTED requires a non-empty reason (422)

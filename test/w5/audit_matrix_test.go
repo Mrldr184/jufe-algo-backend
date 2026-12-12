@@ -144,11 +144,12 @@ func TestW5AuditCulture(t *testing.T) {
 	requireManagementAudit(t, s.singleOperationLog(t, "culture.article.unpin", pendingID),
 		"culture.article.unpin", teacher, "教师甲", "TEACHER", unpinResp.RequestID)
 
-	// B4 · DELETE …/{id}（staff 归档他人文章）→ culture.article.archive
-	archiveResp := s.doJSON(t, http.MethodDelete, "/api/culture/articles/"+pendingID, teacher, nil)
-	requireStatus(t, archiveResp, http.StatusNoContent)
-	requireManagementAudit(t, s.singleOperationLog(t, "culture.article.archive", pendingID),
-		"culture.article.archive", teacher, "教师甲", "TEACHER", archiveResp.RequestID, "status")
+	// B4 · DELETE …/{id}（staff 删除他人文章，硬删除）→ culture.article.delete
+	deleteResp := deleteCultureArticle(t, s, teacher, pendingID, "待审稿件")
+	requireStatus(t, deleteResp, http.StatusNoContent)
+	requireManagementAudit(t, s.singleOperationLog(t, "culture.article.delete", pendingID),
+		"culture.article.delete", teacher, "教师甲", "TEACHER", deleteResp.RequestID,
+		"status", "asset_ids", "had_honor_ref")
 
 	// B5 · POST /api/culture/assets → culture.asset.upload
 	assetResp := s.uploadFile(t, teacher, "audit.png", "image/png", pngBytes(t, 3, 2))

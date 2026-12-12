@@ -143,14 +143,11 @@ SELECT pg_advisory_xact_lock(hashtext('culture.pin'));
 SELECT count(*) FROM culture.articles
 WHERE pinned = true AND status = 'PUBLISHED';
 
--- name: ArchiveArticle :execrows
--- 归档不物理删除；幂等（已归档再归档返回 0 行）。
-UPDATE culture.articles
-SET status = 'ARCHIVED',
-    pinned = false,
-    updated_at = now()
-WHERE id = sqlc.arg(id)::uuid
-  AND status <> 'ARCHIVED';
+-- name: DeleteArticle :execrows
+-- 物理删除（08 §2.13-6）：子表 culture.likes / culture.favorites 由外键 ON DELETE CASCADE 带走；
+-- culture.honors.article_id 是裸 uuid（无 FK），必须由调用方在**同一事务**里先置 NULL。
+-- 返回 0 行表示行已不在（并发删除）→ 调用方映射 404。
+DELETE FROM culture.articles WHERE id = sqlc.arg(id)::uuid;
 
 -- name: CountArticlesByStatus :one
 -- 后台待办红点：culture/badge 的待审数等。

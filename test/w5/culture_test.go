@@ -7,6 +7,7 @@ package w5_test
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,6 +26,14 @@ func createCultureArticle(t *testing.T, s *w5Stack, userID, category, title, bod
 	requireStatus(t, resp, http.StatusCreated)
 	detail := decodeMap(t, resp)
 	return resp, detail
+}
+
+// deleteCultureArticle DELETEs one article with the required confirm_title query
+// parameter (hard delete, private.yaml#deleteCultureArticle).
+func deleteCultureArticle(t *testing.T, s *w5Stack, userID, articleID, title string) httpResponse {
+	t.Helper()
+	return s.doJSON(t, http.MethodDelete,
+		"/api/culture/articles/"+articleID+"?confirm_title="+url.QueryEscape(title), userID, nil)
 }
 
 // patchCulture patches one article and returns the response.
@@ -401,7 +410,7 @@ func TestCultureHonorMemberAndReferences(t *testing.T) {
 		t.Fatalf("member_user_ids = %v, want the authoritative id to survive", afterDelete["member_user_ids"])
 	}
 
-	// 关联 HONOR 长文：归档文章后 honors.article_id 置 NULL（不删荣誉）。
+	// 关联 HONOR 长文：删除文章后 honors.article_id 置 NULL（不删荣誉）。
 	_, honorArticle := createCultureArticle(t, s, admin, "HONOR", "关联荣誉长文", "# 长文")
 	honorArticleID := honorArticle["id"].(string)
 	linked := s.doJSON(t, http.MethodPost, "/api/culture/honors", admin, map[string]any{
@@ -416,9 +425,13 @@ func TestCultureHonorMemberAndReferences(t *testing.T) {
 		t.Fatalf("honor article_id = %v, want %s", linkedBody["article_id"], honorArticleID)
 	}
 
-	requireStatus(t, s.doJSON(t, http.MethodDelete, "/api/culture/articles/"+honorArticleID, admin, nil), http.StatusNoContent)
-	afterArchive := decodeMap(t, s.get(t, "/api/culture/honors/"+linkedID, admin))
-	if afterArchive["article_id"] != nil {
-		t.Fatalf("article_id after archive = %v, want null", afterArchive["article_id"])
+	requireStatus(t, deleteCultureArticle(t, s, admin, honorArticleID, honorArticle["title"].(string)),
+		http.StatusNoContent)
+	afterArticleDelete := decodeMap(t, s.get(t, "/api/culture/honors/"+linkedID, admin))
+	if afterArticleDelete["article_id"] != nil {
+		t.Fatalf("article_id after delete = %v, want null", afterArticleDelete["article_id"])
+	}
+	if count := s.countRows(t, `SELECT count(*) FROM culture.articles WHERE id = $1`, honorArticleID); count != 0 {
+		t.Fatalf("article rows after delete = %d, want 0 (hard delete)", count)
 	}
 }

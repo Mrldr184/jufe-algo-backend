@@ -59,6 +59,35 @@ func (h *PrivateHandler) GetRosterStudents(ctx context.Context, request privatea
 	return privateapi.GetRosterStudents200JSONResponse(page), nil
 }
 
+// PostRosterStudent implements POST /api/roster-students: one new roster row.
+//
+// 201 mirrors the PUT body (there is no single-row GET, so no Location). The row
+// never creates an account; a student number that already belongs to an account
+// gets its membership projection restored instead.
+func (h *PrivateHandler) PostRosterStudent(ctx context.Context, request privateapi.PostRosterStudentRequestObject) (privateapi.PostRosterStudentResponseObject, error) {
+	if request.Body == nil {
+		return nil, problem.ErrInvalid("请求体缺失。")
+	}
+	actor, err := h.authorize(ctx, authz.RosterWrite)
+	if err != nil {
+		return nil, err
+	}
+	view, err := h.rosterAdmin.CreateStudent(ctx, actor, orgapp.StudentEdit{
+		StudentID: request.Body.StudentId, Name: request.Body.Name,
+		College: request.Body.College, Major: request.Body.Major,
+		AdminClassID:    optionalUUIDString(request.Body.AdminClassId),
+		ElectiveClassID: optionalUUIDString(request.Body.ElectiveClassId),
+	})
+	if err != nil {
+		return nil, mapDomainError(err)
+	}
+	apiStudent, err := toAPIRosterStudent(view)
+	if err != nil {
+		return nil, err
+	}
+	return privateapi.PostRosterStudent201JSONResponse(apiStudent), nil
+}
+
 // PutRosterStudent implements PUT /api/roster-students/{studentId} (whole row).
 func (h *PrivateHandler) PutRosterStudent(ctx context.Context, request privateapi.PutRosterStudentRequestObject) (privateapi.PutRosterStudentResponseObject, error) {
 	if request.Body == nil {

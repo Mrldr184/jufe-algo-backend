@@ -44,20 +44,6 @@ func TestCheckReviewTransition(t *testing.T) {
 	}
 }
 
-func TestCheckArchive(t *testing.T) {
-	t.Parallel()
-	for _, status := range []string{domain.StatusPublished, domain.StatusArchived} {
-		if err := domain.CheckArchive(status); err != nil {
-			t.Errorf("CheckArchive(%s) = %v, want nil", status, err)
-		}
-	}
-	for _, status := range []string{domain.StatusDraft, domain.StatusPending, domain.StatusRejected} {
-		if err := domain.CheckArchive(status); !errors.Is(err, domain.ErrInvalidTransition) {
-			t.Errorf("CheckArchive(%s) = %v, want ErrInvalidTransition", status, err)
-		}
-	}
-}
-
 func TestCheckContentEditable(t *testing.T) {
 	t.Parallel()
 	for _, status := range []string{domain.StatusDraft, domain.StatusPending,

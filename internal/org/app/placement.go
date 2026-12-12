@@ -82,6 +82,13 @@ func (p *PlacementService) UpsertElectiveStudent(ctx context.Context, row domain
 	return RowUpdated, p.students.UpdateElective(ctx, row.StudentID, classID)
 }
 
+// InsertStudent writes one brand-new roster row with both class columns already
+// set (admin single-row creation). The import path uses the kind-specific upserts
+// instead, because a file may add either or both columns.
+func (p *PlacementService) InsertStudent(ctx context.Context, student domain.Student) error {
+	return p.students.Insert(ctx, student)
+}
+
 // StudentForClaim locks and returns the roster row for claim registration.
 func (p *PlacementService) StudentForClaim(ctx context.Context, studentID string) (domain.Student, error) {
 	student, found, err := p.students.GetForShare(ctx, studentID)
