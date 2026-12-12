@@ -19,6 +19,10 @@ WHERE task_id = sqlc.arg(task_id)::uuid
   AND item_id = sqlc.arg(item_id)::uuid
   AND user_id = sqlc.arg(user_id)::uuid;
 
+-- name: CountChecksByTask :one
+-- 删除前摘要用：只 COUNT，不拉行（成员 × 题项上限 500×50）。
+SELECT count(*) FROM task.task_checks WHERE task_id = sqlc.arg(task_id)::uuid;
+
 -- name: ListChecksByTask :many
 -- 判定批量读取：一次取整任务的人工确认（成员 × 项 ≤ 500×50，仍远小于分页阈值）。
 SELECT * FROM task.task_checks

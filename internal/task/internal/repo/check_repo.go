@@ -119,6 +119,19 @@ func (r *CheckRepo) DeleteByUser(ctx context.Context, userID string) (int64, err
 	return rows, nil
 }
 
+// CountByTask counts one task's manual confirmations (delete digest).
+func (r *CheckRepo) CountByTask(ctx context.Context, taskID string) (int64, error) {
+	id, err := parseUUID(taskID)
+	if err != nil {
+		return 0, err
+	}
+	rows, err := r.q(ctx).CountChecksByTask(ctx, id)
+	if err != nil {
+		return 0, wrap("count task checks", err)
+	}
+	return rows, nil
+}
+
 func toChecks(rows []taskrepo.TaskTaskCheck) []domain.Check {
 	checks := make([]domain.Check, 0, len(rows))
 	for _, row := range rows {

@@ -136,6 +136,22 @@ func (h *PrivateHandler) PostTaskArchive(ctx context.Context, request privateapi
 	return privateapi.PostTaskArchive200JSONResponse(taskOf(task)), nil
 }
 
+// DeleteTask hard-deletes a task and everything that belongs to it (204).
+//
+// The title is echoed back by the caller as confirm_title; a mismatch is 422 and
+// the row is left untouched. A second delete of the same id is 404 (hard delete
+// cannot tell "already gone" from "never existed").
+func (h *PrivateHandler) DeleteTask(ctx context.Context, request privateapi.DeleteTaskRequestObject) (privateapi.DeleteTaskResponseObject, error) {
+	actor, err := h.actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := h.service.Delete(ctx, actor, request.Id.String(), request.Params.ConfirmTitle); err != nil {
+		return nil, taskapp.AsProblem(err)
+	}
+	return privateapi.DeleteTask204Response{}, nil
+}
+
 // GetTaskStatistics returns completion counts and per-item statistics.
 func (h *PrivateHandler) GetTaskStatistics(ctx context.Context, request privateapi.GetTaskStatisticsRequestObject) (privateapi.GetTaskStatisticsResponseObject, error) {
 	actor, err := h.actor(ctx)

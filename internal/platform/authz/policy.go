@@ -17,7 +17,8 @@ const (
 	ClassesReadStaff Action = "classes.read_staff"
 	ClassesWrite     Action = "classes.write"
 	RosterWrite      Action = "roster.write"
-	// RosterRead is the admin roster-batch read surface (list/detail/template).
+	// RosterRead is the admin roster read surface (import log list, template
+	// download and the student roster browse page).
 	// 08 §0.1 admin.roster is ADMIN-only, and the preview diff contains
 	// student_id + name + class (the P0 leak this action closes).
 	RosterRead             Action = "roster.read"
@@ -68,11 +69,14 @@ var policies = map[Action]map[Role]Constraint{
 	TeamCreateApply: {RoleStudent: Any, RoleAssistant: Any, RoleAdmin: Any},
 	TeamReview:      {RoleStudent: SelfOrLeader, RoleAssistant: SelfOrLeader, RoleAdmin: Any},
 	// 教师无 OJ（08 §0.1 / 07 不变量）。
-	OJAccountBindSync:     {RoleStudent: Self, RoleAssistant: Self, RoleAdmin: Self},
-	OJAccountManageOther:  {RoleAdmin: Any},
-	TaskCreatePersonal:    {RoleStudent: Self, RoleAssistant: Self, RoleAdmin: Self, RoleTeacher: Self},
-	TaskCreateClass:       {RoleAssistant: AssistantScope, RoleAdmin: Any, RoleTeacher: Any},
-	TaskCreateTeam:        {RoleStudent: SelfOrLeader, RoleAssistant: SelfOrLeader, RoleAdmin: Any, RoleTeacher: Any},
+	OJAccountBindSync:    {RoleStudent: Self, RoleAssistant: Self, RoleAdmin: Self},
+	OJAccountManageOther: {RoleAdmin: Any},
+	TaskCreatePersonal:   {RoleStudent: Self, RoleAssistant: Self, RoleAdmin: Self, RoleTeacher: Self},
+	TaskCreateClass:      {RoleAssistant: AssistantScope, RoleAdmin: Any, RoleTeacher: Any},
+	TaskCreateTeam:       {RoleStudent: SelfOrLeader, RoleAssistant: SelfOrLeader, RoleAdmin: Any, RoleTeacher: Any},
+	// task.update_archive covers every management write of one task — update,
+	// archive and hard delete — because the owner rule is identical (08 §0.1:
+	// 创建者本人；ADMIN 任意；助教/教师仅本人创建，无班级范围谓词).
 	TaskUpdateArchive:     {RoleStudent: Self, RoleAssistant: Self, RoleAdmin: Any, RoleTeacher: Self},
 	TaskManualCheck:       {RoleAssistant: AssistantScope, RoleAdmin: Any, RoleTeacher: Any},
 	TaskStatsExport:       {RoleAssistant: AssistantScope, RoleAdmin: Any, RoleTeacher: Any},

@@ -1,5 +1,5 @@
 -- TASK 任务主体（task.tasks）：ACTIVE→ARCHIVED 单向状态机（08 §3）。
--- 归档只改状态、不物理删除；CAS 语义由 WHERE status='ACTIVE' 保证（R-W4-5）。
+-- 归档只改状态；删除是物理删除（级联 4 张子表），归档≠删除。CAS 语义由 WHERE status='ACTIVE' 保证（R-W4-5）。
 
 -- name: CreateTask :one
 INSERT INTO task.tasks (id, title, description, creator_id, creator_role, start_at, due_at, status)
@@ -97,6 +97,11 @@ SET status = sqlc.arg(status),
 WHERE id = sqlc.arg(id)::uuid
   AND status = 'ACTIVE'
 RETURNING *;
+
+-- name: DeleteTask :execrows
+-- 硬删除（负责人拍板）：4 张子表外键全部 ON DELETE CASCADE
+-- （task_items → task_checks 由复合 FK 传递），任务域外无外键引用 task.*。
+DELETE FROM task.tasks WHERE id = sqlc.arg(id)::uuid;
 
 -- name: ListActiveTargetIDsByType :many
 -- 团队归属反查：TASK 不能读 team schema，只能拿到 ACTIVE 任务引用过的团队 id，

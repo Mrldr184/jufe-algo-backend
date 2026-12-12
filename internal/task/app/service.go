@@ -192,7 +192,10 @@ func (s *Service) newTargets(taskID string, targets []domain.Target) ([]domain.T
 	return rows, nil
 }
 
-// authorizeManage allows the creator or an admin to update/archive a task.
+// authorizeManage gates every management write of one task — update, archive and
+// hard delete — on the same authz action (task.update_archive, 08 §0.1): the
+// creator or an admin; assistant/teacher only for tasks they created, with no
+// class-scope predicate.
 func (s *Service) authorizeManage(actor Actor, task domain.Task) error {
 	return authz.Authorize(actor.principal(), authz.TaskUpdateArchive, authz.Attrs{OwnerID: task.CreatorID})
 }

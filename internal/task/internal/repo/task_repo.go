@@ -182,6 +182,19 @@ func (r *TaskRepo) MarkArchived(ctx context.Context, taskID, archivedBy string, 
 	return toTask(row), true, nil
 }
 
+// Delete physically removes one task; false means the row was already gone.
+func (r *TaskRepo) Delete(ctx context.Context, taskID string) (bool, error) {
+	id, err := parseUUID(taskID)
+	if err != nil {
+		return false, err
+	}
+	rows, err := r.q(ctx).DeleteTask(ctx, id)
+	if err != nil {
+		return false, wrap("delete task", err)
+	}
+	return rows > 0, nil
+}
+
 func toTasks(rows []taskrepo.TaskTask) []domain.Task {
 	tasks := make([]domain.Task, 0, len(rows))
 	for _, row := range rows {

@@ -109,6 +109,10 @@ type TaskRepo interface {
 	// MarkArchived is the ACTIVE->ARCHIVED CAS; ok=false means the row was
 	// already archived by a concurrent transaction.
 	MarkArchived(ctx context.Context, taskID, archivedBy string, archivedAt time.Time) (domain.Task, bool, error)
+	// Delete physically removes the task row. The four child tables cascade
+	// (items -> checks by composite FK, targets, archives); ok=false means the
+	// row was already gone (idempotency is 404, not 204).
+	Delete(ctx context.Context, taskID string) (bool, error)
 }
 
 // AllTaskQuery is the staff-wide keyset page (optional creator/target filters).
@@ -179,6 +183,9 @@ type CheckRepo interface {
 	Delete(ctx context.Context, taskID, itemID, userID string) (bool, error)
 	ListByTask(ctx context.Context, taskID string) ([]domain.Check, error)
 	ListByTaskUsers(ctx context.Context, taskID string, userIDs []string) ([]domain.Check, error)
+	// CountByTask counts one task's confirmations without loading them: the
+	// delete digest needs the number only (members × items can reach 500×50).
+	CountByTask(ctx context.Context, taskID string) (int64, error)
 }
 
 // ArchiveRepo persists task.task_archives.

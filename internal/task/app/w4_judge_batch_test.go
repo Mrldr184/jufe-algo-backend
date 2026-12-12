@@ -39,6 +39,11 @@ func (f *fakeCheckRepo) DeleteByUser(context.Context, string) (int64, error) {
 	return 0, nil
 }
 
+// CountByTask satisfies the delete-digest slice (hard delete, 08 §2.11).
+func (f *fakeCheckRepo) CountByTask(context.Context, string) (int64, error) {
+	return int64(len(f.checks)), nil
+}
+
 // solvedCall records one SolvedKeys invocation.
 type solvedCall struct {
 	userIDs  []string
