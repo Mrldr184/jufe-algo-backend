@@ -90,6 +90,10 @@ func TestRequireCurrentVersionAnonymousPasses(t *testing.T) {
 }
 
 // TestManagerLoginRotatesAndStamps verifies login semantics (fixation defence).
+//
+// The token-rotation half of this name is asserted for real in
+// remember_test.go#TestLoginRotatesTheTokenAndDropsTheOldRow (old row gone, new row
+// present); here only the stamped payload is checked.
 func TestManagerLoginRotatesAndStamps(t *testing.T) {
 	manager := testManager()
 	var csrf string
@@ -97,7 +101,7 @@ func TestManagerLoginRotatesAndStamps(t *testing.T) {
 
 	handler := manager.LoadAndSave(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var err error
-		csrf, err = manager.Login(r.Context(), "user-9", 7)
+		csrf, err = manager.Login(r.Context(), "user-9", 7, false)
 		if err != nil {
 			t.Errorf("login: %v", err)
 		}
@@ -127,7 +131,7 @@ func TestManagerLoginRotatesAndStamps(t *testing.T) {
 func TestSessionCookieIsNotPersistent(t *testing.T) {
 	manager := testManager()
 	handler := manager.LoadAndSave(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, err := manager.Login(r.Context(), "user-1", 1); err != nil {
+		if _, err := manager.Login(r.Context(), "user-1", 1, false); err != nil {
 			t.Errorf("login: %v", err)
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -158,7 +162,7 @@ func testManager() *session.Manager {
 func loginCookie(t *testing.T, manager *session.Manager, userID string, version int) *http.Cookie {
 	t.Helper()
 	handler := manager.LoadAndSave(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, err := manager.Login(r.Context(), userID, version); err != nil {
+		if _, err := manager.Login(r.Context(), userID, version, false); err != nil {
 			t.Errorf("login: %v", err)
 		}
 		w.WriteHeader(http.StatusNoContent)

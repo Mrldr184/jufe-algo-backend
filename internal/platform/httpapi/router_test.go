@@ -96,7 +96,7 @@ func loginCookie(t *testing.T, manager *session.Manager) *http.Cookie {
 	t.Helper()
 	recorder := httptest.NewRecorder()
 	login := manager.LoadAndSave(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		if _, err := manager.Login(r.Context(), "user-1", 0); err != nil {
+		if _, err := manager.Login(r.Context(), "user-1", 0, false); err != nil {
 			t.Errorf("login: %v", err)
 		}
 	}))

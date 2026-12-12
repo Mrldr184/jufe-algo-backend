@@ -2,8 +2,9 @@
 // the PostgreSQL Store (token hashes in platform.sessions), session_version
 // enforcement, expiry cleanup, and the token helper in this file.
 //
-// The cookie shape is fixed by ADR-001 / 00 §5.4 (HttpOnly, SameSite=Lax,
-// Path=/, no Domain, no Max-Age).
+// The cookie shape is fixed by ADR-001 / 00 §5.4 (HttpOnly, SameSite=Lax, Path=/,
+// no Domain) and stays a browser-session cookie by default; ADR-030 adds the opt-in
+// "remember me" variant (persistent cookie, 7 day idle / 30 day absolute).
 package session
 
 import (

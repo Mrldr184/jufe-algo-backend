@@ -140,7 +140,7 @@ func newStack(t *testing.T) *stack {
 		})(protected))
 
 	loginHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		token, err := manager.Login(r.Context(), "user-1", 1)
+		token, err := manager.Login(r.Context(), "user-1", 1, false)
 		if err != nil {
 			t.Errorf("login: %v", err)
 			w.WriteHeader(http.StatusInternalServerError)

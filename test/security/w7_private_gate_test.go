@@ -53,7 +53,7 @@ func newGatedRouterFixture(t *testing.T) gatedRouterFixture {
 	var csrf string
 	recorder := httptest.NewRecorder()
 	login := manager.LoadAndSave(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		stamped, err := manager.Login(r.Context(), "user-1", 0)
+		stamped, err := manager.Login(r.Context(), "user-1", 0, false)
 		if err != nil {
 			t.Errorf("login: %v", err)
 		}

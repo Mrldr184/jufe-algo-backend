@@ -98,7 +98,7 @@ func loginAs(t *testing.T, sessions *session.Manager, userID uuid.UUID) context.
 	if err != nil {
 		t.Fatalf("load session: %v", err)
 	}
-	if _, err := sessions.Login(base, userID.String(), 1); err != nil {
+	if _, err := sessions.Login(base, userID.String(), 1, false); err != nil {
 		t.Fatalf("login: %v", err)
 	}
 	token, _, err := sessions.Commit(base)

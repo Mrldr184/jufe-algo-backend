@@ -285,7 +285,7 @@ func loginSession(t *testing.T, sessions *session.Manager, userID string) string
 	if err != nil {
 		t.Fatalf("session load: %v", err)
 	}
-	if _, err := sessions.Login(base, userID, 1); err != nil {
+	if _, err := sessions.Login(base, userID, 1, false); err != nil {
 		t.Fatalf("session login: %v", err)
 	}
 	token, _, err := sessions.Commit(base)

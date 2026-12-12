@@ -264,10 +264,16 @@ func newMetricsAndSessions(ctx context.Context, cfg config.Config, logger *slog.
 		return nil, nil, err
 	}
 	go runMetrics(ctx, server, logger)
-	sessions := session.NewManager(session.NewStore(pool), session.Options{
+	store := session.NewStore(pool)
+	sessions := session.NewManager(store, session.Options{
 		CookieName: cfg.SessionCookieName,
 		Secure:     cfg.AppEnv == "prod",
+		Clock:      clock.System{},
 		Logger:     logger,
 	})
+	// Expired session rows have no other sweeper: Find fails closed (expiry > now()),
+	// but dead rows would accumulate forever, and remember-me sessions live for weeks
+	// (ADR-030). The loop follows the signal ctx so shutdown stops it with the server.
+	go session.RunCleanup(ctx, store, session.CleanupInterval, logger)
 	return registry, sessions, nil
 }

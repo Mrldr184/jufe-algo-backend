@@ -10,9 +10,11 @@ securitySchemes:
     in: cookie
     name: jufe_sid
     description: |
-      浏览器会话（ADR-001）。Cookie 只含随机 session token（HttpOnly + Secure + SameSite=Lax、Path=/、
-      不设 Domain、会话 Cookie 无 Max-Age）；服务端按 SHA-256 查 platform.sessions.data，不签名/不加密，
-      无 SESSION_SECRET。空闲 30min / 绝对 7d 过期，登录成功轮换 session id；改密/停用/删号递增 session_version 使旧会话失效。
+      浏览器会话（ADR-001 + ADR-030）。Cookie 只含随机 session token（HttpOnly + Secure + SameSite=Lax、Path=/、
+      不设 Domain）；服务端按 SHA-256 查 platform.sessions.data，不签名/不加密，无 SESSION_SECRET。
+      两档时长：普通登录 → 会话 Cookie 无 Max-Age，空闲 30min 滑动 / 绝对 7d（关浏览器即失效）；
+      登录时 remember=true → 持久 Cookie（Max-Age ≈ 7d），空闲 7d 滑动 / 绝对 30d。
+      登录成功轮换 session id；改密/停用/删号递增 session_version 使旧会话立即失效（两档同样生效）。
       所有不安全方法（POST/PATCH/PUT/DELETE）还须带 X-CSRF-Token 双提交，CrossOriginProtection 同时生效。
   pluginToken:
     type: apiKey
@@ -40,7 +42,9 @@ parameters:
       maxLength: 128
 headers:
   SetSessionCookie:
-    description: 登录/轮换后下发的会话 Cookie（会话级，无 Max-Age；HttpOnly/Secure/SameSite=Lax/Path=/）。
+    description: |
+      登录/轮换后下发的会话 Cookie（HttpOnly/Secure/SameSite=Lax/Path=/）。
+      普通登录为会话级（无 Max-Age）；remember=true 时为持久 Cookie（Max-Age ≈ 7d，绝对上限 30d）。
     schema:
       type: string
     example: 'jufe_sid=R4nd0mS3ss10nT0ken; Path=/; HttpOnly; Secure; SameSite=Lax'

@@ -20,7 +20,7 @@ import (
 func TestSetSessionVersionKeepsCurrentSession(t *testing.T) {
 	manager := session.NewManager(memstore.New(), session.Options{})
 	login := manager.LoadAndSave(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if _, err := manager.Login(r.Context(), "user-1", 3); err != nil {
+		if _, err := manager.Login(r.Context(), "user-1", 3, false); err != nil {
 			t.Errorf("login: %v", err)
 		}
 		manager.SetSessionVersion(r.Context(), 4)
