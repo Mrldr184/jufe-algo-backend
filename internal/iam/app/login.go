@@ -17,7 +17,7 @@ import (
 type Session interface {
 	UserID(ctx context.Context) string
 	CSRFToken(ctx context.Context) string
-	Login(ctx context.Context, userID string, sessionVersion int) (string, error)
+	Login(ctx context.Context, userID string, sessionVersion int, remember bool) (string, error)
 	Logout(ctx context.Context) error
 }
 
@@ -64,9 +64,12 @@ func NewService(users UserReader, sessions Session, verify PasswordVerifier) *Se
 
 // Login verifies the credentials and starts a session.
 //
+// remember opt-ins the long-lived cookie (ADR-030): the session side owns the
+// durations, the use case only forwards the user choice.
+//
 // Every failure (unknown user, soft-deleted, non-ACTIVE, wrong password) returns
 // domain.ErrInvalidCredentials so the client cannot enumerate accounts (08 §2.1 #5).
-func (s *Service) Login(ctx context.Context, username, password string) (LoginResult, error) {
+func (s *Service) Login(ctx context.Context, username, password string, remember bool) (LoginResult, error) {
 	if err := domain.ValidateLoginInput(username, password); err != nil {
 		return LoginResult{}, err
 	}
@@ -81,7 +84,7 @@ func (s *Service) Login(ctx context.Context, username, password string) (LoginRe
 	if err != nil || !match {
 		return LoginResult{}, domain.ErrInvalidCredentials
 	}
-	csrfToken, err := s.sessions.Login(ctx, user.ID, user.SessionVersion)
+	csrfToken, err := s.sessions.Login(ctx, user.ID, user.SessionVersion, remember)
 	if err != nil {
 		return LoginResult{}, err
 	}

@@ -198,7 +198,7 @@ paths:
     $ref: './private.yaml#/paths/~1api~1culture~1honors'
   /api/culture/honors/{id}:
     $ref: './private.yaml#/paths/~1api~1culture~1honors~1{id}'
-  # ---- CNT / bulletins + conversations + broadcasts（W5：公告 / 私信 / 群发 / 未读红点）----
+  # ---- CNT / bulletins + conversations + broadcasts（W5：公告 / 私信 / 未读红点；群发 deprecated 过渡保留）----
   /api/bulletins:
     $ref: './private.yaml#/paths/~1api~1bulletins'
   /api/bulletins/{id}:

@@ -75,10 +75,13 @@ type contentPrivateHandler = content.PrivateHandler
 
 // w5PrivateHandlers merges every private operation of the generated contract.
 //
-// Only the four domains under test are wired; the other slices stay nil-typed so
-// the method set stays complete (an unexercised route would panic, which is the
-// point: this harness never accidentally serves another domain). The slice list
-// mirrors cmd/server, including the W4 TASK/TEAM slices the merged contract adds.
+// Wired domains: CUL / CNT / EXP / ADM (the W5 slices this harness was built for)
+// plus ORG for the roster single-row create test (POST /api/roster-students,
+// 08 §2.4) — the same handler cmd/server mounts (serve.go). The remaining slices
+// stay nil-typed so the method set stays complete: an unexercised route panics
+// loudly, which is intentional — serving another domain must be a wiring decision,
+// never an accident. The slice list mirrors cmd/server, including the W4 TASK/TEAM
+// slices the merged contract adds.
 type w5PrivateHandlers struct {
 	*iam.PrivateHandler
 	*org.PrivateOrgHandler
@@ -102,8 +105,8 @@ type w5PrivateHandlers struct {
 // every new operation (DeleteUser is the latest), and a missing method would only
 // surface as a compile error at the newPrivateHTTPHandler call. DeleteUser comes
 // from the embedded *iam.PrivateHandler; its route stays unexercised here because
-// newW5Stack intentionally leaves the IAM handler nil (this harness serves only
-// the four W5 domains and an unowned route panics loudly).
+// newW5Stack intentionally leaves the IAM handler nil (the wired set is
+// CUL/CNT/EXP/ADM + ORG, and an unowned route panics loudly).
 var _ privateapi.StrictServerInterface = (*w5PrivateHandlers)(nil)
 
 // newPrivateHTTPHandler mounts the generated strict-server router with the same
@@ -203,6 +206,10 @@ func newW5Stack(t *testing.T) *w5Stack {
 		Database: database, Clock: clk, Audit: auditWriter, Logger: logger,
 		IAMReader: iamModule.Reader, UserReader: iamModule.Reader,
 		Registrar: iamModule.Registration, Sessions: headerSession{},
+		// Production wires IAM's name projection into ORG's transaction
+		// (domain_wiring.go); the roster single-row create test needs it for
+		// "已认领学号同步姓名".
+		NameSyncer: iamModule.NameSync,
 	})
 	ojdataModule := ojdata.New(ojdata.Deps{
 		Pool: pool, Clock: clk, IDs: idGen, TxRunner: database, Logger: logger,
@@ -258,6 +265,9 @@ func newW5Stack(t *testing.T) *w5Stack {
 	})
 
 	handlers := &w5PrivateHandlers{
+		// ORG serves the roster single-row create route (08 §2.4); the W5 harness
+		// previously left it nil, which panicked on POST /api/roster-students.
+		PrivateOrgHandler:     orgModule.Private,
 		PrivateCultureHandler: cultureModule.Private,
 		contentPrivateHandler: contentModule.Private,
 		PrivateExportHandler:  exportModule.Private,

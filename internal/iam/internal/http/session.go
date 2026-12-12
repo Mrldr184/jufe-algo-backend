@@ -34,7 +34,10 @@ func (h *SessionHandler) PostAuthSession(ctx context.Context, request publicapi.
 	if request.Body == nil {
 		return nil, problem.ErrInvalid("请求体缺失。")
 	}
-	result, err := h.service.Login(ctx, request.Body.Username, request.Body.Password)
+	// remember is optional and defaults to false: a browser-session cookie with the
+	// 30 minute idle window, exactly ADR-001 (ADR-030 adds the opt-in variant).
+	remember := request.Body.Remember != nil && *request.Body.Remember
+	result, err := h.service.Login(ctx, request.Body.Username, request.Body.Password, remember)
 	if err != nil {
 		return nil, err
 	}

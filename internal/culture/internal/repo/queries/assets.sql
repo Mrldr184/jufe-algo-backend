@@ -26,6 +26,12 @@ WHERE uploader_id = sqlc.arg(uploader_id)::uuid
 ORDER BY created_at DESC, id DESC
 LIMIT sqlc.arg(page_size)::int;
 
+-- name: CountAssetRefs :one
+-- 引用计数：同一 asset 可能被多篇文章的封面、或多条荣誉的证书复用（上传只校验归属，不校验唯一性）。
+-- 只有计数为 0 才允许删行 + 删文件（08 §2.13-4）。
+SELECT (SELECT count(*) FROM culture.articles WHERE cover_asset_id = sqlc.arg(id)::uuid)
+     + (SELECT count(*) FROM culture.honors WHERE certificate_asset_id = sqlc.arg(id)::uuid) AS refs;
+
 -- name: DeleteAsset :execrows
 -- 只删元数据行；磁盘文件由 service 在提交后 best-effort 删除（事务内零文件 IO）。
 DELETE FROM culture.assets WHERE id = sqlc.arg(id)::uuid;

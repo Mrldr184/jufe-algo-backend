@@ -43,17 +43,18 @@ func (f *fakeUsers) FindByID(ctx context.Context, userID string) (domain.User, e
 type fakeSession struct {
 	userID    string
 	csrf      string
-	loginFor  string
-	loginVer  int
-	logoutHit bool
+	loginFor      string
+	loginVer      int
+	loginRemember bool
+	logoutHit     bool
 }
 
 func (f *fakeSession) UserID(ctx context.Context) string { return f.userID }
 
 func (f *fakeSession) CSRFToken(ctx context.Context) string { return f.csrf }
 
-func (f *fakeSession) Login(ctx context.Context, userID string, sessionVersion int) (string, error) {
-	f.loginFor, f.loginVer = userID, sessionVersion
+func (f *fakeSession) Login(ctx context.Context, userID string, sessionVersion int, remember bool) (string, error) {
+	f.loginFor, f.loginVer, f.loginRemember = userID, sessionVersion, remember
 	f.userID, f.csrf = userID, "csrf-token-after-login"
 	return f.csrf, nil
 }
@@ -90,7 +91,7 @@ func TestLoginSuccess(t *testing.T) {
 	sessions := &fakeSession{}
 	service := newService(&fakeUsers{byName: map[string]domain.User{user.Username: user}}, sessions)
 
-	result, err := service.Login(context.Background(), user.Username, "any-password")
+	result, err := service.Login(context.Background(), user.Username, "any-password", true)
 	if err != nil {
 		t.Fatalf("login: %v", err)
 	}
@@ -125,7 +126,7 @@ func TestLoginFailuresAreIndistinguishable(t *testing.T) {
 				users.byName[active.Username] = testCase.user
 			}
 			service := newService(users, &fakeSession{})
-			_, err := service.Login(context.Background(), active.Username, "any-password")
+			_, err := service.Login(context.Background(), active.Username, "any-password", false)
 			if err == nil {
 				t.Fatal("expected failure")
 			}
@@ -141,7 +142,7 @@ func TestLoginWrongPassword(t *testing.T) {
 	user := activeUser()
 	user.PasswordHash = "different"
 	service := newService(&fakeUsers{byName: map[string]domain.User{user.Username: user}}, &fakeSession{})
-	_, err := service.Login(context.Background(), user.Username, "any-password")
+	_, err := service.Login(context.Background(), user.Username, "any-password", false)
 	if err == nil {
 		t.Fatal("expected failure")
 	}
@@ -154,7 +155,7 @@ func TestLoginWrongPassword(t *testing.T) {
 func TestLoginBadShapeFailsBeforeDatabase(t *testing.T) {
 	users := &fakeUsers{err: errors.New("repo must not be called")}
 	service := newService(users, &fakeSession{})
-	if _, err := service.Login(context.Background(), "", "short"); err == nil {
+	if _, err := service.Login(context.Background(), "", "short", false); err == nil {
 		t.Fatal("expected failure")
 	}
 }
@@ -164,7 +165,7 @@ func TestLoginBadShapeFailsBeforeDatabase(t *testing.T) {
 func TestLoginRepoErrorIsInternal(t *testing.T) {
 	users := &fakeUsers{err: errors.New("db down")}
 	service := newService(users, &fakeSession{})
-	_, err := service.Login(context.Background(), "jufe_admin", "any-password")
+	_, err := service.Login(context.Background(), "jufe_admin", "any-password", false)
 	if err == nil {
 		t.Fatal("expected failure")
 	}

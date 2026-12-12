@@ -33,7 +33,7 @@ func newHarness(t *testing.T) *csrfHarness {
 	})
 	harness := &csrfHarness{manager: manager}
 	handler := manager.LoadAndSave(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		token, err := manager.Login(r.Context(), "user-1", 1)
+		token, err := manager.Login(r.Context(), "user-1", 1, false)
 		if err != nil {
 			t.Errorf("login: %v", err)
 		}

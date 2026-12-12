@@ -231,6 +231,11 @@ type LoginRequest struct {
 	// Password 密码明文（服务端 Argon2id 校验，不落日志）。
 	Password string `json:"password"`
 
+	// Remember 记住本设备（ADR-030）。缺省/false：会话 Cookie（无 Max-Age），空闲 30 分钟滑
+	// 动、绝对 7 天。true：持久 Cookie（Max-Age ≈ 7 天），空闲 7 天滑动、绝对 30 天。
+	// 勾选后关浏览器再开仍保持登录；公用电脑不要勾选。
+	Remember *bool `json:"remember,omitempty"`
+
 	// Username 用户名（3..32，字母/数字/下划线）。
 	Username string `json:"username"`
 }

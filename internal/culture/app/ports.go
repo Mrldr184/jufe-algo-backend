@@ -51,7 +51,9 @@ type ArticleRepo interface {
 	SetPinned(ctx context.Context, id string, pinned bool) (domain.Article, error)
 	LockPin(ctx context.Context) error
 	CountPinnedPublished(ctx context.Context) (int, error)
-	Archive(ctx context.Context, id string) (int64, error)
+	// Delete physically removes the row (hard delete, 08 §2.13-6); likes/favorites
+	// follow by FK CASCADE and honors.article_id is cleared separately.
+	Delete(ctx context.Context, id string) (int64, error)
 	ClearHonorArticleRef(ctx context.Context, articleID string) (int64, error)
 	CountByStatus(ctx context.Context, status string) (int, error)
 	IncLike(ctx context.Context, id string) error
@@ -77,6 +79,10 @@ type AssetRepo interface {
 	Create(ctx context.Context, asset domain.Asset) (domain.Asset, error)
 	Get(ctx context.Context, id string) (domain.Asset, error)
 	ListByUploader(ctx context.Context, filter AssetFilter) ([]domain.Asset, error)
+	// CountRefs counts the rows still pointing at this asset (article covers and
+	// honor certificates); an asset is only deleted when it reaches 0.
+	CountRefs(ctx context.Context, id string) (int, error)
+	Delete(ctx context.Context, id string) (int64, error)
 }
 
 // HonorRepo persists culture.honors.

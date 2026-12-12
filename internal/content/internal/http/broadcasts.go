@@ -1,5 +1,12 @@
 package http
 
+// Broadcast operations (message center).
+//
+// The message center is retired on the product side: the frontend no longer calls any
+// of this. The three operations stay implemented and routed so the contract does not
+// lose them (they are marked deprecated in private.yaml); deleting them later is a
+// single coordinated change across spec + handler + frontend.
+
 import (
 	"context"
 	"net/url"
@@ -96,20 +103,5 @@ func (h *PrivateHandler) PatchBroadcastRead(ctx context.Context, request private
 	}
 	return privateapi.PatchBroadcastRead200JSONResponse(privateapi.BroadcastReadResult{
 		BroadcastId: result.BroadcastID, ReadAt: result.ReadAt,
-	}), nil
-}
-
-// GetContentUnreadCounts implements GET /api/content/unread-counts.
-func (h *PrivateHandler) GetContentUnreadCounts(ctx context.Context, _ privateapi.GetContentUnreadCountsRequestObject) (privateapi.GetContentUnreadCountsResponseObject, error) {
-	actor, err := h.actor(ctx)
-	if err != nil {
-		return nil, err
-	}
-	counts, err := h.service.UnreadCounts(ctx, actor.ID)
-	if err != nil {
-		return nil, mapError(err)
-	}
-	return privateapi.GetContentUnreadCounts200JSONResponse(privateapi.ContentUnreadCounts{
-		Messages: counts.Messages, Broadcasts: counts.Broadcasts, Total: counts.Total,
 	}), nil
 }

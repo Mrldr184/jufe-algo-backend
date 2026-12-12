@@ -194,16 +194,29 @@ func updateArticleInput(body privateapi.CultureArticlePatchRequest) cultureapp.U
 	return input
 }
 
-// DeleteCultureArticle implements DELETE /api/culture/articles/{id} (archive).
+// DeleteCultureArticle implements DELETE /api/culture/articles/{id} (hard delete).
+//
+// confirm_title is optional in the contract (no new required parameter during the
+// transition) but mandatory in behaviour: a missing value is passed through as ""
+// and the use case rejects it with 422, exactly like a mismatched title.
 func (h *PrivateHandler) DeleteCultureArticle(ctx context.Context, request privateapi.DeleteCultureArticleRequestObject) (privateapi.DeleteCultureArticleResponseObject, error) {
 	actor, err := h.actor(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if err := h.service.DeleteArticle(ctx, actor, request.Id.String()); err != nil {
+	if err := h.service.DeleteArticle(ctx, actor, request.Id.String(), confirmTitle(request.Params.ConfirmTitle)); err != nil {
 		return nil, cultureapp.AsProblem(err)
 	}
 	return privateapi.DeleteCultureArticle204Response{}, nil
+}
+
+// confirmTitle dereferences the optional confirm_title query parameter; an absent
+// value becomes "" and therefore always fails the title comparison (422).
+func confirmTitle(raw *string) string {
+	if raw == nil {
+		return ""
+	}
+	return *raw
 }
 
 // PutCultureArticleLike implements PUT /api/culture/articles/{id}/likes (idempotent).

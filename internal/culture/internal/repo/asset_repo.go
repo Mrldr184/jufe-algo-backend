@@ -62,6 +62,34 @@ func (r *AssetRepo) Get(ctx context.Context, id string) (domain.Asset, error) {
 	return toAsset(row), nil
 }
 
+// CountRefs counts how many rows still point at this asset (article covers +
+// honor certificates). Only 0 allows the row and the file to be removed.
+func (r *AssetRepo) CountRefs(ctx context.Context, id string) (int, error) {
+	uid, err := parseUUID(id)
+	if err != nil {
+		return 0, err
+	}
+	refs, err := r.q(ctx).CountAssetRefs(ctx, uid)
+	if err != nil {
+		return 0, fmt.Errorf("culture: count asset refs: %w", err)
+	}
+	return int(refs), nil
+}
+
+// Delete removes one asset metadata row; the file is removed by the use case after
+// the transaction commits (never inside it).
+func (r *AssetRepo) Delete(ctx context.Context, id string) (int64, error) {
+	uid, err := parseUUID(id)
+	if err != nil {
+		return 0, err
+	}
+	rows, err := r.q(ctx).DeleteAsset(ctx, uid)
+	if err != nil {
+		return 0, fmt.Errorf("culture: delete asset: %w", err)
+	}
+	return rows, nil
+}
+
 // ListByUploader returns the caller's own assets, newest first.
 func (r *AssetRepo) ListByUploader(ctx context.Context, filter cultureapp.AssetFilter) ([]domain.Asset, error) {
 	uploader, err := parseUUID(filter.UploaderID)

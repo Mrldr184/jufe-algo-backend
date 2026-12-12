@@ -128,7 +128,7 @@ type strictHandlers struct {
 | `DB_MAX_CONNS` | 否 | `10` | pgxpool 最大连接数（生产建议按 2C3.5G 调） |
 | `DB_MIN_CONNS` | 否 | `1` | pgxpool 最小空闲连接（须满足 `0 ≤ MIN ≤ MAX`） |
 | `DB_LOCK_TIMEOUT` | 否 | `4s` | 池级 lock_timeout（RuntimeParams；防长事务阻塞）；取值 `[1s, 30s]` |
-| `SESSION_COOKIE_NAME` | 否 | `jufe_sid` | HttpOnly+Secure+SameSite=Lax；Cookie 只含随机 token，不签名/不加密（无 SESSION_SECRET）。**必须 `Cookie.Persist=false`**（scs 默认 true 会带 Max-Age，违反 ADR-001 会话 Cookie，见 §10 坑 #27） |
+| `SESSION_COOKIE_NAME` | 否 | `jufe_sid` | HttpOnly+Secure+SameSite=Lax；Cookie 只含随机 token，不签名/不加密（无 SESSION_SECRET）。**必须 `Cookie.Persist=false`**（scs 默认 true 会带 Max-Age）；需要持久 Cookie 时只对那一个会话写 `RememberMe(true)`（ADR-030，见 §10 坑 #27）。会话时长不设 env：常量在 `internal/platform/session/manager.go` |
 | `BOOTSTRAP_ADMIN_USERNAME` | 否 | `jufe_admin` | 仅 `seed` 读取，幂等创建；serve 不创建 |
 | `BOOTSTRAP_ADMIN_PASSWORD` | 否 | — | 仅 `seed` 读取一次；不落库明文；首次登录强制改密 |
 | `BOOTSTRAP_ADMIN_NAME` | 否 | `管理员` | |
@@ -260,7 +260,7 @@ WantedBy=multi-user.target
 | 25 | userscript 只有 bundle、无源码 | 「源码入仓」无法验收 | 先源码考古；找不到则以 bundle 为 oracle 重写 |
 | 4 | 生成器默认错误处理 | 404/405/500 返回非 problem+json | 包一层 ErrorEncoder；契约测试断言 Content-Type |
 | 5 | OpenAPI 3.1 边缘语法 | oapi-codegen 生成失败/类型错 | 锁子集；失败回退 3.0.3 需新 ADR |
-| 6 | scs PG Store | 会话不持久/清理不到 | 实现 scs.Store（Delete/Find/Commit）；token_hash 主键；每分钟清理 expiry |
+| 6 | scs PG Store | 会话不持久/清理不到 | 实现 scs.Store（Delete/Find/Commit）；token_hash 主键；`session.RunCleanup` 必须在 `serve` 启动时起协程（否则过期行只增不减），每 60s 一次 |
 | 7 | pgx tx in context | 内层另开事务/AfterCommit 提前 | 单测：嵌套复用、最外层提交、回调去 tx、禁止异步逃逸 |
 | 8 | River v0.45 | Stop 卡住/作业重复执行 | SoftStopTimeout=15s + StopAndCancel 兜底；worker 幂等；InsertTx 同事务 |
 | 9 | River migrate | 启动时报 river 表不存在 | migrate 子命令最后执行 rivermigrate |
@@ -275,7 +275,8 @@ WantedBy=multi-user.target
 | 18 | 时区/周边界 | 统计偏一天 | 全部用 `platform/clock` + Asia/Shanghai；golden 固定时间 |
 | 19 | Windows 开发 | 路径/CRLF/测试容器 | 统一 Git Bash + Docker；lockfile 不换行；testcontainers 验证 |
 | 20 | 生成物 diff | 本地生成器版本与 CI 不同 | 版本锁 + `make tools` 校验；CI 只用锁版本 |
-| 27 | scs `Cookie.Persist` 默认 true | 生成的 Cookie 带 **Max-Age**（持久 Cookie），违反 ADR-001「会话 Cookie（Max-Age=0）」 | 初始化 scs Manager 时显式 `Cookie.Persist = false`（`platform/session/manager.go`）；`TestSessionCookieIsNotPersistent` 断言 `MaxAge==0` 且 `Expires` 为零值 |
+| 27 | scs `Cookie.Persist` 默认 true | 生成的 Cookie 带 **Max-Age**（持久 Cookie），违反默认的会话 Cookie 口径 | 初始化 scs Manager 时显式 `Cookie.Persist = false`（`platform/session/manager.go`）；要持久 Cookie 只对**那一个会话**写 `RememberMe(true)`（ADR-030），不要改 manager 级开关；测试断言普通会话 `MaxAge==0` 且 `Expires` 为零值、记住我 `Max-Age≈7d` |
+| 30 | 契约删 operation | strict-server 的 mux 由契约生成，删掉 operation 后路径自然变 404，但**残留的 handler 方法不会编译失败**（多出的方法只是没人调用），容易以为还对外开放 | 删 operation 时同步删 handler / 投影 / 游标 helper；用真实生成的 mux 枚举断言「已删路径全部 404、相邻路径仍 MATCHED」；只想在产品层停用而不动契约时，改标 `deprecated: true` 并保留原 2xx/4xx 响应 |
 | 29 | goose 的 `DO $$ ... END $$;` 块 | 不包 `-- +goose StatementBegin/StatementEnd` 时 goose 按分号错误切分 SQL | 复杂 DDL 块显式包 StatementBegin/StatementEnd（老仓踩过） |
 | 28 | oapi-codegen strict handler 默认错误体 | 400/401（及 500）返回 **`text/plain`**，不是 problem+json | 注入 `ResponseErrorHandlerFunc`=`httpapi.ErrorEncoder(logger)`、`RequestErrorHandlerFunc`=`httpapi.RequestErrorEncoder()`（`NewStrictHandlerWithOptions` 的 options）；契约测试断言 Content-Type |
 | 26 | oasdiff 用法与可扩展枚举 | ① `--base/--revision` 在 v1.39.0 不存在（只有位置参数）② 不加 `-o ERR` 时 error 级变更也可能 exit 0（假门禁）③ 新增枚举值被判 error；`x-extensible-enum` 仅在**无 enum** 时抑制，并存仍误报（实测 5 error / exit 1） | 用 `oasdiff breaking -o ERR <base-bundle> <revision-bundle>`；保留 enum 保 codegen 类型，diff 前 `scripts/strip-extensible-enums.py` 剥可扩展 schema 的 enum（**仅为降假阳性，不是绕过门禁**），删码/错码由 `scripts/check-error-codes.sh` 兜底 |

@@ -144,11 +144,12 @@ func TestW5AuditCulture(t *testing.T) {
 	requireManagementAudit(t, s.singleOperationLog(t, "culture.article.unpin", pendingID),
 		"culture.article.unpin", teacher, "教师甲", "TEACHER", unpinResp.RequestID)
 
-	// B4 · DELETE …/{id}（staff 归档他人文章）→ culture.article.archive
-	archiveResp := s.doJSON(t, http.MethodDelete, "/api/culture/articles/"+pendingID, teacher, nil)
-	requireStatus(t, archiveResp, http.StatusNoContent)
-	requireManagementAudit(t, s.singleOperationLog(t, "culture.article.archive", pendingID),
-		"culture.article.archive", teacher, "教师甲", "TEACHER", archiveResp.RequestID, "status")
+	// B4 · DELETE …/{id}（staff 删除他人文章，硬删除）→ culture.article.delete
+	deleteResp := deleteCultureArticle(t, s, teacher, pendingID, "待审稿件")
+	requireStatus(t, deleteResp, http.StatusNoContent)
+	requireManagementAudit(t, s.singleOperationLog(t, "culture.article.delete", pendingID),
+		"culture.article.delete", teacher, "教师甲", "TEACHER", deleteResp.RequestID,
+		"status", "asset_ids", "had_honor_ref")
 
 	// B5 · POST /api/culture/assets → culture.asset.upload
 	assetResp := s.uploadFile(t, teacher, "audit.png", "image/png", pngBytes(t, 3, 2))
@@ -203,7 +204,8 @@ func TestW5AuditContent(t *testing.T) {
 	requireManagementAudit(t, s.singleOperationLog(t, "content.bulletin.delete", bulletinID),
 		"content.bulletin.delete", teacher, "公告教师", "TEACHER", deleteResp.RequestID, "title_length")
 
-	// B12 · POST /api/broadcasts → content.broadcast.send
+	// B12 · POST /api/broadcasts → content.broadcast.send（消息中心产品下线，接口以
+	// deprecated 过渡保留，审计口径不回收）。
 	broadcastResp := s.doJSON(t, http.MethodPost, "/api/broadcasts", teacher, map[string]any{
 		"title": "审计群发", "body": "# 正文",
 	})

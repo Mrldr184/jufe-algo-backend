@@ -13,6 +13,20 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countAssetRefs = `-- name: CountAssetRefs :one
+SELECT (SELECT count(*) FROM culture.articles WHERE cover_asset_id = $1::uuid)
+     + (SELECT count(*) FROM culture.honors WHERE certificate_asset_id = $1::uuid) AS refs
+`
+
+// 引用计数：同一 asset 可能被多篇文章的封面、或多条荣誉的证书复用（上传只校验归属，不校验唯一性）。
+// 只有计数为 0 才允许删行 + 删文件（08 §2.13-4）。
+func (q *Queries) CountAssetRefs(ctx context.Context, id uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, countAssetRefs, id)
+	var refs int32
+	err := row.Scan(&refs)
+	return refs, err
+}
+
 const createAsset = `-- name: CreateAsset :one
 
 INSERT INTO culture.assets (

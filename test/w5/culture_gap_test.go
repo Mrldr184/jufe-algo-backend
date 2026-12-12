@@ -125,15 +125,15 @@ func TestCultureHonorPatchG08(t *testing.T) {
 		t.Fatalf("article_id = %v, want %v", body["article_id"], honorArticle["id"])
 	}
 
-	// 删除（归档）关联文章：article_id 由应用置 NULL，荣誉条目本身保留（§2.13-6）。
-	requireStatus(t, s.doJSON(t, http.MethodDelete, "/api/culture/articles/"+honorArticle["id"].(string), admin, nil),
+	// 删除关联文章：article_id 由应用置 NULL，荣誉条目本身保留（§2.13-6）。
+	requireStatus(t, deleteCultureArticle(t, s, admin, honorArticle["id"].(string), honorArticle["title"].(string)),
 		http.StatusNoContent)
-	afterArchive := decodeMap(t, s.get(t, "/api/culture/honors/"+honorID, student))
-	if afterArchive["article_id"] != nil {
-		t.Fatalf("article_id after archive = %v, want null", afterArchive["article_id"])
+	afterDelete := decodeMap(t, s.get(t, "/api/culture/honors/"+honorID, student))
+	if afterDelete["article_id"] != nil {
+		t.Fatalf("article_id after delete = %v, want null", afterDelete["article_id"])
 	}
-	if afterArchive["contest_name"] != "ICPC 区域赛" {
-		t.Fatalf("honor must survive article archive: %v", afterArchive)
+	if afterDelete["contest_name"] != "ICPC 区域赛" {
+		t.Fatalf("honor must survive article delete: %v", afterDelete)
 	}
 }
 

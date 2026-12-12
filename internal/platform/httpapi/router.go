@@ -101,14 +101,15 @@ func validateSecurityDeps(deps RouterDeps) {
 	}
 }
 
-// withSession adds Session -> CSRF -> session_version.
+// withSession adds Session -> Slide -> CSRF -> session_version.
 //
-// 00 §3.3 fixes the private order as Session -> CSRF -> handler. The
-// session_version check is an extra stage installed between CSRF and the mux, so
-// the nesting below is LoadAndSave(CSRF(RequireCurrentVersion(mux))): a stale
-// session that also lacks a CSRF token fails with CSRF_FAILED before the version
-// lookup. Keep this comment in sync with the actual nesting (the old comment had
-// version and CSRF swapped).
+// 00 §3.3 fixes the private order as Session -> CSRF -> handler. The slide stage
+// (idle refresh for ordinary sessions, ADR-030) and the session_version check are
+// extra stages installed between them, so the nesting is
+// LoadAndSave(SlideNonRemember(CSRF(RequireCurrentVersion(mux)))): a stale session
+// that also lacks a CSRF token fails with CSRF_FAILED before the version lookup.
+// Keep this comment in sync with the actual nesting (the old comment had version
+// and CSRF swapped).
 func withSession(deps RouterDeps, logger *slog.Logger, next http.Handler) http.Handler {
 	if deps.Sessions == nil {
 		return next
@@ -117,6 +118,10 @@ func withSession(deps RouterDeps, logger *slog.Logger, next http.Handler) http.H
 	if deps.Versions != nil {
 		chain = session.RequireCurrentVersion(deps.Sessions, deps.Versions, logger)(chain)
 	}
+	// Ordinary sessions keep the 30 minute idle window here: the manager-level window
+	// is the longer remember-me one (ADR-030), so the short deadline has to be
+	// re-applied on every request while the session is loaded.
+	chain = session.SlideNonRemember(deps.Sessions)(chain)
 	browserCSRF := CSRF(CSRFConfig{
 		Sessions: deps.Sessions,
 		Origin:   NewOriginProtection(),

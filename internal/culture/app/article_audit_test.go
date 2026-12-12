@@ -22,9 +22,9 @@ import (
 // make. The embedded interface keeps the untouched stubs out of the test.
 type fakeArticleRepo struct {
 	ArticleRepo
-	created  domain.Article
-	current  domain.Article
-	archived int
+	created domain.Article
+	current domain.Article
+	deleted int
 }
 
 func (r *fakeArticleRepo) Create(_ context.Context, article domain.Article) (domain.Article, error) {
@@ -36,8 +36,8 @@ func (r *fakeArticleRepo) GetForUpdate(_ context.Context, _ string) (domain.Arti
 	return r.current, nil
 }
 
-func (r *fakeArticleRepo) Archive(_ context.Context, _ string) (int64, error) {
-	r.archived++
+func (r *fakeArticleRepo) Delete(_ context.Context, _ string) (int64, error) {
+	r.deleted++
 	return 1, nil
 }
 
@@ -175,32 +175,33 @@ func TestCreateArticleStudentSubmissionIsNotAudited(t *testing.T) {
 	}
 }
 
-// TestDeleteArticleArchiveAuditsExactlyOnce pins audit matrix §4.1 B4: one
-// culture.article.archive row with the status enum only.
-func TestDeleteArticleArchiveAuditsExactlyOnce(t *testing.T) {
+// TestDeleteArticleAuditsExactlyOnce pins audit matrix §4.1 B4: one
+// culture.article.delete row carrying the status enum, the cover asset id list
+// and whether an honor wall entry had to be detached.
+func TestDeleteArticleAuditsExactlyOnce(t *testing.T) {
 	writer := &recordingWriter{}
 	articleID := uuid.NewString()
 	repo := &fakeArticleRepo{current: domain.Article{
 		ID: articleID, Category: domain.CategoryNews, Status: domain.StatusPublished,
-		Title: "待归档标题", ContentMD: "待归档正文", AuthorID: uuid.NewString(),
+		Title: "待删标题", ContentMD: "待删正文", AuthorID: uuid.NewString(),
 	}}
 	service := NewService(Deps{Articles: repo, Audit: writer, Tx: fakeTx{}, Logger: testLogger()})
 	actor := Actor{UserID: uuid.NewString(), Role: authz.RoleTeacher, Name: "教师甲"}
-	ctx := problem.WithTraceID(context.Background(), "trace-culture-archive")
+	ctx := problem.WithTraceID(context.Background(), "trace-culture-delete")
 
-	if err := service.DeleteArticle(ctx, actor, articleID); err != nil {
-		t.Fatalf("DeleteArticle = %v, want nil", err)
+	if err := service.DeleteArticle(ctx, actor, articleID, " 待删标题 "); err != nil {
+		t.Fatalf("DeleteArticle = %v, want nil (confirm_title is trimmed)", err)
 	}
-	if repo.archived != 1 {
-		t.Fatalf("archive calls = %d, want 1", repo.archived)
+	if repo.deleted != 1 {
+		t.Fatalf("delete calls = %d, want 1", repo.deleted)
 	}
 	entries := writer.snapshot()
 	if len(entries) != 1 {
 		t.Fatalf("audit entries = %d, want exactly 1", len(entries))
 	}
 	entry := entries[0]
-	if entry.Action != "culture.article.archive" {
-		t.Fatalf("action = %q, want culture.article.archive", entry.Action)
+	if entry.Action != "culture.article.delete" {
+		t.Fatalf("action = %q, want culture.article.delete", entry.Action)
 	}
 	if entry.TargetType != "culture_article" || entry.TargetID != articleID {
 		t.Fatalf("target = %s/%s, want culture_article/%s", entry.TargetType, entry.TargetID, articleID)
@@ -208,13 +209,36 @@ func TestDeleteArticleArchiveAuditsExactlyOnce(t *testing.T) {
 	if entry.ActorID == nil || entry.ActorID.String() != actor.UserID || entry.ActorName != actor.Name || entry.ActorRole != string(actor.Role) {
 		t.Fatalf("actor snapshot = %+v", entry)
 	}
-	if entry.RequestID != "trace-culture-archive" {
-		t.Fatalf("request id = %q, want trace-culture-archive", entry.RequestID)
+	if entry.RequestID != "trace-culture-delete" {
+		t.Fatalf("request id = %q, want trace-culture-delete", entry.RequestID)
 	}
-	requireExactDetail(t, entry.Detail, map[string]any{"status": domain.StatusArchived})
-	for _, secret := range []string{"待归档标题", "待归档正文"} {
+	requireDeleteDetail(t, entry.Detail, domain.StatusPublished, false)
+	for _, secret := range []string{"待删标题", "待删正文"} {
 		if strings.Contains(string(entry.Detail), secret) {
 			t.Fatalf("audit detail leaks article content: %s", entry.Detail)
 		}
+	}
+}
+
+// requireDeleteDetail requires exactly the three delete keys, an empty asset id
+// list (the fake article has no cover) and the honor-detach flag.
+func requireDeleteDetail(t *testing.T, raw json.RawMessage, status string, hadHonorRef bool) {
+	t.Helper()
+	var got map[string]any
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatalf("decode detail %q: %v", raw, err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("detail = %#v, want exactly status/asset_ids/had_honor_ref", got)
+	}
+	if got["status"] != status {
+		t.Fatalf("detail[status] = %#v, want %q", got["status"], status)
+	}
+	if got["had_honor_ref"] != hadHonorRef {
+		t.Fatalf("detail[had_honor_ref] = %#v, want %v", got["had_honor_ref"], hadHonorRef)
+	}
+	assets, ok := got["asset_ids"].([]any)
+	if !ok || len(assets) != 0 {
+		t.Fatalf("detail[asset_ids] = %#v, want an empty array", got["asset_ids"])
 	}
 }

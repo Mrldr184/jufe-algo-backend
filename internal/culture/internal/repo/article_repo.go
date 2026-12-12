@@ -228,20 +228,21 @@ func (r *ArticleRepo) CountPinnedPublished(ctx context.Context) (int, error) {
 	return int(count), nil
 }
 
-// Archive moves PUBLISHED -> ARCHIVED (idempotent); returns affected rows.
-func (r *ArticleRepo) Archive(ctx context.Context, id string) (int64, error) {
+// Delete physically removes one article row; likes/favorites follow by FK CASCADE
+// and honors.article_id must already be cleared in the same transaction (no FK).
+func (r *ArticleRepo) Delete(ctx context.Context, id string) (int64, error) {
 	uid, err := parseUUID(id)
 	if err != nil {
 		return 0, err
 	}
-	rows, err := r.q(ctx).ArchiveArticle(ctx, uid)
+	rows, err := r.q(ctx).DeleteArticle(ctx, uid)
 	if err != nil {
-		return 0, fmt.Errorf("culture: archive article: %w", err)
+		return 0, fmt.Errorf("culture: delete article: %w", err)
 	}
 	return rows, nil
 }
 
-// ClearHonorArticleRef detaches archived articles from honor entries.
+// ClearHonorArticleRef detaches honor entries from an article that is being deleted.
 func (r *ArticleRepo) ClearHonorArticleRef(ctx context.Context, articleID string) (int64, error) {
 	uid, err := parseUUID(articleID)
 	if err != nil {
