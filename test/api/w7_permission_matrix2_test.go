@@ -183,12 +183,11 @@ func TestW7PermissionMatrixDomainsHTTP(t *testing.T) {
 		resp, payload = f.doAs(t, "member", http.MethodGet, "/api/conversations/"+conversationID+"/messages", nil)
 		requireW4Problem(t, resp, payload, http.StatusNotFound, "NOT_FOUND")
 
-		// broadcast.send：学生 403；staff 202。
-		resp, payload = f.doAs(t, "leader", http.MethodPost, "/api/broadcasts", map[string]any{"title": "W7 群发", "body": "正文"})
-		requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
-		for _, role := range []string{"teacher", "assistant"} {
-			resp, payload = f.doAs(t, role, http.MethodPost, "/api/broadcasts", map[string]any{"title": "W7 " + role + " 群发", "body": "正文"})
-			requireW4Status(t, resp, payload, http.StatusAccepted)
+		// broadcast.send：消息中心已下线，群发 operation 不在契约里 → 四角色一律 404
+		// （不再是「学生 403 / staff 202」；这里锁的是「路由确实被移除」）。
+		for _, role := range []string{"leader", "member", "assistant", "teacher", "admin"} {
+			resp, payload = f.doAs(t, role, http.MethodPost, "/api/broadcasts", map[string]any{"title": "W7 群发", "body": "正文"})
+			requireW4Problem(t, resp, payload, http.StatusNotFound, "NOT_FOUND")
 		}
 	})
 

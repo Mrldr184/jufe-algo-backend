@@ -47,7 +47,9 @@ type PrivateHandler = contenthttp.PrivateHandler
 
 // Module exposes CNT's HTTP surface, deletion hook and River job runner.
 type Module struct {
-	// Private implements the bulletin/conversation/broadcast operations.
+	// Private implements the bulletin/conversation operations (the broadcast
+	// operations were retired with the message center; the use cases and the fan-out
+	// worker stay wired so historical rows and account deletion keep working).
 	Private *PrivateHandler
 	// Purger is the DB-only account-deletion hook IAM composes into its tx.
 	Purger contentapp.Purger

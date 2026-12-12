@@ -203,13 +203,4 @@ func TestW5AuditContent(t *testing.T) {
 	requireStatus(t, deleteResp, http.StatusNoContent)
 	requireManagementAudit(t, s.singleOperationLog(t, "content.bulletin.delete", bulletinID),
 		"content.bulletin.delete", teacher, "公告教师", "TEACHER", deleteResp.RequestID, "title_length")
-
-	// B12 · POST /api/broadcasts → content.broadcast.send
-	broadcastResp := s.doJSON(t, http.MethodPost, "/api/broadcasts", teacher, map[string]any{
-		"title": "审计群发", "body": "# 正文",
-	})
-	requireStatus(t, broadcastResp, http.StatusAccepted)
-	broadcastID := decodeMap(t, broadcastResp)["id"].(string)
-	requireManagementAudit(t, s.singleOperationLog(t, "content.broadcast.send", broadcastID),
-		"content.broadcast.send", teacher, "公告教师", "TEACHER", broadcastResp.RequestID, "title_length")
 }

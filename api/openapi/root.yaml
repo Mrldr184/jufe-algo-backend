@@ -198,7 +198,7 @@ paths:
     $ref: './private.yaml#/paths/~1api~1culture~1honors'
   /api/culture/honors/{id}:
     $ref: './private.yaml#/paths/~1api~1culture~1honors~1{id}'
-  # ---- CNT / bulletins + conversations + broadcasts（W5：公告 / 私信 / 群发 / 未读红点）----
+  # ---- CNT / bulletins + conversations（W5：公告 / 私信 / 未读红点；群发已下线）----
   /api/bulletins:
     $ref: './private.yaml#/paths/~1api~1bulletins'
   /api/bulletins/{id}:
@@ -209,10 +209,6 @@ paths:
     $ref: './private.yaml#/paths/~1api~1conversations~1{id}'
   /api/conversations/{id}/messages:
     $ref: './private.yaml#/paths/~1api~1conversations~1{id}~1messages'
-  /api/broadcasts:
-    $ref: './private.yaml#/paths/~1api~1broadcasts'
-  /api/broadcasts/{id}/read:
-    $ref: './private.yaml#/paths/~1api~1broadcasts~1{id}~1read'
   /api/content/unread-counts:
     $ref: './private.yaml#/paths/~1api~1content~1unread-counts'
   # ---- EXP / OPS（W5：导出作业 / 操作日志 / 系统配置）----
