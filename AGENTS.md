@@ -102,7 +102,11 @@ L3 集成测试要真 PG，`-p 1` 串行；未设 `JUFE_TEST_POSTGRES_DSN` 时 s
 
 ## 8. 协作
 
-1. 分支 → CI 全绿 → squash → 删远端分支；负责人批准前不提 PR、不推 `main`。
+1. **GitHub Flow（主干开发 + 短生命周期特性分支）**：`main` 是发布分支，只接受从 `dev/*` 合并进来的改动；不得直接提交或推送 `main`。
+   - 每次开发从 `main` 拉新分支 `dev/<主题>`（例：`dev/roster-clear`、`dev/task-delete`），在该分支上完成全部工作。
+   - 开发完成、CI 全绿后提 PR 合回 `main`：**squash 合并并删除分支**。
+   - 不使用长期开发线分支：`refactor/greenfield` 已停用，不在其上开发。
+   - 发布从 `main` 打 tag（`vX.Y.Z`），部署按 tag reset。
 2. CI 不许绕过：`go test -race`、vet、生成物 diff、Redocly、oasdiff、错误码、arch / hygiene、shellcheck、docs。
 3. 一个 PR 一个主题，小 PR 优先；`git add` 用显式路径。
 4. 不改生成物；生成物与契约同 PR。
