@@ -11,10 +11,9 @@
 #   - 「真二进制 + 浏览器」的端到端在 frontend 仓 .github/workflows/e2e.yml（nightly）。
 #   因此这里没有空的 e2e / golden job：空 job 与假 TODO 都是假门禁。
 #
-# WAVE-3a 状态（2026-12-09）：本文件的 schedule / workflow_dispatch 只认**默认分支**，而默认分支
-# 仍是 main（greenfield 在 refactor/greenfield）→ 本文件从未触发（actions/workflows/nightly.yml/
-# runs 实测 404）。同一套门禁已前移到 ci.yml 的 vuln / integration job；本文件保留原样，
-# cutover 换默认分支后恢复生效。顺带修掉两个此前从未暴露的潜伏 bug：
+# 分支模型（GitHub Flow）：默认分支是 main（发布分支），schedule 因此作用在 main 上。
+# 同一套门禁也已前移到 ci.yml 的 vuln / integration job（push 与 PR 都跑），本文件按原设计
+# 作夜间兜底。顺带修掉两个此前从未暴露的潜伏 bug：
 #   ① 集成 job 没装 postgresql-client → 下一步 pg_isready 会 command not found；
 #   ② test/perfseed 在非 127.0.0.1:15433/algo 的 DSN 上 Fatal → 现改为显式 skip（带原因，不静默）。
 #

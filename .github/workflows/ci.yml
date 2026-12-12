@@ -6,15 +6,14 @@
 #             → 架构边界（check-arch）→ OpenAPI lint → 错误码 → 生成物确定性 + 已提交
 #             → oasdiff 破坏性变更（仅 PR，基线 = PR 目标分支）
 #   docs    : shellcheck（deploy + .github/scripts）+ 文档防回潮
-#   vuln    : govulncheck（漏洞扫描；原 nightly 专属，见下 WAVE-3a）
-#   integration : 服务容器 PG16 上的 L3/L5 串行集成测试（原 nightly 专属，见下 WAVE-3a）
+#   vuln    : govulncheck（漏洞扫描；原 nightly 专属，现 push / PR 都跑）
+#   integration : 服务容器 PG16 上的 L3/L5 串行集成测试（原 nightly 专属，现 push / PR 都跑）
 #
-# WAVE-3a（2026-12-09）：nightly.yml 的 schedule / workflow_dispatch 只认**默认分支**，而本仓
-# 默认分支是 main（greenfield 在 refactor/greenfield），因此 nightly 的 vuln / integration
-# **从未执行过**（实测 GET /repos/.../actions/workflows/nightly.yml/runs → 404）——那就是两个
-# 从不执行的门禁。决策 D1：不改默认分支，直接把它们搬进 PR CI（本文件）；nightly.yml 保持原样，
-# cutover 换默认分支后按原设计恢复。注意：vuln / integration 目前**还不是** required checks，
-# 需要在仓库分支保护里逐项勾选后才真正拦合并（secrets/backend/docs 三个必须保持原名）。
+# 分支模型（GitHub Flow）：main 是发布分支，开发在短命分支 dev/<主题> 上，PR（squash）合回 main；
+# 所以 push / PR 门禁覆盖 main 与 dev/**。nightly 的 schedule 只认默认分支（main），
+# vuln / integration 同时前移到这里（push 与 PR 都跑，见文件末尾），两处同源。
+# 注意：vuln / integration 目前**还不是** required checks，需要在仓库分支保护里逐项勾选后才真正拦合并
+# （secrets/backend/docs 三个必须保持原名）。
 #
 # 约定：action 一律精确 tag；禁止 latest；禁止 continue-on-error / || true
 #   （门禁失败不得合并，见 docs/架构重构/04 §9）。
@@ -23,11 +22,11 @@
 name: Backend CI
 
 on:
-  # 长期重构分支也要跑：重构在主线上冻结期间，每次推送都必须在分支上过门禁。
+  # GitHub Flow：push 跑 main 与 dev/*（特性分支上的提交也必须过门禁）；PR 目标同为 main / dev/*。
   push:
-    branches: [main, refactor/greenfield]
+    branches: [main, "dev/**"]
   pull_request:
-    branches: [main, refactor/greenfield]
+    branches: [main, "dev/**"]
   workflow_dispatch:
     inputs:
       base_ref:
@@ -165,10 +164,8 @@ jobs:
           echo 'generated artifacts: clean and committed'
 
       # oasdiff 破坏性变更检查：只在 PR 上跑。
-      # 基线必须是 **PR 的目标分支**（github.base_ref，greenfield 为 refactor/greenfield），
-      # 不能写死 main：main 是 v1 冻结线、没有 api/openapi/，会永远走到「基线无契约」的
-      # SKIP 分支 —— 那就成了一个从不执行的门禁（本次修复的既有 dead gate）。
-      # base 分支确实还没有契约时显式 SKIP 并打印原因；文件存在但命令失败仍然红。
+      # 基线取 **PR 的目标分支**（github.base_ref），不写死分支名：目标分支还没有契约时
+      # 显式 SKIP 并打印原因；文件存在但命令失败仍然红。
       - name: Check breaking API changes (PR only)
         # PR 自动用 github.base_ref；workflow_dispatch 可显式给 base_ref 做同链路验证。
         if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.base_ref != '')
@@ -214,10 +211,8 @@ jobs:
           path: dist
           if-no-files-found: error
 
-  # ── WAVE-3a：把「从未运行的次级门禁」接进 PR CI ─────────────────────────────
-  # nightly.yml 的 schedule / workflow_dispatch 只认默认分支（本仓默认分支是 main，
-  # greenfield 在 refactor/greenfield）→ nightly 从未执行（实测 runs 接口 404）。
-  # 决策 D1：不改默认分支，直接前移；两个 job 都不加 if:，push 与 PR 都跑。
+  # ── vuln / integration：原 nightly 专属门禁，已前移到 push / PR CI ─────────────
+  # 两个 job 都不加 if:：main 与 dev/** 的 push、PR 都跑，与 nightly.yml 的同名 job 同源。
   # 不设 continue-on-error：有可达漏洞 / 集成测试失败就红，门禁失败不得合并。
 
   vuln:
