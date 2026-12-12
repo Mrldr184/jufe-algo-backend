@@ -24,14 +24,29 @@ func TestCultureHardDeleteIntegration(t *testing.T) {
 	admin := s.seedUser(t, "ADMIN", "管理员T6", "t6_cul_admin", nil).String()
 	liker := s.seedUser(t, "STUDENT", "点赞学生T6", "t6_cul_liker", nil).String()
 
-	// 已发布文章（教师直接发布）+ 封面 + 点赞/收藏，再加一条引用它的荣誉条目。
-	_, article := createCultureArticle(t, s, teacher, "NEWS", "硬删除集成文章", "# 正文")
-	articleID := article["id"].(string)
-	title := article["title"].(string)
+	// 已发布 NEWS 文章（教师直接发布，封面随创建写入）+ 点赞/收藏；另建一条被荣誉
+	// 引用的 HONOR 长文，用于验证删除时 honors.article_id 同事务置 NULL。
+	//
+	// 封面随创建 payload 一起提交，而不是事后 PATCH：UpdateContent 会把文章从
+	// PUBLISHED 打回 PENDING（作者编辑重新进审），随后点赞会按不可见文章得到 404。
+	// 这里先上传封面、再创建，让文章在互动前保持 PUBLISHED（合法状态，不绕过状态机）。
 	coverResp := s.uploadFile(t, teacher, "cover.png", "image/png", pngBytes(t, 2, 2))
 	requireStatus(t, coverResp, http.StatusCreated)
 	coverID := decodeMap(t, coverResp)["id"].(string)
-	requireStatus(t, patchCulture(t, s, teacher, articleID, map[string]any{"cover_asset_id": coverID}), http.StatusOK)
+	createResp := s.doJSON(t, http.MethodPost, "/api/culture/articles", teacher, map[string]any{
+		"category": "NEWS", "title": "硬删除集成文章", "content_md": "# 正文",
+		"cover_asset_id": coverID,
+	})
+	requireStatus(t, createResp, http.StatusCreated)
+	article := decodeMap(t, createResp)
+	articleID := article["id"].(string)
+	title := article["title"].(string)
+	if article["status"] != "PUBLISHED" {
+		t.Fatalf("article status after create = %v, want PUBLISHED (staff direct publish)", article["status"])
+	}
+	if article["cover_asset_id"] != coverID {
+		t.Fatalf("article cover_asset_id after create = %v, want %s", article["cover_asset_id"], coverID)
+	}
 
 	_, honorArticle := createCultureArticle(t, s, admin, "HONOR", "荣誉长文T6", "# 长文")
 	honorArticleID := honorArticle["id"].(string)
@@ -89,10 +104,11 @@ func TestCultureHardDeleteIntegration(t *testing.T) {
 		t.Fatalf("favorites after delete = %d, want 0 (FK CASCADE)", rows)
 	}
 	if rows := s.countRows(t, "SELECT count(*) FROM culture.honors WHERE id = $1", honorID); rows != 1 {
-		t.Fatalf("honor rows after delete = %d, want 1 (entries survive)", rows)
+		t.Fatalf("honor rows after the NEWS delete = %d, want 1 (entries survive)", rows)
 	}
-	if rows := s.countRows(t, "SELECT count(*) FROM culture.honors WHERE id = $1 AND article_id IS NULL", honorID); rows != 1 {
-		t.Fatalf("honor article_id after delete = %d, want NULL", rows)
+	// 被删的是 NEWS 文章，荣誉引用的是另一篇 HONOR 长文：article_id 不应被动到。
+	if rows := s.countRows(t, "SELECT count(*) FROM culture.honors WHERE id = $1 AND article_id = $2", honorID, honorArticleID); rows != 1 {
+		t.Fatalf("honor article_id after the NEWS delete = %d, want still %s", rows, honorArticleID)
 	}
 
 	// 零引用封面资产：元数据行删除、下载 404；仍被荣誉证书引用的资产保留。
@@ -110,13 +126,36 @@ func TestCultureHardDeleteIntegration(t *testing.T) {
 		http.StatusNotFound, "NOT_FOUND")
 	requireStatus(t, s.get(t, "/api/culture/articles/"+articleID, teacher), http.StatusNotFound)
 
+	// 再删被荣誉引用 HONOR 长文：条目保留、article_id 同事务置 NULL（08 §2.13-6）。
+	honorTitle := honorArticle["title"].(string)
+	honorDelete := deleteCultureArticle(t, s, admin, honorArticleID, honorTitle)
+	requireStatus(t, honorDelete, http.StatusNoContent)
+	if rows := s.countRows(t, "SELECT count(*) FROM culture.articles WHERE id = $1", honorArticleID); rows != 0 {
+		t.Fatalf("HONOR article rows after delete = %d, want 0 (hard delete)", rows)
+	}
+	if rows := s.countRows(t, "SELECT count(*) FROM culture.honors WHERE id = $1", honorID); rows != 1 {
+		t.Fatalf("honor rows after deleting the linked HONOR article = %d, want 1 (entries survive)", rows)
+	}
+	if rows := s.countRows(t, "SELECT count(*) FROM culture.honors WHERE id = $1 AND article_id IS NULL", honorID); rows != 1 {
+		t.Fatalf("honor article_id after deleting the linked HONOR article = %d, want NULL", rows)
+	}
+	honorRow := s.singleOperationLog(t, "culture.article.delete", honorArticleID)
+	honorDetail := decodeAuditDetail(t, honorRow)
+	if honorDetail["had_honor_ref"] != true {
+		t.Fatalf("HONOR delete audit had_honor_ref = %v, want true", honorDetail["had_honor_ref"])
+	}
+	if honorAssets, ok := honorDetail["asset_ids"].([]any); !ok || len(honorAssets) != 0 {
+		t.Fatalf("HONOR delete audit asset_ids = %v, want an empty array (no cover)", honorDetail["asset_ids"])
+	}
+
 	// 一次成功删除一条审计：digest 带状态、封面资产 id、是否解绑过荣誉引用。
 	row := s.singleOperationLog(t, "culture.article.delete", articleID)
 	requireManagementAudit(t, row, "culture.article.delete", teacher, "教师T6", "TEACHER",
 		deleteResp.RequestID, "status", "asset_ids", "had_honor_ref")
 	detail := decodeAuditDetail(t, row)
-	if detail["had_honor_ref"] != true {
-		t.Fatalf("audit had_honor_ref = %v, want true", detail["had_honor_ref"])
+	// 删的这篇 NEWS 没有被荣誉引用：解绑计数必须是 0（不能把别的文章的解绑算进来）。
+	if detail["had_honor_ref"] != false {
+		t.Fatalf("audit had_honor_ref = %v, want false for the NEWS article", detail["had_honor_ref"])
 	}
 	assetIDs, ok := detail["asset_ids"].([]any)
 	if !ok || len(assetIDs) != 1 || assetIDs[0] != coverID {
