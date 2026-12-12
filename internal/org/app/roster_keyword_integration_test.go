@@ -22,20 +22,22 @@ import (
 // browse page and the destructive clear preview.
 func TestRosterKeywordIsLiteral(t *testing.T) {
 	st := testutil.NewOrgStack(t)
+	// Student numbers must be canonical 10-digit ids (^220[0-9]{2}0[0-9]{4}$, 08 §2.2):
+	// any other 10-digit form is rejected by the parser, so a "2025..." fixture never imports.
 	importRoster(t, st, rosterCSV(
-		"2025000101,张三,信息,计科,QA-KW-2601",
-		"2025000102,李四%,信息,计科,QA-KW-2601",
-		"2025000103,王五_,信息,计科,QA-KW-2601",
+		"2202500101,张三,信息,计科,QA-KW-2601",
+		"2202500102,李四%,信息,计科,QA-KW-2601",
+		"2202500103,王五_,信息,计科,QA-KW-2601",
 	), "qa-kw-literal.csv")
 
-	requireStudentIDs(t, st, app.RosterStudentFilter{Keyword: "%", Limit: 50}, []string{"2025000102"})
-	requireStudentIDs(t, st, app.RosterStudentFilter{Keyword: "_", Limit: 50}, []string{"2025000103"})
-	requireStudentIDs(t, st, app.RosterStudentFilter{Keyword: "张", Limit: 50}, []string{"2025000101"})
+	requireStudentIDs(t, st, app.RosterStudentFilter{Keyword: "%", Limit: 50}, []string{"2202500102"})
+	requireStudentIDs(t, st, app.RosterStudentFilter{Keyword: "_", Limit: 50}, []string{"2202500103"})
+	requireStudentIDs(t, st, app.RosterStudentFilter{Keyword: "张", Limit: 50}, []string{"2202500101"})
 	// A backslash is the escape character itself: it must match nothing here and
 	// must never surface as a SQL error.
 	requireStudentIDs(t, st, app.RosterStudentFilter{Keyword: `\`, Limit: 50}, nil)
 	requireStudentIDs(t, st, app.RosterStudentFilter{Limit: 50},
-		[]string{"2025000101", "2025000102", "2025000103"})
+		[]string{"2202500101", "2202500102", "2202500103"})
 }
 
 // TestRosterClearKeywordIsLiteral covers the destructive path: the preview must
@@ -44,9 +46,9 @@ func TestRosterClearKeywordIsLiteral(t *testing.T) {
 	st := testutil.NewOrgStack(t)
 	ctx := context.Background()
 	importRoster(t, st, rosterCSV(
-		"2025000111,张三,信息,计科,QA-KW-2602",
-		"2025000112,李四%,信息,计科,QA-KW-2602",
-		"2025000113,王五_,信息,计科,QA-KW-2602",
+		"2202500111,张三,信息,计科,QA-KW-2602",
+		"2202500112,李四%,信息,计科,QA-KW-2602",
+		"2202500113,王五_,信息,计科,QA-KW-2602",
 	), "qa-kw-clear.csv")
 
 	// "%" inside the keyword must not widen the scope to the whole kind.
@@ -71,7 +73,7 @@ func TestRosterClearKeywordIsLiteral(t *testing.T) {
 	}
 	// Dry runs write nothing (08 §2.4): all three rows must still be browsable.
 	requireStudentIDs(t, st, app.RosterStudentFilter{Limit: 50},
-		[]string{"2025000111", "2025000112", "2025000113"})
+		[]string{"2202500111", "2202500112", "2202500113"})
 }
 
 // requireStudentIDs asserts the exact student ids (and their order) one filter returns.

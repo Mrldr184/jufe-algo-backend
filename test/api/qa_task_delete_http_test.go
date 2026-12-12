@@ -211,8 +211,10 @@ func TestQADeleteTaskPermissionsAndArchived(t *testing.T) {
 	requireW4Status(t, resp, payload, http.StatusNoContent)
 
 	// 学生建的个人任务：同班同学 403；创建者本人 204。
+	// 题项必须是学生能创建的类型：MANUAL 是 staff-only（08 §2.11），
+	// 而题项类型与「创建者可删」的权限断言无关，故这里用 PROBLEM。
 	studentTask, _ := f.createTask(t, "leader", "QA-PERM-STUDENT",
-		[]map[string]any{w4UserTarget(f.users.leader)}, []map[string]any{w4ManualItem()})
+		[]map[string]any{w4UserTarget(f.users.leader)}, []map[string]any{w4ProblemItem()})
 	resp, payload = f.qaDeleteTask(t, "member", studentTask, "QA-PERM-STUDENT")
 	requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
 	resp, payload = f.qaDeleteTask(t, "leader", studentTask, "QA-PERM-STUDENT")

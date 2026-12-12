@@ -239,8 +239,10 @@ func TestQATaskDeleteTitleAndPermission(t *testing.T) {
 	}
 
 	// 创建者本人（学生）可以删自己的个人任务；标题两端空白按去空白后比对。
+	// 题项必须避开 MANUAL：学生不能建手动项（08 §2.11 的 staff-only 门槛），
+	// 而 MANUAL/COUNT/PROBLEM 对「创建者可删」这条断言没有区别。
 	personal, err := stack.Service.Create(ctx, alice, w4UserInput(aliceID, start, due, []taskdomain.ItemInput{
-		{Type: "MANUAL", ManualTitle: "个人任务"},
+		{Type: "COUNT", TargetCount: w4CountPtr(3)},
 	}))
 	requireNoError(t, err, "create personal task")
 	if _, err := stack.Service.Delete(ctx, alice, personal.ID, "  "+personal.Title+"  "); err != nil {
