@@ -2,6 +2,7 @@ package leetcode
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -247,11 +248,30 @@ func TestFetchRejectsMissingProfile(t *testing.T) {
 	fetcher := newTestFetcher(t, backend)
 
 	_, err := fetcher.Fetch(t.Context(), fetch.Request{Username: "missing"})
-	if err == nil || !strings.Contains(err.Error(), "GraphQL error") {
-		t.Fatalf("error = %v, want GraphQL profile error", err)
+	kind, ok := fetch.FailureKindOf(err)
+	if !ok || kind != fetch.FailureHandleMissing {
+		t.Fatalf("kind = %v (classified=%v), want %s（力扣 errors[0]=user does not exist 才是账号不存在）",
+			kind, ok, fetch.FailureHandleMissing)
 	}
 	if got := backend.attemptCount("recentACSubmissions"); got != 0 {
 		t.Fatalf("recentAC attempts = %d, want 0", got)
+	}
+}
+
+// TestFetchRejectsRiskControlHalfResponse covers the 200 + profile null + no errors
+// answer (风控/降级): the binding may be perfectly fine, the platform just refused to
+// serve data this round. It must not be reported as "账号不存在".
+func TestFetchRejectsRiskControlHalfResponse(t *testing.T) {
+	backend := newFakeBackend(t)
+	backend.fixtures["leetcodeAggregate"] = "risk_control.json"
+	backend.fixtures["userPublicProfile"] = "risk_control.json"
+	backend.fixtures["recentACSubmissions"] = "risk_control.json"
+	fetcher := newTestFetcher(t, backend)
+
+	_, err := fetcher.Fetch(t.Context(), fetch.Request{Username: "someone"})
+	kind, ok := fetch.FailureKindOf(err)
+	if !ok || kind != fetch.FailureDataUnavailable {
+		t.Fatalf("kind = %v (classified=%v), want %s（错误 = %v）", kind, ok, fetch.FailureDataUnavailable, err)
 	}
 }
 
@@ -299,8 +319,9 @@ func TestFetchRejectsUnusableRecentRows(t *testing.T) {
 	fetcher := newTestFetcher(t, backend)
 
 	_, err := fetcher.Fetch(t.Context(), fetch.Request{Username: "tester"})
-	if err == nil || !strings.Contains(err.Error(), "no usable row") {
-		t.Fatalf("error = %v, want no-usable-row error", err)
+	kind, ok := fetch.FailureKindOf(err)
+	if !ok || kind != fetch.FailureParse {
+		t.Fatalf("kind = %v (classified=%v), want %s（窗口非空但无一行可用 = 页面改版）", kind, ok, fetch.FailureParse)
 	}
 }
 
@@ -328,17 +349,21 @@ func TestFetchRejectsInvalidUsernameWithoutRequest(t *testing.T) {
 	cases := []struct {
 		name     string
 		username string
-		wantErr  string
+		wantHint string
 	}{
-		{name: "empty", username: " ", wantErr: "username is empty"},
-		{name: "international site", username: "https://leetcode.com/u/tester/", wantErr: "only the China site"},
-		{name: "path injection", username: "tester/problems", wantErr: "invalid username"},
+		{name: "empty", username: " ", wantHint: "需要一个用户昵称"},
+		{name: "international site", username: "https://leetcode.com/u/tester/", wantHint: "只支持中国站"},
+		{name: "path injection", username: "tester/problems", wantHint: "不能包含空格"},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
 			_, err := fetcher.Fetch(t.Context(), fetch.Request{Username: test.username})
-			if err == nil || !strings.Contains(err.Error(), test.wantErr) {
-				t.Fatalf("error = %v, want %q", err, test.wantErr)
+			var invalidHandle *fetch.InvalidHandleError
+			if !errors.As(err, &invalidHandle) {
+				t.Fatalf("error = %v, want *fetch.InvalidHandleError（解绑重绑才能恢复）", err)
+			}
+			if invalidHandle.Platform != "LeetCode" || !strings.Contains(invalidHandle.Hint, test.wantHint) {
+				t.Fatalf("invalid handle = %+v, want platform LeetCode + hint %q", invalidHandle, test.wantHint)
 			}
 		})
 	}

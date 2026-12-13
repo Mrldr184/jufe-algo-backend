@@ -227,6 +227,74 @@ func TestFetchRejectsInvalidCheckpoint(t *testing.T) {
 	}
 }
 
+// TestFetchClassifiesHandleMissing covers the only signal that means "账号不存在":
+// HTTP 400 whose user.status body carries the documented handle-not-found complaint.
+func TestFetchClassifiesHandleMissing(t *testing.T) {
+	fetcher := newTestFetcher(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		writeBody(w, `{"status":"FAILED","comment":"handle: User with handle ghost not found"}`)
+	}))
+	_, err := fetcher.Fetch(t.Context(), fetch.Request{Username: "ghost"})
+	kind, ok := fetch.FailureKindOf(err)
+	if !ok || kind != fetch.FailureHandleMissing {
+		t.Fatalf("kind = %v (classified=%v), want %s（错误 = %v）", kind, ok, fetch.FailureHandleMissing, err)
+	}
+}
+
+// TestFetchDoesNotTreatBareStatusAsHandleMissing covers 非 400 状态：平台侧问题，
+// 不是「账号不存在」。以前按 "not found" 子串匹配，风控/缺省会误判成绑定错了。
+func TestFetchDoesNotTreatBareStatusAsHandleMissing(t *testing.T) {
+	cases := []struct {
+		name   string
+		status int
+		want   fetch.FailureKind
+	}{
+		{name: "bad request without the handle complaint", status: http.StatusBadRequest, want: fetch.FailureDataUnavailable},
+		{name: "not found", status: http.StatusNotFound, want: fetch.FailureDataUnavailable},
+		{name: "server error", status: http.StatusInternalServerError, want: fetch.FailureDataUnavailable},
+		{name: "too many requests", status: http.StatusTooManyRequests, want: fetch.FailureRateLimited},
+		{name: "forbidden", status: http.StatusForbidden, want: fetch.FailureForbidden},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			fetcher := newTestFetcher(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				http.Error(w, "upstream says no", test.status)
+			}))
+			_, err := fetcher.Fetch(t.Context(), fetch.Request{Username: "tourist"})
+			kind, ok := fetch.FailureKindOf(err)
+			if !ok || kind != test.want {
+				t.Fatalf("kind = %v (classified=%v), want %s（错误 = %v）", kind, ok, test.want, err)
+			}
+		})
+	}
+}
+
+// TestFetchClassifiesAPIFailureComment covers user.status=FAILED without an HTTP error:
+// "Call limit exceeded" is throttling, anything else is a platform-side refusal.
+func TestFetchClassifiesAPIFailureComment(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		want fetch.FailureKind
+	}{
+		{name: "call limit", body: `{"status":"FAILED","comment":"Call limit exceeded"}`, want: fetch.FailureRateLimited},
+		{name: "temporarily unavailable", body: `{"status":"FAILED","comment":"temporarily unavailable"}`, want: fetch.FailureDataUnavailable},
+		{name: "unknown comment", body: `{"status":"FAILED","comment":"something else"}`, want: fetch.FailureDataUnavailable},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			fetcher := newTestFetcher(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				writeBody(w, test.body)
+			}))
+			_, err := fetcher.Fetch(t.Context(), fetch.Request{Username: "tourist"})
+			kind, ok := fetch.FailureKindOf(err)
+			if !ok || kind != test.want {
+				t.Fatalf("kind = %v (classified=%v), want %s（错误 = %v）", kind, ok, test.want, err)
+			}
+		})
+	}
+}
+
 func TestImplementsFetchContract(t *testing.T) {
 	var _ fetch.Fetcher = New()
 	if got := New().Platform(); got != "CodeForces" {

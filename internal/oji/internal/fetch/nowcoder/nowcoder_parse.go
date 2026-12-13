@@ -55,14 +55,16 @@ type profileRow struct {
 func parseProfilePage(body []byte) ([]profileRow, error) {
 	root, err := html.Parse(bytes.NewReader(body))
 	if err != nil {
-		return nil, fmt.Errorf("nowcoder: parse page: %w", err)
+		return nil, fetch.NewFailure(fetch.FailureParse, platformName, err)
 	}
 	table := findPracticeTable(root)
 	if table == nil {
 		if hasProfileMarker(root) {
 			return nil, nil
 		}
-		return nil, errors.New("nowcoder: unexpected profile page (login/permission page?)")
+		// A page without the profile markers is a login/permission page: the binding
+		// needs a re-authorization, not a retry storm.
+		return nil, fetch.NewFailure(fetch.FailureForbidden, platformName, nil)
 	}
 	rows := make([]profileRow, 0, 16)
 	seen := make(map[int64]struct{})
@@ -73,7 +75,8 @@ func parseProfilePage(body []byte) ([]profileRow, error) {
 		}
 		row, err := parseRow(cells)
 		if err != nil {
-			return nil, fmt.Errorf("nowcoder: row %d: %w", index+1, err)
+			return nil, fetch.NewFailure(fetch.FailureParse, platformName,
+				fmt.Errorf("row %d: %w", index+1, err))
 		}
 		if _, duplicate := seen[row.ID]; duplicate {
 			continue

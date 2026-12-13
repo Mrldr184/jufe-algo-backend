@@ -77,6 +77,9 @@ import (
 	"jufe-algo/internal/ojkit"
 )
 
+// platformName is the canonical platform code stored by OJD (07 §3.6).
+const platformName = string(ojkit.NowCoder)
+
 const (
 	// defaultBaseURL is the NowCoder site root; tests/proxies override it.
 	defaultBaseURL = "https://ac.nowcoder.com"
@@ -154,7 +157,7 @@ func WithPageDelay(delay time.Duration) Option {
 }
 
 // Platform returns the canonical platform name stored by OJD.
-func (f *Fetcher) Platform() string { return string(ojkit.NowCoder) }
+func (f *Fetcher) Platform() string { return platformName }
 
 // Fetch pulls the user's practice submissions.
 //
@@ -194,7 +197,7 @@ func validateUsername(username string) error {
 		return errors.New("nowcoder: username is empty")
 	}
 	if len(username) > 20 || !isDigits(username) {
-		return &fetch.InvalidHandleError{Platform: string(ojkit.NowCoder), Hint: invalidHandleHint}
+		return &fetch.InvalidHandleError{Platform: platformName, Hint: invalidHandleHint}
 	}
 	return nil
 }
@@ -272,18 +275,18 @@ func (f *Fetcher) fetchPage(ctx context.Context, username string, page int) ([]p
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, ctxErr
 		}
-		return nil, fmt.Errorf("nowcoder: request failed: %w", err)
+		return nil, fetch.NewFailure(fetch.FailureTransport, platformName, err)
 	}
 	defer response.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
 	if err != nil {
-		return nil, fmt.Errorf("nowcoder: read response: %w", err)
+		return nil, fetch.NewFailure(fetch.FailureTransport, platformName, err)
 	}
 	if len(body) > maxResponseBytes {
-		return nil, fmt.Errorf("nowcoder: response exceeds %d bytes", maxResponseBytes)
+		return nil, fetch.NewFailure(fetch.FailureDataUnavailable, platformName, nil)
 	}
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("nowcoder: http %d: %s", response.StatusCode, errorPreview(body))
+		return nil, fetch.NewStatusFailure(platformName, response.StatusCode, nil)
 	}
 	return parseProfilePage(body)
 }
@@ -331,16 +334,6 @@ func isDigits(s string) bool {
 		}
 	}
 	return s != ""
-}
-
-// errorPreview bounds an error body so an HTML page never leaks into the error.
-func errorPreview(body []byte) string {
-	const limit = 512
-	text := strings.TrimSpace(string(body))
-	if len(text) <= limit {
-		return text
-	}
-	return text[:limit] + "..."
 }
 
 // sleepContext waits between two page requests and honours cancellation.

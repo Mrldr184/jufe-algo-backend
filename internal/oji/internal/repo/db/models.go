@@ -125,4 +125,6 @@ type OjSyncState struct {
 	LastFetchedCount   int32       `json:"last_fetched_count"`
 	ConsecutiveFailure int32       `json:"consecutive_failure"`
 	UpdatedAt          time.Time   `json:"updated_at"`
+	NextRetryAt        *time.Time  `json:"next_retry_at"`
+	NeedsRebind        bool        `json:"needs_rebind"`
 }

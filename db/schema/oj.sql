@@ -122,6 +122,8 @@ CREATE TABLE oj.sync_states (
     last_fetched_count integer DEFAULT 0 NOT NULL,
     consecutive_failure integer DEFAULT 0 NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    next_retry_at timestamp with time zone,
+    needs_rebind boolean DEFAULT false NOT NULL,
     CONSTRAINT ck_sync_states_mode CHECK ((mode = ANY (ARRAY['SERVER'::text, 'PLUGIN'::text]))),
     CONSTRAINT ck_sync_states_status CHECK ((status = ANY (ARRAY['IDLE'::text, 'QUEUED'::text, 'RUNNING'::text, 'SUCCEEDED'::text, 'FAILED'::text])))
 );

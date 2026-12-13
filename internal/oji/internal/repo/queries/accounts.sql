@@ -42,7 +42,13 @@ SELECT * FROM oj.sync_states
 WHERE user_id = sqlc.arg(user_id)::uuid AND platform = sqlc.arg(platform)::text;
 
 -- name: MarkPendingFullSync :exec
-UPDATE oj.sync_states SET pending_full_sync = TRUE, checkpoint = '', updated_at = now()
+-- 换绑/首次绑定：标志一次全量重抓，同时解除失败退避与「需重绑」（用户已经改了绑定）。
+UPDATE oj.sync_states
+SET pending_full_sync = TRUE,
+    checkpoint = '',
+    next_retry_at = NULL,
+    needs_rebind = false,
+    updated_at = now()
 WHERE user_id = sqlc.arg(user_id)::uuid AND platform = sqlc.arg(platform)::text;
 -- HandlesByUserIDs 返回一批用户在指定平台的绑定 handle（比赛站内榜官方名次用）。
 -- name: HandlesByUserIDs :many

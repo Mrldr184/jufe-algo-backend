@@ -55,13 +55,15 @@ package leetcode
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"strings"
 	"time"
 
 	"jufe-algo/internal/oji/internal/fetch"
+	"jufe-algo/internal/ojkit"
 )
+
+// platformName is the canonical platform code stored by OJD (07 §3.6).
+const platformName = string(ojkit.LeetCode)
 
 const (
 	// defaultBaseURL is the China site root; tests/proxies override it.
@@ -145,7 +147,7 @@ func WithRateLimit(interval time.Duration) Option {
 }
 
 // Platform returns the canonical platform name stored by OJD.
-func (f *Fetcher) Platform() string { return "LeetCode" }
+func (f *Fetcher) Platform() string { return platformName }
 
 // Fetch pulls the lifetime aggregate and the recent window.
 //
@@ -165,16 +167,23 @@ func (f *Fetcher) Fetch(ctx context.Context, req fetch.Request) (fetch.Batch, er
 
 // normalizeUsername validates the China-site user slug and rejects the
 // international site explicitly (leetcode.com must never be silently queried).
+//
+// A rejected slug is an InvalidHandleError: the stored binding can never be fetched,
+// so the worker must answer FETCH_HANDLE_INVALID (re-bind) instead of retrying. The
+// hints are compile-time constants, never the user's input.
 func normalizeUsername(raw string) (string, error) {
 	slug := strings.TrimSpace(raw)
 	if slug == "" {
-		return "", errors.New("leetcode: username is empty")
+		return "", &fetch.InvalidHandleError{Platform: platformName,
+			Hint: "力扣绑定需要一个用户昵称（个人主页链接 /u/ 后面那段），请解绑后重新绑定。"}
 	}
 	if strings.Contains(strings.ToLower(slug), "leetcode.com") {
-		return "", fmt.Errorf("leetcode: only the China site leetcode.cn is supported, got %q", slug)
+		return "", &fetch.InvalidHandleError{Platform: platformName,
+			Hint: "力扣只支持中国站 leetcode.cn，请解绑后重新绑定。"}
 	}
 	if strings.ContainsAny(slug, " \t\r\n/?#") {
-		return "", fmt.Errorf("leetcode: invalid username %q", slug)
+		return "", &fetch.InvalidHandleError{Platform: platformName,
+			Hint: "力扣昵称不能包含空格或 / ? # 等字符，请解绑后重新绑定。"}
 	}
 	return slug, nil
 }

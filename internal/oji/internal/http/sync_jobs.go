@@ -258,7 +258,7 @@ func syncJobDTO(job app.SyncJob) privateapi.SyncJob {
 		Platform:     platform,
 		Kind:         privateapi.SyncJobKind(job.Kind),
 		Status:       privateapi.SyncJobStatus(job.Status),
-		ErrorCode:    job.ErrorCode,
+		ErrorCode:    errorCodeEnum(job.ErrorCode),
 		ErrorMessage: job.ErrorMessage,
 		CreatedAt:    job.CreatedAt,
 		StartedAt:    job.StartedAt,
@@ -275,6 +275,15 @@ func platformString(platform *privateapi.SyncJobCreateRequestPlatform) *string {
 	if value == "<NIL>" || value == "" {
 		return nil
 	}
+	return &value
+}
+
+// errorCodeEnum converts the stored machine code into the response enum.
+func errorCodeEnum(code *string) *privateapi.SyncJobErrorCode {
+	if code == nil {
+		return nil
+	}
+	value := privateapi.SyncJobErrorCode(*code)
 	return &value
 }
 

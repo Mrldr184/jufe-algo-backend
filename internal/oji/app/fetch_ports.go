@@ -64,10 +64,14 @@ type SyncStateStore interface {
 	MarkRunning(ctx context.Context, userID, platform string, at time.Time) error
 	// MarkSucceeded advances the checkpoint and clears pending_full_sync.
 	MarkSucceeded(ctx context.Context, userID, platform, checkpoint string, fetched int, at time.Time) error
-	// MarkFailed keeps the old checkpoint and records a sanitized error.
-	MarkFailed(ctx context.Context, userID, platform, lastError string, at time.Time) error
-	// ListDue returns the accounts whose scheduled sync is due.
-	ListDue(ctx context.Context, dueBefore time.Time, limit int) ([]DueAccount, error)
+	// MarkFailed keeps the old checkpoint, records a sanitized error and schedules the
+	// next scheduled retry: nextRetryAt is the backoff instant (nil = no backoff yet),
+	// needsRebind marks a permanent failure (the handle can never be fetched again) and
+	// stops the scheduled scan until the user rebinds.
+	MarkFailed(ctx context.Context, userID, platform, lastError string, nextRetryAt *time.Time, needsRebind bool, at time.Time) error
+	// ListDue returns the accounts whose scheduled sync is due: dueBefore is the success
+	// watermark, retryBefore the backoff watermark (state.next_retry_at must have passed).
+	ListDue(ctx context.Context, dueBefore, retryBefore time.Time, limit int) ([]DueAccount, error)
 }
 
 // DueAccount is one binding whose scheduled (CRON) sync is due.

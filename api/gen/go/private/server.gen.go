@@ -685,6 +685,69 @@ func (e StatsPeriod) Valid() bool {
 	}
 }
 
+// Defines values for SyncJobErrorCode.
+const (
+	SyncJobErrorCodeACCOUNTUNBOUND       SyncJobErrorCode = "ACCOUNT_UNBOUND"
+	SyncJobErrorCodeBINDINGCHANGED       SyncJobErrorCode = "BINDING_CHANGED"
+	SyncJobErrorCodeFETCHDATAUNAVAILABLE SyncJobErrorCode = "FETCH_DATA_UNAVAILABLE"
+	SyncJobErrorCodeFETCHERUNAVAILABLE   SyncJobErrorCode = "FETCHER_UNAVAILABLE"
+	SyncJobErrorCodeFETCHFAILED          SyncJobErrorCode = "FETCH_FAILED"
+	SyncJobErrorCodeFETCHFORBIDDEN       SyncJobErrorCode = "FETCH_FORBIDDEN"
+	SyncJobErrorCodeFETCHHANDLEINVALID   SyncJobErrorCode = "FETCH_HANDLE_INVALID"
+	SyncJobErrorCodeFETCHHANDLENOTFOUND  SyncJobErrorCode = "FETCH_HANDLE_NOT_FOUND"
+	SyncJobErrorCodeFETCHNETWORK         SyncJobErrorCode = "FETCH_NETWORK"
+	SyncJobErrorCodeFETCHPARSEFAILED     SyncJobErrorCode = "FETCH_PARSE_FAILED"
+	SyncJobErrorCodeFETCHRATELIMITED     SyncJobErrorCode = "FETCH_RATE_LIMITED"
+	SyncJobErrorCodeFETCHTIMEOUT         SyncJobErrorCode = "FETCH_TIMEOUT"
+	SyncJobErrorCodeLessThannil          SyncJobErrorCode = "<nil>"
+	SyncJobErrorCodeSOURCESTALE          SyncJobErrorCode = "SOURCE_STALE"
+	SyncJobErrorCodeSYNCJOBEXPIRED       SyncJobErrorCode = "SYNC_JOB_EXPIRED"
+	SyncJobErrorCodeSYNCJOBSTATECHANGED  SyncJobErrorCode = "SYNC_JOB_STATE_CHANGED"
+	SyncJobErrorCodeSYNCMODEPLUGIN       SyncJobErrorCode = "SYNC_MODE_PLUGIN"
+)
+
+// Valid indicates whether the value is a known member of the SyncJobErrorCode enum.
+func (e SyncJobErrorCode) Valid() bool {
+	switch e {
+	case SyncJobErrorCodeACCOUNTUNBOUND:
+		return true
+	case SyncJobErrorCodeBINDINGCHANGED:
+		return true
+	case SyncJobErrorCodeFETCHDATAUNAVAILABLE:
+		return true
+	case SyncJobErrorCodeFETCHERUNAVAILABLE:
+		return true
+	case SyncJobErrorCodeFETCHFAILED:
+		return true
+	case SyncJobErrorCodeFETCHFORBIDDEN:
+		return true
+	case SyncJobErrorCodeFETCHHANDLEINVALID:
+		return true
+	case SyncJobErrorCodeFETCHHANDLENOTFOUND:
+		return true
+	case SyncJobErrorCodeFETCHNETWORK:
+		return true
+	case SyncJobErrorCodeFETCHPARSEFAILED:
+		return true
+	case SyncJobErrorCodeFETCHRATELIMITED:
+		return true
+	case SyncJobErrorCodeFETCHTIMEOUT:
+		return true
+	case SyncJobErrorCodeLessThannil:
+		return true
+	case SyncJobErrorCodeSOURCESTALE:
+		return true
+	case SyncJobErrorCodeSYNCJOBEXPIRED:
+		return true
+	case SyncJobErrorCodeSYNCJOBSTATECHANGED:
+		return true
+	case SyncJobErrorCodeSYNCMODEPLUGIN:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SyncJobPlatform.
 const (
 	SyncJobPlatformATCODER     SyncJobPlatform = "ATCODER"
@@ -3318,8 +3381,20 @@ type SubmissionsPage struct {
 
 // SyncJob 同步作业。
 type SyncJob struct {
-	CreatedAt    time.Time          `json:"created_at"`
-	ErrorCode    *string            `json:"error_code"`
+	CreatedAt time.Time `json:"created_at"`
+
+	// ErrorCode 失败原因稳定机器码（成功为 null）。抓取失败按语义分类，不解析文案：
+	// FETCHER_UNAVAILABLE=抓取器未接入；SYNC_MODE_PLUGIN=该平台只走插件同步；
+	// ACCOUNT_UNBOUND=绑定已被解绑；BINDING_CHANGED=抓取期间换绑；
+	// SYNC_JOB_STATE_CHANGED=作业状态已变化；SYNC_JOB_EXPIRED=作业超时被回收；
+	// SOURCE_STALE=上游数据源停更；FETCH_TIMEOUT=超时/取消；
+	// FETCH_FORBIDDEN=401/403、登录页或风控拦截；FETCH_RATE_LIMITED=被限流；
+	// FETCH_HANDLE_NOT_FOUND=平台账号不存在（永久错误，需换绑）；
+	// FETCH_HANDLE_INVALID=绑定格式不符合平台要求（永久错误，需换绑）；
+	// FETCH_DATA_UNAVAILABLE=平台暂时给不了数据（风控半响应/降级页/5xx）；
+	// FETCH_NETWORK=网络层失败（临时）；FETCH_PARSE_FAILED=响应解析失败；
+	// FETCH_FAILED=其余抓取失败。
+	ErrorCode    *SyncJobErrorCode  `json:"error_code"`
 	ErrorMessage *string            `json:"error_message"`
 	FinishedAt   *time.Time         `json:"finished_at"`
 	Id           openapi_types.UUID `json:"id"`
@@ -3337,6 +3412,19 @@ type SyncJob struct {
 	Status SyncJobStatus      `json:"status"`
 	UserId openapi_types.UUID `json:"user_id"`
 }
+
+// SyncJobErrorCode 失败原因稳定机器码（成功为 null）。抓取失败按语义分类，不解析文案：
+// FETCHER_UNAVAILABLE=抓取器未接入；SYNC_MODE_PLUGIN=该平台只走插件同步；
+// ACCOUNT_UNBOUND=绑定已被解绑；BINDING_CHANGED=抓取期间换绑；
+// SYNC_JOB_STATE_CHANGED=作业状态已变化；SYNC_JOB_EXPIRED=作业超时被回收；
+// SOURCE_STALE=上游数据源停更；FETCH_TIMEOUT=超时/取消；
+// FETCH_FORBIDDEN=401/403、登录页或风控拦截；FETCH_RATE_LIMITED=被限流；
+// FETCH_HANDLE_NOT_FOUND=平台账号不存在（永久错误，需换绑）；
+// FETCH_HANDLE_INVALID=绑定格式不符合平台要求（永久错误，需换绑）；
+// FETCH_DATA_UNAVAILABLE=平台暂时给不了数据（风控半响应/降级页/5xx）；
+// FETCH_NETWORK=网络层失败（临时）；FETCH_PARSE_FAILED=响应解析失败；
+// FETCH_FAILED=其余抓取失败。
+type SyncJobErrorCode string
 
 // SyncJobPlatform defines model for SyncJob.Platform.
 type SyncJobPlatform string
@@ -3395,8 +3483,12 @@ type SyncState struct {
 	// Mode 同步模式（oj.sync_states.mode CHECK）。SERVER=服务端抓取（CF/AtCoder/NowCoder/LEETCODE）；PLUGIN=浏览器插件同步（LUOGU/QOJ）。
 	//
 	// Example: SERVER
-	Mode            SyncMode `json:"mode"`
-	PendingFullSync bool     `json:"pending_full_sync"`
+	Mode SyncMode `json:"mode"`
+
+	// NeedsRebind 是否因永久错误（平台账号不存在/账号格式非法）停用了定时重试。true 时周期扫描跳过该绑定，
+	// 绑定页应提示用户换绑；换绑或成功同步后自动清除。
+	NeedsRebind     bool `json:"needs_rebind"`
+	PendingFullSync bool `json:"pending_full_sync"`
 
 	// Platform OJ 平台（07 §3.6 / ADR-018 的 6 平台；力扣只支持中国站 leetcode.cn）。数据库侧为 ojdata.*.platform CHECK 枚举。
 	//

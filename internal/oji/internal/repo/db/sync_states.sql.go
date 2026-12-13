@@ -51,7 +51,7 @@ func (q *Queries) GetPlatformAccountForUpdate(ctx context.Context, arg GetPlatfo
 }
 
 const getSyncStateForUpdate = `-- name: GetSyncStateForUpdate :one
-SELECT user_id, platform, mode, status, checkpoint, pending_full_sync, last_started_at, last_finished_at, last_success_at, last_error, last_fetched_count, consecutive_failure, updated_at FROM oj.sync_states
+SELECT user_id, platform, mode, status, checkpoint, pending_full_sync, last_started_at, last_finished_at, last_success_at, last_error, last_fetched_count, consecutive_failure, updated_at, next_retry_at, needs_rebind FROM oj.sync_states
 WHERE user_id = $1::uuid AND platform = $2::text
 FOR UPDATE
 `
@@ -78,6 +78,8 @@ func (q *Queries) GetSyncStateForUpdate(ctx context.Context, arg GetSyncStateFor
 		&i.LastFetchedCount,
 		&i.ConsecutiveFailure,
 		&i.UpdatedAt,
+		&i.NextRetryAt,
+		&i.NeedsRebind,
 	)
 	return i, err
 }
@@ -87,14 +89,17 @@ SELECT a.user_id, a.platform, a.username, a.binding_version, s.pending_full_sync
 FROM oj.platform_accounts a
 JOIN oj.sync_states s ON s.user_id = a.user_id AND s.platform = a.platform
 WHERE s.mode = 'SERVER'
-  AND (s.last_success_at IS NULL OR s.last_success_at < $1::timestamptz)
+  AND NOT s.needs_rebind
+  AND (s.next_retry_at IS NULL OR s.next_retry_at <= $1::timestamptz)
+  AND (s.last_success_at IS NULL OR s.last_success_at < $2::timestamptz)
 ORDER BY s.last_success_at ASC NULLS FIRST, a.user_id, a.platform
-LIMIT $2::int
+LIMIT $3::int
 `
 
 type ListDueSyncAccountsParams struct {
-	DueBefore time.Time `json:"due_before"`
-	RowLimit  int32     `json:"row_limit"`
+	RetryBefore time.Time `json:"retry_before"`
+	DueBefore   time.Time `json:"due_before"`
+	RowLimit    int32     `json:"row_limit"`
 }
 
 type ListDueSyncAccountsRow struct {
@@ -106,10 +111,13 @@ type ListDueSyncAccountsRow struct {
 	LastSuccessAt   *time.Time `json:"last_success_at"`
 }
 
-// 周期扫描（08 §2.7-1 的 CRON 来源）：SERVER 模式、上次成功早于 due_before 或从未成功。
+// 周期扫描（08 §2.7-1 的 CRON 来源）：SERVER 模式、上次成功早于 due_before 或从未成功，
+// 且退避窗口已到（next_retry_at 为 NULL 或已过期）——失败后的重试节奏由
+// domain.RetryDelay 决定，扫描只按它筛，不另外算。
+// 需要重绑（needs_rebind=true，永久错误）的绑定不再自动重试，等用户换绑。
 // 排序把「从未成功」放最前面，保证新绑定的账号优先补一轮。
 func (q *Queries) ListDueSyncAccounts(ctx context.Context, arg ListDueSyncAccountsParams) ([]ListDueSyncAccountsRow, error) {
-	rows, err := q.db.Query(ctx, listDueSyncAccounts, arg.DueBefore, arg.RowLimit)
+	rows, err := q.db.Query(ctx, listDueSyncAccounts, arg.RetryBefore, arg.DueBefore, arg.RowLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -226,22 +234,30 @@ SET status = 'IDLE',
     last_finished_at = $1::timestamptz,
     last_error = $2::text,
     consecutive_failure = consecutive_failure + 1,
+    next_retry_at = $3::timestamptz,
+    needs_rebind = needs_rebind OR $4::boolean,
     updated_at = now()
-WHERE user_id = $3::uuid AND platform = $4::text
+WHERE user_id = $5::uuid AND platform = $6::text
 `
 
 type MarkSyncStateFailedParams struct {
-	FinishedAt time.Time `json:"finished_at"`
-	LastError  string    `json:"last_error"`
-	UserID     uuid.UUID `json:"user_id"`
-	Platform   string    `json:"platform"`
+	FinishedAt  time.Time  `json:"finished_at"`
+	LastError   string     `json:"last_error"`
+	NextRetryAt *time.Time `json:"next_retry_at"`
+	NeedsRebind bool       `json:"needs_rebind"`
+	UserID      uuid.UUID  `json:"user_id"`
+	Platform    string     `json:"platform"`
 }
 
 // 失败：保留旧 checkpoint/pending_full_sync，只记脱敏错误并累加连续失败（08 §2.7-5）。
+// next_retry_at 由 domain.RetryDelay 算好后写入（NULL = 不设退避）；needs_rebind 只置位
+// 不清除：永久错误必须由成功同步或换绑来解除。
 func (q *Queries) MarkSyncStateFailed(ctx context.Context, arg MarkSyncStateFailedParams) (int64, error) {
 	result, err := q.db.Exec(ctx, markSyncStateFailed,
 		arg.FinishedAt,
 		arg.LastError,
+		arg.NextRetryAt,
+		arg.NeedsRebind,
 		arg.UserID,
 		arg.Platform,
 	)
@@ -283,6 +299,8 @@ SET status = 'IDLE',
     last_error = NULL,
     last_fetched_count = $3::int,
     consecutive_failure = 0,
+    next_retry_at = NULL,
+    needs_rebind = false,
     updated_at = now()
 WHERE user_id = $4::uuid AND platform = $5::text
 `
@@ -295,7 +313,8 @@ type MarkSyncStateSucceededParams struct {
 	Platform     string    `json:"platform"`
 }
 
-// 成功：checkpoint 前进、清 pending_full_sync、连续失败计数归零，状态回 IDLE（08 §3）。
+// 成功：checkpoint 前进、清 pending_full_sync、连续失败计数与退避归零、解除「需重绑」，
+// 状态回 IDLE（08 §3）。
 func (q *Queries) MarkSyncStateSucceeded(ctx context.Context, arg MarkSyncStateSucceededParams) (int64, error) {
 	result, err := q.db.Exec(ctx, markSyncStateSucceeded,
 		arg.Checkpoint,

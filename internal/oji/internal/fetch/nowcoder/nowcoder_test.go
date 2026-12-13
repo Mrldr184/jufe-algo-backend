@@ -215,10 +215,12 @@ func TestFetchEmptyProfilePage(t *testing.T) {
 }
 
 func TestFetchRejectsUnexpectedPage(t *testing.T) {
+	// 登录/权限页 = 不可用（需重绑或先在平台登录），不是「解析失败」也不是「抓取失败」。
 	fetcher := newTestFetcher(t, paginatedHandler(t, nil, map[string]string{"1": "blocked_page.html"}))
 	_, err := fetcher.Fetch(t.Context(), fetch.Request{Username: "123456", NeedAll: true})
-	if err == nil || !strings.Contains(err.Error(), "unexpected profile page") {
-		t.Fatalf("error = %v, want unexpected-profile-page error", err)
+	kind, ok := fetch.FailureKindOf(err)
+	if !ok || kind != fetch.FailureForbidden {
+		t.Fatalf("kind = %v (classified=%v), want %s（错误 = %v）", kind, ok, fetch.FailureForbidden, err)
 	}
 }
 
@@ -239,6 +241,9 @@ func TestFetchRejectsMalformedRows(t *testing.T) {
 			_, err := fetcher.Fetch(t.Context(), fetch.Request{Username: "123456", NeedAll: true})
 			if err == nil || !strings.Contains(err.Error(), test.wantErr) {
 				t.Fatalf("error = %v, want %q", err, test.wantErr)
+			}
+			if kind, ok := fetch.FailureKindOf(err); !ok || kind != fetch.FailureParse {
+				t.Fatalf("kind = %v (classified=%v), want %s（页面改版 = 解析失败）", kind, ok, fetch.FailureParse)
 			}
 		})
 	}
@@ -312,8 +317,21 @@ func TestFetchSurfacesHTTPStatus(t *testing.T) {
 		http.Error(writer, "blocked by waf", http.StatusForbidden)
 	}))
 	_, err := fetcher.Fetch(t.Context(), fetch.Request{Username: "123456", NeedAll: true})
-	if err == nil || !strings.Contains(err.Error(), "http 403") {
-		t.Fatalf("error = %v, want http 403", err)
+	kind, ok := fetch.FailureKindOf(err)
+	if !ok || kind != fetch.FailureForbidden {
+		t.Fatalf("kind = %v (classified=%v), want %s（错误 = %v）", kind, ok, fetch.FailureForbidden, err)
+	}
+}
+
+// TestFetchClassifiesTransportError covers 网络层失败单独一类（临时故障，可退避重试）。
+func TestFetchClassifiesTransportError(t *testing.T) {
+	fetcher := New(WithHTTPDoer(fetch.HTTPDoerFunc(func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("dial tcp: connection refused")
+	})))
+	_, err := fetcher.Fetch(t.Context(), fetch.Request{Username: "123456"})
+	kind, ok := fetch.FailureKindOf(err)
+	if !ok || kind != fetch.FailureTransport {
+		t.Fatalf("kind = %v (classified=%v), want %s（错误 = %v）", kind, ok, fetch.FailureTransport, err)
 	}
 }
 

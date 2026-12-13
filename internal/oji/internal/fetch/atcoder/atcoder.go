@@ -25,6 +25,9 @@ import (
 	"jufe-algo/internal/ojkit"
 )
 
+// platformName is the canonical platform code stored by OJD (07 §3.6).
+const platformName = string(ojkit.AtCoder)
+
 const (
 	defaultBaseURL   = "https://atc.luckysan.top/atcoder/atcoder-api/v3/user/submissions"
 	defaultPageSize  = 500
@@ -93,7 +96,7 @@ func WithPageDelay(delay time.Duration) Option {
 }
 
 // Platform returns the canonical platform name stored by OJD.
-func (f *Fetcher) Platform() string { return string(ojkit.AtCoder) }
+func (f *Fetcher) Platform() string { return platformName }
 
 // Fetch pulls the user's submissions.
 //
@@ -150,7 +153,8 @@ func (f *Fetcher) fetchRows(ctx context.Context, username string, needAll bool, 
 			break
 		}
 		if newest <= fromSecond || len(fresh) == 0 {
-			return nil, fmt.Errorf("atcoder: pagination did not advance (from_second=%d)", fromSecond)
+			// The mirror repeats the same window: unusable data, not an empty history.
+			return nil, fetch.NewFailure(fetch.FailureDataUnavailable, platformName, nil)
 		}
 		fromSecond = newest
 		if err := sleepContext(ctx, f.pageDelay); err != nil {
@@ -197,19 +201,19 @@ func (f *Fetcher) fetchPage(ctx context.Context, username string, fromSecond int
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, ctxErr
 		}
-		return nil, fmt.Errorf("atcoder: request failed: %w", err)
+		return nil, fetch.NewFailure(fetch.FailureTransport, platformName, err)
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
 	if err != nil {
-		return nil, fmt.Errorf("atcoder: read response: %w", err)
+		return nil, fetch.NewFailure(fetch.FailureTransport, platformName, err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("atcoder: http %d: %s", resp.StatusCode, errorPreview(body))
+		return nil, fetch.NewStatusFailure(platformName, resp.StatusCode, nil)
 	}
 	var rows []apiSubmission
 	if err := json.Unmarshal(body, &rows); err != nil {
-		return nil, fmt.Errorf("atcoder: decode user/submissions: %w", err)
+		return nil, fetch.NewFailure(fetch.FailureParse, platformName, err)
 	}
 	return rows, nil
 }

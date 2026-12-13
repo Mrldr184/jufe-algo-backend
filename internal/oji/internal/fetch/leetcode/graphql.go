@@ -11,10 +11,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
+
+	"jufe-algo/internal/oji/internal/fetch"
 )
 
 const mergedQuery = `query leetcodeAggregate($userSlug: String!) {
@@ -118,7 +119,7 @@ func (f *Fetcher) fetchMerged(ctx context.Context, slug string) (mergedResult, e
 	}
 	var response mergedResponse
 	if err := json.Unmarshal(body, &response); err != nil {
-		return mergedResult{}, fmt.Errorf("leetcode: decode aggregate response: %w", err)
+		return mergedResult{}, fetch.NewFailure(fetch.FailureParse, platformName, err)
 	}
 	progress, err := responseProgress(response.Data.UserProfilePublicProfile, response.Errors)
 	if err != nil {
@@ -141,7 +142,7 @@ func (f *Fetcher) fetchProfile(ctx context.Context, slug string) (profileProgres
 	}
 	var response profileResponse
 	if err := json.Unmarshal(body, &response); err != nil {
-		return profileProgress{}, fmt.Errorf("leetcode: decode profile response: %w", err)
+		return profileProgress{}, fetch.NewFailure(fetch.FailureParse, platformName, err)
 	}
 	return responseProgress(response.Data.UserProfilePublicProfile, response.Errors)
 }
@@ -154,10 +155,10 @@ func (f *Fetcher) fetchRecentAC(ctx context.Context, slug string) ([]recentSubmi
 	}
 	var response recentACResponse
 	if err := json.Unmarshal(body, &response); err != nil {
-		return nil, fmt.Errorf("leetcode: decode recent AC response: %w", err)
+		return nil, fetch.NewFailure(fetch.FailureParse, platformName, err)
 	}
 	if len(response.Errors) > 0 {
-		return nil, graphQLFailure(response.Errors, "recentACSubmissions failed")
+		return nil, graphQLFailure(response.Errors)
 	}
 	rows := response.Data.RecentACSubmissions
 	if len(rows) > recentACSubmissionLimit {
@@ -176,22 +177,45 @@ func (f *Fetcher) fetchRecentAC(ctx context.Context, slug string) ([]recentSubmi
 	return recent, nil
 }
 
-// responseProgress extracts submissionProgress or returns the GraphQL error.
+// responseProgress extracts submissionProgress or classifies the empty profile.
+//
+// The Chinese site answers two very different things with an empty profile, and the
+// distinction is the whole point of this function:
+//
+//   - errors[0] says the user does not exist → the binding is wrong forever
+//     (FailureHandleMissing);
+//   - no errors at all (200 + profile null + errors []) → risk-control half-response,
+//     the platform simply refused to give the data this round (FailureDataUnavailable).
+//
+// Classifying on the Go error text would collapse both into "not found", which is
+// exactly the misreport this helper replaced.
 func responseProgress(profile *profileEnvelope, errs []graphQLError) (profileProgress, error) {
 	if profile == nil || profile.SubmissionProgress == nil {
-		return profileProgress{}, graphQLFailure(errs, "profile not found or not public")
+		return profileProgress{}, graphQLFailure(errs)
 	}
 	return *profile.SubmissionProgress, nil
 }
 
-// graphQLFailure renders the first GraphQL message or a fallback sentence.
-func graphQLFailure(errs []graphQLError, fallback string) error {
+// graphQLFailure classifies a GraphQL document whose payload is unusable.
+func graphQLFailure(errs []graphQLError) error {
 	for _, entry := range errs {
-		if message := strings.TrimSpace(entry.Message); message != "" {
-			return fmt.Errorf("leetcode: GraphQL error: %s", message)
+		if isHandleMissingMessage(entry.Message) {
+			return fetch.NewFailure(fetch.FailureHandleMissing, platformName, nil)
 		}
 	}
-	return fmt.Errorf("leetcode: %s", fallback)
+	return fetch.NewFailure(fetch.FailureDataUnavailable, platformName, nil)
+}
+
+// isHandleMissingMessage reports whether one GraphQL message says the user slug
+// does not exist. It reads the platform's structured error entry (errors[].message),
+// never our own error text; the two accepted phrasings are the ones the site has
+// been observed to answer with.
+func isHandleMissingMessage(message string) bool {
+	text := strings.ToLower(strings.TrimSpace(message))
+	if text == "" {
+		return false
+	}
+	return strings.Contains(text, "does not exist") || strings.Contains(text, "user not found")
 }
 
 // decodeRecentSubmissions decodes the recent window; ok=false means the field was
@@ -229,7 +253,7 @@ func (f *Fetcher) postGraphQL(ctx context.Context, path, query, operation, slug 
 		OperationName: operation,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("leetcode: encode %s payload: %w", operation, err)
+		return nil, fetch.NewFailure(fetch.FailureParse, platformName, err)
 	}
 	return f.do(ctx, requestSpec{
 		method:   http.MethodPost,
