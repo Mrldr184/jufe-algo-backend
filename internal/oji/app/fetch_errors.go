@@ -44,7 +44,13 @@ const (
 	CodeFetchParseFailed = "FETCH_PARSE_FAILED"
 	// CodeFetchFailed: 其余外部失败。
 	CodeFetchFailed = "FETCH_FAILED"
+	// CodeSourceStale: 上游数据源停更（08 §2.7-8）。本轮不抓取、不写成功时间：
+	// 镜像停更时抓取照样 200 + 空页，不拦就会把「抓到 0 条」记成一次成功同步。
+	CodeSourceStale = "SOURCE_STALE"
 )
+
+// sourceStaleMessage 是停更时的固定中文提示（用户绑定页与作业详情直接展示）。
+const sourceStaleMessage = "上游数据源已停更，本轮不同步（旧数据已保留）。"
 
 // classifyFetchError maps one fetcher error onto a sanitized code + hint.
 func classifyFetchError(err error) (string, string) {

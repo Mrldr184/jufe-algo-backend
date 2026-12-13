@@ -20,6 +20,7 @@ import (
 	"jufe-algo/internal/culture"
 	"jufe-algo/internal/export"
 	"jufe-algo/internal/iam"
+	"jufe-algo/internal/oji"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/config"
 	"jufe-algo/internal/platform/db"
@@ -31,12 +32,16 @@ import (
 // writer is the module-owned platform/ids implementation other W5 domains reuse.
 func newADMModule(database *db.DB, logger *slog.Logger, sessions *session.Manager,
 	iamModule *iam.Module) *adm.Module {
+	// 数据源新鲜度读口（08 §2.7-8）：读 OJI 的 oj.source_health，只读、不在请求路径
+	// 探测上游；/healthz 不挂它，所以探针 body 不变。
+	sourceHealth := oji.NewSourceHealthReader(database, logger)
 	return adm.New(adm.Deps{
 		Database: database, Clock: clock.System{}, IDs: ids.New(clock.System{}),
 		// Audit nil: the module falls back to its own platform/ids writer.
 		Sessions: sessions, Identities: iamModule.Reader, Logger: logger,
-		// Same probe wiring as /healthz: one health implementation, two surfaces.
-		Health: admHealthAdapter(healthDeps(database.Pool())),
+		// Same probe wiring as /healthz plus the source section: one health
+		// implementation, two surfaces.
+		Health: admHealthAdapter(adminHealthDeps(database.Pool(), sourceStatusProbe(sourceHealth))),
 	})
 }
 

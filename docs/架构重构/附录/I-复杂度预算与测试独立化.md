@@ -104,7 +104,7 @@
 ## 5. 空库自由度（数据库只减不增）
 
 - 空库重建（ADR-016）：无旧数据、无兼容、无回滚承诺；不保留旧列/旧表/旧命名。
-- **43 表 + 2 视图 / 12 schema 是当前值，不是目标**：评审允许**减表/减列/减约束/合并 schema**，不允许为“未来可能”加表。
+- **44 表 + 2 视图 / 12 schema 是当前值，不是目标**：评审允许**减表/减列/减约束/合并 schema**，不允许为“未来可能”加表（现有唯一例外是运维状态表 `oj.source_health`：记录上游数据源是否停更，不是为将来预留，见 08 §2.7-8）。
 - 禁止：历史表/审计分区/软删（iam.users 除外）/版本表/多租户/分库分表/事件表/outbox。
 - 已砍列（表数不变）：iam.users.email_enabled、ojdata.contest_calendar.raw、ojdata.platform_daily_stats.ac_submits/ac_count（该表已整表删除，见 ADR-029）、ojdata.achievement_unlocks.first_unlocked_at、platform.idempotency_keys.response_body（→result_id）。
 - 迁移：单目录全局递增编号 + 单 goose 版本表（不再 13 目录/13 版本表）。

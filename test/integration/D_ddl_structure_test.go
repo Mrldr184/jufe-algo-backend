@@ -3,7 +3,7 @@
 package integration_test
 
 // Group D — DDL structure assertions against the database built by migrate.
-// Spec: 07 §0/§1/§3 (12 schemas, 43 tables + 2 ojdata read-model views, 19 intra-schema FKs),
+// Spec: 07 §0/§1/§3 (12 schemas, 44 tables + 2 ojdata read-model views, 19 intra-schema FKs),
 // ADR-008:12 (no DB-side UUID generation), ADR-019 (no cross-domain views) narrowed by
 // ADR-029 (ojdata read model = v_platform_totals / v_solved_problems),
 // W0-05 review R-1~R-4 (4 redundant indexes removed) and 07:202/07:250 (CHECK + composite FK).
@@ -52,15 +52,15 @@ func TestSchemaSetExact(t *testing.T) {
 	}
 }
 
-// TestBusinessTableCount covers 07:14「43 业务表 + 2 视图」and the per-schema distribution.
+// TestBusinessTableCount covers 07:14「44 业务表 + 2 视图」and the per-schema distribution.
 func TestBusinessTableCount(t *testing.T) {
 	conn := connect(t, migratedDSN(t))
 	total := scalarInt(t, conn, "SELECT count(*) FROM pg_tables WHERE schemaname = ANY($1)", businessSchemas)
-	if total != 43 {
-		t.Fatalf("business table count = %d, want 43 (07:14)", total)
+	if total != 44 {
+		t.Fatalf("business table count = %d, want 44 (07:14：00006 新增 oj.source_health)", total)
 	}
 	wantDistribution := map[string]int{
-		"platform": 2, "iam": 1, "org": 4, "team": 3, "oj": 7, "ojdata": 8,
+		"platform": 2, "iam": 1, "org": 4, "team": 3, "oj": 8, "ojdata": 8,
 		"task": 5, "culture": 5, "content": 5, "export": 1, "ops": 2,
 	}
 	for schema, want := range wantDistribution {

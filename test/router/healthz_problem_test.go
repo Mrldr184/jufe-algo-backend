@@ -95,6 +95,10 @@ func TestHealthzOKIncludesMigrationAndRiver(t *testing.T) {
 			t.Fatalf("healthz body missing %q: %v (G-1: 08:225 lists migration + river.queued)", member, body)
 		}
 	}
+	// 08 §2.3 的 body 是五个字段：数据源新鲜度只进鉴权后台接口，探针 body 不长大。
+	if _, ok := body["sources"]; ok {
+		t.Fatalf("healthz body gained a %q key: %v (the probe body must stay the five fields)", "sources", body)
+	}
 }
 
 // TestProblemFallbackRewritesTextPlain covers the central ProblemFallback guarantee:

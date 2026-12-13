@@ -21,7 +21,7 @@
 | iam | IAM | users |
 | org | ORG | classes、students、roster_imports、memberships |
 | team | TEAM | teams、team_members、team_applications |
-| oj | OJI | platform_accounts、sync_states、sync_jobs、plugin_* |
+| oj | OJI | platform_accounts、sync_states、sync_jobs、source_health、plugin_* |
 | ojdata | OJD | submissions、platform_snapshots、contests、contest_calendar、ranking_*、achievement_unlocks；只读视图 `v_platform_totals` / `v_solved_problems` |
 | task | TASK | tasks、task_items、task_targets、task_checks、task_archives |
 | culture | CUL | articles、assets、likes、favorites、honors |
@@ -37,4 +37,5 @@
 - `00003_roster_single_table.sql`：名单改 `org.students` 单表 + `org.roster_imports` 导入日志；`memberships` 去 `source_batch_id`；删 `roster_batches` / `roster_entries`（旧表数据不迁移，随删表丢弃）。
 - `00004_drop_user_email.sql`：删除 `iam.users.email` 与 `uq_users_email_lower`；不保留、不导出邮箱数据。
 - `00005_stats_facts_only.sql`：删 `ojdata.platform_stats` / `ojdata.solved_problems` / `ojdata.platform_daily_stats`，新增 `ojdata.platform_snapshots`（力扣官方快照，追加型）与只读视图 `v_platform_totals` / `v_solved_problems`（ADR-029）。
+- `00006_source_health.sql`：新增 `oj.source_health`（上游数据源新鲜度：status ok/stale/unknown、last_upstream_at、checked_at、consecutive_empty、last_error），平台一行，写口只有 OJI 的服务端抓取管线（08 §2.7-8）。
 - `db/schema/<schema>.sql` 由 PG16 `pg_dump --schema-only --no-owner --no-privileges --schema=<schema>` 生成；CI 重新生成后以 `git diff --exit-code` 校验快照与迁移一致。

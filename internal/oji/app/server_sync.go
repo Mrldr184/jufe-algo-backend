@@ -53,10 +53,14 @@ type ServerSyncDeps struct {
 	Enqueuer SyncEnqueuer
 	Ingest   OJDIngest
 	Fetchers FetcherRegistry
-	Tx       TxRunner
-	Clock    Clock
-	IDs      IDGenerator
-	Logger   *slog.Logger
+	// Sources gates each round on upstream freshness (08 §2.7-8): a stale source makes
+	// the platform FAIL instead of silently recording a successful 0-row sync. nil keeps
+	// the old behaviour (tests / platforms without a wired probe).
+	Sources SourceHealthGate
+	Tx      TxRunner
+	Clock   Clock
+	IDs     IDGenerator
+	Logger  *slog.Logger
 }
 
 // ServerSync executes the server-side fetch pipeline.

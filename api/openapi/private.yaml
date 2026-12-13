@@ -4172,8 +4172,10 @@ paths:
       description: |
         **这是给浏览器端的诊断读口**：`/healthz` 仍只允许本机（生产 Nginx 对非本机一律 404），
         远端管理员打不到它，所以后台「运维与系统」页改读本接口。
-        响应体与 `/healthz` **完全同形**（同一份采集实现 `platform/httpapi.Snapshot`）：
-        `{status, db, migration:{version,ok}, river:{queued}, version}`。
+        响应体与 `/healthz` **同一份采集实现**（`platform/httpapi.Snapshot`），五个基础字段
+        `{status, db, migration:{version,ok}, river:{queued}, version}` **逐字段一致**，
+        并追加本接口独有的 `sources`（上游数据源新鲜度，08 §2.7-8）：
+        任一平台停更即 `status=degraded`；`/healthz` 不带这一段，body 保持 08 §2.3 的五个字段。
         与 `/healthz` 唯一的差别是状态码：`/healthz` 用 503 表示降级（给探针用），本接口恒 200，
         降级写在 body 的 `status=degraded` / `db=down` / `migration.ok=false` 里，
         因为私有契约的失败响应必须是 problem+json，503 会带走这些字段、页面反而看不到状态。
@@ -6722,8 +6724,10 @@ components:
     AdminSystemHealth:
       type: object
       description: |
-        系统健康快照，字段与 /healthz 的 JSON **逐字段一致**（同一份采集实现），
-        只是本接口恒以 200 返回、降级信息在 body 里。
+        系统健康快照：`status` / `db` / `migration` / `river` / `version` 与 /healthz 的 JSON
+        **逐字段一致**（同一份采集实现），只是本接口恒以 200 返回、降级信息在 body 里。
+        `sources` 是本接口独有的追加段（/healthz 仍是五个字段）；任一平台停更时
+        `status=degraded`。
       required: [status, db, migration, river, version]
       additionalProperties: false
       properties:
@@ -6758,6 +6762,47 @@ components:
         version:
           type: string
           description: 二进制版本（构建时 -ldflags 注入，dev 环境为 dev）。
+        sources:
+          type: array
+          description: |
+            上游数据源新鲜度（08 §2.7-8），每个接线了探测的平台一条，按 `platform` 升序。
+            追加字段：老客户端忽略即可（不在 `required` 里）；任一平台 `status=stale` 时
+            本快照 `status=degraded`。读写分离：探测只在同步管线里发生，本接口只读存库状态。
+          items:
+            $ref: '#/components/schemas/AdminSystemHealthSource'
+    AdminSystemHealthSource:
+      type: object
+      description: |
+        一个上游数据源的新鲜度（`oj.source_health`，平台级、与用户无关）。
+        `ok`=上游仍在更新；`stale`=停更（连续空窗口达阈值，或最新数据滞后超阈值），
+        此时该平台本轮同步按失败处理、不写成功时间；`unknown`=还没有可用观测
+        （首次探测之前，或最近一次探测失败）。
+      required: [platform, status, last_upstream_at, checked_at, consecutive_empty, last_error]
+      additionalProperties: false
+      properties:
+        platform:
+          type: string
+          description: 平台代码（与 `oj.source_health.platform` 一致）。
+          example: ATCODER
+        status:
+          type: string
+          enum: [ok, stale, unknown]
+          description: 新鲜度；词表与 `oj.source_health.status` 一致。
+        last_upstream_at:
+          type: [string, 'null']
+          format: date-time
+          description: 上游最新数据的时间；null=还从未确认过（空窗口不推进该值）。
+        checked_at:
+          type: [string, 'null']
+          format: date-time
+          description: 最近一次探测落库时间；null=还从未探测过。
+        consecutive_empty:
+          type: integer
+          minimum: 0
+          description: 连续空窗口次数（观测到数据即清零）。
+        last_error:
+          type: [string, 'null']
+          description: 最近一次探测失败或停更判定的固定文案（不含上游原文）；null=无异常。
     SystemConfigKeysResponse:
       type: array
       description: 全部系统配置键摘要，按 key 升序；配置数量有限，不分页。

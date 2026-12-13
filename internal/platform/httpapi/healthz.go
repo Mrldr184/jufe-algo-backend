@@ -22,6 +22,20 @@ type RiverStatus struct {
 	Queued int64 `json:"queued"`
 }
 
+// SourceStatus is one upstream data-source freshness reading (08 §2.7-8).
+//
+// 只有鉴权后台接口会填它：/healthz 的 body 保持 08 §2.3 的五个字段不变（Sources 为 nil
+// 时 omitempty 不输出任何新键），所以探针与部署脚本看到的形状与过去完全一致。
+type SourceStatus struct {
+	Platform string `json:"platform"`
+	// Status is ok / stale / unknown (the oj.source_health vocabulary).
+	Status           string     `json:"status"`
+	LastUpstreamAt   *time.Time `json:"last_upstream_at"`
+	CheckedAt        *time.Time `json:"checked_at"`
+	ConsecutiveEmpty int        `json:"consecutive_empty"`
+	LastError        *string    `json:"last_error"`
+}
+
 // HealthResponse is the /healthz body fixed by 08 §2.3.
 //
 // 200 {status:ok,...} when every dependency is healthy; 503 {status:degraded,...}
@@ -33,6 +47,9 @@ type HealthResponse struct {
 	Migration MigrationStatus `json:"migration"`
 	River     RiverStatus     `json:"river"`
 	Version   string          `json:"version"`
+	// Sources 是上游数据源新鲜度（08 §2.7-8）。只有鉴权后台接口挂 Sources 探针；
+	// /healthz 不挂，所以它的 body 仍是 08 §2.3 的五个字段（向后兼容）。
+	Sources []SourceStatus `json:"sources,omitempty"`
 }
 
 // HealthDeps are the probes; each is a narrow function so cmd/server wires the
@@ -42,6 +59,9 @@ type HealthDeps struct {
 	DB        func(ctx context.Context) error
 	Migration func(ctx context.Context) (int64, bool, error)
 	River     func(ctx context.Context) (int64, error)
+	// Sources reports upstream data-source freshness (08 §2.7-8). It is optional: nil
+	// omits the section entirely, which is how /healthz keeps its five-field body.
+	Sources func(ctx context.Context) []SourceStatus
 }
 
 // HealthHandler builds the three-state probe (B17 / W0-06 audit gap G-1).
@@ -85,7 +105,33 @@ func evaluateHealth(ctx context.Context, deps HealthDeps) HealthResponse {
 	if err != nil {
 		response.Status = "degraded"
 	}
+	sources := sourceReadings(ctx, deps.Sources)
+	if len(sources) > 0 {
+		response.Sources = sources
+		// 源停更 = 显式降级：数据不新，系统就不该报 ok（08 §2.7-8）。
+		if anyStale(sources) {
+			response.Status = "degraded"
+		}
+	}
 	return response
+}
+
+// sourceReadings runs the optional source probe (nil = no source section at all).
+func sourceReadings(ctx context.Context, probe func(context.Context) []SourceStatus) []SourceStatus {
+	if probe == nil {
+		return nil
+	}
+	return probe(ctx)
+}
+
+// anyStale reports whether any upstream source is known to be stale.
+func anyStale(sources []SourceStatus) bool {
+	for _, source := range sources {
+		if source.Status == "stale" {
+			return true
+		}
+	}
+	return false
 }
 
 // errorFrom runs a probe, treating a nil probe as healthy.

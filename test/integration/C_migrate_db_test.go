@@ -4,7 +4,7 @@ package integration_test
 
 // Group C (integration tier) — migrate CLI against real PostgreSQL.
 // Spec: task-20 acceptance c/d/e + 07 §5 (single goose directory) + 06 W0-15
-// ("空库一次建齐 12 schema / 43 表 + 2 本域只读视图"；不建跨域只读视图（ADR-019），
+// ("空库一次建齐 12 schema / 44 表 + 2 本域只读视图"；不建跨域只读视图（ADR-019），
 // ojdata 读模型视图见 ADR-029) + H §7.4 (empty/duplicate runs).
 
 import (
@@ -42,7 +42,7 @@ func runMigrateOK(t *testing.T, bin, root, dsn string, extraEnv []string, extraA
 }
 
 // TestMigrateFreshDatabaseAppliesBaseline covers task-20 (c) + 06 W0-15:
-// a correct dir against a fresh database exits 0 and produces 12 schemas / 43 tables
+// a correct dir against a fresh database exits 0 and produces 12 schemas / 44 tables
 // + 2 ojdata read-model views (ADR-029), leaving only goose metadata in public.
 func TestMigrateFreshDatabaseAppliesBaseline(t *testing.T) {
 	bin := testutil.Binary(t)
@@ -59,8 +59,8 @@ func TestMigrateFreshDatabaseAppliesBaseline(t *testing.T) {
 	}
 	tables := scalarInt(t, conn, "SELECT count(*) FROM pg_tables WHERE schemaname IN "+
 		"('platform','iam','org','team','oj','ojdata','task','culture','content','export','ops')")
-	if tables != 43 {
-		t.Fatalf("business table count = %d, want 43 (07:14：00005 删 3 张派生表、加 1 张平台快照表)", tables)
+	if tables != 44 {
+		t.Fatalf("business table count = %d, want 44 (07:14：00005 删 3 张派生表、加 1 张平台快照表；00006 加 oj.source_health)", tables)
 	}
 	// 07 §5.2: "部署 jufe-algo migrate：goose up → River migrate → 校验 schema 版本".
 	// So after the migrate command the river schema MUST hold the River-managed tables
@@ -169,8 +169,8 @@ func TestMigrateFlagOverridesEnv(t *testing.T) {
 	conn := connect(t, dsn)
 	tables := scalarInt(t, conn, "SELECT count(*) FROM pg_tables WHERE schemaname IN "+
 		"('platform','iam','org','team','oj','ojdata','task','culture','content','export','ops')")
-	if tables != 43 {
-		t.Fatalf("table count = %d, want 43 after a flag-driven migrate", tables)
+	if tables != 44 {
+		t.Fatalf("table count = %d, want 44 after a flag-driven migrate", tables)
 	}
 }
 
