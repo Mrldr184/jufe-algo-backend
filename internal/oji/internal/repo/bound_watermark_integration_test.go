@@ -35,7 +35,9 @@ import (
 // OJD 自己的 L3 用例覆盖。
 type boundNoopPurger struct{}
 
-func (boundNoopPurger) PurgePlatformData(context.Context, string, string) error { return nil }
+func (boundNoopPurger) PurgePlatformData(context.Context, string, string) (int64, error) {
+	return 0, nil
+}
 
 // boundAuthFixture 是一条插件授权夹具（时间都相对 now；nil 表示 NULL）。
 type boundAuthFixture struct {
@@ -252,7 +254,7 @@ func TestIntegrationUnbindDropsPluginRunsAndWatermarkFallsBack(t *testing.T) {
 	}
 
 	service := app.NewService(accounts, database, clock.NewFixed(base), ids.New(clock.System{}),
-		boundNoopPurger{}, nil)
+		boundNoopPurger{}, nil, nil, nil)
 	actor := authz.Principal{UserID: user, Role: authz.RoleStudent}
 	if err := service.Unbind(ctx, actor, accountID); err != nil {
 		t.Fatalf("Unbind: %v", err)

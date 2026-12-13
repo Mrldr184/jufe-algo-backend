@@ -31,6 +31,10 @@ func Roles() []Role {
 type Principal struct {
 	UserID string
 	Role   Role
+	// Name is the display-name snapshot carried into audit rows (07 §1.12): it must
+	// stay readable after the user row is renamed or deleted. No policy reads it, so
+	// the zero value is valid (tests, system callers, unresolved identities).
+	Name string
 }
 
 // Attrs are the resource facts a constraint needs. Zero value means "none".

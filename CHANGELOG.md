@@ -12,6 +12,14 @@
 
 - **Fixed（IAM）**：学生认领 / 教师邀请码注册在 `iam.users` 写入 `password_changed_at=now()`，登录响应与 `GET /api/auth/session` 的 `must_change_password` 为 `false`。seed 初始管理员与管理员重置的临时密码仍为 `NULL`，首次登录仍必须改密；历史账号不回填，最多再被要求改密一次。无迁移、无契约变更。
 
+## 未发布（OJ 解绑/换绑与插件授权审计）
+
+解绑一直是硬删（防止换绑刷题量），但删了什么、谁删的此前在后台审计里查不到。现在四个 OJ 写操作各留一条审计。
+
+- **解绑/换绑审计（OJI）**：事务提交后写 `ops.operation_logs`——`oj.binding.unbind`（detail：平台、handle、删掉的 submissions 行数、删掉的插件授权条数）与 `oj.binding.rebind`（平台、旧 handle → 新 handle）。删除语义不变（仍硬删、不做软删），只是可追溯。
+- **插件授权审计（OJI）**：`oj.plugin.authorization.create`（authorization id、平台、状态、code/expires 过期时间）与 `oj.plugin.authorization.revoke`（authorization id、平台、状态）。审计只记 id/平台/状态/计数，不含 claim_code、code 与 token。
+- **失败不写**：事务回滚或授权 404 的失败路径不落审计；审计写失败只告警，不回滚业务（ADR-009）。
+
 ## 未发布（AtCoder 数据源健康闸门）
 
 第三方 AtCoder 镜像停更时，同步照常返回 0 条、仍写 `last_success_at`，页面显示「刚刚同步」而实际全站 AtCoder 数据停在两天前。现在「源停更」是显式降级，不再冒充成功。

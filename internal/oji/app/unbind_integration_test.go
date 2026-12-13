@@ -46,9 +46,9 @@ type sqlPurger struct {
 	fail bool
 }
 
-func (p sqlPurger) PurgePlatformData(ctx context.Context, userID, platform string) error {
+func (p sqlPurger) PurgePlatformData(ctx context.Context, userID, platform string) (int64, error) {
 	if p.fail {
-		return errors.New("purge failed (test double)")
+		return 0, errors.New("purge failed (test double)")
 	}
 	uid := uuid.MustParse(userID)
 	statements := []string{
@@ -57,12 +57,17 @@ func (p sqlPurger) PurgePlatformData(ctx context.Context, userID, platform strin
 		"DELETE FROM ojdata.contest_participations p USING ojdata.contests c" +
 			" WHERE p.contest_id = c.id AND p.user_id = $1 AND c.platform = $2",
 	}
-	for _, statement := range statements {
-		if _, err := p.pool.Exec(ctx, statement, uid, platform); err != nil {
-			return err
+	var submissions int64
+	for index, statement := range statements {
+		tag, err := p.pool.Exec(ctx, statement, uid, platform)
+		if err != nil {
+			return 0, err
+		}
+		if index == 0 {
+			submissions = tag.RowsAffected()
 		}
 	}
-	return nil
+	return submissions, nil
 }
 
 // integrationStack builds a scratch database (algo_test_*) with the baseline schema.
@@ -148,7 +153,7 @@ func TestIntegrationUnbindPurgesOJDAndBinding(t *testing.T) {
 	accounts := repo.NewAccountRepo(func(context.Context) ojirepodb.DBTX { return pool })
 	// The bind-time enqueue (W7-R59) is not exercised here: this test only unbinds.
 	service := app.NewService(accounts, database, fixedClock{now: time.Now()}, seqIDs{},
-		sqlPurger{pool: pool}, nil)
+		sqlPurger{pool: pool}, nil, nil, nil)
 	if err := service.Unbind(ctx, actor, accountID); err != nil {
 		t.Fatalf("Unbind: %v", err)
 	}
@@ -185,7 +190,7 @@ func TestIntegrationUnbindIsAtomicWhenPurgeFails(t *testing.T) {
 
 	accounts := repo.NewAccountRepo(func(context.Context) ojirepodb.DBTX { return pool })
 	service := app.NewService(accounts, database, fixedClock{now: time.Now()}, seqIDs{},
-		sqlPurger{pool: pool, fail: true}, nil)
+		sqlPurger{pool: pool, fail: true}, nil, nil, nil)
 	if err := service.Unbind(ctx, actor, accountID); err == nil {
 		t.Fatal("Unbind must fail when the purge fails")
 	}

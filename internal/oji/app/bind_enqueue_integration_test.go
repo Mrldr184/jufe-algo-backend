@@ -47,7 +47,8 @@ func TestCreateEnqueuesRealBindJobRow(t *testing.T) {
 	accounts := repo.NewAccountRepo(func(ctx context.Context) ojirepodb.DBTX {
 		return env.database.Querier(ctx)
 	})
-	service := app.NewService(accounts, env.database, env.clock, &w3bIDs{}, env.purger, pipeline)
+	service := app.NewService(accounts, env.database, env.clock, &w3bIDs{}, env.purger, pipeline,
+		nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 
 	view, err := service.Create(env.ctx, actor, "CODEFORCES", "b6_bind_sync")
 	if err != nil {

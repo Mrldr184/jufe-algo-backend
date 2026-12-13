@@ -18,6 +18,10 @@ import "context"
 //     this table has no platform column of its own)
 //
 // Idempotent: deleting nothing is not an error, so a retried unbind is safe.
+//
+// The return value is the number of ojdata.submissions rows removed: OJI records it
+// in the unbind audit row, since the hard delete leaves no row to inspect afterwards
+// (08 §2.6-3). Snapshots and contest participations are deleted too but not counted.
 type PlatformDataPurger interface {
-	PurgePlatformData(ctx context.Context, userID string, platform string) error
+	PurgePlatformData(ctx context.Context, userID string, platform string) (int64, error)
 }

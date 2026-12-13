@@ -107,17 +107,20 @@ type PluginAuthService struct {
 	tx     TxRunner
 	clock  Clock
 	ids    IDGenerator
+	audit  AuditWriter
 	logger *slog.Logger
 }
 
 // NewPluginAuthService builds the service. tx must be the composition root's
 // transaction runner (platform/db); the grant/exchange paths run in it.
+// auditWriter may be nil: audit is observability, never correctness (ADR-009).
 func NewPluginAuthService(store PluginStore, tx TxRunner, clk Clock, ids IDGenerator,
-	logger *slog.Logger) *PluginAuthService {
+	auditWriter AuditWriter, logger *slog.Logger) *PluginAuthService {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &PluginAuthService{store: store, tx: tx, clock: clk, ids: ids, logger: logger}
+	return &PluginAuthService{store: store, tx: tx, clock: clk, ids: ids,
+		audit: auditWriter, logger: logger}
 }
 
 // PluginGrant is the authorization response; ClaimCode is the only plaintext exit.
@@ -166,6 +169,7 @@ func (s *PluginAuthService) CreateGrant(ctx context.Context, actor authz.Princip
 	if err != nil {
 		return PluginGrant{}, err
 	}
+	s.auditGrant(ctx, actor, grant)
 	return grant, nil
 }
 
@@ -239,8 +243,12 @@ func (s *PluginAuthService) Revoke(ctx context.Context, actor authz.Principal, i
 	if actor.UserID == "" {
 		return problem.ErrUnauthenticated("请先登录。")
 	}
-	_, err := s.store.Revoke(ctx, id, actor.UserID)
-	return err
+	row, err := s.store.Revoke(ctx, id, actor.UserID)
+	if err != nil {
+		return err
+	}
+	s.auditRevoke(ctx, actor, row)
+	return nil
 }
 
 // ClaimRequest is the public claim_code exchange input.
