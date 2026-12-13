@@ -61,6 +61,10 @@ func (s *ServerSync) RefreshSources(ctx context.Context) error {
 	s.d.Logger.InfoContext(ctx, "oji: upstream freshness round",
 		"platforms", report.Platforms, "probed", report.Probed, "observed", report.Observed,
 		"empty", report.Empty, "failed", report.Failed, "stale", report.Stale)
+	if report.Platforms == 0 {
+		// 注册表为空 = 闸门静默失效（接线漏了 / 探测全被跳过），不能只记一行 platforms=0。
+		s.d.Logger.WarnContext(ctx, "oji: no upstream source is wired for probing")
+	}
 	// Refresh 已经带上平台级上下文（读/写哪一行失败）；这里不再包一层同义前缀。
 	return err
 }

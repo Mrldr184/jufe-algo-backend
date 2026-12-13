@@ -314,8 +314,10 @@ func ojiPeriodicSpecs() []periodicSpec {
 			newArgs: func() river.JobArgs { return ojiExpireArgs{} },
 		},
 		{
+			// 启动即扫一轮：River 的周期调度只在内存（标准 pilot 不持久化 next_run_at），
+			// 重启后首个调度时刻是「启动 +1h」，线上因此出现过部署后一小时探测不跑。
 			id: "oji-sync-scan", schedule: river.PeriodicInterval(ojiScanInterval),
-			queue: ojiSyncQueue, maxAttempts: ojiPeriodicAttempts,
+			queue: ojiSyncQueue, maxAttempts: ojiPeriodicAttempts, runOnStart: true,
 			newArgs: func() river.JobArgs { return ojiScanArgs{} },
 		},
 		{
