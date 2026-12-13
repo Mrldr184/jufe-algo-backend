@@ -131,6 +131,16 @@ grep -q 'default_type application/problem+json;' "${work}/snippets/${SITE}-serve
   || die "problem files must be served as application/problem+json"
 grep -q 'try_files $uri =404;' "${work}/snippets/${SITE}-locations.conf" \
   || die "userscript must 404 instead of SPA fallback"
+# 油猴脚本是 UTF-8；响应缺 charset 时 Safari（中文环境）按 GBK 解码，元信息与中文 UI 乱码。
+# .js 的 Content-Type 是 application/javascript（charset_types 默认含此项），
+# 声明 charset 后 nginx 才会补 "; charset=utf-8"，所以这里断言渲染产物里的生效指令。
+userscript_location="$(awk '/^location \/userscript\/ \{/,/^}/' "${work}/snippets/${SITE}-locations.conf")"
+[[ -n "${userscript_location}" ]] || die "missing location /userscript/ (static userscripts)"
+printf '%s\n' "${userscript_location}" | grep -qE '^[[:space:]]*charset utf-8;' \
+  || die "userscript location must declare charset utf-8 (Content-Type must carry ; charset=utf-8)"
+printf '%s\n' "${userscript_location}" | grep -qE '^[[:space:]]*application/javascript js;' \
+  || die "userscript location must keep the js -> application/javascript mapping"
+echo "userscript charset OK（/userscript/ 声明 charset utf-8，.user.js/.meta.js 的 Content-Type 带 charset）"
 # 健康检查门禁（W7-F04）：map 放行本机、location 显式 return 404 + proxy_pass，
 # 且不能被 SPA 兜底。这里断言渲染产物里的生效指令。
 grep -q 'map $remote_addr $healthz_allowed' "${work}/snippets/${SITE}-http.inc" \
@@ -162,7 +172,7 @@ fi
 if ! printf '%s\n' "${effective_proxy}" | grep -qF 'proxy_set_header X-Real-IP $remote_addr;'; then
   die "proxy snippet must forward X-Real-IP"
 fi
-echo "static assertions OK（/api 直通、无入口限流、problem 错误页、userscript 404、XFF 覆盖语义）"
+echo "static assertions OK（/api 直通、无入口限流、problem 错误页、userscript 404 + charset、XFF 覆盖语义）"
 
 # --- 4. 可选：413 / 502 problem JSON 实测 ------------------------------------
 if (( smoke == 1 )); then
