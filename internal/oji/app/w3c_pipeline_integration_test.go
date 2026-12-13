@@ -15,7 +15,6 @@ package app_test
 
 import (
 	"context"
-	"errors"
 	"io"
 	"log/slog"
 	"strconv"
@@ -281,7 +280,7 @@ func TestIntegrationPipelineSuccessWritesFactsAndState(t *testing.T) {
 
 // TestIntegrationPipelineFailureWritesNoFacts covers 失败路径（无脏数据 + 脱敏）。
 func TestIntegrationPipelineFailureWritesNoFacts(t *testing.T) {
-	fetcher := &w3cFetcher{err: errors.New("codeforces: http 403: <html>Access denied by Cloudflare</html>")}
+	fetcher := &w3cFetcher{err: fetch.NewFailure(fetch.FailureForbidden, "CodeForces", nil)}
 	stack := w3cOpen(t, fetcher)
 	stack.seedBinding(t, w3cUserA, "CODEFORCES", "cf_handle", "100", false)
 	jobID := stack.queueJob(t, w3cUserA, "CODEFORCES", domain.KindCron)
