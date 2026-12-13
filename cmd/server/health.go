@@ -8,7 +8,9 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	admapp "jufe-algo/internal/adm/app"
 	"jufe-algo/internal/platform/db"
+	"jufe-algo/internal/platform/httpapi"
 )
 
 // expectedMigrationVersion is the goose baseline this binary ships (migrations/
@@ -17,6 +19,31 @@ import (
 // TODO: derive it from embedded migrations once go:embed lands; the hard-coded
 // constant is deliberate so a stale schema is visible in /healthz.
 const expectedMigrationVersion int64 = 1
+
+// healthDeps is the ONE probe wiring: /healthz serves it directly and the ADMIN
+// diagnostics endpoint (GET /api/admin/system/health) returns the same snapshot, so
+// both surfaces always agree (see httpapi.Snapshot).
+func healthDeps(pool *pgxpool.Pool) httpapi.HealthDeps {
+	return httpapi.HealthDeps{
+		Version:   version,
+		DB:        dbHealthProbe(pool),
+		Migration: migrationHealthProbe(pool),
+		River:     riverHealthProbe(pool),
+	}
+}
+
+// admHealthAdapter adapts the platform snapshot onto ADM's port (the domain must not
+// import internal/platform/httpapi response types).
+func admHealthAdapter(deps httpapi.HealthDeps) admapp.HealthProvider {
+	return func(ctx context.Context) admapp.HealthSnapshot {
+		response, _ := httpapi.Snapshot(ctx, deps)
+		return admapp.HealthSnapshot{
+			Status: response.Status, DB: response.DB,
+			MigrationVersion: response.Migration.Version, MigrationOK: response.Migration.OK,
+			RiverQueued: response.River.Queued, Version: response.Version,
+		}
+	}
+}
 
 // dbHealthProbe reports connection pool health.
 func dbHealthProbe(pool *pgxpool.Pool) func(context.Context) error {

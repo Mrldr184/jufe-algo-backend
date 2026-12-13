@@ -50,6 +50,26 @@ func toAPISystemConfigWriteResult(config admapp.SystemConfig) privateapi.SystemC
 	}
 }
 
+// toAPIAdminSystemHealth maps one health snapshot onto the contract schema. The shape
+// is intentionally identical to /healthz (see private.yaml#/AdminSystemHealth).
+func toAPIAdminSystemHealth(snapshot admapp.HealthSnapshot) privateapi.AdminSystemHealth {
+	status := privateapi.AdminSystemHealthStatusOk
+	if snapshot.Status != "ok" {
+		status = privateapi.AdminSystemHealthStatusDegraded
+	}
+	db := privateapi.AdminSystemHealthDbOk
+	if snapshot.DB != "ok" {
+		db = privateapi.AdminSystemHealthDbDown
+	}
+	out := privateapi.AdminSystemHealth{
+		Status: status, Db: db, Version: snapshot.Version,
+	}
+	out.Migration.Version = snapshot.MigrationVersion
+	out.Migration.Ok = snapshot.MigrationOK
+	out.River.Queued = snapshot.RiverQueued
+	return out
+}
+
 // toAPISystemConfigKeys maps key summaries; the list type has no value field.
 func toAPISystemConfigKeys(keys []admapp.SystemConfigSummary) privateapi.SystemConfigKeysResponse {
 	items := make(privateapi.SystemConfigKeysResponse, 0, len(keys))

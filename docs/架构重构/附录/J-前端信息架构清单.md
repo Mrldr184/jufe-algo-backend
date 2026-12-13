@@ -95,7 +95,7 @@
 | A08 | 文化管理（后台，复用 P26 组件并开 adminMode） | `/dashboard/culture` | `pages/admin/culture` | culture | 同 P26；另有状态 Tab（待审核 / 已发布 / 已驳回）与逐行删除（硬删除，`confirm_title`） |
 | A09 | 任务管理 | `/dashboard/tasks` | `pages/admin/tasks` | task | `GET /api/tasks?scope=ALL`、`PATCH /api/tasks/{id}` |
 | A10 | 公告管理 | `/dashboard/bulletins` | `pages/admin/bulletins` | content | `/api/bulletins*` |
-| A11 | 运维与系统 | `/dashboard/system` | `pages/admin/system` | admin | `GET /api/operation-logs`、`GET/PATCH /api/system-configs/{key}`、`GET /healthz` |
+| A11 | 运维与系统 | `/dashboard/system` | `pages/admin/system` | admin | `GET /api/operation-logs`、`GET/PATCH /api/system-configs/{key}`、`GET /api/admin/system/health`（服务状态卡；`/healthz` 只给本机探针，页面不读它） |
 | —（扩展） | 同步作业（既有能力） | `/dashboard/sync-jobs` | `pages/admin/sync-jobs` | oj | `GET/POST /api/sync-jobs`（GET 列表/轮询，POST 触发重试或新建，409=已有活跃作业；**扩展，不计入 40 页**） |
 
 ### 1.5 全局态（非路由页，ErrorBoundary / 守卫 / 拦截器渲染）
@@ -104,7 +104,7 @@
 | --- | --- | --- | --- |
 | 500 / 渲染异常 | ErrorBoundary | `shared/ui/ErrorState` 整页变体 | 刷新 / 回首页 |
 | 会话过期 | 客户端 401 拦截（`/api/auth/session` 与登录接口豁免） | 跳 `/login?redirect=` + Toast | 登录后回跳 |
-| 维护降级 | 后端 `/healthz` 503 或全局请求失败率 | **SPA 不做全局维护页**；停机页由 Nginx 静态页承担；后台 A11 仅展示 `/healthz` 状态 | — |
+| 维护降级 | 后端 `/healthz` 503 或全局请求失败率 | **SPA 不做全局维护页**；停机页由 Nginx 静态页承担；后台 A11 展示 `GET /api/admin/system/health` 的快照（`/healthz` 只给本机探针，浏览器读不到） | — |
 | 加载骨架 | 路由懒加载 | `shared/ui/LoadingState`（不整页遮罩） | — |
 
 ---
@@ -194,7 +194,7 @@
 | `culture` | CUL | 文章 CRUD/审核/点赞收藏、荣誉、图片上传 | `useCultureArticles`、`useCultureArticle`、`useCultureEditor`、`useHonors` | 文章卡、审核队列、Markdown 编辑/渲染、图片上传、标签 |
 | `content` | CNT | 公告 CRUD（私信/群发接口已弃用，前端不调用） | `useBulletins` | 公告卡 |
 | `export` | EXP | 导出创建（Idempotency-Key）、状态轮询、列表、下载 | `useExportJobs`（`features/exports`） | 导出弹窗、状态徽章、下载按钮 |
-| `admin` | ADM | operation-logs、system-configs、healthz | `useOperationLogs`、`useSystemConfigs`（`features/admin-ops`） | 日志表、配置表单、后台卡 |
+| `admin` | ADM | operation-logs、system-configs、系统健康快照（`GET /api/admin/system/health`） | `useOperationLogs`、`useSystemConfigs`（`features/admin-ops`） | 日志表、配置表单、后台卡 |
 
 > 上表 13 域是设计口径；composable 名称按当前实现（`src/features/<domain>/`）填写，目录差异见 §3.1。当前实现没有 vue-query，服务端状态用 `ref/computed` + 显式轮询。
 
@@ -266,6 +266,7 @@
 | export.create_class_team_task | 隐 | 显（自班） | 显 | 显 | 导出弹窗（P18、A06） |
 | export.download | 发起人 | 发起人 | 发起人 | 发起人 | P11 仅本人 job |
 | admin.roster/classes/users/teams/logs/config | 隐 | 隐 | 显 | 隐 | A02/A04/A06/A07/A11 |
+| admin.system_health | 隐 | 隐 | 显 | 隐 | A11 服务状态卡（`GET /api/admin/system/health`；恒 200，降级写在 body） |
 
 **导航可见性**：侧栏「后台管理」仅 ADMIN；「内容管理」仅 staff；「我的 → OJ 绑定」「我的 → 导出」仅非教师；「任务」全员（教师可建个人任务）。
 
@@ -298,7 +299,8 @@
 | `/api/bulletins*` | P04（首页最新 3 条）、P28、A02、A10 | 是 | 否 | 公告；`/api/conversations*`（私信）与 `/api/broadcasts*`（群发）已弃用且前端不调用 |
 | `/api/export-jobs*` | P11、P18、A06 | 是 | **是** | job 轮询 + Retry-After；Idempotency-Key 必填 |
 | `/api/operation-logs`、`/api/system-configs/{key}` | A11 | 是（日志） | 否 | 配置保存确认 |
-| `/healthz` | A11、全局维护态判定 | 否 | 否 | 仅本机/内网；前端只读 |
+| `/api/admin/system/health` | A11（服务状态卡） | 否 | 否 | 仅 ADMIN；恒 200，降级写在 body（08 §2.17-3） |
+| `/healthz` | **无页面**（本机探针/部署脚本） | — | — | 不进私有契约；生产 Nginx 对非本机 404，浏览器不调用 |
 
 **无前端调用方的资源**：全部 `/api/plugin/*`（公开，仅脚本）、`/api/conversations*`（私信，已弃用）、`/api/broadcasts*`（群发，已弃用）、`GET /api/content/unread-counts`（未弃用，但未读徽标整套下线后没有调用方）。**无资源对应的页面**：P09、P31、P32。
 
@@ -319,7 +321,7 @@
 | 成就展示 | 并入资料页 `/me/profile`（P07）的「成就」卡，只渲染 `GET /api/achievements`，**不建独立路由**。 |
 | 提交流 | `/me/submissions`（P10），游标分页。 |
 | 题目解析 | 新增私有资源 `POST /api/problems/resolve`（OJD；入参 urls[]/text，出参 平台+题目 key+题名+规范化 URL；**纯函数无写库**），P19 粘贴解析依赖它（08 §4 已列）。 |
-| 维护页 | SPA **不做**全局维护页；停机维护由 Nginx 静态页承担；后台 A11 仅展示 `/healthz`。 |
+| 维护页 | SPA **不做**全局维护页；停机维护由 Nginx 静态页承担；后台 A11 展示 `GET /api/admin/system/health`（ADMIN 鉴权），`/healthz` 只给本机探针。 |
 | 赛历 | 并入 `/contests` 的「赛历」Tab（P20）；`/contest-calendar` 保留永久 redirect 到 `/contests?tab=calendar`，不再单列页面。 |
 | 插件授权页 | `/plugin/authorize`（P03，SPA 内部路由）；旧 `/plugin/sync/authorize` 作废。 |
 | userscript 说明页 | 保留 `/userscript`（P09），内容源 `pages/userscript-help`（版本/协议要求来自运行时常量）。 |

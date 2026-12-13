@@ -6,6 +6,12 @@
 > （删除清单见 W0-07 清场记录，文件可从 tag `legacy-before-greenfield` 恢复）。
 > 历史条目按原样保留、不回改；当前架构见 [docs/架构重构/README.md](./docs/架构重构/README.md)。
 
+## 未发布（后台运维页系统健康接口）
+
+后台「运维与系统」页此前读 `/healthz`，生产 Nginx 对非本机一律 404，远端管理员看不到服务状态。
+
+- **新增 `GET /api/admin/system/health`（ADM，仅 ADMIN）**：响应与 `/healthz` 同形（`status` / `db` / `migration{version,ok}` / `river{queued}` / `version`，两处共用同一份采集实现），但**恒 200**、降级写在 body——私有契约的失败响应必须是 problem+json，503 会把页面要展示的字段带走。权限走新动作 `admin.system_health`（08 §0.1），其它角色 403、未登录 401；只读、幂等、无副作用（不写审计）。
+- **`/healthz` 不变**：仍不进私有契约、无鉴权、只允许本机/内网（Nginx 模板的 `$healthz_allowed` 与精确 `location = /healthz` 原样保留），继续给探针与部署脚本用；后台页面改读上面的鉴权接口。
 ## 未发布（私信接口弃用 + 文化图片孤儿清理）
 
 私信整块下线，接口以「弃用」过渡保留一个版本；文化图片补一个周期清理作业，磁盘不再只增不减。

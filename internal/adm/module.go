@@ -41,6 +41,10 @@ type Deps struct {
 	// Identities resolves the session user to role + display-name snapshot
 	// (implemented by IAM's Reader). nil degrades to 503, never to a forged role.
 	Identities admapp.UserReader
+	// Health collects the system health snapshot for GET /api/admin/system/health.
+	// cmd/server adapts httpapi.Snapshot onto it, so /healthz and the ADMIN endpoint
+	// share one implementation. nil degrades to 503, never to a fake "ok".
+	Health admapp.HealthProvider
 	// Logger is the structured logger.
 	Logger *slog.Logger
 }
@@ -88,7 +92,8 @@ func New(deps Deps) *Module {
 	return &Module{
 		Logs:    logs,
 		Configs: configs,
-		Private: admhttp.NewPrivateHandler(logs, configs, deps.Identities, deps.Sessions, deps.Clock),
+		Private: admhttp.NewPrivateHandler(logs, configs, deps.Identities, deps.Sessions,
+			deps.Clock, deps.Health),
 		Writer:  writer,
 		Reader:  NewConfigReader(deps.Database.Pool()),
 	}

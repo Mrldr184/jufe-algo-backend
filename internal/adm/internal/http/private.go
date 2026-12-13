@@ -31,15 +31,22 @@ type PrivateHandler struct {
 	users    admapp.UserReader
 	sessions SessionReader
 	clock    clock.Clock
+	health   admapp.HealthProvider
 }
 
 // NewPrivateHandler wires the ADM private handler.
+//
+// health is the shared system-health collector (cmd/server adapts
+// httpapi.Snapshot onto it): the ADMIN diagnostics endpoint and /healthz then have
+// exactly one implementation and cannot drift.
 func NewPrivateHandler(logs *admapp.OperationLogService, configs *admapp.SystemConfigService,
-	users admapp.UserReader, sessions SessionReader, clk clock.Clock) *PrivateHandler {
+	users admapp.UserReader, sessions SessionReader, clk clock.Clock,
+	health admapp.HealthProvider) *PrivateHandler {
 	if clk == nil {
 		clk = clock.System{}
 	}
-	return &PrivateHandler{logs: logs, configs: configs, users: users, sessions: sessions, clock: clk}
+	return &PrivateHandler{logs: logs, configs: configs, users: users, sessions: sessions,
+		clock: clk, health: health}
 }
 
 // actor resolves the real operator from the session (401 when anonymous). The
@@ -70,17 +77,18 @@ func (h *PrivateHandler) actor(ctx context.Context) (admapp.Actor, error) {
 	}, nil
 }
 
-// authorize is the single authorization point for all four OPS operations:
-// 08 §0.1 admin.operation_logs/config is ADMIN-only. It runs before any key or
-// cursor validation so non-admins never learn whether a config key exists.
-func (h *PrivateHandler) authorize(ctx context.Context) (admapp.Actor, error) {
+// authorize is the single authorization point for the OPS operations: the
+// operation_logs/config reads and writes use admin.operation_logs_config, the system
+// health read uses admin.system_health (08 §0.1, both ADMIN-only). It runs before any
+// key or cursor validation so non-admins never learn whether a config key exists.
+func (h *PrivateHandler) authorize(ctx context.Context, action authz.Action) (admapp.Actor, error) {
 	actor, err := h.actor(ctx)
 	if err != nil {
 		return admapp.Actor{}, err
 	}
 	if err := authz.Authorize(
 		authz.Principal{UserID: actor.ID, Role: authz.Role(actor.Role)},
-		authz.AdminOperationLogs, authz.Attrs{}); err != nil {
+		action, authz.Attrs{}); err != nil {
 		return admapp.Actor{}, err
 	}
 	return actor, nil
@@ -88,7 +96,7 @@ func (h *PrivateHandler) authorize(ctx context.Context) (admapp.Actor, error) {
 
 // GetOperationLogs implements GET /api/operation-logs.
 func (h *PrivateHandler) GetOperationLogs(ctx context.Context, request privateapi.GetOperationLogsRequestObject) (privateapi.GetOperationLogsResponseObject, error) {
-	if _, err := h.authorize(ctx); err != nil {
+	if _, err := h.authorize(ctx, authz.AdminOperationLogs); err != nil {
 		return nil, err
 	}
 	limit, err := h.limit(request.Params.Limit)
@@ -121,7 +129,7 @@ func (h *PrivateHandler) GetOperationLogs(ctx context.Context, request privateap
 
 // GetSystemConfigs implements GET /api/system-configs (key summaries only).
 func (h *PrivateHandler) GetSystemConfigs(ctx context.Context, _ privateapi.GetSystemConfigsRequestObject) (privateapi.GetSystemConfigsResponseObject, error) {
-	if _, err := h.authorize(ctx); err != nil {
+	if _, err := h.authorize(ctx, authz.AdminOperationLogs); err != nil {
 		return nil, err
 	}
 	keys, err := h.configs.List(ctx)
@@ -133,7 +141,7 @@ func (h *PrivateHandler) GetSystemConfigs(ctx context.Context, _ privateapi.GetS
 
 // GetSystemConfig implements GET /api/system-configs/{key} (value included).
 func (h *PrivateHandler) GetSystemConfig(ctx context.Context, request privateapi.GetSystemConfigRequestObject) (privateapi.GetSystemConfigResponseObject, error) {
-	if _, err := h.authorize(ctx); err != nil {
+	if _, err := h.authorize(ctx, authz.AdminOperationLogs); err != nil {
 		return nil, err
 	}
 	config, err := h.configs.Get(ctx, request.Key)
@@ -146,7 +154,7 @@ func (h *PrivateHandler) GetSystemConfig(ctx context.Context, request privateapi
 // PatchSystemConfig implements PATCH /api/system-configs/{key} (upsert, 422 on
 // a structural violation). Exactly one audit row is written by the use case.
 func (h *PrivateHandler) PatchSystemConfig(ctx context.Context, request privateapi.PatchSystemConfigRequestObject) (privateapi.PatchSystemConfigResponseObject, error) {
-	actor, err := h.authorize(ctx)
+	actor, err := h.authorize(ctx, authz.AdminOperationLogs)
 	if err != nil {
 		return nil, err
 	}
@@ -160,6 +168,22 @@ func (h *PrivateHandler) PatchSystemConfig(ctx context.Context, request privatea
 	return privateapi.PatchSystemConfig200JSONResponse(toAPISystemConfigWriteResult(config)), nil
 }
 
+// GetAdminSystemHealth implements GET /api/admin/system/health.
+//
+// It returns the SAME snapshot /healthz serves (one collector, platform/httpapi.Snapshot),
+// but always with HTTP 200: the private contract renders failures as problem+json, so a
+// 503 would drop the very fields the admin page needs (status/db/migration/river). The
+// degradation is carried in the body instead. Read-only: no audit row (reading your own
+// runtime state is not a governance action).
+func (h *PrivateHandler) GetAdminSystemHealth(ctx context.Context, _ privateapi.GetAdminSystemHealthRequestObject) (privateapi.GetAdminSystemHealthResponseObject, error) {
+	if _, err := h.authorize(ctx, authz.AdminSystemHealth); err != nil {
+		return nil, err
+	}
+	if h.health == nil {
+		return nil, problem.ErrUnavailable("健康检查端口未接线。")
+	}
+	return privateapi.GetAdminSystemHealth200JSONResponse(toAPIAdminSystemHealth(h.health(ctx))), nil
+}
 // limit resolves the contract page bounds (1..100, default 20).
 func (h *PrivateHandler) limit(raw *privateapi.Limit) (int, error) {
 	value := 0

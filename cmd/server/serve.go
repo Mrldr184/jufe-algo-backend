@@ -145,12 +145,7 @@ func startCultureAssetGC(ctx context.Context, cfg config.Config, modules *domain
 func newRouter(ctx context.Context, cfg config.Config, database *db.DB, logger *slog.Logger,
 	registry *metrics.Metrics, sessions *session.Manager, modules *domainModules) http.Handler {
 	pool := database.Pool()
-	health := httpapi.HealthHandler(httpapi.HealthDeps{
-		Version:   version,
-		DB:        dbHealthProbe(pool),
-		Migration: migrationHealthProbe(pool),
-		River:     riverHealthProbe(pool),
-	})
+	health := httpapi.HealthHandler(healthDeps(pool))
 	deps := newRouterDeps(
 		// The protocol gate wraps the public handler (path-scoped to /api/plugin/), so a
 		// stale userscript is rejected before auth/business and without touching the DB.

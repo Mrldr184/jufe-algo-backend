@@ -72,6 +72,7 @@ var permissionMatrix = map[authz.Action]map[authz.Role]matrixCell{
 	// admin
 	authz.AdminRosterClassesUser: {authz.RoleStudent: cellDeny, authz.RoleAssistant: cellDeny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellDeny},
 	authz.AdminOperationLogs:     {authz.RoleStudent: cellDeny, authz.RoleAssistant: cellDeny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellDeny},
+	authz.AdminSystemHealth:      {authz.RoleStudent: cellDeny, authz.RoleAssistant: cellDeny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellDeny},
 }
 
 // TestPermissionMatrixFullTable asserts every cell under both the positive scope

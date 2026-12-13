@@ -35,6 +35,8 @@ func newADMModule(database *db.DB, logger *slog.Logger, sessions *session.Manage
 		Database: database, Clock: clock.System{}, IDs: ids.New(clock.System{}),
 		// Audit nil: the module falls back to its own platform/ids writer.
 		Sessions: sessions, Identities: iamModule.Reader, Logger: logger,
+		// Same probe wiring as /healthz: one health implementation, two surfaces.
+		Health: admHealthAdapter(healthDeps(database.Pool())),
 	})
 }
 

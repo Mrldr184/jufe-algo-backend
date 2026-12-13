@@ -47,15 +47,26 @@ type HealthDeps struct {
 // HealthHandler builds the three-state probe (B17 / W0-06 audit gap G-1).
 func HealthHandler(deps HealthDeps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), healthTimeout)
-		defer cancel()
-		response := evaluateHealth(ctx, deps)
-		status := http.StatusOK
-		if response.Status != "ok" {
-			status = http.StatusServiceUnavailable
-		}
+		response, status := Snapshot(r.Context(), deps)
 		httpkit.JSON(w, status, response)
 	}
+}
+
+// Snapshot probes every dependency within the fixed health timeout and reports the
+// body plus the /healthz status code (200 ok / 503 degraded).
+//
+// It is the SINGLE implementation of the health check: the local-only /healthz
+// handler writes it verbatim, and the ADMIN diagnostics endpoint
+// (GET /api/admin/system/health) returns the same body so the two can never drift.
+func Snapshot(ctx context.Context, deps HealthDeps) (HealthResponse, int) {
+	ctx, cancel := context.WithTimeout(ctx, healthTimeout)
+	defer cancel()
+	response := evaluateHealth(ctx, deps)
+	status := http.StatusOK
+	if response.Status != "ok" {
+		status = http.StatusServiceUnavailable
+	}
+	return response, status
 }
 
 // evaluateHealth probes each dependency and folds the results into one body.

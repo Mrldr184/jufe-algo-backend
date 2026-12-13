@@ -45,6 +45,10 @@ const (
 	ExportDownload         Action = "export.download"
 	AdminRosterClassesUser Action = "admin.roster_classes_users_teams"
 	AdminOperationLogs     Action = "admin.operation_logs_config"
+	// AdminSystemHealth is the ADMIN diagnostics read (GET /api/admin/system/health).
+	// It is separate from admin.operation_logs_config because it exposes runtime state
+	// (DB/migration/River) rather than stored ops data.
+	AdminSystemHealth Action = "admin.system_health"
 )
 
 // policies is the 08 §0.1 matrix, one row per action.
@@ -94,4 +98,5 @@ var policies = map[Action]map[Role]Constraint{
 	ExportDownload:         {RoleStudent: Self, RoleAssistant: Self, RoleAdmin: Self, RoleTeacher: Self},
 	AdminRosterClassesUser: {RoleAdmin: Any},
 	AdminOperationLogs:     {RoleAdmin: Any},
+	AdminSystemHealth:      {RoleAdmin: Any},
 }
