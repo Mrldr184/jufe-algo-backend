@@ -4164,6 +4164,32 @@ paths:
           $ref: './components/errors.yaml#/responses/Forbidden'
         '422':
           $ref: './components/errors.yaml#/responses/Unprocessable'
+  /api/admin/system/health:
+    get:
+      operationId: getAdminSystemHealth
+      tags: [ops]
+      summary: 系统健康快照（管理员）
+      description: |
+        **这是给浏览器端的诊断读口**：`/healthz` 仍只允许本机（生产 Nginx 对非本机一律 404），
+        远端管理员打不到它，所以后台「运维与系统」页改读本接口。
+        响应体与 `/healthz` **完全同形**（同一份采集实现 `platform/httpapi.Snapshot`）：
+        `{status, db, migration:{version,ok}, river:{queued}, version}`。
+        与 `/healthz` 唯一的差别是状态码：`/healthz` 用 503 表示降级（给探针用），本接口恒 200，
+        降级写在 body 的 `status=degraded` / `db=down` / `migration.ok=false` 里，
+        因为私有契约的失败响应必须是 problem+json，503 会带走这些字段、页面反而看不到状态。
+        权限：仅 ADMIN（08 §0.1 admin.system_health），其它角色 403 PERMISSION_DENIED；未登录 401。
+        只读、幂等、无副作用（不写审计：读自己的运行时状态不构成治理动作）。
+      responses:
+        '200':
+          description: 健康快照（`status` 只会是 `ok` 或 `degraded`）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminSystemHealth'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
 
 components:
   securitySchemes:
@@ -6693,6 +6719,45 @@ components:
           type: [string, 'null']
           format: uuid
           description: 最后修改者用户 ID；系统写入为 null。
+    AdminSystemHealth:
+      type: object
+      description: |
+        系统健康快照，字段与 /healthz 的 JSON **逐字段一致**（同一份采集实现），
+        只是本接口恒以 200 返回、降级信息在 body 里。
+      required: [status, db, migration, river, version]
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [ok, degraded]
+          description: ok=全部依赖正常；degraded=任一依赖异常（原因见 db / migration.ok / river）。
+        db:
+          type: string
+          enum: [ok, down]
+          description: 数据库探测结果（连接池 Ping）。
+        migration:
+          type: object
+          additionalProperties: false
+          required: [version, ok]
+          description: 迁移版本（goose 已应用的最大 version_id）与是否达到本二进制期望版本。
+          properties:
+            version:
+              type: integer
+              format: int64
+            ok:
+              type: boolean
+        river:
+          type: object
+          additionalProperties: false
+          required: [queued]
+          description: River 队列深度（available/pending/retryable/scheduled/running）。
+          properties:
+            queued:
+              type: integer
+              format: int64
+        version:
+          type: string
+          description: 二进制版本（构建时 -ldflags 注入，dev 环境为 dev）。
     SystemConfigKeysResponse:
       type: array
       description: 全部系统配置键摘要，按 key 升序；配置数量有限，不分页。

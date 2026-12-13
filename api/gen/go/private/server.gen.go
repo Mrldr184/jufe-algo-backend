@@ -40,6 +40,42 @@ func (e AchievementItemSource) Valid() bool {
 	}
 }
 
+// Defines values for AdminSystemHealthDb.
+const (
+	AdminSystemHealthDbDown AdminSystemHealthDb = "down"
+	AdminSystemHealthDbOk   AdminSystemHealthDb = "ok"
+)
+
+// Valid indicates whether the value is a known member of the AdminSystemHealthDb enum.
+func (e AdminSystemHealthDb) Valid() bool {
+	switch e {
+	case AdminSystemHealthDbDown:
+		return true
+	case AdminSystemHealthDbOk:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AdminSystemHealthStatus.
+const (
+	AdminSystemHealthStatusDegraded AdminSystemHealthStatus = "degraded"
+	AdminSystemHealthStatusOk       AdminSystemHealthStatus = "ok"
+)
+
+// Valid indicates whether the value is a known member of the AdminSystemHealthStatus enum.
+func (e AdminSystemHealthStatus) Valid() bool {
+	switch e {
+	case AdminSystemHealthStatusDegraded:
+		return true
+	case AdminSystemHealthStatusOk:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ClassStatus.
 const (
 	ClassStatusACTIVE   ClassStatus = "ACTIVE"
@@ -1216,6 +1252,36 @@ type AchievementsResponse struct {
 	Items       []AchievementItem `json:"items"`
 	RuleVersion string            `json:"rule_version"`
 }
+
+// AdminSystemHealth 系统健康快照，字段与 /healthz 的 JSON **逐字段一致**（同一份采集实现），
+// 只是本接口恒以 200 返回、降级信息在 body 里。
+type AdminSystemHealth struct {
+	// Db 数据库探测结果（连接池 Ping）。
+	Db AdminSystemHealthDb `json:"db"`
+
+	// Migration 迁移版本（goose 已应用的最大 version_id）与是否达到本二进制期望版本。
+	Migration struct {
+		Ok      bool  `json:"ok"`
+		Version int64 `json:"version"`
+	} `json:"migration"`
+
+	// River River 队列深度（available/pending/retryable/scheduled/running）。
+	River struct {
+		Queued int64 `json:"queued"`
+	} `json:"river"`
+
+	// Status ok=全部依赖正常；degraded=任一依赖异常（原因见 db / migration.ok / river）。
+	Status AdminSystemHealthStatus `json:"status"`
+
+	// Version 二进制版本（构建时 -ldflags 注入，dev 环境为 dev）。
+	Version string `json:"version"`
+}
+
+// AdminSystemHealthDb 数据库探测结果（连接池 Ping）。
+type AdminSystemHealthDb string
+
+// AdminSystemHealthStatus ok=全部依赖正常；degraded=任一依赖异常（原因见 db / migration.ok / river）。
+type AdminSystemHealthStatus string
 
 // Broadcast 群发记录（content.broadcasts）。author_name 为姓名快照，删号不删群发（08 §2.18 只清会话/消息）。
 // 投递行由异步 River 作业写入，本结构**不含接收人数/已读人数**（投递进度用 GET /api/broadcasts 观察）。
@@ -5194,6 +5260,9 @@ type ServerInterface interface {
 	// GetAchievements 成就定义与进度
 	// (GET /api/achievements)
 	GetAchievements(w http.ResponseWriter, r *http.Request)
+	// GetAdminSystemHealth 系统健康快照（管理员）
+	// (GET /api/admin/system/health)
+	GetAdminSystemHealth(w http.ResponseWriter, r *http.Request)
 	// GetBroadcasts 群发消息中心
 	// (GET /api/broadcasts)
 	//
@@ -5553,6 +5622,20 @@ func (siw *ServerInterfaceWrapper) GetAchievements(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetAchievements(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAdminSystemHealth operation middleware
+func (siw *ServerInterfaceWrapper) GetAdminSystemHealth(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAdminSystemHealth(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -11234,6 +11317,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/system-configs", wrapper.GetSystemConfigs)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/system-configs/{key}", wrapper.GetSystemConfig)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/system-configs/{key}", wrapper.PatchSystemConfig)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/admin/system/health", wrapper.GetAdminSystemHealth)
 
 	return m
 }
@@ -11298,6 +11382,59 @@ func (response GetAchievements401ApplicationProblemPlusJSONResponse) VisitGetAch
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAdminSystemHealthRequestObject struct {
+}
+
+type GetAdminSystemHealthResponseObject interface {
+	VisitGetAdminSystemHealthResponse(w http.ResponseWriter) error
+}
+
+type GetAdminSystemHealth200JSONResponse AdminSystemHealth
+
+func (response GetAdminSystemHealth200JSONResponse) VisitGetAdminSystemHealthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAdminSystemHealth401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetAdminSystemHealth401ApplicationProblemPlusJSONResponse) VisitGetAdminSystemHealthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAdminSystemHealth403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetAdminSystemHealth403ApplicationProblemPlusJSONResponse) VisitGetAdminSystemHealthResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -21181,6 +21318,9 @@ type StrictServerInterface interface {
 	// GetAchievements 成就定义与进度
 	// (GET /api/achievements)
 	GetAchievements(ctx context.Context, request GetAchievementsRequestObject) (GetAchievementsResponseObject, error)
+	// GetAdminSystemHealth 系统健康快照（管理员）
+	// (GET /api/admin/system/health)
+	GetAdminSystemHealth(ctx context.Context, request GetAdminSystemHealthRequestObject) (GetAdminSystemHealthResponseObject, error)
 	// GetBroadcasts 群发消息中心
 	// (GET /api/broadcasts)
 	//
@@ -21585,6 +21725,30 @@ func (sh *strictHandler) GetAchievements(w http.ResponseWriter, r *http.Request)
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetAchievementsResponseObject); ok {
 		if err := validResponse.VisitGetAchievementsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetAdminSystemHealth operation middleware
+func (sh *strictHandler) GetAdminSystemHealth(w http.ResponseWriter, r *http.Request) {
+	var request GetAdminSystemHealthRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetAdminSystemHealth(ctx, request.(GetAdminSystemHealthRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAdminSystemHealth")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAdminSystemHealthResponseObject); ok {
+		if err := validResponse.VisitGetAdminSystemHealthResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

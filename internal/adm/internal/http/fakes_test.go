@@ -21,6 +21,16 @@ import (
 // fixedNow is the deterministic instant for cursor expiry and row stamps.
 var fixedNow = time.Date(2026, 12, 9, 1, 0, 0, 0, time.UTC)
 
+// fakeHealth is the deterministic snapshot the handler tests serve; the real one is
+// cmd/server's adapter over platform/httpapi.Snapshot (same body as /healthz).
+func fakeHealth(context.Context) admapp.HealthSnapshot {
+	return admapp.HealthSnapshot{
+		Status: "ok", DB: "ok", MigrationVersion: 1, MigrationOK: true,
+		RiverQueued: 3, Version: "test",
+	}
+}
+
+
 // fakeSessions implements the handler's SessionReader.
 type fakeSessions struct{ id string }
 
@@ -133,7 +143,7 @@ func newFixture(userID, role string) *fixture {
 	handler := admhttp.NewPrivateHandler(
 		admapp.NewOperationLogService(logs),
 		admapp.NewSystemConfigService(configs, recorder, logger),
-		users, sessions, clock.NewFixed(fixedNow),
+		users, sessions, clock.NewFixed(fixedNow), fakeHealth,
 	)
 	return &fixture{handler: handler, logs: logs, configs: configs, audit: recorder, sessions: sessions}
 }

@@ -228,6 +228,8 @@ paths:
     $ref: './private.yaml#/paths/~1api~1system-configs'
   /api/system-configs/{key}:
     $ref: './private.yaml#/paths/~1api~1system-configs~1{key}'
+  /api/admin/system/health:
+    $ref: './private.yaml#/paths/~1api~1admin~1system~1health'
 components:
   securitySchemes:
     sessionCookie:
