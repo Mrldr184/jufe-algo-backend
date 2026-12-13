@@ -38,6 +38,9 @@ location /userscript/ {
     types {
         application/javascript js;
     }
+    # 脚本文件本身是 UTF-8；响应缺 charset 时 Safari 中文环境按 GBK 解码，
+    # 元信息与中文 UI 全乱码。application/javascript 在 charset_types 默认列表内。
+    charset utf-8;
 }
 
 # /userscript（无尾斜杠）是前端「插件安装说明」SPA 路由；上面的静态前缀只吃 /userscript/。

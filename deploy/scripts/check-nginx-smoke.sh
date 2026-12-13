@@ -7,7 +7,8 @@
 #   1) GET /api/auth/session 连发 10 次、POST 连发 8 次都不出现 429（入口限流已删除）；
 #   2) 超过 8m 的请求体返回 413 + application/problem+json；
 #   4) 上游不可达返回 502 + application/problem+json；
-#   5) /userscript/不存在.js 返回 404 且不是 SPA HTML。
+#   5) /userscript/不存在.js 返回 404 且不是 SPA HTML；
+#   6) /userscript/*.user.js 与 *.meta.js 的 Content-Type 带 charset=utf-8。
 # 不连生产、不改本机 nginx。
 # =============================================================================
 set -euo pipefail
@@ -43,12 +44,22 @@ CONF
 mkdir -p "${work}/conf.d"
 cp "${work}/sites/${SITE}.conf" "${work}/conf.d/site.conf"
 rm -f "${work}/conf.d/smoke-only.conf"
+
+# 真实可命中的油猴脚本：站点 root 是 ${APP_ROOT}/frontend/dist（/srv/app/frontend/dist）。
+# 正文用中文，顺带覆盖 UTF-8 文件本身。
+mkdir -p "${work}/app/frontend/dist/userscript"
+for probe in jufe-algo-sync.user.js jufe-algo-sync.meta.js; do
+  printf '// ==UserScript==\n// @name 同步\n// ==/UserScript==\n' > "${work}/app/frontend/dist/userscript/${probe}"
+done
+chmod -R a+rX "${work}/app"
+
 # 把 mock/502 server 与站点一起 include（conf.d/*.conf）。
 container="$(docker run -d --rm -p "${HOST_PORT}:8088" -p 18089:18089 \
   -v "$(hostpath "${work}/nginx.conf"):/etc/nginx/nginx.conf:ro" \
   -v "$(hostpath "${work}/conf.d"):/etc/nginx/conf.d:ro" \
   -v "$(hostpath "${work}/snippets"):/etc/nginx/snippets:ro" \
   -v "$(hostpath "${work}/problem-root"):/etc/nginx/problem-root:ro" \
+  -v "$(hostpath "${work}/app"):/srv/app:ro" \
   "${IMAGE}" nginx -g 'daemon off;')"
 trap 'docker rm -f "${container}" >/dev/null 2>&1 || true' EXIT
 
@@ -95,4 +106,21 @@ code="$("${curl_bin}" -s -o "${work}/us.body" -w '%{http_code}' --max-time 5 "${
 grep -qi 'id="app"' "${work}/us.body" && die "userscript 404 fell back to SPA index.html"
 echo "  OK /userscript/not-found.js: 404（未回落 SPA）"
 
-echo "check-nginx-smoke: PASS（413/502 problem+json + 入口无 429 + userscript 404）"
+# 6) /userscript/ 的脚本必须声明 UTF-8：缺 charset 的 application/javascript 会被
+#    Safari（中文环境）按 GBK 解码，油猴元信息与中文 UI 全乱码。
+assert_userscript_charset() { # assert_userscript_charset <url>
+  local url="$1" hdr code ctype
+  hdr="${work}/us-charset.hdr"
+  code="$("${curl_bin}" -s -o /dev/null -D "${hdr}" -w '%{http_code}' --max-time 5 "${url}" || true)"
+  [[ "${code}" == "200" ]] || die "userscript charset: HTTP ${code}, want 200 (${url})"
+  ctype="$(tr -d '\r' < "${hdr}" | awk -F': ' 'tolower($1)=="content-type"{print $2; exit}' | tr '[:upper:]' '[:lower:]')"
+  [[ "${ctype}" == application/javascript* ]] \
+    || die "userscript charset: content-type '${ctype}', want application/javascript (${url})"
+  [[ "${ctype}" == *"charset=utf-8"* ]] \
+    || die "userscript charset: content-type '${ctype}' missing charset=utf-8 (${url})"
+  echo "  OK ${url}: ${ctype}"
+}
+assert_userscript_charset "${base}/userscript/jufe-algo-sync.user.js"
+assert_userscript_charset "${base}/userscript/jufe-algo-sync.meta.js"
+
+echo "check-nginx-smoke: PASS（413/502 problem+json + 入口无 429 + userscript 404 + 脚本 charset=utf-8）"

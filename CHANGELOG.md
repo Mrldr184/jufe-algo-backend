@@ -6,6 +6,12 @@
 > （删除清单见 W0-07 清场记录，文件可从 tag `legacy-before-greenfield` 恢复）。
 > 历史条目按原样保留、不回改；当前架构见 [docs/架构重构/README.md](./docs/架构重构/README.md)。
 
+## 未发布（油猴脚本响应声明 UTF-8）
+
+Safari 中文环境下，从 `/userscript/` 装脚本的人看到的元信息与中文界面全乱码：脚本文件本身是 UTF-8，但 Nginx 回的是不带 charset 的 `application/javascript`，浏览器按 GBK 猜编码。
+
+- **Fixed（部署）**：Nginx 模板的 `location /userscript/` 增加 `charset utf-8;`，`*.user.js` 与 `*.meta.js` 的响应带 `charset=utf-8`。只改模板，随下次发布渲染生效；无迁移、无契约变更、不手改服务器。
+
 ## 未发布（数据源停更探测按周期执行）
 
 上游镜像停更（探测恒返回 `200 + []`）时，线上 `oj.source_health` 一直停在 `unknown`、`checked_at` 一个多小时没动：探测只在服务端抓取管线里触发，而一次「成功但 0 条」的抓取会把账号移出 6h 到期集合，探测跟着退化成每 6h 一次，连续空计数永远到不了阈值；探测失败也从不计数，镜像长期不可达时闸门永远不会升级。
