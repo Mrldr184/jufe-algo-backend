@@ -4,7 +4,7 @@
 [![Go 1.27](https://img.shields.io/badge/Go-1.27-00ADD8?logo=go&logoColor=white)](https://go.dev/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
 
-> **校队算法训练数据平台（JUFE Algo / 枫零社）后端**：单二进制 `jufe-algo`，提供认证 / 组织 / 团队 / OJ 数据与统计 / 任务 / 文化 / 内容 / 导出 / 后台能力。服务端抓取 CodeForces、AtCoder、NowCoder、力扣中国站（`leetcode.cn`）；洛谷 / QOJ 只通过浏览器插件在学生本人登录态下同步。
+> **校队算法训练数据平台（JUFE Algo / 枫零社）后端**：单二进制 `jufe-algo`，提供认证 / 组织 / 团队 / OJ 数据与统计（含成就规则与解锁）/ 任务 / 文化 / 内容 / 导出 / 后台能力。服务端抓取 CodeForces、AtCoder、NowCoder、力扣中国站（`leetcode.cn`）；洛谷 / QOJ 只通过浏览器插件在学生本人登录态下同步。
 >
 > 版本记录：[CHANGELOG.md](./CHANGELOG.md)
 
