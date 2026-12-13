@@ -34,3 +34,22 @@ func TestServerFetchersCoverEveryServerScrapePlatform(t *testing.T) {
 		}
 	}
 }
+
+// TestSourceProbesTargetServerScrapePlatforms locks the freshness-probe wiring（08 §2.7-8）：
+// 探测只对真正会被服务端抓取的平台接线（否则对外发永远用不上的请求），且 AtCoder 必须
+// 接线——镜像停更那次的止血点就在它。
+func TestSourceProbesTargetServerScrapePlatforms(t *testing.T) {
+	fetchers := app.NewFetcherRegistry(oji.ServerFetchers()...)
+	probes := app.NewSourceProbeRegistry(oji.ServerSourceProbes()...)
+	if len(probes) == 0 {
+		t.Fatal("no upstream freshness probe is wired; the stale gate would never fire")
+	}
+	for platform := range probes {
+		if _, ok := fetchers.Lookup(platform); !ok {
+			t.Fatalf("probe target %s has no server-side fetcher (the gate would waste requests)", platform)
+		}
+	}
+	if _, ok := probes.Lookup("ATCODER"); !ok {
+		t.Fatal("AtCoder must have a freshness probe (the mirror that stopped writing is AtCoder)")
+	}
+}

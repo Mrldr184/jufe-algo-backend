@@ -6,6 +6,15 @@
 > （删除清单见 W0-07 清场记录，文件可从 tag `legacy-before-greenfield` 恢复）。
 > 历史条目按原样保留、不回改；当前架构见 [docs/架构重构/README.md](./docs/架构重构/README.md)。
 
+## 未发布（AtCoder 数据源健康闸门）
+
+第三方 AtCoder 镜像停更时，同步照常返回 0 条、仍写 `last_success_at`，页面显示「刚刚同步」而实际全站 AtCoder 数据停在两天前。现在「源停更」是显式降级，不再冒充成功。
+
+- **上游新鲜度探测（OJI，08 §2.7-8）**：每轮抓取前先探平台的全局最新窗口（AtCoder 用镜像的匿名接口 `v3/from/<now-2h>`，与用户/绑定无关），把「上游还在不在更新」独立成平台级状态落库：`status` ok/stale/unknown、`last_upstream_at`、`checked_at`、`consecutive_empty`、`last_error`。连续 3 次空窗口，或最新数据滞后超过 6h，判 stale；两次探测至少间隔 1h 且进程内串行，同步轮次与用户数不会放大外部请求。
+- **stale 不再记成功**：该平台本轮作业 FAILED（`error_code=SOURCE_STALE`），`sync_states.last_error` 提示「上游数据源已停更」，checkpoint 与 `last_success_at` 都不动；源恢复后自动回到 ok。状态变化（含恢复）只 WARN 一次，不刷屏。
+- **迁移 00006**：新增 `oj.source_health`（`platform` 主键 + 上述五列），`db/schema/oj.sql` 同步；`migrations/README.md` 与 07 / 08 文档同步。
+- **契约（追加，向后兼容）**：`GET /api/admin/system/health` 新增 `sources`（每平台一条上游新鲜度；任一平台 stale 时 `status=degraded`），字段可选、老客户端忽略即可；`/healthz` 的 body 仍是原五个字段、语义不变（探针与部署脚本不受影响）。
+
 ## 未发布（后台运维页系统健康接口）
 
 后台「运维与系统」页此前读 `/healthz`，生产 Nginx 对非本机一律 404，远端管理员看不到服务状态。

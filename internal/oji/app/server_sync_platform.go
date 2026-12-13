@@ -40,6 +40,14 @@ func (s *ServerSync) runOne(ctx context.Context, job SyncJob, platform string) (
 		// NowCoder/LeetCode 的 fetcher 还在途：留注册点，不复制实现（W3c-06/07）。
 		return s.recordFailure(ctx, job, platform, CodeFetcherUnavailable, "该平台的服务端抓取器尚未接入。")
 	}
+	// 上游停更时本轮直接记失败：抓 0 条再写 last_success_at 就是这次事故的根因。
+	blockedResult, blocked, err := s.sourceStale(ctx, job, platform)
+	if err != nil {
+		return syncResult{}, err
+	}
+	if blocked {
+		return blockedResult, nil
+	}
 	if err := s.d.States.MarkRunning(ctx, job.UserID, platform, s.d.Clock.Now()); err != nil {
 		return syncResult{}, err
 	}
@@ -55,6 +63,31 @@ func (s *ServerSync) runOne(ctx context.Context, job SyncJob, platform string) (
 	// 单平台作业在提交事务里直接推进 job（08 §2.7-2）；platform=NULL 的合并作业
 	// 要等所有平台都跑完才能定终态，由 finish 统一 CAS（见 finish 的注释）。
 	return s.commit(ctx, job, account, state, batch, job.Platform != nil)
+}
+
+// sourceStale checks upstream freshness before fetching one platform.
+//
+// 返回 (结果, 是否短路, 基础设施错误)：短路时结果已经是本平台的失败结果，调用方直接
+// 用它当本轮结论；探测失败只记 WARN 并继续抓取（unknown 不等于 stale，不能因为探不懂
+// 就把同步停掉）。状态落库失败属于基础设施故障，交给上层/River 重试。
+func (s *ServerSync) sourceStale(ctx context.Context, job SyncJob, platform string) (syncResult, bool, error) {
+	if s.d.Sources == nil {
+		return syncResult{}, false, nil
+	}
+	reading, err := s.d.Sources.Check(ctx, platform)
+	if err != nil {
+		s.d.Logger.WarnContext(ctx, "oji: source health check failed; continuing", "job_id", job.ID,
+			"platform", platform, "error", err)
+		return syncResult{}, false, nil
+	}
+	if !reading.Stale() {
+		return syncResult{}, false, nil
+	}
+	result, recordErr := s.recordFailure(ctx, job, platform, CodeSourceStale, sourceStaleMessage)
+	if recordErr != nil {
+		return syncResult{}, false, recordErr
+	}
+	return result, true, nil
 }
 
 // recordFailure writes the sanitized platform failure and keeps every existing row.

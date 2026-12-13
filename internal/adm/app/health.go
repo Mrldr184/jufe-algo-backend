@@ -7,7 +7,10 @@ package app
 // onto it, so ADM never imports the HTTP layer and the probe logic keeps exactly one
 // implementation (httpapi.Snapshot).
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // HealthSnapshot is one system health reading.
 type HealthSnapshot struct {
@@ -17,6 +20,19 @@ type HealthSnapshot struct {
 	MigrationOK      bool
 	RiverQueued      int64
 	Version          string
+	// Sources is the per-platform upstream freshness (08 §2.7-8). The ADMIN endpoint
+	// carries it; /healthz does not (see httpapi.HealthDeps.Sources).
+	Sources []SourceHealth
+}
+
+// SourceHealth is one upstream data-source reading (oj.source_health).
+type SourceHealth struct {
+	Platform         string
+	Status           string
+	LastUpstreamAt   *time.Time
+	CheckedAt        *time.Time
+	ConsecutiveEmpty int
+	LastError        *string
 }
 
 // HealthProvider collects the current snapshot (implemented in cmd/server on top of

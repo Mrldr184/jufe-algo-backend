@@ -11,7 +11,7 @@
 - 平台范围：时间窗/日聚合/连续类规则只对“完整流水”平台生效（力扣仅生涯汇总 + 最近采样流水，时间窗不可信）；生涯总量类允许力扣生涯汇总（GREATEST 防双计）。
 - 全站类（34/37~44）必须读读模型快照（ojdata）/全站聚合，不允许在单用户请求里现算全站百分位。
 - 百分位口径（沿用旧后端）：比例 = 严格小于该用户指标的人数 / 全站有效人数；阈值语义不变。最小样本量：night ≥90 需 ≥11 人、off-peak ≥95 需 ≥21 人、today-lucky ≥99 需 ≥101 人；样本不足时该条不产出（进度 0），不得用 `(n-1)/n` 伪造 100%。
-- 全站分布不新增表：由 OJD reporting 作业按 ADR-019 直读 iam/org/team/ojdata 计算，解锁结果写 `ojdata.achievement_unlocks`；表数不变（43 表 + 2 视图 / 12 schema）。
+- 全站分布不新增表：由 OJD reporting 作业按 ADR-019 直读 iam/org/team/ojdata 计算，解锁结果写 `ojdata.achievement_unlocks`；表数不变（44 表 + 2 视图 / 12 schema）。
 - 解锁持久化：`ojdata.achievement_unlocks(user_id, achievement_key)`，写入幂等；删号由 OJD Purger 清理。
 
 ## 1. 规则表

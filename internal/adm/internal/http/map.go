@@ -50,8 +50,9 @@ func toAPISystemConfigWriteResult(config admapp.SystemConfig) privateapi.SystemC
 	}
 }
 
-// toAPIAdminSystemHealth maps one health snapshot onto the contract schema. The shape
-// is intentionally identical to /healthz (see private.yaml#/AdminSystemHealth).
+// toAPIAdminSystemHealth maps one health snapshot onto the contract schema. The five
+// base fields are intentionally identical to /healthz; sources is the admin-only
+// additive section (private.yaml#/AdminSystemHealthSource, 08 §2.7-8).
 func toAPIAdminSystemHealth(snapshot admapp.HealthSnapshot) privateapi.AdminSystemHealth {
 	status := privateapi.AdminSystemHealthStatusOk
 	if snapshot.Status != "ok" {
@@ -67,7 +68,28 @@ func toAPIAdminSystemHealth(snapshot admapp.HealthSnapshot) privateapi.AdminSyst
 	out.Migration.Version = snapshot.MigrationVersion
 	out.Migration.Ok = snapshot.MigrationOK
 	out.River.Queued = snapshot.RiverQueued
+	out.Sources = toAPIAdminSystemHealthSources(snapshot.Sources)
 	return out
+}
+
+// toAPIAdminSystemHealthSources maps the per-platform freshness rows. An empty section
+// stays nil so an unwired snapshot omits it instead of claiming "no sources exist".
+func toAPIAdminSystemHealthSources(sources []admapp.SourceHealth) *[]privateapi.AdminSystemHealthSource {
+	if len(sources) == 0 {
+		return nil
+	}
+	items := make([]privateapi.AdminSystemHealthSource, 0, len(sources))
+	for _, source := range sources {
+		items = append(items, privateapi.AdminSystemHealthSource{
+			Platform:         source.Platform,
+			Status:           privateapi.AdminSystemHealthSourceStatus(source.Status),
+			LastUpstreamAt:   source.LastUpstreamAt,
+			CheckedAt:        source.CheckedAt,
+			ConsecutiveEmpty: source.ConsecutiveEmpty,
+			LastError:        source.LastError,
+		})
+	}
+	return &items
 }
 
 // toAPISystemConfigKeys maps key summaries; the list type has no value field.

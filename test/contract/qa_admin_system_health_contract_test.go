@@ -57,6 +57,30 @@ func TestAdminSystemHealthContract(t *testing.T) {
 		t.Errorf("AdminSystemHealth.version type = %v, want string", version.Type)
 	}
 
+	// 追加段（08 §2.7-8）：sources 声明 per-platform 上游新鲜度，但**不在 required 里**
+	// ——老客户端/老服务不需要它，删掉它也不该让响应非法（向后兼容）。
+	for _, member := range schema.Required {
+		if member == "sources" {
+			t.Error("AdminSystemHealth.sources must stay optional (追加字段，向后兼容)")
+		}
+	}
+	sourcesRef := schema.Properties["sources"]
+	if sourcesRef == nil || sourcesRef.Value == nil {
+		t.Fatal("AdminSystemHealth.sources is missing from the contract")
+	}
+	sources := sourcesRef.Value
+	if sources.Type == nil || !sources.Type.Is("array") {
+		t.Errorf("AdminSystemHealth.sources type = %v, want array", sources.Type)
+	}
+	if sources.Items == nil || sources.Items.Value == nil {
+		t.Fatal("AdminSystemHealth.sources must declare its item schema")
+	}
+	source := sources.Items.Value
+	requireRequiredMembers(t, "AdminSystemHealthSource", source,
+		"platform", "status", "last_upstream_at", "checked_at", "consecutive_empty", "last_error")
+	qaRequireEnumContains(t, "AdminSystemHealthSource.status", source.Properties["status"].Value,
+		"ok", "stale", "unknown")
+
 	// 合法样本必须通过；多余字段/错枚举必须被拒。
 	qaRequireSchemaAccepts(t, schema, "healthy sample",
 		`{"status":"ok","db":"ok","migration":{"version":1,"ok":true},"river":{"queued":0},"version":"v3.4.0"}`)
@@ -66,6 +90,24 @@ func TestAdminSystemHealthContract(t *testing.T) {
 		`{"status":"broken","db":"ok","migration":{"version":1,"ok":true},"river":{"queued":0},"version":"dev"}`)
 	qaRequireSchemaRejects(t, schema, "extra member",
 		`{"status":"ok","db":"ok","migration":{"version":1,"ok":true},"river":{"queued":0},"version":"dev","uptime":1}`)
+	// 停更样本：stale + 可空时间戳为 null + 固定文案；四态里 ok/unknown 同样合法。
+	qaRequireSchemaAccepts(t, schema, "stale source sample",
+		`{"status":"degraded","db":"ok","migration":{"version":1,"ok":true},"river":{"queued":0},"version":"dev",
+		  "sources":[{"platform":"ATCODER","status":"stale","last_upstream_at":"2026-12-10T11:39:00Z",
+		              "checked_at":"2026-12-13T05:00:00Z","consecutive_empty":3,
+		              "last_error":"上游连续 3 次返回空窗口，数据源疑似停更。"}]}`)
+	qaRequireSchemaAccepts(t, schema, "never-probed source sample",
+		`{"status":"ok","db":"ok","migration":{"version":1,"ok":true},"river":{"queued":0},"version":"dev",
+		  "sources":[{"platform":"ATCODER","status":"unknown","last_upstream_at":null,
+		              "checked_at":null,"consecutive_empty":0,"last_error":null}]}`)
+	qaRequireSchemaRejects(t, schema, "unknown source status",
+		`{"status":"ok","db":"ok","migration":{"version":1,"ok":true},"river":{"queued":0},"version":"dev",
+		  "sources":[{"platform":"ATCODER","status":"dead","last_upstream_at":null,
+		              "checked_at":null,"consecutive_empty":0,"last_error":null}]}`)
+	qaRequireSchemaRejects(t, schema, "extra member in source",
+		`{"status":"ok","db":"ok","migration":{"version":1,"ok":true},"river":{"queued":0},"version":"dev",
+		  "sources":[{"platform":"ATCODER","status":"ok","last_upstream_at":null,
+		              "checked_at":null,"consecutive_empty":0,"last_error":null,"uptime":1}]}`)
 
 	// /healthz 不进私有契约（它继续只对本机开放，由 Nginx 与 router 负责）。
 	if doc.Paths.Value("/healthz") != nil {

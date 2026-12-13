@@ -99,12 +99,61 @@ func TestAdminSystemHealthIndependentContract(t *testing.T) {
 		t.Errorf("river.queued type = %v, want integer", queued.Type)
 	}
 
+	// 追加段（08 §2.7-8）：sources 是可选数组（不在 required，老客户端不用管它），
+	// 每项是平台级新鲜度：platform/status 必填、两个时间可空、计数非负、错误文案可空。
+	for _, member := range schema.Required {
+		if member == "sources" {
+			t.Error("AdminSystemHealth.sources must stay optional (追加字段，向后兼容)")
+		}
+	}
+	sourcesRef := schema.Properties["sources"]
+	if sourcesRef == nil || sourcesRef.Value == nil {
+		t.Fatal("AdminSystemHealth.sources is missing from the contract")
+	}
+	if !sourcesRef.Value.Type.Is("array") {
+		t.Errorf("AdminSystemHealth.sources type = %v, want array", sourcesRef.Value.Type)
+	}
+	if sourcesRef.Value.Items == nil || sourcesRef.Value.Items.Value == nil {
+		t.Fatal("AdminSystemHealth.sources must declare its item schema")
+	}
+	source := sourcesRef.Value.Items.Value
+	requireRequiredMembers(t, "AdminSystemHealthSource", source,
+		"platform", "status", "last_upstream_at", "checked_at", "consecutive_empty", "last_error")
+	t29EnumValues(t, "AdminSystemHealthSource.status", source.Properties["status"].Value.Enum,
+		"ok", "stale", "unknown")
+	if platform := source.Properties["platform"].Value; platform.Type == nil || !platform.Type.Is("string") {
+		t.Errorf("AdminSystemHealthSource.platform type = %v, want string", platform.Type)
+	}
+	if empty := source.Properties["consecutive_empty"].Value; empty.Type == nil || !empty.Type.Is("integer") {
+		t.Errorf("AdminSystemHealthSource.consecutive_empty type = %v, want integer", empty.Type)
+	}
+	for _, nullable := range []string{"last_upstream_at", "checked_at", "last_error"} {
+		member := source.Properties[nullable]
+		if member == nil || member.Value == nil {
+			t.Errorf("AdminSystemHealthSource.%s is missing from the contract", nullable)
+			continue
+		}
+		if !member.Value.Type.Includes("string") || !member.Value.Type.IncludesNull() {
+			t.Errorf("AdminSystemHealthSource.%s type = %v, want [string, null]", nullable, member.Value.Type)
+		}
+	}
+
 	// 合法样本（健康/降级）必须过；多余成员（顶层与嵌套）、缺失字段、错枚举、
 	// 小数版本号都必须被拒。
 	qaRequireSchemaAccepts(t, schema, "healthy sample",
 		`{"status":"ok","db":"ok","migration":{"version":1,"ok":true},"river":{"queued":0},"version":"v3.4.0"}`)
 	qaRequireSchemaAccepts(t, schema, "degraded sample",
 		`{"status":"degraded","db":"down","migration":{"version":1,"ok":false},"river":{"queued":2},"version":"dev"}`)
+	// 停更样本必须合法：这是本次改动的验收点（源停更在 body 里显式可见）。
+	qaRequireSchemaAccepts(t, schema, "stale source sample",
+		`{"status":"degraded","db":"ok","migration":{"version":1,"ok":true},"river":{"queued":0},"version":"dev",
+		  "sources":[{"platform":"ATCODER","status":"stale","last_upstream_at":"2026-12-10T11:39:00Z",
+		              "checked_at":"2026-12-13T05:00:00Z","consecutive_empty":3,
+		              "last_error":"上游最新数据滞后超过阈值，数据源疑似停更。"}]}`)
+	qaRequireSchemaRejects(t, schema, "source missing last_error member",
+		`{"status":"ok","db":"ok","migration":{"version":1,"ok":true},"river":{"queued":0},"version":"dev",
+		  "sources":[{"platform":"ATCODER","status":"ok","last_upstream_at":null,
+		              "checked_at":null,"consecutive_empty":0}]}`)
 	qaRequireSchemaRejects(t, schema, "missing version",
 		`{"status":"ok","db":"ok","migration":{"version":1,"ok":true},"river":{"queued":0}}`)
 	qaRequireSchemaRejects(t, schema, "extra top-level member",

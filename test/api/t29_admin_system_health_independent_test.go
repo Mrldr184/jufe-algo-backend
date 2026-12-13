@@ -133,11 +133,18 @@ func TestAdminSystemHealthIndependentShapeAndSnapshot(t *testing.T) {
 
 	fromHealthz := decodeJSONNumbers(t, healthzBody)
 	fromAdmin := decodeJSONNumbers(t, body)
-	if !reflect.DeepEqual(fromAdmin, fromHealthz) {
-		t.Fatalf("admin body = %v, want identical to /healthz body %v", fromAdmin, fromHealthz)
-	}
 
-	requireExactObjectKeys(t, "admin health", fromAdmin, "status", "db", "migration", "river", "version")
+	// 五个基础字段与 /healthz **逐字段一致**（同一份采集实现）；sources 是后台独有的
+	// 追加段（08 §2.7-8），所以这里按字段比而不是整份 DeepEqual——/healthz 的 body
+	// 必须仍是 08 §2.3 的五个字段。
+	for _, member := range []string{"status", "db", "migration", "river", "version"} {
+		if !reflect.DeepEqual(fromAdmin[member], fromHealthz[member]) {
+			t.Fatalf("admin %s = %v, want identical to /healthz %v", member, fromAdmin[member], fromHealthz[member])
+		}
+	}
+	requireExactObjectKeys(t, "healthz", fromHealthz, "status", "db", "migration", "river", "version")
+	requireExactObjectKeys(t, "admin health", fromAdmin,
+		"status", "db", "migration", "river", "version", "sources")
 	status, _ := fromAdmin["status"].(string)
 	db, _ := fromAdmin["db"].(string)
 	if status != "ok" || db != "ok" {
@@ -167,6 +174,38 @@ func TestAdminSystemHealthIndependentShapeAndSnapshot(t *testing.T) {
 	}
 	requireExactObjectKeys(t, "river", river, "queued")
 	requireJSONInteger(t, "river.queued", river["queued"], 0)
+
+	// sources：每个接线了探测的平台一条（当前 ATCODER），字段与类型钉死。
+	// 新库还没跑过同步，所以状态只要求落在 ok/stale/unknown 三态，不要求一定是 ok。
+	sources, ok := fromAdmin["sources"].([]any)
+	if !ok || len(sources) == 0 {
+		t.Fatalf("admin sources = %v, want a non-empty array", fromAdmin["sources"])
+	}
+	sawAtCoder := false
+	for _, raw := range sources {
+		source, ok := raw.(map[string]any)
+		if !ok {
+			t.Fatalf("source = %T, want a JSON object", raw)
+		}
+		requireExactObjectKeys(t, "source", source,
+			"platform", "status", "last_upstream_at", "checked_at", "consecutive_empty", "last_error")
+		platform, _ := source["platform"].(string)
+		if platform == "" {
+			t.Fatalf("source platform = %v, want a platform code", source["platform"])
+		}
+		if platform == "ATCODER" {
+			sawAtCoder = true
+		}
+		switch source["status"] {
+		case "ok", "stale", "unknown":
+		default:
+			t.Fatalf("source %s status = %v, want ok/stale/unknown", platform, source["status"])
+		}
+		requireJSONInteger(t, "source.consecutive_empty", source["consecutive_empty"], 0)
+	}
+	if !sawAtCoder {
+		t.Fatalf("admin sources = %v, want the wired ATCODER reading", sources)
+	}
 
 	// 真实响应必须过 OpenAPI（不是只把手写样本过一遍）。
 	spec, err := contractkit.LoadSpec()

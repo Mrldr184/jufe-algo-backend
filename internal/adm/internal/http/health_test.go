@@ -48,6 +48,38 @@ func TestGetAdminSystemHealthAdmin(t *testing.T) {
 	if health.Version != "test" {
 		t.Fatalf("version = %q, want the provider value", health.Version)
 	}
+	// 追加段（08 §2.7-8）：每个接线了探测的平台一条，字段原样搬过来。
+	if health.Sources == nil || len(*health.Sources) != 1 {
+		t.Fatalf("sources = %v, want exactly one platform reading", health.Sources)
+	}
+	source := (*health.Sources)[0]
+	if source.Platform != "ATCODER" || source.Status != privateapi.AdminSystemHealthSourceStatusOk {
+		t.Fatalf("source = %+v, want ATCODER/ok", source)
+	}
+	if source.LastUpstreamAt == nil || source.CheckedAt == nil || source.LastError != nil {
+		t.Fatalf("source timestamps = %+v, want both set and no error", source)
+	}
+	if source.ConsecutiveEmpty != 0 {
+		t.Fatalf("source consecutive_empty = %d, want 0", source.ConsecutiveEmpty)
+	}
+}
+
+// TestGetAdminSystemHealthOmitsUnwiredSources keeps the section honest: 没有接线读取
+// 就不输出 sources（omitempty），不要伪造一个空数组。
+func TestGetAdminSystemHealthOmitsUnwiredSources(t *testing.T) {
+	wired := func(context.Context) admapp.HealthSnapshot {
+		return admapp.HealthSnapshot{Status: "ok", DB: "ok", MigrationVersion: 1, MigrationOK: true,
+			RiverQueued: 0, Version: "test"}
+	}
+	response, err := adminHealthHandler(wired).GetAdminSystemHealth(
+		context.Background(), privateapi.GetAdminSystemHealthRequestObject{})
+	if err != nil {
+		t.Fatalf("GetAdminSystemHealth = %v", err)
+	}
+	health := response.(privateapi.GetAdminSystemHealth200JSONResponse)
+	if health.Sources != nil {
+		t.Fatalf("sources = %v, want nil (nothing was wired to report)", health.Sources)
+	}
 }
 
 // TestGetAdminSystemHealthDegraded keeps degraded readings readable instead of

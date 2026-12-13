@@ -28,6 +28,13 @@ type healthSnapshot struct {
 		Queued int64 `json:"queued"`
 	} `json:"river"`
 	Version string `json:"version"`
+	// Sources 是后台接口独有的追加段（08 §2.7-8）：/healthz 的 body 不带它。
+	Sources []struct {
+		Platform         string  `json:"platform"`
+		Status           string  `json:"status"`
+		ConsecutiveEmpty int     `json:"consecutive_empty"`
+		LastError        *string `json:"last_error"`
+	} `json:"sources"`
 }
 
 // TestAdminSystemHealthHTTP pins the ADMIN diagnostics endpoint.
@@ -73,6 +80,28 @@ func TestAdminSystemHealthHTTP(t *testing.T) {
 	}
 	if fromAdmin.Status != "ok" || fromAdmin.DB != "ok" || !fromAdmin.Migration.OK {
 		t.Fatalf("healthy server reported %+v", fromAdmin)
+	}
+
+	// 数据源新鲜度（08 §2.7-8）：后台接口必须带 per-platform 状态；
+	// 未鉴权的 /healthz 不带这一段（它的 body 仍是 08 §2.3 的五个字段）。
+	if len(fromHealthz.Sources) != 0 {
+		t.Fatalf("/healthz must not carry source readings: %+v", fromHealthz.Sources)
+	}
+	if len(fromAdmin.Sources) == 0 {
+		t.Fatal("admin health must carry per-platform source readings")
+	}
+	for _, source := range fromAdmin.Sources {
+		if source.Platform == "" {
+			t.Fatalf("source reading without a platform: %+v", source)
+		}
+		switch source.Status {
+		case "ok", "stale", "unknown":
+		default:
+			t.Fatalf("source %s status = %q, want ok/stale/unknown", source.Platform, source.Status)
+		}
+		if source.ConsecutiveEmpty < 0 {
+			t.Fatalf("source %s consecutive_empty = %d, want >= 0", source.Platform, source.ConsecutiveEmpty)
+		}
 	}
 
 	// 非 ADMIN：学生与教师都 403（先在能力层拦住，再谈状态）。

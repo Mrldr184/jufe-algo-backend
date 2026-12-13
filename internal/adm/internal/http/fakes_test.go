@@ -22,14 +22,19 @@ import (
 var fixedNow = time.Date(2026, 12, 9, 1, 0, 0, 0, time.UTC)
 
 // fakeHealth is the deterministic snapshot the handler tests serve; the real one is
-// cmd/server's adapter over platform/httpapi.Snapshot (same body as /healthz).
+// cmd/server's adapter over platform/httpapi.Snapshot (same body as /healthz, plus the
+// admin-only sources section).
 func fakeHealth(context.Context) admapp.HealthSnapshot {
+	upstream := fixedNow.Add(-30 * time.Minute)
 	return admapp.HealthSnapshot{
 		Status: "ok", DB: "ok", MigrationVersion: 1, MigrationOK: true,
 		RiverQueued: 3, Version: "test",
+		Sources: []admapp.SourceHealth{{
+			Platform: "ATCODER", Status: "ok", LastUpstreamAt: &upstream,
+			CheckedAt: &upstream, ConsecutiveEmpty: 0,
+		}},
 	}
 }
-
 
 // fakeSessions implements the handler's SessionReader.
 type fakeSessions struct{ id string }

@@ -13,6 +13,7 @@ import (
 
 	"jufe-algo/internal/oji/app"
 	"jufe-algo/internal/oji/internal/calendar"
+	ojidomain "jufe-algo/internal/oji/internal/domain"
 	"jufe-algo/internal/oji/internal/fetch/atcoder"
 	"jufe-algo/internal/oji/internal/fetch/codeforces"
 	"jufe-algo/internal/oji/internal/fetch/leetcode"
@@ -60,11 +61,36 @@ func NewServerSync(database *db.DB, ingest app.OJDIngest, enqueuer app.SyncEnque
 		Enqueuer: enqueuer,
 		Ingest:   ingest,
 		Fetchers: app.NewFetcherRegistry(ServerFetchers()...),
-		Tx:       database,
-		Clock:    clock.System{},
-		IDs:      ids.New(clock.System{}),
-		Logger:   logger,
+		// 上游新鲜度闸门（08 §2.7-8）：停更时本轮记失败，不写 last_success_at。
+		Sources: newSourceHealthService(database, logger),
+		Tx:      database,
+		Clock:   clock.System{},
+		IDs:     ids.New(clock.System{}),
+		Logger:  logger,
 	})
+}
+
+// ServerSourceProbes returns the platforms whose upstream freshness the pipeline probes
+// (08 §2.7-8). Only AtCoder exposes an anonymous site-wide window today (kenkoooo
+// mirror); adding a platform is one entry here, the gate itself is platform-agnostic.
+func ServerSourceProbes() []app.SourceProbe {
+	return []app.SourceProbe{atcoder.New()}
+}
+
+// NewSourceHealthReader builds the read-only freshness view the ADMIN health snapshot
+// serves. It never probes: the sync pipeline owns the upstream call, the health endpoint
+// only reads the stored state (a slow mirror must not slow the admin page).
+func NewSourceHealthReader(database *db.DB, logger *slog.Logger) *app.SourceHealthService {
+	return newSourceHealthService(database, logger)
+}
+
+// newSourceHealthService assembles the freshness use case over the real repository.
+func newSourceHealthService(database *db.DB, logger *slog.Logger) *app.SourceHealthService {
+	store := ojirepo.NewSourceHealthRepo(func(ctx context.Context) ojirepodb.DBTX {
+		return database.Querier(ctx)
+	})
+	return app.NewSourceHealthService(store, app.NewSourceProbeRegistry(ServerSourceProbes()...),
+		clock.System{}, logger, ojidomain.DefaultSourceHealthConfig())
 }
 
 // NewCalendarSync builds the calendar sync over the three platform fetchers.

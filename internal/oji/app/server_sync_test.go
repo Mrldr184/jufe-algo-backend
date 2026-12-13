@@ -276,16 +276,28 @@ type pipelineRig struct {
 // newPipelineRig builds the pipeline under test.
 func newPipelineRig(t *testing.T, fetchers ...app.PlatformFetcher) *pipelineRig {
 	t.Helper()
+	return newPipelineRigWith(t, nil, fetchers...)
+}
+
+// newPipelineRigWith is newPipelineRig plus one deps mutator (used by the source-gate
+// tests to inject app.SourceHealthGate without duplicating the whole wiring).
+func newPipelineRigWith(t *testing.T, mutate func(*app.ServerSyncDeps),
+	fetchers ...app.PlatformFetcher) *pipelineRig {
+	t.Helper()
 	rig := &pipelineRig{
 		states: newPipelineStates(), jobs: newPipelineJobs(), queue: &pipelineQueue{},
 		ingest: &pipelineIngest{}, enqueuer: &fakeEnqueuer{},
 		clock: time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC),
 	}
-	rig.pipeline = app.NewServerSync(app.ServerSyncDeps{
+	deps := app.ServerSyncDeps{
 		States: rig.states, Jobs: rig.jobs, Queue: rig.queue, Enqueuer: rig.enqueuer,
 		Ingest: rig.ingest, Fetchers: app.NewFetcherRegistry(fetchers...),
 		Tx: fakeTxRunner{}, Clock: fakeClock{now: rig.clock}, IDs: &pipelineIDs{}, Logger: testLogger(),
-	})
+	}
+	if mutate != nil {
+		mutate(&deps)
+	}
+	rig.pipeline = app.NewServerSync(deps)
 	return rig
 }
 

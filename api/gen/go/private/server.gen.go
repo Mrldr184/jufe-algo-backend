@@ -76,6 +76,27 @@ func (e AdminSystemHealthStatus) Valid() bool {
 	}
 }
 
+// Defines values for AdminSystemHealthSourceStatus.
+const (
+	AdminSystemHealthSourceStatusOk      AdminSystemHealthSourceStatus = "ok"
+	AdminSystemHealthSourceStatusStale   AdminSystemHealthSourceStatus = "stale"
+	AdminSystemHealthSourceStatusUnknown AdminSystemHealthSourceStatus = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the AdminSystemHealthSourceStatus enum.
+func (e AdminSystemHealthSourceStatus) Valid() bool {
+	switch e {
+	case AdminSystemHealthSourceStatusOk:
+		return true
+	case AdminSystemHealthSourceStatusStale:
+		return true
+	case AdminSystemHealthSourceStatusUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ClassStatus.
 const (
 	ClassStatusACTIVE   ClassStatus = "ACTIVE"
@@ -1253,8 +1274,10 @@ type AchievementsResponse struct {
 	RuleVersion string            `json:"rule_version"`
 }
 
-// AdminSystemHealth 系统健康快照，字段与 /healthz 的 JSON **逐字段一致**（同一份采集实现），
-// 只是本接口恒以 200 返回、降级信息在 body 里。
+// AdminSystemHealth 系统健康快照：`status` / `db` / `migration` / `river` / `version` 与 /healthz 的 JSON
+// **逐字段一致**（同一份采集实现），只是本接口恒以 200 返回、降级信息在 body 里。
+// `sources` 是本接口独有的追加段（/healthz 仍是五个字段）；任一平台停更时
+// `status=degraded`。
 type AdminSystemHealth struct {
 	// Db 数据库探测结果（连接池 Ping）。
 	Db AdminSystemHealthDb `json:"db"`
@@ -1270,6 +1293,11 @@ type AdminSystemHealth struct {
 		Queued int64 `json:"queued"`
 	} `json:"river"`
 
+	// Sources 上游数据源新鲜度（08 §2.7-8），每个接线了探测的平台一条，按 `platform` 升序。
+	// 追加字段：老客户端忽略即可（不在 `required` 里）；任一平台 `status=stale` 时
+	// 本快照 `status=degraded`。读写分离：探测只在同步管线里发生，本接口只读存库状态。
+	Sources *[]AdminSystemHealthSource `json:"sources,omitempty"`
+
 	// Status ok=全部依赖正常；degraded=任一依赖异常（原因见 db / migration.ok / river）。
 	Status AdminSystemHealthStatus `json:"status"`
 
@@ -1282,6 +1310,35 @@ type AdminSystemHealthDb string
 
 // AdminSystemHealthStatus ok=全部依赖正常；degraded=任一依赖异常（原因见 db / migration.ok / river）。
 type AdminSystemHealthStatus string
+
+// AdminSystemHealthSource 一个上游数据源的新鲜度（`oj.source_health`，平台级、与用户无关）。
+// `ok`=上游仍在更新；`stale`=停更（连续空窗口达阈值，或最新数据滞后超阈值），
+// 此时该平台本轮同步按失败处理、不写成功时间；`unknown`=还没有可用观测
+// （首次探测之前，或最近一次探测失败）。
+type AdminSystemHealthSource struct {
+	// CheckedAt 最近一次探测落库时间；null=还从未探测过。
+	CheckedAt *time.Time `json:"checked_at"`
+
+	// ConsecutiveEmpty 连续空窗口次数（观测到数据即清零）。
+	ConsecutiveEmpty int `json:"consecutive_empty"`
+
+	// LastError 最近一次探测失败或停更判定的固定文案（不含上游原文）；null=无异常。
+	LastError *string `json:"last_error"`
+
+	// LastUpstreamAt 上游最新数据的时间；null=还从未确认过（空窗口不推进该值）。
+	LastUpstreamAt *time.Time `json:"last_upstream_at"`
+
+	// Platform 平台代码（与 `oj.source_health.platform` 一致）。
+	//
+	// Example: ATCODER
+	Platform string `json:"platform"`
+
+	// Status 新鲜度；词表与 `oj.source_health.status` 一致。
+	Status AdminSystemHealthSourceStatus `json:"status"`
+}
+
+// AdminSystemHealthSourceStatus 新鲜度；词表与 `oj.source_health.status` 一致。
+type AdminSystemHealthSourceStatus string
 
 // Broadcast 群发记录（content.broadcasts）。author_name 为姓名快照，删号不删群发（08 §2.18 只清会话/消息）。
 // 投递行由异步 River 作业写入，本结构**不含接收人数/已读人数**（投递进度用 GET /api/broadcasts 观察）。

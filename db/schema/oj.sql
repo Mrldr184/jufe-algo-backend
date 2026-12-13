@@ -80,6 +80,16 @@ CREATE TABLE oj.plugin_sync_sessions (
     CONSTRAINT ck_plugin_sync_sessions_platform CHECK ((platform = ANY (ARRAY['CODEFORCES'::text, 'ATCODER'::text, 'NOWCODER'::text, 'LUOGU'::text, 'QOJ'::text, 'LEETCODE'::text]))),
     CONSTRAINT ck_plugin_sync_sessions_status CHECK ((status = ANY (ARRAY['ACTIVE'::text, 'DONE'::text, 'TERMINATED'::text])))
 );
+CREATE TABLE oj.source_health (
+    platform text NOT NULL,
+    status text DEFAULT 'unknown'::text NOT NULL,
+    last_upstream_at timestamp with time zone,
+    checked_at timestamp with time zone,
+    consecutive_empty integer DEFAULT 0 NOT NULL,
+    last_error text,
+    CONSTRAINT ck_source_health_platform CHECK ((platform = ANY (ARRAY['CODEFORCES'::text, 'ATCODER'::text, 'NOWCODER'::text, 'LUOGU'::text, 'QOJ'::text, 'LEETCODE'::text]))),
+    CONSTRAINT ck_source_health_status CHECK ((status = ANY (ARRAY['ok'::text, 'stale'::text, 'unknown'::text])))
+);
 CREATE TABLE oj.sync_jobs (
     id uuid NOT NULL,
     user_id uuid NOT NULL,
@@ -125,6 +135,8 @@ ALTER TABLE ONLY oj.plugin_sync_runs
     ADD CONSTRAINT plugin_sync_runs_pkey PRIMARY KEY (id);
 ALTER TABLE ONLY oj.plugin_sync_sessions
     ADD CONSTRAINT plugin_sync_sessions_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY oj.source_health
+    ADD CONSTRAINT source_health_pkey PRIMARY KEY (platform);
 ALTER TABLE ONLY oj.sync_jobs
     ADD CONSTRAINT sync_jobs_pkey PRIMARY KEY (id);
 ALTER TABLE ONLY oj.sync_states
