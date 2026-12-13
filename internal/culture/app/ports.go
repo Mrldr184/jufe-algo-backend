@@ -83,6 +83,12 @@ type AssetRepo interface {
 	// honor certificates); an asset is only deleted when it reaches 0.
 	CountRefs(ctx context.Context, id string) (int, error)
 	Delete(ctx context.Context, id string) (int64, error)
+	// ListOrphansForUpdate locks up to batch unreferenced assets created before the
+	// cutoff (the orphan-asset GC candidate set).
+	ListOrphansForUpdate(ctx context.Context, createdBefore time.Time, batch int) ([]domain.Asset, error)
+	// DeleteIfUnreferenced deletes one asset row only if it is still unreferenced;
+	// 0 affected rows means a reference appeared and the row must stay.
+	DeleteIfUnreferenced(ctx context.Context, id string) (int64, error)
 }
 
 // HonorRepo persists culture.honors.

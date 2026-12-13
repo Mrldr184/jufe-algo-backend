@@ -69,6 +69,12 @@ func newW5Modules(cfg config.Config, database *db.DB, logger *slog.Logger,
 		DB: database, Sessions: sessions, Clock: clock.System{}, IDs: ids.New(clock.System{}),
 		Audit: modules.adm.Writer, IAMReader: modules.iam.Reader,
 		UploadDir: cfg.UploadDir, Logger: logger,
+		AssetGC: culture.AssetGCPolicy{
+			Interval: cfg.CultureAssetGC.Interval,
+			Grace:    cfg.CultureAssetGC.Grace,
+			Batch:    cfg.CultureAssetGC.Batch,
+			DryRun:   cfg.CultureAssetGC.DryRun,
+		},
 	})
 	contentModule := content.New(content.Deps{
 		Database: database, Clock: clock.System{}, IDs: ids.New(clock.System{}),

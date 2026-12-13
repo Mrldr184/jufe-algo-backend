@@ -40,6 +40,10 @@ const (
 	defaultDBMaxConns = 10
 	defaultDBMinConns = 1
 	defaultLockTimout = 4 * time.Second
+	// Culture orphan-asset sweep (08 §2.13-4): 12h cadence, 24h grace, 200 per batch.
+	defaultAssetGCInterval = 12 * time.Hour
+	defaultAssetGCGrace    = 24 * time.Hour
+	defaultAssetGCBatch    = 200
 )
 
 // Errors returned by LoadFrom. Callers only need to surface the message; tests
@@ -51,6 +55,7 @@ var (
 	ErrInvalidLogLevel    = errors.New("invalid LOG_LEVEL")
 	ErrInvalidAddr        = errors.New("invalid listen address")
 	ErrInvalidDBPool      = errors.New("invalid database pool configuration")
+	ErrInvalidAssetGC     = errors.New("invalid culture asset GC configuration")
 )
 
 // Config is the flat, validated process configuration.
@@ -80,6 +85,24 @@ type Config struct {
 	DBMaxConns    int32
 	DBMinConns    int32
 	DBLockTimeout time.Duration
+
+	// CultureAssetGC is the orphan culture-image sweep (08 §2.13-4). Enabled by
+	// default; knobs are CULTURE_ASSET_GC_ENABLED / _DRY_RUN / _INTERVAL / _GRACE / _BATCH.
+	CultureAssetGC CultureAssetGC
+}
+
+// CultureAssetGC configures the periodic orphan-asset collector.
+type CultureAssetGC struct {
+	// Enabled starts the background loop (default true).
+	Enabled bool
+	// DryRun only counts and logs candidates (default false).
+	DryRun bool
+	// Interval is the sweep cadence (default 12h, allowed 1h..24h).
+	Interval time.Duration
+	// Grace is the minimum orphan age before collection (default 24h).
+	Grace time.Duration
+	// Batch bounds one transaction (default 200, allowed 1..1000).
+	Batch int
 }
 
 // IsProd reports whether the process runs in production mode.
@@ -116,6 +139,9 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 	}
 	cfg.LogLevel = level
 	if err := cfg.resolveDBPool(getenv); err != nil {
+		return Config{}, err
+	}
+	if err := cfg.resolveCultureAssetGC(getenv); err != nil {
 		return Config{}, err
 	}
 	return cfg, nil
@@ -187,6 +213,60 @@ func (c *Config) resolveDBPool(getenv func(string) string) error {
 	return nil
 }
 
+// resolveCultureAssetGC parses the optional CULTURE_ASSET_GC_* block. Enabled by
+// default (the leak is real and silent); every value is bounded so a typo cannot
+// turn the sweep into a hot loop or an unbounded transaction.
+func (c *Config) resolveCultureAssetGC(getenv func(string) string) error {
+	gc := CultureAssetGC{
+		Enabled:  boolEnv(getenv, "CULTURE_ASSET_GC_ENABLED", true),
+		DryRun:   boolEnv(getenv, "CULTURE_ASSET_GC_DRY_RUN", false),
+		Interval: defaultAssetGCInterval,
+		Grace:    defaultAssetGCGrace,
+		Batch:    defaultAssetGCBatch,
+	}
+	if raw := strings.TrimSpace(getenv("CULTURE_ASSET_GC_INTERVAL")); raw != "" {
+		parsed, err := time.ParseDuration(raw)
+		if err != nil || parsed < time.Hour || parsed > 24*time.Hour {
+			return fmt.Errorf("%w: CULTURE_ASSET_GC_INTERVAL %q must be a duration in [1h, 24h]",
+				ErrInvalidAssetGC, raw)
+		}
+		gc.Interval = parsed
+	}
+	if raw := strings.TrimSpace(getenv("CULTURE_ASSET_GC_GRACE")); raw != "" {
+		parsed, err := time.ParseDuration(raw)
+		if err != nil || parsed < 0 || parsed > 30*24*time.Hour {
+			return fmt.Errorf("%w: CULTURE_ASSET_GC_GRACE %q must be a duration in [0, 720h]",
+				ErrInvalidAssetGC, raw)
+		}
+		gc.Grace = parsed
+	}
+	if raw := strings.TrimSpace(getenv("CULTURE_ASSET_GC_BATCH")); raw != "" {
+		value, err := strconv.Atoi(raw)
+		if err != nil || value < 1 || value > 1000 {
+			return fmt.Errorf("%w: CULTURE_ASSET_GC_BATCH %q must be an integer in [1, 1000]",
+				ErrInvalidAssetGC, raw)
+		}
+		gc.Batch = value
+	}
+	c.CultureAssetGC = gc
+	return nil
+}
+
+// boolEnv parses an optional on/off switch; empty keeps the default.
+func boolEnv(getenv func(string) string, key string, fallback bool) bool {
+	raw := strings.TrimSpace(getenv(key))
+	if raw == "" {
+		return fallback
+	}
+	switch strings.ToLower(raw) {
+	case "1", "true", "yes", "on":
+		return true
+	case "0", "false", "no", "off":
+		return false
+	default:
+		return fallback
+	}
+}
 // ParseLogLevel accepts the slog level names documented in H §6.
 func ParseLogLevel(value string) (slog.Level, error) {
 	switch strings.ToLower(strings.TrimSpace(value)) {

@@ -72,6 +72,7 @@ func runServe() error {
 	if err := attachW5Domains(cfg, database, logger, sessions, modules); err != nil {
 		return err
 	}
+	startCultureAssetGC(ctx, cfg, modules)
 
 	// The export HTTP handler owns its own store; this root instance only drives the
 	// hourly expiry sweep (the store is stateless over the shared pool).
@@ -123,6 +124,17 @@ func openServeDatabase(ctx context.Context, cfg config.Config, logger *slog.Logg
 		return nil, err
 	}
 	return database, nil
+}
+
+// startCultureAssetGC launches the orphan culture-image sweep (08 §2.13-4): one
+// background loop owned by this root, same shape as session.RunCleanup. The signal ctx
+// stops it at shutdown; with the feature disabled nothing is started (the module still
+// serves the API either way).
+func startCultureAssetGC(ctx context.Context, cfg config.Config, modules *domainModules) {
+	if !cfg.CultureAssetGC.Enabled {
+		return
+	}
+	go modules.culture.AssetGC.Run(ctx)
 }
 
 // newRouter wires the composed router: public (IAM + OJI plugin) / merged private

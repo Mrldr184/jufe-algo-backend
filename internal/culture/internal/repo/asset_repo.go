@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 
@@ -86,6 +87,37 @@ func (r *AssetRepo) Delete(ctx context.Context, id string) (int64, error) {
 	rows, err := r.q(ctx).DeleteAsset(ctx, uid)
 	if err != nil {
 		return 0, fmt.Errorf("culture: delete asset: %w", err)
+	}
+	return rows, nil
+}
+
+// ListOrphansForUpdate locks up to batch unreferenced assets created before the
+// cutoff (the GC grace period). The rows stay locked for the caller's transaction so
+// the reference re-check and the delete see the same snapshot.
+func (r *AssetRepo) ListOrphansForUpdate(ctx context.Context, createdBefore time.Time, batch int) ([]domain.Asset, error) {
+	rows, err := r.q(ctx).ListOrphanAssetsForUpdate(ctx, culturerepo.ListOrphanAssetsForUpdateParams{
+		CreatedBefore: createdBefore, BatchSize: int32(batch),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("culture: list orphan assets: %w", err)
+	}
+	out := make([]domain.Asset, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, toAsset(row))
+	}
+	return out, nil
+}
+
+// DeleteIfUnreferenced removes one asset row only when nothing references it at
+// delete time (0 affected rows means "a reference appeared, keep it").
+func (r *AssetRepo) DeleteIfUnreferenced(ctx context.Context, id string) (int64, error) {
+	uid, err := parseUUID(id)
+	if err != nil {
+		return 0, err
+	}
+	rows, err := r.q(ctx).DeleteOrphanAsset(ctx, uid)
+	if err != nil {
+		return 0, fmt.Errorf("culture: delete orphan asset: %w", err)
 	}
 	return rows, nil
 }
