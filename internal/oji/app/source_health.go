@@ -69,21 +69,23 @@ func NewSourceHealthService(store SourceHealthStore, probes SourceProbeRegistry,
 // 探测失败不返回业务错误（状态记 unknown 后继续同步）；只有状态读写失败才返回 error，
 // 由调用方决定降级——闸门是附加保护，不能把整条同步链路拖死。
 func (s *SourceHealthService) Check(ctx context.Context, platform string) (domain.SourceHealth, error) {
-	row, _, _, err := s.check(ctx, platform)
+	row, _, _, err := s.check(ctx, platform, false)
 	return row, err
 }
 
-// Refresh probes every wired platform that is due,独立于任何作业与用户。
+// Refresh probes every wired platform,独立于任何作业与用户，且**不受作业节流钳制**。
 //
-// 这是「探测必须跟着周期跑」的落点：只要周期扫描在跑，checked_at 就会刷新，
-// 连续空窗口 / 连续失败才会累积到阈值并升级成 stale。返回的计数只用于日志与断言，
-// 单个平台读写失败不阻塞其它平台（join 后一起返回，交给 River 重试）。
+// 扫描是心跳：它每轮都必须真的问一次上游，checked_at 才会刷新、连续计数才会累积。
+// 若沿用作业那条 1h 节流，扫描周期也是 1h，只要上一轮（作业或扫描）的探测时刻比本轮
+// 调度时刻晚几秒，整轮就被跳过，节拍退化成 2h——线上事故正是这样发生的。
+// 代价可忽略：扫描写下的 checked_at 会把紧接着的作业探测自然节流掉，请求率仍≈1/h/平台。
+// 返回的计数只用于日志与断言；单个平台读写失败不阻塞其它平台（join 后返回给 River）。
 func (s *SourceHealthService) Refresh(ctx context.Context) (SourceRefreshReport, error) {
 	report := SourceRefreshReport{}
 	var failures []error
 	for _, platform := range s.probes.Platforms() {
 		report.Platforms++
-		row, probed, obs, err := s.check(ctx, platform)
+		row, probed, obs, err := s.check(ctx, platform, true)
 		if err != nil {
 			failures = append(failures, err)
 			continue
@@ -107,10 +109,13 @@ func (s *SourceHealthService) Refresh(ctx context.Context) (SourceRefreshReport,
 	return report, errors.Join(failures...)
 }
 
-// check is the single probe path: one throttled read-modify-write of one platform row.
+// check is the single probe path: one read-modify-write of one platform row.
+//
+// force=false 走作业路径：命中 ProbeInterval 缓存直接返回（用户数/作业数不放大请求）；
+// force=true 走扫描路径：心跳必须每轮落库，不看上一轮是不是刚探过。
 // probed reports whether this call really sent an upstream request.
-func (s *SourceHealthService) check(ctx context.Context, platform string) (domain.SourceHealth, bool,
-	domain.SourceObservation, error) {
+func (s *SourceHealthService) check(ctx context.Context, platform string, force bool) (domain.SourceHealth,
+	bool, domain.SourceObservation, error) {
 	code := strings.ToUpper(strings.TrimSpace(platform))
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -126,7 +131,7 @@ func (s *SourceHealthService) check(ctx context.Context, platform string) (domai
 		prev.Status = domain.SourceStatusUnknown
 	}
 	now := s.clock.Now().UTC()
-	if !prev.ProbeDue(now, s.config) {
+	if !force && !prev.ProbeDue(now, s.config) {
 		// 「没跑」之一：节流未到期（上一轮探测还在间隔内）。
 		s.logger.DebugContext(ctx, "oji: source probe not due", "platform", code,
 			"checked_at", logInstant(prev.CheckedAt))

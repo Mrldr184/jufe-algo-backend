@@ -251,7 +251,8 @@ func TestSourceHealthCheckWithoutProbeStaysUnknown(t *testing.T) {
 func TestSourceHealthRefreshEverySweepReachesStale(t *testing.T) {
 	rig := newSourceRig(t, domain.DefaultSourceHealthConfig())
 	for round := 1; round <= 3; round++ {
-		rig.clock.now = sourceNow.Add(time.Duration(round) * 90 * time.Minute)
+		// 三轮都落在同一个 TTL 内：既证明扫描不节流，也证明空窗口照常升级 stale。
+		rig.clock.now = sourceNow.Add(time.Duration(round) * 10 * time.Minute)
 		report, err := rig.service.Refresh(context.Background())
 		if err != nil {
 			t.Fatalf("Refresh round %d: %v", round, err)
@@ -282,28 +283,53 @@ func TestSourceHealthRefreshEverySweepReachesStale(t *testing.T) {
 	}
 }
 
-// TestSourceHealthRefreshHonorsProbeInterval covers 扫描比探测间隔更密时不放大上游请求。
-func TestSourceHealthRefreshHonorsProbeInterval(t *testing.T) {
+// TestSourceHealthRefreshIgnoresJobThrottle covers 扫描轮不受作业节流钳制：即使距上次探测
+// 不足 1h 也必须真的探一次并刷新 checked_at、递增连续空计数——否则心跳会退化成 2h。
+func TestSourceHealthRefreshIgnoresJobThrottle(t *testing.T) {
 	rig := newSourceRig(t, domain.DefaultSourceHealthConfig())
-	for i := 0; i < 3; i++ {
-		rig.clock.now = sourceNow.Add(time.Duration(i) * 10 * time.Minute)
+	for round := 1; round <= 2; round++ {
+		rig.clock.now = sourceNow.Add(time.Duration(round) * 10 * time.Minute)
 		report, err := rig.service.Refresh(context.Background())
 		if err != nil {
-			t.Fatalf("Refresh #%d: %v", i, err)
+			t.Fatalf("Refresh round %d: %v", round, err)
 		}
-		if report.Platforms != 1 {
-			t.Fatalf("sweep #%d visited %d platforms, want 1", i, report.Platforms)
+		if report.Platforms != 1 || report.Probed != 1 || report.Empty != 1 {
+			t.Fatalf("round %d report = %+v, want 1 platform / 1 probed / 1 empty", round, report)
 		}
-		wantProbed := 0
-		if i == 0 {
-			wantProbed = 1
+		row, ok, err := rig.store.GetSourceHealth(context.Background(), "ATCODER")
+		if err != nil || !ok {
+			t.Fatalf("round %d: stored row missing (ok=%v err=%v)", round, ok, err)
 		}
-		if report.Probed != wantProbed {
-			t.Fatalf("sweep #%d probed = %d, want %d（同一 TTL 内只探一次）", i, report.Probed, wantProbed)
+		if row.ConsecutiveEmpty != round {
+			t.Fatalf("round %d: consecutive_empty = %d, want %d（扫描轮必须累积）", round, row.ConsecutiveEmpty, round)
+		}
+		if row.CheckedAt == nil || !row.CheckedAt.Equal(rig.clock.now) {
+			t.Fatalf("round %d: checked_at = %v, want %v", round, row.CheckedAt, rig.clock.now)
 		}
 	}
-	if rig.probe.calls != 1 || rig.store.writes != 1 {
-		t.Fatalf("probe calls = %d / store writes = %d, want 1/1", rig.probe.calls, rig.store.writes)
+	if rig.probe.calls != 2 {
+		t.Fatalf("probe calls = %d, want 1 per sweep（不足 1h 也要探）", rig.probe.calls)
+	}
+}
+
+// TestSourceHealthCheckStaysThrottledAfterSweep covers 作业路径仍守 1h 节流：
+// 扫描刚写过 checked_at 时，紧接着的作业探测不再打上游。
+func TestSourceHealthCheckStaysThrottledAfterSweep(t *testing.T) {
+	rig := newSourceRig(t, domain.DefaultSourceHealthConfig())
+	rig.clock.now = sourceNow
+	if _, err := rig.service.Refresh(context.Background()); err != nil {
+		t.Fatalf("Refresh: %v", err)
+	}
+	rig.clock.now = sourceNow.Add(30 * time.Minute)
+	reading, err := rig.service.Check(context.Background(), "ATCODER")
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	if rig.probe.calls != 1 {
+		t.Fatalf("probe calls = %d, want 1（作业探测命中扫描写下的缓存）", rig.probe.calls)
+	}
+	if reading.CheckedAt == nil || !reading.CheckedAt.Equal(sourceNow) {
+		t.Fatalf("checked_at = %v, want the sweep's write %v", reading.CheckedAt, sourceNow)
 	}
 }
 
@@ -357,6 +383,26 @@ func TestSourceHealthFirstProbeAlreadyStaleWarns(t *testing.T) {
 	}
 	if rig.warns.count() != 1 {
 		t.Fatalf("WARN records = %d, want 1（首写即停更要告警）", rig.warns.count())
+	}
+}
+
+// TestRefreshSourcesWarnsWhenNothingIsWired covers 闸门静默失效：注册表为空（没有任何探测
+// 接线）时不能只记一行 platforms=0。
+func TestRefreshSourcesWarnsWhenNothingIsWired(t *testing.T) {
+	warns := &warnCounter{}
+	pipeline := app.NewServerSync(app.ServerSyncDeps{
+		Sources: &fakeSourceGate{},
+		Logger:  slog.New(warns),
+	})
+
+	if err := pipeline.RefreshSources(context.Background()); err != nil {
+		t.Fatalf("RefreshSources: %v", err)
+	}
+	if warns.count() != 1 {
+		t.Fatalf("WARN records = %d, want exactly 1", warns.count())
+	}
+	if !strings.Contains(warns.embeds[0], "no upstream source is wired") {
+		t.Fatalf("WARN = %q, want the unwired-registry message", warns.embeds[0])
 	}
 }
 

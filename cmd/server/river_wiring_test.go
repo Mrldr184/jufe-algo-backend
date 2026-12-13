@@ -335,6 +335,25 @@ func TestExpireWorkerRunsBothSweepsWhenOneFails(t *testing.T) {
 	}
 }
 
+// TestScanPeriodicJobRunsOnStart covers 部署/重启后首轮即扫：River 的周期调度只在内存
+// （标准 pilot 不持久化 next_run_at），首个调度时刻是「启动 +1h」，不 RunOnStart 就会
+// 在每次发布的第一个小时里完全不探测。
+func TestScanPeriodicJobRunsOnStart(t *testing.T) {
+	found := false
+	for _, spec := range ojiPeriodicSpecs() {
+		if spec.id != "oji-sync-scan" {
+			continue
+		}
+		found = true
+		if !spec.runOnStart {
+			t.Fatalf("spec %q must run on start", spec.id)
+		}
+	}
+	if !found {
+		t.Fatal("oji-sync-scan is not scheduled")
+	}
+}
+
 // --- 周期扫描里的上游新鲜度探测（08 §2.7-8）----------------------------------
 
 // TestScanWorkerRefreshesSourcesEachRound covers 探测跟扫描走：每轮周期扫描先推一轮
