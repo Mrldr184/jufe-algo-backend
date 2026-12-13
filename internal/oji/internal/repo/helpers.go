@@ -79,6 +79,15 @@ func int8Ptr(value pgtype.Int8) *int64 {
 // timestampPtr normalizes a nullable timestamp column (already a *time.Time).
 func timestampPtr(value *time.Time) *time.Time { return value }
 
+// utcPtr normalizes an optional instant to UTC for a timestamptz parameter.
+func utcPtr(value *time.Time) *time.Time {
+	if value == nil {
+		return nil
+	}
+	utc := value.UTC()
+	return &utc
+}
+
 // sqlMaxInstant normalizes the interface{} that a sqlc-generated
 // max(timestamptz) aggregate returns (sqlc cannot infer the aggregate type; see
 // queries/sync_state.sql) into a UTC pointer. SQL NULL becomes nil.

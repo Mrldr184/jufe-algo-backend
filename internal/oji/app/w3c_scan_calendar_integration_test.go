@@ -87,6 +87,48 @@ func TestIntegrationScanDueIsConcurrencySafe(t *testing.T) {
 	}
 }
 
+// TestIntegrationScanDueRespectsBackoff covers 退避与「需重绑」在 SQL 侧真的生效：
+// 未到 next_retry_at 的绑定本轮不建单，到期后才重新进扫描；needs_rebind 的绑定永不
+// 自动重试（永久错误只能靠用户换绑解除）。
+func TestIntegrationScanDueRespectsBackoff(t *testing.T) {
+	stack := w3cOpen(t, nil)
+	// A：从未成功、没有退避 → 到期。
+	stack.seedBinding(t, w3cUserA, "CODEFORCES", "cf_a", "", false)
+	// B/CODEFORCES：连续失败 2 次、下一次在 1h 后 → 本轮跳过。
+	stack.seedBinding(t, w3cUserB, "CODEFORCES", "cf_b", "", false)
+	stack.exec(t, `UPDATE oj.sync_states SET consecutive_failure = 2, next_retry_at = now() + interval '1 hour'
+		WHERE user_id = $1 AND platform = 'CODEFORCES'`, uuid.MustParse(w3cUserB))
+	// B/ATCODER：永久错误 → 需重绑，永不自动重试。
+	stack.seedBinding(t, w3cUserB, "ATCODER", "at_b", "", false)
+	stack.exec(t, `UPDATE oj.sync_states SET needs_rebind = true
+		WHERE user_id = $1 AND platform = 'ATCODER'`, uuid.MustParse(w3cUserB))
+
+	created, err := stack.pipeline.ScanDue(stack.ctx)
+	if err != nil {
+		t.Fatalf("ScanDue: %v", err)
+	}
+	if created != 1 {
+		t.Fatalf("created = %d, want 1（只有无退避的 A 到期）", created)
+	}
+	if got := stack.count(t, `SELECT count(*) FROM oj.sync_jobs WHERE platform = 'ATCODER'`); got != 0 {
+		t.Fatalf("ATCODER jobs = %d, want 0（需重绑的绑定不自动重试）", got)
+	}
+
+	// 退避到期后 B 重新进入扫描；A 的 CRON 作业仍活跃，幂等不重复建单。
+	stack.exec(t, `UPDATE oj.sync_states SET next_retry_at = now() - interval '1 second'
+		WHERE user_id = $1 AND platform = 'CODEFORCES'`, uuid.MustParse(w3cUserB))
+	created, err = stack.pipeline.ScanDue(stack.ctx)
+	if err != nil {
+		t.Fatalf("second ScanDue: %v", err)
+	}
+	if created != 1 {
+		t.Fatalf("second created = %d, want 1（退避到期后重试）", created)
+	}
+	if got := stack.count(t, `SELECT count(*) FROM oj.sync_jobs WHERE kind = 'CRON'`); got != 2 {
+		t.Fatalf("CRON rows = %d, want 2", got)
+	}
+}
+
 // TestIntegrationScanDueSkipsPluginPlatforms covers 跳过插件平台（洛谷/QOJ 只走插件）。
 func TestIntegrationScanDueSkipsPluginPlatforms(t *testing.T) {
 	stack := w3cOpen(t, nil)

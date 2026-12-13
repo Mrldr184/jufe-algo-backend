@@ -235,6 +235,7 @@ func syncStateFromRow(row ojirepo.OjSyncState) app.SyncState {
 		UserID: row.UserID.String(), Platform: row.Platform, Mode: row.Mode, Status: row.Status,
 		Checkpoint: row.Checkpoint, PendingFullSync: row.PendingFullSync,
 		LastFetchedCount: int(row.LastFetchedCount), ConsecutiveFail: int(row.ConsecutiveFailure),
+		NeedsRebind: row.NeedsRebind,
 	}
 	if row.LastSuccessAt != nil {
 		state.LastSuccessAt = row.LastSuccessAt

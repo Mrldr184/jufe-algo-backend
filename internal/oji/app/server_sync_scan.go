@@ -22,8 +22,11 @@ import (
 // 扫描来源只有 oj.platform_accounts（08 §2.6-1: 教师不绑定 OJ，所以天然不会有教师
 // 作业；OJI 也不做任何跨域读，ADR-019）。插件平台由 mode='PLUGIN' 过滤掉（§2.6-4）。
 func (s *ServerSync) ScanDue(ctx context.Context) (int, error) {
-	dueBefore := s.d.Clock.Now().Add(-SyncDueWindow)
-	due, err := s.d.States.ListDue(ctx, dueBefore, SyncScanBatch)
+	now := s.d.Clock.Now()
+	dueBefore := now.Add(-SyncDueWindow)
+	// The retry watermark is "now": ListDue only returns rows whose backoff already
+	// elapsed, so a failing binding is not re-enqueued every hour.
+	due, err := s.d.States.ListDue(ctx, dueBefore, now, SyncScanBatch)
 	if err != nil {
 		return 0, err
 	}

@@ -36,6 +36,9 @@ type SyncState struct {
 	LastError        *string
 	LastFetchedCount int
 	ConsecutiveFail  int
+	// NeedsRebind reports a permanent failure (the bound handle does not exist or is
+	// invalid on that platform): scheduled retries stop until the user rebinds.
+	NeedsRebind bool
 }
 
 // Repo is the persistence port (implemented by internal/repo).

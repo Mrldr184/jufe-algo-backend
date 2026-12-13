@@ -117,25 +117,30 @@ func (r *SyncStateRepo) MarkSucceeded(ctx context.Context, userID, platform, che
 	return nil
 }
 
-// MarkFailed records a sanitized error and bumps consecutive_failure. A vanished row
-// (unbind) is success: there is nothing left to report on.
-func (r *SyncStateRepo) MarkFailed(ctx context.Context, userID, platform, lastError string, at time.Time) error {
+// MarkFailed records a sanitized error, bumps consecutive_failure and stores the next
+// scheduled retry (backoff). A vanished row (unbind) is success: there is nothing left
+// to report on. needsRebind is never cleared here on purpose: a permanent failure must
+// be reset by a successful sync or a rebind.
+func (r *SyncStateRepo) MarkFailed(ctx context.Context, userID, platform, lastError string,
+	nextRetryAt *time.Time, needsRebind bool, at time.Time) error {
 	parsed, err := uuid.Parse(userID)
 	if err != nil {
 		return nil
 	}
 	if _, execErr := r.queries(ctx).MarkSyncStateFailed(ctx, ojirepo.MarkSyncStateFailedParams{
 		FinishedAt: at.UTC(), LastError: lastError, UserID: parsed, Platform: platform,
+		NextRetryAt: utcPtr(nextRetryAt), NeedsRebind: needsRebind,
 	}); execErr != nil {
 		return fmt.Errorf("oji: mark sync failed: %w", execErr)
 	}
 	return nil
 }
 
-// ListDue returns the accounts whose scheduled sync is due (SERVER mode only).
-func (r *SyncStateRepo) ListDue(ctx context.Context, dueBefore time.Time, limit int) ([]app.DueAccount, error) {
+// ListDue returns the accounts whose scheduled sync is due (SERVER mode only). A row is
+// due only when it is not waiting for a rebind and its backoff instant has passed.
+func (r *SyncStateRepo) ListDue(ctx context.Context, dueBefore, retryBefore time.Time, limit int) ([]app.DueAccount, error) {
 	rows, err := r.queries(ctx).ListDueSyncAccounts(ctx, ojirepo.ListDueSyncAccountsParams{
-		DueBefore: dueBefore.UTC(), RowLimit: int32(limit),
+		DueBefore: dueBefore.UTC(), RetryBefore: retryBefore.UTC(), RowLimit: int32(limit),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("oji: list due sync accounts: %w", err)

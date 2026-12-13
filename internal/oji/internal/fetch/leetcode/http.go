@@ -6,10 +6,11 @@ package leetcode
 import (
 	"bytes"
 	"context"
-	"fmt"
 	"io"
 	"net/http"
 	"time"
+
+	"jufe-algo/internal/oji/internal/fetch"
 )
 
 // requestSpec describes one HTTP request that may be retried. The body is kept
@@ -42,9 +43,9 @@ func (f *Fetcher) do(ctx context.Context, spec requestSpec) ([]byte, error) {
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return nil, ctxErr
 			}
-			lastErr = fmt.Errorf("leetcode: request failed: %w", err)
+			lastErr = fetch.NewFailure(fetch.FailureTransport, platformName, err)
 		} else {
-			lastErr = fmt.Errorf("leetcode: http %d: %s", status, errorPreview(body))
+			lastErr = fetch.NewStatusFailure(platformName, status, nil)
 			if !retryableStatus(status) {
 				return nil, lastErr
 			}
@@ -85,7 +86,7 @@ func (f *Fetcher) doOnce(ctx context.Context, spec requestSpec) ([]byte, int, er
 		return nil, response.StatusCode, err
 	}
 	if len(body) > maxResponseBytes {
-		return nil, response.StatusCode, fmt.Errorf("response exceeds %d bytes", maxResponseBytes)
+		return nil, response.StatusCode, fetch.NewFailure(fetch.FailureDataUnavailable, platformName, nil)
 	}
 	return body, response.StatusCode, nil
 }
@@ -108,16 +109,6 @@ func retryDelay(base time.Duration, attempt int) time.Duration {
 		return maxRetryDelay
 	}
 	return delay
-}
-
-// errorPreview bounds an error body so a full HTML page never leaks into the error.
-func errorPreview(body []byte) string {
-	const limit = 512
-	text := bytes.TrimSpace(body)
-	if len(text) <= limit {
-		return string(text)
-	}
-	return string(text[:limit]) + "..."
 }
 
 // sleepContext waits between attempts and honours cancellation.

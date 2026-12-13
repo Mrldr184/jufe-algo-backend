@@ -40,6 +40,9 @@ type pipelineStates struct {
 	due       []app.DueAccount
 	succeeded []string
 	failed    []string
+	// retries/rebind record the scheduling directives of each MarkFailed call.
+	retries []*time.Time
+	rebind  []bool
 }
 
 func stateKey(userID, platform string) string { return userID + "/" + platform }
@@ -99,21 +102,26 @@ func (s *pipelineStates) MarkSucceeded(_ context.Context, userID, platform, chec
 		state.PendingFullSync = false
 		state.LastFetchedCount = fetched
 		state.ConsecutiveFail = 0
+		state.NeedsRebind = false
 		return state
 	})
 }
 
-func (s *pipelineStates) MarkFailed(_ context.Context, userID, platform, lastError string, _ time.Time) error {
+func (s *pipelineStates) MarkFailed(_ context.Context, userID, platform, lastError string,
+	nextRetryAt *time.Time, needsRebind bool, _ time.Time) error {
 	s.failed = append(s.failed, stateKey(userID, platform))
+	s.retries = append(s.retries, nextRetryAt)
+	s.rebind = append(s.rebind, needsRebind)
 	return s.update(userID, platform, func(state app.SyncState) app.SyncState {
 		state.Status = "IDLE"
 		state.LastError = &lastError
 		state.ConsecutiveFail++
+		state.NeedsRebind = state.NeedsRebind || needsRebind
 		return state
 	})
 }
 
-func (s *pipelineStates) ListDue(context.Context, time.Time, int) ([]app.DueAccount, error) {
+func (s *pipelineStates) ListDue(context.Context, time.Time, time.Time, int) ([]app.DueAccount, error) {
 	return s.due, nil
 }
 
@@ -426,7 +434,9 @@ func TestRunJobRejectsPluginPlatform(t *testing.T) {
 	}
 }
 
-// TestRunJobClassifiesFetchErrors covers 失败分类（08 §2.7-5）与脱敏。
+// TestRunJobClassifiesFetchErrors covers 失败分类矩阵（08 §2.7-5）：
+// 每种上游情况 → 哪个 error_code / 固定中文提示 / 是否永久错误（停掉定时重试）。
+// 分类只看 fetch.FailureKind，不看错误文案——所以这里的用例一律是**类型化**的。
 func TestRunJobClassifiesFetchErrors(t *testing.T) {
 	const invalidHandleHint = "牛客绑定需要数字 ID（个人主页链接里的那串数字），请解绑后重新绑定。"
 	cases := []struct {
@@ -434,18 +444,32 @@ func TestRunJobClassifiesFetchErrors(t *testing.T) {
 		err         error
 		want        string
 		wantMessage string
+		wantRebind  bool
 	}{
-		{name: "http 403", err: errors.New("codeforces: http 403: <html>blocked</html>"), want: app.CodeFetchForbidden},
-		{name: "call limit", err: errors.New("codeforces: api status: Call limit exceeded"), want: app.CodeFetchRateLimited},
-		{name: "parse", err: errors.New("atcoder: decode user/submissions: invalid character '<'"), want: app.CodeFetchParseFailed},
-		{name: "handle", err: errors.New("codeforces: api status: handle: User with handle nobody not found"), want: app.CodeFetchHandleMissing},
-		// 类型化的存量脏绑定错误：code 独立，message 是本仓固定提示，用户可直接照做。
-		{
-			name: "invalid handle",
-			err:  &fetch.InvalidHandleError{Platform: "NowCoder", Hint: invalidHandleHint},
-			want: app.CodeFetchHandleInvalid, wantMessage: invalidHandleHint,
-		},
+		// 永久错误：平台账号不存在 / 绑定格式非法 → 停掉定时重试，等用户换绑。
+		{name: "handle missing", err: fetch.NewFailure(fetch.FailureHandleMissing, "CodeForces", nil),
+			want: app.CodeFetchHandleMissing, wantRebind: true},
+		{name: "invalid handle", err: &fetch.InvalidHandleError{Platform: "NowCoder", Hint: invalidHandleHint},
+			want: app.CodeFetchHandleInvalid, wantMessage: invalidHandleHint, wantRebind: true},
+		{name: "invalid handle without hint", err: &fetch.InvalidHandleError{Platform: "NowCoder"},
+			want: app.CodeFetchHandleInvalid, wantRebind: true},
+		// 平台侧/临时错误：保留退避重试。
+		{name: "risk control half response", err: fetch.NewFailure(fetch.FailureDataUnavailable, "LeetCode", nil),
+			want: app.CodeFetchDataUnavailable},
+		{name: "http 403", err: fetch.NewStatusFailure("CodeForces", 403, nil), want: app.CodeFetchForbidden},
+		{name: "login page", err: fetch.NewFailure(fetch.FailureForbidden, "NowCoder", nil), want: app.CodeFetchForbidden},
+		{name: "http 429", err: fetch.NewStatusFailure("AtCoder", 429, nil), want: app.CodeFetchRateLimited},
+		{name: "call limit", err: fetch.NewFailure(fetch.FailureRateLimited, "CodeForces", nil),
+			want: app.CodeFetchRateLimited},
+		{name: "network", err: fetch.NewFailure(fetch.FailureTransport, "NowCoder", errors.New("dial tcp: connection refused")),
+			want: app.CodeFetchNetwork},
+		{name: "parse", err: fetch.NewFailure(fetch.FailureParse, "AtCoder", errors.New("invalid character '<'")),
+			want: app.CodeFetchParseFailed},
+		// 超时必须压过包装它的 TRANSPORT 类别：用户能照做的结论是「超时」。
 		{name: "timeout", err: context.DeadlineExceeded, want: app.CodeFetchTimeout},
+		{name: "wrapped timeout", err: fetch.NewFailure(fetch.FailureTransport, "AtCoder", context.DeadlineExceeded),
+			want: app.CodeFetchTimeout},
+		// 未分类的底层错误（编程/配置问题）不许冒充任何具体原因。
 		{name: "other", err: errors.New("dial tcp: connection refused"), want: app.CodeFetchFailed},
 	}
 	for _, tc := range cases {
@@ -463,20 +487,36 @@ func TestRunJobClassifiesFetchErrors(t *testing.T) {
 			if job.Status != domain.JobFailed || job.ErrorCode == nil || *job.ErrorCode != tc.want {
 				t.Fatalf("job = %+v, want FAILED/%s", job, tc.want)
 			}
-			// 脱敏：error_message 不得包含上游原始文本/HTML。
-			if job.ErrorMessage == nil || strings.Contains(*job.ErrorMessage, "<html>") ||
-				strings.Contains(*job.ErrorMessage, "invalid character") {
-				t.Fatalf("error_message = %v, want sanitized Chinese hint", job.ErrorMessage)
+			// 脱敏：error_message 只放本仓固定中文提示，不含上游原文/HTML/网络细节。
+			if job.ErrorMessage == nil || *job.ErrorMessage == "" ||
+				strings.Contains(*job.ErrorMessage, "<html>") ||
+				strings.Contains(*job.ErrorMessage, "invalid character") ||
+				strings.Contains(*job.ErrorMessage, "dial tcp") {
+				t.Fatalf("error_message = %v, want a non-empty sanitized Chinese hint", job.ErrorMessage)
 			}
-			if tc.wantMessage != "" && (job.ErrorMessage == nil || *job.ErrorMessage != tc.wantMessage) {
+			if tc.wantMessage != "" && *job.ErrorMessage != tc.wantMessage {
 				t.Fatalf("error_message = %v，want %q（可读处置提示）", job.ErrorMessage, tc.wantMessage)
 			}
 			state := rig.states.states[stateKey(rigUser, "CODEFORCES")]
-			if tc.wantMessage != "" && (state.LastError == nil || *state.LastError != tc.wantMessage) {
-				t.Fatalf("sync_state.last_error = %v，want %q（绑定页要能直接展示）", state.LastError, tc.wantMessage)
+			if state.LastError == nil || *state.LastError != *job.ErrorMessage {
+				t.Fatalf("sync_state.last_error = %v，want %v（绑定页要能直接展示）", state.LastError, job.ErrorMessage)
 			}
 			if state.Checkpoint != "100" || state.ConsecutiveFail != 1 {
 				t.Fatalf("sync state = %+v, want checkpoint kept + failure counted", state)
+			}
+			// 永久错误停掉定时重试；其余失败按退避排下一次（连续失败 1 次 = 1h）。
+			last := len(rig.states.retries) - 1
+			if rig.states.rebind[last] != tc.wantRebind {
+				t.Fatalf("needs_rebind = %v, want %v", rig.states.rebind[last], tc.wantRebind)
+			}
+			if tc.wantRebind {
+				if rig.states.retries[last] != nil {
+					t.Fatalf("next_retry_at = %v, want nil（永久错误不再定时重试）", rig.states.retries[last])
+				}
+			} else if rig.states.retries[last] == nil ||
+				!rig.states.retries[last].Equal(rig.clock.Add(domain.RetryDelay(1))) {
+				t.Fatalf("next_retry_at = %v, want %v（第 1 次失败退避 1h）",
+					rig.states.retries[last], rig.clock.Add(domain.RetryDelay(1)))
 			}
 			if len(rig.ingest.calls) != 0 {
 				t.Fatalf("ingest calls = %d, want 0（失败不得写事实表）", len(rig.ingest.calls))

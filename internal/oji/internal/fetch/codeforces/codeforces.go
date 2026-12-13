@@ -28,6 +28,9 @@ import (
 	"jufe-algo/internal/ojkit"
 )
 
+// platformName is the canonical platform code stored by OJD (07 §3.6).
+const platformName = string(ojkit.CodeForces)
+
 const (
 	defaultBaseURL        = "https://codeforces.com/api/user.status"
 	defaultPageSize       = 1000
@@ -111,7 +114,7 @@ func WithRetry(maxAttempts int, baseDelay time.Duration) Option {
 }
 
 // Platform returns the canonical platform name stored by OJD.
-func (f *Fetcher) Platform() string { return string(ojkit.CodeForces) }
+func (f *Fetcher) Platform() string { return platformName }
 
 // Fetch pulls the user's submissions.
 //
@@ -243,26 +246,31 @@ func (f *Fetcher) fetchPageOnce(ctx context.Context, username string, from, coun
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, ctxErr
 		}
-		return nil, &apiError{err: fmt.Errorf("request failed: %w", err), retryable: true}
+		return nil, &apiError{cause: fetch.NewFailure(fetch.FailureTransport, platformName, err), retryable: true}
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
 	if err != nil {
-		return nil, fmt.Errorf("codeforces: read response: %w", err)
+		return nil, &apiError{cause: fetch.NewFailure(fetch.FailureTransport, platformName, err)}
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, &apiError{statusCode: resp.StatusCode, body: errorPreview(body), retryable: retryableStatus(resp.StatusCode)}
+		return nil, &apiError{
+			statusCode: resp.StatusCode,
+			body:       errorPreview(body),
+			cause:      failureForStatus(resp.StatusCode, body),
+			retryable:  retryableStatus(resp.StatusCode),
+		}
 	}
 	var decoded apiResponse
 	if err := json.Unmarshal(body, &decoded); err != nil {
-		return nil, fmt.Errorf("codeforces: decode user.status: %w", err)
+		return nil, &apiError{cause: fetch.NewFailure(fetch.FailureParse, platformName, err)}
 	}
 	if decoded.Status != "OK" {
 		comment := strings.TrimSpace(decoded.Comment)
 		if comment == "" {
 			comment = decoded.Status
 		}
-		return nil, &apiError{body: "api status: " + comment, retryable: retryableComment(comment)}
+		return nil, &apiError{body: "api status: " + comment, cause: statusFailureFromComment(comment), retryable: retryableComment(comment)}
 	}
 	return decoded.Result, nil
 }
@@ -274,11 +282,6 @@ func retryableStatus(code int) bool {
 	default:
 		return false
 	}
-}
-
-func retryableComment(comment string) bool {
-	body := strings.ToLower(comment)
-	return strings.Contains(body, "call limit exceeded") || strings.Contains(body, "temporarily unavailable")
 }
 
 func isTransient(err error) bool {
@@ -336,22 +339,31 @@ func (l *rateLimiter) wait(ctx context.Context) error {
 	return nil
 }
 
+// apiError keeps the retry decision (retryable) and the bounded body preview for
+// logs; cause carries the structured classification the worker maps to error_code.
 type apiError struct {
 	statusCode int
 	body       string
-	err        error
+	cause      *fetch.FetchError
 	retryable  bool
 }
 
 func (e *apiError) Error() string {
 	switch {
-	case e.err != nil:
-		return "codeforces: " + e.err.Error()
 	case e.statusCode > 0:
 		return fmt.Sprintf("codeforces: http %d: %s", e.statusCode, e.body)
-	default:
+	case e.body != "":
 		return "codeforces: " + e.body
+	case e.cause != nil:
+		return e.cause.Error()
+	default:
+		return "codeforces: request failed"
 	}
 }
 
-func (e *apiError) Unwrap() error { return e.err }
+func (e *apiError) Unwrap() error {
+	if e.cause == nil {
+		return nil
+	}
+	return e.cause
+}

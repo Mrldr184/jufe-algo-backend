@@ -6,6 +6,15 @@
 > （删除清单见 W0-07 清场记录，文件可从 tag `legacy-before-greenfield` 恢复）。
 > 历史条目按原样保留、不回改；当前架构见 [docs/架构重构/README.md](./docs/架构重构/README.md)。
 
+## 未发布（同步失败分类与坏绑定退避）
+
+同步失败此前靠错误文案子串猜原因：力扣的风控半响应（200 + profile null + errors 空）带「profile not found」被判成「账号不存在」，而真正的 `user does not exist` 反而落进「抓取失败」；从未成功过的绑定还每小时被扫描重新建单（≈24 条/天/人）。
+
+- **失败分类改为结构化（OJI，08 §2.7-5）**：fetcher 在失败点返回带类别的 `fetch.FetchError`（账号不存在 / 数据不可用 / 403·登录页 / 限流 / 网络 / 解析），worker 只按类别映射稳定 `error_code`，**不再解析错误文案**。力扣区分 `errors[0]=user does not exist`（`FETCH_HANDLE_NOT_FOUND`）与 200 + profile null + errors 空的风控半响应（新 `FETCH_DATA_UNAVAILABLE`）；牛客的登录/权限页 → `FETCH_FORBIDDEN`，页面解析失败 → `FETCH_PARSE_FAILED`，连接失败 → 新 `FETCH_NETWORK`；CodeForces 只认「400 + `User with handle ... not found`」，裸 404/其它状态一律按平台不可用。`error_message` 仍是本仓固定中文提示（不含上游原文）。
+- **坏绑定按指数退避重试（OJI）**：失败后写 `oj.sync_states.next_retry_at = now + 1h/2h/4h/8h/16h/24h（上限）`，周期扫描只选退避已到期的绑定；成功即清零（`consecutive_failure=0`、`next_retry_at=NULL`）。**永久错误**（平台账号不存在、绑定格式非法）置 `needs_rebind=true` 并停掉定时重试，等用户换绑/重绑；BIND/MANUAL/REBUILD 作业直接入队，首次全量抓取语义不变。
+- **迁移 00007 + 契约（向后兼容）**：`oj.sync_states` 新增 `next_retry_at`、`needs_rebind`（`db/schema/oj.sql` 同步）；`SyncState` 新增 `needs_rebind`（服务端恒返回），`SyncJob.error_code` 在契约里补成稳定枚举（取值只增不减，原有字符串仍合法）。
+- **文档**：08 §2.7-5 与附录 G（隐藏 13 / 前端 14 的口径）同步。
+
 ## 未发布（班级列表返回成员数）
 
 后台班级列表的「成员数」此前恒为 0：契约的 `Class.member_count` 是可选项，列表/详情查询没有聚合，字段被 `omitempty` 省略，前端只能显示兜底值。

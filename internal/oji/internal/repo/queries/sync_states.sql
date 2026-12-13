@@ -26,12 +26,17 @@ WHERE a.user_id = sqlc.arg(user_id)::uuid AND s.mode = 'SERVER'
 ORDER BY a.platform;
 
 -- name: ListDueSyncAccounts :many
--- 周期扫描（08 §2.7-1 的 CRON 来源）：SERVER 模式、上次成功早于 due_before 或从未成功。
+-- 周期扫描（08 §2.7-1 的 CRON 来源）：SERVER 模式、上次成功早于 due_before 或从未成功，
+-- 且退避窗口已到（next_retry_at 为 NULL 或已过期）——失败后的重试节奏由
+-- domain.RetryDelay 决定，扫描只按它筛，不另外算。
+-- 需要重绑（needs_rebind=true，永久错误）的绑定不再自动重试，等用户换绑。
 -- 排序把「从未成功」放最前面，保证新绑定的账号优先补一轮。
 SELECT a.user_id, a.platform, a.username, a.binding_version, s.pending_full_sync, s.last_success_at
 FROM oj.platform_accounts a
 JOIN oj.sync_states s ON s.user_id = a.user_id AND s.platform = a.platform
 WHERE s.mode = 'SERVER'
+  AND NOT s.needs_rebind
+  AND (s.next_retry_at IS NULL OR s.next_retry_at <= sqlc.arg(retry_before)::timestamptz)
   AND (s.last_success_at IS NULL OR s.last_success_at < sqlc.arg(due_before)::timestamptz)
 ORDER BY s.last_success_at ASC NULLS FIRST, a.user_id, a.platform
 LIMIT sqlc.arg(row_limit)::int;
@@ -44,7 +49,8 @@ SET status = 'RUNNING',
 WHERE user_id = sqlc.arg(user_id)::uuid AND platform = sqlc.arg(platform)::text;
 
 -- name: MarkSyncStateSucceeded :execrows
--- 成功：checkpoint 前进、清 pending_full_sync、连续失败计数归零，状态回 IDLE（08 §3）。
+-- 成功：checkpoint 前进、清 pending_full_sync、连续失败计数与退避归零、解除「需重绑」，
+-- 状态回 IDLE（08 §3）。
 UPDATE oj.sync_states
 SET status = 'IDLE',
     checkpoint = sqlc.arg(checkpoint)::text,
@@ -54,16 +60,22 @@ SET status = 'IDLE',
     last_error = NULL,
     last_fetched_count = sqlc.arg(fetched_count)::int,
     consecutive_failure = 0,
+    next_retry_at = NULL,
+    needs_rebind = false,
     updated_at = now()
 WHERE user_id = sqlc.arg(user_id)::uuid AND platform = sqlc.arg(platform)::text;
 
 -- name: MarkSyncStateFailed :execrows
 -- 失败：保留旧 checkpoint/pending_full_sync，只记脱敏错误并累加连续失败（08 §2.7-5）。
+-- next_retry_at 由 domain.RetryDelay 算好后写入（NULL = 不设退避）；needs_rebind 只置位
+-- 不清除：永久错误必须由成功同步或换绑来解除。
 UPDATE oj.sync_states
 SET status = 'IDLE',
     last_finished_at = sqlc.arg(finished_at)::timestamptz,
     last_error = sqlc.arg(last_error)::text,
     consecutive_failure = consecutive_failure + 1,
+    next_retry_at = sqlc.narg('next_retry_at')::timestamptz,
+    needs_rebind = needs_rebind OR sqlc.arg(needs_rebind)::boolean,
     updated_at = now()
 WHERE user_id = sqlc.arg(user_id)::uuid AND platform = sqlc.arg(platform)::text;
 

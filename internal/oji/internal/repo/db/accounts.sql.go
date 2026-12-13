@@ -141,7 +141,7 @@ func (q *Queries) GetPlatformAccountByUserPlatform(ctx context.Context, arg GetP
 }
 
 const getSyncState = `-- name: GetSyncState :one
-SELECT user_id, platform, mode, status, checkpoint, pending_full_sync, last_started_at, last_finished_at, last_success_at, last_error, last_fetched_count, consecutive_failure, updated_at FROM oj.sync_states
+SELECT user_id, platform, mode, status, checkpoint, pending_full_sync, last_started_at, last_finished_at, last_success_at, last_error, last_fetched_count, consecutive_failure, updated_at, next_retry_at, needs_rebind FROM oj.sync_states
 WHERE user_id = $1::uuid AND platform = $2::text
 `
 
@@ -167,6 +167,8 @@ func (q *Queries) GetSyncState(ctx context.Context, arg GetSyncStateParams) (OjS
 		&i.LastFetchedCount,
 		&i.ConsecutiveFailure,
 		&i.UpdatedAt,
+		&i.NextRetryAt,
+		&i.NeedsRebind,
 	)
 	return i, err
 }
@@ -242,7 +244,12 @@ func (q *Queries) ListPlatformAccountsByUser(ctx context.Context, userID uuid.UU
 }
 
 const markPendingFullSync = `-- name: MarkPendingFullSync :exec
-UPDATE oj.sync_states SET pending_full_sync = TRUE, checkpoint = '', updated_at = now()
+UPDATE oj.sync_states
+SET pending_full_sync = TRUE,
+    checkpoint = '',
+    next_retry_at = NULL,
+    needs_rebind = false,
+    updated_at = now()
 WHERE user_id = $1::uuid AND platform = $2::text
 `
 
@@ -251,6 +258,7 @@ type MarkPendingFullSyncParams struct {
 	Platform string    `json:"platform"`
 }
 
+// 换绑/首次绑定：标志一次全量重抓，同时解除失败退避与「需重绑」（用户已经改了绑定）。
 func (q *Queries) MarkPendingFullSync(ctx context.Context, arg MarkPendingFullSyncParams) error {
 	_, err := q.db.Exec(ctx, markPendingFullSync, arg.UserID, arg.Platform)
 	return err

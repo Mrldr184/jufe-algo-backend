@@ -213,6 +213,39 @@ func TestFetchRejectsRowsWithoutProblemKey(t *testing.T) {
 	}
 }
 
+// TestFetchClassifiesFailures covers the mirror's failure surface: 5xx/403 are
+// platform-side refusals, a non-JSON body is a parse failure, and transport errors are
+// network failures — three different answers for the user, never "账号不存在".
+func TestFetchClassifiesFailures(t *testing.T) {
+	cases := []struct {
+		name   string
+		status int
+		body   string
+		want   fetch.FailureKind
+	}{
+		{name: "server error", status: http.StatusInternalServerError, body: "mirror down", want: fetch.FailureDataUnavailable},
+		{name: "not found", status: http.StatusNotFound, body: "no such window", want: fetch.FailureDataUnavailable},
+		{name: "forbidden", status: http.StatusForbidden, body: "blocked", want: fetch.FailureForbidden},
+		{name: "rate limited", status: http.StatusTooManyRequests, body: "slow down", want: fetch.FailureRateLimited},
+		{name: "html instead of json", status: 0, body: "<html>maintenance</html>", want: fetch.FailureParse},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			fetcher := newTestFetcher(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if test.status != 0 {
+					w.WriteHeader(test.status)
+				}
+				writeBody(w, test.body)
+			}))
+			_, err := fetcher.Fetch(t.Context(), fetch.Request{Username: "tester", NeedAll: true})
+			kind, ok := fetch.FailureKindOf(err)
+			if !ok || kind != test.want {
+				t.Fatalf("kind = %v (classified=%v), want %s（错误 = %v）", kind, ok, test.want, err)
+			}
+		})
+	}
+}
+
 func TestImplementsFetchContract(t *testing.T) {
 	var _ fetch.Fetcher = New()
 	if got := New().Platform(); got != "AtCoder" {

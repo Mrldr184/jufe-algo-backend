@@ -9,7 +9,6 @@ package leetcode
 // verdict there rather than a synthesized guess.
 
 import (
-	"errors"
 	"strconv"
 	"strings"
 	"time"
@@ -77,7 +76,8 @@ func buildBatch(snapshot snapshot) (fetch.Batch, error) {
 		submissions = append(submissions, submission)
 	}
 	if len(snapshot.recent) > 0 && len(submissions) == 0 {
-		return fetch.Batch{}, errors.New("leetcode: recent submissions contained no usable row")
+		// A non-empty window where nothing parses means the page layout changed.
+		return fetch.Batch{}, fetch.NewFailure(fetch.FailureParse, platformName, nil)
 	}
 	aggregate := &fetch.Aggregate{
 		TotalAC:          nonNegative(snapshot.progress.ACTotal),

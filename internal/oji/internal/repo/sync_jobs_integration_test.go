@@ -16,8 +16,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -66,23 +64,19 @@ func (e *recordingEnqueuer) InsertTx(_ context.Context, _ app.SyncJobEnvelope) (
 
 func testLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 
-// integrationPool creates a scratch database (algo_test_*) and applies the baseline
-// migration. It never touches the shared evidence databases.
+// integrationPool creates a scratch database (algo_test_*) and applies **every**
+// migration in filename order, exactly like a real deployment. Applying only the
+// baseline silently breaks every later column (00007 next_retry_at/needs_rebind was
+// the first one to surface this). It never touches the shared evidence databases.
 func integrationPool(t *testing.T) (*pgxpool.Pool, string) {
 	t.Helper()
 	dsn := testutil.NewTestDatabase(t)
+	testutil.ApplyMigrations(t, dsn)
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	pool, err := pgxpool.New(ctx, dsn)
 	if err != nil {
 		t.Fatalf("pool: %v", err)
-	}
-	raw, err := os.ReadFile(filepath.Join(testutil.ModuleRoot(t), "migrations", "00001_init.sql"))
-	if err != nil {
-		t.Fatalf("read migration: %v", err)
-	}
-	if _, err := pool.Exec(ctx, string(raw)); err != nil {
-		t.Fatalf("apply migration: %v", err)
 	}
 	return pool, dsn
 }

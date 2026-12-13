@@ -4,12 +4,12 @@ package app_test
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"testing"
 
 	"jufe-algo/internal/oji/app"
 	"jufe-algo/internal/oji/internal/domain"
+	"jufe-algo/internal/oji/internal/fetch"
 )
 
 const rigUserB = "0192f0c4-7a3b-7c4d-8e9f-0000000e0002"
@@ -55,7 +55,7 @@ func TestRunJobAbortsWhenBindingChanges(t *testing.T) {
 func TestRunJobAllPlatformsIsolatesFailures(t *testing.T) {
 	good := &pipelineFetcher{platform: "CodeForces",
 		batch: batchOf("CodeForces", submission("105", "1679-B", "OK", 1_700_000_105))}
-	bad := &pipelineFetcher{platform: "AtCoder", err: errors.New("atcoder: http 429")}
+	bad := &pipelineFetcher{platform: "AtCoder", err: fetch.NewStatusFailure("AtCoder", 429, nil)}
 	rig := newPipelineRig(t, good, bad)
 	rig.states.seed(rigUser, "CODEFORCES", "cf_handle", app.SyncState{Mode: domain.SyncModeServer, Status: "IDLE"})
 	rig.states.seed(rigUser, "ATCODER", "at_handle", app.SyncState{Mode: domain.SyncModeServer, Status: "IDLE"})
@@ -151,6 +151,53 @@ func TestScanDueCreatesOneJobPerDueAccount(t *testing.T) {
 	}
 	if again != 0 || len(rig.enqueuer.calls) != 2 {
 		t.Fatalf("second scan = created:%d enqueued:%d, want 0/2（幂等）", again, len(rig.enqueuer.calls))
+	}
+}
+
+// TestRunJobSchedulesExponentialBackoff covers 退避落地：第 n 次连续失败后
+// next_retry_at = now + domain.RetryDelay(n+1)，周期扫描只按它决定何时再试。
+func TestRunJobSchedulesExponentialBackoff(t *testing.T) {
+	for _, failures := range []int{0, 1, 2, 3, 4, 5, 6, 20} {
+		fetcher := &pipelineFetcher{platform: "CodeForces",
+			err: fetch.NewFailure(fetch.FailureTransport, "CodeForces", nil)}
+		rig := newPipelineRig(t, fetcher)
+		rig.states.seed(rigUser, "CODEFORCES", "cf_handle", app.SyncState{
+			Mode: domain.SyncModeServer, Status: "IDLE", ConsecutiveFail: failures,
+		})
+		jobID := rig.queueJob(t, rigUser, "CODEFORCES", domain.KindCron)
+		if err := rig.pipeline.RunJob(context.Background(), jobID); err != nil {
+			t.Fatalf("RunJob: %v", err)
+		}
+		want := rig.clock.Add(domain.RetryDelay(failures + 1))
+		got := rig.states.retries[len(rig.states.retries)-1]
+		if got == nil || !got.Equal(want) {
+			t.Fatalf("failures=%d next_retry_at = %v, want %v", failures, got, want)
+		}
+		if rig.states.rebind[len(rig.states.rebind)-1] {
+			t.Fatalf("failures=%d marked needs_rebind, want false（网络失败不是永久错误）", failures)
+		}
+		if state := rig.states.states[stateKey(rigUser, "CODEFORCES")]; state.ConsecutiveFail != failures+1 {
+			t.Fatalf("failures=%d consecutive = %d, want %d", failures, state.ConsecutiveFail, failures+1)
+		}
+	}
+}
+
+// TestRunJobSuccessClearsBackoffAndRebind covers 成功即清零：连续失败计数、退避与
+// 「需重绑」都归零，下一次扫描可以再次调度。
+func TestRunJobSuccessClearsBackoffAndRebind(t *testing.T) {
+	fetcher := &pipelineFetcher{platform: "CodeForces",
+		batch: batchOf("CodeForces", submission("105", "1679-B", "OK", 1_700_000_105))}
+	rig := newPipelineRig(t, fetcher)
+	rig.states.seed(rigUser, "CODEFORCES", "cf_handle", app.SyncState{
+		Mode: domain.SyncModeServer, Status: "IDLE", ConsecutiveFail: 7, NeedsRebind: true,
+	})
+	jobID := rig.queueJob(t, rigUser, "CODEFORCES", domain.KindCron)
+	if err := rig.pipeline.RunJob(context.Background(), jobID); err != nil {
+		t.Fatalf("RunJob: %v", err)
+	}
+	state := rig.states.states[stateKey(rigUser, "CODEFORCES")]
+	if state.ConsecutiveFail != 0 || state.NeedsRebind {
+		t.Fatalf("sync state = %+v, want consecutive=0 + needs_rebind=false", state)
 	}
 }
 
