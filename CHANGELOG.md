@@ -6,6 +6,12 @@
 > （删除清单见 W0-07 清场记录，文件可从 tag `legacy-before-greenfield` 恢复）。
 > 历史条目按原样保留、不回改；当前架构见 [docs/架构重构/README.md](./docs/架构重构/README.md)。
 
+## 未发布（私信接口弃用 + 文化图片孤儿清理）
+
+私信整块下线，接口以「弃用」过渡保留一个版本；文化图片补一个周期清理作业，磁盘不再只增不减。
+
+- **私信接口弃用（CNT，过渡保留）**：`/api/conversations` 的 5 个 operation（会话列表/创建、标已读、读消息、发消息）全部标 `deprecated: true`，路径、2xx、handler 与 `content.conversations` / `content.messages` 表不动，行为不变（pair 唯一、仅双方可读写、已读条件更新）；下一版本随前端协同删除。`GET /api/content/unread-counts` 未弃用，但前端已无调用方。
+- **文化图片孤儿清理（CUL，ADR-031）**：新增周期作业回收孤儿素材——同时满足「早于宽限期（默认 24h）」与「没有任何文章封面（含 ARCHIVED）且没有任何荣誉证书引用」才删。候选查询 `FOR UPDATE` 锁行、删除语句内再判一次引用（双重复查，被引用的行永不删）；单批 200 行、每批一个事务、单次最多 50 批；行提交后 best-effort 删文件（`imagestore.Remove` 幂等，失败下一轮重试，事务内零文件 IO）。默认每 12h 一轮、开机启用、dry-run 关闭，首轮在启动后一个周期；`CULTURE_ASSET_GC_ENABLED` / `_DRY_RUN` / `_INTERVAL`（1h..24h）/ `_GRACE`（0..720h）/ `_BATCH`（1..1000）可覆盖。0 迁移、无新增索引。
 ## 未发布（文化硬删除 + 名单单条新增 + 记住我 + 消息中心下线）
 
 文化文章删除不再只是归档；后台加一个人不必再做 Excel；登录可选「记住我」；群发（消息中心）接口弃用并过渡保留一个版本。

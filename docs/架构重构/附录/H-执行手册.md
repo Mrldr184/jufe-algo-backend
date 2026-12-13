@@ -134,6 +134,11 @@ type strictHandlers struct {
 | `BOOTSTRAP_ADMIN_NAME` | 否 | `管理员` | |
 | `DATA_DIR` | **prod 必填 / dev 可默认** | dev `./data`；prod 无默认 | uploads/exports 根。dev 默认 `./data`；`APP_ENV=prod` 时**必须**显式提供且为绝对路径，缺失或不绝对 fail-fast（已实现，配置校验在 `internal/platform/config`） |
 | `UPLOAD_DIR` / `EXPORT_DIR` | 否 | `$DATA_DIR/{uploads,exports}` | CUL/EXP 独占 |
+| `CULTURE_ASSET_GC_ENABLED` | 否 | `true` | 文化图片孤儿清理作业开关（08 §2.13-12 / ADR-031） |
+| `CULTURE_ASSET_GC_DRY_RUN` | 否 | `false` | 只统计候选、不删行也不删文件 |
+| `CULTURE_ASSET_GC_INTERVAL` | 否 | `12h` | 两轮之间的间隔，取值 `[1h, 24h]` |
+| `CULTURE_ASSET_GC_GRACE` | 否 | `24h` | 宽限期：早于 `now-grace` 的孤儿才可回收，取值 `[0, 720h]` |
+| `CULTURE_ASSET_GC_BATCH` | 否 | `200` | 单事务批大小，取值 `[1, 1000]`；单次最多 50 批 |
 | `HTTP_ADDR` | 否 | `127.0.0.1:8000` | Nginx 反代 |
 | `METRICS_ADDR` | 否 | `127.0.0.1:9090` | `/metrics` 仅本机；**强制 loopback**——非 loopback 地址（如 `0.0.0.0:9090`）拒绝启动（已实现，见 `internal/platform/metrics`） |
 | `APP_ENV` | 否 | `dev` | dev/prod；prod 强制 Secure Cookie |
