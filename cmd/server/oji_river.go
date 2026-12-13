@@ -150,6 +150,8 @@ type ojiSyncRunner interface {
 	RunJob(ctx context.Context, jobID string) error
 	ScanDue(ctx context.Context) (int, error)
 	RescanQueued(ctx context.Context) (int, error)
+	// RefreshSources probes upstream freshness once per scan round (08 §2.7-8).
+	RefreshSources(ctx context.Context) error
 }
 
 // ojiCalendarRunner is the contest-calendar port (implemented by app.CalendarSync).
@@ -218,18 +220,25 @@ type ojiScanWorker struct {
 }
 
 // Work runs one due-account scan; the active unique key makes it idempotent.
+//
+// 上游新鲜度探测搭这一轮（08 §2.7-8）：扫描是每小时固定发生的周期事件，
+// 而作业是否到期取决于用户数据——探测跟着扫描走才不会被「成功的空抓取」饿死。
+// 两件事互相独立：探测失败不跳过建单，建单失败也不吞掉探测错误。
 func (w *ojiScanWorker) Work(ctx context.Context, _ *river.Job[ojiScanArgs]) error {
 	if w.runner == nil {
 		return nil
 	}
+	var failures []error
+	if err := w.runner.RefreshSources(ctx); err != nil {
+		failures = append(failures, fmt.Errorf("oji: refresh upstream freshness: %w", err))
+	}
 	created, err := w.runner.ScanDue(ctx)
 	if err != nil {
-		return fmt.Errorf("oji: scan due sync accounts: %w", err)
-	}
-	if created > 0 {
+		failures = append(failures, fmt.Errorf("oji: scan due sync accounts: %w", err))
+	} else if created > 0 {
 		w.logger.InfoContext(ctx, "oji: periodic scan enqueued jobs", "created", created)
 	}
-	return nil
+	return errors.Join(failures...)
 }
 
 // ojiRescanWorker re-enqueues QUEUED jobs that lost their River job (W3c-08 补投).

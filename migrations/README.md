@@ -39,4 +39,5 @@
 - `00005_stats_facts_only.sql`：删 `ojdata.platform_stats` / `ojdata.solved_problems` / `ojdata.platform_daily_stats`，新增 `ojdata.platform_snapshots`（力扣官方快照，追加型）与只读视图 `v_platform_totals` / `v_solved_problems`（ADR-029）。
 - `00006_source_health.sql`：新增 `oj.source_health`（上游数据源新鲜度：status ok/stale/unknown、last_upstream_at、checked_at、consecutive_empty、last_error），平台一行，写口只有 OJI 的服务端抓取管线（08 §2.7-8）。
 - `00007_sync_state_retry.sql`：`oj.sync_states` 加 `next_retry_at`（失败退避的下一次重试时间，1h…24h 上限，成功/换绑清空）与 `needs_rebind`（永久错误停掉定时重试，等用户换绑）；只影响周期扫描，BIND/MANUAL/REBUILD 语义不变（08 §2.7-5）。
+- `00008_source_health_failed.sql`：`oj.source_health` 加 `consecutive_failed`（连续探测失败次数，探通即清零，达阈值判 stale；其余四列口径不变），写口仍是 OJI 同步管线与每小时周期扫描（08 §2.7-8）。
 - `db/schema/<schema>.sql` 由 PG16 `pg_dump --schema-only --no-owner --no-privileges --schema=<schema>` 生成；CI 重新生成后以 `git diff --exit-code` 校验快照与迁移一致。

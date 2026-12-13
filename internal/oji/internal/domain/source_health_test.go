@@ -152,6 +152,87 @@ func TestEvaluateSourceHealthThresholdsAreConfigurable(t *testing.T) {
 	}
 }
 
+// TestEvaluateSourceHealthEmptyStreakFromNoObservation covers 线上事故口径：镜像停更后
+// 一直返回 200 + []，而且从未观测到过数据。前两次空只能是 unknown（既不冒充 ok，也还
+// 没到停更阈值），第三次空达阈值才 stale，理由里写明「至今未观测到上游数据」。
+func TestEvaluateSourceHealthEmptyStreakFromNoObservation(t *testing.T) {
+	cfg := domain.DefaultSourceHealthConfig()
+	prev := domain.SourceHealth{Platform: "ATCODER", Status: domain.SourceStatusUnknown}
+	for round := 1; round <= cfg.EmptyThreshold; round++ {
+		now := sourceNow.Add(time.Duration(round) * time.Hour)
+		next := domain.EvaluateSourceHealth(prev, domain.SourceObservation{}, now, cfg)
+		if next.ConsecutiveEmpty != round {
+			t.Fatalf("round %d: consecutive_empty = %d, want %d", round, next.ConsecutiveEmpty, round)
+		}
+		if next.CheckedAt == nil || !next.CheckedAt.Equal(now) {
+			t.Fatalf("round %d: checked_at = %v, want %v（每轮都必须刷新）", round, next.CheckedAt, now)
+		}
+		if next.LastUpstreamAt != nil {
+			t.Fatalf("round %d: last_upstream_at = %v, want nil（空窗口不推进上游时间）",
+				round, next.LastUpstreamAt)
+		}
+		if round < cfg.EmptyThreshold {
+			if next.Status != domain.SourceStatusUnknown {
+				t.Fatalf("round %d: status = %q, want unknown（未达阈值不冒充停更）", round, next.Status)
+			}
+			if next.LastError != nil {
+				t.Fatalf("round %d: last_error = %q, want nil（未停更不算异常）", round, *next.LastError)
+			}
+			prev = next
+			continue
+		}
+		if next.Status != domain.SourceStatusStale {
+			t.Fatalf("round %d: status = %q, want stale", round, next.Status)
+		}
+		if next.LastError == nil || !strings.Contains(*next.LastError, "至今未观测到上游数据") {
+			t.Fatalf("round %d: last_error = %v, want the never-observed reason", round, next.LastError)
+		}
+	}
+}
+
+// TestEvaluateSourceHealthFailureStreakReachesStale covers 探测失败达阈值才升 stale：
+// 单次超时只记 unknown（同步照常），第三次失败判 stale 并写明上次有数据时间。
+func TestEvaluateSourceHealthFailureStreakReachesStale(t *testing.T) {
+	cfg := domain.DefaultSourceHealthConfig()
+	lastData := instant(2 * time.Hour)
+	state := domain.SourceHealth{Platform: "ATCODER", Status: domain.SourceStatusOK, LastUpstreamAt: lastData}
+	for round := 1; round <= cfg.FailureThreshold; round++ {
+		next := domain.EvaluateSourceHealth(state,
+			domain.SourceObservation{Failure: "上游探测超时。"}, sourceNow, cfg)
+		if next.ConsecutiveFailed != round {
+			t.Fatalf("round %d: consecutive_failed = %d, want %d", round, next.ConsecutiveFailed, round)
+		}
+		if next.CheckedAt == nil || !next.CheckedAt.Equal(sourceNow) {
+			t.Fatalf("round %d: checked_at = %v, want %v（失败也要刷新）", round, next.CheckedAt, sourceNow)
+		}
+		if next.LastError == nil {
+			t.Fatalf("round %d: last_error must record the failure reason", round)
+		}
+		if next.LastUpstreamAt == nil || !next.LastUpstreamAt.Equal(*lastData) {
+			t.Fatalf("round %d: last_upstream_at = %v, want the last real observation", round, next.LastUpstreamAt)
+		}
+		state = next
+		if round < cfg.FailureThreshold {
+			if next.Status != domain.SourceStatusUnknown {
+				t.Fatalf("round %d: status = %q, want unknown（单次探不懂不等于停更）", round, next.Status)
+			}
+			continue
+		}
+		if next.Status != domain.SourceStatusStale {
+			t.Fatalf("round %d: status = %q, want stale", round, next.Status)
+		}
+		if !strings.Contains(*next.LastError, "上次有数据：") {
+			t.Fatalf("round %d: last_error = %q, want the last-data instant", round, *next.LastError)
+		}
+	}
+
+	// 探通一次（哪怕窗口为空）就清零失败计数。
+	recovered := domain.EvaluateSourceHealth(state, domain.SourceObservation{}, sourceNow, cfg)
+	if recovered.ConsecutiveFailed != 0 {
+		t.Fatalf("consecutive_failed = %d after a reachable probe, want 0", recovered.ConsecutiveFailed)
+	}
+}
+
 // TestProbeDueThrottles covers 外部请求频率：同一个 TTL 内只探测一次。
 func TestProbeDueThrottles(t *testing.T) {
 	cfg := domain.DefaultSourceHealthConfig()

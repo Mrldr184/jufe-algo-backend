@@ -2,11 +2,12 @@ package app_test
 
 // 数据源新鲜度用例（08 §2.7-8）。
 //
-// 这里锁四件行为，而不是内部结构：
+// 这里锁五件行为，而不是内部结构：
 //   1. 节流：同一个 ProbeInterval 内只向上游探一次（外部请求频率不增加）；
-//   2. 判定：连续空窗口达阈值 → stale，并落库（供后台健康接口读）；
-//   3. 降级：探测失败 → unknown，last_error 只放固定文案（不落上游原文/HTML）；
-//   4. 日志：只在状态真正变化时 WARN 一次，不刷屏。
+//   2. 周期：每轮扫描都推一轮探测并刷新 checked_at（不依赖有没有同步作业）；
+//   3. 判定：连续空窗口达阈值 → stale，并落库（供后台健康接口读）；
+//   4. 降级：探测失败 → unknown 且落库 checked_at/last_error，文案固定（不落上游原文/HTML）；
+//   5. 日志：只在状态真正变化时 WARN 一次，不刷屏。
 
 import (
 	"context"
@@ -242,6 +243,120 @@ func TestSourceHealthCheckWithoutProbeStaysUnknown(t *testing.T) {
 	}
 	if rig.store.writes != 0 || rig.probe.calls != 0 {
 		t.Fatalf("writes=%d probeCalls=%d, want 0/0", rig.store.writes, rig.probe.calls)
+	}
+}
+
+// TestSourceHealthRefreshEverySweepReachesStale covers 线上事故口径：探测跟着扫描跑。
+// 没有任何同步作业，只靠周期扫描轮询空窗口，三轮后必须升级成 stale。
+func TestSourceHealthRefreshEverySweepReachesStale(t *testing.T) {
+	rig := newSourceRig(t, domain.DefaultSourceHealthConfig())
+	for round := 1; round <= 3; round++ {
+		rig.clock.now = sourceNow.Add(time.Duration(round) * 90 * time.Minute)
+		report, err := rig.service.Refresh(context.Background())
+		if err != nil {
+			t.Fatalf("Refresh round %d: %v", round, err)
+		}
+		if report.Platforms != 1 || report.Probed != 1 || report.Empty != 1 || report.Failed != 0 {
+			t.Fatalf("round %d report = %+v, want 1 platform / 1 probed / 1 empty", round, report)
+		}
+		row, ok, err := rig.store.GetSourceHealth(context.Background(), "ATCODER")
+		if err != nil || !ok {
+			t.Fatalf("round %d: stored row missing (ok=%v err=%v)", round, ok, err)
+		}
+		if row.CheckedAt == nil || !row.CheckedAt.Equal(rig.clock.now) {
+			t.Fatalf("round %d: checked_at = %v, want %v（每轮扫描都要刷新）", round, row.CheckedAt, rig.clock.now)
+		}
+		if round < 3 && row.Status != domain.SourceStatusUnknown {
+			t.Fatalf("round %d: status = %q, want unknown（未达阈值）", round, row.Status)
+		}
+	}
+	row, _, _ := rig.store.GetSourceHealth(context.Background(), "ATCODER")
+	if row.Status != domain.SourceStatusStale || row.ConsecutiveEmpty != 3 {
+		t.Fatalf("stored row = %+v, want stale after 3 empty sweeps", row)
+	}
+	if rig.probe.calls != 3 {
+		t.Fatalf("probe calls = %d, want 1 per sweep", rig.probe.calls)
+	}
+	if rig.warns.count() != 1 {
+		t.Fatalf("WARN records = %d, want exactly 1（unknown→stale 只告警一次）", rig.warns.count())
+	}
+}
+
+// TestSourceHealthRefreshHonorsProbeInterval covers 扫描比探测间隔更密时不放大上游请求。
+func TestSourceHealthRefreshHonorsProbeInterval(t *testing.T) {
+	rig := newSourceRig(t, domain.DefaultSourceHealthConfig())
+	for i := 0; i < 3; i++ {
+		rig.clock.now = sourceNow.Add(time.Duration(i) * 10 * time.Minute)
+		report, err := rig.service.Refresh(context.Background())
+		if err != nil {
+			t.Fatalf("Refresh #%d: %v", i, err)
+		}
+		if report.Platforms != 1 {
+			t.Fatalf("sweep #%d visited %d platforms, want 1", i, report.Platforms)
+		}
+		wantProbed := 0
+		if i == 0 {
+			wantProbed = 1
+		}
+		if report.Probed != wantProbed {
+			t.Fatalf("sweep #%d probed = %d, want %d（同一 TTL 内只探一次）", i, report.Probed, wantProbed)
+		}
+	}
+	if rig.probe.calls != 1 || rig.store.writes != 1 {
+		t.Fatalf("probe calls = %d / store writes = %d, want 1/1", rig.probe.calls, rig.store.writes)
+	}
+}
+
+// TestSourceHealthRefreshWritesCheckedAtOnFailure covers 失败路径：状态保持 unknown，
+// 但 checked_at 与 last_error（固定文案）必须落库，日志里能看出「跑了但失败」。
+func TestSourceHealthRefreshWritesCheckedAtOnFailure(t *testing.T) {
+	rig := newSourceRig(t, domain.DefaultSourceHealthConfig())
+	rig.probe.err = context.DeadlineExceeded
+
+	report, err := rig.service.Refresh(context.Background())
+	if err != nil {
+		t.Fatalf("Refresh: %v（探测失败不是基础设施错误）", err)
+	}
+	if report.Probed != 1 || report.Failed != 1 {
+		t.Fatalf("report = %+v, want 1 probed / 1 failed", report)
+	}
+	row, ok, err := rig.store.GetSourceHealth(context.Background(), "ATCODER")
+	if err != nil || !ok {
+		t.Fatalf("failure path must still persist a row (ok=%v err=%v)", ok, err)
+	}
+	if row.Status != domain.SourceStatusUnknown {
+		t.Fatalf("status = %q, want unknown（探不懂不等于停更）", row.Status)
+	}
+	if row.CheckedAt == nil || !row.CheckedAt.Equal(sourceNow) {
+		t.Fatalf("checked_at = %v, want %v（失败也刷新）", row.CheckedAt, sourceNow)
+	}
+	if row.ConsecutiveFailed != 1 {
+		t.Fatalf("consecutive_failed = %d, want 1", row.ConsecutiveFailed)
+	}
+	if row.LastError == nil || !strings.Contains(*row.LastError, "超时") {
+		t.Fatalf("last_error = %v, want the fixed timeout message", row.LastError)
+	}
+	if rig.warns.count() != 1 {
+		t.Fatalf("WARN records = %d, want 1「跑了但失败」", rig.warns.count())
+	}
+}
+
+// TestSourceHealthFirstProbeAlreadyStaleWarns covers 首次探测就滞后：也要告警，
+// 否则「第一次落库就是 stale」这件事没人知道。
+func TestSourceHealthFirstProbeAlreadyStaleWarns(t *testing.T) {
+	rig := newSourceRig(t, domain.DefaultSourceHealthConfig())
+	rig.probe.newest = sourceNow.Add(-7 * time.Hour)
+	rig.probe.rows = 4
+
+	reading, err := rig.service.Check(context.Background(), "ATCODER")
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	if reading.Status != domain.SourceStatusStale {
+		t.Fatalf("status = %q, want stale（最新数据滞后超阈值）", reading.Status)
+	}
+	if rig.warns.count() != 1 {
+		t.Fatalf("WARN records = %d, want 1（首写即停更要告警）", rig.warns.count())
 	}
 }
 

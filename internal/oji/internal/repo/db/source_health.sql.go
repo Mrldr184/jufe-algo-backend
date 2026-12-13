@@ -14,49 +14,71 @@ import (
 
 const getSourceHealth = `-- name: GetSourceHealth :one
 
-SELECT platform, status, last_upstream_at, checked_at, consecutive_empty, last_error
+SELECT platform, status, last_upstream_at, checked_at, consecutive_empty, consecutive_failed, last_error
 FROM oj.source_health
 WHERE platform = $1
 `
 
+type GetSourceHealthRow struct {
+	Platform          string      `json:"platform"`
+	Status            string      `json:"status"`
+	LastUpstreamAt    *time.Time  `json:"last_upstream_at"`
+	CheckedAt         *time.Time  `json:"checked_at"`
+	ConsecutiveEmpty  int32       `json:"consecutive_empty"`
+	ConsecutiveFailed int32       `json:"consecutive_failed"`
+	LastError         pgtype.Text `json:"last_error"`
+}
+
 // 数据源新鲜度（08 §2.7-8）：oj.source_health 每个接线了探测的平台一行。
 // 写口：OJI 服务端抓取管线（探测结果 → 状态落库）；读口：后台健康快照。
 // 约束：只读写本域 schema oj（ADR-019）；status 词表 ok/stale/unknown 与 health 接口一致。
-func (q *Queries) GetSourceHealth(ctx context.Context, platform string) (OjSourceHealth, error) {
+func (q *Queries) GetSourceHealth(ctx context.Context, platform string) (GetSourceHealthRow, error) {
 	row := q.db.QueryRow(ctx, getSourceHealth, platform)
-	var i OjSourceHealth
+	var i GetSourceHealthRow
 	err := row.Scan(
 		&i.Platform,
 		&i.Status,
 		&i.LastUpstreamAt,
 		&i.CheckedAt,
 		&i.ConsecutiveEmpty,
+		&i.ConsecutiveFailed,
 		&i.LastError,
 	)
 	return i, err
 }
 
 const listSourceHealth = `-- name: ListSourceHealth :many
-SELECT platform, status, last_upstream_at, checked_at, consecutive_empty, last_error
+SELECT platform, status, last_upstream_at, checked_at, consecutive_empty, consecutive_failed, last_error
 FROM oj.source_health
 ORDER BY platform
 `
 
-func (q *Queries) ListSourceHealth(ctx context.Context) ([]OjSourceHealth, error) {
+type ListSourceHealthRow struct {
+	Platform          string      `json:"platform"`
+	Status            string      `json:"status"`
+	LastUpstreamAt    *time.Time  `json:"last_upstream_at"`
+	CheckedAt         *time.Time  `json:"checked_at"`
+	ConsecutiveEmpty  int32       `json:"consecutive_empty"`
+	ConsecutiveFailed int32       `json:"consecutive_failed"`
+	LastError         pgtype.Text `json:"last_error"`
+}
+
+func (q *Queries) ListSourceHealth(ctx context.Context) ([]ListSourceHealthRow, error) {
 	rows, err := q.db.Query(ctx, listSourceHealth)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []OjSourceHealth{}
+	items := []ListSourceHealthRow{}
 	for rows.Next() {
-		var i OjSourceHealth
+		var i ListSourceHealthRow
 		if err := rows.Scan(
 			&i.Platform,
 			&i.Status,
 			&i.LastUpstreamAt,
 			&i.CheckedAt,
 			&i.ConsecutiveEmpty,
+			&i.ConsecutiveFailed,
 			&i.LastError,
 		); err != nil {
 			return nil, err
@@ -71,23 +93,25 @@ func (q *Queries) ListSourceHealth(ctx context.Context) ([]OjSourceHealth, error
 
 const upsertSourceHealth = `-- name: UpsertSourceHealth :exec
 INSERT INTO oj.source_health (
-    platform, status, last_upstream_at, checked_at, consecutive_empty, last_error
-) VALUES ($1, $2, $3, $4, $5, $6)
+    platform, status, last_upstream_at, checked_at, consecutive_empty, consecutive_failed, last_error
+) VALUES ($1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT (platform) DO UPDATE SET
-    status            = EXCLUDED.status,
-    last_upstream_at  = EXCLUDED.last_upstream_at,
-    checked_at        = EXCLUDED.checked_at,
-    consecutive_empty = EXCLUDED.consecutive_empty,
-    last_error        = EXCLUDED.last_error
+    status             = EXCLUDED.status,
+    last_upstream_at   = EXCLUDED.last_upstream_at,
+    checked_at         = EXCLUDED.checked_at,
+    consecutive_empty  = EXCLUDED.consecutive_empty,
+    consecutive_failed = EXCLUDED.consecutive_failed,
+    last_error         = EXCLUDED.last_error
 `
 
 type UpsertSourceHealthParams struct {
-	Platform         string      `json:"platform"`
-	Status           string      `json:"status"`
-	LastUpstreamAt   *time.Time  `json:"last_upstream_at"`
-	CheckedAt        *time.Time  `json:"checked_at"`
-	ConsecutiveEmpty int32       `json:"consecutive_empty"`
-	LastError        pgtype.Text `json:"last_error"`
+	Platform          string      `json:"platform"`
+	Status            string      `json:"status"`
+	LastUpstreamAt    *time.Time  `json:"last_upstream_at"`
+	CheckedAt         *time.Time  `json:"checked_at"`
+	ConsecutiveEmpty  int32       `json:"consecutive_empty"`
+	ConsecutiveFailed int32       `json:"consecutive_failed"`
+	LastError         pgtype.Text `json:"last_error"`
 }
 
 func (q *Queries) UpsertSourceHealth(ctx context.Context, arg UpsertSourceHealthParams) error {
@@ -97,6 +121,7 @@ func (q *Queries) UpsertSourceHealth(ctx context.Context, arg UpsertSourceHealth
 		arg.LastUpstreamAt,
 		arg.CheckedAt,
 		arg.ConsecutiveEmpty,
+		arg.ConsecutiveFailed,
 		arg.LastError,
 	)
 	return err

@@ -178,10 +178,13 @@ func TestRiverTimeoutsMatchTheReadModel(t *testing.T) {
 
 // fakeSyncRunner records the pipeline calls made by the workers.
 type fakeSyncRunner struct {
-	jobIDs  []string
-	err     error
-	scanDue int
-	rescan  int
+	jobIDs     []string
+	err        error
+	scanDue    int
+	rescan     int
+	refreshes  int
+	scans      int
+	refreshErr error
 }
 
 func (r *fakeSyncRunner) RunJob(_ context.Context, jobID string) error {
@@ -189,8 +192,17 @@ func (r *fakeSyncRunner) RunJob(_ context.Context, jobID string) error {
 	return r.err
 }
 
-func (r *fakeSyncRunner) ScanDue(context.Context) (int, error)      { return r.scanDue, r.err }
+func (r *fakeSyncRunner) ScanDue(context.Context) (int, error) {
+	r.scans++
+	return r.scanDue, r.err
+}
+
 func (r *fakeSyncRunner) RescanQueued(context.Context) (int, error) { return r.rescan, r.err }
+
+func (r *fakeSyncRunner) RefreshSources(context.Context) error {
+	r.refreshes++
+	return r.refreshErr
+}
 
 // fakeCalendarRunner records calendar rounds.
 type fakeCalendarRunner struct {
@@ -320,5 +332,41 @@ func TestExpireWorkerRunsBothSweepsWhenOneFails(t *testing.T) {
 	}
 	if state.calls != 1 {
 		t.Fatalf("sync-job sweep calls = %d, want 1（另一类清理照常执行）", state.calls)
+	}
+}
+
+// --- 周期扫描里的上游新鲜度探测（08 §2.7-8）----------------------------------
+
+// TestScanWorkerRefreshesSourcesEachRound covers 探测跟扫描走：每轮周期扫描先推一轮
+// 上游新鲜度，再建到期作业——两者都是扫描的职责，不依赖有没有作业在跑。
+func TestScanWorkerRefreshesSourcesEachRound(t *testing.T) {
+	runner := &fakeSyncRunner{scanDue: 2}
+	worker := &ojiScanWorker{runner: runner, logger: wiringLogger()}
+
+	for round := 0; round < 2; round++ {
+		if err := worker.Work(context.Background(), &river.Job[ojiScanArgs]{}); err != nil {
+			t.Fatalf("Work round %d: %v", round, err)
+		}
+	}
+	if runner.refreshes != 2 {
+		t.Fatalf("refresh calls = %d, want 1 per scan round", runner.refreshes)
+	}
+	if runner.scans != 2 {
+		t.Fatalf("scan calls = %d, want 1 per scan round", runner.scans)
+	}
+}
+
+// TestScanWorkerKeepsScanningWhenRefreshFails covers 探测失败不跳过建单：
+// 错误照旧上抛给 River，但到期作业仍然建。
+func TestScanWorkerKeepsScanningWhenRefreshFails(t *testing.T) {
+	runner := &fakeSyncRunner{scanDue: 1, refreshErr: errors.New("oji: source health store is down")}
+	worker := &ojiScanWorker{runner: runner, logger: wiringLogger()}
+
+	err := worker.Work(context.Background(), &river.Job[ojiScanArgs]{})
+	if err == nil || !strings.Contains(err.Error(), "refresh upstream freshness") {
+		t.Fatalf("Work error = %v, want the freshness failure surfaced", err)
+	}
+	if runner.scans != 1 {
+		t.Fatalf("scan calls = %d, want 1（探测失败不阻塞建单）", runner.scans)
 	}
 }
