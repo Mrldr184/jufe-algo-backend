@@ -20,14 +20,20 @@ const (
 
 // Class is the class projection used by use cases and the Reader.
 type Class struct {
-	ID        string
-	Type      string
-	Name      string
-	College   string
-	Major     string
-	Status    string
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	ID      string
+	Type    string
+	Name    string
+	College string
+	Major   string
+	Status  string
+	// MemberCount is the contract's Class.member_count: org.students rows that
+	// reference this class through the column of its type (ADMIN ->
+	// admin_class_id, ELECTIVE -> elective_class_id). It counts unclaimed roster
+	// students too, so it is the "has members, cannot archive" cardinality; it is
+	// NOT the claimed-account count from org.memberships.
+	MemberCount int
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 // IsActive reports whether the class can receive members/merges.

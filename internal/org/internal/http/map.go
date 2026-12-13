@@ -24,13 +24,17 @@ import (
 // toAPIClass maps the domain class projection to the contract schema.
 func toAPIClass(class domain.Class) privateapi.Class {
 	id, _ := uuid.Parse(class.ID)
+	// member_count is optional in the contract but its 0 is meaningful; always set
+	// the pointer so omitempty cannot drop a class that has no members.
+	memberCount := class.MemberCount
 	out := privateapi.Class{
-		Id:        id,
-		Type:      privateapi.ClassType(class.Type),
-		Name:      class.Name,
-		Status:    privateapi.ClassStatus(class.Status),
-		CreatedAt: class.CreatedAt,
-		UpdatedAt: class.UpdatedAt,
+		Id:          id,
+		Type:        privateapi.ClassType(class.Type),
+		Name:        class.Name,
+		Status:      privateapi.ClassStatus(class.Status),
+		MemberCount: &memberCount,
+		CreatedAt:   class.CreatedAt,
+		UpdatedAt:   class.UpdatedAt,
 	}
 	if class.College != "" {
 		out.College = &class.College

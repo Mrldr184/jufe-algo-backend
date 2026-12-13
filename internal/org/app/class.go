@@ -82,7 +82,13 @@ func (s *ClassService) restore(ctx context.Context, existing domain.Class, name,
 	if _, err := s.classes.Update(ctx, existing.ID, name, college, major); err != nil {
 		return err
 	}
-	restored, err := s.classes.SetStatus(ctx, existing.ID, domain.ClassStatusActive)
+	if _, err := s.classes.SetStatus(ctx, existing.ID, domain.ClassStatusActive); err != nil {
+		return err
+	}
+	// SetStatus does not aggregate students; re-read so the restored class reports
+	// its real member_count (normally 0 by the archive guard, but legacy rows may
+	// carry roster students).
+	restored, err := s.classes.Get(ctx, existing.ID)
 	if err != nil {
 		return err
 	}
@@ -122,7 +128,13 @@ func (s *ClassService) Update(ctx context.Context, actor Actor, in UpdateClassIn
 			return domain.AlreadyExists("同类型下已存在同名班级 %q", name)
 		}
 		out, err = s.classes.Update(ctx, current.ID, name, college, major)
-		return err
+		if err != nil {
+			return err
+		}
+		// UpdateClass does not aggregate students; the read above carries the same
+		// count (a rename cannot change it) and the response must not fall back to 0.
+		out.MemberCount = current.MemberCount
+		return nil
 	})
 	if err != nil {
 		return domain.Class{}, err

@@ -1562,7 +1562,9 @@ type Class struct {
 	// Major 专业；空串表示未填写。
 	Major *string `json:"major,omitempty"`
 
-	// MemberCount 当前引用该班的学生数（含离校/毕业，用于「有成员禁删」）。
+	// MemberCount 当前引用该班的学生数（用于「有成员禁删」）：按 org.students 的对应班级列统计
+	// （ADMIN 班按 admin_class_id、ELECTIVE 班按 elective_class_id），含未认领的名单学生与
+	// 离校/毕业学生；不等于 org.memberships 的已认领成员数。0 也会显式返回。
 	MemberCount *int `json:"member_count,omitempty"`
 
 	// Name 班级名称（1..128）。

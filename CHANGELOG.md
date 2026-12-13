@@ -6,6 +6,13 @@
 > （删除清单见 W0-07 清场记录，文件可从 tag `legacy-before-greenfield` 恢复）。
 > 历史条目按原样保留、不回改；当前架构见 [docs/架构重构/README.md](./docs/架构重构/README.md)。
 
+## 未发布（班级列表返回成员数）
+
+后台班级列表的「成员数」此前恒为 0：契约的 `Class.member_count` 是可选项，列表/详情查询没有聚合，字段被 `omitempty` 省略，前端只能显示兜底值。
+
+- **班级成员数（ORG，08 §2.5）**：`GET /api/classes`、`GET /api/classes/{id}`、`POST /api/classes`、`PATCH /api/classes` 的 `member_count` 改由 `org.students` 按班级列现算（ADMIN 班按 `admin_class_id`、ELECTIVE 班按 `elective_class_id`），未认领的名单学生与离校/毕业学生都计入；空班显式返回 `0`，不再省略该字段。契约字段仍为可选、无破坏性变更。
+- **归档守卫不变（ORG）**：`DELETE /api/classes/{id}` 仍按 `org.students` 与 `org.memberships` 两类引用独立校验，有任一引用 409；只有未认领名单学生时同样拒绝归档。
+
 ## 未发布（自主注册不再强制改密）
 
 学生认领、教师邀请码注册的密码是本人设置的，此前却被当成机器下发的临时密码，第一次登录必被 403 挡住。现在建号即视为本人设置，登录后直接可用。
