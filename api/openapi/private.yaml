@@ -8,7 +8,7 @@ info:
     不安全方法还须 X-CSRF-Token 双提交（ADR-001）。插件公开接口在 public.yaml，不属于本文件。
 
     本文件覆盖 W2 的 IAM（users）与 ORG（classes / roster-imports）、W3 的 OJD/OJI、W4 的 CUL（culture）、
-    W5 的 CNT（bulletins / conversations；broadcasts 已下线但以 deprecated 过渡保留）、EXP（export-jobs）与 ADM/OPS（operation-logs / system-configs）
+    W5 的 CNT（bulletins；conversations 与 broadcasts 已下线但以 deprecated 过渡保留）、EXP（export-jobs）与 ADM/OPS（operation-logs / system-configs）
     资源（08 §4）；后续域按清单继续追加。
     每个 operation 必须显式 operationId（稳定 camelCase，禁止重复/留空）。
     OpenAPI 3.1 允许子集同 public.yaml：type: [T, "null"] + 普通 $ref；禁 webhooks/callbacks/$dynamicRef/
@@ -43,7 +43,7 @@ tags:
   - name: culture
     description: CUL：文化文章/审核/互动/荣誉墙/图片。
   - name: bulletins
-    description: CNT：公告（bulletins）/ 私信会话（conversations）/ 未读红点（群发 broadcasts 已下线，仅以 deprecated 过渡保留）。
+    description: CNT：公告（bulletins）/ 未读红点；私信会话（conversations）与群发（broadcasts）已下线，仅以 deprecated 过渡保留。
   - name: exports
     description: EXP：历史做题记录异步导出（创建/状态/列表/下载/过期 410）。
   - name: ops
@@ -3334,13 +3334,15 @@ paths:
         '404':
           $ref: './components/errors.yaml#/responses/NotFound'
 
-  # ── CNT：私信会话（conversations）──────────────────────────────────────
+  # ── CNT：私信会话（conversations，已下线：deprecated 过渡保留）──────────
   /api/conversations:
     get:
       operationId: getConversations
       tags: [bulletins]
+      deprecated: true
       summary: 我的会话列表
       description: |
+        **已下线（deprecated 过渡保留）**：私信整体下线，前端不再调用本接口；为不引入破坏性契约变更，operation 暂以 deprecated 保留，下个版本删除。
         只返回当前用户参与的会话（user_a_id 或 user_b_id = 我），对端投影为 peer_user_id/peer_name。
         游标分页，排序 last_message_at DESC NULLS LAST, created_at DESC, id DESC（尚未发消息的新会话排最后），
         不返回 total。last_message_preview 为最后一条消息正文的服务端截断（最多 80 个 Unicode 字符，
@@ -3362,8 +3364,10 @@ paths:
     post:
       operationId: postConversation
       tags: [bulletins]
+      deprecated: true
       summary: 发起会话（get-or-create）
       description: |
+        **已下线（deprecated 过渡保留）**：私信整体下线，前端不再调用本接口；为不引入破坏性契约变更，operation 暂以 deprecated 保留，下个版本删除。
         按规范化 pair 取或建会话（DB CHECK user_a_id<user_b_id + UNIQUE(user_a_id,user_b_id)，07 §3.9）：
         **已存在返回 200（同一会话 id 不变）；不存在则新建并 201 + Location: /api/conversations/{id}**。
         并发重复创建由唯一约束兜底：冲突后回读返回既有会话（200），不返回 409。
@@ -3416,8 +3420,10 @@ paths:
     patch:
       operationId: patchConversation
       tags: [bulletins]
+      deprecated: true
       summary: 标记会话已读
       description: |
+        **已下线（deprecated 过渡保留）**：私信整体下线，前端不再调用本接口；为不引入破坏性契约变更，operation 暂以 deprecated 保留，下个版本删除。
         仅会话参与者可调用；非参与者、会话不存在或已随删号清除一律 404 NOT_FOUND（不返回 403，避免泄露存在性）。
         事务内把该会话中 receiver=me 且 read_at IS NULL 的消息全部置 read_at=now()，返回本次标记条数 read
         与操作后剩余未读数 unread_count（正常情况下为 0；并发插入的新消息由后续
@@ -3450,8 +3456,10 @@ paths:
     get:
       operationId: getConversationMessages
       tags: [bulletins]
+      deprecated: true
       summary: 会话消息列表
       description: |
+        **已下线（deprecated 过渡保留）**：私信整体下线，前端不再调用本接口；为不引入破坏性契约变更，operation 暂以 deprecated 保留，下个版本删除。
         仅会话参与者可读；非参与者或会话不存在一律 404 NOT_FOUND（不泄露存在性）。游标分页，排序
         created_at DESC, id DESC，不返回 total。read_at 为对端读取该消息的时间，未读为 null。
       parameters:
@@ -3473,8 +3481,10 @@ paths:
     post:
       operationId: postConversationMessage
       tags: [bulletins]
+      deprecated: true
       summary: 发送私信
       description: |
+        **已下线（deprecated 过渡保留）**：私信整体下线，前端不再调用本接口；为不引入破坏性契约变更，operation 暂以 deprecated 保留，下个版本删除。
         仅会话参与者可发；非参与者或会话不存在一律 404。sender=我、receiver=会话对端（服务端决定，
         请求体不接受）；body 先 trim 首尾空白，trim 后必须 1..2000 字符，空白正文 422 UNPROCESSABLE。
         同事务内更新 conversations.last_message_at=now()；不会改变我自己的未读数。

@@ -88,6 +88,23 @@ func (q *Queries) DeleteAsset(ctx context.Context, id uuid.UUID) (int64, error) 
 	return result.RowsAffected(), nil
 }
 
+const deleteOrphanAsset = `-- name: DeleteOrphanAsset :execrows
+DELETE FROM culture.assets
+WHERE id = $1::uuid
+  AND NOT EXISTS (SELECT 1 FROM culture.articles ar WHERE ar.cover_asset_id = culture.assets.id)
+  AND NOT EXISTS (SELECT 1 FROM culture.honors h WHERE h.certificate_asset_id = culture.assets.id)
+`
+
+// 删行前在同一事务内再判一次引用（行已锁）：任一引用存在则影响 0 行，绝不误删。
+// 注意：文章行含 ARCHIVED 历史行，同样是引用，同样阻止删除。
+func (q *Queries) DeleteOrphanAsset(ctx context.Context, id uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOrphanAsset, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getAssetByID = `-- name: GetAssetByID :one
 SELECT id, uploader_id, stored_name, original_name, mime, size_bytes, created_at FROM culture.assets WHERE id = $1::uuid
 `
@@ -131,6 +148,52 @@ func (q *Queries) ListAssetsByUploader(ctx context.Context, arg ListAssetsByUplo
 		arg.BeforeCreatedAt,
 		arg.PageSize,
 	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CultureAsset{}
+	for rows.Next() {
+		var i CultureAsset
+		if err := rows.Scan(
+			&i.ID,
+			&i.UploaderID,
+			&i.StoredName,
+			&i.OriginalName,
+			&i.Mime,
+			&i.SizeBytes,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOrphanAssetsForUpdate = `-- name: ListOrphanAssetsForUpdate :many
+SELECT id, uploader_id, stored_name, original_name, mime, size_bytes, created_at FROM culture.assets a
+WHERE a.created_at < $1::timestamptz
+  AND NOT EXISTS (SELECT 1 FROM culture.articles ar WHERE ar.cover_asset_id = a.id)
+  AND NOT EXISTS (SELECT 1 FROM culture.honors h WHERE h.certificate_asset_id = a.id)
+ORDER BY a.created_at, a.id
+LIMIT $2::int
+FOR UPDATE
+`
+
+type ListOrphanAssetsForUpdateParams struct {
+	CreatedBefore time.Time `json:"created_before"`
+	BatchSize     int32     `json:"batch_size"`
+}
+
+// 孤儿候选（08 §2.13-4 周期清理）：没有任何文章封面或荣誉证书引用，且上传时间早于宽限期
+// （宽限期保证「刚上传还没写进文章」的图不会被误删）。FOR UPDATE 锁住候选行，
+// 调用方在同一事务内复查引用后再删；单批上限由调用方给。
+func (q *Queries) ListOrphanAssetsForUpdate(ctx context.Context, arg ListOrphanAssetsForUpdateParams) ([]CultureAsset, error) {
+	rows, err := q.db.Query(ctx, listOrphanAssetsForUpdate, arg.CreatedBefore, arg.BatchSize)
 	if err != nil {
 		return nil, err
 	}

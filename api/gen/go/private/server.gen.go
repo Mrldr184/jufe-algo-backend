@@ -5102,9 +5102,13 @@ type PostClassJSONRequestBody = ClassCreateRequest
 type PatchClassJSONRequestBody = ClassPatchRequest
 
 // PostConversationJSONRequestBody defines body for PostConversation for application/json ContentType.
+//
+// Deprecated: this type has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 type PostConversationJSONRequestBody = ConversationCreateRequest
 
 // PostConversationMessageJSONRequestBody defines body for PostConversationMessage for application/json ContentType.
+//
+// Deprecated: this type has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 type PostConversationMessageJSONRequestBody = MessageCreateRequest
 
 // PostCultureArticleJSONRequestBody defines body for PostCultureArticle for application/json ContentType.
@@ -5258,18 +5262,28 @@ type ServerInterface interface {
 	GetContestMatrix(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// GetConversations 我的会话列表
 	// (GET /api/conversations)
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	GetConversations(w http.ResponseWriter, r *http.Request, params GetConversationsParams)
 	// PostConversation 发起会话（get-or-create）
 	// (POST /api/conversations)
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	PostConversation(w http.ResponseWriter, r *http.Request, params PostConversationParams)
 	// PatchConversation 标记会话已读
 	// (PATCH /api/conversations/{id})
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	PatchConversation(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PatchConversationParams)
 	// GetConversationMessages 会话消息列表
 	// (GET /api/conversations/{id}/messages)
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	GetConversationMessages(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params GetConversationMessagesParams)
 	// PostConversationMessage 发送私信
 	// (POST /api/conversations/{id}/messages)
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	PostConversationMessage(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params PostConversationMessageParams)
 	// GetCultureArticles 文化文章列表
 	// (GET /api/culture/articles)
@@ -21235,18 +21249,28 @@ type StrictServerInterface interface {
 	GetContestMatrix(ctx context.Context, request GetContestMatrixRequestObject) (GetContestMatrixResponseObject, error)
 	// GetConversations 我的会话列表
 	// (GET /api/conversations)
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	GetConversations(ctx context.Context, request GetConversationsRequestObject) (GetConversationsResponseObject, error)
 	// PostConversation 发起会话（get-or-create）
 	// (POST /api/conversations)
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	PostConversation(ctx context.Context, request PostConversationRequestObject) (PostConversationResponseObject, error)
 	// PatchConversation 标记会话已读
 	// (PATCH /api/conversations/{id})
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	PatchConversation(ctx context.Context, request PatchConversationRequestObject) (PatchConversationResponseObject, error)
 	// GetConversationMessages 会话消息列表
 	// (GET /api/conversations/{id}/messages)
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	GetConversationMessages(ctx context.Context, request GetConversationMessagesRequestObject) (GetConversationMessagesResponseObject, error)
 	// PostConversationMessage 发送私信
 	// (POST /api/conversations/{id}/messages)
+	//
+	// Deprecated: this operation has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	PostConversationMessage(ctx context.Context, request PostConversationMessageRequestObject) (PostConversationMessageResponseObject, error)
 	// GetCultureArticles 文化文章列表
 	// (GET /api/culture/articles)

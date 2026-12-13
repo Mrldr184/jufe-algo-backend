@@ -35,3 +35,23 @@ SELECT (SELECT count(*) FROM culture.articles WHERE cover_asset_id = sqlc.arg(id
 -- name: DeleteAsset :execrows
 -- 只删元数据行；磁盘文件由 service 在提交后 best-effort 删除（事务内零文件 IO）。
 DELETE FROM culture.assets WHERE id = sqlc.arg(id)::uuid;
+
+-- name: ListOrphanAssetsForUpdate :many
+-- 孤儿候选（08 §2.13-4 周期清理）：没有任何文章封面或荣誉证书引用，且上传时间早于宽限期
+-- （宽限期保证「刚上传还没写进文章」的图不会被误删）。FOR UPDATE 锁住候选行，
+-- 调用方在同一事务内复查引用后再删；单批上限由调用方给。
+SELECT * FROM culture.assets a
+WHERE a.created_at < sqlc.arg(created_before)::timestamptz
+  AND NOT EXISTS (SELECT 1 FROM culture.articles ar WHERE ar.cover_asset_id = a.id)
+  AND NOT EXISTS (SELECT 1 FROM culture.honors h WHERE h.certificate_asset_id = a.id)
+ORDER BY a.created_at, a.id
+LIMIT sqlc.arg(batch_size)::int
+FOR UPDATE;
+
+-- name: DeleteOrphanAsset :execrows
+-- 删行前在同一事务内再判一次引用（行已锁）：任一引用存在则影响 0 行，绝不误删。
+-- 注意：文章行含 ARCHIVED 历史行，同样是引用，同样阻止删除。
+DELETE FROM culture.assets
+WHERE id = sqlc.arg(id)::uuid
+  AND NOT EXISTS (SELECT 1 FROM culture.articles ar WHERE ar.cover_asset_id = culture.assets.id)
+  AND NOT EXISTS (SELECT 1 FROM culture.honors h WHERE h.certificate_asset_id = culture.assets.id);

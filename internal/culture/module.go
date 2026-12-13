@@ -8,11 +8,13 @@ import (
 	"context"
 	"log/slog"
 	"strings"
+	"time"
 
 	"jufe-algo/internal/culture/app"
 	culturehttp "jufe-algo/internal/culture/internal/http"
 	"jufe-algo/internal/culture/internal/repo"
 	culturerepo "jufe-algo/internal/culture/internal/repo/db"
+	"jufe-algo/internal/culture/worker"
 	"jufe-algo/internal/platform/audit"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/db"
@@ -40,8 +42,19 @@ type Deps struct {
 	IAMReader app.IAMReader
 	// UploadDir is the flat culture image directory (UPLOAD_DIR).
 	UploadDir string
+	// AssetGC carries the orphan-asset sweep policy (zero values use the defaults).
+	AssetGC AssetGCPolicy
 	// Logger is the structured logger.
 	Logger *slog.Logger
+}
+
+// AssetGCPolicy is the configurable part of the orphan-asset sweep (zero values fall
+// back to worker.DefaultAssetGC*). cmd/server owns the goroutine, not the cadence.
+type AssetGCPolicy struct {
+	Interval time.Duration
+	Grace    time.Duration
+	Batch    int
+	DryRun   bool
 }
 
 // PrivateCultureHandler is the CUL private-contract handler.
@@ -57,6 +70,8 @@ type Module struct {
 	Service *app.Service
 	// Private is the culture private-contract handler.
 	Private *PrivateCultureHandler
+	// AssetGC is the orphan-asset sweep (cmd/server runs it as a background loop).
+	AssetGC *worker.AssetGC
 }
 
 // New builds the module: repo -> use cases -> http adapter.
@@ -79,6 +94,14 @@ func New(deps Deps) *Module {
 	return &Module{
 		Service: service,
 		Private: culturehttp.NewPrivateHandler(service, deps.Sessions),
+		AssetGC: worker.NewAssetGC(service, worker.AssetGCOptions{
+			Interval: deps.AssetGC.Interval,
+			Grace:    deps.AssetGC.Grace,
+			Batch:  deps.AssetGC.Batch,
+			DryRun: deps.AssetGC.DryRun,
+			Clock:  deps.Clock,
+			Logger: deps.Logger,
+		}),
 	}
 }
 

@@ -168,6 +168,10 @@ type w5Stack struct {
 	ExportEnqueuer    *fakeExportEnqueuer
 	BroadcastEnqueuer *fakeBroadcastEnqueuer
 
+	// UploadDir is the culture image root (t.TempDir()): the orphan-asset GC test
+	// checks files there after a sweep.
+	UploadDir string
+
 	// HTTP routes the real private contract surface.
 	HTTP http.Handler
 }
@@ -230,10 +234,11 @@ func newW5Stack(t *testing.T) *w5Stack {
 		SyncWatermark: nil,
 	})
 
+	uploadDir := t.TempDir()
 	cultureModule := culture.New(culture.Deps{
 		DB: database, Sessions: headerSession{}, Clock: clk, IDs: idGen,
 		Audit: auditWriter, IAMReader: iamModule.Reader,
-		UploadDir: t.TempDir(), Logger: logger,
+		UploadDir: uploadDir, Logger: logger,
 	})
 
 	broadcastEnqueuer := &fakeBroadcastEnqueuer{}
@@ -278,7 +283,8 @@ func newW5Stack(t *testing.T) *w5Stack {
 		IAM: iamModule, Org: orgModule, OJD: ojdataModule, Task: taskModule, Team: teamModule,
 		Culture: cultureModule, Content: contentModule, Export: exportModule, Adm: admModule,
 		ExportEnqueuer: exportEnqueuer, BroadcastEnqueuer: broadcastEnqueuer,
-		HTTP: newPrivateHTTPHandler(handlers, logger),
+		UploadDir: uploadDir,
+		HTTP:      newPrivateHTTPHandler(handlers, logger),
 	}
 }
 
