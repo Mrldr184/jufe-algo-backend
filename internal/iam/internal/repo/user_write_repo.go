@@ -19,7 +19,11 @@ import (
 )
 
 // Insert creates a user and maps unique-index conflicts onto domain errors.
-func (r *UserRepo) Insert(ctx context.Context, user app.NewUser) (domain.User, error) {
+//
+// passwordChangedAt comes from the caller instead of being defaulted here: the
+// marker decides whether the first login must change the password, so every call
+// site has to state it explicitly (nil = machine-issued, non-nil = user-set).
+func (r *UserRepo) Insert(ctx context.Context, user app.NewUser, passwordChangedAt *time.Time) (domain.User, error) {
 	id, err := uuid.NewV7()
 	if err != nil {
 		return domain.User{}, fmt.Errorf("iam: generate user id: %w", err)
@@ -28,7 +32,7 @@ func (r *UserRepo) Insert(ctx context.Context, user app.NewUser) (domain.User, e
 		ID: id, Username: user.Username, Name: user.Name,
 		Role: user.Role, Status: user.Status,
 		StudentID: optionalText(user.StudentID), AvatarUrl: "",
-		PasswordHash: user.PasswordHash, PasswordChangedAt: nil,
+		PasswordHash: user.PasswordHash, PasswordChangedAt: passwordChangedAt,
 		IsTest: user.IsTest,
 	})
 	if err != nil {

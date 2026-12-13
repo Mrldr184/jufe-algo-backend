@@ -114,16 +114,9 @@ func TestW7E2ClaimToClassChainG24(t *testing.T) {
 	}
 	st.client.Jar = studentJar
 	csrfStudent, mustChange := st.loginAs(t, "w7_e2_student", w7E2Password)
-	// 认领账号首次登录处于强制改密态（IAM 对非管理员创建的账号一律 password_changed_at=NULL）。
-	// E2 的「登录」段必须走完这条真实网关：改密后同一会话继续使用。
+	// 认领时密码由学生本人设置，第一次登录不应进入强制改密态（回归锁）。
 	if mustChange {
-		nextPassword := w7E2Password + "-changed"
-		if resp, body := st.do(t, http.MethodPatch, "/api/auth/password", map[string]string{
-			"current_password": w7E2Password, "new_password": nextPassword,
-		}, csrfStudent); resp.StatusCode != http.StatusNoContent {
-			t.Fatalf("first-login password change = %d, want 204; body=%s", resp.StatusCode, body)
-		}
-		w7E2Password = nextPassword
+		t.Fatal("claim registration must not force a password change (password was set by the student)")
 	}
 	resp, payload = st.do(t, http.MethodGet, "/api/auth/session", nil, csrfStudent)
 	if resp.StatusCode != http.StatusOK {

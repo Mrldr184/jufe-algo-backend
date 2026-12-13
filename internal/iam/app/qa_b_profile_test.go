@@ -38,7 +38,7 @@ type qabWriter struct {
 	calls    int
 }
 
-func (w *qabWriter) Insert(context.Context, app.NewUser) (app.User, error) {
+func (w *qabWriter) Insert(context.Context, app.NewUser, *time.Time) (app.User, error) {
 	return app.User{}, errors.New("unused")
 }
 func (w *qabWriter) UpdateUsername(_ context.Context, _ string, username string) (app.User, error) {

@@ -49,7 +49,7 @@ type deleteFakeWriter struct {
 	at          time.Time
 }
 
-func (w *deleteFakeWriter) Insert(context.Context, app.NewUser) (app.User, error) {
+func (w *deleteFakeWriter) Insert(context.Context, app.NewUser, *time.Time) (app.User, error) {
 	return app.User{}, errors.New("unused")
 }
 func (w *deleteFakeWriter) UpdateUsername(context.Context, string, string) (app.User, error) {

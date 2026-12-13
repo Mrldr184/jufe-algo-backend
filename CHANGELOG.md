@@ -6,6 +6,12 @@
 > （删除清单见 W0-07 清场记录，文件可从 tag `legacy-before-greenfield` 恢复）。
 > 历史条目按原样保留、不回改；当前架构见 [docs/架构重构/README.md](./docs/架构重构/README.md)。
 
+## 未发布（自主注册不再强制改密）
+
+学生认领、教师邀请码注册的密码是本人设置的，此前却被当成机器下发的临时密码，第一次登录必被 403 挡住。现在建号即视为本人设置，登录后直接可用。
+
+- **Fixed（IAM）**：学生认领 / 教师邀请码注册在 `iam.users` 写入 `password_changed_at=now()`，登录响应与 `GET /api/auth/session` 的 `must_change_password` 为 `false`。seed 初始管理员与管理员重置的临时密码仍为 `NULL`，首次登录仍必须改密；历史账号不回填，最多再被要求改密一次。无迁移、无契约变更。
+
 ## 未发布（AtCoder 数据源健康闸门）
 
 第三方 AtCoder 镜像停更时，同步照常返回 0 条、仍写 `last_success_at`，页面显示「刚刚同步」而实际全站 AtCoder 数据停在两天前。现在「源停更」是显式降级，不再冒充成功。

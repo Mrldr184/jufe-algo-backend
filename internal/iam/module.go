@@ -94,7 +94,7 @@ func New(deps Deps) *Module {
 	}
 	hasher := app.Argon2idHasher{}
 	registration := app.NewRegistrationService(users, users, deps.DB, deps.IDs, hasher,
-		deps.Config, deps.Audit, logger)
+		deps.Config, deps.Clock, deps.Audit, logger)
 	profile := app.NewProfileService(users, users, nil, hasher, deps.DB, deps.Clock, deps.Audit,
 		deps.Sessions, logger)
 	adminUsers := app.NewAdminUserService(users, users, users, deps.DB, hasher, deps.Clock, deps.Audit, logger)

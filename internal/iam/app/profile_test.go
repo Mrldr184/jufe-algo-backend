@@ -41,7 +41,7 @@ type profileFakeWriter struct {
 	calls    int
 }
 
-func (w *profileFakeWriter) Insert(context.Context, app.NewUser) (app.User, error) {
+func (w *profileFakeWriter) Insert(context.Context, app.NewUser, *time.Time) (app.User, error) {
 	return app.User{}, errors.New("unused")
 }
 func (w *profileFakeWriter) UpdateUsername(_ context.Context, userID, username string) (app.User, error) {

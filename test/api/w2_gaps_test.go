@@ -404,6 +404,11 @@ func TestD05ResetPasswordLifecycle(t *testing.T) {
 
 	// 解除 must_change（用临时密码改密），再重放旧 Cookie：此时网关不再拦，
 	// 若旧会话仍能通过，说明 session_version 没有生效 —— 这才是真正的断言。
+	var beforeChangeCount int
+	if err := conn.QueryRow(context.Background(),
+		"SELECT password_change_count FROM iam.users WHERE id = $1", studentID).Scan(&beforeChangeCount); err != nil {
+		t.Fatalf("read password_change_count before change: %v", err)
+	}
 	tempCSRF := st.sessionCSRF(t)
 	if resp, body := st.do(t, http.MethodPatch, "/api/auth/password", map[string]string{
 		"current_password": temp, "new_password": "student-final-password-2026",
@@ -425,6 +430,16 @@ func TestD05ResetPasswordLifecycle(t *testing.T) {
 		if afterChange.MustChangePasswd {
 			t.Fatalf("must_change_password still true on the current session after a successful change")
 		}
+	}
+	// 改密成功必须递增 password_change_count（成就 #48 只认本人改密；重置不算）。
+	var afterChangeCount int
+	if err := conn.QueryRow(context.Background(),
+		"SELECT password_change_count FROM iam.users WHERE id = $1", studentID).Scan(&afterChangeCount); err != nil {
+		t.Fatalf("read password_change_count after change: %v", err)
+	}
+	if afterChangeCount != beforeChangeCount+1 {
+		t.Fatalf("password_change_count after change = %d, want %d (before %d)",
+			afterChangeCount, beforeChangeCount+1, beforeChangeCount)
 	}
 
 	if status, body := st.requestWithCookieBody(t, oldSessionCookie, http.MethodGet, "/api/users"); status != http.StatusUnauthorized {

@@ -27,7 +27,11 @@ type UserLookup interface {
 
 // UserWriter mutates iam.users rows. All writes are tx-aware via ctx.
 type UserWriter interface {
-	Insert(ctx context.Context, user NewUser) (User, error)
+	// Insert creates one user. passwordChangedAt is an explicit call-site decision:
+	// nil means the password was machine-issued (the account must change it on first
+	// login); non-nil marks it as set by the user (self registration, password change).
+	// It is never defaulted inside the repo so a new caller cannot inherit nil silently.
+	Insert(ctx context.Context, user NewUser, passwordChangedAt *time.Time) (User, error)
 	UpdateUsername(ctx context.Context, userID, username string) (User, error)
 	UpdatePassword(ctx context.Context, update PasswordUpdate) error
 	UpdateRoleStatus(ctx context.Context, userID, role, status string) error
