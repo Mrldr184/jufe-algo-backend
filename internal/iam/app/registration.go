@@ -9,8 +9,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"jufe-algo/internal/platform/audit"
+	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/problem"
 
 	"jufe-algo/internal/iam/internal/domain"
@@ -51,18 +53,22 @@ type RegistrationService struct {
 	ids     IDGenerator
 	hasher  PasswordHasher
 	invites ConfigReader
+	clock   Clock
 	audit   audit.Writer
 	logger  *slog.Logger
 }
 
 // NewRegistrationService builds the registration use case.
 func NewRegistrationService(users UserLookup, writer UserWriter, tx TxRunner, ids IDGenerator,
-	hasher PasswordHasher, invites ConfigReader, auditWriter audit.Writer, logger *slog.Logger) *RegistrationService {
+	hasher PasswordHasher, invites ConfigReader, clk Clock, auditWriter audit.Writer, logger *slog.Logger) *RegistrationService {
 	if logger == nil {
 		logger = slog.Default()
 	}
+	if clk == nil {
+		clk = clock.System{}
+	}
 	return &RegistrationService{users: users, writer: writer, tx: tx, ids: ids,
-		hasher: hasher, invites: invites, audit: auditWriter, logger: logger}
+		hasher: hasher, invites: invites, clock: clk, audit: auditWriter, logger: logger}
 }
 
 var _ Registrar = (*RegistrationService)(nil)
@@ -78,9 +84,11 @@ func (s *RegistrationService) RegisterTeacher(ctx context.Context, input Teacher
 	if err := s.verifyInviteCode(ctx, input.InviteCode); err != nil {
 		return User{}, err
 	}
+	// The invitee chose the password, so it is user-set from the first login on.
+	changedAt := s.clock.Now()
 	return s.create(ctx, NewUser{
 		Username: username, Name: name, Role: domain.RoleTeacher, Status: domain.StatusActive,
-	}, input.Password, "iam.teacher.register")
+	}, input.Password, &changedAt, "iam.teacher.register")
 }
 
 // CreateStudent creates a STUDENT account for ORG claim registration.
@@ -103,14 +111,20 @@ func (s *RegistrationService) CreateStudent(ctx context.Context, input StudentRe
 	// auth.claim-register row after its outer transaction commits. Writing
 	// iam.student.register inside that tx would both double-count the claim
 	// (06 W5-07 P0-10) and violate ADR-009 (audit must not join the business tx).
+	// The claimant chose the password, so it is user-set from the first login on.
+	changedAt := s.clock.Now()
 	return s.create(ctx, NewUser{
 		Username: username, Name: name, Role: domain.RoleStudent, Status: domain.StatusActive,
 		StudentID: &studentID,
-	}, input.Password, "")
+	}, input.Password, &changedAt, "")
 }
 
 // create runs the uniqueness checks, hash and insert in one transaction.
-func (s *RegistrationService) create(ctx context.Context, newUser NewUser, password, action string) (User, error) {
+//
+// passwordChangedAt is passed through to Insert: the caller decides whether the
+// password was set by the user (non-nil) or machine-issued (nil).
+func (s *RegistrationService) create(ctx context.Context, newUser NewUser, password string,
+	passwordChangedAt *time.Time, action string) (User, error) {
 	var created User
 	err := s.tx.WithTx(ctx, func(txCtx context.Context) error {
 		if err := s.ensureUnique(txCtx, newUser); err != nil {
@@ -121,7 +135,7 @@ func (s *RegistrationService) create(ctx context.Context, newUser NewUser, passw
 			return err
 		}
 		newUser.PasswordHash = hash
-		created, err = s.writer.Insert(txCtx, newUser)
+		created, err = s.writer.Insert(txCtx, newUser, passwordChangedAt)
 		return err
 	})
 	if err != nil {
