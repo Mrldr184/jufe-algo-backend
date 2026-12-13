@@ -52,7 +52,7 @@ func w3uService(t *testing.T, env *w3bEnv, purger app.DataPurger) *app.Service {
 		return database.Querier(ctx)
 	})
 	// The bind-time enqueue (W7-R59) is not exercised here: this harness only unbinds.
-	return app.NewService(accounts, database, env.clock, &w3bIDs{}, purger, nil)
+	return app.NewService(accounts, database, env.clock, &w3bIDs{}, purger, nil, nil, nil)
 }
 
 // w3uPurger is the OJD purge port test double for the unbind transaction.
@@ -75,27 +75,32 @@ var w3uPurgeStatements = []string{
      WHERE p.contest_id = c.id AND p.user_id = $1 AND c.platform = $2`,
 }
 
-func (p *w3uPurger) PurgePlatformData(ctx context.Context, userID, platform string) error {
+func (p *w3uPurger) PurgePlatformData(ctx context.Context, userID, platform string) (int64, error) {
 	p.calls++
 	p.seen = append(p.seen, userID+"/"+platform)
 	uid := uuid.MustParse(userID)
-	exec := func(statement string) error {
+	exec := func(statement string) (int64, error) {
 		if ambient, ok := tx.FromContext(ctx); ok {
-			_, err := ambient.Exec(ctx, statement, uid, platform)
-			return err
+			tag, err := ambient.Exec(ctx, statement, uid, platform)
+			return tag.RowsAffected(), err
 		}
-		_, err := p.pool.Exec(ctx, statement, uid, platform)
-		return err
+		tag, err := p.pool.Exec(ctx, statement, uid, platform)
+		return tag.RowsAffected(), err
 	}
-	for _, statement := range w3uPurgeStatements {
-		if err := exec(statement); err != nil {
-			return err
+	var submissions int64
+	for index, statement := range w3uPurgeStatements {
+		affected, err := exec(statement)
+		if err != nil {
+			return 0, err
+		}
+		if index == 0 {
+			submissions = affected
 		}
 	}
 	if p.failAfter {
-		return errors.New("w3uPurger: 模拟清理失败（五条 DELETE 已在事务内执行）")
+		return 0, errors.New("w3uPurger: 模拟清理失败（五条 DELETE 已在事务内执行）")
 	}
-	return nil
+	return submissions, nil
 }
 
 // w3uOJDCounts returns the OJD fact dataset counts of one (user, platform) pair.

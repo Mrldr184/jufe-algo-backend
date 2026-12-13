@@ -53,15 +53,17 @@ type Repo interface {
 	// Delete removes the binding and its sync_states row (unbind, 08 §2.6-3).
 	Delete(ctx context.Context, account Account) error
 	// DeletePluginData removes the four plugin tables of one (user, platform) pair in
-	// the caller's transaction (unbind, 08 §2.6-3).
-	DeletePluginData(ctx context.Context, userID, platform string) error
+	// the caller's transaction (unbind, 08 §2.6-3) and reports how many authorization
+	// rows it removed (unbind audit detail).
+	DeletePluginData(ctx context.Context, userID, platform string) (int64, error)
 }
 
 // DataPurger removes the OJD rows of one (user, platform) pair (implemented by OJD's
 // repo, 08 §2.6-3). It resolves the ambient transaction from ctx, so the unbind stays
-// one unit of work; zero rows purged is success (idempotent).
+// one unit of work; zero rows purged is success (idempotent). The returned count is
+// the number of deleted submission rows, recorded in the unbind audit row.
 type DataPurger interface {
-	PurgePlatformData(ctx context.Context, userID, platform string) error
+	PurgePlatformData(ctx context.Context, userID, platform string) (int64, error)
 }
 
 // BindSyncEnqueuer enqueues the first full sync of a freshly bound server-scraped

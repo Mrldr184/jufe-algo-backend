@@ -33,7 +33,7 @@ func TestIntegrationPluginAuthorizationPKCEExchange(t *testing.T) {
 
 	pluginRepo := repo.NewPluginRepo(env.pool)
 	service := app.NewPluginAuthService(pluginRepo, tx.NewManager(env.pool, nil), env.clock, &w3bIDs{},
-		slog.New(slog.NewTextHandler(io.Discard, nil)))
+		nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	actor := authz.Principal{UserID: w3bUserA, Role: authz.RoleStudent}
 
 	grant, err := service.CreateGrant(env.ctx, actor, "LUOGU", challenge, "userscript", "0.1.5", "")

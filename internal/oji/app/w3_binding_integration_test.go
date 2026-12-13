@@ -71,10 +71,10 @@ type w3bPurger struct {
 	seen  []string
 }
 
-func (p *w3bPurger) PurgePlatformData(_ context.Context, userID, platform string) error {
+func (p *w3bPurger) PurgePlatformData(_ context.Context, userID, platform string) (int64, error) {
 	p.calls++
 	p.seen = append(p.seen, userID+"/"+platform)
-	return nil
+	return 0, nil
 }
 
 // w3bBindSync is the bind-time enqueue fake (W7-R59). The real "business row + River job
@@ -135,7 +135,8 @@ func w3bOpen(t *testing.T) *w3bEnv {
 		ctx:      ctx,
 		database: database,
 		pool:     database.Pool(),
-		service:  app.NewService(accounts, database, clock, &w3bIDs{}, purger, bindSync),
+		service: app.NewService(accounts, database, clock, &w3bIDs{}, purger, bindSync,
+			nil, logger),
 		clock:    clock,
 		purger:   purger,
 		bindSync: bindSync,

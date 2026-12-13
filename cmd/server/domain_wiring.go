@@ -95,7 +95,8 @@ func newDomains(database *db.DB, logger *slog.Logger, sessions *session.Manager)
 		late:      late,
 	}
 	purgers.ojd.bind(modules.ojdata.UserPurger)
-	modules.ojiRun = newOJIRuntime(database, logger, sessions, iamModule, modules.ojdata, enqueuer)
+	modules.ojiRun = newOJIRuntime(database, logger, sessions, iamModule, modules.ojdata, enqueuer,
+		auditWriter)
 	modules.oji = modules.ojiRun.module
 	boundPlatforms.bind(modules.oji.Reader)
 	purgers.oji.bind(modules.oji.Purger)

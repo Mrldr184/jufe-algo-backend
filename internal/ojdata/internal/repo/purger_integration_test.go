@@ -89,6 +89,20 @@ func purgeCounts(t *testing.T, pool *pgxpool.Pool, userID, platform string) map[
 	return counts
 }
 
+// purgeInTx runs one purge inside the caller's transaction and returns the number of
+// deleted submission rows.
+func purgeInTx(database *db.DB, store *repo.Repo, userID, platform string) (int64, error) {
+	var removed int64
+	if err := database.WithTx(context.Background(), func(ctx context.Context) error {
+		count, err := store.PurgePlatformData(ctx, userID, platform)
+		removed = count
+		return err
+	}); err != nil {
+		return 0, err
+	}
+	return removed, nil
+}
+
 func TestIntegrationPurgerScopeAndIdempotency(t *testing.T) {
 	database, store, pool := newPurgeStack(t)
 	u1, u2 := newUser(t, pool), newUser(t, pool)
@@ -97,11 +111,14 @@ func TestIntegrationPurgerScopeAndIdempotency(t *testing.T) {
 	insertPurgeFixtures(t, pool, u2, "CODEFORCES")
 	insertPurgeFixtures(t, pool, u2, "ATCODER")
 
-	// Production path: purge inside the caller's transaction.
-	if err := database.WithTx(context.Background(), func(ctx context.Context) error {
-		return store.PurgePlatformData(ctx, u1, "CODEFORCES")
-	}); err != nil {
+	// Production path: purge inside the caller's transaction. The returned count is
+	// the deleted submission rows OJI records in the unbind audit row.
+	removed, err := purgeInTx(database, store, u1, "CODEFORCES")
+	if err != nil {
 		t.Fatalf("purge: %v", err)
+	}
+	if removed != 1 {
+		t.Fatalf("purge removed submissions = %d, want 1", removed)
 	}
 	for name, n := range purgeCounts(t, pool, u1, "CODEFORCES") {
 		if n != 0 {
@@ -118,10 +135,12 @@ func TestIntegrationPurgerScopeAndIdempotency(t *testing.T) {
 			t.Fatalf("u2/CODEFORCES %s=%d, want 1 (other user untouched)", name, n)
 		}
 	}
-	// Idempotent re-run.
-	if err := database.WithTx(context.Background(), func(ctx context.Context) error {
-		return store.PurgePlatformData(ctx, u1, "CODEFORCES")
-	}); err != nil {
+	// Idempotent re-run: nothing left, so the count is 0 and the call still succeeds.
+	removed, err = purgeInTx(database, store, u1, "CODEFORCES")
+	if err != nil {
 		t.Fatalf("second purge must be a no-op, got %v", err)
+	}
+	if removed != 0 {
+		t.Fatalf("second purge removed submissions = %d, want 0", removed)
 	}
 }

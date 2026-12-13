@@ -12,6 +12,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"jufe-algo/internal/oji/internal/domain"
@@ -27,14 +28,21 @@ type Service struct {
 	ids      IDGenerator
 	purger   DataPurger
 	bindSync BindSyncEnqueuer
+	audit    AuditWriter
+	logger   *slog.Logger
 }
 
 // NewService builds the binding service. purger and bindSync may be nil only in unit
 // tests that do not exercise the matching side effect; Unbind and Create then fail
-// loudly instead of silently skipping the purge or the first full sync.
+// loudly instead of silently skipping the purge or the first full sync. auditWriter
+// may be nil too: audit is observability, never correctness (ADR-009).
 func NewService(repo Repo, tx TxRunner, clk Clock, ids IDGenerator, purger DataPurger,
-	bindSync BindSyncEnqueuer) *Service {
-	return &Service{repo: repo, tx: tx, clock: clk, ids: ids, purger: purger, bindSync: bindSync}
+	bindSync BindSyncEnqueuer, auditWriter AuditWriter, logger *slog.Logger) *Service {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	return &Service{repo: repo, tx: tx, clock: clk, ids: ids, purger: purger,
+		bindSync: bindSync, audit: auditWriter, logger: logger}
 }
 
 // Unbind removes one binding (08 §2.6-3): in ONE transaction it purges the OJD fact
@@ -58,15 +66,33 @@ func (s *Service) Unbind(ctx context.Context, actor authz.Principal, id string) 
 	if s.purger == nil {
 		return fmt.Errorf("oji: unbind requires an OJD data purger")
 	}
-	return s.tx.WithTx(ctx, func(txCtx context.Context) error {
-		if err := s.purger.PurgePlatformData(txCtx, account.UserID, account.Platform); err != nil {
-			return err
+	// The counts are computed inside the transaction (rows about to disappear) and
+	// only written to the audit row after COMMIT (ADR-009): a rollback must not leave
+	// an audit trail claiming rows were deleted.
+	var purged, authorizations int64
+	err = s.tx.WithTx(ctx, func(txCtx context.Context) error {
+		var inner error
+		purged, inner = s.purger.PurgePlatformData(txCtx, account.UserID, account.Platform)
+		if inner != nil {
+			return inner
 		}
-		if err := s.repo.DeletePluginData(txCtx, account.UserID, account.Platform); err != nil {
-			return err
+		authorizations, inner = s.repo.DeletePluginData(txCtx, account.UserID, account.Platform)
+		if inner != nil {
+			return inner
 		}
 		return s.repo.Delete(txCtx, account)
 	})
+	if err != nil {
+		return err
+	}
+	writeAudit(ctx, s.logger, s.audit, actor, "oj.binding.unbind", "oj_account", account.ID,
+		map[string]any{
+			"platform":                      account.Platform,
+			"handle":                        account.Username,
+			"deleted_submissions":           purged,
+			"deleted_plugin_authorizations": authorizations,
+		})
+	return nil
 }
 
 // BindingView is one binding with its sync summary.
@@ -193,6 +219,7 @@ func (s *Service) Rebind(ctx context.Context, actor authz.Principal, id, usernam
 	if err := s.ensureFree(ctx, account.Platform, username, actor.UserID); err != nil {
 		return BindingView{}, err
 	}
+	oldUsername := account.Username
 	var updated Account
 	err = s.tx.WithTx(ctx, func(txCtx context.Context) error {
 		var inner error
@@ -211,6 +238,12 @@ func (s *Service) Rebind(ctx context.Context, actor authz.Principal, id, usernam
 	if err != nil {
 		return BindingView{}, err
 	}
+	writeAudit(ctx, s.logger, s.audit, actor, "oj.binding.rebind", "oj_account", updated.ID,
+		map[string]any{
+			"platform":   updated.Platform,
+			"old_handle": oldUsername,
+			"new_handle": updated.Username,
+		})
 	return BindingView{Account: updated, State: state}, nil
 }
 

@@ -280,25 +280,36 @@ func (r *AccountRepo) Delete(ctx context.Context, account app.Account) error {
 // DeletePluginData removes plugin authorizations, sessions, runs and page receipts of one
 // (user, platform) pair on the ambient transaction (unbind, 08 §2.6-3). Pages follow their
 // run through ON DELETE CASCADE; the order keeps the FK graph satisfied (I-170).
-func (r *AccountRepo) DeletePluginData(ctx context.Context, userID, platform string) error {
+//
+// It returns how many authorization rows were removed. The count is read in the same
+// transaction right before the deletes so the unbind audit row reports what this
+// unbind actually cleared; the conditional deletes below cannot return it (sqlc
+// declares them :exec).
+func (r *AccountRepo) DeletePluginData(ctx context.Context, userID, platform string) (int64, error) {
 	parsed, err := uuid.Parse(userID)
 	if err != nil {
-		return fmt.Errorf("oji: parse user id: %w", err)
+		return 0, fmt.Errorf("oji: parse user id: %w", err)
+	}
+	var authorizations int64
+	if err := r.src(ctx).QueryRow(ctx,
+		`SELECT count(*) FROM oj.plugin_authorizations WHERE user_id = $1 AND platform = $2`,
+		parsed, platform).Scan(&authorizations); err != nil {
+		return 0, fmt.Errorf("oji: count plugin authorizations: %w", err)
 	}
 	queries := r.queries(ctx)
 	if err := queries.DeletePluginSyncRunsByUserPlatform(ctx,
 		ojirepo.DeletePluginSyncRunsByUserPlatformParams{UserID: parsed, Platform: platform}); err != nil {
-		return fmt.Errorf("oji: delete plugin sync runs: %w", err)
+		return 0, fmt.Errorf("oji: delete plugin sync runs: %w", err)
 	}
 	if err := queries.DeletePluginSyncSessionsByUserPlatform(ctx,
 		ojirepo.DeletePluginSyncSessionsByUserPlatformParams{UserID: parsed, Platform: platform}); err != nil {
-		return fmt.Errorf("oji: delete plugin sync sessions: %w", err)
+		return 0, fmt.Errorf("oji: delete plugin sync sessions: %w", err)
 	}
 	if err := queries.DeletePluginAuthorizationsByUserPlatform(ctx,
 		ojirepo.DeletePluginAuthorizationsByUserPlatformParams{UserID: parsed, Platform: platform}); err != nil {
-		return fmt.Errorf("oji: delete plugin authorizations: %w", err)
+		return 0, fmt.Errorf("oji: delete plugin authorizations: %w", err)
 	}
-	return nil
+	return authorizations, nil
 }
 
 // DeleteUserData removes every OJ-owned row of one user on the ambient transaction

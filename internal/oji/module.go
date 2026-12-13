@@ -12,6 +12,7 @@ import (
 	ojimatrix "jufe-algo/internal/oji/internal/matrix"
 	ojirepo "jufe-algo/internal/oji/internal/repo"
 	ojirepodb "jufe-algo/internal/oji/internal/repo/db"
+	"jufe-algo/internal/platform/audit"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/db"
 	"jufe-algo/internal/platform/ids"
@@ -23,6 +24,10 @@ type Deps struct {
 	Sessions ojihttp.SessionReader
 	Roles    ojihttp.RoleReader
 	Logger   *slog.Logger
+	// Audit is the ADM audit writer (nil tolerated; failures only warn). Unbind,
+	// rebind and plugin-authorization changes write one ops.operation_logs row each
+	// so a hard delete stays traceable (ADR-009).
+	Audit audit.Writer
 	// Clock overrides the business clock (tests); nil keeps the system clock.
 	Clock clock.Clock
 
@@ -130,14 +135,14 @@ func New(deps Deps) *Module {
 	// ServerSync.EnqueueBind (W7-R59); the composition root reuses this instance.
 	serverSync := NewServerSync(deps.DB, deps.Ingest, deps.Enqueuer, deps.Logger)
 	binding := app.NewService(accounts, deps.DB, clock.System{}, ids.New(clock.System{}),
-		deps.Purger, serverSync)
+		deps.Purger, serverSync, deps.Audit, deps.Logger)
 
 	jobs := NewSyncJobService(deps.DB, deps.Enqueuer, deps.Logger)
 
 	// deps.DB is the composition root's TxRunner (platform/db): CreateGrant and
 	// Exchange serialize on the (user, platform) advisory lock inside it.
 	pluginAuth := app.NewPluginAuthService(ojirepo.NewPluginRepo(deps.DB.Pool()), deps.DB,
-		clock.System{}, ids.New(clock.System{}), deps.Logger)
+		clock.System{}, ids.New(clock.System{}), deps.Audit, deps.Logger)
 
 	syncRepo := ojirepo.NewPluginSyncRepo(deps.DB.Pool())
 	pluginSync := app.NewPluginSyncService(syncRepo, syncRepo, deps.PageIngest, deps.DB,

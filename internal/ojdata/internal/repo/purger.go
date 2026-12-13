@@ -41,23 +41,30 @@ WHERE p.contest_id = c.id AND p.user_id = $1 AND c.platform = $2`,
 //
 // Every statement filters user_id AND platform, so a purge can never touch
 // another user's or another platform's data. Zero rows affected is success.
-func (r *Repo) PurgePlatformData(ctx context.Context, userID string, platform string) error {
+//
+// It returns the number of deletion rows removed from ojdata.submissions (the first
+// statement), which OJI records in the unbind audit row.
+func (r *Repo) PurgePlatformData(ctx context.Context, userID string, platform string) (int64, error) {
 	uid, err := uuid.Parse(userID)
 	if err != nil {
-		return fmt.Errorf("ojdata: purge user id %q: %w", userID, err)
+		return 0, fmt.Errorf("ojdata: purge user id %q: %w", userID, err)
 	}
-	exec := func(sql string) error {
+	exec := func(sql string) (int64, error) {
 		if ambient, ok := tx.FromContext(ctx); ok {
-			_, err := ambient.Exec(ctx, sql, uid, platform)
-			return err
+			tag, err := ambient.Exec(ctx, sql, uid, platform)
+			return tag.RowsAffected(), err
 		}
-		_, err := r.pool.Exec(ctx, sql, uid, platform)
-		return err
+		tag, err := r.pool.Exec(ctx, sql, uid, platform)
+		return tag.RowsAffected(), err
 	}
-	for _, statement := range purgeStatements {
-		if err := exec(statement); err != nil {
-			return fmt.Errorf("ojdata: purge platform data: %w", err)
+	submissions, err := exec(purgeStatements[0])
+	if err != nil {
+		return 0, fmt.Errorf("ojdata: purge platform data: %w", err)
+	}
+	for _, statement := range purgeStatements[1:] {
+		if _, err := exec(statement); err != nil {
+			return 0, fmt.Errorf("ojdata: purge platform data: %w", err)
 		}
 	}
-	return nil
+	return submissions, nil
 }

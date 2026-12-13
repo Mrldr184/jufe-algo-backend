@@ -50,6 +50,9 @@ type fakeBindingRepo struct {
 	states   map[string]app.SyncState
 	marks    []bindingCall
 	markErr  error
+	// pluginAuthorizations is the count DeletePluginData reports; the audit test
+	// asserts the unbind row carries it.
+	pluginAuthorizations int64
 }
 
 func newFakeBindingRepo() *fakeBindingRepo {
@@ -145,7 +148,9 @@ func (r *fakeBindingRepo) Delete(_ context.Context, account app.Account) error {
 	return app.ErrAccountNotFound
 }
 
-func (r *fakeBindingRepo) DeletePluginData(context.Context, string, string) error { return nil }
+func (r *fakeBindingRepo) DeletePluginData(context.Context, string, string) (int64, error) {
+	return r.pluginAuthorizations, nil
+}
 
 // bindingSnapshot is the fake repo state a failed unit of work must discard.
 type bindingSnapshot struct {
@@ -199,7 +204,7 @@ func (s *bindSyncSpy) EnqueueBind(_ context.Context, userID, platform string) (b
 
 func newBindingService(repo *fakeBindingRepo, enqueuer app.BindSyncEnqueuer) *app.Service {
 	return app.NewService(repo, bindingTx{repo: repo}, fakeClock{now: bindingNow},
-		&fakeIDs{next: uuid.MustParse(bindingID)}, nil, enqueuer)
+		&fakeIDs{next: uuid.MustParse(bindingID)}, nil, enqueuer, nil, testLogger())
 }
 
 func TestCreateEnrolsFirstFullSyncForServerPlatform(t *testing.T) {
