@@ -25,6 +25,11 @@
 | `PLUGIN_MIN_PROTOCOL` | `1` | 插件协议最低版本（426 闸门）。 |
 | `UPLOAD_DIR` | `$DATA_DIR/uploads` | CUL 独占（文化图片）。 |
 | `EXPORT_DIR` | `$DATA_DIR/exports` | EXP 独占（导出 ZIP）。 |
+| `CULTURE_ASSET_GC_ENABLED` | `true` | 文化图片孤儿清理作业开关（08 §2.13-4 / ADR-031）；`false` 只是不起后台协程，接口照常服务。 |
+| `CULTURE_ASSET_GC_DRY_RUN` | `false` | 预演：只统计候选、不删行也不删文件（每轮只跑一批就停）。 |
+| `CULTURE_ASSET_GC_INTERVAL` | `12h` | 两轮清理的间隔（Go duration，如 `6h`）；范围 `1h`..`24h`，越界 fail-fast。首轮在启动后一个周期。 |
+| `CULTURE_ASSET_GC_GRACE` | `24h` | 宽限期：`created_at` 早于 `now-grace` 的孤儿才可回收，保护「刚上传、还没选进文章」的图；范围 `0`..`720h`。 |
+| `CULTURE_ASSET_GC_BATCH` | `200` | 单事务批大小（单次清理最多 50 批，剩余留给下一轮）；范围 `1`..`1000`，越界 fail-fast。 |
 | `DB_MAX_CONNS` | `10` | pgxpool 最大连接数（W1-B04）。 |
 | `DB_MIN_CONNS` | `1` | pgxpool 最小空闲连接；必须 ≤ MAX。 |
 | `DB_LOCK_TIMEOUT` | `4s` | 池级 `lock_timeout`（03 §1.2 要求 3~5s）；范围 1s~30s。 |
