@@ -87,6 +87,7 @@ CREATE TABLE oj.source_health (
     checked_at timestamp with time zone,
     consecutive_empty integer DEFAULT 0 NOT NULL,
     last_error text,
+    consecutive_failed integer DEFAULT 0 NOT NULL,
     CONSTRAINT ck_source_health_platform CHECK ((platform = ANY (ARRAY['CODEFORCES'::text, 'ATCODER'::text, 'NOWCODER'::text, 'LUOGU'::text, 'QOJ'::text, 'LEETCODE'::text]))),
     CONSTRAINT ck_source_health_status CHECK ((status = ANY (ARRAY['ok'::text, 'stale'::text, 'unknown'::text])))
 );

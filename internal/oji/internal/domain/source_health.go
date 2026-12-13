@@ -34,9 +34,14 @@ const (
 const (
 	sourceMessageStaleEmpty = "上游连续 %d 次返回空窗口，数据源疑似停更。"
 	sourceMessageStaleLag   = "上游最新数据滞后超过阈值，数据源疑似停更。"
+	sourceMessageStaleProbe = "上游探测连续 %d 次失败，数据源疑似停更。"
+	// 停更理由后面必须能看出「上次有数据」是什么时候：空窗口/失败都不产生可用的
+	// 上游时间，只能引用上一次真实观测。
+	sourceClauseLastData = "上次有数据：%s。"
+	sourceClauseNoData   = "至今未观测到上游数据。"
 )
 
-// SourceHealthConfig 是闸门的四个阈值；零值经 Normalize 补默认值。
+// SourceHealthConfig 是闸门的阈值与节奏；零值经 Normalize 补默认值。
 type SourceHealthConfig struct {
 	// Window：探测窗口，向上游要「now-Window 之后」的全局数据。
 	Window time.Duration
@@ -44,20 +49,26 @@ type SourceHealthConfig struct {
 	LagThreshold time.Duration
 	// EmptyThreshold：连续空窗口达到它就判 stale。
 	EmptyThreshold int
+	// FailureThreshold：连续探测失败达到它就判 stale（探测成功即清零）。
+	// 「一直探不通」与「探通了但没数据」都是停更的证据，但失败本身只记 unknown，
+	// 要连续失败到阈值才升级——单次超时不能把同步停掉。
+	FailureThreshold int
 	// ProbeInterval：同一平台两次探测的最小间隔（外部请求频率上限）。
 	// 0/负值按默认 1h 处理：忘了配置不能变成「每个作业探一次」。
 	ProbeInterval time.Duration
 }
 
-// DefaultSourceHealthConfig 是生产默认值：2h 窗口 / 6h 滞后 / 连续 3 次空 / 1h 探测间隔。
+// DefaultSourceHealthConfig 是生产默认值：2h 窗口 / 6h 滞后 / 连续 3 次空或失败 / 1h 探测间隔。
 //
-// 6h 对齐同步周期（SyncDueWindow），1h 保证「每轮或每小时最多一次探测」。
+// 6h 对齐同步周期（SyncDueWindow），1h 保证「每轮或每小时最多一次探测」；
+// 周期扫描每小时一轮，因此接线的平台每 1~2h 必定被探一次（见 app.SourceHealthService.Refresh）。
 func DefaultSourceHealthConfig() SourceHealthConfig {
 	return SourceHealthConfig{
-		Window:         2 * time.Hour,
-		LagThreshold:   6 * time.Hour,
-		EmptyThreshold: 3,
-		ProbeInterval:  time.Hour,
+		Window:           2 * time.Hour,
+		LagThreshold:     6 * time.Hour,
+		EmptyThreshold:   3,
+		FailureThreshold: 3,
+		ProbeInterval:    time.Hour,
 	}
 }
 
@@ -72,6 +83,9 @@ func (c SourceHealthConfig) Normalize() SourceHealthConfig {
 	}
 	if c.EmptyThreshold < 1 {
 		c.EmptyThreshold = defaults.EmptyThreshold
+	}
+	if c.FailureThreshold < 1 {
+		c.FailureThreshold = defaults.FailureThreshold
 	}
 	if c.ProbeInterval <= 0 {
 		c.ProbeInterval = defaults.ProbeInterval
@@ -89,6 +103,8 @@ type SourceHealth struct {
 	CheckedAt *time.Time
 	// ConsecutiveEmpty 是连续空窗口次数（观测到数据即清零）。
 	ConsecutiveEmpty int
+	// ConsecutiveFailed 是连续探测失败次数（探通一次即清零）。
+	ConsecutiveFailed int
 	// LastError 是最近一次探测失败或停更判定的固定文案；nil = 无异常。
 	LastError *string
 }
@@ -120,23 +136,40 @@ type SourceObservation struct {
 
 // EvaluateSourceHealth folds one observation into the next stored state.
 //
-// 判定顺序（08 §2.7-8）：探测失败 → unknown（保留上次时间与连续空计数）；
-// 空窗口 → 连续空 +1，达阈值或既有最新数据滞后超阈值即 stale；
-// 有数据 → 清零连续空，最新数据滞后超阈值即 stale，否则 ok。
+// 判定顺序（08 §2.7-8）：探测失败 → unknown（保留上次时间与连续空计数），连续失败达阈值
+// 才升 stale；空窗口 → 连续空 +1，达阈值或既有最新数据滞后超阈值即 stale；
+// 有数据 → 清零两个连续计数，最新数据滞后超阈值即 stale，否则 ok。
+// **任何路径都写 checked_at**：那是「探测有没有在跑」的唯一证据，失败也必须刷新。
 func EvaluateSourceHealth(prev SourceHealth, obs SourceObservation, now time.Time, cfg SourceHealthConfig) SourceHealth {
 	cfg = cfg.Normalize()
 	checkedAt := now.UTC()
 	next := prev
 	next.CheckedAt = &checkedAt
 	if obs.Failure != "" {
-		next.Status = SourceStatusUnknown
-		next.LastError = messagePtr(obs.Failure)
-		return next
+		return evaluateProbeFailure(prev, next, obs, cfg)
 	}
+	// 探通了（不管有没有数据）：失败计数清零。
+	next.ConsecutiveFailed = 0
 	if obs.Rows <= 0 || obs.Newest.IsZero() {
 		return evaluateEmptyWindow(prev, next, checkedAt, cfg)
 	}
 	return evaluateObserved(next, obs, checkedAt, cfg)
+}
+
+// evaluateProbeFailure handles a probe that never reached the source (timeout /
+// non-200 / unparsable body).
+func evaluateProbeFailure(prev, next SourceHealth, obs SourceObservation, cfg SourceHealthConfig) SourceHealth {
+	next.ConsecutiveFailed = prev.ConsecutiveFailed + 1
+	if next.ConsecutiveFailed < cfg.FailureThreshold {
+		// 单次探不懂不等于停更：状态保持 unknown，同步照常抓，失败原因先落库。
+		next.Status = SourceStatusUnknown
+		next.LastError = messagePtr(obs.Failure)
+		return next
+	}
+	next.Status = SourceStatusStale
+	next.LastError = messagePtr(fmt.Sprintf(sourceMessageStaleProbe, next.ConsecutiveFailed) +
+		lastDataClause(next.LastUpstreamAt))
+	return next
 }
 
 // evaluateEmptyWindow handles a probe that reached the source but saw no rows.
@@ -146,10 +179,11 @@ func evaluateEmptyWindow(prev, next SourceHealth, now time.Time, cfg SourceHealt
 	switch {
 	case next.ConsecutiveEmpty >= cfg.EmptyThreshold:
 		next.Status = SourceStatusStale
-		next.LastError = messagePtr(fmt.Sprintf(sourceMessageStaleEmpty, next.ConsecutiveEmpty))
+		next.LastError = messagePtr(fmt.Sprintf(sourceMessageStaleEmpty, next.ConsecutiveEmpty) +
+			lastDataClause(next.LastUpstreamAt))
 	case next.LastUpstreamAt != nil && now.Sub(*next.LastUpstreamAt) > cfg.LagThreshold:
 		next.Status = SourceStatusStale
-		next.LastError = messagePtr(sourceMessageStaleLag)
+		next.LastError = messagePtr(sourceMessageStaleLag + lastDataClause(next.LastUpstreamAt))
 	case next.LastUpstreamAt != nil:
 		// 阈值内还有空窗口是正常的（上游可能确实没人提交）：保持 ok。
 		next.Status = SourceStatusOK
@@ -169,12 +203,21 @@ func evaluateObserved(next SourceHealth, obs SourceObservation, now time.Time, c
 	next.LastUpstreamAt = &newest
 	if now.Sub(newest) > cfg.LagThreshold {
 		next.Status = SourceStatusStale
-		next.LastError = messagePtr(sourceMessageStaleLag)
+		next.LastError = messagePtr(sourceMessageStaleLag + lastDataClause(next.LastUpstreamAt))
 		return next
 	}
 	next.Status = SourceStatusOK
 	next.LastError = nil
 	return next
+}
+
+// lastDataClause appends 「上次有数据：<ts>」 to every staleness reason. A stale source
+// must say since when it has been silent; nil means nothing was ever observed.
+func lastDataClause(last *time.Time) string {
+	if last == nil {
+		return sourceClauseNoData
+	}
+	return fmt.Sprintf(sourceClauseLastData, last.UTC().Format(time.RFC3339))
 }
 
 // messagePtr pins one compiled message for storage.

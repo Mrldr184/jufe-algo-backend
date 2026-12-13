@@ -40,18 +40,19 @@ func (r *SourceHealthRepo) GetSourceHealth(ctx context.Context, platform string)
 	if err != nil {
 		return domain.SourceHealth{}, false, fmt.Errorf("oji: get source health: %w", err)
 	}
-	return sourceHealthFromRow(row), true, nil
+	return sourceHealthFromGetRow(row), true, nil
 }
 
 // UpsertSourceHealth writes the absolute state of one platform (insert or update).
 func (r *SourceHealthRepo) UpsertSourceHealth(ctx context.Context, state domain.SourceHealth) error {
 	if err := r.queries(ctx).UpsertSourceHealth(ctx, ojirepo.UpsertSourceHealthParams{
-		Platform:         state.Platform,
-		Status:           string(state.Status),
-		LastUpstreamAt:   state.LastUpstreamAt,
-		CheckedAt:        state.CheckedAt,
-		ConsecutiveEmpty: int32(state.ConsecutiveEmpty),
-		LastError:        optionalText(state.LastError),
+		Platform:          state.Platform,
+		Status:            string(state.Status),
+		LastUpstreamAt:    state.LastUpstreamAt,
+		CheckedAt:         state.CheckedAt,
+		ConsecutiveEmpty:  int32(state.ConsecutiveEmpty),
+		ConsecutiveFailed: int32(state.ConsecutiveFailed),
+		LastError:         optionalText(state.LastError),
 	}); err != nil {
 		return fmt.Errorf("oji: upsert source health: %w", err)
 	}
@@ -66,19 +67,36 @@ func (r *SourceHealthRepo) ListSourceHealth(ctx context.Context) ([]domain.Sourc
 	}
 	out := make([]domain.SourceHealth, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, sourceHealthFromRow(row))
+		out = append(out, sourceHealthFromListRow(row))
 	}
 	return out, nil
 }
 
-// sourceHealthFromRow maps one generated row onto the domain value.
-func sourceHealthFromRow(row ojirepo.OjSourceHealth) domain.SourceHealth {
+// sourceHealthFromGetRow maps the single-row projection onto the domain value.
+//
+// sqlc 为 :one / :many 各生成一个具名行结构（列顺序与表不同），字段逐项一致；
+// 这里保持两个薄映射，避免为一个七列投影再引一层抽象。
+func sourceHealthFromGetRow(row ojirepo.GetSourceHealthRow) domain.SourceHealth {
 	return domain.SourceHealth{
-		Platform:         row.Platform,
-		Status:           domain.SourceStatus(row.Status),
-		LastUpstreamAt:   row.LastUpstreamAt,
-		CheckedAt:        row.CheckedAt,
-		ConsecutiveEmpty: int(row.ConsecutiveEmpty),
-		LastError:        textPtr(row.LastError),
+		Platform:          row.Platform,
+		Status:            domain.SourceStatus(row.Status),
+		LastUpstreamAt:    row.LastUpstreamAt,
+		CheckedAt:         row.CheckedAt,
+		ConsecutiveEmpty:  int(row.ConsecutiveEmpty),
+		ConsecutiveFailed: int(row.ConsecutiveFailed),
+		LastError:         textPtr(row.LastError),
+	}
+}
+
+// sourceHealthFromListRow maps one list projection row onto the domain value.
+func sourceHealthFromListRow(row ojirepo.ListSourceHealthRow) domain.SourceHealth {
+	return domain.SourceHealth{
+		Platform:          row.Platform,
+		Status:            domain.SourceStatus(row.Status),
+		LastUpstreamAt:    row.LastUpstreamAt,
+		CheckedAt:         row.CheckedAt,
+		ConsecutiveEmpty:  int(row.ConsecutiveEmpty),
+		ConsecutiveFailed: int(row.ConsecutiveFailed),
+		LastError:         textPtr(row.LastError),
 	}
 }

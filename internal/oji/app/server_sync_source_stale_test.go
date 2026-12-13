@@ -29,6 +29,11 @@ func (g *fakeSourceGate) Check(context.Context, string) (domain.SourceHealth, er
 	return g.reading, g.err
 }
 
+// Refresh is the periodic sweep; these tests drive the gate through Check only.
+func (g *fakeSourceGate) Refresh(context.Context) (app.SourceRefreshReport, error) {
+	return app.SourceRefreshReport{}, nil
+}
+
 // gatedRig builds the pipeline with one freshness gate and one CodeForces fetcher.
 func gatedRig(t *testing.T, gate app.SourceHealthGate) (*pipelineRig, *pipelineFetcher) {
 	t.Helper()
@@ -178,6 +183,11 @@ func (g *staleAtCoderGate) Check(_ context.Context, platform string) (domain.Sou
 		status = domain.SourceStatusStale
 	}
 	return domain.SourceHealth{Platform: platform, Status: status}, nil
+}
+
+// Refresh is the periodic sweep; not exercised here.
+func (g *staleAtCoderGate) Refresh(context.Context) (app.SourceRefreshReport, error) {
+	return app.SourceRefreshReport{}, nil
 }
 
 // derefString flattens an optional string for test diagnostics.

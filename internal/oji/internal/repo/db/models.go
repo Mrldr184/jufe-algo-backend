@@ -87,12 +87,13 @@ type OjPluginSyncSession struct {
 }
 
 type OjSourceHealth struct {
-	Platform         string      `json:"platform"`
-	Status           string      `json:"status"`
-	LastUpstreamAt   *time.Time  `json:"last_upstream_at"`
-	CheckedAt        *time.Time  `json:"checked_at"`
-	ConsecutiveEmpty int32       `json:"consecutive_empty"`
-	LastError        pgtype.Text `json:"last_error"`
+	Platform          string      `json:"platform"`
+	Status            string      `json:"status"`
+	LastUpstreamAt    *time.Time  `json:"last_upstream_at"`
+	CheckedAt         *time.Time  `json:"checked_at"`
+	ConsecutiveEmpty  int32       `json:"consecutive_empty"`
+	LastError         pgtype.Text `json:"last_error"`
+	ConsecutiveFailed int32       `json:"consecutive_failed"`
 }
 
 type OjSyncJob struct {

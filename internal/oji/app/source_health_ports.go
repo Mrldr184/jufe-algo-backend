@@ -65,7 +65,13 @@ type SourceHealthStore interface {
 	ListSourceHealth(ctx context.Context) ([]domain.SourceHealth, error)
 }
 
-// SourceHealthGate is the narrow seam the sync pipeline uses: 抓取前问一句「上游还在更新吗」。
+// SourceHealthGate is the narrow seam the sync pipeline uses：抓取前问一句「上游还在更新吗」，
+// 周期扫描里再把每个接线平台推一轮（08 §2.7-8）。
+//
+// 两个方法都按 ProbeInterval 节流：一个平台每小时内最多一次上游请求，
+// 作业数/用户数与扫描频率都不放大外部请求。
 type SourceHealthGate interface {
 	Check(ctx context.Context, platform string) (domain.SourceHealth, error)
+	// Refresh probes every wired platform once per sweep,独立于任何作业与用户。
+	Refresh(ctx context.Context) (SourceRefreshReport, error)
 }

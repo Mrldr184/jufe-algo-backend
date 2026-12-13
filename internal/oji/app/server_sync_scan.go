@@ -47,6 +47,24 @@ func (s *ServerSync) ScanDue(ctx context.Context) (int, error) {
 	return created, nil
 }
 
+// RefreshSources probes every wired upstream source once per scan round (08 §2.7-8).
+//
+// 与「有没有到期账号」无关：闸门失效的原因正是只有作业触发才探——一次成功但 0 条
+// 的抓取会把账号从到期集合里挪走 6h，探测跟着退化成每 6h 一次，连续空计数到不了
+// 阈值。周期扫描（每小时）固定推一轮，checked_at 才真的会刷新。
+func (s *ServerSync) RefreshSources(ctx context.Context) error {
+	if s.d.Sources == nil {
+		return nil
+	}
+	report, err := s.d.Sources.Refresh(ctx)
+	// 每轮都记：缺这一行 = 探测没跑，与「跑了但空/失败」区分开。
+	s.d.Logger.InfoContext(ctx, "oji: upstream freshness round",
+		"platforms", report.Platforms, "probed", report.Probed, "observed", report.Observed,
+		"empty", report.Empty, "failed", report.Failed, "stale", report.Stale)
+	// Refresh 已经带上平台级上下文（读/写哪一行失败）；这里不再包一层同义前缀。
+	return err
+}
+
 // RescanQueued re-enqueues QUEUED jobs that lost their River job (compensation).
 func (s *ServerSync) RescanQueued(ctx context.Context) (int, error) {
 	if s.d.Enqueuer == nil {
