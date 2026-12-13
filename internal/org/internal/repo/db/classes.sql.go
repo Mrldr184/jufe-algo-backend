@@ -7,6 +7,7 @@ package orgrepo
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -52,12 +53,32 @@ func (q *Queries) CreateClass(ctx context.Context, arg CreateClassParams) (OrgCl
 }
 
 const getClassByID = `-- name: GetClassByID :one
-SELECT id, type, name, college, major, status, created_at, updated_at FROM org.classes WHERE id = $1::uuid
+SELECT c.id, c.type, c.name, c.college, c.major, c.status, c.created_at, c.updated_at,
+       CASE c.type
+         WHEN 'ADMIN' THEN (SELECT count(*) FROM org.students s WHERE s.admin_class_id = c.id)
+         ELSE (SELECT count(*) FROM org.students s WHERE s.elective_class_id = c.id)
+       END::bigint AS member_count
+FROM org.classes c
+WHERE c.id = $1::uuid
 `
 
-func (q *Queries) GetClassByID(ctx context.Context, id uuid.UUID) (OrgClass, error) {
+type GetClassByIDRow struct {
+	ID          uuid.UUID `json:"id"`
+	Type        string    `json:"type"`
+	Name        string    `json:"name"`
+	College     string    `json:"college"`
+	Major       string    `json:"major"`
+	Status      string    `json:"status"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+	MemberCount int64     `json:"member_count"`
+}
+
+// member_count 按契约口径统计 org.students 的对应班级列（含未认领/离校/毕业的名单学生）：
+// ADMIN 班看 admin_class_id、ELECTIVE 班看 elective_class_id（contract: Class.member_count）。
+func (q *Queries) GetClassByID(ctx context.Context, id uuid.UUID) (GetClassByIDRow, error) {
 	row := q.db.QueryRow(ctx, getClassByID, id)
-	var i OrgClass
+	var i GetClassByIDRow
 	err := row.Scan(
 		&i.ID,
 		&i.Type,
@@ -67,6 +88,7 @@ func (q *Queries) GetClassByID(ctx context.Context, id uuid.UUID) (OrgClass, err
 		&i.Status,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.MemberCount,
 	)
 	return i, err
 }
@@ -103,10 +125,15 @@ func (q *Queries) GetClassByTypeAndName(ctx context.Context, arg GetClassByTypeA
 }
 
 const listClasses = `-- name: ListClasses :many
-SELECT id, type, name, college, major, status, created_at, updated_at FROM org.classes
-WHERE ($1::text IS NULL OR type = $1::text)
-  AND ($2::text IS NULL OR status = $2::text)
-ORDER BY name ASC, id ASC
+SELECT c.id, c.type, c.name, c.college, c.major, c.status, c.created_at, c.updated_at,
+       CASE c.type
+         WHEN 'ADMIN' THEN (SELECT count(*) FROM org.students s WHERE s.admin_class_id = c.id)
+         ELSE (SELECT count(*) FROM org.students s WHERE s.elective_class_id = c.id)
+       END::bigint AS member_count
+FROM org.classes c
+WHERE ($1::text IS NULL OR c.type = $1::text)
+  AND ($2::text IS NULL OR c.status = $2::text)
+ORDER BY c.name ASC, c.id ASC
 `
 
 type ListClassesParams struct {
@@ -114,16 +141,29 @@ type ListClassesParams struct {
 	Status pgtype.Text `json:"status"`
 }
 
+type ListClassesRow struct {
+	ID          uuid.UUID `json:"id"`
+	Type        string    `json:"type"`
+	Name        string    `json:"name"`
+	College     string    `json:"college"`
+	Major       string    `json:"major"`
+	Status      string    `json:"status"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+	MemberCount int64     `json:"member_count"`
+}
+
 // 管理端列表：type 为空表示全部；status 为空表示全部；按名称排序。
-func (q *Queries) ListClasses(ctx context.Context, arg ListClassesParams) ([]OrgClass, error) {
+// member_count 与 GetClassByID 同口径，一次查询带出，避免列表 N+1。
+func (q *Queries) ListClasses(ctx context.Context, arg ListClassesParams) ([]ListClassesRow, error) {
 	rows, err := q.db.Query(ctx, listClasses, arg.Type, arg.Status)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []OrgClass{}
+	items := []ListClassesRow{}
 	for rows.Next() {
-		var i OrgClass
+		var i ListClassesRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Type,
@@ -133,6 +173,7 @@ func (q *Queries) ListClasses(ctx context.Context, arg ListClassesParams) ([]Org
 			&i.Status,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.MemberCount,
 		); err != nil {
 			return nil, err
 		}

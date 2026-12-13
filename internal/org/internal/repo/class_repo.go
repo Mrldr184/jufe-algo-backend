@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
@@ -56,7 +58,7 @@ func (r *ClassRepo) Get(ctx context.Context, id string) (domain.Class, error) {
 	if err != nil {
 		return domain.Class{}, fmt.Errorf("org: get class: %w", err)
 	}
-	return toClass(row), nil
+	return toClassDetail(row), nil
 }
 
 // GetByTypeAndName finds an ACTIVE-preferred class by (type, lower(name)).
@@ -82,7 +84,7 @@ func (r *ClassRepo) List(ctx context.Context, classType, status string) ([]domai
 	}
 	out := make([]domain.Class, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, toClass(row))
+		out = append(out, toClassListed(row))
 	}
 	return out, nil
 }
@@ -120,10 +122,34 @@ func (r *ClassRepo) SetStatus(ctx context.Context, id, status string) (domain.Cl
 }
 
 func toClass(row orgrepo.OrgClass) domain.Class {
+	return toClassCounted(row.ID, row.Type, row.Name, row.College, row.Major, row.Status, 0,
+		row.CreatedAt, row.UpdatedAt)
+}
+
+// toClassListed maps one ListClasses row (member_count from its aggregate).
+func toClassListed(row orgrepo.ListClassesRow) domain.Class {
+	return toClassCounted(row.ID, row.Type, row.Name, row.College, row.Major, row.Status,
+		row.MemberCount, row.CreatedAt, row.UpdatedAt)
+}
+
+// toClassDetail maps one GetClassByID row (member_count from its aggregate).
+func toClassDetail(row orgrepo.GetClassByIDRow) domain.Class {
+	return toClassCounted(row.ID, row.Type, row.Name, row.College, row.Major, row.Status,
+		row.MemberCount, row.CreatedAt, row.UpdatedAt)
+}
+
+// toClassCounted maps the columns org.classes shares with every row shape.
+//
+// Write queries (Create/Update/SetStatus) do not aggregate students; callers
+// that expose them fill MemberCount from the read they already did in the same
+// transaction (app.ClassService.Update).
+func toClassCounted(id uuid.UUID, classType, name, college, major, status string,
+	memberCount int64, createdAt, updatedAt time.Time) domain.Class {
 	return domain.Class{
-		ID: uuidString(row.ID), Type: row.Type, Name: row.Name,
-		College: row.College, Major: row.Major, Status: row.Status,
-		CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
+		ID: uuidString(id), Type: classType, Name: name,
+		College: college, Major: major, Status: status,
+		MemberCount: int(memberCount),
+		CreatedAt:   createdAt, UpdatedAt: updatedAt,
 	}
 }
 
