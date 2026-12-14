@@ -15,7 +15,7 @@
       "description": null,
       "hidden": false,
       "key": "ten-ac",
-      "progress": 10,
+      "progress": 5,
       "source": "ALGO",
       "target": 10,
       "title": "AC 小登",
@@ -402,7 +402,7 @@
       "key": "volume-king-trainee",
       "progress": 0,
       "source": null,
-      "target": 80,
+      "target": null,
       "title": "卷王预备役",
       "unlocked": false,
       "unlocked_at": null
@@ -479,7 +479,7 @@
       "key": "off-peak-master",
       "progress": 0,
       "source": null,
-      "target": 95,
+      "target": null,
       "title": "错峰高手",
       "unlocked": false,
       "unlocked_at": null

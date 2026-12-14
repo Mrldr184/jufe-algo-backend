@@ -122,7 +122,7 @@ func New(deps Deps) *Module {
 	handler := ojdatahttp.New(submissions, statistics, rankings, contests, resolve, deps.Principal, deps.Clock)
 	return &Module{Handler: handler, Purger: store, TeamStats: &TeamStatsOJDHandler{inner: ojdatahttp.NewTeamStatsHandler(teamStats, deps.Principal)},
 		ClassStats:   &ClassStatsOJDHandler{inner: ojdatahttp.NewClassStatsHandler(classStats, deps.Principal)},
-		ClassMembers: deps.ClassMembers, Achievements: &AchievementOJDHandler{inner: ojdatahttp.NewAchievementHandler(achievements, achievementProgress, deps.Principal)},
+		ClassMembers: deps.ClassMembers, Achievements: &AchievementOJDHandler{inner: ojdatahttp.NewAchievementHandler(achievements, achievementProgress, deps.Principal, deps.Logger)},
 		Export:          app.NewExportService(store),
 		Private:         newPrivateOJDHandler(handler),
 		RankingWorker:   worker.NewRankingWorker(rankings, deps.Logger),

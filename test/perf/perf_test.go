@@ -115,7 +115,10 @@ func TestPerformanceBaseline(t *testing.T) {
 		{"class-statistics", "/api/classes/" + stack.classIDs[0] + "/statistics", budgetClass, perfIterations},
 		{"team-statistics", "/api/teams/" + stack.teamIDs[0] + "/statistics", budgetTeam, perfIterations},
 		// 成就读时进度（未解锁项现算）：一次请求 = 1 条解锁查询 + 4 条单用户 Signals 输入
-		// + 48 条纯规则；这里量的是含 SQL/JSON 的完整 HTTP 往返。
+		// + 48 条纯规则；这里量的是含 SQL/JSON 的完整 HTTP 往返。门禁只兜数量级退化：
+		// 预算有 ~15 倍余量、夹具也没有重度用户（每人 400 条提交，不是 1 万+），所以
+		// v_platform_totals 失去 user_id 下推、退化成全表聚合这类变化未必会被拦住——
+		// 它不能当作「性能没退化」的证明。
 		{"achievements-read-time-progress", "/api/achievements", budgetAchievements, perfIterations},
 		{"ranking-global-career", "/api/rankings?scope=GLOBAL&period=CAREER&limit=50", budgetRanking, perfIterations},
 		{"ranking-global-week", "/api/rankings?scope=GLOBAL&period=WEEK&limit=50", budgetRanking, perfIterations},
