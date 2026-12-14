@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
 func (f *w4PermFixture) qaDoWithHeaders(t *testing.T, key, method, path string, body any, headers map[string]string) (*http.Response, []byte) {
@@ -280,8 +282,22 @@ func TestQABEntryNoRateLimitAndExportQuota(t *testing.T) {
 		map[string]any{"target_type": "USER", "format": "CSV"},
 		map[string]string{"Idempotency-Key": "qa-b-export-1"})
 	requireW4Status(t, first, firstBody, http.StatusAccepted)
-	second, secondBody := f.qaDoWithHeaders(t, "leader", http.MethodPost, "/api/export-jobs",
+
+	// 409 的前置条件必须由数据给定，不能靠两次请求的先后：真实 worker 处理一个 0 行导出
+	// 与第二次请求同为毫秒级，先跑完就落进「无进行中作业」的合法分支（08 §2.15-4 只拦
+	// QUEUED/RUNNING）。这里直接落一条 QUEUED 行——没有 River 作业，worker 永远不会领走。
+	inflightID := uuid.NewString()
+	f.exec(t, "INSERT INTO export.export_jobs (id, requester_id, target_type, format, package_format, status) VALUES ($1::uuid,$2::uuid,'USER','CSV','SINGLE_FILE','QUEUED')",
+		inflightID, f.users.member)
+	second, secondBody := f.qaDoWithHeaders(t, "member", http.MethodPost, "/api/export-jobs",
 		map[string]any{"target_type": "USER", "format": "CSV"},
 		map[string]string{"Idempotency-Key": "qa-b-export-2"})
 	requireW4Problem(t, second, secondBody, http.StatusConflict, "FAILED_PRECONDITION")
+
+	// 配额是「进行中」而不是「创建过就永久占位」：作业结束后同一用户可再次创建。
+	f.exec(t, "UPDATE export.export_jobs SET status='SUCCEEDED', finished_at=now() WHERE id=$1::uuid", inflightID)
+	third, thirdBody := f.qaDoWithHeaders(t, "member", http.MethodPost, "/api/export-jobs",
+		map[string]any{"target_type": "USER", "format": "CSV"},
+		map[string]string{"Idempotency-Key": "qa-b-export-3"})
+	requireW4Status(t, third, thirdBody, http.StatusAccepted)
 }
