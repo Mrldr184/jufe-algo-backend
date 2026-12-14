@@ -72,3 +72,60 @@ func itoa(value int) string {
 	}
 	return "10"
 }
+
+// TestApplyDistributionUniqueMaxOnly 锁定 G#41/#42 的「第一 = 唯一最大」口径：
+// 唯一最大者解锁；两人 / 三人并列最大都不解锁；无人提交不解锁。
+func TestApplyDistributionUniqueMaxOnly(t *testing.T) {
+	cases := []struct {
+		name        string
+		dailyWA     []int
+		todaySubmit []int
+		want        []bool
+	}{
+		{"unique-max", []int{20, 5, 0}, []int{30, 10, 0}, []bool{true, false, false}},
+		{"two-way-tie", []int{20, 20, 5}, []int{30, 30, 0}, []bool{false, false, false}},
+		{"three-way-tie", []int{20, 20, 20}, []int{30, 30, 30}, []bool{false, false, false}},
+		{"nobody-submitted", []int{0, 0, 0}, []int{0, 0, 0}, []bool{false, false, false}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			all := make([]Facts, 0, len(tc.dailyWA))
+			for i := range tc.dailyWA {
+				all = append(all, Facts{UserID: "u" + itoa(i),
+					MaxDailyWA: tc.dailyWA[i], TodaySubmit: tc.todaySubmit[i]})
+			}
+			out := ApplyDistribution(all)
+			for i := range out {
+				if out[i].SiteDailyWAFirst != tc.want[i] {
+					t.Errorf("user %d: SiteDailyWAFirst = %v, want %v", i, out[i].SiteDailyWAFirst, tc.want[i])
+				}
+				if out[i].SiteTodaySubmitFirst != tc.want[i] {
+					t.Errorf("user %d: SiteTodaySubmitFirst = %v, want %v", i, out[i].SiteTodaySubmitFirst, tc.want[i])
+				}
+				assertSiteFirstBadge(t, out[i], "site-redest-day", tc.want[i])
+				assertSiteFirstBadge(t, out[i], "today-volume-king", tc.want[i])
+			}
+		})
+	}
+}
+
+// assertSiteFirstBadge asserts one G#41/#42 badge's unlock flag plus the binary
+// progress that goes with it.
+func assertSiteFirstBadge(t *testing.T, signals achievement.Signals, key string, want bool) {
+	t.Helper()
+	def, ok := achievement.DefinitionByKey(key)
+	if !ok {
+		t.Fatalf("unknown rule %q", key)
+	}
+	unlocked, progress := def.Evaluate(signals)
+	if unlocked != want {
+		t.Errorf("%s: unlocked = %v, want %v", key, unlocked, want)
+	}
+	wantProgress := 0
+	if want {
+		wantProgress = 1
+	}
+	if progress != wantProgress {
+		t.Errorf("%s: progress = %d, want %d", key, progress, wantProgress)
+	}
+}

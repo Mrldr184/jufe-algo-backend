@@ -74,11 +74,13 @@ func ApplyDistribution(all []Facts) []achievement.Signals {
 	sort.Float64s(rateValues)
 	submitMedian := achievement.Median(submitValues)
 	rateMedian := achievement.Median(rateValues)
-	siteMaxDailyWA := maxDailyWA(all)
-	siteMaxTodaySubmit := maxTodaySubmit(all)
+	// 「第一」= 唯一最大：并列时谁都不解锁（G#41/#42）。先算全站唯一最大，
+	// 再逐人按 index 比较，不需要额外一次数据访问。
+	dailyWALeader := uniqueMaxIndex(all, func(facts Facts) int { return facts.MaxDailyWA })
+	todaySubmitLeader := uniqueMaxIndex(all, func(facts Facts) int { return facts.TodaySubmit })
 	uniqueMinutes := uniqueMinuteSignatures(all)
 	offPeak := offPeakDistances(all)
-	for _, facts := range all {
+	for i, facts := range all {
 		signals := facts.Signals
 		signals.NightAcPercentile = percentileOf(all, func(other Facts) float64 {
 			return float64(other.NightAC)
@@ -97,8 +99,8 @@ func ApplyDistribution(all []Facts) []achievement.Signals {
 		}
 		signals.OffPeakPercentile = percentileValue(offPeak[facts.UserID], offPeakValues, 21)
 		signals.UniqueAcMinute = uniqueMinutes[facts.UserID]
-		signals.SiteDailyWAFirst = facts.MaxDailyWA == siteMaxDailyWA && siteMaxDailyWA > 0
-		signals.SiteTodaySubmitFirst = facts.TodaySubmit == siteMaxTodaySubmit && siteMaxTodaySubmit > 0
+		signals.SiteDailyWAFirst = i == dailyWALeader
+		signals.SiteTodaySubmitFirst = i == todaySubmitLeader
 		signals.TodaySubmit = facts.TodaySubmit
 		signals.TodayAcRatePercentile = todayRatePercentile(all, facts)
 		out = append(out, signals)

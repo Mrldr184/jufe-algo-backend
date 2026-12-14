@@ -34,24 +34,24 @@ func percentileValue(target float64, values []float64, minSample int) float64 {
 	return percent
 }
 
-func maxDailyWA(all []Facts) int {
-	best := 0
-	for _, facts := range all {
-		if facts.MaxDailyWA > best {
-			best = facts.MaxDailyWA
+// uniqueMaxIndex returns the index of the sole site-wide maximum of one
+// distribution fact, or -1 when that maximum is shared or nobody is above zero.
+// G#41/#42 read 第一 as unique max: a tie unlocks nobody.
+func uniqueMaxIndex(all []Facts, value func(Facts) int) int {
+	best, leader, tied := 0, -1, false
+	for i, facts := range all {
+		candidate := value(facts)
+		switch {
+		case candidate > best:
+			best, leader, tied = candidate, i, false
+		case candidate == best && candidate > 0:
+			tied = true
 		}
 	}
-	return best
-}
-
-func maxTodaySubmit(all []Facts) int {
-	best := 0
-	for _, facts := range all {
-		if facts.TodaySubmit > best {
-			best = facts.TodaySubmit
-		}
+	if tied {
+		return -1
 	}
-	return best
+	return leader
 }
 
 // uniqueMinuteSignatures marks users whose AC-minute set is unique site-wide.

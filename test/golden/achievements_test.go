@@ -59,8 +59,8 @@ func TestAchievementsGolden(t *testing.T) {
 func TestAchievementsHiddenLockedDoNotLeakCondition(t *testing.T) {
 	stack := requireStack(t)
 	response := stack.getAchievements(t)
-	if response.RuleVersion != "2026-12-08-v1" {
-		t.Fatalf("rule_version = %q, want 2026-12-08-v1", response.RuleVersion)
+	if response.RuleVersion != "2026-12-14-v2" {
+		t.Fatalf("rule_version = %q, want 2026-12-14-v2", response.RuleVersion)
 	}
 	if len(response.Items) != 48 {
 		t.Fatalf("items = %d, want 48 (appendix G)", len(response.Items))
