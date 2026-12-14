@@ -112,6 +112,7 @@ L3 集成测试要真 PG，`-p 1` 串行；未设 `JUFE_TEST_POSTGRES_DSN` 时 s
 4. 不改生成物；生成物与契约同 PR。
 5. 不提交密钥；`deploy/.env`、Token、Cookie、私钥不进 git。
 6. 改 `docs/` 后跑文档链接检查。
+7. 改权限必须同一个 PR 改三处：`internal/platform/authz/policy.go`、`docs/权限与可见性.md`、对应的 HTTP 用例；漏了文档不会有机器报错，靠 review 抓。
 
 ### 提交信息
 
