@@ -39,12 +39,16 @@ func (h *Handler) GetRankings(ctx context.Context, request privateapi.GetRanking
 	if request.Params.Limit != nil {
 		query.Limit = *request.Params.Limit
 	}
-	if request.Params.Cursor != nil && *request.Params.Cursor != "" {
-		rank, err := decodeRankCursor(*request.Params.Cursor, h.now())
+	rawCursor := ""
+	if request.Params.Cursor != nil {
+		rawCursor = *request.Params.Cursor
+	}
+	if rawCursor != "" {
+		cursor, err := decodeRankCursor(rawCursor, h.now())
 		if err != nil {
 			return nil, err
 		}
-		query.After = rank
+		query.Cursor = cursor
 	}
 	page, err := h.rankings.Get(ctx, principal, query)
 	if err != nil {
@@ -53,10 +57,9 @@ func (h *Handler) GetRankings(ctx context.Context, request privateapi.GetRanking
 	result := privateapi.RankingsPage{Items: mapRankingRows(page.Items),
 		Scope: privateapi.RankingScope(scopeOf(query)), Period: privateapi.RankingPeriod(periodOf(query)),
 		GeneratedAt: page.GeneratedAt, ExpiresAt: page.ExpiresAt,
-		Self: rankingPath(query), First: rankingFirstPath(query), Last: rankingFirstPath(query)}
-	if len(page.Items) == query.Limit {
-		result.Next = rankNextLink(query, page.Items[len(page.Items)-1], h.now())
-	}
+		Self: rankingSelfPath(query, rawCursor), First: rankingFirstPath(query),
+		Prev: rankPrevLink(query, page, h.now()), Next: rankNextLink(query, page, h.now()),
+		Last: rankingLastPath(query, page, h.now())}
 	return privateapi.GetRankings200JSONResponse(result), nil
 }
 
@@ -155,18 +158,6 @@ func (h *Handler) GetContestCalendar(ctx context.Context, request privateapi.Get
 
 // ── cursor codecs ────────────────────────────────────────────────────
 
-func decodeRankCursor(raw string, now time.Time) (int, error) {
-	cursor, err := httpkit.DecodeCursor(raw, now)
-	if err != nil {
-		return 0, err
-	}
-	rank, err := strconv.Atoi(cursor.Key)
-	if err != nil || rank < 0 {
-		return 0, problem.ErrInvalid("参数 cursor 不合法。")
-	}
-	return rank, nil
-}
-
 func encodeCursorKey(key string, now time.Time) *string {
 	encoded, err := httpkit.EncodeCursor(key, now.Add(httpkit.DefaultCursorTTL))
 	if err != nil {
@@ -211,45 +202,6 @@ func decodeCalendarCursor(raw string, now time.Time) (*app.CalendarCursor, error
 }
 
 // ── link helpers ─────────────────────────────────────────────────────
-
-func rankingPath(query app.RankingQuery) string {
-	values := url.Values{}
-	values.Set("scope", scopeOf(query))
-	values.Set("period", periodOf(query))
-	values.Set("limit", strconv.Itoa(query.Limit))
-	if query.ScopeID != "" {
-		values.Set("scope_id", query.ScopeID)
-	}
-	return "/api/rankings?" + values.Encode()
-}
-
-func rankingFirstPath(query app.RankingQuery) string {
-	values := url.Values{}
-	values.Set("scope", scopeOf(query))
-	values.Set("period", periodOf(query))
-	values.Set("limit", strconv.Itoa(query.Limit))
-	if query.ScopeID != "" {
-		values.Set("scope_id", query.ScopeID)
-	}
-	return "/api/rankings?" + values.Encode()
-}
-
-func rankNextLink(query app.RankingQuery, last app.RankingRow, now time.Time) *string {
-	cursor := encodeCursorKey(strconv.Itoa(last.Rank), now)
-	if cursor == nil {
-		return nil
-	}
-	values := url.Values{}
-	values.Set("scope", scopeOf(query))
-	values.Set("period", periodOf(query))
-	values.Set("limit", strconv.Itoa(query.Limit))
-	values.Set("cursor", *cursor)
-	if query.ScopeID != "" {
-		values.Set("scope_id", query.ScopeID)
-	}
-	link := "/api/rankings?" + values.Encode()
-	return &link
-}
 
 func contestPath(query app.ContestQuery) string {
 	values := url.Values{}

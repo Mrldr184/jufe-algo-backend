@@ -3,7 +3,7 @@ package ojd_test
 // W3 第二批 —— rankings 的 keyset 语义（08 §1、ADR-012）。
 //
 // 用 fake RankingRepo：断言的是服务端的**分页契约**（同 cursor 结果稳定、跨页拼接
-// 等于全量顺序、越界为空、非法游标 400），与快照生成实现无关。
+// 等于全量顺序、游标钉住快照、快照被清理后 400），与快照生成实现无关。
 
 import (
 	"context"
@@ -17,13 +17,20 @@ import (
 	"jufe-algo/internal/platform/problem"
 )
 
-// fakeRankingRepo serves one fixed snapshot and a pre-ordered entry list.
-type fakeRankingRepo struct {
+// fakeSnapshot is one snapshot plus its pre-ordered entries.
+type fakeSnapshot struct {
 	snapshot *app.Snapshot
 	entries  []app.RankingRow
-	// lastAfter/lastLimit record the last keyset request for assertions.
-	lastAfter, lastLimit int
-	requests             int
+}
+
+// fakeRankingRepo serves several fixed snapshots and records which one the
+// service actually read (a cursor must never fall back to the newest one).
+type fakeRankingRepo struct {
+	snapshots map[string]*fakeSnapshot
+	latestID  string
+
+	listedSnapshot string
+	requests       int
 }
 
 func (f *fakeRankingRepo) RankGlobal(ctx context.Context, period string, weekStart, now time.Time) ([]app.RankSourceRow, error) {
@@ -37,7 +44,7 @@ func (f *fakeRankingRepo) RankTeam(ctx context.Context, scopeID, period string, 
 }
 func (f *fakeRankingRepo) ListActiveClassIDs(ctx context.Context) ([]string, error) { return nil, nil }
 func (f *fakeRankingRepo) ListActiveTeamIDs(ctx context.Context) ([]string, error)  { return nil, nil }
-func (f *fakeRankingRepo) DeleteSnapshotsForScope(ctx context.Context, scopeType, scopeID, period string) error {
+func (f *fakeRankingRepo) DeleteExpiredSnapshotsForScope(ctx context.Context, scopeType, scopeID, period string, now time.Time) error {
 	return nil
 }
 func (f *fakeRankingRepo) InsertSnapshot(ctx context.Context, snapshot app.Snapshot) error {
@@ -47,13 +54,26 @@ func (f *fakeRankingRepo) InsertRankingEntry(ctx context.Context, entry app.Snap
 	return nil
 }
 func (f *fakeRankingRepo) GetLatestSnapshot(ctx context.Context, scopeType, scopeID, period string, now time.Time) (*app.Snapshot, error) {
-	return f.snapshot, nil
+	if item, ok := f.snapshots[f.latestID]; ok {
+		return item.snapshot, nil
+	}
+	return nil, nil
+}
+func (f *fakeRankingRepo) GetSnapshotByID(ctx context.Context, snapshotID string) (*app.Snapshot, error) {
+	if item, ok := f.snapshots[snapshotID]; ok {
+		return item.snapshot, nil
+	}
+	return nil, nil
 }
 func (f *fakeRankingRepo) ListRankingEntries(ctx context.Context, snapshotID string, afterRank, limit int) ([]app.RankingRow, error) {
 	f.requests++
-	f.lastAfter, f.lastLimit = afterRank, limit
+	f.listedSnapshot = snapshotID
 	out := make([]app.RankingRow, 0, limit)
-	for _, row := range f.entries {
+	item, ok := f.snapshots[snapshotID]
+	if !ok {
+		return nil, nil
+	}
+	for _, row := range item.entries {
 		if row.Rank <= afterRank {
 			continue
 		}
@@ -63,6 +83,13 @@ func (f *fakeRankingRepo) ListRankingEntries(ctx context.Context, snapshotID str
 		}
 	}
 	return out, nil
+}
+func (f *fakeRankingRepo) CountRankingEntries(ctx context.Context, snapshotID string) (int, error) {
+	item, ok := f.snapshots[snapshotID]
+	if !ok {
+		return 0, nil
+	}
+	return len(item.entries), nil
 }
 func (f *fakeRankingRepo) DeleteExpiredSnapshots(ctx context.Context, now time.Time) error {
 	return nil
@@ -76,27 +103,39 @@ func newRankingService(repo app.RankingRepo) *app.RankingService {
 
 // fixedEntries builds 5 ranked rows with a tie at ranks 2/3 and 4/5 (same score).
 func fixedEntries() []app.RankingRow {
-	rows := []app.RankingRow{
+	return []app.RankingRow{
 		{Rank: 1, UserID: "u1", Username: "u1", Score: 900},
 		{Rank: 2, UserID: "u2", Username: "u2", Score: 800},
 		{Rank: 3, UserID: "u3", Username: "u3", Score: 800},
 		{Rank: 4, UserID: "u4", Username: "u4", Score: 700},
 		{Rank: 5, UserID: "u5", Username: "u5", Score: 700},
 	}
-	return rows
+}
+
+// snapshotOf builds a GLOBAL/CAREER snapshot with the fixed entries.
+func snapshotOf(id string, entries []app.RankingRow) *fakeSnapshot {
+	return &fakeSnapshot{
+		snapshot: &app.Snapshot{ID: id, ScopeType: "GLOBAL", Period: "CAREER",
+			GeneratedAt: time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC),
+			ExpiresAt:   time.Date(2026, 12, 8, 0, 2, 0, 0, time.UTC)},
+		entries: entries,
+	}
+}
+
+func newFakeRepo() *fakeRankingRepo {
+	repo := &fakeRankingRepo{snapshots: map[string]*fakeSnapshot{}, latestID: "snap-1"}
+	repo.snapshots["snap-1"] = snapshotOf("snap-1", fixedEntries())
+	return repo
 }
 
 func principalStudent() app.Principal { return app.Principal{UserID: "user-1", Role: "STUDENT"} }
 
 // TestRankingsKeysetIsStable 覆盖「同 cursor 两次结果一致」。
 func TestRankingsKeysetIsStable(t *testing.T) {
-	repo := &fakeRankingRepo{
-		snapshot: &app.Snapshot{ID: "snap-1", ScopeType: "GLOBAL", Period: "CAREER",
-			GeneratedAt: time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC), ExpiresAt: time.Date(2026, 12, 8, 0, 2, 0, 0, time.UTC)},
-		entries: fixedEntries(),
-	}
+	repo := newFakeRepo()
 	svc := newRankingService(repo)
-	query := app.RankingQuery{Scope: "GLOBAL", Period: "CAREER", Limit: 2, After: 2}
+	query := app.RankingQuery{Scope: "GLOBAL", Period: "CAREER", Limit: 2,
+		Cursor: &app.RankingCursor{SnapshotID: "snap-1", AfterRank: 2}}
 
 	first, err := svc.Get(context.Background(), principalStudent(), query)
 	if err != nil {
@@ -118,26 +157,29 @@ func TestRankingsKeysetIsStable(t *testing.T) {
 
 // TestRankingsPagesConcatenateToGlobalOrder 覆盖「跨页拼接 = 全量顺序且并列稳定」。
 func TestRankingsPagesConcatenateToGlobalOrder(t *testing.T) {
-	repo := &fakeRankingRepo{
-		snapshot: &app.Snapshot{ID: "snap-1", ScopeType: "GLOBAL", Period: "CAREER",
-			GeneratedAt: time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC), ExpiresAt: time.Date(2026, 12, 8, 0, 2, 0, 0, time.UTC)},
-		entries: fixedEntries(),
-	}
+	repo := newFakeRepo()
 	svc := newRankingService(repo)
 
 	var collected []app.RankingRow
-	after := 0
+	var cursor *app.RankingCursor
 	for page := 0; page < 10; page++ {
 		result, err := svc.Get(context.Background(), principalStudent(),
-			app.RankingQuery{Scope: "GLOBAL", Period: "CAREER", Limit: 2, After: after})
+			app.RankingQuery{Scope: "GLOBAL", Period: "CAREER", Limit: 2, Cursor: cursor})
 		if err != nil {
 			t.Fatalf("page %d: %v", page, err)
 		}
 		if len(result.Items) == 0 {
 			break
 		}
+		if result.SnapshotID != "snap-1" {
+			t.Fatalf("page %d read snapshot %q, want snap-1", page, result.SnapshotID)
+		}
+		if result.Total != len(fixedEntries()) {
+			t.Fatalf("page %d total = %d, want %d", page, result.Total, len(fixedEntries()))
+		}
 		collected = append(collected, result.Items...)
-		after = result.Items[len(result.Items)-1].Rank
+		cursor = &app.RankingCursor{SnapshotID: result.SnapshotID,
+			AfterRank: result.Items[len(result.Items)-1].Rank}
 	}
 	want := fixedEntries()
 	if len(collected) != len(want) {
@@ -145,25 +187,96 @@ func TestRankingsPagesConcatenateToGlobalOrder(t *testing.T) {
 	}
 	for i := range want {
 		if collected[i].Rank != want[i].Rank || collected[i].UserID != want[i].UserID {
-			t.Fatalf("page %d: rank=%d user=%s, want rank=%d user=%s（跨页必须全局有序）",
+			t.Fatalf("row %d: rank=%d user=%s, want rank=%d user=%s（跨页必须全局有序）",
 				i, collected[i].Rank, collected[i].UserID, want[i].Rank, want[i].UserID)
 		}
 	}
-	// 并列 tiebreak：同分用户的顺序在两次全量读取中必须一致。
-	if collected[1].Score == collected[2].Score && collected[1].UserID > collected[2].UserID {
-		t.Logf("tie order: %s before %s（顺序由快照生成时确定，跨页稳定即可）", collected[1].UserID, collected[2].UserID)
+}
+
+// TestRankingsCursorKeepsPinningAcrossRefresh 覆盖「刷新出新快照后旧游标仍读旧快照」。
+//
+// 这是跳项/重复的根因：刷新若让页面边界漂移，第 2 页会从新快照的同一 rank 继续，
+// 于是跨过边界的人要么重复、要么漏掉。游标钉住快照后两者都不该发生。
+func TestRankingsCursorKeepsPinningAcrossRefresh(t *testing.T) {
+	repo := newFakeRepo()
+	svc := newRankingService(repo)
+
+	first, err := svc.Get(context.Background(), principalStudent(),
+		app.RankingQuery{Scope: "GLOBAL", Period: "CAREER", Limit: 2})
+	if err != nil {
+		t.Fatalf("first page: %v", err)
+	}
+	if len(first.Items) != 2 || first.SnapshotID != "snap-1" {
+		t.Fatalf("first page = %d rows on %q, want 2 rows on snap-1", len(first.Items), first.SnapshotID)
+	}
+
+	// 60s 后刷新：新快照排名整体前移（原第 3 名升到第 2 名），最新快照指针切走。
+	shifted := []app.RankingRow{
+		{Rank: 1, UserID: "u1", Username: "u1", Score: 950},
+		{Rank: 2, UserID: "u3", Username: "u3", Score: 900},
+		{Rank: 3, UserID: "u2", Username: "u2", Score: 800},
+		{Rank: 4, UserID: "u4", Username: "u4", Score: 700},
+		{Rank: 5, UserID: "u5", Username: "u5", Score: 700},
+	}
+	repo.snapshots["snap-2"] = snapshotOf("snap-2", shifted)
+	repo.latestID = "snap-2"
+
+	second, err := svc.Get(context.Background(), principalStudent(),
+		app.RankingQuery{Scope: "GLOBAL", Period: "CAREER", Limit: 2,
+			Cursor: &app.RankingCursor{SnapshotID: first.SnapshotID, AfterRank: 2}})
+	if err != nil {
+		t.Fatalf("second page: %v", err)
+	}
+	if repo.listedSnapshot != "snap-1" || second.SnapshotID != "snap-1" {
+		t.Fatalf("second page read %q/%q, want snap-1（游标必须钉住快照，不读最新）",
+			repo.listedSnapshot, second.SnapshotID)
+	}
+	if len(second.Items) != 2 || second.Items[0].UserID != "u3" || second.Items[1].UserID != "u4" {
+		t.Fatalf("second page = %v, want u3,u4（不重不漏：u3 不能被新快照顶到第 2 名而重复出现）",
+			second.Items)
+	}
+}
+
+// TestRankingsCursorRejectsCleanedSnapshot 覆盖「快照被清理后旧游标 400」。
+func TestRankingsCursorRejectsCleanedSnapshot(t *testing.T) {
+	repo := newFakeRepo()
+	svc := newRankingService(repo)
+	delete(repo.snapshots, "snap-1")
+
+	_, err := svc.Get(context.Background(), principalStudent(),
+		app.RankingQuery{Scope: "GLOBAL", Period: "CAREER", Limit: 2,
+			Cursor: &app.RankingCursor{SnapshotID: "snap-1", AfterRank: 2}})
+	var coded *problem.Error
+	if !errors.As(err, &coded) || coded.Code != problem.InvalidArgument {
+		t.Fatalf("cleaned snapshot cursor err = %v, want 400 INVALID_ARGUMENT", err)
+	}
+}
+
+// TestRankingsCursorRejectsFilterMismatch 覆盖「游标与 scope/period 不匹配 400」。
+func TestRankingsCursorRejectsFilterMismatch(t *testing.T) {
+	repo := newFakeRepo()
+	svc := newRankingService(repo)
+	cursor := &app.RankingCursor{SnapshotID: "snap-1", AfterRank: 2}
+
+	for _, query := range []app.RankingQuery{
+		{Scope: "CLASS", ScopeID: "0192f0c4-0000-7300-8000-000000000001", Period: "CAREER", Limit: 2, Cursor: cursor},
+		{Scope: "GLOBAL", Period: "WEEK", Limit: 2, Cursor: cursor},
+	} {
+		_, err := svc.Get(context.Background(), principalStudent(), query)
+		var coded *problem.Error
+		if !errors.As(err, &coded) || coded.Code != problem.InvalidArgument {
+			t.Fatalf("scope=%s period=%s err = %v, want 400 INVALID_ARGUMENT",
+				query.Scope, query.Period, err)
+		}
 	}
 }
 
 // TestRankingsCursorBeyondEndIsEmptyPage 覆盖游标越界：返回空页而不是报错/回绕。
 func TestRankingsCursorBeyondEndIsEmptyPage(t *testing.T) {
-	repo := &fakeRankingRepo{
-		snapshot: &app.Snapshot{ID: "snap-1", ScopeType: "GLOBAL", Period: "CAREER",
-			GeneratedAt: time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC), ExpiresAt: time.Date(2026, 12, 8, 0, 2, 0, 0, time.UTC)},
-		entries: fixedEntries(),
-	}
+	repo := newFakeRepo()
 	result, err := newRankingService(repo).Get(context.Background(), principalStudent(),
-		app.RankingQuery{Scope: "GLOBAL", Period: "CAREER", Limit: 2, After: 99})
+		app.RankingQuery{Scope: "GLOBAL", Period: "CAREER", Limit: 2,
+			Cursor: &app.RankingCursor{SnapshotID: "snap-1", AfterRank: 99}})
 	if err != nil {
 		t.Fatalf("beyond-end cursor must not error: %v", err)
 	}
@@ -172,19 +285,18 @@ func TestRankingsCursorBeyondEndIsEmptyPage(t *testing.T) {
 	}
 }
 
-// 说明（O-4，负责人裁决：接受该分层）：非法游标的 400 发生在 HTTP 解码层
-// （decodeRankCursor：非法/负数/过期 → 400 INVALID_ARGUMENT），服务层收到的是
-// **已解码的 rank**；因此该断言放在 internal/ojdata/internal/http/w3_cursor_test.go，
-// 而不是在这里对 service 传负数。service 层不重复校验不是漏测。
+// 分层说明：游标的**编码/过期/格式**在 HTTP 解码层判 400
+// （decodeRankCursor），服务层只判「快照是否还在、是否与筛选匹配」，两者都覆盖。
 
 // TestRankingsAnonymousIs401 覆盖未登录访问排行榜。
 func TestRankingsAnonymousIs401(t *testing.T) {
-	_, err := newRankingService(&fakeRankingRepo{}).Get(context.Background(), app.Principal{}, app.RankingQuery{})
+	_, err := newRankingService(&fakeRankingRepo{snapshots: map[string]*fakeSnapshot{}}).
+		Get(context.Background(), app.Principal{}, app.RankingQuery{})
 	if err == nil {
 		t.Fatalf("anonymous ranking read must be rejected")
 	}
 	var coded *problem.Error
-	if !errors.As(err, &coded) || coded.Code != "UNAUTHENTICATED" {
+	if !errors.As(err, &coded) || coded.Code == "" || coded.Code != "UNAUTHENTICATED" {
 		t.Fatalf("code = %v, want UNAUTHENTICATED", err)
 	}
 }

@@ -96,6 +96,17 @@ func (q *Queries) ContestMatrixRows(ctx context.Context, arg ContestMatrixRowsPa
 	return items, nil
 }
 
+const countRankingEntries = `-- name: CountRankingEntries :one
+SELECT count(*) FROM ojdata.ranking_entries WHERE snapshot_id = $1::uuid
+`
+
+func (q *Queries) CountRankingEntries(ctx context.Context, snapshotID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countRankingEntries, snapshotID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteExpiredSnapshots = `-- name: DeleteExpiredSnapshots :exec
 DELETE FROM ojdata.ranking_snapshots WHERE expires_at <= $1::timestamptz
 `
@@ -105,21 +116,30 @@ func (q *Queries) DeleteExpiredSnapshots(ctx context.Context, nowAt time.Time) e
 	return err
 }
 
-const deleteSnapshotsForScope = `-- name: DeleteSnapshotsForScope :exec
+const deleteExpiredSnapshotsForScope = `-- name: DeleteExpiredSnapshotsForScope :exec
 DELETE FROM ojdata.ranking_snapshots
 WHERE scope_type = $1::text
   AND scope_id IS NOT DISTINCT FROM $2::uuid
   AND period = $3::text
+  AND expires_at <= $4::timestamptz
 `
 
-type DeleteSnapshotsForScopeParams struct {
+type DeleteExpiredSnapshotsForScopeParams struct {
 	ScopeType string     `json:"scope_type"`
 	ScopeID   *uuid.UUID `json:"scope_id"`
 	Period    string     `json:"period"`
+	NowAt     time.Time  `json:"now_at"`
 }
 
-func (q *Queries) DeleteSnapshotsForScope(ctx context.Context, arg DeleteSnapshotsForScopeParams) error {
-	_, err := q.db.Exec(ctx, deleteSnapshotsForScope, arg.ScopeType, arg.ScopeID, arg.Period)
+// 只清过期快照：上一轮快照要活到 TTL 结束，否则游标翻页每 60s 就断一次（ADR-012
+// 「保留最近两个快照与 TTL，旧快照清理」）。
+func (q *Queries) DeleteExpiredSnapshotsForScope(ctx context.Context, arg DeleteExpiredSnapshotsForScopeParams) error {
+	_, err := q.db.Exec(ctx, deleteExpiredSnapshotsForScope,
+		arg.ScopeType,
+		arg.ScopeID,
+		arg.Period,
+		arg.NowAt,
+	)
 	return err
 }
 
@@ -180,6 +200,28 @@ func (q *Queries) GetLatestSnapshot(ctx context.Context, arg GetLatestSnapshotPa
 		arg.Period,
 		arg.NowAt,
 	)
+	var i OjdataRankingSnapshot
+	err := row.Scan(
+		&i.ID,
+		&i.ScopeType,
+		&i.ScopeID,
+		&i.Period,
+		&i.GeneratedAt,
+		&i.ExpiresAt,
+	)
+	return i, err
+}
+
+const getSnapshotByID = `-- name: GetSnapshotByID :one
+SELECT id, scope_type, scope_id, period, generated_at, expires_at
+FROM ojdata.ranking_snapshots
+WHERE id = $1::uuid
+`
+
+// 游标指向的快照。刻意不过滤 expires_at：过期但还没被清理的快照仍要能翻完，
+// 清理由 DeleteExpiredSnapshots(ForScope) 负责。
+func (q *Queries) GetSnapshotByID(ctx context.Context, id uuid.UUID) (OjdataRankingSnapshot, error) {
+	row := q.db.QueryRow(ctx, getSnapshotByID, id)
 	var i OjdataRankingSnapshot
 	err := row.Scan(
 		&i.ID,

@@ -102,9 +102,12 @@ func (r *Repo) ListActiveTeamIDs(ctx context.Context) ([]string, error) {
 	return uuidStrings(ids), nil
 }
 
-// DeleteSnapshotsForScope removes the previous snapshot of one scope/period.
-func (r *Repo) DeleteSnapshotsForScope(ctx context.Context, scopeType, scopeID, period string) error {
-	params := ojdatarepo.DeleteSnapshotsForScopeParams{ScopeType: scopeType, Period: period}
+// DeleteExpiredSnapshotsForScope removes the expired snapshots of one
+// scope/period. The previous round survives until its TTL runs out so that
+// cursors minted from it keep paging (ADR-012).
+func (r *Repo) DeleteExpiredSnapshotsForScope(ctx context.Context, scopeType, scopeID, period string, now time.Time) error {
+	params := ojdatarepo.DeleteExpiredSnapshotsForScopeParams{ScopeType: scopeType, Period: period,
+		NowAt: now.UTC()}
 	if scopeID != "" {
 		id, err := uuid.Parse(scopeID)
 		if err != nil {
@@ -112,8 +115,8 @@ func (r *Repo) DeleteSnapshotsForScope(ctx context.Context, scopeType, scopeID, 
 		}
 		params.ScopeID = &id
 	}
-	if err := r.queriesFor(ctx).DeleteSnapshotsForScope(ctx, params); err != nil {
-		return fmt.Errorf("ojdata: delete snapshots: %w", err)
+	if err := r.queriesFor(ctx).DeleteExpiredSnapshotsForScope(ctx, params); err != nil {
+		return fmt.Errorf("ojdata: delete expired snapshots: %w", err)
 	}
 	return nil
 }
@@ -182,6 +185,39 @@ func (r *Repo) GetLatestSnapshot(ctx context.Context, scopeType, scopeID, period
 	snapshot := &app.Snapshot{ID: row.ID.String(), ScopeType: row.ScopeType, Period: row.Period,
 		GeneratedAt: row.GeneratedAt, ExpiresAt: row.ExpiresAt, ScopeID: uuidText(row.ScopeID)}
 	return snapshot, nil
+}
+
+// GetSnapshotByID returns the snapshot a cursor was minted from.
+//
+// An unknown or malformed id is "no such snapshot" (nil, nil), not an error: the
+// caller turns it into 400 INVALID_ARGUMENT, exactly like an expired cursor.
+func (r *Repo) GetSnapshotByID(ctx context.Context, snapshotID string) (*app.Snapshot, error) {
+	id, err := uuid.Parse(snapshotID)
+	if err != nil {
+		return nil, nil
+	}
+	row, err := r.queriesFor(ctx).GetSnapshotByID(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("ojdata: snapshot by id: %w", err)
+	}
+	return &app.Snapshot{ID: row.ID.String(), ScopeType: row.ScopeType, Period: row.Period,
+		GeneratedAt: row.GeneratedAt, ExpiresAt: row.ExpiresAt, ScopeID: uuidText(row.ScopeID)}, nil
+}
+
+// CountRankingEntries returns the entry count of one snapshot (last-page link).
+func (r *Repo) CountRankingEntries(ctx context.Context, snapshotID string) (int, error) {
+	id, err := uuid.Parse(snapshotID)
+	if err != nil {
+		return 0, domain.ErrSubmissionNotFound
+	}
+	total, err := r.queriesFor(ctx).CountRankingEntries(ctx, id)
+	if err != nil {
+		return 0, fmt.Errorf("ojdata: count ranking entries: %w", err)
+	}
+	return int(total), nil
 }
 
 // ListRankingEntries returns one rank-keyset page of a snapshot.

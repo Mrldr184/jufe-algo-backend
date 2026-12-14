@@ -10,10 +10,10 @@ import (
 
 func TestDecodeRankCursorRejectsGarbage(t *testing.T) {
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	for _, raw := range []string{"not-base64!!", "YWJj", ""} {
-		if _, err := decodeRankCursor(raw, now); raw != "" && err == nil {
+	for _, raw := range []string{"not-base64!!", "YWJj"} {
+		if _, err := decodeRankCursor(raw, now); err == nil {
 			t.Fatalf("decodeRankCursor(%q) accepted garbage", raw)
-		} else if raw != "" && !isInvalid(err) {
+		} else if !isInvalid(err) {
 			t.Fatalf("decodeRankCursor(%q) err=%v, want 400 INVALID_ARGUMENT", raw, err)
 		}
 	}

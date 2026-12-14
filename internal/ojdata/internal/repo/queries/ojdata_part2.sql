@@ -195,11 +195,14 @@ SELECT id FROM org.classes WHERE status = 'ACTIVE' ORDER BY id;
 -- name: ListActiveTeamIDs :many
 SELECT id FROM team.teams WHERE status = 'ACTIVE' ORDER BY id;
 
--- name: DeleteSnapshotsForScope :exec
+-- name: DeleteExpiredSnapshotsForScope :exec
+-- 只清过期快照：上一轮快照要活到 TTL 结束，否则游标翻页每 60s 就断一次（ADR-012
+-- 「保留最近两个快照与 TTL，旧快照清理」）。
 DELETE FROM ojdata.ranking_snapshots
 WHERE scope_type = sqlc.arg(scope_type)::text
   AND scope_id IS NOT DISTINCT FROM sqlc.narg(scope_id)::uuid
-  AND period = sqlc.arg(period)::text;
+  AND period = sqlc.arg(period)::text
+  AND expires_at <= sqlc.arg(now_at)::timestamptz;
 
 -- name: InsertRankingSnapshot :exec
 INSERT INTO ojdata.ranking_snapshots (id, scope_type, scope_id, period, generated_at, expires_at)
@@ -223,6 +226,13 @@ WHERE scope_type = sqlc.arg(scope_type)::text
 ORDER BY generated_at DESC
 LIMIT 1;
 
+-- name: GetSnapshotByID :one
+-- 游标指向的快照。刻意不过滤 expires_at：过期但还没被清理的快照仍要能翻完，
+-- 清理由 DeleteExpiredSnapshots(ForScope) 负责。
+SELECT id, scope_type, scope_id, period, generated_at, expires_at
+FROM ojdata.ranking_snapshots
+WHERE id = sqlc.arg(id)::uuid;
+
 -- name: ListRankingEntries :many
 SELECT snapshot_id, rank, user_id, score, week_score, last_submit_at, meta
 FROM ojdata.ranking_entries
@@ -230,6 +240,9 @@ WHERE snapshot_id = sqlc.arg(snapshot_id)::uuid
   AND rank > sqlc.arg(after_rank)::int
 ORDER BY rank ASC
 LIMIT sqlc.arg(row_limit);
+
+-- name: CountRankingEntries :one
+SELECT count(*) FROM ojdata.ranking_entries WHERE snapshot_id = sqlc.arg(snapshot_id)::uuid;
 
 -- name: DeleteExpiredSnapshots :exec
 DELETE FROM ojdata.ranking_snapshots WHERE expires_at <= sqlc.arg(now_at)::timestamptz;
