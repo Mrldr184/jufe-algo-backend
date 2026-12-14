@@ -31,7 +31,7 @@ func TestW7PermissionMatrixDomainsHTTP(t *testing.T) {
 			requireW4Status(t, resp, payload, http.StatusCreated)
 		}
 
-		// task.create_class：学生 403；助教本班 201 / 跨班 403；教师/管理员 201。
+		// task.create_class：学生 403；助教本班与跨班都 201（与管理员同权）；教师/管理员 201。
 		resp, payload := f.doAs(t, "leader", http.MethodPost, "/api/tasks", w4TaskRequest("W7 学生班任务",
 			[]map[string]any{w4ClassTarget(f.classA)}, []map[string]any{w4ManualItem()}))
 		requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
@@ -40,7 +40,7 @@ func TestW7PermissionMatrixDomainsHTTP(t *testing.T) {
 		requireW4Status(t, resp, payload, http.StatusCreated)
 		resp, payload = f.doAs(t, "assistant", http.MethodPost, "/api/tasks", w4TaskRequest("W7 助教跨班",
 			[]map[string]any{w4ClassTarget(f.elective2)}, []map[string]any{w4ManualItem()}))
-		requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
+		requireW4Status(t, resp, payload, http.StatusCreated)
 		classTaskID, classItems := f.createTask(t, "teacher", "W7 教师班任务",
 			[]map[string]any{w4ClassTarget(f.classA)}, []map[string]any{w4ManualItem(), w4ProblemItem()})
 		adminTaskID, _ := f.createTask(t, "admin", "W7 管理员班任务",
@@ -82,15 +82,13 @@ func TestW7PermissionMatrixDomainsHTTP(t *testing.T) {
 			requireW4Status(t, resp, payload, http.StatusOK)
 		}
 
-		// task.stats_export：学生 403；教师/管理员 200；助教跨班 403。
+		// task.stats_export：学生 403；教师/管理员/助教 200（助教与管理员同权，跨班也可读）。
 		resp, payload = f.doAs(t, "leader", http.MethodGet, "/api/tasks/"+classTaskID+"/statistics", nil)
 		requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
-		for _, role := range []string{"teacher", "admin"} {
+		for _, role := range []string{"teacher", "admin", "assistant"} {
 			resp, payload = f.doAs(t, role, http.MethodGet, "/api/tasks/"+classTaskID+"/statistics", nil)
 			requireW4Status(t, resp, payload, http.StatusOK)
 		}
-		resp, payload = f.doAs(t, "assistant", http.MethodGet, "/api/tasks/"+classTaskID+"/statistics", nil)
-		requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
 
 		// task.progress_read：任务成员 200、无关学生 403、staff 200、匿名 401。
 		resp, payload = f.doAs(t, "leader", http.MethodGet, "/api/tasks/"+classTaskID+"/progress", nil)
