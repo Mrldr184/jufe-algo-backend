@@ -243,11 +243,13 @@ func snapshotStmt(user, platform string, observedAt time.Time, totalAC, acSubmit
 // seedPlatformSnapshots seeds the only aggregate-only facts in the fixture.
 //
 // Alice: acTotal=12 / acSubmissions=12 / totalSubmissions=30 -> the view clamps to
-// 12 / 12 / 30 (career). Dave: total_ac=5 > ac_submits=3, so the view must clamp
-// ac_submits up to solved (5/5/8) — an inconsistent upstream payload must never
-// produce "solved > submits".
+// 12 / 12 / 30 (career). Her older observation (48h before the frozen clock) is the
+// 24h delta baseline: 10 -> 12 AC. Dave: total_ac=5 > ac_submits=3, so the view must
+// clamp ac_submits up to solved (5/5/8) — an inconsistent upstream payload must never
+// produce "solved > submits". Dave keeps a single observation, so his delta stays null.
 func seedPlatformSnapshots() ([]fixtureStmt, error) {
 	return []fixtureStmt{
+		snapshotStmt(userAlice, "LEETCODE", fixedNow.Add(-48*time.Hour), 10, 10, 20, "RECENT_30"),
 		snapshotStmt(userAlice, "LEETCODE", fixedNow, 12, 12, 30, "RECENT_30"),
 		snapshotStmt(userDave, "LEETCODE", fixedNow, 5, 3, 8, "RECENT_30"),
 	}, nil

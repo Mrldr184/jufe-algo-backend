@@ -105,6 +105,11 @@ type Statistics struct {
 // a bound platform always carries the three numbers (0 when it has no facts
 // yet); an unbound platform leaves them null. ObservedAt is the latest snapshot
 // instant and only aggregate-only platforms (LeetCode) ever have one.
+//
+// PreviousObservedAt / PreviousSolved / Delta24H are the 24h delta triple: the
+// newest snapshot at or before now-24h, its career solved count, and the
+// difference against the current solved count. All three stay nil when there is
+// no baseline snapshot — "no baseline" is never reported as 0.
 type PlatformRow struct {
 	Platform               string
 	Bound                  bool
@@ -114,6 +119,9 @@ type PlatformRow struct {
 	SubmitHistoryAvailable bool
 	DailyACAvailable       bool
 	ObservedAt             *time.Time
+	PreviousObservedAt     *time.Time
+	PreviousSolved         *int64
+	Delta24H               *int64
 }
 
 // Heatmap is the /statistics/heatmap response projection.
@@ -170,6 +178,9 @@ type ReadRepo interface {
 	PlatformStats(ctx context.Context, userID string) ([]PlatformStatRow, error)
 	// PlatformSnapshotTimes returns the latest observation instant per platform.
 	PlatformSnapshotTimes(ctx context.Context, userID string) (map[string]time.Time, error)
+	// PlatformSnapshotBaselines returns, per platform, the newest observation at or
+	// before atOrBefore together with the lifetime solved count it carried.
+	PlatformSnapshotBaselines(ctx context.Context, userID string, atOrBefore time.Time) (map[string]SnapshotBaseline, error)
 	CountActiveDays(ctx context.Context, userID string, from, to time.Time) (int64, error)
 	LastSubmitAt(ctx context.Context, userID string) (*time.Time, error)
 	AggregateSubmitDays(ctx context.Context, userID string, from, to time.Time) (map[string]int64, error)
@@ -181,6 +192,13 @@ type ReadRepo interface {
 // oj.platform_accounts itself (ADR-019).
 type BoundPlatformSource interface {
 	ListBoundPlatforms(ctx context.Context, userID string) ([]string, error)
+}
+
+// SnapshotBaseline is one platform's comparison point for the 24h delta: the
+// newest snapshot at or before the cutoff and the lifetime solved it observed.
+type SnapshotBaseline struct {
+	ObservedAt time.Time
+	Solved     int64
 }
 
 // PlatformStatRow is one platform row projected from v_platform_totals.

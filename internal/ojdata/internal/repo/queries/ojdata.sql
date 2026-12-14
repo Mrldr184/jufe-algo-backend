@@ -104,6 +104,18 @@ FROM ojdata.platform_snapshots
 WHERE user_id = sqlc.arg(user_id)::uuid
 GROUP BY platform;
 
+-- ListPlatformSnapshotBaselines：每个快照平台在「基线时刻及之前」的最后一次观测，以及该观测的生涯 AC。
+-- 两列都取 max，与视图 v_platform_totals 的夹取口径一致：同一 (user, platform) 的
+-- total_ac 只升不降，因此基线 solved 永远不高于当前 solved（delta_24h 不会为负）。
+-- name: ListPlatformSnapshotBaselines :many
+SELECT platform,
+       max(observed_at)::timestamptz AS observed_at,
+       max(total_ac)::bigint         AS solved
+FROM ojdata.platform_snapshots
+WHERE user_id = sqlc.arg(user_id)::uuid
+  AND observed_at <= sqlc.arg(at_or_before)::timestamptz
+GROUP BY platform;
+
 -- name: CountActiveDays :one
 SELECT count(DISTINCT (submitted_at AT TIME ZONE 'Asia/Shanghai')::date)::bigint
 FROM ojdata.submissions

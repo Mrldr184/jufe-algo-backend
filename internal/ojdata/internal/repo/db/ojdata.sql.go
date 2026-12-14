@@ -350,6 +350,50 @@ func (q *Queries) LastSubmitAt(ctx context.Context, userID uuid.UUID) (time.Time
 	return submitted_at, err
 }
 
+const listPlatformSnapshotBaselines = `-- name: ListPlatformSnapshotBaselines :many
+SELECT platform,
+       max(observed_at)::timestamptz AS observed_at,
+       max(total_ac)::bigint         AS solved
+FROM ojdata.platform_snapshots
+WHERE user_id = $1::uuid
+  AND observed_at <= $2::timestamptz
+GROUP BY platform
+`
+
+type ListPlatformSnapshotBaselinesParams struct {
+	UserID     uuid.UUID `json:"user_id"`
+	AtOrBefore time.Time `json:"at_or_before"`
+}
+
+type ListPlatformSnapshotBaselinesRow struct {
+	Platform   string    `json:"platform"`
+	ObservedAt time.Time `json:"observed_at"`
+	Solved     int64     `json:"solved"`
+}
+
+// ListPlatformSnapshotBaselines：每个快照平台在「基线时刻及之前」的最后一次观测，以及该观测的生涯 AC。
+// 两列都取 max，与视图 v_platform_totals 的夹取口径一致：同一 (user, platform) 的
+// total_ac 只升不降，因此基线 solved 永远不高于当前 solved（delta_24h 不会为负）。
+func (q *Queries) ListPlatformSnapshotBaselines(ctx context.Context, arg ListPlatformSnapshotBaselinesParams) ([]ListPlatformSnapshotBaselinesRow, error) {
+	rows, err := q.db.Query(ctx, listPlatformSnapshotBaselines, arg.UserID, arg.AtOrBefore)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPlatformSnapshotBaselinesRow{}
+	for rows.Next() {
+		var i ListPlatformSnapshotBaselinesRow
+		if err := rows.Scan(&i.Platform, &i.ObservedAt, &i.Solved); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPlatformSnapshotTimes = `-- name: ListPlatformSnapshotTimes :many
 SELECT platform, max(observed_at)::timestamptz AS observed_at
 FROM ojdata.platform_snapshots

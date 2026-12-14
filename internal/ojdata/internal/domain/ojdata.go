@@ -56,6 +56,15 @@ func OJPlatform(code string) (ojkit.Platform, bool) {
 // ranking). CAREER totals still include it through the snapshot view (08 §1.1).
 func IsAggregateOnly(p ojkit.Platform) bool { return p == ojkit.LeetCode }
 
+// SnapshotDeltaWindow is the lookback behind /statistics/platforms delta_24h.
+// The baseline is the newest snapshot observed at or before now-window: "近 24h"
+// is a fact about observations, never a stored aggregate.
+const SnapshotDeltaWindow = 24 * time.Hour
+
+// SnapshotBaselineCutoff returns the newest instant a baseline snapshot may carry.
+// A snapshot observed after it is not a valid 24h baseline.
+func SnapshotBaselineCutoff(now time.Time) time.Time { return now.Add(-SnapshotDeltaWindow) }
+
 // ExcludedHistoryPlatforms lists platforms that never contribute submission rows.
 func ExcludedHistoryPlatforms() []string {
 	out := make([]string, 0, 1)

@@ -341,6 +341,15 @@ func mapPlatforms(rows []app.PlatformRow) []privateapi.PlatformStatistics {
 		submitHistory, dailyAC := row.SubmitHistoryAvailable, row.DailyACAvailable
 		item.SubmitHistoryAvailable, item.DailyAcAvailable = &submitHistory, &dailyAC
 		item.ObservedAt = row.ObservedAt
+		item.PreviousObservedAt = row.PreviousObservedAt
+		if row.PreviousSolved != nil {
+			value := int(*row.PreviousSolved)
+			item.PreviousSolved = &value
+		}
+		if row.Delta24H != nil {
+			value := int(*row.Delta24H)
+			item.Delta24h = &value
+		}
 		out = append(out, item)
 	}
 	return out

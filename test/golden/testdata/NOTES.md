@@ -108,7 +108,8 @@ AC（distinct 题目）：
 ## 4. 分平台（platforms.json）
 
 顺序 = ojkit.Platforms()：CF / AT / NC / Luogu / QOJ / LeetCode。
-字段是 `solved` / `ac_submits` / `submits`（三数）与 `observed_at`（只有快照平台有值）。
+字段是 `solved` / `ac_submits` / `submits`（三数）与 `observed_at`（只有快照平台有值），
+快照平台另有 24h 增量三元组 `previous_observed_at` / `previous_solved` / `delta_24h`。
 
 - CF 7/7/10（七道题全 AC 一次、共 10 行）；AT 1/1/1；NC 1/1/1。
 - `bound` 来自绑定：CF/AT/NC/LEETCODE = true；Luogu/QOJ = false → 三数 **null**
@@ -116,6 +117,11 @@ AC（distinct 题目）：
 - `observed_at`：只有 LEETCODE 有快照（固定时钟 = 2026-12-08T04:00Z）；其余 null。
 - LeetCode 12/12/30，`submit_history_available=false`、`daily_ac_available=false`
   （力扣没有流水与日 AC 明细，用 availability 说明而不是画 0）。
+- 24h 增量：alice 的力扣快照有两条——12-06T04:00Z（total_ac=10）与 12-08T04:00Z（total_ac=12）。
+  基线 = 最近一次 ≤（固定时钟 − 24h = 12-07T04:00Z）的快照 = 12-06T04:00Z，所以
+  `previous_observed_at=2026-12-06T04:00Z`、`previous_solved=10`、`delta_24h=12−10=2`。
+  其余平台没有快照，三项一律 **null**（不是 0）；dave 只有一条观测，同理没有基线。
+  视图按列取 max，旧快照的 10/10/20 不影响当前三数 12/12/30。
 
 ## 5. 班级/团队（class_*.json / team_*.json）
 

@@ -198,6 +198,26 @@ func (r *Repo) PlatformSnapshotTimes(ctx context.Context, userID string) (map[st
 	return out, nil
 }
 
+// PlatformSnapshotBaselines returns each platform's newest observation at or
+// before atOrBefore, with the solved count that observation carried.
+func (r *Repo) PlatformSnapshotBaselines(ctx context.Context, userID string,
+	atOrBefore time.Time) (map[string]app.SnapshotBaseline, error) {
+	uid, err := uuid.Parse(userID)
+	if err != nil {
+		return nil, domain.ErrForbiddenView
+	}
+	rows, err := r.queriesFor(ctx).ListPlatformSnapshotBaselines(ctx,
+		ojdatarepo.ListPlatformSnapshotBaselinesParams{UserID: uid, AtOrBefore: atOrBefore.UTC()})
+	if err != nil {
+		return nil, fmt.Errorf("ojdata: platform snapshot baselines: %w", err)
+	}
+	out := make(map[string]app.SnapshotBaseline, len(rows))
+	for _, row := range rows {
+		out[row.Platform] = app.SnapshotBaseline{ObservedAt: row.ObservedAt, Solved: row.Solved}
+	}
+	return out, nil
+}
+
 // CountActiveDays counts distinct Shanghai days with submissions.
 func (r *Repo) CountActiveDays(ctx context.Context, userID string, from, to time.Time) (int64, error) {
 	uid, err := uuid.Parse(userID)

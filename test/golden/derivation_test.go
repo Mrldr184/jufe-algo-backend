@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 )
 
 type goldenStatistics struct {
@@ -32,6 +33,9 @@ type goldenPlatform struct {
 	ACSubmits              *int    `json:"ac_submits"`
 	Submits                *int    `json:"submits"`
 	ObservedAt             *string `json:"observed_at"`
+	PreviousObservedAt     *string `json:"previous_observed_at"`
+	PreviousSolved         *int    `json:"previous_solved"`
+	Delta24H               *int    `json:"delta_24h"`
 	SubmitHistoryAvailable bool    `json:"submit_history_available"`
 	DailyACAvailable       bool    `json:"daily_ac_available"`
 }
@@ -177,7 +181,8 @@ func TestGoldenRetiredStatisticsKeysAreGone(t *testing.T) {
 				t.Fatalf("platforms.json row still contains the retired key %q", key)
 			}
 		}
-		for _, key := range []string{"solved", "ac_submits", "submits", "observed_at", "bound"} {
+		for _, key := range []string{"solved", "ac_submits", "submits", "observed_at", "bound",
+			"previous_observed_at", "previous_solved", "delta_24h"} {
 			if _, ok := row[key]; !ok {
 				t.Fatalf("platforms.json row missing %q", key)
 			}
@@ -219,6 +224,7 @@ func TestGoldenPlatformsSumToCareer(t *testing.T) {
 	}
 
 	// 力扣 = 快照口径：能力差异必须显式声明；observed_at 只有它（和其他快照平台）有值。
+	// 24h 增量三元组同理：有基线才有值，没基线必须整体 null（不是 0）。
 	for _, row := range platforms.Items {
 		switch row.Platform {
 		case "LEETCODE":
@@ -228,6 +234,28 @@ func TestGoldenPlatformsSumToCareer(t *testing.T) {
 			if row.ObservedAt == nil {
 				t.Fatalf("LEETCODE 有快照，observed_at 不能是 null")
 			}
+			if row.PreviousObservedAt == nil || row.PreviousSolved == nil || row.Delta24H == nil {
+				t.Fatalf("LEETCODE 有基线快照，previous_observed_at/previous_solved/delta_24h 不能是 null")
+			}
+			observedAt, err := time.Parse(time.RFC3339, *row.ObservedAt)
+			if err != nil {
+				t.Fatalf("parse observed_at %q: %v", *row.ObservedAt, err)
+			}
+			baselineAt, err := time.Parse(time.RFC3339, *row.PreviousObservedAt)
+			if err != nil {
+				t.Fatalf("parse previous_observed_at %q: %v", *row.PreviousObservedAt, err)
+			}
+			if !baselineAt.Before(observedAt) {
+				t.Fatalf("previous_observed_at %s 必须早于 observed_at %s", *row.PreviousObservedAt, *row.ObservedAt)
+			}
+			if observedAt.Sub(baselineAt) < 24*time.Hour {
+				t.Fatalf("基线快照只早了 %s：近 24h 的基线必须至少 24h 前（%s → %s）",
+					observedAt.Sub(baselineAt), *row.PreviousObservedAt, *row.ObservedAt)
+			}
+			if *row.Delta24H != *row.Solved-*row.PreviousSolved {
+				t.Fatalf("delta_24h = %d，want solved−previous_solved = %d−%d",
+					*row.Delta24H, *row.Solved, *row.PreviousSolved)
+			}
 		case "LUOGU", "QOJ":
 			if row.Bound {
 				t.Fatalf("%s 在 fixture 里未绑定，bound 必须是 false", row.Platform)
@@ -236,6 +264,10 @@ func TestGoldenPlatformsSumToCareer(t *testing.T) {
 			if row.ObservedAt != nil {
 				t.Fatalf("%s 是流水平台，没有快照，observed_at 必须是 null", row.Platform)
 			}
+		}
+		if row.Platform != "LEETCODE" &&
+			(row.PreviousObservedAt != nil || row.PreviousSolved != nil || row.Delta24H != nil) {
+			t.Fatalf("%s 没有基线快照，previous_* 与 delta_24h 必须是 null", row.Platform)
 		}
 	}
 }
