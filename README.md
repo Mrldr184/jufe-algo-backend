@@ -10,7 +10,7 @@
 
 ## 当前状态
 
-空库可直接 `migrate` 建齐 schema；不承诺兼容旧数据，也不承诺回滚旧版本。设计见 [docs/架构重构/README.md](./docs/架构重构/README.md)，**进度表不随仓库维护**。
+空库可直接 `migrate` 建齐 schema；不承诺兼容旧数据，也不承诺回滚旧版本。设计见 [docs/README.md](./docs/README.md)，**进度表不随仓库维护**。
 
 ## 技术栈
 
@@ -35,10 +35,10 @@ db/schema/                   # 迁移后的 schema 快照（sqlc 输入；禁止
 test/                        # 独立测试层（contract/golden/integration/arch/e2e/...）
 scripts/                     # 生成链与门禁（gen/verify-gen/check-arch/ci-local/...）
 deploy/                      # Nginx/systemd 模板、发布/备份脚本、ENV.md
-docs/                        # 设计文档（00~08 + ADR + 附录）
+docs/                        # 设计文档（业务 / 技术 / 运维篇 + 决策记录）
 ```
 
-分层规则见 [AGENTS.md](./AGENTS.md) §二；域职责见 [03](./docs/架构重构/03-业务域拆分与目标架构.md)。
+分层规则见 [AGENTS.md](./AGENTS.md) §二；分层与依赖见 [代码怎么组织](./docs/代码怎么组织.md)。
 
 ## 快速开始
 
@@ -46,7 +46,7 @@ docs/                        # 设计文档（00~08 + ADR + 附录）
 
 - **Go 1.27.x**（`go.mod` = 1.27.5；CI 用 1.27.5）
 - **PostgreSQL 16**（本机安装或 Docker）
-- 生成链需要 `sqlc` v1.30.0、`oapi-codegen` v2.9.0、Node 22 + npm（Redocly / openapi-typescript）；版本见 [工具链版本](./docs/架构重构/工具链版本.md)
+- 生成链需要 `sqlc` v1.30.0、`oapi-codegen` v2.9.0、Node 22 + npm（Redocly / openapi-typescript）；版本见 [版本与工具链](./docs/版本与工具链.md)
 - 部署脚本 / CI 本地门禁需要 `bash`；Windows 用 Git Bash 或 WSL
 
 ### 1. 起一个本地 PostgreSQL
@@ -117,11 +117,11 @@ L3 每个测试包自建 `algo_test_*` 数据库并 DROP；未设置 DSN 时自�
 
 ## 配置与部署
 
-- 进程只读环境变量（systemd `EnvironmentFile`），不读 YAML；完整变量见 [deploy/ENV.md](./deploy/ENV.md) 与 [附录 H §6](./docs/架构重构/附录/H-执行手册.md)。
+- 进程只读环境变量（systemd `EnvironmentFile`），不读 YAML；完整变量见 [deploy/ENV.md](./deploy/ENV.md) 与 [本地跑起来](./docs/本地跑起来.md)。
 - 关键项：`DATABASE_URL`（必填）、`APP_ENV`、`DATA_DIR`（prod 必填绝对路径）、`HTTP_ADDR`、`METRICS_ADDR`（仅 loopback）、`BOOTSTRAP_ADMIN_*`（仅 seed）、`UPLOAD_DIR` / `EXPORT_DIR`。
 - greenfield 部署：`/opt/jufe-algo/{tracker,frontend,bin,conf,data,infra,backups}` + systemd（日志进 journald，无 `logs/`）；发布 = **构建 → `jufe-algo migrate` → 重启 `serve` → `/healthz` 200**；迁移失败中止发布；每日备份 + 恢复演练。
 - **不承诺回滚旧版本**（ADR-016）；发布失败就修。禁止在服务器上手改 Nginx / systemd / 部署脚本；`deploy/.env` 不进 git、不能丢。
-- 部署文档（greenfield）：[DEPLOYMENT.md](./DEPLOYMENT.md)（一页部署）、[OPERATIONS.md](./OPERATIONS.md)（日常运维）、[deploy/QUICKSTART.md](./deploy/QUICKSTART.md)（装机 / 排障）；环境变量以 [deploy/ENV.md](./deploy/ENV.md) 为准，部署契约见 [00 §8](./docs/架构重构/00-契约与架构重构总纲.md) 与 [附录 H §9](./docs/架构重构/附录/H-执行手册.md)。
+- 部署文档（greenfield）：[DEPLOYMENT.md](./DEPLOYMENT.md)（一页部署）、[OPERATIONS.md](./OPERATIONS.md)（日常运维）、[deploy/QUICKSTART.md](./deploy/QUICKSTART.md)（装机 / 排障）；环境变量以 [deploy/ENV.md](./deploy/ENV.md) 为准，部署契约见 [部署与运维](./docs/部署与运维.md)。
 
 ## 文档
 
@@ -129,8 +129,9 @@ L3 每个测试包自建 `algo_test_*` 数据库并 DROP；未设置 DSN 时自�
 | --- | --- |
 | [AGENTS.md](./AGENTS.md) | 开发者 / AI 必读：分层、命令、配置、测试、坑、红线 |
 | [docs/README.md](./docs/README.md) | 文档唯一导航 |
-| [00 总纲](./docs/架构重构/00-契约与架构重构总纲.md) / [03 架构](./docs/架构重构/03-业务域拆分与目标架构.md) | 技术栈与域边界 |
-| [07 数据库](./docs/架构重构/07-数据库设计-v2.md) / [08 业务规则](./docs/架构重构/08-业务规则与流程规格.md) | 12 schema / 43 表 + 2 只读视图；权限 / 指标 / 流程 / API |
+| [代码怎么组织](./docs/代码怎么组织.md) / [数据长什么样](./docs/数据长什么样.md) | 分层与依赖；12 schema / 44 表 + 2 只读视图 |
+| [接口怎么走](./docs/接口怎么走.md) / [统计怎么算](./docs/统计怎么算.md) | 请求链路与错误体；三个数字与榜单快照 |
+| [部署与运维](./docs/部署与运维.md) / [版本与工具链](./docs/版本与工具链.md) | 发布与故障速查；精确版本矩阵 |
 | [DEPLOYMENT.md](./DEPLOYMENT.md) | 一页部署：拓扑 / 目录 / 环境变量 / 发布与回滚 / v1 切换 / 备份恢复 |
 | [OPERATIONS.md](./OPERATIONS.md) | 日常运维：备份与恢复演练 / 巡检 / 日志 / 指标 / 证书 / 故障处理 |
 | [CHANGELOG.md](./CHANGELOG.md) | 版本变更历史 |
@@ -140,5 +141,5 @@ L3 每个测试包自建 `algo_test_*` 数据库并 DROP；未设置 DSN 时自�
 本项目采用 **MIT License**（详见 [LICENSE](./LICENSE)，完整保留上游版权行 `Copyright (c) 2020 go-kratos`）。
 
 - 后端改自 [WUSTACM/WUST-Algo-tracker](https://github.com/WUSTACM/WUST-Algo-tracker)（MIT）。
-- 主要依赖：Go 标准库、`pgx/v5`、`sqlc`、`goose`、`River`、`scs`、`argon2id`、`uuid`、`excelize`、`prometheus/client_golang` 等；精确版本见 [go.mod](./go.mod) 与 [工具链版本](./docs/架构重构/工具链版本.md)，各依赖 SPDX 协议以模块自带 `LICENSE` 为准。
+- 主要依赖：Go 标准库、`pgx/v5`、`sqlc`、`goose`、`River`、`scs`、`argon2id`、`uuid`、`excelize`、`prometheus/client_golang` 等；精确版本见 [go.mod](./go.mod) 与 [版本与工具链](./docs/版本与工具链.md)，各依赖 SPDX 协议以模块自带 `LICENSE` 为准。
 - AtCoder 数据接入参考社区项目 [kenkoooo/AtCoderProblems](https://github.com/kenkoooo/AtCoderProblems)（MIT）。

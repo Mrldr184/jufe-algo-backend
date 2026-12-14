@@ -12,7 +12,7 @@
 
 - CI、本地、服务器构建统一使用 Go 1.26.12；`.github/actions/setup-go` 仍是唯一版本入口。
 - `go.mod` 增加 `toolchain go1.26.12`，旧 Go 构建时自动切换；`golang.org/x/net` 升到 v0.64.0（连带 `golang.org/x/crypto` v0.60.0，indirect）。
-- 工具链版本表、AGENTS、README、deploy/QUICKSTART、附录 H 与 CI 注释同步。
+- 工具链版本表、AGENTS、README、deploy/QUICKSTART、本地与部署篇以及 CI 注释同步。
 - 修复合入后重发生产一次（构建 → migrate 幂等 → 重启 → healthz）。
 
 ## 选项
