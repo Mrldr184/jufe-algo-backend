@@ -2,7 +2,7 @@
 //
 // Every method resolves the ambient pgx.Tx from the context (platform/tx), so a use
 // case never passes a transaction explicitly — that is what lets CreateSyncJob write
-// the business row and enqueue River in ONE transaction (08 §2.7-1).
+// the business row and enqueue River in ONE transaction (《数据从哪里来》).
 package repo
 
 import (

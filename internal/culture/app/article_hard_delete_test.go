@@ -1,11 +1,11 @@
 package app
 
-// 独立验证（t6）· 文化文章硬删除（08 §2.13-6 修订：归档 -> 物理删除）。
+// 独立验证（t6）· 文化文章硬删除（《文化与公告》 修订：归档 -> 物理删除）。
 //
 // 期望只来自契约与规则，不看实现细节：
 //   - private.yaml#deleteCultureArticle：204 无响应体；400 confirm_title 缺失（strict
 //     decoder）；401/403/404/422；**不声明 409**；confirm_title 必填、去首尾空白后比对；
-//   - 08 §2.13-4/§2.13-6：同事务解绑荣誉引用、物理删行，likes/favorites 由 FK CASCADE，
+//   - 《文化与公告》：同事务解绑荣誉引用、物理删行，likes/favorites 由 FK CASCADE，
 //     资产与文件只在“零引用”时于提交后 best-effort 清理（事务内零文件 IO）。
 //
 // 这里只装配 Service + 内存端口：不触碰真 PG（L3 在 test/w5 的集成用例里）。
@@ -482,7 +482,7 @@ func TestHardDeleteDropsOrphanCoverAsset(t *testing.T) {
 			t.Fatalf("DeleteArticle = %v, want nil", err)
 		}
 		if f.assets.violation != "" {
-			t.Fatalf("asset IO %q ran inside the transaction (08 §2.13-4 forbids file IO in a tx)", f.assets.violation)
+			t.Fatalf("asset IO %q ran inside the transaction (《文化与公告》 forbids file IO in a tx)", f.assets.violation)
 		}
 		if f.assets.deletes != 1 {
 			t.Fatalf("asset row deletes = %d, want 1 (zero references)", f.assets.deletes)

@@ -2,7 +2,7 @@
 
 package app_test
 
-// W3 独立测试（第二段）· 绑定/换绑/解绑的并发与事务边界（08 §2.6；I-169/I-170）。
+// W3 独立测试（第二段）· 绑定/换绑/解绑的并发与事务边界（《用户与登录》；I-169/I-170）。
 //
 // 复用同包 w3_binding_integration_test.go 的 w3bOpen/w3bCreate/w3bWantProblem 与
 // w3_unbind_integration_test.go 的 purger/种子/计数夹具（只新增文件，不改既有测试）。
@@ -19,7 +19,7 @@ import (
 	"jufe-algo/internal/platform/problem"
 )
 
-// TestW3CConcurrentCreateDifferentHandles（08 §2.6-1；07 uq_platform_accounts_user_platform）
+// TestW3CConcurrentCreateDifferentHandles（《用户与登录》；07 uq_platform_accounts_user_platform）
 //
 // 同一 user 同时绑定同一平台的两个不同 username：先查后写都过，真正兜底的是
 // 数据库唯一键。输家必须是 409 ALREADY_EXISTS（I-169），且账户/同步态各只有 1 行。
@@ -71,7 +71,7 @@ func TestW3CConcurrentCreateDifferentHandles(t *testing.T) {
 	}
 }
 
-// TestW3CConcurrentRebindConflict（08 §2.6-2；07 uq_platform_accounts_platform_username）
+// TestW3CConcurrentRebindConflict（《用户与登录》；07 uq_platform_accounts_platform_username）
 //
 // 两个不同用户并发换绑到同一 username：唯一键兜底，恰好一个成功、另一个 409
 // ALREADY_EXISTS；成功方 version+1 且 pending_full_sync=true，失败方行与版本不变。
@@ -122,7 +122,7 @@ func TestW3CConcurrentRebindConflict(t *testing.T) {
 				t.Fatalf("赢家 binding_version = %d，want 2", results[index].view.Account.BindingVersion)
 			}
 			if !results[index].view.State.PendingFullSync {
-				t.Fatalf("CF 换绑成功后 pending_full_sync = false，want true（08 §2.6-2）")
+				t.Fatalf("CF 换绑成功后 pending_full_sync = false，want true（《用户与登录》）")
 			}
 			continue
 		}
@@ -155,7 +155,7 @@ func TestW3CConcurrentRebindConflict(t *testing.T) {
 	}
 }
 
-// TestW3CUnbindRollsBackOnPluginDeleteFailure（08 §2.6-3；I-170 同事务）
+// TestW3CUnbindRollsBackOnPluginDeleteFailure（《用户与登录》；I-170 同事务）
 //
 // 解绑顺序是 purger -> 插件四表 -> 绑定/同步态。用触发器让删 plugin_sync_pages
 // 失败：整个 WithTx 必须回滚——绑定、同步态、OJD 五类、插件四表一个都不少。
@@ -189,7 +189,7 @@ func TestW3CUnbindRollsBackOnPluginDeleteFailure(t *testing.T) {
 		t.Fatalf("purger 调用次数 = %d，want 1", purger.calls)
 	}
 
-	// 绑定/同步态未删（03 §1.2 单事务）。
+	// 绑定/同步态未删（《代码怎么组织》 单事务）。
 	if got := w3bCount(t, env,
 		"SELECT count(*) FROM oj.platform_accounts WHERE user_id = $1", uuid.MustParse(w3bUserA)); got != 1 {
 		t.Fatalf("回滚后绑定行数 = %d，want 1", got)

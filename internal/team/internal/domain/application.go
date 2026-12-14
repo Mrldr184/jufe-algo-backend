@@ -6,7 +6,7 @@ import (
 	"unicode/utf8"
 )
 
-// Application statuses (08 §3 team_application: PENDING -> APPROVED/REJECTED/CANCELLED).
+// Application statuses (《接口怎么走》 team_application: PENDING -> APPROVED/REJECTED/CANCELLED).
 const (
 	ApplicationPending   = "PENDING"
 	ApplicationApproved  = "APPROVED"

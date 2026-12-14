@@ -1,5 +1,5 @@
 // Package imagestore is the security core for culture image uploads
-// (08 §2.13.4/8, 07 §3.8 culture.assets, 06 W5-02).
+// (《文化与公告》/8, 《数据长什么样》 culture.assets, 06 W5-02).
 //
 // It owns exactly five concerns and nothing else:
 //
@@ -11,7 +11,7 @@
 //   - SafePath confines a stored name to the upload root and rejects
 //     traversal shapes on every OS (not only the host OS).
 //   - WriteAtomic/Remove persist and delete that file outside any DB
-//     transaction (03 §1.2).
+//     transaction (《代码怎么组织》).
 //
 // The package is HTTP-agnostic: it performs no request parsing, no DB IO and
 // no response writing. Callers map the sentinel errors to problem+json:
@@ -29,7 +29,7 @@ package imagestore
 import "errors"
 
 // MaxBytes is the hard per-image limit: 2 MiB, matching the
-// culture.assets.size_bytes CHECK (size_bytes <= 2097152, 07 §3.8).
+// culture.assets.size_bytes CHECK (size_bytes <= 2097152, 《数据长什么样》).
 const MaxBytes = 2 << 20
 
 // Kind is the server-detected image format. Its values are stable identifiers,

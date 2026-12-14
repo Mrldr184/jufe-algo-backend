@@ -2,7 +2,7 @@ package domain_test
 
 // W3 signals defect regression tests (GOLDEN-REPORT D1/D2/D3/D5).
 //
-// These are the red-first tests: the stored verdict enum is WRONG_ANSWER (07 §3.6),
+// These are the red-first tests: the stored verdict enum is WRONG_ANSWER (《数据长什么样》),
 // SubmitAt4 and lifetime WA/CE were never filled, and the team-ratio numerator used
 // solved_problems rows instead of career AC. Everything here goes through the public
 // ComputeUser entry point, so it fails exactly the way the production Signals job did.
@@ -29,7 +29,7 @@ func fixRule(t *testing.T, signals achievement.Signals, key string) (bool, int) 
 }
 
 // TestFixSignalsNormalizeStoredVerdicts reproduces D1: the DB stores WRONG_ANSWER /
-// COMPILE_ERROR (07 §3.6), but the aggregation compared against the legacy spellings
+// COMPILE_ERROR (《数据长什么样》), but the aggregation compared against the legacy spellings
 // "WA"/"CE", so every WA-based field stayed zero. The same history is fed with the
 // stored enum values (and one "Accepted" spelling for AC) — after the fix all WA
 // windows/daily/flag fields must be populated.
@@ -142,7 +142,7 @@ func TestFixSignalsSubmitAt4(t *testing.T) {
 // TestFixSignalsLifetimeAndMemberTotals reproduces D3/D5: totalWA/totalCE were never
 // accumulated, MemberAC counted solved_problems rows while the team denominator
 // counted career AC, MemberWA was always 0 and MemberSubmit counted solved rows.
-// 08 §1: career AC = non-LeetCode solved rows + GREATEST(LeetCode total_ac, rows);
+// 《统计怎么算》: career AC = non-LeetCode solved rows + GREATEST(LeetCode total_ac, rows);
 // WA/CE and submissions are lifetime counts.
 func TestFixSignalsLifetimeAndMemberTotals(t *testing.T) {
 	events := []domain.Event{
@@ -167,7 +167,7 @@ func TestFixSignalsLifetimeAndMemberTotals(t *testing.T) {
 		Team: domain.TeamAgg{TeamAC: 10, TeamWA: 10},
 	}, fixAt(2026, 12, 8, 12, 0, 0))
 
-	// career AC = 3 non-LeetCode + GREATEST(5, 1) = 8 (08 §1).
+	// career AC = 3 non-LeetCode + GREATEST(5, 1) = 8 (《统计怎么算》).
 	if signals.TotalAC != 8 {
 		t.Fatalf("TotalAC = %d, want 8", signals.TotalAC)
 	}

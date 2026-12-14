@@ -1,6 +1,6 @@
 package app
 
-// Narrow ports consumed by the EXP use cases (附录 I §1: no generic repository,
+// Narrow ports consumed by the EXP use cases (《测试怎么做》: no generic repository,
 // no unit of work abstraction, no package state).
 
 import (
@@ -48,7 +48,7 @@ type OrgSource interface {
 	GetUserOrg(ctx context.Context, userID string) (UserOrg, error)
 }
 
-// TeamSource is TEAM's cross-domain read surface for the TEAM target (08 §2.15):
+// TeamSource is TEAM's cross-domain read surface for the TEAM target (《导出》):
 // the team header plus its current member ids. Two methods only, and no member
 // PII beyond the ids the export already needs.
 type TeamSource interface {
@@ -58,13 +58,13 @@ type TeamSource interface {
 
 // TaskSource is TASK's cross-domain read surface for the TASK target. Two
 // methods only: TASK's reader already applies the ARCHIVED snapshot semantics to
-// TaskMembers (08 §2.11-4), so the export never re-resolves a frozen membership.
+// TaskMembers (《任务》), so the export never re-resolves a frozen membership.
 type TaskSource interface {
 	TaskBrief(ctx context.Context, taskID string) (TaskBrief, bool, error)
 	TaskMembers(ctx context.Context, taskID string) ([]TaskMember, error)
 }
 
-// SubmissionSource is OJD's export read model (08 §2.15 #5: 零假行).
+// SubmissionSource is OJD's export read model (《导出》 #5: 零假行).
 type SubmissionSource interface {
 	ExportPage(ctx context.Context, userID string, query ExportQuery, after ExportCursor, limit int) ([]ExportRow, ExportCursor, error)
 	CountExportRows(ctx context.Context, userIDs []string, query ExportQuery) (int64, error)
@@ -72,7 +72,7 @@ type SubmissionSource interface {
 
 // Enqueuer inserts the River export job inside the caller's ambient transaction.
 // Implementations must fail when no transaction is present (business row +
-// enqueue stay one unit, 08 §2.15 #2).
+// enqueue stay one unit, 《导出》 #2).
 type Enqueuer interface {
 	InsertTx(ctx context.Context, jobID uuid.UUID) (int64, error)
 }

@@ -36,7 +36,7 @@ func (r *PluginRepo) queriesFor(ctx context.Context) *ojirepo.Queries {
 }
 
 // LockSlot serializes the grant / token-exchange critical section of one
-// (user, platform) pair on a transaction-scoped advisory lock (08 §2.8-7).
+// (user, platform) pair on a transaction-scoped advisory lock (《数据从哪里来》).
 //
 // It MUST be called inside the caller's transaction and before any read or write
 // of the authorization rows: under READ COMMITTED each statement takes a fresh
@@ -110,7 +110,7 @@ func (r *PluginRepo) Revoke(ctx context.Context, id, userID string) (app.PluginA
 
 // ActiveExists reports whether the caller already holds a live device token for
 // the platform. Contract private.yaml#postPluginAuthorization: a second grant for
-// the same platform answers 409 until the ACTIVE one is revoked (08 §2.8).
+// the same platform answers 409 until the ACTIVE one is revoked (《数据从哪里来》).
 func (r *PluginRepo) ActiveExists(ctx context.Context, userID, platform string) (bool, error) {
 	active, err := r.queriesFor(ctx).ActivePluginAuthorizationExists(ctx,
 		ojirepo.ActivePluginAuthorizationExistsParams{
@@ -152,7 +152,7 @@ func (r *PluginRepo) Claim(ctx context.Context, claimCodeHash string) (app.Plugi
 
 // Activate exchanges the one-time code for a device token.
 //
-// The UPDATE carries the single-ACTIVE guard in the same statement (08 §2.8-7):
+// The UPDATE carries the single-ACTIVE guard in the same statement (《数据从哪里来》):
 // 0 rows means either the code is invalid/consumed/expired OR another ACTIVE
 // authorization already exists. The use case tells them apart (409 vs 422).
 func (r *PluginRepo) Activate(ctx context.Context, codeHash, userID, platform, tokenHash,
@@ -191,7 +191,7 @@ func (r *PluginRepo) Touch(ctx context.Context, id string) error {
 // pluginFromRow maps the sqlc row onto the app model (never carries plaintext).
 //
 // The credential hashes and the PKCE challenge MUST be mapped: token exchange reads
-// Challenge back from the PENDING row to verify the verifier (08 §2.8-2). Leaving them
+// Challenge back from the PENDING row to verify the verifier (《数据从哪里来》). Leaving them
 // zero-valued silently broke every legitimate /api/plugin/tokens exchange with a 422.
 func pluginFromRow(row ojirepo.OjPluginAuthorization) app.PluginAuthorization {
 	return app.PluginAuthorization{

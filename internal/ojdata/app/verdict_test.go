@@ -7,7 +7,7 @@ import (
 )
 
 // TestPendingVerdictIsTheExportedSeam pins the predicate the OJI sync pipeline asks
-// before it advances the incremental checkpoint (08 §2.7-2). The detailed table
+// before it advances the incremental checkpoint (《数据从哪里来》). The detailed table
 // lives in the domain test; here we only prove the exported seam stays wired to it.
 func TestPendingVerdictIsTheExportedSeam(t *testing.T) {
 	t.Parallel()

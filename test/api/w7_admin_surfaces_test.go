@@ -5,7 +5,7 @@ package api_test
 // 真实二进制 + 真 PostgreSQL + 真 session/CSRF（复用 w4PermFixture）。
 // 契约：private.yaml getRosterTemplate（200 xlsx / 400 / 401 / 403）与 getExportJobs
 // （本人、created_at DESC,id DESC 游标、limit 1..100、非法游标 400、非本人不可见）。
-// 08 §2.4 #5/#6：模板列；08 §0.1 roster.write 仅 ADMIN。
+// 《班级与名单》 #5/#6：模板列；《权限与可见性》 roster.write 仅 ADMIN。
 
 import (
 	"archive/zip"
@@ -108,7 +108,7 @@ func requireXLSXContains(t *testing.T, data []byte, headers []string) {
 	}
 	for _, header := range headers {
 		if !strings.Contains(xml.String(), header) {
-			t.Errorf("xlsx is missing header %q (08 §2.4 #6)", header)
+			t.Errorf("xlsx is missing header %q (《班级与名单》 #6)", header)
 		}
 	}
 }

@@ -6,12 +6,12 @@ import (
 	"time"
 )
 
-// CleanupInterval is the 07 §3.1 requirement (每分钟清理 expiry < now() 的行).
+// CleanupInterval is the 《数据长什么样》 requirement (每分钟清理 expiry < now() 的行).
 const CleanupInterval = time.Minute
 
 // RunCleanup deletes expired sessions until ctx is cancelled.
 //
-// It is a blocking loop owned by cmd/server (no init()/global goroutine, 00 §3.2 #7).
+// It is a blocking loop owned by cmd/server (no init()/global goroutine, 《代码怎么组织》 #7).
 // A failed sweep is logged and retried on the next tick; it never stops the loop.
 func RunCleanup(ctx context.Context, store *Store, interval time.Duration, logger *slog.Logger) {
 	if interval <= 0 {

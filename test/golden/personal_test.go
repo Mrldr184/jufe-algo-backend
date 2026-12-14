@@ -1,6 +1,6 @@
 package golden_test
 
-// W3b-07 — personal metrics golden tests (08 §1: career/week/today/heatmap/platforms).
+// W3b-07 — personal metrics golden tests (《统计怎么算》: career/week/today/heatmap/platforms).
 //
 // All expected values are derived by hand in testdata/NOTES.md from the fixture in
 // fixture_test.go; the tests only move JSON over the real HTTP surface.
@@ -34,7 +34,7 @@ func TestPersonalStatisticsGolden(t *testing.T) {
 }
 
 // TestPersonalStatisticsUnknownPeriodFallsBackToCareer pins the contract's period
-// normalisation: unknown values are CAREER, never an error (08 §2.10-1 lists five
+// normalisation: unknown values are CAREER, never an error (《统计怎么算》 lists five
 // periods; the handler historically normalises instead of rejecting).
 func TestPersonalStatisticsUnknownPeriodFallsBackToCareer(t *testing.T) {
 	stack := requireStack(t)

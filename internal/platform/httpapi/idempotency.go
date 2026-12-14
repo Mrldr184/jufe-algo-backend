@@ -16,7 +16,7 @@ import (
 	"jufe-algo/internal/platform/problem"
 )
 
-// IdempotencyTTL is the retention window fixed by 00 §5.4 (24h).
+// IdempotencyTTL is the retention window fixed by 《接口怎么走》 (24h).
 const IdempotencyTTL = 24 * time.Hour
 
 // idempotency states stored in platform.idempotency_keys.ck_idempotency_keys_state.
@@ -27,7 +27,7 @@ const (
 
 // IdempotencyScope identifies one idempotent operation attempt.
 //
-// user_id + method + path + key_hash is the primary key (07 §3.1).
+// user_id + method + path + key_hash is the primary key (《数据长什么样》).
 type IdempotencyScope struct {
 	UserID      uuid.UUID
 	Method      string
@@ -45,10 +45,10 @@ type IdempotencyOutcome struct {
 	ResultID   *uuid.UUID
 }
 
-// IdempotencyStore implements the narrow idempotency requirement from 00 §5.4:
+// IdempotencyStore implements the narrow idempotency requirement from 《接口怎么走》:
 // only export creation and plugin claim, only state + result_id, 24h retention.
 //
-// It is deliberately NOT a general middleware (附录 I §2 #2). Anonymous plugin
+// It is deliberately NOT a general middleware (《测试怎么做》 #2). Anonymous plugin
 // claim does not use this table: platform.idempotency_keys.user_id is NOT NULL and
 // claim replay is already covered by the one-time claim_code (409). Any
 // anonymous path must bring its own replay protection.

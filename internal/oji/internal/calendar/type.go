@@ -1,5 +1,5 @@
 // Package calendar contains the pure platform-calendar fetchers used by the OJI
-// contest-calendar sync (08 §2.16, 07 §3.6).
+// contest-calendar sync (《数据从哪里来》, 《数据长什么样》).
 //
 // A fetcher is a pure HTTP reader: it never opens the database, never enqueues a
 // River job and never retries. The caller upserts the returned rows
@@ -23,7 +23,7 @@ import (
 	"jufe-algo/internal/platform/clock"
 )
 
-// Platform values are the ojdata.contest_calendar CHECK enum (07 §3.6) and the
+// Platform values are the ojdata.contest_calendar CHECK enum (《数据长什么样》) and the
 // OpenAPI Platform enum, so a fetched row can be persisted without a mapping.
 const (
 	PlatformCodeForces = "CODEFORCES"
@@ -48,7 +48,7 @@ type Contest struct {
 // Fetcher pulls the calendar currently visible on one platform.
 //
 // One request per call and no retry: the scheduler calls it once per round and, on
-// error, logs and keeps the previous data (08 §2.16). Fetch never writes anything.
+// error, logs and keeps the previous data (《数据从哪里来》). Fetch never writes anything.
 type Fetcher interface {
 	Platform() string
 	Fetch(ctx context.Context) ([]Contest, error)

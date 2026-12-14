@@ -1,14 +1,14 @@
 package app
 
-// Culture article hard delete (08 §2.13-6, revised: archive -> real delete).
+// Culture article hard delete (《文化与公告》, revised: archive -> real delete).
 //
 // One physical DELETE removes culture.articles. The two interaction tables follow
-// by ON DELETE CASCADE (culture.likes / culture.favorites, 07 §3.8); the honor
+// by ON DELETE CASCADE (culture.likes / culture.favorites, 《数据长什么样》); the honor
 // wall keeps its entries and only loses the reference, because honors.article_id
 // is a bare uuid without a foreign key and must be cleared in the same
 // transaction. The cover image is metadata + a file on disk: the row and the file
 // are removed AFTER the commit, best-effort and only when no row references the
-// asset any more (08 §2.13-4: zero file IO inside a transaction).
+// asset any more (《文化与公告》: zero file IO inside a transaction).
 //
 // Idempotency is 404 (a deleted row cannot be told apart from one that never
 // existed) and there is deliberately no 409: any status may be deleted, ARCHIVED

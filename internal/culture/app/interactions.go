@@ -9,7 +9,7 @@ import (
 // SetLike implements PUT/DELETE /api/culture/articles/{id}/likes.
 //
 // Idempotent: a repeated PUT/DELETE returns the current state without changing
-// the counter (08 §2.13 #3). The article row is locked first so concurrent
+// the counter (《文化与公告》 #3). The article row is locked first so concurrent
 // toggles serialize and the returned count is exact.
 func (s *Service) SetLike(ctx context.Context, actor Actor, articleID string, liked bool) (LikeState, error) {
 	count := 0

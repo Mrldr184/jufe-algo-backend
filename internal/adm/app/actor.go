@@ -11,7 +11,7 @@ import (
 )
 
 // Actor is the authenticated operator behind one management write. Name is the
-// display-name snapshot stored in ops.operation_logs (07 §3.11): it must stay
+// display-name snapshot stored in ops.operation_logs (《数据长什么样》): it must stay
 // readable after the user row is renamed or deleted.
 type Actor struct {
 	ID        string

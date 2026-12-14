@@ -1,5 +1,5 @@
 // Package matrix implements the external sources behind the OJI contest matrix
-// (08 §2.16-3, 03 §2.5).
+// (《数据从哪里来》, 《代码怎么组织》).
 //
 // Each source is a pure HTTP reader for one OJ; it never writes ojdata and never
 // opens a database. Fetching is cached in process (bounded TTL cache, built here

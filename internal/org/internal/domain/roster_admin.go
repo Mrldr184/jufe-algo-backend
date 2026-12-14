@@ -1,4 +1,4 @@
-// Roster admin rules (08 §2.4): manual correction, single-row deletion and the
+// Roster admin rules (《班级与名单》): manual correction, single-row deletion and the
 // scoped cleanup an admin needs after a bad import.
 //
 // The roster (org.students) stays the single source of names and placements; a
@@ -80,7 +80,7 @@ func ValidateStudentName(raw string) (string, error) {
 }
 
 // CheckAtLeastOneClass rejects an edit that clears both class columns: the table
-// CHECK does not allow a roster row without any class (07 §3.3).
+// CHECK does not allow a roster row without any class (《数据长什么样》).
 func CheckAtLeastOneClass(adminClassID, electiveClassID string) error {
 	if adminClassID == "" && electiveClassID == "" {
 		return Unprocessable("两个班级不能同时为空；要清空该学生请删除名单行")

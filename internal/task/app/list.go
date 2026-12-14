@@ -8,7 +8,7 @@ import (
 )
 
 // List implements getTasks visibility: staff see every task, everyone else sees
-// the tasks assigned to them (current user/class/team targets, 08 §2.11).
+// the tasks assigned to them (current user/class/team targets, 《任务》).
 func (s *Service) List(ctx context.Context, actor Actor, query ListQuery) (ListPage, error) {
 	if err := validateTargetFilter(query); err != nil {
 		return ListPage{}, err

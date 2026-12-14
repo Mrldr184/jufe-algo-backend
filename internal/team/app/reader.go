@@ -9,7 +9,7 @@ import (
 // TeamBrief is the cross-domain team projection (no member PII).
 //
 // LeaderID is required by TASK's task.create_team authorization
-// (authz.Attrs{LeaderID: ...}, SelfOrLeader — 08 §0.1).
+// (authz.Attrs{LeaderID: ...}, SelfOrLeader — 《权限与可见性》).
 type TeamBrief struct {
 	ID       string
 	Name     string
@@ -55,7 +55,7 @@ func (r *Reader) ListTeamMembers(ctx context.Context, teamID string) ([]string, 
 }
 
 // GetUserTeam returns the user's current team with their role and join time;
-// ok is false when they are in none (08 §2.12-7).
+// ok is false when they are in none (《团队》).
 func (r *Reader) GetUserTeam(ctx context.Context, userID string) (UserTeamView, bool, error) {
 	member, found, err := r.members.GetByUser(ctx, userID)
 	if err != nil {

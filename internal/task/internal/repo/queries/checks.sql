@@ -1,5 +1,5 @@
--- TASK 人工确认（task.task_checks）：只存人工确认/覆盖；撤销=删行（08 §2.11 #2）。
--- 复合 FK (task_id,item_id) 由 07 §3.7 保证 item 属于该 task。
+-- TASK 人工确认（task.task_checks）：只存人工确认/覆盖；撤销=删行（《任务》 #2）。
+-- 复合 FK (task_id,item_id) 由 《数据长什么样》 保证 item 属于该 task。
 
 -- name: InsertTaskCheck :execrows
 INSERT INTO task.task_checks (task_id, item_id, user_id, checked_by, note, checked_at)
@@ -36,6 +36,6 @@ WHERE task_id = sqlc.arg(task_id)::uuid
 ORDER BY item_id, user_id;
 
 -- name: DeleteTaskChecksByUser :execrows
--- 删号闭环（08 §2.18 / 07 §4）：TASK 域只清该用户的人工确认行；
+-- 删号闭环（《用户与登录》 / 《数据长什么样》）：TASK 域只清该用户的人工确认行；
 -- tasks/task_items/task_targets 归创建者所有，成员是实时解析的，不随人删除。
 DELETE FROM task.task_checks WHERE user_id = sqlc.arg(user_id)::uuid;

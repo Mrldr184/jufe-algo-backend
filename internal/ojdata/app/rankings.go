@@ -2,7 +2,7 @@ package app
 
 // Ranking snapshots: read through the read-model snapshot; a missing/expired
 // snapshot is rebuilt synchronously once (cache loss must be recoverable) and the
-// River worker refreshes every scope/period on a timer (08 §1, ADR-012).
+// River worker refreshes every scope/period on a timer (《统计怎么算》, ADR-012).
 
 import (
 	"context"
@@ -16,7 +16,7 @@ import (
 	"jufe-algo/internal/platform/problem"
 )
 
-// SnapshotTTL is the read-model snapshot lifetime (07 §6: 60s refresh, retain a
+// SnapshotTTL is the read-model snapshot lifetime (《数据长什么样》: 60s refresh, retain a
 // couple of rounds; 2 minutes keeps the last round readable while the next runs).
 const SnapshotTTL = 2 * time.Minute
 

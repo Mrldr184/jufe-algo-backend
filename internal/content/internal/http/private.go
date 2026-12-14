@@ -1,6 +1,6 @@
 // Package http adapts the CNT use cases to the generated private contract.
 //
-// Handlers are thin by design (03 §1.1): decode -> use case -> response mapping.
+// Handlers are thin by design (《代码怎么组织》): decode -> use case -> response mapping.
 // They never touch SQL and never inspect roles themselves; domain failures are
 // translated once through app.AsProblem and rendered by the composition root's
 // ErrorEncoder.

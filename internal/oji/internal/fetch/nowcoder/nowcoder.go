@@ -1,5 +1,5 @@
 // Package nowcoder implements the NowCoder (牛客) server-side fetcher by parsing
-// the public practice-submission HTML page (08 §5.1: NowCoder exposes no public
+// the public practice-submission HTML page (《数据从哪里来》: NowCoder exposes no public
 // submission JSON, so HTML is the public source and a layout change must fail
 // loudly instead of being mistaken for "the user has no submissions").
 //
@@ -9,7 +9,7 @@
 //
 //	GET {base}/acm/contest/profile/{uid}/practice-coding?pageSize=100&page=N
 //
-// The endpoint and page layout are legacy-observed: 08 §5.1 records that NowCoder
+// The endpoint and page layout are legacy-observed: 《数据从哪里来》 records that NowCoder
 // has no public JSON and that its HTML is the fragile part, but not the
 // submission URL. Request.Username must be NowCoder's numeric user id. The page
 // lists practice submissions newest first; each row has nine cells: run id,
@@ -48,16 +48,16 @@
 //
 // # Failure policy
 //
-// There is no retry and no cross-request rate limit: 08 §5.1 documents no NowCoder
+// There is no retry and no cross-request rate limit: 《数据从哪里来》 documents no NowCoder
 // submission API or rate-limit rule. Pages are requested sequentially with a
 // polite 300ms gap (the legacy fetcher sent them back to back). Any non-200
 // status, oversized or unreadable page, unexpected content (login/permission
 // page), malformed row or unparsable timestamp fails the whole fetch. Failing is
-// deliberate: the worker keeps the previous data (08 §2.7), while skipping a row
+// deliberate: the worker keeps the previous data (《数据从哪里来》), while skipping a row
 // could advance the checkpoint past it and lose it permanently.
 //
 // The legacy fetcher additionally unioned an internal gw-c.nowcoder.com
-// training-history JSON endpoint. 08 §5.1 says NowCoder has no public JSON; this
+// training-history JSON endpoint. 《数据从哪里来》 says NowCoder has no public JSON; this
 // package therefore stays on the documented public HTML surface and training
 // submissions are not fetched (recorded as an open item).
 package nowcoder
@@ -77,7 +77,7 @@ import (
 	"jufe-algo/internal/ojkit"
 )
 
-// platformName is the canonical platform code stored by OJD (07 §3.6).
+// platformName is the canonical platform code stored by OJD (《数据长什么样》).
 const platformName = string(ojkit.NowCoder)
 
 const (

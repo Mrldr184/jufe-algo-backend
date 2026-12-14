@@ -1,6 +1,6 @@
 package app
 
-// 数据源新鲜度的端口（08 §2.7-8）。
+// 数据源新鲜度的端口（《数据从哪里来》）。
 //
 // 三层各自窄：探测（网络，fetcher 实现）→ 规则（internal/domain 纯函数）→ 状态落库
 // （本域 repo）。app 只做编排：节流、翻译错误、比较状态、写库、日志。
@@ -24,7 +24,7 @@ type SourceProbe interface {
 }
 
 // SourceProbeRegistry maps the stored platform code ("ATCODER") onto its freshness probe.
-// 没有接线的平台不在表里：那不是接线错误，状态保持 unknown（08 §2.7-8）。
+// 没有接线的平台不在表里：那不是接线错误，状态保持 unknown（《数据从哪里来》）。
 type SourceProbeRegistry map[string]SourceProbe
 
 // NewSourceProbeRegistry indexes probes by upper-cased platform code.
@@ -66,7 +66,7 @@ type SourceHealthStore interface {
 }
 
 // SourceHealthGate is the narrow seam the sync pipeline uses：抓取前问一句「上游还在更新吗」，
-// 周期扫描里再把每个接线平台推一轮（08 §2.7-8）。
+// 周期扫描里再把每个接线平台推一轮（《数据从哪里来》）。
 //
 // 两个方法都按 ProbeInterval 节流：一个平台每小时内最多一次上游请求，
 // 作业数/用户数与扫描频率都不放大外部请求。

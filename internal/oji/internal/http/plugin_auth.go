@@ -1,6 +1,6 @@
 package http
 
-// OJI plugin authorization endpoints (W3d slice A; 08 §2.8 / §2.9).
+// OJI plugin authorization endpoints (W3d slice A; 《数据从哪里来》).
 //
 // This is a THIN adapter: no SQL, no hashing and no state machine here — the app
 // service owns all of that. The only credential material that crosses this layer is

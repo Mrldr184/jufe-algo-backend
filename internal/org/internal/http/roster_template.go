@@ -1,7 +1,7 @@
 package http
 
 // Roster template download: the stable conditional-request validator and the
-// custom 200 response object (08 §2.4 #5, private.yaml getRosterTemplate).
+// custom 200 response object (《班级与名单》 #5, private.yaml getRosterTemplate).
 //
 // The contract's 200 declares only Content-Disposition, so the generated
 // response object cannot emit an ETag and a client would never obtain a

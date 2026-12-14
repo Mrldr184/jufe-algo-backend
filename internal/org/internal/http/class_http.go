@@ -1,4 +1,4 @@
-// Class governance handlers (08 §2.5): POST/GET/PATCH/DELETE /api/classes,
+// Class governance handlers (《班级与名单》): POST/GET/PATCH/DELETE /api/classes,
 // GET /api/classes/{id}/members and POST /api/class-merges.
 //
 // The four writes resolve the session principal and call platform/authz before

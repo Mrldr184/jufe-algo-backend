@@ -1,6 +1,6 @@
 package app_test
 
-// 插件分页写入的用例级验收（08 §2.9-5）：
+// 插件分页写入的用例级验收（《数据从哪里来》）：
 //   · 只调 submissions 一张事实表的 Returning 写入，绝不写任何汇总；
 //   · accepted 只数真正新增的 submissions（重放 → 0）；
 //   · 复用 ingest 归一（verdict / canonical key / platform code）；

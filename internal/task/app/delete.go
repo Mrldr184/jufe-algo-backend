@@ -1,6 +1,6 @@
 package app
 
-// Task hard delete (08 §2.11).
+// Task hard delete (《任务》).
 //
 // One physical DELETE removes the task; the four child tables follow by
 // ON DELETE CASCADE (task_items, task_targets, task_checks via the composite
@@ -11,7 +11,7 @@ package app
 // is computed BEFORE the row disappears and written AFTER the transaction commits.
 // Idempotency is 404 (a deleted row cannot be told apart from one that never
 // existed) and there is deliberately no 409: state, manual checks and running
-// exports are all allowed (08 §2.15-2 turns a racing export into FAILED later).
+// exports are all allowed (《导出》 turns a racing export into FAILED later).
 
 import (
 	"context"

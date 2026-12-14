@@ -2,7 +2,7 @@ package domain
 
 import "strings"
 
-// Import log statuses (status CHECK in 07 §3.3).
+// Import log statuses (status CHECK in 《数据长什么样》).
 const (
 	RosterImportStatusSucceeded = "SUCCEEDED"
 	RosterImportStatusFailed    = "FAILED"

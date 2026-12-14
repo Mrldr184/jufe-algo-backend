@@ -1,8 +1,8 @@
 package repo
 
-// IAM export identity read (08 §2.15 #8): only the EXP worker calls it and the
+// IAM export identity read (《导出》 #8): only the EXP worker calls it and the
 // projection exists solely to name export files. Kept in its own file so the
-// shared user repository stays inside the 400-line budget (附录 I §1).
+// shared user repository stays inside the 400-line budget (《测试怎么做》).
 
 import (
 	"context"
@@ -18,7 +18,7 @@ import (
 // Unlike UsersByIDs this includes soft-deleted users: an export job can finish
 // after the account deletion races with the worker, and the file name still needs
 // the last known identity. It returns the student number, so it is never used by
-// a public contract (08 §2.15 #9).
+// a public contract (《导出》 #9).
 func (r *UserRepo) UsersExportIdentities(ctx context.Context, ids []uuid.UUID) ([]app.ExportIdentity, error) {
 	if len(ids) == 0 {
 		return []app.ExportIdentity{}, nil

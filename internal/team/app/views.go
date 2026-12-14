@@ -29,7 +29,7 @@ type ListTeamsInput struct {
 }
 
 // TeamView is the contract Team projection: team row + leader + member count +
-// the viewer's own role (08 §2.12; team.yaml Team).
+// the viewer's own role (《团队》; team.yaml Team).
 type TeamView struct {
 	Team        domain.Team
 	Leader      UserSummary
@@ -44,8 +44,8 @@ type TeamPage struct {
 	HasMore    bool
 }
 
-// UserTeamView is the user → team lookup projection (08 §2.12-7): team identity
-// plus the target user's role and join time. No student id, no email (08 §0.1).
+// UserTeamView is the user → team lookup projection (《团队》): team identity
+// plus the target user's role and join time. No student id, no email (《权限与可见性》).
 type UserTeamView struct {
 	ID       string
 	Name     string

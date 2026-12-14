@@ -1,7 +1,7 @@
 package app
 
 // Cross-domain read port: TASK renders the task page's「数据同步至」watermark from
-// OJI's sync state (08 §2.11-8), and OJD decides PlatformRow.Bound from OJI's
+// OJI's sync state (《任务》), and OJD decides PlatformRow.Bound from OJI's
 // binding relation (statistics/platforms). OJI owns oj.sync_states and
 // oj.platform_accounts; no other domain reads the oj schema directly
 // (ADR-007/ADR-019), so this Reader is the only seam.

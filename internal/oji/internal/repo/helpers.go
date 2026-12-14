@@ -102,7 +102,7 @@ func sqlMaxInstant(value any) *time.Time {
 
 // latestInstant returns the later of two optional instants, or nil when neither
 // side has a value. It combines the server-side and plugin-side sync watermarks
-// (08 §2.11-8): both record the same fact from different ingestion paths.
+// (《任务》): both record the same fact from different ingestion paths.
 func latestInstant(a, b *time.Time) *time.Time {
 	switch {
 	case a == nil:

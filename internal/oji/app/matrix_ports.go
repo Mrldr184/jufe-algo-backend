@@ -1,6 +1,6 @@
 package app
 
-// Matrix ports (08 §2.16-3): the OJI use case assembles the contest matrix from
+// Matrix ports (《数据从哪里来》): the OJI use case assembles the contest matrix from
 // OJD's site aggregates (ContestAggregateReader) and the external OJ sources it
 // owns. Everything here is read-only: no port can persist a matrix row.
 //

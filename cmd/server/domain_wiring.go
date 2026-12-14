@@ -1,6 +1,6 @@
 package main
 
-// Domain assembly (03 §1.7 / H §5): the composition root builds every module in
+// Domain assembly (《代码怎么组织》 / 《本地跑起来》): the composition root builds every module in
 // dependency order, IAM -> ORG -> TEAM -> OJD -> OJI -> TASK.
 //
 // This file was split out of serve.go when TASK/TEAM landed (W4): the constructors
@@ -134,14 +134,14 @@ func newIdentityModules(database *db.DB, logger *slog.Logger, sessions *session.
 		Audit:               auditWriter,
 		Config:              adm.NewConfigReader(pool),
 		// TEAM/TASK/OJD are built after IAM (they read IAM's user directory) yet the
-		// account deletion must purge their rows in the same transaction (08 §2.18);
+		// account deletion must purge their rows in the same transaction (《用户与登录》);
 		// newDomains binds each holder right after its domain exists.
 		Purgers: iamapp.Purgers{
 			Org: purgers.org, Team: purgers.team, OJI: purgers.oji, OJD: purgers.ojd, Task: purgers.task,
 			Culture: purgerFunc(late.deleteCulture), Content: purgerFunc(late.deleteContent),
 			Export: purgerFunc(late.deleteExport),
 		},
-		// EXP archive files are removed after commit (08 §2.18 #2), never inside the tx.
+		// EXP archive files are removed after commit (《用户与登录》 #2), never inside the tx.
 		ExportFiles:    late.exportFiles(),
 		ClaimRegistrar: claim,
 		Classes:        classes,

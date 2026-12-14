@@ -10,14 +10,14 @@ package e2e_test
 //     然后以 serve 子进程起服务（真 scs 会话 / 真 session_version / 真 CSRF / 真 problem+json），
 //     测试只通过 Cookie 会话 + X-CSRF-Token 访问 /api；
 //   · 真判定：任务完成度由 TASK 的 Judge→OJD TaskJudgeSource 读视图 ojdata.v_solved_problems
-//     （底层事实表 ojdata.submissions）；本测试用 SQL 直接写提交流水（真实抓取链路不参与 W4，08 §2.11-2）；
+//     （底层事实表 ojdata.submissions）；本测试用 SQL 直接写提交流水（真实抓取链路不参与 W4，《任务》）；
 //   · 真统计：团队统计 GET /api/teams/{id}/statistics 与排行榜 GET /api/rankings?scope=TEAM
-//     都走 OJD 读模型，本测试断言两者同源一致（08 §1 team_stats / ranking 同一口径）。
+//     都走 OJD 读模型，本测试断言两者同源一致（《统计怎么算》 team_stats / ranking 同一口径）。
 //
-// 链路①（08 §2.11 / §6-3）见 w4_task_chain_test.go；
-// 链路②（08 §2.12 / §6-8）见 w4_team_chain_test.go；夹具与 SQL 事实见 w4_fixture_test.go。
+// 链路①（《任务》）见 w4_task_chain_test.go；
+// 链路②（《团队》）见 w4_team_chain_test.go；夹具与 SQL 事实见 w4_fixture_test.go。
 //
-// 运行（必须显式给 DSN；没有 DSN 时整包 skip，PR 档无数据库，04 §9）：
+// 运行（必须显式给 DSN；没有 DSN 时整包 skip，PR 档无数据库，《测试怎么做》）：
 //
 //	JUFE_TEST_POSTGRES_DSN="postgres://postgres:postgres@127.0.0.1:15433/algo?sslmode=disable" \
 //	  go test -p 1 -tags=integration ./test/e2e/ -run TestW4 -count=1 -v
@@ -56,7 +56,7 @@ type w4Stack struct {
 // startW4Stack 以 serve 子进程起真实组合根（真 session/CSRF/problem 编码）。
 //
 // 只传 DATABASE_URL 与监听地址；APP_ENV=dev + DATA_DIR=t.TempDir() 满足配置校验，
-// LOG_LEVEL=warn 让失败时的输出更聚焦。启动就绪用 healthz 200 判定（H §8）。
+// LOG_LEVEL=warn 让失败时的输出更聚焦。启动就绪用 healthz 200 判定（《本地跑起来》）。
 func startW4Stack(t *testing.T, dsn string) *w4Stack {
 	t.Helper()
 	root := testutil.ModuleRoot(t)
@@ -151,7 +151,7 @@ func (c *w4Client) login(username, password string) string {
 		c.t.Fatalf("[%s] decode login: %v (%s)", c.label, err, payload)
 	}
 	if session.CSRFToken == "" {
-		c.t.Fatalf("[%s] 登录返回空 csrf_token（双提交 token 是 CSRF 防护的一半，00 §5.4）", c.label)
+		c.t.Fatalf("[%s] 登录返回空 csrf_token（双提交 token 是 CSRF 防护的一半，《接口怎么走》）", c.label)
 	}
 	if session.MustChangePasswd {
 		c.t.Fatalf("[%s] 夹具账号必须已设置 password_changed_at，否则私有接口会被强制改密网关 403", c.label)
@@ -306,7 +306,7 @@ func assertW4Schema(t *testing.T, operationID string, status int, header http.He
 	}
 }
 
-// w4RequireProblem 断言 problem+json 错误契约（状态码 + code + Content-Type，00 §5.1 #2）。
+// w4RequireProblem 断言 problem+json 错误契约（状态码 + code + Content-Type，《接口怎么走》 #2）。
 func w4RequireProblem(t *testing.T, client *w4Client, method, path string, body any, csrf string,
 	wantStatus int, wantCode string) {
 	t.Helper()

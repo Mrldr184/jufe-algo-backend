@@ -22,7 +22,7 @@ import (
 // created_at are assigned by the writer.
 //
 // ActorName is a snapshot: it must stay readable after the user row is deleted
-// or renamed (07 §1.12). Callers pass the current display name, not a join.
+// or renamed (《数据长什么样》). Callers pass the current display name, not a join.
 type Entry struct {
 	// ActorID is nil for anonymous/system actions (ops.operation_logs.actor_id NULL).
 	ActorID *uuid.UUID

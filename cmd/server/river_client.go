@@ -31,7 +31,7 @@ import (
 
 const (
 	// riverSoftStopTimeout bounds the wait for in-progress jobs during SIGTERM;
-	// when it expires the client is hard-stopped with StopAndCancel (03 §1.7).
+	// when it expires the client is hard-stopped with StopAndCancel (《代码怎么组织》).
 	riverSoftStopTimeout = 15 * time.Second
 	// riverStopTimeout bounds one Stop call (soft or hard).
 	riverStopTimeout = 15 * time.Second
@@ -44,11 +44,11 @@ const (
 	// 几十页历史（CF 限流 1 req/2.2s），成就重算也要遍历全站用户；1 分钟会把它们
 	// 正常杀掉。10 分钟仍远小于默认的 stuck-job 救援阈值（1h）。
 	riverJobTimeout = 10 * time.Minute
-	// riverRankingInterval is the W3b-03 snapshot cadence (07 §6: 60s refresh).
+	// riverRankingInterval is the W3b-03 snapshot cadence (《数据长什么样》: 60s refresh).
 	riverRankingInterval = 60 * time.Second
 )
 
-// riverQueues is the per-domain queue set from ADR-004 / 00 §2.
+// riverQueues is the per-domain queue set from ADR-004 / 《版本与工具链》
 //
 // "export" and "content" are the W5 queues (export job execution, broadcast
 // fan-out); the queue names live in w5_river.go so enqueue and worker registration
@@ -185,9 +185,9 @@ func registerOJDWorkers(workers *river.Workers, module *ojdata.Module) {
 	}
 }
 
-// ojdPeriodicJobs returns OJD's periodic jobs: the 60s ranking snapshot (07 §6),
+// ojdPeriodicJobs returns OJD's periodic jobs: the 60s ranking snapshot (《数据长什么样》),
 // the hourly achievement Signals recompute (SIGNALS-SPEC §4) and the hourly contest
-// backfill (08 §2.16「参赛记录来源」). All carry RunOnStart so a fresh deployment
+// backfill (《数据从哪里来》「参赛记录来源」). All carry RunOnStart so a fresh deployment
 // fills the read model immediately.
 func ojdPeriodicJobs() []*river.PeriodicJob {
 	return []*river.PeriodicJob{
@@ -207,7 +207,7 @@ func startRiver(ctx context.Context, client *river.Client[pgx.Tx], logger *slog.
 }
 
 // stopRiver performs the bounded River shutdown. A soft stop that exceeds
-// riverStopTimeout falls back to StopAndCancel (03 §1.7).
+// riverStopTimeout falls back to StopAndCancel (《代码怎么组织》).
 //
 // Both paths emit the SAME lifecycle pair once River is really down:
 // "serve: river stopping" (with the stop timeout) and "serve: river stopped".

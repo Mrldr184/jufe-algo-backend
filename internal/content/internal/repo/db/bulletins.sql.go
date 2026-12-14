@@ -37,7 +37,7 @@ type CreateBulletinParams struct {
 }
 
 // CNT 公告（content.bulletins）。正文统一 Markdown（content_md NOT NULL，只存源）。
-// 语义来源：07 §3.9、08 §2.14 #1。
+// 语义来源：《数据长什么样》、《文化与公告》 #1。
 // 游标：is_pinned DESC, created_at DESC, id DESC；before_id 为空即首屏
 // （此时 before_pinned 传 false 即可，不参与比较）。
 func (q *Queries) CreateBulletin(ctx context.Context, arg CreateBulletinParams) (ContentBulletin, error) {

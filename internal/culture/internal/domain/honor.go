@@ -1,6 +1,6 @@
 package domain
 
-// Honor wall rules (08 §2.13 #5/#7, 07 §3.8). Pure validation only; member
+// Honor wall rules (《文化与公告》 #5/#7, 《数据长什么样》). Pure validation only; member
 // display names are resolved by the IAM Reader in the use case.
 
 import (
@@ -73,7 +73,7 @@ func ValidateMemberIDs(ids []string) ([]string, error) {
 	return out, nil
 }
 
-// ValidateLink only allows http/https URLs (08 §2.13); empty means "none".
+// ValidateLink only allows http/https URLs (《文化与公告》); empty means "none".
 func ValidateLink(raw *string) (*string, error) {
 	if raw == nil {
 		return nil, nil

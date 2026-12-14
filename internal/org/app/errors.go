@@ -19,7 +19,7 @@ import (
 //
 // The rendered detail keeps the *outer* message, not just the inner domain
 // message: the roster parser wraps row failures as "文件 X：第 N 行：…" and
-// 08 §2.4 #6 requires the file+line in the response, so unwrapping to
+// 《班级与名单》 #6 requires the file+line in the response, so unwrapping to
 // de.Message would drop exactly the part an admin needs to fix the file.
 func AsProblem(err error) error {
 	var de *domain.Error

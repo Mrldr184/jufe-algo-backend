@@ -1,6 +1,6 @@
 package app
 
-// Binding use cases: create / list / rebind / sync-state (08 §2.6).
+// Binding use cases: create / list / rebind / sync-state (《用户与登录》).
 //
 // The rebind follows the spec's data semantics: version bumps, and for platforms the
 // server can scrape the sync state is flagged for a full resync AND a BIND job is
@@ -45,7 +45,7 @@ func NewService(repo Repo, tx TxRunner, clk Clock, ids IDGenerator, purger DataP
 		bindSync: bindSync, audit: auditWriter, logger: logger}
 }
 
-// Unbind removes one binding (08 §2.6-3): in ONE transaction it purges the OJD fact
+// Unbind removes one binding (《用户与登录》): in ONE transaction it purges the OJD fact
 // datasets (submissions / platform_snapshots / contest participations), so the
 // derived views become empty, deletes the four plugin tables (authorizations /
 // sessions / runs / page receipts) and finally the binding with its sync_states row.
@@ -154,7 +154,7 @@ func (s *Service) Create(ctx context.Context, actor authz.Principal, platform, u
 }
 
 // enrolFullSync flags a server-scraped binding for a full resync and enqueues one BIND
-// job inside the caller's transaction (W7-R59, 08 §2.6-4). Create uses it for the first
+// job inside the caller's transaction (W7-R59, 《用户与登录》). Create uses it for the first
 // full sync of a fresh binding; Rebind uses it so a new handle is re-fetched immediately
 // instead of waiting for the hourly scan, which only looks at last_success_at and would
 // leave the new handle stale for up to 6h.
@@ -205,7 +205,7 @@ func (s *Service) List(ctx context.Context, actor authz.Principal) ([]BindingVie
 // A different handle is a different OJ account: the old handle's facts belong to it,
 // not to the new one, so they are purged in the same transaction as the handle change
 // (and the audit records the submission count). Rebinding the same handle is a refresh:
-// nothing is purged. Plugin authorizations are never touched (08 §2.6-2/3).
+// nothing is purged. Plugin authorizations are never touched (《用户与登录》/3).
 func (s *Service) Rebind(ctx context.Context, actor authz.Principal, id, username string) (BindingView, error) {
 	if err := requireUser(actor); err != nil {
 		return BindingView{}, err

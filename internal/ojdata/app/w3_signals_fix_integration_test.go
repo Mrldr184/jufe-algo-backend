@@ -2,7 +2,7 @@ package app_test
 
 // W3 signals / class-statistics defect regression tests against the real PostgreSQL
 // read model (GOLDEN-REPORT D3/D5/D6/D9). They skip when JUFE_TEST_POSTGRES_DSN is
-// not set, so the PR tier stays database-free (04 §9).
+// not set, so the PR tier stays database-free (《测试怎么做》).
 
 import (
 	"context"
@@ -157,7 +157,7 @@ func TestFixSignalsKnownGapsClosed(t *testing.T) {
 }
 
 // TestFixTeamAggregatesUseCareerAC reproduces D5: team AC must be the sum of member
-// career AC (08 §1), not the number of AC submission rows; team WA must be the sum
+// career AC (《统计怎么算》), not the number of AC submission rows; team WA must be the sum
 // of member WRONG_ANSWER rows. The member fields must use the same sources.
 func TestFixTeamAggregatesUseCareerAC(t *testing.T) {
 	testutil.RequirePostgres(t, "signals team aggregates")
@@ -212,7 +212,7 @@ func TestFixTeamAggregatesUseCareerAC(t *testing.T) {
 	if !ok {
 		t.Fatalf("no signals for user A")
 	}
-	// Team totals = sum of member career AC / lifetime WA (08 §1).
+	// Team totals = sum of member career AC / lifetime WA (《统计怎么算》).
 	if a.TeamAC != 11 {
 		t.Errorf("TeamAC = %d, want 11 (8+2+1 career AC)", a.TeamAC)
 	}
@@ -359,7 +359,7 @@ func TestFixClassStatisticsElectiveMembers(t *testing.T) {
 }
 
 // TestFixCareerActiveDays reproduces D9: CAREER returned active_days=0 even though
-// the metric is "窗口内有提交的上海自然日数" (08 §1). It must count all history; the
+// the metric is "窗口内有提交的上海自然日数" (《统计怎么算》). It must count all history; the
 // windowed periods keep their existing behaviour.
 func TestFixCareerActiveDays(t *testing.T) {
 	testutil.RequirePostgres(t, "statistics career active days")

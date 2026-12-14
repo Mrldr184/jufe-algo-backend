@@ -1,7 +1,7 @@
 package app
 
 // Contest aggregates: the OJD-owned read model behind GET /api/contests/{id}/matrix
-// (03 §2.5, 08 §2.16-3).
+// (《代码怎么组织》, 《数据从哪里来》).
 //
 // OJD owns the site side only: the contest row, the per-problem AC counts and the
 // per-user AC counts. Display fields (username/name/class_name) are filled through

@@ -126,7 +126,7 @@ func TestCultureHardDeleteIntegration(t *testing.T) {
 		http.StatusNotFound, "NOT_FOUND")
 	requireStatus(t, s.get(t, "/api/culture/articles/"+articleID, teacher), http.StatusNotFound)
 
-	// 再删被荣誉引用 HONOR 长文：条目保留、article_id 同事务置 NULL（08 §2.13-6）。
+	// 再删被荣誉引用 HONOR 长文：条目保留、article_id 同事务置 NULL（《文化与公告》）。
 	honorTitle := honorArticle["title"].(string)
 	honorDelete := deleteCultureArticle(t, s, admin, honorArticleID, honorTitle)
 	requireStatus(t, honorDelete, http.StatusNoContent)

@@ -1,6 +1,6 @@
 // Package org is the ORG domain module: the single assembly entry point.
 //
-// Structure per 03 §1.1: app (use cases + ports), internal/{domain,repo,http}.
+// Structure per 《代码怎么组织》: app (use cases + ports), internal/{domain,repo,http}.
 // cmd/server constructs it explicitly; no init() and no package-level state.
 package org
 
@@ -61,7 +61,7 @@ type ClaimRegistrar interface {
 type Module struct {
 	Classes *orgapp.ClassService
 	Roster  *orgapp.RosterService
-	// RosterAdmin is the roster browse/correct/delete/clear use case (08 §2.4).
+	// RosterAdmin is the roster browse/correct/delete/clear use case (《班级与名单》).
 	RosterAdmin *orgapp.RosterAdminService
 	Claims      *orgapp.ClaimService
 	Reader      *orgapp.Reader
@@ -69,7 +69,7 @@ type Module struct {
 	Private *PrivateOrgHandler
 	// Claim is the claim-registration port the public auth handler consumes.
 	Claim ClaimRegistrar
-	// Purger removes a user's memberships on account deletion (08 §2.18).
+	// Purger removes a user's memberships on account deletion (《用户与登录》).
 	Purger *orgapp.Purger
 }
 

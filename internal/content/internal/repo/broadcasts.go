@@ -136,7 +136,7 @@ func (r *BroadcastRepo) CountUnread(ctx context.Context, userID uuid.UUID) (int6
 }
 
 // DeleteDeliveriesByUser removes my delivery rows; broadcasts themselves stay
-// (08 §2.18: the CNT Purger only clears conversations/messages/deliveries).
+// (《用户与登录》: the CNT Purger only clears conversations/messages/deliveries).
 func (r *BroadcastRepo) DeleteDeliveriesByUser(ctx context.Context, userID uuid.UUID) (int64, error) {
 	rows, err := r.q(ctx).DeleteBroadcastDeliveriesByUser(ctx, userID)
 	if err != nil {

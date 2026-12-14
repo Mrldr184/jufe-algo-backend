@@ -1,6 +1,6 @@
 // Package app holds the EXP use cases and their narrow ports. Every collaborator
 // is injected (repo, IAM/ORG/OJD readers, River enqueue seam, audit, clock, ids,
-// file store): no package-level state and no init (附录 I §1).
+// file store): no package-level state and no init (《测试怎么做》).
 package app
 
 import (

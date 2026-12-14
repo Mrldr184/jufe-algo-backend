@@ -1,6 +1,6 @@
 package parser_test
 
-// E 组 — 名单解析（08 §2.4 #1、07 §3.3）：xlsx/csv、BOM/GBK、5MB/2000 行上限、
+// E 组 — 名单解析（《班级与名单》 #1、《数据长什么样》）：xlsx/csv、BOM/GBK、5MB/2000 行上限、
 // 重复学号整批拒绝（带行号）、7 位学号归一 10 位。
 //
 // 放在包旁边的原因同 domain 规则测试：internal/org/internal/parser 受 Go internal 规则
@@ -140,7 +140,7 @@ func TestE02RowLimit(t *testing.T) {
 		t.Fatalf("parsed %d rows, want %d", len(rows), domain.MaxRosterRows)
 	}
 	if _, err := parseTemplate(t, "ADMIN", "roster.csv", build(domain.MaxRosterRows+1)); err == nil {
-		t.Fatalf("%d rows must be rejected (08 §2.4 #1)", domain.MaxRosterRows+1)
+		t.Fatalf("%d rows must be rejected (《班级与名单》 #1)", domain.MaxRosterRows+1)
 	}
 }
 

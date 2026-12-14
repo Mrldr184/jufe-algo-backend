@@ -1,14 +1,14 @@
 package http_test
 
 // W3 独立测试（第二段）· 插件同步公开接口的 HTTP 契约（public.yaml 的 3 个
-// sync-session operation；08 §2.9）。PR 档：fake 用例 + 生成严格层，无 DSN。
+// sync-session operation；《数据从哪里来》）。PR 档：fake 用例 + 生成严格层，无 DSN。
 //
 // 这些用例锁定“线上会看到的 HTTP 事实”：状态码、Location、Header->用例参数、
 // problem+json 封闭码词表；状态机本身由 test/oji 的 integration 用例覆盖。
 //
 // 边界说明（见交付的 defect 清单）：
 //   · 契约把 X-Plugin-Token / X-Plugin-Session-Token 声明为 required，生成层在进入
-//     OJI 前就会拒绝“缺失/空值”，因此 08 §2.8-5 的 401 fail-closed 只能由
+//     OJI 前就会拒绝“缺失/空值”，因此 《数据从哪里来》 的 401 fail-closed 只能由
 //     “非空但无效”的凭据触发；缺失/空值走 400 INVALID_ARGUMENT。
 //   · cmd/server 当前用 publicapi.Handler()（未传 StdHTTPServerOptions），Header 绑定
 //     错误会输出 text/plain；本夹具按契约安装 httpapi.RequestErrorEncoder，锁定
@@ -65,11 +65,11 @@ func TestW3CCreateSessionHTTP201AndReplay200(t *testing.T) {
 		t.Fatalf("body = %v，want session_id/token 回显", body)
 	}
 	if delay, ok := body["page_delay_seconds"].(float64); !ok || delay < 1 {
-		t.Fatalf("page_delay_seconds = %v，want >=1（旧脚本据此节流，08 §2.9-1）", body["page_delay_seconds"])
+		t.Fatalf("page_delay_seconds = %v，want >=1（旧脚本据此节流，《数据从哪里来》）", body["page_delay_seconds"])
 	}
 	limits, ok := body["limits"].(map[string]any)
 	if !ok || limits["per_page"] != float64(20) || limits["max_pages"] != float64(500) || limits["max_records"] != float64(10000) {
-		t.Fatalf("limits = %v，want LUOGU 20/500/10000（08 §2.9-4）", body["limits"])
+		t.Fatalf("limits = %v，want LUOGU 20/500/10000（《数据从哪里来》）", body["limits"])
 	}
 	if len(fake.createCalls) != 1 {
 		t.Fatalf("Create 调用次数 = %d，want 1", len(fake.createCalls))
@@ -95,7 +95,7 @@ func TestW3CCreateSessionHTTP201AndReplay200(t *testing.T) {
 	}
 }
 
-// TestW3CNoCookieFallback（08 §2.8-5：/api/plugin/* 不读 Cookie）
+// TestW3CNoCookieFallback（《数据从哪里来》：/api/plugin/* 不读 Cookie）
 //
 // 带合法 Session Cookie、但不带插件 Header 时绝不能回落到 Cookie 身份：
 //
@@ -230,7 +230,7 @@ func TestW3CPageAndStatusHeaderWiring(t *testing.T) {
 	}
 }
 
-// TestW3CErrorVocabularyOnTheWire（08 §2.9；W3d 错误码收敛）
+// TestW3CErrorVocabularyOnTheWire（《数据从哪里来》；W3d 错误码收敛）
 //
 // 域内 409/422 类错误经公开接口必须收敛为契约码 FAILED_PRECONDITION/UNPROCESSABLE，
 // 不得把 SYNC_* 暴露给生成客户端；401/404/500 仍走共享编码器。

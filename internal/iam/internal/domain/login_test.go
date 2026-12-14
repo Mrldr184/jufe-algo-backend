@@ -7,7 +7,7 @@ import (
 )
 
 // TestValidateLoginInput pins the uniform-failure rule: bad shape must not reveal
-// which field was wrong (08 §2.1 #5 防用户枚举).
+// which field was wrong (《用户与登录》 #5 防用户枚举).
 func TestValidateLoginInput(t *testing.T) {
 	cases := []struct {
 		name     string

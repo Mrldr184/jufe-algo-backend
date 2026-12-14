@@ -2,7 +2,7 @@ package domain
 
 import "time"
 
-// Status is export.export_jobs.status (08 §3 export_job state machine).
+// Status is export.export_jobs.status (《接口怎么走》 export_job state machine).
 type Status string
 
 // Status values from the database CHECK constraint.
@@ -73,7 +73,7 @@ func DownloadPrecondition(status Status, expiresAt *time.Time, now time.Time) er
 }
 
 // RetentionElapsed reports whether a terminal job row itself may be deleted
-// (30 days after the file window, 07 §6).
+// (30 days after the file window, 《数据长什么样》).
 func RetentionElapsed(expiresAt *time.Time, now time.Time) bool {
 	if expiresAt == nil {
 		return false

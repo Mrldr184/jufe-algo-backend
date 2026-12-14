@@ -1,6 +1,6 @@
 package repo
 
-// Admin user-list keyword escaping (08 §2.19, t20).
+// Admin user-list keyword escaping (《用户与登录》, t20).
 //
 // Regression: keyword "%" must not become a LIKE wildcard. The SELECT is read-only
 // and ADMIN-only, but keeping the pattern literal here (same rule as the ORG roster

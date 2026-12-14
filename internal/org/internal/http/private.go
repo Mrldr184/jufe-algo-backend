@@ -1,6 +1,6 @@
 // Package http adapts ORG use cases to the generated private/public contracts.
 //
-// Handlers are thin by design (03 §1.1): decode -> use case -> response mapping.
+// Handlers are thin by design (《代码怎么组织》): decode -> use case -> response mapping.
 // They never touch SQL and never import repo; domain errors are translated to
 // problem+json errors and rendered by the composition root's ErrorEncoder.
 //
@@ -51,7 +51,7 @@ func NewPrivateHandler(classes *orgapp.ClassService, roster *orgapp.RosterServic
 
 // actor resolves the real operator of a management write from the session.
 //
-// Audit attribution must name the actual user (08 §2.5 #4 / ADR-009): the id,
+// Audit attribution must name the actual user (《班级与名单》 #4 / ADR-009): the id,
 // name snapshot and role come from IAM's reader, the request id from the
 // middleware. The session-version middleware normally rejects stale sessions
 // first; a session that no longer resolves to a user is treated as anonymous.
@@ -80,7 +80,7 @@ func (h *PrivateHandler) actor(ctx context.Context) (orgapp.Actor, error) {
 
 // authorize resolves the operator and enforces one authz action BEFORE the
 // handler touches a resource. It is the single authorization point for the six
-// ORG management writes (08 §0.1: classes.write / roster.write are ADMIN-only),
+// ORG management writes (《权限与可见性》: classes.write / roster.write are ADMIN-only),
 // so an unauthorized caller gets 403 without learning whether the id exists.
 func (h *PrivateHandler) authorize(ctx context.Context, action authz.Action) (orgapp.Actor, error) {
 	actor, err := h.actor(ctx)

@@ -103,7 +103,7 @@ func QueryValues(r *http.Request, name string) []string {
 	return out
 }
 
-// RequireNoUnknownQuery rejects query parameters outside allowed (00 §5.1 #6).
+// RequireNoUnknownQuery rejects query parameters outside allowed (《接口怎么走》 #6).
 func RequireNoUnknownQuery(r *http.Request, allowed ...string) error {
 	if len(r.URL.Query()) == 0 {
 		return nil

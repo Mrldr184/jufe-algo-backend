@@ -1,6 +1,6 @@
 package app_test
 
-// W3 第二批 —— Signals 作业的确定性与副作用边界（附录 G §0）。
+// W3 第二批 —— Signals 作业的确定性与副作用边界（《成就规则目录》）。
 //
 // 「同一数据两次计算 result 必须 DeepEqual」保证信号是可重放的；
 // 「作业不写 achievement_unlocks」保证解锁只发生在评估侧（sink）。

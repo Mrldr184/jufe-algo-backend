@@ -63,7 +63,7 @@ func (h *AchievementHandler) GetAchievements(ctx context.Context, _ privateapi.G
 	for _, def := range state.Definitions {
 		item := privateapi.AchievementItem{Key: def.Key, Title: def.Name, Hidden: def.Hidden}
 		if unlock, ok := state.Unlocks[def.Key]; ok {
-			// 已解锁项只认库里的 progress：它按 GREATEST 只增（07 §3.6），
+			// 已解锁项只认库里的 progress：它按 GREATEST 只增（《数据长什么样》），
 			// 用现算值覆盖会让已展示的进度倒退。
 			item.Unlocked = true
 			item.Progress = unlock.Progress
@@ -79,8 +79,8 @@ func (h *AchievementHandler) GetAchievements(ctx context.Context, _ privateapi.G
 			item.Target = &target
 		}
 		if !item.Unlocked && (def.Hidden || def.Category == achievement.CategorySite) {
-			// 隐藏项不泄漏条件（08 §1.3-4）。全站类的分母来自全站分布样本，
-			// 单用户读路径没有这个样本，0/N 只会是假进度（附录 G §4-5）。
+			// 隐藏项不泄漏条件（《成就规则目录》）。全站类的分母来自全站分布样本，
+			// 单用户读路径没有这个样本，0/N 只会是假进度（《成就规则目录》）。
 			item.Target = nil
 			item.Progress = 0
 		}

@@ -100,5 +100,5 @@ WHERE user_id = sqlc.arg(user_id)::uuid
   AND status <> 'PENDING'
   AND viewed_by_applicant = false;
 -- name: DeleteTeamApplicationsByUser :execrows
--- 删号 Purge：删除该用户的全部申请（所有状态，08 §2.18）。
+-- 删号 Purge：删除该用户的全部申请（所有状态，《用户与登录》）。
 DELETE FROM team.team_applications WHERE user_id = sqlc.arg(user_id)::uuid;

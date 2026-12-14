@@ -18,7 +18,7 @@ type DailyActivity struct {
 	ActiveUsers int    // distinct submitters that day (complete-stream platforms)
 }
 
-// ClassMember is one member row (no student_id/email, 08 §0.1).
+// ClassMember is one member row (no student_id/email, 《权限与可见性》).
 type ClassMember struct {
 	UserID       string
 	Username     string

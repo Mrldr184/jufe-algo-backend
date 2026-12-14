@@ -95,7 +95,7 @@ SELECT EXISTS(SELECT 1 FROM iam.users WHERE id = sqlc.arg(id)::uuid);
 -- name: ListUsers :many
 -- keyword 由调用方先转义（\ % _ 按字面），这里用 ESCAPE '\' 把转义字符写死，
 -- 与 ORG 名单 / TEAM 列表同一口径（否则 ADMIN 搜 "2202_1" 会匹配到 "22020" 一类）。
--- 匹配 username / name / student_id 三列（08 §2.19：管理员按学号找人）。
+-- 匹配 username / name / student_id 三列（《用户与登录》：管理员按学号找人）。
 -- student_id 可空：NULL 行的这一支求值为 NULL，不影响 OR 的其它分支（命中即返回、
 -- 全不命中即过滤掉），不需要 COALESCE；前导通配符用不上 uq_users_student_id 索引，
 -- 列表本身有 keyset + limit，规模可接受。
@@ -124,7 +124,7 @@ WHERE student_id = ANY(sqlc.arg(student_ids)::text[])
   AND deleted_at IS NULL;
 
 -- name: GetUsersByIDs :many
--- ORG 班级成员展示需要按 user_id 批量取公开字段（08 §0.1：成员列表不返回学号/邮箱）。
+-- ORG 班级成员展示需要按 user_id 批量取公开字段（《权限与可见性》：成员列表不返回学号/邮箱）。
 SELECT id, username, name, role, status, avatar_url FROM iam.users
 WHERE id = ANY(sqlc.arg(ids)::uuid[])
   AND deleted_at IS NULL
@@ -135,7 +135,7 @@ ORDER BY username, id;
 SELECT session_version FROM iam.users WHERE id = sqlc.arg(id)::uuid AND deleted_at IS NULL;
 
 -- name: GetActiveUserIDs :many
--- CNT 群发 fan-out：作业执行时取 ACTIVE 且未删除的用户 ID（08 §2.14 #3；执行时取，不是创建时快照）。
+-- CNT 群发 fan-out：作业执行时取 ACTIVE 且未删除的用户 ID（《文化与公告》 #3；执行时取，不是创建时快照）。
 SELECT id FROM iam.users
 WHERE status = 'ACTIVE'
   AND deleted_at IS NULL

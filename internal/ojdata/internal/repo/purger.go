@@ -1,7 +1,7 @@
 package repo
 
 // PlatformDataPurger implementation: deletes the (user, platform) OJD fact
-// datasets inside the caller's transaction (OJI unbind/rebind, 08 §2.6-3).
+// datasets inside the caller's transaction (OJI unbind/rebind, 《用户与登录》).
 // Only facts exist now, so unbind clears submissions + snapshots and leaves the
 // views empty for that platform.
 
@@ -37,7 +37,7 @@ WHERE p.contest_id = c.id AND p.user_id = $1 AND c.platform = $2`,
 // business writes — production callers MUST wrap it in db.WithTx.
 //
 // platform is the stored enum value (uppercase: CODEFORCES/ATCODER/...), matching
-// the platform CHECK constraints in 07 §3.6; callers pass the enum they store.
+// the platform CHECK constraints in 《数据长什么样》; callers pass the enum they store.
 //
 // Every statement filters user_id AND platform, so a purge can never touch
 // another user's or another platform's data. Zero rows affected is success.

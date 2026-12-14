@@ -1,6 +1,6 @@
 package app
 
-// Export read model (08 §2.15): the EXP domain streams real submission rows and
+// Export read model (《导出》): the EXP domain streams real submission rows and
 // never synthesizes them. This file is the only export-facing OJD surface; it
 // reads ojdata.submissions directly because OJD owns the schema (ADR-007).
 

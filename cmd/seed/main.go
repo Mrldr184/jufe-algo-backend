@@ -1,4 +1,4 @@
-// Command seed creates the initial ADMIN account (06 W1-B19, 08 §2.3-2).
+// Command seed creates the initial ADMIN account (06 W1-B19, 《用户与登录》).
 //
 // It is the ONLY production entry point that creates an ADMIN. The password is
 // read from BOOTSTRAP_ADMIN_PASSWORD, hashed with Argon2id (ADR-017) and never

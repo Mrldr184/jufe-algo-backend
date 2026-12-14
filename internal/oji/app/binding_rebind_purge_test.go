@@ -1,11 +1,11 @@
 package app_test
 
-// 换绑清理的 L2 编排测试（08 §2.6-2）：
+// 换绑清理的 L2 编排测试（《用户与登录》）：
 //   - 换成同一 handle = 刷新：不清事实，版本 +1 与全量重抓照旧；
 //   - 换成不同 handle = 换 OJ 账号：同一事务先 PurgePlatformData，再改 handle + 全量；
 //     删除条数进审计（deleted_submissions，与解绑同名）；
 //   - purge / enqueue 任一失败整体回滚；缺 purger 端口必须在事务前 fail-fast；
-//   - 插件平台换号同样清事实，但不入队、不动插件 checkpoint（08 §2.6-4）。
+//   - 插件平台换号同样清事实，但不入队、不动插件 checkpoint（《用户与登录》）。
 //
 // 真实 SQL 的删除范围/条数由 L3（w3_rebind_purge_integration_test.go）钉住。
 
@@ -154,7 +154,7 @@ func TestRebindDifferentHandleNeedsPurgerPort(t *testing.T) {
 }
 
 // TestRebindPluginPlatformPurgesWithoutEnrolment: 插件平台换号清事实，但不入队、
-// 不标记全量、不动插件 checkpoint（08 §2.6-4）。
+// 不标记全量、不动插件 checkpoint（《用户与登录》）。
 func TestRebindPluginPlatformPurgesWithoutEnrolment(t *testing.T) {
 	repo := newFakeBindingRepo()
 	purger := &recordingPurger{count: 3}

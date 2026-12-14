@@ -1,6 +1,6 @@
 // Package db owns the PostgreSQL connection pool and the transaction facade.
 //
-// Design sources: 00 §3.2 #4/#7, 03 §1.2 (transaction + lock_timeout), H §6,
+// Design sources: 《代码怎么组织》 #4/#7, 《代码怎么组织》 (transaction + lock_timeout), 《本地跑起来》,
 // 06 W1-B04/B05. The pool is created by the composition root; nothing here is
 // package-level global state.
 package db
@@ -80,7 +80,7 @@ func openPool(ctx context.Context, cfg Config) (*pgxpool.Pool, error) {
 
 // parseConfig applies connection-count and lock_timeout defaults.
 // lock_timeout is set per connection via RuntimeParams so every pooled
-// session inherits it (03 §1.2: 池级 lock_timeout 3~5s).
+// session inherits it (《代码怎么组织》: 池级 lock_timeout 3~5s).
 func parseConfig(cfg Config) (*pgxpool.Config, error) {
 	if cfg.URL == "" {
 		return nil, errors.New("database URL is required")
@@ -126,7 +126,7 @@ func (d *DB) Ping(ctx context.Context) error {
 	return d.pool.Ping(ctx)
 }
 
-// Close releases all pooled connections (last step of shutdown, 03 §1.7).
+// Close releases all pooled connections (last step of shutdown, 《代码怎么组织》).
 func (d *DB) Close() {
 	if d != nil && d.pool != nil {
 		d.pool.Close()
@@ -149,7 +149,7 @@ func (d *DB) WithoutTx(ctx context.Context) context.Context {
 }
 
 // Querier returns the transaction carried by ctx, or the pool when none is
-// active — repositories pass it straight to sqlc's New() (03 §1.2).
+// active — repositories pass it straight to sqlc's New() (《代码怎么组织》).
 func (d *DB) Querier(ctx context.Context) Querier {
 	if pgxTx, ok := tx.FromContext(ctx); ok {
 		return pgxTx

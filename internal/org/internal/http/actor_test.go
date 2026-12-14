@@ -121,7 +121,7 @@ func TestActorPropagatesReaderFailure(t *testing.T) {
 	}
 }
 
-// TestAuthorizeMatrix covers 08 §0.1: classes.write / roster.write are ADMIN-only.
+// TestAuthorizeMatrix covers 《权限与可见性》: classes.write / roster.write are ADMIN-only.
 func TestAuthorizeMatrix(t *testing.T) {
 	t.Parallel()
 	ctx := problem.WithTraceID(context.Background(), testRequestID)

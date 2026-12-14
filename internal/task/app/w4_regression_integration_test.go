@@ -113,7 +113,7 @@ func TestW4RegressionArchivedProgressHasUsername(t *testing.T) {
 		t.Fatalf("archive: %v", err)
 	}
 
-	// Frozen JSON must carry username (07 §3.7 增补字段).
+	// Frozen JSON must carry username (《数据长什么样》 增补字段).
 	raw, _, _ := stack.archiveRow(t, created.ID)
 	var document struct {
 		Members []struct {

@@ -1,6 +1,6 @@
 package app
 
-// List/Get/Download use cases (08 §2.15 #3): only the requester can read or
+// List/Get/Download use cases (《导出》 #3): only the requester can read or
 // download a job; a non-owner is always 404 (no existence leak).
 
 import (
@@ -18,7 +18,7 @@ import (
 	"jufe-algo/internal/export/internal/domain"
 )
 
-// List limits fixed by the shared pagination contract (00 §5.1 #5).
+// List limits fixed by the shared pagination contract (《接口怎么走》 #5).
 const (
 	defaultListLimit = 20
 	maxListLimit     = 100

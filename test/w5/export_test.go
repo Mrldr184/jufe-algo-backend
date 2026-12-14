@@ -1,6 +1,6 @@
 package w5_test
 
-// 导出域（EXP）独立测试：从 08 §2.15、07 §3.10 与 private.yaml 的
+// 导出域（EXP）独立测试：从 《导出》、《数据长什么样》 与 private.yaml 的
 // export-jobs 段推导。覆盖异步 202/幂等键重放与冲突/进行中与限流、CSV 字节
 // 契约与隐私红线、CLASS ZIP 结构、下载 409/410/404 与审计三态。
 
@@ -20,7 +20,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// exportCSVHeader is the fixed six-column header from 08 §2.15-6.
+// exportCSVHeader is the fixed six-column header from 《导出》
 const exportCSVHeader = "提交时间,平台,题号,题名,题目链接,状态"
 
 // createExportJob posts one export creation and returns (response, job body).
@@ -55,7 +55,7 @@ func filePath(jobID string) string { return "/api/export-jobs/" + jobID + "/file
 // jobPath returns the detail path of one export job.
 func jobPath(jobID string) string { return "/api/export-jobs/" + jobID }
 
-// TestExportCreateIdempotency covers 08 §2.15-1/4 and private.yaml
+// TestExportCreateIdempotency covers 《导出》/4 and private.yaml
 // postExportJob: 202 + Location + Retry-After, same-key replay returns the same
 // job, a different fingerprint is 422, an in-flight job blocks a second key
 // (409 FAILED_PRECONDITION), missing/malformed keys are 400, replays do not count
@@ -127,7 +127,7 @@ func TestExportCreateIdempotency(t *testing.T) {
 		t.Fatalf("after 24h window the same key must create a new job, still got %q", expiredReplay.Header.Get("Location"))
 	}
 
-	// 教师无 OJ 数据：USER 目标一律 403（08 §0.1 export.create_self）。
+	// 教师无 OJ 数据：USER 目标一律 403（《权限与可见性》 export.create_self）。
 	teacher := s.seedUser(t, "TEACHER", "导出教师", "exp_create_teacher", nil).String()
 	requireProblem(t, s.postJSONWith(t, "/api/export-jobs", teacher, payload,
 		map[string]string{"Idempotency-Key": "teacher-key-01"}), http.StatusForbidden, "PERMISSION_DENIED")
@@ -139,7 +139,7 @@ func TestExportCreateIdempotency(t *testing.T) {
 		map[string]string{"Idempotency-Key": "other-key-01"}), http.StatusForbidden, "PERMISSION_DENIED")
 }
 
-// TestExportRateLimit covers 08 §2.15-4: at most 10 creations per rolling hour.
+// TestExportRateLimit covers 《导出》: at most 10 creations per rolling hour.
 func TestExportRateLimit(t *testing.T) {
 	s := newW5Stack(t)
 	student := s.seedUser(t, "STUDENT", "限流学生", "exp_rate_student", nil).String()
@@ -159,7 +159,7 @@ func TestExportRateLimit(t *testing.T) {
 	}
 }
 
-// TestExportUserCSV covers 08 §2.15-5/6/9: BOM + fixed six columns + rebuilt
+// TestExportUserCSV covers 《导出》/6/9: BOM + fixed six columns + rebuilt
 // problem links + ascending Asia/Shanghai timestamps, real submission rows only,
 // and no student number/name inside the file body.
 func TestExportUserCSV(t *testing.T) {
@@ -173,7 +173,7 @@ func TestExportUserCSV(t *testing.T) {
 	s.seedSubmission(t, student, "ATCODER", "abc372_c", "ABC372 C", "WRONG_ANSWER", base.Add(40*time.Hour+30*time.Minute))
 	s.seedSubmission(t, student, "NOWCODER", "12345", "牛客题", "AC", base.Add(71*time.Hour+59*time.Minute+59*time.Second))
 
-	// 汇总类事实不得变成导出假行（08 §2.15-5）。00005 后派生表已删除，等价负例是
+	// 汇总类事实不得变成导出假行（《导出》）。00005 后派生表已删除，等价负例是
 	// 平台快照（力扣无流水，只有三数快照）：CSV 仍必须只含真实 submission 行。
 	if _, err := s.Pool.Exec(context.Background(),
 		"INSERT INTO ojdata.platform_snapshots (user_id, platform, observed_at, total_ac, ac_submits, total_submits) "+
@@ -242,7 +242,7 @@ func TestExportUserCSV(t *testing.T) {
 		t.Fatalf("CSV data rows = %d, want exactly 3 real submissions", dataRows)
 	}
 
-	// 零记录学生也生成「BOM + 表头」文件（08 §2.15-6）。
+	// 零记录学生也生成「BOM + 表头」文件（《导出》）。
 	zeroID := "2202500002"
 	zero := s.seedUser(t, "STUDENT", "李四", "exp_csv_zero", &zeroID).String()
 	_, zeroJob := createExportJob(t, s, zero, map[string]any{"target_type": "USER", "format": "CSV"}, "csv-key-0002")
@@ -262,7 +262,7 @@ func TestExportUserCSV(t *testing.T) {
 	}
 }
 
-// TestExportClassZip covers 08 §2.15-8: CLASS -> ZIP with exactly one flat entry
+// TestExportClassZip covers 《导出》: CLASS -> ZIP with exactly one flat entry
 // per member (zero-record members included), no directory entries, RFC 5987
 // filename, and the class-name-历史做题记录-date archive name.
 func TestExportClassZip(t *testing.T) {
@@ -360,7 +360,7 @@ func TestExportClassZip(t *testing.T) {
 	}
 }
 
-// TestExportLimits covers 08 §2.15-1: 300-member and 200000-row caps are 422.
+// TestExportLimits covers 《导出》: 300-member and 200000-row caps are 422.
 func TestExportLimits(t *testing.T) {
 	s := newW5Stack(t)
 	admin := s.seedUser(t, "ADMIN", "上限管理员", "exp_limit_admin", nil).String()
@@ -412,7 +412,7 @@ func TestExportLimits(t *testing.T) {
 		map[string]string{"Idempotency-Key": "limit-key-0004"}), http.StatusUnprocessableEntity, "UNPROCESSABLE")
 }
 
-// TestExportDownloadStates covers 08 §2.15-3 and private.yaml export-jobs/{id}/file:
+// TestExportDownloadStates covers 《导出》 and private.yaml export-jobs/{id}/file:
 // not-ready 409, non-owner 404 (no existence leak), expired 410 and the fixed
 // security headers on 200.
 func TestExportDownloadStates(t *testing.T) {
@@ -446,7 +446,7 @@ func TestExportDownloadStates(t *testing.T) {
 	}
 }
 
-// TestExportAuditTriad covers 08 §2.15-9: create/succeed/failed each write one
+// TestExportAuditTriad covers 《导出》: create/succeed/failed each write one
 // audit row whose detail carries only counts (no file contents, no PII).
 func TestExportAuditTriad(t *testing.T) {
 	s := newW5Stack(t)
@@ -525,7 +525,7 @@ func TestExportAuditTriad(t *testing.T) {
 	requireProblem(t, s.get(t, filePath(failJobID), admin), http.StatusConflict, "FAILED_PRECONDITION")
 }
 
-// TestExportStaleJobReclaim covers 08 §2.15-4 / W5-R10(c): a worker that dies
+// TestExportStaleJobReclaim covers 《导出》 / W5-R10(c): a worker that dies
 // leaves its row non-terminal, which keeps the "one in-flight job per user" latch
 // closed forever. The hourly sweep must reclaim such a job as FAILED with
 // error_code=TIMEOUT, audit it once, and free the requester to export again.

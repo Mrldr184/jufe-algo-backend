@@ -1,4 +1,4 @@
--- ORG 导入日志（org.roster_imports）：一次上传一条，只记摘要（07 §3.3）。
+-- ORG 导入日志（org.roster_imports）：一次上传一条，只记摘要（《数据长什么样》）。
 -- 解析/行校验失败也留一条 FAILED（error_message 带文件名+行号，仅后台可见）。
 
 -- name: AcquireRosterImportLock :exec

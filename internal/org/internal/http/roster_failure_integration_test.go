@@ -1,6 +1,6 @@
 package http_test
 
-// Roster upload failure-record boundaries (08 §2.4 #4), on a real PostgreSQL:
+// Roster upload failure-record boundaries (《班级与名单》 #4), on a real PostgreSQL:
 //
 //   - unsupported extension (415) is a request-level rejection and leaves no log;
 //   - a file field with zero bytes is an upload attempt: 400 plus one FAILED log

@@ -1,6 +1,6 @@
 package app_test
 
-// Contest / participation write path: use-case level acceptance (08 §2.16).
+// Contest / participation write path: use-case level acceptance (《数据从哪里来》).
 //
 // Covered here (no database):
 //   · platform enum normalization and input trimming;

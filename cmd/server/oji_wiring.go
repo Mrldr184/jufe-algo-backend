@@ -80,8 +80,8 @@ type ojiRuntime struct {
 	enqueuer   *ojiSyncEnqueuer
 }
 
-// newOJIRuntime builds the OJI module, which owns the server-fetch pipeline (08 §2.7),
-// and the contest-calendar sync (08 §2.16). enqueuer is the SAME River adapter the domain
+// newOJIRuntime builds the OJI module, which owns the server-fetch pipeline (《数据从哪里来》),
+// and the contest-calendar sync (《数据从哪里来》). enqueuer is the SAME River adapter the domain
 // set binds after the client exists, so job creation and compensation share one instance.
 func newOJIRuntime(database *db.DB, logger *slog.Logger, sessions *session.Manager,
 	iamModule *iam.Module, ojdataModule *ojdata.Module, enqueuer *ojiSyncEnqueuer,

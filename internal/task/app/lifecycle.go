@@ -178,7 +178,7 @@ func (s *Service) checkLocked(ctx context.Context, actor Actor, in ManualCheckIn
 	return s.authorizeManualCheck(actor)
 }
 
-// authorizeManualCheck applies task.manual_check (08 §0.1: 助教与管理员同权).
+// authorizeManualCheck applies task.manual_check (《权限与可见性》: 助教与管理员同权).
 func (s *Service) authorizeManualCheck(actor Actor) error {
 	return authz.Authorize(actor.principal(), authz.TaskManualCheck, authz.Attrs{})
 }
@@ -234,7 +234,7 @@ func findItem(items []domain.Item, itemID string) (domain.Item, bool) {
 	return domain.Item{}, false
 }
 
-// canView allows the creator, any staff role or a current member (08 §2.11 #6).
+// canView allows the creator, any staff role or a current member (《任务》 #6).
 func (s *Service) canView(actor Actor, task domain.Task, members []domain.Member) bool {
 	return actor.ID == task.CreatorID || actor.isStaff() || hasMember(members, actor.ID)
 }

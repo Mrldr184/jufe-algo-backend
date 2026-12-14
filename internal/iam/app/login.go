@@ -1,7 +1,7 @@
 // Package app holds IAM use cases (login / current session / logout).
 //
 // Ports are narrow interfaces so the use case is unit-testable without PostgreSQL
-// or scs (附录 I §1: 单实现接口只允许作为测试 seam / 跨域边界).
+// or scs (《测试怎么做》: 单实现接口只允许作为测试 seam / 跨域边界).
 package app
 
 import (
@@ -68,7 +68,7 @@ func NewService(users UserReader, sessions Session, verify PasswordVerifier) *Se
 // durations, the use case only forwards the user choice.
 //
 // Every failure (unknown user, soft-deleted, non-ACTIVE, wrong password) returns
-// domain.ErrInvalidCredentials so the client cannot enumerate accounts (08 §2.1 #5).
+// domain.ErrInvalidCredentials so the client cannot enumerate accounts (《用户与登录》 #5).
 func (s *Service) Login(ctx context.Context, username, password string, remember bool) (LoginResult, error) {
 	if err := domain.ValidateLoginInput(username, password); err != nil {
 		return LoginResult{}, err

@@ -216,7 +216,7 @@ func detailKeys(t *testing.T, detail string) map[string]struct{} {
 
 // requireNoStudentIDDetail asserts the detail has no student-id key and no exact
 // test student id. The previous bare `[0-9]{10}` regex matched numeric chunks
-// inside UUIDs and made the suite flaky (W5-07 §1.2); exact values + JSON keys
+// inside UUIDs and made the suite flaky (W5-《数据长什么样》); exact values + JSON keys
 // are the stable assertion.
 func requireNoStudentIDDetail(t *testing.T, detail string, studentIDs ...string) {
 	t.Helper()
@@ -234,7 +234,7 @@ func requireNoStudentIDDetail(t *testing.T, detail string, studentIDs ...string)
 }
 
 // requireAuditAttribution asserts every row names the real operator and carries
-// no PII in detail (08 §2.15-9).
+// no PII in detail (《导出》).
 func requireAuditAttribution(t *testing.T, rows []auditRecord, wantCount int, wantActorID, wantActorName, wantRequestID string) {
 	t.Helper()
 	if len(rows) != wantCount {

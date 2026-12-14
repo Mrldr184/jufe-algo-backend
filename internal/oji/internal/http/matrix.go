@@ -1,6 +1,6 @@
 package http
 
-// GET /api/contests/{id}/matrix (08 §2.16-3): the matrix endpoint belongs to OJI.
+// GET /api/contests/{id}/matrix (《数据从哪里来》): the matrix endpoint belongs to OJI.
 //
 // Thin adapter only: resolve the session principal, call the use case, map the app
 // DTO onto the generated contract type. No SQL, no HTTP fetching, no caching here.

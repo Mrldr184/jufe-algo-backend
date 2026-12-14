@@ -1,6 +1,6 @@
 package app
 
-// 同步作业用例（W3-A2 / 08 §2.7-1）。
+// 同步作业用例（W3-A2 / 《数据从哪里来》）。
 //
 // 三条硬约束都在这里落地：
 //   1. 业务行 + River 入队同一事务：调用方把 TxRunner.WithTx 的事务 ctx 传给
@@ -25,7 +25,7 @@ import (
 // DefaultExpireThreshold is how long a QUEUED/RUNNING job may sit before cleanup
 // marks it EXPIRED (releasing the active unique key).
 //
-// 08 §2.7-3 / 08 §3 定死「2h 未推进 expired」，07 §3.4 的过期清理列口径同此。这里
+// 《数据从哪里来》 / 《接口怎么走》 定死「2h 未推进 expired」，《数据长什么样》 的过期清理列口径同此。这里
 // 不能取更短的值：服务端抓取一次可能是几十页 CF 历史（含 2.2s 限流），30 分钟会把
 // 仍在正常抓取的作业判死，进而释放唯一键、引入重复抓取。
 const DefaultExpireThreshold = 2 * time.Hour
@@ -232,7 +232,7 @@ func (s *SyncJobService) Get(ctx context.Context, actor authz.Principal, jobID s
 
 // List returns one keyset page. Students and assistants only ever see their own jobs;
 // admins may filter any user (and see all when no filter is given); teachers have no OJ
-// account and are rejected (08 §0.1 oj_account.bind/sync = ❌ TEACHER).
+// account and are rejected (《权限与可见性》 oj_account.bind/sync = ❌ TEACHER).
 func (s *SyncJobService) List(ctx context.Context, actor authz.Principal,
 	filter SyncJobFilter) ([]SyncJob, error) {
 	if err := authorizeSelfSync(actor); err != nil {
@@ -260,7 +260,7 @@ func (s *SyncJobService) List(ctx context.Context, actor authz.Principal,
 	return s.store.List(ctx, filter)
 }
 
-// authorizeCreate enforces 08 §0.1: bind/sync is self-only for STUDENT/ASSISTANT,
+// authorizeCreate enforces 《权限与可见性》: bind/sync is self-only for STUDENT/ASSISTANT,
 // ADMIN additionally holds oj_account.manage_other, and TEACHER has no OJ account.
 func authorizeCreate(actor authz.Principal, input CreateSyncJobInput) error {
 	if actor.UserID == "" || actor.Role == "" {

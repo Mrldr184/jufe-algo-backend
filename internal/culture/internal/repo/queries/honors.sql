@@ -1,6 +1,6 @@
 -- CUL 荣誉墙（culture.honors）。成员展示名由 service 经 IAM Reader 批量补全，
--- 本表只存成员 uuid[]（08 §2.13 #5）。
--- 语义来源：07 §3.8、08 §2.13。
+-- 本表只存成员 uuid[]（《文化与公告》 #5）。
+-- 语义来源：《数据长什么样》、《文化与公告》。
 -- 游标：awarded_on DESC NULLS LAST, id DESC。awarded_on 可空，游标用「(date,id) 对」或
 -- 「仅 id」两段形态：首屏两者都空；进入 NULL 区后只传 before_id。
 
@@ -67,7 +67,7 @@ RETURNING *;
 DELETE FROM culture.honors WHERE id = sqlc.arg(id)::uuid;
 
 -- name: ClearHonorArticleRef :execrows
--- 文章归档后解绑荣誉条目（逻辑引用、无 FK；08 §2.13 #6）。
+-- 文章归档后解绑荣誉条目（逻辑引用、无 FK；《文化与公告》 #6）。
 UPDATE culture.honors
 SET article_id = NULL, updated_at = now()
 WHERE article_id = sqlc.arg(article_id)::uuid;

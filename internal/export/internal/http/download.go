@@ -5,7 +5,7 @@ package http
 //
 // The generated file response only writes 200, so the handler returns a custom
 // ResponseObject whose Visit method sets the fixed security headers and serves
-// exactly one byte range (00 §5.1 #9, 08 §2.15 #3). The conditional request uses
+// exactly one byte range (《接口怎么走》 #9, 《导出》 #3). The conditional request uses
 // the generated 304 response (private.yaml If-None-Match) before opening the
 // artifact, so a hit costs no file IO.
 

@@ -21,14 +21,14 @@ import (
 )
 
 const (
-	// riverSchema is the only schema River objects may live in (07 §2, I-34).
+	// riverSchema is the only schema River objects may live in (《数据长什么样》, I-34).
 	riverSchema = "river"
 
 	// gooseMigrationsTable is created by goose itself in the default schema.
 	gooseMigrationsTable = "goose_db_version"
 )
 
-// businessSchemas is the 12-schema contract from 07 §2 (river included).
+// businessSchemas is the 12-schema contract from 《数据长什么样》 (river included).
 var businessSchemas = []string{
 	"platform", "iam", "org", "team", "oj", "ojdata",
 	"task", "culture", "content", "export", "ops", riverSchema,
@@ -63,7 +63,7 @@ func applyRiverMigrations(ctx context.Context, pool *pgxpool.Pool, logger *slog.
 //  1. no river% table may exist in public (I-34; this is the assertion that
 //     catches a missing rivermigrate.Config{Schema} setting),
 //  2. river.river_job must exist (the river schema really was migrated),
-//  3. all 12 schemas from 07 §2 must exist (goose baseline ran),
+//  3. all 12 schemas from 《数据长什么样》 must exist (goose baseline ran),
 //  4. goose reports at least one applied migration.
 func verifyMigrationState(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger) error {
 	publicRiverTables, err := countPublicRiverTables(ctx, pool)

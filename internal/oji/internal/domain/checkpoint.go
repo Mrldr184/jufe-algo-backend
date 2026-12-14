@@ -1,6 +1,6 @@
 package domain
 
-// 增量抓取的 checkpoint 口径（08 §2.7-2；I-168 裁决）。
+// 增量抓取的 checkpoint 口径（《数据从哪里来》；I-168 裁决）。
 //
 // oj.sync_states.checkpoint 是**平台自己的**增量断点，单位由平台决定，绝不能跨平台复用：
 //   - CodeForces：已入库的最新提交号（十进制字符串）。user.status 的 id 单调递增，

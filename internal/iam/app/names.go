@@ -1,6 +1,6 @@
 package app
 
-// Roster name projection (08 §2.4): the ADMIN roster is the single source
+// Roster name projection (《班级与名单》): the ADMIN roster is the single source
 // of display names. ORG calls this inside its import transaction, after mapping
 // student numbers to claimed accounts; ELECTIVE imports never call it.
 //

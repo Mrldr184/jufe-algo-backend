@@ -1,7 +1,7 @@
 package app_test
 
 // 独立验证（t34）：B 包 IAM 用例编排（用户名自助修改 + 名单姓名投影），
-// 期望来自 08 §2.19/§2.4 与 ADR-024/025；用 fake 端口，不碰 DB/HTTP。
+// 期望来自 《用户与登录》 与 ADR-024/025；用 fake 端口，不碰 DB/HTTP。
 
 import (
 	"context"

@@ -84,7 +84,7 @@ func TestCalendarSyncUpsertsMappedEntries(t *testing.T) {
 	}
 }
 
-// TestCalendarSyncIsolatesFailingPlatform covers 单平台失败隔离（08 §2.16-2）。
+// TestCalendarSyncIsolatesFailingPlatform covers 单平台失败隔离（《数据从哪里来》）。
 func TestCalendarSyncIsolatesFailingPlatform(t *testing.T) {
 	good := &fakeCalendarFetcher{platform: "ATCODER", contests: []calendar.Contest{
 		calendarContest("abc400", "ABC400", calendarStart, 100*time.Minute),

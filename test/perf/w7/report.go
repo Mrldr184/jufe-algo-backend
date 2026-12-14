@@ -177,7 +177,7 @@ func writeHeading(b *strings.Builder, r *perfReport) {
 		r.Export.PeakHeapMB, r.Export.ZipEntries, r.Export.BomFiles, r.Export.HeaderFiles)
 	line(b, "- 冷重建（删 GLOBAL/CAREER 快照后同步重建）P50/P95 见下表；全量 142 快照刷新：首轮 %.0fms。",
 		r.SnapshotRefreshMS)
-	line(b, "- 与 W3b-09 相比，热读仍远低于预算；差异主要来自本次走完整 HTTP 栈（session 加载 + session_version 校验）与更大的班级/团队样本，见 §6。")
+	line(b, "- 与 W3b-09 相比，热读仍远低于预算；差异主要来自本次走完整 HTTP 栈（session 加载 + session_version 校验）与更大的班级/团队样本，见。")
 	b.WriteString(nl)
 }
 
@@ -266,7 +266,7 @@ func writeSeed(b *strings.Builder, facts seedFacts) {
 	b.WriteString("分布：Codeforces / AtCoder / NowCoder / QOJ 四家完整流水（LeetCode 只写 platform_snapshots 快照，零假行）；" +
 		"verdict 覆盖 AC / WA / TLE / MLE / RE / CE / UNKNOWN；提交时间均匀铺满 365 天，每人约 10% 落在最近 7 天。" + nl)
 	line(b, "班级：class01 = %d 人（导出 10 万行来源），class02 = 14 人（典型班级），其余 18 个班 13/14 人；"+
-		"团队：50 队 × 10 人（class01 覆盖 25 支队长；修复前班级统计会触发 25 次 RankTeam，修复后为一次批量 RankTeams，见 §11）。",
+		"团队：50 队 × 10 人（class01 覆盖 25 支队长；修复前班级统计会触发 25 次 RankTeam，修复后为一次批量 RankTeams，见 ）。",
 		perfExportClass)
 	b.WriteString(nl)
 }
@@ -281,17 +281,17 @@ func percent(part, total int64) float64 {
 func writeThresholds(b *strings.Builder) {
 	b.WriteString("## 4. 阈值与依据（测量前声明，不因结果调整）" + nl + nl)
 	b.WriteString("| 场景类 | 阈值 | 依据 |" + nl + "| --- | ---: | --- |" + nl)
-	b.WriteString("| 个人统计 / 热力图 / 平台 / 团队统计 / 任务统计 | P95 ≤ 300ms | 00 §7.4「个人统计 P95 <300ms」；W3b-09 采用同类读页预算 |" + nl)
-	b.WriteString("| 班级详情 | P95 ≤ 500ms | 00 §7.4「班级详情 P95 <500ms」 |" + nl)
-	b.WriteString("| 排行榜热读（GLOBAL/CLASS/TEAM × CAREER/WEEK，快照） | P95 ≤ 150ms | 00 §7.4「排行榜页 P95 <150ms（快照）」 |" + nl)
+	b.WriteString("| 个人统计 / 热力图 / 平台 / 团队统计 / 任务统计 | P95 ≤ 300ms | 《测试怎么做》「个人统计 P95 <300ms」；W3b-09 采用同类读页预算 |" + nl)
+	b.WriteString("| 班级详情 | P95 ≤ 500ms | 《测试怎么做》「班级详情 P95 <500ms」 |" + nl)
+	b.WriteString("| 排行榜热读（GLOBAL/CLASS/TEAM × CAREER/WEEK，快照） | P95 ≤ 150ms | 《测试怎么做》「排行榜页 P95 <150ms（快照）」 |" + nl)
 	b.WriteString("| 排行榜冷重建（删快照→同步重建） | P95 ≤ 500ms | W3b-09 冷重建预算（快照丢失恢复，不是页面热读） |" + nl)
-	b.WriteString("| 全量快照刷新（142 个 scope×period） | 单次 ≤ 60s | 07 §6 的 60s 刷新节奏（下一轮不得叠上一轮） |" + nl)
-	b.WriteString("| 导出 10 万行生成 | ≤ 60s | 00 §7.4「导出 10 万行 <60s」 |" + nl)
+	b.WriteString("| 全量快照刷新（142 个 scope×period） | 单次 ≤ 60s | 《数据长什么样》 的 60s 刷新节奏（下一轮不得叠上一轮） |" + nl)
+	b.WriteString("| 导出 10 万行生成 | ≤ 60s | 《测试怎么做》「导出 10 万行 <60s」 |" + nl)
 	b.WriteString("| 导出创建预检 CountExportRows（20 万行/500 人） | P95 ≤ 300ms | 同步预检属于读路径，沿用 300ms 读预算 |" + nl)
 	b.WriteString("| 导出创建 HTTP（CLASS/250 人/10 万行预检 + 建单） | P95 ≤ 500ms | 用户触发的一次创建交互；作业异步，500ms 为交互上限 |" + nl)
 	b.WriteString("| 导出生成峰值堆 | ≤ 128MiB | 流式设计契约（单成员 400 行、ZIP 不整包入内存）；超过即说明退化 |" + nl)
 	b.WriteString("| 并发登录（50×20，Argon2id m=64MiB/t=3/p=2） | P95 ≤ 1500ms，错误 0，会话行 +1000 | 单次 verify 实测 47ms；50 并发探针 avg 441ms / max 728ms；1500ms 为活性上限（同时硬断言 0 错误与会话写入数） |" + nl)
-	b.WriteString("| 并发榜单（100×10，带 session + session_version） | P95 ≤ 150ms，错误 0 | 00 §7.4 排行榜页预算在 100 并发下同样成立 |" + nl)
+	b.WriteString("| 并发榜单（100×10，带 session + session_version） | P95 ≤ 150ms，错误 0 | 《测试怎么做》 排行榜页预算在 100 并发下同样成立 |" + nl)
 	b.WriteString(nl)
 }
 
@@ -461,17 +461,17 @@ func writeFixRecord(b *strings.Builder, r *perfReport) {
 func writeSuggestions(b *strings.Builder, results []scenarioResult) {
 	b.WriteString("## 10. 优化建议（剩余项；本轮只做了班级统计 N+1 批量化，未改生产索引）" + nl + nl)
 	b.WriteString("1. **班级详情（250 人班）——已在本轮修复**：原实现按队长队伍逐队调用 `RankTeam`（class01 25 次全量排名 CTE），" +
-		"现改为一次批量 `RankTeams`（见 §11）。剩余可选项：`internal/ojdata/internal/repo/class_stats.go:33` 的 `ClassDailyActivity` 仍是 " +
+		"现改为一次批量 `RankTeams`（见 ）。剩余可选项：`internal/ojdata/internal/repo/class_stats.go:33` 的 `ClassDailyActivity` 仍是 " +
 		"submissions JOIN org.memberships（本次 EXPLAIN 约 233ms，Seq Scan 200k 行）；若班级继续增大，可先取成员 ID 集合再 `user_id = ANY($ids)`，" +
 		"或给 AC 部分索引加覆盖列。" + nl)
 	b.WriteString("2. **排行榜全量刷新**：142 个 snapshot 每个都重跑全局 CTE（solved/submissions 全表聚合）。当前耗时见结果表；" +
-		"若班级/团队数继续增长，可把 scope 维度查询改为一次聚合 + 内存分组，或降低刷新频率（需先改 07 §6 的节奏契约）。" + nl)
-	b.WriteString("3. **导出生成**：当前为逐成员键集分页 + 流式 ZIP，峰值堆见 §5；若后续成员上限提高，注意 `loadRows` 仍会把**单个成员**的全部行留在内存" +
+		"若班级/团队数继续增长，可把 scope 维度查询改为一次聚合 + 内存分组，或降低刷新频率（需先改 《数据长什么样》 的节奏契约）。" + nl)
+	b.WriteString("3. **导出生成**：当前为逐成员键集分页 + 流式 ZIP，峰值堆见 ；若后续成员上限提高，注意 `loadRows` 仍会把**单个成员**的全部行留在内存" +
 		"（当前每成员 400 行，是可接受上界），不要把整个 ZIP 或全班行一次读入。" + nl)
-	b.WriteString("4. **阈值维护**：本轮所有阈值写在 `test/perf/w7/` 源码常量里并标注依据；调整前先对照 00 §7.4 / 07 §6，" +
+	b.WriteString("4. **阈值维护**：本轮所有阈值写在 `test/perf/w7/` 源码常量里并标注依据；调整前先对照 《测试怎么做》 / 《数据长什么样》，" +
 		"不要用调阈值的方式让测试变绿。" + nl)
 	if anyFailed(results) {
-		b.WriteString(nl + "5. **本轮存在 FAIL**：先按 §8 的定位与 explain.md 定位，再决定是修代码、加索引（单独 commit）还是回到 00 §7.4 重新裁决预算。" + nl)
+		b.WriteString(nl + "5. **本轮存在 FAIL**：先按  的定位与 explain.md 定位，再决定是修代码、加索引（单独 commit）还是回到 《测试怎么做》 重新裁决预算。" + nl)
 	}
 	b.WriteString(nl + "---" + nl + "证据文件：`PERF-REPORT.md`（本文件）、`perf-w7.json`（原始百分位/证据）、`explain.md`（关键 SQL 计划）。" + nl)
 }

@@ -1,6 +1,6 @@
 package leetcode
 
-// GraphQL contract for leetcode.cn (08 §5.1).
+// GraphQL contract for leetcode.cn (《数据从哪里来》).
 //
 // The schema is not a public contract: every decode failure is surfaced to the
 // caller, and the recent-submission field is decoded through json.RawMessage so a

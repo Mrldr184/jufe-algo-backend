@@ -1,6 +1,6 @@
 package app
 
-// 单平台抓取与提交（W3c-08 / 08 §2.7-2）。拆出来是为了让 server_sync.go 保持
+// 单平台抓取与提交（W3c-08 / 《数据从哪里来》）。拆出来是为了让 server_sync.go 保持
 // 「作业级编排」，这里只管一个平台的抓取、校验、ingest 与状态写回。
 
 import (
@@ -32,7 +32,7 @@ func (s *ServerSync) runOne(ctx context.Context, job SyncJob, platform string) (
 		return syncResult{}, err
 	}
 	if state.Mode != domain.SyncModeServer {
-		// 洛谷/QOJ 只有插件同步（08 §2.6-4）：服务端作业对该平台永远不成立。
+		// 洛谷/QOJ 只有插件同步（《用户与登录》）：服务端作业对该平台永远不成立。
 		return s.recordFailure(ctx, job, platform, &state, CodeSyncModePlugin, "该平台只支持插件同步，服务端不抓取。")
 	}
 	fetcher, ok := s.d.Fetchers.Lookup(platform)
@@ -60,7 +60,7 @@ func (s *ServerSync) runOne(ctx context.Context, job SyncJob, platform string) (
 		code, message := classifyFetchError(err)
 		return s.recordFailure(ctx, job, platform, &state, code, message)
 	}
-	// 单平台作业在提交事务里直接推进 job（08 §2.7-2）；platform=NULL 的合并作业
+	// 单平台作业在提交事务里直接推进 job（《数据从哪里来》）；platform=NULL 的合并作业
 	// 要等所有平台都跑完才能定终态，由 finish 统一 CAS（见 finish 的注释）。
 	return s.commit(ctx, job, account, state, batch, job.Platform != nil)
 }
@@ -93,7 +93,7 @@ func (s *ServerSync) sourceStale(ctx context.Context, job SyncJob, platform stri
 // recordFailure writes the sanitized platform failure and keeps every existing row.
 //
 // state is the sync summary read before this platform ran (nil = the row was already
-// gone). It drives the two scheduling side effects (08 §2.7-5):
+// gone). It drives the two scheduling side effects (《数据从哪里来》):
 //
 //	· next_retry_at = now + domain.RetryDelay(consecutive_failure+1): the hourly scan
 //	  must not rebuild a CRON job every hour for a binding that keeps failing;
@@ -132,7 +132,7 @@ func nextRetry(now time.Time, state *SyncState, permanent bool) *time.Time {
 // fetch bumps binding_version and aborts, so the base is still the right one.
 //
 // Every fetched row is persisted so judging submissions appear immediately. The
-// checkpoint still only covers rows with a final verdict (08 §2.7-2): a row the
+// checkpoint still only covers rows with a final verdict (《数据从哪里来》): a row the
 // platform is still judging caps the advance, so the next incremental round returns
 // it again and ingest corrects its UNKNOWN verdict once the platform decides.
 // fetched counts every row this round persisted.
@@ -165,7 +165,7 @@ func (s *ServerSync) commit(ctx context.Context, job SyncJob, account Account,
 // splitPending separates the rows with a final verdict (they may advance the
 // checkpoint) from the rows the platform is still judging. Both are persisted —
 // a judging submission must be visible immediately — but the pending ones cap the
-// checkpoint advance and are corrected by a later fetch (08 §2.7-2).
+// checkpoint advance and are corrected by a later fetch (《数据从哪里来》).
 func splitPending(submissions []fetch.Submission) (settled, pending []fetch.Submission) {
 	for _, submission := range submissions {
 		if ojdataapp.PendingVerdict(submission.Verdict) {
@@ -177,7 +177,7 @@ func splitPending(submissions []fetch.Submission) (settled, pending []fetch.Subm
 	return settled, pending
 }
 
-// commitInTx is the single unit of work required by 08 §2.7-2:
+// commitInTx is the single unit of work required by 《数据从哪里来》:
 // binding_version guard → job CAS → OJD ingest → sync_states write.
 func (s *ServerSync) commitInTx(ctx context.Context, job SyncJob, account Account,
 	batch fetch.Batch, checkpoint string, fetched int, now time.Time, advanceJob bool) error {

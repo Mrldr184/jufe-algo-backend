@@ -24,7 +24,7 @@ type requestSpec struct {
 
 // do performs the request with retries for the documented transient failures.
 //
-// 08 §5.1 and the legacy hardening observed leetcode.cn rate limiting: 429
+// 《数据从哪里来》 and the legacy hardening observed leetcode.cn rate limiting: 429
 // (rate limited) and 403 (risk control) are retried with a deterministic
 // exponential backoff; transport errors are also retried because they are
 // transient by nature. Every other status fails immediately — retrying a 4xx/5xx

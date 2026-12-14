@@ -4,8 +4,8 @@ package server_test
 // binary through os/exec: the composition root is the one file nobody will ever
 // unit-test from the inside, and a broken wiring only shows up at process level.
 //
-// Spec: 08 §2.3-2 / 06 W1-B19（serve 绝不建账号，缺 ADMIN 时 fail-fast 并提示 seed）、
-// H §8（/healthz 200 + SIGTERM 优雅停机）、08:225（healthz 200）、00 §3.3（唯一组合根）。
+// Spec: 《用户与登录》 / 06 W1-B19（serve 绝不建账号，缺 ADMIN 时 fail-fast 并提示 seed）、
+// 《本地跑起来》（/healthz 200 + SIGTERM 优雅停机）、08:225（healthz 200）、《代码怎么组织》（唯一组合根）。
 
 import (
 	"fmt"
@@ -152,7 +152,7 @@ func TestServeFailsWithoutAdmin(t *testing.T) {
 	), "serve")
 
 	if result.ExitCode == 0 {
-		t.Fatalf("serve exit=0 with no ADMIN in %s mode; it must fail fast (08 §2.3-2)\nstdout=%s\nstderr=%s",
+		t.Fatalf("serve exit=0 with no ADMIN in %s mode; it must fail fast (《用户与登录》)\nstdout=%s\nstderr=%s",
 			"prod", result.Stdout, result.Stderr)
 	}
 	combined := result.Combined()

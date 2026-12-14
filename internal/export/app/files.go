@@ -5,7 +5,7 @@ package app
 // Layout: EXPORT_DIR/<requester>/<job>/<display-name>. Storing one directory per
 // job keeps cleanup exact, and the requester directory lets the account-deletion
 // file purger remove everything after commit without touching the database
-// (08 §2.18: 事务内零文件 IO).
+// (《用户与登录》: 事务内零文件 IO).
 //
 // file_path in the database is the RELATIVE path; every open re-validates it
 // through storage.Store.Path, which rejects absolute paths, ".." escapes and

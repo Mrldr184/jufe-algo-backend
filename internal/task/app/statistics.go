@@ -8,14 +8,14 @@ import (
 )
 
 // Statistics returns the aggregate completion view; archived tasks read the
-// snapshot (08 §2.11 #4).
+// snapshot (《任务》 #4).
 func (s *Service) Statistics(ctx context.Context, actor Actor, taskID string) (TaskStatistics, error) {
 	task, err := s.tasks.Get(ctx, taskID)
 	if err != nil {
 		return TaskStatistics{}, err
 	}
 	// Permission is task-level in both modes: 学生 403 even when they are a
-	// member (08 §0.1 task.stats_export), archived or not.
+	// member (《权限与可见性》 task.stats_export), archived or not.
 	if err := s.authorizeStatistics(actor, task); err != nil {
 		return TaskStatistics{}, err
 	}
@@ -85,7 +85,7 @@ func displaySnapshotTitle(item domain.SnapshotItem) string {
 	}.DisplayTitle()
 }
 
-// authorizeStatistics applies task.stats_export (08 §0.1: 助教与管理员同权;
+// authorizeStatistics applies task.stats_export (《权限与可见性》: 助教与管理员同权;
 // 创建者本人恒可读自己的任务统计).
 func (s *Service) authorizeStatistics(actor Actor, task domain.Task) error {
 	if actor.ID == task.CreatorID {

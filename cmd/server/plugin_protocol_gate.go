@@ -1,6 +1,6 @@
 package main
 
-// Plugin protocol gate (W3d-04; 08 §2.8/§2.9, contract 426 UPGRADE_REQUIRED).
+// Plugin protocol gate (W3d-04; 《数据从哪里来》, contract 426 UPGRADE_REQUIRED).
 //
 // SCOPE: only /api/plugin/*. The gate reads exactly one header and nothing else:
 // no Cookie/session read, no DB access, no logging of the value. It therefore runs

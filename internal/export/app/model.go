@@ -1,6 +1,6 @@
 package app
 
-// EXP shared models and contract projections (08 §2.15, 07 §3.10).
+// EXP shared models and contract projections (《导出》, 《数据长什么样》).
 //
 // Job mirrors export.export_jobs; FilePath/ErrorCode/ErrorMessage stay internal
 // because the contract only exposes the computed downloadable flag.
@@ -83,7 +83,7 @@ type UserSummary struct {
 	Role     string
 }
 
-// ExportIdentity is the EXP-only file-name projection (08 §2.15 #8).
+// ExportIdentity is the EXP-only file-name projection (《导出》 #8).
 type ExportIdentity struct {
 	StudentID *string
 	Name      string

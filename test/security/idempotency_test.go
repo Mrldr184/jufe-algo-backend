@@ -1,9 +1,9 @@
 package security_test
 
 // A4(c) — idempotency contract (task-29 A4). Uses a real PostgreSQL because the
-// guarantee lives in the unique key + ON CONFLICT semantics (07 §3.1), not in Go.
+// guarantee lives in the unique key + ON CONFLICT semantics (《数据长什么样》), not in Go.
 //
-// Spec: 00 §5.4（作用域 user+method+path+key；同 key 在途 409、指纹不同 422、完成后
+// Spec: 《接口怎么走》（作用域 user+method+path+key；同 key 在途 409、指纹不同 422、完成后
 // 重放返回 result_id、24h 过期视为新请求、不缓存响应体）、06 W1-B13。
 
 import (
@@ -108,7 +108,7 @@ func TestIdempotencyInProgressIs409(t *testing.T) {
 	_, err := store.Begin(ctx, sc)
 	requireProblemCode(t, err, problem.IdempotencyInProgress)
 	if status := problem.StatusFor(problem.IdempotencyInProgress); status != 409 {
-		t.Fatalf("IDEMPOTENCY_IN_PROGRESS maps to %d, want 409 (00 §5.3)", status)
+		t.Fatalf("IDEMPOTENCY_IN_PROGRESS maps to %d, want 409 (《接口怎么走》)", status)
 	}
 }
 
@@ -141,7 +141,7 @@ func TestIdempotencyConcurrentSameKey(t *testing.T) {
 	}
 	wg.Wait()
 	if owned != 1 || conflicts != 1 {
-		t.Fatalf("owned=%d conflicts=%d, want exactly one owner and one 409 (00 §5.4)", owned, conflicts)
+		t.Fatalf("owned=%d conflicts=%d, want exactly one owner and one 409 (《接口怎么走》)", owned, conflicts)
 	}
 }
 
@@ -162,7 +162,7 @@ func TestIdempotencyFingerprintMismatchIs422(t *testing.T) {
 	_, err := store.Begin(ctx, changed)
 	requireProblemCode(t, err, problem.IdempotencyKeyReused)
 	if status := problem.StatusFor(problem.IdempotencyKeyReused); status != 422 {
-		t.Fatalf("IDEMPOTENCY_KEY_REUSED maps to %d, want 422 (00 §5.3)", status)
+		t.Fatalf("IDEMPOTENCY_KEY_REUSED maps to %d, want 422 (《接口怎么走》)", status)
 	}
 }
 
@@ -187,7 +187,7 @@ func TestIdempotencyExpiresAfter24h(t *testing.T) {
 		t.Fatalf("Begin after expiry must be treated as a new request, got error: %v", err)
 	}
 	if outcome.Replay {
-		t.Fatalf("expired attempt was replayed; 24h TTL (00 §5.4) was not honoured")
+		t.Fatalf("expired attempt was replayed; 24h TTL (《接口怎么走》) was not honoured")
 	}
 }
 

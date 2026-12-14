@@ -12,7 +12,7 @@ package api_test
 //   GET /api/teams/{id}：教师只读 200
 //
 // 契约来源：api/openapi/private.yaml 的 teams/team-applications/team-badge-counts 描述；
-// 08 §0.1、§2.12。
+// 《权限与可见性》。
 
 import (
 	"encoding/json"

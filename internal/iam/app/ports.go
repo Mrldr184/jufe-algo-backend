@@ -1,11 +1,11 @@
 package app
 
 // Ports shared by the IAM use cases. They are narrow interfaces so every use
-// case is unit-testable with a fake repo (附录 I §1: 单实现接口只允许作为测试 seam
+// case is unit-testable with a fake repo (《测试怎么做》: 单实现接口只允许作为测试 seam
 // 或跨域 app 边界；these are internal ports, one fake per test file).
 //
 // The repo adapter is transaction-aware: it resolves the ambient pgx.Tx from the
-// context on every call, so a use case never passes a tx explicitly (03 §1.2).
+// context on every call, so a use case never passes a tx explicitly (《代码怎么组织》).
 
 import (
 	"context"
@@ -38,7 +38,7 @@ type UserWriter interface {
 	SoftDelete(ctx context.Context, userID string, deletedAt time.Time) error
 }
 
-// UserLister powers the admin list (keyset pagination, filters per 08 §2.19).
+// UserLister powers the admin list (keyset pagination, filters per 《用户与登录》).
 type UserLister interface {
 	List(ctx context.Context, filter ListFilter) ([]User, error)
 	CountByRole(ctx context.Context, role string) (int, error)
@@ -64,7 +64,7 @@ type PasswordUpdate struct {
 	BumpSessionVersion bool       // true for change/reset/disable/delete
 }
 
-// ListFilter is the admin list query (08 §2.19: role/status/class/keyword).
+// ListFilter is the admin list query (《用户与登录》: role/status/class/keyword).
 type ListFilter struct {
 	Role    string
 	Status  string

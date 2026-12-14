@@ -4,7 +4,7 @@ package app
 // (advisory lock + limits + job row + River enqueue) -> audit.
 //
 // Idempotency is NOT here: the HTTP adapter owns platform.idempotency_keys, so
-// the job table never stores a key (07 §3.10).
+// the job table never stores a key (《数据长什么样》).
 
 import (
 	"context"
@@ -51,7 +51,7 @@ func (s *Service) Create(ctx context.Context, actor Actor, in domain.CreateInput
 // Replay returns the job an Idempotency-Key already produced and records the C1
 // audit point with idempotentReplay=true (W5-R10g).
 //
-// The HTTP adapter owns platform.idempotency_keys (07 §3.10), so it hands the
+// The HTTP adapter owns platform.idempotency_keys (《数据长什么样》), so it hands the
 // stored result id here instead of re-running Create: the replay creates no row,
 // yet the audit must still describe the request truthfully.
 func (s *Service) Replay(ctx context.Context, actor Actor, jobID uuid.UUID) (View, error) {
@@ -63,7 +63,7 @@ func (s *Service) Replay(ctx context.Context, actor Actor, jobID uuid.UUID) (Vie
 	return view, nil
 }
 
-// authorizeCreate applies the 08 §0.1 matrix. The ASSISTANT CLASS scope is the
+// authorizeCreate applies the 《权限与可见性》 matrix. The ASSISTANT CLASS scope is the
 // caller's own ELECTIVE class only（助教限本人选班班）, resolved through ORG.
 //
 // TEAM/TASK are staff-only: neither TEAM's TeamBrief nor TASK's TaskBrief carries
@@ -100,7 +100,7 @@ func (s *Service) authorizeCreate(ctx context.Context, actor Actor, in domain.Cr
 }
 
 // assistantInElectiveClass reports whether targetClassID is the assistant's own
-// ELECTIVE class. 08 §0.1 scopes export.create_class_team_task to「本人选班班」:
+// ELECTIVE class. 《权限与可见性》 scopes export.create_class_team_task to「本人选班班」:
 // the administrative class is never in scope (even when the assistant belongs to
 // it), and an assistant without an elective class is denied.
 func (s *Service) assistantInElectiveClass(ctx context.Context, actorID, targetClassID uuid.UUID) (bool, error) {
@@ -178,7 +178,7 @@ func (s *Service) teamScope(ctx context.Context, teamID uuid.UUID) ([]string, st
 }
 
 // taskScope resolves one TASK export. ACTIVE tasks use live membership; ARCHIVED
-// tasks use TASK's frozen snapshot through the same reader (08 §2.11-4). The
+// tasks use TASK's frozen snapshot through the same reader (《任务》). The
 // archived title is the task row's immutable title, so TaskBrief is still the
 // single source for the ZIP name.
 func (s *Service) taskScope(ctx context.Context, taskID uuid.UUID) ([]string, string, error) {
@@ -276,7 +276,7 @@ func storedTargetID(in domain.CreateInput) *uuid.UUID {
 	return in.TargetID
 }
 
-// rateLimited applies 10 creations per rolling hour (08 §2.15 #4).
+// rateLimited applies 10 creations per rolling hour (《导出》 #4).
 func (s *Service) rateLimited(ctx context.Context, requester uuid.UUID) (error, error) {
 	now := s.deps.Clock.Now()
 	count, err := s.deps.Repo.CountCreatedSince(ctx, requester, now.Add(-domain.RateWindow))

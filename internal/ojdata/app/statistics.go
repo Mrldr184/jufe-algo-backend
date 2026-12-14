@@ -2,7 +2,7 @@ package app
 
 // Statistics read use cases: /statistics, /statistics/heatmap, /statistics/platforms.
 //
-// Three metrics only (08 §1): 已解决题数 / AC 次数 / 提交次数. Every number comes
+// Three metrics only (《统计怎么算》): 已解决题数 / AC 次数 / 提交次数. Every number comes
 // from the ojdata views — never from a stored aggregate. The LeetCode exception
 // (no submission history) is expressed with availability flags + null, never by
 // fabricating zeros: CAREER includes LeetCode through v_platform_totals, while
@@ -42,7 +42,7 @@ func (s *StatisticsService) Statistics(ctx context.Context, principal Principal,
 	if err != nil {
 		return Statistics{}, err
 	}
-	// active_days = "窗口内有提交的上海自然日数" (08 §1). The CAREER window is all
+	// active_days = "窗口内有提交的上海自然日数" (《统计怎么算》). The CAREER window is all
 	// history, so it is filled like every other period instead of staying at the
 	// zero value (GOLDEN-REPORT D9). LeetCode has no submission rows, so its days
 	// never count — same as the windowed periods.
@@ -73,7 +73,7 @@ func (s *StatisticsService) periodTotals(ctx context.Context, userID, period str
 // Heatmap returns per-day counts for the Asia/Shanghai date range.
 //
 // Both modes read submission rows only; LeetCode has no history, so it never
-// appears in either mode (08 §1.1).
+// appears in either mode (《统计怎么算》).
 func (s *StatisticsService) Heatmap(ctx context.Context, principal Principal, userID string,
 	from, to time.Time, mode string) (Heatmap, error) {
 	if err := requireSelfOrStaff(principal, userID); err != nil {
@@ -117,7 +117,7 @@ func (s *StatisticsService) heatmapCounts(ctx context.Context, userID, mode stri
 	return counts, nil
 }
 
-// Platforms returns one row per supported platform (08 §2.1 力扣例外).
+// Platforms returns one row per supported platform (《用户与登录》 力扣例外).
 //
 // Bound is decided by the OJI binding relation. A bound platform always carries
 // the three numbers (0 when no facts have been ingested yet); an unbound platform

@@ -8,7 +8,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// Broadcast field limits (08 §2.14 #3, openapi BroadcastCreateRequest).
+// Broadcast field limits (《文化与公告》 #3, openapi BroadcastCreateRequest).
 const (
 	MaxBroadcastTitleChars = 200
 	MaxBroadcastBodyChars  = 20000

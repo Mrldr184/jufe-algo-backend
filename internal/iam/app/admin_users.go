@@ -1,6 +1,6 @@
 package app
 
-// Administrator user management (06 W2-06, 08 §2.19).
+// Administrator user management (06 W2-06, 《用户与登录》).
 //
 // Protected rules implemented here (not only in the HTTP layer):
 //   - cannot modify own role/status                 -> 403
@@ -59,7 +59,7 @@ func NewAdminUserService(users UserLookup, lister UserLister, writer UserWriter,
 }
 
 // List returns one keyset page for administrators (staff read is W2-16+; the
-// admin surface is ADMIN-only per 08 §0.1 "admin.roster/classes/users/teams").
+// admin surface is ADMIN-only per 《权限与可见性》 "admin.roster/classes/users/teams").
 func (s *AdminUserService) List(ctx context.Context, actor authz.Principal, filter ListFilter) (UserPage, error) {
 	if err := authz.Authorize(actor, authz.AdminRosterClassesUser, authz.Attrs{}); err != nil {
 		return UserPage{}, err
@@ -133,7 +133,7 @@ func (s *AdminUserService) UpdateRoleStatus(ctx context.Context, actor authz.Pri
 
 // ResetPassword issues a one-time temporary password and invalidates sessions.
 //
-// The temporary password is returned exactly once (08 §2.19 #1); the stored row
+// The temporary password is returned exactly once (《用户与登录》 #1); the stored row
 // keeps password_changed_at = NULL so the account must change it on first use.
 func (s *AdminUserService) ResetPassword(ctx context.Context, actor authz.Principal, targetID string) (ResetResult, error) {
 	if err := authz.Authorize(actor, authz.AdminRosterClassesUser, authz.Attrs{}); err != nil {
@@ -167,7 +167,7 @@ func (s *AdminUserService) ResetPassword(ctx context.Context, actor authz.Princi
 		return ResetResult{}, err
 	}
 	// No detail: the temporary password and its hash must never reach the audit
-	// table (08 §2.19 / §2.15-9).
+	// table (《用户与登录》).
 	s.recordAudit(ctx, actor, "iam.password.reset", targetID, nil)
 	return ResetResult{UserID: targetID, TemporaryPassword: tempPassword}, nil
 }
@@ -189,7 +189,7 @@ func resolveListLimit(requested int) (int, error) {
 
 // recordAudit writes one best-effort audit row with the real actor snapshot.
 //
-// 07 §3.11 requires actor_name to be a display-name snapshot and request_id to
+// 《数据长什么样》 requires actor_name to be a display-name snapshot and request_id to
 // carry the request trace. The principal only carries id/role, so the name is
 // loaded best-effort (an IAM hiccup must not fail the business write) and the
 // request id comes from the trace middleware via problem.TraceID.

@@ -26,7 +26,7 @@ func JSON(w http.ResponseWriter, status int, v any) {
 // OK writes a 200 application/json response.
 func OK(w http.ResponseWriter, v any) { JSON(w, http.StatusOK, v) }
 
-// Created writes 201 with a Location header (00 §5.1 #1: 创建 201+Location).
+// Created writes 201 with a Location header (《接口怎么走》 #1: 创建 201+Location).
 func Created(w http.ResponseWriter, location string, v any) {
 	if location != "" {
 		w.Header().Set("Location", location)
@@ -34,7 +34,7 @@ func Created(w http.ResponseWriter, location string, v any) {
 	JSON(w, http.StatusCreated, v)
 }
 
-// Accepted writes 202 with Location and Retry-After (00 §5.1 #8: 异步 202).
+// Accepted writes 202 with Location and Retry-After (《接口怎么走》 #8: 异步 202).
 func Accepted(w http.ResponseWriter, location string, retryAfterSeconds int, v any) {
 	if location != "" {
 		w.Header().Set("Location", location)

@@ -85,7 +85,7 @@ func TestI03EnumChecks(t *testing.T) {
 	execOK(t, conn, `INSERT INTO org.classes (id, type, name) VALUES (gen_random_uuid(), 'ADMIN', 'OK')`)
 }
 
-// TestI04StudentConstraints covers 07 §3.3: the 10-digit primary key, the name/class
+// TestI04StudentConstraints covers 《数据长什么样》: the 10-digit primary key, the name/class
 // CHECKs, the RESTRICT foreign keys, and the import-log CHECKs.
 func TestI04StudentConstraints(t *testing.T) {
 	testutil.RequirePostgres(t, "DB 约束")

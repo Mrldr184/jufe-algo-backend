@@ -1,10 +1,10 @@
 package repo
 
-// 插件分页写入适配（08 §2.9-5）。与 ingest 的 :exec 写入不同，这里的查询用
+// 插件分页写入适配（《数据从哪里来》）。与 ingest 的 :exec 写入不同，这里的查询用
 // ON CONFLICT DO NOTHING + RETURNING 报告本次是否真正新增，供页回执统计
 // accepted；只写 submissions 一张事实表，不触碰任何汇总。
 //
-// 单独成文件是复杂度预算要求（附录 I §1：单文件 ≤400 行；repo.go 已接近上限）。
+// 单独成文件是复杂度预算要求（《测试怎么做》：单文件 ≤400 行；repo.go 已接近上限）。
 
 import (
 	"context"

@@ -1,6 +1,6 @@
 // Command server is the single monolith binary for JUFE Algo (greenfield).
 //
-// Subcommands (03 §1.7 / H §1.1): serve | migrate | seed. Each subcommand lives
+// Subcommands (《代码怎么组织》 / 《本地跑起来》): serve | migrate | seed. Each subcommand lives
 // in its own file:
 //
 //	serve.go   composition root, router wiring, graceful shutdown (W1-B21)
@@ -13,7 +13,7 @@
 // Session endpoints now live in internal/iam (W2-03): real Argon2id login,
 // current session and logout; there is no fake-login path in the binary.
 //
-// No init() and no package-level mutable state (00 §3.2 #7, 附录 I §1).
+// No init() and no package-level mutable state (《代码怎么组织》 #7, 《测试怎么做》).
 package main
 
 import (
@@ -31,7 +31,7 @@ import (
 )
 
 const (
-	// defaultMigrationsDir is the goose single-directory source of truth (H §7).
+	// defaultMigrationsDir is the goose single-directory source of truth (《本地跑起来》).
 	// It is only a default: the effective value comes from resolveMigrationsDir
 	// (flag -migrations > env MIGRATIONS_DIR > this default), always resolved to
 	// an absolute path so a wrong cwd can never silently skip migrations.

@@ -1,7 +1,7 @@
 package api_test
 
 // W7-R23（R23）DELETE /api/users/{id} HTTP 级：真实二进制 + 真实 PostgreSQL +
-// 真会话/CSRF，覆盖 private.yaml#deleteUser / 08 §2.18：
+// 真会话/CSRF，覆盖 private.yaml#deleteUser / 《用户与登录》：
 //   - ADMIN 删普通用户 204（软删 + session_version+1，八域 Purger 在同一事务内）；
 //   - 重复删同一账号仍 204，且不再执行 Purger、不再改 deleted_at（只有审计 +1）；
 //   - 删自己 403、删其他 ADMIN 403、从未存在的 id 404；

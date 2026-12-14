@@ -25,7 +25,7 @@ import (
 	"jufe-algo/internal/platform/ids"
 )
 
-// ServerFetchers returns every platform fetcher the server can scrape (08 §2.6-4:
+// ServerFetchers returns every platform fetcher the server can scrape (《用户与登录》:
 // CF / AtCoder / NowCoder / LeetCode). Order is stable so tests can assert the set;
 // the pipeline indexes it by platform code, so adding one here is the only wiring a
 // new fetcher needs.
@@ -38,7 +38,7 @@ func ServerFetchers() []app.PlatformFetcher {
 	}
 }
 
-// CalendarFetchers returns the three platform calendar fetchers (08 §2.16-2).
+// CalendarFetchers returns the three platform calendar fetchers (《数据从哪里来》).
 func CalendarFetchers() []app.CalendarFetcher {
 	return []app.CalendarFetcher{
 		calendar.NewCodeforcesFetcher(nil, "", clock.System{}),
@@ -61,7 +61,7 @@ func NewServerSync(database *db.DB, ingest app.OJDIngest, enqueuer app.SyncEnque
 		Enqueuer: enqueuer,
 		Ingest:   ingest,
 		Fetchers: app.NewFetcherRegistry(ServerFetchers()...),
-		// 上游新鲜度闸门（08 §2.7-8）：停更时本轮记失败，不写 last_success_at。
+		// 上游新鲜度闸门（《数据从哪里来》）：停更时本轮记失败，不写 last_success_at。
 		Sources: newSourceHealthService(database, logger),
 		Tx:      database,
 		Clock:   clock.System{},
@@ -71,7 +71,7 @@ func NewServerSync(database *db.DB, ingest app.OJDIngest, enqueuer app.SyncEnque
 }
 
 // ServerSourceProbes returns the platforms whose upstream freshness the pipeline probes
-// (08 §2.7-8). Only AtCoder exposes an anonymous site-wide window today (kenkoooo
+// (《数据从哪里来》). Only AtCoder exposes an anonymous site-wide window today (kenkoooo
 // mirror); adding a platform is one entry here, the gate itself is platform-agnostic.
 func ServerSourceProbes() []app.SourceProbe {
 	return []app.SourceProbe{atcoder.New()}

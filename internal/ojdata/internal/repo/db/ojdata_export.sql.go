@@ -79,7 +79,7 @@ type ExportSubmissionsPageRow struct {
 	Verdict     string    `json:"verdict"`
 }
 
-// OJD 导出读（08 §2.15 #5/#8：导出只来自真实提交流水，零假行）。
+// OJD 导出读（《导出》 #5/#8：导出只来自真实提交流水，零假行）。
 // 键集分页固定 (submitted_at, id) 升序；200000 行预算由 EXP 域在读取前做 count 预估。
 // 单个学生的一页流水；after 为空表示第一页。from_at 含、to_at 不含。
 func (q *Queries) ExportSubmissionsPage(ctx context.Context, arg ExportSubmissionsPageParams) ([]ExportSubmissionsPageRow, error) {

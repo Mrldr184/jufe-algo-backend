@@ -62,6 +62,6 @@ func (m *Manager) loginAt(ctx context.Context) time.Time {
 	return m.now()
 }
 
-// now reads the injectable clock (00 §3.2 #9: production code never calls time.Now);
+// now reads the injectable clock (《代码怎么组织》 #9: production code never calls time.Now);
 // NewManager always installs one (clock.System by default), tests install clock.Fixed.
 func (m *Manager) now() time.Time { return m.clock.Now().UTC() }

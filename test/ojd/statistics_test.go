@@ -2,7 +2,7 @@ package ojd_test
 
 // 独立验收（t5）：/statistics 的三数口径在 app 层的投影。
 //
-// 规范 08 §1 + ADR-029：
+// 规范 《统计怎么算》 + ADR-029：
 //   - CAREER 三数来自视图聚合（CareerTotals，含力扣快照）；
 //   - 窗口（TODAY/WEEK/MONTH/YEAR）三数来自窗口内的提交流水（PeriodTotals），
 //     力扣没有流水、因此不参与，窗口边界按 Asia/Shanghai（今日 00:00 / 周一 00:00 /

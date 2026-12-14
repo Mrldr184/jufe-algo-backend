@@ -228,7 +228,7 @@ func (s *Service) FanOutBroadcast(ctx context.Context, broadcastID string) error
 	return nil
 }
 
-// DeleteUserData is the CNT Purger (08 §2.18): conversations (messages cascade)
+// DeleteUserData is the CNT Purger (《用户与登录》): conversations (messages cascade)
 // and my broadcast deliveries, DB-only inside IAM's deletion transaction.
 func (s *Service) DeleteUserData(ctx context.Context, userID string) error {
 	id, err := uuid.Parse(userID)

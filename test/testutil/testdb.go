@@ -26,7 +26,7 @@ var testDBSeq struct {
 func NewTestDatabase(t *testing.T) string {
 	t.Helper()
 	// Opt-in gate: without an explicit DSN the whole L3 test is skipped, never failed
-	// (04 §9: the PR tier runs without PostgreSQL).
+	// (《测试怎么做》: the PR tier runs without PostgreSQL).
 	_ = RequirePostgres(t, "temporary database provisioning")
 	testDBSeq.Lock()
 	testDBSeq.n++
@@ -125,7 +125,7 @@ func WaitForHTTP(url string, wantStatus int, within time.Duration) error {
 			return fmt.Errorf("waited %s for %s: %w", within, url, lastErr)
 		}
 		// Bounded backoff: 1ms → 2ms → 4ms … capped at 50ms. This is a polling
-		// deadline, not a fixed sleep used to paper over ordering (附录 I:94).
+		// deadline, not a fixed sleep used to paper over ordering (《测试怎么做》:94).
 		backoff *= 2
 		if backoff > 50*time.Millisecond {
 			backoff = 50 * time.Millisecond

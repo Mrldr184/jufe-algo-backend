@@ -1,6 +1,6 @@
 package ojd_test
 
-// W3 第二批 —— rankings 的 keyset 语义（08 §1、ADR-012）。
+// W3 第二批 —— rankings 的 keyset 语义（《统计怎么算》、ADR-012）。
 //
 // 用 fake RankingRepo：断言的是服务端的**分页契约**（同 cursor 结果稳定、跨页拼接
 // 等于全量顺序、游标钉住快照、快照被清理后 400），与快照生成实现无关。

@@ -1,8 +1,8 @@
 -- 插件同步会话（oj.plugin_sync_sessions / plugin_sync_runs / plugin_sync_pages，W3d 切片 B）。
 --
--- 语义来源：08 §2.9（start/status/page、30min TTL、2 分钟无进展替换、limits、restart≤3、
+-- 语义来源：《数据从哪里来》（start/status/page、30min TTL、2 分钟无进展替换、limits、restart≤3、
 -- 重复页回执幂等、只写 submissions/solved_problems）。
--- 约束来源：07 §3.5；表列以 db/schema/oj.sql 为准。
+-- 约束来源：《数据长什么样》；表列以 db/schema/oj.sql 为准。
 --
 -- 约定：
 --   · 所有时间戳由数据库 now() 生成；expires_at 由调用方按 30min TTL 计算后传入。
@@ -51,7 +51,7 @@ ORDER BY created_at DESC
 LIMIT 1;
 
 -- name: InsertPluginSyncRun :one
--- 运行审计行：id = session id（07 §3.5）。重放/并发已存在时返回 0 行（同 InsertSyncJob 口径）。
+-- 运行审计行：id = session id（《数据长什么样》）。重放/并发已存在时返回 0 行（同 InsertSyncJob 口径）。
 INSERT INTO oj.plugin_sync_runs (
     id, authorization_id, user_id, platform, status, client_version, remote_count
 )
@@ -129,7 +129,7 @@ WHERE run_id = $1 AND restart = $2 AND page = $3;
 
 -- name: MaxPluginSyncPageRestart :one
 -- 当前 run 已用的最大 restart（无回执时 0）。允许值 0..3：0=首次，1..3=重扫；
--- 下一次重扫会让该值超过 3 时，由用例终止会话（08 §2.9 restart≤3）。
+-- 下一次重扫会让该值超过 3 时，由用例终止会话（《数据从哪里来》 restart≤3）。
 SELECT COALESCE(MAX(restart), 0)::int AS max_restart
 FROM oj.plugin_sync_pages
 WHERE run_id = $1;
@@ -150,16 +150,16 @@ FROM oj.plugin_sync_pages
 WHERE run_id = $1;
 
 -- name: DeletePluginSyncSessionsByUserPlatform :exec
--- 解绑清理（08 §2.6-3）：删该 (user, platform) 的同步会话；授权表的级联之外再显式兜底。
+-- 解绑清理（《用户与登录》）：删该 (user, platform) 的同步会话；授权表的级联之外再显式兜底。
 DELETE FROM oj.plugin_sync_sessions WHERE user_id = $1 AND platform = $2;
 
 -- name: DeletePluginSyncRunsByUserPlatform :exec
--- 解绑清理（08 §2.6-3）：删该 (user, platform) 的运行审计行；
+-- 解绑清理（《用户与登录》）：删该 (user, platform) 的运行审计行；
 -- 分页回执 plugin_sync_pages 由 FK ON DELETE CASCADE 随之删除。
 DELETE FROM oj.plugin_sync_runs WHERE user_id = $1 AND platform = $2;
 
 -- name: ExpirePluginSyncSessions :many
--- 过期清理（08 §2.9-4：会话 TTL 30 分钟）：ACTIVE 且 expires_at <= now_at -> TERMINATED；
+-- 过期清理（《数据从哪里来》：会话 TTL 30 分钟）：ACTIVE 且 expires_at <= now_at -> TERMINATED；
 -- 返回被终止的会话行供调用方收尾运行审计行。时间由调用方的时钟传入，便于确定性测试。
 UPDATE oj.plugin_sync_sessions
 SET status = 'TERMINATED'
@@ -178,7 +178,7 @@ ORDER BY r.started_at, r.id
 LIMIT sqlc.arg(row_limit)::int;
 
 -- name: LastSucceededPluginSyncAt :one
--- 单个绑定的插件同步成功水位（08 §2.11-8 的绑定页 last_success_at）：
+-- 单个绑定的插件同步成功水位（《任务》 的绑定页 last_success_at）：
 -- 该用户该平台最近一次状态为 SUCCEEDED 的运行结束时间；从未成功过返回 NULL。
 -- 插件链路只写 plugin_sync_runs，不更新 sync_states；仓库层取
 -- max(sync_states.last_success_at, 本值) 作为「这个账号最后一次数据更新」。

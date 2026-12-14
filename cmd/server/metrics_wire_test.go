@@ -1,6 +1,6 @@
 package main
 
-// Prometheus wiring tests (06 W1-B03, 00 §8). The River job hook, the pgxpool
+// Prometheus wiring tests (06 W1-B03, 《部署与运维》). The River job hook, the pgxpool
 // snapshot mapping and the per-queue depth merge are pure functions, so they are
 // covered without a live PostgreSQL or a running River client.
 

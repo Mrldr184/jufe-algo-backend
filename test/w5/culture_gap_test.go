@@ -2,7 +2,7 @@ package w5_test
 
 // CUL 补测（W7-02，矩阵 G-08/G-09/G-22/G-37）：荣誉墙 PATCH/DELETE 与审计、
 // 荣誉墙/图片资产列表、公开文章排序、PATCH 清空语义。
-// 全部从 08 §2.13/§3、07 §3.8 与 private.yaml 推导；不复用实现者自测结论。
+// 全部从 《文化与公告》、《数据长什么样》 与 private.yaml 推导；不复用实现者自测结论。
 
 import (
 	"context"
@@ -31,7 +31,7 @@ func deleteCultureHonor(t *testing.T, s *w5Stack, userID, honorID string) httpRe
 	return s.doJSON(t, http.MethodDelete, "/api/culture/honors/"+honorID, userID, nil)
 }
 
-// TestCultureHonorPatchG08 covers private.yaml#patchCultureHonor + 08 §2.13-6/9:
+// TestCultureHonorPatchG08 covers private.yaml#patchCultureHonor + 《文化与公告》/9:
 // honor_write 允许教师/管理员，助教与学生 403；空对象 400；不存在 404；
 // member_user_ids 出现即整体替换（空数组清空）；逻辑引用非法/非 HONOR 文章 422；
 // 引用文章归档后 article_id 由应用置 NULL 且条目保留；写操作落审计。
@@ -125,7 +125,7 @@ func TestCultureHonorPatchG08(t *testing.T) {
 		t.Fatalf("article_id = %v, want %v", body["article_id"], honorArticle["id"])
 	}
 
-	// 删除关联文章：article_id 由应用置 NULL，荣誉条目本身保留（§2.13-6）。
+	// 删除关联文章：article_id 由应用置 NULL，荣誉条目本身保留。
 	requireStatus(t, deleteCultureArticle(t, s, admin, honorArticle["id"].(string), honorArticle["title"].(string)),
 		http.StatusNoContent)
 	afterDelete := decodeMap(t, s.get(t, "/api/culture/honors/"+honorID, student))
@@ -137,7 +137,7 @@ func TestCultureHonorPatchG08(t *testing.T) {
 	}
 }
 
-// TestCultureHonorDeleteG08 covers private.yaml#deleteCultureHonor + 08 §2.13-6:
+// TestCultureHonorDeleteG08 covers private.yaml#deleteCultureHonor + 《文化与公告》:
 // 物理删除、204 无响应体、不存在 404、助教 403、每条删除写审计。
 func TestCultureHonorDeleteG08(t *testing.T) {
 	s := newW5Stack(t)
@@ -335,7 +335,7 @@ func TestCultureAssetListOwnOnlyG09(t *testing.T) {
 	requireProblem(t, s.get(t, "/api/culture/assets", ""), http.StatusUnauthorized, "UNAUTHENTICATED")
 }
 
-// TestCultureArticlePatchClearSemanticsG37 covers 08 §2.13-9 and
+// TestCultureArticlePatchClearSemanticsG37 covers 《文化与公告》 and
 // private.yaml#patchCultureArticle: 省略=不改、文本空串=清空、
 // 资源引用传 null 视为未提供（不支持 PATCH 清空）、title 空串违反 1..200 → 422。
 func TestCultureArticlePatchClearSemanticsG37(t *testing.T) {
@@ -360,7 +360,7 @@ func TestCultureArticlePatchClearSemanticsG37(t *testing.T) {
 	// null 视为「未提供」：只有 null 字段的 PATCH 等于空对象 → 400。
 	requireProblem(t, patchCulture(t, s, teacher, articleID, map[string]any{"cover_asset_id": nil}),
 		http.StatusBadRequest, "INVALID_ARGUMENT")
-	// 与真实字段同时给出时 null 不改变已有引用（08 §2.13-9 明确资源引用暂不支持 PATCH 清空）。
+	// 与真实字段同时给出时 null 不改变已有引用（《文化与公告》 明确资源引用暂不支持 PATCH 清空）。
 	nullCover := patchCulture(t, s, teacher, articleID, map[string]any{"cover_asset_id": nil, "summary": "保留封面"})
 	requireStatus(t, nullCover, http.StatusOK)
 	if body := decodeMap(t, nullCover); body["cover_asset_id"] != assetID {
@@ -408,7 +408,7 @@ func TestCultureArticlePatchClearSemanticsG37(t *testing.T) {
 		http.StatusBadRequest, "INVALID_ARGUMENT")
 }
 
-// TestCultureArticleListOrderG22 covers 08 §2.13-10: 公开列表 pinned DESC,
+// TestCultureArticleListOrderG22 covers 《文化与公告》: 公开列表 pinned DESC,
 // published_at DESC（并列 id DESC），HONOR 不出现；limit 边界 400。
 func TestCultureArticleListOrderG22(t *testing.T) {
 	s := newW5Stack(t)
@@ -454,7 +454,7 @@ func TestCultureArticleListOrderG22(t *testing.T) {
 			t.Fatalf("article order[%d] = %v, want %s (full=%v)", i, got, want[i], items)
 		}
 	}
-	// HONOR 不进普通列表（§2.13-7）。
+	// HONOR 不进普通列表。
 	_, honorArticle := createCultureArticle(t, s, author, "HONOR", "荣誉长文", "# 长文")
 	if strings.Contains(string(s.get(t, "/api/culture/articles?limit=100", reader).Body), honorArticle["id"].(string)) {
 		t.Fatal("HONOR article must not appear in the public article list")

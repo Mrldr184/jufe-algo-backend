@@ -126,7 +126,7 @@ func toAppSystemConfig(row admrepo.OpsSystemConfig) admapp.SystemConfig {
 	}
 }
 
-// optionalText maps "" to SQL NULL (07 §1.11).
+// optionalText maps "" to SQL NULL (《数据长什么样》).
 func optionalText(value string) pgtype.Text {
 	if value == "" {
 		return pgtype.Text{}

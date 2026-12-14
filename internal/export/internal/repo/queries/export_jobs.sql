@@ -1,8 +1,8 @@
 -- EXP 导出作业（export.export_jobs）。
--- 语义来源：07 §3.10、08 §2.15 / §3（export_job 状态机 QUEUED→RUNNING→SUCCEEDED/FAILED）。
+-- 语义来源：《数据长什么样》、《导出》（export_job 状态机 QUEUED→RUNNING→SUCCEEDED/FAILED）。
 -- 约定：
 --   · 状态推进一律 CAS（WHERE status=...），重复推进返回 0 行。
---   · 幂等键不在本表：唯一来源是共享内核的幂等中间件表（08 §2.15 #1）。
+--   · 幂等键不在本表：唯一来源是共享内核的幂等中间件表（《导出》 #1）。
 --   · 过期时间在终态时由库内 now() + 24h 生成；QUEUED/RUNNING 不参与过期清理，
 --     它们由 FailStaleExportJobs 的超时回收（卡死 2h → FAILED/TIMEOUT）兜底。
 --   · 行数/人数/字节/文件路径只在 SUCCEEDED 时写入。
@@ -88,8 +88,8 @@ LIMIT sqlc.arg(page_size)::int;
 -- 超时回收（W5-R10(c)）：QUEUED/RUNNING 卡死超过 2 小时的作业视为 worker 已失联
 -- （进程崩溃 / 被 kill -9），置 FAILED + error_code=TIMEOUT。
 -- 不做这一步，「每用户 1 个进行中」的门闩会让该用户永久 409。
--- 与 ListExpiredJobs 相反：这里只碰非终态行，终态行永不被改写（08 §3 CAS 口径）。
--- 阈值 2h 与 08 §3 sync_job 的 2h 过期口径一致；running 作业的合法执行上限远小于它。
+-- 与 ListExpiredJobs 相反：这里只碰非终态行，终态行永不被改写（《接口怎么走》 CAS 口径）。
+-- 阈值 2h 与 《接口怎么走》 sync_job 的 2h 过期口径一致；running 作业的合法执行上限远小于它。
 UPDATE export.export_jobs
 SET status = 'FAILED',
     error_code = 'TIMEOUT',
@@ -104,7 +104,7 @@ RETURNING id, requester_id;
 DELETE FROM export.export_jobs WHERE id = sqlc.arg(id)::uuid;
 
 -- name: CountInFlightByRequester :one
--- 每用户最多 1 个进行中（QUEUED/RUNNING）作业（08 §2.15 #4）。
+-- 每用户最多 1 个进行中（QUEUED/RUNNING）作业（《导出》 #4）。
 SELECT count(*) FROM export.export_jobs
 WHERE requester_id = sqlc.arg(requester_id)::uuid
   AND status IN ('QUEUED', 'RUNNING');
@@ -117,7 +117,7 @@ WHERE requester_id = sqlc.arg(requester_id)::uuid
 
 -- name: AcquireRequesterLock :exec
 -- 创建导出时的事务级互斥：同一用户并发创建在 advisory lock 上串行，
--- 保证「1 个进行中 + 10 次/小时」在并发下也成立（08 §2.15 #4）。
+-- 保证「1 个进行中 + 10 次/小时」在并发下也成立（《导出》 #4）。
 -- hashtext(text) 是 32 位稳定哈希；只在事务内有效（pg_advisory_xact_lock）。
 SELECT pg_advisory_xact_lock(hashtext(sqlc.arg(requester_id)::text));
 
@@ -128,5 +128,5 @@ SET file_path = NULL
 WHERE id = sqlc.arg(id)::uuid;
 
 -- name: DeleteJobsByRequester :execrows
--- 删号 EXP Purger：删除该用户全部作业行；磁盘文件由 service 在事务提交后清理（08 §2.18）。
+-- 删号 EXP Purger：删除该用户全部作业行；磁盘文件由 service 在事务提交后清理（《用户与登录》）。
 DELETE FROM export.export_jobs WHERE requester_id = sqlc.arg(requester_id)::uuid;

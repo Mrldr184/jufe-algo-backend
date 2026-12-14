@@ -1,9 +1,9 @@
 package api_test
 
-// G-36 附带契约断言（W7-R38 D2/D3；同一规范段 08 §2.8-4 与
+// G-36 附带契约断言（W7-R38 D2/D3；同一规范段 《数据从哪里来》 与
 // private.yaml#postPluginAuthorization 的明文要求）：
 //
-//   1. 教师禁止：「POST /api/plugin-authorizations ... 教师禁止（403）」（08 §2.8-4 + private.yaml）。
+//   1. 教师禁止：「POST /api/plugin-authorizations ... 教师禁止（403）」（《数据从哪里来》 + private.yaml）。
 //   2. 同平台已有 ACTIVE 授权时再次发起授权 → 409 ALREADY_EXISTS（需先撤销）。
 //
 // 永久回归：W7-R38 已按契约修实现（CreateGrant 首步 authz + ActiveExists 预检）；
@@ -53,7 +53,7 @@ func (f *w4PermFixture) w7ActiveCount(t *testing.T, userID, platform string) int
 }
 
 // TestW7PluginSingleActiveInvariantG36 covers the *sequential* violation of the
-// single-ACTIVE rule (08 §2.8-7): a user could open N PENDING grants and exchange
+// single-ACTIVE rule (《数据从哪里来》): a user could open N PENDING grants and exchange
 // them one after another, leaving N live device tokens. The PENDING→ACTIVE UPDATE
 // carries the guard now; a blocked exchange must answer 409 ALREADY_EXISTS and
 // leave the row PENDING (not consumed, not revoked), so after revoking the live
@@ -86,7 +86,7 @@ func TestW7PluginSingleActiveInvariantG36(t *testing.T) {
 		t.Fatalf("blocked exchange mutated the row: %+v, want PENDING with no token/consumed_at/revoked_at", blocked)
 	}
 	if got := f.w7ActiveCount(t, f.users.leader, "LUOGU"); got != 1 {
-		t.Fatalf("ACTIVE rows for leader/LUOGU = %d, want exactly 1 (08 §2.8-7)", got)
+		t.Fatalf("ACTIVE rows for leader/LUOGU = %d, want exactly 1 (《数据从哪里来》)", got)
 	}
 
 	// Revoke the live token, then retry the same code: it must activate now.

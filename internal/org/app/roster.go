@@ -13,7 +13,7 @@ import (
 	"jufe-algo/internal/platform/problem"
 )
 
-// RosterService is the roster import use case (08 §2.4).
+// RosterService is the roster import use case (《班级与名单》).
 //
 // One upload writes everything at once: parse the whole file, validate every row,
 // then in one transaction ensure the named classes, write org.students row by row,
@@ -239,7 +239,7 @@ func (s *RosterService) writeMemberships(ctx context.Context, kind string, rows 
 }
 
 // syncNames pushes ADMIN roster names onto claimed accounts in the same
-// transaction (08 §2.4：姓名以 ADMIN 名单为准；ELECTIVE 不改姓名).
+// transaction (《班级与名单》：姓名以 ADMIN 名单为准；ELECTIVE 不改姓名).
 func (s *RosterService) syncNames(ctx context.Context, rows []domain.RosterRow, users map[string]string) error {
 	if s.names == nil || len(users) == 0 {
 		return nil
@@ -259,7 +259,7 @@ func (s *RosterService) syncNames(ctx context.Context, rows []domain.RosterRow, 
 }
 
 // ensureClasses creates/restores every class named in the roster and returns
-// name -> class id (08 §2.4: create missing classes, revive an ARCHIVED same-name one).
+// name -> class id (《班级与名单》: create missing classes, revive an ARCHIVED same-name one).
 func (s *RosterService) ensureClasses(ctx context.Context, kind string, rows []domain.RosterRow) (map[string]string, error) {
 	classType := domain.ClassTypeAdmin
 	if kind == domain.RosterKindElective {
@@ -311,7 +311,7 @@ func (s *RosterService) ensureClass(ctx context.Context, classType string, row d
 // archiveFailed records an upload that failed parsing/validation as a FAILED
 // import log. A write failure here is a real server error: the caller must
 // surface 500 INTERNAL instead of hiding the outage behind the original 4xx
-// (08 §2.4 #4).
+// (《班级与名单》 #4).
 func (s *RosterService) archiveFailed(ctx context.Context, actor Actor, kind, fileName string, cause error) error {
 	id, err := newID()
 	if err != nil {

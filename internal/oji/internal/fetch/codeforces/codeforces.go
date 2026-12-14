@@ -1,5 +1,5 @@
 // Package codeforces implements the CodeForces server-side fetcher through the
-// public user.status API (08 §5.1).
+// public user.status API (《数据从哪里来》).
 //
 // Fidelity to the legacy spider:
 //   - one page holds 1000 submissions and pagination starts at from=1;
@@ -28,7 +28,7 @@ import (
 	"jufe-algo/internal/ojkit"
 )
 
-// platformName is the canonical platform code stored by OJD (07 §3.6).
+// platformName is the canonical platform code stored by OJD (《数据长什么样》).
 const platformName = string(ojkit.CodeForces)
 
 const (

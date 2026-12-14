@@ -2,7 +2,7 @@
 
 package repo_test
 
-// OJD PlatformDataPurger integration test (OJI unbind, 08 §2.6-3).
+// OJD PlatformDataPurger integration test (OJI unbind, 《用户与登录》).
 //
 // Run:
 //   JUFE_TEST_POSTGRES_DSN="postgres://postgres:dev@127.0.0.1:55432/postgres?sslmode=disable" \

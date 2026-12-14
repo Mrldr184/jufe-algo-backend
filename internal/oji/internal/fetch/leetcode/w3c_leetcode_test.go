@@ -1,7 +1,7 @@
 package leetcode
 
 // W3 独立测试（第二段）· 力扣 CN fetcher 的零假行 / 上限 / 降级来源 / 状态原样
-// （08 §5.1；fetch.go 契约：Verdict 原样、FullHistory 仅全历史平台为 true）。
+// （《数据从哪里来》；fetch.go 契约：Verdict 原样、FullHistory 仅全历史平台为 true）。
 //
 // 用例全部走 httptest，无外网、无 DSN。既有 fixture 测试保留不动，这里用内联
 // 响应覆盖实现者 fixture 未覆盖的边界：30 条窗口上限、降级 15 条上限、A_16/A_30。
@@ -99,7 +99,7 @@ func w3cSubmissionIDs(batch fetch.Batch) []string {
 	return ids
 }
 
-// TestW3CRecentWindowCapsAt30WithoutSynthesis（08 §5.1：recentSubmissions 30 条；
+// TestW3CRecentWindowCapsAt30WithoutSynthesis（《数据从哪里来》：recentSubmissions 30 条；
 // 包注释“rows beyond the cap are ignored, never synthesized”）
 // 服务端给 35 条时必须恰好取前 30 条，不能补也不能全要。
 func TestW3CRecentWindowCapsAt30WithoutSynthesis(t *testing.T) {
@@ -129,7 +129,7 @@ func TestW3CRecentWindowCapsAt30WithoutSynthesis(t *testing.T) {
 		t.Fatal("力扣没有全历史流水，FullHistory 必须 false（fetch.go 契约）")
 	}
 	if batch.Aggregate == nil {
-		t.Fatal("Aggregate 必须非空（08 §5.1 生涯汇总为唯一汇总来源）")
+		t.Fatal("Aggregate 必须非空（《数据从哪里来》 生涯汇总为唯一汇总来源）")
 	}
 	if batch.Aggregate.RecentLogsSource != recentLogsSourceRecentSubmissions {
 		t.Fatalf("RecentLogsSource = %q，want %q", batch.Aggregate.RecentLogsSource, recentLogsSourceRecentSubmissions)
@@ -142,7 +142,7 @@ func TestW3CRecentWindowCapsAt30WithoutSynthesis(t *testing.T) {
 	}
 }
 
-// TestW3CDegradedWindowCapsAt15AndMarksSource（08 §5.1：降级为最近 15 条 AC；
+// TestW3CDegradedWindowCapsAt15AndMarksSource（《数据从哪里来》：降级为最近 15 条 AC；
 // 包注释：记录实际来源 recent_ac）
 // recentSubmissions 为 null 时必须走 AC 兜底、上限 15、全部 AC，且 Aggregate 不丢。
 func TestW3CDegradedWindowCapsAt15AndMarksSource(t *testing.T) {
@@ -177,7 +177,7 @@ func TestW3CDegradedWindowCapsAt15AndMarksSource(t *testing.T) {
 	}
 }
 
-// TestW3CStatusesPassThroughAndA16A30AreNotAC（08 §5.1：A_10=AC / A_16 Internal Error /
+// TestW3CStatusesPassThroughAndA16A30AreNotAC（《数据从哪里来》：A_10=AC / A_16 Internal Error /
 // A_30 Timeout；fetch.go：Verdict 原样、OJD 才归一）
 // 把 A_30 当 TLE、把 A_16 当 AC、或在 fetcher 里改写字串都会红。
 func TestW3CStatusesPassThroughAndA16A30AreNotAC(t *testing.T) {

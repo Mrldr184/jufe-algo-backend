@@ -8,7 +8,7 @@ import (
 	"jufe-algo/internal/platform/session"
 )
 
-// ErrorEncoder is the single HTTP error boundary (00 §5.1 #2, 03 §httpkit).
+// ErrorEncoder is the single HTTP error boundary (《接口怎么走》 #2, 《代码怎么组织》).
 //
 // It is wired as oapi-codegen's strict-server ErrorHandler and as the handler for
 // middleware-level failures, so every 401/403/409/422/429/500 leaves as

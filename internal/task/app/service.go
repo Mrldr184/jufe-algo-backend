@@ -44,7 +44,7 @@ func New(deps Deps) *Service {
 	}
 }
 
-// Create inserts a task with its items and targets (08 §2.11 #1).
+// Create inserts a task with its items and targets (《任务》 #1).
 func (s *Service) Create(ctx context.Context, actor Actor, in CreateInput) (TaskView, error) {
 	draft, err := s.validateDraft(actor, in)
 	if err != nil {
@@ -193,7 +193,7 @@ func (s *Service) newTargets(taskID string, targets []domain.Target) ([]domain.T
 }
 
 // authorizeManage gates every management write of one task — update, archive and
-// hard delete — on the same authz action (task.update_archive, 08 §0.1): the
+// hard delete — on the same authz action (task.update_archive, 《权限与可见性》): the
 // creator or an admin; assistant/teacher only for tasks they created, with no
 // class-scope predicate.
 func (s *Service) authorizeManage(actor Actor, task domain.Task) error {
@@ -201,7 +201,7 @@ func (s *Service) authorizeManage(actor Actor, task domain.Task) error {
 }
 
 // authorizeTargets validates target existence/state and the create permission
-// for every target (08 §0.1: 助教与管理员同权，无班级范围谓词).
+// for every target (《权限与可见性》: 助教与管理员同权，无班级范围谓词).
 func (s *Service) authorizeTargets(ctx context.Context, actor Actor, drafts []domain.TargetDraft) ([]domain.Target, error) {
 	targets := make([]domain.Target, 0, len(drafts))
 	for _, draft := range drafts {

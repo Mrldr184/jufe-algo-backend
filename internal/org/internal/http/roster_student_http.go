@@ -1,4 +1,4 @@
-// Roster student handlers (08 §2.4): browse / correct / delete one roster row and
+// Roster student handlers (《班级与名单》): browse / correct / delete one roster row and
 // the bulk cleanup. Admin-only (roster.read / roster.write), CSRF enforced by the
 // private mux middleware, audit written after the transaction commits.
 

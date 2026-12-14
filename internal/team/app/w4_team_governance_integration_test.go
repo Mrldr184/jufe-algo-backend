@@ -3,7 +3,7 @@
 package app_test
 
 // W4 独立测试（C1）· TEAM 解散/管理员治理/教师只读/红点/跨域读口
-// （08 §2.12-3/4/5、§6-8、§6-11；07 §3.4）。
+// （《团队》/4/5；《数据长什么样》）。
 //
 
 import (
@@ -123,7 +123,7 @@ func TestW4TeamAdminGovernance(t *testing.T) {
 		requireTeamProblem(t, err, problem.FailedPrecondition, 409)
 	}
 
-	// 08 §2.12-4: administrators may also take part in ordinary create/join.
+	// 《团队》: administrators may also take part in ordinary create/join.
 	adminTeam := stack.createTeam(t, admin, "AdminTeam")
 	if got := stack.memberCount(t, adminTeam); got != 1 {
 		t.Fatalf("admin team members = %d, want 1", got)
@@ -141,7 +141,7 @@ func TestW4TeamAdminGovernance(t *testing.T) {
 	}
 }
 
-// TestW4TeamTeacherReadOnly covers T-C11 (08 §2.12-4: teachers are read-only).
+// TestW4TeamTeacherReadOnly covers T-C11 (《团队》: teachers are read-only).
 func TestW4TeamTeacherReadOnly(t *testing.T) {
 	stack := newTeamStack(t, time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC))
 	ctx := context.Background()

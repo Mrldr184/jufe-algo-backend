@@ -19,7 +19,7 @@ import (
 // already guarantees.
 //
 // The returned path is the SafePath result. Callers must not run this inside a
-// DB transaction (03 §1.2).
+// DB transaction (《代码怎么组织》).
 func WriteAtomic(root, storedName string, data []byte, perm os.FileMode) (string, error) {
 	if perm == 0 {
 		perm = 0o600
@@ -60,7 +60,7 @@ func WriteAtomic(root, storedName string, data []byte, perm os.FileMode) (string
 }
 
 // Remove deletes root/storedName. A missing file (or a missing root) is not an
-// error: the account/article purgers must be idempotent (08 §2.18). An invalid
+// error: the account/article purgers must be idempotent (《用户与登录》). An invalid
 // stored name is still rejected, so a bad name can never reach outside root.
 func Remove(root, storedName string) error {
 	fullPath, err := SafePath(root, storedName)

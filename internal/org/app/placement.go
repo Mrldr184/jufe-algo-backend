@@ -147,7 +147,7 @@ func (p *PlacementService) ReplacePlacement(ctx context.Context, userID string, 
 // ClearPlacementByClass clears one membership column, optionally limited to one
 // class. Rows stay: the account is detached, never deleted. Without a keyword the
 // column-wide form also detaches members whose roster row is already gone, which
-// is what makes the class archivable again (08 §2.5).
+// is what makes the class archivable again (《班级与名单》).
 func (p *PlacementService) ClearPlacementByClass(ctx context.Context, kind, classID string) (int64, error) {
 	if kind == domain.RosterKindElective {
 		return p.members.ClearElective(ctx, classID)

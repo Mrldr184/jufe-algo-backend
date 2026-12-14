@@ -7,8 +7,8 @@
 # 替换变量：${PROBLEM_JSON_ROOT}
 # =============================================================================
 
-# 错误页统一 problem+json（RFC 9457 / 00 §5.1 #2 / 15 §7）。
-# 说明：H §9 写的是 error_page ... = @problem_json；带 "=" 会把响应码改写成内部跳转的
+# 错误页统一 problem+json（RFC 9457 / 《接口怎么走》 #2 / 15 ）。
+# 说明：《本地跑起来》 写的是 error_page ... = @problem_json；带 "=" 会把响应码改写成内部跳转的
 # 结果（静态文件为 200），所以这里用「不带 = 的 error_page -> 内部静态文件」，保留
 # 413/502/504 原状态码。应用返回的 429（业务配额）不在这里拦截，原样透传。
 # trace_id 不由 Nginx 生成，Go 日志用 $request_id 关联。
@@ -27,12 +27,12 @@ location ^~ /problem/ {
 }
 
 # 安全响应头（always：错误响应也带）。CSP 按现状不设（前端尚未收口 inline style/script，
-# 见 00 §8 与 H §9「安全头按现状」）。
+# 见 《部署与运维》 与 《本地跑起来》「安全头按现状」）。
 add_header X-Content-Type-Options nosniff always;
 add_header X-Frame-Options SAMEORIGIN always;
 add_header Referrer-Policy strict-origin-when-cross-origin always;
 # HSTS：HTTPS 站点的浏览器才生效；IP 证书场景浏览器会忽略，无副作用。
 add_header Strict-Transport-Security "max-age=31536000" always;
 
-# 名单/图片上传与插件分页上传：8m（H §9）。
+# 名单/图片上传与插件分页上传：8m（《本地跑起来》）。
 client_max_body_size 8m;

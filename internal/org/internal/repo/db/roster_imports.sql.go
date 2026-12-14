@@ -18,7 +18,7 @@ const acquireRosterImportLock = `-- name: AcquireRosterImportLock :exec
 SELECT pg_advisory_xact_lock(hashtext('org.roster_import'))
 `
 
-// ORG 导入日志（org.roster_imports）：一次上传一条，只记摘要（07 §3.3）。
+// ORG 导入日志（org.roster_imports）：一次上传一条，只记摘要（《数据长什么样》）。
 // 解析/行校验失败也留一条 FAILED（error_message 带文件名+行号，仅后台可见）。
 // 导入之间串行：同一时刻只允许一个导入事务写 students/classes/memberships。
 func (q *Queries) AcquireRosterImportLock(ctx context.Context) error {

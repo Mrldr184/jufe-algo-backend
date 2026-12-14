@@ -81,7 +81,7 @@ WHERE deleted_at IS NULL AND status = 'ACTIVE' AND role <> 'TEACHER' AND is_test
 ORDER BY id
 `
 
-// 成就 Signals 读模型查询（SIGNALS-SPEC §1/§2；完整流水平台 = 5 平台，力扣仅汇总）。
+// 成就 Signals 读模型查询（SIGNALS-SPEC §1；完整流水平台 = 5 平台，力扣仅汇总）。
 func (q *Queries) ListEligibleSignalUsers(ctx context.Context) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listEligibleSignalUsers)
 	if err != nil {
@@ -230,7 +230,7 @@ type ListSignalPlatformTotalsRow struct {
 	AcSubmits    int64     `json:"ac_submits"`
 }
 
-// 三数来自视图 v_platform_totals（力扣已按 08 §3.3 夹取）：力扣行 Solved 即
+// 三数来自视图 v_platform_totals（力扣已按 《统计怎么算》 夹取）：力扣行 Solved 即
 // greatest(ac_submits, total_ac)，所以 total_ac 与 solved 同源，不再有汇总副本。
 func (q *Queries) ListSignalPlatformTotals(ctx context.Context) ([]ListSignalPlatformTotalsRow, error) {
 	rows, err := q.db.Query(ctx, listSignalPlatformTotals)
@@ -344,10 +344,10 @@ type ListSignalTeamAggregatesRow struct {
 	TeamWa int64     `json:"team_wa"`
 }
 
-// 团队成就（G#45-#47）拿「成员」和「团队合计」作比，两边必须同源，口径按 08 §1
+// 团队成就（G#45-#47）拿「成员」和「团队合计」作比，两边必须同源，口径按 《统计怎么算》
 // team_stats：团队 AC = 成员已解决题数之和（视图 v_platform_totals 的 solved，
 // 力扣已夹取）；团队 WA = 成员 WRONG_ANSWER 提交数之和（完整流水平台，力扣无流水）。
-// 只统计榜单资格成员（08 §1 统一资格）。
+// 只统计榜单资格成员（《统计怎么算》 统一资格）。
 func (q *Queries) ListSignalTeamAggregates(ctx context.Context) ([]ListSignalTeamAggregatesRow, error) {
 	rows, err := q.db.Query(ctx, listSignalTeamAggregates)
 	if err != nil {

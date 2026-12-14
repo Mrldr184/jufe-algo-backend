@@ -114,7 +114,7 @@ func TestFixSignalsServiceInputs(t *testing.T) {
 	if signals.MaxWAIn1h != 8 {
 		t.Errorf("MaxWAIn1h = %d, want 8", signals.MaxWAIn1h)
 	}
-	// career AC = 3 non-LeetCode solved + GREATEST(5, 1) = 8 (08 §1).
+	// career AC = 3 non-LeetCode solved + GREATEST(5, 1) = 8 (《统计怎么算》).
 	if signals.TotalAC != 8 {
 		t.Errorf("TotalAC = %d, want 8", signals.TotalAC)
 	}

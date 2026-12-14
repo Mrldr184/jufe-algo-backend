@@ -46,7 +46,7 @@ func TestW7TeamListPaginationG23(t *testing.T) {
 	// 5 个可搜索的同前缀团队（fixture 已有一个 W4 Alpha，不应被 keyword 命中）。
 	const prefix = "W7P-分页队"
 	names := []string{prefix + "1", prefix + "2", prefix + "3", prefix + "4", prefix + "5"}
-	// 08 §2.12：一人只能加入一个团队，因此 5 个团队必须由 5 个不同账号创建。
+	// 《团队》：一人只能加入一个团队，因此 5 个团队必须由 5 个不同账号创建。
 	creators := []string{"teamCreator", "member", "other", "applicant", "admin"}
 	teamIDs := make([]string, 0, len(names))
 	for i, name := range names {

@@ -1,6 +1,6 @@
 package contract_test
 
-// L4: 用户 → 团队反查（getUserTeam，08 §2.12-7）的契约形状。
+// L4: 用户 → 团队反查（getUserTeam，《团队》）的契约形状。
 //
 // 校验 user 团队接口的 schema 与真实样例：team 可为 null；有队时四个字段齐全；
 // 响应只描述团队，不包含学号/邮箱。

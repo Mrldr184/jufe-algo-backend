@@ -2,7 +2,7 @@ package api_test
 
 // 独立验证（t29）· ADMIN 系统健康接口（L3，真二进制 + 真 PG）。
 //
-// 期望来源（只读契约与 08 §2.3）：
+// 期望来源（只读契约与 《用户与登录》）：
 //   - 权限：仅 ADMIN（admin.system_health）；匿名 401、学生/教师/助教 403 PERMISSION_DENIED；
 //   - 形状：body 与 /healthz 同一份快照逐字段一致；version 非空；migration.version 为整数；
 //     river.queued 为非负整数；健康库上 status=ok / db=ok / migration.ok=true；
@@ -135,8 +135,8 @@ func TestAdminSystemHealthIndependentShapeAndSnapshot(t *testing.T) {
 	fromAdmin := decodeJSONNumbers(t, body)
 
 	// 五个基础字段与 /healthz **逐字段一致**（同一份采集实现）；sources 是后台独有的
-	// 追加段（08 §2.7-8），所以这里按字段比而不是整份 DeepEqual——/healthz 的 body
-	// 必须仍是 08 §2.3 的五个字段。
+	// 追加段（《数据从哪里来》），所以这里按字段比而不是整份 DeepEqual——/healthz 的 body
+	// 必须仍是 《用户与登录》 的五个字段。
 	for _, member := range []string{"status", "db", "migration", "river", "version"} {
 		if !reflect.DeepEqual(fromAdmin[member], fromHealthz[member]) {
 			t.Fatalf("admin %s = %v, want identical to /healthz %v", member, fromAdmin[member], fromHealthz[member])

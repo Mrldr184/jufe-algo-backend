@@ -2,7 +2,7 @@ package db_test
 
 // W7-R47 单 ACTIVE 不变式的并发修复（advisory xact lock，0 迁移）：SQL 级确定性证据。
 //
-// 背景（08 §2.8-7 + private.yaml#postPluginToken）：PENDING→ACTIVE 的守卫写在
+// 背景（《数据从哪里来》 + private.yaml#postPluginToken）：PENDING→ACTIVE 的守卫写在
 // UPDATE 自己的 NOT EXISTS 里，但 READ COMMITTED 下每条语句取新快照、行锁只锁命中
 // 的行。同一 (user, platform) 的两条**不同** PENDING 行并发交换时，两条 UPDATE 各
 // 自看不到对方 → 都命中 1 行 → ACTIVE=2。
@@ -224,7 +224,7 @@ func TestW7R47AdvisoryLockSerializesExchange(t *testing.T) {
 	w7r47Exec(t, ctx, second, "COMMIT")
 
 	if got := w7r47ActiveCount(t, first); got != 1 {
-		t.Fatalf("ACTIVE rows = %d, want 1（单 ACTIVE 不变式，08 §2.8-7）", got)
+		t.Fatalf("ACTIVE rows = %d, want 1（单 ACTIVE 不变式，《数据从哪里来》）", got)
 	}
 	var pendingB int
 	if err := first.QueryRow(context.Background(), `

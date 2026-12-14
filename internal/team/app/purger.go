@@ -1,6 +1,6 @@
 package app
 
-// TEAM account-deletion purger (08 §2.18: the 8 domain purgers).
+// TEAM account-deletion purger (《用户与登录》: the 8 domain purgers).
 //
 // IAM calls Purger inside its soft-delete transaction, so this code is DB-only,
 // idempotent and never touches another domain's schema. Disbanding a team here

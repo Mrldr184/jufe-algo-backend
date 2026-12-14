@@ -2,7 +2,7 @@ package http_test
 
 // OPS 系统健康读口（GET /api/admin/system/health）。
 //
-// 权限：仅 ADMIN（08 §0.1 admin.system_health）；未登录 401。响应体与 /healthz 同形，
+// 权限：仅 ADMIN（《权限与可见性》 admin.system_health）；未登录 401。响应体与 /healthz 同形，
 // 由 cmd/server 的同一个 httpapi.Snapshot 采集（这里用固定假快照代替）。
 
 import (
@@ -48,7 +48,7 @@ func TestGetAdminSystemHealthAdmin(t *testing.T) {
 	if health.Version != "test" {
 		t.Fatalf("version = %q, want the provider value", health.Version)
 	}
-	// 追加段（08 §2.7-8）：每个接线了探测的平台一条，字段原样搬过来。
+	// 追加段（《数据从哪里来》）：每个接线了探测的平台一条，字段原样搬过来。
 	if health.Sources == nil || len(*health.Sources) != 1 {
 		t.Fatalf("sources = %v, want exactly one platform reading", health.Sources)
 	}

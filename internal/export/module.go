@@ -1,6 +1,6 @@
 // Package export is the EXP domain module: the single assembly entry point.
 //
-// Structure per 03 §1.1: app (use cases + ports), internal/{domain,repo,filefmt,http},
+// Structure per 《代码怎么组织》: app (use cases + ports), internal/{domain,repo,filefmt,http},
 // worker (River-free job bodies). cmd/server constructs it explicitly; no init()
 // and no package-level state. The River client is injected as a narrow Enqueuer.
 package export

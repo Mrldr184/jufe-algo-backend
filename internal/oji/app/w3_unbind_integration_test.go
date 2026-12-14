@@ -2,7 +2,7 @@
 
 package app_test
 
-// W3 第二批独立测试 · 解绑（08 §2.6-3；07 §3.5/§3.6；TEST-PLAN-W3B §3.4）。
+// W3 第二批独立测试 · 解绑（《用户与登录》；《数据长什么样》；TEST-PLAN-W3B §3.4）。
 //
 // 覆盖 U1~U5：
 //   U1 同事务清 ojdata 事实数据（submissions / platform_snapshots / contest_participations；
@@ -168,7 +168,7 @@ func w3uSeedOJD(t *testing.T, env *w3bEnv, userID, platform, contestID string) {
 }
 
 // w3uSeedPlugin inserts one authorization + session + run + page for (user, platform).
-// run.id = session.id per 07 §3.5 so a future delete-by-run-id cannot silently pass.
+// run.id = session.id per 《数据长什么样》 so a future delete-by-run-id cannot silently pass.
 func w3uSeedPlugin(t *testing.T, env *w3bEnv, userID, platform string) {
 	t.Helper()
 	authID := uuid.NewString()
@@ -192,7 +192,7 @@ func w3uSeedPlugin(t *testing.T, env *w3bEnv, userID, platform string) {
 		uuid.MustParse(sessionID), "w3u-digest-"+suffix)
 }
 
-// U1（08 §2.6-3 / 07 §3.6）：解绑在同一事务里清 ojdata 事实数据，且只清目标 (user, platform)。
+// U1（《用户与登录》 / 《数据长什么样》）：解绑在同一事务里清 ojdata 事实数据，且只清目标 (user, platform)。
 func TestUnbindPurgesOJDData(t *testing.T) {
 	env := w3bOpen(t)
 	purger := &w3uPurger{pool: env.pool}
@@ -259,7 +259,7 @@ func TestUnbindPurgesOJDData(t *testing.T) {
 	}
 }
 
-// U2（08 §2.6-3 / 07 §3.5）：同事务删绑定、sync_states 与插件授权/会话/运行/回执。
+// U2（《用户与登录》 / 《数据长什么样》）：同事务删绑定、sync_states 与插件授权/会话/运行/回执。
 func TestUnbindDeletesAccountState(t *testing.T) {
 	env := w3bOpen(t)
 	purger := &w3uPurger{pool: env.pool}
@@ -306,7 +306,7 @@ func TestUnbindDeletesAccountState(t *testing.T) {
 		for name, n := range w3uPluginCounts(t, env, w3bUserA, "LUOGU") {
 			if n != 0 {
 				t.Fatalf("解绑后 oj.plugin_* %s（userA/LUOGU）= %d，want 0"+
-					"（08 §2.6-3：插件授权/会话/运行/分页回执同事务清理）", name, n)
+					"（《用户与登录》：插件授权/会话/运行/分页回执同事务清理）", name, n)
 			}
 		}
 	})
@@ -336,7 +336,7 @@ func TestUnbindDeletesAccountState(t *testing.T) {
 	})
 }
 
-// U3（08 §2.6-3）：重复解绑 → 404 幂等，不再清理、无副作用。
+// U3（《用户与登录》）：重复解绑 → 404 幂等，不再清理、无副作用。
 func TestUnbindIsIdempotent(t *testing.T) {
 	env := w3bOpen(t)
 	purger := &w3uPurger{pool: env.pool}
@@ -395,7 +395,7 @@ func TestUnbindIsIdempotent(t *testing.T) {
 	}
 }
 
-// U4（08 §2.6-3）：清理失败整体回滚，不能删了一半。
+// U4（《用户与登录》）：清理失败整体回滚，不能删了一半。
 func TestUnbindRollsBackOnPurgerFailure(t *testing.T) {
 	env := w3bOpen(t)
 	purger := &w3uPurger{pool: env.pool, failAfter: true}
@@ -451,7 +451,7 @@ func TestUnbindRollsBackOnPurgerFailure(t *testing.T) {
 	}
 }
 
-// U5（08 §0.1 / §2.6-3）：解绑他人/不存在 → 404 同形，且不触发清理。
+// U5（《权限与可见性》）：解绑他人/不存在 → 404 同形，且不触发清理。
 func TestUnbindCrossUserIs404(t *testing.T) {
 	env := w3bOpen(t)
 	actorA := w3bStudent(w3bUserA)

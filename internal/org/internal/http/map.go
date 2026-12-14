@@ -96,7 +96,7 @@ func firstNonEmpty(value *string, fallback string) string {
 	return strings.TrimSpace(*value)
 }
 
-// rosterTemplateHeaders mirrors 08 §2.4 #5.
+// rosterTemplateHeaders mirrors 《班级与名单》 #5.
 var rosterTemplateHeaders = map[string][]string{
 	domain.RosterKindAdmin:    {"学号", "姓名", "学院", "专业", "班级"},
 	domain.RosterKindElective: {"学号", "姓名", "班级"},
@@ -244,7 +244,7 @@ func classMembersURL(classID string, limit int, cursor *string) string {
 }
 
 // toAPIUser maps IAM's cross-domain summary to the contract user schema.
-// student_id stays nil (08 §0.1 visibility: staff lists do not expose it).
+// student_id stays nil (《权限与可见性》 visibility: staff lists do not expose it).
 func toAPIUser(summary orgapp.UserSummary) (privateapi.User, error) {
 	id, err := uuid.Parse(summary.ID)
 	if err != nil {

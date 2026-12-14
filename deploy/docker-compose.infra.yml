@@ -1,5 +1,5 @@
 # greenfield 基础设施：只有 PostgreSQL 16（无 Redis / 无消息队列）。
-# 队列 River 直接跑在 PostgreSQL 里（07 §3.13），会话也存 PostgreSQL（platform.sessions）。
+# 队列 River 直接跑在 PostgreSQL 里（《数据长什么样》），会话也存 PostgreSQL（platform.sessions）。
 # 容器名沿用历史 `wust-algo-postgres`，部署脚本/备份脚本按此名探测，改名另立 ISSUES。
 services:
   postgres:

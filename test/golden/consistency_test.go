@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-// consistencyStatistics mirrors the three-metric contract (08 §1): the period's
+// consistencyStatistics mirrors the three-metric contract (《统计怎么算》): the period's
 // 已解决题数 / AC 次数 / 提交次数. The retired career_ac / period_ac / period_submits /
 // period_ac_rate members are gone; decoding into this struct would leave them at
 // zero if they ever came back, so the golden documents below pin the exact shape.
@@ -87,7 +87,7 @@ func TestCrossInterfaceConsistency(t *testing.T) {
 
 	career := getDecoded[consistencyStatistics](t, stack, userPath+"/statistics?period=career")
 	week := getDecoded[consistencyStatistics](t, stack, userPath+"/statistics?period=week")
-	// 08 §3.3 保序：逐平台由构造保证，加法保序 → 每个周期都必须满足
+	// 《统计怎么算》 保序：逐平台由构造保证，加法保序 → 每个周期都必须满足
 	// solved <= ac_submits <= submits. 任何页面出现「已解决 > 提交」都是回归。
 	for _, period := range []string{"today", "week", "month", "year", "career"} {
 		got := getDecoded[consistencyStatistics](t, stack, userPath+"/statistics?period="+period)
@@ -227,12 +227,12 @@ func findRankingRow(t *testing.T, rows []consistencyRankingRow, userID string) c
 	return consistencyRankingRow{}
 }
 
-// assertThreeMetricOrder pins 08 §3.3 on every period: the three numbers can never
+// assertThreeMetricOrder pins 《统计怎么算》 on every period: the three numbers can never
 // be inverted (solved <= ac_submits <= submits), so no page can show「已解决 > 提交」.
 func assertThreeMetricOrder(t *testing.T, period string, got consistencyStatistics) {
 	t.Helper()
 	if got.SolvedProblems > got.ACSubmits || got.ACSubmits > got.Submits {
-		t.Fatalf("%s 三数倒挂：solved_problems=%d ac_submits=%d submits=%d（08 §3.3 保序）",
+		t.Fatalf("%s 三数倒挂：solved_problems=%d ac_submits=%d submits=%d（《统计怎么算》 保序）",
 			period, got.SolvedProblems, got.ACSubmits, got.Submits)
 	}
 }

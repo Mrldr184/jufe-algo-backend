@@ -142,7 +142,7 @@ func nonNegative(value int64) int64 {
 	return value
 }
 
-// isAcceptedVerdict recognizes the AC enum (A_10, 08 §5.1) and the aliases used
+// isAcceptedVerdict recognizes the AC enum (A_10, 《数据从哪里来》) and the aliases used
 // by the batch contract; only these feed DeriveSolved.
 func isAcceptedVerdict(verdict string) bool {
 	switch strings.ToUpper(strings.TrimSpace(verdict)) {

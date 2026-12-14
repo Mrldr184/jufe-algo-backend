@@ -1,7 +1,7 @@
 // Package achievement implements the 48 badge rules of appendix G as pure
 // functions, plus the eligibility/percentile filters they share with ranking.
 //
-// Design rules (G §8, 08 §1.3):
+// Design rules (《成就规则目录》, 《成就规则目录》):
 //   - no IO, no clock reads: time windows are already resolved by the caller
 //     into Signals, and the Asia/Shanghai calendar boundaries are the caller's
 //     responsibility (app/worker);
@@ -13,7 +13,7 @@
 package achievement
 
 // RuleVersion is the current rule-set version written to
-// ojdata.achievement_unlocks.rule_version (integer column, 07 §3.6).
+// ojdata.achievement_unlocks.rule_version (integer column, 《数据长什么样》).
 //
 // Bump on any threshold/semantic change; do not rewrite history.
 // 2: G#41/#42「全站第一」改为唯一最大才解锁——并列不再算第一。
@@ -26,7 +26,7 @@ const RuleVersionName = "2026-12-14-v2"
 // Category mirrors the appendix G grouping.
 type Category string
 
-// Rule categories (G §0: 总量 6 / 时序 29 / 全站 9 / 团队 3 / 账号 1).
+// Rule categories (《成就规则目录》: 总量 6 / 时序 29 / 全站 9 / 团队 3 / 账号 1).
 const (
 	CategoryTotal   Category = "TOTAL"
 	CategoryTiming  Category = "TIMING"
@@ -39,7 +39,7 @@ const (
 //
 // Every field is produced by the OJD read-model job from full history; the rules
 // themselves never query anything. Percentiles are 0..100 site-wide values with
-// strict-less semantics (G §0: 比例 = 严格小于该用户指标的人数 / 全站有效人数).
+// strict-less semantics (《成就规则目录》: 比例 = 严格小于该用户指标的人数 / 全站有效人数).
 type Signals struct {
 	// Lifetime totals (ranking口径: GREATEST aggregate for LeetCode).
 	TotalAC       int
@@ -152,7 +152,7 @@ func countResult(value, target int) (bool, int) {
 	return false, value
 }
 
-// ratioPercent returns member/team*100 rounded down (G §8: 恰好 70% 边界).
+// ratioPercent returns member/team*100 rounded down (《成就规则目录》: 恰好 70% 边界).
 func ratioPercent(member, team int) float64 {
 	if team <= 0 {
 		return 0

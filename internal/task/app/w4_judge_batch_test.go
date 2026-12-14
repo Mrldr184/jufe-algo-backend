@@ -1,6 +1,6 @@
 package app_test
 
-// W4 独立测试（C1）· A 判定批量形态与 422 语义（06 W4-04 / 08 §2.11-2）。
+// W4 独立测试（C1）· A 判定批量形态与 422 语义（06 W4-04 / 《任务》）。
 //
 // 这里用「计数 fake」锁死 Judge 的批量形状：一次判定 = 去重平台数 + 1 次
 // OJD 调用（有 COUNT 项时），绝不允许退化成 O(items) 或 O(members)。
@@ -39,7 +39,7 @@ func (f *fakeCheckRepo) DeleteByUser(context.Context, string) (int64, error) {
 	return 0, nil
 }
 
-// CountByTask satisfies the delete-digest slice (hard delete, 08 §2.11).
+// CountByTask satisfies the delete-digest slice (hard delete, 《任务》).
 func (f *fakeCheckRepo) CountByTask(context.Context, string) (int64, error) {
 	return int64(len(f.checks)), nil
 }
@@ -253,7 +253,7 @@ func TestW4LeetCodeProblemRejected422(t *testing.T) {
 func TestW4TaskItemsLimitLiteralPinned(t *testing.T) {
 	const literalLimit = 50
 	if taskdomain.MaxItems != literalLimit {
-		t.Fatalf("domain.MaxItems = %d, want literal %d (08 §2.11-7)", taskdomain.MaxItems, literalLimit)
+		t.Fatalf("domain.MaxItems = %d, want literal %d (《任务》)", taskdomain.MaxItems, literalLimit)
 	}
 	one := 1
 	build := func(count int) taskdomain.CreateInput {

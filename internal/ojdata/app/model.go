@@ -1,6 +1,6 @@
 package app
 
-// OJD shared types and ports (08 §1 metrics catalog, 07 §3.6 tables).
+// OJD shared types and ports (《统计怎么算》 metrics catalog, 《数据长什么样》 tables).
 
 import (
 	"context"
@@ -48,7 +48,7 @@ type AggregateStat struct {
 	RecentLogsSource string
 }
 
-// IngestInput is one fetched batch for one user/platform (08 §2.5).
+// IngestInput is one fetched batch for one user/platform (《班级与名单》).
 type IngestInput struct {
 	UserID      string
 	Platform    string
@@ -76,18 +76,18 @@ type SubmissionQuery struct {
 	Limit     int
 }
 
-// Totals is the three-metric triple (08 §1): 已解决题数 / AC 次数 / 提交次数.
+// Totals is the three-metric triple (《统计怎么算》): 已解决题数 / AC 次数 / 提交次数.
 type Totals struct {
 	Solved    int64
 	ACSubmits int64
 	Submits   int64
 }
 
-// Statistics is the /statistics response projection (08 §1).
+// Statistics is the /statistics response projection (《统计怎么算》).
 //
 // The three metrics belong to the requested period: CAREER sums the
 // v_platform_totals view (LeetCode included); a windowed period counts the
-// submission rows inside the window, so LeetCode never participates (08 §1.1).
+// submission rows inside the window, so LeetCode never participates (《统计怎么算》).
 type Statistics struct {
 	UserID         string
 	Period         string
@@ -162,7 +162,7 @@ type TxRunner interface {
 // rows (aggregate-only platforms). There is no "recompute aggregate" method.
 // Submission writes are upserts in one direction: a row stored while the platform
 // was still judging (UNKNOWN) may be corrected to its final verdict once; a final
-// verdict is never overwritten (08 §2.7-2).
+// verdict is never overwritten (《数据从哪里来》).
 type IngestRepo interface {
 	InsertSubmission(ctx context.Context, userID string, sub NewSubmission) error
 	InsertPlatformSnapshot(ctx context.Context, userID string, stat AggregateStat) error

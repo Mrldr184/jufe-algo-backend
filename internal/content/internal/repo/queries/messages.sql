@@ -1,5 +1,5 @@
 -- CNT 私信消息（content.messages）。
--- 语义来源：07 §3.9、08 §2.14 #2。消息只允许双方读写，权限由 service 经
+-- 语义来源：《数据长什么样》、《文化与公告》 #2。消息只允许双方读写，权限由 service 经
 -- GetConversation 校验；SQL 只按 conversation_id 过滤。
 -- 游标：created_at DESC, id DESC。
 

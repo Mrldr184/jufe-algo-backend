@@ -3,9 +3,9 @@ package app
 import "context"
 
 // UserDataPurger removes every OJD row owned by one user on account deletion
-// (08 §2.18 / 06 W2-07).
+// (《用户与登录》 / 06 W2-07).
 //
-// It is deliberately separate from PlatformDataPurger (unbind/rebind, 08 §2.6-3):
+// It is deliberately separate from PlatformDataPurger (unbind/rebind, 《用户与登录》):
 // this port covers ALL platforms and the user-scoped OJD tables.
 //
 // Transaction contract: the caller (IAM's DeleteService) opens ONE transaction and

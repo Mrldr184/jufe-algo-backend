@@ -8,7 +8,7 @@ import (
 	"jufe-algo/internal/task/internal/domain"
 )
 
-// TargetSummary returns class/team/user task-completion counts (08 §10.4 / B7).
+// TargetSummary returns class/team/user task-completion counts (《统计怎么算》 / B7).
 func (s *Service) TargetSummary(ctx context.Context, actor Actor, rawType, targetID string, query TargetSummaryQuery) (TargetSummaryPage, error) {
 	targetType, err := normalizeTargetType(rawType)
 	if err != nil {
@@ -94,7 +94,7 @@ func (s *Service) targetSummaryRow(ctx context.Context, task domain.Task, member
 	return row, nil
 }
 
-// authorizeTargetSummary: staff, or a member of the object (08 §2.11-6).
+// authorizeTargetSummary: staff, or a member of the object (《任务》).
 func (s *Service) authorizeTargetSummary(ctx context.Context, actor Actor, targetType, targetID string) error {
 	if actor.isStaff() {
 		return nil

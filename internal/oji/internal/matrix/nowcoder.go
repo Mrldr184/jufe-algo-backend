@@ -1,13 +1,13 @@
 package matrix
 
-// NowCoder matrix source (08 §2.16-3).
+// NowCoder matrix source (《数据从哪里来》).
 //
 // NowCoder publishes no official-rank API, so this source only provides the
 // problem list (and validates the contest page); official_rank_available is
 // always false for NowCoder. The page is regular HTML but the contest metadata is
 // embedded JSON, so the metadata is matched with the same compact patterns the
 // legacy crawler used. A login/permission page (the "没有查看题目的权限" variant
-// documented in 08 §5.1) must fail the fetch instead of being mistaken for a
+// documented in 《数据从哪里来》) must fail the fetch instead of being mistaken for a
 // contest without problems.
 //
 // Problem keys use the contest problem index (canonicalized with

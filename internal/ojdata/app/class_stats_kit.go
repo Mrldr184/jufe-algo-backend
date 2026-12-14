@@ -1,6 +1,6 @@
 package app
 
-// Class statistics kit (W3b-02, 08 §1.2 class_detail + §4 #3).
+// Class statistics kit (W3b-02, 《统计怎么算》 class_detail  #3).
 //
 // These are the contract-shape-independent pieces of GET /api/classes/{id}/statistics:
 // member eligibility comes from ORG's app Reader, the class ranking/totals reuse

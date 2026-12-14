@@ -1,4 +1,4 @@
-// Package storage (continued): the two ownership-scoped stores from 03 §1.5.
+// Package storage (continued): the two ownership-scoped stores from 《代码怎么组织》
 //
 // File ownership is explicit so domains cannot silently write to shared paths:
 //   - UPLOAD_DIR belongs to CUL (culture images);

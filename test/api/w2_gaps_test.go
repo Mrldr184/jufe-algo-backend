@@ -27,7 +27,7 @@ func adminToken(t *testing.T, st *stack) string {
 // insertRosterStudent seeds one org.students row (fixture for claim registration).
 //
 // The claim path reads org.students directly now; the class row is created first because
-// students requires at least one class (07 §3.3).
+// students requires at least one class (《数据长什么样》).
 func insertRosterStudent(t *testing.T, dsn, studentID, name, className string) {
 	t.Helper()
 	conn := testutil.Connect(t, dsn)
@@ -123,7 +123,7 @@ func auditRowsFor(t *testing.T, dsn, action string) []apiAuditRow {
 }
 
 // requireAPIAudit asserts the attribution columns are real and the detail has no
-// student-id key or exact PII value (08 §2.15-9). A bare 10-digit regex is not
+// student-id key or exact PII value (《导出》). A bare 10-digit regex is not
 // used: it misreads UUID chunks (the W5-07 ORG flaky).
 func requireAPIAudit(t *testing.T, row apiAuditRow, action, actorName, actorRole string, forbiddenValues ...string) {
 	t.Helper()

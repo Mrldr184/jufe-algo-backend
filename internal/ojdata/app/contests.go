@@ -1,6 +1,6 @@
 package app
 
-// Contests and the contest calendar (08 §2.16/§2.20). The site matrix
+// Contests and the contest calendar (《数据从哪里来》). The site matrix
 // aggregation lives in contest_aggregates.go (owned by ContestAggregateService).
 
 import (
@@ -118,7 +118,7 @@ func (s *ContestService) ListCalendar(ctx context.Context, principal Principal, 
 	return CalendarPage{Items: entries}, nil
 }
 
-// UpsertCalendar upserts fetched calendar rows; it never deletes (08 §2.16:
+// UpsertCalendar upserts fetched calendar rows; it never deletes (《数据从哪里来》:
 // 旧赛程保留 is a business requirement, so add is safe by design).
 func (s *ContestService) UpsertCalendar(ctx context.Context, entries []CalendarEntry) error {
 	now := s.now()

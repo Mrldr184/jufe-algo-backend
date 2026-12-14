@@ -1,7 +1,7 @@
 // Package metrics owns the Prometheus metric set promised by 06 W1-B03.
 //
-// Design sources: 00 §3.6 (no cross-request cache; rate limiting), 06 W1-B03,
-// 03 §1.7 (shutdown). The registry is explicit and owned by the composition
+// Design sources: 《接口怎么走》 (no cross-request cache; rate limiting), 06 W1-B03,
+// 《代码怎么组织》 (shutdown). The registry is explicit and owned by the composition
 // root — nothing here registers into prometheus.DefaultRegisterer implicitly.
 package metrics
 

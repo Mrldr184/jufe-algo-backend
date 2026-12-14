@@ -1,7 +1,7 @@
 package app
 
 // 同步作业端口（W3-A2）。领域只依赖这里的窄接口，绝不 import river 包
-// （03 §3.3 G2：领域不得耦合基础设施；River 适配器写在 cmd/server）。
+// （《测试怎么做》 G2：领域不得耦合基础设施；River 适配器写在 cmd/server）。
 
 import (
 	"context"
@@ -37,7 +37,7 @@ type SyncJobEnvelope struct {
 
 // SyncEnqueuer inserts one River job inside the ambient transaction and returns
 // the river_job_id. Implementations MUST use the tx from ctx: 业务表写入与入队
-// 必须同一事务（08 §2.7-1），任一步失败都要整体回滚。
+// 必须同一事务（《数据从哪里来》），任一步失败都要整体回滚。
 type SyncEnqueuer interface {
 	InsertTx(ctx context.Context, envelope SyncJobEnvelope) (int64, error)
 }

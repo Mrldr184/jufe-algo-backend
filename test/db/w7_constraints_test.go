@@ -1,6 +1,6 @@
 package db_test
 
-// W7-02 补测（矩阵 G-31/G-32/G-39）：07 §3 中此前未直撞的 CHECK / 部分唯一索引 /
+// W7-02 补测（矩阵 G-31/G-32/G-39）：《数据长什么样》 中此前未直撞的 CHECK / 部分唯一索引 /
 // ON DELETE CASCADE，全部在真实 PostgreSQL 上直接撞约束（不看 repo 层）。
 // 断言落到具体约束名（pgconn.PgError.ConstraintName），避免「任意报错都算红」的软断言。
 
@@ -31,7 +31,7 @@ func execViolates(t *testing.T, conn *pgx.Conn, constraint, sql string, args ...
 	}
 }
 
-// TestW7ConversationPairAndRankingChecksG31 covers 07 §3.9/§3.6 CHECK constraints:
+// TestW7ConversationPairAndRankingChecksG31 covers 《数据长什么样》 CHECK constraints:
 // conversations.user_a_id < user_b_id, ranking_snapshots GLOBAL ⇒ scope_id NULL.
 func TestW7ConversationPairAndRankingChecksG31(t *testing.T) {
 	testutil.RequirePostgres(t, "DB 约束")
@@ -63,7 +63,7 @@ func TestW7ConversationPairAndRankingChecksG31(t *testing.T) {
 		VALUES (gen_random_uuid(), 'CLASS', $1, 'WEEK', now())`, scopeID)
 }
 
-// TestW7TaskItemShapeG31 covers task.task_items 三类形态互斥（07 §3.7）：
+// TestW7TaskItemShapeG31 covers task.task_items 三类形态互斥（《数据长什么样》）：
 // PROBLEM 不能带 target_count；COUNT 必须 target_count>0；MANUAL 必须有标题。
 func TestW7TaskItemShapeG31(t *testing.T) {
 	testutil.RequirePostgres(t, "DB 约束")
@@ -98,7 +98,7 @@ func TestW7TaskItemShapeG31(t *testing.T) {
 		VALUES (gen_random_uuid(), $1, 'MANUAL', '')`, taskID)
 }
 
-// TestW7CultureCountersNonNegativeG31 covers 07 §3.8: view/like/favorite counters >= 0.
+// TestW7CultureCountersNonNegativeG31 covers 《数据长什么样》: view/like/favorite counters >= 0.
 func TestW7CultureCountersNonNegativeG31(t *testing.T) {
 	testutil.RequirePostgres(t, "DB 约束")
 	conn := newSchemaDB(t)
@@ -119,7 +119,7 @@ func TestW7CultureCountersNonNegativeG31(t *testing.T) {
 	execOK(t, conn, `UPDATE culture.articles SET view_count = 0, like_count = 0, favorite_count = 0 WHERE id = $1`, articleID)
 }
 
-// TestW7PartialUniqueIndexesG32 covers 07 §3 的部分唯一索引：
+// TestW7PartialUniqueIndexesG32 covers 《数据长什么样》 的部分唯一索引：
 // classes ACTIVE 同名、teams ACTIVE 同名、team_applications PENDING 唯一、
 // sync_jobs 活跃唯一、plugin_authorizations 三哈希唯一。
 func TestW7PartialUniqueIndexesG32(t *testing.T) {
@@ -185,7 +185,7 @@ func TestW7PartialUniqueIndexesG32(t *testing.T) {
 		VALUES (gen_random_uuid(), $1, 'LUOGU', 'PENDING', 'code-1')`, user)
 }
 
-// TestW7UsernameUniqueAndReleaseG32 covers 07 §3.2 uq_users_username_lower:
+// TestW7UsernameUniqueAndReleaseG32 covers 《数据长什么样》 uq_users_username_lower:
 // active users are unique case-insensitively, and a soft-deleted user releases
 // the name for reuse (the index predicate is deleted_at IS NULL).
 func TestW7UsernameUniqueAndReleaseG32(t *testing.T) {
@@ -204,7 +204,7 @@ func TestW7UsernameUniqueAndReleaseG32(t *testing.T) {
 		VALUES (gen_random_uuid(), 'W7T2_NAME', 'C', 'STUDENT', 'x')`)
 }
 
-// TestW7ContentCascadesG39 covers 07 §3.9 ON DELETE CASCADE：删除会话/群发后
+// TestW7ContentCascadesG39 covers 《数据长什么样》 ON DELETE CASCADE：删除会话/群发后
 // messages / broadcast_deliveries 子行级联删除（直撞 DB，不经过 API）。
 func TestW7ContentCascadesG39(t *testing.T) {
 	testutil.RequirePostgres(t, "DB 约束")

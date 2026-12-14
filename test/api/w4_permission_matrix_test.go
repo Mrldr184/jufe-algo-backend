@@ -10,7 +10,7 @@ package api_test
 //   GET  /api/task-targets/CLASS/{id}/summary（本班学生 200 / 无关学生 403 / 教师 200 / 不存在 404 / 匿名 401）
 //
 // 契约来源：api/openapi/private.yaml 的 tasks / checks / target summary 描述；
-// 08 §0.1（权限矩阵）、§2.11。断言均为真实 HTTP 状态码 + problem code。
+// 《权限与可见性》（权限矩阵）。断言均为真实 HTTP 状态码 + problem code。
 
 import (
 	"net/http"
@@ -48,7 +48,7 @@ func TestW4PermissionTaskHTTP(t *testing.T) {
 			w4TaskRequest("W4 学生越权班级", []map[string]any{w4ClassTarget(f.classA)}, []map[string]any{w4ManualItem()}))
 		requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
 
-		// 助教布置任务与管理员同权（08 §0.1）：本班 E1 与任意班 E2 都能布置。
+		// 助教布置任务与管理员同权（《权限与可见性》）：本班 E1 与任意班 E2 都能布置。
 		asstTask, asstItems := f.createTask(t, "assistant", "W4 助教本班任务",
 			[]map[string]any{w4ClassTarget(f.elective)}, []map[string]any{w4ManualItem()})
 		_ = asstTask

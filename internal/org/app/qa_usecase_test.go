@@ -1,7 +1,7 @@
 package app
 
 // 独立验证（t9）：名单导入/认领/班级治理的用例编排（端口 fake）。
-// 期望来自 08 §2.2/§2.4/§2.5、07 §3.3 与 private.yaml（计数、错误码与合并口径），
+// 期望来自 《用户与登录》、《数据长什么样》 与 private.yaml（计数、错误码与合并口径），
 // 不复用实现者的断言；只通过导出的 app API 与内存端口观察行为。
 
 import (
@@ -60,7 +60,7 @@ func TestQAImportCountsAndFieldOwnership(t *testing.T) {
 		t.Fatalf("students = %d, want 2", len(students.items))
 	}
 
-	// ADMIN 覆盖姓名；学院/专业留空不覆盖已有值（08 §2.4-2）。
+	// ADMIN 覆盖姓名；学院/专业留空不覆盖已有值（《班级与名单》）。
 	update := "学号,姓名,学院,专业,班级\n0256853,张三丰,,,软件工程251\n"
 	if _, err := svc.Import(ctx, actor, ImportInput{Kind: "ADMIN", FileName: "qa-admin-2.csv", Data: []byte(update)}); err != nil {
 		t.Fatalf("update import: %v", err)
@@ -70,7 +70,7 @@ func TestQAImportCountsAndFieldOwnership(t *testing.T) {
 		t.Fatalf("admin update = %+v (name must change, blank college/major must not overwrite)", zhang)
 	}
 
-	// ELECTIVE：已有学生的姓名不被覆盖，只改选课班；新学生可 elective-only（08 §2.4-2）。
+	// ELECTIVE：已有学生的姓名不被覆盖，只改选课班；新学生可 elective-only（《班级与名单》）。
 	elective := "学号,姓名,班级\n0256853,错误姓名,算法选班A\n2202506855,王五,算法选班A\n"
 	res, err := svc.Import(ctx, actor, ImportInput{Kind: "ELECTIVE", FileName: "qa-elective.csv", Data: []byte(elective)})
 	if err != nil {
@@ -306,7 +306,7 @@ func TestQAClassGovernance(t *testing.T) {
 		t.Fatalf("cross-type merge code = %q/%v, want FAILED_PRECONDITION", code, ok)
 	}
 
-	// 空班：归档成功；重复归档幂等成功；同名重建恢复同一行（08 §2.5-1）。
+	// 空班：归档成功；重复归档幂等成功；同名重建恢复同一行（《班级与名单》）。
 	empty, err := svc.Create(ctx, actor, CreateClassInput{Type: "ADMIN", Name: "QA 空班"})
 	if err != nil {
 		t.Fatalf("create empty: %v", err)

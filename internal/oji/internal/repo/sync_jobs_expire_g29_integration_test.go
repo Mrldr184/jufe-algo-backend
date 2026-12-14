@@ -4,8 +4,8 @@ package repo_test
 
 // G-29（P2，矩阵 E48）：sync_job「2h 未推进 → EXPIRED」的 SQL/状态机断言（repo 层直调）。
 //
-// 规范来源：08 §2.7-3 / §3 状态机（QUEUED|RUNNING → EXPIRED，CAS + River，2h 过期）、
-// 07 §3.4 过期清理列口径。断言：阈值边界（>2h 才过期）、终态字段（finished_at/error_code）、
+// 规范来源：《数据从哪里来》 状态机（QUEUED|RUNNING → EXPIRED，CAS + River，2h 过期）、
+// 《数据长什么样》 过期清理列口径。断言：阈值边界（>2h 才过期）、终态字段（finished_at/error_code）、
 // SUCCEEDED 不受影响、重复清理幂等、过期释放活跃唯一键、service 默认阈值就是 2h。
 
 import (
@@ -27,7 +27,7 @@ func TestIntegrationSyncJobExpireThresholdG29(t *testing.T) {
 	ctx := context.Background()
 
 	if app.DefaultExpireThreshold != 2*time.Hour {
-		t.Fatalf("DefaultExpireThreshold = %s, want 2h (08 §2.7-3)", app.DefaultExpireThreshold)
+		t.Fatalf("DefaultExpireThreshold = %s, want 2h (《数据从哪里来》)", app.DefaultExpireThreshold)
 	}
 
 	jobs := repo.NewSyncJobRepo(pool)

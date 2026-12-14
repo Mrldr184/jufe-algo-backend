@@ -2,9 +2,9 @@
 
 package integration_test
 
-// 独立验证（t5）：ADR-029 / 08 §1 的「只存事实、派生全用视图」口径。
+// 独立验证（t5）：ADR-029 / 《统计怎么算》 的「只存事实、派生全用视图」口径。
 //
-// 覆盖 plan §9 的 L3 用例（真 PG）：
+// 覆盖 plan  的 L3 用例（真 PG）：
 //   - 洛谷只有插件流水（没有快照）→ v_platform_totals 三数齐全；
 //   - 力扣只有官方快照（没有流水）→ 三数齐全且满足 solved <= ac_submits <= submits；
 //   - 快照写 0 不回退（视图对每个 (user, platform) 取 max）；
@@ -103,7 +103,7 @@ func newFactsUser(t *testing.T, conn *pgx.Conn) string {
 func assertOrdered(t *testing.T, label string, row totalsRow) {
 	t.Helper()
 	if row.solved > row.acSubmits || row.acSubmits > row.submits {
-		t.Fatalf("%s 三数倒挂：solved=%d ac_submits=%d submits=%d（08 §3.3）",
+		t.Fatalf("%s 三数倒挂：solved=%d ac_submits=%d submits=%d（《统计怎么算》）",
 			label, row.solved, row.acSubmits, row.submits)
 	}
 }

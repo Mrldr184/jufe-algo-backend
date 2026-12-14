@@ -1,6 +1,6 @@
 package api_test
 
-// G-02（P0）：08 §0.1 权限矩阵 HTTP 级（32 行 × 4 角色）。
+// G-02（P0）：《权限与可见性》 权限矩阵 HTTP 级（32 行 × 4 角色）。
 //
 // 策略层自检在 internal/platform/authz/（表结构 + 求值语义，不读文档）；本文件补 HTTP 面：
 // 每行至少一对「允许角色 2xx / 拒绝角色 403」证据，范围谓词（助教选班 / 组长 / 创建者）
@@ -49,7 +49,7 @@ func TestW7PermissionMatrixHTTP(t *testing.T) {
 			t.Fatalf("decode self: %v", err)
 		}
 		if self["student_id"] == nil {
-			t.Error("users.read self must expose student_id (08 §0.1)")
+			t.Error("users.read self must expose student_id (《权限与可见性》)")
 		}
 
 		// 他人：公开字段可读，但 student_id/email 不可见（仅本人/ADMIN）。
@@ -231,7 +231,7 @@ func TestW7PermissionMatrixHTTP(t *testing.T) {
 
 		// manage_other：ADMIN 可改/解绑他人；学生 403（用助教的绑定证明 IDOR 边界）。
 		// 非本人管理他人绑定：契约明确「staff 亦不可代改」→ 404（不泄露存在性）。
-		// 08 §0.1 的 oj_account.manage_other（ADMIN ✅）没有对应 operation，属契约缺口
+		// 《权限与可见性》 的 oj_account.manage_other（ADMIN ✅）没有对应 operation，属契约缺口
 		// （REPORT/ISSUES），这里按现行契约断言。
 		resp, payload = f.doAs(t, "leader", http.MethodPatch, "/api/oj-accounts/"+assistantAccount, map[string]any{"username": "w7_perm_hacked"})
 		requireW4Problem(t, resp, payload, http.StatusNotFound, "NOT_FOUND")

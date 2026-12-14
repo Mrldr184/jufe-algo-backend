@@ -1,6 +1,6 @@
 package domain
 
-// Progress is one member's completion state on one task (08 §2.11 #2).
+// Progress is one member's completion state on one task (《任务》 #2).
 type Progress struct {
 	UserID     string
 	TotalItems int

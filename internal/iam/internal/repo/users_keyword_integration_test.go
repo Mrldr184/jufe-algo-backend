@@ -2,7 +2,7 @@
 
 package repo_test
 
-// t21: the ADMIN user list keyword also matches student_id (08 §2.19).
+// t21: the ADMIN user list keyword also matches student_id (《用户与登录》).
 //
 // The contract always said "模糊匹配 username / name / student_id"; the SQL only
 // matched the first two, so an admin who only holds a student number got an empty

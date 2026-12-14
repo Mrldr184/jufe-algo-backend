@@ -2,7 +2,7 @@ package api_test
 
 // G-36（P1，矩阵 C47）：插件 risk_version 不一致时的授权/撤销/重授权行为。
 //
-// 规范来源：08 §2.8-1/2/4、private.yaml#postPluginAuthorization / #deletePluginAuthorization /
+// 规范来源：《数据从哪里来》/2/4、private.yaml#postPluginAuthorization / #deletePluginAuthorization /
 // #postPluginToken。断言走真实二进制 + 真 PostgreSQL + 真 scs 会话/CSRF：
 //   · 201 授权 + DB risk_version/code_hash/claim_code_hash 落库；
 //   · risk_version 不一致在「授权」与「token 交换」两处都要 422，且交换失败不得消费 code（可改正后重试=重授权）；
@@ -24,7 +24,7 @@ import (
 	"testing"
 )
 
-// Contract constants mirrored from 08 §2.8 / private.yaml (independent of implementation packages).
+// Contract constants mirrored from 《数据从哪里来》 / private.yaml (independent of implementation packages).
 const (
 	w7PluginScope       = "oj.sync"
 	w7PluginRiskVersion = "2026-12-04-v1"

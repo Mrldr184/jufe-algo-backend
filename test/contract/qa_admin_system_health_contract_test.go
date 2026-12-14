@@ -4,8 +4,8 @@ package contract_test
 //
 // 期望来源（只读契约）：
 //   - api/openapi/private.yaml 的 operationId getAdminSystemHealth；
-//   - 08 §0.1 admin.system_health（仅 ADMIN）与 §2.3（健康口径）；
-//   - 00 §5.1 #2（私有契约的失败响应必须是 problem+json）。
+//   - 《权限与可见性》 admin.system_health（仅 ADMIN）与 （健康口径）；
+//   - 《接口怎么走》 #2（私有契约的失败响应必须是 problem+json）。
 //
 // 关键点：/healthz 仍只允许本机，不因为它存在就进私有契约；本接口必须与 /healthz 同形，
 // 且恒定 200（降级写在 body 里），所以 503 不得出现在声明的响应集合中。
@@ -57,7 +57,7 @@ func TestAdminSystemHealthContract(t *testing.T) {
 		t.Errorf("AdminSystemHealth.version type = %v, want string", version.Type)
 	}
 
-	// 追加段（08 §2.7-8）：sources 声明 per-platform 上游新鲜度，但**不在 required 里**
+	// 追加段（《数据从哪里来》）：sources 声明 per-platform 上游新鲜度，但**不在 required 里**
 	// ——老客户端/老服务不需要它，删掉它也不该让响应非法（向后兼容）。
 	for _, member := range schema.Required {
 		if member == "sources" {

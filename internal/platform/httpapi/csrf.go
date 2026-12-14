@@ -9,13 +9,13 @@ import (
 	"jufe-algo/internal/platform/session"
 )
 
-// CSRFHeaderName is the double-submit header fixed by ADR-001 / 00 §5.4.
+// CSRFHeaderName is the double-submit header fixed by ADR-001 / 《接口怎么走》
 const CSRFHeaderName = "X-CSRF-Token"
 
 // PluginPathPrefix is the exact prefix exempted from cookie auth + CSRF.
 const PluginPathPrefix = "/api/plugin/"
 
-// safeMethods never mutate state; 00 §5.1 #1 also requires GET to be safe.
+// safeMethods never mutate state; 《接口怎么走》 #1 also requires GET to be safe.
 var safeMethods = map[string]struct{}{
 	http.MethodGet:     {},
 	http.MethodHead:    {},
@@ -101,7 +101,7 @@ func validToken(manager *session.Manager, r *http.Request) bool {
 // PluginExempt exempts exactly POST /api/plugin/* from cookie auth and CSRF.
 //
 // The credential on those endpoints is the body claim_code or the Header Token
-// (08 §2.8 #5), so a Cookie/CSRF requirement would be both wrong and unusable.
+// (《数据从哪里来》 #5), so a Cookie/CSRF requirement would be both wrong and unusable.
 // Method-scoped on purpose: a future GET/DELETE under the prefix must opt in.
 func PluginExempt(r *http.Request) bool {
 	return r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, PluginPathPrefix)

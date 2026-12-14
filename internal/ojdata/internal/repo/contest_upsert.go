@@ -1,6 +1,6 @@
 package repo
 
-// Contest / participation write path (07 §3.6, 08 §2.16).
+// Contest / participation write path (《数据长什么样》, 《数据从哪里来》).
 //
 // The use case owns validation and normalization; this adapter only maps the
 // normalized payload onto sqlc, resolves the ambient transaction from ctx and

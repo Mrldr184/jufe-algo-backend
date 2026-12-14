@@ -3,7 +3,7 @@ package domain
 // OJD pure rules: platform/verdict normalization, Asia/Shanghai calendar windows,
 // LeetCode capability rules, GREATEST aggregation semantics and heatmap folding.
 //
-// Design sources: 08 §1 (metrics catalog), 07 §3.6 (ojdata tables/checks),
+// Design sources: 《统计怎么算》 (metrics catalog), 《数据长什么样》 (ojdata tables/checks),
 // ADR-018 (canonical keys are normalized at the ingest boundary). No IO here.
 
 import (
@@ -15,13 +15,13 @@ import (
 
 // Shanghai is the business time zone. China has had no DST since 1991, so a
 // fixed +08:00 zone is exact and avoids a global location cache (no package
-// state, 附录 I §1). Never use time.Local: servers may run anywhere.
+// state, 《测试怎么做》). Never use time.Local: servers may run anywhere.
 var Shanghai = time.FixedZone("Asia/Shanghai", 8*60*60)
 
 // Platforms is the stable platform order used by the per-platform response.
 func Platforms() []ojkit.Platform { return ojkit.Platforms() }
 
-// DBPlatform maps an ojkit platform to the stored enum (UPPER_SNAKE, 07 §3.6).
+// DBPlatform maps an ojkit platform to the stored enum (UPPER_SNAKE, 《数据长什么样》).
 func DBPlatform(p ojkit.Platform) string {
 	switch p {
 	case ojkit.CodeForces:
@@ -51,9 +51,9 @@ func OJPlatform(code string) (ojkit.Platform, bool) {
 }
 
 // IsAggregateOnly reports platforms without a submission stream (currently only
-// LeetCode, 08 §1 力扣例外). It decides exactly one thing: whether the platform
+// LeetCode, 《统计怎么算》 力扣例外). It decides exactly one thing: whether the platform
 // contributes submission rows (window metrics / heatmap / recent list / WEEK
-// ranking). CAREER totals still include it through the snapshot view (08 §1.1).
+// ranking). CAREER totals still include it through the snapshot view (《统计怎么算》).
 func IsAggregateOnly(p ojkit.Platform) bool { return p == ojkit.LeetCode }
 
 // SnapshotDeltaWindow is the lookback behind /statistics/platforms delta_24h.
@@ -77,7 +77,7 @@ func ExcludedHistoryPlatforms() []string {
 }
 
 // NormalizeVerdict maps a raw judge status from any platform to the 9-value
-// verdict enum (07 §3.6). Matching trims surrounding whitespace and ignores
+// verdict enum (《数据长什么样》). Matching trims surrounding whitespace and ignores
 // ASCII case. The substring rules follow legacy v1 so NowCoder Chinese statuses
 // and LeetCode A_* codes are normalized at the ingest boundary instead of
 // collapsing to UNKNOWN; the original text is still stored in raw_status.
@@ -135,7 +135,7 @@ func NormalizeVerdict(raw string) string {
 //
 // 为什么必须单独判定：评测中的行要**立刻入库可见**（用户能看到这条提交），但 ingest
 // 以 UNKNOWN 落库后不会被下一次首写重复覆盖；只有靠增量抓取再次拿到它、再按条件
-// upsert 改正 verdict，才能从 UNKNOWN 变成真实结论（08 §2.7-2）。所以 checkpoint 必须
+// upsert 改正 verdict，才能从 UNKNOWN 变成真实结论（《数据从哪里来》）。所以 checkpoint 必须
 // 认得这类行、停在它下面，否则下一轮抓不到它，UNKNOWN 就永远改不回来。
 func PendingStatus(raw string) bool {
 	status := strings.TrimSpace(raw)
@@ -166,7 +166,7 @@ func isFullScoreStatus(upper string) bool {
 	}
 }
 
-// leetcodeVerdict maps LeetCode's SubmissionStatus enum (08 §1 力扣 CN
+// leetcodeVerdict maps LeetCode's SubmissionStatus enum (《统计怎么算》 力扣 CN
 // GraphQL). A_16 (internal error) and A_30 (platform queue timeout) are not
 // judge verdicts, so they are pinned to UNKNOWN instead of AC/TLE; pinning
 // them also keeps later substring rules from reinterpreting these codes.
@@ -206,7 +206,7 @@ func StartOfPeriod(period string, now time.Time) (time.Time, time.Time) {
 		from := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, Shanghai)
 		return from, to
 	case "WEEK":
-		// Week starts Monday 00:00 Asia/Shanghai (08 §1 week_ac).
+		// Week starts Monday 00:00 Asia/Shanghai (《统计怎么算》 week_ac).
 		weekday := (int(local.Weekday()) + 6) % 7 // Monday=0
 		day := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, Shanghai)
 		return day.AddDate(0, 0, -weekday), to
@@ -259,7 +259,7 @@ type DayCount struct {
 	Count int64
 }
 
-// Availability describes which dimensions are trustworthy (08 §1 力扣例外).
+// Availability describes which dimensions are trustworthy (《统计怎么算》 力扣例外).
 type Availability struct {
 	SubmitHistoryAvailable bool
 	ACDetailAvailable      bool

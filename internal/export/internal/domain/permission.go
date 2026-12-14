@@ -6,10 +6,10 @@ import (
 	"jufe-algo/internal/platform/authz"
 )
 
-// AuthorizeCreate applies the 08 §0.1 export rows:
+// AuthorizeCreate applies the 《权限与可见性》 export rows:
 //   - USER target uses export.create_self (Self: only the caller; TEACHER denied);
 //   - CLASS/TEAM/TASK use export.create_class_team_task (ASSISTANT: own ELECTIVE
-//     class only, 08 §0.1「助教限本人选班班」).
+//     class only, 《权限与可见性》「助教限本人选班班」).
 func AuthorizeCreate(principal authz.Principal, target TargetType, attrs authz.Attrs) error {
 	switch target {
 	case TargetUser:
@@ -21,7 +21,7 @@ func AuthorizeCreate(principal authz.Principal, target TargetType, attrs authz.A
 	}
 }
 
-// OwnedBy reports whether the requester owns the job (08 §0.1 export.download:
+// OwnedBy reports whether the requester owns the job (《权限与可见性》 export.download:
 // 发起人). A non-owner must be rendered as 404, never 403.
 func OwnedBy(requesterID, ownerID uuid.UUID) bool {
 	return requesterID != uuid.Nil && requesterID == ownerID

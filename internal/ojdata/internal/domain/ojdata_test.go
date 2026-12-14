@@ -18,7 +18,7 @@ func TestSnapshotBaselineCutoff(t *testing.T) {
 	}
 }
 
-// TestNormalizeVerdictAliases is the platform-wide verdict table (07 §3.6):
+// TestNormalizeVerdictAliases is the platform-wide verdict table (《数据长什么样》):
 // English aliases, NowCoder Chinese substrings and LeetCode A_* enums must all
 // normalize to the 9-value enum, and the known traps must not fall into AC.
 func TestNormalizeVerdictAliases(t *testing.T) {
@@ -100,7 +100,7 @@ func TestNormalizeVerdictAliases(t *testing.T) {
 		{"chinese presentation error", "格式错误", "PRESENTATION_ERROR"},
 		{"chinese presentation error decorated", "格式错误（行尾空格）", "PRESENTATION_ERROR"},
 
-		// LeetCode SubmissionStatus enum (08 §1 力扣 CN GraphQL).
+		// LeetCode SubmissionStatus enum (《统计怎么算》 力扣 CN GraphQL).
 		{"leetcode accepted", "A_10", "AC"},
 		{"leetcode wrong", "A_11", "WRONG_ANSWER"},
 		{"leetcode mle", "A_12", "MEMORY_LIMIT_EXCEEDED"},

@@ -4,7 +4,7 @@ package api_test
 //
 // 真实二进制路由（cmd/server serve）+ 真 PostgreSQL + 真 scs 会话 + 真双提交 CSRF，
 // 不使用 fake 中间件。4 角色（STUDENT / ASSISTANT / ADMIN / TEACHER）x TASK/TEAM 关键格。
-// 契约来源：api/openapi/private.yaml（权限/状态码描述）+ 08 §0.1/§2.11/§2.12。
+// 契约来源：api/openapi/private.yaml（权限/状态码描述）+ 《权限与可见性》。
 //
 // 本文件只放夹具与请求助手；用例见 w4_permission_matrix_test.go / w4_permission_team_test.go。
 

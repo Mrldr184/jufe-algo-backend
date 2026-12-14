@@ -50,7 +50,7 @@ const deleteTaskChecksByUser = `-- name: DeleteTaskChecksByUser :execrows
 DELETE FROM task.task_checks WHERE user_id = $1::uuid
 `
 
-// 删号闭环（08 §2.18 / 07 §4）：TASK 域只清该用户的人工确认行；
+// 删号闭环（《用户与登录》 / 《数据长什么样》）：TASK 域只清该用户的人工确认行；
 // tasks/task_items/task_targets 归创建者所有，成员是实时解析的，不随人删除。
 func (q *Queries) DeleteTaskChecksByUser(ctx context.Context, userID uuid.UUID) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteTaskChecksByUser, userID)
@@ -83,8 +83,8 @@ type InsertTaskCheckParams struct {
 	CheckedAt time.Time   `json:"checked_at"`
 }
 
-// TASK 人工确认（task.task_checks）：只存人工确认/覆盖；撤销=删行（08 §2.11 #2）。
-// 复合 FK (task_id,item_id) 由 07 §3.7 保证 item 属于该 task。
+// TASK 人工确认（task.task_checks）：只存人工确认/覆盖；撤销=删行（《任务》 #2）。
+// 复合 FK (task_id,item_id) 由 《数据长什么样》 保证 item 属于该 task。
 func (q *Queries) InsertTaskCheck(ctx context.Context, arg InsertTaskCheckParams) (int64, error) {
 	result, err := q.db.Exec(ctx, insertTaskCheck,
 		arg.TaskID,

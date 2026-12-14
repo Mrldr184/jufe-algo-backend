@@ -3,7 +3,7 @@ package router_test
 // A3 — B-2 regression at the NewRouterPlatform level (task-29 A3), plus the A5
 // strength items that belong to the same wiring:
 //   · 405 (wrong method on a known path) and 404 (unknown path) must be problem+json,
-//     never the ServeMux default text/plain (00 §5.1 #2, 附录 I §4「404/405」).
+//     never the ServeMux default text/plain (《接口怎么走》 #2, 《测试怎么做》「404/405」).
 //   · 405 must not mint a session cookie (A-02 strength item).
 //   · 204 must not carry a Content-Type (A-06 strength item).
 //
@@ -64,7 +64,7 @@ func requireProblem(t *testing.T, rec *httptest.ResponseRecorder, wantStatus int
 		t.Fatalf("status = %d, want %d (body=%q)", rec.Code, wantStatus, rec.Body.String())
 	}
 	if ct := rec.Header().Get("Content-Type"); ct != "application/problem+json" {
-		t.Fatalf("Content-Type = %q, want application/problem+json — the mux default text/plain leaked (00 §5.1 #2)", ct)
+		t.Fatalf("Content-Type = %q, want application/problem+json — the mux default text/plain leaked (《接口怎么走》 #2)", ct)
 	}
 	body := rec.Body.String()
 	if !strings.Contains(body, `"code"`) || !strings.Contains(body, `"trace_id"`) {
@@ -96,7 +96,7 @@ func TestPlatform404IsProblem(t *testing.T) {
 	rec := send(t, newPlatformRouter(t), http.MethodGet, "/api/nope")
 	requireProblem(t, rec, http.StatusNotFound)
 	if !strings.Contains(rec.Body.String(), "NOT_FOUND") {
-		t.Fatalf("404 problem must carry code NOT_FOUND (00 §5.3): %q", rec.Body.String())
+		t.Fatalf("404 problem must carry code NOT_FOUND (《接口怎么走》): %q", rec.Body.String())
 	}
 }
 

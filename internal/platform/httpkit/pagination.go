@@ -11,7 +11,7 @@ import (
 	"jufe-algo/internal/platform/problem"
 )
 
-// Pagination defaults come from 00 §5.1 #5 (limit+cursor, no offset, no total).
+// Pagination defaults come from 《接口怎么走》 #5 (limit+cursor, no offset, no total).
 const (
 	DefaultLimit  = 20
 	MaxLimit      = 100
@@ -95,7 +95,7 @@ func DecodeCursor(raw string, now time.Time) (Cursor, error) {
 	return cursor, nil
 }
 
-// Links are the six page members fixed by 00 §5.1 #5.
+// Links are the six page members fixed by 《接口怎么走》 #5.
 type Links struct {
 	Self  string  `json:"self"`
 	First string  `json:"first"`

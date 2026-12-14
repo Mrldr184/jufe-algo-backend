@@ -1,7 +1,7 @@
 package domain
 
 // Pure validation, state-machine and visibility rules for culture.articles
-// (08 §2.13, 08 §3). Every function is IO-free and returns a domain error.
+// (《文化与公告》, 《接口怎么走》). Every function is IO-free and returns a domain error.
 
 import (
 	"strings"
@@ -42,7 +42,7 @@ func ValidateContentMD(raw string) (string, error) {
 }
 
 // ValidateTags enforces at most 10 tags of at most 32 runes each. Values are
-// stored verbatim (08 §2.13 #8: no case folding).
+// stored verbatim (《文化与公告》 #8: no case folding).
 func ValidateTags(raw []string) ([]string, error) {
 	if len(raw) > MaxTags {
 		return nil, Validation("tags 最多 %d 个。", MaxTags)
@@ -104,7 +104,7 @@ func CheckPatchCombination(hasStatus, hasContent bool) error {
 	return nil
 }
 
-// CheckReviewTransition applies the 08 §3 culture_article whitelist:
+// CheckReviewTransition applies the 《接口怎么走》 culture_article whitelist:
 //
 //	DRAFT     -> PENDING | PUBLISHED (staff direct publish)
 //	PENDING   -> PUBLISHED | REJECTED
@@ -156,7 +156,7 @@ func ReviewReason(target string, reason *string) (*string, error) {
 }
 
 // CheckInteractable enforces "only PUBLISHED articles can be liked/favorited"
-// (08 §2.13 #3).
+// (《文化与公告》 #3).
 func CheckInteractable(status string) error {
 	if status != StatusPublished {
 		return FailedPrecondition(ErrOnlyPublished, "只有已发布文章可以互动。")

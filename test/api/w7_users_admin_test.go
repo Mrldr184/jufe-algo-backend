@@ -92,7 +92,7 @@ func requireProblemCode(t *testing.T, resp *http.Response, payload []byte, wantS
 	}
 }
 
-// TestUsersReadVisibilityAndListG11G28 covers 08 §0.1/§2.19, private.yaml
+// TestUsersReadVisibilityAndListG11G28 covers 《权限与可见性》, private.yaml
 // getUser/getUsers: 本人看 student_id；staff/ADMIN 可见；其他学生不可见；
 // 班级以 admin_class/elective_class 返回；不再有 email；不存在 404；匿名 401。
 func TestUsersReadVisibilityAndListG11G28(t *testing.T) {
@@ -253,7 +253,7 @@ func requireNoCredentialFields(t *testing.T, payload []byte) {
 	}
 }
 
-// TestUsersPatchNameIsReadOnlyG10 covers 08 §2.19: name/email are not
+// TestUsersPatchNameIsReadOnlyG10 covers 《用户与登录》: name/email are not
 // part of UserPatchRequest; the strict boundary rejects them with 400, so nobody
 // (including ADMIN) can rename through the API.
 func TestUsersPatchNameIsReadOnlyG10(t *testing.T) {
@@ -297,7 +297,7 @@ func TestUsersPatchNameIsReadOnlyG10(t *testing.T) {
 	requireProblemCode(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED", "admin renames another user")
 }
 
-// TestUsersUsernameSelfServiceG12G30 covers 08 §2.19/ADR-025: 本人改用户名成功、旧名释放、
+// TestUsersUsernameSelfServiceG12G30 covers 《用户与登录》/ADR-025: 本人改用户名成功、旧名释放、
 // 新名可登录、重复 409、非法 422、审计一条、不影响当前会话；软删后用户名释放。
 func TestUsersUsernameSelfServiceG12G30(t *testing.T) {
 	testutil.RequirePostgres(t, "用户名自助修改")
@@ -354,7 +354,7 @@ func TestUsersUsernameSelfServiceG12G30(t *testing.T) {
 	}
 }
 
-// TestUsersPatchGuardsAndSessionVersionG10G30 covers 08 §2.19-2/§2.18 and
+// TestUsersPatchGuardsAndSessionVersionG10G30 covers 《用户与登录》 and
 // private.yaml#patchUser: student_id 422；改其他管理员 403；
 // 正常改角色/状态 200 且 session_version+1（旧会话 401、新登录可用）。
 func TestUsersPatchGuardsAndSessionVersionG10G30(t *testing.T) {
@@ -434,7 +434,7 @@ func TestUsersPatchGuardsAndSessionVersionG10G30(t *testing.T) {
 	status, body = targetClient.requestWithCookieBody(t, currentCookie, http.MethodGet, "/api/auth/session")
 	requireSessionInvalid(t, dsn, currentCookie, status, body)
 
-	// 审计：iam.user.update_role_status 落在目标用户上（08 §2.19-4）。
+	// 审计：iam.user.update_role_status 落在目标用户上（《用户与登录》）。
 	conn := testutil.Connect(t, dsn)
 	var audits int
 	if err := conn.QueryRow(context.Background(),

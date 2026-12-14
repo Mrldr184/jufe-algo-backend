@@ -1,10 +1,10 @@
 package app
 
-// Account deletion orchestration (06 W2-07, 08 §2.18).
+// Account deletion orchestration (06 W2-07, 《用户与登录》).
 //
 // IAM owns the users row; each business domain owns its data and exposes a
 // DB-only, idempotent Purger. cmd/server constructs every Purger first and
-// injects the set here (no package-level registry, 03 §1.7).
+// injects the set here (no package-level registry, 《代码怎么组织》).
 //
 // Transaction contract: soft-delete + all Purger calls run in ONE transaction.
 // Non-transactional side effects (export file removal) are registered with
@@ -36,13 +36,13 @@ type FilePurger interface {
 
 // UserExistence answers "did this id ever exist?", soft-deleted rows included.
 // FindByID filters deleted_at IS NULL, so a repeated DELETE of a soft-deleted
-// account must be told apart from an id that never existed (08 §2.18).
+// account must be told apart from an id that never existed (《用户与登录》).
 type UserExistence interface {
 	UserExistsIncludingDeleted(ctx context.Context, userID string) (bool, error)
 }
 
 // Purgers is the explicitly injected set of the eight business domains
-// (08 §2.18 #1: ORG/TEAM/OJI/OJD/CUL/CNT/EXP/TASK).
+// (《用户与登录》 #1: ORG/TEAM/OJI/OJD/CUL/CNT/EXP/TASK).
 type Purgers struct {
 	Org     Purger
 	Team    Purger
@@ -87,7 +87,7 @@ func NewDeleteService(users UserLookup, existence UserExistence, writer UserWrit
 
 // DeleteUser soft-deletes the account and purges its domain data atomically.
 //
-// 08 §2.18: users.deleted_at + session_version+1 in the same tx as the DB-only
+// 《用户与登录》: users.deleted_at + session_version+1 in the same tx as the DB-only
 // Purger calls; files go through AfterCommit.
 func (s *DeleteService) DeleteUser(ctx context.Context, actor authz.Principal, targetID string) error {
 	if err := authz.Authorize(actor, authz.UsersDelete, authz.Attrs{}); err != nil {
@@ -142,7 +142,7 @@ func (s *DeleteService) resolveDeletedTarget(ctx context.Context, actor authz.Pr
 	return nil
 }
 
-// checkDeletable enforces 08 §0.1 users.delete scope: no self-delete, no ADMIN.
+// checkDeletable enforces 《权限与可见性》 users.delete scope: no self-delete, no ADMIN.
 func checkDeletable(actor authz.Principal, target User) error {
 	if actor.UserID == target.ID {
 		return domain.ErrCannotDeleteSelf

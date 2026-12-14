@@ -73,7 +73,7 @@ func (h *PrivateHandler) findUser(ctx context.Context, userID string) (app.User,
 	return app.User{}, err
 }
 
-// visibleUser applies the 08 §0.1 field visibility rules to list rows.
+// visibleUser applies the 《权限与可见性》 field visibility rules to list rows.
 func visibleUser(actor authz.Principal, user app.User) privateapi.User {
 	result := privateapi.User{
 		Id:        openapi_types.UUID(mustUUID(user.ID)),
@@ -124,7 +124,7 @@ func toAPIClassRef(ref *ClassRef) *privateapi.ClassRef {
 	return &privateapi.ClassRef{Id: openapi_types.UUID(id), Name: ref.Name}
 }
 
-// visibleStudentID implements 08 §0.1: student_id for self/staff only.
+// visibleStudentID implements 《权限与可见性》: student_id for self/staff only.
 func visibleStudentID(actor authz.Principal, user app.User) *string {
 	if actor.UserID == user.ID || isStaff(actor.Role) {
 		return user.StudentID
@@ -132,7 +132,7 @@ func visibleStudentID(actor authz.Principal, user app.User) *string {
 	return nil
 }
 
-// isStaff reports whether the role reads student ids (08 §0.1 staff surface).
+// isStaff reports whether the role reads student ids (《权限与可见性》 staff surface).
 func isStaff(role authz.Role) bool {
 	switch role {
 	case authz.RoleAdmin, authz.RoleAssistant, authz.RoleTeacher:
@@ -213,7 +213,7 @@ func (h *PrivateHandler) encodeListCursor(cursor *app.ListCursor) string {
 	return encoded
 }
 
-// usersPage renders the page envelope with its six links (00 §5.1 #5).
+// usersPage renders the page envelope with its six links (《接口怎么走》 #5).
 func (h *PrivateHandler) usersPage(params privateapi.GetUsersParams, limit int,
 	filter app.ListFilter, items []privateapi.User, next *app.ListCursor) privateapi.UsersPage {
 	base := usersBaseURL(filter)

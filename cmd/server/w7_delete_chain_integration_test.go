@@ -2,11 +2,11 @@
 
 package main
 
-// G-01（P0）：删号 8 域 Purger 编排端到端（08 §2.18 / §6-12）。
+// G-01（P0）：删号 8 域 Purger 编排端到端（《用户与登录》）。
 //
 // 本用例走**真实组合根** newDomains + attachW5Domains（含全部 8 个域 Purger 的真实
 // 实现与 IAM DeleteService），连**真实 PostgreSQL**，再由真实路由 + 真实 session
-// 中间件验证旧会话 401。契约里没有 DELETE /api/users/{id} operation（08 §4 也没有），
+// 中间件验证旧会话 401。契约里没有 DELETE /api/users/{id} operation（《接口怎么走》 也没有），
 // 所以删除动作在 use case 层触发；这是当前契约下能表达的最强端到端。
 //
 // 断言：IAM 软删/session_version+1；ORG/TEAM/OJI/OJD/CUL/CNT/EXP/TASK 八域清空；
@@ -91,7 +91,7 @@ func TestIntegrationDeleteChainPurgesEightDomains(t *testing.T) {
 		t.Fatalf("read deleted user: %v", err)
 	}
 	if deletedAt == nil {
-		t.Fatal("IAM users.deleted_at is NULL after deletion (08 §2.18-1)")
+		t.Fatal("IAM users.deleted_at is NULL after deletion (《用户与登录》)")
 	}
 	if version != 2 {
 		t.Fatalf("IAM session_version = %d, want 2 (soft delete must bump it)", version)
@@ -131,7 +131,7 @@ func TestIntegrationDeleteChainPurgesEightDomains(t *testing.T) {
 			t.Fatalf("%s count: %v", check.name, err)
 		}
 		if count != 0 {
-			t.Errorf("%s = %d rows after delete, want 0 (08 §2.18)", check.name, count)
+			t.Errorf("%s = %d rows after delete, want 0 (《用户与登录》)", check.name, count)
 		}
 	}
 
@@ -178,7 +178,7 @@ func TestIntegrationDeleteChainPurgesEightDomains(t *testing.T) {
 	// ⑤ EXP 文件 AfterCommit 异步删除。
 	waitForPathGone(t, filepath.Join(cfg.ExportDir, seed.studentID), 5*time.Second)
 
-	// ⑥ 旧会话 401（session_version+1 生效，08 §2.18-3）。
+	// ⑥ 旧会话 401（session_version+1 生效，《用户与登录》）。
 	if status := getWithSession(t, ts.URL, sessionToken, "/api/users/"+seed.studentID); status != http.StatusUnauthorized {
 		t.Fatalf("after delete old session GET /api/users/{id} = %d, want 401 (旧会话必须失效)", status)
 	}

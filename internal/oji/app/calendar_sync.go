@@ -1,8 +1,8 @@
 package app
 
-// 平台赛历抓取用例（W3c-10 / 08 §2.16-2）。
+// 平台赛历抓取用例（W3c-10 / 《数据从哪里来》）。
 //
-// 口径沿用旧 v1 的事实（08 §2.16、15 §7）：
+// 口径沿用旧 v1 的事实（《数据从哪里来》、15 §7）：
 //   - 单轮 45s、单平台 20s 预算：某平台慢/挂住不能吃掉整轮；
 //   - 单平台失败只记日志并保留旧数据，绝不影响其它平台；
 //   - **只 upsert 不删**：过期赛程行保留，历史赛程不会因为一次抓取失败而消失；
@@ -52,7 +52,7 @@ func (c *CalendarSync) Run(ctx context.Context) error { return c.RunPlatforms(ct
 //
 // It never returns an error for a platform failure: the round is best-effort and the
 // next periodic run retries it, which is what keeps a flaky upstream from filling
-// River's retry queue (08 §2.16-2 失败保留旧数据).
+// River's retry queue (《数据从哪里来》 失败保留旧数据).
 func (c *CalendarSync) RunPlatforms(ctx context.Context, platforms []string) error {
 	if c.sink == nil || len(c.fetchers) == 0 {
 		return nil

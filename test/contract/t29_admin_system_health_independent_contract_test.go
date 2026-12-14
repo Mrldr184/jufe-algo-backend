@@ -99,7 +99,7 @@ func TestAdminSystemHealthIndependentContract(t *testing.T) {
 		t.Errorf("river.queued type = %v, want integer", queued.Type)
 	}
 
-	// 追加段（08 §2.7-8）：sources 是可选数组（不在 required，老客户端不用管它），
+	// 追加段（《数据从哪里来》）：sources 是可选数组（不在 required，老客户端不用管它），
 	// 每项是平台级新鲜度：platform/status 必填、两个时间可空、计数非负、错误文案可空。
 	for _, member := range schema.Required {
 		if member == "sources" {

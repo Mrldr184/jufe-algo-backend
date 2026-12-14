@@ -8,10 +8,10 @@ package e2e_test
 //   - 真 PostgreSQL：testutil.NewTestDatabase 建一次性 algo_test_* 库，测试结束即 DROP；
 //   - 真迁移 + 真组合根：cmd/server migrate 子命令 + serve 子进程（真 scs 会话 / CSRF /
 //     problem+json / /api/plugin/* 协议版本闸门）；
-//   - 管理员用**正式 seed 子命令**创建（serve 启动要求至少一个 ADMIN，08 §2.3-2），
+//   - 管理员用**正式 seed 子命令**创建（serve 启动要求至少一个 ADMIN，《用户与登录》），
 //     学生按 W4 fixture 的方式写 ACTIVE + password_changed_at（绕开强制改密网关）。
 //
-// 链路（08 §2.8 / §2.9 / §1 / §2.10；07 §3.5/§3.6；public.yaml 插件契约）：
+// 链路（《数据从哪里来》  ；《数据长什么样》；public.yaml 插件契约）：
 //   学生登录 → POST /api/plugin-authorizations（PKCE S256，43 字符 verifier/challenge）
 //   → POST /api/plugin/claims（公开，claim_code 换一次性 code）
 //   → POST /api/plugin/tokens（code+verifier 换 90 天 device token）
@@ -28,7 +28,7 @@ package e2e_test
 //   · 平台统计：洛谷已绑定 → bound=true 且三数 3/4/6；其余平台未绑定 → null。
 //   · 今日热力图：SUBMIT=6、AC=3（AC 模式是去重题数，不是 AC 提交次数）。
 //
-// 运行（必须显式给 DSN；没有 DSN 时整包 skip，PR 档无数据库，04 §9）：
+// 运行（必须显式给 DSN；没有 DSN 时整包 skip，PR 档无数据库，《测试怎么做》）：
 //
 //	JUFE_TEST_POSTGRES_DSN="postgres://postgres:postgres@127.0.0.1:15433/algo?sslmode=disable" \
 //	  go test -p 1 -tags=integration ./test/e2e/ -run TestW3 -count=1 -v
@@ -84,7 +84,7 @@ func TestW3PluginChain(t *testing.T) {
 	student := stack.newClient("w3-plugin-student")
 	studentCSRF := student.login(w3StudentUsername, w3StudentPassword)
 
-	// 数据新鲜度（08 §2.11-8）：全站从未成功同步时任务页 data_synced_at 必须为 null
+	// 数据新鲜度（《任务》）：全站从未成功同步时任务页 data_synced_at 必须为 null
 	// （不能用「空字符串 / 1970」冒充有水位）。
 	noSyncTasks := decodeW4JSON[tasksPageJSON](t, w4MustStatus(t, student, http.MethodGet, "/api/tasks", nil, ""))
 	if noSyncTasks.DataSyncedAt != nil {
@@ -116,17 +116,17 @@ func TestW3PluginChain(t *testing.T) {
 		"201 Location 指向授权记录（private.yaml）")
 	if !strings.Contains(grant.AuthorizationURL, "/plugin/authorize") ||
 		!strings.Contains(grant.AuthorizationURL, grant.ID) {
-		t.Fatalf("authorization_url = %q，want 授权页路径 /plugin/authorize 且带授权 id（08 §2.8-1）",
+		t.Fatalf("authorization_url = %q，want 授权页路径 /plugin/authorize 且带授权 id（《数据从哪里来》）",
 			grant.AuthorizationURL)
 	}
 	if len(grant.ClaimCode) < 16 {
 		t.Fatalf("claim_code = %q，长度不足（public ClaimRequest minLength=16）", grant.ClaimCode)
 	}
 	if grant.ClaimCodeExpiresAt.Before(now) || grant.ClaimCodeExpiresAt.After(now.Add(3*time.Minute)) {
-		t.Fatalf("claim_code_expires_at = %v，want 约 2 分钟 TTL（08 §2.8-1）", grant.ClaimCodeExpiresAt)
+		t.Fatalf("claim_code_expires_at = %v，want 约 2 分钟 TTL（《数据从哪里来》）", grant.ClaimCodeExpiresAt)
 	}
 
-	// 列表不含任何凭据（08 §2.8：claim_code/token 只在各自响应出现一次）。
+	// 列表不含任何凭据（《数据从哪里来》：claim_code/token 只在各自响应出现一次）。
 	listPayload := w4MustStatus(t, student, http.MethodGet, "/api/plugin-authorizations", nil, "")
 	list := decodeW4JSON[w3AuthorizationList](t, listPayload)
 	requireW4Equal(t, len(list.Items), 1, "GET /api/plugin-authorizations 行数")
@@ -158,10 +158,10 @@ func TestW3PluginChain(t *testing.T) {
 	}
 	requireW4Equal(t, claim.ChallengeMethod, "S256", "challenge_method 固定 S256")
 	if claim.ExpiresAt.Before(now) || claim.ExpiresAt.After(now.Add(3*time.Minute)) {
-		t.Fatalf("plugin_code expires_at = %v，want 约 2 分钟 TTL（08 §2.8-2）", claim.ExpiresAt)
+		t.Fatalf("plugin_code expires_at = %v，want 约 2 分钟 TTL（《数据从哪里来》）", claim.ExpiresAt)
 	}
 
-	// 一次性：同一 claim_code 再领取 → 409 ALREADY_EXISTS（08 §2.8-2）。
+	// 一次性：同一 claim_code 再领取 → 409 ALREADY_EXISTS（《数据从哪里来》）。
 	status, hdrs, body = w3Do(t, bare, stack.baseURL, http.MethodPost, "/api/plugin/claims",
 		claimBody, w3PluginHeaders(nil))
 	w3RequireProblem(t, status, hdrs, body, http.StatusConflict, "ALREADY_EXISTS", "claim_code 重复领取")
@@ -183,7 +183,7 @@ func TestW3PluginChain(t *testing.T) {
 	}
 	requireW4Equal(t, deviceToken.Scope, "oj.sync", "token scope")
 	if ttl := deviceToken.ExpiresAt.Sub(now); ttl < 89*24*time.Hour || ttl > 91*24*time.Hour {
-		t.Fatalf("device token 有效期 = %v，want 90 天（08 §2.8-4）", ttl)
+		t.Fatalf("device token 有效期 = %v，want 90 天（《数据从哪里来》）", ttl)
 	}
 
 	// 换取后授权变 ACTIVE；列表仍不得回显 token 明文。
@@ -217,13 +217,13 @@ func TestW3PluginChain(t *testing.T) {
 		"201 Location 指向会话状态地址")
 	requireW4Equal(t, session.ExpectedPage, 1, "新会话 expected_page")
 	if session.PageDelaySeconds < 1 {
-		t.Fatalf("page_delay_seconds = %d，want ≥1（08 §2.9-1 旧脚本据此节流）", session.PageDelaySeconds)
+		t.Fatalf("page_delay_seconds = %d，want ≥1（《数据从哪里来》 旧脚本据此节流）", session.PageDelaySeconds)
 	}
 	if session.Limits.PerPage != 20 || session.Limits.MaxPages != 500 || session.Limits.MaxRecords != 10000 {
-		t.Fatalf("洛谷会话上限 = %+v，want 20/500/10000（08 §2.9-4）", session.Limits)
+		t.Fatalf("洛谷会话上限 = %+v，want 20/500/10000（《数据从哪里来》）", session.Limits)
 	}
 	if ttl := session.ExpiresAt.Sub(now); ttl < 25*time.Minute || ttl > 35*time.Minute {
-		t.Fatalf("会话有效期 = %v，want 30 分钟（08 §2.9-1）", ttl)
+		t.Fatalf("会话有效期 = %v，want 30 分钟（《数据从哪里来》）", ttl)
 	}
 
 	// 同 request_id 重放 → 200、同一会话、会话 token 轮换（明文只发一次）。
@@ -279,7 +279,7 @@ func TestW3PluginChain(t *testing.T) {
 	requireW4Equal(t, w4DBCount(t, conn, `SELECT count(*) FROM ojdata.submissions WHERE user_id = $1::uuid`,
 		studentID), 4, "第 1 页后 submissions=4")
 
-	// 重复提交同一页 → 幂等回执，不重复 ingest、行数不变（08 §2.9-2）。
+	// 重复提交同一页 → 幂等回执，不重复 ingest、行数不变（《数据从哪里来》）。
 	status, _, payload = w3Do(t, bare, stack.baseURL, http.MethodPost,
 		"/api/plugin/sync-sessions/"+session.SessionID+"/pages", firstPageBody,
 		w3PluginHeaders(map[string]string{"X-Plugin-Session-Token": sessionToken}))
@@ -320,7 +320,7 @@ func TestW3PluginChain(t *testing.T) {
 		t.Fatalf("第 2 页回执 checkpoint = %v，want %q", secondReceipt.Checkpoint, checkpointTwo)
 	}
 
-	// ---- 段 7：会话状态 DONE + 完成态幂等读取（08 §2.9-3）--------------------
+	// ---- 段 7：会话状态 DONE + 完成态幂等读取（《数据从哪里来》）--------------------
 	status, _, payload = w3Do(t, bare, stack.baseURL, http.MethodGet,
 		"/api/plugin/sync-sessions/"+session.SessionID, nil,
 		w3PluginHeaders(map[string]string{"X-Plugin-Session-Token": sessionToken}))
@@ -359,10 +359,10 @@ func TestW3PluginChain(t *testing.T) {
 	w3AssertSolvedFacts(t, conn, studentID, map[string]time.Time{
 		"P1001": base, "P1002": base, "P1003": base,
 	})
-	// 08 §2.9-5 红线：插件页只写 submissions 事实，绝不写平台快照（快照只由无流水平台的服务端
+	// 《数据从哪里来》 红线：插件页只写 submissions 事实，绝不写平台快照（快照只由无流水平台的服务端
 	// 抓取写入）；00005 后也没有任何汇总表可写。
 	requireW4Equal(t, w4DBCount(t, conn, `SELECT count(*) FROM ojdata.platform_snapshots WHERE user_id = $1::uuid`,
-		studentID), 0, "插件页不得写 ojdata.platform_snapshots（08 §2.9-5）")
+		studentID), 0, "插件页不得写 ojdata.platform_snapshots（《数据从哪里来》）")
 	runStatus, runReason, runFetched, runRemote := w3RunFact(t, conn, session.SessionID)
 	requireW4Equal(t, runStatus, "SUCCEEDED", "同步运行终态")
 	if runReason != "remote_end" {
@@ -373,7 +373,7 @@ func TestW3PluginChain(t *testing.T) {
 	requireW4Equal(t, w4DBCount(t, conn, `SELECT count(*) FROM oj.plugin_sync_pages WHERE run_id = $1::uuid`,
 		session.SessionID), 2, "DB 事实：两页回执")
 
-	// 数据新鲜度（08 §2.11-8）：纯插件用户同步成功后，任务页 data_synced_at = 插件 run 的
+	// 数据新鲜度（《任务》）：纯插件用户同步成功后，任务页 data_synced_at = 插件 run 的
 	// finished_at（插件链路不写 sync_states，全局水位必须并入插件运行审计行）。
 	runFinishedAt := w3RunFinishedAt(t, conn, session.SessionID)
 	syncedTasks := decodeW4JSON[tasksPageJSON](t, w4MustStatus(t, student, http.MethodGet, "/api/tasks", nil, ""))
@@ -384,7 +384,7 @@ func TestW3PluginChain(t *testing.T) {
 		t.Fatalf("data_synced_at = %v，want 插件 run finished_at %v", *syncedTasks.DataSyncedAt, runFinishedAt)
 	}
 
-	// ---- 段 9：OJD 个人统计 / 热力图（08 §1 / §2.10-1）-----------------------
+	// ---- 段 9：OJD 个人统计 / 热力图（《统计怎么算》）-----------------------
 	statsPayload := w4MustStatus(t, student, http.MethodGet,
 		"/api/users/"+studentID+"/statistics?period=WEEK", nil, "")
 	stats := decodeW4JSON[w3UserStatistics](t, statsPayload)
@@ -406,7 +406,7 @@ func TestW3PluginChain(t *testing.T) {
 		t.Fatalf("statistics.availability = %+v，want 全流派可用", stats.Availability)
 	}
 	requireW4Equal(t, w3ContainsPlatform(stats.Availability.ExcludedPlatforms, "LEETCODE"), true,
-		"availability.excluded_platforms 必须显式列出力扣（08 §1 力扣例外）")
+		"availability.excluded_platforms 必须显式列出力扣（《统计怎么算》 力扣例外）")
 
 	// CAREER 三数读视图（含力扣快照；本夹具只有洛谷事实 → 3/4/6）。
 	careerStats := decodeW4JSON[w3UserStatistics](t, w4MustStatus(t, student, http.MethodGet,
@@ -443,7 +443,7 @@ func TestW3PluginChain(t *testing.T) {
 		t.Fatalf("AC 模式 totals.ac = %v，want 3", acHeatmap.Totals.AC)
 	}
 
-	// 三数来源（08 §1 六平台来源矩阵）：授权-only 用户没有平台快照，洛谷三数只能来自
+	// 三数来源（《统计怎么算》 六平台来源矩阵）：授权-only 用户没有平台快照，洛谷三数只能来自
 	// submissions 流水（视图现算），本夹具是 6 条流水 / 0 条快照。
 	requireW4Equal(t, w4DBCount(t, conn, `SELECT count(*) FROM ojdata.submissions
 		WHERE user_id = $1::uuid AND platform = 'LUOGU'`, studentID), 6, "洛谷提交流水行数")
@@ -461,7 +461,7 @@ func TestW3PluginChain(t *testing.T) {
 				t.Fatalf("%s 未绑定却返回数值（必须 null，不是 0）: %+v", row.Platform, row)
 			}
 			if row.ObservedAt != nil {
-				t.Fatalf("%s 未绑定却返回 observed_at（08 §1：只有快照平台有值）: %+v", row.Platform, row)
+				t.Fatalf("%s 未绑定却返回 observed_at（《统计怎么算》：只有快照平台有值）: %+v", row.Platform, row)
 			}
 			continue
 		}
@@ -469,7 +469,7 @@ func TestW3PluginChain(t *testing.T) {
 			t.Fatalf("%s 已绑定但三数缺失（绑定无数据应为 0，不是 null）: %+v", row.Platform, row)
 		}
 		if !(*row.Solved <= *row.ACSubmits && *row.ACSubmits <= *row.Submits) {
-			t.Fatalf("%s 三数倒挂：solved=%d ac_submits=%d submits=%d（08 §3.3 保序）",
+			t.Fatalf("%s 三数倒挂：solved=%d ac_submits=%d submits=%d（《统计怎么算》 保序）",
 				row.Platform, *row.Solved, *row.ACSubmits, *row.Submits)
 		}
 	}
@@ -491,11 +491,11 @@ func TestW3PluginChain(t *testing.T) {
 	leetcode := w3PlatformRow(t, platforms, "LEETCODE")
 	if leetcode.SubmitHistoryAvailable == nil || *leetcode.SubmitHistoryAvailable ||
 		leetcode.DailyACAvailable == nil || *leetcode.DailyACAvailable {
-		t.Fatalf("力扣能力标记 = history:%v daily:%v，want false/false（08 §1 力扣例外）",
+		t.Fatalf("力扣能力标记 = history:%v daily:%v，want false/false（《统计怎么算》 力扣例外）",
 			leetcode.SubmitHistoryAvailable, leetcode.DailyACAvailable)
 	}
 
-	// ---- 段 10：排行榜 CAREER 看到该学生（08 §1 ranking / §2.10-2）------------
+	// ---- 段 10：排行榜 CAREER 看到该学生（《统计怎么算》 ranking ）------------
 	//
 	// /api/rankings 读 60s 读模型快照；同步前 River 的 RunOnStart 任务可能已抓过快照。
 	// 主动清掉 GLOBAL/CAREER 快照，让下一次 GET 走文档化的「缓存丢失 → 同步重建」路径
@@ -511,7 +511,7 @@ func TestW3PluginChain(t *testing.T) {
 	requireW4Equal(t, studentRow.Role, "STUDENT", "排行榜行 role（非教师）")
 	requireW4Equal(t, studentRow.Score, 3, "排行榜 CAREER score = 生涯已解决题数 3（P1001/P1002/P1003）")
 	if studentRow.WeekScore == nil {
-		t.Fatal("排行榜行必须返回 week_score（08 §1 week_ac）")
+		t.Fatal("排行榜行必须返回 week_score（《统计怎么算》 week_ac）")
 	}
 	requireW4Equal(t, *studentRow.WeekScore, w3BoolInt(weekInWindow, 3), "排行榜 week_score = 本周 distinct AC")
 	if studentRow.LastSubmitAt == nil || !studentRow.LastSubmitAt.Equal(base) {
@@ -521,7 +521,7 @@ func TestW3PluginChain(t *testing.T) {
 	requireW4Equal(t, studentRow.Score, w4CareerSolvedFromDB(t, conn, studentID),
 		"排行榜 score 必须与视图 solved 口径一致")
 
-	// ---- 段 11：撤销授权 → 插件同步 fail-closed 401（08 §2.8-3）--------------
+	// ---- 段 11：撤销授权 → 插件同步 fail-closed 401（《数据从哪里来》）--------------
 	status, _, payload = student.request(http.MethodDelete,
 		"/api/plugin-authorizations/"+grant.ID, nil, studentCSRF)
 	requireW4Status(t, status, payload, http.StatusNoContent, "DELETE /api/plugin-authorizations/{id}")
@@ -533,7 +533,7 @@ func TestW3PluginChain(t *testing.T) {
 	w3RequireProblem(t, status, hdrs, body, http.StatusUnauthorized, "UNAUTHENTICATED",
 		"撤销后的 device token 必须 fail-closed 401")
 
-	// 撤销授权 = 绑定关系消失（08 §2.6 / §2.9-6）：/statistics/platforms 的洛谷 bound 必须
+	// 撤销授权 = 绑定关系消失（《用户与登录》）：/statistics/platforms 的洛谷 bound 必须
 	// 回落 false，三数回到 null（事实仍在，但平台不再「已绑定」）。
 	revokedPlatforms := decodeW4JSON[w3PlatformList](t, w4MustStatus(t, student, http.MethodGet,
 		"/api/users/"+studentID+"/statistics/platforms", nil, ""))
@@ -547,7 +547,7 @@ func TestW3PluginChain(t *testing.T) {
 		t.Fatalf("撤销授权后 observed_at 也必须为 null，got=%v", revokedLuogu.ObservedAt)
 	}
 
-	// ---- 段 12：绑定页水位 last_success_at（08 §2.11-8）----------------------
+	// ---- 段 12：绑定页水位 last_success_at（《任务》）----------------------
 	//
 	// 插件授权本身不是 oj.platform_accounts 行，所以授权-only 用户的绑定列表为空；
 	// 手工绑一个洛谷账号后，绑定页水位必须并入「最近一次 SUCCEEDED 插件 run」。
@@ -598,7 +598,7 @@ func TestW3PluginChain(t *testing.T) {
 		t.Fatalf("服务端晚于插件时 last_success_at = %v，want %v", luoguRow.LastSuccessAt, serverLater)
 	}
 
-	// 未登录读私有统计 → 401（真会话中间件；08 §0.1 statistics.read 需登录）。
+	// 未登录读私有统计 → 401（真会话中间件；《权限与可见性》 statistics.read 需登录）。
 	anonymous := stack.newClient("anonymous")
 	w4RequireProblem(t, anonymous, http.MethodGet,
 		"/api/users/"+studentID+"/statistics", nil, "", http.StatusUnauthorized, "UNAUTHENTICATED")
@@ -609,7 +609,7 @@ func TestW3PluginChain(t *testing.T) {
 // ===========================================================================
 
 // w3SeedAdmin 通过正式 seed 子命令创建初始 ADMIN：serve 启动只校验管理员存在
-// （requireAdmin），绝不自己建账号（08 §2.3-2）。这条路径同时证明 seed 子命令可用。
+// （requireAdmin），绝不自己建账号（《用户与登录》）。这条路径同时证明 seed 子命令可用。
 func w3SeedAdmin(t *testing.T, dsn string) {
 	t.Helper()
 	bin := testutil.Binary(t)
@@ -645,7 +645,7 @@ func w3SeedStudent(t *testing.T, conn *pgx.Conn) string {
 		id.String(), w3StudentUsername, "W3 插件链学生", hash)
 	requireW4Equal(t, w4DBCount(t, conn, `SELECT count(*) FROM iam.users
 		WHERE id = $1::uuid AND role = 'STUDENT' AND status = 'ACTIVE' AND is_test = false`,
-		id.String()), 1, "DB 事实：学生 ACTIVE、非教师、非测试号（排行榜资格，08 §1）")
+		id.String()), 1, "DB 事实：学生 ACTIVE、非教师、非测试号（排行榜资格，《统计怎么算》）")
 	return id.String()
 }
 
@@ -884,11 +884,11 @@ func w3RequireProblem(t *testing.T, status int, headers http.Header, payload []b
 	}
 }
 
-// w3RequireNoSecret 断言凭据明文没有出现在响应里（08 §2.8：凭据只发一次）。
+// w3RequireNoSecret 断言凭据明文没有出现在响应里（《数据从哪里来》：凭据只发一次）。
 func w3RequireNoSecret(t *testing.T, payload []byte, what, secret string) {
 	t.Helper()
 	if secret != "" && bytes.Contains(payload, []byte(secret)) {
-		t.Fatalf("%s 回显了凭据明文（08 §2.8）: %s", what, payload)
+		t.Fatalf("%s 回显了凭据明文（《数据从哪里来》）: %s", what, payload)
 	}
 	for _, key := range []string{`"claim_code"`, `"token"`, `"token_hash"`, `"code_hash"`} {
 		if bytes.Contains(payload, []byte(key)) {
@@ -1104,7 +1104,7 @@ func w3RunFinishedAt(t *testing.T, conn *pgx.Conn, runID string) time.Time {
 	return finished.UTC()
 }
 
-// w3RunFact 读取一次插件同步运行行的终态/计数（07 §3.5 plugin_sync_runs）。
+// w3RunFact 读取一次插件同步运行行的终态/计数（《数据长什么样》 plugin_sync_runs）。
 func w3RunFact(t *testing.T, conn *pgx.Conn, runID string) (status, reason string, fetched, remote int64) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

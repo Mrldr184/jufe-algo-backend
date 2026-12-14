@@ -1,6 +1,6 @@
 package main
 
-// Generated-router request error mapping (08 §1.5: every 4xx is problem+json).
+// Generated-router request error mapping (《统计怎么算》: every 4xx is problem+json).
 //
 // oapi-codegen reports request failures through two different hooks:
 //   - body decoding  -> StrictHTTPServerOptions.RequestErrorHandlerFunc, which

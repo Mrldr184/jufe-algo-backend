@@ -1,4 +1,4 @@
-// Package app holds the OJI binding use cases (08 §2.6).
+// Package app holds the OJI binding use cases (《用户与登录》).
 //
 // It owns the oj schema writes for platform_accounts / sync_states. Cross-domain
 // deletions (unbind) go through the injected OJD purger port (DataPurger).
@@ -53,16 +53,16 @@ type Repo interface {
 	EnsureSyncState(ctx context.Context, userID, platform, mode string) error
 	GetSyncState(ctx context.Context, userID, platform string) (SyncState, error)
 	MarkPendingFullSync(ctx context.Context, userID, platform string) error
-	// Delete removes the binding and its sync_states row (unbind, 08 §2.6-3).
+	// Delete removes the binding and its sync_states row (unbind, 《用户与登录》).
 	Delete(ctx context.Context, account Account) error
 	// DeletePluginData removes the four plugin tables of one (user, platform) pair in
-	// the caller's transaction (unbind, 08 §2.6-3) and reports how many authorization
+	// the caller's transaction (unbind, 《用户与登录》) and reports how many authorization
 	// rows it removed (unbind audit detail).
 	DeletePluginData(ctx context.Context, userID, platform string) (int64, error)
 }
 
 // DataPurger removes the OJD rows of one (user, platform) pair (implemented by OJD's
-// repo, 08 §2.6-3). It resolves the ambient transaction from ctx, so the unbind stays
+// repo, 《用户与登录》). It resolves the ambient transaction from ctx, so the unbind stays
 // one unit of work; zero rows purged is success (idempotent). The returned count is
 // the number of deleted submission rows, recorded in the unbind audit row.
 type DataPurger interface {
@@ -70,7 +70,7 @@ type DataPurger interface {
 }
 
 // BindSyncEnqueuer enqueues the first full sync of a freshly bound server-scraped
-// platform (W7-R59, 08 §2.6-4). Implemented by *ServerSync, so the binding use case
+// platform (W7-R59, 《用户与登录》). Implemented by *ServerSync, so the binding use case
 // reuses the one "business row + River job in the same transaction" path instead of
 // opening a second enqueue route; (false, nil) means an active job already exists and
 // is an idempotent no-op, never a failure.
@@ -112,5 +112,5 @@ var ErrBindingExists = problem.ErrConflict(problem.AlreadyExists, "该平台已�
 // never a 500 (I-169).
 var ErrBindingConflict = problem.ErrConflict(problem.AlreadyExists, "平台账号冲突，请检查后重试。")
 
-// ErrTeacherForbidden: teachers have no OJ binding (08 §2.6-1).
+// ErrTeacherForbidden: teachers have no OJ binding (《用户与登录》).
 var ErrTeacherForbidden = problem.ErrForbidden("教师账号不绑定 OJ 账号。")

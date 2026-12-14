@@ -1,6 +1,6 @@
 package arch_test
 
-// W1-B22 + W1-B28 — executable architecture gates (03 §3.3 G1~G6).
+// W1-B22 + W1-B28 — executable architecture gates (《测试怎么做》 G1~G6).
 //
 // Split into three kinds of test:
 //   · TestG1..TestG6      — the real gate on this repository (must pass).
@@ -431,7 +431,7 @@ func TestG5ViolationForeignUploadDir(t *testing.T) {
 // ───────────────────────── G6: code health (reuses test/hygiene rules) ─────────────────────────
 
 // TestG6HandlerLineBudget covers the one budget test/hygiene does not own:
-// 附录 I:23 handler ≤80 行. The 400/60/time.Now/init rules are covered there and are
+// 《测试怎么做》:23 handler ≤80 行. The 400/60/time.Now/init rules are covered there and are
 // intentionally NOT re-implemented here.
 func TestG6HandlerLineBudget(t *testing.T) {
 	fset := token.NewFileSet()

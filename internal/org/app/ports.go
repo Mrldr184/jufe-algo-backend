@@ -142,7 +142,7 @@ type RosterImportRepo interface {
 //
 // It is an ALIAS, not a copy: the data source is IAM, so ORG must not own a second
 // structurally identical struct that can drift (same lesson as the student-number
-// rule). Visibility per 08 §0.1 lives in IAM's projection: no student_id.
+// rule). Visibility per 《权限与可见性》 lives in IAM's projection: no student_id.
 type UserSummary = iamapp.UserSummary
 
 // UserReader loads user summaries by id (implemented by IAM).

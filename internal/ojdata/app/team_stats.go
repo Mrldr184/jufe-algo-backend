@@ -1,6 +1,6 @@
 package app
 
-// Team statistics (W3b-02, 08 §1.2 team_stats + §4 #3).
+// Team statistics (W3b-02, 《统计怎么算》 team_stats  #3).
 //
 // Data path: TEAM identity/membership comes from the TEAM domain; per-member AC
 // and this-week AC come from the ranking read model (RankTeam SQL) so the numbers

@@ -1,6 +1,6 @@
 package w5_test
 
-// 内容域（CNT）独立测试：从 08 §2.14/§0.1、07 §3.9 与 private.yaml 的
+// 内容域（CNT）独立测试：从 《文化与公告》、《数据长什么样》 与 private.yaml 的
 // bulletins/conversations/broadcasts 段推导。覆盖公告必填与物理删除、私信
 // pair 唯一与并发 get-or-create、非参与者 404、已读幂等、群发异步 fan-out。
 
@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-// TestContentBulletinValidation covers 08 §2.14-1 and private.yaml bulletins:
+// TestContentBulletinValidation covers 《文化与公告》 and private.yaml bulletins:
 // content_md is mandatory (400), title is bounded (400), list hides the body,
 // delete is physical and a repeat delete is 404, students cannot write.
 func TestContentBulletinValidation(t *testing.T) {
@@ -21,7 +21,7 @@ func TestContentBulletinValidation(t *testing.T) {
 	teacher := s.seedUser(t, "TEACHER", "公告教师", "cnt_bul_teacher", nil).String()
 	student := s.seedUser(t, "STUDENT", "公告学生", "cnt_bul_student", nil).String()
 
-	// content_md 空白 → 400（07 §3.9 NOT NULL；08 §2.14-1 必填）。
+	// content_md 空白 → 400（《数据长什么样》 NOT NULL；《文化与公告》 必填）。
 	requireProblem(t, s.doJSON(t, http.MethodPost, "/api/bulletins", teacher, map[string]any{
 		"title": "标题", "content_md": "",
 	}), http.StatusBadRequest, "INVALID_ARGUMENT")
@@ -79,7 +79,7 @@ func TestContentBulletinValidation(t *testing.T) {
 		http.StatusNotFound, "NOT_FOUND")
 }
 
-// TestContentConversationPair covers 08 §2.14-2, 07 §3.9 and private.yaml
+// TestContentConversationPair covers 《文化与公告》, 《数据长什么样》 and private.yaml
 // conversations: normalized pair uniqueness (A→B and B→A are one conversation),
 // concurrent get-or-create yields exactly one row, non-participants get 404,
 // peer=self is 422, blank/oversized bodies are 422.
@@ -169,7 +169,7 @@ func TestContentConversationPair(t *testing.T) {
 		map[string]any{"body": strings.Repeat("长", 2001)}), http.StatusUnprocessableEntity, "UNPROCESSABLE")
 }
 
-// TestContentConversationRead covers 08 §2.14-2 read semantics: unread counts are
+// TestContentConversationRead covers 《文化与公告》 read semantics: unread counts are
 // receiver-scoped, marking read is idempotent, and the preview/summary are
 // computed server-side.
 func TestContentConversationRead(t *testing.T) {
@@ -243,7 +243,7 @@ func TestContentConversationRead(t *testing.T) {
 	}
 }
 
-// TestContentBroadcastFanOut covers 08 §2.14-3 and private.yaml broadcasts:
+// TestContentBroadcastFanOut covers 《文化与公告》 and private.yaml broadcasts:
 // 202 + Location + Retry-After, asynchronous fan-out writes exactly one delivery
 // per ACTIVE user (including the author), retries are idempotent, read is
 // idempotent, and non-recipients / non-staff are rejected.
@@ -296,7 +296,7 @@ func TestContentBroadcastFanOut(t *testing.T) {
 		t.Fatalf("deliveries after fan-out = %d, want 3 (author + 2 active students)", count)
 	}
 	if count := s.countRows(t, "SELECT count(*) FROM content.broadcast_deliveries WHERE broadcast_id = $1 AND user_id = $2", broadcastID, author); count != 1 {
-		t.Fatalf("author delivery = %d, want 1（08 §2.14-3 每位 ACTIVE 用户，含作者）", count)
+		t.Fatalf("author delivery = %d, want 1（《文化与公告》 每位 ACTIVE 用户，含作者）", count)
 	}
 	if count := s.countRows(t, "SELECT count(*) FROM content.broadcast_deliveries WHERE broadcast_id = $1 AND user_id = $2", broadcastID, inactive); count != 0 {
 		t.Fatalf("DISABLED user delivery = %d, want 0", count)

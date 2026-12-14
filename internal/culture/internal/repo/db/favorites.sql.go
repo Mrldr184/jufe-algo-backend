@@ -25,7 +25,7 @@ type AddFavoriteParams struct {
 
 // CUL 文章收藏（culture.favorites，PK(article_id,user_id)）。
 // 与 likes 同口径：toggle 幂等，计数由 service 在事务内 ±1。
-// 语义来源：08 §2.13 #3。
+// 语义来源：《文化与公告》 #3。
 func (q *Queries) AddFavorite(ctx context.Context, arg AddFavoriteParams) (int64, error) {
 	result, err := q.db.Exec(ctx, addFavorite, arg.ArticleID, arg.UserID)
 	if err != nil {
@@ -38,7 +38,7 @@ const deleteFavoritesByUser = `-- name: DeleteFavoritesByUser :execrows
 DELETE FROM culture.favorites WHERE user_id = $1::uuid
 `
 
-// 删号 CUL Purger：只删收藏行（08 §2.18）。
+// 删号 CUL Purger：只删收藏行（《用户与登录》）。
 func (q *Queries) DeleteFavoritesByUser(ctx context.Context, userID uuid.UUID) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteFavoritesByUser, userID)
 	if err != nil {

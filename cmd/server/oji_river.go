@@ -4,7 +4,7 @@ package main
 //
 // 领域（internal/oji/app）只认窄接口；这里：
 //   · 用 *river.Client[pgx.Tx] 实现 app.SyncEnqueuer，并**强制要求调用方已经在事务里**
-//     （08 §2.7-1：业务表 + 入队同一事务）：InsertTx 从 ctx 取 ambient pgx.Tx，没有事务
+//     （《数据从哪里来》：业务表 + 入队同一事务）：InsertTx 从 ctx 取 ambient pgx.Tx，没有事务
 //     直接报错，绝不退化成两个事务；失败向上抛错 → 调用方回滚 → oj.sync_jobs 不留痕。
 //   · 把周期作业（过期清理 / 到期扫描 / 补投 / 赛历）与 worker 注册进共享 worker set。
 //
@@ -51,7 +51,7 @@ const (
 )
 
 // ojiSyncArgs carries the oj.sync_jobs id into the worker. Only the id is trusted:
-// the worker re-reads the row (08 §2.7-2「以 job 行为准，不信 payload」).
+// the worker re-reads the row (《数据从哪里来》「以 job 行为准，不信 payload」).
 type ojiSyncArgs struct {
 	JobID    string  `json:"job_id" river:"unique"`
 	UserID   string  `json:"user_id"`
@@ -116,7 +116,7 @@ func (e *ojiSyncEnqueuer) InsertTx(ctx context.Context, envelope app.SyncJobEnve
 	ambient, ok := tx.FromContext(ctx)
 	if !ok {
 		// Hard failure: a missing transaction would silently split the write in two.
-		return 0, fmt.Errorf("oji: enqueue requires an ambient transaction (08 §2.7-1)")
+		return 0, fmt.Errorf("oji: enqueue requires an ambient transaction (《数据从哪里来》)")
 	}
 	if e.client == nil {
 		return 0, fmt.Errorf("oji: river client is not configured")
@@ -150,7 +150,7 @@ type ojiSyncRunner interface {
 	RunJob(ctx context.Context, jobID string) error
 	ScanDue(ctx context.Context) (int, error)
 	RescanQueued(ctx context.Context) (int, error)
-	// RefreshSources probes upstream freshness once per scan round (08 §2.7-8).
+	// RefreshSources probes upstream freshness once per scan round (《数据从哪里来》).
 	RefreshSources(ctx context.Context) error
 }
 
@@ -221,7 +221,7 @@ type ojiScanWorker struct {
 
 // Work runs one due-account scan; the active unique key makes it idempotent.
 //
-// 上游新鲜度探测搭这一轮（08 §2.7-8）：扫描是每小时固定发生的周期事件，
+// 上游新鲜度探测搭这一轮（《数据从哪里来》）：扫描是每小时固定发生的周期事件，
 // 而作业是否到期取决于用户数据——探测跟着扫描走才不会被「成功的空抓取」饿死。
 // 两件事互相独立：探测失败不跳过建单，建单失败也不吞掉探测错误。
 func (w *ojiScanWorker) Work(ctx context.Context, _ *river.Job[ojiScanArgs]) error {

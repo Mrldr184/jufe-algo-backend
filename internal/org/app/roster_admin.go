@@ -1,6 +1,6 @@
 package app
 
-// Roster browse/correct/delete use cases (08 §2.4).
+// Roster browse/correct/delete use cases (《班级与名单》).
 //
 // The roster (org.students) is the single source of names and placements, so the
 // admin needs three things after a bad import: see the affected rows, fix one row,
@@ -43,7 +43,7 @@ type RosterAdminDeps struct {
 // RosterAdminService is the roster browse/correct/delete use case.
 //
 // Writes of org.students' class columns and org.memberships go through
-// PlacementService (the single writer, 07 §3.3); the repos are only read here.
+// PlacementService (the single writer, 《数据长什么样》); the repos are only read here.
 type RosterAdminService struct {
 	placement   *PlacementService
 	students    StudentRepo

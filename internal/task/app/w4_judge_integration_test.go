@@ -2,7 +2,7 @@
 
 package app_test
 
-// W4 独立测试（C1）· A 判定矩阵（真 PG + 真 OJD JudgeSource，06 W4-04 / 08 §2.11-2/3/9）。
+// W4 独立测试（C1）· A 判定矩阵（真 PG + 真 OJD JudgeSource，06 W4-04 / 《任务》/3/9）。
 //
 // 本文件锁「上层聚合 + 生产 SQL 端口」的接缝：
 //   · PROBLEM 生涯 AC（布置前也算）/ 不同平台同 key 不算；
@@ -111,7 +111,7 @@ func TestW4JudgeMatrixIntegration(t *testing.T) {
 		requireProblem(t, err, problem.PermissionDenied, 403)
 	}
 	if _, err := stack.Service.Statistics(ctx, alice, taskID); err == nil {
-		t.Fatal("student statistics must be forbidden (08 §0.1 task.stats_export)")
+		t.Fatal("student statistics must be forbidden (《权限与可见性》 task.stats_export)")
 	} else {
 		requireProblem(t, err, problem.PermissionDenied, 403)
 	}

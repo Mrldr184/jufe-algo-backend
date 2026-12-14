@@ -44,7 +44,7 @@ func (f *fakeQuerier) QueryRow(ctx context.Context, sql string, args ...any) pgx
 	return f.row
 }
 
-// TestTokenHashIsStableHex pins the platform.sessions primary key format (07 §3.1).
+// TestTokenHashIsStableHex pins the platform.sessions primary key format (《数据长什么样》).
 func TestTokenHashIsStableHex(t *testing.T) {
 	first := session.TokenHash("abc")
 	second := session.TokenHash("abc")

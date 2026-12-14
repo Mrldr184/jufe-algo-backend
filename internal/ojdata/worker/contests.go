@@ -1,7 +1,7 @@
 package worker
 
 // Contest backfill periodic job: materialize ojdata.contests / contest_participations
-// from the platform calendar and the stored submissions (08 §2.16「参赛记录来源」).
+// from the platform calendar and the stored submissions (《数据从哪里来》「参赛记录来源」).
 // RunOnStart gives a fresh deployment the first pass immediately; the job is
 // idempotent (guarded inserts + guarded rank upsert), so replay is safe.
 

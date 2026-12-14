@@ -26,7 +26,7 @@ type AddLikeParams struct {
 // CUL 文章点赞（culture.likes，PK(article_id,user_id)）。
 // toggle 幂等：Add 用 ON CONFLICT DO NOTHING，Remove 按影响行数判断是否真的取消；
 // 计数 ±1 只在影响行数为 1 时由 service 调用 articles.sql 的 Inc/Dec。
-// 语义来源：08 §2.13 #3。
+// 语义来源：《文化与公告》 #3。
 func (q *Queries) AddLike(ctx context.Context, arg AddLikeParams) (int64, error) {
 	result, err := q.db.Exec(ctx, addLike, arg.ArticleID, arg.UserID)
 	if err != nil {
@@ -39,7 +39,7 @@ const deleteLikesByUser = `-- name: DeleteLikesByUser :execrows
 DELETE FROM culture.likes WHERE user_id = $1::uuid
 `
 
-// 删号 CUL Purger：只删点赞行，文章保留 author_name 快照（08 §2.18）。
+// 删号 CUL Purger：只删点赞行，文章保留 author_name 快照（《用户与登录》）。
 func (q *Queries) DeleteLikesByUser(ctx context.Context, userID uuid.UUID) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteLikesByUser, userID)
 	if err != nil {

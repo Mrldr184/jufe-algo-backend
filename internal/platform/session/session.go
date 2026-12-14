@@ -2,7 +2,7 @@
 // the PostgreSQL Store (token hashes in platform.sessions), session_version
 // enforcement, expiry cleanup, and the token helper in this file.
 //
-// The cookie shape is fixed by ADR-001 / 00 §5.4 (HttpOnly, SameSite=Lax, Path=/,
+// The cookie shape is fixed by ADR-001 / 《接口怎么走》 (HttpOnly, SameSite=Lax, Path=/,
 // no Domain) and stays a browser-session cookie by default; ADR-030 adds the opt-in
 // "remember me" variant (persistent cookie, 7 day idle / 30 day absolute).
 package session
@@ -17,7 +17,7 @@ import (
 const DefaultCookieName = "jufe_sid"
 
 // NewToken returns a 32-byte crypto/rand token as lowercase hex, matching the
-// session/CSRF token rule in 00 §5.4 (32B random, no HMAC/SESSION_SECRET).
+// session/CSRF token rule in 《接口怎么走》 (32B random, no HMAC/SESSION_SECRET).
 func NewToken() (string, error) {
 	var raw [32]byte
 	if _, err := rand.Read(raw[:]); err != nil {

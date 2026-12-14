@@ -4,8 +4,8 @@ package api_test
 //
 // 真实二进制（cmd/server serve）+ 真 PostgreSQL + 真会话/CSRF。期望来源：
 //   - private.yaml#deleteTask（confirm_title 必填、204、404、422、**无 409**）；
-//   - 01b §6（权限：创建者本人或 ADMIN；助教/教师仅本人创建；ARCHIVED 可删）、§7.3（错误码）；
-//   - 08 §2.11 / §2.15-2（导出引用与 TARGET_UNAVAILABLE 兜底）。
+//   - 01b §6（权限：创建者本人或 ADMIN；助教/教师仅本人创建；ARCHIVED 可删）（错误码）；
+//   - 《任务》（导出引用与 TARGET_UNAVAILABLE 兜底）。
 
 import (
 	"context"
@@ -211,7 +211,7 @@ func TestQADeleteTaskPermissionsAndArchived(t *testing.T) {
 	requireW4Status(t, resp, payload, http.StatusNoContent)
 
 	// 学生建的个人任务：同班同学 403；创建者本人 204。
-	// 题项必须是学生能创建的类型：MANUAL 是 staff-only（08 §2.11），
+	// 题项必须是学生能创建的类型：MANUAL 是 staff-only（《任务》），
 	// 而题项类型与「创建者可删」的权限断言无关，故这里用 PROBLEM。
 	studentTask, _ := f.createTask(t, "leader", "QA-PERM-STUDENT",
 		[]map[string]any{w4UserTarget(f.users.leader)}, []map[string]any{w4ProblemItem()})

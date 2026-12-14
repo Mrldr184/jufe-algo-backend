@@ -1,6 +1,6 @@
 package worker
 
-// Orphan asset GC loop (08 §2.13-4).
+// Orphan asset GC loop (《文化与公告》).
 //
 // Same shape as platform/session.RunCleanup: a blocking loop owned by cmd/server, no
 // init() and no package-level state. River is not needed — the sweep is a single

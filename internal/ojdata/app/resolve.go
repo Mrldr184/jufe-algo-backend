@@ -1,6 +1,6 @@
 package app
 
-// ProblemsResolve: pure ojkit parsing, no DB (08 §2.23 / contract description).
+// ProblemsResolve: pure ojkit parsing, no DB (《用户与登录》 / contract description).
 
 import (
 	"context"
@@ -68,7 +68,7 @@ func splitText(text string) []string {
 	fields := strings.Fields(text)
 	out := make([]string, 0, len(fields))
 	for _, field := range fields {
-		field = strings.Trim(field, "，。；,;()（）[]【】")
+		field = strings.Trim(field, "，。；,;()[]【】")
 		if field != "" {
 			out = append(out, field)
 		}

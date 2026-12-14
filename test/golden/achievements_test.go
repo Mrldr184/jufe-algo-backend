@@ -1,6 +1,6 @@
 package golden_test
 
-// W3b-07 — achievements API golden (appendix G, 08 §1.3).
+// W3b-07 — achievements API golden (appendix G, 《成就规则目录》).
 //
 // 48 items in registry order, hidden+locked items must not leak target/condition,
 // and the seeded unlock rows are reproduced with their progress/source/timestamps.
@@ -53,7 +53,7 @@ func TestAchievementsGolden(t *testing.T) {
 	stack.assertGoldenJSON(t, body, "achievements.json")
 }
 
-// TestAchievementsHiddenLockedDoNotLeakCondition is the explicit 08 §1.3-4
+// TestAchievementsHiddenLockedDoNotLeakCondition is the explicit 《成就规则目录》
 // assertion: the 13 hidden badges must be hidden by key, and hidden+locked items
 // expose neither target nor description nor progress.
 func TestAchievementsHiddenLockedDoNotLeakCondition(t *testing.T) {
@@ -141,7 +141,7 @@ func TestAchievementsUnlocksMatchSeed(t *testing.T) {
 
 // TestAchievementsLockedProgressIsCurrent 断言未解锁项的进度是「当前事实算出来的值」，
 // 不再恒为 0；已解锁项仍只认库里的 progress（判别样本：ten-ac 库里 5 vs 现算 10）。
-// 期望值推导见 testdata/NOTES.md §8。
+// 期望值推导见 testdata/NOTES.md。
 func TestAchievementsLockedProgressIsCurrent(t *testing.T) {
 	stack := requireStack(t)
 	response := stack.getAchievements(t)

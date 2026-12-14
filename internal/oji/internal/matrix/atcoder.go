@@ -1,6 +1,6 @@
 package matrix
 
-// AtCoder matrix sources (08 §2.16-3).
+// AtCoder matrix sources (《数据从哪里来》).
 //
 // AtCoder has no contest-wide standings endpoint usable anonymously, so the site
 // is split in two independent caches:

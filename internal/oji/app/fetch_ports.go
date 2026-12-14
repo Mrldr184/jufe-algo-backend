@@ -32,7 +32,7 @@ type FetcherRegistry map[string]PlatformFetcher
 
 // NewFetcherRegistry indexes fetchers by upper-cased platform code. The stored enum
 // and the fetchers' PascalCase names differ only in case, so upper-casing is the
-// whole mapping (07 §3.5 platform CHECK vs ojekit's canonical spelling).
+// whole mapping (《数据长什么样》 platform CHECK vs ojekit's canonical spelling).
 func NewFetcherRegistry(fetchers ...PlatformFetcher) FetcherRegistry {
 	registry := make(FetcherRegistry, len(fetchers))
 	for _, fetcher := range fetchers {
@@ -89,14 +89,14 @@ type QueuedJobSource interface {
 	ClaimQueuedWithoutRiver(ctx context.Context, limit int) ([]SyncJob, error)
 }
 
-// OJDIngest applies one fetched batch to the OJD read model (08 §2.5). Implemented by
+// OJDIngest applies one fetched batch to the OJD read model (《班级与名单》). Implemented by
 // ojdata/app.IngestService: it opens/reuses the ambient transaction, so the pipeline's
-// ingest + sync_states + job write commit together (08 §2.7-2).
+// ingest + sync_states + job write commit together (《数据从哪里来》).
 type OJDIngest interface {
 	Ingest(ctx context.Context, input ojdataapp.IngestInput) (ojdataapp.IngestResult, error)
 }
 
-// CalendarFetcher is one platform's contest-calendar reader (08 §2.16).
+// CalendarFetcher is one platform's contest-calendar reader (《数据从哪里来》).
 //
 // Implementations: internal/oji/internal/calendar (CodeForces/AtCoder/LeetCode).
 type CalendarFetcher interface {
@@ -104,7 +104,7 @@ type CalendarFetcher interface {
 	Fetch(ctx context.Context) ([]calendar.Contest, error)
 }
 
-// CalendarSink upserts fetched calendar rows and never deletes them (08 §2.16-2).
+// CalendarSink upserts fetched calendar rows and never deletes them (《数据从哪里来》).
 // Implemented by ojdata/app.ContestService (it owns the ojdata schema).
 type CalendarSink interface {
 	UpsertCalendar(ctx context.Context, entries []ojdataapp.CalendarEntry) error

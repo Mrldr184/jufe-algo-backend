@@ -5,7 +5,7 @@ package domain
 
 import "fmt"
 
-// Code is the closed vocabulary of CNT rule failures (00 §5.3).
+// Code is the closed vocabulary of CNT rule failures (《接口怎么走》).
 type Code string
 
 const (

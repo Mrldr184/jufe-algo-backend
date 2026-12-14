@@ -1,5 +1,5 @@
 // Class rules (W2-09): type/name validation, uniqueness shape and the
-// archive/restore/merge invariants from 08 §2.5.
+// archive/restore/merge invariants from 《班级与名单》
 
 package domain
 
@@ -9,7 +9,7 @@ import (
 	"unicode/utf8"
 )
 
-// Class types and statuses mirroring the CHECK constraints in 07 §3.3.
+// Class types and statuses mirroring the CHECK constraints in 《数据长什么样》
 const (
 	ClassTypeAdmin    = "ADMIN"
 	ClassTypeElective = "ELECTIVE"
@@ -50,7 +50,7 @@ func ValidateClassType(raw string) (string, error) {
 	}
 }
 
-// ValidateClassName trims and validates the 1..128 rune rule (07 §3.3).
+// ValidateClassName trims and validates the 1..128 rune rule (《数据长什么样》).
 func ValidateClassName(raw string) (string, error) {
 	name := strings.TrimSpace(raw)
 	if name == "" {
@@ -80,7 +80,7 @@ type ClassRefs struct {
 }
 
 // CheckArchiveRefs blocks archiving a class that is still referenced by roster
-// students or claimed members (08 §2.5 #2: 409, transfer or merge first).
+// students or claimed members (《班级与名单》 #2: 409, transfer or merge first).
 // Both counts matter: a class full of unclaimed students cannot be archived,
 // otherwise those students could never claim again.
 func CheckArchiveRefs(refs ClassRefs) error {
@@ -91,14 +91,14 @@ func CheckArchiveRefs(refs ClassRefs) error {
 	return nil
 }
 
-// CheckMerge validates a class merge (08 §2.5 #3):
+// CheckMerge validates a class merge (《班级与名单》 #3):
 // same type, target ACTIVE, source != target.
 func CheckMerge(source, target Class) error {
 	if source.ID == target.ID {
 		return FailedPrecondition("源班级与目标班级不能相同")
 	}
 	if !source.IsActive() {
-		// 已归档的源班不能再次合并（重复合并 -> 409，08 §2.5 #3）。
+		// 已归档的源班不能再次合并（重复合并 -> 409，《班级与名单》 #3）。
 		return FailedPrecondition("源班级已归档，不能再次合并")
 	}
 	if source.Type != target.Type {
@@ -111,14 +111,14 @@ func CheckMerge(source, target Class) error {
 }
 
 // CheckDelete blocks physical deletion; classes are archived instead
-// (08 §2.5 #2). Kept as an explicit rule so a future "hard delete" endpoint
+// (《班级与名单》 #2). Kept as an explicit rule so a future "hard delete" endpoint
 // cannot be added without touching this decision.
 func CheckDelete() error {
 	return FailedPrecondition("班级只能归档（status=ARCHIVED），不支持物理删除")
 }
 
 // RestoreDecision reports whether creating a class with the same (type, name)
-// should revive the ARCHIVED row instead of inserting a new one (08 §2.5 #1).
+// should revive the ARCHIVED row instead of inserting a new one (《班级与名单》 #1).
 func RestoreDecision(existing *Class) (restore bool) {
 	return existing != nil && !existing.IsActive()
 }

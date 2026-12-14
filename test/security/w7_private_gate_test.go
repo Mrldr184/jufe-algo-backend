@@ -6,7 +6,7 @@ package security_test
 // the session_version gap once hid. These cases go through httpapi.NewRouterPlatform
 // (the production constructor) and pin two facts:
 //   - the private tree has a default login gate (anonymous GET/POST -> 401);
-//   - CSRF runs BEFORE session_version (00 §3.3): a stale session that also lacks
+//   - CSRF runs BEFORE session_version (《代码怎么组织》): a stale session that also lacks
 //     X-CSRF-Token fails with 403 CSRF_FAILED, while the same request with a correct
 //     token reaches the version check and fails with 401 UNAUTHENTICATED.
 

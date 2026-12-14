@@ -1,6 +1,6 @@
 package main
 
-// Cross-domain adapters for the EXP module (03 §1.7 single composition root).
+// Cross-domain adapters for the EXP module (《代码怎么组织》 single composition root).
 //
 // Every domain exposes its OWN narrow projection types (iam/app.UserSummary,
 // org/app.ClassBrief, ojdata/app.ExportRow ...), so the composition root maps
@@ -41,7 +41,7 @@ func (a iamIdentityAdapter) GetUsersByIDs(ctx context.Context, userIDs []string)
 	return out, nil
 }
 
-// GetExportIdentities projects the file-name identities (学号/姓名 only, 08 §2.15 #8).
+// GetExportIdentities projects the file-name identities (学号/姓名 only, 《导出》 #8).
 func (a iamIdentityAdapter) GetExportIdentities(ctx context.Context,
 	userIDs []string) (map[string]exportapp.ExportIdentity, error) {
 	identities, err := a.reader.GetExportIdentities(ctx, userIDs)
@@ -94,7 +94,7 @@ func (a orgReaderAdapter) GetUserOrg(ctx context.Context, userID string) (export
 }
 
 // submissionAdapter implements export/app.SubmissionSource on OJD's read model
-// (real rows only; the zero-fake-row rule lives in OJD, 08 §2.15 #5).
+// (real rows only; the zero-fake-row rule lives in OJD, 《导出》 #5).
 type submissionAdapter struct {
 	service *ojdataapp.ExportService
 }
@@ -151,7 +151,7 @@ func (a teamSourceAdapter) ListTeamMembers(ctx context.Context, teamID string) (
 // taskSourceAdapter implements export/app.TaskSource on TASK's Reader.
 //
 // TASK's Reader already returns snapshot membership for ARCHIVED tasks, so the
-// export gets 08 §2.11-4 semantics without reading task.* itself.
+// export gets 《任务》 semantics without reading task.* itself.
 type taskSourceAdapter struct {
 	reader *taskmodule.Reader
 }
@@ -168,7 +168,7 @@ func (a taskSourceAdapter) TaskBrief(ctx context.Context, taskID string) (export
 	}
 	title := brief.Title
 	if brief.Status == "ARCHIVED" {
-		// 08 §2.11-4: an archived export reads the frozen title from the snapshot,
+		// 《任务》: an archived export reads the frozen title from the snapshot,
 		// not the live row. TaskMembers below already returns frozen membership.
 		if snapshot, ok, snapErr := a.reader.TaskSnapshot(ctx, taskID); snapErr != nil {
 			return exportapp.TaskBrief{}, false, snapErr

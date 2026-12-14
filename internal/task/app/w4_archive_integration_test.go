@@ -2,7 +2,7 @@
 
 package app_test
 
-// W4 独立测试（C1）· B 归档/快照/只读/PATCH（06 W4-05 / 08 §2.11-4、§6-3；07 §3.7、§4-6）。
+// W4 独立测试（C1）· B 归档/快照/只读/PATCH（06 W4-05 / 《任务》；《数据长什么样》）。
 //
 // 覆盖：快照结构齐全、仅 ACTIVE→ARCHIVED、重复归档 409、归档后
 // statistics/progress/target-summary/Get 只读快照（新增 AC/转班/退队不改数字）、
@@ -90,7 +90,7 @@ func TestW4ArchiveSnapshotStructure(t *testing.T) {
 		t.Fatalf("archive rows = %d, want 1", count)
 	}
 
-	// T-B01: the frozen document must carry every 07 §3.7 key.
+	// T-B01: the frozen document must carry every 《数据长什么样》 key.
 	var document map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &document); err != nil {
 		t.Fatalf("decode snapshot: %v", err)
@@ -137,7 +137,7 @@ func TestW4ArchiveSnapshotStructure(t *testing.T) {
 			}
 		case taskdomain.ItemTypeManual:
 			manualItems++
-			// Manual item is frozen with checked_by count 1 (07 §3.7 progress).
+			// Manual item is frozen with checked_by count 1 (《数据长什么样》 progress).
 			if item.Progress.Done != 1 || item.Progress.Checked != 1 {
 				t.Fatalf("manual item progress = %+v, want done=1 checked=1", item.Progress)
 			}

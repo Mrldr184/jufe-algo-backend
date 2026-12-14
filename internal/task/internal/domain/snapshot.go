@@ -7,10 +7,10 @@ import (
 )
 
 // Snapshot is the frozen archive payload stored in task.task_archives.snapshot
-// (07 §3.7). It is the ONLY source for ARCHIVED statistics/progress/summary:
+// (《数据长什么样》). It is the ONLY source for ARCHIVED statistics/progress/summary:
 // no re-judging and no member re-resolution happens after archiving (R-W4-4).
 //
-// Structure: the 07 §3.7 keys (archived_at/algorithm_version/targets/members/
+// Structure: the 《数据长什么样》 keys (archived_at/algorithm_version/targets/members/
 // items/totals) plus task identity (task) and per-member detail
 // (member_progress) — the latter is required because the archived progress
 // endpoint must answer "did user X finish item Y" from the snapshot alone.

@@ -1,6 +1,6 @@
 package app_test
 
-// 插件同步会话 TTL 清理用例（08 §2.9-4）：过期会话终止 + 其 RUNNING 审计行收尾。
+// 插件同步会话 TTL 清理用例（《数据从哪里来》）：过期会话终止 + 其 RUNNING 审计行收尾。
 //
 // 纯 fake 端口，覆盖四条行为：过期终止、运行行终态+原因、重复执行幂等、未过期不动；
 // 真实 SQL/并发由 w3c_plugin_expire_integration_test.go（真 PG）覆盖。

@@ -52,14 +52,14 @@ type w4Fixture struct {
 // 才能让组合根通过校验——这也顺带证明了「发布时一次性迁移」的链路可用。
 func newW4Database(t *testing.T) (string, *pgx.Conn) {
 	t.Helper()
-	dsn := testutil.NewTestDatabase(t) // 无 DSN 时在此 skip（04 §9）
+	dsn := testutil.NewTestDatabase(t) // 无 DSN 时在此 skip（《测试怎么做》）
 	bin := testutil.Binary(t)
 	root := testutil.ModuleRoot(t)
 	testutil.MigrateDatabase(t, bin, root, dsn)
 	return dsn, testutil.Connect(t, dsn)
 }
 
-// seedW4Base 写入两条链路共用的账号与班级（08 §0.1 角色：教师/管理员/助教/学生）。
+// seedW4Base 写入两条链路共用的账号与班级（《权限与可见性》 角色：教师/管理员/助教/学生）。
 //
 // 账号全部 ACTIVE + password_changed_at 非空：后者是强制改密网关的判据
 // （password_changed_at IS NULL 的账号访问私有接口会被 403 挡住），夹具必须绕开它，
@@ -101,7 +101,7 @@ func seedW4Base(t *testing.T, conn *pgx.Conn) w4Fixture {
 
 	// 一个行政班（任务对象，成员=学生甲乙）+ 一个选班（助教范围判据）。
 	// 助教「本人选班班」= 助教 memberships.elective_class_id 指向的班级；学生甲乙也在这个
-	// 选班里，所以助教可以对他们做人工确认（08 §0.1 task.manual_check）。
+	// 选班里，所以助教可以对他们做人工确认（《权限与可见性》 task.manual_check）。
 	w4Exec(t, conn, `INSERT INTO org.classes (id, type, name, status) VALUES ($1::uuid, 'ADMIN', $2, 'ACTIVE')`,
 		fx.classAdmin, "W4-E2E-软工2401")
 	w4Exec(t, conn, `INSERT INTO org.classes (id, type, name, status) VALUES ($1::uuid, 'ELECTIVE', $2, 'ACTIVE')`,
@@ -152,7 +152,7 @@ func w4DBCount(t *testing.T, conn *pgx.Conn, query string, args ...any) int {
 	return int(value)
 }
 
-// w4CareerSolvedFromDB 按 08 §1 口径直接读视图（用于交叉验证排行榜分数）：
+// w4CareerSolvedFromDB 按 《统计怎么算》 口径直接读视图（用于交叉验证排行榜分数）：
 // 生涯已解决题数 = sum(v_platform_totals.solved)；力扣部分已由视图按快照夹取。
 func w4CareerSolvedFromDB(t *testing.T, conn *pgx.Conn, userID string) int {
 	t.Helper()
@@ -187,7 +187,7 @@ func w4InsertPlatformSnapshot(t *testing.T, conn *pgx.Conn, userID, platform str
 		userID, platform, observedAt.UTC(), totalAC, acSubmits, totalSubmits)
 }
 
-// w4WeekStart 返回 Asia/Shanghai 本周一 00:00 的时刻（08 §1 week_ac 窗口左端）。
+// w4WeekStart 返回 Asia/Shanghai 本周一 00:00 的时刻（《统计怎么算》 week_ac 窗口左端）。
 func w4WeekStart(now time.Time) time.Time {
 	shanghai := time.FixedZone("Asia/Shanghai", 8*60*60)
 	local := now.In(shanghai)

@@ -1,5 +1,5 @@
 // Package atcoder implements the AtCoder server-side fetcher through the
-// atcoder-api v3 user/submissions JSON endpoint (08 §5.1).
+// atcoder-api v3 user/submissions JSON endpoint (《数据从哪里来》).
 //
 // The endpoint is time based: from_second is an inclusive lower bound on
 // epoch_second and at most 500 submissions are returned per call. A full
@@ -25,7 +25,7 @@ import (
 	"jufe-algo/internal/ojkit"
 )
 
-// platformName is the canonical platform code stored by OJD (07 §3.6).
+// platformName is the canonical platform code stored by OJD (《数据长什么样》).
 const platformName = string(ojkit.AtCoder)
 
 const (

@@ -11,7 +11,7 @@ import (
 	"jufe-algo/internal/platform/problem"
 )
 
-// ClaimService orchestrates student claim registration (08 §2.2).
+// ClaimService orchestrates student claim registration (《用户与登录》).
 //
 // ORG owns the roster row and the membership write; IAM owns credentials and
 // student_id/username uniqueness (iamapp.Registrar runs inside ORG's tx).
@@ -91,7 +91,7 @@ func (s *ClaimService) Claim(ctx context.Context, in ClaimInput) (ClaimResult, e
 	if err != nil {
 		return ClaimResult{}, err
 	}
-	// Detail must stay PII-free (08 §2.15-9): no student id or name.
+	// Detail must stay PII-free (《导出》): no student id or name.
 	writeAudit(ctx, s.logger, s.audit, Actor{ID: result.UserID, Name: result.Name, Role: result.Role,
 		RequestID: problem.TraceID(ctx)},
 		"auth.claim-register", "user", result.UserID, map[string]any{

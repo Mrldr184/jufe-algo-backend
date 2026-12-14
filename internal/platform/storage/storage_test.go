@@ -43,7 +43,7 @@ func TestWriteReadDeleteRoundTrip(t *testing.T) {
 	if _, err := s.Read(ctx, "2026/12/photo.txt"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("Read after delete err = %v, want ErrNotExist", err)
 	}
-	// Deleting again must be a no-op (idempotent purger, 08 §2.18).
+	// Deleting again must be a no-op (idempotent purger, 《用户与登录》).
 	if err := s.Delete(ctx, "2026/12/photo.txt"); err != nil {
 		t.Fatalf("second Delete(): %v", err)
 	}

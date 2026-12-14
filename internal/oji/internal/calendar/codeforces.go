@@ -2,7 +2,7 @@ package calendar
 
 // Codeforces calendar: official contest.list API (source=api).
 //
-// Filter (legacy operator rule, 08 §2.16): keep every BEFORE/CODING contest plus
+// Filter (legacy operator rule, 《数据从哪里来》): keep every BEFORE/CODING contest plus
 // FINISHED contests whose start is within the last 180 days; drop PENDING_SYSTEM_TEST
 // and SYSTEM_TEST transitional phases (they reappear as FINISHED next round).
 //

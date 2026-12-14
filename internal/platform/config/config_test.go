@@ -13,7 +13,7 @@ func envMap(values map[string]string) func(string) string {
 	return func(key string) string { return values[key] }
 }
 
-// wantDefaults asserts the dev-mode defaults documented in H §6 and I-23.
+// wantDefaults asserts the dev-mode defaults documented in 《本地跑起来》 and I-23.
 func wantDefaults(t *testing.T, cfg Config) {
 	t.Helper()
 	if cfg.DataDir != "./data" {

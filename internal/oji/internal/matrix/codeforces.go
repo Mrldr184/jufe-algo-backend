@@ -1,6 +1,6 @@
 package matrix
 
-// CodeForces matrix source: the public contest.standings API (08 §2.16-3).
+// CodeForces matrix source: the public contest.standings API (《数据从哪里来》).
 //
 // The official API allows an anonymous request for a regular contest only when it
 // carries exactly contestId, and returns the complete public standings in one

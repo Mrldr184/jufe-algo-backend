@@ -1,6 +1,6 @@
 package authz
 
-// Action is a closed vocabulary of resource.verb permissions (08 §0.1).
+// Action is a closed vocabulary of resource.verb permissions (《权限与可见性》).
 type Action string
 
 const (
@@ -11,7 +11,7 @@ const (
 	UsersRoleStatus  Action = "users.role_status"
 	ClassesRead      Action = "classes.read"
 	// ClassesReadStaff is the class-catalog read surface (list/detail/members).
-	// 08 §0.1 attaches the scope note "学生走统计接口，不读列表" to classes.read:
+	// 《权限与可见性》 attaches the scope note "学生走统计接口，不读列表" to classes.read:
 	// students read their class through the statistics endpoints, so the catalog
 	// endpoints themselves are staff-only (STUDENT absent below means Deny).
 	ClassesReadStaff Action = "classes.read_staff"
@@ -19,7 +19,7 @@ const (
 	RosterWrite      Action = "roster.write"
 	// RosterRead is the admin roster read surface (import log list, template
 	// download and the student roster browse page).
-	// 08 §0.1 admin.roster is ADMIN-only, and the preview diff contains
+	// 《权限与可见性》 admin.roster is ADMIN-only, and the preview diff contains
 	// student_id + name + class (the P0 leak this action closes).
 	RosterRead             Action = "roster.read"
 	TeamCreateApply        Action = "team.create_apply"
@@ -75,18 +75,18 @@ var policies = map[Action]map[Role]Constraint{
 	ClassesWrite:     {RoleStudent: Deny, RoleAssistant: Deny, RoleAdmin: Any, RoleTeacher: Deny},
 	RosterRead:       {RoleStudent: Deny, RoleAssistant: Deny, RoleAdmin: Any, RoleTeacher: Deny},
 	RosterWrite:      {RoleStudent: Deny, RoleAssistant: Deny, RoleAdmin: Any, RoleTeacher: Deny},
-	// 08 §0.1: 教师只读，不能建/入队。
+	// 《权限与可见性》: 教师只读，不能建/入队。
 	TeamCreateApply: {RoleStudent: Any, RoleAssistant: Any, RoleAdmin: Any, RoleTeacher: Deny},
 	TeamReview:      {RoleStudent: SelfOrLeader, RoleAssistant: SelfOrLeader, RoleAdmin: Any, RoleTeacher: Deny},
-	// 教师无 OJ（08 §0.1 / 07 不变量）。
+	// 教师无 OJ（《权限与可见性》 / 07 不变量）。
 	OJAccountBindSync:    {RoleStudent: Self, RoleAssistant: Self, RoleAdmin: Self, RoleTeacher: Deny},
 	OJAccountManageOther: {RoleStudent: Deny, RoleAssistant: Deny, RoleAdmin: Any, RoleTeacher: Deny},
 	TaskCreatePersonal:   {RoleStudent: Self, RoleAssistant: Self, RoleAdmin: Self, RoleTeacher: Self},
-	// 08 §0.1 (2026-12-14): 助教布置班级任务与管理员同权（不再限本人选课班）。
+	// 《权限与可见性》 (2026-12-14): 助教布置班级任务与管理员同权（不再限本人选课班）。
 	TaskCreateClass: {RoleStudent: Deny, RoleAssistant: Any, RoleAdmin: Any, RoleTeacher: Any},
 	TaskCreateTeam:  {RoleStudent: SelfOrLeader, RoleAssistant: Any, RoleAdmin: Any, RoleTeacher: Any},
 	// task.update_archive covers every management write of one task — update,
-	// archive and hard delete — because the owner rule is identical (08 §0.1:
+	// archive and hard delete — because the owner rule is identical (《权限与可见性》:
 	// 创建者本人；ADMIN 任意；助教/教师仅本人创建，无班级范围谓词).
 	TaskUpdateArchive: {RoleStudent: Self, RoleAssistant: Self, RoleAdmin: Any, RoleTeacher: Self},
 	// 判分与导出同权：助教要给非本人班的学生判分/导出，否则「布置了却查不了」。
@@ -100,7 +100,7 @@ var policies = map[Action]map[Role]Constraint{
 	ConversationReadWrite: {RoleStudent: Self, RoleAssistant: Self, RoleAdmin: Self, RoleTeacher: Self},
 	BroadcastSend:         {RoleStudent: Deny, RoleAssistant: Any, RoleAdmin: Any, RoleTeacher: Any},
 	StatisticsRead:        {RoleStudent: Any, RoleAssistant: Any, RoleAdmin: Any, RoleTeacher: Any},
-	// 教师无 OJ，不能导出自己的做题记录（08 §0.1 export.create_self ❌ TEACHER）。
+	// 教师无 OJ，不能导出自己的做题记录（《权限与可见性》 export.create_self ❌ TEACHER）。
 	ExportCreateSelf:       {RoleStudent: Self, RoleAssistant: Self, RoleAdmin: Self, RoleTeacher: Deny},
 	ExportCreateClassTeam:  {RoleStudent: Deny, RoleAssistant: AssistantScope, RoleAdmin: Any, RoleTeacher: Any},
 	ExportDownload:         {RoleStudent: Self, RoleAssistant: Self, RoleAdmin: Self, RoleTeacher: Self},

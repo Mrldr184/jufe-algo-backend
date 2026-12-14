@@ -1,6 +1,6 @@
 package achievement
 
-// Rules 25-48 (appendix G §1): daily aggregates, site-wide percentiles,
+// Rules 25-48 (appendix 《成就规则目录》): daily aggregates, site-wide percentiles,
 // team ratios and account events. Pure functions of Signals.
 
 // dailyRules implements #26-30 (日聚合).
@@ -23,7 +23,7 @@ func dailyRules() []Definition {
 //
 // Percentile fields carry the strict-less ratio (0..100). The caller leaves them
 // at 0 when the minimum sample size is not met, so "insufficient sample" can
-// never fake a 100% unlock (G §0).
+// never fake a 100% unlock (《成就规则目录》).
 func siteRules() []Definition {
 	return []Definition{
 		{Key: "night-limited-skin", Name: "夜间限定皮肤", Category: CategorySite, Hidden: true,

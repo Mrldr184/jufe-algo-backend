@@ -11,7 +11,7 @@ import (
 	teamapp "jufe-algo/internal/team/app"
 )
 
-// GetUserTeam implements GET /api/users/{id}/team (08 §2.12-7).
+// GetUserTeam implements GET /api/users/{id}/team (《团队》).
 //
 // Any signed-in caller may read it (team names are public). A missing or
 // soft-deleted target is 404; a user without a team is 200 with team=null.

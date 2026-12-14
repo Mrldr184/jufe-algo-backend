@@ -2,7 +2,7 @@
 //
 // It owns the ojdata schema (ADR-007). Every call is tx-aware: the ambient pgx.Tx
 // is resolved from the context, so the ingest use case can compose writes into
-// one transaction without passing a tx explicitly (03 §1.2).
+// one transaction without passing a tx explicitly (《代码怎么组织》).
 package repo
 
 import (
@@ -45,7 +45,7 @@ func (r *Repo) queriesFor(ctx context.Context) *ojdatarepo.Queries {
 
 // InsertSubmission inserts one real submission. A conflict is a replay (no-op), with
 // one exception: a row stored as UNKNOWN while the platform was still judging is
-// corrected to its final verdict on a later fetch (08 §2.7-2). A final verdict is
+// corrected to its final verdict on a later fetch (《数据从哪里来》). A final verdict is
 // never overwritten, so a flaky or downgraded upstream payload cannot revert it.
 func (r *Repo) InsertSubmission(ctx context.Context, userID string, sub app.NewSubmission) error {
 	uid, err := uuid.Parse(userID)
@@ -72,7 +72,7 @@ func (r *Repo) InsertSubmission(ctx context.Context, userID string, sub app.NewS
 // InsertPlatformSnapshot records one lifetime aggregate observation. A replay with
 // the same observed_at is merged per column with GREATEST (a same-instant larger
 // observation is never swallowed); later observations are kept and the view takes
-// max, so totals never shrink (08 §1.1 保序约束).
+// max, so totals never shrink (《统计怎么算》 保序约束).
 func (r *Repo) InsertPlatformSnapshot(ctx context.Context, userID string, stat app.AggregateStat) error {
 	uid, err := uuid.Parse(userID)
 	if err != nil {
@@ -136,7 +136,7 @@ func (r *Repo) GetSubmission(ctx context.Context, id string) (app.Submission, er
 	return submissionFromRow(row), nil
 }
 
-// CareerTotals is the one SUM over v_platform_totals (08 §5.2).
+// CareerTotals is the one SUM over v_platform_totals (《数据从哪里来》).
 func (r *Repo) CareerTotals(ctx context.Context, userID string) (app.Totals, error) {
 	uid, err := uuid.Parse(userID)
 	if err != nil {

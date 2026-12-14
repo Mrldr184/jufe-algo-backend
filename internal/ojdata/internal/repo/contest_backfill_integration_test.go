@@ -4,7 +4,7 @@ package repo_test
 
 // Contest backfill integration: the calendar is projected into contests, contests
 // missing from the calendar are inferred from submissions, and every stored contest
-// gets participation rows aggregated from the real submissions (08 §2.16).
+// gets participation rows aggregated from the real submissions (《数据从哪里来》).
 
 import (
 	"context"

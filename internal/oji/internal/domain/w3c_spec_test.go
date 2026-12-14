@@ -1,6 +1,6 @@
 package domain_test
 
-// W3 独立测试（第二段）· 插件规则从规范重推（08 §2.8/§2.9；public.yaml）。
+// W3 独立测试（第二段）· 插件规则从规范重推（《数据从哪里来》；public.yaml）。
 //
 // 这些用例不复制实现里的断言向量：digest 的期望值由本文件按 I-166 的字节布局
 // 独立构造（字段 0x1f、record 0x1e、末尾不加、Unix 毫秒十进制），因此实现里
@@ -35,7 +35,7 @@ func w3cSpecDigest(records []domain.PluginSyncRecordDigest) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// TestW3CDigestMatchesSpecByteLayout（I-166；08 §2.9-2）
+// TestW3CDigestMatchesSpecByteLayout（I-166；《数据从哪里来》）
 // 改坏分隔符/时间单位/末尾分隔符/记录顺序不敏感都会红。
 func TestW3CDigestMatchesSpecByteLayout(t *testing.T) {
 	t.Parallel()
@@ -82,7 +82,7 @@ func TestW3CDigestIsOrderSensitive(t *testing.T) {
 	}
 }
 
-// TestW3CProtocolVersionFloor（08 §2.9；public.yaml PluginProtocolVersion minimum 1）
+// TestW3CProtocolVersionFloor（《数据从哪里来》；public.yaml PluginProtocolVersion minimum 1）
 // cmd/server 的闸门用 ProtocolOK 判定“低于最低版本”；把最低版本改成 0 会红。
 func TestW3CProtocolVersionFloor(t *testing.T) {
 	t.Parallel()
@@ -99,7 +99,7 @@ func TestW3CProtocolVersionFloor(t *testing.T) {
 	}
 }
 
-// TestW3CValidateRecordRequiredFields（08 §2.9-2；public.yaml PluginSyncRecord.required）
+// TestW3CValidateRecordRequiredFields（《数据从哪里来》；public.yaml PluginSyncRecord.required）
 // digest 只覆盖四个必填字段；任一缺失/空白/零时间都必须整页拒绝。
 func TestW3CValidateRecordRequiredFields(t *testing.T) {
 	t.Parallel()
@@ -132,7 +132,7 @@ func TestW3CValidateRecordRequiredFields(t *testing.T) {
 	}
 }
 
-// TestW3CPlatformCapabilityAndLimits（08 §2.6-4；08 §2.9-4；07 §3.5 CHECK）
+// TestW3CPlatformCapabilityAndLimits（《用户与登录》；《数据从哪里来》；《数据长什么样》 CHECK）
 // 平台事实：CF/AT/NC/LC 服务端抓；洛谷/QOJ 仅插件；上限按平台硬编码。
 func TestW3CPlatformCapabilityAndLimits(t *testing.T) {
 	t.Parallel()
@@ -142,7 +142,7 @@ func TestW3CPlatformCapabilityAndLimits(t *testing.T) {
 	}
 	for platform, want := range serverSync {
 		if got := domain.ServerSyncEnabled(platform); got != want {
-			t.Fatalf("ServerSyncEnabled(%s) = %v，want %v（08 §2.6-4）", platform, got, want)
+			t.Fatalf("ServerSyncEnabled(%s) = %v，want %v（《用户与登录》）", platform, got, want)
 		}
 		wantMode := "PLUGIN"
 		if want {
@@ -161,7 +161,7 @@ func TestW3CPlatformCapabilityAndLimits(t *testing.T) {
 
 	luogu := domain.LimitsFor("LUOGU")
 	if luogu != (domain.SyncLimits{PerPage: 20, MaxPages: 500, MaxRecords: 10000}) {
-		t.Fatalf("LUOGU limits = %+v，want 20/500/10000（08 §2.9-4）", luogu)
+		t.Fatalf("LUOGU limits = %+v，want 20/500/10000（《数据从哪里来》）", luogu)
 	}
 	qoj := domain.LimitsFor("qoj")
 	if qoj != (domain.SyncLimits{PerPage: 100, MaxPages: 200, MaxRecords: 20000}) {
@@ -183,7 +183,7 @@ func TestW3CPlatformCapabilityAndLimits(t *testing.T) {
 	}
 }
 
-// TestW3CUsernameBounds（08 §2.6-1；public.yaml OJAccountCreateRequest maxLength 64）
+// TestW3CUsernameBounds（《用户与登录》；public.yaml OJAccountCreateRequest maxLength 64）
 func TestW3CUsernameBounds(t *testing.T) {
 	t.Parallel()
 	// NOWCODER 走数字 ID 规则（TestNowCoderUsernameRules），这里锁其它平台的 1..64。

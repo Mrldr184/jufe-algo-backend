@@ -1,5 +1,5 @@
 # oapi-codegen 配置 —— private 契约（W0-03）
-# 输入：先 redocly bundle 出的 .tmp/gen/private.bundle.yaml（H §3-S8）。
+# 输入：先 redocly bundle 出的 .tmp/gen/private.bundle.yaml（《本地跑起来》）。
 # 输出：api/gen/go/private/server.gen.go（提交进仓，CI 门禁 git diff --exit-code）。
 #
 # 规格来源：api/openapi/private.yaml。**W0 阶段该文件只有骨架（paths 为空）**，

@@ -1,6 +1,6 @@
 package domain
 
-// W4 独立测试（C1）· A 判定矩阵 golden（06 W4-04 / 08 §2.11-2、§2.11-9）。
+// W4 独立测试（C1）· A 判定矩阵 golden（06 W4-04 / 《任务》）。
 //
 // 本文件是纯函数矩阵：domain.Aggregate 接收「已取回的事实」（生涯 AC 集合 +
 // 窗口 distinct AC 数），把 PROBLEM/COUNT/MANUAL 三类规则、人工覆盖优先、

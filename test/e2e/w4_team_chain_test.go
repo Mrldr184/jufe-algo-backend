@@ -2,12 +2,12 @@
 
 package e2e_test
 
-// 链路②（08 §2.12 / §6-8）：学生 A 申请入队 → 组长红点=1 且 scope=REVIEW 可见
+// 链路②（《团队》）：学生 A 申请入队 → 组长红点=1 且 scope=REVIEW 可见
 //   → PATCH approve → 成员列表含 A、待审批队列清空、申请人红点=1→已读清零
 //   → GET /api/teams/{id}/statistics 的 members/total_ac/week_ac
 //     与 GET /api/rankings?scope=TEAM&scope_id= 的行数/分数之和一致，且与 SQL 事实一致。
 //
-// 黄金值（08 §1 已解决题数 / week_ac；全部由事实现算）：
+// 黄金值（《统计怎么算》 已解决题数 / week_ac；全部由事实现算）：
 //   · 组长：非力扣 AC 3 题（w4-l-1/w4-l-2/w4-l-week-1）+ 力扣快照 total_ac=4 → 生涯 7；本周 AC 1；
 //   · 申请人：ATCODER AC 2 题（w4-p-1/w4-p-week-1）→ 生涯 2；本周 AC 1；
 //   · 团队统计：members=2 / total_ac=9 / week_ac=2（跨周边界时按事实推导）/ avg_ac=4.5 /
@@ -21,7 +21,7 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// 链路②：团队申请 → 审批 → 团队统计与排行榜一致（08 §2.12 / §6-8）
+// 链路②：团队申请 → 审批 → 团队统计与排行榜一致（《团队》）
 // ---------------------------------------------------------------------------
 
 func TestW4TeamChain(t *testing.T) {
@@ -34,7 +34,7 @@ func TestW4TeamChain(t *testing.T) {
 	applicant := stack.newClient("applicant")
 	applicantCSRF := applicant.login("w4_applicant", w4Password)
 
-	// 排行榜 / 团队统计的 OJ 事实（08 §1 已解决题数 / week_ac）：
+	// 排行榜 / 团队统计的 OJ 事实（《统计怎么算》 已解决题数 / week_ac）：
 	//   组长：CODEFORCES 3 条 AC 流水（2 条历史 + 1 条本周）+ 力扣快照 total_ac=4 → 生涯 7；本周 AC 1。
 	//   申请人：ATCODER 2 条 AC 流水（1 条历史 + 1 条本周）→ 生涯 2；本周 AC 1。
 	// 力扣只进生涯（视图按快照夹取），时间窗三数排除力扣——两条口径一次覆盖。
@@ -56,7 +56,7 @@ func TestW4TeamChain(t *testing.T) {
 		expectedWeekAC, expectedActive = 2, 2
 	}
 
-	// ---- 段 1：组长建队 → 201 + Location（08 §2.12-1）-------------------------
+	// ---- 段 1：组长建队 → 201 + Location（《团队》）-------------------------
 	teamName := "W4-E2E-战队"
 	status, headers, payload := leader.request(http.MethodPost, "/api/teams", map[string]any{
 		"name": teamName, "intro": "W4 e2e 团队链路",
@@ -80,7 +80,7 @@ func TestW4TeamChain(t *testing.T) {
 		t.Fatalf("GET /api/teams 必须包含刚创建的团队 %s", team.ID)
 	}
 
-	// ---- 段 2：学生申请入队 → 201 + Location（08 §2.12-2）---------------------
+	// ---- 段 2：学生申请入队 → 201 + Location（《团队》）---------------------
 	status, headers, payload = applicant.request(http.MethodPost, "/api/team-applications", map[string]any{
 		"team_id": team.ID, "reason": "想参加训练",
 	}, applicantCSRF)
@@ -107,7 +107,7 @@ func TestW4TeamChain(t *testing.T) {
 	requireW4Equal(t, len(mine.Items), 1, "scope=MINE 必须包含我发出的申请")
 	requireW4Equal(t, mine.Items[0].ID, application.ID, "scope=MINE 行 id")
 
-	// ---- 段 3：组长红点=1 + scope=REVIEW 可见（08 §2.12-5 / R-W4-11）----------
+	// ---- 段 3：组长红点=1 + scope=REVIEW 可见（《团队》 / R-W4-11）----------
 	badgeHeaders, badgePayload := w4MustOK(t, leader, http.MethodGet, "/api/team-badge-counts")
 	assertW4Schema(t, "getTeamBadgeCounts", http.StatusOK, badgeHeaders, badgePayload)
 	badge := decodeW4JSON[teamBadgeJSON](t, badgePayload)
@@ -121,7 +121,7 @@ func TestW4TeamChain(t *testing.T) {
 	requireW4Equal(t, review.Items[0].ID, application.ID, "scope=REVIEW 行 id")
 	requireW4Equal(t, review.Items[0].User.ID, fx.applicant, "scope=REVIEW 行申请人")
 
-	// ---- 段 4：审批通过 → 成员落库、pending 清空（08 §2.12-2、§6-8）-----------
+	// ---- 段 4：审批通过 → 成员落库、pending 清空（《团队》）-----------
 	decidedStatus, decidedHeaders, decidedPayload := leader.request(http.MethodPatch,
 		"/api/team-applications/"+application.ID, map[string]any{"decision": "APPROVE"}, leaderCSRF)
 	requireW4Status(t, decidedStatus, decidedPayload, http.StatusOK, "PATCH /api/team-applications/{id}")
@@ -136,7 +136,7 @@ func TestW4TeamChain(t *testing.T) {
 		t.Fatalf("审批后 reviewed_at 必须非 null")
 	}
 	if decided.Reason == nil || *decided.Reason != "想参加训练" {
-		t.Fatalf("审批不得覆盖申请人理由（08 §2.12-2 定稿），got=%v", decided.Reason)
+		t.Fatalf("审批不得覆盖申请人理由（《团队》 定稿），got=%v", decided.Reason)
 	}
 	// 重复审批同一申请 → 409 FAILED_PRECONDITION（只有 PENDING 可审）。
 	w4RequireProblem(t, leader, http.MethodPatch, "/api/team-applications/"+application.ID,
@@ -152,16 +152,16 @@ func TestW4TeamChain(t *testing.T) {
 	}
 	requireW4Equal(t, roles[fx.leader], "LEADER", "组长角色")
 	requireW4Equal(t, roles[fx.applicant], "MEMBER", "新成员角色")
-	// 成员投影不含学号/邮箱（08 §0.1）。
+	// 成员投影不含学号/邮箱（《权限与可见性》）。
 	if bytes.Contains(membersPayload, []byte(`"student_id"`)) || bytes.Contains(membersPayload, []byte(`"email"`)) {
-		t.Fatalf("团队成员投影不得返回学号/邮箱（08 §0.1）: %s", membersPayload)
+		t.Fatalf("团队成员投影不得返回学号/邮箱（《权限与可见性》）: %s", membersPayload)
 	}
 	requireW4Equal(t, w4DBCount(t, conn, `SELECT count(*) FROM team.team_members WHERE team_id = $1::uuid`,
 		team.ID), 2, "DB 事实：team_members 两行")
 
 	// 待审批队列清空、组长红点归零；申请人红点=1（已处理未读）→ viewed 清零。
 	//
-	// REVIEW 语义（08 §2.12-2 申请制 + 负责人 F-1 裁决）：**缺省只返回待我审批（PENDING）**；
+	// REVIEW 语义（《团队》 申请制 + 负责人 F-1 裁决）：**缺省只返回待我审批（PENDING）**；
 	// 显式 status 按值过滤；status=ALL 返回该队全部历史。刚审批掉唯一一条申请后，
 	// 缺省 REVIEW 必须是 0 行，历史只能靠显式 status 取回。
 	emptyReviewHeaders, emptyReviewPayload := w4MustOK(t, leader, http.MethodGet,
@@ -203,7 +203,7 @@ func TestW4TeamChain(t *testing.T) {
 	badge = decodeW4JSON[teamBadgeJSON](t, w4MustStatus(t, applicant, http.MethodGet, "/api/team-badge-counts", nil, ""))
 	requireW4Equal(t, badge.ApplicationUpdates, 0, "已读后申请人红点清零")
 
-	// 一人一队：已是成员再申请 → 409 FAILED_PRECONDITION（08 §2.12-2 / §6-8）。
+	// 一人一队：已是成员再申请 → 409 FAILED_PRECONDITION（《团队》）。
 	w4RequireProblem(t, applicant, http.MethodPost, "/api/team-applications",
 		map[string]any{"team_id": team.ID}, applicantCSRF, http.StatusConflict, "FAILED_PRECONDITION")
 
@@ -216,7 +216,7 @@ func TestW4TeamChain(t *testing.T) {
 		t.Fatalf("申请人视角 my_role 必须是 MEMBER，got=%v", applicantTeam.MyRole)
 	}
 
-	// ---- 段 5：团队统计 vs 排行榜同源一致（08 §1 team_stats / ranking）--------
+	// ---- 段 5：团队统计 vs 排行榜同源一致（《统计怎么算》 team_stats / ranking）--------
 	//
 	// /api/rankings 读 60s 读模型快照；测试刚创建的队伍可能被 River 周期任务在审批前
 	// 抓过快照（旧成员集合）。这里主动清掉该 scope 的快照，让下一次 GET 走
@@ -246,14 +246,14 @@ func TestW4TeamChain(t *testing.T) {
 	requireW4Equal(t, leaderRow.Score, 7, "组长已解决题数 = 非力扣 3 题 + 力扣快照 4")
 	requireW4Equal(t, applicantRow.Score, 2, "申请人已解决题数 = ATCODER 2 题")
 	if leaderRow.WeekScore == nil || applicantRow.WeekScore == nil {
-		t.Fatalf("week_score 必须返回（本周 AC 口径 08 §1）")
+		t.Fatalf("week_score 必须返回（本周 AC 口径 《统计怎么算》）")
 	}
 	requireW4Equal(t, *leaderRow.WeekScore, 1, "组长本周 AC")
 	requireW4Equal(t, *applicantRow.WeekScore, 1, "申请人本周 AC")
 	if leaderRow.TeamID == nil || *leaderRow.TeamID != team.ID || leaderRow.TeamName == nil || *leaderRow.TeamName != teamName {
 		t.Fatalf("TEAM 榜行的组织字段必须指向该队，got team_id=%v team_name=%v", leaderRow.TeamID, leaderRow.TeamName)
 	}
-	// 与视图交叉验证（08 §1 唯一口径，不是拿接口自证）。
+	// 与视图交叉验证（《统计怎么算》 唯一口径，不是拿接口自证）。
 	requireW4Equal(t, leaderRow.Score, w4CareerSolvedFromDB(t, conn, fx.leader), "组长已解决题数必须与视图一致")
 	requireW4Equal(t, applicantRow.Score, w4CareerSolvedFromDB(t, conn, fx.applicant), "申请人已解决题数必须与视图一致")
 
@@ -274,7 +274,7 @@ func TestW4TeamChain(t *testing.T) {
 			stats.ActiveMembers, expectedActive)
 	}
 
-	// 同源一致：队伍统计的成员/合计/本周 = 排行榜 TEAM 榜行的 count/sum（08 §1 / W4-08）。
+	// 同源一致：队伍统计的成员/合计/本周 = 排行榜 TEAM 榜行的 count/sum（《统计怎么算》 / W4-08）。
 	rankCount := len(rankings.Items)
 	rankTotal, rankWeek := 0, 0
 	for _, row := range rankings.Items {
@@ -287,7 +287,7 @@ func TestW4TeamChain(t *testing.T) {
 	requireW4Equal(t, stats.TotalAC, rankTotal, "团队统计 total_ac == 排行榜 score 之和（同源一致）")
 	requireW4Equal(t, stats.WeekAC, rankWeek, "团队统计 week_ac == 排行榜 week_score 之和（同源一致）")
 
-	// 未登录读团队统计 → 401（真会话中间件，08 §0.1 statistics.read 需登录）。
+	// 未登录读团队统计 → 401（真会话中间件，《权限与可见性》 statistics.read 需登录）。
 	anonymous := stack.newClient("anonymous")
 	w4RequireProblem(t, anonymous, http.MethodGet, "/api/teams/"+team.ID+"/statistics", nil, "",
 		http.StatusUnauthorized, "UNAUTHENTICATED")

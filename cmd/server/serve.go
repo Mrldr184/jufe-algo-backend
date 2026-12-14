@@ -2,7 +2,7 @@ package main
 
 // serve subcommand: composition root, router wiring and graceful shutdown.
 //
-// Construction order (03 §1.7 / H §5): config -> slog -> pgxpool -> domain graph
+// Construction order (《代码怎么组织》 / 《本地跑起来》): config -> slog -> pgxpool -> domain graph
 // (IAM/ORG/TEAM/OJD/OJI/TASK/ADM, then the W5 CUL/CNT/EXP attach) -> River ->
 // router -> HTTP server.
 // Shutdown order: HTTP Shutdown(<=10s) -> River.Stop(<=15s, hard stop on timeout)
@@ -13,7 +13,7 @@ package main
 // Error starting transaction error=context canceled" — PeriodicJobEnqueuer's
 // staggered start is a CancellableSleep, so an early signal goes straight into its
 // first INSERT with a dead ctx) and leaves no room for SoftStopTimeout to work.
-// River therefore gets its own ctx, canceled only after Stop returns (03 §1.7).
+// River therefore gets its own ctx, canceled only after Stop returns (《代码怎么组织》).
 
 import (
 	"context"
@@ -126,7 +126,7 @@ func openServeDatabase(ctx context.Context, cfg config.Config, logger *slog.Logg
 	return database, nil
 }
 
-// startCultureAssetGC launches the orphan culture-image sweep (08 §2.13-4): one
+// startCultureAssetGC launches the orphan culture-image sweep (《文化与公告》): one
 // background loop owned by this root, same shape as session.RunCleanup. The signal ctx
 // stops it at shutdown; with the feature disabled nothing is started (the module still
 // serves the API either way).
@@ -141,7 +141,7 @@ func startCultureAssetGC(ctx context.Context, cfg config.Config, modules *domain
 // (IAM ORG OJD OJI TASK TEAM + CUL CNT EXP ADM-OPS) / /healthz.
 //
 // Construction is split into three helpers so each function stays inside the
-// complexity budget (附录 I §1: 单函数 ≤60 行).
+// complexity budget (《测试怎么做》: 单函数 ≤60 行).
 func newRouter(ctx context.Context, cfg config.Config, database *db.DB, logger *slog.Logger,
 	registry *metrics.Metrics, sessions *session.Manager, modules *domainModules) http.Handler {
 	pool := database.Pool()
@@ -172,7 +172,7 @@ func newRouterDeps(public, private http.Handler, health http.HandlerFunc,
 		Health:   health,
 		Sessions: sessions,
 		// Required: every private request compares the session copy with the database
-		// (08 §2.1-4). NewRouterPlatform refuses to build without it.
+		// (《用户与登录》). NewRouterPlatform refuses to build without it.
 		Versions: versions,
 		Logger:   logger,
 		Metrics:  registry,
@@ -213,7 +213,7 @@ func runMetrics(ctx context.Context, server *metrics.Server, logger *slog.Logger
 }
 
 // requireAdmin enforces "serve never creates accounts": startup fails fast with
-// a seed hint when no ADMIN row exists (08 §2.3-2 / W2-08).
+// a seed hint when no ADMIN row exists (《用户与登录》 / W2-08).
 func requireAdmin(ctx context.Context, pool *pgxpool.Pool) error {
 	hasAdmin, err := seed.HasAdmin(ctx, pool)
 	if err != nil {
@@ -262,7 +262,7 @@ func serveUntilSignal(ctx context.Context, server *http.Server, logger *slog.Log
 }
 
 // newMetricsAndSessions starts the metrics server and builds the session manager.
-// Extracted from runServe to stay inside the 60-line function budget (附录 I).
+// Extracted from runServe to stay inside the 60-line function budget (《测试怎么做》).
 func newMetricsAndSessions(ctx context.Context, cfg config.Config, logger *slog.Logger,
 	pool *pgxpool.Pool) (*metrics.Metrics, *session.Manager, error) {
 	registry := metrics.New()

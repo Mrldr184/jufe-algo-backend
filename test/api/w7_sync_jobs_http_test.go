@@ -3,7 +3,7 @@ package api_test
 // G-14（P2，矩阵 E46）：GET /api/sync-jobs（列表/详情/权限/分页）HTTP 正例。
 // G-29（P2，矩阵 E48）：sync_job EXPIRED 的 HTTP 投影与「过期释放活跃唯一键后可再建单」。
 //
-// 规范来源：private.yaml#getSyncJobs / #getSyncJob / #postSyncJob、08 §2.7-1/3、§3 状态机。
+// 规范来源：private.yaml#getSyncJobs / #getSyncJob / #postSyncJob、《数据从哪里来》/3 状态机。
 // 数据事实用 SQL 直接写 oj.sync_jobs（GET 是只读面；写路径的 CAS 由 repo 集成测试覆盖），
 // 断言：200 的字段投影、学生只能看自己、ADMIN 可看任意、TEACHER 403、匿名 401、
 // limit/cursor 分页、非法参数 400、EXPIRED 后 POST 202 而非 409。
@@ -218,7 +218,7 @@ func TestW7SyncJobsReadG14(t *testing.T) {
 	})
 }
 
-// TestW7SyncJobExpiredAllowsRecreateG29 covers 08 §2.7-3 / §3: an EXPIRED row does
+// TestW7SyncJobExpiredAllowsRecreateG29 covers 《数据从哪里来》: an EXPIRED row does
 // not hold the active unique key, so a new MANUAL job is accepted (202), while a real
 // QUEUED row still yields the contract's 409 ALREADY_EXISTS.
 func TestW7SyncJobExpiredAllowsRecreateG29(t *testing.T) {

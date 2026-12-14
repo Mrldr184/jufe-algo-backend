@@ -1,6 +1,6 @@
 # Backend CI — Release 档
 #
-# 依据：docs/架构重构/04 §9（Release）、00 §7.3。
+# 依据：《测试怎么做》（Release）、《测试怎么做》。
 # 只做 verify（同 PR 门禁）+ package（可发布产物）；**CI 不部署**（红线：不连生产、
 # 不 ssh、不上服务器）。发布仍由 deploy/scripts/deploy-release.sh 人工执行。
 #

@@ -151,7 +151,7 @@ type MatrixRow struct {
 
 // ContestAggregates is the site-side snapshot OJI assembles the contest matrix
 // from: the contest row plus the per-problem and per-user AC aggregates. It is a
-// read-only projection; nothing in this file can write ojdata (08 §2.16-3).
+// read-only projection; nothing in this file can write ojdata (《数据从哪里来》).
 type ContestAggregates struct {
 	ContestID         string
 	Platform          string
@@ -163,7 +163,7 @@ type ContestAggregates struct {
 	Rows              []MatrixRow
 }
 
-// ContestAggregateReader is the narrow OJD read port OJI consumes (03 §2.5).
+// ContestAggregateReader is the narrow OJD read port OJI consumes (《代码怎么组织》).
 type ContestAggregateReader interface {
 	GetContestAggregates(ctx context.Context, contestID string) (ContestAggregates, error)
 }
@@ -215,12 +215,12 @@ type CalendarRepo interface {
 	UpsertCalendarEntry(ctx context.Context, entry CalendarEntry, now time.Time) error
 }
 
-// ── contest / participation write path (08 §2.16, 07 §3.6) ───────────
+// ── contest / participation write path (《数据从哪里来》, 《数据长什么样》) ───────────
 
 // ContestInput is one contest supplied by an ingest/fetch path. EndAt is
 // optional; when DurationSeconds > 0 the use case derives
 // end_at = start_at + duration and ignores EndAt (the calendar follows the same
-// rule, 08 §2.16-2).
+// rule, 《数据从哪里来》).
 type ContestInput struct {
 	Platform          string
 	ExternalContestID string
@@ -244,9 +244,9 @@ type ContestWrite struct {
 	TotalCount        int32
 }
 
-// Participation is one user's result in one contest (07 §3.6).
+// Participation is one user's result in one contest (《数据长什么样》).
 // ACCount is always 0 for LeetCode: its public API never exposes per-contest
-// solved counts (08 §2.16-1), so a non-zero value is a 422 semantic error.
+// solved counts (《数据从哪里来》), so a non-zero value is a 422 semantic error.
 type Participation struct {
 	UserID     string
 	Rank       int32
@@ -265,7 +265,7 @@ type ContestParticipationRef struct {
 
 // ContestUpsertInput is one fetched batch. Participations may reference contests
 // in Contests or contests already stored; the whole batch commits or rolls back
-// in one transaction (08 §2.16).
+// in one transaction (《数据从哪里来》).
 type ContestUpsertInput struct {
 	Contests       []ContestInput
 	Participations []ContestParticipationRef
@@ -295,7 +295,7 @@ type ContestWriteRepo interface {
 }
 
 // ContestWriter is the narrow cross-domain write port Module exposes for
-// OJI/workers (03 §2.5: Writer = Ingest/UpsertContests/UpsertCalendar). It is
+// OJI/workers (《代码怎么组织》: Writer = Ingest/UpsertContests/UpsertCalendar). It is
 // not an HTTP surface. Implementations are idempotent and never delete.
 type ContestWriter interface {
 	UpsertContests(ctx context.Context, input ContestUpsertInput) (ContestUpsertResult, error)

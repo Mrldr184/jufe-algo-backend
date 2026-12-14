@@ -5,10 +5,10 @@ package repo_test
 // 绑定关系（bound）与数据新鲜度（last_success_at / data_synced_at）的真实 PostgreSQL 回归：
 //   · bound = 有「可同步的账号」：服务端绑定（oj.platform_accounts），或 ACTIVE 且未撤销、
 //     未过期的插件授权（oj.plugin_authorizations）；PENDING / REVOKED / 已过期 /
-//     expires_at 为 NULL 的授权都不算（08 §2.6 / §2.9-6）；
+//     expires_at 为 NULL 的授权都不算（《用户与登录》）；
 //   · 绑定页 last_success_at = max(oj.sync_states.last_success_at, 最近一次 SUCCEEDED
-//     插件 run 的 finished_at)；两个方向都由真实 SQL 决定（08 §2.11-8）；
-//   · 解绑删掉插件运行行后，全站水位回落到服务端水位（08 §2.6-3）。
+//     插件 run 的 finished_at)；两个方向都由真实 SQL 决定（《任务》）；
+//   · 解绑删掉插件运行行后，全站水位回落到服务端水位（《用户与登录》）。
 //
 // 运行：JUFE_TEST_POSTGRES_DSN=... go test -p 1 -tags=integration ./internal/oji/internal/repo/ -run Bound
 
@@ -284,6 +284,6 @@ func TestIntegrationUnbindDropsPluginRunsAndWatermarkFallsBack(t *testing.T) {
 		t.Fatalf("count plugin runs: %v", err)
 	}
 	if runs != 0 {
-		t.Fatalf("解绑后 plugin_sync_runs = %d，want 0（08 §2.6-3 同事务清理插件四表）", runs)
+		t.Fatalf("解绑后 plugin_sync_runs = %d，want 0（《用户与登录》 同事务清理插件四表）", runs)
 	}
 }

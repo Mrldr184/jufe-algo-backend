@@ -1,4 +1,4 @@
-// Roster row validation and import limits (08 §2.4).
+// Roster row validation and import limits (《班级与名单》).
 //
 // A roster row is one student's placement in the current file. Import writes the
 // row into org.students; students missing from the file keep their current state
@@ -15,7 +15,7 @@ import (
 	"jufe-algo/internal/studentid"
 )
 
-// Roster kinds (kind CHECK in 07 §3.3).
+// Roster kinds (kind CHECK in 《数据长什么样》).
 const (
 	RosterKindAdmin    = "ADMIN"
 	RosterKindElective = "ELECTIVE"
@@ -28,7 +28,7 @@ const (
 	RosterSourceJWC      = "JWC"
 )
 
-// Import limits (08 §2.4).
+// Import limits (《班级与名单》).
 const (
 	MaxRosterFileBytes = 5 * 1024 * 1024
 	MaxRosterRows      = 2000
@@ -114,14 +114,14 @@ func CheckRosterSize(fileSizeBytes int64, rows int) error {
 		return InvalidArgument("名单里没有数据行")
 	}
 	if rows > MaxRosterRows {
-		// 业务上限（08 §2.4 #1）不是请求体过大：按 ADR-011 用 422，不用 413/400。
+		// 业务上限（《班级与名单》 #1）不是请求体过大：按 ADR-011 用 422，不用 413/400。
 		return Unprocessable("名单超过 %d 行上限（收到 %d 行）", MaxRosterRows, rows)
 	}
 	return nil
 }
 
 // CheckDuplicateStudentIDs rejects the whole batch when a student appears twice
-// (08 §2.4 #4) and reports every offending row number.
+// (《班级与名单》 #4) and reports every offending row number.
 // Rows must already be normalized; callers do that in ValidateRosterRow.
 func CheckDuplicateStudentIDs(rows []RosterRow) error {
 	seen := make(map[string]int, len(rows))

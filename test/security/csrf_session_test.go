@@ -4,9 +4,9 @@ package security_test
 // implementation's own tests (task-29 A4; I-99 records that W1 platform tests are
 // implementer-written, so these are the independent second pair of eyes).
 //
-// Spec: 00 §5.4（双提交 token；GET/HEAD 安全方法不需 token；插件 POST 用 Header Token
-// 豁免 CSRF，且豁免**按方法**限定）、08 §2.1 #4（session_version 变化 → 旧会话失效）、
-// 07 §3.1（改密/停用/删号 +1 → 旧会话 401）、ADR-001。
+// Spec: 《接口怎么走》（双提交 token；GET/HEAD 安全方法不需 token；插件 POST 用 Header Token
+// 豁免 CSRF，且豁免**按方法**限定）、《用户与登录》 #4（session_version 变化 → 旧会话失效）、
+// 《数据长什么样》（改密/停用/删号 +1 → 旧会话 401）、ADR-001。
 //
 // No database is needed: an in-memory scs.Store stands in for platform.sessions, so
 // this suite runs in the PR tier.
@@ -224,11 +224,11 @@ func requireCSRFRejected(t *testing.T, resp *http.Response) {
 	}
 	body, _ := io.ReadAll(resp.Body)
 	if !strings.Contains(string(body), "CSRF_FAILED") {
-		t.Fatalf("403 problem must carry code CSRF_FAILED (00 §5.3), got %s", body)
+		t.Fatalf("403 problem must carry code CSRF_FAILED (《接口怎么走》), got %s", body)
 	}
 }
 
-// TestCSRFMissingTokenIs403 covers 00 §5.4: unsafe methods need the double-submit token.
+// TestCSRFMissingTokenIs403 covers 《接口怎么走》: unsafe methods need the double-submit token.
 func TestCSRFMissingTokenIs403(t *testing.T) {
 	st := newStack(t)
 	_, cookie := st.login(t)
@@ -241,7 +241,7 @@ func TestCSRFMissingTokenIs403(t *testing.T) {
 	}
 }
 
-// TestCSRFWrongTokenIs403 covers 00 §5.4: a token that does not match the session fails.
+// TestCSRFWrongTokenIs403 covers 《接口怎么走》: a token that does not match the session fails.
 func TestCSRFWrongTokenIs403(t *testing.T) {
 	st := newStack(t)
 	_, cookie := st.login(t)
@@ -265,7 +265,7 @@ func TestCSRFCorrectTokenPasses(t *testing.T) {
 	}
 }
 
-// TestCSRFSafeMethodsNeedNoToken covers 00 §5.4: GET/HEAD/OPTIONS/TRACE are safe and
+// TestCSRFSafeMethodsNeedNoToken covers 《接口怎么走》: GET/HEAD/OPTIONS/TRACE are safe and
 // must not require the token (otherwise plain navigation would break).
 func TestCSRFSafeMethodsNeedNoToken(t *testing.T) {
 	st := newStack(t)
@@ -279,7 +279,7 @@ func TestCSRFSafeMethodsNeedNoToken(t *testing.T) {
 	}
 }
 
-// TestCSRFPluginPostExemptAndMethodScoped covers 00 §5.4 + ADR: the plugin endpoints
+// TestCSRFPluginPostExemptAndMethodScoped covers 《接口怎么走》 + ADR: the plugin endpoints
 // carry their own Header Token, so POST /api/plugin/* skips CSRF — but the exemption is
 // **method-scoped**: PUT/DELETE on a plugin path are NOT exempt, and a non-plugin POST
 // is not either.
@@ -316,7 +316,7 @@ func TestCSRFPluginPostExemptAndMethodScoped(t *testing.T) {
 	}
 }
 
-// TestSessionVersionMismatchInvalidatesSession covers 08 §2.1 #4 / 07 §3.1: after the
+// TestSessionVersionMismatchInvalidatesSession covers 《用户与登录》 #4 / 《数据长什么样》: after the
 // stored session_version is bumped, the next request is 401 **and the session is
 // destroyed** (not merely rejected once).
 func TestSessionVersionMismatchInvalidatesSession(t *testing.T) {
@@ -329,7 +329,7 @@ func TestSessionVersionMismatchInvalidatesSession(t *testing.T) {
 		t.Fatalf("status = %d before the version bump, want 200", resp.StatusCode)
 	}
 
-	// Password change / disable / delete bumps session_version (08 §2.1 #4).
+	// Password change / disable / delete bumps session_version (《用户与登录》 #4).
 	st.versions.set(2)
 
 	resp = st.do(t, http.MethodGet, "/api/private/thing", cookie, "")

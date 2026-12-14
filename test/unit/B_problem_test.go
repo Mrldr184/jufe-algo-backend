@@ -2,7 +2,7 @@ package unit_test
 
 // Group B — RFC 9457 problem contract, derived from
 // api/openapi/components/problem.yaml (fixed members, defaults, required set),
-// 00 §5.1 #2 (errors only, no internal leakage) and 00 §5.4 (trace id plumbing).
+// 《接口怎么走》 #2 (errors only, no internal leakage) and 《接口怎么走》 (trace id plumbing).
 // Tests call only the exported problem.Write / problem.WriteError API.
 
 import (
@@ -27,7 +27,7 @@ func writeProblem(t *testing.T, ctx context.Context, target string, p problem.Pr
 	problem.Write(rec, req, p)
 
 	if ct := rec.Header().Get("Content-Type"); ct != "application/problem+json" {
-		t.Fatalf("Content-Type = %q, want application/problem+json (problem.yaml / 00 §5.1 #2)", ct)
+		t.Fatalf("Content-Type = %q, want application/problem+json (problem.yaml / 《接口怎么走》 #2)", ct)
 	}
 	var body map[string]any
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
@@ -95,7 +95,7 @@ func TestProblemZeroStatusFallsBackTo500(t *testing.T) {
 	}
 }
 
-// TestProblemTraceIDFromContext covers 00 §5.4 / problem.yaml: trace_id comes from the
+// TestProblemTraceIDFromContext covers 《接口怎么走》 / problem.yaml: trace_id comes from the
 // request context, falls back to "unknown", and an explicit value wins.
 func TestProblemTraceIDFromContext(t *testing.T) {
 	ctx := problem.WithTraceID(context.Background(), "trace-from-ctx")
@@ -151,7 +151,7 @@ func TestProblemEmptyMetadataMapIsOmitted(t *testing.T) {
 	}
 }
 
-// TestInternalErrorDoesNotLeak covers 00 §5.1 #2 / problem.yaml description: a 500 only
+// TestInternalErrorDoesNotLeak covers 《接口怎么走》 #2 / problem.yaml description: a 500 only
 // carries the generic INTERNAL code and a user-facing detail — never driver/SQL/stack text.
 func TestInternalErrorDoesNotLeak(t *testing.T) {
 	generic := "服务内部错误，请稍后重试。"

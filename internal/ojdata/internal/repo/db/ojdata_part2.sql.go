@@ -558,7 +558,7 @@ WITH scope_users AS (
     FROM iam.users u
     -- 班级成员集合按 org.classes.type 选择 memberships 的正确列（ADMIN→admin_class_id，
     -- ELECTIVE→elective_class_id）：必须与 365 天序列/成员表同源，否则选修班会 0 成员
-    -- 而序列非空（08 §1 class_detail）。
+    -- 而序列非空（《统计怎么算》 class_detail）。
     JOIN org.classes class_scope ON class_scope.id = $1::uuid
     JOIN org.memberships mem ON mem.user_id = u.id
       AND ((class_scope.type = 'ELECTIVE' AND mem.elective_class_id = class_scope.id)
@@ -648,7 +648,7 @@ type RankClassRow struct {
 // totals CTE 先对全库 v_platform_totals 聚合再按班级过滤，200k 提交时把
 // class-statistics p95 放大到 1.4s；本版的扫描量只与班级人数成正比。
 //
-// 与视图逐值等价（08 §1）：
+// 与视图逐值等价（《统计怎么算》）：
 //
 //	· 提交侧：v_platform_totals 的 solved 逐 (user, platform) =
 //	  count(DISTINCT problem_key) FILTER (WHERE verdict = 'AC')；按 user 求和后
@@ -756,7 +756,7 @@ type RankGlobalRow struct {
 	TeamName     pgtype.Text `json:"team_name"`
 }
 
-// OJD 第二部分查询：排行榜快照、比赛/站内榜、赛历（08 §2.10/§2.16/§2.20）。
+// OJD 第二部分查询：排行榜快照、比赛/站内榜、赛历（《统计怎么算》）。
 // ── 排行榜：全量榜（排序在全量结果上做，分页只切 keyset）──────────────
 func (q *Queries) RankGlobal(ctx context.Context, arg RankGlobalParams) ([]RankGlobalRow, error) {
 	rows, err := q.db.Query(ctx, rankGlobal, arg.Period, arg.WeekStart, arg.NowAt)

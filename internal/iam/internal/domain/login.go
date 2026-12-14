@@ -1,7 +1,7 @@
 // Package domain holds IAM's pure rules: no pgx, no http, no clock globals.
 //
-// Design source: 08 §2.1 (login/session), ADR-017 (Argon2id + password policy),
-// 07 §3.2 (iam.users status/role CHECK enums).
+// Design source: 《用户与登录》 (login/session), ADR-017 (Argon2id + password policy),
+// 《数据长什么样》 (iam.users status/role CHECK enums).
 package domain
 
 import (
@@ -10,7 +10,7 @@ import (
 	"jufe-algo/internal/platform/problem"
 )
 
-// User statuses from iam.users.status CHECK (07 §3.2).
+// User statuses from iam.users.status CHECK (《数据长什么样》).
 const (
 	StatusActive    = "ACTIVE"
 	StatusLeft      = "LEFT"
@@ -18,7 +18,7 @@ const (
 	StatusDisabled  = "DISABLED"
 )
 
-// Roles from iam.users.role CHECK (07 §3.2).
+// Roles from iam.users.role CHECK (《数据长什么样》).
 const (
 	RoleStudent   = "STUDENT"
 	RoleAssistant = "ASSISTANT"
@@ -36,7 +36,7 @@ const (
 
 // ErrInvalidCredentials is the ONLY login failure surfaced to clients.
 //
-// 08 §2.1 #5: 失败不区分用户不存在/密码错（防用户枚举）. Every failure mode below
+// 《用户与登录》 #5: 失败不区分用户不存在/密码错（防用户枚举）. Every failure mode below
 // (unknown user, soft-deleted, non-ACTIVE, wrong password) maps to it.
 var ErrInvalidCredentials = problem.ErrUnauthenticated("用户名或密码错误。")
 
@@ -45,7 +45,7 @@ var ErrInvalidCredentials = problem.ErrUnauthenticated("用户名或密码错误
 // It deliberately differs from ErrInvalidCredentials: the contract documents the
 // unauthenticated-session 401 example detail as 「请先登录。」 (errors.yaml
 // Unauthenticated). Reusing the credentials text there was F13 (契约不符). Login
-// failures must keep the uniform credentials wording instead (08 §2.1 #5).
+// failures must keep the uniform credentials wording instead (《用户与登录》 #5).
 var ErrNotLoggedIn = problem.ErrUnauthenticated("请先登录。")
 
 // NormalizeUsername trims surrounding space; case folding is done in SQL
@@ -68,7 +68,7 @@ func ValidateLoginInput(username, password string) error {
 
 // CheckLoginState decides whether an account may start a session.
 //
-// Only ACTIVE accounts can log in (08 §2.1 + 07 §3.2 status enum). Disabled /
+// Only ACTIVE accounts can log in (《用户与登录》 + 《数据长什么样》 status enum). Disabled /
 // left / graduated accounts are rejected with the same credentials error so the
 // client cannot distinguish "no such user" from "account disabled".
 func CheckLoginState(status string) error {

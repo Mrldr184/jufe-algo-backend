@@ -22,7 +22,7 @@ type ListArticlesQuery struct {
 	BeforeCreatedAt *time.Time
 }
 
-// ListArticles implements GET /api/culture/articles (08 §2.13 #7).
+// ListArticles implements GET /api/culture/articles (《文化与公告》 #7).
 //
 // Students may only read PUBLISHED (403 otherwise); staff can query any listable
 // status. HONOR is rejected with 400 because it never appears in this list.

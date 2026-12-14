@@ -88,7 +88,7 @@ type UpsertContestParams struct {
 	NowAt             time.Time  `json:"now_at"`
 }
 
-// 比赛 / 参赛记录的写入路径（07 §3.6、08 §2.16）：只 upsert 不删除。
+// 比赛 / 参赛记录的写入路径（《数据长什么样》、《数据从哪里来》）：只 upsert 不删除。
 //
 // 契约：
 //
@@ -96,7 +96,7 @@ type UpsertContestParams struct {
 //	  created_at 保持首次写入值（ON CONFLICT 不触碰 created_at）；
 //	· contest_participations 主键 (contest_id, user_id)：冲突时覆盖 rank/ac_count/total_count。
 //
-// 两个 upsert 都由 OJD 用例放在同一个 platform/tx 事务里调用（08 §2.16 的原子性要求）。
+// 两个 upsert 都由 OJD 用例放在同一个 platform/tx 事务里调用（《数据从哪里来》 的原子性要求）。
 func (q *Queries) UpsertContest(ctx context.Context, arg UpsertContestParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, upsertContest,
 		arg.ID,

@@ -6,7 +6,7 @@ package golden_test
 // chain, seeds the frozen fixture (facts + bindings only, ADR-029) and assembles
 // the real modules + HTTP adapter once.
 // Without JUFE_TEST_POSTGRES_DSN it does not provision anything and each test
-// skips with a visible reason (the PR tier runs without PostgreSQL, 04 §9).
+// skips with a visible reason (the PR tier runs without PostgreSQL, 《测试怎么做》).
 
 import (
 	"context"

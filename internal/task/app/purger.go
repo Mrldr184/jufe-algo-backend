@@ -6,9 +6,9 @@ import (
 	iamapp "jufe-algo/internal/iam/app"
 )
 
-// Purger deletes one user's TASK rows for account deletion (08 §2.18).
+// Purger deletes one user's TASK rows for account deletion (《用户与登录》).
 //
-// Ownership (07 §4): only task.task_checks rows are user-owned. Tasks, items and
+// Ownership (《数据长什么样》): only task.task_checks rows are user-owned. Tasks, items and
 // targets belong to the task creator and members are resolved live, so deleting
 // an account must NOT delete tasks or change their targets.
 //

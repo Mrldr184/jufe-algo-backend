@@ -1,6 +1,6 @@
 package parser
 
-// The platform template layout (08 §2.4 #6): xlsx or csv, UTF-8 (BOM/GBK
+// The platform template layout (《班级与名单》 #6): xlsx or csv, UTF-8 (BOM/GBK
 // tolerated), columns mapped by header name.
 
 import (

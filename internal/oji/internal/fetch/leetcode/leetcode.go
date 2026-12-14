@@ -1,11 +1,11 @@
 // Package leetcode implements the LeetCode China (leetcode.cn) server-side
 // fetcher. Only the China site is supported; a leetcode.com username is rejected
-// explicitly (08 §5.1).
+// explicitly (《数据从哪里来》).
 //
 // # Public surface
 //
 // Two anonymous HTTP calls are used (the noj-go fallback path is
-// legacy-observed; 08 §5.1 names the fields but not the URLs):
+// legacy-observed; 《数据从哪里来》 names the fields but not the URLs):
 //
 //   - POST {base}/graphql/ with one merged GraphQL document:
 //     userProfilePublicProfile(userSlug).submissionProgress
@@ -18,7 +18,7 @@
 // The recent windows are capped at their documented sizes (30 all-status rows,
 // 15 accepted rows): rows beyond the cap are ignored, never synthesized.
 //
-// 08 §5.1 warns that this is not a public contract: when the recent window is
+// 《数据从哪里来》 warns that this is not a public contract: when the recent window is
 // unusable the fetcher degrades to the AC-only endpoint and records the actual
 // source in Aggregate.RecentLogsSource ("recent_submissions" or "recent_ac").
 // It never pads or forges rows to reach 30 (zero-fake-row rule). Status enum
@@ -32,7 +32,7 @@
 // (acTotal), total submissions (totalSubmissions) and AC submissions
 // (acSubmissions). There is no per-day aggregate: LeetCode does not participate
 // in the window metrics, the heatmap, the recent-submission list or the WEEK
-// ranking (08 §1.1), so no daily count is fetched or stored.
+// ranking (《统计怎么算》), so no daily count is fetched or stored.
 //
 // LeetCode has no incremental checkpoint: Request.NeedAll and
 // Request.SinceSubmitID are ignored. Every run reads the same fixed snapshot and
@@ -49,8 +49,8 @@
 // leetcode.cn is rate limited and non-public. The fetcher spaces its own requests
 // (200ms) and retries 429/403 (plus transport errors) up to three times with a
 // deterministic backoff; every other failure aborts the whole fetch so the worker
-// keeps the previous data (08 §2.7). A cross-user global limit belongs to the
-// worker: package-level mutable state is forbidden (附录 I §1).
+// keeps the previous data (《数据从哪里来》). A cross-user global limit belongs to the
+// worker: package-level mutable state is forbidden (《测试怎么做》).
 package leetcode
 
 import (
@@ -62,7 +62,7 @@ import (
 	"jufe-algo/internal/ojkit"
 )
 
-// platformName is the canonical platform code stored by OJD (07 §3.6).
+// platformName is the canonical platform code stored by OJD (《数据长什么样》).
 const platformName = string(ojkit.LeetCode)
 
 const (

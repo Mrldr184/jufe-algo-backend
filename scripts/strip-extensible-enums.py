@@ -5,7 +5,7 @@ Why (W0-17, oasdiff v1.39.0, measured 2026-12-08):
   oasdiff classifies "enum value added" as an error-level change
   (response-property-enum-value-added) and suggests x-extensible-enum. Measured: oasdiff
   only ignores such a schema when `enum` is ABSENT — with both keys present it still diffs
-  `enum`. ErrorCode is intentionally grow-only (00 §5.3), so adding a code must not be a
+  `enum`. ErrorCode is intentionally grow-only (《接口怎么走》), so adding a code must not be a
   false breaking change.
 
   Stripping `enum` for schemas that declare `x-extensible-enum` lets oasdiff compare every

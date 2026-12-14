@@ -1,6 +1,6 @@
 package app
 
-// Contest backfill job (08 §2.16「参赛记录来源」).
+// Contest backfill job (《数据从哪里来》「参赛记录来源」).
 //
 // The read path only needs rows in ojdata.contests / ojdata.contest_participations;
 // this use case is the production writer that fills them from data the platform
@@ -80,7 +80,7 @@ type ContestBackfillRun struct {
 }
 
 // ContestBackfillService fills ojdata.contests / contest_participations from the
-// calendar and the stored submissions (08 §2.16).
+// calendar and the stored submissions (《数据从哪里来》).
 type ContestBackfillService struct {
 	repo  ContestBackfillRepo
 	tx    TxRunner

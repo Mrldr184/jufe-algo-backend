@@ -1,6 +1,6 @@
 package app
 
-// OJI account-deletion purger (08 §2.18: bindings, authorizations, sync state,
+// OJI account-deletion purger (《用户与登录》: bindings, authorizations, sync state,
 // sessions and receipts are user-owned).
 //
 // The repository joins IAM's ambient transaction, so this is DB-only and

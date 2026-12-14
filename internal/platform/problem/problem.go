@@ -1,6 +1,6 @@
 // Package problem writes RFC 9457 problem+json responses.
 //
-// Design source: 00 §5.1 #2 / §5.3, 08 §2, api/openapi/components/problem.yaml.
+// Design source: 《接口怎么走》 #2 , 《接口怎么走》, api/openapi/components/problem.yaml.
 // Fixed members: type/title/status/detail/instance/code/trace_id/metadata.
 // Handlers, middleware and cmd/server all go through Write/WriteError so the
 // body shape and trace id stay in one place.

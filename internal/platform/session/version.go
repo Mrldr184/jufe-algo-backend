@@ -17,7 +17,7 @@ type VersionReader interface {
 	SessionVersion(ctx context.Context, userID string) (int, error)
 }
 
-// RequireCurrentVersion enforces 07 §3.1 / 08 §2.1 #4: every private request
+// RequireCurrentVersion enforces 《数据长什么样》 / 《用户与登录》 #4: every private request
 // compares the session's stamped session_version with the current DB value.
 //
 // A mismatch means the password changed, the account was disabled or the user was

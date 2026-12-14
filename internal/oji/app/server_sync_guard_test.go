@@ -14,7 +14,7 @@ import (
 
 const rigUserB = "0192f0c4-7a3b-7c4d-8e9f-0000000e0002"
 
-// TestRunJobAbortsWhenBindingChanges covers 事务内复核 binding_version（08 §2.7-2）：
+// TestRunJobAbortsWhenBindingChanges covers 事务内复核 binding_version（《数据从哪里来》）：
 // 抓取期间换绑 → 中止提交、保留断点、不写事实表。
 func TestRunJobAbortsWhenBindingChanges(t *testing.T) {
 	rig := newPipelineRig(t)
@@ -51,7 +51,7 @@ func TestRunJobAbortsWhenBindingChanges(t *testing.T) {
 	}
 }
 
-// TestRunJobAllPlatformsIsolatesFailures covers platform=NULL 合并作业（08 §5：不阻塞其他平台）。
+// TestRunJobAllPlatformsIsolatesFailures covers platform=NULL 合并作业（《数据从哪里来》：不阻塞其他平台）。
 func TestRunJobAllPlatformsIsolatesFailures(t *testing.T) {
 	good := &pipelineFetcher{platform: "CodeForces",
 		batch: batchOf("CodeForces", submission("105", "1679-B", "OK", 1_700_000_105))}

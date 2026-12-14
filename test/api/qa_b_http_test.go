@@ -1,7 +1,7 @@
 package api_test
 
 // 独立验证（t34）：B 包 HTTP 契约（真实二进制 + 真 PG + 真实会话/CSRF）。
-// 期望来自 08 §0.1/§2.12-7/§2.19/§2.15、private.yaml/public.yaml 与 ADR-023~027。
+// 期望来自 《权限与可见性》、private.yaml/public.yaml 与 ADR-023~027。
 
 import (
 	"bytes"
@@ -284,7 +284,7 @@ func TestQABEntryNoRateLimitAndExportQuota(t *testing.T) {
 	requireW4Status(t, first, firstBody, http.StatusAccepted)
 
 	// 409 的前置条件必须由数据给定，不能靠两次请求的先后：真实 worker 处理一个 0 行导出
-	// 与第二次请求同为毫秒级，先跑完就落进「无进行中作业」的合法分支（08 §2.15-4 只拦
+	// 与第二次请求同为毫秒级，先跑完就落进「无进行中作业」的合法分支（《导出》 只拦
 	// QUEUED/RUNNING）。这里直接落一条 QUEUED 行——没有 River 作业，worker 永远不会领走。
 	inflightID := uuid.NewString()
 	f.exec(t, "INSERT INTO export.export_jobs (id, requester_id, target_type, format, package_format, status) VALUES ($1::uuid,$2::uuid,'USER','CSV','SINGLE_FILE','QUEUED')",

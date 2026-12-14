@@ -1,6 +1,6 @@
 // Package http adapts the EXP use cases to the generated private contract.
 //
-// Handlers are thin (03 §1.1): decode -> use case -> generated response. They
+// Handlers are thin (《代码怎么组织》): decode -> use case -> generated response. They
 // never touch SQL and never inspect roles; failures travel as boundary errors and
 // are rendered once by the composition root's ErrorEncoder.
 package http

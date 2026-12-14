@@ -3,7 +3,7 @@
 // It owns the export schema only (ADR-007). Every call resolves the ambient
 // pgx.Tx from the context, so the create use case can compose the job insert and
 // the River enqueue into one transaction and IAM's account deletion can reuse the
-// Purger inside its own tx (03 §1.2).
+// Purger inside its own tx (《代码怎么组织》).
 package repo
 
 import (

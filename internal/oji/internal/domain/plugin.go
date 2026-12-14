@@ -1,6 +1,6 @@
 package domain
 
-// 插件授权与同步会话的纯规则（W3d；08 §2.8/§2.9）。
+// 插件授权与同步会话的纯规则（W3d；《数据从哪里来》）。
 //
 // 不 import pgx/river/http：只做哈希、PKCE、限额、版本判定等可单测的纯函数。
 
@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	// PluginScope is the only allowed scope (08 §2.8).
+	// PluginScope is the only allowed scope (《数据从哪里来》).
 	PluginScope = "oj.sync"
 	// PluginRiskVersion must match the frontend authorization page and the userscript.
 	PluginRiskVersion = "2026-12-04-v1"
@@ -35,7 +35,7 @@ const (
 	PluginPageDelaySeconds = 1
 )
 
-// PluginPlatforms are the browser-plugin platforms (07 §3.5 CHECK).
+// PluginPlatforms are the browser-plugin platforms (《数据长什么样》 CHECK).
 var PluginPlatforms = map[string]struct{}{"LUOGU": {}, "QOJ": {}}
 
 // ValidatePluginPlatform rejects platforms the plugin cannot sync.
@@ -101,7 +101,7 @@ func ValidateChallenge(challenge string) error {
 // ProtocolOK reports whether a client protocol version is acceptable.
 func ProtocolOK(version int) bool { return version >= PluginMinProtocol }
 
-// SyncLimits are the per-platform hard caps (08 §2.9).
+// SyncLimits are the per-platform hard caps (《数据从哪里来》).
 type SyncLimits struct {
 	PerPage    int
 	MaxPages   int

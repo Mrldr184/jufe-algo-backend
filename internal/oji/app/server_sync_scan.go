@@ -6,7 +6,7 @@ package app
 //   · RescanQueued：真补投「QUEUED 且 river_job_id 缺失」的行（FOR UPDATE SKIP LOCKED，
 //     并发补投也不会重复入队）。
 //
-// 两条路径都走「业务行 + River 同事务」（08 §2.7-1）：入队失败则整笔回滚，业务表不留痕。
+// 两条路径都走「业务行 + River 同事务」（《数据从哪里来》）：入队失败则整笔回滚，业务表不留痕。
 
 import (
 	"context"
@@ -19,8 +19,8 @@ import (
 // SyncDueWindow. Concurrent scans are safe: the active partial unique index
 // (user_id, COALESCE(platform,”), kind) lets only one insert win.
 //
-// 扫描来源只有 oj.platform_accounts（08 §2.6-1: 教师不绑定 OJ，所以天然不会有教师
-// 作业；OJI 也不做任何跨域读，ADR-019）。插件平台由 mode='PLUGIN' 过滤掉（§2.6-4）。
+// 扫描来源只有 oj.platform_accounts（《用户与登录》: 教师不绑定 OJ，所以天然不会有教师
+// 作业；OJI 也不做任何跨域读，ADR-019）。插件平台由 mode='PLUGIN' 过滤掉。
 func (s *ServerSync) ScanDue(ctx context.Context) (int, error) {
 	now := s.d.Clock.Now()
 	dueBefore := now.Add(-SyncDueWindow)
@@ -47,7 +47,7 @@ func (s *ServerSync) ScanDue(ctx context.Context) (int, error) {
 	return created, nil
 }
 
-// RefreshSources probes every wired upstream source once per scan round (08 §2.7-8).
+// RefreshSources probes every wired upstream source once per scan round (《数据从哪里来》).
 //
 // 与「有没有到期账号」无关：闸门失效的原因正是只有作业触发才探——一次成功但 0 条
 // 的抓取会把账号从到期集合里挪走 6h，探测跟着退化成每 6h 一次，连续空计数到不了
@@ -104,7 +104,7 @@ func (s *ServerSync) RescanQueued(ctx context.Context) (int, error) {
 }
 
 // EnqueueBind enqueues the first full sync of a freshly bound server-scraped platform
-// (W7-R59, 08 §2.6-4). It deliberately reuses enqueueJob so the oj.sync_jobs row and the
+// (W7-R59, 《用户与登录》). It deliberately reuses enqueueJob so the oj.sync_jobs row and the
 // River job land in the caller's transaction (a bind must never leave a half-enrolled
 // binding behind). (false, nil) means an active job already exists — the idempotent
 // no-op path, not a failure.

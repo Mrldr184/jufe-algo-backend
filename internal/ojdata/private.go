@@ -4,9 +4,9 @@ package ojdata
 //
 // The HTTP adapter lives under internal/http (not importable from cmd/server), so
 // the module forwards the OJD reads. GET /api/contests/{id}/matrix is NOT here: the
-// matrix endpoint belongs to OJI (03 §2.5), which consumes OJD's ContestAggregateReader.
+// matrix endpoint belongs to OJI (《代码怎么组织》), which consumes OJD's ContestAggregateReader.
 // The composition root embeds this type; the embedded field name (PrivateHandler)
-// must stay unique per domain (附录 H §4-3).
+// must stay unique per domain (《本地跑起来》).
 
 import (
 	"context"

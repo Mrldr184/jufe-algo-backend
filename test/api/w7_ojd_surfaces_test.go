@@ -4,7 +4,7 @@ package api_test
 //
 // 真实二进制 + 真 PostgreSQL + 真 session/CSRF（复用 w4PermFixture 的 4 角色夹具）。
 // 契约来源：api/openapi/private.yaml 的 submissions/problems 描述（含 SubmissionsPage、
-// Submission、ProblemResolveItem schema）；08 §0.1 数据可见性、§2.11-10 解析语义。
+// Submission、ProblemResolveItem schema）；《权限与可见性》 数据可见性 解析语义。
 
 import (
 	"encoding/json"

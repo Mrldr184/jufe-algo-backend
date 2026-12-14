@@ -1,8 +1,8 @@
 package app
 
-// 插件分页写入（08 §2.9-5）。洛谷/QOJ 都有全历史流水，插件页只写
+// 插件分页写入（《数据从哪里来》）。洛谷/QOJ 都有全历史流水，插件页只写
 // ojdata.submissions 这一张事实表；派生三数由视图 v_platform_totals /
-// v_solved_problems 现算，插件页不写任何汇总（08 §2.9-5）。
+// v_solved_problems 现算，插件页不写任何汇总（《数据从哪里来》）。
 //
 // 事务纪律：本方法不新开事务。所有写入都落在调用方 platform/db.WithTx 传入的
 // ambient tx（repo 从 ctx 解析 pgx.Tx），页回执/会话进度与事实行同生共死。

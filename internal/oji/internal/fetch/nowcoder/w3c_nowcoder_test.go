@@ -1,7 +1,7 @@
 package nowcoder
 
 // W3 独立测试（第二段）· 牛客 fetcher 的 checkpoint / 失败边界 / verdict 原样
-// （08 §5.1；fetch.go 契约；I-168 的 NC 口径待 fetcher 定，这里锁定已实现语义）。
+// （《数据从哪里来》；fetch.go 契约；I-168 的 NC 口径待 fetcher 定，这里锁定已实现语义）。
 //
 // 复用同包既有 fixture 与 newTestFetcher（仅测试文件之间共享，不改任何 _test.go）。
 // PR 档可跑：全部走 httptest，无外网、无 DSN。
@@ -15,7 +15,7 @@ import (
 	"jufe-algo/internal/oji/internal/fetch"
 )
 
-// TestW3CCheckpointKeepsOnlyStrictlyNewerRows（08 §5.1 增量窗口；fetch.Request 注释）
+// TestW3CCheckpointKeepsOnlyStrictlyNewerRows（《数据从哪里来》 增量窗口；fetch.Request 注释）
 //
 // checkpoint 落在页中间（104）时，页 [105,104,103] 只需读第 1 页且 keepAfter 必须
 // 丢掉 ==checkpoint 的 104 与更老的 103。实现改成 >=、或继续翻页都会红。
@@ -38,7 +38,7 @@ func TestW3CCheckpointKeepsOnlyStrictlyNewerRows(t *testing.T) {
 	}
 }
 
-// TestW3CIncrementalMalformedPageFailsWholeFetch（08 §2.7；包注释“失败不越过断点”）
+// TestW3CIncrementalMalformedPageFailsWholeFetch（《数据从哪里来》；包注释“失败不越过断点”）
 //
 // 第 1 页正常、第 2 页含坏时间：整次 Fetch 必须报错并返回空 batch，不能在跳过
 // 坏行后把第 1 页当成成功结果（否则 worker 可能推进 checkpoint 丢掉第 2 页的行）。

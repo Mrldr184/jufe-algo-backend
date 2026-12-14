@@ -10,12 +10,12 @@ package e2e_test
 // content_md/liked/favorited。这是既有契约表达问题（W5-08 范围），本文件对文化
 // 响应做字段级断言，契约 schema 校验保留给广播与导出（其结构可严格校验）。
 //
-// 链路①（08 §2.13）：学生投稿 PENDING → 教师审核发布 PUBLISHED → 学生点赞（幂等）
+// 链路①（《文化与公告》）：学生投稿 PENDING → 教师审核发布 PUBLISHED → 学生点赞（幂等）
 //   → 另一篇驳回 REJECTED → 作者编辑重投回 PENDING → 再审核发布
 //   → 置顶 3 篇成功、第 4 篇 409 FAILED_PRECONDITION（全局限额）。
-// 链路②（08 §2.14）：教师群发 202 → River 异步 fan-out 到全体 ACTIVE 用户
+// 链路②（《文化与公告》）：教师群发 202 → River 异步 fan-out 到全体 ACTIVE 用户
 //   → 学生消息中心可见未读 → PATCH 已读 → 未读计数归零（重复已读幂等）。
-// 链路③（08 §2.15）：学生创建 USER 导出 202 + Location/Retry-After → 幂等键重放同 job
+// 链路③（《导出》）：学生创建 USER 导出 202 + Location/Retry-After → 幂等键重放同 job
 //   → 轮询到 SUCCEEDED → 下载 200（BOM/表头/真实行/隐私红线）→ Range 206
 //   → 非本人 404、未完成 409、过期 410。
 //
@@ -159,7 +159,7 @@ func w5IntHeader(t *testing.T, headers http.Header, name string) int {
 }
 
 // w5WaitDeliveries polls content.broadcast_deliveries until the River fan-out
-// reaches the expected count (the 202 response means "queued", 08 §2.14-4).
+// reaches the expected count (the 202 response means "queued", 《文化与公告》).
 func w5WaitDeliveries(t *testing.T, conn *pgx.Conn, broadcastID string, want int) {
 	t.Helper()
 	deadline := time.Now().Add(20 * time.Second)
@@ -215,7 +215,7 @@ func TestW5CultureChain(t *testing.T) {
 	teacher := stack.newClient("culture-teacher")
 	teacherCSRF := teacher.login("w4_teacher", w4Password)
 
-	// ---- 段 1：学生投稿 → 201 + PENDING（08 §2.13-1） -----------------------
+	// ---- 段 1：学生投稿 → 201 + PENDING（《文化与公告》） -----------------------
 	status, headers, payload := student.request(http.MethodPost, "/api/culture/articles", map[string]any{
 		"category": "NOTE", "title": "W5 E2E 投稿", "content_md": "**算法心得**\n\n正文。",
 	}, studentCSRF)
@@ -275,7 +275,7 @@ func TestW5CultureChain(t *testing.T) {
 		t.Fatalf("rejected article = %+v, want REJECTED with reason", rejected)
 	}
 
-	// 作者改内容 → 重新 PENDING、驳回理由清空、置顶清空（08 §2.13-1）。
+	// 作者改内容 → 重新 PENDING、驳回理由清空、置顶清空（《文化与公告》）。
 	status, headers, payload = student.request(http.MethodPatch, "/api/culture/articles/"+second.ID, map[string]any{
 		"title": "W5 E2E 重投标题", "content_md": "补充后的正文。",
 	}, studentCSRF)
@@ -342,7 +342,7 @@ func TestW5BroadcastChain(t *testing.T) {
 	student := stack.newClient("broadcast-student")
 	studentCSRF := student.login("w4_student_one", w4Password)
 
-	// 202 + Location + Retry-After（08 §2.14-3/4；投递是异步的）。
+	// 202 + Location + Retry-After（《文化与公告》/4；投递是异步的）。
 	status, headers, payload := teacher.request(http.MethodPost, "/api/broadcasts", map[string]any{
 		"title": "W5 E2E 群发", "body": "全体 ACTIVE 可见。",
 	}, teacherCSRF)

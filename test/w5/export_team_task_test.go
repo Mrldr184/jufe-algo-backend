@@ -1,6 +1,6 @@
 package w5_test
 
-// TEAM/TASK 导出目标（W5-04/05）独立测试：从 08 §2.11-4、§2.12、§2.15 与
+// TEAM/TASK 导出目标（W5-04/05）独立测试：从 《任务》 与
 // private.yaml 的 export-jobs 段推导。全部走真实 PG + 模块构造函数 + 真实
 // 跨域 Reader；只用 SQL 造事实（team/task 行、班级成员），不替身 Reader。
 //
@@ -78,7 +78,7 @@ func seedW5Task(t *testing.T, s *w5Stack, title, creatorID, status, classID stri
 }
 
 // archiveW5Task writes a frozen snapshot with exactly the given members (the
-// shape comes from 07 §3.7; only the keys the Reader reads are populated).
+// shape comes from 《数据长什么样》; only the keys the Reader reads are populated).
 func archiveW5Task(t *testing.T, s *w5Stack, taskID, title, creatorID string, members []uuid.UUID) {
 	t.Helper()
 	now := time.Now().UTC().Truncate(time.Second)
@@ -190,7 +190,7 @@ func requireW5ZipMember(t *testing.T, entries map[string][]byte, name string, da
 	}
 }
 
-// TestExportTeam covers 08 §2.15-1/8 and §2.12: TEAM -> 202 ZIP with exactly one
+// TestExportTeam covers 《导出》/8 and : TEAM -> 202 ZIP with exactly one
 // file per current member, idempotent replay of the same job (audited as
 // idempotentReplay=true, W5-R10(g)), and one succeed audit row.
 func TestExportTeam(t *testing.T) {
@@ -249,7 +249,7 @@ func TestExportTeam(t *testing.T) {
 	}
 }
 
-// TestExportTaskActiveLiveMembers covers 08 §2.11-3/4: the worker re-resolves an
+// TestExportTaskActiveLiveMembers covers 《任务》/4: the worker re-resolves an
 // ACTIVE task's members at execution time (a member who left after creation is
 // absent from the ZIP), while create-time precheck still saw the original set.
 func TestExportTaskActiveLiveMembers(t *testing.T) {
@@ -285,7 +285,7 @@ func TestExportTaskActiveLiveMembers(t *testing.T) {
 	}
 }
 
-// TestExportTaskArchivedSnapshot covers 08 §2.11-4: an ARCHIVED task exports the
+// TestExportTaskArchivedSnapshot covers 《任务》: an ARCHIVED task exports the
 // frozen snapshot members, so later class changes cannot alter the ZIP.
 func TestExportTaskArchivedSnapshot(t *testing.T) {
 	s := newW5Stack(t)
@@ -298,7 +298,7 @@ func TestExportTaskArchivedSnapshot(t *testing.T) {
 	taskID := seedW5Task(t, s, "W5 归档导出任务", adminID, "ARCHIVED", "")
 	archiveW5Task(t, s, taskID, "W5 归档导出任务", adminID, []uuid.UUID{first, second})
 
-	// 归档后任务行标题即使被改动，导出也必须用快照标题（08 §2.11-4）。
+	// 归档后任务行标题即使被改动，导出也必须用快照标题（《任务》）。
 	if _, err := s.Pool.Exec(context.Background(),
 		"UPDATE task.tasks SET title = '篡改后的标题' WHERE id = $1", taskID); err != nil {
 		t.Fatalf("tamper archived task title: %v", err)

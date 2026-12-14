@@ -1,4 +1,4 @@
-// Package storage owns the filesystem seam described in 06 W1-B15 and 03 §1.5:
+// Package storage owns the filesystem seam described in 06 W1-B15 and 《代码怎么组织》:
 //
 //   - DATA_DIR is the root; CUL owns UPLOAD_DIR and EXP owns EXPORT_DIR.
 //   - Writes are atomic (temp file + fsync + rename), so a failed upload never
@@ -7,7 +7,7 @@
 //     symlinked components are rejected (path traversal defence).
 //
 // The package performs real file IO; callers must not invoke it inside a DB
-// transaction (03 §1.2: 事务内零文件 IO) — use db.AfterCommit for cleanup.
+// transaction (《代码怎么组织》: 事务内零文件 IO) — use db.AfterCommit for cleanup.
 package storage
 
 import (
@@ -131,7 +131,7 @@ func (s *Store) Read(ctx context.Context, rel string) ([]byte, error) {
 }
 
 // Delete removes rel. A missing file is not an error (Purger must be idempotent,
-// 08 §2.18).
+// 《用户与登录》).
 func (s *Store) Delete(ctx context.Context, rel string) error {
 	abs, err := s.Path(rel)
 	if err != nil {

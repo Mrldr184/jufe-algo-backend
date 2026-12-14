@@ -1,13 +1,13 @@
 package problem
 
-// Code is a stable UPPER_SNAKE business error code (00 §5.3).
+// Code is a stable UPPER_SNAKE business error code (《接口怎么走》).
 //
 // It is a type alias (not a defined type) on purpose: the rest of the codebase
 // already passes plain strings around, and the alias keeps both
 // forms assignable while giving us one documented vocabulary.
 type Code = string
 
-// Error codes from 00 §5.3. Additions require a contract change (oasdiff)
+// Error codes from 《接口怎么走》 Additions require a contract change (oasdiff)
 // plus the matching entry in api/openapi/components/errors.yaml.
 const (
 	InvalidArgument       Code = "INVALID_ARGUMENT"        // 400
@@ -33,7 +33,7 @@ const (
 )
 
 // codeStatus is the default HTTP status for each code. Error mapping is done
-// once at the boundary (§I-1): callers set the status explicitly when the code
+// once at the boundary (): callers set the status explicitly when the code
 // alone is ambiguous (e.g. FAILED_PRECONDITION is always 409).
 var codeStatus = map[Code]int{
 	InvalidArgument:       400,

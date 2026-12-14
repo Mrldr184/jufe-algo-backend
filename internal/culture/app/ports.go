@@ -51,7 +51,7 @@ type ArticleRepo interface {
 	SetPinned(ctx context.Context, id string, pinned bool) (domain.Article, error)
 	LockPin(ctx context.Context) error
 	CountPinnedPublished(ctx context.Context) (int, error)
-	// Delete physically removes the row (hard delete, 08 §2.13-6); likes/favorites
+	// Delete physically removes the row (hard delete, 《文化与公告》); likes/favorites
 	// follow by FK CASCADE and honors.article_id is cleared separately.
 	Delete(ctx context.Context, id string) (int64, error)
 	ClearHonorArticleRef(ctx context.Context, articleID string) (int64, error)
@@ -112,7 +112,7 @@ type StatusUpdate struct {
 //
 // ViewerID is the optional favorites filter: empty means "no filter", otherwise
 // only articles the user has a culture.favorites row for are returned. It does
-// not change the sort key or cursor shape (08 §2.13, 附录 J P12).
+// not change the sort key or cursor shape (《文化与公告》, 《页面与路由》 P12).
 type PublishedFilter struct {
 	Category     string
 	Pinned       *bool
@@ -155,7 +155,7 @@ type ArticleDetail struct {
 	Favorited bool
 }
 
-// ArticlePage is one keyset page of articles (no total, 00 §5.1 #5).
+// ArticlePage is one keyset page of articles (no total, 《接口怎么走》 #5).
 type ArticlePage struct {
 	Items   []domain.Article
 	HasMore bool

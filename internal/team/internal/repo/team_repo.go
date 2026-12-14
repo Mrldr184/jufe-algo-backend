@@ -62,7 +62,7 @@ func (r *TeamRepo) Get(ctx context.Context, id string) (domain.Team, error) {
 	return toTeam(row), nil
 }
 
-// Lock loads a team FOR UPDATE for every governance write (08 §2.12 #2).
+// Lock loads a team FOR UPDATE for every governance write (《团队》 #2).
 func (r *TeamRepo) Lock(ctx context.Context, id string) (domain.Team, error) {
 	uid, err := parseUUID(id)
 	if err != nil {

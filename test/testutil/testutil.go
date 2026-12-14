@@ -1,6 +1,6 @@
 // Package testutil holds shared helpers for the repository's integration and e2e tests.
 //
-// Scope (docs/架构重构/附录/I §3.2): helpers live under test/ and are imported
+// Scope (docs/测试怎么做.md): helpers live under test/ and are imported
 // only by *_test packages; no production package may import this package.
 // It contains no assertions of its own — only module discovery, binary build
 // and process execution with a bounded wait (no time.Sleep anywhere).
@@ -19,7 +19,7 @@ import (
 )
 
 // CommandTimeout bounds every child process. The tests never sleep: they wait
-// for the process to exit with a hard ceiling instead (附录 I:94「禁止 sleep」).
+// for the process to exit with a hard ceiling instead (《测试怎么做》:94「禁止 sleep」).
 const CommandTimeout = 30 * time.Second
 
 // ModuleRoot walks up from the test working directory until it finds go.mod.
@@ -173,7 +173,7 @@ const TestDBPrefix = "algo_test_"
 
 // PostgresDSNEnv is the explicit opt-in for tests that need a real PostgreSQL.
 //
-// PR CI has no database, and 04 §9 puts PostgreSQL-backed tests in the L3/nightly
+// PR CI has no database, and 《测试怎么做》 puts PostgreSQL-backed tests in the L3/nightly
 // tier. A test must therefore never assume a local server: it opts in through this
 // variable and skips (with a visible reason) when it is absent.
 const PostgresDSNEnv = "JUFE_TEST_POSTGRES_DSN"
@@ -198,7 +198,7 @@ func RequirePostgres(t *testing.T, capability string) string {
 	t.Helper()
 	dsn := PostgresDSN()
 	if dsn == "" {
-		t.Skipf("%s not set: %s needs PostgreSQL, which is an L3/nightly capability (04 §9) and is not provisioned in the PR tier",
+		t.Skipf("%s not set: %s needs PostgreSQL, which is an L3/nightly capability (《测试怎么做》) and is not provisioned in the PR tier",
 			PostgresDSNEnv, capability)
 	}
 	return dsn

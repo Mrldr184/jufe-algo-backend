@@ -2,7 +2,7 @@
 //
 // HTTP metrics are pushed from the request path, but pgxpool counters and River
 // queue depth only exist as snapshots. serve samples both every SampleInterval
-// for its whole lifetime (03 §1.7 shutdown order: the sampler dies with the
+// for its whole lifetime (《代码怎么组织》 shutdown order: the sampler dies with the
 // signal context before the pool closes).
 package metrics
 

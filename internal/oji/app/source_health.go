@@ -1,6 +1,6 @@
 package app
 
-// 数据源新鲜度编排（08 §2.7-8）。
+// 数据源新鲜度编排（《数据从哪里来》）。
 //
 // 两条入口共用同一段「节流 → 探测 → 折叠 → 落库 → 日志」：
 //
@@ -176,7 +176,7 @@ func (s *SourceHealthService) Snapshot(ctx context.Context) ([]domain.SourceHeal
 
 // observe runs one upstream probe and translates its error into a sanitized observation.
 //
-// 原始错误单独返回：它只进日志（定位用），落库与接口只放固定文案（08 §2.7-5）。
+// 原始错误单独返回：它只进日志（定位用），落库与接口只放固定文案（《数据从哪里来》）。
 func (s *SourceHealthService) observe(ctx context.Context, probe SourceProbe,
 	now time.Time) (domain.SourceObservation, error) {
 	newest, rows, err := probe.ProbeNewestSince(ctx, now.Add(-s.config.Window))

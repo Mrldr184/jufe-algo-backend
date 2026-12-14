@@ -1,6 +1,6 @@
 package app
 
-// 插件授权用例（W3d 切片 A；08 §2.8）。
+// 插件授权用例（W3d 切片 A；《数据从哪里来》）。
 //
 // 凭据纪律：code / claim_code / token 的**明文只出现在各自响应里一次**，服务端只存 sha256 hex；
 // 本文件不记录日志、不把明文放进任何返回结构（除 Create/Claim/Exchange 的三个明文出口）。
@@ -41,7 +41,7 @@ type PluginAuthorization struct {
 }
 
 // Syncable reports whether the authorization currently grants a usable device
-// token: ACTIVE, not revoked, and not expired (08 §2.8-2: the token lives 90
+// token: ACTIVE, not revoked, and not expired (《数据从哪里来》: the token lives 90
 // days). It is the rule the plugin sync start applies, so an authorization that
 // can no longer start a sync cannot keep its platform bound either.
 func (a PluginAuthorization) Syncable(now time.Time) bool {
@@ -100,7 +100,7 @@ var (
 // PluginAuthService owns the authorization state machine.
 //
 // CreateGrant and Exchange both serialize on the (user, platform) advisory lock
-// inside one transaction: the single-ACTIVE invariant (08 §2.8-7) is only
+// inside one transaction: the single-ACTIVE invariant (《数据从哪里来》) is only
 // guaranteed when the guard read/write is serialized with its competitor.
 type PluginAuthService struct {
 	store  PluginStore
@@ -132,8 +132,8 @@ type PluginGrant struct {
 
 // CreateGrant issues a PENDING authorization (code + claim code + PKCE challenge).
 //
-// Authorization is the first step (00 §3.4): the matrix row oj_account.bind/sync
-// is self-only and TEACHER is denied (08 §0.1/§2.8-4), so a teacher gets 403
+// Authorization is the first step (《权限与可见性》): the matrix row oj_account.bind/sync
+// is self-only and TEACHER is denied (《权限与可见性》), so a teacher gets 403
 // before any row is written. A platform may hold at most one live device token:
 // while an ACTIVE authorization exists a new grant answers 409 ALREADY_EXISTS
 // and the caller must revoke first (private.yaml#postPluginAuthorization).
@@ -301,7 +301,7 @@ type TokenResult struct {
 
 // Exchange verifies PKCE + one-shot code and issues the 90-day device token.
 //
-// The PENDING→ACTIVE transition is guarded inside the UPDATE itself (08 §2.8-7):
+// The PENDING→ACTIVE transition is guarded inside the UPDATE itself (《数据从哪里来》):
 // if another ACTIVE authorization already exists for the same (user, platform),
 // the statement updates 0 rows and this method answers 409 ALREADY_EXISTS. The
 // rejected row stays PENDING (not consumed), so revoking the old token and

@@ -14,7 +14,7 @@ import (
 // than this are passed through untouched (we must never buffer a file download).
 const maxFallbackBuffer = 8 << 10 // 8 KiB
 
-// rewriteableStatuses are the statuses whose plain-text bodies violate 00 §5.1 #2.
+// rewriteableStatuses are the statuses whose plain-text bodies violate 《接口怎么走》 #2.
 // 500 is included because oapi-codegen/serveMux internals may emit text; any body
 // without a problem+json content type must not reach clients.
 var rewriteableStatuses = map[int]struct{}{
@@ -26,7 +26,7 @@ var rewriteableStatuses = map[int]struct{}{
 // ProblemFallback guarantees the problem+json contract for responses produced by
 // **nested** handlers (generated strict-server, any http.Handler we mount).
 //
-// Why this exists (00 §5.1 #2 + H §10 pit #4/#17): our top-level mux only sees the
+// Why this exists (《接口怎么走》 #2 + 《本地跑起来》 pit #4/#17): our top-level mux only sees the
 // routes it registers. Once a request matches a mounted subtree (e.g. /api/auth/),
 // the *inner* ServeMux produces its own 404/405 in text/plain and that response
 // never passes through the outer fallback. Tested 2026-12-08: PUT /api/auth/session

@@ -156,7 +156,7 @@ func (r *AccountRepo) UserPlatformTaken(ctx context.Context, userID, platform st
 }
 
 // UpdateUsername performs the rebind (binding_version + 1 happens in SQL). boundAt comes
-// from the caller's injected clock (附录 I: production code must not call time.Now).
+// from the caller's injected clock (《测试怎么做》: production code must not call time.Now).
 func (r *AccountRepo) UpdateUsername(ctx context.Context, id, username string, boundAt time.Time) (app.Account, error) {
 	parsed, err := uuid.Parse(id)
 	if err != nil {
@@ -279,7 +279,7 @@ func (r *AccountRepo) Delete(ctx context.Context, account app.Account) error {
 }
 
 // DeletePluginData removes plugin authorizations, sessions, runs and page receipts of one
-// (user, platform) pair on the ambient transaction (unbind, 08 §2.6-3). Pages follow their
+// (user, platform) pair on the ambient transaction (unbind, 《用户与登录》). Pages follow their
 // run through ON DELETE CASCADE; the order keeps the FK graph satisfied (I-170).
 //
 // It returns how many authorization rows were removed. The count is read in the same
@@ -314,7 +314,7 @@ func (r *AccountRepo) DeletePluginData(ctx context.Context, userID, platform str
 }
 
 // DeleteUserData removes every OJ-owned row of one user on the ambient transaction
-// (08 §2.18 account deletion). Order keeps the FK graph satisfied: page receipts
+// (《用户与登录》 account deletion). Order keeps the FK graph satisfied: page receipts
 // follow their run, sessions follow their authorization, sync states their binding.
 // Every statement filters user_id only, so other users' rows are untouched and a
 // retry is a harmless no-op.

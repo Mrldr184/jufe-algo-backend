@@ -2,7 +2,7 @@ package http_test
 
 // 独立验证（t29）· ADMIN 系统健康接口的降级语义（L2，无数据库）。
 //
-// 口径来源（private.yaml#getAdminSystemHealth + 08 §2.3）：
+// 口径来源（private.yaml#getAdminSystemHealth + 《用户与登录》）：
 //   - 降级是「body 里的信息」而不是 HTTP 失败：本接口恒 200，返回
 //     status=degraded / db=down / migration.ok=false，页面才有字段可展示；
 //   - 503 只属于 /healthz（探针语义），本接口的契约里不声明 503。

@@ -66,7 +66,7 @@ type DeletePluginSyncRunsByUserPlatformParams struct {
 	Platform string    `json:"platform"`
 }
 
-// 解绑清理（08 §2.6-3）：删该 (user, platform) 的运行审计行；
+// 解绑清理（《用户与登录》）：删该 (user, platform) 的运行审计行；
 // 分页回执 plugin_sync_pages 由 FK ON DELETE CASCADE 随之删除。
 func (q *Queries) DeletePluginSyncRunsByUserPlatform(ctx context.Context, arg DeletePluginSyncRunsByUserPlatformParams) error {
 	_, err := q.db.Exec(ctx, deletePluginSyncRunsByUserPlatform, arg.UserID, arg.Platform)
@@ -82,7 +82,7 @@ type DeletePluginSyncSessionsByUserPlatformParams struct {
 	Platform string    `json:"platform"`
 }
 
-// 解绑清理（08 §2.6-3）：删该 (user, platform) 的同步会话；授权表的级联之外再显式兜底。
+// 解绑清理（《用户与登录》）：删该 (user, platform) 的同步会话；授权表的级联之外再显式兜底。
 func (q *Queries) DeletePluginSyncSessionsByUserPlatform(ctx context.Context, arg DeletePluginSyncSessionsByUserPlatformParams) error {
 	_, err := q.db.Exec(ctx, deletePluginSyncSessionsByUserPlatform, arg.UserID, arg.Platform)
 	return err
@@ -95,7 +95,7 @@ WHERE status = 'ACTIVE' AND expires_at <= $1::timestamptz
 RETURNING id, authorization_id, user_id, platform, token_hash, request_id_hash, generation, status, expected_page, per_page, remote_count, checkpoint, expires_at, last_progress_at, created_at
 `
 
-// 过期清理（08 §2.9-4：会话 TTL 30 分钟）：ACTIVE 且 expires_at <= now_at -> TERMINATED；
+// 过期清理（《数据从哪里来》：会话 TTL 30 分钟）：ACTIVE 且 expires_at <= now_at -> TERMINATED；
 // 返回被终止的会话行供调用方收尾运行审计行。时间由调用方的时钟传入，便于确定性测试。
 func (q *Queries) ExpirePluginSyncSessions(ctx context.Context, nowAt time.Time) ([]OjPluginSyncSession, error) {
 	rows, err := q.db.Query(ctx, expirePluginSyncSessions, nowAt)
@@ -460,7 +460,7 @@ type InsertPluginSyncRunParams struct {
 	RemoteCount     int64       `json:"remote_count"`
 }
 
-// 运行审计行：id = session id（07 §3.5）。重放/并发已存在时返回 0 行（同 InsertSyncJob 口径）。
+// 运行审计行：id = session id（《数据长什么样》）。重放/并发已存在时返回 0 行（同 InsertSyncJob 口径）。
 func (q *Queries) InsertPluginSyncRun(ctx context.Context, arg InsertPluginSyncRunParams) (OjPluginSyncRun, error) {
 	row := q.db.QueryRow(ctx, insertPluginSyncRun,
 		arg.ID,
@@ -514,9 +514,9 @@ type InsertPluginSyncSessionParams struct {
 
 // 插件同步会话（oj.plugin_sync_sessions / plugin_sync_runs / plugin_sync_pages，W3d 切片 B）。
 //
-// 语义来源：08 §2.9（start/status/page、30min TTL、2 分钟无进展替换、limits、restart≤3、
+// 语义来源：《数据从哪里来》（start/status/page、30min TTL、2 分钟无进展替换、limits、restart≤3、
 // 重复页回执幂等、只写 submissions/solved_problems）。
-// 约束来源：07 §3.5；表列以 db/schema/oj.sql 为准。
+// 约束来源：《数据长什么样》；表列以 db/schema/oj.sql 为准。
 //
 // 约定：
 //
@@ -580,7 +580,7 @@ type LastSucceededPluginSyncAtParams struct {
 	Platform string    `json:"platform"`
 }
 
-// 单个绑定的插件同步成功水位（08 §2.11-8 的绑定页 last_success_at）：
+// 单个绑定的插件同步成功水位（《任务》 的绑定页 last_success_at）：
 // 该用户该平台最近一次状态为 SUCCEEDED 的运行结束时间；从未成功过返回 NULL。
 // 插件链路只写 plugin_sync_runs，不更新 sync_states；仓库层取
 // max(sync_states.last_success_at, 本值) 作为「这个账号最后一次数据更新」。
@@ -647,7 +647,7 @@ WHERE run_id = $1
 `
 
 // 当前 run 已用的最大 restart（无回执时 0）。允许值 0..3：0=首次，1..3=重扫；
-// 下一次重扫会让该值超过 3 时，由用例终止会话（08 §2.9 restart≤3）。
+// 下一次重扫会让该值超过 3 时，由用例终止会话（《数据从哪里来》 restart≤3）。
 func (q *Queries) MaxPluginSyncPageRestart(ctx context.Context, runID uuid.UUID) (int32, error) {
 	row := q.db.QueryRow(ctx, maxPluginSyncPageRestart, runID)
 	var max_restart int32

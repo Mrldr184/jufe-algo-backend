@@ -1,6 +1,6 @@
 package perf_test
 
-// W3b-09 — performance baseline: 500 users / 200k submissions (04 §4, appendix I §4).
+// W3b-09 — performance baseline: 500 users / 200k submissions (《测试怎么做》, appendix 《测试怎么做》).
 //
 // The fixture is loaded with set-based operations only (COPY for the two large
 // fact tables; one INSERT ... SELECT-style batch per dimension). Every measured
@@ -60,7 +60,7 @@ const (
 	perfColdRuns    = 10
 )
 
-// Budgets declared before measuring (04 §4 / task instruction: P95 <=300ms for
+// Budgets declared before measuring (《测试怎么做》 / task instruction: P95 <=300ms for
 // personal/heatmap/class/team/achievements, <=500ms for every ranking scope incl.
 // cold rebuild).
 var (
@@ -71,7 +71,7 @@ var (
 	budgetAchievements = 300 * time.Millisecond
 	budgetRanking      = 500 * time.Millisecond
 	budgetCold         = 500 * time.Millisecond
-	// 07 §6: the ranking read model is refreshed on a 60s cadence; one full
+	// 《数据长什么样》: the ranking read model is refreshed on a 60s cadence; one full
 	// 92-snapshot rebuild (2 global + 20 classes + 25 teams x CAREER/WEEK) must fit
 	// well inside that cadence or the next job would overlap the previous one.
 	budgetRefreshAll = 60 * time.Second

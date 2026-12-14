@@ -57,7 +57,7 @@ type Aggregate struct {
 // Aggregate is the only lifetime summary a platform may report (LeetCode, whose
 // API exposes no submission history); there is no per-day aggregate: the
 // window/heatmap numbers come from the stored submission rows, and LeetCode has
-// no submission history at all (08 §1.1).
+// no submission history at all (《统计怎么算》).
 type Batch struct {
 	Platform    string
 	Submissions []Submission
@@ -87,7 +87,7 @@ type Request struct {
 // Hint is a fixed, operator-facing sentence compiled into the fetcher (never
 // upstream response text or user input); the sync worker copies it to
 // oj.sync_states.last_error so the binding page can tell the user how to fix it
-// (08 §2.7-5).
+// (《数据从哪里来》).
 type InvalidHandleError struct {
 	// Platform is the canonical platform name (the fetcher's Platform()).
 	Platform string
