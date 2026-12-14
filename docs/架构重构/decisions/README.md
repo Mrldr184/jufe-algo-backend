@@ -15,7 +15,7 @@
 | [ADR-009](./ADR-009-审计独立写不阻塞业务.md) | 审计独立写、失败不阻塞业务 | Accepted |
 | [ADR-010](./ADR-010-限流响应头采用草案结构化字段.md) | 限流响应头采用草案 -12 | Superseded by ADR-027 |
 | [ADR-011](./ADR-011-422语义错误与413请求体过大.md) | 422 语义错误与 413 请求体过大 | Accepted |
-| [ADR-012](./ADR-012-排行榜快照与keyset游标.md) | 排行榜快照 + keyset 游标 | Accepted |
+| [ADR-012](./ADR-012-排行榜快照与keyset游标.md) | 排行榜快照 + keyset 游标 | Accepted（部分：决定第 2 条的游标编码由 [ADR-032](./ADR-032-排行榜游标钉住快照.md) 取代） |
 | [ADR-013](./ADR-013-前端feature模块与生成客户端.md) | 前端 feature 模块 + 生成客户端 | Accepted |
 | [ADR-014](./ADR-014-Node22与工具链锁定.md) | Node 22 与工具链锁定 | Accepted |
 | [ADR-015](./ADR-015-文档入后端仓库并跟踪.md) | 文档入后端仓库并跟踪 | Accepted |
@@ -35,6 +35,7 @@
 | [ADR-029](./ADR-029-ojdata读模型用视图取代派生表.md) | ojdata 读模型用视图取代派生表 | Accepted |
 | [ADR-030](./ADR-030-记住我的会话时长.md) | 「记住我」的会话时长（普通 30 分钟滑动 / 7 天，记住我 7 天滑动 / 30 天） | Accepted（取代 ADR-001 的会话 Cookie 持久化与时长半句） |
 | [ADR-031](./ADR-031-文化图片资产的保留与孤儿清理.md) | 文化图片资产的保留与孤儿清理（宽限期 + 双重复查 + 周期作业） | Accepted |
+| [ADR-032](./ADR-032-排行榜游标钉住快照.md) | 排行榜游标钉住快照（snapshot_id + rank） | Accepted（取代 ADR-012 决定第 2 条的游标编码） |
 
 ## 规则
 
