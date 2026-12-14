@@ -6,6 +6,13 @@
 > （删除清单见 W0-07 清场记录，文件可从 tag `legacy-before-greenfield` 恢复）。
 > 历史条目按原样保留、不回改；当前架构见 [docs/架构重构/README.md](./docs/架构重构/README.md)。
 
+## 未发布（分平台统计给出近 24h 增量）
+
+力扣没有提交流水，只有官方生涯汇总（快照）——前端要在「我的提交」页标出「近 24h +K」，而 `/platforms` 只给当前值，没有可比的基线。
+
+- **分平台统计新增近 24h 增量（OJD，08 §2.10）**：`GET /api/users/{id}/statistics/platforms` 每行新增 `previous_observed_at` / `previous_solved` / `delta_24h` 三个可选字段。基线取「观测时间不晚于现在 − 24h」的快照：观测时间与生涯已解决题数两列都按 max 取（与 `v_platform_totals` 同口径），`delta_24h = solved − previous_solved`，因此不会为负。没有基线、平台未绑定或不是快照平台时三者都是 `null`（不是 `0`；`0` 只表示有基线但没有变化）。
+- **契约（追加，向后兼容）**：三个字段在 `PlatformStatistics` 里可选且允许显式 `null`，老客户端忽略即可；无迁移、无破坏性变更、无新索引。
+
 ## 未发布（油猴脚本响应声明 UTF-8）
 
 Safari 中文环境下，从 `/userscript/` 装脚本的人看到的元信息与中文界面全乱码：脚本文件本身是 UTF-8，但 Nginx 回的是不带 charset 的 `application/javascript`，浏览器按 GBK 猜编码。
