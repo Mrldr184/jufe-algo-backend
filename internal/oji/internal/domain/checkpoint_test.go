@@ -141,11 +141,24 @@ func TestCheckpointAfterStopsBelowUnfinishedRows(t *testing.T) {
 			want:    "1700000100",
 		},
 		{
-			// 未定口径的平台（NC/LC）连 pending 也不改原值。
-			name: "undefined platform keeps previous", platform: "NOWCODER", previous: "existing",
+			// 力扣没有逐题流水，断点恒空；连 pending 也不改原值。
+			name: "undefined platform keeps previous", platform: "LEETCODE", previous: "existing",
 			applied: []domain.CheckpointSubmission{checkpointAt("1700000011", 1_700_000_011)},
 			pending: []domain.CheckpointSubmission{checkpointAt("1700000012", 1_700_000_012)},
 			want:    "existing",
+		},
+		{
+			// 牛客 run 号与 CF 提交号同构：最新一条已判定的行就是新断点。
+			name: "nc newest applied run id advances", platform: "NOWCODER", previous: "",
+			applied: []domain.CheckpointSubmission{checkpointAt("105", 1_700_000_105), checkpointAt("104", 1_700_000_104)},
+			want:    "105",
+		},
+		{
+			// 评测中的行卡在断点之上：下一轮必须还能重抓到它。
+			name: "nc pending run id caps the advance", platform: "NOWCODER", previous: "",
+			applied: []domain.CheckpointSubmission{checkpointAt("104", 1_700_000_104)},
+			pending: []domain.CheckpointSubmission{checkpointAt("105", 1_700_000_105)},
+			want:    "104",
 		},
 	}
 	for _, tc := range cases {
@@ -158,14 +171,69 @@ func TestCheckpointAfterStopsBelowUnfinishedRows(t *testing.T) {
 	}
 }
 
-// TestCheckpointAfterKeepsUndefinedPlatforms covers NC/LC 由 fetcher 约定（当前保持原值）.
+// TestCheckpointAfterKeepsUndefinedPlatforms covers 没有断点规则的平台：力扣（聚合、
+// 无流水）与插件平台（断点由插件会话维护），服务端抓取不推进它们的 checkpoint。
 func TestCheckpointAfterKeepsUndefinedPlatforms(t *testing.T) {
 	t.Parallel()
 	submissions := []domain.CheckpointSubmission{checkpointAt("1700000011", 1_700_000_011)}
-	for _, platform := range []string{"NOWCODER", "LEETCODE", "LUOGU", "QOJ"} {
+	for _, platform := range []string{"LEETCODE", "LUOGU", "QOJ"} {
 		if got := domain.CheckpointAfter(platform, "existing", submissions, nil); got != "existing" {
-			t.Fatalf("%s checkpoint = %q, want existing（未定口径保持原值）", platform, got)
+			t.Fatalf("%s checkpoint = %q, want existing（没有断点规则的平台保持原值）", platform, got)
 		}
+	}
+}
+
+// TestCheckpointAfterAdvancesNowCoder covers 牛客增量（run 号规则）：断点必须推进到
+// 最新一条已判定行；不推进时管线每轮都被当成「首轮」、只读最新一页，两次成功同步
+// 之间超过一页的提交会永久缺失。
+func TestCheckpointAfterAdvancesNowCoder(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name     string
+		previous string
+		applied  []domain.CheckpointSubmission
+		pending  []domain.CheckpointSubmission
+		want     string
+	}{
+		{
+			// 首次同步（断点为空）：最新的已判定 run 号成为新断点。
+			name: "first round starts from empty",
+			applied: []domain.CheckpointSubmission{
+				checkpointAt("105", 1_700_000_105), checkpointAt("104", 1_700_000_104),
+			},
+			want: "105",
+		},
+		{
+			// 评测中的行卡住推进：下一轮从它（含）重抓，verdict 才能从 UNKNOWN 改正。
+			name:    "pending row caps the advance",
+			applied: []domain.CheckpointSubmission{checkpointAt("104", 1_700_000_104)},
+			pending: []domain.CheckpointSubmission{checkpointAt("105", 1_700_000_105)},
+			want:    "104",
+		},
+		{
+			// 空批次（用户没有新提交）不动断点。
+			name: "empty batch keeps previous", previous: "103", want: "103",
+		},
+		{
+			// 只拿到旧行时绝不回退。
+			name: "older rows never regress", previous: "105",
+			applied: []domain.CheckpointSubmission{checkpointAt("104", 1_700_000_104)},
+			want:    "105",
+		},
+		{
+			// 不可解析的 run 号（脏页）不参与推进。
+			name: "unparsable run id is ignored", previous: "103",
+			applied: []domain.CheckpointSubmission{checkpointAt("not-a-run-id", 1_700_000_105)},
+			want:    "103",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := domain.CheckpointAfter(domain.CheckpointPlatformNowCoder, tc.previous, tc.applied, tc.pending); got != tc.want {
+				t.Fatalf("checkpoint = %q, want %q（applied=%v pending=%v）", got, tc.want, tc.applied, tc.pending)
+			}
+		})
 	}
 }
 
