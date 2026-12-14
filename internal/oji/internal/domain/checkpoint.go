@@ -7,8 +7,11 @@ package domain
 //     增量抓取从 1 开始翻页直到遇到 <= checkpoint 的行，再滤掉旧行；
 //   - AtCoder：已入库的最新提交 epoch 秒（十进制字符串），即 atcoder-api v3 的
 //     from_second 下界（含）。首次全量抓取后必须**立即写回**，否则下一次会退化成全量；
-//   - NowCoder / LeetCode：由各自的 fetcher 约定（I-168 待定）。LeetCode 只有生涯汇总
-//     与最近提交，没有全量流水，因此 checkpoint 恒为空（每次都是聚合重算，幂等）；
+//   - NowCoder：已入库的最新 run 号（十进制字符串）。练习页按 run 号倒序，fetcher
+//     翻到出现 <= checkpoint 的页再滤掉旧行，与 CodeForces 同构（run 号单调递增）。
+//     不推进就被当成「首轮」：只读最新一页，两次成功同步之间超过一页的提交会丢；
+//   - LeetCode：只有生涯汇总与最近提交、没有全量流水，checkpoint 恒为空
+//     （每轮都是聚合重算，按快照幂等落库）；
 //   - 插件平台（洛谷/QOJ）的断点由插件同步会话维护，服务端抓取不写。
 //
 // 所有平台的共同规则：**checkpoint 只前进、不回退**。空批次、解析失败、乱序投递都保留
@@ -29,6 +32,7 @@ import (
 const (
 	CheckpointPlatformCodeForces = "CODEFORCES"
 	CheckpointPlatformAtCoder    = "ATCODER"
+	CheckpointPlatformNowCoder   = "NOWCODER"
 )
 
 // CheckpointSubmission is the minimum a fetched submission must expose for the
@@ -53,6 +57,9 @@ func CheckpointAfter(platform, previous string, applied, pending []CheckpointSub
 		value = submitIDValue
 	case CheckpointPlatformAtCoder:
 		value = submittedAtValue
+	case CheckpointPlatformNowCoder:
+		// 牛客的 run 号与 CF 提交号同构：十进制、单调递增、页面倒序。
+		value = submitIDValue
 	default:
 		return previous
 	}

@@ -164,6 +164,35 @@ func TestFetchIncrementalStopsAtCheckpoint(t *testing.T) {
 	}
 }
 
+// TestFetchIncrementalWalksPastPageWithoutCheckpoint is the regression the pipeline
+// needs from this side (t39): once domain.CheckpointAfter actually advances a NowCoder
+// run id, an incremental fetch whose first page is entirely newer than the checkpoint
+// must keep walking until it reaches the checkpoint page, then stop and drop old rows.
+// (Before that fix the pipeline always passed "", so this branch only ever read page 1.)
+func TestFetchIncrementalWalksPastPageWithoutCheckpoint(t *testing.T) {
+	var rec recorder
+	fetcher := newTestFetcher(t, paginatedHandler(t, &rec, map[string]string{
+		"1": "incremental_page1.html",
+		"2": "incremental_page2.html",
+		"3": "full_page3.html",
+	}), WithPageSize(3))
+
+	// 断点 100 只在第 2 页出现；第 1 页（105/104/103）整页都比它新。
+	batch, err := fetcher.Fetch(t.Context(), fetch.Request{Username: "123456", SinceSubmitID: "100"})
+	if err != nil {
+		t.Fatalf("Fetch returned error: %v", err)
+	}
+	if want := []string{"105", "104", "103", "102", "101"}; !reflect.DeepEqual(submissionIDs(batch), want) {
+		t.Fatalf("submission ids = %v, want %v（断点及更旧的 100 必须被滤掉）", submissionIDs(batch), want)
+	}
+	pages, _ := rec.snapshot()
+	if want := []string{"1", "2"}; !reflect.DeepEqual(pages, want) {
+		t.Fatalf("requested pages = %v, want %v（命中第 2 页的断点后必须停）", pages, want)
+	}
+}
+
+// TestFetchIncrementalWithoutCheckpointReadsNewestPageOnly 保持首发语义：没有断点时
+// 只读最新一页（完整历史靠 BIND/REBUILD 的全量作业补）。
 func TestFetchIncrementalWithoutCheckpointReadsNewestPageOnly(t *testing.T) {
 	var rec recorder
 	fetcher := newTestFetcher(t, paginatedHandler(t, &rec, map[string]string{
