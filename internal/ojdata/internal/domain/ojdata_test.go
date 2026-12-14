@@ -159,6 +159,42 @@ func TestNormalizeVerdictIdempotent(t *testing.T) {
 	}
 }
 
+// TestPendingStatus covers 评测中判定（抓取管线据此决定「checkpoint 不许越过它」）.
+//
+// 两个方向都要钉死：把终态误判成 pending 会让断点永远推不动（每小时重抓同一批）；
+// 反过来把 pending 当成终态更糟——以 UNKNOWN 落库后再也改不回来，统计永久错。
+func TestPendingStatus(t *testing.T) {
+	pending := []string{
+		// CodeForces 评测中会省略 verdict 字段。
+		"", "   ",
+		"TESTING", " testing ", "IN_QUEUE", "IN QUEUE", "PENDING", "JUDGING", "Judging",
+		"WAITING", "WJ", "QUEUE",
+		// 牛客/洛谷页面上的中文状态。
+		"正在评测", "评测中", "等待评测", "排队中", "判题中",
+	}
+	for _, raw := range pending {
+		if !PendingStatus(raw) {
+			t.Fatalf("PendingStatus(%q) = false, want true", raw)
+		}
+		// 不变式：评测中的状态归一到 UNKNOWN（立刻入库时显示为「结果未知」）。
+		if got := NormalizeVerdict(raw); got != "UNKNOWN" {
+			t.Fatalf("NormalizeVerdict(%q) = %s, want UNKNOWN（评测中不得落成终态）", raw, got)
+		}
+	}
+	// 终态与「认不出的状态」都不算 pending：认不出的状态照旧落 UNKNOWN 并推进断点，
+	// 否则平台换一个没见过的终态就会让同步永远卡在同一批。
+	final := []string{
+		"OK", "AC", "Accepted", "答案正确", "WRONG_ANSWER", "答案错误", "部分正确",
+		"TLE", "运行超时", "COMPILE_ERROR", "编译错误", "A_10", "A_16", "A_30",
+		"100/200", "??", "HACKED",
+	}
+	for _, raw := range final {
+		if PendingStatus(raw) {
+			t.Fatalf("PendingStatus(%q) = true, want false（终态/未知状态都不得卡住断点）", raw)
+		}
+	}
+}
+
 // TestIsACMatchesNormalizedVerdict keeps the ingest shortcut honest.
 func TestIsACMatchesNormalizedVerdict(t *testing.T) {
 	for _, raw := range []string{"AC", "Accepted", "答案正确", "✓", "100/100", "A_10"} {

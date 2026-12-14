@@ -343,6 +343,88 @@ func TestIntegrationPipelineIsIdempotentOnReplay(t *testing.T) {
 	}
 }
 
+// TestIntegrationPipelinePersistsJudgingRowsAndCorrectsThem covers 评测中行的落库与改正
+// （08 §2.7-2）。一轮抓到 [105 TESTING, 104 OK]：两条都入库（105 显示 UNKNOWN），但断点
+// 停在 104；平台判完后第二轮从断点之后重抓，105 被条件 upsert 改正成 AC（行数不变、无
+// UNKNOWN），断点推到 105；同一批再重放一次，事实行数与断点都不变。用真库才能证明
+// 「旧行被更新而不是新增重复」与「UNKNOWN 会被改正」。
+func TestIntegrationPipelinePersistsJudgingRowsAndCorrectsThem(t *testing.T) {
+	judgingBatch := fetch.Batch{Platform: "CodeForces", FullHistory: true,
+		Submissions: []fetch.Submission{
+			{ExternalSubmitID: "105", ProblemKey: "1679-C", ProblemName: "C. Judging",
+				Verdict: "TESTING", Language: "GNU C++17", SubmittedAt: time.Unix(w3cT0+105, 0).UTC()},
+			{ExternalSubmitID: "104", ProblemKey: "1679-B", ProblemName: "B. Stone Age",
+				Verdict: "OK", Language: "GNU C++17", SubmittedAt: time.Unix(w3cT0+104, 0).UTC()},
+		}}
+	fetcher := &w3cFetcher{batch: judgingBatch}
+	stack := w3cOpen(t, fetcher)
+	stack.seedBinding(t, w3cUserA, "CODEFORCES", "cf_handle", "100", false)
+	userID := uuid.MustParse(w3cUserA)
+
+	first := stack.queueJob(t, w3cUserA, "CODEFORCES", domain.KindCron)
+	if err := stack.pipeline.RunJob(stack.ctx, first); err != nil {
+		t.Fatalf("first RunJob: %v", err)
+	}
+	state := stack.loadState(t, w3cUserA, "CODEFORCES")
+	if state.Checkpoint != "104" || state.Fetched != 2 || state.Status != "IDLE" {
+		t.Fatalf("state = %+v, want checkpoint=104（不许越过评测中的 105）/fetched=2/IDLE", state)
+	}
+	if got := stack.count(t, `SELECT count(*) FROM ojdata.submissions WHERE user_id = $1`, userID); got != 2 {
+		t.Fatalf("ojdata.submissions = %d, want 2（评测中的行也要立即入库可见）", got)
+	}
+	if got := stack.count(t, `SELECT count(*) FROM ojdata.submissions WHERE user_id = $1
+		AND external_submit_id = '105' AND verdict = 'UNKNOWN'`, userID); got != 1 {
+		t.Fatalf("105 UNKNOWN rows = %d, want 1（评测中先显示未知，不是丢行）", got)
+	}
+	if got := stack.count(t, `SELECT count(*) FROM ojdata.submissions WHERE user_id = $1
+		AND external_submit_id = '104' AND verdict = 'AC'`, userID); got != 1 {
+		t.Fatalf("104 verdict rows = %d, want 1（已判完的行按 AC 入库）", got)
+	}
+
+	// 平台判完：真实 fetcher 从断点之后重抓，所以这一轮只返回 > 104 的行。
+	fetcher.batch = fetch.Batch{Platform: "CodeForces", FullHistory: true,
+		Submissions: []fetch.Submission{
+			{ExternalSubmitID: "105", ProblemKey: "1679-C", ProblemName: "C. Judging",
+				Verdict: "OK", Language: "GNU C++17", SubmittedAt: time.Unix(w3cT0+105, 0).UTC()},
+		}}
+	second := stack.queueJob(t, w3cUserA, "CODEFORCES", domain.KindManual)
+	if err := stack.pipeline.RunJob(stack.ctx, second); err != nil {
+		t.Fatalf("second RunJob: %v", err)
+	}
+	if len(fetcher.requests) != 2 || fetcher.requests[1].NeedAll ||
+		fetcher.requests[1].SinceSubmitID != "104" {
+		t.Fatalf("second fetch request = %+v, want NeedAll=false since=104（从停住的断点之后重抓）",
+			fetcher.requests)
+	}
+	state = stack.loadState(t, w3cUserA, "CODEFORCES")
+	if state.Checkpoint != "105" || state.Fetched != 1 {
+		t.Fatalf("state = %+v, want checkpoint=105/fetched=1（判完就能推进）", state)
+	}
+	if got := stack.count(t, `SELECT count(*) FROM ojdata.submissions WHERE user_id = $1`, userID); got != 2 {
+		t.Fatalf("ojdata.submissions = %d, want 2（改正旧行，不是新增重复）", got)
+	}
+	if got := stack.count(t, `SELECT count(*) FROM ojdata.submissions WHERE user_id = $1
+		AND external_submit_id = '105' AND verdict = 'AC'`, userID); got != 1 {
+		t.Fatalf("105 AC rows = %d, want 1（真实 verdict 入库，不是 UNKNOWN）", got)
+	}
+	if got := stack.count(t, `SELECT count(*) FROM ojdata.submissions WHERE user_id = $1
+		AND verdict = 'UNKNOWN'`, userID); got != 0 {
+		t.Fatalf("UNKNOWN rows = %d, want 0（判完后不得留下改不回来的 UNKNOWN）", got)
+	}
+
+	// 重复抓取幂等：同一批再跑一轮新作业，行数与断点都不变。
+	third := stack.queueJob(t, w3cUserA, "CODEFORCES", domain.KindManual)
+	if err := stack.pipeline.RunJob(stack.ctx, third); err != nil {
+		t.Fatalf("third RunJob: %v", err)
+	}
+	if got := stack.count(t, `SELECT count(*) FROM ojdata.submissions WHERE user_id = $1`, userID); got != 2 {
+		t.Fatalf("ojdata.submissions = %d after replay, want 2", got)
+	}
+	if state = stack.loadState(t, w3cUserA, "CODEFORCES"); state.Checkpoint != "105" {
+		t.Fatalf("replayed state = %+v, want checkpoint kept at 105", state)
+	}
+}
+
 // TestIntegrationPipelineAbortsOnRebind covers 事务内 binding_version 复核（08 §2.7-2）。
 func TestIntegrationPipelineAbortsOnRebind(t *testing.T) {
 	fetcher := &w3cFetcher{batch: cfBatch(106)}

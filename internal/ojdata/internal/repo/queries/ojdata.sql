@@ -2,7 +2,10 @@
 -- 只写事实：submissions（完整流水平台）+ platform_snapshots（无流水平台官方快照）。
 -- 三数一律读视图 v_platform_totals / v_solved_problems（派生全用视图，库里不存汇总副本）。
 
--- ── ingest：提交事实（幂等 ON CONFLICT；力扣不写本表）─────────────────────
+-- ── ingest：提交事实（幂等 upsert；力扣不写本表）─────────────────────────
+-- 服务端抓取的提交：首写优先，唯一例外是「抓到时还在评测、以 UNKNOWN 落库」的行——
+-- 平台判完后下一轮增量会再抓到它，此时允许把 UNKNOWN 改正成终态（08 §2.7-2）。
+-- 已是终态的行永不被覆盖：上游抖动、重放、降级 payload 都不能把判过的结果改回去。
 -- name: InsertSubmission :exec
 INSERT INTO ojdata.submissions (
     id, user_id, platform, external_submit_id, problem_key, problem_name,
@@ -13,9 +16,14 @@ INSERT INTO ojdata.submissions (
     sqlc.arg(problem_name)::text, sqlc.arg(verdict)::text,
     sqlc.arg(language)::text, sqlc.arg(submitted_at)::timestamptz,
     sqlc.arg(contest_id)::text
-) ON CONFLICT (user_id, platform, external_submit_id) DO NOTHING;
+) ON CONFLICT (user_id, platform, external_submit_id) DO UPDATE SET
+    verdict = EXCLUDED.verdict
+WHERE ojdata.submissions.verdict = 'UNKNOWN'
+  AND EXCLUDED.verdict <> 'UNKNOWN';
 
 -- 插件分页专用（08 §2.9-5）：只写事实表并报告是否真正新增；DO NOTHING 命中时无行返回。
+-- 插件页按 digest 去重、重放整页不再 ingest，所以这里保持「首写优先」而不是更正语义：
+-- accepted 回执必须只数真正新增的行。
 -- name: InsertSubmissionReturning :one
 INSERT INTO ojdata.submissions (
     id, user_id, platform, external_submit_id, problem_key, problem_name,

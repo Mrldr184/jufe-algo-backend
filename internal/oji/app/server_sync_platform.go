@@ -130,9 +130,17 @@ func nextRetry(now time.Time, state *SyncState, permanent bool) *time.Time {
 // commit persists one successful fetch. The checkpoint is computed before the
 // transaction from the checkpoint base read before the fetch: a rebind during the
 // fetch bumps binding_version and aborts, so the base is still the right one.
+//
+// Every fetched row is persisted so judging submissions appear immediately. The
+// checkpoint still only covers rows with a final verdict (08 §2.7-2): a row the
+// platform is still judging caps the advance, so the next incremental round returns
+// it again and ingest corrects its UNKNOWN verdict once the platform decides.
+// fetched counts every row this round persisted.
 func (s *ServerSync) commit(ctx context.Context, job SyncJob, account Account,
 	state SyncState, batch fetch.Batch, advanceJob bool) (syncResult, error) {
-	checkpoint := domain.CheckpointAfter(account.Platform, state.Checkpoint, checkpointInputs(batch.Submissions))
+	settled, pending := splitPending(batch.Submissions)
+	checkpoint := domain.CheckpointAfter(account.Platform, state.Checkpoint,
+		checkpointInputs(settled), checkpointInputs(pending))
 	fetched := len(batch.Submissions)
 	now := s.d.Clock.Now()
 	err := s.d.Tx.WithTx(ctx, func(txCtx context.Context) error {
@@ -149,8 +157,24 @@ func (s *ServerSync) commit(ctx context.Context, job SyncJob, account Account,
 		return syncResult{}, err
 	}
 	s.d.Logger.InfoContext(ctx, "oji: platform synced", "job_id", job.ID,
-		"platform", account.Platform, "fetched", fetched, "checkpoint", checkpoint)
+		"platform", account.Platform, "fetched", fetched, "pending", len(pending),
+		"checkpoint", checkpoint)
 	return syncResult{ok: true, fetched: fetched, checkpoint: checkpoint}, nil
+}
+
+// splitPending separates the rows with a final verdict (they may advance the
+// checkpoint) from the rows the platform is still judging. Both are persisted —
+// a judging submission must be visible immediately — but the pending ones cap the
+// checkpoint advance and are corrected by a later fetch (08 §2.7-2).
+func splitPending(submissions []fetch.Submission) (settled, pending []fetch.Submission) {
+	for _, submission := range submissions {
+		if ojdataapp.PendingVerdict(submission.Verdict) {
+			pending = append(pending, submission)
+			continue
+		}
+		settled = append(settled, submission)
+	}
+	return settled, pending
 }
 
 // commitInTx is the single unit of work required by 08 §2.7-2:

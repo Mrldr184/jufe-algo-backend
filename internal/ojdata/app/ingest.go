@@ -8,7 +8,10 @@ package app
 // the views v_platform_totals / v_solved_problems (08 §1).
 //
 // Idempotency contract: the same batch applied twice produces exactly the same
-// facts. submissions use ON CONFLICT DO NOTHING; a snapshot is keyed by
+// facts. A submission row is first-write-wins once judged; the one exception is a
+// row stored as UNKNOWN while the platform was still judging — the next fetch of the
+// same (user, platform, external_submit_id) corrects its verdict to the final result
+// (08 §2.7-2). A final verdict is never overwritten. A snapshot is keyed by
 // (user, platform, observed_at), so a replay inside the same instant merges per
 // column with GREATEST (a larger same-instant observation is never swallowed),
 // and a later replay appends a row while the view takes max — totals never
