@@ -2,7 +2,7 @@ package api_test
 
 // G-02（P0）：08 §0.1 权限矩阵 HTTP 级（32 行 × 4 角色）。
 //
-// 策略层全表在 internal/platform/authz/policy_matrix_full_test.go；本文件补 HTTP 面：
+// 策略层自检在 internal/platform/authz/（表结构 + 求值语义，不读文档）；本文件补 HTTP 面：
 // 每行至少一对「允许角色 2xx / 拒绝角色 403」证据，范围谓词（助教选班 / 组长 / 创建者）
 // 用真实数据构造。TASK/TEAM 的既有格由 w4_permission_* 覆盖，这里只补矩阵中仍为
 // HTTP 空白的 IAM/ORG/OJI/OJD/CUL/CNT/EXP/ADM 以及 task.progress_read（app 层谓词，
