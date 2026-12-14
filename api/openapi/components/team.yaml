@@ -1,9 +1,9 @@
 # =============================================================================
 # 共享组件：TEAM 域（团队 / 成员 / 申请 / 审批 / 转让 / 解散 / 红点）
-# 口径来源：08 §2.12（团队）、08 §0.1（权限矩阵）、07 §3.4（表结构与唯一约束）、
+# 口径来源：《团队》（团队）、《权限与可见性》（权限矩阵）、《数据长什么样》（表结构与唯一约束）、
 #           R-W4-7（operation 范围）/ R-W4-10（错误码）/ R-W4-11（红点）/ R-W4-12（上限）。
 # 约定：private.yaml 的 components/schemas 用同名 $ref 重导出本文件的一级 key。
-#       成员与申请投影**不返回学号与邮箱**（08 §0.1 公共字段口径）。
+#       成员与申请投影**不返回学号与邮箱**（《权限与可见性》 公共字段口径）。
 # =============================================================================
 TeamStatus:
   type: string
@@ -70,7 +70,7 @@ TeamLeaderRef:
 Team:
   type: object
   description: |
-    团队投影。教师只读；管理员可参与普通建队/入队与后台治理（08 §2.12-4）。
+    团队投影。教师只读；管理员可参与普通建队/入队与后台治理（《团队》）。
     my_role 表示当前登录用户在该队的角色，非成员为 null（列表/详情直接消费，避免前端再查成员表）。
   required: [id, name, intro, announcement, leader, member_count, status, my_role, created_at]
   additionalProperties: false
@@ -91,7 +91,7 @@ Team:
     announcement:
       type: string
       maxLength: 2000
-      description: 队内公告；空串表示未填写（组长可改，08 §2.12-3）。
+      description: 队内公告；空串表示未填写（组长可改，《团队》）。
     leader:
       $ref: '#/TeamLeaderRef'
     member_count:
@@ -115,7 +115,7 @@ Team:
 
 TeamMember:
   type: object
-  description: 团队成员行（**不返回学号与邮箱**，08 §0.1）。
+  description: 团队成员行（**不返回学号与邮箱**，《权限与可见性》）。
   required: [user_id, username, name, role, joined_at]
   additionalProperties: false
   properties:
@@ -137,8 +137,8 @@ TeamMember:
 UserTeam:
   type: object
   description: |
-    用户当前所属团队（用户 → 团队反查，08 §2.12-7）。只提供队名、队内角色与加入时间，
-    **不含学号/邮箱**（08 §0.1 公共字段口径）。
+    用户当前所属团队（用户 → 团队反查，《团队》）。只提供队名、队内角色与加入时间，
+    **不含学号/邮箱**（《权限与可见性》 公共字段口径）。
   required: [id, name, role, joined_at]
   additionalProperties: false
   properties:
@@ -160,7 +160,7 @@ UserTeam:
 
 UserTeamResponse:
   type: object
-  description: 用户所属团队响应；不在任何团队时 team 为 null（08 §2.12-7）。
+  description: 用户所属团队响应；不在任何团队时 team 为 null（《团队》）。
   required: [team]
   additionalProperties: false
   properties:
@@ -173,7 +173,7 @@ UserTeamResponse:
 TeamCreateRequest:
   type: object
   description: |
-    创建团队（POST /api/teams）。建队者自动成为 LEADER（08 §2.12-1）。
+    创建团队（POST /api/teams）。建队者自动成为 LEADER（《团队》）。
     一人一队：已在任何 ACTIVE 团队时 409 ALREADY_EXISTS；ACTIVE 队名重复同样 409 ALREADY_EXISTS。
     含队长成员数上限 10。
   required: [name]
@@ -192,7 +192,7 @@ TeamCreateRequest:
 TeamPatchRequest:
   type: object
   description: |
-    修改团队（PATCH /api/teams/{id}）：组长或管理员可改名称/简介/公告（08 §2.12-3）。
+    修改团队（PATCH /api/teams/{id}）：组长或管理员可改名称/简介/公告（《团队》）。
     改名与其它 ACTIVE 队伍冲突 409 ALREADY_EXISTS；已解散团队 409 FAILED_PRECONDITION。
   additionalProperties: false
   properties:
@@ -309,11 +309,11 @@ TeamApplication:
 TeamApplicationCreateRequest:
   type: object
   description: |
-    申请入队（POST /api/team-applications）。一人一队与错误码（08 §0.1）：
+    申请入队（POST /api/team-applications）。一人一队与错误码（《权限与可见性》）：
     目标队已有该用户的 PENDING 申请 → 409 ALREADY_EXISTS；
     已是该队成员或已在其他 ACTIVE 团队 → 409 FAILED_PRECONDITION；
     团队满员/已解散 → 409 FAILED_PRECONDITION。
-    申请中不占名额（08 §2.12-2）。教师只读，403。
+    申请中不占名额（《团队》）。教师只读，403。
   required: [team_id]
   additionalProperties: false
   properties:

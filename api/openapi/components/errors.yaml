@@ -1,6 +1,6 @@
 # =============================================================================
 # 共享组件：错误码字典 + 可复用错误响应（W0-02）
-# 口径来源：00 §5.3（错误码字典）、ADR-011（400/413/422 语义）、ADR-027（业务配额 429 + Retry-After）。
+# 口径来源：《接口怎么走》（错误码字典）、ADR-011（400/413/422 语义）、ADR-027（业务配额 429 + Retry-After）。
 # 约定：code 只增不改语义；新增码 = 契约变更（oasdiff 必报 breaking，需评审 + 前端同步）。
 # 响应体固定 application/problem+json，schema 指向 problem.yaml#/Problem。
 # =============================================================================
@@ -8,7 +8,7 @@ ErrorCode:
   type: string
   description: |
     稳定业务错误码（UPPER_SNAKE），与 HTTP 状态码解耦；前端按 code 分支，禁止解析 detail 文案。
-    字典见 00 §5.3；行尾注释为默认映射的 HTTP 状态。
+    字典见 《接口怎么走》；行尾注释为默认映射的 HTTP 状态。
   enum:
     - INVALID_ARGUMENT        # 400
     - UNAUTHENTICATED         # 401
@@ -30,7 +30,7 @@ ErrorCode:
     - RATE_LIMITED            # 429
     - UNAVAILABLE             # 503
     - INTERNAL                # 500
-  # 错误码词表**按设计只增不减**（00 §5.3）：这里是 oasdiff 认识的「开放枚举」标记。
+  # 错误码词表**按设计只增不减**（《接口怎么走》）：这里是 oasdiff 认识的「开放枚举」标记。
   # 为什么两个都要写：
   #   · enum            —— oapi-codegen / openapi-typescript 据此生成 Go enum 与 TS union（类型安全）；
   #   · x-extensible-enum —— 告诉 oasdiff 该词表会增长，新增错误码不算破坏性变更；

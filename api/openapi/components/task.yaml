@@ -1,16 +1,16 @@
 # =============================================================================
 # 共享组件：TASK 域（任务 / 题项 / 对象 / 进度 / 统计 / 人工确认 / 红点）
-# 口径来源：08 §2.11（任务）、08 §0.1（权限矩阵）、07 §3.7（表结构与快照结构）、
+# 口径来源：《任务》（任务）、《权限与可见性》（权限矩阵）、《数据长什么样》（表结构与快照结构）、
 #           R-W4-7（operation 范围）/ R-W4-10（错误码）/ R-W4-11（红点）/ R-W4-12（上限）。
 # 约定：private.yaml 的 components/schemas 用同名 $ref 重导出本文件的一级 key，
 #       保证 oapi-codegen / openapi-typescript 的类型命名稳定（Task / TaskItem / ...）。
-#       字段名 snake_case；时间 RFC 3339 UTC 且以 _at 结尾（00 §5.1）。
+#       字段名 snake_case；时间 RFC 3339 UTC 且以 _at 结尾（《接口怎么走》）。
 # =============================================================================
 TaskStatus:
   type: string
   description: |
     任务状态（task.tasks.status CHECK）。ACTIVE=进行中，实时判定；
-    ARCHIVED=已归档，统计/进度/汇总只读归档快照，不可再修改或人工确认（08 §2.11-4）。
+    ARCHIVED=已归档，统计/进度/汇总只读归档快照，不可再修改或人工确认（《任务》）。
   enum: [ACTIVE, ARCHIVED]
   x-enum-varnames: [TaskStatusACTIVE, TaskStatusARCHIVED]
   example: ACTIVE
@@ -19,7 +19,7 @@ TaskStatusFilter:
   type: string
   description: |
     列表/汇总的 status 过滤值（**不落库**）。ALL 仅用于查询（同时包含 ACTIVE 与 ARCHIVED）。
-    缺省为 ACTIVE；ARCHIVED 任务进不了默认列表与红点（08 §2.11-4/8）。
+    缺省为 ACTIVE；ARCHIVED 任务进不了默认列表与红点（《任务》/8）。
   enum: [ACTIVE, ARCHIVED, ALL]
   x-enum-varnames: [TaskStatusFilterACTIVE, TaskStatusFilterARCHIVED, TaskStatusFilterALL]
   example: ACTIVE
@@ -28,7 +28,7 @@ TaskTargetType:
   type: string
   description: |
     任务对象类型（task.task_targets.target_type CHECK，也用作 /api/task-targets/{type}/{id}/summary 的路径参数）。
-    CLASS=行政班/选修班；TEAM=团队；USER=单个用户。一个任务可混选多种对象（08 §2.11-1）。
+    CLASS=行政班/选修班；TEAM=团队；USER=单个用户。一个任务可混选多种对象（《任务》）。
   enum: [CLASS, TEAM, USER]
   x-enum-varnames: [TaskTargetTypeCLASS, TaskTargetTypeTEAM, TaskTargetTypeUSER]
   example: CLASS
@@ -38,7 +38,7 @@ TaskItemType:
   description: |
     任务题项类型（task.task_items.type CHECK）。PROBLEM=指定题，按全期已解决题判定（布置前 AC 也算）；
     COUNT=窗口内 AC 题数（窗口 [start_at,due_at)，力扣不参与）；MANUAL=人工题，只看人工确认。
-    人工确认优先于自动判定，撤销后回自动判定（08 §2.11-2）。
+    人工确认优先于自动判定，撤销后回自动判定（《任务》）。
   enum: [PROBLEM, COUNT, MANUAL]
   x-enum-varnames: [TaskItemTypePROBLEM, TaskItemTypeCOUNT, TaskItemTypeMANUAL]
   example: PROBLEM
@@ -63,7 +63,7 @@ TaskTarget:
 TaskItem:
   type: object
   description: |
-    已有题项（读取投影）。字段按 type 互斥，未使用字段为 null（07 §3.7 的 CHECK 形态）：
+    已有题项（读取投影）。字段按 type 互斥，未使用字段为 null（《数据长什么样》 的 CHECK 形态）：
     PROBLEM 有 platform/problem_key 且 target_count=null；COUNT 有 target_count>0；
     MANUAL 有 manual_title。力扣只能做 COUNT/MANUAL，不能做 PROBLEM。
   required: [id, type, sort]
@@ -112,7 +112,7 @@ Task:
   type: object
   description: |
     任务投影。targets/items 为全量（任务上限各 50，见 R-W4-12），列表与详情共用。
-    权限与判定口径见 08 §2.11；ARCHIVED 任务的 archived_at 非 null。
+    权限与判定口径见 《任务》；ARCHIVED 任务的 archived_at 非 null。
   required:
     - id
     - title
@@ -339,7 +339,7 @@ TaskProgressItem:
 
 TaskProgressMember:
   type: object
-  description: 成员进度行（**不返回学号与邮箱**，08 §0.1 公共字段口径）。
+  description: 成员进度行（**不返回学号与邮箱**，《权限与可见性》 公共字段口径）。
   required: [user_id, username, name, done, total, percent, completed, items]
   additionalProperties: false
   properties:
@@ -388,7 +388,7 @@ TaskProgress:
   description: |
     任务成员进度（GET /api/tasks/{id}/progress）。
     ACTIVE 任务按当前 targets 实时解析成员并实时判定；ARCHIVED 任务只读归档快照（from_snapshot=true，
-    成员、题项完成状态与 checked 全部冻结，08 §2.11-4 / R-W4-4）。
+    成员、题项完成状态与 checked 全部冻结，《任务》 / R-W4-4）。
   required: [task_id, status, totals, members, from_snapshot, generated_at]
   additionalProperties: false
   properties:
@@ -602,7 +602,7 @@ TasksPage:
     任务页（items 已具体化；link 六字段按 page.yaml#/Page 的定义内联，不返回 total）。
     不写 allOf：Page 带 additionalProperties: false，allOf 组合时 Page 分支会把
     data_synced_at 判成额外字段（JSON Schema 的 additionalProperties 只看所属子 schema）。
-    data_synced_at 是「数据同步至 xx」的唯一来源（08 §2.11-8）。
+    data_synced_at 是「数据同步至 xx」的唯一来源（《任务》）。
   required: [items, self, first, last, data_synced_at]
   additionalProperties: false
   properties:
@@ -641,7 +641,7 @@ TasksPage:
       format: date-time
       description: |
         全站 OJ 同步水位 = 最近一次成功同步（服务端抓取或插件同步，取两者较晚者；
-        **全局，不按用户**）；无任何成功同步时为 null。前端只格式化、不二次计算（08 §2.11-8）。
+        **全局，不按用户**）；无任何成功同步时为 null。前端只格式化、不二次计算（《任务》）。
 
 TaskTargetSummaryPage:
   description: 对象任务汇总页（items 已具体化，link 六字段复用 Page）。

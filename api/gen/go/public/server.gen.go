@@ -205,7 +205,7 @@ func (e Verdict) Valid() bool {
 	}
 }
 
-// ClaimRegistrationRequest 学生认领注册请求（08 §2.2）。
+// ClaimRegistrationRequest 学生认领注册请求（《用户与登录》）。
 type ClaimRegistrationRequest struct {
 	// Name 姓名；必须与名单记录精确匹配（trim 后比对）。
 	Name string `json:"name"`
@@ -221,7 +221,7 @@ type ClaimRegistrationRequest struct {
 }
 
 // ErrorCode 稳定业务错误码（UPPER_SNAKE），与 HTTP 状态码解耦；前端按 code 分支，禁止解析 detail 文案。
-// 字典见 00 §5.3；行尾注释为默认映射的 HTTP 状态。
+// 字典见 《接口怎么走》；行尾注释为默认映射的 HTTP 状态。
 //
 // Example: INVALID_ARGUMENT
 type ErrorCode string
@@ -421,7 +421,7 @@ type PluginTokenResponse struct {
 // 扩展成员固定为 code/trace_id/metadata（RFC 9457 §3.2 允许的 extension members）。
 type Problem struct {
 	// Code 稳定业务错误码（UPPER_SNAKE），与 HTTP 状态码解耦；前端按 code 分支，禁止解析 detail 文案。
-	// 字典见 00 §5.3；行尾注释为默认映射的 HTTP 状态。
+	// 字典见 《接口怎么走》；行尾注释为默认映射的 HTTP 状态。
 	//
 	//
 	// Example: INVALID_ARGUMENT
@@ -475,7 +475,7 @@ type Session struct {
 	User UserSummary `json:"user"`
 }
 
-// TeacherRegistrationRequest 教师邀请码注册请求（08 §2.3）。
+// TeacherRegistrationRequest 教师邀请码注册请求（《用户与登录》）。
 type TeacherRegistrationRequest struct {
 	// InviteCode 教师邀请码（服务端只存哈希）。
 	InviteCode string `json:"invite_code"`
@@ -485,7 +485,7 @@ type TeacherRegistrationRequest struct {
 }
 
 // UserRole 用户角色。STUDENT=学生；ASSISTANT=助教；ADMIN=管理员；TEACHER=教师（只读、不得绑定 OJ）。
-// 权限矩阵见 08 §0.1；数据库侧为 iam.users.role CHECK 枚举，须与本枚举一致。
+// 权限矩阵见 《权限与可见性》；数据库侧为 iam.users.role CHECK 枚举，须与本枚举一致。
 //
 // Example: STUDENT
 type UserRole string
@@ -502,7 +502,7 @@ type UserSummary struct {
 	Name string `json:"name"`
 
 	// Role 用户角色。STUDENT=学生；ASSISTANT=助教；ADMIN=管理员；TEACHER=教师（只读、不得绑定 OJ）。
-	// 权限矩阵见 08 §0.1；数据库侧为 iam.users.role CHECK 枚举，须与本枚举一致。
+	// 权限矩阵见 《权限与可见性》；数据库侧为 iam.users.role CHECK 枚举，须与本枚举一致。
 	//
 	//
 	// Example: STUDENT
