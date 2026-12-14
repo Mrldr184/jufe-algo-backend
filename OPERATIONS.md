@@ -116,11 +116,11 @@ journalctl -u jufe-algo.service --since today --no-pager | grep <trace_id>
 
 - 生命周期日志：`serve: listening`（addr/app_env/version）、`shutdown signal received`、`http stopped`、`river stopping` / `river stopped`；迁移日志 `migrate: done`（`goose_applied`/`river_applied`，0 表示 no-op）。
 - **停机日志口径（W7-R46/R50/R52）**：软停成功与超时 `StopAndCancel` 两条路径都会打 `serve: river stopped`（路径无关，改造后仍如此）。若在**启动后数秒内立即停机**，仍可能看到一条 `maintenance.PeriodicJobEnqueuer: Error starting transaction ... context canceled` —— 这是 River 维护协程的在飞事务被停机打断的内部行为（窗口只存在于「启动即停」），**不作故障判据**；正常长时运行后停机不应出现。
-- 日志与审计**不得**出现密码、Token、Cookie、完整请求体（08 §2.15-9 隐私红线）。
+- 日志与审计**不得**出现密码、Token、Cookie、完整请求体（隐私红线见 [导出](./docs/导出.md) 与 [权限与可见性](./docs/权限与可见性.md)）。
 
 ## 5. 证书 / 端口 / 安全组 / 磁盘
 
-- **证书**：现网是无域名直连，用 Let's Encrypt **IP 证书**（shortlived，有效期约 **160 小时**），由服务器上的 `acme.sh` 每日多次续期，HTTP-01 校验走 **80 端口，不能关**（00 §8.1 现网事实；续期工具不在本仓）。
+- **证书**：现网是无域名直连，用 Let's Encrypt **IP 证书**（shortlived，有效期约 **160 小时**），由服务器上的 `acme.sh` 每日多次续期，HTTP-01 校验走 **80 端口，不能关**（现网事实见 [部署与运维](./docs/部署与运维.md)；续期工具不在本仓）。
 - 证书路径写在后端 `deploy/.env` 的 `SSL_CERT_PATH` / `SSL_KEY_PATH`；`render-nginx.sh` 只在两项**都存在**时启用 443，否则退回明文站点；`preflight.sh` 对路径不存在直接 FAIL、对未配置 WARN。
 - 续期后路径不变则无需重渲染；换路径/换证书要重跑 `bash deploy/scripts/render-nginx.sh` + `sudo nginx -t`。
 - **监听面**：Nginx 80/443；后端 `127.0.0.1:8000`；PostgreSQL `127.0.0.1:${POSTGRES_PORT}`；`/metrics` `127.0.0.1:9090`（非回环地址会拒绝启动）。

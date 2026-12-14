@@ -18,13 +18,13 @@
 - oapi-codegen 精确版本定为 v2.9.0（2026-11-21）+ runtime v1.9.1+；OpenAPI 3.1 支持 2026-07（v2.8.0）才 initial，必须实测 3.1 子集，失败退回 3.0.3 需新 ADR。
 - 生成链：oapi-codegen 启用 `strict-server: true`（见 ADR-005 修订）；public/private 各生成一个 StrictServerInterface，由 cmd/server 组合结构体满足。
 - golangci-lint 保持可选；若启用只开 depguard + forbidigo 的最小规则，禁止默认全量拖慢 PR（depguard 不能禁 time.Now，禁 time.Now 用 forbidigo 或 AST 边界测试）。
-- 精确版本统一维护在 [工具链版本](../工具链版本.md)：本 ADR 只锁选型与升级纪律；实测后把 `+`/`x`/`≥` 全部钉 patch，升级需新 ADR。
+- 精确版本统一维护在 [版本与工具链](../版本与工具链.md)：本 ADR 只锁选型与升级纪律；实测后把 `+`/`x`/`≥` 全部钉 patch，升级需新 ADR。
 
 ## 修订（2026-12-08，esbuild 用途限定）
 
 - Vite 8 的打包器已改为 **rolldown**，**不提供 esbuild**；`juxfe-algo-frontend` 现无 esbuild 依赖（实测 package.json + package-lock）。
 - **esbuild 作为独立 devDependency 引入**，用途**限定**为 `packages/userscript` 的 IIFE 单文件构建（需要 IIFE 格式 + `@version` banner + 无 module 预加载），不复用于 SPA 构建；纯构建期工具、无运行时依赖。
-- esbuild 版本在前端骨架落地时按 [工具链版本](../工具链版本.md) 钉精确 patch（升级同样需新 ADR）。
+- esbuild 版本在前端骨架落地时按 [版本与工具链](../版本与工具链.md) 钉精确 patch（升级同样需新 ADR）。
 
 ## 现状修正（2026-12-09，代码事实）
 
