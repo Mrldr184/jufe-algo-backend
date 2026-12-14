@@ -77,7 +77,7 @@ func runServe() error {
 	// The export HTTP handler owns its own store; this root instance only drives the
 	// hourly expiry sweep (the store is stateless over the shared pool).
 	idempotency := httpapi.NewIdempotencyStore(pool, clock.System{})
-	riverClient, err := startRiverWithDomains(riverCtx, pool, logger, metricsRegistry, modules, idempotency)
+	riverClient, err := startRiverWithDomains(riverCtx, pool, logger, metricsRegistry, modules, idempotency, cfg.OJIStartupFetch)
 	if err != nil {
 		return err
 	}

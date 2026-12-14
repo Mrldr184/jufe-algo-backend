@@ -251,7 +251,22 @@ func CleanEnv() []string {
 	return out
 }
 
-// EnvWith returns CleanEnv plus the given key=value pairs.
+// DisableOJIStartupFetch turns off the OJI fetch-style periodic jobs (source freshness
+// scan and contest calendar) in the child process. Tests must not let serve hit the
+// network at startup: those jobs write rows into the throwaway database and race the
+// tests that seed and then assert exact row counts（t18：赛历「恰好 3 行」首跑红、重跑绿）。
+// Production keeps the default (on) — 部署后第一小时不能是空的。
+const DisableOJIStartupFetch = "OJI_STARTUP_FETCH=off"
+
+// EnvWith returns CleanEnv plus the given key=value pairs. Unless the caller sets
+// OJI_STARTUP_FETCH itself, the test default (DisableOJIStartupFetch) is appended so
+// every test-started serve boots without network-fetching RunOnStart jobs.
 func EnvWith(pairs ...string) []string {
-	return append(CleanEnv(), pairs...)
+	env := append(CleanEnv(), pairs...)
+	for _, pair := range pairs {
+		if strings.HasPrefix(strings.ToUpper(pair), "OJI_STARTUP_FETCH=") {
+			return env
+		}
+	}
+	return append(env, DisableOJIStartupFetch)
 }

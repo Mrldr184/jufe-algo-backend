@@ -23,6 +23,7 @@
 | `LOG_LEVEL` | `info` | debug/info/warn/error；非法值 fail-fast。 |
 | `SESSION_COOKIE_NAME` | `jufe_sid` | ADR-001 会话 Cookie 名。 |
 | `PLUGIN_MIN_PROTOCOL` | `1` | 插件协议最低版本（426 闸门）。 |
+| `OJI_STARTUP_FETCH` | `true` | 启动时是否立即跑一轮 OJI 抓取类周期作业（到期扫描 + CF/AtCoder/力扣赛历）。线上保持默认：River 的周期调度只在内存，不即时跑会让部署后第一小时探测与赛历为空（08 §2.7-8 / §2.16-2）。测试库与离线演练置 `false`：否则每个库启动即真抓并写行，会写脏「恰好 N 行」的断言。 |
 | `UPLOAD_DIR` | `$DATA_DIR/uploads` | CUL 独占（文化图片）。 |
 | `EXPORT_DIR` | `$DATA_DIR/exports` | EXP 独占（导出 ZIP）。 |
 | `CULTURE_ASSET_GC_ENABLED` | `true` | 文化图片孤儿清理作业开关（08 §2.13-4 / ADR-031）；`false` 只是不起后台协程，接口照常服务。 |
