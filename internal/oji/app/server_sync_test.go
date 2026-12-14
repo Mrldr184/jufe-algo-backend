@@ -369,6 +369,119 @@ func TestRunJobIngestsAndAdvancesCheckpoint(t *testing.T) {
 	}
 }
 
+// TestRunJobPersistsJudgingRowsWithoutAdvancingCheckpoint covers 评测中的行（08 §2.7-2）：
+// 它们照常入库（用户立刻看得到），但 checkpoint 只能停在已判定的最后一条——
+// 越过它就等于永久丢掉这条提交（下一轮增量从它之后开始，UNKNOWN 永远改不回来）。
+func TestRunJobPersistsJudgingRowsWithoutAdvancingCheckpoint(t *testing.T) {
+	fetcher := &pipelineFetcher{platform: "CodeForces", batch: batchOf("CodeForces",
+		submission("105", "1679-C", "TESTING", 1_700_000_105),
+		submission("104", "1679-B", "OK", 1_700_000_104))}
+	rig := newPipelineRig(t, fetcher)
+	rig.states.seed(rigUser, "CODEFORCES", "cf_handle", app.SyncState{
+		UserID: rigUser, Platform: "CODEFORCES", Mode: domain.SyncModeServer, Status: "IDLE",
+		Checkpoint: "100",
+	})
+	jobID := rig.queueJob(t, rigUser, "CODEFORCES", domain.KindCron)
+
+	if err := rig.pipeline.RunJob(context.Background(), jobID); err != nil {
+		t.Fatalf("RunJob: %v", err)
+	}
+	if job := rig.jobs.jobs[jobID]; job.Status != domain.JobSucceeded {
+		t.Fatalf("job status = %q, want SUCCEEDED（评测中不是失败）", job.Status)
+	}
+	state := rig.states.states[stateKey(rigUser, "CODEFORCES")]
+	if state.Checkpoint != "104" || state.LastFetchedCount != 2 || state.Status != "IDLE" {
+		t.Fatalf("sync state = %+v, want checkpoint=104（不许越过 105）/fetched=2（两条都入库）/IDLE", state)
+	}
+	if len(rig.ingest.calls) != 1 {
+		t.Fatalf("ingest calls = %d, want 1", len(rig.ingest.calls))
+	}
+	rows := rig.ingest.calls[0].Submissions
+	if len(rows) != 2 {
+		t.Fatalf("ingest rows = %+v, want both fetched rows persisted（评测中也要立即可见）", rows)
+	}
+	if rows[0].ExternalSubmitID != "105" || rows[0].Verdict != "TESTING" ||
+		rows[1].ExternalSubmitID != "104" || rows[1].Verdict != "OK" {
+		t.Fatalf("ingest rows = %+v, want 105/TESTING + 104/OK", rows)
+	}
+}
+
+// TestRunJobKeepsCheckpointWhenWholeBatchIsJudging covers 整批评测中：一条终态都没有，
+// 断点保持原值（既不前进也不回退），但行仍然入库。
+func TestRunJobKeepsCheckpointWhenWholeBatchIsJudging(t *testing.T) {
+	fetcher := &pipelineFetcher{platform: "CodeForces", batch: batchOf("CodeForces",
+		submission("105", "1679-C", "TESTING", 1_700_000_105))}
+	rig := newPipelineRig(t, fetcher)
+	rig.states.seed(rigUser, "CODEFORCES", "cf_handle", app.SyncState{
+		UserID: rigUser, Platform: "CODEFORCES", Mode: domain.SyncModeServer, Status: "IDLE",
+		Checkpoint: "104",
+	})
+	jobID := rig.queueJob(t, rigUser, "CODEFORCES", domain.KindCron)
+
+	if err := rig.pipeline.RunJob(context.Background(), jobID); err != nil {
+		t.Fatalf("RunJob: %v", err)
+	}
+	state := rig.states.states[stateKey(rigUser, "CODEFORCES")]
+	if state.Checkpoint != "104" || state.LastFetchedCount != 1 {
+		t.Fatalf("sync state = %+v, want checkpoint=104 kept/fetched=1", state)
+	}
+	if len(rig.ingest.calls) != 1 || len(rig.ingest.calls[0].Submissions) != 1 ||
+		rig.ingest.calls[0].Submissions[0].Verdict != "TESTING" {
+		t.Fatalf("ingest = %+v, want the judging row persisted", rig.ingest.calls)
+	}
+}
+
+// TestRunJobCorrectsJudgedRowOnNextRound covers 判完下轮改正 + 重放幂等：
+// 平台判完后下一轮从停住的断点重抓，这一行以真实 verdict 再入库（条件 upsert 改正旧行）；
+// 同一批重放不再推进断点。
+func TestRunJobCorrectsJudgedRowOnNextRound(t *testing.T) {
+	fetcher := &pipelineFetcher{platform: "CodeForces", batch: batchOf("CodeForces",
+		submission("105", "1679-C", "TESTING", 1_700_000_105),
+		submission("104", "1679-B", "OK", 1_700_000_104))}
+	rig := newPipelineRig(t, fetcher)
+	rig.states.seed(rigUser, "CODEFORCES", "cf_handle", app.SyncState{
+		UserID: rigUser, Platform: "CODEFORCES", Mode: domain.SyncModeServer, Status: "IDLE",
+		Checkpoint: "100",
+	})
+	first := rig.queueJob(t, rigUser, "CODEFORCES", domain.KindCron)
+	if err := rig.pipeline.RunJob(context.Background(), first); err != nil {
+		t.Fatalf("first RunJob: %v", err)
+	}
+
+	// 平台判完：真实 fetcher 会从断点之后重抓，所以这里只返回 > checkpoint 的行。
+	fetcher.batch = batchOf("CodeForces", submission("105", "1679-C", "OK", 1_700_000_105))
+	second := rig.queueJob(t, rigUser, "CODEFORCES", domain.KindManual)
+	if err := rig.pipeline.RunJob(context.Background(), second); err != nil {
+		t.Fatalf("second RunJob: %v", err)
+	}
+	if len(fetcher.requests) != 2 || fetcher.requests[1].NeedAll ||
+		fetcher.requests[1].SinceSubmitID != "104" {
+		t.Fatalf("second fetch request = %+v, want NeedAll=false since=104（从停住的断点之后重抓）",
+			fetcher.requests)
+	}
+	state := rig.states.states[stateKey(rigUser, "CODEFORCES")]
+	if state.Checkpoint != "105" || state.LastFetchedCount != 1 {
+		t.Fatalf("sync state = %+v, want checkpoint=105/fetched=1", state)
+	}
+	last := rig.ingest.calls[len(rig.ingest.calls)-1]
+	if len(last.Submissions) != 1 || last.Submissions[0].ExternalSubmitID != "105" ||
+		last.Submissions[0].Verdict != "OK" {
+		t.Fatalf("ingest rows = %+v, want the judged 105 as OK（旧行由条件 upsert 改正）", last.Submissions)
+	}
+
+	// 重复抓取同一批：断点不动，事实输入也不变（OJD 的条件 upsert 保证不重复行，L3 锁死）。
+	third := rig.queueJob(t, rigUser, "CODEFORCES", domain.KindManual)
+	if err := rig.pipeline.RunJob(context.Background(), third); err != nil {
+		t.Fatalf("third RunJob: %v", err)
+	}
+	if state := rig.states.states[stateKey(rigUser, "CODEFORCES")]; state.Checkpoint != "105" {
+		t.Fatalf("replayed checkpoint = %q, want 105（重复抓取不推进也不回退）", state.Checkpoint)
+	}
+	if len(rig.ingest.calls) != 3 {
+		t.Fatalf("ingest calls = %d, want 3", len(rig.ingest.calls))
+	}
+}
+
 // TestRunJobIsIdempotentForTerminalJob covers 重复投递（08 §2.7-4）：终态作业不再抓取。
 func TestRunJobIsIdempotentForTerminalJob(t *testing.T) {
 	fetcher := &pipelineFetcher{platform: "CodeForces", batch: batchOf("CodeForces")}

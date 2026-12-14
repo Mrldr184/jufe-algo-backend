@@ -148,6 +148,77 @@ func TestIntegrationIngestIsIdempotent(t *testing.T) {
 	}
 }
 
+// TestIntegrationIngestCorrectsJudgingVerdict covers 08 §2.7-2 的条件 upsert：
+// 抓到时还在评测的行以 UNKNOWN 立即入库（用户看得到、三数暂不计 AC）；平台判完后同一
+// 唯一键被改正为真实 verdict，不新增重复行；已是终态的行不会被后续 payload（抖动、
+// 重放、再抓到的 pending）覆盖。
+func TestIntegrationIngestCorrectsJudgingVerdict(t *testing.T) {
+	ingest, store, pool := newStack(t, time.Date(2026, 1, 1, 12, 0, 0, 0, domain.Shanghai))
+	ctx := context.Background()
+	userID := newUser(t, pool)
+	at := time.Date(2026, 1, 1, 10, 0, 0, 0, time.UTC)
+
+	run := func(verdict string) {
+		_, err := ingest.Ingest(ctx, app.IngestInput{UserID: userID, Platform: "CodeForces",
+			FullHistory: true, Submissions: []app.NewSubmission{{Platform: "CodeForces",
+				ExternalSubmitID: "judging-1", ProblemKey: "1679-B", ProblemName: "B. Stone Age",
+				Verdict: verdict, Language: "Go", SubmittedAt: at}}})
+		if err != nil {
+			t.Fatalf("ingest(%q): %v", verdict, err)
+		}
+	}
+	verdictOf := func() string {
+		var verdict string
+		if err := pool.QueryRow(ctx, `SELECT verdict FROM ojdata.submissions WHERE user_id = $1::uuid`,
+			userID).Scan(&verdict); err != nil {
+			t.Fatalf("read verdict: %v", err)
+		}
+		return verdict
+	}
+	codeforcesTotals := func() app.PlatformStatRow {
+		return statsSnapshot(t, store, userID)["CODEFORCES"]
+	}
+
+	// 1) 评测中：立即入库并显示 UNKNOWN；提交数计入，AC / 已解决不计。
+	run("TESTING")
+	if got := countRows(t, pool, "submissions", userID); got != 1 {
+		t.Fatalf("submissions rows = %d, want 1（评测中也要立即可见）", got)
+	}
+	if got := verdictOf(); got != "UNKNOWN" {
+		t.Fatalf("verdict = %q, want UNKNOWN", got)
+	}
+	if totals := codeforcesTotals(); totals.Submits != 1 || totals.ACSubmits != 0 || totals.Solved != 0 {
+		t.Fatalf("totals = %+v, want 1 submit / 0 AC / 0 solved（UNKNOWN 不计 AC）", totals)
+	}
+
+	// 2) 判完：同一唯一键改正为 AC，行数不变。
+	run("OK")
+	if got := countRows(t, pool, "submissions", userID); got != 1 {
+		t.Fatalf("submissions rows = %d, want 1（改正旧行，不是新增重复）", got)
+	}
+	if got := verdictOf(); got != "AC" {
+		t.Fatalf("verdict = %q, want AC", got)
+	}
+	if totals := codeforcesTotals(); totals.Submits != 1 || totals.ACSubmits != 1 || totals.Solved != 1 {
+		t.Fatalf("totals = %+v, want 1/1/1（改正后计入三数）", totals)
+	}
+
+	// 3) 已是终态：后续抓到的其它 verdict 不得覆盖（首写终态优先）。
+	run("WRONG_ANSWER")
+	if got := verdictOf(); got != "AC" {
+		t.Fatalf("verdict = %q, want AC（终态永不被覆盖）", got)
+	}
+
+	// 4) 重放 pending 不把终态降级回 UNKNOWN。
+	run("TESTING")
+	if got := verdictOf(); got != "AC" {
+		t.Fatalf("verdict = %q, want AC（pending 不得覆盖终态）", got)
+	}
+	if got := countRows(t, pool, "submissions", userID); got != 1 {
+		t.Fatalf("submissions rows = %d, want 1（重放幂等）", got)
+	}
+}
+
 // TestIntegrationLeetCodeWritesNoFakeRows proves the zero-fake-row rule.
 func TestIntegrationLeetCodeWritesNoFakeRows(t *testing.T) {
 	ingest, store, pool := newStack(t, time.Date(2026, 1, 1, 12, 0, 0, 0, domain.Shanghai))

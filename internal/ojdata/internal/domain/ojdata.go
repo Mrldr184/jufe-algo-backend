@@ -128,6 +128,33 @@ func NormalizeVerdict(raw string) string {
 	}
 }
 
+// PendingStatus reports a raw judge status the platform has not finished judging yet
+// (CodeForces omits the verdict while a submission is queued, NowCoder renders
+// 正在评测/评测中, ...). The set follows the legacy spider's IsPendingSubmitStatus so a
+// status that meant "judging" back then is never mistaken for a final one now.
+//
+// 为什么必须单独判定：评测中的行要**立刻入库可见**（用户能看到这条提交），但 ingest
+// 以 UNKNOWN 落库后不会被下一次首写重复覆盖；只有靠增量抓取再次拿到它、再按条件
+// upsert 改正 verdict，才能从 UNKNOWN 变成真实结论（08 §2.7-2）。所以 checkpoint 必须
+// 认得这类行、停在它下面，否则下一轮抓不到它，UNKNOWN 就永远改不回来。
+func PendingStatus(raw string) bool {
+	status := strings.TrimSpace(raw)
+	if status == "" {
+		// CodeForces 评测中会省略 verdict 字段；空串只可能是「还没有结果」。
+		return true
+	}
+	switch status {
+	case "正在评测", "评测中", "等待评测", "排队中", "判题中":
+		return true
+	}
+	switch strings.ToUpper(status) {
+	case "TESTING", "PENDING", "JUDGING", "IN_QUEUE", "IN QUEUE", "WAITING", "WJ", "QUEUE":
+		return true
+	default:
+		return false
+	}
+}
+
 // isFullScoreStatus reports an exact full-score status (input already upper).
 // A "100" prefix is NOT a full score: "100/200" is partial credit, never AC.
 func isFullScoreStatus(upper string) bool {

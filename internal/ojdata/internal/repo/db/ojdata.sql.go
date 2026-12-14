@@ -254,7 +254,10 @@ INSERT INTO ojdata.submissions (
     $6::text, $7::text,
     $8::text, $9::timestamptz,
     $10::text
-) ON CONFLICT (user_id, platform, external_submit_id) DO NOTHING
+) ON CONFLICT (user_id, platform, external_submit_id) DO UPDATE SET
+    verdict = EXCLUDED.verdict
+WHERE ojdata.submissions.verdict = 'UNKNOWN'
+  AND EXCLUDED.verdict <> 'UNKNOWN'
 `
 
 type InsertSubmissionParams struct {
@@ -273,7 +276,10 @@ type InsertSubmissionParams struct {
 // OJD 写入/读取查询（08 §1/§2.5；ADR-018 canonical key 由 ingest 边界负责归一，SQL 不再二次归一）。
 // 只写事实：submissions（完整流水平台）+ platform_snapshots（无流水平台官方快照）。
 // 三数一律读视图 v_platform_totals / v_solved_problems（派生全用视图，库里不存汇总副本）。
-// ── ingest：提交事实（幂等 ON CONFLICT；力扣不写本表）─────────────────────
+// ── ingest：提交事实（幂等 upsert；力扣不写本表）─────────────────────────
+// 服务端抓取的提交：首写优先，唯一例外是「抓到时还在评测、以 UNKNOWN 落库」的行——
+// 平台判完后下一轮增量会再抓到它，此时允许把 UNKNOWN 改正成终态（08 §2.7-2）。
+// 已是终态的行永不被覆盖：上游抖动、重放、降级 payload 都不能把判过的结果改回去。
 func (q *Queries) InsertSubmission(ctx context.Context, arg InsertSubmissionParams) error {
 	_, err := q.db.Exec(ctx, insertSubmission,
 		arg.ID,
@@ -318,6 +324,8 @@ type InsertSubmissionReturningParams struct {
 }
 
 // 插件分页专用（08 §2.9-5）：只写事实表并报告是否真正新增；DO NOTHING 命中时无行返回。
+// 插件页按 digest 去重、重放整页不再 ingest，所以这里保持「首写优先」而不是更正语义：
+// accepted 回执必须只数真正新增的行。
 func (q *Queries) InsertSubmissionReturning(ctx context.Context, arg InsertSubmissionReturningParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, insertSubmissionReturning,
 		arg.ID,

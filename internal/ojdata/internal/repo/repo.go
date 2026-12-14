@@ -43,7 +43,10 @@ func (r *Repo) queriesFor(ctx context.Context) *ojdatarepo.Queries {
 
 // ── writes ────────────────────────────────────────────────────────────
 
-// InsertSubmission inserts one real submission (conflict = replay, no-op).
+// InsertSubmission inserts one real submission. A conflict is a replay (no-op), with
+// one exception: a row stored as UNKNOWN while the platform was still judging is
+// corrected to its final verdict on a later fetch (08 §2.7-2). A final verdict is
+// never overwritten, so a flaky or downgraded upstream payload cannot revert it.
 func (r *Repo) InsertSubmission(ctx context.Context, userID string, sub app.NewSubmission) error {
 	uid, err := uuid.Parse(userID)
 	if err != nil {

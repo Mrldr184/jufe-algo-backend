@@ -180,6 +180,40 @@ func TestIngestRejectsUnknownPlatformBeforeWrites(t *testing.T) {
 	}
 }
 
+// TestIngestPersistsJudgingRowsAsUnknown covers 「评测中的提交立即入库可见」：
+// TESTING / 空 verdict 归一成 UNKNOWN 后照常写库（用户马上能看到这条提交，三数暂不计入
+// AC），真实 verdict 由后续增量抓取的条件 upsert 改正（08 §2.7-2）。
+func TestIngestPersistsJudgingRowsAsUnknown(t *testing.T) {
+	repo := newFakeIngestRepo()
+	svc := newIngest(repo)
+	at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+
+	result, err := svc.Ingest(context.Background(), app.IngestInput{
+		UserID:      "user-1",
+		Platform:    "codeforces",
+		FullHistory: true,
+		Submissions: []app.NewSubmission{
+			{Platform: "codeforces", ExternalSubmitID: "judging-1", ProblemKey: "1A", Verdict: "TESTING", SubmittedAt: at},
+			{Platform: "codeforces", ExternalSubmitID: "judging-2", ProblemKey: "1B", Verdict: "", SubmittedAt: at.Add(time.Minute)},
+		},
+	})
+	if err != nil {
+		t.Fatalf("ingest: %v", err)
+	}
+	if result.Submissions != 2 || repo.insertSubmissionCalls != 2 {
+		t.Fatalf("result/calls = %+v/%d, want both judging rows persisted（立即入库可见）",
+			result, repo.insertSubmissionCalls)
+	}
+	if len(repo.submissions) != 2 {
+		t.Fatalf("submissions rows = %d, want 2", len(repo.submissions))
+	}
+	for key, sub := range repo.submissions {
+		if sub.Verdict != "UNKNOWN" {
+			t.Fatalf("%s verdict = %q, want UNKNOWN（评测中不得当终态）", key, sub.Verdict)
+		}
+	}
+}
+
 // 力扣日历日汇总（存在时的 upsert 幂等）已随 ojdata.platform_daily_stats 删除：
 // 08 §1.1 定力扣不参与窗口三数 / 热力图 / 最近提交 / 榜单 WEEK，日汇总没有读者。
 // 原 TestIngestDailyUpsertIdempotent 一并移除。

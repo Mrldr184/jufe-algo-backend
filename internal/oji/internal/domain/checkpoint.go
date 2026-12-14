@@ -13,6 +13,11 @@ package domain
 //
 // 所有平台的共同规则：**checkpoint 只前进、不回退**。空批次、解析失败、乱序投递都保留
 // 旧值——宁可下次多抓，绝不因为一次异常把断点推回过去导致重复全量。
+//
+// checkpoint 的**推进边界**：只覆盖本轮已判定（终态）的行，且严格停在最早一条仍在评测
+// （TESTING / 评测中 / verdict 为空）的行之下。评测中的行照常入库（用户立刻看得到），
+// 但以 UNKNOWN 落库后不会被首写覆盖；增量抓取从 checkpoint 之后开始——越过它就再也抓
+// 不到，UNKNOWN 永远改不回来。等平台给出终态，下一轮重抓、条件 upsert 改正、再推进断点。
 
 import (
 	"strconv"
@@ -35,26 +40,52 @@ type CheckpointSubmission struct {
 
 // CheckpointAfter returns the checkpoint to persist after a successful fetch.
 //
-// previous is the stored value, submissions is the batch just applied. Platforms
-// without a defined rule keep the previous value (见包注释).
-func CheckpointAfter(platform, previous string, submissions []CheckpointSubmission) string {
+// previous is the stored value. applied are the rows this round wrote with a final
+// verdict — the only rows the checkpoint may cover. pending are rows the fetchers
+// returned while the platform was still judging: they were persisted as UNKNOWN
+// (visible immediately) but the next incremental fetch must return them again, so
+// the advance stays strictly below the oldest of them. Platforms without a defined
+// rule keep the previous value (见包注释).
+func CheckpointAfter(platform, previous string, applied, pending []CheckpointSubmission) string {
+	var value func(CheckpointSubmission) (int64, bool)
 	switch normalizePlatform(platform) {
 	case CheckpointPlatformCodeForces:
-		return advanceCheckpoint(previous, submissions, submitIDValue)
+		value = submitIDValue
 	case CheckpointPlatformAtCoder:
-		return advanceCheckpoint(previous, submissions, submittedAtValue)
+		value = submittedAtValue
 	default:
 		return previous
 	}
+	limit, hasLimit := oldestValue(pending, value)
+	return advanceCheckpoint(previous, applied, limit, hasLimit, value)
 }
 
-// advanceCheckpoint keeps the maximum numeric value seen, never below previous.
-func advanceCheckpoint(previous string, submissions []CheckpointSubmission,
-	value func(CheckpointSubmission) (int64, bool)) string {
-	best, found := parseCheckpointNumber(previous)
+// oldestValue returns the smallest parsable value of a batch: the oldest row, which
+// is the first one the next incremental fetch would skip.
+func oldestValue(submissions []CheckpointSubmission,
+	value func(CheckpointSubmission) (int64, bool)) (int64, bool) {
+	oldest, found := int64(0), false
 	for _, submission := range submissions {
 		current, ok := value(submission)
 		if !ok {
+			continue
+		}
+		if !found || current < oldest {
+			oldest, found = current, true
+		}
+	}
+	return oldest, found
+}
+
+// advanceCheckpoint keeps the maximum numeric value seen, never below previous and
+// never at or above limit (limit = the oldest unfinished row; the next fetch starts
+// strictly after the checkpoint, so an unfinished row must stay above it).
+func advanceCheckpoint(previous string, submissions []CheckpointSubmission,
+	limit int64, hasLimit bool, value func(CheckpointSubmission) (int64, bool)) string {
+	best, found := parseCheckpointNumber(previous)
+	for _, submission := range submissions {
+		current, ok := value(submission)
+		if !ok || (hasLimit && current >= limit) {
 			continue
 		}
 		if !found || current > best {

@@ -160,6 +160,9 @@ type TxRunner interface {
 //
 // Two fact writes only: submission rows (complete-history platforms) and snapshot
 // rows (aggregate-only platforms). There is no "recompute aggregate" method.
+// Submission writes are upserts in one direction: a row stored while the platform
+// was still judging (UNKNOWN) may be corrected to its final verdict once; a final
+// verdict is never overwritten (08 §2.7-2).
 type IngestRepo interface {
 	InsertSubmission(ctx context.Context, userID string, sub NewSubmission) error
 	InsertPlatformSnapshot(ctx context.Context, userID string, stat AggregateStat) error
