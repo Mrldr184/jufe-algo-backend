@@ -179,7 +179,8 @@ func TestUnbindAuditFailureDoesNotRollBack(t *testing.T) {
 	}
 }
 
-// TestRebindWritesHandleTransition: 换绑必须留下旧 handle -> 新 handle。
+// TestRebindWritesHandleTransition: 换绑必须留下旧 handle -> 新 handle 与删除条数
+// （deleted_submissions 与解绑同名，运营/审计按同一字段查询）。
 func TestRebindWritesHandleTransition(t *testing.T) {
 	repo := newFakeBindingRepo()
 	repo.accounts = []app.Account{{
@@ -192,7 +193,7 @@ func TestRebindWritesHandleTransition(t *testing.T) {
 	id := auditAccountID
 	writer := &recordingAuditWriter{}
 
-	service := newAuditBindingService(repo, nil, writer)
+	service := newAuditBindingService(repo, auditPurger{submissions: 11}, writer)
 	if _, err := service.Rebind(auditContext(), auditStudent(), id, "luogu_new"); err != nil {
 		t.Fatalf("Rebind: %v", err)
 	}
@@ -203,6 +204,9 @@ func TestRebindWritesHandleTransition(t *testing.T) {
 	if detail["platform"] != "LUOGU" || detail["old_handle"] != "luogu_old" ||
 		detail["new_handle"] != "luogu_new" {
 		t.Fatalf("detail = %+v，want LUOGU luogu_old -> luogu_new", detail)
+	}
+	if detail["deleted_submissions"] != float64(11) {
+		t.Fatalf("deleted_submissions = %v，want 11（换号删除的旧平台事实条数）", detail["deleted_submissions"])
 	}
 }
 

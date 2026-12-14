@@ -202,9 +202,34 @@ func (s *bindSyncSpy) EnqueueBind(_ context.Context, userID, platform string) (b
 	return s.created, nil
 }
 
-func newBindingService(repo *fakeBindingRepo, enqueuer app.BindSyncEnqueuer) *app.Service {
+// recordingPurger is the OJD purge port double: it records the (user, platform) call
+// and reports count as the number of deleted submission rows.
+type recordingPurger struct {
+	calls int
+	seen  []bindingCall
+	count int64
+	err   error
+}
+
+func (p *recordingPurger) PurgePlatformData(_ context.Context, userID, platform string) (int64, error) {
+	p.calls++
+	p.seen = append(p.seen, bindingCall{userID: userID, platform: platform})
+	if p.err != nil {
+		return 0, p.err
+	}
+	return p.count, nil
+}
+
+func newBindingServiceWithPurger(repo *fakeBindingRepo, purger app.DataPurger,
+	enqueuer app.BindSyncEnqueuer) *app.Service {
 	return app.NewService(repo, bindingTx{repo: repo}, fakeClock{now: bindingNow},
-		&fakeIDs{next: uuid.MustParse(bindingID)}, nil, enqueuer, nil, testLogger())
+		&fakeIDs{next: uuid.MustParse(bindingID)}, purger, enqueuer, nil, testLogger())
+}
+
+// newBindingService keeps the pre-rebind-purge call shape: a recording no-op purger is
+// enough for Create and for same-handle refreshes, which must not purge anything.
+func newBindingService(repo *fakeBindingRepo, enqueuer app.BindSyncEnqueuer) *app.Service {
+	return newBindingServiceWithPurger(repo, &recordingPurger{}, enqueuer)
 }
 
 func TestCreateEnrolsFirstFullSyncForServerPlatform(t *testing.T) {

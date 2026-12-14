@@ -201,6 +201,11 @@ func (s *Service) List(ctx context.Context, actor authz.Principal) ([]BindingVie
 }
 
 // Rebind changes the handle of one of the caller's bindings.
+//
+// A different handle is a different OJ account: the old handle's facts belong to it,
+// not to the new one, so they are purged in the same transaction as the handle change
+// (and the audit records the submission count). Rebinding the same handle is a refresh:
+// nothing is purged. Plugin authorizations are never touched (08 §2.6-2/3).
 func (s *Service) Rebind(ctx context.Context, actor authz.Principal, id, username string) (BindingView, error) {
 	if err := requireUser(actor); err != nil {
 		return BindingView{}, err
@@ -220,8 +225,22 @@ func (s *Service) Rebind(ctx context.Context, actor authz.Principal, id, usernam
 		return BindingView{}, err
 	}
 	oldUsername := account.Username
+	handleChanged := username != oldUsername
+	if handleChanged && s.purger == nil {
+		return BindingView{}, fmt.Errorf("oji: rebind requires an OJD data purger")
+	}
 	var updated Account
+	var purged int64
 	err = s.tx.WithTx(ctx, func(txCtx context.Context) error {
+		// Purge first: the old handle's facts must not be mixed into the new handle's
+		// stats/rankings/tasks/exports. The purger resolves this transaction from ctx.
+		if handleChanged {
+			var inner error
+			purged, inner = s.purger.PurgePlatformData(txCtx, account.UserID, account.Platform)
+			if inner != nil {
+				return inner
+			}
+		}
 		var inner error
 		updated, inner = s.repo.UpdateUsername(txCtx, id, username, s.clock.Now())
 		if inner != nil {
@@ -240,9 +259,10 @@ func (s *Service) Rebind(ctx context.Context, actor authz.Principal, id, usernam
 	}
 	writeAudit(ctx, s.logger, s.audit, actor, "oj.binding.rebind", "oj_account", updated.ID,
 		map[string]any{
-			"platform":   updated.Platform,
-			"old_handle": oldUsername,
-			"new_handle": updated.Username,
+			"platform":            updated.Platform,
+			"old_handle":          oldUsername,
+			"new_handle":          updated.Username,
+			"deleted_submissions": purged,
 		})
 	return BindingView{Account: updated, State: state}, nil
 }
