@@ -2,12 +2,15 @@ package authz_test
 
 // G-02（P0）：08 §0.1 权限矩阵逐格（动作 × 4 角色 × 范围谓词）。
 //
-// 本文件是策略层的全表断言：08 矩阵 31 个动作（task.progress_read 由 app 层成员
-// 谓词实现，不在 authz 词汇表，见 test/api 的 HTTP 用例）每一格都必须与 08 文字
-// 一致，并区分「无条件允许 / 仅本人 / 仅队长 / 助教范围」四种谓词。HTTP 层的允许/
-// 拒绝证据在 test/api/w7_permission_matrix_test.go；两层一起才构成「逐格」。
+// 本文件直接读 docs/架构重构/08-业务规则与流程规格.md 的 §0.1 表格，与策略表逐格比对：
+// 08 是产品口径的唯一来源，policy.go 是它的实现。改权限只动这两处，不再有第三份手抄表
+// ——此前每次提权都要同步改本文件里的转写表，等于把产品规则绑在了测试上。
+//
+// HTTP 层的允许/拒绝证据在 test/api/w7_permission_matrix_test.go。
 
 import (
+	"os"
+	"strings"
 	"testing"
 
 	"jufe-algo/internal/platform/authz"
@@ -25,68 +28,78 @@ const (
 	cellDeny   matrixCell = "DENY"
 )
 
-// permissionMatrix is the 08 §0.1 table transcribed row by row (31 authz actions;
-// task.progress_read is enforced by the TASK use case, not this vocabulary).
-var permissionMatrix = map[authz.Action]map[authz.Role]matrixCell{
-	// users
-	authz.UsersRead:        {authz.RoleStudent: cellAny, authz.RoleAssistant: cellAny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellAny},
-	authz.UsersUpdateSelf:  {authz.RoleStudent: cellSelf, authz.RoleAssistant: cellSelf, authz.RoleAdmin: cellSelf, authz.RoleTeacher: cellSelf},
-	authz.UsersUpdateOther: {authz.RoleStudent: cellDeny, authz.RoleAssistant: cellDeny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellDeny},
-	authz.UsersDelete:      {authz.RoleStudent: cellDeny, authz.RoleAssistant: cellDeny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellDeny},
-	authz.UsersRoleStatus:  {authz.RoleStudent: cellDeny, authz.RoleAssistant: cellDeny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellDeny},
-	// classes / roster
-	authz.ClassesRead:  {authz.RoleStudent: cellAny, authz.RoleAssistant: cellAny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellAny},
-	authz.ClassesWrite: {authz.RoleStudent: cellDeny, authz.RoleAssistant: cellDeny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellDeny},
-	authz.RosterWrite:  {authz.RoleStudent: cellDeny, authz.RoleAssistant: cellDeny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellDeny},
-	// be-sec 修复（w7/sec 127f36b）新增的两个派生动作；用字符串常量保持本测试在
-	// be-sec 合并前后都能编译/运行（合并后覆盖，合并前只记录）。
-	authz.Action("classes.read_staff"): {authz.RoleStudent: cellDeny, authz.RoleAssistant: cellAny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellAny},
-	authz.Action("roster.read"):        {authz.RoleStudent: cellDeny, authz.RoleAssistant: cellDeny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellDeny},
-	// team (教师只读)
-	authz.TeamCreateApply: {authz.RoleStudent: cellAny, authz.RoleAssistant: cellAny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellDeny},
-	authz.TeamReview:      {authz.RoleStudent: cellLeader, authz.RoleAssistant: cellLeader, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellDeny},
-	// OJ（教师无 OJ）
-	authz.OJAccountBindSync:    {authz.RoleStudent: cellSelf, authz.RoleAssistant: cellSelf, authz.RoleAdmin: cellSelf, authz.RoleTeacher: cellDeny},
-	authz.OJAccountManageOther: {authz.RoleStudent: cellDeny, authz.RoleAssistant: cellDeny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellDeny},
-	// task
-	authz.TaskCreatePersonal: {authz.RoleStudent: cellSelf, authz.RoleAssistant: cellSelf, authz.RoleAdmin: cellSelf, authz.RoleTeacher: cellSelf},
-	authz.TaskCreateClass:    {authz.RoleStudent: cellDeny, authz.RoleAssistant: cellScope, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellAny},
-	authz.TaskCreateTeam:     {authz.RoleStudent: cellLeader, authz.RoleAssistant: cellLeader, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellAny},
-	authz.TaskUpdateArchive:  {authz.RoleStudent: cellSelf, authz.RoleAssistant: cellSelf, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellSelf},
-	authz.TaskManualCheck:    {authz.RoleStudent: cellDeny, authz.RoleAssistant: cellScope, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellAny},
-	authz.TaskStatsExport:    {authz.RoleStudent: cellDeny, authz.RoleAssistant: cellScope, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellAny},
-	// culture
-	authz.CulturePublishDirect: {authz.RoleStudent: cellDeny, authz.RoleAssistant: cellAny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellAny},
-	authz.CultureReview:        {authz.RoleStudent: cellDeny, authz.RoleAssistant: cellAny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellAny},
-	authz.CulturePin:           {authz.RoleStudent: cellDeny, authz.RoleAssistant: cellDeny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellAny},
-	authz.CultureHonorWrite:    {authz.RoleStudent: cellDeny, authz.RoleAssistant: cellDeny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellAny},
-	// content
-	authz.BulletinWrite:         {authz.RoleStudent: cellDeny, authz.RoleAssistant: cellAny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellAny},
-	authz.ConversationReadWrite: {authz.RoleStudent: cellSelf, authz.RoleAssistant: cellSelf, authz.RoleAdmin: cellSelf, authz.RoleTeacher: cellSelf},
-	authz.BroadcastSend:         {authz.RoleStudent: cellDeny, authz.RoleAssistant: cellAny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellAny},
-	// statistics / export
-	authz.StatisticsRead:        {authz.RoleStudent: cellAny, authz.RoleAssistant: cellAny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellAny},
-	authz.ExportCreateSelf:      {authz.RoleStudent: cellSelf, authz.RoleAssistant: cellSelf, authz.RoleAdmin: cellSelf, authz.RoleTeacher: cellDeny},
-	authz.ExportCreateClassTeam: {authz.RoleStudent: cellDeny, authz.RoleAssistant: cellScope, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellAny},
-	authz.ExportDownload:        {authz.RoleStudent: cellSelf, authz.RoleAssistant: cellSelf, authz.RoleAdmin: cellSelf, authz.RoleTeacher: cellSelf},
-	// admin
-	authz.AdminRosterClassesUser: {authz.RoleStudent: cellDeny, authz.RoleAssistant: cellDeny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellDeny},
-	authz.AdminOperationLogs:     {authz.RoleStudent: cellDeny, authz.RoleAssistant: cellDeny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellDeny},
-	authz.AdminSystemHealth:      {authz.RoleStudent: cellDeny, authz.RoleAssistant: cellDeny, authz.RoleAdmin: cellAny, authz.RoleTeacher: cellDeny},
+// docActionNames maps one 08 §0.1 row label to the authz vocabulary. 08 merges
+// same-permission actions into a single row (team.review/remove/...).
+var docActionNames = map[string]authz.Action{
+	"users.read":                          authz.UsersRead,
+	"users.update_self":                   authz.UsersUpdateSelf,
+	"users.update_other":                  authz.UsersUpdateOther,
+	"users.delete":                        authz.UsersDelete,
+	"users.role_status":                   authz.UsersRoleStatus,
+	"classes.read":                        authz.ClassesRead,
+	"classes.write":                       authz.ClassesWrite,
+	"roster.write":                        authz.RosterWrite,
+	"team.create/apply":                   authz.TeamCreateApply,
+	"team.review/remove/transfer/disband": authz.TeamReview,
+	"oj_account.bind/sync":                authz.OJAccountBindSync,
+	"oj_account.manage_other":             authz.OJAccountManageOther,
+	"task.create_personal":                authz.TaskCreatePersonal,
+	"task.create_class":                   authz.TaskCreateClass,
+	"task.create_team":                    authz.TaskCreateTeam,
+	"task.update_archive":                 authz.TaskUpdateArchive,
+	"task.manual_check":                   authz.TaskManualCheck,
+	"task.stats_export":                   authz.TaskStatsExport,
+	"culture.publish_direct":              authz.CulturePublishDirect,
+	"culture.review":                      authz.CultureReview,
+	"culture.pin":                         authz.CulturePin,
+	"culture.honor_write":                 authz.CultureHonorWrite,
+	"bulletin.write":                      authz.BulletinWrite,
+	"conversation.read_write":             authz.ConversationReadWrite,
+	"broadcast.send":                      authz.BroadcastSend,
+	"statistics.read":                     authz.StatisticsRead,
+	"export.create_self":                  authz.ExportCreateSelf,
+	"export.create_class_team_task":       authz.ExportCreateClassTeam,
+	"export.download":                     authz.ExportDownload,
+	"admin.roster/classes/users/teams":    authz.AdminRosterClassesUser,
+	"admin.operation_logs/config":         authz.AdminOperationLogs,
+	"admin.system_health":                 authz.AdminSystemHealth,
 }
+
+// docScopePredicates lists rows whose predicate lives in the 范围谓词 column
+// instead of the role cells. Only rows whose cells are all ✅/❌ need an entry.
+var docScopePredicates = map[string]matrixCell{
+	"users.update_self":             cellSelf,
+	"oj_account.bind/sync":          cellSelf,
+	"task.create_personal":          cellSelf,
+	"conversation.read_write":       cellSelf,
+	"export.create_self":            cellSelf,
+	"export.download":               cellSelf,
+	"export.create_class_team_task": cellScope,
+}
+
+// derivedActions are enforced by policy but have no standalone 08 row: they
+// narrow an existing action for a concrete surface, and their rules live in the
+// 08 prose (not the matrix). Keep this list short.
+var derivedActions = map[authz.Action]string{
+	authz.ClassesReadStaff: "班级目录只给 staff（08 §0.1 classes.read 的说明）",
+	authz.RosterRead:       "名单预览含学号，只给管理员（08 §2.4）",
+}
+
+const specPath = "../../../docs/架构重构/08-业务规则与流程规格.md"
 
 // TestPermissionMatrixFullTable asserts every cell under both the positive scope
 // (owner/leader/in-scope are the principal) and the negative scope.
 func TestPermissionMatrixFullTable(t *testing.T) {
 	roles := authz.Roles()
-	// 每个 policy action 必须有矩阵行；矩阵里多出的行（be-sec 尚未合并的新动作）
-	// 在合并前先记录，合并后自动进入断言。
-	current := make(map[authz.Action]bool, len(authz.Actions()))
+	matrix := loadDocMatrix(t)
 	for _, action := range authz.Actions() {
-		current[action] = true
-		cells, ok := permissionMatrix[action]
+		if reason, ok := derivedActions[action]; ok {
+			t.Logf("%s 无独立 08 行：%s", action, reason)
+			continue
+		}
+		cells, ok := matrix[action]
 		if !ok {
-			t.Fatalf("action %s missing from the 08 §0.1 transcription", action)
+			t.Fatalf("action %s 在 08 §0.1 没有对应行（新增动作要同时补 08 与 docActionNames）", action)
 		}
 		for _, role := range roles {
 			cell := cells[role]
@@ -115,10 +128,77 @@ func TestPermissionMatrixFullTable(t *testing.T) {
 			}
 		}
 	}
-	for action := range permissionMatrix {
-		if !current[action] {
-			t.Logf("matrix row %s is not in the current policy vocabulary (be-sec baseline); verified after the security merge", action)
+}
+
+// loadDocMatrix parses the §0.1 table into per-action cells.
+func loadDocMatrix(t *testing.T) map[authz.Action]map[authz.Role]matrixCell {
+	t.Helper()
+	raw, err := os.ReadFile(specPath)
+	if err != nil {
+		t.Fatalf("读取 08 权限矩阵失败：%v", err)
+	}
+	lines := strings.Split(string(raw), "\n")
+	start := -1
+	for index, line := range lines {
+		if strings.Contains(line, "### 0.1 权限矩阵") {
+			start = index
+			break
 		}
+	}
+	if start < 0 {
+		t.Fatalf("08 §0.1 权限矩阵标题未找到：%s", specPath)
+	}
+	matrix := make(map[authz.Action]map[authz.Role]matrixCell, len(authz.Actions()))
+	for _, line := range lines[start+1:] {
+		trimmed := strings.TrimSpace(line)
+		if !strings.HasPrefix(trimmed, "|") {
+			if len(matrix) > 0 {
+				break
+			}
+			continue
+		}
+		cells := strings.Split(strings.Trim(trimmed, "|"), "|")
+		if len(cells) != 6 {
+			continue
+		}
+		name := strings.TrimSpace(cells[0])
+		action, ok := docActionNames[name]
+		if !ok {
+			continue
+		}
+		predicate := docScopePredicates[name]
+		matrix[action] = map[authz.Role]matrixCell{
+			authz.RoleStudent:   docCell(cells[1], predicate, authz.RoleStudent),
+			authz.RoleAssistant: docCell(cells[2], predicate, authz.RoleAssistant),
+			authz.RoleAdmin:     docCell(cells[3], predicate, authz.RoleAdmin),
+			authz.RoleTeacher:   docCell(cells[4], predicate, authz.RoleTeacher),
+		}
+	}
+	if len(matrix) == 0 {
+		t.Fatal("08 §0.1 权限矩阵没有解析出任何行")
+	}
+	return matrix
+}
+
+// docCell turns one 08 role cell plus its row predicate into a matrixCell.
+func docCell(cell string, predicate matrixCell, role authz.Role) matrixCell {
+	text := strings.TrimSpace(cell)
+	switch {
+	case strings.Contains(text, "❌"):
+		return cellDeny
+	case strings.Contains(text, "组长"):
+		return cellLeader
+	case strings.Contains(text, "创建者") || strings.Contains(text, "发起人"):
+		return cellSelf
+	case predicate == cellScope:
+		if role == authz.RoleAssistant {
+			return cellScope
+		}
+		return cellAny
+	case predicate != "":
+		return predicate
+	default:
+		return cellAny
 	}
 }
 

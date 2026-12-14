@@ -175,20 +175,12 @@ func (s *Service) checkLocked(ctx context.Context, actor Actor, in ManualCheckIn
 	if _, ok := memberByID(scope.Members, in.UserID); !ok {
 		return domain.NotFound("该用户不是本任务的对象成员")
 	}
-	return s.authorizeManualCheck(ctx, actor, in.UserID)
+	return s.authorizeManualCheck(actor)
 }
 
-// authorizeManualCheck applies task.manual_check (assistant limited to own class).
-func (s *Service) authorizeManualCheck(ctx context.Context, actor Actor, targetUserID string) error {
-	inScope := false
-	if actor.Role == authz.RoleAssistant {
-		ok, err := s.assistantCoversTarget(ctx, actor, targetUserID)
-		if err != nil {
-			return err
-		}
-		inScope = ok
-	}
-	return authz.Authorize(actor.principal(), authz.TaskManualCheck, authz.Attrs{InAssistantScope: inScope})
+// authorizeManualCheck applies task.manual_check (08 §0.1: 助教与管理员同权).
+func (s *Service) authorizeManualCheck(actor Actor) error {
+	return authz.Authorize(actor.principal(), authz.TaskManualCheck, authz.Attrs{})
 }
 
 func (s *Service) writeCheck(ctx context.Context, actor Actor, in ManualCheckInput, note string) error {
@@ -215,19 +207,6 @@ func (s *Service) storedCheck(ctx context.Context, in ManualCheckInput) (domain.
 		}
 	}
 	return domain.Check{}, false, nil
-}
-
-// assistantCoversTarget is the manual-check scope predicate: an assistant may
-// only confirm students of their own elective class.
-func (s *Service) assistantCoversTarget(ctx context.Context, actor Actor, targetUserID string) (bool, error) {
-	if actor.Role != authz.RoleAssistant {
-		return false, nil // ignored by Any constraints; keeps admin/teacher allowed
-	}
-	myClasses, err := s.classes.GetUserClasses(ctx, actor.ID)
-	if err != nil {
-		return false, err
-	}
-	return s.assistantCoversUser(ctx, actor, myClasses, targetUserID)
 }
 
 func normalizeNote(raw string) (string, error) {
