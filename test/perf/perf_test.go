@@ -61,14 +61,16 @@ const (
 )
 
 // Budgets declared before measuring (04 §4 / task instruction: P95 <=300ms for
-// personal/heatmap/class/team, <=500ms for every ranking scope incl. cold rebuild).
+// personal/heatmap/class/team/achievements, <=500ms for every ranking scope incl.
+// cold rebuild).
 var (
-	budgetPersonal = 300 * time.Millisecond
-	budgetHeatmap  = 300 * time.Millisecond
-	budgetClass    = 300 * time.Millisecond
-	budgetTeam     = 300 * time.Millisecond
-	budgetRanking  = 500 * time.Millisecond
-	budgetCold     = 500 * time.Millisecond
+	budgetPersonal     = 300 * time.Millisecond
+	budgetHeatmap      = 300 * time.Millisecond
+	budgetClass        = 300 * time.Millisecond
+	budgetTeam         = 300 * time.Millisecond
+	budgetAchievements = 300 * time.Millisecond
+	budgetRanking      = 500 * time.Millisecond
+	budgetCold         = 500 * time.Millisecond
 	// 07 §6: the ranking read model is refreshed on a 60s cadence; one full
 	// 92-snapshot rebuild (2 global + 20 classes + 25 teams x CAREER/WEEK) must fit
 	// well inside that cadence or the next job would overlap the previous one.
@@ -112,6 +114,9 @@ func TestPerformanceBaseline(t *testing.T) {
 		{"heatmap-365d-submit", "/api/users/" + user + "/statistics/heatmap?from=2025-12-09&to=2026-12-08&mode=submit", budgetHeatmap, perfIterations},
 		{"class-statistics", "/api/classes/" + stack.classIDs[0] + "/statistics", budgetClass, perfIterations},
 		{"team-statistics", "/api/teams/" + stack.teamIDs[0] + "/statistics", budgetTeam, perfIterations},
+		// 成就读时进度（未解锁项现算）：一次请求 = 1 条解锁查询 + 4 条单用户 Signals 输入
+		// + 48 条纯规则；这里量的是含 SQL/JSON 的完整 HTTP 往返。
+		{"achievements-read-time-progress", "/api/achievements", budgetAchievements, perfIterations},
 		{"ranking-global-career", "/api/rankings?scope=GLOBAL&period=CAREER&limit=50", budgetRanking, perfIterations},
 		{"ranking-global-week", "/api/rankings?scope=GLOBAL&period=WEEK&limit=50", budgetRanking, perfIterations},
 		{"ranking-class", "/api/rankings?scope=CLASS&scope_id=" + stack.classIDs[0] + "&period=CAREER&limit=50", budgetRanking, perfIterations},
@@ -456,7 +461,8 @@ func (s *perfStack) report(results []perfResult) perfReport {
 		Thresholds: map[string]string{
 			"personal": budgetPersonal.String(), "heatmap": budgetHeatmap.String(),
 			"class": budgetClass.String(), "team": budgetTeam.String(),
-			"ranking": budgetRanking.String(), "ranking_cold": budgetCold.String(),
+			"achievements": budgetAchievements.String(),
+			"ranking":      budgetRanking.String(), "ranking_cold": budgetCold.String(),
 			"ranking_refresh_all": budgetRefreshAll.String(),
 		},
 	}
@@ -511,6 +517,9 @@ func (h *perfOJD) GetClassStatistics(ctx context.Context, req privateapi.GetClas
 }
 func (h *perfOJD) GetTeamStatistics(ctx context.Context, req privateapi.GetTeamStatisticsRequestObject) (privateapi.GetTeamStatisticsResponseObject, error) {
 	return h.module.TeamStats.GetTeamStatistics(ctx, req)
+}
+func (h *perfOJD) GetAchievements(ctx context.Context, req privateapi.GetAchievementsRequestObject) (privateapi.GetAchievementsResponseObject, error) {
+	return h.module.Achievements.GetAchievements(ctx, req)
 }
 
 // perfTeamSource adapts TEAM's app Reader to OJD's team-statistics port (the same
