@@ -15,7 +15,7 @@
 | 08 §2.10 排行榜（GLOBAL/CLASS/TEAM × CAREER/WEEK、并列、稳定性） | TestRankingsGolden、TestRankingsKeysetPagesConcatenate | testdata/rank_*.json |
 | 08 §2.10 keyset（空页、非法/过期游标、scope 约束） | TestRankingsBeyondEndIsEmptyPage、TestRankingsInvalidCursorAndScope | 动态断言（不缓存游标） |
 | 08 §2.16 比赛列表/phase、比赛站内榜、赛历闭区间与过滤 | TestContestsGolden、TestContestMatrixGolden、TestContestCalendarGolden、TestContestCalendarValidation | testdata/contests*.json、matrix.json、calendar*.json |
-| 08 §1.3 成就 API（48 条、隐藏不泄露、种子的 6 条解锁） | TestAchievementsGolden、TestAchievementsHiddenLockedDoNotLeakCondition、TestAchievementsUnlocksMatchSeed | testdata/achievements.json |
+| 08 §1.3 成就 API（48 条、隐藏不泄露、种子的 6 条解锁、未解锁项按当前事实现算进度） | TestAchievementsGolden、TestAchievementsHiddenLockedDoNotLeakCondition、TestAchievementsUnlocksMatchSeed、TestAchievementsLockedProgressIsCurrent | testdata/achievements.json |
 | W3b-08 profile/rank/class/team 同指标一致；export=N/A | TestCrossInterfaceConsistency（export 子测试 skip 标注 N/A） | 动态断言 |
 | 08 §3.3 保序（solved <= ac_submits <= submits） | TestCrossInterfaceConsistency（五期逐条） | 动态断言 |
 | 三数 golden 之间的代数关系（分平台合计=生涯、窗口嵌套、榜单=班级/团队、eligibility） | derivation_test.go（无需 PG，直接读 testdata） | testdata（交叉校验） |

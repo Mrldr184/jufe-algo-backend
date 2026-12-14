@@ -12,6 +12,64 @@ import (
 	"github.com/google/uuid"
 )
 
+const getSignalTeamAggregateForUser = `-- name: GetSignalTeamAggregateForUser :one
+WITH my_team AS (
+    SELECT tm.team_id
+    FROM team.team_members tm
+    JOIN team.teams teams ON teams.id = tm.team_id AND teams.status = 'ACTIVE'
+    WHERE tm.user_id = $1
+), eligible_members AS (
+    SELECT tm.team_id, u.id AS user_id
+    FROM team.team_members tm
+    JOIN iam.users u ON u.id = tm.user_id
+    WHERE tm.team_id IN (SELECT team_id FROM my_team)
+      AND u.deleted_at IS NULL AND u.status = 'ACTIVE'
+      AND u.role <> 'TEACHER' AND u.is_test = false
+), member_totals AS (
+    SELECT m.team_id, m.user_id,
+           COALESCE((SELECT sum(t.solved) FROM ojdata.v_platform_totals t
+                     WHERE t.user_id = m.user_id), 0)::bigint AS member_solved,
+           (SELECT count(*) FROM ojdata.submissions b
+            WHERE b.user_id = m.user_id AND b.verdict = 'WRONG_ANSWER'
+              AND b.platform <> 'LEETCODE')::bigint AS member_wa
+    FROM eligible_members m
+)
+SELECT COALESCE(sum(member_solved), 0)::bigint AS team_ac,
+       COALESCE(sum(member_wa), 0)::bigint AS team_wa
+FROM member_totals
+`
+
+type GetSignalTeamAggregateForUserRow struct {
+	TeamAc int64 `json:"team_ac"`
+	TeamWa int64 `json:"team_wa"`
+}
+
+// 与 ListSignalTeamAggregates 同口径，但只算当前用户所在的一个团队：成员三数用
+// 关联子查询按 user_id 取，避免为了一个团队把全站 submission 聚合一遍
+// （批量版本一小时跑一次可以全量，读路径按请求跑不行）。
+func (q *Queries) GetSignalTeamAggregateForUser(ctx context.Context, userID uuid.UUID) (GetSignalTeamAggregateForUserRow, error) {
+	row := q.db.QueryRow(ctx, getSignalTeamAggregateForUser, userID)
+	var i GetSignalTeamAggregateForUserRow
+	err := row.Scan(&i.TeamAc, &i.TeamWa)
+	return i, err
+}
+
+const getSignalUserForProgress = `-- name: GetSignalUserForProgress :one
+SELECT password_change_count FROM iam.users
+WHERE id = $1 AND deleted_at IS NULL AND status = 'ACTIVE'
+  AND role <> 'TEACHER' AND is_test = false
+`
+
+// ── 单用户 Signals（GET /api/achievements 的读时进度）─────────────────────────
+// 下面四条是上面批量查询的单用户版本，逐字段同口径：读时进度与每小时作业
+// 若算出两个答案，同一个徽章在「解锁前」和「解锁后」就会跳变。
+func (q *Queries) GetSignalUserForProgress(ctx context.Context, id uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, getSignalUserForProgress, id)
+	var password_change_count int32
+	err := row.Scan(&password_change_count)
+	return password_change_count, err
+}
+
 const listEligibleSignalUsers = `-- name: ListEligibleSignalUsers :many
 
 SELECT id FROM iam.users
@@ -73,6 +131,39 @@ func (q *Queries) ListSignalEvents(ctx context.Context) ([]ListSignalEventsRow, 
 			&i.Verdict,
 			&i.SubmittedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSignalEventsForUser = `-- name: ListSignalEventsForUser :many
+SELECT problem_key, verdict, submitted_at
+FROM ojdata.submissions
+WHERE user_id = $1 AND platform <> 'LEETCODE'
+ORDER BY submitted_at, id
+`
+
+type ListSignalEventsForUserRow struct {
+	ProblemKey  string    `json:"problem_key"`
+	Verdict     string    `json:"verdict"`
+	SubmittedAt time.Time `json:"submitted_at"`
+}
+
+func (q *Queries) ListSignalEventsForUser(ctx context.Context, userID uuid.UUID) ([]ListSignalEventsForUserRow, error) {
+	rows, err := q.db.Query(ctx, listSignalEventsForUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSignalEventsForUserRow{}
+	for rows.Next() {
+		var i ListSignalEventsForUserRow
+		if err := rows.Scan(&i.ProblemKey, &i.Verdict, &i.SubmittedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -148,6 +239,51 @@ func (q *Queries) ListSignalPlatformTotals(ctx context.Context) ([]ListSignalPla
 		var i ListSignalPlatformTotalsRow
 		if err := rows.Scan(
 			&i.UserID,
+			&i.Platform,
+			&i.Solved,
+			&i.TotalAc,
+			&i.TotalSubmits,
+			&i.AcSubmits,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSignalPlatformTotalsForUser = `-- name: ListSignalPlatformTotalsForUser :many
+SELECT platform,
+       solved::bigint AS solved,
+       solved::bigint AS total_ac,
+       submits::bigint AS total_submits,
+       ac_submits::bigint AS ac_submits
+FROM ojdata.v_platform_totals
+WHERE user_id = $1
+ORDER BY platform
+`
+
+type ListSignalPlatformTotalsForUserRow struct {
+	Platform     string `json:"platform"`
+	Solved       int64  `json:"solved"`
+	TotalAc      int64  `json:"total_ac"`
+	TotalSubmits int64  `json:"total_submits"`
+	AcSubmits    int64  `json:"ac_submits"`
+}
+
+func (q *Queries) ListSignalPlatformTotalsForUser(ctx context.Context, userID uuid.UUID) ([]ListSignalPlatformTotalsForUserRow, error) {
+	rows, err := q.db.Query(ctx, listSignalPlatformTotalsForUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSignalPlatformTotalsForUserRow{}
+	for rows.Next() {
+		var i ListSignalPlatformTotalsForUserRow
+		if err := rows.Scan(
 			&i.Platform,
 			&i.Solved,
 			&i.TotalAc,
