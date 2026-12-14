@@ -16,12 +16,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"os/exec"
-	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -38,26 +35,7 @@ const (
 type stack struct {
 	baseURL string
 	client  *http.Client
-	out     *syncBuffer // server stdout+stderr, for failure diagnosis
-}
-
-// syncBuffer 是并发安全的进程输出缓冲：子进程一直在写，测试在读（失败时打印服务端日志）。
-// 裸 strings.Builder 在这里是数据竞争，而 healthz 失败路径正是读它的地方。
-type syncBuffer struct {
-	mu  sync.Mutex
-	buf strings.Builder
-}
-
-func (b *syncBuffer) Write(p []byte) (int, error) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.Write(p)
-}
-
-func (b *syncBuffer) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.buf.String()
+	out     *testutil.CappedBuffer // server stdout+stderr, for failure diagnosis
 }
 
 // serverOutput returns the captured server log (useful when a handler 500s).
@@ -98,24 +76,27 @@ func startServerWithAppEnv(t *testing.T, appEnv string) (*stack, string) {
 
 // bootServe starts `serve` and waits for /healthz, retrying on a fresh port pair.
 //
-// freeAddrs 只保证「close 那一刻」端口可用：从 close 到子进程 bind 之间，端口可能被本进程
-// 另一次 Listen 或别的进程拿走，子进程会以 bind: address already in use 退出，表现为 healthz
-// 一直等不到（12-13 main 上 TestW7PluginAuthorizationIsolationG15 就是这样红的）。
+// testutil.FreeAddrs 只保证「close 那一刻」端口可用：从 close 到子进程 bind 之间，端口可能被
+// 本进程另一次 Listen 或别的进程拿走，子进程会以 bind: address already in use 退出，表现为
+// healthz 一直等不到（12-13 main 上 TestW7PluginAuthorizationIsolationG15 就是这样红的）。
 // 这是端口分配的偶然冲突、不是被测行为，所以换一组端口重试；连续 3 次都起不来才判红。
 func bootServe(t *testing.T, bin, root, dsn, appEnv string) *stack {
 	t.Helper()
 	const attempts = 3
-	var lastErr error
-	for attempt := 1; attempt <= attempts; attempt++ {
-		st, err := serveOnce(t, bin, root, dsn, appEnv)
-		if err == nil {
-			return st
+	var st *stack
+	err := testutil.Retry(attempts, func(attempt int) error {
+		got, err := serveOnce(t, bin, root, dsn, appEnv)
+		if err != nil {
+			t.Logf("serve 启动未就绪（第 %d/%d 次），换端口重试：%v", attempt, attempts, err)
+			return err
 		}
-		lastErr = err
-		t.Logf("serve 启动未就绪（第 %d/%d 次），换端口重试：%v", attempt, attempts, err)
+		st = got
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("serve 连续 %d 次未就绪：%v", attempts, err)
 	}
-	t.Fatalf("serve 连续 %d 次未就绪：%v", attempts, lastErr)
-	return nil
+	return st
 }
 
 // serveOnce 是一轮「起进程 + 等 healthz」；失败时自己回收已启动的进程，供上层重试。
@@ -132,7 +113,7 @@ func serveOnce(t *testing.T, bin, root, dsn, appEnv string) (*stack, error) {
 		"DATA_DIR="+t.TempDir(),
 		"LOG_LEVEL=warn",
 	)
-	out := &syncBuffer{}
+	out := testutil.NewCappedBuffer(0)
 	cmd.Stdout = out
 	cmd.Stderr = out
 	if err := cmd.Start(); err != nil {
@@ -175,30 +156,8 @@ func stopServe(cmd *exec.Cmd, exited <-chan error) {
 // serveAddrs 返回一次 serve 启动用的 http / metrics 地址。默认各取一个空闲 loopback 端口；
 // 测试可替换它以注入端口冲突，验证启动重试。
 var serveAddrs = func(t *testing.T) (httpAddr, metricsAddr string) {
-	addrs := freeAddrs(t, 2)
+	addrs := testutil.FreeAddrs(t, 2)
 	return addrs[0], addrs[1]
-}
-
-// freeAddrs 先占满 n 个 loopback 端口再一起释放，同一批地址因此互不相同：逐个
-// freeAddr 时，上一次释放的端口可能被下一次重新分到，http 与 metrics 会撞在一起。
-func freeAddrs(t *testing.T, n int) []string {
-	t.Helper()
-	listeners := make([]net.Listener, 0, n)
-	addrs := make([]string, 0, n)
-	defer func() {
-		for _, listener := range listeners {
-			_ = listener.Close()
-		}
-	}()
-	for i := 0; i < n; i++ {
-		listener, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatalf("reserve %d loopback ports: %v", n, err)
-		}
-		listeners = append(listeners, listener)
-		addrs = append(addrs, listener.Addr().String())
-	}
-	return addrs
 }
 
 // do performs a JSON request; csrf is attached as X-CSRF-Token when non-empty.
