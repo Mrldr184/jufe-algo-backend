@@ -48,8 +48,8 @@ func TestMatrixSpotChecks(t *testing.T) {
 		{"leader reviews own team", student, authz.TeamReview, authz.Attrs{LeaderID: "u1"}, true},
 		{"member cannot review team", student, authz.TeamReview, authz.Attrs{LeaderID: "u2"}, false},
 		// 助教范围：本班内允许，跨班拒绝；管理员不限。
-		{"assistant in scope", assistant, authz.TaskManualCheck, authz.Attrs{InAssistantScope: true}, true},
-		{"assistant out of scope", assistant, authz.TaskManualCheck, authz.Attrs{InAssistantScope: false}, false},
+		{"assistant in scope", assistant, authz.ExportCreateClassTeam, authz.Attrs{InAssistantScope: true}, true},
+		{"assistant out of scope", assistant, authz.ExportCreateClassTeam, authz.Attrs{InAssistantScope: false}, false},
 		{"admin ignores scope", admin, authz.TaskManualCheck, authz.Attrs{}, true},
 		// 学生不能直接发布/审核/置顶文化。
 		{"student cannot review culture", student, authz.CultureReview, authz.Attrs{}, false},

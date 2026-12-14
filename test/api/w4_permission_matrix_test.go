@@ -48,14 +48,17 @@ func TestW4PermissionTaskHTTP(t *testing.T) {
 			w4TaskRequest("W4 学生越权班级", []map[string]any{w4ClassTarget(f.classA)}, []map[string]any{w4ManualItem()}))
 		requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
 
-		// 助教负责选班 E1：指定 E1 → 201；指定 E2 → 403。
+		// 助教布置任务与管理员同权（08 §0.1）：本班 E1 与任意班 E2 都能布置。
 		asstTask, asstItems := f.createTask(t, "assistant", "W4 助教本班任务",
 			[]map[string]any{w4ClassTarget(f.elective)}, []map[string]any{w4ManualItem()})
 		_ = asstTask
 		_ = asstItems
-		resp, payload = f.doAs(t, "assistant", http.MethodPost, "/api/tasks",
-			w4TaskRequest("W4 助教跨班任务", []map[string]any{w4ClassTarget(f.elective2)}, []map[string]any{w4ManualItem()}))
-		requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
+		crossClassTask, crossClassItems := f.createTask(t, "assistant", "W4 助教跨班任务",
+			[]map[string]any{w4ClassTarget(f.elective2)}, []map[string]any{w4ManualItem()})
+		if crossClassItems["MANUAL"] == "" {
+			t.Fatalf("assistant cross-class items = %v, want MANUAL", crossClassItems)
+		}
+		_ = crossClassTask
 
 		// 教师/管理员指定班级 → 201。
 		classTaskID, classItems = f.createTask(t, "teacher", "W4 教师班级任务",
@@ -110,13 +113,13 @@ func TestW4PermissionTaskHTTP(t *testing.T) {
 		resp, payload = f.doAs(t, "teacher", http.MethodPost, "/api/tasks/"+classTaskID+"/checks", checkBody(problemItem))
 		requireW4Problem(t, resp, payload, http.StatusUnprocessableEntity, "UNPROCESSABLE")
 
-		// 助教跨班：任务布置到选班 E2，被确认的 other 属于 E2 → 403。
+		// 助教跨班判分：任务布置到选班 E2、被确认的 other 属于 E2 → 200（与管理员同权）。
 		crossTaskID, crossItems := f.createTask(t, "teacher", "W4 跨班任务",
 			[]map[string]any{w4ClassTarget(f.elective2)}, []map[string]any{w4ManualItem()})
 		resp, payload = f.doAs(t, "assistant", http.MethodPost, "/api/tasks/"+crossTaskID+"/checks", map[string]any{
 			"item_id": crossItems["MANUAL"], "user_id": f.users.other, "checked": true,
 		})
-		requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
+		requireW4Status(t, resp, payload, http.StatusOK)
 	})
 
 	t.Run("T3 statistics permissions", func(t *testing.T) {
@@ -132,13 +135,11 @@ func TestW4PermissionTaskHTTP(t *testing.T) {
 		resp, payload = f.doAnonymous(t, http.MethodGet, "/api/tasks/"+selfTaskID+"/statistics", nil)
 		requireW4Problem(t, resp, payload, http.StatusUnauthorized, "UNAUTHENTICATED")
 
-		// 教师创建的行政班任务：教师/管理员 200；助教（任务班不是 E1）403；学生 403。
-		for _, role := range []string{"teacher", "admin"} {
+		// 教师创建的行政班任务：教师/管理员/助教 200（助教与管理员同权）；学生 403。
+		for _, role := range []string{"teacher", "admin", "assistant"} {
 			resp, payload = f.doAs(t, role, http.MethodGet, "/api/tasks/"+classTaskID+"/statistics", nil)
 			requireW4Status(t, resp, payload, http.StatusOK)
 		}
-		resp, payload = f.doAs(t, "assistant", http.MethodGet, "/api/tasks/"+classTaskID+"/statistics", nil)
-		requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
 		resp, payload = f.doAs(t, "leader", http.MethodGet, "/api/tasks/"+classTaskID+"/statistics", nil)
 		requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
 

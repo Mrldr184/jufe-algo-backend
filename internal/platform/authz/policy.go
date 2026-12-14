@@ -76,14 +76,16 @@ var policies = map[Action]map[Role]Constraint{
 	OJAccountBindSync:    {RoleStudent: Self, RoleAssistant: Self, RoleAdmin: Self},
 	OJAccountManageOther: {RoleAdmin: Any},
 	TaskCreatePersonal:   {RoleStudent: Self, RoleAssistant: Self, RoleAdmin: Self, RoleTeacher: Self},
-	TaskCreateClass:      {RoleAssistant: AssistantScope, RoleAdmin: Any, RoleTeacher: Any},
-	TaskCreateTeam:       {RoleStudent: SelfOrLeader, RoleAssistant: SelfOrLeader, RoleAdmin: Any, RoleTeacher: Any},
+	// 08 §0.1 (2026-12-14): 助教布置班级任务与管理员同权（不再限本人选课班）。
+	TaskCreateClass: {RoleAssistant: Any, RoleAdmin: Any, RoleTeacher: Any},
+	TaskCreateTeam:  {RoleStudent: SelfOrLeader, RoleAssistant: Any, RoleAdmin: Any, RoleTeacher: Any},
 	// task.update_archive covers every management write of one task — update,
 	// archive and hard delete — because the owner rule is identical (08 §0.1:
 	// 创建者本人；ADMIN 任意；助教/教师仅本人创建，无班级范围谓词).
-	TaskUpdateArchive:     {RoleStudent: Self, RoleAssistant: Self, RoleAdmin: Any, RoleTeacher: Self},
-	TaskManualCheck:       {RoleAssistant: AssistantScope, RoleAdmin: Any, RoleTeacher: Any},
-	TaskStatsExport:       {RoleAssistant: AssistantScope, RoleAdmin: Any, RoleTeacher: Any},
+	TaskUpdateArchive: {RoleStudent: Self, RoleAssistant: Self, RoleAdmin: Any, RoleTeacher: Self},
+	// 判分与导出同权：助教要给非本人班的学生判分/导出，否则「布置了却查不了」。
+	TaskManualCheck:       {RoleAssistant: Any, RoleAdmin: Any, RoleTeacher: Any},
+	TaskStatsExport:       {RoleAssistant: Any, RoleAdmin: Any, RoleTeacher: Any},
 	CulturePublishDirect:  {RoleAssistant: Any, RoleAdmin: Any, RoleTeacher: Any},
 	CultureReview:         {RoleAssistant: Any, RoleAdmin: Any, RoleTeacher: Any},
 	CulturePin:            {RoleAdmin: Any, RoleTeacher: Any},

@@ -16,7 +16,7 @@ func (s *Service) Statistics(ctx context.Context, actor Actor, taskID string) (T
 	}
 	// Permission is task-level in both modes: 学生 403 even when they are a
 	// member (08 §0.1 task.stats_export), archived or not.
-	if err := s.authorizeStatistics(ctx, actor, task); err != nil {
+	if err := s.authorizeStatistics(actor, task); err != nil {
 		return TaskStatistics{}, err
 	}
 	if task.Status == domain.StatusArchived {
@@ -85,41 +85,11 @@ func displaySnapshotTitle(item domain.SnapshotItem) string {
 	}.DisplayTitle()
 }
 
-// authorizeStatistics applies task.stats_export (assistant limited to own
-// elective class; the creator may always read own task statistics).
-func (s *Service) authorizeStatistics(ctx context.Context, actor Actor, task domain.Task) error {
+// authorizeStatistics applies task.stats_export (08 §0.1: 助教与管理员同权;
+// 创建者本人恒可读自己的任务统计).
+func (s *Service) authorizeStatistics(actor Actor, task domain.Task) error {
 	if actor.ID == task.CreatorID {
 		return nil
 	}
-	inScope := false
-	if actor.Role == authz.RoleAssistant {
-		ok, err := s.assistantOwnsTaskClass(ctx, actor.ID, task.ID)
-		if err != nil {
-			return err
-		}
-		inScope = ok
-	}
-	return authz.Authorize(actor.principal(), authz.TaskStatsExport, authz.Attrs{InAssistantScope: inScope})
-}
-
-// assistantOwnsTaskClass reports whether one of the task's CLASS targets is the
-// assistant's own elective class (08 §0.1: 助教限本人选班班).
-func (s *Service) assistantOwnsTaskClass(ctx context.Context, actorID, taskID string) (bool, error) {
-	classes, err := s.classes.GetUserClasses(ctx, actorID)
-	if err != nil {
-		return false, err
-	}
-	if classes.ElectiveClassID == "" {
-		return false, nil
-	}
-	targets, err := s.targets.ListByTask(ctx, taskID)
-	if err != nil {
-		return false, err
-	}
-	for _, target := range targets {
-		if target.Type == domain.TargetTypeClass && target.TargetID == classes.ElectiveClassID {
-			return true, nil
-		}
-	}
-	return false, nil
+	return authz.Authorize(actor.principal(), authz.TaskStatsExport, authz.Attrs{})
 }

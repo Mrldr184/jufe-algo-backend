@@ -201,19 +201,11 @@ func (s *Service) authorizeManage(actor Actor, task domain.Task) error {
 }
 
 // authorizeTargets validates target existence/state and the create permission
-// for every target (08 §0.1; assistant scope = own elective class).
+// for every target (08 §0.1: 助教与管理员同权，无班级范围谓词).
 func (s *Service) authorizeTargets(ctx context.Context, actor Actor, drafts []domain.TargetDraft) ([]domain.Target, error) {
-	myClasses := UserClasses{}
-	if actor.Role == authz.RoleAssistant {
-		classes, err := s.classes.GetUserClasses(ctx, actor.ID)
-		if err != nil {
-			return nil, err
-		}
-		myClasses = classes
-	}
 	targets := make([]domain.Target, 0, len(drafts))
 	for _, draft := range drafts {
-		target, err := s.authorizeTarget(ctx, actor, myClasses, draft)
+		target, err := s.authorizeTarget(ctx, actor, draft)
 		if err != nil {
 			return nil, err
 		}
@@ -222,21 +214,21 @@ func (s *Service) authorizeTargets(ctx context.Context, actor Actor, drafts []do
 	return targets, nil
 }
 
-func (s *Service) authorizeTarget(ctx context.Context, actor Actor, myClasses UserClasses, draft domain.TargetDraft) (domain.Target, error) {
+func (s *Service) authorizeTarget(ctx context.Context, actor Actor, draft domain.TargetDraft) (domain.Target, error) {
 	target := domain.Target{Type: draft.Type, TargetID: draft.ID}
 	switch draft.Type {
 	case domain.TargetTypeClass:
-		return s.authorizeClassTarget(ctx, actor, myClasses, target)
+		return s.authorizeClassTarget(ctx, actor, target)
 	case domain.TargetTypeTeam:
 		return s.authorizeTeamTarget(ctx, actor, target)
 	case domain.TargetTypeUser:
-		return s.authorizeUserTarget(ctx, actor, myClasses, target)
+		return s.authorizeUserTarget(ctx, actor, target)
 	default:
 		return domain.Target{}, domain.Unprocessable("布置对象类型仅支持 CLASS/TEAM/USER")
 	}
 }
 
-func (s *Service) authorizeClassTarget(ctx context.Context, actor Actor, myClasses UserClasses, target domain.Target) (domain.Target, error) {
+func (s *Service) authorizeClassTarget(ctx context.Context, actor Actor, target domain.Target) (domain.Target, error) {
 	brief, ok, err := s.classes.GetClassBrief(ctx, target.TargetID)
 	if err != nil {
 		return domain.Target{}, err
@@ -247,9 +239,7 @@ func (s *Service) authorizeClassTarget(ctx context.Context, actor Actor, myClass
 	if brief.Status != domain.StatusActive {
 		return domain.Target{}, domain.FailedPrecondition("班级已归档，不能布置任务")
 	}
-	inScope := actor.Role == authz.RoleAssistant && brief.Type == "ELECTIVE" &&
-		myClasses.ElectiveClassID != "" && myClasses.ElectiveClassID == brief.ID
-	if err := authz.Authorize(actor.principal(), authz.TaskCreateClass, authz.Attrs{InAssistantScope: inScope}); err != nil {
+	if err := authz.Authorize(actor.principal(), authz.TaskCreateClass, authz.Attrs{}); err != nil {
 		return domain.Target{}, err
 	}
 	target.TargetName = brief.Name
@@ -274,7 +264,7 @@ func (s *Service) authorizeTeamTarget(ctx context.Context, actor Actor, target d
 	return target, nil
 }
 
-func (s *Service) authorizeUserTarget(ctx context.Context, actor Actor, myClasses UserClasses, target domain.Target) (domain.Target, error) {
+func (s *Service) authorizeUserTarget(ctx context.Context, actor Actor, target domain.Target) (domain.Target, error) {
 	users, err := s.users.GetUsersByIDs(ctx, []string{target.TargetID})
 	if err != nil {
 		return domain.Target{}, err
@@ -289,34 +279,9 @@ func (s *Service) authorizeUserTarget(ctx context.Context, actor Actor, myClasse
 		target.TargetName = users[0].Name
 		return target, nil
 	}
-	inScope, err := s.assistantCoversUser(ctx, actor, myClasses, target.TargetID)
-	if err != nil {
-		return domain.Target{}, err
-	}
-	if err := authz.Authorize(actor.principal(), authz.TaskCreateClass, authz.Attrs{InAssistantScope: inScope}); err != nil {
+	if err := authz.Authorize(actor.principal(), authz.TaskCreateClass, authz.Attrs{}); err != nil {
 		return domain.Target{}, err
 	}
 	target.TargetName = users[0].Name
 	return target, nil
-}
-
-// assistantCoversUser reports whether the target user is in the assistant's
-// own elective class (08 §0.1: 助教=本人选班班). Staff other than assistants
-// bypass the scope predicate via the authz table itself.
-func (s *Service) assistantCoversUser(ctx context.Context, actor Actor, myClasses UserClasses, targetUserID string) (bool, error) {
-	switch actor.Role {
-	case authz.RoleAdmin, authz.RoleTeacher:
-		return true, nil
-	case authz.RoleAssistant:
-		if myClasses.ElectiveClassID == "" {
-			return false, nil
-		}
-		classes, err := s.classes.GetUserClasses(ctx, targetUserID)
-		if err != nil {
-			return false, err
-		}
-		return classes.ElectiveClassID == myClasses.ElectiveClassID, nil
-	default:
-		return false, nil
-	}
 }
