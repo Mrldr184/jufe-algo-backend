@@ -2831,6 +2831,10 @@ type PlatformStatistics struct {
 	Bound            bool  `json:"bound"`
 	DailyAcAvailable *bool `json:"daily_ac_available,omitempty"`
 
+	// Delta24h 近 24h 增量 = solved − previous_solved。没有基线时为 null（不是 0）：客户端只有在它非 null 时才显示「+K」。
+	// 视图按列取 max，因此该值不会为负。
+	Delta24h *int `json:"delta_24h"`
+
 	// ObservedAt 最近一次平台快照的观测时间；只有快照平台（力扣）有值，其余为 null。
 	ObservedAt *time.Time `json:"observed_at"`
 
@@ -2838,6 +2842,13 @@ type PlatformStatistics struct {
 	//
 	// Example: CODEFORCES
 	Platform Platform `json:"platform"`
+
+	// PreviousObservedAt 近 24h 增量的基线：最近一次观测时间不晚于「现在 − 24h」的快照（即最近一次至少 24h 前的汇总）。
+	// 没有基线、平台未绑定或不是快照平台时为 null。
+	PreviousObservedAt *time.Time `json:"previous_observed_at"`
+
+	// PreviousSolved 基线快照的生涯已解决题数；没有基线时为 null（不是 0）。
+	PreviousSolved *int `json:"previous_solved"`
 
 	// Solved 已解决题数；未绑定为 null。
 	Solved                 *int  `json:"solved"`

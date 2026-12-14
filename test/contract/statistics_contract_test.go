@@ -8,6 +8,8 @@ package contract_test
 //     period_submits、period_ac_rate 必须从 schema 消失（前端不再有二次计算的口子）。
 //  2. PlatformStatistics 用 solved / ac_submits / submits / observed_at；旧字段
 //     total_ac / total_submits / updated_at 必须消失，bound 仍是必填（由绑定关系判定）。
+//     快照平台另有 24h 增量三元组 previous_observed_at / previous_solved / delta_24h：
+//     三者可选（无基线时不出现或为 null），但类型必须是时间/整数，不能是字符串。
 //  3. 正向：一份合法的三数响应体必须过 schema；反向：缺必填、带旧字段、类型错误
 //     都必须被拒——additionalProperties:false 让旧字段无处可藏。
 
@@ -44,7 +46,8 @@ const platformsExample = `{
      "submit_history_available": true, "daily_ac_available": true, "observed_at": null},
     {"platform": "LEETCODE", "bound": true, "solved": 12, "ac_submits": 12, "submits": 30,
      "submit_history_available": false, "daily_ac_available": false,
-     "observed_at": "2026-12-08T04:00:00Z"}
+     "observed_at": "2026-12-08T04:00:00Z",
+     "previous_observed_at": "2026-12-07T04:00:00Z", "previous_solved": 10, "delta_24h": 2}
   ]
 }`
 
@@ -108,6 +111,7 @@ func TestPlatformStatisticsSchemaIsThreeMetrics(t *testing.T) {
 	requireRequired(t, schema, "PlatformStatistics", []string{"platform", "bound"})
 	requireProperties(t, schema, "PlatformStatistics", []string{
 		"solved", "ac_submits", "submits", "observed_at",
+		"previous_observed_at", "previous_solved", "delta_24h",
 	})
 	requireNoProperties(t, schema, "PlatformStatistics", []string{
 		"total_ac", "total_submits", "updated_at",
@@ -157,5 +161,17 @@ func TestStatisticsResponsesMatchSchema(t *testing.T) {
 		`"solved": 7, "ac_submits": 7, "submits": 10,`,
 		`"solved": 7, "ac_submits": 7, "submits": 10, "total_ac": 7, "total_submits": 10,`, 1)); err == nil {
 		t.Fatalf("platform row carrying the retired total_ac/total_submits must be rejected")
+	}
+	// 无基线的行可以整体省略三元组，也可以显式给 null：两种表达都不能被 schema 拒。
+	if err := checkBody(doc, "getUserStatisticsPlatforms", strings.Replace(platformsExample,
+		`"daily_ac_available": true, "observed_at": null},`,
+		`"daily_ac_available": true, "observed_at": null, "previous_observed_at": null,
+		 "previous_solved": null, "delta_24h": null},`, 1)); err != nil {
+		t.Fatalf("explicit null 24h baseline rejected: %v", err)
+	}
+	// 类型错误：增量三元组不能是字符串。
+	if err := checkBody(doc, "getUserStatisticsPlatforms", strings.Replace(platformsExample,
+		`"delta_24h": 2`, `"delta_24h": "2"`, 1)); err == nil {
+		t.Fatalf("string delta_24h must be rejected (delta is an integer or null)")
 	}
 }

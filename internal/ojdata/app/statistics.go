@@ -122,6 +122,9 @@ func (s *StatisticsService) heatmapCounts(ctx context.Context, userID, mode stri
 // Bound is decided by the OJI binding relation. A bound platform always carries
 // the three numbers (0 when no facts have been ingested yet); an unbound platform
 // leaves them null, so the frontend never mistakes "not linked" for "zero solved".
+// Snapshot platforms (LeetCode) also carry the 24h delta triple: the baseline is
+// the newest observation at or before now-24h, so "+K" means "K more AC than the
+// last summary that is at least a day old" — null, not 0, when there is none.
 func (s *StatisticsService) Platforms(ctx context.Context, principal Principal, userID string) ([]PlatformRow, error) {
 	if err := requireSelfOrStaff(principal, userID); err != nil {
 		return nil, err
@@ -135,6 +138,10 @@ func (s *StatisticsService) Platforms(ctx context.Context, principal Principal, 
 		byPlatform[row.Platform] = row
 	}
 	observed, err := s.repo.PlatformSnapshotTimes(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	baselines, err := s.repo.PlatformSnapshotBaselines(ctx, userID, domain.SnapshotBaselineCutoff(s.now()))
 	if err != nil {
 		return nil, err
 	}
@@ -157,6 +164,11 @@ func (s *StatisticsService) Platforms(ctx context.Context, principal Principal, 
 			item.Solved, item.ACSubmits, item.Submits = &solved, &acSubmits, &submits
 			if at, ok := observed[code]; ok {
 				item.ObservedAt = &at
+			}
+			if base, ok := baselines[code]; ok {
+				at, previous := base.ObservedAt, base.Solved
+				delta := solved - base.Solved
+				item.PreviousObservedAt, item.PreviousSolved, item.Delta24H = &at, &previous, &delta
 			}
 		}
 		out = append(out, item)

@@ -1,6 +1,22 @@
 package domain
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
+
+// TestSnapshotBaselineCutoff pins the 24h delta baseline: only a snapshot observed
+// at or before now-24h counts as the comparison point.
+func TestSnapshotBaselineCutoff(t *testing.T) {
+	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
+	want := now.Add(-24 * time.Hour)
+	if got := SnapshotBaselineCutoff(now); !got.Equal(want) {
+		t.Fatalf("SnapshotBaselineCutoff = %s，want %s（最近一次 ≤24h 前快照）", got, want)
+	}
+	if SnapshotDeltaWindow != 24*time.Hour {
+		t.Fatalf("SnapshotDeltaWindow = %s，want 24h", SnapshotDeltaWindow)
+	}
+}
 
 // TestNormalizeVerdictAliases is the platform-wide verdict table (07 §3.6):
 // English aliases, NowCoder Chinese substrings and LeetCode A_* enums must all
