@@ -1735,8 +1735,8 @@ paths:
       summary: 创建任务
       description: |
         targets（CLASS/TEAM/USER 混选）+ items（PROBLEM/COUNT/MANUAL），201 + Location: /api/tasks/{id}。
-        权限（08 §0.1）：学生仅 target=自己；助教限本人选课班（CLASS 且本班）；组长限本队；
-        教师/管理员不限。目标对象不存在 404；对无权对象布置 403。
+        权限（08 §0.1）：学生只能布置给自己，或布置到本人任队长的团队；助教/教师/管理员可布置给任意
+        班级、任意团队与任意用户（助教与管理员同权，无班级范围谓词）。目标对象不存在 404；对无权对象布置 403。
         校验上限（422 UNPROCESSABLE，R-W4-12）：标题 1..200；due_at>start_at 且跨度≤366 天；
         items≤50；targets≤50；题项字段必须与 type 匹配。
       parameters:
@@ -1928,7 +1928,7 @@ paths:
       description: |
         返回完成人数、完成率与题项级完成数。ACTIVE 实时判定（唯一入口 Judge()）；
         ARCHIVED 只读归档快照（from_snapshot=true），不重新判定、不解析成员（R-W4-4）。
-        权限：创建者/staff；助教仅本人选课班；学生 403（08 §0.1 task.stats_export）。
+        权限：创建者本人恒可读；其余按 task.stats_export（助教/教师/管理员，不限班级）；其他学生 403 PERMISSION_DENIED。
       responses:
         '200':
           description: 任务统计
@@ -1994,7 +1994,7 @@ paths:
         checked=true 写入 task_checks（人工确认优先于自动判定）；checked=false 删除该行（撤销后回自动判定）。
         仅 MANUAL 题项接受（PROBLEM/COUNT 返回 422 UNPROCESSABLE）；user_id 必须是任务当前成员（否则 404）；
         题项必须属于该任务（否则 404）。ARCHIVED 任务返回 409 FAILED_PRECONDITION。
-        权限（08 §0.1 task.manual_check）：教师/管理员；助教仅本人选课班；学生 403。
+        权限（08 §0.1 task.manual_check）：助教/教师/管理员可确认任意任务的任意成员（不限班级）；学生 403 PERMISSION_DENIED。
       parameters:
         - $ref: './components/security.yaml#/parameters/CsrfToken'
       requestBody:
@@ -3694,7 +3694,8 @@ paths:
         创建一次历史做题记录导出（export.export_jobs），立即返回 202 + Location + Retry-After，不等文件生成
         （08 §2.15 #1）。文件只来自真实提交流水（零假行）。
         权限（08 §0.1）：export.create_self（STUDENT/ASSISTANT/ADMIN）只能导出本人；
-        export.create_class_team_task（ASSISTANT/ADMIN/TEACHER）可导出 CLASS/TEAM/TASK，助教限本人选课班；
+        export.create_class_team_task（ASSISTANT/ADMIN/TEACHER）可导出 CLASS/TEAM/TASK：助教只能导出本人选课班（CLASS），
+        TEAM/TASK 导出仅教师/管理员；
         TEACHER 无 OJ 数据，USER 目标一律 403。目标不存在、不可见或超出允许范围统一 403 PERMISSION_DENIED
         （不泄露资源存在性）。
 
