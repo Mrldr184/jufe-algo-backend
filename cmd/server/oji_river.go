@@ -306,7 +306,11 @@ func registerOJIWorkers(workers *river.Workers, runtime *ojiRuntime, logger *slo
 }
 
 // ojiPeriodicSpecs is the OJI schedule (expiry 10min, scan/rescan hourly, calendar).
-func ojiPeriodicSpecs() []periodicSpec {
+//
+// startupFetch 控制三个抓取类作业是否 RunOnStart：线上要（River 的周期调度只在内存，
+// 不即时跑的话部署后第一小时探测与赛历都是空的）；测试库与离线演练关掉，否则每个测试库
+// 启动即真抓一次并写行，把「恰好 N 行」的断言写脏（t18：OJI_STARTUP_FETCH=off）。
+func ojiPeriodicSpecs(startupFetch bool) []periodicSpec {
 	return []periodicSpec{
 		{
 			id: "oji-sync-expire", schedule: river.PeriodicInterval(ojiExpireInterval),
@@ -317,7 +321,7 @@ func ojiPeriodicSpecs() []periodicSpec {
 			// 启动即扫一轮：River 的周期调度只在内存（标准 pilot 不持久化 next_run_at），
 			// 重启后首个调度时刻是「启动 +1h」，线上因此出现过部署后一小时探测不跑。
 			id: "oji-sync-scan", schedule: river.PeriodicInterval(ojiScanInterval),
-			queue: ojiSyncQueue, maxAttempts: ojiPeriodicAttempts, runOnStart: true,
+			queue: ojiSyncQueue, maxAttempts: ojiPeriodicAttempts, runOnStart: startupFetch,
 			newArgs: func() river.JobArgs { return ojiScanArgs{} },
 		},
 		{
@@ -328,7 +332,7 @@ func ojiPeriodicSpecs() []periodicSpec {
 		{
 			// 旧 v1：启动后 30s 跑首轮，避免部署后第一小时赛历为空；RunOnStart 等价。
 			id: "oji-calendar-cf-at", schedule: hourlyAtMinute{minute: ojiCalendarCFAtMinute},
-			queue: ojiSyncQueue, maxAttempts: ojiPeriodicAttempts, runOnStart: true,
+			queue: ojiSyncQueue, maxAttempts: ojiPeriodicAttempts, runOnStart: startupFetch,
 			newArgs: func() river.JobArgs {
 				return ojiCalendarArgs{Platforms: []string{"CODEFORCES", "ATCODER"}}
 			},
@@ -336,7 +340,7 @@ func ojiPeriodicSpecs() []periodicSpec {
 		{
 			id:       "oji-calendar-leetcode",
 			schedule: everyNthHourAtMinute{hours: ojiCalendarLeetCodeHours, minute: ojiCalendarLeetCodeMinute},
-			queue:    ojiSyncQueue, maxAttempts: ojiPeriodicAttempts, runOnStart: true,
+			queue:    ojiSyncQueue, maxAttempts: ojiPeriodicAttempts, runOnStart: startupFetch,
 			newArgs: func() river.JobArgs {
 				return ojiCalendarArgs{Platforms: []string{"LEETCODE"}}
 			},
@@ -346,6 +350,6 @@ func ojiPeriodicSpecs() []periodicSpec {
 
 // ojiPeriodicJobs renders the OJI periodic jobs, rejecting duplicate IDs (River
 // panics on them, so the composition root turns it into a startup error).
-func ojiPeriodicJobs() ([]*river.PeriodicJob, error) {
-	return buildPeriodicJobs(ojiPeriodicSpecs())
+func ojiPeriodicJobs(startupFetch bool) ([]*river.PeriodicJob, error) {
+	return buildPeriodicJobs(ojiPeriodicSpecs(startupFetch))
 }

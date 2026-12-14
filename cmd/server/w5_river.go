@@ -296,8 +296,8 @@ func w5PeriodicJobs() []*river.PeriodicJob {
 //   - W5: 导出卡死回收 + ZIP 清理 1h（同一作业，见 exportCleanupWorker）、幂等键清理 1h。
 func startRiverWithDomains(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger,
 	metricSet *metrics.Metrics, modules *domainModules,
-	idempotency *httpapi.IdempotencyStore) (*river.Client[pgx.Tx], error) {
-	ojiPeriodic, err := ojiPeriodicJobs()
+	idempotency *httpapi.IdempotencyStore, startupFetch bool) (*river.Client[pgx.Tx], error) {
+	ojiPeriodic, err := ojiPeriodicJobs(startupFetch)
 	if err != nil {
 		return nil, err
 	}

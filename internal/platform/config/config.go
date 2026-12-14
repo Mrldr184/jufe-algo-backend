@@ -76,6 +76,12 @@ type Config struct {
 	SessionCookieName string
 	PluginMinProtocol string
 
+	// OJIStartupFetch runs the OJI fetch-style periodic jobs once at startup (source
+	// freshness scan + contest calendar), so a fresh deployment does not wait a whole
+	// hour for the first probe/calendar pull. Default true; OJI_STARTUP_FETCH=off is for
+	// test databases and network-isolated drills (08 §2.7-8 / §2.16-2).
+	OJIStartupFetch bool
+
 	BootstrapAdminUsername string
 	BootstrapAdminPassword string
 	BootstrapAdminName     string
@@ -122,6 +128,7 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		AppEnv:                 strings.ToLower(envOr(getenv, "APP_ENV", EnvDev)),
 		SessionCookieName:      envOr(getenv, "SESSION_COOKIE_NAME", defaultCookie),
 		PluginMinProtocol:      envOr(getenv, "PLUGIN_MIN_PROTOCOL", defaultPluginPro),
+		OJIStartupFetch:        boolEnv(getenv, "OJI_STARTUP_FETCH", true),
 		BootstrapAdminUsername: envOr(getenv, "BOOTSTRAP_ADMIN_USERNAME", defaultAdminUser),
 		BootstrapAdminPassword: strings.TrimSpace(getenv("BOOTSTRAP_ADMIN_PASSWORD")),
 		BootstrapAdminName:     envOr(getenv, "BOOTSTRAP_ADMIN_NAME", defaultAdminName),
@@ -267,6 +274,7 @@ func boolEnv(getenv func(string) string, key string, fallback bool) bool {
 		return fallback
 	}
 }
+
 // ParseLogLevel accepts the slog level names documented in H §6.
 func ParseLogLevel(value string) (slog.Level, error) {
 	switch strings.ToLower(strings.TrimSpace(value)) {

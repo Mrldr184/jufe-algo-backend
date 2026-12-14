@@ -34,6 +34,37 @@ func wantDefaults(t *testing.T, cfg Config) {
 	if cfg.DBMaxConns != 10 || cfg.DBMinConns != 1 || cfg.DBLockTimeout != 4*time.Second {
 		t.Errorf("pool = %d/%d/%s", cfg.DBMaxConns, cfg.DBMinConns, cfg.DBLockTimeout)
 	}
+	if !cfg.OJIStartupFetch {
+		t.Errorf("OJIStartupFetch = false, want true（默认 on：部署后第一小时不能空）")
+	}
+}
+
+// TestOJIStartupFetchSwitch covers OJI_STARTUP_FETCH 的取值口径（t18）。
+func TestOJIStartupFetchSwitch(t *testing.T) {
+	cases := []struct {
+		value string
+		want  bool
+	}{
+		{"", true},
+		{"on", true},
+		{"1", true},
+		{"off", false},
+		{"0", false},
+		{"false", false},
+	}
+	for _, tc := range cases {
+		env := map[string]string{"DATABASE_URL": "postgres://u:p@127.0.0.1:5432/algo"}
+		if tc.value != "" {
+			env["OJI_STARTUP_FETCH"] = tc.value
+		}
+		cfg, err := LoadFrom(envMap(env))
+		if err != nil {
+			t.Fatalf("OJI_STARTUP_FETCH=%q: %v", tc.value, err)
+		}
+		if cfg.OJIStartupFetch != tc.want {
+			t.Errorf("OJI_STARTUP_FETCH=%q → %v, want %v", tc.value, cfg.OJIStartupFetch, tc.want)
+		}
+	}
 }
 
 type loadCase struct {

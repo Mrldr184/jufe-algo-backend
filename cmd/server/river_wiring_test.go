@@ -94,7 +94,7 @@ func TestRiverWorkerRegistryCoversEveryKind(t *testing.T) {
 
 // TestRiverPeriodicJobsAreUniqueAndComplete covers ID 唯一性与必填字段。
 func TestRiverPeriodicJobsAreUniqueAndComplete(t *testing.T) {
-	specs := ojiPeriodicSpecs()
+	specs := ojiPeriodicSpecs(true)
 	jobs, err := buildPeriodicJobs(specs)
 	if err != nil {
 		t.Fatalf("buildPeriodicJobs: %v", err)
@@ -118,7 +118,7 @@ func TestOjiPeriodicSpecIDs(t *testing.T) {
 	want := []string{"oji-sync-expire", "oji-sync-scan", "oji-sync-rescan",
 		"oji-calendar-cf-at", "oji-calendar-leetcode"}
 	got := make([]string, 0, len(want))
-	for _, spec := range ojiPeriodicSpecs() {
+	for _, spec := range ojiPeriodicSpecs(true) {
 		got = append(got, spec.id)
 	}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
@@ -340,7 +340,7 @@ func TestExpireWorkerRunsBothSweepsWhenOneFails(t *testing.T) {
 // 在每次发布的第一个小时里完全不探测。
 func TestScanPeriodicJobRunsOnStart(t *testing.T) {
 	found := false
-	for _, spec := range ojiPeriodicSpecs() {
+	for _, spec := range ojiPeriodicSpecs(true) {
 		if spec.id != "oji-sync-scan" {
 			continue
 		}
@@ -351,6 +351,34 @@ func TestScanPeriodicJobRunsOnStart(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("oji-sync-scan is not scheduled")
+	}
+}
+
+// TestStartupFetchSwitch covers OJI_STARTUP_FETCH=off：抓取类周期作业在启动时不得真抓。
+// 线上保持默认（到期扫描 + 两个赛历作业 RunOnStart —— 部署后第一小时不能是空的）；
+// 测试库与离线演练关掉，否则每个测试库启动即抓一轮并写行，把「恰好 N 行」的断言写脏（t18）。
+func TestStartupFetchSwitch(t *testing.T) {
+	startup := map[string]bool{
+		"oji-sync-scan":         true,
+		"oji-calendar-cf-at":    true,
+		"oji-calendar-leetcode": true,
+	}
+	seen := map[string]bool{}
+	for _, spec := range ojiPeriodicSpecs(true) {
+		seen[spec.id] = true
+		if spec.runOnStart != startup[spec.id] {
+			t.Errorf("开启时 spec %q runOnStart = %v, want %v", spec.id, spec.runOnStart, startup[spec.id])
+		}
+	}
+	for id := range startup {
+		if !seen[id] {
+			t.Errorf("抓取类周期作业 %q 不存在（ID 变了要同步运维手册）", id)
+		}
+	}
+	for _, spec := range ojiPeriodicSpecs(false) {
+		if spec.runOnStart {
+			t.Errorf("OJI_STARTUP_FETCH=off 时 spec %q 仍在启动即跑", spec.id)
+		}
 	}
 }
 
