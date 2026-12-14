@@ -176,6 +176,17 @@ self/first/last 由 handler 用 url.Values 排序生成（limit, period, scope�
 - achievements.json：alice 的 48 条 API 投影。种子只写 6 条解锁（first-ac/ten-ac/oj-wanderer/
   first-try-soul/night-limited-skin/amnesia），其余为未解锁；13 条 hidden 中 hidden+locked 的
   target/description 必须为 null。target 值来自附录 G 的进度分母，二元徽章为 null。
+- achievements.json 的 `progress`：**已解锁项**回读库里的值（只增，见 `ListUnlocks`），
+  **未解锁项**由 GET /api/achievements 读时用同一份 `domain.ComputeUser` +
+  `achievement.EvaluateAll` 现算（与每小时 Signals 作业同口径）。alice 的现算值（其余为 0）：
+  hundred-ac/thousand-ac=21（生涯 21 题）、cross-server=4（4 平台）、rush-wa=1（5 分钟内最多 1 次 WA）、
+  hands-off=2 / sus-cannot=1（1 小时内 2 次 WA、连续 WA 最多 1 次）、hands-on=2 / sus-opened=4
+  （11-20 20:10/20:40 两连 AC；12-06 起 4 连 AC）、midnight-judge=2（12-07 00:00、12-08 00:00 两次 0 点提交）、
+  streak-rehab=1（11-20→12-06 停更 16 天后 AC，二元规则当前为真）、daily-small-burst=2 /
+  daily-board-sweep=2（12-08 单日 2 题）、daily-redline=2（12-08 两次 WA）、problem-marathon=4
+  （12-08 四条提交）、solo-carry-double-pit=52（成员 21 / 团队 40 = 52%，团队 = alice 21 + bob 19）。
+  oj-wanderer 已解锁行写的是 3，现算平台数是 4，接口必须给 **3**（已解锁不回退）。
+  hidden+locked 一律 0 且 target=null，即使规则当前为真（例如 zero-legend 的 00:00 AC）。
 - achievements_rules.json：48 条规则 × 正/反/±1 共 103 例，直接喂 achievement.Signals，
   期望 unlocked/progress 手算自附录 G 阈值（例如 rush-wa 9→false/9、10→true/10；
   amnesia 10→false/10、11→true/11；team 规则恰好 70%）。

@@ -8,6 +8,15 @@ import (
 	"jufe-algo/internal/platform/problem"
 )
 
+// AchievementProgressReader supplies current badge progress computed on read.
+//
+// ojdata.achievement_unlocks only has rows for unlocked badges, so a locked badge
+// has no stored progress to return; this reader supplies the real value instead
+// of a meaningless 0.
+type AchievementProgressReader interface {
+	Progress(ctx context.Context, userID string) (map[string]int, error)
+}
+
 // AchievementHandler implements the single achievement operation.
 //
 // It is a separate handler (not a method on Handler) so the OJD domain exposes
@@ -15,12 +24,13 @@ import (
 // root embeds it next to the other domain handlers.
 type AchievementHandler struct {
 	service   *achievement.Service
+	progress  AchievementProgressReader
 	principal PrincipalResolver
 }
 
 // NewAchievementHandler wires the achievement handler.
-func NewAchievementHandler(service *achievement.Service, principal PrincipalResolver) *AchievementHandler {
-	return &AchievementHandler{service: service, principal: principal}
+func NewAchievementHandler(service *achievement.Service, progress AchievementProgressReader, principal PrincipalResolver) *AchievementHandler {
+	return &AchievementHandler{service: service, progress: progress, principal: principal}
 }
 
 // GetAchievements implements GET /api/achievements.
@@ -36,16 +46,24 @@ func (h *AchievementHandler) GetAchievements(ctx context.Context, _ privateapi.G
 	if err != nil {
 		return nil, err
 	}
+	current, err := h.currentProgress(ctx, principal.UserID)
+	if err != nil {
+		return nil, err
+	}
 	items := make([]privateapi.AchievementItem, 0, len(state.Definitions))
 	for _, def := range state.Definitions {
 		item := privateapi.AchievementItem{Key: def.Key, Title: def.Name, Hidden: def.Hidden}
 		if unlock, ok := state.Unlocks[def.Key]; ok {
+			// 已解锁项只认库里的 progress：它按 GREATEST 只增（07 §3.6），
+			// 用现算值覆盖会让已展示的进度倒退。
 			item.Unlocked = true
 			item.Progress = unlock.Progress
 			at := unlock.UnlockedAt
 			item.UnlockedAt = &at
 			source := privateapi.AchievementItemSource(unlock.Source)
 			item.Source = &source
+		} else if value, ok := current[def.Key]; ok {
+			item.Progress = value
 		}
 		if def.Target > 0 {
 			target := def.Target
@@ -61,4 +79,12 @@ func (h *AchievementHandler) GetAchievements(ctx context.Context, _ privateapi.G
 	return privateapi.GetAchievements200JSONResponse(privateapi.AchievementsResponse{
 		Items: items, RuleVersion: state.RuleVersionName,
 	}), nil
+}
+
+// currentProgress treats an unwired reader as "no read-time progress".
+func (h *AchievementHandler) currentProgress(ctx context.Context, userID string) (map[string]int, error) {
+	if h.progress == nil {
+		return nil, nil
+	}
+	return h.progress.Progress(ctx, userID)
 }

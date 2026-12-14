@@ -114,13 +114,15 @@ func New(deps Deps) *Module {
 		signalSink = achievements
 	}
 	signals := app.NewSignalsService(store, deps.Clock, signalSink, deps.Logger)
+	// 未解锁成就没有落库位置（07 §3.6），GET /api/achievements 的进度只能读时现算。
+	achievementProgress := app.NewAchievementProgressService(store, deps.Clock)
 	contestBackfill := app.NewContestBackfillService(store, deps.TxRunner, deps.Clock)
 	teamStats := app.NewTeamStatsService(deps.Teams, store, deps.Clock)
 	classStats := app.NewClassStatisticsService(deps.ClassMembers, store, store, store, deps.Clock)
 	handler := ojdatahttp.New(submissions, statistics, rankings, contests, resolve, deps.Principal, deps.Clock)
 	return &Module{Handler: handler, Purger: store, TeamStats: &TeamStatsOJDHandler{inner: ojdatahttp.NewTeamStatsHandler(teamStats, deps.Principal)},
 		ClassStats:   &ClassStatsOJDHandler{inner: ojdatahttp.NewClassStatsHandler(classStats, deps.Principal)},
-		ClassMembers: deps.ClassMembers, Achievements: &AchievementOJDHandler{inner: ojdatahttp.NewAchievementHandler(achievements, deps.Principal)},
+		ClassMembers: deps.ClassMembers, Achievements: &AchievementOJDHandler{inner: ojdatahttp.NewAchievementHandler(achievements, achievementProgress, deps.Principal)},
 		Export:          app.NewExportService(store),
 		Private:         newPrivateOJDHandler(handler),
 		RankingWorker:   worker.NewRankingWorker(rankings, deps.Logger),

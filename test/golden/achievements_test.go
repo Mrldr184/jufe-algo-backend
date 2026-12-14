@@ -138,3 +138,46 @@ func TestAchievementsUnlocksMatchSeed(t *testing.T) {
 		}
 	}
 }
+
+// TestAchievementsLockedProgressIsCurrent 断言未解锁项的进度是「当前事实算出来的值」，
+// 不再恒为 0；已解锁项仍只认库里的 progress（不回退、不上浮）。
+// 期望值推导见 testdata/NOTES.md §8。
+func TestAchievementsLockedProgressIsCurrent(t *testing.T) {
+	stack := requireStack(t)
+	response := stack.getAchievements(t)
+	wantLocked := map[string]int{
+		"hundred-ac":            21, // alice 生涯 21 题（9 非力扣 + 力扣快照 12），阈值 100
+		"thousand-ac":           21,
+		"cross-server":          4,  // CF/AT/NC/LEETCODE 四个平台，阈值 5
+		"daily-small-burst":     2,  // 单日最多 2 道 AC（12-08），阈值 5
+		"solo-carry-double-pit": 52, // 21/40 = 52%，阈值 70%
+	}
+	seen := 0
+	for _, item := range response.Items {
+		want, ok := wantLocked[item.Key]
+		if !ok {
+			continue
+		}
+		seen++
+		if item.Unlocked {
+			t.Errorf("%s: unlocked = true, want false（夹具没有这条解锁）", item.Key)
+		}
+		if item.Progress != want {
+			t.Errorf("%s: progress = %d, want %d（未解锁项按当前事实现算）", item.Key, item.Progress, want)
+		}
+	}
+	if seen != len(wantLocked) {
+		t.Fatalf("found %d of %d badges in the response", seen, len(wantLocked))
+	}
+	// 已解锁项不回退：oj-wanderer 库里是 3，现算平台数是 4，接口必须给 3。
+	for _, item := range response.Items {
+		if item.Key != "oj-wanderer" {
+			continue
+		}
+		if item.Progress != 3 {
+			t.Fatalf("oj-wanderer progress = %d, want 3（已解锁项只认库里的值）", item.Progress)
+		}
+		return
+	}
+	t.Fatal("oj-wanderer missing from the response")
+}
