@@ -21,6 +21,7 @@ import (
 	"net/http/cookiejar"
 	"os/exec"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -37,7 +38,26 @@ const (
 type stack struct {
 	baseURL string
 	client  *http.Client
-	out     *strings.Builder // server stdout+stderr, for failure diagnosis
+	out     *syncBuffer // server stdout+stderr, for failure diagnosis
+}
+
+// syncBuffer 是并发安全的进程输出缓冲：子进程一直在写，测试在读（失败时打印服务端日志）。
+// 裸 strings.Builder 在这里是数据竞争，而 healthz 失败路径正是读它的地方。
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf strings.Builder
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
 
 // serverOutput returns the captured server log (useful when a handler 500s).
@@ -73,8 +93,35 @@ func startServerWithAppEnv(t *testing.T, appEnv string) (*stack, string) {
 		t.Fatalf("seed exit=%d\nstdout=%s\nstderr=%s", seed.ExitCode, seed.Stdout, seed.Stderr)
 	}
 
-	httpAddr := freeAddr(t)
-	metricsAddr := freeAddr(t)
+	return bootServe(t, bin, root, dsn, appEnv), dsn
+}
+
+// bootServe starts `serve` and waits for /healthz, retrying on a fresh port pair.
+//
+// freeAddrs 只保证「close 那一刻」端口可用：从 close 到子进程 bind 之间，端口可能被本进程
+// 另一次 Listen 或别的进程拿走，子进程会以 bind: address already in use 退出，表现为 healthz
+// 一直等不到（12-13 main 上 TestW7PluginAuthorizationIsolationG15 就是这样红的）。
+// 这是端口分配的偶然冲突、不是被测行为，所以换一组端口重试；连续 3 次都起不来才判红。
+func bootServe(t *testing.T, bin, root, dsn, appEnv string) *stack {
+	t.Helper()
+	const attempts = 3
+	var lastErr error
+	for attempt := 1; attempt <= attempts; attempt++ {
+		st, err := serveOnce(t, bin, root, dsn, appEnv)
+		if err == nil {
+			return st
+		}
+		lastErr = err
+		t.Logf("serve 启动未就绪（第 %d/%d 次），换端口重试：%v", attempt, attempts, err)
+	}
+	t.Fatalf("serve 连续 %d 次未就绪：%v", attempts, lastErr)
+	return nil
+}
+
+// serveOnce 是一轮「起进程 + 等 healthz」；失败时自己回收已启动的进程，供上层重试。
+func serveOnce(t *testing.T, bin, root, dsn, appEnv string) (*stack, error) {
+	t.Helper()
+	httpAddr, metricsAddr := serveAddrs(t)
 	cmd := exec.Command(bin, "serve")
 	cmd.Dir = root
 	cmd.Env = testutil.EnvWith(
@@ -85,45 +132,73 @@ func startServerWithAppEnv(t *testing.T, appEnv string) (*stack, string) {
 		"DATA_DIR="+t.TempDir(),
 		"LOG_LEVEL=warn",
 	)
-	var out strings.Builder
-	cmd.Stdout = &out
-	cmd.Stderr = &out
-	_ = out
+	out := &syncBuffer{}
+	cmd.Stdout = out
+	cmd.Stderr = out
 	if err := cmd.Start(); err != nil {
-		t.Fatalf("start serve: %v", err)
+		return nil, fmt.Errorf("start serve: %w", err)
 	}
 	exited := make(chan error, 1)
 	go func() { exited <- cmd.Wait() }()
-	t.Cleanup(func() {
-		_ = cmd.Process.Kill()
-		select {
-		case <-exited:
-		case <-time.After(5 * time.Second):
-		}
-	})
 
 	baseURL := "http://" + httpAddr
-	if err := testutil.WaitForHTTP(baseURL+"/healthz", 200, 20*time.Second); err != nil {
-		t.Fatalf("healthz never became ready: %v\nserver output:\n%s", err, out.String())
+	healthy := make(chan error, 1)
+	go func() { healthy <- testutil.WaitForHTTP(baseURL+"/healthz", 200, 20*time.Second) }()
+	select {
+	case err := <-healthy:
+		if err != nil {
+			stopServe(cmd, exited)
+			return nil, fmt.Errorf("healthz never became ready: %w\nserver output:\n%s", err, out.String())
+		}
+	case err := <-exited:
+		// 进程自己退了（端口冲突 / 配置错）：不必等满 20s，直接重试。
+		return nil, fmt.Errorf("serve exited before ready: %v\nserver output:\n%s", err, out.String())
 	}
+	t.Cleanup(func() { stopServe(cmd, exited) })
 
 	jar, err := cookiejar.New(nil)
 	if err != nil {
 		t.Fatalf("cookie jar: %v", err)
 	}
-	return &stack{baseURL: baseURL, client: &http.Client{Jar: jar, Timeout: 10 * time.Second}, out: &out}, dsn
+	return &stack{baseURL: baseURL, client: &http.Client{Jar: jar, Timeout: 10 * time.Second}, out: out}, nil
 }
 
-// freeAddr reserves an ephemeral loopback port.
-func freeAddr(t *testing.T) string {
-	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("reserve port: %v", err)
+// stopServe kills the child and waits for it to be reaped.
+func stopServe(cmd *exec.Cmd, exited <-chan error) {
+	_ = cmd.Process.Kill()
+	select {
+	case <-exited:
+	case <-time.After(5 * time.Second):
 	}
-	addr := listener.Addr().String()
-	_ = listener.Close()
-	return addr
+}
+
+// serveAddrs 返回一次 serve 启动用的 http / metrics 地址。默认各取一个空闲 loopback 端口；
+// 测试可替换它以注入端口冲突，验证启动重试。
+var serveAddrs = func(t *testing.T) (httpAddr, metricsAddr string) {
+	addrs := freeAddrs(t, 2)
+	return addrs[0], addrs[1]
+}
+
+// freeAddrs 先占满 n 个 loopback 端口再一起释放，同一批地址因此互不相同：逐个
+// freeAddr 时，上一次释放的端口可能被下一次重新分到，http 与 metrics 会撞在一起。
+func freeAddrs(t *testing.T, n int) []string {
+	t.Helper()
+	listeners := make([]net.Listener, 0, n)
+	addrs := make([]string, 0, n)
+	defer func() {
+		for _, listener := range listeners {
+			_ = listener.Close()
+		}
+	}()
+	for i := 0; i < n; i++ {
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatalf("reserve %d loopback ports: %v", n, err)
+		}
+		listeners = append(listeners, listener)
+		addrs = append(addrs, listener.Addr().String())
+	}
+	return addrs
 }
 
 // do performs a JSON request; csrf is attached as X-CSRF-Token when non-empty.
