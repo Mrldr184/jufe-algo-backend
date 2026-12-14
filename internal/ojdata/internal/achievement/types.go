@@ -16,11 +16,12 @@ package achievement
 // ojdata.achievement_unlocks.rule_version (integer column, 07 §3.6).
 //
 // Bump on any threshold/semantic change; do not rewrite history.
-const RuleVersion = 1
+// 2: G#41/#42「全站第一」改为唯一最大才解锁——并列不再算第一。
+const RuleVersion = 2
 
 // RuleVersionName is the human-readable rule-set id exposed by the API
 // (contract AchievementsResponse.rule_version is a string).
-const RuleVersionName = "2026-12-08-v1"
+const RuleVersionName = "2026-12-14-v2"
 
 // Category mirrors the appendix G grouping.
 type Category string
