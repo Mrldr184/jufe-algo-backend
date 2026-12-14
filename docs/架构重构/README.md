@@ -30,7 +30,7 @@
 | 5 | River 作业/调度（InsertTx 事务入队；JobCompleteTx 可选） | ADR-004 |
 | 6 | 每域一个 PG schema；跨域只写自己的 schema | ADR-007 |
 | 7 | UUIDv7 + 无 URL 版本化 | ADR-008/002 |
-| 8 | 排行榜快照 + keyset 游标；Cookie+CSRF；Argon2id | ADR-012/001/017 |
+| 8 | 排行榜快照 + 游标钉住快照（snapshot_id + rank）；Cookie+CSRF；Argon2id | ADR-012/032/001/017 |
 | 9 | 前端 pages/features/shared + 生成客户端；Node 22 | ADR-013/014 |
 | 10 | 题目 key 入库归一；力扣仅生涯汇总 + manual | ADR-018 |
 | 11 | 跨域读白名单：不建跨域只读视图（本域读模型视图见 ADR-029），OJD 读模型派生作业可直读，其余经 app Reader | ADR-019/029 |
