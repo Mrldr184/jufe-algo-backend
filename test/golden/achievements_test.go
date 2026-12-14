@@ -120,7 +120,7 @@ func TestAchievementsUnlocksMatchSeed(t *testing.T) {
 	stack := requireStack(t)
 	response := stack.getAchievements(t)
 	want := map[string]int{
-		"first-ac": 1, "ten-ac": 10, "oj-wanderer": 3,
+		"first-ac": 1, "ten-ac": 5, "oj-wanderer": 3,
 		"first-try-soul": 1, "night-limited-skin": 1, "amnesia": 11,
 	}
 	got := map[string]int{}
@@ -140,7 +140,7 @@ func TestAchievementsUnlocksMatchSeed(t *testing.T) {
 }
 
 // TestAchievementsLockedProgressIsCurrent 断言未解锁项的进度是「当前事实算出来的值」，
-// 不再恒为 0；已解锁项仍只认库里的 progress（不回退、不上浮）。
+// 不再恒为 0；已解锁项仍只认库里的 progress（判别样本：ten-ac 库里 5 vs 现算 10）。
 // 期望值推导见 testdata/NOTES.md §8。
 func TestAchievementsLockedProgressIsCurrent(t *testing.T) {
 	stack := requireStack(t)
@@ -169,15 +169,16 @@ func TestAchievementsLockedProgressIsCurrent(t *testing.T) {
 	if seen != len(wantLocked) {
 		t.Fatalf("found %d of %d badges in the response", seen, len(wantLocked))
 	}
-	// 已解锁项不回退：oj-wanderer 库里是 3，现算平台数是 4，接口必须给 3。
+	// 已解锁项只认库里的值（判别样本）：ten-ac 种子故意写低于阈值的 5，而现算进度
+	// （21 题封顶 target 10）是 10——接口必须给 5；若回退到现算就会变 10。
 	for _, item := range response.Items {
-		if item.Key != "oj-wanderer" {
+		if item.Key != "ten-ac" {
 			continue
 		}
-		if item.Progress != 3 {
-			t.Fatalf("oj-wanderer progress = %d, want 3（已解锁项只认库里的值）", item.Progress)
+		if item.Progress != 5 {
+			t.Fatalf("ten-ac progress = %d, want 5（已解锁项只认库里的值；现算会是 10）", item.Progress)
 		}
 		return
 	}
-	t.Fatal("oj-wanderer missing from the response")
+	t.Fatal("ten-ac missing from the response")
 }

@@ -185,8 +185,15 @@ self/first/last 由 handler 用 url.Values 排序生成（limit, period, scope�
   streak-rehab=1（11-20→12-06 停更 16 天后 AC，二元规则当前为真）、daily-small-burst=2 /
   daily-board-sweep=2（12-08 单日 2 题）、daily-redline=2（12-08 两次 WA）、problem-marathon=4
   （12-08 四条提交）、solo-carry-double-pit=52（成员 21 / 团队 40 = 52%，团队 = alice 21 + bob 19）。
-  oj-wanderer 已解锁行写的是 3，现算平台数是 4，接口必须给 **3**（已解锁不回退）。
-  hidden+locked 一律 0 且 target=null，即使规则当前为真（例如 zero-legend 的 00:00 AC）。
+- 「已解锁项只认库值」的判别样本是 **ten-ac**：种子故意写 5（低于阈值 10 的库值），
+  而现算「21 题封顶 target 10」得 10 —— 接口给 5 才说明库值优先；回退到现算会变 10。
+  `oj-wanderer` 不能当判别样本：它的现算平台数是 4，但 `countResult(4, 3)` 封顶到
+  target 3，现算进度同样是 3，与库里的 3 相同（只能验证「不回退」，验证不了「库值优先」）。
+- 全站类（`CategorySite`）未解锁时读路径不给进度：`target=null`、`progress=0`——
+  分布样本只有每小时作业有，读路径的 0/N 是假分母（附录 G §4-5）；已解锁的全站项
+  照常给库里的 progress 与 target。因此 json 里 `volume-king-trainee` /
+  `off-peak-master` 的 target 是 null。
+- hidden+locked 一律 0 且 target=null，即使规则当前为真（例如 zero-legend 的 00:00 AC）。
 - achievements_rules.json：48 条规则 × 正/反/±1 共 103 例，直接喂 achievement.Signals，
   期望 unlocked/progress 手算自附录 G 阈值（例如 rush-wa 9→false/9、10→true/10；
   amnesia 10→false/10、11→true/11；team 规则恰好 70%）。

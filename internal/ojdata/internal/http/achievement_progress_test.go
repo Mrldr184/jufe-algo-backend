@@ -9,7 +9,10 @@ package http
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -72,6 +75,17 @@ type stubProgressReader map[string]int
 
 func (s stubProgressReader) Progress(context.Context, string) (map[string]int, error) { return s, nil }
 
+// failingProgressReader is an unavailable Signals read model.
+type failingProgressReader struct{}
+
+func (failingProgressReader) Progress(context.Context, string) (map[string]int, error) {
+	return nil, errors.New("signals read model unavailable")
+}
+
+func discardLogger() *slog.Logger {
+	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
+
 func solvedHistory(solved int) fakeSignalInputs {
 	events := make([]domain.Event, 0, solved)
 	for i := 0; i < solved; i++ {
@@ -96,7 +110,7 @@ func newAchievementHandlerForTest(t *testing.T, unlocked map[string]int, progres
 	service := achievement.NewService(store, func() time.Time { return achievementNow })
 	return NewAchievementHandler(service, progress, func(context.Context) (app.Principal, error) {
 		return app.Principal{UserID: achievementUser, Role: "STUDENT"}, nil
-	})
+	}, discardLogger())
 }
 
 func achievementItems(t *testing.T, handler *AchievementHandler) map[string]privateapi.AchievementItem {
@@ -141,10 +155,11 @@ func TestGetAchievementsComputesLockedProgress(t *testing.T) {
 }
 
 // TestGetAchievementsKeepsStoredUnlockedProgress 断言已解锁项仍用库里的值：
-// 现算值更小（3 < 10）时不得回退。
+// 现算值更小（3 < 10）或更大（12 > 3）都不得覆盖库值；未解锁项才用现算值。
 func TestGetAchievementsKeepsStoredUnlockedProgress(t *testing.T) {
-	stub := stubProgressReader{"ten-ac": 3, "hundred-ac": 7}
-	items := achievementItems(t, newAchievementHandlerForTest(t, map[string]int{"ten-ac": 10}, stub))
+	stub := stubProgressReader{"ten-ac": 3, "hundred-ac": 7, "oj-wanderer": 12}
+	items := achievementItems(t, newAchievementHandlerForTest(t,
+		map[string]int{"ten-ac": 10, "oj-wanderer": 3}, stub))
 
 	ten := items["ten-ac"]
 	if ten.Progress != 10 {
@@ -152,6 +167,10 @@ func TestGetAchievementsKeepsStoredUnlockedProgress(t *testing.T) {
 	}
 	if !ten.Unlocked || ten.Source == nil || *ten.Source != privateapi.AchievementItemSource("ALGO") {
 		t.Fatalf("ten-ac unlocked/source = %v/%v, want true/ALGO", ten.Unlocked, ten.Source)
+	}
+	// 现算比库值大也不得上浮：库值 3，现算 12，接口必须给 3。
+	if got := items["oj-wanderer"].Progress; got != 3 {
+		t.Fatalf("oj-wanderer progress = %d, want 3（已解锁项只认库值；现算 12 不得上浮）", got)
 	}
 	if got := items["hundred-ac"].Progress; got != 7 {
 		t.Errorf("hundred-ac progress = %d, want 7（未解锁项用现算值）", got)
@@ -180,5 +199,60 @@ func TestGetAchievementsKeepsLockedHiddenConditionSecret(t *testing.T) {
 	unlocked := items["night-limited-skin"]
 	if !unlocked.Unlocked || unlocked.Progress != 1 {
 		t.Fatalf("night-limited-skin unlocked/progress = %v/%d, want true/1", unlocked.Unlocked, unlocked.Progress)
+	}
+}
+
+// TestGetAchievementsHidesLockedSiteWideProgress 断言全站分布类（CategorySite）未解锁时
+// 不给假进度：分母需要全站分布样本，读路径没有，所以 target 为 null、progress 为 0；
+// 解锁后照常给真实值；非全站类的未解锁项不受影响。
+func TestGetAchievementsHidesLockedSiteWideProgress(t *testing.T) {
+	stub := stubProgressReader{
+		"volume-king-trainee": 55, "off-peak-master": 40, "hundred-ac": 37,
+	}
+	items := achievementItems(t, newAchievementHandlerForTest(t, map[string]int{"off-peak-master": 95}, stub))
+
+	locked := items["volume-king-trainee"]
+	if locked.Unlocked {
+		t.Fatalf("volume-king-trainee unlocked = true, want false")
+	}
+	if locked.Target != nil {
+		t.Fatalf("volume-king-trainee target = %d, want null（全站类未解锁不给假分母）", *locked.Target)
+	}
+	if locked.Progress != 0 {
+		t.Errorf("volume-king-trainee progress = %d, want 0", locked.Progress)
+	}
+
+	unlocked := items["off-peak-master"]
+	if !unlocked.Unlocked || unlocked.Progress != 95 {
+		t.Fatalf("off-peak-master unlocked/progress = %v/%d, want true/95（已解锁照常给真实值）",
+			unlocked.Unlocked, unlocked.Progress)
+	}
+	if unlocked.Target == nil || *unlocked.Target != 95 {
+		t.Errorf("off-peak-master target = %v, want 95", unlocked.Target)
+	}
+
+	other := items["hundred-ac"]
+	if other.Progress != 37 {
+		t.Errorf("hundred-ac progress = %d, want 37（非全站类未解锁仍给现算进度）", other.Progress)
+	}
+	if other.Target == nil || *other.Target != 100 {
+		t.Errorf("hundred-ac target = %v, want 100", other.Target)
+	}
+}
+
+// TestGetAchievementsSurvivesProgressFailure 断言读时进度查询失败时页面仍 200：
+// 已解锁项照常返回库值，未解锁项退化为 0，不因为一条辅助查询让整页 500。
+func TestGetAchievementsSurvivesProgressFailure(t *testing.T) {
+	items := achievementItems(t, newAchievementHandlerForTest(t, map[string]int{"ten-ac": 5}, failingProgressReader{}))
+
+	ten := items["ten-ac"]
+	if !ten.Unlocked || ten.Progress != 5 {
+		t.Fatalf("ten-ac unlocked/progress = %v/%d, want true/5（降级后仍用库值）", ten.Unlocked, ten.Progress)
+	}
+	if got := items["hundred-ac"]; got.Progress != 0 || got.Target == nil || *got.Target != 100 {
+		t.Fatalf("hundred-ac progress/target = %d/%v, want 0/100（未解锁项退化到 0）", got.Progress, got.Target)
+	}
+	if got := items["volume-king-trainee"]; got.Target != nil {
+		t.Errorf("volume-king-trainee target = %d, want null（全站类未解锁不给假分母）", *got.Target)
 	}
 }

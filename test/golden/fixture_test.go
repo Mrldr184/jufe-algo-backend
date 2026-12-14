@@ -307,12 +307,14 @@ func seedCalendar() ([]fixtureStmt, error) {
 }
 
 func seedAchievementUnlocks() ([]fixtureStmt, error) {
+	// ten-ac 故意写成低于阈值 10 的 5：它是「已解锁项只认库值」的判别样本——
+	// 现算进度封顶后是 10，接口必须给 5（若回退到现算就会变 10）。
 	unlocked := sh(2026, 12, 7, 12, 0, 0)
 	rows := []struct {
 		key      string
 		progress int
 	}{
-		{"first-ac", 1}, {"ten-ac", 10}, {"oj-wanderer", 3},
+		{"first-ac", 1}, {"ten-ac", 5}, {"oj-wanderer", 3},
 		{"first-try-soul", 1}, {"night-limited-skin", 1}, {"amnesia", 11},
 	}
 	stmts := make([]fixtureStmt, 0, len(rows))

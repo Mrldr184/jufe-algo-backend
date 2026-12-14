@@ -101,6 +101,10 @@ WITH my_team AS (
     FROM team.team_members tm
     JOIN team.teams teams ON teams.id = tm.team_id AND teams.status = 'ACTIVE'
     WHERE tm.user_id = $1
+    -- 一人一队由唯一索引保证；异常数据下也只认最早加入的那一队，
+    -- 否则会把两个队的成员一起求和（而接口只能表达一个队的进度）。
+    ORDER BY tm.joined_at, tm.team_id
+    LIMIT 1
 ), eligible_members AS (
     SELECT tm.team_id, u.id AS user_id
     FROM team.team_members tm

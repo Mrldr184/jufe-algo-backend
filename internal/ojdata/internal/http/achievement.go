@@ -2,6 +2,7 @@ package http
 
 import (
 	"context"
+	"log/slog"
 
 	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/ojdata/internal/achievement"
@@ -26,11 +27,16 @@ type AchievementHandler struct {
 	service   *achievement.Service
 	progress  AchievementProgressReader
 	principal PrincipalResolver
+	logger    *slog.Logger
 }
 
 // NewAchievementHandler wires the achievement handler.
-func NewAchievementHandler(service *achievement.Service, progress AchievementProgressReader, principal PrincipalResolver) *AchievementHandler {
-	return &AchievementHandler{service: service, progress: progress, principal: principal}
+func NewAchievementHandler(service *achievement.Service, progress AchievementProgressReader,
+	principal PrincipalResolver, logger *slog.Logger) *AchievementHandler {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	return &AchievementHandler{service: service, progress: progress, principal: principal, logger: logger}
 }
 
 // GetAchievements implements GET /api/achievements.
@@ -48,7 +54,10 @@ func (h *AchievementHandler) GetAchievements(ctx context.Context, _ privateapi.G
 	}
 	current, err := h.currentProgress(ctx, principal.UserID)
 	if err != nil {
-		return nil, err
+		// 读时进度只是辅助数据：一条单用户查询失败不该让整个成就页 500。
+		// 降级为「只显示库里的解锁值」——已解锁项本来就用库值，未解锁项回到 0。
+		h.logger.WarnContext(ctx, "ojdata: achievement read-time progress unavailable, falling back to stored unlocks", "error", err)
+		current = nil
 	}
 	items := make([]privateapi.AchievementItem, 0, len(state.Definitions))
 	for _, def := range state.Definitions {
@@ -69,8 +78,9 @@ func (h *AchievementHandler) GetAchievements(ctx context.Context, _ privateapi.G
 			target := def.Target
 			item.Target = &target
 		}
-		if def.Hidden && !item.Unlocked {
-			// hidden + locked: never leak the condition (08 §1.3-4).
+		if !item.Unlocked && (def.Hidden || def.Category == achievement.CategorySite) {
+			// 隐藏项不泄漏条件（08 §1.3-4）。全站类的分母来自全站分布样本，
+			// 单用户读路径没有这个样本，0/N 只会是假进度（附录 G §4-5）。
 			item.Target = nil
 			item.Progress = 0
 		}
