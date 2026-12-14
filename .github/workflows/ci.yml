@@ -300,8 +300,11 @@ jobs:
       # ./... 全量跑，不按包排除：test/perfseed 是「性能基线」种子器而非 L3 正确性门禁，
       # 它现在自己判断 DSN —— 不是 127.0.0.1:15433/algo 演练库时**显式 skip 并打印原因**
       # （见 test/perfseed/seed_integration_test.go），所以这里的 5432/postgres 不会把它跑红。
-      - name: Run integration tests (serial)
-        run: go test -p 1 -tags=integration ./... -count=1
+      # -race：PR 档的规则本来就是 go test -race ./...，但此前只有 backend job 吃到；DB 路径
+      # （pgx / 仓储 / River 接线）只在 integration 跑，不开 -race 就永远查不到那里的竞争。
+      # 实测 5m57s → 10m38s（空载）／12m38s（同轮有并发流水线），零竞争报告，25 分钟上限内。
+      - name: Run integration tests (serial, race)
+        run: go test -race -p 1 -tags=integration ./... -count=1
 
   docs:
     name: docs
