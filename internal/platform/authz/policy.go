@@ -51,54 +51,60 @@ const (
 	AdminSystemHealth Action = "admin.system_health"
 )
 
-// policies is the 08 §0.1 matrix, one row per action.
+// policies is the permission matrix, one row per action.
 //
-// Reading guide: a missing role entry means Deny. Scope predicates live in Attrs:
+// Every row spells out all four roles, Deny included: a missing key behaves exactly
+// like Deny, so a cell deleted by accident would lock a role out and nothing could
+// tell it apart from a deliberate one.
+//
+// Scope predicates live in Attrs:
 //
 //	Self            -> attrs.OwnerID == principal.UserID
 //	SelfOrLeader    -> owner or team leader
 //	AssistantScope  -> ASSISTANT limited to attrs.InAssistantScope; others allowed
 var policies = map[Action]map[Role]Constraint{
-	UsersRead:        {RoleStudent: Any, RoleAssistant: Any, RoleAdmin: Any, RoleTeacher: Any},
+	UsersRead: {RoleStudent: Any, RoleAssistant: Any, RoleAdmin: Any, RoleTeacher: Any},
+	// 这两行是声明而非强制：改自己 / 改他人的强制点在 iam 的 isSelf 内联判断
+	// （internal/iam/internal/http/private.go:104-149），调用点不经过这张表。
 	UsersUpdateSelf:  {RoleStudent: Self, RoleAssistant: Self, RoleAdmin: Self, RoleTeacher: Self},
-	UsersUpdateOther: {RoleAdmin: Any},
-	UsersDelete:      {RoleAdmin: Any},
-	UsersRoleStatus:  {RoleAdmin: Any},
+	UsersUpdateOther: {RoleStudent: Deny, RoleAssistant: Deny, RoleAdmin: Any, RoleTeacher: Deny},
+	UsersDelete:      {RoleStudent: Deny, RoleAssistant: Deny, RoleAdmin: Any, RoleTeacher: Deny},
+	UsersRoleStatus:  {RoleStudent: Deny, RoleAssistant: Deny, RoleAdmin: Any, RoleTeacher: Deny},
 	ClassesRead:      {RoleStudent: Any, RoleAssistant: Any, RoleAdmin: Any, RoleTeacher: Any},
-	ClassesReadStaff: {RoleAssistant: Any, RoleAdmin: Any, RoleTeacher: Any},
-	ClassesWrite:     {RoleAdmin: Any},
-	RosterRead:       {RoleAdmin: Any},
-	RosterWrite:      {RoleAdmin: Any},
+	ClassesReadStaff: {RoleStudent: Deny, RoleAssistant: Any, RoleAdmin: Any, RoleTeacher: Any},
+	ClassesWrite:     {RoleStudent: Deny, RoleAssistant: Deny, RoleAdmin: Any, RoleTeacher: Deny},
+	RosterRead:       {RoleStudent: Deny, RoleAssistant: Deny, RoleAdmin: Any, RoleTeacher: Deny},
+	RosterWrite:      {RoleStudent: Deny, RoleAssistant: Deny, RoleAdmin: Any, RoleTeacher: Deny},
 	// 08 §0.1: 教师只读，不能建/入队。
-	TeamCreateApply: {RoleStudent: Any, RoleAssistant: Any, RoleAdmin: Any},
-	TeamReview:      {RoleStudent: SelfOrLeader, RoleAssistant: SelfOrLeader, RoleAdmin: Any},
+	TeamCreateApply: {RoleStudent: Any, RoleAssistant: Any, RoleAdmin: Any, RoleTeacher: Deny},
+	TeamReview:      {RoleStudent: SelfOrLeader, RoleAssistant: SelfOrLeader, RoleAdmin: Any, RoleTeacher: Deny},
 	// 教师无 OJ（08 §0.1 / 07 不变量）。
-	OJAccountBindSync:    {RoleStudent: Self, RoleAssistant: Self, RoleAdmin: Self},
-	OJAccountManageOther: {RoleAdmin: Any},
+	OJAccountBindSync:    {RoleStudent: Self, RoleAssistant: Self, RoleAdmin: Self, RoleTeacher: Deny},
+	OJAccountManageOther: {RoleStudent: Deny, RoleAssistant: Deny, RoleAdmin: Any, RoleTeacher: Deny},
 	TaskCreatePersonal:   {RoleStudent: Self, RoleAssistant: Self, RoleAdmin: Self, RoleTeacher: Self},
 	// 08 §0.1 (2026-12-14): 助教布置班级任务与管理员同权（不再限本人选课班）。
-	TaskCreateClass: {RoleAssistant: Any, RoleAdmin: Any, RoleTeacher: Any},
+	TaskCreateClass: {RoleStudent: Deny, RoleAssistant: Any, RoleAdmin: Any, RoleTeacher: Any},
 	TaskCreateTeam:  {RoleStudent: SelfOrLeader, RoleAssistant: Any, RoleAdmin: Any, RoleTeacher: Any},
 	// task.update_archive covers every management write of one task — update,
 	// archive and hard delete — because the owner rule is identical (08 §0.1:
 	// 创建者本人；ADMIN 任意；助教/教师仅本人创建，无班级范围谓词).
 	TaskUpdateArchive: {RoleStudent: Self, RoleAssistant: Self, RoleAdmin: Any, RoleTeacher: Self},
 	// 判分与导出同权：助教要给非本人班的学生判分/导出，否则「布置了却查不了」。
-	TaskManualCheck:       {RoleAssistant: Any, RoleAdmin: Any, RoleTeacher: Any},
-	TaskStatsExport:       {RoleAssistant: Any, RoleAdmin: Any, RoleTeacher: Any},
-	CulturePublishDirect:  {RoleAssistant: Any, RoleAdmin: Any, RoleTeacher: Any},
-	CultureReview:         {RoleAssistant: Any, RoleAdmin: Any, RoleTeacher: Any},
-	CulturePin:            {RoleAdmin: Any, RoleTeacher: Any},
-	CultureHonorWrite:     {RoleAdmin: Any, RoleTeacher: Any},
-	BulletinWrite:         {RoleAssistant: Any, RoleAdmin: Any, RoleTeacher: Any},
+	TaskManualCheck:       {RoleStudent: Deny, RoleAssistant: Any, RoleAdmin: Any, RoleTeacher: Any},
+	TaskStatsExport:       {RoleStudent: Deny, RoleAssistant: Any, RoleAdmin: Any, RoleTeacher: Any},
+	CulturePublishDirect:  {RoleStudent: Deny, RoleAssistant: Any, RoleAdmin: Any, RoleTeacher: Any},
+	CultureReview:         {RoleStudent: Deny, RoleAssistant: Any, RoleAdmin: Any, RoleTeacher: Any},
+	CulturePin:            {RoleStudent: Deny, RoleAssistant: Deny, RoleAdmin: Any, RoleTeacher: Any},
+	CultureHonorWrite:     {RoleStudent: Deny, RoleAssistant: Deny, RoleAdmin: Any, RoleTeacher: Any},
+	BulletinWrite:         {RoleStudent: Deny, RoleAssistant: Any, RoleAdmin: Any, RoleTeacher: Any},
 	ConversationReadWrite: {RoleStudent: Self, RoleAssistant: Self, RoleAdmin: Self, RoleTeacher: Self},
-	BroadcastSend:         {RoleAssistant: Any, RoleAdmin: Any, RoleTeacher: Any},
+	BroadcastSend:         {RoleStudent: Deny, RoleAssistant: Any, RoleAdmin: Any, RoleTeacher: Any},
 	StatisticsRead:        {RoleStudent: Any, RoleAssistant: Any, RoleAdmin: Any, RoleTeacher: Any},
 	// 教师无 OJ，不能导出自己的做题记录（08 §0.1 export.create_self ❌ TEACHER）。
-	ExportCreateSelf:       {RoleStudent: Self, RoleAssistant: Self, RoleAdmin: Self},
-	ExportCreateClassTeam:  {RoleAssistant: AssistantScope, RoleAdmin: Any, RoleTeacher: Any},
+	ExportCreateSelf:       {RoleStudent: Self, RoleAssistant: Self, RoleAdmin: Self, RoleTeacher: Deny},
+	ExportCreateClassTeam:  {RoleStudent: Deny, RoleAssistant: AssistantScope, RoleAdmin: Any, RoleTeacher: Any},
 	ExportDownload:         {RoleStudent: Self, RoleAssistant: Self, RoleAdmin: Self, RoleTeacher: Self},
-	AdminRosterClassesUser: {RoleAdmin: Any},
-	AdminOperationLogs:     {RoleAdmin: Any},
-	AdminSystemHealth:      {RoleAdmin: Any},
+	AdminRosterClassesUser: {RoleStudent: Deny, RoleAssistant: Deny, RoleAdmin: Any, RoleTeacher: Deny},
+	AdminOperationLogs:     {RoleStudent: Deny, RoleAssistant: Deny, RoleAdmin: Any, RoleTeacher: Deny},
+	AdminSystemHealth:      {RoleStudent: Deny, RoleAssistant: Deny, RoleAdmin: Any, RoleTeacher: Deny},
 }

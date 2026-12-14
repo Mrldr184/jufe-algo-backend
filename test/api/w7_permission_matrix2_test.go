@@ -207,7 +207,7 @@ func TestW7PermissionMatrixDomainsHTTP(t *testing.T) {
 			map[string]any{"target_type": "USER", "format": "CSV"}, map[string]string{"Idempotency-Key": "w7-export-teacher-" + uuid.NewString()})
 		requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
 
-		// export.create_class_team_task：学生 403；助教本班 202 / 跨班 403；教师 202。
+		// export.create_class_team_task：学生 403；助教跨班 403（助教本班 202 没有 HTTP 用例）；教师 202。
 		resp, payload = f.doAsHeaders(t, "leader", http.MethodPost, "/api/export-jobs",
 			map[string]any{"target_type": "CLASS", "target_id": f.classA, "format": "CSV"}, map[string]string{"Idempotency-Key": "w7-export-class-student-" + uuid.NewString()})
 		requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")

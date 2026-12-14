@@ -1,222 +1,319 @@
-package authz_test
+package authz
 
-// G-02（P0）：08 §0.1 权限矩阵逐格（动作 × 4 角色 × 范围谓词）。
+// 策略表自检。期望值全部来自 policy.go 本身，不读任何文档文件。
 //
-// 本文件直接读 docs/架构重构/08-业务规则与流程规格.md 的 §0.1 表格，与策略表逐格比对：
-// 08 是产品口径的唯一来源，policy.go 是它的实现。改权限只动这两处，不再有第三份手抄表
-// ——此前每次提权都要同步改本文件里的转写表，等于把产品规则绑在了测试上。
+// 权限是产品规则，规格文档只是它的描述：测试去解析文档，文档一改版权限测试就红，
+// 而权限其实没变。所以这里只锁两类不变量：
 //
-// HTTP 层的允许/拒绝证据在 test/api/w7_permission_matrix_test.go。
+//  1. 结构：四个角色都显式声明（含 Deny）、约束值落在枚举内、没有对谁都拒绝的空行；
+//  2. 求值：每一格在 owner / 队长 / 助教选班 三类范围事实下按约束种类判断，
+//     拒绝一律 PERMISSION_DENIED；
+//  3. 覆盖账本：每个动作要么有守它的 HTTP 用例，要么写明为什么没有。
+//
+// 「谁能做什么」的取值由 authz_test.go 的关键格与 test/api 的角色×动作 HTTP 矩阵
+// 钉住；改权限值只改 policy.go 和那两处证据。
 
 import (
-	"os"
 	"strings"
 	"testing"
 
-	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/problem"
 )
 
-// matrixCell is the expected 08 §0.1 decision for one role.
-type matrixCell string
-
-const (
-	cellAny    matrixCell = "ANY"    // 允许任何范围
-	cellSelf   matrixCell = "SELF"   // 仅本人（OwnerID）
-	cellLeader matrixCell = "LEADER" // 本人或队长（OwnerID/LeaderID）
-	cellScope  matrixCell = "SCOPE"  // ASSISTANT 仅本人选班班；ADMIN/TEACHER 不限
-	cellDeny   matrixCell = "DENY"
-)
-
-// docActionNames maps one 08 §0.1 row label to the authz vocabulary. 08 merges
-// same-permission actions into a single row (team.review/remove/...).
-var docActionNames = map[string]authz.Action{
-	"users.read":                          authz.UsersRead,
-	"users.update_self":                   authz.UsersUpdateSelf,
-	"users.update_other":                  authz.UsersUpdateOther,
-	"users.delete":                        authz.UsersDelete,
-	"users.role_status":                   authz.UsersRoleStatus,
-	"classes.read":                        authz.ClassesRead,
-	"classes.write":                       authz.ClassesWrite,
-	"roster.write":                        authz.RosterWrite,
-	"team.create/apply":                   authz.TeamCreateApply,
-	"team.review/remove/transfer/disband": authz.TeamReview,
-	"oj_account.bind/sync":                authz.OJAccountBindSync,
-	"oj_account.manage_other":             authz.OJAccountManageOther,
-	"task.create_personal":                authz.TaskCreatePersonal,
-	"task.create_class":                   authz.TaskCreateClass,
-	"task.create_team":                    authz.TaskCreateTeam,
-	"task.update_archive":                 authz.TaskUpdateArchive,
-	"task.manual_check":                   authz.TaskManualCheck,
-	"task.stats_export":                   authz.TaskStatsExport,
-	"culture.publish_direct":              authz.CulturePublishDirect,
-	"culture.review":                      authz.CultureReview,
-	"culture.pin":                         authz.CulturePin,
-	"culture.honor_write":                 authz.CultureHonorWrite,
-	"bulletin.write":                      authz.BulletinWrite,
-	"conversation.read_write":             authz.ConversationReadWrite,
-	"broadcast.send":                      authz.BroadcastSend,
-	"statistics.read":                     authz.StatisticsRead,
-	"export.create_self":                  authz.ExportCreateSelf,
-	"export.create_class_team_task":       authz.ExportCreateClassTeam,
-	"export.download":                     authz.ExportDownload,
-	"admin.roster/classes/users/teams":    authz.AdminRosterClassesUser,
-	"admin.operation_logs/config":         authz.AdminOperationLogs,
-	"admin.system_health":                 authz.AdminSystemHealth,
+// scopeShapes are the range facts a constraint reads, evaluated for every cell so
+// Self / SelfOrLeader / AssistantScope take both branches.
+var scopeShapes = []struct {
+	name  string
+	attrs Attrs
+}{
+	{"无范围事实", Attrs{}},
+	{"owner 是本人", Attrs{OwnerID: "me"}},
+	{"队长是本人", Attrs{LeaderID: "me"}},
+	{"助教在选班范围内", Attrs{InAssistantScope: true}},
+	{"owner 是本人且在范围内", Attrs{OwnerID: "me", InAssistantScope: true}},
+	{"owner 与队长都是别人", Attrs{OwnerID: "other", LeaderID: "other"}},
 }
 
-// docScopePredicates lists rows whose predicate lives in the 范围谓词 column
-// instead of the role cells. Only rows whose cells are all ✅/❌ need an entry.
-var docScopePredicates = map[string]matrixCell{
-	"users.update_self":             cellSelf,
-	"oj_account.bind/sync":          cellSelf,
-	"task.create_personal":          cellSelf,
-	"conversation.read_write":       cellSelf,
-	"export.create_self":            cellSelf,
-	"export.download":               cellSelf,
-	"export.create_class_team_task": cellScope,
-}
+// TestPolicyTableShape keeps the table itself well-formed: a constraint value
+// outside the enum never matches a branch, and an empty row means an action no one
+// can reach.
+func TestPolicyTableShape(t *testing.T) {
+	roles := Roles()
+	known := make(map[Role]bool, len(roles))
+	for _, role := range roles {
+		known[role] = true
+	}
 
-// derivedActions are enforced by policy but have no standalone 08 row: they
-// narrow an existing action for a concrete surface, and their rules live in the
-// 08 prose (not the matrix). Keep this list short.
-var derivedActions = map[authz.Action]string{
-	authz.ClassesReadStaff: "班级目录只给 staff（08 §0.1 classes.read 的说明）",
-	authz.RosterRead:       "名单预览含学号，只给管理员（08 §2.4）",
-}
-
-const specPath = "../../../docs/架构重构/08-业务规则与流程规格.md"
-
-// TestPermissionMatrixFullTable asserts every cell under both the positive scope
-// (owner/leader/in-scope are the principal) and the negative scope.
-func TestPermissionMatrixFullTable(t *testing.T) {
-	roles := authz.Roles()
-	matrix := loadDocMatrix(t)
-	for _, action := range authz.Actions() {
-		if reason, ok := derivedActions[action]; ok {
-			t.Logf("%s 无独立 08 行：%s", action, reason)
-			continue
-		}
-		cells, ok := matrix[action]
-		if !ok {
-			t.Fatalf("action %s 在 08 §0.1 没有对应行（新增动作要同时补 08 与 docActionNames）", action)
+	for action, byRole := range policies {
+		for role := range byRole {
+			if !known[role] {
+				t.Errorf("%s 的角色 %q 不在角色枚举内", action, role)
+			}
 		}
 		for _, role := range roles {
-			cell := cells[role]
-			if cell == "" {
-				t.Fatalf("action %s role %s has no expected cell", action, role)
+			constraint, ok := byRole[role]
+			if !ok {
+				continue // 缺省 Deny 由 TestPolicyCellsEvaluateLikeTheirConstraint 覆盖
 			}
-			principal := authz.Principal{UserID: "me", Role: role}
-			positive := authz.Can(principal, action, authz.Attrs{
-				OwnerID: "me", LeaderID: "me", InAssistantScope: true,
-			})
-			negative := authz.Can(principal, action, authz.Attrs{
-				OwnerID: "someone-else", LeaderID: "someone-else", InAssistantScope: false,
-			})
-			wantPositive, wantNegative := expectedDecisions(role, cell)
-			if positive != wantPositive {
-				t.Errorf("%s/%s positive-scope = %v, want %v (08 §0.1)", action, role, positive, wantPositive)
+			if constraint < Deny || constraint > AssistantScope {
+				t.Errorf("%s/%s 的约束值 %d 不在枚举内", action, role, constraint)
 			}
-			if negative != wantNegative {
-				t.Errorf("%s/%s negative-scope = %v, want %v (08 §0.1)", action, role, negative, wantNegative)
+		}
+		if !allowsAnyRole(action, roles) {
+			t.Errorf("%s 对所有角色都拒绝：这个动作接不上任何调用点", action)
+		}
+	}
+}
+
+// TestActionsVocabularyMatchesTable keeps the public vocabulary iterator honest:
+// test/api iterates Actions() to ask whether an action exists.
+func TestActionsVocabularyMatchesTable(t *testing.T) {
+	listed := Actions()
+	if len(listed) != len(policies) {
+		t.Errorf("Actions() 返回 %d 个动作，策略表有 %d 行", len(listed), len(policies))
+	}
+	for index, action := range listed {
+		if _, ok := policies[action]; !ok {
+			t.Errorf("Actions() 返回了表里没有的动作 %q", action)
+		}
+		if index > 0 && listed[index-1] >= action {
+			t.Errorf("Actions() 未按字典序排：%q 排在 %q 之后", action, listed[index-1])
+		}
+	}
+}
+
+// TestEveryActionDeclaresAllRoles requires all four roles in every row. A missing key
+// evaluates exactly like Deny, so a cell deleted by accident and a cell never granted
+// look identical from the outside — only key presence can tell them apart.
+func TestEveryActionDeclaresAllRoles(t *testing.T) {
+	roles := Roles()
+	for _, action := range Actions() {
+		byRole := policies[action]
+		for _, role := range roles {
+			if _, ok := byRole[role]; !ok {
+				t.Fatalf("%s 缺角色 %s 的条目（四个角色都要显式写，Deny 也要写）", action, role)
 			}
-			if !positive {
-				err := authz.Authorize(principal, action, authz.Attrs{OwnerID: "me", LeaderID: "me", InAssistantScope: true})
-				if code := problem.AsError(err).Code; code != problem.PermissionDenied {
-					t.Errorf("%s/%s denied code = %s, want PERMISSION_DENIED", action, role, code)
+		}
+		if len(byRole) != len(roles) {
+			t.Fatalf("%s 声明了 %d 个角色，want %d：%v", action, len(byRole), len(roles), byRole)
+		}
+	}
+}
+
+// allowsAnyRole reports whether at least one role can perform action.
+func allowsAnyRole(action Action, roles []Role) bool {
+	for _, role := range roles {
+		for _, shape := range scopeShapes {
+			if Can(Principal{UserID: "me", Role: role}, action, shape.attrs) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// TestPolicyCellsEvaluateLikeTheirConstraint evaluates every cell. A role with no
+// entry is a Deny — that default is exactly what these assertions cover, so an
+// accidentally dropped constraint fails here instead of silently locking everyone out.
+func TestPolicyCellsEvaluateLikeTheirConstraint(t *testing.T) {
+	for _, action := range Actions() {
+		byRole := policies[action]
+		for _, role := range Roles() {
+			constraint, explicit := byRole[role]
+			for _, shape := range scopeShapes {
+				principal := Principal{UserID: "me", Role: role}
+				want, known := expectedDecision(constraint, explicit, principal, shape.attrs)
+				if !known {
+					t.Fatalf("%s/%s 的约束值 %d 没有期望语义", action, role, constraint)
 				}
+				if got := Can(principal, action, shape.attrs); got != want {
+					t.Errorf("%s/%s（%s）Can = %v, want %v", action, role, shape.name, got, want)
+				}
+				requireDecision(t, action, role, shape.name, principal, shape.attrs, want)
 			}
 		}
 	}
 }
 
-// loadDocMatrix parses the §0.1 table into per-action cells.
-func loadDocMatrix(t *testing.T) map[authz.Action]map[authz.Role]matrixCell {
+// requireDecision asserts Authorize agrees with want and that a deny always carries
+// the same problem code.
+func requireDecision(t *testing.T, action Action, role Role, shape string, principal Principal, attrs Attrs, want bool) {
 	t.Helper()
-	raw, err := os.ReadFile(specPath)
-	if err != nil {
-		t.Fatalf("读取 08 权限矩阵失败：%v", err)
-	}
-	lines := strings.Split(string(raw), "\n")
-	start := -1
-	for index, line := range lines {
-		if strings.Contains(line, "### 0.1 权限矩阵") {
-			start = index
-			break
-		}
-	}
-	if start < 0 {
-		t.Fatalf("08 §0.1 权限矩阵标题未找到：%s", specPath)
-	}
-	matrix := make(map[authz.Action]map[authz.Role]matrixCell, len(authz.Actions()))
-	for _, line := range lines[start+1:] {
-		trimmed := strings.TrimSpace(line)
-		if !strings.HasPrefix(trimmed, "|") {
-			if len(matrix) > 0 {
-				break
-			}
-			continue
-		}
-		cells := strings.Split(strings.Trim(trimmed, "|"), "|")
-		if len(cells) != 6 {
-			continue
-		}
-		name := strings.TrimSpace(cells[0])
-		action, ok := docActionNames[name]
-		if !ok {
-			continue
-		}
-		predicate := docScopePredicates[name]
-		matrix[action] = map[authz.Role]matrixCell{
-			authz.RoleStudent:   docCell(cells[1], predicate, authz.RoleStudent),
-			authz.RoleAssistant: docCell(cells[2], predicate, authz.RoleAssistant),
-			authz.RoleAdmin:     docCell(cells[3], predicate, authz.RoleAdmin),
-			authz.RoleTeacher:   docCell(cells[4], predicate, authz.RoleTeacher),
-		}
-	}
-	if len(matrix) == 0 {
-		t.Fatal("08 §0.1 权限矩阵没有解析出任何行")
-	}
-	return matrix
-}
-
-// docCell turns one 08 role cell plus its row predicate into a matrixCell.
-func docCell(cell string, predicate matrixCell, role authz.Role) matrixCell {
-	text := strings.TrimSpace(cell)
+	err := authorizeNoPanic(t, principal, action, attrs)
 	switch {
-	case strings.Contains(text, "❌"):
-		return cellDeny
-	case strings.Contains(text, "组长"):
-		return cellLeader
-	case strings.Contains(text, "创建者") || strings.Contains(text, "发起人"):
-		return cellSelf
-	case predicate == cellScope:
-		if role == authz.RoleAssistant {
-			return cellScope
-		}
-		return cellAny
-	case predicate != "":
-		return predicate
-	default:
-		return cellAny
+	case want && err != nil:
+		t.Errorf("%s/%s（%s）应当放行，返回 %v", action, role, shape, err)
+	case !want && err == nil:
+		t.Errorf("%s/%s（%s）应当拒绝，却放行了", action, role, shape)
+	case !want && problem.AsError(err).Code != problem.PermissionDenied:
+		t.Errorf("%s/%s（%s）拒绝错误码 = %s, want PERMISSION_DENIED", action, role, shape, problem.AsError(err).Code)
 	}
 }
 
-// expectedDecisions translates a matrixCell into the expected positive/negative result.
-func expectedDecisions(role authz.Role, cell matrixCell) (positive, negative bool) {
-	switch cell {
-	case cellAny:
+// expectedDecision reads one cell the way the Constraint doc comments describe it.
+// It is written from the vocabulary rather than by calling allows, so a change in
+// evaluation semantics has to be a deliberate edit on both sides.
+func expectedDecision(constraint Constraint, explicit bool, principal Principal, attrs Attrs) (want, known bool) {
+	if !explicit {
+		return false, true
+	}
+	switch constraint {
+	case Deny:
+		return false, true
+	case Any:
 		return true, true
-	case cellSelf:
-		return true, false
-	case cellLeader:
-		return true, false
-	case cellScope:
-		if role == authz.RoleAssistant {
-			return true, false
+	case Self:
+		return attrs.OwnerID != "" && attrs.OwnerID == principal.UserID, true
+	case SelfOrLeader:
+		owner := attrs.OwnerID != "" && attrs.OwnerID == principal.UserID
+		leader := attrs.LeaderID != "" && attrs.LeaderID == principal.UserID
+		return owner || leader, true
+	case AssistantScope:
+		if principal.Role == RoleAssistant {
+			return attrs.InAssistantScope, true
 		}
 		return true, true
 	default:
 		return false, false
+	}
+}
+
+// TestUnknownActionFailsClosed locks the closed vocabulary: a typo in an action name
+// must be an internal error the tests notice, never a silent allow or a panic that
+// takes the request goroutine down.
+func TestUnknownActionFailsClosed(t *testing.T) {
+	principal := Principal{UserID: "me", Role: RoleAdmin}
+	for _, action := range []Action{"", "nope.nope", "users.rea", "users.read "} {
+		if _, known := policies[action]; known {
+			t.Fatalf("%q 已在策略表里，换一个不存在的动作名", action)
+		}
+		for _, shape := range scopeShapes {
+			err := authorizeNoPanic(t, principal, action, shape.attrs)
+			if err == nil {
+				t.Fatalf("Authorize(%q) 放行了未知动作", action)
+			}
+			if code := problem.AsError(err).Code; code != problem.Internal {
+				t.Errorf("Authorize(%q) 错误码 = %s, want INTERNAL（未知动作是编程错误）", action, code)
+			}
+			if Can(principal, action, shape.attrs) {
+				t.Errorf("Can(%q) = true, want false", action)
+			}
+		}
+	}
+}
+
+// TestAnonymousPrincipalIsUnauthenticated locks the login gate: an empty principal is
+// 401 for every action, unknown actions included — the request must not reach the
+// policy table lookup, or the vocabulary would leak to anonymous callers.
+func TestAnonymousPrincipalIsUnauthenticated(t *testing.T) {
+	principals := []struct {
+		name      string
+		principal Principal
+	}{
+		{"空 principal", Principal{}},
+		{"只有角色", Principal{Role: RoleAdmin}},
+		{"只有 user id", Principal{UserID: "me"}},
+	}
+	actions := append(Actions(), Action("nope.nope"))
+	attrs := Attrs{OwnerID: "me", LeaderID: "me", InAssistantScope: true}
+
+	for _, testCase := range principals {
+		for _, action := range actions {
+			err := authorizeNoPanic(t, testCase.principal, action, attrs)
+			if err == nil {
+				t.Fatalf("%s 对 %s 放行了", testCase.name, action)
+			}
+			if code := problem.AsError(err).Code; code != problem.Unauthenticated {
+				t.Errorf("%s 对 %s 的错误码 = %s, want UNAUTHENTICATED", testCase.name, action, code)
+			}
+		}
+	}
+}
+
+// authorizeNoPanic turns an unexpected panic into a test failure.
+func authorizeNoPanic(t *testing.T, principal Principal, action Action, attrs Attrs) (err error) {
+	t.Helper()
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			t.Fatalf("Authorize(%q) panic: %v", action, recovered)
+		}
+	}()
+	return Authorize(principal, action, attrs)
+}
+
+// 覆盖账本：动作 → 守它的 HTTP 用例（文件:函数），或没有 HTTP 用例的理由。
+//
+// 新增动作时二选一登记：httpCovered 写用例，httpUncovered 写理由。删动作时两边
+// 的账本一起删。删掉某个 HTTP 用例本身探测不到，靠 review。
+var httpCovered = map[Action]string{
+	UsersRead:              "test/api/w7_permission_matrix_test.go:TestW7PermissionMatrixHTTP",
+	UsersRoleStatus:        "test/api/w7_permission_matrix_test.go:TestW7PermissionMatrixHTTP",
+	UsersDelete:            "test/api/w7_permission_matrix_test.go:TestW7PermissionMatrixHTTP",
+	ClassesReadStaff:       "test/api/w7_permission_matrix_test.go:TestW7PermissionMatrixHTTP",
+	ClassesWrite:           "test/api/w7_permission_matrix_test.go:TestW7PermissionMatrixHTTP",
+	RosterWrite:            "test/api/w7_permission_matrix_test.go:TestW7PermissionMatrixHTTP",
+	RosterRead:             "test/api/w7_admin_surfaces_test.go:TestG06RosterTemplates",
+	TeamCreateApply:        "test/api/w4_permission_team_test.go:TestW4PermissionTeamHTTP",
+	TeamReview:             "test/api/w4_permission_team_test.go:TestW4PermissionTeamHTTP",
+	OJAccountBindSync:      "test/api/w7_permission_matrix_test.go:TestW7PermissionMatrixHTTP",
+	OJAccountManageOther:   "test/api/w7_sync_jobs_http_test.go:TestW7SyncJobsReadG14",
+	TaskCreatePersonal:     "test/api/w4_permission_matrix_test.go:TestW4PermissionTaskHTTP",
+	TaskCreateClass:        "test/api/w4_permission_matrix_test.go:TestW4PermissionTaskHTTP",
+	TaskCreateTeam:         "test/api/w7_permission_matrix2_test.go:TestW7PermissionMatrixDomainsHTTP",
+	TaskUpdateArchive:      "test/api/w4_permission_matrix_test.go:TestW4PermissionTaskHTTP",
+	TaskManualCheck:        "test/api/w4_permission_matrix_test.go:TestW4PermissionTaskHTTP",
+	TaskStatsExport:        "test/api/w4_permission_matrix_test.go:TestW4PermissionTaskHTTP",
+	CulturePublishDirect:   "test/api/w7_permission_matrix2_test.go:TestW7PermissionMatrixDomainsHTTP",
+	CultureReview:          "test/api/w7_permission_matrix2_test.go:TestW7PermissionMatrixDomainsHTTP",
+	CulturePin:             "test/api/w7_permission_matrix2_test.go:TestW7PermissionMatrixDomainsHTTP",
+	CultureHonorWrite:      "test/api/w7_permission_matrix2_test.go:TestW7PermissionMatrixDomainsHTTP",
+	BulletinWrite:          "test/api/w7_permission_matrix2_test.go:TestW7PermissionMatrixDomainsHTTP",
+	BroadcastSend:          "test/api/w7_permission_matrix2_test.go:TestW7PermissionMatrixDomainsHTTP",
+	ExportCreateSelf:       "test/api/w7_permission_matrix2_test.go:TestW7PermissionMatrixDomainsHTTP",
+	ExportCreateClassTeam:  "test/api/w7_permission_matrix2_test.go:TestW7PermissionMatrixDomainsHTTP",
+	AdminRosterClassesUser: "test/api/w7_permission_matrix_test.go:TestW7PermissionMatrixHTTP",
+	AdminOperationLogs:     "test/api/w7_permission_matrix2_test.go:TestW7PermissionMatrixDomainsHTTP",
+	AdminSystemHealth:      "test/api/t29_admin_system_health_independent_test.go:TestAdminSystemHealthIndependentPermissions",
+}
+
+// httpUncovered 是没有 HTTP 用例的动作，以及为什么没有。
+var httpUncovered = map[Action]string{
+	UsersUpdateSelf:       "改自己/改他人由 iam 的 isSelf 内联判（internal/iam/internal/http/private.go:104-149），不经过这张表；只有 authz_test.go 的关键格",
+	UsersUpdateOther:      "无调用点：改他人走 users.role_status 与 iam 的 isSelf 内联判（internal/iam/internal/http/private.go:104-149）",
+	ClassesRead:           "无调用点：班级目录读走 classes.read_staff，学生读自己的班走统计接口",
+	ConversationReadWrite: "无调用点：会话可见性由参与者谓词判（content 的会话用例）",
+	StatisticsRead:        "无调用点：统计可见性由 ojdata 的 ErrForbiddenView 谓词判；只有 authz_test.go 的关键格",
+	ExportDownload:        "无调用点：下载由 export job 的 owner 谓词判（他人 404）",
+}
+
+// TestEveryActionHasCoverageLedgerEntry requires every action on the ledger: an HTTP
+// case that guards it, or a stated reason why there is none. A new action that nobody
+// registered fails here, and so does a ledger entry for an action that no longer exists.
+func TestEveryActionHasCoverageLedgerEntry(t *testing.T) {
+	for _, action := range Actions() {
+		evidence, covered := httpCovered[action]
+		reason, uncovered := httpUncovered[action]
+		switch {
+		case covered && uncovered:
+			t.Fatalf("%s 同时登记了 HTTP 用例和豁免理由，只能二选一", action)
+		case covered:
+			if strings.TrimSpace(evidence) == "" {
+				t.Fatalf("%s 的 HTTP 用例为空", action)
+			}
+		case uncovered:
+			if strings.TrimSpace(reason) == "" {
+				t.Fatalf("%s 的豁免理由为空：没有 HTTP 覆盖就要写清为什么", action)
+			}
+		default:
+			t.Fatalf("%s 没上覆盖账本：有 HTTP 用例写进 httpCovered，没有就在 httpUncovered 写理由", action)
+		}
+	}
+	ledgers := map[string]map[Action]string{"httpCovered": httpCovered, "httpUncovered": httpUncovered}
+	for name, ledger := range ledgers {
+		for action := range ledger {
+			if _, ok := policies[action]; !ok {
+				t.Fatalf("%s 里的 %q 不在策略表里：删动作时记得删账本", name, action)
+			}
+		}
 	}
 }
