@@ -5,14 +5,16 @@ package authz
 // 权限是产品规则，规格文档只是它的描述：测试去解析文档，文档一改版权限测试就红，
 // 而权限其实没变。所以这里只锁两类不变量：
 //
-//  1. 结构：角色键合法、约束值落在枚举内、没有对谁都拒绝的空行；
+//  1. 结构：四个角色都显式声明（含 Deny）、约束值落在枚举内、没有对谁都拒绝的空行；
 //  2. 求值：每一格在 owner / 队长 / 助教选班 三类范围事实下按约束种类判断，
-//     缺省条目按 Deny 断言，拒绝一律 PERMISSION_DENIED。
+//     拒绝一律 PERMISSION_DENIED；
+//  3. 覆盖账本：每个动作要么有守它的 HTTP 用例，要么写明为什么没有。
 //
 // 「谁能做什么」的取值由 authz_test.go 的关键格与 test/api 的角色×动作 HTTP 矩阵
 // 钉住；改权限值只改 policy.go 和那两处证据。
 
 import (
+	"strings"
 	"testing"
 
 	"jufe-algo/internal/platform/problem"
@@ -76,6 +78,24 @@ func TestActionsVocabularyMatchesTable(t *testing.T) {
 		}
 		if index > 0 && listed[index-1] >= action {
 			t.Errorf("Actions() 未按字典序排：%q 排在 %q 之后", action, listed[index-1])
+		}
+	}
+}
+
+// TestEveryActionDeclaresAllRoles requires all four roles in every row. A missing key
+// evaluates exactly like Deny, so a cell deleted by accident and a cell never granted
+// look identical from the outside — only key presence can tell them apart.
+func TestEveryActionDeclaresAllRoles(t *testing.T) {
+	roles := Roles()
+	for _, action := range Actions() {
+		byRole := policies[action]
+		for _, role := range roles {
+			if _, ok := byRole[role]; !ok {
+				t.Fatalf("%s 缺角色 %s 的条目（四个角色都要显式写，Deny 也要写）", action, role)
+			}
+		}
+		if len(byRole) != len(roles) {
+			t.Fatalf("%s 声明了 %d 个角色，want %d：%v", action, len(byRole), len(roles), byRole)
 		}
 	}
 }
@@ -219,4 +239,81 @@ func authorizeNoPanic(t *testing.T, principal Principal, action Action, attrs At
 		}
 	}()
 	return Authorize(principal, action, attrs)
+}
+
+// 覆盖账本：动作 → 守它的 HTTP 用例（文件:函数），或没有 HTTP 用例的理由。
+//
+// 新增动作时二选一登记：httpCovered 写用例，httpUncovered 写理由。删动作时两边
+// 的账本一起删。删掉某个 HTTP 用例本身探测不到，靠 review。
+var httpCovered = map[Action]string{
+	UsersRead:              "test/api/w7_permission_matrix_test.go:TestW7PermissionMatrixHTTP",
+	UsersRoleStatus:        "test/api/w7_permission_matrix_test.go:TestW7PermissionMatrixHTTP",
+	UsersDelete:            "test/api/w7_permission_matrix_test.go:TestW7PermissionMatrixHTTP",
+	ClassesReadStaff:       "test/api/w7_permission_matrix_test.go:TestW7PermissionMatrixHTTP",
+	ClassesWrite:           "test/api/w7_permission_matrix_test.go:TestW7PermissionMatrixHTTP",
+	RosterWrite:            "test/api/w7_permission_matrix_test.go:TestW7PermissionMatrixHTTP",
+	RosterRead:             "test/api/w7_admin_surfaces_test.go:TestG06RosterTemplates",
+	TeamCreateApply:        "test/api/w4_permission_team_test.go:TestW4PermissionTeamHTTP",
+	TeamReview:             "test/api/w4_permission_team_test.go:TestW4PermissionTeamHTTP",
+	OJAccountBindSync:      "test/api/w7_permission_matrix_test.go:TestW7PermissionMatrixHTTP",
+	OJAccountManageOther:   "test/api/w7_sync_jobs_http_test.go:TestW7SyncJobsReadG14",
+	TaskCreatePersonal:     "test/api/w4_permission_matrix_test.go:TestW4PermissionTaskHTTP",
+	TaskCreateClass:        "test/api/w4_permission_matrix_test.go:TestW4PermissionTaskHTTP",
+	TaskCreateTeam:         "test/api/w7_permission_matrix2_test.go:TestW7PermissionMatrixDomainsHTTP",
+	TaskUpdateArchive:      "test/api/w4_permission_matrix_test.go:TestW4PermissionTaskHTTP",
+	TaskManualCheck:        "test/api/w4_permission_matrix_test.go:TestW4PermissionTaskHTTP",
+	TaskStatsExport:        "test/api/w4_permission_matrix_test.go:TestW4PermissionTaskHTTP",
+	CulturePublishDirect:   "test/api/w7_permission_matrix2_test.go:TestW7PermissionMatrixDomainsHTTP",
+	CultureReview:          "test/api/w7_permission_matrix2_test.go:TestW7PermissionMatrixDomainsHTTP",
+	CulturePin:             "test/api/w7_permission_matrix2_test.go:TestW7PermissionMatrixDomainsHTTP",
+	CultureHonorWrite:      "test/api/w7_permission_matrix2_test.go:TestW7PermissionMatrixDomainsHTTP",
+	BulletinWrite:          "test/api/w7_permission_matrix2_test.go:TestW7PermissionMatrixDomainsHTTP",
+	BroadcastSend:          "test/api/w7_permission_matrix2_test.go:TestW7PermissionMatrixDomainsHTTP",
+	ExportCreateSelf:       "test/api/w7_permission_matrix2_test.go:TestW7PermissionMatrixDomainsHTTP",
+	ExportCreateClassTeam:  "test/api/w7_permission_matrix2_test.go:TestW7PermissionMatrixDomainsHTTP",
+	AdminRosterClassesUser: "test/api/w7_permission_matrix_test.go:TestW7PermissionMatrixHTTP",
+	AdminOperationLogs:     "test/api/w7_permission_matrix2_test.go:TestW7PermissionMatrixDomainsHTTP",
+	AdminSystemHealth:      "test/api/t29_admin_system_health_independent_test.go:TestAdminSystemHealthIndependentPermissions",
+}
+
+// httpUncovered 是没有 HTTP 用例的动作，以及为什么没有。
+var httpUncovered = map[Action]string{
+	UsersUpdateSelf:       "改自己/改他人由 iam 的 isSelf 内联判（internal/iam/internal/http/private.go:104-149），不经过这张表；只有 authz_test.go 的关键格",
+	UsersUpdateOther:      "无调用点：改他人走 users.role_status 与 iam 的 isSelf 内联判（internal/iam/internal/http/private.go:104-149）",
+	ClassesRead:           "无调用点：班级目录读走 classes.read_staff，学生读自己的班走统计接口",
+	ConversationReadWrite: "无调用点：会话可见性由参与者谓词判（content 的会话用例）",
+	StatisticsRead:        "无调用点：统计可见性由 ojdata 的 ErrForbiddenView 谓词判；只有 authz_test.go 的关键格",
+	ExportDownload:        "无调用点：下载由 export job 的 owner 谓词判（他人 404）",
+}
+
+// TestEveryActionHasCoverageLedgerEntry requires every action on the ledger: an HTTP
+// case that guards it, or a stated reason why there is none. A new action that nobody
+// registered fails here, and so does a ledger entry for an action that no longer exists.
+func TestEveryActionHasCoverageLedgerEntry(t *testing.T) {
+	for _, action := range Actions() {
+		evidence, covered := httpCovered[action]
+		reason, uncovered := httpUncovered[action]
+		switch {
+		case covered && uncovered:
+			t.Fatalf("%s 同时登记了 HTTP 用例和豁免理由，只能二选一", action)
+		case covered:
+			if strings.TrimSpace(evidence) == "" {
+				t.Fatalf("%s 的 HTTP 用例为空", action)
+			}
+		case uncovered:
+			if strings.TrimSpace(reason) == "" {
+				t.Fatalf("%s 的豁免理由为空：没有 HTTP 覆盖就要写清为什么", action)
+			}
+		default:
+			t.Fatalf("%s 没上覆盖账本：有 HTTP 用例写进 httpCovered，没有就在 httpUncovered 写理由", action)
+		}
+	}
+	ledgers := map[string]map[Action]string{"httpCovered": httpCovered, "httpUncovered": httpUncovered}
+	for name, ledger := range ledgers {
+		for action := range ledger {
+			if _, ok := policies[action]; !ok {
+				t.Fatalf("%s 里的 %q 不在策略表里：删动作时记得删账本", name, action)
+			}
+		}
+	}
 }
