@@ -37,16 +37,29 @@ func NewRankingService(repo RankingRepo, tx TxRunner, idGen *ids.Generator, cloc
 	return &RankingService{repo: repo, tx: tx, ids: idGen, log: log, now: clock.Now}
 }
 
+// RankingCursor is the decoded continuation key: it pins the page to the
+// snapshot it was minted from plus the last rank already returned (ADR-012).
+//
+// Without the snapshot the next request would read whatever snapshot the 60s
+// refresh produced in the meantime, so a page boundary that moved would skip or
+// repeat rows; with it, the window is immutable until the snapshot is cleaned.
+type RankingCursor struct {
+	SnapshotID string
+	AfterRank  int
+}
+
 // RankingQuery is the validated read request.
 type RankingQuery struct {
 	Scope   string
 	ScopeID string
 	Period  string
 	Limit   int
-	After   int
+	// Cursor is nil on the first page (read the newest snapshot).
+	Cursor *RankingCursor
 }
 
-// Get returns one keyset page from the newest valid snapshot.
+// Get returns one keyset page of the snapshot the cursor pins, or of the newest
+// valid snapshot when the request carries no cursor.
 func (s *RankingService) Get(ctx context.Context, principal Principal, query RankingQuery) (RankingPage, error) {
 	if principal.UserID == "" {
 		return RankingPage{}, problem.ErrUnauthenticated("请先登录。")
@@ -68,27 +81,81 @@ func (s *RankingService) Get(ctx context.Context, principal Principal, query Ran
 	if query.Limit <= 0 || query.Limit > 100 {
 		query.Limit = 20
 	}
-	snapshot, err := s.latest(ctx, scope, query.ScopeID, period)
+	var snapshot *Snapshot
+	var err error
+	if query.Cursor != nil {
+		snapshot, err = s.pinned(ctx, scope, query.ScopeID, period, *query.Cursor)
+	} else {
+		snapshot, err = s.openingSnapshot(ctx, scope, query.ScopeID, period)
+	}
 	if err != nil {
 		return RankingPage{}, err
+	}
+	afterRank := 0
+	if query.Cursor != nil {
+		afterRank = query.Cursor.AfterRank
+	}
+	rows, err := s.repo.ListRankingEntries(ctx, snapshot.ID, afterRank, query.Limit)
+	if err != nil {
+		return RankingPage{}, err
+	}
+	total, err := s.repo.CountRankingEntries(ctx, snapshot.ID)
+	if err != nil {
+		return RankingPage{}, err
+	}
+	return RankingPage{Items: rows, GeneratedAt: snapshot.GeneratedAt, ExpiresAt: snapshot.ExpiresAt,
+		SnapshotID: snapshot.ID, Total: total}, nil
+}
+
+// openingSnapshot returns the newest unexpired snapshot, rebuilding one
+// synchronously on cache loss (bounded work; ADR-012).
+func (s *RankingService) openingSnapshot(ctx context.Context, scope, scopeID, period string) (*Snapshot, error) {
+	snapshot, err := s.latest(ctx, scope, scopeID, period)
+	if err != nil {
+		return nil, err
+	}
+	if snapshot != nil {
+		return snapshot, nil
+	}
+	if err := s.refreshOne(ctx, scope, scopeID, period, s.now()); err != nil {
+		return nil, err
+	}
+	if snapshot, err = s.latest(ctx, scope, scopeID, period); err != nil {
+		return nil, err
 	}
 	if snapshot == nil {
-		// Cache loss: rebuild this one scope synchronously (bounded work).
-		if err := s.refreshOne(ctx, scope, query.ScopeID, period, s.now()); err != nil {
-			return RankingPage{}, err
-		}
-		if snapshot, err = s.latest(ctx, scope, query.ScopeID, period); err != nil {
-			return RankingPage{}, err
-		}
-		if snapshot == nil {
-			return RankingPage{}, problem.ErrInternal("排行榜快照生成失败。")
-		}
+		return nil, problem.ErrInternal("排行榜快照生成失败。")
 	}
-	rows, err := s.repo.ListRankingEntries(ctx, snapshot.ID, query.After, query.Limit)
+	return snapshot, nil
+}
+
+// pinned returns the snapshot a cursor was minted from. A cleaned-up snapshot or
+// a cursor reused under different filters is a client-input problem (400), never
+// a silent re-read of the newest snapshot: that is what made pages skip/repeat.
+func (s *RankingService) pinned(ctx context.Context, scope, scopeID, period string, cursor RankingCursor) (*Snapshot, error) {
+	snapshot, err := s.repo.GetSnapshotByID(ctx, cursor.SnapshotID)
 	if err != nil {
-		return RankingPage{}, err
+		return nil, err
 	}
-	return RankingPage{Items: rows, GeneratedAt: snapshot.GeneratedAt, ExpiresAt: snapshot.ExpiresAt}, nil
+	if snapshot == nil {
+		return nil, problem.ErrInvalid("参数 cursor 已失效（榜单已刷新），请从第一页重新浏览。")
+	}
+	if !snapshotMatches(snapshot, scope, scopeID, period) {
+		return nil, problem.ErrInvalid("参数 cursor 与当前 scope/period 不匹配。")
+	}
+	return snapshot, nil
+}
+
+// snapshotMatches reports whether the snapshot belongs to the requested filters.
+func snapshotMatches(snapshot *Snapshot, scope, scopeID, period string) bool {
+	if !strings.EqualFold(snapshot.ScopeType, scope) || !strings.EqualFold(snapshot.Period, period) {
+		return false
+	}
+	scopeOfSnapshot := ""
+	if snapshot.ScopeID != nil {
+		scopeOfSnapshot = *snapshot.ScopeID
+	}
+	return strings.EqualFold(scopeOfSnapshot, scopeID)
 }
 
 // latest returns the newest unexpired snapshot, or nil.
@@ -149,7 +216,9 @@ func (s *RankingService) refreshOne(ctx context.Context, scope, scopeID, period 
 		snapshot.ScopeID = &scopeID
 	}
 	return s.tx.WithTx(ctx, func(txCtx context.Context) error {
-		if err := s.repo.DeleteSnapshotsForScope(txCtx, scope, scopeID, period); err != nil {
+		// Keep the previous snapshot until it expires: a cursor minted from it
+		// must stay readable for at least one refresh round (ADR-012).
+		if err := s.repo.DeleteExpiredSnapshotsForScope(txCtx, scope, scopeID, period, now); err != nil {
 			return err
 		}
 		if err := s.repo.InsertSnapshot(txCtx, snapshot); err != nil {

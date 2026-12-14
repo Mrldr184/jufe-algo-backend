@@ -32,11 +32,15 @@ type RankingRepo interface {
 	RankTeam(ctx context.Context, scopeID, period string, weekStart, now time.Time) ([]RankSourceRow, error)
 	ListActiveClassIDs(ctx context.Context) ([]string, error)
 	ListActiveTeamIDs(ctx context.Context) ([]string, error)
-	DeleteSnapshotsForScope(ctx context.Context, scopeType, scopeID, period string) error
+	DeleteExpiredSnapshotsForScope(ctx context.Context, scopeType, scopeID, period string, now time.Time) error
 	InsertSnapshot(ctx context.Context, snapshot Snapshot) error
 	InsertRankingEntry(ctx context.Context, entry SnapshotEntry) error
 	GetLatestSnapshot(ctx context.Context, scopeType, scopeID, period string, now time.Time) (*Snapshot, error)
+	// GetSnapshotByID returns the snapshot a cursor was minted from, expired or
+	// not: an expired-but-not-yet-cleaned snapshot must keep serving its pages.
+	GetSnapshotByID(ctx context.Context, snapshotID string) (*Snapshot, error)
 	ListRankingEntries(ctx context.Context, snapshotID string, afterRank, limit int) ([]RankingRow, error)
+	CountRankingEntries(ctx context.Context, snapshotID string) (int, error)
 	DeleteExpiredSnapshots(ctx context.Context, now time.Time) error
 }
 
@@ -93,6 +97,11 @@ type RankingPage struct {
 	Items       []RankingRow
 	GeneratedAt time.Time
 	ExpiresAt   time.Time
+	// SnapshotID pins the page: neighbour cursors are minted from it, so a
+	// concurrent refresh cannot shift the window mid-read (ADR-012).
+	SnapshotID string
+	// Total is the snapshot's entry count; it drives the last-page link.
+	Total int
 }
 
 // ContestQuery filters the contests list.

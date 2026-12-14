@@ -8,6 +8,7 @@ package app_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"testing"
@@ -21,6 +22,7 @@ import (
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/db"
 	"jufe-algo/internal/platform/ids"
+	"jufe-algo/internal/platform/problem"
 	"jufe-algo/test/testutil"
 )
 
@@ -104,18 +106,26 @@ func TestG1RankingTiebreakIsStableAcrossPages(t *testing.T) {
 	}
 
 	var collected []app.RankingRow
-	after := 0
+	pinned := ""
+	var cursor *app.RankingCursor
 	for page := 0; page < len(userIDs)+2; page++ {
 		result, err := service.Get(ctx, app.Principal{UserID: userIDs[0], Role: "STUDENT"},
-			app.RankingQuery{Scope: "GLOBAL", Period: "CAREER", Limit: 1, After: after})
+			app.RankingQuery{Scope: "GLOBAL", Period: "CAREER", Limit: 1, Cursor: cursor})
 		if err != nil {
 			t.Fatalf("page %d: %v", page, err)
 		}
 		if len(result.Items) == 0 {
 			break
 		}
+		if pinned == "" {
+			pinned = result.SnapshotID
+		} else if result.SnapshotID != pinned {
+			t.Fatalf("第 %d 页读的是快照 %s，前几页是 %s（翻页必须钉住同一个快照）",
+				page, result.SnapshotID, pinned)
+		}
 		collected = append(collected, result.Items...)
-		after = result.Items[len(result.Items)-1].Rank
+		cursor = &app.RankingCursor{SnapshotID: result.SnapshotID,
+			AfterRank: result.Items[len(result.Items)-1].Rank}
 	}
 	if len(collected) != len(wantOrder) {
 		t.Fatalf("collected %d rows across pages, want %d（不重不漏）", len(collected), len(wantOrder))
@@ -128,5 +138,141 @@ func TestG1RankingTiebreakIsStableAcrossPages(t *testing.T) {
 		if collected[i].Rank != i+1 {
 			t.Fatalf("第 %d 行 rank = %d, want %d", i, collected[i].Rank, i+1)
 		}
+	}
+}
+
+// seedRankingStudent inserts one student plus n distinct AC problems (the solved
+// count now comes from the submission stream, see 00005).
+func seedRankingStudent(t *testing.T, pool *pgxpool.Pool, userID, username string, solved int) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO iam.users (id, username, name, role, status, password_hash)
+		VALUES ($1, $2, 'Ranker', 'STUDENT', 'ACTIVE', 'x')`, userID, username); err != nil {
+		t.Fatalf("insert user %s: %v", username, err)
+	}
+	for i := 0; i < solved; i++ {
+		if _, err := pool.Exec(ctx, `
+			INSERT INTO ojdata.submissions
+				(id, user_id, platform, external_submit_id, problem_key, verdict, submitted_at)
+			VALUES ($1, $2, 'CODEFORCES', $3, $4, 'AC', now())`,
+			uuid.New(), userID, username+"-"+string(rune('a'+i)), "P"+string(rune('A'+i))); err != nil {
+			t.Fatalf("insert AC submission %s/%d: %v", username, i, err)
+		}
+	}
+}
+
+// TestG1RankingPaginationPinnedToSnapshot 覆盖「刷新出新快照后，旧游标仍读旧快照」。
+//
+// 跳项/重复的根因：每页都读最新快照，60s 刷新正好落在页边界上时，第 2 页会从新
+// 快照的同一 rank 接着取，跨过边界的人要么重复、要么漏掉。游标钉住快照后，跨刷新的
+// 翻页必须与原快照逐行一致，而首屏仍能看到新快照。
+func TestG1RankingPaginationPinnedToSnapshot(t *testing.T) {
+	pool, service := openRankingFixture(t)
+	ctx := context.Background()
+	principal := app.Principal{UserID: "0192f0c4-7a3b-7c4d-8e9f-00000000c001", Role: "STUDENT"}
+
+	// 四个分数互不相同的学生：u1 4 题 > u2 3 题 > u3 2 题 > u4 1 题。
+	type student struct {
+		id       string
+		username string
+		solved   int
+	}
+	students := []student{
+		{"0192f0c4-7a3b-7c4d-8e9f-00000000c001", "pg_c1", 4},
+		{"0192f0c4-7a3b-7c4d-8e9f-00000000c002", "pg_c2", 3},
+		{"0192f0c4-7a3b-7c4d-8e9f-00000000c003", "pg_c3", 2},
+		{"0192f0c4-7a3b-7c4d-8e9f-00000000c004", "pg_c4", 1},
+	}
+	for _, s := range students {
+		seedRankingStudent(t, pool, s.id, s.username, s.solved)
+	}
+	if err := service.RefreshAll(ctx); err != nil {
+		t.Fatalf("RefreshAll: %v", err)
+	}
+
+	first, err := service.Get(ctx, principal,
+		app.RankingQuery{Scope: "GLOBAL", Period: "CAREER", Limit: 2})
+	if err != nil {
+		t.Fatalf("first page: %v", err)
+	}
+	if len(first.Items) != 2 || first.Items[0].UserID != students[0].id || first.Items[1].UserID != students[1].id {
+		t.Fatalf("first page = %v, want %s,%s", first.Items, students[0].id, students[1].id)
+	}
+	pinned := first.SnapshotID
+
+	// u4 一口气刷 10 题：下一轮快照它会排到第一，原快照名次不变。
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO ojdata.submissions (id, user_id, platform, external_submit_id, problem_key, verdict, submitted_at)
+		SELECT gen_random_uuid(), $1, 'CODEFORCES', 'pg_c4-extra-' || g, 'PX' || g, 'AC', now()
+		FROM generate_series(1, 10) AS g`, students[3].id); err != nil {
+		t.Fatalf("seed extra ACs: %v", err)
+	}
+	if err := service.RefreshAll(ctx); err != nil {
+		t.Fatalf("RefreshAll after change: %v", err)
+	}
+
+	second, err := service.Get(ctx, principal, app.RankingQuery{Scope: "GLOBAL", Period: "CAREER", Limit: 2,
+		Cursor: &app.RankingCursor{SnapshotID: pinned, AfterRank: first.Items[1].Rank}})
+	if err != nil {
+		t.Fatalf("second page: %v", err)
+	}
+	if second.SnapshotID != pinned {
+		t.Fatalf("second page read snapshot %s, want %s（翻页必须钉住同一个快照）",
+			second.SnapshotID, pinned)
+	}
+	if len(second.Items) != 2 || second.Items[0].UserID != students[2].id || second.Items[1].UserID != students[3].id {
+		t.Fatalf("second page = %v, want %s,%s（不重不漏；重复说明边界漂移，漏掉说明跳项）",
+			second.Items, students[2].id, students[3].id)
+	}
+
+	fresh, err := service.Get(ctx, principal, app.RankingQuery{Scope: "GLOBAL", Period: "CAREER", Limit: 2})
+	if err != nil {
+		t.Fatalf("fresh first page: %v", err)
+	}
+	if fresh.SnapshotID == pinned {
+		t.Fatalf("首屏仍读旧快照 %s：刷新没有生效，本用例证明不了边界漂移", pinned)
+	}
+	if len(fresh.Items) == 0 || fresh.Items[0].UserID != students[3].id {
+		t.Fatalf("新快照首行 = %v, want %s（u4 刷题后应排第一）", fresh.Items, students[3].id)
+	}
+}
+
+// TestG1RankingStaleSnapshotCursorIsInvalid 覆盖「快照被清理后旧游标 400，而不是
+// 悄悄改读最新快照」，并确认清空后首屏仍能同步重建（ADR-012 缓存丢失路径）。
+func TestG1RankingStaleSnapshotCursorIsInvalid(t *testing.T) {
+	pool, service := openRankingFixture(t)
+	ctx := context.Background()
+	principal := app.Principal{UserID: "0192f0c4-7a3b-7c4d-8e9f-00000000d001", Role: "STUDENT"}
+
+	seedRankingStudent(t, pool, "0192f0c4-7a3b-7c4d-8e9f-00000000d001", "pg_d1", 2)
+	seedRankingStudent(t, pool, "0192f0c4-7a3b-7c4d-8e9f-00000000d002", "pg_d2", 1)
+	if err := service.RefreshAll(ctx); err != nil {
+		t.Fatalf("RefreshAll: %v", err)
+	}
+	first, err := service.Get(ctx, principal,
+		app.RankingQuery{Scope: "GLOBAL", Period: "CAREER", Limit: 1})
+	if err != nil {
+		t.Fatalf("first page: %v", err)
+	}
+	pinned := first.SnapshotID
+	if _, err := pool.Exec(ctx, "DELETE FROM ojdata.ranking_snapshots WHERE id = $1", pinned); err != nil {
+		t.Fatalf("drop snapshot: %v", err)
+	}
+
+	_, err = service.Get(ctx, principal, app.RankingQuery{Scope: "GLOBAL", Period: "CAREER", Limit: 1,
+		Cursor: &app.RankingCursor{SnapshotID: pinned, AfterRank: 1}})
+	var coded *problem.Error
+	if !errors.As(err, &coded) || coded.Code != problem.InvalidArgument {
+		t.Fatalf("stale snapshot cursor err = %v, want 400 INVALID_ARGUMENT", err)
+	}
+
+	rebuilt, err := service.Get(ctx, principal,
+		app.RankingQuery{Scope: "GLOBAL", Period: "CAREER", Limit: 1})
+	if err != nil {
+		t.Fatalf("rebuild after cleanup: %v", err)
+	}
+	if len(rebuilt.Items) != 1 || rebuilt.SnapshotID == pinned {
+		t.Fatalf("首屏应在快照清空后同步重建，got snapshot %s items %v", rebuilt.SnapshotID, rebuilt.Items)
 	}
 }
