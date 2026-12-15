@@ -1,6 +1,6 @@
 package main
 
-// Composition-root request-error lock (08 §1.5: every 4xx is problem+json).
+// Composition-root request-error lock (《统计怎么算》: every 4xx is problem+json).
 //
 // The generated router wrapper reports path/header binding failures through its own
 // hook (StdHTTPServerOptions.ErrorHandlerFunc), NOT through the strict-server

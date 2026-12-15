@@ -2,7 +2,7 @@ package domain
 
 import "testing"
 
-// TestValidateClaimInput 覆盖 08 §2.2 / D1：认领只收规范的 10 位学号。
+// TestValidateClaimInput 覆盖 《用户与登录》 / D1：认领只收规范的 10 位学号。
 func TestValidateClaimInput(t *testing.T) {
 	t.Parallel()
 	sid, name, err := ValidateClaimInput(" 2202506853 ", "  张三 ")
@@ -22,7 +22,7 @@ func TestValidateClaimInput(t *testing.T) {
 	}
 }
 
-// TestMatchClaimName 覆盖 08 §2.2 #4：姓名按 trim 后精确匹配。
+// TestMatchClaimName 覆盖 《用户与登录》 #4：姓名按 trim 后精确匹配。
 func TestMatchClaimName(t *testing.T) {
 	t.Parallel()
 	student := Student{StudentID: "2202506853", Name: "张三"}

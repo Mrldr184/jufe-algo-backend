@@ -25,7 +25,7 @@ type privmsgOperation struct {
 	success     []int
 }
 
-// privmsgOperations is the exact private-message surface (08 §0.1).
+// privmsgOperations is the exact private-message surface (《权限与可见性》).
 func privmsgOperations() []privmsgOperation {
 	return []privmsgOperation{
 		{operationID: "getConversations", method: http.MethodGet, path: "/api/conversations", success: []int{http.StatusOK}},

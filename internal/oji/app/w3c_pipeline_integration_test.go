@@ -2,7 +2,7 @@
 
 package app_test
 
-// W3c 服务端抓取管线的 L3 集成测试（08 §2.7-2/§2.7-5；真 PostgreSQL，-p 1）。
+// W3c 服务端抓取管线的 L3 集成测试（《数据从哪里来》；真 PostgreSQL，-p 1）。
 //
 // 为什么必须真库：本用例要证明四件事同时成立——
 //   1. 成功路径在**同一个事务**里写 ojdata 事实表 + oj.sync_states + oj.sync_jobs；
@@ -344,7 +344,7 @@ func TestIntegrationPipelineIsIdempotentOnReplay(t *testing.T) {
 }
 
 // TestIntegrationPipelinePersistsJudgingRowsAndCorrectsThem covers 评测中行的落库与改正
-// （08 §2.7-2）。一轮抓到 [105 TESTING, 104 OK]：两条都入库（105 显示 UNKNOWN），但断点
+// （《数据从哪里来》）。一轮抓到 [105 TESTING, 104 OK]：两条都入库（105 显示 UNKNOWN），但断点
 // 停在 104；平台判完后第二轮从断点之后重抓，105 被条件 upsert 改正成 AC（行数不变、无
 // UNKNOWN），断点推到 105；同一批再重放一次，事实行数与断点都不变。用真库才能证明
 // 「旧行被更新而不是新增重复」与「UNKNOWN 会被改正」。
@@ -425,7 +425,7 @@ func TestIntegrationPipelinePersistsJudgingRowsAndCorrectsThem(t *testing.T) {
 	}
 }
 
-// TestIntegrationPipelineAbortsOnRebind covers 事务内 binding_version 复核（08 §2.7-2）。
+// TestIntegrationPipelineAbortsOnRebind covers 事务内 binding_version 复核（《数据从哪里来》）。
 func TestIntegrationPipelineAbortsOnRebind(t *testing.T) {
 	fetcher := &w3cFetcher{batch: cfBatch(106)}
 	stack := w3cOpen(t, fetcher)

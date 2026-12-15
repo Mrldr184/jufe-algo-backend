@@ -52,7 +52,7 @@ func NewService(deps Deps) *Service {
 	}
 }
 
-// CreateTeam creates the team and its LEADER membership atomically (08 §2.12 #1).
+// CreateTeam creates the team and its LEADER membership atomically (《团队》 #1).
 func (s *Service) CreateTeam(ctx context.Context, actor Actor, in CreateTeamInput) (domain.Team, error) {
 	if err := authz.Authorize(actor.Principal, authz.TeamCreateApply, authz.Attrs{}); err != nil {
 		return domain.Team{}, err
@@ -164,7 +164,7 @@ func (s *Service) UpdateTeam(ctx context.Context, actor Actor, teamID string, in
 }
 
 // GetUserTeam returns the target user's current team with their role and join
-// time (08 §2.12-7). Any signed-in caller may read it; the target must be an
+// time (《团队》). Any signed-in caller may read it; the target must be an
 // existing, non-deleted user — IAM's directory already hides soft-deleted rows,
 // so an empty answer is the 404 signal.
 func (s *Service) GetUserTeam(ctx context.Context, targetUserID string) (UserTeamView, bool, error) {

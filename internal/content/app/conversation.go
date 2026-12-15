@@ -89,7 +89,7 @@ func (s *Service) ListConversations(ctx context.Context, userID uuid.UUID, befor
 	return page, nil
 }
 
-// OpenConversation is the get-or-create pair use case (08 §2.14 #2).
+// OpenConversation is the get-or-create pair use case (《文化与公告》 #2).
 func (s *Service) OpenConversation(ctx context.Context, actor Actor, peerID uuid.UUID) (OpenConversationResult, error) {
 	if err := domain.ValidatePeer(actor.ID, peerID); err != nil {
 		return OpenConversationResult{}, err

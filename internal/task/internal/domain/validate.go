@@ -10,7 +10,7 @@ import (
 	"jufe-algo/internal/ojkit"
 )
 
-// CreateInput is the create/modify payload (one shape for both, 08 §2.11 #4).
+// CreateInput is the create/modify payload (one shape for both, 《任务》 #4).
 type CreateInput struct {
 	Title       string
 	Description string
@@ -79,7 +79,7 @@ func (d Draft) HasManualItem() bool {
 	return false
 }
 
-// Validate normalizes and validates a create/modify payload (08 §2.11 #1/#7).
+// Validate normalizes and validates a create/modify payload (《任务》 #1/#7).
 func Validate(in CreateInput) (Draft, error) {
 	title, err := validateTitle(in.Title)
 	if err != nil {

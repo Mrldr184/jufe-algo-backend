@@ -31,22 +31,22 @@ type Deps struct {
 	// Clock overrides the business clock (tests); nil keeps the system clock.
 	Clock clock.Clock
 
-	// Purger deletes the OJD datasets of a (user, platform) pair on unbind (08 §2.6-3).
+	// Purger deletes the OJD datasets of a (user, platform) pair on unbind (《用户与登录》).
 	// Implemented by OJD's repo; OJI never touches the ojdata schema directly.
 	Purger app.DataPurger
 	// Enqueuer inserts the River job inside the caller's transaction (wired in
 	// cmd/server from *river.Client[pgx.Tx]; the domain never imports river).
 	Enqueuer app.SyncEnqueuer
-	// Ingest is OJD's server-fetch ingest port (08 §2.7-2). The pipeline built here is
+	// Ingest is OJD's server-fetch ingest port (《数据从哪里来》). The pipeline built here is
 	// also the one binding uses to enqueue the first full sync (W7-R59).
 	Ingest app.OJDIngest
 	// PageIngest writes one plugin page into OJD's fact tables inside the ambient
-	// transaction (08 §2.9-5). Implemented by OJD's ingest use case; OJI never writes
+	// transaction (《数据从哪里来》). Implemented by OJD's ingest use case; OJI never writes
 	// the ojdata schema itself (ADR-019).
 	PageIngest app.PluginSyncPageIngest
 
 	// ContestAggregates is OJD's site-aggregate reader for GET /api/contests/{id}/matrix
-	// (08 §2.16-3). External problem lists/ranks are fetched by OJI itself.
+	// (《数据从哪里来》). External problem lists/ranks are fetched by OJI itself.
 	ContestAggregates app.ContestAggregateReader
 	// MatrixSources / RankSources override the external sources (tests). Nil keeps
 	// the production CodeForces/AtCoder/NowCoder implementations.
@@ -82,7 +82,7 @@ type PublicOJIEventHandler struct {
 }
 
 // ProtocolOK reports whether a client X-Plugin-Protocol-Version is acceptable
-// (08 §2.9). Exported here so the composition root can gate /api/plugin/* without
+// (《数据从哪里来》). Exported here so the composition root can gate /api/plugin/* without
 // importing the domain package across the layer boundary.
 func ProtocolOK(version int) bool { return ojidomain.ProtocolOK(version) }
 
@@ -91,29 +91,29 @@ type Module struct {
 	PrivateOJIBindingHandler *PrivateOJIBindingHandler
 	PrivateOJISyncJobHandler *PrivateOJISyncJobHandler
 
-	// Plugin surface (08 §2.8/§2.9): 3 private operations behind the session and 5 public
+	// Plugin surface (《数据从哪里来》): 3 private operations behind the session and 5 public
 	// ones (claim/token + the three sync-session operations) behind the protocol gate only.
 	PrivateOJIEventHandler *PrivateOJIEventHandler
 	PublicOJIEventHandler  *PublicOJIEventHandler
 
-	// Contest matrix (08 §2.16-3): OJI now owns the endpoint OJD used to serve.
+	// Contest matrix (《数据从哪里来》): OJI now owns the endpoint OJD used to serve.
 	PrivateOJIMatrixHandler *PrivateOJIMatrixHandler
 
 	// SyncJobs is the job state machine the composition root registers as a River runner.
 	SyncJobs *app.SyncJobService
-	// ServerSync is the server-fetch pipeline (08 §2.7). The composition root registers it
+	// ServerSync is the server-fetch pipeline (《数据从哪里来》). The composition root registers it
 	// as a River runner; binding already holds it as its BindSyncEnqueuer (W7-R59).
 	ServerSync *app.ServerSync
 	// PluginSync is the browser-plugin session state machine. The composition root only
-	// needs its TTL sweep (ExpireSessions) for the periodic cleanup job (08 §2.9-4).
+	// needs its TTL sweep (ExpireSessions) for the periodic cleanup job (《数据从哪里来》).
 	PluginSync *app.PluginSyncService
 
-	// Reader is OJI's cross-domain read surface (08 §2.11-8): the site-wide OJ sync
+	// Reader is OJI's cross-domain read surface (《任务》): the site-wide OJ sync
 	// watermark TASK renders as「数据同步至」. Read-only; OJI's business stays here.
 	Reader *app.Reader
 
 	// Purger removes a user's bindings/authorizations/sync state on account deletion
-	// (08 §2.18). IAM's DeleteService orchestrates it inside the deletion transaction.
+	// (《用户与登录》). IAM's DeleteService orchestrates it inside the deletion transaction.
 	Purger *app.UserPurger
 }
 

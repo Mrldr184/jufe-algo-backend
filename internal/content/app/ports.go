@@ -1,7 +1,7 @@
 // Package app holds the CNT use cases (bulletins, private conversations,
 // broadcasts) and their narrow ports. Every collaborator is injected: repos,
 // IAM's cross-domain Reader, the audit writer, the transaction runner and the
-// River enqueue seam. No package-level state, no init (附录 I §1).
+// River enqueue seam. No package-level state, no init (《测试怎么做》).
 package app
 
 import (
@@ -31,7 +31,7 @@ type ActiveUsersSource interface {
 }
 
 // BroadcastEnqueuer inserts the fan-out River job inside the caller's ambient
-// transaction (08 §2.14 #3: broadcasts row + enqueue in one tx). Implementations
+// transaction (《文化与公告》 #3: broadcasts row + enqueue in one tx). Implementations
 // must fail when no ambient tx is present instead of opening a second one.
 type BroadcastEnqueuer interface {
 	EnqueueBroadcast(ctx context.Context, broadcastID uuid.UUID) error
@@ -57,7 +57,7 @@ type AuditWriter interface {
 	Write(ctx context.Context, entry audit.Entry) error
 }
 
-// Purger deletes one user's CNT rows (08 §2.18). It is DB-only, idempotent and
+// Purger deletes one user's CNT rows (《用户与登录》). It is DB-only, idempotent and
 // runs inside IAM's account-deletion transaction.
 type Purger interface {
 	DeleteUserData(ctx context.Context, userID string) error

@@ -41,7 +41,7 @@ type GetUserForLoginRow struct {
 }
 
 // IAM 登录查询（W2-03）。
-// 按 lower(username) 匹配（07 §3.2 唯一索引是 lower(username) WHERE deleted_at IS NULL），
+// 按 lower(username) 匹配（《数据长什么样》 唯一索引是 lower(username) WHERE deleted_at IS NULL），
 // 软删除行不返回；status 交由 domain 判定（非 ACTIVE → 统一 401，不泄露原因）。
 func (q *Queries) GetUserForLogin(ctx context.Context, username string) (GetUserForLoginRow, error) {
 	row := q.db.QueryRow(ctx, getUserForLogin, username)

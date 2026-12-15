@@ -151,15 +151,15 @@ paths:
               example: 'jufe_sid=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0'
         '403':
           $ref: './components/security.yaml#/responses/CsrfFailed'
-  # ── W2 公开注册（匿名创建：00 §5.1 例外，201 不带 Location；不返回会话）────
+  # ── W2 公开注册（匿名创建：《接口怎么走》 例外，201 不带 Location；不返回会话）────
   /api/auth/claim-registrations:
     post:
       operationId: postAuthClaimRegistration
       tags: [auth]
       summary: 学生认领注册
       description: |
-        用 10 位学号 + 姓名匹配「该学生最近一条 committed 名单记录」后创建 STUDENT 账号（08 §2.2）。
-        成功 201 + 用户摘要，**不带 Location**（匿名创建、资源需登录，00 §5.1 例外）；不返回会话，前端随后登录。
+        用 10 位学号 + 姓名匹配「该学生最近一条 committed 名单记录」后创建 STUDENT 账号（《用户与登录》）。
+        成功 201 + 用户摘要，**不带 Location**（匿名创建、资源需登录，《接口怎么走》 例外）；不返回会话，前端随后登录。
       security: []
       requestBody:
         required: true
@@ -188,7 +188,7 @@ paths:
       tags: [auth]
       summary: 教师邀请码注册
       description: |
-        用邀请码创建 TEACHER 账号（08 §2.3）。邀请码哈希存 ops.system_configs，校验失败统一 422。
+        用邀请码创建 TEACHER 账号（《用户与登录》）。邀请码哈希存 ops.system_configs，校验失败统一 422。
         成功 201 + 用户摘要，**不带 Location**（同认领例外）；不返回会话。
       security: []
       requestBody:
@@ -374,7 +374,7 @@ paths:
       description: |
         公开接口：**不读 Cookie**（security: []）。凭证 = Header `X-Plugin-Session-Token`（30 分钟 TTL）。
         校验页大小/顺序/digest 后同事务 ingest + 回执（重复页幂等，返回 duplicate=true）。
-        只写 ojdata.submissions 一张事实表；三数由视图现算，绝不写任何汇总（08 §2.9-5）。
+        只写 ojdata.submissions 一张事实表；三数由视图现算，绝不写任何汇总（《数据从哪里来》）。
         非法页返回 422；超限（洛谷 500 页/10000 条，QOJ 200 页/20000 条）也返回 422。
       security: []
       parameters:
@@ -498,7 +498,7 @@ components:
             勾选后关浏览器再开仍保持登录；公用电脑不要勾选。
     ClaimRegistrationRequest:
       type: object
-      description: 学生认领注册请求（08 §2.2）。
+      description: 学生认领注册请求（《用户与登录》）。
       required: [student_id, name, username, password]
       additionalProperties: false
       properties:
@@ -522,7 +522,7 @@ components:
           maxLength: 128
     TeacherRegistrationRequest:
       type: object
-      description: 教师邀请码注册请求（08 §2.3）。
+      description: 教师邀请码注册请求（《用户与登录》）。
       required: [invite_code, username, name, password]
       additionalProperties: false
       properties:

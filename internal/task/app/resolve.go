@@ -7,7 +7,7 @@ import (
 	"jufe-algo/internal/task/internal/domain"
 )
 
-// resolver resolves assignment targets to their CURRENT members (08 §2.11 #3).
+// resolver resolves assignment targets to their CURRENT members (《任务》 #3).
 //
 // The memo maps live for one request only: they are not a cache (no TTL, no
 // cross-request state) but they keep a list page from re-resolving the same

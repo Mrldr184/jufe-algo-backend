@@ -1,5 +1,5 @@
 // Package tx implements the context-carried transaction contract from
-// 00 §3.2 #4 and 03 §1.2:
+// 《代码怎么组织》 #4 and 《代码怎么组织》:
 //
 //   - WithTx opens a pgx.Tx and stores it in the context.
 //   - Nested WithTx calls reuse the outer transaction (no savepoint).
@@ -131,7 +131,7 @@ func (m *Manager) WithTx(ctx context.Context, fn func(context.Context) error) er
 	return nil
 }
 
-// runHooks executes registered hooks in order, logging failures only (00 §3.2 #5).
+// runHooks executes registered hooks in order, logging failures only (《代码怎么组织》 #5).
 func (m *Manager) runHooks(ctx context.Context, st *state) {
 	st.mu.Lock()
 	hooks := append([]Hook(nil), st.hooks...)

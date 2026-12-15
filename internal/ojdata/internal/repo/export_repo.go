@@ -1,6 +1,6 @@
 package repo
 
-// Export read adapter (08 §2.15): keyset pages over ojdata.submissions.
+// Export read adapter (《导出》): keyset pages over ojdata.submissions.
 // No synthetic rows: the SELECT only returns persisted submission facts.
 
 import (

@@ -2,7 +2,7 @@ package api_test
 
 // W7-04 (P0) — private-route default login gate and per-endpoint read authorization.
 //
-// Spec sources: 08 §0.1 (role matrix), private.yaml root `security: sessionCookie`
+// Spec sources: 《权限与可见性》 (role matrix), private.yaml root `security: sessionCookie`
 // (every private operation requires a session), private.yaml operation summaries
 // (roster/template = 管理员, classes = staff, bulletins/assets = 所有登录用户), and the
 // W7-04 audit (S1: nine private GETs answered anonymously).
@@ -276,7 +276,7 @@ func TestW7RosterReadsAreAdminOnly(t *testing.T) {
 	}
 }
 
-// TestW7ClassReadsAreStaffOnly pins the class-catalog scope from 08 §0.1: students
+// TestW7ClassReadsAreStaffOnly pins the class-catalog scope from 《权限与可见性》: students
 // read their class through the statistics endpoints, so the list/detail/members
 // endpoints are staff-only (TEACHER/ASSISTANT/ADMIN).
 func TestW7ClassReadsAreStaffOnly(t *testing.T) {

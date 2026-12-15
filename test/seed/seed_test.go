@@ -5,7 +5,7 @@ package seed_test
 // regression here would ship weak password hashes.
 //
 // Spec: ADR-017（Argon2id m=64MiB,t=3,p=2,salt16,key32；密码 10..128）、
-// 08 §2.3-2（seed 可重复执行、已有则跳过）、06 W1-B19（serve 不建账号）。
+// 《用户与登录》（seed 可重复执行、已有则跳过）、06 W1-B19（serve 不建账号）。
 
 import (
 	"context"
@@ -102,7 +102,7 @@ func TestSeedHashesPasswordWithADR017Params(t *testing.T) {
 		t.Fatalf("password_hash contains the plaintext password")
 	}
 
-	// The created row must be an active ADMIN (08 §2.3-2).
+	// The created row must be an active ADMIN (《用户与登录》).
 	var role, status string
 	var isTest bool
 	if err := pool.QueryRow(ctx, "SELECT role, status, is_test FROM iam.users WHERE username = $1", "jufe_admin").
@@ -169,7 +169,7 @@ func TestSeedIsIdempotent(t *testing.T) {
 		t.Fatalf("read hash: %v", err)
 	}
 	if after != before {
-		t.Fatalf("seed rewrote the existing password hash; it must not (08 §2.3-2)")
+		t.Fatalf("seed rewrote the existing password hash; it must not (《用户与登录》)")
 	}
 }
 

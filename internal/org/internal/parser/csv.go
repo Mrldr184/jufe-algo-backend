@@ -41,7 +41,7 @@ func csvError(err error) error {
 }
 
 // decodeTextBOM strips a UTF-8 BOM and, when the payload is not valid UTF-8,
-// decodes GB18030 (superset of GBK; 08 §2.4 requires GBK compatibility).
+// decodes GB18030 (superset of GBK; 《班级与名单》 requires GBK compatibility).
 func decodeTextBOM(data []byte) ([]byte, error) {
 	data = bytes.TrimPrefix(data, []byte{0xEF, 0xBB, 0xBF})
 	if utf8.Valid(data) {

@@ -6,7 +6,7 @@ import (
 )
 
 // Error is a business-rule failure carrying the stable problem code
-// (00 §5.3). The HTTP layer maps Code to a status; nothing here knows HTTP.
+// (《接口怎么走》). The HTTP layer maps Code to a status; nothing here knows HTTP.
 type Error struct {
 	Code    string
 	Message string
@@ -15,7 +15,7 @@ type Error struct {
 // Error implements error.
 func (e *Error) Error() string { return e.Message }
 
-// Codes from the error dictionary in 00 §5.3.
+// Codes from the error dictionary in 《接口怎么走》
 const (
 	CodeInvalidArgument    = "INVALID_ARGUMENT"
 	CodeNotFound           = "NOT_FOUND"

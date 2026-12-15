@@ -3,7 +3,7 @@ package api_test
 // W7-02 P2 补测（矩阵 E 组零测试 operation + G-12/G-20/G-33）：
 // OPS system-configs / operation-logs、成就、任务红点与对象任务汇总、
 // 赛历 phase 闭区间、班级归档/合并、名单导入 5MB 上限。
-// 全部从 08 §2.5/§2.16/§2.17、private.yaml 推导，打真实二进制 + 真实 PG（L3）。
+// 全部从 《班级与名单》、private.yaml 推导，打真实二进制 + 真实 PG（L3）。
 
 import (
 	"bytes"
@@ -222,7 +222,7 @@ func TestAchievementsAndTaskBadges(t *testing.T) {
 		}
 	}
 	if hiddenLocked == 0 {
-		t.Fatal("catalog must contain at least one locked hidden achievement (附录 G)")
+		t.Fatal("catalog must contain at least one locked hidden achievement (《成就规则目录》)")
 	}
 	_ = hiddenUnlocked
 
@@ -273,7 +273,7 @@ func TestTaskTargetSummary(t *testing.T) {
 	requireProblemCode(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT", "bad target type")
 }
 
-// TestContestCalendarPhaseG20 covers private.yaml#getContestCalendar + 08 §2.16-2:
+// TestContestCalendarPhaseG20 covers private.yaml#getContestCalendar + 《数据从哪里来》:
 // phase 为闭区间计算值（结束前 RUNNING、结束后 FINISHED、开始前 UPCOMING），
 // phase/platform/from-to 过滤与 limit 边界。
 func TestContestCalendarPhaseG20(t *testing.T) {
@@ -359,7 +359,7 @@ func TestContestCalendarPhaseG20(t *testing.T) {
 }
 
 // TestClassesArchiveMergeG12 covers private.yaml#deleteClass/#postClassMerge +
-// 08 §2.5-2/3：有成员禁删 409、空班归档 204 且默认列表隐藏、合并迁成员并归档源班、
+// 《班级与名单》/3：有成员禁删 409、空班归档 204 且默认列表隐藏、合并迁成员并归档源班、
 // 重复合并 409、目标不存在 404。
 func TestClassesArchiveMergeG12(t *testing.T) {
 	testutil.RequirePostgres(t, "班级归档与合并")

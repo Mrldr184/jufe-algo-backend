@@ -12,7 +12,7 @@ StartLimitBurst=10
 Type=simple
 User=${APP_USER}
 Group=${APP_USER}
-# H §9：/opt/jufe-algo 为部署根；二进制、配置、数据、日志全在它下面。
+# 《本地跑起来》：/opt/jufe-algo 为部署根；二进制、配置、数据、日志全在它下面。
 WorkingDirectory=${APP_ROOT}
 ExecStart=${APP_ROOT}/bin/jufe-algo serve
 
@@ -21,7 +21,7 @@ ExecStart=${APP_ROOT}/bin/jufe-algo serve
 # 注意：不要再叠加 tracker/deploy/.env —— 后加载的文件会覆盖 HTTP_ADDR 等键（W7-F06）。
 EnvironmentFile=-${APP_ROOT}/conf/.env
 
-# 停机顺序（W1-C 组合根，03 §1.7）：
+# 停机顺序（W1-C 组合根，《代码怎么组织》）：
 #   SIGTERM -> HTTP Shutdown(<=10s) -> River.Stop(<=15s, 超时 StopAndCancel) -> pgxpool.Close
 # TimeoutStopSec=60 = 10+15s 预算 + 余量（W7-F05：40s 对最坏停机零余量）。
 TimeoutStopSec=60
@@ -33,7 +33,7 @@ KillMode=mixed
 # 保持 on-failure；配合上面的 StartLimit 防抖（W7-F05，不改 always）。
 Restart=on-failure
 RestartSec=3
-# 连接数与上传/导出并发需要较多 fd（H §9）。
+# 连接数与上传/导出并发需要较多 fd（《本地跑起来》）。
 LimitNOFILE=65535
 
 # 基础加固（进程只需写 DATA_DIR / 上传目录 / 日志）：

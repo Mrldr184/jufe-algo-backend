@@ -1,10 +1,10 @@
 package api_test
 
-// G-24（P2，矩阵 A17 / 04 §6 E2）：名单学生（org.students 夹具）→ 学生认领 →
+// G-24（P2，矩阵 A17 / 《测试怎么做》 E2）：名单学生（org.students 夹具）→ 学生认领 →
 // 登录 → 班级归属 → 统计可见 的 API 级真栈链路。
 //
-// 规范来源：04 §6 E2「名单导入 → 学生认领 → 登录 → 班级归属」、08 §2.2（认领）、
-// 08 §2.4（名单）、08 §2.5（班级成员）、08 §2.10（统计只读）。原 E2 缺口是
+// 规范来源：《测试怎么做》 E2「名单导入 → 学生认领 → 登录 → 班级归属」、《用户与登录》（认领）、
+// 《班级与名单》（名单）、《班级与名单》（班级成员）、《统计怎么算》（统计只读）。原 E2 缺口是
 // 「认领→班级→统计」没有连成一条 HTTP 链，本文件把四段串起来并逐段断言 DB 事实。
 
 import (
@@ -66,7 +66,7 @@ func TestW7E2ClaimToClassChainG24(t *testing.T) {
 		t.Fatalf("claim = %d, want 201; body=%s", resp.StatusCode, payload)
 	}
 	if location := resp.Header.Get("Location"); location != "" {
-		t.Fatalf("claim must not return Location (00 §5.1 例外), got %q", location)
+		t.Fatalf("claim must not return Location (《接口怎么走》 例外), got %q", location)
 	}
 	var claimed struct {
 		ID       string `json:"id"`
@@ -141,7 +141,7 @@ func TestW7E2ClaimToClassChainG24(t *testing.T) {
 	if members.Items[0]["id"] != claimed.ID || members.Items[0]["username"] != "w7_e2_student" {
 		t.Fatalf("class member row = %+v", members.Items[0])
 	}
-	// 08 §0.1：class members 返回 User，student_id 为 null；email 字段已删除（不出现）。
+	// 《权限与可见性》：class members 返回 User，student_id 为 null；email 字段已删除（不出现）。
 	if members.Items[0]["student_id"] != nil {
 		t.Fatalf("class member list leaks student_id: %s", payload)
 	}

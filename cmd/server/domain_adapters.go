@@ -2,7 +2,7 @@ package main
 
 // Cross-domain adapters owned by the composition root.
 //
-// Port types are domain-local by design (03 §1.1: a domain never imports another
+// Port types are domain-local by design (《代码怎么组织》: a domain never imports another
 // domain's types), so cmd/server owns every mapping. TASK and OJD need DIFFERENT team
 // projections from the same TEAM reader — TASK wants LeaderID for the create_team
 // SelfOrLeader decision, OJD only the header — and Go cannot give one method name two
@@ -180,7 +180,7 @@ type purgerHolders struct {
 // deferredPurger breaks the IAM <-> TEAM/TASK/OJD construction cycle.
 //
 // IAM is built first (TEAM and TASK read IAM's user directory), but IAM's account
-// deletion must purge TEAM/TASK rows in the same transaction (08 §2.18). The holder
+// deletion must purge TEAM/TASK rows in the same transaction (《用户与登录》). The holder
 // stays empty only during construction: newDomains binds it before the HTTP server
 // starts, so no request observes the nil window (same technique as the ORG claim
 // registrar).

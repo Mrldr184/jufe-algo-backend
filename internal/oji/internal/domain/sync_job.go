@@ -1,8 +1,8 @@
 package domain
 
-// 同步作业状态机（oj.sync_jobs；08 §2.7-1、07 §3.4）。
+// 同步作业状态机（oj.sync_jobs；《数据从哪里来》、《数据长什么样》）。
 //
-// 纯规则：不做 IO、不 import river/pgx，便于用例与架构测试（附录 I §1）。
+// 纯规则：不做 IO、不 import river/pgx，便于用例与架构测试（《测试怎么做》）。
 // 状态流转只允许：
 //   QUEUED  -> RUNNING -> SUCCEEDED / FAILED
 //   QUEUED|RUNNING -> EXPIRED（过期清理）
@@ -14,7 +14,7 @@ import (
 	"jufe-algo/internal/platform/problem"
 )
 
-// 作业状态（对齐 07 §3.4 ck_sync_jobs_status）。
+// 作业状态（对齐 《数据长什么样》 ck_sync_jobs_status）。
 const (
 	JobQueued    = "QUEUED"
 	JobRunning   = "RUNNING"

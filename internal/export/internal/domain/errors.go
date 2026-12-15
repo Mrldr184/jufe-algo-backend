@@ -51,7 +51,7 @@ const (
 	// target type this build cannot resolve (pre-TEAM/TASK jobs, unknown kinds).
 	FailureTargetUnavailable FailureKind = "UNSUPPORTED_TARGET"
 	// FailureTargetGone is a TEAM/TASK target that disappeared or changed state
-	// between create and execution (team dissolved, task gone; 08 §2.15-2).
+	// between create and execution (team dissolved, task gone; 《导出》).
 	FailureTargetGone FailureKind = "TARGET_UNAVAILABLE"
 	FailureEmptyScope FailureKind = "EMPTY_SCOPE"
 	FailureInternal   FailureKind = "INTERNAL"

@@ -23,7 +23,7 @@ type PrincipalResolver func(ctx context.Context) (taskapp.Actor, error)
 
 // PrivateHandler implements the TASK operations of the generated strict server.
 // cmd/server embeds it next to the other domain handlers so the composite
-// satisfies privateapi.StrictServerInterface (embeddable composite, 附录 H §4-3).
+// satisfies privateapi.StrictServerInterface (embeddable composite, 《本地跑起来》).
 type PrivateHandler struct {
 	service   *taskapp.Service
 	principal PrincipalResolver

@@ -1,6 +1,6 @@
 package adm
 
-// Audit-detail redaction (ADR-009 / 08 §2.15-9 / 07 §3.11).
+// Audit-detail redaction (ADR-009 / 《导出》 / 《数据长什么样》).
 //
 // The writer is the last line of defence: call sites are supposed to pass only
 // ids, counts, enums and field names, but one careless key would persist a
@@ -118,7 +118,7 @@ func normalizeKey(key string) string {
 }
 
 // sensitiveString reports whether a detail value is a 10-digit student number
-// (08 §2.15-9 privacy red line).
+// (《导出》 privacy red line).
 func sensitiveString(value string) bool {
 	return studentNumberValue.MatchString(value)
 }

@@ -1,8 +1,8 @@
--- ORG 名单学生（org.students）：按 10 位学号逐行新增/更新（07 §3.3 / 08 §2.4）。
+-- ORG 名单学生（org.students）：按 10 位学号逐行新增/更新（《数据长什么样》 / 《班级与名单》）。
 -- 行政班与选课班各最多一个；至少一个非空。列写入只发生在 app.PlacementService。
 
 -- name: GetStudentForShare :one
--- 认领：锁住学生行，保证并发认领串行（08 §2.2）。
+-- 认领：锁住学生行，保证并发认领串行（《用户与登录》）。
 SELECT * FROM org.students WHERE student_id = sqlc.arg(student_id)::varchar FOR SHARE;
 
 -- name: GetStudentForUpdate :one
@@ -61,7 +61,7 @@ SELECT * FROM org.students WHERE student_id = ANY(sqlc.arg(student_ids)::varchar
 
 -- name: ListStudentsInScope :many
 -- 名单浏览 / 清空预演：kind（按当前归属列）+ class_id + keyword 收窄，按 student_id keyset。
--- page_size 为 NULL 表示不限制：清空要一次取全量命中行（表规模 ≤ 数千行，08 §2.4）。
+-- page_size 为 NULL 表示不限制：清空要一次取全量命中行（表规模 ≤ 数千行，《班级与名单》）。
 -- keyword 由调用方先转义（\ % _ 按字面），这里用 ESCAPE '\' 把转义字符写死，
 -- 否则 keyword 里的 % / _ 会变成通配符 —— 而 postRosterClear 是破坏性接口。
 SELECT * FROM org.students

@@ -276,7 +276,7 @@ func TestExportClassZipAndAssistantScope(t *testing.T) {
 	}
 
 	// The administrative class is out of scope even though the assistant belongs
-	// to it: 08 §0.1 scopes this action to the assistant's own ELECTIVE class.
+	// to it: 《权限与可见性》 scopes this action to the assistant's own ELECTIVE class.
 	if _, err := stack.service.Create(ctx, actor, domain.CreateInput{
 		TargetType: domain.TargetClass, TargetID: &adminClassID, Format: domain.FormatCSV,
 	}); err == nil || problemStatus(err) != 403 {

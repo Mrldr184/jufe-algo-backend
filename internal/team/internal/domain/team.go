@@ -11,17 +11,17 @@ const (
 	MaxTeamNameLength     = 32
 	MaxIntroLength        = 500
 	MaxAnnouncementLength = 2000
-	// MaxMembers counts the leader: 08 §2.12 #1 含队长 ≤10.
+	// MaxMembers counts the leader: 《团队》 #1 含队长 ≤10.
 	MaxMembers = 10
 )
 
-// Team statuses (07 §3.4 CHECK).
+// Team statuses (《数据长什么样》 CHECK).
 const (
 	TeamStatusActive    = "ACTIVE"
 	TeamStatusDisbanded = "DISBANDED"
 )
 
-// Member roles (07 §3.4 CHECK).
+// Member roles (《数据长什么样》 CHECK).
 const (
 	MemberRoleLeader = "LEADER"
 	MemberRoleMember = "MEMBER"
@@ -107,7 +107,7 @@ func CheckCapacity(currentMembers int) error {
 	return nil
 }
 
-// CheckLeaderCanLeave enforces "组长必须先转让才能退出" (08 §2.12 #3).
+// CheckLeaderCanLeave enforces "组长必须先转让才能退出" (《团队》 #3).
 func CheckLeaderCanLeave(member Member) error {
 	if member.Role == MemberRoleLeader {
 		return FailedPrecondition("组长必须先转让团队才能退出。")

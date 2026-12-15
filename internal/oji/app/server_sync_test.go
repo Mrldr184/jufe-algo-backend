@@ -336,7 +336,7 @@ func submission(id, key, verdict string, epoch int64) fetch.Submission {
 
 const rigUser = "0192f0c4-7a3b-7c4d-8e9f-0000000e0001"
 
-// TestRunJobIngestsAndAdvancesCheckpoint covers the success path (08 §2.7-2).
+// TestRunJobIngestsAndAdvancesCheckpoint covers the success path (《数据从哪里来》).
 func TestRunJobIngestsAndAdvancesCheckpoint(t *testing.T) {
 	fetcher := &pipelineFetcher{platform: "CodeForces",
 		batch: batchOf("CodeForces", submission("105", "1679-B", "OK", 1_700_000_105))}
@@ -369,7 +369,7 @@ func TestRunJobIngestsAndAdvancesCheckpoint(t *testing.T) {
 	}
 }
 
-// TestRunJobPersistsJudgingRowsWithoutAdvancingCheckpoint covers 评测中的行（08 §2.7-2）：
+// TestRunJobPersistsJudgingRowsWithoutAdvancingCheckpoint covers 评测中的行（《数据从哪里来》）：
 // 它们照常入库（用户立刻看得到），但 checkpoint 只能停在已判定的最后一条——
 // 越过它就等于永久丢掉这条提交（下一轮增量从它之后开始，UNKNOWN 永远改不回来）。
 func TestRunJobPersistsJudgingRowsWithoutAdvancingCheckpoint(t *testing.T) {
@@ -482,7 +482,7 @@ func TestRunJobCorrectsJudgedRowOnNextRound(t *testing.T) {
 	}
 }
 
-// TestRunJobIsIdempotentForTerminalJob covers 重复投递（08 §2.7-4）：终态作业不再抓取。
+// TestRunJobIsIdempotentForTerminalJob covers 重复投递（《数据从哪里来》）：终态作业不再抓取。
 func TestRunJobIsIdempotentForTerminalJob(t *testing.T) {
 	fetcher := &pipelineFetcher{platform: "CodeForces", batch: batchOf("CodeForces")}
 	rig := newPipelineRig(t, fetcher)
@@ -526,7 +526,7 @@ func TestRunJobRecordsUnavailableFetcher(t *testing.T) {
 	}
 }
 
-// TestRunJobRejectsPluginPlatform covers 洛谷/QOJ 只能插件同步（08 §2.6-4）。
+// TestRunJobRejectsPluginPlatform covers 洛谷/QOJ 只能插件同步（《用户与登录》）。
 func TestRunJobRejectsPluginPlatform(t *testing.T) {
 	fetcher := &pipelineFetcher{platform: "LuoGu", batch: batchOf("LuoGu")}
 	rig := newPipelineRig(t, fetcher)
@@ -547,7 +547,7 @@ func TestRunJobRejectsPluginPlatform(t *testing.T) {
 	}
 }
 
-// TestRunJobClassifiesFetchErrors covers 失败分类矩阵（08 §2.7-5）：
+// TestRunJobClassifiesFetchErrors covers 失败分类矩阵（《数据从哪里来》）：
 // 每种上游情况 → 哪个 error_code / 固定中文提示 / 是否永久错误（停掉定时重试）。
 // 分类只看 fetch.FailureKind，不看错误文案——所以这里的用例一律是**类型化**的。
 func TestRunJobClassifiesFetchErrors(t *testing.T) {

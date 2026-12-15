@@ -95,7 +95,7 @@ func TestHealthzOKIncludesMigrationAndRiver(t *testing.T) {
 			t.Fatalf("healthz body missing %q: %v (G-1: 08:225 lists migration + river.queued)", member, body)
 		}
 	}
-	// 08 §2.3 的 body 是五个字段：数据源新鲜度只进鉴权后台接口，探针 body 不长大。
+	// 《用户与登录》 的 body 是五个字段：数据源新鲜度只进鉴权后台接口，探针 body 不长大。
 	if _, ok := body["sources"]; ok {
 		t.Fatalf("healthz body gained a %q key: %v (the probe body must stay the five fields)", "sources", body)
 	}
@@ -116,7 +116,7 @@ func TestProblemFallbackRewritesTextPlain(t *testing.T) {
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/x", nil))
 
 	if ct := rec.Header().Get("Content-Type"); ct != "application/problem+json" {
-		t.Fatalf("Content-Type = %q, want application/problem+json (00 §5.1 #2 三层统一)", ct)
+		t.Fatalf("Content-Type = %q, want application/problem+json (《接口怎么走》 #2 三层统一)", ct)
 	}
 	if rec.Code != http.StatusInternalServerError {
 		t.Fatalf("status = %d, want 500", rec.Code)

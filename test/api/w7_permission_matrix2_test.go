@@ -2,7 +2,7 @@ package api_test
 
 // G-02（P0）续：TASK 补齐行 + CUL/CNT/EXP/ADM 的 HTTP 权限格。
 //
-// 08 §0.1 行：task.create_personal/class/team、task.update_archive、task.manual_check、
+// 《权限与可见性》 行：task.create_personal/class/team、task.update_archive、task.manual_check、
 // task.stats_export、task.progress_read（app 层成员谓词，不在 authz 词汇表）、
 // culture.*、bulletin.write、conversation.read_write、broadcast.send、
 // export.create_self/create_class_team_task/download、admin.operation_logs/config。

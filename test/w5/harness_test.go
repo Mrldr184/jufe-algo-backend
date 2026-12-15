@@ -1,6 +1,6 @@
 // Package w5_test 是 W5（CUL/CNT/EXP/ADM 四域）的独立测试层。
 //
-// 测试协议（附录 I §3）：只从规范（08/07/OpenAPI）推导用例，用模块构造函数 + 真
+// 测试协议（《测试怎么做》）：只从规范（08/07/OpenAPI）推导用例，用模块构造函数 + 真
 // PostgreSQL 装配；不使用 cmd/server 全量组合根，也不改生产代码。
 //
 // 门控：未设置 JUFE_TEST_POSTGRES_DSN 时 testutil.NewTestDatabase 会 skip（PR 档无库）。
@@ -77,7 +77,7 @@ type contentPrivateHandler = content.PrivateHandler
 //
 // Wired domains: CUL / CNT / EXP / ADM (the W5 slices this harness was built for)
 // plus ORG for the roster single-row create test (POST /api/roster-students,
-// 08 §2.4) — the same handler cmd/server mounts (serve.go). The remaining slices
+// 《班级与名单》) — the same handler cmd/server mounts (serve.go). The remaining slices
 // stay nil-typed so the method set stays complete: an unexercised route panics
 // loudly, which is intentional — serving another domain must be a wiring decision,
 // never an accident. The slice list mirrors cmd/server, including the W4 TASK/TEAM
@@ -270,7 +270,7 @@ func newW5Stack(t *testing.T) *w5Stack {
 	})
 
 	handlers := &w5PrivateHandlers{
-		// ORG serves the roster single-row create route (08 §2.4); the W5 harness
+		// ORG serves the roster single-row create route (《班级与名单》); the W5 harness
 		// previously left it nil, which panicked on POST /api/roster-students.
 		PrivateOrgHandler:     orgModule.Private,
 		PrivateCultureHandler: cultureModule.Private,

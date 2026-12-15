@@ -1,11 +1,11 @@
 package achievement_test
 
-// 附录 G（48 条成就规则）的独立验收：从规范推导，不照抄实现。
+// 《成就规则目录》（48 条成就规则）的独立验收：从规范推导，不照抄实现。
 //
 // 位置说明：internal/ojdata/internal/achievement 受 Go internal 规则保护，
 // test/** 无法 import；本文件是同目录的外部测试包（只调导出符号）。
 //
-// 规范来源：docs/架构重构/附录/G-成就规则目录.md `0/`1（48 条规则表 + 百分位口径）。
+// 规范来源：docs/成就规则目录.md `0/`1（48 条规则表 + 百分位口径）。
 
 import (
 	"context"
@@ -16,8 +16,8 @@ import (
 	"jufe-algo/internal/ojdata/internal/achievement"
 )
 
-// specKeys 是附录 G `1 规则表里 48 条规则的 key，**按表格顺序**逐条抄录。
-// 任何新增/删除/改名都必须先改附录 G，否则本用例失败（这正是"缺一条不算完成"的锁）。
+// specKeys 是《成就规则目录》 `1 规则表里 48 条规则的 key，**按表格顺序**逐条抄录。
+// 任何新增/删除/改名都必须先改《成就规则目录》，否则本用例失败（这正是"缺一条不算完成"的锁）。
 var specKeys = []string{
 	"first-ac", "ten-ac", "hundred-ac", "thousand-ac", "oj-wanderer", "cross-server",
 	"wa-until-dawn", "penalty-sitter", "red-temperature", "rush-wa", "compiler-victim",
@@ -48,13 +48,13 @@ var specHidden = map[string]bool{
 	"not-bro": true, "one-of-a-kind": true, "ququ-chan": true, "amnesia": true,
 }
 
-// TestG48RegistryCoversEveryRule 断言规则目录与附录 G **逐条一致**（不多不少）。
+// TestG48RegistryCoversEveryRule 断言规则目录与《成就规则目录》 **逐条一致**（不多不少）。
 func TestG48RegistryCoversEveryRule(t *testing.T) {
 	keys := achievement.Keys()
 	if len(keys) != len(specKeys) {
 		t.Fatalf("registry has %d rules, appendix G defines %d（缺一条不算完成）", len(keys), len(specKeys))
 	}
-	// 集合比较：附录 G 的表格顺序不是对外契约（registry 可按实现分文件组织），
+	// 集合比较：《成就规则目录》 的表格顺序不是对外契约（registry 可按实现分文件组织），
 	// 但**集合必须完全一致**：不多、不少、不改名。
 	specSet := make(map[string]bool, len(specKeys))
 	for _, key := range specKeys {
@@ -67,7 +67,7 @@ func TestG48RegistryCoversEveryRule(t *testing.T) {
 		}
 		gotSet[key] = true
 		if !specSet[key] {
-			t.Errorf("registry has %q, which appendix G does not define（新增规则必须先改附录 G）", key)
+			t.Errorf("registry has %q, which appendix G does not define（新增规则必须先改《成就规则目录》）", key)
 		}
 	}
 	for _, key := range specKeys {
@@ -137,7 +137,7 @@ func TestPercentileStrictLessAndMinSample(t *testing.T) {
 		t.Fatalf("Percentile(0,10) = %v,%v want 0,true", pct, ok)
 	}
 	// 自己不属于"严格小于自己"的集合，所以真实数据里 lessCount 最大是 total-1；
-	// 100% 不可达（G §0：不得用 (n-1)/n 伪造 100%）。
+	// 100% 不可达（《成就规则目录》：不得用 (n-1)/n 伪造 100%）。
 	if pct, ok := achievement.Percentile(9, 10, 1); !ok || pct >= 100 {
 		t.Fatalf("Percentile(9,10) = %v,%v must be < 100（不得伪造 100%%）", pct, ok)
 	}

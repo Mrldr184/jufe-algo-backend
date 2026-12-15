@@ -1,6 +1,6 @@
 package w5_test
 
-// 文化域（CUL）独立测试：从 08 §2.13/§0.1/§3、07 §3.8 与 private.yaml 的
+// 文化域（CUL）独立测试：从 《文化与公告》、《数据长什么样》 与 private.yaml 的
 // culture 段推导。覆盖审核状态机、置顶上限（含并发）、可见性、互动幂等、
 // 图片安全与荣誉墙展示名/逻辑引用语义。
 
@@ -42,7 +42,7 @@ func patchCulture(t *testing.T, s *w5Stack, userID, articleID string, payload ma
 	return s.doJSON(t, http.MethodPatch, "/api/culture/articles/"+articleID, userID, payload)
 }
 
-// TestCultureReviewStateMachine covers 08 §2.13-1/§3 culture_article:
+// TestCultureReviewStateMachine covers 《文化与公告》 culture_article:
 // student submit -> PENDING; staff direct publish -> PUBLISHED; REJECTED needs a
 // reason (422); illegal transitions are 409; an author edit re-enters review and
 // clears pinned/published_at/reject_reason.
@@ -137,7 +137,7 @@ func TestCultureReviewStateMachine(t *testing.T) {
 		http.StatusForbidden, "PERMISSION_DENIED")
 }
 
-// TestCulturePinnedLimit covers 08 §2.13-2: staff pin <= 3 globally, 4th is 409,
+// TestCulturePinnedLimit covers 《文化与公告》: staff pin <= 3 globally, 4th is 409,
 // and unpinning frees a slot.
 func TestCulturePinnedLimit(t *testing.T) {
 	s := newW5Stack(t)
@@ -212,7 +212,7 @@ func TestCulturePinConcurrency(t *testing.T) {
 	}
 }
 
-// TestCultureVisibility covers private.yaml culture list/detail and 08 §2.13-7:
+// TestCultureVisibility covers private.yaml culture list/detail and 《文化与公告》:
 // non-PUBLISHED is 404 for outsiders (not 403), students cannot query other
 // statuses (403), and category=HONOR is 400.
 func TestCultureVisibility(t *testing.T) {
@@ -253,7 +253,7 @@ func TestCultureVisibility(t *testing.T) {
 	}
 }
 
-// TestCultureInteractionIdempotent covers 08 §2.13-3: PUT/DELETE are idempotent,
+// TestCultureInteractionIdempotent covers 《文化与公告》: PUT/DELETE are idempotent,
 // counters only change once, never go negative, and only PUBLISHED is interactive.
 func TestCultureInteractionIdempotent(t *testing.T) {
 	s := newW5Stack(t)
@@ -307,7 +307,7 @@ func TestCultureInteractionIdempotent(t *testing.T) {
 	}
 }
 
-// TestCultureAssetSecurity covers 08 §2.13-4/8 and private.yaml culture/assets:
+// TestCultureAssetSecurity covers 《文化与公告》/8 and private.yaml culture/assets:
 // 413 size, 415 declared type, 422 spoofed bytes, and the download cache headers
 // with no stored_name leak.
 func TestCultureAssetSecurity(t *testing.T) {
@@ -367,7 +367,7 @@ func TestCultureAssetSecurity(t *testing.T) {
 		http.StatusNotFound, "NOT_FOUND")
 }
 
-// TestCultureHonorMemberAndReferences covers 08 §2.13-5/6 and 07 §3.8:
+// TestCultureHonorMemberAndReferences covers 《文化与公告》/6 and 《数据长什么样》:
 // members resolve through IAM (deleted user -> name null) and archiving a linked
 // HONOR article clears honors.article_id (logical reference, no FK).
 func TestCultureHonorMemberAndReferences(t *testing.T) {

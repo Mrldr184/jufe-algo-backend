@@ -1,6 +1,6 @@
 package arch_test
 
-// Dependency-direction gate for the contest matrix wiring (03 §2.5).
+// Dependency-direction gate for the contest matrix wiring (《代码怎么组织》).
 //
 // G2 already forbids a domain importing another domain's internals but explicitly
 // ALLOWS any domain to import another domain's app package. That is not enough for

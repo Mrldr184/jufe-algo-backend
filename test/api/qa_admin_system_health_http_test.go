@@ -28,7 +28,7 @@ type healthSnapshot struct {
 		Queued int64 `json:"queued"`
 	} `json:"river"`
 	Version string `json:"version"`
-	// Sources 是后台接口独有的追加段（08 §2.7-8）：/healthz 的 body 不带它。
+	// Sources 是后台接口独有的追加段（《数据从哪里来》）：/healthz 的 body 不带它。
 	Sources []struct {
 		Platform         string  `json:"platform"`
 		Status           string  `json:"status"`
@@ -82,8 +82,8 @@ func TestAdminSystemHealthHTTP(t *testing.T) {
 		t.Fatalf("healthy server reported %+v", fromAdmin)
 	}
 
-	// 数据源新鲜度（08 §2.7-8）：后台接口必须带 per-platform 状态；
-	// 未鉴权的 /healthz 不带这一段（它的 body 仍是 08 §2.3 的五个字段）。
+	// 数据源新鲜度（《数据从哪里来》）：后台接口必须带 per-platform 状态；
+	// 未鉴权的 /healthz 不带这一段（它的 body 仍是 《用户与登录》 的五个字段）。
 	if len(fromHealthz.Sources) != 0 {
 		t.Fatalf("/healthz must not carry source readings: %+v", fromHealthz.Sources)
 	}

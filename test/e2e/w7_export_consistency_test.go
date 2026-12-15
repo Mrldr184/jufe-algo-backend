@@ -4,8 +4,8 @@ package e2e_test
 
 // G-25（P2，矩阵 A4/C61）：统计与导出 CSV 的跨面一致性（同一用户 / 同一时间窗）。
 //
-// 规范来源：08 §1（已解决题数/AC 次数/提交次数定义）、08 §2.15-5/6（CSV 只来自
-// 真实提交流水、半开区间 [from_at,to_at)）、private.yaml#postExportJob options、08 §2.10-4。
+// 规范来源：《统计怎么算》（已解决题数/AC 次数/提交次数定义）、《导出》/6（CSV 只来自
+// 真实提交流水、半开区间 [from_at,to_at)）、private.yaml#postExportJob options、《统计怎么算》。
 // 真栈：真二进制 serve + 真 PG + 真 River worker（轮询到 SUCCEEDED 后下载文件）。
 //
 // 断言口径（全部可手算；统计与导出都只认 ojdata.submissions 事实，无派生表）：
@@ -35,7 +35,7 @@ type w7StatWindow struct {
 	Submits   int    `json:"submits"`
 }
 
-// w7ExportCSVRow is one parsed CSV data row (08 §2.15-6 六列).
+// w7ExportCSVRow is one parsed CSV data row (《导出》 六列).
 type w7ExportCSVRow struct {
 	SubmittedAt string
 	Platform    string
@@ -206,7 +206,7 @@ func TestW7StatisticsExportConsistencyG25(t *testing.T) {
 	}
 	for _, row := range windowRows {
 		if row.Platform == "QOJ" && row.ProblemKey == "g25-out" {
-			t.Fatalf("to_at 恰好相等的提交必须被半开区间排除（08 §2.15 options）: %+v", row)
+			t.Fatalf("to_at 恰好相等的提交必须被半开区间排除（《导出》 options）: %+v", row)
 		}
 	}
 	foundBoundaryIn := false

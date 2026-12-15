@@ -110,7 +110,7 @@ func (r *ConversationRepo) Touch(ctx context.Context, id uuid.UUID) error {
 }
 
 // DeleteByUser removes every conversation the user participates in (messages
-// follow the FK cascade) — the CNT Purger path (08 §2.18).
+// follow the FK cascade) — the CNT Purger path (《用户与登录》).
 func (r *ConversationRepo) DeleteByUser(ctx context.Context, userID uuid.UUID) (int64, error) {
 	rows, err := r.q(ctx).DeleteConversationsByUser(ctx, userID)
 	if err != nil {

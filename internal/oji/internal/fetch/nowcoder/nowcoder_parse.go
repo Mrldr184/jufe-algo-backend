@@ -27,7 +27,7 @@ const (
 	// "table.table-hover tbody tr").
 	practiceTableClass = "table-hover"
 	// expectedCells is the legacy-observed column count of the practice page
-	// (the legacy fetcher read these nine cells; 08 §5.1 only states that
+	// (the legacy fetcher read these nine cells; 《数据从哪里来》 only states that
 	// NowCoder has no public JSON).
 	expectedCells = 9
 	// submitTimeLayout is the Asia/Shanghai wall-clock format of a row.

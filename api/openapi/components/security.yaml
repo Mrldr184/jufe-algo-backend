@@ -1,6 +1,6 @@
 # =============================================================================
 # 共享组件：认证与安全（W0-02 完整示例）
-# 口径来源：ADR-001（同源 Cookie 会话 + 双提交 CSRF）、00 §5.4、08 §2.1/§2.8/§2.9。
+# 口径来源：ADR-001（同源 Cookie 会话 + 双提交 CSRF）、《接口怎么走》、《用户与登录》。
 # 三个 scheme：浏览器会话 Cookie、插件 device token Header、插件同步会话 token Header。
 # 约定：公开插件接口不读 Cookie、按精确路径豁免 CSRF；其余私有接口一律 sessionCookie + X-CSRF-Token。
 # =============================================================================
@@ -30,7 +30,7 @@ securitySchemes:
     description: |
       插件同步会话 token：POST /api/plugin/sync-sessions 返回，TTL 30min；仅用于该会话的 pages 上报与状态读取。
 
-      旧 v1 曾用 `X-Jufe-Sync-Session`（greenfield 已作废）；08 §2.9 已定名 `X-Plugin-Session-Token`。
+      旧 v1 曾用 `X-Jufe-Sync-Session`（greenfield 已作废）；《数据从哪里来》 已定名 `X-Plugin-Session-Token`。
 parameters:
   CsrfToken:
     name: X-CSRF-Token

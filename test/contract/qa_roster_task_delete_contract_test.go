@@ -5,9 +5,9 @@ package contract_test
 // 期望来源（只读契约，不 import 任何产品代码、不按实现猜）：
 //   - api/openapi/private.yaml 的 operationId：getRosterStudents / putRosterStudent /
 //     deleteRosterStudent / postRosterClear / deleteTask；
-//   - 00 §5.1（problem+json 与游标页六字段）、§5.3（错误码字典）；
-//   - 08 §2.4（名单管理：400 缺字段/未知字段、404 学号或班级不存在、409 归档班、422 数据矛盾）；
-//   - 01b §6/§7（删除=硬删除：创建者本人或 ADMIN、confirm_title 不符 422、重复删 404、**无 409**）。
+//   - 《接口怎么走》（problem+json 与游标页六字段）（错误码字典）；
+//   - 《班级与名单》（名单管理：400 缺字段/未知字段、404 学号或班级不存在、409 归档班、422 数据矛盾）；
+//   - 01b §6（删除=硬删除：创建者本人或 ADMIN、confirm_title 不符 422、重复删 404、**无 409**）。
 //
 // 每条断言都双向验证：合法样本必须过 schema；反向变异（缺必填 / 多字段 / 错枚举）必须被拒。
 // problem+json 的校验走 contractkit.CheckProblem（RFC 9457 成员 + components/problem.yaml）。
@@ -309,11 +309,11 @@ func TestQADeleteTaskContract(t *testing.T) {
 	broken := []byte(`{"type":"about:blank","title":"Problem","status":404,"detail":"d","instance":"/api/qa","code":"NOT_FOUND"}`)
 	if err := contractkit.CheckProblem(doc, "deleteTask", http.StatusNotFound,
 		http.Header{"Content-Type": []string{"application/problem+json"}}, broken, "NOT_FOUND"); err == nil {
-		t.Error("a problem body without trace_id must be rejected (00 §5.1 #2)")
+		t.Error("a problem body without trace_id must be rejected (《接口怎么走》 #2)")
 	}
 }
 
-// TestQAPutRosterStudentContract pins the whole-row replacement body (08 §2.4).
+// TestQAPutRosterStudentContract pins the whole-row replacement body (《班级与名单》).
 func TestQAPutRosterStudentContract(t *testing.T) {
 	doc := privateSpec(t)
 	op := qaOperation(t, doc, "putRosterStudent", http.MethodPut, "/api/roster-students/{studentId}")
@@ -336,7 +336,7 @@ func TestQAPutRosterStudentContract(t *testing.T) {
 		}
 	}
 	if _, ok := schema.Properties["student_id"]; ok {
-		t.Error("RosterStudentUpdateRequest must not accept student_id (学号不可改, 08 §2.19-2)")
+		t.Error("RosterStudentUpdateRequest must not accept student_id (学号不可改, 《用户与登录》)")
 	}
 
 	valid := `{"name":"张三","college":"信息学院","major":"计算机科学与技术","admin_class_id":"0192f0c4-7a3b-7c4d-8e9f-00000000c001","elective_class_id":null}`
@@ -377,7 +377,7 @@ func TestQADeleteRosterStudentContract(t *testing.T) {
 	qaRequireProblemSample(t, doc, "deleteRosterStudent", http.StatusForbidden, "PERMISSION_DENIED")
 }
 
-// TestQAGetRosterStudentsContract pins the admin browse page (08 §2.4).
+// TestQAGetRosterStudentsContract pins the admin browse page (《班级与名单》).
 func TestQAGetRosterStudentsContract(t *testing.T) {
 	doc := privateSpec(t)
 	op := qaOperation(t, doc, "getRosterStudents", http.MethodGet, "/api/roster-students")
@@ -408,7 +408,7 @@ func TestQAGetRosterStudentsContract(t *testing.T) {
 	// 反向：缺 link 字段 / 带 total / 行缺 claimed 都必须被拒。
 	if err := contractkit.CheckPage("getRosterStudents",
 		[]byte(`{"items":[],"first":"/x","prev":null,"next":null,"last":"/x"}`)); err == nil {
-		t.Error("a page without self must be rejected (00 §5.1 #5)")
+		t.Error("a page without self must be rejected (《接口怎么走》 #5)")
 	}
 	if err := contractkit.CheckPage("getRosterStudents",
 		[]byte(`{"items":[],"self":"/x","first":"/x","prev":null,"next":null,"last":"/x","total":0}`)); err == nil {
@@ -452,7 +452,7 @@ func qaDropMemberFromItem(t *testing.T, pageRaw, member string) []byte {
 	return mutated
 }
 
-// TestQAPostRosterClearContract pins the bulk cleanup (08 §2.4).
+// TestQAPostRosterClearContract pins the bulk cleanup (《班级与名单》).
 func TestQAPostRosterClearContract(t *testing.T) {
 	doc := privateSpec(t)
 	op := qaOperation(t, doc, "postRosterClear", http.MethodPost, "/api/roster-clear")
@@ -485,7 +485,7 @@ func TestQAPostRosterClearContract(t *testing.T) {
 	qaRequireSchemaRejects(t, schema, "an undeclared member", `{"kind":"ADMIN","mode":"DETACH","scope":"ADMIN"}`)
 	qaRequireSchemaRejects(t, schema, "an unknown kind", `{"kind":"ALL","mode":"DETACH"}`)
 	qaRequireSchemaRejects(t, schema, "an unknown mode", `{"kind":"ADMIN","mode":"REPLACE"}`)
-	// keyword 的长度边界在 schema；「trim 后为空白 → 400」是规则层（08 §2.4），HTTP 级另有断言。
+	// keyword 的长度边界在 schema；「trim 后为空白 → 400」是规则层（《班级与名单》），HTTP 级另有断言。
 	qaRequireSchemaAccepts(t, schema, "a 32-character keyword",
 		`{"kind":"ADMIN","mode":"DETACH","keyword":"01234567890123456789012345678901"}`)
 	qaRequireSchemaRejects(t, schema, "a 33-character keyword",

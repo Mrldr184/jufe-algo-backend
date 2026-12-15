@@ -1,6 +1,6 @@
 package app
 
-// Manual roster correction and single-row deletion (08 §2.4).
+// Manual roster correction and single-row deletion (《班级与名单》).
 //
 // These are the "fix one row" half of RosterAdminService: the row is replaced or
 // removed, the claimed account keeps existing and only its membership projection
@@ -15,7 +15,7 @@ import (
 // StudentEdit is the whole-row replacement of a manual correction.
 //
 // The student number is not part of the payload: it is the primary key and can
-// only be corrected by deleting the row and re-importing (08 §2.19-2).
+// only be corrected by deleting the row and re-importing (《用户与登录》).
 type StudentEdit struct {
 	StudentID       string
 	Name            string
@@ -120,7 +120,7 @@ func (s *RosterAdminService) editClass(ctx context.Context, classID, wantType, l
 	return class.ID, nil
 }
 
-// CreateStudent inserts one roster row (POST /api/roster-students, 08 §2.4).
+// CreateStudent inserts one roster row (POST /api/roster-students, 《班级与名单》).
 //
 // Nothing is invented around the row: no account (accounts come from claim
 // registration), no class (a typo must not mint a class), no import log (only a

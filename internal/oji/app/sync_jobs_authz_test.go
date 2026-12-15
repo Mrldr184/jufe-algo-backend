@@ -1,6 +1,6 @@
 package app_test
 
-// 同步作业权限矩阵（08 §0.1）：oj_account.bind/sync 是本人范围；manage_other 仅 ADMIN；
+// 同步作业权限矩阵（《权限与可见性》）：oj_account.bind/sync 是本人范围；manage_other 仅 ADMIN；
 // TEACHER 无 OJ 账号（一律 403）。这组表驱动用例锁定 Create/Get/List 三条路径，
 // 防止再退化为「isStaff 放行助教/教师」。
 

@@ -34,7 +34,7 @@ type CountDistinctACInWindowRow struct {
 	AcCount int64     `json:"ac_count"`
 }
 
-// 窗口为半开 [from_at, to_at)；力扣不在 COUNT 选项内，故这里排除 LEETCODE（08 §2.11-2）。
+// 窗口为半开 [from_at, to_at)；力扣不在 COUNT 选项内，故这里排除 LEETCODE（《任务》）。
 func (q *Queries) CountDistinctACInWindow(ctx context.Context, arg CountDistinctACInWindowParams) ([]CountDistinctACInWindowRow, error) {
 	rows, err := q.db.Query(ctx, countDistinctACInWindow, arg.UserIds, arg.FromAt, arg.ToAt)
 	if err != nil {
@@ -75,7 +75,7 @@ type SolvedKeysRow struct {
 	ProblemKey string    `json:"problem_key"`
 }
 
-// TASK 判定窄读端口（08 §2.11-2 / 06 W4-04）：只读事实表，不写库。
+// TASK 判定窄读端口（《任务》 / 06 W4-04）：只读事实表，不写库。
 // 两个查询都是一次覆盖全部 user_ids 的批量读；repo 层负责空输入短路，不把空数组带进 SQL。
 func (q *Queries) SolvedKeys(ctx context.Context, arg SolvedKeysParams) ([]SolvedKeysRow, error) {
 	rows, err := q.db.Query(ctx, solvedKeys, arg.UserIds, arg.Platform, arg.Keys)

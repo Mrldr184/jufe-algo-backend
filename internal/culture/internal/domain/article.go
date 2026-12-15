@@ -1,12 +1,12 @@
 package domain
 
-// Article is the CUL projection of culture.articles (07 §3.8, 08 §2.13).
+// Article is the CUL projection of culture.articles (《数据长什么样》, 《文化与公告》).
 // It carries no SQL and no HTTP: repo converts rows into this shape and the
 // HTTP adapter converts it into generated contract types.
 
 import "time"
 
-// Article statuses mirror the culture.articles.status CHECK (08 §3).
+// Article statuses mirror the culture.articles.status CHECK (《接口怎么走》).
 const (
 	StatusDraft     = "DRAFT"
 	StatusPending   = "PENDING"
@@ -15,7 +15,7 @@ const (
 	StatusArchived  = "ARCHIVED"
 )
 
-// Categories mirror the culture.articles.category CHECK (08 §2.13 #7).
+// Categories mirror the culture.articles.category CHECK (《文化与公告》 #7).
 const (
 	CategoryNews    = "NEWS"
 	CategoryNote    = "NOTE"
@@ -24,19 +24,19 @@ const (
 	CategoryClub    = "CLUB"
 )
 
-// Content limits (08 §2.13 #8, contract CultureArticleCreateRequest).
+// Content limits (《文化与公告》 #8, contract CultureArticleCreateRequest).
 const (
 	MaxTitleRunes   = 200
 	MaxSummaryRunes = 500
 	MaxContentRunes = 200000
 	MaxTags         = 10
 	MaxTagRunes     = 32
-	// MaxPinnedArticles is the global pin budget (08 §2.13 #2).
+	// MaxPinnedArticles is the global pin budget (《文化与公告》 #2).
 	MaxPinnedArticles = 3
 )
 
 // FavoriteMe is the only accepted value of the list's favorited filter
-// (private.yaml getCultureArticles, 附录 J P12): "my favorites", nothing else.
+// (private.yaml getCultureArticles, 《页面与路由》 P12): "my favorites", nothing else.
 const FavoriteMe = "me"
 
 // Article is the domain projection handed between repo, use cases and HTTP.

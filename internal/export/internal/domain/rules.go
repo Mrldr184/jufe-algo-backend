@@ -1,7 +1,7 @@
 // Package domain holds the EXP export rules: the target/format/package
 // vocabulary, status machine and expiry semantics, authorization predicates and
 // the closed set of boundary errors. No IO, no clock reads, no package state
-// (附录 I §1: 业务规则放纯函数).
+// (《测试怎么做》: 业务规则放纯函数).
 package domain
 
 import (
@@ -14,7 +14,7 @@ import (
 	"jufe-algo/internal/platform/problem"
 )
 
-// TargetType is export.export_jobs.target_type (07 §3.10, 08 §2.15).
+// TargetType is export.export_jobs.target_type (《数据长什么样》, 《导出》).
 type TargetType string
 
 // Target values from the database CHECK constraint.
@@ -94,7 +94,7 @@ func (p PackageFormat) ContentType(f Format) string {
 	return f.ContentType()
 }
 
-// Business limits fixed by 08 §2.15 (DB also pins students 0..300).
+// Business limits fixed by 《导出》 (DB also pins students 0..300).
 const (
 	// MaxStudents is the hard cap on one export's member count.
 	MaxStudents = 300
@@ -102,9 +102,9 @@ const (
 	MaxRows int64 = 200000
 	// FileTTL is the download window after the job reaches a terminal state.
 	FileTTL = 24 * time.Hour
-	// JobRetention keeps the terminal job row after the file window (07 §6).
+	// JobRetention keeps the terminal job row after the file window (《数据长什么样》).
 	JobRetention = 30 * 24 * time.Hour
-	// RateLimit is the per-user creation limit inside RateWindow (08 §2.15 #4).
+	// RateLimit is the per-user creation limit inside RateWindow (《导出》 #4).
 	RateLimit = 10
 	// RateWindow is the rolling window of the creation limit.
 	RateWindow = time.Hour
@@ -196,7 +196,7 @@ func NormalizeOptions(onlyAC bool, from, to *time.Time, platforms []string) (Opt
 	return normalized, nil
 }
 
-// validPlatform accepts exactly the six stored platform values (07 §3.6). The
+// validPlatform accepts exactly the six stored platform values (《数据长什么样》). The
 // stored spelling is UPPER_SNAKE (the database CHECK), which is also the
 // OpenAPI Platform enum, so this table is the contract vocabulary itself.
 func validPlatform(value string) bool {

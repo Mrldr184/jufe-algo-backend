@@ -2,7 +2,7 @@
 
 package e2e_test
 
-// Unix 停机口径：SIGTERM（systemd KillSignal=SIGTERM，见 H §8 / 03 §1.7）。
+// Unix 停机口径：SIGTERM（systemd KillSignal=SIGTERM，见 《本地跑起来》 / 《代码怎么组织》）。
 
 import (
 	"os/exec"

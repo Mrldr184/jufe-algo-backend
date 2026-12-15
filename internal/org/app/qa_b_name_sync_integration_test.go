@@ -1,6 +1,6 @@
 package app_test
 
-// 独立验证（t34）：ADMIN 名单导入同步已认领账号姓名（08 §2.4、ADR-024）。
+// 独立验证（t34）：ADMIN 名单导入同步已认领账号姓名（《班级与名单》、ADR-024）。
 // 期望：ADMIN 导入在同一事务更新 students.name 与 users.name；ELECTIVE 不改姓名；
 // 已软删账号跳过同步；未认领学生没有 users 行可同步。
 

@@ -1,11 +1,11 @@
 package repo
 
-// 绑定关系（bound）判定（08 §2.6 / §2.9-6）：用户在某平台有「可同步的账号」=
+// 绑定关系（bound）判定（《用户与登录》）：用户在某平台有「可同步的账号」=
 // 服务端绑定（oj.platform_accounts）或生效中的浏览器插件授权（oj.plugin_authorizations）。
 // 洛谷 / QOJ 只走插件链路，授权与插件同步从不写 platform_accounts；只看绑定表会把
 // 插件用户判成未绑定，OJD 平台统计的三数随之变 null（本轮重构要修的用户可见症状）。
 //
-// 解绑（08 §2.6-3）在同一事务里删 platform_accounts 与插件四表，撤销授权或令牌
+// 解绑（《用户与登录》）在同一事务里删 platform_accounts 与插件四表，撤销授权或令牌
 // 过期也会让该平台退出 bound；本判定只读事实，不新增状态。
 
 import (

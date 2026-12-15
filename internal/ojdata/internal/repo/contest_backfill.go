@@ -1,6 +1,6 @@
 package repo
 
-// Contest backfill adapter (08 §2.16): maps the candidate/insert queries onto
+// Contest backfill adapter (《数据从哪里来》): maps the candidate/insert queries onto
 // app.ContestBackfillRepo.
 //
 // Candidates are read-only projections. The insert is a guarded insert

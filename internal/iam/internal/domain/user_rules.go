@@ -1,10 +1,10 @@
 package domain
 
 // User account rules shared by registration, profile, admin management and
-// deletion (08 §2.2/§2.3/§2.18/§2.19, 07 §3.2). Pure functions only: no pgx, no
+// deletion (《用户与登录》, 《数据长什么样》). Pure functions only: no pgx, no
 // http, no clock globals.
 //
-// Errors map directly onto problem codes (00 §5.3) so the HTTP adapter never
+// Errors map directly onto problem codes (《接口怎么走》) so the HTTP adapter never
 // re-invents a status: 400 INVALID_ARGUMENT, 403 PERMISSION_DENIED,
 // 404 NOT_FOUND, 409 ALREADY_EXISTS, 422 UNPROCESSABLE.
 
@@ -30,20 +30,20 @@ var (
 	// ErrStudentIDImmutable is the 422 for admin attempts to rewrite student_id.
 	ErrStudentIDImmutable = problem.ErrUnprocessable(
 		"学号不可修改；如需纠正，请删除账号后重建并重新导入名单。")
-	// ErrCannotModifySelf blocks self role/status changes (08 §2.19 #2).
+	// ErrCannotModifySelf blocks self role/status changes (《用户与登录》 #2).
 	ErrCannotModifySelf = problem.ErrForbidden("不能修改自己的角色或状态。")
-	// ErrCannotModifyAdmin blocks changes to another ADMIN (08 §2.19 #2).
+	// ErrCannotModifyAdmin blocks changes to another ADMIN (《用户与登录》 #2).
 	ErrCannotModifyAdmin = problem.ErrForbidden("不能修改其他管理员账号。")
-	// ErrCannotDeleteSelf blocks self-deletion (08 §2.18; 403 on the delete route).
+	// ErrCannotDeleteSelf blocks self-deletion (《用户与登录》; 403 on the delete route).
 	ErrCannotDeleteSelf = problem.ErrForbidden("不能删除自己的账号。")
-	// ErrCannotDeleteAdmin blocks deleting another ADMIN (08 §2.18; 403).
+	// ErrCannotDeleteAdmin blocks deleting another ADMIN (《用户与登录》; 403).
 	ErrCannotDeleteAdmin = problem.ErrForbidden("不能删除其他管理员账号。")
 )
 
-// usernamePattern mirrors the iam.users CHECK constraint (07 §3.2).
+// usernamePattern mirrors the iam.users CHECK constraint (《数据长什么样》).
 var usernamePattern = regexp.MustCompile(`^[A-Za-z0-9_]{3,32}$`)
 
-// Name length bounds from 07 §3.2 (name text 1..64).
+// Name length bounds from 《数据长什么样》 (name text 1..64).
 const (
 	MinNameLen = 1
 	MaxNameLen = 64
@@ -121,7 +121,7 @@ func ValidateAvatarURL(avatarURL string) error {
 	return nil
 }
 
-// CheckAdminTargetRules enforces the protected-target rules of 08 §2.19 #2.
+// CheckAdminTargetRules enforces the protected-target rules of 《用户与登录》 #2.
 //
 //	actorID == targetID                -> 403 (cannot change own role/status)
 //	actorRole == ADMIN && target ADMIN -> 403 (cannot modify another ADMIN)
@@ -143,7 +143,7 @@ func CheckAdminTargetRules(actorID, actorRole, targetID, targetRole string) erro
 
 // CheckStudentIDUnchanged is the 422 guard for PATCH /api/users/{id}.
 //
-// 08 §2.19 #2: 管理员不得改 student_id；纠正学号走删号重建+名单重导. A nil request
+// 《用户与登录》 #2: 管理员不得改 student_id；纠正学号走删号重建+名单重导. A nil request
 // value means "field absent" and is always allowed.
 func CheckStudentIDUnchanged(current *string, requested *string) error {
 	if requested == nil {
@@ -156,6 +156,6 @@ func CheckStudentIDUnchanged(current *string, requested *string) error {
 }
 
 // EnsureAssignableRole prevents promoting an account into ADMIN through the
-// generic role switch without an explicit, audited decision: 08 §2.19 allows
+// generic role switch without an explicit, audited decision: 《用户与登录》 allows
 // the four roles, so ADMIN remains allowed but the caller MUST audit it.
 func EnsureAssignableRole(role string) error { return ValidateRoleInput(role) }

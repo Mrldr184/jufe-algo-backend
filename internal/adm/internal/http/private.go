@@ -1,6 +1,6 @@
 // Package http adapts the ADM use cases to the generated private contract.
 //
-// Handlers are thin by design (03 §1.1): decode -> use case -> response mapping.
+// Handlers are thin by design (《代码怎么组织》): decode -> use case -> response mapping.
 // They never touch SQL and never inspect roles themselves; authorization goes
 // through the single authz policy table and failures are rendered once by the
 // composition root's ErrorEncoder.
@@ -79,7 +79,7 @@ func (h *PrivateHandler) actor(ctx context.Context) (admapp.Actor, error) {
 
 // authorize is the single authorization point for the OPS operations: the
 // operation_logs/config reads and writes use admin.operation_logs_config, the system
-// health read uses admin.system_health (08 §0.1, both ADMIN-only). It runs before any
+// health read uses admin.system_health (《权限与可见性》, both ADMIN-only). It runs before any
 // key or cursor validation so non-admins never learn whether a config key exists.
 func (h *PrivateHandler) authorize(ctx context.Context, action authz.Action) (admapp.Actor, error) {
 	actor, err := h.actor(ctx)

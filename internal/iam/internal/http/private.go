@@ -1,7 +1,7 @@
 package http
 
 // Private (session-bound) IAM endpoints: user administration and one-time
-// password reset (06 W2-06, 08 §2.19). The layer stays thin: decode -> use case
+// password reset (06 W2-06, 《用户与登录》). The layer stays thin: decode -> use case
 // -> generated types. No SQL, no DTO copies (generated types are the DTOs).
 
 import (
@@ -29,7 +29,7 @@ type ProfileUseCase interface {
 	UpdateUsername(ctx context.Context, userID, username string) (app.User, error)
 }
 
-// AdminUseCase is the administrator user-management surface (08 §2.19).
+// AdminUseCase is the administrator user-management surface (《用户与登录》).
 type AdminUseCase interface {
 	List(ctx context.Context, actor authz.Principal, filter app.ListFilter) (app.UserPage, error)
 	UpdateRoleStatus(ctx context.Context, actor authz.Principal, targetID, role, status string) (app.User, error)
@@ -39,7 +39,7 @@ type AdminUseCase interface {
 // PrivateHandler implements the private StrictServerInterface user operations.
 // It intentionally declares only the five IAM methods: cmd/server embeds it next
 // to the ORG handler so the composite satisfies the generated interface
-// (附录 H §4-3 嵌入式复合), instead of filling unowned operations with stubs.
+// (《本地跑起来》 嵌入式复合), instead of filling unowned operations with stubs.
 type PrivateHandler struct {
 	sessions SessionReader
 	users    UserReader
@@ -57,7 +57,7 @@ func NewPrivateHandler(sessions SessionReader, users UserReader, profile Profile
 		deletion: deletion, classes: classes, clock: clk}
 }
 
-// GetUsers lists users for staff (08 §2.19).
+// GetUsers lists users for staff (《用户与登录》).
 func (h *PrivateHandler) GetUsers(ctx context.Context, request privateapi.GetUsersRequestObject) (privateapi.GetUsersResponseObject, error) {
 	actor, err := h.actor(ctx)
 	if err != nil {
@@ -78,7 +78,7 @@ func (h *PrivateHandler) GetUsers(ctx context.Context, request privateapi.GetUse
 	return privateapi.GetUsers200JSONResponse(h.usersPage(request.Params, limit, filter, items, page.NextCursor)), nil
 }
 
-// GetUser returns one user; self always, others need staff read (08 §0.1).
+// GetUser returns one user; self always, others need staff read (《权限与可见性》).
 func (h *PrivateHandler) GetUser(ctx context.Context, request privateapi.GetUserRequestObject) (privateapi.GetUserResponseObject, error) {
 	actor, actorUser, err := h.actorAndUser(ctx)
 	if err != nil {
@@ -103,7 +103,7 @@ func (h *PrivateHandler) GetUser(ctx context.Context, request privateapi.GetUser
 
 // PatchUser applies self profile edits or administrator role/status changes.
 //
-// Rules (08 §2.19): student_id is immutable (422), nobody may change their own
+// Rules (《用户与登录》): student_id is immutable (422), nobody may change their own
 // role/status (403), and non-admin callers may only edit themselves (403).
 func (h *PrivateHandler) PatchUser(ctx context.Context, request privateapi.PatchUserRequestObject) (privateapi.PatchUserResponseObject, error) {
 	actor, actorUser, err := h.actorAndUser(ctx)
@@ -134,7 +134,7 @@ func (h *PrivateHandler) PatchUser(ctx context.Context, request privateapi.Patch
 
 // applyPatch routes the patch to the owning use case.
 //
-// Rules (08 §2.19): username is self-service only (ADMIN cannot rename others);
+// Rules (《用户与登录》): username is self-service only (ADMIN cannot rename others);
 // role/status are ADMIN-only and never self-editable; name/email are not part of
 // the request anymore (the strict boundary rejects them with 400 INVALID_ARGUMENT).
 func (h *PrivateHandler) applyPatch(ctx context.Context, actor authz.Principal, actorUser, target app.User, body privateapi.UserPatchRequest) (app.User, error) {
@@ -155,7 +155,7 @@ func (h *PrivateHandler) applyPatch(ctx context.Context, actor authz.Principal, 
 	return target, nil
 }
 
-// PostUserPasswordReset issues a one-time temporary password (08 §2.19).
+// PostUserPasswordReset issues a one-time temporary password (《用户与登录》).
 func (h *PrivateHandler) PostUserPasswordReset(ctx context.Context, request privateapi.PostUserPasswordResetRequestObject) (privateapi.PostUserPasswordResetResponseObject, error) {
 	actor, err := h.actor(ctx)
 	if err != nil {

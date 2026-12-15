@@ -4,7 +4,7 @@ package app_test
 
 // P0 端到端（app 层，真 PostgreSQL）：授权码 → claim → PKCE token 交换。
 // 锁定 pluginFromRow 必须带回 Challenge/CodeHash/ClaimCodeHash；否则合法
-// code + 正确 verifier 的 Exchange 会因 Challenge 为空而恒 422（08 §2.8-2）。
+// code + 正确 verifier 的 Exchange 会因 Challenge 为空而恒 422（《数据从哪里来》）。
 
 import (
 	"errors"

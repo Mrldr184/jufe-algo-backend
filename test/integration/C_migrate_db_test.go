@@ -3,9 +3,9 @@
 package integration_test
 
 // Group C (integration tier) — migrate CLI against real PostgreSQL.
-// Spec: task-20 acceptance c/d/e + 07 §5 (single goose directory) + 06 W0-15
+// Spec: task-20 acceptance c/d/e + 《数据长什么样》 (single goose directory) + 06 W0-15
 // ("空库一次建齐 12 schema / 44 表 + 2 本域只读视图"；不建跨域只读视图（ADR-019），
-// ojdata 读模型视图见 ADR-029) + H §7.4 (empty/duplicate runs).
+// ojdata 读模型视图见 ADR-029) + 《本地跑起来》 (empty/duplicate runs).
 
 import (
 	"os"
@@ -62,12 +62,12 @@ func TestMigrateFreshDatabaseAppliesBaseline(t *testing.T) {
 	if tables != 44 {
 		t.Fatalf("business table count = %d, want 44 (07:14：00005 删 3 张派生表、加 1 张平台快照表；00006 加 oj.source_health)", tables)
 	}
-	// 07 §5.2: "部署 jufe-algo migrate：goose up → River migrate → 校验 schema 版本".
+	// 《数据长什么样》: "部署 jufe-algo migrate：goose up → River migrate → 校验 schema 版本".
 	// So after the migrate command the river schema MUST hold the River-managed tables
 	// (they come from rivermigrate, not from the hand-written baseline DDL — 07:296).
 	riverTables := stringSet(t, conn, "SELECT tablename FROM pg_tables WHERE schemaname = 'river'")
 	if len(riverTables) == 0 {
-		t.Fatalf("river schema is empty after migrate; 07 §5.2 requires goose up → River migrate")
+		t.Fatalf("river schema is empty after migrate; 《数据长什么样》 requires goose up → River migrate")
 	}
 	for name := range riverTables {
 		if !riverManagedTables[name] {

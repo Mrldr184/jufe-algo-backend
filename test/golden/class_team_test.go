@@ -1,6 +1,6 @@
 package golden_test
 
-// W3b-07 — class/team statistics golden tests (08 §1.2 class_detail/team_stats).
+// W3b-07 — class/team statistics golden tests (《统计怎么算》 class_detail/team_stats).
 //
 // The 365-point class series is compared in full: fixed length, ascending dates,
 // zero fill, LeetCode excluded (availability declares it), and the per-class

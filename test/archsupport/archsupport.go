@@ -1,5 +1,5 @@
 // Package archsupport provides the single implementation of the W1-B22/B28
-// architecture-gate helpers (03 §3.3 G1~G6, ADR-019, 附录 I §1/§6).
+// architecture-gate helpers (《测试怎么做》 G1~G6, ADR-019, 《测试怎么做》).
 //
 // It is imported only by *_test packages under test/ (test/hygiene and test/arch),
 // so the 400/60/time.Now/init rules have exactly one implementation instead of one
@@ -7,7 +7,7 @@
 // decides whether a finding is a test failure.
 //
 // The package lives under test/ on purpose: it is test infrastructure, never linked
-// into the production binary (附录 I §3.2「testkit 只允许测试 import」).
+// into the production binary (《测试怎么做》「testkit 只允许测试 import」).
 package archsupport
 
 import (
@@ -23,7 +23,7 @@ import (
 
 // GeneratedPrefixes are repository-relative paths holding generated code. They are
 // excluded from every hand-written budget because no human may edit them
-// (附录 I §2 #1「生成代码不手改」). Each entry carries its reason for reviewability.
+// (《测试怎么做》 #1「生成代码不手改」). Each entry carries its reason for reviewability.
 var GeneratedPrefixes = []struct{ Prefix, Why string }{
 	{"api/gen/", "oapi-codegen strict-server 产物，由 api/openapi 生成（人不可手改）"},
 	{"internal/platform/internal/repo/db/", "sqlc 生成（db/schema → Go），人不可手改"},
@@ -158,18 +158,18 @@ func Parse(fset *token.FileSet, file File) (*ast.File, error) {
 	return parsed, nil
 }
 
-// LongFiles reports files longer than limit physical lines (附录 I:22).
+// LongFiles reports files longer than limit physical lines (《测试怎么做》:22).
 func LongFiles(files []File, limit int) []Finding {
 	var findings []Finding
 	for _, file := range files {
 		if lines := FileLineCount(file.Src); lines > limit {
-			findings = append(findings, Finding{RelPath: file.RelPath, Message: fmt.Sprintf("file has %d lines, limit %d (附录 I §1 单文件行数)", lines, limit)})
+			findings = append(findings, Finding{RelPath: file.RelPath, Message: fmt.Sprintf("file has %d lines, limit %d (《测试怎么做》 单文件行数)", lines, limit)})
 		}
 	}
 	return findings
 }
 
-// LongFuncs reports functions longer than limit lines (附录 I:18).
+// LongFuncs reports functions longer than limit lines (《测试怎么做》:18).
 func LongFuncs(fset *token.FileSet, files []File, limit int) ([]Finding, error) {
 	var findings []Finding
 	for _, file := range files {
@@ -188,7 +188,7 @@ func LongFuncs(fset *token.FileSet, files []File, limit int) ([]Finding, error) 
 				findings = append(findings, Finding{
 					RelPath: file.RelPath,
 					Line:    start,
-					Message: fmt.Sprintf("func %s is %d lines, limit %d (附录 I §1 单函数行数)", fn.Name.Name, length, limit),
+					Message: fmt.Sprintf("func %s is %d lines, limit %d (《测试怎么做》 单函数行数)", fn.Name.Name, length, limit),
 				})
 			}
 		}
@@ -197,7 +197,7 @@ func LongFuncs(fset *token.FileSet, files []File, limit int) ([]Finding, error) 
 }
 
 // HTTPHandlers returns the declarations that look like HTTP handlers: any function
-// whose parameters include http.ResponseWriter (附录 I:23 handler ≤80 行).
+// whose parameters include http.ResponseWriter (《测试怎么做》:23 handler ≤80 行).
 func HTTPHandlers(fset *token.FileSet, files []File) ([]handlerDecl, error) {
 	var out []handlerDecl
 	for _, file := range files {
@@ -231,7 +231,7 @@ type handlerDecl struct {
 	Lines   int
 }
 
-// LongHandlers reports HTTP handlers longer than limit lines (附录 I:23).
+// LongHandlers reports HTTP handlers longer than limit lines (《测试怎么做》:23).
 func LongHandlers(fset *token.FileSet, files []File, limit int) ([]Finding, error) {
 	handlers, err := HTTPHandlers(fset, files)
 	if err != nil {
@@ -243,7 +243,7 @@ func LongHandlers(fset *token.FileSet, files []File, limit int) ([]Finding, erro
 			findings = append(findings, Finding{
 				RelPath: handler.RelPath,
 				Line:    handler.Line,
-				Message: fmt.Sprintf("handler %s is %d lines, limit %d (附录 I §1 handler 行数)", handler.Name, handler.Lines, limit),
+				Message: fmt.Sprintf("handler %s is %d lines, limit %d (《测试怎么做》 handler 行数)", handler.Name, handler.Lines, limit),
 			})
 		}
 	}
@@ -300,7 +300,7 @@ func TimeNowCalls(fset *token.FileSet, files []File) ([]Finding, error) {
 				findings = append(findings, Finding{
 					RelPath: file.RelPath,
 					Line:    fset.Position(call.Pos()).Line,
-					Message: "calls time.Now(); inject a clock instead (00 §3.2 #9, 附录 I, H §10 #8)",
+					Message: "calls time.Now(); inject a clock instead (《代码怎么组织》 #9, 《测试怎么做》, 《本地跑起来》 #8)",
 				})
 			}
 			return true
@@ -309,7 +309,7 @@ func TimeNowCalls(fset *token.FileSet, files []File) ([]Finding, error) {
 	return findings, nil
 }
 
-// InitFuncs reports forbidden package init() declarations (附录 I:25).
+// InitFuncs reports forbidden package init() declarations (《测试怎么做》:25).
 func InitFuncs(fset *token.FileSet, files []File) ([]Finding, error) {
 	var findings []Finding
 	for _, file := range files {
@@ -323,7 +323,7 @@ func InitFuncs(fset *token.FileSet, files []File) ([]Finding, error) {
 				continue
 			}
 			if fn.Name.Name == "init" {
-				findings = append(findings, Finding{RelPath: file.RelPath, Line: fset.Position(fn.Pos()).Line, Message: "declares func init(); package-level mutable state is forbidden (附录 I §1)"})
+				findings = append(findings, Finding{RelPath: file.RelPath, Line: fset.Position(fn.Pos()).Line, Message: "declares func init(); package-level mutable state is forbidden (《测试怎么做》)"})
 			}
 		}
 	}
@@ -345,7 +345,7 @@ func Imports(fset *token.FileSet, file File) ([]string, error) {
 
 // MainEntryPrefixes lists where func main is legitimate.
 //
-//   - cmd/server/ — the single composition root (G6 / 00 §3.3).
+//   - cmd/server/ — the single composition root (G6 / 《代码怎么组织》).
 //   - cmd/seed/   — a standalone CLI entry point for deployments that bootstrap the
 //     ADMIN out-of-band; internal/adm/seed is the shared implementation, so it is a
 //     legitimate second binary, not a second composition root.
@@ -385,7 +385,7 @@ func MainFuncs(fset *token.FileSet, files []File) ([]Finding, error) {
 	return findings, nil
 }
 
-// ───────────────────────── W1-B22/B28 gates (03 §3.3 G1~G5) ─────────────────────────
+// ───────────────────────── W1-B22/B28 gates (《测试怎么做》 G1~G5) ─────────────────────────
 
 // SQLCEntry is one sqlc "sql:" list item, restricted to the fields the G1 gate needs.
 type SQLCEntry struct {
@@ -603,7 +603,7 @@ func DomainOf(relPath string) string {
 }
 
 // SharedPurePackages are the narrow, dependency-free packages that sit OUTSIDE the
-// domain/schema model (03 §2, extended by the W2 student-ID decision) and may therefore
+// domain/schema model (《代码怎么组织》, extended by the W2 student-ID decision) and may therefore
 // be imported by any domain.
 //
 // Why they are exceptions, and why the set must stay tiny:
@@ -619,7 +619,7 @@ func DomainOf(relPath string) string {
 // is a reviewed design decision, and TestG2Violation* prove the gate still bites for
 // anything outside the set.
 var SharedPurePackages = map[string]bool{
-	"ojkit":     true, // platform enum / problem-key canonicalisation / link parsing (03 §2)
+	"ojkit":     true, // platform enum / problem-key canonicalisation / link parsing (《代码怎么组织》)
 	"studentid": true, // 7<->10 位学号归一与校验，IAM 与 ORG 共用（Q1 裁决抽包）
 }
 
@@ -751,7 +751,7 @@ func renderExpr(expr ast.Expr) string {
 }
 
 // FileOwnershipRules maps a path constant to the packages allowed to reference it
-// (03:288 G5). platform/config is the single env surface (H §6), so it may name both.
+// (03:288 G5). platform/config is the single env surface (《本地跑起来》), so it may name both.
 //
 // cmd/server is in the allowlist for the CONFIG FIELD names only: the composition
 // root receives the configured directory and must hand it to the owning domain
@@ -865,10 +865,10 @@ func CheckRouting(root string) ([]Finding, error) {
 			return nil, err
 		}
 		// public.yaml must be non-empty (the auth operations live there);
-		// an empty public spec would make this gate blind (00 §5.1).
+		// an empty public spec would make this gate blind (《接口怎么走》).
 		if name == "public" && len(summary.Paths) == 0 {
 			findings = append(findings, Finding{RelPath: "api/openapi/public.yaml",
-				Message: "public spec declares no path — the gate would be blind (00 §5.1)"})
+				Message: "public spec declares no path — the gate would be blind (《接口怎么走》)"})
 		}
 		specs = append(specs, summary)
 
@@ -899,7 +899,7 @@ func CheckRouting(root string) ([]Finding, error) {
 	for _, spec := range specs {
 		for _, operationID := range spec.OperationIDs {
 			if operationID == "" {
-				findings = append(findings, Finding{RelPath: "api/openapi/" + spec.Name + ".yaml", Message: "operation without an operationId; every operation must declare a stable one (00 §5.1)"})
+				findings = append(findings, Finding{RelPath: "api/openapi/" + spec.Name + ".yaml", Message: "operation without an operationId; every operation must declare a stable one (《接口怎么走》)"})
 				continue
 			}
 			if owner, duplicate := seenOperation[operationID]; duplicate {

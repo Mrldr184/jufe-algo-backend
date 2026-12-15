@@ -1,6 +1,6 @@
 package domain
 
-// 插件同步会话的纯规则（W3d 切片 B；08 §2.9）。
+// 插件同步会话的纯规则（W3d 切片 B；《数据从哪里来》）。
 //
 // 不 import pgx/http/river：只做限额、摘要、页序/重扫、完成判定等可单测的纯函数。
 // restart 的可持久化状态在分页回执（plugin_sync_pages.restart），不在 sessions 表；
@@ -17,7 +17,7 @@ import (
 	"jufe-algo/internal/platform/problem"
 )
 
-// 平台硬上限（08 §2.9 / OpenAPI PluginSyncLimits）。
+// 平台硬上限（《数据从哪里来》 / OpenAPI PluginSyncLimits）。
 const (
 	PluginLuoguPerPage    = 20
 	PluginLuoguMaxPages   = 500
@@ -61,7 +61,7 @@ const (
 	PluginSyncTerminationPageLimit       = "page_limit"
 	PluginSyncTerminationRecordLimit     = "record_limit"
 	// PluginSyncTerminationExpired 是 TTL 过期清理写 run.completion_reason 的终态原因
-	// （08 §2.9-4：会话 30 分钟 TTL；会话过期后不允许留下 RUNNING 的运行审计行）。
+	// （《数据从哪里来》：会话 30 分钟 TTL；会话过期后不允许留下 RUNNING 的运行审计行）。
 	PluginSyncTerminationExpired = "expired"
 )
 
@@ -202,7 +202,7 @@ func CheckPluginSyncPage(state PluginSyncPageState, in PluginSyncPageInput) (Plu
 	return outcome, nil
 }
 
-// PluginSyncComplete 按 08 §2.9 判定完成：has_next=false 优先 remote_end；
+// PluginSyncComplete 按 《数据从哪里来》 判定完成：has_next=false 优先 remote_end；
 // 否则 remote_count>0 且累计 records>=remote_count 时 remote_count。
 func PluginSyncComplete(remoteCount, recordsReceived int64, hasNext bool) (bool, string) {
 	if !hasNext {

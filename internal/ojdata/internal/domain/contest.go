@@ -1,6 +1,6 @@
 package domain
 
-// Contest/calendar/ranking pure rules (08 §2.16/§2.20, 07 §3.6).
+// Contest/calendar/ranking pure rules (《数据从哪里来》, 《数据长什么样》).
 
 import (
 	"strings"

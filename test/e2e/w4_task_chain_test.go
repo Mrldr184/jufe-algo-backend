@@ -2,14 +2,14 @@
 
 package e2e_test
 
-// 链路①（08 §2.11 / §6-3）：教师建任务（PROBLEM + COUNT + MANUAL，201+Location）
+// 链路①（《任务》）：教师建任务（PROBLEM + COUNT + MANUAL，201+Location）
 //   → 学生列表/详情可见且红点=1 → 写 AC 事实 → 判定（三种题项）
 //   → 助教人工确认/撤销 → 教师 statistics 完成率与 DB 事实一致
 //   → 归档后 statistics/progress/target-summary 只读快照（归档后写新 AC 也不变）
 //   → 负例：非 MANUAL 项确认 422、学生看统计 403、学生归档 403、归档后确认 409、重复归档 409。
 //
 // 夹具与「黄金值」推导：
-//   · 行政班 C（成员=学生甲乙），任务窗口 [now-7d, now-24h)（ACTIVE 但已过期，覆盖 08 §2.11-9）；
+//   · 行政班 C（成员=学生甲乙），任务窗口 [now-7d, now-24h)（ACTIVE 但已过期，覆盖 《任务》）；
 //   · PROBLEM(CODEFORCES 1845-A)：甲乙都有「布置前 AC」→ 2 人完成；
 //   · COUNT 2 题：甲窗口内 w4-a/w4-b（重复 AC 去重、端点/verdict 反例各一条）→ 完成；
 //     乙只有 start-1s 与 due（右开）两行 → 0 题，端点若写错会凑到 2 而改变完成人数（可判别）；
@@ -23,7 +23,7 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// 链路①：教师建任务 → 学生完成 → 判定 → 统计（08 §2.11 / §6-3）
+// 链路①：教师建任务 → 学生完成 → 判定 → 统计（《任务》）
 // ---------------------------------------------------------------------------
 
 func TestW4TaskChain(t *testing.T) {
@@ -39,12 +39,12 @@ func TestW4TaskChain(t *testing.T) {
 	assistantCSRF := assistant.login("w4_assistant", w4Password)
 
 	// 任务窗口刻意放在过去：任务仍是 ACTIVE（未归档），但 COUNT 窗口已关闭，
-	// 用来覆盖 08 §2.11-9「过期只标记、不隐藏；COUNT 窗口固定 [start_at,due_at)」。
+	// 用来覆盖 《任务》「过期只标记、不隐藏；COUNT 窗口固定 [start_at,due_at)」。
 	now := time.Now().UTC().Truncate(time.Second)
 	start := now.Add(-7 * 24 * time.Hour)
 	due := now.Add(-24 * time.Hour)
 
-	// ---- 段 1：教师 POST /api/tasks → 201 + Location（08 §2.11-1）------------
+	// ---- 段 1：教师 POST /api/tasks → 201 + Location（《任务》）------------
 	createBody := w4CreateTaskRequest{
 		Title:       "W4-E2E · 三种题项任务",
 		Description: "链路①：教师建任务 → 学生完成 → 判定 → 统计",
@@ -85,7 +85,7 @@ func TestW4TaskChain(t *testing.T) {
 		t.Fatalf("PROBLEM 项形态错误: %+v", problemItem)
 	}
 	if problemItem.TargetCount != nil || problemItem.ManualTitle != nil {
-		t.Fatalf("PROBLEM 项不得带 target_count/manual_title（07 §3.7 形态互斥）")
+		t.Fatalf("PROBLEM 项不得带 target_count/manual_title（《数据长什么样》 形态互斥）")
 	}
 	if countItem.TargetCount == nil || *countItem.TargetCount != 2 || countItem.ProblemKey != nil {
 		t.Fatalf("COUNT 项形态错误: %+v", countItem)
@@ -94,7 +94,7 @@ func TestW4TaskChain(t *testing.T) {
 		t.Fatalf("MANUAL 项形态错误: %+v", manualItem)
 	}
 
-	// ---- 段 2：学生列表/详情可见 + 红点=1（08 §2.11-1/8、R-W4-11）------------
+	// ---- 段 2：学生列表/详情可见 + 红点=1（《任务》/8、R-W4-11）------------
 	status, listHeaders, payload := studentOne.request(http.MethodGet, "/api/tasks", nil, "")
 	requireW4Status(t, status, payload, http.StatusOK, "GET /api/tasks (student)")
 	assertW4Schema(t, "getTasks", status, listHeaders, payload)
@@ -118,7 +118,7 @@ func TestW4TaskChain(t *testing.T) {
 	badge := decodeW4JSON[taskBadgeJSON](t, badgePayload)
 	requireW4Equal(t, badge.UnfinishedCount, 1, "别人布置给我且未完成 → 任务红点=1（R-W4-11）")
 
-	// 成员按当前班级实时解析（08 §2.11-3）：行政班 2 人，与 DB 事实一致。
+	// 成员按当前班级实时解析（《任务》）：行政班 2 人，与 DB 事实一致。
 	progressHeaders, progressPayload := w4MustOK(t, studentOne, http.MethodGet,
 		"/api/tasks/"+created.ID+"/progress")
 	assertW4Schema(t, "getTaskProgress", http.StatusOK, progressHeaders, progressPayload)
@@ -140,7 +140,7 @@ func TestW4TaskChain(t *testing.T) {
 		}
 	}
 
-	// ---- 段 3：写 OJ 事实 → 三种题项判定（08 §2.11-2 / 08 §1 task_window_ac）-----
+	// ---- 段 3：写 OJ 事实 → 三种题项判定（《任务》 / 《统计怎么算》 task_window_ac）-----
 	//
 	// PROBLEM（指定题）：生涯 AC，布置前 AC 也算 → 学生甲乙都写 1845-A。
 	// COUNT（刷题量）：窗口 [start_at, due_at)，distinct(platform,problem_key)，排除力扣。
@@ -166,7 +166,7 @@ func TestW4TaskChain(t *testing.T) {
 	requireW4Equal(t, two.Done, 1, "学生乙只完成 PROBLEM（COUNT 端点外不计，1/3）")
 	requireW4Equal(t, progress.Totals.Done, 0, "缺 MANUAL 时无人完成全部题项")
 
-	// ---- 段 4：助教人工确认/撤销（08 §2.11-2「MANUAL 存在即完成；人工优先，撤销回自动」）----
+	// ---- 段 4：助教人工确认/撤销（《任务》「MANUAL 存在即完成；人工优先，撤销回自动」）----
 	checkURL := "/api/tasks/" + created.ID + "/checks"
 	result := decodeW4JSON[checkResultJSON](t, w4MustStatus(t, assistant, http.MethodPost, checkURL, map[string]any{
 		"item_id": manualItem.ID, "user_id": fx.studentOne, "checked": true,
@@ -198,7 +198,7 @@ func TestW4TaskChain(t *testing.T) {
 	requireW4Equal(t, w4DBCount(t, conn, `SELECT count(*) FROM task.task_checks WHERE task_id = $1::uuid`,
 		created.ID), 2, "DB 事实：task_checks 两行")
 
-	// 教师统计与 DB 事实一致（08 §2.11-5）：2 成员、1 人全完成、完成率 50%；
+	// 教师统计与 DB 事实一致（《任务》）：2 成员、1 人全完成、完成率 50%；
 	// 题项级完成数：PROBLEM 2 人（都布置前 AC）、COUNT 1 人、MANUAL 2 人。
 	statsHeaders, statsPayload := w4MustOK(t, teacher, http.MethodGet,
 		"/api/tasks/"+created.ID+"/statistics")
@@ -212,14 +212,14 @@ func TestW4TaskChain(t *testing.T) {
 	requireW4Equal(t, w4ItemStat(t, statistics, countItem.ID).DoneCount, 1, "COUNT 完成人数（端点外不计）")
 	requireW4Equal(t, w4ItemStat(t, statistics, manualItem.ID).DoneCount, 2, "MANUAL 完成人数")
 
-	// 负例 1：非 MANUAL 项不接受人工确认 → 422 UNPROCESSABLE（08 §2.11-2 / R-W4-10）。
+	// 负例 1：非 MANUAL 项不接受人工确认 → 422 UNPROCESSABLE（《任务》 / R-W4-10）。
 	w4RequireProblem(t, assistant, http.MethodPost, checkURL, map[string]any{
 		"item_id": problemItem.ID, "user_id": fx.studentOne, "checked": true,
 	}, assistantCSRF, http.StatusUnprocessableEntity, "UNPROCESSABLE")
-	// 负例 2：学生不能看统计 → 403 PERMISSION_DENIED（08 §0.1 task.stats_export）。
+	// 负例 2：学生不能看统计 → 403 PERMISSION_DENIED（《权限与可见性》 task.stats_export）。
 	w4RequireProblem(t, studentOne, http.MethodGet, "/api/tasks/"+created.ID+"/statistics", nil, "",
 		http.StatusForbidden, "PERMISSION_DENIED")
-	// 负例 3：学生不能归档别人的任务 → 403 PERMISSION_DENIED（08 §0.1 task.update_archive）。
+	// 负例 3：学生不能归档别人的任务 → 403 PERMISSION_DENIED（《权限与可见性》 task.update_archive）。
 	w4RequireProblem(t, studentOne, http.MethodPost, "/api/tasks/"+created.ID+"/archive", nil, studentOneCSRF,
 		http.StatusForbidden, "PERMISSION_DENIED")
 
@@ -244,7 +244,7 @@ func TestW4TaskChain(t *testing.T) {
 		"item_id": manualItem.ID, "user_id": fx.studentOne, "checked": true,
 	}, assistantCSRF)
 
-	// ---- 段 5：归档 = 冻结快照（08 §2.11-4 / R-W4-4、§6-3「ARCHIVED 统计=快照」）----
+	// ---- 段 5：归档 = 冻结快照（《任务》 / R-W4-4「ARCHIVED 统计=快照」）----
 	archived := decodeW4JSON[taskJSON](t, w4MustStatus(t, teacher, http.MethodPost,
 		"/api/tasks/"+created.ID+"/archive", nil, teacherCSRF))
 	requireW4Equal(t, archived.Status, "ARCHIVED", "归档后状态")
@@ -253,7 +253,7 @@ func TestW4TaskChain(t *testing.T) {
 	}
 	requireW4Equal(t, w4DBCount(t, conn, `SELECT count(*) FROM task.task_archives WHERE task_id = $1::uuid`,
 		created.ID), 1, "DB 事实：归档快照一行")
-	// 重复归档 / 归档后人工确认 → 409 FAILED_PRECONDITION（08 §3 状态机、R-W4-5）。
+	// 重复归档 / 归档后人工确认 → 409 FAILED_PRECONDITION（《接口怎么走》 状态机、R-W4-5）。
 	w4RequireProblem(t, teacher, http.MethodPost, "/api/tasks/"+created.ID+"/archive", nil, teacherCSRF,
 		http.StatusConflict, "FAILED_PRECONDITION")
 	w4RequireProblem(t, assistant, http.MethodPost, checkURL, map[string]any{
@@ -300,13 +300,13 @@ func TestW4TaskChain(t *testing.T) {
 	if archivedDetail.MyCompleted == nil || !*archivedDetail.MyCompleted {
 		t.Fatalf("归档快照里学生甲已全部完成，my_completed 必须为 true")
 	}
-	// 归档任务进不了默认列表与红点（08 §2.11-4/8）。
+	// 归档任务进不了默认列表与红点（《任务》/8）。
 	activePage := decodeW4JSON[tasksPageJSON](t, w4MustStatus(t, studentOne, http.MethodGet, "/api/tasks", nil, ""))
 	requireW4Equal(t, len(activePage.Items), 0, "默认 ACTIVE 列表不得包含归档任务")
 	badge = decodeW4JSON[taskBadgeJSON](t, w4MustStatus(t, studentOne, http.MethodGet, "/api/task-badge-counts", nil, ""))
 	requireW4Equal(t, badge.UnfinishedCount, 0, "归档任务不计入红点")
 
-	// 对象任务汇总只回计数、且读快照（08 §2.11-6 / B7）：教师可见；成员也可读。
+	// 对象任务汇总只回计数、且读快照（《任务》 / B7）：教师可见；成员也可读。
 	summaryHeaders, summaryPayload := w4MustOK(t, teacher, http.MethodGet,
 		"/api/task-targets/CLASS/"+fx.classAdmin+"/summary?status=ALL")
 	assertW4Schema(t, "getTaskTargetSummary", http.StatusOK, summaryHeaders, summaryPayload)

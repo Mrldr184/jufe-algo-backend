@@ -2,7 +2,7 @@
 // responses against the repository OpenAPI document with kin-openapi (schema
 // level), and provides the project-wide RFC 9457 problem + cursor Page assertions.
 //
-// Design rules (06 W1-B24 / 04 §5 / 00 §5):
+// Design rules (06 W1-B24 / 《测试怎么做》 / 《接口怎么走》):
 //   - Every failure reports operationId, request path, status and a body snippet,
 //     so a red CI build points straight at the offending endpoint.
 //   - Check* functions return error (pure, testable); Assert* functions report on a
@@ -110,7 +110,7 @@ func FindOperation(doc *openapi3.T, operationID string) (*OperationRef, error) {
 			names = append(names, f.Method+" "+f.Path)
 		}
 		sort.Strings(names)
-		return nil, fmt.Errorf("contractkit: operationId %q is ambiguous (%s); 00 §5 requires unique operationId", operationID, strings.Join(names, ", "))
+		return nil, fmt.Errorf("contractkit: operationId %q is ambiguous (%s); 《接口怎么走》 requires unique operationId", operationID, strings.Join(names, ", "))
 	}
 }
 
@@ -253,7 +253,7 @@ func ProblemSchema(doc *openapi3.T) (*openapi3.Schema, error) {
 	return nil, errors.New("contractkit: no application/problem+json schema found in spec")
 }
 
-// requiredProblemMembers are the RFC 9457 members fixed by 00 §5.1 #2 plus the
+// requiredProblemMembers are the RFC 9457 members fixed by 《接口怎么走》 #2 plus the
 // project extension members (code/trace_id). detail/instance are listed as
 // required by the project contract even though RFC 9457 marks them optional.
 var requiredProblemMembers = []string{"type", "title", "status", "detail", "instance", "code", "trace_id"}
@@ -264,7 +264,7 @@ var requiredProblemMembers = []string{"type", "title", "status", "detail", "inst
 func CheckProblem(doc *openapi3.T, operationID string, status int, header http.Header, body []byte, wantCode string) error {
 	actualCT := mediaType(header.Get("Content-Type"))
 	if actualCT != "application/problem+json" {
-		return fmt.Errorf("operationId=%s: Content-Type = %q, want application/problem+json (00 §5.1 #2); body: %s",
+		return fmt.Errorf("operationId=%s: Content-Type = %q, want application/problem+json (《接口怎么走》 #2); body: %s",
 			operationID, actualCT, snippet(body))
 	}
 	value, err := decodeJSON(body)
@@ -278,7 +278,7 @@ func CheckProblem(doc *openapi3.T, operationID string, status int, header http.H
 	for _, member := range requiredProblemMembers {
 		raw, present := object[member]
 		if !present {
-			return fmt.Errorf("operationId=%s status %d: problem member %q missing (required by problem.yaml / 00 §5.1 #2); body: %s",
+			return fmt.Errorf("operationId=%s status %d: problem member %q missing (required by problem.yaml / 《接口怎么走》 #2); body: %s",
 				operationID, status, member, snippet(body))
 		}
 		switch member {
@@ -304,7 +304,7 @@ func CheckProblem(doc *openapi3.T, operationID string, status int, header http.H
 	rawCode := object["code"]
 	code, _ := rawCode.(string)
 	if wantCode != "" && code != wantCode {
-		return fmt.Errorf("operationId=%s status %d: problem.code = %q, want %q (00 §5.3 字典); body: %s",
+		return fmt.Errorf("operationId=%s status %d: problem.code = %q, want %q (《接口怎么走》 字典); body: %s",
 			operationID, status, code, wantCode, snippet(body))
 	}
 	if schema, err := ProblemSchema(doc); err == nil && schema != nil {
@@ -325,7 +325,7 @@ func AssertProblem(t Reporter, doc *openapi3.T, operationID string, status int, 
 	}
 }
 
-// pageMembers are the cursor-Page members fixed by 00 §5.1 #5 / page.yaml.
+// pageMembers are the cursor-Page members fixed by 《接口怎么走》 #5 / page.yaml.
 var pageMembers = []string{"items", "self", "first", "prev", "next", "last"}
 
 // CheckPage validates a cursor Page body: all six members present (null allowed
@@ -341,7 +341,7 @@ func CheckPage(operationID string, body []byte) error {
 	}
 	for _, member := range pageMembers {
 		if _, present := object[member]; !present {
-			return fmt.Errorf("operationId=%s: page member %q missing (00 §5.1 #5 requires items/self/first/prev/next/last); body: %s",
+			return fmt.Errorf("operationId=%s: page member %q missing (《接口怎么走》 #5 requires items/self/first/prev/next/last); body: %s",
 				operationID, member, snippet(body))
 		}
 	}
@@ -349,7 +349,7 @@ func CheckPage(operationID string, body []byte) error {
 		return fmt.Errorf("operationId=%s: page.items = %v (%T), want array; body: %s", operationID, object["items"], object["items"], snippet(body))
 	}
 	if _, present := object["total"]; present {
-		return fmt.Errorf("operationId=%s: page must not expose total (cursor pagination only, 00 §5.1 #5); body: %s", operationID, snippet(body))
+		return fmt.Errorf("operationId=%s: page must not expose total (cursor pagination only, 《接口怎么走》 #5); body: %s", operationID, snippet(body))
 	}
 	return nil
 }

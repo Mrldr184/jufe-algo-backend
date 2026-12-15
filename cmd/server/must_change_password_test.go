@@ -80,7 +80,7 @@ func TestGatewayBlocksEveryPrivateRequest(t *testing.T) {
 			t.Errorf("%s %s reached the downstream handler; must be blocked before it", tc.method, tc.target)
 		}
 		if ct := rec.Header().Get("Content-Type"); ct != "application/problem+json" {
-			t.Errorf("%s %s Content-Type = %q, want application/problem+json (00 §5.1 #2)", tc.method, tc.target, ct)
+			t.Errorf("%s %s Content-Type = %q, want application/problem+json (《接口怎么走》 #2)", tc.method, tc.target, ct)
 		}
 		body := rec.Body.String()
 		for _, want := range []string{"FAILED_PRECONDITION", "\"status\":403"} {

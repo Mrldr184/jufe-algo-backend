@@ -2,7 +2,7 @@
 //
 // It owns the content schema only (ADR-007). Every call resolves the ambient
 // pgx.Tx from the context, so use cases never pass a transaction explicitly and
-// IAM's account deletion can compose the Purger into its own tx (03 §1.2).
+// IAM's account deletion can compose the Purger into its own tx (《代码怎么组织》).
 package repo
 
 import (

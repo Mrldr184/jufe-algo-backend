@@ -4,7 +4,7 @@ package main
 // (broadcast fan-out) and EXP (export job + expired-artifact sweep), plus the
 // idempotency-key pruner.
 //
-// The enqueue contract is the same as oji_river.go (08 §2.14 #3 / §2.15 #2): the
+// The enqueue contract is the same as oji_river.go (《文化与公告》 #3  #2): the
 // adapter takes the ambient pgx.Tx from ctx and fails hard when there is none, so
 // the business row and the River job always commit or roll back together. Opening a
 // second transaction here would leave an orphan job on rollback (or a job for a row
@@ -48,7 +48,7 @@ const (
 	w5JobMaxAttempts = 3
 
 	// exportCleanupInterval and idempotencyPruneInterval are hourly housekeeping
-	// (08 §2.15 #4: 24h artifacts; 00 §5.4: 24h idempotency window).
+	// (《导出》 #4: 24h artifacts; 《接口怎么走》: 24h idempotency window).
 	exportCleanupInterval    = time.Hour
 	idempotencyPruneInterval = time.Hour
 )
@@ -132,7 +132,7 @@ func (e *contentEnqueuer) EnqueueBroadcast(ctx context.Context, broadcastID uuid
 	ambient, ok := tx.FromContext(ctx)
 	if !ok {
 		// Hard failure: a missing transaction would split the write in two.
-		return fmt.Errorf("content: enqueue requires an ambient transaction (08 §2.14 #3)")
+		return fmt.Errorf("content: enqueue requires an ambient transaction (《文化与公告》 #3)")
 	}
 	if e.client == nil {
 		return fmt.Errorf("content: river client is not configured")
@@ -154,7 +154,7 @@ type exportEnqueuer struct {
 func (e *exportEnqueuer) InsertTx(ctx context.Context, jobID uuid.UUID) (int64, error) {
 	ambient, ok := tx.FromContext(ctx)
 	if !ok {
-		return 0, fmt.Errorf("export: enqueue requires an ambient transaction (08 §2.15 #2)")
+		return 0, fmt.Errorf("export: enqueue requires an ambient transaction (《导出》 #2)")
 	}
 	if e.client == nil {
 		return 0, fmt.Errorf("export: river client is not configured")

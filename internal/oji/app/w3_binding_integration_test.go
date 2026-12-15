@@ -2,7 +2,7 @@
 
 package app_test
 
-// W3 第二批独立测试 · 绑定 / 换绑（08 §2.6-1、§2.6-2、§2.6-4；07 §3.5；TEST-PLAN-W3B §3.2、§3.3）。
+// W3 第二批独立测试 · 绑定 / 换绑（《用户与登录》；《数据长什么样》；TEST-PLAN-W3B §3.2）。
 //
 // 为什么必须真 PG：两条唯一性都是数据库约束（(user_id, platform) 与
 // (platform, lower(username))），binding_version / pending_full_sync 也必须读回真实行；
@@ -279,7 +279,7 @@ func w3bLoadSync(t *testing.T, env *w3bEnv, userID, platform string) w3bSyncRow 
 	return row
 }
 
-// B1（08 §2.6-1）：同一 user 同一 platform 只能有一条绑定；重复必须 409，不能 500。
+// B1（《用户与登录》）：同一 user 同一 platform 只能有一条绑定；重复必须 409，不能 500。
 func TestBindingUserPlatformUnique(t *testing.T) {
 	env := w3bOpen(t)
 	actor := w3bStudent(w3bUserA)
@@ -319,7 +319,7 @@ func TestBindingUserPlatformUnique(t *testing.T) {
 
 	t.Run("concurrent_create", func(t *testing.T) {
 		// 并发两次 Create：唯一键保证只有一行落库；输家必须是 409 ALREADY_EXISTS
-		//（08 §0.1：409 重复资源用 ALREADY_EXISTS；OpenAPI POST /api/oj-accounts 声明 409）。
+		//（《权限与可见性》：409 重复资源用 ALREADY_EXISTS；OpenAPI POST /api/oj-accounts 声明 409）。
 		type createResult struct {
 			view app.BindingView
 			err  error
@@ -400,7 +400,7 @@ func TestBindingUserPlatformUnique(t *testing.T) {
 	})
 }
 
-// B2（08 §2.6-1 / 07 §3.5）：platform + lower(username) 全局唯一，按平台隔离。
+// B2（《用户与登录》 / 《数据长什么样》）：platform + lower(username) 全局唯一，按平台隔离。
 func TestBindingPlatformUsernameUnique(t *testing.T) {
 	env := w3bOpen(t)
 	alice := w3bStudent(w3bUserA)
@@ -446,7 +446,7 @@ func TestBindingPlatformUsernameUnique(t *testing.T) {
 	}
 }
 
-// B3（08 §2.6-1）：教师拒绝绑定，403 且零落库。
+// B3（《用户与登录》）：教师拒绝绑定，403 且零落库。
 func TestBindingTeacherForbidden(t *testing.T) {
 	env := w3bOpen(t)
 	teacher := authz.Principal{UserID: w3bTeacher, Role: authz.RoleTeacher}
@@ -477,7 +477,7 @@ func TestBindingTeacherForbidden(t *testing.T) {
 	}
 }
 
-// B4（08 §0.1 / §2.6）：越权一律 404，与不存在同形；不得触发清理或改动数据。
+// B4（《权限与可见性》）：越权一律 404，与不存在同形；不得触发清理或改动数据。
 func TestBindingCrossUserIs404(t *testing.T) {
 	env := w3bOpen(t)
 	owner := w3bStudent(w3bUserA)
@@ -533,14 +533,14 @@ func TestBindingCrossUserIs404(t *testing.T) {
 	}
 }
 
-// B5（08 §2.6-1 / §2.6-4 / 07 §3.5）：创建绑定的同时建 sync_states（IDLE；mode 按平台），
+// B5（《用户与登录》 / 《数据长什么样》）：创建绑定的同时建 sync_states（IDLE；mode 按平台），
 // 服务端抓取平台还要标记首次全量并入队 BIND（W7-R59）；插件平台不投递。
 func TestBindingCreatesSyncState(t *testing.T) {
 	env := w3bOpen(t)
 	actor := w3bStudent(w3bUserA)
 
-	// 08 §2.6-4：服务端抓取 = CF/AtCoder/NowCoder/力扣；洛谷/QOJ 只能插件同步。
-	// 08 §2.6-7：牛客用户名必须是数字 ID（个人主页链接里的那串数字），昵称会被 400 拒绝，
+	// 《用户与登录》：服务端抓取 = CF/AtCoder/NowCoder/力扣；洛谷/QOJ 只能插件同步。
+	// 《用户与登录》：牛客用户名必须是数字 ID（个人主页链接里的那串数字），昵称会被 400 拒绝，
 	// 因此这里每行显式给出规范值，而不是用平台名拼昵称。
 	cases := []struct {
 		platform    string
@@ -604,7 +604,7 @@ func TestBindingCreatesSyncState(t *testing.T) {
 	}
 }
 
-// R1（08 §2.6-2）：换绑 binding_version+1，username/bound_at 更新，绑定仍是同一行。
+// R1（《用户与登录》）：换绑 binding_version+1，username/bound_at 更新，绑定仍是同一行。
 func TestRebindBumpsVersion(t *testing.T) {
 	env := w3bOpen(t)
 	actor := w3bStudent(w3bUserA)
@@ -653,7 +653,7 @@ func TestRebindBumpsVersion(t *testing.T) {
 	}
 }
 
-// R2（08 §2.6-2）：服务端可抓平台换绑后 pending_full_sync=true。
+// R2（《用户与登录》）：服务端可抓平台换绑后 pending_full_sync=true。
 func TestRebindSetsPendingFullSync(t *testing.T) {
 	env := w3bOpen(t)
 	actor := w3bStudent(w3bUserA)
@@ -672,7 +672,7 @@ func TestRebindSetsPendingFullSync(t *testing.T) {
 		t.Fatalf("换绑返回 binding_version = %d，want 2", updated.Account.BindingVersion)
 	}
 	if !updated.State.PendingFullSync {
-		t.Fatalf("CF 换绑后返回 pending_full_sync = false，want true（08 §2.6-2）")
+		t.Fatalf("CF 换绑后返回 pending_full_sync = false，want true（《用户与登录》）")
 	}
 	row := w3bLoadSync(t, env, w3bUserA, "CODEFORCES")
 	if !row.Pending {
@@ -693,7 +693,7 @@ func TestRebindSetsPendingFullSync(t *testing.T) {
 	}
 }
 
-// R3（08 §2.6-2 / §2.6-4）：仅插件同步的平台换绑不得置 pending_full_sync。
+// R3（《用户与登录》）：仅插件同步的平台换绑不得置 pending_full_sync。
 func TestRebindPluginPlatformKeepsFlag(t *testing.T) {
 	env := w3bOpen(t)
 	actor := w3bStudent(w3bUserA)
@@ -736,7 +736,7 @@ func TestRebindPluginPlatformKeepsFlag(t *testing.T) {
 	}
 }
 
-// R4（08 §2.6-2）：换绑到别人的名字 → 409 且双方不变；换回自己的旧名 → 成功且不产生第二行。
+// R4（《用户与登录》）：换绑到别人的名字 → 409 且双方不变；换回自己的旧名 → 成功且不产生第二行。
 func TestRebindConflictAndSelf(t *testing.T) {
 	env := w3bOpen(t)
 	alice := w3bStudent(w3bUserA)

@@ -84,13 +84,13 @@ type CreateArticleParams struct {
 
 // CUL 文化文章查询（culture.articles）。schema 只有 db/schema/culture.sql（ADR-007 分域门禁）。
 //
-// 语义来源：07 §3.8、08 §2.13 / §3（culture_article 状态机）。
+// 语义来源：《数据长什么样》、《文化与公告》（culture_article 状态机）。
 // 约定：
 //
 //	· 已发布列表游标 (pinned, published_at, id)；published_at 可空，排序键用
 //	  COALESCE(published_at, created_at) 兜底，返回行里额外带 sort_at 供游标复用。
 //	· staff 列表 / 我的文章游标 (created_at, id)，不受 published_at 为空影响。
-//	· HONOR 只是荣誉墙长文载体，普通文章列表不返回（08 §2.13 #7）。
+//	· HONOR 只是荣誉墙长文载体，普通文章列表不返回（《文化与公告》 #7）。
 //	· 计数列（view/like/favorite）增减不 bump updated_at：updated_at 只代表内容/状态变更。
 //
 // 插入全业务字段；status='PUBLISHED'（staff 直接发布）时 published_at 缺省取库内 now()，
@@ -153,7 +153,7 @@ const decArticleLike = `-- name: DecArticleLike :execrows
 UPDATE culture.articles SET like_count = GREATEST(like_count - 1, 0) WHERE id = $1::uuid
 `
 
-// 取消点赞：GREATEST 保证计数不为负（08 §2.13 #3）。
+// 取消点赞：GREATEST 保证计数不为负（《文化与公告》 #3）。
 func (q *Queries) DecArticleLike(ctx context.Context, id uuid.UUID) (int64, error) {
 	result, err := q.db.Exec(ctx, decArticleLike, id)
 	if err != nil {
@@ -166,7 +166,7 @@ const deleteArticle = `-- name: DeleteArticle :execrows
 DELETE FROM culture.articles WHERE id = $1::uuid
 `
 
-// 物理删除（08 §2.13-6）：子表 culture.likes / culture.favorites 由外键 ON DELETE CASCADE 带走；
+// 物理删除（《文化与公告》）：子表 culture.likes / culture.favorites 由外键 ON DELETE CASCADE 带走；
 // culture.honors.article_id 是裸 uuid（无 FK），必须由调用方在**同一事务**里先置 NULL。
 // 返回 0 行表示行已不在（并发删除）→ 调用方映射 404。
 func (q *Queries) DeleteArticle(ctx context.Context, id uuid.UUID) (int64, error) {
@@ -212,7 +212,7 @@ const getArticleForUpdate = `-- name: GetArticleForUpdate :one
 SELECT id, category, status, title, summary, content_md, cover_asset_id, author_id, author_name, pinned, published_at, reviewer_id, reject_reason, view_count, like_count, favorite_count, tags, created_at, updated_at FROM culture.articles WHERE id = $1::uuid FOR UPDATE
 `
 
-// 审核/归档/互动事务内锁文章行，锁内重读状态再改（08 §2.13 #2/#3）。
+// 审核/归档/互动事务内锁文章行，锁内重读状态再改（《文化与公告》 #2/#3）。
 func (q *Queries) GetArticleForUpdate(ctx context.Context, id uuid.UUID) (CultureArticle, error) {
 	row := q.db.QueryRow(ctx, getArticleForUpdate, id)
 	var i CultureArticle
@@ -468,7 +468,7 @@ type ListPublishedArticlesRow struct {
 // （此时 before_pinned 传 false 即可，不参与比较）。
 // sort_at = COALESCE(published_at, created_at)，保证 published_at 为历史脏数据时仍可翻页。
 // viewer_id 非空时只保留该用户在 culture.favorites 有记录的已发布文章（收藏过滤，
-// 附录 J P12）；**排序键与游标不变**（不按收藏时间排序），故不需要收藏时间列。
+// 《页面与路由》 P12）；**排序键与游标不变**（不按收藏时间排序），故不需要收藏时间列。
 func (q *Queries) ListPublishedArticles(ctx context.Context, arg ListPublishedArticlesParams) ([]ListPublishedArticlesRow, error) {
 	rows, err := q.db.Query(ctx, listPublishedArticles,
 		arg.BeforeID,
@@ -522,7 +522,7 @@ const lockCulturePin = `-- name: LockCulturePin :exec
 SELECT pg_advisory_xact_lock(hashtext('culture.pin'))
 `
 
-// 置顶额度检查的跨事务互斥锁（08 §2.13 #2：advisory lock + 计数）。
+// 置顶额度检查的跨事务互斥锁（《文化与公告》 #2：advisory lock + 计数）。
 // 事务结束自动释放；key 固定 hashtext('culture.pin')，全库唯一命名空间。
 func (q *Queries) LockCulturePin(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, lockCulturePin)
@@ -595,7 +595,7 @@ type UpdateArticleContentParams struct {
 	ID           uuid.UUID   `json:"id"`
 }
 
-// 作者编辑正文：学生编辑已发布/被驳回文章重新进入 PENDING 复核并清置顶（08 §2.13 #1）。
+// 作者编辑正文：学生编辑已发布/被驳回文章重新进入 PENDING 复核并清置顶（《文化与公告》 #1）。
 // published_at 置 NULL（Lead 裁决）：卡片不再携带旧发布时间，重新发布时由
 // UpdateArticleStatus 重写 published_at。
 func (q *Queries) UpdateArticleContent(ctx context.Context, arg UpdateArticleContentParams) (CultureArticle, error) {

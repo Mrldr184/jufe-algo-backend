@@ -38,7 +38,7 @@ const (
 func TestIntegrationSeedAdminLogin(t *testing.T) {
 
 	// L3 gate: this test needs a real PostgreSQL and must skip (with a visible reason)
-	// when nobody opted in — PR CI provisions no database (04 §9).
+	// when nobody opted in — PR CI provisions no database (《测试怎么做》).
 	_ = testutil.RequirePostgres(t, "IAM login Argon2id round trip")
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()

@@ -1,6 +1,6 @@
 package main
 
-// Public handler composition, mirroring the private tree (附录 H §4-3).
+// Public handler composition, mirroring the private tree (《本地跑起来》).
 //
 // The public contract has two implementers: IAM (auth session, registration, password)
 // and the plugin surface (claim/token/sync, owned by OJI). IAM only asserts its own
@@ -25,7 +25,7 @@ type publicHandlers struct {
 }
 
 // newPublicHandler builds the generated public handler with problem+json error mapping
-// (H §10 #28: the generator default writes text/plain).
+// (《本地跑起来》 #28: the generator default writes text/plain).
 func newPublicHandler(handlers publicHandlers, logger *slog.Logger) http.Handler {
 	options := publicapi.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  httpapi.RequestErrorEncoder(),

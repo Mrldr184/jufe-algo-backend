@@ -1,6 +1,6 @@
 package app
 
-// Contest / participation write path (08 §2.16, 07 §3.6).
+// Contest / participation write path (《数据从哪里来》, 《数据长什么样》).
 //
 // Validation happens before the transaction opens, so a malformed row can never
 // leave half a batch behind; the whole batch then commits or rolls back inside
@@ -12,7 +12,7 @@ package app
 // Idempotency is structural, not "return nil on replay": the repository uses
 // ON CONFLICT on the unique key / primary key, so replaying a batch updates the
 // same rows instead of inserting duplicates. Nothing here deletes: old contests
-// and old participation rows survive every call (08 §2.16: 只 upsert 不删).
+// and old participation rows survive every call (《数据从哪里来》: 只 upsert 不删).
 
 import (
 	"context"
@@ -30,7 +30,7 @@ import (
 // ErrContestNotFound is returned when a contest id or platform key is unknown.
 var ErrContestNotFound = problem.ErrNotFound("比赛不存在。")
 
-// ContestWriteService upserts contests and participation rows (08 §2.16).
+// ContestWriteService upserts contests and participation rows (《数据从哪里来》).
 type ContestWriteService struct {
 	repo  ContestWriteRepo
 	tx    TxRunner
@@ -70,7 +70,7 @@ func (s *ContestWriteService) UpsertContests(ctx context.Context, input ContestU
 // UpsertParticipations replaces the given users' results for one stored contest.
 // The contest is resolved first so a missing contest is reported as NOT_FOUND
 // instead of a foreign-key error; LeetCode rows with ac_count != 0 are rejected
-// with a 422 semantic error (08 §2.16-1).
+// with a 422 semantic error (《数据从哪里来》).
 func (s *ContestWriteService) UpsertParticipations(ctx context.Context, contestID string, participations []Participation) error {
 	contestUUID, err := uuid.Parse(strings.TrimSpace(contestID))
 	if err != nil {

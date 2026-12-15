@@ -9,7 +9,7 @@ import (
 	"jufe-algo/internal/platform/clock"
 )
 
-// ClassService is the class-governance use case (W2-09 / 08 §2.5).
+// ClassService is the class-governance use case (W2-09 / 《班级与名单》).
 type ClassService struct {
 	classes   ClassRepo
 	placement *PlacementService
@@ -34,7 +34,7 @@ type CreateClassInput struct {
 }
 
 // Create inserts a class, reviving an ARCHIVED same-name class instead of
-// failing on the uniqueness rule (08 §2.5 #1).
+// failing on the uniqueness rule (《班级与名单》 #1).
 func (s *ClassService) Create(ctx context.Context, actor Actor, in CreateClassInput) (domain.Class, error) {
 	classType, err := domain.ValidateClassType(in.Type)
 	if err != nil {
@@ -176,7 +176,7 @@ type MergeInput struct {
 }
 
 // Merge moves roster students and memberships, then archives the source class
-// (08 §2.5 #3). The source must end with zero references.
+// (《班级与名单》 #3). The source must end with zero references.
 func (s *ClassService) Merge(ctx context.Context, actor Actor, in MergeInput) (int64, error) {
 	var moved int64
 	err := s.tx.WithTx(ctx, func(ctx context.Context) error {

@@ -40,7 +40,7 @@ var protectedDatabases = map[string]bool{
 // maintenanceDSN is the maintenance connection used to CREATE/DROP test databases.
 // There is no default: without an explicit DSN the calling test is skipped, because a
 // hardcoded localhost fallback would red-line the PR tier on a runner without PostgreSQL
-// (04 §9 — L3 runs nightly only).
+// (《测试怎么做》 — L3 runs nightly only).
 func maintenanceDSN(t *testing.T) string {
 	t.Helper()
 	return testutil.RequirePostgres(t, "integration database provisioning")

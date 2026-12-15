@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/check-arch.sh — W1-B22/B28 架构门禁（03 §3.3 G1~G6）
+# scripts/check-arch.sh — W1-B22/B28 架构门禁（《测试怎么做》 G1~G6）
 #
 # 模式：
 #   bash scripts/check-arch.sh             # 门禁：真实仓库必须绿（CI 用这个）
@@ -31,7 +31,7 @@ if ! command -v go >/dev/null 2>&1; then
   fi
 fi
 
-echo "== arch gates (03 §3.3 G1~G6) =="
+echo "== arch gates (《测试怎么做》 G1~G6) =="
 go test ./test/arch/ -count=1
 go test ./test/hygiene/ -count=1
 

@@ -3,7 +3,7 @@ package golden_test
 // Fixed seed for W3b-07. Every row below is hand-specified so the expected JSON in
 // testdata/ can be derived from the same numbers; see testdata/NOTES.md.
 //
-// The seed writes FACTS ONLY (08 §1, ADR-029): ojdata.submissions rows for the five
+// The seed writes FACTS ONLY (《统计怎么算》, ADR-029): ojdata.submissions rows for the five
 // platforms with a submission history, ojdata.platform_snapshots rows for the
 // aggregate-only platform (LeetCode), and the OJI binding relation that decides
 // platform.bound. There is no aggregate table left to seed.
@@ -153,7 +153,7 @@ func seedPlatformAccounts() ([]fixtureStmt, error) {
 	return []fixtureStmt{
 		accountStmt("0192f0c4-7a3b-7c4d-8e9f-000000000a01", userAlice, "CODEFORCES", "alice-cf"),
 		accountStmt("0192f0c4-7a3b-7c4d-8e9f-000000000a02", userAlice, "ATCODER", "alice-at"),
-		// 牛客的规范值是数字用户 ID（08 §2.6-7）；夹具直接写库也必须与 API 归一后的值一致。
+		// 牛客的规范值是数字用户 ID（《用户与登录》）；夹具直接写库也必须与 API 归一后的值一致。
 		accountStmt("0192f0c4-7a3b-7c4d-8e9f-000000000a03", userAlice, "NOWCODER", "1001"),
 		accountStmt("0192f0c4-7a3b-7c4d-8e9f-000000000a04", userAlice, "LEETCODE", "alice-lc"),
 		accountStmt("0192f0c4-7a3b-7c4d-8e9f-000000000a05", userDave, "LEETCODE", "dave-lc"),
@@ -293,7 +293,7 @@ func seedCalendar() ([]fixtureStmt, error) {
 		entry("0192f0c4-7a3b-7c4d-8e9f-0000000000f1", "CODEFORCES", "cal-1",
 			"Codeforces Round 1000 (Div. 2)", "https://codeforces.com/contest/1000",
 			sh(2026, 12, 1, 20, 0, 0), 8100, sh(2026, 12, 1, 22, 15, 0), "CF", "contest", "api"),
-		// end_at == now: the closed-interval rule keeps this RUNNING (08 §2.16-2).
+		// end_at == now: the closed-interval rule keeps this RUNNING (《数据从哪里来》).
 		entry("0192f0c4-7a3b-7c4d-8e9f-0000000000f2", "ATCODER", "abc400",
 			"AtCoder Beginner Contest 400", "https://atcoder.jp/contests/abc400",
 			sh(2026, 12, 8, 10, 0, 0), 7200, fixedNow, "abc", "contest", "html"),

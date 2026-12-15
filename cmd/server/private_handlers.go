@@ -1,6 +1,6 @@
 package main
 
-// Private handler composition (附录 H §4-3).
+// Private handler composition (《本地跑起来》).
 //
 // No domain implements the whole generated private interface on its own: each
 // domain owns its operations only. Embedding the handler types in one struct
@@ -53,36 +53,36 @@ type privateHandlers struct {
 	// Achievements is a separate OJD handler type (contract-first split); embedding it
 	// here is what makes the merged method set complete for GET /api/achievements.
 	*ojdata.AchievementOJDHandler
-	// OJI binding slice (08 §2.6): platform accounts. Distinct type name, pointer embed.
+	// OJI binding slice (《用户与登录》): platform accounts. Distinct type name, pointer embed.
 	*oji.PrivateOJIBindingHandler
-	// OJI sync-job slice (08 §2.7): POST/GET /api/sync-jobs. Same wrapper pattern.
+	// OJI sync-job slice (《数据从哪里来》): POST/GET /api/sync-jobs. Same wrapper pattern.
 	*oji.PrivateOJISyncJobHandler
 	// OJD class/team statistics are separate handler types (same contract-first split).
 	*ojdata.ClassStatsOJDHandler
 	*ojdata.TeamStatsOJDHandler
-	// OJI plugin authorizations (08 §2.8): the last private slice that used to answer
+	// OJI plugin authorizations (《数据从哪里来》): the last private slice that used to answer
 	// 503 through the temporary adapter. The adapter is gone as of W3d slice A.
 	*oji.PrivateOJIEventHandler
-	// TASK (08 §2.11) and TEAM (08 §2.12): W4. Both expose their own handler type so
+	// TASK (《任务》) and TEAM (《团队》): W4. Both expose their own handler type so
 	// the embedded field names stay unique (PrivateTaskHandler / PrivateTeamHandler);
 	// the 15+10 operations they own are listed in test/arch/wiring_test.go's gate.
 	*task.PrivateTaskHandler
 	*team.PrivateTeamHandler
-	// OJI contest matrix (08 §2.16-3): the endpoint moved here from OJD, which now
+	// OJI contest matrix (《数据从哪里来》): the endpoint moved here from OJD, which now
 	// only exposes the ContestAggregateReader.
 	*oji.PrivateOJIMatrixHandler
-	// CNT slice (08 §2.14): bulletins, conversations and broadcasts.
+	// CNT slice (《文化与公告》): bulletins, conversations and broadcasts.
 	*contentPrivateHandler
-	// CUL slice (08 §2.17): culture articles, assets, honors.
+	// CUL slice (《部署与运维》): culture articles, assets, honors.
 	*culture.PrivateCultureHandler
-	// EXP slice (08 §2.15): export jobs.
+	// EXP slice (《导出》): export jobs.
 	*export.PrivateExportHandler
-	// OPS slice (08 §2.13): operation logs + system configs.
+	// OPS slice (《文化与公告》): operation logs + system configs.
 	*adm.PrivateADMHandler
 }
 
 // newPrivateHandler mounts the merged surface with problem+json error mapping
-// (H §10 #28: the generator's default handlers write text/plain).
+// (《本地跑起来》 #28: the generator's default handlers write text/plain).
 func newPrivateHandler(handlers privateHandlers, logger *slog.Logger) http.Handler {
 	options := privateapi.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  httpapi.RequestErrorEncoder(),

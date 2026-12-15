@@ -1,6 +1,6 @@
 package app
 
-// 判题状态口径的对外出口（08 §2.7-2）。
+// 判题状态口径的对外出口（《数据从哪里来》）。
 //
 // verdict 归一化归 OJD，抓取管线（OJI）只能通过 app 层问：它要判断「这一行能不能
 // 让增量 checkpoint 越过」，而 ojdata 的 internal 不可 import。

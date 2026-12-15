@@ -1,6 +1,6 @@
 package main
 
-// W5 enqueue contract (08 §2.14 #3 / §2.15 #2).
+// W5 enqueue contract (《文化与公告》 #3  #2).
 //
 // CNT broadcast fan-out and EXP job creation both write a business row and insert
 // the River job as ONE unit. The adapters must therefore refuse to enqueue outside

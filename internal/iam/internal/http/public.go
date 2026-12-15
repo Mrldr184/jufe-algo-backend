@@ -18,7 +18,7 @@ import (
 	"jufe-algo/internal/platform/problem"
 )
 
-// ClaimRegistrar is the ORG-owned claim-registration use case (08 §2.2). ORG
+// ClaimRegistrar is the ORG-owned claim-registration use case (《用户与登录》). ORG
 // implements it (users + memberships in one tx); cmd/server injects it here.
 type ClaimRegistrar interface {
 	RegisterClaim(ctx context.Context, input app.StudentRegistration) (app.User, error)
@@ -92,7 +92,7 @@ func (h *PublicHandler) PatchAuthPassword(ctx context.Context,
 	return publicapi.PatchAuthPassword204Response{}, nil
 }
 
-// PostAuthClaimRegistration delegates to the ORG claim use case (08 §2.2).
+// PostAuthClaimRegistration delegates to the ORG claim use case (《用户与登录》).
 func (h *PublicHandler) PostAuthClaimRegistration(ctx context.Context,
 	request publicapi.PostAuthClaimRegistrationRequestObject) (publicapi.PostAuthClaimRegistrationResponseObject, error) {
 	if h.claim == nil {

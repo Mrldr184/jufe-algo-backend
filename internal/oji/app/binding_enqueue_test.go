@@ -1,7 +1,7 @@
 package app_test
 
 // Binding use-case tests for the full-sync enrolment on bind AND rebind (W7-R59,
-// 08 §2.6-4).
+// 《用户与登录》).
 //
 // L2 layer: fake repo / tx / enqueuer, no SQL. The real transaction + partial unique
 // index stay covered by the integration tests (w3_binding_integration_test.go); here we

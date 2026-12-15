@@ -163,10 +163,10 @@ func TestEveryNthHourAtMinuteLandsOnTheConfiguredSlot(t *testing.T) {
 	}
 }
 
-// TestRiverTimeoutsMatchTheReadModel covers 60s 榜单刷新与超时下限（07 §6）。
+// TestRiverTimeoutsMatchTheReadModel covers 60s 榜单刷新与超时下限（《数据长什么样》）。
 func TestRiverTimeoutsMatchTheReadModel(t *testing.T) {
 	if riverRankingInterval != 60*time.Second {
-		t.Fatalf("ranking interval = %s, want 60s（W3b-03 / 07 §6）", riverRankingInterval)
+		t.Fatalf("ranking interval = %s, want 60s（W3b-03 / 《数据长什么样》）", riverRankingInterval)
 	}
 	if riverJobTimeout <= time.Minute {
 		t.Fatalf("river job timeout = %s, want > 1min（River 默认 1 分钟会杀掉正常抓取）", riverJobTimeout)
@@ -382,7 +382,7 @@ func TestStartupFetchSwitch(t *testing.T) {
 	}
 }
 
-// --- 周期扫描里的上游新鲜度探测（08 §2.7-8）----------------------------------
+// --- 周期扫描里的上游新鲜度探测（《数据从哪里来》）----------------------------------
 
 // TestScanWorkerRefreshesSourcesEachRound covers 探测跟扫描走：每轮周期扫描先推一轮
 // 上游新鲜度，再建到期作业——两者都是扫描的职责，不依赖有没有作业在跑。

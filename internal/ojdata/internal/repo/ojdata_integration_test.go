@@ -148,7 +148,7 @@ func TestIntegrationIngestIsIdempotent(t *testing.T) {
 	}
 }
 
-// TestIntegrationIngestCorrectsJudgingVerdict covers 08 §2.7-2 的条件 upsert：
+// TestIntegrationIngestCorrectsJudgingVerdict covers 《数据从哪里来》 的条件 upsert：
 // 抓到时还在评测的行以 UNKNOWN 立即入库（用户看得到、三数暂不计 AC）；平台判完后同一
 // 唯一键被改正为真实 verdict，不新增重复行；已是终态的行不会被后续 payload（抖动、
 // 重放、再抓到的 pending）覆盖。

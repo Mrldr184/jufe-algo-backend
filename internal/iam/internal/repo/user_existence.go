@@ -1,10 +1,10 @@
 package repo
 
-// Account-deletion existence check (06 W2-07, 08 §2.18).
+// Account-deletion existence check (06 W2-07, 《用户与登录》).
 //
 // GetUserByID filters deleted_at IS NULL, so a repeated DELETE of a soft-deleted
 // account must be told apart from an id that never existed. Keeping this query in
-// its own file keeps user_repo.go inside the 400-line budget (附录 I §1).
+// its own file keeps user_repo.go inside the 400-line budget (《测试怎么做》).
 
 import (
 	"context"
@@ -15,7 +15,7 @@ import (
 
 // UserExistsIncludingDeleted reports whether the id ever existed, soft-deleted
 // rows included. Account deletion uses it to answer 204 for a repeated DELETE
-// without re-running the purgers (08 §2.18 / private.yaml#deleteUser).
+// without re-running the purgers (《用户与登录》 / private.yaml#deleteUser).
 func (r *UserRepo) UserExistsIncludingDeleted(ctx context.Context, userID string) (bool, error) {
 	id, err := uuid.Parse(userID)
 	if err != nil {

@@ -35,7 +35,7 @@ type BulletinPage struct {
 	Next  *BulletinCursor
 }
 
-// CreateBulletin publishes an announcement (staff only, 08 §2.14 #1).
+// CreateBulletin publishes an announcement (staff only, 《文化与公告》 #1).
 func (s *Service) CreateBulletin(ctx context.Context, actor Actor, in CreateBulletinInput) (domain.Bulletin, error) {
 	if err := s.authorize(actor, authz.BulletinWrite); err != nil {
 		return domain.Bulletin{}, err

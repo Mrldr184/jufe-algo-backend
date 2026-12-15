@@ -1,6 +1,6 @@
 package w5_test
 
-// 独立验证（t23）· 文化图片孤儿清理语义（08 §2.13-4，worker.AssetGC）。
+// 独立验证（t23）· 文化图片孤儿清理语义（《文化与公告》，worker.AssetGC）。
 //
 // 契约（只读规则，不看 SQL）：
 //   - 仍被 culture.articles.cover_asset_id 或 culture.honors.certificate_asset_id 引用的

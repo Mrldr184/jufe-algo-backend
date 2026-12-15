@@ -4,7 +4,7 @@
 #
 # 为什么需要这个脚本：
 #   api/openapi/components/errors.yaml 的 ErrorCode 同时写了 enum 与 x-extensible-enum。
-#   x-extensible-enum 让 oasdiff 不把「新增错误码」当破坏性变更（词表按 00 §5.3 只增），
+#   x-extensible-enum 让 oasdiff 不把「新增错误码」当破坏性变更（词表按 《接口怎么走》 只增），
 #   但代价是 oasdiff 连「删码 / 写错码」也不比对了。本脚本补回这半边保护：
 #     ① Go 侧 internal/platform/problem/codes.go 的每个错误码常量都必须在 spec 枚举里；
 #     ② spec 枚举里的每个值都必须在 Go 侧有常量（防止文档写了代码没有）。

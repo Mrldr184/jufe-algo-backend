@@ -2,8 +2,8 @@ package api_test
 
 // 名单导入（即时生效）的失败观测与权限。
 //
-// 规范来源：08 §2.4（整批校验失败给文件+行号、不半写）、private.yaml#getRosterImports
-// （status 过滤 SUCCEEDED/FAILED）、附录 J A01（后台首页用 ?status=FAILED）。
+// 规范来源：《班级与名单》（整批校验失败给文件+行号、不半写）、private.yaml#getRosterImports
+// （status 过滤 SUCCEEDED/FAILED）、《页面与路由》 A01（后台首页用 ?status=FAILED）。
 //
 // 本文件覆盖：
 //   · 整批校验失败：422 + 文件/行号 + 不写任何学生，但留一条 FAILED 导入日志；

@@ -81,7 +81,7 @@ else
 fi
 
 # problem JSON 固定文件（RFC 9457）。trace_id 留空：Nginx 不能动态生成，
-# 由 Go 日志用请求 id 关联（H §9）。
+# 由 Go 日志用请求 id 关联（《本地跑起来》）。
 for code in 413 502 504; do
   run_sudo install -m 0644 "${tpl_dir}/problem/${code}.json" "${problem_dir}/${code}.json"
 done

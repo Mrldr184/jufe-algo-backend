@@ -149,13 +149,13 @@ type InsertSyncJobParams struct {
 
 // OJI 同步作业（oj.sync_jobs）读写（W3-A2 / task-62）。
 //
-// 关键约束（08 §2.7-1 / 07 §3.4）：
+// 关键约束（《数据从哪里来》 / 《数据长什么样》）：
 //
 //	· 活跃唯一：部分唯一索引 uq_sync_jobs_active (user_id, COALESCE(platform,''), kind)
 //	  WHERE status IN ('QUEUED','RUNNING') —— 并发创建只有一行能成功。
 //	· 所有状态写回都是 CAS（WHERE status IN (...))，重复推进/回退返回 0 行。
 //	· 过期清理把 QUEUED/RUNNING → EXPIRED，从而释放活跃唯一键。
-//	· 时间一律用数据库 now()（Go 侧禁止 time.Now，见附录 I 复杂度与测试规范）。
+//	· 时间一律用数据库 now()（Go 侧禁止 time.Now，见《测试怎么做》 复杂度与测试规范）。
 func (q *Queries) InsertSyncJob(ctx context.Context, arg InsertSyncJobParams) (OjSyncJob, error) {
 	row := q.db.QueryRow(ctx, insertSyncJob,
 		arg.ID,

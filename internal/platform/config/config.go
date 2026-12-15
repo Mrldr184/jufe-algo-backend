@@ -1,9 +1,9 @@
 // Package config loads the process environment configuration.
 //
 // Design sources:
-//   - docs/架构重构/附录/H-执行手册.md §6 (env table; DATA_DIR is required only in prod)
+//   - docs/本地跑起来.md (env table; DATA_DIR is required only in prod)
 //   - I-23 (DATA_DIR layering: dev defaults to ./data, prod must be explicit)
-//   - 00 §8 (fail-fast on missing required values)
+//   - 《部署与运维》 (fail-fast on missing required values)
 //
 // The package is pure: it reads an injected getenv function, performs no I/O, and
 // returns a fully validated value. Composition root (cmd/server) calls Load once.
@@ -21,13 +21,13 @@ import (
 	"time"
 )
 
-// AppEnv values documented in H §6.
+// AppEnv values documented in 《本地跑起来》
 const (
 	EnvDev  = "dev"
 	EnvProd = "prod"
 )
 
-// Defaults from H §6 and I-23.
+// Defaults from 《本地跑起来》 and I-23.
 const (
 	defaultDataDir    = "./data"
 	defaultHTTPAddr   = "127.0.0.1:8000"
@@ -40,7 +40,7 @@ const (
 	defaultDBMaxConns = 10
 	defaultDBMinConns = 1
 	defaultLockTimout = 4 * time.Second
-	// Culture orphan-asset sweep (08 §2.13-4): 12h cadence, 24h grace, 200 per batch.
+	// Culture orphan-asset sweep (《文化与公告》): 12h cadence, 24h grace, 200 per batch.
 	defaultAssetGCInterval = 12 * time.Hour
 	defaultAssetGCGrace    = 24 * time.Hour
 	defaultAssetGCBatch    = 200
@@ -79,7 +79,7 @@ type Config struct {
 	// OJIStartupFetch runs the OJI fetch-style periodic jobs once at startup (source
 	// freshness scan + contest calendar), so a fresh deployment does not wait a whole
 	// hour for the first probe/calendar pull. Default true; OJI_STARTUP_FETCH=off is for
-	// test databases and network-isolated drills (08 §2.7-8 / §2.16-2).
+	// test databases and network-isolated drills (《数据从哪里来》).
 	OJIStartupFetch bool
 
 	BootstrapAdminUsername string
@@ -87,12 +87,12 @@ type Config struct {
 	BootstrapAdminName     string
 
 	// Database pool knobs (W1-B04). Optional env: DB_MAX_CONNS / DB_MIN_CONNS /
-	// DB_LOCK_TIMEOUT; defaults are 10 / 1 / 4s (3~5s per 03 §1.2).
+	// DB_LOCK_TIMEOUT; defaults are 10 / 1 / 4s (3~5s per 《代码怎么组织》).
 	DBMaxConns    int32
 	DBMinConns    int32
 	DBLockTimeout time.Duration
 
-	// CultureAssetGC is the orphan culture-image sweep (08 §2.13-4). Enabled by
+	// CultureAssetGC is the orphan culture-image sweep (《文化与公告》). Enabled by
 	// default; knobs are CULTURE_ASSET_GC_ENABLED / _DRY_RUN / _INTERVAL / _GRACE / _BATCH.
 	CultureAssetGC CultureAssetGC
 }
@@ -275,7 +275,7 @@ func boolEnv(getenv func(string) string, key string, fallback bool) bool {
 	}
 }
 
-// ParseLogLevel accepts the slog level names documented in H §6.
+// ParseLogLevel accepts the slog level names documented in 《本地跑起来》
 func ParseLogLevel(value string) (slog.Level, error) {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "debug":
@@ -301,7 +301,7 @@ func validateListenAddr(addr string) error {
 		return fmt.Errorf("%w %q: port must be numeric", ErrInvalidAddr, addr)
 	}
 	// Empty host would bind all interfaces; config requires an explicit host
-	// (H §6 keeps both HTTP and metrics on loopback by default).
+	// (《本地跑起来》 keeps both HTTP and metrics on loopback by default).
 	if strings.TrimSpace(host) == "" {
 		return fmt.Errorf("%w %q: host must not be empty", ErrInvalidAddr, addr)
 	}

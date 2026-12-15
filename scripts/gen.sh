@@ -3,7 +3,7 @@
 # scripts/gen.sh — W0-03 生成链（唯一实现；Makefile 的 gen/sqlc/oapi/verify 都调它）
 #
 # 链路：redocly bundle -> {sqlc generate, oapi-codegen x2, openapi-typescript}
-#   1. bundle root/public/private 到 .tmp/gen/（H §3-S8：生成器只读 bundle，不读带外部 $ref 的片段）
+#   1. bundle root/public/private 到 .tmp/gen/（《本地跑起来》：生成器只读 bundle，不读带外部 $ref 的片段）
 #   2. sqlc generate            -> internal/<domain>/internal/repo/db/        （11 域）
 #   3. oapi-codegen public/priv -> api/gen/go/{public,private}/server.gen.go  （strict-server）
 #   4. openapi-typescript root  -> 前端仓 src/api/gen/types.ts（可选；前端仓不存在则跳过）

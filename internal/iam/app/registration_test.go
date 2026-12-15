@@ -4,7 +4,7 @@ package app_test
 //
 // The claim and teacher-invite flows let the user choose the password, so the
 // account must not be treated as "still on a machine-issued password" on the
-// first login (08 §2.1 forced-change gate). These tests pin the explicit
+// first login (《用户与登录》 forced-change gate). These tests pin the explicit
 // passwordChangedAt argument passed to the writer; the HTTP/db behavior is
 // covered by test/api/self_registration_password_test.go.
 

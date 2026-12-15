@@ -8,7 +8,7 @@ import (
 	"jufe-algo/internal/platform/problem"
 )
 
-// Platforms accepted by oj.platform_accounts (07 §3.5 CHECK list).
+// Platforms accepted by oj.platform_accounts (《数据长什么样》 CHECK list).
 var platforms = map[string]struct{}{
 	"CODEFORCES": {}, "ATCODER": {}, "NOWCODER": {},
 	"LUOGU": {}, "QOJ": {}, "LEETCODE": {},
@@ -51,7 +51,7 @@ func ValidateUsername(platform, username string) error {
 //
 // Surrounding whitespace is always removed. For NOWCODER a pasted profile link is
 // reduced to its numeric user id, because that is what the fetcher can use
-// (08 §5.1); other platforms keep the trimmed handle verbatim.
+// (《数据从哪里来》); other platforms keep the trimmed handle verbatim.
 func NormalizeUsername(platform, username string) (string, error) {
 	trimmed := strings.TrimSpace(username)
 	if platform == "NOWCODER" {
@@ -75,7 +75,7 @@ const (
 var errNowCoderUsername = problem.ErrInvalid(nowCoderUsernameMessage)
 
 // nowCoderProfileIDPattern extracts the uid from the documented profile URL shapes:
-// /acm/contest/profile/{uid}, /users/{uid} and their sub-paths (08 §5.1).
+// /acm/contest/profile/{uid}, /users/{uid} and their sub-paths (《数据从哪里来》).
 var nowCoderProfileIDPattern = regexp.MustCompile(`(?i)/(?:profile|users)/([0-9]+)`)
 
 // nowCoderUserID reduces a pasted NowCoder profile link to its numeric user id.
@@ -112,7 +112,7 @@ func isASCIIDigits(value string) bool {
 	return true
 }
 
-// ServerSyncEnabled reports whether the server scrapes this platform (08 §2.6-4).
+// ServerSyncEnabled reports whether the server scrapes this platform (《用户与登录》).
 func ServerSyncEnabled(platform string) bool {
 	_, ok := serverSync[platform]
 	return ok

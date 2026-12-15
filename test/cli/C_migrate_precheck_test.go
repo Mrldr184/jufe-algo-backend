@@ -5,7 +5,7 @@ package cli_test
 // before the fix, running migrate from a wrong cwd exited 0 while the database
 // stayed empty, silently deferring the failure to serve time.
 //
-// Spec: task-20 acceptance a/b + 07 §5 (goose single directory) + H §7.4.
+// Spec: task-20 acceptance a/b + 《数据长什么样》 (goose single directory) + 《本地跑起来》
 // The assertions below are derived from the acceptance text, not from the code
 // paths: exit code, absolute path, cwd, remedy hint, and the ordering guarantee
 // that directory validation happens before config/DB (no DATABASE_URL error).
@@ -230,7 +230,7 @@ func TestMigrateUnexpectedArgsFails(t *testing.T) {
 	}
 }
 
-// TestUnknownSubcommandFails covers H §1.1: only serve/migrate/seed exist.
+// TestUnknownSubcommandFails covers 《本地跑起来》: only serve/migrate/seed exist.
 func TestUnknownSubcommandFails(t *testing.T) {
 	bin := testutil.Binary(t)
 	root := testutil.ModuleRoot(t)

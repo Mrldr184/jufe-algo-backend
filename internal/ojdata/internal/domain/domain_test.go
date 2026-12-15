@@ -38,7 +38,7 @@ func TestNormalizeVerdict(t *testing.T) {
 
 func TestStartOfPeriodShanghai(t *testing.T) {
 	// 2026-01-01 00:30 Asia/Shanghai is still 2025-12-31T16:30Z: a UTC-based week
-	// would land on the wrong Monday (08 §1 周起点周一 00:00 Asia/Shanghai).
+	// would land on the wrong Monday (《统计怎么算》 周起点周一 00:00 Asia/Shanghai).
 	now := time.Date(2026, 1, 1, 0, 30, 0, 0, Shanghai)
 	weekStart, _ := StartOfPeriod("WEEK", now)
 	if got := weekStart.Format("2006-01-02 15:04"); got != "2025-12-29 00:00" {

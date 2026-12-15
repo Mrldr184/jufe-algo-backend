@@ -61,7 +61,7 @@ func (s *Service) UploadAsset(ctx context.Context, actor Actor, reader io.Reader
 		return domain.Asset{}, fmt.Errorf("culture: random image name: %w", err)
 	}
 	if _, err := imagestore.WriteAtomic(s.uploadDir, storedName, data, 0); err != nil {
-		// Never surface or log the stored name / local path (08 §2.13 #4).
+		// Never surface or log the stored name / local path (《文化与公告》 #4).
 		s.logger.WarnContext(ctx, "culture: image write failed")
 		return domain.Asset{}, problem.ErrInternal("图片保存失败。")
 	}

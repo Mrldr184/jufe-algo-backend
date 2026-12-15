@@ -136,7 +136,7 @@ func testTargetUser() app.User {
 	return app.User{ID: "01920000-0000-7000-8000-000000000002", Role: string(domain.RoleStudent)}
 }
 
-// TestDeleteUserPurgerOrder covers 08 §2.18 #1: all eight domains run in the
+// TestDeleteUserPurgerOrder covers 《用户与登录》 #1: all eight domains run in the
 // documented order inside ONE transaction; files are only touched after commit.
 func TestDeleteUserPurgerOrder(t *testing.T) {
 	var order []string
@@ -176,7 +176,7 @@ func TestDeleteUserPurgerOrder(t *testing.T) {
 		t.Errorf("SoftDelete time = %v, want clock time", writer.at)
 	}
 	if files.calls != 0 {
-		t.Errorf("file purger ran %d times inside the transaction, want 0 (08 §2.18 #2)", files.calls)
+		t.Errorf("file purger ran %d times inside the transaction, want 0 (《用户与登录》 #2)", files.calls)
 	}
 	if len(fakeTx.hooks) != 1 {
 		t.Fatalf("AfterCommit hooks = %d, want 1 (EXP files)", len(fakeTx.hooks))
@@ -236,7 +236,7 @@ func TestDeleteUserPurgerFailureAborts(t *testing.T) {
 	}
 }
 
-// TestDeleteUserRejectsSelfAndAdmin covers 08 §0.1 users.delete scope.
+// TestDeleteUserRejectsSelfAndAdmin covers 《权限与可见性》 users.delete scope.
 func TestDeleteUserRejectsSelfAndAdmin(t *testing.T) {
 	var order []string
 	files := &deleteFakeFiles{}
@@ -254,7 +254,7 @@ func TestDeleteUserRejectsSelfAndAdmin(t *testing.T) {
 	}
 	otherAdmin := authz.Principal{UserID: "01920000-0000-7000-8000-000000000009", Role: authz.RoleAdmin}
 	if err := service.DeleteUser(context.Background(), otherAdmin, adminActor.UserID); err == nil {
-		t.Error("deleting an ADMIN must be rejected (08 §0.1)")
+		t.Error("deleting an ADMIN must be rejected (《权限与可见性》)")
 	}
 	if len(order) != 0 {
 		t.Errorf("purgers ran for a rejected deletion: %v", order)
@@ -262,7 +262,7 @@ func TestDeleteUserRejectsSelfAndAdmin(t *testing.T) {
 }
 
 // TestDeleteUserRepeatedDeleteIsIdempotent covers private.yaml#deleteUser /
-// 08 §2.18: a second DELETE of a soft-deleted account still succeeds (204), writes
+// 《用户与登录》: a second DELETE of a soft-deleted account still succeeds (204), writes
 // exactly one audit row, and never re-runs the purgers or the file cleanup.
 func TestDeleteUserRepeatedDeleteIsIdempotent(t *testing.T) {
 	files := &deleteFakeFiles{}

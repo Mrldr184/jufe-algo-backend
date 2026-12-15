@@ -1,7 +1,7 @@
 package repo
 
 // TaskJudgeSource implementation: the two batch reads TASK's judging engine needs
-// (08 §2.11-2 / 06 W4-04).
+// (《任务》 / 06 W4-04).
 //
 // Everything here is read-only and tx-aware through queriesFor, so a judging pass
 // that runs inside a caller transaction sees a consistent snapshot. Empty input is

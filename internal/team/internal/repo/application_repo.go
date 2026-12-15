@@ -190,7 +190,7 @@ func (r *ApplicationRepo) CancelByTeam(ctx context.Context, teamID string, at ti
 	return rows, nil
 }
 
-// DeleteByUser removes all of the user's applications (account purge, 08 §2.18).
+// DeleteByUser removes all of the user's applications (account purge, 《用户与登录》).
 func (r *ApplicationRepo) DeleteByUser(ctx context.Context, userID string) (int64, error) {
 	user, err := parseUUID(userID)
 	if err != nil {

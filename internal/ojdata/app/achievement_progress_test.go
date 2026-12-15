@@ -93,7 +93,7 @@ func TestAchievementProgressReportsCurrentValue(t *testing.T) {
 	}
 }
 
-// TestAchievementProgressSkipsIneligibleUser 断言资格口径（08 §1）：作业永远不会
+// TestAchievementProgressSkipsIneligibleUser 断言资格口径（《统计怎么算》）：作业永远不会
 // 评估教师/测试号/非 ACTIVE 用户，读路径也不能替他们造出进度。
 func TestAchievementProgressSkipsIneligibleUser(t *testing.T) {
 	inputs := solvedOnOnePlatform(37)

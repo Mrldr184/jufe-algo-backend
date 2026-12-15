@@ -4,8 +4,8 @@ package api_test
 //
 // 真实二进制（cmd/server serve）+ 真 PostgreSQL + 真会话/CSRF。期望来源：
 //   - private.yaml#getRosterStudents / putRosterStudent / deleteRosterStudent / postRosterClear；
-//   - 08 §2.4（名单管理：DETACH / DELETE_ROWS / dry_run / 409 归档班 / 422 类型不符）；
-//   - 08 §0.1（roster.read / roster.write 仅 ADMIN）、00 §5.1（problem+json、游标页六字段）。
+//   - 《班级与名单》（名单管理：DETACH / DELETE_ROWS / dry_run / 409 归档班 / 422 类型不符）；
+//   - 《权限与可见性》（roster.read / roster.write 仅 ADMIN）、《接口怎么走》（problem+json、游标页六字段）。
 //
 // 本文件只放夹具与请求助手；用例见下半部分。
 
@@ -177,7 +177,7 @@ func qaRequireClearResult(t *testing.T, payload []byte, want qaRosterClearResult
 }
 
 // TestQARosterClearHTTPBehavior covers permission, dry_run, DETACH / DELETE_ROWS,
-// idempotency and the real database consequences of 08 §2.4.
+// idempotency and the real database consequences of 《班级与名单》
 func TestQARosterClearHTTPBehavior(t *testing.T) {
 	f := newW4PermFixture(t)
 
@@ -196,7 +196,7 @@ func TestQARosterClearHTTPBehavior(t *testing.T) {
 	usersBefore := f.qaCount(t, "SELECT count(*) FROM iam.users")
 	classesBefore := f.qaCount(t, "SELECT count(*) FROM org.classes")
 
-	// 权限：仅 ADMIN（08 §0.1 roster.write）。非管理员 403，未登录 401，缺 CSRF 403。
+	// 权限：仅 ADMIN（《权限与可见性》 roster.write）。非管理员 403，未登录 401，缺 CSRF 403。
 	// 作用域收窄到本用例的两个班：memberships_cleared 才是可控的确定值（否则会数到夹具用户的归属列）。
 	clearBody := map[string]any{"kind": "ADMIN", "mode": "DETACH", "class_id": adminClass}
 	for _, role := range []string{"assistant", "teacher", "leader"} {
@@ -258,7 +258,7 @@ func TestQARosterClearHTTPBehavior(t *testing.T) {
 	if got := f.qaNullable(t, "SELECT admin_class_id::text FROM org.memberships WHERE user_id=$1::uuid", u2); got != "" {
 		t.Fatalf("u2 admin class = %q, want NULL", got)
 	}
-	// 班级 / 导入日志 / 账号：0 行改动（08 §2.4「破坏性边界」）。
+	// 班级 / 导入日志 / 账号：0 行改动（《班级与名单》「破坏性边界」）。
 	if got := f.qaCount(t, "SELECT count(*) FROM org.classes"); got != classesBefore {
 		t.Fatalf("classes = %d, want %d (clear never creates, deletes or archives a class)", got, classesBefore)
 	}
@@ -320,7 +320,7 @@ func TestQARosterClearHTTPBehavior(t *testing.T) {
 	}
 }
 
-// TestQARosterClearHTTPPreconditions covers the 400/404/409/422 boundary of 08 §2.4.
+// TestQARosterClearHTTPPreconditions covers the 400/404/409/422 boundary of 《班级与名单》
 func TestQARosterClearHTTPPreconditions(t *testing.T) {
 	f := newW4PermFixture(t)
 
@@ -373,7 +373,7 @@ func TestQARosterClearHTTPPreconditions(t *testing.T) {
 	requireW4Status(t, resp, payload, http.StatusOK)
 }
 
-// TestQARosterStudentsBrowseHTTP covers the admin browse page (08 §2.4).
+// TestQARosterStudentsBrowseHTTP covers the admin browse page (《班级与名单》).
 func TestQARosterStudentsBrowseHTTP(t *testing.T) {
 	f := newW4PermFixture(t)
 	doc := qaE2ESpec(t)
@@ -484,7 +484,7 @@ func TestQARosterStudentsBrowseHTTP(t *testing.T) {
 	requireW4Problem(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT")
 }
 
-// TestQARosterStudentEditAndDeleteHTTP covers PUT/DELETE one roster row (08 §2.4).
+// TestQARosterStudentEditAndDeleteHTTP covers PUT/DELETE one roster row (《班级与名单》).
 func TestQARosterStudentEditAndDeleteHTTP(t *testing.T) {
 	f := newW4PermFixture(t)
 	doc := qaE2ESpec(t)
@@ -590,7 +590,7 @@ func TestQARosterStudentEditAndDeleteHTTP(t *testing.T) {
 		t.Fatalf("claimed roster row still exists")
 	}
 	if got := f.qaCount(t, "SELECT count(*) FROM iam.users WHERE id=$1::uuid", claimedUser); got != 1 {
-		t.Fatalf("claimed account deleted: 账号必须保留（08 §2.4）")
+		t.Fatalf("claimed account deleted: 账号必须保留（《班级与名单》）")
 	}
 	if got := f.qaNullable(t, "SELECT admin_class_id::text FROM org.memberships WHERE user_id=$1::uuid", claimedUser); got != "" {
 		t.Fatalf("membership admin class = %q, want NULL", got)

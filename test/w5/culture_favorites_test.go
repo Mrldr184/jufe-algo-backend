@@ -1,8 +1,8 @@
 package w5_test
 
-// R35 / 附录 J P12：GET /api/culture/articles?favorited=me 的收藏列表。
+// R35 / 《页面与路由》 P12：GET /api/culture/articles?favorited=me 的收藏列表。
 //
-// 受测形状（private.yaml#getCultureArticles + 08 §2.13）：
+// 受测形状（private.yaml#getCultureArticles + 《文化与公告》）：
 //   · favorited=me 只回**当前用户**已收藏的**已发布**文章；
 //   · 排序键仍是 pinned / published_at（**不是收藏时间**），游标语义不变；
 //   · self/first/next 链接必须带着 favorited=me（否则第二页会退化成全量列表）；
@@ -50,7 +50,7 @@ func hasID(ids []string, want string) bool {
 	return false
 }
 
-// TestCultureFavoriteListR35 covers the favorites list introduced for 附录 J P12.
+// TestCultureFavoriteListR35 covers the favorites list introduced for 《页面与路由》 P12.
 func TestCultureFavoriteListR35(t *testing.T) {
 	s := newW5Stack(t)
 	teacher := s.seedUser(t, "TEACHER", "收藏教师", "r35_cul_teacher", nil).String()

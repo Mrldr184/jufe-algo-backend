@@ -1,6 +1,6 @@
 package domain_test
 
-// F 组（班级治理）+ E 组（名单领域规则）的独立断言：08 §2.5 / §2.4、07 §3.3。
+// F 组（班级治理）+ E 组（名单领域规则）的独立断言：《班级与名单》、《数据长什么样》。
 //
 // 放在包旁边是因为 internal/org/internal/domain 受 Go internal 规则保护；本文件仍是
 // 外部测试包 domain_test，只调导出符号，不触碰任何生产文件。
@@ -57,7 +57,7 @@ func TestF03ArchiveRefs(t *testing.T) {
 	for _, refs := range []domain.ClassRefs{{Students: 3}, {Members: 2}, {Students: 1, Members: 1}} {
 		err := domain.CheckArchiveRefs(refs)
 		if err == nil {
-			t.Fatalf("archiving a class with refs %+v must fail (08 §2.5 #2)", refs)
+			t.Fatalf("archiving a class with refs %+v must fail (《班级与名单》 #2)", refs)
 		}
 		if code, ok := domain.CodeOf(err); !ok || code != "FAILED_PRECONDITION" {
 			t.Fatalf("error code = %q, want FAILED_PRECONDITION (409) — got %v", code, err)
@@ -85,7 +85,7 @@ func TestF04MergeRules(t *testing.T) {
 	}
 	// 反例：跨类型。
 	if err := domain.CheckMerge(adminA, elective); err == nil {
-		t.Fatalf("cross-type merge must fail (08 §2.5 #3)")
+		t.Fatalf("cross-type merge must fail (《班级与名单》 #3)")
 	}
 	// 反例：目标已归档。
 	archived := domain.Class{ID: "c4", Type: domain.ClassTypeAdmin, Name: "old", Status: domain.ClassStatusArchived}
@@ -113,7 +113,7 @@ func TestF03NoPhysicalDelete(t *testing.T) {
 func TestF01RestoreArchivedClass(t *testing.T) {
 	archived := domain.Class{ID: "c9", Type: domain.ClassTypeAdmin, Name: "A", Status: domain.ClassStatusArchived}
 	if !domain.RestoreDecision(&archived) {
-		t.Fatalf("an archived same-name class must be restored, not duplicated (08 §2.5 #1)")
+		t.Fatalf("an archived same-name class must be restored, not duplicated (《班级与名单》 #1)")
 	}
 	live := activeClass("c10", domain.ClassTypeAdmin, "A")
 	if domain.RestoreDecision(&live) {
@@ -186,7 +186,7 @@ func TestE03DuplicateStudentIDs(t *testing.T) {
 	}
 	err := domain.CheckDuplicateStudentIDs(dups)
 	if err == nil {
-		t.Fatalf("duplicate student ids must reject the whole batch (08 §2.4 #4)")
+		t.Fatalf("duplicate student ids must reject the whole batch (《班级与名单》 #4)")
 	}
 	// 必须能定位到两行（行号），否则运营无法修表。
 	for _, want := range []string{"2", "5", "2202506853"} {

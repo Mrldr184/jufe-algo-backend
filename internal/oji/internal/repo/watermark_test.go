@@ -1,6 +1,6 @@
 package repo
 
-// last_success_at 口径（08 §2.11-8）：服务端 sync_states 与插件 plugin_sync_runs
+// last_success_at 口径（《任务》）：服务端 sync_states 与插件 plugin_sync_runs
 // 记录的是同一事实（账号最后一次数据更新），绑定列表 / 任务页取两者较晚者；
 // 两边都没成功过时保持 nil（页面隐藏，而不是显示 0 或兜底时间）。
 

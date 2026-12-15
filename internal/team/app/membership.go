@@ -53,7 +53,7 @@ func (s *Service) KickMember(ctx context.Context, actor Actor, teamID, userID st
 }
 
 // Leave removes the caller from the addressed team; a leader must transfer
-// first (08 §2.12 #3).
+// first (《团队》 #3).
 func (s *Service) Leave(ctx context.Context, actor Actor, teamID string) error {
 	member, found, err := s.members.GetByUser(ctx, actor.Principal.UserID)
 	if err != nil {
@@ -136,7 +136,7 @@ func (s *Service) TransferOwnership(ctx context.Context, actor Actor, teamID, ta
 }
 
 // Disband deletes members, cancels pending applications and flips the status
-// in one transaction after the confirmName check (08 §2.12 #3).
+// in one transaction after the confirmName check (《团队》 #3).
 func (s *Service) Disband(ctx context.Context, actor Actor, teamID, confirmName string) (domain.Team, error) {
 	var out domain.Team
 	var memberCount int64

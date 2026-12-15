@@ -1,7 +1,7 @@
 package domain
 
 // Achievement Signals: pure per-user aggregation + site-wide distribution
-// (SIGNALS-SPEC §2/§3). Calendar boundaries use Asia/Shanghai; time-window
+// (SIGNALS-SPEC §2). Calendar boundaries use Asia/Shanghai; time-window
 // fields only cover complete-stream platforms (LeetCode samples excluded).
 //
 // This file keeps the shared types, canonical-verdict normalization and the
@@ -45,7 +45,7 @@ type UserInput struct {
 	Team                TeamAgg
 }
 
-// Canonical verdicts of the 9-value ojdata.submissions enum (07 §3.6). Stored
+// Canonical verdicts of the 9-value ojdata.submissions enum (《数据长什么样》). Stored
 // values are always resolved through NormalizeVerdict first; comparing a column
 // against a platform spelling such as "WA" silently under-counts every WA rule.
 const (
@@ -82,7 +82,7 @@ func ComputeUser(input UserInput, now time.Time) (achievement.Signals, Facts) {
 	signals.TotalWA = totals.totalWA
 	signals.TotalCE = totals.totalCE
 	// Team badges (G#45-#47) compare one member against the team totals, so the
-	// numerator must use the same sources as the team aggregate query (08 §1
+	// numerator must use the same sources as the team aggregate query (《统计怎么算》
 	// team_stats): career AC (GREATEST rule), lifetime WA and total submissions.
 	signals.MemberAC = totals.totalAC
 	signals.MemberWA = totals.totalWA
@@ -104,7 +104,7 @@ type totalsResult struct {
 func lifetimeTotals(platforms []PlatformTotal, events []Event) totalsResult {
 	var result totalsResult
 	// Lifetime WA/CE come from complete-stream submission rows only: LeetCode has
-	// no history (08 §1 力扣例外), and the caller's event slice already excludes it.
+	// no history (《统计怎么算》 力扣例外), and the caller's event slice already excludes it.
 	for _, event := range events {
 		switch event.Verdict {
 		case verdictWrongAnswer:

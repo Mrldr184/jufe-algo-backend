@@ -315,7 +315,7 @@ rollback_release() {
   fi
 
   # 数据库不回滚：greenfield 迁移是加法的幂等版本化迁移，回滚只恢复二进制/配置，
-  # 保持最后一次成功迁移的 schema；失败修复后重新发布即可（00 §8 回滚口径）。
+  # 保持最后一次成功迁移的 schema；失败修复后重新发布即可（《部署与运维》 回滚口径）。
   run_sudo systemctl daemon-reload || true
   run_sudo systemctl restart jufe-algo.service || true
   if run_sudo nginx -t >/dev/null 2>&1; then

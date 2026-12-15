@@ -6,7 +6,7 @@ import (
 	"net/http"
 )
 
-// Error is the single boundary error type (附录 I §1: 错误只在边界映射一次).
+// Error is the single boundary error type (《测试怎么做》: 错误只在边界映射一次).
 //
 // Use cases return *Error carrying code + status + user-facing detail; the HTTP
 // boundary (httpapi.ErrorEncoder) turns it into problem+json exactly once.
@@ -66,7 +66,7 @@ func ErrUnavailable(detail string) *Error         { return New(Unavailable, deta
 
 // FromError maps any error to the problem payload written to the client.
 //
-// Unknown errors must not leak internals (03 §httpkit): they become a generic
+// Unknown errors must not leak internals (《代码怎么组织》): they become a generic
 // 500 INTERNAL. *Error values are passed through with their own code/status.
 func FromError(err error) Problem {
 	if boundary := AsError(err); boundary != nil {

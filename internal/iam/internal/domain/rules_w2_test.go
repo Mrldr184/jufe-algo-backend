@@ -1,6 +1,6 @@
 package domain_test
 
-// D 组 — IAM 用户管理/密码/角色规则的**领域层**独立断言（08 §2.19、07 §3.2、ADR-017）。
+// D 组 — IAM 用户管理/密码/角色规则的**领域层**独立断言（《用户与登录》、《数据长什么样》、ADR-017）。
 //
 // 为什么放在包旁边而不是 test/：internal/iam/internal/domain 受 Go internal 规则保护，
 // 只能被 jufe-algo/internal/iam/** 下的包导入；test/** 无法 import。本文件仍是
@@ -34,7 +34,7 @@ func TestD02StudentIDImmutable(t *testing.T) {
 	// 反例：改成另一个学号 → 必须失败，且是 UNPROCESSABLE 类。
 	err := domain.CheckStudentIDUnchanged(&current, &other)
 	if err == nil {
-		t.Fatalf("changing student_id must be rejected (08 §2.19 #2)")
+		t.Fatalf("changing student_id must be rejected (《用户与登录》 #2)")
 	}
 	// 边界：当前无学号（NULL）而请求给了值 → 也不允许（避免绕过删号重建）。
 	if err := domain.CheckStudentIDUnchanged(nil, &other); err == nil {

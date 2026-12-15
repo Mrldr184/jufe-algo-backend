@@ -5,8 +5,8 @@ package app_test
 // 独立验证（t5）· 任务硬删除的数据库后果（L3，真 PG16 + 真仓储）。
 //
 // 期望来源：01b §1~§3（四张子表全部 ON DELETE CASCADE、checks 经复合 FK 传递、
-// archives 随任务删除、零阻塞）、§6（权限矩阵：创建者/ADMIN；助教/教师仅本人）、
-// §7.3（204 场景 / 404 重复删 / 422 标题不符 / 403 越权）、08 §2.11。
+// archives 随任务删除、零阻塞）（权限矩阵：创建者/ADMIN；助教/教师仅本人）、
+//（204 场景 / 404 重复删 / 422 标题不符 / 403 越权）、《任务》。
 //
 // 断言的是「删完之后库里还剩什么」，不锁 SQL 文本与 repo 调用次数。
 
@@ -71,7 +71,7 @@ func qaTaskStack(t *testing.T) (*taskStack, string, string, string, string) {
 	return stack, adminID, aliceID, bobID, classID
 }
 
-// TestQATaskDeleteCascadesChildren covers 01b §1/§2：一条 DELETE 连带 items →
+// TestQATaskDeleteCascadesChildren covers 01b §1：一条 DELETE 连带 items →
 // checks（复合 FK 传递）、targets；同一库里的其他任务不受影响。
 func TestQATaskDeleteCascadesChildren(t *testing.T) {
 	stack, adminID, aliceID, _, classID := qaTaskStack(t)
@@ -201,7 +201,7 @@ func TestQATaskDeleteArchivedTaskRemovesSnapshot(t *testing.T) {
 	}
 }
 
-// TestQATaskDeleteTitleAndPermission covers 01b §6/§7.3.
+// TestQATaskDeleteTitleAndPermission covers 01b §6
 func TestQATaskDeleteTitleAndPermission(t *testing.T) {
 	stack, adminID, aliceID, bobID, classID := qaTaskStack(t)
 	ctx := context.Background()
@@ -239,7 +239,7 @@ func TestQATaskDeleteTitleAndPermission(t *testing.T) {
 	}
 
 	// 创建者本人（学生）可以删自己的个人任务；标题两端空白按去空白后比对。
-	// 题项必须避开 MANUAL：学生不能建手动项（08 §2.11 的 staff-only 门槛），
+	// 题项必须避开 MANUAL：学生不能建手动项（《任务》 的 staff-only 门槛），
 	// 而 MANUAL/COUNT/PROBLEM 对「创建者可删」这条断言没有区别。
 	personal, err := stack.Service.Create(ctx, alice, w4UserInput(aliceID, start, due, []taskdomain.ItemInput{
 		{Type: "COUNT", TargetCount: w4CountPtr(3)},

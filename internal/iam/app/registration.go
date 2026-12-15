@@ -1,7 +1,7 @@
 package app
 
-// Registration use cases: teacher invite codes (08 §2.3) and the student
-// Registrar that ORG calls during claim registration (08 §2.2).
+// Registration use cases: teacher invite codes (《用户与登录》) and the student
+// Registrar that ORG calls during claim registration (《用户与登录》).
 
 import (
 	"context"
@@ -39,7 +39,7 @@ type StudentRegistration struct {
 }
 
 // Registrar is the IAM port ORG calls to create the student account inside its
-// own transaction (08 §2.2 #3). The caller passes its ctx so the insert joins the
+// own transaction (《用户与登录》 #3). The caller passes its ctx so the insert joins the
 // ambient tx; IAM never accepts an explicit tx argument.
 type Registrar interface {
 	CreateStudent(ctx context.Context, input StudentRegistration) (User, error)
@@ -75,7 +75,7 @@ var _ Registrar = (*RegistrationService)(nil)
 
 // RegisterTeacher validates the invite code and creates a TEACHER account.
 //
-// 08 §2.3 #1: 201 with the user summary, no Location (anonymous creation).
+// 《用户与登录》 #1: 201 with the user summary, no Location (anonymous creation).
 func (s *RegistrationService) RegisterTeacher(ctx context.Context, input TeacherRegistration) (User, error) {
 	username, name, err := validateRegistration(input.Username, input.Name, input.Password)
 	if err != nil {
@@ -94,7 +94,7 @@ func (s *RegistrationService) RegisterTeacher(ctx context.Context, input Teacher
 // CreateStudent creates a STUDENT account for ORG claim registration.
 //
 // It runs inside the caller's transaction (nested WithTx reuses the outer one),
-// so users + memberships commit atomically (08 §2.2 #3).
+// so users + memberships commit atomically (《用户与登录》 #3).
 func (s *RegistrationService) CreateStudent(ctx context.Context, input StudentRegistration) (User, error) {
 	username, name, err := validateRegistration(input.Username, input.Name, input.Password)
 	if err != nil {
@@ -167,7 +167,7 @@ func validateRegistration(username, name, password string) (string, string, erro
 
 // errInvalidInviteCode is the single failure for every invite-code problem.
 //
-// 08 §2.3 and the public contract require 422 (not 403) and must not reveal whether
+// 《用户与登录》 and the public contract require 422 (not 403) and must not reveal whether
 // an invite code exists/is configured: unknown code, missing config and wrong hash all
 // collapse into this one response.
 var errInvalidInviteCode = problem.ErrUnprocessable("邀请码无效。")

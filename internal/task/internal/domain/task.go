@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// Item types and target types mirror the CHECK constraints in 07 §3.7.
+// Item types and target types mirror the CHECK constraints in 《数据长什么样》
 const (
 	ItemTypeProblem = "PROBLEM"
 	ItemTypeCount   = "COUNT"
@@ -19,11 +19,11 @@ const (
 	StatusArchived = "ARCHIVED"
 )
 
-// SnapshotAlgorithmVersion is the frozen archive-snapshot identifier (07 §3.7).
+// SnapshotAlgorithmVersion is the frozen archive-snapshot identifier (《数据长什么样》).
 // Bump it only when progress semantics change; readers reject unknown versions.
 const SnapshotAlgorithmVersion = "task-snapshot-v1"
 
-// Validation limits (R-W4-12, 08 §2.11 #7).
+// Validation limits (R-W4-12, 《任务》 #7).
 const (
 	MaxTitleRunes       = 200
 	MaxDescriptionRunes = 2000
@@ -39,7 +39,7 @@ const (
 	MaxDuration         = 366 * 24 * time.Hour
 )
 
-// Progress sources reported per item (08 §2.11 #2).
+// Progress sources reported per item (《任务》 #2).
 const (
 	SourceAuto   = "AUTO"
 	SourceManual = "MANUAL"
@@ -69,7 +69,7 @@ type Task struct {
 func (t Task) IsActive() bool { return t.Status == StatusActive }
 
 // IsExpired reports whether the deadline has passed (page shows 已过期 but the
-// task stays visible and completable, 08 §2.11 #9).
+// task stays visible and completable, 《任务》 #9).
 func (t Task) IsExpired(now time.Time) bool { return !now.Before(t.DueAt) }
 
 // Item is one task requirement: a specific problem, a solved-count goal or a

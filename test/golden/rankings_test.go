@@ -1,6 +1,6 @@
 package golden_test
 
-// W3b-07 — ranking read-model golden tests (08 §1/§2.10, ADR-012).
+// W3b-07 — ranking read-model golden tests (《统计怎么算》, ADR-012).
 //
 // Stable ordering, ties (WEEK score 0 plus user_id ASC), keyset pagination,
 // empty pages beyond the end and the documented 400s for illegal keyset input.

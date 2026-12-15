@@ -1,6 +1,6 @@
 package app
 
-// 插件同步分页用例（W3d 切片 B；08 §2.9）。
+// 插件同步分页用例（W3d 切片 B；《数据从哪里来》）。
 //
 // 顺序：鉴权 -> digest 复核 -> 事务内（校验/分类 -> ingest -> 回执 -> session 进度 -> run 进度）。
 // 跨域写入只走 PageIngest 端口；重复页不 ingest、不计数。

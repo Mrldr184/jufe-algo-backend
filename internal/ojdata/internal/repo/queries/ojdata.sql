@@ -1,10 +1,10 @@
--- OJD 写入/读取查询（08 §1/§2.5；ADR-018 canonical key 由 ingest 边界负责归一，SQL 不再二次归一）。
+-- OJD 写入/读取查询（《统计怎么算》；ADR-018 canonical key 由 ingest 边界负责归一，SQL 不再二次归一）。
 -- 只写事实：submissions（完整流水平台）+ platform_snapshots（无流水平台官方快照）。
 -- 三数一律读视图 v_platform_totals / v_solved_problems（派生全用视图，库里不存汇总副本）。
 
 -- ── ingest：提交事实（幂等 upsert；力扣不写本表）─────────────────────────
 -- 服务端抓取的提交：首写优先，唯一例外是「抓到时还在评测、以 UNKNOWN 落库」的行——
--- 平台判完后下一轮增量会再抓到它，此时允许把 UNKNOWN 改正成终态（08 §2.7-2）。
+-- 平台判完后下一轮增量会再抓到它，此时允许把 UNKNOWN 改正成终态（《数据从哪里来》）。
 -- 已是终态的行永不被覆盖：上游抖动、重放、降级 payload 都不能把判过的结果改回去。
 -- name: InsertSubmission :exec
 INSERT INTO ojdata.submissions (
@@ -21,7 +21,7 @@ INSERT INTO ojdata.submissions (
 WHERE ojdata.submissions.verdict = 'UNKNOWN'
   AND EXCLUDED.verdict <> 'UNKNOWN';
 
--- 插件分页专用（08 §2.9-5）：只写事实表并报告是否真正新增；DO NOTHING 命中时无行返回。
+-- 插件分页专用（《数据从哪里来》）：只写事实表并报告是否真正新增；DO NOTHING 命中时无行返回。
 -- 插件页按 digest 去重、重放整页不再 ingest，所以这里保持「首写优先」而不是更正语义：
 -- accepted 回执必须只数真正新增的行。
 -- name: InsertSubmissionReturning :one
@@ -42,7 +42,7 @@ RETURNING id;
 -- （固定时钟 / 时钟回拨 / 并发重放时，更大的观测不能被先写入的那条吞掉）。
 -- 单调不减：每个数值列只升不降；recent_logs_source 取非空的新值。
 -- 降级 / 抖动 / 返回 0 仍然无害：GREATEST 与视图的逐列 max 都不回退
--- （08 §1.1 夹取；视图按 (user, platform) 取 max）。
+-- （《统计怎么算》 夹取；视图按 (user, platform) 取 max）。
 -- name: InsertPlatformSnapshot :exec
 INSERT INTO ojdata.platform_snapshots (
     user_id, platform, observed_at, total_ac, ac_submits, total_submits, recent_logs_source
@@ -79,8 +79,8 @@ SELECT id, user_id, platform, external_submit_id, problem_key, problem_name,
 FROM ojdata.submissions
 WHERE id = sqlc.arg(id)::uuid;
 
--- ── 读：statistics / heatmap / platforms（派生全用视图，见 08 §1.1）──────
--- CareerTotals：一条 SUM 取生涯三数（力扣已在视图里按 08 §1.1 夹取，含在内）。
+-- ── 读：statistics / heatmap / platforms（派生全用视图，见 《统计怎么算》）──────
+-- CareerTotals：一条 SUM 取生涯三数（力扣已在视图里按 《统计怎么算》 夹取，含在内）。
 -- name: CareerTotals :one
 SELECT COALESCE(sum(solved), 0)::bigint    AS solved,
        COALESCE(sum(ac_submits), 0)::bigint AS ac_submits,
@@ -88,7 +88,7 @@ SELECT COALESCE(sum(solved), 0)::bigint    AS solved,
 FROM ojdata.v_platform_totals
 WHERE user_id = sqlc.arg(user_id)::uuid;
 
--- PeriodTotals：窗口三数直接数流水（力扣无流水、不参与，08 §1.1）。
+-- PeriodTotals：窗口三数直接数流水（力扣无流水、不参与，《统计怎么算》）。
 -- name: PeriodTotals :one
 SELECT (count(DISTINCT problem_key) FILTER (WHERE verdict = 'AC'))::bigint AS solved,
        (count(*) FILTER (WHERE verdict = 'AC'))::bigint                    AS ac_submits,

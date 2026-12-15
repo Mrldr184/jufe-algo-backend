@@ -1,4 +1,4 @@
--- 删号清理（08 §2.18 / 06 W2-07）：只按 user_id 删除 OJD 自有数据。
+-- 删号清理（《用户与登录》 / 06 W2-07）：只按 user_id 删除 OJD 自有数据。
 -- 调用方（IAM DeleteService）负责事务；DELETE 0 行即成功，重复调用幂等。
 
 -- name: DeleteSubmissionsByUser :exec

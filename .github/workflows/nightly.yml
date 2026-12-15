@@ -1,6 +1,6 @@
 # Backend CI — Nightly 档
 #
-# 依据：docs/架构重构/04 §9（Nightly ≤20 分钟）、00 §7.3。
+# 依据：《测试怎么做》（Nightly ≤20 分钟）、《测试怎么做》。
 # 两个 job：
 #   vuln        : govulncheck（依赖/漏洞扫描）
 #   integration : 真 PG16 上的 L3/L5 串行测试（go test -p 1 -tags=integration ./...）
@@ -46,7 +46,7 @@ jobs:
       - name: Setup Go
         uses: ./.github/actions/setup-go
 
-      # 钉版本（工具链版本.md §6 禁止 latest；本地实测 v1.10.0 可用）。
+      # 钉版本（《版本与工具链》 禁止 latest；本地实测 v1.10.0 可用）。
       - name: Install govulncheck
         run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
 
@@ -109,7 +109,7 @@ jobs:
           echo "postgres did not become ready" >&2
           exit 1
 
-      # -p 1：集成测试共用一个实例、各自 CREATE/DROP 数据库，必须串行（04 §4 / 附录 I §4）。
+      # -p 1：集成测试共用一个实例、各自 CREATE/DROP 数据库，必须串行（《测试怎么做》）。
       # ./... 全量：test/perfseed 只在 127.0.0.1:15433/algo 演练库上真跑，其他 DSN 显式 skip
       # （带原因打印，不静默），所以它不会再把这步跑红。
       - name: Run integration tests (serial)

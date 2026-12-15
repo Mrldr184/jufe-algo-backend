@@ -19,7 +19,7 @@ SELECT (SELECT count(*) FROM culture.articles WHERE cover_asset_id = $1::uuid)
 `
 
 // 引用计数：同一 asset 可能被多篇文章的封面、或多条荣誉的证书复用（上传只校验归属，不校验唯一性）。
-// 只有计数为 0 才允许删行 + 删文件（08 §2.13-4）。
+// 只有计数为 0 才允许删行 + 删文件（《文化与公告》）。
 func (q *Queries) CountAssetRefs(ctx context.Context, id uuid.UUID) (int32, error) {
 	row := q.db.QueryRow(ctx, countAssetRefs, id)
 	var refs int32
@@ -52,7 +52,7 @@ type CreateAssetParams struct {
 }
 
 // CUL 图片资源（culture.assets）。文件落盘由 service 负责；本表只存元数据。
-// 语义来源：07 §3.8、08 §2.13 #4。
+// 语义来源：《数据长什么样》、《文化与公告》 #4。
 func (q *Queries) CreateAsset(ctx context.Context, arg CreateAssetParams) (CultureAsset, error) {
 	row := q.db.QueryRow(ctx, createAsset,
 		arg.ID,
@@ -189,7 +189,7 @@ type ListOrphanAssetsForUpdateParams struct {
 	BatchSize     int32     `json:"batch_size"`
 }
 
-// 孤儿候选（08 §2.13-4 周期清理）：没有任何文章封面或荣誉证书引用，且上传时间早于宽限期
+// 孤儿候选（《文化与公告》 周期清理）：没有任何文章封面或荣誉证书引用，且上传时间早于宽限期
 // （宽限期保证「刚上传还没写进文章」的图不会被误删）。FOR UPDATE 锁住候选行，
 // 调用方在同一事务内复查引用后再删；单批上限由调用方给。
 func (q *Queries) ListOrphanAssetsForUpdate(ctx context.Context, arg ListOrphanAssetsForUpdateParams) ([]CultureAsset, error) {

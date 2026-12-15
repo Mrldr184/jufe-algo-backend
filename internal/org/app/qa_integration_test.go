@@ -1,7 +1,7 @@
 package app_test
 
 // 独立验证（t9）：真 PostgreSQL 才能证明的语义（迁移后的约束、并集、幂等、
-// 归档/合并、并发与行锁）。期望来自 07 §3.3/§4、08 §2.2/§2.4/§2.5；
+// 归档/合并、并发与行锁）。期望来自 《数据长什么样》、《用户与登录》；
 // 通过 testutil.NewOrgStack 走导出组合根。
 // 未设 JUFE_TEST_POSTGRES_DSN 时 NewOrgStack 会 skip（PR 档无 DB）。
 
@@ -33,7 +33,7 @@ func qaClassID(t *testing.T, st *testutil.OrgStack, classType, name string) stri
 	return id
 }
 
-// qaElectiveCSV builds the ELECTIVE template (08 §2.4-6: 学号、姓名、班级).
+// qaElectiveCSV builds the ELECTIVE template (《班级与名单》: 学号、姓名、班级).
 func qaElectiveCSV(lines ...string) []byte {
 	body := "学号,姓名,班级\n"
 	for _, line := range lines {
@@ -89,7 +89,7 @@ func TestQAImportUnion300Plus200(t *testing.T) {
 	if got := countRows(t, st, "SELECT count(*) FROM org.classes WHERE name LIKE 'QA-%'"); got != 40 {
 		t.Fatalf("classes = %d, want 30 ADMIN + 10 ELECTIVE", got)
 	}
-	// ELECTIVE 不覆盖 ADMIN 姓名（08 §2.4-2）。
+	// ELECTIVE 不覆盖 ADMIN 姓名（《班级与名单》）。
 	var name string
 	conn := testutil.Connect(t, st.DSN)
 	if err := conn.QueryRow(context.Background(),
@@ -115,7 +115,7 @@ func TestQAImportRepeatAndNoAutomaticRemoval(t *testing.T) {
 	if again.InsertedRows != 0 || again.UpdatedRows != 0 || again.UnchangedRows != 2 || again.TotalRows != 2 {
 		t.Fatalf("repeat import = %+v, want all unchanged", again)
 	}
-	// 文件里没出现的学生保持原状（08 §2.4-2/07 §3.3 名单口径）。
+	// 文件里没出现的学生保持原状（《班级与名单》/《数据长什么样》 名单口径）。
 	onlyA := rosterCSV("2202600001,甲,信息,计科,QA-KEEP")
 	subset := importRoster(t, st, onlyA, "qa-subset.csv")
 	if subset.TotalRows != 1 || subset.InsertedRows != 0 || subset.UpdatedRows != 0 || subset.UnchangedRows != 1 {
@@ -166,7 +166,7 @@ func TestQAClassArchiveMergeAndClaim(t *testing.T) {
 		t.Fatalf("repeat merge code = %q/%v, want FAILED_PRECONDITION", code, ok)
 	}
 
-	// 合并后未认领学生可认领到目标班（08 §2.5-3）。
+	// 合并后未认领学生可认领到目标班（《班级与名单》）。
 	claim, err := st.Org.Claims.Claim(ctx, app.ClaimInput{
 		StudentID: "2202600001", Name: "甲", Username: "qa_merge_claim", Password: "password-2026",
 	})
@@ -215,7 +215,7 @@ func TestQAImportUpdatesClaimedMembership(t *testing.T) {
 		t.Fatalf("claim: %v", err)
 	}
 
-	// 已认领用户的 memberships 随 ADMIN 导入更新（08 §2.4-1）。
+	// 已认领用户的 memberships 随 ADMIN 导入更新（《班级与名单》）。
 	importRoster(t, st, rosterCSV("2202600001,甲,信息,计科,QA-M2"), "qa-m2.csv")
 	var adminClass, electiveClass *string
 	conn := testutil.Connect(t, st.DSN)

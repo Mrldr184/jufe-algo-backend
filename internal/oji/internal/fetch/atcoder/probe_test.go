@@ -1,6 +1,6 @@
 package atcoder
 
-// 上游全局窗口探测（08 §2.7-8）：v3/from/<from_second> 是判断「源还在不在更新」的唯一匿名依据。
+// 上游全局窗口探测（《数据从哪里来》）：v3/from/<from_second> 是判断「源还在不在更新」的唯一匿名依据。
 //
 // 口径：窗口非空 → 回报窗口内最新的 epoch_second；窗口为空 → (零值, 0, nil)，不是错误；
 // 非 200 / 解析失败 → error（由 app 层记 unknown 并脱敏）。

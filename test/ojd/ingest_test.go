@@ -1,6 +1,6 @@
 package ojd_test
 
-// OJD ingest 的独立验收（08 `2.5 / 07 `3.6 / 附录 G `0）：
+// OJD ingest 的独立验收（08 `2.5 / 07 `3.6 / 《成就规则目录》 `0）：
 // 幂等、力扣零假行、aggregate-only 平台不落流水、未知平台在写库前拒绝。
 //
 // 用内存 fake 实现 app.IngestRepo：断言的是**用例层向仓库发出的写指令**，
@@ -182,7 +182,7 @@ func TestIngestRejectsUnknownPlatformBeforeWrites(t *testing.T) {
 
 // TestIngestPersistsJudgingRowsAsUnknown covers 「评测中的提交立即入库可见」：
 // TESTING / 空 verdict 归一成 UNKNOWN 后照常写库（用户马上能看到这条提交，三数暂不计入
-// AC），真实 verdict 由后续增量抓取的条件 upsert 改正（08 §2.7-2）。
+// AC），真实 verdict 由后续增量抓取的条件 upsert 改正（《数据从哪里来》）。
 func TestIngestPersistsJudgingRowsAsUnknown(t *testing.T) {
 	repo := newFakeIngestRepo()
 	svc := newIngest(repo)
@@ -215,5 +215,5 @@ func TestIngestPersistsJudgingRowsAsUnknown(t *testing.T) {
 }
 
 // 力扣日历日汇总（存在时的 upsert 幂等）已随 ojdata.platform_daily_stats 删除：
-// 08 §1.1 定力扣不参与窗口三数 / 热力图 / 最近提交 / 榜单 WEEK，日汇总没有读者。
+// 《统计怎么算》 定力扣不参与窗口三数 / 热力图 / 最近提交 / 榜单 WEEK，日汇总没有读者。
 // 原 TestIngestDailyUpsertIdempotent 一并移除。

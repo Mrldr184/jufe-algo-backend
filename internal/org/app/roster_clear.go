@@ -1,6 +1,6 @@
 package app
 
-// Bulk roster cleanup (08 §2.4): the only way to undo a bad import, because the
+// Bulk roster cleanup (《班级与名单》): the only way to undo a bad import, because the
 // import log keeps counts only (no row-level snapshot, no before-image). A cleanup
 // therefore acts on the CURRENT roster, scoped to one kind (+ optional class and
 // keyword), and never deletes accounts, classes or import history.

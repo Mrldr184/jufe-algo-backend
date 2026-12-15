@@ -1,5 +1,5 @@
 -- ORG 班级查询（W2-09）：只读写 org.classes（ADR-007 分域）。
--- 唯一性口径：ACTIVE 且 (type, lower(name)) 唯一（07 §3.3 uq_classes_type_name_active）。
+-- 唯一性口径：ACTIVE 且 (type, lower(name)) 唯一（《数据长什么样》 uq_classes_type_name_active）。
 
 -- name: CreateClass :one
 INSERT INTO org.classes (id, type, name, college, major, status)
@@ -40,7 +40,7 @@ WHERE (sqlc.narg(type)::text IS NULL OR c.type = sqlc.narg(type)::text)
 ORDER BY c.name ASC, c.id ASC;
 
 -- name: UpdateClass :one
--- 改名/学院/专业（类型不可改，08 §2.5 #1）。
+-- 改名/学院/专业（类型不可改，《班级与名单》 #1）。
 UPDATE org.classes
 SET name = sqlc.arg(name),
     college = sqlc.arg(college),

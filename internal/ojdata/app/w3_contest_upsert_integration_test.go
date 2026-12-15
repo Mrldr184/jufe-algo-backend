@@ -1,6 +1,6 @@
 package app_test
 
-// L3 acceptance for the contest / participation write path (08 §2.16, 06 W3a-04).
+// L3 acceptance for the contest / participation write path (《数据从哪里来》, 06 W3a-04).
 //
 // These tests run only when JUFE_TEST_POSTGRES_DSN is set (PR tier skips them).
 // They cover the real SQL, the real transaction facade and the DB constraints:

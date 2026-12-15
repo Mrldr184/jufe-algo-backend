@@ -1,4 +1,4 @@
-// Roster import handlers (08 §2.4): POST/GET /api/roster-imports and the
+// Roster import handlers (《班级与名单》): POST/GET /api/roster-imports and the
 // xlsx template download.
 //
 // The write authorizes before reading the multipart body, so an unauthorized

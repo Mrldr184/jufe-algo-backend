@@ -1,6 +1,6 @@
 package app
 
-// ORG account-deletion purger (08 §2.18: the eight domain purgers).
+// ORG account-deletion purger (《用户与登录》: the eight domain purgers).
 //
 // IAM calls DeleteUserData inside its soft-delete transaction, so this code is
 // DB-only and idempotent: deleting a missing membership is success. ORG is the

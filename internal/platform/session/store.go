@@ -24,14 +24,14 @@ type Querier interface {
 
 // TokenHash is the platform.sessions primary key: SHA-256 hex of the cookie token.
 //
-// 07 §3.1: 只存 token_hash，不存明文；scs 的 HashTokenInStore 用的是 base64，
+// 《数据长什么样》: 只存 token_hash，不存明文；scs 的 HashTokenInStore 用的是 base64，
 // 与本表的 hex 口径不同，因此保持它关闭、由 Store 自己哈希（契约以 07 为准）。
 func TokenHash(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
 }
 
-// Store is the scs.Store implementation backed by platform.sessions (附录 I §10:
+// Store is the scs.Store implementation backed by platform.sessions (《测试怎么做》:
 // 窄实现 Delete/Find/Commit + 每分钟清理，不扩展成通用会话框架).
 type Store struct {
 	db Querier

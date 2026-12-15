@@ -1,7 +1,7 @@
 package http
 
 // GET /api/contests/{id}/matrix handler tests: session wiring, contract mapping
-// and null official ranks (08 §2.16-3). No database and no network.
+// and null official ranks (《数据从哪里来》). No database and no network.
 
 import (
 	"context"

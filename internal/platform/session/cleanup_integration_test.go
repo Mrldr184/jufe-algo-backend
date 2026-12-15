@@ -1,6 +1,6 @@
 package session_test
 
-// 独立验证（t14）· 过期会话清理（07 §3.1「每分钟清理 expiry < now() 的行」）。
+// 独立验证（t14）· 过期会话清理（《数据长什么样》「每分钟清理 expiry < now() 的行」）。
 //
 // 真 PostgreSQL 集成用例：先写入一条已过期行与一条未过期行，再让 cmd/server 使用的
 // 清理循环（session.RunCleanup）跑起来，断言「过期行消失、未过期行保留」——只观察

@@ -2,7 +2,7 @@
 //
 // It owns decoding only: no database, no HTTP. Business validation is
 // delegated to internal/domain, so every roster layout shares one set of row
-// rules (08 §2.4). Two layouts exist:
+// rules (《班级与名单》). Two layouts exist:
 //
 //   - TEMPLATE (domain.RosterSourceTemplate): the platform's own template
 //     (xlsx or csv).

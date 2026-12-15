@@ -1,17 +1,17 @@
 package app
 
-// Ingest use case: the only write path into ojdata (08 §2.5, 07 §3.6).
+// Ingest use case: the only write path into ojdata (《班级与名单》, 《数据长什么样》).
 //
 // Facts only: a full-history platform writes ojdata.submissions; an aggregate-only
 // platform (LeetCode, no submission history) writes ojdata.platform_snapshots.
 // Nothing derived is stored here — 已解决题数 / AC 次数 / 提交次数 are computed by
-// the views v_platform_totals / v_solved_problems (08 §1).
+// the views v_platform_totals / v_solved_problems (《统计怎么算》).
 //
 // Idempotency contract: the same batch applied twice produces exactly the same
 // facts. A submission row is first-write-wins once judged; the one exception is a
 // row stored as UNKNOWN while the platform was still judging — the next fetch of the
 // same (user, platform, external_submit_id) corrects its verdict to the final result
-// (08 §2.7-2). A final verdict is never overwritten. A snapshot is keyed by
+// (《数据从哪里来》). A final verdict is never overwritten. A snapshot is keyed by
 // (user, platform, observed_at), so a replay inside the same instant merges per
 // column with GREATEST (a larger same-instant observation is never swallowed),
 // and a later replay appends a row while the view takes max — totals never

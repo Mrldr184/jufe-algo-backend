@@ -33,7 +33,7 @@ func (s *stubOrg) GetUserOrg(context.Context, string) (UserOrg, error) {
 	return s.org, s.err
 }
 
-// TestAuthorizeCreateAssistantScopeIsElectiveOnly pins 08 §0.1's
+// TestAuthorizeCreateAssistantScopeIsElectiveOnly pins 《权限与可见性》's
 // 「助教限本人选班班」: an ASSISTANT may export only their own ELECTIVE class.
 // Belonging to the target administrative class is not enough (the previous
 // admin-or-elective predicate was too wide).

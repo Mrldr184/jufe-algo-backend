@@ -9,7 +9,7 @@ package app_test
 // 内存 ORG/TEAM/IAM 目录（班级/团队成员可随时改动，用来验证「归档后只读快照」）。
 // 时间统一用 clock.Fixed，禁止 sleep。
 //
-// 规范条款见 06 W4 段 / 08 §2.11。
+// 规范条款见 06 W4 段 / 《任务》。
 
 import (
 	"context"
@@ -215,7 +215,7 @@ func w4NewUserID() string { return uuid.NewString() }
 func w4NewClassID() string { return uuid.NewString() }
 func w4NewTeamID() string  { return uuid.NewString() }
 
-// seedSolved inserts one AC submission (= career-AC fact; 08 §2.11-2 has no time
+// seedSolved inserts one AC submission (= career-AC fact; 《任务》 has no time
 // filter, the view v_solved_problems derives it). seedSolved 只写事实：00005 删除了
 // solved_problems 派生表。
 func (s *taskStack) seedSolved(t *testing.T, userID, platform, key string, firstAC time.Time) {

@@ -1,6 +1,6 @@
 package api_test
 
-// 班级 member_count（private.yaml Class.member_count / 08 §2.5-2）：
+// 班级 member_count（private.yaml Class.member_count / 《班级与名单》）：
 // 列表与详情必须返回 org.students 现算值（ADMIN 班看 admin_class_id、ELECTIVE 班看
 // elective_class_id），未认领名单学生要计入，空班的 0 也必须出现在 JSON 里。
 // PATCH 返回的班级不能因为写查询没聚合而回落成 0；归档守卫仍按 students +
@@ -34,7 +34,7 @@ func classMemberCounts(t *testing.T, st *stack) map[string]float64 {
 	return counts
 }
 
-// TestClassMemberCountMatchesRoster covers 08 §2.5: member_count 口径、0 显式返回、
+// TestClassMemberCountMatchesRoster covers 《班级与名单》: member_count 口径、0 显式返回、
 // PATCH 不回退、有成员（哪怕未认领）禁删。
 func TestClassMemberCountMatchesRoster(t *testing.T) {
 	testutil.RequirePostgres(t, "班级成员数")

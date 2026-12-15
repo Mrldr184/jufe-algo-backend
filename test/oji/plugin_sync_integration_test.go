@@ -2,7 +2,7 @@
 
 package oji_test
 
-// W3 独立测试（第二段）· 插件同步公开接口的真 PG 端到端（08 §2.9；public.yaml）。
+// W3 独立测试（第二段）· 插件同步公开接口的真 PG 端到端（《数据从哪里来》；public.yaml）。
 //
 // 链路：生成的 public strict-server -> 生产错误编码器 -> OJI Module（真 repo/事务）
 //       -> OJD IngestPluginPage（真写 ojdata.submissions 事实；已解决题数由视图 v_solved_problems 现算）。
@@ -147,7 +147,7 @@ func w3cOpen(t *testing.T, platform string) *w3cEnv {
 		userID: uuid.NewString(), platform: platform}
 }
 
-// seedAuthorization 写一条 device-token 授权行（token 只存 SHA-256 hex，08 §2.8）。
+// seedAuthorization 写一条 device-token 授权行（token 只存 SHA-256 hex，《数据从哪里来》）。
 func (e *w3cEnv) seedAuthorization(platform, token, status string, expiresAt time.Time) string {
 	e.t.Helper()
 	id := uuid.NewString()
@@ -370,7 +370,7 @@ func w3cSessionID(t *testing.T, result w3cHTTPResult) (string, string) {
 	return sessionID, token
 }
 
-// TestW3CIntegrationStartAuthReplay（08 §2.8-4/2.8-5、§2.9-1；I-167）
+// TestW3CIntegrationStartAuthReplay（《数据从哪里来》/2.8-5；I-167）
 //
 // 201+Location、同 request_id 200 重放（不重复建会话/run）、device token 认证
 // （错误/过期/撤销/平台不匹配/Header 混用一律 401）、generation=binding_version。
@@ -397,7 +397,7 @@ func TestW3CIntegrationStartAuthReplay(t *testing.T) {
 		t.Fatalf("expires_at 解析失败: %v (%q)", err, expiresRaw)
 	}
 	if ttl := time.Until(expiresAt); ttl < 25*time.Minute || ttl > 35*time.Minute {
-		t.Fatalf("expires_at 距今 %v，want 约 30min TTL（08 §2.9）", ttl)
+		t.Fatalf("expires_at 距今 %v，want 约 30min TTL（《数据从哪里来》）", ttl)
 	}
 	if got := env.count("SELECT count(*) FROM oj.plugin_sync_sessions"); got != 1 {
 		t.Fatalf("sessions = %d，want 1", got)
@@ -472,7 +472,7 @@ func TestW3CIntegrationStartAuthReplay(t *testing.T) {
 	w3cAssertProblem(t, crossUse, w3cOpPage, http.StatusUnauthorized, string(problem.Unauthenticated))
 }
 
-// TestW3CIntegrationPageLifecycle（08 §2.9-2/2.9-3/2.9-5）
+// TestW3CIntegrationPageLifecycle（《数据从哪里来》/2.9-3/2.9-5）
 //
 // 正常页 -> 重复页幂等 -> 页序/digest/页大小 422 -> 完成 -> 完成态幂等读取；
 // 同时断言只写 submissions 事实（不写平台快照 / 汇总）。
@@ -590,11 +590,11 @@ func TestW3CIntegrationPageLifecycle(t *testing.T) {
 	// 00005 后也没有任何汇总表可写。
 	if got := env.count("SELECT count(*) FROM ojdata.platform_snapshots WHERE user_id = $1",
 		uuid.MustParse(env.userID)); got != 0 {
-		t.Fatalf("plugin page 写了 platform_snapshots %d 行（08 §2.9-5 红线）", got)
+		t.Fatalf("plugin page 写了 platform_snapshots %d 行（《数据从哪里来》 红线）", got)
 	}
 }
 
-// TestW3CIntegrationRestartExceeded（I-167；08 §2.9-4）
+// TestW3CIntegrationRestartExceeded（I-167；《数据从哪里来》）
 //
 // MAX(restart)=3 后同页内容再变化：409 FAILED_PRECONDITION，会话/运行 TERMINATED，
 // completion_reason=restart_exceeded，且不 ingest。
@@ -628,13 +628,13 @@ func TestW3CIntegrationRestartExceeded(t *testing.T) {
 	if got := env.count("SELECT count(*) FROM oj.plugin_sync_pages"); got != 4 {
 		t.Fatalf("receipts = %d，want 4（1 正常页 + 3 重扫，超限页不写回执）", got)
 	}
-	// 规范要求“终止会话/运行并保留断点”（I-167、08 §2.9-4）：终止态必须落库。
+	// 规范要求“终止会话/运行并保留断点”（I-167、《数据从哪里来》）：终止态必须落库。
 	// G-34（P3）：实现已修复（internal/oji/app/plugin_sync_page_integration_test.go:105 独立
 	// 硬验证），此处由 KNOWN DEFECT 软断言升级为硬断言，防止回退。
 	row, run := env.sessionRow(sessionID), env.runRow(sessionID)
 	if row.Status != "TERMINATED" || run.Status != "TERMINATED" {
 		t.Fatalf("restart 超限后终止状态未落库：session=%s expected_page=%d run=%s；"+
-			"规范要求 TERMINATED 且 completion_reason=restart_exceeded（08 §2.9-4 / I-167）",
+			"规范要求 TERMINATED 且 completion_reason=restart_exceeded（《数据从哪里来》 / I-167）",
 			row.Status, row.ExpectedPage, run.Status)
 	}
 	if run.Reason == nil || *run.Reason != "restart_exceeded" {
@@ -642,7 +642,7 @@ func TestW3CIntegrationRestartExceeded(t *testing.T) {
 	}
 }
 
-// TestW3CIntegrationPageLimitExceeded（08 §2.9-4）
+// TestW3CIntegrationPageLimitExceeded（《数据从哪里来》）
 //
 // 单页页码超过平台 MaxPages：422 UNPROCESSABLE，会话/运行 TERMINATED，
 // completion_reason=page_limit，且不 ingest。
@@ -661,12 +661,12 @@ func TestW3CIntegrationPageLimitExceeded(t *testing.T) {
 		uuid.MustParse(env.userID)); got != 0 {
 		t.Fatalf("超限页被 ingest：submissions = %d", got)
 	}
-	// 规范要求超限“终止会话并保留断点”（08 §2.9-4）：终止态必须落库。
+	// 规范要求超限“终止会话并保留断点”（《数据从哪里来》）：终止态必须落库。
 	// G-34（P3）：硬断言化（实现修复见 internal/oji/app/plugin_sync_page_integration_test.go:130）。
 	row, run := env.sessionRow(sessionID), env.runRow(sessionID)
 	if row.Status != "TERMINATED" || run.Status != "TERMINATED" {
 		t.Fatalf("页超限后终止状态未落库：session=%s expected_page=%d run=%s；"+
-			"规范要求 TERMINATED 且 completion_reason=page_limit（08 §2.9-4）",
+			"规范要求 TERMINATED 且 completion_reason=page_limit（《数据从哪里来》）",
 			row.Status, row.ExpectedPage, run.Status)
 	}
 	if run.Reason == nil || *run.Reason != "page_limit" {
@@ -674,7 +674,7 @@ func TestW3CIntegrationPageLimitExceeded(t *testing.T) {
 	}
 }
 
-// TestW3CIntegrationSessionTTL（08 §2.9-1：30 分钟会话）
+// TestW3CIntegrationSessionTTL（《数据从哪里来》：30 分钟会话）
 //
 // 完成后可读；expires_at 过去后 page/status 一律 401（fail-closed），状态行不被改写。
 func TestW3CIntegrationSessionTTL(t *testing.T) {
@@ -707,7 +707,7 @@ func TestW3CIntegrationSessionTTL(t *testing.T) {
 	}
 }
 
-// TestW3CIntegrationNoCookieFallback（08 §2.8-5）
+// TestW3CIntegrationNoCookieFallback（《数据从哪里来》）
 //
 // 带 Session Cookie 而无 X-Plugin-Token：生成层 400，业务零调用、零落库；
 // 带 Cookie + 合法 Header：只认 Header，会话归属 token 的用户。

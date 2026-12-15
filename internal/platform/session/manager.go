@@ -34,7 +34,7 @@ const (
 	RememberLifetime = 30 * 24 * time.Hour
 )
 
-// Session data keys. They are part of the session payload contract (07 §3.1
+// Session data keys. They are part of the session payload contract (《数据长什么样》
 // says data holds user_id / session_version / csrf_token; remember / login_at
 // were added with ADR-030).
 const (
@@ -104,7 +104,7 @@ func NewManager(store scs.Store, options Options) *Manager {
 	// SlideNonRemember shorten ordinary sessions back to options.IdleTimeout.
 	manager.IdleTimeout = options.RememberIdle
 	manager.Lifetime = options.RememberLifetime
-	manager.HashTokenInStore = false // 07 §3.1 要求 hex 哈希，由 Store.TokenHash 负责
+	manager.HashTokenInStore = false // 《数据长什么样》 要求 hex 哈希，由 Store.TokenHash 负责
 	manager.Cookie.Name = options.CookieName
 	manager.Cookie.HttpOnly = true
 	manager.Cookie.Secure = options.Secure

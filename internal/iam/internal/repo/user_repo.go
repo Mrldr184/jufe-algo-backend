@@ -2,7 +2,7 @@
 //
 // It owns iam schema access only (ADR-007: 每域只写自己的 schema；跨域读走 app Reader).
 // Every call resolves the ambient pgx.Tx from the context, so use cases never pass
-// a transaction explicitly and ORG can compose IAM writes into its own tx (03 §1.2).
+// a transaction explicitly and ORG can compose IAM writes into its own tx (《代码怎么组织》).
 package repo
 
 import (
@@ -191,7 +191,7 @@ func optionalText(value *string) pgtype.Text {
 	return pgtype.Text{String: *value, Valid: true}
 }
 
-// optionalString converts "" into SQL NULL (07 §1.11: 未赋值一律 NULL).
+// optionalString converts "" into SQL NULL (《数据长什么样》: 未赋值一律 NULL).
 func optionalString(value string) pgtype.Text {
 	if value == "" {
 		return pgtype.Text{}
@@ -223,7 +223,7 @@ func (r *UserRepo) UsersByStudentIDs(ctx context.Context, studentIDs []string) (
 
 // UsersByIDs loads public member summaries in one query (ORG class members).
 //
-// It deliberately selects only the public projection from 08 §0.1: a class member
+// It deliberately selects only the public projection from 《权限与可见性》: a class member
 // list must never expose student numbers or emails.
 func (r *UserRepo) UsersByIDs(ctx context.Context, ids []uuid.UUID) ([]app.UserSummary, error) {
 	if len(ids) == 0 {
@@ -263,7 +263,7 @@ func escapeLike(keyword string) string {
 // ActiveUserIDs returns every ACTIVE, non-deleted user id in one query.
 //
 // CNT's broadcast fan-out reads this through IAM's Reader when the River job runs
-// (08 §2.14 #3); the list is deliberately not snapshotted at creation time.
+// (《文化与公告》 #3); the list is deliberately not snapshotted at creation time.
 func (r *UserRepo) ActiveUserIDs(ctx context.Context) ([]uuid.UUID, error) {
 	rows, err := r.queriesFor(ctx).GetActiveUserIDs(ctx)
 	if err != nil {

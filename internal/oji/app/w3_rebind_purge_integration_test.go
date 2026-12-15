@@ -2,7 +2,7 @@
 
 package app_test
 
-// W3 第二批独立测试 · 异号换绑清理（08 §2.6-2；07 §3.5/§3.6）。
+// W3 第二批独立测试 · 异号换绑清理（《用户与登录》；《数据长什么样》）。
 //
 // 口径（与 L2 对应，这里用真 PG 证明范围与事务）：
 //   R1 换成不同 handle：同一事务按 (user, platform) 清 OJD 3 类事实；
@@ -75,7 +75,7 @@ func w3rPrepareSync(t *testing.T, env *w3bEnv, userID, platform, checkpoint stri
 		uuid.MustParse(userID), platform, checkpoint)
 }
 
-// R1（08 §2.6-2）：异号换绑清旧账号事实，且只清 (user, platform)。
+// R1（《用户与登录》）：异号换绑清旧账号事实，且只清 (user, platform)。
 func TestIntegrationRebindDifferentHandlePurgesOldFacts(t *testing.T) {
 	env := w3bOpen(t)
 	actorA := w3bStudent(w3bUserA)
@@ -130,7 +130,7 @@ func TestIntegrationRebindDifferentHandlePurgesOldFacts(t *testing.T) {
 			t.Fatalf("换绑 userA/CF 后 ojdata %s（userB/CF）= %d，want 1（其他用户不得清理）", name, n)
 		}
 	}
-	// 插件四表不动（换绑不清插件授权/会话/运行/回执，08 §2.6-2/3）。
+	// 插件四表不动（换绑不清插件授权/会话/运行/回执，《用户与登录》/3）。
 	for name, n := range w3uPluginCounts(t, env, w3bUserA, "LUOGU") {
 		if n != 1 {
 			t.Fatalf("换绑后 oj.plugin_* %s（userA/LUOGU）= %d，want 1（换绑不清插件数据）", name, n)
@@ -167,7 +167,7 @@ func TestIntegrationRebindDifferentHandlePurgesOldFacts(t *testing.T) {
 	}
 }
 
-// R2（08 §2.6-2）：同号换绑是刷新，事实保留、仍版本+1 与全量重抓。
+// R2（《用户与登录》）：同号换绑是刷新，事实保留、仍版本+1 与全量重抓。
 func TestIntegrationRebindSameHandleKeepsFacts(t *testing.T) {
 	env := w3bOpen(t)
 	actorA := w3bStudent(w3bUserA)
@@ -207,7 +207,7 @@ func TestIntegrationRebindSameHandleKeepsFacts(t *testing.T) {
 	}
 }
 
-// R3（08 §2.6-2）：清理失败整体回滚——purger 已在事务内执行 DELETE 也必须回滚。
+// R3（《用户与登录》）：清理失败整体回滚——purger 已在事务内执行 DELETE 也必须回滚。
 func TestIntegrationRebindRollsBackOnPurgeFailure(t *testing.T) {
 	env := w3bOpen(t)
 	actorA := w3bStudent(w3bUserA)

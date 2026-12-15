@@ -1,8 +1,8 @@
 package app
 
-// System-config use cases (08 §2.17 #1, private.yaml#getSystemConfigs /#patchSystemConfig).
+// System-config use cases (《部署与运维》 #1, private.yaml#getSystemConfigs /#patchSystemConfig).
 //
-// The write is an upsert (07 §3.11: system_configs is keyed by key): an unknown
+// The write is an upsert (《数据长什么样》: system_configs is keyed by key): an unknown
 // key is stored as a generic JSON object, while the teacher invite key is
 // shape-validated because IAM registration depends on it. Every successful
 // write emits exactly one admin.system_config.update audit row whose detail

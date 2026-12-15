@@ -39,7 +39,7 @@ type ActivatePluginAuthorizationParams struct {
 }
 
 // code + PKCE 交换：一次性（consumed_at 为空）且未过期才成功。
-// 原子守卫（08 §2.8-7）：同一 (user_id, platform) 已有其它 ACTIVE 授权时本次交换失败
+// 原子守卫（《数据从哪里来》）：同一 (user_id, platform) 已有其它 ACTIVE 授权时本次交换失败
 // （0 行 → 上层按 ALREADY_EXISTS 409 回答）；被拒行保持 PENDING，撤销旧 token 后可重试。
 func (q *Queries) ActivatePluginAuthorization(ctx context.Context, arg ActivatePluginAuthorizationParams) (OjPluginAuthorization, error) {
 	row := q.db.QueryRow(ctx, activatePluginAuthorization,
@@ -167,7 +167,7 @@ type DeletePluginAuthorizationsByUserPlatformParams struct {
 	Platform string    `json:"platform"`
 }
 
-// 解绑清理（08 §2.6-3）：同事务删该 (user, platform) 的插件授权。
+// 解绑清理（《用户与登录》）：同事务删该 (user, platform) 的插件授权。
 // sessions 有 FK ON DELETE CASCADE 指向本表，显式删会话留给 DeletePluginSyncSessions。
 func (q *Queries) DeletePluginAuthorizationsByUserPlatform(ctx context.Context, arg DeletePluginAuthorizationsByUserPlatformParams) error {
 	_, err := q.db.Exec(ctx, deletePluginAuthorizationsByUserPlatform, arg.UserID, arg.Platform)
@@ -291,7 +291,7 @@ type InsertPluginAuthorizationParams struct {
 	CodeExpiresAt *time.Time  `json:"code_expires_at"`
 }
 
-// 插件授权（oj.plugin_authorizations，W3d / 08 §2.8）。
+// 插件授权（oj.plugin_authorizations，W3d / 《数据从哪里来》）。
 // 凭据只存哈希：code_hash / claim_code_hash / token_hash 均为 sha256 hex。
 func (q *Queries) InsertPluginAuthorization(ctx context.Context, arg InsertPluginAuthorizationParams) (OjPluginAuthorization, error) {
 	row := q.db.QueryRow(ctx, insertPluginAuthorization,
@@ -381,7 +381,7 @@ const lockPluginAuthorizationSlot = `-- name: LockPluginAuthorizationSlot :exec
 SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))
 `
 
-// 单 ACTIVE 不变式的事务级串行化点（08 §2.8-7）：同一 (user_id, platform) 的
+// 单 ACTIVE 不变式的事务级串行化点（《数据从哪里来》）：同一 (user_id, platform) 的
 // 「发起授权」与「token 交换」共用同一把 advisory xact 锁，且必须在任何授权行
 // 读写之前取得（先锁后读，否则 READ COMMITTED 下两条不同 PENDING 行的
 // NOT EXISTS 守卫各自成立，仍会留下两条 ACTIVE）。

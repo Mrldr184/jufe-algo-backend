@@ -9,7 +9,7 @@ package golden_test
 // travel over the wire with hand-derived expectations in testdata/.
 //
 // L3 only: without JUFE_TEST_POSTGRES_DSN every test in this package skips with
-// the variable name in the reason (04 §9). Databases are named algo_test_* and are
+// the variable name in the reason (《测试怎么做》). Databases are named algo_test_* and are
 // dropped by TestMain.
 
 import (

@@ -1,6 +1,6 @@
 -- 00003_roster_single_table：名单改为 `org.students` 单表 + 导入日志
 --
--- 设计依据：docs/架构重构/07-数据库设计-v2.md §3.3、08 §2.4。
+-- 设计依据：《数据长什么样》、《班级与名单》。
 -- 名单不再有「批次 / 预览 / 提交」三步：一次上传即写 students（按学号逐行新增或更新），
 -- 另记一条 org.roster_imports 日志。org.roster_batches / org.roster_entries 删除，
 -- org.memberships 去掉指向批次的 source_batch_id。

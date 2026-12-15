@@ -58,7 +58,7 @@ func NewService(deps Deps) *Service {
 	}
 }
 
-// authorize applies the 08 §0.1 policy table; handlers never inspect roles.
+// authorize applies the 《权限与可见性》 policy table; handlers never inspect roles.
 func (s *Service) authorize(actor Actor, action authz.Action) error {
 	return authz.Authorize(actor.Principal(), action, authz.Attrs{})
 }

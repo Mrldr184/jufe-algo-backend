@@ -1,7 +1,7 @@
 package api_test
 
 // 独立验证（t9）：名单 A 核心包的 HTTP 契约（真实二进制 + 真 PG + 真会话/CSRF）。
-// 期望来自 08 §2.2/§2.4/§2.5、private.yaml/public.yaml 与错误码字典；
+// 期望来自 《用户与登录》、private.yaml/public.yaml 与错误码字典；
 // 导入 201 不返回 Location（导入日志不提供单条读取），只校验 body 与计数。
 
 import (
@@ -289,7 +289,7 @@ func TestQAClaimHTTPContract(t *testing.T) {
 	resp, payload = claim("2205900001", "甲", "qa_claim_ok")
 	requireW4Status(t, resp, payload, http.StatusCreated)
 	if loc := resp.Header.Get("Location"); loc != "" {
-		t.Fatalf("claim 201 must not carry Location (00 §5.1 exception): %q", loc)
+		t.Fatalf("claim 201 must not carry Location (《接口怎么走》 exception): %q", loc)
 	}
 	if cookies := resp.Header.Values("Set-Cookie"); len(cookies) != 0 {
 		t.Fatalf("claim must not create a session: %v", cookies)
@@ -342,7 +342,7 @@ func TestQAClassHTTPContract(t *testing.T) {
 	requireW4Status(t, resp, payload, http.StatusNoContent)
 	resp, payload = f.doAs(t, "admin", http.MethodDelete, "/api/classes/"+classID, nil)
 	requireW4Status(t, resp, payload, http.StatusNoContent)
-	// 同名重建恢复同一个班（08 §2.5-1）。
+	// 同名重建恢复同一个班（《班级与名单》）。
 	restored := createClass("QA-HTTP-CLASS", "ADMIN")
 	if restored != classID {
 		t.Fatalf("restored class id = %s, want the archived row %s", restored, classID)

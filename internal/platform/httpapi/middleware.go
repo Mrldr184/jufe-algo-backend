@@ -13,7 +13,7 @@ import (
 	"jufe-algo/internal/platform/problem"
 )
 
-// traceIDHeader is the documented request id header (00 §5.4); casing is fixed
+// traceIDHeader is the documented request id header (《接口怎么走》); casing is fixed
 // on purpose because it is part of the contract (problem.trace_id must match).
 const traceIDHeader = "X-Request-ID"
 
@@ -62,10 +62,10 @@ func Recovery(logger *slog.Logger) func(http.Handler) http.Handler {
 	}
 }
 
-// AccessLog emits one structured line per request (00 §5.4 tracing fields).
+// AccessLog emits one structured line per request (《接口怎么走》 tracing fields).
 //
 // Elapsed time comes from the injected clock so log fields are deterministic in
-// tests and no business code calls time.Now() (00 §3.2 #9, 附录 I).
+// tests and no business code calls time.Now() (《代码怎么组织》 #9, 《测试怎么做》).
 func AccessLog(logger *slog.Logger, clk clock.Clock) func(http.Handler) http.Handler {
 	if logger == nil {
 		logger = slog.Default()
@@ -106,7 +106,7 @@ func Metrics(recorder MetricsRecorder, clk clock.Clock) func(http.Handler) http.
 	}
 }
 
-// Chain applies middleware in the documented order (00 §3.3):
+// Chain applies middleware in the documented order (《代码怎么组织》):
 // RequestID -> Recovery -> AccessLog -> Metrics -> Session -> CSRF -> handler.
 // The session/CSRF stages are composed by the router, not by this function.
 func Chain(handler http.Handler, logger *slog.Logger, metrics MetricsRecorder, clk clock.Clock) http.Handler {

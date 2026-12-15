@@ -1,6 +1,6 @@
 package app
 
-// File generation for one job (08 §2.15 #6/#8):
+// File generation for one job (《导出》 #6/#8):
 //   USER  -> one CSV/TXT file named 学号-姓名.ext;
 //   CLASS -> one ZIP containing exactly one file per member, each named
 //            学号-姓名.ext / username-name.ext / user-<id>.ext.
@@ -54,12 +54,12 @@ func (s *Service) generate(ctx context.Context, job Job) (JobResult, error) {
 	return s.generateZip(ctx, job, members, identities, query, jobDir, scopeName)
 }
 
-// resolveJobTarget re-resolves the member set at execution time (08 §2.15 #2).
+// resolveJobTarget re-resolves the member set at execution time (《导出》 #2).
 //
 // TEAM/TASK are re-read through their owner readers: a dissolved team or a task
 // that no longer allows export fails with TARGET_UNAVAILABLE (rule error), while
 // an ARCHIVED task is exported from the frozen snapshot through TaskMembers
-// (08 §2.11-4). An unknown target kind keeps the historical UNSUPPORTED_TARGET.
+// (《任务》). An unknown target kind keeps the historical UNSUPPORTED_TARGET.
 func (s *Service) resolveJobTarget(ctx context.Context, job Job) ([]string, int, string, error) {
 	switch job.TargetType {
 	case domain.TargetUser:
@@ -241,7 +241,7 @@ func fileRow(row ExportRow) filefmt.Row {
 }
 
 // problemURL rebuilds the canonical problem link from (platform, key); an
-// unsure link stays empty (ojkit never guesses, 08 §2.15 #6).
+// unsure link stays empty (ojkit never guesses, 《导出》 #6).
 func problemURL(row ExportRow) string {
 	platform, ok := ojkit.PlatformOf(row.Platform)
 	if !ok {
@@ -255,7 +255,7 @@ func problemURL(row ExportRow) string {
 }
 
 // memberFilename builds 学号-姓名.ext: 10-digit student id first, then its
-// 7-digit form, then username, then user-<id> (08 §2.15 #8).
+// 7-digit form, then username, then user-<id> (《导出》 #8).
 func memberFilename(memberID string, identity ExportIdentity, found bool, ext string) string {
 	if !found {
 		return "user-" + memberID + "." + ext

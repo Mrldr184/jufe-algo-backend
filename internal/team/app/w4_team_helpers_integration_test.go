@@ -7,7 +7,7 @@ package app_test
 // 真 PostgreSQL（testutil 一次性库 + 整条迁移链，含 00005 视图）+ 真 team 仓储 +
 // 真事务行锁。时间用 clock.Fixed；不 sleep；并发用 WaitGroup + channel gate。
 //
-// 规范条款见 06 W4 段 / 08 §2.12。
+// 规范条款见 06 W4 段 / 《团队》。
 
 import (
 	"context"

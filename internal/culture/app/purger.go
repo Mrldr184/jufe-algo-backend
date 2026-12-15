@@ -5,7 +5,7 @@ import (
 	"fmt"
 )
 
-// DeleteUserData implements the IAM Purger port for CUL (08 §2.18).
+// DeleteUserData implements the IAM Purger port for CUL (《用户与登录》).
 //
 // DB-only and idempotent: likes/favorites are removed; articles are kept with
 // their author_name snapshot. The caller's transaction is joined via ctx, so no

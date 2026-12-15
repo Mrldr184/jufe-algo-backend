@@ -1,7 +1,7 @@
 // Package adm implements the ADM cross-cutting concerns: audit writing,
 // system-config reading/writing and the ADMIN bootstrap used by seed.
 //
-// Boundary (03 §1.2 / ADR-019): ADM owns the ops schema. Its sqlc entry lists
+// Boundary (《代码怎么组织》 / ADR-019): ADM owns the ops schema. Its sqlc entry lists
 // only db/schema/ops.sql, so audit/config queries cannot reach other schemas.
 // The one deliberate exception is the ADMIN bootstrap in seed.go: the first
 // ADMIN must exist before any domain is wired, so seed intentionally writes
@@ -67,7 +67,7 @@ var _ audit.Writer = (*AuditWriter)(nil)
 // Callers on business paths must use audit.BestEffort rather than failing the
 // operation. Regardless of what the caller supplied, Detail is masked one last
 // time (MaskDetail) before the insert; an empty detail is stored as '{}'
-// (07 §3.11: detail NOT NULL DEFAULT '{}').
+// (《数据长什么样》: detail NOT NULL DEFAULT '{}').
 func (w *AuditWriter) Write(ctx context.Context, entry audit.Entry) error {
 	if w == nil || w.pool == nil {
 		return errors.New("audit writer: nil pool")
@@ -132,7 +132,7 @@ func maskedDetail(raw json.RawMessage) (json.RawMessage, error) {
 	return masked, nil
 }
 
-// optionalText maps "" to SQL NULL (07 §1.11: unset nullable columns are NULL,
+// optionalText maps "" to SQL NULL (《数据长什么样》: unset nullable columns are NULL,
 // never empty strings).
 func optionalText(value string) pgtype.Text {
 	if value == "" {

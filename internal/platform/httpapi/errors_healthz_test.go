@@ -128,7 +128,7 @@ func TestHealthzThreeStates(t *testing.T) {
 	}
 }
 
-// TestHealthzShape asserts the 08 §2.3 field set is present.
+// TestHealthzShape asserts the 《用户与登录》 field set is present.
 func TestHealthzShape(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	deps := httpapi.HealthDeps{

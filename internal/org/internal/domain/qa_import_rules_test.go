@@ -1,6 +1,6 @@
 package domain
 
-// 独立验证（t9）：名单导入的领域规则，期望来自 08 §2.2/§2.4 与 07 §3.3，
+// 独立验证（t9）：名单导入的领域规则，期望来自 《用户与登录》 与 《数据长什么样》，
 // 不复用实现者的用例。只覆盖纯规则，不碰 DB/HTTP。
 
 import (
@@ -9,7 +9,7 @@ import (
 )
 
 func TestQAStudentIDNormalizationForImport(t *testing.T) {
-	// 导入链路接受 7/10 位，清洗首尾空白/Excel 前缀/全角数字（08 §2.2、§2.4-7）。
+	// 导入链路接受 7/10 位，清洗首尾空白/Excel 前缀/全角数字（《用户与登录》）。
 	ok := []struct{ raw, want string }{
 		{"0256853", "2202506853"},
 		{"0246853", "2202406853"},
@@ -68,7 +68,7 @@ func TestQARosterRowRequiredFields(t *testing.T) {
 		}
 	}
 
-	// 学院/专业可空（08 §2.4-2：空值不覆盖，且允许为空）。
+	// 学院/专业可空（《班级与名单》：空值不覆盖，且允许为空）。
 	row, err := ValidateRosterRow(2, "2202506853", "张三", "", "", "软件工程251", nil)
 	if err != nil || row.College != "" || row.Major != "" {
 		t.Fatalf("blank college/major must be allowed: row=%+v err=%v", row, err)
@@ -137,7 +137,7 @@ func TestQARosterSourceDefaultsAndRejects(t *testing.T) {
 }
 
 func TestQAClassGovernanceRules(t *testing.T) {
-	// 归档：students/memberships 任一有引用 → 409 FAILED_PRECONDITION（08 §2.5-2）。
+	// 归档：students/memberships 任一有引用 → 409 FAILED_PRECONDITION（《班级与名单》）。
 	for _, refs := range []ClassRefs{{Students: 1}, {Members: 1}, {Students: 1, Members: 1}} {
 		if err := CheckArchiveRefs(refs); err == nil {
 			t.Errorf("archive with refs %+v accepted", refs)

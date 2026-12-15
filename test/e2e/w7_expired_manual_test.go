@@ -4,8 +4,8 @@ package e2e_test
 
 // G-27（P2，矩阵 C73）：任务过期（due_at 已过）后 MANUAL 仍可补勾、COUNT 不再计新 AC。
 //
-// 规范来源：08 §2.11-2（MANUAL 只看人工确认，人工优先/撤销回自动）、08 §2.11-9
-// （过期只标不隐藏；COUNT 窗口固定 [start_at, due_at)）、08 §2.11-4（ACTIVE 实时判定）。
+// 规范来源：《任务》（MANUAL 只看人工确认，人工优先/撤销回自动）、《任务》
+// （过期只标不隐藏；COUNT 窗口固定 [start_at, due_at)）、《任务》（ACTIVE 实时判定）。
 // 真栈：真二进制 + 真 PG + 真任务 Judge（读 ojdata.submissions）。
 
 import (
@@ -54,7 +54,7 @@ func TestW7ExpiredTaskManualCheckG27(t *testing.T) {
 	w4InsertSubmission(t, conn, fx.studentOne, "CODEFORCES", "g27-edge", "g27-edge", "AC", due)
 	w4InsertSubmission(t, conn, fx.studentOne, "CODEFORCES", "g27-late", "g27-late", "AC", now.Add(-time.Hour))
 
-	// 边界 1：过期任务仍是 ACTIVE 且列表可见（08 §2.11-9「过期只标不隐藏」）。
+	// 边界 1：过期任务仍是 ACTIVE 且列表可见（《任务》「过期只标不隐藏」）。
 	status, listHeaders, payload := student.request(http.MethodGet, "/api/tasks", nil, "")
 	requireW4Status(t, status, payload, http.StatusOK, "GET /api/tasks (expired task still listed)")
 	assertW4Schema(t, "getTasks", status, listHeaders, payload)

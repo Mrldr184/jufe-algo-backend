@@ -73,7 +73,7 @@ func spec(t *testing.T) *openapi3.T {
 	return doc
 }
 
-// TestUnknownPath404IsSchemaValidProblem covers 00 §5.1 #2 + 附录 I §4 for the real
+// TestUnknownPath404IsSchemaValidProblem covers 《接口怎么走》 #2 + 《测试怎么做》 for the real
 // ProblemFallback output, validated against the shared components/problem.yaml schema.
 func TestUnknownPath404IsSchemaValidProblem(t *testing.T) {
 	rec := send(t, newPlatformRouter(t), http.MethodGet, "/api/nope")

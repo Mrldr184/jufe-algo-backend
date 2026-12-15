@@ -79,9 +79,9 @@ const getStudentForShare = `-- name: GetStudentForShare :one
 SELECT student_id, name, college, major, admin_class_id, elective_class_id, created_at, updated_at FROM org.students WHERE student_id = $1::varchar FOR SHARE
 `
 
-// ORG 名单学生（org.students）：按 10 位学号逐行新增/更新（07 §3.3 / 08 §2.4）。
+// ORG 名单学生（org.students）：按 10 位学号逐行新增/更新（《数据长什么样》 / 《班级与名单》）。
 // 行政班与选课班各最多一个；至少一个非空。列写入只发生在 app.PlacementService。
-// 认领：锁住学生行，保证并发认领串行（08 §2.2）。
+// 认领：锁住学生行，保证并发认领串行（《用户与登录》）。
 func (q *Queries) GetStudentForShare(ctx context.Context, studentID string) (OrgStudent, error) {
 	row := q.db.QueryRow(ctx, getStudentForShare, studentID)
 	var i OrgStudent
@@ -211,7 +211,7 @@ type ListStudentsInScopeParams struct {
 }
 
 // 名单浏览 / 清空预演：kind（按当前归属列）+ class_id + keyword 收窄，按 student_id keyset。
-// page_size 为 NULL 表示不限制：清空要一次取全量命中行（表规模 ≤ 数千行，08 §2.4）。
+// page_size 为 NULL 表示不限制：清空要一次取全量命中行（表规模 ≤ 数千行，《班级与名单》）。
 // keyword 由调用方先转义（\ % _ 按字面），这里用 ESCAPE '\' 把转义字符写死，
 // 否则 keyword 里的 % / _ 会变成通配符 —— 而 postRosterClear 是破坏性接口。
 func (q *Queries) ListStudentsInScope(ctx context.Context, arg ListStudentsInScopeParams) ([]OrgStudent, error) {

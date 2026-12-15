@@ -1,12 +1,12 @@
 package app
 
-// 独立验证（t6）· 名单单条新增（POST /api/roster-students，08 §2.4）。
+// 独立验证（t6）· 名单单条新增（POST /api/roster-students，《班级与名单》）。
 //
 // 期望只来自契约与规则：
 //   - private.yaml#postRosterStudent：roster.write（ADMIN）→ 403；201 返回与 PUT 相同的
 //     RosterStudent；400 请求体/学号格式；409 学号已在名单；422 班级缺失/归档/类型不符、
 //     两个班级列同时为 null；
-//   - 08 §2.4：只写名单行，不建账号、不建班、不写导入日志；已认领学号同事务恢复
+//   - 《班级与名单》：只写名单行，不建账号、不建班、不写导入日志；已认领学号同事务恢复
 //     org.memberships 两列并同步 iam.users.name（ADR-024：名单是姓名唯一来源）；
 //   - 审计 admin.roster.student.create，detail 只记布尔/班级列存在性（不含姓名）。
 //
@@ -323,7 +323,7 @@ func TestRosterCreateValidation(t *testing.T) {
 		})
 	}
 
-	// 归档班不能写入名单：422（08 §2.4 口径：数据违背现状，不是 404）。
+	// 归档班不能写入名单：422（《班级与名单》 口径：数据违背现状，不是 404）。
 	t.Run("archived-class", func(t *testing.T) {
 		f := newQARosterAdminFixture()
 		adminA := f.addClass(t, domain.ClassTypeAdmin, "软件工程256")

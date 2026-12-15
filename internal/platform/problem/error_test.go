@@ -11,7 +11,7 @@ import (
 	"jufe-algo/internal/platform/problem"
 )
 
-// TestStatusForEveryCode keeps the code -> status table complete (00 §5.3).
+// TestStatusForEveryCode keeps the code -> status table complete (《接口怎么走》).
 func TestStatusForEveryCode(t *testing.T) {
 	cases := []struct {
 		code   problem.Code

@@ -11,7 +11,7 @@
 # =============================================================================
 
 # ---- 健康检查：仅本机可访问；外网 404，绝不回落 SPA -------------------------
-# /healthz 是内部探针（08 §2.17：本机/内网），外网拿不到版本与依赖状态；
+# /healthz 是内部探针（《部署与运维》：本机/内网），外网拿不到版本与依赖状态；
 # 必须用精确匹配 + 显式 return，避免被下面的 SPA try_files 兜底成 200 HTML。
 location = /healthz {
     if ($healthz_allowed = 0) {
@@ -24,7 +24,7 @@ location = /healthz {
 # ---- API：直通 Go（入口不限流；长查询/导出放宽读超时）----------------------
 location /api/ {
     proxy_pass http://${API_UPSTREAM};
-    # 导出创建与长查询可能超过默认 60s（H §9）。
+    # 导出创建与长查询可能超过默认 60s（《本地跑起来》）。
     proxy_read_timeout 120s;
     include /etc/nginx/snippets/${NGINX_SITE_NAME}-proxy.inc;
 }

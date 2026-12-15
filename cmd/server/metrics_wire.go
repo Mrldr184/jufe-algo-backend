@@ -1,6 +1,6 @@
 package main
 
-// Prometheus wiring for the River and pgxpool sources (06 W1-B03, 00 §8).
+// Prometheus wiring for the River and pgxpool sources (06 W1-B03, 《部署与运维》).
 //
 // The metric set itself lives in internal/platform/metrics; this file is the only
 // place that knows how to feed it from the runtime:
@@ -15,7 +15,7 @@ package main
 //   - DB pool: pgxpool.Stat(), mapped onto metrics.DBPoolStats.
 //
 // The sampler itself (SampleInterval) runs on the serve lifecycle and stops when
-// serve's signal context is cancelled (03 §1.7).
+// serve's signal context is cancelled (《代码怎么组织》).
 
 import (
 	"context"

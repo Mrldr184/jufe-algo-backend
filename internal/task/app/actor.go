@@ -24,7 +24,7 @@ func (a Actor) principal() authz.Principal {
 	return authz.Principal{UserID: a.ID, Role: a.Role}
 }
 
-// isStaff reports teacher/assistant/admin (08 §0.1: 任务统计/手动确认/详情可见).
+// isStaff reports teacher/assistant/admin (《权限与可见性》: 任务统计/手动确认/详情可见).
 func (a Actor) isStaff() bool {
 	switch a.Role {
 	case authz.RoleAssistant, authz.RoleAdmin, authz.RoleTeacher:

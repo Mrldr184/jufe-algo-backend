@@ -3,7 +3,7 @@
 package app_test
 
 // W4 独立测试（C1）· TEAM 建队/一人一队/队名/pending/审批/容量/成员治理
-// （06 W4-07；08 §2.12-1~3、§6-8；07 §3.4）。
+// （06 W4-07；《团队》~3；《数据长什么样》）。
 //
 // 全部走真 PG + 真行锁；并发用例用 WaitGroup + channel gate，不 sleep。
 
@@ -175,7 +175,7 @@ func TestW4TeamApplicationLifecycle(t *testing.T) {
 		t.Fatalf("pending badge after approval = %d, want 0", badge.PendingApplications)
 	}
 	// A member of Alpha applying to Beta is rejected by the state rule:
-	// 08 §2.12-2 / private.yaml 均定稿为 409 FAILED_PRECONDITION（状态冲突），
+	// 《团队》 / private.yaml 均定稿为 409 FAILED_PRECONDITION（状态冲突），
 	// 只有「目标队已有 PENDING 重复申请」才是 409 ALREADY_EXISTS。
 	_, err = stack.Service.JoinApplication(ctx, applicant, teamapp.JoinApplicationInput{TeamID: teamB})
 	if err == nil {
@@ -184,7 +184,7 @@ func TestW4TeamApplicationLifecycle(t *testing.T) {
 	requireTeamProblem(t, err, problem.FailedPrecondition, 409)
 }
 
-// w4TeamMaxMembersLiteral pins the contract ceiling (08 §2.12-1 / 07 §3.4:
+// w4TeamMaxMembersLiteral pins the contract ceiling (《团队》 / 《数据长什么样》:
 // 含队长 ≤10). Fixtures AND expectations use this literal instead of
 // domain.MaxMembers, so mutating the constant cannot turn every assertion green.
 const w4TeamMaxMembersLiteral = 10
@@ -192,7 +192,7 @@ const w4TeamMaxMembersLiteral = 10
 // TestW4TeamReviewCapacity covers T-C07 (concurrent approvals with real row locks).
 func TestW4TeamReviewCapacity(t *testing.T) {
 	if teamdomain.MaxMembers != w4TeamMaxMembersLiteral {
-		t.Fatalf("domain.MaxMembers = %d, want literal %d (08 §2.12-1)", teamdomain.MaxMembers, w4TeamMaxMembersLiteral)
+		t.Fatalf("domain.MaxMembers = %d, want literal %d (《团队》)", teamdomain.MaxMembers, w4TeamMaxMembersLiteral)
 	}
 	stack := newTeamStack(t, time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC))
 	ctx := context.Background()

@@ -1,6 +1,6 @@
 package app
 
-// Orphan asset GC (08 §2.13-4).
+// Orphan asset GC (《文化与公告》).
 //
 // Uploading a cover writes a culture.assets row plus a file; replacing a cover or
 // deleting an honor leaves the previous asset unreferenced forever (article delete

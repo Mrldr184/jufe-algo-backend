@@ -1,6 +1,6 @@
 package app
 
-// 独立验证（t5）· 名单管理用例编排（08 §2.4 / A 包 spec 01a）。
+// 独立验证（t5）· 名单管理用例编排（《班级与名单》 / A 包 spec 01a）。
 //
 // 只通过导出的 app API 与内存端口观察行为，不复用实现者的断言：
 //   - 清空 DETACH / DELETE_ROWS 的计数与 org.students / org.memberships 实际后果；
@@ -9,7 +9,7 @@ package app
 //   - 单行改/删对已认领账号的影响（账号保留、memberships 两列清空、姓名同事务同步）；
 //   - 审计动作与 detail 脱敏（不含姓名）。
 //
-// 权限（仅 ADMIN，403）在 HTTP 层断言（test/api/qa_roster_manage_http_test.go），见 08 §0.1。
+// 权限（仅 ADMIN，403）在 HTTP 层断言（test/api/qa_roster_manage_http_test.go），见 《权限与可见性》。
 
 import (
 	"context"
@@ -242,7 +242,7 @@ func qaClearFixture(t *testing.T) (*qaRosterAdminFixture, string, string) {
 	return f, adminA, electiveE
 }
 
-// TestQARosterClearDetachKeepsRowsAndAccounts covers 08 §2.4「mode=DETACH」.
+// TestQARosterClearDetachKeepsRowsAndAccounts covers 《班级与名单》「mode=DETACH」.
 func TestQARosterClearDetachKeepsRowsAndAccounts(t *testing.T) {
 	f, adminA, electiveE := qaClearFixture(t)
 	ctx := context.Background()
@@ -287,7 +287,7 @@ func TestQARosterClearDetachKeepsRowsAndAccounts(t *testing.T) {
 		t.Fatalf("u3 membership = %+v, want elective untouched", m)
 	}
 
-	// 班级不删不归档；导入日志不动。08 §2.4「破坏性边界」。
+	// 班级不删不归档；导入日志不动。《班级与名单》「破坏性边界」。
 	if class, err := f.classes.Get(ctx, adminA); err != nil || !class.IsActive() {
 		t.Fatalf("class after clear = %+v, %v; want ACTIVE and untouched", class, err)
 	}
@@ -315,7 +315,7 @@ func TestQARosterClearDetachKeepsRowsAndAccounts(t *testing.T) {
 			t.Errorf("audit detail missing %q: %s", key, entries[0].Detail)
 		}
 	}
-	// 08 §2.4：detail 不含姓名。
+	// 《班级与名单》：detail 不含姓名。
 	if text := string(entries[0].Detail); strings.Contains(text, "张三") || strings.Contains(text, "李四") {
 		t.Fatalf("audit detail leaks a roster name: %s", text)
 	}
@@ -473,7 +473,7 @@ func TestQARosterClearKeywordScopesMemberships(t *testing.T) {
 	if result.MembershipsCleared != 1 {
 		t.Fatalf("memberships_cleared = %d, want 1 (only the matched student)", result.MembershipsCleared)
 	}
-	// 同班其他成员不得被误伤（08 §2.4：keyword 只清命中学生）。
+	// 同班其他成员不得被误伤（《班级与名单》：keyword 只清命中学生）。
 	if m := f.membership(t, "0192f0c4-7a3b-7c4d-8e9f-0000000000v2"); m.AdminClassID != adminA {
 		t.Fatalf("unmatched classmate membership = %+v, want admin class kept", m)
 	}
@@ -481,7 +481,7 @@ func TestQARosterClearKeywordScopesMemberships(t *testing.T) {
 		t.Fatalf("matched account membership = %+v, want admin cleared", m)
 	}
 
-	// keyword 也接受 10 位学号前缀（08 §2.4：学号前缀或姓名包含）。
+	// keyword 也接受 10 位学号前缀（《班级与名单》：学号前缀或姓名包含）。
 	f.addStudent(t, domain.Student{StudentID: "2205900111", Name: "赵六", AdminClassID: adminA})
 	f.claim(t, "2205900111", "0192f0c4-7a3b-7c4d-8e9f-0000000000v3", adminA, "")
 	byPrefix, err := f.svc.Clear(ctx, testAdminActor(), ClearInput{
@@ -526,7 +526,7 @@ func TestQARosterClearClassScopeDetachesVanishedMembers(t *testing.T) {
 	}
 }
 
-// TestQARosterListStudentsScopeSemantics covers the browse filter (08 §2.4).
+// TestQARosterListStudentsScopeSemantics covers the browse filter (《班级与名单》).
 func TestQARosterListStudentsScopeSemantics(t *testing.T) {
 	f, adminA, electiveE := qaClearFixture(t)
 	ctx := context.Background()
@@ -607,7 +607,7 @@ func TestQARosterListStudentsScopeSemantics(t *testing.T) {
 	}
 }
 
-// TestQARosterStudentUpdateReplaceAndNameSync covers 08 §2.4「单行编辑」.
+// TestQARosterStudentUpdateReplaceAndNameSync covers 《班级与名单》「单行编辑」.
 func TestQARosterStudentUpdateReplaceAndNameSync(t *testing.T) {
 	f, adminA, electiveE := qaClearFixture(t)
 	ctx := context.Background()
@@ -687,7 +687,7 @@ func containsString(values []string, want string) bool {
 	return false
 }
 
-// TestQARosterStudentUpdateValidation covers the 400/404/422 boundary of 08 §2.4.
+// TestQARosterStudentUpdateValidation covers the 400/404/422 boundary of 《班级与名单》
 func TestQARosterStudentUpdateValidation(t *testing.T) {
 	f, adminA, electiveE := qaClearFixture(t)
 	ctx := context.Background()
@@ -714,7 +714,7 @@ func TestQARosterStudentUpdateValidation(t *testing.T) {
 			requireRosterCode(t, err, testCase.code)
 		}
 	}
-	// 归档班不能写入名单（422，08 §2.4）。
+	// 归档班不能写入名单（422，《班级与名单》）。
 	f.archiveClass(t, electiveE)
 	if _, err := f.svc.UpdateStudent(ctx, actor, valid); err == nil {
 		t.Fatal("archived class accepted")
@@ -728,7 +728,7 @@ func TestQARosterStudentUpdateValidation(t *testing.T) {
 	}
 }
 
-// TestQARosterStudentDeleteKeepsAccount covers 08 §2.4「单行删除」.
+// TestQARosterStudentDeleteKeepsAccount covers 《班级与名单》「单行删除」.
 func TestQARosterStudentDeleteKeepsAccount(t *testing.T) {
 	f, _, electiveE := qaClearFixture(t)
 	ctx := context.Background()

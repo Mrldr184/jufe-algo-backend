@@ -1,6 +1,6 @@
 package achievement
 
-// Rules 1-24 (appendix G §1): lifetime totals, submission behaviour, timing
+// Rules 1-24 (appendix 《成就规则目录》): lifetime totals, submission behaviour, timing
 // events and streaks. Every rule is a pure function of Signals.
 
 // binaryResult reports a boolean badge (progress 1/0).

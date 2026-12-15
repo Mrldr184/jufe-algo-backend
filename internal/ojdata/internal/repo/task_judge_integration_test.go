@@ -2,7 +2,7 @@
 
 package repo_test
 
-// Real-PostgreSQL coverage for the TASK judging read port (08 §2.11-2):
+// Real-PostgreSQL coverage for the TASK judging read port (《任务》):
 //   * SolvedKeys sees ACs earned before a task was assigned and filters by
 //     platform + key set;
 //   * CountDistinctACInWindow uses a half-open [from, to) window, dedupes
@@ -110,7 +110,7 @@ func TestIntegrationTaskJudgeCountDistinctACInWindow(t *testing.T) {
 	insertSubmissionRow(t, pool, alice, "ATCODER", "a6", "abc-1", "AC", from.Add(2*time.Hour))
 	// Fixture only: production ingest never writes LeetCode submissions, but the
 	// SQL must exclude them even if a row exists (zero-fake-row does not rely on
-	// the writer). 08 §2.11-2: LeetCode is not a COUNT option.
+	// the writer). 《任务》: LeetCode is not a COUNT option.
 	insertSubmissionRow(t, pool, alice, "LEETCODE", "a7", "two-sum", "AC", from.Add(3*time.Hour))
 
 	insertSubmissionRow(t, pool, bob, "CODEFORCES", "b1", "200-A", "WRONG_ANSWER", from.Add(time.Hour))

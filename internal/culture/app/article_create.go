@@ -18,7 +18,7 @@ type CreateArticleInput struct {
 	Tags         []string
 }
 
-// CreateArticle implements POST /api/culture/articles (08 §2.13 #1).
+// CreateArticle implements POST /api/culture/articles (《文化与公告》 #1).
 //
 // Students land in PENDING; staff with culture.publish_direct land in PUBLISHED
 // with published_at=now. author_name is snapshotted from IAM at creation time.
@@ -61,7 +61,7 @@ func (s *Service) CreateArticle(ctx context.Context, actor Actor, input CreateAr
 		return ArticleDetail{}, err
 	}
 	if directPublish {
-		// Audit matrix §4.1 B1: only the staff direct-publish path is an admin
+		// Audit matrix  B1: only the staff direct-publish path is an admin
 		// write; a student submission stays unaudited (self-service). Detail is
 		// a status enum plus category, never the title or the body.
 		s.writeAudits(ctx, actor, []pendingAudit{{

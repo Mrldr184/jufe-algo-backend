@@ -9,7 +9,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// Conversation/message limits (08 §2.14 #2, openapi Message*).
+// Conversation/message limits (《文化与公告》 #2, openapi Message*).
 const (
 	// MaxMessageBodyChars is the message body bound after trimming.
 	MaxMessageBodyChars = 2000
@@ -52,7 +52,7 @@ func (c Conversation) PeerOf(me uuid.UUID) (uuid.UUID, bool) {
 }
 
 // NormalizePair orders the two participant ids by UUID byte order so the
-// conversation pair is unique (07 §3.9 CHECK user_a_id < user_b_id).
+// conversation pair is unique (《数据长什么样》 CHECK user_a_id < user_b_id).
 func NormalizePair(a, b uuid.UUID) (uuid.UUID, uuid.UUID) {
 	if lessUUID(a, b) {
 		return a, b

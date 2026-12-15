@@ -102,7 +102,7 @@ func (r *InteractionRepo) FavoriteExists(ctx context.Context, articleID, userID 
 	return exists, nil
 }
 
-// DeleteLikesByUser is the DB-only account purger (08 §2.18).
+// DeleteLikesByUser is the DB-only account purger (《用户与登录》).
 func (r *InteractionRepo) DeleteLikesByUser(ctx context.Context, userID string) (int64, error) {
 	uid, err := parseUUID(userID)
 	if err != nil {
@@ -115,7 +115,7 @@ func (r *InteractionRepo) DeleteLikesByUser(ctx context.Context, userID string) 
 	return rows, nil
 }
 
-// DeleteFavoritesByUser is the DB-only account purger (08 §2.18).
+// DeleteFavoritesByUser is the DB-only account purger (《用户与登录》).
 func (r *InteractionRepo) DeleteFavoritesByUser(ctx context.Context, userID string) (int64, error) {
 	uid, err := parseUUID(userID)
 	if err != nil {

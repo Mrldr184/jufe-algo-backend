@@ -1,6 +1,6 @@
 package repo
 
-// Keyword escaping for the roster scope query (08 §2.4, t19).
+// Keyword escaping for the roster scope query (《班级与名单》, t19).
 //
 // Regression: keyword "%" must not turn into a LIKE wildcard — postRosterClear is
 // destructive (DELETE_ROWS deletes the matched rows), so a wildcard there could

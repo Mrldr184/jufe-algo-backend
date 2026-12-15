@@ -1,6 +1,6 @@
 // Package ojdata is the OJD domain module: the single assembly entry point.
 //
-// Structure per 03 §1.1: app (use cases) / internal/{domain,repo,http}. The
+// Structure per 《代码怎么组织》: app (use cases) / internal/{domain,repo,http}. The
 // composition root injects collaborators explicitly; no init(), no globals.
 package ojdata
 
@@ -56,7 +56,7 @@ type Module struct {
 	SignalsWorker *worker.SignalsWorker
 	Signals       *app.SignalsService
 	// ContestBackfill materializes contests/participations from the calendar and
-	// stored submissions (08 §2.16「参赛记录来源」); the worker runs it hourly.
+	// stored submissions (《数据从哪里来》「参赛记录来源」); the worker runs it hourly.
 	ContestBackfill       *app.ContestBackfillService
 	ContestBackfillWorker *worker.ContestBackfillWorker
 	Submissions           *app.SubmissionService
@@ -66,13 +66,13 @@ type Module struct {
 	Rankings              *app.RankingService
 	Contests              *app.ContestService
 	// ContestWriter is the narrow write port OJI/workers use to upsert contests
-	// and participation rows (08 §2.16). It is not an HTTP surface.
+	// and participation rows (《数据从哪里来》). It is not an HTTP surface.
 	ContestWriter app.ContestWriter
 	// ContestAggregates is the narrow read port OJI uses for GET
-	// /api/contests/{id}/matrix (03 §2.5).
+	// /api/contests/{id}/matrix (《代码怎么组织》).
 	ContestAggregates *app.ContestAggregateService
 	// Purger is the narrow same-transaction port OJI uses on unbind/rebind
-	// (08 §2.6-3). It is the repo implementation, not an HTTP surface.
+	// (《用户与登录》). It is the repo implementation, not an HTTP surface.
 	Purger app.PlatformDataPurger
 	// TeamStats is GET /api/teams/{id}/statistics.
 	TeamStats *TeamStatsOJDHandler
@@ -81,16 +81,16 @@ type Module struct {
 	// ClassMembers adapts ORG's app Reader for OJD class statistics.
 	ClassMembers app.ClassMemberSource
 	// Export is the EXP read model: keyset pages of real submissions plus the
-	// row-count precheck (08 §2.15). Only the EXP domain calls it.
+	// row-count precheck (《导出》). Only the EXP domain calls it.
 	Export *app.ExportService
 	// AchievementSink is the achievement writer the Signals job publishes to
 	// (app.SignalSink). The composition root asserts it is wired; New also defaults
 	// Deps.SignalSink to it so the read-model job can never be a silent dry run.
 	AchievementSink app.SignalSink
 	// TaskJudge is the narrow batch read port TASK's judging engine consumes
-	// (08 §2.11-2). It is the repo implementation, not an HTTP surface.
+	// (《任务》). It is the repo implementation, not an HTTP surface.
 	TaskJudge app.TaskJudgeSource
-	// UserPurger removes all OJD rows on account deletion (08 §2.18 / 06 W2-07).
+	// UserPurger removes all OJD rows on account deletion (《用户与登录》 / 06 W2-07).
 	// It is distinct from Purger (OJI unbind) and satisfies iam.app.Purger.
 	UserPurger app.UserDataPurger
 }
@@ -114,7 +114,7 @@ func New(deps Deps) *Module {
 		signalSink = achievements
 	}
 	signals := app.NewSignalsService(store, deps.Clock, signalSink, deps.Logger)
-	// 未解锁成就没有落库位置（07 §3.6），GET /api/achievements 的进度只能读时现算。
+	// 未解锁成就没有落库位置（《数据长什么样》），GET /api/achievements 的进度只能读时现算。
 	achievementProgress := app.NewAchievementProgressService(store, deps.Clock)
 	contestBackfill := app.NewContestBackfillService(store, deps.TxRunner, deps.Clock)
 	teamStats := app.NewTeamStatsService(deps.Teams, store, deps.Clock)

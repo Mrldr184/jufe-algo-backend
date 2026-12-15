@@ -44,7 +44,7 @@ func writeAudit(ctx context.Context, logger *slog.Logger, writer AuditWriter, ac
 }
 
 // titleDetail is the only free-form audit payload CNT writes: the title length,
-// never the body (08 §2.14 audit redaction).
+// never the body (《文化与公告》 audit redaction).
 func titleDetail(title string) map[string]any {
 	return map[string]any{"title_length": utf8.RuneCountInString(title)}
 }

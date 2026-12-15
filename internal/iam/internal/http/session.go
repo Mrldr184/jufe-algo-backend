@@ -1,7 +1,7 @@
 // Package http is IAM's thin HTTP adapter: decode -> use case -> generated types.
 //
 // It implements the generated public StrictServerInterface session operations
-// (api/gen/go/public). No SQL, no business rules here (03 §1.1 #6).
+// (api/gen/go/public). No SQL, no business rules here (《代码怎么组织》 #6).
 package http
 
 import (
@@ -29,7 +29,7 @@ func NewSessionHandler(service *app.Service) *SessionHandler {
 // UserID exposes the current session user id to sibling public handlers.
 func (h *SessionHandler) UserID(ctx context.Context) string { return h.service.UserID(ctx) }
 
-// PostAuthSession verifies credentials and starts the session (08 §2.1 #1).
+// PostAuthSession verifies credentials and starts the session (《用户与登录》 #1).
 func (h *SessionHandler) PostAuthSession(ctx context.Context, request publicapi.PostAuthSessionRequestObject) (publicapi.PostAuthSessionResponseObject, error) {
 	if request.Body == nil {
 		return nil, problem.ErrInvalid("请求体缺失。")
@@ -47,7 +47,7 @@ func (h *SessionHandler) PostAuthSession(ctx context.Context, request publicapi.
 	}, nil
 }
 
-// GetAuthSession returns the current session or 401 (08 §2.1 #2).
+// GetAuthSession returns the current session or 401 (《用户与登录》 #2).
 func (h *SessionHandler) GetAuthSession(ctx context.Context, _ publicapi.GetAuthSessionRequestObject) (publicapi.GetAuthSessionResponseObject, error) {
 	current, err := h.service.Current(ctx)
 	if err != nil {
@@ -59,7 +59,7 @@ func (h *SessionHandler) GetAuthSession(ctx context.Context, _ publicapi.GetAuth
 	}, nil
 }
 
-// DeleteAuthSession destroys the session; idempotent (08 §2.1 #3).
+// DeleteAuthSession destroys the session; idempotent (《用户与登录》 #3).
 func (h *SessionHandler) DeleteAuthSession(ctx context.Context, _ publicapi.DeleteAuthSessionRequestObject) (publicapi.DeleteAuthSessionResponseObject, error) {
 	if err := h.service.Logout(ctx); err != nil {
 		return nil, err

@@ -20,7 +20,7 @@ type StudentIDLookup interface {
 }
 
 // ExportIdentity is the EXP-only projection used to name export files
-// (08 §2.15 #8: 学号/姓名只在文件名，不进文件内容/日志/审计).
+// (《导出》 #8: 学号/姓名只在文件名，不进文件内容/日志/审计).
 //
 // It deliberately carries the student number, so it must never be exposed on a
 // public contract: only the EXP worker calls GetExportIdentities.
@@ -31,7 +31,7 @@ type ExportIdentity struct {
 	Username  string
 }
 
-// UserSummary is the public member projection (08 §0.1: no student id, no email).
+// UserSummary is the public member projection (《权限与可见性》: no student id, no email).
 type UserSummary struct {
 	ID        string
 	Username  string
@@ -93,7 +93,7 @@ func (r *Reader) GetUsersByIDs(ctx context.Context, ids []string) ([]UserSummary
 // GetExportIdentities returns the export-only identity of the requested users.
 //
 // Unknown or malformed ids are simply absent from the map: the EXP worker falls
-// back to user-<id> in the file name (08 §2.15 #8) instead of failing the job.
+// back to user-<id> in the file name (《导出》 #8) instead of failing the job.
 func (r *Reader) GetExportIdentities(ctx context.Context, userIDs []string) (map[string]ExportIdentity, error) {
 	result := make(map[string]ExportIdentity, len(userIDs))
 	ids := make([]uuid.UUID, 0, len(userIDs))
@@ -119,7 +119,7 @@ func (r *Reader) GetExportIdentities(ctx context.Context, userIDs []string) (map
 
 // GetActiveUserIDs returns every ACTIVE, non-deleted user id (CNT broadcast
 // fan-out). The list is read when the River job runs, not when the broadcast is
-// created, so users activated later still receive it (08 §2.14 #3).
+// created, so users activated later still receive it (《文化与公告》 #3).
 func (r *Reader) GetActiveUserIDs(ctx context.Context) ([]uuid.UUID, error) {
 	ids, err := r.users.ActiveUserIDs(ctx)
 	if err != nil {

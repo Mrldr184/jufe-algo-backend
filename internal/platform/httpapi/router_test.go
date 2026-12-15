@@ -67,7 +67,7 @@ func newTestRouter(t *testing.T, metrics httpapi.MetricsRecorder, clk clock.Cloc
 	})
 }
 
-// TestRouterMountsRouteGroups pins the 00 §3.3 split and the default private
+// TestRouterMountsRouteGroups pins the 《代码怎么组织》 split and the default private
 // login gate: public groups answer anonymously, the private group is 401 (not 404)
 // before the stub handler runs.
 func TestRouterMountsRouteGroups(t *testing.T) {
@@ -177,7 +177,7 @@ func TestRouterWrongMethodIs405Problem(t *testing.T) {
 	}
 }
 
-// TestRouterRequestIDHeader pins the trace id contract (00 §5.4).
+// TestRouterRequestIDHeader pins the trace id contract (《接口怎么走》).
 func TestRouterRequestIDHeader(t *testing.T) {
 	router := newTestRouter(t, nil, nil)
 	recorder := httptest.NewRecorder()

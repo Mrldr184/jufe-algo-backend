@@ -1,6 +1,6 @@
 package app
 
-// 抓取失败的脱敏分类（08 §2.7-5）。
+// 抓取失败的脱敏分类（《数据从哪里来》）。
 //
 // 硬约束：**error_code 是稳定的机器码，error_message 是固定中文提示**。fetcher 的
 // error 文本只用于日志，绝不原样落库——上游响应体、重定向地址、用户名都可能出现在
@@ -24,7 +24,7 @@ import (
 const (
 	// CodeFetcherUnavailable: 该平台的服务端 fetcher 还没接入。
 	CodeFetcherUnavailable = "FETCHER_UNAVAILABLE"
-	// CodeSyncModePlugin: 插件平台（洛谷/QOJ）不能走服务端抓取（08 §2.6-4）。
+	// CodeSyncModePlugin: 插件平台（洛谷/QOJ）不能走服务端抓取（《用户与登录》）。
 	CodeSyncModePlugin = "SYNC_MODE_PLUGIN"
 	// CodeAccountUnbound: 抓取期间绑定被解绑（sync_states 随绑定级联删除）。
 	CodeAccountUnbound = "ACCOUNT_UNBOUND"
@@ -52,7 +52,7 @@ const (
 	CodeFetchParseFailed = "FETCH_PARSE_FAILED"
 	// CodeFetchFailed: 其余外部失败。
 	CodeFetchFailed = "FETCH_FAILED"
-	// CodeSourceStale: 上游数据源停更（08 §2.7-8）。本轮不抓取、不写成功时间：
+	// CodeSourceStale: 上游数据源停更（《数据从哪里来》）。本轮不抓取、不写成功时间：
 	// 镜像停更时抓取照样 200 + 空页，不拦就会把「抓到 0 条」记成一次成功同步。
 	CodeSourceStale = "SOURCE_STALE"
 )

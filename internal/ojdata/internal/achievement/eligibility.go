@@ -1,6 +1,6 @@
 package achievement
 
-// Eligibility and percentile helpers shared with the ranking口径 (G §0, 08 §1).
+// Eligibility and percentile helpers shared with the ranking口径 (《成就规则目录》, 《统计怎么算》).
 
 // User is the minimal eligibility projection (IAM columns).
 type User struct {
@@ -21,7 +21,7 @@ func Eligible(user User) bool {
 	return user.Role != "TEACHER"
 }
 
-// minSamples are the appendix G §0 minimum sample sizes for percentile badges.
+// minSamples are the appendix 《成就规则目录》 minimum sample sizes for percentile badges.
 const (
 	MinSampleNight    = 11  // night >= 90 needs >= 11
 	MinSampleOffPeak  = 21  // off-peak >= 95 needs >= 21

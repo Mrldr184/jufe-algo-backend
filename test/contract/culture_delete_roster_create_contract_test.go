@@ -4,10 +4,10 @@ package contract_test
 //
 // 期望来源（只读契约，不 import 产品实现）：
 //   - api/openapi/private.yaml 的 operationId：deleteCultureArticle / postRosterStudent；
-//   - 00 §5.1（problem+json）、§5.3（错误码字典）；
-//   - 08 §2.13-6（硬删除：204、confirm_title 不符 422、重复删 404、**无 409**）；
-//   - 08 §2.4（POST /api/roster-students：201、400/403/409/422，名单写入仅 ADMIN）；
-//   - 01b §6/§7 的删除口径（与 deleteTask 相同的 confirm_title 形状）。
+//   - 《接口怎么走》（problem+json）（错误码字典）；
+//   - 《文化与公告》（硬删除：204、confirm_title 不符 422、重复删 404、**无 409**）；
+//   - 《班级与名单》（POST /api/roster-students：201、400/403/409/422，名单写入仅 ADMIN）；
+//   - 01b §6 的删除口径（与 deleteTask 相同的 confirm_title 形状）。
 //
 // 每条断言都双向：合法样本必须过 schema；反向变异（缺必填/多字段/错格式）必须被拒。
 
@@ -86,7 +86,7 @@ func TestDeleteCultureArticleHardDeleteContract(t *testing.T) {
 	}
 }
 
-// TestPostRosterStudentContract pins POST /api/roster-students (08 §2.4).
+// TestPostRosterStudentContract pins POST /api/roster-students (《班级与名单》).
 func TestPostRosterStudentContract(t *testing.T) {
 	doc := privateSpec(t)
 	op := qaOperation(t, doc, "postRosterStudent", http.MethodPost, "/api/roster-students")
@@ -177,7 +177,7 @@ func TestPostRosterStudentContract(t *testing.T) {
 	qaRequireProblemSample(t, doc, "postRosterStudent", http.StatusUnprocessableEntity, "UNPROCESSABLE")
 
 	// 反向：409 用 FAILED_PRECONDITION 也“能过 problem schema”，但码字典要求
-	// 学号重复是 ALREADY_EXISTS（00 §5.3）。
+	// 学号重复是 ALREADY_EXISTS（《接口怎么走》）。
 	body := []byte(`{"type":"about:blank","title":"Conflict","status":409,"detail":"dup","instance":"/api/roster-students","code":"FAILED_PRECONDITION","trace_id":"0192f0c4-7a3b-7c4d-8e9f-0123456789ab"}`)
 	if err := contractkit.CheckProblem(doc, "postRosterStudent", http.StatusConflict,
 		http.Header{"Content-Type": []string{"application/problem+json"}}, body, "ALREADY_EXISTS"); err == nil {

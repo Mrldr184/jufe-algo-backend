@@ -3,7 +3,7 @@
 // Teacher invite codes, feature switches and similar operator-managed values
 // live in ops.system_configs (jsonb value keyed by text). Only the ADM domain
 // writes them; other domains read through this interface so the composition
-// root controls the dependency (07 §3.11, 03 §1.5).
+// root controls the dependency (《数据长什么样》, 《代码怎么组织》).
 package configreader
 
 import (

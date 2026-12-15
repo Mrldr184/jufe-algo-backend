@@ -1,5 +1,5 @@
 -- TASK 布置对象（task.task_targets）：CLASS/TEAM/USER 混选，唯一 (task_id,target_type,target_id)。
--- 成员不落库，按当前班级/团队实时解析（08 §2.11 #3 / R-W4-3）。
+-- 成员不落库，按当前班级/团队实时解析（《任务》 #3 / R-W4-3）。
 
 -- name: InsertTaskTarget :exec
 INSERT INTO task.task_targets (id, task_id, target_type, target_id)

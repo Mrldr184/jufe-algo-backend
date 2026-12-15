@@ -1,9 +1,9 @@
 package domain
 
 // CUL business-rule errors. The domain never imports net/http: every failure
-// carries a stable problem code (00 §5.3) plus a sentinel cause so use cases and
+// carries a stable problem code (《接口怎么走》) plus a sentinel cause so use cases and
 // tests can reason with errors.Is, and the HTTP boundary maps the code exactly
-// once (03 §1.1).
+// once (《代码怎么组织》).
 
 import (
 	"errors"
@@ -23,7 +23,7 @@ var (
 	// ErrUnprocessable: a well-formed value contradicts the data (422).
 	ErrUnprocessable = errors.New("culture: unprocessable")
 
-	// ErrInvalidTransition: the requested status change is not on the 08 §3 whitelist.
+	// ErrInvalidTransition: the requested status change is not on the 《接口怎么走》 whitelist.
 	ErrInvalidTransition = errors.New("culture: invalid status transition")
 	// ErrPinnedLimit: pinning would exceed the global limit of 3.
 	ErrPinnedLimit = errors.New("culture: pinned article limit reached")
@@ -39,7 +39,7 @@ var (
 	ErrValidation = errors.New("culture: validation failed")
 )
 
-// Problem codes from 00 §5.3 (only the ones this domain emits).
+// Problem codes from 《接口怎么走》 (only the ones this domain emits).
 const (
 	CodeInvalidArgument    = "INVALID_ARGUMENT"
 	CodeForbidden          = "PERMISSION_DENIED"

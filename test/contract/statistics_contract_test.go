@@ -55,7 +55,7 @@ func requireProperties(t *testing.T, schema *openapi3.Schema, name string, want 
 	t.Helper()
 	for _, member := range want {
 		if _, ok := schema.Properties[member]; !ok {
-			t.Errorf("%s.%s missing: 三数契约必须用这套 key（08 §1 词表）", name, member)
+			t.Errorf("%s.%s missing: 三数契约必须用这套 key（《统计怎么算》 词表）", name, member)
 		}
 	}
 }

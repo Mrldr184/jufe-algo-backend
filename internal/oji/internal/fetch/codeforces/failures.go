@@ -7,7 +7,7 @@ package codeforces
 // "handle: User with handle <handle> not found". Everything else (bare 404/5xx,
 // Cloudflare pages, a throttle complaint) is a platform-side problem, so it must not
 // be reported as a wrong binding. The worker maps fetch.FailureKind onto error_code;
-// none of these strings are ever stored (08 §2.7-5).
+// none of these strings are ever stored (《数据从哪里来》).
 
 import (
 	"encoding/json"

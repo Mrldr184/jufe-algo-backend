@@ -128,7 +128,7 @@ func achievementItems(t *testing.T, handler *AchievementHandler) map[string]priv
 		items[item.Key] = item
 	}
 	if len(items) != 48 {
-		t.Fatalf("items = %d, want 48（附录 G）", len(items))
+		t.Fatalf("items = %d, want 48（《成就规则目录》）", len(items))
 	}
 	return items
 }

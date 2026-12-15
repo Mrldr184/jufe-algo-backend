@@ -36,7 +36,7 @@ type CreateTeamParams struct {
 }
 
 // TEAM 团队查询（W4-07）：只读写 team.teams（ADR-007 分域）。
-// 队名唯一口径：status='ACTIVE' 时 lower(name) 唯一（07 §3.4 uq_teams_name_lower_active）。
+// 队名唯一口径：status='ACTIVE' 时 lower(name) 唯一（《数据长什么样》 uq_teams_name_lower_active）。
 func (q *Queries) CreateTeam(ctx context.Context, arg CreateTeamParams) (TeamTeam, error) {
 	row := q.db.QueryRow(ctx, createTeam,
 		arg.ID,

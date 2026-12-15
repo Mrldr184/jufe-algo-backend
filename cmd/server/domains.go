@@ -32,7 +32,7 @@ import (
 // writer is the module-owned platform/ids implementation other W5 domains reuse.
 func newADMModule(database *db.DB, logger *slog.Logger, sessions *session.Manager,
 	iamModule *iam.Module) *adm.Module {
-	// 数据源新鲜度读口（08 §2.7-8）：读 OJI 的 oj.source_health，只读、不在请求路径
+	// 数据源新鲜度读口（《数据从哪里来》）：读 OJI 的 oj.source_health，只读、不在请求路径
 	// 探测上游；/healthz 不挂它，所以探针 body 不变。
 	sourceHealth := oji.NewSourceHealthReader(database, logger)
 	return adm.New(adm.Deps{

@@ -1,6 +1,6 @@
 // Package content is the CNT domain module: the single assembly entry point.
 //
-// Structure per 03 §1.1: app (use cases + ports), internal/{domain,repo,http},
+// Structure per 《代码怎么组织》: app (use cases + ports), internal/{domain,repo,http},
 // worker (River job logic, River-free by design). cmd/server constructs it
 // explicitly; no init() and no package-level state.
 package content

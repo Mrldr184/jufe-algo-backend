@@ -2,7 +2,7 @@
 
 package repo_test
 
-// OJI 同步水位读端口（08 §2.11-8）的真实 PostgreSQL 用例：
+// OJI 同步水位读端口（《任务》）的真实 PostgreSQL 用例：
 //   · 空表（全站从未成功同步）→ (nil, nil)，调用方据此省略 data_synced_at；
 //   · 有成功行 → MAX(last_success_at)，且必须是 UTC（跨时区展示不做二次换算）。
 //

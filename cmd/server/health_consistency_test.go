@@ -72,7 +72,7 @@ func TestAdminHealthAdapterMirrorsHealthzSnapshot(t *testing.T) {
 	}
 }
 
-// TestAdminHealthAdapterCarriesSourceSection covers 08 §2.7-8: 后台接口带 per-platform
+// TestAdminHealthAdapterCarriesSourceSection covers 《数据从哪里来》: 后台接口带 per-platform
 // 新鲜度、停更即降级；/healthz 的 body 不因为这条新链路多出任何键。
 func TestAdminHealthAdapterCarriesSourceSection(t *testing.T) {
 	upstream := time.Date(2026, 12, 10, 11, 39, 0, 0, time.UTC)

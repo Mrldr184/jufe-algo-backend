@@ -203,7 +203,7 @@ const deleteTeamApplicationsByUser = `-- name: DeleteTeamApplicationsByUser :exe
 DELETE FROM team.team_applications WHERE user_id = $1::uuid
 `
 
-// 删号 Purge：删除该用户的全部申请（所有状态，08 §2.18）。
+// 删号 Purge：删除该用户的全部申请（所有状态，《用户与登录》）。
 func (q *Queries) DeleteTeamApplicationsByUser(ctx context.Context, userID uuid.UUID) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteTeamApplicationsByUser, userID)
 	if err != nil {

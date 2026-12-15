@@ -241,7 +241,7 @@ func limitsForLuogu() ojidomain.SyncLimits {
 }
 
 // wantDomainCodeLeak 给出公开响应的封闭码词表（契约 ErrorCode），域内 SYNC_* 码
-// 不允许出现在 Problem.code 里（08 §2.9；W3d 错误码收敛）。
+// 不允许出现在 Problem.code 里（《数据从哪里来》；W3d 错误码收敛）。
 func wantDomainCodeLeak(t *testing.T, result httpResult) {
 	t.Helper()
 	var payload struct {

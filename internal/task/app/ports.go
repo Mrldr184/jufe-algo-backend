@@ -33,14 +33,14 @@ type ClassBrief struct {
 	Status string
 }
 
-// UserClasses is one user's current class membership (08 §0.1: 助教=本人选班班).
+// UserClasses is one user's current class membership (《权限与可见性》: 助教=本人选班班).
 type UserClasses struct {
 	AdminClassID    string
 	ElectiveClassID string
 }
 
 // ClassDirectory is ORG's read port (three methods: two for member resolution,
-// one for the assistant scope predicate that 08 §0.1 requires).
+// one for the assistant scope predicate that 《权限与可见性》 requires).
 type ClassDirectory interface {
 	GetClassBrief(ctx context.Context, classID string) (ClassBrief, bool, error)
 	ListClassMembers(ctx context.Context, classID, classType string) ([]string, error)
@@ -75,7 +75,7 @@ type UserDirectory interface {
 	GetUsersByIDs(ctx context.Context, userIDs []string) ([]User, error)
 }
 
-// SyncWatermark is OJI's global OJ sync watermark (08 §2.11 #8): the task page
+// SyncWatermark is OJI's global OJ sync watermark (《任务》 #8): the task page
 // shows MAX(oj.sync_states.last_success_at) across the whole site, not per user.
 // Nil means "not configured" and the list simply omits data_synced_at.
 type SyncWatermark interface {

@@ -62,7 +62,7 @@ func constantTimeEqualHex(left, right string) bool {
 	return subtle.ConstantTimeCompare([]byte(left), []byte(right)) == 1
 }
 
-// Invite code hashing (08 §2.3: SHA-256 + random salt stored in system_configs).
+// Invite code hashing (《用户与登录》: SHA-256 + random salt stored in system_configs).
 //
 // Storage contract for ops.system_configs key "register.invite_code.teacher":
 //

@@ -22,9 +22,9 @@ type RiverStatus struct {
 	Queued int64 `json:"queued"`
 }
 
-// SourceStatus is one upstream data-source freshness reading (08 §2.7-8).
+// SourceStatus is one upstream data-source freshness reading (《数据从哪里来》).
 //
-// 只有鉴权后台接口会填它：/healthz 的 body 保持 08 §2.3 的五个字段不变（Sources 为 nil
+// 只有鉴权后台接口会填它：/healthz 的 body 保持 《用户与登录》 的五个字段不变（Sources 为 nil
 // 时 omitempty 不输出任何新键），所以探针与部署脚本看到的形状与过去完全一致。
 type SourceStatus struct {
 	Platform string `json:"platform"`
@@ -36,7 +36,7 @@ type SourceStatus struct {
 	LastError        *string    `json:"last_error"`
 }
 
-// HealthResponse is the /healthz body fixed by 08 §2.3.
+// HealthResponse is the /healthz body fixed by 《用户与登录》
 //
 // 200 {status:ok,...} when every dependency is healthy; 503 {status:degraded,...}
 // when any of db/migration/river fails. The endpoint is local-only (Nginx does
@@ -47,8 +47,8 @@ type HealthResponse struct {
 	Migration MigrationStatus `json:"migration"`
 	River     RiverStatus     `json:"river"`
 	Version   string          `json:"version"`
-	// Sources 是上游数据源新鲜度（08 §2.7-8）。只有鉴权后台接口挂 Sources 探针；
-	// /healthz 不挂，所以它的 body 仍是 08 §2.3 的五个字段（向后兼容）。
+	// Sources 是上游数据源新鲜度（《数据从哪里来》）。只有鉴权后台接口挂 Sources 探针；
+	// /healthz 不挂，所以它的 body 仍是 《用户与登录》 的五个字段（向后兼容）。
 	Sources []SourceStatus `json:"sources,omitempty"`
 }
 
@@ -59,7 +59,7 @@ type HealthDeps struct {
 	DB        func(ctx context.Context) error
 	Migration func(ctx context.Context) (int64, bool, error)
 	River     func(ctx context.Context) (int64, error)
-	// Sources reports upstream data-source freshness (08 §2.7-8). It is optional: nil
+	// Sources reports upstream data-source freshness (《数据从哪里来》). It is optional: nil
 	// omits the section entirely, which is how /healthz keeps its five-field body.
 	Sources func(ctx context.Context) []SourceStatus
 }
@@ -108,7 +108,7 @@ func evaluateHealth(ctx context.Context, deps HealthDeps) HealthResponse {
 	sources := sourceReadings(ctx, deps.Sources)
 	if len(sources) > 0 {
 		response.Sources = sources
-		// 源停更 = 显式降级：数据不新，系统就不该报 ok（08 §2.7-8）。
+		// 源停更 = 显式降级：数据不新，系统就不该报 ok（《数据从哪里来》）。
 		if anyStale(sources) {
 			response.Status = "degraded"
 		}

@@ -33,9 +33,9 @@ func healthDeps(pool *pgxpool.Pool) httpapi.HealthDeps {
 	}
 }
 
-// adminHealthDeps adds the upstream freshness section the ADMIN console needs (08 §2.7-8).
+// adminHealthDeps adds the upstream freshness section the ADMIN console needs (《数据从哪里来》).
 //
-// /healthz keeps calling healthDeps: its body must stay the five-field shape from 08 §2.3
+// /healthz keeps calling healthDeps: its body must stay the five-field shape from 《用户与登录》
 // (探针与部署脚本按它写死），而鉴权接口可以多带字段。
 func adminHealthDeps(pool *pgxpool.Pool,
 	sources func(context.Context) []httpapi.SourceStatus) httpapi.HealthDeps {

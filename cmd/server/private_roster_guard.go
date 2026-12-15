@@ -1,6 +1,6 @@
 package main
 
-// Strict request guards for the roster JSON writes (08 §2.4).
+// Strict request guards for the roster JSON writes (《班级与名单》).
 //
 // The runtime body binder follows encoding/json and silently ignores unknown
 // members, and a missing required member decodes to its zero value. Both would

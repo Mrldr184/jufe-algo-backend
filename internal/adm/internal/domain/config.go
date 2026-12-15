@@ -1,6 +1,6 @@
 package domain
 
-// System-config rules (08 §2.17 / 07 §3.11).
+// System-config rules (《部署与运维》 / 《数据长什么样》).
 //
 // ops.system_configs is keyed by a dotted lowercase identifier. Most keys are
 // opaque JSON objects ("generic"); the teacher invite code is the one key with

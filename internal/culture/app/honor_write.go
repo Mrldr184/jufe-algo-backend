@@ -182,7 +182,7 @@ func mergeHonor(current domain.Honor, input UpdateHonorInput) (domain.Honor, err
 	return merged, nil
 }
 
-// validateHonorRefs resolves the logical references (no FK, 07 §3.8). A missing
+// validateHonorRefs resolves the logical references (no FK, 《数据长什么样》). A missing
 // image, a missing article, a non-HONOR article or an archived article is 422.
 func (s *Service) validateHonorRefs(ctx context.Context, certificateAssetID, articleID *string) error {
 	certificateOK, articleOK := true, true

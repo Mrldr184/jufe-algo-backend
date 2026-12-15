@@ -1,6 +1,6 @@
 // Package culture is the CUL domain module: the single assembly entry point.
 //
-// Structure per 03 §1.1: app (use cases + ports), internal/{domain,repo,http}.
+// Structure per 《代码怎么组织》: app (use cases + ports), internal/{domain,repo,http}.
 // cmd/server constructs it explicitly; no init() and no package-level state.
 package culture
 
@@ -105,7 +105,7 @@ func New(deps Deps) *Module {
 	}
 }
 
-// DeleteUserData implements IAM's DB-only Purger port for CUL (08 §2.18).
+// DeleteUserData implements IAM's DB-only Purger port for CUL (《用户与登录》).
 func (m *Module) DeleteUserData(ctx context.Context, userID string) error {
 	return m.Service.DeleteUserData(ctx, userID)
 }

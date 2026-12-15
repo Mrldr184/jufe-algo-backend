@@ -2,7 +2,7 @@
 
 package repo_test
 
-// W3 独立测试（第二段）· 插件同步仓储的真 PG 语义（07 §3.5；08 §2.9）。
+// W3 独立测试（第二段）· 插件同步仓储的真 PG 语义（《数据长什么样》；《数据从哪里来》）。
 //
 // 覆盖 app 层 fake 测不到的两件事：
 //   · InsertSession 的 (authorization_id, request_id_hash) 幂等：第二次插入回 false，
@@ -45,7 +45,7 @@ func seedAuthorization(t *testing.T, pool *pgxpool.Pool, userID, platform, token
 
 func w3cStringPtr(value string) *string { return &value }
 
-// TestW3CIntegrationInsertSessionIsIdempotent（08 §2.9-1；07 uq_plugin_sync_sessions_authorization_request）
+// TestW3CIntegrationInsertSessionIsIdempotent（《数据从哪里来》；07 uq_plugin_sync_sessions_authorization_request）
 //
 // 同一 authorization+request_id_hash 的第二次 InsertSession 必须 inserted=false 且不覆盖
 // 既有 token_hash/expected_page；否则 start 重放会换掉进行中会话的凭证或进度。
@@ -95,7 +95,7 @@ func TestW3CIntegrationInsertSessionIsIdempotent(t *testing.T) {
 	}
 }
 
-// TestW3CIntegrationExpireSessionsOnlyExpiresActivePast（08 §2.9-1：30min TTL 清理）
+// TestW3CIntegrationExpireSessionsOnlyExpiresActivePast（《数据从哪里来》：30min TTL 清理）
 //
 // 过期清理只把 ACTIVE 且 expires_at<=now() 的会话改成 TERMINATED；未过期 ACTIVE 与
 // 已是 DONE 的行不能被动。删掉 expires_at 条件会让未过期会话被误杀，此例变红。

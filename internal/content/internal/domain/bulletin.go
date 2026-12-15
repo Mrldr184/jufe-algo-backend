@@ -8,7 +8,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// Bulletin field limits (08 §2.14 #1, openapi BulletinCreateRequest).
+// Bulletin field limits (《文化与公告》 #1, openapi BulletinCreateRequest).
 const (
 	MaxBulletinTitleChars   = 200
 	MaxBulletinContentChars = 200000

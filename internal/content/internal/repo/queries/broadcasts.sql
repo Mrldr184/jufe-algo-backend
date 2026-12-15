@@ -1,5 +1,5 @@
 -- CNT 群发（content.broadcasts / broadcast_deliveries）。
--- 语义来源：07 §3.9、08 §2.14 #3。
+-- 语义来源：《数据长什么样》、《文化与公告》 #3。
 --   · 收件人列表由 service 经 IAM Reader 取 ACTIVE 用户，再一次性 unnest 写 deliveries；
 --     SQL 不做跨域 JOIN（G1 门禁）。
 --   · 已读只写本人的 delivery 行。
@@ -66,5 +66,5 @@ ORDER BY created_at DESC, id DESC
 LIMIT sqlc.arg(page_size)::int;
 
 -- name: DeleteBroadcastDeliveriesByUser :execrows
--- 删号 CNT Purger：删除该用户收到的群发投递行（broadcasts 本身保留）（08 §2.18）。
+-- 删号 CNT Purger：删除该用户收到的群发投递行（broadcasts 本身保留）（《用户与登录》）。
 DELETE FROM content.broadcast_deliveries WHERE user_id = sqlc.arg(user_id)::uuid;

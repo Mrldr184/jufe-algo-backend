@@ -2,7 +2,7 @@ package api_test
 
 // W7-R47 单 ACTIVE 不变式的并发修复（advisory xact lock，0 迁移）：端到端证据。
 //
-// 规范来源：08 §2.8-7 + private.yaml#postPluginToken。既有用例
+// 规范来源：《数据从哪里来》 + private.yaml#postPluginToken。既有用例
 // （w7_g36_plugin_authz_extra_test.go）只覆盖**顺序**违反：两条 PENDING 先后交换。
 // 并发违反的窗口不同：同一 user+platform 的两条不同 PENDING 行同时 POST
 // /api/plugin/tokens 时，两条带 NOT EXISTS 守卫的 UPDATE 命中不同行、互不阻塞，
@@ -88,7 +88,7 @@ func TestW7PluginSingleActiveConcurrentExchangeR47(t *testing.T) {
 
 	for round := 1; round <= 5; round++ {
 		t.Run(fmt.Sprintf("round_%d", round), func(t *testing.T) {
-			// 每个平台只允许一条 ACTIVE（08 §2.8-7）：上一轮的赢家必须先撤销，
+			// 每个平台只允许一条 ACTIVE（《数据从哪里来》）：上一轮的赢家必须先撤销，
 			// 否则 CreateGrant 会按契约直接 409（顺序语义，另有用例覆盖）。
 			verifierA := w7PKCEVerifier(t)
 			grantA := f.w7CreateGrant(t, "leader", platform, w7PKCEChallenge(verifierA), nil)
@@ -135,7 +135,7 @@ func TestW7PluginSingleActiveConcurrentExchangeR47(t *testing.T) {
 					round, len(winners), w7r47Statuses(outcomes))
 			}
 			if got := f.w7ActiveCount(t, f.users.leader, platform); got != 1 {
-				t.Fatalf("round %d: ACTIVE rows = %d, want 1（08 §2.8-7 单 ACTIVE 不变式）", round, got)
+				t.Fatalf("round %d: ACTIVE rows = %d, want 1（《数据从哪里来》 单 ACTIVE 不变式）", round, got)
 			}
 
 			// 赢家 ACTIVE + token_hash；输家仍是 PENDING 且未消费、未发 token

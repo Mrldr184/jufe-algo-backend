@@ -1,6 +1,6 @@
 package app
 
-// Operation-log query use case (08 §2.17 #1, private.yaml#getOperationLogs).
+// Operation-log query use case (《部署与运维》 #1, private.yaml#getOperationLogs).
 
 import (
 	"context"

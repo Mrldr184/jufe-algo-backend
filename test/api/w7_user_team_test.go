@@ -1,6 +1,6 @@
 package api_test
 
-// G-new / 08 §2.12-7：GET /api/users/{id}/team 的真实链路。
+// G-new / 《团队》：GET /api/users/{id}/team 的真实链路。
 //
 // 真实二进制 + 真 PostgreSQL + 真会话：任何登录用户可读；有队返回
 // {team:{id,name,role,joined_at}}；无队 team=null；目标不存在/已软删 404；未登录 401。

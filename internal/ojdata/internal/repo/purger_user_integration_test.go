@@ -2,7 +2,7 @@
 
 package repo_test
 
-// OJD account-deletion purger (08 §2.18 / 06 W2-07): inside the caller's
+// OJD account-deletion purger (《用户与登录》 / 06 W2-07): inside the caller's
 // transaction, delete ALL OJD rows of one user, leave other users untouched, and
 // stay idempotent.
 //

@@ -1,4 +1,4 @@
--- 成就 Signals 读模型查询（SIGNALS-SPEC §1/§2；完整流水平台 = 5 平台，力扣仅汇总）。
+-- 成就 Signals 读模型查询（SIGNALS-SPEC §1；完整流水平台 = 5 平台，力扣仅汇总）。
 
 -- name: ListEligibleSignalUsers :many
 SELECT id FROM iam.users
@@ -14,7 +14,7 @@ WHERE u.deleted_at IS NULL AND u.status = 'ACTIVE' AND u.role <> 'TEACHER' AND u
 ORDER BY b.user_id, b.submitted_at, b.id;
 
 -- name: ListSignalPlatformTotals :many
--- 三数来自视图 v_platform_totals（力扣已按 08 §3.3 夹取）：力扣行 Solved 即
+-- 三数来自视图 v_platform_totals（力扣已按 《统计怎么算》 夹取）：力扣行 Solved 即
 -- greatest(ac_submits, total_ac)，所以 total_ac 与 solved 同源，不再有汇总副本。
 SELECT u.id AS user_id, p.platform,
        COALESCE(t.solved, 0)::bigint AS solved,
@@ -31,10 +31,10 @@ ORDER BY u.id, p.platform;
 SELECT id, password_change_count FROM iam.users
 WHERE deleted_at IS NULL AND status = 'ACTIVE' AND role <> 'TEACHER' AND is_test = false;
 
--- 团队成就（G#45-#47）拿「成员」和「团队合计」作比，两边必须同源，口径按 08 §1
+-- 团队成就（G#45-#47）拿「成员」和「团队合计」作比，两边必须同源，口径按 《统计怎么算》
 -- team_stats：团队 AC = 成员已解决题数之和（视图 v_platform_totals 的 solved，
 -- 力扣已夹取）；团队 WA = 成员 WRONG_ANSWER 提交数之和（完整流水平台，力扣无流水）。
--- 只统计榜单资格成员（08 §1 统一资格）。
+-- 只统计榜单资格成员（《统计怎么算》 统一资格）。
 -- name: ListSignalTeamAggregates :many
 WITH eligible_members AS (
     SELECT tm.team_id, u.id AS user_id

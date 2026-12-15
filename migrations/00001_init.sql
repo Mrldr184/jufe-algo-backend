@@ -1,10 +1,10 @@
 -- 00001_init：JUFE Algo greenfield 数据库基线（pressly/goose/v3）
 --
 -- 设计依据（唯一 schema 真相源）：
---   docs/架构重构/07-数据库设计-v2.md
+--   《数据长什么样》
 --   + ADR-007（每域一个 PostgreSQL schema）/ ADR-008（UUIDv7 主键）/ ADR-016（空库重建、无兼容、无回滚）
 --   + ADR-019（不建只读视图；读模型表在 ojdata schema 内）
---   + 附录 I §5（空库自由，只减不增）
+--   + 《测试怎么做》（空库自由，只减不增）
 --
 -- 落地约定：
 --   1. 单目录、全局递增编号、单 goose 版本表；本文件只有 Up 段，不写 Down 段（空库重建，ADR-016）。
@@ -14,8 +14,8 @@
 --   5. 域内 FK 保留并显式写明 ON DELETE；跨域一律只存 UUID 逻辑引用，不建跨 schema FK。
 --   6. 不建视图（ADR-019）；不建 reporting schema（已并入 ojdata，12 schema/45 表口径）。
 --   7. river schema 只建空 schema；river_job / river_leader / river_queue / river_periodic_job
---      等库表由应用启动时的 rivermigrate 创建，不在本 DDL 内（07 §3.13）。
---   8. 07 未逐字给出 NOT NULL/DEFAULT 的紧凑表，按 07 §1 命名/类型总原则与同文其它表的既有写法
+--      等库表由应用启动时的 rivermigrate 创建，不在本 DDL 内（《数据长什么样》）。
+--   8. 07 未逐字给出 NOT NULL/DEFAULT 的紧凑表，按 《数据长什么样》 命名/类型总原则与同文其它表的既有写法
 --      补齐（created_at/updated_at = NOT NULL DEFAULT now()；计数列 NOT NULL DEFAULT 0；
 --      可选业务字段留 NULL）。
 --
@@ -479,7 +479,7 @@ CREATE TABLE IF NOT EXISTS ojdata.ranking_entries (
 CREATE INDEX IF NOT EXISTS idx_ranking_entries_score ON ojdata.ranking_entries (snapshot_id, score DESC, user_id);
 CREATE INDEX IF NOT EXISTS idx_ranking_entries_week_score ON ojdata.ranking_entries (snapshot_id, week_score DESC, user_id);
 
--- 6.10 ojdata.achievement_unlocks（后端计算并持久化；48 条规则目录见附录 G）
+-- 6.10 ojdata.achievement_unlocks（后端计算并持久化；48 条规则目录见《成就规则目录》）
 CREATE TABLE IF NOT EXISTS ojdata.achievement_unlocks (
   user_id         uuid        NOT NULL,
   achievement_key text        NOT NULL,

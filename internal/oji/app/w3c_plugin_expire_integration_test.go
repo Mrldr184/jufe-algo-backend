@@ -2,7 +2,7 @@
 
 package app_test
 
-// 插件同步会话 TTL 清理的 L3 集成测试（08 §2.9-4；真 PostgreSQL，-p 1）。
+// 插件同步会话 TTL 清理的 L3 集成测试（《数据从哪里来》；真 PostgreSQL，-p 1）。
 //
 // 证明四件事：
 //   1. 过期 ACTIVE 会话被置 TERMINATED，且其 RUNNING 审计行一并置终态

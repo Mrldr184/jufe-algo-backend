@@ -4,7 +4,7 @@ package domain
 
 import "strings"
 
-// SyncModeServer / SyncModePlugin are the oj.sync_states.mode values (07 §3.5).
+// SyncModeServer / SyncModePlugin are the oj.sync_states.mode values (《数据长什么样》).
 // They mirror SyncModeFor in binding.go; the pipeline compares stored values, so
 // the constants live here rather than being re-typed as string literals.
 const (
@@ -13,7 +13,7 @@ const (
 )
 
 // NeedsFullFetch reports whether one job must rebuild the whole history:
-//   - pending_full_sync is set by rebind (08 §2.6-2);
+//   - pending_full_sync is set by rebind (《用户与登录》);
 //   - BIND / REBUILD jobs are full by definition (a fresh binding has no checkpoint,
 //     and a rebuild is only meaningful as a full re-read).
 //

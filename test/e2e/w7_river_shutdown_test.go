@@ -5,7 +5,7 @@ package e2e_test
 // W7-R46：优雅停机必须是「HTTP → River 软停 → 退出」，且不在停机期打出 River 维护协程的
 // context canceled 噪声。
 //
-// 规范来源：03 §1.7 / 00 §3.3 / H §8——停机顺序 HTTP Shutdown(≤10s) → River.Stop(≤15s，
+// 规范来源：《代码怎么组织》 / 《本地跑起来》——停机顺序 HTTP Shutdown(≤10s) → River.Stop(≤15s，
 // SoftStopTimeout=15s) → pgxpool.Close；River 的父 ctx 必须是**进程自己的**
 // （cmd/server/serve.go serveContexts），不能是 signal.NotifyContext 产出的 ctx。
 //
@@ -15,7 +15,7 @@ package e2e_test
 //  1. 进程收到优雅停机信号后 exit 0，且在 HTTP 10s + River 软停 15s 预算内退出；
 //  2. 日志里没有 PeriodicJobEnqueuer + context canceled 的 ERROR；
 //  3. 顺序 shutdown signal received → http stopped → river stopping → river stopped：
-//     软停成功与软停超时后的 StopAndCancel 兜底（03 §1.7）两条路径，stopRiver 都打印
+//     软停成功与软停超时后的 StopAndCancel 兜底（《代码怎么组织》）两条路径，stopRiver 都打印
 //     同一条 serve: river stopped，值守 grep 这一行不会因兜底而对不上。
 //
 // 已知边界（实测，记录在此避免误判）：River v0.45 的 Client.Stop 会取消维护服务自己的
@@ -31,7 +31,7 @@ package e2e_test
 // ERROR 是 River v0.45 的内部行为（Client.Stop 取消 maintenance ctx + StaggerStart 0~1s），
 // 不作为本用例的失败判据。
 //
-// 运行（必须显式给 DSN；没有 DSN 时整包 skip，PR 档无数据库，04 §9）：
+// 运行（必须显式给 DSN；没有 DSN 时整包 skip，PR 档无数据库，《测试怎么做》）：
 //
 //	JUFE_TEST_POSTGRES_DSN="postgres://postgres:postgres@127.0.0.1:15433/algo?sslmode=disable" \
 //	  go test -p 1 -tags=integration ./test/e2e/ -run TestW7RiverShutdown -count=5 -v
@@ -83,7 +83,7 @@ type w7R46Serve struct {
 	exited chan error
 }
 
-// startW7R46Serve 建库、迁移、seed 管理员并起 serve（绝不自己建账号，08 §2.3-2）。
+// startW7R46Serve 建库、迁移、seed 管理员并起 serve（绝不自己建账号，《用户与登录》）。
 func startW7R46Serve(t *testing.T) *w7R46Serve {
 	t.Helper()
 	dsn := testutil.NewTestDatabase(t)
@@ -134,7 +134,7 @@ func startW7R46Serve(t *testing.T) *w7R46Serve {
 	return s
 }
 
-// waitReady 等真实就绪信号：/healthz 200（H §8）与 serve: river started（River 真的起来了）。
+// waitReady 等真实就绪信号：/healthz 200（《本地跑起来》）与 serve: river started（River 真的起来了）。
 func (s *w7R46Serve) waitReady() {
 	s.t.Helper()
 	if err := testutil.WaitForHTTP("http://"+s.addr+"/healthz", http.StatusOK, 30*time.Second); err != nil {
@@ -203,7 +203,7 @@ func waitForPeriodicEnqueueCycle(t *testing.T, dsn string, out *lockedBuffer) {
 }
 
 // assertShutdownLogIsClean 断言停机日志：无 River 维护协程的 context canceled 噪声，
-// 停机顺序 HTTP → River 软停，且 River 真的停下（软停干净退出，或按 03 §1.7 走硬停兜底）。
+// 停机顺序 HTTP → River 软停，且 River 真的停下（软停干净退出，或按 《代码怎么组织》 走硬停兜底）。
 func assertShutdownLogIsClean(t *testing.T, logs string) {
 	t.Helper()
 	assertNoMaintenanceNoise(t, logs)

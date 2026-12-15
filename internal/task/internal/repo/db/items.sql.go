@@ -47,7 +47,7 @@ type InsertTaskItemParams struct {
 	ManualDesc  pgtype.Text `json:"manual_desc"`
 }
 
-// TASK 任务项（task.task_items）：三层类型由 07 §3.7 的 CHECK 兜底，应用层先校验。
+// TASK 任务项（task.task_items）：三层类型由 《数据长什么样》 的 CHECK 兜底，应用层先校验。
 // 单任务 ≤50 项，按行插入（sqlc 无 DBTX 级 CopyFrom，50 行在同一个事务里成本可忽略）。
 func (q *Queries) InsertTaskItem(ctx context.Context, arg InsertTaskItemParams) error {
 	_, err := q.db.Exec(ctx, insertTaskItem,

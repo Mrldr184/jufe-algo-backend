@@ -1,6 +1,6 @@
 // Package metrics (continued): the loopback-only /metrics server.
 //
-// H §6 requires METRICS_ADDR (default 127.0.0.1:9090) and 06 W1-B03 requires
+// 《本地跑起来》 requires METRICS_ADDR (default 127.0.0.1:9090) and 06 W1-B03 requires
 // "/metrics 仅本机"; this file refuses to bind a non-loopback address.
 package metrics
 

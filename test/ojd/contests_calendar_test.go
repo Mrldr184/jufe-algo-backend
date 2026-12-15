@@ -1,7 +1,7 @@
 package ojd_test
 
-// W3 第二批 —— contests/matrix 与赛历（08 §1：matrix 不落库、official_rank 缺失为
-// false/null；08 §2.16：赛历只 upsert，旧场次保留）。
+// W3 第二批 —— contests/matrix 与赛历（《统计怎么算》：matrix 不落库、official_rank 缺失为
+// false/null；《数据从哪里来》：赛历只 upsert，旧场次保留）。
 
 import (
 	"context"
@@ -143,7 +143,7 @@ func TestMatrixHasNoWritePath(t *testing.T) {
 	check("ContestAggregateReader", aggregateType)
 }
 
-// TestCalendarUpsertOnly 覆盖 08 §2.16「只 upsert 不删」：
+// TestCalendarUpsertOnly 覆盖 《数据从哪里来》「只 upsert 不删」：
 // 接口上没有删除方法 + 重复上报不删除旧场次。
 func TestCalendarUpsertOnly(t *testing.T) {
 	calendarType := reflect.TypeOf((*app.CalendarRepo)(nil)).Elem()

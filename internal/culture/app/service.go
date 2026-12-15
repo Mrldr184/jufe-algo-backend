@@ -98,7 +98,7 @@ func (s *Service) isStaff(actor Actor) bool {
 	}
 }
 
-// can consults the single authz policy table (08 §0.1).
+// can consults the single authz policy table (《权限与可见性》).
 func (s *Service) can(actor Actor, action authz.Action) bool {
 	return authz.Can(authz.Principal{UserID: actor.UserID, Role: actor.Role}, action, authz.Attrs{})
 }

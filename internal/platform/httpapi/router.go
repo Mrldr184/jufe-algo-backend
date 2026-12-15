@@ -9,11 +9,11 @@ import (
 )
 
 // Router is the single top-level handler: one ServeMux with the public/private
-// split from 00 §3.3, the documented middleware order, and the problem+json
+// split from 《代码怎么组织》, the documented middleware order, and the problem+json
 // guarantee for every error response (ProblemFallback).
 //
 // Composition root (cmd/server) constructs it explicitly; there is no init() and
-// no package-level mutable state (00 §3.2 #7, 附录 I §1).
+// no package-level mutable state (《代码怎么组织》 #7, 《测试怎么做》).
 type Router struct {
 	handler http.Handler
 }
@@ -23,7 +23,7 @@ type RouterDeps struct {
 	// Public serves /api/auth/* and /api/plugin/* (browser session or plugin token).
 	Public http.Handler
 	// Private serves the rest of /api/* behind the private chain
-	// Session -> CSRF -> session_version -> login gate (00 §3.3; the gate and the
+	// Session -> CSRF -> session_version -> login gate (《代码怎么组织》; the gate and the
 	// forced-password gateway are added by this router / the composition root).
 	Private http.Handler
 	// Health serves /healthz (outside /api, local-only).
@@ -43,7 +43,7 @@ type RouterDeps struct {
 //
 // It fails fast when a session exists but the session_version reader is missing: that
 // pair is the mechanism that invalidates stale sessions after a password change, admin
-// reset, disable or delete (08 §2.1-4). Silently skipping it used to leave revocations
+// reset, disable or delete (《用户与登录》). Silently skipping it used to leave revocations
 // ineffective with nothing failing, so a half-wired composition root now panics at
 // startup instead of serving with a broken security promise.
 func NewRouterPlatform(deps RouterDeps) *Router {
@@ -69,7 +69,7 @@ func buildMux(deps RouterDeps) *http.ServeMux {
 	}
 	if deps.Private != nil {
 		private := deps.Private
-		// Default login gate for every private route (08 §0.1 + private.yaml root
+		// Default login gate for every private route (《权限与可见性》 + private.yaml root
 		// security: every operation requires sessionCookie). Mounting it here — not
 		// in each handler — makes "a new route forgot its session check" impossible.
 		//
@@ -96,14 +96,14 @@ func buildMux(deps RouterDeps) *http.ServeMux {
 func validateSecurityDeps(deps RouterDeps) {
 	if deps.Sessions != nil && deps.Versions == nil {
 		panic("httpapi: RouterDeps.Sessions set without RouterDeps.Versions; " +
-			"session_version enforcement would be skipped (08 §2.1-4). " +
+			"session_version enforcement would be skipped (《用户与登录》). " +
 			"Wire an implementation of session.VersionReader (cmd/server: iamModule.Reader).")
 	}
 }
 
 // withSession adds Session -> Slide -> CSRF -> session_version.
 //
-// 00 §3.3 fixes the private order as Session -> CSRF -> handler. The slide stage
+// 《代码怎么组织》 fixes the private order as Session -> CSRF -> handler. The slide stage
 // (idle refresh for ordinary sessions, ADR-030) and the session_version check are
 // extra stages installed between them, so the nesting is
 // LoadAndSave(SlideNonRemember(CSRF(RequireCurrentVersion(mux)))): a stale session

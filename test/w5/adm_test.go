@@ -1,6 +1,6 @@
 package w5_test
 
-// 运维域（ADM/OPS）独立测试：从 08 §2.17、07 §3.11 与 private.yaml 的
+// 运维域（ADM/OPS）独立测试：从 《部署与运维》、《数据长什么样》 与 private.yaml 的
 // operation-logs/system-configs 段推导。覆盖 ADMIN 权限、操作日志过滤/游标/
 // detail 原样返回、配置 upsert 与结构校验、LIST 不回显 value、审计不记 value，
 // 以及审计 Writer 的最终脱敏兜底（ADR-009）。
@@ -242,7 +242,7 @@ func TestADMSystemConfigs(t *testing.T) {
 	}
 }
 
-// TestADMAuditMasking covers ADR-009 / 08 §2.15-9: the audit writer is the last
+// TestADMAuditMasking covers ADR-009 / 《导出》: the audit writer is the last
 // line of defence and must persist sensitive keys and PII values as [REDACTED].
 func TestADMAuditMasking(t *testing.T) {
 	s := newW5Stack(t)

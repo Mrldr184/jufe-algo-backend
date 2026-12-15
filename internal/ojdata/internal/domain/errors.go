@@ -1,6 +1,6 @@
 package domain
 
-// OJD domain errors (problem codes per 00 §5.3).
+// OJD domain errors (problem codes per 《接口怎么走》).
 
 import "jufe-algo/internal/platform/problem"
 
@@ -11,7 +11,7 @@ var (
 	ErrRangeTooLong = problem.ErrInvalid("热力图区间最多 366 天。")
 	// ErrForbiddenView means the caller may not read another user's data.
 	ErrForbiddenView = problem.ErrForbidden("没有权限查看该用户的数据。")
-	// ErrSubmissionNotFound hides existence from unauthorized callers (08 §0.1).
+	// ErrSubmissionNotFound hides existence from unauthorized callers (《权限与可见性》).
 	ErrSubmissionNotFound = problem.ErrNotFound("提交记录不存在。")
 	// ErrContestNotFound is the 404 for an unknown or malformed contest id; it
 	// replaced the misleading "提交记录不存在" mapping of the old matrix path.

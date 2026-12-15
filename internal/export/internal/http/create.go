@@ -3,7 +3,7 @@ package http
 // POST /api/export-jobs: body validation -> Idempotency-Key -> Begin ->
 // business checks/creation -> Complete -> 202 + Location + Retry-After.
 //
-// Idempotency lives here (00 §5.4: only export creation + plugin claim; only
+// Idempotency lives here (《接口怎么走》: only export creation + plugin claim; only
 // state + result_id, never a cached response body). The job table stores no key.
 
 import (

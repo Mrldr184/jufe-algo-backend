@@ -1,7 +1,7 @@
 // Package worker holds the EXP River job bodies.
 //
 // It deliberately does not import River: cmd/server owns the River adapter and
-// calls Run from the worker's Work method (03 §1.7 single composition root).
+// calls Run from the worker's Work method (《代码怎么组织》 single composition root).
 package worker
 
 import (

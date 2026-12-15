@@ -1,5 +1,5 @@
 # JUFE Algo backend — W0-14 minimal Makefile (greenfield rewrite).
-# Tool versions come from docs/架构重构/工具链版本.md (single source of truth).
+# Tool versions come from docs/版本与工具链.md (single source of truth).
 #
 # The generation chain (redocly bundle -> sqlc -> oapi-codegen) landed in W0-03;
 # tool versions are pinned below per W0-12 (never "latest").
@@ -9,7 +9,7 @@ GO ?= go
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 BIN := bin/jufe-algo
 
-# Pinned from docs/架构重构/工具链版本.md (W0-12 keeps this in sync; 禁止写 latest).
+# Pinned from docs/版本与工具链.md (W0-12 keeps this in sync; 禁止写 latest).
 SQLC_VERSION ?= v1.30.0
 GOOSE_VERSION ?= v3.30.2
 OAPI_CODEGEN_VERSION ?= v2.9.0
@@ -35,7 +35,7 @@ vet:
 	$(GO) vet ./...
 
 .PHONY: serve
-# Run the server locally; requires DATABASE_URL (see docs/架构重构/附录/H §6).
+# Run the server locally; requires DATABASE_URL (see docs/本地跑起来.md).
 serve:
 	$(GO) run ./cmd/server serve
 
@@ -55,7 +55,7 @@ ci: build vet test
 
 # ── W0-03 生成链（本段由 W0-03 追加；上面的 build/test/vet/serve/migrate/seed/ci 保持不变）──
 # 实现全部在 scripts/gen.sh，Makefile 只做入口，避免逻辑两处漂移。
-# 版本来源：docs/架构重构/工具链版本.md（单一来源，禁止写 latest）。
+# 版本来源：docs/版本与工具链.md（单一来源，禁止写 latest）。
 # SQLC_VERSION / GOOSE_VERSION / OAPI_CODEGEN_VERSION 已在文件顶部定义，此处不重复。
 REDOCLY_VERSION ?= 2.87.0
 OASDIFF_VERSION ?= 1.39.0
@@ -64,7 +64,7 @@ OPENAPI_TYPESCRIPT_VERSION ?= 7.13.0
 OAPI_RUNTIME_VERSION ?= v1.9.1
 
 .PHONY: tools
-# 校验固定版本生成器在位（不自动安装；装法见附录 H §0 / .tmp/w0-smoke/scripts/env.sh）。
+# 校验固定版本生成器在位（不自动安装；装法见《本地跑起来》 / .tmp/w0-smoke/scripts/env.sh）。
 # 逻辑在 scripts/tools-check.sh —— 不要塞回 recipe，那里的多层引号嵌套会让 sh 解析断裂。
 tools:
 	bash scripts/tools-check.sh '$(SQLC_VERSION)' '$(GOOSE_VERSION)' '$(OAPI_CODEGEN_VERSION)' '$(REDOCLY_VERSION)' '$(OASDIFF_VERSION)'

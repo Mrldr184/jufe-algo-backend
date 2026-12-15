@@ -1,6 +1,6 @@
 package app
 
-// 插件同步会话用例（W3d 切片 B；08 §2.9）。
+// 插件同步会话用例（W3d 切片 B；《数据从哪里来》）。
 //
 // Create：设备 token -> 授权行 -> 同 auth+platform 的忙/2 分钟无进展替换 -> 幂等会话；
 // SubmitPage 在 plugin_sync_page.go；本文件只做 start/status/expire。
@@ -298,7 +298,7 @@ func (s *PluginSyncService) lastError(ctx context.Context, runID string) (*strin
 const pluginSyncExpireBatch = 500
 
 // ExpireSessions terminates ACTIVE sessions whose TTL passed at now and closes the
-// audit rows those sessions left RUNNING (08 §2.9-4: 30 分钟会话 TTL；运行行保留 30 天，
+// audit rows those sessions left RUNNING (《数据从哪里来》: 30 分钟会话 TTL；运行行保留 30 天，
 // 但不允许悬挂在 RUNNING —— 否则 status API 的 last_error 与清理口径都会失真).
 //
 // The sweep is idempotent and self-healing: sessions are selected by TTL, runs by

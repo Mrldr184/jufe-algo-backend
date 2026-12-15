@@ -1,4 +1,4 @@
--- TASK 任务主体（task.tasks）：ACTIVE→ARCHIVED 单向状态机（08 §3）。
+-- TASK 任务主体（task.tasks）：ACTIVE→ARCHIVED 单向状态机（《接口怎么走》）。
 -- 归档只改状态；删除是物理删除（级联 4 张子表），归档≠删除。CAS 语义由 WHERE status='ACTIVE' 保证（R-W4-5）。
 
 -- name: CreateTask :one

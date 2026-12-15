@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// File streams content as a download with an RFC 6266 disposition (00 §5.1 #9).
+// File streams content as a download with an RFC 6266 disposition (《接口怎么走》 #9).
 //
 // filename is the user-facing name; it is encoded per RFC 5987 so non-ASCII
 // names survive, with an ASCII fallback for old clients.

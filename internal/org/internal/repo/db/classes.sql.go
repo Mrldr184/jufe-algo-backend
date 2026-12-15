@@ -29,7 +29,7 @@ type CreateClassParams struct {
 }
 
 // ORG 班级查询（W2-09）：只读写 org.classes（ADR-007 分域）。
-// 唯一性口径：ACTIVE 且 (type, lower(name)) 唯一（07 §3.3 uq_classes_type_name_active）。
+// 唯一性口径：ACTIVE 且 (type, lower(name)) 唯一（《数据长什么样》 uq_classes_type_name_active）。
 func (q *Queries) CreateClass(ctx context.Context, arg CreateClassParams) (OrgClass, error) {
 	row := q.db.QueryRow(ctx, createClass,
 		arg.ID,
@@ -202,7 +202,7 @@ type UpdateClassParams struct {
 	ID      uuid.UUID `json:"id"`
 }
 
-// 改名/学院/专业（类型不可改，08 §2.5 #1）。
+// 改名/学院/专业（类型不可改，《班级与名单》 #1）。
 func (q *Queries) UpdateClass(ctx context.Context, arg UpdateClassParams) (OrgClass, error) {
 	row := q.db.QueryRow(ctx, updateClass,
 		arg.Name,

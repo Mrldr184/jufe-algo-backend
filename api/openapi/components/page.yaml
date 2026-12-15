@@ -1,6 +1,6 @@
 # =============================================================================
 # 共享组件：游标分页页对象（W0-02）
-# 口径来源：00 §5.1 #5（limit+cursor；页对象 items/self/first/prev/next/last；不返回 total）、
+# 口径来源：《接口怎么走》 #5（limit+cursor；页对象 items/self/first/prev/next/last；不返回 total）、
 #           ADR-012（排行榜快照 + keyset 游标）。
 # 固定字段（负责人评审项）：items/self/first/prev/next/last。
 # W1 起各资源页可用 allOf 组合本组件并具体化 items（基础 items 不设约束，交集生效）；
@@ -10,7 +10,7 @@ Page:
   type: object
   description: |
     游标分页页对象。next 为 null 表示末页；prev 为 null 表示第一页。
-    链接均为同源相对 URL（保留当前过滤/排序参数）；本对象不含 total（00 §5.1 #5）。
+    链接均为同源相对 URL（保留当前过滤/排序参数）；本对象不含 total（《接口怎么走》 #5）。
   required: [items, self, first, last]
   additionalProperties: false
   properties:

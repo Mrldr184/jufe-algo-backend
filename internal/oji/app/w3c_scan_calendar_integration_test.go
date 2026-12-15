@@ -158,7 +158,7 @@ func TestIntegrationCalendarSyncUpsertsWithoutDeleting(t *testing.T) {
 	cf := &w3cCalendarFetcher{platform: "CodeForces", contests: []calendar.Contest{{
 		PlatformContestID: "1900", Title: "Round 1900", URL: "https://codeforces.com/contest/1900",
 		StartAt: start, EndAt: start.Add(2 * time.Hour), RuleType: "CF", Source: "api"}}}
-	// 预置一条历史行：抓取不得删除任何旧赛程（08 §2.16-2）。
+	// 预置一条历史行：抓取不得删除任何旧赛程（《数据从哪里来》）。
 	stack.exec(t, `INSERT INTO ojdata.contest_calendar
 		(id, platform, external_contest_id, title, start_at, duration_seconds, end_at, rule_type, kind, source)
 		VALUES ($1, 'CODEFORCES', 'old-1800', 'Old Round', $2, 7200, $3, 'CF', 'other', 'api')`,

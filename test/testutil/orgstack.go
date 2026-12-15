@@ -8,7 +8,7 @@ package testutil
 // building the stack through them also proves the composition root wiring works.
 //
 // Everything is opt-in: without JUFE_TEST_POSTGRES_DSN the calling test is skipped
-// (04 §9 — PR tier runs without a database).
+// (《测试怎么做》 — PR tier runs without a database).
 
 import (
 	"context"

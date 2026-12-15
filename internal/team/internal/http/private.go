@@ -1,6 +1,6 @@
 // Package http adapts TEAM use cases to the generated private contract.
 //
-// Handlers are thin by design (03 §1.1): resolve principal -> decode -> use
+// Handlers are thin by design (《代码怎么组织》): resolve principal -> decode -> use
 // case -> generated response type. No SQL, no business rules; domain errors are
 // translated once by mapError and rendered by the composition root's encoder.
 package http
@@ -57,7 +57,7 @@ func (h *PrivateHandler) actor(ctx context.Context) (teamapp.Actor, error) {
 	if h.users != nil {
 		if users, lookupErr := h.users.GetUsersByIDs(ctx, []string{principal.UserID}); lookupErr == nil && len(users) > 0 {
 			// Display-name snapshot, falling back to username so a profile with an
-			// empty name can still be attributed (07 §3.11 actor_name).
+			// empty name can still be attributed (《数据长什么样》 actor_name).
 			actor.Name = users[0].Name
 			if actor.Name == "" {
 				actor.Name = users[0].Username

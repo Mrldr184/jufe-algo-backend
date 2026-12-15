@@ -1,6 +1,6 @@
 package repo
 
-// SyncStateReader implements OJI's global sync-watermark read port (08 §2.11-8).
+// SyncStateReader implements OJI's global sync-watermark read port (《任务》).
 //
 // It is a site-wide read-only aggregate over the two places OJI records a
 // successful sync: oj.sync_states (server scrapes) and oj.plugin_sync_runs

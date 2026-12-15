@@ -1,4 +1,4 @@
-// Package clock provides the injectable time source required by 00 §3.2 #9:
+// Package clock provides the injectable time source required by 《代码怎么组织》 #9:
 // business code must never call time.Now() directly.
 package clock
 

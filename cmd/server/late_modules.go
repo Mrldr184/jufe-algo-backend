@@ -1,6 +1,6 @@
 package main
 
-// Late-bound account-deletion hooks (08 §2.18).
+// Late-bound account-deletion hooks (《用户与登录》).
 //
 // IAM owns the users row and orchestrates deletion, but each business domain owns
 // its rows and exposes a DB-only Purger. The W5 modules cannot be passed to IAM's
@@ -43,7 +43,7 @@ func (m *lateModules) purgers() iamapp.Purgers {
 	}
 }
 
-// exportFiles is IAM's after-commit EXP archive hook (08 §2.18 #2: zero file IO
+// exportFiles is IAM's after-commit EXP archive hook (《用户与登录》 #2: zero file IO
 // inside the deletion transaction).
 func (m *lateModules) exportFiles() iamapp.FilePurger { return filePurgerFunc(m.deleteExportFiles) }
 

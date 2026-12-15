@@ -1,6 +1,6 @@
 package app
 
-// 服务端抓取执行用例（W3c-08 / 08 §2.7-2）。
+// 服务端抓取执行用例（W3c-08 / 《数据从哪里来》）。
 //
 // 一次作业的执行边界：
 //  1. 读 job 行（**以行为准**，不信 River payload）→ CAS QUEUED→RUNNING；
@@ -9,11 +9,11 @@ package app
 //     last_success_at / pending_full_sync=false）→ CAS 推进 job（SUCCEEDED）；
 //  4. 失败（403/限流/解析/无 fetcher/换绑）只写 FAILED + 脱敏 error_code，旧数据与断点原样保留。
 //
-// 提交后清缓存：新架构没有 Redis、也没有进程内统计缓存（08 §2.17-2），此处显式跳过；
+// 提交后清缓存：新架构没有 Redis、也没有进程内统计缓存（《部署与运维》），此处显式跳过；
 // 若将来引入读缓存，应在 commit 之后用平台/用户键做精确失效，不要在事务内清。
 //
 // 幂等：ingest 由 OJD 的唯一键/upsert 保证；job 由 CAS 保证；重复投递只会在
-// 「job 已非 QUEUED」时幂等空转（08 §2.7-4 的至少一次语义）。
+// 「job 已非 QUEUED」时幂等空转（《数据从哪里来》 的至少一次语义）。
 
 import (
 	"context"
@@ -27,7 +27,7 @@ import (
 )
 
 const (
-	// SyncDueWindow is the scheduled-sync interval. 08 §2.7 只规定「周期扫描」，
+	// SyncDueWindow is the scheduled-sync interval. 《数据从哪里来》 只规定「周期扫描」，
 	// 没有给节奏；这里取 6 小时保守值（旧 v1 的每小时全量重爬在 500 人规模下过贵），
 	// 已在 ISSUES 里建议由负责人定稿后再改。
 	SyncDueWindow = 6 * time.Hour
@@ -53,7 +53,7 @@ type ServerSyncDeps struct {
 	Enqueuer SyncEnqueuer
 	Ingest   OJDIngest
 	Fetchers FetcherRegistry
-	// Sources gates each round on upstream freshness (08 §2.7-8): a stale source makes
+	// Sources gates each round on upstream freshness (《数据从哪里来》): a stale source makes
 	// the platform FAIL instead of silently recording a successful 0-row sync. nil keeps
 	// the old behaviour (tests / platforms without a wired probe).
 	Sources SourceHealthGate
@@ -128,7 +128,7 @@ func (s *ServerSync) RunJob(ctx context.Context, jobID string) error {
 		return err
 	}
 	if job.Status != domain.JobQueued && job.Status != domain.JobRunning {
-		// 终态（重复投递/已被清理）：幂等空转（08 §2.7-4 的至少一次语义）。
+		// 终态（重复投递/已被清理）：幂等空转（《数据从哪里来》 的至少一次语义）。
 		s.d.Logger.DebugContext(ctx, "oji: sync job is terminal", "job_id", job.ID, "status", job.Status)
 		return nil
 	}
@@ -160,7 +160,7 @@ func (s *ServerSync) RunJob(ctx context.Context, jobID string) error {
 }
 
 // targets resolves the platforms one job must fetch: the row's platform, or every
-// server-scrapable binding when platform is NULL (07 §3.4: NULL = 全部平台).
+// server-scrapable binding when platform is NULL (《数据长什么样》: NULL = 全部平台).
 func (s *ServerSync) targets(ctx context.Context, job SyncJob) ([]string, error) {
 	if job.Platform != nil {
 		return []string{strings.ToUpper(strings.TrimSpace(*job.Platform))}, nil
@@ -181,7 +181,7 @@ func (s *ServerSync) targets(ctx context.Context, job SyncJob) ([]string, error)
 // finish writes the job's terminal state after every target was attempted.
 //
 // A single-platform job is usually already SUCCEEDED by commitInTx (the CAS lives in
-// the same transaction as the ingest, 08 §2.7-2); the repeated CAS here is a no-op.
+// the same transaction as the ingest, 《数据从哪里来》); the repeated CAS here is a no-op.
 // A platform=NULL job can only be decided once every platform ran, so this is where
 // its SUCCEEDED/FAILED is written.
 func (s *ServerSync) finish(ctx context.Context, job SyncJob, outcome syncOutcome) error {

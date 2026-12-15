@@ -11,7 +11,7 @@
 #
 # 产出：
 #   <APP_ROOT>/conf/.env                0600，systemd 唯一 EnvironmentFile
-#   <APP_ROOT>/data{,/uploads,/exports} 运行账号可写（H §9）
+#   <APP_ROOT>/data{,/uploads,/exports} 运行账号可写（《本地跑起来》）
 # 幂等：重复执行覆盖同一文件；值不打印到终端。
 # =============================================================================
 set -euo pipefail
@@ -94,7 +94,7 @@ ensure_dir() {
   fi
 }
 
-# conf 目录必须可进入（.env 本身 0600）；data/uploads/exports 按 H §9 0700。
+# conf 目录必须可进入（.env 本身 0600）；data/uploads/exports 按《本地跑起来》的权限约定 0700。
 ensure_dir "${conf_dir}" 0755
 ensure_dir "${data_dir}" 0700
 ensure_dir "${upload_dir}" 0700
@@ -121,7 +121,7 @@ trap 'rm -f "${tmp}"' EXIT
 
 cat > "${tmp}" <<ENVEOF
 # 由 deploy/scripts/render-env.sh 渲染；源：deploy/.env（不要手改本文件）。
-# internal/platform/config 读取项，口径见 deploy/ENV.md 与 H §6。
+# internal/platform/config 读取项，口径见 deploy/ENV.md 与 《本地跑起来》。
 APP_ENV=${APP_ENV:-prod}
 DATABASE_URL=${db_url}
 DATA_DIR=${data_dir}

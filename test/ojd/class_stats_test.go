@@ -1,6 +1,6 @@
 package ojd_test
 
-// task-68 —— 班级/团队统计的独立验收（08 §1.2 class_detail/team_stats、§4 #3）。
+// task-68 —— 班级/团队统计的独立验收（《统计怎么算》 class_detail/team_stats #3）。
 //
 // 用 fake 端口（ClassMemberSource / ClassRanking / TeamRanking / ClassStatsRepo）断言
 // 用例层口径：365 点固定且按上海自然日升序、缺数据补 0、力扣用 availability 表达
@@ -67,7 +67,7 @@ func (f *fakeClassStatsRepo) ClassLeaderTeams(ctx context.Context, classID, clas
 
 func fixedStatsClock(now time.Time) app.Clock { return fixedOJDClock{now: now} }
 
-// TestClassDailySeriesIs365FixedAscending covers 08 §1.2：365 点固定、按上海自然日升序、
+// TestClassDailySeriesIs365FixedAscending covers 《统计怎么算》：365 点固定、按上海自然日升序、
 // 缺数据补 0，且**力扣用 availability 表达**而不是画 0 线（不是用 0 冒充）。
 func TestClassDailySeriesIs365FixedAscending(t *testing.T) {
 	end := time.Date(2026, 12, 8, 15, 0, 0, 0, time.FixedZone("CST", 8*3600))

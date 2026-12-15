@@ -209,7 +209,7 @@ func TestP0FailedValidationLeavesOnlyLog(t *testing.T) {
 	}
 }
 
-// TestP0ArchivedClassRestoredWithSameID covers the revive rule (08 §2.5 #1).
+// TestP0ArchivedClassRestoredWithSameID covers the revive rule (《班级与名单》 #1).
 func TestP0ArchivedClassRestoredWithSameID(t *testing.T) {
 	st := testutil.NewOrgStack(t)
 	ctx := context.Background()
@@ -314,7 +314,7 @@ func TestP0ImportAdminElectiveUnion(t *testing.T) {
 // unionStudentID builds a canonical 10-digit id for the 300+200 fixture.
 func unionStudentID(i int) string { return fmt.Sprintf("22025%05d", i) }
 
-// TestP0AdminImportSyncsClaimedUserName covers 08 §2.4: an ADMIN import updates
+// TestP0AdminImportSyncsClaimedUserName covers 《班级与名单》: an ADMIN import updates
 // claimed users' display names in the same transaction; ELECTIVE does not; a
 // soft-deleted user is skipped (re-claiming takes the name from the roster again).
 func TestP0AdminImportSyncsClaimedUserName(t *testing.T) {

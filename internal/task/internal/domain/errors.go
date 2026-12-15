@@ -6,7 +6,7 @@ import (
 )
 
 // Error is a TASK business-rule failure carrying the stable problem code
-// (00 §5.3). app.AsProblem maps Code to a problem+json status; nothing here
+// (《接口怎么走》). app.AsProblem maps Code to a problem+json status; nothing here
 // knows HTTP or the DB.
 type Error struct {
 	Code    string
@@ -16,7 +16,7 @@ type Error struct {
 // Error implements error.
 func (e *Error) Error() string { return e.Message }
 
-// Codes from the error dictionary in 00 §5.3.
+// Codes from the error dictionary in 《接口怎么走》
 const (
 	CodeUnprocessable      = "UNPROCESSABLE"
 	CodeNotFound           = "NOT_FOUND"

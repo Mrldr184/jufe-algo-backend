@@ -5,7 +5,7 @@ package w7perf_test
 //     the production Argon2id parameters (m=64MiB/t=3/p=2) and the real PG session
 //     store; asserts 0 errors and exactly 1000 new platform.sessions rows.
 //   - ranking: 100 concurrent x 10 rounds = 1000 authenticated GET /api/rankings over
-//     four scopes; asserts 0 errors and P95 within the 00 §7.4 ranking budget.
+//     four scopes; asserts 0 errors and P95 within the 《测试怎么做》 ranking budget.
 //
 // Entry IP rate limiting was removed (ADR-027), so 50/100 concurrent clients from one
 // loopback IP exercise the real login/session and ranking read paths without a

@@ -1,6 +1,6 @@
 package domain_test
 
-// W3 第二批 —— OJD 口径与时区边界的纯函数验收（08 §1 / 附录 G §0）。
+// W3 第二批 —— OJD 口径与时区边界的纯函数验收（《统计怎么算》 / 《成就规则目录》）。
 // 固定时钟/固定日期，绝不依赖运行机器的时区（所有断言都用显式 UTC 或 Shanghai 时刻）。
 
 import (
@@ -13,7 +13,7 @@ import (
 // shanghai 是 Asia/Shanghai 时区（DST 已废除，恒 +08:00）。
 var shanghai = time.FixedZone("CST", 8*3600)
 
-// TestWeekStartsMondayMidnightShanghai 覆盖 08 §1 week_ac：周起点 = 上海时间周一 00:00。
+// TestWeekStartsMondayMidnightShanghai 覆盖 《统计怎么算》 week_ac：周起点 = 上海时间周一 00:00。
 func TestWeekStartsMondayMidnightShanghai(t *testing.T) {
 	// 2026-12-07 是周一。上海 2026-12-07 00:00 == UTC 2026-12-06 16:00。
 	mondayMidnight := time.Date(2026, 12, 7, 0, 0, 0, 0, shanghai)
@@ -63,7 +63,7 @@ func TestYearBoundary(t *testing.T) {
 	}
 }
 
-// TestAvailabilityExcludesLeetCode 覆盖 08 §1 / 附录 G §0：时序类统计必须排除力扣。
+// TestAvailabilityExcludesLeetCode 覆盖 《统计怎么算》 / 《成就规则目录》：时序类统计必须排除力扣。
 func TestAvailabilityExcludesLeetCode(t *testing.T) {
 	excluded := domain.ExcludedHistoryPlatforms()
 	if len(excluded) != 1 || excluded[0] != "LEETCODE" {

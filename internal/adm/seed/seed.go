@@ -1,5 +1,5 @@
 // Package seed bootstraps the one thing that cannot exist before seed runs: the
-// initial ADMIN account (08 §2.3-2, 06 W1-B19).
+// initial ADMIN account (《用户与登录》, 06 W1-B19).
 //
 // Rules:
 //   - seed is the ONLY production entry point that creates an ADMIN; serve never
@@ -45,7 +45,7 @@ const (
 	maxPasswordLen = 128
 )
 
-// usernamePattern mirrors the iam.users CHECK constraint (07 §3.2).
+// usernamePattern mirrors the iam.users CHECK constraint (《数据长什么样》).
 var usernamePattern = regexp.MustCompile(`^[A-Za-z0-9_]{3,32}$`)
 
 // Params is the environment-derived seed input (BOOTSTRAP_ADMIN_*).
@@ -160,7 +160,7 @@ ON CONFLICT DO NOTHING`, id, params.Username, params.Name, hash)
 // HasAdmin reports whether at least one non-deleted ADMIN exists.
 //
 // serve calls this at startup and fails fast with "run seed first" when it
-// returns false (08 §2.3-2 / W2-08); serve never creates the account itself.
+// returns false (《用户与登录》 / W2-08); serve never creates the account itself.
 func HasAdmin(ctx context.Context, pool *pgxpool.Pool) (bool, error) {
 	if pool == nil {
 		return false, errors.New("seed: nil database pool")

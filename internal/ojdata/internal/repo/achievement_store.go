@@ -43,7 +43,7 @@ var _ achievement.Store = (*AchievementStore)(nil)
 //     or threshold changes never shrink shown progress;
 //   - rule_version: overwritten with the evaluating rule set (latest wins) so
 //     "which rules produced this row last" is answerable; historical versions are
-//     intentionally not kept (appendix G §6-1);
+//     intentionally not kept (appendix 《成就规则目录》);
 //   - source: set on INSERT only; the ON CONFLICT branch does not touch it, so an
 //     ADMIN/BACKFILL grant keeps its source across recomputation;
 //   - computed_at: overwritten on every run (last-evaluated marker).

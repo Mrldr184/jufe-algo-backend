@@ -1,6 +1,6 @@
 package app
 
-// Contest matrix use case (08 §2.16-3, 03 §2.5).
+// Contest matrix use case (《数据从哪里来》, 《代码怎么组织》).
 //
 // OJI owns the endpoint and all external data: the problem list and the official
 // ranks are fetched from CodeForces/AtCoder/NowCoder (cached in process by the
@@ -33,7 +33,7 @@ const (
 	PlatformNowCoder   = "NOWCODER"
 )
 
-// Official-rank concurrency budget (08 §2.16-3): AtCoder only exposes per-user
+// Official-rank concurrency budget (《数据从哪里来》): AtCoder only exposes per-user
 // history, so a cold contest needs one request per bound handle. The limits are
 // deliberately small (2-core server, public external resource).
 const (

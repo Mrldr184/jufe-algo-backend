@@ -64,7 +64,7 @@ func runMigrate(args []string) error {
 		return err
 	}
 	// River tables live in the "river" schema and are managed by rivermigrate,
-	// not by goose (07 §3.13). goose runs first because 00001_init.sql creates
+	// not by goose (《数据长什么样》). goose runs first because 00001_init.sql creates
 	// the (empty) river schema.
 	riverApplied, err := applyRiverMigrations(ctx, pool, logger)
 	if err != nil {

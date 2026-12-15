@@ -52,7 +52,7 @@ func toAPISystemConfigWriteResult(config admapp.SystemConfig) privateapi.SystemC
 
 // toAPIAdminSystemHealth maps one health snapshot onto the contract schema. The five
 // base fields are intentionally identical to /healthz; sources is the admin-only
-// additive section (private.yaml#/AdminSystemHealthSource, 08 §2.7-8).
+// additive section (private.yaml#/AdminSystemHealthSource, 《数据从哪里来》).
 func toAPIAdminSystemHealth(snapshot admapp.HealthSnapshot) privateapi.AdminSystemHealth {
 	status := privateapi.AdminSystemHealthStatusOk
 	if snapshot.Status != "ok" {

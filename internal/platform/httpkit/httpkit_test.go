@@ -11,7 +11,7 @@ import (
 	"jufe-algo/internal/platform/problem"
 )
 
-// TestJSONShapes covers the B10 success shapes required by 00 §5.1 #1/#8.
+// TestJSONShapes covers the B10 success shapes required by 《接口怎么走》 #1/#8.
 func TestJSONShapes(t *testing.T) {
 	t.Run("ok writes 200 json", func(t *testing.T) {
 		recorder := httptest.NewRecorder()
@@ -175,7 +175,7 @@ func TestParseQueryBounds(t *testing.T) {
 	}
 }
 
-// TestRequireNoUnknownQuery rejects unknown parameters (00 §5.1 #6).
+// TestRequireNoUnknownQuery rejects unknown parameters (《接口怎么走》 #6).
 func TestRequireNoUnknownQuery(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/api/x?limit=1&bogus=2", nil)
 	if err := httpkit.RequireNoUnknownQuery(request, "limit"); err == nil {

@@ -1,4 +1,4 @@
--- OJD 导出读（08 §2.15 #5/#8：导出只来自真实提交流水，零假行）。
+-- OJD 导出读（《导出》 #5/#8：导出只来自真实提交流水，零假行）。
 -- 键集分页固定 (submitted_at, id) 升序；200000 行预算由 EXP 域在读取前做 count 预估。
 
 -- name: ExportSubmissionsPage :many

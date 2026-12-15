@@ -4,14 +4,14 @@
 #
 # greenfield 发布链的唯一迁移入口是 deploy/scripts/migrate-db.sh：
 #   - 库存在即 migrate、空库也 migrate；脚本内不含任何库名操作；
-#   - 不做旧库改名、不做 v1 探测、不改库名回滚（ADR-016 / 00 §8）。
+#   - 不做旧库改名、不做 v1 探测、不改库名回滚（ADR-016 / 《部署与运维》）。
 #
 # 本文件只保留给「v1 时代旧库」的人工排查参考，默认行为已被阉割：
 #   - 任何会改库名的执行都必须显式传 --i-understand-this-renames-databases；
 #   - 旧库分支（非空、非 v1 结构）从 rename_create 改成**报错退出**（宁失败不改库名）。
 # 一次性 v1→greenfield 切换请用 deploy/scripts/legacy/cutover-v1-to-greenfield.sh。
 #
-# 原用途（15 决策 11 / §8，18 D9）：把旧库整体改名保留，再新建同名空库并执行一次性 v1 迁移。
+# 原用途（15 决策 11，18 D9）：把旧库整体改名保留，再新建同名空库并执行一次性 v1 迁移。
 #
 # 升级（仅历史参考）：
 #   bash deploy/scripts/legacy/rebuild-db-v1.sh --dry-run

@@ -49,7 +49,7 @@ func (r *UserRepo) Insert(ctx context.Context, user app.NewUser, passwordChanged
 	}, nil
 }
 
-// UpdateUsername changes one user's username (self-service; 08 §2.19).
+// UpdateUsername changes one user's username (self-service; 《用户与登录》).
 func (r *UserRepo) UpdateUsername(ctx context.Context, userID, username string) (domain.User, error) {
 	id, err := uuid.Parse(userID)
 	if err != nil {
@@ -78,7 +78,7 @@ func (r *UserRepo) UpdateUsername(ctx context.Context, userID, username string) 
 	}, nil
 }
 
-// UpdateNames bulk-renames claimed accounts (ADMIN roster import; 08 §2.4).
+// UpdateNames bulk-renames claimed accounts (ADMIN roster import; 《班级与名单》).
 //
 // The map key is the user id; unknown/deleted users are skipped by the query.
 // It runs inside the caller's transaction, so a failed import rolls the names back.
@@ -147,7 +147,7 @@ func (r *UserRepo) UpdateRoleStatus(ctx context.Context, userID, role, status st
 	return nil
 }
 
-// SoftDelete stamps deleted_at and bumps session_version (08 §2.18).
+// SoftDelete stamps deleted_at and bumps session_version (《用户与登录》).
 func (r *UserRepo) SoftDelete(ctx context.Context, userID string, deletedAt time.Time) error {
 	id, err := uuid.Parse(userID)
 	if err != nil {

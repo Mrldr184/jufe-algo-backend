@@ -5,7 +5,7 @@ package api_test
 //  1. 强制改密网关：seed ADMIN 登录 → must_change_password=true；此时 GET /api/users
 //     → 403 + application/problem+json + code=FAILED_PRECONDITION（该码默认映射 409，
 //     此处被显式覆盖为 403）；改密 → 204；之后 GET /api/users → 200。
-//  2. 班级成员可见性（08 §0.1）：GET /api/classes/{id}/members 返回 User，但
+//  2. 班级成员可见性（《权限与可见性》）：GET /api/classes/{id}/members 返回 User，但
 //     student_id 为 null、email 不泄露；id/username/name/role/status/avatar_url 正常。
 //
 // 需要真实 PostgreSQL（L3）：未设 JUFE_TEST_POSTGRES_DSN 时整体 skip（PR 档无 DB）。
@@ -243,7 +243,7 @@ func TestMustChangePasswordGateIsEnforced(t *testing.T) {
 			resp.StatusCode, payload)
 	}
 	if ct := resp.Header.Get("Content-Type"); ct != "application/problem+json" {
-		t.Fatalf("Content-Type = %q, want application/problem+json (00 §5.1 #2)", ct)
+		t.Fatalf("Content-Type = %q, want application/problem+json (《接口怎么走》 #2)", ct)
 	}
 	var problemBody struct {
 		Code   string `json:"code"`
@@ -317,7 +317,7 @@ func TestMustChangePasswordGateIsEnforced(t *testing.T) {
 	}
 }
 
-// TestClassMembersHideStudentIDAndEmail covers 事实②（08 §0.1 可见性：成员列表无学号、无邮箱字段）。
+// TestClassMembersHideStudentIDAndEmail covers 事实②（《权限与可见性》 可见性：成员列表无学号、无邮箱字段）。
 func TestClassMembersHideStudentIDAndEmail(t *testing.T) {
 	testutil.RequirePostgres(t, "班级成员可见性端到端")
 	st, dsn := startServer(t)
@@ -375,9 +375,9 @@ func TestClassMembersHideStudentIDAndEmail(t *testing.T) {
 			t.Errorf("member.avatar_url present but not a string: %v", value)
 		}
 	}
-	// 负向：学号与邮箱不得泄露（08 §0.1）。
+	// 负向：学号与邮箱不得泄露（《权限与可见性》）。
 	if value, ok := member["student_id"]; ok && value != nil {
-		t.Errorf("member.student_id leaked: %v (08 §0.1 成员列表不含学号)", value)
+		t.Errorf("member.student_id leaked: %v (《权限与可见性》 成员列表不含学号)", value)
 	}
 	if _, ok := member["email"]; ok {
 		t.Errorf("member.email must not exist anymore (邮箱列已删除): %v", member)

@@ -1,7 +1,7 @@
 # =============================================================================
 # 共享组件：枚举（W0-02 完整示例）
-# 口径来源：00 §5.1 #10（枚举 UPPER_SNAKE）、07 §3.2（iam.users.role CHECK 枚举）、
-#           08 §0.1 权限矩阵。
+# 口径来源：《接口怎么走》 #10（枚举 UPPER_SNAKE）、《数据长什么样》（iam.users.role CHECK 枚举）、
+#           《权限与可见性》 权限矩阵。
 # 约定：枚举一律 type: string + enum（禁用复杂 oneOf 判别器）；新增枚举值 = 契约变更
 #       （oasdiff 会报 breaking，须评审）。数据库 CHECK 枚举与 OpenAPI 枚举必须同 PR 同步。
 # =============================================================================
@@ -9,24 +9,24 @@ UserRole:
   type: string
   description: |
     用户角色。STUDENT=学生；ASSISTANT=助教；ADMIN=管理员；TEACHER=教师（只读、不得绑定 OJ）。
-    权限矩阵见 08 §0.1；数据库侧为 iam.users.role CHECK 枚举，须与本枚举一致。
+    权限矩阵见 《权限与可见性》；数据库侧为 iam.users.role CHECK 枚举，须与本枚举一致。
   enum: [STUDENT, ASSISTANT, ADMIN, TEACHER]
   example: STUDENT
 
 # -----------------------------------------------------------------------------
-# W2 新增枚举（IAM / ORG）。全部与 07 §3.2/§3.3 的 CHECK 枚举逐值一致。
+# W2 新增枚举（IAM / ORG）。全部与 《数据长什么样》 的 CHECK 枚举逐值一致。
 # -----------------------------------------------------------------------------
 UserStatus:
   type: string
   description: |
     用户状态（iam.users.status CHECK）。ACTIVE=在校可用；LEFT=离校；GRADUATED=毕业；DISABLED=禁用。
-    只有 ACTIVE 能登录与进入榜单/统计资格（08 §0.1 统一资格）。
+    只有 ACTIVE 能登录与进入榜单/统计资格（《权限与可见性》 统一资格）。
   enum: [ACTIVE, LEFT, GRADUATED, DISABLED]
   example: ACTIVE
 
 ClassType:
   type: string
-  description: 班级类型（org.classes.type CHECK）。ADMIN=行政班；ELECTIVE=选修班。创建后不可修改（08 §2.5）。
+  description: 班级类型（org.classes.type CHECK）。ADMIN=行政班；ELECTIVE=选修班。创建后不可修改（《班级与名单》）。
   enum: [ADMIN, ELECTIVE]
   example: ADMIN
 
@@ -60,11 +60,11 @@ RosterSource:
   example: TEMPLATE
 
 # -----------------------------------------------------------------------------
-# W3 新增枚举（OJD）。取值与 07 §3.6 的 CHECK 约束逐值一致；派生枚举标注来源。
+# W3 新增枚举（OJD）。取值与 《数据长什么样》 的 CHECK 约束逐值一致；派生枚举标注来源。
 # -----------------------------------------------------------------------------
 Platform:
   type: string
-  description: OJ 平台（07 §3.6 / ADR-018 的 6 平台；力扣只支持中国站 leetcode.cn）。数据库侧为 ojdata.*.platform CHECK 枚举。
+  description: OJ 平台（《数据长什么样》 / ADR-018 的 6 平台；力扣只支持中国站 leetcode.cn）。数据库侧为 ojdata.*.platform CHECK 枚举。
   enum: [CODEFORCES, ATCODER, NOWCODER, LUOGU, QOJ, LEETCODE]
   example: CODEFORCES
 
@@ -86,14 +86,14 @@ Verdict:
 StatsPeriod:
   type: string
   description: |
-    统计周期（08 §2.1 第 1 条：today|week|month|year|career，对外用大写）。
+    统计周期（《用户与登录》 第 1 条：today|week|month|year|career，对外用大写）。
     与 07 无关（不落库）；CAREER 为全期，其余按 Asia/Shanghai 自然日边界计算。
   enum: [TODAY, WEEK, MONTH, YEAR, CAREER]
   example: CAREER
 
 HeatmapMode:
   type: string
-  description: 热力图模式（08 §1.2 heatmap_daily）。AC 模式按 distinct(platform,problem_key) 计数，**不含力扣 AC 明细**。
+  description: 热力图模式（《统计怎么算》 heatmap_daily）。AC 模式按 distinct(platform,problem_key) 计数，**不含力扣 AC 明细**。
   enum: [SUBMIT, AC]
   example: SUBMIT
 
@@ -124,7 +124,7 @@ ContestPhase:
   example: FINISHED
 
 # -----------------------------------------------------------------------------
-# W3 第二批（OJI / 插件）。取值与 07 §3.5 的 CHECK 约束逐值一致。
+# W3 第二批（OJI / 插件）。取值与 《数据长什么样》 的 CHECK 约束逐值一致。
 # -----------------------------------------------------------------------------
 SyncMode:
   type: string

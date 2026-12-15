@@ -7,7 +7,7 @@ import (
 	"fmt"
 )
 
-// tokenBytes is the length fixed by 00 §5.4 (32B crypto/rand, no HMAC/SESSION_SECRET).
+// tokenBytes is the length fixed by 《接口怎么走》 (32B crypto/rand, no HMAC/SESSION_SECRET).
 const tokenBytes = 32
 
 // NewCSRFToken mints a 32-byte random CSRF token (base64url, no padding).

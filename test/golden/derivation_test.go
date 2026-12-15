@@ -7,7 +7,7 @@ package golden_test
 // 它挡不住「算错但自洽」的单点错误，但能挡住手算/搬运时的抄写错，
 // 也是 golden 期望「不是 -update 自签」的旁证（数值必须能被这里的关系式重现）。
 //
-// 推导见 testdata/NOTES.md；口径依据 08 §1/§3.3 与 ADR-029。
+// 推导见 testdata/NOTES.md；口径依据 《统计怎么算》 与 ADR-029。
 
 import (
 	"encoding/json"
@@ -122,7 +122,7 @@ func readGoldenRaw(t *testing.T, name string) map[string]any {
 }
 
 // assertSortedOrEqual pins the read-model ordering: CAREER ranks by 已解决题数,
-// WEEK ranks by the week score; ties break by user_id ASC (08 §2.10 / ADR-012).
+// WEEK ranks by the week score; ties break by user_id ASC (《统计怎么算》 / ADR-012).
 func assertSortedOrEqual(t *testing.T, rows []goldenRankRow, label string, byWeek bool) {
 	t.Helper()
 	key := func(row goldenRankRow) int {
@@ -219,7 +219,7 @@ func TestGoldenPlatformsSumToCareer(t *testing.T) {
 			solved, acSubmits, submits, career.SolvedProblems, career.ACSubmits, career.Submits)
 	}
 	if career.SolvedProblems > career.ACSubmits || career.ACSubmits > career.Submits {
-		t.Fatalf("生涯三数倒挂：%d/%d/%d（08 §3.3）",
+		t.Fatalf("生涯三数倒挂：%d/%d/%d（《统计怎么算》）",
 			career.SolvedProblems, career.ACSubmits, career.Submits)
 	}
 
@@ -294,7 +294,7 @@ func TestGoldenWindowTotalsAgreeWithHeatmap(t *testing.T) {
 	}
 	for _, period := range windowOrder {
 		if period.got.SolvedProblems > period.got.ACSubmits || period.got.ACSubmits > period.got.Submits {
-			t.Fatalf("%s 三数倒挂：%+v（08 §3.3）", period.name, period.got)
+			t.Fatalf("%s 三数倒挂：%+v（《统计怎么算》）", period.name, period.got)
 		}
 	}
 	if career.Period != "CAREER" || today.Period != "TODAY" || week.Period != "WEEK" ||

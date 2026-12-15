@@ -24,14 +24,14 @@ type GetPlatformAccountForUpdateParams struct {
 	Platform string    `json:"platform"`
 }
 
-// OJI 服务端抓取管线的同步态查询（W3c-08/09 / 08 §2.7-2、§2.16）。
+// OJI 服务端抓取管线的同步态查询（W3c-08/09 / 《数据从哪里来》）。
 //
 // 口径：
 //
 //	· sync_states 是 OJI 的写域；checkpoint 的单位由平台决定（I-168，见 domain/checkpoint.go）；
 //	· 状态写回一律 CAS/幂等：成功写 IDLE + last_success_at + checkpoint + pending_full_sync=false，
-//	  失败只写 last_error + consecutive_failure+1 并保留旧断点（08 §2.7-5、§3「终态后回 IDLE」）；
-//	· 到期扫描只看 mode='SERVER'（洛谷/QOJ 只能插件同步，08 §2.6-4；教师没有绑定，08 §2.6-1）。
+//	  失败只写 last_error + consecutive_failure+1 并保留旧断点（《数据从哪里来》「终态后回 IDLE」）；
+//	· 到期扫描只看 mode='SERVER'（洛谷/QOJ 只能插件同步，《用户与登录》；教师没有绑定，《用户与登录》）。
 //
 // 抓取提交前复核 binding_version：换绑会 +1，锁定该行后比对可保证「抓的是旧用户名」不落库。
 func (q *Queries) GetPlatformAccountForUpdate(ctx context.Context, arg GetPlatformAccountForUpdateParams) (OjPlatformAccount, error) {
@@ -111,7 +111,7 @@ type ListDueSyncAccountsRow struct {
 	LastSuccessAt   *time.Time `json:"last_success_at"`
 }
 
-// 周期扫描（08 §2.7-1 的 CRON 来源）：SERVER 模式、上次成功早于 due_before 或从未成功，
+// 周期扫描（《数据从哪里来》 的 CRON 来源）：SERVER 模式、上次成功早于 due_before 或从未成功，
 // 且退避窗口已到（next_retry_at 为 NULL 或已过期）——失败后的重试节奏由
 // domain.RetryDelay 决定，扫描只按它筛，不另外算。
 // 需要重绑（needs_rebind=true，永久错误）的绑定不再自动重试，等用户换绑。
@@ -249,7 +249,7 @@ type MarkSyncStateFailedParams struct {
 	Platform    string     `json:"platform"`
 }
 
-// 失败：保留旧 checkpoint/pending_full_sync，只记脱敏错误并累加连续失败（08 §2.7-5）。
+// 失败：保留旧 checkpoint/pending_full_sync，只记脱敏错误并累加连续失败（《数据从哪里来》）。
 // next_retry_at 由 domain.RetryDelay 算好后写入（NULL = 不设退避）；needs_rebind 只置位
 // 不清除：永久错误必须由成功同步或换绑来解除。
 func (q *Queries) MarkSyncStateFailed(ctx context.Context, arg MarkSyncStateFailedParams) (int64, error) {
@@ -314,7 +314,7 @@ type MarkSyncStateSucceededParams struct {
 }
 
 // 成功：checkpoint 前进、清 pending_full_sync、连续失败计数与退避归零、解除「需重绑」，
-// 状态回 IDLE（08 §3）。
+// 状态回 IDLE（《接口怎么走》）。
 func (q *Queries) MarkSyncStateSucceeded(ctx context.Context, arg MarkSyncStateSucceededParams) (int64, error) {
 	result, err := q.db.Exec(ctx, markSyncStateSucceeded,
 		arg.Checkpoint,

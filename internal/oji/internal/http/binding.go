@@ -1,6 +1,6 @@
 package http
 
-// OJI binding endpoints: create / list / rebind / sync-state (08 §2.6).
+// OJI binding endpoints: create / list / rebind / sync-state (《用户与登录》).
 
 import (
 	"context"
@@ -108,7 +108,7 @@ func (h *BindingHandler) GetOJAccountSyncState(ctx context.Context,
 }
 
 // DeleteOJAccount unbinds an OJ account (204). The use case purges the OJD datasets and
-// deletes the binding + sync_states in one transaction (08 §2.6-3).
+// deletes the binding + sync_states in one transaction (《用户与登录》).
 func (h *BindingHandler) DeleteOJAccount(ctx context.Context,
 	request privateapi.DeleteOJAccountRequestObject) (privateapi.DeleteOJAccountResponseObject, error) {
 	actor, err := h.principal(ctx)

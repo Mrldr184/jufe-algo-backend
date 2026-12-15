@@ -3,12 +3,12 @@ package api_test
 // G-38 契约回归（W7-R38 D4/D5/D6/D7）。三个子测试互相独立，一条失败不掩盖其余证据：
 //
 //  1. 错误必须带文件+行号：private.yaml#postRosterImport「整批校验失败…返回 422 并给文件+行号」、
-//     08 §2.4 #6；parser 包装「文件 %s：第 N 行：」，AsProblem 必须保留外层包装，
+//     《班级与名单》 #6；parser 包装「文件 %s：第 N 行：」，AsProblem 必须保留外层包装，
 //     不能只取内层 domain.Error 的 Message。
 //  2. 整批校验失败的状态码应为 422：private.yaml#postRosterImport 明文写 422；行级校验
 //     （ADR-011：语义错误）用 UNPROCESSABLE，结构/解码错误才 400。
 //  3. 解析失败必须留下可观测的 FAILED 导入日志（error_message 含文件名+行号），且没有写入任何学生；
-//     后台「失败导入」筛（附录 J A01: /api/roster-imports?status=FAILED）依赖它。
+//     后台「失败导入」筛（《页面与路由》 A01: /api/roster-imports?status=FAILED）依赖它。
 //
 // 原第 4 条「非 PREVIEWED 状态提交 409」随预览/提交两步一起删除（导入现在一次完成，
 // 没有可提交的状态机），对应断言不再适用。
@@ -47,7 +47,7 @@ func TestW7RosterContractGapsG38(t *testing.T) {
 		}
 		for _, want := range []string{fileName, "第 3 行"} {
 			if !containsFold(problemBody.Detail, want) {
-				t.Fatalf("detail = %q，want 包含 %q（08 §2.4 / private.yaml：整批校验失败给文件+行号；"+
+				t.Fatalf("detail = %q，want 包含 %q（《班级与名单》 / private.yaml：整批校验失败给文件+行号；"+
 					"parser 的「文件 X：第 N 行：」包装必须在 AsProblem 后仍然可见）", problemBody.Detail, want)
 			}
 		}
@@ -69,7 +69,7 @@ func TestW7RosterContractGapsG38(t *testing.T) {
 			t.Fatalf("invalid roster must be rejected: %d %s", resp.StatusCode, payload)
 		}
 		if got := f.w7StudentCount(t); got != before {
-			t.Fatalf("students changed by a rejected import: %d -> %d（08 §2.4：整批失败不半写）", before, got)
+			t.Fatalf("students changed by a rejected import: %d -> %d（《班级与名单》：整批失败不半写）", before, got)
 		}
 		var count int
 		if err := f.conn.QueryRow(context.Background(), `
@@ -79,7 +79,7 @@ func TestW7RosterContractGapsG38(t *testing.T) {
 			t.Fatalf("count FAILED imports: %v", err)
 		}
 		if count != 1 {
-			t.Fatalf("解析失败后 FAILED 导入日志 = %d，want 1（08 §2.4：失败上传必须留档，"+
+			t.Fatalf("解析失败后 FAILED 导入日志 = %d，want 1（《班级与名单》：失败上传必须留档，"+
 				"否则后台失败导入页不可观测）", count)
 		}
 	})

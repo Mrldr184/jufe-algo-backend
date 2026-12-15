@@ -6,7 +6,7 @@ package app_test
 // typing "%" matched every roster row. postRosterClear is destructive (DELETE_ROWS
 // deletes the matched rows), which is why this must be pinned end-to-end against
 // real PostgreSQL: the Go-side escaping and the SQL ESCAPE '\' only prove their
-// worth together (08 §2.4).
+// worth together (《班级与名单》).
 //
 // Skipped when JUFE_TEST_POSTGRES_DSN is unset (PR tier has no database).
 
@@ -22,7 +22,7 @@ import (
 // browse page and the destructive clear preview.
 func TestRosterKeywordIsLiteral(t *testing.T) {
 	st := testutil.NewOrgStack(t)
-	// Student numbers must be canonical 10-digit ids (^220[0-9]{2}0[0-9]{4}$, 08 §2.2):
+	// Student numbers must be canonical 10-digit ids (^220[0-9]{2}0[0-9]{4}$, 《用户与登录》):
 	// any other 10-digit form is rejected by the parser, so a "2025..." fixture never imports.
 	importRoster(t, st, rosterCSV(
 		"2202500101,张三,信息,计科,QA-KW-2601",
@@ -71,7 +71,7 @@ func TestRosterClearKeywordIsLiteral(t *testing.T) {
 	if underscore.MatchedRows != 1 {
 		t.Fatalf("keyword _ matched %d rows, want 1", underscore.MatchedRows)
 	}
-	// Dry runs write nothing (08 §2.4): all three rows must still be browsable.
+	// Dry runs write nothing (《班级与名单》): all three rows must still be browsable.
 	requireStudentIDs(t, st, app.RosterStudentFilter{Limit: 50},
 		[]string{"2202500111", "2202500112", "2202500113"})
 }

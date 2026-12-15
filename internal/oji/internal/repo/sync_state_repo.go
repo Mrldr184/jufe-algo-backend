@@ -2,7 +2,7 @@ package repo
 
 // 服务端抓取管线的仓储适配（W3c-08/09）：oj.sync_states 的状态写回 +
 // 到期账号扫描 + 补投扫描。每个方法都从 ctx 取 ambient pgx.Tx（platform/tx），
-// 因此「OJD ingest + sync_states + job CAS」可以落在同一个事务里（08 §2.7-2）。
+// 因此「OJD ingest + sync_states + job CAS」可以落在同一个事务里（《数据从哪里来》）。
 
 import (
 	"context"
@@ -173,7 +173,7 @@ func (r *SyncStateRepo) ListAccounts(ctx context.Context, userID string) ([]app.
 }
 
 // ClaimQueuedWithoutRiver locks QUEUED jobs that lost their River job. The caller
-// re-enqueues them in the same transaction (08 §2.7-1 的同事务约束).
+// re-enqueues them in the same transaction (《数据从哪里来》 的同事务约束).
 func (r *SyncStateRepo) ClaimQueuedWithoutRiver(ctx context.Context, limit int) ([]app.SyncJob, error) {
 	rows, err := r.queries(ctx).ListQueuedSyncJobsWithoutRiver(ctx, int32(limit))
 	if err != nil {

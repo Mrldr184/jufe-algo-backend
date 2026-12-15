@@ -54,7 +54,7 @@ func NewSyncJobHandler(sessions SessionReader, roles RoleReader, jobs SyncJobUse
 	return &SyncJobHandler{sessions: sessions, roles: roles, jobs: jobs}
 }
 
-// PostSyncJob queues one job; 202 + Location + Retry-After (08 §2.7-1). An active
+// PostSyncJob queues one job; 202 + Location + Retry-After (《数据从哪里来》). An active
 // duplicate for the same (user, platform, kind) is the contract's 409 ALREADY_EXISTS,
 // not a 202 replay (private.yaml postSyncJob).
 func (h *SyncJobHandler) PostSyncJob(ctx context.Context,

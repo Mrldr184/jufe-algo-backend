@@ -1,6 +1,6 @@
 package app
 
-// Self-service profile and password use cases (06 W2-05, 08 §2.1, ADR-017).
+// Self-service profile and password use cases (06 W2-05, 《用户与登录》, ADR-017).
 
 import (
 	"context"
@@ -50,12 +50,12 @@ func NewProfileService(users UserLookup, writer UserWriter, verify PasswordVerif
 		tx: tx, clock: clk, audit: auditWriter, logger: logger, stamp: stamp}
 }
 
-// Get returns the current user row (08 §2.1: rename must show immediately).
+// Get returns the current user row (《用户与登录》: rename must show immediately).
 func (s *ProfileService) Get(ctx context.Context, userID string) (User, error) {
 	return s.users.FindByID(ctx, userID)
 }
 
-// UpdateUsername changes the caller's own username (08 §2.19).
+// UpdateUsername changes the caller's own username (《用户与登录》).
 //
 // Only the user may change their own username; the HTTP layer enforces "self".
 // Uniqueness is case-insensitive and enforced by the partial unique index on
@@ -65,7 +65,7 @@ func (s *ProfileService) Get(ctx context.Context, userID string) (User, error) {
 func (s *ProfileService) UpdateUsername(ctx context.Context, userID, raw string) (User, error) {
 	username := domain.NormalizeUsername(raw)
 	if err := domain.ValidateUsername(username); err != nil {
-		// 00 §5.3: 用户名非法是 422（与同一接口的 student_id 拒改同码），400 留给请求结构错误。
+		// 《接口怎么走》: 用户名非法是 422（与同一接口的 student_id 拒改同码），400 留给请求结构错误。
 		return User{}, problem.ErrUnprocessable("用户名必须为 3..32 位字母、数字或下划线。")
 	}
 	var updated User

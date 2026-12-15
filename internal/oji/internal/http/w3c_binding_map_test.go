@@ -1,7 +1,7 @@
 package http
 
 // W3 独立测试（第二段）· 绑定 HTTP 映射：/api/oj-accounts/{id}/sync-state 的
-// account_id 必须是路径中的绑定 id（private.yaml SyncState.account_id；08 §2.6）。
+// account_id 必须是路径中的绑定 id（private.yaml SyncState.account_id；《用户与登录》）。
 //
 // 这是缺陷 D-3 的守卫探针：当前 binding_map.go 把 state.UserID 写进 account_id，
 // 修复前用例以 skip 记录证据（不把红测试留在仓库），修复后自动变成 pass。

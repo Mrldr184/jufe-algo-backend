@@ -115,7 +115,7 @@ func TestReaderWrapsRepoErrors(t *testing.T) {
 }
 
 // TestReaderUsersByIDs pins the public projection contract for class members:
-// the summary carries no student number and no email (08 §0.1).
+// the summary carries no student number and no email (《权限与可见性》).
 func TestReaderUsersByIDs(t *testing.T) {
 	ids := []uuid.UUID{uuid.New()}
 	lookup := &fakeStudentLookup{summaries: []app.UserSummary{{ID: ids[0].String(), Username: "s1", Name: "张三", Role: "STUDENT", Status: "ACTIVE"}}}
@@ -166,7 +166,7 @@ func TestReaderActiveUserIDsIsDelegated(t *testing.T) {
 
 // TestReaderSessionVersionIsDelegated pins the port the session middleware depends on:
 // a password change bumps users.session_version in the database, and the middleware must
-// read the authoritative value through this method (08 §2.1-4).
+// read the authoritative value through this method (《用户与登录》).
 func TestReaderSessionVersionIsDelegated(t *testing.T) {
 	lookup := &fakeStudentLookup{version: 7}
 	reader := app.NewReader(lookup)

@@ -1315,7 +1315,7 @@ func (e GetCultureArticlesParamsFavorited) Valid() bool {
 	}
 }
 
-// AchievementItem 单条成就。隐藏且未解锁时 description/target 为 null（08 §1.3-4 不泄露条件）。
+// AchievementItem 单条成就。隐藏且未解锁时 description/target 为 null（《成就规则目录》 不泄露条件）。
 type AchievementItem struct {
 	Description *string                `json:"description"`
 	Hidden      bool                   `json:"hidden"`
@@ -1356,7 +1356,7 @@ type AdminSystemHealth struct {
 		Queued int64 `json:"queued"`
 	} `json:"river"`
 
-	// Sources 上游数据源新鲜度（08 §2.7-8），每个接线了探测的平台一条，按 `platform` 升序。
+	// Sources 上游数据源新鲜度（《数据从哪里来》），每个接线了探测的平台一条，按 `platform` 升序。
 	// 追加字段：老客户端忽略即可（不在 `required` 里）；任一平台 `status=stale` 时
 	// 本快照 `status=degraded`。读写分离：探测只在同步管线里发生，本接口只读存库状态。
 	Sources *[]AdminSystemHealthSource `json:"sources,omitempty"`
@@ -1403,7 +1403,7 @@ type AdminSystemHealthSource struct {
 // AdminSystemHealthSourceStatus 新鲜度；词表与 `oj.source_health.status` 一致。
 type AdminSystemHealthSourceStatus string
 
-// Broadcast 群发记录（content.broadcasts）。author_name 为姓名快照，删号不删群发（08 §2.18 只清会话/消息）。
+// Broadcast 群发记录（content.broadcasts）。author_name 为姓名快照，删号不删群发（《用户与登录》 只清会话/消息）。
 // 投递行由异步 River 作业写入，本结构**不含接收人数/已读人数**（投递进度用 GET /api/broadcasts 观察）。
 type Broadcast struct {
 	AuthorId openapi_types.UUID `json:"author_id"`
@@ -1525,7 +1525,7 @@ type BulletinCreateRequest struct {
 }
 
 // BulletinListItem 公告列表项（**不含 content_md**，正文只在详情 Bulletin 返回）。author_name 是发布时的姓名快照，
-// 删号/改名后仍按快照展示；删号不删公告（08 §2.18 的 CNT Purger 只清会话/消息）。
+// 删号/改名后仍按快照展示；删号不删公告（《用户与登录》 的 CNT Purger 只清会话/消息）。
 type BulletinListItem struct {
 	// AuthorId 发布者用户 ID。
 	AuthorId openapi_types.UUID `json:"author_id"`
@@ -1603,7 +1603,7 @@ type CalendarEntry struct {
 	// Example: FINISHED
 	Phase ContestPhase `json:"phase"`
 
-	// Platform OJ 平台（07 §3.6 / ADR-018 的 6 平台；力扣只支持中国站 leetcode.cn）。数据库侧为 ojdata.*.platform CHECK 枚举。
+	// Platform OJ 平台（《数据长什么样》 / ADR-018 的 6 平台；力扣只支持中国站 leetcode.cn）。数据库侧为 ojdata.*.platform CHECK 枚举。
 	//
 	// Example: CODEFORCES
 	Platform Platform  `json:"platform"`
@@ -1638,14 +1638,14 @@ type Class struct {
 	// Example: ACTIVE
 	Status ClassStatus `json:"status"`
 
-	// Type 班级类型（org.classes.type CHECK）。ADMIN=行政班；ELECTIVE=选修班。创建后不可修改（08 §2.5）。
+	// Type 班级类型（org.classes.type CHECK）。ADMIN=行政班；ELECTIVE=选修班。创建后不可修改（《班级与名单》）。
 	//
 	// Example: ADMIN
 	Type      ClassType `json:"type"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-// ClassCreateRequest 创建班级。type 创建后不可改（08 §2.5
+// ClassCreateRequest 创建班级。type 创建后不可改（《班级与名单》
 type ClassCreateRequest struct {
 	// College 学院（可选）。
 	College *string `json:"college,omitempty"`
@@ -1656,20 +1656,20 @@ type ClassCreateRequest struct {
 	// Name 班级名称。
 	Name string `json:"name"`
 
-	// Type 班级类型（org.classes.type CHECK）。ADMIN=行政班；ELECTIVE=选修班。创建后不可修改（08 §2.5）。
+	// Type 班级类型（org.classes.type CHECK）。ADMIN=行政班；ELECTIVE=选修班。创建后不可修改（《班级与名单》）。
 	//
 	// Example: ADMIN
 	Type ClassType `json:"type"`
 }
 
-// ClassMemberRow 班级成员行（08 §0.1：**不返回学号与邮箱**）；含全期/本周已解决题数与班内排名。
+// ClassMemberRow 班级成员行（《权限与可见性》：**不返回学号与邮箱**）；含全期/本周已解决题数与班内排名。
 type ClassMemberRow struct {
 	LastSubmitAt *time.Time `json:"last_submit_at"`
 	Name         string     `json:"name"`
 	Rank         int        `json:"rank"`
 
 	// Role 用户角色。STUDENT=学生；ASSISTANT=助教；ADMIN=管理员；TEACHER=教师（只读、不得绑定 OJ）。
-	// 权限矩阵见 08 §0.1；数据库侧为 iam.users.role CHECK 枚举，须与本枚举一致。
+	// 权限矩阵见 《权限与可见性》；数据库侧为 iam.users.role CHECK 枚举，须与本枚举一致。
 	//
 	//
 	// Example: STUDENT
@@ -1758,7 +1758,7 @@ type ClassTeamSummary struct {
 	WeekAc   int                `json:"week_ac"`
 }
 
-// ClassType 班级类型（org.classes.type CHECK）。ADMIN=行政班；ELECTIVE=选修班。创建后不可修改（08 §2.5）。
+// ClassType 班级类型（org.classes.type CHECK）。ADMIN=行政班；ELECTIVE=选修班。创建后不可修改（《班级与名单》）。
 //
 // Example: ADMIN
 type ClassType string
@@ -1820,7 +1820,7 @@ type Contest struct {
 	// Example: FINISHED
 	Phase ContestPhase `json:"phase"`
 
-	// Platform OJ 平台（07 §3.6 / ADR-018 的 6 平台；力扣只支持中国站 leetcode.cn）。数据库侧为 ojdata.*.platform CHECK 枚举。
+	// Platform OJ 平台（《数据长什么样》 / ADR-018 的 6 平台；力扣只支持中国站 leetcode.cn）。数据库侧为 ojdata.*.platform CHECK 枚举。
 	//
 	// Example: CODEFORCES
 	Platform   Platform  `json:"platform"`
@@ -1846,7 +1846,7 @@ type ContestMatrix struct {
 	GeneratedAt           time.Time          `json:"generated_at"`
 	OfficialRankAvailable bool               `json:"official_rank_available"`
 
-	// Platform OJ 平台（07 §3.6 / ADR-018 的 6 平台；力扣只支持中国站 leetcode.cn）。数据库侧为 ojdata.*.platform CHECK 枚举。
+	// Platform OJ 平台（《数据长什么样》 / ADR-018 的 6 平台；力扣只支持中国站 leetcode.cn）。数据库侧为 ojdata.*.platform CHECK 枚举。
 	//
 	// Example: CODEFORCES
 	Platform Platform               `json:"platform"`
@@ -1904,8 +1904,8 @@ type ConversationReadReceipt struct {
 }
 
 // ConversationSummary 会话摘要（会话列表项；POST get-or-create 也返回该结构）。对端字段均按当前用户视角给出；
-// 会话 pair 唯一且 user_a_id<user_b_id（07 §3.9）。peer_name 读时由 IAM 补全，
-// 账号删除会同时删除其参与会话（08 §2.18），因此正常数据里对端姓名恒可读。
+// 会话 pair 唯一且 user_a_id<user_b_id（《数据长什么样》）。peer_name 读时由 IAM 补全，
+// 账号删除会同时删除其参与会话（《用户与登录》），因此正常数据里对端姓名恒可读。
 type ConversationSummary struct {
 	// CreatedAt 会话创建时间。
 	CreatedAt time.Time `json:"created_at"`
@@ -1992,7 +1992,7 @@ type CultureArticleCreateRequest struct {
 	Title string `json:"title"`
 }
 
-// CultureArticleDetail 文章详情 = 列表项全部字段 + 正文 + **当前用户视角**的互动状态（liked/favorited 只在详情返回，08 §2.13）。
+// CultureArticleDetail 文章详情 = 列表项全部字段 + 正文 + **当前用户视角**的互动状态（liked/favorited 只在详情返回，《文化与公告》）。
 // 字段集合与 CultureArticleListItem 完全一致（列表项字段逐条复制，required 再叠加 content_md/liked/favorited），
 // 因而与 allOf 展开前的 JSON 字段集合等价。
 // 非 PUBLISHED 文章仅作者与 staff 可读到，其他人 404（不返回 403，避免泄露存在性）。
@@ -2000,7 +2000,7 @@ type CultureArticleDetail struct {
 	// AuthorId 作者用户 ID。
 	AuthorId openapi_types.UUID `json:"author_id"`
 
-	// AuthorName 作者姓名快照（删号/改名后仍按写入时的值展示，08 §2.13-5）。
+	// AuthorName 作者姓名快照（删号/改名后仍按写入时的值展示，《文化与公告》）。
 	AuthorName string `json:"author_name"`
 
 	// Category 文化栏目（culture.articles.category CHECK）。NEWS=新闻活动；NOTE=题解心得；GALLERY=图集照片；
@@ -2033,7 +2033,7 @@ type CultureArticleDetail struct {
 	// Liked 当前用户是否已点赞。
 	Liked bool `json:"liked"`
 
-	// Pinned 是否置顶；全局置顶 ≤3 篇（08 §2.13-2）。
+	// Pinned 是否置顶；全局置顶 ≤3 篇（《文化与公告》）。
 	Pinned bool `json:"pinned"`
 
 	// PublishedAt 发布时间（RFC 3339 UTC）；未发布为 null。
@@ -2043,7 +2043,7 @@ type CultureArticleDetail struct {
 	RejectReason *string `json:"reject_reason"`
 
 	// Status 文章状态（culture.articles.status CHECK）。DRAFT=草稿；PENDING=待审；PUBLISHED=已发布；
-	// REJECTED=已驳回（必有 reject_reason）；ARCHIVED=历史归档状态（仅历史数据，DELETE 已改为硬删除）。状态机见 08 §3。
+	// REJECTED=已驳回（必有 reject_reason）；ARCHIVED=历史归档状态（仅历史数据，DELETE 已改为硬删除）。状态机见 《接口怎么走》。
 	//
 	//
 	// Example: PUBLISHED
@@ -2069,7 +2069,7 @@ type CultureArticleListItem struct {
 	// AuthorId 作者用户 ID。
 	AuthorId openapi_types.UUID `json:"author_id"`
 
-	// AuthorName 作者姓名快照（删号/改名后仍按写入时的值展示，08 §2.13-5）。
+	// AuthorName 作者姓名快照（删号/改名后仍按写入时的值展示，《文化与公告》）。
 	AuthorName string `json:"author_name"`
 
 	// Category 文化栏目（culture.articles.category CHECK）。NEWS=新闻活动；NOTE=题解心得；GALLERY=图集照片；
@@ -2093,7 +2093,7 @@ type CultureArticleListItem struct {
 	// LikeCount 点赞总数（服务端维护，恒 ≥0）。
 	LikeCount int `json:"like_count"`
 
-	// Pinned 是否置顶；全局置顶 ≤3 篇（08 §2.13-2）。
+	// Pinned 是否置顶；全局置顶 ≤3 篇（《文化与公告》）。
 	Pinned bool `json:"pinned"`
 
 	// PublishedAt 发布时间（RFC 3339 UTC）；未发布为 null。
@@ -2103,7 +2103,7 @@ type CultureArticleListItem struct {
 	RejectReason *string `json:"reject_reason"`
 
 	// Status 文章状态（culture.articles.status CHECK）。DRAFT=草稿；PENDING=待审；PUBLISHED=已发布；
-	// REJECTED=已驳回（必有 reject_reason）；ARCHIVED=历史归档状态（仅历史数据，DELETE 已改为硬删除）。状态机见 08 §3。
+	// REJECTED=已驳回（必有 reject_reason）；ARCHIVED=历史归档状态（仅历史数据，DELETE 已改为硬删除）。状态机见 《接口怎么走》。
 	//
 	//
 	// Example: PUBLISHED
@@ -2128,7 +2128,7 @@ type CultureArticleListItem struct {
 // Example: PUBLISHED
 type CultureArticleListStatus string
 
-// CultureArticlePatchRequest 文章更新请求，**按字段判权限**（08 §2.13）：
+// CultureArticlePatchRequest 文章更新请求，**按字段判权限**（《文化与公告》）：
 // ① 作者内容字段（title/summary/content_md/tags/cover_asset_id）：改后回 PENDING、pinned=false、清空 reject_reason；
 // ② staff 审核 status（PENDING→PUBLISHED / PENDING→REJECTED；DRAFT→PUBLISHED 仅 staff），REJECTED 必带 reject_reason；
 // ③ staff 置顶 pinned（culture.pin：教师/管理员；全局 ≤3 篇，超限 409 FAILED_PRECONDITION）。
@@ -2163,7 +2163,7 @@ type CultureArticlePatchRequest struct {
 }
 
 // CultureArticleStatus 文章状态（culture.articles.status CHECK）。DRAFT=草稿；PENDING=待审；PUBLISHED=已发布；
-// REJECTED=已驳回（必有 reject_reason）；ARCHIVED=历史归档状态（仅历史数据，DELETE 已改为硬删除）。状态机见 08 §3。
+// REJECTED=已驳回（必有 reject_reason）；ARCHIVED=历史归档状态（仅历史数据，DELETE 已改为硬删除）。状态机见 《接口怎么走》。
 //
 // Example: PUBLISHED
 type CultureArticleStatus string
@@ -2270,7 +2270,7 @@ type CultureFavoriteState struct {
 }
 
 // CultureHonor 荣誉墙条目（culture.honors）。member_user_ids 是权威成员集合，members 是展示行；
-// certificate_asset_id / article_id 为**逻辑引用、无 FK**：图片或文章删除后由应用置 NULL，条目本身保留（08 §2.13-6）。
+// certificate_asset_id / article_id 为**逻辑引用、无 FK**：图片或文章删除后由应用置 NULL，条目本身保留（《文化与公告》）。
 type CultureHonor struct {
 	// ArticleId 关联荣誉长文（category=HONOR 的文章）ID；文章归档后置 null。
 	ArticleId *openapi_types.UUID `json:"article_id"`
@@ -2414,14 +2414,14 @@ type DailyActivityPoint struct {
 }
 
 // ErrorCode 稳定业务错误码（UPPER_SNAKE），与 HTTP 状态码解耦；前端按 code 分支，禁止解析 detail 文案。
-// 字典见 00 §5.3；行尾注释为默认映射的 HTTP 状态。
+// 字典见 《接口怎么走》；行尾注释为默认映射的 HTTP 状态。
 //
 // Example: INVALID_ARGUMENT
 type ErrorCode string
 
 // ExportFormat 内层文件格式（export.export_jobs.format CHECK）。CSV=逗号分隔、TXT=Tab 分隔（TSV）；
 // 两者均为 UTF-8 BOM + LF（\n）行尾、固定 6 列（提交时间/平台/题号/题名/题目链接/状态），
-// 零记录学生也生成「BOM + 表头」文件（08 §2.15 #6）。
+// 零记录学生也生成「BOM + 表头」文件（《导出》 #6）。
 //
 // Example: CSV
 type ExportFormat string
@@ -2447,7 +2447,7 @@ type ExportJob struct {
 
 	// Format 内层文件格式（export.export_jobs.format CHECK）。CSV=逗号分隔、TXT=Tab 分隔（TSV）；
 	// 两者均为 UTF-8 BOM + LF（\n）行尾、固定 6 列（提交时间/平台/题号/题名/题目链接/状态），
-	// 零记录学生也生成「BOM + 表头」文件（08 §2.15 #6）。
+	// 零记录学生也生成「BOM + 表头」文件（《导出》 #6）。
 	//
 	//
 	// Example: CSV
@@ -2455,7 +2455,7 @@ type ExportJob struct {
 	Id     openapi_types.UUID `json:"id"`
 
 	// PackageFormat 打包格式（export.export_jobs.package_format CHECK）。SINGLE_FILE=USER 的单文件；
-	// ZIP=CLASS/TEAM/TASK，ZIP 内只有 N 个单人文件（无目录/无说明/无合并版，08 §2.15 #8）。
+	// ZIP=CLASS/TEAM/TASK，ZIP 内只有 N 个单人文件（无目录/无说明/无合并版，《导出》 #8）。
 	// 由 target_type 推导，请求体不接受。
 	//
 	//
@@ -2466,7 +2466,7 @@ type ExportJob struct {
 	Rows int64 `json:"rows"`
 
 	// Status 导出作业状态（export.export_jobs.status CHECK）：QUEUED→RUNNING→SUCCEEDED/FAILED，终态不可逆。
-	// 「过期」不是状态值：文件 24h 后由 expires_at 判定，下载返回 410；作业行保留 30 天（07 §6）。
+	// 「过期」不是状态值：文件 24h 后由 expires_at 判定，下载返回 410；作业行保留 30 天（《数据长什么样》）。
 	//
 	//
 	// Example: SUCCEEDED
@@ -2491,7 +2491,7 @@ type ExportJob struct {
 type ExportJobCreateRequest struct {
 	// Format 内层文件格式（export.export_jobs.format CHECK）。CSV=逗号分隔、TXT=Tab 分隔（TSV）；
 	// 两者均为 UTF-8 BOM + LF（\n）行尾、固定 6 列（提交时间/平台/题号/题名/题目链接/状态），
-	// 零记录学生也生成「BOM + 表头」文件（08 §2.15 #6）。
+	// 零记录学生也生成「BOM + 表头」文件（《导出》 #6）。
 	//
 	//
 	// Example: CSV
@@ -2529,7 +2529,7 @@ type ExportJobOptions struct {
 }
 
 // ExportJobStatus 导出作业状态（export.export_jobs.status CHECK）：QUEUED→RUNNING→SUCCEEDED/FAILED，终态不可逆。
-// 「过期」不是状态值：文件 24h 后由 expires_at 判定，下载返回 410；作业行保留 30 天（07 §6）。
+// 「过期」不是状态值：文件 24h 后由 expires_at 判定，下载返回 410；作业行保留 30 天（《数据长什么样》）。
 //
 // Example: SUCCEEDED
 type ExportJobStatus string
@@ -2564,7 +2564,7 @@ type ExportJobsPage struct {
 }
 
 // ExportPackageFormat 打包格式（export.export_jobs.package_format CHECK）。SINGLE_FILE=USER 的单文件；
-// ZIP=CLASS/TEAM/TASK，ZIP 内只有 N 个单人文件（无目录/无说明/无合并版，08 §2.15 #8）。
+// ZIP=CLASS/TEAM/TASK，ZIP 内只有 N 个单人文件（无目录/无说明/无合并版，《导出》 #8）。
 // 由 target_type 推导，请求体不接受。
 //
 // Example: ZIP
@@ -2583,7 +2583,7 @@ type Heatmap struct {
 	Days         []HeatmapDay           `json:"days"`
 	From         openapi_types.Date     `json:"from"`
 
-	// Mode 热力图模式（08 §1.2 heatmap_daily）。AC 模式按 distinct(platform,problem_key) 计数，**不含力扣 AC 明细**。
+	// Mode 热力图模式（《统计怎么算》 heatmap_daily）。AC 模式按 distinct(platform,problem_key) 计数，**不含力扣 AC 明细**。
 	//
 	// Example: SUBMIT
 	Mode HeatmapMode        `json:"mode"`
@@ -2600,7 +2600,7 @@ type HeatmapDay struct {
 	Submits int                `json:"submits"`
 }
 
-// HeatmapMode 热力图模式（08 §1.2 heatmap_daily）。AC 模式按 distinct(platform,problem_key) 计数，**不含力扣 AC 明细**。
+// HeatmapMode 热力图模式（《统计怎么算》 heatmap_daily）。AC 模式按 distinct(platform,problem_key) 计数，**不含力扣 AC 明细**。
 //
 // Example: SUBMIT
 type HeatmapMode string
@@ -2681,7 +2681,7 @@ type OJAccount struct {
 	Mode            SyncMode `json:"mode"`
 	PendingFullSync *bool    `json:"pending_full_sync,omitempty"`
 
-	// Platform OJ 平台（07 §3.6 / ADR-018 的 6 平台；力扣只支持中国站 leetcode.cn）。数据库侧为 ojdata.*.platform CHECK 枚举。
+	// Platform OJ 平台（《数据长什么样》 / ADR-018 的 6 平台；力扣只支持中国站 leetcode.cn）。数据库侧为 ojdata.*.platform CHECK 枚举。
 	//
 	// Example: CODEFORCES
 	Platform Platform `json:"platform"`
@@ -2695,7 +2695,7 @@ type OJAccount struct {
 
 // OJAccountCreateRequest 绑定请求。
 type OJAccountCreateRequest struct {
-	// Platform OJ 平台（07 §3.6 / ADR-018 的 6 平台；力扣只支持中国站 leetcode.cn）。数据库侧为 ojdata.*.platform CHECK 枚举。
+	// Platform OJ 平台（《数据长什么样》 / ADR-018 的 6 平台；力扣只支持中国站 leetcode.cn）。数据库侧为 ojdata.*.platform CHECK 枚举。
 	//
 	// Example: CODEFORCES
 	Platform Platform `json:"platform"`
@@ -2720,7 +2720,7 @@ type OJAccountPatchRequest struct {
 }
 
 // OperationLog 操作日志行（ops.operation_logs）。actor_name 是操作时姓名快照（删号/改名后不变）；
-// detail 已脱敏（禁止密码/token/Cookie/请求体正文，ADR-009）；审计行保留 1 年、不物理删除（07 §3.11）。
+// detail 已脱敏（禁止密码/token/Cookie/请求体正文，ADR-009）；审计行保留 1 年、不物理删除（《数据长什么样》）。
 type OperationLog struct {
 	// Action 稳定点分动词（如 admin.class.create / export.job.create）。
 	Action string `json:"action"`
@@ -2779,7 +2779,7 @@ type OperationLogsPage struct {
 }
 
 // Page 游标分页页对象。next 为 null 表示末页；prev 为 null 表示第一页。
-// 链接均为同源相对 URL（保留当前过滤/排序参数）；本对象不含 total（00 §5.1 #5）。
+// 链接均为同源相对 URL（保留当前过滤/排序参数）；本对象不含 total（《接口怎么走》 #5）。
 //
 // Examples: {"first":"/api/users?limit=20","items":[{"created_at":"2026-12-08T04:00:00Z","id":"0192f0c4-7a3b-7c4d-8e9f-0123456789ab"}],"last":"/api/users?limit=20\u0026cursor=ZXhwaXJlZC1sYXN0","next":"/api/users?limit=20\u0026cursor=ZXhwaXJlZC1uZXh0","prev":"/api/users?limit=20","self":"/api/users?limit=20\u0026cursor=eyJpZCI6IjAxOTJmMGM0In0"}
 type Page struct {
@@ -2818,7 +2818,7 @@ type PasswordResetResponse struct {
 	TemporaryPassword string `json:"temporary_password"`
 }
 
-// Platform OJ 平台（07 §3.6 / ADR-018 的 6 平台；力扣只支持中国站 leetcode.cn）。数据库侧为 ojdata.*.platform CHECK 枚举。
+// Platform OJ 平台（《数据长什么样》 / ADR-018 的 6 平台；力扣只支持中国站 leetcode.cn）。数据库侧为 ojdata.*.platform CHECK 枚举。
 //
 // Example: CODEFORCES
 type Platform string
@@ -2838,7 +2838,7 @@ type PlatformStatistics struct {
 	// ObservedAt 最近一次平台快照的观测时间；只有快照平台（力扣）有值，其余为 null。
 	ObservedAt *time.Time `json:"observed_at"`
 
-	// Platform OJ 平台（07 §3.6 / ADR-018 的 6 平台；力扣只支持中国站 leetcode.cn）。数据库侧为 ojdata.*.platform CHECK 枚举。
+	// Platform OJ 平台（《数据长什么样》 / ADR-018 的 6 平台；力扣只支持中国站 leetcode.cn）。数据库侧为 ojdata.*.platform CHECK 枚举。
 	//
 	// Example: CODEFORCES
 	Platform Platform `json:"platform"`
@@ -2942,7 +2942,7 @@ type PluginPlatform string
 // 扩展成员固定为 code/trace_id/metadata（RFC 9457 §3.2 允许的 extension members）。
 type Problem struct {
 	// Code 稳定业务错误码（UPPER_SNAKE），与 HTTP 状态码解耦；前端按 code 分支，禁止解析 detail 文案。
-	// 字典见 00 §5.3；行尾注释为默认映射的 HTTP 状态。
+	// 字典见 《接口怎么走》；行尾注释为默认映射的 HTTP 状态。
 	//
 	//
 	// Example: INVALID_ARGUMENT
@@ -3022,7 +3022,7 @@ type RankingRow struct {
 	Rank         int                 `json:"rank"`
 
 	// Role 用户角色。STUDENT=学生；ASSISTANT=助教；ADMIN=管理员；TEACHER=教师（只读、不得绑定 OJ）。
-	// 权限矩阵见 08 §0.1；数据库侧为 iam.users.role CHECK 枚举，须与本枚举一致。
+	// 权限矩阵见 《权限与可见性》；数据库侧为 iam.users.role CHECK 枚举，须与本枚举一致。
 	//
 	//
 	// Example: STUDENT
@@ -3232,7 +3232,7 @@ type RosterKind string
 // Example: TEMPLATE
 type RosterSource string
 
-// RosterStudent 名单学生（org.students）+ 当前归属投影；ADMIN-only（含学号，08 §0.1）。
+// RosterStudent 名单学生（org.students）+ 当前归属投影；ADMIN-only（含学号，《权限与可见性》）。
 type RosterStudent struct {
 	// Account 已认领账号摘要；未认领为 null。
 	Account *RosterStudentAccount `json:"account"`
@@ -3342,7 +3342,7 @@ type StatisticsAvailability struct {
 	SubmitHistoryAvailable bool       `json:"submit_history_available"`
 }
 
-// StatsPeriod 统计周期（08 §2.1 第 1 条：today|week|month|year|career，对外用大写）。
+// StatsPeriod 统计周期（《用户与登录》 第 1 条：today|week|month|year|career，对外用大写）。
 // 与 07 无关（不落库）；CAREER 为全期，其余按 Asia/Shanghai 自然日边界计算。
 //
 // Example: CAREER
@@ -3356,7 +3356,7 @@ type Submission struct {
 	Id               openapi_types.UUID `json:"id"`
 	Language         *string            `json:"language,omitempty"`
 
-	// Platform OJ 平台（07 §3.6 / ADR-018 的 6 平台；力扣只支持中国站 leetcode.cn）。数据库侧为 ojdata.*.platform CHECK 枚举。
+	// Platform OJ 平台（《数据长什么样》 / ADR-018 的 6 平台；力扣只支持中国站 leetcode.cn）。数据库侧为 ojdata.*.platform CHECK 枚举。
 	//
 	// Example: CODEFORCES
 	Platform    Platform           `json:"platform"`
@@ -3501,7 +3501,7 @@ type SyncState struct {
 	NeedsRebind     bool `json:"needs_rebind"`
 	PendingFullSync bool `json:"pending_full_sync"`
 
-	// Platform OJ 平台（07 §3.6 / ADR-018 的 6 平台；力扣只支持中国站 leetcode.cn）。数据库侧为 ojdata.*.platform CHECK 枚举。
+	// Platform OJ 平台（《数据长什么样》 / ADR-018 的 6 平台；力扣只支持中国站 leetcode.cn）。数据库侧为 ojdata.*.platform CHECK 枚举。
 	//
 	// Example: CODEFORCES
 	Platform Platform `json:"platform"`
@@ -3562,7 +3562,7 @@ type SystemConfigWriteResult struct {
 }
 
 // Task 任务投影。targets/items 为全量（任务上限各 50，见 R-W4-12），列表与详情共用。
-// 权限与判定口径见 08 §2.11；ARCHIVED 任务的 archived_at 非 null。
+// 权限与判定口径见 《任务》；ARCHIVED 任务的 archived_at 非 null。
 type Task struct {
 	// ArchivedAt 归档时间；ACTIVE 为 null。
 	ArchivedAt *time.Time `json:"archived_at"`
@@ -3572,7 +3572,7 @@ type Task struct {
 	CreatorId openapi_types.UUID `json:"creator_id"`
 
 	// CreatorRole 用户角色。STUDENT=学生；ASSISTANT=助教；ADMIN=管理员；TEACHER=教师（只读、不得绑定 OJ）。
-	// 权限矩阵见 08 §0.1；数据库侧为 iam.users.role CHECK 枚举，须与本枚举一致。
+	// 权限矩阵见 《权限与可见性》；数据库侧为 iam.users.role CHECK 枚举，须与本枚举一致。
 	//
 	//
 	// Example: STUDENT
@@ -3600,7 +3600,7 @@ type Task struct {
 	StartAt time.Time `json:"start_at"`
 
 	// Status 任务状态（task.tasks.status CHECK）。ACTIVE=进行中，实时判定；
-	// ARCHIVED=已归档，统计/进度/汇总只读归档快照，不可再修改或人工确认（08 §2.11-4）。
+	// ARCHIVED=已归档，统计/进度/汇总只读归档快照，不可再修改或人工确认（《任务》）。
 	//
 	//
 	// Example: ACTIVE
@@ -3671,7 +3671,7 @@ type TaskCreateRequest struct {
 	Title string `json:"title"`
 }
 
-// TaskItem 已有题项（读取投影）。字段按 type 互斥，未使用字段为 null（07 §3.7 的 CHECK 形态）：
+// TaskItem 已有题项（读取投影）。字段按 type 互斥，未使用字段为 null（《数据长什么样》 的 CHECK 形态）：
 // PROBLEM 有 platform/problem_key 且 target_count=null；COUNT 有 target_count>0；
 // MANUAL 有 manual_title。力扣只能做 COUNT/MANUAL，不能做 PROBLEM。
 type TaskItem struct {
@@ -3703,7 +3703,7 @@ type TaskItem struct {
 
 	// Type 任务题项类型（task.task_items.type CHECK）。PROBLEM=指定题，按全期已解决题判定（布置前 AC 也算）；
 	// COUNT=窗口内 AC 题数（窗口 [start_at,due_at)，力扣不参与）；MANUAL=人工题，只看人工确认。
-	// 人工确认优先于自动判定，撤销后回自动判定（08 §2.11-2）。
+	// 人工确认优先于自动判定，撤销后回自动判定（《任务》）。
 	//
 	//
 	// Example: PROBLEM
@@ -3743,7 +3743,7 @@ type TaskItemInput struct {
 
 	// Type 任务题项类型（task.task_items.type CHECK）。PROBLEM=指定题，按全期已解决题判定（布置前 AC 也算）；
 	// COUNT=窗口内 AC 题数（窗口 [start_at,due_at)，力扣不参与）；MANUAL=人工题，只看人工确认。
-	// 人工确认优先于自动判定，撤销后回自动判定（08 §2.11-2）。
+	// 人工确认优先于自动判定，撤销后回自动判定（《任务》）。
 	//
 	//
 	// Example: PROBLEM
@@ -3765,7 +3765,7 @@ type TaskItemStatistics struct {
 
 	// Type 任务题项类型（task.task_items.type CHECK）。PROBLEM=指定题，按全期已解决题判定（布置前 AC 也算）；
 	// COUNT=窗口内 AC 题数（窗口 [start_at,due_at)，力扣不参与）；MANUAL=人工题，只看人工确认。
-	// 人工确认优先于自动判定，撤销后回自动判定（08 §2.11-2）。
+	// 人工确认优先于自动判定，撤销后回自动判定（《任务》）。
 	//
 	//
 	// Example: PROBLEM
@@ -3774,14 +3774,14 @@ type TaskItemStatistics struct {
 
 // TaskItemType 任务题项类型（task.task_items.type CHECK）。PROBLEM=指定题，按全期已解决题判定（布置前 AC 也算）；
 // COUNT=窗口内 AC 题数（窗口 [start_at,due_at)，力扣不参与）；MANUAL=人工题，只看人工确认。
-// 人工确认优先于自动判定，撤销后回自动判定（08 §2.11-2）。
+// 人工确认优先于自动判定，撤销后回自动判定（《任务》）。
 //
 // Example: PROBLEM
 type TaskItemType string
 
 // TaskProgress 任务成员进度（GET /api/tasks/{id}/progress）。
 // ACTIVE 任务按当前 targets 实时解析成员并实时判定；ARCHIVED 任务只读归档快照（from_snapshot=true，
-// 成员、题项完成状态与 checked 全部冻结，08 §2.11-4 / R-W4-4）。
+// 成员、题项完成状态与 checked 全部冻结，《任务》 / R-W4-4）。
 type TaskProgress struct {
 	// FromSnapshot true=本次结果只读归档快照（ARCHIVED 任务），不重新判定、不解析成员。
 	FromSnapshot bool `json:"from_snapshot"`
@@ -3793,7 +3793,7 @@ type TaskProgress struct {
 	Members []TaskProgressMember `json:"members"`
 
 	// Status 任务状态（task.tasks.status CHECK）。ACTIVE=进行中，实时判定；
-	// ARCHIVED=已归档，统计/进度/汇总只读归档快照，不可再修改或人工确认（08 §2.11-4）。
+	// ARCHIVED=已归档，统计/进度/汇总只读归档快照，不可再修改或人工确认（《任务》）。
 	//
 	//
 	// Example: ACTIVE
@@ -3814,7 +3814,7 @@ type TaskProgressItem struct {
 	ItemId openapi_types.UUID `json:"item_id"`
 }
 
-// TaskProgressMember 成员进度行（**不返回学号与邮箱**，08 §0.1 公共字段口径）。
+// TaskProgressMember 成员进度行（**不返回学号与邮箱**，《权限与可见性》 公共字段口径）。
 type TaskProgressMember struct {
 	// ClassName 当前行政班名（用于分组展示；无班级为 null）。
 	ClassName *string `json:"class_name"`
@@ -3866,7 +3866,7 @@ type TaskStatistics struct {
 	StartAt        time.Time            `json:"start_at"`
 
 	// Status 任务状态（task.tasks.status CHECK）。ACTIVE=进行中，实时判定；
-	// ARCHIVED=已归档，统计/进度/汇总只读归档快照，不可再修改或人工确认（08 §2.11-4）。
+	// ARCHIVED=已归档，统计/进度/汇总只读归档快照，不可再修改或人工确认（《任务》）。
 	//
 	//
 	// Example: ACTIVE
@@ -3877,13 +3877,13 @@ type TaskStatistics struct {
 }
 
 // TaskStatus 任务状态（task.tasks.status CHECK）。ACTIVE=进行中，实时判定；
-// ARCHIVED=已归档，统计/进度/汇总只读归档快照，不可再修改或人工确认（08 §2.11-4）。
+// ARCHIVED=已归档，统计/进度/汇总只读归档快照，不可再修改或人工确认（《任务》）。
 //
 // Example: ACTIVE
 type TaskStatus string
 
 // TaskStatusFilter 列表/汇总的 status 过滤值（**不落库**）。ALL 仅用于查询（同时包含 ACTIVE 与 ARCHIVED）。
-// 缺省为 ACTIVE；ARCHIVED 任务进不了默认列表与红点（08 §2.11-4/8）。
+// 缺省为 ACTIVE；ARCHIVED 任务进不了默认列表与红点（《任务》/8）。
 //
 // Example: ACTIVE
 type TaskStatusFilter string
@@ -3897,7 +3897,7 @@ type TaskTarget struct {
 	TargetId openapi_types.UUID `json:"target_id"`
 
 	// Type 任务对象类型（task.task_targets.target_type CHECK，也用作 /api/task-targets/{type}/{id}/summary 的路径参数）。
-	// CLASS=行政班/选修班；TEAM=团队；USER=单个用户。一个任务可混选多种对象（08 §2.11-1）。
+	// CLASS=行政班/选修班；TEAM=团队；USER=单个用户。一个任务可混选多种对象（《任务》）。
 	//
 	//
 	// Example: CLASS
@@ -3909,7 +3909,7 @@ type TaskTargetInput struct {
 	TargetId openapi_types.UUID `json:"target_id"`
 
 	// Type 任务对象类型（task.task_targets.target_type CHECK，也用作 /api/task-targets/{type}/{id}/summary 的路径参数）。
-	// CLASS=行政班/选修班；TEAM=团队；USER=单个用户。一个任务可混选多种对象（08 §2.11-1）。
+	// CLASS=行政班/选修班；TEAM=团队；USER=单个用户。一个任务可混选多种对象（《任务》）。
 	//
 	//
 	// Example: CLASS
@@ -3926,7 +3926,7 @@ type TaskTargetSummary struct {
 	ItemCount      int       `json:"item_count"`
 
 	// Status 任务状态（task.tasks.status CHECK）。ACTIVE=进行中，实时判定；
-	// ARCHIVED=已归档，统计/进度/汇总只读归档快照，不可再修改或人工确认（08 §2.11-4）。
+	// ARCHIVED=已归档，统计/进度/汇总只读归档快照，不可再修改或人工确认（《任务》）。
 	//
 	//
 	// Example: ACTIVE
@@ -3968,7 +3968,7 @@ type TaskTargetSummaryPage struct {
 }
 
 // TaskTargetType 任务对象类型（task.task_targets.target_type CHECK，也用作 /api/task-targets/{type}/{id}/summary 的路径参数）。
-// CLASS=行政班/选修班；TEAM=团队；USER=单个用户。一个任务可混选多种对象（08 §2.11-1）。
+// CLASS=行政班/选修班；TEAM=团队；USER=单个用户。一个任务可混选多种对象（《任务》）。
 //
 // Example: CLASS
 type TaskTargetType string
@@ -3979,17 +3979,17 @@ type TaskUpdateResponse struct {
 	ArchivedTaskId openapi_types.UUID `json:"archived_task_id"`
 
 	// Task 任务投影。targets/items 为全量（任务上限各 50，见 R-W4-12），列表与详情共用。
-	// 权限与判定口径见 08 §2.11；ARCHIVED 任务的 archived_at 非 null。
+	// 权限与判定口径见 《任务》；ARCHIVED 任务的 archived_at 非 null。
 	Task Task `json:"task"`
 }
 
 // TasksPage 任务页（items 已具体化；link 六字段按 page.yaml#/Page 的定义内联，不返回 total）。
 // 不写 allOf：Page 带 additionalProperties: false，allOf 组合时 Page 分支会把
 // data_synced_at 判成额外字段（JSON Schema 的 additionalProperties 只看所属子 schema）。
-// data_synced_at 是「数据同步至 xx」的唯一来源（08 §2.11-8）。
+// data_synced_at 是「数据同步至 xx」的唯一来源（《任务》）。
 type TasksPage struct {
 	// DataSyncedAt 全站 OJ 同步水位 = 最近一次成功同步（服务端抓取或插件同步，取两者较晚者；
-	// **全局，不按用户**）；无任何成功同步时为 null。前端只格式化、不二次计算（08 §2.11-8）。
+	// **全局，不按用户**）；无任何成功同步时为 null。前端只格式化、不二次计算（《任务》）。
 	DataSyncedAt *time.Time `json:"data_synced_at"`
 
 	// First 第一页 URL。
@@ -4021,10 +4021,10 @@ type TasksPage struct {
 	Self string `json:"self"`
 }
 
-// Team 团队投影。教师只读；管理员可参与普通建队/入队与后台治理（08 §2.12-4）。
+// Team 团队投影。教师只读；管理员可参与普通建队/入队与后台治理（《团队》）。
 // my_role 表示当前登录用户在该队的角色，非成员为 null（列表/详情直接消费，避免前端再查成员表）。
 type Team struct {
-	// Announcement 队内公告；空串表示未填写（组长可改，08 §2.12-3）。
+	// Announcement 队内公告；空串表示未填写（组长可改，《团队》）。
 	Announcement string    `json:"announcement"`
 	CreatedAt    time.Time `json:"created_at"`
 
@@ -4086,11 +4086,11 @@ type TeamApplication struct {
 	ViewedByApplicant bool `json:"viewed_by_applicant"`
 }
 
-// TeamApplicationCreateRequest 申请入队（POST /api/team-applications）。一人一队与错误码（08 §0.1）：
+// TeamApplicationCreateRequest 申请入队（POST /api/team-applications）。一人一队与错误码（《权限与可见性》）：
 // 目标队已有该用户的 PENDING 申请 → 409 ALREADY_EXISTS；
 // 已是该队成员或已在其他 ACTIVE 团队 → 409 FAILED_PRECONDITION；
 // 团队满员/已解散 → 409 FAILED_PRECONDITION。
-// 申请中不占名额（08 §2.12-2）。教师只读，403。
+// 申请中不占名额（《团队》）。教师只读，403。
 type TeamApplicationCreateRequest struct {
 	// Reason 申请理由（可选）。
 	Reason *string            `json:"reason"`
@@ -4180,7 +4180,7 @@ type TeamBadgeCounts struct {
 	PendingApplications int `json:"pending_applications"`
 }
 
-// TeamCreateRequest 创建团队（POST /api/teams）。建队者自动成为 LEADER（08 §2.12-1）。
+// TeamCreateRequest 创建团队（POST /api/teams）。建队者自动成为 LEADER（《团队》）。
 // 一人一队：已在任何 ACTIVE 团队时 409 ALREADY_EXISTS；ACTIVE 队名重复同样 409 ALREADY_EXISTS。
 // 含队长成员数上限 10。
 type TeamCreateRequest struct {
@@ -4204,7 +4204,7 @@ type TeamLeaderRef struct {
 	Name string             `json:"name"`
 }
 
-// TeamMember 团队成员行（**不返回学号与邮箱**，08 §0.1）。
+// TeamMember 团队成员行（**不返回学号与邮箱**，《权限与可见性》）。
 type TeamMember struct {
 	JoinedAt time.Time `json:"joined_at"`
 	Name     string    `json:"name"`
@@ -4231,7 +4231,7 @@ type TeamOwnershipTransferRequest struct {
 	ToUserId openapi_types.UUID `json:"to_user_id"`
 }
 
-// TeamPatchRequest 修改团队（PATCH /api/teams/{id}）：组长或管理员可改名称/简介/公告（08 §2.12-3）。
+// TeamPatchRequest 修改团队（PATCH /api/teams/{id}）：组长或管理员可改名称/简介/公告（《团队》）。
 // 改名与其它 ACTIVE 队伍冲突 409 ALREADY_EXISTS；已解散团队 409 FAILED_PRECONDITION。
 type TeamPatchRequest struct {
 	// Announcement 新公告。
@@ -4251,7 +4251,7 @@ type TeamRole string
 
 // TeamStatistics 团队统计。
 type TeamStatistics struct {
-	// ActiveMembers 本周活跃成员数，即 08 §1.2 team_stats 的「本周活跃」（本周有提交的成员）。
+	// ActiveMembers 本周活跃成员数，即 《统计怎么算》 team_stats 的「本周活跃」（本周有提交的成员）。
 	ActiveMembers *int               `json:"active_members,omitempty"`
 	AvgAc         float32            `json:"avg_ac"`
 	Members       int                `json:"members"`
@@ -4295,7 +4295,7 @@ type TeamsPage struct {
 	Self string `json:"self"`
 }
 
-// User 用户投影（列表/成员）。字段可见性受 08 §0.1 约束（student_id 仅本人/staff；密码/令牌永不返回）。
+// User 用户投影（列表/成员）。字段可见性受 《权限与可见性》 约束（student_id 仅本人/staff；密码/令牌永不返回）。
 type User struct {
 	// AvatarUrl 头像地址；空串表示未设置。
 	AvatarUrl *string `json:"avatar_url,omitempty"`
@@ -4310,14 +4310,14 @@ type User struct {
 	Name string `json:"name"`
 
 	// Role 用户角色。STUDENT=学生；ASSISTANT=助教；ADMIN=管理员；TEACHER=教师（只读、不得绑定 OJ）。
-	// 权限矩阵见 08 §0.1；数据库侧为 iam.users.role CHECK 枚举，须与本枚举一致。
+	// 权限矩阵见 《权限与可见性》；数据库侧为 iam.users.role CHECK 枚举，须与本枚举一致。
 	//
 	//
 	// Example: STUDENT
 	Role UserRole `json:"role"`
 
 	// Status 用户状态（iam.users.status CHECK）。ACTIVE=在校可用；LEFT=离校；GRADUATED=毕业；DISABLED=禁用。
-	// 只有 ACTIVE 能登录与进入榜单/统计资格（08 §0.1 统一资格）。
+	// 只有 ACTIVE 能登录与进入榜单/统计资格（《权限与可见性》 统一资格）。
 	//
 	//
 	// Example: ACTIVE
@@ -4345,14 +4345,14 @@ type UserDetail struct {
 	Name string `json:"name"`
 
 	// Role 用户角色。STUDENT=学生；ASSISTANT=助教；ADMIN=管理员；TEACHER=教师（只读、不得绑定 OJ）。
-	// 权限矩阵见 08 §0.1；数据库侧为 iam.users.role CHECK 枚举，须与本枚举一致。
+	// 权限矩阵见 《权限与可见性》；数据库侧为 iam.users.role CHECK 枚举，须与本枚举一致。
 	//
 	//
 	// Example: STUDENT
 	Role UserRole `json:"role"`
 
 	// Status 用户状态（iam.users.status CHECK）。ACTIVE=在校可用；LEFT=离校；GRADUATED=毕业；DISABLED=禁用。
-	// 只有 ACTIVE 能登录与进入榜单/统计资格（08 §0.1 统一资格）。
+	// 只有 ACTIVE 能登录与进入榜单/统计资格（《权限与可见性》 统一资格）。
 	//
 	//
 	// Example: ACTIVE
@@ -4368,14 +4368,14 @@ type UserDetail struct {
 // student_id 为拒改字段：出现非 null 值时服务端返回 422 UNPROCESSABLE。
 type UserPatchRequest struct {
 	// Role 用户角色。STUDENT=学生；ASSISTANT=助教；ADMIN=管理员；TEACHER=教师（只读、不得绑定 OJ）。
-	// 权限矩阵见 08 §0.1；数据库侧为 iam.users.role CHECK 枚举，须与本枚举一致。
+	// 权限矩阵见 《权限与可见性》；数据库侧为 iam.users.role CHECK 枚举，须与本枚举一致。
 	//
 	//
 	// Example: STUDENT
 	Role *UserRole `json:"role,omitempty"`
 
 	// Status 用户状态（iam.users.status CHECK）。ACTIVE=在校可用；LEFT=离校；GRADUATED=毕业；DISABLED=禁用。
-	// 只有 ACTIVE 能登录与进入榜单/统计资格（08 §0.1 统一资格）。
+	// 只有 ACTIVE 能登录与进入榜单/统计资格（《权限与可见性》 统一资格）。
 	//
 	//
 	// Example: ACTIVE
@@ -4389,7 +4389,7 @@ type UserPatchRequest struct {
 }
 
 // UserRole 用户角色。STUDENT=学生；ASSISTANT=助教；ADMIN=管理员；TEACHER=教师（只读、不得绑定 OJ）。
-// 权限矩阵见 08 §0.1；数据库侧为 iam.users.role CHECK 枚举，须与本枚举一致。
+// 权限矩阵见 《权限与可见性》；数据库侧为 iam.users.role CHECK 枚举，须与本枚举一致。
 //
 // Example: STUDENT
 type UserRole string
@@ -4408,7 +4408,7 @@ type UserStatistics struct {
 	Availability StatisticsAvailability `json:"availability"`
 	LastSubmitAt *time.Time             `json:"last_submit_at"`
 
-	// Period 统计周期（08 §2.1 第 1 条：today|week|month|year|career，对外用大写）。
+	// Period 统计周期（《用户与登录》 第 1 条：today|week|month|year|career，对外用大写）。
 	// 与 07 无关（不落库）；CAREER 为全期，其余按 Asia/Shanghai 自然日边界计算。
 	//
 	//
@@ -4424,13 +4424,13 @@ type UserStatistics struct {
 }
 
 // UserStatus 用户状态（iam.users.status CHECK）。ACTIVE=在校可用；LEFT=离校；GRADUATED=毕业；DISABLED=禁用。
-// 只有 ACTIVE 能登录与进入榜单/统计资格（08 §0.1 统一资格）。
+// 只有 ACTIVE 能登录与进入榜单/统计资格（《权限与可见性》 统一资格）。
 //
 // Example: ACTIVE
 type UserStatus string
 
-// UserTeam 用户当前所属团队（用户 → 团队反查，08 §2.12-7）。只提供队名、队内角色与加入时间，
-// **不含学号/邮箱**（08 §0.1 公共字段口径）。
+// UserTeam 用户当前所属团队（用户 → 团队反查，《团队》）。只提供队名、队内角色与加入时间，
+// **不含学号/邮箱**（《权限与可见性》 公共字段口径）。
 type UserTeam struct {
 	// Id 团队 UUIDv7。
 	Id openapi_types.UUID `json:"id"`
@@ -4447,7 +4447,7 @@ type UserTeam struct {
 	Role TeamRole `json:"role"`
 }
 
-// UserTeamResponse 用户所属团队响应；不在任何团队时 team 为 null（08 §2.12-7）。
+// UserTeamResponse 用户所属团队响应；不在任何团队时 team 为 null（《团队》）。
 type UserTeamResponse struct {
 	// Team 当前团队；没有团队时为 null。
 	Team *UserTeam `json:"team"`
@@ -4863,7 +4863,7 @@ type PostExportJobParams struct {
 	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
 	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
 
-	// IdempotencyKey 导出创建幂等键（00 §5.4）：作用域 user+method+path，键保留 24h，只存状态与结果 ID，不缓存响应体；
+	// IdempotencyKey 导出创建幂等键（《接口怎么走》）：作用域 user+method+path，键保留 24h，只存状态与结果 ID，不缓存响应体；
 	// 相同键重放返回同一作业（202）。8..128 个可打印 ASCII 字符（A-Z a-z 0-9 . _ : -）；
 	// 缺失或格式非法 400 INVALID_ARGUMENT。
 	IdempotencyKey IdempotencyKey `json:"Idempotency-Key"`

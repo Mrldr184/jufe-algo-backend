@@ -1,5 +1,5 @@
 -- CNT 私信会话（content.conversations）。
--- 语义来源：07 §3.9、08 §2.14 #2。
+-- 语义来源：《数据长什么样》、《文化与公告》 #2。
 --   · 唯一 pair：user_a_id < user_b_id（DB CHECK），调用方先归一顺序。
 --   · 列表游标按 sort_at = COALESCE(last_message_at, created_at) 倒序，避免 NULL 破坏 keyset。
 
@@ -65,7 +65,7 @@ SET last_message_at = now()
 WHERE id = sqlc.arg(id)::uuid;
 
 -- name: DeleteConversationsByUser :execrows
--- 删号 CNT Purger：删除该用户参与的全部会话，messages 靠 FK CASCADE 一并删除（08 §2.18）。
+-- 删号 CNT Purger：删除该用户参与的全部会话，messages 靠 FK CASCADE 一并删除（《用户与登录》）。
 DELETE FROM content.conversations
 WHERE user_a_id = sqlc.arg(user_id)::uuid
    OR user_b_id = sqlc.arg(user_id)::uuid;

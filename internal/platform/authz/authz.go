@@ -1,8 +1,8 @@
-// Package authz is the single authorization decision point (00 §3.4, 08 §0.1).
+// Package authz is the single authorization decision point (《权限与可见性》, 《权限与可见性》).
 //
 // Policy is a table: Action (resource.verb) x Role -> Constraint. Use cases call
 // Authorize as their first step; handlers never inspect roles themselves.
-// Frontend guards are display-only and are NOT an authority (03 §权限).
+// Frontend guards are display-only and are NOT an authority (《权限与可见性》).
 package authz
 
 import (
@@ -12,7 +12,7 @@ import (
 	"jufe-algo/internal/platform/problem"
 )
 
-// Role is the iam.users.role CHECK enum (07 §3.2).
+// Role is the iam.users.role CHECK enum (《数据长什么样》).
 type Role string
 
 const (
@@ -31,7 +31,7 @@ func Roles() []Role {
 type Principal struct {
 	UserID string
 	Role   Role
-	// Name is the display-name snapshot carried into audit rows (07 §1.12): it must
+	// Name is the display-name snapshot carried into audit rows (《数据长什么样》): it must
 	// stay readable after the user row is renamed or deleted. No policy reads it, so
 	// the zero value is valid (tests, system callers, unresolved identities).
 	Name string
@@ -44,7 +44,7 @@ type Attrs struct {
 	// LeaderID is the team leader for SelfOrLeader constraints.
 	LeaderID string
 	// InAssistantScope reports whether the target belongs to a class the
-	// assistant is attached to (08 §0.1: 助教=本人选班班).
+	// assistant is attached to (《权限与可见性》: 助教=本人选班班).
 	InAssistantScope bool
 }
 

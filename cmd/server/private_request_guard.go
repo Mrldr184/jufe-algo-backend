@@ -7,7 +7,7 @@ package main
 // request that still carries a removed field. This guard closes that gap for
 // PATCH /api/users/{id}: name/email are gone from UserPatchRequest, and sending
 // them (or any other undeclared member) is a malformed request → 400
-// INVALID_ARGUMENT (00 §5.3 / 02 口径 Q-B2).
+// INVALID_ARGUMENT (《接口怎么走》 / 02 口径 Q-B2).
 
 import (
 	"bytes"

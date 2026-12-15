@@ -1,6 +1,6 @@
 package app
 
-// Submission read use cases (08 §0.1: 本人或 staff 可查; 力扣无明细).
+// Submission read use cases (《权限与可见性》: 本人或 staff 可查; 力扣无明细).
 
 import (
 	"context"
@@ -57,7 +57,7 @@ func (s *SubmissionService) Get(ctx context.Context, principal Principal, submis
 	return submission, nil
 }
 
-// requireSelfOrStaff enforces 08 §0.1 users.read scope.
+// requireSelfOrStaff enforces 《权限与可见性》 users.read scope.
 func requireSelfOrStaff(principal Principal, targetUserID string) error {
 	if principal.UserID == "" {
 		return domain.ErrForbiddenView

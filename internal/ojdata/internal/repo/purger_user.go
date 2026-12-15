@@ -1,6 +1,6 @@
 package repo
 
-// UserDataPurger implementation: account-deletion cleanup (08 §2.18 / 06 W2-07).
+// UserDataPurger implementation: account-deletion cleanup (《用户与登录》 / 06 W2-07).
 //
 // Unlike PlatformDataPurger (OJI unbind, one platform), this deletes ALL of a
 // user's OJD rows, including the user-scoped read-model tables. It runs inside the

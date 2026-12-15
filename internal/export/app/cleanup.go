@@ -1,6 +1,6 @@
 package app
 
-// EXP cleanup and account-deletion hooks (08 §2.15 #4, §2.18).
+// EXP cleanup and account-deletion hooks (《导出》 #4).
 //
 // File IO is never performed inside a database transaction: CleanupExpired runs
 // in its own job, while IAM's account deletion calls DeleteUserData (DB-only,
@@ -21,7 +21,7 @@ import (
 const cleanupBatch = 200
 
 // CleanupExpired deletes expired artifacts and, 30 days after the file window,
-// the job rows (07 §6). It first reclaims stale non-terminal jobs (W5-R10c).
+// the job rows (《数据长什么样》). It first reclaims stale non-terminal jobs (W5-R10c).
 // Safe to run repeatedly: missing files are not errors and file_path is cleared
 // after the first successful removal.
 //
@@ -96,7 +96,7 @@ func (s *Service) reclaimStale(ctx context.Context) error {
 }
 
 // recordTimeoutAudit is one system-actor export.job.failed row: only the job id
-// and the stable code, never a file name or PII (08 §2.15-9).
+// and the stable code, never a file name or PII (《导出》).
 func (s *Service) recordTimeoutAudit(ctx context.Context, job ReclaimedJob) {
 	detail, err := json.Marshal(map[string]any{
 		"jobId": job.ID.String(), "errorCode": string(domain.FailureTimeout),
@@ -110,7 +110,7 @@ func (s *Service) recordTimeoutAudit(ctx context.Context, job ReclaimedJob) {
 }
 
 // DeleteUserData is IAM's DB-only Purger: it removes the requester's job rows in
-// the caller's transaction and never touches the filesystem (08 §2.18 #2).
+// the caller's transaction and never touches the filesystem (《用户与登录》 #2).
 func (s *Service) DeleteUserData(ctx context.Context, userID string) error {
 	id, err := uuid.Parse(userID)
 	if err != nil {

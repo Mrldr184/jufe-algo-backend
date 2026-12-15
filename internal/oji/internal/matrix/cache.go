@@ -1,6 +1,6 @@
 package matrix
 
-// Bounded in-process TTL cache with single-flight loading (08 §2.16-3).
+// Bounded in-process TTL cache with single-flight loading (《数据从哪里来》).
 //
 // This is a deliberately local mechanism for the contest matrix sources only:
 // it is not a general caching layer, and it never persists anything. A loader

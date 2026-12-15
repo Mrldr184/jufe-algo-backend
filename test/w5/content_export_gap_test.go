@@ -2,7 +2,7 @@ package w5_test
 
 // CNT/EXP 补测（W7-02，矩阵 G-16/G-21/G-40/G-41 + 未读红点零值边界）：
 // 公告成功 PATCH 与详情 404、私信消息分页、群发消息中心分页/排序、导出下载 Range。
-// 全部从 08 §2.14/§2.15 与 private.yaml 推导。
+// 全部从 《文化与公告》 与 private.yaml 推导。
 
 import (
 	"context"
@@ -215,7 +215,7 @@ func TestContentBroadcastPaginationG41(t *testing.T) {
 	requireProblem(t, s.get(t, "/api/broadcasts?scope=unknown", recipient), http.StatusBadRequest, "INVALID_ARGUMENT")
 }
 
-// TestExportDownloadRangeG21 covers private.yaml#getExportJobFile + 08 §2.15-3:
+// TestExportDownloadRangeG21 covers private.yaml#getExportJobFile + 《导出》:
 // 单区间 Range 206 + Content-Range、语法非法/多区间/越界一律 400 INVALID_ARGUMENT；
 // ETag/Accept-Ranges 固定头。条件请求（If-None-Match → 304）见
 // conditional_download_test.go。
