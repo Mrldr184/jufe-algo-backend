@@ -84,6 +84,7 @@ L3 集成测试要真 PG，`-p 1` 串行；未设 `JUFE_TEST_POSTGRES_DSN` 时 s
 - 重构不该让测试红；红了先怀疑测试绑了实现。需求变更先改断言再改实现。
 - golden 期望不得由实现者 `-update` 自签，至少做一次变异自检。
 - L3 必须真 PG，禁止 sqlmock。
+- **批量改注释或文案后跑 `go vet -tags=integration ./...`**：`go build` 与 `go vet` 默认不带标签，会跳过集成测试文件，本地全绿而 CI 红。
 
 ## 7. 已知坑
 
