@@ -68,7 +68,7 @@ func runServe() error {
 	// Domains are built before the River client because OJI's sync-job use case is a
 	// River worker (it must exist when the worker set is assembled). The W5 domains are
 	// attached next: CUL/CNT/EXP need config plus IAM's late-bound deletion hooks.
-	modules := newDomains(database, logger, sessions)
+	modules := newDomainsWithConfig(cfg, database, logger, sessions)
 	if err := attachW5Domains(cfg, database, logger, sessions, modules); err != nil {
 		return err
 	}
