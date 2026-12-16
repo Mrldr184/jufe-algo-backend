@@ -45,3 +45,20 @@ func (r *Repo) InsertSubmissionReturning(ctx context.Context, userID string, sub
 	}
 	return true, nil
 }
+
+// UpdatePluginSubmissionLanguage corrects only the language of an existing submission
+// (plugin page resync inside the bounded backfill window). The SQL skips rows whose
+// language already matches, so repeated syncs are no-ops.
+func (r *Repo) UpdatePluginSubmissionLanguage(ctx context.Context, userID, platform, externalSubmitID, language string) error {
+	uid, err := uuid.Parse(userID)
+	if err != nil {
+		return domain.ErrSubmissionNotFound
+	}
+	err = r.queriesFor(ctx).UpdatePluginSubmissionLanguage(ctx, ojdatarepo.UpdatePluginSubmissionLanguageParams{
+		Language: language, UserID: uid, Platform: platform, ExternalSubmitID: externalSubmitID,
+	})
+	if err != nil {
+		return fmt.Errorf("ojdata: update plugin submission language: %w", err)
+	}
+	return nil
+}

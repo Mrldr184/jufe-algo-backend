@@ -4,6 +4,7 @@ package oji
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	ojdataapp "jufe-algo/internal/ojdata/app"
 	"jufe-algo/internal/oji/app"
@@ -44,6 +45,9 @@ type Deps struct {
 	// transaction (《数据从哪里来》). Implemented by OJD's ingest use case; OJI never writes
 	// the ojdata schema itself (ADR-019).
 	PageIngest app.PluginSyncPageIngest
+	// PluginLanguageBackfillUntil bounds plugin-resync language correction for
+	// existing LUOGU submissions (zero disables it; see deploy/ENV.md).
+	PluginLanguageBackfillUntil time.Time
 
 	// ContestAggregates is OJD's site-aggregate reader for GET /api/contests/{id}/matrix
 	// (《数据从哪里来》). External problem lists/ranks are fetched by OJI itself.
@@ -145,8 +149,7 @@ func New(deps Deps) *Module {
 		clock.System{}, ids.New(clock.System{}), deps.Audit, deps.Logger)
 
 	syncRepo := ojirepo.NewPluginSyncRepo(deps.DB.Pool())
-	pluginSync := app.NewPluginSyncService(syncRepo, syncRepo, deps.PageIngest, deps.DB,
-		clock.System{}, ids.New(clock.System{}))
+	pluginSync := newPluginSyncService(deps, syncRepo)
 
 	reader := app.NewReader(ojirepo.NewSyncStateReader(deps.DB.Pool()), accounts)
 
@@ -188,6 +191,14 @@ func New(deps Deps) *Module {
 	}
 }
 
+// newPluginSyncService wires the page-ingest backfill deadline into the plugin sync
+// service (zero keeps history backfill disabled).
+func newPluginSyncService(deps Deps, syncRepo *ojirepo.PluginSyncRepo) *app.PluginSyncService {
+	return app.NewPluginSyncService(syncRepo, syncRepo,
+		app.WithLanguageBackfillUntil(deps.PageIngest, deps.PluginLanguageBackfillUntil),
+		deps.DB, clock.System{}, ids.New(clock.System{}))
+}
+
 // defaultMatrixSources builds the production external problem-list sources.
 func defaultMatrixSources() map[string]app.MatrixSource {
 	return map[string]app.MatrixSource{
@@ -224,7 +235,8 @@ func (a OJDPluginPageIngest) IngestPluginPage(ctx context.Context,
 			SubmittedAt:      record.SubmittedAt,
 		})
 	}
-	accepted, err := a.Ingest.IngestPluginPage(ctx, in.UserID, in.Platform, records)
+	accepted, err := a.Ingest.IngestPluginPage(ctx, in.UserID, in.Platform, records,
+		in.LanguageBackfillUntil)
 	if err != nil {
 		return app.PluginSyncPageIngestResult{}, err
 	}

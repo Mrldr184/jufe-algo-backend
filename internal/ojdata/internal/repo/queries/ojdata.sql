@@ -37,6 +37,20 @@ INSERT INTO ojdata.submissions (
 ) ON CONFLICT (user_id, platform, external_submit_id) DO NOTHING
 RETURNING id;
 
+-- 插件重同步的限时历史语言回填（《数据从哪里来》）：只更正既有行的 language 一列，
+-- 不改 verdict/problem_name/contest_id/submitted_at 等其它事实，也不计入 accepted。
+-- 只允许从旧值（'' / Others / C++）纠正：旧版插件仍把 34 上报为 C++，不能让它把已回填
+-- 的 C++23 等新标签降级覆盖回去；值相同不写（重放/重复同步幂等）。是否允许更新由调用方
+-- 按平台与时限窗口决定。
+-- name: UpdatePluginSubmissionLanguage :exec
+UPDATE ojdata.submissions
+SET language = sqlc.arg(language)::text
+WHERE user_id = sqlc.arg(user_id)::uuid
+  AND platform = sqlc.arg(platform)::text
+  AND external_submit_id = sqlc.arg(external_submit_id)::text
+  AND language IN ('', 'Others', 'C++')
+  AND language IS DISTINCT FROM sqlc.arg(language)::text;
+
 -- 无流水平台的官方快照（力扣）：同一 (user, platform, observed_at) 的重复写入按
 -- GREATEST 合并，而不是 DO NOTHING——同一时刻的两次观测必须有一致的、无丢失的语义
 -- （固定时钟 / 时钟回拨 / 并发重放时，更大的观测不能被先写入的那条吞掉）。

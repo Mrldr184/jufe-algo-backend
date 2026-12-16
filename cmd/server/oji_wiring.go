@@ -10,6 +10,7 @@ package main
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	"jufe-algo/internal/iam"
 	iamapp "jufe-algo/internal/iam/app"
@@ -54,18 +55,20 @@ func (r iamRoleReader) Principal(ctx context.Context, userID string) (authz.Prin
 func newOJIBindingModule(database *db.DB, logger *slog.Logger, sessions *session.Manager,
 	iamModule *iam.Module, purger app.DataPurger, pageIngest app.PluginSyncPageIngest,
 	ingest app.OJDIngest, enqueuer app.SyncEnqueuer,
-	aggregates app.ContestAggregateReader, auditWriter audit.Writer) *oji.Module {
+	aggregates app.ContestAggregateReader, auditWriter audit.Writer,
+	languageBackfillUntil time.Time) *oji.Module {
 	return oji.New(oji.Deps{
-		DB:                database,
-		Sessions:          sessions,
-		Roles:             iamRoleReader{profile: iamModule.Profile},
-		Logger:            logger,
-		Audit:             auditWriter,
-		Purger:            purger,
-		PageIngest:        pageIngest,
-		Ingest:            ingest,
-		Enqueuer:          enqueuer,
-		ContestAggregates: aggregates,
+		DB:                          database,
+		Sessions:                    sessions,
+		Roles:                       iamRoleReader{profile: iamModule.Profile},
+		Logger:                      logger,
+		Audit:                       auditWriter,
+		Purger:                      purger,
+		PageIngest:                  pageIngest,
+		PluginLanguageBackfillUntil: languageBackfillUntil,
+		Ingest:                      ingest,
+		Enqueuer:                    enqueuer,
+		ContestAggregates:           aggregates,
 	})
 }
 
@@ -85,10 +88,10 @@ type ojiRuntime struct {
 // set binds after the client exists, so job creation and compensation share one instance.
 func newOJIRuntime(database *db.DB, logger *slog.Logger, sessions *session.Manager,
 	iamModule *iam.Module, ojdataModule *ojdata.Module, enqueuer *ojiSyncEnqueuer,
-	auditWriter audit.Writer) *ojiRuntime {
+	auditWriter audit.Writer, languageBackfillUntil time.Time) *ojiRuntime {
 	module := newOJIBindingModule(database, logger, sessions, iamModule, ojdataModule.Purger,
 		oji.OJDPluginPageIngest{Ingest: ojdataModule.Ingest}, ojdataModule.Ingest, enqueuer,
-		ojdataModule.ContestAggregates, auditWriter)
+		ojdataModule.ContestAggregates, auditWriter, languageBackfillUntil)
 	return &ojiRuntime{
 		module:     module,
 		jobState:   module.SyncJobs,

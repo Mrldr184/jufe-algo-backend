@@ -101,6 +101,9 @@ type PluginSyncPageIngestInput struct {
 	UserID   string
 	Platform string
 	Records  []PluginSyncRecord
+	// LanguageBackfillUntil is the exclusive deadline for correcting the language
+	// of existing LUOGU submissions during this page ingest (zero = disabled).
+	LanguageBackfillUntil time.Time
 }
 
 // PluginSyncPageIngestResult reports newly inserted rows only (ON CONFLICT misses excluded).
@@ -117,6 +120,26 @@ type PluginSyncAuthLookup interface {
 // PluginSyncPageIngest is the only cross-domain write port (ojdata submissions).
 type PluginSyncPageIngest interface {
 	IngestPluginPage(ctx context.Context, in PluginSyncPageIngestInput) (PluginSyncPageIngestResult, error)
+}
+
+// WithLanguageBackfillUntil decorates the page-ingest port so every submitted page
+// carries the configured backfill deadline (zero keeps history backfill disabled).
+func WithLanguageBackfillUntil(next PluginSyncPageIngest, until time.Time) PluginSyncPageIngest {
+	if next == nil {
+		return nil
+	}
+	return languageBackfillPageIngest{next: next, until: until}
+}
+
+type languageBackfillPageIngest struct {
+	next  PluginSyncPageIngest
+	until time.Time
+}
+
+func (i languageBackfillPageIngest) IngestPluginPage(ctx context.Context,
+	in PluginSyncPageIngestInput) (PluginSyncPageIngestResult, error) {
+	in.LanguageBackfillUntil = i.until
+	return i.next.IngestPluginPage(ctx, in)
 }
 
 // PluginSyncStore is the OJI persistence port for sessions/runs/pages (tx-aware via ctx).

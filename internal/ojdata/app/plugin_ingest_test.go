@@ -17,8 +17,14 @@ import (
 	"jufe-algo/internal/ojdata/app"
 )
 
+type languageWrite struct {
+	platform, externalSubmitID, language string
+}
+
 // fakePluginRepo implements both app.IngestRepo (server ingest) and the plugin
 // Returning port, recording which write methods the use case actually calls.
+// languageWrites mirrors the SQL guards: only old values (”, Others, C++)
+// may change, and only when the language actually differs.
 type fakePluginRepo struct {
 	submissions map[string]app.NewSubmission
 
@@ -26,7 +32,13 @@ type fakePluginRepo struct {
 	solvedWrites     int // sentinel only: nothing writes solved rows since 00005
 	legacyWrites     int
 	statsWrites      int
+	languageCalls    int
+	languageWrites   []languageWrite
 }
+
+type pluginBackfillClock struct{ now time.Time }
+
+func (c pluginBackfillClock) Now() time.Time { return c.now }
 
 func newFakePluginRepo() *fakePluginRepo {
 	return &fakePluginRepo{submissions: map[string]app.NewSubmission{}}
@@ -52,6 +64,24 @@ func (f *fakePluginRepo) InsertSubmissionReturning(_ context.Context, _ string, 
 	return true, nil
 }
 
+func (f *fakePluginRepo) UpdatePluginSubmissionLanguage(_ context.Context, _ string, platform, externalSubmitID, language string) error {
+	f.languageCalls++
+	key := platform + "|" + externalSubmitID
+	stored, ok := f.submissions[key]
+	if !ok || stored.Language == language {
+		return nil
+	}
+	switch stored.Language {
+	case "", "Others", "C++":
+	default:
+		return nil
+	}
+	stored.Language = language
+	f.submissions[key] = stored
+	f.languageWrites = append(f.languageWrites, languageWrite{platform, externalSubmitID, language})
+	return nil
+}
+
 // failTx makes an accidental new transaction fail the test.
 type failTx struct{ calls int }
 
@@ -61,10 +91,17 @@ func (t *failTx) WithTx(context.Context, func(context.Context) error) error {
 }
 
 func newPluginService() (*app.IngestService, *fakePluginRepo, *failTx) {
+	return newPluginServiceAt(nil)
+}
+
+func newPluginServiceAt(now app.Clock) (*app.IngestService, *fakePluginRepo, *failTx) {
 	repo := newFakePluginRepo()
 	tx := &failTx{}
-	return app.NewIngestService(repo, tx, nil, nil), repo, tx
+	return app.NewIngestService(repo, tx, now, nil), repo, tx
 }
+
+// backfillUntil is 2026-12-21 00:00 Asia/Shanghai, the production enablement value.
+var backfillUntil = time.Date(2026, 12, 20, 16, 0, 0, 0, time.UTC)
 
 func pageClock(offset time.Duration) time.Time {
 	return time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC).Add(offset)
@@ -78,7 +115,7 @@ func TestIngestPluginPageWritesOnlyFactTables(t *testing.T) {
 		{ExternalSubmitID: "s2", ProblemKey: "P1002", Verdict: "wa", SubmittedAt: pageClock(time.Minute)},
 		{ExternalSubmitID: "s3", ProblemKey: "P1003", Verdict: "AC", SubmittedAt: pageClock(2 * time.Minute)},
 	}
-	accepted, err := svc.IngestPluginPage(context.Background(), "user-1", "luogu", records)
+	accepted, err := svc.IngestPluginPage(context.Background(), "user-1", "luogu", records, time.Time{})
 	if err != nil {
 		t.Fatalf("IngestPluginPage: %v", err)
 	}
@@ -95,7 +132,7 @@ func TestIngestPluginPageWritesOnlyFactTables(t *testing.T) {
 	}
 
 	// 同页重放：行不增长，accepted 归零，写入仍走 Returning 端口。
-	replayed, err := svc.IngestPluginPage(context.Background(), "user-1", "luogu", records)
+	replayed, err := svc.IngestPluginPage(context.Background(), "user-1", "luogu", records, time.Time{})
 	if err != nil {
 		t.Fatalf("replay: %v", err)
 	}
@@ -104,6 +141,194 @@ func TestIngestPluginPageWritesOnlyFactTables(t *testing.T) {
 	}
 	if len(repo.submissions) != 3 {
 		t.Fatalf("replay grew rows to %d", len(repo.submissions))
+	}
+}
+
+// TestIngestPluginPageBackfillsExistingLuoguLanguageInsideWindow covers the bounded
+// history backfill: existing LUOGU rows whose language is blank/Others/C++ get only
+// language updated, accepted stays 0, other columns stay, and already-corrected
+// labels (C++23) cannot be downgraded by an old plugin reporting C++.
+func TestIngestPluginPageBackfillsExistingLuoguLanguageInsideWindow(t *testing.T) {
+	ctx := context.Background()
+	svc, repo, tx := newPluginServiceAt(pluginBackfillClock{now: backfillUntil.Add(-time.Hour)})
+	initial := []app.PluginPageRecord{
+		{ExternalSubmitID: "s1", ProblemKey: "P1001", ProblemName: "A+B", Verdict: "ac", Language: "Others", ContestID: "c1", SubmittedAt: pageClock(0)},
+		{ExternalSubmitID: "s2", ProblemKey: "P1002", ProblemName: "Old", Verdict: "wa", Language: "C++", ContestID: "c2", SubmittedAt: pageClock(time.Minute)},
+		{ExternalSubmitID: "s3", ProblemKey: "P1003", ProblemName: "Same", Verdict: "AC", Language: "Python 3", ContestID: "c3", SubmittedAt: pageClock(2 * time.Minute)},
+		{ExternalSubmitID: "s4", ProblemKey: "P1004", ProblemName: "New Label", Verdict: "AC", Language: "C++23", ContestID: "c4", SubmittedAt: pageClock(3 * time.Minute)},
+		{ExternalSubmitID: "s5", ProblemKey: "P1005", ProblemName: "Blank", Verdict: "AC", Language: "", ContestID: "c5", SubmittedAt: pageClock(4 * time.Minute)},
+	}
+	if accepted, err := svc.IngestPluginPage(ctx, "user-1", "LUOGU", initial, backfillUntil); err != nil || accepted != 5 {
+		t.Fatalf("initial ingest accepted=%d err=%v, want 5/nil", accepted, err)
+	}
+	if repo.languageCalls != 0 || len(repo.languageWrites) != 0 {
+		t.Fatalf("fresh inserts must not call language update: calls=%d writes=%v", repo.languageCalls, repo.languageWrites)
+	}
+	resync := []app.PluginPageRecord{
+		{ExternalSubmitID: "s1", ProblemKey: "P1001", ProblemName: "Changed", Verdict: "wa", Language: "C++17", ContestID: "c9", SubmittedAt: pageClock(10 * time.Minute)},
+		{ExternalSubmitID: "s2", ProblemKey: "P1002", ProblemName: "Changed", Verdict: "AC", Language: "C++23", ContestID: "c9", SubmittedAt: pageClock(11 * time.Minute)},
+		{ExternalSubmitID: "s3", ProblemKey: "P1003", ProblemName: "Changed", Verdict: "WA", Language: "Python 3", ContestID: "c9", SubmittedAt: pageClock(12 * time.Minute)},
+		{ExternalSubmitID: "s4", ProblemKey: "P1004", ProblemName: "Old Plugin", Verdict: "WA", Language: "C++", ContestID: "c9", SubmittedAt: pageClock(13 * time.Minute)},
+		{ExternalSubmitID: "s5", ProblemKey: "P1005", ProblemName: "Changed", Verdict: "WA", Language: "C++20", ContestID: "c9", SubmittedAt: pageClock(14 * time.Minute)},
+	}
+	accepted, err := svc.IngestPluginPage(ctx, "user-1", "LUOGU", resync, backfillUntil)
+	if err != nil {
+		t.Fatalf("resync: %v", err)
+	}
+	if accepted != 0 {
+		t.Fatalf("resync accepted = %d, want 0 (conflicts never count)", accepted)
+	}
+	if len(repo.submissions) != 5 {
+		t.Fatalf("rows = %d, want 5", len(repo.submissions))
+	}
+	s1 := repo.submissions["LUOGU|s1"]
+	if s1.Language != "C++17" {
+		t.Fatalf("s1 language = %q, want C++17 (Others backfilled)", s1.Language)
+	}
+	if s1.Verdict != "AC" || s1.ProblemName != "A+B" || s1.ContestID != "c1" || !s1.SubmittedAt.Equal(pageClock(0)) {
+		t.Fatalf("s1 non-language fields changed: %+v", s1)
+	}
+	s2 := repo.submissions["LUOGU|s2"]
+	if s2.Language != "C++23" {
+		t.Fatalf("s2 language = %q, want C++23 (legacy C++ corrected)", s2.Language)
+	}
+	if s2.Verdict != "WRONG_ANSWER" || s2.ProblemName != "Old" || s2.ContestID != "c2" || !s2.SubmittedAt.Equal(pageClock(time.Minute)) {
+		t.Fatalf("s2 non-language fields changed: %+v", s2)
+	}
+	s3 := repo.submissions["LUOGU|s3"]
+	if s3.Language != "Python 3" || s3.Verdict != "AC" || s3.ProblemName != "Same" {
+		t.Fatalf("s3 = %+v, want unchanged (same language no-op)", s3)
+	}
+	// s4：旧版插件仍把 34 上报为 C++，绝不能把已回填的 C++23 降级覆盖回 C++。
+	s4 := repo.submissions["LUOGU|s4"]
+	if s4.Language != "C++23" || s4.Verdict != "AC" || s4.ProblemName != "New Label" ||
+		s4.ContestID != "c4" || !s4.SubmittedAt.Equal(pageClock(3*time.Minute)) {
+		t.Fatalf("s4 = %+v, want C++23 preserved (old-value guard blocks downgrade)", s4)
+	}
+	// s5：既有空值属于可回填旧值，应被纠正为 C++20，其它字段不变。
+	s5 := repo.submissions["LUOGU|s5"]
+	if s5.Language != "C++20" || s5.Verdict != "AC" || s5.ProblemName != "Blank" ||
+		s5.ContestID != "c5" || !s5.SubmittedAt.Equal(pageClock(4*time.Minute)) {
+		t.Fatalf("s5 = %+v, want language C++20 and other fields preserved", s5)
+	}
+	wantWrites := []languageWrite{{"LUOGU", "s1", "C++17"}, {"LUOGU", "s2", "C++23"}, {"LUOGU", "s5", "C++20"}}
+	if len(repo.languageWrites) != 3 || repo.languageWrites[0] != wantWrites[0] ||
+		repo.languageWrites[1] != wantWrites[1] || repo.languageWrites[2] != wantWrites[2] {
+		t.Fatalf("language writes = %+v, want %+v (same-value/old-value guard no-op)", repo.languageWrites, wantWrites)
+	}
+	if repo.legacyWrites != 0 || repo.statsWrites != 0 || tx.calls != 0 {
+		t.Fatalf("legacy=%d stats=%d tx=%d, want 0/0/0", repo.legacyWrites, repo.statsWrites, tx.calls)
+	}
+}
+
+// TestIngestPluginPageNewRowsKeepReportedLanguageInsideWindow proves newly inserted
+// rows carry the reported language and never call the update path (accepted=1 each).
+func TestIngestPluginPageNewRowsKeepReportedLanguageInsideWindow(t *testing.T) {
+	ctx := context.Background()
+	svc, repo, _ := newPluginServiceAt(pluginBackfillClock{now: backfillUntil.Add(-time.Hour)})
+	records := []app.PluginPageRecord{
+		{ExternalSubmitID: "n1", ProblemKey: "P2001", Verdict: "AC", Language: "C++20", SubmittedAt: pageClock(0)},
+		{ExternalSubmitID: "n2", ProblemKey: "P2002", Verdict: "WA", Language: "Python 3", SubmittedAt: pageClock(time.Minute)},
+	}
+	accepted, err := svc.IngestPluginPage(ctx, "user-1", "LUOGU", records, backfillUntil)
+	if err != nil || accepted != 2 {
+		t.Fatalf("accepted=%d err=%v, want 2/nil", accepted, err)
+	}
+	if repo.languageCalls != 0 || len(repo.languageWrites) != 0 {
+		t.Fatalf("inserted rows must not update: calls=%d writes=%v", repo.languageCalls, repo.languageWrites)
+	}
+	if repo.submissions["LUOGU|n1"].Language != "C++20" || repo.submissions["LUOGU|n2"].Language != "Python 3" {
+		t.Fatalf("stored languages = %q/%q", repo.submissions["LUOGU|n1"].Language, repo.submissions["LUOGU|n2"].Language)
+	}
+}
+
+// TestIngestPluginPageSkipsBackfillOutsideWindow covers unconfigured, expired and the
+// exclusive boundary now==until: existing rows stay untouched.
+func TestIngestPluginPageSkipsBackfillOutsideWindow(t *testing.T) {
+	ctx := context.Background()
+	cases := []struct {
+		name  string
+		now   time.Time
+		until time.Time
+	}{
+		{"unconfigured", backfillUntil.Add(-time.Hour), time.Time{}},
+		{"boundary now==until", backfillUntil, backfillUntil},
+		{"expired", backfillUntil.Add(time.Second), backfillUntil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, repo, _ := newPluginServiceAt(pluginBackfillClock{now: tc.now})
+			initial := []app.PluginPageRecord{{ExternalSubmitID: "s1", ProblemKey: "P1001", Verdict: "AC", Language: "Others", SubmittedAt: pageClock(0)}}
+			if _, err := svc.IngestPluginPage(ctx, "user-1", "LUOGU", initial, time.Time{}); err != nil {
+				t.Fatalf("seed: %v", err)
+			}
+			resync := []app.PluginPageRecord{{ExternalSubmitID: "s1", ProblemKey: "P1001", Verdict: "AC", Language: "C++17", SubmittedAt: pageClock(0)}}
+			accepted, err := svc.IngestPluginPage(ctx, "user-1", "LUOGU", resync, tc.until)
+			if err != nil {
+				t.Fatalf("resync: %v", err)
+			}
+			if accepted != 0 {
+				t.Fatalf("accepted = %d, want 0", accepted)
+			}
+			if got := repo.submissions["LUOGU|s1"]; got.Language != "Others" {
+				t.Fatalf("language = %q, want Others (no backfill outside window)", got.Language)
+			}
+			if repo.languageCalls != 0 {
+				t.Fatalf("language update calls = %d, want 0", repo.languageCalls)
+			}
+		})
+	}
+}
+
+// TestIngestPluginPageSkipsBackfillForNonLuogu proves QOJ conflicts never change.
+func TestIngestPluginPageSkipsBackfillForNonLuogu(t *testing.T) {
+	ctx := context.Background()
+	svc, repo, _ := newPluginServiceAt(pluginBackfillClock{now: backfillUntil.Add(-time.Hour)})
+	initial := []app.PluginPageRecord{{ExternalSubmitID: "q1", ProblemKey: "1000", ProblemName: "QOJ Problem", Verdict: "AC", Language: "Others", SubmittedAt: pageClock(0)}}
+	if accepted, err := svc.IngestPluginPage(ctx, "user-1", "QOJ", initial, time.Time{}); err != nil || accepted != 1 {
+		t.Fatalf("seed accepted=%d err=%v, want 1/nil", accepted, err)
+	}
+	resync := []app.PluginPageRecord{{ExternalSubmitID: "q1", ProblemKey: "1000", ProblemName: "Changed", Verdict: "AC", Language: "C++17", SubmittedAt: pageClock(0)}}
+	accepted, err := svc.IngestPluginPage(ctx, "user-1", "QOJ", resync, backfillUntil)
+	if err != nil {
+		t.Fatalf("resync: %v", err)
+	}
+	if accepted != 0 {
+		t.Fatalf("accepted = %d, want 0", accepted)
+	}
+	stored := repo.submissions["QOJ|q1"]
+	if stored.Language != "Others" || stored.ProblemName != "QOJ Problem" {
+		t.Fatalf("QOJ row changed: %+v", stored)
+	}
+	if repo.languageCalls != 0 {
+		t.Fatalf("language update calls = %d, want 0", repo.languageCalls)
+	}
+}
+
+// TestIngestPluginPageSkipsBackfillForBlankOrOthersLanguage proves blank / legacy
+// "Others" reports never clobber a stored language.
+func TestIngestPluginPageSkipsBackfillForBlankOrOthersLanguage(t *testing.T) {
+	ctx := context.Background()
+	svc, repo, _ := newPluginServiceAt(pluginBackfillClock{now: backfillUntil.Add(-time.Hour)})
+	initial := []app.PluginPageRecord{{ExternalSubmitID: "s1", ProblemKey: "P1001", Verdict: "AC", Language: "C++17", SubmittedAt: pageClock(0)}}
+	if _, err := svc.IngestPluginPage(ctx, "user-1", "LUOGU", initial, time.Time{}); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	for _, reported := range []string{"", "   ", "Others", "others"} {
+		resync := []app.PluginPageRecord{{ExternalSubmitID: "s1", ProblemKey: "P1001", Verdict: "AC", Language: reported, SubmittedAt: pageClock(0)}}
+		accepted, err := svc.IngestPluginPage(ctx, "user-1", "LUOGU", resync, backfillUntil)
+		if err != nil {
+			t.Fatalf("reported %q: %v", reported, err)
+		}
+		if accepted != 0 {
+			t.Fatalf("reported %q accepted = %d, want 0", reported, accepted)
+		}
+		if got := repo.submissions["LUOGU|s1"]; got.Language != "C++17" {
+			t.Fatalf("reported %q overwrote stored language to %q", reported, got.Language)
+		}
+	}
+	if repo.languageCalls != 0 {
+		t.Fatalf("language update calls = %d, want 0", repo.languageCalls)
 	}
 }
 
@@ -129,7 +354,7 @@ func TestIngestPluginPageRejectsInvalidInputBeforeWrites(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			svc, repo, tx := newPluginService()
-			if _, err := svc.IngestPluginPage(context.Background(), tc.userID, tc.platform, tc.records); err == nil {
+			if _, err := svc.IngestPluginPage(context.Background(), tc.userID, tc.platform, tc.records, backfillUntil); err == nil {
 				t.Fatalf("IngestPluginPage must reject %s", tc.name)
 			}
 			if repo.submissionWrites+repo.solvedWrites+repo.legacyWrites+repo.statsWrites+tx.calls != 0 {
@@ -143,7 +368,7 @@ func TestIngestPluginPageRejectsInvalidInputBeforeWrites(t *testing.T) {
 func TestIngestPluginPageRejectsRepoWithoutReturningPort(t *testing.T) {
 	svc := app.NewIngestService(legacyOnlyRepo{}, &failTx{}, nil, nil)
 	if _, err := svc.IngestPluginPage(context.Background(), "user-1", "LUOGU",
-		[]app.PluginPageRecord{{ExternalSubmitID: "s1", ProblemKey: "P1001", Verdict: "AC"}}); err == nil {
+		[]app.PluginPageRecord{{ExternalSubmitID: "s1", ProblemKey: "P1001", Verdict: "AC"}}, backfillUntil); err == nil {
 		t.Fatal("a repo without the Returning port must fail, never silently skip writes")
 	}
 }
