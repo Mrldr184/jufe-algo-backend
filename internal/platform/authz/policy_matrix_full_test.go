@@ -249,6 +249,7 @@ var httpCovered = map[Action]string{
 	UsersRead:              "test/api/w7_permission_matrix_test.go:TestW7PermissionMatrixHTTP",
 	UsersRoleStatus:        "test/api/w7_permission_matrix_test.go:TestW7PermissionMatrixHTTP",
 	UsersDelete:            "test/api/w7_permission_matrix_test.go:TestW7PermissionMatrixHTTP",
+	ClassesRead:            "test/api/w7_permission_matrix_test.go:TestW7PermissionMatrixHTTP",
 	ClassesReadStaff:       "test/api/w7_permission_matrix_test.go:TestW7PermissionMatrixHTTP",
 	ClassesWrite:           "test/api/w7_permission_matrix_test.go:TestW7PermissionMatrixHTTP",
 	RosterWrite:            "test/api/w7_permission_matrix_test.go:TestW7PermissionMatrixHTTP",
@@ -280,7 +281,6 @@ var httpCovered = map[Action]string{
 var httpUncovered = map[Action]string{
 	UsersUpdateSelf:       "改自己/改他人由 iam 的 isSelf 内联判（internal/iam/internal/http/private.go:104-149），不经过这张表；只有 authz_test.go 的关键格",
 	UsersUpdateOther:      "无调用点：改他人走 users.role_status 与 iam 的 isSelf 内联判（internal/iam/internal/http/private.go:104-149）",
-	ClassesRead:           "无调用点：班级目录读走 classes.read_staff，学生读自己的班走统计接口",
 	ConversationReadWrite: "无调用点：会话可见性由参与者谓词判（content 的会话用例）",
 	StatisticsRead:        "无调用点：统计可见性由 ojdata 的 ErrForbiddenView 谓词判；只有 authz_test.go 的关键格",
 	ExportDownload:        "无调用点：下载由 export job 的 owner 谓词判（他人 404）",
