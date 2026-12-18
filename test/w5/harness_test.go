@@ -230,6 +230,7 @@ func newW5Stack(t *testing.T) *w5Stack {
 		Classes:       orgModule.Reader,
 		Teams:         w5TaskTeamDirectory{reader: teamModule.Reader},
 		Users:         iamModule.Reader,
+		StudentIDs:    iamModule.Reader,
 		JudgeSource:   ojdataModule.TaskJudge,
 		SyncWatermark: nil,
 	})

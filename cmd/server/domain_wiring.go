@@ -268,6 +268,7 @@ func newTaskModule(database *db.DB, logger *slog.Logger, sessions *session.Manag
 		Classes:       modules.org.Reader,
 		Teams:         taskTeamDirectory{reader: modules.team.Reader},
 		Users:         modules.iam.Reader,
+		StudentIDs:    modules.iam.Reader,
 		JudgeSource:   modules.ojdata.TaskJudge,
 		SyncWatermark: modules.oji.Reader,
 	})

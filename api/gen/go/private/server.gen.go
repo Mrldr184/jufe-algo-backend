@@ -3782,6 +3782,7 @@ type TaskItemType string
 // TaskProgress 任务成员进度（GET /api/tasks/{id}/progress）。
 // ACTIVE 任务按当前 targets 实时解析成员并实时判定；ARCHIVED 任务只读归档快照（from_snapshot=true，
 // 成员、题项完成状态与 checked 全部冻结，《任务》 / R-W4-4）。
+// 成员行的 student_id 仅 staff（助教/教师/管理员）调用可见；其他调用为 null。
 type TaskProgress struct {
 	// FromSnapshot true=本次结果只读归档快照（ARCHIVED 任务），不重新判定、不解析成员。
 	FromSnapshot bool `json:"from_snapshot"`
@@ -3814,7 +3815,7 @@ type TaskProgressItem struct {
 	ItemId openapi_types.UUID `json:"item_id"`
 }
 
-// TaskProgressMember 成员进度行（**不返回学号与邮箱**，《权限与可见性》 公共字段口径）。
+// TaskProgressMember 成员进度行（仅 staff 调用返回学号，其他调用 student_id 为 null；任何调用都不返回邮箱）。
 type TaskProgressMember struct {
 	// ClassName 当前行政班名（用于分组展示；无班级为 null）。
 	ClassName *string `json:"class_name"`
@@ -3831,6 +3832,9 @@ type TaskProgressMember struct {
 
 	// Percent 完成率百分比（done/total*100；0 分母为 0）。
 	Percent float32 `json:"percent"`
+
+	// StudentId 10 位学号；仅 staff（助教/教师/管理员）调用返回，其他调用恒为 null。账号已不存在或未绑定学号为 null；归档任务按当前账号补学号，不改归档快照。
+	StudentId *string `json:"student_id"`
 
 	// TeamName 当前团队名（用于分组展示；无团队为 null）。
 	TeamName *string `json:"team_name"`

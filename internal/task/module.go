@@ -36,6 +36,12 @@ type UserSource interface {
 	GetUsersByIDs(ctx context.Context, userIDs []string) ([]iamapp.UserSummary, error)
 }
 
+// StudentIDSource is IAM's staff-only batch student-number read port (separate
+// from the public UserSource projection).
+type StudentIDSource interface {
+	GetStudentIDsByUserIDs(ctx context.Context, userIDs []string) (map[string]*string, error)
+}
+
 // Deps are the collaborators cmd/server injects.
 type Deps struct {
 	// Database is the shared pool + transaction facade (TASK reads/writes task.*).
@@ -60,6 +66,8 @@ type Deps struct {
 	Teams taskapp.TeamDirectory
 	// Users is IAM's reader (iam.Module.Reader satisfies UserSource).
 	Users UserSource
+	// StudentIDs is IAM's staff-only batch student-number port.
+	StudentIDs StudentIDSource
 	// JudgeSource is OJD's two-method judging read port (R-W4-2).
 	JudgeSource taskapp.JudgeSource
 	// SyncWatermark is OJI's global last-success watermark (nil -> null).
@@ -97,11 +105,12 @@ func New(deps Deps) *Module {
 
 	service := taskapp.New(taskapp.Deps{
 		Tasks: tasks, Items: items, Targets: targets, Checks: checks, Archives: archives,
-		Judge:   taskapp.NewJudge(checks, deps.JudgeSource),
-		Classes: classDirectory{source: deps.Classes},
-		Teams:   deps.Teams,
-		Users:   userDirectory{source: deps.Users},
-		Tx:      deps.Database, Clock: clk, IDs: idGenerator(deps.IDs),
+		Judge:      taskapp.NewJudge(checks, deps.JudgeSource),
+		Classes:    classDirectory{source: deps.Classes},
+		Teams:      deps.Teams,
+		Users:      userDirectory{source: deps.Users},
+		StudentIDs: deps.StudentIDs,
+		Tx:         deps.Database, Clock: clk, IDs: idGenerator(deps.IDs),
 		Sync: deps.SyncWatermark, Audit: deps.Audit, Logger: deps.Logger,
 	})
 	return &Module{

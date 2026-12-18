@@ -75,6 +75,14 @@ type UserDirectory interface {
 	GetUsersByIDs(ctx context.Context, userIDs []string) ([]User, error)
 }
 
+// StudentIDDirectory is IAM's staff-only batch read port. It stays separate from
+// UserDirectory so public member summaries never carry student numbers. The map
+// holds one entry per existing account: nil means the account has no student
+// number; unknown or deleted accounts are absent.
+type StudentIDDirectory interface {
+	GetStudentIDsByUserIDs(ctx context.Context, userIDs []string) (map[string]*string, error)
+}
+
 // SyncWatermark is OJI's global OJ sync watermark (《任务》 #8): the task page
 // shows MAX(oj.sync_states.last_success_at) across the whole site, not per user.
 // Nil means "not configured" and the list simply omits data_synced_at.
@@ -205,9 +213,11 @@ type Deps struct {
 	Classes  ClassDirectory
 	Teams    TeamDirectory
 	Users    UserDirectory
-	Tx       TxRunner
-	Clock    Clock
-	IDs      IDGenerator
+	// StudentIDs is IAM's staff-only batch student-number read port.
+	StudentIDs StudentIDDirectory
+	Tx         TxRunner
+	Clock      Clock
+	IDs        IDGenerator
 	// Sync supplies the "数据同步至" watermark (nil tolerated in tests).
 	Sync   SyncWatermark
 	Audit  audit.Writer

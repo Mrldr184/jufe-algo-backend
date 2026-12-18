@@ -45,6 +45,7 @@ type fakeDirectory struct {
 	teamMembers  map[string][]string
 	users        map[string]taskapp.User
 	userClasses  map[string]taskapp.UserClasses
+	studentIDs   map[string]*string
 }
 
 func newFakeDirectory() *fakeDirectory {
@@ -55,6 +56,7 @@ func newFakeDirectory() *fakeDirectory {
 		teamMembers:  make(map[string][]string),
 		users:        make(map[string]taskapp.User),
 		userClasses:  make(map[string]taskapp.UserClasses),
+		studentIDs:   make(map[string]*string),
 	}
 }
 
@@ -100,6 +102,18 @@ func (d *fakeDirectory) GetUsersByIDs(_ context.Context, userIDs []string) ([]ta
 		}
 	}
 	return users, nil
+}
+
+func (d *fakeDirectory) GetStudentIDsByUserIDs(_ context.Context, userIDs []string) (map[string]*string, error) {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	out := make(map[string]*string, len(userIDs))
+	for _, userID := range userIDs {
+		if value, ok := d.studentIDs[userID]; ok {
+			out[userID] = value
+		}
+	}
+	return out, nil
 }
 
 // mutations below simulate 转班/退队 after an archive.
@@ -189,19 +203,20 @@ func newTaskStack(t *testing.T, now time.Time) *taskStack {
 	src := func(ctx context.Context) taskdb.DBTX { return database.Querier(ctx) }
 	checks := taskrepo.NewCheckRepo(src)
 	service := taskapp.New(taskapp.Deps{
-		Tasks:    taskrepo.NewTaskRepo(src),
-		Items:    taskrepo.NewItemRepo(src),
-		Targets:  taskrepo.NewTargetRepo(src),
-		Checks:   checks,
-		Archives: taskrepo.NewArchiveRepo(src),
-		Judge:    taskapp.NewJudge(checks, module.TaskJudge),
-		Classes:  org,
-		Teams:    org,
-		Users:    org,
-		Tx:       database,
-		Clock:    clk,
-		IDs:      taskIDs{gen: generator},
-		Logger:   logger,
+		Tasks:      taskrepo.NewTaskRepo(src),
+		Items:      taskrepo.NewItemRepo(src),
+		Targets:    taskrepo.NewTargetRepo(src),
+		Checks:     checks,
+		Archives:   taskrepo.NewArchiveRepo(src),
+		Judge:      taskapp.NewJudge(checks, module.TaskJudge),
+		Classes:    org,
+		Teams:      org,
+		Users:      org,
+		StudentIDs: org,
+		Tx:         database,
+		Clock:      clk,
+		IDs:        taskIDs{gen: generator},
+		Logger:     logger,
 	})
 	return &taskStack{DB: database, Pool: database.Pool(), Org: org, Service: service, Clock: clk, OJD: module}
 }

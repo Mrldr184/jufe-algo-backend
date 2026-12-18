@@ -247,6 +247,25 @@ func (r *UserRepo) UsersByIDs(ctx context.Context, ids []uuid.UUID) ([]app.UserS
 	return summaries, nil
 }
 
+// UsersStudentIDs maps existing non-deleted user ids to their student numbers in
+// one query. It deliberately carries PII for staff-only views (TASK progress) and
+// is separate from UsersByIDs, whose public projection never includes it. A NULL
+// student_id is returned as a nil value; unknown or soft-deleted ids are absent.
+func (r *UserRepo) UsersStudentIDs(ctx context.Context, ids []uuid.UUID) (map[string]*string, error) {
+	result := make(map[string]*string, len(ids))
+	if len(ids) == 0 {
+		return result, nil
+	}
+	rows, err := r.queriesFor(ctx).GetUsersStudentIDs(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("iam: load users student ids: %w", err)
+	}
+	for _, row := range rows {
+		result[row.ID.String()] = textOrNil(row.StudentID)
+	}
+	return result, nil
+}
+
 // escapeLike keeps an admin keyword literal inside the SQL ILIKE pattern.
 //
 // "%" and "_" are LIKE wildcards: without escaping, searching "2202_1" would also

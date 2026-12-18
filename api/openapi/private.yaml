@@ -1961,7 +1961,7 @@ paths:
         成员进度：每成员 done/total/percent 与逐题项明细（items，供教师端人工确认矩阵）。
         ACTIVE 按当前 targets 实时解析成员（仅 status=ACTIVE 用户）并实时判定；
         ARCHIVED 只读归档快照（from_snapshot=true，成员与确认状态冻结）。
-        权限：创建者/staff，以及该任务的成员（学生可读自己参与的任务进度；响应不含学号/邮箱）。
+        权限：创建者/staff，以及该任务的成员（学生可读自己参与的任务进度）；成员行 student_id 仅 staff 可见，其他调用为 null；不返回邮箱。
       responses:
         '200':
           description: 成员进度

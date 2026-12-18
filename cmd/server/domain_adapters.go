@@ -206,6 +206,7 @@ func (p *deferredPurger) DeleteUserData(ctx context.Context, userID string) erro
 var (
 	_ ojdataapp.ClassMemberSource = orgClassMembers{}
 	_ taskapp.TeamDirectory       = taskTeamDirectory{}
+	_ taskapp.StudentIDDirectory  = (*iamapp.Reader)(nil)
 	_ ojdataapp.TeamLookup        = ojdTeamLookup{}
 	_ iamapp.Purger               = (*deferredPurger)(nil)
 	_ iamapp.Purger               = (*orgapp.Purger)(nil)

@@ -131,6 +131,7 @@ func progressOf(view taskapp.TaskProgressView) privateapi.TaskProgress {
 		}
 		members = append(members, privateapi.TaskProgressMember{
 			UserId: mustUUID(member.UserID), Username: member.Username, Name: member.Name,
+			StudentId: member.StudentID,
 			ClassName: optionalString(member.ClassName), TeamName: optionalString(member.TeamName),
 			Done: member.Done, Total: member.Total, Percent: member.Percent,
 			Completed: member.Completed, Items: items,
