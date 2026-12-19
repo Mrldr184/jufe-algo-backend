@@ -5,8 +5,6 @@ package http
 import (
 	"context"
 	"fmt"
-	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -17,7 +15,6 @@ import (
 	"jufe-algo/internal/ojdata/app"
 	"jufe-algo/internal/ojdata/internal/domain"
 	"jufe-algo/internal/platform/httpkit"
-	"jufe-algo/internal/platform/problem"
 )
 
 // GetRankings implements GET /api/rankings (read-model snapshot).
@@ -82,8 +79,12 @@ func (h *Handler) GetContests(ctx context.Context, request privateapi.GetContest
 	if request.Params.Limit != nil {
 		query.Limit = *request.Params.Limit
 	}
-	if request.Params.Cursor != nil && *request.Params.Cursor != "" {
-		cursor, err := decodeContestCursor(*request.Params.Cursor, h.now())
+	rawCursor := ""
+	if request.Params.Cursor != nil {
+		rawCursor = *request.Params.Cursor
+	}
+	if rawCursor != "" {
+		cursor, err := decodeContestCursor(rawCursor, h.now())
 		if err != nil {
 			return nil, err
 		}
@@ -94,9 +95,10 @@ func (h *Handler) GetContests(ctx context.Context, request privateapi.GetContest
 		return nil, err
 	}
 	result := privateapi.ContestsPage{Items: mapContests(page.Items),
-		Self: contestPath(query), First: contestFirstPath(query), Last: contestFirstPath(query)}
+		Self: contestPath(query, rawCursor), First: contestFirstPath(query), Last: contestFirstPath(query)}
 	if len(page.Items) == query.Limit {
-		result.Next = contestNextLink(query, page.Items[len(page.Items)-1].Row, h.now())
+		last := page.Items[len(page.Items)-1]
+		result.Next = contestNextLink(query, last, page.Snapshot, h.now())
 	}
 	return privateapi.GetContests200JSONResponse(result), nil
 }
@@ -137,8 +139,12 @@ func (h *Handler) GetContestCalendar(ctx context.Context, request privateapi.Get
 	if request.Params.Phase != nil {
 		view.Phase = strings.ToUpper(string(*request.Params.Phase))
 	}
-	if request.Params.Cursor != nil && *request.Params.Cursor != "" {
-		cursor, err := decodeCalendarCursor(*request.Params.Cursor, h.now())
+	rawCursor := ""
+	if request.Params.Cursor != nil {
+		rawCursor = *request.Params.Cursor
+	}
+	if rawCursor != "" {
+		cursor, err := decodeCalendarCursor(rawCursor, h.now())
 		if err != nil {
 			return nil, err
 		}
@@ -148,101 +154,12 @@ func (h *Handler) GetContestCalendar(ctx context.Context, request privateapi.Get
 	if err != nil {
 		return nil, err
 	}
-	result := privateapi.ContestCalendarPage{Items: mapCalendar(page.Items, h.now()),
-		Self: calendarPath(view), First: calendarFirstPath(view), Last: calendarFirstPath(view)}
+	result := privateapi.ContestCalendarPage{Items: mapCalendar(page.Items, page.Snapshot),
+		Self: calendarPath(view, rawCursor), First: calendarFirstPath(view), Last: calendarFirstPath(view)}
 	if len(page.Items) == view.Limit {
-		result.Next = calendarNextLink(view, page.Items[len(page.Items)-1], h.now())
+		result.Next = calendarNextLink(view, page.Items[len(page.Items)-1], page.Snapshot, h.now())
 	}
 	return privateapi.GetContestCalendar200JSONResponse(result), nil
-}
-
-// ── cursor codecs ────────────────────────────────────────────────────
-
-func encodeCursorKey(key string, now time.Time) *string {
-	encoded, err := httpkit.EncodeCursor(key, now.Add(httpkit.DefaultCursorTTL))
-	if err != nil {
-		return nil
-	}
-	return &encoded
-}
-
-func decodeContestCursor(raw string, now time.Time) (*app.ContestCursor, error) {
-	cursor, err := httpkit.DecodeCursor(raw, now)
-	if err != nil {
-		return nil, err
-	}
-	parts := strings.SplitN(cursor.Key, "|", 2)
-	if len(parts) != 2 {
-		return nil, problem.ErrInvalid("参数 cursor 不合法。")
-	}
-	startAt, err := time.Parse(time.RFC3339Nano, parts[0])
-	if err != nil {
-		return nil, problem.ErrInvalid("参数 cursor 不合法。")
-	}
-	if _, err := uuid.Parse(parts[1]); err != nil {
-		return nil, problem.ErrInvalid("参数 cursor 不合法。")
-	}
-	return &app.ContestCursor{StartAt: startAt, ID: parts[1]}, nil
-}
-
-func decodeCalendarCursor(raw string, now time.Time) (*app.CalendarCursor, error) {
-	cursor, err := httpkit.DecodeCursor(raw, now)
-	if err != nil {
-		return nil, err
-	}
-	parts := strings.SplitN(cursor.Key, "|", 3)
-	if len(parts) != 3 {
-		return nil, problem.ErrInvalid("参数 cursor 不合法。")
-	}
-	startAt, err := time.Parse(time.RFC3339Nano, parts[0])
-	if err != nil {
-		return nil, problem.ErrInvalid("参数 cursor 不合法。")
-	}
-	return &app.CalendarCursor{StartAt: startAt, Platform: parts[1], ExternalID: parts[2]}, nil
-}
-
-// ── link helpers ─────────────────────────────────────────────────────
-
-func contestPath(query app.ContestQuery) string {
-	values := url.Values{}
-	values.Set("limit", strconv.Itoa(query.Limit))
-	values.Set("user_id", query.UserID)
-	return "/api/contests?" + values.Encode()
-}
-
-func contestFirstPath(query app.ContestQuery) string { return contestPath(query) }
-
-func contestNextLink(query app.ContestQuery, last app.ContestRow, now time.Time) *string {
-	cursor := encodeCursorKey(last.StartAt.UTC().Format(time.RFC3339Nano)+"|"+last.ID, now)
-	if cursor == nil {
-		return nil
-	}
-	values := url.Values{}
-	values.Set("limit", strconv.Itoa(query.Limit))
-	values.Set("cursor", *cursor)
-	link := "/api/contests?" + values.Encode()
-	return &link
-}
-
-func calendarPath(view app.CalendarQueryView) string {
-	values := url.Values{}
-	values.Set("limit", strconv.Itoa(view.Limit))
-	return "/api/contest-calendar?" + values.Encode()
-}
-
-func calendarFirstPath(view app.CalendarQueryView) string { return calendarPath(view) }
-
-func calendarNextLink(view app.CalendarQueryView, last app.CalendarEntry, now time.Time) *string {
-	key := last.StartAt.UTC().Format(time.RFC3339Nano) + "|" + last.Platform + "|" + last.ExternalContestID
-	cursor := encodeCursorKey(key, now)
-	if cursor == nil {
-		return nil
-	}
-	values := url.Values{}
-	values.Set("limit", strconv.Itoa(view.Limit))
-	values.Set("cursor", *cursor)
-	link := "/api/contest-calendar?" + values.Encode()
-	return &link
 }
 
 func scopeOf(query app.RankingQuery) string {

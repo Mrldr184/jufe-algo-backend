@@ -1143,7 +1143,11 @@ paths:
       operationId: getContests
       tags: [statistics]
       summary: 参赛记录列表
-      description: 本人或 staff 可查（《权限与可见性》）；按 start_at 倒序 keyset 分页；phase 为计算值（不落库）。
+      description: |
+        本人或 staff 可查（《权限与可见性》）。未结束（含进行中与未开始）在前，组内按 start_at 升序；
+        已结束在后，组内按 start_at 降序；start_at 相同则未结束按 id 升序、已结束按 id 降序。
+        phase 为按首访快照时刻计算的值（不落库）。keyset 游标不透明，携带首访快照与所在桶；
+        续页沿用同一快照；旧格式、损坏或过期的游标返回 400 INVALID_ARGUMENT。
       parameters:
         - name: limit
           in: query
@@ -1234,7 +1238,10 @@ paths:
       description: |
         平台赛历（ojdata.contest_calendar；只 upsert 不删，过期行保留）。
         **分页统一用 keyset 游标**（不沿用 v1 的 limit/offset：契约统一 opaque cursor，避免深分页与总数扫描）；
-        排序 start_at ASC，并列 (platform, external_contest_id)。缺省区间 now-7d..now+30d。
+        未结束（含进行中与未开始）在前，组内按 (start_at, platform, external_contest_id) 升序；
+        已结束在后，组内按同一三元组降序。缺省区间以首访快照时刻为 now 的 now-7d..now+30d。
+        排序与 phase 过滤以首访快照时刻为准，续页游标携带首访快照与所在桶；
+        旧格式、损坏或过期的游标返回 400 INVALID_ARGUMENT。
       parameters:
         - name: from
           in: query

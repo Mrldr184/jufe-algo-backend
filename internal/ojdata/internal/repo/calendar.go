@@ -16,15 +16,19 @@ import (
 
 // ── calendar ─────────────────────────────────────────────────────────
 
-// ListCalendar returns the keyset page ordered by (start_at, platform, id).
-func (r *Repo) ListCalendar(ctx context.Context, query app.CalendarQuery, now time.Time) ([]app.CalendarEntry, error) {
+// ListCalendar returns the keyset page in C0 order: the not-finished bucket by
+// (start_at, platform, external id) ascending, then the finished bucket by the
+// same triple descending. snapshot drives the bucket and phase filter.
+func (r *Repo) ListCalendar(ctx context.Context, query app.CalendarQuery, snapshot time.Time) ([]app.CalendarEntry, error) {
 	params := ojdatarepo.ListCalendarParams{FromAt: query.From.UTC(), ToAt: query.To.UTC(),
 		Platform: optionalText(query.Platform), Phase: optionalText(query.Phase),
-		NowAt: now.UTC(), RowLimit: int32(query.Limit)}
+		NowAt: snapshot.UTC(), RowLimit: int32(query.Limit)}
 	if query.After != nil {
-		params.CursorStartAt = &query.After.StartAt
-		params.CursorPlatform = optionalText(query.After.Platform)
-		params.CursorExternalID = optionalText(query.After.ExternalID)
+		startAt := query.After.StartAt.UTC()
+		params.CursorStartAt = &startAt
+		params.CursorPlatform = pgtype.Text{String: query.After.Platform, Valid: true}
+		params.CursorExternalID = pgtype.Text{String: query.After.ExternalID, Valid: true}
+		params.CursorFinished = pgtype.Bool{Bool: query.After.Finished, Valid: true}
 	}
 	rows, err := r.queriesFor(ctx).ListCalendar(ctx, params)
 	if err != nil {

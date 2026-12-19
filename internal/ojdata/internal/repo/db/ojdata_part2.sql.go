@@ -341,34 +341,53 @@ func (q *Queries) ListActiveTeamIDs(ctx context.Context) ([]uuid.UUID, error) {
 }
 
 const listCalendar = `-- name: ListCalendar :many
-SELECT id, platform, external_contest_id, title, url, start_at, duration_seconds, end_at,
-       rule_type, kind, source, last_seen_at
-FROM ojdata.contest_calendar
-WHERE start_at >= $1::timestamptz
-  AND start_at <= $2::timestamptz
-  AND ($3::text IS NULL OR platform = $3::text)
-  AND ($4::text IS NULL
-       OR ($4::text = 'UPCOMING' AND start_at > $5::timestamptz)
-       OR ($4::text = 'RUNNING' AND start_at <= $5::timestamptz
-           AND end_at >= $5::timestamptz)
-       OR ($4::text = 'FINISHED' AND end_at < $5::timestamptz))
-  AND ($6::timestamptz IS NULL
-       OR (start_at, platform, external_contest_id) >
-          ($6::timestamptz, $7::text, $8::text))
-ORDER BY start_at ASC, platform ASC, external_contest_id ASC
-LIMIT $9
+WITH bucket AS (
+    SELECT id, platform, external_contest_id, title, url, start_at, duration_seconds, end_at,
+           rule_type, kind, source, last_seen_at,
+           (end_at < $6::timestamptz) AS finished
+    FROM ojdata.contest_calendar
+    WHERE start_at >= $7::timestamptz
+      AND start_at <= $8::timestamptz
+      AND ($9::text IS NULL OR platform = $9::text)
+      AND ($10::text IS NULL
+           OR ($10::text = 'UPCOMING' AND start_at > $6::timestamptz)
+           OR ($10::text = 'RUNNING' AND start_at <= $6::timestamptz
+               AND end_at >= $6::timestamptz)
+           OR ($10::text = 'FINISHED' AND end_at < $6::timestamptz))
+)
+SELECT b.id, b.platform, b.external_contest_id, b.title, b.url, b.start_at, b.duration_seconds,
+       b.end_at, b.rule_type, b.kind, b.source, b.last_seen_at
+FROM bucket b
+WHERE $1::boolean IS NULL
+   OR b.finished > $1::boolean
+   OR (b.finished = $1::boolean
+       AND ((NOT b.finished
+             AND (b.start_at, b.platform, b.external_contest_id) >
+                 ($2::timestamptz, $3::text, $4::text))
+            OR (b.finished
+                AND (b.start_at, b.platform, b.external_contest_id) <
+                    ($2::timestamptz, $3::text, $4::text))))
+ORDER BY b.finished ASC,
+         CASE WHEN NOT b.finished THEN b.start_at END ASC NULLS LAST,
+         CASE WHEN NOT b.finished THEN b.platform END ASC NULLS LAST,
+         CASE WHEN NOT b.finished THEN b.external_contest_id END ASC NULLS LAST,
+         CASE WHEN b.finished THEN b.start_at END DESC NULLS LAST,
+         CASE WHEN b.finished THEN b.platform END DESC NULLS LAST,
+         CASE WHEN b.finished THEN b.external_contest_id END DESC NULLS LAST
+LIMIT $5
 `
 
 type ListCalendarParams struct {
-	FromAt           time.Time   `json:"from_at"`
-	ToAt             time.Time   `json:"to_at"`
-	Platform         pgtype.Text `json:"platform"`
-	Phase            pgtype.Text `json:"phase"`
-	NowAt            time.Time   `json:"now_at"`
+	CursorFinished   pgtype.Bool `json:"cursor_finished"`
 	CursorStartAt    *time.Time  `json:"cursor_start_at"`
 	CursorPlatform   pgtype.Text `json:"cursor_platform"`
 	CursorExternalID pgtype.Text `json:"cursor_external_id"`
 	RowLimit         int32       `json:"row_limit"`
+	NowAt            time.Time   `json:"now_at"`
+	FromAt           time.Time   `json:"from_at"`
+	ToAt             time.Time   `json:"to_at"`
+	Platform         pgtype.Text `json:"platform"`
+	Phase            pgtype.Text `json:"phase"`
 }
 
 type ListCalendarRow struct {
@@ -386,17 +405,20 @@ type ListCalendarRow struct {
 	LastSeenAt        time.Time `json:"last_seen_at"`
 }
 
+// 未结束桶（含 RUNNING/UPCOMING）在前、三元组 ASC；已结束桶在后、三元组 DESC。
+// 桶、phase 过滤与排序键方向都钉在首访快照 now_at 上。
 func (q *Queries) ListCalendar(ctx context.Context, arg ListCalendarParams) ([]ListCalendarRow, error) {
 	rows, err := q.db.Query(ctx, listCalendar,
-		arg.FromAt,
-		arg.ToAt,
-		arg.Platform,
-		arg.Phase,
-		arg.NowAt,
+		arg.CursorFinished,
 		arg.CursorStartAt,
 		arg.CursorPlatform,
 		arg.CursorExternalID,
 		arg.RowLimit,
+		arg.NowAt,
+		arg.FromAt,
+		arg.ToAt,
+		arg.Platform,
+		arg.Phase,
 	)
 	if err != nil {
 		return nil, err
@@ -430,30 +452,46 @@ func (q *Queries) ListCalendar(ctx context.Context, arg ListCalendarParams) ([]L
 }
 
 const listContests = `-- name: ListContests :many
-SELECT c.id, c.platform, c.external_contest_id, c.name, c.url, c.start_at, c.end_at,
-       c.total_count, p.rank, p.ac_count
-FROM ojdata.contests c
-LEFT JOIN ojdata.contest_participations p ON p.contest_id = c.id AND p.user_id = $1::uuid
-WHERE ($2::text IS NULL OR c.platform = $2::text)
-  AND ($3::text IS NULL
-       OR ($3::text = 'UPCOMING' AND c.start_at > $4::timestamptz)
-       OR ($3::text = 'RUNNING' AND c.start_at <= $4::timestamptz
-           AND (c.end_at IS NULL OR c.end_at >= $4::timestamptz))
-       OR ($3::text = 'FINISHED' AND c.end_at IS NOT NULL AND c.end_at < $4::timestamptz))
-  AND ($5::timestamptz IS NULL
-       OR (c.start_at, c.id) < ($5::timestamptz, $6::uuid))
-ORDER BY c.start_at DESC, c.id DESC
-LIMIT $7
+WITH bucket AS (
+    SELECT c.id, c.platform, c.external_contest_id, c.name, c.url, c.start_at, c.end_at,
+           c.total_count, p.rank, p.ac_count,
+           (c.end_at IS NOT NULL AND c.end_at < $5::timestamptz) AS finished
+    FROM ojdata.contests c
+    LEFT JOIN ojdata.contest_participations p ON p.contest_id = c.id AND p.user_id = $6::uuid
+    WHERE ($7::text IS NULL OR c.platform = $7::text)
+      AND ($8::text IS NULL
+           OR ($8::text = 'UPCOMING' AND c.start_at > $5::timestamptz)
+           OR ($8::text = 'RUNNING' AND c.start_at <= $5::timestamptz
+               AND (c.end_at IS NULL OR c.end_at >= $5::timestamptz))
+           OR ($8::text = 'FINISHED' AND c.end_at IS NOT NULL AND c.end_at < $5::timestamptz))
+)
+SELECT b.id, b.platform, b.external_contest_id, b.name, b.url, b.start_at, b.end_at,
+       b.total_count, b.rank, b.ac_count
+FROM bucket b
+WHERE $1::boolean IS NULL
+   OR b.finished > $1::boolean
+   OR (b.finished = $1::boolean
+       AND ((NOT b.finished
+             AND (b.start_at, b.id) > ($2::timestamptz, $3::uuid))
+            OR (b.finished
+                AND (b.start_at, b.id) < ($2::timestamptz, $3::uuid))))
+ORDER BY b.finished ASC,
+         CASE WHEN NOT b.finished THEN b.start_at END ASC NULLS LAST,
+         CASE WHEN NOT b.finished THEN b.id END ASC NULLS LAST,
+         CASE WHEN b.finished THEN b.start_at END DESC NULLS LAST,
+         CASE WHEN b.finished THEN b.id END DESC NULLS LAST
+LIMIT $4
 `
 
 type ListContestsParams struct {
-	UserID        uuid.UUID   `json:"user_id"`
-	Platform      pgtype.Text `json:"platform"`
-	Phase         pgtype.Text `json:"phase"`
-	NowAt         time.Time   `json:"now_at"`
-	CursorStartAt *time.Time  `json:"cursor_start_at"`
-	CursorID      *uuid.UUID  `json:"cursor_id"`
-	RowLimit      int32       `json:"row_limit"`
+	CursorFinished pgtype.Bool `json:"cursor_finished"`
+	CursorStartAt  *time.Time  `json:"cursor_start_at"`
+	CursorID       *uuid.UUID  `json:"cursor_id"`
+	RowLimit       int32       `json:"row_limit"`
+	NowAt          time.Time   `json:"now_at"`
+	UserID         uuid.UUID   `json:"user_id"`
+	Platform       pgtype.Text `json:"platform"`
+	Phase          pgtype.Text `json:"phase"`
 }
 
 type ListContestsRow struct {
@@ -470,15 +508,18 @@ type ListContestsRow struct {
 }
 
 // ── 比赛列表 / 站内榜 ─────────────────────────────────────────────────
+// 未结束桶（含 RUNNING/UPCOMING）在前、start_at ASC；已结束桶在后、start_at DESC。
+// finished 与 phase 过滤都由调用方传入的首访快照 now_at 判定（不是数据库 clock）。
 func (q *Queries) ListContests(ctx context.Context, arg ListContestsParams) ([]ListContestsRow, error) {
 	rows, err := q.db.Query(ctx, listContests,
-		arg.UserID,
-		arg.Platform,
-		arg.Phase,
-		arg.NowAt,
+		arg.CursorFinished,
 		arg.CursorStartAt,
 		arg.CursorID,
 		arg.RowLimit,
+		arg.NowAt,
+		arg.UserID,
+		arg.Platform,
+		arg.Phase,
 	)
 	if err != nil {
 		return nil, err

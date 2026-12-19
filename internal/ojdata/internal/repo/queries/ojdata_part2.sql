@@ -249,19 +249,36 @@ DELETE FROM ojdata.ranking_snapshots WHERE expires_at <= sqlc.arg(now_at)::times
 
 -- ── 比赛列表 / 站内榜 ─────────────────────────────────────────────────
 -- name: ListContests :many
-SELECT c.id, c.platform, c.external_contest_id, c.name, c.url, c.start_at, c.end_at,
-       c.total_count, p.rank, p.ac_count
-FROM ojdata.contests c
-LEFT JOIN ojdata.contest_participations p ON p.contest_id = c.id AND p.user_id = sqlc.arg(user_id)::uuid
-WHERE (sqlc.narg(platform)::text IS NULL OR c.platform = sqlc.narg(platform)::text)
-  AND (sqlc.narg(phase)::text IS NULL
-       OR (sqlc.narg(phase)::text = 'UPCOMING' AND c.start_at > sqlc.arg(now_at)::timestamptz)
-       OR (sqlc.narg(phase)::text = 'RUNNING' AND c.start_at <= sqlc.arg(now_at)::timestamptz
-           AND (c.end_at IS NULL OR c.end_at >= sqlc.arg(now_at)::timestamptz))
-       OR (sqlc.narg(phase)::text = 'FINISHED' AND c.end_at IS NOT NULL AND c.end_at < sqlc.arg(now_at)::timestamptz))
-  AND (sqlc.narg(cursor_start_at)::timestamptz IS NULL
-       OR (c.start_at, c.id) < (sqlc.narg(cursor_start_at)::timestamptz, sqlc.narg(cursor_id)::uuid))
-ORDER BY c.start_at DESC, c.id DESC
+-- 未结束桶（含 RUNNING/UPCOMING）在前、start_at ASC；已结束桶在后、start_at DESC。
+-- finished 与 phase 过滤都由调用方传入的首访快照 now_at 判定（不是数据库 clock）。
+WITH bucket AS (
+    SELECT c.id, c.platform, c.external_contest_id, c.name, c.url, c.start_at, c.end_at,
+           c.total_count, p.rank, p.ac_count,
+           (c.end_at IS NOT NULL AND c.end_at < sqlc.arg(now_at)::timestamptz) AS finished
+    FROM ojdata.contests c
+    LEFT JOIN ojdata.contest_participations p ON p.contest_id = c.id AND p.user_id = sqlc.arg(user_id)::uuid
+    WHERE (sqlc.narg(platform)::text IS NULL OR c.platform = sqlc.narg(platform)::text)
+      AND (sqlc.narg(phase)::text IS NULL
+           OR (sqlc.narg(phase)::text = 'UPCOMING' AND c.start_at > sqlc.arg(now_at)::timestamptz)
+           OR (sqlc.narg(phase)::text = 'RUNNING' AND c.start_at <= sqlc.arg(now_at)::timestamptz
+               AND (c.end_at IS NULL OR c.end_at >= sqlc.arg(now_at)::timestamptz))
+           OR (sqlc.narg(phase)::text = 'FINISHED' AND c.end_at IS NOT NULL AND c.end_at < sqlc.arg(now_at)::timestamptz))
+)
+SELECT b.id, b.platform, b.external_contest_id, b.name, b.url, b.start_at, b.end_at,
+       b.total_count, b.rank, b.ac_count
+FROM bucket b
+WHERE sqlc.narg(cursor_finished)::boolean IS NULL
+   OR b.finished > sqlc.narg(cursor_finished)::boolean
+   OR (b.finished = sqlc.narg(cursor_finished)::boolean
+       AND ((NOT b.finished
+             AND (b.start_at, b.id) > (sqlc.narg(cursor_start_at)::timestamptz, sqlc.narg(cursor_id)::uuid))
+            OR (b.finished
+                AND (b.start_at, b.id) < (sqlc.narg(cursor_start_at)::timestamptz, sqlc.narg(cursor_id)::uuid))))
+ORDER BY b.finished ASC,
+         CASE WHEN NOT b.finished THEN b.start_at END ASC NULLS LAST,
+         CASE WHEN NOT b.finished THEN b.id END ASC NULLS LAST,
+         CASE WHEN b.finished THEN b.start_at END DESC NULLS LAST,
+         CASE WHEN b.finished THEN b.id END DESC NULLS LAST
 LIMIT sqlc.arg(row_limit);
 
 -- name: GetContest :one
@@ -311,19 +328,39 @@ INSERT INTO ojdata.contest_calendar (
     last_seen_at = EXCLUDED.last_seen_at;
 
 -- name: ListCalendar :many
-SELECT id, platform, external_contest_id, title, url, start_at, duration_seconds, end_at,
-       rule_type, kind, source, last_seen_at
-FROM ojdata.contest_calendar
-WHERE start_at >= sqlc.arg(from_at)::timestamptz
-  AND start_at <= sqlc.arg(to_at)::timestamptz
-  AND (sqlc.narg(platform)::text IS NULL OR platform = sqlc.narg(platform)::text)
-  AND (sqlc.narg(phase)::text IS NULL
-       OR (sqlc.narg(phase)::text = 'UPCOMING' AND start_at > sqlc.arg(now_at)::timestamptz)
-       OR (sqlc.narg(phase)::text = 'RUNNING' AND start_at <= sqlc.arg(now_at)::timestamptz
-           AND end_at >= sqlc.arg(now_at)::timestamptz)
-       OR (sqlc.narg(phase)::text = 'FINISHED' AND end_at < sqlc.arg(now_at)::timestamptz))
-  AND (sqlc.narg(cursor_start_at)::timestamptz IS NULL
-       OR (start_at, platform, external_contest_id) >
-          (sqlc.narg(cursor_start_at)::timestamptz, sqlc.narg(cursor_platform)::text, sqlc.narg(cursor_external_id)::text))
-ORDER BY start_at ASC, platform ASC, external_contest_id ASC
+-- 未结束桶（含 RUNNING/UPCOMING）在前、三元组 ASC；已结束桶在后、三元组 DESC。
+-- 桶、phase 过滤与排序键方向都钉在首访快照 now_at 上。
+WITH bucket AS (
+    SELECT id, platform, external_contest_id, title, url, start_at, duration_seconds, end_at,
+           rule_type, kind, source, last_seen_at,
+           (end_at < sqlc.arg(now_at)::timestamptz) AS finished
+    FROM ojdata.contest_calendar
+    WHERE start_at >= sqlc.arg(from_at)::timestamptz
+      AND start_at <= sqlc.arg(to_at)::timestamptz
+      AND (sqlc.narg(platform)::text IS NULL OR platform = sqlc.narg(platform)::text)
+      AND (sqlc.narg(phase)::text IS NULL
+           OR (sqlc.narg(phase)::text = 'UPCOMING' AND start_at > sqlc.arg(now_at)::timestamptz)
+           OR (sqlc.narg(phase)::text = 'RUNNING' AND start_at <= sqlc.arg(now_at)::timestamptz
+               AND end_at >= sqlc.arg(now_at)::timestamptz)
+           OR (sqlc.narg(phase)::text = 'FINISHED' AND end_at < sqlc.arg(now_at)::timestamptz))
+)
+SELECT b.id, b.platform, b.external_contest_id, b.title, b.url, b.start_at, b.duration_seconds,
+       b.end_at, b.rule_type, b.kind, b.source, b.last_seen_at
+FROM bucket b
+WHERE sqlc.narg(cursor_finished)::boolean IS NULL
+   OR b.finished > sqlc.narg(cursor_finished)::boolean
+   OR (b.finished = sqlc.narg(cursor_finished)::boolean
+       AND ((NOT b.finished
+             AND (b.start_at, b.platform, b.external_contest_id) >
+                 (sqlc.narg(cursor_start_at)::timestamptz, sqlc.narg(cursor_platform)::text, sqlc.narg(cursor_external_id)::text))
+            OR (b.finished
+                AND (b.start_at, b.platform, b.external_contest_id) <
+                    (sqlc.narg(cursor_start_at)::timestamptz, sqlc.narg(cursor_platform)::text, sqlc.narg(cursor_external_id)::text))))
+ORDER BY b.finished ASC,
+         CASE WHEN NOT b.finished THEN b.start_at END ASC NULLS LAST,
+         CASE WHEN NOT b.finished THEN b.platform END ASC NULLS LAST,
+         CASE WHEN NOT b.finished THEN b.external_contest_id END ASC NULLS LAST,
+         CASE WHEN b.finished THEN b.start_at END DESC NULLS LAST,
+         CASE WHEN b.finished THEN b.platform END DESC NULLS LAST,
+         CASE WHEN b.finished THEN b.external_contest_id END DESC NULLS LAST
 LIMIT sqlc.arg(row_limit);
