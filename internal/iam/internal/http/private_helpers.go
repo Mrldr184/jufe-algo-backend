@@ -91,15 +91,21 @@ func visibleUser(actor authz.Principal, user app.User) privateapi.User {
 	return result
 }
 
-// userDetail adds the current classes (org.memberships projection) for the
-// profile page. A missing class directory in tests yields two nulls.
+// userDetail adds the current classes (org.memberships projection) and the public
+// OJ accounts for the profile page. Missing directories in partial test wiring
+// yield two null classes and an empty oj_accounts array.
 func (h *PrivateHandler) userDetail(ctx context.Context, actor authz.Principal, user app.User) (privateapi.UserDetail, error) {
 	base := visibleUser(actor, user)
 	detail := privateapi.UserDetail{
 		Id: base.Id, Username: base.Username, Name: base.Name, Role: base.Role,
 		Status: base.Status, StudentId: base.StudentId, AvatarUrl: base.AvatarUrl,
-		CreatedAt: base.CreatedAt,
+		CreatedAt: base.CreatedAt, OjAccounts: []privateapi.UserOJAccount{},
 	}
+	accounts, err := h.userOJAccounts(ctx, user.ID)
+	if err != nil {
+		return privateapi.UserDetail{}, err
+	}
+	detail.OjAccounts = accounts
 	if h.classes == nil {
 		return detail, nil
 	}
@@ -110,6 +116,26 @@ func (h *PrivateHandler) userDetail(ctx context.Context, actor authz.Principal, 
 	detail.AdminClass = toAPIClassRef(admin)
 	detail.ElectiveClass = toAPIClassRef(elective)
 	return detail, nil
+}
+
+// userOJAccounts maps OJI's public projection. A nil directory (partial test
+// wiring) or a user without bindings yields a non-nil empty array, never null.
+func (h *PrivateHandler) userOJAccounts(ctx context.Context, userID string) ([]privateapi.UserOJAccount, error) {
+	out := make([]privateapi.UserOJAccount, 0)
+	if h.ojAccounts == nil {
+		return out, nil
+	}
+	accounts, err := h.ojAccounts.ListUserOJAccounts(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	for _, account := range accounts {
+		out = append(out, privateapi.UserOJAccount{
+			Platform: privateapi.Platform(account.Platform),
+			Username: account.Username,
+		})
+	}
+	return out, nil
 }
 
 // toAPIClassRef maps one class reference; nil stays nil (JSON null).

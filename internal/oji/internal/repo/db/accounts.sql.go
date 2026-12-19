@@ -243,6 +243,38 @@ func (q *Queries) ListPlatformAccountsByUser(ctx context.Context, userID uuid.UU
 	return items, nil
 }
 
+const listPlatformHandlesByUser = `-- name: ListPlatformHandlesByUser :many
+SELECT platform, username FROM oj.platform_accounts
+WHERE user_id = $1::uuid
+ORDER BY platform
+`
+
+type ListPlatformHandlesByUserRow struct {
+	Platform string `json:"platform"`
+	Username string `json:"username"`
+}
+
+// ListPlatformHandlesByUser 返回用户主页公开展示的平台与用户名（只读；无绑定返回空集）。
+func (q *Queries) ListPlatformHandlesByUser(ctx context.Context, userID uuid.UUID) ([]ListPlatformHandlesByUserRow, error) {
+	rows, err := q.db.Query(ctx, listPlatformHandlesByUser, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPlatformHandlesByUserRow{}
+	for rows.Next() {
+		var i ListPlatformHandlesByUserRow
+		if err := rows.Scan(&i.Platform, &i.Username); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const markPendingFullSync = `-- name: MarkPendingFullSync :exec
 UPDATE oj.sync_states
 SET pending_full_sync = TRUE,

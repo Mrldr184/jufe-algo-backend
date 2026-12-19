@@ -12,6 +12,12 @@ SELECT * FROM oj.platform_accounts WHERE id = sqlc.arg(id)::uuid;
 -- name: ListPlatformAccountsByUser :many
 SELECT * FROM oj.platform_accounts WHERE user_id = sqlc.arg(user_id)::uuid ORDER BY platform;
 
+-- ListPlatformHandlesByUser 返回用户主页公开展示的平台与用户名（只读；无绑定返回空集）。
+-- name: ListPlatformHandlesByUser :many
+SELECT platform, username FROM oj.platform_accounts
+WHERE user_id = sqlc.arg(user_id)::uuid
+ORDER BY platform;
+
 -- name: GetPlatformAccountByUserPlatform :one
 SELECT * FROM oj.platform_accounts
 WHERE user_id = sqlc.arg(user_id)::uuid AND platform = sqlc.arg(platform)::text;

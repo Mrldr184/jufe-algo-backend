@@ -151,7 +151,7 @@ func New(deps Deps) *Module {
 	syncRepo := ojirepo.NewPluginSyncRepo(deps.DB.Pool())
 	pluginSync := newPluginSyncService(deps, syncRepo)
 
-	reader := app.NewReader(ojirepo.NewSyncStateReader(deps.DB.Pool()), accounts)
+	reader := app.NewReader(ojirepo.NewSyncStateReader(deps.DB.Pool()), accounts, accounts)
 
 	sources := deps.MatrixSources
 	if sources == nil {
