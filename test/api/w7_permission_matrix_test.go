@@ -17,7 +17,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"jufe-algo/internal/platform/authz"
 	"jufe-algo/test/testutil"
 )
 
@@ -101,27 +100,29 @@ func TestW7PermissionMatrixHTTP(t *testing.T) {
 	})
 
 	t.Run("classes.read/write + roster.write", func(t *testing.T) {
-		// be-sec（w7/sec 127f36b）把班级目录改为 staff-only 并给私有路由默认登录门；
-		// 合并前本用例记录现有缺陷，合并后自动按 08 断言（classes.read_staff）。
-		staffOnly := actionInPolicy("classes.read_staff")
+		// 公开总览列班级目录：GET /api/classes 走 classes.read（任意登录角色 200）；
+		// 班级详情/成员仍走 classes.read_staff（学生 403），成员明细不放宽。
 		var resp *http.Response
 		var payload []byte
-		for _, role := range []string{"assistant", "teacher", "admin"} {
-			resp, payload = f.doAs(t, role, http.MethodGet, "/api/classes", nil)
+		for _, role := range []string{"assistant", "teacher", "admin", "leader"} {
+			resp, payload = f.doAs(t, role, http.MethodGet, "/api/classes?status=ACTIVE", nil)
 			requireW4Status(t, resp, payload, http.StatusOK)
 		}
-		resp, payload = f.doAs(t, "leader", http.MethodGet, "/api/classes", nil)
-		if staffOnly {
-			requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
-		} else if resp.StatusCode != http.StatusForbidden {
-			t.Logf("DEFECT: student GET /api/classes = %d, want 403 (be-sec pending)", resp.StatusCode)
+		if resp, _ := f.doAnonymous(t, http.MethodGet, "/api/classes?status=ACTIVE", nil); resp.StatusCode != http.StatusUnauthorized {
+			t.Errorf("anonymous GET /api/classes = %d, want 401 (private route login gate)", resp.StatusCode)
 		}
-		if resp, _ := f.doAnonymous(t, http.MethodGet, "/api/classes", nil); staffOnly {
-			if resp.StatusCode != http.StatusUnauthorized {
-				t.Errorf("anonymous GET /api/classes = %d, want 401 (private route login gate)", resp.StatusCode)
-			}
-		} else if resp.StatusCode != http.StatusUnauthorized {
-			t.Logf("DEFECT: anonymous GET /api/classes = %d (private endpoint must be 401)", resp.StatusCode)
+		for _, path := range []string{
+			"/api/classes/" + f.classA,
+			"/api/classes/" + f.classA + "/members",
+			"/api/classes/" + uuid.NewString(),
+			"/api/classes/" + uuid.NewString() + "/members",
+		} {
+			resp, payload = f.doAs(t, "leader", http.MethodGet, path, nil)
+			requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
+		}
+		for _, role := range []string{"assistant", "teacher", "admin"} {
+			resp, payload = f.doAs(t, role, http.MethodGet, "/api/classes/"+f.classA, nil)
+			requireW4Status(t, resp, payload, http.StatusOK)
 		}
 
 		resp, payload = f.doAs(t, "admin", http.MethodPost, "/api/classes", map[string]any{"type": "ELECTIVE", "name": "W7 权限新班"})
@@ -135,18 +136,16 @@ func TestW7PermissionMatrixHTTP(t *testing.T) {
 		requireW4Status(t, resp, payload, http.StatusOK)
 		resp, payload = f.doAs(t, "leader", http.MethodPatch, "/api/classes/"+newClassID, map[string]any{"name": "越权改名"})
 		requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
+		resp, payload = f.doAs(t, "leader", http.MethodDelete, "/api/classes/"+newClassID, nil)
+		requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
 
-		// 班级成员工读：be-sec 后 staff-only（08「学生走统计接口，不读列表」）。
+		// 班级成员列表 staff-only；学生 403 维持。
 		for _, role := range []string{"assistant", "teacher", "admin"} {
 			resp, payload = f.doAs(t, role, http.MethodGet, "/api/classes/"+f.classA+"/members", nil)
 			requireW4Status(t, resp, payload, http.StatusOK)
 		}
 		resp, payload = f.doAs(t, "leader", http.MethodGet, "/api/classes/"+f.classA+"/members", nil)
-		if staffOnly {
-			requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
-		} else if resp.StatusCode != http.StatusForbidden {
-			t.Logf("DEFECT: student GET class members = %d, want 403 (be-sec pending)", resp.StatusCode)
-		}
+		requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
 
 		// roster.write：仅 ADMIN。multipart 在 authorize 之后解析，非管理员先 403；
 		// ADMIN 用非法 multipart 只证明「越过了鉴权」（不是 403）。
@@ -338,17 +337,6 @@ func (f *w4PermFixture) doAsHeaders(t *testing.T, key, method, path string, body
 		t.Fatalf("read body: %v", readErr)
 	}
 	return resp, payload
-}
-
-// actionInPolicy reports whether the built policy vocabulary contains action.
-// It lets one test cover both the pre-merge baseline and be-sec's derived actions.
-func actionInPolicy(name string) bool {
-	for _, action := range authz.Actions() {
-		if string(action) == name {
-			return true
-		}
-	}
-	return false
 }
 
 // ioReadAll reads and closes a response body (helper for multipart assertions).

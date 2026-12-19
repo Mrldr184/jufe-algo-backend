@@ -4,7 +4,7 @@ package api_test
 //
 // Spec sources: 《权限与可见性》 (role matrix), private.yaml root `security: sessionCookie`
 // (every private operation requires a session), private.yaml operation summaries
-// (roster/template = 管理员, classes = staff, bulletins/assets = 所有登录用户), and the
+// (roster/template = 管理员, class detail/members = staff, class list + bulletins/assets = 所有登录用户), and the
 // W7-04 audit (S1: nine private GETs answered anonymously).
 //
 // Everything here is L3: a real binary, a real PostgreSQL database and real HTTP.
@@ -276,25 +276,35 @@ func TestW7RosterReadsAreAdminOnly(t *testing.T) {
 	}
 }
 
-// TestW7ClassReadsAreStaffOnly pins the class-catalog scope from 《权限与可见性》: students
-// read their class through the statistics endpoints, so the list/detail/members
-// endpoints are staff-only (TEACHER/ASSISTANT/ADMIN).
-func TestW7ClassReadsAreStaffOnly(t *testing.T) {
-	testutil.RequirePostgres(t, "班级目录读取限 staff")
+// TestW7ClassCatalogReadBoundaries pins the split class read surface: the list
+// (GET /api/classes?status=ACTIVE) is readable by any logged-in user for the public
+// overview, while class detail/members stay staff-only (TEACHER/ASSISTANT/ADMIN),
+// so member details never follow the list. Students get 403 on detail/members even
+// for an unknown id.
+func TestW7ClassCatalogReadBoundaries(t *testing.T) {
+	testutil.RequirePostgres(t, "班级目录列表登录可读，详情/成员限 staff")
 	st, dsn := startServer(t)
 	classID := seedW7Class(t, dsn)
-	paths := []string{
-		"/api/classes",
+	listPath := "/api/classes?status=ACTIVE"
+	staffPaths := []string{
+		listPath,
 		"/api/classes/" + classID,
 		"/api/classes/" + classID + "/members",
 	}
 
 	seedW7User(t, dsn, "w7_class_student", "班级学生", "STUDENT")
 	loginFresh(t, st, "w7_class_student")
-	for _, path := range append(paths,
-		"/api/classes/"+w7TestUUID,
-		"/api/classes/"+w7TestUUID+"/members") {
-		resp, body := st.do(t, http.MethodGet, path, nil, "")
+	resp, body := st.do(t, http.MethodGet, listPath, nil, "")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("STUDENT GET %s = %d, want 200; body=%s", listPath, resp.StatusCode, body)
+	}
+	for _, path := range []string{
+		"/api/classes/" + classID,
+		"/api/classes/" + classID + "/members",
+		"/api/classes/" + w7TestUUID,
+		"/api/classes/" + w7TestUUID + "/members",
+	} {
+		resp, body = st.do(t, http.MethodGet, path, nil, "")
 		label := "STUDENT GET " + path
 		requireW7Problem(t, label, resp.StatusCode, resp.Header.Get("Content-Type"), body,
 			http.StatusForbidden, "PERMISSION_DENIED")
@@ -304,8 +314,8 @@ func TestW7ClassReadsAreStaffOnly(t *testing.T) {
 		username := fmt.Sprintf("w7_class_staff_%d", index)
 		seedW7User(t, dsn, username, "班级"+role, role)
 		loginFresh(t, st, username)
-		for _, path := range paths {
-			resp, body := st.do(t, http.MethodGet, path, nil, "")
+		for _, path := range staffPaths {
+			resp, body = st.do(t, http.MethodGet, path, nil, "")
 			if resp.StatusCode != http.StatusOK {
 				t.Fatalf("%s GET %s = %d, want 200; body=%s", role, path, resp.StatusCode, body)
 			}
@@ -314,8 +324,8 @@ func TestW7ClassReadsAreStaffOnly(t *testing.T) {
 
 	st.resetCookies(t)
 	st.unlockAdmin(t)
-	for _, path := range paths {
-		resp, body := st.do(t, http.MethodGet, path, nil, "")
+	for _, path := range staffPaths {
+		resp, body = st.do(t, http.MethodGet, path, nil, "")
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("ADMIN GET %s = %d, want 200; body=%s", path, resp.StatusCode, body)
 		}

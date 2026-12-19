@@ -9,11 +9,12 @@ const (
 	UsersUpdateOther Action = "users.update_other"
 	UsersDelete      Action = "users.delete"
 	UsersRoleStatus  Action = "users.role_status"
-	ClassesRead      Action = "classes.read"
-	// ClassesReadStaff is the class-catalog read surface (list/detail/members).
-	// 《权限与可见性》 attaches the scope note "学生走统计接口，不读列表" to classes.read:
-	// students read their class through the statistics endpoints, so the catalog
-	// endpoints themselves are staff-only (STUDENT absent below means Deny).
+	// ClassesRead is the class-list read surface (GET /api/classes): every
+	// authenticated role can list classes for the public overview.
+	ClassesRead Action = "classes.read"
+	// ClassesReadStaff is the staff-only class-detail/member catalog surface
+	// (GET /api/classes/{id}, GET /api/classes/{id}/members). Member rows stay
+	// staff-only, so STUDENT is denied below.
 	ClassesReadStaff Action = "classes.read_staff"
 	ClassesWrite     Action = "classes.write"
 	RosterWrite      Action = "roster.write"

@@ -130,6 +130,13 @@ WHERE id = ANY(sqlc.arg(ids)::uuid[])
   AND deleted_at IS NULL
 ORDER BY username, id;
 
+-- name: GetUsersStudentIDs :many
+-- TASK 成员进度页给 staff 批量补学号：学号不进公开 UserSummary，只走这条独立按 user_id 的批量读。
+-- 软删视为账号已不存在（缺行 → null）；未绑定学号（student_id IS NULL）原样返回 NULL。
+SELECT id, student_id FROM iam.users
+WHERE id = ANY(sqlc.arg(ids)::uuid[])
+  AND deleted_at IS NULL;
+
 -- name: GetSessionVersion :one
 -- 私有请求比对 session_version 用（改密/停用/删号后旧会话必须失效）。
 SELECT session_version FROM iam.users WHERE id = sqlc.arg(id)::uuid AND deleted_at IS NULL;

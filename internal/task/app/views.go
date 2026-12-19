@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"sort"
 
 	"jufe-algo/internal/platform/problem"
@@ -44,6 +45,10 @@ func (s *Service) Progress(ctx context.Context, actor Actor, taskID string) (Tas
 	if err != nil {
 		return TaskProgressView{}, err
 	}
+	rows := memberProgressRows(scope.Items, scope.Members, judgement)
+	if err := s.fillStudentIDs(ctx, actor, rows); err != nil {
+		return TaskProgressView{}, err
+	}
 	completed := completedCount(judgement)
 	return TaskProgressView{
 		TaskID: task.ID, Status: task.Status, GeneratedAt: s.clock.Now(),
@@ -51,7 +56,7 @@ func (s *Service) Progress(ctx context.Context, actor Actor, taskID string) (Tas
 			Done: completed, Total: len(scope.Members),
 			Percent: percentFloat(completed, len(scope.Members)),
 		},
-		Members: memberProgressRows(scope.Items, scope.Members, judgement),
+		Members: rows,
 	}, nil
 }
 
@@ -64,7 +69,35 @@ func (s *Service) archivedProgress(ctx context.Context, actor Actor, taskID stri
 	if !s.canViewSnapshot(actor, snapshot) {
 		return TaskProgressView{}, problem.ErrForbidden("无权查看该任务进度")
 	}
-	return snapshotProgressView(snapshot), nil
+	view := snapshotProgressView(snapshot)
+	if err := s.fillStudentIDs(ctx, actor, view.Members); err != nil {
+		return TaskProgressView{}, err
+	}
+	return view, nil
+}
+
+// fillStudentIDs attaches student numbers only for staff callers, in one batch
+// over every row. Archived snapshots stay frozen: the number is read from the
+// current account by the snapshot's user ids (deleted accounts simply stay nil).
+func (s *Service) fillStudentIDs(ctx context.Context, actor Actor, rows []MemberProgress) error {
+	if !actor.isStaff() || len(rows) == 0 {
+		return nil
+	}
+	if s.studentIDs == nil {
+		return fmt.Errorf("task: student id directory is not wired")
+	}
+	ids := make([]string, 0, len(rows))
+	for _, row := range rows {
+		ids = append(ids, row.UserID)
+	}
+	studentIDs, err := s.studentIDs.GetStudentIDsByUserIDs(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for i := range rows {
+		rows[i].StudentID = studentIDs[rows[i].UserID]
+	}
+	return nil
 }
 
 // snapshotProgressView converts the frozen snapshot into the matrix projection.

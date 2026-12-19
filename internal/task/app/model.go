@@ -154,9 +154,12 @@ type MemberItemProgress struct {
 
 // MemberProgress is one member row of the progress matrix.
 type MemberProgress struct {
-	UserID    string
-	Username  string
-	Name      string
+	UserID   string
+	Username string
+	Name     string
+	// StudentID is only filled for staff callers; nil for everyone else (and for
+	// deleted accounts or accounts without a student number).
+	StudentID *string
 	ClassName string
 	TeamName  string
 	Done      int

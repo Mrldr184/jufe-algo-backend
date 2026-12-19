@@ -12,21 +12,22 @@ import (
 
 // Service is the TASK use-case aggregate.
 type Service struct {
-	tasks    TaskRepo
-	items    ItemRepo
-	targets  TargetRepo
-	checks   CheckRepo
-	archives ArchiveRepo
-	judge    *Judge
-	classes  ClassDirectory
-	teams    TeamDirectory
-	users    UserDirectory
-	tx       TxRunner
-	clock    Clock
-	ids      IDGenerator
-	sync     SyncWatermark
-	audit    audit.Writer
-	logger   *slog.Logger
+	tasks      TaskRepo
+	items      ItemRepo
+	targets    TargetRepo
+	checks     CheckRepo
+	archives   ArchiveRepo
+	judge      *Judge
+	classes    ClassDirectory
+	teams      TeamDirectory
+	users      UserDirectory
+	studentIDs StudentIDDirectory
+	tx         TxRunner
+	clock      Clock
+	ids        IDGenerator
+	sync       SyncWatermark
+	audit      audit.Writer
+	logger     *slog.Logger
 }
 
 // New builds the use-case aggregate from explicit collaborators.
@@ -39,7 +40,8 @@ func New(deps Deps) *Service {
 		tasks: deps.Tasks, items: deps.Items, targets: deps.Targets,
 		checks: deps.Checks, archives: deps.Archives, judge: deps.Judge,
 		classes: deps.Classes, teams: deps.Teams, users: deps.Users,
-		tx: deps.Tx, clock: deps.Clock, ids: deps.IDs, sync: deps.Sync,
+		studentIDs: deps.StudentIDs,
+		tx:         deps.Tx, clock: deps.Clock, ids: deps.IDs, sync: deps.Sync,
 		audit: deps.Audit, logger: logger,
 	}
 }

@@ -20,6 +20,10 @@ type fakeStudentLookup struct {
 	byIDCalls int
 	summaries []app.UserSummary
 
+	studentIDCalls int
+	studentIDLast  []uuid.UUID
+	studentIDData  map[string]*string
+
 	activeCalls int
 	active      []uuid.UUID
 
@@ -41,6 +45,15 @@ func (f *fakeStudentLookup) UsersByIDs(ctx context.Context, ids []uuid.UUID) ([]
 		return nil, f.err
 	}
 	return f.summaries, nil
+}
+
+func (f *fakeStudentLookup) UsersStudentIDs(ctx context.Context, ids []uuid.UUID) (map[string]*string, error) {
+	f.studentIDCalls++
+	f.studentIDLast = append([]uuid.UUID(nil), ids...)
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.studentIDData, nil
 }
 
 func (f *fakeStudentLookup) UsersExportIdentities(ctx context.Context, ids []uuid.UUID) ([]app.ExportIdentity, error) {
@@ -142,6 +155,69 @@ func TestReaderUsersByIDsEmptyInputSkipsDatabase(t *testing.T) {
 	}
 	if lookup.byIDCalls != 0 {
 		t.Fatalf("lookup calls = %d, want 0", lookup.byIDCalls)
+	}
+}
+
+// TestReaderStudentIDsByUserIDs pins IAM's staff-only batch port: one call over
+// the valid ids, nil values stay present (account without a student number), and
+// malformed ids never reach the repository.
+func TestReaderStudentIDsByUserIDs(t *testing.T) {
+	withNumber := uuid.New()
+	withoutNumber := uuid.New()
+	number := "2023123456"
+	lookup := &fakeStudentLookup{studentIDData: map[string]*string{
+		withNumber.String():    &number,
+		withoutNumber.String(): nil,
+	}}
+	reader := app.NewReader(lookup)
+
+	result, err := reader.GetStudentIDsByUserIDs(context.Background(),
+		[]string{withNumber.String(), "not-a-uuid", withoutNumber.String()})
+	if err != nil {
+		t.Fatalf("student ids by user ids: %v", err)
+	}
+	if lookup.studentIDCalls != 1 {
+		t.Fatalf("lookup calls = %d, want 1 (batched)", lookup.studentIDCalls)
+	}
+	if len(lookup.studentIDLast) != 2 {
+		t.Fatalf("lookup ids = %v, want the two valid ids", lookup.studentIDLast)
+	}
+	got := result[withNumber.String()]
+	if got == nil || *got != number {
+		t.Fatalf("student id = %v, want %q", got, number)
+	}
+	if value, exists := result[withoutNumber.String()]; !exists || value != nil {
+		t.Fatalf("account without student id = %v (exists=%v), want present nil", value, exists)
+	}
+	if _, exists := result["not-a-uuid"]; exists {
+		t.Fatal("malformed id must not be returned")
+	}
+}
+
+// TestReaderStudentIDsEmptyInputSkipsDatabase keeps malformed/empty requests cheap.
+func TestReaderStudentIDsEmptyInputSkipsDatabase(t *testing.T) {
+	lookup := &fakeStudentLookup{err: errors.New("must not be called")}
+	reader := app.NewReader(lookup)
+	for _, input := range [][]string{nil, {}, {"not-a-uuid"}} {
+		result, err := reader.GetStudentIDsByUserIDs(context.Background(), input)
+		if err != nil {
+			t.Fatalf("input %v: %v", input, err)
+		}
+		if len(result) != 0 {
+			t.Fatalf("input %v: result = %v, want empty map", input, result)
+		}
+	}
+	if lookup.studentIDCalls != 0 {
+		t.Fatalf("lookup calls = %d, want 0", lookup.studentIDCalls)
+	}
+}
+
+// TestReaderStudentIDsWrapsRepoErrors keeps infrastructure failures visible.
+func TestReaderStudentIDsWrapsRepoErrors(t *testing.T) {
+	lookup := &fakeStudentLookup{err: errors.New("db down")}
+	reader := app.NewReader(lookup)
+	if _, err := reader.GetStudentIDsByUserIDs(context.Background(), []string{uuid.NewString()}); err == nil {
+		t.Fatal("expected error")
 	}
 }
 

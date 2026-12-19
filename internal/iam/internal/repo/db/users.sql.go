@@ -236,6 +236,39 @@ func (q *Queries) GetUsersByStudentIDs(ctx context.Context, studentIds []string)
 	return items, nil
 }
 
+const getUsersStudentIDs = `-- name: GetUsersStudentIDs :many
+SELECT id, student_id FROM iam.users
+WHERE id = ANY($1::uuid[])
+  AND deleted_at IS NULL
+`
+
+type GetUsersStudentIDsRow struct {
+	ID        uuid.UUID   `json:"id"`
+	StudentID pgtype.Text `json:"student_id"`
+}
+
+// TASK 成员进度页给 staff 批量补学号：学号不进公开 UserSummary，只走这条独立按 user_id 的批量读。
+// 软删视为账号已不存在（缺行 → null）；未绑定学号（student_id IS NULL）原样返回 NULL。
+func (q *Queries) GetUsersStudentIDs(ctx context.Context, ids []uuid.UUID) ([]GetUsersStudentIDsRow, error) {
+	rows, err := q.db.Query(ctx, getUsersStudentIDs, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []GetUsersStudentIDsRow{}
+	for rows.Next() {
+		var i GetUsersStudentIDsRow
+		if err := rows.Scan(&i.ID, &i.StudentID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const insertUser = `-- name: InsertUser :one
 INSERT INTO iam.users (
     id, username, name, role, status, student_id, avatar_url,

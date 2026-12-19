@@ -286,6 +286,7 @@ func newPerfStack(t *testing.T) *perfStack {
 		Classes:       stack.Org.Reader,
 		Teams:         taskTeamSource{reader: stack.Team.Reader},
 		Users:         stack.IAM.Reader,
+		StudentIDs:    stack.IAM.Reader,
 		JudgeSource:   stack.OJD.TaskJudge,
 		SyncWatermark: nil,
 	})

@@ -31,11 +31,15 @@ func TestMatrixSpotChecks(t *testing.T) {
 		// 学生不能进后台。
 		{"student cannot write classes", student, authz.ClassesWrite, authz.Attrs{}, false},
 		{"admin writes classes", admin, authz.ClassesWrite, authz.Attrs{}, true},
-		// 班级目录读取是 staff 面（学生走统计接口，《权限与可见性》 classes.read 范围注）。
-		{"student cannot read class catalog", student, authz.ClassesReadStaff, authz.Attrs{}, false},
-		{"assistant reads class catalog", assistant, authz.ClassesReadStaff, authz.Attrs{}, true},
-		{"teacher reads class catalog", teacher, authz.ClassesReadStaff, authz.Attrs{}, true},
-		{"admin reads class catalog", admin, authz.ClassesReadStaff, authz.Attrs{}, true},
+		// 班级公开目录列表全角色可读；详情/成员目录仍是 staff 面。
+		{"student lists classes", student, authz.ClassesRead, authz.Attrs{}, true},
+		{"assistant lists classes", assistant, authz.ClassesRead, authz.Attrs{}, true},
+		{"teacher lists classes", teacher, authz.ClassesRead, authz.Attrs{}, true},
+		{"admin lists classes", admin, authz.ClassesRead, authz.Attrs{}, true},
+		{"student cannot read staff class detail/members", student, authz.ClassesReadStaff, authz.Attrs{}, false},
+		{"assistant reads staff class detail/members", assistant, authz.ClassesReadStaff, authz.Attrs{}, true},
+		{"teacher reads staff class detail/members", teacher, authz.ClassesReadStaff, authz.Attrs{}, true},
+		{"admin reads staff class detail/members", admin, authz.ClassesReadStaff, authz.Attrs{}, true},
 		// 名单批次读取仅 ADMIN（diff 含学号/姓名/班级，《权限与可见性》 admin.roster）。
 		{"student cannot read roster batch", student, authz.RosterRead, authz.Attrs{}, false},
 		{"assistant cannot read roster batch", assistant, authz.RosterRead, authz.Attrs{}, false},

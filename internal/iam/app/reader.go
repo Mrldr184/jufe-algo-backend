@@ -14,6 +14,7 @@ import (
 type StudentIDLookup interface {
 	UsersByStudentIDs(ctx context.Context, studentIDs []string) (map[string]string, error)
 	UsersByIDs(ctx context.Context, ids []uuid.UUID) ([]UserSummary, error)
+	UsersStudentIDs(ctx context.Context, ids []uuid.UUID) (map[string]*string, error)
 	UsersExportIdentities(ctx context.Context, ids []uuid.UUID) ([]ExportIdentity, error)
 	ActiveUserIDs(ctx context.Context) ([]uuid.UUID, error)
 	SessionVersion(ctx context.Context, userID string) (int, error)
@@ -86,6 +87,30 @@ func (r *Reader) GetUsersByIDs(ctx context.Context, ids []string) ([]UserSummary
 	result, err := r.users.UsersByIDs(ctx, parsed)
 	if err != nil {
 		return nil, fmt.Errorf("reader: users by ids: %w", err)
+	}
+	return result, nil
+}
+
+// GetStudentIDsByUserIDs returns user_id -> 10-digit student number for existing
+// (non-deleted) users. It deliberately carries student numbers, so it is a
+// separate staff-only read port: public summaries (UserSummary) never include
+// them. A present key with a nil value means the account exists without a
+// student number; unknown, soft-deleted or malformed ids are absent.
+func (r *Reader) GetStudentIDsByUserIDs(ctx context.Context, userIDs []string) (map[string]*string, error) {
+	ids := make([]uuid.UUID, 0, len(userIDs))
+	for _, raw := range userIDs {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			continue // malformed ids cannot come from the database
+		}
+		ids = append(ids, id)
+	}
+	if len(ids) == 0 {
+		return map[string]*string{}, nil
+	}
+	result, err := r.users.UsersStudentIDs(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("reader: student ids by user ids: %w", err)
 	}
 	return result, nil
 }

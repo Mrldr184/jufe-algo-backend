@@ -6,6 +6,20 @@
 > （删除清单见 W0-07 清场记录，文件可从 tag `legacy-before-greenfield` 恢复）。
 > 历史条目按原样保留、不回改；当前架构见 [docs/架构重构/README.md](./docs/架构重构/README.md)。
 
+## 未发布（班级目录对登录用户开放）
+
+排行榜新增公开的班级总览，需要列出当前在用班级；`GET /api/classes` 从仅 staff 可读改为所有登录用户可读，班级详情、成员名册与写操作不变。
+
+- **权限（ORG，AUTHZ）**：`GET /api/classes` 改走 `classes.read`，学生、助教、教师、管理员均可读公开的班级列表；`GET /api/classes/{id}` 与 `GET /api/classes/{id}/members` 仍走 `classes.read_staff`（学生 403），`POST` / `PATCH` / `DELETE /api/classes` 与 `POST /api/class-merges` 仍仅管理员。未登录仍 401；列表只返回班级元数据，不含成员明细或学号。
+- **契约（追加说明，无字段变化）**：`getClasses` 说明同步为任意登录用户可读公开列表，详情与成员仍仅 staff。
+
+## 未发布（任务成员进度返回学号）
+
+教师端成员进度需要展示学号。`GET /api/tasks/{id}/progress` 对 staff 返回成员学号，其他调用保持 `null`。
+
+- **契约（TASK，追加向后兼容字段）**：`TaskProgressMember` 新增可选 `student_id`（10 位字符串或 `null`）。仅 staff（助教、教师、管理员）调用返回学号，其他调用（含学生成员本人）恒为 `null`；账号已删或未绑定学号为 `null`。归档任务按当前账号补学号，不改归档快照与 `algorithm_version`。
+- **权限与边界**：进度可见范围不变（创建者、staff 与该任务成员）；不返回邮箱，其它接口不变。
+
 ## 未发布（助教布置任务与管理员同权）
 
 助教此前只能给本人选课班建任务、判分、导出统计，跨班一律 403；助教代管多个班时，这条限制让「布置了却查不了」变成常态。

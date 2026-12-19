@@ -45,9 +45,10 @@ func (h *PrivateHandler) PostClassMerge(ctx context.Context, request privateapi.
 	}), nil
 }
 
-// GetClasses implements GET /api/classes (staff catalog read; STUDENT 403).
+// GetClasses implements GET /api/classes (logged-in class catalog list for the
+// public overview; every role is allowed, unlike the staff-only detail/members).
 func (h *PrivateHandler) GetClasses(ctx context.Context, request privateapi.GetClassesRequestObject) (privateapi.GetClassesResponseObject, error) {
-	if _, err := h.authorize(ctx, authz.ClassesReadStaff); err != nil {
+	if _, err := h.authorize(ctx, authz.ClassesRead); err != nil {
 		return nil, err
 	}
 	query := orgapp.ListQuery{}
@@ -106,7 +107,7 @@ func (h *PrivateHandler) DeleteClass(ctx context.Context, request privateapi.Del
 	return privateapi.DeleteClass204Response{}, nil
 }
 
-// GetClass implements GET /api/classes/{id} (staff catalog read; STUDENT 403).
+// GetClass implements GET /api/classes/{id} (staff catalog detail; STUDENT 403).
 func (h *PrivateHandler) GetClass(ctx context.Context, request privateapi.GetClassRequestObject) (privateapi.GetClassResponseObject, error) {
 	if _, err := h.authorize(ctx, authz.ClassesReadStaff); err != nil {
 		return nil, err
@@ -143,7 +144,8 @@ func (h *PrivateHandler) PatchClass(ctx context.Context, request privateapi.Patc
 	return privateapi.PatchClass200JSONResponse(toAPIClass(class)), nil
 }
 
-// GetClassMembers implements GET /api/classes/{id}/members (staff only).
+// GetClassMembers implements GET /api/classes/{id}/members (staff only; member
+// details stay behind ClassesReadStaff and never follow the public list).
 func (h *PrivateHandler) GetClassMembers(ctx context.Context, request privateapi.GetClassMembersRequestObject) (privateapi.GetClassMembersResponseObject, error) {
 	if _, err := h.authorize(ctx, authz.ClassesReadStaff); err != nil {
 		return nil, err

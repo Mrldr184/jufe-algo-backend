@@ -339,7 +339,7 @@ TaskProgressItem:
 
 TaskProgressMember:
   type: object
-  description: 成员进度行（**不返回学号与邮箱**，《权限与可见性》 公共字段口径）。
+  description: 成员进度行（仅 staff 调用返回学号，其他调用 student_id 为 null；任何调用都不返回邮箱）。
   required: [user_id, username, name, done, total, percent, completed, items]
   additionalProperties: false
   properties:
@@ -352,6 +352,10 @@ TaskProgressMember:
     name:
       type: string
       maxLength: 64
+    student_id:
+      type: [string, 'null']
+      pattern: '^[0-9]{10}$'
+      description: 10 位学号；仅 staff（助教/教师/管理员）调用返回，其他调用恒为 null。账号已不存在或未绑定学号为 null；归档任务按当前账号补学号，不改归档快照。
     class_name:
       type: [string, 'null']
       maxLength: 128
@@ -389,6 +393,7 @@ TaskProgress:
     任务成员进度（GET /api/tasks/{id}/progress）。
     ACTIVE 任务按当前 targets 实时解析成员并实时判定；ARCHIVED 任务只读归档快照（from_snapshot=true，
     成员、题项完成状态与 checked 全部冻结，《任务》 / R-W4-4）。
+    成员行的 student_id 仅 staff（助教/教师/管理员）调用可见；其他调用为 null。
   required: [task_id, status, totals, members, from_snapshot, generated_at]
   additionalProperties: false
   properties:
