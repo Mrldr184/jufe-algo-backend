@@ -8,11 +8,13 @@ package repo_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
+	"jufe-algo/internal/oji/app"
 	"jufe-algo/internal/oji/internal/repo"
 	ojirepo "jufe-algo/internal/oji/internal/repo/db"
 	"jufe-algo/test/testutil"
@@ -61,5 +63,67 @@ func TestIntegrationHandlesByUserIDs(t *testing.T) {
 	empty, err = accounts.HandlesByUserIDs(ctx, "ATCODER", nil)
 	if err != nil || len(empty) != 0 {
 		t.Fatalf("empty input = %v/%v, want empty/nil", empty, err)
+	}
+}
+
+// TestIntegrationListAccountHandles locks the public-profile projection: ordered
+// by platform, only platform+username, empty for unknown/invalid users, and reads
+// the current table value after a rebind or unbind.
+func TestIntegrationListAccountHandles(t *testing.T) {
+	_ = testutil.RequirePostgres(t, "OJI public account handles")
+	pool, _ := integrationPool(t)
+	defer pool.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	accounts := repo.NewAccountRepo(func(context.Context) ojirepo.DBTX { return pool })
+
+	user := uuid.NewString()
+	insertBoundAccount(t, ctx, pool, user, "CODEFORCES", "Tourist")
+	insertBoundAccount(t, ctx, pool, user, "ATCODER", "chokudai")
+	want := []app.AccountHandle{
+		{Platform: "ATCODER", Username: "chokudai"},
+		{Platform: "CODEFORCES", Username: "Tourist"},
+	}
+	got, err := accounts.ListAccountHandles(ctx, user)
+	if err != nil {
+		t.Fatalf("ListAccountHandles: %v", err)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("ListAccountHandles = %v, want %v (按 platform 排序，仅 platform+username)", got, want)
+	}
+
+	reads, err := app.NewReader(nil, accounts, accounts).ListAccountHandles(ctx, user)
+	if err != nil || !slices.Equal(reads, want) {
+		t.Fatalf("Reader.ListAccountHandles = (%v, %v), want %v", reads, err, want)
+	}
+
+	for _, id := range []string{uuid.NewString(), "not-a-uuid"} {
+		got, err = accounts.ListAccountHandles(ctx, id)
+		if err != nil || len(got) != 0 {
+			t.Fatalf("ListAccountHandles(%q) = (%v, %v), want empty", id, got, err)
+		}
+	}
+
+	if _, err := pool.Exec(ctx, `UPDATE oj.platform_accounts SET username = 'TouristNew'
+		WHERE user_id = $1::uuid AND platform = 'CODEFORCES'`, user); err != nil {
+		t.Fatalf("rebind handle: %v", err)
+	}
+	got, err = accounts.ListAccountHandles(ctx, user)
+	if err != nil {
+		t.Fatalf("ListAccountHandles after rebind: %v", err)
+	}
+	if got[1].Username != "TouristNew" {
+		t.Fatalf("after rebind handle = %q, want TouristNew", got[1].Username)
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM oj.platform_accounts WHERE user_id = $1::uuid AND platform = 'ATCODER'`, user); err != nil {
+		t.Fatalf("unbind handle: %v", err)
+	}
+	got, err = accounts.ListAccountHandles(ctx, user)
+	if err != nil {
+		t.Fatalf("ListAccountHandles after unbind: %v", err)
+	}
+	only := []app.AccountHandle{{Platform: "CODEFORCES", Username: "TouristNew"}}
+	if !slices.Equal(got, only) {
+		t.Fatalf("after unbind = %v, want %v", got, only)
 	}
 }

@@ -4334,7 +4334,7 @@ type User struct {
 	Username string `json:"username"`
 }
 
-// UserDetail 用户详情（本人/他人资料页）。不含邮箱；班级整体可空，前端显示「暂无信息」。
+// UserDetail 用户详情（本人/他人资料页）。不含邮箱；班级整体可空，前端显示「暂无信息」；oj_accounts 只含公开的平台用户名。
 type UserDetail struct {
 	// AdminClass 当前行政班；没有班级时为 null。
 	AdminClass *ClassRef  `json:"admin_class"`
@@ -4347,6 +4347,9 @@ type UserDetail struct {
 
 	// Name 姓名/昵称（只读，来自 ADMIN 名单导入）。
 	Name string `json:"name"`
+
+	// OjAccounts 该用户已绑定的 OJ 平台与用户名（按 platform 升序）；无绑定为空数组。
+	OjAccounts []UserOJAccount `json:"oj_accounts"`
 
 	// Role 用户角色。STUDENT=学生；ASSISTANT=助教；ADMIN=管理员；TEACHER=教师（只读、不得绑定 OJ）。
 	// 权限矩阵见 《权限与可见性》；数据库侧为 iam.users.role CHECK 枚举，须与本枚举一致。
@@ -4365,6 +4368,15 @@ type UserDetail struct {
 	// StudentId 10 位学号；仅本人/staff 可见，其余为 null。
 	StudentId *string `json:"student_id"`
 	Username  string  `json:"username"`
+}
+
+// UserOJAccount 用户公开的 OJ 账号标识：只用平台与用户名拼平台用户页链接，不含同步状态等运维字段。
+type UserOJAccount struct {
+	// Platform OJ 平台（《数据长什么样》 / ADR-018 的 6 平台；力扣只支持中国站 leetcode.cn）。数据库侧为 ojdata.*.platform CHECK 枚举。
+	//
+	// Example: CODEFORCES
+	Platform Platform `json:"platform"`
+	Username string   `json:"username"`
 }
 
 // UserPatchRequest 用户更新请求。本人可改 username；ADMIN 另可改 role/status。
