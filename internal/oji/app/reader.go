@@ -4,7 +4,8 @@ package app
 // OJI's sync state (《任务》), and OJD decides PlatformRow.Bound from OJI's
 // binding relation (statistics/platforms). OJI owns oj.sync_states and
 // oj.platform_accounts; no other domain reads the oj schema directly
-// (ADR-007/ADR-019), so this Reader is the only seam.
+// (ADR-007/ADR-019), so this Reader is the only seam. IAM reads the public
+// platform+username projection for the user-profile page.
 
 import (
 	"context"
@@ -25,16 +26,29 @@ type BoundPlatformReader interface {
 	ListBoundPlatforms(ctx context.Context, userID string) ([]string, error)
 }
 
+// AccountHandle is the public projection of one oj.platform_accounts row: only
+// the platform and username needed to link to the platform user page.
+type AccountHandle struct {
+	Platform string
+	Username string
+}
+
+// AccountHandleReader is the repo-side binding-handle port (one bounded query).
+type AccountHandleReader interface {
+	ListAccountHandles(ctx context.Context, userID string) ([]AccountHandle, error)
+}
+
 // Reader is OJI's cross-domain read surface. It is a real named type (not an alias)
 // so the composition root can hand it to another domain's port explicitly.
 type Reader struct {
-	states SyncWatermarkReader
-	bound  BoundPlatformReader
+	states  SyncWatermarkReader
+	bound   BoundPlatformReader
+	handles AccountHandleReader
 }
 
 // NewReader builds the cross-domain reader around the oj repositories.
-func NewReader(states SyncWatermarkReader, bound BoundPlatformReader) *Reader {
-	return &Reader{states: states, bound: bound}
+func NewReader(states SyncWatermarkReader, bound BoundPlatformReader, handles AccountHandleReader) *Reader {
+	return &Reader{states: states, bound: bound, handles: handles}
 }
 
 // GlobalLastSuccessAt returns the site-wide last successful sync instant across
@@ -56,4 +70,14 @@ func (r *Reader) ListBoundPlatforms(ctx context.Context, userID string) ([]strin
 		return nil, nil
 	}
 	return r.bound.ListBoundPlatforms(ctx, userID)
+}
+
+// ListAccountHandles returns the user's bound OJ accounts ordered by platform.
+// A nil reader reports no bindings so tests without OJI still compile;
+// production always wires the real reader.
+func (r *Reader) ListAccountHandles(ctx context.Context, userID string) ([]AccountHandle, error) {
+	if r == nil || r.handles == nil {
+		return nil, nil
+	}
+	return r.handles.ListAccountHandles(ctx, userID)
 }

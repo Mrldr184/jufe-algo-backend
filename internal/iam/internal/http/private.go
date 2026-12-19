@@ -41,20 +41,22 @@ type AdminUseCase interface {
 // to the ORG handler so the composite satisfies the generated interface
 // (《本地跑起来》 嵌入式复合), instead of filling unowned operations with stubs.
 type PrivateHandler struct {
-	sessions SessionReader
-	users    UserReader
-	profile  ProfileUseCase
-	admin    AdminUseCase
-	deletion UserDeleter
-	classes  ClassDirectory
-	clock    app.Clock
+	sessions   SessionReader
+	users      UserReader
+	profile    ProfileUseCase
+	admin      AdminUseCase
+	deletion   UserDeleter
+	classes    ClassDirectory
+	ojAccounts OJAccountDirectory
+	clock      app.Clock
 }
 
 // NewPrivateHandler builds the handler from narrow ports.
 func NewPrivateHandler(sessions SessionReader, users UserReader, profile ProfileUseCase,
-	admin AdminUseCase, deletion UserDeleter, classes ClassDirectory, clk app.Clock) *PrivateHandler {
+	admin AdminUseCase, deletion UserDeleter, classes ClassDirectory, ojAccounts OJAccountDirectory,
+	clk app.Clock) *PrivateHandler {
 	return &PrivateHandler{sessions: sessions, users: users, profile: profile, admin: admin,
-		deletion: deletion, classes: classes, clock: clk}
+		deletion: deletion, classes: classes, ojAccounts: ojAccounts, clock: clk}
 }
 
 // GetUsers lists users for staff (《用户与登录》).

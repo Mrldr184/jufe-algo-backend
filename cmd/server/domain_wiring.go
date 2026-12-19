@@ -9,6 +9,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 
 	"jufe-algo/internal/adm"
@@ -19,6 +20,7 @@ import (
 	iamapp "jufe-algo/internal/iam/app"
 	"jufe-algo/internal/ojdata"
 	"jufe-algo/internal/oji"
+	ojiapp "jufe-algo/internal/oji/app"
 	"jufe-algo/internal/org"
 	"jufe-algo/internal/platform/audit"
 	"jufe-algo/internal/platform/clock"
@@ -87,7 +89,8 @@ func newDomainsWithConfig(cfg config.Config, database *db.DB, logger *slog.Logge
 	// so it receives adapters that resolve the module pointers at call time.
 	late := &lateModules{}
 
-	iamModule, orgModule := newIdentityModules(database, logger, sessions, auditWriter, purgers, late)
+	ojAccounts := &deferredOJAccounts{}
+	iamModule, orgModule := newIdentityModules(database, logger, sessions, auditWriter, purgers, late, ojAccounts)
 	purgers.org.bind(orgModule.Purger)
 	teamModule := newTeamModule(database, logger, sessions, auditWriter, iamModule)
 	// Each purger is handed to IAM as soon as its domain exists; every holder is bound
@@ -107,6 +110,7 @@ func newDomainsWithConfig(cfg config.Config, database *db.DB, logger *slog.Logge
 		auditWriter, cfg.PluginLanguageBackfillUntil)
 	modules.oji = modules.ojiRun.module
 	boundPlatforms.bind(modules.oji.Reader)
+	ojAccounts.bind(modules.oji.Reader)
 	purgers.oji.bind(modules.oji.Purger)
 	modules.task = newTaskModule(database, logger, sessions, auditWriter, modules)
 	purgers.task.bind(modules.task.Purger)
@@ -122,7 +126,8 @@ func newDomainsWithConfig(cfg config.Config, database *db.DB, logger *slog.Logge
 // assigned before the HTTP server starts, so no request observes the nil window.
 // A package-level variable would be mutable global state (arch gate forbids it).
 func newIdentityModules(database *db.DB, logger *slog.Logger, sessions *session.Manager,
-	auditWriter audit.Writer, purgers purgerHolders, late *lateModules) (*iam.Module, *org.Module) {
+	auditWriter audit.Writer, purgers purgerHolders, late *lateModules,
+	ojAccounts iam.OJAccountDirectory) (*iam.Module, *org.Module) {
 	pool := database.Pool()
 	var orgModule *org.Module
 	claim := claimRegistrarFunc(func(ctx context.Context, input iamapp.StudentRegistration) (iamapp.User, error) {
@@ -153,6 +158,7 @@ func newIdentityModules(database *db.DB, logger *slog.Logger, sessions *session.
 		ExportFiles:    late.exportFiles(),
 		ClaimRegistrar: claim,
 		Classes:        classes,
+		OJAccounts:     ojAccounts,
 		Logger:         logger,
 	})
 	orgModule = org.New(org.Deps{
@@ -252,6 +258,37 @@ func (d *deferredBoundPlatforms) ListBoundPlatforms(ctx context.Context, userID 
 	}
 	return d.reader.ListBoundPlatforms(ctx, userID)
 }
+
+// ojAccountSource is the narrow public binding-handle read surface IAM needs from
+// OJI. OJI is built after IAM, so the adapter below resolves its Reader late.
+type ojAccountSource interface {
+	ListAccountHandles(ctx context.Context, userID string) ([]ojiapp.AccountHandle, error)
+}
+
+// deferredOJAccounts late-binds OJI's Reader into IAM's profile port. An unbound
+// adapter fails loudly instead of pretending every profile has no OJ accounts.
+type deferredOJAccounts struct{ reader ojAccountSource }
+
+// bind attaches OJI's reader; newDomains calls it before the HTTP server starts.
+func (d *deferredOJAccounts) bind(reader ojAccountSource) { d.reader = reader }
+
+// ListUserOJAccounts implements iam.OJAccountDirectory.
+func (d *deferredOJAccounts) ListUserOJAccounts(ctx context.Context, userID string) ([]iam.OJAccountRef, error) {
+	if d.reader == nil {
+		return nil, fmt.Errorf("cmd/server: oji account handle reader is not bound")
+	}
+	handles, err := d.reader.ListAccountHandles(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]iam.OJAccountRef, 0, len(handles))
+	for _, handle := range handles {
+		out = append(out, iam.OJAccountRef{Platform: handle.Platform, Username: handle.Username})
+	}
+	return out, nil
+}
+
+var _ iam.OJAccountDirectory = (*deferredOJAccounts)(nil)
 
 // newTaskModule builds TASK wired to every port it declares (R-W4): ORG classes, TEAM
 // directory, IAM users, OJD judging, OJI sync watermark.

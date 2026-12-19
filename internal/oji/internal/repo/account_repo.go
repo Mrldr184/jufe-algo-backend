@@ -118,6 +118,25 @@ func (r *AccountRepo) HandlesByUserIDs(ctx context.Context, platform string, use
 	return out, nil
 }
 
+// ListAccountHandles returns the user's bound OJ accounts sorted by platform.
+// It is the single bounded read behind the public user-profile projection: only
+// platform and username leave OJI, never sync state or binding versions.
+func (r *AccountRepo) ListAccountHandles(ctx context.Context, userID string) ([]app.AccountHandle, error) {
+	parsed, err := uuid.Parse(userID)
+	if err != nil {
+		return nil, nil
+	}
+	rows, err := r.queries(ctx).ListPlatformHandlesByUser(ctx, parsed)
+	if err != nil {
+		return nil, fmt.Errorf("oji: list account handles: %w", err)
+	}
+	out := make([]app.AccountHandle, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, app.AccountHandle{Platform: row.Platform, Username: row.Username})
+	}
+	return out, nil
+}
+
 // UsernameTaken reports whether another user already bound this platform handle.
 func (r *AccountRepo) UsernameTaken(ctx context.Context, platform, username, excludeUserID string) (bool, error) {
 	excluded, err := uuid.Parse(excludeUserID)

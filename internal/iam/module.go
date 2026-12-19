@@ -41,17 +41,22 @@ type Deps struct {
 	// Classes resolves a user's current classes for GET /api/users/{id}; the
 	// composition root adapts ORG's Reader (IAM must not import ORG).
 	Classes ClassDirectory
-	Logger  *slog.Logger
+	// OJAccounts resolves the public platform+username list for the user-profile
+	// contract; the composition root adapts OJI's Reader (IAM must not import OJI).
+	OJAccounts OJAccountDirectory
+	Logger     *slog.Logger
 }
 
 // Handler type aliases so cmd/server can compose them without importing the
 // internal/http package (Go internal rule: only internal/iam/... may import it).
 type (
-	PublicHandler  = iamhttp.PublicHandler
-	SessionHandler = iamhttp.SessionHandler
-	PrivateHandler = iamhttp.PrivateHandler
-	ClassRef       = iamhttp.ClassRef
-	ClassDirectory = iamhttp.ClassDirectory
+	PublicHandler      = iamhttp.PublicHandler
+	SessionHandler     = iamhttp.SessionHandler
+	PrivateHandler     = iamhttp.PrivateHandler
+	ClassRef           = iamhttp.ClassRef
+	ClassDirectory     = iamhttp.ClassDirectory
+	OJAccountRef       = iamhttp.OJAccountRef
+	OJAccountDirectory = iamhttp.OJAccountDirectory
 )
 
 // ClassDirectoryFunc adapts a plain function to ClassDirectory (cmd/server uses
@@ -60,6 +65,15 @@ type ClassDirectoryFunc func(ctx context.Context, userID string) (admin, electiv
 
 // GetUserClasses implements ClassDirectory.
 func (f ClassDirectoryFunc) GetUserClasses(ctx context.Context, userID string) (admin, elective *ClassRef, err error) {
+	return f(ctx, userID)
+}
+
+// OJAccountDirectoryFunc adapts a plain function to OJAccountDirectory (cmd/server
+// uses it to resolve OJI lazily, because OJI is constructed after IAM).
+type OJAccountDirectoryFunc func(ctx context.Context, userID string) ([]OJAccountRef, error)
+
+// ListUserOJAccounts implements OJAccountDirectory.
+func (f OJAccountDirectoryFunc) ListUserOJAccounts(ctx context.Context, userID string) ([]OJAccountRef, error) {
 	return f(ctx, userID)
 }
 
@@ -102,7 +116,7 @@ func New(deps Deps) *Module {
 		deps.ExportFiles, deps.Clock, deps.Audit, logger)
 	sessionHandler := iamhttp.NewSessionHandler(login)
 	privateHandler := iamhttp.NewPrivateHandler(deps.Sessions, users, profile, adminUsers, deletion,
-		deps.Classes, deps.Clock)
+		deps.Classes, deps.OJAccounts, deps.Clock)
 	return &Module{
 		Sessions:     sessionHandler,
 		Public:       iamhttp.NewPublicHandler(sessionHandler, registration, profile, deps.ClaimRegistrar),
