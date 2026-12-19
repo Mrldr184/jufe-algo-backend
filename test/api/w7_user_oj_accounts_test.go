@@ -75,12 +75,13 @@ func TestUserDetailOjAccounts(t *testing.T) {
 			seed.id, targetID, seed.platform, seed.username); err != nil {
 			t.Fatalf("seed platform account %s: %v", seed.platform, err)
 		}
-	}
-	// 同步态有 last_error 等运维字段；它们不能出现在主页响应里。
-	if _, err := conn.Exec(context.Background(), `
-		INSERT INTO oj.sync_states (user_id, platform, mode, status, last_error)
-		VALUES ($1::uuid, 'CODEFORCES', 'SERVER', 'FAILED', 'do-not-expose')`, targetID); err != nil {
-		t.Fatalf("seed sync state: %v", err)
+		// 每条绑定都要有对应的同步态；缺行会被本人绑定列表当作绑定不存在。
+		// 同步态有 last_error 等运维字段；它们不能出现在主页响应里。
+		if _, err := conn.Exec(context.Background(), `
+			INSERT INTO oj.sync_states (user_id, platform, mode, status, last_error)
+			VALUES ($1::uuid, $2, 'SERVER', 'FAILED', 'do-not-expose')`, targetID, seed.platform); err != nil {
+			t.Fatalf("seed sync state %s: %v", seed.platform, err)
+		}
 	}
 
 	peerClient, _ := loginInto(t, st, "w7oj_peer")
