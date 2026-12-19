@@ -79,6 +79,22 @@ func prCell(row admapp.ReportTableRow, index int) string {
 	return *row.Cells[index]
 }
 
+// prCellByColumn resolves a table cell by the section's declared column key so
+// assertions track buildMembers' column order (including admin_class) exactly.
+func prCellByColumn(t *testing.T, sec admapp.ReportSection, row admapp.ReportTableRow, key string) string {
+	t.Helper()
+	if sec.Columns == nil {
+		t.Fatalf("section %s has no columns", sec.Key)
+	}
+	for i, col := range *sec.Columns {
+		if col.Key == key {
+			return prCell(row, i)
+		}
+	}
+	t.Fatalf("column %s/%s missing", sec.Key, key)
+	return ""
+}
+
 func prRow(t *testing.T, sec admapp.ReportSection, first string) admapp.ReportTableRow {
 	t.Helper()
 	if sec.Rows == nil {
@@ -310,8 +326,14 @@ func TestPeriodReportL3FixtureNumbersAndConservation(t *testing.T) {
 	if len(*ranking.Rows) != 4 {
 		t.Fatalf("ranking rows=%d", len(*ranking.Rows))
 	}
-	if top := (*ranking.Rows)[0]; prCell(top, 2) != "3" || prCell(top, 3) != "2" || prCell(top, 4) != "2" || prCell(top, 5) != "1" {
-		t.Fatalf("ranking first row=%v", prCells(top))
+	top := (*ranking.Rows)[0]
+	for key, want := range map[string]string{
+		"rank": "1", "admin_class": "报告行政班", "submits": "3",
+		"ac_submits": "2", "solved_pairs": "2", "active_days": "1",
+	} {
+		if got := prCellByColumn(t, ranking, top, key); got != want {
+			t.Fatalf("ranking first row %s=%q, want %q (row=%v)", key, got, want, prCells(top))
+		}
 	}
 
 	// Late arrival after the first read must be included by a same-clock recomputation

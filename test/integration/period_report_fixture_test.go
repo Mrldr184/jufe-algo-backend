@@ -303,7 +303,7 @@ func (f *prFixture) seedExternal() {
 	f.exec(`INSERT INTO culture.articles (id,category,status,title,author_id,author_name,published_at,created_at,view_count,like_count,favorite_count) VALUES ($1::uuid,'NOTE','PUBLISHED','报告文章',$2::uuid,'管理员',$3,$4,100,4,2)`, article, f.ids["admin"], from.Add(2*time.Hour), from.Add(time.Hour))
 	f.exec(`INSERT INTO culture.likes (article_id,user_id,created_at) VALUES ($1::uuid,$2::uuid,$3)`, article, f.ids["alice"], from.Add(3*time.Hour))
 	f.exec(`INSERT INTO culture.favorites (article_id,user_id,created_at) VALUES ($1::uuid,$2::uuid,$3)`, article, f.ids["bob"], from.Add(3*time.Hour))
-	f.exec(`INSERT INTO culture.honors (id,contest_name,award_level,created_by,awarded_on) VALUES ($1::uuid,'报告赛','一等奖',$2::uuid,'2026-12-15')`, prID(), f.ids["admin"])
+	f.exec(`INSERT INTO culture.honors (id,contest_name,award_level,created_by,awarded_on) VALUES ($1::uuid,'报告赛','一等奖',$2::uuid,'2026-12-10')`, prID(), f.ids["admin"])
 	f.exec(`INSERT INTO content.bulletins (id,title,content_md,author_id,author_name,created_at) VALUES ($1::uuid,'报告公告','内容',$2::uuid,'管理员',$3)`, prID(), f.ids["admin"], from.Add(time.Hour))
 	f.exec(`INSERT INTO export.export_jobs (id,requester_id,target_type,format,package_format,status,rows,students,bytes,created_at) VALUES ($1::uuid,$2::uuid,'USER','CSV','SINGLE_FILE','SUCCEEDED',10,0,100,$3)`, prID(), f.ids["admin"], from.Add(time.Hour))
 	f.exec(`INSERT INTO export.export_jobs (id,requester_id,target_type,format,package_format,status,rows,students,bytes,created_at) VALUES ($1::uuid,$2::uuid,'USER','CSV','SINGLE_FILE','FAILED',0,0,0,$3)`, prID(), f.ids["admin"], from.Add(2*time.Hour))
