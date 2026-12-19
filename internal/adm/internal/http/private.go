@@ -32,6 +32,7 @@ type PrivateHandler struct {
 	sessions SessionReader
 	clock    clock.Clock
 	health   admapp.HealthProvider
+	reports  *admapp.PeriodReportService
 }
 
 // NewPrivateHandler wires the ADM private handler.
@@ -41,12 +42,16 @@ type PrivateHandler struct {
 // exactly one implementation and cannot drift.
 func NewPrivateHandler(logs *admapp.OperationLogService, configs *admapp.SystemConfigService,
 	users admapp.UserReader, sessions SessionReader, clk clock.Clock,
-	health admapp.HealthProvider) *PrivateHandler {
+	health admapp.HealthProvider, reports ...*admapp.PeriodReportService) *PrivateHandler {
 	if clk == nil {
 		clk = clock.System{}
 	}
-	return &PrivateHandler{logs: logs, configs: configs, users: users, sessions: sessions,
+	h := &PrivateHandler{logs: logs, configs: configs, users: users, sessions: sessions,
 		clock: clk, health: health}
+	if len(reports) > 0 {
+		h.reports = reports[0]
+	}
+	return h
 }
 
 // actor resolves the real operator from the session (401 when anonymous). The
@@ -184,6 +189,7 @@ func (h *PrivateHandler) GetAdminSystemHealth(ctx context.Context, _ privateapi.
 	}
 	return privateapi.GetAdminSystemHealth200JSONResponse(toAPIAdminSystemHealth(h.health(ctx))), nil
 }
+
 // limit resolves the contract page bounds (1..100, default 20).
 func (h *PrivateHandler) limit(raw *privateapi.Limit) (int, error) {
 	value := 0

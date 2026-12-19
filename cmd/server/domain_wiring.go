@@ -13,6 +13,7 @@ import (
 	"log/slog"
 
 	"jufe-algo/internal/adm"
+	admapp "jufe-algo/internal/adm/app"
 	"jufe-algo/internal/content"
 	"jufe-algo/internal/culture"
 	"jufe-algo/internal/export"
@@ -101,7 +102,6 @@ func newDomainsWithConfig(cfg config.Config, database *db.DB, logger *slog.Logge
 	modules := &domainModules{
 		iam: iamModule, org: orgModule, team: teamModule,
 		ojdata:    newOJDModule(database, sessions, iamModule, orgModule, teamModule, boundPlatforms),
-		adm:       newADMModule(database, logger, sessions, iamModule),
 		enqueuers: enqueuers,
 		late:      late,
 	}
@@ -114,6 +114,8 @@ func newDomainsWithConfig(cfg config.Config, database *db.DB, logger *slog.Logge
 	purgers.oji.bind(modules.oji.Purger)
 	modules.task = newTaskModule(database, logger, sessions, auditWriter, modules)
 	purgers.task.bind(modules.task.Purger)
+	modules.adm = newADMModule(database, logger, sessions, iamModule,
+		admapp.NewSQLPeriodReportSources(database, modules.task.Service))
 	modules.enqueuer = enqueuer
 	return modules
 }

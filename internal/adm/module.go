@@ -45,6 +45,8 @@ type Deps struct {
 	// cmd/server adapts httpapi.Snapshot onto it, so /healthz and the ADMIN endpoint
 	// share one implementation. nil degrades to 503, never to a fake "ok".
 	Health admapp.HealthProvider
+	// Reports carries the per-domain read sources for GET /api/admin/period-reports.
+	Reports admapp.PeriodReportSources
 	// Logger is the structured logger.
 	Logger *slog.Logger
 }
@@ -61,6 +63,8 @@ type PrivateADMHandler = admhttp.PrivateHandler
 type Module struct {
 	Logs    *admapp.OperationLogService
 	Configs *admapp.SystemConfigService
+	// Reports is the ADMIN-only weekly/monthly report use case.
+	Reports *admapp.PeriodReportService
 	// Private is the operation-log/system-config private-contract handler.
 	Private *PrivateADMHandler
 	// Writer is the module-owned audit writer (platform/ids UUIDv7 seam).
@@ -89,12 +93,21 @@ func New(deps Deps) *Module {
 	}
 	logs := admapp.NewOperationLogService(repo.NewOperationLogRepo(src))
 	configs := admapp.NewSystemConfigService(repo.NewSystemConfigRepo(src), auditWriter, logger)
+	clk := deps.Clock
+	if clk == nil {
+		clk = clock.System{}
+	}
+	if deps.Reports.IAM == nil {
+		panic("adm: Deps.Reports is required (period report read sources)")
+	}
+	reports := admapp.NewPeriodReportService(clk, deps.Database, deps.Reports, logger)
 	return &Module{
 		Logs:    logs,
 		Configs: configs,
+		Reports: reports,
 		Private: admhttp.NewPrivateHandler(logs, configs, deps.Identities, deps.Sessions,
-			deps.Clock, deps.Health),
-		Writer:  writer,
-		Reader:  NewConfigReader(deps.Database.Pool()),
+			deps.Clock, deps.Health, reports),
+		Writer: writer,
+		Reader: NewConfigReader(deps.Database.Pool()),
 	}
 }

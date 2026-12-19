@@ -31,6 +31,7 @@ import (
 
 	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/adm"
+	admapp "jufe-algo/internal/adm/app"
 	"jufe-algo/internal/content"
 	"jufe-algo/internal/culture"
 	"jufe-algo/internal/export"
@@ -268,6 +269,7 @@ func newW5Stack(t *testing.T) *w5Stack {
 		Database: database, Clock: clk, IDs: idGen,
 		Audit:    nil, // module-owned writer (with the UUIDv7 seam)
 		Sessions: headerSession{}, Identities: iamModule.Reader, Logger: logger,
+		Reports: admapp.NewSQLPeriodReportSources(database, taskModule.Service),
 	})
 
 	handlers := &w5PrivateHandlers{

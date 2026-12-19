@@ -16,6 +16,7 @@ import (
 	"os"
 
 	"jufe-algo/internal/adm"
+	admapp "jufe-algo/internal/adm/app"
 	"jufe-algo/internal/content"
 	"jufe-algo/internal/culture"
 	"jufe-algo/internal/export"
@@ -31,7 +32,7 @@ import (
 // newADMModule builds the OPS domain (operation logs + system configs). Its audit
 // writer is the module-owned platform/ids implementation other W5 domains reuse.
 func newADMModule(database *db.DB, logger *slog.Logger, sessions *session.Manager,
-	iamModule *iam.Module) *adm.Module {
+	iamModule *iam.Module, reports admapp.PeriodReportSources) *adm.Module {
 	// 数据源新鲜度读口（《数据从哪里来》）：读 OJI 的 oj.source_health，只读、不在请求路径
 	// 探测上游；/healthz 不挂它，所以探针 body 不变。
 	sourceHealth := oji.NewSourceHealthReader(database, logger)
@@ -39,6 +40,7 @@ func newADMModule(database *db.DB, logger *slog.Logger, sessions *session.Manage
 		Database: database, Clock: clock.System{}, IDs: ids.New(clock.System{}),
 		// Audit nil: the module falls back to its own platform/ids writer.
 		Sessions: sessions, Identities: iamModule.Reader, Logger: logger,
+		Reports: reports,
 		// Same probe wiring as /healthz plus the source section: one health
 		// implementation, two surfaces.
 		Health: admHealthAdapter(adminHealthDeps(database.Pool(), sourceStatusProbe(sourceHealth))),
