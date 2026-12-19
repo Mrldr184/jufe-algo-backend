@@ -154,8 +154,11 @@ func TestPeriodReportL3FixtureNumbersAndConservation(t *testing.T) {
 		t.Fatal("week report must not contain submit_weekday_distribution")
 	}
 	second := prGenerate(t, f, "WEEK")
-	if !reflect.DeepEqual(first, second) {
-		t.Fatal("same fixture and fixed clock must produce byte-equal reports")
+	if first.GeneratedAt.IsZero() || second.GeneratedAt.IsZero() {
+		t.Fatal("both GETs must carry a real generated_at")
+	}
+	if !reflect.DeepEqual(prWithoutGeneratedAt(first), prWithoutGeneratedAt(second)) {
+		t.Fatal("same fixture and completed-week window must produce identical reports except generated_at")
 	}
 	month := prGenerate(t, f, "MONTH")
 	if len(month.Sections) != 33 {
@@ -353,6 +356,13 @@ func prKeyLookup(rep admapp.PeriodReport, key string) (admapp.ReportSection, boo
 		}
 	}
 	return admapp.ReportSection{}, false
+}
+
+// prWithoutGeneratedAt excludes the only request-scoped field: generated_at is
+// the real server clock's response time and the API explicitly derives it per GET.
+func prWithoutGeneratedAt(rep admapp.PeriodReport) admapp.PeriodReport {
+	rep.GeneratedAt = time.Time{}
+	return rep
 }
 
 func prCells(row admapp.ReportTableRow) []string {
