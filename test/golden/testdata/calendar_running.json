@@ -1,5 +1,5 @@
 {
-  "first": "/api/contest-calendar?limit=50",
+  "first": "/api/contest-calendar?from=2026-12-01T00%3A00%3A00Z&limit=50&phase=RUNNING&to=2026-12-10T00%3A00%3A00Z",
   "items": [
     {
       "duration_seconds": 10800,
@@ -30,8 +30,8 @@
       "url": "https://atcoder.jp/contests/abc400"
     }
   ],
-  "last": "/api/contest-calendar?limit=50",
+  "last": "/api/contest-calendar?from=2026-12-01T00%3A00%3A00Z&limit=50&phase=RUNNING&to=2026-12-10T00%3A00%3A00Z",
   "next": null,
   "prev": null,
-  "self": "/api/contest-calendar?limit=50"
+  "self": "/api/contest-calendar?from=2026-12-01T00%3A00%3A00Z&limit=50&phase=RUNNING&to=2026-12-10T00%3A00%3A00Z"
 }
