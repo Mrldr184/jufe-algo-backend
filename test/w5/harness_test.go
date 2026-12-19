@@ -31,6 +31,7 @@ import (
 
 	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/adm"
+	admapp "jufe-algo/internal/adm/app"
 	"jufe-algo/internal/content"
 	"jufe-algo/internal/culture"
 	"jufe-algo/internal/export"
@@ -40,6 +41,7 @@ import (
 	"jufe-algo/internal/ojdata"
 	ojdataapp "jufe-algo/internal/ojdata/app"
 	"jufe-algo/internal/oji"
+	ojiapp "jufe-algo/internal/oji/app"
 	"jufe-algo/internal/org"
 	orgapp "jufe-algo/internal/org/app"
 	"jufe-algo/internal/platform/clock"
@@ -268,6 +270,11 @@ func newW5Stack(t *testing.T) *w5Stack {
 		Database: database, Clock: clk, IDs: idGen,
 		Audit:    nil, // module-owned writer (with the UUIDv7 seam)
 		Sessions: headerSession{}, Identities: iamModule.Reader, Logger: logger,
+		Reports: admapp.PeriodReportSources{
+			IAM: iamModule.Report, ORG: orgModule.Report, Team: teamModule.Report, Task: taskModule.Report,
+			OJD: ojdataModule.Report, OJI: zeroOJIReportSource{}, Culture: cultureModule.Report,
+			Content: contentModule.Report, Export: exportModule.Report,
+		},
 	})
 
 	handlers := &w5PrivateHandlers{
@@ -290,6 +297,18 @@ func newW5Stack(t *testing.T) *w5Stack {
 }
 
 // ── 跨域适配器（与 cmd/server 相同的接线形状）──────────────────────────────
+
+// zeroOJIReportSource keeps the W5 harness independent of OJI's full pipeline;
+// its report endpoints are covered by the dedicated period-report integration tests.
+type zeroOJIReportSource struct{}
+
+func (zeroOJIReportSource) ReportOJIState(context.Context, []string, time.Time) (ojiapp.ReportOJIState, error) {
+	return ojiapp.ReportOJIState{}, nil
+}
+
+func (zeroOJIReportSource) ReportOJIWindow(context.Context, []string, time.Time, time.Time) (ojiapp.ReportOJIWindow, error) {
+	return ojiapp.ReportOJIWindow{}, nil
+}
 
 // emptyConfig implements IAM's ops.system_configs read port (invite code absent).
 type emptyConfig struct{}

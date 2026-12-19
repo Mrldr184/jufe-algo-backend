@@ -65,6 +65,8 @@ type Module struct {
 	RosterAdmin *orgapp.RosterAdminService
 	Claims      *orgapp.ClaimService
 	Reader      *orgapp.Reader
+	// Report is ORG's read-only period-report source port.
+	Report *orgapp.ReportService
 	// Private is the class/roster private-contract handler.
 	Private *PrivateOrgHandler
 	// Claim is the claim-registration port the public auth handler consumes.
@@ -105,6 +107,7 @@ func New(deps Deps) *Module {
 		RosterAdmin: rosterAdmin,
 		Claims:      claims,
 		Reader:      reader,
+		Report:      orgapp.NewReportService(repo.NewReportRepo(deps.Database), deps.IAMReader),
 		Private:     orghttp.NewPrivateHandler(classService, rosterService, rosterAdmin, reader, deps.UserReader, deps.Sessions),
 		Claim:       &claimRegistrar{claims: claims},
 		Purger:      orgapp.NewPurger(deps.Database, members),

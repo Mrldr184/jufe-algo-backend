@@ -24,6 +24,45 @@ UserStatus:
   enum: [ACTIVE, LEFT, GRADUATED, DISABLED]
   example: ACTIVE
 
+# -----------------------------------------------------------------------------
+# 管理员周期报告（周报 / 月报，ADM 只读编排）
+# -----------------------------------------------------------------------------
+PeriodReportKind:
+  type: string
+  description: 周期报告种类（WEEK=自然周、MONTH=自然月；边界 Asia/Shanghai）。
+  enum: [WEEK, MONTH]
+  example: WEEK
+
+ReportComparisonBasis:
+  type: string
+  description: 比较窗口口径。PREVIOUS_PERIOD=上一完整周期（本期已结束）；PREVIOUS_SAME_SPAN=上期同样已过时长（本期未结束）。
+  enum: [PREVIOUS_PERIOD, PREVIOUS_SAME_SPAN]
+  example: PREVIOUS_SAME_SPAN
+
+ReportSectionKind:
+  type: string
+  description: section 的数据形状。METRICS=指标卡；BARS=计数条；SERIES=日序列；TABLE=表格。
+  enum: [METRICS, BARS, SERIES, TABLE]
+  example: METRICS
+
+ReportSectionStatus:
+  type: string
+  description: OK=有数据；EMPTY=窗口内无合格记录（对应数组省略，note 必有原因）。
+  enum: [OK, EMPTY]
+  example: OK
+
+ReportMetricUnit:
+  type: string
+  description: COUNT=整数计数；PERCENT=百分比（0-100，1 位小数）；DECIMAL=1 位小数均值。
+  enum: [COUNT, PERCENT, DECIMAL]
+  example: COUNT
+
+ReportColumnAlign:
+  type: string
+  description: 表格列对齐；RIGHT 用于数值/时间列。
+  enum: [LEFT, RIGHT]
+  example: RIGHT
+
 ClassType:
   type: string
   description: 班级类型（org.classes.type CHECK）。ADMIN=行政班；ELECTIVE=选修班。创建后不可修改（《班级与名单》）。

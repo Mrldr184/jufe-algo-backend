@@ -445,6 +445,24 @@ func (e HeatmapMode) Valid() bool {
 	}
 }
 
+// Defines values for PeriodReportKind.
+const (
+	PeriodReportKindMONTH PeriodReportKind = "MONTH"
+	PeriodReportKindWEEK  PeriodReportKind = "WEEK"
+)
+
+// Valid indicates whether the value is a known member of the PeriodReportKind enum.
+func (e PeriodReportKind) Valid() bool {
+	switch e {
+	case PeriodReportKindMONTH:
+		return true
+	case PeriodReportKindWEEK:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for Platform.
 const (
 	PlatformATCODER    Platform = "ATCODER"
@@ -580,6 +598,105 @@ func (e RankingScope) Valid() bool {
 	case RankingScopeGLOBAL:
 		return true
 	case RankingScopeTEAM:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReportColumnAlign.
+const (
+	ReportColumnAlignLEFT  ReportColumnAlign = "LEFT"
+	ReportColumnAlignRIGHT ReportColumnAlign = "RIGHT"
+)
+
+// Valid indicates whether the value is a known member of the ReportColumnAlign enum.
+func (e ReportColumnAlign) Valid() bool {
+	switch e {
+	case ReportColumnAlignLEFT:
+		return true
+	case ReportColumnAlignRIGHT:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReportComparisonBasis.
+const (
+	PREVIOUSPERIOD   ReportComparisonBasis = "PREVIOUS_PERIOD"
+	PREVIOUSSAMESPAN ReportComparisonBasis = "PREVIOUS_SAME_SPAN"
+)
+
+// Valid indicates whether the value is a known member of the ReportComparisonBasis enum.
+func (e ReportComparisonBasis) Valid() bool {
+	switch e {
+	case PREVIOUSPERIOD:
+		return true
+	case PREVIOUSSAMESPAN:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReportMetricUnit.
+const (
+	COUNT   ReportMetricUnit = "COUNT"
+	DECIMAL ReportMetricUnit = "DECIMAL"
+	PERCENT ReportMetricUnit = "PERCENT"
+)
+
+// Valid indicates whether the value is a known member of the ReportMetricUnit enum.
+func (e ReportMetricUnit) Valid() bool {
+	switch e {
+	case COUNT:
+		return true
+	case DECIMAL:
+		return true
+	case PERCENT:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReportSectionKind.
+const (
+	BARS    ReportSectionKind = "BARS"
+	METRICS ReportSectionKind = "METRICS"
+	SERIES  ReportSectionKind = "SERIES"
+	TABLE   ReportSectionKind = "TABLE"
+)
+
+// Valid indicates whether the value is a known member of the ReportSectionKind enum.
+func (e ReportSectionKind) Valid() bool {
+	switch e {
+	case BARS:
+		return true
+	case METRICS:
+		return true
+	case SERIES:
+		return true
+	case TABLE:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReportSectionStatus.
+const (
+	EMPTY ReportSectionStatus = "EMPTY"
+	OK    ReportSectionStatus = "OK"
+)
+
+// Valid indicates whether the value is a known member of the ReportSectionStatus enum.
+func (e ReportSectionStatus) Valid() bool {
+	switch e {
+	case EMPTY:
+		return true
+	case OK:
 		return true
 	default:
 		return false
@@ -2818,6 +2935,92 @@ type PasswordResetResponse struct {
 	TemporaryPassword string `json:"temporary_password"`
 }
 
+// PeriodReport defines model for PeriodReport.
+type PeriodReport struct {
+	// AnchorDate 归一后的周期起始日（Asia/Shanghai，YYYY-MM-DD）。
+	AnchorDate openapi_types.Date     `json:"anchor_date"`
+	Comparison PeriodReportComparison `json:"comparison"`
+
+	// EndsAt 周期止（不含），UTC；周一 00:00 或下月 1 日 00:00（上海）。
+	EndsAt time.Time `json:"ends_at"`
+
+	// GeneratedAt 本报告生成时刻（UTC；本请求唯一时钟读数）。
+	GeneratedAt time.Time `json:"generated_at"`
+
+	// IsComplete generated_at >= ends_at。
+	IsComplete bool `json:"is_complete"`
+
+	// Notes 全局口径提示；可为空数组。
+	Notes []string `json:"notes"`
+
+	// Period 周期报告种类（WEEK=自然周、MONTH=自然月；边界 Asia/Shanghai）。
+	//
+	// Example: WEEK
+	Period   PeriodReportKind      `json:"period"`
+	Scope    PeriodReportScope     `json:"scope"`
+	Sections []PeriodReportSection `json:"sections"`
+
+	// StartsAt 周期起（含），UTC。
+	StartsAt time.Time `json:"starts_at"`
+
+	// WindowEnd 实际取数右端（不含）= min(generated_at, ends_at)。
+	WindowEnd time.Time `json:"window_end"`
+}
+
+// PeriodReportComparison defines model for PeriodReportComparison.
+type PeriodReportComparison struct {
+	// Basis 比较窗口口径。PREVIOUS_PERIOD=上一完整周期（本期已结束）；PREVIOUS_SAME_SPAN=上期同样已过时长（本期未结束）。
+	//
+	// Example: PREVIOUS_SAME_SPAN
+	Basis ReportComparisonBasis `json:"basis"`
+
+	// EndsAt 上一周期理论止（= 本周期起）。
+	EndsAt   time.Time `json:"ends_at"`
+	StartsAt time.Time `json:"starts_at"`
+
+	// WindowEnd 比较窗口实际止（不含）；PREVIOUS_PERIOD 时等于 ends_at。
+	WindowEnd time.Time `json:"window_end"`
+}
+
+// PeriodReportKind 周期报告种类（WEEK=自然周、MONTH=自然月；边界 Asia/Shanghai）。
+//
+// Example: WEEK
+type PeriodReportKind string
+
+// PeriodReportScope defines model for PeriodReportScope.
+type PeriodReportScope struct {
+	// ActiveMembers 窗口内 >=1 条提交的可统计成员数。
+	ActiveMembers int `json:"active_members"`
+
+	// EligibleMembers 可统计成员数（榜单资格）。
+	EligibleMembers int `json:"eligible_members"`
+
+	// ExcludedPlatforms 不参与任何时间窗指标的平台（当前固定 LEETCODE）。
+	ExcludedPlatforms []Platform `json:"excluded_platforms"`
+}
+
+// PeriodReportSection defines model for PeriodReportSection.
+type PeriodReportSection struct {
+	Bars    *[]ReportBar         `json:"bars,omitempty"`
+	Columns *[]ReportTableColumn `json:"columns,omitempty"`
+	Key     string               `json:"key"`
+
+	// Kind section 的数据形状。METRICS=指标卡；BARS=计数条；SERIES=日序列；TABLE=表格。
+	//
+	// Example: METRICS
+	Kind    ReportSectionKind    `json:"kind"`
+	Metrics *[]ReportMetric      `json:"metrics,omitempty"`
+	Note    *string              `json:"note"`
+	Rows    *[]ReportTableRow    `json:"rows,omitempty"`
+	Series  *[]ReportSeriesPoint `json:"series,omitempty"`
+
+	// Status OK=有数据；EMPTY=窗口内无合格记录（对应数组省略，note 必有原因）。
+	//
+	// Example: OK
+	Status ReportSectionStatus `json:"status"`
+	Title  string              `json:"title"`
+}
+
 // Platform OJ 平台（《数据长什么样》 / ADR-018 的 6 平台；力扣只支持中国站 leetcode.cn）。数据库侧为 ojdata.*.platform CHECK 枚举。
 //
 // Example: CODEFORCES
@@ -3060,6 +3263,87 @@ type RankingsPage struct {
 	// Example: GLOBAL
 	Scope RankingScope `json:"scope"`
 	Self  string       `json:"self"`
+}
+
+// ReportBar defines model for ReportBar.
+type ReportBar struct {
+	Detail *string `json:"detail"`
+	Key    string  `json:"key"`
+	Label  string  `json:"label"`
+
+	// Share value/本 section 总量*100（1 位小数）；总量 0 时 null。
+	Share *float32 `json:"share"`
+	Value int      `json:"value"`
+}
+
+// ReportColumnAlign 表格列对齐；RIGHT 用于数值/时间列。
+//
+// Example: RIGHT
+type ReportColumnAlign string
+
+// ReportComparisonBasis 比较窗口口径。PREVIOUS_PERIOD=上一完整周期（本期已结束）；PREVIOUS_SAME_SPAN=上期同样已过时长（本期未结束）。
+//
+// Example: PREVIOUS_SAME_SPAN
+type ReportComparisonBasis string
+
+// ReportMetric defines model for ReportMetric.
+type ReportMetric struct {
+	// DeltaAbsolute current-previous；PERCENT 时为百分点。
+	DeltaAbsolute *float32 `json:"delta_absolute"`
+
+	// DeltaPercent 仅 COUNT/DECIMAL 且 previous != 0：相对变化百分比；否则 null。
+	DeltaPercent *float32 `json:"delta_percent"`
+	Key          string   `json:"key"`
+	Label        string   `json:"label"`
+	Previous     *float32 `json:"previous"`
+
+	// Unit COUNT=整数计数；PERCENT=百分比（0-100，1 位小数）；DECIMAL=1 位小数均值。
+	//
+	// Example: COUNT
+	Unit ReportMetricUnit `json:"unit"`
+
+	// Value null=分母为 0/不可计算，不是 0。
+	Value *float32 `json:"value"`
+}
+
+// ReportMetricUnit COUNT=整数计数；PERCENT=百分比（0-100，1 位小数）；DECIMAL=1 位小数均值。
+//
+// Example: COUNT
+type ReportMetricUnit string
+
+// ReportSectionKind section 的数据形状。METRICS=指标卡；BARS=计数条；SERIES=日序列；TABLE=表格。
+//
+// Example: METRICS
+type ReportSectionKind string
+
+// ReportSectionStatus OK=有数据；EMPTY=窗口内无合格记录（对应数组省略，note 必有原因）。
+//
+// Example: OK
+type ReportSectionStatus string
+
+// ReportSeriesPoint defines model for ReportSeriesPoint.
+type ReportSeriesPoint struct {
+	AcSubmits   int                `json:"ac_submits"`
+	ActiveUsers int                `json:"active_users"`
+	Date        openapi_types.Date `json:"date"`
+	SolvedPairs int                `json:"solved_pairs"`
+	Submits     int                `json:"submits"`
+}
+
+// ReportTableColumn defines model for ReportTableColumn.
+type ReportTableColumn struct {
+	// Align 表格列对齐；RIGHT 用于数值/时间列。
+	//
+	// Example: RIGHT
+	Align ReportColumnAlign `json:"align"`
+	Key   string            `json:"key"`
+	Label string            `json:"label"`
+}
+
+// ReportTableRow defines model for ReportTableRow.
+type ReportTableRow struct {
+	// Cells 长度必须等于 columns 长度；null 单元格前端显示 —。
+	Cells []*string `json:"cells"`
 }
 
 // RosterClearMode DETACH：清空该班型列（置 NULL），两列都为 NULL 的行随之删除；账号与班级保留。
@@ -4565,6 +4849,16 @@ type Unprocessable = Problem
 // 扩展成员固定为 code/trace_id/metadata（RFC 9457 §3.2 允许的 extension members）。
 type UnsupportedMediaType = Problem
 
+// GetPeriodReportParams defines parameters for GetPeriodReport.
+type GetPeriodReportParams struct {
+	// Period 周期种类。WEEK=自然周（周一起）；MONTH=自然月。
+	Period PeriodReportKind `form:"period" json:"period"`
+
+	// Anchor 周期内任一自然日（Asia/Shanghai，YYYY-MM-DD）；省略=今天。内部归一为该周期起始日（返回 anchor_date）。
+	// 未来周期（归一后 start 晚于今天）返回 400 INVALID_ARGUMENT。
+	Anchor *openapi_types.Date `form:"anchor,omitempty" json:"anchor,omitempty"`
+}
+
 // GetBroadcastsParams defines parameters for GetBroadcasts.
 type GetBroadcastsParams struct {
 	// Scope received=消息中心收到的群发（缺省）；sent=我发出的群发（仅 staff）。
@@ -5438,6 +5732,9 @@ type ServerInterface interface {
 	// GetAchievements 成就定义与进度
 	// (GET /api/achievements)
 	GetAchievements(w http.ResponseWriter, r *http.Request)
+	// GetPeriodReport 周期报告（管理员周报 / 月报）
+	// (GET /api/admin/period-reports)
+	GetPeriodReport(w http.ResponseWriter, r *http.Request, params GetPeriodReportParams)
 	// GetAdminSystemHealth 系统健康快照（管理员）
 	// (GET /api/admin/system/health)
 	GetAdminSystemHealth(w http.ResponseWriter, r *http.Request)
@@ -5800,6 +6097,52 @@ func (siw *ServerInterfaceWrapper) GetAchievements(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetAchievements(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetPeriodReport operation middleware
+func (siw *ServerInterfaceWrapper) GetPeriodReport(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetPeriodReportParams
+
+	// ------------- Required query parameter "period" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "period", r.URL.Query(), &params.Period, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "period"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "period", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "anchor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "anchor", r.URL.Query(), &params.Anchor, runtime.BindQueryParameterOptions{Type: "string", Format: "date"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "anchor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "anchor", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPeriodReport(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -11496,6 +11839,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/system-configs/{key}", wrapper.GetSystemConfig)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/system-configs/{key}", wrapper.PatchSystemConfig)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/admin/system/health", wrapper.GetAdminSystemHealth)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/admin/period-reports", wrapper.GetPeriodReport)
 
 	return m
 }
@@ -11562,6 +11906,84 @@ func (response GetAchievements401ApplicationProblemPlusJSONResponse) VisitGetAch
 	w.WriteHeader(401)
 	_, err := buf.WriteTo(w)
 	return err
+}
+
+type GetPeriodReportRequestObject struct {
+	Params GetPeriodReportParams
+}
+
+type GetPeriodReportResponseObject interface {
+	VisitGetPeriodReportResponse(w http.ResponseWriter) error
+}
+
+type GetPeriodReport200JSONResponse PeriodReport
+
+func (response GetPeriodReport200JSONResponse) VisitGetPeriodReportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPeriodReport400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetPeriodReport400ApplicationProblemPlusJSONResponse) VisitGetPeriodReportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPeriodReport401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetPeriodReport401ApplicationProblemPlusJSONResponse) VisitGetPeriodReportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPeriodReport403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetPeriodReport403ApplicationProblemPlusJSONResponse) VisitGetPeriodReportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPeriodReport500Response struct {
+}
+
+func (response GetPeriodReport500Response) VisitGetPeriodReportResponse(w http.ResponseWriter) error {
+	w.WriteHeader(500)
+	return nil
 }
 
 type GetAdminSystemHealthRequestObject struct {
@@ -21496,6 +21918,9 @@ type StrictServerInterface interface {
 	// GetAchievements 成就定义与进度
 	// (GET /api/achievements)
 	GetAchievements(ctx context.Context, request GetAchievementsRequestObject) (GetAchievementsResponseObject, error)
+	// GetPeriodReport 周期报告（管理员周报 / 月报）
+	// (GET /api/admin/period-reports)
+	GetPeriodReport(ctx context.Context, request GetPeriodReportRequestObject) (GetPeriodReportResponseObject, error)
 	// GetAdminSystemHealth 系统健康快照（管理员）
 	// (GET /api/admin/system/health)
 	GetAdminSystemHealth(ctx context.Context, request GetAdminSystemHealthRequestObject) (GetAdminSystemHealthResponseObject, error)
@@ -21903,6 +22328,32 @@ func (sh *strictHandler) GetAchievements(w http.ResponseWriter, r *http.Request)
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetAchievementsResponseObject); ok {
 		if err := validResponse.VisitGetAchievementsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPeriodReport operation middleware
+func (sh *strictHandler) GetPeriodReport(w http.ResponseWriter, r *http.Request, params GetPeriodReportParams) {
+	var request GetPeriodReportRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetPeriodReport(ctx, request.(GetPeriodReportRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPeriodReport")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPeriodReportResponseObject); ok {
+		if err := validResponse.VisitGetPeriodReportResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

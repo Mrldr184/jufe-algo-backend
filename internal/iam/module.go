@@ -93,6 +93,8 @@ type Module struct {
 	Deletion   *app.DeleteService
 	// NameSync is the ADMIN-roster name projection ORG calls inside its import tx.
 	NameSync *app.NameSyncer
+	// Report is IAM's read-only period-report source port.
+	Report *app.ReportService
 
 	errorHandler        func(http.ResponseWriter, *http.Request, error)
 	requestErrorHandler func(http.ResponseWriter, *http.Request, error)
@@ -128,6 +130,7 @@ func New(deps Deps) *Module {
 		AdminUsers:   adminUsers,
 		Deletion:     deletion,
 		NameSync:     app.NewNameSyncer(users),
+		Report:       app.NewReportService(repo.NewReportRepo(deps.DB)),
 		errorHandler: deps.ErrorHandler, requestErrorHandler: deps.RequestErrorHandler,
 	}
 }

@@ -4204,6 +4204,51 @@ paths:
         '403':
           $ref: './components/errors.yaml#/responses/Forbidden'
 
+  /api/admin/period-reports:
+    get:
+      operationId: getPeriodReport
+      tags: [ops]
+      summary: 周期报告（管理员周报 / 月报）
+      description: |
+        管理员按需生成的周期报告（周报 / 月报）。只读、无副作用；重复请求只有 generated_at 与 window_end 不同。
+        周期按 Asia/Shanghai 切分：WEEK=周一 00:00 起 7 天；MONTH=自然月。窗口为半开 [starts_at, ends_at)；
+        未结束周期的实际取数截止为 window_end=min(generated_at, ends_at)，is_complete=false，比较窗口为上期同样已过时长
+        （comparison.basis=PREVIOUS_SAME_SPAN）。成员范围与榜单一致（ACTIVE、未删、非 TEACHER、非测试号），
+        含零活跃成员；力扣没有提交流水，不参与时间窗指标（见各 section note 与 leetcode_snapshots）。
+        sections 顺序即展示顺序；kind 决定携带的字段：METRICS→metrics；BARS→bars；SERIES→series；TABLE→columns+rows。
+        status=EMPTY 时对应数组省略，note 给原因。数字由后端唯一计算，客户端不得二次计算。
+      parameters:
+        - name: period
+          in: query
+          required: true
+          description: 周期种类。WEEK=自然周（周一起）；MONTH=自然月。
+          schema:
+            $ref: '#/components/schemas/PeriodReportKind'
+        - name: anchor
+          in: query
+          required: false
+          description: |
+            周期内任一自然日（Asia/Shanghai，YYYY-MM-DD）；省略=今天。内部归一为该周期起始日（返回 anchor_date）。
+            未来周期（归一后 start 晚于今天）返回 400 INVALID_ARGUMENT。
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: 周期报告
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PeriodReport'
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '500':
+          description: 内部错误（application/problem+json，code=INTERNAL）
+
 components:
   securitySchemes:
     sessionCookie:
@@ -6940,6 +6985,142 @@ components:
         updated_at:
           type: string
           format: date-time
+
+    # ── 管理员周期报告（周报 / 月报，ADM 只读编排）────────────────────────────
+    PeriodReportKind:
+      $ref: './components/enums.yaml#/PeriodReportKind'
+    ReportComparisonBasis:
+      $ref: './components/enums.yaml#/ReportComparisonBasis'
+    ReportSectionKind:
+      $ref: './components/enums.yaml#/ReportSectionKind'
+    ReportSectionStatus:
+      $ref: './components/enums.yaml#/ReportSectionStatus'
+    ReportMetricUnit:
+      $ref: './components/enums.yaml#/ReportMetricUnit'
+    ReportColumnAlign:
+      $ref: './components/enums.yaml#/ReportColumnAlign'
+    PeriodReport:
+      type: object
+      required: [period, anchor_date, starts_at, ends_at, window_end, is_complete, generated_at, comparison, scope, notes, sections]
+      additionalProperties: false
+      properties:
+        period:
+          $ref: '#/components/schemas/PeriodReportKind'
+        anchor_date:
+          type: string
+          format: date
+          description: 归一后的周期起始日（Asia/Shanghai，YYYY-MM-DD）。
+        starts_at: { type: string, format: date-time, description: '周期起（含），UTC。' }
+        ends_at: { type: string, format: date-time, description: '周期止（不含），UTC；周一 00:00 或下月 1 日 00:00（上海）。' }
+        window_end: { type: string, format: date-time, description: '实际取数右端（不含）= min(generated_at, ends_at)。' }
+        is_complete: { type: boolean, description: generated_at >= ends_at。 }
+        generated_at: { type: string, format: date-time, description: '本报告生成时刻（UTC；本请求唯一时钟读数）。' }
+        comparison:
+          $ref: '#/components/schemas/PeriodReportComparison'
+        scope:
+          $ref: '#/components/schemas/PeriodReportScope'
+        notes:
+          type: array
+          description: 全局口径提示；可为空数组。
+          items: { type: string, maxLength: 500 }
+        sections:
+          type: array
+          items:
+            $ref: '#/components/schemas/PeriodReportSection'
+    PeriodReportComparison:
+      type: object
+      additionalProperties: false
+      required: [basis, starts_at, ends_at, window_end]
+      properties:
+        basis: { $ref: '#/components/schemas/ReportComparisonBasis' }
+        starts_at: { type: string, format: date-time }
+        ends_at: { type: string, format: date-time, description: '上一周期理论止（= 本周期起）。' }
+        window_end: { type: string, format: date-time, description: '比较窗口实际止（不含）；PREVIOUS_PERIOD 时等于 ends_at。' }
+    PeriodReportScope:
+      type: object
+      additionalProperties: false
+      required: [eligible_members, active_members, excluded_platforms]
+      properties:
+        eligible_members: { type: integer, minimum: 0, description: '可统计成员数（榜单资格）。' }
+        active_members: { type: integer, minimum: 0, description: '窗口内 >=1 条提交的可统计成员数。' }
+        excluded_platforms:
+          type: array
+          description: 不参与任何时间窗指标的平台（当前固定 LEETCODE）。
+          items: { $ref: './components/enums.yaml#/Platform' }
+    PeriodReportSection:
+      type: object
+      additionalProperties: false
+      required: [key, title, kind, status, note]
+      properties:
+        key: { type: string, maxLength: 64, pattern: '^[a-z][a-z0-9_]*$' }
+        title: { type: string, maxLength: 80 }
+        kind: { $ref: '#/components/schemas/ReportSectionKind' }
+        status: { $ref: '#/components/schemas/ReportSectionStatus' }
+        note: { type: [string, 'null'], maxLength: 500 }
+        metrics:
+          type: array
+          items: { $ref: '#/components/schemas/ReportMetric' }
+        bars:
+          type: array
+          items: { $ref: '#/components/schemas/ReportBar' }
+        series:
+          type: array
+          items: { $ref: '#/components/schemas/ReportSeriesPoint' }
+        columns:
+          type: array
+          items: { $ref: '#/components/schemas/ReportTableColumn' }
+        rows:
+          type: array
+          items: { $ref: '#/components/schemas/ReportTableRow' }
+    ReportMetric:
+      type: object
+      additionalProperties: false
+      required: [key, label, value, unit, previous, delta_absolute, delta_percent]
+      properties:
+        key: { type: string, maxLength: 64 }
+        label: { type: string, maxLength: 80 }
+        value: { type: [number, 'null'], description: 'null=分母为 0/不可计算，不是 0。' }
+        unit: { $ref: '#/components/schemas/ReportMetricUnit' }
+        previous: { type: [number, 'null'] }
+        delta_absolute: { type: [number, 'null'], description: 'current-previous；PERCENT 时为百分点。' }
+        delta_percent: { type: [number, 'null'], description: '仅 COUNT/DECIMAL 且 previous != 0：相对变化百分比；否则 null。' }
+    ReportBar:
+      type: object
+      additionalProperties: false
+      required: [key, label, value, share, detail]
+      properties:
+        key: { type: string, maxLength: 64 }
+        label: { type: string, maxLength: 120 }
+        value: { type: integer, minimum: 0 }
+        share: { type: [number, 'null'], description: 'value/本 section 总量*100（1 位小数）；总量 0 时 null。' }
+        detail: { type: [string, 'null'], maxLength: 200 }
+    ReportSeriesPoint:
+      type: object
+      additionalProperties: false
+      required: [date, submits, ac_submits, active_users, solved_pairs]
+      properties:
+        date: { type: string, format: date }
+        submits: { type: integer, minimum: 0 }
+        ac_submits: { type: integer, minimum: 0 }
+        active_users: { type: integer, minimum: 0 }
+        solved_pairs: { type: integer, minimum: 0 }
+    ReportTableColumn:
+      type: object
+      additionalProperties: false
+      required: [key, label, align]
+      properties:
+        key: { type: string, maxLength: 64 }
+        label: { type: string, maxLength: 80 }
+        align: { $ref: '#/components/schemas/ReportColumnAlign' }
+    ReportTableRow:
+      type: object
+      additionalProperties: false
+      required: [cells]
+      properties:
+        cells:
+          type: array
+          items: { type: [string, 'null'] }
+          description: '长度必须等于 columns 长度；null 单元格前端显示 —。'
 
     # ── W4 新增（TASK）：同名重导出 components/task.yaml 的一级 schema ──
     TaskStatus:

@@ -63,6 +63,8 @@ type domainModules struct {
 	// late holds the W5 account-deletion hooks IAM captured at construction; they
 	// resolve the module pointers at call time (late_modules.go).
 	late *lateModules
+	// auditWriter is the shared W5/ADM audit writer created before ADM is built.
+	auditWriter audit.Writer
 }
 
 // newDomains builds every module with config-dependent windows disabled; tests that
@@ -100,10 +102,10 @@ func newDomainsWithConfig(cfg config.Config, database *db.DB, logger *slog.Logge
 	boundPlatforms := &deferredBoundPlatforms{}
 	modules := &domainModules{
 		iam: iamModule, org: orgModule, team: teamModule,
-		ojdata:    newOJDModule(database, sessions, iamModule, orgModule, teamModule, boundPlatforms),
-		adm:       newADMModule(database, logger, sessions, iamModule),
-		enqueuers: enqueuers,
-		late:      late,
+		ojdata:      newOJDModule(database, sessions, iamModule, orgModule, teamModule, boundPlatforms),
+		enqueuers:   enqueuers,
+		late:        late,
+		auditWriter: auditWriter,
 	}
 	purgers.ojd.bind(modules.ojdata.UserPurger)
 	modules.ojiRun = newOJIRuntime(database, logger, sessions, iamModule, modules.ojdata, enqueuer,

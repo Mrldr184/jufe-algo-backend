@@ -16,6 +16,7 @@ import (
 	"os"
 
 	"jufe-algo/internal/adm"
+	admapp "jufe-algo/internal/adm/app"
 	"jufe-algo/internal/content"
 	"jufe-algo/internal/culture"
 	"jufe-algo/internal/export"
@@ -31,7 +32,7 @@ import (
 // newADMModule builds the OPS domain (operation logs + system configs). Its audit
 // writer is the module-owned platform/ids implementation other W5 domains reuse.
 func newADMModule(database *db.DB, logger *slog.Logger, sessions *session.Manager,
-	iamModule *iam.Module) *adm.Module {
+	iamModule *iam.Module, reports admapp.PeriodReportSources) *adm.Module {
 	// 数据源新鲜度读口（《数据从哪里来》）：读 OJI 的 oj.source_health，只读、不在请求路径
 	// 探测上游；/healthz 不挂它，所以探针 body 不变。
 	sourceHealth := oji.NewSourceHealthReader(database, logger)
@@ -39,6 +40,7 @@ func newADMModule(database *db.DB, logger *slog.Logger, sessions *session.Manage
 		Database: database, Clock: clock.System{}, IDs: ids.New(clock.System{}),
 		// Audit nil: the module falls back to its own platform/ids writer.
 		Sessions: sessions, Identities: iamModule.Reader, Logger: logger,
+		Reports: reports,
 		// Same probe wiring as /healthz plus the source section: one health
 		// implementation, two surfaces.
 		Health: admHealthAdapter(adminHealthDeps(database.Pool(), sourceStatusProbe(sourceHealth))),
@@ -56,10 +58,21 @@ func attachW5Domains(cfg config.Config, database *db.DB, logger *slog.Logger,
 		return err
 	}
 	modules.culture, modules.content, modules.export = cultureModule, contentModule, exportModule
+	modules.adm = newADMModule(database, logger, sessions, modules.iam, periodReportSources(modules))
 	// Bind now that the modules exist: an unbound hook fails the deletion transaction
 	// loudly instead of silently skipping a domain's rows.
 	modules.late.bind(cultureModule, contentModule, exportModule)
 	return nil
+}
+
+// periodReportSources assembles each owner module's read-only Report port; ADM's
+// own ops source is filled by its module constructor.
+func periodReportSources(m *domainModules) admapp.PeriodReportSources {
+	return admapp.PeriodReportSources{
+		IAM: m.iam.Report, ORG: m.org.Report, Team: m.team.Report, Task: m.task.Report,
+		OJD: m.ojdata.Report, OJI: m.oji.Report, Culture: m.culture.Report,
+		Content: m.content.Report, Export: m.export.Report,
+	}
 }
 
 // newW5Modules builds the three W5 domains (CUL/CNT/EXP) from the core modules and
@@ -74,7 +87,7 @@ func newW5Modules(cfg config.Config, database *db.DB, logger *slog.Logger,
 	}
 	cultureModule := culture.New(culture.Deps{
 		DB: database, Sessions: sessions, Clock: clock.System{}, IDs: ids.New(clock.System{}),
-		Audit: modules.adm.Writer, IAMReader: modules.iam.Reader,
+		Audit: modules.auditWriter, IAMReader: modules.iam.Reader,
 		UploadDir: cfg.UploadDir, Logger: logger,
 		AssetGC: culture.AssetGCPolicy{
 			Interval: cfg.CultureAssetGC.Interval,
@@ -85,13 +98,13 @@ func newW5Modules(cfg config.Config, database *db.DB, logger *slog.Logger,
 	})
 	contentModule := content.New(content.Deps{
 		Database: database, Clock: clock.System{}, IDs: ids.New(clock.System{}),
-		Audit: modules.adm.Writer, Sessions: sessions,
+		Audit: modules.auditWriter, Sessions: sessions,
 		IdentityReader: modules.iam.Reader, ActiveUsers: modules.iam.Reader,
 		BroadcastEnqueuer: modules.enqueuers.content, Logger: logger,
 	})
 	exportModule := export.New(export.Deps{
 		Database: database, Clock: clock.System{}, IDs: ids.New(clock.System{}),
-		Audit: modules.adm.Writer, Sessions: sessions,
+		Audit: modules.auditWriter, Sessions: sessions,
 		Identities:  iamIdentityAdapter{reader: modules.iam.Reader},
 		Org:         orgReaderAdapter{reader: modules.org.Reader},
 		Team:        teamSourceAdapter{reader: modules.team.Reader},

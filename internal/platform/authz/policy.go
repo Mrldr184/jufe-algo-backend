@@ -50,6 +50,8 @@ const (
 	// It is separate from admin.operation_logs_config because it exposes runtime state
 	// (DB/migration/River) rather than stored ops data.
 	AdminSystemHealth Action = "admin.system_health"
+	// AdminPeriodReport is the ADMIN-only weekly/monthly report read surface.
+	AdminPeriodReport Action = "admin.period_report"
 )
 
 // policies is the permission matrix, one row per action.
@@ -108,4 +110,5 @@ var policies = map[Action]map[Role]Constraint{
 	AdminRosterClassesUser: {RoleStudent: Deny, RoleAssistant: Deny, RoleAdmin: Any, RoleTeacher: Deny},
 	AdminOperationLogs:     {RoleStudent: Deny, RoleAssistant: Deny, RoleAdmin: Any, RoleTeacher: Deny},
 	AdminSystemHealth:      {RoleStudent: Deny, RoleAssistant: Deny, RoleAdmin: Any, RoleTeacher: Deny},
+	AdminPeriodReport:      {RoleStudent: Deny, RoleAssistant: Deny, RoleAdmin: Any, RoleTeacher: Deny},
 }
