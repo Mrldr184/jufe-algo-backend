@@ -119,6 +119,8 @@ type Module struct {
 	// Purger removes a user's bindings/authorizations/sync state on account deletion
 	// (《用户与登录》). IAM's DeleteService orchestrates it inside the deletion transaction.
 	Purger *app.UserPurger
+	// Report is OJI's read-only period-report source port.
+	Report *app.ReportService
 }
 
 // NewSyncJobService builds the sync-job use case (repos + optional River enqueuer).
@@ -188,6 +190,7 @@ func New(deps Deps) *Module {
 		PluginSync:              pluginSync,
 		Reader:                  reader,
 		Purger:                  app.NewUserPurger(accounts),
+		Report:                  app.NewReportService(ojirepo.NewReportRepo(func(ctx context.Context) ojirepodb.DBTX { return deps.DB.Querier(ctx) })),
 	}
 }
 

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	taskapp "jufe-algo/internal/task/app"
 )
 
 type fakeClock struct {
@@ -35,17 +37,25 @@ type fakeReportSources struct {
 	teams          []OJDReportTeam
 	contests       []OJDReportContest
 	ach            OJDReportAchievements
-	oji            OJIReportData
+	ojiState       OJIReportState
+	oji            OJIReportWindow
+	eligible       []string
 	culture        CultureReportData
 	bulletins      int64
 	export         ExportReportData
 	ops            OpsReportData
 	activityRanges [][2]time.Time
+	ojiStateCalls  int
+	ojiRanges      [][2]time.Time
+	taskActor      taskapp.Actor
 	errMethod      string
 }
 
 func (f *fakeReportSources) ReportStructure(context.Context, time.Time, time.Time) (IAMReportData, error) {
 	return f.iam, nil
+}
+func (f *fakeReportSources) EligibleUserIDs(context.Context) ([]string, error) {
+	return f.eligible, nil
 }
 func (f *fakeReportSources) ReportOrganization(context.Context, time.Time, time.Time) (ORGReportData, error) {
 	if f.errMethod == "organization" {
@@ -56,7 +66,8 @@ func (f *fakeReportSources) ReportOrganization(context.Context, time.Time, time.
 func (f *fakeReportSources) ReportTeamActivity(context.Context, time.Time, time.Time) (TeamActivityData, error) {
 	return f.team, nil
 }
-func (f *fakeReportSources) ReportTasks(context.Context, time.Time, time.Time) (TaskReportData, error) {
+func (f *fakeReportSources) ReportTasks(_ context.Context, actor taskapp.Actor, _, _ time.Time) (TaskReportData, error) {
+	f.taskActor = actor
 	return f.task, nil
 }
 func (f *fakeReportSources) ReportActivity(_ context.Context, from, to time.Time) (OJDReportActivity, error) {
@@ -81,7 +92,18 @@ func (f *fakeReportSources) ReportContests(context.Context, time.Time, time.Time
 func (f *fakeReportSources) ReportAchievements(context.Context, time.Time, time.Time) (OJDReportAchievements, error) {
 	return f.ach, nil
 }
-func (f *fakeReportSources) ReportOJI(context.Context, time.Time, time.Time, time.Time) (OJIReportData, error) {
+func (f *fakeReportSources) ReportOJIState(_ context.Context, ids []string, _ time.Time) (OJIReportState, error) {
+	f.ojiStateCalls++
+	if len(ids) != len(f.eligible) {
+		panic("unexpected eligible ids")
+	}
+	return f.ojiState, nil
+}
+func (f *fakeReportSources) ReportOJIWindow(_ context.Context, ids []string, from, to time.Time) (OJIReportWindow, error) {
+	if len(ids) != len(f.eligible) {
+		panic("unexpected eligible ids")
+	}
+	f.ojiRanges = append(f.ojiRanges, [2]time.Time{from, to})
 	return f.oji, nil
 }
 func (f *fakeReportSources) ReportCulture(context.Context, time.Time, time.Time, time.Time) (CultureReportData, error) {
@@ -131,9 +153,10 @@ func metricByKey(t *testing.T, sec ReportSection, key string) ReportMetric {
 
 func TestGenerateWeekUsesOneClockReadAndBothWindows(t *testing.T) {
 	now := mustRC(t, "2026-12-16T10:00:00+08:00")
-	f := &fakeReportSources{iam: IAMReportData{EligibleMembers: 3}, ojd: OJDReportActivity{Submits: 4, ActiveMembers: 2, ActiveDaysSum: 5}}
+	f := &fakeReportSources{iam: IAMReportData{EligibleMembers: 3}, ojd: OJDReportActivity{Submits: 4, ActiveMembers: 2, ActiveDaysSum: 5}, eligible: []string{"u-1", "u-2"}}
 	svc, clk, tx := newFakeReport(f, now)
-	rep, err := svc.Generate(context.Background(), PeriodReportInput{Period: "WEEK"})
+	actor := taskapp.Actor{ID: "admin-real", Name: "管理员", Role: "ADMIN", RequestID: "req-1"}
+	rep, err := svc.Generate(context.Background(), PeriodReportInput{Period: "WEEK", Actor: actor})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,6 +182,16 @@ func TestGenerateWeekUsesOneClockReadAndBothWindows(t *testing.T) {
 	}
 	if !f.activityRanges[1][0].Equal(rep.Comparison.StartsAt) || !f.activityRanges[1][1].Equal(rep.Comparison.WindowEnd) {
 		t.Fatal("comparison OJD range")
+	}
+	if f.ojiStateCalls != 1 || len(f.ojiRanges) != 2 {
+		t.Fatalf("oji state=%d windows=%d", f.ojiStateCalls, len(f.ojiRanges))
+	}
+	if !f.ojiRanges[0][0].Equal(rep.StartsAt) || !f.ojiRanges[0][1].Equal(rep.WindowEnd) ||
+		!f.ojiRanges[1][0].Equal(rep.Comparison.StartsAt) || !f.ojiRanges[1][1].Equal(rep.Comparison.WindowEnd) {
+		t.Fatal("oji windows")
+	}
+	if f.taskActor != actor {
+		t.Fatalf("task actor=%+v want %+v", f.taskActor, actor)
 	}
 	if rep.Scope.EligibleMembers != 3 || rep.Scope.ActiveMembers != 2 || len(rep.Scope.ExcludedPlatforms) != 1 || rep.Scope.ExcludedPlatforms[0] != "LEETCODE" {
 		t.Fatalf("scope=%+v", rep.Scope)

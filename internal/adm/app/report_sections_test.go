@@ -99,12 +99,13 @@ func TestMemberTableRanksAndInactive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// OJD owns ordering and ranks; ADM only merges the two owner projections.
 	cur := []OJDReportMember{
-		{UserID: "b", Name: "乙", AdminClass: "一班", Submits: 3, ACSubmits: 2, SolvedPairs: 1},
-		{UserID: "a", Name: "甲", AdminClass: "一班", Submits: 3, ACSubmits: 2, SolvedPairs: 1},
-		{UserID: "c", Name: "丙", Submits: 0},
+		{UserID: "a", Name: "甲", AdminClass: "一班", Submits: 3, ACSubmits: 2, SolvedPairs: 1, Rank: 1},
+		{UserID: "b", Name: "乙", AdminClass: "一班", Submits: 3, ACSubmits: 2, SolvedPairs: 1, Rank: 2},
+		{UserID: "c", Name: "丙", Submits: 0, Rank: 0},
 	}
-	prev := []OJDReportMember{{UserID: "b", Name: "乙", Submits: 1, ACSubmits: 1, SolvedPairs: 1}, {UserID: "a", Name: "甲", Submits: 2, ACSubmits: 2, SolvedPairs: 2}, {UserID: "c", Name: "丙"}}
+	prev := []OJDReportMember{{UserID: "a", Name: "甲", Submits: 2, ACSubmits: 2, SolvedPairs: 2, Rank: 1}, {UserID: "b", Name: "乙", Submits: 1, ACSubmits: 1, SolvedPairs: 1, Rank: 2}, {UserID: "c", Name: "丙", Rank: 0}}
 	facts := reportFacts{IAM: IAMReportData{EligibleMembers: 3}, OJD: OJDReportActivity{Submits: 6, ActiveMembers: 2}, Rank: OJDReportRanking{Members: cur}, PrevRank: OJDReportRanking{Members: prev}}
 	rep := buildPeriodReport(w, w.WindowEnd, facts)
 	members := findSection(t, rep, "members")
@@ -122,5 +123,29 @@ func TestMemberTableRanksAndInactive(t *testing.T) {
 	inactive := findSection(t, rep, "inactive_members")
 	if inactive.Status != SectionOK || len(*inactive.Rows) != 1 || *(*inactive.Rows)[0].Cells[0] != "丙" {
 		t.Fatalf("inactive=%+v", inactive.Rows)
+	}
+}
+
+func TestOJBindingsShowsPlatformDisplayLabels(t *testing.T) {
+	w, err := ResolvePeriodWindow(PeriodWeek, nil, mustRC(t, "2026-12-16T10:00:00+08:00"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	facts := reportFacts{
+		IAM: IAMReportData{EligibleMembers: 4},
+		OJIState: OJIReportState{Bindings: []OJIReportBinding{
+			{Platform: "CODEFORCES", BoundMembers: 2}, {Platform: "ATCODER", BoundMembers: 1},
+		}},
+	}
+	rep := buildPeriodReport(w, w.WindowEnd, facts)
+	sec := findSection(t, rep, "oj_bindings")
+	if sec.Rows == nil || len(*sec.Rows) < 2 {
+		t.Fatalf("oj_bindings rows=%+v", sec.Rows)
+	}
+	if got := *(*sec.Rows)[0].Cells[0]; got != "Codeforces" {
+		t.Fatalf("platform label=%q, want Codeforces", got)
+	}
+	if got := *(*sec.Rows)[1].Cells[0]; got != "AtCoder" {
+		t.Fatalf("platform label=%q, want AtCoder", got)
 	}
 }

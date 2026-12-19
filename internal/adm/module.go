@@ -63,6 +63,8 @@ type PrivateADMHandler = admhttp.PrivateHandler
 type Module struct {
 	Logs    *admapp.OperationLogService
 	Configs *admapp.SystemConfigService
+	// ReportOperations is ADM's own (ops.*) report read source.
+	ReportOperations *admapp.ReportOperationsService
 	// Reports is the ADMIN-only weekly/monthly report use case.
 	Reports *admapp.PeriodReportService
 	// Private is the operation-log/system-config private-contract handler.
@@ -93,6 +95,10 @@ func New(deps Deps) *Module {
 	}
 	logs := admapp.NewOperationLogService(repo.NewOperationLogRepo(src))
 	configs := admapp.NewSystemConfigService(repo.NewSystemConfigRepo(src), auditWriter, logger)
+	opsReport := admapp.NewReportOperationsService(repo.NewReportOperationsRepo(src))
+	if deps.Reports.Ops == nil {
+		deps.Reports.Ops = opsReport
+	}
 	clk := deps.Clock
 	if clk == nil {
 		clk = clock.System{}
@@ -102,9 +108,10 @@ func New(deps Deps) *Module {
 	}
 	reports := admapp.NewPeriodReportService(clk, deps.Database, deps.Reports, logger)
 	return &Module{
-		Logs:    logs,
-		Configs: configs,
-		Reports: reports,
+		Logs:             logs,
+		Configs:          configs,
+		ReportOperations: opsReport,
+		Reports:          reports,
 		Private: admhttp.NewPrivateHandler(logs, configs, deps.Identities, deps.Sessions,
 			deps.Clock, deps.Health, reports),
 		Writer: writer,

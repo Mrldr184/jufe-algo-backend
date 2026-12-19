@@ -72,6 +72,8 @@ type Module struct {
 	Private *PrivateCultureHandler
 	// AssetGC is the orphan-asset sweep (cmd/server runs it as a background loop).
 	AssetGC *worker.AssetGC
+	// Report is CULTURE's read-only period-report source port.
+	Report *app.ReportService
 }
 
 // New builds the module: repo -> use cases -> http adapter.
@@ -94,13 +96,14 @@ func New(deps Deps) *Module {
 	return &Module{
 		Service: service,
 		Private: culturehttp.NewPrivateHandler(service, deps.Sessions),
+		Report:  app.NewReportService(repo.NewReportRepo(deps.DB)),
 		AssetGC: worker.NewAssetGC(service, worker.AssetGCOptions{
 			Interval: deps.AssetGC.Interval,
 			Grace:    deps.AssetGC.Grace,
-			Batch:  deps.AssetGC.Batch,
-			DryRun: deps.AssetGC.DryRun,
-			Clock:  deps.Clock,
-			Logger: deps.Logger,
+			Batch:    deps.AssetGC.Batch,
+			DryRun:   deps.AssetGC.DryRun,
+			Clock:    deps.Clock,
+			Logger:   deps.Logger,
 		}),
 	}
 }

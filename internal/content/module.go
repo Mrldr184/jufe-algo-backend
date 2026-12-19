@@ -57,6 +57,8 @@ type Module struct {
 	FanOut *worker.BroadcastFanOut
 	// Service is the use-case facade (kept for focused tests/wiring).
 	Service *contentapp.Service
+	// Report is CONTENT's read-only period-report source port.
+	Report *contentapp.ReportService
 }
 
 // New builds the module: repos -> use cases -> handler + worker.
@@ -79,5 +81,6 @@ func New(deps Deps) *Module {
 		Purger:  service,
 		FanOut:  worker.NewBroadcastFanOut(service, deps.Logger),
 		Service: service,
+		Report:  contentapp.NewReportService(repo.NewReportRepo(deps.Database)),
 	}
 }

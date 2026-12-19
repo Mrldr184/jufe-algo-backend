@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"jufe-algo/internal/platform/clock"
+	taskapp "jufe-algo/internal/task/app"
 )
 
 // TxRunner is the transaction seam shared by all read sources.
@@ -41,17 +42,17 @@ func (s *PeriodReportService) Generate(ctx context.Context, input PeriodReportIn
 	if err != nil {
 		return PeriodReport{}, err
 	}
-	facts, err := s.loadFacts(ctx, window, now)
+	facts, err := s.loadFacts(ctx, window, now, input.Actor)
 	if err != nil {
 		return PeriodReport{}, err
 	}
 	return buildPeriodReport(window, now, facts), nil
 }
 
-func (s *PeriodReportService) loadFacts(ctx context.Context, window PeriodWindow, now time.Time) (reportFacts, error) {
+func (s *PeriodReportService) loadFacts(ctx context.Context, window PeriodWindow, now time.Time, actor taskapp.Actor) (reportFacts, error) {
 	var f reportFacts
 	err := s.tx.WithTx(ctx, func(ctx context.Context) error {
-		if err := s.loadCore(ctx, window, &f); err != nil {
+		if err := s.loadCore(ctx, window, actor, &f); err != nil {
 			return err
 		}
 		if err := s.loadOJD(ctx, window, &f); err != nil {
@@ -80,14 +81,15 @@ type reportFacts struct {
 	Teams                    []OJDReportTeam
 	Contests                 []OJDReportContest
 	Achievements, PrevAch    OJDReportAchievements
-	OJI, PrevOJI             OJIReportData
+	OJIState                 OJIReportState
+	OJI, PrevOJI             OJIReportWindow
 	Culture, PrevCulture     CultureReportData
 	Bulletins, PrevBulletins int64
 	Export, PrevExport       ExportReportData
 	Ops                      OpsReportData
 }
 
-func (s *PeriodReportService) loadCore(ctx context.Context, w PeriodWindow, f *reportFacts) error {
+func (s *PeriodReportService) loadCore(ctx context.Context, w PeriodWindow, actor taskapp.Actor, f *reportFacts) error {
 	curFrom, curTo := w.Start, w.WindowEnd
 	prevFrom, prevTo := w.Comparison.StartsAt, w.Comparison.WindowEnd
 	var err error
@@ -106,7 +108,7 @@ func (s *PeriodReportService) loadCore(ctx context.Context, w PeriodWindow, f *r
 	if f.PrevTeam, err = s.sources.Team.ReportTeamActivity(ctx, prevFrom, prevTo); err != nil {
 		return err
 	}
-	if f.Tasks, err = s.sources.Task.ReportTasks(ctx, curFrom, curTo); err != nil {
+	if f.Tasks, err = s.sources.Task.ReportTasks(ctx, actor, curFrom, curTo); err != nil {
 		return err
 	}
 	return nil
@@ -150,10 +152,17 @@ func (s *PeriodReportService) loadExternal(ctx context.Context, w PeriodWindow, 
 	curFrom, curTo := w.Start, w.WindowEnd
 	prevFrom, prevTo := w.Comparison.StartsAt, w.Comparison.WindowEnd
 	var err error
-	if f.OJI, err = s.sources.OJI.ReportOJI(ctx, curFrom, curTo, now); err != nil {
+	eligible, err := s.sources.IAM.EligibleUserIDs(ctx)
+	if err != nil {
 		return err
 	}
-	if f.PrevOJI, err = s.sources.OJI.ReportOJI(ctx, prevFrom, prevTo, now); err != nil {
+	if f.OJIState, err = s.sources.OJI.ReportOJIState(ctx, eligible, now); err != nil {
+		return err
+	}
+	if f.OJI, err = s.sources.OJI.ReportOJIWindow(ctx, eligible, curFrom, curTo); err != nil {
+		return err
+	}
+	if f.PrevOJI, err = s.sources.OJI.ReportOJIWindow(ctx, eligible, prevFrom, prevTo); err != nil {
 		return err
 	}
 	if f.Culture, err = s.sources.Culture.ReportCulture(ctx, curFrom, curTo, now); err != nil {

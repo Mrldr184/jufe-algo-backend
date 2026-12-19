@@ -93,6 +93,8 @@ type Module struct {
 	// UserPurger removes all OJD rows on account deletion (《用户与登录》 / 06 W2-07).
 	// It is distinct from Purger (OJI unbind) and satisfies iam.app.Purger.
 	UserPurger app.UserDataPurger
+	// Report is OJD's read-only period-report source port.
+	Report *app.ReportService
 }
 
 // New builds the module: repo -> use cases -> http adapter.
@@ -132,7 +134,7 @@ func New(deps Deps) *Module {
 		Submissions: submissions, Statistics: statistics, Ingest: ingest, Resolve: resolve,
 		Rankings: rankings, Contests: contests, ContestWriter: contestWriter,
 		ContestAggregates: contestAggregates, AchievementSink: achievements,
-		TaskJudge: store, UserPurger: store}
+		TaskJudge: store, UserPurger: store, Report: app.NewReportService(repo.NewReportRepo(deps.Pool))}
 }
 
 // idAdapter adapts platform/ids to the narrow app port.

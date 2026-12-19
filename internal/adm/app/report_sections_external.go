@@ -156,8 +156,8 @@ func buildOrganization(rc *reportContext) ReportSection {
 }
 
 func buildOJIBindings(rc *reportContext) ReportSection {
-	byPlatform := make(map[string]int64, len(rc.facts.OJI.Bindings))
-	for _, b := range rc.facts.OJI.Bindings {
+	byPlatform := make(map[string]int64, len(rc.facts.OJIState.Bindings))
+	for _, b := range rc.facts.OJIState.Bindings {
 		byPlatform[b.Platform] = b.BoundMembers
 	}
 	order := []string{"CODEFORCES", "ATCODER", "NOWCODER", "LUOGU", "QOJ", "LEETCODE"}
@@ -168,7 +168,7 @@ func buildOJIBindings(rc *reportContext) ReportSection {
 	rows := make([]ReportTableRow, 0, len(order))
 	for _, platform := range order {
 		bound := byPlatform[platform]
-		rows = append(rows, ReportTableRow{Cells: []*string{cell(platform), cellInt(bound), cellPercent(percentOrNil(bound, rc.facts.IAM.EligibleMembers))}})
+		rows = append(rows, ReportTableRow{Cells: []*string{cell(platformLabel(platform)), cellInt(bound), cellPercent(percentOrNil(bound, rc.facts.IAM.EligibleMembers))}})
 	}
 	return tableSection("oj_bindings", "平台绑定覆盖", "绑定 = 服务端绑定或生效中的插件授权；覆盖率分母为可统计成员数；力扣同类绑定同样计入（其活动只在快照观测，不在时间窗）。", cols, rows)
 }
@@ -230,7 +230,7 @@ func healthStatusLabel(status string) string {
 }
 
 func buildSourceHealth(rc *reportContext) ReportSection {
-	health := rc.facts.OJI.SourceHealth
+	health := rc.facts.OJIState.SourceHealth
 	if len(health) == 0 {
 		return emptySection("source_health", "上游数据源新鲜度", SectionKindTable, "尚无上游健康观测")
 	}

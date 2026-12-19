@@ -1,6 +1,10 @@
 package app
 
-import "time"
+import (
+	"time"
+
+	taskapp "jufe-algo/internal/task/app"
+)
 
 // PeriodReport is the pure response model. JSON tags are the contract field names;
 // the HTTP adapter converts it into the generated strict-server response type.
@@ -106,4 +110,6 @@ type ReportTableRow struct {
 type PeriodReportInput struct {
 	Period string
 	Anchor *string
+	// Actor is the authenticated admin, forwarded to TASK.Statistics without forging.
+	Actor taskapp.Actor
 }

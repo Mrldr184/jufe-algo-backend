@@ -3,183 +3,54 @@ package app
 import (
 	"context"
 	"time"
+
+	cultureapp "jufe-algo/internal/culture/app"
+	exportapp "jufe-algo/internal/export/app"
+	iamapp "jufe-algo/internal/iam/app"
+	ojdataapp "jufe-algo/internal/ojdata/app"
+	ojiapp "jufe-algo/internal/oji/app"
+	orgapp "jufe-algo/internal/org/app"
+	taskapp "jufe-algo/internal/task/app"
+	teamapp "jufe-algo/internal/team/app"
 )
 
-// Each domain contributes a narrow read-only source; the ADM service composes them
-// inside one transaction. The SQL implementation is constructed once at the
-// composition root and receives only already-validated [from,to) windows.
+// Each owner domain exposes a read-only source; the ADM service composes them
+// inside one transaction. The DTO names below remain aliases so builders do not
+// depend on persistence layout while the actual structs live in each owner app.
 
-// IAMReportSource supplies account scope, roles and new-member counts.
 type IAMReportSource interface {
-	ReportStructure(ctx context.Context, from, to time.Time) (IAMReportData, error)
-}
-
-type IAMReportData struct {
-	AccountsTotal, EligibleMembers                                    int64
-	ExcludedDeleted, ExcludedTest, ExcludedTeacher, ExcludedNonActive int64
-	NewMembers                                                        int64
-	RoleStudent, RoleAssistant, RoleAdmin, RoleTeacher                int64
+	ReportStructure(ctx context.Context, from, to time.Time) (iamapp.ReportStructure, error)
+	EligibleUserIDs(ctx context.Context) ([]string, error)
 }
 
 type ORGReportSource interface {
-	ReportOrganization(ctx context.Context, from, to time.Time) (ORGReportData, error)
-}
-
-type ORGReportData struct {
-	ClassesActive, ClassesCreated                  int64
-	MembersWithoutClass                            int64
-	RosterStudents, RosterClaimed, RosterUnclaimed int64
-	RosterImports, RosterImportFailures            int64
+	ReportOrganization(ctx context.Context, from, to time.Time) (orgapp.ReportOrganization, error)
 }
 
 type TeamReportSource interface {
-	ReportTeamActivity(ctx context.Context, from, to time.Time) (TeamActivityData, error)
-}
-
-type TeamActivityData struct {
-	TeamsActive, TeamsCreated                                int64
-	MembersJoined, ApplicationsCreated, ApplicationsApproved int64
+	ReportTeamActivity(ctx context.Context, from, to time.Time) (teamapp.ReportTeamActivity, error)
 }
 
 type TaskReportSource interface {
-	ReportTasks(ctx context.Context, from, to time.Time) (TaskReportData, error)
-}
-
-type TaskReportData struct {
-	TasksCreated, TasksDue, TasksArchived, ManualChecks int64
-	Due                                                 []TaskDueReportRow
-}
-
-type TaskDueReportRow struct {
-	ID, Title, Status         string
-	DueAt                     time.Time
-	TotalMembers, DoneMembers int64
+	ReportTasks(ctx context.Context, actor taskapp.Actor, from, to time.Time) (taskapp.ReportTasksData, error)
 }
 
 type OJDReportSource interface {
-	ReportActivity(ctx context.Context, from, to time.Time) (OJDReportActivity, error)
-	ReportRanking(ctx context.Context, from, to time.Time) (OJDReportRanking, error)
-	ReportClasses(ctx context.Context, from, to time.Time) ([]OJDReportClass, error)
-	ReportTeams(ctx context.Context, from, to time.Time) ([]OJDReportTeam, error)
-	ReportContests(ctx context.Context, from, to time.Time) ([]OJDReportContest, error)
-	ReportAchievements(ctx context.Context, from, to time.Time) (OJDReportAchievements, error)
-}
-
-type OJDReportActivity struct {
-	Submits, ACSubmits, ActiveMembers, ACMembers  int64
-	SolvedPairs, DistinctACProblems, FirstACPairs int64
-	ActiveDaysSum                                 int64
-	Daily                                         []OJDReportDay
-	DayCounts                                     map[int]int64
-	HourBuckets                                   [4]int64
-	Weekdays                                      [7]int64
-	Verdicts                                      map[string]int64
-	Languages                                     []OJDReportLanguage
-	Platforms                                     []OJDReportPlatform
-	HotProblems                                   []OJDReportHotProblem
-	Leetcode                                      OJDReportLeetcode
-}
-
-type OJDReportDay struct {
-	Date                                         string
-	Submits, ACSubmits, ActiveUsers, SolvedPairs int64
-}
-
-type OJDReportLanguage struct {
-	Label string
-	Value int64
-}
-
-type OJDReportPlatform struct {
-	Platform                                     string
-	ActiveUsers, Submits, ACSubmits, SolvedPairs int64
-}
-
-type OJDReportHotProblem struct {
-	Platform, ProblemKey, ProblemName string
-	Submitters, ACMembers, Submits    int64
-}
-
-type OJDReportLeetcode struct {
-	SnapshotUsers, BaselineUsers, SolvedTotal int64
-	SolvedIncrease                            *int64
-	IncreasedUsers                            int64
-}
-
-type OJDReportRanking struct {
-	Members []OJDReportMember
-}
-
-type OJDReportMember struct {
-	UserID, Name                                string
-	AdminClass                                  string
-	Submits, ACSubmits, SolvedPairs, ActiveDays int64
-	LastSubmit                                  *time.Time
-}
-
-type OJDReportClass struct {
-	Name, Type                                              string
-	Members, ActiveMembers, Submits, ACSubmits, SolvedPairs int64
-}
-
-type OJDReportTeam struct {
-	Name                                                    string
-	Members, ActiveMembers, Submits, ACSubmits, SolvedPairs int64
-}
-
-type OJDReportContest struct {
-	Name, Platform               string
-	StartAt                      time.Time
-	Participants, ACTotal, ACMax int64
-}
-
-type OJDReportAchievements struct {
-	Unlocks, UnlockedMembers int64
-	Counts                   map[string]int64
+	ReportActivity(ctx context.Context, from, to time.Time) (ojdataapp.ReportActivity, error)
+	ReportRanking(ctx context.Context, from, to time.Time) (ojdataapp.ReportRanking, error)
+	ReportClasses(ctx context.Context, from, to time.Time) ([]ojdataapp.ReportClass, error)
+	ReportTeams(ctx context.Context, from, to time.Time) ([]ojdataapp.ReportTeam, error)
+	ReportContests(ctx context.Context, from, to time.Time) ([]ojdataapp.ReportContest, error)
+	ReportAchievements(ctx context.Context, from, to time.Time) (ojdataapp.ReportAchievements, error)
 }
 
 type OJIReportSource interface {
-	ReportOJI(ctx context.Context, from, to, now time.Time) (OJIReportData, error)
-}
-
-type OJIReportBinding struct {
-	Platform     string
-	BoundMembers int64
-}
-
-type OJIReportSourceHealth struct {
-	Platform, Status                    string
-	LastUpstreamAt                      *time.Time
-	ConsecutiveEmpty, ConsecutiveFailed int64
-}
-
-type OJIReportData struct {
-	Bindings                                           []OJIReportBinding
-	SyncJobsCreated, SyncJobsSucceeded, SyncJobsFailed int64
-	PluginRunsStarted, PluginRunsFailed                int64
-	BindingsTouched                                    int64
-	SourceHealth                                       []OJIReportSourceHealth
+	ReportOJIState(ctx context.Context, eligibleUserIDs []string, now time.Time) (ojiapp.ReportOJIState, error)
+	ReportOJIWindow(ctx context.Context, eligibleUserIDs []string, from, to time.Time) (ojiapp.ReportOJIWindow, error)
 }
 
 type CultureReportSource interface {
-	ReportCulture(ctx context.Context, from, to, asOf time.Time) (CultureReportData, error)
-}
-
-type CultureReportData struct {
-	ArticlesPublished, ArticlesCreated, LikesAdded, FavoritesAdded int64
-	CategoryCounts                                                 map[string]int64
-	TopArticles                                                    []CultureArticleReport
-	HonorsCount                                                    int64
-	Honors                                                         []CultureHonorReport
-}
-
-type CultureArticleReport struct {
-	Title, Category         string
-	Views, Likes, Favorites int64
-}
-
-type CultureHonorReport struct {
-	ContestName, AwardLevel, AwardedOn string
+	ReportCulture(ctx context.Context, from, to, asOf time.Time) (cultureapp.ReportCultureData, error)
 }
 
 type ContentReportSource interface {
@@ -187,27 +58,39 @@ type ContentReportSource interface {
 }
 
 type ExportReportSource interface {
-	ReportExport(ctx context.Context, from, to time.Time) (ExportReportData, error)
-}
-
-type ExportReportData struct {
-	JobsCreated, JobsSucceeded, JobsFailed int64
-	Rows, Bytes                            int64
+	ReportExport(ctx context.Context, from, to time.Time) (exportapp.ReportExportData, error)
 }
 
 type OpsReportSource interface {
 	ReportOperations(ctx context.Context, from, to time.Time) (OpsReportData, error)
 }
 
-type OpsReportData struct {
-	Total, Actors int64
-	Actions       []OpsActionReport
-}
-
-type OpsActionReport struct {
-	Action string
-	Value  int64
-}
+// Domain DTO aliases used by the pure builders.
+type IAMReportData = iamapp.ReportStructure
+type ORGReportData = orgapp.ReportOrganization
+type TeamActivityData = teamapp.ReportTeamActivity
+type TaskReportData = taskapp.ReportTasksData
+type TaskDueReportRow = taskapp.ReportDueTaskRow
+type OJDReportActivity = ojdataapp.ReportActivity
+type OJDReportDay = ojdataapp.ReportDay
+type OJDReportLanguage = ojdataapp.ReportLanguage
+type OJDReportPlatform = ojdataapp.ReportPlatform
+type OJDReportHotProblem = ojdataapp.ReportHotProblem
+type OJDReportLeetcode = ojdataapp.ReportLeetcode
+type OJDReportRanking = ojdataapp.ReportRanking
+type OJDReportMember = ojdataapp.ReportMember
+type OJDReportClass = ojdataapp.ReportClass
+type OJDReportTeam = ojdataapp.ReportTeam
+type OJDReportContest = ojdataapp.ReportContest
+type OJDReportAchievements = ojdataapp.ReportAchievements
+type OJIReportBinding = ojiapp.ReportBinding
+type OJIReportSourceHealth = ojiapp.ReportSourceHealth
+type OJIReportState = ojiapp.ReportOJIState
+type OJIReportWindow = ojiapp.ReportOJIWindow
+type CultureReportData = cultureapp.ReportCultureData
+type CultureArticleReport = cultureapp.ReportArticle
+type CultureHonorReport = cultureapp.ReportHonor
+type ExportReportData = exportapp.ReportExportData
 
 // PeriodReportSources groups the ten narrow domain read ports.
 type PeriodReportSources struct {

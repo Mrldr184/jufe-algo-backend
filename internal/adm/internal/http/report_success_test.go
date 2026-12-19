@@ -10,6 +10,7 @@ import (
 	admapp "jufe-algo/internal/adm/app"
 	admhttp "jufe-algo/internal/adm/internal/http"
 	"jufe-algo/internal/platform/clock"
+	taskapp "jufe-algo/internal/task/app"
 )
 
 type zeroReportSources struct{}
@@ -17,13 +18,14 @@ type zeroReportSources struct{}
 func (zeroReportSources) ReportStructure(context.Context, time.Time, time.Time) (admapp.IAMReportData, error) {
 	return admapp.IAMReportData{}, nil
 }
+func (zeroReportSources) EligibleUserIDs(context.Context) ([]string, error) { return nil, nil }
 func (zeroReportSources) ReportOrganization(context.Context, time.Time, time.Time) (admapp.ORGReportData, error) {
 	return admapp.ORGReportData{}, nil
 }
 func (zeroReportSources) ReportTeamActivity(context.Context, time.Time, time.Time) (admapp.TeamActivityData, error) {
 	return admapp.TeamActivityData{}, nil
 }
-func (zeroReportSources) ReportTasks(context.Context, time.Time, time.Time) (admapp.TaskReportData, error) {
+func (zeroReportSources) ReportTasks(context.Context, taskapp.Actor, time.Time, time.Time) (admapp.TaskReportData, error) {
 	return admapp.TaskReportData{}, nil
 }
 func (zeroReportSources) ReportActivity(context.Context, time.Time, time.Time) (admapp.OJDReportActivity, error) {
@@ -44,8 +46,11 @@ func (zeroReportSources) ReportContests(context.Context, time.Time, time.Time) (
 func (zeroReportSources) ReportAchievements(context.Context, time.Time, time.Time) (admapp.OJDReportAchievements, error) {
 	return admapp.OJDReportAchievements{}, nil
 }
-func (zeroReportSources) ReportOJI(context.Context, time.Time, time.Time, time.Time) (admapp.OJIReportData, error) {
-	return admapp.OJIReportData{}, nil
+func (zeroReportSources) ReportOJIState(context.Context, []string, time.Time) (admapp.OJIReportState, error) {
+	return admapp.OJIReportState{}, nil
+}
+func (zeroReportSources) ReportOJIWindow(context.Context, []string, time.Time, time.Time) (admapp.OJIReportWindow, error) {
+	return admapp.OJIReportWindow{}, nil
 }
 func (zeroReportSources) ReportCulture(context.Context, time.Time, time.Time, time.Time) (admapp.CultureReportData, error) {
 	return admapp.CultureReportData{}, nil
@@ -64,11 +69,23 @@ type zeroTx struct{}
 
 func (zeroTx) WithTx(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) }
 
+type actorCaptureSources struct {
+	zeroReportSources
+	actor taskapp.Actor
+}
+
+func (s *actorCaptureSources) ReportTasks(_ context.Context, actor taskapp.Actor, _, _ time.Time) (admapp.TaskReportData, error) {
+	s.actor = actor
+	return admapp.TaskReportData{}, nil
+}
+
 func TestGetPeriodReportAdminSuccessAndNoStore(t *testing.T) {
 	userID := "admin-report"
 	users := &fakeUsers{summaries: map[string]admapp.UserSummary{userID: {ID: userID, Username: "report_admin", Name: "管理员", Role: "ADMIN"}}}
 	sources := admapp.PeriodReportSources{IAM: zeroReportSources{}, ORG: zeroReportSources{}, Team: zeroReportSources{}, Task: zeroReportSources{},
 		OJD: zeroReportSources{}, OJI: zeroReportSources{}, Culture: zeroReportSources{}, Content: zeroReportSources{}, Export: zeroReportSources{}, Ops: zeroReportSources{}}
+	capture := &actorCaptureSources{}
+	sources.Task = capture
 	svc := admapp.NewPeriodReportService(clock.NewFixed(fixedNow), zeroTx{}, sources, nil)
 	h := admhttp.NewPrivateHandler(nil, nil, users, &fakeSessions{id: userID}, clock.NewFixed(fixedNow), nil, svc)
 	response, err := h.GetPeriodReport(context.Background(), reportRequest())
@@ -84,5 +101,8 @@ func TestGetPeriodReportAdminSuccessAndNoStore(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), `"period":"WEEK"`) || !strings.Contains(rec.Body.String(), `"sections":[`) {
 		t.Fatalf("body=%s", rec.Body.String())
+	}
+	if capture.actor.ID != userID || capture.actor.Role != "ADMIN" || capture.actor.Name != "管理员" {
+		t.Fatalf("TASK actor = %+v, want real authorized admin", capture.actor)
 	}
 }

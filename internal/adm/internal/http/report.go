@@ -11,17 +11,21 @@ import (
 	admapp "jufe-algo/internal/adm/app"
 	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/problem"
+	taskapp "jufe-algo/internal/task/app"
 )
 
 // GetPeriodReport implements GET /api/admin/period-reports.
 func (h *PrivateHandler) GetPeriodReport(ctx context.Context, request privateapi.GetPeriodReportRequestObject) (privateapi.GetPeriodReportResponseObject, error) {
-	if _, err := h.authorize(ctx, authz.AdminPeriodReport); err != nil {
+	actor, err := h.authorize(ctx, authz.AdminPeriodReport)
+	if err != nil {
 		return nil, err
 	}
 	if h.reports == nil {
 		return nil, problem.ErrUnavailable("周期报告服务未接线。")
 	}
-	input := admapp.PeriodReportInput{Period: string(request.Params.Period)}
+	input := admapp.PeriodReportInput{Period: string(request.Params.Period), Actor: taskapp.Actor{
+		ID: actor.ID, Name: actor.Name, Role: authz.Role(actor.Role), RequestID: actor.RequestID,
+	}}
 	if request.Params.Anchor != nil {
 		anchor := request.Params.Anchor.Time.Format("2006-01-02")
 		input.Anchor = &anchor

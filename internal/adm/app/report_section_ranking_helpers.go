@@ -9,43 +9,14 @@ type rankedMemberRow struct {
 	PrevRank int64
 }
 
-func sortedMembers(members []OJDReportMember) []OJDReportMember {
-	out := append([]OJDReportMember(nil), members...)
-	sort.SliceStable(out, func(i, j int) bool {
-		a, b := out[i], out[j]
-		if a.SolvedPairs != b.SolvedPairs {
-			return a.SolvedPairs > b.SolvedPairs
-		}
-		if a.ACSubmits != b.ACSubmits {
-			return a.ACSubmits > b.ACSubmits
-		}
-		if a.Submits != b.Submits {
-			return a.Submits > b.Submits
-		}
-		return a.UserID < b.UserID
-	})
-	return out
-}
-
-func memberRankMap(members []OJDReportMember) map[string]int64 {
-	rank := int64(0)
-	out := make(map[string]int64)
-	for _, m := range sortedMembers(members) {
-		if m.SolvedPairs > 0 {
-			rank++
-			out[m.UserID] = rank
-		}
-	}
-	return out
-}
-
 func rankedMemberRows(cur, prev []OJDReportMember) []rankedMemberRow {
-	curRanks := memberRankMap(cur)
-	prevRanks := memberRankMap(prev)
-	sorted := sortedMembers(cur)
-	rows := make([]rankedMemberRow, 0, len(sorted))
-	for _, m := range sorted {
-		rows = append(rows, rankedMemberRow{Member: m, Rank: curRanks[m.UserID], PrevRank: prevRanks[m.UserID]})
+	prevRanks := make(map[string]int64, len(prev))
+	for _, m := range prev {
+		prevRanks[m.UserID] = m.Rank
+	}
+	rows := make([]rankedMemberRow, 0, len(cur))
+	for _, m := range cur {
+		rows = append(rows, rankedMemberRow{Member: m, Rank: m.Rank, PrevRank: prevRanks[m.UserID]})
 	}
 	return rows
 }

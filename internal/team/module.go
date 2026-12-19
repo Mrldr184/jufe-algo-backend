@@ -48,6 +48,8 @@ type Module struct {
 	Private *PrivateTeamHandler
 	Reader  *teamapp.Reader
 	Purger  *teamapp.Purger
+	// Report is TEAM's read-only period-report source port.
+	Report *teamapp.ReportService
 }
 
 // New builds the module: repo -> use cases -> HTTP adapter.
@@ -70,7 +72,7 @@ func New(deps Deps) *Module {
 	purger := teamapp.NewPurger(teams, members, applications, deps.Database, clk)
 	handler := teamhttp.NewPrivateHandler(service, deps.Principal, deps.Users)
 
-	return &Module{Private: handler, Reader: reader, Purger: purger}
+	return &Module{Private: handler, Reader: reader, Purger: purger, Report: teamapp.NewReportService(repo.NewReportRepo(deps.Database))}
 }
 
 // idAdapter adapts platform/ids to TEAM's narrow app port.
