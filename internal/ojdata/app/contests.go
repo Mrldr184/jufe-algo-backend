@@ -31,12 +31,17 @@ type ContestItem struct {
 	Phase string
 }
 
-// ContestPage is one keyset page.
+// ContestPage is one keyset page plus the snapshot that produced it (the next
+// cursor advances within this same snapshot).
 type ContestPage struct {
-	Items []ContestItem
+	Items    []ContestItem
+	Snapshot time.Time
 }
 
-// ListContests returns the user's contests ordered by start_at DESC.
+// ListContests returns the user's contests in C0 order: not-finished rows
+// (RUNNING/UPCOMING, end_at NULL, end_at == snapshot) first by start_at ASC,
+// then finished rows by start_at DESC. A cursor reuses its snapshot for the
+// bucket, phase filter and phase mapping so stage flips cannot skip or repeat rows.
 func (s *ContestService) ListContests(ctx context.Context, principal Principal, query ContestQuery) (ContestPage, error) {
 	if err := requireSelfOrStaff(principal, query.UserID); err != nil {
 		return ContestPage{}, err
@@ -47,16 +52,20 @@ func (s *ContestService) ListContests(ctx context.Context, principal Principal, 
 	if query.Phase != "" && !domain.ValidPhase(query.Phase) {
 		return ContestPage{}, problem.ErrInvalid("phase 必须是 UPCOMING/RUNNING/FINISHED。")
 	}
-	now := s.now()
-	rows, err := s.contests.ListContests(ctx, query, now)
+	snapshot := s.now()
+	if query.After != nil && !query.After.Snapshot.IsZero() {
+		snapshot = query.After.Snapshot
+	}
+	snapshot = snapshot.UTC()
+	rows, err := s.contests.ListContests(ctx, query, snapshot)
 	if err != nil {
 		return ContestPage{}, err
 	}
 	items := make([]ContestItem, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, ContestItem{Row: row, Phase: domain.ContestPhase(row.StartAt, row.EndAt, now)})
+		items = append(items, ContestItem{Row: row, Phase: domain.ContestPhase(row.StartAt, row.EndAt, snapshot)})
 	}
-	return ContestPage{Items: items}, nil
+	return ContestPage{Items: items, Snapshot: snapshot}, nil
 }
 
 // Calendar page bounds mirrored by the OpenAPI contract (limit 1..200, default 50).
@@ -77,23 +86,30 @@ type CalendarQueryView struct {
 
 // CalendarPage is one keyset page (newest rows retained, never deleted).
 type CalendarPage struct {
-	Items []CalendarEntry
+	Items    []CalendarEntry
+	Snapshot time.Time
 }
 
-// ListCalendar returns the calendar between from/to ordered by start_at ASC.
+// ListCalendar returns the calendar between from/to in C0 order (same bucket
+// shape as ListContests; ties break by platform, external id in the same
+// direction). The snapshot, not the current clock, drives a continuation page.
 // A zero Limit means the default; an out-of-range one is 400, never clamped.
 func (s *ContestService) ListCalendar(ctx context.Context, principal Principal, view CalendarQueryView) (CalendarPage, error) {
 	if principal.UserID == "" {
 		return CalendarPage{}, problem.ErrUnauthenticated("请先登录。")
 	}
-	now := s.now()
+	snapshot := s.now()
+	if view.After != nil && !view.After.Snapshot.IsZero() {
+		snapshot = view.After.Snapshot
+	}
+	snapshot = snapshot.UTC()
 	from := view.From
 	if from.IsZero() {
-		from = now.Add(-7 * 24 * time.Hour)
+		from = snapshot.Add(-7 * 24 * time.Hour)
 	}
 	to := view.To
 	if to.IsZero() {
-		to = now.Add(30 * 24 * time.Hour)
+		to = snapshot.Add(30 * 24 * time.Hour)
 	}
 	if to.Before(from) {
 		return CalendarPage{}, problem.ErrInvalid("区间非法：to 必须不早于 from。")
@@ -111,11 +127,11 @@ func (s *ContestService) ListCalendar(ctx context.Context, principal Principal, 
 	entries, err := s.calendar.ListCalendar(ctx, CalendarQuery{
 		From: from, To: to, Platform: strings.ToUpper(view.Platform),
 		Phase: strings.ToUpper(view.Phase), After: view.After, Limit: limit,
-	}, now)
+	}, snapshot)
 	if err != nil {
 		return CalendarPage{}, err
 	}
-	return CalendarPage{Items: entries}, nil
+	return CalendarPage{Items: entries, Snapshot: snapshot}, nil
 }
 
 // UpsertCalendar upserts fetched calendar rows; it never deletes (《数据从哪里来》:

@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"jufe-algo/internal/ojdata/app"
 	"jufe-algo/internal/ojdata/internal/domain"
@@ -258,20 +259,23 @@ func (r *Repo) DeleteExpiredSnapshots(ctx context.Context, now time.Time) error 
 // ── contests / matrix ────────────────────────────────────────────────
 
 // ListContests returns the keyset page for one user (phase filter in SQL).
-func (r *Repo) ListContests(ctx context.Context, query app.ContestQuery, now time.Time) ([]app.ContestRow, error) {
+// snapshot drives the finished bucket, the phase filter and the sort direction.
+func (r *Repo) ListContests(ctx context.Context, query app.ContestQuery, snapshot time.Time) ([]app.ContestRow, error) {
 	userID, err := uuid.Parse(query.UserID)
 	if err != nil {
 		return nil, domain.ErrForbiddenView
 	}
 	params := ojdatarepo.ListContestsParams{UserID: userID, Platform: optionalText(query.Platform),
-		Phase: optionalText(query.Phase), NowAt: now.UTC(), RowLimit: int32(query.Limit)}
+		Phase: optionalText(query.Phase), NowAt: snapshot.UTC(), RowLimit: int32(query.Limit)}
 	if query.After != nil {
 		cursorID, err := uuid.Parse(query.After.ID)
 		if err != nil {
 			return nil, domain.ErrInvalidRange
 		}
-		params.CursorStartAt = &query.After.StartAt
+		startAt := query.After.StartAt.UTC()
+		params.CursorStartAt = &startAt
 		params.CursorID = &cursorID
+		params.CursorFinished = pgtype.Bool{Bool: query.After.Finished, Valid: true}
 	}
 	rows, err := r.queriesFor(ctx).ListContests(ctx, params)
 	if err != nil {

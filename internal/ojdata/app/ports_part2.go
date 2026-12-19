@@ -113,10 +113,14 @@ type ContestQuery struct {
 	Limit    int
 }
 
-// ContestCursor is the keyset position (start_at, id).
+// ContestCursor is the keyset position (start_at, id) plus the first page's
+// snapshot bucket. Finished selects the half of the C0 order the row came from;
+// Snapshot pins the phase cutoff for every continuation page.
 type ContestCursor struct {
-	StartAt time.Time
-	ID      string
+	Finished bool
+	Snapshot time.Time
+	StartAt  time.Time
+	ID       string
 }
 
 // ContestRow is one contests-list row joined with the user's participation.
@@ -178,8 +182,11 @@ type CalendarQuery struct {
 	Limit    int
 }
 
-// CalendarCursor is the keyset position (start_at, platform, external id).
+// CalendarCursor is the keyset position (start_at, platform, external id) plus
+// the first page's snapshot bucket (same contract as ContestCursor).
 type CalendarCursor struct {
+	Finished   bool
+	Snapshot   time.Time
 	StartAt    time.Time
 	Platform   string
 	ExternalID string

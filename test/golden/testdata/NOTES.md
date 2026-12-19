@@ -163,13 +163,17 @@ self/first/last 由 handler 用 url.Values 排序生成（limit, period, scope�
 
 ## 7. 比赛/赛历（contests_*.json / matrix.json / calendar*.json）
 
-- 比赛列表按 start_at DESC：cB(12-10 UPCOMING) → cC(12-08 RUNNING) → cA(12-01 FINISHED)；
+- 比赛列表按 C0（固定时钟快照 12-08 12:00 +08）：未结束桶（含 RUNNING/UPCOMING）按 start_at ASC，
+  已结束桶按 start_at DESC：cC(12-08 RUNNING) → cB(12-10 UPCOMING) → cA(12-01 FINISHED)；
   alice 只在 cA 有参与：rank=120、ac_count=2、total_count=6；其余 rank/ac_count 为 null。
 - cA 站内榜：题列按 problem_key：1845-A AC=2（alice+bob）、1845-B=1（alice）、1845-C=0（两次 WA 不算 AC）；
   行按 ac_count DESC：alice 2 题 rank1、bob 1 题 rank2；**official_rank_available=false**（本 golden 不接外部源，恒为 false；官方名次由 OJI 单测/集成测试覆盖，见 08 §2.16-3）。
-- 赛历 from=12-01 to=12-10：按 start_at ASC：cal-1(12-01 CF FINISHED)、lc-cal-1(12-08 09:00 LC)、
-  abc400(12-08 10:00 AT，end_at==now)、cal-2(12-09 CF UPCOMING)；RUNNING 过滤包含 end_at==now 的两条
-  （08 §2.16-2 闭区间：结束瞬间仍算进行中）。
+- 赛历 from=12-01 to=12-10 按 C0：未结束桶按 (start_at, platform, external_contest_id) ASC：
+  lc-cal-1(12-08 09:00 LC RUNNING)、abc400(12-08 10:00 AT RUNNING，end_at==now 仍非已结束)、
+  cal-2(12-09 CF UPCOMING)，然后已结束桶 cal-1(12-01 CF FINISHED)。
+  RUNNING 过滤只含 lc-cal-1 与 abc400（08 §2.16-2 闭区间：结束瞬间仍算进行中）。
+- 页面链接保留原过滤参数：contests 的 phase 过滤链接带 phase/user_id/limit，
+  calendar 的 from/to（及 phase）过滤链接原样带回（时间格式 RFC3339 UTC，%3A 为 query 编码）。
 
 ## 8. 成就（achievements.json / achievements_rules.json / achievements_signals.json / achievements_distribution.json）
 
