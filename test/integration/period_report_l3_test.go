@@ -113,7 +113,7 @@ func (f *prFixture) tableCounts() map[string]int64 {
 	f.t.Helper()
 	tables := []string{
 		"iam.users", "org.classes", "org.memberships", "org.students", "org.roster_imports",
-		"team.teams", "team.team_members", "team.team_applications", "task.tasks", "task.task_checks",
+		"team.teams", "team.team_members", "team.team_applications", "task.tasks", "task.task_items", "task.task_targets", "task.task_checks",
 		"ojdata.submissions", "ojdata.platform_snapshots", "ojdata.contests", "ojdata.contest_participations",
 		"ojdata.achievement_unlocks", "oj.platform_accounts", "oj.plugin_authorizations", "oj.sync_jobs",
 		"oj.plugin_sync_runs", "oj.source_health", "culture.articles", "culture.likes", "culture.favorites",
@@ -165,7 +165,10 @@ func TestPeriodReportL3FixtureNumbersAndConservation(t *testing.T) {
 		t.Fatalf("month sections=%d, want 33", len(month.Sections))
 	}
 	weekday := prSection(t, month, "submit_weekday_distribution")
-	if prBar(t, weekday, "1") != 3 || prBar(t, weekday, "7") != 1 {
+	// MONTH anchor 2026-12-09 is Shanghai [12-01, 01-01): Alice's three 12-07
+	// submissions are Monday; Bob's boundary `to` 12-14 00:00 is also Monday (+1),
+	// while his to-1s 12-13 23:59:59 is Sunday (+1).
+	if prBar(t, weekday, "1") != 4 || prBar(t, weekday, "7") != 1 {
 		t.Fatalf("month weekday bars = %+v", *weekday.Bars)
 	}
 	after := f.tableCounts()
@@ -316,8 +319,8 @@ func TestPeriodReportL3FixtureNumbersAndConservation(t *testing.T) {
 		prNum(t, exportSec, key, want)
 	}
 	ops := prSection(t, first, "ops_actions")
-	if prBar(t, ops, "action:admin.test") != 2 || prBar(t, ops, "__other__") != 0 {
-		t.Fatalf("ops bars=%+v", *ops.Bars)
+	if ops.Bars == nil || len(*ops.Bars) != 1 || (*ops.Bars)[0].Key != "action:admin.test" || (*ops.Bars)[0].Value != 2 {
+		t.Fatalf("ops bars=%+v", ops.Bars)
 	}
 	if prSection(t, first, "source_health").Status != admapp.SectionOK {
 		t.Fatal("source_health should be OK")
