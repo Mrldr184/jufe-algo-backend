@@ -47,7 +47,7 @@ ReportSectionKind:
 
 ReportSectionStatus:
   type: string
-  description: OK=有数据；EMPTY=窗口内无合格记录（对应数组省略，note 必有原因）。
+  description: OK=有数据；EMPTY=窗口内无合格记录（对应数组省略，comment 必为对应空态文案）。
   enum: [OK, EMPTY]
   example: OK
 

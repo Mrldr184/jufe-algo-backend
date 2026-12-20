@@ -4208,15 +4208,17 @@ paths:
     get:
       operationId: getPeriodReport
       tags: [ops]
-      summary: 周期报告（管理员周报 / 月报）
+      summary: 周期报告（周报 / 月报；管理员、助教、教师可读）
       description: |
-        管理员按需生成的周期报告（周报 / 月报）。只读、无副作用；重复请求只有 generated_at 与 window_end 不同。
+        内容管理按需生成的周期报告（周报 / 月报）。只读、无副作用；重复请求只有 generated_at 与 window_end 不同。
+        权限：ADMIN / ASSISTANT / TEACHER 可读，STUDENT 403；HTTP 路径沿用历史 /api/admin 前缀，不代表权限。
         周期按 Asia/Shanghai 切分：WEEK=周一 00:00 起 7 天；MONTH=自然月。窗口为半开 [starts_at, ends_at)；
         未结束周期的实际取数截止为 window_end=min(generated_at, ends_at)，is_complete=false，比较窗口为上期同样已过时长
         （comparison.basis=PREVIOUS_SAME_SPAN）。成员范围与榜单一致（ACTIVE、未删、非 TEACHER、非测试号），
-        含零活跃成员；力扣没有提交流水，不参与时间窗指标（见各 section note 与 leetcode_snapshots）。
+        含零活跃成员；力扣没有提交流水，不参与时间窗指标（见 leetcode_snapshots）。
         sections 顺序即展示顺序；kind 决定携带的字段：METRICS→metrics；BARS→bars；SERIES→series；TABLE→columns+rows。
-        status=EMPTY 时对应数组省略，note 给原因。数字由后端唯一计算，客户端不得二次计算。
+        status=EMPTY 时对应数组省略。每段必有一条 comment（数据驱动的一句点评；EMPTY 时即空态描述）。
+        数字由后端唯一计算，客户端不得二次计算。
       parameters:
         - name: period
           in: query
@@ -7001,7 +7003,7 @@ components:
       $ref: './components/enums.yaml#/ReportColumnAlign'
     PeriodReport:
       type: object
-      required: [period, anchor_date, starts_at, ends_at, window_end, is_complete, generated_at, comparison, scope, notes, sections]
+      required: [period, anchor_date, starts_at, ends_at, window_end, is_complete, generated_at, comparison, scope, sections]
       additionalProperties: false
       properties:
         period:
@@ -7019,10 +7021,6 @@ components:
           $ref: '#/components/schemas/PeriodReportComparison'
         scope:
           $ref: '#/components/schemas/PeriodReportScope'
-        notes:
-          type: array
-          description: 全局口径提示；可为空数组。
-          items: { type: string, maxLength: 500 }
         sections:
           type: array
           items:
@@ -7050,13 +7048,17 @@ components:
     PeriodReportSection:
       type: object
       additionalProperties: false
-      required: [key, title, kind, status, note]
+      required: [key, title, kind, status, comment]
       properties:
         key: { type: string, maxLength: 64, pattern: '^[a-z][a-z0-9_]*$' }
         title: { type: string, maxLength: 80 }
         kind: { $ref: '#/components/schemas/ReportSectionKind' }
         status: { $ref: '#/components/schemas/ReportSectionStatus' }
-        note: { type: [string, 'null'], maxLength: 500 }
+        comment:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: 给管理者看的一句数据点评；必填非空、单行纯文本。OK 紧跟数据之后，EMPTY 作空态描述。
         metrics:
           type: array
           items: { $ref: '#/components/schemas/ReportMetric' }
