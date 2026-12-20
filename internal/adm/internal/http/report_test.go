@@ -11,7 +11,7 @@ func reportRequest() privateapi.GetPeriodReportRequestObject {
 	return privateapi.GetPeriodReportRequestObject{Params: privateapi.GetPeriodReportParams{Period: "WEEK"}}
 }
 
-func TestGetPeriodReportRequiresAdmin(t *testing.T) {
+func TestGetPeriodReportDeniesStudent(t *testing.T) {
 	f := newFixture("student-1", "STUDENT")
 	_, err := f.handler.GetPeriodReport(context.Background(), reportRequest())
 	requireProblemStatus(t, err, 403)

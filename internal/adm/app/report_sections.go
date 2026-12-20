@@ -78,7 +78,7 @@ func buildPeriodReport(window PeriodWindow, generatedAt time.Time, facts reportF
 		Comparison: window.Comparison,
 		Scope: PeriodReportScope{EligibleMembers: facts.IAM.EligibleMembers, ActiveMembers: facts.OJD.ActiveMembers,
 			ExcludedPlatforms: []string{"LEETCODE"}},
-		Notes:    []string{"时间窗统计不含力扣（仅生涯汇总）；力扣的观测见 leetcode_snapshots。"},
+		Notes:    []string{},
 		Sections: make([]ReportSection, 0, len(periodSections)),
 	}
 	mask := kindMask(window.Kind)
@@ -88,6 +88,9 @@ func buildPeriodReport(window PeriodWindow, generatedAt time.Time, facts reportF
 		}
 		sec := spec.build(rc)
 		sec.Key, sec.Title = spec.key, spec.title
+		if sec.Comment == "" {
+			sec.Comment = commentFallback
+		}
 		out.Sections = append(out.Sections, sec)
 	}
 	return out

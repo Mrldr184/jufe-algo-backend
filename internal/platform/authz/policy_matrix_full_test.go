@@ -275,7 +275,7 @@ var httpCovered = map[Action]string{
 	AdminRosterClassesUser: "test/api/w7_permission_matrix_test.go:TestW7PermissionMatrixHTTP",
 	AdminOperationLogs:     "test/api/w7_permission_matrix2_test.go:TestW7PermissionMatrixDomainsHTTP",
 	AdminSystemHealth:      "test/api/t29_admin_system_health_independent_test.go:TestAdminSystemHealthIndependentPermissions",
-	AdminPeriodReport:      "test/api/period_report_http_test.go:TestPeriodReportHTTPPermissions",
+	PeriodReportRead:       "test/api/period_report_http_test.go:TestPeriodReportHTTPPermissions",
 }
 
 // httpUncovered 是没有 HTTP 用例的动作，以及为什么没有。

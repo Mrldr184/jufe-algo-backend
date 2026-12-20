@@ -2,15 +2,13 @@ package app
 
 import (
 	"sort"
+	"strings"
 
 	ojdataapp "jufe-algo/internal/ojdata/app"
 )
 
 func buildVerdictDistribution(rc *reportContext) ReportSection {
 	cur := rc.facts.OJD
-	if cur.Submits == 0 {
-		return emptySection("verdict_distribution", "提交结果分布", SectionKindBars, "本期没有提交记录")
-	}
 	specs := []barSpec{
 		{Key: "AC", Label: "AC", Value: cur.Verdicts["AC"]},
 		{Key: "WRONG_ANSWER", Label: "答案错误 (WA)", Value: cur.Verdicts["WRONG_ANSWER"]},
@@ -22,14 +20,11 @@ func buildVerdictDistribution(rc *reportContext) ReportSection {
 		{Key: "PRESENTATION_ERROR", Label: "格式错误 (PE)", Value: cur.Verdicts["PRESENTATION_ERROR"]},
 		{Key: "UNKNOWN", Label: "未判定 (UNKNOWN)", Value: cur.Verdicts["UNKNOWN"]},
 	}
-	return barsSection("verdict_distribution", "提交结果分布", "", specs, cur.Submits)
+	return barsSection("verdict_distribution", "提交结果分布", commentVerdictDistribution(rc), specs, cur.Submits)
 }
 
 func buildLanguageDistribution(rc *reportContext) ReportSection {
 	cur := rc.facts.OJD
-	if cur.Submits == 0 {
-		return emptySection("language_distribution", "编程语言分布", SectionKindBars, "本期没有提交记录")
-	}
 	langs := append([]OJDReportLanguage(nil), cur.Languages...)
 	sort.SliceStable(langs, func(i, j int) bool {
 		if langs[i].Value != langs[j].Value {
@@ -57,11 +52,11 @@ func buildLanguageDistribution(rc *reportContext) ReportSection {
 			specs = append(specs, barSpec{Key: "__other__", Label: "其他", Value: other})
 		}
 	}
-	return barsSection("language_distribution", "编程语言分布", "语言取平台原始标签，跨平台写法不统一，未做归一。", specs, cur.Submits)
+	return barsSection("language_distribution", "编程语言分布", commentLanguageDistribution(rc), specs, cur.Submits)
 }
 
 func languageLabel(raw string) (key, label string) {
-	if raw == "__none__" {
+	if raw == "__none__" || strings.TrimSpace(raw) == "" {
 		return "__none__", "未标注"
 	}
 	return raw, raw
@@ -92,8 +87,9 @@ func platformRow(platform string) OJDReportPlatform { return OJDReportPlatform{P
 
 func buildPlatformActivity(rc *reportContext) ReportSection {
 	cur := rc.facts.OJD
+	comment := commentPlatformActivity(rc)
 	if cur.Submits == 0 {
-		return emptySection("platform_activity", "分平台表现", SectionKindTable, "本期没有提交记录")
+		return emptySection("platform_activity", "分平台表现", SectionKindTable, comment)
 	}
 	byPlatform := make(map[string]OJDReportPlatform, len(cur.Platforms))
 	for _, p := range cur.Platforms {
@@ -112,7 +108,7 @@ func buildPlatformActivity(rc *reportContext) ReportSection {
 		}
 		rows = append(rows, ReportTableRow{Cells: []*string{cell(platformLabel(platform)), cellInt(p.ActiveUsers), cellInt(p.Submits), cellInt(p.ACSubmits), cellPercent(percentOrNil(p.ACSubmits, p.Submits)), cellInt(p.SolvedPairs)}})
 	}
-	return tableSection("platform_activity", "分平台表现", "力扣无提交流水（仅生涯汇总），不在本表与所有时间窗指标内；不以 0 代替。", cols, rows)
+	return tableSection("platform_activity", "分平台表现", comment, cols, rows)
 }
 
 func int64PtrAsFloat(p *int64) *float64 {
@@ -129,16 +125,17 @@ func buildLeetcodeSnapshots(rc *reportContext) ReportSection {
 		metricValues("lc_snapshot_coverage", "力扣快照覆盖率", UnitPercent, percentOrNil(lc.SnapshotUsers, rc.facts.IAM.EligibleMembers), nil),
 		countMetricCurrentOnly("lc_solved_total", "力扣已解决合计（观测）", lc.SolvedTotal),
 		countMetricCurrentOnly("lc_baseline_users", "有期初基线成员", lc.BaselineUsers),
-		metricValues("lc_solved_increase", "力扣已解决增量（观测）", UnitCount, int64PtrAsFloat(lc.SolvedIncrease), nil),
+		metricValues("lc_solved_increase", "力扣已解决增量（有基线成员）", UnitCount, int64PtrAsFloat(lc.SolvedIncrease), nil),
 		countMetricCurrentOnly("lc_increased_users", "力扣有增长成员", lc.IncreasedUsers),
 	}
-	return metricsSection("leetcode_snapshots", "力扣快照观测", "力扣只有生涯汇总、没有逐题流水：时间窗指标不含力扣。本块按 platform_snapshots 的观测值聚合；增量只覆盖期初前已有快照的成员，观测时点由同步触发，不代表实际解题日期；无基线不计算（null）。", metrics)
+	return metricsSection("leetcode_snapshots", "力扣快照观测", commentLeetcodeSnapshots(rc), metrics)
 }
 
 func buildHotProblems(rc *reportContext) ReportSection {
 	cur := rc.facts.OJD
+	comment := commentHotProblems(rc)
 	if len(cur.HotProblems) == 0 {
-		return emptySection("hot_problems", "热门题目 Top 10", SectionKindTable, "本期没有提交记录")
+		return emptySection("hot_problems", "热门题目 Top 10", SectionKindTable, comment)
 	}
 	cols := []ReportTableColumn{
 		tableColumn("platform", "平台", AlignLeft), tableColumn("problem", "题目", AlignLeft),
@@ -149,7 +146,7 @@ func buildHotProblems(rc *reportContext) ReportSection {
 	for _, p := range cur.HotProblems {
 		rows = append(rows, ReportTableRow{Cells: []*string{cell(p.Platform), cell(p.ProblemName), cellInt(p.Submitters), cellInt(p.ACMembers), cellInt(p.Submits)}})
 	}
-	return tableSection("hot_problems", "热门题目 Top 10", "按本题期内 AC 人数排序；题名取期内非空 problem_name，否则回落 problem_key；只给聚合，不列做题成员。", cols, rows)
+	return tableSection("hot_problems", "热门题目 Top 10", comment, cols, rows)
 }
 
 func buildAchievements(rc *reportContext) ReportSection {
@@ -158,7 +155,7 @@ func buildAchievements(rc *reportContext) ReportSection {
 		countMetric("unlocks", "本期新解锁徽章", cur.Unlocks, prev.Unlocks),
 		countMetric("unlocked_members", "本期获得成就成员", cur.UnlockedMembers, prev.UnlockedMembers),
 	}
-	return metricsSection("achievements", "成就概览", "解锁行为只增不改；同一徽章保留首次解锁时间，本期新解锁按 unlocked_at。", metrics)
+	return metricsSection("achievements", "成就概览", commentAchievements(rc), metrics)
 }
 
 type badgeCount struct {
@@ -168,8 +165,9 @@ type badgeCount struct {
 
 func buildAchievementBadges(rc *reportContext) ReportSection {
 	cur := rc.facts.Achievements
+	comment := commentAchievementBadges(rc)
 	if cur.Unlocks == 0 {
-		return emptySection("achievement_badges", "本期新解锁徽章", SectionKindBars, "本期没有新解锁徽章")
+		return emptySection("achievement_badges", "本期新解锁徽章", SectionKindBars, comment)
 	}
 	public := make(map[string]string)
 	for _, badge := range ojdataapp.PeriodReportBadgeCatalog() {
@@ -201,5 +199,5 @@ func buildAchievementBadges(rc *reportContext) ReportSection {
 	if other := cur.Unlocks - shown; other > 0 {
 		specs = append(specs, barSpec{Key: "__other__", Label: "其他（含未公开成就）", Value: other})
 	}
-	return barsSection("achievement_badges", "本期新解锁徽章", "仅公开徽章显示名称；未公开成就合并计入「其他」。", specs, cur.Unlocks)
+	return barsSection("achievement_badges", "本期新解锁徽章", comment, specs, cur.Unlocks)
 }

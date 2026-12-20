@@ -2950,7 +2950,8 @@ type PeriodReport struct {
 	// IsComplete generated_at >= ends_at。
 	IsComplete bool `json:"is_complete"`
 
-	// Notes 全局口径提示；可为空数组。
+	// Notes 已废弃的兼容占位：恒为空数组 []，不承载任何口径/方法说明；仅为旧客户端可解析而保留，界面与新客户端不得展示。
+	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	Notes []string `json:"notes"`
 
 	// Period 周期报告种类（WEEK=自然周、MONTH=自然月；边界 Asia/Shanghai）。
@@ -3003,18 +3004,24 @@ type PeriodReportScope struct {
 type PeriodReportSection struct {
 	Bars    *[]ReportBar         `json:"bars,omitempty"`
 	Columns *[]ReportTableColumn `json:"columns,omitempty"`
-	Key     string               `json:"key"`
+
+	// Comment 给管理者看的一句数据点评；必填非空、单行纯文本。OK 紧跟数据之后，EMPTY 作空态描述；网页/PDF 唯一展示文案。
+	Comment string `json:"comment"`
+	Key     string `json:"key"`
 
 	// Kind section 的数据形状。METRICS=指标卡；BARS=计数条；SERIES=日序列；TABLE=表格。
 	//
 	// Example: METRICS
-	Kind    ReportSectionKind    `json:"kind"`
-	Metrics *[]ReportMetric      `json:"metrics,omitempty"`
-	Note    *string              `json:"note"`
-	Rows    *[]ReportTableRow    `json:"rows,omitempty"`
-	Series  *[]ReportSeriesPoint `json:"series,omitempty"`
+	Kind    ReportSectionKind `json:"kind"`
+	Metrics *[]ReportMetric   `json:"metrics,omitempty"`
 
-	// Status OK=有数据；EMPTY=窗口内无合格记录（对应数组省略，note 必有原因）。
+	// Note 已废弃的兼容占位：恒为 null，不承载任何口径/方法说明；仅为旧客户端可解析而保留，界面与新客户端不得读取/展示。
+	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
+	Note   *string              `json:"note"`
+	Rows   *[]ReportTableRow    `json:"rows,omitempty"`
+	Series *[]ReportSeriesPoint `json:"series,omitempty"`
+
+	// Status OK=有数据；EMPTY=窗口内无合格记录（对应数组省略，comment 必为对应空态文案）。
 	//
 	// Example: OK
 	Status ReportSectionStatus `json:"status"`
@@ -3316,7 +3323,7 @@ type ReportMetricUnit string
 // Example: METRICS
 type ReportSectionKind string
 
-// ReportSectionStatus OK=有数据；EMPTY=窗口内无合格记录（对应数组省略，note 必有原因）。
+// ReportSectionStatus OK=有数据；EMPTY=窗口内无合格记录（对应数组省略，comment 必为对应空态文案）。
 //
 // Example: OK
 type ReportSectionStatus string
@@ -5732,7 +5739,7 @@ type ServerInterface interface {
 	// GetAchievements 成就定义与进度
 	// (GET /api/achievements)
 	GetAchievements(w http.ResponseWriter, r *http.Request)
-	// GetPeriodReport 周期报告（管理员周报 / 月报）
+	// GetPeriodReport 周期报告（周报 / 月报；管理员、助教、教师可读）
 	// (GET /api/admin/period-reports)
 	GetPeriodReport(w http.ResponseWriter, r *http.Request, params GetPeriodReportParams)
 	// GetAdminSystemHealth 系统健康快照（管理员）
@@ -21918,7 +21925,7 @@ type StrictServerInterface interface {
 	// GetAchievements 成就定义与进度
 	// (GET /api/achievements)
 	GetAchievements(ctx context.Context, request GetAchievementsRequestObject) (GetAchievementsResponseObject, error)
-	// GetPeriodReport 周期报告（管理员周报 / 月报）
+	// GetPeriodReport 周期报告（周报 / 月报；管理员、助教、教师可读）
 	// (GET /api/admin/period-reports)
 	GetPeriodReport(ctx context.Context, request GetPeriodReportRequestObject) (GetPeriodReportResponseObject, error)
 	// GetAdminSystemHealth 系统健康快照（管理员）

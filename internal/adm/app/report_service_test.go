@@ -196,8 +196,8 @@ func TestGenerateWeekUsesOneClockReadAndBothWindows(t *testing.T) {
 	if rep.Scope.EligibleMembers != 3 || rep.Scope.ActiveMembers != 2 || len(rep.Scope.ExcludedPlatforms) != 1 || rep.Scope.ExcludedPlatforms[0] != "LEETCODE" {
 		t.Fatalf("scope=%+v", rep.Scope)
 	}
-	if len(rep.Notes) == 0 || rep.GeneratedAt != now.UTC() {
-		t.Fatalf("notes/generated=%+v %v", rep.Notes, rep.GeneratedAt)
+	if rep.GeneratedAt != now.UTC() || rep.Sections[0].Comment == "" {
+		t.Fatalf("generated=%v comment=%q", rep.GeneratedAt, rep.Sections[0].Comment)
 	}
 	ov := findSection(t, rep, "overview")
 	if len(*ov.Metrics) != 12 {
@@ -227,9 +227,15 @@ func TestGenerateMonthIncludesWeekdayAndEmptyStillHas33(t *testing.T) {
 			}
 			continue
 		}
-		if s.Status == SectionEmpty && (s.Note == nil || *s.Note == "") {
-			t.Fatalf("empty %s lacks note", s.Key)
+		if s.Comment == "" {
+			t.Fatalf("section %s lacks comment", s.Key)
 		}
+		if s.Note != nil {
+			t.Fatalf("section %s note=%q, want nil compatibility placeholder", s.Key, *s.Note)
+		}
+	}
+	if rep.Notes == nil || len(rep.Notes) != 0 {
+		t.Fatalf("notes=%#v, want non-nil empty compatibility placeholder", rep.Notes)
 	}
 	if rep.AnchorDate != "2026-12-01" || rep.IsComplete {
 		t.Fatalf("anchor=%s complete=%v", rep.AnchorDate, rep.IsComplete)
