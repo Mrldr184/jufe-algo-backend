@@ -106,3 +106,31 @@ func TestGetPeriodReportAdminSuccessAndNoStore(t *testing.T) {
 		t.Fatalf("TASK actor = %+v, want real authorized admin", capture.actor)
 	}
 }
+
+func TestGetPeriodReportAllowsStaffRoles(t *testing.T) {
+	for _, role := range []string{"ADMIN", "ASSISTANT", "TEACHER"} {
+		t.Run(role, func(t *testing.T) {
+			userID := "staff-report-" + role
+			users := &fakeUsers{summaries: map[string]admapp.UserSummary{userID: {ID: userID, Username: "report_staff", Name: "内容管理员", Role: role}}}
+			sources := admapp.PeriodReportSources{IAM: zeroReportSources{}, ORG: zeroReportSources{}, Team: zeroReportSources{}, Task: zeroReportSources{},
+				OJD: zeroReportSources{}, OJI: zeroReportSources{}, Culture: zeroReportSources{}, Content: zeroReportSources{}, Export: zeroReportSources{}, Ops: zeroReportSources{}}
+			svc := admapp.NewPeriodReportService(clock.NewFixed(fixedNow), zeroTx{}, sources, nil)
+			h := admhttp.NewPrivateHandler(nil, nil, users, &fakeSessions{id: userID}, clock.NewFixed(fixedNow), nil, svc)
+			response, err := h.GetPeriodReport(context.Background(), reportRequest())
+			if err != nil {
+				t.Fatalf("%s: %v", role, err)
+			}
+			rec := httptest.NewRecorder()
+			if err := response.VisitGetPeriodReportResponse(rec); err != nil {
+				t.Fatal(err)
+			}
+			if rec.Code != 200 || rec.Header().Get("Cache-Control") != "no-store" {
+				t.Fatalf("%s: status=%d header=%v", role, rec.Code, rec.Header())
+			}
+			body := rec.Body.String()
+			if !strings.Contains(body, `"comment":`) || strings.Contains(body, `"note":`) || strings.Contains(body, `"notes":`) {
+				t.Fatalf("%s: body does not use the comment contract: %s", role, body)
+			}
+		})
+	}
+}

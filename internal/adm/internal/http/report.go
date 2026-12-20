@@ -1,6 +1,6 @@
 package http
 
-// GetPeriodReport adapts the strict HTTP contract to the ADMIN report use case.
+// GetPeriodReport adapts the strict HTTP contract to the staff report use case.
 
 import (
 	"context"
@@ -16,7 +16,7 @@ import (
 
 // GetPeriodReport implements GET /api/admin/period-reports.
 func (h *PrivateHandler) GetPeriodReport(ctx context.Context, request privateapi.GetPeriodReportRequestObject) (privateapi.GetPeriodReportResponseObject, error) {
-	actor, err := h.authorize(ctx, authz.AdminPeriodReport)
+	actor, err := h.authorize(ctx, authz.PeriodReportRead)
 	if err != nil {
 		return nil, err
 	}
@@ -45,7 +45,7 @@ func (h *PrivateHandler) GetPeriodReport(ctx context.Context, request privateapi
 	return periodReportNoStoreResponse{GetPeriodReport200JSONResponse: privateapi.GetPeriodReport200JSONResponse(out)}, nil
 }
 
-// periodReportNoStoreResponse attaches the private, per-admin cache policy before the generated JSON visitor.
+// periodReportNoStoreResponse attaches the private, per-response cache policy before the generated JSON visitor.
 type periodReportNoStoreResponse struct {
 	privateapi.GetPeriodReport200JSONResponse
 }

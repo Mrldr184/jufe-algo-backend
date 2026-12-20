@@ -6,6 +6,7 @@ package api_test
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"jufe-algo/test/contractkit"
@@ -13,7 +14,7 @@ import (
 )
 
 func TestPeriodReportHTTPPermissions(t *testing.T) {
-	testutil.RequirePostgres(t, "管理员周期报告权限")
+	testutil.RequirePostgres(t, "周期报告权限")
 	st, dsn := startServer(t)
 	adminCSRF := st.unlockAdmin(t)
 	resp, body := st.do(t, http.MethodGet, "/api/admin/period-reports?period=WEEK", nil, adminCSRF)
@@ -61,14 +62,47 @@ func TestPeriodReportHTTPPermissions(t *testing.T) {
 		t.Fatalf("month sections=%d, want 33", len(month.Sections))
 	}
 	contractkit.AssertResponse(t, spec, "getPeriodReport", http.StatusOK, resp.Header, body)
-	for _, fixture := range []struct{ username, name, role string }{
-		{"t16_perm_student", "周期学生", "STUDENT"},
-		{"t16_perm_teacher", "周期教师", "TEACHER"},
-		{"t16_perm_assistant", "周期助教", "ASSISTANT"},
+	for _, fixture := range []struct {
+		username, name, role string
+		want                 int
+	}{
+		{"t16_perm_student", "周期学生", "STUDENT", http.StatusForbidden},
+		{"t16_perm_teacher", "周期教师", "TEACHER", http.StatusOK},
+		{"t16_perm_assistant", "周期助教", "ASSISTANT", http.StatusOK},
 	} {
 		seedLoginUser(t, dsn, fixture.username, fixture.name, fixture.role, "ACTIVE", nil)
 		client, csrf := loginInto(t, st, fixture.username)
 		resp, body = client.do(t, http.MethodGet, "/api/admin/period-reports?period=WEEK", nil, csrf)
+		if fixture.want == http.StatusOK {
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("%s = %d, want 200; body=%s", fixture.role, resp.StatusCode, body)
+			}
+			if got := resp.Header.Get("Cache-Control"); got != "no-store" {
+				t.Fatalf("%s Cache-Control=%q, want no-store", fixture.role, got)
+			}
+			contractkit.AssertResponse(t, spec, "getPeriodReport", http.StatusOK, resp.Header, body)
+			var staffWeek struct {
+				Sections []struct {
+					Key     string `json:"key"`
+					Comment string `json:"comment"`
+				} `json:"sections"`
+			}
+			if err := json.Unmarshal(body, &staffWeek); err != nil {
+				t.Fatalf("%s decode report: %v", fixture.role, err)
+			}
+			if len(staffWeek.Sections) != 32 {
+				t.Fatalf("%s sections=%d, want 32", fixture.role, len(staffWeek.Sections))
+			}
+			for _, section := range staffWeek.Sections {
+				if strings.TrimSpace(section.Comment) == "" {
+					t.Fatalf("%s section %s lacks comment", fixture.role, section.Key)
+				}
+			}
+			if strings.Contains(string(body), `"note":`) || strings.Contains(string(body), `"notes":`) {
+				t.Fatalf("%s response still exposes removed note fields", fixture.role)
+			}
+			continue
+		}
 		requireProblemCode(t, resp, body, http.StatusForbidden, "PERMISSION_DENIED", fixture.role+" GET period report")
 		if err := contractkit.CheckProblem(spec, "getPeriodReport", http.StatusForbidden, resp.Header, body, "PERMISSION_DENIED"); err != nil {
 			t.Errorf("%s 403 body violates the problem contract: %v", fixture.role, err)
