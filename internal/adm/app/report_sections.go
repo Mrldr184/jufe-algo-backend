@@ -78,6 +78,7 @@ func buildPeriodReport(window PeriodWindow, generatedAt time.Time, facts reportF
 		Comparison: window.Comparison,
 		Scope: PeriodReportScope{EligibleMembers: facts.IAM.EligibleMembers, ActiveMembers: facts.OJD.ActiveMembers,
 			ExcludedPlatforms: []string{"LEETCODE"}},
+		Notes:    []string{},
 		Sections: make([]ReportSection, 0, len(periodSections)),
 	}
 	mask := kindMask(window.Kind)

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -48,24 +49,9 @@ func TestPeriodReportJSONPassesContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	contractkit.AssertResponse(t, spec, "getPeriodReport", http.StatusOK, http.Header{"Content-Type": {"application/json"}}, body)
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(body, &raw); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := raw["notes"]; ok {
-		t.Fatal("period report must not emit the removed top-level notes field")
-	}
-	var sections []map[string]json.RawMessage
-	if err := json.Unmarshal(raw["sections"], &sections); err != nil {
-		t.Fatal(err)
-	}
-	if len(sections) != 33 {
-		t.Fatalf("month sections=%d, want 33", len(sections))
-	}
+	raw := assertCompatPlaceholders(t, body, 33)
+	sections := rawSections(t, raw)
 	for i, section := range sections {
-		if _, ok := section["note"]; ok {
-			t.Fatalf("section %d still emits the removed note field", i)
-		}
 		var comment string
 		if err := json.Unmarshal(section["comment"], &comment); err != nil {
 			t.Fatalf("section %d comment: %v", i, err)
@@ -75,4 +61,134 @@ func TestPeriodReportJSONPassesContract(t *testing.T) {
 		}
 		checkCommentText(t, "contract section "+string(rune('0'+i/10))+string(rune('0'+i%10)), comment)
 	}
+
+	// An old client that only knows notes/note still parses the 200 body.
+	var legacy struct {
+		Notes    []string `json:"notes"`
+		Sections []struct {
+			Key  string  `json:"key"`
+			Note *string `json:"note"`
+		} `json:"sections"`
+	}
+	if err := json.Unmarshal(body, &legacy); err != nil {
+		t.Fatalf("legacy client cannot parse report: %v", err)
+	}
+	if legacy.Notes == nil || len(legacy.Notes) != 0 {
+		t.Fatalf("legacy notes=%#v, want non-nil empty slice", legacy.Notes)
+	}
+	if len(legacy.Sections) != 33 {
+		t.Fatalf("legacy sections=%d, want 33", len(legacy.Sections))
+	}
+	for i, section := range legacy.Sections {
+		if section.Note != nil {
+			t.Fatalf("legacy section %d note=%q, want null", i, *section.Note)
+		}
+	}
+
+	// The restored schema keeps the old shape; empty placeholders are enforced by the semantic check.
+	negative := []struct {
+		name         string
+		schemaReject bool
+		mutate       func(map[string]json.RawMessage)
+	}{
+		{"notes non-empty", false, func(m map[string]json.RawMessage) { m["notes"] = json.RawMessage(`["旧口径哨兵"]`) }},
+		{"notes null", true, func(m map[string]json.RawMessage) { m["notes"] = json.RawMessage(`null`) }},
+		{"notes missing", true, func(m map[string]json.RawMessage) { delete(m, "notes") }},
+		{"note non-null", false, func(m map[string]json.RawMessage) {
+			sections := rawSections(t, m)
+			sections[0]["note"] = json.RawMessage(`"旧口径哨兵"`)
+			encoded, err := json.Marshal(sections)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m["sections"] = encoded
+		}},
+		{"note missing", true, func(m map[string]json.RawMessage) {
+			sections := rawSections(t, m)
+			delete(sections[0], "note")
+			encoded, err := json.Marshal(sections)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m["sections"] = encoded
+		}},
+	}
+	for _, tc := range negative {
+		mutated := make(map[string]json.RawMessage, len(raw))
+		for key, value := range raw {
+			mutated[key] = value
+		}
+		tc.mutate(mutated)
+		encoded, err := json.Marshal(mutated)
+		if err != nil {
+			t.Fatal(err)
+		}
+		schemaErr := contractkit.CheckResponse(spec, "getPeriodReport", http.StatusOK, http.Header{"Content-Type": {"application/json"}}, encoded)
+		if tc.schemaReject && schemaErr == nil {
+			t.Fatalf("%s: schema accepted a structurally invalid placeholder", tc.name)
+		}
+		if !tc.schemaReject && schemaErr != nil {
+			t.Fatalf("%s: restored old schema unexpectedly rejected the old shape: %v", tc.name, schemaErr)
+		}
+		if err := checkCompatPlaceholders(encoded, 33); err == nil {
+			t.Fatalf("%s: compatibility assertion accepted a non-empty placeholder", tc.name)
+		}
+	}
+}
+
+// assertCompatPlaceholders locks the deprecated notes=[] / note=null wire shape.
+func assertCompatPlaceholders(t *testing.T, body []byte, wantSections int) map[string]json.RawMessage {
+	t.Helper()
+	if err := checkCompatPlaceholders(body, wantSections); err != nil {
+		t.Fatal(err)
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(body, &raw); err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+func checkCompatPlaceholders(body []byte, wantSections int) error {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return err
+	}
+	notesRaw, ok := raw["notes"]
+	if !ok {
+		return fmt.Errorf("period report is missing the required top-level notes field")
+	}
+	if strings.TrimSpace(string(notesRaw)) != "[]" {
+		return fmt.Errorf("top-level notes=%s, want exact []", string(notesRaw))
+	}
+	var decodedNotes []string
+	if err := json.Unmarshal(notesRaw, &decodedNotes); err != nil || decodedNotes == nil || len(decodedNotes) != 0 {
+		return fmt.Errorf("top-level notes must decode to a non-nil empty []string: %#v err=%v", decodedNotes, err)
+	}
+	var sections []map[string]json.RawMessage
+	if err := json.Unmarshal(raw["sections"], &sections); err != nil {
+		return err
+	}
+	if len(sections) != wantSections {
+		return fmt.Errorf("sections=%d, want %d", len(sections), wantSections)
+	}
+	for i, section := range sections {
+		noteRaw, ok := section["note"]
+		if !ok {
+			return fmt.Errorf("section %d is missing the required note field", i)
+		}
+		if strings.TrimSpace(string(noteRaw)) != "null" {
+			return fmt.Errorf("section %d note=%s, want exact null", i, string(noteRaw))
+		}
+	}
+	return nil
+}
+
+func rawSections(t *testing.T, raw map[string]json.RawMessage) []map[string]json.RawMessage {
+	t.Helper()
+	var sections []map[string]json.RawMessage
+	if err := json.Unmarshal(raw["sections"], &sections); err != nil {
+		t.Fatal(err)
+	}
+	return sections
 }

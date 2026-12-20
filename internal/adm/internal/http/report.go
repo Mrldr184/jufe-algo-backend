@@ -42,6 +42,9 @@ func (h *PrivateHandler) GetPeriodReport(ctx context.Context, request privateapi
 	if err := json.Unmarshal(body, &out); err != nil {
 		return nil, err
 	}
+	if out.Notes == nil {
+		out.Notes = []string{}
+	}
 	return periodReportNoStoreResponse{GetPeriodReport200JSONResponse: privateapi.GetPeriodReport200JSONResponse(out)}, nil
 }
 

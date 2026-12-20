@@ -18,6 +18,7 @@ type PeriodReport struct {
 	GeneratedAt time.Time              `json:"generated_at"`
 	Comparison  PeriodReportComparison `json:"comparison"`
 	Scope       PeriodReportScope      `json:"scope"`
+	Notes       []string               `json:"notes"`
 	Sections    []ReportSection        `json:"sections"`
 }
 
@@ -56,6 +57,7 @@ type ReportSection struct {
 	Title   string               `json:"title"`
 	Kind    string               `json:"kind"`
 	Status  string               `json:"status"`
+	Note    *string              `json:"note"`
 	Comment string               `json:"comment"`
 	Metrics *[]ReportMetric      `json:"metrics,omitempty"`
 	Bars    *[]ReportBar         `json:"bars,omitempty"`

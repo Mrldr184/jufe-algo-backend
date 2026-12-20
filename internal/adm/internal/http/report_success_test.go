@@ -2,6 +2,7 @@ package http_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -128,8 +129,33 @@ func TestGetPeriodReportAllowsStaffRoles(t *testing.T) {
 				t.Fatalf("%s: status=%d header=%v", role, rec.Code, rec.Header())
 			}
 			body := rec.Body.String()
-			if !strings.Contains(body, `"comment":`) || strings.Contains(body, `"note":`) || strings.Contains(body, `"notes":`) {
-				t.Fatalf("%s: body does not use the comment contract: %s", role, body)
+			if !strings.Contains(body, `"comment":`) {
+				t.Fatalf("%s: body lacks comment: %s", role, body)
+			}
+			var raw map[string]json.RawMessage
+			if err := json.Unmarshal(rec.Body.Bytes(), &raw); err != nil {
+				t.Fatalf("%s: decode body: %v", role, err)
+			}
+			notes, ok := raw["notes"]
+			if !ok || strings.TrimSpace(string(notes)) != "[]" {
+				t.Fatalf("%s: notes=%q (present=%v), want exact [] for the empty report", role, string(notes), ok)
+			}
+			var sections []map[string]json.RawMessage
+			if err := json.Unmarshal(raw["sections"], &sections); err != nil {
+				t.Fatalf("%s: decode sections: %v", role, err)
+			}
+			if len(sections) != 32 {
+				t.Fatalf("%s: sections=%d, want 32", role, len(sections))
+			}
+			for i, section := range sections {
+				note, ok := section["note"]
+				if !ok || strings.TrimSpace(string(note)) != "null" {
+					t.Fatalf("%s: section %d note=%q (present=%v), want exact null", role, i, string(note), ok)
+				}
+				var comment string
+				if err := json.Unmarshal(section["comment"], &comment); err != nil || strings.TrimSpace(comment) == "" {
+					t.Fatalf("%s: section %d comment=%q err=%v, want non-empty", role, i, comment, err)
+				}
 			}
 		})
 	}

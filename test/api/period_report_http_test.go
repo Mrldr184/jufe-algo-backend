@@ -41,6 +41,7 @@ func TestPeriodReportHTTPPermissions(t *testing.T) {
 	if week.Period != "WEEK" || len(week.Sections) != 32 {
 		t.Fatalf("week report period=%s sections=%d, want WEEK/32", week.Period, len(week.Sections))
 	}
+	requirePeriodReportCompatPlaceholders(t, "ADMIN WEEK", body, 32)
 	for _, section := range week.Sections {
 		if section.Key == "submit_weekday_distribution" {
 			t.Fatal("weekly report must omit weekday distribution")
@@ -62,6 +63,7 @@ func TestPeriodReportHTTPPermissions(t *testing.T) {
 		t.Fatalf("month sections=%d, want 33", len(month.Sections))
 	}
 	contractkit.AssertResponse(t, spec, "getPeriodReport", http.StatusOK, resp.Header, body)
+	requirePeriodReportCompatPlaceholders(t, "ADMIN MONTH", body, 33)
 	for _, fixture := range []struct {
 		username, name, role string
 		want                 int
@@ -81,26 +83,7 @@ func TestPeriodReportHTTPPermissions(t *testing.T) {
 				t.Fatalf("%s Cache-Control=%q, want no-store", fixture.role, got)
 			}
 			contractkit.AssertResponse(t, spec, "getPeriodReport", http.StatusOK, resp.Header, body)
-			var staffWeek struct {
-				Sections []struct {
-					Key     string `json:"key"`
-					Comment string `json:"comment"`
-				} `json:"sections"`
-			}
-			if err := json.Unmarshal(body, &staffWeek); err != nil {
-				t.Fatalf("%s decode report: %v", fixture.role, err)
-			}
-			if len(staffWeek.Sections) != 32 {
-				t.Fatalf("%s sections=%d, want 32", fixture.role, len(staffWeek.Sections))
-			}
-			for _, section := range staffWeek.Sections {
-				if strings.TrimSpace(section.Comment) == "" {
-					t.Fatalf("%s section %s lacks comment", fixture.role, section.Key)
-				}
-			}
-			if strings.Contains(string(body), `"note":`) || strings.Contains(string(body), `"notes":`) {
-				t.Fatalf("%s response still exposes removed note fields", fixture.role)
-			}
+			requirePeriodReportCompatPlaceholders(t, fixture.role+" WEEK", body, 32)
 			continue
 		}
 		requireProblemCode(t, resp, body, http.StatusForbidden, "PERMISSION_DENIED", fixture.role+" GET period report")
@@ -128,5 +111,57 @@ func TestPeriodReportHTTPInputValidation(t *testing.T) {
 	} {
 		resp, body := st.do(t, http.MethodGet, path, nil, csrf)
 		requireProblemCode(t, resp, body, http.StatusBadRequest, "INVALID_ARGUMENT", path)
+	}
+}
+
+// requirePeriodReportCompatPlaceholders locks the deprecated wire placeholders:
+// top-level notes is always [] and every section note is always null, while
+// comment stays the non-empty display copy and old clients can still decode.
+func requirePeriodReportCompatPlaceholders(t *testing.T, label string, body []byte, wantSections int) {
+	t.Helper()
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(body, &raw); err != nil {
+		t.Fatalf("%s: decode report: %v", label, err)
+	}
+	notes, ok := raw["notes"]
+	if !ok || strings.TrimSpace(string(notes)) != "[]" {
+		t.Fatalf("%s: notes=%q (present=%v), want exact []", label, string(notes), ok)
+	}
+	var sections []map[string]json.RawMessage
+	if err := json.Unmarshal(raw["sections"], &sections); err != nil {
+		t.Fatalf("%s: decode sections: %v", label, err)
+	}
+	if len(sections) != wantSections {
+		t.Fatalf("%s: sections=%d, want %d", label, len(sections), wantSections)
+	}
+	for i, section := range sections {
+		note, ok := section["note"]
+		if !ok || strings.TrimSpace(string(note)) != "null" {
+			t.Fatalf("%s: section %d note=%q (present=%v), want exact null", label, i, string(note), ok)
+		}
+		var comment string
+		if err := json.Unmarshal(section["comment"], &comment); err != nil || strings.TrimSpace(comment) == "" {
+			t.Fatalf("%s: section %d comment=%q err=%v, want non-empty", label, i, comment, err)
+		}
+	}
+	var legacy struct {
+		Notes    []string `json:"notes"`
+		Sections []struct {
+			Note *string `json:"note"`
+		} `json:"sections"`
+	}
+	if err := json.Unmarshal(body, &legacy); err != nil {
+		t.Fatalf("%s: legacy client cannot parse report: %v", label, err)
+	}
+	if legacy.Notes == nil || len(legacy.Notes) != 0 {
+		t.Fatalf("%s: legacy notes=%#v, want non-nil empty slice", label, legacy.Notes)
+	}
+	if len(legacy.Sections) != wantSections {
+		t.Fatalf("%s: legacy sections=%d, want %d", label, len(legacy.Sections), wantSections)
+	}
+	for i, section := range legacy.Sections {
+		if section.Note != nil {
+			t.Fatalf("%s: legacy section %d note=%q, want null", label, i, *section.Note)
+		}
 	}
 }

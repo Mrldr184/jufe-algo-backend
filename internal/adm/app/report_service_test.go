@@ -230,6 +230,12 @@ func TestGenerateMonthIncludesWeekdayAndEmptyStillHas33(t *testing.T) {
 		if s.Comment == "" {
 			t.Fatalf("section %s lacks comment", s.Key)
 		}
+		if s.Note != nil {
+			t.Fatalf("section %s note=%q, want nil compatibility placeholder", s.Key, *s.Note)
+		}
+	}
+	if rep.Notes == nil || len(rep.Notes) != 0 {
+		t.Fatalf("notes=%#v, want non-nil empty compatibility placeholder", rep.Notes)
 	}
 	if rep.AnchorDate != "2026-12-01" || rep.IsComplete {
 		t.Fatalf("anchor=%s complete=%v", rep.AnchorDate, rep.IsComplete)
