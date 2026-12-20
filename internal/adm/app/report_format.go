@@ -68,13 +68,6 @@ func meanOrNil(sum, count int64) *float64 {
 	return roundedNum(float64(sum) / float64(count))
 }
 
-func notePtr(note string) *string {
-	if note == "" {
-		return nil
-	}
-	return &note
-}
-
 type barSpec struct {
 	Key   string
 	Label string
@@ -97,16 +90,16 @@ func makeBars(specs []barSpec, total int64) []ReportBar {
 }
 
 // barsSection returns EMPTY when the section-level denominator is zero.
-func barsSection(key, title, note string, specs []barSpec, total int64) ReportSection {
+func barsSection(key, title, comment string, specs []barSpec, total int64) ReportSection {
 	if total == 0 {
-		return emptySection(key, title, SectionKindBars, note)
+		return emptySection(key, title, SectionKindBars, comment)
 	}
 	values := makeBars(specs, total)
-	return ReportSection{Key: key, Title: title, Kind: SectionKindBars, Status: SectionOK, Note: notePtr(note), Bars: &values}
+	return ReportSection{Key: key, Title: title, Kind: SectionKindBars, Status: SectionOK, Comment: comment, Bars: &values}
 }
 
-func metricsSection(key, title, note string, metrics []ReportMetric) ReportSection {
-	return ReportSection{Key: key, Title: title, Kind: SectionKindMetrics, Status: SectionOK, Note: notePtr(note), Metrics: &metrics}
+func metricsSection(key, title, comment string, metrics []ReportMetric) ReportSection {
+	return ReportSection{Key: key, Title: title, Kind: SectionKindMetrics, Status: SectionOK, Comment: comment, Metrics: &metrics}
 }
 
 func tableColumns(cols ...ReportTableColumn) []ReportTableColumn { return cols }
@@ -116,15 +109,15 @@ func tableColumn(key, label, align string) ReportTableColumn {
 }
 
 // tableSection returns EMPTY when there are no qualified rows.
-func tableSection(key, title, note string, cols []ReportTableColumn, rows []ReportTableRow) ReportSection {
+func tableSection(key, title, comment string, cols []ReportTableColumn, rows []ReportTableRow) ReportSection {
 	if len(rows) == 0 {
-		return emptySection(key, title, SectionKindTable, note)
+		return emptySection(key, title, SectionKindTable, comment)
 	}
-	return ReportSection{Key: key, Title: title, Kind: SectionKindTable, Status: SectionOK, Note: notePtr(note), Columns: &cols, Rows: &rows}
+	return ReportSection{Key: key, Title: title, Kind: SectionKindTable, Status: SectionOK, Comment: comment, Columns: &cols, Rows: &rows}
 }
 
-func emptySection(key, title, kind, note string) ReportSection {
-	return ReportSection{Key: key, Title: title, Kind: kind, Status: SectionEmpty, Note: notePtr(note)}
+func emptySection(key, title, kind, comment string) ReportSection {
+	return ReportSection{Key: key, Title: title, Kind: kind, Status: SectionEmpty, Comment: comment}
 }
 
 func cell(v string) *string   { return &v }

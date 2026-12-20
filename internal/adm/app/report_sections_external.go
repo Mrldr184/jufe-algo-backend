@@ -1,7 +1,5 @@
 package app
 
-import "fmt"
-
 func buildTeamActivity(rc *reportContext) ReportSection {
 	cur, prev := rc.facts.Team, rc.facts.PrevTeam
 	metrics := []ReportMetric{
@@ -11,7 +9,7 @@ func buildTeamActivity(rc *reportContext) ReportSection {
 		countMetric("applications_created", "本期入队申请", cur.ApplicationsCreated, prev.ApplicationsCreated),
 		countMetric("applications_approved", "本期通过申请", cur.ApplicationsApproved, prev.ApplicationsApproved),
 	}
-	return metricsSection("team_activity", "团队动态", "团队动态按当前 team 表记录统计；已解散团队的成员行已随解散删除，不回溯。", metrics)
+	return metricsSection("team_activity", "团队动态", commentTeamActivity(rc), metrics)
 }
 
 func buildTaskOverview(rc *reportContext) ReportSection {
@@ -30,7 +28,7 @@ func buildTaskOverview(rc *reportContext) ReportSection {
 		countMetricCurrentOnly("manual_checks", "本期人工确认", cur.ManualChecks),
 		metricValues("avg_completion_rate", "到期任务平均完成率", UnitPercent, percentOrNil(done, total), nil),
 	}
-	return metricsSection("task_overview", "任务概览", "到期任务平均完成率按 due_at 落在窗口的任务加权（Σ完成/Σ成员）；成员为 0 的任务不参与分母；任务指标不做环比。", metrics)
+	return metricsSection("task_overview", "任务概览", commentTaskOverview(rc), metrics)
 }
 
 func dueStatusLabel(status string) string {
@@ -45,8 +43,9 @@ func dueStatusLabel(status string) string {
 }
 
 func buildTasksDue(rc *reportContext) ReportSection {
+	comment := commentTasksDue(rc)
 	if len(rc.facts.Tasks.Due) == 0 {
-		return emptySection("tasks_due", "本期到期任务", SectionKindTable, "本期没有到期任务")
+		return emptySection("tasks_due", "本期到期任务", SectionKindTable, comment)
 	}
 	cols := []ReportTableColumn{
 		tableColumn("title", "任务", AlignLeft), tableColumn("status", "状态", AlignLeft),
@@ -58,7 +57,7 @@ func buildTasksDue(rc *reportContext) ReportSection {
 		rows = append(rows, ReportTableRow{Cells: []*string{cell(t.Title), cell(dueStatusLabel(t.Status)), cell(fmtDateTime(t.DueAt)),
 			cellInt(t.TotalMembers), cellInt(t.DoneMembers), cellPercent(percentOrNil(t.DoneMembers, t.TotalMembers))}})
 	}
-	return tableSection("tasks_due", "本期到期任务", "进行中任务按生成时进度实时判定；已归档任务读归档快照（冻结，不随转班退队变化）。", cols, rows)
+	return tableSection("tasks_due", "本期到期任务", comment, cols, rows)
 }
 
 func buildContentCulture(rc *reportContext) ReportSection {
@@ -71,7 +70,7 @@ func buildContentCulture(rc *reportContext) ReportSection {
 		countMetric("favorites_added", "本期新增收藏", cur.FavoritesAdded, prev.FavoritesAdded),
 		countMetric("honors_added", "本期新增荣誉", cur.HonorsCount, prev.HonorsCount),
 	}
-	return metricsSection("content_culture", "内容与文化概览", "荣誉按 awarded_on 日期（上海日历日）计入，含首尾；本期未结束只算到今日。", metrics)
+	return metricsSection("content_culture", "内容与文化概览", commentContentCulture(rc), metrics)
 }
 
 func categoryLabel(category string) string {
@@ -93,37 +92,40 @@ func categoryLabel(category string) string {
 
 func buildCultureCategories(rc *reportContext) ReportSection {
 	cur := rc.facts.Culture
+	comment := commentCultureCategories(rc)
 	if cur.ArticlesPublished == 0 {
-		return emptySection("culture_categories", "本期发布文章分类", SectionKindBars, "本期没有已发布文章")
+		return emptySection("culture_categories", "本期发布文章分类", SectionKindBars, comment)
 	}
 	order := []string{"NEWS", "NOTE", "GALLERY", "HONOR", "CLUB"}
 	specs := make([]barSpec, 0, len(order))
 	for _, key := range order {
 		specs = append(specs, barSpec{Key: key, Label: categoryLabel(key), Value: cur.CategoryCounts[key]})
 	}
-	return barsSection("culture_categories", "本期发布文章分类", "", specs, cur.ArticlesPublished)
+	return barsSection("culture_categories", "本期发布文章分类", comment, specs, cur.ArticlesPublished)
 }
 
 func buildCultureTopArticles(rc *reportContext) ReportSection {
 	cur := rc.facts.Culture
+	comment := commentCultureTopArticles(rc)
 	if len(cur.TopArticles) == 0 {
-		return emptySection("culture_top_articles", "本期热门文章 Top 5", SectionKindTable, "本期没有已发布文章")
+		return emptySection("culture_top_articles", "本期热门文章 Top 5", SectionKindTable, comment)
 	}
 	cols := []ReportTableColumn{
 		tableColumn("title", "标题", AlignLeft), tableColumn("category", "分类", AlignLeft),
-		tableColumn("views", "阅读", AlignRight), tableColumn("likes", "点赞", AlignRight), tableColumn("favorites", "收藏", AlignRight),
+		tableColumn("views", "累计阅读", AlignRight), tableColumn("likes", "累计点赞", AlignRight), tableColumn("favorites", "累计收藏", AlignRight),
 	}
 	rows := make([]ReportTableRow, 0, len(cur.TopArticles))
 	for _, a := range cur.TopArticles {
 		rows = append(rows, ReportTableRow{Cells: []*string{cell(a.Title), cell(categoryLabel(a.Category)), cellInt(a.Views), cellInt(a.Likes), cellInt(a.Favorites)}})
 	}
-	return tableSection("culture_top_articles", "本期热门文章 Top 5", "阅读 / 点赞 / 收藏为文章当前累计值，不是本期增量；标题是公开内容。", cols, rows)
+	return tableSection("culture_top_articles", "本期热门文章 Top 5", comment, cols, rows)
 }
 
 func buildHonors(rc *reportContext) ReportSection {
 	cur := rc.facts.Culture
+	comment := commentHonors(rc)
 	if len(cur.Honors) == 0 {
-		return emptySection("honors", "本期新增荣誉", SectionKindTable, "本期没有新增荣誉")
+		return emptySection("honors", "本期新增荣誉", SectionKindTable, comment)
 	}
 	cols := []ReportTableColumn{
 		tableColumn("contest_name", "赛事", AlignLeft), tableColumn("award_level", "奖项", AlignLeft),
@@ -137,7 +139,7 @@ func buildHonors(rc *reportContext) ReportSection {
 		}
 		rows = append(rows, ReportTableRow{Cells: []*string{cell(h.ContestName), award, cell(h.AwardedOn)}})
 	}
-	return tableSection("honors", "本期新增荣誉", "不展开成员名单，获奖成员可在荣誉墙查看。", cols, rows)
+	return tableSection("honors", "本期新增荣誉", comment, cols, rows)
 }
 
 func buildOrganization(rc *reportContext) ReportSection {
@@ -152,7 +154,7 @@ func buildOrganization(rc *reportContext) ReportSection {
 		countMetricCurrentOnly("roster_imports", "本期导入次数", d.RosterImports),
 		countMetricCurrentOnly("roster_import_failures", "本期失败导入", d.RosterImportFailures),
 	}
-	return metricsSection("organization", "组织与名单概况", "名单 / 归属为当前快照；本期新建班级与导入按窗口。", metrics)
+	return metricsSection("organization", "组织与名单概况", commentOrganization(rc), metrics)
 }
 
 func buildOJIBindings(rc *reportContext) ReportSection {
@@ -163,14 +165,14 @@ func buildOJIBindings(rc *reportContext) ReportSection {
 	order := []string{"CODEFORCES", "ATCODER", "NOWCODER", "LUOGU", "QOJ", "LEETCODE"}
 	cols := []ReportTableColumn{
 		tableColumn("platform", "平台", AlignLeft), tableColumn("bound_members", "已绑定成员", AlignRight),
-		tableColumn("coverage", "覆盖率", AlignRight),
+		tableColumn("coverage", "绑定覆盖率", AlignRight),
 	}
 	rows := make([]ReportTableRow, 0, len(order))
 	for _, platform := range order {
 		bound := byPlatform[platform]
 		rows = append(rows, ReportTableRow{Cells: []*string{cell(platformLabel(platform)), cellInt(bound), cellPercent(percentOrNil(bound, rc.facts.IAM.EligibleMembers))}})
 	}
-	return tableSection("oj_bindings", "平台绑定覆盖", "绑定 = 服务端绑定或生效中的插件授权；覆盖率分母为可统计成员数；力扣同类绑定同样计入（其活动只在快照观测，不在时间窗）。", cols, rows)
+	return tableSection("oj_bindings", "平台绑定覆盖", commentOJIBindings(rc), cols, rows)
 }
 
 func buildSyncActivity(rc *reportContext) ReportSection {
@@ -183,7 +185,7 @@ func buildSyncActivity(rc *reportContext) ReportSection {
 		countMetric("plugin_runs_failed", "插件同步失败", cur.PluginRunsFailed, prev.PluginRunsFailed),
 		countMetric("bindings_touched", "本期绑定/换绑", cur.BindingsTouched, prev.BindingsTouched),
 	}
-	return metricsSection("sync_activity", "同步作业", "同步作业按创建/开始时间计入窗口；进行中的作业可能在下一份报告才落到终态。绑定/换绑按 bound_at（换绑会刷新）计。", metrics)
+	return metricsSection("sync_activity", "同步作业", commentSyncActivity(rc), metrics)
 }
 
 func buildExportActivity(rc *reportContext) ReportSection {
@@ -195,13 +197,14 @@ func buildExportActivity(rc *reportContext) ReportSection {
 		countMetric("export_rows", "导出行数合计", cur.Rows, prev.Rows),
 		countMetric("export_bytes", "导出字节合计", cur.Bytes, prev.Bytes),
 	}
-	return metricsSection("export_activity", "导出作业", "只聚合作业元数据，不读导出文件、不含学号与姓名。", metrics)
+	return metricsSection("export_activity", "导出作业", commentExportActivity(rc), metrics)
 }
 
 func buildOpsActions(rc *reportContext) ReportSection {
 	op := rc.facts.Ops
+	comment := commentOpsActions(rc)
 	if op.Total == 0 {
-		return emptySection("ops_actions", "操作日志分布", SectionKindBars, "本期没有操作日志")
+		return emptySection("ops_actions", "操作日志分布", SectionKindBars, comment)
 	}
 	specs := make([]barSpec, 0, len(op.Actions)+1)
 	var shown int64
@@ -212,8 +215,7 @@ func buildOpsActions(rc *reportContext) ReportSection {
 	if other := op.Total - shown; other > 0 {
 		specs = append(specs, barSpec{Key: "__other__", Label: "其他", Value: other})
 	}
-	note := fmt.Sprintf("本期操作日志共 %d 条，涉及 %d 位操作者（含系统动作，actor_id 为空的计 1 类）。", op.Total, op.Actors)
-	return barsSection("ops_actions", "操作日志分布", note, specs, op.Total)
+	return barsSection("ops_actions", "操作日志分布", comment, specs, op.Total)
 }
 
 func healthStatusLabel(status string) string {
@@ -231,8 +233,9 @@ func healthStatusLabel(status string) string {
 
 func buildSourceHealth(rc *reportContext) ReportSection {
 	health := rc.facts.OJIState.SourceHealth
+	comment := commentSourceHealth(rc)
 	if len(health) == 0 {
-		return emptySection("source_health", "上游数据源新鲜度", SectionKindTable, "尚无上游健康观测")
+		return emptySection("source_health", "上游数据源新鲜度", SectionKindTable, comment)
 	}
 	cols := []ReportTableColumn{
 		tableColumn("platform", "平台", AlignLeft), tableColumn("status", "状态", AlignLeft),
@@ -248,5 +251,5 @@ func buildSourceHealth(rc *reportContext) ReportSection {
 		rows = append(rows, ReportTableRow{Cells: []*string{cell(h.Platform), cell(healthStatusLabel(h.Status)), last,
 			cellInt(h.ConsecutiveEmpty), cellInt(h.ConsecutiveFailed)}})
 	}
-	return tableSection("source_health", "上游数据源新鲜度", "平台级当前状态（非窗口聚合）；读取时点 = generated_at。", cols, rows)
+	return tableSection("source_health", "上游数据源新鲜度", comment, cols, rows)
 }

@@ -20,7 +20,7 @@ func buildOverview(rc *reportContext) ReportSection {
 		metricValues("avg_submits_per_active", "活跃成员人均提交", UnitDecimal, meanOrNil(cur.Submits, cur.ActiveMembers), meanOrNil(prev.Submits, prev.ActiveMembers)),
 		metricValues("avg_active_days_per_active", "活跃成员人均活跃天数", UnitDecimal, meanOrNil(cur.ActiveDaysSum, cur.ActiveMembers), meanOrNil(prev.ActiveDaysSum, prev.ActiveMembers)),
 	}
-	return metricsSection("overview", "总览", "", metrics)
+	return metricsSection("overview", "总览", commentOverview(rc), metrics)
 }
 
 func buildMemberScope(rc *reportContext) ReportSection {
@@ -35,7 +35,7 @@ func buildMemberScope(rc *reportContext) ReportSection {
 		countMetricCurrentOnly("excluded_teacher", "教师账号", cur.ExcludedTeacher),
 		countMetricCurrentOnly("excluded_non_active", "非 ACTIVE 账号", cur.ExcludedNonActive),
 	}
-	return metricsSection("member_scope", "成员范围", "教师/测试/非 ACTIVE/已删账号不参与任何成员指标；排除桶互斥。", metrics)
+	return metricsSection("member_scope", "成员范围", commentMemberScope(rc), metrics)
 }
 
 func buildAccountRoles(rc *reportContext) ReportSection {
@@ -47,20 +47,17 @@ func buildAccountRoles(rc *reportContext) ReportSection {
 		{Key: "TEACHER", Label: "教师", Value: cur.RoleTeacher},
 	}
 	total := cur.RoleStudent + cur.RoleAssistant + cur.RoleAdmin + cur.RoleTeacher
-	if total == 0 {
-		return emptySection("account_roles", "账号角色分布", SectionKindBars, "暂无未删除账号")
-	}
-	bars := makeBars(specs, total)
-	return ReportSection{Key: "account_roles", Title: "账号角色分布", Kind: SectionKindBars, Status: SectionOK, Note: notePtr("已删除账号不计入角色分布。"), Bars: &bars}
+	return barsSection("account_roles", "账号角色分布", commentAccountRoles(rc), specs, total)
 }
 
 func buildDailyActivity(rc *reportContext) ReportSection {
+	comment := commentDailyActivity(rc)
 	if rc.facts.OJD.Submits == 0 {
-		return emptySection("daily_activity", "每日活跃趋势", SectionKindSeries, "本期没有提交记录")
+		return emptySection("daily_activity", "每日活跃趋势", SectionKindSeries, comment)
 	}
 	points := fillDailySeries(rc.window, rc.facts.OJD.Daily)
 	return ReportSection{Key: "daily_activity", Title: "每日活跃趋势", Kind: SectionKindSeries, Status: SectionOK,
-		Note: notePtr("按 Asia/Shanghai 自然日；最后一天是截至数据截止时刻的不完整日。力扣无提交流水，不参与。"), Series: &points}
+		Comment: comment, Series: &points}
 }
 
 func fillDailySeries(window PeriodWindow, rows []OJDReportDay) []ReportSeriesPoint {
@@ -105,7 +102,7 @@ func buildActiveDayDistribution(rc *reportContext) ReportSection {
 		}
 		specs = append(specs, barSpec{Key: cfg.Key, Label: cfg.Label, Value: value})
 	}
-	return barsSection("active_day_distribution", "活跃天数分布", "活跃天数 = 窗口内有提交的上海自然日数；0 天即零活跃成员。", specs, rc.facts.IAM.EligibleMembers)
+	return barsSection("active_day_distribution", "活跃天数分布", commentActiveDayDistribution(rc), specs, rc.facts.IAM.EligibleMembers)
 }
 
 func buildSubmitHourDistribution(rc *reportContext) ReportSection {
@@ -116,7 +113,7 @@ func buildSubmitHourDistribution(rc *reportContext) ReportSection {
 		{Key: "12-17", Label: "12–17 时", Value: cur.HourBuckets[2]},
 		{Key: "18-23", Label: "18–23 时", Value: cur.HourBuckets[3]},
 	}
-	return barsSection("submit_hour_distribution", "提交时段分布", "按提交时间的上海小时分段，含所有判定结果。", specs, cur.Submits)
+	return barsSection("submit_hour_distribution", "提交时段分布", commentSubmitHourDistribution(rc), specs, cur.Submits)
 }
 
 func buildSubmitWeekdayDistribution(rc *reportContext) ReportSection {
@@ -126,5 +123,5 @@ func buildSubmitWeekdayDistribution(rc *reportContext) ReportSection {
 	for i, label := range labels {
 		specs = append(specs, barSpec{Key: string(rune('1' + i)), Label: label, Value: cur.Weekdays[i]})
 	}
-	return barsSection("submit_weekday_distribution", "提交星期分布", "按月报窗口内提交的上海星期分布。", specs, cur.Submits)
+	return barsSection("submit_weekday_distribution", "提交星期分布", commentSubmitWeekdayDistribution(rc), specs, cur.Submits)
 }
