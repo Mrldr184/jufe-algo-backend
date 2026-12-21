@@ -36,12 +36,12 @@ const (
 )
 
 // PluginPlatforms are the browser-plugin platforms (《数据长什么样》 CHECK).
-var PluginPlatforms = map[string]struct{}{"LUOGU": {}, "QOJ": {}}
+var PluginPlatforms = map[string]struct{}{"LUOGU": {}, "QOJ": {}, "ATCODER": {}}
 
 // ValidatePluginPlatform rejects platforms the plugin cannot sync.
 func ValidatePluginPlatform(platform string) error {
 	if _, ok := PluginPlatforms[strings.ToUpper(strings.TrimSpace(platform))]; !ok {
-		return problem.ErrInvalid("插件同步仅支持 LUOGU / QOJ。")
+		return problem.ErrInvalid("插件同步仅支持 LUOGU / QOJ / ATCODER。")
 	}
 	return nil
 }
@@ -110,10 +110,14 @@ type SyncLimits struct {
 
 // LimitsFor returns the caps for one plugin platform.
 func LimitsFor(platform string) SyncLimits {
-	if strings.EqualFold(platform, "QOJ") {
+	switch strings.ToUpper(strings.TrimSpace(platform)) {
+	case "QOJ":
 		return SyncLimits{PerPage: PluginQOJPerPage, MaxPages: PluginQOJMaxPages, MaxRecords: PluginQOJMaxRecords}
+	case "ATCODER":
+		return SyncLimits{PerPage: PluginAtCoderPerPage, MaxPages: PluginAtCoderMaxPages, MaxRecords: PluginAtCoderMaxRecords}
+	default:
+		return SyncLimits{PerPage: PluginLuoguPerPage, MaxPages: PluginLuoguMaxPages, MaxRecords: PluginLuoguMaxRecords}
 	}
-	return SyncLimits{PerPage: PluginLuoguPerPage, MaxPages: PluginLuoguMaxPages, MaxRecords: PluginLuoguMaxRecords}
 }
 
 // ValidatePerPage rejects a page size above the platform cap.

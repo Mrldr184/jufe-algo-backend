@@ -55,10 +55,10 @@ func TestRunJobAbortsWhenBindingChanges(t *testing.T) {
 func TestRunJobAllPlatformsIsolatesFailures(t *testing.T) {
 	good := &pipelineFetcher{platform: "CodeForces",
 		batch: batchOf("CodeForces", submission("105", "1679-B", "OK", 1_700_000_105))}
-	bad := &pipelineFetcher{platform: "AtCoder", err: fetch.NewStatusFailure("AtCoder", 429, nil)}
+	bad := &pipelineFetcher{platform: "NowCoder", err: fetch.NewStatusFailure("NowCoder", 429, nil)}
 	rig := newPipelineRig(t, good, bad)
 	rig.states.seed(rigUser, "CODEFORCES", "cf_handle", app.SyncState{Mode: domain.SyncModeServer, Status: "IDLE"})
-	rig.states.seed(rigUser, "ATCODER", "at_handle", app.SyncState{Mode: domain.SyncModeServer, Status: "IDLE"})
+	rig.states.seed(rigUser, "NOWCODER", "nc_handle", app.SyncState{Mode: domain.SyncModeServer, Status: "IDLE"})
 	rig.states.seed(rigUser, "LUOGU", "luogu_handle", app.SyncState{Mode: domain.SyncModePlugin, Status: "IDLE"})
 
 	job, inserted, err := rig.jobs.Insert(context.Background(), app.SyncJob{
