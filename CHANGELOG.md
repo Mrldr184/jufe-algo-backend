@@ -6,6 +6,18 @@
 > （删除清单见 W0-07 清场记录，文件可从 tag `legacy-before-greenfield` 恢复）。
 > 历史条目按原样保留、不回改；当前架构见 [docs/架构重构/README.md](./docs/架构重构/README.md)。
 
+## 未发布（插件同步自愈与 AtCoder 插件化、牛客判题与断点修正、报告名单收敛、同步日志补全）
+
+AtCoder 改为浏览器插件同步；插件会话到终态或过期后重放不再续期或下发可用令牌，评测中的插件提交可在重同步时改正；牛客补齐运行错误与评测中状态并一次性自动补全存量历史；周报 / 月报只列上榜前 10、零活跃名单改为匿名的最久未提交前 10；同步作业日志与后台排查信息补齐。
+
+- **AtCoder 改走插件同步（OJI，迁移 00010）**：`PluginPlatform` 扩为 `LUOGU` / `QOJ` / `ATCODER`，AtCoder 的插件授权、同步会话与分页写入口可用；`ServerFetchers` 移除 AtCoder，`ServerSourceProbes` 清空，AtCoder 不再是服务端抓取平台。限额定为每页 ≤100、最多 2000 页 / 200000 条。迁移 00010 重建 `plugin_authorizations` 平台 CHECK 加入 `ATCODER`，把未完成的 ATCODER 服务端作业置 `FAILED`（`SYNC_MODE_PLUGIN`），删除 ATCODER `platform_accounts`（级联 `sync_states`）与 `source_health` 行；旧 `ojdata` 事实保留。**旧 AtCoder 绑定用户需在 AtCoder 页面按插件重新授权**；AtCoder 官方赛历抓取保留。生成物已随契约重生成。
+- **插件会话终态重放不再续期（OJI，公开契约）**：`POST /api/plugin/sync-sessions` 的 `PluginSyncSession` 新增必填 `status`（`ACTIVE` / `DONE` / `TERMINATED`）。同一 `request_id` 命中的会话已是终态或已过期（过期 `ACTIVE` 投影为 `TERMINATED`）时返回 200 只带当前状态，`session_token` 为空串，不轮换 token、不续期、不新增运行记录；`ACTIVE` 且未过期时保持原轮换与续期。`PluginPlatform` 枚举与相关描述同步加入 `ATCODER` 与限额。
+- **插件提交 UNKNOWN→终态改正（OJD）**：插件重同步带回终态时，只把仍为 `UNKNOWN` 的既有提交改正为终态，并在原题名 / 语言为空时补空；终态不覆盖，重放不重复计数。
+- **牛客判题与断点（OJD）**：「浮点错误」「段错误」「执行出错」归为 `RUNTIME_ERROR`；「VOJ网络请求失败」与 `Compiling…` 按评测中处理（先落 `UNKNOWN`，断点不越过）；`Compiling` 开头的编译阶段不误判为 `COMPILE_ERROR`。
+- **迁移 00009 存量牛客自动补全（OJI，纯 DML）**：现存 1..20 位纯数字用户名的 `SERVER` 牛客绑定一次性置 `pending_full_sync=true`、清空 `checkpoint` / `next_retry_at` / `needs_rebind` 并 bump `binding_version`（防在途旧任务清标记）；下一次周期扫描从第 1 页补齐历史。非数字旧昵称不动；迁移幂等，再跑影响 0 行。
+- **周报 / 月报名单收敛（ADM + OJD）**：`ReportRanking` 读取 `student_id`。`members` 只列周期榜上榜前 10（保留姓名）；`ranking_movement` 仍列上升与新上榜 Top 10（可带姓名）；`inactive_members` 改为只列最久未提交前 10，列为学号、行政班、最近一次提交，不出现姓名 / 用户名，学号为空时单元格为空（页面显示「—」），排序为从未提交优先、再按最近提交升序、学号、用户 id；对应点评文案改为「先列最久未提交的」。通用 `TABLE` 段落协议不变。
+- **同步作业日志补齐排查上下文（OJI，仅日志）**：作业与平台日志统一带 `job_id`、`user_id`、`platform`（全平台作业记 `ALL`）、`kind`、`fetched`；失败另带 `error_code`、`permanent` 与可空 `next_retry_at`；作业失败带 `ok` / `failed`，作业成功带 `platforms`；入队与补投也记 `job_id` / `user_id` / `platform` / `kind`。不记绑定用户名、token、cookie、响应体。
+
 ## 未发布（班级目录对登录用户开放）
 
 排行榜新增公开的班级总览，需要列出当前在用班级；`GET /api/classes` 从仅 staff 可读改为所有登录用户可读，班级详情、成员名册与写操作不变。
