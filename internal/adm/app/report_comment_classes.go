@@ -27,95 +27,7 @@ func newGroupStandingsView(members, submits, solved []int64) groupStandingsView 
 	return view
 }
 
-// ── 16. classes · 班级表现 ──────────────────────────────────────────
-
-type classesState string
-
-const (
-	classesEmpty          classesState = "EMPTY"
-	classesAllZeroMembers classesState = "ALL_ZERO_MEMBERS"
-	classesNoActivity     classesState = "NO_ACTIVITY"
-	classesNoAC           classesState = "NO_AC"
-	classesSingleClass    classesState = "SINGLE_CLASS"
-	classesTopTie         classesState = "TOP_TIE"
-	classesSoleLeader     classesState = "SOLE_LEADER"
-	classesDominant       classesState = "DOMINANT"
-	classesLead           classesState = "LEAD"
-)
-
-var classesStates = []classesState{classesEmpty, classesAllZeroMembers, classesNoActivity, classesNoAC, classesSingleClass, classesTopTie, classesSoleLeader, classesDominant, classesLead}
-
-const classesFallback = "班级表现出现暂未覆盖的数据组合，先以表内数字为准。"
-
-func classesViewFor(rc *reportContext) groupStandingsView {
-	rows := rc.facts.Classes
-	members := make([]int64, 0, len(rows))
-	submits := make([]int64, 0, len(rows))
-	solved := make([]int64, 0, len(rows))
-	for _, row := range rows {
-		members = append(members, row.Members)
-		submits = append(submits, row.Submits)
-		solved = append(solved, row.SolvedPairs)
-	}
-	return newGroupStandingsView(members, submits, solved)
-}
-
-var classesRules = []commentRule[classesState]{
-	{state: classesEmpty, when: func(rc *reportContext) bool { v := classesViewFor(rc); return v.ok && v.n == 0 }, tpl: "目前没有进行中的班级，班级表现先留白，等第一间教室亮灯。"},
-	{state: classesAllZeroMembers, when: func(rc *reportContext) bool {
-		v := classesViewFor(rc)
-		return v.ok && v.n > 0 && v.allZeroMembers
-	}, tpl: "目前 {n} 个进行中的班级都还没有可统计成员，班级表现先安静着。", vars: func(rc *reportContext) map[string]string {
-		return map[string]string{"n": fmtCount(int64(classesViewFor(rc).n))}
-	}},
-	{state: classesNoActivity, when: func(rc *reportContext) bool {
-		v := classesViewFor(rc)
-		return v.ok && v.n > 0 && !v.allZeroMembers && v.sumSubmits == 0
-	}, tpl: "本期各班都还没有提交，班级表现暂时没有动静，等第一声键盘响起。"},
-	{state: classesNoAC, when: func(rc *reportContext) bool {
-		v := classesViewFor(rc)
-		return v.ok && v.n > 0 && v.sumSubmits > 0 && v.top == 0
-	}, tpl: "本期已经有班级动起来了，但还没有 AC，班级榜单在等第一份通过。"},
-	{state: classesSingleClass, when: func(rc *reportContext) bool {
-		v := classesViewFor(rc)
-		return v.ok && v.n == 1 && v.top > 0
-	}, tpl: "目前仅 1 个班级在列，{top} 个去重 AC 题次、{submits} 次提交。", vars: func(rc *reportContext) map[string]string {
-		v := classesViewFor(rc)
-		return map[string]string{"top": fmtCount(v.top), "submits": fmtCount(v.sumSubmits)}
-	}},
-	{state: classesTopTie, when: func(rc *reportContext) bool {
-		v := classesViewFor(rc)
-		return v.ok && v.top > 0 && v.topCount >= 2
-	}, tpl: "{tieCount} 个班级并列领先，各有 {top} 个去重 AC 题次，咬得很紧。", vars: func(rc *reportContext) map[string]string {
-		v := classesViewFor(rc)
-		return map[string]string{"tieCount": fmtCount(int64(v.topCount)), "top": fmtCount(v.top)}
-	}},
-	{state: classesSoleLeader, when: func(rc *reportContext) bool {
-		v := classesViewFor(rc)
-		return v.ok && v.top > 0 && v.topCount == 1 && v.second == 0
-	}, tpl: "榜首班级拿下 {top} 个去重 AC 题次，其他班级还没有 AC 入账。", vars: func(rc *reportContext) map[string]string {
-		return map[string]string{"top": fmtCount(classesViewFor(rc).top)}
-	}},
-	{state: classesDominant, when: func(rc *reportContext) bool {
-		v := classesViewFor(rc)
-		return v.ok && v.top > 0 && v.topCount == 1 && v.second > 0 && v.top >= 2*v.second
-	}, tpl: "榜首班级拿下 {top} 个去重 AC 题次，是第二名的两倍以上，领先很明显。", vars: func(rc *reportContext) map[string]string {
-		return map[string]string{"top": fmtCount(classesViewFor(rc).top)}
-	}},
-	{state: classesLead, when: func(rc *reportContext) bool {
-		v := classesViewFor(rc)
-		return v.ok && v.top > 0 && v.topCount == 1
-	}, tpl: "本期 {n} 个班级你追我赶，榜首拿下 {top} 个去重 AC 题次。", vars: func(rc *reportContext) map[string]string {
-		v := classesViewFor(rc)
-		return map[string]string{"n": fmtCount(int64(v.n)), "top": fmtCount(v.top)}
-	}},
-}
-
-func commentClasses(rc *reportContext) string {
-	return sectionComment(classesRules, rc, classesFallback)
-}
-
-// ── 17. teams · 团队表现 ────────────────────────────────────────────
+// ── 18. teams · 团队表现 ────────────────────────────────────────────
 
 type teamsState string
 
@@ -203,7 +115,7 @@ func commentTeams(rc *reportContext) string {
 	return sectionComment(teamsRules, rc, teamsFallback)
 }
 
-// ── 21. contests · 本期比赛 ─────────────────────────────────────────
+// ── 22. contests · 本期比赛 ─────────────────────────────────────────
 
 type contestsState string
 

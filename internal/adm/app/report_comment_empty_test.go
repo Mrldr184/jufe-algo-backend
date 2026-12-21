@@ -7,7 +7,7 @@ import (
 	"unicode/utf8"
 )
 
-// commentAllEmptyCopy is the frozen all-empty-library wording (copy matrix §1.5, 33/33).
+// commentAllEmptyCopy is the frozen all-empty-library wording (copy matrix §1.5, 31/31).
 var commentAllEmptyCopy = map[string]string{
 	"overview":                    "目前还没有可统计成员，总览先留白，等第一批同学加入后再来填满。",
 	"member_scope":                "平台还没有账号，成员范围先留白，等第一批成员加入后再来盘点。",
@@ -24,7 +24,8 @@ var commentAllEmptyCopy = map[string]string{
 	"members":                     "目前还没有可统计成员，成员一览先空着，等新面孔加入后再来点名。",
 	"ranking_movement":            "本期还没有人上榜，名次变化先留白，等第一位同学来破局。",
 	"inactive_members":            "目前还没有可统计成员，零活跃名单也就空着，等新成员加入。",
-	"classes":                     "目前没有进行中的班级，班级表现先留白，等第一间教室亮灯。",
+	"admin_classes":               "目前没有进行中的行政班，行政班表现先留白，等第一间教室亮灯。",
+	"elective_classes":            "目前没有进行中的选课班，选课班表现先留白，等第一间教室亮灯。",
 	"teams":                       "目前没有进行中的团队，团队表现先留白，等第一支队伍集结。",
 	"team_activity":               "目前没有进行中的团队，本期也没有新的组队动静，等第一支队伍出现。",
 	"task_overview":               "本期没有新建、到期或归档任务，任务区先安静着，等第一项任务上线。",
@@ -39,9 +40,6 @@ var commentAllEmptyCopy = map[string]string{
 	"organization":                "目前还没有班级和名单，组织概况先留白，等第一批班级建起来。",
 	"oj_bindings":                 "目前还没有可统计成员，平台绑定覆盖先留白，等新成员加入后再来点亮。",
 	"sync_activity":               "两个周期都没有同步、插件运行或绑定动作，同步区安静得像深夜的自习室。",
-	"export_activity":             "两个周期都没有导出作业，导出区安静着，等第一份导出需求来敲门。",
-	"ops_actions":                 "本期没有新的操作日志，后台安安静静，像按了暂停键。",
-	"source_health":               "目前还没有上游健康观测，各数据源的状态先留白，等第一次观测来点亮。",
 }
 
 func commentFullEmptyWindow(period PeriodKind) PeriodWindow {
@@ -62,9 +60,9 @@ func TestAllEmptyReportCommentsHitExplicitStates(t *testing.T) {
 	for _, period := range []PeriodKind{PeriodWeek, PeriodMonth} {
 		window := commentFullEmptyWindow(period)
 		report := buildPeriodReport(window, window.WindowEnd, reportFacts{})
-		wantSections := 33
+		wantSections := 31
 		if period == PeriodWeek {
-			wantSections = 32
+			wantSections = 30
 		}
 		if len(report.Sections) != wantSections {
 			t.Fatalf("%s: sections=%d, want %d", period, len(report.Sections), wantSections)

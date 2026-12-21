@@ -1,6 +1,6 @@
 package app
 
-// ── 18. team_activity · 团队动态 ────────────────────────────────────
+// ── 19. team_activity · 团队动态 ────────────────────────────────────
 
 type teamActivityState string
 
@@ -85,7 +85,7 @@ func commentTeamActivity(rc *reportContext) string {
 	return sectionComment(teamActivityRules, rc, teamActivityFallback)
 }
 
-// ── 19. task_overview · 任务概览 ────────────────────────────────────
+// ── 20. task_overview · 任务概览 ────────────────────────────────────
 
 type taskOverviewState string
 
@@ -163,7 +163,7 @@ func commentTaskOverview(rc *reportContext) string {
 	return sectionComment(taskOverviewRules, rc, taskOverviewFallback)
 }
 
-// ── 20. tasks_due · 本期到期任务 ────────────────────────────────────
+// ── 21. tasks_due · 本期到期任务 ────────────────────────────────────
 
 type tasksDueState string
 

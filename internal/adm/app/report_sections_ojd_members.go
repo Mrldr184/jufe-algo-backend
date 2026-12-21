@@ -134,30 +134,45 @@ func buildInactiveMembers(rc *reportContext) ReportSection {
 	return tableSection("inactive_members", "零活跃成员", comment, cols, rows)
 }
 
-func classTypeLabel(kind string) string {
-	if kind == "ADMIN" {
-		return "行政班"
+const (
+	classTypeAdmin    = "ADMIN"
+	classTypeElective = "ELECTIVE"
+)
+
+func classesOfType(rows []OJDReportClass, kind string) []OJDReportClass {
+	out := make([]OJDReportClass, 0, len(rows))
+	for _, row := range rows {
+		if row.Type == kind {
+			out = append(out, row)
+		}
 	}
-	return "选修班"
+	return out
 }
 
-func buildClasses(rc *reportContext) ReportSection {
-	comment := commentClasses(rc)
-	if len(rc.facts.Classes) == 0 {
-		return emptySection("classes", "班级表现", SectionKindTable, comment)
+func buildClassesByType(classRows []OJDReportClass, key, title, comment string) ReportSection {
+	if len(classRows) == 0 {
+		return emptySection(key, title, SectionKindTable, comment)
 	}
 	cols := []ReportTableColumn{
-		tableColumn("name", "班级", AlignLeft), tableColumn("type", "类型", AlignLeft),
+		tableColumn("name", "班级", AlignLeft),
 		tableColumn("members", "可统计成员", AlignRight), tableColumn("active_members", "活跃成员", AlignRight),
 		tableColumn("active_rate", "活跃率", AlignRight), tableColumn("submits", "提交次数", AlignRight),
 		tableColumn("ac_submits", "AC 次数", AlignRight), tableColumn("solved_pairs", "去重 AC 题次", AlignRight),
 	}
-	rows := make([]ReportTableRow, 0, len(rc.facts.Classes))
-	for _, c := range rc.facts.Classes {
-		rows = append(rows, ReportTableRow{Cells: []*string{cell(c.Name), cell(classTypeLabel(c.Type)), cellInt(c.Members), cellInt(c.ActiveMembers),
+	rows := make([]ReportTableRow, 0, len(classRows))
+	for _, c := range classRows {
+		rows = append(rows, ReportTableRow{Cells: []*string{cell(c.Name), cellInt(c.Members), cellInt(c.ActiveMembers),
 			cellPercent(percentOrNil(c.ActiveMembers, c.Members)), cellInt(c.Submits), cellInt(c.ACSubmits), cellInt(c.SolvedPairs)}})
 	}
-	return tableSection("classes", "班级表现", comment, cols, rows)
+	return tableSection(key, title, comment, cols, rows)
+}
+
+func buildAdminClasses(rc *reportContext) ReportSection {
+	return buildClassesByType(classesOfType(rc.facts.Classes, classTypeAdmin), "admin_classes", "行政班", commentAdminClasses(rc))
+}
+
+func buildElectiveClasses(rc *reportContext) ReportSection {
+	return buildClassesByType(classesOfType(rc.facts.Classes, classTypeElective), "elective_classes", "选课班", commentElectiveClasses(rc))
 }
 
 func buildTeams(rc *reportContext) ReportSection {

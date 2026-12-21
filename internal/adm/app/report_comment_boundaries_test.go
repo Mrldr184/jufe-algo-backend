@@ -118,15 +118,17 @@ func TestCommentBoundaryThresholds(t *testing.T) {
 		requireCommentState(t, "hot 12>=2*6", hotProblemsRules, hotProblemsFallback, hot(12, 6, 2), hotProblemsDominant)
 		requireCommentState(t, "hot 11<2*6", hotProblemsRules, hotProblemsFallback, hot(11, 6, 2), hotProblemsLead)
 
-		classes := func(solved ...int64) *reportContext {
+		classes := func(kind string, solved ...int64) *reportContext {
 			rows := make([]OJDReportClass, 0, len(solved))
 			for i, s := range solved {
-				rows = append(rows, OJDReportClass{Name: string(rune('a' + i)), Members: 5, Submits: 10 + int64(i), SolvedPairs: s})
+				rows = append(rows, OJDReportClass{Name: string(rune('a' + i)), Type: kind, Members: 5, Submits: 10 + int64(i), SolvedPairs: s})
 			}
 			return &reportContext{facts: reportFacts{Classes: rows}}
 		}
-		requireCommentState(t, "classes 16>=2*8", classesRules, classesFallback, classes(16, 8, 2), classesDominant)
-		requireCommentState(t, "classes 15<2*8", classesRules, classesFallback, classes(15, 8, 2), classesLead)
+		requireCommentState(t, "admin classes 16>=2*8", adminClassesRules, adminClassesFallback, classes("ADMIN", 16, 8, 2), classStandingDominant)
+		requireCommentState(t, "admin classes 15<2*8", adminClassesRules, adminClassesFallback, classes("ADMIN", 15, 8, 2), classStandingLead)
+		requireCommentState(t, "elective classes 16>=2*8", electiveClassesRules, electiveClassesFallback, classes("ELECTIVE", 16, 8, 2), classStandingDominant)
+		requireCommentState(t, "elective classes 15<2*8", electiveClassesRules, electiveClassesFallback, classes("ELECTIVE", 15, 8, 2), classStandingLead)
 
 		teams := func(solved ...int64) *reportContext {
 			rows := make([]OJDReportTeam, 0, len(solved))
@@ -174,13 +176,6 @@ func TestCommentBoundaryThresholds(t *testing.T) {
 	t.Run("inactive exactly half is SOME_INACTIVE", func(t *testing.T) {
 		rc := &reportContext{facts: reportFacts{Rank: OJDReportRanking{Members: append(commentMembersN(2, OJDReportMember{}), commentMembersN(2, OJDReportMember{Submits: 1})...)}}}
 		requireCommentState(t, "2 of 4 inactive", inactiveMembersRules, inactiveMembersFallback, rc, inactiveMembersSomeInactive)
-	})
-
-	t.Run("ops action exactly half is not dominant", func(t *testing.T) {
-		rc := &reportContext{facts: reportFacts{Ops: OpsReportData{Total: 100, Actions: []OpsActionReport{
-			{Action: "a", Value: 50}, {Action: "b", Value: 25}, {Action: "c", Value: 15}, {Action: "d", Value: 10},
-		}}}}
-		requireCommentState(t, "top 50 of 100", opsActionsRules, opsActionsFallback, rc, opsActionsActionLead)
 	})
 
 	t.Run("sync failure priority", func(t *testing.T) {

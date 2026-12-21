@@ -245,7 +245,7 @@ func commentHotProblems(rc *reportContext) string {
 	return sectionComment(hotProblemsRules, rc, hotProblemsFallback)
 }
 
-// ── 22. achievements · 成就概览 ─────────────────────────────────────
+// ── 23. achievements · 成就概览 ─────────────────────────────────────
 
 type achievementsState string
 
@@ -328,7 +328,7 @@ func commentAchievements(rc *reportContext) string {
 	return sectionComment(achievementsRules, rc, achievementsFallback)
 }
 
-// ── 23. achievement_badges · 本期新解锁徽章 ─────────────────────────
+// ── 24. achievement_badges · 本期新解锁徽章 ─────────────────────────
 
 type achievementBadgesState string
 

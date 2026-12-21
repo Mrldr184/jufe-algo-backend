@@ -60,9 +60,13 @@ func TestCommentDefenseTailsReachOnlyOnBrokenInvariants(t *testing.T) {
 		rc := &reportContext{facts: reportFacts{Rank: OJDReportRanking{Members: []OJDReportMember{{Submits: -1}}}}}
 		assertCommentFallback(t, "inactive_members", inactiveMembersRules, inactiveMembersFallback, rc)
 	})
-	t.Run("classes", func(t *testing.T) {
-		rc := &reportContext{facts: reportFacts{Classes: []OJDReportClass{{Members: -1}}}}
-		assertCommentFallback(t, "classes", classesRules, classesFallback, rc)
+	t.Run("admin_classes", func(t *testing.T) {
+		rc := &reportContext{facts: reportFacts{Classes: []OJDReportClass{{Type: "ADMIN", Members: -1}}}}
+		assertCommentFallback(t, "admin_classes", adminClassesRules, adminClassesFallback, rc)
+	})
+	t.Run("elective_classes", func(t *testing.T) {
+		rc := &reportContext{facts: reportFacts{Classes: []OJDReportClass{{Type: "ELECTIVE", Members: -1}}}}
+		assertCommentFallback(t, "elective_classes", electiveClassesRules, electiveClassesFallback, rc)
 	})
 	t.Run("teams", func(t *testing.T) {
 		rc := &reportContext{facts: reportFacts{Teams: []OJDReportTeam{{Members: -1}}}}
@@ -115,17 +119,5 @@ func TestCommentDefenseTailsReachOnlyOnBrokenInvariants(t *testing.T) {
 	t.Run("sync_activity", func(t *testing.T) {
 		rc := &reportContext{facts: reportFacts{OJI: OJIReportWindow{SyncJobsCreated: 1, SyncJobsSucceeded: 2}}}
 		assertCommentFallback(t, "sync_activity", syncActivityRules, syncActivityFallback, rc)
-	})
-	t.Run("export_activity", func(t *testing.T) {
-		rc := &reportContext{facts: reportFacts{Export: ExportReportData{JobsCreated: 0, Rows: 5}}}
-		assertCommentFallback(t, "export_activity", exportActivityRules, exportActivityFallback, rc)
-	})
-	t.Run("ops_actions", func(t *testing.T) {
-		rc := &reportContext{facts: reportFacts{Ops: OpsReportData{Total: 10}}}
-		assertCommentFallback(t, "ops_actions", opsActionsRules, opsActionsFallback, rc)
-	})
-	t.Run("source_health", func(t *testing.T) {
-		rc := &reportContext{facts: reportFacts{OJIState: OJIReportState{SourceHealth: []OJIReportSourceHealth{{Platform: "P", Status: "ok", ConsecutiveEmpty: -1}}}}}
-		assertCommentFallback(t, "source_health", sourceHealthRules, sourceHealthFallback, rc)
 	})
 }

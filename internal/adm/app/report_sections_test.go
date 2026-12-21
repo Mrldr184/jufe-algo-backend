@@ -9,7 +9,7 @@ import (
 )
 
 func TestPeriodSectionsRegistryOrderAndKinds(t *testing.T) {
-	if len(periodSections) != 33 {
+	if len(periodSections) != 31 {
 		t.Fatalf("registry=%d", len(periodSections))
 	}
 	keyPattern := regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
@@ -30,14 +30,23 @@ func TestPeriodSectionsRegistryOrderAndKinds(t *testing.T) {
 			t.Fatalf("section %s has no period mask", spec.key)
 		}
 	}
-	if week != 32 || month != 33 {
+	if week != 30 || month != 31 {
 		t.Fatalf("week=%d month=%d", week, month)
 	}
-	if periodSections[0].key != "overview" || periodSections[32].key != "source_health" {
+	if periodSections[0].key != "overview" || periodSections[30].key != "sync_activity" {
 		t.Fatal("order")
 	}
 	if periodSections[6].key != "submit_weekday_distribution" || periodSections[6].kinds != monthMask {
 		t.Fatal("weekday config")
+	}
+	if periodSections[15].key != "admin_classes" || periodSections[16].key != "elective_classes" {
+		t.Fatal("class sections must stay at the old class position, admin first")
+	}
+	for i, spec := range periodSections {
+		switch spec.key {
+		case "export_activity", "ops_actions", "source_health", "classes":
+			t.Fatalf("section %q must not be registered (%d)", spec.key, i)
+		}
 	}
 }
 
