@@ -12,7 +12,9 @@
 --   · 删除现存 ATCODER platform_accounts 行（sync_states 通过 FK ON DELETE CASCADE
 --     随之删除）；旧的 ojdata.submissions 事实保留。用户需按插件平台重新绑定。
 --   · 删除 ATCODER source_health 行：服务端不再探测该上游（赛历仍保留官方源）。
---   · 幂等/可重复执行：DROP CONSTRAINT IF EXISTS + 重建；UPDATE/DELETE 再跑为 0 行。
+--   · 约束重建可重复执行；数据清理只适用于升级时清理旧服务端绑定：发布后若又经 API
+--     创建了 ATCODER platform_accounts / platform_sync 行，重跑会再次删除它们（插件授权
+--     与历史 submissions 不受影响）。不要在生产上线后随意重跑本迁移。
 --   · 迁移不写 Down 段；不承诺回滚旧版本（ADR-016）。上线前备份 + 预演（ADR-021）。
 
 -- +goose Up

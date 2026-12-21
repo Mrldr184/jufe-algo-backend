@@ -40,6 +40,6 @@
 - `00006_source_health.sql`：新增 `oj.source_health`（上游数据源新鲜度：status ok/stale/unknown、last_upstream_at、checked_at、consecutive_empty、last_error），平台一行，写口只有 OJI 的服务端抓取管线（08 §2.7-8）。
 - `00007_sync_state_retry.sql`：`oj.sync_states` 加 `next_retry_at`（失败退避的下一次重试时间，1h…24h 上限，成功/换绑清空）与 `needs_rebind`（永久错误停掉定时重试，等用户换绑）；只影响周期扫描，BIND/MANUAL/REBUILD 语义不变（08 §2.7-5）。
 - `00008_source_health_failed.sql`：`oj.source_health` 加 `consecutive_failed`（连续探测失败次数，探通即清零，达阈值判 stale；其余四列口径不变），写口仍是 OJI 同步管线与每小时周期扫描（08 §2.7-8）。
-- `00009_nowcoder_full_resync.sql`：牛客存量合法数字用户名（1..20 位纯数字）的 SERVER 绑定一次性置 `pending_full_sync=true`、清空 `checkpoint`/`next_retry_at`/`needs_rebind` 并 bump `binding_version`（防在途旧任务清 flag）；下一次周期扫描从第 1 页补齐历史。非数字旧昵称不动；仅命中尚未达到全量意图的绑定，重复执行影响 0 行。纯 DML，不改结构。
-- `00010_atcoder_plugin_only.sql`：AtCoder 改为插件同步：`oj.plugin_authorizations` 平台 CHECK 加入 `ATCODER`；未完成 ATCODER `oj.sync_jobs` 置 FAILED(`SYNC_MODE_PLUGIN`)；删除 ATCODER `platform_accounts`（级联 `sync_states`）与 `source_health` 行；旧 `ojdata` 事实保留。
+- `00009_nowcoder_full_resync.sql`：牛客存量合法数字用户名（1..20 位纯数字）的 SERVER 绑定一次性置 `pending_full_sync=true`、清空 `checkpoint`/`next_retry_at`/`needs_rebind` 并 bump `binding_version`（防在途旧任务清 flag）；下一次周期扫描从第 1 页补齐历史。非数字旧昵称不动。纯 DML，不改结构；非通用幂等——全量补齐成功后再次执行会重新命中并重臂一轮全量同步（不丢数据）。
+- `00010_atcoder_plugin_only.sql`：AtCoder 改为插件同步：`oj.plugin_authorizations` 平台 CHECK 加入 `ATCODER`；未完成 ATCODER `oj.sync_jobs` 置 FAILED(`SYNC_MODE_PLUGIN`)；删除 ATCODER `platform_accounts`（级联 `sync_states`）与 `source_health` 行；旧 `ojdata` 事实保留。仅用于升级时的旧绑定清理；上线后重跑会删除当时所有 ATCODER `platform_accounts`（含新建行），不要随意重跑。
 - `db/schema/<schema>.sql` 由 PG16 `pg_dump --schema-only --no-owner --no-privileges --schema=<schema>` 生成；CI 重新生成后以 `git diff --exit-code` 校验快照与迁移一致。

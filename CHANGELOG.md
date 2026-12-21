@@ -14,7 +14,7 @@ AtCoder 改为浏览器插件同步；插件会话到终态或过期后重放不
 - **插件会话终态重放不再续期（OJI，公开契约）**：`POST /api/plugin/sync-sessions` 的 `PluginSyncSession` 新增必填 `status`（`ACTIVE` / `DONE` / `TERMINATED`）。同一 `request_id` 命中的会话已是终态或已过期（过期 `ACTIVE` 投影为 `TERMINATED`）时返回 200 只带当前状态，`session_token` 为空串，不轮换 token、不续期、不新增运行记录；`ACTIVE` 且未过期时保持原轮换与续期。`PluginPlatform` 枚举与相关描述同步加入 `ATCODER` 与限额。
 - **插件提交 UNKNOWN→终态改正（OJD）**：插件重同步带回终态时，只把仍为 `UNKNOWN` 的既有提交改正为终态，并在原题名 / 语言为空时补空；终态不覆盖，重放不重复计数。
 - **牛客判题与断点（OJD）**：「浮点错误」「段错误」「执行出错」归为 `RUNTIME_ERROR`；「VOJ网络请求失败」与 `Compiling…` 按评测中处理（先落 `UNKNOWN`，断点不越过）；`Compiling` 开头的编译阶段不误判为 `COMPILE_ERROR`。
-- **迁移 00009 存量牛客自动补全（OJI，纯 DML）**：现存 1..20 位纯数字用户名的 `SERVER` 牛客绑定一次性置 `pending_full_sync=true`、清空 `checkpoint` / `next_retry_at` / `needs_rebind` 并 bump `binding_version`（防在途旧任务清标记）；下一次周期扫描从第 1 页补齐历史。非数字旧昵称不动；迁移幂等，再跑影响 0 行。
+- **迁移 00009 存量牛客自动补全（OJI，纯 DML）**：现存 1..20 位纯数字用户名的 `SERVER` 牛客绑定一次性置 `pending_full_sync=true`、清空 `checkpoint` / `next_retry_at` / `needs_rebind` 并 bump `binding_version`（防在途旧任务清标记）；下一次周期扫描从第 1 页补齐历史。非数字旧昵称不动。全量补齐成功后再次执行会再次命中并重臂一轮全量同步（不丢数据，生产不要随意重跑）。迁移 00010 同样只用于升级时清理旧绑定的 ATCODER 服务端行，上线后重跑会删掉新建的 ATCODER 绑定行，生产不要随意重跑。
 - **周报 / 月报名单收敛（ADM + OJD）**：`ReportRanking` 读取 `student_id`。`members` 只列周期榜上榜前 10（保留姓名）；`ranking_movement` 仍列上升与新上榜 Top 10（可带姓名）；`inactive_members` 改为只列最久未提交前 10，列为学号、行政班、最近一次提交，不出现姓名 / 用户名，学号为空时单元格为空（页面显示「—」），排序为从未提交优先、再按最近提交升序、学号、用户 id；对应点评文案改为「先列最久未提交的」。通用 `TABLE` 段落协议不变。
 - **同步作业日志补齐排查上下文（OJI，仅日志）**：作业与平台日志统一带 `job_id`、`user_id`、`platform`（全平台作业记 `ALL`）、`kind`、`fetched`；失败另带 `error_code`、`permanent` 与可空 `next_retry_at`；作业失败带 `ok` / `failed`，作业成功带 `platforms`；入队与补投也记 `job_id` / `user_id` / `platform` / `kind`。不记绑定用户名、token、cookie、响应体。
 

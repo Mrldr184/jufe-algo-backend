@@ -13,8 +13,9 @@
 --     提交时会因 binding_version 变化被守卫中止（保留 pending，不会用旧断点
 --     MarkSucceeded 把刚置的 flag 清掉）；新作业读到新版本与 pending_full_sync=true，
 --     全量补齐后正常收口。
---   · 幂等/可重复执行：只命中断点/标记尚未达到全量意图的绑定；修好后再跑为 0 行，
---     不会反复 bump binding_version。
+--   · 非通用幂等：仅在“尚未达到全量意图”的窗口内重复执行不重复命中；全量补齐成功后
+--     MarkSucceeded 会清 pending_full_sync 并写入 checkpoint，此时重跑会再次命中、
+--     再次 bump binding_version 并重臂一轮全量同步（不丢数据，但不是 no-op）。
 --   · 迁移不写 Down 段；上线前备份 + 预演（ADR-021）。
 
 -- +goose Up
