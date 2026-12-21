@@ -539,7 +539,7 @@ func TestBindingCreatesSyncState(t *testing.T) {
 	env := w3bOpen(t)
 	actor := w3bStudent(w3bUserA)
 
-	// 《用户与登录》：服务端抓取 = CF/AtCoder/NowCoder/力扣；洛谷/QOJ 只能插件同步。
+	// 《用户与登录》：服务端抓取 = CF/NowCoder/力扣；洛谷/QOJ/AtCoder 只能插件同步。
 	// 《用户与登录》：牛客用户名必须是数字 ID（个人主页链接里的那串数字），昵称会被 400 拒绝，
 	// 因此这里每行显式给出规范值，而不是用平台名拼昵称。
 	cases := []struct {
@@ -549,7 +549,7 @@ func TestBindingCreatesSyncState(t *testing.T) {
 		wantPending bool
 	}{
 		{"CODEFORCES", "b5_codeforces", "SERVER", true},
-		{"ATCODER", "b5_atcoder", "SERVER", true},
+		{"ATCODER", "b5_atcoder", "PLUGIN", false},
 		{"NOWCODER", "1001", "SERVER", true},
 		{"LEETCODE", "b5_leetcode", "SERVER", true},
 		{"LUOGU", "b5_luogu", "PLUGIN", false},
