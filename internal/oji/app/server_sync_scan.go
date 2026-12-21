@@ -75,6 +75,7 @@ func (s *ServerSync) RescanQueued(ctx context.Context) (int, error) {
 		return 0, fmt.Errorf("oji: sync enqueuer is not configured")
 	}
 	requeued := 0
+	requeuedJobs := make([]SyncJob, 0, SyncRescanBatch)
 	err := s.d.Tx.WithTx(ctx, func(txCtx context.Context) error {
 		jobs, claimErr := s.d.Queue.ClaimQueuedWithoutRiver(txCtx, SyncRescanBatch)
 		if claimErr != nil {
@@ -91,11 +92,15 @@ func (s *ServerSync) RescanQueued(ctx context.Context) (int, error) {
 				return setErr
 			}
 			requeued++
+			requeuedJobs = append(requeuedJobs, job)
 		}
 		return nil
 	})
 	if err != nil {
 		return 0, err
+	}
+	for _, job := range requeuedJobs {
+		s.d.Logger.InfoContext(ctx, "oji: sync job re-enqueued", jobLogAttrs(job)...)
 	}
 	if requeued > 0 {
 		s.d.Logger.InfoContext(ctx, "oji: re-enqueued queued sync jobs", "count", requeued)
@@ -124,6 +129,7 @@ func (s *ServerSync) enqueueJob(ctx context.Context, userID, platform, kind stri
 	}
 	platformCode := platform
 	created := false
+	enqueuedID := ""
 	err = s.d.Tx.WithTx(ctx, func(txCtx context.Context) error {
 		job, inserted, insertErr := s.d.Jobs.Insert(txCtx, SyncJob{
 			ID: id.String(), UserID: userID, Platform: &platformCode, Kind: kind,
@@ -134,6 +140,7 @@ func (s *ServerSync) enqueueJob(ctx context.Context, userID, platform, kind stri
 		if !inserted {
 			return nil
 		}
+		enqueuedID = job.ID
 		riverJobID, enqueueErr := s.d.Enqueuer.InsertTx(txCtx, SyncJobEnvelope{
 			JobID: job.ID, UserID: job.UserID, Platform: job.Platform, Kind: job.Kind,
 		})
@@ -146,6 +153,10 @@ func (s *ServerSync) enqueueJob(ctx context.Context, userID, platform, kind stri
 	})
 	if err != nil {
 		return false, err
+	}
+	if created {
+		s.d.Logger.InfoContext(ctx, "oji: sync job enqueued", "job_id", enqueuedID,
+			"user_id", userID, "platform", platformCode, "kind", kind)
 	}
 	return created, nil
 }

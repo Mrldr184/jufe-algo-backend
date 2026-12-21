@@ -84,17 +84,24 @@ type syncResult struct {
 	message    string
 	fetched    int
 	checkpoint string
+	// Failure scheduling facts travel back to finish for the job-level log.
+	permanent   bool
+	nextRetryAt *time.Time
 }
 
 // syncOutcome aggregates the per-platform results of one job.
 type syncOutcome struct {
-	ok, failed int
-	code       string
-	message    string
+	ok, failed  int
+	fetched     int
+	code        string
+	message     string
+	permanent   bool
+	nextRetryAt *time.Time
 }
 
 // add folds one platform result into the job outcome.
 func (o *syncOutcome) add(result syncResult) {
+	o.fetched += result.fetched
 	if result.ok {
 		o.ok++
 		return
@@ -102,6 +109,7 @@ func (o *syncOutcome) add(result syncResult) {
 	o.failed++
 	if o.code == "" {
 		o.code, o.message = result.code, result.message
+		o.permanent, o.nextRetryAt = result.permanent, result.nextRetryAt
 	}
 }
 
@@ -129,7 +137,7 @@ func (s *ServerSync) RunJob(ctx context.Context, jobID string) error {
 	}
 	if job.Status != domain.JobQueued && job.Status != domain.JobRunning {
 		// 终态（重复投递/已被清理）：幂等空转（《数据从哪里来》 的至少一次语义）。
-		s.d.Logger.DebugContext(ctx, "oji: sync job is terminal", "job_id", job.ID, "status", job.Status)
+		s.d.Logger.DebugContext(ctx, "oji: sync job is terminal", append(jobLogAttrs(job), "status", job.Status)...)
 		return nil
 	}
 	if job.Status == domain.JobQueued {
@@ -189,14 +197,30 @@ func (s *ServerSync) finish(ctx context.Context, job SyncJob, outcome syncOutcom
 		if _, err := s.d.Jobs.MarkSucceeded(ctx, job.ID); err != nil {
 			return fmt.Errorf("oji: finish sync job %s: %w", job.ID, err)
 		}
-		s.d.Logger.InfoContext(ctx, "oji: sync job succeeded", "job_id", job.ID, "platforms", outcome.ok)
+		s.d.Logger.InfoContext(ctx, "oji: sync job succeeded", append(jobLogAttrs(job),
+			"platforms", outcome.ok, "fetched", outcome.fetched)...)
 		return nil
 	}
 	code, message := outcome.firstFailure()
 	if _, err := s.d.Jobs.MarkFailed(ctx, job.ID, code, message); err != nil {
 		return fmt.Errorf("oji: fail sync job %s: %w", job.ID, err)
 	}
-	s.d.Logger.WarnContext(ctx, "oji: sync job failed", "job_id", job.ID,
-		"ok", outcome.ok, "failed", outcome.failed, "error_code", code)
+	attrs := append(jobLogAttrs(job),
+		"ok", outcome.ok, "failed", outcome.failed, "error_code", code,
+		"fetched", outcome.fetched, "permanent", outcome.permanent)
+	if outcome.nextRetryAt != nil {
+		attrs = append(attrs, "next_retry_at", logInstant(outcome.nextRetryAt))
+	}
+	s.d.Logger.WarnContext(ctx, "oji: sync job failed", attrs...)
 	return nil
+}
+
+// jobLogAttrs carries the stable job identity for journal grep by job_id or
+// user_id. A NULL platform means the merged all-platform job and logs as ALL.
+func jobLogAttrs(job SyncJob) []any {
+	platform := "ALL"
+	if job.Platform != nil {
+		platform = *job.Platform
+	}
+	return []any{"job_id", job.ID, "user_id", job.UserID, "platform", platform, "kind", job.Kind}
 }

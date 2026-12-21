@@ -50,7 +50,7 @@ type ReportLeetcode struct {
 type ReportRanking struct{ Members []ReportMember }
 
 type ReportMember struct {
-	UserID, Name                                string
+	UserID, Name, StudentID                     string
 	AdminClass                                  string
 	Submits, ACSubmits, SolvedPairs, ActiveDays int64
 	LastSubmit                                  *time.Time

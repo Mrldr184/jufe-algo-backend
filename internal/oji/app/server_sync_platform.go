@@ -77,7 +77,7 @@ func (s *ServerSync) sourceStale(ctx context.Context, job SyncJob, platform stri
 	reading, err := s.d.Sources.Check(ctx, platform)
 	if err != nil {
 		s.d.Logger.WarnContext(ctx, "oji: source health check failed; continuing", "job_id", job.ID,
-			"platform", platform, "error", err)
+			"platform", platform, "user_id", job.UserID, "kind", job.Kind, "error", err)
 		return syncResult{}, false, nil
 	}
 	if !reading.Stale() {
@@ -104,16 +104,21 @@ func (s *ServerSync) recordFailure(ctx context.Context, job SyncJob, platform st
 	state *SyncState, code, message string) (syncResult, error) {
 	now := s.d.Clock.Now()
 	permanent := permanentFetchCode(code)
+	retryAt := nextRetry(now, state, permanent)
 	err := s.d.Tx.WithTx(ctx, func(txCtx context.Context) error {
 		return s.d.States.MarkFailed(txCtx, job.UserID, platform, message,
-			nextRetry(now, state, permanent), permanent, now)
+			retryAt, permanent, now)
 	})
 	if err != nil && !errors.Is(err, ErrSyncStateMissing) {
 		return syncResult{}, err
 	}
-	s.d.Logger.WarnContext(ctx, "oji: platform sync failed", "job_id", job.ID,
-		"platform", platform, "error_code", code, "permanent", permanent)
-	return syncResult{code: code, message: message}, nil
+	attrs := []any{"job_id", job.ID, "platform", platform, "error_code", code, "permanent", permanent,
+		"user_id", job.UserID, "kind", job.Kind, "fetched", 0}
+	if retryAt != nil {
+		attrs = append(attrs, "next_retry_at", logInstant(retryAt))
+	}
+	s.d.Logger.WarnContext(ctx, "oji: platform sync failed", attrs...)
+	return syncResult{code: code, message: message, permanent: permanent, nextRetryAt: retryAt}, nil
 }
 
 // nextRetry computes the next scheduled retry instant for one failed binding. A
@@ -157,7 +162,8 @@ func (s *ServerSync) commit(ctx context.Context, job SyncJob, account Account,
 		return syncResult{}, err
 	}
 	s.d.Logger.InfoContext(ctx, "oji: platform synced", "job_id", job.ID,
-		"platform", account.Platform, "fetched", fetched, "pending", len(pending),
+		"platform", account.Platform, "user_id", job.UserID, "kind", job.Kind,
+		"fetched", fetched, "pending", len(pending),
 		"checkpoint", checkpoint)
 	return syncResult{ok: true, fetched: fetched, checkpoint: checkpoint}, nil
 }
