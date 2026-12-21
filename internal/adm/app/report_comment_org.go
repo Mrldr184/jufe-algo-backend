@@ -1,6 +1,6 @@
 package app
 
-// ── 28. organization · 组织与名单概况 ────────────────────────────────
+// ── 29. organization · 组织与名单概况 ────────────────────────────────
 
 type organizationState string
 
@@ -109,7 +109,7 @@ func commentOrganization(rc *reportContext) string {
 	return sectionComment(organizationRules, rc, organizationFallback)
 }
 
-// ── 29. oj_bindings · 平台绑定覆盖 ──────────────────────────────────
+// ── 30. oj_bindings · 平台绑定覆盖 ──────────────────────────────────
 
 type ojBindingsState string
 

@@ -51,7 +51,7 @@ func TestPeriodReportL3PerformanceSeed(t *testing.T) {
 		start := time.Now()
 		rep := prGenerate(t, f, "WEEK")
 		elapsed := time.Since(start)
-		if len(rep.Sections) != 32 {
+		if len(rep.Sections) != 30 {
 			t.Fatalf("sections=%d", len(rep.Sections))
 		}
 		if elapsed > worst {
