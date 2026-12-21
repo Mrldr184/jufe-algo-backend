@@ -119,6 +119,49 @@ func (q *Queries) CareerTotals(ctx context.Context, userID uuid.UUID) (CareerTot
 	return i, err
 }
 
+const correctPluginSubmission = `-- name: CorrectPluginSubmission :exec
+UPDATE ojdata.submissions
+SET verdict = $1::text,
+    problem_name = CASE
+        WHEN problem_name = '' AND $2::text <> '' THEN $2::text
+        ELSE problem_name
+    END,
+    language = CASE
+        WHEN language = '' AND $3::text <> '' THEN $3::text
+        ELSE language
+    END
+WHERE user_id = $4::uuid
+  AND platform = $5::text
+  AND external_submit_id = $6::text
+  AND verdict = 'UNKNOWN'
+  AND $1::text <> 'UNKNOWN'
+`
+
+type CorrectPluginSubmissionParams struct {
+	Verdict          string    `json:"verdict"`
+	ProblemName      string    `json:"problem_name"`
+	Language         string    `json:"language"`
+	UserID           uuid.UUID `json:"user_id"`
+	Platform         string    `json:"platform"`
+	ExternalSubmitID string    `json:"external_submit_id"`
+}
+
+// 插件重同步的 UNKNOWN→终态改正（《数据从哪里来》）：插件页首写遇到评测中/未识别状态会落
+// UNKNOWN；之后重同步读到终态时，只允许把仍为 UNKNOWN 的既有行改成终态，并在既有
+// problem_name/language 为空时补空。已是终态的行永不被覆盖（守卫 verdict='UNKNOWN'），
+// 重放/值相同为 no-op；是否计入 accepted 仍只由 InsertSubmissionReturning 决定。
+func (q *Queries) CorrectPluginSubmission(ctx context.Context, arg CorrectPluginSubmissionParams) error {
+	_, err := q.db.Exec(ctx, correctPluginSubmission,
+		arg.Verdict,
+		arg.ProblemName,
+		arg.Language,
+		arg.UserID,
+		arg.Platform,
+		arg.ExternalSubmitID,
+	)
+	return err
+}
+
 const countActiveDays = `-- name: CountActiveDays :one
 SELECT count(DISTINCT (submitted_at AT TIME ZONE 'Asia/Shanghai')::date)::bigint
 FROM ojdata.submissions

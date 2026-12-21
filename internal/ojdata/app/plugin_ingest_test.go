@@ -11,6 +11,7 @@ package app_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,6 +20,10 @@ import (
 
 type languageWrite struct {
 	platform, externalSubmitID, language string
+}
+
+type correctionWrite struct {
+	platform, externalSubmitID, verdict, problemName, language string
 }
 
 // fakePluginRepo implements both app.IngestRepo (server ingest) and the plugin
@@ -34,6 +39,8 @@ type fakePluginRepo struct {
 	statsWrites      int
 	languageCalls    int
 	languageWrites   []languageWrite
+	correctionCalls  int
+	correctionWrites []correctionWrite
 }
 
 type pluginBackfillClock struct{ now time.Time }
@@ -79,6 +86,31 @@ func (f *fakePluginRepo) UpdatePluginSubmissionLanguage(_ context.Context, _ str
 	stored.Language = language
 	f.submissions[key] = stored
 	f.languageWrites = append(f.languageWrites, languageWrite{platform, externalSubmitID, language})
+	return nil
+}
+
+// CorrectPluginSubmission mirrors the SQL guards: only an existing UNKNOWN row is
+// changed to a terminal verdict, blank problem_name/language may be filled, and
+// every other stored field stays untouched.
+func (f *fakePluginRepo) CorrectPluginSubmission(_ context.Context, _ string, sub app.NewSubmission) error {
+	f.correctionCalls++
+	key := sub.Platform + "|" + sub.ExternalSubmitID
+	stored, ok := f.submissions[key]
+	if !ok || stored.Verdict != "UNKNOWN" || sub.Verdict == "" || sub.Verdict == "UNKNOWN" {
+		return nil
+	}
+	stored.Verdict = sub.Verdict
+	if stored.ProblemName == "" && sub.ProblemName != "" {
+		stored.ProblemName = sub.ProblemName
+	}
+	if stored.Language == "" && sub.Language != "" {
+		stored.Language = sub.Language
+	}
+	f.submissions[key] = stored
+	f.correctionWrites = append(f.correctionWrites, correctionWrite{
+		platform: sub.Platform, externalSubmitID: sub.ExternalSubmitID, verdict: sub.Verdict,
+		problemName: sub.ProblemName, language: sub.Language,
+	})
 	return nil
 }
 
@@ -361,6 +393,169 @@ func TestIngestPluginPageRejectsInvalidInputBeforeWrites(t *testing.T) {
 				t.Fatalf("rejected page wrote rows: %+v tx=%d", repo, tx.calls)
 			}
 		})
+	}
+}
+
+// TestIngestPluginPageRejectsRepoWithoutReturningPort 覆盖端口缺失时显式失败。
+// TestIngestPluginPageCorrectsUnknownToTerminal covers 插件重同步 UNKNOWN→终态：
+// 首次落 UNKNOWN（评测中/未识别）之后重同步读到 AC 必须改正，accepted 仍只数新插入，
+// 空题名/语言补空而其它既有事实保持不变；LUOGU/QOJ/ATCODER 均走同一规则、重放幂等。
+func TestIngestPluginPageCorrectsUnknownToTerminal(t *testing.T) {
+	cases := []struct {
+		name     string
+		platform string
+		initial  app.PluginPageRecord
+		resync   app.PluginPageRecord
+	}{
+		{
+			name: "luogu judging to AC", platform: "LUOGU",
+			initial: app.PluginPageRecord{ExternalSubmitID: "s1", ProblemKey: "P1001", Verdict: "评测中", SubmittedAt: pageClock(0)},
+			resync:  app.PluginPageRecord{ExternalSubmitID: "s1", ProblemKey: "P9999", ProblemName: "A+B", Verdict: "AC", Language: "C++17", ContestID: "c9", SubmittedAt: pageClock(time.Hour)},
+		},
+		{
+			name: "qoj unknown to AC", platform: "QOJ",
+			initial: app.PluginPageRecord{ExternalSubmitID: "q1", ProblemKey: "1000", Verdict: "Judging", SubmittedAt: pageClock(0)},
+			resync:  app.PluginPageRecord{ExternalSubmitID: "q1", ProblemKey: "2000", ProblemName: "QOJ Problem", Verdict: "AC", Language: "PyPy3", ContestID: "c8", SubmittedAt: pageClock(time.Hour)},
+		},
+		{
+			name: "atcoder unknown to WA", platform: "ATCODER",
+			initial: app.PluginPageRecord{ExternalSubmitID: "a1", ProblemKey: "abc372_c", Verdict: "Judging", SubmittedAt: pageClock(0)},
+			resync:  app.PluginPageRecord{ExternalSubmitID: "a1", ProblemKey: "abc999_z", ProblemName: "ABC372 C", Verdict: "WA", Language: "Rust", ContestID: "abc372", SubmittedAt: pageClock(time.Hour)},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			svc, repo, _ := newPluginService()
+			accepted, err := svc.IngestPluginPage(ctx, "user-1", tc.platform, []app.PluginPageRecord{tc.initial}, time.Time{})
+			if err != nil || accepted != 1 {
+				t.Fatalf("seed accepted=%d err=%v, want 1/nil", accepted, err)
+			}
+			key := strings.ToUpper(tc.platform)
+			seed := repo.submissions[key+"|"+tc.initial.ExternalSubmitID]
+			if seed.Verdict != "UNKNOWN" {
+				t.Fatalf("seed verdict = %q, want UNKNOWN", seed.Verdict)
+			}
+			accepted, err = svc.IngestPluginPage(ctx, "user-1", tc.platform, []app.PluginPageRecord{tc.resync}, time.Time{})
+			if err != nil {
+				t.Fatalf("resync: %v", err)
+			}
+			if accepted != 0 {
+				t.Fatalf("resync accepted = %d, want 0 (correction is not a new insert)", accepted)
+			}
+			if len(repo.submissions) != 1 {
+				t.Fatalf("rows = %d, want 1", len(repo.submissions))
+			}
+			got := repo.submissions[key+"|"+tc.initial.ExternalSubmitID]
+			wantVerdict := map[string]string{"LUOGU": "AC", "QOJ": "AC", "ATCODER": "WRONG_ANSWER"}[key]
+			if got.Verdict != wantVerdict {
+				t.Fatalf("corrected verdict = %q, want %q", got.Verdict, wantVerdict)
+			}
+			if got.ProblemName != tc.resync.ProblemName || got.Language != tc.resync.Language {
+				t.Fatalf("blank fields not filled: name=%q language=%q", got.ProblemName, got.Language)
+			}
+			if got.ProblemKey != seed.ProblemKey || got.ContestID != seed.ContestID || !got.SubmittedAt.Equal(seed.SubmittedAt) {
+				t.Fatalf("correction changed first-write facts: got=%+v seed=%+v", got, seed)
+			}
+			if len(repo.correctionWrites) != 1 {
+				t.Fatalf("correction writes = %v, want exactly one", repo.correctionWrites)
+			}
+			// 重放同一终态页：仍不计数、不再改写。
+			accepted, err = svc.IngestPluginPage(ctx, "user-1", tc.platform, []app.PluginPageRecord{tc.resync}, time.Time{})
+			if err != nil || accepted != 0 {
+				t.Fatalf("replay accepted=%d err=%v, want 0/nil", accepted, err)
+			}
+			if after := repo.submissions[key+"|"+tc.initial.ExternalSubmitID]; after != got {
+				t.Fatalf("replay changed corrected row: before=%+v after=%+v", got, after)
+			}
+			if len(repo.correctionWrites) != 1 {
+				t.Fatalf("replay rewrote correction: %v", repo.correctionWrites)
+			}
+		})
+	}
+}
+
+// TestIngestPluginPageNeverOverwritesTerminalVerdict covers 终态不被覆盖：已 AC / WA 的
+// 行即使重同步上报其它终态或评测中（UNKNOWN）也保持原 verdict；UNKNOWN→UNKNOWN 不补空。
+func TestIngestPluginPageNeverOverwritesTerminalVerdict(t *testing.T) {
+	ctx := context.Background()
+	svc, repo, _ := newPluginService()
+	seed := []app.PluginPageRecord{
+		{ExternalSubmitID: "ac", ProblemKey: "P1", ProblemName: "AC", Verdict: "AC", Language: "C++17", ContestID: "c1", SubmittedAt: pageClock(0)},
+		{ExternalSubmitID: "wa", ProblemKey: "P2", ProblemName: "WA", Verdict: "WA", Language: "C++17", ContestID: "c2", SubmittedAt: pageClock(time.Minute)},
+		{ExternalSubmitID: "pending", ProblemKey: "P3", Verdict: "Judging", SubmittedAt: pageClock(2 * time.Minute)},
+	}
+	if accepted, err := svc.IngestPluginPage(ctx, "user-1", "LUOGU", seed, time.Time{}); err != nil || accepted != 3 {
+		t.Fatalf("seed accepted=%d err=%v, want 3/nil", accepted, err)
+	}
+	resync := []app.PluginPageRecord{
+		{ExternalSubmitID: "ac", ProblemKey: "P1", ProblemName: "Changed", Verdict: "WA", Language: "Python 3", ContestID: "c9", SubmittedAt: pageClock(time.Hour)},
+		{ExternalSubmitID: "wa", ProblemKey: "P2", ProblemName: "Changed", Verdict: "AC", Language: "Python 3", ContestID: "c9", SubmittedAt: pageClock(time.Hour)},
+		{ExternalSubmitID: "pending", ProblemKey: "P3", ProblemName: "Still Judging", Verdict: "Judging", Language: "Go", SubmittedAt: pageClock(time.Hour)},
+	}
+	accepted, err := svc.IngestPluginPage(ctx, "user-1", "LUOGU", resync, time.Time{})
+	if err != nil || accepted != 0 {
+		t.Fatalf("resync accepted=%d err=%v, want 0/nil", accepted, err)
+	}
+	if got := repo.submissions["LUOGU|ac"]; got.Verdict != "AC" || got.ProblemName != "AC" || got.Language != "C++17" || got.ContestID != "c1" {
+		t.Fatalf("AC row was overwritten: %+v", got)
+	}
+	if got := repo.submissions["LUOGU|wa"]; got.Verdict != "WRONG_ANSWER" || got.ProblemName != "WA" || got.ContestID != "c2" {
+		t.Fatalf("WA row was overwritten: %+v", got)
+	}
+	if got := repo.submissions["LUOGU|pending"]; got.Verdict != "UNKNOWN" || got.ProblemName != "" || got.Language != "" {
+		t.Fatalf("UNKNOWN row changed without terminal verdict: %+v", got)
+	}
+	if len(repo.correctionWrites) != 0 {
+		t.Fatalf("correction writes = %+v, want none (guards block terminal overwrite and UNKNOWN→UNKNOWN)", repo.correctionWrites)
+	}
+}
+
+// TestIngestPluginPageCorrectionKeepsNonEmptyFacts covers 补空只填空值：既有题名/语言
+// 非空时 UNKNOWN→AC 只改 verdict，不覆盖既有字段，也不改其它事实。
+func TestIngestPluginPageCorrectionKeepsNonEmptyFacts(t *testing.T) {
+	ctx := context.Background()
+	svc, repo, _ := newPluginService()
+	seed := []app.PluginPageRecord{{
+		ExternalSubmitID: "q1", ProblemKey: "1000", ProblemName: "Original Name", Verdict: "Judging",
+		Language: "C++17", ContestID: "c7", SubmittedAt: pageClock(0),
+	}}
+	if accepted, err := svc.IngestPluginPage(ctx, "user-1", "QOJ", seed, time.Time{}); err != nil || accepted != 1 {
+		t.Fatalf("seed accepted=%d err=%v, want 1/nil", accepted, err)
+	}
+	resync := []app.PluginPageRecord{{
+		ExternalSubmitID: "q1", ProblemKey: "2000", ProblemName: "Changed Name", Verdict: "AC",
+		Language: "PyPy3", ContestID: "c9", SubmittedAt: pageClock(time.Hour),
+	}}
+	accepted, err := svc.IngestPluginPage(ctx, "user-1", "QOJ", resync, time.Time{})
+	if err != nil || accepted != 0 {
+		t.Fatalf("resync accepted=%d err=%v, want 0/nil", accepted, err)
+	}
+	got := repo.submissions["QOJ|q1"]
+	if got.Verdict != "AC" || got.ProblemName != "Original Name" || got.Language != "C++17" || got.ProblemKey != "1000" || got.ContestID != "c7" {
+		t.Fatalf("corrected row = %+v, want verdict=AC with existing name/language/key/contest preserved", got)
+	}
+}
+
+// TestIngestPluginPageRejectsServerPlatformsStill 确认 AtCoder 改为插件平台后，CF/力扣等
+// 非插件平台仍在写库前拒绝；AtCoder 本身允许写入插件页。
+func TestIngestPluginPageAcceptsAtCoderAndRejectsOtherServerPlatforms(t *testing.T) {
+	ctx := context.Background()
+	svc, repo, _ := newPluginService()
+	if accepted, err := svc.IngestPluginPage(ctx, "user-1", "atcoder", []app.PluginPageRecord{{
+		ExternalSubmitID: "9001", ProblemKey: "abc372_c", Verdict: "AC", SubmittedAt: pageClock(0),
+	}}, time.Time{}); err != nil || accepted != 1 {
+		t.Fatalf("atcoder accepted=%d err=%v, want 1/nil", accepted, err)
+	}
+	if got := repo.submissions["ATCODER|9001"]; got.Platform != "ATCODER" || got.ProblemKey != "abc372_c" || got.Verdict != "AC" {
+		t.Fatalf("atcoder stored = %+v", got)
+	}
+	for _, platform := range []string{"CODEFORCES", "NOWCODER", "LEETCODE"} {
+		if _, err := svc.IngestPluginPage(ctx, "user-1", platform, []app.PluginPageRecord{{
+			ExternalSubmitID: "x", ProblemKey: "1", Verdict: "AC", SubmittedAt: pageClock(0),
+		}}, time.Time{}); err == nil {
+			t.Fatalf("platform %s must still be rejected by plugin ingest", platform)
+		}
 	}
 }
 

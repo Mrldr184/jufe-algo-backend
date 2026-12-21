@@ -142,8 +142,8 @@ func (f *prFixture) gooseMax() int64 {
 func TestPeriodReportL3FixtureNumbersAndConservation(t *testing.T) {
 	f := newPRFixture(t)
 	before := f.tableCounts()
-	if v := f.gooseMax(); v != 8 {
-		t.Fatalf("goose version=%d, want 8", v)
+	if v := f.gooseMax(); v != 10 {
+		t.Fatalf("goose version=%d, want 10", v)
 	}
 
 	first := prGenerate(t, f, "WEEK")
@@ -177,7 +177,7 @@ func TestPeriodReportL3FixtureNumbersAndConservation(t *testing.T) {
 			t.Fatalf("%s changed during report generation: %d -> %d", table, n, after[table])
 		}
 	}
-	if v := f.gooseMax(); v != 8 {
+	if v := f.gooseMax(); v != 10 {
 		t.Fatalf("goose version changed to %d", v)
 	}
 	if !first.WindowEnd.Equal(f.window.WindowEnd) || !first.StartsAt.Equal(f.window.Start) {

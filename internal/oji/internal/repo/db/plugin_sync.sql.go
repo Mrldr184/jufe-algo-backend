@@ -750,7 +750,7 @@ UPDATE oj.plugin_sync_sessions
 SET token_hash = $2,
     expires_at = $3,
     last_progress_at = now()
-WHERE id = $1
+WHERE id = $1 AND status = 'ACTIVE' AND expires_at > now()
 RETURNING id, authorization_id, user_id, platform, token_hash, request_id_hash, generation, status, expected_page, per_page, remote_count, checkpoint, expires_at, last_progress_at, created_at
 `
 
@@ -760,7 +760,8 @@ type UpdatePluginSyncSessionTokenParams struct {
 	ExpiresAt time.Time   `json:"expires_at"`
 }
 
-// start 重放/恢复：轮换 session token（只存 sha256 hex）并续期；不改变进度与终态。
+// start 重放/恢复：只对仍 ACTIVE 且未过期的会话轮换 session token（只存 sha256 hex）并续期；
+// 不改变进度与终态。终态/已过期会话返回 0 行，调用方按终态重放处理（不续期、不轮换）。
 func (q *Queries) UpdatePluginSyncSessionToken(ctx context.Context, arg UpdatePluginSyncSessionTokenParams) (OjPluginSyncSession, error) {
 	row := q.db.QueryRow(ctx, updatePluginSyncSessionToken, arg.ID, arg.TokenHash, arg.ExpiresAt)
 	var i OjPluginSyncSession
