@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"reflect"
+	"strconv"
 	"testing"
 	"time"
 
@@ -325,11 +326,43 @@ func TestPeriodReportL3FixtureNumbersAndConservation(t *testing.T) {
 	if prSection(t, first, "source_health").Status != admapp.SectionOK {
 		t.Fatal("source_health should be OK")
 	}
-	if prSection(t, first, "inactive_members").Status != admapp.SectionOK || len(*prSection(t, first, "inactive_members").Rows) != 2 {
+	inactive := prSection(t, first, "inactive_members")
+	if inactive.Status != admapp.SectionOK || inactive.Rows == nil || len(*inactive.Rows) != 2 {
 		t.Fatal("inactive_members should list two eligible members")
 	}
+	wantInactiveColumns := []struct{ key, label string }{{"student_id", "学号"}, {"admin_class", "行政班"}, {"last_submit", "最近一次提交"}}
+	if inactive.Columns == nil || len(*inactive.Columns) != len(wantInactiveColumns) {
+		t.Fatalf("inactive_members columns=%+v", inactive.Columns)
+	}
+	for i, col := range *inactive.Columns {
+		if col.Key != wantInactiveColumns[i].key || col.Label != wantInactiveColumns[i].label {
+			t.Fatalf("inactive_members column[%d]=%+v, want %+v", i, col, wantInactiveColumns[i])
+		}
+	}
+	sawCarolID, sawBlankID := false, false
+	for _, row := range *inactive.Rows {
+		for _, c := range row.Cells {
+			if c != nil && (*c == "报告夹具" || *c == "Alice" || *c == "pr_alice" || *c == "pr_carol" || *c == "pr_admin") {
+				t.Fatalf("inactive_members leaked identity: %v", prCells(row))
+			}
+		}
+		switch {
+		case row.Cells[0] == nil:
+			sawBlankID = true
+		case *row.Cells[0] == "2026120003":
+			sawCarolID = true
+		default:
+			t.Fatalf("inactive_members unexpected student_id cell=%q", *row.Cells[0])
+		}
+		if got := prCellByColumn(t, inactive, row, "last_submit"); got != "" {
+			t.Fatalf("inactive_members last_submit=%q for never-submitted row", got)
+		}
+	}
+	if !sawCarolID || !sawBlankID {
+		t.Fatalf("inactive_members must show carol's student_id and blank for accounts without one: sawCarol=%v sawBlank=%v", sawCarolID, sawBlankID)
+	}
 	ranking := prSection(t, first, "members")
-	if len(*ranking.Rows) != 4 {
+	if ranking.Rows == nil || len(*ranking.Rows) != 2 {
 		t.Fatalf("ranking rows=%d", len(*ranking.Rows))
 	}
 	top := (*ranking.Rows)[0]
@@ -339,6 +372,11 @@ func TestPeriodReportL3FixtureNumbersAndConservation(t *testing.T) {
 	} {
 		if got := prCellByColumn(t, ranking, top, key); got != want {
 			t.Fatalf("ranking first row %s=%q, want %q (row=%v)", key, got, want, prCells(top))
+		}
+	}
+	for i, row := range *ranking.Rows {
+		if got := prCellByColumn(t, ranking, row, "rank"); got != strconv.Itoa(i+1) {
+			t.Fatalf("ranking row %d rank=%q, want %d", i, got, i+1)
 		}
 	}
 

@@ -211,19 +211,19 @@ var inactiveMembersRules = []commentRule[inactiveMembersState]{
 	{state: inactiveMembersAllInactive, when: func(rc *reportContext) bool {
 		v := inactiveMembersViewFor(rc)
 		return v.ok && v.total > 0 && v.inactive == v.total
-	}, tpl: "本期 {n} 位可统计成员都还没有提交，零活跃名单里是全部成员。", vars: func(rc *reportContext) map[string]string {
+	}, tpl: "本期 {n} 位可统计成员都还没有提交，零活跃名单先列最久未提交的。", vars: func(rc *reportContext) map[string]string {
 		return map[string]string{"n": fmtCount(inactiveMembersViewFor(rc).total)}
 	}},
 	{state: inactiveMembersMajorityInactive, when: func(rc *reportContext) bool {
 		v := inactiveMembersViewFor(rc)
 		return v.ok && v.inactive > 0 && v.inactive < v.total && v.inactive*2 > v.total
-	}, tpl: "本期超过一半的成员暂未提交，零活跃名单有 {n} 位，最近提交都记在表里。", vars: func(rc *reportContext) map[string]string {
+	}, tpl: "本期超过一半的成员暂未提交，零活跃名单 {n} 位，表里先列最久未提交的。", vars: func(rc *reportContext) map[string]string {
 		return map[string]string{"n": fmtCount(inactiveMembersViewFor(rc).inactive)}
 	}},
 	{state: inactiveMembersSomeInactive, when: func(rc *reportContext) bool {
 		v := inactiveMembersViewFor(rc)
 		return v.ok && v.inactive > 0 && v.inactive < v.total && v.inactive*2 <= v.total
-	}, tpl: "本期有 {n} 位成员暂时没有提交，最近一次提交的时间都记在表里。", vars: func(rc *reportContext) map[string]string {
+	}, tpl: "本期有 {n} 位成员暂时没有提交，表里先列最久未提交的。", vars: func(rc *reportContext) map[string]string {
 		return map[string]string{"n": fmtCount(inactiveMembersViewFor(rc).inactive)}
 	}},
 }

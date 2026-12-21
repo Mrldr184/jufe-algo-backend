@@ -10,7 +10,7 @@ func adminClassCell(name string) *string {
 }
 
 func buildMembers(rc *reportContext) ReportSection {
-	rowsData := rankedMemberRows(rc.facts.Rank.Members, rc.facts.PrevRank.Members)
+	rowsData := topMemberRows(rc.facts.Rank.Members, rc.facts.PrevRank.Members)
 	comment := commentMembers(rc)
 	if len(rowsData) == 0 {
 		return emptySection("members", "成员一览", SectionKindTable, comment)
@@ -45,6 +45,22 @@ func buildMembers(rc *reportContext) ReportSection {
 	return tableSection("members", "成员一览", comment, cols, rows)
 }
 
+// topMemberRows is the recognition table: only ranked members, capped at ten.
+func topMemberRows(cur, prev []OJDReportMember) []rankedMemberRow {
+	rows := rankedMemberRows(cur, prev)
+	out := make([]rankedMemberRow, 0, 10)
+	for _, row := range rows {
+		if row.Rank <= 0 {
+			continue
+		}
+		out = append(out, row)
+		if len(out) == 10 {
+			break
+		}
+	}
+	return out
+}
+
 func buildRankingMovement(rc *reportContext) ReportSection {
 	rowsData := movementRows(rc.facts.Rank.Members, rc.facts.PrevRank.Members)
 	comment := commentRankingMovement(rc)
@@ -69,17 +85,23 @@ func buildRankingMovement(rc *reportContext) ReportSection {
 }
 
 func inactiveLess(a, b OJDReportMember) bool {
-	aEmpty, bEmpty := a.AdminClass == "", b.AdminClass == ""
-	if aEmpty != bEmpty {
-		return !aEmpty
+	if (a.LastSubmit == nil) != (b.LastSubmit == nil) {
+		return a.LastSubmit == nil
 	}
-	if a.AdminClass != b.AdminClass {
-		return a.AdminClass < b.AdminClass
+	if a.LastSubmit != nil && !a.LastSubmit.Equal(*b.LastSubmit) {
+		return a.LastSubmit.Before(*b.LastSubmit)
 	}
-	if a.Name != b.Name {
-		return a.Name < b.Name
+	if a.StudentID != b.StudentID {
+		return a.StudentID < b.StudentID
 	}
 	return a.UserID < b.UserID
+}
+
+func studentIDCell(id string) *string {
+	if id == "" {
+		return nil
+	}
+	return cell(id)
 }
 
 func buildInactiveMembers(rc *reportContext) ReportSection {
@@ -94,8 +116,11 @@ func buildInactiveMembers(rc *reportContext) ReportSection {
 		return emptySection("inactive_members", "零活跃成员", SectionKindTable, comment)
 	}
 	sort.SliceStable(inactive, func(i, j int) bool { return inactiveLess(inactive[i], inactive[j]) })
+	if len(inactive) > 10 {
+		inactive = inactive[:10]
+	}
 	cols := []ReportTableColumn{
-		tableColumn("name", "成员", AlignLeft), tableColumn("admin_class", "行政班", AlignLeft),
+		tableColumn("student_id", "学号", AlignLeft), tableColumn("admin_class", "行政班", AlignLeft),
 		tableColumn("last_submit", "最近一次提交", AlignRight),
 	}
 	rows := make([]ReportTableRow, 0, len(inactive))
@@ -104,7 +129,7 @@ func buildInactiveMembers(rc *reportContext) ReportSection {
 		if m.LastSubmit != nil {
 			last = cell(fmtDateTime(*m.LastSubmit))
 		}
-		rows = append(rows, ReportTableRow{Cells: []*string{cell(m.Name), adminClassCell(m.AdminClass), last}})
+		rows = append(rows, ReportTableRow{Cells: []*string{studentIDCell(m.StudentID), adminClassCell(m.AdminClass), last}})
 	}
 	return tableSection("inactive_members", "零活跃成员", comment, cols, rows)
 }
