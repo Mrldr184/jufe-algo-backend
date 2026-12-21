@@ -66,29 +66,13 @@ func (h *Handler) GetContests(ctx context.Context, request privateapi.GetContest
 	if err != nil {
 		return nil, err
 	}
-	query := app.ContestQuery{UserID: principal.UserID, Limit: 20}
-	if request.Params.UserId != nil {
-		query.UserID = request.Params.UserId.String()
-	}
-	if request.Params.Platform != nil {
-		query.Platform = strings.ToUpper(string(*request.Params.Platform))
-	}
-	if request.Params.Phase != nil {
-		query.Phase = strings.ToUpper(string(*request.Params.Phase))
-	}
-	if request.Params.Limit != nil {
-		query.Limit = *request.Params.Limit
-	}
 	rawCursor := ""
 	if request.Params.Cursor != nil {
 		rawCursor = *request.Params.Cursor
 	}
-	if rawCursor != "" {
-		cursor, err := decodeContestCursor(rawCursor, h.now())
-		if err != nil {
-			return nil, err
-		}
-		query.After = cursor
+	query, err := contestQueryFromRequest(principal, request.Params, rawCursor, h.now())
+	if err != nil {
+		return nil, err
 	}
 	page, err := h.contests.ListContests(ctx, principal, query)
 	if err != nil {
@@ -101,6 +85,42 @@ func (h *Handler) GetContests(ctx context.Context, request privateapi.GetContest
 		result.Next = contestNextLink(query, last, page.Snapshot, h.now())
 	}
 	return privateapi.GetContests200JSONResponse(result), nil
+}
+
+// contestQueryFromRequest decodes and normalizes GET /api/contests parameters.
+func contestQueryFromRequest(principal app.Principal, params privateapi.GetContestsParams,
+	rawCursor string, now time.Time) (app.ContestQuery, error) {
+	query := app.ContestQuery{UserID: principal.UserID, Limit: 20}
+	if params.UserId != nil {
+		query.UserID = params.UserId.String()
+	}
+	if params.Platform != nil {
+		query.Platform = strings.ToUpper(string(*params.Platform))
+	}
+	if params.Phase != nil {
+		query.Phase = strings.ToUpper(string(*params.Phase))
+	}
+	if params.Scope != nil {
+		query.Scope = string(*params.Scope)
+	}
+	if params.Q != nil {
+		query.Q = *params.Q
+	}
+	query.From, query.To = params.From, params.To
+	if params.Joined != nil {
+		query.Joined = *params.Joined
+	}
+	if params.Limit != nil {
+		query.Limit = *params.Limit
+	}
+	if rawCursor != "" {
+		cursor, err := decodeContestCursor(rawCursor, now)
+		if err != nil {
+			return app.ContestQuery{}, err
+		}
+		query.After = cursor
+	}
+	return app.NormalizeContestQuery(principal, query)
 }
 
 // resolveCalendarLimit validates the requested page size against the contract

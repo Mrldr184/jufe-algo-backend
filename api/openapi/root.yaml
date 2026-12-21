@@ -122,6 +122,8 @@ paths:
     $ref: './private.yaml#/paths/~1api~1submissions~1{id}'
   /api/users/{id}/statistics:
     $ref: './private.yaml#/paths/~1api~1users~1{id}~1statistics'
+  /api/users/{id}/statistics/overview:
+    $ref: './private.yaml#/paths/~1api~1users~1{id}~1statistics~1overview'
   /api/users/{id}/statistics/heatmap:
     $ref: './private.yaml#/paths/~1api~1users~1{id}~1statistics~1heatmap'
   /api/users/{id}/statistics/platforms:

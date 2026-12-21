@@ -26,30 +26,35 @@ func encodeCursorForTest(t *testing.T, key string, now time.Time) string {
 	return encoded
 }
 
-func TestDecodeContestCursorV2RoundTrip(t *testing.T) {
+func TestDecodeContestCursorV3RoundTrip(t *testing.T) {
 	now := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)
 	snapshot := time.Date(2026, 12, 8, 11, 59, 58, 123456789, time.UTC)
 	startAt := time.Date(2026, 12, 8, 10, 0, 0, 0, time.UTC)
 	id := "0192f0c4-7a3b-7c4d-8e9f-0000000000e1"
-	raw := encodeCursorForTest(t, contestCursorKey(true, snapshot, startAt, id), now)
+	filters := app.ContestFilterFingerprint(app.ContestQuery{Scope: domain.ContestScopeAll, UserID: "u1"})
+	raw := encodeCursorForTest(t, contestCursorKey(true, snapshot, startAt, id, filters), now)
 	got, err := decodeContestCursor(raw, now)
 	if err != nil {
-		t.Fatalf("decode v2 contest cursor: %v", err)
+		t.Fatalf("decode v3 contest cursor: %v", err)
 	}
-	if !got.Finished || !got.Snapshot.Equal(snapshot) || !got.StartAt.Equal(startAt) || got.ID != id {
-		t.Fatalf("decoded cursor = %+v, want finished/snapshot/start/id", got)
+	if !got.Finished || !got.Snapshot.Equal(snapshot) || !got.StartAt.Equal(startAt) || got.ID != id || got.Filters != filters {
+		t.Fatalf("decoded cursor = %+v, want finished/snapshot/start/id/filters", got)
 	}
 
 	cases := []struct{ name, key string }{
 		{"no pipe", "garbage-without-pipe"},
 		{"legacy start|id", startAt.UTC().Format(time.RFC3339Nano) + "|" + id},
-		{"unknown version", "v3|1|" + snapshot.Format(time.RFC3339Nano) + "|" + startAt.Format(time.RFC3339Nano) + "|" + id},
-		{"bad finished flag", "v2|yes|" + snapshot.Format(time.RFC3339Nano) + "|" + startAt.Format(time.RFC3339Nano) + "|" + id},
-		{"bad snapshot", "v2|1|not-a-time|" + startAt.Format(time.RFC3339Nano) + "|" + id},
-		{"bad start", "v2|1|" + snapshot.Format(time.RFC3339Nano) + "|not-a-time|" + id},
-		{"zero snapshot", "v2|1|0001-01-01T00:00:00Z|" + startAt.Format(time.RFC3339Nano) + "|" + id},
-		{"bad uuid", "v2|1|" + snapshot.Format(time.RFC3339Nano) + "|" + startAt.Format(time.RFC3339Nano) + "|not-a-uuid"},
-		{"missing id", "v2|1|" + snapshot.Format(time.RFC3339Nano) + "|" + startAt.Format(time.RFC3339Nano) + "|"},
+		{"old v2 cursor", "v2|1|" + snapshot.Format(time.RFC3339Nano) + "|" + startAt.Format(time.RFC3339Nano) + "|" + id},
+		{"unknown version", "v4|1|" + snapshot.Format(time.RFC3339Nano) + "|" + startAt.Format(time.RFC3339Nano) + "|" + id + "|" + filters},
+		{"bad finished flag", "v3|yes|" + snapshot.Format(time.RFC3339Nano) + "|" + startAt.Format(time.RFC3339Nano) + "|" + id + "|" + filters},
+		{"bad snapshot", "v3|1|not-a-time|" + startAt.Format(time.RFC3339Nano) + "|" + id + "|" + filters},
+		{"bad start", "v3|1|" + snapshot.Format(time.RFC3339Nano) + "|not-a-time|" + id + "|" + filters},
+		{"zero snapshot", "v3|1|0001-01-01T00:00:00Z|" + startAt.Format(time.RFC3339Nano) + "|" + id + "|" + filters},
+		{"bad uuid", "v3|1|" + snapshot.Format(time.RFC3339Nano) + "|" + startAt.Format(time.RFC3339Nano) + "|not-a-uuid|" + filters},
+		{"missing id", "v3|1|" + snapshot.Format(time.RFC3339Nano) + "|" + startAt.Format(time.RFC3339Nano) + "||" + filters},
+		{"missing filters", "v3|1|" + snapshot.Format(time.RFC3339Nano) + "|" + startAt.Format(time.RFC3339Nano) + "|" + id + "|"},
+		{"short filters", "v3|1|" + snapshot.Format(time.RFC3339Nano) + "|" + startAt.Format(time.RFC3339Nano) + "|" + id + "|abc"},
+		{"non-hex filters", "v3|1|" + snapshot.Format(time.RFC3339Nano) + "|" + startAt.Format(time.RFC3339Nano) + "|" + id + "|" + strings.Repeat("zz", 32)},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -62,7 +67,7 @@ func TestDecodeContestCursorV2RoundTrip(t *testing.T) {
 		})
 	}
 
-	expired, err := httpkit.EncodeCursor(contestCursorKey(false, snapshot, startAt, id), now.Add(-time.Second))
+	expired, err := httpkit.EncodeCursor(contestCursorKey(false, snapshot, startAt, id, filters), now.Add(-time.Second))
 	if err != nil {
 		t.Fatalf("encode expired: %v", err)
 	}
@@ -150,6 +155,9 @@ func TestContestLinksPreserveFiltersAndPinCursor(t *testing.T) {
 	if cursor.Finished || !cursor.Snapshot.Equal(snapshot) || !cursor.StartAt.Equal(last.Row.StartAt) || cursor.ID != last.Row.ID {
 		t.Fatalf("next cursor = %+v, want bucket/snapshot/start/id", cursor)
 	}
+	if cursor.Filters != app.ContestFilterFingerprint(query) {
+		t.Fatalf("next cursor filters = %q, want the query fingerprint", cursor.Filters)
+	}
 
 	closedEnd := snapshot.Add(-time.Minute)
 	finished := app.ContestItem{Row: app.ContestRow{ID: uuid.NewString(), StartAt: now.Add(-2 * time.Hour), EndAt: &closedEnd}, Phase: domain.PhaseFinished}
@@ -169,6 +177,33 @@ func TestContestLinksPreserveFiltersAndPinCursor(t *testing.T) {
 	first := parsePageLink(t, contestFirstPath(query))
 	if first.Query().Get("cursor") != "" || first.Query().Get("platform") != "ATCODER" || first.Query().Get("phase") != "RUNNING" || first.Query().Get("user_id") != userID {
 		t.Fatalf("first link = %s, want filters without cursor", first.String())
+	}
+	from := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	to := time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)
+	all := app.ContestQuery{Scope: domain.ContestScopeAll, UserID: userID, Platform: "ATCODER",
+		Q: "Round 1", From: &from, To: &to, Joined: true, Limit: 5}
+	allNext := contestNextLink(all, last, snapshot, now)
+	if allNext == nil {
+		t.Fatal("scope=ALL next link is nil")
+	}
+	allParsed := parsePageLink(t, *allNext)
+	for key, want := range map[string]string{
+		"scope": "ALL", "platform": "ATCODER", "q": "Round 1", "joined": "true", "limit": "5",
+		"from": from.Format(time.RFC3339Nano), "to": to.Format(time.RFC3339Nano),
+	} {
+		if got := allParsed.Query().Get(key); got != want {
+			t.Fatalf("scope=ALL next link %s = %q, want %q (%s)", key, got, want, *allNext)
+		}
+	}
+	if allParsed.Query().Get("user_id") != "" {
+		t.Fatalf("scope=ALL link must not carry user_id: %s", *allNext)
+	}
+	allCursor, err := decodeContestCursor(allParsed.Query().Get("cursor"), now)
+	if err != nil || allCursor.Filters != app.ContestFilterFingerprint(all) {
+		t.Fatalf("scope=ALL cursor = %+v, %v; want query fingerprint", allCursor, err)
+	}
+	if got := contestFirstPath(all); !strings.Contains(got, "scope=ALL") || strings.Contains(got, "user_id=") {
+		t.Fatalf("scope=ALL first link = %q, want scope and no user_id", got)
 	}
 }
 

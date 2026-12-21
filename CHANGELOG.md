@@ -6,6 +6,14 @@
 > （删除清单见 W0-07 清场记录，文件可从 tag `legacy-before-greenfield` 恢复）。
 > 历史条目按原样保留、不回改；当前架构见 [docs/架构重构/README.md](./docs/架构重构/README.md)。
 
+## 未发布（主页六项统计与比赛全站筛选）
+
+主页需要一次拿到六项个人数据和上期对比；比赛页需要查看全站比赛并按名称、时间、是否参加筛选。
+
+- **主页个人统计总览（OJD）**：新增 `GET /api/users/{id}/statistics/overview`（本人或 staff 可读），返回 `career_ac_submits`、`career_solved_problems`、`today_ac_submits`，以及 `year` / `month` / `week` 各含 `ac_submits`、`previous_ac_submits`、`delta`、`delta_percent`（上期为 0 时为 `null`）与 `direction`。生涯含力扣快照，今日 / 本年 / 本月 / 本周及上期对比按 Asia/Shanghai 自然周期统计提交流水，不含力扣；`availability` 显式声明。
+- **比赛列表范围与筛选（OJD）**：`GET /api/contests` 新增 `scope`（缺省 `MINE` 兼容旧行为；`ALL` 查看全站比赛，`rank` / `ac_count` 只返回当前登录用户自己的成绩，`user_id` 只能省略或为本人）、`q`（名称大小写不敏感模糊搜索，`%` 与 `_` 按字面匹配）、`from` / `to`（`start_at` 闭区间，RFC 3339）与 `joined=true`（仅 `scope=ALL` 下只看参加过的比赛）。游标升级为 v3 并校验筛选条件指纹，续页与 `self` / `first` / `next` 链接保留新参数；非法参数返回 400。
+- **契约与文档**：OpenAPI 新增个人统计总览与相关枚举，比赛列表补充参数与说明；生成物随契约重生成，文档同步口径。
+
 ## 未发布（插件同步自愈与 AtCoder 插件化、牛客判题与断点修正、报告名单收敛、同步日志补全）
 
 AtCoder 改为浏览器插件同步；插件会话到终态或过期后重放不再续期或下发可用令牌，评测中的插件提交可在重同步时改正；牛客补齐运行错误与评测中状态并一次性自动补全存量历史；周报 / 月报只列上榜前 10、零活跃名单改为匿名的最久未提交前 10；同步作业日志与后台排查信息补齐。
