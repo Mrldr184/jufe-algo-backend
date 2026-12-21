@@ -45,6 +45,11 @@ func (h *PrivateOJDHandler) GetUserStatisticsHeatmap(ctx context.Context, reques
 	return h.inner.GetUserStatisticsHeatmap(ctx, request)
 }
 
+// GetUserStatisticsOverview implements GET /api/users/{id}/statistics/overview.
+func (h *PrivateOJDHandler) GetUserStatisticsOverview(ctx context.Context, request privateapi.GetUserStatisticsOverviewRequestObject) (privateapi.GetUserStatisticsOverviewResponseObject, error) {
+	return h.inner.GetUserStatisticsOverview(ctx, request)
+}
+
 // GetUserStatisticsPlatforms implements GET /api/users/{id}/statistics/platforms.
 func (h *PrivateOJDHandler) GetUserStatisticsPlatforms(ctx context.Context, request privateapi.GetUserStatisticsPlatformsRequestObject) (privateapi.GetUserStatisticsPlatformsResponseObject, error) {
 	return h.inner.GetUserStatisticsPlatforms(ctx, request)

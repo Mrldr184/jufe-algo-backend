@@ -263,6 +263,11 @@ WITH bucket AS (
            OR (sqlc.narg(phase)::text = 'RUNNING' AND c.start_at <= sqlc.arg(now_at)::timestamptz
                AND (c.end_at IS NULL OR c.end_at >= sqlc.arg(now_at)::timestamptz))
            OR (sqlc.narg(phase)::text = 'FINISHED' AND c.end_at IS NOT NULL AND c.end_at < sqlc.arg(now_at)::timestamptz))
+      AND (sqlc.narg(name_pattern)::text IS NULL
+           OR c.name ILIKE sqlc.narg(name_pattern)::text ESCAPE '\')
+      AND (sqlc.narg(from_at)::timestamptz IS NULL OR c.start_at >= sqlc.narg(from_at)::timestamptz)
+      AND (sqlc.narg(to_at)::timestamptz IS NULL OR c.start_at <= sqlc.narg(to_at)::timestamptz)
+      AND (NOT sqlc.arg(joined_only)::boolean OR p.contest_id IS NOT NULL)
 )
 SELECT b.id, b.platform, b.external_contest_id, b.name, b.url, b.start_at, b.end_at,
        b.total_count, b.rank, b.ac_count

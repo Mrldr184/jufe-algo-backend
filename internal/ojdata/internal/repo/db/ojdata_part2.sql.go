@@ -464,6 +464,11 @@ WITH bucket AS (
            OR ($8::text = 'RUNNING' AND c.start_at <= $5::timestamptz
                AND (c.end_at IS NULL OR c.end_at >= $5::timestamptz))
            OR ($8::text = 'FINISHED' AND c.end_at IS NOT NULL AND c.end_at < $5::timestamptz))
+      AND ($9::text IS NULL
+           OR c.name ILIKE $9::text ESCAPE '\')
+      AND ($10::timestamptz IS NULL OR c.start_at >= $10::timestamptz)
+      AND ($11::timestamptz IS NULL OR c.start_at <= $11::timestamptz)
+      AND (NOT $12::boolean OR p.contest_id IS NOT NULL)
 )
 SELECT b.id, b.platform, b.external_contest_id, b.name, b.url, b.start_at, b.end_at,
        b.total_count, b.rank, b.ac_count
@@ -492,6 +497,10 @@ type ListContestsParams struct {
 	UserID         uuid.UUID   `json:"user_id"`
 	Platform       pgtype.Text `json:"platform"`
 	Phase          pgtype.Text `json:"phase"`
+	NamePattern    pgtype.Text `json:"name_pattern"`
+	FromAt         *time.Time  `json:"from_at"`
+	ToAt           *time.Time  `json:"to_at"`
+	JoinedOnly     bool        `json:"joined_only"`
 }
 
 type ListContestsRow struct {
@@ -520,6 +529,10 @@ func (q *Queries) ListContests(ctx context.Context, arg ListContestsParams) ([]L
 		arg.UserID,
 		arg.Platform,
 		arg.Phase,
+		arg.NamePattern,
+		arg.FromAt,
+		arg.ToAt,
+		arg.JoinedOnly,
 	)
 	if err != nil {
 		return nil, err

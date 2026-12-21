@@ -43,14 +43,13 @@ type ContestPage struct {
 // then finished rows by start_at DESC. A cursor reuses its snapshot for the
 // bucket, phase filter and phase mapping so stage flips cannot skip or repeat rows.
 func (s *ContestService) ListContests(ctx context.Context, principal Principal, query ContestQuery) (ContestPage, error) {
-	if err := requireSelfOrStaff(principal, query.UserID); err != nil {
+	query, err := NormalizeContestQuery(principal, query)
+	if err != nil {
 		return ContestPage{}, err
 	}
-	if query.Limit <= 0 || query.Limit > 100 {
-		query.Limit = 20
-	}
-	if query.Phase != "" && !domain.ValidPhase(query.Phase) {
-		return ContestPage{}, problem.ErrInvalid("phase 必须是 UPCOMING/RUNNING/FINISHED。")
+	if query.After != nil && query.After.Filters != "" &&
+		query.After.Filters != ContestFilterFingerprint(query) {
+		return ContestPage{}, problem.ErrInvalid("参数 cursor 与筛选条件不一致。")
 	}
 	snapshot := s.now()
 	if query.After != nil && !query.After.Snapshot.IsZero() {
