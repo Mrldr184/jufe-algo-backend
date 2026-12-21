@@ -97,6 +97,7 @@ func pluginSyncSessionJSON(grant app.PluginSyncSessionGrant) publicapi.PluginSyn
 	limits := grant.Limits
 	return publicapi.PluginSyncSession{
 		SessionId:        openapi_types.UUID(mustUUID(session.ID)),
+		Status:           publicapi.PluginSyncSessionStatus2(session.Status),
 		SessionToken:     &token,
 		ExpectedPage:     session.ExpectedPage,
 		PageDelaySeconds: grant.PageDelaySeconds,
