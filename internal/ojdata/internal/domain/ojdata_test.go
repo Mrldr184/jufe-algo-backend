@@ -78,6 +78,9 @@ func TestNormalizeVerdictAliases(t *testing.T) {
 		{"runtime error enum", "RUNTIME_ERROR", "RUNTIME_ERROR"},
 		{"chinese runtime error", "运行错误", "RUNTIME_ERROR"},
 		{"chinese runtime error decorated", "运行错误（段错误）", "RUNTIME_ERROR"},
+		{"chinese float error", "浮点错误", "RUNTIME_ERROR"},
+		{"chinese segmentation fault", "段错误", "RUNTIME_ERROR"},
+		{"chinese execution error", "执行出错", "RUNTIME_ERROR"},
 
 		// COMPILE_ERROR.
 		{"ce acronym", "CE", "COMPILE_ERROR"},
@@ -120,6 +123,9 @@ func TestNormalizeVerdictAliases(t *testing.T) {
 		{"placeholder", "??", "UNKNOWN"},
 		{"judging", "Judging", "UNKNOWN"},
 		{"chinese judging", "判题中", "UNKNOWN"},
+		{"compiling", "Compiling", "UNKNOWN"},
+		{"compiling ellipsis", "Compiling...", "UNKNOWN"},
+		{"voj network failure", "VOJ网络请求失败", "UNKNOWN"},
 		{"partial score", "100/200", "UNKNOWN"},
 	}
 	for _, tc := range tests {
@@ -171,6 +177,8 @@ func TestPendingStatus(t *testing.T) {
 		"WAITING", "WJ", "QUEUE",
 		// 牛客/洛谷页面上的中文状态。
 		"正在评测", "评测中", "等待评测", "排队中", "判题中",
+		// 牛客 VOJ 网络瞬态与编译阶段：未出终态，不得让 checkpoint 越过。
+		"VOJ网络请求失败", "Compiling", "Compiling...", "COMPILING",
 	}
 	for _, raw := range pending {
 		if !PendingStatus(raw) {
@@ -186,7 +194,14 @@ func TestPendingStatus(t *testing.T) {
 	final := []string{
 		"OK", "AC", "Accepted", "答案正确", "WRONG_ANSWER", "答案错误", "部分正确",
 		"TLE", "运行超时", "COMPILE_ERROR", "编译错误", "A_10", "A_16", "A_30",
+		"浮点错误", "段错误", "执行出错", "Compile Error", "Compilation Error",
 		"100/200", "??", "HACKED",
+	}
+	// 牛客三类运行期中文终态统一归 RUNTIME_ERROR（非 pending）。
+	for _, raw := range []string{"浮点错误", "段错误", "执行出错"} {
+		if got := NormalizeVerdict(raw); got != "RUNTIME_ERROR" {
+			t.Fatalf("NormalizeVerdict(%q) = %s, want RUNTIME_ERROR", raw, got)
+		}
 	}
 	for _, raw := range final {
 		if PendingStatus(raw) {

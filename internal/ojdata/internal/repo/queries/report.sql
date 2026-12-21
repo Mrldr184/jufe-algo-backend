@@ -84,9 +84,9 @@ SELECT count(*) FILTER (WHERE end_solved IS NOT NULL)::bigint AS snapshot_users,
 FROM snap;
 
 -- name: ReportRanking :many
-WITH eligible AS (SELECT u.id, u.name FROM iam.users u WHERE u.deleted_at IS NULL AND u.status = 'ACTIVE' AND u.role <> 'TEACHER' AND u.is_test = false),
+WITH eligible AS (SELECT u.id, u.name, u.student_id FROM iam.users u WHERE u.deleted_at IS NULL AND u.status = 'ACTIVE' AND u.role <> 'TEACHER' AND u.is_test = false),
 hist AS (SELECT s.user_id, max(s.submitted_at) AS last_submit FROM ojdata.submissions s GROUP BY s.user_id)
-SELECT u.id::text AS user_id, u.name, COALESCE(c.name, '')::text AS admin_class,
+SELECT u.id::text AS user_id, u.name, COALESCE(u.student_id::text, '')::text AS student_id, COALESCE(c.name, '')::text AS admin_class,
     count(s.id)::bigint AS submits, count(s.id) FILTER (WHERE s.verdict = 'AC')::bigint AS ac_submits,
     count(DISTINCT (s.platform, s.problem_key)) FILTER (WHERE s.verdict = 'AC')::bigint AS solved_pairs,
     count(DISTINCT (s.submitted_at AT TIME ZONE 'Asia/Shanghai')::date)::bigint AS active_days,
@@ -95,7 +95,7 @@ FROM eligible u LEFT JOIN org.memberships m ON m.user_id = u.id
 LEFT JOIN org.classes c ON c.id = m.admin_class_id
 LEFT JOIN hist h ON h.user_id = u.id
 LEFT JOIN ojdata.submissions s ON s.user_id = u.id AND s.submitted_at >= sqlc.arg(from_at)::timestamptz AND s.submitted_at < sqlc.arg(to_at)::timestamptz
-GROUP BY u.id, u.name, c.name, h.last_submit ORDER BY u.id;
+GROUP BY u.id, u.name, u.student_id, c.name, h.last_submit ORDER BY u.id;
 
 -- name: ReportClassActivity :many
 SELECT c.name, c.type, count(DISTINCT u.id)::bigint AS members,

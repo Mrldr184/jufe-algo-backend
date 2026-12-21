@@ -26,6 +26,7 @@ type fakeSyncStore struct {
 	progressCalls      []app.PluginSyncSessionProgress
 	runProgressCalls   []app.PluginSyncRunProgress
 	receiptInserts     []app.PluginSyncPageReceipt
+	tokenUpdateCalls   int
 }
 
 func newFakeSyncStore() *fakeSyncStore {
@@ -92,9 +93,13 @@ func (s *fakeSyncStore) GetActiveSession(_ context.Context, authorizationID, pla
 }
 
 func (s *fakeSyncStore) UpdateSessionToken(_ context.Context, id, tokenHash string, expiresAt time.Time) (app.PluginSyncSession, error) {
+	s.tokenUpdateCalls++
 	session, ok := s.sessions[id]
 	if !ok {
 		return app.PluginSyncSession{}, app.ErrPluginSyncSessionNotFound
+	}
+	if session.Status != domain.PluginSyncSessionActive {
+		return app.PluginSyncSession{}, app.ErrPluginSyncSessionNotActive
 	}
 	session.TokenHash = &tokenHash
 	session.ExpiresAt = expiresAt

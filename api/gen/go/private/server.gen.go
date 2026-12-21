@@ -516,13 +516,16 @@ func (e PluginAuthorizationStatus) Valid() bool {
 
 // Defines values for PluginPlatform.
 const (
-	PluginPlatformLUOGU PluginPlatform = "LUOGU"
-	PluginPlatformQOJ   PluginPlatform = "QOJ"
+	PluginPlatformATCODER PluginPlatform = "ATCODER"
+	PluginPlatformLUOGU   PluginPlatform = "LUOGU"
+	PluginPlatformQOJ     PluginPlatform = "QOJ"
 )
 
 // Valid indicates whether the value is a known member of the PluginPlatform enum.
 func (e PluginPlatform) Valid() bool {
 	switch e {
+	case PluginPlatformATCODER:
+		return true
 	case PluginPlatformLUOGU:
 		return true
 	case PluginPlatformQOJ:
@@ -2792,7 +2795,7 @@ type OJAccount struct {
 	LastFetchedCount   *int               `json:"last_fetched_count"`
 	LastSuccessAt      *time.Time         `json:"last_success_at"`
 
-	// Mode 同步模式（oj.sync_states.mode CHECK）。SERVER=服务端抓取（CF/AtCoder/NowCoder/LEETCODE）；PLUGIN=浏览器插件同步（LUOGU/QOJ）。
+	// Mode 同步模式（oj.sync_states.mode CHECK）。SERVER=服务端抓取（CF/NowCoder/LEETCODE）；PLUGIN=浏览器插件同步（LUOGU/QOJ/ATCODER）。
 	//
 	// Example: SERVER
 	Mode            SyncMode `json:"mode"`
@@ -3082,7 +3085,7 @@ type PluginAuthorization struct {
 	Id            openapi_types.UUID `json:"id"`
 	LastUsedAt    *time.Time         `json:"last_used_at"`
 
-	// Platform 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ 服务端抓取已硬禁用）。
+	// Platform 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ/AtCoder，均不走服务端抓取）。平台词表按设计可增长，新增平台不算破坏性变更。
 	//
 	// Example: LUOGU
 	Platform    PluginPlatform `json:"platform"`
@@ -3108,7 +3111,7 @@ type PluginAuthorizationCreateRequest struct {
 	// CodeChallenge PKCE S256 challenge（43 字符 base64url；verifier 由发起方生成并自行保存，token 交换时校验）。
 	CodeChallenge string `json:"code_challenge"`
 
-	// Platform 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ 服务端抓取已硬禁用）。
+	// Platform 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ/AtCoder，均不走服务端抓取）。平台词表按设计可增长，新增平台不算破坏性变更。
 	//
 	// Example: LUOGU
 	Platform PluginPlatform `json:"platform"`
@@ -3126,7 +3129,7 @@ type PluginAuthorizationGrant struct {
 	ClaimCodeExpiresAt time.Time          `json:"claim_code_expires_at"`
 	Id                 openapi_types.UUID `json:"id"`
 
-	// Platform 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ 服务端抓取已硬禁用）。
+	// Platform 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ/AtCoder，均不走服务端抓取）。平台词表按设计可增长，新增平台不算破坏性变更。
 	//
 	// Example: LUOGU
 	Platform PluginPlatform `json:"platform"`
@@ -3142,7 +3145,7 @@ type PluginAuthorizationsResponse struct {
 	Items []PluginAuthorization `json:"items"`
 }
 
-// PluginPlatform 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ 服务端抓取已硬禁用）。
+// PluginPlatform 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ/AtCoder，均不走服务端抓取）。平台词表按设计可增长，新增平台不算破坏性变更。
 //
 // Example: LUOGU
 type PluginPlatform string
@@ -3686,7 +3689,7 @@ type SyncJob struct {
 	CreatedAt time.Time `json:"created_at"`
 
 	// ErrorCode 失败原因稳定机器码（成功为 null）。抓取失败按语义分类，不解析文案：
-	// FETCHER_UNAVAILABLE=抓取器未接入；SYNC_MODE_PLUGIN=该平台只走插件同步；
+	// FETCHER_UNAVAILABLE=抓取器未接入；SYNC_MODE_PLUGIN=该平台只走插件同步（洛谷/QOJ/AtCoder）；
 	// ACCOUNT_UNBOUND=绑定已被解绑；BINDING_CHANGED=抓取期间换绑；
 	// SYNC_JOB_STATE_CHANGED=作业状态已变化；SYNC_JOB_EXPIRED=作业超时被回收；
 	// SOURCE_STALE=上游数据源停更；FETCH_TIMEOUT=超时/取消；
@@ -3716,7 +3719,7 @@ type SyncJob struct {
 }
 
 // SyncJobErrorCode 失败原因稳定机器码（成功为 null）。抓取失败按语义分类，不解析文案：
-// FETCHER_UNAVAILABLE=抓取器未接入；SYNC_MODE_PLUGIN=该平台只走插件同步；
+// FETCHER_UNAVAILABLE=抓取器未接入；SYNC_MODE_PLUGIN=该平台只走插件同步（洛谷/QOJ/AtCoder）；
 // ACCOUNT_UNBOUND=绑定已被解绑；BINDING_CHANGED=抓取期间换绑；
 // SYNC_JOB_STATE_CHANGED=作业状态已变化；SYNC_JOB_EXPIRED=作业超时被回收；
 // SOURCE_STALE=上游数据源停更；FETCH_TIMEOUT=超时/取消；
@@ -3766,7 +3769,7 @@ type SyncJobsPage struct {
 	Self  string    `json:"self"`
 }
 
-// SyncMode 同步模式（oj.sync_states.mode CHECK）。SERVER=服务端抓取（CF/AtCoder/NowCoder/LEETCODE）；PLUGIN=浏览器插件同步（LUOGU/QOJ）。
+// SyncMode 同步模式（oj.sync_states.mode CHECK）。SERVER=服务端抓取（CF/NowCoder/LEETCODE）；PLUGIN=浏览器插件同步（LUOGU/QOJ/ATCODER）。
 //
 // Example: SERVER
 type SyncMode string
@@ -3782,7 +3785,7 @@ type SyncState struct {
 	LastStartedAt      *time.Time         `json:"last_started_at"`
 	LastSuccessAt      *time.Time         `json:"last_success_at"`
 
-	// Mode 同步模式（oj.sync_states.mode CHECK）。SERVER=服务端抓取（CF/AtCoder/NowCoder/LEETCODE）；PLUGIN=浏览器插件同步（LUOGU/QOJ）。
+	// Mode 同步模式（oj.sync_states.mode CHECK）。SERVER=服务端抓取（CF/NowCoder/LEETCODE）；PLUGIN=浏览器插件同步（LUOGU/QOJ/ATCODER）。
 	//
 	// Example: SERVER
 	Mode SyncMode `json:"mode"`

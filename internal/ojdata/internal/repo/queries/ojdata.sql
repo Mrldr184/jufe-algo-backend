@@ -51,6 +51,27 @@ WHERE user_id = sqlc.arg(user_id)::uuid
   AND language IN ('', 'Others', 'C++')
   AND language IS DISTINCT FROM sqlc.arg(language)::text;
 
+-- 插件重同步的 UNKNOWN→终态改正（《数据从哪里来》）：插件页首写遇到评测中/未识别状态会落
+-- UNKNOWN；之后重同步读到终态时，只允许把仍为 UNKNOWN 的既有行改成终态，并在既有
+-- problem_name/language 为空时补空。已是终态的行永不被覆盖（守卫 verdict='UNKNOWN'），
+-- 重放/值相同为 no-op；是否计入 accepted 仍只由 InsertSubmissionReturning 决定。
+-- name: CorrectPluginSubmission :exec
+UPDATE ojdata.submissions
+SET verdict = sqlc.arg(verdict)::text,
+    problem_name = CASE
+        WHEN problem_name = '' AND sqlc.arg(problem_name)::text <> '' THEN sqlc.arg(problem_name)::text
+        ELSE problem_name
+    END,
+    language = CASE
+        WHEN language = '' AND sqlc.arg(language)::text <> '' THEN sqlc.arg(language)::text
+        ELSE language
+    END
+WHERE user_id = sqlc.arg(user_id)::uuid
+  AND platform = sqlc.arg(platform)::text
+  AND external_submit_id = sqlc.arg(external_submit_id)::text
+  AND verdict = 'UNKNOWN'
+  AND sqlc.arg(verdict)::text <> 'UNKNOWN';
+
 -- 无流水平台的官方快照（力扣）：同一 (user, platform, observed_at) 的重复写入按
 -- GREATEST 合并，而不是 DO NOTHING——同一时刻的两次观测必须有一致的、无丢失的语义
 -- （固定时钟 / 时钟回拨 / 并发重放时，更大的观测不能被先写入的那条吞掉）。

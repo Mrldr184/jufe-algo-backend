@@ -29,15 +29,20 @@ type PluginPageRecord struct {
 
 // PluginIngestRepo is the narrow capability a plugin page needs: it must report
 // whether the row was actually inserted (an ON CONFLICT replay reports false) so the
-// page receipt can count accepted rows. It can also correct the language of an
-// existing row during the bounded backfill window (only that column).
+// page receipt can count accepted rows. It can also correct a row that was stored as
+// UNKNOWN once the plugin reports a terminal verdict, and correct the language of an
+// existing LUOGU row during the bounded backfill window (only that column).
 type PluginIngestRepo interface {
 	InsertSubmissionReturning(ctx context.Context, userID string, sub NewSubmission) (bool, error)
+	CorrectPluginSubmission(ctx context.Context, userID string, sub NewSubmission) error
 	UpdatePluginSubmissionLanguage(ctx context.Context, userID, platform, externalSubmitID, language string) error
 }
 
 // IngestPluginPage writes one plugin page in the caller's transaction and returns the
-// number of newly inserted submissions (a replayed page counts zero). While the
+// number of newly inserted submissions (a replayed page counts zero). A conflicting
+// row that is still UNKNOWN (first seen while judging or with an unrecognized raw
+// status) is corrected in place when this page carries a terminal verdict; terminal
+// rows are never overwritten, and the correction never counts as accepted. While the
 // configured window is open, a conflicted LUOGU row whose stored language is still
 // blank or a legacy fallback (Others/C++) may have only its language replaced by an
 // explicit language reported by the plugin; conflicts never count as accepted and
@@ -63,6 +68,11 @@ func (s *IngestService) IngestPluginPage(ctx context.Context, userID, platform s
 			accepted++
 			continue
 		}
+		if pluginVerdictTerminal(sub.Verdict) {
+			if err := writer.CorrectPluginSubmission(ctx, userID, sub); err != nil {
+				return 0, err
+			}
+		}
 		if !backfill {
 			continue
 		}
@@ -75,6 +85,12 @@ func (s *IngestService) IngestPluginPage(ctx context.Context, userID, platform s
 		}
 	}
 	return accepted, nil
+}
+
+// pluginVerdictTerminal reports a normalized verdict that is a judge outcome rather
+// than UNKNOWN. Only terminal verdicts may replace a stored UNKNOWN row.
+func pluginVerdictTerminal(verdict string) bool {
+	return verdict != "" && verdict != "UNKNOWN"
 }
 
 // pluginLanguageBackfillEnabled bounds the history-language correction to LUOGU and
@@ -123,15 +139,15 @@ func normalizePluginPage(userID, platform string, records []PluginPageRecord) ([
 	return out, parsed, nil
 }
 
-// pluginPlatform accepts only the two browser-plugin platforms (contract
-// PluginPlatform: LUOGU/QOJ). Any other platform would write facts the ingest path
-// never fetches, so it fails closed before the first write.
+// pluginPlatform accepts only the browser-plugin platforms (contract
+// PluginPlatform: LUOGU/QOJ/ATCODER). Any other platform would write facts the ingest
+// path never fetches, so it fails closed before the first write.
 func pluginPlatform(platform string) (ojkit.Platform, error) {
 	parsed, ok := ojkit.PlatformOf(platform)
 	if !ok {
 		return "", fmt.Errorf("ingest: unknown platform %q", platform)
 	}
-	if parsed != ojkit.LuoGu && parsed != ojkit.QOJ {
+	if parsed != ojkit.LuoGu && parsed != ojkit.QOJ && parsed != ojkit.AtCoder {
 		return "", fmt.Errorf("ingest: platform %q is not plugin-sync capable", platform)
 	}
 	return parsed, nil

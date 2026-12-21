@@ -318,6 +318,8 @@ paths:
       description: |
         公开接口：**不读 Cookie**（security: []）。凭证 = Header `X-Plugin-Token`（device token）。
         新建返回 201 + Location；同 request_id 重放或恢复未完成会话返回 200（幂等）。
+        命中的已有会话为终态（DONE/TERMINATED）或已过期时，200 只返回该会话当前状态（过期按 TERMINATED）且 session_token 为空串：
+        不轮换 token、不续期、不新增运行审计行；客户端应更换 request_id 重新发起。
         并发会话存在时按 2 分钟无进展视为 abandoned 后可替换；restart ≤3。
         响应给出 expected_page 与 page_delay_seconds，旧协议脚本据此节流。
       security: []
@@ -343,7 +345,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/PluginSyncSession'
         '200':
-          description: 重放/恢复已有会话（不新建）
+          description: 重放/恢复已有会话（不新建）；终态或已过期会话只返回当前 status，session_token 为空串
           content:
             application/json:
               schema:
@@ -375,7 +377,7 @@ paths:
         公开接口：**不读 Cookie**（security: []）。凭证 = Header `X-Plugin-Session-Token`（30 分钟 TTL）。
         校验页大小/顺序/digest 后同事务 ingest + 回执（重复页幂等，返回 duplicate=true）。
         只写 ojdata.submissions 一张事实表；三数由视图现算，绝不写任何汇总（《数据从哪里来》）。
-        非法页返回 422；超限（洛谷 500 页/10000 条，QOJ 200 页/20000 条）也返回 422。
+        非法页返回 422；超限（洛谷 500 页/10000 条，QOJ 200 页/20000 条，AtCoder 2000 页/200000 条）也返回 422。
       security: []
       parameters:
         - $ref: '#/components/parameters/PluginProtocolVersion'
@@ -431,7 +433,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PluginSyncSessionStatus'
+                $ref: '#/components/schemas/PluginSyncSessionState'
         '400':
           $ref: './components/errors.yaml#/responses/BadRequest'
         '401':
@@ -691,7 +693,7 @@ components:
           maxLength: 64
         per_page:
           type: integer
-          description: 每页条数（洛谷 ≤20；QOJ ≤100）。
+          description: 每页条数（洛谷 ≤20；QOJ/AtCoder ≤100）。
           minimum: 1
           maximum: 100
         remote_count:
@@ -701,17 +703,19 @@ components:
           maximum: 10000000
     PluginSyncSession:
       type: object
-      description: 会话创建/恢复结果。
-      required: [session_id, session_token, expected_page, page_delay_seconds, expires_at, limits]
+      description: 会话创建/恢复结果。ACTIVE 且本次签发/轮换 token 时 session_token 非空；终态或过期重放时 status 为 DONE/TERMINATED、session_token 为空串且不再续期。
+      required: [session_id, status, session_token, expected_page, page_delay_seconds, expires_at, limits]
       additionalProperties: false
       properties:
         session_id:
           type: string
           format: uuid
+        status:
+          $ref: './components/enums.yaml#/PluginSyncSessionStatus'
         session_token:
           type: string
           writeOnly: true
-          description: 会话 token（仅本次返回；后续分页/状态请求放 X-Plugin-Session-Token）。
+          description: 会话 token（仅本次签发/轮换时返回；终态或过期重放为空串；后续分页/状态请求放 X-Plugin-Session-Token）。
         expected_page:
           type: integer
           minimum: 1
@@ -726,7 +730,7 @@ components:
           $ref: '#/components/schemas/PluginSyncLimits'
     PluginSyncLimits:
       type: object
-      description: 会话硬上限（按平台：洛谷 500 页/10000 条；QOJ 200 页/20000 条）。
+      description: 会话硬上限（按平台：洛谷 500 页/10000 条；QOJ 200 页/20000 条；AtCoder 2000 页/200000 条）。
       required: [max_pages, max_records, per_page]
       additionalProperties: false
       properties:
@@ -818,7 +822,7 @@ components:
         checkpoint:
           type: [string, 'null']
           maxLength: 128
-    PluginSyncSessionStatus:
+    PluginSyncSessionState:
       type: object
       description: 会话状态（完成后可幂等读取）。
       required: [session_id, platform, status, pages_received, records_received, expected_page, completed, expires_at]

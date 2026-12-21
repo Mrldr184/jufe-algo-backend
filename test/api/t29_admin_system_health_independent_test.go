@@ -144,7 +144,7 @@ func TestAdminSystemHealthIndependentShapeAndSnapshot(t *testing.T) {
 	}
 	requireExactObjectKeys(t, "healthz", fromHealthz, "status", "db", "migration", "river", "version")
 	requireExactObjectKeys(t, "admin health", fromAdmin,
-		"status", "db", "migration", "river", "version", "sources")
+		"status", "db", "migration", "river", "version")
 	status, _ := fromAdmin["status"].(string)
 	db, _ := fromAdmin["db"].(string)
 	if status != "ok" || db != "ok" {
@@ -175,36 +175,10 @@ func TestAdminSystemHealthIndependentShapeAndSnapshot(t *testing.T) {
 	requireExactObjectKeys(t, "river", river, "queued")
 	requireJSONInteger(t, "river.queued", river["queued"], 0)
 
-	// sources：每个接线了探测的平台一条（当前 ATCODER），字段与类型钉死。
-	// 新库还没跑过同步，所以状态只要求落在 ok/stale/unknown 三态，不要求一定是 ok。
-	sources, ok := fromAdmin["sources"].([]any)
-	if !ok || len(sources) == 0 {
-		t.Fatalf("admin sources = %v, want a non-empty array", fromAdmin["sources"])
-	}
-	sawAtCoder := false
-	for _, raw := range sources {
-		source, ok := raw.(map[string]any)
-		if !ok {
-			t.Fatalf("source = %T, want a JSON object", raw)
-		}
-		requireExactObjectKeys(t, "source", source,
-			"platform", "status", "last_upstream_at", "checked_at", "consecutive_empty", "last_error")
-		platform, _ := source["platform"].(string)
-		if platform == "" {
-			t.Fatalf("source platform = %v, want a platform code", source["platform"])
-		}
-		if platform == "ATCODER" {
-			sawAtCoder = true
-		}
-		switch source["status"] {
-		case "ok", "stale", "unknown":
-		default:
-			t.Fatalf("source %s status = %v, want ok/stale/unknown", platform, source["status"])
-		}
-		requireJSONInteger(t, "source.consecutive_empty", source["consecutive_empty"], 0)
-	}
-	if !sawAtCoder {
-		t.Fatalf("admin sources = %v, want the wired ATCODER reading", sources)
+	// sources：只有接线了服务端探测的平台才出现。AtCoder 改为插件同步后，剩余服务端
+	// 抓取平台都没有匿名全局窗口，因此新库不应带 sources（该追加段可省略）。
+	if sources, present := fromAdmin["sources"]; present {
+		t.Fatalf("admin sources = %v, want omitted (no server-scraped platform exposes a probe)", sources)
 	}
 
 	// 真实响应必须过 OpenAPI（不是只把手写样本过一遍）。

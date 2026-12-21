@@ -16,7 +16,7 @@ func (r *ReportRepo) ReportRanking(ctx context.Context, from, to time.Time) (app
 	}
 	var out app.ReportRanking
 	for _, row := range rows {
-		m := app.ReportMember{UserID: row.UserID, Name: row.Name, AdminClass: row.AdminClass,
+		m := app.ReportMember{UserID: row.UserID, Name: row.Name, StudentID: row.StudentID, AdminClass: row.AdminClass,
 			Submits: row.Submits, ACSubmits: row.AcSubmits, SolvedPairs: row.SolvedPairs, ActiveDays: row.ActiveDays}
 		if row.LastSubmit.Year() != 1 {
 			last := row.LastSubmit

@@ -32,6 +32,9 @@ var (
 var (
 	ErrPluginSyncPageReceiptNotFound = errors.New("plugin sync page receipt not found")
 	ErrPluginSyncRunNotFound         = errors.New("plugin sync run not found")
+	// ErrPluginSyncSessionNotActive is internal to the store port: guarded token
+	// rotation matched no row because the session is no longer ACTIVE/unexpired.
+	ErrPluginSyncSessionNotActive = errors.New("plugin sync session is not active")
 )
 
 // PluginSyncSession is one oj.plugin_sync_sessions row (token hash only).

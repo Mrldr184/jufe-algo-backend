@@ -213,7 +213,7 @@ func (f *prFixture) seedIdentity() {
 	from := f.window.Start
 	f.ids["alice"] = f.user("alice", "STUDENT", "ACTIVE", false, ptrStr("2026120001"), from.Add(time.Hour))
 	f.ids["bob"] = f.user("bob", "STUDENT", "ACTIVE", false, nil, from.Add(time.Hour))
-	f.ids["carol"] = f.user("carol", "STUDENT", "ACTIVE", false, nil, from.Add(time.Hour))
+	f.ids["carol"] = f.user("carol", "STUDENT", "ACTIVE", false, ptrStr("2026120003"), from.Add(time.Hour))
 	f.ids["teacher"] = f.user("teacher", "TEACHER", "ACTIVE", false, nil, from.Add(time.Hour))
 	f.ids["test"] = f.user("test", "STUDENT", "ACTIVE", true, nil, from.Add(time.Hour))
 	f.ids["disabled"] = f.user("disabled", "STUDENT", "DISABLED", false, nil, from.Add(time.Hour))

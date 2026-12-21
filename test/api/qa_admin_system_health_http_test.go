@@ -82,26 +82,13 @@ func TestAdminSystemHealthHTTP(t *testing.T) {
 		t.Fatalf("healthy server reported %+v", fromAdmin)
 	}
 
-	// 数据源新鲜度（《数据从哪里来》）：后台接口必须带 per-platform 状态；
-	// 未鉴权的 /healthz 不带这一段（它的 body 仍是 《用户与登录》 的五个字段）。
+	// 数据源新鲜度（《数据从哪里来》）：追加段只在有接线探测的平台时出现；
+	// AtCoder 改插件同步后无服务端探测源，后台接口与 /healthz 都不带 readings。
 	if len(fromHealthz.Sources) != 0 {
 		t.Fatalf("/healthz must not carry source readings: %+v", fromHealthz.Sources)
 	}
-	if len(fromAdmin.Sources) == 0 {
-		t.Fatal("admin health must carry per-platform source readings")
-	}
-	for _, source := range fromAdmin.Sources {
-		if source.Platform == "" {
-			t.Fatalf("source reading without a platform: %+v", source)
-		}
-		switch source.Status {
-		case "ok", "stale", "unknown":
-		default:
-			t.Fatalf("source %s status = %q, want ok/stale/unknown", source.Platform, source.Status)
-		}
-		if source.ConsecutiveEmpty < 0 {
-			t.Fatalf("source %s consecutive_empty = %d, want >= 0", source.Platform, source.ConsecutiveEmpty)
-		}
+	if len(fromAdmin.Sources) != 0 {
+		t.Fatalf("admin health must omit source readings when no probe is wired: %+v", fromAdmin.Sources)
 	}
 
 	// 非 ADMIN：学生与教师都 403（先在能力层拦住，再谈状态）。

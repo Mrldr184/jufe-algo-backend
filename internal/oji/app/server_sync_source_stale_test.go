@@ -135,13 +135,13 @@ func TestRunJobUnknownOrFailedCheckStillSyncs(t *testing.T) {
 func TestRunJobStalePlatformDoesNotHideOthers(t *testing.T) {
 	fetcher := &pipelineFetcher{platform: "CodeForces",
 		batch: batchOf("CodeForces", submission("305", "1700-A", "OK", 1_700_000_305))}
-	atcoderFetcher := &pipelineFetcher{platform: "AtCoder",
-		batch: batchOf("AtCoder", submission("901", "abc372_d", "AC", 1_700_000_901))}
-	gate := &staleAtCoderGate{}
+	nowcoderFetcher := &pipelineFetcher{platform: "NowCoder",
+		batch: batchOf("NowCoder", submission("901", "abc372_d", "AC", 1_700_000_901))}
+	gate := &staleNowCoderGate{}
 	rig := newPipelineRigWith(t, func(deps *app.ServerSyncDeps) { deps.Sources = gate },
-		fetcher, atcoderFetcher)
+		fetcher, nowcoderFetcher)
 	// 同一个用户的两个平台绑定：合并作业要跑完两者。
-	for _, platform := range []string{"CODEFORCES", "ATCODER"} {
+	for _, platform := range []string{"CODEFORCES", "NOWCODER"} {
 		rig.states.seed(rigUser, platform, strings.ToLower(platform)+"_handle", app.SyncState{
 			UserID: rigUser, Platform: platform, Mode: domain.SyncModeServer, Status: "IDLE",
 			Checkpoint: "100",
@@ -162,31 +162,31 @@ func TestRunJobStalePlatformDoesNotHideOthers(t *testing.T) {
 			finished.Status, derefString(finished.ErrorCode), derefString(finished.ErrorMessage), app.CodeSourceStale)
 	}
 	if len(fetcher.requests) != 1 || len(rig.ingest.calls) != 1 {
-		t.Fatalf("fetch=%d ingest=%d, want 1/1（CF 不受 AT 停更影响）",
+		t.Fatalf("fetch=%d ingest=%d, want 1/1（CF 不受牛客停更影响）",
 			len(fetcher.requests), len(rig.ingest.calls))
 	}
 	if len(rig.states.failed) != 1 {
-		t.Fatalf("failed states = %v, want only ATCODER", rig.states.failed)
+		t.Fatalf("failed states = %v, want only NOWCODER", rig.states.failed)
 	}
 	if len(rig.states.succeeded) != 1 {
 		t.Fatalf("succeeded states = %v, want only CODEFORCES", rig.states.succeeded)
 	}
 }
 
-// staleAtCoderGate reports stale for ATCODER and ok for everything else.
-type staleAtCoderGate struct{ calls int }
+// staleNowCoderGate reports stale for NOWCODER and ok for everything else.
+type staleNowCoderGate struct{ calls int }
 
-func (g *staleAtCoderGate) Check(_ context.Context, platform string) (domain.SourceHealth, error) {
+func (g *staleNowCoderGate) Check(_ context.Context, platform string) (domain.SourceHealth, error) {
 	g.calls++
 	status := domain.SourceStatusOK
-	if platform == "ATCODER" {
+	if platform == "NOWCODER" {
 		status = domain.SourceStatusStale
 	}
 	return domain.SourceHealth{Platform: platform, Status: status}, nil
 }
 
 // Refresh is the periodic sweep; not exercised here.
-func (g *staleAtCoderGate) Refresh(context.Context) (app.SourceRefreshReport, error) {
+func (g *staleNowCoderGate) Refresh(context.Context) (app.SourceRefreshReport, error) {
 	return app.SourceRefreshReport{}, nil
 }
 

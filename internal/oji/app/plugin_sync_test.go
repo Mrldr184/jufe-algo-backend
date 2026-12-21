@@ -100,8 +100,108 @@ func TestPluginSyncCreateIsIdempotentAndUsesBindingGeneration(t *testing.T) {
 	if second.Token == first.Token {
 		t.Fatal("replay must rotate the session token")
 	}
+	if second.Session.Status != domain.PluginSyncSessionActive || !second.Session.ExpiresAt.Equal(syncNow.Add(domain.PluginSessionTTL)) {
+		t.Fatalf("active replay grant = %+v, want ACTIVE session with extended TTL", second.Session)
+	}
 	if len(store.sessions) != 1 || len(store.runs) != 1 {
 		t.Fatalf("replay duplicated rows: sessions=%d runs=%d", len(store.sessions), len(store.runs))
+	}
+}
+
+// TestPluginSyncReplayTerminalReturnsStatusWithoutToken covers 终态重放自愈：DONE/TERMINATED
+// 不再被当成可续传 ACTIVE——不轮换 token、不续期、不新增 RUN，也不泄露出可用 token。
+func TestPluginSyncReplayTerminalReturnsStatusWithoutToken(t *testing.T) {
+	cases := []struct {
+		name       string
+		stored     string
+		wantStatus string
+		runStatus  string
+	}{
+		{"done", domain.PluginSyncSessionDone, domain.PluginSyncSessionDone, domain.PluginSyncRunSucceeded},
+		{"terminated", domain.PluginSyncSessionTerminated, domain.PluginSyncSessionTerminated, domain.PluginSyncRunTerminated},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			store := newFakeSyncStore()
+			session := syncSession("old-token", 2)
+			session.Status = tc.stored
+			session.RequestIDHash = domain.HashSecret("request-done-0001")
+			session.ExpiresAt = syncNow.Add(10 * time.Minute)
+			store.sessions[session.ID] = session
+			store.runs[session.ID] = app.PluginSyncRun{
+				ID: session.ID, AuthorizationID: syncAuthID, UserID: syncUserID, Platform: "LUOGU",
+				Status: tc.runStatus, RemoteCount: 100, FetchedCount: 50,
+			}
+			auth := &fakeSyncAuth{row: syncAuthorization()}
+			svc := newPluginSyncService(store, auth, &fakePageIngest{})
+			beforeToken := *session.TokenHash
+			grant, err := svc.Create(context.Background(), app.CreatePluginSyncSessionInput{
+				Token: "device-token", Platform: "LUOGU", RequestID: "request-done-0001", PerPage: 20, RemoteCount: 100,
+			})
+			if err != nil {
+				t.Fatalf("Create: %v", err)
+			}
+			if grant.Created || grant.Session.ID != session.ID {
+				t.Fatalf("grant = %+v, want replayed same session Created=false", grant)
+			}
+			if grant.Session.Status != tc.wantStatus {
+				t.Fatalf("grant status = %q, want %q", grant.Session.Status, tc.wantStatus)
+			}
+			if grant.Token != "" {
+				t.Fatalf("terminal replay leaked token %q, want empty", grant.Token)
+			}
+			if store.tokenUpdateCalls != 0 {
+				t.Fatalf("token update calls = %d, want 0 (terminal replay must not rotate)", store.tokenUpdateCalls)
+			}
+			stored := store.sessions[session.ID]
+			if stored.Status != tc.stored || !stored.ExpiresAt.Equal(session.ExpiresAt) || *stored.TokenHash != beforeToken {
+				t.Fatalf("stored session mutated on replay: %+v, want original status/expiry/token hash", stored)
+			}
+			if len(store.runs) != 1 || len(store.finishRunCalls) != 0 || len(store.finishSessionCalls) != 0 {
+				t.Fatalf("terminal replay touched runs: runs=%d finishRun=%v finishSession=%v",
+					len(store.runs), store.finishRunCalls, store.finishSessionCalls)
+			}
+			if grant.Limits != domain.LimitsFor("LUOGU") || grant.PageDelaySeconds != domain.PluginPageDelaySeconds {
+				t.Fatalf("grant limits/delay = %+v/%d", grant.Limits, grant.PageDelaySeconds)
+			}
+		})
+	}
+}
+
+// TestPluginSyncReplayExpiredActiveProjectsTerminated covers 过期但尚未被清理的 ACTIVE 会话：
+// 同 request_id 重放不得续期/轮换/插 RUN，对外按 TERMINATED 返回且 token 为空；行保持原样等清理。
+func TestPluginSyncReplayExpiredActiveProjectsTerminated(t *testing.T) {
+	store := newFakeSyncStore()
+	session := syncSession("old-token", 2)
+	session.ExpiresAt = syncNow.Add(-time.Second)
+	session.RequestIDHash = domain.HashSecret("request-expired-0001")
+	store.sessions[session.ID] = session
+	auth := &fakeSyncAuth{row: syncAuthorization()}
+	svc := newPluginSyncService(store, auth, &fakePageIngest{})
+	grant, err := svc.Create(context.Background(), app.CreatePluginSyncSessionInput{
+		Token: "device-token", Platform: "LUOGU", RequestID: "request-expired-0001", PerPage: 20, RemoteCount: 100,
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if grant.Created || grant.Session.ID != session.ID {
+		t.Fatalf("grant = %+v, want replayed same session Created=false", grant)
+	}
+	if grant.Session.Status != domain.PluginSyncSessionTerminated {
+		t.Fatalf("expired ACTIVE exposed as %q, want TERMINATED", grant.Session.Status)
+	}
+	if grant.Token != "" {
+		t.Fatalf("expired replay leaked token %q, want empty", grant.Token)
+	}
+	if store.tokenUpdateCalls != 0 {
+		t.Fatalf("token update calls = %d, want 0 (expired replay must not renew)", store.tokenUpdateCalls)
+	}
+	if len(store.runs) != 0 {
+		t.Fatalf("runs = %d, want 0 (expired replay must not insert RUN)", len(store.runs))
+	}
+	stored := store.sessions[session.ID]
+	if stored.Status != domain.PluginSyncSessionActive || !stored.ExpiresAt.Equal(session.ExpiresAt) {
+		t.Fatalf("stored expired session mutated: %+v, want original ACTIVE row for sweep", stored)
 	}
 }
 

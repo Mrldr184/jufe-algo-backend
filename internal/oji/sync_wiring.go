@@ -14,7 +14,6 @@ import (
 	"jufe-algo/internal/oji/app"
 	"jufe-algo/internal/oji/internal/calendar"
 	ojidomain "jufe-algo/internal/oji/internal/domain"
-	"jufe-algo/internal/oji/internal/fetch/atcoder"
 	"jufe-algo/internal/oji/internal/fetch/codeforces"
 	"jufe-algo/internal/oji/internal/fetch/leetcode"
 	"jufe-algo/internal/oji/internal/fetch/nowcoder"
@@ -26,13 +25,12 @@ import (
 )
 
 // ServerFetchers returns every platform fetcher the server can scrape (《用户与登录》:
-// CF / AtCoder / NowCoder / LeetCode). Order is stable so tests can assert the set;
-// the pipeline indexes it by platform code, so adding one here is the only wiring a
-// new fetcher needs.
+// CF / NowCoder / LeetCode); AtCoder is browser-plugin synced like LUOGU/QOJ.
+// Order is stable so tests can assert the set; the pipeline indexes it by platform
+// code, so adding one here is the only wiring a new fetcher needs.
 func ServerFetchers() []app.PlatformFetcher {
 	return []app.PlatformFetcher{
 		codeforces.New(),
-		atcoder.New(),
 		nowcoder.New(),
 		leetcode.New(),
 	}
@@ -71,10 +69,11 @@ func NewServerSync(database *db.DB, ingest app.OJDIngest, enqueuer app.SyncEnque
 }
 
 // ServerSourceProbes returns the platforms whose upstream freshness the pipeline probes
-// (《数据从哪里来》). Only AtCoder exposes an anonymous site-wide window today (kenkoooo
-// mirror); adding a platform is one entry here, the gate itself is platform-agnostic.
+// (《数据从哪里来》). Only a server-scraped platform exposing an anonymous site-wide
+// window belongs here; AtCoder moved to plugin sync and the remaining server platforms
+// expose no such window, so the set is empty. The gate stays platform-agnostic.
 func ServerSourceProbes() []app.SourceProbe {
-	return []app.SourceProbe{atcoder.New()}
+	return nil
 }
 
 // NewSourceHealthReader builds the read-only freshness view the ADMIN health snapshot

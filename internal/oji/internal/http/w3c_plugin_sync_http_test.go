@@ -95,6 +95,53 @@ func TestW3CCreateSessionHTTP201AndReplay200(t *testing.T) {
 	}
 }
 
+// TestW3CReplayTerminalStatusAndEmptyTokenOnTheWire（public.yaml PluginSyncSession）
+//
+// 终态重放返回 200：status 映射真实终态（DONE/TERMINATED），session_token 为空串且不带
+// Location；契约 schema 必须接受该响应（status 为必填枚举）。
+func TestW3CReplayTerminalStatusAndEmptyTokenOnTheWire(t *testing.T) {
+	for _, status := range []string{"DONE", "TERMINATED"} {
+		t.Run(status, func(t *testing.T) {
+			grant := sessionGrant(false, w3cSessionID, "")
+			grant.Session.Status = status
+			fake := &fakeSyncUseCase{createGrant: grant}
+			server := newHTTPHarness(t, fake)
+			result := request(t, server, http.MethodPost, "/api/plugin/sync-sessions", w3cCreateBody(),
+				w3cSyncHeaders("device-token-plain"))
+			if result.Status != http.StatusOK {
+				t.Fatalf("terminal replay status = %d，want 200；body=%s", result.Status, result.Body)
+			}
+			assertJSONContract(t, result, opCreateSession)
+			body := decodeObject(t, result)
+			if body["status"] != status {
+				t.Fatalf("status = %v，want %s", body["status"], status)
+			}
+			if token, ok := body["session_token"].(string); !ok || token != "" {
+				t.Fatalf("terminal replay session_token = %v，want empty string（不泄露有效 token）", body["session_token"])
+			}
+			if location := result.Header.Get("Location"); location != "" {
+				t.Fatalf("terminal replay must not carry Location，got %q", location)
+			}
+		})
+	}
+}
+
+// TestW3CCreateSessionAcceptsAtCoderPlatform covers 契约 PluginPlatform 增加 ATCODER 后
+// 公开创建接口可提交 AtCoder（并原样传给用例）。
+func TestW3CCreateSessionAcceptsAtCoderPlatform(t *testing.T) {
+	fake := &fakeSyncUseCase{createGrant: sessionGrant(true, w3cSessionID, w3cDeviceToken)}
+	server := newHTTPHarness(t, fake)
+	body := map[string]any{"platform": "ATCODER", "request_id": "request-atcoder-0001", "per_page": 100, "remote_count": 3}
+	result := request(t, server, http.MethodPost, "/api/plugin/sync-sessions", body, w3cSyncHeaders("device-token-plain"))
+	if result.Status != http.StatusCreated {
+		t.Fatalf("atcoder create status = %d，want 201；body=%s", result.Status, result.Body)
+	}
+	assertJSONContract(t, result, opCreateSession)
+	if len(fake.createCalls) != 1 || fake.createCalls[0].Platform != "ATCODER" || fake.createCalls[0].PerPage != 100 {
+		t.Fatalf("create input = %+v，want ATCODER/per_page=100", fake.createCalls)
+	}
+}
+
 // TestW3CNoCookieFallback（《数据从哪里来》：/api/plugin/* 不读 Cookie）
 //
 // 带合法 Session Cookie、但不带插件 Header 时绝不能回落到 Cookie 身份：

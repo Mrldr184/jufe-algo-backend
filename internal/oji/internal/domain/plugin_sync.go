@@ -26,6 +26,10 @@ const (
 	PluginQOJPerPage    = 100
 	PluginQOJMaxPages   = 200
 	PluginQOJMaxRecords = 20000
+
+	PluginAtCoderPerPage    = 100
+	PluginAtCoderMaxPages   = 2000
+	PluginAtCoderMaxRecords = 200000
 )
 
 const (

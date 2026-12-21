@@ -115,13 +115,15 @@ func (r *PluginSyncRepo) GetActiveSession(ctx context.Context, authorizationID, 
 	return pluginSyncSessionFromRow(row), nil
 }
 
-// UpdateSessionToken rotates the session token hash and extends the TTL.
+// UpdateSessionToken rotates the session token hash and extends the TTL; the
+// guarded statement only touches ACTIVE, unexpired sessions, so a lost race
+// (session became terminal or expired) reports ErrPluginSyncSessionNotActive.
 func (r *PluginSyncRepo) UpdateSessionToken(ctx context.Context, id, tokenHash string, expiresAt time.Time) (app.PluginSyncSession, error) {
 	row, err := r.queriesFor(ctx).UpdatePluginSyncSessionToken(ctx, ojirepo.UpdatePluginSyncSessionTokenParams{
 		ID: uuidValue(id), TokenHash: optionalText(&tokenHash), ExpiresAt: expiresAt,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return app.PluginSyncSession{}, app.ErrPluginSyncSessionNotFound
+		return app.PluginSyncSession{}, app.ErrPluginSyncSessionNotActive
 	}
 	if err != nil {
 		return app.PluginSyncSession{}, fmt.Errorf("oji: update plugin sync session token: %w", err)

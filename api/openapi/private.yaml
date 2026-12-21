@@ -1353,7 +1353,7 @@ paths:
       tags: [oj-accounts]
       summary: 绑定 OJ 账号
       description: |
-        创建绑定 + sync_states（IDLE；SERVER 平台需服务端可抓，LUOGU/QOJ 为 PLUGIN）。
+        创建绑定 + sync_states（IDLE；SERVER 平台需服务端可抓，LUOGU/QOJ/ATCODER 为 PLUGIN）。
         唯一约束：(user_id, platform) 与 (platform, lower(username))，冲突返回 409。教师角色返回 403。
       parameters:
         - $ref: './components/security.yaml#/parameters/CsrfToken'
@@ -5562,7 +5562,7 @@ components:
           maxLength: 64
           description: |
             失败原因稳定机器码（成功为 null）。抓取失败按语义分类，不解析文案：
-            FETCHER_UNAVAILABLE=抓取器未接入；SYNC_MODE_PLUGIN=该平台只走插件同步；
+            FETCHER_UNAVAILABLE=抓取器未接入；SYNC_MODE_PLUGIN=该平台只走插件同步（洛谷/QOJ/AtCoder）；
             ACCOUNT_UNBOUND=绑定已被解绑；BINDING_CHANGED=抓取期间换绑；
             SYNC_JOB_STATE_CHANGED=作业状态已变化；SYNC_JOB_EXPIRED=作业超时被回收；
             SOURCE_STALE=上游数据源停更；FETCH_TIMEOUT=超时/取消；

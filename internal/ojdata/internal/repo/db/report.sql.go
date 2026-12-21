@@ -537,9 +537,9 @@ func (q *Queries) ReportPlatformCounts(ctx context.Context, arg ReportPlatformCo
 }
 
 const reportRanking = `-- name: ReportRanking :many
-WITH eligible AS (SELECT u.id, u.name FROM iam.users u WHERE u.deleted_at IS NULL AND u.status = 'ACTIVE' AND u.role <> 'TEACHER' AND u.is_test = false),
+WITH eligible AS (SELECT u.id, u.name, u.student_id FROM iam.users u WHERE u.deleted_at IS NULL AND u.status = 'ACTIVE' AND u.role <> 'TEACHER' AND u.is_test = false),
 hist AS (SELECT s.user_id, max(s.submitted_at) AS last_submit FROM ojdata.submissions s GROUP BY s.user_id)
-SELECT u.id::text AS user_id, u.name, COALESCE(c.name, '')::text AS admin_class,
+SELECT u.id::text AS user_id, u.name, COALESCE(u.student_id::text, '')::text AS student_id, COALESCE(c.name, '')::text AS admin_class,
     count(s.id)::bigint AS submits, count(s.id) FILTER (WHERE s.verdict = 'AC')::bigint AS ac_submits,
     count(DISTINCT (s.platform, s.problem_key)) FILTER (WHERE s.verdict = 'AC')::bigint AS solved_pairs,
     count(DISTINCT (s.submitted_at AT TIME ZONE 'Asia/Shanghai')::date)::bigint AS active_days,
@@ -548,7 +548,7 @@ FROM eligible u LEFT JOIN org.memberships m ON m.user_id = u.id
 LEFT JOIN org.classes c ON c.id = m.admin_class_id
 LEFT JOIN hist h ON h.user_id = u.id
 LEFT JOIN ojdata.submissions s ON s.user_id = u.id AND s.submitted_at >= $1::timestamptz AND s.submitted_at < $2::timestamptz
-GROUP BY u.id, u.name, c.name, h.last_submit ORDER BY u.id
+GROUP BY u.id, u.name, u.student_id, c.name, h.last_submit ORDER BY u.id
 `
 
 type ReportRankingParams struct {
@@ -559,6 +559,7 @@ type ReportRankingParams struct {
 type ReportRankingRow struct {
 	UserID      string    `json:"user_id"`
 	Name        string    `json:"name"`
+	StudentID   string    `json:"student_id"`
 	AdminClass  string    `json:"admin_class"`
 	Submits     int64     `json:"submits"`
 	AcSubmits   int64     `json:"ac_submits"`
@@ -579,6 +580,7 @@ func (q *Queries) ReportRanking(ctx context.Context, arg ReportRankingParams) ([
 		if err := rows.Scan(
 			&i.UserID,
 			&i.Name,
+			&i.StudentID,
 			&i.AdminClass,
 			&i.Submits,
 			&i.AcSubmits,

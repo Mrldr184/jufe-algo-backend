@@ -105,13 +105,16 @@ func (e PluginClaimResponseChallengeMethod) Valid() bool {
 
 // Defines values for PluginPlatform.
 const (
-	LUOGU PluginPlatform = "LUOGU"
-	QOJ   PluginPlatform = "QOJ"
+	ATCODER PluginPlatform = "ATCODER"
+	LUOGU   PluginPlatform = "LUOGU"
+	QOJ     PluginPlatform = "QOJ"
 )
 
 // Valid indicates whether the value is a known member of the PluginPlatform enum.
 func (e PluginPlatform) Valid() bool {
 	switch e {
+	case ATCODER:
+		return true
 	case LUOGU:
 		return true
 	case QOJ:
@@ -121,15 +124,15 @@ func (e PluginPlatform) Valid() bool {
 	}
 }
 
-// Defines values for PluginSyncSessionStatus2.
+// Defines values for PluginSyncSessionStatus.
 const (
-	ACTIVE     PluginSyncSessionStatus2 = "ACTIVE"
-	DONE       PluginSyncSessionStatus2 = "DONE"
-	TERMINATED PluginSyncSessionStatus2 = "TERMINATED"
+	ACTIVE     PluginSyncSessionStatus = "ACTIVE"
+	DONE       PluginSyncSessionStatus = "DONE"
+	TERMINATED PluginSyncSessionStatus = "TERMINATED"
 )
 
-// Valid indicates whether the value is a known member of the PluginSyncSessionStatus2 enum.
-func (e PluginSyncSessionStatus2) Valid() bool {
+// Valid indicates whether the value is a known member of the PluginSyncSessionStatus enum.
+func (e PluginSyncSessionStatus) Valid() bool {
 	switch e {
 	case ACTIVE:
 		return true
@@ -268,12 +271,12 @@ type PluginClaimResponse struct {
 // PluginClaimResponseChallengeMethod PKCE 方法固定 S256。
 type PluginClaimResponseChallengeMethod string
 
-// PluginPlatform 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ 服务端抓取已硬禁用）。
+// PluginPlatform 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ/AtCoder，均不走服务端抓取）。平台词表按设计可增长，新增平台不算破坏性变更。
 //
 // Example: LUOGU
 type PluginPlatform string
 
-// PluginSyncLimits 会话硬上限（按平台：洛谷 500 页/10000 条；QOJ 200 页/20000 条）。
+// PluginSyncLimits 会话硬上限（按平台：洛谷 500 页/10000 条；QOJ 200 页/20000 条；AtCoder 2000 页/200000 条）。
 type PluginSyncLimits struct {
 	MaxPages   int `json:"max_pages"`
 	MaxRecords int `json:"max_records"`
@@ -324,28 +327,33 @@ type PluginSyncRecord struct {
 	Verdict Verdict `json:"verdict"`
 }
 
-// PluginSyncSession 会话创建/恢复结果。
+// PluginSyncSession 会话创建/恢复结果。ACTIVE 且本次签发/轮换 token 时 session_token 非空；终态或过期重放时 status 为 DONE/TERMINATED、session_token 为空串且不再续期。
 type PluginSyncSession struct {
 	ExpectedPage int       `json:"expected_page"`
 	ExpiresAt    time.Time `json:"expires_at"`
 
-	// Limits 会话硬上限（按平台：洛谷 500 页/10000 条；QOJ 200 页/20000 条）。
+	// Limits 会话硬上限（按平台：洛谷 500 页/10000 条；QOJ 200 页/20000 条；AtCoder 2000 页/200000 条）。
 	Limits PluginSyncLimits `json:"limits"`
 
 	// PageDelaySeconds 建议的页间延迟（旧脚本据此节流）。
 	PageDelaySeconds int                `json:"page_delay_seconds"`
 	SessionId        openapi_types.UUID `json:"session_id"`
 
-	// SessionToken 会话 token（仅本次返回；后续分页/状态请求放 X-Plugin-Session-Token）。
+	// SessionToken 会话 token（仅本次签发/轮换时返回；终态或过期重放为空串；后续分页/状态请求放 X-Plugin-Session-Token）。
 	SessionToken *string `json:"session_token,omitempty"`
+
+	// Status 插件同步会话状态（会话表由插件同步作业维护，PG 30min TTL；不进 oj schema 的 CHECK，属运行态）。已过期的 ACTIVE 在创建重放响应中按 TERMINATED 暴露。
+	//
+	// Example: ACTIVE
+	Status PluginSyncSessionStatus `json:"status"`
 }
 
 // PluginSyncSessionCreateRequest 创建/恢复同步会话请求。
 type PluginSyncSessionCreateRequest struct {
-	// PerPage 每页条数（洛谷 ≤20；QOJ ≤100）。
+	// PerPage 每页条数（洛谷 ≤20；QOJ/AtCoder ≤100）。
 	PerPage int `json:"per_page"`
 
-	// Platform 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ 服务端抓取已硬禁用）。
+	// Platform 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ/AtCoder，均不走服务端抓取）。平台词表按设计可增长，新增平台不算破坏性变更。
 	//
 	// Example: LUOGU
 	Platform PluginPlatform `json:"platform"`
@@ -357,8 +365,8 @@ type PluginSyncSessionCreateRequest struct {
 	RequestId string `json:"request_id"`
 }
 
-// PluginSyncSessionStatus 会话状态（完成后可幂等读取）。
-type PluginSyncSessionStatus struct {
+// PluginSyncSessionState 会话状态（完成后可幂等读取）。
+type PluginSyncSessionState struct {
 	Checkpoint    *string   `json:"checkpoint"`
 	Completed     bool      `json:"completed"`
 	ExpectedPage  int       `json:"expected_page"`
@@ -366,23 +374,23 @@ type PluginSyncSessionStatus struct {
 	LastError     *string   `json:"last_error"`
 	PagesReceived int       `json:"pages_received"`
 
-	// Platform 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ 服务端抓取已硬禁用）。
+	// Platform 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ/AtCoder，均不走服务端抓取）。平台词表按设计可增长，新增平台不算破坏性变更。
 	//
 	// Example: LUOGU
 	Platform        PluginPlatform     `json:"platform"`
 	RecordsReceived int                `json:"records_received"`
 	SessionId       openapi_types.UUID `json:"session_id"`
 
-	// Status 插件同步会话状态（会话表由插件同步作业维护，PG 30min TTL；不进 oj schema 的 CHECK，属运行态）。
+	// Status 插件同步会话状态（会话表由插件同步作业维护，PG 30min TTL；不进 oj schema 的 CHECK，属运行态）。已过期的 ACTIVE 在创建重放响应中按 TERMINATED 暴露。
 	//
 	// Example: ACTIVE
-	Status PluginSyncSessionStatus2 `json:"status"`
+	Status PluginSyncSessionStatus `json:"status"`
 }
 
-// PluginSyncSessionStatus2 插件同步会话状态（会话表由插件同步作业维护，PG 30min TTL；不进 oj schema 的 CHECK，属运行态）。
+// PluginSyncSessionStatus 插件同步会话状态（会话表由插件同步作业维护，PG 30min TTL；不进 oj schema 的 CHECK，属运行态）。已过期的 ACTIVE 在创建重放响应中按 TERMINATED 暴露。
 //
 // Example: ACTIVE
-type PluginSyncSessionStatus2 string
+type PluginSyncSessionStatus string
 
 // PluginTokenRequest code + PKCE verifier 交换 device token。
 type PluginTokenRequest struct {
@@ -1936,7 +1944,7 @@ type GetPluginSyncSessionResponseObject interface {
 	VisitGetPluginSyncSessionResponse(w http.ResponseWriter) error
 }
 
-type GetPluginSyncSession200JSONResponse PluginSyncSessionStatus
+type GetPluginSyncSession200JSONResponse PluginSyncSessionState
 
 func (response GetPluginSyncSession200JSONResponse) VisitGetPluginSyncSessionResponse(w http.ResponseWriter) error {
 
