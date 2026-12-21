@@ -3085,7 +3085,7 @@ type PluginAuthorization struct {
 	Id            openapi_types.UUID `json:"id"`
 	LastUsedAt    *time.Time         `json:"last_used_at"`
 
-	// Platform 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ/AtCoder，均不走服务端抓取）。
+	// Platform 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ/AtCoder，均不走服务端抓取）。平台词表按设计可增长，新增平台不算破坏性变更。
 	//
 	// Example: LUOGU
 	Platform    PluginPlatform `json:"platform"`
@@ -3111,7 +3111,7 @@ type PluginAuthorizationCreateRequest struct {
 	// CodeChallenge PKCE S256 challenge（43 字符 base64url；verifier 由发起方生成并自行保存，token 交换时校验）。
 	CodeChallenge string `json:"code_challenge"`
 
-	// Platform 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ/AtCoder，均不走服务端抓取）。
+	// Platform 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ/AtCoder，均不走服务端抓取）。平台词表按设计可增长，新增平台不算破坏性变更。
 	//
 	// Example: LUOGU
 	Platform PluginPlatform `json:"platform"`
@@ -3129,7 +3129,7 @@ type PluginAuthorizationGrant struct {
 	ClaimCodeExpiresAt time.Time          `json:"claim_code_expires_at"`
 	Id                 openapi_types.UUID `json:"id"`
 
-	// Platform 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ/AtCoder，均不走服务端抓取）。
+	// Platform 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ/AtCoder，均不走服务端抓取）。平台词表按设计可增长，新增平台不算破坏性变更。
 	//
 	// Example: LUOGU
 	Platform PluginPlatform `json:"platform"`
@@ -3145,7 +3145,7 @@ type PluginAuthorizationsResponse struct {
 	Items []PluginAuthorization `json:"items"`
 }
 
-// PluginPlatform 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ/AtCoder，均不走服务端抓取）。
+// PluginPlatform 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ/AtCoder，均不走服务端抓取）。平台词表按设计可增长，新增平台不算破坏性变更。
 //
 // Example: LUOGU
 type PluginPlatform string

@@ -124,15 +124,15 @@ func (e PluginPlatform) Valid() bool {
 	}
 }
 
-// Defines values for PluginSyncSessionStatus2.
+// Defines values for PluginSyncSessionStatus.
 const (
-	ACTIVE     PluginSyncSessionStatus2 = "ACTIVE"
-	DONE       PluginSyncSessionStatus2 = "DONE"
-	TERMINATED PluginSyncSessionStatus2 = "TERMINATED"
+	ACTIVE     PluginSyncSessionStatus = "ACTIVE"
+	DONE       PluginSyncSessionStatus = "DONE"
+	TERMINATED PluginSyncSessionStatus = "TERMINATED"
 )
 
-// Valid indicates whether the value is a known member of the PluginSyncSessionStatus2 enum.
-func (e PluginSyncSessionStatus2) Valid() bool {
+// Valid indicates whether the value is a known member of the PluginSyncSessionStatus enum.
+func (e PluginSyncSessionStatus) Valid() bool {
 	switch e {
 	case ACTIVE:
 		return true
@@ -271,7 +271,7 @@ type PluginClaimResponse struct {
 // PluginClaimResponseChallengeMethod PKCE 方法固定 S256。
 type PluginClaimResponseChallengeMethod string
 
-// PluginPlatform 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ/AtCoder，均不走服务端抓取）。
+// PluginPlatform 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ/AtCoder，均不走服务端抓取）。平台词表按设计可增长，新增平台不算破坏性变更。
 //
 // Example: LUOGU
 type PluginPlatform string
@@ -345,7 +345,7 @@ type PluginSyncSession struct {
 	// Status 插件同步会话状态（会话表由插件同步作业维护，PG 30min TTL；不进 oj schema 的 CHECK，属运行态）。已过期的 ACTIVE 在创建重放响应中按 TERMINATED 暴露。
 	//
 	// Example: ACTIVE
-	Status PluginSyncSessionStatus2 `json:"status"`
+	Status PluginSyncSessionStatus `json:"status"`
 }
 
 // PluginSyncSessionCreateRequest 创建/恢复同步会话请求。
@@ -353,7 +353,7 @@ type PluginSyncSessionCreateRequest struct {
 	// PerPage 每页条数（洛谷 ≤20；QOJ/AtCoder ≤100）。
 	PerPage int `json:"per_page"`
 
-	// Platform 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ/AtCoder，均不走服务端抓取）。
+	// Platform 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ/AtCoder，均不走服务端抓取）。平台词表按设计可增长，新增平台不算破坏性变更。
 	//
 	// Example: LUOGU
 	Platform PluginPlatform `json:"platform"`
@@ -365,8 +365,8 @@ type PluginSyncSessionCreateRequest struct {
 	RequestId string `json:"request_id"`
 }
 
-// PluginSyncSessionStatus 会话状态（完成后可幂等读取）。
-type PluginSyncSessionStatus struct {
+// PluginSyncSessionState 会话状态（完成后可幂等读取）。
+type PluginSyncSessionState struct {
 	Checkpoint    *string   `json:"checkpoint"`
 	Completed     bool      `json:"completed"`
 	ExpectedPage  int       `json:"expected_page"`
@@ -374,7 +374,7 @@ type PluginSyncSessionStatus struct {
 	LastError     *string   `json:"last_error"`
 	PagesReceived int       `json:"pages_received"`
 
-	// Platform 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ/AtCoder，均不走服务端抓取）。
+	// Platform 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ/AtCoder，均不走服务端抓取）。平台词表按设计可增长，新增平台不算破坏性变更。
 	//
 	// Example: LUOGU
 	Platform        PluginPlatform     `json:"platform"`
@@ -384,13 +384,13 @@ type PluginSyncSessionStatus struct {
 	// Status 插件同步会话状态（会话表由插件同步作业维护，PG 30min TTL；不进 oj schema 的 CHECK，属运行态）。已过期的 ACTIVE 在创建重放响应中按 TERMINATED 暴露。
 	//
 	// Example: ACTIVE
-	Status PluginSyncSessionStatus2 `json:"status"`
+	Status PluginSyncSessionStatus `json:"status"`
 }
 
-// PluginSyncSessionStatus2 插件同步会话状态（会话表由插件同步作业维护，PG 30min TTL；不进 oj schema 的 CHECK，属运行态）。已过期的 ACTIVE 在创建重放响应中按 TERMINATED 暴露。
+// PluginSyncSessionStatus 插件同步会话状态（会话表由插件同步作业维护，PG 30min TTL；不进 oj schema 的 CHECK，属运行态）。已过期的 ACTIVE 在创建重放响应中按 TERMINATED 暴露。
 //
 // Example: ACTIVE
-type PluginSyncSessionStatus2 string
+type PluginSyncSessionStatus string
 
 // PluginTokenRequest code + PKCE verifier 交换 device token。
 type PluginTokenRequest struct {
@@ -1944,7 +1944,7 @@ type GetPluginSyncSessionResponseObject interface {
 	VisitGetPluginSyncSessionResponse(w http.ResponseWriter) error
 }
 
-type GetPluginSyncSession200JSONResponse PluginSyncSessionStatus
+type GetPluginSyncSession200JSONResponse PluginSyncSessionState
 
 func (response GetPluginSyncSession200JSONResponse) VisitGetPluginSyncSessionResponse(w http.ResponseWriter) error {
 

@@ -1,0 +1,4 @@
+# Grow-only OpenAPI component schemas (one schema name per line).
+# These names are stripped from both PR base and head bundles before oasdiff.
+# Keep values in sync with the schema enum; contract tests lock the generated sets.
+PluginPlatform

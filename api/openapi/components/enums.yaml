@@ -197,8 +197,9 @@ PluginAuthorizationStatus:
 
 PluginPlatform:
   type: string
-  description: 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ/AtCoder，均不走服务端抓取）。
+  description: 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ/AtCoder，均不走服务端抓取）。平台词表按设计可增长，新增平台不算破坏性变更。
   enum: [LUOGU, QOJ, ATCODER]
+  x-extensible-enum: [LUOGU, QOJ, ATCODER]
   example: LUOGU
 
 PluginSyncSessionStatus:

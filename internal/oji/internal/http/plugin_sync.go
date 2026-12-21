@@ -97,7 +97,7 @@ func pluginSyncSessionJSON(grant app.PluginSyncSessionGrant) publicapi.PluginSyn
 	limits := grant.Limits
 	return publicapi.PluginSyncSession{
 		SessionId:        openapi_types.UUID(mustUUID(session.ID)),
-		Status:           publicapi.PluginSyncSessionStatus2(session.Status),
+		Status:           publicapi.PluginSyncSessionStatus(session.Status),
 		SessionToken:     &token,
 		ExpectedPage:     session.ExpectedPage,
 		PageDelaySeconds: grant.PageDelaySeconds,
@@ -117,12 +117,12 @@ func pluginSyncPageReceiptJSON(result app.PluginSyncPageResult) publicapi.Plugin
 	}
 }
 
-// pluginSyncStatusJSON maps the status projection onto PluginSyncSessionStatus.
-func pluginSyncStatusJSON(status app.PluginSyncStatus) publicapi.PluginSyncSessionStatus {
-	return publicapi.PluginSyncSessionStatus{
+// pluginSyncStatusJSON maps the status projection onto PluginSyncSessionState.
+func pluginSyncStatusJSON(status app.PluginSyncStatus) publicapi.PluginSyncSessionState {
+	return publicapi.PluginSyncSessionState{
 		SessionId:       openapi_types.UUID(mustUUID(status.SessionID)),
 		Platform:        publicapi.PluginPlatform(status.Platform),
-		Status:          publicapi.PluginSyncSessionStatus2(status.Status),
+		Status:          publicapi.PluginSyncSessionStatus(status.Status),
 		PagesReceived:   int(status.PagesReceived),
 		RecordsReceived: int(status.RecordsReceived),
 		ExpectedPage:    status.ExpectedPage,

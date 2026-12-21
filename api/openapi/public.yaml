@@ -433,7 +433,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PluginSyncSessionStatus'
+                $ref: '#/components/schemas/PluginSyncSessionState'
         '400':
           $ref: './components/errors.yaml#/responses/BadRequest'
         '401':
@@ -822,7 +822,7 @@ components:
         checkpoint:
           type: [string, 'null']
           maxLength: 128
-    PluginSyncSessionStatus:
+    PluginSyncSessionState:
       type: object
       description: 会话状态（完成后可幂等读取）。
       required: [session_id, platform, status, pages_received, records_received, expected_page, completed, expires_at]
