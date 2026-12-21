@@ -133,11 +133,11 @@ func TestW3CValidateRecordRequiredFields(t *testing.T) {
 }
 
 // TestW3CPlatformCapabilityAndLimits（《用户与登录》；《数据从哪里来》；《数据长什么样》 CHECK）
-// 平台事实：CF/AT/NC/LC 服务端抓；洛谷/QOJ 仅插件；上限按平台硬编码。
+// 平台事实：CF/NC/LC 服务端抓；洛谷/QOJ/AtCoder 仅插件；上限按平台硬编码。
 func TestW3CPlatformCapabilityAndLimits(t *testing.T) {
 	t.Parallel()
 	serverSync := map[string]bool{
-		"CODEFORCES": true, "ATCODER": true, "NOWCODER": true, "LEETCODE": true,
+		"CODEFORCES": true, "ATCODER": false, "NOWCODER": true, "LEETCODE": true,
 		"LUOGU": false, "QOJ": false,
 	}
 	for platform, want := range serverSync {
@@ -167,6 +167,20 @@ func TestW3CPlatformCapabilityAndLimits(t *testing.T) {
 	if qoj != (domain.SyncLimits{PerPage: 100, MaxPages: 200, MaxRecords: 20000}) {
 		t.Fatalf("QOJ limits = %+v，want 100/200/20000（大小写不敏感）", qoj)
 	}
+	atcoder := domain.LimitsFor("atcoder")
+	if atcoder != (domain.SyncLimits{PerPage: 100, MaxPages: 2000, MaxRecords: 200000}) {
+		t.Fatalf("ATCODER limits = %+v，want 100/2000/200000（大小写不敏感）", atcoder)
+	}
+	for _, platform := range []string{"LUOGU", "QOJ", "ATCODER", "atcoder"} {
+		if err := domain.ValidatePluginPlatform(platform); err != nil {
+			t.Fatalf("ValidatePluginPlatform(%s) = %v，want nil", platform, err)
+		}
+	}
+	for _, platform := range []string{"CODEFORCES", "NOWCODER", "LEETCODE"} {
+		if err := domain.ValidatePluginPlatform(platform); err == nil {
+			t.Fatalf("ValidatePluginPlatform(%s) = nil，want rejected（非插件平台）", platform)
+		}
+	}
 	cases := []struct {
 		platform string
 		perPage  int
@@ -174,6 +188,7 @@ func TestW3CPlatformCapabilityAndLimits(t *testing.T) {
 	}{
 		{"LUOGU", 1, true}, {"LUOGU", 20, true}, {"LUOGU", 21, false}, {"LUOGU", 0, false},
 		{"QOJ", 100, true}, {"QOJ", 101, false},
+		{"ATCODER", 100, true}, {"ATCODER", 101, false}, {"ATCODER", 0, false},
 	}
 	for _, tc := range cases {
 		err := domain.ValidatePerPage(tc.platform, tc.perPage)

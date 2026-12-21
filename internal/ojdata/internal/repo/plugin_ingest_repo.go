@@ -46,6 +46,24 @@ func (r *Repo) InsertSubmissionReturning(ctx context.Context, userID string, sub
 	return true, nil
 }
 
+// CorrectPluginSubmission fixes an existing UNKNOWN submission to a terminal verdict
+// and fills blank problem_name/language. The SQL guards verdict = 'UNKNOWN' and the
+// incoming terminal value, so terminal rows are never overwritten and replays no-op.
+func (r *Repo) CorrectPluginSubmission(ctx context.Context, userID string, sub app.NewSubmission) error {
+	uid, err := uuid.Parse(userID)
+	if err != nil {
+		return domain.ErrSubmissionNotFound
+	}
+	err = r.queriesFor(ctx).CorrectPluginSubmission(ctx, ojdatarepo.CorrectPluginSubmissionParams{
+		Verdict: sub.Verdict, ProblemName: sub.ProblemName, Language: sub.Language,
+		UserID: uid, Platform: sub.Platform, ExternalSubmitID: sub.ExternalSubmitID,
+	})
+	if err != nil {
+		return fmt.Errorf("ojdata: correct plugin submission: %w", err)
+	}
+	return nil
+}
+
 // UpdatePluginSubmissionLanguage corrects only the language of an existing submission
 // (plugin page resync inside the bounded backfill window). The SQL skips rows whose
 // language already matches, so repeated syncs are no-ops.

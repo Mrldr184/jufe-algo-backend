@@ -85,12 +85,13 @@ WHERE id = $1 AND status = 'RUNNING'
 RETURNING *;
 
 -- name: UpdatePluginSyncSessionToken :one
--- start 重放/恢复：轮换 session token（只存 sha256 hex）并续期；不改变进度与终态。
+-- start 重放/恢复：只对仍 ACTIVE 且未过期的会话轮换 session token（只存 sha256 hex）并续期；
+-- 不改变进度与终态。终态/已过期会话返回 0 行，调用方按终态重放处理（不续期、不轮换）。
 UPDATE oj.plugin_sync_sessions
 SET token_hash = $2,
     expires_at = $3,
     last_progress_at = now()
-WHERE id = $1
+WHERE id = $1 AND status = 'ACTIVE' AND expires_at > now()
 RETURNING *;
 
 -- name: TouchPluginSyncSessionProgress :one

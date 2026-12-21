@@ -196,9 +196,9 @@ func TestUserEmailRemoved(t *testing.T) {
 	}
 }
 
-// TestPluginAuthorizationPlatformCheckIsSubset covers 07:202: plugin_authorizations is
-// restricted to the two plugin platforms (LUOGU, QOJ) — the W0-05 M2 platform CHECKs
-// on other tables must not have widened this one.
+// TestPluginAuthorizationPlatformCheckIsSubset covers plugin_authorizations restricted
+// to the plugin platforms (LUOGU, QOJ, ATCODER) — the server-scrape platforms keep
+// their own CHECKs and must not have widened this one.
 func TestPluginAuthorizationPlatformCheckIsSubset(t *testing.T) {
 	conn := connect(t, migratedDSN(t))
 	var definition string
@@ -212,12 +212,12 @@ func TestPluginAuthorizationPlatformCheckIsSubset(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read plugin_authorizations platform CHECK: %v", err)
 	}
-	if !strings.Contains(definition, "LUOGU") || !strings.Contains(definition, "QOJ") {
-		t.Fatalf("platform CHECK must allow LUOGU and QOJ (07:202), got %q", definition)
+	if !strings.Contains(definition, "LUOGU") || !strings.Contains(definition, "QOJ") || !strings.Contains(definition, "ATCODER") {
+		t.Fatalf("platform CHECK must allow LUOGU, QOJ and ATCODER, got %q", definition)
 	}
-	for _, wider := range []string{"CODEFORCES", "ATCODER", "NOWCODER", "LEETCODE"} {
+	for _, wider := range []string{"CODEFORCES", "NOWCODER", "LEETCODE"} {
 		if strings.Contains(definition, wider) {
-			t.Fatalf("platform CHECK must stay a LUOGU/QOJ subset (07:202), but allows %s: %q", wider, definition)
+			t.Fatalf("platform CHECK must stay a plugin-platform subset, but allows %s: %q", wider, definition)
 		}
 	}
 }

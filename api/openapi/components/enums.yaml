@@ -167,7 +167,7 @@ ContestPhase:
 # -----------------------------------------------------------------------------
 SyncMode:
   type: string
-  description: 同步模式（oj.sync_states.mode CHECK）。SERVER=服务端抓取（CF/AtCoder/NowCoder/LEETCODE）；PLUGIN=浏览器插件同步（LUOGU/QOJ）。
+  description: 同步模式（oj.sync_states.mode CHECK）。SERVER=服务端抓取（CF/NowCoder/LEETCODE）；PLUGIN=浏览器插件同步（LUOGU/QOJ/ATCODER）。
   enum: [SERVER, PLUGIN]
   example: SERVER
 
@@ -197,12 +197,12 @@ PluginAuthorizationStatus:
 
 PluginPlatform:
   type: string
-  description: 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ 服务端抓取已硬禁用）。
-  enum: [LUOGU, QOJ]
+  description: 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ/AtCoder，均不走服务端抓取）。
+  enum: [LUOGU, QOJ, ATCODER]
   example: LUOGU
 
 PluginSyncSessionStatus:
   type: string
-  description: 插件同步会话状态（会话表由插件同步作业维护，PG 30min TTL；不进 oj schema 的 CHECK，属运行态）。
+  description: 插件同步会话状态（会话表由插件同步作业维护，PG 30min TTL；不进 oj schema 的 CHECK，属运行态）。已过期的 ACTIVE 在创建重放响应中按 TERMINATED 暴露。
   enum: [ACTIVE, DONE, TERMINATED]
   example: ACTIVE

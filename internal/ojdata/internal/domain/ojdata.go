@@ -114,9 +114,11 @@ func NormalizeVerdict(raw string) string {
 		strings.Contains(upper, "MEMORY_LIMIT") || strings.Contains(status, "超内存") ||
 		strings.Contains(status, "内存超限"):
 		return "MEMORY_LIMIT_EXCEEDED"
-	case upper == "RE" || strings.Contains(upper, "RUNTIME") || strings.Contains(status, "运行错误"):
+	case upper == "RE" || strings.Contains(upper, "RUNTIME") || strings.Contains(status, "运行错误") ||
+		strings.Contains(status, "浮点错误") || strings.Contains(status, "段错误") || strings.Contains(status, "执行出错"):
 		return "RUNTIME_ERROR"
-	case upper == "CE" || strings.Contains(upper, "COMPIL") || strings.Contains(status, "编译错误"):
+	case upper == "CE" || strings.Contains(status, "编译错误") ||
+		(strings.Contains(upper, "COMPIL") && !strings.HasPrefix(upper, "COMPILING")):
 		return "COMPILE_ERROR"
 	case upper == "OLE" || strings.Contains(upper, "OUTPUT LIMIT") ||
 		strings.Contains(upper, "OUTPUT_LIMIT") || strings.Contains(status, "输出超限"):
@@ -151,6 +153,11 @@ func PendingStatus(raw string) bool {
 	case "TESTING", "PENDING", "JUDGING", "IN_QUEUE", "IN QUEUE", "WAITING", "WJ", "QUEUE":
 		return true
 	default:
+		// 牛客 VOJ 网络请求失败是平台瞬态，仍待出结果；Compiling/Compiling...
+		// 是评测前的编译阶段（COMPILE_ERROR/Compile Error 已是终态，前缀不误伤）。
+		if strings.EqualFold(status, "VOJ网络请求失败") || strings.HasPrefix(strings.ToUpper(status), "COMPILING") {
+			return true
+		}
 		return false
 	}
 }

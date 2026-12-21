@@ -34,7 +34,10 @@ func NewPluginSyncService(store PluginSyncStore, auth PluginSyncAuthLookup, inge
 }
 
 // Create starts or resumes a sync session. Created=false means the same
-// (authorization_id, request_id_hash) was replayed and the token was rotated.
+// (authorization_id, request_id_hash) was replayed: an ACTIVE, unexpired session
+// has its token rotated and TTL extended; a terminal or expired session is only
+// reported with its status (expired ACTIVE projects to TERMINATED) and an empty
+// token, without rotating credentials, renewing the TTL or inserting a run.
 func (s *PluginSyncService) Create(ctx context.Context, in CreatePluginSyncSessionInput) (PluginSyncSessionGrant, error) {
 	auth, platform, requestIDHash, err := s.validateCreate(ctx, in)
 	if err != nil {
@@ -166,22 +169,50 @@ func (s *PluginSyncService) newSession(auth PluginAuthorization, platform, reque
 
 func (s *PluginSyncService) replaySession(ctx context.Context, session PluginSyncSession, platform string,
 	grant *PluginSyncSessionGrant) error {
+	now := s.clock.Now()
+	if session.Status != domain.PluginSyncSessionActive || !session.ExpiresAt.After(now) {
+		return terminalPluginSyncGrant(session, platform, grant)
+	}
 	token, err := domain.NewPluginSyncToken()
 	if err != nil {
 		return err
 	}
 	updated, err := s.store.UpdateSessionToken(ctx, session.ID, domain.HashSecret(token),
-		s.clock.Now().Add(domain.PluginSessionTTL))
+		now.Add(domain.PluginSessionTTL))
+	if errors.Is(err, ErrPluginSyncSessionNotActive) {
+		current, readErr := s.store.GetSessionByID(ctx, session.ID)
+		if readErr != nil {
+			return readErr
+		}
+		return terminalPluginSyncGrant(current, platform, grant)
+	}
 	if err != nil {
 		return err
 	}
-	if updated.Status == domain.PluginSyncSessionActive {
-		if _, _, err := s.store.InsertRun(ctx, runFromSession(updated, nil)); err != nil {
-			return err
-		}
+	if updated.Status != domain.PluginSyncSessionActive || !updated.ExpiresAt.After(s.clock.Now()) {
+		return terminalPluginSyncGrant(updated, platform, grant)
+	}
+	if _, _, err := s.store.InsertRun(ctx, runFromSession(updated, nil)); err != nil {
+		return err
 	}
 	*grant = PluginSyncSessionGrant{
 		Session: updated, Token: token, Created: false, Limits: domain.LimitsFor(platform),
+		PageDelaySeconds: domain.PluginPageDelaySeconds,
+	}
+	return nil
+}
+
+// terminalPluginSyncGrant reports a session that cannot be resumed: no token is
+// minted or leaked, and the stored row is left untouched. An ACTIVE row that
+// reached this path is expired (or lost the guarded rotation race), so it is
+// exposed as TERMINATED without mutating the row.
+func terminalPluginSyncGrant(session PluginSyncSession, platform string, grant *PluginSyncSessionGrant) error {
+	view := session
+	if view.Status == domain.PluginSyncSessionActive {
+		view.Status = domain.PluginSyncSessionTerminated
+	}
+	*grant = PluginSyncSessionGrant{
+		Session: view, Token: "", Created: false, Limits: domain.LimitsFor(platform),
 		PageDelaySeconds: domain.PluginPageDelaySeconds,
 	}
 	return nil

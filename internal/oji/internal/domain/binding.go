@@ -14,9 +14,10 @@ var platforms = map[string]struct{}{
 	"LUOGU": {}, "QOJ": {}, "LEETCODE": {},
 }
 
-// serverSync lists platforms the server can scrape; the rest are plugin-only.
+// serverSync lists platforms the server can scrape; the rest (LUOGU/QOJ/ATCODER)
+// are plugin-only.
 var serverSync = map[string]struct{}{
-	"CODEFORCES": {}, "ATCODER": {}, "NOWCODER": {}, "LEETCODE": {},
+	"CODEFORCES": {}, "NOWCODER": {}, "LEETCODE": {},
 }
 
 // ValidatePlatform rejects unknown platform codes before the DB CHECK.
