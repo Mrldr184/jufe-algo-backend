@@ -6,6 +6,7 @@ package http
 
 import (
 	"context"
+	"sort"
 	"testing"
 
 	"github.com/google/uuid"
@@ -27,13 +28,20 @@ type classAuthFakeRepo struct {
 	classes    []domain.Class
 	lastType   string
 	lastStatus string
+	lastLimit  int
+	lastAfter  *orgapp.ClassCursor
 }
 
 func (r *classAuthFakeRepo) Create(context.Context, domain.Class) (domain.Class, error) {
 	return domain.Class{}, nil
 }
 
-func (r *classAuthFakeRepo) Get(context.Context, string) (domain.Class, error) {
+func (r *classAuthFakeRepo) Get(_ context.Context, id string) (domain.Class, error) {
+	for _, class := range r.classes {
+		if class.ID == id {
+			return class, nil
+		}
+	}
 	return domain.Class{}, nil
 }
 
@@ -41,9 +49,33 @@ func (r *classAuthFakeRepo) GetByTypeAndName(context.Context, string, string) (d
 	return domain.Class{}, false, nil
 }
 
-func (r *classAuthFakeRepo) List(_ context.Context, classType, status string) ([]domain.Class, error) {
-	r.lastType, r.lastStatus = classType, status
-	return r.classes, nil
+func (r *classAuthFakeRepo) List(_ context.Context, filter orgapp.ClassListFilter) ([]domain.Class, error) {
+	r.lastType, r.lastStatus = filter.Type, filter.Status
+	r.lastLimit, r.lastAfter = filter.Limit, filter.After
+	out := make([]domain.Class, 0, len(r.classes))
+	for _, class := range r.classes {
+		if filter.Type != "" && class.Type != filter.Type {
+			continue
+		}
+		if filter.Status != "" && class.Status != filter.Status {
+			continue
+		}
+		if filter.After != nil && !(class.Name > filter.After.Name ||
+			(class.Name == filter.After.Name && class.ID > filter.After.ID)) {
+			continue
+		}
+		out = append(out, class)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Name != out[j].Name {
+			return out[i].Name < out[j].Name
+		}
+		return out[i].ID < out[j].ID
+	})
+	if filter.Limit > 0 && len(out) > filter.Limit {
+		out = out[:filter.Limit]
+	}
+	return out, nil
 }
 
 func (r *classAuthFakeRepo) Update(context.Context, string, string, string, string) (domain.Class, error) {

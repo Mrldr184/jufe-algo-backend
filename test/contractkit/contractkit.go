@@ -328,8 +328,10 @@ func AssertProblem(t Reporter, doc *openapi3.T, operationID string, status int, 
 // pageMembers are the cursor-Page members fixed by 《接口怎么走》 #5 / page.yaml.
 var pageMembers = []string{"items", "self", "first", "prev", "next", "last"}
 
-// CheckPage validates a cursor Page body: all six members present (null allowed
-// for prev/next), items is an array, and no total member (offset pagination banned).
+// CheckPage validates a cursor Page body: all six members present, items is an
+// array, self/first are non-empty strings, prev/next/last are a non-empty string
+// or null (last is null when a forward-only keyset cannot name the last page),
+// and no total member (offset pagination banned).
 func CheckPage(operationID string, body []byte) error {
 	value, err := decodeJSON(body)
 	if err != nil {
@@ -347,6 +349,22 @@ func CheckPage(operationID string, body []byte) error {
 	}
 	if _, isArray := object["items"].([]any); !isArray {
 		return fmt.Errorf("operationId=%s: page.items = %v (%T), want array; body: %s", operationID, object["items"], object["items"], snippet(body))
+	}
+	for _, member := range []string{"self", "first"} {
+		value, ok := object[member].(string)
+		if !ok || value == "" {
+			return fmt.Errorf("operationId=%s: page.%s = %v (%T), want a non-empty URL string; body: %s", operationID, member, object[member], object[member], snippet(body))
+		}
+	}
+	for _, member := range []string{"prev", "next", "last"} {
+		value := object[member]
+		if value == nil {
+			continue
+		}
+		text, ok := value.(string)
+		if !ok || text == "" {
+			return fmt.Errorf("operationId=%s: page.%s = %v (%T), want a non-empty URL string or null; body: %s", operationID, member, value, value, snippet(body))
+		}
 	}
 	if _, present := object["total"]; present {
 		return fmt.Errorf("operationId=%s: page must not expose total (cursor pagination only, 《接口怎么走》 #5); body: %s", operationID, snippet(body))

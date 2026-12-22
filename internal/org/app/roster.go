@@ -70,6 +70,8 @@ func (s *RosterService) ListImports(ctx context.Context, filter RosterImportFilt
 		}
 		filter.Status = status
 	}
+	// The HTTP boundary caps the client limit at 1..100 and asks for one extra
+	// lookahead row (limit+1 <= 101) to decide has_more; reject anything wider.
 	if filter.Limit <= 0 || filter.Limit > 101 {
 		return nil, domain.InvalidArgument("limit 必须在 1..100")
 	}

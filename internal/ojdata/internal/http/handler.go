@@ -7,8 +7,8 @@ package http
 
 import (
 	"context"
-	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -54,20 +54,24 @@ func (h *Handler) GetSubmissions(ctx context.Context, request privateapi.GetSubm
 	if err != nil {
 		return nil, err
 	}
-	items, availability, err := h.submissions.List(ctx, principal, query)
+	items, hasMore, availability, err := h.submissions.List(ctx, principal, query)
 	if err != nil {
 		return nil, err
 	}
+	rawCursor := ""
+	if request.Params.Cursor != nil {
+		rawCursor = *request.Params.Cursor
+	}
+	first := submissionPageURL(query, "")
 	page := privateapi.SubmissionsPage{
 		Items:        mapSubmissions(items),
 		Availability: mapSubmissionAvailability(availability),
-		Self:         submissionPath(query),
-		First:        firstPagePath(request.Params),
+		Self:         submissionPageURL(query, rawCursor),
+		First:        first,
 	}
-	if len(items) == query.Limit {
-		page.Next = nextLink(items[len(items)-1], request.Params, h.now())
+	if hasMore && len(items) > 0 {
+		page.Next = submissionNextLink(query, items[len(items)-1], h.now())
 	}
-	page.Last = page.First
 	return privateapi.GetSubmissions200JSONResponse(page), nil
 }
 
@@ -180,6 +184,9 @@ func submissionQuery(principal app.Principal, params privateapi.GetSubmissionsPa
 	}
 	query.From, query.To = params.From, params.To
 	if params.Limit != nil {
+		if *params.Limit < 1 || *params.Limit > 100 {
+			return app.SubmissionQuery{}, problem.ErrInvalid("limit 必须在 1..100 之间。")
+		}
 		query.Limit = *params.Limit
 	}
 	if params.Cursor != nil && *params.Cursor != "" {
@@ -212,36 +219,41 @@ func cursorKey(last app.Submission) string {
 	return last.SubmittedAt.UTC().Format(time.RFC3339Nano) + "|" + last.ID
 }
 
-func nextLink(last app.Submission, params privateapi.GetSubmissionsParams, now time.Time) *string {
+// submissionNextLink points after last within the same filters.
+func submissionNextLink(query app.SubmissionQuery, last app.Submission, now time.Time) *string {
 	encoded, err := httpkit.EncodeCursor(cursorKey(last), now.Add(httpkit.DefaultCursorTTL))
 	if err != nil {
 		return nil
 	}
-	values := url.Values{}
-	values.Set("cursor", encoded)
-	if params.Limit != nil {
-		values.Set("limit", fmt.Sprint(*params.Limit))
-	}
-	link := "/api/submissions?" + values.Encode()
+	link := submissionPageURL(query, encoded)
 	return &link
 }
 
-func firstPagePath(params privateapi.GetSubmissionsParams) string {
+// submissionPageURL rebuilds a requestable page URL preserving every filter
+// (user_id, platform, verdict, contest_id, from, to) and the effective limit.
+func submissionPageURL(query app.SubmissionQuery, cursor string) string {
 	values := url.Values{}
-	if params.Limit != nil {
-		values.Set("limit", fmt.Sprint(*params.Limit))
-	}
-	if len(values) == 0 {
-		return "/api/submissions"
-	}
-	return "/api/submissions?" + values.Encode()
-}
-
-func submissionPath(query app.SubmissionQuery) string {
-	values := url.Values{}
-	values.Set("limit", fmt.Sprint(query.Limit))
+	values.Set("limit", strconv.Itoa(query.Limit))
 	if query.UserID != "" {
 		values.Set("user_id", query.UserID)
+	}
+	if query.Platform != "" {
+		values.Set("platform", query.Platform)
+	}
+	if query.Verdict != "" {
+		values.Set("verdict", query.Verdict)
+	}
+	if query.ContestID != "" {
+		values.Set("contest_id", query.ContestID)
+	}
+	if query.From != nil {
+		values.Set("from", query.From.UTC().Format(time.RFC3339Nano))
+	}
+	if query.To != nil {
+		values.Set("to", query.To.UTC().Format(time.RFC3339Nano))
+	}
+	if cursor != "" {
+		values.Set("cursor", cursor)
 	}
 	return "/api/submissions?" + values.Encode()
 }

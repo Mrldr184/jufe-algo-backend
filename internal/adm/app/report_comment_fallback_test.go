@@ -120,4 +120,16 @@ func TestCommentDefenseTailsReachOnlyOnBrokenInvariants(t *testing.T) {
 		rc := &reportContext{facts: reportFacts{OJI: OJIReportWindow{SyncJobsCreated: 1, SyncJobsSucceeded: 2}}}
 		assertCommentFallback(t, "sync_activity", syncActivityRules, syncActivityFallback, rc)
 	})
+	t.Run("export_activity", func(t *testing.T) {
+		rc := &reportContext{facts: reportFacts{Export: ExportReportData{JobsCreated: 0, Rows: 5}}}
+		assertCommentFallback(t, "export_activity", exportActivityRules, exportActivityFallback, rc)
+	})
+	t.Run("ops_actions", func(t *testing.T) {
+		rc := &reportContext{facts: reportFacts{Ops: OpsReportData{Total: 10}}}
+		assertCommentFallback(t, "ops_actions", opsActionsRules, opsActionsFallback, rc)
+	})
+	t.Run("source_health", func(t *testing.T) {
+		rc := &reportContext{facts: reportFacts{OJIState: OJIReportState{SourceHealth: []OJIReportSourceHealth{{Platform: "P", Status: "ok", ConsecutiveEmpty: -1}}}}}
+		assertCommentFallback(t, "source_health", sourceHealthRules, sourceHealthFallback, rc)
+	})
 }

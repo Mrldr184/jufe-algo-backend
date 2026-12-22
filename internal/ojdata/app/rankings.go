@@ -78,8 +78,8 @@ func (s *RankingService) Get(ctx context.Context, principal Principal, query Ran
 	if !domain.ValidRankingPeriod(period) {
 		return RankingPage{}, problem.ErrInvalid("period 必须是 CAREER/WEEK。")
 	}
-	if query.Limit <= 0 || query.Limit > 100 {
-		query.Limit = 20
+	if query.Limit < 1 || query.Limit > 100 {
+		return RankingPage{}, problem.ErrInvalid("limit 必须在 1..100 之间。")
 	}
 	var snapshot *Snapshot
 	var err error

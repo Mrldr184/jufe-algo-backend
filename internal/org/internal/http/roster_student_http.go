@@ -49,7 +49,9 @@ func (h *PrivateHandler) GetRosterStudents(ctx context.Context, request privatea
 		items = append(items, apiStudent)
 	}
 	self := rosterStudentsURL(request.Params, request.Params.Cursor)
-	page := privateapi.RosterStudentsPage{Items: items, Self: self, First: self, Last: self}
+	first := rosterStudentsURL(request.Params, nil)
+	// Forward-only keyset: prev/last stay null.
+	page := privateapi.RosterStudentsPage{Items: items, Self: self, First: first}
 	if hasMore && len(views) > 0 {
 		last := views[len(views)-1].Student.StudentID
 		nextCursor := encodeCursor(time.Time{}, last)

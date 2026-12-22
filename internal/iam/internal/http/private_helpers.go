@@ -182,7 +182,7 @@ func roleStatus(body privateapi.UserPatchRequest) (string, string) {
 
 // listFilter adapts generated query params to the app filter and resolves limit.
 func (h *PrivateHandler) listFilter(params privateapi.GetUsersParams) (app.ListFilter, int, error) {
-	limit, err := httpkit.DefaultLimits().Resolve(intOrZero(params.Limit))
+	limit, err := httpkit.DefaultLimits().ResolveOptional(params.Limit)
 	if err != nil {
 		return app.ListFilter{}, 0, err
 	}
@@ -245,7 +245,8 @@ func (h *PrivateHandler) usersPage(params privateapi.GetUsersParams, limit int,
 	base := usersBaseURL(filter)
 	cursors := httpkit.PageCursors{Current: stringOrEmpty(params.Cursor), Next: h.encodeListCursor(next)}
 	links := httpkit.BuildLinks(base, limit, cursors)
-	return privateapi.UsersPage{Items: items, Self: links.Self, First: links.First, Last: links.Last}
+	return privateapi.UsersPage{Items: items, Self: links.Self, First: links.First,
+		Prev: links.Prev, Next: links.Next, Last: links.Last}
 }
 
 // usersBaseURL rebuilds the filter query so page links keep the caller's scope.
@@ -273,14 +274,6 @@ func mustUUID(value string) uuid.UUID {
 		return uuid.Nil
 	}
 	return parsed
-}
-
-// intOrZero dereferences an optional generated limit.
-func intOrZero(value *privateapi.Limit) int {
-	if value == nil {
-		return 0
-	}
-	return int(*value)
 }
 
 // stringOrEmpty dereferences an optional generated string.

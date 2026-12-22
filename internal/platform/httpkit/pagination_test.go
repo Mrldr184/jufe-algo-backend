@@ -87,8 +87,11 @@ func TestPageLinks(t *testing.T) {
 		t.Fatalf("parse: %v", err)
 	}
 	page := httpkit.NewPage(base, 20, []string{"a"}, httpkit.PageCursors{Current: "c2", Next: "c3", Prev: "c1"})
-	if page.Self == "" || page.First == "" || page.Last == "" {
+	if page.Self == "" || page.First == "" {
 		t.Fatalf("required links missing: %+v", page.Links)
+	}
+	if page.Last != nil {
+		t.Fatalf("last must be null when the caller cannot name the last page, got %q", *page.Last)
 	}
 	if page.Next == nil || !strings.Contains(*page.Next, "cursor=c3") {
 		t.Fatalf("next = %v", page.Next)
@@ -113,6 +116,30 @@ func TestPageEmptyNeighboursAreNull(t *testing.T) {
 	}
 	if page.Items == nil {
 		t.Fatal("items must be an empty array, never null")
+	}
+}
+
+// TestPageLastOnlyWhenKnown pins last semantics: a real last cursor renders the
+// last-page URL, while forward-only keysets leave last nil instead of aliasing first/self.
+func TestPageLastOnlyWhenKnown(t *testing.T) {
+	base, _ := url.Parse("https://example.test/api/rankings?limit=2")
+	page := httpkit.NewPage(base, 2, []string{"a", "b"}, httpkit.PageCursors{Current: "c2", Last: "last-cursor"})
+	if page.Last == nil || !strings.Contains(*page.Last, "cursor=last-cursor") {
+		t.Fatalf("last = %v, want a cursor link", page.Last)
+	}
+	if strings.Contains(*page.Last, "c2") {
+		t.Fatalf("last = %q must not echo self", *page.Last)
+	}
+
+	noLast := httpkit.NewPage(base, 2, []string{"a", "b"}, httpkit.PageCursors{Current: "c2", Next: "c3"})
+	if noLast.Last != nil {
+		t.Fatalf("forward-only last = %q, want nil (JSON null)", *noLast.Last)
+	}
+	if noLast.First == "" || strings.Contains(noLast.First, "cursor=") {
+		t.Fatalf("first = %q, want first page without cursor", noLast.First)
+	}
+	if noLast.Self == "" || !strings.Contains(noLast.Self, "cursor=c2") {
+		t.Fatalf("self = %q, want current cursor", noLast.Self)
 	}
 }
 

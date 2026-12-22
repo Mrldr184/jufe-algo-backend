@@ -45,7 +45,7 @@ func (s *authzStore) List(ctx context.Context, filter app.SyncJobFilter) ([]app.
 }
 
 func authzService(store app.SyncJobStore) *app.SyncJobService {
-	return app.NewSyncJobService(store, fakeTxRunner{}, &fakeEnqueuer{},
+	return app.NewSyncJobService(store, fakeTxRunner{}, &fakeEnqueuer{}, nil,
 		fakeClock{now: time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)},
 		&fakeIDs{next: uuid.MustParse(authzJobID)}, testLogger())
 }

@@ -439,6 +439,58 @@ func (q *Queries) ListUsers(ctx context.Context, arg ListUsersParams) ([]ListUse
 	return items, nil
 }
 
+const searchUsersByNameOrUsername = `-- name: SearchUsersByNameOrUsername :many
+SELECT id, username, name, role, status, avatar_url FROM iam.users
+WHERE deleted_at IS NULL
+  AND (username ILIKE '%' || $1::text || '%' ESCAPE '\'
+       OR name ILIKE '%' || $1::text || '%' ESCAPE '\')
+ORDER BY username, id
+LIMIT $2::int
+`
+
+type SearchUsersByNameOrUsernameParams struct {
+	Keyword string `json:"keyword"`
+	Limit   int32  `json:"limit"`
+}
+
+type SearchUsersByNameOrUsernameRow struct {
+	ID        uuid.UUID `json:"id"`
+	Username  string    `json:"username"`
+	Name      string    `json:"name"`
+	Role      string    `json:"role"`
+	Status    string    `json:"status"`
+	AvatarUrl string    `json:"avatar_url"`
+}
+
+// 跨域只读：按姓名或用户名解析候选用户（如 OJI 同步作业筛选）。
+// keyword 由调用方先转义（\ % _ 按字面）；匹配 username / name 两列，不区分大小写。
+func (q *Queries) SearchUsersByNameOrUsername(ctx context.Context, arg SearchUsersByNameOrUsernameParams) ([]SearchUsersByNameOrUsernameRow, error) {
+	rows, err := q.db.Query(ctx, searchUsersByNameOrUsername, arg.Keyword, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SearchUsersByNameOrUsernameRow{}
+	for rows.Next() {
+		var i SearchUsersByNameOrUsernameRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Username,
+			&i.Name,
+			&i.Role,
+			&i.Status,
+			&i.AvatarUrl,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const softDeleteUser = `-- name: SoftDeleteUser :exec
 UPDATE iam.users
 SET deleted_at = $1::timestamptz,

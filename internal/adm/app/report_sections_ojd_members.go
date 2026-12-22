@@ -155,24 +155,23 @@ func buildClassesByType(classRows []OJDReportClass, key, title, comment string) 
 	}
 	cols := []ReportTableColumn{
 		tableColumn("name", "班级", AlignLeft),
-		tableColumn("members", "可统计成员", AlignRight), tableColumn("active_members", "活跃成员", AlignRight),
-		tableColumn("active_rate", "活跃率", AlignRight), tableColumn("submits", "提交次数", AlignRight),
-		tableColumn("ac_submits", "AC 次数", AlignRight), tableColumn("solved_pairs", "去重 AC 题次", AlignRight),
+		tableColumn("active_rate", "活跃率", AlignRight),
+		tableColumn("solved_pairs", "去重 AC 题次", AlignRight),
 	}
 	rows := make([]ReportTableRow, 0, len(classRows))
 	for _, c := range classRows {
-		rows = append(rows, ReportTableRow{Cells: []*string{cell(c.Name), cellInt(c.Members), cellInt(c.ActiveMembers),
-			cellPercent(percentOrNil(c.ActiveMembers, c.Members)), cellInt(c.Submits), cellInt(c.ACSubmits), cellInt(c.SolvedPairs)}})
+		rows = append(rows, ReportTableRow{Cells: []*string{cell(c.Name),
+			cellPercent(percentOrNil(c.ActiveMembers, c.Members)), cellInt(c.SolvedPairs)}})
 	}
 	return tableSection(key, title, comment, cols, rows)
 }
 
 func buildAdminClasses(rc *reportContext) ReportSection {
-	return buildClassesByType(classesOfType(rc.facts.Classes, classTypeAdmin), "admin_classes", "行政班", commentAdminClasses(rc))
+	return buildClassesByType(classesOfType(rc.facts.Classes, classTypeAdmin), "admin_classes", "行政班表现", commentAdminClasses(rc))
 }
 
 func buildElectiveClasses(rc *reportContext) ReportSection {
-	return buildClassesByType(classesOfType(rc.facts.Classes, classTypeElective), "elective_classes", "选课班", commentElectiveClasses(rc))
+	return buildClassesByType(classesOfType(rc.facts.Classes, classTypeElective), "elective_classes", "选课班表现", commentElectiveClasses(rc))
 }
 
 func buildTeams(rc *reportContext) ReportSection {

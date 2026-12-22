@@ -34,6 +34,9 @@ type stubSyncJobs struct {
 	createErr    error
 	gotActor     authz.Principal
 	gotInput     app.CreateSyncJobInput
+	listPage     app.SyncJobPage
+	listErr      error
+	gotFilter    app.SyncJobFilter
 }
 
 func (s *stubSyncJobs) Create(_ context.Context, actor authz.Principal,
@@ -46,8 +49,9 @@ func (s *stubSyncJobs) Get(context.Context, authz.Principal, string) (app.SyncJo
 	return app.SyncJob{}, nil
 }
 
-func (s *stubSyncJobs) List(context.Context, authz.Principal, app.SyncJobFilter) ([]app.SyncJob, error) {
-	return nil, nil
+func (s *stubSyncJobs) List(_ context.Context, _ authz.Principal, filter app.SyncJobFilter) (app.SyncJobPage, error) {
+	s.gotFilter = filter
+	return s.listPage, s.listErr
 }
 
 func newSyncJobHandler(jobs SyncJobUseCase) *SyncJobHandler {

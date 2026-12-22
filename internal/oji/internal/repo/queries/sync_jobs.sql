@@ -28,8 +28,11 @@ LIMIT 1;
 
 -- name: ListSyncJobs :many
 -- keyset 分页：created_at DESC, id DESC；cursor 两个参数要么都给要么都不给。
+-- 调用方传 limit+1 判断是否还有下一页（用例层截断并给出 has_more）。
+-- user_id 是精确过滤；user_ids 是姓名/用户名解析出的候选集合，两者同时给出时取交集。
 SELECT * FROM oj.sync_jobs
 WHERE (sqlc.narg('user_id')::uuid IS NULL OR user_id = sqlc.narg('user_id'))
+  AND (sqlc.narg('user_ids')::uuid[] IS NULL OR user_id = ANY(sqlc.narg('user_ids')::uuid[]))
   AND (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status'))
   AND (sqlc.narg('kind')::text IS NULL OR kind = sqlc.narg('kind'))
   AND (

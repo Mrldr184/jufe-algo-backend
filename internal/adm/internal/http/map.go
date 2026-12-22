@@ -12,6 +12,7 @@ import (
 
 	privateapi "jufe-algo/api/gen/go/private"
 	admapp "jufe-algo/internal/adm/app"
+	iamapp "jufe-algo/internal/iam/app"
 	"jufe-algo/internal/platform/httpkit"
 	"jufe-algo/internal/platform/problem"
 )
@@ -21,7 +22,7 @@ import (
 func toAPIOperationLog(row admapp.OperationLog) privateapi.OperationLog {
 	return privateapi.OperationLog{
 		Id: row.ID, ActorId: row.ActorID, ActorName: row.ActorName, ActorRole: row.ActorRole,
-		Action: row.Action, TargetType: row.TargetType, TargetId: row.TargetID,
+		Action: row.Action, TargetType: row.TargetType, TargetId: row.TargetID, TargetName: row.TargetName,
 		Detail: decodeDetail(row.Detail), RequestId: row.RequestID, CreatedAt: row.CreatedAt,
 	}
 }
@@ -39,7 +40,8 @@ func toAPIOperationLogs(rows []admapp.OperationLog) []privateapi.OperationLog {
 func toAPISystemConfig(config admapp.SystemConfig) privateapi.SystemConfig {
 	return privateapi.SystemConfig{
 		Key: config.Key, Value: decodeDetail(config.Value),
-		UpdatedBy: config.UpdatedBy, UpdatedAt: config.UpdatedAt,
+		UpdatedBy: config.UpdatedBy, UpdatedByName: config.UpdatedByName,
+		UpdatedByUsername: config.UpdatedByUsername, UpdatedAt: config.UpdatedAt,
 	}
 }
 
@@ -97,7 +99,8 @@ func toAPISystemConfigKeys(keys []admapp.SystemConfigSummary) privateapi.SystemC
 	items := make(privateapi.SystemConfigKeysResponse, 0, len(keys))
 	for _, key := range keys {
 		items = append(items, privateapi.SystemConfigKey{
-			Key: key.Key, UpdatedBy: key.UpdatedBy, UpdatedAt: key.UpdatedAt,
+			Key: key.Key, UpdatedBy: key.UpdatedBy, UpdatedByName: key.UpdatedByName,
+			UpdatedByUsername: key.UpdatedByUsername, UpdatedAt: key.UpdatedAt,
 		})
 	}
 	return items
@@ -116,10 +119,18 @@ func decodeDetail(raw json.RawMessage) map[string]any {
 }
 
 // operationLogFilter maps the generated query params to the use-case query.
-func operationLogFilter(params privateapi.GetOperationLogsParams, limit int) admapp.OperationLogQuery {
+// actor keyword validation/normalization is shared with sync jobs via IAM.
+func operationLogFilter(params privateapi.GetOperationLogsParams, limit int) (admapp.OperationLogQuery, error) {
 	query := admapp.OperationLogQuery{Limit: limit, From: params.From, To: params.To}
 	if params.ActorId != nil {
 		query.ActorID = params.ActorId
+	}
+	if params.Actor != nil {
+		keyword, err := iamapp.NormalizeUserQuery(*params.Actor)
+		if err != nil {
+			return admapp.OperationLogQuery{}, err
+		}
+		query.ActorKeyword = keyword
 	}
 	if params.Action != nil {
 		query.Action = *params.Action
@@ -130,15 +141,18 @@ func operationLogFilter(params privateapi.GetOperationLogsParams, limit int) adm
 	if params.TargetId != nil {
 		query.TargetID = *params.TargetId
 	}
-	return query
+	return query, nil
 }
 
 // operationLogValues preserves the filters in the page links (never limit/cursor,
 // which httpkit.BuildLinks owns).
-func operationLogValues(params privateapi.GetOperationLogsParams) url.Values {
+func operationLogValues(params privateapi.GetOperationLogsParams, query admapp.OperationLogQuery) url.Values {
 	values := url.Values{}
 	if params.ActorId != nil {
 		values.Set("actor_id", params.ActorId.String())
+	}
+	if query.ActorKeyword != "" {
+		values.Set("actor", query.ActorKeyword)
 	}
 	if params.Action != nil && *params.Action != "" {
 		values.Set("action", *params.Action)

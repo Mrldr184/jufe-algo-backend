@@ -17,10 +17,12 @@ type memLogRepo struct {
 	rows       []OperationLog
 	lastFilter OperationLogFilter
 	err        error
+	calls      int
 }
 
 func (r *memLogRepo) ListOperationLogs(_ context.Context, filter OperationLogFilter) ([]OperationLog, error) {
 	r.lastFilter = filter
+	r.calls++
 	if r.err != nil {
 		return nil, r.err
 	}
@@ -42,7 +44,7 @@ func logRows(n int) []OperationLog {
 func TestOperationLogListAddsNextCursor(t *testing.T) {
 	rows := logRows(3)
 	repo := &memLogRepo{rows: rows}
-	service := NewOperationLogService(repo)
+	service := NewOperationLogService(repo, nil)
 	page, err := service.List(context.Background(), OperationLogQuery{Limit: 2})
 	if err != nil {
 		t.Fatalf("List = %v", err)
@@ -63,7 +65,7 @@ func TestOperationLogListAddsNextCursor(t *testing.T) {
 
 func TestOperationLogListLastPage(t *testing.T) {
 	repo := &memLogRepo{rows: logRows(2)}
-	page, err := NewOperationLogService(repo).List(context.Background(), OperationLogQuery{Limit: 2})
+	page, err := NewOperationLogService(repo, nil).List(context.Background(), OperationLogQuery{Limit: 2})
 	if err != nil {
 		t.Fatalf("List = %v", err)
 	}
@@ -74,7 +76,7 @@ func TestOperationLogListLastPage(t *testing.T) {
 
 func TestOperationLogListEmptyPageIsNotNil(t *testing.T) {
 	repo := &memLogRepo{}
-	page, err := NewOperationLogService(repo).List(context.Background(), OperationLogQuery{})
+	page, err := NewOperationLogService(repo, nil).List(context.Background(), OperationLogQuery{})
 	if err != nil {
 		t.Fatalf("List = %v", err)
 	}
@@ -88,7 +90,7 @@ func TestOperationLogListEmptyPageIsNotNil(t *testing.T) {
 
 func TestOperationLogListRejectsInvalidLimit(t *testing.T) {
 	for _, limit := range []int{-1, OperationLogMaxLimit + 1} {
-		_, err := NewOperationLogService(&memLogRepo{}).List(context.Background(), OperationLogQuery{Limit: limit})
+		_, err := NewOperationLogService(&memLogRepo{}, nil).List(context.Background(), OperationLogQuery{Limit: limit})
 		assertProblem(t, err, 400)
 	}
 }
@@ -106,7 +108,7 @@ func TestOperationLogListRejectsInvalidRange(t *testing.T) {
 		{name: "from after to", from: &after, to: &now},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := NewOperationLogService(&memLogRepo{}).List(context.Background(),
+			_, err := NewOperationLogService(&memLogRepo{}, nil).List(context.Background(),
 				OperationLogQuery{From: tt.from, To: tt.to})
 			assertProblem(t, err, 400)
 		})
@@ -124,7 +126,7 @@ func TestOperationLogListRejectsOverlongFilters(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := NewOperationLogService(&memLogRepo{}).List(context.Background(), tt.query)
+			_, err := NewOperationLogService(&memLogRepo{}, nil).List(context.Background(), tt.query)
 			assertProblem(t, err, 400)
 		})
 	}
@@ -132,7 +134,7 @@ func TestOperationLogListRejectsOverlongFilters(t *testing.T) {
 
 func TestOperationLogListPassesFilters(t *testing.T) {
 	repo := &memLogRepo{}
-	service := NewOperationLogService(repo)
+	service := NewOperationLogService(repo, nil)
 	actorID := uuid.New()
 	beforeID := uuid.New()
 	from := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
@@ -163,8 +165,139 @@ func TestOperationLogListPassesFilters(t *testing.T) {
 
 func TestOperationLogListRepoError(t *testing.T) {
 	repo := &memLogRepo{err: errors.New("boom")}
-	_, err := NewOperationLogService(repo).List(context.Background(), OperationLogQuery{})
+	_, err := NewOperationLogService(repo, nil).List(context.Background(), OperationLogQuery{})
 	if err == nil || problem.AsError(err) != nil {
 		t.Fatalf("List repo failure = %v, want opaque infra error", err)
+	}
+}
+
+func logStrPtr(value string) *string { return &value }
+
+// TestOperationLogActorKeywordAndTargetNames pins the shared IAM read-port use:
+// actor name/username keyword resolves candidate ids, actor_id stays compatible
+// and intersects, target_type=user gets target_name in one batch, and actor_name
+// snapshots / target_id are never rewritten.
+func TestOperationLogActorKeywordAndTargetNames(t *testing.T) {
+	ctx := context.Background()
+	actorID := uuid.New()
+	targetID := uuid.New()
+	unknownTarget := uuid.New()
+	usernameOnly := uuid.New()
+	base := time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC)
+	rows := []OperationLog{
+		{ID: uuid.New(), ActorID: &actorID, ActorName: "旧快照", Action: "task.update",
+			TargetType: logStrPtr("user"), TargetID: logStrPtr(targetID.String()), CreatedAt: base},
+		{ID: uuid.New(), Action: "iam.profile.update", TargetType: logStrPtr("user"),
+			TargetID: logStrPtr(unknownTarget.String()), CreatedAt: base.Add(-time.Minute)},
+		{ID: uuid.New(), Action: "admin.class.create", TargetType: logStrPtr("class"),
+			TargetID: logStrPtr("class-1"), CreatedAt: base.Add(-2 * time.Minute)},
+		{ID: uuid.New(), Action: "iam.profile.update", TargetType: logStrPtr("user"),
+			TargetID: logStrPtr(usernameOnly.String()), CreatedAt: base.Add(-3 * time.Minute)},
+	}
+	repo := &memLogRepo{rows: rows}
+	users := &fakeUserDir{
+		searchRows: []UserSummary{{ID: actorID.String(), Username: "alice", Name: "张三"}},
+		summaries: map[string]UserSummary{
+			targetID.String():     {ID: targetID.String(), Username: "bob", Name: "李四"},
+			usernameOnly.String(): {ID: usernameOnly.String(), Username: "onlyuser", Name: ""},
+			actorID.String():      {ID: actorID.String(), Username: "alice", Name: "张三"},
+		},
+	}
+	page, err := NewOperationLogService(repo, users).List(ctx, OperationLogQuery{
+		Limit: 20, ActorKeyword: "  alice ",
+	})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if users.searchCalls != 1 || users.lastKeyword != "alice" || users.lastLimit != 201 {
+		t.Fatalf("SearchUsers calls=%d keyword=%q limit=%d, want 1/alice/201",
+			users.searchCalls, users.lastKeyword, users.lastLimit)
+	}
+	if len(repo.lastFilter.ActorIDs) != 1 || repo.lastFilter.ActorIDs[0] != actorID {
+		t.Fatalf("repo actor candidates = %v, want [%s]", repo.lastFilter.ActorIDs, actorID)
+	}
+	if repo.lastFilter.ActorID != nil {
+		t.Fatalf("repo actor_id = %v, want nil when only keyword is given", repo.lastFilter.ActorID)
+	}
+	if users.byIDCalls != 1 {
+		t.Fatalf("GetUsersByIDs calls = %d, want one batched target lookup", users.byIDCalls)
+	}
+	if len(page.Items) != 4 {
+		t.Fatalf("items = %d, want 4", len(page.Items))
+	}
+	if page.Items[0].ActorName != "旧快照" || page.Items[0].TargetID == nil || *page.Items[0].TargetID != targetID.String() {
+		t.Fatalf("actor_name/target_id structure changed: %+v", page.Items[0])
+	}
+	if page.Items[0].TargetName == nil || *page.Items[0].TargetName != "李四" {
+		t.Fatalf("user target name = %v, want 李四", page.Items[0].TargetName)
+	}
+	if page.Items[1].TargetName != nil {
+		t.Fatalf("unknown user target_name = %v, want nil", *page.Items[1].TargetName)
+	}
+	if page.Items[2].TargetName != nil {
+		t.Fatalf("class target_name = %v, want nil", *page.Items[2].TargetName)
+	}
+	if page.Items[3].TargetName == nil || *page.Items[3].TargetName != "onlyuser" {
+		t.Fatalf("name-less user target_name = %v, want username fallback onlyuser", page.Items[3].TargetName)
+	}
+}
+
+func TestOperationLogActorKeywordNoMatchSkipsRepo(t *testing.T) {
+	repo := &memLogRepo{rows: logRows(2)}
+	users := &fakeUserDir{searchRows: []UserSummary{}}
+	page, err := NewOperationLogService(repo, users).List(context.Background(),
+		OperationLogQuery{Limit: 20, ActorKeyword: "nobody"})
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(page.Items) != 0 || page.Next != nil || page.Items == nil {
+		t.Fatalf("page = %+v, want empty non-nil items and no next", page)
+	}
+	if repo.calls != 0 {
+		t.Fatalf("repo calls = %d, want 0 for a keyword that matches nobody", repo.calls)
+	}
+	// Empty keyword never touches IAM and keeps the legacy actor_id-only path.
+	if _, err := NewOperationLogService(&memLogRepo{rows: logRows(1)}, users).List(context.Background(),
+		OperationLogQuery{Limit: 20}); err != nil {
+		t.Fatalf("List without keyword: %v", err)
+	}
+	if users.searchCalls != 1 {
+		t.Fatalf("SearchUsers calls = %d, want unchanged 1 for empty keyword", users.searchCalls)
+	}
+}
+
+func TestOperationLogActorKeywordValidationAndErrors(t *testing.T) {
+	ctx := context.Background()
+	// Too broad: >200 matching users is 400 INVALID_ARGUMENT.
+	rows := make([]UserSummary, 0, 201)
+	for i := 0; i < 201; i++ {
+		rows = append(rows, UserSummary{ID: uuid.NewString(), Username: "same", Name: "同名"})
+	}
+	repo := &memLogRepo{}
+	_, err := NewOperationLogService(repo, &fakeUserDir{searchRows: rows}).List(ctx,
+		OperationLogQuery{Limit: 20, ActorKeyword: "同名"})
+	if err == nil || problem.AsError(err) == nil || problem.AsError(err).Status != 400 {
+		t.Fatalf("too broad keyword error = %v, want 400 INVALID_ARGUMENT", err)
+	}
+	if repo.calls != 0 {
+		t.Fatalf("repo calls = %d, want 0", repo.calls)
+	}
+	for _, keyword := range []string{"张\n三", strings.Repeat("张", 65)} {
+		_, err := NewOperationLogService(&memLogRepo{}, &fakeUserDir{}).List(ctx,
+			OperationLogQuery{Limit: 20, ActorKeyword: keyword})
+		if err == nil || problem.AsError(err) == nil || problem.AsError(err).Status != 400 {
+			t.Fatalf("keyword %q error = %v, want 400", keyword, err)
+		}
+	}
+	// IAM read failures propagate as infra errors, never as a silent empty page.
+	if _, err := NewOperationLogService(&memLogRepo{}, &fakeUserDir{err: errors.New("iam down")}).List(ctx,
+		OperationLogQuery{Limit: 20, ActorKeyword: "alice"}); err == nil {
+		t.Fatal("SearchUsers failure must propagate")
+	}
+	target := uuid.NewString()
+	userRows := []OperationLog{{ID: uuid.New(), TargetType: logStrPtr("user"), TargetID: logStrPtr(target)}}
+	if _, err := NewOperationLogService(&memLogRepo{rows: userRows}, &fakeUserDir{err: errors.New("iam down")}).List(ctx,
+		OperationLogQuery{Limit: 20}); err == nil {
+		t.Fatal("target name lookup failure must propagate")
 	}
 }

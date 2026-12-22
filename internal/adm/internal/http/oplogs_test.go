@@ -3,6 +3,7 @@ package http_test
 import (
 	"context"
 	"encoding/json"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -46,8 +47,11 @@ func TestGetOperationLogsAdminPage(t *testing.T) {
 	if page.Next == nil || *page.Next == "" {
 		t.Fatal("next link = nil, want a continuation link")
 	}
-	if !strings.Contains(page.Self, "/api/operation-logs?") || page.First == "" || page.Last == "" {
-		t.Fatalf("page links incomplete: self=%q first=%q last=%q", page.Self, page.First, page.Last)
+	if !strings.Contains(page.Self, "/api/operation-logs?") || page.First == "" {
+		t.Fatalf("page links incomplete: self=%q first=%q", page.Self, page.First)
+	}
+	if page.Last != nil || page.Prev != nil {
+		t.Fatalf("forward-only keyset prev/last = %v/%v, want nil/nil", page.Prev, page.Last)
 	}
 	if got := page.Items[0].Detail["count"]; got != float64(2) {
 		t.Fatalf("detail count = %#v, want 2", got)
@@ -184,4 +188,73 @@ func TestGetOperationLogsRequiresSession(t *testing.T) {
 	fx := newFixture("", "")
 	_, err := fx.handler.GetOperationLogs(context.Background(), privateapi.GetOperationLogsRequestObject{})
 	requireProblemStatus(t, err, 401)
+}
+
+func TestGetOperationLogsActorFilterAndTargetName(t *testing.T) {
+	fx, ctx := newAdminFixture()
+	actorID := uuid.New()
+	targetID := uuid.New()
+	fx.users.searchRows = []admapp.UserSummary{{ID: actorID.String(), Username: "alice", Name: "张三"}}
+	fx.users.summaries[targetID.String()] = admapp.UserSummary{ID: targetID.String(), Username: "bob", Name: "李四"}
+	targetTypeUser, targetTypeClass := "user", "class"
+	targetUser, targetClass := targetID.String(), "class-1"
+	fx.logs.rows = []admapp.OperationLog{
+		{ID: uuid.New(), ActorID: &actorID, ActorName: "旧快照", Action: "task.update",
+			TargetType: &targetTypeUser, TargetID: &targetUser, CreatedAt: fixedNow},
+		{ID: uuid.New(), Action: "admin.class.create", TargetType: &targetTypeClass,
+			TargetID: &targetClass, CreatedAt: fixedNow.Add(-time.Minute)},
+	}
+	limit := privateapi.Limit(1)
+	actor := " alice "
+	resp, err := fx.handler.GetOperationLogs(ctx, privateapi.GetOperationLogsRequestObject{
+		Params: privateapi.GetOperationLogsParams{Limit: &limit, Actor: &actor},
+	})
+	if err != nil {
+		t.Fatalf("GetOperationLogs = %v", err)
+	}
+	page := resp.(privateapi.GetOperationLogs200JSONResponse)
+	if fx.users.lastSearch != "alice" || len(fx.logs.filter.ActorIDs) != 1 || fx.logs.filter.ActorIDs[0] != actorID {
+		t.Fatalf("actor keyword wiring: search=%q filter=%v, want alice/[%s]", fx.users.lastSearch, fx.logs.filter.ActorIDs, actorID)
+	}
+	if len(page.Items) != 1 {
+		t.Fatalf("items = %d, want 1", len(page.Items))
+	}
+	item := page.Items[0]
+	if item.ActorName != "旧快照" || item.TargetId == nil || *item.TargetId != targetID.String() {
+		t.Fatalf("actor_name/target_id changed: %+v", item)
+	}
+	if item.TargetName == nil || *item.TargetName != "李四" {
+		t.Fatalf("target_name = %v, want 李四", item.TargetName)
+	}
+	if page.Next == nil {
+		t.Fatal("next = nil, want continuation URL")
+	}
+	parsed, err := url.Parse(*page.Next)
+	if err != nil || parsed.Query().Get("actor") != "alice" || parsed.Query().Get("limit") != "1" {
+		t.Fatalf("next = %q (%v), want actor=alice and limit=1 preserved", *page.Next, err)
+	}
+}
+
+func TestGetOperationLogsActorFilterValidationAndEmpty(t *testing.T) {
+	fx, ctx := newAdminFixture()
+	for _, keyword := range []string{strings.Repeat("张", 65), "张\n三"} {
+		actor := keyword
+		_, err := fx.handler.GetOperationLogs(ctx, privateapi.GetOperationLogsRequestObject{
+			Params: privateapi.GetOperationLogsParams{Actor: &actor},
+		})
+		requireProblemStatus(t, err, 400)
+	}
+	fx.users.searchRows = nil
+	fx.logs.rows = []admapp.OperationLog{{ID: uuid.New(), ActorName: "x", Action: "a", CreatedAt: fixedNow}}
+	actor := "nobody"
+	resp, err := fx.handler.GetOperationLogs(ctx, privateapi.GetOperationLogsRequestObject{
+		Params: privateapi.GetOperationLogsParams{Actor: &actor},
+	})
+	if err != nil {
+		t.Fatalf("GetOperationLogs unknown actor: %v", err)
+	}
+	page := resp.(privateapi.GetOperationLogs200JSONResponse)
+	if len(page.Items) != 0 || page.Next != nil {
+		t.Fatalf("unknown actor page = %+v, want empty items and next=null", page)
+	}
 }

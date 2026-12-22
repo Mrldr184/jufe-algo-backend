@@ -1,6 +1,6 @@
 package app
 
-// ── 16. admin_classes · 行政班 / 17. elective_classes · 选课班 ──────
+// ── 16. admin_classes · 行政班表现 / 17. elective_classes · 选课班表现 ─
 
 type classStandingState string
 

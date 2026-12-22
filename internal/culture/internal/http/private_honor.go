@@ -43,7 +43,7 @@ func (h *PrivateHandler) GetCultureHonors(ctx context.Context, request privateap
 	}
 	self := honorListURL(limit, cursorParam)
 	result := privateapi.CultureHonorsPage{
-		Items: items, Self: self, First: honorListURL(limit, ""), Last: self,
+		Items: items, Self: self, First: honorListURL(limit, ""),
 	}
 	if next := nextHonorCursor(page.Items, page.HasMore); next != "" {
 		link := honorListURL(limit, next)

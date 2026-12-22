@@ -7,6 +7,7 @@ import (
 	"context"
 	"time"
 
+	iamapp "jufe-algo/internal/iam/app"
 	"jufe-algo/internal/platform/problem"
 )
 
@@ -14,6 +15,8 @@ import (
 type SyncJob struct {
 	ID           string
 	UserID       string
+	Username     string // display projection resolved via IAM; not persisted here
+	Name         string // display projection resolved via IAM; not persisted here
 	Platform     *string
 	Kind         string
 	Status       string
@@ -44,12 +47,28 @@ type SyncEnqueuer interface {
 
 // SyncJobFilter is the admin keyset list filter (nil = no filter).
 type SyncJobFilter struct {
-	UserID          *string
+	UserID          *string  // exact user UUID filter (legacy user_id or self scope)
+	UserKeyword     *string  // trimmed name/username filter as requested (kept for links)
+	UserIDs         []string // resolved candidates for UserKeyword; nil = no keyword filter
 	Status          *string
 	Kind            *string
 	CursorCreatedAt *time.Time
 	CursorID        *string
 	Limit           int
+}
+
+// SyncJobPage is one keyset page. HasMore comes from the store's limit+1
+// fetch, so the HTTP layer never has to guess from a full page.
+type SyncJobPage struct {
+	Items   []SyncJob
+	HasMore bool
+}
+
+// SyncJobUserReader is IAM's cross-domain read port for sync-job identity
+// enrichment and name/username filter resolution (implemented by *iamapp.Reader).
+type SyncJobUserReader interface {
+	GetUsersByIDs(ctx context.Context, ids []string) ([]iamapp.UserSummary, error)
+	SearchUsers(ctx context.Context, keyword string, limit int) ([]iamapp.UserSummary, error)
 }
 
 // SyncJobCursor is the keyset position of the last returned row.
@@ -65,6 +84,8 @@ type SyncJobStore interface {
 	Insert(ctx context.Context, job SyncJob) (SyncJob, bool, error)
 	GetByID(ctx context.Context, id string) (SyncJob, error)
 	GetActive(ctx context.Context, userID, kind string, platform *string) (SyncJob, error)
+	// List returns at most filter.Limit+1 rows so the use case can detect a
+	// next page without an extra COUNT query; it must not trim the extra row.
 	List(ctx context.Context, filter SyncJobFilter) ([]SyncJob, error)
 	MarkRunning(ctx context.Context, id string) (bool, error)
 	MarkSucceeded(ctx context.Context, id string) (bool, error)

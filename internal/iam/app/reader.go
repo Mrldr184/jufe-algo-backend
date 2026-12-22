@@ -6,14 +6,19 @@ package app
 import (
 	"context"
 	"fmt"
+	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"jufe-algo/internal/platform/problem"
 )
 
 // StudentIDLookup is the repo-side port (batched queries only, no N+1).
 type StudentIDLookup interface {
 	UsersByStudentIDs(ctx context.Context, studentIDs []string) (map[string]string, error)
 	UsersByIDs(ctx context.Context, ids []uuid.UUID) ([]UserSummary, error)
+	SearchUsersByNameOrUsername(ctx context.Context, keyword string, limit int) ([]UserSummary, error)
 	UsersStudentIDs(ctx context.Context, ids []uuid.UUID) (map[string]*string, error)
 	UsersExportIdentities(ctx context.Context, ids []uuid.UUID) ([]ExportIdentity, error)
 	ActiveUserIDs(ctx context.Context) ([]uuid.UUID, error)
@@ -89,6 +94,43 @@ func (r *Reader) GetUsersByIDs(ctx context.Context, ids []string) ([]UserSummary
 		return nil, fmt.Errorf("reader: users by ids: %w", err)
 	}
 	return result, nil
+}
+
+// SearchUsers returns public summaries whose username or name contains keyword
+// (case-insensitive; LIKE wildcards are matched literally), ordered by username
+// then id. The keyword is trimmed and must be non-empty; limit bounds the
+// candidate set so callers can pass max+1 and reject an ambiguous filter.
+func (r *Reader) SearchUsers(ctx context.Context, keyword string, limit int) ([]UserSummary, error) {
+	keyword = strings.TrimSpace(keyword)
+	if keyword == "" || limit <= 0 {
+		return []UserSummary{}, nil
+	}
+	result, err := r.users.SearchUsersByNameOrUsername(ctx, keyword, limit)
+	if err != nil {
+		return nil, fmt.Errorf("reader: search users: %w", err)
+	}
+	return result, nil
+}
+
+// MaxUserQueryRunes bounds a name/username keyword filter. It matches the
+// longest identity column (iam.users.name is 1..64 characters).
+const MaxUserQueryRunes = 64
+
+// NormalizeUserQuery trims a name/username filter keyword and rejects
+// overlong or control-character input. Empty means "no keyword filter".
+// Cross-domain callers (sync jobs, operation logs) share these rules.
+func NormalizeUserQuery(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", nil
+	}
+	if utf8.RuneCountInString(trimmed) > MaxUserQueryRunes {
+		return "", problem.ErrInvalid("用户筛选不能超过 64 个字符。")
+	}
+	if strings.IndexFunc(trimmed, unicode.IsControl) >= 0 {
+		return "", problem.ErrInvalid("用户筛选包含非法字符。")
+	}
+	return trimmed, nil
 }
 
 // GetStudentIDsByUserIDs returns user_id -> 10-digit student number for existing

@@ -10,9 +10,12 @@ package api_test
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/cookiejar"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,6 +26,8 @@ import (
 type w7SyncJob struct {
 	ID           string  `json:"id"`
 	UserID       string  `json:"user_id"`
+	Username     string  `json:"username"`
+	Name         string  `json:"name"`
 	Platform     *string `json:"platform"`
 	Kind         string  `json:"kind"`
 	Status       string  `json:"status"`
@@ -37,7 +42,8 @@ type w7SyncJobsPage struct {
 	Items []w7SyncJob `json:"items"`
 	Self  string      `json:"self"`
 	First string      `json:"first"`
-	Last  string      `json:"last"`
+	Prev  *string     `json:"prev"`
+	Last  *string     `json:"last"`
 	Next  *string     `json:"next"`
 }
 
@@ -61,7 +67,13 @@ func (f *w4PermFixture) w7InsertSyncJob(t *testing.T, userID, platform, kind, st
 
 func (f *w4PermFixture) w7SyncJobs(t *testing.T, key, query string) w7SyncJobsPage {
 	t.Helper()
-	resp, payload := f.doAs(t, key, http.MethodGet, "/api/sync-jobs"+query, nil)
+	return f.w7SyncJobsAt(t, key, "/api/sync-jobs"+query)
+}
+
+// w7SyncJobsAt follows a full page URL exactly as returned by the API.
+func (f *w4PermFixture) w7SyncJobsAt(t *testing.T, key, path string) w7SyncJobsPage {
+	t.Helper()
+	resp, payload := f.doAs(t, key, http.MethodGet, path, nil)
 	requireW4Status(t, resp, payload, http.StatusOK)
 	var page w7SyncJobsPage
 	if err := json.Unmarshal(payload, &page); err != nil {
@@ -114,9 +126,15 @@ func TestW7SyncJobsReadG14(t *testing.T) {
 			if job.UserID != f.users.leader {
 				t.Fatalf("leader list leaks another user's job: %+v", job)
 			}
+			if job.Username != "w4_perm_leader" || job.Name != "W4 学生组长" {
+				t.Fatalf("leader job identity = %q/%q, want w4_perm_leader/W4 学生组长", job.Username, job.Name)
+			}
 		}
-		if page.Self == "" || page.First == "" || page.Last == "" {
+		if page.Self == "" || page.First == "" {
 			t.Fatalf("page links missing: %+v", page)
+		}
+		if page.Prev != nil || page.Last != nil {
+			t.Fatalf("forward-only sync-jobs prev/last = %v/%v, want nil/nil", page.Prev, page.Last)
 		}
 	})
 
@@ -137,11 +155,17 @@ func TestW7SyncJobsReadG14(t *testing.T) {
 			detail.UserID != f.users.leader || detail.ErrorCode == nil || *detail.ErrorCode != expiredCode {
 			t.Fatalf("own detail = %d %+v (%s)", status, detail, detailPayload)
 		}
+		if detail.Username != "w4_perm_leader" || detail.Name != "W4 学生组长" {
+			t.Fatalf("own detail identity = %q/%q, want w4_perm_leader/W4 学生组长", detail.Username, detail.Name)
+		}
 		if status, payload, _ := f.w7SyncJobDetail(t, "leader", memberJob); status != http.StatusNotFound {
 			t.Fatalf("other user's job detail = %d, want 404; body=%s", status, payload)
 		}
 		if status, payload, adminDetail := f.w7SyncJobDetail(t, "admin", memberJob); status != http.StatusOK || adminDetail.UserID != f.users.member {
 			t.Fatalf("ADMIN reading another user's job = %d %+v (%s)", status, adminDetail, payload)
+		}
+		if _, _, adminDetail := f.w7SyncJobDetail(t, "admin", memberJob); adminDetail.Username != "w4_perm_member" || adminDetail.Name != "W4 同班学生" {
+			t.Fatalf("ADMIN detail identity = %q/%q, want w4_perm_member/W4 同班学生", adminDetail.Username, adminDetail.Name)
 		}
 		resp, payload := f.doAs(t, "teacher", http.MethodGet, "/api/sync-jobs/"+oldest, nil)
 		requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
@@ -158,12 +182,82 @@ func TestW7SyncJobsReadG14(t *testing.T) {
 		if len(memberPage.Items) != 1 || memberPage.Items[0].ID != memberJob {
 			t.Fatalf("ADMIN user_id filter = %+v, want only %s", memberPage.Items, memberJob)
 		}
+		if memberPage.Items[0].Username != "w4_perm_member" || memberPage.Items[0].Name != "W4 同班学生" {
+			t.Fatalf("member identity = %q/%q, want w4_perm_member/W4 同班学生",
+				memberPage.Items[0].Username, memberPage.Items[0].Name)
+		}
 		resp, payload := f.doAs(t, "leader", http.MethodGet, "/api/sync-jobs?user_id="+f.users.member, nil)
 		requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
+		// 姓名与用户名都可以筛（不区分大小写的包含匹配），无结果为空页不报错。
+		byName := f.w7SyncJobs(t, "admin", "?user="+url.QueryEscape("同班学生"))
+		if len(byName.Items) != 1 || byName.Items[0].ID != memberJob {
+			t.Fatalf("user name filter = %+v, want only %s", byName.Items, memberJob)
+		}
+		byUsername := f.w7SyncJobs(t, "admin", "?user=W4_PERM_MEM")
+		if len(byUsername.Items) != 1 || byUsername.Items[0].ID != memberJob {
+			t.Fatalf("user username filter = %+v, want only %s", byUsername.Items, memberJob)
+		}
+		noMatch := f.w7SyncJobs(t, "admin", "?user="+url.QueryEscape("查无此人"))
+		if len(noMatch.Items) != 0 || noMatch.Next != nil {
+			t.Fatalf("unknown user filter = %+v, want empty page with no next", noMatch)
+		}
+		combined := f.w7SyncJobs(t, "admin", "?user_id="+f.users.leader+"&user="+url.QueryEscape("同班学生"))
+		if len(combined.Items) != 0 {
+			t.Fatalf("user_id+user intersection = %+v, want empty", combined.Items)
+		}
+		// 普通用户用 user 关键词也只能落在自己的作业范围内。
+		studentSelf := f.w7SyncJobs(t, "leader", "?user="+url.QueryEscape("学生组长"))
+		if len(studentSelf.Items) != 3 {
+			t.Fatalf("student own-name filter = %d items, want 3", len(studentSelf.Items))
+		}
+		studentOther := f.w7SyncJobs(t, "leader", "?user="+url.QueryEscape("同班学生"))
+		if len(studentOther.Items) != 0 {
+			t.Fatalf("student other-name filter = %+v, want empty page", studentOther.Items)
+		}
+		// 未知用户（无 IAM 行）的安全空值。
+		ghostJob := f.w7InsertSyncJob(t, uuid.NewString(), "CODEFORCES", "CRON", "SUCCEEDED",
+			now.Add(-10*time.Minute), &started, &finished, nil)
+		_, _, ghost := f.w7SyncJobDetail(t, "admin", ghostJob)
+		if ghost.Username != "" || ghost.Name != "" {
+			t.Fatalf("unknown user identity = %q/%q, want empty strings", ghost.Username, ghost.Name)
+		}
+		// 多行命中时 next 是保留筛选的完整 URL，沿它翻页仍只看到该用户。
+		for i := 0; i < 3; i++ {
+			f.w7InsertSyncJob(t, f.users.other, "QOJ", "MANUAL", "FAILED",
+				now.Add(-time.Duration(20+i)*time.Minute), &started, &finished, nil)
+		}
+		// A newer FAILED job for another user must stay out of every keyword-filtered page;
+		// otherwise a next link that drops user would leak it on page 2.
+		f.w7InsertSyncJob(t, f.users.member, "QOJ", "MANUAL", "FAILED",
+			now.Add(-15*time.Minute), &started, &finished, nil)
+		filtered := f.w7SyncJobs(t, "admin", "?status=FAILED&user="+url.QueryEscape("无关学生")+"&limit=1")
+		if len(filtered.Items) != 1 || filtered.Next == nil {
+			t.Fatalf("filtered first page = %d items next=%v, want 1 + next", len(filtered.Items), filtered.Next)
+		}
+		parsed, err := url.Parse(*filtered.Next)
+		if err != nil || parsed.Path != "/api/sync-jobs" {
+			t.Fatalf("filtered next = %q (%v), want a requestable /api/sync-jobs URL", *filtered.Next, err)
+		}
+		// The next URL preserves the requested filter value (substring "无关学生"),
+		// not the matched user's full name "W4 无关学生"; the filter still selects that user.
+		if q := parsed.Query(); q.Get("status") != "FAILED" || q.Get("user") != "无关学生" ||
+			q.Get("limit") != "1" || q.Get("cursor") == "" {
+			t.Fatalf("filtered next = %q (query=%v), want status/user=无关学生/limit/cursor preserved", *filtered.Next, parsed.Query())
+		}
+		second := f.w7SyncJobsAt(t, "admin", *filtered.Next)
+		if len(second.Items) != 1 || second.Items[0].UserID != f.users.other ||
+			second.Items[0].Status != "FAILED" || second.Next == nil {
+			t.Fatalf("filtered second page = %+v, want one other/FAILED item + next", second)
+		}
+		third := f.w7SyncJobsAt(t, "admin", *second.Next)
+		if len(third.Items) != 1 || third.Items[0].UserID != f.users.other || third.Next != nil {
+			t.Fatalf("filtered last page = %+v, want one other item and next=null", third)
+		}
 	})
 
 	t.Run("invalid parameters", func(t *testing.T) {
-		for _, query := range []string{"?limit=0", "?limit=101", "?cursor=not-base64"} {
+		for _, query := range []string{"?limit=0", "?limit=101", "?cursor=not-base64",
+			"?status=BOGUS", "?user=" + strings.Repeat("a", 65), "?user=a%0Ab"} {
 			resp, payload := f.doAs(t, "leader", http.MethodGet, "/api/sync-jobs"+query, nil)
 			requireW4Problem(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT")
 		}
@@ -180,28 +274,30 @@ func TestW7SyncJobsReadG14(t *testing.T) {
 		if firstPage.Items[0].ID != newest || firstPage.Items[1].ID != middle {
 			t.Fatalf("first page ids = %s/%s, want %s/%s", firstPage.Items[0].ID, firstPage.Items[1].ID, newest, middle)
 		}
-		secondPage := f.w7SyncJobs(t, "leader", "?limit=2&cursor="+*firstPage.Next)
+		parsed, err := url.Parse(*firstPage.Next)
+		if err != nil || parsed.Path != "/api/sync-jobs" {
+			t.Fatalf("next = %q (%v), want a requestable /api/sync-jobs URL", *firstPage.Next, err)
+		}
+		if q := parsed.Query(); q.Get("limit") != "2" || q.Get("cursor") == "" {
+			t.Fatalf("next query = %v, want limit=2 and cursor", q)
+		}
+		secondPage := f.w7SyncJobsAt(t, "leader", *firstPage.Next)
 		if len(secondPage.Items) != 1 || secondPage.Items[0].ID != oldest {
 			t.Fatalf("second page = %+v, want only %s", secondPage, oldest)
 		}
-		if secondPage.Next == nil || *secondPage.Next == "" {
-			t.Fatalf("second page must expose the next cursor for the exhausted boundary check")
+		if secondPage.Next != nil {
+			t.Fatalf("last page next = %q, want null", *secondPage.Next)
 		}
 	})
 
 	// 边界：越过末条后继续翻页 → 空数组（不是错误、不重复旧行）。
 	t.Run("cursor beyond end is empty page", func(t *testing.T) {
-		firstPage := f.w7SyncJobs(t, "leader", "?limit=2")
-		if firstPage.Next == nil {
-			t.Fatalf("limit=2 page must expose a next cursor")
-		}
-		secondPage := f.w7SyncJobs(t, "leader", "?limit=2&cursor="+*firstPage.Next)
-		if secondPage.Next == nil {
-			t.Fatalf("second page must expose a next cursor")
-		}
-		thirdPage := f.w7SyncJobs(t, "leader", "?limit=2&cursor="+*secondPage.Next)
-		if len(thirdPage.Items) != 0 {
-			t.Fatalf("beyond-end page = %+v, want an empty items array", thirdPage.Items)
+		// Cursor strictly older than the oldest row: empty page, no error, no next.
+		raw := now.Add(-5*time.Hour).UTC().Format(time.RFC3339Nano) + "|" + oldest
+		beyond := base64.RawURLEncoding.EncodeToString([]byte(raw))
+		beyondPage := f.w7SyncJobs(t, "leader", "?limit=2&cursor="+url.QueryEscape(beyond))
+		if len(beyondPage.Items) != 0 || beyondPage.Next != nil {
+			t.Fatalf("beyond-end page = %+v, want empty items and no next", beyondPage)
 		}
 	})
 
@@ -244,6 +340,9 @@ func TestW7SyncJobExpiredAllowsRecreateG29(t *testing.T) {
 	}
 	if created.ID == "" || created.Status != "QUEUED" || location != "/api/sync-jobs/"+created.ID {
 		t.Fatalf("created = %+v Location=%q, want QUEUED + self Location", created, location)
+	}
+	if created.Username != "w4_perm_leader" || created.Name != "W4 学生组长" {
+		t.Fatalf("created identity = %q/%q, want w4_perm_leader/W4 学生组长", created.Username, created.Name)
 	}
 	var dbStatus, dbKind string
 	var dbPlatform string

@@ -74,7 +74,7 @@ type tasksPageJSON struct {
 	DataSyncedAt *time.Time `json:"data_synced_at"`
 	Self         string     `json:"self"`
 	First        string     `json:"first"`
-	Last         string     `json:"last"`
+	Last         *string    `json:"last"`
 	Next         *string    `json:"next"`
 }
 
@@ -178,7 +178,7 @@ type teamsPageJSON struct {
 	Items []teamJSON `json:"items"`
 	Self  string     `json:"self"`
 	First string     `json:"first"`
-	Last  string     `json:"last"`
+	Last  *string    `json:"last"`
 	Next  *string    `json:"next"`
 }
 
@@ -237,7 +237,7 @@ type rankingsPageJSON struct {
 	Period string           `json:"period"`
 	Self   string           `json:"self"`
 	First  string           `json:"first"`
-	Last   string           `json:"last"`
+	Last   *string          `json:"last"`
 	Next   *string          `json:"next"`
 }
 

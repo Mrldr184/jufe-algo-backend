@@ -42,9 +42,20 @@ type fakeSessions struct{ id string }
 func (f fakeSessions) UserID(context.Context) string { return f.id }
 
 // fakeUsers implements admapp.UserReader.
-type fakeUsers struct{ summaries map[string]admapp.UserSummary }
+type fakeUsers struct {
+	summaries   map[string]admapp.UserSummary
+	searchRows  []admapp.UserSummary
+	byIDCalls   int
+	searchCalls int
+	lastSearch  string
+	err         error
+}
 
-func (f fakeUsers) GetUsersByIDs(_ context.Context, ids []string) ([]admapp.UserSummary, error) {
+func (f *fakeUsers) GetUsersByIDs(_ context.Context, ids []string) ([]admapp.UserSummary, error) {
+	f.byIDCalls++
+	if f.err != nil {
+		return nil, f.err
+	}
 	out := make([]admapp.UserSummary, 0, len(ids))
 	for _, id := range ids {
 		if summary, ok := f.summaries[id]; ok {
@@ -52,6 +63,15 @@ func (f fakeUsers) GetUsersByIDs(_ context.Context, ids []string) ([]admapp.User
 		}
 	}
 	return out, nil
+}
+
+func (f *fakeUsers) SearchUsers(_ context.Context, keyword string, _ int) ([]admapp.UserSummary, error) {
+	f.searchCalls++
+	f.lastSearch = keyword
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.searchRows, nil
 }
 
 // fakeLogRepo implements admapp.OperationLogRepo.
@@ -129,6 +149,7 @@ type fixture struct {
 	configs  *fakeConfigRepo
 	audit    *recordingWriter
 	sessions *fakeSessions
+	users    *fakeUsers
 }
 
 // newFixture builds the real use cases around fake repos and a fake session.
@@ -146,11 +167,11 @@ func newFixture(userID, role string) *fixture {
 	recorder := &recordingWriter{}
 	sessions := &fakeSessions{id: userID}
 	handler := admhttp.NewPrivateHandler(
-		admapp.NewOperationLogService(logs),
-		admapp.NewSystemConfigService(configs, recorder, logger),
+		admapp.NewOperationLogService(logs, users),
+		admapp.NewSystemConfigService(configs, users, recorder, logger),
 		users, sessions, clock.NewFixed(fixedNow), fakeHealth,
 	)
-	return &fixture{handler: handler, logs: logs, configs: configs, audit: recorder, sessions: sessions}
+	return &fixture{handler: handler, logs: logs, configs: configs, audit: recorder, sessions: sessions, users: users}
 }
 
 // newAdminFixture builds a logged-in ADMIN session with a trace id.

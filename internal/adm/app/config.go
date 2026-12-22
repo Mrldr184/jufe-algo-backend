@@ -32,19 +32,22 @@ const systemConfigTargetType = "system_config"
 // SystemConfigService owns the admin configuration surface.
 type SystemConfigService struct {
 	repo   SystemConfigRepo
+	users  UserReader
 	audit  audit.Writer
 	logger *slog.Logger
 }
 
 // NewSystemConfigService wires the use case.
-func NewSystemConfigService(repo SystemConfigRepo, writer audit.Writer, logger *slog.Logger) *SystemConfigService {
+// users resolves updated_by ids to display names; nil degrades to null names.
+func NewSystemConfigService(repo SystemConfigRepo, users UserReader, writer audit.Writer,
+	logger *slog.Logger) *SystemConfigService {
 	if repo == nil {
 		panic("adm: SystemConfigRepo is required")
 	}
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &SystemConfigService{repo: repo, audit: writer, logger: logger}
+	return &SystemConfigService{repo: repo, users: users, audit: writer, logger: logger}
 }
 
 // List returns the key summaries (never the values) in key order.
@@ -55,6 +58,9 @@ func (s *SystemConfigService) List(ctx context.Context) ([]SystemConfigSummary, 
 	}
 	if keys == nil {
 		keys = []SystemConfigSummary{}
+	}
+	if err := s.enrichSummaries(ctx, keys); err != nil {
+		return nil, err
 	}
 	return keys, nil
 }
@@ -71,7 +77,7 @@ func (s *SystemConfigService) Get(ctx context.Context, key string) (SystemConfig
 	if !found {
 		return SystemConfig{}, problem.ErrNotFound("系统配置不存在。")
 	}
-	return config, nil
+	return s.enrichConfig(ctx, config)
 }
 
 // Update stores the whole value (upsert) and writes exactly one audit row.
@@ -97,7 +103,92 @@ func (s *SystemConfigService) Update(ctx context.Context, actor Actor, key strin
 		return SystemConfig{}, fmt.Errorf("upsert system config %q: %w", key, err)
 	}
 	s.recordUpdate(ctx, actor, key, value)
+	// Enrichment is best effort after the write: an IAM hiccup must not turn a
+	// committed config update into a failed response.
+	if enriched, enrichErr := s.enrichConfig(ctx, config); enrichErr != nil {
+		s.logger.WarnContext(ctx, "adm: resolve system config updater failed",
+			"key", key, "err", enrichErr)
+		return config, nil
+	} else {
+		return enriched, nil
+	}
+}
+
+// enrichSummaries fills updated_by_name/username for the whole list with one
+// batched IAM read (never one lookup per config row).
+func (s *SystemConfigService) enrichSummaries(ctx context.Context, keys []SystemConfigSummary) error {
+	ids := make([]string, 0, len(keys))
+	seen := map[string]struct{}{}
+	for _, key := range keys {
+		if key.UpdatedBy == nil {
+			continue
+		}
+		id := key.UpdatedBy.String()
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	byID, err := s.lookupUsers(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for i := range keys {
+		keys[i].UpdatedByName, keys[i].UpdatedByUsername = identityOf(keys[i].UpdatedBy, byID)
+	}
+	return nil
+}
+
+// enrichConfig fills the updater identity for one config row.
+func (s *SystemConfigService) enrichConfig(ctx context.Context, config SystemConfig) (SystemConfig, error) {
+	ids := []string{}
+	if config.UpdatedBy != nil {
+		ids = append(ids, config.UpdatedBy.String())
+	}
+	byID, err := s.lookupUsers(ctx, ids)
+	if err != nil {
+		return SystemConfig{}, err
+	}
+	config.UpdatedByName, config.UpdatedByUsername = identityOf(config.UpdatedBy, byID)
 	return config, nil
+}
+
+// lookupUsers resolves existing users in one batched IAM read. Unknown ids are
+// absent from the map; nil users (partial test wiring) degrades to no names.
+func (s *SystemConfigService) lookupUsers(ctx context.Context, ids []string) (map[string]UserSummary, error) {
+	byID := map[string]UserSummary{}
+	if s.users == nil || len(ids) == 0 {
+		return byID, nil
+	}
+	summaries, err := s.users.GetUsersByIDs(ctx, ids)
+	if err != nil {
+		return nil, fmt.Errorf("resolve system config updaters: %w", err)
+	}
+	for _, summary := range summaries {
+		byID[summary.ID] = summary
+	}
+	return byID, nil
+}
+
+// identityOf returns the nullable name/username projection for updated_by.
+// nil updated_by (system write) or an unknown/deleted user yields (nil, nil).
+func identityOf(updatedBy *uuid.UUID, byID map[string]UserSummary) (*string, *string) {
+	if updatedBy == nil {
+		return nil, nil
+	}
+	summary, ok := byID[updatedBy.String()]
+	if !ok {
+		return nil, nil
+	}
+	var name, username *string
+	if summary.Name != "" {
+		name = &summary.Name
+	}
+	if summary.Username != "" {
+		username = &summary.Username
+	}
+	return name, username
 }
 
 // encodeConfigValue rejects non-object JSON (null arrives as a nil map).

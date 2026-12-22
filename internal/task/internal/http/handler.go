@@ -44,7 +44,7 @@ func (h *PrivateHandler) GetTasks(ctx context.Context, request privateapi.GetTas
 	if err != nil {
 		return nil, err
 	}
-	limit, err := httpkit.DefaultLimits().Resolve(intOrZero(request.Params.Limit))
+	limit, err := httpkit.DefaultLimits().ResolveOptional(request.Params.Limit)
 	if err != nil {
 		return nil, err
 	}
@@ -204,7 +204,7 @@ func (h *PrivateHandler) GetTaskTargetSummary(ctx context.Context, request priva
 	if err != nil {
 		return nil, err
 	}
-	limit, err := httpkit.DefaultLimits().Resolve(intOrZero(request.Params.Limit))
+	limit, err := httpkit.DefaultLimits().ResolveOptional(request.Params.Limit)
 	if err != nil {
 		return nil, err
 	}

@@ -120,7 +120,7 @@ type exportJobsPage struct {
 	First string           `json:"first"`
 	Prev  *string          `json:"prev"`
 	Next  *string          `json:"next"`
-	Last  string           `json:"last"`
+	Last  *string          `json:"last"`
 }
 
 // seedExportJobs inserts export job rows for the fixture users.
@@ -177,8 +177,11 @@ func TestG07ExportJobsList(t *testing.T) {
 			}
 		}
 	}
-	if page.Self == "" || page.First == "" || page.Last == "" {
-		t.Errorf("page links incomplete: self=%q first=%q last=%q", page.Self, page.First, page.Last)
+	if page.Self == "" || page.First == "" {
+		t.Errorf("page links incomplete: self=%q first=%q", page.Self, page.First)
+	}
+	if page.Prev != nil || page.Last != nil {
+		t.Errorf("forward-only export-jobs prev/last = %v/%v, want nil/nil", page.Prev, page.Last)
 	}
 
 	// limit=2 -> 2 条 + next；沿 next 取第二页 1 条、不重复、next 为空。
@@ -207,9 +210,13 @@ func TestG07ExportJobsList(t *testing.T) {
 		t.Errorf("last page next = %q, want omitted/null", *secondPage.Next)
 	}
 
-	// limit 边界：1 合法；101 / 非数字 400 INVALID_ARGUMENT。
+	// limit 边界：1/100 合法；0 / 101 400 INVALID_ARGUMENT；非数字 400。
 	resp, payload = f.doAs(t, "leader", http.MethodGet, "/api/export-jobs?limit=1", nil)
 	requireW4Status(t, resp, payload, http.StatusOK)
+	resp, payload = f.doAs(t, "leader", http.MethodGet, "/api/export-jobs?limit=100", nil)
+	requireW4Status(t, resp, payload, http.StatusOK)
+	resp, payload = f.doAs(t, "leader", http.MethodGet, "/api/export-jobs?limit=0", nil)
+	requireW4Problem(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT")
 	resp, payload = f.doAs(t, "leader", http.MethodGet, "/api/export-jobs?limit=101", nil)
 	requireW4Problem(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT")
 	resp, payload = f.doAs(t, "leader", http.MethodGet, "/api/export-jobs?limit=abc", nil)

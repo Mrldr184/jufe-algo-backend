@@ -27,7 +27,9 @@ ORDER BY (status = 'ACTIVE') DESC, created_at ASC
 LIMIT 1;
 
 -- name: ListClasses :many
--- 管理端列表：type 为空表示全部；status 为空表示全部；按名称排序。
+-- 班级目录 keyset 分页：type/status 为空表示全部；按 name ASC, id ASC 稳定排序。
+-- after_name/after_id 是上一页最后一行的 (name,id)，续页取严格大于该元组的行。
+-- 调用方传 limit+1 判断是否还有下一页（用例层截断并给出 HasMore）。
 -- member_count 与 GetClassByID 同口径，一次查询带出，避免列表 N+1。
 SELECT c.*,
        CASE c.type
@@ -37,7 +39,12 @@ SELECT c.*,
 FROM org.classes c
 WHERE (sqlc.narg(type)::text IS NULL OR c.type = sqlc.narg(type)::text)
   AND (sqlc.narg(status)::text IS NULL OR c.status = sqlc.narg(status)::text)
-ORDER BY c.name ASC, c.id ASC;
+  AND (
+    sqlc.narg(after_name)::text IS NULL
+    OR (c.name, c.id) > (sqlc.narg(after_name)::text, sqlc.narg(after_id)::uuid)
+  )
+ORDER BY c.name ASC, c.id ASC
+LIMIT COALESCE(sqlc.narg('limit')::int, 2147483647);
 
 -- name: UpdateClass :one
 -- 改名/学院/专业（类型不可改，《班级与名单》 #1）。
@@ -55,4 +62,3 @@ SET status = sqlc.arg(status),
     updated_at = now()
 WHERE id = sqlc.arg(id)::uuid
 RETURNING *;
-

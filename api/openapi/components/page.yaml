@@ -10,6 +10,8 @@ Page:
   type: object
   description: |
     游标分页页对象。next 为 null 表示末页；prev 为 null 表示第一页。
+    last 只有在接口能确定末页位置时才返回真实末页 URL（如排行榜按快照总数计算）；
+    仅支持前向 keyset 游标的列表无法回溯末页，last 恒为 null，不得用 first/self 冒充。
     链接均为同源相对 URL（保留当前过滤/排序参数）；本对象不含 total（《接口怎么走》 #5）。
   required: [items, self, first, last]
   additionalProperties: false
@@ -41,9 +43,9 @@ Page:
       description: 下一页 URL；末页为 null。
       example: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
     last:
-      type: string
+      type: [string, 'null']
       format: uri-reference
-      description: 末页 URL。
+      description: 末页 URL；后端无法确定末页位置（仅前向游标的列表）时为 null。
       example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
   examples:
     - items:

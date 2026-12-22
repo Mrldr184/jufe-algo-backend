@@ -73,12 +73,30 @@ func (r *ClassRepo) GetByTypeAndName(ctx context.Context, classType, name string
 	return toClass(row), true, nil
 }
 
-// List returns classes filtered by optional type/status.
-func (r *ClassRepo) List(ctx context.Context, classType, status string) ([]domain.Class, error) {
-	rows, err := r.q(ctx).ListClasses(ctx, orgrepo.ListClassesParams{
-		Type:   optionalText(classType),
-		Status: optionalText(status),
-	})
+// List returns classes filtered by type/status and ordered by (name, id), using
+// an exclusive (name, id) keyset cursor. Limit is passed through unchanged so
+// the use case can fetch limit+1 and detect a next page; Limit 0 means all rows
+// (internal callers such as ranking snapshots and roster class lookup).
+func (r *ClassRepo) List(ctx context.Context, filter app.ClassListFilter) ([]domain.Class, error) {
+	params := orgrepo.ListClassesParams{
+		Type:   optionalText(filter.Type),
+		Status: optionalText(filter.Status),
+	}
+	if filter.Limit > 0 {
+		params.Limit = pgtype.Int4{Int32: int32(filter.Limit), Valid: true}
+	}
+	if filter.After != nil {
+		if filter.After.Name == "" {
+			return nil, domain.InvalidArgument("cursor 非法。")
+		}
+		afterID, err := uuid.Parse(filter.After.ID)
+		if err != nil {
+			return nil, domain.InvalidArgument("cursor 非法。")
+		}
+		params.AfterName = optionalText(filter.After.Name)
+		params.AfterID = &afterID
+	}
+	rows, err := r.q(ctx).ListClasses(ctx, params)
 	if err != nil {
 		return nil, fmt.Errorf("org: list classes: %w", err)
 	}

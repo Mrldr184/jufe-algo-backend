@@ -163,10 +163,10 @@ func TestGenerateWeekUsesOneClockReadAndBothWindows(t *testing.T) {
 	if clk.calls != 1 || tx.calls != 1 {
 		t.Fatalf("clock=%d tx=%d", clk.calls, tx.calls)
 	}
-	if len(rep.Sections) != 30 {
+	if len(rep.Sections) != 33 {
 		t.Fatalf("week sections=%d", len(rep.Sections))
 	}
-	if rep.Sections[0].Key != "overview" || rep.Sections[len(rep.Sections)-1].Key != "sync_activity" {
+	if rep.Sections[0].Key != "overview" || rep.Sections[len(rep.Sections)-1].Key != "source_health" {
 		t.Fatal("section order")
 	}
 	for _, s := range rep.Sections {
@@ -208,7 +208,7 @@ func TestGenerateWeekUsesOneClockReadAndBothWindows(t *testing.T) {
 	}
 }
 
-func TestGenerateMonthIncludesWeekdayAndEmptyStillHas31(t *testing.T) {
+func TestGenerateMonthIncludesWeekdayAndEmptyStillHas34(t *testing.T) {
 	now := mustRC(t, "2026-12-19T10:00:00+08:00")
 	f := &fakeReportSources{}
 	svc, _, _ := newFakeReport(f, now)
@@ -216,7 +216,7 @@ func TestGenerateMonthIncludesWeekdayAndEmptyStillHas31(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rep.Sections) != 31 {
+	if len(rep.Sections) != 34 {
 		t.Fatalf("month sections=%d", len(rep.Sections))
 	}
 	findSection(t, rep, "submit_weekday_distribution")

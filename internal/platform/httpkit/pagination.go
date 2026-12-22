@@ -40,6 +40,20 @@ func (l Limits) Resolve(requested int) (int, error) {
 	return requested, nil
 }
 
+// ResolveOptional validates an optional query parameter without conflating an
+// explicit 0 with an absent value: nil -> default; a provided value must be in
+// 1..Max, otherwise 400 INVALID_ARGUMENT (no silent fallback/clamping).
+func (l Limits) ResolveOptional[T ~int](raw *T) (int, error) {
+	if raw == nil {
+		return l.Default, nil
+	}
+	requested := int(*raw)
+	if requested < 1 || requested > l.Max {
+		return 0, problem.ErrInvalid(fmt.Sprintf("每页数量需在 1 到 %d 之间。", l.Max))
+	}
+	return requested, nil
+}
+
 // Cursor is the opaque keyset cursor payload.
 //
 // It is base64url(JSON) and NOT signed: the cursor only carries a continuation
@@ -101,7 +115,7 @@ type Links struct {
 	First string  `json:"first"`
 	Prev  *string `json:"prev"`
 	Next  *string `json:"next"`
-	Last  string  `json:"last"`
+	Last  *string `json:"last"`
 }
 
 // Page is the cursor page envelope; items are supplied by the resource.
@@ -113,6 +127,8 @@ type Page[T any] struct {
 // NewPage builds a page and its links from the current request plus cursors.
 //
 // next/prev/last are raw cursor values; empty means "no such page" (null link).
+// Forward-only keysets cannot know the last page, so callers leave Last empty
+// and the response carries last: null instead of aliasing first/self.
 func NewPage[T any](base *url.URL, limit int, items []T, cursors PageCursors) Page[T] {
 	if items == nil {
 		items = []T{}
@@ -132,8 +148,11 @@ type PageCursors struct {
 func BuildLinks(base *url.URL, limit int, cursors PageCursors) Links {
 	first := LinkFor(base, limit, "")
 	self := LinkFor(base, limit, cursors.Current)
-	last := LinkFor(base, limit, cursors.Last)
-	links := Links{Self: self, First: first, Last: last}
+	links := Links{Self: self, First: first}
+	if cursors.Last != "" {
+		last := LinkFor(base, limit, cursors.Last)
+		links.Last = &last
+	}
 	if cursors.Prev != "" {
 		prev := LinkFor(base, limit, cursors.Prev)
 		links.Prev = &prev

@@ -61,6 +61,7 @@ func newOJIBindingModule(database *db.DB, logger *slog.Logger, sessions *session
 		DB:                          database,
 		Sessions:                    sessions,
 		Roles:                       iamRoleReader{profile: iamModule.Profile},
+		Users:                       iamModule.Reader,
 		Logger:                      logger,
 		Audit:                       auditWriter,
 		Purger:                      purger,

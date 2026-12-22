@@ -175,6 +175,30 @@ func TestParseQueryBounds(t *testing.T) {
 	}
 }
 
+// TestResolveOptionalRejectsExplicitZero pins optional-query semantics: absent
+// (nil) takes the default, while an explicitly supplied 0 is out of range and
+// must be 400 rather than silently treated as absent.
+func TestResolveOptionalRejectsExplicitZero(t *testing.T) {
+	limits := httpkit.DefaultLimits()
+	if got, err := limits.ResolveOptional[int](nil); err != nil || got != httpkit.DefaultLimit {
+		t.Fatalf("nil limit = %d (%v), want default %d", got, err, httpkit.DefaultLimit)
+	}
+	for _, raw := range []int{0, -1, httpkit.MaxLimit + 1} {
+		value := raw
+		if _, err := limits.ResolveOptional(&value); err == nil {
+			t.Fatalf("limit=%d must be rejected, got nil error", raw)
+		} else if payload := problem.FromError(err); payload.Status != 400 || payload.Code != problem.InvalidArgument {
+			t.Fatalf("limit=%d error = %d/%s, want 400/INVALID_ARGUMENT", raw, payload.Status, payload.Code)
+		}
+	}
+	for _, raw := range []int{1, httpkit.MaxLimit} {
+		value := raw
+		if got, err := limits.ResolveOptional(&value); err != nil || got != raw {
+			t.Fatalf("limit=%d = %d (%v), want %d", raw, got, err, raw)
+		}
+	}
+}
+
 // TestRequireNoUnknownQuery rejects unknown parameters (《接口怎么走》 #6).
 func TestRequireNoUnknownQuery(t *testing.T) {
 	request := httptest.NewRequest(http.MethodGet, "/api/x?limit=1&bogus=2", nil)

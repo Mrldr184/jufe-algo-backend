@@ -29,7 +29,8 @@ type contestPageResponse struct {
 	Self  string            `json:"self"`
 	First string            `json:"first"`
 	Next  *string           `json:"next"`
-	Last  string            `json:"last"`
+	Prev  *string           `json:"prev"`
+	Last  *string           `json:"last"`
 }
 
 func fetchContestsPage(t *testing.T, f *w4PermFixture, key, path string) contestPageResponse {
@@ -197,21 +198,20 @@ func TestContestsScopeAndFiltersHTTP(t *testing.T) {
 	}
 	secondPage := fetchContestsPage(t, f, "leader", *firstPage.Next)
 	requireContestNames(t, secondPage, nameNormal)
-	if secondPage.Next == nil {
-		t.Fatal("a full page must keep the existing next-link rule")
-	}
-	thirdPage := fetchContestsPage(t, f, "leader", *secondPage.Next)
-	if len(thirdPage.Items) != 0 || thirdPage.Next != nil {
-		t.Fatalf("page after the last row = %d items, next=%v; want empty page without next", len(thirdPage.Items), thirdPage.Next)
+	if secondPage.Next != nil {
+		t.Fatalf("last page is exactly full at limit=1; next = %q, want null (limit+1 lookahead)", *secondPage.Next)
 	}
 	for _, key := range []string{"scope", "q", "from", "to", "limit"} {
 		if got := nextURL.Query().Get(key); got == "" {
 			t.Fatalf("next link lost %s: %s", key, *firstPage.Next)
 		}
 	}
-	if firstPage.Self == "" || firstPage.First == "" || firstPage.Last == "" ||
+	if firstPage.Self == "" || firstPage.First == "" ||
 		!strings.Contains(firstPage.Self, "q=codeforces") || strings.Contains(firstPage.First, "cursor=") {
-		t.Fatalf("page links incomplete: self=%s first=%s last=%s", firstPage.Self, firstPage.First, firstPage.Last)
+		t.Fatalf("page links incomplete: self=%s first=%s", firstPage.Self, firstPage.First)
+	}
+	if firstPage.Prev != nil || firstPage.Last != nil {
+		t.Fatalf("forward-only contests prev/last = %v/%v, want nil/nil", firstPage.Prev, firstPage.Last)
 	}
 	tampered := *firstPage.Next
 	tampered = strings.Replace(tampered, "q=codeforces", "q=atcoder", 1)
@@ -228,11 +228,17 @@ func TestContestsScopeAndFiltersHTTP(t *testing.T) {
 		contestQueryURL(map[string]string{"scope": "ALL", "cursor": "not-a-cursor"}),
 		contestQueryURL(map[string]string{"scope": "ALL", "joined": "maybe"}),
 		contestQueryURL(map[string]string{"scope": "ALL", "from": "not-a-time"}),
+		contestQueryURL(map[string]string{"scope": "ALL", "limit": "0"}),
+		contestQueryURL(map[string]string{"scope": "ALL", "limit": "101"}),
+		contestQueryURL(map[string]string{"scope": "ALL", "limit": "abc"}),
 	}
 	for _, path := range badQueries {
 		resp, payload := f.doAs(t, "leader", http.MethodGet, path, nil)
 		requireW4Problem(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT")
 	}
+	// 正常边界：1..100 都合法（100 为契约上限）。
+	boundary := fetchContestsPage(t, f, "leader", contestQueryURL(map[string]string{"scope": "ALL", "limit": "100"}))
+	requireContestNames(t, boundary, wantC0...)
 	resp, payload = f.doAnonymous(t, http.MethodGet, "/api/contests?scope=ALL", nil)
 	requireW4Problem(t, resp, payload, http.StatusUnauthorized, "UNAUTHENTICATED")
 }

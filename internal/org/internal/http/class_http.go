@@ -51,25 +51,46 @@ func (h *PrivateHandler) GetClasses(ctx context.Context, request privateapi.GetC
 	if _, err := h.authorize(ctx, authz.ClassesRead); err != nil {
 		return nil, err
 	}
-	query := orgapp.ListQuery{}
+	limit, err := paginationLimit(request.Params.Limit)
+	if err != nil {
+		return nil, err
+	}
+	query := orgapp.ListQuery{Limit: limit}
 	if request.Params.Type != nil {
 		query.Type = string(*request.Params.Type)
 	}
 	if request.Params.Status != nil {
 		query.Status = string(*request.Params.Status)
 	}
-	classes, err := h.classes.List(ctx, query)
+	current := ""
+	if request.Params.Cursor != nil {
+		current = *request.Params.Cursor
+	}
+	if current != "" {
+		after, decodeErr := decodeClassCursor(current)
+		if decodeErr != nil {
+			return nil, decodeErr
+		}
+		query.After = after
+	}
+	page, err := h.classes.List(ctx, query)
 	if err != nil {
 		return nil, mapDomainError(err)
 	}
-	items := make([]privateapi.Class, 0, len(classes))
-	for _, class := range classes {
+	items := make([]privateapi.Class, 0, len(page.Items))
+	for _, class := range page.Items {
 		items = append(items, toAPIClass(class))
 	}
-	const self = "/api/classes"
-	return privateapi.GetClasses200JSONResponse(privateapi.ClassesPage{
-		Items: items, Self: self, First: self, Last: self,
-	}), nil
+	self := classesPageURL(query.Type, query.Status, limit, current)
+	first := classesPageURL(query.Type, query.Status, limit, "")
+	// Forward-only keyset: prev/last stay null (cannot name the previous/last page).
+	out := privateapi.ClassesPage{Items: items, Self: self, First: first}
+	if page.HasMore && len(page.Items) > 0 {
+		last := page.Items[len(page.Items)-1]
+		next := classesPageURL(query.Type, query.Status, limit, encodeClassCursor(last.Name, last.ID))
+		out.Next = &next
+	}
+	return privateapi.GetClasses200JSONResponse(out), nil
 }
 
 // PostClass implements POST /api/classes.
@@ -177,13 +198,41 @@ func (h *PrivateHandler) GetClassMembers(ctx context.Context, request privateapi
 		return nil, err
 	}
 	self := classMembersURL(class.ID, limit, request.Params.Cursor)
-	page := privateapi.UsersPage{Items: items, Self: self, First: self, Last: self}
+	first := classMembersURL(class.ID, limit, nil)
+	page := privateapi.UsersPage{Items: items, Self: self, First: first}
 	if end < len(memberIDs) {
 		nextCursor := encodeCursor(time.Time{}, pageIDs[len(pageIDs)-1])
 		next := classMembersURL(class.ID, limit, &nextCursor)
 		page.Next = &next
 	}
+	page.Prev, page.Last = classMemberLinks(class.ID, limit, memberIDs, start, first)
 	return privateapi.GetClassMembers200JSONResponse(page), nil
+}
+
+// classMemberLinks computes real prev/last URLs from the fully sorted member
+// ids (members are enumerated before slicing, so the last page is known).
+func classMemberLinks(classID string, limit int, memberIDs []string, start int, first string) (prev, last *string) {
+	if start > 0 {
+		prevStart := start - limit
+		if prevStart <= 0 {
+			value := first
+			prev = &value
+		} else {
+			prevCursor := encodeCursor(time.Time{}, memberIDs[prevStart-1])
+			value := classMembersURL(classID, limit, &prevCursor)
+			prev = &value
+		}
+	}
+	if len(memberIDs) <= limit {
+		value := first
+		last = &value
+		return prev, last
+	}
+	lastStart := ((len(memberIDs) - 1) / limit) * limit
+	lastCursor := encodeCursor(time.Time{}, memberIDs[lastStart-1])
+	value := classMembersURL(classID, limit, &lastCursor)
+	last = &value
+	return prev, last
 }
 
 // classMemberUsers renders one member page; a nil user reader fails closed.

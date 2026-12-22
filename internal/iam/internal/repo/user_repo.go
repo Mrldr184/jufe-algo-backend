@@ -247,6 +247,29 @@ func (r *UserRepo) UsersByIDs(ctx context.Context, ids []uuid.UUID) ([]app.UserS
 	return summaries, nil
 }
 
+// SearchUsersByNameOrUsername resolves a name/username keyword to public user
+// summaries in one query (OJI sync-job filter). LIKE wildcards are matched
+// literally, matching the admin keyword rule; soft-deleted accounts are absent.
+func (r *UserRepo) SearchUsersByNameOrUsername(ctx context.Context, keyword string, limit int) ([]app.UserSummary, error) {
+	if keyword == "" || limit <= 0 {
+		return []app.UserSummary{}, nil
+	}
+	rows, err := r.queriesFor(ctx).SearchUsersByNameOrUsername(ctx, iamrepo.SearchUsersByNameOrUsernameParams{
+		Keyword: escapeLike(keyword), Limit: int32(limit),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("iam: search users by name or username: %w", err)
+	}
+	summaries := make([]app.UserSummary, 0, len(rows))
+	for _, row := range rows {
+		summaries = append(summaries, app.UserSummary{
+			ID: row.ID.String(), Username: row.Username, Name: row.Name,
+			Role: row.Role, Status: row.Status, AvatarURL: row.AvatarUrl,
+		})
+	}
+	return summaries, nil
+}
+
 // UsersStudentIDs maps existing non-deleted user ids to their student numbers in
 // one query. It deliberately carries PII for staff-only views (TASK progress) and
 // is separate from UsersByIDs, whose public projection never includes it. A NULL

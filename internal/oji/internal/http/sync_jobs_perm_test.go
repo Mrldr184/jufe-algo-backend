@@ -82,7 +82,7 @@ type permIDs struct{}
 func (permIDs) New() (uuid.UUID, error) { return uuid.MustParse(permJobID), nil }
 
 func newPermSyncJobService(store app.SyncJobStore) *app.SyncJobService {
-	return app.NewSyncJobService(store, permTxRunner{}, permEnqueuer{}, permClock{}, permIDs{},
+	return app.NewSyncJobService(store, permTxRunner{}, permEnqueuer{}, nil, permClock{}, permIDs{},
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
 }
 

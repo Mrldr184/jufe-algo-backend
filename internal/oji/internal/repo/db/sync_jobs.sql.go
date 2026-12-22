@@ -186,11 +186,12 @@ func (q *Queries) InsertSyncJob(ctx context.Context, arg InsertSyncJobParams) (O
 const listSyncJobs = `-- name: ListSyncJobs :many
 SELECT id, user_id, platform, kind, status, river_job_id, requested_by, error_code, error_message, created_at, started_at, finished_at, updated_at FROM oj.sync_jobs
 WHERE ($2::uuid IS NULL OR user_id = $2)
-  AND ($3::text IS NULL OR status = $3)
-  AND ($4::text IS NULL OR kind = $4)
+  AND ($3::uuid[] IS NULL OR user_id = ANY($3::uuid[]))
+  AND ($4::text IS NULL OR status = $4)
+  AND ($5::text IS NULL OR kind = $5)
   AND (
-    $5::timestamptz IS NULL
-    OR (created_at, id) < ($5::timestamptz, $6::uuid)
+    $6::timestamptz IS NULL
+    OR (created_at, id) < ($6::timestamptz, $7::uuid)
   )
 ORDER BY created_at DESC, id DESC
 LIMIT $1
@@ -199,6 +200,7 @@ LIMIT $1
 type ListSyncJobsParams struct {
 	Limit           int32       `json:"limit"`
 	UserID          *uuid.UUID  `json:"user_id"`
+	UserIds         []uuid.UUID `json:"user_ids"`
 	Status          pgtype.Text `json:"status"`
 	Kind            pgtype.Text `json:"kind"`
 	CursorCreatedAt *time.Time  `json:"cursor_created_at"`
@@ -206,10 +208,13 @@ type ListSyncJobsParams struct {
 }
 
 // keyset 分页：created_at DESC, id DESC；cursor 两个参数要么都给要么都不给。
+// 调用方传 limit+1 判断是否还有下一页（用例层截断并给出 has_more）。
+// user_id 是精确过滤；user_ids 是姓名/用户名解析出的候选集合，两者同时给出时取交集。
 func (q *Queries) ListSyncJobs(ctx context.Context, arg ListSyncJobsParams) ([]OjSyncJob, error) {
 	rows, err := q.db.Query(ctx, listSyncJobs,
 		arg.Limit,
 		arg.UserID,
+		arg.UserIds,
 		arg.Status,
 		arg.Kind,
 		arg.CursorCreatedAt,

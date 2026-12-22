@@ -38,6 +38,9 @@ type Deps struct {
 	// Enqueuer inserts the River job inside the caller's transaction (wired in
 	// cmd/server from *river.Client[pgx.Tx]; the domain never imports river).
 	Enqueuer app.SyncEnqueuer
+	// Users is IAM's cross-domain read port: sync-job responses show real
+	// usernames/names and the `user` filter resolves name/username keywords.
+	Users app.SyncJobUserReader
 	// Ingest is OJD's server-fetch ingest port (《数据从哪里来》). The pipeline built here is
 	// also the one binding uses to enqueue the first full sync (W7-R59).
 	Ingest app.OJDIngest
@@ -127,8 +130,9 @@ type Module struct {
 //
 // It is exported because the composition root wires it BEFORE the River client exists
 // (the service is a River worker) and integration tests need the same construction.
-func NewSyncJobService(database *db.DB, enqueuer app.SyncEnqueuer, logger *slog.Logger) *app.SyncJobService {
-	return app.NewSyncJobService(ojirepo.NewSyncJobRepo(database.Pool()), database, enqueuer,
+func NewSyncJobService(database *db.DB, enqueuer app.SyncEnqueuer, logger *slog.Logger,
+	users app.SyncJobUserReader) *app.SyncJobService {
+	return app.NewSyncJobService(ojirepo.NewSyncJobRepo(database.Pool()), database, enqueuer, users,
 		clock.System{}, ids.New(clock.System{}), logger)
 }
 
@@ -143,7 +147,7 @@ func New(deps Deps) *Module {
 	binding := app.NewService(accounts, deps.DB, clock.System{}, ids.New(clock.System{}),
 		deps.Purger, serverSync, deps.Audit, deps.Logger)
 
-	jobs := NewSyncJobService(deps.DB, deps.Enqueuer, deps.Logger)
+	jobs := NewSyncJobService(deps.DB, deps.Enqueuer, deps.Logger, deps.Users)
 
 	// deps.DB is the composition root's TxRunner (platform/db): CreateGrant and
 	// Exchange serialize on the (user, platform) advisory lock inside it.

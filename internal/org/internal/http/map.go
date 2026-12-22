@@ -18,6 +18,7 @@ import (
 	orgapp "jufe-algo/internal/org/app"
 	"jufe-algo/internal/org/internal/domain"
 	"jufe-algo/internal/org/internal/parser"
+	"jufe-algo/internal/platform/httpkit"
 	"jufe-algo/internal/platform/problem"
 )
 
@@ -180,6 +181,7 @@ func readRosterMultipart(reader *multipart.Reader) (kind, source, fileName strin
 // cursorPayload is the opaque keyset cursor (JSON, base64url-encoded).
 type cursorPayload struct {
 	CreatedAt time.Time `json:"t,omitempty"`
+	Name      string    `json:"n,omitempty"`
 	ID        string    `json:"id"`
 }
 
@@ -203,6 +205,48 @@ func decodeCursor(cursor string) (time.Time, string, error) {
 		return time.Time{}, "", problem.ErrInvalid("cursor 非法。")
 	}
 	return payload.CreatedAt, payload.ID, nil
+}
+
+// encodeClassCursor serializes the (name, id) keyset position of the class list.
+func encodeClassCursor(name, id string) string {
+	raw, err := json.Marshal(cursorPayload{Name: name, ID: id})
+	if err != nil {
+		return ""
+	}
+	return base64.RawURLEncoding.EncodeToString(raw)
+}
+
+// decodeClassCursor parses a class-list cursor; malformed input is 400.
+func decodeClassCursor(cursor string) (*orgapp.ClassCursor, error) {
+	if len(cursor) > 512 {
+		return nil, problem.ErrInvalid("cursor 非法。")
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(cursor)
+	if err != nil {
+		return nil, problem.ErrInvalid("cursor 非法。")
+	}
+	var payload cursorPayload
+	if err := json.Unmarshal(raw, &payload); err != nil || payload.ID == "" || payload.Name == "" {
+		return nil, problem.ErrInvalid("cursor 非法。")
+	}
+	if _, err := uuid.Parse(payload.ID); err != nil {
+		return nil, problem.ErrInvalid("cursor 非法。")
+	}
+	return &orgapp.ClassCursor{Name: payload.Name, ID: payload.ID}, nil
+}
+
+// classesPageURL rebuilds a requestable /api/classes page URL via the shared
+// pagination helper, keeping type/status and replacing the cursor.
+func classesPageURL(classType, status string, limit int, cursor string) string {
+	values := url.Values{}
+	if classType != "" {
+		values.Set("type", classType)
+	}
+	if status != "" {
+		values.Set("status", status)
+	}
+	base := &url.URL{Path: "/api/classes", RawQuery: values.Encode()}
+	return httpkit.LinkFor(base, limit, cursor)
 }
 
 // rosterImportsURL builds the self/first/next links for the batch list.

@@ -29,9 +29,11 @@ WHERE key = $1;
 
 -- name: ListOperationLogs :many
 -- 后台审计列表：actor/action/target_type/时间区间均可选过滤；
+-- actor_id 是精确 UUID 过滤；actor_ids 是姓名/用户名关键词解析出的候选集合，两者同时给出取交集。
 -- 游标 (created_at DESC, id DESC)，不用 OFFSET。时间区间为半开 [from_at, to_at)。
 SELECT * FROM ops.operation_logs
 WHERE (sqlc.narg(actor_id)::uuid IS NULL OR actor_id = sqlc.narg(actor_id)::uuid)
+  AND (sqlc.narg(actor_ids)::uuid[] IS NULL OR actor_id = ANY(sqlc.narg(actor_ids)::uuid[]))
   AND (sqlc.narg(action)::text IS NULL OR action = sqlc.narg(action)::text)
   AND (sqlc.narg(target_type)::text IS NULL OR target_type = sqlc.narg(target_type)::text)
   AND (sqlc.narg(target_id)::text IS NULL OR target_id = sqlc.narg(target_id)::text)

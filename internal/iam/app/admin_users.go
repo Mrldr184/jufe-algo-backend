@@ -75,12 +75,19 @@ func (s *AdminUserService) List(ctx context.Context, actor authz.Principal, filt
 		return UserPage{}, err
 	}
 	filter.Limit = limit
+	// One extra row distinguishes "exactly this page" from "there is a next page":
+	// a full page at the boundary must not advertise a trailing empty page.
+	filter.Limit = limit + 1
 	rows, err := s.lister.List(ctx, filter)
 	if err != nil {
 		return UserPage{}, fmt.Errorf("list users: %w", err)
 	}
+	hasMore := len(rows) > limit
+	if hasMore {
+		rows = rows[:limit]
+	}
 	page := UserPage{Items: rows}
-	if len(rows) == limit {
+	if hasMore && len(rows) > 0 {
 		last := rows[len(rows)-1]
 		page.NextCursor = &ListCursor{CreatedAt: last.CreatedAt, ID: last.ID}
 	}

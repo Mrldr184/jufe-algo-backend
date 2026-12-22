@@ -83,7 +83,6 @@ func (h *PrivateHandler) GetCultureArticles(ctx context.Context, request private
 	result := privateapi.CultureArticlesPage{
 		Items: items, Self: self,
 		First: articleListURL(limit, query.Status, query.Category, favorited, query.Pinned, ""),
-		Last:  self,
 	}
 	if next := nextArticleCursor(page.Items, page.HasMore, effective == domain.StatusPublished); next != "" {
 		link := articleListURL(limit, query.Status, query.Category, favorited, query.Pinned, next)

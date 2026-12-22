@@ -166,7 +166,7 @@ func (s *RosterAdminService) views(ctx context.Context, students []domain.Studen
 
 // classBriefs indexes every class by id (roster rows point at org.classes).
 func (s *RosterAdminService) classBriefs(ctx context.Context) (map[string]*ClassBrief, error) {
-	classes, err := s.classes.List(ctx, "", "")
+	classes, err := s.classes.List(ctx, ClassListFilter{})
 	if err != nil {
 		return nil, err
 	}

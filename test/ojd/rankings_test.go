@@ -300,3 +300,16 @@ func TestRankingsAnonymousIs401(t *testing.T) {
 		t.Fatalf("code = %v, want UNAUTHENTICATED", err)
 	}
 }
+
+// TestRankingsRejectInvalidLimit pins the contract bound (1..100): 0/-1/101 are
+// 400 INVALID_ARGUMENT and never silently fall back to 20.
+func TestRankingsRejectInvalidLimit(t *testing.T) {
+	for _, limit := range []int{0, -1, 101} {
+		_, err := newRankingService(newFakeRepo()).Get(context.Background(), principalStudent(),
+			app.RankingQuery{Scope: "GLOBAL", Period: "CAREER", Limit: limit})
+		var coded *problem.Error
+		if !errors.As(err, &coded) || coded.Status != 400 || coded.Code != problem.InvalidArgument {
+			t.Fatalf("limit=%d err = %v, want 400 INVALID_ARGUMENT", limit, err)
+		}
+	}
+}

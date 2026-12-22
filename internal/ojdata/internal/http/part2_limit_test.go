@@ -17,7 +17,6 @@ func TestResolveCalendarLimit(t *testing.T) {
 		want int
 	}{
 		{"absent", nil, app.CalendarDefaultLimit},
-		{"explicit zero means default", limitPtr(0), app.CalendarDefaultLimit},
 		{"lower bound", limitPtr(1), 1},
 		{"upper bound", limitPtr(app.CalendarMaxLimit), app.CalendarMaxLimit},
 	}
@@ -31,7 +30,7 @@ func TestResolveCalendarLimit(t *testing.T) {
 		}
 	}
 
-	for _, raw := range []int{-1, app.CalendarMaxLimit + 1} {
+	for _, raw := range []int{0, -1, app.CalendarMaxLimit + 1} {
 		_, err := resolveCalendarLimit(limitPtr(raw))
 		perr := problem.AsError(err)
 		if perr == nil || perr.Status != 400 || perr.Code != problem.InvalidArgument {

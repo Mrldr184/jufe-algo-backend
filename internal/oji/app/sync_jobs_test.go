@@ -38,13 +38,15 @@ func (r fakeTxRunner) WithTx(ctx context.Context, fn func(context.Context) error
 }
 
 type fakeStore struct {
-	jobs      map[string]app.SyncJob
-	pending   []app.SyncJob // writes inside the current tx
-	insertOK  bool          // false = partial unique index rejected the insert
-	markOK    bool
-	active    *app.SyncJob
-	expired   []app.SyncJob
-	listCalls int
+	jobs       map[string]app.SyncJob
+	pending    []app.SyncJob // writes inside the current tx
+	insertOK   bool          // false = partial unique index rejected the insert
+	markOK     bool
+	active     *app.SyncJob
+	expired    []app.SyncJob
+	listCalls  int
+	lastFilter app.SyncJobFilter
+	listResult []app.SyncJob // when non-nil, List returns it verbatim
 }
 
 func newFakeStore() *fakeStore {
@@ -76,8 +78,12 @@ func (s *fakeStore) GetActive(context.Context, string, string, *string) (app.Syn
 	return *s.active, nil
 }
 
-func (s *fakeStore) List(_ context.Context, _ app.SyncJobFilter) ([]app.SyncJob, error) {
+func (s *fakeStore) List(_ context.Context, filter app.SyncJobFilter) ([]app.SyncJob, error) {
 	s.listCalls++
+	s.lastFilter = filter
+	if s.listResult != nil {
+		return s.listResult, nil
+	}
 	out := make([]app.SyncJob, 0, len(s.jobs))
 	for _, job := range s.jobs {
 		out = append(out, job)
@@ -151,7 +157,7 @@ func testLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard,
 
 func newService(store *fakeStore, enq app.SyncEnqueuer) *app.SyncJobService {
 	ids := &fakeIDs{next: uuid.MustParse("01a254d2-e24a-7ab7-8694-6ba00f83b95e")}
-	return app.NewSyncJobService(store, fakeTxRunner{}, enq,
+	return app.NewSyncJobService(store, fakeTxRunner{}, enq, nil,
 		fakeClock{now: time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)}, ids, testLogger())
 }
 

@@ -20,6 +20,10 @@ type fakeStudentLookup struct {
 	byIDCalls int
 	summaries []app.UserSummary
 
+	searchCalls int
+	searchLast  string
+	searchLimit int
+
 	studentIDCalls int
 	studentIDLast  []uuid.UUID
 	studentIDData  map[string]*string
@@ -41,6 +45,15 @@ func (f *fakeStudentLookup) SessionVersion(ctx context.Context, userID string) (
 
 func (f *fakeStudentLookup) UsersByIDs(ctx context.Context, ids []uuid.UUID) ([]app.UserSummary, error) {
 	f.byIDCalls++
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.summaries, nil
+}
+
+func (f *fakeStudentLookup) SearchUsersByNameOrUsername(ctx context.Context, keyword string, limit int) ([]app.UserSummary, error) {
+	f.searchCalls++
+	f.searchLast, f.searchLimit = keyword, limit
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -155,6 +168,48 @@ func TestReaderUsersByIDsEmptyInputSkipsDatabase(t *testing.T) {
 	}
 	if lookup.byIDCalls != 0 {
 		t.Fatalf("lookup calls = %d, want 0", lookup.byIDCalls)
+	}
+}
+
+// TestReaderSearchUsers pins the cross-domain keyword lookup: the keyword is
+// trimmed once, the caller's candidate bound is forwarded, and empty input
+// never reaches the repository.
+func TestReaderSearchUsers(t *testing.T) {
+	lookup := &fakeStudentLookup{summaries: []app.UserSummary{{ID: "u1", Username: "zhangsan", Name: "张三"}}}
+	reader := app.NewReader(lookup)
+	result, err := reader.SearchUsers(context.Background(), "  张三  ", 201)
+	if err != nil {
+		t.Fatalf("reader: %v", err)
+	}
+	if len(result) != 1 || result[0].Name != "张三" {
+		t.Fatalf("result = %v", result)
+	}
+	if lookup.searchCalls != 1 || lookup.searchLast != "张三" || lookup.searchLimit != 201 {
+		t.Fatalf("search call = %d keyword=%q limit=%d, want 1/张三/201",
+			lookup.searchCalls, lookup.searchLast, lookup.searchLimit)
+	}
+}
+
+func TestReaderSearchUsersEmptyInputSkipsDatabase(t *testing.T) {
+	lookup := &fakeStudentLookup{err: errors.New("must not be called")}
+	reader := app.NewReader(lookup)
+	for _, keyword := range []string{"", "   "} {
+		if _, err := reader.SearchUsers(context.Background(), keyword, 201); err != nil {
+			t.Fatalf("reader(%q): %v", keyword, err)
+		}
+	}
+	if _, err := reader.SearchUsers(context.Background(), "张三", 0); err != nil {
+		t.Fatalf("reader(limit=0): %v", err)
+	}
+	if lookup.searchCalls != 0 {
+		t.Fatalf("search calls = %d, want 0", lookup.searchCalls)
+	}
+}
+
+func TestReaderSearchUsersWrapsRepoError(t *testing.T) {
+	lookup := &fakeStudentLookup{err: errors.New("db down")}
+	if _, err := app.NewReader(lookup).SearchUsers(context.Background(), "张三", 201); err == nil {
+		t.Fatal("expected repo error to propagate")
 	}
 }
 

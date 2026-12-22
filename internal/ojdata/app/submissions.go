@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"jufe-algo/internal/ojdata/internal/domain"
+	"jufe-algo/internal/platform/problem"
 )
 
 // SubmissionService serves GET /api/submissions and GET /api/submissions/{id}.
@@ -19,20 +20,27 @@ func NewSubmissionService(repo ReadRepo) *SubmissionService {
 	return &SubmissionService{repo: repo}
 }
 
-// List returns one keyset page plus the capability declaration.
+// List returns one keyset page (hasMore from a limit+1 fetch) plus the
+// capability declaration.
 //
 // LeetCode never has history: the platform is always declared excluded so the
 // client renders "no history" instead of a misleading empty success.
-func (s *SubmissionService) List(ctx context.Context, principal Principal, query SubmissionQuery) ([]Submission, domain.Availability, error) {
+func (s *SubmissionService) List(ctx context.Context, principal Principal, query SubmissionQuery) ([]Submission, bool, domain.Availability, error) {
 	if err := requireSelfOrStaff(principal, query.UserID); err != nil {
-		return nil, domain.Availability{}, err
+		return nil, false, domain.Availability{}, err
 	}
-	if query.Limit <= 0 || query.Limit > 100 {
-		query.Limit = 20
+	if query.Limit < 1 || query.Limit > 100 {
+		return nil, false, domain.Availability{}, problem.ErrInvalid("limit 必须在 1..100 之间。")
 	}
+	limit := query.Limit
+	query.Limit = limit + 1
 	items, err := s.repo.ListSubmissions(ctx, query)
 	if err != nil {
-		return nil, domain.Availability{}, err
+		return nil, false, domain.Availability{}, err
+	}
+	hasMore := len(items) > limit
+	if hasMore {
+		items = items[:limit]
 	}
 	availability := domain.Availability{
 		SubmitHistoryAvailable: true,
@@ -42,7 +50,7 @@ func (s *SubmissionService) List(ctx context.Context, principal Principal, query
 	if strings.EqualFold(query.Platform, "LEETCODE") {
 		availability.SubmitHistoryAvailable = false
 	}
-	return items, availability, nil
+	return items, hasMore, availability, nil
 }
 
 // Get returns one submission; unauthorized and missing both yield 404.

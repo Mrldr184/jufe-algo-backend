@@ -11,6 +11,7 @@ package domain
 import (
 	"strings"
 
+	iamapp "jufe-algo/internal/iam/app"
 	"jufe-algo/internal/platform/problem"
 )
 
@@ -62,9 +63,20 @@ func NormalizeJobKind(kind string) string { return strings.ToUpper(strings.TrimS
 // ValidateJobStatus reports whether value is a known status.
 func ValidateJobStatus(status string) error {
 	if _, ok := jobStatuses[status]; !ok {
-		return problem.ErrInternal("未知的作业状态：" + status)
+		return problem.ErrInvalid("status 必须是 QUEUED/RUNNING/SUCCEEDED/FAILED/EXPIRED 之一。")
 	}
 	return nil
+}
+
+// MaxSyncJobUserQueryLength bounds the name/username filter. It matches the
+// longest identity column (iam.users.name is 1..64 characters).
+const MaxSyncJobUserQueryLength = iamapp.MaxUserQueryRunes
+
+// NormalizeSyncJobUserQuery trims the name/username filter and rejects
+// overlong or control-character input. Empty means "no keyword filter".
+// The rules live in IAM so sync jobs and operation logs cannot drift apart.
+func NormalizeSyncJobUserQuery(raw string) (string, error) {
+	return iamapp.NormalizeUserQuery(raw)
 }
 
 // ValidateJobPlatform accepts nil (= all platforms) or a known platform code.
