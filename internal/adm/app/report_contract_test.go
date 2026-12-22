@@ -49,9 +49,14 @@ func TestPeriodReportJSONPassesContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	contractkit.AssertResponse(t, spec, "getPeriodReport", http.StatusOK, http.Header{"Content-Type": {"application/json"}}, body)
-	raw := assertCompatPlaceholders(t, body, 33)
+	raw := assertCompatPlaceholders(t, body, 31)
 	sections := rawSections(t, raw)
+	seenKeys := map[string]bool{}
 	for i, section := range sections {
+		var key string
+		if err := json.Unmarshal(section["key"], &key); err == nil {
+			seenKeys[key] = true
+		}
 		var comment string
 		if err := json.Unmarshal(section["comment"], &comment); err != nil {
 			t.Fatalf("section %d comment: %v", i, err)
@@ -60,6 +65,16 @@ func TestPeriodReportJSONPassesContract(t *testing.T) {
 			t.Fatalf("section %d comment=%q is empty or the global fallback", i, comment)
 		}
 		checkCommentText(t, "contract section "+string(rune('0'+i/10))+string(rune('0'+i%10)), comment)
+	}
+	for _, removed := range []string{"export_activity", "ops_actions", "source_health", "classes"} {
+		if seenKeys[removed] {
+			t.Fatalf("removed section %q leaked into the report", removed)
+		}
+	}
+	for _, want := range []string{"admin_classes", "elective_classes"} {
+		if !seenKeys[want] {
+			t.Fatalf("class section %q missing", want)
+		}
 	}
 
 	// An old client that only knows notes/note still parses the 200 body.
@@ -76,8 +91,8 @@ func TestPeriodReportJSONPassesContract(t *testing.T) {
 	if legacy.Notes == nil || len(legacy.Notes) != 0 {
 		t.Fatalf("legacy notes=%#v, want non-nil empty slice", legacy.Notes)
 	}
-	if len(legacy.Sections) != 33 {
-		t.Fatalf("legacy sections=%d, want 33", len(legacy.Sections))
+	if len(legacy.Sections) != 31 {
+		t.Fatalf("legacy sections=%d, want 31", len(legacy.Sections))
 	}
 	for i, section := range legacy.Sections {
 		if section.Note != nil {
@@ -130,7 +145,7 @@ func TestPeriodReportJSONPassesContract(t *testing.T) {
 		if !tc.schemaReject && schemaErr != nil {
 			t.Fatalf("%s: restored old schema unexpectedly rejected the old shape: %v", tc.name, schemaErr)
 		}
-		if err := checkCompatPlaceholders(encoded, 33); err == nil {
+		if err := checkCompatPlaceholders(encoded, 31); err == nil {
 			t.Fatalf("%s: compatibility assertion accepted a non-empty placeholder", tc.name)
 		}
 	}

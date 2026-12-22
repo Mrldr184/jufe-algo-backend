@@ -266,7 +266,9 @@ func (r *Repo) ListContests(ctx context.Context, query app.ContestQuery, snapsho
 		return nil, domain.ErrForbiddenView
 	}
 	params := ojdatarepo.ListContestsParams{UserID: userID, Platform: optionalText(query.Platform),
-		Phase: optionalText(query.Phase), NowAt: snapshot.UTC(), RowLimit: int32(query.Limit)}
+		Phase: optionalText(query.Phase), NamePattern: optionalText(domain.ContestNamePattern(query.Q)),
+		FromAt: utcTimeOrNil(query.From), ToAt: utcTimeOrNil(query.To), JoinedOnly: query.Joined,
+		NowAt: snapshot.UTC(), RowLimit: int32(query.Limit)}
 	if query.After != nil {
 		cursorID, err := uuid.Parse(query.After.ID)
 		if err != nil {
@@ -289,6 +291,15 @@ func (r *Repo) ListContests(ctx context.Context, query app.ContestQuery, snapsho
 			Rank: int4Ptr(row.Rank), ACCount: int4Ptr(row.AcCount)})
 	}
 	return out, nil
+}
+
+// utcTimeOrNil normalizes an optional filter instant to UTC for pgx.
+func utcTimeOrNil(value *time.Time) *time.Time {
+	if value == nil {
+		return nil
+	}
+	utc := value.UTC()
+	return &utc
 }
 
 // GetContest loads one contest row (pgx.ErrNoRows -> ErrContestNotFound).

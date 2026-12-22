@@ -148,8 +148,8 @@ func TestPeriodReportL3FixtureNumbersAndConservation(t *testing.T) {
 	}
 
 	first := prGenerate(t, f, "WEEK")
-	if len(first.Sections) != 32 {
-		t.Fatalf("week sections=%d, want 32", len(first.Sections))
+	if len(first.Sections) != 30 {
+		t.Fatalf("week sections=%d, want 30", len(first.Sections))
 	}
 	if _, ok := prKeyLookup(first, "submit_weekday_distribution"); ok {
 		t.Fatal("week report must not contain submit_weekday_distribution")
@@ -162,8 +162,8 @@ func TestPeriodReportL3FixtureNumbersAndConservation(t *testing.T) {
 		t.Fatal("same fixture and completed-week window must produce identical reports except generated_at")
 	}
 	month := prGenerate(t, f, "MONTH")
-	if len(month.Sections) != 33 {
-		t.Fatalf("month sections=%d, want 33", len(month.Sections))
+	if len(month.Sections) != 31 {
+		t.Fatalf("month sections=%d, want 31", len(month.Sections))
 	}
 	weekday := prSection(t, month, "submit_weekday_distribution")
 	// MONTH anchor 2026-12-09 is Shanghai [12-01, 01-01): Alice's three 12-07
@@ -263,10 +263,21 @@ func TestPeriodReportL3FixtureNumbersAndConservation(t *testing.T) {
 		t.Fatalf("tasks_due=%+v", due.Rows)
 	}
 
-	classes := prSection(t, first, "classes")
-	adminClass := prRow(t, classes, "报告行政班")
-	if prCell(adminClass, 2) != "2" || prCell(adminClass, 3) != "2" || prCell(adminClass, 4) != "100.0%" || prCell(adminClass, 5) != "4" || prCell(adminClass, 6) != "3" || prCell(adminClass, 7) != "3" {
+	adminClasses := prSection(t, first, "admin_classes")
+	if adminClasses.Columns == nil || len(*adminClasses.Columns) != 7 || adminClasses.Rows == nil || len(*adminClasses.Rows) != 1 {
+		t.Fatalf("admin classes shape=%+v", adminClasses)
+	}
+	adminClass := prRow(t, adminClasses, "报告行政班")
+	if prCell(adminClass, 1) != "2" || prCell(adminClass, 2) != "2" || prCell(adminClass, 3) != "100.0%" || prCell(adminClass, 4) != "4" || prCell(adminClass, 5) != "3" || prCell(adminClass, 6) != "3" {
 		t.Fatalf("admin class row=%+v", prCells(adminClass))
+	}
+	electiveClasses := prSection(t, first, "elective_classes")
+	if electiveClasses.Columns == nil || len(*electiveClasses.Columns) != 7 || electiveClasses.Rows == nil || len(*electiveClasses.Rows) != 1 {
+		t.Fatalf("elective classes shape=%+v", electiveClasses)
+	}
+	electiveRow := prRow(t, electiveClasses, "报告选修班")
+	if prCell(electiveRow, 1) != "2" || prCell(electiveRow, 2) != "1" || prCell(electiveRow, 3) != "50.0%" || prCell(electiveRow, 4) != "3" || prCell(electiveRow, 5) != "2" || prCell(electiveRow, 6) != "2" {
+		t.Fatalf("elective class row=%+v", prCells(electiveRow))
 	}
 	teamsTable := prSection(t, first, "teams")
 	teamRow := prRow(t, teamsTable, "报告队")
@@ -313,18 +324,10 @@ func TestPeriodReportL3FixtureNumbersAndConservation(t *testing.T) {
 	if row := prRow(t, prSection(t, first, "honors"), "报告赛"); prCell(row, 2) != "2026-12-10" {
 		t.Fatalf("honor row=%+v", prCells(row))
 	}
-	exportSec := prSection(t, first, "export_activity")
-	for key, want := range map[string]float64{
-		"export_jobs_created": 2, "export_jobs_succeeded": 1, "export_jobs_failed": 1, "export_rows": 10, "export_bytes": 100,
-	} {
-		prNum(t, exportSec, key, want)
-	}
-	ops := prSection(t, first, "ops_actions")
-	if ops.Bars == nil || len(*ops.Bars) != 1 || (*ops.Bars)[0].Key != "action:admin.test" || (*ops.Bars)[0].Value != 2 {
-		t.Fatalf("ops bars=%+v", ops.Bars)
-	}
-	if prSection(t, first, "source_health").Status != admapp.SectionOK {
-		t.Fatal("source_health should be OK")
+	for _, removed := range []string{"classes", "export_activity", "ops_actions", "source_health"} {
+		if _, ok := prKeyLookup(first, removed); ok {
+			t.Fatalf("section %s must not be emitted", removed)
+		}
 	}
 	inactive := prSection(t, first, "inactive_members")
 	if inactive.Status != admapp.SectionOK || inactive.Rows == nil || len(*inactive.Rows) != 2 {

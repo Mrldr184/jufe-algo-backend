@@ -3,7 +3,7 @@ package app
 import "testing"
 
 // TestCommentRuleTablesMatchFrozenStateOrder locks the typed state order, template budget,
-// placeholder vocabulary and per-section fallback of all 33 comment tables.
+// placeholder vocabulary and per-section fallback of all 31 comment tables.
 func TestCommentRuleTablesMatchFrozenStateOrder(t *testing.T) {
 	tplSeen := map[string]string{}
 	fallbackSeen := map[string]string{}
@@ -56,8 +56,11 @@ func TestCommentRuleTablesMatchFrozenStateOrder(t *testing.T) {
 		{"inactive_members", func(t *testing.T) {
 			assertCommentTable(t, "inactive_members", inactiveMembersStates, inactiveMembersRules, inactiveMembersFallback, tplSeen, fallbackSeen)
 		}},
-		{"classes", func(t *testing.T) {
-			assertCommentTable(t, "classes", classesStates, classesRules, classesFallback, tplSeen, fallbackSeen)
+		{"admin_classes", func(t *testing.T) {
+			assertCommentTable(t, "admin_classes", classStandingStates, adminClassesRules, adminClassesFallback, tplSeen, fallbackSeen)
+		}},
+		{"elective_classes", func(t *testing.T) {
+			assertCommentTable(t, "elective_classes", classStandingStates, electiveClassesRules, electiveClassesFallback, tplSeen, fallbackSeen)
 		}},
 		{"teams", func(t *testing.T) {
 			assertCommentTable(t, "teams", teamsStates, teamsRules, teamsFallback, tplSeen, fallbackSeen)
@@ -101,24 +104,15 @@ func TestCommentRuleTablesMatchFrozenStateOrder(t *testing.T) {
 		{"sync_activity", func(t *testing.T) {
 			assertCommentTable(t, "sync_activity", syncActivityStates, syncActivityRules, syncActivityFallback, tplSeen, fallbackSeen)
 		}},
-		{"export_activity", func(t *testing.T) {
-			assertCommentTable(t, "export_activity", exportActivityStates, exportActivityRules, exportActivityFallback, tplSeen, fallbackSeen)
-		}},
-		{"ops_actions", func(t *testing.T) {
-			assertCommentTable(t, "ops_actions", opsActionsStates, opsActionsRules, opsActionsFallback, tplSeen, fallbackSeen)
-		}},
-		{"source_health", func(t *testing.T) {
-			assertCommentTable(t, "source_health", sourceHealthStates, sourceHealthRules, sourceHealthFallback, tplSeen, fallbackSeen)
-		}},
 	}
 	for _, c := range cases {
 		t.Run(c.key, c.run)
 	}
-	if len(tplSeen) != 214 {
-		t.Fatalf("templates=%d, want 214", len(tplSeen))
+	if len(tplSeen) != 201 {
+		t.Fatalf("templates=%d, want 201", len(tplSeen))
 	}
-	if len(fallbackSeen) != 33 {
-		t.Fatalf("fallbacks=%d, want 33", len(fallbackSeen))
+	if len(fallbackSeen) != 31 {
+		t.Fatalf("fallbacks=%d, want 31", len(fallbackSeen))
 	}
 	if len(commentAllowedVars) != 74 {
 		t.Fatalf("vocabulary=%d, want 74", len(commentAllowedVars))

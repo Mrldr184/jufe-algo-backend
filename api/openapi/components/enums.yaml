@@ -130,6 +130,12 @@ StatsPeriod:
   enum: [TODAY, WEEK, MONTH, YEAR, CAREER]
   example: CAREER
 
+StatisticsChangeDirection:
+  type: string
+  description: 个人统计总览中本期相对上一完整周期的变化方向：UP=上升；DOWN=下降；FLAT=持平。
+  enum: [UP, DOWN, FLAT]
+  example: UP
+
 HeatmapMode:
   type: string
   description: 热力图模式（《统计怎么算》 heatmap_daily）。AC 模式按 distinct(platform,problem_key) 计数，**不含力扣 AC 明细**。
@@ -161,6 +167,14 @@ ContestPhase:
     由 start_at/end_at 与当前时间比较得出；end_at 为 null 时按「进行中/已开始」处理。
   enum: [UPCOMING, RUNNING, FINISHED]
   example: FINISHED
+
+ContestScope:
+  type: string
+  description: |
+    比赛列表范围。MINE=默认，沿用按 user_id（缺省当前用户）查看；
+    ALL=全站比赛，rank/ac_count 只填当前登录用户自己的参赛结果（未参加为 null），user_id 只能省略或为当前登录用户。
+  enum: [MINE, ALL]
+  example: ALL
 
 # -----------------------------------------------------------------------------
 # W3 第二批（OJI / 插件）。取值与 《数据长什么样》 的 CHECK 约束逐值一致。

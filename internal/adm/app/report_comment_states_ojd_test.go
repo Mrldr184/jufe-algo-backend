@@ -115,22 +115,39 @@ func TestCommentStatesOJDSections(t *testing.T) {
 	})
 
 	t.Run("classes", func(t *testing.T) {
-		row := func(name string, members, submits, solved int64) OJDReportClass {
-			return OJDReportClass{Name: name, Type: "ADMIN", Members: members, ActiveMembers: members, Submits: submits, SolvedPairs: solved}
+		row := func(name, kind string, members, submits, solved int64) OJDReportClass {
+			return OJDReportClass{Name: name, Type: kind, Members: members, ActiveMembers: members, Submits: submits, SolvedPairs: solved}
 		}
 		classesRC := func(rows ...OJDReportClass) *reportContext {
 			return &reportContext{facts: reportFacts{Classes: rows}}
 		}
-		assertCommentFixtures(t, "classes", classesRules, classesFallback, []commentFixture[classesState]{
-			{classesEmpty, classesRC()},
-			{classesAllZeroMembers, classesRC(row("c1", 0, 0, 0), row("c2", 0, 0, 0), row("c3", 0, 0, 0))},
-			{classesNoActivity, classesRC(row("c1", 10, 0, 0), row("c2", 8, 0, 0))},
-			{classesNoAC, classesRC(row("c1", 10, 12, 0), row("c2", 8, 8, 0))},
-			{classesSingleClass, classesRC(row("c1", 10, 30, 5))},
-			{classesTopTie, classesRC(row("c1", 10, 25, 8), row("c2", 10, 25, 8), row("c3", 10, 10, 3))},
-			{classesSoleLeader, classesRC(row("c1", 10, 30, 12), row("c2", 10, 5, 0), row("c3", 10, 3, 0))},
-			{classesDominant, classesRC(row("c1", 10, 30, 16), row("c2", 10, 20, 7), row("c3", 10, 10, 2))},
-			{classesLead, classesRC(row("c1", 10, 30, 10), row("c2", 10, 20, 7), row("c3", 10, 10, 4))},
+		admin := func(name string, members, submits, solved int64) OJDReportClass {
+			return row(name, "ADMIN", members, submits, solved)
+		}
+		elective := func(name string, members, submits, solved int64) OJDReportClass {
+			return row(name, "ELECTIVE", members, submits, solved)
+		}
+		assertCommentFixtures(t, "admin_classes", adminClassesRules, adminClassesFallback, []commentFixture[classStandingState]{
+			{classStandingEmpty, classesRC(elective("e1", 10, 30, 9))},
+			{classStandingAllZeroMembers, classesRC(admin("a1", 0, 0, 0), admin("a2", 0, 0, 0), elective("e1", 10, 30, 9))},
+			{classStandingNoActivity, classesRC(admin("a1", 10, 0, 0), admin("a2", 8, 0, 0), elective("e1", 10, 30, 9))},
+			{classStandingNoAC, classesRC(admin("a1", 10, 12, 0), admin("a2", 8, 8, 0), elective("e1", 10, 30, 9))},
+			{classStandingSingleClass, classesRC(admin("a1", 10, 30, 5), elective("e1", 10, 30, 9))},
+			{classStandingTopTie, classesRC(admin("a1", 10, 25, 8), admin("a2", 10, 25, 8), admin("a3", 10, 10, 3), elective("e1", 10, 30, 9))},
+			{classStandingSoleLeader, classesRC(admin("a1", 10, 30, 12), admin("a2", 10, 5, 0), admin("a3", 10, 3, 0), elective("e1", 10, 30, 9))},
+			{classStandingDominant, classesRC(admin("a1", 10, 30, 16), admin("a2", 10, 20, 7), admin("a3", 10, 10, 2), elective("e1", 10, 30, 9))},
+			{classStandingLead, classesRC(admin("a1", 10, 30, 10), admin("a2", 10, 20, 7), admin("a3", 10, 10, 4), elective("e1", 10, 30, 9))},
+		})
+		assertCommentFixtures(t, "elective_classes", electiveClassesRules, electiveClassesFallback, []commentFixture[classStandingState]{
+			{classStandingEmpty, classesRC(admin("a1", 10, 30, 9))},
+			{classStandingAllZeroMembers, classesRC(elective("e1", 0, 0, 0), elective("e2", 0, 0, 0), elective("e3", 0, 0, 0), admin("a1", 10, 30, 16))},
+			{classStandingNoActivity, classesRC(elective("e1", 10, 0, 0), elective("e2", 8, 0, 0), admin("a1", 10, 30, 16))},
+			{classStandingNoAC, classesRC(elective("e1", 10, 12, 0), elective("e2", 8, 8, 0), admin("a1", 10, 30, 16))},
+			{classStandingSingleClass, classesRC(elective("e1", 10, 30, 5), admin("a1", 10, 30, 16))},
+			{classStandingTopTie, classesRC(elective("e1", 10, 25, 8), elective("e2", 10, 25, 8), elective("e3", 10, 10, 3), admin("a1", 10, 30, 16))},
+			{classStandingSoleLeader, classesRC(elective("e1", 10, 30, 12), elective("e2", 10, 5, 0), elective("e3", 10, 3, 0), admin("a1", 10, 30, 16))},
+			{classStandingDominant, classesRC(elective("e1", 10, 30, 16), elective("e2", 10, 20, 7), elective("e3", 10, 10, 2), admin("a1", 10, 30, 30))},
+			{classStandingLead, classesRC(elective("e1", 10, 30, 10), elective("e2", 10, 20, 7), elective("e3", 10, 10, 4), admin("a1", 10, 30, 16))},
 		})
 	})
 

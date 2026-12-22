@@ -1,6 +1,6 @@
 package app
 
-// ── 24. content_culture · 内容与文化概览 ─────────────────────────────
+// ── 25. content_culture · 内容与文化概览 ─────────────────────────────
 
 type contentCultureState string
 
@@ -91,7 +91,7 @@ func commentContentCulture(rc *reportContext) string {
 	return sectionComment(contentCultureRules, rc, contentCultureFallback)
 }
 
-// ── 25. culture_categories · 本期发布文章分类 ────────────────────────
+// ── 26. culture_categories · 本期发布文章分类 ────────────────────────
 
 type cultureCategoriesState string
 
@@ -176,7 +176,7 @@ func commentCultureCategories(rc *reportContext) string {
 	return sectionComment(cultureCategoriesRules, rc, cultureCategoriesFallback)
 }
 
-// ── 26. culture_top_articles · 本期热门文章 Top 5 ────────────────────
+// ── 27. culture_top_articles · 本期热门文章 Top 5 ────────────────────
 
 type cultureTopArticlesState string
 
@@ -257,7 +257,7 @@ func commentCultureTopArticles(rc *reportContext) string {
 	return sectionComment(cultureTopArticlesRules, rc, cultureTopArticlesFallback)
 }
 
-// ── 27. honors · 本期新增荣誉 ───────────────────────────────────────
+// ── 28. honors · 本期新增荣誉 ───────────────────────────────────────
 
 type honorsState string
 

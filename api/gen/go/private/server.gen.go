@@ -154,6 +154,24 @@ func (e ContestPhase) Valid() bool {
 	}
 }
 
+// Defines values for ContestScope.
+const (
+	ALL  ContestScope = "ALL"
+	MINE ContestScope = "MINE"
+)
+
+// Valid indicates whether the value is a known member of the ContestScope enum.
+func (e ContestScope) Valid() bool {
+	switch e {
+	case ALL:
+		return true
+	case MINE:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CultureArticleCategory.
 const (
 	CLUB    CultureArticleCategory = "CLUB"
@@ -772,6 +790,27 @@ func (e RosterSource) Valid() bool {
 	case JWC:
 		return true
 	case TEMPLATE:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for StatisticsChangeDirection.
+const (
+	DOWN StatisticsChangeDirection = "DOWN"
+	FLAT StatisticsChangeDirection = "FLAT"
+	UP   StatisticsChangeDirection = "UP"
+)
+
+// Valid indicates whether the value is a known member of the StatisticsChangeDirection enum.
+func (e StatisticsChangeDirection) Valid() bool {
+	switch e {
+	case DOWN:
+		return true
+	case FLAT:
+		return true
+	case UP:
 		return true
 	default:
 		return false
@@ -1997,6 +2036,12 @@ type ContestMatrixRow struct {
 //
 // Example: FINISHED
 type ContestPhase string
+
+// ContestScope 比赛列表范围。MINE=默认，沿用按 user_id（缺省当前用户）查看；
+// ALL=全站比赛，rank/ac_count 只填当前登录用户自己的参赛结果（未参加为 null），user_id 只能省略或为当前登录用户。
+//
+// Example: ALL
+type ContestScope string
 
 // ContestsPage 参赛记录页。
 type ContestsPage struct {
@@ -3636,6 +3681,34 @@ type StatisticsAvailability struct {
 	SubmitHistoryAvailable bool       `json:"submit_history_available"`
 }
 
+// StatisticsChangeDirection 个人统计总览中本期相对上一完整周期的变化方向：UP=上升；DOWN=下降；FLAT=持平。
+//
+// Example: UP
+type StatisticsChangeDirection string
+
+// StatisticsPeriodComparison 单个自然周期的 AC 次数与上一完整周期对比。本期为本周期起点到当前时刻（本年至今 / 本月至今 / 本周至今），
+// 上期为上一个完整自然年 / 上一个完整自然月 / 上周周一到周日；均为 Asia/Shanghai 自然周期，数提交流水且不含力扣。
+// delta = ac_submits - previous_ac_submits；delta_percent = delta / previous_ac_submits * 100（保留 1 位小数），
+// 上期为 0 时为 null（不拿 0 当分母）。direction 由 delta 的符号给出，可直接展示涨跌。
+type StatisticsPeriodComparison struct {
+	// AcSubmits 本期至今 AC 次数。
+	AcSubmits int `json:"ac_submits"`
+
+	// Delta ac_submits - previous_ac_submits。
+	Delta int `json:"delta"`
+
+	// DeltaPercent 相对上期的变化百分比（保留 1 位小数）；上期为 0 时为 null。
+	DeltaPercent *float32 `json:"delta_percent"`
+
+	// Direction 个人统计总览中本期相对上一完整周期的变化方向：UP=上升；DOWN=下降；FLAT=持平。
+	//
+	// Example: UP
+	Direction StatisticsChangeDirection `json:"direction"`
+
+	// PreviousAcSubmits 上一完整周期 AC 次数。
+	PreviousAcSubmits int `json:"previous_ac_submits"`
+}
+
 // StatsPeriod 统计周期（《用户与登录》 第 1 条：today|week|month|year|career，对外用大写）。
 // 与 07 无关（不落库）；CAREER 为全期，其余按 Asia/Shanghai 自然日边界计算。
 //
@@ -4733,6 +4806,42 @@ type UserStatistics struct {
 	UserId  openapi_types.UUID `json:"user_id"`
 }
 
+// UserStatisticsOverview 主页个人统计总览（GET /api/users/{id}/statistics/overview）。
+// 生涯累计 AC 次数与累计通过题数来自 v_platform_totals 求和（含力扣快照）；
+// 今日、本年、本月、本周及其上期对比按 Asia/Shanghai 自然周期统计提交流水（不含力扣）。
+type UserStatisticsOverview struct {
+	// Availability 统计能力声明：力扣无提交流水、无当日 AC 明细，相关维度必须在响应里说明。
+	Availability StatisticsAvailability `json:"availability"`
+
+	// CareerAcSubmits 生涯累计 AC 次数（判定为 AC 的提交条数，含力扣官方汇总快照）。
+	CareerAcSubmits int `json:"career_ac_submits"`
+
+	// CareerSolvedProblems 累计通过题数（AC 过的不同题目数，含力扣官方汇总快照）。
+	CareerSolvedProblems int `json:"career_solved_problems"`
+
+	// Month 单个自然周期的 AC 次数与上一完整周期对比。本期为本周期起点到当前时刻（本年至今 / 本月至今 / 本周至今），
+	// 上期为上一个完整自然年 / 上一个完整自然月 / 上周周一到周日；均为 Asia/Shanghai 自然周期，数提交流水且不含力扣。
+	// delta = ac_submits - previous_ac_submits；delta_percent = delta / previous_ac_submits * 100（保留 1 位小数），
+	// 上期为 0 时为 null（不拿 0 当分母）。direction 由 delta 的符号给出，可直接展示涨跌。
+	Month StatisticsPeriodComparison `json:"month"`
+
+	// TodayAcSubmits 今日（Asia/Shanghai 00:00 起至当前时刻）AC 次数，不含力扣。
+	TodayAcSubmits int                `json:"today_ac_submits"`
+	UserId         openapi_types.UUID `json:"user_id"`
+
+	// Week 单个自然周期的 AC 次数与上一完整周期对比。本期为本周期起点到当前时刻（本年至今 / 本月至今 / 本周至今），
+	// 上期为上一个完整自然年 / 上一个完整自然月 / 上周周一到周日；均为 Asia/Shanghai 自然周期，数提交流水且不含力扣。
+	// delta = ac_submits - previous_ac_submits；delta_percent = delta / previous_ac_submits * 100（保留 1 位小数），
+	// 上期为 0 时为 null（不拿 0 当分母）。direction 由 delta 的符号给出，可直接展示涨跌。
+	Week StatisticsPeriodComparison `json:"week"`
+
+	// Year 单个自然周期的 AC 次数与上一完整周期对比。本期为本周期起点到当前时刻（本年至今 / 本月至今 / 本周至今），
+	// 上期为上一个完整自然年 / 上一个完整自然月 / 上周周一到周日；均为 Asia/Shanghai 自然周期，数提交流水且不含力扣。
+	// delta = ac_submits - previous_ac_submits；delta_percent = delta / previous_ac_submits * 100（保留 1 位小数），
+	// 上期为 0 时为 null（不拿 0 当分母）。direction 由 delta 的符号给出，可直接展示涨跌。
+	Year StatisticsPeriodComparison `json:"year"`
+}
+
 // UserStatus 用户状态（iam.users.status CHECK）。ACTIVE=在校可用；LEFT=离校；GRADUATED=毕业；DISABLED=禁用。
 // 只有 ACTIVE 能登录与进入榜单/统计资格（《权限与可见性》 统一资格）。
 //
@@ -5004,7 +5113,7 @@ type GetContestsParams struct {
 	// Cursor 不透明游标（base64url）。
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 
-	// UserId 按用户过滤；缺省当前用户。
+	// UserId 按用户过滤；缺省当前用户；scope=ALL 时只能省略或传当前登录用户。
 	UserId *openapi_types.UUID `form:"user_id,omitempty" json:"user_id,omitempty"`
 
 	// Platform 按平台过滤。
@@ -5012,6 +5121,21 @@ type GetContestsParams struct {
 
 	// Phase 按阶段过滤（计算值）。
 	Phase *ContestPhase `form:"phase,omitempty" json:"phase,omitempty"`
+
+	// Scope 列表范围；缺省 MINE（沿用既有本人/指定用户视角），ALL=全站比赛且只返回当前登录用户自己的参赛结果。
+	Scope *ContestScope `form:"scope,omitempty" json:"scope,omitempty"`
+
+	// Q 比赛名称模糊搜索（大小写不敏感；% 与 _ 按字面匹配）；最长 100 个字符，去除首尾空白后匹配。
+	Q *string `form:"q,omitempty" json:"q,omitempty"`
+
+	// From start_at 下界（含），RFC 3339。
+	From *time.Time `form:"from,omitempty" json:"from,omitempty"`
+
+	// To start_at 上界（含），RFC 3339；不得早于 from。
+	To *time.Time `form:"to,omitempty" json:"to,omitempty"`
+
+	// Joined 仅返回当前登录用户参加过的比赛；仅可与 scope=ALL 同时使用。
+	Joined *bool `form:"joined,omitempty" json:"joined,omitempty"`
 }
 
 // GetConversationsParams defines parameters for GetConversations.
@@ -6085,6 +6209,9 @@ type ServerInterface interface {
 	// GetUserStatisticsHeatmap 个人热力图
 	// (GET /api/users/{id}/statistics/heatmap)
 	GetUserStatisticsHeatmap(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params GetUserStatisticsHeatmapParams)
+	// GetUserStatisticsOverview 个人统计总览
+	// (GET /api/users/{id}/statistics/overview)
+	GetUserStatisticsOverview(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// GetUserStatisticsPlatforms 个人分平台统计
 	// (GET /api/users/{id}/statistics/platforms)
 	GetUserStatisticsPlatforms(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
@@ -7118,6 +7245,71 @@ func (siw *ServerInterfaceWrapper) GetContests(w http.ResponseWriter, r *http.Re
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "phase"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "phase", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "scope" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "scope", r.URL.Query(), &params.Scope, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "scope"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "scope", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "from", r.URL.Query(), &params.From, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "from"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "from", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "to", r.URL.Query(), &params.To, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "to"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "to", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "joined" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "joined", r.URL.Query(), &params.Joined, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "joined"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "joined", Err: err})
 		}
 		return
 	}
@@ -11566,6 +11758,32 @@ func (siw *ServerInterfaceWrapper) GetUserStatisticsHeatmap(w http.ResponseWrite
 	handler.ServeHTTP(w, r)
 }
 
+// GetUserStatisticsOverview operation middleware
+func (siw *ServerInterfaceWrapper) GetUserStatisticsOverview(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetUserStatisticsOverview(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetUserStatisticsPlatforms operation middleware
 func (siw *ServerInterfaceWrapper) GetUserStatisticsPlatforms(w http.ResponseWriter, r *http.Request) {
 
@@ -11761,6 +11979,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/submissions", wrapper.GetSubmissions)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/submissions/{id}", wrapper.GetSubmission)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/users/{id}/statistics", wrapper.GetUserStatistics)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/users/{id}/statistics/overview", wrapper.GetUserStatisticsOverview)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/users/{id}/statistics/heatmap", wrapper.GetUserStatisticsHeatmap)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/users/{id}/statistics/platforms", wrapper.GetUserStatisticsPlatforms)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/classes/{id}/statistics", wrapper.GetClassStatistics)
@@ -21767,6 +21986,92 @@ func (response GetUserStatisticsHeatmap404ApplicationProblemPlusJSONResponse) Vi
 	return err
 }
 
+type GetUserStatisticsOverviewRequestObject struct {
+	Id openapi_types.UUID `json:"id"`
+}
+
+type GetUserStatisticsOverviewResponseObject interface {
+	VisitGetUserStatisticsOverviewResponse(w http.ResponseWriter) error
+}
+
+type GetUserStatisticsOverview200JSONResponse UserStatisticsOverview
+
+func (response GetUserStatisticsOverview200JSONResponse) VisitGetUserStatisticsOverviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUserStatisticsOverview400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response GetUserStatisticsOverview400ApplicationProblemPlusJSONResponse) VisitGetUserStatisticsOverviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUserStatisticsOverview401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetUserStatisticsOverview401ApplicationProblemPlusJSONResponse) VisitGetUserStatisticsOverviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUserStatisticsOverview403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetUserStatisticsOverview403ApplicationProblemPlusJSONResponse) VisitGetUserStatisticsOverviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetUserStatisticsOverview404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response GetUserStatisticsOverview404ApplicationProblemPlusJSONResponse) VisitGetUserStatisticsOverviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetUserStatisticsPlatformsRequestObject struct {
 	Id openapi_types.UUID `json:"id"`
 }
@@ -22271,6 +22576,9 @@ type StrictServerInterface interface {
 	// GetUserStatisticsHeatmap 个人热力图
 	// (GET /api/users/{id}/statistics/heatmap)
 	GetUserStatisticsHeatmap(ctx context.Context, request GetUserStatisticsHeatmapRequestObject) (GetUserStatisticsHeatmapResponseObject, error)
+	// GetUserStatisticsOverview 个人统计总览
+	// (GET /api/users/{id}/statistics/overview)
+	GetUserStatisticsOverview(ctx context.Context, request GetUserStatisticsOverviewRequestObject) (GetUserStatisticsOverviewResponseObject, error)
 	// GetUserStatisticsPlatforms 个人分平台统计
 	// (GET /api/users/{id}/statistics/platforms)
 	GetUserStatisticsPlatforms(ctx context.Context, request GetUserStatisticsPlatformsRequestObject) (GetUserStatisticsPlatformsResponseObject, error)
@@ -25439,6 +25747,32 @@ func (sh *strictHandler) GetUserStatisticsHeatmap(w http.ResponseWriter, r *http
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetUserStatisticsHeatmapResponseObject); ok {
 		if err := validResponse.VisitGetUserStatisticsHeatmapResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetUserStatisticsOverview operation middleware
+func (sh *strictHandler) GetUserStatisticsOverview(w http.ResponseWriter, r *http.Request, id openapi_types.UUID) {
+	var request GetUserStatisticsOverviewRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetUserStatisticsOverview(ctx, request.(GetUserStatisticsOverviewRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetUserStatisticsOverview")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetUserStatisticsOverviewResponseObject); ok {
+		if err := validResponse.VisitGetUserStatisticsOverviewResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

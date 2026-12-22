@@ -9,6 +9,7 @@ package http
 // treat the whole cursor as opaque.
 
 import (
+	"encoding/hex"
 	"net/url"
 	"strconv"
 	"strings"
@@ -22,9 +23,12 @@ import (
 	"jufe-algo/internal/platform/problem"
 )
 
-// contestCursorVersion prefixes the keyset key so the old (start_at,id) cursor
-// shape is rejected instead of being reinterpreted as a new position.
-const contestCursorVersion = "v2"
+// Cursor versions: contests v3 adds the filter fingerprint to the v2 keyset key;
+// the calendar keeps v2. Older shapes are rejected, never reinterpreted.
+const (
+	contestListCursorVersion = "v3"
+	calendarCursorVersion    = "v2"
+)
 
 func invalidContestCursor() error { return problem.ErrInvalid("参数 cursor 不合法。") }
 
@@ -70,18 +74,26 @@ func validCursorPlatform(platform string) bool {
 	return false
 }
 
-func contestCursorKey(finished bool, snapshot, startAt time.Time, id string) string {
+func contestCursorKey(finished bool, snapshot, startAt time.Time, id, filters string) string {
 	return strings.Join([]string{
-		contestCursorVersion, cursorFinishedFlag(finished),
-		snapshot.UTC().Format(time.RFC3339Nano), startAt.UTC().Format(time.RFC3339Nano), id,
+		contestListCursorVersion, cursorFinishedFlag(finished),
+		snapshot.UTC().Format(time.RFC3339Nano), startAt.UTC().Format(time.RFC3339Nano), id, filters,
 	}, "|")
 }
 
 func calendarCursorKey(finished bool, snapshot, startAt time.Time, platform, externalID string) string {
 	return strings.Join([]string{
-		contestCursorVersion, cursorFinishedFlag(finished),
+		calendarCursorVersion, cursorFinishedFlag(finished),
 		snapshot.UTC().Format(time.RFC3339Nano), startAt.UTC().Format(time.RFC3339Nano), platform, externalID,
 	}, "|")
+}
+
+func validCursorFilters(raw string) bool {
+	if len(raw) != 64 {
+		return false
+	}
+	_, err := hex.DecodeString(raw)
+	return err == nil
 }
 
 func decodeContestCursor(raw string, now time.Time) (*app.ContestCursor, error) {
@@ -89,8 +101,8 @@ func decodeContestCursor(raw string, now time.Time) (*app.ContestCursor, error) 
 	if err != nil {
 		return nil, err
 	}
-	parts := strings.SplitN(cursor.Key, "|", 5)
-	if len(parts) != 5 || parts[0] != contestCursorVersion {
+	parts := strings.SplitN(cursor.Key, "|", 6)
+	if len(parts) != 6 || parts[0] != contestListCursorVersion {
 		return nil, invalidContestCursor()
 	}
 	finished, ok := parseCursorFinished(parts[1])
@@ -105,10 +117,11 @@ func decodeContestCursor(raw string, now time.Time) (*app.ContestCursor, error) 
 	if !ok {
 		return nil, invalidContestCursor()
 	}
-	if _, err := uuid.Parse(parts[4]); err != nil {
+	if _, err := uuid.Parse(parts[4]); err != nil || !validCursorFilters(parts[5]) {
 		return nil, invalidContestCursor()
 	}
-	return &app.ContestCursor{Finished: finished, Snapshot: snapshot, StartAt: startAt, ID: parts[4]}, nil
+	return &app.ContestCursor{Finished: finished, Snapshot: snapshot, StartAt: startAt,
+		ID: parts[4], Filters: parts[5]}, nil
 }
 
 func decodeCalendarCursor(raw string, now time.Time) (*app.CalendarCursor, error) {
@@ -117,7 +130,7 @@ func decodeCalendarCursor(raw string, now time.Time) (*app.CalendarCursor, error
 		return nil, err
 	}
 	parts := strings.SplitN(cursor.Key, "|", 6)
-	if len(parts) != 6 || parts[0] != contestCursorVersion {
+	if len(parts) != 6 || parts[0] != calendarCursorVersion {
 		return nil, invalidContestCursor()
 	}
 	finished, ok := parseCursorFinished(parts[1])
@@ -141,12 +154,28 @@ func decodeCalendarCursor(raw string, now time.Time) (*app.CalendarCursor, error
 func contestQueryValues(query app.ContestQuery) url.Values {
 	values := url.Values{}
 	values.Set("limit", strconv.Itoa(query.Limit))
-	values.Set("user_id", query.UserID)
+	if query.Scope == domain.ContestScopeAll {
+		values.Set("scope", domain.ContestScopeAll)
+	} else {
+		values.Set("user_id", query.UserID)
+	}
 	if query.Platform != "" {
 		values.Set("platform", query.Platform)
 	}
 	if query.Phase != "" {
 		values.Set("phase", query.Phase)
+	}
+	if query.Q != "" {
+		values.Set("q", query.Q)
+	}
+	if query.From != nil {
+		values.Set("from", query.From.UTC().Format(time.RFC3339Nano))
+	}
+	if query.To != nil {
+		values.Set("to", query.To.UTC().Format(time.RFC3339Nano))
+	}
+	if query.Joined {
+		values.Set("joined", "true")
 	}
 	return values
 }
@@ -163,7 +192,8 @@ func contestFirstPath(query app.ContestQuery) string { return contestPath(query,
 
 func contestNextLink(query app.ContestQuery, last app.ContestItem, snapshot, now time.Time) *string {
 	finished := domain.ContestFinished(last.Row.EndAt, snapshot)
-	key := contestCursorKey(finished, snapshot, last.Row.StartAt, last.Row.ID)
+	key := contestCursorKey(finished, snapshot, last.Row.StartAt, last.Row.ID,
+		app.ContestFilterFingerprint(query))
 	cursor := encodeCursorKey(key, now)
 	if cursor == nil {
 		return nil

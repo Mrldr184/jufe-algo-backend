@@ -106,21 +106,29 @@ type RankingPage struct {
 
 // ContestQuery filters the contests list.
 type ContestQuery struct {
-	UserID   string
+	UserID string
+	// Scope is MINE (default, legacy self/staff user_id view) or ALL (site-wide).
+	Scope    string
 	Platform string
 	Phase    string
+	Q        string
+	From     *time.Time
+	To       *time.Time
+	Joined   bool
 	After    *ContestCursor
 	Limit    int
 }
 
 // ContestCursor is the keyset position (start_at, id) plus the first page's
 // snapshot bucket. Finished selects the half of the C0 order the row came from;
-// Snapshot pins the phase cutoff for every continuation page.
+// Snapshot pins the phase cutoff for every continuation page; Filters is the
+// digest of the filters that produced the page (empty only for direct callers).
 type ContestCursor struct {
 	Finished bool
 	Snapshot time.Time
 	StartAt  time.Time
 	ID       string
+	Filters  string
 }
 
 // ContestRow is one contests-list row joined with the user's participation.
