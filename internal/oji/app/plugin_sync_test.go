@@ -286,44 +286,6 @@ func TestPluginSyncSubmitDuplicateDoesNotIngestOrAdvance(t *testing.T) {
 	}
 }
 
-// TestPluginSyncPageIngestCarriesLanguageBackfillDeadline proves the page-ingest
-// decorator forwards the configured deadline while existing-row replays still report
-// accepted=0 and write the normal receipt/progress state.
-func TestPluginSyncPageIngestCarriesLanguageBackfillDeadline(t *testing.T) {
-	store := newFakeSyncStore()
-	session := syncSession("session-token", 1)
-	store.sessions[session.ID] = session
-	store.runs[session.ID] = app.PluginSyncRun{ID: session.ID, Status: domain.PluginSyncRunRunning, RemoteCount: 100}
-	records := syncRecords()
-	digest := syncDigest(records)
-	until := time.Date(2026, 12, 20, 16, 0, 0, 0, time.UTC)
-	ingest := &fakePageIngest{result: app.PluginSyncPageIngestResult{Accepted: 0}}
-	svc := app.NewPluginSyncService(store, &fakeSyncAuth{row: syncAuthorization()},
-		app.WithLanguageBackfillUntil(ingest, until), fakeTxRunner{},
-		fakeClock{now: syncNow}, &fakeIDs{next: uuid.MustParse(syncSessionID)})
-
-	result, err := svc.SubmitPage(context.Background(), app.SubmitPluginSyncPageInput{
-		SessionID: session.ID, Token: "session-token", Page: 1, Records: records,
-		Digest: digest, HasNext: true,
-	})
-	if err != nil {
-		t.Fatalf("SubmitPage: %v", err)
-	}
-	if result.Accepted != 0 || result.Duplicated || result.NextExpectedPage != 2 {
-		t.Fatalf("result = %+v, want accepted=0 duplicated=false next=2", result)
-	}
-	if len(ingest.calls) != 1 || !ingest.calls[0].LanguageBackfillUntil.Equal(until) {
-		t.Fatalf("ingest input deadline = %+v, want %s", ingest.calls, until)
-	}
-	if len(store.receiptInserts) != 1 || len(store.progressCalls) != 1 || len(store.runProgressCalls) != 1 {
-		t.Fatalf("receipts=%d progress=%d runProgress=%d, want 1/1/1",
-			len(store.receiptInserts), len(store.progressCalls), len(store.runProgressCalls))
-	}
-	if store.sessions[session.ID].ExpectedPage != 2 {
-		t.Fatalf("expected page = %d, want 2", store.sessions[session.ID].ExpectedPage)
-	}
-}
-
 func TestPluginSyncSubmitRestartIngestsUnderNewRestart(t *testing.T) {
 	store := newFakeSyncStore()
 	session := syncSession("session-token", 2)

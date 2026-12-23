@@ -200,58 +200,23 @@ func TestLoadFromDataDirLayering(t *testing.T) {
 	runLoadCases(t, tests)
 }
 
-// TestPluginLanguageBackfillUntil covers the optional history-backfill window:
-// absent/blank keeps it disabled, RFC3339 with timezone parses, malformed fails load.
-func TestPluginLanguageBackfillUntil(t *testing.T) {
+// TestLoadFromIgnoresRetiredPluginLanguageBackfillEnv covers 已删除的临时回填开关：
+// 环境变量里残留任意旧值都按未知变量忽略，不再参与配置校验。
+func TestLoadFromIgnoresRetiredPluginLanguageBackfillEnv(t *testing.T) {
 	t.Parallel()
-	base := map[string]string{"DATABASE_URL": "postgres://x"}
-	with := func(value string) map[string]string {
-		env := map[string]string{"DATABASE_URL": base["DATABASE_URL"]}
-		if value != "" {
-			env["PLUGIN_LANGUAGE_BACKFILL_UNTIL"] = value
-		}
-		return env
+	base, err := LoadFrom(envMap(map[string]string{"DATABASE_URL": "postgres://x"}))
+	if err != nil {
+		t.Fatalf("baseline LoadFrom: %v", err)
 	}
-	valid := []struct {
-		name string
-		raw  string
-		want time.Time
-	}{
-		{"shanghai offset", "2026-12-21T00:00:00+08:00", time.Date(2026, 12, 20, 16, 0, 0, 0, time.UTC)},
-		{"utc", "2026-12-21T00:00:00Z", time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)},
-	}
-	for _, tc := range valid {
-		tc := tc
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			cfg, err := LoadFrom(envMap(with(tc.raw)))
-			if err != nil {
-				t.Fatalf("LoadFrom(%q): %v", tc.raw, err)
-			}
-			if !cfg.PluginLanguageBackfillUntil.Equal(tc.want) {
-				t.Fatalf("PluginLanguageBackfillUntil = %s, want instant %s",
-					cfg.PluginLanguageBackfillUntil, tc.want)
-			}
-		})
-	}
-	for _, raw := range []string{"", "   "} {
-		cfg, err := LoadFrom(envMap(with(raw)))
+	for _, raw := range []string{"2026-12-21T00:00:00+08:00", "2026-12-21", "tomorrow"} {
+		cfg, err := LoadFrom(envMap(map[string]string{
+			"DATABASE_URL": "postgres://x", "PLUGIN_LANGUAGE_BACKFILL_UNTIL": raw,
+		}))
 		if err != nil {
-			t.Fatalf("empty value must be accepted as disabled: %v", err)
+			t.Fatalf("PLUGIN_LANGUAGE_BACKFILL_UNTIL=%q: %v", raw, err)
 		}
-		if !cfg.PluginLanguageBackfillUntil.IsZero() {
-			t.Fatalf("empty value enabled backfill until %s, want zero/disabled", cfg.PluginLanguageBackfillUntil)
-		}
-	}
-	invalid := []string{
-		"2026-12-21",
-		"2026-12-21T00:00:00",
-		"2026-12-21 00:00:00+08:00",
-		"tomorrow",
-	}
-	for _, raw := range invalid {
-		if _, err := LoadFrom(envMap(with(raw))); !errors.Is(err, ErrInvalidPluginLanguageBackfill) {
-			t.Fatalf("PLUGIN_LANGUAGE_BACKFILL_UNTIL=%q err = %v, want ErrInvalidPluginLanguageBackfill", raw, err)
+		if cfg != base {
+			t.Fatalf("PLUGIN_LANGUAGE_BACKFILL_UNTIL=%q changed config: got=%+v want=%+v", raw, cfg, base)
 		}
 	}
 }
