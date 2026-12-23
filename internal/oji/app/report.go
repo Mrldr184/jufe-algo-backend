@@ -11,17 +11,9 @@ type ReportBinding struct {
 	BoundMembers int64
 }
 
-// ReportSourceHealth mirrors oj.source_health without the free-form error detail.
-type ReportSourceHealth struct {
-	Platform, Status                    string
-	LastUpstreamAt                      *time.Time
-	ConsecutiveEmpty, ConsecutiveFailed int64
-}
-
-// ReportOJIState is OJI's current-state snapshot (bindings + source health).
+// ReportOJIState is OJI's current-state binding snapshot.
 type ReportOJIState struct {
-	Bindings     []ReportBinding
-	SourceHealth []ReportSourceHealth
+	Bindings []ReportBinding
 }
 
 // ReportOJIWindow is OJI's windowed activity projection.

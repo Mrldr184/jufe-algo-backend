@@ -65,13 +65,12 @@ func attachW5Domains(cfg config.Config, database *db.DB, logger *slog.Logger,
 	return nil
 }
 
-// periodReportSources assembles each owner module's read-only Report port; ADM's
-// own ops source is filled by its module constructor.
+// periodReportSources assembles each owner module's read-only Report port.
 func periodReportSources(m *domainModules) admapp.PeriodReportSources {
 	return admapp.PeriodReportSources{
 		IAM: m.iam.Report, ORG: m.org.Report, Team: m.team.Report, Task: m.task.Report,
 		OJD: m.ojdata.Report, OJI: m.oji.Report, Culture: m.culture.Report,
-		Content: m.content.Report, Export: m.export.Report,
+		Content: m.content.Report,
 	}
 }
 

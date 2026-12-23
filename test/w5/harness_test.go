@@ -273,7 +273,7 @@ func newW5Stack(t *testing.T) *w5Stack {
 		Reports: admapp.PeriodReportSources{
 			IAM: iamModule.Report, ORG: orgModule.Report, Team: teamModule.Report, Task: taskModule.Report,
 			OJD: ojdataModule.Report, OJI: zeroOJIReportSource{}, Culture: cultureModule.Report,
-			Content: contentModule.Report, Export: exportModule.Report,
+			Content: contentModule.Report,
 		},
 	})
 

@@ -4318,6 +4318,7 @@ paths:
         （comparison.basis=PREVIOUS_SAME_SPAN）。成员范围与榜单一致（ACTIVE、未删、非 TEACHER、非测试号），
         含零活跃成员；力扣没有提交流水，不参与时间窗指标（见 leetcode_snapshots）。
         sections 顺序即展示顺序；kind 决定携带的字段：METRICS→metrics；BARS→bars；SERIES→series；TABLE→columns+rows。
+        报告只包含学生训练相关段落：周报 30 节、月报 31 节（月报多一节 submit_weekday_distribution）；导出作业、操作日志分布与上游数据源新鲜度不属于报告，仍由后台运维与导出接口提供。
         status=EMPTY 时对应数组省略。每段必有一条 comment（数据驱动的一句点评；EMPTY 时即空态描述）。
         notes 与 note 为 deprecated 兼容空占位（恒 [] / null），不承载口径说明；每段展示文案只为 comment。
         数字由后端唯一计算，客户端不得二次计算。

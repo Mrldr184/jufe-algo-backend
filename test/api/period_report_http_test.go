@@ -38,10 +38,10 @@ func TestPeriodReportHTTPPermissions(t *testing.T) {
 	if err := json.Unmarshal(body, &week); err != nil {
 		t.Fatalf("decode report: %v", err)
 	}
-	if week.Period != "WEEK" || len(week.Sections) != 33 {
-		t.Fatalf("week report period=%s sections=%d, want WEEK/33", week.Period, len(week.Sections))
+	if week.Period != "WEEK" || len(week.Sections) != 30 {
+		t.Fatalf("week report period=%s sections=%d, want WEEK/30", week.Period, len(week.Sections))
 	}
-	requirePeriodReportCompatPlaceholders(t, "ADMIN WEEK", body, 33)
+	requirePeriodReportCompatPlaceholders(t, "ADMIN WEEK", body, 30)
 	weekKeys := map[string]bool{}
 	for _, section := range week.Sections {
 		weekKeys[section.Key] = true
@@ -49,12 +49,12 @@ func TestPeriodReportHTTPPermissions(t *testing.T) {
 			t.Fatal("weekly report must omit weekday distribution")
 		}
 	}
-	for _, removed := range []string{"classes"} {
+	for _, removed := range []string{"classes", "export_activity", "ops_actions", "source_health"} {
 		if weekKeys[removed] {
 			t.Fatalf("weekly report must omit %s", removed)
 		}
 	}
-	for _, want := range []string{"admin_classes", "elective_classes", "export_activity", "ops_actions", "source_health"} {
+	for _, want := range []string{"admin_classes", "elective_classes"} {
 		if !weekKeys[want] {
 			t.Fatalf("weekly report must include %s", want)
 		}
@@ -71,11 +71,11 @@ func TestPeriodReportHTTPPermissions(t *testing.T) {
 	if err := json.Unmarshal(body, &month); err != nil {
 		t.Fatalf("decode month report: %v", err)
 	}
-	if len(month.Sections) != 34 {
-		t.Fatalf("month sections=%d, want 34", len(month.Sections))
+	if len(month.Sections) != 31 {
+		t.Fatalf("month sections=%d, want 31", len(month.Sections))
 	}
 	contractkit.AssertResponse(t, spec, "getPeriodReport", http.StatusOK, resp.Header, body)
-	requirePeriodReportCompatPlaceholders(t, "ADMIN MONTH", body, 34)
+	requirePeriodReportCompatPlaceholders(t, "ADMIN MONTH", body, 31)
 	for _, fixture := range []struct {
 		username, name, role string
 		want                 int
@@ -95,7 +95,7 @@ func TestPeriodReportHTTPPermissions(t *testing.T) {
 				t.Fatalf("%s Cache-Control=%q, want no-store", fixture.role, got)
 			}
 			contractkit.AssertResponse(t, spec, "getPeriodReport", http.StatusOK, resp.Header, body)
-			requirePeriodReportCompatPlaceholders(t, fixture.role+" WEEK", body, 33)
+			requirePeriodReportCompatPlaceholders(t, fixture.role+" WEEK", body, 30)
 			continue
 		}
 		requireProblemCode(t, resp, body, http.StatusForbidden, "PERMISSION_DENIED", fixture.role+" GET period report")

@@ -21,17 +21,9 @@ func (r *ReportRepo) ReportOJIState(ctx context.Context, eligibleUserIDs []strin
 	if err != nil {
 		return app.ReportOJIState{}, fmt.Errorf("oji report bindings: %w", err)
 	}
-	health, err := q.ReportOJISourceHealth(ctx)
-	if err != nil {
-		return app.ReportOJIState{}, fmt.Errorf("oji report source health: %w", err)
-	}
-	out := app.ReportOJIState{Bindings: make([]app.ReportBinding, 0, len(bindings)), SourceHealth: make([]app.ReportSourceHealth, 0, len(health))}
+	out := app.ReportOJIState{Bindings: make([]app.ReportBinding, 0, len(bindings))}
 	for _, row := range bindings {
 		out.Bindings = append(out.Bindings, app.ReportBinding{Platform: row.Platform, BoundMembers: row.BoundMembers})
-	}
-	for _, row := range health {
-		out.SourceHealth = append(out.SourceHealth, app.ReportSourceHealth{Platform: row.Platform, Status: row.Status,
-			LastUpstreamAt: row.LastUpstreamAt, ConsecutiveEmpty: int64(row.ConsecutiveEmpty), ConsecutiveFailed: int64(row.ConsecutiveFailed)})
 	}
 	return out, nil
 }

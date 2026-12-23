@@ -9,16 +9,17 @@ import (
 	"unicode/utf8"
 )
 
-// commentAllowedVars is the 74-name placeholder vocabulary frozen by the copy matrix.
+// commentAllowedVars is the placeholder vocabulary frozen by the copy matrix for the 31 report sections.
 var commentAllowedVars = map[string]struct{}{
-	"platform": {}, "topLang": {}, "topLabel": {}, "peakDay": {}, "topVerdict": {}, "topRole": {}, "topDay": {},
-	"ac": {}, "accounts": {}, "active": {}, "activeDays": {}, "approved": {}, "apps": {}, "avg": {}, "baselineUsers": {}, "best": {},
-	"bulletins": {}, "claimed": {}, "complete": {}, "contests": {}, "count": {}, "coverage": {}, "created": {}, "delta": {}, "deltaAbs": {},
-	"done": {}, "due": {}, "eligible": {}, "failed": {}, "failures": {}, "honors": {}, "increase": {}, "increasedUsers": {}, "interactions": {},
-	"jobs": {}, "joined": {}, "members": {}, "n": {}, "ok": {}, "other": {}, "participants": {}, "peak": {}, "prev": {}, "prevJobs": {}, "prevSubmits": {},
-	"published": {}, "r": {}, "rank": {}, "ranked": {}, "remaining": {}, "roster": {}, "rows": {}, "runs": {}, "second": {}, "share": {},
-	"snapshotUsers": {}, "stale": {}, "submits": {}, "submitters": {}, "succeeded": {}, "teams": {}, "tieCount": {}, "top": {}, "topCount": {},
-	"total": {}, "totalDays": {}, "touched": {}, "uncl": {}, "unclaimed": {}, "unknown": {}, "unlocks": {}, "views": {}, "watch": {}, "zero": {},
+	"ac": {}, "accounts": {}, "active": {}, "activeDays": {}, "approved": {}, "apps": {}, "avg": {}, "baselineUsers": {},
+	"best": {}, "bulletins": {}, "claimed": {}, "complete": {}, "contests": {}, "count": {}, "coverage": {}, "created": {},
+	"delta": {}, "deltaAbs": {}, "done": {}, "due": {}, "eligible": {}, "failed": {}, "failures": {}, "honors": {},
+	"increase": {}, "increasedUsers": {}, "interactions": {}, "jobs": {}, "joined": {}, "members": {}, "n": {}, "participants": {},
+	"peak": {}, "peakDay": {}, "platform": {}, "prev": {}, "prevSubmits": {}, "published": {}, "r": {}, "rank": {},
+	"ranked": {}, "remaining": {}, "roster": {}, "runs": {}, "second": {}, "share": {}, "snapshotUsers": {}, "submits": {},
+	"submitters": {}, "succeeded": {}, "teams": {}, "tieCount": {}, "top": {}, "topCount": {}, "topDay": {}, "topLabel": {},
+	"topLang": {}, "topRole": {}, "topVerdict": {}, "total": {}, "totalDays": {}, "touched": {}, "uncl": {}, "unclaimed": {},
+	"unlocks": {}, "views": {}, "zero": {},
 }
 
 // commentVarMaxWidth is the widest a placeholder may render in the copy budget.
@@ -145,7 +146,7 @@ func assertCommentTable[S ~string](t *testing.T, key string, states []S, rules [
 		}
 		for _, name := range commentPlaceholders(rule.tpl) {
 			if _, ok := commentAllowedVars[name]; !ok {
-				t.Fatalf("%s: state %q uses placeholder {%s} outside the 74-name vocabulary", key, rule.state, name)
+				t.Fatalf("%s: state %q uses placeholder {%s} outside the 67-name vocabulary", key, rule.state, name)
 			}
 		}
 		if other, dup := tplSeen[rule.tpl]; dup {
