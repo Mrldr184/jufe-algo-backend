@@ -11,6 +11,7 @@ package domain
 import (
 	"time"
 
+	"jufe-algo/internal/ojcatalog"
 	"jufe-algo/internal/ojdata/internal/achievement"
 )
 
@@ -115,7 +116,7 @@ func lifetimeTotals(platforms []PlatformTotal, events []Event) totalsResult {
 	}
 	for _, platform := range platforms {
 		ac := platform.Solved
-		if platform.Platform == "LEETCODE" {
+		if ojcatalog.IsAggregateOnly(platform.Platform) {
 			if platform.TotalAC > ac {
 				ac = platform.TotalAC
 			}

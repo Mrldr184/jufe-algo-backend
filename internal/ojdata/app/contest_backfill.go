@@ -28,6 +28,8 @@ import (
 	"fmt"
 	"math"
 	"time"
+
+	"jufe-algo/internal/ojcatalog"
 )
 
 // ContestBackfillRepo is the persistence port of the backfill job (implemented by
@@ -198,25 +200,11 @@ func submissionContestWrite(candidate SubmissionContestCandidate) ContestWrite {
 	}
 }
 
-// contestPlatformLabels maps the stored platform enum to the display spelling used
-// in synthesized names (only for contests the calendar never carried).
-var contestPlatformLabels = map[string]string{
-	"CODEFORCES": "Codeforces",
-	"ATCODER":    "AtCoder",
-	"NOWCODER":   "NowCoder",
-	"LUOGU":      "洛谷",
-	"QOJ":        "QOJ",
-	"LEETCODE":   "力扣",
-}
-
 // syntheticContestName is the approximation shown when no calendar title exists,
-// e.g. "AtCoder abc380". It is deterministic so replays never rewrite a name.
+// e.g. "AtCoder abc380". It is deterministic so replays never rewrite a name; the
+// prefix is the catalogue's ContestLabel (single source for server-side labels).
 func syntheticContestName(platform, externalContestID string) string {
-	label := contestPlatformLabels[platform]
-	if label == "" {
-		label = platform
-	}
-	return label + " " + externalContestID
+	return ojcatalog.ContestLabelFor(platform) + " " + externalContestID
 }
 
 // int32Clamp narrows an aggregate count without wrapping.

@@ -78,6 +78,7 @@ type SyncJobSummary struct {
 
 // PluginRunSummary is the latest oj.plugin_sync_runs row joined with its session.
 type PluginRunSummary struct {
+	AuthorizationID  string
 	Status           string
 	CompletionReason *string
 	StartedAt        time.Time
@@ -197,7 +198,8 @@ func ProjectOverviewPlatform(spec ojcatalog.Platform, facts OverviewFacts, now t
 	if spec.Channel == ojcatalog.ChannelPlugin {
 		row.Authorization = SelectRepresentativeAuthorization(facts.Authorizations, now)
 		row.BindingState = pluginBindingState(row.Bound, row.Authorization, hasAccount, now)
-		row.Sync, row.FailureCode = projectPluginSync(facts.LatestRun, facts.PluginSuccessAt, facts.State, row.Authorization, now)
+		runAuth := authorizationForRun(facts.LatestRun, facts.Authorizations)
+		row.Sync, row.FailureCode = projectPluginSync(facts.LatestRun, facts.PluginSuccessAt, facts.State, runAuth, now)
 		row.FailureMessage = nil
 	} else {
 		row.BindingState = serverBindingState(hasAccount)
@@ -261,90 +263,21 @@ func overviewActions(row OverviewRow) []string {
 	return actions
 }
 
-func projectServerSync(state *SyncStateSummary, job *SyncJobSummary, pluginSuccessAt *time.Time) (SyncSummary, *string, *string) {
-	var stateSuccess *time.Time
-	if state != nil {
-		stateSuccess = state.LastSuccessAt
-	}
-	lastSuccess := LatestInstant(stateSuccess, pluginSuccessAt)
-	summary := SyncSummary{Status: OverviewSyncNever, LastSuccessAt: lastSuccess}
-	if state != nil {
-		summary.PendingFullSync = state.PendingFullSync
-		summary.NeedsRebind = state.NeedsRebind
-	}
-	summary.LastAttemptAt = serverLastAttempt(state, job)
-	status, code, message := serverSyncOutcome(state, job, lastSuccess)
-	summary.Status = status
-	if summary.Status != OverviewSyncQueued && summary.Status != OverviewSyncRunning {
-		summary.LastFinishedAt = serverLastFinished(state, job)
-	}
-	return summary, code, message
-}
-
-func serverLastAttempt(state *SyncStateSummary, job *SyncJobSummary) *time.Time {
-	switch {
-	case job != nil && job.StartedAt != nil:
-		return job.StartedAt
-	case job != nil:
-		created := job.CreatedAt
-		return &created
-	case state != nil:
-		return state.LastStartedAt
-	default:
+// authorizationForRun returns the authorization that issued the latest run. Liveness
+// must follow the owning grant, never the platform's representative (possibly newer)
+// grant: a revoked older grant with a leftover ACTIVE session must not borrow a newer
+// ACTIVE grant's liveness. Unknown/missing ids fail closed (nil, projected as expired).
+func authorizationForRun(run *PluginRunSummary, auths []PluginAuthorization) *PluginAuthorization {
+	if run == nil || run.AuthorizationID == "" {
 		return nil
 	}
-}
-
-func serverLastFinished(state *SyncStateSummary, job *SyncJobSummary) *time.Time {
-	if state != nil && state.LastFinishedAt != nil &&
-		(job == nil || job.FinishedAt == nil || state.LastFinishedAt.After(*job.FinishedAt)) {
-		return state.LastFinishedAt
-	}
-	if job != nil && job.FinishedAt != nil {
-		return job.FinishedAt
-	}
-	if state != nil {
-		return state.LastFinishedAt
+	for index := range auths {
+		if auths[index].ID == run.AuthorizationID {
+			copied := auths[index]
+			return &copied
+		}
 	}
 	return nil
-}
-
-// serverSyncOutcome applies S0-S7 in order. sync_states.status only records IDLE/RUNNING,
-// so a failure is inferred from last_error and the latest platform-scoped job.
-func serverSyncOutcome(state *SyncStateSummary, job *SyncJobSummary, lastSuccess *time.Time) (string, *string, *string) {
-	if state != nil && (state.Status == OverviewSyncQueued || state.Status == OverviewSyncRunning) {
-		return state.Status, nil, nil
-	}
-	if job != nil && (job.Status == OverviewSyncQueued || job.Status == OverviewSyncRunning) {
-		return job.Status, nil, nil
-	}
-	if state != nil && state.LastFinishedAt != nil &&
-		(job == nil || job.FinishedAt == nil || state.LastFinishedAt.After(*job.FinishedAt)) {
-		if state.LastError != nil {
-			return OverviewSyncFailed, nil, state.LastError
-		}
-		if lastSuccess != nil {
-			return OverviewSyncSucceeded, nil, nil
-		}
-		return OverviewSyncNever, nil, nil
-	}
-	if job != nil && (job.Status == JobFailed || job.Status == JobExpired) {
-		message := job.ErrorMessage
-		if message == nil && state != nil {
-			message = state.LastError
-		}
-		return OverviewSyncFailed, job.ErrorCode, message
-	}
-	if job != nil && job.Status == JobSucceeded {
-		return OverviewSyncSucceeded, nil, nil
-	}
-	if state != nil && state.LastError != nil {
-		return OverviewSyncFailed, nil, state.LastError
-	}
-	if lastSuccess != nil {
-		return OverviewSyncSucceeded, nil, nil
-	}
-	return OverviewSyncNever, nil, nil
 }
 
 func projectPluginSync(run *PluginRunSummary, pluginSuccessAt *time.Time, state *SyncStateSummary,

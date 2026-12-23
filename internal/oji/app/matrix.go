@@ -21,6 +21,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"jufe-algo/internal/ojcatalog"
 	ojdataapp "jufe-algo/internal/ojdata/app"
 	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/problem"
@@ -28,9 +29,9 @@ import (
 
 // Canonical platform spellings (OJD stores the uppercase enum).
 const (
-	PlatformCodeforces = "CODEFORCES"
-	PlatformAtCoder    = "ATCODER"
-	PlatformNowCoder   = "NOWCODER"
+	PlatformCodeforces = ojcatalog.CodeForces
+	PlatformAtCoder    = ojcatalog.AtCoder
+	PlatformNowCoder   = ojcatalog.NowCoder
 )
 
 // Official-rank concurrency budget (《数据从哪里来》): AtCoder only exposes per-user

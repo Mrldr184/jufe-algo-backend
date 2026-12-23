@@ -1,6 +1,10 @@
 package app
 
-import "time"
+import (
+	"time"
+
+	"jufe-algo/internal/ojcatalog"
+)
 
 // reportContext is the read-only input shared by every section builder.
 type reportContext struct {
@@ -75,7 +79,7 @@ func buildPeriodReport(window PeriodWindow, generatedAt time.Time, facts reportF
 		IsComplete: window.IsComplete, GeneratedAt: generatedAt.UTC(),
 		Comparison: window.Comparison,
 		Scope: PeriodReportScope{EligibleMembers: facts.IAM.EligibleMembers, ActiveMembers: facts.OJD.ActiveMembers,
-			ExcludedPlatforms: []string{"LEETCODE"}},
+			ExcludedPlatforms: ojcatalog.AggregateOnlyCodes()},
 		Notes:    []string{},
 		Sections: make([]ReportSection, 0, len(periodSections)),
 	}

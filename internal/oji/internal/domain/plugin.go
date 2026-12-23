@@ -171,7 +171,7 @@ func LimitsFor(platform string) SyncLimits {
 	if spec, ok := ojcatalog.ByCode(code); ok && spec.Channel == ojcatalog.ChannelPlugin {
 		return SyncLimits{PerPage: spec.Limits.PerPage, MaxPages: spec.Limits.MaxPages, MaxRecords: spec.Limits.MaxRecords}
 	}
-	fallback, _ := ojcatalog.ByCode("LUOGU")
+	fallback, _ := ojcatalog.ByCode(ojcatalog.LuoGu)
 	return SyncLimits{PerPage: fallback.Limits.PerPage, MaxPages: fallback.Limits.MaxPages, MaxRecords: fallback.Limits.MaxRecords}
 }
 

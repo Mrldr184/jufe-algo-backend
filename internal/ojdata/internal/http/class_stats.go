@@ -10,6 +10,7 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	privateapi "jufe-algo/api/gen/go/private"
+	"jufe-algo/internal/ojcatalog"
 	"jufe-algo/internal/ojdata/app"
 )
 
@@ -65,7 +66,7 @@ func buildClassStatistics(data app.ClassStatisticsData) (*privateapi.ClassStatis
 	// (《统计怎么算》 力扣例外; GOLDEN-REPORT D8).
 	availability := privateapi.StatisticsAvailability{
 		AcDetailAvailable: true, SubmitHistoryAvailable: true,
-		ExcludedPlatforms: []privateapi.Platform{privateapi.Platform("LEETCODE")},
+		ExcludedPlatforms: mapPlatformCodes(ojcatalog.AggregateOnlyCodes()),
 	}
 	return &privateapi.ClassStatistics{
 		ClassId:       openapi_types.UUID(classID),

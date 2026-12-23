@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"jufe-algo/internal/ojcatalog"
 )
 
 func requireCommentState[S ~string](t *testing.T, label string, rules []commentRule[S], fallback string, rc *reportContext, want S) string {
@@ -162,7 +164,7 @@ func TestCommentBoundaryThresholds(t *testing.T) {
 
 		bind := func(eligible int64, values map[string]int64) *reportContext {
 			bindings := make([]OJIReportBinding, 0, len(values))
-			for _, platform := range ojBindingPlatformOrder {
+			for _, platform := range ojcatalog.Codes() {
 				if v, ok := values[platform]; ok {
 					bindings = append(bindings, OJIReportBinding{Platform: platform, BoundMembers: v})
 				}

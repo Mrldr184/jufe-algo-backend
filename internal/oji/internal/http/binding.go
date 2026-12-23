@@ -8,7 +8,6 @@ import (
 	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/oji/app"
 	"jufe-algo/internal/platform/authz"
-	"jufe-algo/internal/platform/clock"
 )
 
 // BindingUseCase is the narrow binding surface this adapter needs.
@@ -28,16 +27,12 @@ type BindingHandler struct {
 	roles    RoleReader
 	bindings BindingUseCase
 	overview SyncOverviewUseCase
-	clock    app.Clock
 }
 
 // NewBindingHandler builds the handler from narrow ports.
 func NewBindingHandler(sessions SessionReader, roles RoleReader, bindings BindingUseCase,
-	overview SyncOverviewUseCase, clk app.Clock) *BindingHandler {
-	if clk == nil {
-		clk = clock.System{}
-	}
-	return &BindingHandler{sessions: sessions, roles: roles, bindings: bindings, overview: overview, clock: clk}
+	overview SyncOverviewUseCase) *BindingHandler {
+	return &BindingHandler{sessions: sessions, roles: roles, bindings: bindings, overview: overview}
 }
 
 // principal resolves the caller from the session.

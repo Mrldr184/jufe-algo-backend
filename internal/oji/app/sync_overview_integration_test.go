@@ -251,3 +251,44 @@ func TestIntegrationRevokeClosesInFlightSessionAndRun(t *testing.T) {
 		t.Fatalf("GetStatus after revoke error = %v, want ErrPluginSyncSessionInvalid", err)
 	}
 }
+
+// TestIntegrationSyncOverviewStaleRunOwnerDoesNotLookRunning locks F-3 through real SQL
+// mapping: an older revoked authorization's leftover ACTIVE session + RUNNING run must
+// not borrow liveness from a newer active authorization of the same platform.
+func TestIntegrationSyncOverviewStaleRunOwnerDoesNotLookRunning(t *testing.T) {
+	env := w3bOpen(t)
+	now := w3bT0
+	uid := uuid.MustParse(w3bUserA)
+	oldAuth, newAuth, sessionID := uuid.New(), uuid.New(), uuid.New()
+	revokedAt := now.Add(-time.Hour)
+	w3bExec(t, env, `INSERT INTO oj.plugin_authorizations
+		(id, user_id, platform, status, scope, expires_at, revoked_at, created_at)
+		VALUES ($1, $2, 'LUOGU', 'REVOKED', 'oj.sync', $3, $4, $5)`,
+		oldAuth, uid, now.Add(24*time.Hour), revokedAt, now.Add(-72*time.Hour))
+	w3bExec(t, env, `INSERT INTO oj.plugin_authorizations
+		(id, user_id, platform, status, scope, expires_at, created_at)
+		VALUES ($1, $2, 'LUOGU', 'ACTIVE', 'oj.sync', $3, $4)`,
+		newAuth, uid, now.Add(24*time.Hour), now.Add(-time.Hour))
+	w3bExec(t, env, `INSERT INTO oj.plugin_sync_sessions
+		(id, authorization_id, user_id, platform, token_hash, request_id_hash, status, expected_page, per_page, expires_at)
+		VALUES ($1, $2, $3, 'LUOGU', $4, $5, 'ACTIVE', 1, 20, $6)`,
+		sessionID, oldAuth, uid, domain.HashSecret("stale-owner-token"), "stale-owner-"+sessionID.String(), now.Add(30*time.Minute))
+	w3bExec(t, env, `INSERT INTO oj.plugin_sync_runs (id, authorization_id, user_id, platform, status, started_at)
+		VALUES ($1, $2, $3, 'LUOGU', 'RUNNING', $4)`, sessionID, oldAuth, uid, now.Add(-2*time.Minute))
+
+	service := app.NewSyncOverviewService(repo.NewOverviewRepo(env.pool), overviewTestCounter{}, env.clock)
+	view, err := service.Overview(env.ctx, w3bStudent(w3bUserA))
+	if err != nil {
+		t.Fatalf("Overview: %v", err)
+	}
+	luogu := view.Items[3]
+	if luogu.Platform != "LUOGU" || !luogu.Bound || luogu.BindingState != "BOUND" {
+		t.Fatalf("LUOGU binding = %s/%v/%s, want LUOGU/true/BOUND", luogu.Platform, luogu.Bound, luogu.BindingState)
+	}
+	if luogu.Authorization == nil || luogu.Authorization.ID != newAuth.String() {
+		t.Fatalf("representative authorization = %+v, want newer active %s", luogu.Authorization, newAuth)
+	}
+	if luogu.Sync.Status != "FAILED" || luogu.FailureCode == nil || *luogu.FailureCode != "revoked" {
+		t.Fatalf("stale run sync = %s/%v, want FAILED/revoked", luogu.Sync.Status, luogu.FailureCode)
+	}
+}

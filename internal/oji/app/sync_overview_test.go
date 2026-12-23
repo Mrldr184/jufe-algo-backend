@@ -145,3 +145,47 @@ func TestSyncOverviewAuthorizationAndErrors(t *testing.T) {
 		t.Fatalf("counter error = %v, want wrapped count error", err)
 	}
 }
+
+// TestSyncOverviewRunUsesOwningAuthorization locks F-3 at the app mapping layer:
+// the run's AuthorizationID survives the snapshot index and liveness is judged against
+// that grant, not against the newer live representative authorization.
+func TestSyncOverviewRunUsesOwningAuthorization(t *testing.T) {
+	now := bindingNow
+	future := now.Add(24 * time.Hour)
+	revokedAt := now.Add(-time.Hour)
+	oldRevoked := app.PluginAuthorization{
+		ID: "old-auth", UserID: bindingUserID, Platform: "LUOGU", Status: "REVOKED",
+		ExpiresAt: &future, RevokedAt: &revokedAt, CreatedAt: now.Add(-72 * time.Hour),
+	}
+	newActive := app.PluginAuthorization{
+		ID: "new-auth", UserID: bindingUserID, Platform: "LUOGU", Status: "ACTIVE",
+		ExpiresAt: &future, CreatedAt: now.Add(-time.Hour),
+	}
+	activeSession := "ACTIVE"
+	sessionExpiry := now.Add(20 * time.Minute)
+	store := &fakeOverviewStore{snapshot: app.OverviewSnapshot{
+		Authorizations: []app.PluginAuthorization{oldRevoked, newActive},
+		LatestRuns: []app.OverviewRun{{
+			Platform: "LUOGU", AuthorizationID: oldRevoked.ID, Status: "RUNNING",
+			StartedAt: now.Add(-2 * time.Minute), SessionStatus: &activeSession, SessionExpiresAt: &sessionExpiry,
+		}},
+	}}
+	service := app.NewSyncOverviewService(store, &fakeSubmissionCounter{}, fakeClock{now: now})
+	view, err := service.Overview(context.Background(), authz.Principal{UserID: bindingUserID, Role: authz.RoleStudent})
+	if err != nil {
+		t.Fatalf("Overview: %v", err)
+	}
+	luogu := view.Items[3]
+	if luogu.Platform != "LUOGU" {
+		t.Fatalf("items[3] = %s, want LUOGU", luogu.Platform)
+	}
+	if !luogu.Bound || luogu.BindingState != "BOUND" {
+		t.Fatalf("binding = %v/%s, want true/BOUND from newer live authorization", luogu.Bound, luogu.BindingState)
+	}
+	if luogu.Authorization == nil || luogu.Authorization.ID != newActive.ID {
+		t.Fatalf("representative authorization = %+v, want new-auth", luogu.Authorization)
+	}
+	if luogu.Sync.Status != "FAILED" || luogu.FailureCode == nil || *luogu.FailureCode != "revoked" {
+		t.Fatalf("sync = %s/%v, want FAILED/revoked (run owned by revoked old-auth)", luogu.Sync.Status, luogu.FailureCode)
+	}
+}

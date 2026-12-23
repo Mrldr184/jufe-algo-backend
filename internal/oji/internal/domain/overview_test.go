@@ -35,6 +35,8 @@ func liveAuth(platform string) domain.PluginAuthorization {
 func TestEffectiveAuthorizationStatusPriority(t *testing.T) {
 	future := overviewNow.Add(time.Hour)
 	past := overviewNow.Add(-time.Hour)
+	justAfter := overviewNow.Add(time.Nanosecond)
+	justBefore := overviewNow.Add(-time.Nanosecond)
 	revokedAt := overviewNow.Add(-time.Minute)
 	cases := []struct {
 		name string
@@ -45,6 +47,8 @@ func TestEffectiveAuthorizationStatusPriority(t *testing.T) {
 		{"stored REVOKED without timestamp", domain.PluginAuthorization{Status: "REVOKED", ExpiresAt: &future}, "REVOKED"},
 		{"pending", domain.PluginAuthorization{Status: "PENDING"}, "PENDING"},
 		{"active in future", domain.PluginAuthorization{Status: "ACTIVE", ExpiresAt: &future}, "ACTIVE"},
+		{"expiry 1ns after now is still active", domain.PluginAuthorization{Status: "ACTIVE", ExpiresAt: &justAfter}, "ACTIVE"},
+		{"expiry 1ns before now is expired", domain.PluginAuthorization{Status: "ACTIVE", ExpiresAt: &justBefore}, "EXPIRED"},
 		{"expiry equal to now is expired", domain.PluginAuthorization{Status: "ACTIVE", ExpiresAt: &overviewNow}, "EXPIRED"},
 		{"expired", domain.PluginAuthorization{Status: "ACTIVE", ExpiresAt: &past}, "EXPIRED"},
 		{"active without expiry fails closed", domain.PluginAuthorization{Status: "ACTIVE"}, "EXPIRED"},
@@ -314,9 +318,15 @@ func TestProjectPluginSyncOutcomes(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			run := tc.run
+			if run != nil && run.AuthorizationID == "" {
+				copied := *run
+				copied.AuthorizationID = tc.auth.ID
+				run = &copied
+			}
 			row := domain.ProjectOverviewPlatform(specFor(t, "LUOGU"), domain.OverviewFacts{
 				Authorizations: []domain.PluginAuthorization{tc.auth},
-				LatestRun:      tc.run, PluginSuccessAt: tc.success, State: tc.state,
+				LatestRun:      run, PluginSuccessAt: tc.success, State: tc.state,
 			}, now)
 			if row.Sync.Status != tc.wantStatus {
 				t.Fatalf("status = %q, want %q", row.Sync.Status, tc.wantStatus)
@@ -331,6 +341,72 @@ func TestProjectPluginSyncOutcomes(t *testing.T) {
 				t.Fatalf("authorization effective status mismatch")
 			}
 		})
+	}
+}
+
+// TestPluginRunLivenessFollowsOwningAuthorization locks F-3: a stale RUNNING run
+// owned by an older revoked authorization must not look RUNNING just because a newer
+// authorization for the same platform is ACTIVE (and vice versa).
+func TestPluginRunLivenessFollowsOwningAuthorization(t *testing.T) {
+	now := overviewNow
+	revokedAt := now.Add(-time.Hour)
+	oldRevoked := liveAuth("LUOGU")
+	oldRevoked.ID = "old-revoked"
+	oldRevoked.CreatedAt = now.Add(-72 * time.Hour)
+	oldRevoked.RevokedAt = &revokedAt
+	newActive := liveAuth("LUOGU")
+	newActive.ID = "new-active"
+	newActive.CreatedAt = now.Add(-time.Hour)
+	activeSession := "ACTIVE"
+	sessionExpiry := now.Add(20 * time.Minute)
+	started := now.Add(-2 * time.Minute)
+	runOwnedBy := func(authID string) *domain.PluginRunSummary {
+		return &domain.PluginRunSummary{
+			AuthorizationID: authID, Status: "RUNNING", StartedAt: started,
+			SessionStatus: &activeSession, SessionExpiresAt: &sessionExpiry,
+		}
+	}
+
+	staleRun := domain.ProjectOverviewPlatform(specFor(t, "LUOGU"), domain.OverviewFacts{
+		Authorizations: []domain.PluginAuthorization{oldRevoked, newActive},
+		LatestRun:      runOwnedBy(oldRevoked.ID),
+	}, now)
+	if !staleRun.Bound || staleRun.BindingState != domain.BindingBound {
+		t.Fatalf("binding must follow the live representative: bound=%v state=%s", staleRun.Bound, staleRun.BindingState)
+	}
+	if staleRun.Authorization == nil || staleRun.Authorization.ID != newActive.ID {
+		t.Fatalf("representative authorization = %+v, want the newer live one", staleRun.Authorization)
+	}
+	if staleRun.Sync.Status != domain.OverviewSyncFailed || deref(staleRun.FailureCode) != domain.PluginFailureRevoked {
+		t.Fatalf("stale run sync = %s/%s, want FAILED/revoked (not RUNNING)", staleRun.Sync.Status, deref(staleRun.FailureCode))
+	}
+
+	oldExpired := oldRevoked
+	oldExpired.RevokedAt = nil
+	expiredAt := now.Add(-time.Minute)
+	oldExpired.ExpiresAt = &expiredAt
+	expiredRun := domain.ProjectOverviewPlatform(specFor(t, "LUOGU"), domain.OverviewFacts{
+		Authorizations: []domain.PluginAuthorization{oldExpired, newActive},
+		LatestRun:      runOwnedBy(oldExpired.ID),
+	}, now)
+	if expiredRun.Sync.Status != domain.OverviewSyncFailed || deref(expiredRun.FailureCode) != domain.PluginFailureExpired {
+		t.Fatalf("old expired owner sync = %s/%s, want FAILED/expired", expiredRun.Sync.Status, deref(expiredRun.FailureCode))
+	}
+
+	liveRun := domain.ProjectOverviewPlatform(specFor(t, "LUOGU"), domain.OverviewFacts{
+		Authorizations: []domain.PluginAuthorization{oldRevoked, newActive},
+		LatestRun:      runOwnedBy(newActive.ID),
+	}, now)
+	if liveRun.Sync.Status != domain.OverviewSyncRunning || liveRun.FailureCode != nil {
+		t.Fatalf("run owned by live authorization = %s/%v, want RUNNING/nil", liveRun.Sync.Status, liveRun.FailureCode)
+	}
+
+	unknownOwner := domain.ProjectOverviewPlatform(specFor(t, "LUOGU"), domain.OverviewFacts{
+		Authorizations: []domain.PluginAuthorization{newActive},
+		LatestRun:      runOwnedBy("missing-auth"),
+	}, now)
+	if unknownOwner.Sync.Status != domain.OverviewSyncFailed || deref(unknownOwner.FailureCode) != domain.PluginFailureExpired {
+		t.Fatalf("unknown owner run = %s/%s, want FAILED/expired (fail closed)", unknownOwner.Sync.Status, deref(unknownOwner.FailureCode))
 	}
 }
 

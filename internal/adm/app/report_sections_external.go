@@ -1,5 +1,7 @@
 package app
 
+import "jufe-algo/internal/ojcatalog"
+
 func buildTeamActivity(rc *reportContext) ReportSection {
 	cur, prev := rc.facts.Team, rc.facts.PrevTeam
 	metrics := []ReportMetric{
@@ -162,7 +164,7 @@ func buildOJIBindings(rc *reportContext) ReportSection {
 	for _, b := range rc.facts.OJIState.Bindings {
 		byPlatform[b.Platform] = b.BoundMembers
 	}
-	order := []string{"CODEFORCES", "ATCODER", "NOWCODER", "LUOGU", "QOJ", "LEETCODE"}
+	order := ojcatalog.Codes()
 	cols := []ReportTableColumn{
 		tableColumn("platform", "平台", AlignLeft), tableColumn("bound_members", "已绑定成员", AlignRight),
 		tableColumn("coverage", "绑定覆盖率", AlignRight),
@@ -170,7 +172,7 @@ func buildOJIBindings(rc *reportContext) ReportSection {
 	rows := make([]ReportTableRow, 0, len(order))
 	for _, platform := range order {
 		bound := byPlatform[platform]
-		rows = append(rows, ReportTableRow{Cells: []*string{cell(platformLabel(platform)), cellInt(bound), cellPercent(percentOrNil(bound, rc.facts.IAM.EligibleMembers))}})
+		rows = append(rows, ReportTableRow{Cells: []*string{cell(ojcatalog.LabelFor(platform)), cellInt(bound), cellPercent(percentOrNil(bound, rc.facts.IAM.EligibleMembers))}})
 	}
 	return tableSection("oj_bindings", "平台绑定覆盖", commentOJIBindings(rc), cols, rows)
 }

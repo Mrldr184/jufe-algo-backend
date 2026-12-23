@@ -174,7 +174,7 @@ func New(deps Deps) *Module {
 	matrixService := app.NewMatrixService(deps.ContestAggregates, accounts, sources, ranks,
 		clk, deps.Logger)
 
-	bindingHandler := ojihttp.NewBindingHandler(deps.Sessions, deps.Roles, binding, overview, clk)
+	bindingHandler := ojihttp.NewBindingHandler(deps.Sessions, deps.Roles, binding, overview)
 	jobHandler := ojihttp.NewSyncJobHandler(deps.Sessions, deps.Roles, jobs)
 	pluginHandler := ojihttp.NewPluginAuthHandler(deps.Sessions, deps.Roles, pluginAuth, clk)
 	syncHandler := ojihttp.NewPluginSyncHandler(pluginSync)

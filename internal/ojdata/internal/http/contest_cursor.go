@@ -17,6 +17,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"jufe-algo/internal/ojcatalog"
 	"jufe-algo/internal/ojdata/app"
 	"jufe-algo/internal/ojdata/internal/domain"
 	"jufe-algo/internal/platform/httpkit"
@@ -64,14 +65,6 @@ func parseCursorTime(raw string) (time.Time, bool) {
 		return time.Time{}, false
 	}
 	return parsed.UTC(), true
-}
-
-func validCursorPlatform(platform string) bool {
-	switch platform {
-	case "CODEFORCES", "ATCODER", "NOWCODER", "LUOGU", "QOJ", "LEETCODE":
-		return true
-	}
-	return false
 }
 
 func contestCursorKey(finished bool, snapshot, startAt time.Time, id, filters string) string {
@@ -142,7 +135,7 @@ func decodeCalendarCursor(raw string, now time.Time) (*app.CalendarCursor, error
 		return nil, invalidContestCursor()
 	}
 	startAt, ok := parseCursorTime(parts[3])
-	if !ok || !validCursorPlatform(parts[4]) {
+	if !ok || !ojcatalog.ValidCode(parts[4]) {
 		return nil, invalidContestCursor()
 	}
 	return &app.CalendarCursor{Finished: finished, Snapshot: snapshot, StartAt: startAt,

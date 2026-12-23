@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/ojcatalog"
 	"jufe-algo/internal/ojkit"
 )
@@ -85,5 +86,105 @@ func TestNormalizeUsernameRules(t *testing.T) {
 	}
 	if got, issue := ojcatalog.NormalizeUsername("LEETCODE", "  slug  "); issue != ojcatalog.UsernameOK || got != "slug" {
 		t.Fatalf("LeetCode trim = %q/%v", got, issue)
+	}
+}
+
+func TestCatalogLabelsAggregateOnlyAndValidation(t *testing.T) {
+	want := map[string]struct {
+		label     string
+		contest   string
+		aggregate bool
+	}{
+		"CODEFORCES": {"Codeforces", "Codeforces", false},
+		"ATCODER":    {"AtCoder", "AtCoder", false},
+		"NOWCODER":   {"牛客", "NowCoder", false},
+		"LUOGU":      {"洛谷", "洛谷", false},
+		"QOJ":        {"QOJ", "QOJ", false},
+		"LEETCODE":   {"力扣", "力扣", true},
+	}
+	if len(want) != len(ojcatalog.All()) {
+		t.Fatalf("expected table has %d entries, catalogue has %d", len(want), len(ojcatalog.All()))
+	}
+	labels := map[string]bool{}
+	for _, spec := range ojcatalog.All() {
+		expected, ok := want[spec.Code]
+		if !ok {
+			t.Fatalf("catalogue code %q missing from expected table", spec.Code)
+		}
+		if spec.Label != expected.label || spec.ContestLabel != expected.contest {
+			t.Errorf("%s labels = %q/%q, want %q/%q", spec.Code, spec.Label, spec.ContestLabel, expected.label, expected.contest)
+		}
+		if spec.AggregateOnly != expected.aggregate {
+			t.Errorf("%s AggregateOnly = %v, want %v", spec.Code, spec.AggregateOnly, expected.aggregate)
+		}
+		if labels[spec.Label] {
+			t.Errorf("duplicate display label %q", spec.Label)
+		}
+		labels[spec.Label] = true
+		if ojcatalog.LabelFor(spec.Code) != expected.label || ojcatalog.ContestLabelFor(spec.Code) != expected.contest {
+			t.Errorf("label helpers mismatch for %s", spec.Code)
+		}
+		if !ojcatalog.ValidCode(spec.Code) {
+			t.Errorf("ValidCode(%s) = false", spec.Code)
+		}
+		if got, ok := ojcatalog.ByLegacy(spec.Legacy); !ok || got.Code != spec.Code {
+			t.Errorf("ByLegacy(%v) = %+v/%v, want %s", spec.Legacy, got, ok, spec.Code)
+		}
+	}
+	if !slices.Equal(ojcatalog.HistoryCodes(), []string{"CODEFORCES", "ATCODER", "NOWCODER", "LUOGU", "QOJ"}) {
+		t.Fatalf("HistoryCodes() = %v", ojcatalog.HistoryCodes())
+	}
+	if !slices.Equal(ojcatalog.AggregateOnlyCodes(), []string{"LEETCODE"}) {
+		t.Fatalf("AggregateOnlyCodes() = %v", ojcatalog.AggregateOnlyCodes())
+	}
+	if !ojcatalog.IsAggregateOnly("LEETCODE") || ojcatalog.IsAggregateOnly("CODEFORCES") || ojcatalog.IsAggregateOnly("OTHER") {
+		t.Fatal("IsAggregateOnly must be true only for aggregate-only catalogue codes")
+	}
+	if ojcatalog.LabelFor("other") != "other" || ojcatalog.ContestLabelFor("other") != "other" {
+		t.Fatal("unknown labels must fall back to the raw code")
+	}
+	for _, invalid := range []string{"", "codeforces", "OTHER", "CODEFORCES "} {
+		if ojcatalog.ValidCode(invalid) {
+			t.Errorf("ValidCode(%q) = true, want false", invalid)
+		}
+	}
+}
+
+// TestCatalogCoversOpenAPIEnums locks the catalogue against the generated contract
+// enums: a platform added to one without the other fails here.
+func TestCatalogCoversOpenAPIEnums(t *testing.T) {
+	contractPlatforms := []privateapi.Platform{
+		privateapi.PlatformCODEFORCES, privateapi.PlatformATCODER, privateapi.PlatformNOWCODER,
+		privateapi.PlatformLUOGU, privateapi.PlatformQOJ, privateapi.PlatformLEETCODE,
+	}
+	if len(contractPlatforms) != len(ojcatalog.Codes()) {
+		t.Fatalf("OpenAPI Platform enum has %d values, catalogue has %d", len(contractPlatforms), len(ojcatalog.Codes()))
+	}
+	inContract := map[string]bool{}
+	for _, platform := range contractPlatforms {
+		if !platform.Valid() {
+			t.Errorf("generated Platform %q is not valid according to its own Valid() method", platform)
+		}
+		inContract[string(platform)] = true
+		if !ojcatalog.ValidCode(string(platform)) {
+			t.Errorf("OpenAPI Platform %q missing from ojcatalog", platform)
+		}
+	}
+	for _, code := range ojcatalog.Codes() {
+		if !inContract[code] {
+			t.Errorf("catalogue platform %q missing from OpenAPI Platform enum", code)
+		}
+	}
+	contractPlugin := []privateapi.PluginPlatform{
+		privateapi.PluginPlatformATCODER, privateapi.PluginPlatformLUOGU, privateapi.PluginPlatformQOJ,
+	}
+	plugins := ojcatalog.PluginCodes()
+	if len(contractPlugin) != len(plugins) {
+		t.Fatalf("OpenAPI PluginPlatform enum has %d values, catalogue plugin subset has %d", len(contractPlugin), len(plugins))
+	}
+	for _, platform := range contractPlugin {
+		if !slices.Contains(plugins, string(platform)) {
+			t.Errorf("OpenAPI PluginPlatform %q missing from ojcatalog.PluginCodes()", platform)
+		}
 	}
 }

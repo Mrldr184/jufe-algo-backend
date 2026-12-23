@@ -30,7 +30,10 @@ func (h *BindingHandler) GetOjSyncOverview(ctx context.Context,
 	if err != nil {
 		return nil, err
 	}
-	now := h.clock.Now()
+	// Derive every authorization effective_status at the exact instant the service used
+	// for bound/binding_state; reading the clock again here can cross an expiry boundary
+	// and emit BOUND together with EXPIRED.
+	now := view.GeneratedAt
 	items := make([]privateapi.OjSyncPlatform, 0, len(view.Items))
 	for _, row := range view.Items {
 		items = append(items, overviewRowJSON(row, now))

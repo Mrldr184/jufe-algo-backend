@@ -4,6 +4,7 @@ import (
 	"sort"
 	"strings"
 
+	"jufe-algo/internal/ojcatalog"
 	ojdataapp "jufe-algo/internal/ojdata/app"
 )
 
@@ -62,27 +63,6 @@ func languageLabel(raw string) (key, label string) {
 	return raw, raw
 }
 
-var platformOrder = []string{"CODEFORCES", "ATCODER", "NOWCODER", "LUOGU", "QOJ"}
-
-func platformLabel(platform string) string {
-	switch platform {
-	case "CODEFORCES":
-		return "Codeforces"
-	case "ATCODER":
-		return "AtCoder"
-	case "NOWCODER":
-		return "牛客"
-	case "LUOGU":
-		return "洛谷"
-	case "QOJ":
-		return "QOJ"
-	case "LEETCODE":
-		return "力扣"
-	default:
-		return platform
-	}
-}
-
 func platformRow(platform string) OJDReportPlatform { return OJDReportPlatform{Platform: platform} }
 
 func buildPlatformActivity(rc *reportContext) ReportSection {
@@ -100,13 +80,14 @@ func buildPlatformActivity(rc *reportContext) ReportSection {
 		tableColumn("submits", "提交次数", AlignRight), tableColumn("ac_submits", "AC 次数", AlignRight),
 		tableColumn("ac_rate", "AC 率", AlignRight), tableColumn("solved_pairs", "去重 AC 题次", AlignRight),
 	}
-	rows := make([]ReportTableRow, 0, len(platformOrder))
-	for _, platform := range platformOrder {
+	order := ojcatalog.HistoryCodes()
+	rows := make([]ReportTableRow, 0, len(order))
+	for _, platform := range order {
 		p, ok := byPlatform[platform]
 		if !ok {
 			p = platformRow(platform)
 		}
-		rows = append(rows, ReportTableRow{Cells: []*string{cell(platformLabel(platform)), cellInt(p.ActiveUsers), cellInt(p.Submits), cellInt(p.ACSubmits), cellPercent(percentOrNil(p.ACSubmits, p.Submits)), cellInt(p.SolvedPairs)}})
+		rows = append(rows, ReportTableRow{Cells: []*string{cell(ojcatalog.LabelFor(platform)), cellInt(p.ActiveUsers), cellInt(p.Submits), cellInt(p.ACSubmits), cellPercent(percentOrNil(p.ACSubmits, p.Submits)), cellInt(p.SolvedPairs)}})
 	}
 	return tableSection("platform_activity", "分平台表现", comment, cols, rows)
 }

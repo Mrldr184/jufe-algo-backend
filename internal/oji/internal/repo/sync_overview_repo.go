@@ -156,7 +156,8 @@ func loadOverviewRuns(ctx context.Context, queries *ojirepo.Queries, uid uuid.UU
 	out := make([]app.OverviewRun, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, app.OverviewRun{
-			Platform: row.Platform, Status: row.Status, CompletionReason: textPtr(row.CompletionReason),
+			Platform: row.Platform, AuthorizationID: row.AuthorizationID.String(),
+			Status: row.Status, CompletionReason: textPtr(row.CompletionReason),
 			StartedAt: row.StartedAt, FinishedAt: row.FinishedAt,
 			SessionStatus: textPtr(row.SessionStatus), SessionExpiresAt: row.SessionExpiresAt,
 		})

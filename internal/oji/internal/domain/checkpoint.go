@@ -26,13 +26,15 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"jufe-algo/internal/ojcatalog"
 )
 
 // CheckpointPlatform* are the stored platform codes whose checkpoint rule is fixed.
 const (
-	CheckpointPlatformCodeForces = "CODEFORCES"
-	CheckpointPlatformAtCoder    = "ATCODER"
-	CheckpointPlatformNowCoder   = "NOWCODER"
+	CheckpointPlatformCodeForces = ojcatalog.CodeForces
+	CheckpointPlatformAtCoder    = ojcatalog.AtCoder
+	CheckpointPlatformNowCoder   = ojcatalog.NowCoder
 )
 
 // CheckpointSubmission is the minimum a fetched submission must expose for the

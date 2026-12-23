@@ -91,7 +91,7 @@ func TestGetOjSyncOverviewMapsUnifiedPayloadAndValidatesContract(t *testing.T) {
 		},
 	}
 	handler := NewBindingHandler(probeSessions{userID: probeUserID}, probeRoles{},
-		&overviewBindings{}, overviewUseCase{view: view}, overviewClock{now: now})
+		&overviewBindings{}, overviewUseCase{view: view})
 	response, err := handler.GetOjSyncOverview(context.Background(), privateapi.GetOjSyncOverviewRequestObject{})
 	if err != nil {
 		t.Fatalf("GetOjSyncOverview: %v", err)
@@ -149,10 +149,63 @@ func TestGetOjSyncOverviewMapsUnifiedPayloadAndValidatesContract(t *testing.T) {
 	}
 }
 
+// TestOverviewEffectiveStatusUsesGeneratedAtAtExpiryBoundary locks F-2: effective_status
+// on the overview must be judged at view.GeneratedAt (the instant the service used for
+// bound/binding_state), so expiry exactly at and 1ns after that instant are unambiguous.
+func TestOverviewEffectiveStatusUsesGeneratedAtAtExpiryBoundary(t *testing.T) {
+	boundary := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	exact := boundary
+	justAfter := boundary.Add(time.Nanosecond)
+	view := app.SyncOverviewView{
+		GeneratedAt: boundary, BoundCount: 0, TotalCount: 6,
+		Items: []domain.OverviewRow{
+			{
+				Platform: "LUOGU", Channel: "PLUGIN", Bound: false, BindingState: "AUTH_EXPIRED",
+				Authorization: &app.PluginAuthorization{
+					ID: "0192f0c4-7a3b-7c4d-8e9f-0000000f00b3", Platform: "LUOGU",
+					Status: "ACTIVE", ExpiresAt: &exact,
+				},
+				Sync:    domain.SyncSummary{Status: "NEVER"},
+				Actions: []string{"MANAGE_AUTHORIZATION", "PLUGIN_GUIDE", "UNBIND"},
+			},
+			{
+				Platform: "QOJ", Channel: "PLUGIN", Bound: true, BindingState: "BOUND",
+				Authorization: &app.PluginAuthorization{
+					ID: "0192f0c4-7a3b-7c4d-8e9f-0000000f00b4", Platform: "QOJ",
+					Status: "ACTIVE", ExpiresAt: &justAfter,
+				},
+				Sync:    domain.SyncSummary{Status: "NEVER"},
+				Actions: []string{"VIEW_SYNC", "MANAGE_AUTHORIZATION", "UNBIND"},
+			},
+		},
+	}
+	handler := NewBindingHandler(probeSessions{userID: probeUserID}, probeRoles{}, &overviewBindings{}, overviewUseCase{view: view})
+	response, err := handler.GetOjSyncOverview(context.Background(), privateapi.GetOjSyncOverviewRequestObject{})
+	if err != nil {
+		t.Fatalf("GetOjSyncOverview: %v", err)
+	}
+	ok := response.(privateapi.GetOjSyncOverview200JSONResponse)
+	if ok.Items[0].Authorization.EffectiveStatus != privateapi.PluginAuthorizationEffectiveStatusEXPIRED {
+		t.Fatalf("auth expiring exactly at generated_at = %s, want EXPIRED (must not be ACTIVE)", ok.Items[0].Authorization.EffectiveStatus)
+	}
+	if ok.Items[1].Authorization.EffectiveStatus != privateapi.PluginAuthorizationEffectiveStatusACTIVE {
+		t.Fatalf("auth expiring 1ns after generated_at = %s, want ACTIVE", ok.Items[1].Authorization.EffectiveStatus)
+	}
+	encoded, _ := json.Marshal(ok)
+	doc, loadErr := contractkit.LoadSpec()
+	if loadErr != nil {
+		t.Fatalf("LoadSpec: %v", loadErr)
+	}
+	if checkErr := contractkit.CheckResponse(doc, "getOjSyncOverview", 200,
+		map[string][]string{"Content-Type": {"application/json"}}, encoded); checkErr != nil {
+		t.Fatalf("boundary overview violates contract: %v", checkErr)
+	}
+}
+
 func TestDeleteOjPlatformBindingForwardsPlatformAndReturns204(t *testing.T) {
 	bindings := &overviewBindings{}
 	handler := NewBindingHandler(probeSessions{userID: probeUserID}, probeRoles{}, bindings,
-		overviewUseCase{}, overviewClock{now: time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)})
+		overviewUseCase{})
 	response, err := handler.DeleteOjPlatformBinding(context.Background(),
 		privateapi.DeleteOjPlatformBindingRequestObject{Platform: privateapi.PlatformLUOGU})
 	if err != nil {

@@ -31,12 +31,11 @@ func Platforms() []ojkit.Platform {
 
 // DBPlatform maps an ojkit platform to the stored enum (UPPER_SNAKE, 《数据长什么样》).
 func DBPlatform(p ojkit.Platform) string {
-	for _, spec := range ojcatalog.All() {
-		if spec.Legacy == p {
-			return spec.Code
-		}
+	spec, ok := ojcatalog.ByLegacy(p)
+	if !ok {
+		return ""
 	}
-	return ""
+	return spec.Code
 }
 
 // OJPlatform maps a stored enum back to the ojkit platform.
@@ -52,7 +51,13 @@ func OJPlatform(code string) (ojkit.Platform, bool) {
 // LeetCode, 《统计怎么算》 力扣例外). It decides exactly one thing: whether the platform
 // contributes submission rows (window metrics / heatmap / recent list / WEEK
 // ranking). CAREER totals still include it through the snapshot view (《统计怎么算》).
-func IsAggregateOnly(p ojkit.Platform) bool { return p == ojkit.LeetCode }
+func IsAggregateOnly(p ojkit.Platform) bool {
+	spec, ok := ojcatalog.ByLegacy(p)
+	return ok && spec.AggregateOnly
+}
+
+// IsAggregateOnlyCode reports whether a stored platform code has no submission stream.
+func IsAggregateOnlyCode(code string) bool { return ojcatalog.IsAggregateOnly(code) }
 
 // SnapshotDeltaWindow is the lookback behind /statistics/platforms delta_24h.
 // The baseline is the newest snapshot observed at or before now-window: "近 24h"
@@ -64,15 +69,7 @@ const SnapshotDeltaWindow = 24 * time.Hour
 func SnapshotBaselineCutoff(now time.Time) time.Time { return now.Add(-SnapshotDeltaWindow) }
 
 // ExcludedHistoryPlatforms lists platforms that never contribute submission rows.
-func ExcludedHistoryPlatforms() []string {
-	out := make([]string, 0, 1)
-	for _, spec := range ojcatalog.All() {
-		if IsAggregateOnly(spec.Legacy) {
-			out = append(out, spec.Code)
-		}
-	}
-	return out
-}
+func ExcludedHistoryPlatforms() []string { return ojcatalog.AggregateOnlyCodes() }
 
 // NormalizeVerdict maps a raw judge status from any platform to the 9-value
 // verdict enum (《数据长什么样》). Matching trims surrounding whitespace and ignores

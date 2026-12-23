@@ -47,6 +47,7 @@ type OverviewJob struct {
 // session facts (status/expires_at are nil when the session row is gone).
 type OverviewRun struct {
 	Platform         string
+	AuthorizationID  string
 	Status           string
 	CompletionReason *string
 	StartedAt        time.Time
@@ -195,7 +196,8 @@ func indexOverviewRuns(rows []OverviewRun) map[string]*domain.PluginRunSummary {
 	for index := range rows {
 		row := rows[index]
 		out[row.Platform] = &domain.PluginRunSummary{
-			Status: row.Status, CompletionReason: row.CompletionReason,
+			AuthorizationID: row.AuthorizationID,
+			Status:          row.Status, CompletionReason: row.CompletionReason,
 			StartedAt: row.StartedAt, FinishedAt: row.FinishedAt,
 			SessionStatus: row.SessionStatus, SessionExpiresAt: row.SessionExpiresAt,
 		}
