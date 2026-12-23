@@ -1428,7 +1428,8 @@ paths:
       tags: [oj-accounts]
       summary: 绑定 OJ 账号
       description: |
-        创建绑定 + sync_states（IDLE；SERVER 平台需服务端可抓，LUOGU/QOJ/ATCODER 为 PLUGIN）。
+        创建绑定 + sync_states（IDLE）。仅服务端渠道（CODEFORCES/NOWCODER/LEETCODE）可直接绑定；
+        插件渠道（ATCODER/LUOGU/QOJ）只通过浏览器插件授权生效，调用本接口返回 422 且不落库。
         唯一约束：(user_id, platform) 与 (platform, lower(username))，冲突返回 409。教师角色返回 403。
       parameters:
         - $ref: './components/security.yaml#/parameters/CsrfToken'
@@ -1475,8 +1476,8 @@ paths:
       tags: [oj-accounts]
       summary: 换绑 OJ 账号
       description: |
-        换绑：binding_version+1；服务端可抓平台置 pending_full_sync=true（插件平台不置）；在跑任务按 binding_version 守卫，
-        提交后补投合并 BIND 作业（《用户与登录》）。只能改自己的绑定（staff 亦不可代改）。
+        换绑：binding_version+1；服务端平台置 pending_full_sync=true 并入队 BIND 作业；在跑任务按 binding_version 守卫
+        （《用户与登录》）。只能改自己的绑定（staff 亦不可代改）。目标是插件渠道的历史账号行返回 422（不再假装能换绑插件账号）。
       parameters:
         - $ref: './components/security.yaml#/parameters/CsrfToken'
       requestBody:
@@ -1554,6 +1555,58 @@ paths:
           $ref: './components/errors.yaml#/responses/NotFound'
 
   # ── OJI：同步作业 ─────────────────────────────────────────────────────
+  # ── OJI：统一同步总览与按平台解绑 ───────────────────────────────────
+  /api/oj/sync-overview:
+    get:
+      operationId: getOjSyncOverview
+      tags: [oj-accounts]
+      summary: 统一 OJ 同步总览
+      description: |
+        当前用户六个平台的统一只读视图（规范顺序 CODEFORCES/ATCODER/NOWCODER/LUOGU/QOJ/LEETCODE）：
+        渠道、有效绑定状态、账号/授权摘要、统一同步摘要、失败信息、当前提交数与后端算出的可执行动作。
+        教师角色 403（《权限与可见性》）；一次请求批量取数，页面不再拼接多个来源。
+      responses:
+        '200':
+          description: 六平台统一总览
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OjSyncOverview'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+
+  /api/oj/bindings/{platform}:
+    parameters:
+      - name: platform
+        in: path
+        required: true
+        description: 平台规范枚举（UPPER_SNAKE）。
+        schema:
+          $ref: './components/enums.yaml#/Platform'
+    delete:
+      operationId: deleteOjPlatformBinding
+      tags: [oj-accounts]
+      summary: 按平台解除绑定
+      description: |
+        统一解绑命令：同一事务清理服务端账号、插件授权/会话/运行/回执、同步状态与 OJD 事实数据
+        （submissions / platform_snapshots / contest_participations），提交后写一条统一审计。
+        仅本人可执行；教师 403；该平台没有任何绑定事实（账号、授权、同步状态）时 404（《用户与登录》）。
+      parameters:
+        - $ref: './components/security.yaml#/parameters/CsrfToken'
+      responses:
+        '204':
+          description: 已解绑（无响应体）
+        '400':
+          $ref: './components/errors.yaml#/responses/BadRequest'
+        '401':
+          $ref: './components/errors.yaml#/responses/Unauthenticated'
+        '403':
+          $ref: './components/errors.yaml#/responses/Forbidden'
+        '404':
+          $ref: './components/errors.yaml#/responses/NotFound'
+
   /api/sync-jobs:
     get:
       operationId: getSyncJobs
@@ -1756,7 +1809,10 @@ paths:
       operationId: deletePluginAuthorization
       tags: [oj-accounts]
       summary: 撤销插件授权
-      description: 写 revoked_at；撤销后插件同步接口 fail-closed 401（《数据从哪里来》）。幂等：已撤销仍返回 204。
+      description: |
+        写 revoked_at，并在同一事务终止该授权的 ACTIVE 同步会话与 RUNNING 运行（completion_reason=revoked）；
+        撤销后插件同步接口（start/status/pages）fail-closed 401（《数据从哪里来》）。幂等：已撤销仍返回 204。
+        只撤销这一条授权，不删除 OJD 提交数据与其它授权历史；清数据/解除平台绑定用 DELETE /api/oj/bindings/{platform}。
       parameters:
         - $ref: './components/security.yaml#/parameters/CsrfToken'
       responses:
@@ -5700,6 +5756,111 @@ components:
         updated_at:
           type: string
           format: date-time
+    OjSyncOverview:
+      type: object
+      description: 当前用户的统一 OJ 同步总览（恒 6 行，顺序与 platform 目录一致）。
+      required: [items, bound_count, total_count, generated_at]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OjSyncPlatform'
+        bound_count:
+          type: integer
+          minimum: 0
+          description: 严格等于 items 中 bound=true 的条数。
+        total_count:
+          type: integer
+          minimum: 0
+          description: 恒等于 items 的条数（6）。
+        generated_at:
+          type: string
+          format: date-time
+          description: 生成该视图的服务端时钟。
+    OjSyncPlatform:
+      type: object
+      description: 单个平台的统一视图（只读事实 + 后端计算的可用动作）。
+      required: [platform, channel, bound, binding_state, account, authorization, sync,
+                 failure_code, failure_message, submission_count, actions]
+      additionalProperties: false
+      properties:
+        platform:
+          $ref: './components/enums.yaml#/Platform'
+        channel:
+          $ref: './components/enums.yaml#/SyncMode'
+        bound:
+          type: boolean
+          description: 有效绑定：SERVER 渠道有账号行；PLUGIN 渠道仅生效中的插件授权（历史账号不算）。
+        binding_state:
+          $ref: './components/enums.yaml#/OjBindingState'
+        account:
+          description: 账号行最小摘要；无账号行时为 null。插件渠道仅在存在历史账号行时返回（含 LEGACY_ACCOUNT），永不伪造用户名。
+          oneOf:
+            - $ref: '#/components/schemas/OjSyncAccount'
+            - type: 'null'
+        authorization:
+          description: 仅插件渠道的代表授权（生效中的优先，否则最新一条）；无授权行为 null。
+          oneOf:
+            - $ref: '#/components/schemas/PluginAuthorization'
+            - type: 'null'
+        sync:
+          $ref: '#/components/schemas/OjSyncSummary'
+        failure_code:
+          type: [string, 'null']
+          maxLength: 64
+          description: 仅 sync.status=FAILED 时非空（服务端失败码或插件终态原因）；合并手动作业可缺省。
+        failure_message:
+          type: [string, 'null']
+          maxLength: 500
+          description: 服务端既有脱敏错误人话；插件通常为 null。
+        submission_count:
+          type: integer
+          minimum: 0
+          description: 该平台在 ojdata.submissions 的当前条数（解绑确认数字）。
+        actions:
+          type: array
+          description: 后端按展示顺序算好的可用动作；前端不再按平台/渠道补按钮。
+          items:
+            $ref: './components/enums.yaml#/OjSyncAction'
+    OjSyncAccount:
+      type: object
+      description: 绑定账号摘要（不含同步态与版本号）。
+      required: [id, username, bound_at]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+          maxLength: 64
+        bound_at:
+          type: string
+          format: date-time
+    OjSyncSummary:
+      type: object
+      description: 服务端抓取与插件同步归一后的最近同步摘要。
+      required: [status, last_success_at, last_attempt_at, last_finished_at, pending_full_sync, needs_rebind]
+      additionalProperties: false
+      properties:
+        status:
+          $ref: './components/enums.yaml#/OjSyncStatus'
+        last_success_at:
+          type: [string, 'null']
+          format: date-time
+        last_attempt_at:
+          type: [string, 'null']
+          format: date-time
+        last_finished_at:
+          type: [string, 'null']
+          format: date-time
+        pending_full_sync:
+          type: boolean
+          description: 仅 SERVER 渠道有意义；PLUGIN 恒 false。
+        needs_rebind:
+          type: boolean
+          description: 仅 SERVER 渠道有意义；永久失败后为 true，提示换绑。
     SyncJob:
       type: object
       description: 同步作业。
@@ -5812,7 +5973,7 @@ components:
     PluginAuthorization:
       type: object
       description: 插件授权记录（**不含任何凭据**）。
-      required: [id, platform, status, scope]
+      required: [id, platform, status, effective_status, scope]
       additionalProperties: false
       properties:
         id:
@@ -5822,6 +5983,8 @@ components:
           $ref: './components/enums.yaml#/PluginPlatform'
         status:
           $ref: './components/enums.yaml#/PluginAuthorizationStatus'
+        effective_status:
+          $ref: './components/enums.yaml#/PluginAuthorizationEffectiveStatus'
         scope:
           type: string
           maxLength: 64

@@ -45,15 +45,11 @@ func NewService(repo Repo, tx TxRunner, clk Clock, ids IDGenerator, purger DataP
 		bindSync: bindSync, audit: auditWriter, logger: logger}
 }
 
-// Unbind removes one binding (《用户与登录》): in ONE transaction it purges the OJD fact
-// datasets (submissions / platform_snapshots / contest participations), so the
-// derived views become empty, deletes the four plugin tables (authorizations /
-// sessions / runs / page receipts) and finally the binding with its sync_states row.
-//
-// Idempotency: a second call finds no binding and answers 404 (ErrAccountNotFound),
-// which is also what hides other users' ids (no existence leak).
+// Unbind removes one binding by its account id (legacy entry point). It shares the
+// single platform-scoped transaction helper with UnbindPlatform; missing or foreign ids
+// stay 404 ErrAccountNotFound (no existence leak).
 func (s *Service) Unbind(ctx context.Context, actor authz.Principal, id string) error {
-	if err := requireUser(actor); err != nil {
+	if err := authorizeBindingActor(actor); err != nil {
 		return err
 	}
 	account, err := s.repo.GetByID(ctx, id)
@@ -63,36 +59,23 @@ func (s *Service) Unbind(ctx context.Context, actor authz.Principal, id string) 
 	if account.UserID != actor.UserID {
 		return ErrAccountNotFound
 	}
-	if s.purger == nil {
-		return fmt.Errorf("oji: unbind requires an OJD data purger")
-	}
-	// The counts are computed inside the transaction (rows about to disappear) and
-	// only written to the audit row after COMMIT (ADR-009): a rollback must not leave
-	// an audit trail claiming rows were deleted.
-	var purged, authorizations int64
-	err = s.tx.WithTx(ctx, func(txCtx context.Context) error {
-		var inner error
-		purged, inner = s.purger.PurgePlatformData(txCtx, account.UserID, account.Platform)
-		if inner != nil {
-			return inner
-		}
-		authorizations, inner = s.repo.DeletePluginData(txCtx, account.UserID, account.Platform)
-		if inner != nil {
-			return inner
-		}
-		return s.repo.Delete(txCtx, account)
-	})
-	if err != nil {
+	_, err = s.unbindPlatform(ctx, actor, account.Platform, &id)
+	return err
+}
+
+// UnbindPlatform removes every binding fact of the caller's platform: server account
+// rows, plugin authorizations/sessions/runs/receipts, sync state and the OJD datasets
+// of that (user, platform). It is the one command pure plugin authorizations can use.
+func (s *Service) UnbindPlatform(ctx context.Context, actor authz.Principal, platform string) error {
+	if err := authorizeBindingActor(actor); err != nil {
 		return err
 	}
-	writeAudit(ctx, s.logger, s.audit, actor, "oj.binding.unbind", "oj_account", account.ID,
-		map[string]any{
-			"platform":                      account.Platform,
-			"handle":                        account.Username,
-			"deleted_submissions":           purged,
-			"deleted_plugin_authorizations": authorizations,
-		})
-	return nil
+	platform = strings.ToUpper(strings.TrimSpace(platform))
+	if err := domain.ValidatePlatform(platform); err != nil {
+		return err
+	}
+	_, err := s.unbindPlatform(ctx, actor, platform, nil)
+	return err
 }
 
 // BindingView is one binding with its sync summary.
@@ -112,6 +95,9 @@ func (s *Service) Create(ctx context.Context, actor authz.Principal, platform, u
 	platform = strings.ToUpper(strings.TrimSpace(platform))
 	if err := domain.ValidatePlatform(platform); err != nil {
 		return BindingView{}, err
+	}
+	if !domain.ServerSyncEnabled(platform) {
+		return BindingView{}, ErrPluginAccountBinding
 	}
 	username, err := domain.NormalizeUsername(platform, username)
 	if err != nil {
@@ -207,21 +193,8 @@ func (s *Service) List(ctx context.Context, actor authz.Principal) ([]BindingVie
 // (and the audit records the submission count). Rebinding the same handle is a refresh:
 // nothing is purged. Plugin authorizations are never touched (《用户与登录》/3).
 func (s *Service) Rebind(ctx context.Context, actor authz.Principal, id, username string) (BindingView, error) {
-	if err := requireUser(actor); err != nil {
-		return BindingView{}, err
-	}
-	account, err := s.repo.GetByID(ctx, id)
+	account, username, err := s.prepareRebind(ctx, actor, id, username)
 	if err != nil {
-		return BindingView{}, err
-	}
-	if account.UserID != actor.UserID {
-		return BindingView{}, ErrAccountNotFound
-	}
-	username, err = domain.NormalizeUsername(account.Platform, username)
-	if err != nil {
-		return BindingView{}, err
-	}
-	if err := s.ensureFree(ctx, account.Platform, username, actor.UserID); err != nil {
 		return BindingView{}, err
 	}
 	oldUsername := account.Username
@@ -265,6 +238,31 @@ func (s *Service) Rebind(ctx context.Context, actor authz.Principal, id, usernam
 			"deleted_submissions": purged,
 		})
 	return BindingView{Account: updated, State: state}, nil
+}
+
+// prepareRebind validates the target binding and the new handle before any write.
+func (s *Service) prepareRebind(ctx context.Context, actor authz.Principal, id, username string) (Account, string, error) {
+	if err := requireUser(actor); err != nil {
+		return Account{}, "", err
+	}
+	account, err := s.repo.GetByID(ctx, id)
+	if err != nil {
+		return Account{}, "", err
+	}
+	if account.UserID != actor.UserID {
+		return Account{}, "", ErrAccountNotFound
+	}
+	if !domain.ServerSyncEnabled(account.Platform) {
+		return Account{}, "", ErrPluginAccountBinding
+	}
+	normalized, err := domain.NormalizeUsername(account.Platform, username)
+	if err != nil {
+		return Account{}, "", err
+	}
+	if err := s.ensureFree(ctx, account.Platform, normalized, actor.UserID); err != nil {
+		return Account{}, "", err
+	}
+	return account, normalized, nil
 }
 
 // SyncState returns the sync summary of one of the caller's bindings.

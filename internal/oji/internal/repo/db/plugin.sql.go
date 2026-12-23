@@ -452,6 +452,41 @@ func (q *Queries) SetPluginCode(ctx context.Context, arg SetPluginCodeParams) er
 	return err
 }
 
+const terminatePluginSyncRunsByAuthorization = `-- name: TerminatePluginSyncRunsByAuthorization :exec
+UPDATE oj.plugin_sync_runs
+SET status = 'TERMINATED', completion_reason = 'revoked', finished_at = $1::timestamptz
+WHERE authorization_id = $2::uuid AND status = 'RUNNING'
+`
+
+type TerminatePluginSyncRunsByAuthorizationParams struct {
+	NowAt           time.Time `json:"now_at"`
+	AuthorizationID uuid.UUID `json:"authorization_id"`
+}
+
+// 撤销授权（《数据从哪里来》）：同一事务把该授权仍在 RUNNING 的运行审计行收尾为 TERMINATED/revoked，
+// 避免概览/状态接口留下悬挂的进行中同步。
+func (q *Queries) TerminatePluginSyncRunsByAuthorization(ctx context.Context, arg TerminatePluginSyncRunsByAuthorizationParams) error {
+	_, err := q.db.Exec(ctx, terminatePluginSyncRunsByAuthorization, arg.NowAt, arg.AuthorizationID)
+	return err
+}
+
+const terminatePluginSyncSessionsByAuthorization = `-- name: TerminatePluginSyncSessionsByAuthorization :exec
+UPDATE oj.plugin_sync_sessions
+SET status = 'TERMINATED', last_progress_at = $1::timestamptz
+WHERE authorization_id = $2::uuid AND status = 'ACTIVE'
+`
+
+type TerminatePluginSyncSessionsByAuthorizationParams struct {
+	NowAt           time.Time `json:"now_at"`
+	AuthorizationID uuid.UUID `json:"authorization_id"`
+}
+
+// 撤销授权（《数据从哪里来》）：同一事务把该授权的 ACTIVE 会话置 TERMINATED（TTL 清理无需再等 30 分钟）。
+func (q *Queries) TerminatePluginSyncSessionsByAuthorization(ctx context.Context, arg TerminatePluginSyncSessionsByAuthorizationParams) error {
+	_, err := q.db.Exec(ctx, terminatePluginSyncSessionsByAuthorization, arg.NowAt, arg.AuthorizationID)
+	return err
+}
+
 const touchPluginAuthorization = `-- name: TouchPluginAuthorization :exec
 UPDATE oj.plugin_authorizations SET last_used_at = now() WHERE id = $1
 `

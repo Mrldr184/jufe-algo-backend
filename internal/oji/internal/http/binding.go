@@ -8,6 +8,7 @@ import (
 	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/oji/app"
 	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/clock"
 )
 
 // BindingUseCase is the narrow binding surface this adapter needs.
@@ -17,18 +18,26 @@ type BindingUseCase interface {
 	Rebind(ctx context.Context, actor authz.Principal, id, username string) (app.BindingView, error)
 	SyncState(ctx context.Context, actor authz.Principal, id string) (app.SyncState, error)
 	Unbind(ctx context.Context, actor authz.Principal, id string) error
+	UnbindPlatform(ctx context.Context, actor authz.Principal, platform string) error
 }
 
-// BindingHandler implements the five oj-accounts operations.
+// BindingHandler implements the oj-accounts operations, including the unified
+// overview and the platform-scoped unbind command.
 type BindingHandler struct {
 	sessions SessionReader
 	roles    RoleReader
 	bindings BindingUseCase
+	overview SyncOverviewUseCase
+	clock    app.Clock
 }
 
 // NewBindingHandler builds the handler from narrow ports.
-func NewBindingHandler(sessions SessionReader, roles RoleReader, bindings BindingUseCase) *BindingHandler {
-	return &BindingHandler{sessions: sessions, roles: roles, bindings: bindings}
+func NewBindingHandler(sessions SessionReader, roles RoleReader, bindings BindingUseCase,
+	overview SyncOverviewUseCase, clk app.Clock) *BindingHandler {
+	if clk == nil {
+		clk = clock.System{}
+	}
+	return &BindingHandler{sessions: sessions, roles: roles, bindings: bindings, overview: overview, clock: clk}
 }
 
 // principal resolves the caller from the session.

@@ -5,7 +5,7 @@ package app_test
 //   - 换成不同 handle = 换 OJ 账号：同一事务先 PurgePlatformData，再改 handle + 全量；
 //     删除条数进审计（deleted_submissions，与解绑同名）；
 //   - purge / enqueue 任一失败整体回滚；缺 purger 端口必须在事务前 fail-fast；
-//   - 插件平台换号同样清事实，但不入队、不动插件 checkpoint（《用户与登录》）。
+//   - 插件平台只能通过插件授权绑定：PATCH 返回 422 且不改行、不清理、不入队、不写审计。
 //
 // 真实 SQL 的删除范围/条数由 L3（w3_rebind_purge_integration_test.go）钉住。
 
@@ -153,9 +153,9 @@ func TestRebindDifferentHandleNeedsPurgerPort(t *testing.T) {
 	}
 }
 
-// TestRebindPluginPlatformPurgesWithoutEnrolment: 插件平台换号清事实，但不入队、
-// 不标记全量、不动插件 checkpoint（《用户与登录》）。
-func TestRebindPluginPlatformPurgesWithoutEnrolment(t *testing.T) {
+// TestRebindRejectsPluginPlatformWithoutSideEffects: plugin rows are historical only;
+// a rebind answers 422 and touches neither facts, state, enqueue nor audit.
+func TestRebindRejectsPluginPlatformWithoutSideEffects(t *testing.T) {
 	repo := newFakeBindingRepo()
 	purger := &recordingPurger{count: 3}
 	spy := &bindSyncSpy{created: true}
@@ -166,23 +166,24 @@ func TestRebindPluginPlatformPurgesWithoutEnrolment(t *testing.T) {
 	state.Checkpoint = "plugin-cp"
 	repo.states[key] = state
 
-	view, err := newRebindPurgeService(repo, purger, spy, writer).
+	_, err := newRebindPurgeService(repo, purger, spy, writer).
 		Rebind(context.Background(), bindingStudent, id, "luogu_new")
-	if err != nil {
-		t.Fatalf("Rebind(PLUGIN): %v", err)
+	if !errors.Is(err, app.ErrPluginAccountBinding) {
+		t.Fatalf("Rebind(PLUGIN) error = %v，want ErrPluginAccountBinding (422)", err)
 	}
-	if purger.calls != 1 || len(purger.seen) != 1 ||
-		purger.seen[0] != (bindingCall{userID: bindingUserID, platform: bindingPlugin}) {
-		t.Fatalf("插件平台换号清理 = %d/%v，want 1 次且仅 (user, LUOGU)", purger.calls, purger.seen)
+	if purger.calls != 0 {
+		t.Fatalf("插件渠道换绑不得清理事实：purger calls = %d", purger.calls)
 	}
 	if len(spy.calls) != 0 || len(repo.marks) != 0 {
-		t.Fatalf("插件平台换号不得入队/标记全量：enqueue=%v marks=%v", spy.calls, repo.marks)
+		t.Fatalf("插件渠道换绑不得入队/标记全量：enqueue=%v marks=%v", spy.calls, repo.marks)
 	}
-	if view.State.Checkpoint != "plugin-cp" || view.State.PendingFullSync {
-		t.Fatalf("插件平台换号后 sync state = %+v，want checkpoint 原值/pending=false", view.State)
+	if got := repo.accounts[0]; got.Username != "luogu_old" || got.BindingVersion != 1 {
+		t.Fatalf("插件渠道换绑不得改行：%+v", got)
 	}
-	detail := entryDetail(t, writer.single(t))
-	if detail["deleted_submissions"] != float64(3) {
-		t.Fatalf("插件平台换号 deleted_submissions = %v，want 3", detail["deleted_submissions"])
+	if repo.states[key].Checkpoint != "plugin-cp" {
+		t.Fatalf("checkpoint = %q，want 原值 plugin-cp", repo.states[key].Checkpoint)
+	}
+	if len(writer.entries) != 0 {
+		t.Fatalf("422 不得写审计：%d 条", len(writer.entries))
 	}
 }

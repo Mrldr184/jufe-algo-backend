@@ -547,21 +547,37 @@ func TestW3PluginChain(t *testing.T) {
 		t.Fatalf("撤销授权后 observed_at 也必须为 null，got=%v", revokedLuogu.ObservedAt)
 	}
 
-	// ---- 段 12：绑定页水位 last_success_at（《任务》）----------------------
+	// ---- 段 12：绑定页水位 last_success_at（《任务》 legacy read API）------------
 	//
-	// 插件授权本身不是 oj.platform_accounts 行，所以授权-only 用户的绑定列表为空；
-	// 手工绑一个洛谷账号后，绑定页水位必须并入「最近一次 SUCCEEDED 插件 run」。
+	// 插件授权本身不是 oj.platform_accounts 行，所以授权-only 用户的旧绑定列表为空；
+	// 插件渠道已不允许直接创建账号行（POST 返回 422）。历史账号行仍可由旧 GET 读取，
+	// 其 last_success_at 必须并入「最近一次 SUCCEEDED 插件 run」。
 	noAccounts := decodeW4JSON[w3OJAccountList](t, w4MustStatus(t, student, http.MethodGet, "/api/oj-accounts", nil, ""))
 	requireW4Equal(t, len(noAccounts.Items), 0, "授权-only 用户的绑定列表为空（插件授权不是绑定行）")
-
-	luoguAccount := w3CreateOJAccount(t, student, studentCSRF, "LUOGU", "w3_luogu_manual")
-	if luoguAccount.LastSuccessAt == nil || !luoguAccount.LastSuccessAt.Equal(runFinishedAt) {
-		t.Fatalf("绑定洛谷后 last_success_at = %v，want 插件 run finished_at %v（插件链路不写 sync_states）",
-			luoguAccount.LastSuccessAt, runFinishedAt)
+	status, headers, payload = student.request(http.MethodPost, "/api/oj-accounts",
+		map[string]any{"platform": "LUOGU", "username": "w3_luogu_manual"}, studentCSRF)
+	w3RequireProblem(t, status, headers, payload, http.StatusUnprocessableEntity, "UNPROCESSABLE",
+		"POST /api/oj-accounts LUOGU（插件渠道只能走授权）")
+	w4Exec(t, conn, `INSERT INTO oj.platform_accounts (id, user_id, platform, username, binding_version, bound_at)
+		VALUES ($1::uuid, $2::uuid, 'LUOGU', 'w3_luogu_manual', 1, now())`,
+		uuid.NewString(), studentID)
+	w4Exec(t, conn, `INSERT INTO oj.sync_states (user_id, platform, mode, status)
+		VALUES ($1::uuid, 'LUOGU', 'PLUGIN', 'IDLE')`, studentID)
+	luoguRow := w3OJAccountOf(t, decodeW4JSON[w3OJAccountList](t,
+		w4MustStatus(t, student, http.MethodGet, "/api/oj-accounts", nil, "")), "LUOGU")
+	if luoguRow.LastSuccessAt == nil || !luoguRow.LastSuccessAt.Equal(runFinishedAt) {
+		t.Fatalf("历史洛谷账号 last_success_at = %v，want 插件 run finished_at %v（插件链路不写 sync_states）",
+			luoguRow.LastSuccessAt, runFinishedAt)
 	}
-	qojAccount := w3CreateOJAccount(t, student, studentCSRF, "QOJ", "w3_qoj_manual")
-	if qojAccount.LastSuccessAt != nil {
-		t.Fatalf("从未成功同步的 QOJ last_success_at 必须为 null，got=%v", qojAccount.LastSuccessAt)
+	w4Exec(t, conn, `INSERT INTO oj.platform_accounts (id, user_id, platform, username, binding_version, bound_at)
+		VALUES ($1::uuid, $2::uuid, 'QOJ', 'w3_qoj_manual', 1, now())`,
+		uuid.NewString(), studentID)
+	w4Exec(t, conn, `INSERT INTO oj.sync_states (user_id, platform, mode, status)
+		VALUES ($1::uuid, 'QOJ', 'PLUGIN', 'IDLE')`, studentID)
+	accounts := decodeW4JSON[w3OJAccountList](t, w4MustStatus(t, student, http.MethodGet, "/api/oj-accounts", nil, ""))
+	qojRow := w3OJAccountOf(t, accounts, "QOJ")
+	if qojRow.LastSuccessAt != nil {
+		t.Fatalf("从未成功同步的 QOJ last_success_at 必须为 null，got=%v", qojRow.LastSuccessAt)
 	}
 
 	// 插件同步晚于服务端：把 sync_states.last_success_at 调到插件 run 之前，水位仍取插件时间。
@@ -570,18 +586,18 @@ func TestW3PluginChain(t *testing.T) {
 	status, headers, payload = student.request(http.MethodGet, "/api/oj-accounts", nil, "")
 	requireW4Status(t, status, payload, http.StatusOK, "GET /api/oj-accounts（插件晚于服务端）")
 	assertW4Schema(t, "getOJAccounts", status, headers, payload)
-	accounts := decodeW4JSON[w3OJAccountList](t, payload)
-	requireW4Equal(t, len(accounts.Items), 2, "手工绑定后应有 2 个平台账号")
-	luoguRow := w3OJAccountOf(t, accounts, "LUOGU")
+	accounts = decodeW4JSON[w3OJAccountList](t, payload)
+	requireW4Equal(t, len(accounts.Items), 2, "历史账号行应有 2 个平台账号")
+	luoguRow = w3OJAccountOf(t, accounts, "LUOGU")
 	if luoguRow.LastSuccessAt == nil || !luoguRow.LastSuccessAt.Equal(runFinishedAt) {
 		t.Fatalf("插件晚于服务端时 last_success_at = %v，want %v", luoguRow.LastSuccessAt, runFinishedAt)
 	}
-	qojRow := w3OJAccountOf(t, accounts, "QOJ")
+	qojRow = w3OJAccountOf(t, accounts, "QOJ")
 	if qojRow.LastSuccessAt != nil {
 		t.Fatalf("QOJ 从未成功同步，last_success_at 必须为 null，got=%v", qojRow.LastSuccessAt)
 	}
 	// 同步状态详情与列表同口径。
-	syncHeaders, syncPayload := w4MustOK(t, student, http.MethodGet, "/api/oj-accounts/"+luoguAccount.ID+"/sync-state")
+	syncHeaders, syncPayload := w4MustOK(t, student, http.MethodGet, "/api/oj-accounts/"+luoguRow.ID+"/sync-state")
 	assertW4Schema(t, "getOJAccountSyncState", http.StatusOK, syncHeaders, syncPayload)
 	syncState := decodeW4JSON[w3AccountSyncState](t, syncPayload)
 	if syncState.LastSuccessAt == nil || !syncState.LastSuccessAt.Equal(runFinishedAt) {
@@ -597,7 +613,6 @@ func TestW3PluginChain(t *testing.T) {
 	if luoguRow.LastSuccessAt == nil || !luoguRow.LastSuccessAt.Equal(serverLater) {
 		t.Fatalf("服务端晚于插件时 last_success_at = %v，want %v", luoguRow.LastSuccessAt, serverLater)
 	}
-
 	// 未登录读私有统计 → 401（真会话中间件；《权限与可见性》 statistics.read 需登录）。
 	anonymous := stack.newClient("anonymous")
 	w4RequireProblem(t, anonymous, http.MethodGet,
@@ -840,16 +855,6 @@ func w3Do(t *testing.T, client *http.Client, baseURL, method, path string,
 		t.Fatalf("read %s %s: %v", method, path, err)
 	}
 	return resp.StatusCode, resp.Header, payload
-}
-
-// w3CreateOJAccount 通过正式绑定接口创建一个 OJ 账号，并要求 201 + 契约 schema。
-func w3CreateOJAccount(t *testing.T, client *w4Client, csrf, platform, username string) w3OJAccount {
-	t.Helper()
-	status, headers, payload := client.request(http.MethodPost, "/api/oj-accounts",
-		map[string]any{"platform": platform, "username": username}, csrf)
-	requireW4Status(t, status, payload, http.StatusCreated, "POST /api/oj-accounts "+platform)
-	assertW4Schema(t, "postOJAccount", status, headers, payload)
-	return decodeW4JSON[w3OJAccount](t, payload)
 }
 
 // w3PluginHeaders 返回带协议版本的最小插件 Header 集。

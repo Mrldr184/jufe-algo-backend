@@ -201,7 +201,7 @@ func TestUnbindPurgesOJDData(t *testing.T) {
 	actorB := w3bStudent(w3bUserB)
 
 	cfA := w3bCreate(t, env, actorA, "CODEFORCES", "u1_a_cf")
-	w3bCreate(t, env, actorA, "ATCODER", "u1_a_at")
+	w3bSeedPluginAccount(t, env, w3bUserA, "ATCODER", "u1_a_at")
 	w3bCreate(t, env, actorB, "CODEFORCES", "u1_b_cf")
 
 	cfContest := w3uSeedContest(t, env, "CODEFORCES")
@@ -267,9 +267,9 @@ func TestUnbindDeletesAccountState(t *testing.T) {
 	actorA := w3bStudent(w3bUserA)
 	actorB := w3bStudent(w3bUserB)
 
-	created := w3bCreate(t, env, actorA, "LUOGU", "u2_a_luogu")
-	w3bCreate(t, env, actorA, "QOJ", "u2_a_qoj")
-	w3bCreate(t, env, actorB, "LUOGU", "u2_b_luogu")
+	created := w3bSeedPluginAccount(t, env, w3bUserA, "LUOGU", "u2_a_luogu")
+	w3bSeedPluginAccount(t, env, w3bUserA, "QOJ", "u2_a_qoj")
+	w3bSeedPluginAccount(t, env, actorB.UserID, "LUOGU", "u2_b_luogu")
 
 	luoguContest := w3uSeedContest(t, env, "LUOGU")
 	w3uSeedOJD(t, env, w3bUserA, "LUOGU", luoguContest)
@@ -277,7 +277,7 @@ func TestUnbindDeletesAccountState(t *testing.T) {
 	w3uSeedPlugin(t, env, w3bUserA, "QOJ")
 	w3uSeedPlugin(t, env, w3bUserB, "LUOGU")
 
-	if err := service.Unbind(env.ctx, actorA, created.Account.ID); err != nil {
+	if err := service.Unbind(env.ctx, actorA, created.ID); err != nil {
 		t.Fatalf("Unbind: %v", err)
 	}
 	if purger.calls != 1 {

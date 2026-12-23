@@ -166,7 +166,7 @@ func TestW3CUnbindRollsBackOnPluginDeleteFailure(t *testing.T) {
 	service := w3uService(t, env, purger)
 	actor := w3bStudent(w3bUserA)
 
-	created := w3bCreate(t, env, actor, "LUOGU", "w3c_unbind_owner")
+	created := w3bSeedPluginAccount(t, env, w3bUserA, "LUOGU", "w3c_unbind_owner")
 	contest := w3uSeedContest(t, env, "LUOGU")
 	w3uSeedOJD(t, env, w3bUserA, "LUOGU", contest)
 	w3uSeedPlugin(t, env, w3bUserA, "LUOGU")
@@ -177,7 +177,7 @@ func TestW3CUnbindRollsBackOnPluginDeleteFailure(t *testing.T) {
 	w3bExec(t, env, "CREATE TRIGGER w3c_fail_page_delete BEFORE DELETE ON oj.plugin_sync_pages "+
 		"FOR EACH ROW EXECUTE FUNCTION w3c_fail_page_delete()")
 
-	err := service.Unbind(env.ctx, actor, created.Account.ID)
+	err := service.Unbind(env.ctx, actor, created.ID)
 	if err == nil {
 		t.Fatal("插件表删除失败时 Unbind 必须返回错误")
 	}

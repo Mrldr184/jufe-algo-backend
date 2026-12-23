@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"jufe-algo/internal/ojcatalog"
 	"jufe-algo/internal/platform/problem"
 )
 
@@ -35,15 +36,71 @@ const (
 	PluginPageDelaySeconds = 1
 )
 
-// PluginPlatforms are the browser-plugin platforms (《数据长什么样》 CHECK).
-var PluginPlatforms = map[string]struct{}{"LUOGU": {}, "QOJ": {}, "ATCODER": {}}
+// 授权派生状态（《接口怎么走》：effective_status 由服务端时钟计算，不是库内原值）。
+const (
+	AuthStatusPending = "PENDING"
+	AuthStatusActive  = "ACTIVE"
+	AuthStatusExpired = "EXPIRED"
+	AuthStatusRevoked = "REVOKED"
+)
+
+// PluginAuthorization is one oj.plugin_authorizations row (no plaintext fields).
+//
+// It lives in the pure domain package so the effective-status rule and the overview
+// projection can share one representation with the use cases (app aliases this type).
+type PluginAuthorization struct {
+	ID            string
+	UserID        string
+	Platform      string
+	Status        string
+	Scope         string
+	ClientKind    *string
+	ClientVersion *string
+	RiskVersion   *string
+	CodeHash      string
+	ClaimCodeHash string
+	Challenge     string
+	CodeExpiresAt *time.Time
+	ClaimedAt     *time.Time
+	ConsumedAt    *time.Time
+	ExpiresAt     *time.Time
+	RevokedAt     *time.Time
+	LastUsedAt    *time.Time
+	CreatedAt     time.Time
+}
+
+// EffectiveAuthorizationStatus derives the only usable authorization status at now.
+//
+// Priority: a revocation timestamp wins over the stored status; a PENDING grant is not
+// usable even after its claim code expires (it is only displayable/revocable); ACTIVE
+// requires an expiry strictly after now; everything else fails closed to EXPIRED.
+func EffectiveAuthorizationStatus(a PluginAuthorization, now time.Time) string {
+	if a.RevokedAt != nil || a.Status == AuthStatusRevoked {
+		return AuthStatusRevoked
+	}
+	if a.Status == AuthStatusPending {
+		return AuthStatusPending
+	}
+	if a.Status == AuthStatusActive && a.ExpiresAt != nil && a.ExpiresAt.After(now) {
+		return AuthStatusActive
+	}
+	return AuthStatusExpired
+}
+
+// Syncable reports whether the authorization currently grants a usable device
+// token (ACTIVE, not revoked, and not expired). It is the single rule behind the
+// plugin sync start, session authorization and the effective bound relation.
+func (a PluginAuthorization) Syncable(now time.Time) bool {
+	return EffectiveAuthorizationStatus(a, now) == AuthStatusActive
+}
 
 // ValidatePluginPlatform rejects platforms the plugin cannot sync.
 func ValidatePluginPlatform(platform string) error {
-	if _, ok := PluginPlatforms[strings.ToUpper(strings.TrimSpace(platform))]; !ok {
-		return problem.ErrInvalid("插件同步仅支持 LUOGU / QOJ / ATCODER。")
+	code := strings.ToUpper(strings.TrimSpace(platform))
+	if spec, ok := ojcatalog.ByCode(code); ok && spec.Channel == ojcatalog.ChannelPlugin {
+		return nil
 	}
-	return nil
+	return problem.ErrInvalid("插件同步仅支持 LUOGU / QOJ / ATCODER。")
 }
 
 // HashSecret returns the stored, non-reversible form of a credential (sha256 hex).
@@ -108,16 +165,14 @@ type SyncLimits struct {
 	MaxRecords int
 }
 
-// LimitsFor returns the caps for one plugin platform.
+// LimitsFor returns the caps for one plugin platform (the catalogue is the only source).
 func LimitsFor(platform string) SyncLimits {
-	switch strings.ToUpper(strings.TrimSpace(platform)) {
-	case "QOJ":
-		return SyncLimits{PerPage: PluginQOJPerPage, MaxPages: PluginQOJMaxPages, MaxRecords: PluginQOJMaxRecords}
-	case "ATCODER":
-		return SyncLimits{PerPage: PluginAtCoderPerPage, MaxPages: PluginAtCoderMaxPages, MaxRecords: PluginAtCoderMaxRecords}
-	default:
-		return SyncLimits{PerPage: PluginLuoguPerPage, MaxPages: PluginLuoguMaxPages, MaxRecords: PluginLuoguMaxRecords}
+	code := strings.ToUpper(strings.TrimSpace(platform))
+	if spec, ok := ojcatalog.ByCode(code); ok && spec.Channel == ojcatalog.ChannelPlugin {
+		return SyncLimits{PerPage: spec.Limits.PerPage, MaxPages: spec.Limits.MaxPages, MaxRecords: spec.Limits.MaxRecords}
 	}
+	fallback, _ := ojcatalog.ByCode("LUOGU")
+	return SyncLimits{PerPage: fallback.Limits.PerPage, MaxPages: fallback.Limits.MaxPages, MaxRecords: fallback.Limits.MaxRecords}
 }
 
 // ValidatePerPage rejects a page size above the platform cap.

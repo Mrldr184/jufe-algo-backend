@@ -216,9 +216,11 @@ func TestW7PermissionMatrixHTTP(t *testing.T) {
 		resp, payload := f.doAs(t, "leader", http.MethodPost, "/api/oj-accounts", map[string]any{"platform": "CODEFORCES", "username": "w7_perm_leader"})
 		requireW4Status(t, resp, payload, http.StatusCreated)
 		leaderAccount := decodeW4ID(t, payload)
-		resp, payload = f.doAs(t, "assistant", http.MethodPost, "/api/oj-accounts", map[string]any{"platform": "ATCODER", "username": "w7_perm_assistant"})
+		resp, payload = f.doAs(t, "assistant", http.MethodPost, "/api/oj-accounts", map[string]any{"platform": "LEETCODE", "username": "w7_perm_assistant"})
 		requireW4Status(t, resp, payload, http.StatusCreated)
 		assistantAccount := decodeW4ID(t, payload)
+		resp, payload = f.doAs(t, "assistant", http.MethodPost, "/api/oj-accounts", map[string]any{"platform": "ATCODER", "username": "w7_perm_assistant"})
+		requireW4Problem(t, resp, payload, http.StatusUnprocessableEntity, "UNPROCESSABLE")
 		resp, payload = f.doAs(t, "teacher", http.MethodPost, "/api/oj-accounts", map[string]any{"platform": "QOJ", "username": "w7_perm_teacher"})
 		requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
 

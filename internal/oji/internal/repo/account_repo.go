@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"jufe-algo/internal/oji/app"
+	"jufe-algo/internal/oji/internal/domain"
 	ojirepo "jufe-algo/internal/oji/internal/repo/db"
 	"jufe-algo/internal/platform/clock"
 )
@@ -29,6 +30,15 @@ type AccountRepo struct {
 // NewAccountRepo builds the repository; src returns the tx-aware handle.
 func NewAccountRepo(src func(ctx context.Context) ojirepo.DBTX) *AccountRepo {
 	return &AccountRepo{src: src, clk: clock.System{}}
+}
+
+// NewAccountRepoWithClock is NewAccountRepo with an injected clock for the bound
+// relation (effective authorization expiry is judged at the caller's time).
+func NewAccountRepoWithClock(src func(ctx context.Context) ojirepo.DBTX, clk clock.Clock) *AccountRepo {
+	if clk == nil {
+		clk = clock.System{}
+	}
+	return &AccountRepo{src: src, clk: clk}
 }
 
 // queries binds the generated query set to the ambient handle.
@@ -227,7 +237,7 @@ func (r *AccountRepo) GetSyncState(ctx context.Context, userID, platform string)
 		return app.SyncState{}, fmt.Errorf("oji: plugin sync watermark: %w", err)
 	}
 	state := syncStateFromRow(row)
-	state.LastSuccessAt = latestInstant(state.LastSuccessAt, sqlMaxInstant(pluginAt))
+	state.LastSuccessAt = domain.LatestInstant(state.LastSuccessAt, sqlMaxInstant(pluginAt))
 	return state, nil
 }
 
@@ -295,41 +305,6 @@ func (r *AccountRepo) Delete(ctx context.Context, account app.Account) error {
 		return fmt.Errorf("oji: delete sync state: %w", err)
 	}
 	return nil
-}
-
-// DeletePluginData removes plugin authorizations, sessions, runs and page receipts of one
-// (user, platform) pair on the ambient transaction (unbind, 《用户与登录》). Pages follow their
-// run through ON DELETE CASCADE; the order keeps the FK graph satisfied (I-170).
-//
-// It returns how many authorization rows were removed. The count is read in the same
-// transaction right before the deletes so the unbind audit row reports what this
-// unbind actually cleared; the conditional deletes below cannot return it (sqlc
-// declares them :exec).
-func (r *AccountRepo) DeletePluginData(ctx context.Context, userID, platform string) (int64, error) {
-	parsed, err := uuid.Parse(userID)
-	if err != nil {
-		return 0, fmt.Errorf("oji: parse user id: %w", err)
-	}
-	var authorizations int64
-	if err := r.src(ctx).QueryRow(ctx,
-		`SELECT count(*) FROM oj.plugin_authorizations WHERE user_id = $1 AND platform = $2`,
-		parsed, platform).Scan(&authorizations); err != nil {
-		return 0, fmt.Errorf("oji: count plugin authorizations: %w", err)
-	}
-	queries := r.queries(ctx)
-	if err := queries.DeletePluginSyncRunsByUserPlatform(ctx,
-		ojirepo.DeletePluginSyncRunsByUserPlatformParams{UserID: parsed, Platform: platform}); err != nil {
-		return 0, fmt.Errorf("oji: delete plugin sync runs: %w", err)
-	}
-	if err := queries.DeletePluginSyncSessionsByUserPlatform(ctx,
-		ojirepo.DeletePluginSyncSessionsByUserPlatformParams{UserID: parsed, Platform: platform}); err != nil {
-		return 0, fmt.Errorf("oji: delete plugin sync sessions: %w", err)
-	}
-	if err := queries.DeletePluginAuthorizationsByUserPlatform(ctx,
-		ojirepo.DeletePluginAuthorizationsByUserPlatformParams{UserID: parsed, Platform: platform}); err != nil {
-		return 0, fmt.Errorf("oji: delete plugin authorizations: %w", err)
-	}
-	return authorizations, nil
 }
 
 // DeleteUserData removes every OJ-owned row of one user on the ambient transaction

@@ -156,6 +156,23 @@ func w3bCreate(t *testing.T, env *w3bEnv, actor authz.Principal, platform, usern
 	return view
 }
 
+// w3bSeedPluginAccount writes a historical plugin-channel account row plus its sync
+// state directly: direct account binding for plugin channels now answers 422, but legacy
+// rows still exist and unbind / statistics / overview must handle them honestly.
+func w3bSeedPluginAccount(t *testing.T, env *w3bEnv, userID, platform, username string) app.Account {
+	t.Helper()
+	id := uuid.New()
+	w3bExec(t, env, `
+		INSERT INTO oj.platform_accounts (id, user_id, platform, username, binding_version, bound_at)
+		VALUES ($1, $2, $3, $4, 1, now())`,
+		id, uuid.MustParse(userID), platform, username)
+	w3bExec(t, env, `
+		INSERT INTO oj.sync_states (user_id, platform, mode, status)
+		VALUES ($1, $2, 'PLUGIN', 'IDLE')`,
+		uuid.MustParse(userID), platform)
+	return app.Account{ID: id.String(), UserID: userID, Platform: platform, Username: username, BindingVersion: 1}
+}
+
 func w3bRebind(t *testing.T, env *w3bEnv, actor authz.Principal, id, username string) app.BindingView {
 	t.Helper()
 	view, err := env.service.Rebind(env.ctx, actor, id, username)
@@ -332,7 +349,7 @@ func TestBindingUserPlatformUnique(t *testing.T) {
 			go func(idx int) {
 				defer wg.Done()
 				<-start
-				results[idx].view, results[idx].err = env.service.Create(env.ctx, actor, "ATCODER", "b1_gamma")
+				results[idx].view, results[idx].err = env.service.Create(env.ctx, actor, "NOWCODER", "1001")
 			}(i)
 		}
 		close(start)
@@ -351,21 +368,21 @@ func TestBindingUserPlatformUnique(t *testing.T) {
 		if successes != 1 {
 			t.Fatalf("并发 Create 成功次数 = %d，want 1（(user,platform) 活跃唯一）", successes)
 		}
-		if winner.Account.Platform != "ATCODER" || winner.Account.Username != "b1_gamma" {
-			t.Fatalf("并发成功返回 platform/username = %s/%q，want ATCODER/b1_gamma",
+		if winner.Account.Platform != "NOWCODER" || winner.Account.Username != "1001" {
+			t.Fatalf("并发成功返回 platform/username = %s/%q，want NOWCODER/1001",
 				winner.Account.Platform, winner.Account.Username)
 		}
-		if row := w3bLoadAccount(t, env, winner.Account.ID); row.Platform != "ATCODER" ||
-			row.Username != "b1_gamma" || row.Version != 1 {
-			t.Fatalf("并发成功后库内行 = %+v，want ATCODER/b1_gamma/v1", row)
+		if row := w3bLoadAccount(t, env, winner.Account.ID); row.Platform != "NOWCODER" ||
+			row.Username != "1001" || row.Version != 1 {
+			t.Fatalf("并发成功后库内行 = %+v，want NOWCODER/1001/v1", row)
 		}
 		if got := w3bCount(t, env,
-			`SELECT count(*) FROM oj.platform_accounts WHERE user_id = $1 AND platform = 'ATCODER'`,
+			`SELECT count(*) FROM oj.platform_accounts WHERE user_id = $1 AND platform = 'NOWCODER'`,
 			uuid.MustParse(w3bUserA)); got != 1 {
 			t.Fatalf("并发后 (user, ATCODER) 绑定行数 = %d，want 1", got)
 		}
 		if got := w3bCount(t, env,
-			`SELECT count(*) FROM oj.sync_states WHERE user_id = $1 AND platform = 'ATCODER'`,
+			`SELECT count(*) FROM oj.sync_states WHERE user_id = $1 AND platform = 'NOWCODER'`,
 			uuid.MustParse(w3bUserA)); got != 1 {
 			t.Fatalf("并发后 (user, ATCODER) sync_states 行数 = %d，want 1", got)
 		}
@@ -438,11 +455,11 @@ func TestBindingPlatformUsernameUnique(t *testing.T) {
 	w3bWantUniqueViolation(t, err, "uq_platform_accounts_platform_username")
 
 	// 边界：唯一性按平台隔离，同名可以出现在另一个平台。
-	w3bCreate(t, env, bob, "ATCODER", "b2_alice")
+	w3bCreate(t, env, bob, "LEETCODE", "b2_alice")
 	if got := w3bCount(t, env,
-		`SELECT count(*) FROM oj.platform_accounts WHERE user_id = $1 AND platform = 'ATCODER'`,
+		`SELECT count(*) FROM oj.platform_accounts WHERE user_id = $1 AND platform = 'LEETCODE'`,
 		uuid.MustParse(w3bUserB)); got != 1 {
-		t.Fatalf("(bob, ATCODER) 绑定行数 = %d，want 1（唯一性按平台隔离）", got)
+		t.Fatalf("(bob, LEETCODE) 绑定行数 = %d，want 1（唯一性按平台隔离）", got)
 	}
 }
 
@@ -533,15 +550,12 @@ func TestBindingCrossUserIs404(t *testing.T) {
 	}
 }
 
-// B5（《用户与登录》 / 《数据长什么样》）：创建绑定的同时建 sync_states（IDLE；mode 按平台），
-// 服务端抓取平台还要标记首次全量并入队 BIND（W7-R59）；插件平台不投递。
+// B5（《用户与登录》 / 《数据长什么样》）：服务端平台创建绑定同时建 sync_states（IDLE，
+// pending_full_sync=true + BIND 入队）；插件平台直接绑定返回 422 且零落库。
 func TestBindingCreatesSyncState(t *testing.T) {
 	env := w3bOpen(t)
 	actor := w3bStudent(w3bUserA)
 
-	// 《用户与登录》：服务端抓取 = CF/NowCoder/力扣；洛谷/QOJ/AtCoder 只能插件同步。
-	// 《用户与登录》：牛客用户名必须是数字 ID（个人主页链接里的那串数字），昵称会被 400 拒绝，
-	// 因此这里每行显式给出规范值，而不是用平台名拼昵称。
 	cases := []struct {
 		platform    string
 		username    string
@@ -549,11 +563,8 @@ func TestBindingCreatesSyncState(t *testing.T) {
 		wantPending bool
 	}{
 		{"CODEFORCES", "b5_codeforces", "SERVER", true},
-		{"ATCODER", "b5_atcoder", "PLUGIN", false},
 		{"NOWCODER", "1001", "SERVER", true},
 		{"LEETCODE", "b5_leetcode", "SERVER", true},
-		{"LUOGU", "b5_luogu", "PLUGIN", false},
-		{"QOJ", "b5_qoj", "PLUGIN", false},
 	}
 	for _, tc := range cases {
 		username := tc.username
@@ -572,23 +583,17 @@ func TestBindingCreatesSyncState(t *testing.T) {
 		if view.State.Mode != tc.wantMode {
 			t.Fatalf("%s 返回 mode = %q，want %q", tc.platform, view.State.Mode, tc.wantMode)
 		}
-		wantEnqueue := 0
-		if tc.wantPending {
-			wantEnqueue = 1
+		if got := env.bindSync.countCalls() - before; got != 1 {
+			t.Fatalf("%s EnqueueBind 调用 %d 次，want 1（服务端抓取平台入队）", tc.platform, got)
 		}
-		if got := env.bindSync.countCalls() - before; got != wantEnqueue {
-			t.Fatalf("%s EnqueueBind 调用 %d 次，want %d（W7-R59：仅服务端抓取平台入队）",
-				tc.platform, got, wantEnqueue)
+		if view.State.Status != "IDLE" || !view.State.PendingFullSync {
+			t.Fatalf("%s 返回 status/pending = %q/%v，want IDLE/true",
+				tc.platform, view.State.Status, view.State.PendingFullSync)
 		}
-		if view.State.Status != "IDLE" || view.State.PendingFullSync != tc.wantPending {
-			t.Fatalf("%s 返回 status/pending = %q/%v，want IDLE/%v",
-				tc.platform, view.State.Status, view.State.PendingFullSync, tc.wantPending)
-		}
-
 		row := w3bLoadSync(t, env, w3bUserA, tc.platform)
-		if row.Mode != tc.wantMode || row.Status != "IDLE" || row.Pending != tc.wantPending || row.Checkpoint != "" {
-			t.Fatalf("%s 库内 sync_states = %+v，want mode=%s/status=IDLE/pending=%v/checkpoint=''",
-				tc.platform, row, tc.wantMode, tc.wantPending)
+		if row.Mode != tc.wantMode || row.Status != "IDLE" || !row.Pending || row.Checkpoint != "" {
+			t.Fatalf("%s 库内 sync_states = %+v，want mode=%s/status=IDLE/pending=true/checkpoint=''",
+				tc.platform, row, tc.wantMode)
 		}
 	}
 
@@ -601,6 +606,26 @@ func TestBindingCreatesSyncState(t *testing.T) {
 		`SELECT count(*) FROM oj.sync_states WHERE user_id = $1`,
 		uuid.MustParse(w3bUserA)); got != len(cases) {
 		t.Fatalf("sync_states 行数 = %d，want %d（每个绑定一条）", got, len(cases))
+	}
+
+	// 插件渠道只能通过插件授权绑定：直接账号绑定 422，且不落账号/同步态、不入队。
+	for _, platform := range []string{"ATCODER", "LUOGU", "QOJ"} {
+		before := env.bindSync.countCalls()
+		_, err := env.service.Create(env.ctx, actor, platform, "b5_plugin")
+		w3bWantProblem(t, err, 422, problem.Unprocessable)
+		if got := env.bindSync.countCalls() - before; got != 0 {
+			t.Fatalf("%s 422 不得入队：%d", platform, got)
+		}
+		if got := w3bCount(t, env,
+			`SELECT count(*) FROM oj.platform_accounts WHERE user_id = $1 AND platform = $2`,
+			uuid.MustParse(w3bUserA), platform); got != 0 {
+			t.Fatalf("%s 422 后 platform_accounts 行数 = %d，want 0", platform, got)
+		}
+		if got := w3bCount(t, env,
+			`SELECT count(*) FROM oj.sync_states WHERE user_id = $1 AND platform = $2`,
+			uuid.MustParse(w3bUserA), platform); got != 0 {
+			t.Fatalf("%s 422 后 sync_states 行数 = %d，want 0", platform, got)
+		}
 	}
 }
 
@@ -693,45 +718,31 @@ func TestRebindSetsPendingFullSync(t *testing.T) {
 	}
 }
 
-// R3（《用户与登录》）：仅插件同步的平台换绑不得置 pending_full_sync。
-func TestRebindPluginPlatformKeepsFlag(t *testing.T) {
+// R3（《用户与登录》）：插件渠道的历史账号行只读；换绑返回 422 且不改行、不动断点。
+func TestRebindRejectsPluginHistoryAccount(t *testing.T) {
 	env := w3bOpen(t)
 	actor := w3bStudent(w3bUserA)
 
 	for _, platform := range []string{"LUOGU", "QOJ"} {
-		created := w3bCreate(t, env, actor, platform, "r3_old")
-		accountID := created.Account.ID
-		if created.State.Mode != "PLUGIN" || created.State.PendingFullSync {
-			t.Fatalf("%s 初始 sync state = %s/pending=%v，want PLUGIN/false",
-				platform, created.State.Mode, created.State.PendingFullSync)
-		}
-		// 插件断点是插件自己的进度；服务端换绑逻辑不得清空它。
+		accountID := uuid.New()
 		w3bExec(t, env, `
-			UPDATE oj.sync_states SET checkpoint = 'plugin-cp'
-			WHERE user_id = $1 AND platform = $2`,
+			INSERT INTO oj.platform_accounts (id, user_id, platform, username, binding_version, bound_at)
+			VALUES ($1, $2, $3, 'r3_old', 1, now())`,
+			accountID, uuid.MustParse(w3bUserA), platform)
+		w3bExec(t, env, `
+			INSERT INTO oj.sync_states (user_id, platform, mode, status, checkpoint)
+			VALUES ($1, $2, 'PLUGIN', 'IDLE', 'plugin-cp')`,
 			uuid.MustParse(w3bUserA), platform)
 
-		env.clock.now = w3bT1
-		updated := w3bRebind(t, env, actor, accountID, "r3_new")
-		if updated.Account.BindingVersion != 2 {
-			t.Fatalf("%s 换绑 binding_version = %d，want 2", platform, updated.Account.BindingVersion)
+		_, err := env.service.Rebind(env.ctx, actor, accountID.String(), "r3_new")
+		w3bWantProblem(t, err, 422, problem.Unprocessable)
+		row := w3bLoadAccount(t, env, accountID.String())
+		if row.Username != "r3_old" || row.Version != 1 {
+			t.Fatalf("%s 插件历史账号被换绑改动：%+v", platform, row)
 		}
-		if updated.Account.Username != "r3_new" {
-			t.Fatalf("%s 换绑 username = %q，want r3_new", platform, updated.Account.Username)
-		}
-		if updated.State.PendingFullSync {
-			t.Fatalf("%s 换绑后返回 pending_full_sync = true，want false（服务端不抓该平台）", platform)
-		}
-		row := w3bLoadSync(t, env, w3bUserA, platform)
-		if row.Pending {
-			t.Fatalf("%s 换绑后库内 pending_full_sync = true，want false", platform)
-		}
-		if row.Mode != "PLUGIN" {
-			t.Fatalf("%s 换绑后 mode = %q，want PLUGIN", platform, row.Mode)
-		}
-		if row.Checkpoint != "plugin-cp" {
-			t.Fatalf("%s 换绑后 checkpoint = %q，want 原值 plugin-cp（服务端换绑不得触碰插件断点）",
-				platform, row.Checkpoint)
+		state := w3bLoadSync(t, env, w3bUserA, platform)
+		if state.Mode != "PLUGIN" || state.Pending || state.Checkpoint != "plugin-cp" {
+			t.Fatalf("%s 插件历史账号 sync_state 被改动：%+v", platform, state)
 		}
 	}
 }

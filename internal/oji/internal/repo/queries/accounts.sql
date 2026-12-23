@@ -70,3 +70,8 @@ DELETE FROM oj.platform_accounts WHERE id = sqlc.arg(id)::uuid;
 -- 解绑：删除该绑定的同步状态（oj.sync_states 是 OJI 写域）。
 DELETE FROM oj.sync_states
 WHERE user_id = sqlc.arg(user_id)::uuid AND platform = sqlc.arg(platform)::text;
+
+-- name: DeletePlatformAccountByUserPlatform :exec
+-- 按平台解绑（《用户与登录》）：同事务内先删 sync_states 与本行；纯插件无账号行时是 no-op。
+DELETE FROM oj.platform_accounts
+WHERE user_id = sqlc.arg(user_id)::uuid AND platform = sqlc.arg(platform)::text;

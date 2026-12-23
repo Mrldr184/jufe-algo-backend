@@ -90,3 +90,16 @@ SELECT * FROM oj.plugin_authorizations WHERE code_hash = $1;
 -- 解绑清理（《用户与登录》）：同事务删该 (user, platform) 的插件授权。
 -- sessions 有 FK ON DELETE CASCADE 指向本表，显式删会话留给 DeletePluginSyncSessions。
 DELETE FROM oj.plugin_authorizations WHERE user_id = $1 AND platform = $2;
+
+-- name: TerminatePluginSyncSessionsByAuthorization :exec
+-- 撤销授权（《数据从哪里来》）：同一事务把该授权的 ACTIVE 会话置 TERMINATED（TTL 清理无需再等 30 分钟）。
+UPDATE oj.plugin_sync_sessions
+SET status = 'TERMINATED', last_progress_at = sqlc.arg(now_at)::timestamptz
+WHERE authorization_id = sqlc.arg(authorization_id)::uuid AND status = 'ACTIVE';
+
+-- name: TerminatePluginSyncRunsByAuthorization :exec
+-- 撤销授权（《数据从哪里来》）：同一事务把该授权仍在 RUNNING 的运行审计行收尾为 TERMINATED/revoked，
+-- 避免概览/状态接口留下悬挂的进行中同步。
+UPDATE oj.plugin_sync_runs
+SET status = 'TERMINATED', completion_reason = 'revoked', finished_at = sqlc.arg(now_at)::timestamptz
+WHERE authorization_id = sqlc.arg(authorization_id)::uuid AND status = 'RUNNING';

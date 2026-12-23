@@ -22,6 +22,7 @@ import (
 	"jufe-algo/internal/oji/app"
 	"jufe-algo/internal/oji/internal/domain"
 	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/problem"
 )
 
 const (
@@ -149,7 +150,40 @@ func (r *fakeBindingRepo) Delete(_ context.Context, account app.Account) error {
 }
 
 func (r *fakeBindingRepo) DeletePluginData(context.Context, string, string) (int64, error) {
+	deleted := r.pluginAuthorizations
+	r.pluginAuthorizations = 0
+	return deleted, nil
+}
+
+func (r *fakeBindingRepo) GetByUserPlatform(_ context.Context, userID, platform string) (app.Account, error) {
+	for _, account := range r.accounts {
+		if account.UserID == userID && account.Platform == platform {
+			return account, nil
+		}
+	}
+	return app.Account{}, app.ErrAccountNotFound
+}
+
+func (r *fakeBindingRepo) HasSyncState(_ context.Context, userID, platform string) (bool, error) {
+	_, ok := r.states[bindingKey(userID, platform)]
+	return ok, nil
+}
+
+func (r *fakeBindingRepo) LockPlatformSlot(context.Context, string, string) error { return nil }
+
+func (r *fakeBindingRepo) CountPluginAuthorizations(context.Context, string, string) (int64, error) {
 	return r.pluginAuthorizations, nil
+}
+
+func (r *fakeBindingRepo) DeleteByUserPlatform(_ context.Context, userID, platform string) error {
+	for index, account := range r.accounts {
+		if account.UserID == userID && account.Platform == platform {
+			r.accounts = append(r.accounts[:index], r.accounts[index+1:]...)
+			break
+		}
+	}
+	delete(r.states, bindingKey(userID, platform))
+	return nil
 }
 
 // bindingSnapshot is the fake repo state a failed unit of work must discard.
@@ -256,26 +290,23 @@ func TestCreateEnrolsFirstFullSyncForServerPlatform(t *testing.T) {
 	}
 }
 
-func TestCreateSkipsEnrolmentForPluginPlatform(t *testing.T) {
+func TestCreateRejectsPluginPlatform(t *testing.T) {
 	repo := newFakeBindingRepo()
 	spy := &bindSyncSpy{created: true}
 
-	view, err := newBindingService(repo, spy).Create(context.Background(),
+	_, err := newBindingService(repo, spy).Create(context.Background(),
 		bindingStudent, bindingPlugin, "luogu_handle")
-	if err != nil {
-		t.Fatalf("Create(PLUGIN): %v", err)
+	if !errors.Is(err, app.ErrPluginAccountBinding) {
+		t.Fatalf("Create(PLUGIN) error = %v，want ErrPluginAccountBinding (422)", err)
 	}
-	if len(spy.calls) != 0 {
-		t.Fatalf("插件平台不得入队，EnqueueBind calls = %+v", spy.calls)
+	if boundary := problem.AsError(err); boundary == nil || boundary.Status != 422 {
+		t.Fatalf("Create(PLUGIN) status = %v，want 422", boundary)
 	}
-	if len(repo.marks) != 0 {
-		t.Fatalf("插件平台不得标记首次全量，MarkPendingFullSync calls = %+v", repo.marks)
+	if len(repo.accounts) != 0 || len(repo.states) != 0 {
+		t.Fatalf("插件渠道不得落库：accounts=%d states=%d", len(repo.accounts), len(repo.states))
 	}
-	if view.State.PendingFullSync || view.State.Mode != domain.SyncModePlugin {
-		t.Fatalf("插件平台 sync state = %+v，want mode=PLUGIN/pending=false", view.State)
-	}
-	if len(repo.accounts) != 1 {
-		t.Fatalf("绑定行数 = %d，want 1", len(repo.accounts))
+	if len(spy.calls) != 0 || len(repo.marks) != 0 {
+		t.Fatalf("插件渠道不得入队/标记：enqueue=%d marks=%d", len(spy.calls), len(repo.marks))
 	}
 }
 
@@ -331,15 +362,16 @@ func TestCreateFailsLoudlyWithoutEnqueuePort(t *testing.T) {
 	}
 }
 
-func TestCreatePluginPlatformNeedsNoEnqueuePort(t *testing.T) {
+func TestCreatePluginPlatformRejectedWithoutEnqueuePort(t *testing.T) {
 	repo := newFakeBindingRepo()
 
-	if _, err := newBindingService(repo, nil).Create(context.Background(),
-		bindingStudent, bindingPlugin, "luogu_handle"); err != nil {
-		t.Fatalf("插件平台不需要入队端口，Create error = %v", err)
+	_, err := newBindingService(repo, nil).Create(context.Background(),
+		bindingStudent, bindingPlugin, "luogu_handle")
+	if !errors.Is(err, app.ErrPluginAccountBinding) {
+		t.Fatalf("插件渠道先返回 422，Create error = %v", err)
 	}
-	if len(repo.accounts) != 1 {
-		t.Fatalf("绑定行数 = %d，want 1", len(repo.accounts))
+	if len(repo.accounts) != 0 {
+		t.Fatalf("绑定行数 = %d，want 0", len(repo.accounts))
 	}
 }
 
@@ -433,35 +465,29 @@ func TestRebindEnrolsFullSyncForServerPlatform(t *testing.T) {
 	}
 }
 
-// TestRebindSkipsEnrolmentForPluginPlatform: plugin-only platforms push their own pages;
-// a rebind must neither flag nor enqueue, and must not touch the plugin checkpoint.
-func TestRebindSkipsEnrolmentForPluginPlatform(t *testing.T) {
+// TestRebindRejectsPluginPlatform: plugin-channel rows are historical only; PATCH must
+// answer 422 without changing the handle, checkpoint or sync state.
+func TestRebindRejectsPluginPlatform(t *testing.T) {
 	repo := newFakeBindingRepo()
 	spy := &bindSyncSpy{created: true}
 	id := seedExistingBinding(repo, bindingPlugin, "luogu_old")
 	key := bindingKey(bindingUserID, bindingPlugin)
 	state := repo.states[key]
-	state.Checkpoint = "plugin-cp" // 插件断点是插件自己的进度
+	state.Checkpoint = "plugin-cp"
 	repo.states[key] = state
 
-	view, err := newBindingService(repo, spy).Rebind(context.Background(), bindingStudent, id, "luogu_new")
-	if err != nil {
-		t.Fatalf("Rebind(PLUGIN): %v", err)
+	_, err := newBindingService(repo, spy).Rebind(context.Background(), bindingStudent, id, "luogu_new")
+	if !errors.Is(err, app.ErrPluginAccountBinding) {
+		t.Fatalf("Rebind(PLUGIN) error = %v，want ErrPluginAccountBinding (422)", err)
 	}
-	if len(spy.calls) != 0 {
-		t.Fatalf("插件平台换绑不得入队，EnqueueBind calls = %+v", spy.calls)
+	if len(spy.calls) != 0 || len(repo.marks) != 0 {
+		t.Fatalf("插件渠道换绑不得入队/标记：enqueue=%d marks=%d", len(spy.calls), len(repo.marks))
 	}
-	if len(repo.marks) != 0 {
-		t.Fatalf("插件平台换绑不得标记全量，MarkPendingFullSync calls = %+v", repo.marks)
+	if got := repo.accounts[0]; got.Username != "luogu_old" || got.BindingVersion != 1 {
+		t.Fatalf("插件渠道换绑不得改行：%+v", got)
 	}
-	if view.State.PendingFullSync || view.State.Mode != domain.SyncModePlugin {
-		t.Fatalf("插件平台换绑后 sync state = %+v，want mode=PLUGIN/pending=false", view.State)
-	}
-	if view.State.Checkpoint != "plugin-cp" {
-		t.Fatalf("插件平台换绑后 checkpoint = %q，want 原值 plugin-cp", view.State.Checkpoint)
-	}
-	if view.Account.Username != "luogu_new" {
-		t.Fatalf("插件平台换绑 username = %q，want luogu_new", view.Account.Username)
+	if repo.states[key].Checkpoint != "plugin-cp" {
+		t.Fatalf("checkpoint = %q，want 原值 plugin-cp", repo.states[key].Checkpoint)
 	}
 }
 

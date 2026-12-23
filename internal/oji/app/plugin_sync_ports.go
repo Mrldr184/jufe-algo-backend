@@ -117,6 +117,7 @@ type PluginSyncPageIngestResult struct {
 // PluginSyncAuthLookup resolves a device token and records its last use.
 type PluginSyncAuthLookup interface {
 	ByTokenHash(ctx context.Context, tokenHash string) (PluginAuthorization, error)
+	GetByID(ctx context.Context, id string) (PluginAuthorization, error)
 	Touch(ctx context.Context, id string) error
 }
 
@@ -147,6 +148,9 @@ func (i languageBackfillPageIngest) IngestPluginPage(ctx context.Context,
 
 // PluginSyncStore is the OJI persistence port for sessions/runs/pages (tx-aware via ctx).
 type PluginSyncStore interface {
+	// LockSlot takes the transaction-scoped advisory lock of one (user, platform) slot;
+	// page submission and unbind/revoke share the same key so they serialise.
+	LockSlot(ctx context.Context, userID, platform string) error
 	InsertSession(ctx context.Context, in PluginSyncSession) (PluginSyncSession, bool, error)
 	GetSessionByID(ctx context.Context, id string) (PluginSyncSession, error)
 	GetSessionByTokenHash(ctx context.Context, tokenHash string) (PluginSyncSession, error)

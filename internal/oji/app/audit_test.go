@@ -184,26 +184,26 @@ func TestUnbindAuditFailureDoesNotRollBack(t *testing.T) {
 func TestRebindWritesHandleTransition(t *testing.T) {
 	repo := newFakeBindingRepo()
 	repo.accounts = []app.Account{{
-		ID: auditAccountID, UserID: auditUserID, Platform: "LUOGU",
-		Username: "luogu_old", BindingVersion: 1, BoundAt: auditNow,
+		ID: auditAccountID, UserID: auditUserID, Platform: "CODEFORCES",
+		Username: "cf_old", BindingVersion: 1, BoundAt: auditNow,
 	}}
-	repo.states[bindingKey(auditUserID, "LUOGU")] = app.SyncState{
-		UserID: auditUserID, Platform: "LUOGU", Mode: domain.SyncModeFor("LUOGU"), Status: "IDLE",
+	repo.states[bindingKey(auditUserID, "CODEFORCES")] = app.SyncState{
+		UserID: auditUserID, Platform: "CODEFORCES", Mode: domain.SyncModeFor("CODEFORCES"), Status: "IDLE",
 	}
 	id := auditAccountID
 	writer := &recordingAuditWriter{}
 
-	service := newAuditBindingService(repo, auditPurger{submissions: 11}, writer)
-	if _, err := service.Rebind(auditContext(), auditStudent(), id, "luogu_new"); err != nil {
+	service := newRebindPurgeService(repo, auditPurger{submissions: 11}, &bindSyncSpy{created: true}, writer)
+	if _, err := service.Rebind(auditContext(), auditStudent(), id, "cf_new"); err != nil {
 		t.Fatalf("Rebind: %v", err)
 	}
 
 	entry := writer.single(t)
 	requireAttribution(t, entry, "oj.binding.rebind", "oj_account", id)
 	detail := entryDetail(t, entry)
-	if detail["platform"] != "LUOGU" || detail["old_handle"] != "luogu_old" ||
-		detail["new_handle"] != "luogu_new" {
-		t.Fatalf("detail = %+v，want LUOGU luogu_old -> luogu_new", detail)
+	if detail["platform"] != "CODEFORCES" || detail["old_handle"] != "cf_old" ||
+		detail["new_handle"] != "cf_new" {
+		t.Fatalf("detail = %+v，want CODEFORCES cf_old -> cf_new", detail)
 	}
 	if detail["deleted_submissions"] != float64(11) {
 		t.Fatalf("deleted_submissions = %v，want 11（换号删除的旧平台事实条数）", detail["deleted_submissions"])
@@ -230,6 +230,15 @@ func (s *fakePluginStore) Revoke(context.Context, string, string) (app.PluginAut
 		return app.PluginAuthorization{}, s.revokeErr
 	}
 	return s.row, nil
+}
+func (s *fakePluginStore) GetByID(context.Context, string) (app.PluginAuthorization, error) {
+	if s.revokeErr != nil {
+		return app.PluginAuthorization{}, s.revokeErr
+	}
+	return s.row, nil
+}
+func (s *fakePluginStore) TerminateSyncByAuthorization(context.Context, string, time.Time) error {
+	return nil
 }
 
 func newAuditPluginService(store app.PluginStore, writer app.AuditWriter) *app.PluginAuthService {
