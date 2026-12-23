@@ -37,20 +37,6 @@ INSERT INTO ojdata.submissions (
 ) ON CONFLICT (user_id, platform, external_submit_id) DO NOTHING
 RETURNING id;
 
--- 插件重同步的限时历史语言回填（《数据从哪里来》）：只更正既有行的 language 一列，
--- 不改 verdict/problem_name/contest_id/submitted_at 等其它事实，也不计入 accepted。
--- 只允许从旧值（'' / Others / C++）纠正：旧版插件仍把 34 上报为 C++，不能让它把已回填
--- 的 C++23 等新标签降级覆盖回去；值相同不写（重放/重复同步幂等）。是否允许更新由调用方
--- 按平台与时限窗口决定。
--- name: UpdatePluginSubmissionLanguage :exec
-UPDATE ojdata.submissions
-SET language = sqlc.arg(language)::text
-WHERE user_id = sqlc.arg(user_id)::uuid
-  AND platform = sqlc.arg(platform)::text
-  AND external_submit_id = sqlc.arg(external_submit_id)::text
-  AND language IN ('', 'Others', 'C++')
-  AND language IS DISTINCT FROM sqlc.arg(language)::text;
-
 -- 插件重同步的 UNKNOWN→终态改正（《数据从哪里来》）：插件页首写遇到评测中/未识别状态会落
 -- UNKNOWN；之后重同步读到终态时，只允许把仍为 UNKNOWN 的既有行改成终态，并在既有
 -- problem_name/language 为空时补空。已是终态的行永不被覆盖（守卫 verdict='UNKNOWN'），

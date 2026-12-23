@@ -144,11 +144,6 @@ if [[ -n "${BOOTSTRAP_ADMIN_PASSWORD:-}" ]]; then
   printf 'BOOTSTRAP_ADMIN_PASSWORD=%s\n' "${BOOTSTRAP_ADMIN_PASSWORD}" >> "${tmp}"
 fi
 
-# 限时历史语言回填（可选）：deploy/.env 配置了才透传；未配置=关闭。
-if [[ -n "${PLUGIN_LANGUAGE_BACKFILL_UNTIL:-}" ]]; then
-  printf 'PLUGIN_LANGUAGE_BACKFILL_UNTIL=%s\n' "${PLUGIN_LANGUAGE_BACKFILL_UNTIL}" >> "${tmp}"
-fi
-
 install -m 0600 "${tmp}" "${env_file}"
 if [[ "${EUID}" -eq 0 ]]; then
   chown "${APP_USER}:${APP_USER}" "${env_file}"

@@ -24,7 +24,6 @@ import (
 	"jufe-algo/internal/org"
 	"jufe-algo/internal/platform/audit"
 	"jufe-algo/internal/platform/clock"
-	"jufe-algo/internal/platform/config"
 	"jufe-algo/internal/platform/db"
 	"jufe-algo/internal/platform/httpapi"
 	"jufe-algo/internal/platform/ids"
@@ -67,16 +66,9 @@ type domainModules struct {
 	auditWriter audit.Writer
 }
 
-// newDomains builds every module with config-dependent windows disabled; tests that
-// only need the domain graph keep this zero-config entry point.
+// newDomains builds every module. OJI's sync-job use case is a River worker, so all
+// domains exist before the River client is assembled.
 func newDomains(database *db.DB, logger *slog.Logger, sessions *session.Manager) *domainModules {
-	return newDomainsWithConfig(config.Config{}, database, logger, sessions)
-}
-
-// newDomainsWithConfig builds every module. OJI's sync-job use case is a River
-// worker, so all domains exist before the River client is assembled.
-func newDomainsWithConfig(cfg config.Config, database *db.DB, logger *slog.Logger,
-	sessions *session.Manager) *domainModules {
 	enqueuer := newOJISyncEnqueuer(logger)
 	enqueuers := newW5Enqueuers()
 	auditWriter := adm.NewAuditWriter(database.Pool(), logger)
@@ -109,7 +101,7 @@ func newDomainsWithConfig(cfg config.Config, database *db.DB, logger *slog.Logge
 	}
 	purgers.ojd.bind(modules.ojdata.UserPurger)
 	modules.ojiRun = newOJIRuntime(database, logger, sessions, iamModule, modules.ojdata, enqueuer,
-		auditWriter, cfg.PluginLanguageBackfillUntil)
+		auditWriter)
 	modules.oji = modules.ojiRun.module
 	boundPlatforms.bind(modules.oji.Reader)
 	ojAccounts.bind(modules.oji.Reader)

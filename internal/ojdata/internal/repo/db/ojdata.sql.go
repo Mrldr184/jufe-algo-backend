@@ -579,35 +579,3 @@ func (q *Queries) PeriodTotals(ctx context.Context, arg PeriodTotalsParams) (Per
 	err := row.Scan(&i.Solved, &i.AcSubmits, &i.Submits)
 	return i, err
 }
-
-const updatePluginSubmissionLanguage = `-- name: UpdatePluginSubmissionLanguage :exec
-UPDATE ojdata.submissions
-SET language = $1::text
-WHERE user_id = $2::uuid
-  AND platform = $3::text
-  AND external_submit_id = $4::text
-  AND language IN ('', 'Others', 'C++')
-  AND language IS DISTINCT FROM $1::text
-`
-
-type UpdatePluginSubmissionLanguageParams struct {
-	Language         string    `json:"language"`
-	UserID           uuid.UUID `json:"user_id"`
-	Platform         string    `json:"platform"`
-	ExternalSubmitID string    `json:"external_submit_id"`
-}
-
-// 插件重同步的限时历史语言回填（《数据从哪里来》）：只更正既有行的 language 一列，
-// 不改 verdict/problem_name/contest_id/submitted_at 等其它事实，也不计入 accepted。
-// 只允许从旧值（” / Others / C++）纠正：旧版插件仍把 34 上报为 C++，不能让它把已回填
-// 的 C++23 等新标签降级覆盖回去；值相同不写（重放/重复同步幂等）。是否允许更新由调用方
-// 按平台与时限窗口决定。
-func (q *Queries) UpdatePluginSubmissionLanguage(ctx context.Context, arg UpdatePluginSubmissionLanguageParams) error {
-	_, err := q.db.Exec(ctx, updatePluginSubmissionLanguage,
-		arg.Language,
-		arg.UserID,
-		arg.Platform,
-		arg.ExternalSubmitID,
-	)
-	return err
-}
