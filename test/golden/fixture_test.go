@@ -65,8 +65,8 @@ func batchExec(ctx context.Context, pool *pgxpool.Pool, stmts []fixtureStmt) err
 // seedFixture writes the full deterministic dataset in one batch per table.
 func seedFixture(ctx context.Context, pool *pgxpool.Pool) error {
 	sections := []func() ([]fixtureStmt, error){}
-	sections = append(sections, seedUsers, seedOrg, seedTeams, seedPlatformAccounts, seedSubmissions,
-		seedPlatformSnapshots, seedContests, seedCalendar, seedAchievementUnlocks)
+	sections = append(sections, seedUsers, seedOrg, seedTeams, seedPlatformAccounts, seedPluginAuthorizations,
+		seedSubmissions, seedPlatformSnapshots, seedContests, seedCalendar, seedAchievementUnlocks)
 	for _, section := range sections {
 		stmts, err := section()
 		if err != nil {
@@ -147,8 +147,10 @@ func accountStmt(id, userID, platform, username string) fixtureStmt {
 }
 
 func seedPlatformAccounts() ([]fixtureStmt, error) {
-	// Alice bound four platforms: CF/AT/NC have submission facts, LeetCode has one
-	// snapshot. Luogu and QOJ stay unbound (three values must be null, not 0).
+	// Alice has platform_accounts rows for CF/AT/NC/LEETCODE. CF/NC/LEETCODE are
+	// SERVER-channel bindings; the ATCODER account row is a historical legacy row and
+	// does not bind by itself (plugin channel binds through a live authorization, seeded
+	// below). Luogu and QOJ stay unbound (three values must be null, not 0).
 	// Dave is LeetCode-only, so his single binding is the aggregate platform.
 	return []fixtureStmt{
 		accountStmt("0192f0c4-7a3b-7c4d-8e9f-000000000a01", userAlice, "CODEFORCES", "alice-cf"),
@@ -158,6 +160,20 @@ func seedPlatformAccounts() ([]fixtureStmt, error) {
 		accountStmt("0192f0c4-7a3b-7c4d-8e9f-000000000a04", userAlice, "LEETCODE", "alice-lc"),
 		accountStmt("0192f0c4-7a3b-7c4d-8e9f-000000000a05", userDave, "LEETCODE", "dave-lc"),
 	}, nil
+}
+
+// seedPluginAuthorizations gives Alice a live ATCODER plugin binding: ACTIVE,
+// scope oj.sync, unrevoked and expiring after the frozen test clock. It is what makes
+// ATCODER bound under the rule "plugin channel = live authorization"; the historical
+// platform_accounts row stays in place as the legacy compatibility sample.
+func seedPluginAuthorizations() ([]fixtureStmt, error) {
+	return []fixtureStmt{{
+		sql: `INSERT INTO oj.plugin_authorizations
+			(id, user_id, platform, status, scope, expires_at, revoked_at, created_at)
+			VALUES ($1, $2, 'ATCODER', 'ACTIVE', 'oj.sync', $3, NULL, $4)`,
+		args: []any{"0192f0c4-7a3b-7c4d-8e9f-000000000b01", userAlice,
+			fixedNow.Add(24 * time.Hour), sh(2026, 10, 1, 9, 0, 0)},
+	}}, nil
 }
 
 type submissionRow struct {

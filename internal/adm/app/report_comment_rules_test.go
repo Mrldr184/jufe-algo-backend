@@ -3,7 +3,7 @@ package app
 import "testing"
 
 // TestCommentRuleTablesMatchFrozenStateOrder locks the typed state order, template budget,
-// placeholder vocabulary and per-section fallback of all 34 comment tables.
+// placeholder vocabulary and per-section fallback of all 31 comment tables.
 func TestCommentRuleTablesMatchFrozenStateOrder(t *testing.T) {
 	tplSeen := map[string]string{}
 	fallbackSeen := map[string]string{}
@@ -104,26 +104,17 @@ func TestCommentRuleTablesMatchFrozenStateOrder(t *testing.T) {
 		{"sync_activity", func(t *testing.T) {
 			assertCommentTable(t, "sync_activity", syncActivityStates, syncActivityRules, syncActivityFallback, tplSeen, fallbackSeen)
 		}},
-		{"export_activity", func(t *testing.T) {
-			assertCommentTable(t, "export_activity", exportActivityStates, exportActivityRules, exportActivityFallback, tplSeen, fallbackSeen)
-		}},
-		{"ops_actions", func(t *testing.T) {
-			assertCommentTable(t, "ops_actions", opsActionsStates, opsActionsRules, opsActionsFallback, tplSeen, fallbackSeen)
-		}},
-		{"source_health", func(t *testing.T) {
-			assertCommentTable(t, "source_health", sourceHealthStates, sourceHealthRules, sourceHealthFallback, tplSeen, fallbackSeen)
-		}},
 	}
 	for _, c := range cases {
 		t.Run(c.key, c.run)
 	}
-	if len(tplSeen) != 223 {
-		t.Fatalf("templates=%d, want 223", len(tplSeen))
+	if len(tplSeen) != 201 {
+		t.Fatalf("templates=%d, want 201", len(tplSeen))
 	}
-	if len(fallbackSeen) != 34 {
-		t.Fatalf("fallbacks=%d, want 34", len(fallbackSeen))
+	if len(fallbackSeen) != 31 {
+		t.Fatalf("fallbacks=%d, want 31", len(fallbackSeen))
 	}
-	if len(commentAllowedVars) != 74 {
-		t.Fatalf("vocabulary=%d, want 74", len(commentAllowedVars))
+	if len(commentAllowedVars) != 67 {
+		t.Fatalf("vocabulary=%d, want 67", len(commentAllowedVars))
 	}
 }

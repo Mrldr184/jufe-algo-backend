@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"jufe-algo/internal/ojcatalog"
 	"jufe-algo/internal/platform/problem"
 )
 
@@ -149,7 +150,7 @@ func ValidateOptions(o Options) error {
 		return ErrRangeInvalid()
 	}
 	for _, platform := range o.Platforms {
-		if !validPlatform(platform) {
+		if !ojcatalog.ValidCode(platform) {
 			return problem.ErrInvalid("platforms 含有不支持的平台。")
 		}
 	}
@@ -178,7 +179,7 @@ func NormalizeOptions(onlyAC bool, from, to *time.Time, platforms []string) (Opt
 		canonical := make([]string, 0, len(platforms))
 		for _, raw := range platforms {
 			value := strings.ToUpper(strings.TrimSpace(raw))
-			if !validPlatform(value) {
+			if !ojcatalog.ValidCode(value) {
 				return Options{}, problem.ErrInvalid("platforms 含有不支持的平台。")
 			}
 			if _, dup := seen[value]; dup {
@@ -194,18 +195,6 @@ func NormalizeOptions(onlyAC bool, from, to *time.Time, platforms []string) (Opt
 		return Options{}, err
 	}
 	return normalized, nil
-}
-
-// validPlatform accepts exactly the six stored platform values (《数据长什么样》). The
-// stored spelling is UPPER_SNAKE (the database CHECK), which is also the
-// OpenAPI Platform enum, so this table is the contract vocabulary itself.
-func validPlatform(value string) bool {
-	switch value {
-	case "CODEFORCES", "ATCODER", "NOWCODER", "LUOGU", "QOJ", "LEETCODE":
-		return true
-	default:
-		return false
-	}
 }
 
 // EnsureSupportedTarget rejects target types this build cannot resolve. All four

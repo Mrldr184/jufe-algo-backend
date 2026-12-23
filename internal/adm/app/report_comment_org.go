@@ -1,5 +1,7 @@
 package app
 
+import "jufe-algo/internal/ojcatalog"
+
 // ── 29. organization · 组织与名单概况 ────────────────────────────────
 
 type organizationState string
@@ -126,8 +128,6 @@ var ojBindingsStates = []ojBindingsState{ojBindingsNoEligible, ojBindingsNoBindi
 
 const ojBindingsFallback = "平台绑定覆盖出现暂未覆盖的数据组合，先以表内数字为准。"
 
-var ojBindingPlatformOrder = []string{"CODEFORCES", "ATCODER", "NOWCODER", "LUOGU", "QOJ", "LEETCODE"}
-
 type ojBindingsView struct {
 	ok        bool
 	eligible  int64
@@ -145,9 +145,10 @@ func ojBindingsViewFor(rc *reportContext) ojBindingsView {
 	for _, binding := range rc.facts.OJIState.Bindings {
 		byPlatform[binding.Platform] = binding.BoundMembers
 	}
-	values := make([]int64, 0, len(ojBindingPlatformOrder))
+	order := ojcatalog.Codes()
+	values := make([]int64, 0, len(order))
 	ok := rc.facts.IAM.EligibleMembers >= 0
-	for _, platform := range ojBindingPlatformOrder {
+	for _, platform := range order {
 		bound := byPlatform[platform]
 		if bound < 0 {
 			ok = false
@@ -176,7 +177,8 @@ var ojBindingsRules = []commentRule[ojBindingsState]{
 		return v.ok && v.eligible > 0 && v.positive == 1
 	}, tpl: "只有 {platform} 有绑定，{top} 位同学已连上，其他平台还在等。", vars: func(rc *reportContext) map[string]string {
 		v := ojBindingsViewFor(rc)
-		return map[string]string{"platform": platformLabel(ojBindingPlatformOrder[v.singleIdx]), "top": fmtCount(v.top)}
+		order := ojcatalog.Codes()
+		return map[string]string{"platform": ojcatalog.LabelFor(order[v.singleIdx]), "top": fmtCount(v.top)}
 	}},
 	{state: ojBindingsTopTie, when: func(rc *reportContext) bool {
 		v := ojBindingsViewFor(rc)
@@ -190,14 +192,16 @@ var ojBindingsRules = []commentRule[ojBindingsState]{
 		return v.ok && v.eligible > 0 && v.positive >= 2 && v.topCount == 1 && v.second > 0 && v.top >= 2*v.second
 	}, tpl: "{platform}是绑定大户，{top} 位成员已连上，是第二名的两倍以上。", vars: func(rc *reportContext) map[string]string {
 		v := ojBindingsViewFor(rc)
-		return map[string]string{"platform": platformLabel(ojBindingPlatformOrder[v.topIdx]), "top": fmtCount(v.top)}
+		order := ojcatalog.Codes()
+		return map[string]string{"platform": ojcatalog.LabelFor(order[v.topIdx]), "top": fmtCount(v.top)}
 	}},
 	{state: ojBindingsLead, when: func(rc *reportContext) bool {
 		v := ojBindingsViewFor(rc)
 		return v.ok && v.eligible > 0 && v.positive >= 2 && v.topCount == 1
 	}, tpl: "{platform}最受欢迎，{top} 位成员已连上，覆盖率 {share}。", vars: func(rc *reportContext) map[string]string {
 		v := ojBindingsViewFor(rc)
-		return map[string]string{"platform": platformLabel(ojBindingPlatformOrder[v.topIdx]), "top": fmtCount(v.top), "share": fmtPct(v.top, v.eligible)}
+		order := ojcatalog.Codes()
+		return map[string]string{"platform": ojcatalog.LabelFor(order[v.topIdx]), "top": fmtCount(v.top), "share": fmtPct(v.top, v.eligible)}
 	}},
 }
 

@@ -56,7 +56,7 @@ func newOJIBindingModule(database *db.DB, logger *slog.Logger, sessions *session
 	iamModule *iam.Module, purger app.DataPurger, pageIngest app.PluginSyncPageIngest,
 	ingest app.OJDIngest, enqueuer app.SyncEnqueuer,
 	aggregates app.ContestAggregateReader, auditWriter audit.Writer,
-	languageBackfillUntil time.Time) *oji.Module {
+	languageBackfillUntil time.Time, counts app.PlatformSubmissionCounter) *oji.Module {
 	return oji.New(oji.Deps{
 		DB:                          database,
 		Sessions:                    sessions,
@@ -65,6 +65,7 @@ func newOJIBindingModule(database *db.DB, logger *slog.Logger, sessions *session
 		Logger:                      logger,
 		Audit:                       auditWriter,
 		Purger:                      purger,
+		SubmissionCounts:            counts,
 		PageIngest:                  pageIngest,
 		PluginLanguageBackfillUntil: languageBackfillUntil,
 		Ingest:                      ingest,
@@ -92,7 +93,7 @@ func newOJIRuntime(database *db.DB, logger *slog.Logger, sessions *session.Manag
 	auditWriter audit.Writer, languageBackfillUntil time.Time) *ojiRuntime {
 	module := newOJIBindingModule(database, logger, sessions, iamModule, ojdataModule.Purger,
 		oji.OJDPluginPageIngest{Ingest: ojdataModule.Ingest}, ojdataModule.Ingest, enqueuer,
-		ojdataModule.ContestAggregates, auditWriter, languageBackfillUntil)
+		ojdataModule.ContestAggregates, auditWriter, languageBackfillUntil, ojdataModule.SubmissionCounts)
 	return &ojiRuntime{
 		module:     module,
 		jobState:   module.SyncJobs,

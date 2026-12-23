@@ -8,27 +8,30 @@ package oji_test
 import (
 	"testing"
 
+	"jufe-algo/internal/ojcatalog"
 	"jufe-algo/internal/oji"
 	"jufe-algo/internal/oji/app"
 )
 
-// serverScrapePlatforms is the 《用户与登录》 server-side list (slugs 洛谷/QOJ 仅插件).
-var serverScrapePlatforms = []string{"CODEFORCES", "NOWCODER", "LEETCODE"}
-
 // TestServerFetchersCoverEveryServerScrapePlatform asserts every server-scrapable
-// platform resolves to a fetcher and no plugin-only platform sneaks in.
+// platform in ojcatalog resolves to a fetcher and no plugin-only platform sneaks in.
 func TestServerFetchersCoverEveryServerScrapePlatform(t *testing.T) {
 	registry := app.NewFetcherRegistry(oji.ServerFetchers()...)
-	for _, platform := range serverScrapePlatforms {
-		if _, ok := registry.Lookup(platform); !ok {
-			t.Fatalf("platform %s has no server-side fetcher registered", platform)
+	serverPlatforms := make([]string, 0, 3)
+	for _, spec := range ojcatalog.All() {
+		if spec.Channel != ojcatalog.ChannelServer {
+			continue
+		}
+		serverPlatforms = append(serverPlatforms, spec.Code)
+		if _, ok := registry.Lookup(spec.Code); !ok {
+			t.Fatalf("platform %s has no server-side fetcher registered", spec.Code)
 		}
 	}
-	if len(registry) != len(serverScrapePlatforms) {
+	if len(registry) != len(serverPlatforms) {
 		t.Fatalf("registry size = %d, want %d (only %v)",
-			len(registry), len(serverScrapePlatforms), serverScrapePlatforms)
+			len(registry), len(serverPlatforms), serverPlatforms)
 	}
-	for _, pluginOnly := range []string{"LUOGU", "QOJ", "ATCODER"} {
+	for _, pluginOnly := range ojcatalog.PluginCodes() {
 		if _, ok := registry.Lookup(pluginOnly); ok {
 			t.Fatalf("plugin-only platform %s must not have a server-side fetcher", pluginOnly)
 		}

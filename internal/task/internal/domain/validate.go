@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"jufe-algo/internal/ojcatalog"
 	"jufe-algo/internal/ojkit"
 )
 
@@ -198,7 +199,7 @@ func validateProblemItem(in ItemInput, index int) (ItemDraft, error) {
 	if !ok {
 		return ItemDraft{}, Unprocessable("指定题必须选择平台")
 	}
-	if !ojkit.IsTaskProblemPlatform(platform) {
+	if !ojcatalog.SupportsTaskProblem(platform) {
 		return ItemDraft{}, Unprocessable("力扣没有完整提交记录，只能用于刷题量或手动项")
 	}
 	key, ok := ojkit.CanonicalKey(platform, in.ProblemKey)

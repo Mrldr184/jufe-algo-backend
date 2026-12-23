@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"jufe-algo/internal/ojcatalog"
 )
 
 func requireCommentState[S ~string](t *testing.T, label string, rules []commentRule[S], fallback string, rc *reportContext, want S) string {
@@ -162,7 +164,7 @@ func TestCommentBoundaryThresholds(t *testing.T) {
 
 		bind := func(eligible int64, values map[string]int64) *reportContext {
 			bindings := make([]OJIReportBinding, 0, len(values))
-			for _, platform := range ojBindingPlatformOrder {
+			for _, platform := range ojcatalog.Codes() {
 				if v, ok := values[platform]; ok {
 					bindings = append(bindings, OJIReportBinding{Platform: platform, BoundMembers: v})
 				}
@@ -176,13 +178,6 @@ func TestCommentBoundaryThresholds(t *testing.T) {
 	t.Run("inactive exactly half is SOME_INACTIVE", func(t *testing.T) {
 		rc := &reportContext{facts: reportFacts{Rank: OJDReportRanking{Members: append(commentMembersN(2, OJDReportMember{}), commentMembersN(2, OJDReportMember{Submits: 1})...)}}}
 		requireCommentState(t, "2 of 4 inactive", inactiveMembersRules, inactiveMembersFallback, rc, inactiveMembersSomeInactive)
-	})
-
-	t.Run("ops action exactly half is not dominant", func(t *testing.T) {
-		rc := &reportContext{facts: reportFacts{Ops: OpsReportData{Total: 100, Actions: []OpsActionReport{
-			{Action: "a", Value: 50}, {Action: "b", Value: 25}, {Action: "c", Value: 15}, {Action: "d", Value: 10},
-		}}}}
-		requireCommentState(t, "top 50 of 100", opsActionsRules, opsActionsFallback, rc, opsActionsActionLead)
 	})
 
 	t.Run("sync failure priority", func(t *testing.T) {

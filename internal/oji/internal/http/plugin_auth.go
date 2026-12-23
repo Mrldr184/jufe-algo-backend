@@ -23,7 +23,9 @@ import (
 	privateapi "jufe-algo/api/gen/go/private"
 	publicapi "jufe-algo/api/gen/go/public"
 	"jufe-algo/internal/oji/app"
+	"jufe-algo/internal/oji/internal/domain"
 	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/clock"
 )
 
 // PluginAuthUseCase is the narrow plugin surface this adapter needs.
@@ -41,11 +43,16 @@ type PluginAuthHandler struct {
 	sessions SessionReader
 	roles    RoleReader
 	auth     PluginAuthUseCase
+	clock    app.Clock
 }
 
 // NewPluginAuthHandler builds the handler from narrow ports.
-func NewPluginAuthHandler(sessions SessionReader, roles RoleReader, auth PluginAuthUseCase) *PluginAuthHandler {
-	return &PluginAuthHandler{sessions: sessions, roles: roles, auth: auth}
+func NewPluginAuthHandler(sessions SessionReader, roles RoleReader, auth PluginAuthUseCase,
+	clk app.Clock) *PluginAuthHandler {
+	if clk == nil {
+		clk = clock.System{}
+	}
+	return &PluginAuthHandler{sessions: sessions, roles: roles, auth: auth, clock: clk}
 }
 
 // principal resolves the caller from the session (same seam as the binding handler).
@@ -100,8 +107,9 @@ func (h *PluginAuthHandler) GetPluginAuthorizations(ctx context.Context,
 		return nil, err
 	}
 	items := make([]privateapi.PluginAuthorization, 0, len(rows))
+	now := h.clock.Now()
 	for _, row := range rows {
-		items = append(items, pluginAuthorizationJSON(row))
+		items = append(items, pluginAuthorizationJSON(row, now))
 	}
 	return privateapi.GetPluginAuthorizations200JSONResponse(
 		privateapi.PluginAuthorizationsResponse{Items: items}), nil
@@ -167,21 +175,23 @@ func (h *PluginAuthHandler) PostPluginToken(ctx context.Context,
 	}), nil
 }
 
-// pluginAuthorizationJSON maps one stored row onto the contract shape.
-func pluginAuthorizationJSON(row app.PluginAuthorization) privateapi.PluginAuthorization {
+// pluginAuthorizationJSON maps one stored row onto the contract shape. effective_status
+// is derived from the server clock with the same rule the overview and sync use.
+func pluginAuthorizationJSON(row app.PluginAuthorization, now time.Time) privateapi.PluginAuthorization {
 	createdAt := row.CreatedAt
 	return privateapi.PluginAuthorization{
-		Id:            openapi_types.UUID(mustUUID(row.ID)),
-		Platform:      privateapi.PluginPlatform(row.Platform),
-		Status:        privateapi.PluginAuthorizationStatus(row.Status),
-		Scope:         row.Scope,
-		ClientKind:    row.ClientKind,
-		ClientVersion: row.ClientVersion,
-		RiskVersion:   row.RiskVersion,
-		ExpiresAt:     row.ExpiresAt,
-		LastUsedAt:    row.LastUsedAt,
-		RevokedAt:     row.RevokedAt,
-		CreatedAt:     &createdAt,
+		Id:              openapi_types.UUID(mustUUID(row.ID)),
+		Platform:        privateapi.PluginPlatform(row.Platform),
+		Status:          privateapi.PluginAuthorizationStatus(row.Status),
+		EffectiveStatus: privateapi.PluginAuthorizationEffectiveStatus(domain.EffectiveAuthorizationStatus(row, now)),
+		Scope:           row.Scope,
+		ClientKind:      row.ClientKind,
+		ClientVersion:   row.ClientVersion,
+		RiskVersion:     row.RiskVersion,
+		ExpiresAt:       row.ExpiresAt,
+		LastUsedAt:      row.LastUsedAt,
+		RevokedAt:       row.RevokedAt,
+		CreatedAt:       &createdAt,
 	}
 }
 

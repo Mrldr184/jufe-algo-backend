@@ -21,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
 
+	"jufe-algo/internal/ojcatalog"
 	"jufe-algo/internal/oji/app"
 	"jufe-algo/internal/platform/tx"
 )
@@ -334,7 +335,7 @@ func ojiPeriodicSpecs(startupFetch bool) []periodicSpec {
 			id: "oji-calendar-cf-at", schedule: hourlyAtMinute{minute: ojiCalendarCFAtMinute},
 			queue: ojiSyncQueue, maxAttempts: ojiPeriodicAttempts, runOnStart: startupFetch,
 			newArgs: func() river.JobArgs {
-				return ojiCalendarArgs{Platforms: []string{"CODEFORCES", "ATCODER"}}
+				return ojiCalendarArgs{Platforms: []string{ojcatalog.CodeForces, ojcatalog.AtCoder}}
 			},
 		},
 		{
@@ -342,7 +343,7 @@ func ojiPeriodicSpecs(startupFetch bool) []periodicSpec {
 			schedule: everyNthHourAtMinute{hours: ojiCalendarLeetCodeHours, minute: ojiCalendarLeetCodeMinute},
 			queue:    ojiSyncQueue, maxAttempts: ojiPeriodicAttempts, runOnStart: startupFetch,
 			newArgs: func() river.JobArgs {
-				return ojiCalendarArgs{Platforms: []string{"LEETCODE"}}
+				return ojiCalendarArgs{Platforms: []string{ojcatalog.LeetCode}}
 			},
 		},
 	}

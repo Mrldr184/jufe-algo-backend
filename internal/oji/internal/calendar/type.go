@@ -20,15 +20,16 @@ import (
 	"strings"
 	"time"
 
+	"jufe-algo/internal/ojcatalog"
 	"jufe-algo/internal/platform/clock"
 )
 
 // Platform values are the ojdata.contest_calendar CHECK enum (《数据长什么样》) and the
 // OpenAPI Platform enum, so a fetched row can be persisted without a mapping.
 const (
-	PlatformCodeForces = "CODEFORCES"
-	PlatformAtCoder    = "ATCODER"
-	PlatformLeetCode   = "LEETCODE"
+	PlatformCodeForces = ojcatalog.CodeForces
+	PlatformAtCoder    = ojcatalog.AtCoder
+	PlatformLeetCode   = ojcatalog.LeetCode
 )
 
 // Contest is one platform calendar entry that has not been persisted yet.

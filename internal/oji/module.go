@@ -35,6 +35,9 @@ type Deps struct {
 	// Purger deletes the OJD datasets of a (user, platform) pair on unbind (《用户与登录》).
 	// Implemented by OJD's repo; OJI never touches the ojdata schema directly.
 	Purger app.DataPurger
+	// SubmissionCounts is OJD's read port for current per-platform submission counts
+	// (unified overview confirmation numbers). Nil is tolerated only in unit tests.
+	SubmissionCounts app.PlatformSubmissionCounter
 	// Enqueuer inserts the River job inside the caller's transaction (wired in
 	// cmd/server from *river.Client[pgx.Tx]; the domain never imports river).
 	Enqueuer app.SyncEnqueuer
@@ -124,6 +127,8 @@ type Module struct {
 	Purger *app.UserPurger
 	// Report is OJI's read-only period-report source port.
 	Report *app.ReportService
+	// Overview is the unified six-platform sync overview use case.
+	Overview *app.SyncOverviewService
 }
 
 // NewSyncJobService builds the sync-job use case (repos + optional River enqueuer).
@@ -138,13 +143,17 @@ func NewSyncJobService(database *db.DB, enqueuer app.SyncEnqueuer, logger *slog.
 
 // New builds the module: repos -> use cases -> HTTP adapters.
 func New(deps Deps) *Module {
-	accounts := ojirepo.NewAccountRepo(func(ctx context.Context) ojirepodb.DBTX {
+	clk := deps.Clock
+	if clk == nil {
+		clk = clock.System{}
+	}
+	accounts := ojirepo.NewAccountRepoWithClock(func(ctx context.Context) ojirepodb.DBTX {
 		return deps.DB.Querier(ctx)
-	})
+	}, clk)
 	// The pipeline is built FIRST: binding Create enqueues its first full sync through
 	// ServerSync.EnqueueBind (W7-R59); the composition root reuses this instance.
 	serverSync := NewServerSync(deps.DB, deps.Ingest, deps.Enqueuer, deps.Logger)
-	binding := app.NewService(accounts, deps.DB, clock.System{}, ids.New(clock.System{}),
+	binding := app.NewService(accounts, deps.DB, clk, ids.New(clk),
 		deps.Purger, serverSync, deps.Audit, deps.Logger)
 
 	jobs := NewSyncJobService(deps.DB, deps.Enqueuer, deps.Logger, deps.Users)
@@ -152,31 +161,22 @@ func New(deps Deps) *Module {
 	// deps.DB is the composition root's TxRunner (platform/db): CreateGrant and
 	// Exchange serialize on the (user, platform) advisory lock inside it.
 	pluginAuth := app.NewPluginAuthService(ojirepo.NewPluginRepo(deps.DB.Pool()), deps.DB,
-		clock.System{}, ids.New(clock.System{}), deps.Audit, deps.Logger)
+		clk, ids.New(clk), deps.Audit, deps.Logger)
 
 	syncRepo := ojirepo.NewPluginSyncRepo(deps.DB.Pool())
-	pluginSync := newPluginSyncService(deps, syncRepo)
+	pluginSync := newPluginSyncService(deps, syncRepo, clk)
+
+	overview := app.NewSyncOverviewService(ojirepo.NewOverviewRepo(deps.DB.Pool()), deps.SubmissionCounts, clk)
 
 	reader := app.NewReader(ojirepo.NewSyncStateReader(deps.DB.Pool()), accounts, accounts)
 
-	sources := deps.MatrixSources
-	if sources == nil {
-		sources = defaultMatrixSources()
-	}
-	ranks := deps.RankSources
-	if ranks == nil {
-		ranks = defaultRankSources()
-	}
-	clk := deps.Clock
-	if clk == nil {
-		clk = clock.System{}
-	}
+	sources, ranks := resolveMatrixSources(deps)
 	matrixService := app.NewMatrixService(deps.ContestAggregates, accounts, sources, ranks,
 		clk, deps.Logger)
 
-	bindingHandler := ojihttp.NewBindingHandler(deps.Sessions, deps.Roles, binding)
+	bindingHandler := ojihttp.NewBindingHandler(deps.Sessions, deps.Roles, binding, overview)
 	jobHandler := ojihttp.NewSyncJobHandler(deps.Sessions, deps.Roles, jobs)
-	pluginHandler := ojihttp.NewPluginAuthHandler(deps.Sessions, deps.Roles, pluginAuth)
+	pluginHandler := ojihttp.NewPluginAuthHandler(deps.Sessions, deps.Roles, pluginAuth, clk)
 	syncHandler := ojihttp.NewPluginSyncHandler(pluginSync)
 	matrixHandler := ojihttp.NewMatrixHandler(deps.Sessions, deps.Roles, matrixService)
 
@@ -195,15 +195,29 @@ func New(deps Deps) *Module {
 		Reader:                  reader,
 		Purger:                  app.NewUserPurger(accounts),
 		Report:                  app.NewReportService(ojirepo.NewReportRepo(func(ctx context.Context) ojirepodb.DBTX { return deps.DB.Querier(ctx) })),
+		Overview:                overview,
 	}
 }
 
 // newPluginSyncService wires the page-ingest backfill deadline into the plugin sync
 // service (zero keeps history backfill disabled).
-func newPluginSyncService(deps Deps, syncRepo *ojirepo.PluginSyncRepo) *app.PluginSyncService {
+func newPluginSyncService(deps Deps, syncRepo *ojirepo.PluginSyncRepo, clk clock.Clock) *app.PluginSyncService {
 	return app.NewPluginSyncService(syncRepo, syncRepo,
 		app.WithLanguageBackfillUntil(deps.PageIngest, deps.PluginLanguageBackfillUntil),
-		deps.DB, clock.System{}, ids.New(clock.System{}))
+		deps.DB, clk, ids.New(clk))
+}
+
+// resolveMatrixSources applies the default production sources when tests inject none.
+func resolveMatrixSources(deps Deps) (map[string]app.MatrixSource, map[string]app.RankSource) {
+	sources := deps.MatrixSources
+	if sources == nil {
+		sources = defaultMatrixSources()
+	}
+	ranks := deps.RankSources
+	if ranks == nil {
+		ranks = defaultRankSources()
+	}
+	return sources, ranks
 }
 
 // defaultMatrixSources builds the production external problem-list sources.

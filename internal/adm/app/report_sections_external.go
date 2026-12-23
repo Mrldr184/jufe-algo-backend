@@ -1,5 +1,7 @@
 package app
 
+import "jufe-algo/internal/ojcatalog"
+
 func buildTeamActivity(rc *reportContext) ReportSection {
 	cur, prev := rc.facts.Team, rc.facts.PrevTeam
 	metrics := []ReportMetric{
@@ -162,7 +164,7 @@ func buildOJIBindings(rc *reportContext) ReportSection {
 	for _, b := range rc.facts.OJIState.Bindings {
 		byPlatform[b.Platform] = b.BoundMembers
 	}
-	order := []string{"CODEFORCES", "ATCODER", "NOWCODER", "LUOGU", "QOJ", "LEETCODE"}
+	order := ojcatalog.Codes()
 	cols := []ReportTableColumn{
 		tableColumn("platform", "平台", AlignLeft), tableColumn("bound_members", "已绑定成员", AlignRight),
 		tableColumn("coverage", "绑定覆盖率", AlignRight),
@@ -170,7 +172,7 @@ func buildOJIBindings(rc *reportContext) ReportSection {
 	rows := make([]ReportTableRow, 0, len(order))
 	for _, platform := range order {
 		bound := byPlatform[platform]
-		rows = append(rows, ReportTableRow{Cells: []*string{cell(platformLabel(platform)), cellInt(bound), cellPercent(percentOrNil(bound, rc.facts.IAM.EligibleMembers))}})
+		rows = append(rows, ReportTableRow{Cells: []*string{cell(ojcatalog.LabelFor(platform)), cellInt(bound), cellPercent(percentOrNil(bound, rc.facts.IAM.EligibleMembers))}})
 	}
 	return tableSection("oj_bindings", "平台绑定覆盖", commentOJIBindings(rc), cols, rows)
 }
@@ -186,70 +188,4 @@ func buildSyncActivity(rc *reportContext) ReportSection {
 		countMetric("bindings_touched", "本期绑定/换绑", cur.BindingsTouched, prev.BindingsTouched),
 	}
 	return metricsSection("sync_activity", "同步作业", commentSyncActivity(rc), metrics)
-}
-
-func buildExportActivity(rc *reportContext) ReportSection {
-	cur, prev := rc.facts.Export, rc.facts.PrevExport
-	metrics := []ReportMetric{
-		countMetric("export_jobs_created", "本期导出作业", cur.JobsCreated, prev.JobsCreated),
-		countMetric("export_jobs_succeeded", "导出成功", cur.JobsSucceeded, prev.JobsSucceeded),
-		countMetric("export_jobs_failed", "导出失败", cur.JobsFailed, prev.JobsFailed),
-		countMetric("export_rows", "导出行数合计", cur.Rows, prev.Rows),
-		countMetric("export_bytes", "导出字节合计", cur.Bytes, prev.Bytes),
-	}
-	return metricsSection("export_activity", "导出作业", commentExportActivity(rc), metrics)
-}
-
-func buildOpsActions(rc *reportContext) ReportSection {
-	op := rc.facts.Ops
-	comment := commentOpsActions(rc)
-	if op.Total == 0 {
-		return emptySection("ops_actions", "操作日志分布", SectionKindBars, comment)
-	}
-	specs := make([]barSpec, 0, len(op.Actions)+1)
-	var shown int64
-	for _, a := range op.Actions {
-		specs = append(specs, barSpec{Key: "action:" + a.Action, Label: a.Action, Value: a.Value})
-		shown += a.Value
-	}
-	if other := op.Total - shown; other > 0 {
-		specs = append(specs, barSpec{Key: "__other__", Label: "其他", Value: other})
-	}
-	return barsSection("ops_actions", "操作日志分布", comment, specs, op.Total)
-}
-
-func healthStatusLabel(status string) string {
-	switch status {
-	case "ok":
-		return "正常"
-	case "stale":
-		return "停更"
-	case "unknown":
-		return "未知"
-	default:
-		return status
-	}
-}
-
-func buildSourceHealth(rc *reportContext) ReportSection {
-	health := rc.facts.OJIState.SourceHealth
-	comment := commentSourceHealth(rc)
-	if len(health) == 0 {
-		return emptySection("source_health", "上游数据源新鲜度", SectionKindTable, comment)
-	}
-	cols := []ReportTableColumn{
-		tableColumn("platform", "平台", AlignLeft), tableColumn("status", "状态", AlignLeft),
-		tableColumn("last_upstream_at", "最近上游时间", AlignLeft),
-		tableColumn("consecutive_empty", "连续空窗", AlignRight), tableColumn("consecutive_failed", "连续失败", AlignRight),
-	}
-	rows := make([]ReportTableRow, 0, len(health))
-	for _, h := range health {
-		var last *string
-		if h.LastUpstreamAt != nil {
-			last = cell(fmtDateTime(*h.LastUpstreamAt))
-		}
-		rows = append(rows, ReportTableRow{Cells: []*string{cell(h.Platform), cell(healthStatusLabel(h.Status)), last,
-			cellInt(h.ConsecutiveEmpty), cellInt(h.ConsecutiveFailed)}})
-	}
-	return tableSection("source_health", "上游数据源新鲜度", comment, cols, rows)
 }

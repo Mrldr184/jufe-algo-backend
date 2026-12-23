@@ -6,6 +6,7 @@ import (
 	"context"
 	"strings"
 
+	"jufe-algo/internal/ojcatalog"
 	"jufe-algo/internal/ojdata/internal/domain"
 	"jufe-algo/internal/platform/problem"
 )
@@ -47,7 +48,7 @@ func (s *SubmissionService) List(ctx context.Context, principal Principal, query
 		ACDetailAvailable:      true,
 		ExcludedPlatforms:      domain.ExcludedHistoryPlatforms(),
 	}
-	if strings.EqualFold(query.Platform, "LEETCODE") {
+	if ojcatalog.IsAggregateOnly(strings.ToUpper(strings.TrimSpace(query.Platform))) {
 		availability.SubmitHistoryAvailable = false
 	}
 	return items, hasMore, availability, nil

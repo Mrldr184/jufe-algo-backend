@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"jufe-algo/internal/ojcatalog"
 	"jufe-algo/internal/ojdata/app"
 )
 
@@ -550,11 +551,14 @@ func TestIngestPluginPageAcceptsAtCoderAndRejectsOtherServerPlatforms(t *testing
 	if got := repo.submissions["ATCODER|9001"]; got.Platform != "ATCODER" || got.ProblemKey != "abc372_c" || got.Verdict != "AC" {
 		t.Fatalf("atcoder stored = %+v", got)
 	}
-	for _, platform := range []string{"CODEFORCES", "NOWCODER", "LEETCODE"} {
-		if _, err := svc.IngestPluginPage(ctx, "user-1", platform, []app.PluginPageRecord{{
+	for _, spec := range ojcatalog.All() {
+		if spec.Channel == ojcatalog.ChannelPlugin {
+			continue
+		}
+		if _, err := svc.IngestPluginPage(ctx, "user-1", spec.Code, []app.PluginPageRecord{{
 			ExternalSubmitID: "x", ProblemKey: "1", Verdict: "AC", SubmittedAt: pageClock(0),
 		}}, time.Time{}); err == nil {
-			t.Fatalf("platform %s must still be rejected by plugin ingest", platform)
+			t.Fatalf("platform %s must still be rejected by plugin ingest", spec.Code)
 		}
 	}
 }
@@ -574,4 +578,37 @@ type legacyOnlyRepo struct{}
 func (legacyOnlyRepo) InsertSubmission(context.Context, string, app.NewSubmission) error { return nil }
 func (legacyOnlyRepo) InsertPlatformSnapshot(context.Context, string, app.AggregateStat) error {
 	return nil
+}
+
+// TestIngestPluginPageFollowsCatalogChannel drives plugin ingest from the catalogue:
+// ChannelPlugin platforms are accepted and normalized to their catalogue code; every
+// other platform is rejected before any write. A channel change in ojcatalog changes
+// both the expectation and the outcome without a separate business allowlist.
+func TestIngestPluginPageFollowsCatalogChannel(t *testing.T) {
+	ctx := context.Background()
+	for _, spec := range ojcatalog.All() {
+		t.Run(spec.Code, func(t *testing.T) {
+			svc, repo, _ := newPluginService()
+			accepted, err := svc.IngestPluginPage(ctx, "user-1", string(spec.Legacy), []app.PluginPageRecord{{
+				ExternalSubmitID: "catalog-1", ProblemKey: "#1001", Verdict: "AC", SubmittedAt: pageClock(0),
+			}}, time.Time{})
+			want := spec.Channel == ojcatalog.ChannelPlugin
+			if want {
+				if err != nil || accepted != 1 {
+					t.Fatalf("%s accepted=%d err=%v, want 1/nil", spec.Code, accepted, err)
+				}
+				got, ok := repo.submissions[spec.Code+"|catalog-1"]
+				if !ok || got.Platform != spec.Code {
+					t.Fatalf("%s stored submissions = %+v", spec.Code, repo.submissions)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("%s must be rejected because its catalogue channel is %s", spec.Code, spec.Channel)
+			}
+			if repo.submissionWrites != 0 || len(repo.submissions) != 0 {
+				t.Fatalf("%s rejected but wrote %d submissions", spec.Code, repo.submissionWrites)
+			}
+		})
+	}
 }

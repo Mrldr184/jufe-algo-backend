@@ -59,12 +59,6 @@ func (zeroReportSources) ReportCulture(context.Context, time.Time, time.Time, ti
 func (zeroReportSources) ReportBulletins(context.Context, time.Time, time.Time) (int64, error) {
 	return 0, nil
 }
-func (zeroReportSources) ReportExport(context.Context, time.Time, time.Time) (admapp.ExportReportData, error) {
-	return admapp.ExportReportData{}, nil
-}
-func (zeroReportSources) ReportOperations(context.Context, time.Time, time.Time) (admapp.OpsReportData, error) {
-	return admapp.OpsReportData{}, nil
-}
 
 type zeroTx struct{}
 
@@ -84,7 +78,7 @@ func TestGetPeriodReportAdminSuccessAndNoStore(t *testing.T) {
 	userID := "admin-report"
 	users := &fakeUsers{summaries: map[string]admapp.UserSummary{userID: {ID: userID, Username: "report_admin", Name: "管理员", Role: "ADMIN"}}}
 	sources := admapp.PeriodReportSources{IAM: zeroReportSources{}, ORG: zeroReportSources{}, Team: zeroReportSources{}, Task: zeroReportSources{},
-		OJD: zeroReportSources{}, OJI: zeroReportSources{}, Culture: zeroReportSources{}, Content: zeroReportSources{}, Export: zeroReportSources{}, Ops: zeroReportSources{}}
+		OJD: zeroReportSources{}, OJI: zeroReportSources{}, Culture: zeroReportSources{}, Content: zeroReportSources{}}
 	capture := &actorCaptureSources{}
 	sources.Task = capture
 	svc := admapp.NewPeriodReportService(clock.NewFixed(fixedNow), zeroTx{}, sources, nil)
@@ -114,7 +108,7 @@ func TestGetPeriodReportAllowsStaffRoles(t *testing.T) {
 			userID := "staff-report-" + role
 			users := &fakeUsers{summaries: map[string]admapp.UserSummary{userID: {ID: userID, Username: "report_staff", Name: "内容管理员", Role: role}}}
 			sources := admapp.PeriodReportSources{IAM: zeroReportSources{}, ORG: zeroReportSources{}, Team: zeroReportSources{}, Task: zeroReportSources{},
-				OJD: zeroReportSources{}, OJI: zeroReportSources{}, Culture: zeroReportSources{}, Content: zeroReportSources{}, Export: zeroReportSources{}, Ops: zeroReportSources{}}
+				OJD: zeroReportSources{}, OJI: zeroReportSources{}, Culture: zeroReportSources{}, Content: zeroReportSources{}}
 			svc := admapp.NewPeriodReportService(clock.NewFixed(fixedNow), zeroTx{}, sources, nil)
 			h := admhttp.NewPrivateHandler(nil, nil, users, &fakeSessions{id: userID}, clock.NewFixed(fixedNow), nil, svc)
 			response, err := h.GetPeriodReport(context.Background(), reportRequest())
@@ -144,8 +138,8 @@ func TestGetPeriodReportAllowsStaffRoles(t *testing.T) {
 			if err := json.Unmarshal(raw["sections"], &sections); err != nil {
 				t.Fatalf("%s: decode sections: %v", role, err)
 			}
-			if len(sections) != 33 {
-				t.Fatalf("%s: sections=%d, want 33", role, len(sections))
+			if len(sections) != 30 {
+				t.Fatalf("%s: sections=%d, want 30", role, len(sections))
 			}
 			for i, section := range sections {
 				note, ok := section["note"]

@@ -115,7 +115,9 @@ func TestIntegrationBoundPlatformsSQLPredicates(t *testing.T) {
 	seed := func(accountPlatforms []string, authorizations []boundAuthFixture) string {
 		user := uuid.NewString()
 		for _, platform := range accountPlatforms {
-			insertBoundAccount(t, ctx, pool, user, platform, "bound_"+platform)
+			// username 是 (platform, lower(username)) 全局唯一：每个用例独立 user，
+			// 用户名也必须带 user 后缀，否则跨用例的 QOJ/LUOGU 种子会撞唯一键。
+			insertBoundAccount(t, ctx, pool, user, platform, "bound_"+platform+"_"+user)
 		}
 		for _, auth := range authorizations {
 			insertPluginAuthorization(t, ctx, pool, user, auth.platform, auth.status, auth.expiresAt, auth.revokedAt)
@@ -131,8 +133,13 @@ func TestIntegrationBoundPlatformsSQLPredicates(t *testing.T) {
 		{"server account only", seed([]string{"CODEFORCES"}, nil), []string{"CODEFORCES"}},
 		{"live plugin authorization only is bound",
 			seed(nil, []boundAuthFixture{{"LUOGU", "ACTIVE", &future, nil}}), []string{"LUOGU"}},
-		{"union of account and authorization is sorted",
-			seed([]string{"QOJ"}, []boundAuthFixture{{"LUOGU", "ACTIVE", &future, nil}}), []string{"LUOGU", "QOJ"}},
+		{"legacy plugin account does not add bound next to a live authorization",
+			seed([]string{"QOJ"}, []boundAuthFixture{{"LUOGU", "ACTIVE", &future, nil}}), []string{"LUOGU"}},
+		{"plugin historical account alone is not bound",
+			seed([]string{"QOJ"}, nil), []string{}},
+		{"catalogue order for multiple live authorizations",
+			seed([]string{"CODEFORCES"}, []boundAuthFixture{{"QOJ", "ACTIVE", &future, nil}, {"LUOGU", "ACTIVE", &future, nil}}),
+			[]string{"CODEFORCES", "LUOGU", "QOJ"}},
 		{"pending authorization is not bound",
 			seed(nil, []boundAuthFixture{{"LUOGU", "PENDING", &future, nil}}), []string{}},
 		{"revoked authorization is not bound",

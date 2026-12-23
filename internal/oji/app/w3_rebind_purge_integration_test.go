@@ -81,7 +81,7 @@ func TestIntegrationRebindDifferentHandlePurgesOldFacts(t *testing.T) {
 	actorA := w3bStudent(w3bUserA)
 	actorB := w3bStudent(w3bUserB)
 	cfA := w3bCreate(t, env, actorA, "CODEFORCES", "w3r_old")
-	w3bCreate(t, env, actorA, "ATCODER", "w3r_at")
+	w3bSeedPluginAccount(t, env, w3bUserA, "ATCODER", "w3r_at")
 	w3bCreate(t, env, actorB, "CODEFORCES", "w3r_other")
 
 	cfContest := w3uSeedContest(t, env, "CODEFORCES")

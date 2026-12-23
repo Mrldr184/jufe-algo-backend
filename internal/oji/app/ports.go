@@ -50,11 +50,25 @@ type Repo interface {
 	// UserPlatformTaken reports whether the caller already bound this platform.
 	UserPlatformTaken(ctx context.Context, userID, platform string) (bool, error)
 	UpdateUsername(ctx context.Context, id, username string, boundAt time.Time) (Account, error)
+	// GetByUserPlatform loads the user's account row for one platform; a missing row is
+	// app.ErrAccountNotFound. Used by the platform-scoped unbind command.
+	GetByUserPlatform(ctx context.Context, userID, platform string) (Account, error)
 	EnsureSyncState(ctx context.Context, userID, platform, mode string) error
 	GetSyncState(ctx context.Context, userID, platform string) (SyncState, error)
+	// HasSyncState reports whether an orphan sync_states row exists for (user, platform).
+	HasSyncState(ctx context.Context, userID, platform string) (bool, error)
 	MarkPendingFullSync(ctx context.Context, userID, platform string) error
+	// LockPlatformSlot serialises unbind/rebind with plugin grant/exchange and page
+	// submission on the shared (user, platform) advisory lock key.
+	LockPlatformSlot(ctx context.Context, userID, platform string) error
+	// CountPluginAuthorizations counts the plugin authorization rows of one pair (404
+	// classification and audit detail of the platform-scoped unbind).
+	CountPluginAuthorizations(ctx context.Context, userID, platform string) (int64, error)
 	// Delete removes the binding and its sync_states row (unbind, 《用户与登录》).
 	Delete(ctx context.Context, account Account) error
+	// DeleteByUserPlatform removes the platform account and its sync_states row of one
+	// (user, platform) pair; absent rows are a no-op (pure-plugin unbind).
+	DeleteByUserPlatform(ctx context.Context, userID, platform string) error
 	// DeletePluginData removes the four plugin tables of one (user, platform) pair in
 	// the caller's transaction (unbind, 《用户与登录》) and reports how many authorization
 	// rows it removed (unbind audit detail).
@@ -114,3 +128,19 @@ var ErrBindingConflict = problem.ErrConflict(problem.AlreadyExists, "平台账�
 
 // ErrTeacherForbidden: teachers have no OJ binding (《用户与登录》).
 var ErrTeacherForbidden = problem.ErrForbidden("教师账号不绑定 OJ 账号。")
+
+// ErrPluginAccountBinding rejects direct account binding/rebinding for plugin-channel
+// platforms: their only valid binding is a live browser-plugin authorization.
+var ErrPluginAccountBinding = problem.ErrUnprocessable(
+	"该平台只通过浏览器插件同步，请到对应 OJ 页面点「连接 JUFE Algo」完成授权。")
+
+// ErrPlatformBindingNotFound is the 404 of the platform-scoped unbind command: the
+// user has no account, authorization or sync state for that platform.
+var ErrPlatformBindingNotFound = problem.ErrNotFound("该平台没有可解除的绑定。")
+
+// PlatformSubmissionCounter is OJD's read port: the user's current ojdata.submissions
+// row counts per platform (unbind confirmation numbers, same source as the purger).
+// A nil port is tolerated only in unit tests as all-zero.
+type PlatformSubmissionCounter interface {
+	PlatformSubmissionCounts(ctx context.Context, userID string) (map[string]int64, error)
+}

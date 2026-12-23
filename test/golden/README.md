@@ -47,7 +47,8 @@ testdata/achievements_{rules,signals,distribution}.json 放在 app 包旁。
 - 已知实现缺陷在 testdata/*.json 的 knownGaps 里保留规范期望并 skip 对应字段，
   缺陷清单见工作区 .tmp/w3/GOLDEN-REPORT.md（本目录不掩盖红项）。
 - 种子只写事实（ADR-029）：`ojdata.submissions` + `ojdata.platform_snapshots` +
-  `oj.platform_accounts`（`bound` 的唯一来源）。`TestMain` 执行整条迁移链，因此
+  OJI 绑定事实（SERVER 渠道的 `oj.platform_accounts`，PLUGIN 渠道的 ACTIVE、未撤销、未过期
+  `oj.plugin_authorizations`；插件历史账号行本身不绑定）。`TestMain` 执行整条迁移链，因此
   golden 库与生产 schema 一致（含两个只读视图）。
 - `derivation_test.go` 在不需要数据库的情况下复核 testdata 的代数关系；它不能替代
   `-update` 禁令——期望值仍按 [testdata/NOTES.md](testdata/NOTES.md) 手算。

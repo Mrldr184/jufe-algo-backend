@@ -18,7 +18,7 @@
 - `v_platform_totals`：逐平台 `solved`（distinct AC 题）/ `ac_submits`（AC 行数）/
   `submits`（全部行数）；力扣行再按 `greatest` 夹取保证 `solved <= ac_submits <= submits`；
 - `v_solved_problems`：逐题最早 AC（任务判定/成就/导出用）；
-- `bound` 由 OJI 的绑定关系（`oj.platform_accounts`）判定，**不是**「有没有汇总行」。
+- `bound` 由 OJI 的有效绑定规则判定，**不是**「有没有汇总行」：SERVER 渠道（CF/NC/LEETCODE）有 `oj.platform_accounts` 行即绑定；PLUGIN 渠道（AT/洛谷/QOJ）必须有 ACTIVE、未撤销、未过期的 `oj.plugin_authorizations`（scope `oj.sync`）才算，历史账号行只展示不产生 bound。
 
 ## 1. 用户与数据（fixture_test.go）
 
@@ -55,8 +55,8 @@ alice 的原始事实（Asia/Shanghai）：
 total_submits=30)`，视图夹取后仍是 12/12/30。**没有力扣流水、也没有力扣日汇总表**。
 按 08 §1：CAREER 已解决题数 = 9（非力扣 distinct AC）+ 12（力扣 acTotal）= **21**。
 
-绑定的平台（`oj.platform_accounts`）：alice = CF/AT/NC/LEETCODE；dave = LEETCODE。
-洛谷/QOJ 未绑定，因此分平台三数为 null（不是 0）。
+Alice 的平台账号行（`oj.platform_accounts`）：CF/AT/NC/LEETCODE；其中 AT 的历史账号行不单独产生绑定，另有一条 ACTIVE、未撤销、未过期、scope `oj.sync` 的 ATCODER `oj.plugin_authorizations` 作为插件有效绑定。Dave = LEETCODE 账号。
+有效绑定：alice = CF/AT/NC/LEETCODE；dave = LEETCODE。洛谷/QOJ 未绑定，因此分平台三数为 null（不是 0）。
 
 「bob 的 18 条历史 AC」与 judy/frank/gina/hank/ivan 的历史行都写成 2025-06 的
 **提交流水**（不是已删除的 solved 表行）：日期早于 365 天班级序列（2025-12-09 起）
@@ -107,13 +107,13 @@ AC（distinct 题目）：
 
 ## 4. 分平台（platforms.json）
 
-顺序 = ojkit.Platforms()：CF / AT / NC / Luogu / QOJ / LeetCode。
+顺序 = ojcatalog.Codes()：CF / AT / NC / Luogu / QOJ / LeetCode。
 字段是 `solved` / `ac_submits` / `submits`（三数）与 `observed_at`（只有快照平台有值），
 快照平台另有 24h 增量三元组 `previous_observed_at` / `previous_solved` / `delta_24h`。
 
 - CF 7/7/10（七道题全 AC 一次、共 10 行）；AT 1/1/1；NC 1/1/1。
-- `bound` 来自绑定：CF/AT/NC/LEETCODE = true；Luogu/QOJ = false → 三数 **null**
-  （不是 0，未绑定 ≠ 零贡献）。
+- `bound` 来自有效绑定：CF/NC/LEETCODE 由 SERVER 账号行，AT 由 ACTIVE、未撤销、未过期的插件授权；Luogu/QOJ = false → 三数 **null**
+  （不是 0，未绑定 ≠ 零贡献）。Alice 的 AT 历史账号行与有效授权同时存在只算一次绑定。
 - `observed_at`：只有 LEETCODE 有快照（固定时钟 = 2026-12-08T04:00Z）；其余 null。
 - LeetCode 12/12/30，`submit_history_available=false`、`daily_ac_available=false`
   （力扣没有流水与日 AC 明细，用 availability 说明而不是画 0）。

@@ -15,6 +15,7 @@ import (
 	"context"
 	"time"
 
+	"jufe-algo/internal/ojcatalog"
 	"jufe-algo/internal/platform/problem"
 )
 
@@ -76,7 +77,7 @@ type ClassSummary struct {
 
 // CompleteStreamAvailability is the availability of a complete-stream-only series.
 func CompleteStreamAvailability() DailyAvailability {
-	return DailyAvailability{IncludesAggregateOnly: false, ExcludedPlatforms: []string{"LEETCODE"}}
+	return DailyAvailability{IncludesAggregateOnly: false, ExcludedPlatforms: ojcatalog.AggregateOnlyCodes()}
 }
 
 // ZeroFillDailySeries builds exactly `days` points ending at `end` (Shanghai date),

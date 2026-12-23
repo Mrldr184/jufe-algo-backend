@@ -15,8 +15,6 @@ import (
 	"jufe-algo/internal/platform/problem"
 )
 
-const pluginAuthorizationActive = "ACTIVE"
-
 // PluginSyncService owns the plugin sync session/runs/pages state machine.
 type PluginSyncService struct {
 	store  PluginSyncStore
@@ -280,10 +278,23 @@ func (s *PluginSyncService) authorizeSession(ctx context.Context, token, session
 	if session.ID != sessionID {
 		return PluginSyncSession{}, ErrPluginSyncSessionNotFound
 	}
-	if !session.ExpiresAt.After(s.clock.Now()) {
+	now := s.clock.Now()
+	if !session.ExpiresAt.After(now) {
 		return PluginSyncSession{}, ErrPluginSyncSessionInvalid
 	}
 	if requireActive && session.Status != domain.PluginSyncSessionActive {
+		return PluginSyncSession{}, ErrPluginSyncSessionInvalid
+	}
+	// A session token is only as live as the authorization that minted it: revoking or
+	// expiring the authorization must fail closed even before the 30-minute TTL sweep.
+	auth, err := s.auth.GetByID(ctx, session.AuthorizationID)
+	if err != nil {
+		if errors.Is(err, ErrPluginAuthorizationNotFound) {
+			return PluginSyncSession{}, ErrPluginSyncSessionInvalid
+		}
+		return PluginSyncSession{}, err
+	}
+	if !auth.Syncable(now) {
 		return PluginSyncSession{}, ErrPluginSyncSessionInvalid
 	}
 	return session, nil
