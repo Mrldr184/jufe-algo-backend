@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"jufe-algo/internal/ojcatalog"
 	"jufe-algo/internal/ojkit"
 )
 
@@ -18,36 +19,33 @@ import (
 // state, 《测试怎么做》). Never use time.Local: servers may run anywhere.
 var Shanghai = time.FixedZone("Asia/Shanghai", 8*60*60)
 
-// Platforms is the stable platform order used by the per-platform response.
-func Platforms() []ojkit.Platform { return ojkit.Platforms() }
+// Platforms is the stable platform order used by the per-platform response (from ojcatalog).
+func Platforms() []ojkit.Platform {
+	specs := ojcatalog.All()
+	out := make([]ojkit.Platform, 0, len(specs))
+	for _, spec := range specs {
+		out = append(out, spec.Legacy)
+	}
+	return out
+}
 
 // DBPlatform maps an ojkit platform to the stored enum (UPPER_SNAKE, 《数据长什么样》).
 func DBPlatform(p ojkit.Platform) string {
-	switch p {
-	case ojkit.CodeForces:
-		return "CODEFORCES"
-	case ojkit.AtCoder:
-		return "ATCODER"
-	case ojkit.NowCoder:
-		return "NOWCODER"
-	case ojkit.LuoGu:
-		return "LUOGU"
-	case ojkit.QOJ:
-		return "QOJ"
-	case ojkit.LeetCode:
-		return "LEETCODE"
+	for _, spec := range ojcatalog.All() {
+		if spec.Legacy == p {
+			return spec.Code
+		}
 	}
 	return ""
 }
 
 // OJPlatform maps a stored enum back to the ojkit platform.
 func OJPlatform(code string) (ojkit.Platform, bool) {
-	for _, p := range ojkit.Platforms() {
-		if DBPlatform(p) == strings.ToUpper(strings.TrimSpace(code)) {
-			return p, true
-		}
+	spec, ok := ojcatalog.ByCode(strings.ToUpper(strings.TrimSpace(code)))
+	if !ok {
+		return "", false
 	}
-	return "", false
+	return spec.Legacy, true
 }
 
 // IsAggregateOnly reports platforms without a submission stream (currently only
@@ -68,9 +66,9 @@ func SnapshotBaselineCutoff(now time.Time) time.Time { return now.Add(-SnapshotD
 // ExcludedHistoryPlatforms lists platforms that never contribute submission rows.
 func ExcludedHistoryPlatforms() []string {
 	out := make([]string, 0, 1)
-	for _, p := range ojkit.Platforms() {
-		if IsAggregateOnly(p) {
-			out = append(out, DBPlatform(p))
+	for _, spec := range ojcatalog.All() {
+		if IsAggregateOnly(spec.Legacy) {
+			out = append(out, spec.Code)
 		}
 	}
 	return out

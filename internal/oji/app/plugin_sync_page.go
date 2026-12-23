@@ -18,7 +18,8 @@ import (
 
 // SubmitPage handles one page. Duplicate pages return accepted=0 and do not advance.
 func (s *PluginSyncService) SubmitPage(ctx context.Context, in SubmitPluginSyncPageInput) (PluginSyncPageResult, error) {
-	if _, err := s.authorizeSession(ctx, in.Token, in.SessionID, true); err != nil {
+	preflight, err := s.authorizeSession(ctx, in.Token, in.SessionID, true)
+	if err != nil {
 		return PluginSyncPageResult{}, err
 	}
 	if err := validateSubmitPluginSyncPage(in); err != nil {
@@ -30,7 +31,15 @@ func (s *PluginSyncService) SubmitPage(ctx context.Context, in SubmitPluginSyncP
 	}
 	var result PluginSyncPageResult
 	var termination *pageTermination
-	err := s.tx.WithTx(ctx, func(txCtx context.Context) error {
+	err = s.tx.WithTx(ctx, func(txCtx context.Context) error {
+		// Serialise against unbind/revoke on the same (user, platform) slot, then
+		// re-authenticate under the lock before any page fact is written.
+		if err := s.store.LockSlot(txCtx, preflight.UserID, preflight.Platform); err != nil {
+			return err
+		}
+		if _, err := s.authorizeSession(txCtx, in.Token, in.SessionID, true); err != nil {
+			return err
+		}
 		session, decision, inner := s.submitPageInTx(txCtx, in, digest, &result)
 		if inner != nil {
 			return inner

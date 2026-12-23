@@ -619,6 +619,7 @@ func DomainOf(relPath string) string {
 // is a reviewed design decision, and TestG2Violation* prove the gate still bites for
 // anything outside the set.
 var SharedPurePackages = map[string]bool{
+	"ojcatalog": true, // six platforms: canonical order, channel, username rule, plugin limits
 	"ojkit":     true, // platform enum / problem-key canonicalisation / link parsing (《代码怎么组织》)
 	"studentid": true, // 7<->10 位学号归一与校验，IAM 与 ORG 共用（Q1 裁决抽包）
 }

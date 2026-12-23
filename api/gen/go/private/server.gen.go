@@ -463,6 +463,93 @@ func (e HeatmapMode) Valid() bool {
 	}
 }
 
+// Defines values for OjBindingState.
+const (
+	AUTHEXPIRED   OjBindingState = "AUTH_EXPIRED"
+	AUTHPENDING   OjBindingState = "AUTH_PENDING"
+	AUTHREVOKED   OjBindingState = "AUTH_REVOKED"
+	BOUND         OjBindingState = "BOUND"
+	LEGACYACCOUNT OjBindingState = "LEGACY_ACCOUNT"
+	UNBOUND       OjBindingState = "UNBOUND"
+)
+
+// Valid indicates whether the value is a known member of the OjBindingState enum.
+func (e OjBindingState) Valid() bool {
+	switch e {
+	case AUTHEXPIRED:
+		return true
+	case AUTHPENDING:
+		return true
+	case AUTHREVOKED:
+		return true
+	case BOUND:
+		return true
+	case LEGACYACCOUNT:
+		return true
+	case UNBOUND:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OjSyncAction.
+const (
+	BINDACCOUNT         OjSyncAction = "BIND_ACCOUNT"
+	MANAGEAUTHORIZATION OjSyncAction = "MANAGE_AUTHORIZATION"
+	PLUGINGUIDE         OjSyncAction = "PLUGIN_GUIDE"
+	REBINDACCOUNT       OjSyncAction = "REBIND_ACCOUNT"
+	UNBIND              OjSyncAction = "UNBIND"
+	VIEWSYNC            OjSyncAction = "VIEW_SYNC"
+)
+
+// Valid indicates whether the value is a known member of the OjSyncAction enum.
+func (e OjSyncAction) Valid() bool {
+	switch e {
+	case BINDACCOUNT:
+		return true
+	case MANAGEAUTHORIZATION:
+		return true
+	case PLUGINGUIDE:
+		return true
+	case REBINDACCOUNT:
+		return true
+	case UNBIND:
+		return true
+	case VIEWSYNC:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OjSyncStatus.
+const (
+	OjSyncStatusFAILED    OjSyncStatus = "FAILED"
+	OjSyncStatusNEVER     OjSyncStatus = "NEVER"
+	OjSyncStatusQUEUED    OjSyncStatus = "QUEUED"
+	OjSyncStatusRUNNING   OjSyncStatus = "RUNNING"
+	OjSyncStatusSUCCEEDED OjSyncStatus = "SUCCEEDED"
+)
+
+// Valid indicates whether the value is a known member of the OjSyncStatus enum.
+func (e OjSyncStatus) Valid() bool {
+	switch e {
+	case OjSyncStatusFAILED:
+		return true
+	case OjSyncStatusNEVER:
+		return true
+	case OjSyncStatusQUEUED:
+		return true
+	case OjSyncStatusRUNNING:
+		return true
+	case OjSyncStatusSUCCEEDED:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PeriodReportKind.
 const (
 	PeriodReportKindMONTH PeriodReportKind = "MONTH"
@@ -505,6 +592,30 @@ func (e Platform) Valid() bool {
 	case PlatformNOWCODER:
 		return true
 	case PlatformQOJ:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PluginAuthorizationEffectiveStatus.
+const (
+	PluginAuthorizationEffectiveStatusACTIVE  PluginAuthorizationEffectiveStatus = "ACTIVE"
+	PluginAuthorizationEffectiveStatusEXPIRED PluginAuthorizationEffectiveStatus = "EXPIRED"
+	PluginAuthorizationEffectiveStatusPENDING PluginAuthorizationEffectiveStatus = "PENDING"
+	PluginAuthorizationEffectiveStatusREVOKED PluginAuthorizationEffectiveStatus = "REVOKED"
+)
+
+// Valid indicates whether the value is a known member of the PluginAuthorizationEffectiveStatus enum.
+func (e PluginAuthorizationEffectiveStatus) Valid() bool {
+	switch e {
+	case PluginAuthorizationEffectiveStatusACTIVE:
+		return true
+	case PluginAuthorizationEffectiveStatusEXPIRED:
+		return true
+	case PluginAuthorizationEffectiveStatusPENDING:
+		return true
+	case PluginAuthorizationEffectiveStatusREVOKED:
 		return true
 	default:
 		return false
@@ -2888,6 +2999,104 @@ type OJAccountPatchRequest struct {
 	Username string `json:"username"`
 }
 
+// OjBindingState 平台有效绑定状态（服务端派生）。UNBOUND=未绑定；BOUND=有效绑定；AUTH_PENDING=待完成授权；
+// AUTH_EXPIRED=授权已过期；AUTH_REVOKED=授权已撤销；LEGACY_ACCOUNT=仅历史账号（不可用于同步）。
+//
+// Example: BOUND
+type OjBindingState string
+
+// OjSyncAccount 绑定账号摘要（不含同步态与版本号）。
+type OjSyncAccount struct {
+	BoundAt  time.Time          `json:"bound_at"`
+	Id       openapi_types.UUID `json:"id"`
+	Username string             `json:"username"`
+}
+
+// OjSyncAction 概览行为后端按展示顺序算出的可用动作。VIEW_SYNC=查看同步详情；MANAGE_AUTHORIZATION=管理/撤销插件授权；UNBIND=解绑；REBIND_ACCOUNT=换绑服务端账号；BIND_ACCOUNT=绑定服务端账号；PLUGIN_GUIDE=查看插件绑定引导。
+//
+// Example: VIEW_SYNC
+type OjSyncAction string
+
+// OjSyncOverview 当前用户的统一 OJ 同步总览（恒 6 行，顺序与 platform 目录一致）。
+type OjSyncOverview struct {
+	// BoundCount 严格等于 items 中 bound=true 的条数。
+	BoundCount int `json:"bound_count"`
+
+	// GeneratedAt 生成该视图的服务端时钟。
+	GeneratedAt time.Time        `json:"generated_at"`
+	Items       []OjSyncPlatform `json:"items"`
+
+	// TotalCount 恒等于 items 的条数（6）。
+	TotalCount int `json:"total_count"`
+}
+
+// OjSyncPlatform 单个平台的统一视图（只读事实 + 后端计算的可用动作）。
+type OjSyncPlatform struct {
+	// Account 账号行最小摘要；无账号行时为 null。插件渠道仅在存在历史账号行时返回（含 LEGACY_ACCOUNT），永不伪造用户名。
+	Account *OjSyncAccount `json:"account"`
+
+	// Actions 后端按展示顺序算好的可用动作；前端不再按平台/渠道补按钮。
+	Actions []OjSyncAction `json:"actions"`
+
+	// Authorization 仅插件渠道的代表授权（生效中的优先，否则最新一条）；无授权行为 null。
+	Authorization *PluginAuthorization `json:"authorization"`
+
+	// BindingState 平台有效绑定状态（服务端派生）。UNBOUND=未绑定；BOUND=有效绑定；AUTH_PENDING=待完成授权；
+	// AUTH_EXPIRED=授权已过期；AUTH_REVOKED=授权已撤销；LEGACY_ACCOUNT=仅历史账号（不可用于同步）。
+	//
+	//
+	// Example: BOUND
+	BindingState OjBindingState `json:"binding_state"`
+
+	// Bound 有效绑定：SERVER 渠道有账号行；PLUGIN 渠道仅生效中的插件授权（历史账号不算）。
+	Bound bool `json:"bound"`
+
+	// Channel 同步模式（oj.sync_states.mode CHECK）。SERVER=服务端抓取（CF/NowCoder/LEETCODE）；PLUGIN=浏览器插件同步（LUOGU/QOJ/ATCODER）。
+	//
+	// Example: SERVER
+	Channel SyncMode `json:"channel"`
+
+	// FailureCode 仅 sync.status=FAILED 时非空（服务端失败码或插件终态原因）；合并手动作业可缺省。
+	FailureCode *string `json:"failure_code"`
+
+	// FailureMessage 服务端既有脱敏错误人话；插件通常为 null。
+	FailureMessage *string `json:"failure_message"`
+
+	// Platform OJ 平台（《数据长什么样》 / ADR-018 的 6 平台；力扣只支持中国站 leetcode.cn）。数据库侧为 ojdata.*.platform CHECK 枚举。
+	//
+	// Example: CODEFORCES
+	Platform Platform `json:"platform"`
+
+	// SubmissionCount 该平台在 ojdata.submissions 的当前条数（解绑确认数字）。
+	SubmissionCount int `json:"submission_count"`
+
+	// Sync 服务端抓取与插件同步归一后的最近同步摘要。
+	Sync OjSyncSummary `json:"sync"`
+}
+
+// OjSyncStatus 统一同步摘要的最近状态（概览派生值）。NEVER=尚未同步；QUEUED=排队中；RUNNING=同步中；SUCCEEDED=上次成功；FAILED=上次失败。
+//
+// Example: SUCCEEDED
+type OjSyncStatus string
+
+// OjSyncSummary 服务端抓取与插件同步归一后的最近同步摘要。
+type OjSyncSummary struct {
+	LastAttemptAt  *time.Time `json:"last_attempt_at"`
+	LastFinishedAt *time.Time `json:"last_finished_at"`
+	LastSuccessAt  *time.Time `json:"last_success_at"`
+
+	// NeedsRebind 仅 SERVER 渠道有意义；永久失败后为 true，提示换绑。
+	NeedsRebind bool `json:"needs_rebind"`
+
+	// PendingFullSync 仅 SERVER 渠道有意义；PLUGIN 恒 false。
+	PendingFullSync bool `json:"pending_full_sync"`
+
+	// Status 统一同步摘要的最近状态（概览派生值）。NEVER=尚未同步；QUEUED=排队中；RUNNING=同步中；SUCCEEDED=上次成功；FAILED=上次失败。
+	//
+	// Example: SUCCEEDED
+	Status OjSyncStatus `json:"status"`
+}
+
 // OperationLog 操作日志行（ops.operation_logs）。actor_name 是操作时姓名快照（删号/改名后不变）；
 // detail 已脱敏（禁止密码/token/Cookie/请求体正文，ADR-009）；审计行保留 1 年、不物理删除（《数据长什么样》）。
 type OperationLog struct {
@@ -3133,12 +3342,17 @@ type PlatformStatisticsList struct {
 
 // PluginAuthorization 插件授权记录（**不含任何凭据**）。
 type PluginAuthorization struct {
-	ClientKind    *string            `json:"client_kind"`
-	ClientVersion *string            `json:"client_version"`
-	CreatedAt     *time.Time         `json:"created_at,omitempty"`
-	ExpiresAt     *time.Time         `json:"expires_at"`
-	Id            openapi_types.UUID `json:"id"`
-	LastUsedAt    *time.Time         `json:"last_used_at"`
+	ClientKind    *string    `json:"client_kind"`
+	ClientVersion *string    `json:"client_version"`
+	CreatedAt     *time.Time `json:"created_at,omitempty"`
+
+	// EffectiveStatus 插件授权的服务端派生状态（由后端时钟计算，不是库内原值）。ACTIVE=可同步；PENDING=待完成授权；EXPIRED=已过期；REVOKED=已撤销。界面状态只看此字段。
+	//
+	// Example: ACTIVE
+	EffectiveStatus PluginAuthorizationEffectiveStatus `json:"effective_status"`
+	ExpiresAt       *time.Time                         `json:"expires_at"`
+	Id              openapi_types.UUID                 `json:"id"`
+	LastUsedAt      *time.Time                         `json:"last_used_at"`
 
 	// Platform 支持浏览器插件同步的平台（oj.plugin_authorizations.platform CHECK；洛谷/QOJ/AtCoder，均不走服务端抓取）。平台词表按设计可增长，新增平台不算破坏性变更。
 	//
@@ -3174,6 +3388,11 @@ type PluginAuthorizationCreateRequest struct {
 	// RiskVersion 用户确认过的风险协议版本（用于审计；与当前版本不一致时要求重新授权）。
 	RiskVersion *string `json:"risk_version,omitempty"`
 }
+
+// PluginAuthorizationEffectiveStatus 插件授权的服务端派生状态（由后端时钟计算，不是库内原值）。ACTIVE=可同步；PENDING=待完成授权；EXPIRED=已过期；REVOKED=已撤销。界面状态只看此字段。
+//
+// Example: ACTIVE
+type PluginAuthorizationEffectiveStatus string
 
 // PluginAuthorizationGrant 授权码发放结果。claim_code 只在本响应出现一次，禁止记录/示例化。
 type PluginAuthorizationGrant struct {
@@ -5379,6 +5598,12 @@ type PatchOJAccountParams struct {
 	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
 }
 
+// DeleteOjPlatformBindingParams defines parameters for DeleteOjPlatformBinding.
+type DeleteOjPlatformBindingParams struct {
+	// XCSRFToken CSRF 双提交令牌；值来自 GET /api/auth/session 返回的 csrf_token，Cookie 认证的不安全方法必填。
+	XCSRFToken CsrfToken `json:"X-CSRF-Token"`
+}
+
 // GetOperationLogsParams defines parameters for GetOperationLogs.
 type GetOperationLogsParams struct {
 	// Limit 页大小，取值 1..100，默认 20。
@@ -6088,6 +6313,12 @@ type ServerInterface interface {
 	// GetOJAccountSyncState 同步状态
 	// (GET /api/oj-accounts/{id}/sync-state)
 	GetOJAccountSyncState(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
+	// DeleteOjPlatformBinding 按平台解除绑定
+	// (DELETE /api/oj/bindings/{platform})
+	DeleteOjPlatformBinding(w http.ResponseWriter, r *http.Request, platform Platform, params DeleteOjPlatformBindingParams)
+	// GetOjSyncOverview 统一 OJ 同步总览
+	// (GET /api/oj/sync-overview)
+	GetOjSyncOverview(w http.ResponseWriter, r *http.Request)
 	// GetOperationLogs 操作日志查询（管理员）
 	// (GET /api/operation-logs)
 	GetOperationLogs(w http.ResponseWriter, r *http.Request, params GetOperationLogsParams)
@@ -8893,6 +9124,74 @@ func (siw *ServerInterfaceWrapper) GetOJAccountSyncState(w http.ResponseWriter, 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetOJAccountSyncState(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteOjPlatformBinding operation middleware
+func (siw *ServerInterfaceWrapper) DeleteOjPlatformBinding(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "platform" -------------
+	var platform Platform
+
+	err = runtime.BindStyledParameterWithOptions("simple", "platform", r.PathValue("platform"), &platform, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "platform", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteOjPlatformBindingParams
+
+	headers := r.Header
+
+	// ------------- Required header parameter "X-CSRF-Token" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("X-CSRF-Token")]; found {
+		var XCSRFToken CsrfToken
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-CSRF-Token", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "X-CSRF-Token", valueList[0], &XCSRFToken, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-CSRF-Token", Err: err})
+			return
+		}
+
+		params.XCSRFToken = XCSRFToken
+
+	} else {
+		err := fmt.Errorf("Header parameter X-CSRF-Token is required, but not found")
+		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-CSRF-Token", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteOjPlatformBinding(w, r, platform, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetOjSyncOverview operation middleware
+func (siw *ServerInterfaceWrapper) GetOjSyncOverview(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetOjSyncOverview(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -12068,6 +12367,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/oj-accounts/{id}", wrapper.DeleteOJAccount)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/oj-accounts/{id}", wrapper.PatchOJAccount)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/oj-accounts/{id}/sync-state", wrapper.GetOJAccountSyncState)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/oj/sync-overview", wrapper.GetOjSyncOverview)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/oj/bindings/{platform}", wrapper.DeleteOjPlatformBinding)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/sync-jobs", wrapper.GetSyncJobs)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/sync-jobs", wrapper.PostSyncJob)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/sync-jobs/{id}", wrapper.GetSyncJob)
@@ -17142,6 +17443,140 @@ func (response GetOJAccountSyncState404ApplicationProblemPlusJSONResponse) Visit
 	}
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteOjPlatformBindingRequestObject struct {
+	Platform Platform `json:"platform"`
+	Params   DeleteOjPlatformBindingParams
+}
+
+type DeleteOjPlatformBindingResponseObject interface {
+	VisitDeleteOjPlatformBindingResponse(w http.ResponseWriter) error
+}
+
+type DeleteOjPlatformBinding204Response struct {
+}
+
+func (response DeleteOjPlatformBinding204Response) VisitDeleteOjPlatformBindingResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteOjPlatformBinding400ApplicationProblemPlusJSONResponse struct {
+	BadRequestApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteOjPlatformBinding400ApplicationProblemPlusJSONResponse) VisitDeleteOjPlatformBindingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.BadRequestApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteOjPlatformBinding401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteOjPlatformBinding401ApplicationProblemPlusJSONResponse) VisitDeleteOjPlatformBindingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteOjPlatformBinding403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteOjPlatformBinding403ApplicationProblemPlusJSONResponse) VisitDeleteOjPlatformBindingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteOjPlatformBinding404ApplicationProblemPlusJSONResponse struct {
+	NotFoundApplicationProblemPlusJSONResponse
+}
+
+func (response DeleteOjPlatformBinding404ApplicationProblemPlusJSONResponse) VisitDeleteOjPlatformBindingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.NotFoundApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOjSyncOverviewRequestObject struct {
+}
+
+type GetOjSyncOverviewResponseObject interface {
+	VisitGetOjSyncOverviewResponse(w http.ResponseWriter) error
+}
+
+type GetOjSyncOverview200JSONResponse OjSyncOverview
+
+func (response GetOjSyncOverview200JSONResponse) VisitGetOjSyncOverviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOjSyncOverview401ApplicationProblemPlusJSONResponse struct {
+	UnauthenticatedApplicationProblemPlusJSONResponse
+}
+
+func (response GetOjSyncOverview401ApplicationProblemPlusJSONResponse) VisitGetOjSyncOverviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.UnauthenticatedApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetOjSyncOverview403ApplicationProblemPlusJSONResponse struct {
+	ForbiddenApplicationProblemPlusJSONResponse
+}
+
+func (response GetOjSyncOverview403ApplicationProblemPlusJSONResponse) VisitGetOjSyncOverviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ForbiddenApplicationProblemPlusJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -22481,6 +22916,12 @@ type StrictServerInterface interface {
 	// GetOJAccountSyncState 同步状态
 	// (GET /api/oj-accounts/{id}/sync-state)
 	GetOJAccountSyncState(ctx context.Context, request GetOJAccountSyncStateRequestObject) (GetOJAccountSyncStateResponseObject, error)
+	// DeleteOjPlatformBinding 按平台解除绑定
+	// (DELETE /api/oj/bindings/{platform})
+	DeleteOjPlatformBinding(ctx context.Context, request DeleteOjPlatformBindingRequestObject) (DeleteOjPlatformBindingResponseObject, error)
+	// GetOjSyncOverview 统一 OJ 同步总览
+	// (GET /api/oj/sync-overview)
+	GetOjSyncOverview(ctx context.Context, request GetOjSyncOverviewRequestObject) (GetOjSyncOverviewResponseObject, error)
 	// GetOperationLogs 操作日志查询（管理员）
 	// (GET /api/operation-logs)
 	GetOperationLogs(ctx context.Context, request GetOperationLogsRequestObject) (GetOperationLogsResponseObject, error)
@@ -24223,6 +24664,57 @@ func (sh *strictHandler) GetOJAccountSyncState(w http.ResponseWriter, r *http.Re
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetOJAccountSyncStateResponseObject); ok {
 		if err := validResponse.VisitGetOJAccountSyncStateResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteOjPlatformBinding operation middleware
+func (sh *strictHandler) DeleteOjPlatformBinding(w http.ResponseWriter, r *http.Request, platform Platform, params DeleteOjPlatformBindingParams) {
+	var request DeleteOjPlatformBindingRequestObject
+
+	request.Platform = platform
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteOjPlatformBinding(ctx, request.(DeleteOjPlatformBindingRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteOjPlatformBinding")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteOjPlatformBindingResponseObject); ok {
+		if err := validResponse.VisitDeleteOjPlatformBindingResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetOjSyncOverview operation middleware
+func (sh *strictHandler) GetOjSyncOverview(w http.ResponseWriter, r *http.Request) {
+	var request GetOjSyncOverviewRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetOjSyncOverview(ctx, request.(GetOjSyncOverviewRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetOjSyncOverview")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetOjSyncOverviewResponseObject); ok {
+		if err := validResponse.VisitGetOjSyncOverviewResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

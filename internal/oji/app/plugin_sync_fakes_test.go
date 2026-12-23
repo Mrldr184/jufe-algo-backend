@@ -41,6 +41,8 @@ func receiptKey(runID string, restart, page int) string {
 	return fmt.Sprintf("%s|%d|%d", runID, restart, page)
 }
 
+func (s *fakeSyncStore) LockSlot(context.Context, string, string) error { return nil }
+
 func (s *fakeSyncStore) InsertSession(_ context.Context, in app.PluginSyncSession) (app.PluginSyncSession, bool, error) {
 	for _, existing := range s.sessions {
 		if existing.AuthorizationID == in.AuthorizationID && existing.RequestIDHash == in.RequestIDHash {
@@ -273,6 +275,13 @@ type fakeSyncAuth struct {
 }
 
 func (a *fakeSyncAuth) ByTokenHash(context.Context, string) (app.PluginAuthorization, error) {
+	if a.err != nil {
+		return app.PluginAuthorization{}, a.err
+	}
+	return a.row, nil
+}
+
+func (a *fakeSyncAuth) GetByID(context.Context, string) (app.PluginAuthorization, error) {
 	if a.err != nil {
 		return app.PluginAuthorization{}, a.err
 	}

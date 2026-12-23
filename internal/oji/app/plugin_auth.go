@@ -18,38 +18,9 @@ import (
 	"jufe-algo/internal/platform/problem"
 )
 
-// PluginAuthorization is one oj.plugin_authorizations row (no plaintext fields).
-type PluginAuthorization struct {
-	ID            string
-	UserID        string
-	Platform      string
-	Status        string
-	Scope         string
-	ClientKind    *string
-	ClientVersion *string
-	RiskVersion   *string
-	CodeHash      string
-	ClaimCodeHash string
-	Challenge     string
-	CodeExpiresAt *time.Time
-	ClaimedAt     *time.Time
-	ConsumedAt    *time.Time
-	ExpiresAt     *time.Time
-	RevokedAt     *time.Time
-	LastUsedAt    *time.Time
-	CreatedAt     time.Time
-}
-
-// Syncable reports whether the authorization currently grants a usable device
-// token: ACTIVE, not revoked, and not expired (《数据从哪里来》: the token lives 90
-// days). It is the rule the plugin sync start applies, so an authorization that
-// can no longer start a sync cannot keep its platform bound either.
-func (a PluginAuthorization) Syncable(now time.Time) bool {
-	if a.Status != pluginAuthorizationActive || a.RevokedAt != nil {
-		return false
-	}
-	return a.ExpiresAt != nil && a.ExpiresAt.After(now)
-}
+// PluginAuthorization is the domain row type; the app layer aliases it so existing
+// call sites keep working while the pure effective-status rule lives in one place.
+type PluginAuthorization = domain.PluginAuthorization
 
 // PluginStore is the persistence port for plugin authorizations (tx-aware via ctx).
 type PluginStore interface {
@@ -76,6 +47,10 @@ type PluginStore interface {
 	Activate(ctx context.Context, codeHash, userID, platform, tokenHash, clientKind, clientVersion string,
 		expiresAt time.Time) (PluginAuthorization, error)
 	ByTokenHash(ctx context.Context, tokenHash string) (PluginAuthorization, error)
+	// TerminateSyncByAuthorization closes the authorization's in-flight sync work in
+	// the caller's transaction: ACTIVE sessions become TERMINATED and their RUNNING runs
+	// become TERMINATED with completion_reason=revoked, finished_at=at.
+	TerminateSyncByAuthorization(ctx context.Context, authorizationID string, at time.Time) error
 }
 
 // Plugin errors (problem+json; handler层直接交错误编码器).
@@ -234,7 +209,10 @@ func (s *PluginAuthService) List(ctx context.Context, actor authz.Principal) ([]
 	return s.store.ListByUser(ctx, actor.UserID)
 }
 
-// Revoke flips the authorization to REVOKED (fail-closed).
+// Revoke flips the authorization to REVOKED (fail-closed) in ONE transaction with
+// closing its in-flight sync work: ACTIVE sessions are terminated and their RUNNING runs
+// finish as TERMINATED/revoked so the overview never shows a revoked authorization as
+// still syncing.
 //
 // Idempotent: revoking an already-revoked authorization of the caller still
 // answers 204 and leaves the first revoked_at untouched
@@ -243,7 +221,29 @@ func (s *PluginAuthService) Revoke(ctx context.Context, actor authz.Principal, i
 	if actor.UserID == "" {
 		return problem.ErrUnauthenticated("请先登录。")
 	}
-	row, err := s.store.Revoke(ctx, id, actor.UserID)
+	now := s.clock.Now()
+	var row PluginAuthorization
+	err := s.tx.WithTx(ctx, func(txCtx context.Context) error {
+		existing, err := s.store.GetByID(txCtx, id)
+		if err != nil {
+			return err
+		}
+		if existing.UserID != actor.UserID {
+			return ErrPluginAuthorizationNotFound
+		}
+		if err := s.store.LockSlot(txCtx, existing.UserID, existing.Platform); err != nil {
+			return err
+		}
+		revoked, err := s.store.Revoke(txCtx, id, actor.UserID)
+		if err != nil {
+			return err
+		}
+		if err := s.store.TerminateSyncByAuthorization(txCtx, revoked.ID, now); err != nil {
+			return err
+		}
+		row = revoked
+		return nil
+	})
 	if err != nil {
 		return err
 	}
@@ -378,8 +378,7 @@ func (s *PluginAuthService) Authenticate(ctx context.Context, token string) (Plu
 	if err != nil {
 		return PluginAuthorization{}, err
 	}
-	now := s.clock.Now()
-	if row.Status != "ACTIVE" || row.RevokedAt != nil || (row.ExpiresAt != nil && row.ExpiresAt.Before(now)) {
+	if domain.EffectiveAuthorizationStatus(row, s.clock.Now()) != domain.AuthStatusActive {
 		return PluginAuthorization{}, ErrPluginTokenInvalid
 	}
 	return row, nil

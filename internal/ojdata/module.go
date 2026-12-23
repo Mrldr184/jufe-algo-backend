@@ -74,6 +74,9 @@ type Module struct {
 	// Purger is the narrow same-transaction port OJI uses on unbind/rebind
 	// (《用户与登录》). It is the repo implementation, not an HTTP surface.
 	Purger app.PlatformDataPurger
+	// SubmissionCounts is OJI's cross-domain read port for current per-platform
+	// submission counts (overview confirmation numbers, 《用户与登录》).
+	SubmissionCounts *app.SubmissionCountService
 	// TeamStats is GET /api/teams/{id}/statistics.
 	TeamStats *TeamStatsOJDHandler
 	// ClassStats is GET /api/classes/{id}/statistics.
@@ -134,7 +137,8 @@ func New(deps Deps) *Module {
 		Submissions: submissions, Statistics: statistics, Ingest: ingest, Resolve: resolve,
 		Rankings: rankings, Contests: contests, ContestWriter: contestWriter,
 		ContestAggregates: contestAggregates, AchievementSink: achievements,
-		TaskJudge: store, UserPurger: store, Report: app.NewReportService(repo.NewReportRepo(deps.Pool))}
+		TaskJudge: store, UserPurger: store, Report: app.NewReportService(repo.NewReportRepo(deps.Pool)),
+		SubmissionCounts: app.NewSubmissionCountService(store)}
 }
 
 // idAdapter adapts platform/ids to the narrow app port.

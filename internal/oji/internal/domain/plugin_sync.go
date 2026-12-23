@@ -17,21 +17,6 @@ import (
 	"jufe-algo/internal/platform/problem"
 )
 
-// 平台硬上限（《数据从哪里来》 / OpenAPI PluginSyncLimits）。
-const (
-	PluginLuoguPerPage    = 20
-	PluginLuoguMaxPages   = 500
-	PluginLuoguMaxRecords = 10000
-
-	PluginQOJPerPage    = 100
-	PluginQOJMaxPages   = 200
-	PluginQOJMaxRecords = 20000
-
-	PluginAtCoderPerPage    = 100
-	PluginAtCoderMaxPages   = 2000
-	PluginAtCoderMaxRecords = 200000
-)
-
 const (
 	// PluginSyncAbandonedGrace 是无进展会话可被新 start 替换前的等待时间。
 	PluginSyncAbandonedGrace = 2 * time.Minute

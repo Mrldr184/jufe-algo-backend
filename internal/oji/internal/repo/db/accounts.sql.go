@@ -61,6 +61,22 @@ func (q *Queries) DeletePlatformAccount(ctx context.Context, id uuid.UUID) error
 	return err
 }
 
+const deletePlatformAccountByUserPlatform = `-- name: DeletePlatformAccountByUserPlatform :exec
+DELETE FROM oj.platform_accounts
+WHERE user_id = $1::uuid AND platform = $2::text
+`
+
+type DeletePlatformAccountByUserPlatformParams struct {
+	UserID   uuid.UUID `json:"user_id"`
+	Platform string    `json:"platform"`
+}
+
+// 按平台解绑（《用户与登录》）：同事务内先删 sync_states 与本行；纯插件无账号行时是 no-op。
+func (q *Queries) DeletePlatformAccountByUserPlatform(ctx context.Context, arg DeletePlatformAccountByUserPlatformParams) error {
+	_, err := q.db.Exec(ctx, deletePlatformAccountByUserPlatform, arg.UserID, arg.Platform)
+	return err
+}
+
 const deleteSyncState = `-- name: DeleteSyncState :exec
 DELETE FROM oj.sync_states
 WHERE user_id = $1::uuid AND platform = $2::text

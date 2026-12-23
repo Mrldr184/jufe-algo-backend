@@ -74,17 +74,29 @@ func TestBoundPlatformsCountsSyncablePluginAuthorization(t *testing.T) {
 			accounts: []app.Account{{Platform: "CODEFORCES"}}, want: []string{"CODEFORCES"},
 		},
 		{
-			name:           "same platform from both sources appears once",
+			name:           "legacy plugin account plus live authorization is bound once",
 			accounts:       []app.Account{{Platform: "LUOGU"}},
 			authorizations: []app.PluginAuthorization{live}, want: []string{"LUOGU"},
 		},
 		{
-			name:           "union is sorted by platform",
-			accounts:       []app.Account{{Platform: "QOJ"}},
-			authorizations: []app.PluginAuthorization{live}, want: []string{"LUOGU", "QOJ"},
+			name:     "legacy plugin account without live authorization is not bound",
+			accounts: []app.Account{{Platform: "LUOGU"}}, want: []string{},
 		},
 		{
-			name:           "two plugin platforms are sorted",
+			name:     "plugin platform server-style account row alone is not bound",
+			accounts: []app.Account{{Platform: "QOJ"}}, want: []string{},
+		},
+		{
+			name:     "server platform never derives bound from plugin-style facts",
+			accounts: []app.Account{{Platform: "ATCODER"}}, want: []string{},
+		},
+		{
+			name:           "result follows canonical catalogue order",
+			accounts:       []app.Account{{Platform: "QOJ"}, {Platform: "CODEFORCES"}},
+			authorizations: []app.PluginAuthorization{live, qojLive}, want: []string{"CODEFORCES", "LUOGU", "QOJ"},
+		},
+		{
+			name:           "two plugin platforms in catalogue order",
 			authorizations: []app.PluginAuthorization{qojLive, live}, want: []string{"LUOGU", "QOJ"},
 		},
 		{

@@ -221,3 +221,29 @@ PluginSyncSessionStatus:
   description: 插件同步会话状态（会话表由插件同步作业维护，PG 30min TTL；不进 oj schema 的 CHECK，属运行态）。已过期的 ACTIVE 在创建重放响应中按 TERMINATED 暴露。
   enum: [ACTIVE, DONE, TERMINATED]
   example: ACTIVE
+
+PluginAuthorizationEffectiveStatus:
+  type: string
+  description: 插件授权的服务端派生状态（由后端时钟计算，不是库内原值）。ACTIVE=可同步；PENDING=待完成授权；EXPIRED=已过期；REVOKED=已撤销。界面状态只看此字段。
+  enum: [ACTIVE, PENDING, EXPIRED, REVOKED]
+  example: ACTIVE
+
+OjBindingState:
+  type: string
+  description: |
+    平台有效绑定状态（服务端派生）。UNBOUND=未绑定；BOUND=有效绑定；AUTH_PENDING=待完成授权；
+    AUTH_EXPIRED=授权已过期；AUTH_REVOKED=授权已撤销；LEGACY_ACCOUNT=仅历史账号（不可用于同步）。
+  enum: [UNBOUND, BOUND, AUTH_PENDING, AUTH_EXPIRED, AUTH_REVOKED, LEGACY_ACCOUNT]
+  example: BOUND
+
+OjSyncStatus:
+  type: string
+  description: 统一同步摘要的最近状态（概览派生值）。NEVER=尚未同步；QUEUED=排队中；RUNNING=同步中；SUCCEEDED=上次成功；FAILED=上次失败。
+  enum: [NEVER, QUEUED, RUNNING, SUCCEEDED, FAILED]
+  example: SUCCEEDED
+
+OjSyncAction:
+  type: string
+  description: 概览行为后端按展示顺序算出的可用动作。VIEW_SYNC=查看同步详情；MANAGE_AUTHORIZATION=管理/撤销插件授权；UNBIND=解绑；REBIND_ACCOUNT=换绑服务端账号；BIND_ACCOUNT=绑定服务端账号；PLUGIN_GUIDE=查看插件绑定引导。
+  enum: [VIEW_SYNC, MANAGE_AUTHORIZATION, UNBIND, REBIND_ACCOUNT, BIND_ACCOUNT, PLUGIN_GUIDE]
+  example: VIEW_SYNC

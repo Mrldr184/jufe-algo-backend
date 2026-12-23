@@ -107,6 +107,10 @@ paths:
     $ref: './private.yaml#/paths/~1api~1oj-accounts~1{id}'
   /api/oj-accounts/{id}/sync-state:
     $ref: './private.yaml#/paths/~1api~1oj-accounts~1{id}~1sync-state'
+  /api/oj/sync-overview:
+    $ref: './private.yaml#/paths/~1api~1oj~1sync-overview'
+  /api/oj/bindings/{platform}:
+    $ref: './private.yaml#/paths/~1api~1oj~1bindings~1{platform}'
   /api/sync-jobs:
     $ref: './private.yaml#/paths/~1api~1sync-jobs'
   /api/sync-jobs/{id}:

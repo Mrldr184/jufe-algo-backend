@@ -54,10 +54,14 @@ func (p probeBindings) Unbind(context.Context, authz.Principal, string) error {
 	return app.ErrAccountNotFound
 }
 
+func (p probeBindings) UnbindPlatform(context.Context, authz.Principal, string) error {
+	return app.ErrAccountNotFound
+}
+
 func TestW3CSyncStateAccountIDMatchesBindingID(t *testing.T) {
 	handler := NewBindingHandler(probeSessions{userID: probeUserID}, probeRoles{}, probeBindings{
 		state: app.SyncState{UserID: probeUserID, Platform: "LUOGU", Mode: "PLUGIN", Status: "IDLE"},
-	})
+	}, nil, nil)
 	response, err := handler.GetOJAccountSyncState(context.Background(),
 		privateapi.GetOJAccountSyncStateRequestObject{Id: uuid.MustParse(probeAccountID)})
 	if err != nil {

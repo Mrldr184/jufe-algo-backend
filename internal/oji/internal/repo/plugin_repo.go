@@ -108,6 +108,27 @@ func (r *PluginRepo) Revoke(ctx context.Context, id, userID string) (app.PluginA
 	return pluginFromRow(row), nil
 }
 
+// TerminateSyncByAuthorization closes the in-flight sync work of one authorization
+// on the ambient transaction: ACTIVE sessions become TERMINATED and RUNNING runs become
+// TERMINATED with completion_reason=revoked. Idempotent (guards restrict the updates to
+// ACTIVE/RUNNING rows) and called by PluginAuthService.Revoke under the slot lock.
+func (r *PluginRepo) TerminateSyncByAuthorization(ctx context.Context, authorizationID string, at time.Time) error {
+	queries := r.queriesFor(ctx)
+	params := ojirepo.TerminatePluginSyncSessionsByAuthorizationParams{
+		AuthorizationID: uuidValue(authorizationID), NowAt: at.UTC(),
+	}
+	if err := queries.TerminatePluginSyncSessionsByAuthorization(ctx, params); err != nil {
+		return fmt.Errorf("oji: terminate plugin sync sessions by authorization: %w", err)
+	}
+	if err := queries.TerminatePluginSyncRunsByAuthorization(ctx,
+		ojirepo.TerminatePluginSyncRunsByAuthorizationParams{
+			AuthorizationID: uuidValue(authorizationID), NowAt: at.UTC(),
+		}); err != nil {
+		return fmt.Errorf("oji: terminate plugin sync runs by authorization: %w", err)
+	}
+	return nil
+}
+
 // ActiveExists reports whether the caller already holds a live device token for
 // the platform. Contract private.yaml#postPluginAuthorization: a second grant for
 // the same platform answers 409 until the ACTIVE one is revoked (《数据从哪里来》).
