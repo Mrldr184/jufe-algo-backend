@@ -58,7 +58,7 @@
       "url": "https://codeforces.com/contest/1000"
     }
   ],
-  "last": null,
+  "last": "",
   "next": null,
   "prev": null,
   "self": "/api/contest-calendar?from=2026-12-01T00%3A00%3A00Z&limit=50&to=2026-12-10T00%3A00%3A00Z"

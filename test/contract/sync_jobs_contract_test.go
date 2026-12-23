@@ -28,7 +28,7 @@ const syncJobsPageExample = `{
   "first": "/api/sync-jobs?limit=20",
   "prev": null,
   "next": "/api/sync-jobs?cursor=ZXhwaXJlZC1uZXh0&limit=20&user=%E5%BC%A0%E4%B8%89",
-  "last": null
+  "last": ""
 }`
 
 func TestSyncJobsQueryContractDeclaresUserFilter(t *testing.T) {

@@ -329,9 +329,9 @@ func AssertProblem(t Reporter, doc *openapi3.T, operationID string, status int, 
 var pageMembers = []string{"items", "self", "first", "prev", "next", "last"}
 
 // CheckPage validates a cursor Page body: all six members present, items is an
-// array, self/first are non-empty strings, prev/next/last are a non-empty string
-// or null (last is null when a forward-only keyset cannot name the last page),
-// and no total member (offset pagination banned).
+// array, self/first are non-empty strings, prev/next are a non-empty string or
+// null, last is always a string (empty string when a forward-only keyset cannot
+// locate the last page; never null), and no total member (offset pagination banned).
 func CheckPage(operationID string, body []byte) error {
 	value, err := decodeJSON(body)
 	if err != nil {
@@ -356,7 +356,7 @@ func CheckPage(operationID string, body []byte) error {
 			return fmt.Errorf("operationId=%s: page.%s = %v (%T), want a non-empty URL string; body: %s", operationID, member, object[member], object[member], snippet(body))
 		}
 	}
-	for _, member := range []string{"prev", "next", "last"} {
+	for _, member := range []string{"prev", "next"} {
 		value := object[member]
 		if value == nil {
 			continue
@@ -364,6 +364,15 @@ func CheckPage(operationID string, body []byte) error {
 		text, ok := value.(string)
 		if !ok || text == "" {
 			return fmt.Errorf("operationId=%s: page.%s = %v (%T), want a non-empty URL string or null; body: %s", operationID, member, value, value, snippet(body))
+		}
+	}
+	if last, ok := object["last"].(string); !ok {
+		return fmt.Errorf("operationId=%s: page.last = %v (%T), want a string (empty string when the last page is unknown; never null); body: %s", operationID, object["last"], object["last"], snippet(body))
+	} else if last != "" {
+		// A non-empty last must be a same-origin relative page URL, not a bare
+		// cursor or a placeholder; the empty string is the only "unknown" value.
+		if !strings.HasPrefix(last, "/") {
+			return fmt.Errorf("operationId=%s: page.last = %q, want a relative page URL or the empty string when unknown", operationID, last)
 		}
 	}
 	if _, present := object["total"]; present {

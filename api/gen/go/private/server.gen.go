@@ -1627,10 +1627,10 @@ type BroadcastsPage struct {
 	First string               `json:"first"`
 	Items []BroadcastInboxItem `json:"items"`
 
-	// Last 末页 URL；后端无法确定末页位置（仅前向游标的列表）时为 null。
+	// Last 末页 URL；能确定真实末页时返回真实末页 URL（如排行榜），仅前向游标无法确定时返回空字符串 ""（不能当 URL，不得拿 first/self/current 冒充）。
 	//
 	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
-	Last *string `json:"last"`
+	Last string `json:"last"`
 
 	// Next 下一页 URL；末页为 null。
 	//
@@ -1725,10 +1725,10 @@ type BulletinsPage struct {
 	First string             `json:"first"`
 	Items []BulletinListItem `json:"items"`
 
-	// Last 末页 URL；后端无法确定末页位置（仅前向游标的列表）时为 null。
+	// Last 末页 URL；能确定真实末页时返回真实末页 URL（如排行榜），仅前向游标无法确定时返回空字符串 ""（不能当 URL，不得拿 first/self/current 冒充）。
 	//
 	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
-	Last *string `json:"last"`
+	Last string `json:"last"`
 
 	// Next 下一页 URL；末页为 null。
 	//
@@ -1930,10 +1930,10 @@ type ClassesPage struct {
 	First string  `json:"first"`
 	Items []Class `json:"items"`
 
-	// Last 末页 URL；后端无法确定末页位置（仅前向游标的列表）时为 null。
+	// Last 末页 URL；能确定真实末页时返回真实末页 URL（如排行榜），仅前向游标无法确定时返回空字符串 ""（不能当 URL，不得拿 first/self/current 冒充）。
 	//
 	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
-	Last *string `json:"last"`
+	Last string `json:"last"`
 
 	// Next 下一页 URL；末页为 null。
 	//
@@ -1989,13 +1989,13 @@ type Contest struct {
 	Url        *string   `json:"url,omitempty"`
 }
 
-// ContestCalendarPage 赛历页（keyset 游标）。前向 keyset 游标：prev/last 恒为 null，next 保留全部筛选并在末页为 null。
+// ContestCalendarPage 赛历页（keyset 游标）。前向 keyset 游标：prev 为 null、last 为空字符串 ""（不能当 URL），next 保留全部筛选并在末页为 null。
 type ContestCalendarPage struct {
 	First string          `json:"first"`
 	Items []CalendarEntry `json:"items"`
 
-	// Last 末页 URL；前向 keyset 无法确定末页位置，恒为 null（不用 first/self 冒充）。
-	Last *string `json:"last"`
+	// Last 末页 URL；前向 keyset 无法确定末页位置，恒为空字符串 ""（不能当 URL，不用 first/self/current 冒充）。
+	Last string  `json:"last"`
 	Next *string `json:"next"`
 	Prev *string `json:"prev"`
 	Self string  `json:"self"`
@@ -2045,13 +2045,13 @@ type ContestPhase string
 // Example: ALL
 type ContestScope string
 
-// ContestsPage 参赛记录页。前向 keyset 游标：prev/last 恒为 null，next 保留全部筛选并在末页为 null。
+// ContestsPage 参赛记录页。前向 keyset 游标：prev 为 null、last 为空字符串 ""（不能当 URL），next 保留全部筛选并在末页为 null。
 type ContestsPage struct {
 	First string    `json:"first"`
 	Items []Contest `json:"items"`
 
-	// Last 末页 URL；前向 keyset 无法确定末页位置，恒为 null（不用 first/self 冒充）。
-	Last *string `json:"last"`
+	// Last 末页 URL；前向 keyset 无法确定末页位置，恒为空字符串 ""（不能当 URL，不用 first/self/current 冒充）。
+	Last string  `json:"last"`
 	Next *string `json:"next"`
 	Prev *string `json:"prev"`
 	Self string  `json:"self"`
@@ -2106,10 +2106,10 @@ type ConversationsPage struct {
 	First string                `json:"first"`
 	Items []ConversationSummary `json:"items"`
 
-	// Last 末页 URL；后端无法确定末页位置（仅前向游标的列表）时为 null。
+	// Last 末页 URL；能确定真实末页时返回真实末页 URL（如排行榜），仅前向游标无法确定时返回空字符串 ""（不能当 URL，不得拿 first/self/current 冒充）。
 	//
 	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
-	Last *string `json:"last"`
+	Last string `json:"last"`
 
 	// Next 下一页 URL；末页为 null。
 	//
@@ -2345,10 +2345,10 @@ type CultureArticlesPage struct {
 	First string                   `json:"first"`
 	Items []CultureArticleListItem `json:"items"`
 
-	// Last 末页 URL；后端无法确定末页位置（仅前向游标的列表）时为 null。
+	// Last 末页 URL；能确定真实末页时返回真实末页 URL（如排行榜），仅前向游标无法确定时返回空字符串 ""（不能当 URL，不得拿 first/self/current 冒充）。
 	//
 	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
-	Last *string `json:"last"`
+	Last string `json:"last"`
 
 	// Next 下一页 URL；末页为 null。
 	//
@@ -2408,10 +2408,10 @@ type CultureAssetsPage struct {
 	First string         `json:"first"`
 	Items []CultureAsset `json:"items"`
 
-	// Last 末页 URL；后端无法确定末页位置（仅前向游标的列表）时为 null。
+	// Last 末页 URL；能确定真实末页时返回真实末页 URL（如排行榜），仅前向游标无法确定时返回空字符串 ""（不能当 URL，不得拿 first/self/current 冒充）。
 	//
 	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
-	Last *string `json:"last"`
+	Last string `json:"last"`
 
 	// Next 下一页 URL；末页为 null。
 	//
@@ -2539,10 +2539,10 @@ type CultureHonorsPage struct {
 	First string         `json:"first"`
 	Items []CultureHonor `json:"items"`
 
-	// Last 末页 URL；后端无法确定末页位置（仅前向游标的列表）时为 null。
+	// Last 末页 URL；能确定真实末页时返回真实末页 URL（如排行榜），仅前向游标无法确定时返回空字符串 ""（不能当 URL，不得拿 first/self/current 冒充）。
 	//
 	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
-	Last *string `json:"last"`
+	Last string `json:"last"`
 
 	// Next 下一页 URL；末页为 null。
 	//
@@ -2711,10 +2711,10 @@ type ExportJobsPage struct {
 	First string      `json:"first"`
 	Items []ExportJob `json:"items"`
 
-	// Last 末页 URL；后端无法确定末页位置（仅前向游标的列表）时为 null。
+	// Last 末页 URL；能确定真实末页时返回真实末页 URL（如排行榜），仅前向游标无法确定时返回空字符串 ""（不能当 URL，不得拿 first/self/current 冒充）。
 	//
 	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
-	Last *string `json:"last"`
+	Last string `json:"last"`
 
 	// Next 下一页 URL；末页为 null。
 	//
@@ -2814,10 +2814,10 @@ type MessagesPage struct {
 	First string    `json:"first"`
 	Items []Message `json:"items"`
 
-	// Last 末页 URL；后端无法确定末页位置（仅前向游标的列表）时为 null。
+	// Last 末页 URL；能确定真实末页时返回真实末页 URL（如排行榜），仅前向游标无法确定时返回空字符串 ""（不能当 URL，不得拿 first/self/current 冒充）。
 	//
 	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
-	Last *string `json:"last"`
+	Last string `json:"last"`
 
 	// Next 下一页 URL；末页为 null。
 	//
@@ -2929,10 +2929,10 @@ type OperationLogsPage struct {
 	First string         `json:"first"`
 	Items []OperationLog `json:"items"`
 
-	// Last 末页 URL；后端无法确定末页位置（仅前向游标的列表）时为 null。
+	// Last 末页 URL；能确定真实末页时返回真实末页 URL（如排行榜），仅前向游标无法确定时返回空字符串 ""（不能当 URL，不得拿 first/self/current 冒充）。
 	//
 	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
-	Last *string `json:"last"`
+	Last string `json:"last"`
 
 	// Next 下一页 URL；末页为 null。
 	//
@@ -2951,8 +2951,9 @@ type OperationLogsPage struct {
 }
 
 // Page 游标分页页对象。next 为 null 表示末页；prev 为 null 表示第一页。
-// last 只有在接口能确定末页位置时才返回真实末页 URL（如排行榜按快照总数计算）；
-// 仅支持前向 keyset 游标的列表无法回溯末页，last 恒为 null，不得用 first/self 冒充。
+// last 为必填字符串（不可为 null）：能确定真实末页时返回真实末页 URL（如排行榜按快照总数计算）；
+// 仅支持前向 keyset 游标的列表无法回溯末页，last 返回空字符串 ""（不能当 URL 使用，客户端沿 next 翻页），
+// 不得用 first/self/current 冒充。
 // 链接均为同源相对 URL（保留当前过滤/排序参数）；本对象不含 total（《接口怎么走》 #5）。
 //
 // Examples: {"first":"/api/users?limit=20","items":[{"created_at":"2026-12-08T04:00:00Z","id":"0192f0c4-7a3b-7c4d-8e9f-0123456789ab"}],"last":"/api/users?limit=20\u0026cursor=ZXhwaXJlZC1sYXN0","next":"/api/users?limit=20\u0026cursor=ZXhwaXJlZC1uZXh0","prev":"/api/users?limit=20","self":"/api/users?limit=20\u0026cursor=eyJpZCI6IjAxOTJmMGM0In0"}
@@ -2965,10 +2966,10 @@ type Page struct {
 	// Items 当前页数据项；各资源在 W1+ 用具体 schema 具体化（W0 通用骨架为 object）。
 	Items []map[string]any `json:"items"`
 
-	// Last 末页 URL；后端无法确定末页位置（仅前向游标的列表）时为 null。
+	// Last 末页 URL；能确定真实末页时返回真实末页 URL（如排行榜），仅前向游标无法确定时返回空字符串 ""（不能当 URL，不得拿 first/self/current 冒充）。
 	//
 	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
-	Last *string `json:"last"`
+	Last string `json:"last"`
 
 	// Next 下一页 URL；末页为 null。
 	//
@@ -3307,15 +3308,15 @@ type RankingRow struct {
 // Example: GLOBAL
 type RankingScope string
 
-// RankingsPage 排行榜页（读快照；含生成/过期时间）。快照总数已知：prev/next 指向相邻页，last 指向真实末页（单页时为第一页 URL）。
+// RankingsPage 排行榜页（读快照；含生成/过期时间）。快照总数已知：prev/next 指向相邻页，last 指向真实末页（单页时为第一页 URL；无法编码末页游标时为空字符串 ""）。
 type RankingsPage struct {
 	ExpiresAt   time.Time    `json:"expires_at"`
 	First       string       `json:"first"`
 	GeneratedAt time.Time    `json:"generated_at"`
 	Items       []RankingRow `json:"items"`
 
-	// Last 真实末页 URL（按快照总数计算；单页时为第一页 URL）；游标编码失败时为 null。
-	Last *string `json:"last"`
+	// Last 真实末页 URL（按快照总数计算；单页时为第一页 URL）；无法编码末页游标时为空字符串 ""。
+	Last string  `json:"last"`
 	Next *string `json:"next"`
 
 	// Period 排行榜周期（ojdata.ranking_snapshots.period CHECK）：CAREER=生涯；WEEK=本周（Asia/Shanghai 周一起算）。
@@ -3550,10 +3551,10 @@ type RosterImportsPage struct {
 	First string         `json:"first"`
 	Items []RosterImport `json:"items"`
 
-	// Last 末页 URL；后端无法确定末页位置（仅前向游标的列表）时为 null。
+	// Last 末页 URL；能确定真实末页时返回真实末页 URL（如排行榜），仅前向游标无法确定时返回空字符串 ""（不能当 URL，不得拿 first/self/current 冒充）。
 	//
 	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
-	Last *string `json:"last"`
+	Last string `json:"last"`
 
 	// Next 下一页 URL；末页为 null。
 	//
@@ -3664,10 +3665,10 @@ type RosterStudentsPage struct {
 	First string          `json:"first"`
 	Items []RosterStudent `json:"items"`
 
-	// Last 末页 URL；后端无法确定末页位置（仅前向游标的列表）时为 null。
+	// Last 末页 URL；能确定真实末页时返回真实末页 URL（如排行榜），仅前向游标无法确定时返回空字符串 ""（不能当 URL，不得拿 first/self/current 冒充）。
 	//
 	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
-	Last *string `json:"last"`
+	Last string `json:"last"`
 
 	// Next 下一页 URL；末页为 null。
 	//
@@ -3756,15 +3757,15 @@ type SubmissionAvailability struct {
 	Reason            *string    `json:"reason"`
 }
 
-// SubmissionsPage 提交记录页；availability 说明数据能力，不用 0/空数组冒充缺失数据。前向 keyset 游标：prev/last 恒为 null，next 保留全部筛选并在末页为 null。
+// SubmissionsPage 提交记录页；availability 说明数据能力，不用 0/空数组冒充缺失数据。前向 keyset 游标：prev 为 null、last 为空字符串 ""（不能当 URL），next 保留全部筛选并在末页为 null。
 type SubmissionsPage struct {
 	// Availability 提交明细能力声明：力扣没有提交流水，读取时必须显式说明而不是返回看起来正常的空结果。
 	Availability SubmissionAvailability `json:"availability"`
 	First        string                 `json:"first"`
 	Items        []Submission           `json:"items"`
 
-	// Last 末页 URL；前向 keyset 无法确定末页位置，恒为 null（不用 first/self 冒充）。
-	Last *string `json:"last"`
+	// Last 末页 URL；前向 keyset 无法确定末页位置，恒为空字符串 ""（不能当 URL，不用 first/self/current 冒充）。
+	Last string  `json:"last"`
 	Next *string `json:"next"`
 	Prev *string `json:"prev"`
 	Self string  `json:"self"`
@@ -3851,13 +3852,13 @@ type SyncJobKind string
 // Example: QUEUED
 type SyncJobStatus string
 
-// SyncJobsPage 作业页（keyset）；self / first / next 为可直接请求的相对 URL，next 保留当前筛选并在末页为 null。前向游标无法回溯上一页/末页，prev / last 恒为 null（不用 first/self 冒充）。
+// SyncJobsPage 作业页（keyset）；self / first / next 为可直接请求的相对 URL，next 保留当前筛选并在末页为 null。前向游标无法回溯上一页/末页：prev 为 null，last 为空字符串 ""（不能当 URL，不用 first/self/current 冒充）。
 type SyncJobsPage struct {
 	First string    `json:"first"`
 	Items []SyncJob `json:"items"`
 
-	// Last 末页 URL；前向 keyset 无法确定末页位置，恒为 null（不用 first/self 冒充）。
-	Last *string `json:"last"`
+	// Last 末页 URL；前向 keyset 无法确定末页位置，恒为空字符串 ""（不能当 URL，不用 first/self/current 冒充）。
+	Last string  `json:"last"`
 	Next *string `json:"next"`
 	Prev *string `json:"prev"`
 	Self string  `json:"self"`
@@ -4353,10 +4354,10 @@ type TaskTargetSummaryPage struct {
 	First string              `json:"first"`
 	Items []TaskTargetSummary `json:"items"`
 
-	// Last 末页 URL；后端无法确定末页位置（仅前向游标的列表）时为 null。
+	// Last 末页 URL；能确定真实末页时返回真实末页 URL（如排行榜），仅前向游标无法确定时返回空字符串 ""（不能当 URL，不得拿 first/self/current 冒充）。
 	//
 	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
-	Last *string `json:"last"`
+	Last string `json:"last"`
 
 	// Next 下一页 URL；末页为 null。
 	//
@@ -4407,10 +4408,10 @@ type TasksPage struct {
 	// Items 当前页数据项；各资源在 W1+ 用具体 schema 具体化（W0 通用骨架为 object）。
 	Items []Task `json:"items"`
 
-	// Last 末页 URL；仅前向 keyset 游标无法确定末页位置，此时为 null（不用 first/self 冒充）。
+	// Last 末页 URL；能确定真实末页时返回真实末页 URL（如排行榜），仅前向 keyset 游标无法确定末页位置时返回空字符串 ""（不能当 URL，不用 first/self/current 冒充）。
 	//
 	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
-	Last *string `json:"last"`
+	Last string `json:"last"`
 
 	// Next 下一页 URL；末页为 null。
 	//
@@ -4556,10 +4557,10 @@ type TeamApplicationsPage struct {
 	First string            `json:"first"`
 	Items []TeamApplication `json:"items"`
 
-	// Last 末页 URL；后端无法确定末页位置（仅前向游标的列表）时为 null。
+	// Last 末页 URL；能确定真实末页时返回真实末页 URL（如排行榜），仅前向游标无法确定时返回空字符串 ""（不能当 URL，不得拿 first/self/current 冒充）。
 	//
 	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
-	Last *string `json:"last"`
+	Last string `json:"last"`
 
 	// Next 下一页 URL；末页为 null。
 	//
@@ -4681,10 +4682,10 @@ type TeamsPage struct {
 	First string `json:"first"`
 	Items []Team `json:"items"`
 
-	// Last 末页 URL；后端无法确定末页位置（仅前向游标的列表）时为 null。
+	// Last 末页 URL；能确定真实末页时返回真实末页 URL（如排行榜），仅前向游标无法确定时返回空字符串 ""（不能当 URL，不得拿 first/self/current 冒充）。
 	//
 	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
-	Last *string `json:"last"`
+	Last string `json:"last"`
 
 	// Next 下一页 URL；末页为 null。
 	//
@@ -4916,10 +4917,10 @@ type UsersPage struct {
 	First string `json:"first"`
 	Items []User `json:"items"`
 
-	// Last 末页 URL；后端无法确定末页位置（仅前向游标的列表）时为 null。
+	// Last 末页 URL；能确定真实末页时返回真实末页 URL（如排行榜），仅前向游标无法确定时返回空字符串 ""（不能当 URL，不得拿 first/self/current 冒充）。
 	//
 	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
-	Last *string `json:"last"`
+	Last string `json:"last"`
 
 	// Next 下一页 URL；末页为 null。
 	//

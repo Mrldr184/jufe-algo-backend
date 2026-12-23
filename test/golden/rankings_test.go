@@ -29,7 +29,7 @@ type rankingPage struct {
 	First       string  `json:"first"`
 	Prev        *string `json:"prev"`
 	Next        *string `json:"next"`
-	Last        *string `json:"last"`
+	Last        string  `json:"last"`
 	GeneratedAt string  `json:"generated_at"`
 	ExpiresAt   string  `json:"expires_at"`
 }
@@ -93,8 +93,8 @@ func TestRankingsKeysetPagesConcatenate(t *testing.T) {
 			if got.Prev != nil {
 				t.Fatalf("first page must not advertise prev, got %q", *got.Prev)
 			}
-			if got.Last == nil || !strings.Contains(*got.Last, "cursor=") {
-				t.Fatalf("last = %v, want the last page of a 6-row snapshot at limit 2", got.Last)
+			if !strings.Contains(got.Last, "cursor=") {
+				t.Fatalf("last = %q, want the last page of a 6-row snapshot at limit 2", got.Last)
 			}
 		} else if previousStable == "" {
 			t.Fatalf("unreachable")
@@ -112,8 +112,8 @@ func TestRankingsKeysetPagesConcatenate(t *testing.T) {
 		switch {
 		case got.Next != nil:
 			snapshots[snapshotOfCursor(t, *got.Next)] = true
-		case got.Last != nil && strings.Contains(*got.Last, "cursor="):
-			snapshots[snapshotOfCursor(t, *got.Last)] = true
+		case strings.Contains(got.Last, "cursor="):
+			snapshots[snapshotOfCursor(t, got.Last)] = true
 		case strings.Contains(got.Self, "cursor="):
 			snapshots[snapshotOfCursor(t, got.Self)] = true
 		}

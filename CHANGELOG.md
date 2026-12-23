@@ -28,7 +28,7 @@
 
 - **其它游标分页**：`GET /api/users` 补回此前丢失的 `next` 链接并用 `limit+1` 判断末页；`GET /api/submissions` 的 `first` / `self` / `next` 保留全部筛选并用 `limit+1` 判断末页；比赛与赛历列表也用 `limit+1` 判断末页。
 - **班级目录分页（ORG）**：`GET /api/classes` 按契约实现 `limit` / `cursor`（默认 20、上限 100），按班级名称升序、id 升序做稳定 keyset 分页；`next` 保留 `type` / `status` / `limit` 并带 `cursor`，末页为 `null`，缺省仍只返回 `ACTIVE` 班级。名册导入/学生列表与班级成员列表的 `first` 不再携带当前游标。
-- **游标页 `last` 语义（全后端）**：所有游标页对象的 `last` 改为可空但仍必填（JSON 中显式出现，可为 `null`）。排行榜按快照总数与 rank 返回真实 `prev` / `next` / `last`；班级成员列表因成员 ID 全量排序后分页，也返回真实 `prev` / `last`。仅前向 keyset 的列表（同步作业、提交、比赛、赛历、用户、班级目录、名册、团队、任务、文化、内容、导出、操作日志等）无法回溯上一页/末页，`prev` / `last` 为 `null`，不再用 `first` / `self` 冒充。
+- **游标页 `last` 语义（全后端）**：所有游标页对象的 `last` 保持必填字符串（不可为 null，不改为 nullable，兼容既有契约）。排行榜按快照总数与 rank 返回真实 `prev` / `next` / `last`；班级成员列表因成员 ID 全量排序后分页，也返回真实 `prev` / `last`。仅前向 keyset 的列表（同步作业、提交、比赛、赛历、用户、班级目录、名册、团队、任务、文化、内容、导出、操作日志等）无法回溯上一页/末页：`prev` 为 `null`，`last` 为空字符串 `""`（不能当 URL 使用，客户端沿 `next` 翻页），不再用 `first` / `self` / 当前页冒充。
 - **列表 `limit` 校验统一**：`GET /api/contests`、`GET /api/submissions`、`GET /api/rankings` 以及使用共享分页参数的列表（用户、任务、内容、导出、操作日志、赛历等）对显式 `limit=0`、负数、超过上限统一返回 400 `INVALID_ARGUMENT`，不再静默回落默认值或夹取；只有缺省 `limit` 才取默认值。
 - **满页续页判定**：提交、比赛、赛历列表均以 `limit+1` lookahead 判定 `next`，末页恰好满页时 `next=null`；新增 OJD 列表 limit 边界与赛历沿 `next` URL 翻页的真实 HTTP 回归测试。
 

@@ -105,12 +105,12 @@ func TestClassMembersPrevLastAreRealLinks(t *testing.T) {
 	if first.Prev != nil {
 		t.Fatalf("first page prev = %q, want nil", *first.Prev)
 	}
-	if first.Last == nil {
-		t.Fatal("first page last = nil, want real last-page URL")
+	if first.Last == "" {
+		t.Fatal("first page last = empty string, want real last-page URL")
 	}
-	lastCursor := cursorFromLink(t, first.Last)
-	if first.Last != nil && *first.Last == first.Self {
-		t.Fatalf("last = self (%q); must not alias the current page", *first.Last)
+	lastCursor := cursorFromLast(t, first.Last)
+	if first.Last == first.Self {
+		t.Fatalf("last = self (%q); must not alias the current page", first.Last)
 	}
 
 	second := memberPage(t, h, 2, cursorFromLink(t, first.Next))
@@ -124,16 +124,16 @@ func TestClassMembersPrevLastAreRealLinks(t *testing.T) {
 	if prev != "" {
 		t.Fatalf("second page prev cursor = %q, want the first page without cursor", prev)
 	}
-	if second.Last == nil || *second.Last != *first.Last {
-		t.Fatalf("second page last = %v, want the same real last page %q", second.Last, *first.Last)
+	if second.Last != first.Last {
+		t.Fatalf("second page last = %q, want the same real last page %q", second.Last, first.Last)
 	}
 
 	third := memberPage(t, h, 2, cursorFromLink(t, second.Next))
 	if len(third.Items) != 1 || third.Next != nil {
 		t.Fatalf("third page = %d items next=%v, want 1 item and next=null", len(third.Items), third.Next)
 	}
-	if third.Prev == nil || third.Last == nil || *third.Last != *second.Last {
-		t.Fatalf("third page prev/last = %v/%v, want prev back to page 2 and the real last page", third.Prev, third.Last)
+	if third.Prev == nil || third.Last != second.Last {
+		t.Fatalf("third page prev/last = %v/%q, want prev back to page 2 and the real last page", third.Prev, third.Last)
 	}
 	back := memberPage(t, h, 2, cursorFromLink(t, third.Prev))
 	if len(back.Items) != 2 || back.Items[0].Id.String() != ids[2] {
@@ -148,8 +148,8 @@ func TestClassMembersPrevLastAreRealLinks(t *testing.T) {
 func TestClassMembersSinglePageLastIsFirst(t *testing.T) {
 	h := classMembersHandler([]string{"0192f0c4-7a3b-7c4d-8e9f-000000000101"})
 	page := memberPage(t, h, 2, nil)
-	if page.Last == nil || *page.Last != page.First || page.Prev != nil || page.Next != nil {
-		t.Fatalf("single page links = prev:%v next:%v last:%v first:%q, want nil/nil/first", page.Prev, page.Next, page.Last, page.First)
+	if page.Last != page.First || page.Prev != nil || page.Next != nil {
+		t.Fatalf("single page links = prev:%v next:%v last:%q first:%q, want nil/nil/first", page.Prev, page.Next, page.Last, page.First)
 	}
 }
 
@@ -163,4 +163,21 @@ func cursorFromLinkOrEmpty(t *testing.T, link *string) string {
 		t.Fatalf("parse link %q: %v", *link, err)
 	}
 	return parsed.Query().Get("cursor")
+}
+
+// cursorFromLast parses the non-null string last URL (empty string = unknown).
+func cursorFromLast(t *testing.T, link string) *string {
+	t.Helper()
+	if link == "" {
+		t.Fatal("last = empty string, want a real last-page URL")
+	}
+	parsed, err := url.Parse(link)
+	if err != nil {
+		t.Fatalf("parse last %q: %v", link, err)
+	}
+	cursor := parsed.Query().Get("cursor")
+	if cursor == "" {
+		t.Fatalf("last %q has no cursor", link)
+	}
+	return &cursor
 }

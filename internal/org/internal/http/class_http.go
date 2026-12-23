@@ -83,7 +83,7 @@ func (h *PrivateHandler) GetClasses(ctx context.Context, request privateapi.GetC
 	}
 	self := classesPageURL(query.Type, query.Status, limit, current)
 	first := classesPageURL(query.Type, query.Status, limit, "")
-	// Forward-only keyset: prev/last stay null (cannot name the previous/last page).
+	// Forward-only keyset: prev stays null; last is the empty string (unknown).
 	out := privateapi.ClassesPage{Items: items, Self: self, First: first}
 	if page.HasMore && len(page.Items) > 0 {
 		last := page.Items[len(page.Items)-1]
@@ -211,7 +211,7 @@ func (h *PrivateHandler) GetClassMembers(ctx context.Context, request privateapi
 
 // classMemberLinks computes real prev/last URLs from the fully sorted member
 // ids (members are enumerated before slicing, so the last page is known).
-func classMemberLinks(classID string, limit int, memberIDs []string, start int, first string) (prev, last *string) {
+func classMemberLinks(classID string, limit int, memberIDs []string, start int, first string) (prev *string, last string) {
 	if start > 0 {
 		prevStart := start - limit
 		if prevStart <= 0 {
@@ -224,15 +224,11 @@ func classMemberLinks(classID string, limit int, memberIDs []string, start int, 
 		}
 	}
 	if len(memberIDs) <= limit {
-		value := first
-		last = &value
-		return prev, last
+		return prev, first
 	}
 	lastStart := ((len(memberIDs) - 1) / limit) * limit
 	lastCursor := encodeCursor(time.Time{}, memberIDs[lastStart-1])
-	value := classMembersURL(classID, limit, &lastCursor)
-	last = &value
-	return prev, last
+	return prev, classMembersURL(classID, limit, &lastCursor)
 }
 
 // classMemberUsers renders one member page; a nil user reader fails closed.

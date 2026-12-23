@@ -641,9 +641,9 @@ TasksPage:
       description: 下一页 URL；末页为 null。
       example: /api/users?limit=20&cursor=eyJpZCI6IjAxOTJmMGM0In0
     last:
-      type: [string, 'null']
+      type: string
       format: uri-reference
-      description: 末页 URL；仅前向 keyset 游标无法确定末页位置，此时为 null（不用 first/self 冒充）。
+      description: 末页 URL；能确定真实末页时返回真实末页 URL（如排行榜），仅前向 keyset 游标无法确定末页位置时返回空字符串 ""（不能当 URL，不用 first/self/current 冒充）。
       example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
     data_synced_at:
       type: [string, 'null']

@@ -72,7 +72,7 @@ func TestOJDPaginationHTTPNextURLs(t *testing.T) {
 		First string  `json:"first"`
 		Prev  *string `json:"prev"`
 		Next  *string `json:"next"`
-		Last  *string `json:"last"`
+		Last  string  `json:"last"`
 	}
 	if err := json.Unmarshal(firstBody, &first); err != nil {
 		t.Fatalf("decode first calendar page: %v (%s)", err, firstBody)
@@ -80,8 +80,8 @@ func TestOJDPaginationHTTPNextURLs(t *testing.T) {
 	if len(first.Items) != 1 || first.Next == nil {
 		t.Fatalf("first page = %d items next=%v, want 1 + next", len(first.Items), first.Next)
 	}
-	if first.Prev != nil || first.Last != nil {
-		t.Fatalf("forward-only calendar prev/last = %v/%v, want nil/nil", first.Prev, first.Last)
+	if first.Prev != nil || first.Last != "" {
+		t.Fatalf("forward-only calendar prev/last = %v/%q, want nil/empty string", first.Prev, first.Last)
 	}
 	nextURL, err := url.Parse(*first.Next)
 	if err != nil || nextURL.Path != "/api/contest-calendar" {
@@ -102,7 +102,7 @@ func TestOJDPaginationHTTPNextURLs(t *testing.T) {
 			ID string `json:"id"`
 		} `json:"items"`
 		Next *string `json:"next"`
-		Last *string `json:"last"`
+		Last string  `json:"last"`
 	}
 	if err := json.Unmarshal(secondBody, &second); err != nil {
 		t.Fatalf("decode second calendar page: %v (%s)", err, secondBody)
@@ -116,7 +116,7 @@ func TestOJDPaginationHTTPNextURLs(t *testing.T) {
 	if second.Next != nil {
 		t.Fatalf("full last page next = %q, want null (limit+1 lookahead)", *second.Next)
 	}
-	if second.Last != nil {
-		t.Fatalf("last = %q, want null for forward-only calendar", *second.Last)
+	if second.Last != "" {
+		t.Fatalf("last = %q, want empty string for forward-only calendar (never a fake URL)", second.Last)
 	}
 }

@@ -115,7 +115,7 @@ type Links struct {
 	First string  `json:"first"`
 	Prev  *string `json:"prev"`
 	Next  *string `json:"next"`
-	Last  *string `json:"last"`
+	Last  string  `json:"last"`
 }
 
 // Page is the cursor page envelope; items are supplied by the resource.
@@ -126,9 +126,10 @@ type Page[T any] struct {
 
 // NewPage builds a page and its links from the current request plus cursors.
 //
-// next/prev/last are raw cursor values; empty means "no such page" (null link).
-// Forward-only keysets cannot know the last page, so callers leave Last empty
-// and the response carries last: null instead of aliasing first/self.
+// next/prev are raw cursor values; empty means "no such page" (null link).
+// last is always a string: a real last-page URL when the caller can name it,
+// otherwise the empty string (forward-only keysets cannot locate the last page;
+// never alias first/self/current).
 func NewPage[T any](base *url.URL, limit int, items []T, cursors PageCursors) Page[T] {
 	if items == nil {
 		items = []T{}
@@ -148,11 +149,11 @@ type PageCursors struct {
 func BuildLinks(base *url.URL, limit int, cursors PageCursors) Links {
 	first := LinkFor(base, limit, "")
 	self := LinkFor(base, limit, cursors.Current)
-	links := Links{Self: self, First: first}
+	last := ""
 	if cursors.Last != "" {
-		last := LinkFor(base, limit, cursors.Last)
-		links.Last = &last
+		last = LinkFor(base, limit, cursors.Last)
 	}
+	links := Links{Self: self, First: first, Last: last}
 	if cursors.Prev != "" {
 		prev := LinkFor(base, limit, cursors.Prev)
 		links.Prev = &prev

@@ -48,9 +48,9 @@ func TestUsersPageExposesNextLink(t *testing.T) {
 	if page.First == "" || page.Self == "" {
 		t.Fatalf("page links incomplete: %+v", page)
 	}
-	// Forward-only keyset: last is unknown and stays null (never first/self).
-	if page.Last != nil {
-		t.Fatalf("last = %q, want nil for a forward-only keyset page", *page.Last)
+	// Forward-only keyset: last is unknown and stays the empty string (never first/self).
+	if page.Last != "" {
+		t.Fatalf("last = %q, want empty string for a forward-only keyset page", page.Last)
 	}
 	if page.Prev != nil {
 		t.Fatalf("prev = %q, want nil on the first page", *page.Prev)

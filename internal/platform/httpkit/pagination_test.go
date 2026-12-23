@@ -2,6 +2,7 @@ package httpkit_test
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"net/url"
 	"strings"
 	"testing"
@@ -90,8 +91,8 @@ func TestPageLinks(t *testing.T) {
 	if page.Self == "" || page.First == "" {
 		t.Fatalf("required links missing: %+v", page.Links)
 	}
-	if page.Last != nil {
-		t.Fatalf("last must be null when the caller cannot name the last page, got %q", *page.Last)
+	if page.Last != "" {
+		t.Fatalf("last must be the empty string when the caller cannot name the last page, got %q", page.Last)
 	}
 	if page.Next == nil || !strings.Contains(*page.Next, "cursor=c3") {
 		t.Fatalf("next = %v", page.Next)
@@ -120,20 +121,32 @@ func TestPageEmptyNeighboursAreNull(t *testing.T) {
 }
 
 // TestPageLastOnlyWhenKnown pins last semantics: a real last cursor renders the
-// last-page URL, while forward-only keysets leave last nil instead of aliasing first/self.
+// last-page URL, while forward-only keysets return the empty string instead of
+// aliasing first/self or making the property nullable.
 func TestPageLastOnlyWhenKnown(t *testing.T) {
 	base, _ := url.Parse("https://example.test/api/rankings?limit=2")
 	page := httpkit.NewPage(base, 2, []string{"a", "b"}, httpkit.PageCursors{Current: "c2", Last: "last-cursor"})
-	if page.Last == nil || !strings.Contains(*page.Last, "cursor=last-cursor") {
-		t.Fatalf("last = %v, want a cursor link", page.Last)
+	if !strings.Contains(page.Last, "cursor=last-cursor") {
+		t.Fatalf("last = %q, want a cursor link", page.Last)
 	}
-	if strings.Contains(*page.Last, "c2") {
-		t.Fatalf("last = %q must not echo self", *page.Last)
+	if strings.Contains(page.Last, "c2") {
+		t.Fatalf("last = %q must not echo self", page.Last)
 	}
 
 	noLast := httpkit.NewPage(base, 2, []string{"a", "b"}, httpkit.PageCursors{Current: "c2", Next: "c3"})
-	if noLast.Last != nil {
-		t.Fatalf("forward-only last = %q, want nil (JSON null)", *noLast.Last)
+	if noLast.Last != "" {
+		t.Fatalf("forward-only last = %q, want empty string (not a URL)", noLast.Last)
+	}
+	raw, err := json.Marshal(noLast)
+	if err != nil {
+		t.Fatalf("marshal forward-only page: %v", err)
+	}
+	var wire map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &wire); err != nil {
+		t.Fatalf("unmarshal forward-only page: %v", err)
+	}
+	if string(wire["last"]) != `""` {
+		t.Fatalf("forward-only JSON last = %s, want empty string (never null/first/self)", wire["last"])
 	}
 	if noLast.First == "" || strings.Contains(noLast.First, "cursor=") {
 		t.Fatalf("first = %q, want first page without cursor", noLast.First)

@@ -214,7 +214,7 @@ func decodeCursor(value string) (cursor, error) {
 // syncJobsPage renders the page envelope. next is a full request URL that keeps
 // the effective filters and carries the cursor; it is null on the last page
 // (HasMore is decided by the use case's limit+1 query, never guessed from len).
-// prev/last stay null: a forward-only keyset cannot name the previous or last page.
+// prev stays null and last is the empty string: a forward-only keyset cannot name them.
 func syncJobsPage(params privateapi.GetSyncJobsParams, filter app.SyncJobFilter,
 	page app.SyncJobPage) privateapi.SyncJobsPage {
 	items := make([]privateapi.SyncJob, 0, len(page.Items))

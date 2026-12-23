@@ -116,7 +116,7 @@ func TestUserReadabilityResponseExamplesMatchSchema(t *testing.T) {
   "first": "/api/operation-logs?limit=20",
   "prev": null,
   "next": "/api/operation-logs?limit=20&cursor=abc",
-  "last": null
+  "last": ""
 }`
 	if err := checkBody(doc, "getOperationLogs", logPage); err != nil {
 		t.Fatalf("valid operation log page rejected: %v", err)

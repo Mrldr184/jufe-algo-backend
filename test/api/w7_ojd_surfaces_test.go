@@ -59,7 +59,7 @@ type submissionsPage struct {
 	First string  `json:"first"`
 	Prev  *string `json:"prev"`
 	Next  *string `json:"next"`
-	Last  *string `json:"last"`
+	Last  string  `json:"last"`
 }
 
 // TestG04SubmissionsListAndDetail covers G-04 end to end.
@@ -101,8 +101,8 @@ func TestG04SubmissionsListAndDetail(t *testing.T) {
 	if page.Self == "" || page.First == "" {
 		t.Errorf("page links incomplete: self=%q first=%q", page.Self, page.First)
 	}
-	if page.Prev != nil || page.Last != nil {
-		t.Errorf("forward-only submissions prev/last = %v/%v, want nil/nil", page.Prev, page.Last)
+	if page.Prev != nil || page.Last != "" {
+		t.Errorf("forward-only submissions prev/last = %v/%q, want nil/empty string", page.Prev, page.Last)
 	}
 
 	// 分页：limit=2 -> 2 条 + next；沿 next 取第二页不重复、末页 next 为空。

@@ -43,7 +43,7 @@ type w7SyncJobsPage struct {
 	Self  string      `json:"self"`
 	First string      `json:"first"`
 	Prev  *string     `json:"prev"`
-	Last  *string     `json:"last"`
+	Last  string      `json:"last"`
 	Next  *string     `json:"next"`
 }
 
@@ -133,8 +133,8 @@ func TestW7SyncJobsReadG14(t *testing.T) {
 		if page.Self == "" || page.First == "" {
 			t.Fatalf("page links missing: %+v", page)
 		}
-		if page.Prev != nil || page.Last != nil {
-			t.Fatalf("forward-only sync-jobs prev/last = %v/%v, want nil/nil", page.Prev, page.Last)
+		if page.Prev != nil || page.Last != "" {
+			t.Fatalf("forward-only sync-jobs prev/last = %v/%q, want nil/empty string", page.Prev, page.Last)
 		}
 	})
 

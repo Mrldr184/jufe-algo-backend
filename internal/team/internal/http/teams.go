@@ -41,7 +41,7 @@ func (h *PrivateHandler) GetTeams(ctx context.Context, request privateapi.GetTea
 		items = append(items, item)
 	}
 	first := teamsPageURL(request.Params, nil)
-	// Forward-only keyset: prev/last stay null.
+	// Forward-only keyset: prev stays null; last is the empty string (unknown).
 	out := privateapi.TeamsPage{Items: items, Self: teamsPageURL(request.Params, request.Params.Cursor), First: first}
 	if page.HasMore && page.NextCursor != "" {
 		next := teamsPageURL(request.Params, &page.NextCursor)

@@ -161,16 +161,17 @@ func TestAssertPage(t *testing.T) {
 		t.Fatalf("valid page reported failures: %v", reporter.failures)
 	}
 
-	forwardOnly := []byte(`{"items":[],"self":"/api/x?limit=20","first":"/api/x?limit=20","prev":null,"next":null,"last":null}`)
+	forwardOnly := []byte(`{"items":[],"self":"/api/x?limit=20","first":"/api/x?limit=20","prev":null,"next":null,"last":""}`)
 	reporter = &fakeReporter{}
 	contractkit.AssertPage(reporter, "listSomething", forwardOnly)
 	if len(reporter.failures) != 0 {
-		t.Fatalf("valid forward-only page (last=null) reported failures: %v", reporter.failures)
+		t.Fatalf("valid forward-only page (last=\"\") reported failures: %v", reporter.failures)
 	}
 	for _, bad := range [][]byte{
 		[]byte(`{"items":[],"self":"/api/x?limit=20","first":"/api/x?limit=20","prev":null,"next":null,"last":7}`),
-		[]byte(`{"items":[],"self":"","first":"/api/x?limit=20","prev":null,"next":null,"last":null}`),
-		[]byte(`{"items":[],"self":"/api/x?limit=20","first":"/api/x?limit=20","prev":null,"next":null,"last":""}`),
+		[]byte(`{"items":[],"self":"","first":"/api/x?limit=20","prev":null,"next":null,"last":""}`),
+		[]byte(`{"items":[],"self":"/api/x?limit=20","first":"/api/x?limit=20","prev":null,"next":null,"last":null}`),
+		[]byte(`{"items":[],"self":"/api/x?limit=20","first":"/api/x?limit=20","prev":"","next":null,"last":""}`),
 	} {
 		reporter = &fakeReporter{}
 		contractkit.AssertPage(reporter, "listSomething", bad)

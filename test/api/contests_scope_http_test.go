@@ -30,7 +30,7 @@ type contestPageResponse struct {
 	First string            `json:"first"`
 	Next  *string           `json:"next"`
 	Prev  *string           `json:"prev"`
-	Last  *string           `json:"last"`
+	Last  string            `json:"last"`
 }
 
 func fetchContestsPage(t *testing.T, f *w4PermFixture, key, path string) contestPageResponse {
@@ -210,8 +210,8 @@ func TestContestsScopeAndFiltersHTTP(t *testing.T) {
 		!strings.Contains(firstPage.Self, "q=codeforces") || strings.Contains(firstPage.First, "cursor=") {
 		t.Fatalf("page links incomplete: self=%s first=%s", firstPage.Self, firstPage.First)
 	}
-	if firstPage.Prev != nil || firstPage.Last != nil {
-		t.Fatalf("forward-only contests prev/last = %v/%v, want nil/nil", firstPage.Prev, firstPage.Last)
+	if firstPage.Prev != nil || firstPage.Last != "" {
+		t.Fatalf("forward-only contests prev/last = %v/%q, want nil/empty string", firstPage.Prev, firstPage.Last)
 	}
 	tampered := *firstPage.Next
 	tampered = strings.Replace(tampered, "q=codeforces", "q=atcoder", 1)

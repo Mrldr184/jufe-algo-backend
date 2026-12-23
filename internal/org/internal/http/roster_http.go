@@ -58,7 +58,7 @@ func (h *PrivateHandler) GetRosterImports(ctx context.Context, request privateap
 	}
 	self := rosterImportsURL(request.Params, request.Params.Cursor)
 	first := rosterImportsURL(request.Params, nil)
-	// Forward-only keyset: prev/last stay null.
+	// Forward-only keyset: prev stays null; last is the empty string (unknown).
 	page := privateapi.RosterImportsPage{Items: items, Self: self, First: first}
 	if hasMore && len(imports) > 0 {
 		last := imports[len(imports)-1]

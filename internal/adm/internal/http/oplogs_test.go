@@ -50,8 +50,8 @@ func TestGetOperationLogsAdminPage(t *testing.T) {
 	if !strings.Contains(page.Self, "/api/operation-logs?") || page.First == "" {
 		t.Fatalf("page links incomplete: self=%q first=%q", page.Self, page.First)
 	}
-	if page.Last != nil || page.Prev != nil {
-		t.Fatalf("forward-only keyset prev/last = %v/%v, want nil/nil", page.Prev, page.Last)
+	if page.Last != "" || page.Prev != nil {
+		t.Fatalf("forward-only keyset prev/last = %v/%q, want nil/empty string", page.Prev, page.Last)
 	}
 	if got := page.Items[0].Detail["count"]; got != float64(2) {
 		t.Fatalf("detail count = %#v, want 2", got)
