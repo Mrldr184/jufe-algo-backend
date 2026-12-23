@@ -379,31 +379,31 @@ func TestBindingUserPlatformUnique(t *testing.T) {
 		if got := w3bCount(t, env,
 			`SELECT count(*) FROM oj.platform_accounts WHERE user_id = $1 AND platform = 'NOWCODER'`,
 			uuid.MustParse(w3bUserA)); got != 1 {
-			t.Fatalf("并发后 (user, ATCODER) 绑定行数 = %d，want 1", got)
+			t.Fatalf("并发后 (user, NOWCODER) 绑定行数 = %d，want 1", got)
 		}
 		if got := w3bCount(t, env,
 			`SELECT count(*) FROM oj.sync_states WHERE user_id = $1 AND platform = 'NOWCODER'`,
 			uuid.MustParse(w3bUserA)); got != 1 {
-			t.Fatalf("并发后 (user, ATCODER) sync_states 行数 = %d，want 1", got)
+			t.Fatalf("并发后 (user, NOWCODER) sync_states 行数 = %d，want 1", got)
 		}
 	})
 
 	t.Run("sequential_duplicate", func(t *testing.T) {
 		// 串行重复（同 user+platform、不同 username）也必须 409，不能把数据库唯一冲突
-		// 当成 500 INTERNAL 漏出去。
-		// NOWCODER 的用户名就是数字 uid（牛客抓取 URL 是 profile/{uid}）。
-		w3bCreate(t, env, actor, "NOWCODER", "1001")
-		_, err := env.service.Create(env.ctx, actor, "NOWCODER", "1002")
+		// 当成 500 INTERNAL 漏出去。这里用第三个 SERVER 平台 LEETCODE，避免与前一个
+		// 子用例成功写入的 NOWCODER/1001 冲突（三个子用例各占一个可用平台）。
+		w3bCreate(t, env, actor, "LEETCODE", "seq_lc_1001")
+		_, err := env.service.Create(env.ctx, actor, "LEETCODE", "seq_lc_1002")
 		w3bWantProblem(t, err, 409, problem.AlreadyExists)
 		if got := w3bCount(t, env,
-			`SELECT count(*) FROM oj.platform_accounts WHERE user_id = $1 AND platform = 'NOWCODER'`,
+			`SELECT count(*) FROM oj.platform_accounts WHERE user_id = $1 AND platform = 'LEETCODE'`,
 			uuid.MustParse(w3bUserA)); got != 1 {
-			t.Fatalf("重复 Create 后 (user, NOWCODER) 绑定行数 = %d，want 1", got)
+			t.Fatalf("重复 Create 后 (user, LEETCODE) 绑定行数 = %d，want 1", got)
 		}
 	})
 
 	t.Run("no_partial_rows", func(t *testing.T) {
-		// 任何失败尝试都不允许留下残行：CF + ATCODER + NOWCODER 恰好 3 条。
+		// 任何失败尝试都不允许留下残行：CF + NOWCODER + LEETCODE 恰好 3 条。
 		if got := w3bCount(t, env,
 			`SELECT count(*) FROM oj.platform_accounts WHERE user_id = $1`,
 			uuid.MustParse(w3bUserA)); got != 3 {
