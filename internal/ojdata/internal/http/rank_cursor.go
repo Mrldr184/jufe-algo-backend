@@ -120,16 +120,17 @@ func rankPrevLink(query app.RankingQuery, page app.RankingPage, now time.Time) *
 	return &link
 }
 
-// rankingLastPath points at the last page of the pinned snapshot. The contract
-// requires a non-null last, so a snapshot that fits in one page falls back to
-// the first page URL.
+// rankingLastPath points at the last page of the pinned snapshot. Rankings know
+// the snapshot total, so last is real: a snapshot that fits in one page has
+// the first page as its last page; a cursor encoding failure yields the empty
+// string (never a fake first/self URL).
 func rankingLastPath(query app.RankingQuery, page app.RankingPage, now time.Time) string {
 	if page.Total <= query.Limit {
 		return rankingPath(query)
 	}
 	cursor := encodeRankCursor(page.SnapshotID, page.Total-query.Limit, now)
 	if cursor == nil {
-		return rankingPath(query)
+		return ""
 	}
 	return rankingPageUrl(query, *cursor)
 }

@@ -1627,7 +1627,7 @@ type BroadcastsPage struct {
 	First string               `json:"first"`
 	Items []BroadcastInboxItem `json:"items"`
 
-	// Last 末页 URL。
+	// Last 末页 URL；能确定真实末页时返回真实末页 URL（如排行榜），仅前向游标无法确定时返回空字符串 ""（不能当 URL，不得拿 first/self/current 冒充）。
 	//
 	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
 	Last string `json:"last"`
@@ -1725,7 +1725,7 @@ type BulletinsPage struct {
 	First string             `json:"first"`
 	Items []BulletinListItem `json:"items"`
 
-	// Last 末页 URL。
+	// Last 末页 URL；能确定真实末页时返回真实末页 URL（如排行榜），仅前向游标无法确定时返回空字符串 ""（不能当 URL，不得拿 first/self/current 冒充）。
 	//
 	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
 	Last string `json:"last"`
@@ -1930,7 +1930,7 @@ type ClassesPage struct {
 	First string  `json:"first"`
 	Items []Class `json:"items"`
 
-	// Last 末页 URL。
+	// Last 末页 URL；能确定真实末页时返回真实末页 URL（如排行榜），仅前向游标无法确定时返回空字符串 ""（不能当 URL，不得拿 first/self/current 冒充）。
 	//
 	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
 	Last string `json:"last"`
@@ -1989,14 +1989,16 @@ type Contest struct {
 	Url        *string   `json:"url,omitempty"`
 }
 
-// ContestCalendarPage 赛历页（keyset 游标）。
+// ContestCalendarPage 赛历页（keyset 游标）。前向 keyset 游标：prev 为 null、last 为空字符串 ""（不能当 URL），next 保留全部筛选并在末页为 null。
 type ContestCalendarPage struct {
 	First string          `json:"first"`
 	Items []CalendarEntry `json:"items"`
-	Last  string          `json:"last"`
-	Next  *string         `json:"next"`
-	Prev  *string         `json:"prev"`
-	Self  string          `json:"self"`
+
+	// Last 末页 URL；前向 keyset 无法确定末页位置，恒为空字符串 ""（不能当 URL，不用 first/self/current 冒充）。
+	Last string  `json:"last"`
+	Next *string `json:"next"`
+	Prev *string `json:"prev"`
+	Self string  `json:"self"`
 }
 
 // ContestMatrix 比赛站内榜（外部数据由 OJI 拉取、不落库）。
@@ -2043,14 +2045,16 @@ type ContestPhase string
 // Example: ALL
 type ContestScope string
 
-// ContestsPage 参赛记录页。
+// ContestsPage 参赛记录页。前向 keyset 游标：prev 为 null、last 为空字符串 ""（不能当 URL），next 保留全部筛选并在末页为 null。
 type ContestsPage struct {
 	First string    `json:"first"`
 	Items []Contest `json:"items"`
-	Last  string    `json:"last"`
-	Next  *string   `json:"next"`
-	Prev  *string   `json:"prev"`
-	Self  string    `json:"self"`
+
+	// Last 末页 URL；前向 keyset 无法确定末页位置，恒为空字符串 ""（不能当 URL，不用 first/self/current 冒充）。
+	Last string  `json:"last"`
+	Next *string `json:"next"`
+	Prev *string `json:"prev"`
+	Self string  `json:"self"`
 }
 
 // ConversationCreateRequest 发起会话。peer_user_id 不能是自己（422）；不存在/已删除/DISABLED 的 peer 返回 404。
@@ -2102,7 +2106,7 @@ type ConversationsPage struct {
 	First string                `json:"first"`
 	Items []ConversationSummary `json:"items"`
 
-	// Last 末页 URL。
+	// Last 末页 URL；能确定真实末页时返回真实末页 URL（如排行榜），仅前向游标无法确定时返回空字符串 ""（不能当 URL，不得拿 first/self/current 冒充）。
 	//
 	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
 	Last string `json:"last"`
@@ -2341,7 +2345,7 @@ type CultureArticlesPage struct {
 	First string                   `json:"first"`
 	Items []CultureArticleListItem `json:"items"`
 
-	// Last 末页 URL。
+	// Last 末页 URL；能确定真实末页时返回真实末页 URL（如排行榜），仅前向游标无法确定时返回空字符串 ""（不能当 URL，不得拿 first/self/current 冒充）。
 	//
 	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
 	Last string `json:"last"`
@@ -2404,7 +2408,7 @@ type CultureAssetsPage struct {
 	First string         `json:"first"`
 	Items []CultureAsset `json:"items"`
 
-	// Last 末页 URL。
+	// Last 末页 URL；能确定真实末页时返回真实末页 URL（如排行榜），仅前向游标无法确定时返回空字符串 ""（不能当 URL，不得拿 first/self/current 冒充）。
 	//
 	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
 	Last string `json:"last"`
@@ -2535,7 +2539,7 @@ type CultureHonorsPage struct {
 	First string         `json:"first"`
 	Items []CultureHonor `json:"items"`
 
-	// Last 末页 URL。
+	// Last 末页 URL；能确定真实末页时返回真实末页 URL（如排行榜），仅前向游标无法确定时返回空字符串 ""（不能当 URL，不得拿 first/self/current 冒充）。
 	//
 	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
 	Last string `json:"last"`
@@ -2707,7 +2711,7 @@ type ExportJobsPage struct {
 	First string      `json:"first"`
 	Items []ExportJob `json:"items"`
 
-	// Last 末页 URL。
+	// Last 末页 URL；能确定真实末页时返回真实末页 URL（如排行榜），仅前向游标无法确定时返回空字符串 ""（不能当 URL，不得拿 first/self/current 冒充）。
 	//
 	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
 	Last string `json:"last"`
@@ -2810,7 +2814,7 @@ type MessagesPage struct {
 	First string    `json:"first"`
 	Items []Message `json:"items"`
 
-	// Last 末页 URL。
+	// Last 末页 URL；能确定真实末页时返回真实末页 URL（如排行榜），仅前向游标无法确定时返回空字符串 ""（不能当 URL，不得拿 first/self/current 冒充）。
 	//
 	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
 	Last string `json:"last"`
@@ -2910,6 +2914,9 @@ type OperationLog struct {
 	// TargetId 目标 ID（UUID 或业务键字符串）；无目标为 null。
 	TargetId *string `json:"target_id"`
 
+	// TargetName 目标为 user 时的展示名（优先姓名，姓名缺失回退用户名）；其他目标类型、未知用户或系统动作为 null。
+	TargetName *string `json:"target_name"`
+
 	// TargetType 目标类型（snake_case 资源名，如 user/class/team/task/export_job/system_config）；无目标为 null。
 	TargetType *string `json:"target_type"`
 }
@@ -2922,7 +2929,7 @@ type OperationLogsPage struct {
 	First string         `json:"first"`
 	Items []OperationLog `json:"items"`
 
-	// Last 末页 URL。
+	// Last 末页 URL；能确定真实末页时返回真实末页 URL（如排行榜），仅前向游标无法确定时返回空字符串 ""（不能当 URL，不得拿 first/self/current 冒充）。
 	//
 	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
 	Last string `json:"last"`
@@ -2944,6 +2951,9 @@ type OperationLogsPage struct {
 }
 
 // Page 游标分页页对象。next 为 null 表示末页；prev 为 null 表示第一页。
+// last 为必填字符串（不可为 null）：能确定真实末页时返回真实末页 URL（如排行榜按快照总数计算）；
+// 仅支持前向 keyset 游标的列表无法回溯末页，last 返回空字符串 ""（不能当 URL 使用，客户端沿 next 翻页），
+// 不得用 first/self/current 冒充。
 // 链接均为同源相对 URL（保留当前过滤/排序参数）；本对象不含 total（《接口怎么走》 #5）。
 //
 // Examples: {"first":"/api/users?limit=20","items":[{"created_at":"2026-12-08T04:00:00Z","id":"0192f0c4-7a3b-7c4d-8e9f-0123456789ab"}],"last":"/api/users?limit=20\u0026cursor=ZXhwaXJlZC1sYXN0","next":"/api/users?limit=20\u0026cursor=ZXhwaXJlZC1uZXh0","prev":"/api/users?limit=20","self":"/api/users?limit=20\u0026cursor=eyJpZCI6IjAxOTJmMGM0In0"}
@@ -2956,7 +2966,7 @@ type Page struct {
 	// Items 当前页数据项；各资源在 W1+ 用具体 schema 具体化（W0 通用骨架为 object）。
 	Items []map[string]any `json:"items"`
 
-	// Last 末页 URL。
+	// Last 末页 URL；能确定真实末页时返回真实末页 URL（如排行榜），仅前向游标无法确定时返回空字符串 ""（不能当 URL，不得拿 first/self/current 冒充）。
 	//
 	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
 	Last string `json:"last"`
@@ -3298,14 +3308,16 @@ type RankingRow struct {
 // Example: GLOBAL
 type RankingScope string
 
-// RankingsPage 排行榜页（读快照；含生成/过期时间）。
+// RankingsPage 排行榜页（读快照；含生成/过期时间）。快照总数已知：prev/next 指向相邻页，last 指向真实末页（单页时为第一页 URL；无法编码末页游标时为空字符串 ""）。
 type RankingsPage struct {
 	ExpiresAt   time.Time    `json:"expires_at"`
 	First       string       `json:"first"`
 	GeneratedAt time.Time    `json:"generated_at"`
 	Items       []RankingRow `json:"items"`
-	Last        string       `json:"last"`
-	Next        *string      `json:"next"`
+
+	// Last 真实末页 URL（按快照总数计算；单页时为第一页 URL）；无法编码末页游标时为空字符串 ""。
+	Last string  `json:"last"`
+	Next *string `json:"next"`
 
 	// Period 排行榜周期（ojdata.ranking_snapshots.period CHECK）：CAREER=生涯；WEEK=本周（Asia/Shanghai 周一起算）。
 	//
@@ -3539,7 +3551,7 @@ type RosterImportsPage struct {
 	First string         `json:"first"`
 	Items []RosterImport `json:"items"`
 
-	// Last 末页 URL。
+	// Last 末页 URL；能确定真实末页时返回真实末页 URL（如排行榜），仅前向游标无法确定时返回空字符串 ""（不能当 URL，不得拿 first/self/current 冒充）。
 	//
 	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
 	Last string `json:"last"`
@@ -3653,7 +3665,7 @@ type RosterStudentsPage struct {
 	First string          `json:"first"`
 	Items []RosterStudent `json:"items"`
 
-	// Last 末页 URL。
+	// Last 末页 URL；能确定真实末页时返回真实末页 URL（如排行榜），仅前向游标无法确定时返回空字符串 ""（不能当 URL，不得拿 first/self/current 冒充）。
 	//
 	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
 	Last string `json:"last"`
@@ -3745,16 +3757,18 @@ type SubmissionAvailability struct {
 	Reason            *string    `json:"reason"`
 }
 
-// SubmissionsPage 提交记录页；availability 说明数据能力，不用 0/空数组冒充缺失数据。
+// SubmissionsPage 提交记录页；availability 说明数据能力，不用 0/空数组冒充缺失数据。前向 keyset 游标：prev 为 null、last 为空字符串 ""（不能当 URL），next 保留全部筛选并在末页为 null。
 type SubmissionsPage struct {
 	// Availability 提交明细能力声明：力扣没有提交流水，读取时必须显式说明而不是返回看起来正常的空结果。
 	Availability SubmissionAvailability `json:"availability"`
 	First        string                 `json:"first"`
 	Items        []Submission           `json:"items"`
-	Last         string                 `json:"last"`
-	Next         *string                `json:"next"`
-	Prev         *string                `json:"prev"`
-	Self         string                 `json:"self"`
+
+	// Last 末页 URL；前向 keyset 无法确定末页位置，恒为空字符串 ""（不能当 URL，不用 first/self/current 冒充）。
+	Last string  `json:"last"`
+	Next *string `json:"next"`
+	Prev *string `json:"prev"`
+	Self string  `json:"self"`
 }
 
 // SyncJob 同步作业。
@@ -3780,7 +3794,10 @@ type SyncJob struct {
 	// Kind 同步作业类型（oj.sync_jobs.kind CHECK）。CRON=定时；MANUAL=手动刷新；BIND=绑定/换绑补投；REBUILD=重建。
 	//
 	// Example: MANUAL
-	Kind      SyncJobKind      `json:"kind"`
+	Kind SyncJobKind `json:"kind"`
+
+	// Name 作业所属用户的姓名；用户不存在或已删除时为空串。
+	Name      string           `json:"name"`
 	Platform  *SyncJobPlatform `json:"platform"`
 	StartedAt *time.Time       `json:"started_at"`
 
@@ -3789,6 +3806,9 @@ type SyncJob struct {
 	// Example: QUEUED
 	Status SyncJobStatus      `json:"status"`
 	UserId openapi_types.UUID `json:"user_id"`
+
+	// Username 作业所属用户的用户名；用户不存在或已删除时为空串。
+	Username string `json:"username"`
 }
 
 // SyncJobErrorCode 失败原因稳定机器码（成功为 null）。抓取失败按语义分类，不解析文案：
@@ -3832,14 +3852,16 @@ type SyncJobKind string
 // Example: QUEUED
 type SyncJobStatus string
 
-// SyncJobsPage 作业页（keyset）。
+// SyncJobsPage 作业页（keyset）；self / first / next 为可直接请求的相对 URL，next 保留当前筛选并在末页为 null。前向游标无法回溯上一页/末页：prev 为 null，last 为空字符串 ""（不能当 URL，不用 first/self/current 冒充）。
 type SyncJobsPage struct {
 	First string    `json:"first"`
 	Items []SyncJob `json:"items"`
-	Last  string    `json:"last"`
-	Next  *string   `json:"next"`
-	Prev  *string   `json:"prev"`
-	Self  string    `json:"self"`
+
+	// Last 末页 URL；前向 keyset 无法确定末页位置，恒为空字符串 ""（不能当 URL，不用 first/self/current 冒充）。
+	Last string  `json:"last"`
+	Next *string `json:"next"`
+	Prev *string `json:"prev"`
+	Self string  `json:"self"`
 }
 
 // SyncMode 同步模式（oj.sync_states.mode CHECK）。SERVER=服务端抓取（CF/NowCoder/LEETCODE）；PLUGIN=浏览器插件同步（LUOGU/QOJ/ATCODER）。
@@ -3894,6 +3916,12 @@ type SystemConfig struct {
 	// UpdatedBy 最后修改者用户 ID；系统写入为 null。
 	UpdatedBy *openapi_types.UUID `json:"updated_by"`
 
+	// UpdatedByName 最后修改者姓名；updated_by 为 null（系统写入）或账号不存在时为 null。
+	UpdatedByName *string `json:"updated_by_name"`
+
+	// UpdatedByUsername 最后修改者用户名；updated_by 为 null（系统写入）或账号不存在时为 null。
+	UpdatedByUsername *string `json:"updated_by_username"`
+
 	// Value JSON 对象配置值（教师邀请码为 {salt,hash} 十六进制结构）。
 	Value map[string]any `json:"value"`
 }
@@ -3906,6 +3934,12 @@ type SystemConfigKey struct {
 
 	// UpdatedBy 最后修改者用户 ID；系统写入为 null。
 	UpdatedBy *openapi_types.UUID `json:"updated_by"`
+
+	// UpdatedByName 最后修改者姓名；updated_by 为 null（系统写入）或账号不存在时为 null。
+	UpdatedByName *string `json:"updated_by_name"`
+
+	// UpdatedByUsername 最后修改者用户名；updated_by 为 null（系统写入）或账号不存在时为 null。
+	UpdatedByUsername *string `json:"updated_by_username"`
 }
 
 // SystemConfigKeysResponse 全部系统配置键摘要，按 key 升序；配置数量有限，不分页。
@@ -3937,6 +3971,9 @@ type Task struct {
 
 	// CreatorId 创建者用户 ID。
 	CreatorId openapi_types.UUID `json:"creator_id"`
+
+	// CreatorName 创建者姓名（展示用，非必填）；创建者账号不存在或暂不可解析时省略该字段，客户端可回退 creator_id。
+	CreatorName *string `json:"creator_name,omitempty"`
 
 	// CreatorRole 用户角色。STUDENT=学生；ASSISTANT=助教；ADMIN=管理员；TEACHER=教师（只读、不得绑定 OJ）。
 	// 权限矩阵见 《权限与可见性》；数据库侧为 iam.users.role CHECK 枚举，须与本枚举一致。
@@ -4317,7 +4354,7 @@ type TaskTargetSummaryPage struct {
 	First string              `json:"first"`
 	Items []TaskTargetSummary `json:"items"`
 
-	// Last 末页 URL。
+	// Last 末页 URL；能确定真实末页时返回真实末页 URL（如排行榜），仅前向游标无法确定时返回空字符串 ""（不能当 URL，不得拿 first/self/current 冒充）。
 	//
 	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
 	Last string `json:"last"`
@@ -4371,7 +4408,7 @@ type TasksPage struct {
 	// Items 当前页数据项；各资源在 W1+ 用具体 schema 具体化（W0 通用骨架为 object）。
 	Items []Task `json:"items"`
 
-	// Last 末页 URL。
+	// Last 末页 URL；能确定真实末页时返回真实末页 URL（如排行榜），仅前向 keyset 游标无法确定末页位置时返回空字符串 ""（不能当 URL，不用 first/self/current 冒充）。
 	//
 	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
 	Last string `json:"last"`
@@ -4520,7 +4557,7 @@ type TeamApplicationsPage struct {
 	First string            `json:"first"`
 	Items []TeamApplication `json:"items"`
 
-	// Last 末页 URL。
+	// Last 末页 URL；能确定真实末页时返回真实末页 URL（如排行榜），仅前向游标无法确定时返回空字符串 ""（不能当 URL，不得拿 first/self/current 冒充）。
 	//
 	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
 	Last string `json:"last"`
@@ -4645,7 +4682,7 @@ type TeamsPage struct {
 	First string `json:"first"`
 	Items []Team `json:"items"`
 
-	// Last 末页 URL。
+	// Last 末页 URL；能确定真实末页时返回真实末页 URL（如排行榜），仅前向游标无法确定时返回空字符串 ""（不能当 URL，不得拿 first/self/current 冒充）。
 	//
 	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
 	Last string `json:"last"`
@@ -4880,7 +4917,7 @@ type UsersPage struct {
 	First string `json:"first"`
 	Items []User `json:"items"`
 
-	// Last 末页 URL。
+	// Last 末页 URL；能确定真实末页时返回真实末页 URL（如排行榜），仅前向游标无法确定时返回空字符串 ""（不能当 URL，不得拿 first/self/current 冒充）。
 	//
 	// Example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
 	Last string `json:"last"`
@@ -5351,8 +5388,13 @@ type GetOperationLogsParams struct {
 	// 客户端不得解析或自行构造。
 	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 
-	// ActorId 按操作者用户 ID 精确过滤。
+	// ActorId 按操作者用户 ID 精确过滤；与 actor 同时给出时取交集。
 	ActorId *openapi_types.UUID `form:"actor_id,omitempty" json:"actor_id,omitempty"`
+
+	// Actor 按操作者姓名或用户名筛选（不区分大小写的包含匹配，% 与 _ 按字面处理）；与 actor_id 同时给出时取交集。
+	// 去除首尾空白后最长 64 个字符；含控制字符或超长返回 400，留空或全空白视为不筛选。
+	// 匹配到的用户超过 200 个时返回 400，请缩小关键词。
+	Actor *string `form:"actor,omitempty" json:"actor,omitempty"`
 
 	// Action 按动作精确过滤（稳定点分动词，如 admin.class.create）。
 	Action *string `form:"action,omitempty" json:"action,omitempty"`
@@ -5515,8 +5557,13 @@ type GetSyncJobsParams struct {
 	// Cursor 不透明游标（base64url）。
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 
-	// UserId 按用户过滤（管理员）。
+	// UserId 按用户 UUID 精确过滤（管理员）；与 user 同时给出时取交集。
 	UserId *openapi_types.UUID `form:"user_id,omitempty" json:"user_id,omitempty"`
+
+	// User 按用户姓名或用户名筛选（不区分大小写的包含匹配，% 与 _ 按字面处理）；与 user_id 同时给出时取交集。
+	// 去除首尾空白后最长 64 个字符；含控制字符或超长返回 400，留空或全空白视为不筛选。
+	// 匹配到的用户超过 200 个时返回 400，请缩小关键词。
+	User *string `form:"user,omitempty" json:"user,omitempty"`
 
 	// Status 按状态过滤。
 	Status *SyncJobStatus `form:"status,omitempty" json:"status,omitempty"`
@@ -8903,6 +8950,19 @@ func (siw *ServerInterfaceWrapper) GetOperationLogs(w http.ResponseWriter, r *ht
 		return
 	}
 
+	// ------------- Optional query parameter "actor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "actor", r.URL.Query(), &params.Actor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "actor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "actor", Err: err})
+		}
+		return
+	}
+
 	// ------------- Optional query parameter "action" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "action", r.URL.Query(), &params.Action, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
@@ -9870,6 +9930,19 @@ func (siw *ServerInterfaceWrapper) GetSyncJobs(w http.ResponseWriter, r *http.Re
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "user_id"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user_id", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "user" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "user", r.URL.Query(), &params.User, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "user"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "user", Err: err})
 		}
 		return
 	}

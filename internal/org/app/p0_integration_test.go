@@ -446,7 +446,8 @@ func TestP0ArchiveBlockedByUnclaimedStudent(t *testing.T) {
 	ctx := context.Background()
 
 	importRoster(t, st, rosterCSV("2202506853,张三,信息,计科,SE-ARCH"), "arch.csv")
-	class, err := st.Org.Classes.List(ctx, app.ListQuery{Type: "ADMIN"})
+	classPage, err := st.Org.Classes.List(ctx, app.ListQuery{Type: "ADMIN", Limit: 100})
+	class := classPage.Items
 	if err != nil || len(class) == 0 {
 		t.Fatalf("list classes: %v (%d rows)", err, len(class))
 	}
@@ -474,10 +475,11 @@ func TestP0MergeMovesUnclaimedStudents(t *testing.T) {
 		"2202506853,张三,信息,计科,SE-SRC",
 		"2202506854,李四,信息,计科,SE-SRC",
 	), "merge.csv")
-	classes, err := st.Org.Classes.List(ctx, app.ListQuery{Type: "ADMIN"})
+	classesPage, err := st.Org.Classes.List(ctx, app.ListQuery{Type: "ADMIN", Limit: 100})
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
+	classes := classesPage.Items
 	var sourceID string
 	for _, item := range classes {
 		if item.Name == "SE-SRC" {

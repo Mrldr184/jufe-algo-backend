@@ -24,7 +24,7 @@ type ClassRepo interface {
 	Create(ctx context.Context, class domain.Class) (domain.Class, error)
 	Get(ctx context.Context, id string) (domain.Class, error)
 	GetByTypeAndName(ctx context.Context, classType, name string) (domain.Class, bool, error)
-	List(ctx context.Context, classType, status string) ([]domain.Class, error)
+	List(ctx context.Context, filter ClassListFilter) ([]domain.Class, error)
 	Update(ctx context.Context, id, name, college, major string) (domain.Class, error)
 	SetStatus(ctx context.Context, id, status string) (domain.Class, error)
 }

@@ -36,6 +36,7 @@ type ContestItem struct {
 type ContestPage struct {
 	Items    []ContestItem
 	Snapshot time.Time
+	HasMore  bool
 }
 
 // ListContests returns the user's contests in C0 order: not-finished rows
@@ -56,15 +57,21 @@ func (s *ContestService) ListContests(ctx context.Context, principal Principal, 
 		snapshot = query.After.Snapshot
 	}
 	snapshot = snapshot.UTC()
+	limit := query.Limit
+	query.Limit = limit + 1
 	rows, err := s.contests.ListContests(ctx, query, snapshot)
 	if err != nil {
 		return ContestPage{}, err
+	}
+	hasMore := len(rows) > limit
+	if hasMore {
+		rows = rows[:limit]
 	}
 	items := make([]ContestItem, 0, len(rows))
 	for _, row := range rows {
 		items = append(items, ContestItem{Row: row, Phase: domain.ContestPhase(row.StartAt, row.EndAt, snapshot)})
 	}
-	return ContestPage{Items: items, Snapshot: snapshot}, nil
+	return ContestPage{Items: items, Snapshot: snapshot, HasMore: hasMore}, nil
 }
 
 // Calendar page bounds mirrored by the OpenAPI contract (limit 1..200, default 50).
@@ -87,6 +94,7 @@ type CalendarQueryView struct {
 type CalendarPage struct {
 	Items    []CalendarEntry
 	Snapshot time.Time
+	HasMore  bool
 }
 
 // ListCalendar returns the calendar between from/to in C0 order (same bucket
@@ -125,12 +133,16 @@ func (s *ContestService) ListCalendar(ctx context.Context, principal Principal, 
 	}
 	entries, err := s.calendar.ListCalendar(ctx, CalendarQuery{
 		From: from, To: to, Platform: strings.ToUpper(view.Platform),
-		Phase: strings.ToUpper(view.Phase), After: view.After, Limit: limit,
+		Phase: strings.ToUpper(view.Phase), After: view.After, Limit: limit + 1,
 	}, snapshot)
 	if err != nil {
 		return CalendarPage{}, err
 	}
-	return CalendarPage{Items: entries, Snapshot: snapshot}, nil
+	hasMore := len(entries) > limit
+	if hasMore {
+		entries = entries[:limit]
+	}
+	return CalendarPage{Items: entries, Snapshot: snapshot, HasMore: hasMore}, nil
 }
 
 // UpsertCalendar upserts fetched calendar rows; it never deletes (《数据从哪里来》:

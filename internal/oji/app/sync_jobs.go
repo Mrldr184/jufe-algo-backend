@@ -35,6 +35,7 @@ type SyncJobService struct {
 	store  SyncJobStore
 	tx     TxRunner
 	enq    SyncEnqueuer
+	users  SyncJobUserReader
 	clock  Clock
 	ids    IDGenerator
 	logger *slog.Logger
@@ -42,12 +43,15 @@ type SyncJobService struct {
 
 // NewSyncJobService builds the service. enq may be nil in tests that only exercise
 // the state machine (Create then returns an error — never silently skips enqueue).
-func NewSyncJobService(store SyncJobStore, txRunner TxRunner, enq SyncEnqueuer,
+// users may be nil in state-machine tests (no identity enrichment, and a user
+// keyword fails explicitly); the HTTP adapter always wires IAM's reader.
+func NewSyncJobService(store SyncJobStore, txRunner TxRunner, enq SyncEnqueuer, users SyncJobUserReader,
 	clk Clock, ids IDGenerator, logger *slog.Logger) *SyncJobService {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &SyncJobService{store: store, tx: txRunner, enq: enq, clock: clk, ids: ids, logger: logger}
+	return &SyncJobService{store: store, tx: txRunner, enq: enq, users: users,
+		clock: clk, ids: ids, logger: logger}
 }
 
 // CreateSyncJobInput is the validated create request (handler -> use case).
@@ -69,19 +73,8 @@ type CreateResult struct {
 // assert single-row semantics without a second error type).
 func (s *SyncJobService) Create(ctx context.Context, actor authz.Principal,
 	input CreateSyncJobInput) (CreateResult, error) {
-	// An omitted target means "my own account" (the HTTP handler always resolves it).
-	if input.UserID == "" {
-		input.UserID = actor.UserID
-	}
-	if err := authorizeCreate(actor, input); err != nil {
-		return CreateResult{}, err
-	}
-	kind := domain.NormalizeJobKind(input.Kind)
-	if err := domain.ValidateJobKind(kind); err != nil {
-		return CreateResult{}, err
-	}
-	platform := domain.NormalizePlatformPtr(input.Platform)
-	if err := domain.ValidateJobPlatform(platform); err != nil {
+	kind, platform, err := normalizeCreateInput(actor, &input)
+	if err != nil {
 		return CreateResult{}, err
 	}
 	jobID, err := s.ids.New()
@@ -125,7 +118,7 @@ func (s *SyncJobService) Create(ctx context.Context, actor authz.Principal,
 	if err != nil {
 		return CreateResult{}, err
 	}
-	return result, nil
+	return s.enrichCreatedJob(ctx, result), nil
 }
 
 // Start advances QUEUED -> RUNNING. false means the CAS lost (already running/terminal).
@@ -227,37 +220,51 @@ func (s *SyncJobService) Get(ctx context.Context, actor authz.Principal, jobID s
 	if err := authorizeRead(actor, job); err != nil {
 		return SyncJob{}, err
 	}
-	return job, nil
+	return s.enrichJob(ctx, job)
 }
 
 // List returns one keyset page. Students and assistants only ever see their own jobs;
 // admins may filter any user (and see all when no filter is given); teachers have no OJ
 // account and are rejected (《权限与可见性》 oj_account.bind/sync = ❌ TEACHER).
+//
+// A `user` keyword is resolved through IAM's read port to candidate user ids.
+// Non-admins stay scoped to themselves: the keyword only narrows their own jobs,
+// so it can never be used to probe whether another user exists.
 func (s *SyncJobService) List(ctx context.Context, actor authz.Principal,
-	filter SyncJobFilter) ([]SyncJob, error) {
+	filter SyncJobFilter) (SyncJobPage, error) {
 	if err := authorizeSelfSync(actor); err != nil {
-		return nil, err
+		return SyncJobPage{}, err
 	}
-	if filter.Limit <= 0 || filter.Limit > 100 {
-		filter.Limit = 20
+	filter, err := prepareListFilter(actor, filter)
+	if err != nil {
+		return SyncJobPage{}, err
 	}
-	switch {
-	case filter.UserID != nil && *filter.UserID != actor.UserID:
-		if err := authz.Authorize(actor, authz.OJAccountManageOther, authz.Attrs{}); err != nil {
-			return nil, err
+	if filter.UserKeyword != nil {
+		candidates, err := s.resolveUserKeyword(ctx, *filter.UserKeyword)
+		if err != nil {
+			return SyncJobPage{}, err
 		}
-	case filter.UserID == nil && actor.Role != authz.RoleAdmin:
-		self := actor.UserID
-		filter.UserID = &self
-	}
-	if filter.Status != nil {
-		status := *filter.Status
-		if err := domain.ValidateJobStatus(status); err != nil {
-			return nil, err
+		if actor.Role != authz.RoleAdmin {
+			candidates = keepOnly(candidates, actor.UserID)
 		}
-		filter.Status = &status
+		if len(candidates) == 0 {
+			return SyncJobPage{Items: []SyncJob{}}, nil
+		}
+		filter.UserIDs = candidates
 	}
-	return s.store.List(ctx, filter)
+	jobs, err := s.store.List(ctx, filter)
+	if err != nil {
+		return SyncJobPage{}, err
+	}
+	page := SyncJobPage{Items: jobs}
+	if len(jobs) > filter.Limit {
+		page.Items = jobs[:filter.Limit]
+		page.HasMore = true
+	}
+	if err := s.enrichUsers(ctx, page.Items); err != nil {
+		return SyncJobPage{}, err
+	}
+	return page, nil
 }
 
 // authorizeCreate enforces 《权限与可见性》: bind/sync is self-only for STUDENT/ASSISTANT,

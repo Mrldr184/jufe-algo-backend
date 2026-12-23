@@ -36,6 +36,7 @@ var _ admapp.OperationLogRepo = (*OperationLogRepo)(nil)
 func (r *OperationLogRepo) ListOperationLogs(ctx context.Context, filter admapp.OperationLogFilter) ([]admapp.OperationLog, error) {
 	rows, err := admrepo.New(r.src(ctx)).ListOperationLogs(ctx, admrepo.ListOperationLogsParams{
 		ActorID:         filter.ActorID,
+		ActorIds:        filter.ActorIDs,
 		Action:          optionalText(filter.Action),
 		TargetType:      optionalText(filter.TargetType),
 		TargetID:        optionalText(filter.TargetID),

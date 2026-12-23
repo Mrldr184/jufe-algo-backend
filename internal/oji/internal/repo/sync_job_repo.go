@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -86,15 +87,17 @@ func (r *SyncJobRepo) GetActive(ctx context.Context, userID, kind string, platfo
 	return jobFromRow(row), nil
 }
 
-// List returns the keyset page (created_at DESC, id DESC).
+// List returns up to filter.Limit+1 keyset rows (created_at DESC, id DESC) so
+// the use case can tell whether another page exists without a COUNT query.
 func (r *SyncJobRepo) List(ctx context.Context, filter app.SyncJobFilter) ([]app.SyncJob, error) {
 	limit := filter.Limit
 	if limit <= 0 {
 		limit = 20
 	}
 	arg := ojirepo.ListSyncJobsParams{
-		Limit:           int32(limit),
+		Limit:           int32(limit + 1),
 		UserID:          optionalUUID(filter.UserID),
+		UserIds:         uuidSlice(filter.UserIDs),
 		Status:          optionalText(filter.Status),
 		Kind:            optionalText(filter.Kind),
 		CursorID:        optionalUUID(filter.CursorID),
@@ -202,4 +205,19 @@ func jobFromRow(row ojirepo.OjSyncJob) app.SyncJob {
 		StartedAt:    timestampPtr(row.StartedAt),
 		FinishedAt:   timestampPtr(row.FinishedAt),
 	}
+}
+
+// uuidSlice parses candidate ids; malformed ids are skipped (the caller only
+// receives valid ids from IAM, and a bad one must not fail the whole page).
+func uuidSlice(ids []string) []uuid.UUID {
+	if ids == nil {
+		return nil
+	}
+	parsed := make([]uuid.UUID, 0, len(ids))
+	for _, raw := range ids {
+		if id, err := uuid.Parse(raw); err == nil {
+			parsed = append(parsed, id)
+		}
+	}
+	return parsed
 }

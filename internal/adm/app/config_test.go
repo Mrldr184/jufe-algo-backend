@@ -65,7 +65,7 @@ func (r *memConfigRepo) UpsertSystemConfig(_ context.Context, in SystemConfigUps
 func TestSystemConfigUpdateWritesMaskedAudit(t *testing.T) {
 	repo := newMemConfigRepo()
 	writer := &recordingWriter{}
-	service := NewSystemConfigService(repo, writer, testLogger())
+	service := NewSystemConfigService(repo, nil, writer, testLogger())
 	actor := Actor{ID: uuid.NewString(), Name: "管理员甲", Role: "ADMIN", RequestID: "trace-1"}
 	value := map[string]any{"salt": "aabbccdd", "hash": validInviteHash}
 
@@ -122,7 +122,7 @@ func TestSystemConfigUpdateRejectsInvalidTeacherInvite(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := newMemConfigRepo()
 			writer := &recordingWriter{}
-			service := NewSystemConfigService(repo, writer, testLogger())
+			service := NewSystemConfigService(repo, nil, writer, testLogger())
 			_, err := service.Update(context.Background(), Actor{ID: uuid.NewString(), Role: "ADMIN"}, iamapp.TeacherInviteConfigKey, tt.value)
 			assertProblem(t, err, 422)
 			if len(repo.upserts) != 0 || len(writer.snapshot()) != 0 {
@@ -147,7 +147,7 @@ func TestSystemConfigUpdateRejectsBadInput(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := newMemConfigRepo()
 			writer := &recordingWriter{}
-			service := NewSystemConfigService(repo, writer, testLogger())
+			service := NewSystemConfigService(repo, nil, writer, testLogger())
 			_, err := service.Update(context.Background(), Actor{ID: uuid.NewString(), Role: "ADMIN"}, tt.key, tt.value)
 			assertProblem(t, err, tt.want)
 			if len(repo.upserts) != 0 || len(writer.snapshot()) != 0 {
@@ -160,7 +160,7 @@ func TestSystemConfigUpdateRejectsBadInput(t *testing.T) {
 func TestSystemConfigUpdateGenericKey(t *testing.T) {
 	repo := newMemConfigRepo()
 	writer := &recordingWriter{}
-	service := NewSystemConfigService(repo, writer, testLogger())
+	service := NewSystemConfigService(repo, nil, writer, testLogger())
 	config, err := service.Update(context.Background(), Actor{ID: uuid.NewString(), Role: "ADMIN"},
 		"cache.snapshot.ttl", map[string]any{"seconds": 60})
 	if err != nil {
@@ -179,7 +179,7 @@ func TestSystemConfigGet(t *testing.T) {
 	repo.rows["register.invite_code.teacher"] = SystemConfig{
 		Key: "register.invite_code.teacher", Value: json.RawMessage(`{"salt":"aabb","hash":"x"}`), UpdatedAt: time.Unix(1, 0).UTC(),
 	}
-	service := NewSystemConfigService(repo, nil, testLogger())
+	service := NewSystemConfigService(repo, nil, nil, testLogger())
 	config, err := service.Get(context.Background(), "register.invite_code.teacher")
 	if err != nil || config.Key == "" {
 		t.Fatalf("Get = %+v, %v", config, err)
@@ -200,7 +200,7 @@ func TestSystemConfigList(t *testing.T) {
 	repo := newMemConfigRepo()
 	repo.rows["b.key"] = SystemConfig{Key: "b.key", Value: json.RawMessage(`{"x":1}`)}
 	repo.rows["a.key"] = SystemConfig{Key: "a.key", Value: json.RawMessage(`{"y":2}`)}
-	service := NewSystemConfigService(repo, nil, testLogger())
+	service := NewSystemConfigService(repo, nil, nil, testLogger())
 	keys, err := service.List(context.Background())
 	if err != nil {
 		t.Fatalf("List = %v", err)
@@ -213,10 +213,93 @@ func TestSystemConfigList(t *testing.T) {
 func TestSystemConfigUpsertError(t *testing.T) {
 	repo := newMemConfigRepo()
 	repo.upsertErr = errors.New("boom")
-	service := NewSystemConfigService(repo, nil, testLogger())
+	service := NewSystemConfigService(repo, nil, nil, testLogger())
 	_, err := service.Update(context.Background(), Actor{ID: uuid.NewString(), Role: "ADMIN"}, "cache.ttl", map[string]any{"a": 1})
 	if err == nil || problem.AsError(err) != nil {
 		t.Fatalf("Update repo failure = %v, want opaque infra error", err)
+	}
+}
+
+// TestSystemConfigUpdaterIdentity pins updated_by_name/username resolution: one
+// batched IAM read per list, null for system writes and unknown accounts, and
+// best-effort enrichment on Update (an IAM failure never fails a committed write).
+func TestSystemConfigUpdaterIdentity(t *testing.T) {
+	ctx := context.Background()
+	repo := newMemConfigRepo()
+	updater := uuid.New()
+	unknown := uuid.New()
+	stamp := time.Unix(100, 0).UTC()
+	repo.rows["a.key"] = SystemConfig{Key: "a.key", Value: json.RawMessage(`{}`), UpdatedBy: &updater, UpdatedAt: stamp}
+	repo.rows["b.key"] = SystemConfig{Key: "b.key", Value: json.RawMessage(`{}`), UpdatedAt: stamp}
+	repo.rows["c.key"] = SystemConfig{Key: "c.key", Value: json.RawMessage(`{}`), UpdatedBy: &unknown, UpdatedAt: stamp}
+	users := &fakeUserDir{summaries: map[string]UserSummary{
+		updater.String(): {ID: updater.String(), Username: "admin_a", Name: "管理员甲"},
+	}}
+	service := NewSystemConfigService(repo, users, nil, testLogger())
+
+	keys, err := service.List(ctx)
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	if len(keys) != 3 {
+		t.Fatalf("List = %d keys, want 3", len(keys))
+	}
+	byKey := map[string]SystemConfigSummary{}
+	for _, key := range keys {
+		byKey[key.Key] = key
+	}
+	if name := byKey["a.key"].UpdatedByName; name == nil || *name != "管理员甲" {
+		t.Fatalf("a.key updated_by_name = %v, want 管理员甲", name)
+	}
+	if username := byKey["a.key"].UpdatedByUsername; username == nil || *username != "admin_a" {
+		t.Fatalf("a.key updated_by_username = %v, want admin_a", username)
+	}
+	if byKey["b.key"].UpdatedByName != nil || byKey["b.key"].UpdatedByUsername != nil {
+		t.Fatalf("system write names = %v/%v, want nil/nil", byKey["b.key"].UpdatedByName, byKey["b.key"].UpdatedByUsername)
+	}
+	if byKey["c.key"].UpdatedByName != nil || byKey["c.key"].UpdatedByUsername != nil {
+		t.Fatalf("unknown updater names = %v/%v, want nil/nil", byKey["c.key"].UpdatedByName, byKey["c.key"].UpdatedByUsername)
+	}
+	if users.byIDCalls != 1 || len(users.lastIDs) != 2 {
+		t.Fatalf("GetUsersByIDs calls=%d ids=%v, want one batch covering both updater ids", users.byIDCalls, users.lastIDs)
+	}
+	seenUpdater := false
+	for _, id := range users.lastIDs {
+		if id == updater.String() {
+			seenUpdater = true
+		}
+	}
+	if !seenUpdater {
+		t.Fatalf("GetUsersByIDs ids = %v, want updater %s", users.lastIDs, updater.String())
+	}
+
+	config, err := service.Get(ctx, "a.key")
+	if err != nil || config.UpdatedByName == nil || *config.UpdatedByName != "管理员甲" ||
+		config.UpdatedByUsername == nil || *config.UpdatedByUsername != "admin_a" {
+		t.Fatalf("Get identity = %+v (%v), want 管理员甲/admin_a", config, err)
+	}
+	if users.byIDCalls != 2 {
+		t.Fatalf("GetUsersByIDs calls = %d, want 2 after Get", users.byIDCalls)
+	}
+
+	actor := Actor{ID: updater.String(), Name: "管理员甲", Role: "ADMIN", RequestID: "trace"}
+	saved, err := service.Update(ctx, actor, "d.key", map[string]any{"x": 1})
+	if err != nil || saved.UpdatedByName == nil || *saved.UpdatedByName != "管理员甲" ||
+		saved.UpdatedByUsername == nil || *saved.UpdatedByUsername != "admin_a" {
+		t.Fatalf("Update identity = %+v (%v), want 管理员甲/admin_a", saved, err)
+	}
+
+	// IAM outage after a committed write degrades to null names, never an error.
+	users.err = errors.New("iam down")
+	saved, err = service.Update(ctx, actor, "e.key", map[string]any{"x": 2})
+	if err != nil {
+		t.Fatalf("Update with IAM failure = %v, want best-effort success", err)
+	}
+	if saved.UpdatedByName != nil || saved.UpdatedByUsername != nil {
+		t.Fatalf("degraded names = %v/%v, want nil/nil", saved.UpdatedByName, saved.UpdatedByUsername)
+	}
+	if _, err := service.List(ctx); err == nil {
+		t.Fatal("List must propagate IAM read errors")
 	}
 }
 

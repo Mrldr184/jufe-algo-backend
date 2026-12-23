@@ -222,8 +222,10 @@ func TestUsersReadVisibilityAndListG11G28(t *testing.T) {
 	if strings.Contains(string(payload), targetID) {
 		t.Fatalf("status=DISABLED list must not contain an ACTIVE user: %s", payload)
 	}
-	resp, payload = st.do(t, http.MethodGet, "/api/users?limit=101", nil, adminCSRF)
-	requireProblemCode(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT", "list limit=101")
+	for _, raw := range []string{"0", "101", "abc"} {
+		resp, payload = st.do(t, http.MethodGet, "/api/users?limit="+raw, nil, adminCSRF)
+		requireProblemCode(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT", "list limit="+raw)
+	}
 	resp, payload = st.do(t, http.MethodGet, "/api/users?role=SUPERUSER", nil, adminCSRF)
 	requireProblemCode(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT", "list bad role")
 	resp, payload = viewerClient.do(t, http.MethodGet, "/api/users", nil, "")

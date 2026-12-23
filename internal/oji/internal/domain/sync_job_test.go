@@ -3,9 +3,11 @@ package domain_test
 // 同步作业状态机纯规则测试（W3-A2）。不碰数据库、不碰 River。
 
 import (
+	"strings"
 	"testing"
 
 	"jufe-algo/internal/oji/internal/domain"
+	"jufe-algo/internal/platform/problem"
 )
 
 func TestCanTransitionMatrix(t *testing.T) {
@@ -99,5 +101,35 @@ func TestNormalizeHelpers(t *testing.T) {
 	}
 	if domain.NormalizePlatformPtr(nil) != nil {
 		t.Fatal("nil platform must stay nil")
+	}
+}
+
+func TestNormalizeSyncJobUserQuery(t *testing.T) {
+	t.Parallel()
+	valid := []struct{ raw, want string }{
+		{"", ""},
+		{"   ", ""},
+		{" 张三 ", "张三"},
+		{" Alice_01 ", "Alice_01"},
+		{strings.Repeat("张", 64), strings.Repeat("张", 64)},
+		{"100%_done", "100%_done"},
+	}
+	for _, tc := range valid {
+		got, err := domain.NormalizeSyncJobUserQuery(tc.raw)
+		if err != nil || got != tc.want {
+			t.Errorf("NormalizeSyncJobUserQuery(%q) = (%q, %v), want (%q, nil)", tc.raw, got, err, tc.want)
+		}
+	}
+	invalid := []string{strings.Repeat("张", 65), "张\n三", "a\x00b", "a\tb"}
+	for _, raw := range invalid {
+		_, err := domain.NormalizeSyncJobUserQuery(raw)
+		if err == nil {
+			t.Errorf("NormalizeSyncJobUserQuery(%q) must fail", raw)
+			continue
+		}
+		if payload := problem.FromError(err); payload.Status != 400 || payload.Code != problem.InvalidArgument {
+			t.Errorf("NormalizeSyncJobUserQuery(%q) error = %d/%s, want 400/INVALID_ARGUMENT",
+				raw, payload.Status, payload.Code)
+		}
 	}
 }

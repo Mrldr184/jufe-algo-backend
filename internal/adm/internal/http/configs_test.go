@@ -153,6 +153,41 @@ func TestPatchSystemConfigRejectsInvalidStructure(t *testing.T) {
 	}
 }
 
+func TestSystemConfigIdentityFieldsInResponses(t *testing.T) {
+	fx, ctx := newAdminFixture()
+	updaterID := uuid.NewString()
+	updaterUUID := uuid.MustParse(updaterID)
+	fx.users.summaries[updaterID] = admapp.UserSummary{ID: updaterID, Username: "updater_u", Name: "修改者甲", Role: "ADMIN"}
+	fx.configs.rows["a.key"] = admapp.SystemConfig{Key: "a.key", Value: json.RawMessage(`{"x":1}`), UpdatedBy: &updaterUUID, UpdatedAt: fixedNow}
+	fx.configs.rows["b.key"] = admapp.SystemConfig{Key: "b.key", Value: json.RawMessage(`{"y":2}`), UpdatedAt: fixedNow}
+
+	resp, err := fx.handler.GetSystemConfigs(ctx, privateapi.GetSystemConfigsRequestObject{})
+	if err != nil {
+		t.Fatalf("GetSystemConfigs = %v", err)
+	}
+	keys := resp.(privateapi.GetSystemConfigs200JSONResponse)
+	if len(keys) != 2 {
+		t.Fatalf("keys = %d, want 2", len(keys))
+	}
+	if keys[0].UpdatedByName == nil || *keys[0].UpdatedByName != "修改者甲" ||
+		keys[0].UpdatedByUsername == nil || *keys[0].UpdatedByUsername != "updater_u" {
+		t.Fatalf("a.key identity = %v/%v, want 修改者甲/updater_u", keys[0].UpdatedByName, keys[0].UpdatedByUsername)
+	}
+	if keys[1].UpdatedByName != nil || keys[1].UpdatedByUsername != nil {
+		t.Fatalf("system row identity = %v/%v, want nil/nil", keys[1].UpdatedByName, keys[1].UpdatedByUsername)
+	}
+
+	detailResp, err := fx.handler.GetSystemConfig(ctx, privateapi.GetSystemConfigRequestObject{Key: "a.key"})
+	if err != nil {
+		t.Fatalf("GetSystemConfig = %v", err)
+	}
+	config := detailResp.(privateapi.GetSystemConfig200JSONResponse)
+	if config.UpdatedByName == nil || *config.UpdatedByName != "修改者甲" ||
+		config.UpdatedByUsername == nil || *config.UpdatedByUsername != "updater_u" {
+		t.Fatalf("detail identity = %v/%v, want 修改者甲/updater_u", config.UpdatedByName, config.UpdatedByUsername)
+	}
+}
+
 func TestPatchSystemConfigMissingBody(t *testing.T) {
 	fx, ctx := newAdminFixture()
 	_, err := fx.handler.PatchSystemConfig(ctx, privateapi.PatchSystemConfigRequestObject{

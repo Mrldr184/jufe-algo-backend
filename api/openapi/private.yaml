@@ -239,7 +239,9 @@ paths:
       operationId: getClasses
       tags: [classes]
       summary: 班级列表
-      description: 分页列出班级，可按 type/status 过滤（缺省只返回 ACTIVE）；任意登录用户可读（公开总览的班级目录）；详情与成员仍仅 staff。
+      description: |
+        分页列出班级，可按 type/status 过滤（缺省只返回 ACTIVE）；任意登录用户可读（公开总览的班级目录）；详情与成员仍仅 staff。
+        按班级名称升序、id 升序稳定排序；next 保留当前 type/status/limit 并带上 cursor，末页为 null。
       parameters:
         - $ref: './components/pagination.yaml#/parameters/Limit'
         - $ref: './components/pagination.yaml#/parameters/Cursor'
@@ -1557,7 +1559,9 @@ paths:
       operationId: getSyncJobs
       tags: [oj-accounts]
       summary: 同步作业列表（管理员）
-      description: 后台作业列表；管理员可查任意用户，普通用户仅能看自己的（《权限与可见性》 后台治理）。按 created_at 倒序 keyset 分页。
+      description: |
+        后台作业列表；管理员可查任意用户，普通用户仅能看自己的（《权限与可见性》 后台治理）。按 created_at 倒序 keyset 分页。
+        分页链接是可直接请求的相对 URL：next 保留当前 limit、status、user_id / user 筛选并带上 cursor，末页为 null。
       parameters:
         - name: limit
           in: query
@@ -1578,10 +1582,20 @@ paths:
         - name: user_id
           in: query
           required: false
-          description: 按用户过滤（管理员）。
+          description: 按用户 UUID 精确过滤（管理员）；与 user 同时给出时取交集。
           schema:
             type: string
             format: uuid
+        - name: user
+          in: query
+          required: false
+          description: |
+            按用户姓名或用户名筛选（不区分大小写的包含匹配，% 与 _ 按字面处理）；与 user_id 同时给出时取交集。
+            去除首尾空白后最长 64 个字符；含控制字符或超长返回 400，留空或全空白视为不筛选。
+            匹配到的用户超过 200 个时返回 400，请缩小关键词。
+          schema:
+            type: string
+            maxLength: 64
         - name: status
           in: query
           required: false
@@ -4094,7 +4108,9 @@ paths:
       description: |
         仅 ADMIN 可读（《权限与可见性》 admin.operation_logs/config），其它角色 403 PERMISSION_DENIED。
         返回审计表 ops.operation_logs 的只读视图；actor_name 是操作时的姓名快照（删号/改名后不变，《数据长什么样》）。
-        过滤条件全部可选、可组合（AND）：actor_id、action（精确匹配点分动词，如 admin.class.create）、
+        target_name 仅对 target_type=user 的目标按当前 IAM 用户解析（优先姓名，缺失回退用户名；未知/已删为 null），
+        其他目标类型恒为 null；actor_name 与 target_id 结构保持不变。
+        过滤条件全部可选、可组合（AND）：actor_id（精确 UUID）、actor（操作者姓名或用户名包含匹配，规则同同步作业 user 筛选）、action（精确匹配点分动词，如 admin.class.create）、
         target_type（精确）、target_id（精确）、from/to（RFC 3339，左闭右开 [from, to)）。
         排序固定 created_at DESC, id DESC（游标稳定），不返回 total（《接口怎么走》 #5）。
         detail 是已脱敏 JSON 对象（禁止密码/token/Cookie/请求体正文，ADR-009），原样返回、不二次加工；
@@ -4105,10 +4121,20 @@ paths:
         - name: actor_id
           in: query
           required: false
-          description: 按操作者用户 ID 精确过滤。
+          description: 按操作者用户 ID 精确过滤；与 actor 同时给出时取交集。
           schema:
             type: string
             format: uuid
+        - name: actor
+          in: query
+          required: false
+          description: |
+            按操作者姓名或用户名筛选（不区分大小写的包含匹配，% 与 _ 按字面处理）；与 actor_id 同时给出时取交集。
+            去除首尾空白后最长 64 个字符；含控制字符或超长返回 400，留空或全空白视为不筛选。
+            匹配到的用户超过 200 个时返回 400，请缩小关键词。
+          schema:
+            type: string
+            maxLength: 64
         - name: action
           in: query
           required: false
@@ -4166,6 +4192,7 @@ paths:
         仅 ADMIN 可读，其它角色 403 PERMISSION_DENIED（不泄露配置存在性）。
         返回全部配置键的摘要 [{key, updated_at, updated_by}]，按 key 升序；**不回显 value**
         （教师邀请码哈希等敏感值只允许按 key 单独读取）。配置数量有限，一次性返回、不分页。
+        updated_by_name / updated_by_username 经 IAM 读口批量解析（不逐行查询）；updated_by 为 null（系统写入）或账号不存在时为 null。
       responses:
         '200':
           description: 配置键摘要列表
@@ -4193,6 +4220,7 @@ paths:
       summary: 读取系统配置（管理员）
       description: |
         仅 ADMIN 可读。返回单个配置的 key/value/updated_at/updated_by；value 为原样 JSON 对象。
+        updated_by_name / updated_by_username 经 IAM 读口解析；updated_by 为 null（系统写入）或账号不存在时为 null。
         键不存在（从未配置）返回 404 NOT_FOUND；非 ADMIN 一律 403 PERMISSION_DENIED（先判权限，不暴露键存在性）。
       responses:
         '200':
@@ -4919,7 +4947,7 @@ components:
           format: date-time
     SubmissionsPage:
       type: object
-      description: 提交记录页；availability 说明数据能力，不用 0/空数组冒充缺失数据。
+      description: 提交记录页；availability 说明数据能力，不用 0/空数组冒充缺失数据。前向 keyset 游标：prev 为 null、last 为空字符串 ""（不能当 URL），next 保留全部筛选并在末页为 null。
       required: [items, availability, self, first, last]
       additionalProperties: false
       properties:
@@ -4939,6 +4967,8 @@ components:
           type: [string, 'null']
         last:
           type: string
+          format: uri-reference
+          description: 末页 URL；前向 keyset 无法确定末页位置，恒为空字符串 ""（不能当 URL，不用 first/self/current 冒充）。
     SubmissionAvailability:
       type: object
       description: 提交明细能力声明：力扣没有提交流水，读取时必须显式说明而不是返回看起来正常的空结果。
@@ -5218,7 +5248,7 @@ components:
           type: integer
     RankingsPage:
       type: object
-      description: 排行榜页（读快照；含生成/过期时间）。
+      description: 排行榜页（读快照；含生成/过期时间）。快照总数已知：prev/next 指向相邻页，last 指向真实末页（单页时为第一页 URL；无法编码末页游标时为空字符串 ""）。
       required: [items, scope, period, generated_at, expires_at, self, first, last]
       additionalProperties: false
       properties:
@@ -5246,6 +5276,8 @@ components:
           type: [string, 'null']
         last:
           type: string
+          format: uri-reference
+          description: 真实末页 URL（按快照总数计算；单页时为第一页 URL）；无法编码末页游标时为空字符串 ""。
     RankingRow:
       type: object
       description: 排行榜行（GLOBAL/CLASS/TEAM 共用；组织字段为空表示不适用）。
@@ -5325,7 +5357,7 @@ components:
           type: [integer, 'null']
     ContestsPage:
       type: object
-      description: 参赛记录页。
+      description: 参赛记录页。前向 keyset 游标：prev 为 null、last 为空字符串 ""（不能当 URL），next 保留全部筛选并在末页为 null。
       required: [items, self, first, last]
       additionalProperties: false
       properties:
@@ -5343,6 +5375,8 @@ components:
           type: [string, 'null']
         last:
           type: string
+          format: uri-reference
+          description: 末页 URL；前向 keyset 无法确定末页位置，恒为空字符串 ""（不能当 URL，不用 first/self/current 冒充）。
     Contest:
       type: object
       description: 站内比赛 + 个人参赛成绩。
@@ -5442,7 +5476,7 @@ components:
           type: [integer, 'null']
     ContestCalendarPage:
       type: object
-      description: 赛历页（keyset 游标）。
+      description: 赛历页（keyset 游标）。前向 keyset 游标：prev 为 null、last 为空字符串 ""（不能当 URL），next 保留全部筛选并在末页为 null。
       required: [items, self, first, last]
       additionalProperties: false
       properties:
@@ -5460,6 +5494,8 @@ components:
           type: [string, 'null']
         last:
           type: string
+          format: uri-reference
+          description: 末页 URL；前向 keyset 无法确定末页位置，恒为空字符串 ""（不能当 URL，不用 first/self/current 冒充）。
     CalendarEntry:
       type: object
       description: 赛历条目（ojdata.contest_calendar；只 upsert 不删）。
@@ -5667,7 +5703,7 @@ components:
     SyncJob:
       type: object
       description: 同步作业。
-      required: [id, user_id, kind, status, created_at]
+      required: [id, user_id, username, name, kind, status, created_at]
       additionalProperties: false
       properties:
         id:
@@ -5676,6 +5712,14 @@ components:
         user_id:
           type: string
           format: uuid
+        username:
+          type: string
+          maxLength: 32
+          description: 作业所属用户的用户名；用户不存在或已删除时为空串。
+        name:
+          type: string
+          maxLength: 64
+          description: 作业所属用户的姓名；用户不存在或已删除时为空串。
         platform:
           type: [string, 'null']
           enum: [CODEFORCES, ATCODER, NOWCODER, LUOGU, QOJ, LEETCODE, null]
@@ -5730,7 +5774,7 @@ components:
           format: date-time
     SyncJobsPage:
       type: object
-      description: 作业页（keyset）。
+      description: 作业页（keyset）；self / first / next 为可直接请求的相对 URL，next 保留当前筛选并在末页为 null。前向游标无法回溯上一页/末页：prev 为 null，last 为空字符串 ""（不能当 URL，不用 first/self/current 冒充）。
       required: [items, self, first, last]
       additionalProperties: false
       properties:
@@ -5748,6 +5792,8 @@ components:
           type: [string, 'null']
         last:
           type: string
+          format: uri-reference
+          description: 末页 URL；前向 keyset 无法确定末页位置，恒为空字符串 ""（不能当 URL，不用 first/self/current 冒充）。
     SyncJobCreateRequest:
       type: object
       description: 创建作业。
@@ -6936,6 +6982,10 @@ components:
           type: [string, 'null']
           maxLength: 128
           description: 目标 ID（UUID 或业务键字符串）；无目标为 null。
+        target_name:
+          type: [string, 'null']
+          maxLength: 64
+          description: 目标为 user 时的展示名（优先姓名，姓名缺失回退用户名）；其他目标类型、未知用户或系统动作为 null。
         detail:
           type: object
           additionalProperties: true
@@ -6975,6 +7025,14 @@ components:
           type: [string, 'null']
           format: uuid
           description: 最后修改者用户 ID；系统写入为 null。
+        updated_by_name:
+          type: [string, 'null']
+          maxLength: 64
+          description: 最后修改者姓名；updated_by 为 null（系统写入）或账号不存在时为 null。
+        updated_by_username:
+          type: [string, 'null']
+          maxLength: 32
+          description: 最后修改者用户名；updated_by 为 null（系统写入）或账号不存在时为 null。
     AdminSystemHealth:
       type: object
       description: |
@@ -7084,6 +7142,14 @@ components:
           type: [string, 'null']
           format: uuid
           description: 最后修改者用户 ID；系统写入为 null。
+        updated_by_name:
+          type: [string, 'null']
+          maxLength: 64
+          description: 最后修改者姓名；updated_by 为 null（系统写入）或账号不存在时为 null。
+        updated_by_username:
+          type: [string, 'null']
+          maxLength: 32
+          description: 最后修改者用户名；updated_by 为 null（系统写入）或账号不存在时为 null。
     SystemConfigPatchRequest:
       type: object
       description: |

@@ -98,8 +98,11 @@ func TestG04SubmissionsListAndDetail(t *testing.T) {
 	if len(page.Availability.ExcludedPlatforms) != 1 || page.Availability.ExcludedPlatforms[0] != "LEETCODE" {
 		t.Errorf("excluded_platforms = %v, want [LEETCODE]", page.Availability.ExcludedPlatforms)
 	}
-	if page.Self == "" || page.First == "" || page.Last == "" {
-		t.Errorf("page links incomplete: self=%q first=%q last=%q", page.Self, page.First, page.Last)
+	if page.Self == "" || page.First == "" {
+		t.Errorf("page links incomplete: self=%q first=%q", page.Self, page.First)
+	}
+	if page.Prev != nil || page.Last != "" {
+		t.Errorf("forward-only submissions prev/last = %v/%q, want nil/empty string", page.Prev, page.Last)
 	}
 
 	// 分页：limit=2 -> 2 条 + next；沿 next 取第二页不重复、末页 next 为空。
@@ -127,6 +130,18 @@ func TestG04SubmissionsListAndDetail(t *testing.T) {
 	if secondPage.Next != nil {
 		t.Errorf("last page next = %q, want omitted/null", *secondPage.Next)
 	}
+
+	// limit 边界：0 / 101 400 INVALID_ARGUMENT；1 / 100 合法。
+	for _, bad := range []string{"0", "101"} {
+		resp, payload = f.doAs(t, "leader", http.MethodGet, "/api/submissions?limit="+bad, nil)
+		requireW4Problem(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT")
+	}
+	for _, ok := range []string{"1", "100"} {
+		resp, payload = f.doAs(t, "leader", http.MethodGet, "/api/submissions?limit="+ok, nil)
+		requireW4Status(t, resp, payload, http.StatusOK)
+	}
+	resp, payload = f.doAs(t, "leader", http.MethodGet, "/api/submissions?limit=abc", nil)
+	requireW4Status(t, resp, payload, http.StatusBadRequest)
 
 	// 非法游标 400 INVALID_ARGUMENT（不落成 200 空页）。
 	for _, bad := range []string{"not-a-cursor", "eyJhIjoxfQ"} {

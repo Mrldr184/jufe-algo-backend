@@ -54,7 +54,7 @@ func newJobService(t *testing.T, enq app.SyncEnqueuer) (*app.SyncJobService, *db
 		t.Fatalf("db facade: %v", err)
 	}
 	t.Cleanup(database.Close)
-	return oji.NewSyncJobService(database, enq, slog.New(slog.NewTextHandler(io.Discard, nil))), database, dsn
+	return oji.NewSyncJobService(database, enq, slog.New(slog.NewTextHandler(io.Discard, nil)), nil), database, dsn
 }
 
 // countJobs counts oj.sync_jobs rows.

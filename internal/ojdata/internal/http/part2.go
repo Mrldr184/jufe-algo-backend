@@ -33,9 +33,11 @@ func (h *Handler) GetRankings(ctx context.Context, request privateapi.GetRanking
 	if request.Params.Period != nil {
 		query.Period = string(*request.Params.Period)
 	}
-	if request.Params.Limit != nil {
-		query.Limit = *request.Params.Limit
+	limit, err := httpkit.DefaultLimits().ResolveOptional(request.Params.Limit)
+	if err != nil {
+		return nil, err
 	}
+	query.Limit = limit
 	rawCursor := ""
 	if request.Params.Cursor != nil {
 		rawCursor = *request.Params.Cursor
@@ -79,8 +81,8 @@ func (h *Handler) GetContests(ctx context.Context, request privateapi.GetContest
 		return nil, err
 	}
 	result := privateapi.ContestsPage{Items: mapContests(page.Items),
-		Self: contestPath(query, rawCursor), First: contestFirstPath(query), Last: contestFirstPath(query)}
-	if len(page.Items) == query.Limit {
+		Self: contestPath(query, rawCursor), First: contestFirstPath(query)}
+	if page.HasMore && len(page.Items) > 0 {
 		last := page.Items[len(page.Items)-1]
 		result.Next = contestNextLink(query, last, page.Snapshot, h.now())
 	}
@@ -110,13 +112,15 @@ func contestQueryFromRequest(principal app.Principal, params privateapi.GetConte
 	if params.Joined != nil {
 		query.Joined = *params.Joined
 	}
-	if params.Limit != nil {
-		query.Limit = *params.Limit
+	limit, err := httpkit.DefaultLimits().ResolveOptional(params.Limit)
+	if err != nil {
+		return app.ContestQuery{}, err
 	}
+	query.Limit = limit
 	if rawCursor != "" {
-		cursor, err := decodeContestCursor(rawCursor, now)
-		if err != nil {
-			return app.ContestQuery{}, err
+		cursor, decodeErr := decodeContestCursor(rawCursor, now)
+		if decodeErr != nil {
+			return app.ContestQuery{}, decodeErr
 		}
 		query.After = cursor
 	}
@@ -125,14 +129,11 @@ func contestQueryFromRequest(principal app.Principal, params privateapi.GetConte
 
 // resolveCalendarLimit validates the requested page size against the contract
 // bound for GET /api/contest-calendar (limit 1..200, default 50). Out-of-range
-// values are rejected, never clamped (Zalando 160; R30-6). 0 means absent.
+// values (including an explicit 0) are rejected, never clamped or treated as
+// absent (Zalando 160; R30-6); only nil (omitted) takes the default.
 func resolveCalendarLimit(raw *int) (int, error) {
-	requested := 0
-	if raw != nil {
-		requested = *raw
-	}
 	limits := httpkit.Limits{Default: app.CalendarDefaultLimit, Max: app.CalendarMaxLimit}
-	return limits.Resolve(requested)
+	return limits.ResolveOptional(raw)
 }
 
 // GetContestCalendar implements GET /api/contest-calendar.
@@ -175,8 +176,8 @@ func (h *Handler) GetContestCalendar(ctx context.Context, request privateapi.Get
 		return nil, err
 	}
 	result := privateapi.ContestCalendarPage{Items: mapCalendar(page.Items, page.Snapshot),
-		Self: calendarPath(view, rawCursor), First: calendarFirstPath(view), Last: calendarFirstPath(view)}
-	if len(page.Items) == view.Limit {
+		Self: calendarPath(view, rawCursor), First: calendarFirstPath(view)}
+	if page.HasMore && len(page.Items) > 0 {
 		result.Next = calendarNextLink(view, page.Items[len(page.Items)-1], page.Snapshot, h.now())
 	}
 	return privateapi.GetContestCalendar200JSONResponse(result), nil

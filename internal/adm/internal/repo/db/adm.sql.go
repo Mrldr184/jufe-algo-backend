@@ -107,19 +107,21 @@ const listOperationLogs = `-- name: ListOperationLogs :many
 
 SELECT id, actor_id, actor_name, actor_role, action, target_type, target_id, detail, request_id, created_at FROM ops.operation_logs
 WHERE ($1::uuid IS NULL OR actor_id = $1::uuid)
-  AND ($2::text IS NULL OR action = $2::text)
-  AND ($3::text IS NULL OR target_type = $3::text)
-  AND ($4::text IS NULL OR target_id = $4::text)
-  AND ($5::timestamptz IS NULL OR created_at >= $5::timestamptz)
-  AND ($6::timestamptz IS NULL OR created_at < $6::timestamptz)
-  AND ($7::uuid IS NULL
-       OR (created_at, id) < ($8::timestamptz, $7::uuid))
+  AND ($2::uuid[] IS NULL OR actor_id = ANY($2::uuid[]))
+  AND ($3::text IS NULL OR action = $3::text)
+  AND ($4::text IS NULL OR target_type = $4::text)
+  AND ($5::text IS NULL OR target_id = $5::text)
+  AND ($6::timestamptz IS NULL OR created_at >= $6::timestamptz)
+  AND ($7::timestamptz IS NULL OR created_at < $7::timestamptz)
+  AND ($8::uuid IS NULL
+       OR (created_at, id) < ($9::timestamptz, $8::uuid))
 ORDER BY created_at DESC, id DESC
-LIMIT $9::int
+LIMIT $10::int
 `
 
 type ListOperationLogsParams struct {
 	ActorID         *uuid.UUID  `json:"actor_id"`
+	ActorIds        []uuid.UUID `json:"actor_ids"`
 	Action          pgtype.Text `json:"action"`
 	TargetType      pgtype.Text `json:"target_type"`
 	TargetID        pgtype.Text `json:"target_id"`
@@ -133,10 +135,12 @@ type ListOperationLogsParams struct {
 // ── W5 ADM 后台查询（operation_logs 列表 / system_configs 写入）────────────────
 // 约束不变：本条目 schema 只有 db/schema/ops.sql，只能出现 ops.*。
 // 后台审计列表：actor/action/target_type/时间区间均可选过滤；
+// actor_id 是精确 UUID 过滤；actor_ids 是姓名/用户名关键词解析出的候选集合，两者同时给出取交集。
 // 游标 (created_at DESC, id DESC)，不用 OFFSET。时间区间为半开 [from_at, to_at)。
 func (q *Queries) ListOperationLogs(ctx context.Context, arg ListOperationLogsParams) ([]OpsOperationLog, error) {
 	rows, err := q.db.Query(ctx, listOperationLogs,
 		arg.ActorID,
+		arg.ActorIds,
 		arg.Action,
 		arg.TargetType,
 		arg.TargetID,

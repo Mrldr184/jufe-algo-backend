@@ -147,6 +147,10 @@ Task:
       type: string
       format: uuid
       description: 创建者用户 ID。
+    creator_name:
+      type: string
+      maxLength: 64
+      description: 创建者姓名（展示用，非必填）；创建者账号不存在或暂不可解析时省略该字段，客户端可回退 creator_id。
     creator_role:
       $ref: './enums.yaml#/UserRole'
     start_at:
@@ -639,7 +643,7 @@ TasksPage:
     last:
       type: string
       format: uri-reference
-      description: 末页 URL。
+      description: 末页 URL；能确定真实末页时返回真实末页 URL（如排行榜），仅前向 keyset 游标无法确定末页位置时返回空字符串 ""（不能当 URL，不用 first/self/current 冒充）。
       example: /api/users?limit=20&cursor=ZXhwaXJlZC1sYXN0
     data_synced_at:
       type: [string, 'null']

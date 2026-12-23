@@ -7,7 +7,7 @@ import (
 	"unicode/utf8"
 )
 
-// commentAllEmptyCopy is the frozen all-empty-library wording (copy matrix §1.5, 31/31).
+// commentAllEmptyCopy is the frozen all-empty-library wording (copy matrix §1.5, 34/34).
 var commentAllEmptyCopy = map[string]string{
 	"overview":                    "目前还没有可统计成员，总览先留白，等第一批同学加入后再来填满。",
 	"member_scope":                "平台还没有账号，成员范围先留白，等第一批成员加入后再来盘点。",
@@ -40,6 +40,9 @@ var commentAllEmptyCopy = map[string]string{
 	"organization":                "目前还没有班级和名单，组织概况先留白，等第一批班级建起来。",
 	"oj_bindings":                 "目前还没有可统计成员，平台绑定覆盖先留白，等新成员加入后再来点亮。",
 	"sync_activity":               "两个周期都没有同步、插件运行或绑定动作，同步区安静得像深夜的自习室。",
+	"export_activity":             "两个周期都没有导出作业，导出区安静着，等第一份导出需求来敲门。",
+	"ops_actions":                 "本期没有新的操作日志，后台安安静静，像按了暂停键。",
+	"source_health":               "目前还没有上游健康观测，各数据源的状态先留白，等第一次观测来点亮。",
 }
 
 func commentFullEmptyWindow(period PeriodKind) PeriodWindow {
@@ -60,9 +63,9 @@ func TestAllEmptyReportCommentsHitExplicitStates(t *testing.T) {
 	for _, period := range []PeriodKind{PeriodWeek, PeriodMonth} {
 		window := commentFullEmptyWindow(period)
 		report := buildPeriodReport(window, window.WindowEnd, reportFacts{})
-		wantSections := 31
+		wantSections := 34
 		if period == PeriodWeek {
-			wantSections = 30
+			wantSections = 33
 		}
 		if len(report.Sections) != wantSections {
 			t.Fatalf("%s: sections=%d, want %d", period, len(report.Sections), wantSections)

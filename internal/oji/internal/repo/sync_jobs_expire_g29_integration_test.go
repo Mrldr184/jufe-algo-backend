@@ -140,7 +140,7 @@ func TestIntegrationSyncJobExpireThresholdG29(t *testing.T) {
 	}
 
 	// service 的默认阈值必须也是 2h：传 0 走 DefaultExpireThreshold。
-	defaultSvc := app.NewSyncJobService(jobs, nil, nil, fixedClock{now: time.Now().UTC()}, &seqIDs{}, testLogger())
+	defaultSvc := app.NewSyncJobService(jobs, nil, nil, nil, fixedClock{now: time.Now().UTC()}, &seqIDs{}, testLogger())
 	overdue := insert("QOJ", "REBUILD")
 	backdate(overdue, 2*time.Hour+5*time.Second)
 	count, err := defaultSvc.ExpireStale(ctx, 0)

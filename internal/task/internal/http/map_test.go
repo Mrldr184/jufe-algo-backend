@@ -81,3 +81,49 @@ func TestProgressOfMapsStudentIDAndNull(t *testing.T) {
 		t.Fatalf("non-staff row student_id JSON = %s, want null or absent", value)
 	}
 }
+
+// TestTaskOfMapsOptionalCreatorName pins creator_name on every Task projection
+// (list/detail/lifecycle all use taskOf): present when resolved, omitted safely
+// when the creator account cannot be resolved.
+func TestTaskOfMapsOptionalCreatorName(t *testing.T) {
+	view := taskapp.TaskView{
+		ID: mapTaskID, Title: "任务", CreatorID: mapAliceID, CreatorName: "王老师",
+		CreatorRole: "TEACHER", Status: domain.StatusActive,
+		Items: []taskapp.ItemView{}, Targets: []taskapp.TargetView{},
+	}
+	got := taskOf(view)
+	if got.CreatorName == nil || *got.CreatorName != "王老师" {
+		t.Fatalf("creator_name = %v, want 王老师", got.CreatorName)
+	}
+	raw, err := json.Marshal(got)
+	if err != nil {
+		t.Fatalf("marshal Task: %v", err)
+	}
+	var wire map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &wire); err != nil {
+		t.Fatalf("unmarshal Task: %v", err)
+	}
+	if string(wire["creator_name"]) != `"王老师"` {
+		t.Fatalf("creator_name JSON = %s, want \"王老师\"", wire["creator_name"])
+	}
+	if string(wire["creator_id"]) != `"`+mapAliceID+`"` {
+		t.Fatalf("creator_id JSON = %s, want stable UUID", wire["creator_id"])
+	}
+
+	view.CreatorName = ""
+	got = taskOf(view)
+	if got.CreatorName != nil {
+		t.Fatalf("missing creator_name = %v, want nil", *got.CreatorName)
+	}
+	raw, err = json.Marshal(got)
+	if err != nil {
+		t.Fatalf("marshal Task without name: %v", err)
+	}
+	wire = nil
+	if err := json.Unmarshal(raw, &wire); err != nil {
+		t.Fatalf("unmarshal Task without name: %v", err)
+	}
+	if _, present := wire["creator_name"]; present {
+		t.Fatalf("missing creator_name must be omitted, got %s", wire["creator_name"])
+	}
+}

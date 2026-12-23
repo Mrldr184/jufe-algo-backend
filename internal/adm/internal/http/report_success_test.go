@@ -144,8 +144,8 @@ func TestGetPeriodReportAllowsStaffRoles(t *testing.T) {
 			if err := json.Unmarshal(raw["sections"], &sections); err != nil {
 				t.Fatalf("%s: decode sections: %v", role, err)
 			}
-			if len(sections) != 30 {
-				t.Fatalf("%s: sections=%d, want 30", role, len(sections))
+			if len(sections) != 33 {
+				t.Fatalf("%s: sections=%d, want 33", role, len(sections))
 			}
 			for i, section := range sections {
 				note, ok := section["note"]

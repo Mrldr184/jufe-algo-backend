@@ -133,12 +133,20 @@ SELECT c.id, c.type, c.name, c.college, c.major, c.status, c.created_at, c.updat
 FROM org.classes c
 WHERE ($1::text IS NULL OR c.type = $1::text)
   AND ($2::text IS NULL OR c.status = $2::text)
+  AND (
+    $3::text IS NULL
+    OR (c.name, c.id) > ($3::text, $4::uuid)
+  )
 ORDER BY c.name ASC, c.id ASC
+LIMIT COALESCE($5::int, 2147483647)
 `
 
 type ListClassesParams struct {
-	Type   pgtype.Text `json:"type"`
-	Status pgtype.Text `json:"status"`
+	Type      pgtype.Text `json:"type"`
+	Status    pgtype.Text `json:"status"`
+	AfterName pgtype.Text `json:"after_name"`
+	AfterID   *uuid.UUID  `json:"after_id"`
+	Limit     pgtype.Int4 `json:"limit"`
 }
 
 type ListClassesRow struct {
@@ -153,10 +161,18 @@ type ListClassesRow struct {
 	MemberCount int64     `json:"member_count"`
 }
 
-// 管理端列表：type 为空表示全部；status 为空表示全部；按名称排序。
+// 班级目录 keyset 分页：type/status 为空表示全部；按 name ASC, id ASC 稳定排序。
+// after_name/after_id 是上一页最后一行的 (name,id)，续页取严格大于该元组的行。
+// 调用方传 limit+1 判断是否还有下一页（用例层截断并给出 HasMore）。
 // member_count 与 GetClassByID 同口径，一次查询带出，避免列表 N+1。
 func (q *Queries) ListClasses(ctx context.Context, arg ListClassesParams) ([]ListClassesRow, error) {
-	rows, err := q.db.Query(ctx, listClasses, arg.Type, arg.Status)
+	rows, err := q.db.Query(ctx, listClasses,
+		arg.Type,
+		arg.Status,
+		arg.AfterName,
+		arg.AfterID,
+		arg.Limit,
+	)
 	if err != nil {
 		return nil, err
 	}

@@ -130,6 +130,16 @@ WHERE id = ANY(sqlc.arg(ids)::uuid[])
   AND deleted_at IS NULL
 ORDER BY username, id;
 
+-- name: SearchUsersByNameOrUsername :many
+-- 跨域只读：按姓名或用户名解析候选用户（如 OJI 同步作业筛选）。
+-- keyword 由调用方先转义（\ % _ 按字面）；匹配 username / name 两列，不区分大小写。
+SELECT id, username, name, role, status, avatar_url FROM iam.users
+WHERE deleted_at IS NULL
+  AND (username ILIKE '%' || sqlc.arg(keyword)::text || '%' ESCAPE '\'
+       OR name ILIKE '%' || sqlc.arg(keyword)::text || '%' ESCAPE '\')
+ORDER BY username, id
+LIMIT sqlc.arg('limit')::int;
+
 -- name: GetUsersStudentIDs :many
 -- TASK 成员进度页给 staff 批量补学号：学号不进公开 UserSummary，只走这条独立按 user_id 的批量读。
 -- 软删视为账号已不存在（缺行 → null）；未绑定学号（student_id IS NULL）原样返回 NULL。

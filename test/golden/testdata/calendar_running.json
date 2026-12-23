@@ -30,7 +30,7 @@
       "url": "https://atcoder.jp/contests/abc400"
     }
   ],
-  "last": "/api/contest-calendar?from=2026-12-01T00%3A00%3A00Z&limit=50&phase=RUNNING&to=2026-12-10T00%3A00%3A00Z",
+  "last": "",
   "next": null,
   "prev": null,
   "self": "/api/contest-calendar?from=2026-12-01T00%3A00%3A00Z&limit=50&phase=RUNNING&to=2026-12-10T00%3A00%3A00Z"

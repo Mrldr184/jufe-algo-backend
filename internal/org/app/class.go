@@ -212,23 +212,48 @@ func (s *ClassService) Get(ctx context.Context, classID string) (domain.Class, e
 	return s.classes.Get(ctx, classID)
 }
 
+// ClassCursor is the keyset position of the last returned class row
+// (ordered by name ASC, id ASC).
+type ClassCursor struct {
+	Name string
+	ID   string
+}
+
+// ClassListFilter is the repository-side keyset query for the class list.
+// Limit is the requested row count including the lookahead row.
+type ClassListFilter struct {
+	Type   string
+	Status string
+	After  *ClassCursor
+	Limit  int
+}
+
+// ClassPage is one keyset page; HasMore is derived from the limit+1 fetch.
+type ClassPage struct {
+	Items   []domain.Class
+	HasMore bool
+}
+
 // ListQuery filters the class list.
 type ListQuery struct {
 	Type   string
 	Status string
+	After  *ClassCursor
+	Limit  int
 }
 
-// List returns classes for the admin page.
+// List returns one keyset page of classes (name ASC, id ASC) for the admin
+// page and the public class catalog.
 //
 // An absent status means ACTIVE (contract: 缺省只返回 ACTIVE); an explicit
 // ARCHIVED is honoured. R30-7: archived classes must not leak into the default
 // admin list just because the query string was omitted.
-func (s *ClassService) List(ctx context.Context, q ListQuery) ([]domain.Class, error) {
+func (s *ClassService) List(ctx context.Context, q ListQuery) (ClassPage, error) {
 	classType := ""
 	if q.Type != "" {
 		normalized, err := domain.ValidateClassType(q.Type)
 		if err != nil {
-			return nil, err
+			return ClassPage{}, err
 		}
 		classType = normalized
 	}
@@ -238,8 +263,25 @@ func (s *ClassService) List(ctx context.Context, q ListQuery) ([]domain.Class, e
 		case domain.ClassStatusActive, domain.ClassStatusArchived:
 			status = q.Status
 		default:
-			return nil, domain.InvalidArgument("状态必须是 ACTIVE 或 ARCHIVED，收到 %q", q.Status)
+			return ClassPage{}, domain.InvalidArgument("状态必须是 ACTIVE 或 ARCHIVED，收到 %q", q.Status)
 		}
 	}
-	return s.classes.List(ctx, classType, status)
+	limit := q.Limit
+	if limit <= 0 {
+		limit = 20
+	}
+	if limit > 100 {
+		return ClassPage{}, domain.InvalidArgument("limit 必须在 1..100 之间")
+	}
+	rows, err := s.classes.List(ctx, ClassListFilter{
+		Type: classType, Status: status, After: q.After, Limit: limit + 1,
+	})
+	if err != nil {
+		return ClassPage{}, err
+	}
+	hasMore := len(rows) > limit
+	if hasMore {
+		rows = rows[:limit]
+	}
+	return ClassPage{Items: rows, HasMore: hasMore}, nil
 }

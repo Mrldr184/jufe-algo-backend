@@ -119,6 +119,39 @@ func TestADMOperationLogs(t *testing.T) {
 	if detail["password"] != "raw-secret" || detail["note"] != "ok" {
 		t.Fatalf("detail = %v, want verbatim stored JSON", detail)
 	}
+
+	// user 目标补 target_name；actor 姓名/用户名筛选与旧 actor_id 兼容并取交集。
+	insertOperationLog(t, s, &admin, "审计管理员", "iam.profile.update", "user", student,
+		map[string]any{}, now.Add(-3*time.Hour))
+	byUserTarget := decodeMap(t, s.get(t, "/api/operation-logs?target_id="+student, adminID))
+	targetItems, _ := byUserTarget["items"].([]any)
+	if len(targetItems) != 1 {
+		t.Fatalf("user target items = %v, want 1", byUserTarget["items"])
+	}
+	targetRow := targetItems[0].(map[string]any)
+	if targetRow["target_name"] != "普通学生" || targetRow["actor_name"] != "审计管理员" {
+		t.Fatalf("user target row = %v, want target_name 普通学生 and actor_name snapshot", targetRow)
+	}
+	byActorName := decodeMap(t, s.get(t, "/api/operation-logs?actor="+url.QueryEscape("审计管理员"), adminID))
+	nameItems, _ := byActorName["items"].([]any)
+	if len(nameItems) == 0 {
+		t.Fatalf("actor name filter returned no rows: %v", byActorName)
+	}
+	for _, raw := range nameItems {
+		if raw.(map[string]any)["actor_id"] != adminID {
+			t.Fatalf("actor name filter leaked row: %v", raw)
+		}
+	}
+	byActorUsername := decodeMap(t, s.get(t, "/api/operation-logs?actor=adm_log_admin", adminID))
+	if usernameItems, _ := byActorUsername["items"].([]any); len(usernameItems) != len(nameItems) {
+		t.Fatalf("actor username filter items = %d, want %d", len(usernameItems), len(nameItems))
+	}
+	intersect := decodeMap(t, s.get(t, "/api/operation-logs?actor=adm_log_admin&actor_id="+otherActor.String(), adminID))
+	if intersectItems, _ := intersect["items"].([]any); len(intersectItems) != 0 {
+		t.Fatalf("actor keyword + actor_id intersection = %v, want empty", intersect["items"])
+	}
+	requireProblem(t, s.get(t, "/api/operation-logs?actor="+strings.Repeat("a", 65), adminID),
+		http.StatusBadRequest, "INVALID_ARGUMENT")
 }
 
 // TestADMSystemConfigs covers private.yaml system-configs: LIST omits value, GET
@@ -149,6 +182,11 @@ func TestADMSystemConfigs(t *testing.T) {
 	if read["value"].(map[string]any)["enabled"] != true {
 		t.Fatalf("stored value = %v, want enabled=true", read["value"])
 	}
+	if read["updated_by"] != adminID || read["updated_by_name"] != "配置管理员" ||
+		read["updated_by_username"] != "adm_cfg_admin" {
+		t.Fatalf("config updater identity = %v/%v/%v, want admin id/配置管理员/adm_cfg_admin",
+			read["updated_by"], read["updated_by_name"], read["updated_by_username"])
+	}
 
 	// 整值替换（不是合并）：第二次 PATCH 后 ratio 消失。
 	requireStatus(t, s.doJSON(t, http.MethodPatch, "/api/system-configs/feature.demo.flag", adminID,
@@ -173,6 +211,10 @@ func TestADMSystemConfigs(t *testing.T) {
 		}
 		if _, present := row["key"]; !present {
 			t.Fatalf("system-configs LIST row missing key: %v", row)
+		}
+		if row["key"] == "feature.demo.flag" && (row["updated_by_name"] != "配置管理员" ||
+			row["updated_by_username"] != "adm_cfg_admin") {
+			t.Fatalf("system-configs LIST row identity = %v, want 配置管理员/adm_cfg_admin", row)
 		}
 		keys = append(keys, row["key"].(string))
 	}

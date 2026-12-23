@@ -6,6 +6,8 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"jufe-algo/internal/platform/problem"
 )
 
 func contestQueryFixture() (*sortTestContestRepo, *ContestService, Principal) {
@@ -126,6 +128,24 @@ func TestContestQueryCursorRejectsChangedFilters(t *testing.T) {
 	legacy.After = &ContestCursor{Snapshot: t0, StartAt: t0, ID: cursor.ID}
 	if _, err := svc.ListContests(context.Background(), principal, legacy); err != nil {
 		t.Fatalf("direct caller cursor without fingerprint must stay accepted: %v", err)
+	}
+}
+
+// TestContestQueryRejectsInvalidLimit pins the contract bound (1..100): an
+// invalid limit is 400 INVALID_ARGUMENT, never silently replaced by 20.
+func TestContestQueryRejectsInvalidLimit(t *testing.T) {
+	_, svc, principal := contestQueryFixture()
+	for _, limit := range []int{0, -1, 101} {
+		_, err := svc.ListContests(context.Background(), principal, ContestQuery{UserID: principal.UserID, Limit: limit})
+		if err == nil || problem.AsError(err) == nil || problem.AsError(err).Status != 400 ||
+			problem.AsError(err).Code != problem.InvalidArgument {
+			t.Fatalf("limit=%d err = %v, want 400 INVALID_ARGUMENT", limit, err)
+		}
+	}
+	for _, limit := range []int{1, 100} {
+		if _, err := svc.ListContests(context.Background(), principal, ContestQuery{UserID: principal.UserID, Limit: limit}); err != nil {
+			t.Fatalf("limit=%d must be accepted: %v", limit, err)
+		}
 	}
 }
 

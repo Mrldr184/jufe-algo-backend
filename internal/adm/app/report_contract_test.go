@@ -49,7 +49,7 @@ func TestPeriodReportJSONPassesContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	contractkit.AssertResponse(t, spec, "getPeriodReport", http.StatusOK, http.Header{"Content-Type": {"application/json"}}, body)
-	raw := assertCompatPlaceholders(t, body, 31)
+	raw := assertCompatPlaceholders(t, body, 34)
 	sections := rawSections(t, raw)
 	seenKeys := map[string]bool{}
 	for i, section := range sections {
@@ -66,14 +66,14 @@ func TestPeriodReportJSONPassesContract(t *testing.T) {
 		}
 		checkCommentText(t, "contract section "+string(rune('0'+i/10))+string(rune('0'+i%10)), comment)
 	}
-	for _, removed := range []string{"export_activity", "ops_actions", "source_health", "classes"} {
+	for _, removed := range []string{"classes"} {
 		if seenKeys[removed] {
 			t.Fatalf("removed section %q leaked into the report", removed)
 		}
 	}
-	for _, want := range []string{"admin_classes", "elective_classes"} {
+	for _, want := range []string{"admin_classes", "elective_classes", "export_activity", "ops_actions", "source_health"} {
 		if !seenKeys[want] {
-			t.Fatalf("class section %q missing", want)
+			t.Fatalf("section %q missing", want)
 		}
 	}
 
@@ -91,8 +91,8 @@ func TestPeriodReportJSONPassesContract(t *testing.T) {
 	if legacy.Notes == nil || len(legacy.Notes) != 0 {
 		t.Fatalf("legacy notes=%#v, want non-nil empty slice", legacy.Notes)
 	}
-	if len(legacy.Sections) != 31 {
-		t.Fatalf("legacy sections=%d, want 31", len(legacy.Sections))
+	if len(legacy.Sections) != 34 {
+		t.Fatalf("legacy sections=%d, want 34", len(legacy.Sections))
 	}
 	for i, section := range legacy.Sections {
 		if section.Note != nil {
@@ -145,7 +145,7 @@ func TestPeriodReportJSONPassesContract(t *testing.T) {
 		if !tc.schemaReject && schemaErr != nil {
 			t.Fatalf("%s: restored old schema unexpectedly rejected the old shape: %v", tc.name, schemaErr)
 		}
-		if err := checkCompatPlaceholders(encoded, 31); err == nil {
+		if err := checkCompatPlaceholders(encoded, 34); err == nil {
 			t.Fatalf("%s: compatibility assertion accepted a non-empty placeholder", tc.name)
 		}
 	}

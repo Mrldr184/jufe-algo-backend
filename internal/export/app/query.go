@@ -16,18 +16,16 @@ import (
 	"github.com/google/uuid"
 
 	"jufe-algo/internal/export/internal/domain"
+	"jufe-algo/internal/platform/problem"
 )
 
-// List limits fixed by the shared pagination contract (《接口怎么走》 #5).
-const (
-	defaultListLimit = 20
-	maxListLimit     = 100
-)
+// maxListLimit is the shared pagination contract's upper bound (《接口怎么走》 #5).
+const maxListLimit = 100
 
 // List returns the requester's jobs, newest first, one keyset page at a time.
 func (s *Service) List(ctx context.Context, actor Actor, before *Cursor, limit int) (JobPage, error) {
-	if limit <= 0 || limit > maxListLimit {
-		limit = defaultListLimit
+	if limit < 1 || limit > maxListLimit {
+		return JobPage{}, problem.ErrInvalid("limit 必须在 1..100 之间。")
 	}
 	jobs, err := s.deps.Repo.ListByRequester(ctx, actor.ID, before, limit+1)
 	if err != nil {

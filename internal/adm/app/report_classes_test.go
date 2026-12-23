@@ -16,8 +16,8 @@ func TestPeriodReportSplitsAdminAndElectiveClasses(t *testing.T) {
 		t.Fatal(err)
 	}
 	rep := buildPeriodReport(w, w.WindowEnd, reportClassFacts())
-	if len(rep.Sections) != 30 {
-		t.Fatalf("week sections=%d, want 30", len(rep.Sections))
+	if len(rep.Sections) != 33 {
+		t.Fatalf("week sections=%d, want 33", len(rep.Sections))
 	}
 	adminAt, electiveAt := -1, -1
 	for i, section := range rep.Sections {
@@ -31,24 +31,35 @@ func TestPeriodReportSplitsAdminAndElectiveClasses(t *testing.T) {
 	if adminAt < 0 || electiveAt != adminAt+1 || rep.Sections[adminAt-1].Key != "inactive_members" || rep.Sections[electiveAt+1].Key != "teams" {
 		t.Fatalf("class sections missing or misplaced: admin=%d elective=%d", adminAt, electiveAt)
 	}
-	for _, removed := range []string{"classes", "export_activity", "ops_actions", "source_health"} {
-		for _, section := range rep.Sections {
-			if section.Key == removed {
-				t.Fatalf("section %q must not be emitted", removed)
-			}
+	for _, section := range rep.Sections {
+		if section.Key == "classes" {
+			t.Fatal("legacy classes section must not be emitted")
+		}
+	}
+	for i, want := range []string{"export_activity", "ops_actions", "source_health"} {
+		last := len(rep.Sections) - 3 + i
+		if got := rep.Sections[last].Key; got != want {
+			t.Fatalf("restored section[%d]=%q, want %q", last, got, want)
 		}
 	}
 	admin := findSection(t, rep, "admin_classes")
 	elective := findSection(t, rep, "elective_classes")
-	if admin.Title != "行政班" || elective.Title != "选课班" {
+	if admin.Title != "行政班表现" || elective.Title != "选课班表现" {
 		t.Fatalf("titles admin=%q elective=%q", admin.Title, elective.Title)
 	}
-	if admin.Columns == nil || elective.Columns == nil || len(*admin.Columns) != 7 || len(*elective.Columns) != 7 {
+	wantColumns := []ReportTableColumn{
+		{Key: "name", Label: "班级", Align: AlignLeft},
+		{Key: "active_rate", Label: "活跃率", Align: AlignRight},
+		{Key: "solved_pairs", Label: "去重 AC 题次", Align: AlignRight},
+	}
+	if admin.Columns == nil || elective.Columns == nil || len(*admin.Columns) != len(wantColumns) || len(*elective.Columns) != len(wantColumns) {
 		t.Fatalf("class column counts admin=%v elective=%v", admin.Columns, elective.Columns)
 	}
-	for _, column := range append(append([]ReportTableColumn{}, *admin.Columns...), (*elective.Columns)...) {
-		if column.Key == "type" {
-			t.Fatal("split class tables must not keep the type column")
+	for _, columns := range [][]ReportTableColumn{*admin.Columns, *elective.Columns} {
+		for i, want := range wantColumns {
+			if columns[i] != want {
+				t.Fatalf("class column[%d]=%+v, want %+v", i, columns[i], want)
+			}
 		}
 	}
 	if admin.Status != SectionOK || admin.Rows == nil || len(*admin.Rows) != 1 {
@@ -57,7 +68,7 @@ func TestPeriodReportSplitsAdminAndElectiveClasses(t *testing.T) {
 	if got := *(*admin.Rows)[0].Cells[0]; got != "行政一班" {
 		t.Fatalf("admin row leaked another class type: %q", got)
 	}
-	wantAdmin := []string{"行政一班", "2", "1", "50.0%", "3", "2", "2"}
+	wantAdmin := []string{"行政一班", "50.0%", "2"}
 	if len((*admin.Rows)[0].Cells) != len(wantAdmin) {
 		t.Fatalf("admin cells=%d want %d", len((*admin.Rows)[0].Cells), len(wantAdmin))
 	}
@@ -76,6 +87,12 @@ func TestPeriodReportSplitsAdminAndElectiveClasses(t *testing.T) {
 	}
 	if got := cellText((*elective.Rows)[0].Cells[0]); got != "选课一班" {
 		t.Fatalf("first elective row=%q", got)
+	}
+	wantElective := []string{"选课一班", "40.0%", "1"}
+	for i, want := range wantElective {
+		if got := cellText((*elective.Rows)[0].Cells[i]); got != want {
+			t.Fatalf("elective first cell %d=%q want %q", i, got, want)
+		}
 	}
 }
 

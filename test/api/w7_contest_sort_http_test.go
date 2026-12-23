@@ -32,6 +32,9 @@ func followContestSortPages(t *testing.T, st *stack, path, key string) ([]string
 		}
 		body := decodeBodyMap(t, payload)
 		items, _ := body["items"].([]any)
+		if i > 0 && len(items) == 0 {
+			t.Fatalf("next link led to an empty trailing page after %d pages: a full last page must already return next=null", i)
+		}
 		for _, raw := range items {
 			item, ok := raw.(map[string]any)
 			if !ok {

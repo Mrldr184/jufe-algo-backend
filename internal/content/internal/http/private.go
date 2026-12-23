@@ -49,11 +49,7 @@ func mapError(err error) error {
 
 // limit resolves the contract limit (1..100, default 20).
 func (h *PrivateHandler) limit(raw *int) (int, error) {
-	value := 0
-	if raw != nil {
-		value = *raw
-	}
-	return httpkit.DefaultLimits().Resolve(value)
+	return httpkit.DefaultLimits().ResolveOptional(raw)
 }
 
 // currentCursor dereferences an optional opaque cursor.

@@ -63,7 +63,7 @@ func TestIntegrationOJISyncJobUsesRiverInSameTransaction(t *testing.T) {
 	}
 	enqueuer.bind(client)
 
-	service := oji.NewSyncJobService(database, enqueuer, logger)
+	service := oji.NewSyncJobService(database, enqueuer, logger, nil)
 	actor := authz.Principal{UserID: uuid.NewString(), Role: authz.RoleAdmin}
 
 	result, err := service.Create(ctx, actor, app.CreateSyncJobInput{UserID: actor.UserID, Kind: "MANUAL"})

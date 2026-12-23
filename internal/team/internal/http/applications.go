@@ -38,7 +38,7 @@ func (h *PrivateHandler) GetTeamApplications(ctx context.Context, request privat
 	}
 	first := applicationsPageURL(request.Params, nil)
 	out := privateapi.TeamApplicationsPage{
-		Items: items, Self: applicationsPageURL(request.Params, request.Params.Cursor), First: first, Last: first,
+		Items: items, Self: applicationsPageURL(request.Params, request.Params.Cursor), First: first,
 	}
 	if page.HasMore && page.NextCursor != "" {
 		next := applicationsPageURL(request.Params, &page.NextCursor)

@@ -17,19 +17,25 @@ import (
 // classMemberCounts 取列表页里每个班的 member_count，并断言字段确实存在。
 func classMemberCounts(t *testing.T, st *stack) map[string]float64 {
 	t.Helper()
-	body := decodeBodyMap(t, getBody(t, st, "/api/classes?status=ACTIVE&limit=200", ""))
-	items, ok := body["items"].([]any)
-	if !ok {
-		t.Fatalf("classes page items = %v, want array", body["items"])
-	}
-	counts := make(map[string]float64, len(items))
-	for _, raw := range items {
-		item := raw.(map[string]any)
-		value, present := item["member_count"]
-		if !present {
-			t.Fatalf("class %v has no member_count in the list response", item["id"])
+	counts := make(map[string]float64)
+	// 契约上限 100/页；沿 next 收集所有在用班级（不再依赖超出上限的 limit=200）。
+	path := "/api/classes?status=ACTIVE&limit=100"
+	for page := 0; path != "" && page < 20; page++ {
+		body := decodeBodyMap(t, getBody(t, st, path, ""))
+		items, ok := body["items"].([]any)
+		if !ok {
+			t.Fatalf("classes page items = %v, want array", body["items"])
 		}
-		counts[item["id"].(string)] = value.(float64)
+		for _, raw := range items {
+			item := raw.(map[string]any)
+			value, present := item["member_count"]
+			if !present {
+				t.Fatalf("class %v has no member_count in the list response", item["id"])
+			}
+			counts[item["id"].(string)] = value.(float64)
+		}
+		next, _ := body["next"].(string)
+		path = next
 	}
 	return counts
 }

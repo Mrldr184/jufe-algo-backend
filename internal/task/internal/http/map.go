@@ -32,8 +32,9 @@ func uuidString(value *openapi_types.UUID) string {
 func taskOf(view taskapp.TaskView) privateapi.Task {
 	return privateapi.Task{
 		Id: mustUUID(view.ID), Title: view.Title, Description: view.Description,
-		CreatorId: mustUUID(view.CreatorID), CreatorRole: privateapi.UserRole(view.CreatorRole),
-		StartAt: view.StartAt, DueAt: view.DueAt, Status: privateapi.TaskStatus(view.Status),
+		CreatorId: mustUUID(view.CreatorID), CreatorName: optionalString(view.CreatorName),
+		CreatorRole: privateapi.UserRole(view.CreatorRole),
+		StartAt:     view.StartAt, DueAt: view.DueAt, Status: privateapi.TaskStatus(view.Status),
 		CreatedAt: view.CreatedAt, UpdatedAt: view.UpdatedAt, ArchivedAt: view.ArchivedAt,
 		ItemCount: view.ItemCount, Items: itemsOf(view.Items), Targets: targetsOf(view.Targets),
 		MyCompleted: view.MyCompleted,
@@ -196,13 +197,6 @@ func stringOrEmpty(value *string) string {
 		return ""
 	}
 	return *value
-}
-
-func intOrZero(value *privateapi.Limit) int {
-	if value == nil {
-		return 0
-	}
-	return int(*value)
 }
 
 func optionalString(value string) *string {

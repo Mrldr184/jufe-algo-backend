@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/base64"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -15,13 +16,16 @@ import (
 
 	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/oji/app"
+	"jufe-algo/internal/oji/internal/domain"
 	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/httpkit"
 	"jufe-algo/internal/platform/problem"
 )
 
 // syncJobSelfPath is the canonical Location of one job.
 const (
-	syncJobSelfPath   = "/api/sync-jobs/"
+	syncJobsPath      = "/api/sync-jobs"
+	syncJobSelfPath   = syncJobsPath + "/"
 	syncJobRetryAfter = 3 // seconds: client polls GET /api/sync-jobs/{id}
 )
 
@@ -34,7 +38,7 @@ type SessionReader interface {
 type SyncJobUseCase interface {
 	Create(ctx context.Context, actor authz.Principal, input app.CreateSyncJobInput) (app.CreateResult, error)
 	Get(ctx context.Context, actor authz.Principal, jobID string) (app.SyncJob, error)
-	List(ctx context.Context, actor authz.Principal, filter app.SyncJobFilter) ([]app.SyncJob, error)
+	List(ctx context.Context, actor authz.Principal, filter app.SyncJobFilter) (app.SyncJobPage, error)
 }
 
 // SyncJobHandler implements the three sync-job operations of the private contract.
@@ -119,12 +123,11 @@ func (h *SyncJobHandler) GetSyncJobs(ctx context.Context,
 	if err != nil {
 		return nil, err
 	}
-	jobs, err := h.jobs.List(ctx, actor, filter)
+	page, err := h.jobs.List(ctx, actor, filter)
 	if err != nil {
 		return nil, err
 	}
-	page := syncJobsPage(request.Params, jobs)
-	return privateapi.GetSyncJobs200JSONResponse(page), nil
+	return privateapi.GetSyncJobs200JSONResponse(syncJobsPage(request.Params, filter, page)), nil
 }
 
 // actor resolves the authenticated principal from the session cookie.
@@ -153,6 +156,15 @@ func listFilter(params privateapi.GetSyncJobsParams) (app.SyncJobFilter, error) 
 		userID := params.UserId.String()
 		filter.UserID = &userID
 	}
+	if params.User != nil {
+		keyword, err := domain.NormalizeSyncJobUserQuery(*params.User)
+		if err != nil {
+			return filter, err
+		}
+		if keyword != "" {
+			filter.UserKeyword = &keyword
+		}
+	}
 	if params.Cursor != nil && *params.Cursor != "" {
 		cursor, err := decodeCursor(*params.Cursor)
 		if err != nil {
@@ -178,6 +190,9 @@ func encodeCursor(job app.SyncJob) string {
 
 // decodeCursor parses an opaque cursor.
 func decodeCursor(value string) (cursor, error) {
+	if len(value) > 512 {
+		return cursor{}, problem.ErrInvalid("cursor 结构无效。")
+	}
 	decoded, err := base64.RawURLEncoding.DecodeString(value)
 	if err != nil {
 		return cursor{}, err
@@ -196,57 +211,46 @@ func decodeCursor(value string) (cursor, error) {
 	return cursor{CreatedAt: createdAt, ID: parts[1]}, nil
 }
 
-// syncJobsPage renders the page envelope (self/first/last always present).
-func syncJobsPage(params privateapi.GetSyncJobsParams, jobs []app.SyncJob) privateapi.SyncJobsPage {
-	items := make([]privateapi.SyncJob, 0, len(jobs))
-	for _, job := range jobs {
+// syncJobsPage renders the page envelope. next is a full request URL that keeps
+// the effective filters and carries the cursor; it is null on the last page
+// (HasMore is decided by the use case's limit+1 query, never guessed from len).
+// prev stays null and last is the empty string: a forward-only keyset cannot name them.
+func syncJobsPage(params privateapi.GetSyncJobsParams, filter app.SyncJobFilter,
+	page app.SyncJobPage) privateapi.SyncJobsPage {
+	items := make([]privateapi.SyncJob, 0, len(page.Items))
+	for _, job := range page.Items {
 		items = append(items, syncJobDTO(job))
 	}
-	self := buildPageURL(params, nil)
-	page := privateapi.SyncJobsPage{
-		Items: items, Self: self, First: buildPageURL(params, nil), Last: self,
+	current := ""
+	if params.Cursor != nil {
+		current = *params.Cursor
 	}
-	if len(jobs) > 0 {
-		next := encodeCursor(jobs[len(jobs)-1])
-		page.Next = &next
+	self := buildPageURL(filter, current)
+	out := privateapi.SyncJobsPage{
+		Items: items, Self: self, First: buildPageURL(filter, ""),
 	}
-	return page
+	if page.HasMore && len(page.Items) > 0 {
+		next := buildPageURL(filter, encodeCursor(page.Items[len(page.Items)-1]))
+		out.Next = &next
+	}
+	return out
 }
 
-// buildPageURL renders a page URL with the current filters (cursor omitted for first).
-func buildPageURL(params privateapi.GetSyncJobsParams, cursorValue *string) string {
-	query := "limit=" + itoa(limitOrDefault(params))
-	if params.Status != nil {
-		query += "&status=" + strings.ToUpper(string(*params.Status))
+// buildPageURL renders a requestable relative page URL via the shared pagination
+// helper: url.Values.Encode sorts keys and percent-encodes the keyword/cursor.
+func buildPageURL(filter app.SyncJobFilter, cursorValue string) string {
+	values := url.Values{}
+	if filter.Status != nil {
+		values.Set("status", *filter.Status)
 	}
-	if params.UserId != nil {
-		query += "&user_id=" + params.UserId.String()
+	if filter.UserID != nil {
+		values.Set("user_id", *filter.UserID)
 	}
-	if cursorValue != nil {
-		query += "&cursor=" + *cursorValue
+	if filter.UserKeyword != nil {
+		values.Set("user", *filter.UserKeyword)
 	}
-	return syncJobSelfPath + "?" + query
-}
-
-// limitOrDefault clamps the limit for link rendering.
-func limitOrDefault(params privateapi.GetSyncJobsParams) int {
-	if params.Limit == nil {
-		return 20
-	}
-	return *params.Limit
-}
-
-// itoa is a tiny int formatter (avoids importing strconv twice).
-func itoa(value int) string {
-	if value == 0 {
-		return "0"
-	}
-	digits := make([]byte, 0, 4)
-	for value > 0 {
-		digits = append([]byte{byte('0' + value%10)}, digits...)
-		value /= 10
-	}
-	return string(digits)
+	base := &url.URL{Path: syncJobsPath, RawQuery: values.Encode()}
+	return httpkit.LinkFor(base, filter.Limit, cursorValue)
 }
 
 // syncJobDTO maps the app model onto the generated contract type.
@@ -255,6 +259,8 @@ func syncJobDTO(job app.SyncJob) privateapi.SyncJob {
 	return privateapi.SyncJob{
 		Id:           openapi_types.UUID(uuidValue(job.ID)),
 		UserId:       openapi_types.UUID(uuidValue(job.UserID)),
+		Username:     job.Username,
+		Name:         job.Name,
 		Platform:     platform,
 		Kind:         privateapi.SyncJobKind(job.Kind),
 		Status:       privateapi.SyncJobStatus(job.Status),

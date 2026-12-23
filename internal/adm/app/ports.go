@@ -18,8 +18,11 @@ import (
 type UserSummary = iamapp.UserSummary
 
 // UserReader resolves the session user to role + display-name snapshot.
+// It is also the ADM-facing IAM directory: batch identity lookup plus the
+// name/username candidate search shared with sync-job filtering.
 type UserReader interface {
 	GetUsersByIDs(ctx context.Context, userIDs []string) ([]UserSummary, error)
+	SearchUsers(ctx context.Context, keyword string, limit int) ([]UserSummary, error)
 }
 
 // IDGenerator mints UUIDv7 primary keys (platform/ids in production).
@@ -36,6 +39,7 @@ type OperationLog struct {
 	Action     string
 	TargetType *string
 	TargetID   *string
+	TargetName *string // resolved display name when TargetType == "user"; nil otherwise/unknown
 	Detail     json.RawMessage
 	RequestID  *string
 	CreatedAt  time.Time
@@ -45,6 +49,7 @@ type OperationLog struct {
 // BeforeCreatedAt/BeforeID form the exclusive (created_at DESC, id DESC) cursor.
 type OperationLogFilter struct {
 	ActorID         *uuid.UUID
+	ActorIDs        []uuid.UUID // resolved candidates for the actor name/username keyword; nil = no keyword filter
 	Action          string
 	TargetType      string
 	TargetID        string
@@ -62,17 +67,21 @@ type OperationLogRepo interface {
 
 // SystemConfig is one ops.system_configs row with its raw JSON object value.
 type SystemConfig struct {
-	Key       string
-	Value     json.RawMessage
-	UpdatedBy *uuid.UUID
-	UpdatedAt time.Time
+	Key               string
+	Value             json.RawMessage
+	UpdatedBy         *uuid.UUID
+	UpdatedByName     *string // nil when system write or the account no longer exists
+	UpdatedByUsername *string
+	UpdatedAt         time.Time
 }
 
 // SystemConfigSummary is the list projection: keys never carry value.
 type SystemConfigSummary struct {
-	Key       string
-	UpdatedBy *uuid.UUID
-	UpdatedAt time.Time
+	Key               string
+	UpdatedBy         *uuid.UUID
+	UpdatedByName     *string
+	UpdatedByUsername *string
+	UpdatedAt         time.Time
 }
 
 // SystemConfigUpsert is the write input (whole-value replacement).

@@ -108,7 +108,10 @@ func (h *PrivateHandler) GetOperationLogs(ctx context.Context, request privateap
 	if err != nil {
 		return nil, err
 	}
-	query := operationLogFilter(request.Params, limit)
+	query, err := operationLogFilter(request.Params, limit)
+	if err != nil {
+		return nil, err
+	}
 	current := currentCursor(request.Params.Cursor)
 	if current != "" {
 		createdAt, id, decodeErr := h.decodeLogCursor(current)
@@ -125,7 +128,7 @@ func (h *PrivateHandler) GetOperationLogs(ctx context.Context, request privateap
 	if err != nil {
 		return nil, err
 	}
-	links := h.links("/api/operation-logs", operationLogValues(request.Params), limit, current, next)
+	links := h.links("/api/operation-logs", operationLogValues(request.Params, query), limit, current, next)
 	return privateapi.GetOperationLogs200JSONResponse(privateapi.OperationLogsPage{
 		Items: toAPIOperationLogs(page.Items), Self: links.Self, First: links.First,
 		Last: links.Last, Next: links.Next, Prev: links.Prev,
@@ -192,9 +195,5 @@ func (h *PrivateHandler) GetAdminSystemHealth(ctx context.Context, _ privateapi.
 
 // limit resolves the contract page bounds (1..100, default 20).
 func (h *PrivateHandler) limit(raw *privateapi.Limit) (int, error) {
-	value := 0
-	if raw != nil {
-		value = int(*raw)
-	}
-	return httpkit.Limits{Default: admapp.OperationLogDefaultLimit, Max: admapp.OperationLogMaxLimit}.Resolve(value)
+	return httpkit.Limits{Default: admapp.OperationLogDefaultLimit, Max: admapp.OperationLogMaxLimit}.ResolveOptional(raw)
 }

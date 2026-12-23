@@ -23,7 +23,7 @@ func (h *PrivateHandler) GetExportJobs(ctx context.Context, request requestGetEx
 	if err != nil {
 		return nil, err
 	}
-	limit, err := httpkit.DefaultLimits().Resolve(intValue(request.Params.Limit))
+	limit, err := httpkit.DefaultLimits().ResolveOptional(request.Params.Limit)
 	if err != nil {
 		return nil, err
 	}
@@ -45,7 +45,6 @@ func (h *PrivateHandler) GetExportJobs(ctx context.Context, request requestGetEx
 	}
 	body.First = exportJobsPath + "?limit=" + strconv.Itoa(limit)
 	body.Self = self
-	body.Last = self
 	if page.Next != nil {
 		next, err := h.cursorLink(limit, page.Next)
 		if err != nil {

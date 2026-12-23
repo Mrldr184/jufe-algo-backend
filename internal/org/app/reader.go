@@ -99,7 +99,7 @@ func (r *Reader) GetClassBrief(ctx context.Context, classID string) (ClassBrief,
 // ListRankingSnapshot loads every class and membership once (W3 ranking needs
 // class/team names per user without N+1 queries).
 func (r *Reader) ListRankingSnapshot(ctx context.Context) (RankingOrgSnapshot, error) {
-	classes, err := r.classes.List(ctx, "", "")
+	classes, err := r.classes.List(ctx, ClassListFilter{})
 	if err != nil {
 		return RankingOrgSnapshot{}, err
 	}

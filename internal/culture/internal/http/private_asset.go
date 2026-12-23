@@ -45,7 +45,7 @@ func (h *PrivateHandler) GetCultureAssets(ctx context.Context, request privateap
 	}
 	self := assetListURL(limit, cursorParam)
 	result := privateapi.CultureAssetsPage{
-		Items: items, Self: self, First: assetListURL(limit, ""), Last: self,
+		Items: items, Self: self, First: assetListURL(limit, ""),
 	}
 	if page.HasMore && len(page.Items) > 0 {
 		last := page.Items[len(page.Items)-1]

@@ -123,6 +123,9 @@ func TestRankLinksPinSnapshot(t *testing.T) {
 		t.Fatalf("prev key = %q, want %q（第 3 名回退 2 行应回到第 1 页）", got, testSnapshotID+"|0")
 	}
 	last := rankingLastPath(query, page, now)
+	if last == "" {
+		t.Fatal("last = empty string, want the real last-page URL of a 6-row snapshot")
+	}
 	parsed, err := url.Parse(last)
 	if err != nil {
 		t.Fatalf("parse last: %v", err)
@@ -146,7 +149,7 @@ func TestRankLinksPinSnapshot(t *testing.T) {
 	}
 }
 
-// TestRankLinksAtEdges 覆盖首页/末页：没有 prev/next，last 回落首页。
+// TestRankLinksAtEdges 覆盖首页/末页：没有 prev/next；单页时真实末页就是首页 URL。
 func TestRankLinksAtEdges(t *testing.T) {
 	now := time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)
 	query := app.RankingQuery{Scope: "GLOBAL", Period: "CAREER", Limit: 2}
@@ -157,8 +160,8 @@ func TestRankLinksAtEdges(t *testing.T) {
 	if prev := rankPrevLink(query, single, now); prev != nil {
 		t.Fatalf("first page must not advertise prev, got %q", *prev)
 	}
-	if last := rankingLastPath(query, single, now); strings.Contains(last, "cursor=") {
-		t.Fatalf("single-page last = %q, want the first page URL", last)
+	if last := rankingLastPath(query, single, now); last != rankingFirstPath(query) || strings.Contains(last, "cursor=") {
+		t.Fatalf("single-page last = %q, want the first page URL (also the real last page)", last)
 	}
 	empty := app.RankingPage{Items: nil, SnapshotID: testSnapshotID}
 	if next := rankNextLink(query, empty, now); next != nil {

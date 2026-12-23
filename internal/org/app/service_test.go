@@ -62,18 +62,36 @@ func (m *memClasses) GetByTypeAndName(_ context.Context, classType, name string)
 	return domain.Class{}, false, nil
 }
 
-func (m *memClasses) List(_ context.Context, classType, status string) ([]domain.Class, error) {
+func (m *memClasses) List(_ context.Context, filter ClassListFilter) ([]domain.Class, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	out := []domain.Class{}
 	for _, class := range m.items {
-		if classType != "" && class.Type != classType {
+		if filter.Type != "" && class.Type != filter.Type {
 			continue
 		}
-		if status != "" && class.Status != status {
+		if filter.Status != "" && class.Status != filter.Status {
 			continue
 		}
 		out = append(out, class)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Name != out[j].Name {
+			return out[i].Name < out[j].Name
+		}
+		return out[i].ID < out[j].ID
+	})
+	if filter.After != nil {
+		filtered := out[:0]
+		for _, class := range out {
+			if class.Name > filter.After.Name || (class.Name == filter.After.Name && class.ID > filter.After.ID) {
+				filtered = append(filtered, class)
+			}
+		}
+		out = filtered
+	}
+	if filter.Limit > 0 && len(out) > filter.Limit {
+		out = out[:filter.Limit]
 	}
 	return out, nil
 }
@@ -486,11 +504,12 @@ func (m *memMembers) clear(classType, classID string, userIDs []string) int64 {
 }
 
 type memImports struct {
-	mu        sync.Mutex
-	items     []RosterImport
-	locked    int
-	nextErr   error
-	createErr error
+	mu         sync.Mutex
+	items      []RosterImport
+	locked     int
+	nextErr    error
+	createErr  error
+	lastFilter RosterImportFilter
 }
 
 func newMemImports() *memImports { return &memImports{} }
@@ -518,6 +537,7 @@ func (m *memImports) Create(_ context.Context, log RosterImport) (RosterImport, 
 func (m *memImports) List(_ context.Context, filter RosterImportFilter) ([]RosterImport, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.lastFilter = filter
 	out := make([]RosterImport, 0, len(m.items))
 	for _, log := range m.items {
 		if filter.Kind != "" && log.Kind != filter.Kind {
@@ -715,20 +735,89 @@ func TestClassServiceListDefaultsToActive(t *testing.T) {
 		ID: archived.ID, Type: archived.Type, Name: archived.Name, Status: domain.ClassStatusArchived,
 	}
 
-	defaultList, err := svc.List(context.Background(), ListQuery{})
+	defaultPage, err := svc.List(context.Background(), ListQuery{})
 	if err != nil {
 		t.Fatalf("List default: %v", err)
 	}
+	defaultList := defaultPage.Items
 	if len(defaultList) != 1 || defaultList[0].ID != active.ID {
 		t.Fatalf("default list = %+v, want only ACTIVE class %s", defaultList, active.ID)
 	}
 
-	archivedList, err := svc.List(context.Background(), ListQuery{Status: domain.ClassStatusArchived})
+	archivedPage, err := svc.List(context.Background(), ListQuery{Status: domain.ClassStatusArchived})
 	if err != nil {
 		t.Fatalf("List ARCHIVED: %v", err)
 	}
+	archivedList := archivedPage.Items
 	if len(archivedList) != 1 || archivedList[0].ID != archived.ID {
 		t.Fatalf("ARCHIVED list = %+v, want only %s", archivedList, archived.ID)
+	}
+}
+
+// TestClassServiceListPaginatesWithoutGapsOrDuplicates pins the keyset page
+// semantics: limit+1 lookahead, stable (name,id) order, filters kept on every
+// page, and concatenating the pages equals the full filtered list.
+func TestClassServiceListPaginatesWithoutGapsOrDuplicates(t *testing.T) {
+	t.Parallel()
+	classes := newMemClasses()
+	placement := newPlacementFor(newMemStudents(), newMemMembers())
+	svc := NewClassService(classes, placement, immediateTx{}, newTestClock(), nil, testLogger())
+	ctx := context.Background()
+	for _, name := range []string{"E班", "C班", "A班", "D班", "B班"} {
+		if _, err := svc.Create(ctx, testAdminActor(), CreateClassInput{Type: "ADMIN", Name: name}); err != nil {
+			t.Fatalf("Create %s: %v", name, err)
+		}
+	}
+	elective, err := svc.Create(ctx, testAdminActor(), CreateClassInput{Type: "ELECTIVE", Name: "A选课班"})
+	if err != nil {
+		t.Fatalf("Create elective: %v", err)
+	}
+	archived, err := svc.Create(ctx, testAdminActor(), CreateClassInput{Type: "ADMIN", Name: "0归档班"})
+	if err != nil {
+		t.Fatalf("Create archived: %v", err)
+	}
+	classes.items[archived.ID] = domain.Class{ID: archived.ID, Type: "ADMIN", Name: archived.Name, Status: domain.ClassStatusArchived}
+
+	var got []string
+	var after *ClassCursor
+	pages := 0
+	for {
+		page, listErr := svc.List(ctx, ListQuery{Type: "ADMIN", Limit: 2, After: after})
+		if listErr != nil {
+			t.Fatalf("List page %d: %v", pages+1, listErr)
+		}
+		pages++
+		for _, class := range page.Items {
+			got = append(got, class.Name)
+		}
+		if !page.HasMore {
+			break
+		}
+		if len(page.Items) == 0 {
+			t.Fatal("HasMore=true with an empty page")
+		}
+		last := page.Items[len(page.Items)-1]
+		after = &ClassCursor{Name: last.Name, ID: last.ID}
+		if pages > 10 {
+			t.Fatal("class pagination did not terminate")
+		}
+	}
+	if pages != 3 || strings.Join(got, ",") != "A班,B班,C班,D班,E班" {
+		t.Fatalf("pages=%d names=%v, want 3 pages [A班 B班 C班 D班 E班]", pages, got)
+	}
+
+	archivedPage, err := svc.List(ctx, ListQuery{Type: "ADMIN", Status: domain.ClassStatusArchived, Limit: 20})
+	if err != nil || len(archivedPage.Items) != 1 || archivedPage.Items[0].ID != archived.ID || archivedPage.HasMore {
+		t.Fatalf("archived page = %+v (%v), want only archived class", archivedPage, err)
+	}
+	electivePage, err := svc.List(ctx, ListQuery{Type: "ELECTIVE", Limit: 20})
+	if err != nil || len(electivePage.Items) != 1 || electivePage.Items[0].ID != elective.ID {
+		t.Fatalf("elective page = %+v (%v), want only elective class", electivePage, err)
+	}
+	if _, err := svc.List(ctx, ListQuery{Limit: 101}); err == nil {
+		t.Fatal("limit=101 must be rejected")
+	} else if code, ok := domain.CodeOf(err); !ok || code != domain.CodeInvalidArgument {
+		t.Fatalf("limit=101 error = %v, want domain INVALID_ARGUMENT", err)
 	}
 }
 
@@ -1126,4 +1215,23 @@ func TestClaimErrorMapsToProblem(t *testing.T) {
 
 func testLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
+
+// TestRosterListImportsAllowsLookaheadLimit pins the internal lookahead allowance:
+// the HTTP layer caps the client limit at 100 and passes limit+1 (101) to decide
+// has_more, so 101 must be accepted by the use case while 102/0 stay invalid.
+func TestRosterListImportsAllowsLookaheadLimit(t *testing.T) {
+	svc, _, _, _, imports := newRosterFixture()
+	ctx := context.Background()
+	if _, err := svc.ListImports(ctx, RosterImportFilter{Limit: 101}); err != nil {
+		t.Fatalf("ListImports(limit=101 lookahead): %v", err)
+	}
+	if imports.lastFilter.Limit != 101 {
+		t.Fatalf("repo limit = %d, want 101", imports.lastFilter.Limit)
+	}
+	for _, limit := range []int{0, 102} {
+		if _, err := svc.ListImports(ctx, RosterImportFilter{Limit: limit}); err == nil {
+			t.Fatalf("ListImports(limit=%d) must be rejected", limit)
+		}
+	}
 }

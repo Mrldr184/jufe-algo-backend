@@ -50,8 +50,8 @@ func normalizeContestOwner(principal Principal, query ContestQuery, scope string
 
 // normalizeContestFilters validates and canonicalizes the shared filter fields.
 func normalizeContestFilters(query *ContestQuery) error {
-	if query.Limit <= 0 || query.Limit > 100 {
-		query.Limit = 20
+	if query.Limit < 1 || query.Limit > 100 {
+		return problem.ErrInvalid("limit 必须在 1..100 之间。")
 	}
 	query.Platform = strings.ToUpper(strings.TrimSpace(query.Platform))
 	query.Phase = strings.ToUpper(strings.TrimSpace(query.Phase))

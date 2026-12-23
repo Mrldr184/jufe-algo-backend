@@ -93,8 +93,8 @@ func New(deps Deps) *Module {
 	if auditWriter == nil {
 		auditWriter = writer
 	}
-	logs := admapp.NewOperationLogService(repo.NewOperationLogRepo(src))
-	configs := admapp.NewSystemConfigService(repo.NewSystemConfigRepo(src), auditWriter, logger)
+	logs := admapp.NewOperationLogService(repo.NewOperationLogRepo(src), deps.Identities)
+	configs := admapp.NewSystemConfigService(repo.NewSystemConfigRepo(src), deps.Identities, auditWriter, logger)
 	opsReport := admapp.NewReportOperationsService(repo.NewReportOperationsRepo(src))
 	if deps.Reports.Ops == nil {
 		deps.Reports.Ops = opsReport

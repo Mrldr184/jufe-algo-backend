@@ -193,7 +193,7 @@ func TestIntegrationEnqueueFailureLeavesNoBusinessRow(t *testing.T) {
 
 	// 1) Enqueue fails -> the business row must not survive the rollback.
 	jobs := repo.NewSyncJobRepo(pool)
-	failing := app.NewSyncJobService(jobs, database, failingEnqueuer{}, clock, &seqIDs{}, testLogger())
+	failing := app.NewSyncJobService(jobs, database, failingEnqueuer{}, nil, clock, &seqIDs{}, testLogger())
 	if _, err := failing.Create(ctx, actor, app.CreateSyncJobInput{UserID: actor.UserID, Kind: "MANUAL"}); err == nil {
 		t.Fatal("Create must fail when the enqueuer fails")
 	}
@@ -203,7 +203,7 @@ func TestIntegrationEnqueueFailureLeavesNoBusinessRow(t *testing.T) {
 
 	// 2) Enqueue succeeds -> row exists and carries the river_job_id.
 	recording := &recordingEnqueuer{riverID: 4242}
-	okService := app.NewSyncJobService(jobs, database, recording, clock, &seqIDs{}, testLogger())
+	okService := app.NewSyncJobService(jobs, database, recording, nil, clock, &seqIDs{}, testLogger())
 	result, err := okService.Create(ctx, actor, app.CreateSyncJobInput{UserID: actor.UserID, Kind: "MANUAL"})
 	if err != nil {
 		t.Fatalf("Create: %v", err)

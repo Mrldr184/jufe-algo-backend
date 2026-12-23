@@ -351,8 +351,8 @@ func TestContestCalendarPhaseG20(t *testing.T) {
 		t.Fatalf("from/to items = %v, want only NOWCODER", body["items"])
 	}
 	// limit 越界 → 400 INVALID_ARGUMENT：契约 schema 是 1..200（default 50），
-	// 越界不得静默夹取（R30-2）；显式 limit=0 等价缺省仍走默认页。
-	for _, limit := range []string{"201", "-1"} {
+	// 越界（含显式 0）不得静默夹取或回落默认页（R30-2）。
+	for _, limit := range []string{"0", "201", "-1"} {
 		resp, payload := st.do(t, http.MethodGet, "/api/contest-calendar?limit="+limit, nil, "")
 		requireProblemCode(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT", "calendar limit="+limit)
 	}
