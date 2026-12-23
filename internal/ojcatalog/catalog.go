@@ -50,14 +50,15 @@ type UsernameRule struct {
 
 // Platform is one catalogue entry.
 type Platform struct {
-	Code          string
-	Label         string // server-rendered display label (report tables/comments)
-	ContestLabel  string // stable prefix for synthesized contest names (replays must not rename)
-	Legacy        ojkit.Platform
-	Channel       Channel
-	Username      UsernameRule
-	Limits        PluginLimits
-	AggregateOnly bool // no submission stream: only lifetime snapshots (LeetCode)
+	Code             string
+	Label            string // server-rendered display label (report tables/comments)
+	ContestLabel     string // stable prefix for synthesized contest names (replays must not rename)
+	Legacy           ojkit.Platform
+	Channel          Channel
+	Username         UsernameRule
+	Limits           PluginLimits
+	AggregateOnly    bool // no submission stream: only lifetime snapshots (LeetCode)
+	LanguageBackfill bool // bounded plugin resync may correct historical row language (LUOGU)
 }
 
 // catalog is in canonical display/contract order.
@@ -81,8 +82,9 @@ var catalog = [...]Platform{
 	{
 		Code: LuoGu, Label: "洛谷", ContestLabel: "洛谷",
 		Legacy: ojkit.LuoGu, Channel: ChannelPlugin,
-		Username: UsernameRule{MaxLength: 64},
-		Limits:   PluginLimits{PerPage: 20, MaxPages: 500, MaxRecords: 10000},
+		Username:         UsernameRule{MaxLength: 64},
+		Limits:           PluginLimits{PerPage: 20, MaxPages: 500, MaxRecords: 10000},
+		LanguageBackfill: true,
 	},
 	{
 		Code: QOJ, Label: "QOJ", ContestLabel: "QOJ",
@@ -170,6 +172,22 @@ func codesWhere(keep func(Platform) bool) []string {
 func IsAggregateOnly(code string) bool {
 	spec, ok := ByCode(code)
 	return ok && spec.AggregateOnly
+}
+
+// SupportsTaskProblem reports whether a platform may back a problem-type task item.
+// Such an item requires per-problem submission history, not a particular channel:
+// plugin platforms with full history qualify, while aggregate-only platforms
+// (lifetime snapshots only) do not.
+func SupportsTaskProblem(legacy ojkit.Platform) bool {
+	spec, ok := ByLegacy(legacy)
+	return ok && !spec.AggregateOnly
+}
+
+// SupportsLanguageBackfill reports whether bounded plugin resync may correct the
+// language of historical rows on this platform during the configured window.
+func SupportsLanguageBackfill(legacy ojkit.Platform) bool {
+	spec, ok := ByLegacy(legacy)
+	return ok && spec.LanguageBackfill
 }
 
 // LabelFor returns the server-rendered display label of a platform, falling back to

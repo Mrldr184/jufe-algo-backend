@@ -22,6 +22,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"jufe-algo/internal/ojcatalog"
 	"jufe-algo/internal/ojdata/internal/domain"
 	"jufe-algo/internal/ojkit"
 	"jufe-algo/internal/platform/problem"
@@ -86,7 +87,7 @@ func (s *ContestWriteService) UpsertParticipations(ctx context.Context, contestI
 			return err
 		}
 		for _, row := range rows {
-			if err := validateLeetCodeACCount(ref.Platform, row); err != nil {
+			if err := validateContestACCount(ref.Platform, row); err != nil {
 				return err
 			}
 		}
@@ -256,7 +257,7 @@ func normalizeParticipationRefs(input []ContestParticipationRef) ([]contestParti
 		if err := validateParticipationFields(ref.row); err != nil {
 			return nil, err
 		}
-		if err := validateLeetCodeACCount(ref.contestKey.platform, ref.row); err != nil {
+		if err := validateContestACCount(ref.contestKey.platform, ref.row); err != nil {
 			return nil, err
 		}
 	}
@@ -307,10 +308,11 @@ func validateParticipationFields(row Participation) error {
 	return nil
 }
 
-// validateLeetCodeACCount enforces the LeetCode "no per-contest AC" rule.
-func validateLeetCodeACCount(platform string, row Participation) error {
-	if platform == domain.DBPlatform(ojkit.LeetCode) && row.ACCount != 0 {
-		return problem.ErrUnprocessable("力扣比赛不公开过题数，ac_count 必须为 0。")
+// validateContestACCount enforces the "no per-contest AC" rule of aggregate-only
+// platforms (currently LeetCode), derived from the catalogue capability.
+func validateContestACCount(platform string, row Participation) error {
+	if ojcatalog.IsAggregateOnly(platform) && row.ACCount != 0 {
+		return problem.ErrUnprocessable(fmt.Sprintf("%s比赛不公开过题数，ac_count 必须为 0。", ojcatalog.LabelFor(platform)))
 	}
 	return nil
 }

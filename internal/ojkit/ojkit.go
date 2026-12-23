@@ -25,7 +25,7 @@
 //   - A key is not a link: acmsguru-108 and CodeForces gym ids have no canonical
 //     problem URL, but they remain valid keys (URL returns false, never a guess).
 //   - LeetCode is lifecycle-only for tasks (no full submission stream): stats may
-//     count it, but IsTaskProblemPlatform excludes it from problem-type tasks.
+//     count it; platform capabilities such as task applicability live in ojcatalog.
 //
 // The database enforces nothing about this rule; user_solved_problems uniqueness
 // (user_id, platform, problem_key) relies on CanonicalKey being applied at the
@@ -49,10 +49,9 @@ const (
 	LeetCode   Platform = "LeetCode"
 )
 
-// platforms is the stable, ordered platform list.
-var platforms = []Platform{CodeForces, AtCoder, NowCoder, LuoGu, QOJ, LeetCode}
-
-// platformAliases maps case-insensitive aliases to the canonical platform.
+// platformAliases maps case-insensitive aliases to the canonical platform. This
+// package owns identity, aliases and problem-key normalization; the catalogue owns
+// channel, capabilities, quotas, labels and the canonical platform order.
 var platformAliases = map[string]Platform{
 	"codeforces":  CodeForces,
 	"cf":          CodeForces,
@@ -71,31 +70,10 @@ var platformAliases = map[string]Platform{
 	"leetcode_cn": LeetCode,
 }
 
-// taskProblemPlatforms are the platforms allowed for problem-type task items.
-// LeetCode only exposes life-time aggregates, so it can only back count/manual.
-var taskProblemPlatforms = []Platform{CodeForces, AtCoder, NowCoder, LuoGu, QOJ}
-
-// Platforms returns every supported platform in a stable order.
-func Platforms() []Platform {
-	out := make([]Platform, len(platforms))
-	copy(out, platforms)
-	return out
-}
-
 // PlatformOf normalizes a platform name (case/space insensitive, aliases allowed).
 func PlatformOf(raw string) (Platform, bool) {
 	canonical, ok := platformAliases[strings.ToLower(cleanToken(raw))]
 	return canonical, ok
-}
-
-// IsTaskProblemPlatform reports whether the platform may back a problem-type task.
-func IsTaskProblemPlatform(p Platform) bool {
-	for _, allowed := range taskProblemPlatforms {
-		if p == allowed {
-			return true
-		}
-	}
-	return false
 }
 
 // CanonicalKey normalizes a raw problem key for storage and dedup.

@@ -4,11 +4,13 @@ import (
 	"testing"
 	"time"
 
+	"jufe-algo/internal/ojcatalog"
 	"jufe-algo/internal/ojkit"
 )
 
 func TestDBPlatformRoundTrip(t *testing.T) {
-	for _, p := range ojkit.Platforms() {
+	for _, spec := range ojcatalog.All() {
+		p := spec.Legacy
 		code := DBPlatform(p)
 		if code == "" {
 			t.Fatalf("DBPlatform(%s) empty", p)

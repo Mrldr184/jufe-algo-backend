@@ -188,3 +188,38 @@ func TestCatalogCoversOpenAPIEnums(t *testing.T) {
 		}
 	}
 }
+
+func TestCatalogTaskAndBackfillCapabilities(t *testing.T) {
+	var taskCodes, backfillCodes []string
+	for _, spec := range ojcatalog.All() {
+		supportsTask := ojcatalog.SupportsTaskProblem(spec.Legacy)
+		if supportsTask != !spec.AggregateOnly {
+			t.Errorf("%s SupportsTaskProblem = %v, want !AggregateOnly (%v)", spec.Code, supportsTask, !spec.AggregateOnly)
+		}
+		if supportsTask {
+			taskCodes = append(taskCodes, spec.Code)
+		}
+		backfill := ojcatalog.SupportsLanguageBackfill(spec.Legacy)
+		if backfill != spec.LanguageBackfill {
+			t.Errorf("%s SupportsLanguageBackfill = %v, want catalogue flag %v", spec.Code, backfill, spec.LanguageBackfill)
+		}
+		if backfill {
+			backfillCodes = append(backfillCodes, spec.Code)
+		}
+	}
+	if want := []string{"CODEFORCES", "ATCODER", "NOWCODER", "LUOGU", "QOJ"}; !slices.Equal(taskCodes, want) {
+		t.Fatalf("task-problem platforms = %v, want %v", taskCodes, want)
+	}
+	if want := []string{"LUOGU"}; !slices.Equal(backfillCodes, want) {
+		t.Fatalf("language-backfill platforms = %v, want %v", backfillCodes, want)
+	}
+	if ojcatalog.SupportsTaskProblem(ojkit.Platform("kattis")) || ojcatalog.SupportsLanguageBackfill(ojkit.Platform("kattis")) {
+		t.Fatal("unknown platform accepted by a catalogue capability")
+	}
+	for _, pluginCode := range ojcatalog.PluginCodes() {
+		spec, ok := ojcatalog.ByCode(pluginCode)
+		if !ok || spec.Channel != ojcatalog.ChannelPlugin {
+			t.Errorf("PluginCodes entry %s is not ChannelPlugin", pluginCode)
+		}
+	}
+}

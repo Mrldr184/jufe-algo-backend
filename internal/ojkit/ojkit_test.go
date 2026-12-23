@@ -170,23 +170,6 @@ func TestParseURL(t *testing.T) {
 	}
 }
 
-func TestPlatformsAndTaskAllowlist(t *testing.T) {
-	t.Parallel()
-	if got := len(Platforms()); got != 6 {
-		t.Fatalf("Platforms() len = %d, want 6", got)
-	}
-	if !IsTaskProblemPlatform(CodeForces) || !IsTaskProblemPlatform(AtCoder) ||
-		!IsTaskProblemPlatform(NowCoder) || !IsTaskProblemPlatform(LuoGu) || !IsTaskProblemPlatform(QOJ) {
-		t.Fatal("stats platforms must be task-problem platforms")
-	}
-	if IsTaskProblemPlatform(LeetCode) {
-		t.Fatal("LeetCode must not back problem-type tasks (no full submission stream)")
-	}
-	if IsTaskProblemPlatform(Platform("kattis")) {
-		t.Fatal("unknown platform accepted as task platform")
-	}
-}
-
 func TestUniquenessBoundary(t *testing.T) {
 	t.Parallel()
 	same := [][2]string{{"1679B", "1679-B"}, {"1679-b", " 1679-B "}, {"１６７９Ｂ", "1679-B"}}

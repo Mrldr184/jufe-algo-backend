@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"jufe-algo/internal/ojcatalog"
 	"jufe-algo/internal/ojkit"
 )
 
@@ -93,12 +94,13 @@ func pluginVerdictTerminal(verdict string) bool {
 	return verdict != "" && verdict != "UNKNOWN"
 }
 
-// pluginLanguageBackfillEnabled bounds the history-language correction to LUOGU and
-// to the configured half-open window [zero, until): only while now < until may a
-// plugin page resync overwrite the language of an existing row. Outside the window
-// conflicts remain insert-only so replayed pages never mutate stored history.
+// pluginLanguageBackfillEnabled bounds the history-language correction to platforms
+// whose catalogue entry enables LanguageBackfill and to the configured half-open
+// window [zero, until): only while now < until may a plugin page resync overwrite
+// the language of an existing row. Outside the window conflicts remain insert-only
+// so replayed pages never mutate stored history.
 func pluginLanguageBackfillEnabled(clk Clock, platform ojkit.Platform, until time.Time) bool {
-	if platform != ojkit.LuoGu || until.IsZero() || clk == nil {
+	if !ojcatalog.SupportsLanguageBackfill(platform) || until.IsZero() || clk == nil {
 		return false
 	}
 	return clk.Now().Before(until)
@@ -139,15 +141,17 @@ func normalizePluginPage(userID, platform string, records []PluginPageRecord) ([
 	return out, parsed, nil
 }
 
-// pluginPlatform accepts only the browser-plugin platforms (contract
-// PluginPlatform: LUOGU/QOJ/ATCODER). Any other platform would write facts the ingest
-// path never fetches, so it fails closed before the first write.
+// pluginPlatform accepts exactly the platforms whose catalogue channel is PLUGIN
+// (contract PluginPlatform is derived from the same catalogue in ojcatalog tests).
+// Any other platform would write facts the plugin path never fetches, so it fails
+// closed before the first write.
 func pluginPlatform(platform string) (ojkit.Platform, error) {
 	parsed, ok := ojkit.PlatformOf(platform)
 	if !ok {
 		return "", fmt.Errorf("ingest: unknown platform %q", platform)
 	}
-	if parsed != ojkit.LuoGu && parsed != ojkit.QOJ && parsed != ojkit.AtCoder {
+	spec, ok := ojcatalog.ByLegacy(parsed)
+	if !ok || spec.Channel != ojcatalog.ChannelPlugin {
 		return "", fmt.Errorf("ingest: platform %q is not plugin-sync capable", platform)
 	}
 	return parsed, nil
