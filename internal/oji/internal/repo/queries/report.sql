@@ -1,4 +1,4 @@
--- 周期报告：OJI 本域报告的当前态（绑定/来源健康）与时间窗计数。
+-- 周期报告：OJI 本域报告的当前态（绑定）与时间窗计数。
 -- name: ReportOJIStateBindings :many
 SELECT platform, count(*)::bigint AS bound_members
 FROM (
@@ -12,11 +12,6 @@ FROM (
       AND pa.user_id::text = ANY(sqlc.arg(eligible_user_ids)::text[])
 ) bounds
 GROUP BY platform;
-
--- name: ReportOJISourceHealth :many
-SELECT platform, status, last_upstream_at, consecutive_empty, consecutive_failed
-FROM oj.source_health
-ORDER BY platform ASC;
 
 -- name: ReportOJIWindowCounts :one
 SELECT

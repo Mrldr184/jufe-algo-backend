@@ -42,8 +42,6 @@ type fakeReportSources struct {
 	eligible       []string
 	culture        CultureReportData
 	bulletins      int64
-	export         ExportReportData
-	ops            OpsReportData
 	activityRanges [][2]time.Time
 	ojiStateCalls  int
 	ojiRanges      [][2]time.Time
@@ -112,17 +110,11 @@ func (f *fakeReportSources) ReportCulture(context.Context, time.Time, time.Time,
 func (f *fakeReportSources) ReportBulletins(context.Context, time.Time, time.Time) (int64, error) {
 	return f.bulletins, nil
 }
-func (f *fakeReportSources) ReportExport(context.Context, time.Time, time.Time) (ExportReportData, error) {
-	return f.export, nil
-}
-func (f *fakeReportSources) ReportOperations(context.Context, time.Time, time.Time) (OpsReportData, error) {
-	return f.ops, nil
-}
 
 func newFakeReport(f *fakeReportSources, now time.Time) (*PeriodReportService, *fakeClock, *fakeTx) {
 	clk := &fakeClock{now: now}
 	tx := &fakeTx{}
-	src := PeriodReportSources{IAM: f, ORG: f, Team: f, Task: f, OJD: f, OJI: f, Culture: f, Content: f, Export: f, Ops: f}
+	src := PeriodReportSources{IAM: f, ORG: f, Team: f, Task: f, OJD: f, OJI: f, Culture: f, Content: f}
 	return NewPeriodReportService(clk, tx, src, nil), clk, tx
 }
 
@@ -163,10 +155,10 @@ func TestGenerateWeekUsesOneClockReadAndBothWindows(t *testing.T) {
 	if clk.calls != 1 || tx.calls != 1 {
 		t.Fatalf("clock=%d tx=%d", clk.calls, tx.calls)
 	}
-	if len(rep.Sections) != 33 {
+	if len(rep.Sections) != 30 {
 		t.Fatalf("week sections=%d", len(rep.Sections))
 	}
-	if rep.Sections[0].Key != "overview" || rep.Sections[len(rep.Sections)-1].Key != "source_health" {
+	if rep.Sections[0].Key != "overview" || rep.Sections[len(rep.Sections)-1].Key != "sync_activity" {
 		t.Fatal("section order")
 	}
 	for _, s := range rep.Sections {
@@ -208,7 +200,7 @@ func TestGenerateWeekUsesOneClockReadAndBothWindows(t *testing.T) {
 	}
 }
 
-func TestGenerateMonthIncludesWeekdayAndEmptyStillHas34(t *testing.T) {
+func TestGenerateMonthIncludesWeekdayAndEmptyStillHas31(t *testing.T) {
 	now := mustRC(t, "2026-12-19T10:00:00+08:00")
 	f := &fakeReportSources{}
 	svc, _, _ := newFakeReport(f, now)
@@ -216,7 +208,7 @@ func TestGenerateMonthIncludesWeekdayAndEmptyStillHas34(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rep.Sections) != 34 {
+	if len(rep.Sections) != 31 {
 		t.Fatalf("month sections=%d", len(rep.Sections))
 	}
 	findSection(t, rep, "submit_weekday_distribution")

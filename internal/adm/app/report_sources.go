@@ -5,7 +5,6 @@ import (
 	"time"
 
 	cultureapp "jufe-algo/internal/culture/app"
-	exportapp "jufe-algo/internal/export/app"
 	iamapp "jufe-algo/internal/iam/app"
 	ojdataapp "jufe-algo/internal/ojdata/app"
 	ojiapp "jufe-algo/internal/oji/app"
@@ -57,14 +56,6 @@ type ContentReportSource interface {
 	ReportBulletins(ctx context.Context, from, to time.Time) (int64, error)
 }
 
-type ExportReportSource interface {
-	ReportExport(ctx context.Context, from, to time.Time) (exportapp.ReportExportData, error)
-}
-
-type OpsReportSource interface {
-	ReportOperations(ctx context.Context, from, to time.Time) (OpsReportData, error)
-}
-
 // Domain DTO aliases used by the pure builders.
 type IAMReportData = iamapp.ReportStructure
 type ORGReportData = orgapp.ReportOrganization
@@ -84,15 +75,13 @@ type OJDReportTeam = ojdataapp.ReportTeam
 type OJDReportContest = ojdataapp.ReportContest
 type OJDReportAchievements = ojdataapp.ReportAchievements
 type OJIReportBinding = ojiapp.ReportBinding
-type OJIReportSourceHealth = ojiapp.ReportSourceHealth
 type OJIReportState = ojiapp.ReportOJIState
 type OJIReportWindow = ojiapp.ReportOJIWindow
 type CultureReportData = cultureapp.ReportCultureData
 type CultureArticleReport = cultureapp.ReportArticle
 type CultureHonorReport = cultureapp.ReportHonor
-type ExportReportData = exportapp.ReportExportData
 
-// PeriodReportSources groups the ten narrow domain read ports.
+// PeriodReportSources groups the eight narrow domain read ports.
 type PeriodReportSources struct {
 	IAM     IAMReportSource
 	ORG     ORGReportSource
@@ -102,6 +91,4 @@ type PeriodReportSources struct {
 	OJI     OJIReportSource
 	Culture CultureReportSource
 	Content ContentReportSource
-	Export  ExportReportSource
-	Ops     OpsReportSource
 }

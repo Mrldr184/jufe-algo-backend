@@ -16,8 +16,8 @@ func TestPeriodReportSplitsAdminAndElectiveClasses(t *testing.T) {
 		t.Fatal(err)
 	}
 	rep := buildPeriodReport(w, w.WindowEnd, reportClassFacts())
-	if len(rep.Sections) != 33 {
-		t.Fatalf("week sections=%d, want 33", len(rep.Sections))
+	if len(rep.Sections) != 30 {
+		t.Fatalf("week sections=%d, want 30", len(rep.Sections))
 	}
 	adminAt, electiveAt := -1, -1
 	for i, section := range rep.Sections {
@@ -31,15 +31,11 @@ func TestPeriodReportSplitsAdminAndElectiveClasses(t *testing.T) {
 	if adminAt < 0 || electiveAt != adminAt+1 || rep.Sections[adminAt-1].Key != "inactive_members" || rep.Sections[electiveAt+1].Key != "teams" {
 		t.Fatalf("class sections missing or misplaced: admin=%d elective=%d", adminAt, electiveAt)
 	}
-	for _, section := range rep.Sections {
-		if section.Key == "classes" {
-			t.Fatal("legacy classes section must not be emitted")
-		}
-	}
-	for i, want := range []string{"export_activity", "ops_actions", "source_health"} {
-		last := len(rep.Sections) - 3 + i
-		if got := rep.Sections[last].Key; got != want {
-			t.Fatalf("restored section[%d]=%q, want %q", last, got, want)
+	for _, removed := range []string{"classes", "export_activity", "ops_actions", "source_health"} {
+		for _, section := range rep.Sections {
+			if section.Key == removed {
+				t.Fatalf("section %q must not be emitted", removed)
+			}
 		}
 	}
 	admin := findSection(t, rep, "admin_classes")

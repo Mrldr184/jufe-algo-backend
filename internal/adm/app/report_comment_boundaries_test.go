@@ -178,13 +178,6 @@ func TestCommentBoundaryThresholds(t *testing.T) {
 		requireCommentState(t, "2 of 4 inactive", inactiveMembersRules, inactiveMembersFallback, rc, inactiveMembersSomeInactive)
 	})
 
-	t.Run("ops action exactly half is not dominant", func(t *testing.T) {
-		rc := &reportContext{facts: reportFacts{Ops: OpsReportData{Total: 100, Actions: []OpsActionReport{
-			{Action: "a", Value: 50}, {Action: "b", Value: 25}, {Action: "c", Value: 15}, {Action: "d", Value: 10},
-		}}}}
-		requireCommentState(t, "top 50 of 100", opsActionsRules, opsActionsFallback, rc, opsActionsActionLead)
-	})
-
 	t.Run("sync failure priority", func(t *testing.T) {
 		rc := &reportContext{facts: reportFacts{OJI: OJIReportWindow{SyncJobsCreated: 5, SyncJobsSucceeded: 3, SyncJobsFailed: 2, PluginRunsStarted: 5, PluginRunsFailed: 1}}}
 		requireCommentState(t, "both failures prefer sync jobs", syncActivityRules, syncActivityFallback, rc, syncActivitySyncJobFailures)

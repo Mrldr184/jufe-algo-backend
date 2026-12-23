@@ -30,10 +30,10 @@ func TestPeriodReportJSONPassesContract(t *testing.T) {
 		teams:     []OJDReportTeam{{Name: "队", Members: 1, ActiveMembers: 1, Submits: 10, ACSubmits: 5, SolvedPairs: 3}},
 		contests:  []OJDReportContest{{Name: "赛", Platform: "CODEFORCES", StartAt: now, Participants: 1, ACTotal: 3, ACMax: 3}},
 		ach:       OJDReportAchievements{Unlocks: 2, UnlockedMembers: 1, Counts: map[string]int64{"first-ac": 1, "ten-ac": 1}},
-		ojiState:  OJIReportState{Bindings: []OJIReportBinding{{Platform: "CODEFORCES", BoundMembers: 1}}, SourceHealth: []OJIReportSourceHealth{{Platform: "ATCODER", Status: "ok", ConsecutiveEmpty: 0}}},
+		ojiState:  OJIReportState{Bindings: []OJIReportBinding{{Platform: "CODEFORCES", BoundMembers: 1}}},
 		oji:       OJIReportWindow{SyncJobsCreated: 1},
 		culture:   CultureReportData{ArticlesPublished: 1, ArticlesCreated: 1, LikesAdded: 1, FavoritesAdded: 1, CategoryCounts: map[string]int64{"NOTE": 1}, TopArticles: []CultureArticleReport{{Title: "文", Category: "NOTE", Views: 2}}, HonorsCount: 1, Honors: []CultureHonorReport{{ContestName: "赛", AwardLevel: "一等奖", AwardedOn: "2026-12-15"}}},
-		bulletins: 1, export: ExportReportData{JobsCreated: 1}, ops: OpsReportData{Total: 2, Actors: 1, Actions: []OpsActionReport{{Action: "admin.x", Value: 2}}},
+		bulletins: 1,
 	}
 	svc, _, _ := newFakeReport(f, now)
 	rep, err := svc.Generate(context.Background(), PeriodReportInput{Period: "MONTH"})
@@ -49,7 +49,7 @@ func TestPeriodReportJSONPassesContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	contractkit.AssertResponse(t, spec, "getPeriodReport", http.StatusOK, http.Header{"Content-Type": {"application/json"}}, body)
-	raw := assertCompatPlaceholders(t, body, 34)
+	raw := assertCompatPlaceholders(t, body, 31)
 	sections := rawSections(t, raw)
 	seenKeys := map[string]bool{}
 	for i, section := range sections {
@@ -66,14 +66,14 @@ func TestPeriodReportJSONPassesContract(t *testing.T) {
 		}
 		checkCommentText(t, "contract section "+string(rune('0'+i/10))+string(rune('0'+i%10)), comment)
 	}
-	for _, removed := range []string{"classes"} {
+	for _, removed := range []string{"export_activity", "ops_actions", "source_health", "classes"} {
 		if seenKeys[removed] {
 			t.Fatalf("removed section %q leaked into the report", removed)
 		}
 	}
-	for _, want := range []string{"admin_classes", "elective_classes", "export_activity", "ops_actions", "source_health"} {
+	for _, want := range []string{"admin_classes", "elective_classes"} {
 		if !seenKeys[want] {
-			t.Fatalf("section %q missing", want)
+			t.Fatalf("class section %q missing", want)
 		}
 	}
 
@@ -91,8 +91,8 @@ func TestPeriodReportJSONPassesContract(t *testing.T) {
 	if legacy.Notes == nil || len(legacy.Notes) != 0 {
 		t.Fatalf("legacy notes=%#v, want non-nil empty slice", legacy.Notes)
 	}
-	if len(legacy.Sections) != 34 {
-		t.Fatalf("legacy sections=%d, want 34", len(legacy.Sections))
+	if len(legacy.Sections) != 31 {
+		t.Fatalf("legacy sections=%d, want 31", len(legacy.Sections))
 	}
 	for i, section := range legacy.Sections {
 		if section.Note != nil {
@@ -145,7 +145,7 @@ func TestPeriodReportJSONPassesContract(t *testing.T) {
 		if !tc.schemaReject && schemaErr != nil {
 			t.Fatalf("%s: restored old schema unexpectedly rejected the old shape: %v", tc.name, schemaErr)
 		}
-		if err := checkCompatPlaceholders(encoded, 34); err == nil {
+		if err := checkCompatPlaceholders(encoded, 31); err == nil {
 			t.Fatalf("%s: compatibility assertion accepted a non-empty placeholder", tc.name)
 		}
 	}

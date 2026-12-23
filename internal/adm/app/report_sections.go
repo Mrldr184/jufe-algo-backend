@@ -29,7 +29,7 @@ type sectionSpec struct {
 	build func(*reportContext) ReportSection
 }
 
-// periodSections is the single ordered extension point: 34 declarative blocks.
+// periodSections is the single ordered extension point: 31 declarative blocks.
 // Only submit_weekday_distribution is MONTH-only; all other kinds use the same
 // builder over a different resolved window.
 var periodSections = []sectionSpec{
@@ -64,9 +64,6 @@ var periodSections = []sectionSpec{
 	{"organization", "组织与名单概况", weekMask | monthMask, buildOrganization},
 	{"oj_bindings", "平台绑定覆盖", weekMask | monthMask, buildOJIBindings},
 	{"sync_activity", "同步作业", weekMask | monthMask, buildSyncActivity},
-	{"export_activity", "导出作业", weekMask | monthMask, buildExportActivity},
-	{"ops_actions", "操作日志分布", weekMask | monthMask, buildOpsActions},
-	{"source_health", "上游数据源新鲜度", weekMask | monthMask, buildSourceHealth},
 }
 
 // buildPeriodReport is pure: all numbers were read once inside the transaction.

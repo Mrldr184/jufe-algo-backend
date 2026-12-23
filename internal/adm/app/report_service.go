@@ -26,7 +26,7 @@ type PeriodReportService struct {
 // NewPeriodReportService builds the report use case; every source port is required.
 func NewPeriodReportService(clk clock.Clock, tx TxRunner, sources PeriodReportSources, log *slog.Logger) *PeriodReportService {
 	if clk == nil || tx == nil || sources.IAM == nil || sources.ORG == nil || sources.Team == nil || sources.Task == nil ||
-		sources.OJD == nil || sources.OJI == nil || sources.Culture == nil || sources.Content == nil || sources.Export == nil || sources.Ops == nil {
+		sources.OJD == nil || sources.OJI == nil || sources.Culture == nil || sources.Content == nil {
 		panic("adm: period report sources and collaborators are required")
 	}
 	if log == nil {
@@ -85,8 +85,6 @@ type reportFacts struct {
 	OJI, PrevOJI             OJIReportWindow
 	Culture, PrevCulture     CultureReportData
 	Bulletins, PrevBulletins int64
-	Export, PrevExport       ExportReportData
-	Ops                      OpsReportData
 }
 
 func (s *PeriodReportService) loadCore(ctx context.Context, w PeriodWindow, actor taskapp.Actor, f *reportFacts) error {
@@ -175,15 +173,6 @@ func (s *PeriodReportService) loadExternal(ctx context.Context, w PeriodWindow, 
 		return err
 	}
 	if f.PrevBulletins, err = s.sources.Content.ReportBulletins(ctx, prevFrom, prevTo); err != nil {
-		return err
-	}
-	if f.Export, err = s.sources.Export.ReportExport(ctx, curFrom, curTo); err != nil {
-		return err
-	}
-	if f.PrevExport, err = s.sources.Export.ReportExport(ctx, prevFrom, prevTo); err != nil {
-		return err
-	}
-	if f.Ops, err = s.sources.Ops.ReportOperations(ctx, curFrom, curTo); err != nil {
 		return err
 	}
 	return nil

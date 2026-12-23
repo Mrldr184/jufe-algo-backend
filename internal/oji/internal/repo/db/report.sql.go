@@ -10,46 +10,6 @@ import (
 	"time"
 )
 
-const reportOJISourceHealth = `-- name: ReportOJISourceHealth :many
-SELECT platform, status, last_upstream_at, consecutive_empty, consecutive_failed
-FROM oj.source_health
-ORDER BY platform ASC
-`
-
-type ReportOJISourceHealthRow struct {
-	Platform          string     `json:"platform"`
-	Status            string     `json:"status"`
-	LastUpstreamAt    *time.Time `json:"last_upstream_at"`
-	ConsecutiveEmpty  int32      `json:"consecutive_empty"`
-	ConsecutiveFailed int32      `json:"consecutive_failed"`
-}
-
-func (q *Queries) ReportOJISourceHealth(ctx context.Context) ([]ReportOJISourceHealthRow, error) {
-	rows, err := q.db.Query(ctx, reportOJISourceHealth)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []ReportOJISourceHealthRow{}
-	for rows.Next() {
-		var i ReportOJISourceHealthRow
-		if err := rows.Scan(
-			&i.Platform,
-			&i.Status,
-			&i.LastUpstreamAt,
-			&i.ConsecutiveEmpty,
-			&i.ConsecutiveFailed,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const reportOJIStateBindings = `-- name: ReportOJIStateBindings :many
 SELECT platform, count(*)::bigint AS bound_members
 FROM (
@@ -75,7 +35,7 @@ type ReportOJIStateBindingsRow struct {
 	BoundMembers int64  `json:"bound_members"`
 }
 
-// 周期报告：OJI 本域报告的当前态（绑定/来源健康）与时间窗计数。
+// 周期报告：OJI 本域报告的当前态（绑定）与时间窗计数。
 func (q *Queries) ReportOJIStateBindings(ctx context.Context, arg ReportOJIStateBindingsParams) ([]ReportOJIStateBindingsRow, error) {
 	rows, err := q.db.Query(ctx, reportOJIStateBindings, arg.EligibleUserIds, arg.NowAt)
 	if err != nil {

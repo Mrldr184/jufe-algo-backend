@@ -79,8 +79,6 @@ type Module struct {
 	FilePurger FilePurger
 	// Service is the use-case facade (kept for focused tests/wiring).
 	Service *app.Service
-	// Report is EXPORT's read-only period-report source port.
-	Report *app.ReportService
 }
 
 // New builds the module: repo -> use cases -> handler + workers.
@@ -105,6 +103,5 @@ func New(deps Deps) *Module {
 		Purger:     service,
 		FilePurger: service,
 		Service:    service,
-		Report:     app.NewReportService(repo.NewReportRepo(deps.Database)),
 	}
 }
