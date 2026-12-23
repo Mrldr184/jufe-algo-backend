@@ -31,34 +31,27 @@ type PluginPageRecord struct {
 // PluginIngestRepo is the narrow capability a plugin page needs: it must report
 // whether the row was actually inserted (an ON CONFLICT replay reports false) so the
 // page receipt can count accepted rows. It can also correct a row that was stored as
-// UNKNOWN once the plugin reports a terminal verdict, and correct the language of an
-// existing LUOGU row during the bounded backfill window (only that column).
+// UNKNOWN once the plugin reports a terminal verdict.
 type PluginIngestRepo interface {
 	InsertSubmissionReturning(ctx context.Context, userID string, sub NewSubmission) (bool, error)
 	CorrectPluginSubmission(ctx context.Context, userID string, sub NewSubmission) error
-	UpdatePluginSubmissionLanguage(ctx context.Context, userID, platform, externalSubmitID, language string) error
 }
 
 // IngestPluginPage writes one plugin page in the caller's transaction and returns the
 // number of newly inserted submissions (a replayed page counts zero). A conflicting
 // row that is still UNKNOWN (first seen while judging or with an unrecognized raw
 // status) is corrected in place when this page carries a terminal verdict; terminal
-// rows are never overwritten, and the correction never counts as accepted. While the
-// configured window is open, a conflicted LUOGU row whose stored language is still
-// blank or a legacy fallback (Others/C++) may have only its language replaced by an
-// explicit language reported by the plugin; conflicts never count as accepted and
-// every other column stays untouched.
+// rows are never overwritten, and the correction never counts as accepted.
 func (s *IngestService) IngestPluginPage(ctx context.Context, userID, platform string,
-	records []PluginPageRecord, languageBackfillUntil time.Time) (int, error) {
+	records []PluginPageRecord) (int, error) {
 	writer, ok := s.repo.(PluginIngestRepo)
 	if !ok {
 		return 0, fmt.Errorf("ingest: repository does not support plugin page writes")
 	}
-	submissions, parsed, err := normalizePluginPage(userID, platform, records)
+	submissions, err := normalizePluginPage(userID, platform, records)
 	if err != nil {
 		return 0, err
 	}
-	backfill := pluginLanguageBackfillEnabled(s.clock, parsed, languageBackfillUntil)
 	accepted := 0
 	for _, sub := range submissions {
 		inserted, err := writer.InsertSubmissionReturning(ctx, userID, sub)
@@ -74,16 +67,6 @@ func (s *IngestService) IngestPluginPage(ctx context.Context, userID, platform s
 				return 0, err
 			}
 		}
-		if !backfill {
-			continue
-		}
-		language, ok := backfillLanguage(sub.Language)
-		if !ok {
-			continue
-		}
-		if err := writer.UpdatePluginSubmissionLanguage(ctx, userID, sub.Platform, sub.ExternalSubmitID, language); err != nil {
-			return 0, err
-		}
 	}
 	return accepted, nil
 }
@@ -94,37 +77,15 @@ func pluginVerdictTerminal(verdict string) bool {
 	return verdict != "" && verdict != "UNKNOWN"
 }
 
-// pluginLanguageBackfillEnabled bounds the history-language correction to platforms
-// whose catalogue entry enables LanguageBackfill and to the configured half-open
-// window [zero, until): only while now < until may a plugin page resync overwrite
-// the language of an existing row. Outside the window conflicts remain insert-only
-// so replayed pages never mutate stored history.
-func pluginLanguageBackfillEnabled(clk Clock, platform ojkit.Platform, until time.Time) bool {
-	if !ojcatalog.SupportsLanguageBackfill(platform) || until.IsZero() || clk == nil {
-		return false
-	}
-	return clk.Now().Before(until)
-}
-
-// backfillLanguage accepts only an explicit language from the plugin: blank or the
-// legacy "Others" fallback must never overwrite a stored language.
-func backfillLanguage(reported string) (string, bool) {
-	language := strings.TrimSpace(reported)
-	if language == "" || strings.EqualFold(language, "Others") {
-		return "", false
-	}
-	return language, true
-}
-
 // normalizePluginPage validates the owner/platform and canonicalizes every record
 // through the same rules as the server-side ingest path.
-func normalizePluginPage(userID, platform string, records []PluginPageRecord) ([]NewSubmission, ojkit.Platform, error) {
+func normalizePluginPage(userID, platform string, records []PluginPageRecord) ([]NewSubmission, error) {
 	if strings.TrimSpace(userID) == "" {
-		return nil, "", fmt.Errorf("ingest: user id is empty")
+		return nil, fmt.Errorf("ingest: user id is empty")
 	}
 	parsed, err := pluginPlatform(platform)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	out := make([]NewSubmission, 0, len(records))
 	for _, record := range records {
@@ -134,11 +95,11 @@ func normalizePluginPage(userID, platform string, records []PluginPageRecord) ([
 			Language: record.Language, SubmittedAt: record.SubmittedAt, ContestID: record.ContestID,
 		})
 		if err != nil {
-			return nil, "", err
+			return nil, err
 		}
 		out = append(out, sub)
 	}
-	return out, parsed, nil
+	return out, nil
 }
 
 // pluginPlatform accepts exactly the platforms whose catalogue channel is PLUGIN

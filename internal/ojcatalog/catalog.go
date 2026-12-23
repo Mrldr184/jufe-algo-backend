@@ -50,15 +50,14 @@ type UsernameRule struct {
 
 // Platform is one catalogue entry.
 type Platform struct {
-	Code             string
-	Label            string // server-rendered display label (report tables/comments)
-	ContestLabel     string // stable prefix for synthesized contest names (replays must not rename)
-	Legacy           ojkit.Platform
-	Channel          Channel
-	Username         UsernameRule
-	Limits           PluginLimits
-	AggregateOnly    bool // no submission stream: only lifetime snapshots (LeetCode)
-	LanguageBackfill bool // bounded plugin resync may correct historical row language (LUOGU)
+	Code          string
+	Label         string // server-rendered display label (report tables/comments)
+	ContestLabel  string // stable prefix for synthesized contest names (replays must not rename)
+	Legacy        ojkit.Platform
+	Channel       Channel
+	Username      UsernameRule
+	Limits        PluginLimits
+	AggregateOnly bool // no submission stream: only lifetime snapshots (LeetCode)
 }
 
 // catalog is in canonical display/contract order.
@@ -82,9 +81,8 @@ var catalog = [...]Platform{
 	{
 		Code: LuoGu, Label: "洛谷", ContestLabel: "洛谷",
 		Legacy: ojkit.LuoGu, Channel: ChannelPlugin,
-		Username:         UsernameRule{MaxLength: 64},
-		Limits:           PluginLimits{PerPage: 20, MaxPages: 500, MaxRecords: 10000},
-		LanguageBackfill: true,
+		Username: UsernameRule{MaxLength: 64},
+		Limits:   PluginLimits{PerPage: 20, MaxPages: 500, MaxRecords: 10000},
 	},
 	{
 		Code: QOJ, Label: "QOJ", ContestLabel: "QOJ",
@@ -181,13 +179,6 @@ func IsAggregateOnly(code string) bool {
 func SupportsTaskProblem(legacy ojkit.Platform) bool {
 	spec, ok := ByLegacy(legacy)
 	return ok && !spec.AggregateOnly
-}
-
-// SupportsLanguageBackfill reports whether bounded plugin resync may correct the
-// language of historical rows on this platform during the configured window.
-func SupportsLanguageBackfill(legacy ojkit.Platform) bool {
-	spec, ok := ByLegacy(legacy)
-	return ok && spec.LanguageBackfill
 }
 
 // LabelFor returns the server-rendered display label of a platform, falling back to

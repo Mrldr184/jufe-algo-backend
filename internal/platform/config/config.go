@@ -56,9 +56,6 @@ var (
 	ErrInvalidAddr        = errors.New("invalid listen address")
 	ErrInvalidDBPool      = errors.New("invalid database pool configuration")
 	ErrInvalidAssetGC     = errors.New("invalid culture asset GC configuration")
-	// ErrInvalidPluginLanguageBackfill fails config loading so a malformed
-	// window never silently enables or disables history backfill.
-	ErrInvalidPluginLanguageBackfill = errors.New("invalid PLUGIN_LANGUAGE_BACKFILL_UNTIL")
 )
 
 // Config is the flat, validated process configuration.
@@ -98,12 +95,6 @@ type Config struct {
 	// CultureAssetGC is the orphan culture-image sweep (《文化与公告》). Enabled by
 	// default; knobs are CULTURE_ASSET_GC_ENABLED / _DRY_RUN / _INTERVAL / _GRACE / _BATCH.
 	CultureAssetGC CultureAssetGC
-
-	// PluginLanguageBackfillUntil is the exclusive upper bound of the window in
-	// which a plugin page resync may overwrite the language of an existing LUOGU
-	// submission. Zero disables backfill. Set by PLUGIN_LANGUAGE_BACKFILL_UNTIL
-	// (RFC3339 with timezone); active strictly while now < until.
-	PluginLanguageBackfillUntil time.Time
 }
 
 // CultureAssetGC configures the periodic orphan-asset collector.
@@ -158,9 +149,6 @@ func LoadFrom(getenv func(string) string) (Config, error) {
 		return Config{}, err
 	}
 	if err := cfg.resolveCultureAssetGC(getenv); err != nil {
-		return Config{}, err
-	}
-	if err := cfg.resolvePluginLanguageBackfill(getenv); err != nil {
 		return Config{}, err
 	}
 	return cfg, nil
@@ -268,24 +256,6 @@ func (c *Config) resolveCultureAssetGC(getenv func(string) string) error {
 		gc.Batch = value
 	}
 	c.CultureAssetGC = gc
-	return nil
-}
-
-// resolvePluginLanguageBackfill parses the optional history-backfill deadline.
-// Empty/absent means disabled; a malformed value fails config loading rather than
-// silently leaving the window closed (or accidentally open) in production.
-func (c *Config) resolvePluginLanguageBackfill(getenv func(string) string) error {
-	raw := strings.TrimSpace(getenv("PLUGIN_LANGUAGE_BACKFILL_UNTIL"))
-	if raw == "" {
-		c.PluginLanguageBackfillUntil = time.Time{}
-		return nil
-	}
-	until, err := time.Parse(time.RFC3339, raw)
-	if err != nil {
-		return fmt.Errorf("%w: %q must be an RFC3339 timestamp with timezone, e.g. 2026-12-21T00:00:00+08:00",
-			ErrInvalidPluginLanguageBackfill, raw)
-	}
-	c.PluginLanguageBackfillUntil = until
 	return nil
 }
 

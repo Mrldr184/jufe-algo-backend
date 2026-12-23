@@ -23,7 +23,6 @@
 | `LOG_LEVEL` | `info` | debug/info/warn/error；非法值 fail-fast。 |
 | `SESSION_COOKIE_NAME` | `jufe_sid` | ADR-001 会话 Cookie 名。 |
 | `PLUGIN_MIN_PROTOCOL` | `1` | 插件协议最低版本（426 闸门）。 |
-| `PLUGIN_LANGUAGE_BACKFILL_UNTIL` | 未设置/空=关闭 | 限时历史语言回填截止时间（RFC3339 且带时区，如 `2026-12-21T00:00:00+08:00`；render-env 在 deploy/.env 配置了该项时原样写入 conf/.env）。仅当服务器时钟 `now < until`（边界 `now == until` 即不启用）时，插件页重同步命中既有行才会把 `platform=LUOGU` 既有提交的 `language` 更新为插件上报值：只改 `language` 一列，且仅当既有值为空/`Others`/`C++`（旧值）时纠正，防止旧版插件把已回填的 `C++23` 等新标签覆盖回 `C++`；值相同不写；上报为空或 `Others` 不覆盖；不影响 `accepted` 计数、页回执/digest、会话与运行进度、幂等语义。到点自动失效，恢复为冲突只插入不更新；非 LUOGU 永不回填；格式非法启动 fail-fast。风险：只影响插件重同步能覆盖到的历史行（未再同步的行保持旧值），不改库外数据，不做后台批量重抓。 |
 | `OJI_STARTUP_FETCH` | `true` | 启动时是否立即跑一轮 OJI 抓取类周期作业（到期扫描 + CF/AtCoder/力扣赛历）。线上保持默认：River 的周期调度只在内存，不即时跑会让部署后第一小时探测与赛历为空（08 §2.7-8 / §2.16-2）。测试库与离线演练置 `false`：否则每个库启动即真抓并写行，会写脏「恰好 N 行」的断言。 |
 | `UPLOAD_DIR` | `$DATA_DIR/uploads` | CUL 独占（文化图片）。 |
 | `EXPORT_DIR` | `$DATA_DIR/exports` | EXP 独占（导出 ZIP）。 |
@@ -83,7 +82,6 @@
 | `invalid LOG_LEVEL ...` | LOG_LEVEL 不在白名单。 |
 | `invalid listen address ...` | HTTP_ADDR/METRICS_ADDR 不是 host:port。 |
 | `invalid database pool configuration ...` | DB_MIN_CONNS > DB_MAX_CONNS 或 lock_timeout 越界。 |
-| `invalid PLUGIN_LANGUAGE_BACKFILL_UNTIL ...` | 值不是带时区的 RFC3339（格式错误或缺少时区）。 |
 | `METRICS_ADDR ... metrics must stay on loopback` | METRICS_ADDR 指向非回环地址。 |
 
 ## 7. 发布期迁移 / 健康 / 二次发布（OPERATIONS 素材）
