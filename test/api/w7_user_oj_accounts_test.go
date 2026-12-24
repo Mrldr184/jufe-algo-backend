@@ -8,8 +8,12 @@ package api_test
 // 真实二进制 + 真实 PostgreSQL（L3）；未设 JUFE_TEST_POSTGRES_DSN 时 skip。
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net/http"
 	"reflect"
 	"strings"
@@ -84,6 +88,34 @@ func TestUserDetailOjAccounts(t *testing.T) {
 		}
 	}
 
+	// 公开投影的插件平台账号来自生效的插件授权，不是 platform_accounts 的历史行。
+	// ATCODER 的旧绑定行保留给本人列表与旧入口，但对外只认生效授权记录的 account。
+	activeAuthID := uuid.NewString()
+	if _, err := conn.Exec(context.Background(), `
+		INSERT INTO oj.plugin_authorizations (id, user_id, platform, status, scope, expires_at, account)
+		VALUES ($1::uuid, $2::uuid, 'ATCODER', 'ACTIVE', 'oj.sync', now() + interval '1 day', 'chokudai')`,
+		activeAuthID, targetID); err != nil {
+		t.Fatalf("seed active plugin authorization: %v", err)
+	}
+	// 过期、待领取与已撤销的授权即使记了 account 也不能出现在主页。
+	if _, err := conn.Exec(context.Background(), `
+		INSERT INTO oj.plugin_authorizations (id, user_id, platform, status, scope, expires_at, account)
+		VALUES
+		  ($1::uuid, $4::uuid, 'QOJ', 'ACTIVE', 'oj.sync', now() - interval '1 hour', 'qoj_expired'),
+		  ($2::uuid, $4::uuid, 'LUOGU', 'PENDING', 'oj.sync', NULL, 'pending_luogu'),
+		  ($3::uuid, $4::uuid, 'LUOGU', 'REVOKED', 'oj.sync', NULL, 'revoked_luogu')`,
+		uuid.NewString(), uuid.NewString(), uuid.NewString(), targetID); err != nil {
+		t.Fatalf("seed inactive plugin authorizations: %v", err)
+	}
+	// 只有历史插件绑定的用户：历史行不等于当前有效授权，不公开。
+	legacyOnlyID := seedLoginUser(t, dsn, "w7oj_legacy", "历史绑定学生", "STUDENT", "ACTIVE", nil)
+	if _, err := conn.Exec(context.Background(), `
+		INSERT INTO oj.platform_accounts (id, user_id, platform, username, binding_version, bound_at)
+		VALUES ($1::uuid, $2::uuid, 'LUOGU', 'legacy_luogu', 1, now())`,
+		uuid.NewString(), legacyOnlyID); err != nil {
+		t.Fatalf("seed legacy LUOGU platform account: %v", err)
+	}
+
 	peerClient, _ := loginInto(t, st, "w7oj_peer")
 	teacherClient, _ := loginInto(t, st, "w7oj_teacher")
 	assistantClient, _ := loginInto(t, st, "w7oj_assistant")
@@ -141,6 +173,15 @@ func TestUserDetailOjAccounts(t *testing.T) {
 	}
 	if raw := strings.TrimSpace(string(w7OJAccountsRaw(t, payload))); raw != "[]" {
 		t.Fatalf("no-binding oj_accounts = %s, want []", raw)
+	}
+
+	// 只有历史插件绑定行的用户也不公开（历史行不是生效授权）。
+	resp, payload = peerClient.do(t, http.MethodGet, "/api/users/"+legacyOnlyID, nil, "")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET legacy-only user = %d, want 200; body=%s", resp.StatusCode, payload)
+	}
+	if raw := strings.TrimSpace(string(w7OJAccountsRaw(t, payload))); raw != "[]" {
+		t.Fatalf("legacy-only oj_accounts = %s, want []", raw)
 	}
 
 	// /api/oj-accounts 仍是本人绑定列表：对象可读不代表这个接口向他人开放。
@@ -230,4 +271,102 @@ func TestUserDetailOjAccounts(t *testing.T) {
 	requireProblemCode(t, resp, payload, http.StatusUnauthorized, "UNAUTHENTICATED", "anonymous GET user")
 	resp, payload = peerClient.do(t, http.MethodGet, "/api/users/01930000-0000-7000-8000-00000000dead", nil, "")
 	requireProblemCode(t, resp, payload, http.StatusNotFound, "NOT_FOUND", "GET missing user")
+}
+
+// TestUserProfilePluginAccountFromSyncStart 锁住插件上报到公开主页的整条链路：
+// 同步 start 的可选 account 记到生效授权上，他人读取主页随即看到 platform+username；
+// 同一授权上报不同账号 422 且不改公开值；撤销授权后下一次读取立即消失。
+func TestUserProfilePluginAccountFromSyncStart(t *testing.T) {
+	testutil.RequirePostgres(t, "用户主页插件授权公开账号链路")
+	st, dsn := startServer(t)
+	st.unlockAdmin(t)
+
+	targetID := seedLoginUser(t, dsn, "w7oj_flow_target", "同步账号对象", "STUDENT", "ACTIVE", nil)
+	_ = seedLoginUser(t, dsn, "w7oj_flow_peer", "同步账号同窗", "STUDENT", "ACTIVE", nil)
+
+	conn := testutil.Connect(t, dsn)
+	token := "w7-profile-plugin-token-0001"
+	sum := sha256.Sum256([]byte(token))
+	authID := uuid.NewString()
+	if _, err := conn.Exec(context.Background(), `
+		INSERT INTO oj.plugin_authorizations (id, user_id, platform, status, scope, token_hash, expires_at)
+		VALUES ($1::uuid, $2::uuid, 'LUOGU', 'ACTIVE', 'oj.sync', $3, now() + interval '1 day')`,
+		authID, targetID, hex.EncodeToString(sum[:])); err != nil {
+		t.Fatalf("seed active LUOGU authorization: %v", err)
+	}
+
+	peerClient, _ := loginInto(t, st, "w7oj_flow_peer")
+	targetClient, targetCSRF := loginInto(t, st, "w7oj_flow_target")
+	detailPath := "/api/users/" + targetID
+	readAccounts := func() []map[string]any {
+		t.Helper()
+		resp, payload := peerClient.do(t, http.MethodGet, detailPath, nil, "")
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("peer GET user = %d; body=%s", resp.StatusCode, payload)
+		}
+		return w7OJAccountsOf(t, payload)
+	}
+	if got := readAccounts(); len(got) != 0 {
+		t.Fatalf("before sync start oj_accounts = %v, want none", got)
+	}
+
+	headers := map[string]string{"X-Plugin-Protocol-Version": "1", "X-Plugin-Token": token}
+	resp, payload := w7ProfilePostJSON(t, st, http.MethodPost, "/api/plugin/sync-sessions", map[string]any{
+		"platform": "LUOGU", "request_id": "w7-profile-sync-0001",
+		"per_page": 20, "remote_count": 0, "account": " 123456 ",
+	}, headers)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("POST sync-sessions = %d, want 201; body=%s", resp.StatusCode, payload)
+	}
+	want := []map[string]any{{"platform": "LUOGU", "username": "123456"}}
+	if got := readAccounts(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("after sync start oj_accounts = %v, want %v", got, want)
+	}
+
+	// 同一授权上报另一个账号：422，不覆盖已记录的公开 handle。
+	resp, payload = w7ProfilePostJSON(t, st, http.MethodPost, "/api/plugin/sync-sessions", map[string]any{
+		"platform": "LUOGU", "request_id": "w7-profile-sync-0002",
+		"per_page": 20, "remote_count": 0, "account": "654321",
+	}, headers)
+	requireProblemCode(t, resp, payload, http.StatusUnprocessableEntity, "UNPROCESSABLE", "different account")
+	if got := readAccounts(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("after conflict oj_accounts = %v, want %v", got, want)
+	}
+
+	// 撤销授权后下一次读取立即消失。
+	resp, payload = targetClient.do(t, http.MethodDelete, "/api/plugin-authorizations/"+authID, nil, targetCSRF)
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("revoke authorization = %d, want 204; body=%s", resp.StatusCode, payload)
+	}
+	if got := readAccounts(); len(got) != 0 {
+		t.Fatalf("after revoke oj_accounts = %v, want none", got)
+	}
+}
+
+// w7ProfilePostJSON sends a JSON request with plugin headers (no browser cookie dependency).
+func w7ProfilePostJSON(t *testing.T, st *stack, method, path string, body any,
+	headers map[string]string) (*http.Response, []byte) {
+	t.Helper()
+	raw, err := json.Marshal(body)
+	if err != nil {
+		t.Fatalf("marshal %s %s: %v", method, path, err)
+	}
+	req, err := http.NewRequest(method, st.baseURL+path, bytes.NewReader(raw))
+	if err != nil {
+		t.Fatalf("build %s %s: %v", method, path, err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	for name, value := range headers {
+		req.Header.Set(name, value)
+	}
+	resp, err := st.client.Do(req)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, path, err)
+	}
+	defer resp.Body.Close()
+	payload, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read %s %s: %v", method, path, err)
+	}
+	return resp, payload
 }

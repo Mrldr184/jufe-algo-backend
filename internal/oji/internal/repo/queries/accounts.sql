@@ -12,7 +12,9 @@ SELECT * FROM oj.platform_accounts WHERE id = sqlc.arg(id)::uuid;
 -- name: ListPlatformAccountsByUser :many
 SELECT * FROM oj.platform_accounts WHERE user_id = sqlc.arg(user_id)::uuid ORDER BY platform;
 
--- ListPlatformHandlesByUser 返回用户主页公开展示的平台与用户名（只读；无绑定返回空集）。
+-- ListPlatformHandlesByUser 返回用户主页公开投影里的服务端绑定行（只读；无绑定返回空集）。
+-- 插件平台不读 platform_accounts 的历史行：公开 handle 来自生效授权上的 account，
+-- 由调用方按 ojcatalog 的渠道过滤。
 -- name: ListPlatformHandlesByUser :many
 SELECT platform, username FROM oj.platform_accounts
 WHERE user_id = sqlc.arg(user_id)::uuid

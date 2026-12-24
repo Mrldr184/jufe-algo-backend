@@ -350,6 +350,9 @@ type PluginSyncSession struct {
 
 // PluginSyncSessionCreateRequest 创建/恢复同步会话请求。
 type PluginSyncSessionCreateRequest struct {
+	// Account 本次同步发现并使用的 OJ 账号标识（洛谷数字 UID；QOJ / AtCoder 用户名）。旧插件可省略，缺省或空串不清空已记录值；有效值在授权尚未记录时保存，后续不同账号返回 422。
+	Account *string `json:"account,omitempty"`
+
 	// PerPage 每页条数（洛谷 ≤20；QOJ/AtCoder ≤100）。
 	PerPage int `json:"per_page"`
 

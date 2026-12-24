@@ -86,6 +86,14 @@ UPDATE oj.plugin_authorizations SET code_hash = $2, code_expires_at = $3 WHERE i
 -- name: GetPluginAuthorizationByCodeHash :one
 SELECT * FROM oj.plugin_authorizations WHERE code_hash = $1;
 
+-- name: RecordPluginAccount :execrows
+-- 同步开始上报的 OJ 账号标识：只在授权行还未记录时写入；已存不同账号不覆盖
+-- （0 行 → 上层按 422 回答），大小写不同但等价的同一账号仍视为幂等。
+UPDATE oj.plugin_authorizations
+SET account = CASE WHEN account = '' THEN sqlc.arg(account)::text ELSE account END
+WHERE id = sqlc.arg(id)::uuid
+  AND (account = '' OR lower(account) = lower(sqlc.arg(account)::text));
+
 -- name: DeletePluginAuthorizationsByUserPlatform :exec
 -- 解绑清理（《用户与登录》）：同事务删该 (user, platform) 的插件授权。
 -- sessions 有 FK ON DELETE CASCADE 指向本表，显式删会话留给 DeletePluginSyncSessions。

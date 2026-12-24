@@ -45,8 +45,12 @@ func (s *PluginSyncService) Create(ctx context.Context, in CreatePluginSyncSessi
 	if err != nil {
 		return PluginSyncSessionGrant{}, err
 	}
+	account := strings.TrimSpace(in.Account)
 	var grant PluginSyncSessionGrant
 	err = s.tx.WithTx(ctx, func(txCtx context.Context) error {
+		if err := s.recordAccount(txCtx, auth, account); err != nil {
+			return err
+		}
 		return s.createSession(txCtx, auth, platform, requestIDHash, in, generation, &grant)
 	})
 	if err != nil {
@@ -83,6 +87,9 @@ func (s *PluginSyncService) validateCreate(ctx context.Context, in CreatePluginS
 	}
 	if in.RemoteCount < 0 || in.RemoteCount > domain.PluginSyncMaxRemoteCount {
 		return PluginAuthorization{}, "", "", problem.ErrInvalid("remote_count 超出范围。")
+	}
+	if _, err := domain.NormalizePluginAccount(platform, in.Account); err != nil {
+		return PluginAuthorization{}, "", "", err
 	}
 	if err := s.auth.Touch(ctx, auth.ID); err != nil {
 		return PluginAuthorization{}, "", "", err

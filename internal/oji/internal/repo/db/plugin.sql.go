@@ -25,7 +25,7 @@ WHERE a.code_hash = $1 AND a.consumed_at IS NULL AND a.status = 'PENDING'
     WHERE p.user_id = $2 AND p.platform = $3 AND p.status = 'ACTIVE'
       AND p.id <> a.id
   )
-RETURNING id, user_id, platform, status, token_hash, scope, code_hash, claim_code_hash, challenge, challenge_method, client_kind, client_version, risk_version, code_expires_at, claimed_at, consumed_at, expires_at, revoked_at, last_used_at, created_at
+RETURNING id, user_id, platform, status, token_hash, scope, code_hash, claim_code_hash, challenge, challenge_method, client_kind, client_version, risk_version, code_expires_at, claimed_at, consumed_at, expires_at, revoked_at, last_used_at, created_at, account
 `
 
 type ActivatePluginAuthorizationParams struct {
@@ -73,6 +73,7 @@ func (q *Queries) ActivatePluginAuthorization(ctx context.Context, arg ActivateP
 		&i.RevokedAt,
 		&i.LastUsedAt,
 		&i.CreatedAt,
+		&i.Account,
 	)
 	return i, err
 }
@@ -126,7 +127,7 @@ UPDATE oj.plugin_authorizations
 SET claimed_at = now()
 WHERE claim_code_hash = $1 AND claimed_at IS NULL AND status = 'PENDING'
   AND (code_expires_at IS NULL OR code_expires_at > now())
-RETURNING id, user_id, platform, status, token_hash, scope, code_hash, claim_code_hash, challenge, challenge_method, client_kind, client_version, risk_version, code_expires_at, claimed_at, consumed_at, expires_at, revoked_at, last_used_at, created_at
+RETURNING id, user_id, platform, status, token_hash, scope, code_hash, claim_code_hash, challenge, challenge_method, client_kind, client_version, risk_version, code_expires_at, claimed_at, consumed_at, expires_at, revoked_at, last_used_at, created_at, account
 `
 
 // 一次性消费领取码：claimed_at 为空且未过期才成功（重复领取 0 行）。
@@ -154,6 +155,7 @@ func (q *Queries) ClaimPluginCode(ctx context.Context, claimCodeHash pgtype.Text
 		&i.RevokedAt,
 		&i.LastUsedAt,
 		&i.CreatedAt,
+		&i.Account,
 	)
 	return i, err
 }
@@ -175,7 +177,7 @@ func (q *Queries) DeletePluginAuthorizationsByUserPlatform(ctx context.Context, 
 }
 
 const getPluginAuthorizationByCodeHash = `-- name: GetPluginAuthorizationByCodeHash :one
-SELECT id, user_id, platform, status, token_hash, scope, code_hash, claim_code_hash, challenge, challenge_method, client_kind, client_version, risk_version, code_expires_at, claimed_at, consumed_at, expires_at, revoked_at, last_used_at, created_at FROM oj.plugin_authorizations WHERE code_hash = $1
+SELECT id, user_id, platform, status, token_hash, scope, code_hash, claim_code_hash, challenge, challenge_method, client_kind, client_version, risk_version, code_expires_at, claimed_at, consumed_at, expires_at, revoked_at, last_used_at, created_at, account FROM oj.plugin_authorizations WHERE code_hash = $1
 `
 
 func (q *Queries) GetPluginAuthorizationByCodeHash(ctx context.Context, codeHash pgtype.Text) (OjPluginAuthorization, error) {
@@ -202,12 +204,13 @@ func (q *Queries) GetPluginAuthorizationByCodeHash(ctx context.Context, codeHash
 		&i.RevokedAt,
 		&i.LastUsedAt,
 		&i.CreatedAt,
+		&i.Account,
 	)
 	return i, err
 }
 
 const getPluginAuthorizationByID = `-- name: GetPluginAuthorizationByID :one
-SELECT id, user_id, platform, status, token_hash, scope, code_hash, claim_code_hash, challenge, challenge_method, client_kind, client_version, risk_version, code_expires_at, claimed_at, consumed_at, expires_at, revoked_at, last_used_at, created_at FROM oj.plugin_authorizations WHERE id = $1
+SELECT id, user_id, platform, status, token_hash, scope, code_hash, claim_code_hash, challenge, challenge_method, client_kind, client_version, risk_version, code_expires_at, claimed_at, consumed_at, expires_at, revoked_at, last_used_at, created_at, account FROM oj.plugin_authorizations WHERE id = $1
 `
 
 func (q *Queries) GetPluginAuthorizationByID(ctx context.Context, id uuid.UUID) (OjPluginAuthorization, error) {
@@ -234,12 +237,13 @@ func (q *Queries) GetPluginAuthorizationByID(ctx context.Context, id uuid.UUID) 
 		&i.RevokedAt,
 		&i.LastUsedAt,
 		&i.CreatedAt,
+		&i.Account,
 	)
 	return i, err
 }
 
 const getPluginAuthorizationByTokenHash = `-- name: GetPluginAuthorizationByTokenHash :one
-SELECT id, user_id, platform, status, token_hash, scope, code_hash, claim_code_hash, challenge, challenge_method, client_kind, client_version, risk_version, code_expires_at, claimed_at, consumed_at, expires_at, revoked_at, last_used_at, created_at FROM oj.plugin_authorizations WHERE token_hash = $1
+SELECT id, user_id, platform, status, token_hash, scope, code_hash, claim_code_hash, challenge, challenge_method, client_kind, client_version, risk_version, code_expires_at, claimed_at, consumed_at, expires_at, revoked_at, last_used_at, created_at, account FROM oj.plugin_authorizations WHERE token_hash = $1
 `
 
 func (q *Queries) GetPluginAuthorizationByTokenHash(ctx context.Context, tokenHash pgtype.Text) (OjPluginAuthorization, error) {
@@ -266,6 +270,7 @@ func (q *Queries) GetPluginAuthorizationByTokenHash(ctx context.Context, tokenHa
 		&i.RevokedAt,
 		&i.LastUsedAt,
 		&i.CreatedAt,
+		&i.Account,
 	)
 	return i, err
 }
@@ -275,7 +280,7 @@ const insertPluginAuthorization = `-- name: InsertPluginAuthorization :one
 INSERT INTO oj.plugin_authorizations (id, user_id, platform, status, scope, code_hash, claim_code_hash,
     challenge, challenge_method, client_kind, client_version, risk_version, code_expires_at)
 VALUES ($1, $2, $3, 'PENDING', 'oj.sync', $4, $5, $6, 'S256', $7, $8, $9, $10)
-RETURNING id, user_id, platform, status, token_hash, scope, code_hash, claim_code_hash, challenge, challenge_method, client_kind, client_version, risk_version, code_expires_at, claimed_at, consumed_at, expires_at, revoked_at, last_used_at, created_at
+RETURNING id, user_id, platform, status, token_hash, scope, code_hash, claim_code_hash, challenge, challenge_method, client_kind, client_version, risk_version, code_expires_at, claimed_at, consumed_at, expires_at, revoked_at, last_used_at, created_at, account
 `
 
 type InsertPluginAuthorizationParams struct {
@@ -328,12 +333,13 @@ func (q *Queries) InsertPluginAuthorization(ctx context.Context, arg InsertPlugi
 		&i.RevokedAt,
 		&i.LastUsedAt,
 		&i.CreatedAt,
+		&i.Account,
 	)
 	return i, err
 }
 
 const listPluginAuthorizationsByUser = `-- name: ListPluginAuthorizationsByUser :many
-SELECT id, user_id, platform, status, token_hash, scope, code_hash, claim_code_hash, challenge, challenge_method, client_kind, client_version, risk_version, code_expires_at, claimed_at, consumed_at, expires_at, revoked_at, last_used_at, created_at FROM oj.plugin_authorizations WHERE user_id = $1 ORDER BY created_at DESC
+SELECT id, user_id, platform, status, token_hash, scope, code_hash, claim_code_hash, challenge, challenge_method, client_kind, client_version, risk_version, code_expires_at, claimed_at, consumed_at, expires_at, revoked_at, last_used_at, created_at, account FROM oj.plugin_authorizations WHERE user_id = $1 ORDER BY created_at DESC
 `
 
 func (q *Queries) ListPluginAuthorizationsByUser(ctx context.Context, userID uuid.UUID) ([]OjPluginAuthorization, error) {
@@ -366,6 +372,7 @@ func (q *Queries) ListPluginAuthorizationsByUser(ctx context.Context, userID uui
 			&i.RevokedAt,
 			&i.LastUsedAt,
 			&i.CreatedAt,
+			&i.Account,
 		); err != nil {
 			return nil, err
 		}
@@ -393,11 +400,33 @@ func (q *Queries) LockPluginAuthorizationSlot(ctx context.Context, lockKey strin
 	return err
 }
 
+const recordPluginAccount = `-- name: RecordPluginAccount :execrows
+UPDATE oj.plugin_authorizations
+SET account = CASE WHEN account = '' THEN $1::text ELSE account END
+WHERE id = $2::uuid
+  AND (account = '' OR lower(account) = lower($1::text))
+`
+
+type RecordPluginAccountParams struct {
+	Account string    `json:"account"`
+	ID      uuid.UUID `json:"id"`
+}
+
+// 同步开始上报的 OJ 账号标识：只在授权行还未记录时写入；已存不同账号不覆盖
+// （0 行 → 上层按 422 回答），大小写不同但等价的同一账号仍视为幂等。
+func (q *Queries) RecordPluginAccount(ctx context.Context, arg RecordPluginAccountParams) (int64, error) {
+	result, err := q.db.Exec(ctx, recordPluginAccount, arg.Account, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const revokePluginAuthorization = `-- name: RevokePluginAuthorization :one
 UPDATE oj.plugin_authorizations
 SET status = 'REVOKED', revoked_at = COALESCE(revoked_at, now())
 WHERE id = $1 AND user_id = $2
-RETURNING id, user_id, platform, status, token_hash, scope, code_hash, claim_code_hash, challenge, challenge_method, client_kind, client_version, risk_version, code_expires_at, claimed_at, consumed_at, expires_at, revoked_at, last_used_at, created_at
+RETURNING id, user_id, platform, status, token_hash, scope, code_hash, claim_code_hash, challenge, challenge_method, client_kind, client_version, risk_version, code_expires_at, claimed_at, consumed_at, expires_at, revoked_at, last_used_at, created_at, account
 `
 
 type RevokePluginAuthorizationParams struct {
@@ -432,6 +461,7 @@ func (q *Queries) RevokePluginAuthorization(ctx context.Context, arg RevokePlugi
 		&i.RevokedAt,
 		&i.LastUsedAt,
 		&i.CreatedAt,
+		&i.Account,
 	)
 	return i, err
 }

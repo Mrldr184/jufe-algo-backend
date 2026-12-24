@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"strings"
 	"time"
+	"unicode"
 
 	"jufe-algo/internal/ojcatalog"
 	"jufe-algo/internal/platform/problem"
@@ -67,6 +68,9 @@ type PluginAuthorization struct {
 	RevokedAt     *time.Time
 	LastUsedAt    *time.Time
 	CreatedAt     time.Time
+	// Account is the public OJ handle recorded from the plugin's sync start
+	// (empty until a plugin reports it; legacy rows never have one).
+	Account string
 }
 
 // EffectiveAuthorizationStatus derives the only usable authorization status at now.
@@ -92,6 +96,54 @@ func EffectiveAuthorizationStatus(a PluginAuthorization, now time.Time) string {
 // plugin sync start, session authorization and the effective bound relation.
 func (a PluginAuthorization) Syncable(now time.Time) bool {
 	return EffectiveAuthorizationStatus(a, now) == AuthStatusActive
+}
+
+// PublicAccount returns the OJ handle an authorization may expose on the public
+// user profile: only an effective ACTIVE grant with a recorded account qualifies.
+// Revoked, expired, pending or blank grants expose nothing.
+func (a PluginAuthorization) PublicAccount(now time.Time) (string, bool) {
+	if !a.Syncable(now) {
+		return "", false
+	}
+	account := strings.TrimSpace(a.Account)
+	if account == "" {
+		return "", false
+	}
+	return account, true
+}
+
+// PluginAccountMaxLength bounds a plugin-reported OJ handle (same limit as the
+// public UserOJAccount.username field).
+const PluginAccountMaxLength = 64
+
+// NormalizePluginAccount trims and validates the OJ account reported with a sync
+// session start. Empty input means "not provided" (old plugins omit the field) and
+// returns "" without error. Luogu handles are the 1..20 digit UID; QOJ and AtCoder
+// user names are 1..64 characters with no whitespace or control characters.
+func NormalizePluginAccount(platform, raw string) (string, error) {
+	account := strings.TrimSpace(raw)
+	if account == "" {
+		return "", nil
+	}
+	if len(account) > PluginAccountMaxLength {
+		return "", problem.ErrInvalid("account 长度不能超过 64。")
+	}
+	for _, r := range account {
+		if unicode.IsSpace(r) || unicode.IsControl(r) {
+			return "", problem.ErrInvalid("account 不能包含空白或控制字符。")
+		}
+	}
+	if strings.ToUpper(strings.TrimSpace(platform)) == ojcatalog.LuoGu {
+		if len(account) > 20 {
+			return "", problem.ErrInvalid("洛谷 account 必须是 1..20 位数字 UID。")
+		}
+		for index := 0; index < len(account); index++ {
+			if account[index] < '0' || account[index] > '9' {
+				return "", problem.ErrInvalid("洛谷 account 必须是 1..20 位数字 UID。")
+			}
+		}
+	}
+	return account, nil
 }
 
 // ValidatePluginPlatform rejects platforms the plugin cannot sync.

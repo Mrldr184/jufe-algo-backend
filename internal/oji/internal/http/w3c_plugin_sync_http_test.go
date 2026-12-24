@@ -295,6 +295,7 @@ func TestW3CErrorVocabularyOnTheWire(t *testing.T) {
 		{"page order", app.ErrPluginSyncPageOrder, http.StatusUnprocessableEntity, problem.Unprocessable},
 		{"page invalid", app.ErrPluginSyncPageInvalid, http.StatusUnprocessableEntity, problem.Unprocessable},
 		{"digest mismatch", app.ErrPluginSyncDigestMismatch, http.StatusUnprocessableEntity, problem.Unprocessable},
+		{"account conflict", app.ErrPluginSyncAccountConflict, http.StatusUnprocessableEntity, problem.Unprocessable},
 		{"auth invalid", app.ErrPluginSyncAuthorizationInvalid, http.StatusUnauthorized, problem.Unauthenticated},
 		{"session not found", app.ErrPluginSyncSessionNotFound, http.StatusNotFound, problem.NotFound},
 		{"unknown failure", errors.New("db down"), http.StatusInternalServerError, problem.Internal},
@@ -309,5 +310,30 @@ func TestW3CErrorVocabularyOnTheWire(t *testing.T) {
 			assertProblem(t, result, opCreateSession, tc.status, string(tc.wantCode))
 			wantDomainCodeLeak(t, result)
 		})
+	}
+}
+
+// TestW3CCreateSessionPassesOptionalAccount：body 里的可选 account 原样进用例，
+// 旧插件不带该字段时仍是空串（不新增必填项、不改变响应形状）。
+func TestW3CCreateSessionPassesOptionalAccount(t *testing.T) {
+	fake := &fakeSyncUseCase{createGrant: sessionGrant(true, w3cSessionID, w3cDeviceToken)}
+	server := newHTTPHarness(t, fake)
+	body := w3cCreateBody()
+	body["account"] = "123456"
+	result := request(t, server, http.MethodPost, "/api/plugin/sync-sessions", body, w3cSyncHeaders("device-token-plain"))
+	if result.Status != http.StatusCreated {
+		t.Fatalf("account create status = %d, want 201; body=%s", result.Status, result.Body)
+	}
+	assertJSONContract(t, result, opCreateSession)
+	if len(fake.createCalls) != 1 || fake.createCalls[0].Account != "123456" {
+		t.Fatalf("Create 入参 account = %+v, want 123456", fake.createCalls)
+	}
+	legacy := request(t, server, http.MethodPost, "/api/plugin/sync-sessions", w3cCreateBody(),
+		w3cSyncHeaders("device-token-plain"))
+	if legacy.Status != http.StatusCreated {
+		t.Fatalf("legacy create status = %d, want 201; body=%s", legacy.Status, legacy.Body)
+	}
+	if len(fake.createCalls) != 2 || fake.createCalls[1].Account != "" {
+		t.Fatalf("legacy Create 入参 account = %+v, want empty", fake.createCalls)
 	}
 }

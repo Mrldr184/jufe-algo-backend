@@ -26,8 +26,9 @@ type BoundPlatformReader interface {
 	ListBoundPlatforms(ctx context.Context, userID string) ([]string, error)
 }
 
-// AccountHandle is the public projection of one oj.platform_accounts row: only
-// the platform and username needed to link to the platform user page.
+// AccountHandle is one public OJ account of a user profile: only the platform
+// and handle needed to link to the platform user page (server binding or the
+// account recorded on an effective plugin authorization).
 type AccountHandle struct {
 	Platform string
 	Username string
