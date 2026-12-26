@@ -6,6 +6,16 @@
 > （删除清单见 W0-07 清场记录，文件可从 tag `legacy-before-greenfield` 恢复）。
 > 历史条目按原样保留、不回改；当前架构见 [docs/架构重构/README.md](./docs/架构重构/README.md)。
 
+## 未发布（个人主页公开 OJ 账号）
+
+用户主页要展示全部六个 OJ 当前可跳转的账号：插件平台（洛谷、QOJ、AtCoder）此前只有授权没有 handle。同步开始可带上当前登录的 OJ 账号，记录在插件授权上；用户详情公开投影在授权生效期间展示它，旧插件与既有接口保持兼容。
+
+### OJ 绑定与同步（OJI，公开契约 + 迁移 00011）
+
+- **同步开始上报 OJ 账号**：`POST /api/plugin/sync-sessions` 请求体新增可选 `account`（string，`maxLength` 64；洛谷 1..20 位数字 UID，QOJ / AtCoder 用户名）。缺省、`null`、空串不校验也不清空已记录值；授权尚未记录时与建会话同一事务写入首次上报值；同一账号重复上报幂等（QOJ / AtCoder 忽略大小写）；已记录不同账号返回 422 `UNPROCESSABLE` 且不覆盖、不建会话；格式非法返回 400 `INVALID_ARGUMENT`。分页、digest、响应体与状态机不变，旧插件不带该字段照常同步；更换已记录账号需先撤销或解除该平台授权再重新授权。
+- **公开 OJ 账号投影**：`UserDetail.oj_accounts` 合并服务端绑定（`oj.platform_accounts` 的 SERVER 平台）与生效插件授权记录的 `account`（`ACTIVE` 且未过期未撤销、`account` 非空；每平台取代表授权，有效 ACTIVE 优先，否则取最新），按 `platform` 升序，每项仍只有 `platform` 与 `username`，无可见账号为 `[]`。待领取、过期、撤销、空 `account` 的授权以及 `platform_accounts` 的插件平台历史行不公开；撤销、过期、解绑、删号后下一次读取即消失。
+- **迁移与兼容**：`00011_plugin_authorization_account.sql` 给 `oj.plugin_authorizations` 新增 `account`（默认空串，CHECK ≤64），可重入、无回填、不改表数量。旧 ACTIVE 授权无 `account` 不公开插件平台账号，也不影响同步，更新插件并完成一次同步后自动记录，无需重新授权；带 `account` 的 0.4.5 插件依赖支持该字段的后端（旧后端严格解码拒绝未知字段）。
+
 ## v3.14.1（清理过期的洛谷语言临时回填）
 
 历史语言回填只曾在一段限期窗口内用于纠正旧插件造成的洛谷提交语言缺失；窗口已于 2026-12-21 00:00 结束，本次移除不再需要的临时机制：

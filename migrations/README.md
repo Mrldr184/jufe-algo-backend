@@ -42,4 +42,5 @@
 - `00008_source_health_failed.sql`：`oj.source_health` 加 `consecutive_failed`（连续探测失败次数，探通即清零，达阈值判 stale；其余四列口径不变），写口仍是 OJI 同步管线与每小时周期扫描（08 §2.7-8）。
 - `00009_nowcoder_full_resync.sql`：牛客存量合法数字用户名（1..20 位纯数字）的 SERVER 绑定一次性置 `pending_full_sync=true`、清空 `checkpoint`/`next_retry_at`/`needs_rebind` 并 bump `binding_version`（防在途旧任务清 flag）；下一次周期扫描从第 1 页补齐历史。非数字旧昵称不动。纯 DML，不改结构；非通用幂等——全量补齐成功后再次执行会重新命中并重臂一轮全量同步（不丢数据）。
 - `00010_atcoder_plugin_only.sql`：AtCoder 改为插件同步：`oj.plugin_authorizations` 平台 CHECK 加入 `ATCODER`；未完成 ATCODER `oj.sync_jobs` 置 FAILED(`SYNC_MODE_PLUGIN`)；删除 ATCODER `platform_accounts`（级联 `sync_states`）与 `source_health` 行；旧 `ojdata` 事实保留。仅用于升级时的旧绑定清理；上线后重跑会删除当时所有 ATCODER `platform_accounts`（含新建行），不要随意重跑。
+- `00011_plugin_authorization_account.sql`：`oj.plugin_authorizations` 加 `account`（公开 OJ 账号标识，默认空串）与长度 ≤64 的 CHECK；由同步开始请求的可选 `account` 首次上报写入，供用户主页公开投影。只增列，不回填，不改表数量；可重入。
 - `db/schema/<schema>.sql` 由 PG16 `pg_dump --schema-only --no-owner --no-privileges --schema=<schema>` 生成；CI 重新生成后以 `git diff --exit-code` 校验快照与迁移一致。

@@ -44,6 +44,7 @@ func (h *PluginSyncHandler) PostPluginSyncSession(ctx context.Context,
 		RequestID:   request.Body.RequestId,
 		PerPage:     request.Body.PerPage,
 		RemoteCount: int64(request.Body.RemoteCount),
+		Account:     derefString(request.Body.Account),
 	})
 	if err != nil {
 		return nil, mapPluginSyncError(err)

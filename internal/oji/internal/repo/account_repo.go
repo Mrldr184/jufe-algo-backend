@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"jufe-algo/internal/ojcatalog"
 	"jufe-algo/internal/oji/app"
 	"jufe-algo/internal/oji/internal/domain"
 	ojirepo "jufe-algo/internal/oji/internal/repo/db"
@@ -128,22 +130,52 @@ func (r *AccountRepo) HandlesByUserIDs(ctx context.Context, platform string, use
 	return out, nil
 }
 
-// ListAccountHandles returns the user's bound OJ accounts sorted by platform.
-// It is the single bounded read behind the public user-profile projection: only
-// platform and username leave OJI, never sync state or binding versions.
+// ListAccountHandles returns the user's public OJ accounts sorted by platform:
+// server-channel bindings from oj.platform_accounts plus the handle recorded on
+// the representative plugin authorization when it is currently ACTIVE. Legacy
+// plugin rows in platform_accounts and inactive, blank or account-less grants
+// never enter the projection; only platform and handle leave OJI.
 func (r *AccountRepo) ListAccountHandles(ctx context.Context, userID string) ([]app.AccountHandle, error) {
 	parsed, err := uuid.Parse(userID)
 	if err != nil {
 		return nil, nil
 	}
-	rows, err := r.queries(ctx).ListPlatformHandlesByUser(ctx, parsed)
+	queries := r.queries(ctx)
+	rows, err := queries.ListPlatformHandlesByUser(ctx, parsed)
 	if err != nil {
 		return nil, fmt.Errorf("oji: list account handles: %w", err)
 	}
 	out := make([]app.AccountHandle, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, app.AccountHandle{Platform: row.Platform, Username: row.Username})
+		if spec, ok := ojcatalog.ByCode(row.Platform); ok && spec.Channel == ojcatalog.ChannelServer {
+			out = append(out, app.AccountHandle{Platform: row.Platform, Username: row.Username})
+		}
 	}
+	authRows, err := queries.ListPluginAuthorizationsByUser(ctx, parsed)
+	if err != nil {
+		return nil, fmt.Errorf("oji: list plugin account handles: %w", err)
+	}
+	authsByPlatform := make(map[string][]domain.PluginAuthorization, len(authRows))
+	for _, row := range authRows {
+		auth := pluginFromRow(row)
+		authsByPlatform[auth.Platform] = append(authsByPlatform[auth.Platform], auth)
+	}
+	now := r.clk.Now()
+	for _, spec := range ojcatalog.All() {
+		if spec.Channel != ojcatalog.ChannelPlugin {
+			continue
+		}
+		representative := domain.SelectRepresentativeAuthorization(authsByPlatform[spec.Code], now)
+		if representative == nil {
+			continue
+		}
+		account, ok := representative.PublicAccount(now)
+		if !ok {
+			continue
+		}
+		out = append(out, app.AccountHandle{Platform: spec.Code, Username: account})
+	}
+	sort.Slice(out, func(left, right int) bool { return out[left].Platform < out[right].Platform })
 	return out, nil
 }
 

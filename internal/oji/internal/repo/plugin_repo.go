@@ -222,8 +222,24 @@ func pluginFromRow(row ojirepo.OjPluginAuthorization) app.PluginAuthorization {
 		ClientVersion: textPtr(row.ClientVersion), RiskVersion: textPtr(row.RiskVersion),
 		CodeExpiresAt: row.CodeExpiresAt, ClaimedAt: row.ClaimedAt, ConsumedAt: row.ConsumedAt,
 		ExpiresAt: row.ExpiresAt, RevokedAt: row.RevokedAt, LastUsedAt: row.LastUsedAt,
-		CreatedAt: row.CreatedAt,
+		CreatedAt: row.CreatedAt, Account: row.Account,
 	}
+}
+
+// RecordAccount records the plugin-reported OJ handle when the authorization has
+// none yet; a different already-recorded handle is reported as
+// app.ErrPluginSyncAccountConflict so the caller answers 422 without overwriting.
+func (r *PluginRepo) RecordAccount(ctx context.Context, id, account string) error {
+	rows, err := r.queriesFor(ctx).RecordPluginAccount(ctx, ojirepo.RecordPluginAccountParams{
+		ID: uuidValue(id), Account: account,
+	})
+	if err != nil {
+		return fmt.Errorf("oji: record plugin account: %w", err)
+	}
+	if rows == 0 {
+		return app.ErrPluginSyncAccountConflict
+	}
+	return nil
 }
 
 // ByCodeHash loads the PENDING authorization of a one-time code (PKCE check first).

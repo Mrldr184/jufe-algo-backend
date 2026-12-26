@@ -148,6 +148,6 @@ L3 集成测试要真 PG，`-p 1` 串行；未设 `JUFE_TEST_POSTGRES_DSN` 时 s
 | [本地跑起来](./docs/本地跑起来.md) | 环境、命令、生成链、已知坑 |
 | [部署与运维](./docs/部署与运维.md) | 拓扑、发布、备份、故障速查 |
 | [版本与工具链](./docs/版本与工具链.md) | 版本矩阵与升级纪律 |
-| [决策记录](./docs/决策记录/) | 32 篇决策记录，按主题分组 |
+| [决策记录](./docs/决策记录/) | 34 篇决策记录，按主题分组 |
 | [deploy/ENV.md](./deploy/ENV.md) | 环境变量 |
 | [DEPLOYMENT.md](./DEPLOYMENT.md) / [OPERATIONS.md](./OPERATIONS.md) | 部署 / 运维 |

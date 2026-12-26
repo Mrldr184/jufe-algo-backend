@@ -119,7 +119,7 @@ paths:
       description: |
         本人或任意登录用户可读公开字段（《权限与可见性》）。字段可见性：student_id 仅本人/staff；密码与令牌永不返回。
         班级以 admin_class/elective_class 返回，没有班级时为 null（前端显示「暂无信息」）。
-        oj_accounts 为该用户已绑定的 OJ 平台与用户名（按 platform 升序），供任意登录用户跳转平台用户页；不含同步状态、绑定版本等运维字段，无绑定为空数组。
+        oj_accounts 为该用户当前可跳转的公开 OJ 账号：服务端绑定与生效插件授权记录的账号（按 platform 升序），供任意登录用户跳转平台用户页；不含同步状态、绑定版本等运维字段，无可见账号为空数组。
       responses:
         '200':
           description: 用户详情
@@ -4490,7 +4490,7 @@ components:
           description: 创建时间（RFC 3339 UTC）。
     UserDetail:
       type: object
-      description: 用户详情（本人/他人资料页）。不含邮箱；班级整体可空，前端显示「暂无信息」；oj_accounts 只含公开的平台用户名。
+      description: 用户详情（本人/他人资料页）。不含邮箱；班级整体可空，前端显示「暂无信息」；oj_accounts 只含当前有效的公开 OJ 平台与用户名。
       required: [id, username, name, role, status, admin_class, elective_class, oj_accounts]
       additionalProperties: false
       properties:
@@ -4527,12 +4527,12 @@ components:
           format: date-time
         oj_accounts:
           type: array
-          description: 该用户已绑定的 OJ 平台与用户名（按 platform 升序）；无绑定为空数组。
+          description: 该用户当前可跳转的公开 OJ 账号（服务端绑定与生效插件授权记录的账号，按 platform 升序）；无可见账号为空数组。
           items:
             $ref: '#/components/schemas/UserOJAccount'
     UserOJAccount:
       type: object
-      description: 用户公开的 OJ 账号标识：只用平台与用户名拼平台用户页链接，不含同步状态等运维字段。
+      description: 用户公开的 OJ 账号标识：只用平台与用户名拼平台用户页链接，不含同步状态、授权状态等运维字段。
       required: [platform, username]
       additionalProperties: false
       properties:

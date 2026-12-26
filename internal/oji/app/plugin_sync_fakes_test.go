@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"jufe-algo/internal/oji/app"
@@ -269,9 +270,11 @@ func (s *fakeSyncStore) BindingVersion(context.Context, string, string) (int, bo
 }
 
 type fakeSyncAuth struct {
-	row     app.PluginAuthorization
-	err     error
-	touched bool
+	row         app.PluginAuthorization
+	err         error
+	touched     bool
+	recordCalls []string
+	recordErr   error
 }
 
 func (a *fakeSyncAuth) ByTokenHash(context.Context, string) (app.PluginAuthorization, error) {
@@ -290,6 +293,20 @@ func (a *fakeSyncAuth) GetByID(context.Context, string) (app.PluginAuthorization
 
 func (a *fakeSyncAuth) Touch(context.Context, string) error {
 	a.touched = true
+	return nil
+}
+
+func (a *fakeSyncAuth) RecordAccount(_ context.Context, _ string, account string) error {
+	if a.recordErr != nil {
+		return a.recordErr
+	}
+	if a.row.Account != "" && !strings.EqualFold(a.row.Account, account) {
+		return app.ErrPluginSyncAccountConflict
+	}
+	if a.row.Account == "" {
+		a.row.Account = account
+	}
+	a.recordCalls = append(a.recordCalls, account)
 	return nil
 }
 

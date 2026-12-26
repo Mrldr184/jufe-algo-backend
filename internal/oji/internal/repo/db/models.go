@@ -43,6 +43,7 @@ type OjPluginAuthorization struct {
 	RevokedAt       *time.Time  `json:"revoked_at"`
 	LastUsedAt      *time.Time  `json:"last_used_at"`
 	CreatedAt       time.Time   `json:"created_at"`
+	Account         string      `json:"account"`
 }
 
 type OjPluginSyncPage struct {

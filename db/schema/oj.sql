@@ -35,6 +35,8 @@ CREATE TABLE oj.plugin_authorizations (
     revoked_at timestamp with time zone,
     last_used_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    account text DEFAULT ''::text NOT NULL,
+    CONSTRAINT ck_plugin_authorizations_account CHECK ((char_length(account) <= 64)),
     CONSTRAINT ck_plugin_authorizations_platform CHECK ((platform = ANY (ARRAY['LUOGU'::text, 'QOJ'::text, 'ATCODER'::text]))),
     CONSTRAINT ck_plugin_authorizations_status CHECK ((status = ANY (ARRAY['PENDING'::text, 'ACTIVE'::text, 'REVOKED'::text])))
 );

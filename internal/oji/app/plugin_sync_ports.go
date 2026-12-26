@@ -26,6 +26,7 @@ var (
 	ErrPluginSyncPageInvalid          = problem.New("SYNC_PAGE_INVALID", "同步页参数无效。").WithStatus(422)
 	ErrPluginSyncDigestMismatch       = problem.New("SYNC_DIGEST_MISMATCH", "同步页摘要校验失败。").WithStatus(422)
 	ErrPluginSyncStateConflict        = problem.New("SYNC_STATE_CONFLICT", "同步会话状态已变化，请刷新后重试。").WithStatus(409)
+	ErrPluginSyncAccountConflict      = problem.ErrUnprocessable("该授权已记录另一个 OJ 账号，如需更换请先撤销或解除该平台授权并重新授权。")
 )
 
 // 可选查询的哨兵错误（不是对外 problem；调用方据此走无记录分支）。
@@ -116,6 +117,9 @@ type PluginSyncAuthLookup interface {
 	ByTokenHash(ctx context.Context, tokenHash string) (PluginAuthorization, error)
 	GetByID(ctx context.Context, id string) (PluginAuthorization, error)
 	Touch(ctx context.Context, id string) error
+	// RecordAccount stores the OJ handle on an authorization that has none yet;
+	// a different already-recorded handle returns ErrPluginSyncAccountConflict.
+	RecordAccount(ctx context.Context, id, account string) error
 }
 
 // PluginSyncPageIngest is the only cross-domain write port (ojdata submissions).
@@ -189,6 +193,8 @@ type CreatePluginSyncSessionInput struct {
 	RequestID   string
 	PerPage     int
 	RemoteCount int64
+	// Account is the optional OJ account discovered by the plugin (empty = not reported).
+	Account string
 }
 
 // PluginSyncSessionGrant is the 201/200 response (token plaintext only here).

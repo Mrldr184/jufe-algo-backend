@@ -701,6 +701,10 @@ components:
           description: 远端报告的总条数（服务端据此算 pages=ceil(records/per_page) 并硬校验）。
           minimum: 0
           maximum: 10000000
+        account:
+          type: string
+          description: 本次同步发现并使用的 OJ 账号标识（洛谷数字 UID；QOJ / AtCoder 用户名）。旧插件可省略，缺省或空串不清空已记录值；有效值在授权尚未记录时保存，后续不同账号返回 422。
+          maxLength: 64
     PluginSyncSession:
       type: object
       description: 会话创建/恢复结果。ACTIVE 且本次签发/轮换 token 时 session_token 非空；终态或过期重放时 status 为 DONE/TERMINATED、session_token 为空串且不再续期。

@@ -270,7 +270,9 @@ type ListPlatformHandlesByUserRow struct {
 	Username string `json:"username"`
 }
 
-// ListPlatformHandlesByUser 返回用户主页公开展示的平台与用户名（只读；无绑定返回空集）。
+// ListPlatformHandlesByUser 返回用户主页公开投影里的服务端绑定行（只读；无绑定返回空集）。
+// 插件平台不读 platform_accounts 的历史行：公开 handle 来自生效授权上的 account，
+// 由调用方按 ojcatalog 的渠道过滤。
 func (q *Queries) ListPlatformHandlesByUser(ctx context.Context, userID uuid.UUID) ([]ListPlatformHandlesByUserRow, error) {
 	rows, err := q.db.Query(ctx, listPlatformHandlesByUser, userID)
 	if err != nil {
