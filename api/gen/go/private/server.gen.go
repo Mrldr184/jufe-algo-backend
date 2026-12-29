@@ -3527,7 +3527,7 @@ type RankingRow struct {
 // Example: GLOBAL
 type RankingScope string
 
-// RankingsPage 排行榜页（读快照；含生成/过期时间）。快照总数已知：prev/next 指向相邻页，last 指向真实末页（单页时为第一页 URL；无法编码末页游标时为空字符串 ""）。
+// RankingsPage 排行榜页（读快照；含生成/过期时间）。快照总数已知：prev/next 指向相邻页，last 指向真实末页（单页时为第一页 URL；无法编码末页游标时为空字符串 ""）。my_rank 为当前登录用户在同一快照中的完整榜单行（可为 null），与 self（本请求地址）无关。
 type RankingsPage struct {
 	ExpiresAt   time.Time    `json:"expires_at"`
 	First       string       `json:"first"`
@@ -3535,8 +3535,14 @@ type RankingsPage struct {
 	Items       []RankingRow `json:"items"`
 
 	// Last 真实末页 URL（按快照总数计算；单页时为第一页 URL）；无法编码末页游标时为空字符串 ""。
-	Last string  `json:"last"`
-	Next *string `json:"next"`
+	Last string `json:"last"`
+
+	// MyRank 当前登录用户在这份响应所读快照中的完整榜单行（rank 在 RankingRow 内），与 items 同一个 snapshot；
+	// 翻页/带 cursor 时仍取该 cursor 钉住的快照，不随快照刷新跳变。教师、未激活/被删除/测试账号、
+	// 以及不在该 scope 成员集合中的用户为 null（不返回名次 0 或空对象）。永远只描述 principal 自己，
+	// 不接受客户端传入用户 id。与既有 self（本请求地址）无关。
+	MyRank *RankingRow `json:"my_rank"`
+	Next   *string     `json:"next"`
 
 	// Period 排行榜周期（ojdata.ranking_snapshots.period CHECK）：CAREER=生涯；WEEK=本周（Asia/Shanghai 周一起算）。
 	//
@@ -3917,6 +3923,24 @@ type StatisticsAvailability struct {
 // Example: UP
 type StatisticsChangeDirection string
 
+// StatisticsOverviewSubmits 主页提交次数口径；career 含力扣快照，其余窗口只数提交记录、不含力扣；与 /statistics 的 submits 同源。
+type StatisticsOverviewSubmits struct {
+	// Career 生涯累计提交次数（全部结果都计；含力扣汇总快照，与 CareerTotals.Submits 一致）。
+	Career int `json:"career"`
+
+	// Month 单个自然周期的提交次数与上期对比。本期从周期起点到当前，上期为上一个完整自然年/月/上周。delta = submits - previous_submits；delta_percent 保留 1 位小数，上期为 0 时为 null；direction 由 delta 符号得到。
+	Month StatisticsSubmitPeriodComparison `json:"month"`
+
+	// Today 今日（Asia/Shanghai 00:00 至当前）提交次数，不含力扣。
+	Today int `json:"today"`
+
+	// Week 单个自然周期的提交次数与上期对比。本期从周期起点到当前，上期为上一个完整自然年/月/上周。delta = submits - previous_submits；delta_percent 保留 1 位小数，上期为 0 时为 null；direction 由 delta 符号得到。
+	Week StatisticsSubmitPeriodComparison `json:"week"`
+
+	// Year 单个自然周期的提交次数与上期对比。本期从周期起点到当前，上期为上一个完整自然年/月/上周。delta = submits - previous_submits；delta_percent 保留 1 位小数，上期为 0 时为 null；direction 由 delta 符号得到。
+	Year StatisticsSubmitPeriodComparison `json:"year"`
+}
+
 // StatisticsPeriodComparison 单个自然周期的 AC 次数与上一完整周期对比。本期为本周期起点到当前时刻（本年至今 / 本月至今 / 本周至今），
 // 上期为上一个完整自然年 / 上一个完整自然月 / 上周周一到周日；均为 Asia/Shanghai 自然周期，数提交流水且不含力扣。
 // delta = ac_submits - previous_ac_submits；delta_percent = delta / previous_ac_submits * 100（保留 1 位小数），
@@ -3938,6 +3962,26 @@ type StatisticsPeriodComparison struct {
 
 	// PreviousAcSubmits 上一完整周期 AC 次数。
 	PreviousAcSubmits int `json:"previous_ac_submits"`
+}
+
+// StatisticsSubmitPeriodComparison 单个自然周期的提交次数与上期对比。本期从周期起点到当前，上期为上一个完整自然年/月/上周。delta = submits - previous_submits；delta_percent 保留 1 位小数，上期为 0 时为 null；direction 由 delta 符号得到。
+type StatisticsSubmitPeriodComparison struct {
+	// Delta submits - previous_submits。
+	Delta int `json:"delta"`
+
+	// DeltaPercent 相对上期百分比（1 位小数）；上期为 0 时为 null。
+	DeltaPercent *float32 `json:"delta_percent"`
+
+	// Direction 个人统计总览中本期相对上一完整周期的变化方向：UP=上升；DOWN=下降；FLAT=持平。
+	//
+	// Example: UP
+	Direction StatisticsChangeDirection `json:"direction"`
+
+	// PreviousSubmits 上一完整周期提交次数。
+	PreviousSubmits int `json:"previous_submits"`
+
+	// Submits 本期至今提交次数。
+	Submits int `json:"submits"`
 }
 
 // StatsPeriod 统计周期（《用户与登录》 第 1 条：today|week|month|year|career，对外用大写）。
@@ -5063,8 +5107,9 @@ type UserStatistics struct {
 }
 
 // UserStatisticsOverview 主页个人统计总览（GET /api/users/{id}/statistics/overview）。
-// 生涯累计 AC 次数与累计通过题数来自 v_platform_totals 求和（含力扣快照）；
+// 生涯累计 AC 次数、累计通过题数与累计提交次数来自 v_platform_totals 求和（含力扣快照）；
 // 今日、本年、本月、本周及其上期对比按 Asia/Shanghai 自然周期统计提交流水（不含力扣）。
+// 顶层 year / month / week 为 AC 对比；submits 给出提交次数与三周期提交对比，与 AC 同源。
 type UserStatisticsOverview struct {
 	// Availability 统计能力声明：力扣无提交流水、无当日 AC 明细，相关维度必须在响应里说明。
 	Availability StatisticsAvailability `json:"availability"`
@@ -5080,6 +5125,9 @@ type UserStatisticsOverview struct {
 	// delta = ac_submits - previous_ac_submits；delta_percent = delta / previous_ac_submits * 100（保留 1 位小数），
 	// 上期为 0 时为 null（不拿 0 当分母）。direction 由 delta 的符号给出，可直接展示涨跌。
 	Month StatisticsPeriodComparison `json:"month"`
+
+	// Submits 主页提交次数口径；career 含力扣快照，其余窗口只数提交记录、不含力扣；与 /statistics 的 submits 同源。
+	Submits StatisticsOverviewSubmits `json:"submits"`
 
 	// TodayAcSubmits 今日（Asia/Shanghai 00:00 起至当前时刻）AC 次数，不含力扣。
 	TodayAcSubmits int                `json:"today_ac_submits"`
@@ -6487,7 +6535,7 @@ type ServerInterface interface {
 	// GetUserStatisticsHeatmap 个人热力图
 	// (GET /api/users/{id}/statistics/heatmap)
 	GetUserStatisticsHeatmap(w http.ResponseWriter, r *http.Request, id openapi_types.UUID, params GetUserStatisticsHeatmapParams)
-	// GetUserStatisticsOverview 个人统计总览
+	// GetUserStatisticsOverview 个人统计总览（AC 与提交次数）
 	// (GET /api/users/{id}/statistics/overview)
 	GetUserStatisticsOverview(w http.ResponseWriter, r *http.Request, id openapi_types.UUID)
 	// GetUserStatisticsPlatforms 个人分平台统计
@@ -23090,7 +23138,7 @@ type StrictServerInterface interface {
 	// GetUserStatisticsHeatmap 个人热力图
 	// (GET /api/users/{id}/statistics/heatmap)
 	GetUserStatisticsHeatmap(ctx context.Context, request GetUserStatisticsHeatmapRequestObject) (GetUserStatisticsHeatmapResponseObject, error)
-	// GetUserStatisticsOverview 个人统计总览
+	// GetUserStatisticsOverview 个人统计总览（AC 与提交次数）
 	// (GET /api/users/{id}/statistics/overview)
 	GetUserStatisticsOverview(ctx context.Context, request GetUserStatisticsOverviewRequestObject) (GetUserStatisticsOverviewResponseObject, error)
 	// GetUserStatisticsPlatforms 个人分平台统计

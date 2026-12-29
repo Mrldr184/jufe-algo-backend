@@ -212,6 +212,33 @@ func (q *Queries) GetLatestSnapshot(ctx context.Context, arg GetLatestSnapshotPa
 	return i, err
 }
 
+const getRankingEntry = `-- name: GetRankingEntry :one
+SELECT snapshot_id, rank, user_id, score, week_score, last_submit_at, meta
+FROM ojdata.ranking_entries
+WHERE snapshot_id = $1::uuid AND user_id = $2::uuid
+`
+
+type GetRankingEntryParams struct {
+	SnapshotID uuid.UUID `json:"snapshot_id"`
+	UserID     uuid.UUID `json:"user_id"`
+}
+
+// 某个用户在同一快照里的行；主键 (snapshot_id, user_id) 点查，无行由调用方转 nil。
+func (q *Queries) GetRankingEntry(ctx context.Context, arg GetRankingEntryParams) (OjdataRankingEntry, error) {
+	row := q.db.QueryRow(ctx, getRankingEntry, arg.SnapshotID, arg.UserID)
+	var i OjdataRankingEntry
+	err := row.Scan(
+		&i.SnapshotID,
+		&i.Rank,
+		&i.UserID,
+		&i.Score,
+		&i.WeekScore,
+		&i.LastSubmitAt,
+		&i.Meta,
+	)
+	return i, err
+}
+
 const getSnapshotByID = `-- name: GetSnapshotByID :one
 SELECT id, scope_type, scope_id, period, generated_at, expires_at
 FROM ojdata.ranking_snapshots

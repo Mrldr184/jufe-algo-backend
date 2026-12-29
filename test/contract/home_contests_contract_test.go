@@ -3,6 +3,7 @@ package contract_test
 // L4：主页个人统计总览与比赛列表新筛选参数的契约。
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -17,6 +18,13 @@ const overviewExample = `{
   "year": {"ac_submits": 40, "previous_ac_submits": 32, "delta": 8, "delta_percent": 25.0, "direction": "UP"},
   "month": {"ac_submits": 12, "previous_ac_submits": 12, "delta": 0, "delta_percent": 0.0, "direction": "FLAT"},
   "week": {"ac_submits": 1, "previous_ac_submits": 0, "delta": 1, "delta_percent": null, "direction": "UP"},
+  "submits": {
+    "career": 200,
+    "today": 4,
+    "year": {"submits": 80, "previous_submits": 50, "delta": 30, "delta_percent": 60.0, "direction": "UP"},
+    "month": {"submits": 20, "previous_submits": 20, "delta": 0, "delta_percent": 0.0, "direction": "FLAT"},
+    "week": {"submits": 2, "previous_submits": 0, "delta": 2, "delta_percent": null, "direction": "UP"}
+  },
   "availability": {
     "submit_history_available": true,
     "ac_detail_available": true,
@@ -29,20 +37,43 @@ func TestUserStatisticsOverviewContract(t *testing.T) {
 	schema := schemaOf(t, doc, "UserStatisticsOverview")
 	requireRequired(t, schema, "UserStatisticsOverview", []string{
 		"user_id", "career_ac_submits", "career_solved_problems", "today_ac_submits",
-		"year", "month", "week", "availability",
+		"year", "month", "week", "submits", "availability",
 	})
 	requireProperties(t, schema, "UserStatisticsOverview", []string{
-		"career_ac_submits", "career_solved_problems", "today_ac_submits", "year", "month", "week",
+		"career_ac_submits", "career_solved_problems", "today_ac_submits", "year", "month", "week", "submits",
 	})
-	if schema.AdditionalProperties.Has != nil && *schema.AdditionalProperties.Has {
-		t.Error("UserStatisticsOverview must forbid additional properties")
+	if schema.AdditionalProperties.Has == nil || *schema.AdditionalProperties.Has {
+		t.Error("UserStatisticsOverview must explicitly forbid additional properties")
 	}
 	comparison := schemaOf(t, doc, "StatisticsPeriodComparison")
 	requireRequired(t, comparison, "StatisticsPeriodComparison", []string{
 		"ac_submits", "previous_ac_submits", "delta", "delta_percent", "direction",
 	})
-	if comparison.AdditionalProperties.Has != nil && *comparison.AdditionalProperties.Has {
-		t.Error("StatisticsPeriodComparison must forbid additional properties")
+	if comparison.AdditionalProperties.Has == nil || *comparison.AdditionalProperties.Has {
+		t.Error("StatisticsPeriodComparison must explicitly forbid additional properties")
+	}
+	submits := schemaOf(t, doc, "StatisticsOverviewSubmits")
+	requireRequired(t, submits, "StatisticsOverviewSubmits", []string{"career", "today", "year", "month", "week"})
+	requireProperties(t, submits, "StatisticsOverviewSubmits", []string{"career", "today", "year", "month", "week"})
+	if submits.AdditionalProperties.Has == nil || *submits.AdditionalProperties.Has {
+		t.Error("StatisticsOverviewSubmits must explicitly forbid additional properties")
+	}
+	for _, member := range []string{"career", "today"} {
+		prop := submits.Properties[member]
+		if prop == nil || prop.Value == nil || prop.Value.Type == nil || !prop.Value.Type.Is("integer") {
+			t.Errorf("StatisticsOverviewSubmits.%s must be an integer count", member)
+		}
+	}
+	for _, member := range []string{"year", "month", "week"} {
+		if submits.Properties[member] == nil {
+			t.Errorf("StatisticsOverviewSubmits.%s missing comparison", member)
+		}
+	}
+	submitComparison := schemaOf(t, doc, "StatisticsSubmitPeriodComparison")
+	requireRequired(t, submitComparison, "StatisticsSubmitPeriodComparison", []string{"submits", "previous_submits", "delta", "delta_percent", "direction"})
+	requireProperties(t, submitComparison, "StatisticsSubmitPeriodComparison", []string{"submits", "previous_submits", "delta", "delta_percent", "direction"})
+	if submitComparison.AdditionalProperties.Has == nil || *submitComparison.AdditionalProperties.Has {
+		t.Error("StatisticsSubmitPeriodComparison must explicitly forbid additional properties")
 	}
 	if doc.Paths.Find("/api/users/{id}/statistics/overview") == nil {
 		t.Fatal("overview path missing from private contract")
@@ -69,6 +100,86 @@ func TestUserStatisticsOverviewResponsesMatchSchema(t *testing.T) {
 		if err := checkBody(doc, "getUserStatisticsOverview", mutation.body); err == nil {
 			t.Errorf("overview mutation %q must be rejected", mutation.name)
 		}
+	}
+}
+
+// mutateOverviewJSON clones the valid example, applies change to the decoded
+// object, and returns the mutated body for schema rejection checks.
+func mutateOverviewJSON(t *testing.T, change func(map[string]any)) []byte {
+	t.Helper()
+	var root map[string]any
+	if err := json.Unmarshal([]byte(overviewExample), &root); err != nil {
+		t.Fatalf("decode overview example: %v", err)
+	}
+	change(root)
+	body, err := json.Marshal(root)
+	if err != nil {
+		t.Fatalf("encode mutated overview: %v", err)
+	}
+	return body
+}
+
+func overviewObjectMember(t *testing.T, root map[string]any, key string) map[string]any {
+	t.Helper()
+	object, ok := root[key].(map[string]any)
+	if !ok {
+		t.Fatalf("overview %s is not an object: %v", key, root[key])
+	}
+	return object
+}
+
+// TestUserStatisticsOverviewSubmitsSchemaRejectsBadBodies covers the submit
+// comparison's own required/type/enum/additionalProperties rules, separately
+// from the AC comparison (which must stay unchanged).
+func TestUserStatisticsOverviewSubmitsSchemaRejectsBadBodies(t *testing.T) {
+	doc := privateSpec(t)
+	// previous_submits == 0 is the only case where delta_percent is nullable.
+	nullPercent := mutateOverviewJSON(t, func(root map[string]any) {
+		root["submits"].(map[string]any)["year"].(map[string]any)["delta_percent"] = nil
+	})
+	if err := checkBody(doc, "getUserStatisticsOverview", string(nullPercent)); err != nil {
+		t.Fatalf("valid overview with delta_percent null rejected: %v", err)
+	}
+	cases := []struct {
+		name   string
+		change func(map[string]any)
+	}{
+		{"missing submits", func(root map[string]any) { delete(root, "submits") }},
+		{"submits missing career", func(root map[string]any) {
+			delete(overviewObjectMember(t, root, "submits"), "career")
+		}},
+		{"submits missing year", func(root map[string]any) {
+			delete(overviewObjectMember(t, root, "submits"), "year")
+		}},
+		{"submits missing week", func(root map[string]any) {
+			delete(overviewObjectMember(t, root, "submits"), "week")
+		}},
+		{"submit comparison missing delta_percent", func(root map[string]any) {
+			delete(overviewObjectMember(t, overviewObjectMember(t, root, "submits"), "year"), "delta_percent")
+		}},
+		{"string submit count", func(root map[string]any) {
+			root["submits"].(map[string]any)["career"] = "200"
+		}},
+		{"string delta_percent", func(root map[string]any) {
+			root["submits"].(map[string]any)["month"].(map[string]any)["delta_percent"] = "0.0"
+		}},
+		{"unknown submit direction", func(root map[string]any) {
+			root["submits"].(map[string]any)["year"].(map[string]any)["direction"] = "SIDEWAYS"
+		}},
+		{"submits extra property", func(root map[string]any) {
+			root["submits"].(map[string]any)["extra"] = 1
+		}},
+		{"submit comparison extra property", func(root map[string]any) {
+			root["submits"].(map[string]any)["year"].(map[string]any)["extra"] = 1
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			body := mutateOverviewJSON(t, tc.change)
+			if err := checkBody(doc, "getUserStatisticsOverview", string(body)); err == nil {
+				t.Fatalf("overview mutation %q must be rejected", tc.name)
+			}
+		})
 	}
 }
 

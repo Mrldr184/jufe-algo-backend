@@ -8,6 +8,7 @@ package ojd_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -31,6 +32,9 @@ type fakeRankingRepo struct {
 
 	listedSnapshot string
 	requests       int
+
+	entrySnapshot string
+	entryUserID   string
 }
 
 func (f *fakeRankingRepo) RankGlobal(ctx context.Context, period string, weekStart, now time.Time) ([]app.RankSourceRow, error) {
@@ -90,6 +94,21 @@ func (f *fakeRankingRepo) CountRankingEntries(ctx context.Context, snapshotID st
 		return 0, nil
 	}
 	return len(item.entries), nil
+}
+func (f *fakeRankingRepo) GetRankingEntry(ctx context.Context, snapshotID, userID string) (*app.RankingRow, error) {
+	f.entrySnapshot = snapshotID
+	f.entryUserID = userID
+	item, ok := f.snapshots[snapshotID]
+	if !ok {
+		return nil, nil
+	}
+	for _, row := range item.entries {
+		if row.UserID == userID {
+			found := row
+			return &found, nil
+		}
+	}
+	return nil, nil
 }
 func (f *fakeRankingRepo) DeleteExpiredSnapshots(ctx context.Context, now time.Time) error {
 	return nil
@@ -274,7 +293,8 @@ func TestRankingsCursorRejectsFilterMismatch(t *testing.T) {
 // TestRankingsCursorBeyondEndIsEmptyPage 覆盖游标越界：返回空页而不是报错/回绕。
 func TestRankingsCursorBeyondEndIsEmptyPage(t *testing.T) {
 	repo := newFakeRepo()
-	result, err := newRankingService(repo).Get(context.Background(), principalStudent(),
+	principal := app.Principal{UserID: "u3", Role: "STUDENT"}
+	result, err := newRankingService(repo).Get(context.Background(), principal,
 		app.RankingQuery{Scope: "GLOBAL", Period: "CAREER", Limit: 2,
 			Cursor: &app.RankingCursor{SnapshotID: "snap-1", AfterRank: 99}})
 	if err != nil {
@@ -282,6 +302,131 @@ func TestRankingsCursorBeyondEndIsEmptyPage(t *testing.T) {
 	}
 	if len(result.Items) != 0 {
 		t.Fatalf("beyond-end cursor returned %d rows, want 0", len(result.Items))
+	}
+	if result.MyRank == nil || result.MyRank.Rank != 3 || result.MyRank.UserID != "u3" {
+		t.Fatalf("beyond-end page my_rank = %+v, want principal's snapshot row (rank 3)", result.MyRank)
+	}
+}
+
+// TestRankingsMyRankIsPrincipalRowFromSameSnapshot 锁定 my_rank 的语义：它是本次
+// 响应所读快照里 principal 自己的完整行，而不是当前页 items 里扫描出来的行。
+func TestRankingsMyRankIsPrincipalRowFromSameSnapshot(t *testing.T) {
+	repo := newFakeRepo()
+	principal := app.Principal{UserID: "u3", Role: "STUDENT"}
+	page, err := newRankingService(repo).Get(context.Background(), principal,
+		app.RankingQuery{Scope: "GLOBAL", Period: "CAREER", Limit: 2})
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if page.MyRank == nil {
+		t.Fatal("my_rank = nil, want the principal's row from the snapshot")
+	}
+	want := fixedEntries()[2]
+	if !reflect.DeepEqual(*page.MyRank, want) {
+		t.Fatalf("my_rank = %+v, want snapshot row %+v", *page.MyRank, want)
+	}
+	if repo.entrySnapshot != "snap-1" || repo.entryUserID != "u3" {
+		t.Fatalf("entry lookup snapshot=%q user=%q, want snap-1/u3 (same snapshot, principal only)",
+			repo.entrySnapshot, repo.entryUserID)
+	}
+	if repo.listedSnapshot != repo.entrySnapshot {
+		t.Fatalf("items read snapshot %q but my_rank read %q, want the same snapshot", repo.listedSnapshot, repo.entrySnapshot)
+	}
+	for _, item := range page.Items {
+		if item.UserID == "u3" {
+			t.Fatalf("first page unexpectedly contains u3; my_rank must not depend on the current page's items")
+		}
+	}
+}
+
+// TestRankingsMyRankUsesPinnedSnapshotAcrossRefresh：游标续页与首屏同快照；新快照
+// 生成后旧游标的 my_rank 不跳榜，无游标的新请求两个字段一起换成新快照。
+func TestRankingsMyRankUsesPinnedSnapshotAcrossRefresh(t *testing.T) {
+	repo := newFakeRepo()
+	svc := newRankingService(repo)
+	principal := app.Principal{UserID: "u3", Role: "STUDENT"}
+	first, err := svc.Get(context.Background(), principal,
+		app.RankingQuery{Scope: "GLOBAL", Period: "CAREER", Limit: 2})
+	if err != nil {
+		t.Fatalf("first page: %v", err)
+	}
+	if first.MyRank == nil || first.MyRank.Rank != 3 || first.MyRank.Score != 800 {
+		t.Fatalf("first page my_rank = %+v, want u3 rank 3 score 800 in snap-1", first.MyRank)
+	}
+	shifted := []app.RankingRow{
+		{Rank: 1, UserID: "u1", Username: "u1", Score: 950},
+		{Rank: 2, UserID: "u3", Username: "u3", Score: 900},
+		{Rank: 3, UserID: "u2", Username: "u2", Score: 800},
+		{Rank: 4, UserID: "u4", Username: "u4", Score: 700},
+		{Rank: 5, UserID: "u5", Username: "u5", Score: 700},
+	}
+	repo.snapshots["snap-2"] = snapshotOf("snap-2", shifted)
+	repo.latestID = "snap-2"
+	second, err := svc.Get(context.Background(), principal,
+		app.RankingQuery{Scope: "GLOBAL", Period: "CAREER", Limit: 2,
+			Cursor: &app.RankingCursor{SnapshotID: first.SnapshotID, AfterRank: 2}})
+	if err != nil {
+		t.Fatalf("pinned page: %v", err)
+	}
+	if repo.entrySnapshot != "snap-1" || repo.listedSnapshot != "snap-1" {
+		t.Fatalf("pinned page read entries from %q and my_rank from %q, want both snap-1",
+			repo.listedSnapshot, repo.entrySnapshot)
+	}
+	if second.MyRank == nil || !reflect.DeepEqual(*second.MyRank, *first.MyRank) {
+		t.Fatalf("pinned page my_rank = %+v, want old snapshot row %+v", second.MyRank, *first.MyRank)
+	}
+	fresh, err := svc.Get(context.Background(), principal,
+		app.RankingQuery{Scope: "GLOBAL", Period: "CAREER", Limit: 2})
+	if err != nil {
+		t.Fatalf("fresh page: %v", err)
+	}
+	if fresh.SnapshotID != "snap-2" || fresh.MyRank == nil || fresh.MyRank.Rank != 2 || fresh.MyRank.Score != 900 {
+		t.Fatalf("fresh page snapshot=%q my_rank=%+v, want snap-2 rank 2 score 900", fresh.SnapshotID, fresh.MyRank)
+	}
+}
+
+// TestRankingsMyRankAbsentCallerIsNil：快照里没有调用者（教师 / 不在 scope 成员集合），
+// my_rank 为 nil，items 照常返回。资格由快照生成 SQL 决定，fake 用缺失行表示。
+func TestRankingsMyRankAbsentCallerIsNil(t *testing.T) {
+	for _, principal := range []app.Principal{
+		{UserID: "teacher-not-in-snapshot", Role: "TEACHER"},
+		{UserID: "student-outside-scope", Role: "STUDENT"},
+	} {
+		repo := newFakeRepo()
+		page, err := newRankingService(repo).Get(context.Background(), principal,
+			app.RankingQuery{Scope: "GLOBAL", Period: "CAREER", Limit: 20})
+		if err != nil {
+			t.Fatalf("Get(%s): %v", principal.UserID, err)
+		}
+		if page.MyRank != nil {
+			t.Fatalf("my_rank for absent caller %q = %+v, want nil", principal.UserID, *page.MyRank)
+		}
+		if len(page.Items) == 0 {
+			t.Fatalf("items for absent caller %q = 0, want the normal snapshot page", principal.UserID)
+		}
+	}
+}
+
+// TestRankingsMyRankIncludesZeroScoreStudent：零分 ACTIVE 学生在快照里有行，
+// 他作为 principal 时 my_rank 就是该完整行（score/week_score 为 0，不是 null）。
+func TestRankingsMyRankIncludesZeroScoreStudent(t *testing.T) {
+	repo := newFakeRepo()
+	entries := []app.RankingRow{
+		{Rank: 1, UserID: "u-top", Username: "top", Score: 4, WeekScore: 4},
+		{Rank: 2, UserID: "u-zero", Username: "zero", Name: "零分学生", Role: "STUDENT", Score: 0, WeekScore: 0},
+	}
+	repo.snapshots["snap-1"] = snapshotOf("snap-1", entries)
+	page, err := newRankingService(repo).Get(context.Background(),
+		app.Principal{UserID: "u-zero", Role: "STUDENT"},
+		app.RankingQuery{Scope: "GLOBAL", Period: "CAREER", Limit: 20})
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if page.MyRank == nil || page.MyRank.Rank != 2 || page.MyRank.Score != 0 || page.MyRank.WeekScore != 0 {
+		t.Fatalf("zero-score student my_rank = %+v, want rank 2 score/week_score 0", page.MyRank)
+	}
+	if len(page.Items) != len(entries) {
+		t.Fatalf("items = %d rows, want %d (zero-score student stays listed)", len(page.Items), len(entries))
 	}
 }
 

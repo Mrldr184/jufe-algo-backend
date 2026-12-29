@@ -53,15 +53,23 @@ type goldenHeatmap struct {
 }
 
 type goldenRankRow struct {
-	UserID    string `json:"user_id"`
-	Username  string `json:"username"`
-	Score     int    `json:"score"`
-	WeekScore *int   `json:"week_score"`
-	Rank      int    `json:"rank"`
+	UserID       string  `json:"user_id"`
+	Username     string  `json:"username"`
+	Name         string  `json:"name"`
+	Role         string  `json:"role"`
+	ClassID      *string `json:"class_id"`
+	ClassName    *string `json:"class_name"`
+	TeamID       *string `json:"team_id"`
+	TeamName     *string `json:"team_name"`
+	Score        int     `json:"score"`
+	WeekScore    *int    `json:"week_score"`
+	LastSubmitAt *string `json:"last_submit_at"`
+	Rank         int     `json:"rank"`
 }
 
 type goldenRankPage struct {
-	Items []goldenRankRow `json:"items"`
+	Items  []goldenRankRow `json:"items"`
+	MyRank *goldenRankRow  `json:"my_rank"`
 }
 
 type goldenClass struct {
@@ -490,5 +498,48 @@ func TestGoldenEligibleUsersOnly(t *testing.T) {
 		if excluded[row.UserID] {
 			t.Fatalf("%s 必须被资格过滤排除", row.Username)
 		}
+	}
+}
+
+// TestGoldenMyRankMatchesFixedCaller 复核 5 份排行榜 golden 的 my_rank：
+// golden 调用者固定为 Alice，在榜的 4 份必须是 items 里她的完整行；class_c2 的
+// 成员集合不含 Alice，必须显式 null。它不跑接口，只保证手算的期望彼此自洽。
+func TestGoldenMyRankMatchesFixedCaller(t *testing.T) {
+	cases := []struct {
+		name    string
+		wantRow bool
+	}{
+		{"rank_global_career.json", true},
+		{"rank_global_week.json", true},
+		{"rank_class_c1.json", true},
+		{"rank_class_c2.json", false},
+		{"rank_team_alpha.json", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := readGoldenRaw(t, tc.name)
+			if _, present := raw["my_rank"]; !present {
+				t.Fatalf("%s omits required my_rank", tc.name)
+			}
+			page := readGolden[goldenRankPage](t, tc.name)
+			if !tc.wantRow {
+				if page.MyRank != nil {
+					t.Fatalf("%s my_rank = %+v, want null for the non-member caller", tc.name, *page.MyRank)
+				}
+				for _, row := range page.Items {
+					if row.UserID == userAlice {
+						t.Fatalf("%s items contain Alice but my_rank is null", tc.name)
+					}
+				}
+				return
+			}
+			if page.MyRank == nil {
+				t.Fatalf("%s my_rank = null, want Alice's full row", tc.name)
+			}
+			want := findRow(t, page.Items, userAlice)
+			if !reflect.DeepEqual(*page.MyRank, want) {
+				t.Fatalf("%s my_rank = %+v, want Alice's items row %+v", tc.name, *page.MyRank, want)
+			}
+		})
 	}
 }

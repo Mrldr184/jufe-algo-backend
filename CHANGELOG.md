@@ -6,6 +6,18 @@
 > （删除清单见 W0-07 清场记录，文件可从 tag `legacy-before-greenfield` 恢复）。
 > 历史条目按原样保留、不回改；当前架构见 [docs/架构重构/README.md](./docs/架构重构/README.md)。
 
+## 未发布（主页统计提交数据与排行榜我的名次）
+
+主页统计卡可展示提交次数与较上期对比；排行榜可直接拿到当前登录用户在同一快照中的名次。
+
+### 统计总览（OJD）
+
+- **提交次数与上期对比**：`GET /api/users/{id}/statistics/overview` 新增必填 `submits`：`career` / `today` 为生涯与今日提交次数，`year` / `month` / `week` 各含 `submits`、`previous_submits`、`delta`、`delta_percent`（上期为 0 时为 `null`）、`direction`。生涯含力扣快照，窗口与上期不含力扣；与 AC 对比使用相同周期窗口与变化算法，既有 AC 字段、权限与上期语义不变。无迁移、无索引变更。
+
+### 排行榜（OJD）
+
+- **我的名次**：`GET /api/rankings` 的 `RankingsPage` 新增必填可空 `my_rank`（`RankingRow | null`），取当前登录用户在与 `items` 同一份响应快照中的完整榜单行；带 `cursor` 续页仍取游标钉住的快照，不随刷新跳变。教师、未激活 / 已删除 / 测试账号以及不在该 scope 成员集合中时为 `null`。`my_rank` 只按登录身份查询，不接收用户参数；既有 `self` 仍是本请求地址。旧客户端忽略新增字段，新后端无行时输出 `null`。
+
 ## 未发布（个人主页公开 OJ 账号）
 
 用户主页要展示全部六个 OJ 当前可跳转的账号：插件平台（洛谷、QOJ、AtCoder）此前只有授权没有 handle。同步开始可带上当前登录的 OJ 账号，记录在插件授权上；用户详情公开投影在授权生效期间展示它，旧插件与既有接口保持兼容。

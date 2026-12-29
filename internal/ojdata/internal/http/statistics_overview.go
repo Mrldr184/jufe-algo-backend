@@ -27,13 +27,34 @@ func mapStatisticsOverview(o app.StatisticsOverview) privateapi.UserStatisticsOv
 		UserId: uuidOf(o.UserID), CareerAcSubmits: int(o.CareerACSubmits),
 		CareerSolvedProblems: int(o.CareerSolvedProblems), TodayAcSubmits: int(o.TodayACSubmits),
 		Year: mapPeriodComparison(o.Year), Month: mapPeriodComparison(o.Month),
-		Week: mapPeriodComparison(o.Week), Availability: mapStatisticsAvailability(o.Availability),
+		Week: mapPeriodComparison(o.Week), Submits: mapOverviewSubmits(o.Submits),
+		Availability: mapStatisticsAvailability(o.Availability),
 	}
 }
 
 func mapPeriodComparison(p app.PeriodComparison) privateapi.StatisticsPeriodComparison {
 	item := privateapi.StatisticsPeriodComparison{
 		AcSubmits: int(p.ACSubmits), PreviousAcSubmits: int(p.PreviousACSubmits),
+		Delta: int(p.Delta), Direction: privateapi.StatisticsChangeDirection(p.Direction),
+	}
+	if p.DeltaPercent != nil {
+		value := float32(*p.DeltaPercent)
+		item.DeltaPercent = &value
+	}
+	return item
+}
+
+func mapOverviewSubmits(s app.StatisticsOverviewSubmits) privateapi.StatisticsOverviewSubmits {
+	return privateapi.StatisticsOverviewSubmits{
+		Career: int(s.Career), Today: int(s.Today),
+		Year: mapSubmitComparison(s.Year), Month: mapSubmitComparison(s.Month),
+		Week: mapSubmitComparison(s.Week),
+	}
+}
+
+func mapSubmitComparison(p app.SubmitComparison) privateapi.StatisticsSubmitPeriodComparison {
+	item := privateapi.StatisticsSubmitPeriodComparison{
+		Submits: int(p.Submits), PreviousSubmits: int(p.PreviousSubmits),
 		Delta: int(p.Delta), Direction: privateapi.StatisticsChangeDirection(p.Direction),
 	}
 	if p.DeltaPercent != nil {

@@ -241,6 +241,12 @@ WHERE snapshot_id = sqlc.arg(snapshot_id)::uuid
 ORDER BY rank ASC
 LIMIT sqlc.arg(row_limit);
 
+-- name: GetRankingEntry :one
+-- 某个用户在同一快照里的行；主键 (snapshot_id, user_id) 点查，无行由调用方转 nil。
+SELECT snapshot_id, rank, user_id, score, week_score, last_submit_at, meta
+FROM ojdata.ranking_entries
+WHERE snapshot_id = sqlc.arg(snapshot_id)::uuid AND user_id = sqlc.arg(user_id)::uuid;
+
 -- name: CountRankingEntries :one
 SELECT count(*) FROM ojdata.ranking_entries WHERE snapshot_id = sqlc.arg(snapshot_id)::uuid;
 

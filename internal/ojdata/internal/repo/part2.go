@@ -235,17 +235,45 @@ func (r *Repo) ListRankingEntries(ctx context.Context, snapshotID string, afterR
 	}
 	out := make([]app.RankingRow, 0, len(rows))
 	for _, row := range rows {
-		var meta app.RankMeta
-		if len(row.Meta) > 0 {
-			_ = json.Unmarshal(row.Meta, &meta)
-		}
-		out = append(out, app.RankingRow{Rank: int(row.Rank), UserID: row.UserID.String(),
-			Username: meta.Username, Name: meta.Name, Role: meta.Role,
-			ClassID: meta.ClassID, ClassName: meta.ClassName, TeamID: meta.TeamID,
-			TeamName: meta.TeamName, Score: row.Score, WeekScore: row.WeekScore,
-			LastSubmit: row.LastSubmitAt})
+		out = append(out, rankingRowFromEntry(row))
 	}
 	return out, nil
+}
+
+// GetRankingEntry returns one user's row in a snapshot; no row is (nil, nil).
+func (r *Repo) GetRankingEntry(ctx context.Context, snapshotID, userID string) (*app.RankingRow, error) {
+	snapshot, err := uuid.Parse(snapshotID)
+	if err != nil {
+		return nil, domain.ErrSubmissionNotFound
+	}
+	user, err := uuid.Parse(userID)
+	if err != nil {
+		return nil, nil
+	}
+	row, err := r.queriesFor(ctx).GetRankingEntry(ctx, ojdatarepo.GetRankingEntryParams{
+		SnapshotID: snapshot, UserID: user,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("ojdata: get ranking entry: %w", err)
+	}
+	mapped := rankingRowFromEntry(row)
+	return &mapped, nil
+}
+
+// rankingRowFromEntry maps a stored entry and its display meta to the API row.
+func rankingRowFromEntry(row ojdatarepo.OjdataRankingEntry) app.RankingRow {
+	var meta app.RankMeta
+	if len(row.Meta) > 0 {
+		_ = json.Unmarshal(row.Meta, &meta)
+	}
+	return app.RankingRow{Rank: int(row.Rank), UserID: row.UserID.String(),
+		Username: meta.Username, Name: meta.Name, Role: meta.Role,
+		ClassID: meta.ClassID, ClassName: meta.ClassName, TeamID: meta.TeamID,
+		TeamName: meta.TeamName, Score: row.Score, WeekScore: row.WeekScore,
+		LastSubmit: row.LastSubmitAt}
 }
 
 // DeleteExpiredSnapshots drops expired snapshots (entries cascade).
