@@ -1,7 +1,7 @@
 package domain
 
 // Personal statistics overview pure rules: previous natural period windows and
-// period-over-period AC change (《统计怎么算》 个人统计总览).
+// period-over-period change for AC and submissions (《统计怎么算》 个人统计总览).
 
 import (
 	"math"
@@ -37,10 +37,10 @@ func PreviousPeriod(period string, now time.Time) (from, to time.Time, ok bool) 
 	}
 }
 
-// ACChange summarises current vs previous AC submits: delta = current - previous,
+// Change summarises current vs previous counts: delta = current - previous,
 // a one-decimal relative percentage (nil when previous is 0, never a fake 0),
-// and the direction of the change.
-func ACChange(current, previous int64) (delta int64, deltaPercent *float64, direction string) {
+// and the direction of the change. AC and submission comparisons share it.
+func Change(current, previous int64) (delta int64, deltaPercent *float64, direction string) {
 	delta = current - previous
 	direction = ChangeFlat
 	if delta > 0 {
@@ -53,4 +53,9 @@ func ACChange(current, previous int64) (delta int64, deltaPercent *float64, dire
 	}
 	percent := math.Round(float64(delta)/float64(previous)*1000) / 10
 	return delta, &percent, direction
+}
+
+// ACChange summarises current vs previous AC submits using the shared change rule.
+func ACChange(current, previous int64) (delta int64, deltaPercent *float64, direction string) {
+	return Change(current, previous)
 }

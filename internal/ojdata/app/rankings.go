@@ -91,6 +91,10 @@ func (s *RankingService) Get(ctx context.Context, principal Principal, query Ran
 	if err != nil {
 		return RankingPage{}, err
 	}
+	myRank, err := s.repo.GetRankingEntry(ctx, snapshot.ID, principal.UserID)
+	if err != nil {
+		return RankingPage{}, err
+	}
 	afterRank := 0
 	if query.Cursor != nil {
 		afterRank = query.Cursor.AfterRank
@@ -104,7 +108,7 @@ func (s *RankingService) Get(ctx context.Context, principal Principal, query Ran
 		return RankingPage{}, err
 	}
 	return RankingPage{Items: rows, GeneratedAt: snapshot.GeneratedAt, ExpiresAt: snapshot.ExpiresAt,
-		SnapshotID: snapshot.ID, Total: total}, nil
+		SnapshotID: snapshot.ID, Total: total, MyRank: myRank}, nil
 }
 
 // openingSnapshot returns the newest unexpired snapshot, rebuilding one

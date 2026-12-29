@@ -161,6 +161,24 @@ CLASS c1：alice、bob；CLASS c2：dave、judy、erin、carol；TEAM Alpha：al
 self/first/last 由 handler 用 url.Values 排序生成（limit, period, scope），next/prev 为 null
 （未满一页）。分页/空页/非法游标在 rankings_test.go 里动态断言，不写入 golden。
 
+`my_rank` 由 golden 调用者身份决定：`principalResolver` 与 `goldenSessions` 都把本次调用
+固定为 Alice（eligible 的 ACTIVE STUDENT，班级 c1、团队 Alpha）。逐份推导：
+
+| golden | 调用者在快照里的行 | my_rank |
+| --- | --- | --- |
+| rank_global_career.json | Alice rank 1（score 21、week_score 4） | 完整 Alice 行（与 items[0] 相同） |
+| rank_global_week.json | Alice rank 1（WEEK 按 week_score 排；score 仍是生涯 21） | 完整 Alice 行（与 items[0] 相同） |
+| rank_class_c1.json | Alice 是 c1 成员，rank 1 | 完整 Alice 行（与 items[0] 相同） |
+| rank_class_c2.json | Alice 不是 c2 成员，快照没有她的行 | null |
+| rank_team_alpha.json | Alice 是 Alpha 成员，rank 1 | 完整 Alice 行（与 items[0] 相同） |
+
+完整行就是同一快照里按 `(snapshot_id, user_id)` 点查的 `RankingRow`：rank、user_id、
+username、name、role、class/team 及名字、score、week_score、last_submit_at 全部保留，
+不是从当前页 items 扫描，也不是只给 `{rank}`。这 5 份 golden 的调用者不包含教师/非成员/
+零分学生的 my_rank 变体；这些由 test/api/rankings_my_rank_http_test.go 的 L3 HTTP 用例
+和 test/ojd/rankings_test.go 的 fake 用例单独覆盖（教师/非成员显式 null、零分 ACTIVE 学生有行）。
+golden 中的 `my_rank` 是按上述调用者身份与 fixture 手算补的，没有跑 `-update` 自签。
+
 ## 7. 比赛/赛历（contests_*.json / matrix.json / calendar*.json）
 
 - 比赛列表按 C0（固定时钟快照 12-08 12:00 +08）：未结束桶（含 RUNNING/UPCOMING）按 start_at ASC，

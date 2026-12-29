@@ -22,6 +22,22 @@ type overviewComparisonResponse struct {
 	Direction         string   `json:"direction"`
 }
 
+type overviewSubmitComparisonResponse struct {
+	Submits         int      `json:"submits"`
+	PreviousSubmits int      `json:"previous_submits"`
+	Delta           int      `json:"delta"`
+	DeltaPercent    *float64 `json:"delta_percent"`
+	Direction       string   `json:"direction"`
+}
+
+type overviewSubmitsResponse struct {
+	Career int                              `json:"career"`
+	Today  int                              `json:"today"`
+	Year   overviewSubmitComparisonResponse `json:"year"`
+	Month  overviewSubmitComparisonResponse `json:"month"`
+	Week   overviewSubmitComparisonResponse `json:"week"`
+}
+
 type overviewResponse struct {
 	UserID               string                     `json:"user_id"`
 	CareerAcSubmits      int                        `json:"career_ac_submits"`
@@ -30,6 +46,7 @@ type overviewResponse struct {
 	Year                 overviewComparisonResponse `json:"year"`
 	Month                overviewComparisonResponse `json:"month"`
 	Week                 overviewComparisonResponse `json:"week"`
+	Submits              overviewSubmitsResponse    `json:"submits"`
 	Availability         struct {
 		SubmitHistoryAvailable bool     `json:"submit_history_available"`
 		AcDetailAvailable      bool     `json:"ac_detail_available"`
@@ -78,6 +95,25 @@ func countOverviewAC(rows []seededOverviewSubmission, from, to time.Time, endInc
 	return count
 }
 
+// countOverviewSubmits counts every verdict: submits includes all submissions.
+func countOverviewSubmits(rows []seededOverviewSubmission, from, to time.Time, endInclusive bool) int {
+	count := 0
+	for _, row := range rows {
+		if row.at.Before(from) {
+			continue
+		}
+		if endInclusive {
+			if row.at.After(to) {
+				continue
+			}
+		} else if !row.at.Before(to) {
+			continue
+		}
+		count++
+	}
+	return count
+}
+
 func requireOverviewComparison(t *testing.T, label string, got overviewComparisonResponse, current, previous int) {
 	t.Helper()
 	delta := current - previous
@@ -88,6 +124,31 @@ func requireOverviewComparison(t *testing.T, label string, got overviewCompariso
 		wantDirection = "DOWN"
 	}
 	if got.AcSubmits != current || got.PreviousAcSubmits != previous || got.Delta != delta || got.Direction != wantDirection {
+		t.Fatalf("%s = %+v, want current=%d previous=%d delta=%d direction=%s",
+			label, got, current, previous, delta, wantDirection)
+	}
+	if previous == 0 {
+		if got.DeltaPercent != nil {
+			t.Fatalf("%s delta_percent = %v, want null when previous is 0", label, *got.DeltaPercent)
+		}
+		return
+	}
+	wantPercent := math.Round(float64(delta)/float64(previous)*1000) / 10
+	if got.DeltaPercent == nil || math.Abs(*got.DeltaPercent-wantPercent) > 0.0001 {
+		t.Fatalf("%s delta_percent = %v, want %v", label, got.DeltaPercent, wantPercent)
+	}
+}
+
+func requireOverviewSubmitComparison(t *testing.T, label string, got overviewSubmitComparisonResponse, current, previous int) {
+	t.Helper()
+	delta := current - previous
+	wantDirection := "FLAT"
+	if delta > 0 {
+		wantDirection = "UP"
+	} else if delta < 0 {
+		wantDirection = "DOWN"
+	}
+	if got.Submits != current || got.PreviousSubmits != previous || got.Delta != delta || got.Direction != wantDirection {
 		t.Fatalf("%s = %+v, want current=%d previous=%d delta=%d direction=%s",
 			label, got, current, previous, delta, wantDirection)
 	}
@@ -156,9 +217,44 @@ func TestStatisticsOverviewHTTP(t *testing.T) {
 	requireOverviewComparison(t, "year", got.Year, countOverviewAC(rows, year, nowLocal, true), countOverviewAC(rows, prevYear, year, false))
 	requireOverviewComparison(t, "month", got.Month, countOverviewAC(rows, month, nowLocal, true), countOverviewAC(rows, prevMonth, month, false))
 	requireOverviewComparison(t, "week", got.Week, countOverviewAC(rows, week, nowLocal, true), countOverviewAC(rows, prevWeek, week, false))
+	if got.Submits.Career != len(rows)+20 {
+		t.Fatalf("submits.career = %d, want %d (all submission rows + LeetCode snapshot total_submits=20)",
+			got.Submits.Career, len(rows)+20)
+	}
+	if got.Submits.Today != countOverviewSubmits(rows, today, nowLocal, true) {
+		t.Fatalf("submits.today = %d, want %d", got.Submits.Today, countOverviewSubmits(rows, today, nowLocal, true))
+	}
+	requireOverviewSubmitComparison(t, "year submits", got.Submits.Year,
+		countOverviewSubmits(rows, year, nowLocal, true), countOverviewSubmits(rows, prevYear, year, false))
+	requireOverviewSubmitComparison(t, "month submits", got.Submits.Month,
+		countOverviewSubmits(rows, month, nowLocal, true), countOverviewSubmits(rows, prevMonth, month, false))
+	requireOverviewSubmitComparison(t, "week submits", got.Submits.Week,
+		countOverviewSubmits(rows, week, nowLocal, true), countOverviewSubmits(rows, prevWeek, week, false))
 	if !got.Availability.SubmitHistoryAvailable || !got.Availability.AcDetailAvailable ||
 		len(got.Availability.ExcludedPlatforms) != 1 || got.Availability.ExcludedPlatforms[0] != "LEETCODE" {
 		t.Fatalf("availability = %+v, want history/ac detail available and LEETCODE excluded", got.Availability)
+	}
+
+	// 零数据用户：0 是真实值，不是 null；上期为 0 时 delta_percent 必须为 null，direction FLAT。
+	resp, payload = f.doAs(t, "member", http.MethodGet, "/api/users/"+f.users.member+"/statistics/overview", nil)
+	requireW4Status(t, resp, payload, http.StatusOK)
+	var zero overviewResponse
+	if err := json.Unmarshal(payload, &zero); err != nil {
+		t.Fatalf("decode zero overview: %v (%s)", err, payload)
+	}
+	if zero.UserID != f.users.member || zero.Submits.Career != 0 || zero.Submits.Today != 0 {
+		t.Fatalf("zero user = %s submits career/today %d/%d, want member/0/0", zero.UserID, zero.Submits.Career, zero.Submits.Today)
+	}
+	for _, item := range []struct {
+		label string
+		got   overviewSubmitComparisonResponse
+	}{
+		{"year", zero.Submits.Year}, {"month", zero.Submits.Month}, {"week", zero.Submits.Week},
+	} {
+		if item.got.Submits != 0 || item.got.PreviousSubmits != 0 || item.got.Delta != 0 ||
+			item.got.Direction != "FLAT" || item.got.DeltaPercent != nil {
+			t.Fatalf("zero user %s submits = %+v, want 0/0 delta 0 FLAT null percent", item.label, item.got)
+		}
 	}
 
 	resp, payload = f.doAs(t, "other", http.MethodGet, "/api/users/"+f.users.leader+"/statistics/overview", nil)

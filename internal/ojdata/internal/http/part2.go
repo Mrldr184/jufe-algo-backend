@@ -53,12 +53,17 @@ func (h *Handler) GetRankings(ctx context.Context, request privateapi.GetRanking
 	if err != nil {
 		return nil, err
 	}
+	var myRank *privateapi.RankingRow
+	if page.MyRank != nil {
+		mapped := mapRankingRow(*page.MyRank)
+		myRank = &mapped
+	}
 	result := privateapi.RankingsPage{Items: mapRankingRows(page.Items),
 		Scope: privateapi.RankingScope(scopeOf(query)), Period: privateapi.RankingPeriod(periodOf(query)),
 		GeneratedAt: page.GeneratedAt, ExpiresAt: page.ExpiresAt,
 		Self: rankingSelfPath(query, rawCursor), First: rankingFirstPath(query),
 		Prev: rankPrevLink(query, page, h.now()), Next: rankNextLink(query, page, h.now()),
-		Last: rankingLastPath(query, page, h.now())}
+		Last: rankingLastPath(query, page, h.now()), MyRank: myRank}
 	return privateapi.GetRankings200JSONResponse(result), nil
 }
 
@@ -202,23 +207,27 @@ func periodOf(query app.RankingQuery) string {
 func mapRankingRows(rows []app.RankingRow) []privateapi.RankingRow {
 	out := make([]privateapi.RankingRow, 0, len(rows))
 	for _, row := range rows {
-		item := privateapi.RankingRow{Rank: row.Rank, UserId: uuidOf(row.UserID),
-			Username: row.Username, Name: row.Name, Role: privateapi.UserRole(row.Role),
-			Score: int(row.Score), ClassName: row.ClassName, TeamName: row.TeamName,
-			LastSubmitAt: row.LastSubmit}
-		if row.ClassID != nil {
-			parsed, _ := uuid.Parse(*row.ClassID)
-			item.ClassId = ptrUUID(parsed)
-		}
-		if row.TeamID != nil {
-			parsed, _ := uuid.Parse(*row.TeamID)
-			item.TeamId = ptrUUID(parsed)
-		}
-		weekScore := int(row.WeekScore)
-		item.WeekScore = &weekScore
-		out = append(out, item)
+		out = append(out, mapRankingRow(row))
 	}
 	return out
+}
+
+func mapRankingRow(row app.RankingRow) privateapi.RankingRow {
+	item := privateapi.RankingRow{Rank: row.Rank, UserId: uuidOf(row.UserID),
+		Username: row.Username, Name: row.Name, Role: privateapi.UserRole(row.Role),
+		Score: int(row.Score), ClassName: row.ClassName, TeamName: row.TeamName,
+		LastSubmitAt: row.LastSubmit}
+	if row.ClassID != nil {
+		parsed, _ := uuid.Parse(*row.ClassID)
+		item.ClassId = ptrUUID(parsed)
+	}
+	if row.TeamID != nil {
+		parsed, _ := uuid.Parse(*row.TeamID)
+		item.TeamId = ptrUUID(parsed)
+	}
+	weekScore := int(row.WeekScore)
+	item.WeekScore = &weekScore
+	return item
 }
 
 func ptrUUID(value uuid.UUID) *openapi_types.UUID {

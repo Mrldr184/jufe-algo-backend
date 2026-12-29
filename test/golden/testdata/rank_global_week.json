@@ -89,6 +89,20 @@
     }
   ],
   "last": "/api/rankings?limit=20&period=WEEK&scope=GLOBAL",
+  "my_rank": {
+    "class_id": "0192f0c4-7a3b-7c4d-8e9f-0000000000c1",
+    "class_name": "软件工程2401",
+    "last_submit_at": "2026-12-08T03:45:00Z",
+    "name": "爱丽丝",
+    "rank": 1,
+    "role": "STUDENT",
+    "score": 21,
+    "team_id": "0192f0c4-7a3b-7c4d-8e9f-0000000000d1",
+    "team_name": "Alpha",
+    "user_id": "0192f0c4-7a3b-7c4d-8e9f-000000000001",
+    "username": "alice",
+    "week_score": 4
+  },
   "next": null,
   "period": "WEEK",
   "prev": null,

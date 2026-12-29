@@ -40,6 +40,8 @@ type RankingRepo interface {
 	// not: an expired-but-not-yet-cleaned snapshot must keep serving its pages.
 	GetSnapshotByID(ctx context.Context, snapshotID string) (*Snapshot, error)
 	ListRankingEntries(ctx context.Context, snapshotID string, afterRank, limit int) ([]RankingRow, error)
+	// GetRankingEntry returns one user's row in a snapshot, or nil when absent.
+	GetRankingEntry(ctx context.Context, snapshotID, userID string) (*RankingRow, error)
 	CountRankingEntries(ctx context.Context, snapshotID string) (int, error)
 	DeleteExpiredSnapshots(ctx context.Context, now time.Time) error
 }
@@ -102,6 +104,8 @@ type RankingPage struct {
 	SnapshotID string
 	// Total is the snapshot's entry count; it drives the last-page link.
 	Total int
+	// MyRank is the principal's row in the same snapshot the page read; nil when absent.
+	MyRank *RankingRow
 }
 
 // ContestQuery filters the contests list.
