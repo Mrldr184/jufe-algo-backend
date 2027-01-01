@@ -67,20 +67,6 @@ func TestValueDerefHelpers(t *testing.T) {
 		t.Fatalf("TrimmedStrOr(spaced) = %q", got)
 	}
 
-	zero, negative, positive := 0, -3, 42
-	if got := httpkit.IntOr(nil); got != 0 {
-		t.Fatalf("IntOr(nil) = %d", got)
-	}
-	if got := httpkit.IntOr(&zero); got != 0 {
-		t.Fatalf("IntOr(0) = %d", got)
-	}
-	if got := httpkit.IntOr(&negative); got != -3 {
-		t.Fatalf("IntOr(-3) = %d", got)
-	}
-	if got := httpkit.IntOr(&positive); got != 42 {
-		t.Fatalf("IntOr(42) = %d", got)
-	}
-
 	truth, falsity := true, false
 	if httpkit.BoolOr(nil) {
 		t.Fatal("BoolOr(nil) must be false")

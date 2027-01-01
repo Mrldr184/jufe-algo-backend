@@ -285,12 +285,6 @@ func mapSubmission(item app.Submission) privateapi.Submission {
 	}
 }
 
-// uuidOf parses a stored uuid string (ingest guarantees valid UUIDv7).
-func uuidOf(raw string) openapi_types.UUID {
-	parsed, _ := uuid.Parse(raw)
-	return openapi_types.UUID(parsed)
-}
-
 func mapSubmissionAvailability(a domain.Availability) privateapi.SubmissionAvailability {
 	return privateapi.SubmissionAvailability{HistoryAvailable: a.SubmitHistoryAvailable,
 		ExcludedPlatforms: mapPlatformCodes(a.ExcludedPlatforms)}
@@ -311,7 +305,7 @@ func mapPlatformCodes(codes []string) []privateapi.Platform {
 
 func mapStatistics(s app.Statistics) privateapi.UserStatistics {
 	return privateapi.UserStatistics{
-		UserId: uuidOf(s.UserID), Period: privateapi.StatsPeriod(s.Period),
+		UserId: httpkit.MustUUID(s.UserID), Period: privateapi.StatsPeriod(s.Period),
 		SolvedProblems: int(s.SolvedProblems), AcSubmits: int(s.ACSubmits), Submits: int(s.Submits),
 		ActiveDays: int(s.ActiveDays), LastSubmitAt: s.LastSubmitAt,
 		Availability: mapStatisticsAvailability(s.Availability),

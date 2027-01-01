@@ -213,7 +213,7 @@ func mapRankingRows(rows []app.RankingRow) []privateapi.RankingRow {
 }
 
 func mapRankingRow(row app.RankingRow) privateapi.RankingRow {
-	item := privateapi.RankingRow{Rank: row.Rank, UserId: uuidOf(row.UserID),
+	item := privateapi.RankingRow{Rank: row.Rank, UserId: httpkit.MustUUID(row.UserID),
 		Username: row.Username, Name: row.Name, Role: privateapi.UserRole(row.Role),
 		Score: int(row.Score), ClassName: row.ClassName, TeamName: row.TeamName,
 		LastSubmitAt: row.LastSubmit}
@@ -239,7 +239,7 @@ func mapContests(items []app.ContestItem) []privateapi.Contest {
 	out := make([]privateapi.Contest, 0, len(items))
 	for _, item := range items {
 		row := item.Row
-		contest := privateapi.Contest{Id: uuidOf(row.ID), Platform: privateapi.Platform(row.Platform),
+		contest := privateapi.Contest{Id: httpkit.MustUUID(row.ID), Platform: privateapi.Platform(row.Platform),
 			ExternalContestId: &row.ExternalContestID, Name: row.Name, Url: &row.URL,
 			StartAt: row.StartAt, EndAt: row.EndAt, Phase: privateapi.ContestPhase(item.Phase),
 			OfficialRankAvailable: false}
@@ -262,7 +262,7 @@ func mapCalendar(entries []app.CalendarEntry, now time.Time) []privateapi.Calend
 	out := make([]privateapi.CalendarEntry, 0, len(entries))
 	for _, entry := range entries {
 		duration := int(entry.DurationSeconds)
-		out = append(out, privateapi.CalendarEntry{Id: uuidOf(entry.ID),
+		out = append(out, privateapi.CalendarEntry{Id: httpkit.MustUUID(entry.ID),
 			Platform:          privateapi.Platform(entry.Platform),
 			ExternalContestId: entry.ExternalContestID, Title: entry.Title, Url: &entry.URL,
 			StartAt: entry.StartAt, EndAt: entry.EndAt, DurationSeconds: &duration,

@@ -37,9 +37,6 @@ func TrimmedStrOr(value *string) string {
 	return strings.TrimSpace(*value)
 }
 
-// IntOr dereferences an optional int (0 when absent).
-func IntOr(value *int) int { return deref(value) }
-
 // BoolOr dereferences an optional bool (false when absent).
 func BoolOr(value *bool) bool { return deref(value) }
 

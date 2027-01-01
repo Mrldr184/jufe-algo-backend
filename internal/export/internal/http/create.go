@@ -21,6 +21,7 @@ import (
 	"jufe-algo/internal/export/internal/domain"
 	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/httpapi"
+	"jufe-algo/internal/platform/httpkit"
 	"jufe-algo/internal/platform/problem"
 )
 
@@ -75,8 +76,8 @@ func (h *PrivateHandler) PostExportJob(ctx context.Context, request requestPostE
 
 // parseCreateInput validates syntax (400) and normalizes options (400/422).
 func parseCreateInput(body *privateapi.ExportJobCreateRequest) (domain.CreateInput, error) {
-	if body == nil {
-		return domain.CreateInput{}, problem.ErrInvalid("请求体不能为空。")
+	if err := httpkit.RequireBodyDetail(body, "请求体不能为空。"); err != nil {
+		return domain.CreateInput{}, err
 	}
 	target := domain.TargetType(body.TargetType)
 	format := domain.Format(body.Format)
