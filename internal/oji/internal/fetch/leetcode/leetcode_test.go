@@ -31,13 +31,8 @@ type fakeBackend struct {
 
 func newFakeBackend(t *testing.T) *fakeBackend {
 	t.Helper()
-	return &fakeBackend{
-		t:         t,
-		fixtures:  make(map[string]string),
-		statuses:  make(map[string]int),
-		failFirst: make(map[string]int),
-		attempts:  make(map[string]int),
-	}
+	return &fakeBackend{t: t, fixtures: map[string]string{}, statuses: map[string]int{},
+		failFirst: map[string]int{}, attempts: map[string]int{}}
 }
 
 func (b *fakeBackend) handler() http.Handler {
@@ -106,12 +101,7 @@ func newTestFetcher(t *testing.T, backend *fakeBackend, opts ...Option) *Fetcher
 	t.Helper()
 	server := httptest.NewServer(backend.handler())
 	t.Cleanup(server.Close)
-	base := []Option{
-		WithBaseURL(server.URL),
-		WithHTTPDoer(server.Client()),
-		WithRateLimit(0),
-		WithRetry(1, 0),
-	}
+	base := []Option{WithBaseURL(server.URL), WithHTTPDoer(server.Client()), WithRateLimit(0), WithRetry(1, 0)}
 	return New(append(base, opts...)...)
 }
 
@@ -123,6 +113,13 @@ func submissionIDs(batch fetch.Batch) []string {
 	return ids
 }
 
+func requireFailureKind(t *testing.T, err error, want fetch.FailureKind) {
+	t.Helper()
+	if kind, ok := fetch.FailureKindOf(err); !ok || kind != want {
+		t.Fatalf("kind = %v (classified=%v), want %s (err=%v)", kind, ok, want, err)
+	}
+}
+
 func TestFetchNormalPath(t *testing.T) {
 	backend := newFakeBackend(t)
 	backend.fixtures["leetcodeAggregate"] = "recent_ok.json"
@@ -130,40 +127,27 @@ func TestFetchNormalPath(t *testing.T) {
 
 	batch, err := fetcher.Fetch(t.Context(), fetch.Request{Username: " tester "})
 	if err != nil {
-		t.Fatalf("Fetch returned error: %v", err)
+		t.Fatalf("Fetch: %v", err)
 	}
-	if batch.Platform != "LeetCode" || batch.FullHistory {
+	if batch.Platform != "LeetCode" || batch.FullHistory || batch.Aggregate == nil {
 		t.Fatalf("batch meta = %+v", batch)
 	}
-	if batch.Aggregate == nil {
-		t.Fatal("Aggregate is nil")
-	}
-	if batch.Aggregate.TotalAC != 512 || batch.Aggregate.TotalSubmits != 1203 || batch.Aggregate.ACSubmits != 698 {
+	if batch.Aggregate.TotalAC != 512 || batch.Aggregate.TotalSubmits != 1203 ||
+		batch.Aggregate.ACSubmits != 698 || batch.Aggregate.RecentLogsSource != "recent_submissions" {
 		t.Fatalf("aggregate = %+v", batch.Aggregate)
 	}
-	if batch.Aggregate.RecentLogsSource != "recent_submissions" {
-		t.Fatalf("RecentLogsSource = %q, want recent_submissions", batch.Aggregate.RecentLogsSource)
-	}
-	wantIDs := []string{"9001", "9002", "9003", "9004"}
-	if got := submissionIDs(batch); !reflect.DeepEqual(got, wantIDs) {
-		t.Fatalf("submission ids = %v, want %v", got, wantIDs)
+	if want := []string{"9001", "9002", "9003", "9004"}; !reflect.DeepEqual(submissionIDs(batch), want) {
+		t.Fatalf("submission ids = %v, want %v", submissionIDs(batch), want)
 	}
 	wantKeys := []string{"two-sum", "two-sum", "wrong-answer", "timeout"}
 	wantVerdicts := []string{"A_10", "A_11", "A_16", "A_30"}
 	wantNames := []string{"两数之和", "Two Sum", "错误答案", "超时"}
 	wantLanguages := []string{"Go", "Python3", "TypeScript", "A_99"}
 	for index, submission := range batch.Submissions {
-		if submission.ProblemKey != wantKeys[index] {
-			t.Errorf("submissions[%d].ProblemKey = %q, want %q", index, submission.ProblemKey, wantKeys[index])
-		}
-		if submission.Verdict != wantVerdicts[index] {
-			t.Errorf("submissions[%d].Verdict = %q, want raw %q", index, submission.Verdict, wantVerdicts[index])
-		}
-		if submission.ProblemName != wantNames[index] {
-			t.Errorf("submissions[%d].ProblemName = %q, want %q", index, submission.ProblemName, wantNames[index])
-		}
-		if submission.Language != wantLanguages[index] {
-			t.Errorf("submissions[%d].Language = %q, want %q", index, submission.Language, wantLanguages[index])
+		if submission.ProblemKey != wantKeys[index] || submission.Verdict != wantVerdicts[index] ||
+			submission.ProblemName != wantNames[index] || submission.Language != wantLanguages[index] {
+			t.Errorf("submissions[%d] = %+v, want key/verdict/name/lang %s/%s/%s/%s", index, submission,
+				wantKeys[index], wantVerdicts[index], wantNames[index], wantLanguages[index])
 		}
 	}
 	if got, want := batch.Submissions[0].SubmittedAt, time.Unix(1700000100, 0).UTC(); !got.Equal(want) {
@@ -172,10 +156,8 @@ func TestFetchNormalPath(t *testing.T) {
 	if len(batch.Solved) != 1 || batch.Solved[0].ProblemKey != "two-sum" {
 		t.Fatalf("solved = %+v, want one two-sum entry", batch.Solved)
 	}
-	paths := backend.requestPaths()
-	wantPaths := []string{"/graphql/"}
-	if !reflect.DeepEqual(paths, wantPaths) {
-		t.Fatalf("request paths = %v, want %v", paths, wantPaths)
+	if paths, want := backend.requestPaths(), []string{"/graphql/"}; !reflect.DeepEqual(paths, want) {
+		t.Fatalf("request paths = %v, want %v", paths, want)
 	}
 }
 
@@ -183,11 +165,9 @@ func TestFetchDegradesToRecentAC(t *testing.T) {
 	backend := newFakeBackend(t)
 	backend.fixtures["leetcodeAggregate"] = "recent_partial.json"
 	backend.fixtures["recentACSubmissions"] = "recent_ac.json"
-	fetcher := newTestFetcher(t, backend)
-
-	batch, err := fetcher.Fetch(t.Context(), fetch.Request{Username: "tester"})
+	batch, err := newTestFetcher(t, backend).Fetch(t.Context(), fetch.Request{Username: "tester"})
 	if err != nil {
-		t.Fatalf("Fetch returned error: %v", err)
+		t.Fatalf("Fetch: %v", err)
 	}
 	if batch.Aggregate == nil || batch.Aggregate.RecentLogsSource != "recent_ac" {
 		t.Fatalf("aggregate = %+v, want recent_ac source", batch.Aggregate)
@@ -209,10 +189,8 @@ func TestFetchDegradesToRecentAC(t *testing.T) {
 	if len(batch.Solved) != 2 {
 		t.Fatalf("solved = %+v, want 2", batch.Solved)
 	}
-	paths := backend.requestPaths()
-	wantPaths := []string{"/graphql/", "/graphql/noj-go/"}
-	if !reflect.DeepEqual(paths, wantPaths) {
-		t.Fatalf("request paths = %v, want %v", paths, wantPaths)
+	if paths, want := backend.requestPaths(), []string{"/graphql/", "/graphql/noj-go/"}; !reflect.DeepEqual(paths, want) {
+		t.Fatalf("request paths = %v, want %v", paths, want)
 	}
 }
 
@@ -221,22 +199,15 @@ func TestFetchFallsBackToProfileOnly(t *testing.T) {
 	backend.fixtures["userPublicProfile"] = "profile_only.json"
 	backend.fixtures["recentACSubmissions"] = "recent_ac.json"
 	backend.statuses["leetcodeAggregate"] = http.StatusBadRequest
-	fetcher := newTestFetcher(t, backend)
-
-	batch, err := fetcher.Fetch(t.Context(), fetch.Request{Username: "tester"})
+	batch, err := newTestFetcher(t, backend).Fetch(t.Context(), fetch.Request{Username: "tester"})
 	if err != nil {
-		t.Fatalf("Fetch returned error: %v", err)
+		t.Fatalf("Fetch: %v", err)
 	}
 	if batch.Aggregate == nil || batch.Aggregate.TotalAC != 30 || batch.Aggregate.RecentLogsSource != "recent_ac" {
 		t.Fatalf("aggregate = %+v", batch.Aggregate)
 	}
-	paths := backend.requestPaths()
-	wantPaths := []string{
-		"/graphql/",
-		"/graphql/",
-		"/graphql/noj-go/",
-	}
-	if !reflect.DeepEqual(paths, wantPaths) {
+	wantPaths := []string{"/graphql/", "/graphql/", "/graphql/noj-go/"}
+	if paths := backend.requestPaths(); !reflect.DeepEqual(paths, wantPaths) {
 		t.Fatalf("request paths = %v, want %v", paths, wantPaths)
 	}
 }
@@ -245,45 +216,31 @@ func TestFetchRejectsMissingProfile(t *testing.T) {
 	backend := newFakeBackend(t)
 	backend.fixtures["leetcodeAggregate"] = "not_found.json"
 	backend.fixtures["userPublicProfile"] = "not_found.json"
-	fetcher := newTestFetcher(t, backend)
-
-	_, err := fetcher.Fetch(t.Context(), fetch.Request{Username: "missing"})
-	kind, ok := fetch.FailureKindOf(err)
-	if !ok || kind != fetch.FailureHandleMissing {
-		t.Fatalf("kind = %v (classified=%v), want %s（力扣 errors[0]=user does not exist 才是账号不存在）",
-			kind, ok, fetch.FailureHandleMissing)
-	}
+	_, err := newTestFetcher(t, backend).Fetch(t.Context(), fetch.Request{Username: "missing"})
+	requireFailureKind(t, err, fetch.FailureHandleMissing)
 	if got := backend.attemptCount("recentACSubmissions"); got != 0 {
 		t.Fatalf("recentAC attempts = %d, want 0", got)
 	}
 }
 
 // TestFetchRejectsRiskControlHalfResponse covers the 200 + profile null + no errors
-// answer (风控/降级): the binding may be perfectly fine, the platform just refused to
-// serve data this round. It must not be reported as "账号不存在".
+// answer (风控/降级): must not be reported as "账号不存在".
 func TestFetchRejectsRiskControlHalfResponse(t *testing.T) {
 	backend := newFakeBackend(t)
-	backend.fixtures["leetcodeAggregate"] = "risk_control.json"
-	backend.fixtures["userPublicProfile"] = "risk_control.json"
-	backend.fixtures["recentACSubmissions"] = "risk_control.json"
-	fetcher := newTestFetcher(t, backend)
-
-	_, err := fetcher.Fetch(t.Context(), fetch.Request{Username: "someone"})
-	kind, ok := fetch.FailureKindOf(err)
-	if !ok || kind != fetch.FailureDataUnavailable {
-		t.Fatalf("kind = %v (classified=%v), want %s（错误 = %v）", kind, ok, fetch.FailureDataUnavailable, err)
+	for _, operation := range []string{"leetcodeAggregate", "userPublicProfile", "recentACSubmissions"} {
+		backend.fixtures[operation] = "risk_control.json"
 	}
+	_, err := newTestFetcher(t, backend).Fetch(t.Context(), fetch.Request{Username: "someone"})
+	requireFailureKind(t, err, fetch.FailureDataUnavailable)
 }
 
 func TestFetchRetriesRateLimit(t *testing.T) {
 	backend := newFakeBackend(t)
 	backend.fixtures["leetcodeAggregate"] = "recent_ok.json"
 	backend.failFirst["leetcodeAggregate"] = 2
-	fetcher := newTestFetcher(t, backend, WithRetry(3, 0))
-
-	batch, err := fetcher.Fetch(t.Context(), fetch.Request{Username: "tester"})
+	batch, err := newTestFetcher(t, backend, WithRetry(3, 0)).Fetch(t.Context(), fetch.Request{Username: "tester"})
 	if err != nil {
-		t.Fatalf("Fetch returned error: %v", err)
+		t.Fatalf("Fetch: %v", err)
 	}
 	if len(batch.Submissions) != 4 {
 		t.Fatalf("submissions = %d, want 4", len(batch.Submissions))
@@ -296,11 +253,9 @@ func TestFetchRetriesRateLimit(t *testing.T) {
 func TestFetchEmptyRecentWindowIsNotPadded(t *testing.T) {
 	backend := newFakeBackend(t)
 	backend.fixtures["leetcodeAggregate"] = "empty_recent.json"
-	fetcher := newTestFetcher(t, backend)
-
-	batch, err := fetcher.Fetch(t.Context(), fetch.Request{Username: "new-user"})
+	batch, err := newTestFetcher(t, backend).Fetch(t.Context(), fetch.Request{Username: "new-user"})
 	if err != nil {
-		t.Fatalf("Fetch returned error: %v", err)
+		t.Fatalf("Fetch: %v", err)
 	}
 	if len(batch.Submissions) != 0 || len(batch.Solved) != 0 {
 		t.Fatalf("empty window produced rows: %+v", batch)
@@ -316,30 +271,24 @@ func TestFetchEmptyRecentWindowIsNotPadded(t *testing.T) {
 func TestFetchRejectsUnusableRecentRows(t *testing.T) {
 	backend := newFakeBackend(t)
 	backend.fixtures["leetcodeAggregate"] = "invalid_recent.json"
-	fetcher := newTestFetcher(t, backend)
-
-	_, err := fetcher.Fetch(t.Context(), fetch.Request{Username: "tester"})
-	kind, ok := fetch.FailureKindOf(err)
-	if !ok || kind != fetch.FailureParse {
-		t.Fatalf("kind = %v (classified=%v), want %s（窗口非空但无一行可用 = 页面改版）", kind, ok, fetch.FailureParse)
-	}
+	_, err := newTestFetcher(t, backend).Fetch(t.Context(), fetch.Request{Username: "tester"})
+	requireFailureKind(t, err, fetch.FailureParse)
 }
 
 func TestFetchIsIdempotentAndIgnoresCheckpoint(t *testing.T) {
 	backend := newFakeBackend(t)
 	backend.fixtures["leetcodeAggregate"] = "recent_ok.json"
 	fetcher := newTestFetcher(t, backend)
-
 	first, err := fetcher.Fetch(t.Context(), fetch.Request{Username: "tester"})
 	if err != nil {
-		t.Fatalf("first Fetch returned error: %v", err)
+		t.Fatalf("first Fetch: %v", err)
 	}
 	second, err := fetcher.Fetch(t.Context(), fetch.Request{Username: "tester", NeedAll: true, SinceSubmitID: "42"})
 	if err != nil {
-		t.Fatalf("second Fetch returned error: %v", err)
+		t.Fatalf("second Fetch: %v", err)
 	}
 	if !reflect.DeepEqual(first, second) {
-		t.Fatalf("checkpoint/NeedAll changed the batch: first=%+v second=%+v", first, second)
+		t.Fatalf("checkpoint/NeedAll changed the batch: %+v vs %+v", first, second)
 	}
 }
 
@@ -360,7 +309,7 @@ func TestFetchRejectsInvalidUsernameWithoutRequest(t *testing.T) {
 			_, err := fetcher.Fetch(t.Context(), fetch.Request{Username: test.username})
 			var invalidHandle *fetch.InvalidHandleError
 			if !errors.As(err, &invalidHandle) {
-				t.Fatalf("error = %v, want *fetch.InvalidHandleError（解绑重绑才能恢复）", err)
+				t.Fatalf("error = %v, want *fetch.InvalidHandleError", err)
 			}
 			if invalidHandle.Platform != "LeetCode" || !strings.Contains(invalidHandle.Hint, test.wantHint) {
 				t.Fatalf("invalid handle = %+v, want platform LeetCode + hint %q", invalidHandle, test.wantHint)

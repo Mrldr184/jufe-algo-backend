@@ -33,7 +33,7 @@ func TestProbeNewestSinceReadsGlobalWindow(t *testing.T) {
 	var gotPath string
 	fetcher := newProbeFetcher(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Path
-		writeBody(w, parseFixture)
+		writeBody(w, readFixture(t, "parse_fixture.json"))
 	}))
 
 	newest, rows, err := fetcher.ProbeNewestSince(context.Background(), since)
@@ -47,7 +47,7 @@ func TestProbeNewestSinceReadsGlobalWindow(t *testing.T) {
 	if rows != 4 {
 		t.Fatalf("rows = %d, want 4", rows)
 	}
-	// parseFixture 的最新 epoch 是 1700000100。
+	// parse_fixture.json 的最新 epoch 是 1700000100。
 	if !newest.Equal(time.Unix(1_700_000_100, 0).UTC()) {
 		t.Fatalf("newest = %v, want 1700000100", newest)
 	}

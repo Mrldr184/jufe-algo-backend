@@ -1,16 +1,7 @@
 package http_test
 
-// OJI 公共插件接口的 HTTP 组装夹具。
-//
-// 这里只组装“生成契约严格层 + OJI 真实 Handler”，不复制 cmd/server 的完整组合根：
-//   · 公共接口的 3 个 sync-session operation 走真实 ojihttp.PluginSyncHandler；
-//   · 其余 8 个公共 operation（IAM 6 + claim/token 2）在本夹具里是显式 stub，
-//     被调用即失败——本目录的用例只打 /api/plugin/sync-sessions*。
-//   · 错误编码使用生产同款 httpapi.RequestErrorEncoder/ErrorEncoder，problem+json
-//     与 code 词表因此与线上一致。
-//
-// 协议版本闸门 ojihttp.PluginProtocolGate 与本夹具同包，由 TestPluginProtocolGate
-// 直接锁定 HTTP 级 426/400；本夹具不重复挂闸门，只打 /api/plugin/sync-sessions*。
+// OJI 公共插件接口的 HTTP 组装夹具：生成契约严格层 + 真实 ojihttp.PluginSyncHandler，
+// 错误编码使用生产同款 httpapi.RequestErrorEncoder/ErrorEncoder。
 
 import (
 	"context"
@@ -41,7 +32,6 @@ const (
 	opGetSession    = "getPluginSyncSession"
 )
 
-// contractDocument 只加载一次 OpenAPI（root.yaml 合并 public/private/components）。
 var (
 	contractOnce sync.Once
 	contractDoc  *openapi3.T
@@ -57,7 +47,6 @@ func loadContract(t *testing.T) *openapi3.T {
 	return contractDoc
 }
 
-// fakeSyncUseCase 是 app 层用例的替身：记录 Handler 传入的凭证/参数，返回预设结果。
 type fakeSyncUseCase struct {
 	mu sync.Mutex
 
@@ -105,36 +94,28 @@ type testPublicSurface struct {
 func (testPublicSurface) PostPluginClaim(context.Context, publicapi.PostPluginClaimRequestObject) (publicapi.PostPluginClaimResponseObject, error) {
 	return nil, errors.New("test harness: postPluginClaim 不在本组用例范围")
 }
-
 func (testPublicSurface) PostPluginToken(context.Context, publicapi.PostPluginTokenRequestObject) (publicapi.PostPluginTokenResponseObject, error) {
 	return nil, errors.New("test harness: postPluginToken 不在本组用例范围")
 }
-
 func (testPublicSurface) PostAuthClaimRegistration(context.Context, publicapi.PostAuthClaimRegistrationRequestObject) (publicapi.PostAuthClaimRegistrationResponseObject, error) {
 	return nil, errors.New("test harness: postAuthClaimRegistration 不在本组用例范围")
 }
-
 func (testPublicSurface) PatchAuthPassword(context.Context, publicapi.PatchAuthPasswordRequestObject) (publicapi.PatchAuthPasswordResponseObject, error) {
 	return nil, errors.New("test harness: patchAuthPassword 不在本组用例范围")
 }
-
 func (testPublicSurface) DeleteAuthSession(context.Context, publicapi.DeleteAuthSessionRequestObject) (publicapi.DeleteAuthSessionResponseObject, error) {
 	return nil, errors.New("test harness: deleteAuthSession 不在本组用例范围")
 }
-
 func (testPublicSurface) GetAuthSession(context.Context, publicapi.GetAuthSessionRequestObject) (publicapi.GetAuthSessionResponseObject, error) {
 	return nil, errors.New("test harness: getAuthSession 不在本组用例范围")
 }
-
 func (testPublicSurface) PostAuthSession(context.Context, publicapi.PostAuthSessionRequestObject) (publicapi.PostAuthSessionResponseObject, error) {
 	return nil, errors.New("test harness: postAuthSession 不在本组用例范围")
 }
-
 func (testPublicSurface) PostAuthTeacherRegistration(context.Context, publicapi.PostAuthTeacherRegistrationRequestObject) (publicapi.PostAuthTeacherRegistrationResponseObject, error) {
 	return nil, errors.New("test harness: postAuthTeacherRegistration 不在本组用例范围")
 }
 
-// newHTTPHarness 装配“生成严格层 + 真实 Handler + 生产错误编码器”。
 func newHTTPHarness(t *testing.T, useCase ojihttp.PluginSyncUseCase) *httptest.Server {
 	t.Helper()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -146,8 +127,6 @@ func newHTTPHarness(t *testing.T, useCase ojihttp.PluginSyncUseCase) *httptest.S
 			ResponseErrorHandlerFunc: httpapi.ErrorEncoder(logger),
 		},
 	)
-	// 用 HandlerWithOptions 安装生产同款请求错误编码器，使 Header/路径参数绑定失败
-	// 按契约返回 problem+json 400，而不是生成器默认的 text/plain。
 	server := httptest.NewServer(publicapi.HandlerWithOptions(strict, publicapi.StdHTTPServerOptions{
 		ErrorHandlerFunc: httpapi.RequestErrorEncoder(),
 	}))
@@ -155,10 +134,8 @@ func newHTTPHarness(t *testing.T, useCase ojihttp.PluginSyncUseCase) *httptest.S
 	return server
 }
 
-// httpResult 是一次真实 HTTP 往返的结果。
 type httpResult = testutil.Response
 
-// request 发一次请求；headers 里的空字符串会被真实发送（用于“Header 存在但为空”）。
 func request(t *testing.T, server *httptest.Server, method, path string, body any, headers map[string]string) httpResult {
 	t.Helper()
 	return testutil.DoJSON(t, server.Client(), method, server.URL+path, body, func(req *http.Request) {
@@ -168,22 +145,19 @@ func request(t *testing.T, server *httptest.Server, method, path string, body an
 	})
 }
 
-// assertProblem 断言 problem+json 的形状（契约 kit）与业务码。
 func assertProblem(t *testing.T, result httpResult, operationID string, wantStatus int, wantCode string) {
 	t.Helper()
 	if result.Status != wantStatus {
-		t.Fatalf("%s status = %d，want %d；body=%s", operationID, result.Status, wantStatus, result.Body)
+		t.Fatalf("%s status = %d, want %d; body=%s", operationID, result.Status, wantStatus, result.Body)
 	}
 	contractkit.AssertProblem(t, loadContract(t), operationID, result.Status, result.Header, result.Body, wantCode)
 }
 
-// assertJSONContract 断言成功响应体符合契约 schema。
 func assertJSONContract(t *testing.T, result httpResult, operationID string) {
 	t.Helper()
 	contractkit.AssertResponse(t, loadContract(t), operationID, result.Status, result.Header, result.Body)
 }
 
-// decodeObject 把响应体解成 map，供字段级断言。
 func decodeObject(t *testing.T, result httpResult) map[string]any {
 	t.Helper()
 	var object map[string]any
@@ -193,7 +167,6 @@ func decodeObject(t *testing.T, result httpResult) map[string]any {
 	return object
 }
 
-// sessionGrant 造一个契约合法的 session grant。
 func sessionGrant(created bool, sessionID, token string) app.PluginSyncSessionGrant {
 	return app.PluginSyncSessionGrant{
 		Session: app.PluginSyncSession{
@@ -210,8 +183,6 @@ func limitsForLuogu() ojidomain.SyncLimits {
 	return ojidomain.SyncLimits{PerPage: 20, MaxPages: 500, MaxRecords: 10000}
 }
 
-// wantDomainCodeLeak 给出公开响应的封闭码词表（契约 ErrorCode），域内 SYNC_* 码
-// 不允许出现在 Problem.code 里（《数据从哪里来》；错误码收敛）。
 func wantDomainCodeLeak(t *testing.T, result httpResult) {
 	t.Helper()
 	var payload struct {

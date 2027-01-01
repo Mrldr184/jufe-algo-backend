@@ -1,6 +1,6 @@
 package calendar
 
-// 赛历抓取器验收（《数据从哪里来》 / 《数据长什么样》）：三个平台用 git 历史里的真实响应离线解析。
+// 赛历抓取器验收（《数据从哪里来》 / 《数据长什么样》）：三个平台用离线 fixture 解析。
 // 断言条数、过滤边界、去重、时长解析、稳定 id；同一 fixture 解析两次必须 DeepEqual。
 
 import (
@@ -45,31 +45,22 @@ func TestParseCodeforcesContests(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ParseCodeforcesContests: %v", err)
 	}
-	wantIDs := []string{"2289", "2290", "2294"} // sorted by start_at
-	if !reflect.DeepEqual(contestIDs(contests), wantIDs) {
-		t.Fatalf("ids = %v, want %v（旧 FINISHED / PENDING_SYSTEM_TEST 应丢弃）",
-			contestIDs(contests), wantIDs)
+	if want := []string{"2289", "2290", "2294"}; !reflect.DeepEqual(contestIDs(contests), want) {
+		t.Fatalf("ids = %v, want %v（旧 FINISHED / PENDING_SYSTEM_TEST 应丢弃）", contestIDs(contests), want)
 	}
 	before := contests[2]
-	if before.Title != "Codeforces Round 1139 (Div. 2)" ||
-		before.URL != "https://codeforces.com/contest/2294" {
-		t.Fatalf("BEFORE title/url = %+v", before)
-	}
-	if before.StartAt.Unix() != fixtureNow.Unix()+3600 || before.Source != "api" ||
-		before.RuleType != "CF" {
+	if before.Title != "Codeforces Round 1139 (Div. 2)" || before.URL != "https://codeforces.com/contest/2294" ||
+		before.StartAt.Unix() != fixtureNow.Unix()+3600 || before.Source != "api" || before.RuleType != "CF" {
 		t.Fatalf("BEFORE fields = %+v", before)
 	}
 	if got := before.EndAt.Sub(before.StartAt); got != 7200*time.Second {
 		t.Fatalf("BEFORE duration = %v, want 2h", got)
 	}
 	if contests[0].RuleType != "ICPC" || contests[1].RuleType != "ICPC" {
-		t.Fatalf("CODING/FINISHED rule_type = %q/%q, want ICPC",
-			contests[1].RuleType, contests[0].RuleType)
+		t.Fatalf("CODING/FINISHED rule_type = %q/%q, want ICPC", contests[1].RuleType, contests[0].RuleType)
 	}
-	again, err := ParseCodeforcesContests(body, fixtureNow)
-	if err != nil || !reflect.DeepEqual(contests, again) {
-		t.Fatalf("same fixture must parse identically: err=%v equal=%v",
-			err, reflect.DeepEqual(contests, again))
+	if again, err := ParseCodeforcesContests(body, fixtureNow); err != nil || !reflect.DeepEqual(contests, again) {
+		t.Fatalf("same fixture must parse identically: err=%v", err)
 	}
 }
 
@@ -124,29 +115,21 @@ func TestParseAtCoderContests(t *testing.T) {
 		}
 	}
 	abc488 := byID["abc488"]
-	if abc488.Title != "AtCoder Beginner Contest 488" ||
-		abc488.URL != "https://atcoder.jp/contests/abc488" ||
-		abc488.RuleType != "ABC" || abc488.Source != "html" {
-		t.Fatalf("abc488 fields = %+v", abc488)
+	if abc488.Title != "AtCoder Beginner Contest 488" || abc488.URL != "https://atcoder.jp/contests/abc488" ||
+		abc488.RuleType != "ABC" || abc488.Source != "html" ||
+		abc488.StartAt.Unix() != fixtureNow.Unix()+7*86400 || abc488.EndAt.Sub(abc488.StartAt) != 6000*time.Second {
+		t.Fatalf("abc488 = %+v", abc488)
 	}
-	if abc488.StartAt.Unix() != fixtureNow.Unix()+7*86400 ||
-		abc488.EndAt.Sub(abc488.StartAt) != 6000*time.Second {
-		t.Fatalf("abc488 time = %+v", abc488)
+	if got := byID["abc487"].StartAt.Unix(); got != fixtureNow.Unix()-3600 {
+		t.Fatalf("ongoing abc487 start = %d, want now-1h", got)
 	}
-	abc487 := byID["abc487"]
-	if abc487.StartAt.Unix() != fixtureNow.Unix()-3600 {
-		t.Fatalf("ongoing abc487 start = %s, want now-1h", abc487.StartAt)
-	}
-	if agc := byID["agc080"]; agc.RuleType != "AGC" ||
-		agc.EndAt.Sub(agc.StartAt) != 10800*time.Second {
+	if agc := byID["agc080"]; agc.RuleType != "AGC" || agc.EndAt.Sub(agc.StartAt) != 10800*time.Second {
 		t.Fatalf("agc080 = %+v", agc)
 	}
-	if ahc := byID["ahc075"]; ahc.RuleType != "AHC" ||
-		ahc.EndAt.Sub(ahc.StartAt) != 14400*time.Second {
+	if ahc := byID["ahc075"]; ahc.RuleType != "AHC" || ahc.EndAt.Sub(ahc.StartAt) != 14400*time.Second {
 		t.Fatalf("ahc075 = %+v", ahc)
 	}
-	again, err := ParseAtCoderContests(body, fixtureNow)
-	if err != nil || !reflect.DeepEqual(contests, again) {
+	if again, err := ParseAtCoderContests(body, fixtureNow); err != nil || !reflect.DeepEqual(contests, again) {
 		t.Fatalf("same fixture must parse identically: err=%v", err)
 	}
 }
@@ -163,7 +146,7 @@ func TestParseAtCoderRecentBoundary(t *testing.T) {
 		t.Fatalf("ParseAtCoderContests: %v", err)
 	}
 	if got := contestIDs(contests); len(got) != 1 || got[0] != "abc001" {
-		t.Fatalf("ids = %v, want [abc001]（start==now-90d 保留，早 1 秒丢弃）", got)
+		t.Fatalf("ids = %v, want [abc001]", got)
 	}
 }
 
@@ -180,16 +163,14 @@ func atCoderRow(start time.Time, id, title, duration string) string {
 
 // TestAtCoderDurationAndRuleType locks the HH:MM parser (including >24h) and prefix map.
 func TestAtCoderDurationAndRuleType(t *testing.T) {
-	durations := map[string]int{"01:40": 6000, "03:00": 10800, "240:00": 864000,
-		"04:00": 14400, "": 0, "bad": 0, "1:2": 3720}
-	for text, want := range durations {
+	for text, want := range map[string]int{"01:40": 6000, "03:00": 10800, "240:00": 864000,
+		"04:00": 14400, "": 0, "bad": 0, "1:2": 3720} {
 		if got := atCoderDuration(text); got != want {
 			t.Fatalf("atCoderDuration(%q) = %d, want %d", text, got, want)
 		}
 	}
-	rules := map[string]string{"abc488": "ABC", "ARC234": "ARC", "agc080": "AGC",
-		"ahc075": "AHC", "ycpc2026": "OTHER", "": "OTHER"}
-	for id, want := range rules {
+	for id, want := range map[string]string{"abc488": "ABC", "ARC234": "ARC", "agc080": "AGC",
+		"ahc075": "AHC", "ycpc2026": "OTHER", "": "OTHER"} {
 		if got := atCoderRuleType(id); got != want {
 			t.Fatalf("atCoderRuleType(%q) = %q, want %q", id, got, want)
 		}
@@ -207,21 +188,14 @@ func TestParseLeetCodeContests(t *testing.T) {
 		t.Fatalf("contests = %d, want 2", len(contests))
 	}
 	weekly := contests[0]
-	if weekly.PlatformContestID != "lc-9f31721547d1c8fa" || len(weekly.PlatformContestID) != 19 {
-		t.Fatalf("weekly id = %q, want lc-9f31721547d1c8fa", weekly.PlatformContestID)
-	}
-	if weekly.Title != "第 531 场周赛" || weekly.RuleType != "Weekly" ||
-		weekly.URL != "https://leetcode.cn/contest/weekly-contest-531/" ||
-		weekly.Source != "graphql" {
+	if weekly.PlatformContestID != "lc-9f31721547d1c8fa" || len(weekly.PlatformContestID) != 19 ||
+		weekly.Title != "第 531 场周赛" || weekly.RuleType != "Weekly" ||
+		weekly.URL != "https://leetcode.cn/contest/weekly-contest-531/" || weekly.Source != "graphql" ||
+		weekly.StartAt.Unix() != 1796524200 || weekly.EndAt.Sub(weekly.StartAt) != 5400*time.Second {
 		t.Fatalf("weekly = %+v", weekly)
 	}
-	if weekly.StartAt.Unix() != 1796524200 ||
-		weekly.EndAt.Sub(weekly.StartAt) != 5400*time.Second {
-		t.Fatalf("weekly time = %+v", weekly)
-	}
 	biweekly := contests[1]
-	if biweekly.PlatformContestID != "lc-dc24383f97069561" ||
-		biweekly.RuleType != "Biweekly" ||
+	if biweekly.PlatformContestID != "lc-dc24383f97069561" || biweekly.RuleType != "Biweekly" ||
 		biweekly.URL != "https://leetcode.cn/contest/biweekly-contest-197/" {
 		t.Fatalf("biweekly = %+v", biweekly)
 	}
@@ -232,8 +206,7 @@ func TestParseLeetCodeContests(t *testing.T) {
 	if err != nil || len(deduped) != 1 {
 		t.Fatalf("duplicate rows = %d (err=%v), want 1", len(deduped), err)
 	}
-	again, err := ParseLeetCodeContests(body)
-	if err != nil || !reflect.DeepEqual(contests, again) {
+	if again, err := ParseLeetCodeContests(body); err != nil || !reflect.DeepEqual(contests, again) {
 		t.Fatalf("same fixture must parse identically: err=%v", err)
 	}
 }
@@ -268,8 +241,7 @@ func TestFetchersUseInjectedHTTPDoer(t *testing.T) {
 			_, _ = w.Write(readFixture(t, "atcoder_contests.html"))
 		case "/graphql/":
 			if r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/json" {
-				t.Errorf("leetcode request method/content-type = %s/%q",
-					r.Method, r.Header.Get("Content-Type"))
+				t.Errorf("leetcode request method/content-type = %s/%q", r.Method, r.Header.Get("Content-Type"))
 			}
 			_, _ = w.Write(readFixture(t, "leetcode_upcoming.json"))
 		default:
@@ -282,7 +254,6 @@ func TestFetchersUseInjectedHTTPDoer(t *testing.T) {
 	cf := NewCodeforcesFetcher(server.Client(), server.URL, fixed)
 	at := NewAtCoderFetcher(server.Client(), server.URL, fixed)
 	lc := NewLeetCodeFetcher(server.Client(), server.URL)
-
 	if cf.Platform() != "CODEFORCES" || at.Platform() != "ATCODER" || lc.Platform() != "LEETCODE" {
 		t.Fatalf("platform names = %q/%q/%q", cf.Platform(), at.Platform(), lc.Platform())
 	}
@@ -293,8 +264,7 @@ func TestFetchersUseInjectedHTTPDoer(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s fetch: %v", name, err)
 		}
-		want := map[string]int{"codeforces": 3, "atcoder": 5, "leetcode": 2}[name]
-		if len(contests) != want {
+		if want := map[string]int{"codeforces": 3, "atcoder": 5, "leetcode": 2}[name]; len(contests) != want {
 			t.Fatalf("%s contests = %d, want %d", name, len(contests), want)
 		}
 	}

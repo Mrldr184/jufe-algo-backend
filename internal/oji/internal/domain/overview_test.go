@@ -60,7 +60,7 @@ func TestEffectiveAuthorizationStatusPriority(t *testing.T) {
 				t.Fatalf("EffectiveAuthorizationStatus = %q, want %q", got, tc.want)
 			}
 			if got := tc.auth.Syncable(overviewNow); got != (tc.want == domain.AuthStatusActive) {
-				t.Fatalf("Syncable = %v, want effective status ACTIVE=%v", got, tc.want == domain.AuthStatusActive)
+				t.Fatalf("Syncable = %v, want effective ACTIVE=%v", got, tc.want == domain.AuthStatusActive)
 			}
 		})
 	}
@@ -71,22 +71,18 @@ func TestSelectRepresentativeAuthorization(t *testing.T) {
 	live.ID = "live-old"
 	revokedAt := overviewNow.Add(-time.Minute)
 	newerRevoked := domain.PluginAuthorization{
-		ID: "revoked-new", Status: "REVOKED", RevokedAt: &revokedAt,
-		CreatedAt: overviewNow.Add(-time.Hour),
+		ID: "revoked-new", Status: "REVOKED", RevokedAt: &revokedAt, CreatedAt: overviewNow.Add(-time.Hour),
 	}
-	rep := domain.SelectRepresentativeAuthorization([]domain.PluginAuthorization{newerRevoked, live}, overviewNow)
-	if rep == nil || rep.ID != "live-old" {
+	if rep := domain.SelectRepresentativeAuthorization([]domain.PluginAuthorization{newerRevoked, live}, overviewNow); rep == nil || rep.ID != "live-old" {
 		t.Fatalf("representative = %+v, want live authorization even if older", rep)
 	}
 	pendingA := domain.PluginAuthorization{ID: "b", Status: "PENDING", CreatedAt: overviewNow.Add(-2 * time.Hour)}
 	pendingB := domain.PluginAuthorization{ID: "a", Status: "PENDING", CreatedAt: overviewNow.Add(-2 * time.Hour)}
-	rep = domain.SelectRepresentativeAuthorization([]domain.PluginAuthorization{pendingA, pendingB}, overviewNow)
-	if rep == nil || rep.ID != "b" {
+	if rep := domain.SelectRepresentativeAuthorization([]domain.PluginAuthorization{pendingA, pendingB}, overviewNow); rep == nil || rep.ID != "b" {
 		t.Fatalf("representative tie = %+v, want id DESC winner b", rep)
 	}
 	older := domain.PluginAuthorization{ID: "z", Status: "PENDING", CreatedAt: overviewNow.Add(-3 * time.Hour)}
-	rep = domain.SelectRepresentativeAuthorization([]domain.PluginAuthorization{older, pendingB}, overviewNow)
-	if rep == nil || rep.ID != "a" {
+	if rep := domain.SelectRepresentativeAuthorization([]domain.PluginAuthorization{older, pendingB}, overviewNow); rep == nil || rep.ID != "a" {
 		t.Fatalf("representative newest = %+v, want a", rep)
 	}
 	if got := domain.SelectRepresentativeAuthorization(nil, overviewNow); got != nil {
@@ -136,58 +132,39 @@ func TestProjectOverviewBindingStatesAndActions(t *testing.T) {
 		wantAuth    bool
 		wantActions []string
 	}{
-		{
-			name: "server unbound", platform: "CODEFORCES", wantState: domain.BindingUnbound,
-			wantActions: []string{domain.ActionBindAccount},
-		},
-		{
-			name: "server bound", platform: "CODEFORCES", facts: domain.OverviewFacts{Account: account},
+		{name: "server unbound", platform: "CODEFORCES", wantState: domain.BindingUnbound, wantActions: []string{domain.ActionBindAccount}},
+		{name: "server bound", platform: "CODEFORCES", facts: domain.OverviewFacts{Account: account},
 			wantBound: true, wantState: domain.BindingBound, wantAccount: true,
-			wantActions: []string{domain.ActionViewSync, domain.ActionRebindAccount, domain.ActionUnbind},
-		},
-		{
-			name: "plugin pure live authorization", platform: "ATCODER",
+			wantActions: []string{domain.ActionViewSync, domain.ActionRebindAccount, domain.ActionUnbind}},
+		{name: "plugin pure live authorization", platform: "ATCODER",
 			facts:     domain.OverviewFacts{Authorizations: []domain.PluginAuthorization{live}},
 			wantBound: true, wantState: domain.BindingBound, wantAuth: true,
-			wantActions: []string{domain.ActionViewSync, domain.ActionManageAuthorization, domain.ActionUnbind},
-		},
-		{
-			name: "plugin legacy account plus live authorization", platform: "LUOGU",
+			wantActions: []string{domain.ActionViewSync, domain.ActionManageAuthorization, domain.ActionUnbind}},
+		{name: "plugin legacy account plus live authorization", platform: "LUOGU",
 			facts:     domain.OverviewFacts{Account: account, Authorizations: []domain.PluginAuthorization{live}},
 			wantBound: true, wantState: domain.BindingBound, wantAccount: true, wantAuth: true,
-			wantActions: []string{domain.ActionViewSync, domain.ActionManageAuthorization, domain.ActionUnbind},
-		},
-		{
-			name: "plugin pending authorization", platform: "QOJ",
+			wantActions: []string{domain.ActionViewSync, domain.ActionManageAuthorization, domain.ActionUnbind}},
+		{name: "plugin pending authorization", platform: "QOJ",
 			facts:     domain.OverviewFacts{Authorizations: []domain.PluginAuthorization{pending}},
 			wantState: domain.BindingAuthPending, wantAuth: true,
-			wantActions: []string{domain.ActionManageAuthorization, domain.ActionPluginGuide, domain.ActionUnbind},
-		},
-		{
-			name: "plugin expired authorization", platform: "ATCODER",
+			wantActions: []string{domain.ActionManageAuthorization, domain.ActionPluginGuide, domain.ActionUnbind}},
+		{name: "plugin expired authorization", platform: "ATCODER",
 			facts:     domain.OverviewFacts{Authorizations: []domain.PluginAuthorization{expired}},
 			wantState: domain.BindingAuthExpired, wantAuth: true,
-			wantActions: []string{domain.ActionManageAuthorization, domain.ActionPluginGuide, domain.ActionUnbind},
-		},
-		{
-			name: "plugin revoked authorization with prior success shows history action", platform: "ATCODER",
+			wantActions: []string{domain.ActionManageAuthorization, domain.ActionPluginGuide, domain.ActionUnbind}},
+		{name: "plugin revoked authorization with prior success shows history action", platform: "ATCODER",
 			facts: domain.OverviewFacts{
 				Authorizations:  []domain.PluginAuthorization{revoked},
 				PluginSuccessAt: timePtr(overviewNow.Add(-2 * time.Hour)),
 			},
 			wantState: domain.BindingAuthRevoked, wantAuth: true,
-			wantActions: []string{domain.ActionViewSync, domain.ActionManageAuthorization, domain.ActionPluginGuide, domain.ActionUnbind},
-		},
-		{
-			name: "plugin legacy account only", platform: "LUOGU",
+			wantActions: []string{domain.ActionViewSync, domain.ActionManageAuthorization, domain.ActionPluginGuide, domain.ActionUnbind}},
+		{name: "plugin legacy account only", platform: "LUOGU",
 			facts:     domain.OverviewFacts{Account: account},
 			wantState: domain.BindingLegacyAccount, wantAccount: true,
-			wantActions: []string{domain.ActionPluginGuide, domain.ActionUnbind},
-		},
-		{
-			name: "plugin unbound", platform: "QOJ", wantState: domain.BindingUnbound,
-			wantActions: []string{domain.ActionPluginGuide},
-		},
+			wantActions: []string{domain.ActionPluginGuide, domain.ActionUnbind}},
+		{name: "plugin unbound", platform: "QOJ", wantState: domain.BindingUnbound,
+			wantActions: []string{domain.ActionPluginGuide}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -242,10 +219,13 @@ func TestProjectServerSyncOutcomes(t *testing.T) {
 	}{
 		{name: "S0 state running wins", state: &domain.SyncStateSummary{Status: "RUNNING"}, wantStatus: "RUNNING"},
 		{name: "S1 job queued", job: &domain.SyncJobSummary{Status: "QUEUED", CreatedAt: t1}, wantStatus: "QUEUED"},
-		{name: "S2 merged job state error has no code", state: &domain.SyncStateSummary{Status: "IDLE", LastFinishedAt: &t2, LastError: &message}, job: &domain.SyncJobSummary{Status: "FAILED", ErrorCode: &code, CreatedAt: t1, FinishedAt: &t1}, wantStatus: "FAILED", wantMsg: message},
+		{name: "S2 merged job state error has no code", state: &domain.SyncStateSummary{Status: "IDLE", LastFinishedAt: &t2, LastError: &message},
+			job: &domain.SyncJobSummary{Status: "FAILED", ErrorCode: &code, CreatedAt: t1, FinishedAt: &t1}, wantStatus: "FAILED", wantMsg: message},
 		{name: "S2 state newer success", state: &domain.SyncStateSummary{Status: "IDLE", LastFinishedAt: &t2}, success: &t2, wantStatus: "SUCCEEDED"},
-		{name: "S3 job failed carries code", job: &domain.SyncJobSummary{Status: "FAILED", ErrorCode: &code, ErrorMessage: &message, CreatedAt: t1, FinishedAt: &t2}, wantStatus: "FAILED", wantCode: code, wantMsg: message},
-		{name: "S3 job expired", job: &domain.SyncJobSummary{Status: "EXPIRED", ErrorCode: stringPtr("SYNC_JOB_EXPIRED"), CreatedAt: t1, FinishedAt: &t2}, wantStatus: "FAILED", wantCode: "SYNC_JOB_EXPIRED"},
+		{name: "S3 job failed carries code", job: &domain.SyncJobSummary{Status: "FAILED", ErrorCode: &code, ErrorMessage: &message, CreatedAt: t1, FinishedAt: &t2},
+			wantStatus: "FAILED", wantCode: code, wantMsg: message},
+		{name: "S3 job expired", job: &domain.SyncJobSummary{Status: "EXPIRED", ErrorCode: stringPtr("SYNC_JOB_EXPIRED"), CreatedAt: t1, FinishedAt: &t2},
+			wantStatus: "FAILED", wantCode: "SYNC_JOB_EXPIRED"},
 		{name: "S4 job succeeded", job: &domain.SyncJobSummary{Status: "SUCCEEDED", CreatedAt: t1, FinishedAt: &t2}, wantStatus: "SUCCEEDED"},
 		{name: "S5 state error without job", state: &domain.SyncStateSummary{Status: "IDLE", LastError: &message}, wantStatus: "FAILED", wantMsg: message},
 		{name: "S6 prior success", success: &t1, wantStatus: "SUCCEEDED"},
@@ -256,19 +236,12 @@ func TestProjectServerSyncOutcomes(t *testing.T) {
 			row := domain.ProjectOverviewPlatform(specFor(t, "CODEFORCES"), domain.OverviewFacts{
 				Account: account, State: tc.state, Job: tc.job, PluginSuccessAt: tc.success,
 			}, now)
-			if row.Sync.Status != tc.wantStatus {
-				t.Fatalf("status = %q, want %q", row.Sync.Status, tc.wantStatus)
+			if row.Sync.Status != tc.wantStatus || deref(row.FailureCode) != tc.wantCode || deref(row.FailureMessage) != tc.wantMsg {
+				t.Fatalf("sync = %s/%q/%q, want %s/%q/%q", row.Sync.Status, deref(row.FailureCode), deref(row.FailureMessage),
+					tc.wantStatus, tc.wantCode, tc.wantMsg)
 			}
-			if got := deref(row.FailureCode); got != tc.wantCode {
-				t.Fatalf("failure_code = %q, want %q", got, tc.wantCode)
-			}
-			if got := deref(row.FailureMessage); got != tc.wantMsg {
-				t.Fatalf("failure_message = %q, want %q", got, tc.wantMsg)
-			}
-			if tc.wantStatus == "RUNNING" || tc.wantStatus == "QUEUED" {
-				if row.Sync.LastFinishedAt != nil {
-					t.Fatalf("active status must not carry last_finished_at: %v", row.Sync.LastFinishedAt)
-				}
+			if (tc.wantStatus == "RUNNING" || tc.wantStatus == "QUEUED") && row.Sync.LastFinishedAt != nil {
+				t.Fatalf("active status must not carry last_finished_at: %v", row.Sync.LastFinishedAt)
 			}
 		})
 	}
@@ -289,8 +262,7 @@ func TestProjectPluginSyncOutcomes(t *testing.T) {
 	revokedAt := now.Add(-time.Hour)
 	revoked := live
 	revoked.RevokedAt = &revokedAt
-	activeSession := "ACTIVE"
-	terminatedSession := "TERMINATED"
+	activeSession, terminatedSession := "ACTIVE", "TERMINATED"
 	sessionExpiry := now.Add(20 * time.Minute)
 	started := now.Add(-2 * time.Minute)
 	finished := now.Add(-time.Minute)
@@ -328,11 +300,8 @@ func TestProjectPluginSyncOutcomes(t *testing.T) {
 				Authorizations: []domain.PluginAuthorization{tc.auth},
 				LatestRun:      run, PluginSuccessAt: tc.success, State: tc.state,
 			}, now)
-			if row.Sync.Status != tc.wantStatus {
-				t.Fatalf("status = %q, want %q", row.Sync.Status, tc.wantStatus)
-			}
-			if got := deref(row.FailureCode); got != tc.wantCode {
-				t.Fatalf("failure_code = %q, want %q", got, tc.wantCode)
+			if row.Sync.Status != tc.wantStatus || deref(row.FailureCode) != tc.wantCode {
+				t.Fatalf("sync = %s/%q, want %s/%q", row.Sync.Status, deref(row.FailureCode), tc.wantStatus, tc.wantCode)
 			}
 			if row.FailureMessage != nil || row.Sync.PendingFullSync || row.Sync.NeedsRebind {
 				t.Fatalf("plugin row leaked server-only fields: %+v", row)
@@ -378,7 +347,7 @@ func TestPluginRunLivenessFollowsOwningAuthorization(t *testing.T) {
 		t.Fatalf("representative authorization = %+v, want the newer live one", staleRun.Authorization)
 	}
 	if staleRun.Sync.Status != domain.OverviewSyncFailed || deref(staleRun.FailureCode) != domain.PluginFailureRevoked {
-		t.Fatalf("stale run sync = %s/%s, want FAILED/revoked (not RUNNING)", staleRun.Sync.Status, deref(staleRun.FailureCode))
+		t.Fatalf("stale run sync = %s/%s, want FAILED/revoked", staleRun.Sync.Status, deref(staleRun.FailureCode))
 	}
 
 	oldExpired := oldRevoked
