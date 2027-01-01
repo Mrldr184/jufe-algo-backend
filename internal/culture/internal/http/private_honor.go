@@ -8,9 +8,9 @@ import (
 
 	privateapi "jufe-algo/api/gen/go/private"
 	cultureapp "jufe-algo/internal/culture/app"
-	"jufe-algo/internal/platform/problem"
 
 	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/httpkit"
 )
 
 // GetCultureHonors implements GET /api/culture/honors.
@@ -20,13 +20,13 @@ func (h *PrivateHandler) GetCultureHonors(ctx context.Context, request privateap
 		return nil, err
 	}
 	_ = actor // every signed-in user may read the honor wall
-	limit, err := paginationLimit(request.Params.Limit)
+	limit, err := httpkit.DefaultLimits().ResolveOptionalDetail(request.Params.Limit, "limit 必须在 1..100。")
 	if err != nil {
 		return nil, err
 	}
 	var beforeAwardedOn *time.Time
 	var beforeID string
-	cursorParam := stringOrEmpty(request.Params.Cursor)
+	cursorParam := httpkit.StrOr(request.Params.Cursor)
 	if cursorParam != "" {
 		cursor, decodeErr := decodeHonorCursor(cursorParam)
 		if decodeErr != nil {
@@ -86,8 +86,8 @@ func (h *PrivateHandler) PostCultureHonor(ctx context.Context, request privateap
 	if err != nil {
 		return nil, err
 	}
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	body := request.Body
 	input := cultureapp.CreateHonorInput{
@@ -114,8 +114,8 @@ func (h *PrivateHandler) PatchCultureHonor(ctx context.Context, request privatea
 	if err != nil {
 		return nil, err
 	}
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	body := request.Body
 	input := cultureapp.UpdateHonorInput{

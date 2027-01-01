@@ -7,7 +7,7 @@ import (
 	privateapi "jufe-algo/api/gen/go/private"
 	contentapp "jufe-algo/internal/content/app"
 	"jufe-algo/internal/platform/authz"
-	"jufe-algo/internal/platform/problem"
+	"jufe-algo/internal/platform/httpkit"
 )
 
 // GetBulletins implements GET /api/bulletins (pinned-first keyset page).
@@ -35,7 +35,7 @@ func (h *PrivateHandler) GetBulletins(ctx context.Context, request privateapi.Ge
 	if err != nil {
 		return nil, err
 	}
-	links := h.links("/api/bulletins", url.Values{}, limit, currentCursor(request.Params.Cursor), next)
+	links := h.links("/api/bulletins", url.Values{}, limit, httpkit.StrOr(request.Params.Cursor), next)
 	items := make([]privateapi.BulletinListItem, 0, len(page.Items))
 	for _, bulletin := range page.Items {
 		items = append(items, toAPIBulletinListItem(bulletin))
@@ -48,8 +48,8 @@ func (h *PrivateHandler) GetBulletins(ctx context.Context, request privateapi.Ge
 
 // PostBulletin implements POST /api/bulletins (staff only; 201 + Location).
 func (h *PrivateHandler) PostBulletin(ctx context.Context, request privateapi.PostBulletinRequestObject) (privateapi.PostBulletinResponseObject, error) {
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	actor, err := authz.FromContext(ctx)
 	if err != nil {
@@ -87,8 +87,8 @@ func (h *PrivateHandler) GetBulletin(ctx context.Context, request privateapi.Get
 
 // PatchBulletin implements PATCH /api/bulletins/{id} (present means update).
 func (h *PrivateHandler) PatchBulletin(ctx context.Context, request privateapi.PatchBulletinRequestObject) (privateapi.PatchBulletinResponseObject, error) {
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	actor, err := authz.FromContext(ctx)
 	if err != nil {

@@ -45,13 +45,5 @@ type privateTeamOperations interface {
 	GetUserTeam(context.Context, privateapi.GetUserTeamRequestObject) (privateapi.GetUserTeamResponseObject, error)
 }
 
-// derefString unwraps an optional JSON string ("" when absent).
-func derefString(value *string) string {
-	if value == nil {
-		return ""
-	}
-	return *value
-}
-
 // Compile-time contract assertion (kept after the interface to keep the file readable).
 var _ privateTeamOperations = (*PrivateHandler)(nil)

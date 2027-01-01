@@ -27,7 +27,7 @@ type createTarget struct {
 
 // Create validates and queues one export job. The handler renders 202 + Location.
 func (s *Service) Create(ctx context.Context, actor authz.Principal, in domain.CreateInput) (View, error) {
-	callerID, err := actorID(actor)
+	callerID, err := actor.UserUUID()
 	if err != nil {
 		return View{}, err
 	}
@@ -59,7 +59,7 @@ func (s *Service) Create(ctx context.Context, actor authz.Principal, in domain.C
 // stored result id here instead of re-running Create: the replay creates no row,
 // yet the audit must still describe the request truthfully.
 func (s *Service) Replay(ctx context.Context, actor authz.Principal, jobID uuid.UUID) (View, error) {
-	callerID, err := actorID(actor)
+	callerID, err := actor.UserUUID()
 	if err != nil {
 		return View{}, err
 	}

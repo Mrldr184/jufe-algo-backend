@@ -19,6 +19,21 @@ import (
 // only for oversized bodies; 400/422 are for syntax/semantics).
 const MaxJSONBodyBytes int64 = 1 << 20 // 1 MiB
 
+// RequireBody rejects an absent request body with the shared 400
+// INVALID_ARGUMENT; the response detail is part of the HTTP contract.
+func RequireBody[T any](body *T) error {
+	return RequireBodyDetail(body, "请求体缺失。")
+}
+
+// RequireBodyDetail is RequireBody with an explicit detail for endpoints whose
+// contract wording differs from the shared message.
+func RequireBodyDetail[T any](body *T, detail string) error {
+	if body == nil {
+		return problem.ErrInvalid(detail)
+	}
+	return nil
+}
+
 // ParseJSON strictly decodes the request body into dst:
 //   - caps the body at MaxJSONBodyBytes (413 PAYLOAD_TOO_LARGE),
 //   - rejects unknown fields (400 INVALID_ARGUMENT),

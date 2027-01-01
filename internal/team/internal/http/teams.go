@@ -4,10 +4,9 @@ import (
 	"context"
 
 	privateapi "jufe-algo/api/gen/go/private"
-	"jufe-algo/internal/platform/problem"
-	teamapp "jufe-algo/internal/team/app"
-
 	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/httpkit"
+	teamapp "jufe-algo/internal/team/app"
 )
 
 // GetTeams implements GET /api/teams (keyset, keyword/status filters).
@@ -16,7 +15,7 @@ func (h *PrivateHandler) GetTeams(ctx context.Context, request privateapi.GetTea
 	if err != nil {
 		return nil, err
 	}
-	limit, err := requestLimit(request.Params.Limit)
+	limit, err := httpkit.DefaultLimits().ResolveOptionalDetail(request.Params.Limit, "limit 必须在 1..100 之间。")
 	if err != nil {
 		return nil, err
 	}
@@ -42,12 +41,15 @@ func (h *PrivateHandler) GetTeams(ctx context.Context, request privateapi.GetTea
 		}
 		items = append(items, item)
 	}
-	first := teamsPageURL(request.Params, nil)
-	// Forward-only keyset: prev stays null; last is the empty string (unknown).
-	out := privateapi.TeamsPage{Items: items, Self: teamsPageURL(request.Params, request.Params.Cursor), First: first}
+	cursors := httpkit.PageCursors{Current: httpkit.StrOr(request.Params.Cursor)}
 	if page.HasMore && page.NextCursor != "" {
-		next := teamsPageURL(request.Params, &page.NextCursor)
-		out.Next = &next
+		cursors.Next = page.NextCursor
+	}
+	// Forward-only keyset: prev stays null; last is the empty string (unknown).
+	links := httpkit.BuildLinks(teamsBaseURL(request.Params), limit, cursors)
+	out := privateapi.TeamsPage{
+		Items: items, Self: links.Self, First: links.First,
+		Prev: links.Prev, Next: links.Next, Last: links.Last,
 	}
 	return privateapi.GetTeams200JSONResponse(out), nil
 }
@@ -58,11 +60,11 @@ func (h *PrivateHandler) PostTeam(ctx context.Context, request privateapi.PostTe
 	if err != nil {
 		return nil, err
 	}
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	created, err := h.service.CreateTeam(ctx, actor, teamapp.CreateTeamInput{
-		Name: request.Body.Name, Intro: derefString(request.Body.Intro),
+		Name: request.Body.Name, Intro: httpkit.StrOr(request.Body.Intro),
 	})
 	if err != nil {
 		return nil, mapError(err)
@@ -96,8 +98,8 @@ func (h *PrivateHandler) PatchTeam(ctx context.Context, request privateapi.Patch
 	if err != nil {
 		return nil, err
 	}
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	if _, err := h.service.UpdateTeam(ctx, actor, request.Id.String(), teamapp.UpdateTeamInput{
 		Name: request.Body.Name, Intro: request.Body.Intro, Announcement: request.Body.Announcement,
@@ -117,8 +119,8 @@ func (h *PrivateHandler) PostTeamDisband(ctx context.Context, request privateapi
 	if err != nil {
 		return nil, err
 	}
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	if _, err := h.service.Disband(ctx, actor, request.Id.String(), request.Body.ConfirmName); err != nil {
 		return nil, mapError(err)
@@ -177,8 +179,8 @@ func (h *PrivateHandler) PostTeamOwnershipTransfer(ctx context.Context, request 
 	if err != nil {
 		return nil, err
 	}
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	teamID := request.Body.TeamId.String()
 	if _, err := h.service.TransferOwnership(ctx, actor, teamID, request.Body.ToUserId.String()); err != nil {

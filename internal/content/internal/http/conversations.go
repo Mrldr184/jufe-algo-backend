@@ -7,7 +7,7 @@ import (
 	privateapi "jufe-algo/api/gen/go/private"
 	contentapp "jufe-algo/internal/content/app"
 	"jufe-algo/internal/platform/authz"
-	"jufe-algo/internal/platform/problem"
+	"jufe-algo/internal/platform/httpkit"
 )
 
 // GetConversations implements GET /api/conversations (my conversations only).
@@ -32,7 +32,7 @@ func (h *PrivateHandler) GetConversations(ctx context.Context, request privateap
 	if err != nil {
 		return nil, err
 	}
-	links := h.links("/api/conversations", url.Values{}, limit, currentCursor(request.Params.Cursor), next)
+	links := h.links("/api/conversations", url.Values{}, limit, httpkit.StrOr(request.Params.Cursor), next)
 	items := make([]privateapi.ConversationSummary, 0, len(page.Items))
 	for _, summary := range page.Items {
 		items = append(items, toAPIConversationSummary(summary))
@@ -53,8 +53,8 @@ func (h *PrivateHandler) nextConversationCursor(next *contentapp.ConversationCur
 
 // PostConversation implements POST /api/conversations (get-or-create).
 func (h *PrivateHandler) PostConversation(ctx context.Context, request privateapi.PostConversationRequestObject) (privateapi.PostConversationResponseObject, error) {
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	actor, err := authz.FromContext(ctx)
 	if err != nil {
@@ -113,7 +113,7 @@ func (h *PrivateHandler) GetConversationMessages(ctx context.Context, request pr
 		return nil, err
 	}
 	path := "/api/conversations/" + request.Id.String() + "/messages"
-	links := h.links(path, url.Values{}, limit, currentCursor(request.Params.Cursor), next)
+	links := h.links(path, url.Values{}, limit, httpkit.StrOr(request.Params.Cursor), next)
 	items := make([]privateapi.Message, 0, len(page.Items))
 	for _, message := range page.Items {
 		items = append(items, toAPIMessage(message))
@@ -134,8 +134,8 @@ func (h *PrivateHandler) nextMessageCursor(next *contentapp.MessageCursor) (stri
 
 // PostConversationMessage implements POST /api/conversations/{id}/messages.
 func (h *PrivateHandler) PostConversationMessage(ctx context.Context, request privateapi.PostConversationMessageRequestObject) (privateapi.PostConversationMessageResponseObject, error) {
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	actor, err := authz.FromContext(ctx)
 	if err != nil {

@@ -52,7 +52,6 @@ func rankingValues(query app.RankingQuery) url.Values {
 	values := url.Values{}
 	values.Set("scope", scopeOf(query))
 	values.Set("period", periodOf(query))
-	values.Set("limit", strconv.Itoa(query.Limit))
 	if query.ScopeID != "" {
 		values.Set("scope_id", query.ScopeID)
 	}
@@ -61,7 +60,8 @@ func rankingValues(query app.RankingQuery) url.Values {
 
 // rankingPath is the first page of the same filters.
 func rankingPath(query app.RankingQuery) string {
-	return "/api/rankings?" + rankingValues(query).Encode()
+	base := &url.URL{Path: "/api/rankings", RawQuery: rankingValues(query).Encode()}
+	return httpkit.LinkFor(base, query.Limit, "")
 }
 
 // rankingFirstPath mirrors rankingPath: both are the unpaginated entry point.
@@ -69,9 +69,8 @@ func rankingFirstPath(query app.RankingQuery) string { return rankingPath(query)
 
 // rankingPageUrl renders one cursor as a page link.
 func rankingPageUrl(query app.RankingQuery, cursor string) string {
-	values := rankingValues(query)
-	values.Set("cursor", cursor)
-	return "/api/rankings?" + values.Encode()
+	base := &url.URL{Path: "/api/rankings", RawQuery: rankingValues(query).Encode()}
+	return httpkit.LinkFor(base, query.Limit, cursor)
 }
 
 // rankingSelfPath echoes the request as sent, cursor included.

@@ -8,7 +8,6 @@ package http
 import (
 	"context"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -152,8 +151,8 @@ func (h *Handler) PostProblemsResolve(ctx context.Context, request privateapi.Po
 	if _, err := requestPrincipal(ctx); err != nil {
 		return nil, err
 	}
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	text := ""
 	if request.Body.Text != nil {
@@ -192,12 +191,11 @@ func submissionQuery(principal app.Principal, params privateapi.GetSubmissionsPa
 		query.ContestID = *params.ContestId
 	}
 	query.From, query.To = params.From, params.To
-	if params.Limit != nil {
-		if *params.Limit < 1 || *params.Limit > 100 {
-			return app.SubmissionQuery{}, problem.ErrInvalid("limit 必须在 1..100 之间。")
-		}
-		query.Limit = *params.Limit
+	limit, err := httpkit.DefaultLimits().ResolveOptionalDetail(params.Limit, "limit 必须在 1..100 之间。")
+	if err != nil {
+		return app.SubmissionQuery{}, err
 	}
+	query.Limit = limit
 	if params.Cursor != nil && *params.Cursor != "" {
 		cursor, err := httpkit.DecodeCursor(*params.Cursor, now)
 		if err != nil {
@@ -242,7 +240,6 @@ func submissionNextLink(query app.SubmissionQuery, last app.Submission, now time
 // (user_id, platform, verdict, contest_id, from, to) and the effective limit.
 func submissionPageURL(query app.SubmissionQuery, cursor string) string {
 	values := url.Values{}
-	values.Set("limit", strconv.Itoa(query.Limit))
 	if query.UserID != "" {
 		values.Set("user_id", query.UserID)
 	}
@@ -261,10 +258,8 @@ func submissionPageURL(query app.SubmissionQuery, cursor string) string {
 	if query.To != nil {
 		values.Set("to", query.To.UTC().Format(time.RFC3339Nano))
 	}
-	if cursor != "" {
-		values.Set("cursor", cursor)
-	}
-	return "/api/submissions?" + values.Encode()
+	base := &url.URL{Path: "/api/submissions", RawQuery: values.Encode()}
+	return httpkit.LinkFor(base, query.Limit, cursor)
 }
 
 // mapping helpers

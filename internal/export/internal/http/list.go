@@ -28,7 +28,7 @@ func (h *PrivateHandler) GetExportJobs(ctx context.Context, request requestGetEx
 	if err != nil {
 		return nil, err
 	}
-	before, err := h.decodeCursor(stringValue(request.Params.Cursor))
+	before, err := h.decodeCursor(httpkit.StrOr(request.Params.Cursor))
 	if err != nil {
 		return nil, err
 	}
@@ -41,7 +41,7 @@ func (h *PrivateHandler) GetExportJobs(ctx context.Context, request requestGetEx
 		body.Items = append(body.Items, toExportJob(view))
 	}
 	self := exportJobsPath + "?limit=" + strconv.Itoa(limit)
-	if raw := stringValue(request.Params.Cursor); raw != "" {
+	if raw := httpkit.StrOr(request.Params.Cursor); raw != "" {
 		self += "&cursor=" + url.QueryEscape(raw)
 	}
 	body.First = exportJobsPath + "?limit=" + strconv.Itoa(limit)
@@ -93,20 +93,4 @@ func (h *PrivateHandler) decodeCursor(raw string) (*app.Cursor, error) {
 		return nil, problem.ErrInvalid("参数 cursor 不合法。")
 	}
 	return &app.Cursor{CreatedAt: createdAt, ID: id}, nil
-}
-
-// intValue dereferences an optional int parameter.
-func intValue(value *int) int {
-	if value == nil {
-		return 0
-	}
-	return *value
-}
-
-// stringValue dereferences an optional string parameter.
-func stringValue(value *string) string {
-	if value == nil {
-		return ""
-	}
-	return *value
 }

@@ -30,9 +30,9 @@ func (h *PrivateHandler) PostExportJob(ctx context.Context, request requestPostE
 	if err != nil {
 		return nil, err
 	}
-	userID, err := uuid.Parse(actor.UserID)
+	userID, err := actor.UserUUID()
 	if err != nil {
-		return nil, problem.ErrUnauthenticated("请先登录。")
+		return nil, err
 	}
 	in, err := parseCreateInput(request.Body)
 	if err != nil {

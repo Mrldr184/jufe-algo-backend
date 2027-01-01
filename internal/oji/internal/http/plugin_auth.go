@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	privateapi "jufe-algo/api/gen/go/private"
 	publicapi "jufe-algo/api/gen/go/public"
@@ -26,6 +25,7 @@ import (
 	"jufe-algo/internal/oji/internal/domain"
 	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/clock"
+	"jufe-algo/internal/platform/httpkit"
 )
 
 // PluginAuthUseCase is the narrow plugin surface this adapter needs.
@@ -65,13 +65,13 @@ func (h *PluginAuthHandler) PostPluginAuthorization(ctx context.Context,
 	if err != nil {
 		return nil, err
 	}
-	if request.Body == nil {
-		return nil, errMissingBody
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	grant, err := h.auth.CreateGrant(ctx, actor,
 		string(request.Body.Platform), request.Body.CodeChallenge,
-		derefString(request.Body.ClientKind), derefString(request.Body.ClientVersion),
-		derefString(request.Body.RiskVersion))
+		httpkit.StrOr(request.Body.ClientKind), httpkit.StrOr(request.Body.ClientVersion),
+		httpkit.StrOr(request.Body.RiskVersion))
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +79,7 @@ func (h *PluginAuthHandler) PostPluginAuthorization(ctx context.Context,
 	location := "/api/plugin-authorizations/" + grant.Authorization.ID
 	return privateapi.PostPluginAuthorization201JSONResponse{
 		Body: privateapi.PluginAuthorizationGrant{
-			Id:                 openapi_types.UUID(mustUUID(grant.Authorization.ID)),
+			Id:                 httpkit.MustUUID(grant.Authorization.ID),
 			Platform:           privateapi.PluginPlatform(grant.Authorization.Platform),
 			AuthorizationUrl:   grant.AuthorizationURL,
 			ClaimCode:          &claimCode,
@@ -128,8 +128,8 @@ func (h *PluginAuthHandler) DeletePluginAuthorization(ctx context.Context,
 // claim code), so the handler must not call principal().
 func (h *PluginAuthHandler) PostPluginClaim(ctx context.Context,
 	request publicapi.PostPluginClaimRequestObject) (publicapi.PostPluginClaimResponseObject, error) {
-	if request.Body == nil {
-		return nil, errMissingBody
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	result, err := h.auth.Claim(ctx, request.Body.ClaimCode)
 	if err != nil {
@@ -147,8 +147,8 @@ func (h *PluginAuthHandler) PostPluginClaim(ctx context.Context,
 // PostPluginToken verifies PKCE and issues the device token (no session required).
 func (h *PluginAuthHandler) PostPluginToken(ctx context.Context,
 	request publicapi.PostPluginTokenRequestObject) (publicapi.PostPluginTokenResponseObject, error) {
-	if request.Body == nil {
-		return nil, errMissingBody
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	result, err := h.auth.Exchange(ctx, app.TokenRequest{
 		Code:          request.Body.Code,
@@ -174,7 +174,7 @@ func (h *PluginAuthHandler) PostPluginToken(ctx context.Context,
 func pluginAuthorizationJSON(row app.PluginAuthorization, now time.Time) privateapi.PluginAuthorization {
 	createdAt := row.CreatedAt
 	return privateapi.PluginAuthorization{
-		Id:              openapi_types.UUID(mustUUID(row.ID)),
+		Id:              httpkit.MustUUID(row.ID),
 		Platform:        privateapi.PluginPlatform(row.Platform),
 		Status:          privateapi.PluginAuthorizationStatus(row.Status),
 		EffectiveStatus: privateapi.PluginAuthorizationEffectiveStatus(domain.EffectiveAuthorizationStatus(row, now)),
@@ -187,14 +187,6 @@ func pluginAuthorizationJSON(row app.PluginAuthorization, now time.Time) private
 		RevokedAt:       row.RevokedAt,
 		CreatedAt:       &createdAt,
 	}
-}
-
-// derefString normalizes an optional request field to the service's string form.
-func derefString(value *string) string {
-	if value == nil {
-		return ""
-	}
-	return *value
 }
 
 // timeValue flattens the optional expiry the service always sets for a fresh grant.

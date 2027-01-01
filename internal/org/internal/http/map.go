@@ -83,13 +83,6 @@ func mapDomainError(err error) error {
 	return orgapp.AsProblem(err)
 }
 
-func derefString(value *string) string {
-	if value == nil {
-		return ""
-	}
-	return strings.TrimSpace(*value)
-}
-
 func firstNonEmpty(value *string, fallback string) string {
 	if value == nil || strings.TrimSpace(*value) == "" {
 		return fallback

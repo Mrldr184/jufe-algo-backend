@@ -34,11 +34,3 @@ func mapError(err error) error {
 func (h *PrivateHandler) limit(raw *int) (int, error) {
 	return httpkit.DefaultLimits().ResolveOptional(raw)
 }
-
-// currentCursor dereferences an optional opaque cursor.
-func currentCursor(raw *string) string {
-	if raw == nil {
-		return ""
-	}
-	return *raw
-}

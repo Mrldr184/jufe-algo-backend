@@ -8,6 +8,7 @@ import (
 	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/oji/app"
 	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/httpkit"
 )
 
 // BindingUseCase is the narrow binding surface this adapter needs.
@@ -39,8 +40,8 @@ func (h *BindingHandler) PostOJAccount(ctx context.Context,
 	if err != nil {
 		return nil, err
 	}
-	if request.Body == nil {
-		return nil, errMissingBody
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	view, err := h.bindings.Create(ctx, actor, string(request.Body.Platform), request.Body.Username)
 	if err != nil {
@@ -78,8 +79,8 @@ func (h *BindingHandler) PatchOJAccount(ctx context.Context,
 	if err != nil {
 		return nil, err
 	}
-	if request.Body == nil {
-		return nil, errMissingBody
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	view, err := h.bindings.Rebind(ctx, actor, request.Id.String(), request.Body.Username)
 	if err != nil {

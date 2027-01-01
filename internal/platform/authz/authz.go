@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"sort"
 
+	"github.com/google/uuid"
+
 	"jufe-algo/internal/platform/problem"
 )
 
@@ -35,6 +37,16 @@ type Principal struct {
 	// stay readable after the user row is renamed or deleted. No policy reads it, so
 	// the zero value is valid (tests, system callers, unresolved identities).
 	Name string
+}
+
+// UserUUID parses the principal's user id. A malformed id is treated like an
+// anonymous caller (401) so use cases never run on a broken principal.
+func (p Principal) UserUUID() (uuid.UUID, error) {
+	id, err := uuid.Parse(p.UserID)
+	if err != nil {
+		return uuid.Nil, problem.ErrUnauthenticated("请先登录。")
+	}
+	return id, nil
 }
 
 // Attrs are the resource facts a constraint needs. Zero value means "none".

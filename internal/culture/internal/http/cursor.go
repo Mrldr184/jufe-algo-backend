@@ -9,7 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
-	privateapi "jufe-algo/api/gen/go/private"
+	"jufe-algo/internal/platform/httpkit"
 	"jufe-algo/internal/platform/problem"
 )
 
@@ -109,26 +109,6 @@ func dateOnly(value time.Time) time.Time {
 	return time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
 }
 
-// paginationLimit clamps the contract limit (1..100, default 20).
-func paginationLimit(raw *privateapi.Limit) (int, error) {
-	if raw == nil {
-		return 20, nil
-	}
-	limit := int(*raw)
-	if limit < 1 || limit > 100 {
-		return 0, problem.ErrInvalid("limit 必须在 1..100。")
-	}
-	return limit, nil
-}
-
-// stringOrEmpty dereferences an optional generated string.
-func stringOrEmpty(value *string) string {
-	if value == nil {
-		return ""
-	}
-	return *value
-}
-
 // articleListURL rebuilds the current filter query for page links.
 //
 // Every filter that changes the result set must be echoed back (self/first/next),
@@ -136,7 +116,6 @@ func stringOrEmpty(value *string) string {
 // into the unfiltered list.
 func articleListURL(limit int, status, category, favorited string, pinned *bool, cursor string) string {
 	query := url.Values{}
-	query.Set("limit", strconv.Itoa(limit))
 	if status != "" {
 		query.Set("status", status)
 	}
@@ -149,28 +128,16 @@ func articleListURL(limit int, status, category, favorited string, pinned *bool,
 	if pinned != nil {
 		query.Set("pinned", strconv.FormatBool(*pinned))
 	}
-	if cursor != "" {
-		query.Set("cursor", cursor)
-	}
-	return "/api/culture/articles?" + query.Encode()
+	base := &url.URL{Path: "/api/culture/articles", RawQuery: query.Encode()}
+	return httpkit.LinkFor(base, limit, cursor)
 }
 
 // assetListURL rebuilds the page links for the caller's asset list.
 func assetListURL(limit int, cursor string) string {
-	query := url.Values{}
-	query.Set("limit", strconv.Itoa(limit))
-	if cursor != "" {
-		query.Set("cursor", cursor)
-	}
-	return "/api/culture/assets?" + query.Encode()
+	return httpkit.LinkFor(&url.URL{Path: "/api/culture/assets"}, limit, cursor)
 }
 
 // honorListURL rebuilds the page links for the honor wall.
 func honorListURL(limit int, cursor string) string {
-	query := url.Values{}
-	query.Set("limit", strconv.Itoa(limit))
-	if cursor != "" {
-		query.Set("cursor", cursor)
-	}
-	return "/api/culture/honors?" + query.Encode()
+	return httpkit.LinkFor(&url.URL{Path: "/api/culture/honors"}, limit, cursor)
 }

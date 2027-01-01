@@ -207,11 +207,3 @@ func (h *PrivateHandler) decodeLogCursor(raw string) (time.Time, uuid.UUID, erro
 	}
 	return createdAt, id, nil
 }
-
-// currentCursor dereferences an optional opaque cursor.
-func currentCursor(raw *string) string {
-	if raw == nil {
-		return ""
-	}
-	return *raw
-}

@@ -13,13 +13,14 @@ import (
 	privateapi "jufe-algo/api/gen/go/private"
 	orgapp "jufe-algo/internal/org/app"
 	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/httpkit"
 	"jufe-algo/internal/platform/problem"
 )
 
 // PostClassMerge implements POST /api/class-merges.
 func (h *PrivateHandler) PostClassMerge(ctx context.Context, request privateapi.PostClassMergeRequestObject) (privateapi.PostClassMergeResponseObject, error) {
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	actor, err := h.authorize(ctx, authz.ClassesWrite)
 	if err != nil {
@@ -51,7 +52,7 @@ func (h *PrivateHandler) GetClasses(ctx context.Context, request privateapi.GetC
 	if _, err := h.authorize(ctx, authz.ClassesRead); err != nil {
 		return nil, err
 	}
-	limit, err := paginationLimit(request.Params.Limit)
+	limit, err := httpkit.DefaultLimits().ResolveOptionalDetail(request.Params.Limit, "limit 必须在 1..100。")
 	if err != nil {
 		return nil, err
 	}
@@ -95,8 +96,8 @@ func (h *PrivateHandler) GetClasses(ctx context.Context, request privateapi.GetC
 
 // PostClass implements POST /api/classes.
 func (h *PrivateHandler) PostClass(ctx context.Context, request privateapi.PostClassRequestObject) (privateapi.PostClassResponseObject, error) {
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	actor, err := h.authorize(ctx, authz.ClassesWrite)
 	if err != nil {
@@ -104,7 +105,7 @@ func (h *PrivateHandler) PostClass(ctx context.Context, request privateapi.PostC
 	}
 	class, err := h.classes.Create(ctx, actor, orgapp.CreateClassInput{
 		Type: string(request.Body.Type), Name: request.Body.Name,
-		College: derefString(request.Body.College), Major: derefString(request.Body.Major),
+		College: httpkit.TrimmedStrOr(request.Body.College), Major: httpkit.TrimmedStrOr(request.Body.Major),
 	})
 	if err != nil {
 		return nil, mapDomainError(err)
@@ -142,8 +143,8 @@ func (h *PrivateHandler) GetClass(ctx context.Context, request privateapi.GetCla
 
 // PatchClass implements PATCH /api/classes/{id}.
 func (h *PrivateHandler) PatchClass(ctx context.Context, request privateapi.PatchClassRequestObject) (privateapi.PatchClassResponseObject, error) {
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	actor, err := h.authorize(ctx, authz.ClassesWrite)
 	if err != nil {
@@ -180,7 +181,7 @@ func (h *PrivateHandler) GetClassMembers(ctx context.Context, request privateapi
 		return nil, err
 	}
 	sort.Strings(memberIDs)
-	limit, err := paginationLimit(request.Params.Limit)
+	limit, err := httpkit.DefaultLimits().ResolveOptionalDetail(request.Params.Limit, "limit 必须在 1..100。")
 	if err != nil {
 		return nil, err
 	}

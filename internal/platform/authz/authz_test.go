@@ -79,6 +79,23 @@ func TestMatrixSpotChecks(t *testing.T) {
 	}
 }
 
+// TestPrincipalUserUUID pins the malformed-id branch to the login 401.
+func TestPrincipalUserUUID(t *testing.T) {
+	id := "0192f0c4-7a3b-7c4d-8e9f-000000000001"
+	parsed, err := authz.Principal{UserID: id}.UserUUID()
+	if err != nil || parsed.String() != id {
+		t.Fatalf("valid principal = %s (%v), want %s", parsed, err, id)
+	}
+	for _, raw := range []string{"", "not-a-uuid"} {
+		_, err := authz.Principal{UserID: raw, Role: authz.RoleStudent}.UserUUID()
+		boundary := problem.AsError(err)
+		if boundary == nil || boundary.Status != 401 || boundary.Code != problem.Unauthenticated ||
+			boundary.Detail != "请先登录。" {
+			t.Fatalf("UserID %q error = %+v, want 401/UNAUTHENTICATED/请先登录。", raw, boundary)
+		}
+	}
+}
+
 // TestAuthorizeRequiresPrincipal covers the unauthenticated branch.
 func TestAuthorizeRequiresPrincipal(t *testing.T) {
 	err := authz.Authorize(authz.Principal{}, authz.StatisticsRead, authz.Attrs{})

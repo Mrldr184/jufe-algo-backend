@@ -13,21 +13,10 @@ import (
 	"jufe-algo/internal/platform/problem"
 )
 
-// actorID parses the caller id carried by the shared principal. A malformed id
-// is treated like an anonymous caller, preserving the old 401 before any use case
-// work starts.
-func actorID(actor authz.Principal) (uuid.UUID, error) {
-	id, err := uuid.Parse(actor.UserID)
-	if err != nil {
-		return uuid.Nil, problem.ErrUnauthenticated("请先登录。")
-	}
-	return id, nil
-}
-
 // ValidateActor rejects a malformed caller id with the same 401 as the use
 // cases, so read handlers fail before parameter validation or any query.
 func ValidateActor(actor authz.Principal) error {
-	_, err := actorID(actor)
+	_, err := actor.UserUUID()
 	return err
 }
 

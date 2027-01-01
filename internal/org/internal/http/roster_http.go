@@ -13,7 +13,6 @@ import (
 	orgapp "jufe-algo/internal/org/app"
 	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/httpkit"
-	"jufe-algo/internal/platform/problem"
 )
 
 // GetRosterImports implements GET /api/roster-imports (keyset, newest first).
@@ -21,7 +20,7 @@ func (h *PrivateHandler) GetRosterImports(ctx context.Context, request privateap
 	if _, err := h.authorize(ctx, authz.RosterRead); err != nil {
 		return nil, err
 	}
-	limit, err := paginationLimit(request.Params.Limit)
+	limit, err := httpkit.DefaultLimits().ResolveOptionalDetail(request.Params.Limit, "limit 必须在 1..100。")
 	if err != nil {
 		return nil, err
 	}
@@ -71,8 +70,8 @@ func (h *PrivateHandler) GetRosterImports(ctx context.Context, request privateap
 
 // PostRosterImport implements POST /api/roster-imports (multipart upload).
 func (h *PrivateHandler) PostRosterImport(ctx context.Context, request privateapi.PostRosterImportRequestObject) (privateapi.PostRosterImportResponseObject, error) {
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	actor, err := h.authorize(ctx, authz.RosterWrite)
 	if err != nil {

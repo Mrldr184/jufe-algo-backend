@@ -37,7 +37,7 @@ type BulletinPage struct {
 
 // CreateBulletin publishes an announcement (staff only, 《文化与公告》 #1).
 func (s *Service) CreateBulletin(ctx context.Context, actor authz.Principal, in CreateBulletinInput) (domain.Bulletin, error) {
-	callerID, err := actorID(actor)
+	callerID, err := actor.UserUUID()
 	if err != nil {
 		return domain.Bulletin{}, err
 	}
@@ -70,7 +70,7 @@ func (s *Service) CreateBulletin(ctx context.Context, actor authz.Principal, in 
 
 // UpdateBulletin applies the present fields of the patch (staff only).
 func (s *Service) UpdateBulletin(ctx context.Context, actor authz.Principal, id uuid.UUID, patch BulletinPatch) (domain.Bulletin, error) {
-	if _, err := actorID(actor); err != nil {
+	if _, err := actor.UserUUID(); err != nil {
 		return domain.Bulletin{}, err
 	}
 	if err := s.authorize(actor, authz.BulletinWrite); err != nil {
@@ -107,7 +107,7 @@ func (s *Service) UpdateBulletin(ctx context.Context, actor authz.Principal, id 
 
 // DeleteBulletin physically removes an announcement; a repeat delete is 404.
 func (s *Service) DeleteBulletin(ctx context.Context, actor authz.Principal, id uuid.UUID) error {
-	if _, err := actorID(actor); err != nil {
+	if _, err := actor.UserUUID(); err != nil {
 		return err
 	}
 	if err := s.authorize(actor, authz.BulletinWrite); err != nil {

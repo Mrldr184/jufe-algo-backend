@@ -55,7 +55,7 @@ type UnreadCounts struct {
 // CreateBroadcast stores the broadcast and enqueues fan-out in one transaction
 // (202 semantics; openapi PostBroadcast).
 func (s *Service) CreateBroadcast(ctx context.Context, actor authz.Principal, in CreateBroadcastInput) (domain.Broadcast, error) {
-	callerID, err := actorID(actor)
+	callerID, err := actor.UserUUID()
 	if err != nil {
 		return domain.Broadcast{}, err
 	}
@@ -99,7 +99,7 @@ func (s *Service) CreateBroadcast(ctx context.Context, actor authz.Principal, in
 // ListBroadcasts renders the message center: received (default) or sent.
 func (s *Service) ListBroadcasts(ctx context.Context, actor authz.Principal, scope string,
 	before *BroadcastCursor, limit int) (BroadcastPage, error) {
-	callerID, err := actorID(actor)
+	callerID, err := actor.UserUUID()
 	if err != nil {
 		return BroadcastPage{}, err
 	}
@@ -162,7 +162,7 @@ func (s *Service) listSentBroadcasts(ctx context.Context, authorID uuid.UUID,
 // MarkBroadcastRead sets my delivery read time; an already-read delivery returns
 // its original read_at (idempotent, openapi).
 func (s *Service) MarkBroadcastRead(ctx context.Context, actor authz.Principal, broadcastID uuid.UUID) (BroadcastReadResult, error) {
-	callerID, err := actorID(actor)
+	callerID, err := actor.UserUUID()
 	if err != nil {
 		return BroadcastReadResult{}, err
 	}
@@ -189,7 +189,7 @@ func (s *Service) MarkBroadcastRead(ctx context.Context, actor authz.Principal, 
 
 // UnreadCounts returns the real-time badge counters (messages + broadcasts).
 func (s *Service) UnreadCounts(ctx context.Context, actor authz.Principal) (UnreadCounts, error) {
-	callerID, err := actorID(actor)
+	callerID, err := actor.UserUUID()
 	if err != nil {
 		return UnreadCounts{}, err
 	}

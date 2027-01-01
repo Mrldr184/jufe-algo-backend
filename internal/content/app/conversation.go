@@ -47,7 +47,7 @@ type MessagePage struct {
 
 // ListConversations returns the caller's conversations, newest activity first.
 func (s *Service) ListConversations(ctx context.Context, actor authz.Principal, before *ConversationCursor, limit int) (ConversationPage, error) {
-	userID, err := actorID(actor)
+	userID, err := actor.UserUUID()
 	if err != nil {
 		return ConversationPage{}, err
 	}
@@ -96,7 +96,7 @@ func (s *Service) ListConversations(ctx context.Context, actor authz.Principal, 
 
 // OpenConversation is the get-or-create pair use case (《文化与公告》 #2).
 func (s *Service) OpenConversation(ctx context.Context, actor authz.Principal, peerID uuid.UUID) (OpenConversationResult, error) {
-	callerID, err := actorID(actor)
+	callerID, err := actor.UserUUID()
 	if err != nil {
 		return OpenConversationResult{}, err
 	}
@@ -158,7 +158,7 @@ func (s *Service) buildSummary(ctx context.Context, conv domain.Conversation,
 // ListMessages returns one conversation's messages; outsiders get 404.
 func (s *Service) ListMessages(ctx context.Context, actor authz.Principal, conversationID uuid.UUID,
 	before *MessageCursor, limit int) (MessagePage, error) {
-	userID, err := actorID(actor)
+	userID, err := actor.UserUUID()
 	if err != nil {
 		return MessagePage{}, err
 	}
@@ -184,7 +184,7 @@ func (s *Service) ListMessages(ctx context.Context, actor authz.Principal, conve
 
 // SendMessage stores one message and advances last_message_at in one tx.
 func (s *Service) SendMessage(ctx context.Context, actor authz.Principal, conversationID uuid.UUID, rawBody string) (domain.Message, error) {
-	callerID, err := actorID(actor)
+	callerID, err := actor.UserUUID()
 	if err != nil {
 		return domain.Message{}, err
 	}
@@ -222,7 +222,7 @@ func (s *Service) SendMessage(ctx context.Context, actor authz.Principal, conver
 // MarkConversationRead marks every unread message I received; repeat calls are
 // idempotent (read = 0).
 func (s *Service) MarkConversationRead(ctx context.Context, actor authz.Principal, conversationID uuid.UUID) (ConversationReceipt, error) {
-	userID, err := actorID(actor)
+	userID, err := actor.UserUUID()
 	if err != nil {
 		return ConversationReceipt{}, err
 	}

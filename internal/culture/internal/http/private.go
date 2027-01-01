@@ -7,7 +7,7 @@ import (
 	cultureapp "jufe-algo/internal/culture/app"
 	"jufe-algo/internal/culture/internal/domain"
 	"jufe-algo/internal/platform/authz"
-	"jufe-algo/internal/platform/problem"
+	"jufe-algo/internal/platform/httpkit"
 )
 
 // PrivateHandler implements the CUL operations of the generated private contract.
@@ -28,7 +28,7 @@ func (h *PrivateHandler) GetCultureArticles(ctx context.Context, request private
 	if err != nil {
 		return nil, err
 	}
-	limit, err := paginationLimit(request.Params.Limit)
+	limit, err := httpkit.DefaultLimits().ResolveOptionalDetail(request.Params.Limit, "limit 必须在 1..100。")
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +47,7 @@ func (h *PrivateHandler) GetCultureArticles(ctx context.Context, request private
 	if effective == "" {
 		effective = domain.StatusPublished
 	}
-	cursorParam := stringOrEmpty(request.Params.Cursor)
+	cursorParam := httpkit.StrOr(request.Params.Cursor)
 	if cursorParam != "" {
 		cursor, decodeErr := decodeArticleCursor(cursorParam, effective == domain.StatusPublished)
 		if decodeErr != nil {
@@ -131,8 +131,8 @@ func (h *PrivateHandler) PostCultureArticle(ctx context.Context, request private
 	if err != nil {
 		return nil, err
 	}
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	body := request.Body
 	input := cultureapp.CreateArticleInput{
@@ -159,8 +159,8 @@ func (h *PrivateHandler) PatchCultureArticle(ctx context.Context, request privat
 	if err != nil {
 		return nil, err
 	}
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	detail, err := h.service.UpdateArticle(ctx, actor, request.Id.String(), updateArticleInput(*request.Body))
 	if err != nil {

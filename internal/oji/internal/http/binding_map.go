@@ -3,16 +3,10 @@ package http
 // Mapping helpers between OJI app types and the generated contract types.
 
 import (
-	"github.com/google/uuid"
-	openapi_types "github.com/oapi-codegen/runtime/types"
-
 	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/oji/app"
-	"jufe-algo/internal/platform/problem"
+	"jufe-algo/internal/platform/httpkit"
 )
-
-// errMissingBody is the 400 for an absent request body.
-var errMissingBody = problem.ErrInvalid("请求体缺失。")
 
 // accountJSON merges one binding and its sync summary into the OJAccount shape.
 func accountJSON(view app.BindingView) privateapi.OJAccount {
@@ -22,7 +16,7 @@ func accountJSON(view app.BindingView) privateapi.OJAccount {
 	consecutive := state.ConsecutiveFail
 	boundAt := account.BoundAt
 	return privateapi.OJAccount{
-		Id:                 openapi_types.UUID(mustUUID(account.ID)),
+		Id:                 httpkit.MustUUID(account.ID),
 		Platform:           privateapi.Platform(account.Platform),
 		Username:           account.Username,
 		BindingVersion:     account.BindingVersion,
@@ -43,7 +37,7 @@ func stateJSON(state app.SyncState, accountID string) privateapi.SyncState {
 	lastFetched := state.LastFetchedCount
 	consecutive := state.ConsecutiveFail
 	return privateapi.SyncState{
-		AccountId:          openapi_types.UUID(mustUUID(accountID)),
+		AccountId:          httpkit.MustUUID(accountID),
 		Platform:           privateapi.Platform(state.Platform),
 		Mode:               privateapi.SyncMode(state.Mode),
 		Status:             privateapi.SyncStatus(state.Status),
@@ -54,13 +48,4 @@ func stateJSON(state app.SyncState, accountID string) privateapi.SyncState {
 		LastFetchedCount:   &lastFetched,
 		ConsecutiveFailure: consecutive,
 	}
-}
-
-// mustUUID parses a stored id (uuid columns cannot hold invalid values).
-func mustUUID(value string) uuid.UUID {
-	parsed, err := uuid.Parse(value)
-	if err != nil {
-		return uuid.Nil
-	}
-	return parsed
 }

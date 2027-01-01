@@ -73,7 +73,7 @@ func (h *PrivateHandler) GetOperationLogs(ctx context.Context, request privateap
 	if err != nil {
 		return nil, err
 	}
-	current := currentCursor(request.Params.Cursor)
+	current := httpkit.StrOr(request.Params.Cursor)
 	if current != "" {
 		createdAt, id, decodeErr := h.decodeLogCursor(current)
 		if decodeErr != nil {
@@ -127,8 +127,8 @@ func (h *PrivateHandler) PatchSystemConfig(ctx context.Context, request privatea
 	if err != nil {
 		return nil, err
 	}
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	config, err := h.configs.Update(ctx, actor, request.Key, request.Body.Value)
 	if err != nil {

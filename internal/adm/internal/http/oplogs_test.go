@@ -142,7 +142,11 @@ func TestGetOperationLogsRejectsBadCursor(t *testing.T) {
 	if err != nil {
 		t.Fatalf("encode cursor: %v", err)
 	}
-	for _, cursor := range []string{"@@not-base64@@", tampered} {
+	badTime, err := httpkit.EncodeCursor("not-a-time|"+uuid.NewString(), fixedNow.Add(time.Hour))
+	if err != nil {
+		t.Fatalf("encode bad-time cursor: %v", err)
+	}
+	for _, cursor := range []string{"@@not-base64@@", tampered, badTime} {
 		value := cursor
 		_, err := fx.handler.GetOperationLogs(ctx, privateapi.GetOperationLogsRequestObject{
 			Params: privateapi.GetOperationLogsParams{Cursor: &value},

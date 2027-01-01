@@ -45,7 +45,7 @@ func (h *PrivateHandler) GetExportJobFile(ctx context.Context,
 	if httpkit.IfNoneMatch(request.Params.IfNoneMatch, download.ETag) {
 		return privateapi.GetExportJobFile304Response{}, nil
 	}
-	start, end, ranged, err := parseSingleRange(stringValue(request.Params.Range), download.Size)
+	start, end, ranged, err := parseSingleRange(httpkit.StrOr(request.Params.Range), download.Size)
 	if err != nil {
 		return nil, err
 	}

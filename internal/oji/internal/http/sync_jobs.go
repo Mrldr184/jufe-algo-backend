@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/oji/app"
@@ -55,8 +54,8 @@ func (h *SyncJobHandler) PostSyncJob(ctx context.Context,
 	if err != nil {
 		return nil, err
 	}
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体不能为空。")
+	if err := httpkit.RequireBodyDetail(request.Body, "请求体不能为空。"); err != nil {
+		return nil, err
 	}
 	// user_id is the optional ADMIN "create for someone else" target (private.yaml);
 	// omitted/null means the caller's own account. The use case enforces manage_other.
@@ -120,13 +119,11 @@ func (h *SyncJobHandler) GetSyncJobs(ctx context.Context,
 
 // listFilter decodes the query parameters (opaque base64url cursor).
 func listFilter(params privateapi.GetSyncJobsParams) (app.SyncJobFilter, error) {
-	filter := app.SyncJobFilter{Limit: 20}
-	if params.Limit != nil {
-		if *params.Limit < 1 || *params.Limit > 100 {
-			return filter, problem.ErrInvalid("limit 必须在 1..100 之间。")
-		}
-		filter.Limit = *params.Limit
+	limit, err := httpkit.DefaultLimits().ResolveOptionalDetail(params.Limit, "limit 必须在 1..100 之间。")
+	if err != nil {
+		return app.SyncJobFilter{}, err
 	}
+	filter := app.SyncJobFilter{Limit: limit}
 	if params.Status != nil {
 		status := string(*params.Status)
 		filter.Status = &status
@@ -236,8 +233,8 @@ func buildPageURL(filter app.SyncJobFilter, cursorValue string) string {
 func syncJobDTO(job app.SyncJob) privateapi.SyncJob {
 	platform := platformEnum(job.Platform)
 	return privateapi.SyncJob{
-		Id:           openapi_types.UUID(uuidValue(job.ID)),
-		UserId:       openapi_types.UUID(uuidValue(job.UserID)),
+		Id:           httpkit.MustUUID(job.ID),
+		UserId:       httpkit.MustUUID(job.UserID),
 		Username:     job.Username,
 		Name:         job.Name,
 		Platform:     platform,
@@ -279,15 +276,6 @@ func platformEnum(platform *string) *privateapi.SyncJobPlatform {
 	}
 	value := privateapi.SyncJobPlatform(strings.ToUpper(*platform))
 	return &value
-}
-
-// uuidValue parses a string id; unparsable becomes the zero UUID (never matches).
-func uuidValue(id string) uuid.UUID {
-	parsed, err := uuid.Parse(id)
-	if err != nil {
-		return uuid.Nil
-	}
-	return parsed
 }
 
 // compile-time assertion that the handler satisfies the three operations.

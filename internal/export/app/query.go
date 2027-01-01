@@ -25,7 +25,7 @@ const maxListLimit = 100
 
 // List returns the requester's jobs, newest first, one keyset page at a time.
 func (s *Service) List(ctx context.Context, actor authz.Principal, before *Cursor, limit int) (JobPage, error) {
-	callerID, err := actorID(actor)
+	callerID, err := actor.UserUUID()
 	if err != nil {
 		return JobPage{}, err
 	}
@@ -53,7 +53,7 @@ func (s *Service) List(ctx context.Context, actor authz.Principal, before *Curso
 
 // Get returns one owned job (used for polling and for idempotent replay).
 func (s *Service) Get(ctx context.Context, actor authz.Principal, jobID uuid.UUID) (View, error) {
-	callerID, err := actorID(actor)
+	callerID, err := actor.UserUUID()
 	if err != nil {
 		return View{}, err
 	}
@@ -66,7 +66,7 @@ func (s *Service) Get(ctx context.Context, actor authz.Principal, jobID uuid.UUI
 
 // Download validates ownership, state and expiry and returns the artifact metadata.
 func (s *Service) Download(ctx context.Context, actor authz.Principal, jobID uuid.UUID) (Download, error) {
-	requester, err := actorID(actor)
+	requester, err := actor.UserUUID()
 	if err != nil {
 		return Download{}, err
 	}

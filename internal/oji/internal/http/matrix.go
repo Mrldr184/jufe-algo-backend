@@ -8,11 +8,10 @@ package http
 import (
 	"context"
 
-	openapi_types "github.com/oapi-codegen/runtime/types"
-
 	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/oji/app"
 	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/httpkit"
 )
 
 // MatrixUseCase is the narrow matrix surface this adapter needs.
@@ -62,13 +61,13 @@ func matrixJSON(view app.ContestMatrix) privateapi.ContestMatrix {
 	for _, row := range view.Rows {
 		rank := row.Rank
 		rows = append(rows, privateapi.ContestMatrixRow{
-			UserId: openapi_types.UUID(mustUUID(row.UserID)), Username: row.Username,
+			UserId: httpkit.MustUUID(row.UserID), Username: row.Username,
 			Name: row.Name, ClassName: row.ClassName, AcCount: int(row.ACCount),
 			Rank: &rank, OfficialRank: row.OfficialRank,
 		})
 	}
 	return privateapi.ContestMatrix{
-		ContestId:             openapi_types.UUID(mustUUID(view.ContestID)),
+		ContestId:             httpkit.MustUUID(view.ContestID),
 		Platform:              privateapi.Platform(view.Platform),
 		Problems:              problems,
 		Rows:                  rows,

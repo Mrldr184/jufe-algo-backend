@@ -177,3 +177,29 @@ func TestMalformedPrincipalRejectedAsUnauthenticated(t *testing.T) {
 		}
 	}
 }
+
+func TestListRejectsOutOfRangeLimit(t *testing.T) {
+	service := &Service{deps: Deps{}}
+	actor := authz.Principal{UserID: uuid.NewString(), Role: authz.RoleStudent}
+	for _, limit := range []int{-1, 0, 101} {
+		_, err := service.List(context.Background(), actor, nil, limit)
+		payload := problem.FromError(err)
+		if payload.Status != 400 || payload.Code != problem.InvalidArgument ||
+			payload.Detail != "limit 必须在 1..100 之间。" {
+			t.Fatalf("limit=%d error = %d/%s/%q, want 400/INVALID_ARGUMENT",
+				limit, payload.Status, payload.Code, payload.Detail)
+		}
+	}
+}
+
+func TestIdentifyRejectsMalformedOrUnwired(t *testing.T) {
+	service := &Service{deps: Deps{}}
+	_, err := service.Identify(context.Background(), "not-a-uuid")
+	if p := problem.FromError(err); p.Status != 401 || p.Code != problem.Unauthenticated || p.Detail != "请先登录。" {
+		t.Fatalf("malformed user id = %d/%s/%q, want 401/UNAUTHENTICATED", p.Status, p.Code, p.Detail)
+	}
+	_, err = service.Identify(context.Background(), uuid.NewString())
+	if p := problem.FromError(err); p.Status != 500 || p.Code != problem.Internal {
+		t.Fatalf("unwired identity reader = %d/%s, want 500/INTERNAL", p.Status, p.Code)
+	}
+}

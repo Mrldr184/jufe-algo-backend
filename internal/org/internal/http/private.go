@@ -17,7 +17,6 @@ import (
 	iamapp "jufe-algo/internal/iam/app"
 	orgapp "jufe-algo/internal/org/app"
 	"jufe-algo/internal/platform/authz"
-	"jufe-algo/internal/platform/problem"
 )
 
 // PrivateHandler implements exactly the class/roster operations of the private
@@ -55,18 +54,6 @@ func (h *PrivateHandler) authorize(ctx context.Context, action authz.Action) (au
 		return authz.Principal{}, err
 	}
 	return actor, nil
-}
-
-// paginationLimit clamps the contract limit (1..100, default 20).
-func paginationLimit(raw *privateapi.Limit) (int, error) {
-	if raw == nil {
-		return 20, nil
-	}
-	limit := int(*raw)
-	if limit < 1 || limit > 100 {
-		return 0, problem.ErrInvalid("limit 必须在 1..100。")
-	}
-	return limit, nil
 }
 
 // cursorStart resolves the member-list cursor to a slice offset.

@@ -9,10 +9,9 @@ package http
 import (
 	"context"
 
-	openapi_types "github.com/oapi-codegen/runtime/types"
-
 	publicapi "jufe-algo/api/gen/go/public"
 	"jufe-algo/internal/oji/app"
+	"jufe-algo/internal/platform/httpkit"
 	"jufe-algo/internal/platform/problem"
 )
 
@@ -35,8 +34,8 @@ func NewPluginSyncHandler(sync PluginSyncUseCase) *PluginSyncHandler {
 // 200 on an idempotent replay/resume (《数据从哪里来》).
 func (h *PluginSyncHandler) PostPluginSyncSession(ctx context.Context,
 	request publicapi.PostPluginSyncSessionRequestObject) (publicapi.PostPluginSyncSessionResponseObject, error) {
-	if request.Body == nil {
-		return nil, errMissingBody
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	grant, err := h.sync.Create(ctx, app.CreatePluginSyncSessionInput{
 		Token:       request.Params.XPluginToken,
@@ -44,7 +43,7 @@ func (h *PluginSyncHandler) PostPluginSyncSession(ctx context.Context,
 		RequestID:   request.Body.RequestId,
 		PerPage:     request.Body.PerPage,
 		RemoteCount: int64(request.Body.RemoteCount),
-		Account:     derefString(request.Body.Account),
+		Account:     httpkit.StrOr(request.Body.Account),
 	})
 	if err != nil {
 		return nil, mapPluginSyncError(err)
@@ -63,8 +62,8 @@ func (h *PluginSyncHandler) PostPluginSyncSession(ctx context.Context,
 // PostPluginSyncSessionPage ingests one page; duplicate pages are idempotent receipts.
 func (h *PluginSyncHandler) PostPluginSyncSessionPage(ctx context.Context,
 	request publicapi.PostPluginSyncSessionPageRequestObject) (publicapi.PostPluginSyncSessionPageResponseObject, error) {
-	if request.Body == nil {
-		return nil, errMissingBody
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	result, err := h.sync.SubmitPage(ctx, app.SubmitPluginSyncPageInput{
 		SessionID:  request.Id.String(),
@@ -97,7 +96,7 @@ func pluginSyncSessionJSON(grant app.PluginSyncSessionGrant) publicapi.PluginSyn
 	token := grant.Token
 	limits := grant.Limits
 	return publicapi.PluginSyncSession{
-		SessionId:        openapi_types.UUID(mustUUID(session.ID)),
+		SessionId:        httpkit.MustUUID(session.ID),
 		Status:           publicapi.PluginSyncSessionStatus(session.Status),
 		SessionToken:     &token,
 		ExpectedPage:     session.ExpectedPage,
@@ -121,7 +120,7 @@ func pluginSyncPageReceiptJSON(result app.PluginSyncPageResult) publicapi.Plugin
 // pluginSyncStatusJSON maps the status projection onto PluginSyncSessionState.
 func pluginSyncStatusJSON(status app.PluginSyncStatus) publicapi.PluginSyncSessionState {
 	return publicapi.PluginSyncSessionState{
-		SessionId:       openapi_types.UUID(mustUUID(status.SessionID)),
+		SessionId:       httpkit.MustUUID(status.SessionID),
 		Platform:        publicapi.PluginPlatform(status.Platform),
 		Status:          publicapi.PluginSyncSessionStatus(status.Status),
 		PagesReceived:   int(status.PagesReceived),
@@ -141,12 +140,12 @@ func pluginSyncRecords(records []publicapi.PluginSyncRecord) []app.PluginSyncRec
 		out = append(out, app.PluginSyncRecord{
 			ExternalSubmitID: record.ExternalSubmitId,
 			ProblemKey:       record.ProblemKey,
-			ProblemName:      derefString(record.ProblemName),
+			ProblemName:      httpkit.StrOr(record.ProblemName),
 			Verdict:          string(record.Verdict),
-			Language:         derefString(record.Language),
-			ContestID:        derefString(record.ContestId),
+			Language:         httpkit.StrOr(record.Language),
+			ContestID:        httpkit.StrOr(record.ContestId),
 			SubmittedAt:      record.SubmittedAt,
-			Solved:           derefBool(record.Solved),
+			Solved:           httpkit.BoolOr(record.Solved),
 		})
 	}
 	return out
@@ -186,9 +185,4 @@ func mapPluginSyncError(err error) error {
 	default:
 		return err
 	}
-}
-
-// derefBool normalizes an optional boolean flag.
-func derefBool(value *bool) bool {
-	return value != nil && *value
 }

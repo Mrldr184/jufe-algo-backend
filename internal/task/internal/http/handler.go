@@ -55,7 +55,7 @@ func (h *PrivateHandler) GetTasks(ctx context.Context, request privateapi.GetTas
 		return nil, taskapp.AsProblem(err)
 	}
 	cursors := httpkit.PageCursors{
-		Current: stringOrEmpty(request.Params.Cursor),
+		Current: httpkit.StrOr(request.Params.Cursor),
 		Next:    h.encodeCursor(page.NextBeforeCreatedAt, page.NextBeforeID),
 	}
 	links := httpkit.BuildLinks(tasksBaseURL(request.Params), limit, cursors)
@@ -72,8 +72,8 @@ func (h *PrivateHandler) PostTask(ctx context.Context, request privateapi.PostTa
 	if err != nil {
 		return nil, err
 	}
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	task, err := h.service.Create(ctx, actor, createInput(*request.Body))
 	if err != nil {
@@ -105,8 +105,8 @@ func (h *PrivateHandler) PatchTask(ctx context.Context, request privateapi.Patch
 	if err != nil {
 		return nil, err
 	}
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	result, err := h.service.Update(ctx, actor, request.Id.String(), createInput(*request.Body))
 	if err != nil {
@@ -115,7 +115,7 @@ func (h *PrivateHandler) PatchTask(ctx context.Context, request privateapi.Patch
 	location := "/api/tasks/" + result.Task.ID
 	return privateapi.PatchTask201JSONResponse{
 		Body: privateapi.TaskUpdateResponse{
-			Task: taskOf(result.Task), ArchivedTaskId: mustUUID(result.ArchivedTaskID),
+			Task: taskOf(result.Task), ArchivedTaskId: httpkit.MustUUID(result.ArchivedTaskID),
 		},
 		Headers: privateapi.PatchTask201ResponseHeaders{Location: &location},
 	}, nil
@@ -182,13 +182,13 @@ func (h *PrivateHandler) PostTaskCheck(ctx context.Context, request privateapi.P
 	if err != nil {
 		return nil, err
 	}
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	result, err := h.service.ManualCheck(ctx, actor, taskapp.ManualCheckInput{
 		TaskID: request.Id.String(), ItemID: request.Body.ItemId.String(),
 		UserID: request.Body.UserId.String(), Checked: request.Body.Checked,
-		Note: stringOrEmpty(request.Body.Note),
+		Note: httpkit.StrOr(request.Body.Note),
 	})
 	if err != nil {
 		return nil, taskapp.AsProblem(err)
@@ -220,7 +220,7 @@ func (h *PrivateHandler) GetTaskTargetSummary(ctx context.Context, request priva
 		return nil, taskapp.AsProblem(err)
 	}
 	cursors := httpkit.PageCursors{
-		Current: stringOrEmpty(request.Params.Cursor),
+		Current: httpkit.StrOr(request.Params.Cursor),
 		Next:    h.encodeCursor(page.NextBeforeCreatedAt, page.NextBeforeID),
 	}
 	links := httpkit.BuildLinks(targetSummaryBaseURL(request.Type, request.Id, request.Params), limit, cursors)

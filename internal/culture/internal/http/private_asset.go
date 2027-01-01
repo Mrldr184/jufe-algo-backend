@@ -14,6 +14,7 @@ import (
 	"jufe-algo/internal/platform/problem"
 
 	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/httpkit"
 )
 
 // GetCultureAssets implements GET /api/culture/assets (the caller's own uploads).
@@ -22,13 +23,13 @@ func (h *PrivateHandler) GetCultureAssets(ctx context.Context, request privateap
 	if err != nil {
 		return nil, err
 	}
-	limit, err := paginationLimit(request.Params.Limit)
+	limit, err := httpkit.DefaultLimits().ResolveOptionalDetail(request.Params.Limit, "limit 必须在 1..100。")
 	if err != nil {
 		return nil, err
 	}
 	var beforeID string
 	var beforeCreatedAt *time.Time
-	cursorParam := stringOrEmpty(request.Params.Cursor)
+	cursorParam := httpkit.StrOr(request.Params.Cursor)
 	if cursorParam != "" {
 		cursor, decodeErr := decodeCreatedCursor(cursorParam)
 		if decodeErr != nil {
@@ -64,8 +65,8 @@ func (h *PrivateHandler) PostCultureAsset(ctx context.Context, request privateap
 	if err != nil {
 		return nil, err
 	}
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	part, err := readImagePart(request.Body)
 	if err != nil {

@@ -55,16 +55,6 @@ func NewService(deps Deps) *Service {
 	return &Service{deps: deps, logger: logger}
 }
 
-// actorID parses the caller id carried by the shared principal. A malformed id
-// is treated like an anonymous caller, matching the old HTTP-layer 401.
-func actorID(actor authz.Principal) (uuid.UUID, error) {
-	id, err := uuid.Parse(actor.UserID)
-	if err != nil {
-		return uuid.Nil, problem.ErrUnauthenticated("请先登录。")
-	}
-	return id, nil
-}
-
 // Identify resolves the authenticated caller through IAM (name snapshot for audit).
 func (s *Service) Identify(ctx context.Context, userID string) (authz.Principal, error) {
 	id, err := uuid.Parse(userID)

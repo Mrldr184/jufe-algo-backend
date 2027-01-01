@@ -15,6 +15,7 @@ import (
 
 	publicapi "jufe-algo/api/gen/go/public"
 	"jufe-algo/internal/iam/app"
+	"jufe-algo/internal/platform/httpkit"
 	"jufe-algo/internal/platform/problem"
 )
 
@@ -60,8 +61,8 @@ var _ iamPublicOps = (*PublicHandler)(nil)
 // PostAuthTeacherRegistration creates a TEACHER account from an invite code.
 func (h *PublicHandler) PostAuthTeacherRegistration(ctx context.Context,
 	request publicapi.PostAuthTeacherRegistrationRequestObject) (publicapi.PostAuthTeacherRegistrationResponseObject, error) {
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	user, err := h.reg.RegisterTeacher(ctx, app.TeacherRegistration{
 		InviteCode: request.Body.InviteCode,
@@ -79,8 +80,8 @@ func (h *PublicHandler) PostAuthTeacherRegistration(ctx context.Context,
 // session cookie authenticates the request; CSRF is enforced by middleware).
 func (h *PublicHandler) PatchAuthPassword(ctx context.Context,
 	request publicapi.PatchAuthPasswordRequestObject) (publicapi.PatchAuthPasswordResponseObject, error) {
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	userID := h.session.UserID(ctx)
 	if userID == "" {
@@ -98,8 +99,8 @@ func (h *PublicHandler) PostAuthClaimRegistration(ctx context.Context,
 	if h.claim == nil {
 		return nil, problem.ErrUnavailable("学生认领注册尚未接线（ORG 域交付后启用）。")
 	}
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	user, err := h.claim.RegisterClaim(ctx, app.StudentRegistration{
 		Username:  request.Body.Username,

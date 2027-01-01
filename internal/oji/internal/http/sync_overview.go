@@ -6,12 +6,11 @@ import (
 	"context"
 	"time"
 
-	openapi_types "github.com/oapi-codegen/runtime/types"
-
 	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/oji/app"
 	"jufe-algo/internal/oji/internal/domain"
 	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/httpkit"
 )
 
 // SyncOverviewUseCase is the narrow overview surface this adapter needs.
@@ -71,7 +70,7 @@ func overviewRowJSON(row domain.OverviewRow, now time.Time) privateapi.OjSyncPla
 	}
 	if row.Account != nil {
 		item.Account = &privateapi.OjSyncAccount{
-			Id:       openapi_types.UUID(mustUUID(row.Account.ID)),
+			Id:       httpkit.MustUUID(row.Account.ID),
 			Username: row.Account.Username,
 			BoundAt:  row.Account.BoundAt,
 		}

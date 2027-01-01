@@ -12,6 +12,7 @@ import (
 	"jufe-algo/internal/iam/internal/domain"
 	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/clock"
+	"jufe-algo/internal/platform/httpkit"
 	"jufe-algo/internal/platform/problem"
 )
 
@@ -111,8 +112,8 @@ func (h *PrivateHandler) PatchUser(ctx context.Context, request privateapi.Patch
 	if err != nil {
 		return nil, err
 	}
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	targetID := request.Id.String()
 	target, err := h.findUser(ctx, targetID)
