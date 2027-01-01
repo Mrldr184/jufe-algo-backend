@@ -3,9 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"log/slog"
-	"strings"
 
 	"github.com/google/uuid"
 
@@ -63,29 +61,6 @@ func NewService(deps Deps) *Service {
 		honors: deps.Honors, iam: deps.IAM, audit: deps.Audit, clock: deps.Clock,
 		ids: deps.IDs, tx: deps.Tx, uploadDir: deps.UploadDir, logger: logger,
 	}
-}
-
-// ResolveActor loads the session user's role and display name in one lookup.
-func (s *Service) ResolveActor(ctx context.Context, userID string) (Actor, error) {
-	if strings.TrimSpace(userID) == "" {
-		return Actor{}, problem.ErrUnauthenticated("请先登录。")
-	}
-	if s.iam == nil {
-		return Actor{}, problem.ErrUnavailable("用户读取端口未接线。")
-	}
-	summaries, err := s.iam.GetUsersByIDs(ctx, []string{userID})
-	if err != nil {
-		return Actor{}, fmt.Errorf("culture: resolve actor: %w", err)
-	}
-	if len(summaries) == 0 {
-		return Actor{}, problem.ErrUnauthenticated("账号不存在或已被删除。")
-	}
-	summary := summaries[0]
-	name := strings.TrimSpace(summary.Name)
-	if name == "" {
-		name = summary.Username
-	}
-	return Actor{UserID: summary.ID, Role: authz.Role(summary.Role), Name: name}, nil
 }
 
 // isStaff reports the staff surface (assistant/teacher/admin).

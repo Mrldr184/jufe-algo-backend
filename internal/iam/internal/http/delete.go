@@ -4,7 +4,7 @@ package http
 // 204 on success, idempotent for an already soft-deleted account.
 //
 // The use case owns every rule (self/ADMIN guards, one transaction over the eight
-// purgers, audit); the adapter only resolves the session principal and returns the
+// purgers, audit); the adapter only reads the resolved principal and returns the
 // generated 204 response.
 
 import (

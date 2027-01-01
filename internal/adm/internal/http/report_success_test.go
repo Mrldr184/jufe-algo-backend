@@ -76,14 +76,13 @@ func (s *actorCaptureSources) ReportTasks(_ context.Context, actor taskapp.Actor
 
 func TestGetPeriodReportAdminSuccessAndNoStore(t *testing.T) {
 	userID := "admin-report"
-	users := &fakeUsers{summaries: map[string]admapp.UserSummary{userID: {ID: userID, Username: "report_admin", Name: "管理员", Role: "ADMIN"}}}
 	sources := admapp.PeriodReportSources{IAM: zeroReportSources{}, ORG: zeroReportSources{}, Team: zeroReportSources{}, Task: zeroReportSources{},
 		OJD: zeroReportSources{}, OJI: zeroReportSources{}, Culture: zeroReportSources{}, Content: zeroReportSources{}}
 	capture := &actorCaptureSources{}
 	sources.Task = capture
 	svc := admapp.NewPeriodReportService(clock.NewFixed(fixedNow), zeroTx{}, sources, nil)
-	h := admhttp.NewPrivateHandler(nil, nil, users, &fakeSessions{id: userID}, clock.NewFixed(fixedNow), nil, svc)
-	response, err := h.GetPeriodReport(context.Background(), reportRequest())
+	h := admhttp.NewPrivateHandler(nil, nil, clock.NewFixed(fixedNow), nil, svc)
+	response, err := h.GetPeriodReport(callerContextNamed(userID, "ADMIN", "管理员"), reportRequest())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,12 +105,11 @@ func TestGetPeriodReportAllowsStaffRoles(t *testing.T) {
 	for _, role := range []string{"ADMIN", "ASSISTANT", "TEACHER"} {
 		t.Run(role, func(t *testing.T) {
 			userID := "staff-report-" + role
-			users := &fakeUsers{summaries: map[string]admapp.UserSummary{userID: {ID: userID, Username: "report_staff", Name: "内容管理员", Role: role}}}
 			sources := admapp.PeriodReportSources{IAM: zeroReportSources{}, ORG: zeroReportSources{}, Team: zeroReportSources{}, Task: zeroReportSources{},
 				OJD: zeroReportSources{}, OJI: zeroReportSources{}, Culture: zeroReportSources{}, Content: zeroReportSources{}}
 			svc := admapp.NewPeriodReportService(clock.NewFixed(fixedNow), zeroTx{}, sources, nil)
-			h := admhttp.NewPrivateHandler(nil, nil, users, &fakeSessions{id: userID}, clock.NewFixed(fixedNow), nil, svc)
-			response, err := h.GetPeriodReport(context.Background(), reportRequest())
+			h := admhttp.NewPrivateHandler(nil, nil, clock.NewFixed(fixedNow), nil, svc)
+			response, err := h.GetPeriodReport(callerContextNamed(userID, role, "内容管理员"), reportRequest())
 			if err != nil {
 				t.Fatalf("%s: %v", role, err)
 			}

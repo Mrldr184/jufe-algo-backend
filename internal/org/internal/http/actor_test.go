@@ -2,14 +2,14 @@ package http
 
 // Handler-level principal tests (no database).
 //
-// The actor resolver is the seam between the session cookie and the use cases:
-// it must produce the REAL operator (id / name snapshot / role / request id) and
-// must fail closed. These tests use fake session + user-reader ports; the six
-// management handlers are exercised end-to-end in private_sec_integration_test.go.
+// The actor is read from the request context the platform router populated
+// (authz.FromContext): the handler must hand the use cases the REAL operator
+// (id / name snapshot / role / request id) and must fail closed when no caller
+// was resolved. These tests build that context directly; the six management
+// handlers are exercised end-to-end in private_sec_integration_test.go.
 
 import (
 	"context"
-	"errors"
 	"testing"
 
 	orgapp "jufe-algo/internal/org/app"
@@ -22,12 +22,7 @@ const (
 	testRequestID = "req-org-actor-1"
 )
 
-// stubSession implements SessionReader.
-type stubSession struct{ userID string }
-
-func (s stubSession) UserID(context.Context) string { return s.userID }
-
-// stubUsers implements orgapp.UserReader.
+// stubUsers implements orgapp.UserReader (class-member rendering).
 type stubUsers struct {
 	summaries []orgapp.UserSummary
 	err       error
@@ -37,8 +32,22 @@ func (s stubUsers) GetUsersByIDs(context.Context, []string) ([]orgapp.UserSummar
 	return s.summaries, s.err
 }
 
-func newPrincipalHandler(sessionID string, users orgapp.UserReader) *PrivateHandler {
-	return &PrivateHandler{sessions: stubSession{userID: sessionID}, users: users}
+// principalContext is the request context a private handler receives in
+// production: the caller the platform router resolved (empty userID = anonymous,
+// i.e. no principal at all) plus the request trace id.
+func principalContext(userID, role, name, requestID string) context.Context {
+	ctx := context.Background()
+	if requestID != "" {
+		ctx = problem.WithTraceID(ctx, requestID)
+	}
+	if userID != "" {
+		ctx = authz.WithPrincipal(ctx, authz.Principal{UserID: userID, Role: authz.Role(role), Name: name})
+	}
+	return ctx
+}
+
+func newPrincipalHandler(users orgapp.UserReader) *PrivateHandler {
+	return &PrivateHandler{users: users}
 }
 
 // requireProblem asserts the boundary problem status/code.
@@ -57,8 +66,8 @@ func requireProblem(t *testing.T, err error, status int, code string) {
 }
 
 func TestActorResolvesRealSessionPrincipal(t *testing.T) {
-	ctx := problem.WithTraceID(context.Background(), testRequestID)
-	h := newPrincipalHandler(testActorID, stubUsers{summaries: []orgapp.UserSummary{{
+	ctx := principalContext(testActorID, "ADMIN", "审计管理员", testRequestID)
+	h := newPrincipalHandler(stubUsers{summaries: []orgapp.UserSummary{{
 		ID: testActorID, Username: "sec_admin", Name: "审计管理员", Role: "ADMIN", Status: "ACTIVE",
 	}}})
 
@@ -80,9 +89,12 @@ func TestActorResolvesRealSessionPrincipal(t *testing.T) {
 	}
 }
 
+// TestActorFallsBackToUsernameWhenNameEmpty: the username fallback is decided
+// upstream (IAM's reader resolves the principal), and the handler must carry that
+// resolved attribution into the actor unchanged.
 func TestActorFallsBackToUsernameWhenNameEmpty(t *testing.T) {
-	ctx := context.Background()
-	h := newPrincipalHandler(testActorID, stubUsers{summaries: []orgapp.UserSummary{{
+	ctx := principalContext(testActorID, "ADMIN", "sec_admin", "")
+	h := newPrincipalHandler(stubUsers{summaries: []orgapp.UserSummary{{
 		ID: testActorID, Username: "sec_admin", Role: "ADMIN", Status: "ACTIVE",
 	}}})
 
@@ -96,35 +108,23 @@ func TestActorFallsBackToUsernameWhenNameEmpty(t *testing.T) {
 }
 
 func TestActorRejectsAnonymousSession(t *testing.T) {
-	h := newPrincipalHandler("", stubUsers{})
+	h := newPrincipalHandler(stubUsers{})
 	_, err := h.actor(context.Background())
 	requireProblem(t, err, 401, problem.Unauthenticated)
 }
 
+// TestActorRejectsUnknownSessionUser: a caller whose account row is gone is never
+// resolved into a principal (the platform router answers 401 first); a principal
+// without a user id is the same "not a session" case and must fail closed here.
 func TestActorRejectsUnknownSessionUser(t *testing.T) {
-	h := newPrincipalHandler(testActorID, stubUsers{summaries: nil})
-	_, err := h.actor(context.Background())
+	h := newPrincipalHandler(stubUsers{})
+	_, err := h.actor(principalContext("", "ADMIN", "", ""))
 	requireProblem(t, err, 401, problem.Unauthenticated)
-}
-
-func TestActorFailsClosedWithoutUserReader(t *testing.T) {
-	h := newPrincipalHandler(testActorID, nil)
-	_, err := h.actor(context.Background())
-	requireProblem(t, err, 503, problem.Unavailable)
-}
-
-func TestActorPropagatesReaderFailure(t *testing.T) {
-	boom := errors.New("reader down")
-	h := newPrincipalHandler(testActorID, stubUsers{err: boom})
-	if _, err := h.actor(context.Background()); !errors.Is(err, boom) {
-		t.Fatalf("actor error = %v, want the reader failure", err)
-	}
 }
 
 // TestAuthorizeMatrix covers 《权限与可见性》: classes.write / roster.write are ADMIN-only.
 func TestAuthorizeMatrix(t *testing.T) {
 	t.Parallel()
-	ctx := problem.WithTraceID(context.Background(), testRequestID)
 	actions := []authz.Action{authz.ClassesWrite, authz.RosterWrite}
 	roles := []struct {
 		name     string
@@ -141,7 +141,8 @@ func TestAuthorizeMatrix(t *testing.T) {
 		role := role
 		t.Run(role.name, func(t *testing.T) {
 			t.Parallel()
-			h := newPrincipalHandler(testActorID, stubUsers{summaries: []orgapp.UserSummary{{
+			ctx := principalContext(testActorID, role.role, "操作者", testRequestID)
+			h := newPrincipalHandler(stubUsers{summaries: []orgapp.UserSummary{{
 				ID: testActorID, Username: "op_" + role.name, Name: "操作者", Role: role.role, Status: "ACTIVE",
 			}}})
 			for _, action := range actions {
@@ -163,7 +164,7 @@ func TestAuthorizeMatrix(t *testing.T) {
 		})
 	}
 	// Anonymous callers are 401, not 403.
-	h := newPrincipalHandler("", stubUsers{})
-	_, err := h.authorize(ctx, authz.ClassesWrite)
+	h := newPrincipalHandler(stubUsers{})
+	_, err := h.authorize(principalContext("", "", "", testRequestID), authz.ClassesWrite)
 	requireProblem(t, err, 401, problem.Unauthenticated)
 }

@@ -61,7 +61,8 @@ func newRememberLoginStack(t *testing.T) *rememberLoginStack {
 		ID: "0192f0c4-7a3b-7c4d-8e9f-0123456789ab", Username: "jufe_user", Name: "用户",
 		Role: "STUDENT", Status: "ACTIVE", PasswordHash: "fixture-hash", SessionVersion: 3,
 	}
-	service := app.NewService(loginUserReader{user: user}, manager, loginPasswordVerifier)
+	service := app.NewService(loginUserReader{user: user},
+		app.NewPasswordAuthenticator(loginUserReader{user: user}, loginPasswordVerifier), manager)
 	return &rememberLoginStack{handler: NewSessionHandler(service), manager: manager}
 }
 

@@ -122,12 +122,8 @@ func TestPostSyncJobUserIDAuthorization(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			store := &permStore{}
-			handler := NewSyncJobHandler(
-				stubSyncSessions{userID: tc.actor.UserID},
-				stubSyncRoles{principal: tc.actor},
-				newPermSyncJobService(store),
-			)
-			response, err := handler.PostSyncJob(context.Background(), syncJobRequestFor(tc.target))
+			handler := NewSyncJobHandler(newPermSyncJobService(store))
+			response, err := handler.PostSyncJob(actorContext(tc.actor), syncJobRequestFor(tc.target))
 			if tc.wantStatus != 202 {
 				if response != nil {
 					t.Fatalf("denied create must not return a response, got %T", response)

@@ -59,7 +59,7 @@ func TestIntegrationDeleteChainPurgesEightDomains(t *testing.T) {
 		CookieName: "jufe_sid", Logger: logger,
 	})
 	modules := newDomains(database, logger, sessions)
-	if err := attachW5Domains(cfg, database, logger, sessions, modules); err != nil {
+	if err := attachW5Domains(cfg, database, logger, modules); err != nil {
 		t.Fatalf("attachW5Domains: %v", err)
 	}
 	if modules.late.culture == nil || modules.late.content == nil || modules.late.export == nil {

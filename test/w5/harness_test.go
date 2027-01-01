@@ -44,6 +44,7 @@ import (
 	ojiapp "jufe-algo/internal/oji/app"
 	"jufe-algo/internal/org"
 	orgapp "jufe-algo/internal/org/app"
+	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/db"
 	"jufe-algo/internal/platform/httpapi"
@@ -57,19 +58,6 @@ import (
 )
 
 // ── 会话与 HTTP 装配 ────────────────────────────────────────────────────────
-
-// sessionCtxKey carries the test principal through the request context.
-type sessionCtxKey struct{}
-
-// headerSession reads the principal injected by the test HTTP wrapper. It stands
-// in for platform/session.Manager (the only fake at the HTTP boundary).
-type headerSession struct{}
-
-// UserID implements every domain's narrow session port.
-func (headerSession) UserID(ctx context.Context) string {
-	id, _ := ctx.Value(sessionCtxKey{}).(string)
-	return id
-}
 
 // contentPrivateHandler breaks the embedded-field name clash between IAM's and
 // CNT's PrivateHandler (same technique as cmd/server/private_handlers.go).
@@ -112,9 +100,12 @@ type w5PrivateHandlers struct {
 var _ privateapi.StrictServerInterface = (*w5PrivateHandlers)(nil)
 
 // newPrivateHTTPHandler mounts the generated strict-server router with the same
-// problem+json error mapping as the composition root, plus the test-session
-// injection middleware (X-Test-User header → request context).
-func newPrivateHTTPHandler(h privateapi.StrictServerInterface, logger *slog.Logger) http.Handler {
+// problem+json error mapping as the composition root, plus the test-caller
+// injection middleware: X-Test-User names an account, which is resolved through
+// IAM's reader (the production PrincipalSource) into the principal the platform
+// router would put in the request context.
+func newPrivateHTTPHandler(h privateapi.StrictServerInterface, logger *slog.Logger,
+	identities *iamapp.Reader) http.Handler {
 	strict := privateapi.NewStrictHandlerWithOptions(h, nil, privateapi.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, _ error) {
 			problem.Write(w, r, problem.FromError(problem.ErrInvalid("请求体不是合法的 JSON 或字段类型不正确。")))
@@ -136,7 +127,12 @@ func newPrivateHTTPHandler(h privateapi.StrictServerInterface, logger *slog.Logg
 		}
 		r = r.WithContext(problem.WithTraceID(r.Context(), traceID))
 		if uid := r.Header.Get("X-Test-User"); uid != "" {
-			r = r.WithContext(context.WithValue(r.Context(), sessionCtxKey{}, uid))
+			principal, err := identities.Principal(r.Context(), uid)
+			if err != nil {
+				problem.Write(w, r, problem.FromError(err))
+				return
+			}
+			r = r.WithContext(authz.WithPrincipal(r.Context(), principal))
 		}
 		router.ServeHTTP(w, r)
 	})
@@ -211,7 +207,7 @@ func newW5Stack(t *testing.T) *w5Stack {
 	orgModule := org.New(org.Deps{
 		Database: database, Clock: clk, Audit: auditWriter, Logger: logger,
 		IAMReader: iamModule.Reader, UserReader: iamModule.Reader,
-		Registrar: iamModule.Registration, Sessions: headerSession{},
+		Registrar: iamModule.Registration,
 		// Production wires IAM's name projection into ORG's transaction
 		// (domain_wiring.go); the roster single-row create test needs it for
 		// "已认领学号同步姓名".
@@ -219,9 +215,6 @@ func newW5Stack(t *testing.T) *w5Stack {
 	})
 	ojdataModule := ojdata.New(ojdata.Deps{
 		Pool: pool, Clock: clk, IDs: idGen, TxRunner: database, Logger: logger,
-		Principal: func(context.Context) (ojdataapp.Principal, error) {
-			return ojdataapp.Principal{}, nil
-		},
 	})
 	teamModule := team.New(team.Deps{
 		Database: database, Clock: clk, IDs: idGen, Audit: auditWriter, Logger: logger,
@@ -239,7 +232,7 @@ func newW5Stack(t *testing.T) *w5Stack {
 
 	uploadDir := t.TempDir()
 	cultureModule := culture.New(culture.Deps{
-		DB: database, Sessions: headerSession{}, Clock: clk, IDs: idGen,
+		DB: database, Clock: clk, IDs: idGen,
 		Audit: auditWriter, IAMReader: iamModule.Reader,
 		UploadDir: uploadDir, Logger: logger,
 	})
@@ -247,7 +240,6 @@ func newW5Stack(t *testing.T) *w5Stack {
 	broadcastEnqueuer := &fakeBroadcastEnqueuer{}
 	contentModule := content.New(content.Deps{
 		Database: database, Clock: clk, IDs: idGen, Audit: auditWriter,
-		Sessions:       headerSession{},
 		IdentityReader: iamModule.Reader, ActiveUsers: iamModule.Reader,
 		BroadcastEnqueuer: broadcastEnqueuer, Logger: logger,
 	})
@@ -255,7 +247,6 @@ func newW5Stack(t *testing.T) *w5Stack {
 	exportEnqueuer := &fakeExportEnqueuer{}
 	exportModule := export.New(export.Deps{
 		Database: database, Clock: clk, IDs: idGen, Audit: auditWriter,
-		Sessions:    headerSession{},
 		Identities:  iamIdentityAdapter{reader: iamModule.Reader},
 		Org:         orgReaderAdapter{reader: orgModule.Reader},
 		Team:        w5TeamSourceAdapter{reader: teamModule.Reader},
@@ -268,8 +259,8 @@ func newW5Stack(t *testing.T) *w5Stack {
 
 	admModule := adm.New(adm.Deps{
 		Database: database, Clock: clk, IDs: idGen,
-		Audit:    nil, // module-owned writer (with the UUIDv7 seam)
-		Sessions: headerSession{}, Identities: iamModule.Reader, Logger: logger,
+		Audit:      nil, // module-owned writer (with the UUIDv7 seam)
+		Identities: iamModule.Reader, Logger: logger,
 		Reports: admapp.PeriodReportSources{
 			IAM: iamModule.Report, ORG: orgModule.Report, Team: teamModule.Report, Task: taskModule.Report,
 			OJD: ojdataModule.Report, OJI: zeroOJIReportSource{}, Culture: cultureModule.Report,
@@ -292,7 +283,7 @@ func newW5Stack(t *testing.T) *w5Stack {
 		Culture: cultureModule, Content: contentModule, Export: exportModule, Adm: admModule,
 		ExportEnqueuer: exportEnqueuer, BroadcastEnqueuer: broadcastEnqueuer,
 		UploadDir: uploadDir,
-		HTTP:      newPrivateHTTPHandler(handlers, logger),
+		HTTP:      newPrivateHTTPHandler(handlers, logger, iamModule.Reader),
 	}
 }
 

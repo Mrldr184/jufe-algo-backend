@@ -19,7 +19,7 @@ import (
 
 // GetRankings implements GET /api/rankings (read-model snapshot).
 func (h *Handler) GetRankings(ctx context.Context, request privateapi.GetRankingsRequestObject) (privateapi.GetRankingsResponseObject, error) {
-	principal, err := h.principal(ctx)
+	principal, err := requestPrincipal(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -69,7 +69,7 @@ func (h *Handler) GetRankings(ctx context.Context, request privateapi.GetRanking
 
 // GetContests implements GET /api/contests.
 func (h *Handler) GetContests(ctx context.Context, request privateapi.GetContestsRequestObject) (privateapi.GetContestsResponseObject, error) {
-	principal, err := h.principal(ctx)
+	principal, err := requestPrincipal(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -143,7 +143,7 @@ func resolveCalendarLimit(raw *int) (int, error) {
 
 // GetContestCalendar implements GET /api/contest-calendar.
 func (h *Handler) GetContestCalendar(ctx context.Context, request privateapi.GetContestCalendarRequestObject) (privateapi.GetContestCalendarResponseObject, error) {
-	principal, err := h.principal(ctx)
+	principal, err := requestPrincipal(ctx)
 	if err != nil {
 		return nil, err
 	}

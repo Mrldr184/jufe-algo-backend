@@ -4,7 +4,6 @@ package http
 // 完整 URL，沿它翻页不重不漏；末页 next=null；非法 limit/cursor 返回 400。
 
 import (
-	"context"
 	"encoding/base64"
 	"net/url"
 	"strings"
@@ -21,7 +20,7 @@ func classPageHandler(classes []domain.Class) (*PrivateHandler, *classAuthFakeRe
 	svc := orgapp.NewClassService(repo, nil, nil, nil, nil, nil)
 	h := NewPrivateHandler(svc, nil, nil, nil, stubUsers{summaries: []orgapp.UserSummary{{
 		ID: classAuthUserID, Username: "u_admin", Name: "测试管理员", Role: "ADMIN", Status: "ACTIVE",
-	}}}, stubSession{userID: classAuthUserID})
+	}}})
 	return h, repo
 }
 
@@ -51,7 +50,7 @@ func TestGetClassesPaginatesWithFiltersAndCursor(t *testing.T) {
 	h, repo := classPageHandler(classPageFixture())
 	limit2 := 2
 	adminType := privateapi.ClassType("ADMIN")
-	ctx := context.Background()
+	ctx := adminContext()
 
 	resp, err := h.GetClasses(ctx, privateapi.GetClassesRequestObject{Params: privateapi.GetClassesParams{
 		Limit: &limit2, Type: &adminType,
@@ -161,7 +160,7 @@ func TestGetClassesPaginatesWithFiltersAndCursor(t *testing.T) {
 
 func TestGetClassesRejectsBadLimitAndCursor(t *testing.T) {
 	h, _ := classPageHandler(classPageFixture())
-	ctx := context.Background()
+	ctx := adminContext()
 	requireInvalid := func(name string, params privateapi.GetClassesParams) {
 		t.Helper()
 		_, err := h.GetClasses(ctx, privateapi.GetClassesRequestObject{Params: params})

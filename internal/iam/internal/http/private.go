@@ -14,11 +14,6 @@ import (
 	"jufe-algo/internal/platform/problem"
 )
 
-// SessionReader is the narrow session seam (implemented by platform/session.Manager).
-type SessionReader interface {
-	UserID(ctx context.Context) string
-}
-
 // UserReader loads single users for authorization and rendering.
 type UserReader interface {
 	FindByID(ctx context.Context, userID string) (app.User, error)
@@ -40,8 +35,11 @@ type AdminUseCase interface {
 // It intentionally declares only the five IAM methods: cmd/server embeds it next
 // to the ORG handler so the composite satisfies the generated interface
 // (《本地跑起来》 嵌入式复合), instead of filling unowned operations with stubs.
+//
+// The caller is read from the request context (authz.FromContext): the platform
+// router resolves the session principal once per private request, so this handler
+// holds no session seam of its own.
 type PrivateHandler struct {
-	sessions   SessionReader
 	users      UserReader
 	profile    ProfileUseCase
 	admin      AdminUseCase
@@ -52,10 +50,10 @@ type PrivateHandler struct {
 }
 
 // NewPrivateHandler builds the handler from narrow ports.
-func NewPrivateHandler(sessions SessionReader, users UserReader, profile ProfileUseCase,
+func NewPrivateHandler(users UserReader, profile ProfileUseCase,
 	admin AdminUseCase, deletion UserDeleter, classes ClassDirectory, ojAccounts OJAccountDirectory,
 	clk app.Clock) *PrivateHandler {
-	return &PrivateHandler{sessions: sessions, users: users, profile: profile, admin: admin,
+	return &PrivateHandler{users: users, profile: profile, admin: admin,
 		deletion: deletion, classes: classes, ojAccounts: ojAccounts, clock: clk}
 }
 
@@ -82,12 +80,12 @@ func (h *PrivateHandler) GetUsers(ctx context.Context, request privateapi.GetUse
 
 // GetUser returns one user; self always, others need staff read (《权限与可见性》).
 func (h *PrivateHandler) GetUser(ctx context.Context, request privateapi.GetUserRequestObject) (privateapi.GetUserResponseObject, error) {
-	actor, actorUser, err := h.actorAndUser(ctx)
+	actor, err := h.actor(ctx)
 	if err != nil {
 		return nil, err
 	}
 	targetID := request.Id.String()
-	if targetID != actorUser.ID {
+	if targetID != actor.UserID {
 		if err := authz.Authorize(actor, authz.UsersRead, authz.Attrs{}); err != nil {
 			return nil, err
 		}
@@ -108,7 +106,7 @@ func (h *PrivateHandler) GetUser(ctx context.Context, request privateapi.GetUser
 // Rules (《用户与登录》): student_id is immutable (422), nobody may change their own
 // role/status (403), and non-admin callers may only edit themselves (403).
 func (h *PrivateHandler) PatchUser(ctx context.Context, request privateapi.PatchUserRequestObject) (privateapi.PatchUserResponseObject, error) {
-	actor, actorUser, err := h.actorAndUser(ctx)
+	actor, err := h.actor(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +121,7 @@ func (h *PrivateHandler) PatchUser(ctx context.Context, request privateapi.Patch
 	if err := domain.CheckStudentIDUnchanged(target.StudentID, request.Body.StudentId); err != nil {
 		return nil, err
 	}
-	updated, err := h.applyPatch(ctx, actor, actorUser, target, *request.Body)
+	updated, err := h.applyPatch(ctx, actor, target, *request.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -139,8 +137,8 @@ func (h *PrivateHandler) PatchUser(ctx context.Context, request privateapi.Patch
 // Rules (《用户与登录》): username is self-service only (ADMIN cannot rename others);
 // role/status are ADMIN-only and never self-editable; name/email are not part of
 // the request anymore (the strict boundary rejects them with 400 INVALID_ARGUMENT).
-func (h *PrivateHandler) applyPatch(ctx context.Context, actor authz.Principal, actorUser, target app.User, body privateapi.UserPatchRequest) (app.User, error) {
-	isSelf := target.ID == actorUser.ID
+func (h *PrivateHandler) applyPatch(ctx context.Context, actor authz.Principal, target app.User, body privateapi.UserPatchRequest) (app.User, error) {
+	isSelf := target.ID == actor.UserID
 	role, status := roleStatus(body)
 	if (body.Role != nil || body.Status != nil) && isSelf {
 		return app.User{}, problem.ErrForbidden("不能修改自己的角色或状态。")
@@ -149,7 +147,7 @@ func (h *PrivateHandler) applyPatch(ctx context.Context, actor authz.Principal, 
 		if !isSelf {
 			return app.User{}, problem.ErrForbidden("只能修改自己的用户名。")
 		}
-		return h.profile.UpdateUsername(ctx, actorUser.ID, *body.Username)
+		return h.profile.UpdateUsername(ctx, actor.UserID, *body.Username)
 	}
 	if role != "" || status != "" {
 		return h.admin.UpdateRoleStatus(ctx, actor, target.ID, role, status)

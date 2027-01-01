@@ -54,8 +54,6 @@ type Deps struct {
 	Audit audit.Writer
 	// Logger is the structured logger.
 	Logger *slog.Logger
-	// Principal resolves the session caller (cmd/server wires session + IAM).
-	Principal taskhttp.PrincipalResolver
 	// Classes is ORG's reader (org.Module.Reader satisfies OrgSource).
 	Classes OrgSource
 	// Teams is TEAM's read port. TEAM's app package is not part of this slice's
@@ -117,7 +115,7 @@ func New(deps Deps) *Module {
 	})
 	return &Module{
 		Service: service,
-		Private: taskhttp.NewPrivateHandler(service, deps.Principal, clk),
+		Private: taskhttp.NewPrivateHandler(service, clk),
 		Reader:  &Reader{service: service, tasks: tasks, items: items, archives: archives},
 		Purger:  taskapp.NewPurger(deps.Database, checks),
 		Report:  taskapp.NewReportService(repo.NewReportRepo(deps.Database), service),

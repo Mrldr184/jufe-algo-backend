@@ -90,9 +90,8 @@ func TestGetOjSyncOverviewMapsUnifiedPayloadAndValidatesContract(t *testing.T) {
 			},
 		},
 	}
-	handler := NewBindingHandler(probeSessions{userID: probeUserID}, probeRoles{},
-		&overviewBindings{}, overviewUseCase{view: view})
-	response, err := handler.GetOjSyncOverview(context.Background(), privateapi.GetOjSyncOverviewRequestObject{})
+	handler := NewBindingHandler(&overviewBindings{}, overviewUseCase{view: view})
+	response, err := handler.GetOjSyncOverview(studentContext(probeUserID), privateapi.GetOjSyncOverviewRequestObject{})
 	if err != nil {
 		t.Fatalf("GetOjSyncOverview: %v", err)
 	}
@@ -179,8 +178,8 @@ func TestOverviewEffectiveStatusUsesGeneratedAtAtExpiryBoundary(t *testing.T) {
 			},
 		},
 	}
-	handler := NewBindingHandler(probeSessions{userID: probeUserID}, probeRoles{}, &overviewBindings{}, overviewUseCase{view: view})
-	response, err := handler.GetOjSyncOverview(context.Background(), privateapi.GetOjSyncOverviewRequestObject{})
+	handler := NewBindingHandler(&overviewBindings{}, overviewUseCase{view: view})
+	response, err := handler.GetOjSyncOverview(studentContext(probeUserID), privateapi.GetOjSyncOverviewRequestObject{})
 	if err != nil {
 		t.Fatalf("GetOjSyncOverview: %v", err)
 	}
@@ -204,9 +203,9 @@ func TestOverviewEffectiveStatusUsesGeneratedAtAtExpiryBoundary(t *testing.T) {
 
 func TestDeleteOjPlatformBindingForwardsPlatformAndReturns204(t *testing.T) {
 	bindings := &overviewBindings{}
-	handler := NewBindingHandler(probeSessions{userID: probeUserID}, probeRoles{}, bindings,
+	handler := NewBindingHandler(bindings,
 		overviewUseCase{})
-	response, err := handler.DeleteOjPlatformBinding(context.Background(),
+	response, err := handler.DeleteOjPlatformBinding(studentContext(probeUserID),
 		privateapi.DeleteOjPlatformBindingRequestObject{Platform: privateapi.PlatformLUOGU})
 	if err != nil {
 		t.Fatalf("DeleteOjPlatformBinding: %v", err)
@@ -219,7 +218,7 @@ func TestDeleteOjPlatformBindingForwardsPlatformAndReturns204(t *testing.T) {
 	}
 
 	bindings.unbindPlatformErr = app.ErrPlatformBindingNotFound
-	_, err = handler.DeleteOjPlatformBinding(context.Background(),
+	_, err = handler.DeleteOjPlatformBinding(studentContext(probeUserID),
 		privateapi.DeleteOjPlatformBindingRequestObject{Platform: privateapi.PlatformLUOGU})
 	if payload := problem.FromError(err); payload.Status != 404 || payload.Code != problem.NotFound {
 		t.Fatalf("not-found error maps to %d/%s, want 404/NOT_FOUND", payload.Status, payload.Code)
@@ -256,8 +255,8 @@ func TestGetPluginAuthorizationsIncludesServerDerivedEffectiveStatus(t *testing.
 		{ID: "0192f0c4-7a3b-7c4d-8e9f-0000000f00c3", Platform: "QOJ", Status: "ACTIVE", ExpiresAt: &future, RevokedAt: &revokedAt},
 		{ID: "0192f0c4-7a3b-7c4d-8e9f-0000000f00c4", Platform: "ATCODER", Status: "PENDING"},
 	}
-	handler := NewPluginAuthHandler(probeSessions{userID: probeUserID}, probeRoles{}, pluginAuthUseCase{rows: rows}, overviewClock{now: now})
-	response, err := handler.GetPluginAuthorizations(context.Background(), privateapi.GetPluginAuthorizationsRequestObject{})
+	handler := NewPluginAuthHandler(pluginAuthUseCase{rows: rows}, overviewClock{now: now})
+	response, err := handler.GetPluginAuthorizations(studentContext(probeUserID), privateapi.GetPluginAuthorizationsRequestObject{})
 	if err != nil {
 		t.Fatalf("GetPluginAuthorizations: %v", err)
 	}

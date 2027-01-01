@@ -29,11 +29,6 @@ const (
 	syncJobRetryAfter = 3 // seconds: client polls GET /api/sync-jobs/{id}
 )
 
-// SessionReader is the narrow session seam (implemented by platform/session.Manager).
-type SessionReader interface {
-	UserID(ctx context.Context) string
-}
-
 // SyncJobUseCase is the narrow use-case surface this adapter needs.
 type SyncJobUseCase interface {
 	Create(ctx context.Context, actor authz.Principal, input app.CreateSyncJobInput) (app.CreateResult, error)
@@ -43,19 +38,12 @@ type SyncJobUseCase interface {
 
 // SyncJobHandler implements the three sync-job operations of the private contract.
 type SyncJobHandler struct {
-	sessions SessionReader
-	roles    RoleReader
-	jobs     SyncJobUseCase
-}
-
-// RoleReader resolves the caller's role for authz.Principal (IAM session seam).
-type RoleReader interface {
-	Principal(ctx context.Context, userID string) (authz.Principal, error)
+	jobs SyncJobUseCase
 }
 
 // NewSyncJobHandler builds the handler from narrow ports.
-func NewSyncJobHandler(sessions SessionReader, roles RoleReader, jobs SyncJobUseCase) *SyncJobHandler {
-	return &SyncJobHandler{sessions: sessions, roles: roles, jobs: jobs}
+func NewSyncJobHandler(jobs SyncJobUseCase) *SyncJobHandler {
+	return &SyncJobHandler{jobs: jobs}
 }
 
 // PostSyncJob queues one job; 202 + Location + Retry-After (《数据从哪里来》). An active
@@ -130,13 +118,9 @@ func (h *SyncJobHandler) GetSyncJobs(ctx context.Context,
 	return privateapi.GetSyncJobs200JSONResponse(syncJobsPage(request.Params, filter, page)), nil
 }
 
-// actor resolves the authenticated principal from the session cookie.
+// actor returns the caller the platform router resolved for this request.
 func (h *SyncJobHandler) actor(ctx context.Context) (authz.Principal, error) {
-	userID := h.sessions.UserID(ctx)
-	if userID == "" {
-		return authz.Principal{}, problem.ErrUnauthenticated("请先登录。")
-	}
-	return h.roles.Principal(ctx, userID)
+	return authz.FromContext(ctx)
 }
 
 // listFilter decodes the query parameters (opaque base64url cursor).

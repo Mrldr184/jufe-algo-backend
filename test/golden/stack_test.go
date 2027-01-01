@@ -34,7 +34,6 @@ import (
 
 	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/iam"
-	iamapp "jufe-algo/internal/iam/app"
 	"jufe-algo/internal/ojdata"
 	ojdataapp "jufe-algo/internal/ojdata/app"
 	"jufe-algo/internal/oji"
@@ -279,11 +278,6 @@ func (s teamSource) TeamBrief(ctx context.Context, teamID string) (ojdataapp.Tea
 	return ojdataapp.TeamBrief{ID: brief.ID, Name: brief.Name, Status: brief.Status}, true, nil
 }
 
-// goldenSessions pins OJI's session seam to Alice (same caller as principalResolver).
-type goldenSessions struct{}
-
-func (goldenSessions) UserID(context.Context) string { return userAlice }
-
 // goldenBoundPlatforms late-binds OJI's cross-domain reader into OJD, mirroring
 // cmd/server's deferredBoundPlatforms (OJD is constructed before OJI).
 type goldenBoundPlatforms struct{ reader *ojiapp.Reader }
@@ -297,37 +291,24 @@ func (g *goldenBoundPlatforms) ListBoundPlatforms(ctx context.Context, userID st
 	return g.reader.ListBoundPlatforms(ctx, userID)
 }
 
-// goldenRoles resolves Alice's role through IAM's reader (production seam).
-type goldenRoles struct{ reader *iamapp.Reader }
-
-func (r goldenRoles) Principal(ctx context.Context, userID string) (authz.Principal, error) {
-	if userID == "" {
-		return authz.Principal{}, problem.ErrUnauthenticated("请先登录。")
-	}
-	role := authz.RoleStudent
-	users, err := r.reader.GetUsersByIDs(ctx, []string{userID})
-	if err != nil {
-		return authz.Principal{}, err
-	}
-	if len(users) > 0 {
-		role = authz.Role(users[0].Role)
-	}
-	return authz.Principal{UserID: userID, Role: role}, nil
-}
-
-// principalResolver pins the golden caller to Alice (an eligible student).
-func principalResolver(ctx context.Context) (ojdataapp.Principal, error) {
-	return ojdataapp.Principal{UserID: userAlice, Role: "STUDENT"}, nil
-}
-
 // newGoldenHTTP mounts the real generated strict-server around the OJD module.
+// Every request is Alice's: her principal (an eligible student) is resolved
+// through IAM's reader — the production PrincipalSource — and placed in the
+// request context the way the platform router does it.
 func (s *goldenStack) newGoldenHTTP() http.Handler {
 	options := privateapi.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  httpapi.RequestErrorEncoder(),
 		ResponseErrorHandlerFunc: httpapi.ErrorEncoder(s.logger),
 	}
-	return privateapi.Handler(privateapi.NewStrictHandlerWithOptions(
+	strict := privateapi.Handler(privateapi.NewStrictHandlerWithOptions(
 		&ojdHTTP{module: s.ojd, oji: s.oji}, nil, options))
+	principal, err := s.iam.Reader.Principal(context.Background(), userAlice)
+	if err != nil {
+		panic("golden: resolve Alice: " + err.Error())
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		strict.ServeHTTP(w, r.WithContext(authz.WithPrincipal(r.Context(), principal)))
+	})
 }
 
 // close releases HTTP/pool and drops the throwaway database.

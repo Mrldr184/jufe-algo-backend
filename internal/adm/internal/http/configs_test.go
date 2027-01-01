@@ -72,21 +72,19 @@ func TestGetSystemConfigInvalidKey(t *testing.T) {
 }
 
 func TestGetSystemConfigRequiresAdminBeforeExistence(t *testing.T) {
-	_, ctx := newAdminFixture()
 	for _, key := range []string{"register.invite_code.teacher", "missing.key"} {
 		t.Run(key, func(t *testing.T) {
 			fx := newFixture(uuid.NewString(), "TEACHER")
 			fx.configs.rows["register.invite_code.teacher"] = admapp.SystemConfig{Key: key}
-			_, err := fx.handler.GetSystemConfig(ctx, privateapi.GetSystemConfigRequestObject{Key: key})
+			_, err := fx.handler.GetSystemConfig(fx.ctx, privateapi.GetSystemConfigRequestObject{Key: key})
 			requireProblemStatus(t, err, 403)
 		})
 	}
 }
 
 func TestGetSystemConfigsRequiresAdmin(t *testing.T) {
-	_, ctx := newAdminFixture()
 	fx := newFixture(uuid.NewString(), "ASSISTANT")
-	_, err := fx.handler.GetSystemConfigs(ctx, privateapi.GetSystemConfigsRequestObject{})
+	_, err := fx.handler.GetSystemConfigs(fx.ctx, privateapi.GetSystemConfigsRequestObject{})
 	requireProblemStatus(t, err, 403)
 }
 
@@ -204,10 +202,9 @@ func TestPatchSystemConfigInvalidKey(t *testing.T) {
 }
 
 func TestPatchSystemConfigRequiresAdmin(t *testing.T) {
-	_, ctx := newAdminFixture()
 	fx := newFixture(uuid.NewString(), "STUDENT")
 	body := privateapi.SystemConfigPatchRequest{Value: map[string]any{"a": 1}}
-	_, err := fx.handler.PatchSystemConfig(ctx, privateapi.PatchSystemConfigRequestObject{
+	_, err := fx.handler.PatchSystemConfig(fx.ctx, privateapi.PatchSystemConfigRequestObject{
 		Key: "register.invite_code.teacher", Body: &body,
 	})
 	requireProblemStatus(t, err, 403)

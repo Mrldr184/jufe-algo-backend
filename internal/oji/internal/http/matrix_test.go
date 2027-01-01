@@ -1,6 +1,6 @@
 package http
 
-// GET /api/contests/{id}/matrix handler tests: session wiring, contract mapping
+// GET /api/contests/{id}/matrix handler tests: caller wiring, contract mapping
 // and null official ranks (《数据从哪里来》). No database and no network.
 
 import (
@@ -19,18 +19,7 @@ import (
 	"jufe-algo/internal/platform/problem"
 )
 
-type fakeSessions struct{ userID string }
-
-func (f fakeSessions) UserID(context.Context) string { return f.userID }
-
-type fakeRoles struct{}
-
-func (fakeRoles) Principal(_ context.Context, userID string) (authz.Principal, error) {
-	if userID == "" {
-		return authz.Principal{}, problem.ErrUnauthenticated("请先登录。")
-	}
-	return authz.Principal{UserID: userID, Role: authz.RoleStudent}, nil
-}
+const matrixTestUserID = "0192f0c4-7a3b-7c4d-8e9f-000000000001"
 
 type fakeMatrixUseCase struct {
 	view       app.ContestMatrix
@@ -65,8 +54,8 @@ func testMatrix() app.ContestMatrix {
 }
 
 func TestGetContestMatrixRequiresSession(t *testing.T) {
-	handler := NewMatrixHandler(fakeSessions{}, fakeRoles{}, &fakeMatrixUseCase{view: testMatrix()})
-	_, err := handler.GetContestMatrix(context.Background(), privateapi.GetContestMatrixRequestObject{
+	handler := NewMatrixHandler(&fakeMatrixUseCase{view: testMatrix()})
+	_, err := handler.GetContestMatrix(studentContext(""), privateapi.GetContestMatrixRequestObject{
 		Id: openapi_types.UUID(uuid.MustParse("0192f0c4-7a3b-7c4d-8e9f-000000000010")),
 	})
 	if payload := problem.FromError(err); payload.Status != 401 {
@@ -76,8 +65,8 @@ func TestGetContestMatrixRequiresSession(t *testing.T) {
 
 func TestGetContestMatrixPropagatesNotFound(t *testing.T) {
 	useCase := &fakeMatrixUseCase{err: problem.ErrNotFound("比赛不存在。")}
-	handler := NewMatrixHandler(fakeSessions{userID: "0192f0c4-7a3b-7c4d-8e9f-000000000001"}, fakeRoles{}, useCase)
-	_, err := handler.GetContestMatrix(context.Background(), privateapi.GetContestMatrixRequestObject{
+	handler := NewMatrixHandler(useCase)
+	_, err := handler.GetContestMatrix(studentContext(matrixTestUserID), privateapi.GetContestMatrixRequestObject{
 		Id: openapi_types.UUID(uuid.MustParse("0192f0c4-7a3b-7c4d-8e9f-000000000099")),
 	})
 	if payload := problem.FromError(err); payload.Status != 404 {
@@ -87,8 +76,8 @@ func TestGetContestMatrixPropagatesNotFound(t *testing.T) {
 
 func TestGetContestMatrixMapsContractAndNullRanks(t *testing.T) {
 	useCase := &fakeMatrixUseCase{view: testMatrix()}
-	handler := NewMatrixHandler(fakeSessions{userID: "0192f0c4-7a3b-7c4d-8e9f-000000000001"}, fakeRoles{}, useCase)
-	result, err := handler.GetContestMatrix(context.Background(), privateapi.GetContestMatrixRequestObject{
+	handler := NewMatrixHandler(useCase)
+	result, err := handler.GetContestMatrix(studentContext(matrixTestUserID), privateapi.GetContestMatrixRequestObject{
 		Id: openapi_types.UUID(uuid.MustParse("0192f0c4-7a3b-7c4d-8e9f-000000000010")),
 	})
 	if err != nil {
@@ -97,7 +86,7 @@ func TestGetContestMatrixMapsContractAndNullRanks(t *testing.T) {
 	if useCase.gotContest != "0192f0c4-7a3b-7c4d-8e9f-000000000010" {
 		t.Errorf("contestID = %q, want the request id", useCase.gotContest)
 	}
-	if useCase.gotActor.UserID != "0192f0c4-7a3b-7c4d-8e9f-000000000001" {
+	if useCase.gotActor.UserID != matrixTestUserID {
 		t.Errorf("actor = %+v, want the session user", useCase.gotActor)
 	}
 	response, ok := result.(privateapi.GetContestMatrix200JSONResponse)

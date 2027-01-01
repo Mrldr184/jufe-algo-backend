@@ -14,18 +14,17 @@ import (
 
 // TeamStatsHandler implements the team statistics operation.
 type TeamStatsHandler struct {
-	stats     *app.TeamStatsService
-	principal PrincipalResolver
+	stats *app.TeamStatsService
 }
 
 // NewTeamStatsHandler wires the team stats handler.
-func NewTeamStatsHandler(stats *app.TeamStatsService, principal PrincipalResolver) *TeamStatsHandler {
-	return &TeamStatsHandler{stats: stats, principal: principal}
+func NewTeamStatsHandler(stats *app.TeamStatsService) *TeamStatsHandler {
+	return &TeamStatsHandler{stats: stats}
 }
 
 // GetTeamStatistics implements GET /api/teams/{id}/statistics.
 func (h *TeamStatsHandler) GetTeamStatistics(ctx context.Context, request privateapi.GetTeamStatisticsRequestObject) (privateapi.GetTeamStatisticsResponseObject, error) {
-	if _, err := h.principal(ctx); err != nil {
+	if _, err := requestPrincipal(ctx); err != nil {
 		return nil, err
 	}
 	stats, err := h.stats.Statistics(ctx, request.Id.String())

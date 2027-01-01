@@ -2,7 +2,7 @@ package http
 
 // GET /api/contests/{id}/matrix (《数据从哪里来》): the matrix endpoint belongs to OJI.
 //
-// Thin adapter only: resolve the session principal, call the use case, map the app
+// Thin adapter only: read the resolved principal, call the use case, map the app
 // DTO onto the generated contract type. No SQL, no HTTP fetching, no caching here.
 
 import (
@@ -22,20 +22,18 @@ type MatrixUseCase interface {
 
 // MatrixHandler implements the getContestMatrix operation.
 type MatrixHandler struct {
-	sessions SessionReader
-	roles    RoleReader
-	matrix   MatrixUseCase
+	matrix MatrixUseCase
 }
 
 // NewMatrixHandler builds the handler from narrow ports.
-func NewMatrixHandler(sessions SessionReader, roles RoleReader, matrix MatrixUseCase) *MatrixHandler {
-	return &MatrixHandler{sessions: sessions, roles: roles, matrix: matrix}
+func NewMatrixHandler(matrix MatrixUseCase) *MatrixHandler {
+	return &MatrixHandler{matrix: matrix}
 }
 
-// principal resolves the caller from the session (same seam as the other OJI handlers).
+// principal returns the caller the platform router resolved for this request (same
+// seam as the other OJI handlers).
 func (h *MatrixHandler) principal(ctx context.Context) (authz.Principal, error) {
-	userID := h.sessions.UserID(ctx)
-	return h.roles.Principal(ctx, userID)
+	return authz.FromContext(ctx)
 }
 
 // GetContestMatrix returns the site matrix plus the official ranks. External

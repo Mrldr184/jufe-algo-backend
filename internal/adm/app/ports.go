@@ -17,9 +17,10 @@ import (
 // pattern as ORG's UserSummary).
 type UserSummary = iamapp.UserSummary
 
-// UserReader resolves the session user to role + display-name snapshot.
-// It is also the ADM-facing IAM directory: batch identity lookup plus the
-// name/username candidate search shared with sync-job filtering.
+// UserReader is the ADM-facing IAM directory: batch identity lookup (role +
+// display-name snapshots for list rows) plus the name/username candidate search
+// shared with sync-job filtering. The request's own operator is not looked up
+// here — the platform router puts the resolved principal in the request context.
 type UserReader interface {
 	GetUsersByIDs(ctx context.Context, userIDs []string) ([]UserSummary, error)
 	SearchUsers(ctx context.Context, keyword string, limit int) ([]UserSummary, error)

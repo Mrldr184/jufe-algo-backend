@@ -39,26 +39,26 @@ type PluginAuthUseCase interface {
 }
 
 // PluginAuthHandler implements the plugin slice: 3 private + 2 public operations.
+//
+// Only the private three may call principal: the public operations (claim, token)
+// run on the public surface, where no principal is resolved and none is needed.
 type PluginAuthHandler struct {
-	sessions SessionReader
-	roles    RoleReader
-	auth     PluginAuthUseCase
-	clock    app.Clock
+	auth  PluginAuthUseCase
+	clock app.Clock
 }
 
 // NewPluginAuthHandler builds the handler from narrow ports.
-func NewPluginAuthHandler(sessions SessionReader, roles RoleReader, auth PluginAuthUseCase,
-	clk app.Clock) *PluginAuthHandler {
+func NewPluginAuthHandler(auth PluginAuthUseCase, clk app.Clock) *PluginAuthHandler {
 	if clk == nil {
 		clk = clock.System{}
 	}
-	return &PluginAuthHandler{sessions: sessions, roles: roles, auth: auth, clock: clk}
+	return &PluginAuthHandler{auth: auth, clock: clk}
 }
 
-// principal resolves the caller from the session (same seam as the binding handler).
+// principal returns the caller the platform router resolved for this request (same
+// seam as the binding handler).
 func (h *PluginAuthHandler) principal(ctx context.Context) (authz.Principal, error) {
-	userID := h.sessions.UserID(ctx)
-	return h.roles.Principal(ctx, userID)
+	return authz.FromContext(ctx)
 }
 
 // PostPluginAuthorization issues a PENDING authorization (201 + Location).

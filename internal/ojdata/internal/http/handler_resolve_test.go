@@ -5,7 +5,6 @@ package http
 // 不能把指针直接当切片用；显式给的数组要按顺序原样解析。
 
 import (
-	"context"
 	"testing"
 
 	privateapi "jufe-algo/api/gen/go/private"
@@ -14,18 +13,15 @@ import (
 	"jufe-algo/internal/platform/problem"
 )
 
-// newResolveHandler wires the real resolver with a fixed principal (no DB needed).
+// newResolveHandler wires the real resolver (no DB needed); the caller reaches it
+// through the request context, see studentContext.
 func newResolveHandler() *Handler {
-	return New(nil, nil, nil, nil, app.NewResolveService(),
-		func(context.Context) (app.Principal, error) {
-			return app.Principal{UserID: "01930000-0000-7000-8000-000000000001", Role: "STUDENT"}, nil
-		},
-		clock.System{})
+	return New(nil, nil, nil, nil, app.NewResolveService(), clock.System{})
 }
 
 func TestPostProblemsResolveOptionalUrls(t *testing.T) {
 	h := newResolveHandler()
-	ctx := context.Background()
+	ctx := studentContext("01930000-0000-7000-8000-000000000001")
 
 	// 1) urls 缺省（nil 指针）+ 只有文本 → 200，1 条；nil 不能变成 panic / 400。
 	text := "https://codeforces.com/problemset/problem/1/A"

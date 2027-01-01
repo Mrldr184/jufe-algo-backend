@@ -20,18 +20,10 @@ import (
 	"jufe-algo/internal/platform/db"
 )
 
-// SessionReader is the narrow session seam (platform/session.Manager satisfies it).
-// It is declared here so cmd/server does not import internal/culture/internal/http.
-type SessionReader interface {
-	UserID(ctx context.Context) string
-}
-
 // Deps are the collaborators cmd/server injects.
 type Deps struct {
 	// DB is the tx-aware facade (repositories resolve the ambient tx from ctx).
 	DB *db.DB
-	// Sessions identifies the current user (session cookie is validated upstream).
-	Sessions SessionReader
 	// Clock is the injectable time source (published_at stamps).
 	Clock clock.Clock
 	// IDs mints UUIDv7 ids for articles/assets/honors.
@@ -95,7 +87,7 @@ func New(deps Deps) *Module {
 	})
 	return &Module{
 		Service: service,
-		Private: culturehttp.NewPrivateHandler(service, deps.Sessions),
+		Private: culturehttp.NewPrivateHandler(service),
 		Report:  app.NewReportService(repo.NewReportRepo(deps.DB)),
 		AssetGC: worker.NewAssetGC(service, worker.AssetGCOptions{
 			Interval: deps.AssetGC.Interval,

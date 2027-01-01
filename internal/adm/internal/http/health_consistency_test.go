@@ -19,8 +19,6 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/google/uuid"
-
 	privateapi "jufe-algo/api/gen/go/private"
 	admapp "jufe-algo/internal/adm/app"
 	admhttp "jufe-algo/internal/adm/internal/http"
@@ -38,11 +36,7 @@ func degradedSnapshot(context.Context) admapp.HealthSnapshot {
 
 // degradedAdminHandler wires the real ADM handler around the degraded snapshot.
 func degradedAdminHandler() *admhttp.PrivateHandler {
-	adminID := uuid.NewString()
-	users := &fakeUsers{summaries: map[string]admapp.UserSummary{
-		adminID: {ID: adminID, Username: "t29_ops_admin", Name: "运维管理员", Role: "ADMIN"},
-	}}
-	return admhttp.NewPrivateHandler(nil, nil, users, &fakeSessions{id: adminID}, nil, degradedSnapshot)
+	return admhttp.NewPrivateHandler(nil, nil, nil, degradedSnapshot)
 }
 
 // TestAdminSystemHealthDegradedStays200 pins the deliberate status-code difference
@@ -50,7 +44,7 @@ func degradedAdminHandler() *admhttp.PrivateHandler {
 // throw away the body the admin page needs.
 func TestAdminSystemHealthDegradedStays200(t *testing.T) {
 	response, err := degradedAdminHandler().GetAdminSystemHealth(
-		context.Background(), privateapi.GetAdminSystemHealthRequestObject{})
+		adminCallerContext(), privateapi.GetAdminSystemHealthRequestObject{})
 	if err != nil {
 		t.Fatalf("GetAdminSystemHealth = %v, want a response (degraded is not an HTTP error)", err)
 	}
@@ -120,13 +114,8 @@ func TestAdminSystemHealthDegradedBodyMatchesHealthzSnapshot(t *testing.T) {
 			RiverQueued: snapshot.River.Queued, Version: snapshot.Version,
 		}
 	}
-	adminID := uuid.NewString()
-	handler := admhttp.NewPrivateHandler(nil, nil,
-		&fakeUsers{summaries: map[string]admapp.UserSummary{
-			adminID: {ID: adminID, Username: "t29_equal_admin", Name: "运维", Role: "ADMIN"},
-		}},
-		&fakeSessions{id: adminID}, nil, provider)
-	response, err := handler.GetAdminSystemHealth(context.Background(), privateapi.GetAdminSystemHealthRequestObject{})
+	handler := admhttp.NewPrivateHandler(nil, nil, nil, provider)
+	response, err := handler.GetAdminSystemHealth(adminCallerContext(), privateapi.GetAdminSystemHealthRequestObject{})
 	if err != nil {
 		t.Fatalf("GetAdminSystemHealth = %v", err)
 	}

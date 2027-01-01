@@ -18,12 +18,6 @@ import (
 	"jufe-algo/internal/platform/db"
 )
 
-// SessionReader is the narrow session seam (platform/session.Manager satisfies
-// it). Declared here so cmd/server does not import internal/adm/internal/http.
-type SessionReader interface {
-	UserID(ctx context.Context) string
-}
-
 // Deps are the collaborators cmd/server injects.
 type Deps struct {
 	// Database is the tx-aware facade (repositories resolve the ambient tx).
@@ -35,11 +29,10 @@ type Deps struct {
 	// Audit is the writer config updates use; nil falls back to the module's
 	// own writer (tests) so a forgotten injection cannot silently drop audits.
 	Audit audit.Writer
-	// Sessions identifies the current user (required: authorization and audit
-	// attribution must never fall back to a forged/anonymous actor).
-	Sessions SessionReader
-	// Identities resolves the session user to role + display-name snapshot
-	// (implemented by IAM's Reader). nil degrades to 503, never to a forged role.
+	// Identities resolves user ids to role + display-name snapshots for list
+	// rendering (implemented by IAM's Reader). nil degrades to 503, never to a
+	// forged identity. The request's own operator is not looked up here: the
+	// platform router puts the resolved principal in the request context.
 	Identities admapp.UserReader
 	// Health collects the system health snapshot for GET /api/admin/system/health.
 	// cmd/server adapts httpapi.Snapshot onto it, so /healthz and the ADMIN endpoint
@@ -78,9 +71,6 @@ func New(deps Deps) *Module {
 	if deps.Database == nil {
 		panic("adm: Deps.Database is required")
 	}
-	if deps.Sessions == nil {
-		panic("adm: Deps.Sessions is required (real principal resolution for the ADMIN gate)")
-	}
 	logger := deps.Logger
 	if logger == nil {
 		logger = slog.Default()
@@ -105,9 +95,8 @@ func New(deps Deps) *Module {
 		Logs:    logs,
 		Configs: configs,
 		Reports: reports,
-		Private: admhttp.NewPrivateHandler(logs, configs, deps.Identities, deps.Sessions,
-			deps.Clock, deps.Health, reports),
-		Writer: writer,
-		Reader: NewConfigReader(deps.Database.Pool()),
+		Private: admhttp.NewPrivateHandler(logs, configs, deps.Clock, deps.Health, reports),
+		Writer:  writer,
+		Reader:  NewConfigReader(deps.Database.Pool()),
 	}
 }

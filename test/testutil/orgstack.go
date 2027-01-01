@@ -89,14 +89,8 @@ func newIAM(t *testing.T, database *db.DB, logger *slog.Logger) *iam.Module {
 	})
 }
 
-// anonymousSession satisfies ORG's required session port for stacks that only
-// exercise use cases directly (HTTP handlers are not built here).
-type anonymousSession struct{}
-
-// UserID reports "no session" — every direct use-case call passes its actor explicitly.
-func (anonymousSession) UserID(context.Context) string { return "" }
-
-// newOrg assembles ORG on top of the IAM ports.
+// newOrg assembles ORG on top of the IAM ports. HTTP handlers are not exercised
+// here: every direct use-case call passes its actor explicitly.
 func newOrg(t *testing.T, database *db.DB, iamModule *iam.Module, logger *slog.Logger) *org.Module {
 	t.Helper()
 	return org.New(org.Deps{
@@ -109,7 +103,6 @@ func newOrg(t *testing.T, database *db.DB, iamModule *iam.Module, logger *slog.L
 		Registrar:  iamModule.Registration,
 		// ADMIN roster imports sync claimed users' display names in the same tx.
 		NameSyncer: iamModule.NameSync,
-		Sessions:   anonymousSession{},
 	})
 }
 

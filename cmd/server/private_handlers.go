@@ -90,11 +90,10 @@ func newPrivateHandler(handlers privateHandlers, logger *slog.Logger) http.Handl
 	}
 	// HandlerWithOptions (not the generated Handler shortcut): path/query/header
 	// binding failures leave through StdHTTPServerOptions.ErrorHandlerFunc, so the
-	// default text/plain has to be replaced here (see request_errors.go).
-	//
-	// The outer guard rejects removed/unknown JSON members before decoding; the
-	// runtime binder would otherwise ignore them (PATCH /api/users/{id}).
-	return rejectUndeclaredRosterFields(rejectUnknownUserPatchFields(
+	// default text/plain has to be replaced here (see request_errors.go). The strict
+	// body guards (roster fields here, PATCH /api/users in IAM's StrictUserPatch) sit
+	// around this handler: the runtime binder would otherwise ignore unknown members.
+	return rejectUndeclaredRosterFields(
 		privateapi.HandlerWithOptions(privateapi.NewStrictHandlerWithOptions(handlers, nil, options),
-			privateapi.StdHTTPServerOptions{ErrorHandlerFunc: privateRequestErrorEncoder()})))
+			privateapi.StdHTTPServerOptions{ErrorHandlerFunc: privateRequestErrorEncoder()}))
 }

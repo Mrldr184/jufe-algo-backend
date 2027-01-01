@@ -4,7 +4,7 @@ package export
 //
 // The test builds the real IAM/ORG/OJD/EXP modules against a throwaway database
 // (testutil.NewTestDatabase + the baseline migration) and adapts the cross-domain
-// readers exactly the way cmd/server will. Only the session and River seams are
+// readers exactly the way cmd/server will. Only the caller and River seams are
 // fakes: no HTTP server and no River client are needed to prove the
 // create -> worker -> download chain.
 
@@ -28,6 +28,7 @@ import (
 	"jufe-algo/internal/org"
 	orgapp "jufe-algo/internal/org/app"
 	"jufe-algo/internal/platform/audit"
+	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/configreader"
 	"jufe-algo/internal/platform/db"
@@ -39,13 +40,14 @@ import (
 
 // exportStack is the fully wired EXP domain under test.
 type exportStack struct {
-	module  *Module
-	service *exportapp.Service
-	audit   *recordingAudit
-	enqueue *fakeEnqueuer
-	session *fixedSession
-	pool    *pgxpool.Pool
-	dbURL   string
+	module     *Module
+	service    *exportapp.Service
+	audit      *recordingAudit
+	enqueue    *fakeEnqueuer
+	caller     *fixedCaller
+	identities *iamapp.Reader
+	pool       *pgxpool.Pool
+	dbURL      string
 }
 
 // stackUser is one seeded account.
@@ -87,19 +89,15 @@ func newExportStack(t *testing.T) *exportStack {
 	orgModule := org.New(org.Deps{
 		Database: database, Clock: clk, Audit: rec, Logger: logger,
 		IAMReader: iamModule.Reader, UserReader: iamModule.Reader,
-		Registrar: iamModule.Registration, Sessions: &fixedSession{},
+		Registrar: iamModule.Registration,
 	})
 	ojdataModule := ojdata.New(ojdata.Deps{
 		Pool: pool, Clock: clk, IDs: idGen, TxRunner: database,
-		Principal: func(context.Context) (ojdataapp.Principal, error) {
-			return ojdataapp.Principal{}, nil
-		},
 	})
-	session := &fixedSession{}
 	enqueuer := &fakeEnqueuer{}
 	exportDir := t.TempDir()
 	module := New(Deps{
-		Database: database, Clock: clk, IDs: idGen, Audit: rec, Sessions: session,
+		Database: database, Clock: clk, IDs: idGen, Audit: rec,
 		Identities:  iamIdentityAdapter{reader: iamModule.Reader},
 		Org:         orgReaderAdapter{reader: orgModule.Reader},
 		Submissions: submissionAdapter{service: ojdataModule.Export},
@@ -108,7 +106,7 @@ func newExportStack(t *testing.T) *exportStack {
 		Logger:      logger,
 	})
 	return &exportStack{module: module, service: module.Service, audit: rec, enqueue: enqueuer,
-		session: session, pool: pool, dbURL: dsn}
+		caller: &fixedCaller{}, identities: iamModule.Reader, pool: pool, dbURL: dsn}
 }
 
 // seedUser inserts one iam.users row.
@@ -162,22 +160,34 @@ func (s *exportStack) seedSubmission(t *testing.T, userID uuid.UUID, platform, k
 
 // ── fakes and cross-domain adapters ─────────────────────────────────────
 
-// fixedSession returns a caller chosen user id (the HTTP session seam).
-type fixedSession struct {
+// fixedCaller is the caller the test wants the private handler to see.
+type fixedCaller struct {
 	mu     sync.Mutex
 	userID string
 }
 
-func (s *fixedSession) UserID(context.Context) string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.userID
+func (c *fixedCaller) set(userID uuid.UUID) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.userID = userID.String()
 }
 
-func (s *fixedSession) set(userID uuid.UUID) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.userID = userID.String()
+func (c *fixedCaller) current() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.userID
+}
+
+// callerCtx stands in for the platform router's principal stage: the caller chosen
+// with caller.set is resolved through IAM's reader (the production PrincipalSource)
+// and the principal is placed in the request context the handler reads.
+func (s *exportStack) callerCtx(t *testing.T, ctx context.Context) context.Context {
+	t.Helper()
+	principal, err := s.identities.Principal(ctx, s.caller.current())
+	if err != nil {
+		t.Fatalf("resolve caller: %v", err)
+	}
+	return authz.WithPrincipal(ctx, principal)
 }
 
 // recordingAudit captures best-effort audit entries (ADR-009 seam).

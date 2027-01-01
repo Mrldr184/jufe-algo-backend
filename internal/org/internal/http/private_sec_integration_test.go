@@ -26,17 +26,13 @@ import (
 	"jufe-algo/internal/adm"
 	"jufe-algo/internal/org"
 	orgapp "jufe-algo/internal/org/app"
+	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/problem"
 	"jufe-algo/test/testutil"
 )
 
-// fakeSession is a controllable SessionReader (the real one is *session.Manager).
-type fakeSession struct{ userID string }
-
-func (f *fakeSession) UserID(context.Context) string { return f.userID }
-
-func newSecModule(t *testing.T, st *testutil.OrgStack, session *fakeSession) *org.Module {
+func newSecModule(t *testing.T, st *testutil.OrgStack) *org.Module {
 	t.Helper()
 	return org.New(org.Deps{
 		Database:   st.DB,
@@ -46,8 +42,20 @@ func newSecModule(t *testing.T, st *testutil.OrgStack, session *fakeSession) *or
 		IAMReader:  st.IAM.Reader,
 		UserReader: st.IAM.Reader,
 		Registrar:  st.IAM.Registration,
-		Sessions:   session,
 	})
+}
+
+// callerContext mirrors the platform router for a seeded account: the principal
+// (id / role / name snapshot) is resolved through IAM's reader — the production
+// PrincipalSource — and placed in the request context next to the trace id.
+func callerContext(t *testing.T, st *testutil.OrgStack, userID, requestID string) context.Context {
+	t.Helper()
+	ctx := problem.WithTraceID(context.Background(), requestID)
+	principal, err := st.IAM.Reader.Principal(ctx, userID)
+	if err != nil {
+		t.Fatalf("resolve principal %s: %v", userID, err)
+	}
+	return authz.WithPrincipal(ctx, principal)
 }
 
 // seedUser inserts a real iam.users row so the handler can resolve the actor.
@@ -264,13 +272,12 @@ func requireAuditAttribution(t *testing.T, rows []auditRecord, wantCount int, wa
 // non-ADMIN role is rejected on all five writes and nothing is persisted.
 func TestManagementWritesRejectNonAdminWithoutSideEffects(t *testing.T) {
 	st := testutil.NewOrgStack(t)
-	session := &fakeSession{}
-	module := newSecModule(t, st, session)
+	module := newSecModule(t, st)
 	calls := managementCalls(t)
 
 	for _, role := range []string{"STUDENT", "ASSISTANT", "TEACHER"} {
-		session.userID = seedUser(t, st, "sec_"+strings.ToLower(role), "越权者", role)
-		ctx := problem.WithTraceID(context.Background(), "req-sec-denied-"+strings.ToLower(role))
+		userID := seedUser(t, st, "sec_"+strings.ToLower(role), "越权者", role)
+		ctx := callerContext(t, st, userID, "req-sec-denied-"+strings.ToLower(role))
 		for _, call := range calls {
 			err := call.invoke(ctx, module.Private)
 			p := problem.AsError(err)
@@ -300,11 +307,10 @@ func TestManagementWritesRejectNonAdminWithoutSideEffects(t *testing.T) {
 func TestManagementWritesAuditRealAdmin(t *testing.T) {
 	st := testutil.NewOrgStack(t)
 	adminID := seedUser(t, st, "sec_admin", "审计管理员", "ADMIN")
-	session := &fakeSession{userID: adminID}
-	module := newSecModule(t, st, session)
+	module := newSecModule(t, st)
 	h := module.Private
 	const requestID = "req-org-sec-admin"
-	ctx := problem.WithTraceID(context.Background(), requestID)
+	ctx := callerContext(t, st, adminID, requestID)
 
 	classA, err := h.PostClass(ctx, privateapi.PostClassRequestObject{
 		Body: &privateapi.PostClassJSONRequestBody{Type: privateapi.ClassTypeADMIN, Name: "SE-SEC-A"},
@@ -378,10 +384,9 @@ func TestManagementWritesAuditRealAdmin(t *testing.T) {
 func TestClaimAuditDetailHasNoStudentID(t *testing.T) {
 	st := testutil.NewOrgStack(t)
 	adminID := seedUser(t, st, "sec_admin", "审计管理员", "ADMIN")
-	session := &fakeSession{userID: adminID}
-	module := newSecModule(t, st, session)
+	module := newSecModule(t, st)
 	h := module.Private
-	ctx := problem.WithTraceID(context.Background(), "req-sec-claim")
+	ctx := callerContext(t, st, adminID, "req-sec-claim")
 
 	if _, err := h.PostRosterImport(ctx, privateapi.PostRosterImportRequestObject{
 		Body: rosterUpload(t, "ADMIN", "claim.csv", rosterCSV("2202506865", "张三", "SE-SEC-CLAIM")),

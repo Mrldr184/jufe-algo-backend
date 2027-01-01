@@ -21,6 +21,7 @@ import (
 
 	"github.com/alexedwards/scs/v2/memstore"
 
+	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/httpapi"
 	"jufe-algo/internal/platform/session"
 )
@@ -29,6 +30,14 @@ import (
 type staleVersions struct{}
 
 func (staleVersions) SessionVersion(context.Context, string) (int, error) { return 99, nil }
+
+// anyPrincipal satisfies the router's principal guard: these cases only exercise
+// the gates before the handler, so the resolved role is irrelevant.
+type anyPrincipal struct{}
+
+func (anyPrincipal) Principal(_ context.Context, userID string) (authz.Principal, error) {
+	return authz.Principal{UserID: userID, Role: authz.RoleStudent}, nil
+}
 
 // gatedRouterFixture is one production router plus a logged-in (stale) session.
 type gatedRouterFixture struct {
@@ -45,9 +54,10 @@ func newGatedRouterFixture(t *testing.T) gatedRouterFixture {
 		Private: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusOK)
 		}),
-		Sessions: manager,
-		Versions: staleVersions{},
-		Logger:   logger,
+		Sessions:   manager,
+		Versions:   staleVersions{},
+		Principals: anyPrincipal{},
+		Logger:     logger,
 	})
 
 	var csrf string

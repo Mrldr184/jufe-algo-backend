@@ -43,7 +43,7 @@ func TestExportUserJobEndToEnd(t *testing.T) {
 	stack.seedSubmission(t, student.ID, "CODEFORCES", "1679-B", "Theatre Square", "AC", base)
 	stack.seedSubmission(t, student.ID, "ATCODER", "abc372_c", "ABC372 C", "WRONG_ANSWER", base.Add(time.Minute))
 
-	stack.session.set(student.ID)
+	stack.caller.set(student.ID)
 	actor, err := stack.service.Identify(ctx, student.ID.String())
 	if err != nil {
 		t.Fatalf("identify: %v", err)
@@ -94,7 +94,7 @@ func TestExportUserJobEndToEnd(t *testing.T) {
 	}
 
 	handler := newExportHandler(stack)
-	fileResponse, err := handler.GetExportJobFile(ctx, privateapi.GetExportJobFileRequestObject{Id: openapi_types.UUID(view.ID)})
+	fileResponse, err := handler.GetExportJobFile(stack.callerCtx(t, ctx), privateapi.GetExportJobFileRequestObject{Id: openapi_types.UUID(view.ID)})
 	if err != nil {
 		t.Fatalf("file handler: %v", err)
 	}
@@ -123,7 +123,7 @@ func TestExportUserJobEndToEnd(t *testing.T) {
 
 	// 条件请求（W5-R10(b)）：命中 → 304 且无 body；不匹配 → 200 + 同一 ETag。
 	etag := headers.Get("ETag")
-	notModified, err := handler.GetExportJobFile(ctx, privateapi.GetExportJobFileRequestObject{
+	notModified, err := handler.GetExportJobFile(stack.callerCtx(t, ctx), privateapi.GetExportJobFileRequestObject{
 		Id: openapi_types.UUID(view.ID), Params: privateapi.GetExportJobFileParams{IfNoneMatch: &etag},
 	})
 	if err != nil {
@@ -137,7 +137,7 @@ func TestExportUserJobEndToEnd(t *testing.T) {
 		t.Fatalf("conditional status/body = %d/%d, want 304/0", notModifiedRecorder.Code, notModifiedRecorder.Body.Len())
 	}
 	staleETag := `"sha256-0000000000000000"`
-	stale, err := handler.GetExportJobFile(ctx, privateapi.GetExportJobFileRequestObject{
+	stale, err := handler.GetExportJobFile(stack.callerCtx(t, ctx), privateapi.GetExportJobFileRequestObject{
 		Id: openapi_types.UUID(view.ID), Params: privateapi.GetExportJobFileParams{IfNoneMatch: &staleETag},
 	})
 	if err != nil {
@@ -154,7 +154,7 @@ func TestExportUserJobEndToEnd(t *testing.T) {
 
 	full := download.Size
 	rangeHeader := "bytes=0-9"
-	ranged, err := handler.GetExportJobFile(ctx, privateapi.GetExportJobFileRequestObject{
+	ranged, err := handler.GetExportJobFile(stack.callerCtx(t, ctx), privateapi.GetExportJobFileRequestObject{
 		Id: openapi_types.UUID(view.ID), Params: privateapi.GetExportJobFileParams{Range: &rangeHeader},
 	})
 	if err != nil {
@@ -175,7 +175,7 @@ func TestExportUserJobEndToEnd(t *testing.T) {
 	}
 
 	badRange := "bytes=9-0"
-	if _, err := handler.GetExportJobFile(ctx, privateapi.GetExportJobFileRequestObject{
+	if _, err := handler.GetExportJobFile(stack.callerCtx(t, ctx), privateapi.GetExportJobFileRequestObject{
 		Id: openapi_types.UUID(view.ID), Params: privateapi.GetExportJobFileParams{Range: &badRange},
 	}); err == nil || problemStatus(err) != 400 {
 		t.Fatalf("invalid range error = %v, want 400", err)
@@ -184,8 +184,8 @@ func TestExportUserJobEndToEnd(t *testing.T) {
 	// Non-owner download is 404 (no existence leak).
 	other := stackUser{ID: uuid.New(), StudentID: "2202500002", Name: "李四", Username: "lisi", Role: "STUDENT"}
 	stack.seedUser(t, other)
-	stack.session.set(other.ID)
-	if _, err := handler.GetExportJobFile(ctx, privateapi.GetExportJobFileRequestObject{Id: openapi_types.UUID(view.ID)}); err == nil || problemStatus(err) != 404 {
+	stack.caller.set(other.ID)
+	if _, err := handler.GetExportJobFile(stack.callerCtx(t, ctx), privateapi.GetExportJobFileRequestObject{Id: openapi_types.UUID(view.ID)}); err == nil || problemStatus(err) != 404 {
 		t.Fatalf("non-owner download error = %v, want 404", err)
 	}
 }
@@ -207,7 +207,7 @@ func TestExportClassZipAndAssistantScope(t *testing.T) {
 	base := time.Date(2026, 12, 2, 8, 0, 0, 0, time.UTC)
 	stack.seedSubmission(t, first.ID, "CODEFORCES", "1-A", "Theatre Square", "AC", base)
 
-	stack.session.set(assistant.ID)
+	stack.caller.set(assistant.ID)
 	actor, err := stack.service.Identify(ctx, assistant.ID.String())
 	if err != nil {
 		t.Fatalf("identify assistant: %v", err)
@@ -305,7 +305,7 @@ func TestExportClassZipAndAssistantScope(t *testing.T) {
 	}
 
 	// ADMIN/TEACHER are not scope-restricted: any existing class is exportable.
-	stack.session.set(admin.ID)
+	stack.caller.set(admin.ID)
 	adminActor, err := stack.service.Identify(ctx, admin.ID.String())
 	if err != nil {
 		t.Fatalf("identify admin: %v", err)
@@ -326,7 +326,7 @@ func TestExportIdempotencyAndLimits(t *testing.T) {
 	ctx := context.Background()
 	student := stackUser{ID: uuid.New(), StudentID: "2202500021", Name: "王五", Username: "wangwu", Role: "STUDENT"}
 	stack.seedUser(t, student)
-	stack.session.set(student.ID)
+	stack.caller.set(student.ID)
 	handler := newExportHandler(stack)
 
 	body := func(format privateapi.ExportFormat) *privateapi.ExportJobCreateRequest {
@@ -339,7 +339,7 @@ func TestExportIdempotencyAndLimits(t *testing.T) {
 		}
 	}
 
-	first, err := handler.PostExportJob(ctx, request("idem-key-0001", privateapi.CSV))
+	first, err := handler.PostExportJob(stack.callerCtx(t, ctx), request("idem-key-0001", privateapi.CSV))
 	if err != nil {
 		t.Fatalf("first create: %v", err)
 	}
@@ -352,7 +352,7 @@ func TestExportIdempotencyAndLimits(t *testing.T) {
 	}
 	jobID := created.Body.Id
 
-	replay, err := handler.PostExportJob(ctx, request("idem-key-0001", privateapi.CSV))
+	replay, err := handler.PostExportJob(stack.callerCtx(t, ctx), request("idem-key-0001", privateapi.CSV))
 	if err != nil {
 		t.Fatalf("replay: %v", err)
 	}
@@ -361,15 +361,15 @@ func TestExportIdempotencyAndLimits(t *testing.T) {
 		t.Fatalf("replay returned %T id=%v, want %v", replay, replayed.Body.Id, jobID)
 	}
 
-	if _, err := handler.PostExportJob(ctx, request("idem-key-0001", privateapi.TXT)); err == nil ||
+	if _, err := handler.PostExportJob(stack.callerCtx(t, ctx), request("idem-key-0001", privateapi.TXT)); err == nil ||
 		problem.AsError(err).Code != problem.IdempotencyKeyReused {
 		t.Fatalf("key reuse error = %v", err)
 	}
-	if _, err := handler.PostExportJob(ctx, request("short", privateapi.CSV)); err == nil ||
+	if _, err := handler.PostExportJob(stack.callerCtx(t, ctx), request("short", privateapi.CSV)); err == nil ||
 		problemStatus(err) != 400 {
 		t.Fatalf("short key error = %v", err)
 	}
-	if _, err := handler.PostExportJob(ctx, request("idem-key-0002", privateapi.CSV)); err == nil ||
+	if _, err := handler.PostExportJob(stack.callerCtx(t, ctx), request("idem-key-0002", privateapi.CSV)); err == nil ||
 		problemStatus(err) != 409 || problem.AsError(err).Code != problem.FailedPrecondition {
 		t.Fatalf("in-flight error = %v", err)
 	}
@@ -378,7 +378,7 @@ func TestExportIdempotencyAndLimits(t *testing.T) {
 	if err := stack.module.Runner.Run(ctx, jobID.String()); err != nil {
 		t.Fatalf("worker: %v", err)
 	}
-	second, err := handler.PostExportJob(ctx, request("idem-key-0002", privateapi.CSV))
+	second, err := handler.PostExportJob(stack.callerCtx(t, ctx), request("idem-key-0002", privateapi.CSV))
 	if err != nil {
 		t.Fatalf("second create: %v", err)
 	}
@@ -397,8 +397,8 @@ func TestExportIdempotencyAndLimits(t *testing.T) {
 			t.Fatalf("seed rate-limit job: %v", err)
 		}
 	}
-	stack.session.set(heavy.ID)
-	limited, err := handler.PostExportJob(ctx, request("idem-key-0003", privateapi.CSV))
+	stack.caller.set(heavy.ID)
+	limited, err := handler.PostExportJob(stack.callerCtx(t, ctx), request("idem-key-0003", privateapi.CSV))
 	if err != nil {
 		t.Fatalf("rate-limited create: %v", err)
 	}
@@ -417,7 +417,7 @@ func TestExportCleanupRetentionAndPurge(t *testing.T) {
 	student := stackUser{ID: uuid.New(), StudentID: "2202500031", Name: "孙七", Username: "sunqi", Role: "STUDENT"}
 	stack.seedUser(t, student)
 	stack.seedSubmission(t, student.ID, "QOJ", "1001", "A+B", "AC", time.Date(2026, 12, 3, 8, 0, 0, 0, time.UTC))
-	stack.session.set(student.ID)
+	stack.caller.set(student.ID)
 	actor, err := stack.service.Identify(ctx, student.ID.String())
 	if err != nil {
 		t.Fatalf("identify: %v", err)
@@ -501,7 +501,7 @@ func TestExportCleanupRetentionAndPurge(t *testing.T) {
 
 func newExportHandler(stack *exportStack) *exporterhttp.PrivateHandler {
 	store := httpapi.NewIdempotencyStore(stack.pool, clock.System{})
-	return exporterhttp.NewPrivateHandler(stack.session, stack.service, store, clock.System{}, testLogger())
+	return exporterhttp.NewPrivateHandler(stack.service, store, clock.System{}, testLogger())
 }
 
 func readArtifact(t *testing.T, stack *exportStack, rel string) []byte {

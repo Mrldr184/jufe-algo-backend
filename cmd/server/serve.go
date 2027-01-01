@@ -29,6 +29,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"jufe-algo/internal/adm/seed"
+	"jufe-algo/internal/oji"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/config"
 	"jufe-algo/internal/platform/db"
@@ -69,7 +70,7 @@ func runServe() error {
 	// River worker (it must exist when the worker set is assembled). The W5 domains are
 	// attached next: CUL/CNT/EXP need config plus IAM's late-bound deletion hooks.
 	modules := newDomains(database, logger, sessions)
-	if err := attachW5Domains(cfg, database, logger, sessions, modules); err != nil {
+	if err := attachW5Domains(cfg, database, logger, modules); err != nil {
 		return err
 	}
 	startCultureAssetGC(ctx, cfg, modules)
@@ -146,15 +147,19 @@ func newRouter(ctx context.Context, cfg config.Config, database *db.DB, logger *
 	registry *metrics.Metrics, sessions *session.Manager, modules *domainModules) http.Handler {
 	pool := database.Pool()
 	health := httpapi.HealthHandler(healthDeps(pool))
+	// IAM's reader is both the session_version reader and the principal source: the
+	// account row is the single truth for "is this session still valid" and "who is
+	// calling" (《用户与登录》).
+	reader := modules.iam.Reader
 	deps := newRouterDeps(
 		// The protocol gate wraps the public handler (path-scoped to /api/plugin/), so a
 		// stale userscript is rejected before auth/business and without touching the DB.
-		pluginProtocolGate(newPublicHandler(publicHandlers{
+		oji.PluginProtocolGate(newPublicHandler(publicHandlers{
 			PublicHandler:         modules.iam.Public,
 			PublicOJIEventHandler: modules.oji.PublicOJIEventHandler,
 		}, logger)),
 		newPrivateTree(modules, logger),
-		health, sessions, modules.iam.Reader, logger, registry)
+		health, sessions, reader, reader, logger, registry)
 	return httpapi.NewRouterPlatform(deps)
 }
 
@@ -164,7 +169,7 @@ func newRouter(ctx context.Context, cfg config.Config, database *db.DB, logger *
 // The earlier session_version gap survived because the regression test rebuilt a
 // middleware chain by hand: that copy had the check, the binary did not.
 func newRouterDeps(public, private http.Handler, health http.HandlerFunc,
-	sessions *session.Manager, versions session.VersionReader,
+	sessions *session.Manager, versions session.VersionReader, principals httpapi.PrincipalSource,
 	logger *slog.Logger, registry *metrics.Metrics) httpapi.RouterDeps {
 	return httpapi.RouterDeps{
 		Public:   public,
@@ -174,15 +179,20 @@ func newRouterDeps(public, private http.Handler, health http.HandlerFunc,
 		// Required: every private request compares the session copy with the database
 		// (《用户与登录》). NewRouterPlatform refuses to build without it.
 		Versions: versions,
-		Logger:   logger,
-		Metrics:  registry,
-		Clock:    clock.System{},
+		// Required: every private handler learns who is calling from the principal the
+		// router resolves once per request. IAM's reader is the single source.
+		Principals: principals,
+		Logger:     logger,
+		Metrics:    registry,
+		Clock:      clock.System{},
 	}
 }
 
 // newPrivateTree merges every domain private handler and wraps them with the
-// forced-password-change gateway. A missing embed shows up as a 503 at request time,
-// so TestHandlerWiringComplete and scripts/check-handler-wiring.py lock this list.
+// IAM-owned guards: the forced-password-change gateway around the merged tree, the
+// strict PATCH /api/users guard inside it. A missing embed shows up as a 503 at
+// request time, so TestHandlerWiringComplete and scripts/check-handler-wiring.py lock
+// this list.
 func newPrivateTree(modules *domainModules, logger *slog.Logger) http.Handler {
 	merged := newPrivateHandler(privateHandlers{
 		PrivateHandler:           modules.iam.Private,
@@ -202,7 +212,7 @@ func newPrivateTree(modules *domainModules, logger *slog.Logger) http.Handler {
 		PrivateExportHandler:     modules.export.Private,
 		PrivateADMHandler:        modules.adm.Private,
 	}, logger)
-	return forcePasswordChange(merged, modules.iam.Private, logger)
+	return modules.iam.Private.ForcePasswordChange(modules.iam.Private.StrictUserPatch(merged), logger)
 }
 
 // runMetrics runs the loopback-only metrics listener until shutdown.

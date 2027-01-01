@@ -23,22 +23,18 @@ type BindingUseCase interface {
 // BindingHandler implements the oj-accounts operations, including the unified
 // overview and the platform-scoped unbind command.
 type BindingHandler struct {
-	sessions SessionReader
-	roles    RoleReader
 	bindings BindingUseCase
 	overview SyncOverviewUseCase
 }
 
 // NewBindingHandler builds the handler from narrow ports.
-func NewBindingHandler(sessions SessionReader, roles RoleReader, bindings BindingUseCase,
-	overview SyncOverviewUseCase) *BindingHandler {
-	return &BindingHandler{sessions: sessions, roles: roles, bindings: bindings, overview: overview}
+func NewBindingHandler(bindings BindingUseCase, overview SyncOverviewUseCase) *BindingHandler {
+	return &BindingHandler{bindings: bindings, overview: overview}
 }
 
-// principal resolves the caller from the session.
+// principal returns the caller the platform router resolved for this request.
 func (h *BindingHandler) principal(ctx context.Context) (authz.Principal, error) {
-	userID := h.sessions.UserID(ctx)
-	return h.roles.Principal(ctx, userID)
+	return authz.FromContext(ctx)
 }
 
 // PostOJAccount binds a platform handle; 201 + Location.

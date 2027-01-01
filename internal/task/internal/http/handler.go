@@ -12,30 +12,28 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	privateapi "jufe-algo/api/gen/go/private"
+	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/httpkit"
 	"jufe-algo/internal/platform/problem"
 	taskapp "jufe-algo/internal/task/app"
 )
 
-// PrincipalResolver loads the authenticated caller (cmd/server wires session+IAM).
-type PrincipalResolver func(ctx context.Context) (taskapp.Actor, error)
-
 // PrivateHandler implements the TASK operations of the generated strict server.
 // cmd/server embeds it next to the other domain handlers so the composite
 // satisfies privateapi.StrictServerInterface (embeddable composite, 《本地跑起来》).
 type PrivateHandler struct {
-	service   *taskapp.Service
-	principal PrincipalResolver
-	clock     taskapp.Clock
+	service *taskapp.Service
+	clock   taskapp.Clock
 }
 
-// NewPrivateHandler builds the adapter from the use cases and principal seam.
-func NewPrivateHandler(service *taskapp.Service, principal PrincipalResolver, clk taskapp.Clock) *PrivateHandler {
+// NewPrivateHandler builds the adapter from the use cases; the caller of each
+// request is read from the request context (authz.FromContext).
+func NewPrivateHandler(service *taskapp.Service, clk taskapp.Clock) *PrivateHandler {
 	if clk == nil {
 		clk = clock.System{}
 	}
-	return &PrivateHandler{service: service, principal: principal, clock: clk}
+	return &PrivateHandler{service: service, clock: clk}
 }
 
 // GetTasks lists tasks: staff see every task, others only their assignments.
@@ -247,22 +245,17 @@ func (h *PrivateHandler) GetTaskBadgeCounts(ctx context.Context, request private
 
 // --- helpers ---------------------------------------------------------------
 
-// actor resolves the authenticated caller (401 when anonymous).
+// actor returns the caller the platform router resolved for this request. TASK's
+// audit rows carry the display-name snapshot and the request id.
 func (h *PrivateHandler) actor(ctx context.Context) (taskapp.Actor, error) {
-	if h.principal == nil {
-		return taskapp.Actor{}, problem.ErrUnauthenticated("请先登录。")
-	}
-	actor, err := h.principal(ctx)
+	principal, err := authz.FromContext(ctx)
 	if err != nil {
 		return taskapp.Actor{}, err
 	}
-	if actor.ID == "" {
-		return taskapp.Actor{}, problem.ErrUnauthenticated("请先登录。")
-	}
-	if actor.RequestID == "" {
-		actor.RequestID = problem.TraceID(ctx)
-	}
-	return actor, nil
+	return taskapp.Actor{
+		ID: principal.UserID, Name: principal.Name, Role: principal.Role,
+		RequestID: problem.TraceID(ctx),
+	}, nil
 }
 
 // listQuery adapts generated params to the app list query.

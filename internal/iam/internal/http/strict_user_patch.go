@@ -1,6 +1,6 @@
-package main
+package http
 
-// Strict request guards for the private JSON surface.
+// Strict request guard for the private JSON surface.
 //
 // oapi-codegen's runtime body binder follows encoding/json and silently ignores
 // unknown members, so "additionalProperties: false" alone does not reject a
@@ -24,8 +24,10 @@ var userPatchFields = map[string]bool{
 	"username": true, "role": true, "status": true, "student_id": true,
 }
 
-// rejectUnknownUserPatchFields wraps the merged private handler.
-func rejectUnknownUserPatchFields(next http.Handler) http.Handler {
+// StrictUserPatch rejects undeclared members of PATCH /api/users/{id} before the
+// generated decoder runs. It wraps the merged private handler tree, so it sees
+// every route and lets everything except its own pass through untouched.
+func (h *PrivateHandler) StrictUserPatch(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPatch || !isUserResourcePath(r.URL.Path) {
 			next.ServeHTTP(w, r)

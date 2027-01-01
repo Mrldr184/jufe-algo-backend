@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/problem"
 )
 
@@ -201,4 +202,24 @@ func (r *Reader) GetActiveUserIDs(ctx context.Context) ([]uuid.UUID, error) {
 // mismatch (password change, admin reset, disable, delete) invalidates the session.
 func (r *Reader) SessionVersion(ctx context.Context, userID string) (int, error) {
 	return r.users.SessionVersion(ctx, userID)
+}
+
+// Principal implements platform/httpapi.PrincipalSource: the role and the audit
+// display-name snapshot come from the account row, never from the client. A
+// session whose user row is gone (deleted, or never a valid id) is simply
+// unauthenticated; a row that is not the requested account is never trusted.
+func (r *Reader) Principal(ctx context.Context, userID string) (authz.Principal, error) {
+	users, err := r.GetUsersByIDs(ctx, []string{userID})
+	if err != nil {
+		return authz.Principal{}, err
+	}
+	if len(users) == 0 || users[0].ID != userID {
+		return authz.Principal{}, problem.ErrUnauthenticated("请先登录。")
+	}
+	user := users[0]
+	name := user.Name
+	if name == "" {
+		name = user.Username
+	}
+	return authz.Principal{UserID: user.ID, Role: authz.Role(user.Role), Name: name}, nil
 }

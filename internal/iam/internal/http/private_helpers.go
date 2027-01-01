@@ -22,14 +22,18 @@ import (
 	"jufe-algo/internal/platform/problem"
 )
 
-// MustChangePassword reports whether the current session's account still uses a
-// machine-issued password. cmd/server uses it for the forced-change gateway.
+// MustChangePassword reports whether the caller's account still uses a
+// machine-issued password; ForcePasswordChange turns it into the private gateway.
+//
+// The caller comes from the request context (the gateway runs after the platform
+// router resolved the principal). An unresolved caller is left to the login gate,
+// which owns the 401.
 func (h *PrivateHandler) MustChangePassword(ctx context.Context) (bool, error) {
-	userID := h.sessions.UserID(ctx)
-	if userID == "" {
+	principal, err := authz.FromContext(ctx)
+	if err != nil {
 		return false, nil
 	}
-	user, err := h.users.FindByID(ctx, userID)
+	user, err := h.users.FindByID(ctx, principal.UserID)
 	if err != nil {
 		if errors.Is(err, domain.ErrInvalidCredentials) {
 			return false, nil
@@ -39,23 +43,10 @@ func (h *PrivateHandler) MustChangePassword(ctx context.Context) (bool, error) {
 	return user.MustChangePassword(), nil
 }
 
-// actor resolves the session principal (401 when anonymous or deleted).
+// actor returns the caller the platform router resolved for this request (401
+// when the request never went through the private login gate).
 func (h *PrivateHandler) actor(ctx context.Context) (authz.Principal, error) {
-	principal, _, err := h.actorAndUser(ctx)
-	return principal, err
-}
-
-// actorAndUser resolves both the principal and its user row in one load.
-func (h *PrivateHandler) actorAndUser(ctx context.Context) (authz.Principal, app.User, error) {
-	userID := h.sessions.UserID(ctx)
-	if userID == "" {
-		return authz.Principal{}, app.User{}, problem.ErrUnauthenticated("请先登录。")
-	}
-	user, err := h.findUser(ctx, userID)
-	if err != nil {
-		return authz.Principal{}, app.User{}, err
-	}
-	return authz.Principal{UserID: user.ID, Role: authz.Role(user.Role)}, user, nil
+	return authz.FromContext(ctx)
 }
 
 // findUser maps a missing row to 404 (private surface never leaks 401 for ids).

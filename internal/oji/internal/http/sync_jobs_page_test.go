@@ -4,7 +4,6 @@ package http
 // 可请求 URL（不是裸游标），末页为 null；user 关键词校验失败返回 400。
 
 import (
-	"context"
 	"net/url"
 	"strings"
 	"testing"
@@ -32,7 +31,7 @@ func TestGetSyncJobsNextIsFullURLWithFilters(t *testing.T) {
 	params := privateapi.GetSyncJobsParams{
 		Limit: intPtr(2), Status: &status, UserId: &userID, User: strPtr(" 张三 "),
 	}
-	response, err := newSyncJobHandler(jobs).GetSyncJobs(context.Background(),
+	response, err := newSyncJobHandler(jobs).GetSyncJobs(studentContext(syncJobTestUserID),
 		privateapi.GetSyncJobsRequestObject{Params: params})
 	if err != nil {
 		t.Fatalf("GetSyncJobs: %v", err)
@@ -107,7 +106,7 @@ func TestGetSyncJobsLastPageHasNoNext(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			response, err := newSyncJobHandler(&stubSyncJobs{listPage: tc.page}).GetSyncJobs(
-				context.Background(), privateapi.GetSyncJobsRequestObject{})
+				studentContext(syncJobTestUserID), privateapi.GetSyncJobsRequestObject{})
 			if err != nil {
 				t.Fatalf("GetSyncJobs: %v", err)
 			}
@@ -129,7 +128,7 @@ func TestGetSyncJobsSelfKeepsCurrentCursor(t *testing.T) {
 	}, HasMore: true}}
 	params := privateapi.GetSyncJobsParams{Limit: intPtr(1), Cursor: strPtr(encodeCursor(app.SyncJob{
 		ID: syncJobTestJobID, CreatedAt: firstCreated.Add(-time.Hour)}))}
-	response, err := newSyncJobHandler(jobs).GetSyncJobs(context.Background(),
+	response, err := newSyncJobHandler(jobs).GetSyncJobs(studentContext(syncJobTestUserID),
 		privateapi.GetSyncJobsRequestObject{Params: params})
 	if err != nil {
 		t.Fatalf("GetSyncJobs: %v", err)
@@ -194,7 +193,7 @@ func TestGetSyncJobsNextKeepsRequestedKeyword(t *testing.T) {
 		{ID: syncJobTestJobID, UserID: syncJobTestUserID, Kind: "MANUAL", Status: "FAILED", CreatedAt: created},
 	}, HasMore: true}}
 	status := privateapi.SyncJobStatusFAILED
-	response, err := newSyncJobHandler(jobs).GetSyncJobs(context.Background(),
+	response, err := newSyncJobHandler(jobs).GetSyncJobs(studentContext(syncJobTestUserID),
 		privateapi.GetSyncJobsRequestObject{Params: privateapi.GetSyncJobsParams{
 			Limit: intPtr(1), Status: &status, User: strPtr(" 无关学生 "),
 		}})

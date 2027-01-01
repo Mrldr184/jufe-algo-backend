@@ -17,16 +17,6 @@ import (
 	"jufe-algo/internal/platform/authz"
 )
 
-type probeSessions struct{ userID string }
-
-func (s probeSessions) UserID(context.Context) string { return s.userID }
-
-type probeRoles struct{}
-
-func (probeRoles) Principal(context.Context, string) (authz.Principal, error) {
-	return authz.Principal{UserID: probeUserID, Role: authz.RoleStudent}, nil
-}
-
 const (
 	probeUserID    = "0192f0c4-7a3b-7c4d-8e9f-0000000f0001"
 	probeAccountID = "0192f0c4-7a3b-7c4d-8e9f-0000000f00a1"
@@ -59,10 +49,10 @@ func (p probeBindings) UnbindPlatform(context.Context, authz.Principal, string) 
 }
 
 func TestW3CSyncStateAccountIDMatchesBindingID(t *testing.T) {
-	handler := NewBindingHandler(probeSessions{userID: probeUserID}, probeRoles{}, probeBindings{
+	handler := NewBindingHandler(probeBindings{
 		state: app.SyncState{UserID: probeUserID, Platform: "LUOGU", Mode: "PLUGIN", Status: "IDLE"},
 	}, nil)
-	response, err := handler.GetOJAccountSyncState(context.Background(),
+	response, err := handler.GetOJAccountSyncState(studentContext(probeUserID),
 		privateapi.GetOJAccountSyncStateRequestObject{Id: uuid.MustParse(probeAccountID)})
 	if err != nil {
 		t.Fatalf("GetOJAccountSyncState: %v", err)

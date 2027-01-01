@@ -2,6 +2,8 @@ package achievement
 
 // Eligibility and percentile helpers shared with the ranking口径 (《成就规则目录》, 《统计怎么算》).
 
+import "jufe-algo/internal/platform/authz"
+
 // User is the minimal eligibility projection (IAM columns).
 type User struct {
 	Role    string
@@ -18,7 +20,7 @@ func Eligible(user User) bool {
 	if user.Deleted || user.IsTest || user.Status != "ACTIVE" {
 		return false
 	}
-	return user.Role != "TEACHER"
+	return user.Role != string(authz.RoleTeacher)
 }
 
 // minSamples are the appendix 《成就规则目录》 minimum sample sizes for percentile badges.

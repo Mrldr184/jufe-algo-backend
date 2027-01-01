@@ -11,7 +11,7 @@ import (
 
 // GetUserStatisticsOverview implements GET /api/users/{id}/statistics/overview.
 func (h *Handler) GetUserStatisticsOverview(ctx context.Context, request privateapi.GetUserStatisticsOverviewRequestObject) (privateapi.GetUserStatisticsOverviewResponseObject, error) {
-	principal, err := h.principal(ctx)
+	principal, err := requestPrincipal(ctx)
 	if err != nil {
 		return nil, err
 	}

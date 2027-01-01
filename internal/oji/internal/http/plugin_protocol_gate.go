@@ -1,6 +1,6 @@
-package main
+package http
 
-// Plugin protocol gate (W3d-04; 《数据从哪里来》, contract 426 UPGRADE_REQUIRED).
+// Plugin protocol gate (《数据从哪里来》, contract 426 UPGRADE_REQUIRED).
 //
 // SCOPE: only /api/plugin/*. The gate reads exactly one header and nothing else:
 // no Cookie/session read, no DB access, no logging of the value. It therefore runs
@@ -24,8 +24,8 @@ import (
 	"strconv"
 	"strings"
 
-	"jufe-algo/internal/oji"
 	"jufe-algo/internal/oji/app"
+	"jufe-algo/internal/oji/internal/domain"
 	"jufe-algo/internal/platform/problem"
 )
 
@@ -35,8 +35,9 @@ const pluginProtocolPathPrefix = "/api/plugin/"
 // pluginProtocolHeader is the version header every plugin request must carry.
 const pluginProtocolHeader = "X-Plugin-Protocol-Version"
 
-// pluginProtocolGate rejects stale/non-conforming plugin clients before auth.
-func pluginProtocolGate(next http.Handler) http.Handler {
+// PluginProtocolGate rejects stale/non-conforming plugin clients before auth. The
+// composition root wraps the PUBLIC handler with it (path-scoped to /api/plugin/).
+func PluginProtocolGate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, pluginProtocolPathPrefix) {
 			next.ServeHTTP(w, r)
@@ -53,7 +54,7 @@ func pluginProtocolGate(next http.Handler) http.Handler {
 				problem.ErrInvalid(pluginProtocolHeader+" 必须是整数。")))
 			return
 		}
-		if !oji.ProtocolOK(version) {
+		if !domain.ProtocolOK(version) {
 			problem.Write(w, r, problem.FromError(app.ErrPluginProtocolTooOld))
 			return
 		}

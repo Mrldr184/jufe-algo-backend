@@ -86,7 +86,7 @@ func newDomains(database *db.DB, logger *slog.Logger, sessions *session.Manager)
 	ojAccounts := &deferredOJAccounts{}
 	iamModule, orgModule := newIdentityModules(database, logger, sessions, auditWriter, purgers, late, ojAccounts)
 	purgers.org.bind(orgModule.Purger)
-	teamModule := newTeamModule(database, logger, sessions, auditWriter, iamModule)
+	teamModule := newTeamModule(database, logger, auditWriter, iamModule)
 	// Each purger is handed to IAM as soon as its domain exists; every holder is bound
 	// before the HTTP server starts, so the deletion transaction never sees a nil.
 	purgers.team.bind(teamModule.Purger)
@@ -94,19 +94,19 @@ func newDomains(database *db.DB, logger *slog.Logger, sessions *session.Manager)
 	boundPlatforms := &deferredBoundPlatforms{}
 	modules := &domainModules{
 		iam: iamModule, org: orgModule, team: teamModule,
-		ojdata:      newOJDModule(database, sessions, iamModule, orgModule, teamModule, boundPlatforms),
+		ojdata:      newOJDModule(database, iamModule, orgModule, teamModule, boundPlatforms),
 		enqueuers:   enqueuers,
 		late:        late,
 		auditWriter: auditWriter,
 	}
 	purgers.ojd.bind(modules.ojdata.UserPurger)
-	modules.ojiRun = newOJIRuntime(database, logger, sessions, iamModule, modules.ojdata, enqueuer,
+	modules.ojiRun = newOJIRuntime(database, logger, iamModule, modules.ojdata, enqueuer,
 		auditWriter)
 	modules.oji = modules.ojiRun.module
 	boundPlatforms.bind(modules.oji.Reader)
 	ojAccounts.bind(modules.oji.Reader)
 	purgers.oji.bind(modules.oji.Purger)
-	modules.task = newTaskModule(database, logger, sessions, auditWriter, modules)
+	modules.task = newTaskModule(database, logger, auditWriter, modules)
 	purgers.task.bind(modules.task.Purger)
 	modules.enqueuer = enqueuer
 	return modules
@@ -165,9 +165,6 @@ func newIdentityModules(database *db.DB, logger *slog.Logger, sessions *session.
 		Registrar:  iamModule.Registration,
 		// ADMIN roster imports sync display names inside the same transaction.
 		NameSyncer: iamModule.NameSync,
-		// Management writes resolve the real session principal (W5 P0-1/P0-2);
-		// org.New fails fast when this is missing instead of forging an actor.
-		Sessions: sessions,
 	})
 	return iamModule, orgModule
 }
@@ -197,16 +194,15 @@ func newClassDirectory(module func() *org.Module) iam.ClassDirectory {
 
 // newTeamModule builds TEAM. Its only cross-domain dependency is IAM's user reader;
 // the team Purger is handed to IAM separately (see newDomains).
-func newTeamModule(database *db.DB, logger *slog.Logger, sessions *session.Manager,
+func newTeamModule(database *db.DB, logger *slog.Logger,
 	auditWriter audit.Writer, iamModule *iam.Module) *team.Module {
 	return team.New(team.Deps{
-		Database:  database,
-		Clock:     clock.System{},
-		IDs:       ids.New(clock.System{}),
-		Audit:     auditWriter,
-		Logger:    logger,
-		Principal: teamPrincipalResolver(sessions, iamModule.Reader),
-		Users:     iamModule.Reader,
+		Database: database,
+		Clock:    clock.System{},
+		IDs:      ids.New(clock.System{}),
+		Audit:    auditWriter,
+		Logger:   logger,
+		Users:    iamModule.Reader,
 	})
 }
 
@@ -214,14 +210,13 @@ func newTeamModule(database *db.DB, logger *slog.Logger, sessions *session.Manag
 // cross-domain reader (W4: the raw team.teams read is gone); class statistics resolve
 // members through ORG's reader (OJD never reads org.memberships, ADR-019), so
 // GET /api/classes/{id}/statistics no longer panics on a nil member source.
-func newOJDModule(database *db.DB, sessions *session.Manager, iamModule *iam.Module,
+func newOJDModule(database *db.DB, iamModule *iam.Module,
 	orgModule *org.Module, teamModule *team.Module, boundPlatforms boundPlatformSource) *ojdata.Module {
 	return ojdata.New(ojdata.Deps{
 		Pool:         database.Pool(),
 		Clock:        clock.System{},
 		IDs:          ids.New(clock.System{}),
 		TxRunner:     database,
-		Principal:    ojdataPrincipalResolver(sessions, iamModule.Reader),
 		ClassMembers: orgClassMembers{reader: orgModule.Reader},
 		Teams:        ojdTeamLookup{reader: teamModule.Reader},
 		UserReader:   iamModule.Reader,
@@ -286,16 +281,14 @@ var _ iam.OJAccountDirectory = (*deferredOJAccounts)(nil)
 
 // newTaskModule builds TASK wired to every port it declares (R-W4): ORG classes, TEAM
 // directory, IAM users, OJD judging, OJI sync watermark.
-func newTaskModule(database *db.DB, logger *slog.Logger, sessions *session.Manager,
+func newTaskModule(database *db.DB, logger *slog.Logger,
 	auditWriter audit.Writer, modules *domainModules) *task.Module {
 	return task.New(task.Deps{
-		Database: database,
-		Clock:    clock.System{},
-		IDs:      ids.New(clock.System{}),
-		Audit:    auditWriter,
-		Logger:   logger,
-		// The actor carries the IAM display name for audit rows and the request id.
-		Principal:     taskPrincipalResolver(sessions, modules.iam.Reader),
+		Database:      database,
+		Clock:         clock.System{},
+		IDs:           ids.New(clock.System{}),
+		Audit:         auditWriter,
+		Logger:        logger,
 		Classes:       modules.org.Reader,
 		Teams:         taskTeamDirectory{reader: modules.team.Reader},
 		Users:         modules.iam.Reader,

@@ -171,12 +171,11 @@ func TestGetOperationLogsRejectsInvalidRange(t *testing.T) {
 }
 
 func TestGetOperationLogsRequiresAdmin(t *testing.T) {
-	_, ctx := newAdminFixture()
 	limit := privateapi.Limit(10)
 	for _, role := range []string{"STUDENT", "ASSISTANT", "TEACHER"} {
 		t.Run(role, func(t *testing.T) {
 			fx := newFixture(uuid.NewString(), role)
-			_, err := fx.handler.GetOperationLogs(ctx, privateapi.GetOperationLogsRequestObject{
+			_, err := fx.handler.GetOperationLogs(fx.ctx, privateapi.GetOperationLogsRequestObject{
 				Params: privateapi.GetOperationLogsParams{Limit: &limit},
 			})
 			requireProblemStatus(t, err, 403)

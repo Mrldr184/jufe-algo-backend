@@ -13,6 +13,7 @@ import (
 
 	"github.com/alexedwards/scs/v2/memstore"
 
+	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/httpapi"
 	"jufe-algo/internal/platform/problem"
@@ -37,6 +38,15 @@ type staticVersionReader int
 // SessionVersion implements session.VersionReader.
 func (s staticVersionReader) SessionVersion(context.Context, string) (int, error) { return int(s), nil }
 
+// staticPrincipalSource hands every session user the same principal so routing
+// tests satisfy the fail-fast guard without IAM.
+type staticPrincipalSource struct{}
+
+// Principal implements httpapi.PrincipalSource.
+func (staticPrincipalSource) Principal(_ context.Context, userID string) (authz.Principal, error) {
+	return authz.Principal{UserID: userID, Role: authz.RoleStudent}, nil
+}
+
 // newTestRouter builds the platform router with stub handlers.
 func newTestRouter(t *testing.T, metrics httpapi.MetricsRecorder, clk clock.Clock) *httpapi.Router {
 	t.Helper()
@@ -58,12 +68,13 @@ func newTestRouter(t *testing.T, metrics httpapi.MetricsRecorder, clk clock.Cloc
 			River:     func(context.Context) (int64, error) { return 0, nil },
 		}),
 		Sessions: manager,
-		// Static reader: no revocation happens in these routing tests, and the router
-		// refuses to build without one (fail-fast guard).
-		Versions: staticVersionReader(0),
-		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Metrics:  metrics,
-		Clock:    clk,
+		// Static readers: no revocation or lookup happens in these routing tests,
+		// and the router refuses to build without them (fail-fast guard).
+		Versions:   staticVersionReader(0),
+		Principals: staticPrincipalSource{},
+		Logger:     slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Metrics:    metrics,
+		Clock:      clk,
 	})
 }
 
@@ -122,10 +133,11 @@ func TestRouterPrivateGroupPassesAuthenticatedRequests(t *testing.T) {
 		_, _ = w.Write([]byte("ok"))
 	}
 	router := httpapi.NewRouterPlatform(httpapi.RouterDeps{
-		Private:  http.HandlerFunc(ok),
-		Sessions: manager,
-		Versions: staticVersionReader(0),
-		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Private:    http.HandlerFunc(ok),
+		Sessions:   manager,
+		Versions:   staticVersionReader(0),
+		Principals: staticPrincipalSource{},
+		Logger:     slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})
 	request := httptest.NewRequest(http.MethodGet, "/api/users", nil)
 	request.AddCookie(loginCookie(t, manager))

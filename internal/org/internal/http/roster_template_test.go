@@ -17,22 +17,24 @@ import (
 	"testing"
 
 	privateapi "jufe-algo/api/gen/go/private"
-	orgapp "jufe-algo/internal/org/app"
 	"jufe-algo/internal/platform/problem"
 )
 
-// newRosterTemplateHandler wires the handler with an ADMIN session; the template
-// operation only needs authz, not the roster service.
+// newRosterTemplateHandler wires the handler; the template operation only needs
+// authz, not the roster service.
 func newRosterTemplateHandler() *PrivateHandler {
-	return newPrincipalHandler(testActorID, stubUsers{summaries: []orgapp.UserSummary{{
-		ID: testActorID, Username: "roster_admin", Name: "名单管理员", Role: "ADMIN", Status: "ACTIVE",
-	}}})
+	return newPrincipalHandler(nil)
+}
+
+// rosterAdminContext is the ADMIN caller's request context (see principalContext).
+func rosterAdminContext() context.Context {
+	return principalContext(testActorID, "ADMIN", "名单管理员", "")
 }
 
 // serveRosterTemplate runs one template request and records the response.
 func serveRosterTemplate(t *testing.T, kind privateapi.RosterKind, ifNoneMatch *string) *httptest.ResponseRecorder {
 	t.Helper()
-	response, err := newRosterTemplateHandler().GetRosterTemplate(context.Background(),
+	response, err := newRosterTemplateHandler().GetRosterTemplate(rosterAdminContext(),
 		privateapi.GetRosterTemplateRequestObject{Params: privateapi.GetRosterTemplateParams{
 			Kind: kind, IfNoneMatch: ifNoneMatch,
 		}})
@@ -132,7 +134,7 @@ func TestRosterTemplateValidatorIsKindScoped(t *testing.T) {
 // TestRosterTemplateUnknownKind keeps the builder's 400 for a kind without a
 // template (the validator helper must not hide it).
 func TestRosterTemplateUnknownKind(t *testing.T) {
-	_, err := newRosterTemplateHandler().GetRosterTemplate(context.Background(),
+	_, err := newRosterTemplateHandler().GetRosterTemplate(rosterAdminContext(),
 		privateapi.GetRosterTemplateRequestObject{Params: privateapi.GetRosterTemplateParams{
 			Kind: privateapi.RosterKind("STUDENT"),
 		}})

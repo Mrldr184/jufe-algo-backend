@@ -108,14 +108,12 @@ func newAchievementHandlerForTest(t *testing.T, unlocked map[string]int, progres
 			UnlockedAt: achievementNow, ComputedAt: achievementNow}
 	}
 	service := achievement.NewService(store, func() time.Time { return achievementNow })
-	return NewAchievementHandler(service, progress, func(context.Context) (app.Principal, error) {
-		return app.Principal{UserID: achievementUser, Role: "STUDENT"}, nil
-	}, discardLogger())
+	return NewAchievementHandler(service, progress, discardLogger())
 }
 
 func achievementItems(t *testing.T, handler *AchievementHandler) map[string]privateapi.AchievementItem {
 	t.Helper()
-	response, err := handler.GetAchievements(context.Background(), privateapi.GetAchievementsRequestObject{})
+	response, err := handler.GetAchievements(studentContext(achievementUser), privateapi.GetAchievementsRequestObject{})
 	if err != nil {
 		t.Fatalf("GetAchievements: %v", err)
 	}

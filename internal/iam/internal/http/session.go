@@ -37,7 +37,9 @@ func (h *SessionHandler) PostAuthSession(ctx context.Context, request publicapi.
 	// remember is optional and defaults to false: a browser-session cookie with the
 	// 30 minute idle window, exactly ADR-001 (ADR-030 adds the opt-in variant).
 	remember := request.Body.Remember != nil && *request.Body.Remember
-	result, err := h.service.Login(ctx, request.Body.Username, request.Body.Password, remember)
+	result, err := h.service.Login(ctx, app.Credentials{
+		Username: request.Body.Username, Password: request.Body.Password,
+	}, remember)
 	if err != nil {
 		return nil, err
 	}

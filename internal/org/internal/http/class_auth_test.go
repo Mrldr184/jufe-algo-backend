@@ -86,14 +86,22 @@ func (r *classAuthFakeRepo) SetStatus(context.Context, string, string) (domain.C
 	return domain.Class{}, nil
 }
 
+// classAuthHandler builds the class surface around a user directory that knows
+// the caller. The caller itself reaches the handler through the request context
+// (see classAuthContext), exactly as the platform router delivers it.
 func classAuthHandler(role, userID string) *PrivateHandler {
 	repo := &classAuthFakeRepo{classes: []domain.Class{{
 		ID: classAuthClassID, Type: "ADMIN", Name: "软件251", Status: "ACTIVE",
 	}}}
 	classes := orgapp.NewClassService(repo, nil, nil, nil, nil, nil)
 	return NewPrivateHandler(classes, nil, nil, nil, stubUsers{summaries: []orgapp.UserSummary{{
-		ID: classAuthUserID, Username: "u_" + role, Name: "测试用户", Role: role, Status: "ACTIVE",
-	}}}, stubSession{userID: userID})
+		ID: userID, Username: "u_" + role, Name: "测试用户", Role: role, Status: "ACTIVE",
+	}}})
+}
+
+// classAuthContext is the request context for the caller classAuthHandler knows.
+func classAuthContext(role, userID string) context.Context {
+	return principalContext(userID, role, "测试用户", "")
 }
 
 // TestGetClassesIsLoggedInForAllRoles: student/assistant/teacher/admin all get
@@ -104,7 +112,7 @@ func TestGetClassesIsLoggedInForAllRoles(t *testing.T) {
 	for _, role := range []string{"STUDENT", "ASSISTANT", "TEACHER", "ADMIN"} {
 		t.Run(role, func(t *testing.T) {
 			h := classAuthHandler(role, classAuthUserID)
-			resp, err := h.GetClasses(context.Background(), request)
+			resp, err := h.GetClasses(classAuthContext(role, classAuthUserID), request)
 			if err != nil {
 				t.Fatalf("GetClasses(%s): %v", role, err)
 			}
@@ -124,10 +132,11 @@ func TestGetClassesIsLoggedInForAllRoles(t *testing.T) {
 // class detail or the member list for a student.
 func TestClassDetailAndMembersStayStaffOnly(t *testing.T) {
 	h := classAuthHandler("STUDENT", classAuthUserID)
+	ctx := classAuthContext("STUDENT", classAuthUserID)
 	id := openapi_types.UUID(uuid.New())
-	_, err := h.GetClass(context.Background(), privateapi.GetClassRequestObject{Id: id})
+	_, err := h.GetClass(ctx, privateapi.GetClassRequestObject{Id: id})
 	requireProblem(t, err, 403, problem.PermissionDenied)
-	_, err = h.GetClassMembers(context.Background(), privateapi.GetClassMembersRequestObject{Id: id})
+	_, err = h.GetClassMembers(ctx, privateapi.GetClassMembersRequestObject{Id: id})
 	requireProblem(t, err, 403, problem.PermissionDenied)
 }
 
@@ -136,7 +145,7 @@ func TestClassDetailAndMembersStayStaffOnly(t *testing.T) {
 func TestClassWritesStayAdminOnly(t *testing.T) {
 	for _, role := range []string{"STUDENT", "ASSISTANT", "TEACHER"} {
 		t.Run(role, func(t *testing.T) {
-			ctx := context.Background()
+			ctx := classAuthContext(role, classAuthUserID)
 			h := classAuthHandler(role, classAuthUserID)
 			id := openapi_types.UUID(uuid.New())
 			calls := []struct {

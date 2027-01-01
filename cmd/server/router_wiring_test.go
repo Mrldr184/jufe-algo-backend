@@ -19,6 +19,7 @@ import (
 
 	"github.com/alexedwards/scs/v2/memstore"
 
+	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/httpapi"
 	"jufe-algo/internal/platform/session"
 )
@@ -29,19 +30,32 @@ type staticVersions int
 // SessionVersion reports a fixed version.
 func (s staticVersions) SessionVersion(context.Context, string) (int, error) { return int(s), nil }
 
+// staticPrincipals implements httpapi.PrincipalSource: every session user is a
+// STUDENT, which is all the routing probes below need.
+type staticPrincipals struct{}
+
+// Principal implements httpapi.PrincipalSource.
+func (staticPrincipals) Principal(_ context.Context, userID string) (authz.Principal, error) {
+	return authz.Principal{UserID: userID, Role: authz.RoleStudent}, nil
+}
+
 // TestRouterDepsWireSessionVersion is the combination-root lock.
 func TestRouterDepsWireSessionVersion(t *testing.T) {
 	manager := session.NewManager(memstore.New(), session.Options{})
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 
-	deps := newRouterDeps(nil, nil, nil, manager, staticVersions(0), logger, nil)
+	deps := newRouterDeps(nil, nil, nil, manager, staticVersions(0), staticPrincipals{}, logger, nil)
 	if deps.Versions == nil {
 		t.Fatal("newRouterDeps dropped Versions: session revocation would be skipped")
 	}
 	if deps.Sessions == nil {
 		t.Fatal("newRouterDeps dropped Sessions")
 	}
-	// Panics if the deps would build a router without session_version enforcement.
+	if deps.Principals == nil {
+		t.Fatal("newRouterDeps dropped Principals: every private handler would answer 401")
+	}
+	// Panics if the deps would build a router without session_version enforcement
+	// or without a principal source.
 	_ = httpapi.NewRouterPlatform(deps)
 }
 
@@ -83,7 +97,7 @@ func TestPrivateRoutesRequireUserInProductionComposition(t *testing.T) {
 		reached = true
 		w.WriteHeader(http.StatusOK)
 	})
-	router := httpapi.NewRouterPlatform(newRouterDeps(nil, private, nil, manager, staticVersions(0), logger, nil))
+	router := httpapi.NewRouterPlatform(newRouterDeps(nil, private, nil, manager, staticVersions(0), staticPrincipals{}, logger, nil))
 
 	for _, probe := range privateProbePaths {
 		reached = false

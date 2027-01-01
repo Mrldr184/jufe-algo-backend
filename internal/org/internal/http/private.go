@@ -5,7 +5,7 @@
 // problem+json errors and rendered by the composition root's ErrorEncoder.
 //
 // Per-resource operations live in class_http.go / roster_http.go; this file holds
-// the handler assembly, session-principal resolution and the shared pagination
+// the handler assembly, principal resolution and the shared pagination
 // helpers (kept small per appendix I's file-size budget).
 package http
 
@@ -30,52 +30,31 @@ type PrivateHandler struct {
 	rosterAdmin *orgapp.RosterAdminService
 	reader      *orgapp.Reader
 	users       orgapp.UserReader
-	sessions    SessionReader
 }
 
-// SessionReader exposes the authenticated session user id.
-//
-// Implemented by platform/session.Manager. The interface stays local so the
-// handler is testable with a fake and the ORG domain never imports scs.
-type SessionReader interface {
-	UserID(ctx context.Context) string
-}
-
-// NewPrivateHandler wires the ORG private handler.
+// NewPrivateHandler wires the ORG private handler. users renders class members
+// and resolves names; the caller of each request is not looked up here (the
+// platform router puts the resolved principal in the request context).
 func NewPrivateHandler(classes *orgapp.ClassService, roster *orgapp.RosterService,
-	rosterAdmin *orgapp.RosterAdminService, reader *orgapp.Reader, users orgapp.UserReader,
-	sessions SessionReader) *PrivateHandler {
+	rosterAdmin *orgapp.RosterAdminService, reader *orgapp.Reader, users orgapp.UserReader) *PrivateHandler {
 	return &PrivateHandler{classes: classes, roster: roster, rosterAdmin: rosterAdmin,
-		reader: reader, users: users, sessions: sessions}
+		reader: reader, users: users}
 }
 
-// actor resolves the real operator of a management write from the session.
+// actor returns the operator of a management write.
 //
 // Audit attribution must name the actual user (《班级与名单》 #4 / ADR-009): the id,
-// name snapshot and role come from IAM's reader, the request id from the
-// middleware. The session-version middleware normally rejects stale sessions
-// first; a session that no longer resolves to a user is treated as anonymous.
+// name snapshot and role are the ones the platform router resolved from IAM's
+// account row, the request id is the middleware's trace id.
 func (h *PrivateHandler) actor(ctx context.Context) (orgapp.Actor, error) {
-	userID := h.sessions.UserID(ctx)
-	if userID == "" {
-		return orgapp.Actor{}, problem.ErrUnauthenticated("请先登录。")
-	}
-	if h.users == nil {
-		return orgapp.Actor{}, problem.ErrUnavailable("用户读取端口未接线。")
-	}
-	summaries, err := h.users.GetUsersByIDs(ctx, []string{userID})
+	principal, err := authz.FromContext(ctx)
 	if err != nil {
 		return orgapp.Actor{}, err
 	}
-	if len(summaries) == 0 {
-		return orgapp.Actor{}, problem.ErrUnauthenticated("请先登录。")
-	}
-	user := summaries[0]
-	name := user.Name
-	if name == "" {
-		name = user.Username
-	}
-	return orgapp.Actor{ID: user.ID, Name: name, Role: user.Role, RequestID: problem.TraceID(ctx)}, nil
+	return orgapp.Actor{
+		ID: principal.UserID, Name: principal.Name, Role: string(principal.Role),
+		RequestID: problem.TraceID(ctx),
+	}, nil
 }
 
 // authorize resolves the operator and enforces one authz action BEFORE the

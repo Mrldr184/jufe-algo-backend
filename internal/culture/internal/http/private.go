@@ -6,30 +6,29 @@ import (
 	privateapi "jufe-algo/api/gen/go/private"
 	cultureapp "jufe-algo/internal/culture/app"
 	"jufe-algo/internal/culture/internal/domain"
+	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/problem"
 )
-
-// SessionReader is the narrow session seam (implemented by platform/session.Manager).
-type SessionReader interface {
-	UserID(ctx context.Context) string
-}
 
 // PrivateHandler implements the CUL operations of the generated private contract.
 // The composition root embeds it next to the other per-domain handlers, so this
 // type deliberately implements only culture methods.
 type PrivateHandler struct {
-	service  *cultureapp.Service
-	sessions SessionReader
+	service *cultureapp.Service
 }
 
 // NewPrivateHandler wires the CUL private handler.
-func NewPrivateHandler(service *cultureapp.Service, sessions SessionReader) *PrivateHandler {
-	return &PrivateHandler{service: service, sessions: sessions}
+func NewPrivateHandler(service *cultureapp.Service) *PrivateHandler {
+	return &PrivateHandler{service: service}
 }
 
-// actor resolves the session principal (401 when anonymous/deleted).
+// actor returns the caller the platform router resolved for this request.
 func (h *PrivateHandler) actor(ctx context.Context) (cultureapp.Actor, error) {
-	return h.service.ResolveActor(ctx, h.sessions.UserID(ctx))
+	principal, err := authz.FromContext(ctx)
+	if err != nil {
+		return cultureapp.Actor{}, err
+	}
+	return cultureapp.Actor{UserID: principal.UserID, Role: principal.Role, Name: principal.Name}, nil
 }
 
 // GetCultureArticles implements GET /api/culture/articles.

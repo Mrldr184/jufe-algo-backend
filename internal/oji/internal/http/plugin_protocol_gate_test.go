@@ -1,7 +1,7 @@
-package main
+package http
 
-// W3d-04 协议版本闸门测试：/api/plugin/* 的 X-Plugin-Protocol-Version 校验必须
-// 在进入业务 handler 之前完成，且错误统一为 problem+json。
+// 协议版本闸门测试：/api/plugin/* 的 X-Plugin-Protocol-Version 校验必须在
+// 进入业务 handler 之前完成，且错误统一为 problem+json。
 //
 // 注意非整数版本的既有口径：闸门刻意把「缺失版本」与「低于最低版本」映射为
 // 426 UPGRADE_REQUIRED（提示升级脚本），而把「有值但不是整数」映射为
@@ -31,7 +31,7 @@ func runProtocolGate(t *testing.T, path string, version *string) (*httptest.Resp
 		request.Header.Set(pluginProtocolHeader, *version)
 	}
 	recorder := httptest.NewRecorder()
-	pluginProtocolGate(next).ServeHTTP(recorder, request)
+	PluginProtocolGate(next).ServeHTTP(recorder, request)
 	return recorder, nextCalls
 }
 

@@ -31,8 +31,6 @@ type Deps struct {
 	Audit audit.Writer
 	// Logger is the structured logger.
 	Logger *slog.Logger
-	// Principal resolves the authenticated caller (session + IAM).
-	Principal teamhttp.PrincipalResolver
 	// Users loads IAM user summaries (member/application projections).
 	Users teamapp.UserDirectory
 }
@@ -70,7 +68,7 @@ func New(deps Deps) *Module {
 	})
 	reader := teamapp.NewReader(teams, members)
 	purger := teamapp.NewPurger(teams, members, applications, deps.Database, clk)
-	handler := teamhttp.NewPrivateHandler(service, deps.Principal, deps.Users)
+	handler := teamhttp.NewPrivateHandler(service)
 
 	return &Module{Private: handler, Reader: reader, Purger: purger, Report: teamapp.NewReportService(repo.NewReportRepo(deps.Database))}
 }

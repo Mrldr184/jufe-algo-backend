@@ -1,7 +1,7 @@
 // Class governance handlers (《班级与名单》): POST/GET/PATCH/DELETE /api/classes,
 // GET /api/classes/{id}/members and POST /api/class-merges.
 //
-// The four writes resolve the session principal and call platform/authz before
+// The four writes read the resolved principal and call platform/authz before
 // touching any row, so an unauthorized caller gets 403 without existence leaks.
 package http
 

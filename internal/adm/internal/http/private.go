@@ -17,22 +17,15 @@ import (
 	"jufe-algo/internal/platform/problem"
 )
 
-// SessionReader is the narrow session seam (implemented by *session.Manager).
-type SessionReader interface {
-	UserID(ctx context.Context) string
-}
-
 // PrivateHandler implements the OPS operations of the generated private
 // contract (operation logs + system configs). The composition root embeds it
 // next to the other domain handlers, so it implements only its own subset.
 type PrivateHandler struct {
-	logs     *admapp.OperationLogService
-	configs  *admapp.SystemConfigService
-	users    admapp.UserReader
-	sessions SessionReader
-	clock    clock.Clock
-	health   admapp.HealthProvider
-	reports  *admapp.PeriodReportService
+	logs    *admapp.OperationLogService
+	configs *admapp.SystemConfigService
+	clock   clock.Clock
+	health  admapp.HealthProvider
+	reports *admapp.PeriodReportService
 }
 
 // NewPrivateHandler wires the ADM private handler.
@@ -41,43 +34,27 @@ type PrivateHandler struct {
 // httpapi.Snapshot onto it): the ADMIN diagnostics endpoint and /healthz then have
 // exactly one implementation and cannot drift.
 func NewPrivateHandler(logs *admapp.OperationLogService, configs *admapp.SystemConfigService,
-	users admapp.UserReader, sessions SessionReader, clk clock.Clock,
-	health admapp.HealthProvider, reports ...*admapp.PeriodReportService) *PrivateHandler {
+	clk clock.Clock, health admapp.HealthProvider, reports ...*admapp.PeriodReportService) *PrivateHandler {
 	if clk == nil {
 		clk = clock.System{}
 	}
-	h := &PrivateHandler{logs: logs, configs: configs, users: users, sessions: sessions,
-		clock: clk, health: health}
+	h := &PrivateHandler{logs: logs, configs: configs, clock: clk, health: health}
 	if len(reports) > 0 {
 		h.reports = reports[0]
 	}
 	return h
 }
 
-// actor resolves the real operator from the session (401 when anonymous). The
-// role and display-name snapshot come from IAM's reader, never from the client.
+// actor returns the operator the platform router resolved for this request. The
+// role and display-name snapshot come from the account row (never from the
+// client); the request id is the middleware's trace id.
 func (h *PrivateHandler) actor(ctx context.Context) (admapp.Actor, error) {
-	userID := h.sessions.UserID(ctx)
-	if userID == "" {
-		return admapp.Actor{}, problem.ErrUnauthenticated("请先登录。")
-	}
-	if h.users == nil {
-		return admapp.Actor{}, problem.ErrUnavailable("用户读取端口未接线。")
-	}
-	summaries, err := h.users.GetUsersByIDs(ctx, []string{userID})
+	principal, err := authz.FromContext(ctx)
 	if err != nil {
 		return admapp.Actor{}, err
 	}
-	if len(summaries) == 0 {
-		return admapp.Actor{}, problem.ErrUnauthenticated("账号不存在或已被删除。")
-	}
-	summary := summaries[0]
-	name := summary.Name
-	if name == "" {
-		name = summary.Username
-	}
 	return admapp.Actor{
-		ID: summary.ID, Name: name, Role: summary.Role,
+		ID: principal.UserID, Name: principal.Name, Role: string(principal.Role),
 		RequestID: problem.TraceID(ctx),
 	}, nil
 }

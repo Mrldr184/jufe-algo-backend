@@ -18,12 +18,20 @@ import (
 	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/ojdata/app"
 	"jufe-algo/internal/ojdata/internal/domain"
+	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/httpkit"
 	"jufe-algo/internal/platform/problem"
 )
 
-// PrincipalResolver loads the authenticated caller (cmd/server wires session+IAM).
-type PrincipalResolver func(ctx context.Context) (app.Principal, error)
+// requestPrincipal returns the caller the platform router resolved once per private
+// request; every OJD handler reads it from the request context.
+func requestPrincipal(ctx context.Context) (app.Principal, error) {
+	found, err := authz.FromContext(ctx)
+	if err != nil {
+		return app.Principal{}, err
+	}
+	return app.Principal{UserID: found.UserID, Role: string(found.Role)}, nil
+}
 
 // Handler implements the OJD slice of privateapi.StrictServerInterface.
 type Handler struct {
@@ -32,21 +40,20 @@ type Handler struct {
 	rankings    *app.RankingService
 	contests    *app.ContestService
 	resolve     *app.ResolveService
-	principal   PrincipalResolver
 	now         func() time.Time
 }
 
 // New builds the OJD HTTP handler.
 func New(submissions *app.SubmissionService, statistics *app.StatisticsService,
 	rankings *app.RankingService, contests *app.ContestService,
-	resolve *app.ResolveService, principal PrincipalResolver, clock app.Clock) *Handler {
+	resolve *app.ResolveService, clock app.Clock) *Handler {
 	return &Handler{submissions: submissions, statistics: statistics, rankings: rankings,
-		contests: contests, resolve: resolve, principal: principal, now: clock.Now}
+		contests: contests, resolve: resolve, now: clock.Now}
 }
 
 // GetSubmissions implements GET /api/submissions.
 func (h *Handler) GetSubmissions(ctx context.Context, request privateapi.GetSubmissionsRequestObject) (privateapi.GetSubmissionsResponseObject, error) {
-	principal, err := h.principal(ctx)
+	principal, err := requestPrincipal(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +84,7 @@ func (h *Handler) GetSubmissions(ctx context.Context, request privateapi.GetSubm
 
 // GetSubmission implements GET /api/submissions/{id}.
 func (h *Handler) GetSubmission(ctx context.Context, request privateapi.GetSubmissionRequestObject) (privateapi.GetSubmissionResponseObject, error) {
-	principal, err := h.principal(ctx)
+	principal, err := requestPrincipal(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -90,7 +97,7 @@ func (h *Handler) GetSubmission(ctx context.Context, request privateapi.GetSubmi
 
 // GetUserStatistics implements GET /api/users/{id}/statistics.
 func (h *Handler) GetUserStatistics(ctx context.Context, request privateapi.GetUserStatisticsRequestObject) (privateapi.GetUserStatisticsResponseObject, error) {
-	principal, err := h.principal(ctx)
+	principal, err := requestPrincipal(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -107,7 +114,7 @@ func (h *Handler) GetUserStatistics(ctx context.Context, request privateapi.GetU
 
 // GetUserStatisticsHeatmap implements GET /api/users/{id}/statistics/heatmap.
 func (h *Handler) GetUserStatisticsHeatmap(ctx context.Context, request privateapi.GetUserStatisticsHeatmapRequestObject) (privateapi.GetUserStatisticsHeatmapResponseObject, error) {
-	principal, err := h.principal(ctx)
+	principal, err := requestPrincipal(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +132,7 @@ func (h *Handler) GetUserStatisticsHeatmap(ctx context.Context, request privatea
 
 // GetUserStatisticsPlatforms implements GET /api/users/{id}/statistics/platforms.
 func (h *Handler) GetUserStatisticsPlatforms(ctx context.Context, request privateapi.GetUserStatisticsPlatformsRequestObject) (privateapi.GetUserStatisticsPlatformsResponseObject, error) {
-	principal, err := h.principal(ctx)
+	principal, err := requestPrincipal(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -140,7 +147,7 @@ func (h *Handler) GetUserStatisticsPlatforms(ctx context.Context, request privat
 
 // PostProblemsResolve implements POST /api/problems/resolve (pure parsing).
 func (h *Handler) PostProblemsResolve(ctx context.Context, request privateapi.PostProblemsResolveRequestObject) (privateapi.PostProblemsResolveResponseObject, error) {
-	if _, err := h.principal(ctx); err != nil {
+	if _, err := requestPrincipal(ctx); err != nil {
 		return nil, err
 	}
 	if request.Body == nil {

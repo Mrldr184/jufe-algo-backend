@@ -31,9 +31,7 @@ type Deps struct {
 	IDs app.IDs
 	// Audit is the ADM audit writer (nil tolerated; failures only warn).
 	Audit audit.Writer
-	// Sessions resolves the authenticated user id from the request context.
-	Sessions exporterhttp.SessionReader
-	// Identities is IAM's cross-domain reader (actor + export file names).
+	// Identities is IAM's cross-domain reader (export file names, job-owner names).
 	Identities app.IdentitySource
 	// Org is ORG's cross-domain reader (CLASS members, assistant scope).
 	Org app.OrgSource
@@ -97,7 +95,7 @@ func New(deps Deps) *Module {
 	})
 	idempotency := httpapi.NewIdempotencyStore(deps.Database.Pool(), deps.Clock)
 	return &Module{
-		Private:    exporterhttp.NewPrivateHandler(deps.Sessions, service, idempotency, deps.Clock, deps.Logger),
+		Private:    exporterhttp.NewPrivateHandler(service, idempotency, deps.Clock, deps.Logger),
 		Runner:     worker.NewRunner(service, deps.Logger),
 		Cleanup:    worker.NewCleaner(service, deps.Logger),
 		Purger:     service,

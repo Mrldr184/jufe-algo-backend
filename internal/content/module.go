@@ -29,8 +29,6 @@ type Deps struct {
 	IDs contentapp.IDs
 	// Audit is the ADM audit writer (nil tolerated; failures only warn).
 	Audit audit.Writer
-	// Sessions resolves the authenticated user id from the request context.
-	Sessions contenthttp.SessionReader
 	// IdentityReader loads public user summaries (implemented by IAM's Reader).
 	IdentityReader contentapp.IdentityReader
 	// ActiveUsers lists ACTIVE users for broadcast fan-out (IAM's Reader).
@@ -77,7 +75,7 @@ func New(deps Deps) *Module {
 		Logger: deps.Logger,
 	})
 	return &Module{
-		Private: contenthttp.NewPrivateHandler(deps.Sessions, service, deps.Clock),
+		Private: contenthttp.NewPrivateHandler(service, deps.Clock),
 		Purger:  service,
 		FanOut:  worker.NewBroadcastFanOut(service, deps.Logger),
 		Service: service,

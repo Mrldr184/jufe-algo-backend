@@ -1,7 +1,6 @@
 package http_test
 
 import (
-	"context"
 	"testing"
 
 	privateapi "jufe-algo/api/gen/go/private"
@@ -13,7 +12,7 @@ func reportRequest() privateapi.GetPeriodReportRequestObject {
 
 func TestGetPeriodReportDeniesStudent(t *testing.T) {
 	f := newFixture("student-1", "STUDENT")
-	_, err := f.handler.GetPeriodReport(context.Background(), reportRequest())
+	_, err := f.handler.GetPeriodReport(f.ctx, reportRequest())
 	requireProblemStatus(t, err, 403)
 }
 

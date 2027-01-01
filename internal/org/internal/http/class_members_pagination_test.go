@@ -58,12 +58,17 @@ func classMembersHandler(ids []string) *PrivateHandler {
 		})
 	}
 	reader := orgapp.NewReader(&classAuthFakeRepo{classes: classes}, &classMembersFakeRepo{ids: ids})
-	return NewPrivateHandler(nil, nil, nil, reader, stubUsers{summaries: summaries}, stubSession{userID: classAuthUserID})
+	return NewPrivateHandler(nil, nil, nil, reader, stubUsers{summaries: summaries})
+}
+
+// adminContext is the request context of the ADMIN caller the handler knows.
+func adminContext() context.Context {
+	return principalContext(classAuthUserID, "ADMIN", "测试管理员", "")
 }
 
 func memberPage(t *testing.T, h *PrivateHandler, limit int, cursor *string) privateapi.UsersPage {
 	t.Helper()
-	resp, err := h.GetClassMembers(context.Background(), privateapi.GetClassMembersRequestObject{
+	resp, err := h.GetClassMembers(adminContext(), privateapi.GetClassMembersRequestObject{
 		Id: openapi_types.UUID(uuid.MustParse(classAuthClassID)), Params: privateapi.GetClassMembersParams{Limit: &limit, Cursor: cursor},
 	})
 	if err != nil {

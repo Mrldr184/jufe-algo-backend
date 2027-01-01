@@ -30,12 +30,6 @@ func adminActor() app.Actor {
 	return app.Actor{ID: adminActorID, Name: "管理员", Role: "ADMIN"}
 }
 
-// emptySession satisfies ORG's required session port for stack assemblies that
-// never call the private HTTP handlers (use-case tests pass their actor directly).
-type emptySession struct{}
-
-func (emptySession) UserID(context.Context) string { return "" }
-
 // rosterCSV builds an ADMIN roster file (UTF-8 BOM + header + data rows).
 func rosterCSV(lines ...string) []byte {
 	var b bytes.Buffer
@@ -173,7 +167,6 @@ func TestP0ImportRollsBackOnMidwayFailure(t *testing.T) {
 		IAMReader:  failingIAMReader{inner: st.IAM.Reader, err: errors.New("iam reader exploded")},
 		UserReader: st.IAM.Reader,
 		Registrar:  st.IAM.Registration,
-		Sessions:   emptySession{},
 	})
 	_, err := broken.Roster.Import(context.Background(), adminActor(), app.ImportInput{
 		Kind: "ADMIN", FileName: "rollback.csv", Data: rosterCSV("2202506853,张三,信息,计科,SE-ROLLBACK"),

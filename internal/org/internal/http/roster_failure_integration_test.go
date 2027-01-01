@@ -12,7 +12,6 @@ package http_test
 
 import (
 	"bytes"
-	"context"
 	"mime/multipart"
 	"testing"
 
@@ -78,9 +77,9 @@ func TestPostRosterImportFailureLogBoundaries(t *testing.T) {
 			t.Parallel()
 			st := testutil.NewOrgStack(t)
 			adminID := seedUser(t, st, "roster_failure_admin", "名单管理员", "ADMIN")
-			module := newSecModule(t, st, &fakeSession{userID: adminID})
+			module := newSecModule(t, st)
 			_, err := module.Private.PostRosterImport(
-				problem.WithTraceID(context.Background(), "req-roster-failure"),
+				callerContext(t, st, adminID, "req-roster-failure"),
 				privateapi.PostRosterImportRequestObject{
 					Body: rosterUploadBoundary(t, "ADMIN", tc.withFile, tc.fileName, tc.data),
 				},

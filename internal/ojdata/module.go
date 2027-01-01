@@ -27,8 +27,6 @@ type Deps struct {
 	TxRunner   app.TxRunner
 	SignalSink app.SignalSink
 	Logger     *slog.Logger
-	// Principal resolves the authenticated caller (session + IAM reader).
-	Principal ojdatahttp.PrincipalResolver
 	// ClassMembers is ORG's app Reader adapter (class brief + member ids).
 	ClassMembers app.ClassMemberSource
 	// Teams is TEAM's app Reader adapter: team statistics resolve the team header
@@ -124,10 +122,10 @@ func New(deps Deps) *Module {
 	contestBackfill := app.NewContestBackfillService(store, deps.TxRunner, deps.Clock)
 	teamStats := app.NewTeamStatsService(deps.Teams, store, deps.Clock)
 	classStats := app.NewClassStatisticsService(deps.ClassMembers, store, store, store, deps.Clock)
-	handler := ojdatahttp.New(submissions, statistics, rankings, contests, resolve, deps.Principal, deps.Clock)
-	return &Module{Handler: handler, Purger: store, TeamStats: &TeamStatsOJDHandler{inner: ojdatahttp.NewTeamStatsHandler(teamStats, deps.Principal)},
-		ClassStats:   &ClassStatsOJDHandler{inner: ojdatahttp.NewClassStatsHandler(classStats, deps.Principal)},
-		ClassMembers: deps.ClassMembers, Achievements: &AchievementOJDHandler{inner: ojdatahttp.NewAchievementHandler(achievements, achievementProgress, deps.Principal, deps.Logger)},
+	handler := ojdatahttp.New(submissions, statistics, rankings, contests, resolve, deps.Clock)
+	return &Module{Handler: handler, Purger: store, TeamStats: &TeamStatsOJDHandler{inner: ojdatahttp.NewTeamStatsHandler(teamStats)},
+		ClassStats:   &ClassStatsOJDHandler{inner: ojdatahttp.NewClassStatsHandler(classStats)},
+		ClassMembers: deps.ClassMembers, Achievements: &AchievementOJDHandler{inner: ojdatahttp.NewAchievementHandler(achievements, achievementProgress, deps.Logger)},
 		Export:          app.NewExportService(store),
 		Private:         newPrivateOJDHandler(handler),
 		RankingWorker:   worker.NewRankingWorker(rankings, deps.Logger),

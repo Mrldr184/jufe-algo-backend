@@ -14,6 +14,7 @@ import (
 	admapp "jufe-algo/internal/adm/app"
 	admhttp "jufe-algo/internal/adm/internal/http"
 	"jufe-algo/internal/platform/audit"
+	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/problem"
 )
@@ -36,10 +37,22 @@ func fakeHealth(context.Context) admapp.HealthSnapshot {
 	}
 }
 
-// fakeSessions implements the handler's SessionReader.
-type fakeSessions struct{ id string }
+// callerContext is the request context the platform router hands a private ADM
+// handler: the resolved operator (id, role, display-name snapshot from the account
+// row) under the request's trace id. An empty userID is an anonymous request — no
+// principal in the context at all.
+func callerContext(userID, role string) context.Context {
+	return callerContextNamed(userID, role, "运维甲")
+}
 
-func (f fakeSessions) UserID(context.Context) string { return f.id }
+// callerContextNamed is callerContext with an explicit display-name snapshot.
+func callerContextNamed(userID, role, name string) context.Context {
+	ctx := problem.WithTraceID(context.Background(), "trace-admin")
+	if userID == "" {
+		return ctx
+	}
+	return authz.WithPrincipal(ctx, authz.Principal{UserID: userID, Role: authz.Role(role), Name: name})
+}
 
 // fakeUsers implements admapp.UserReader.
 type fakeUsers struct {
@@ -144,16 +157,17 @@ func (w *recordingWriter) snapshot() []audit.Entry {
 
 // fixture bundles the handler and the fakes a test needs to inspect.
 type fixture struct {
-	handler  *admhttp.PrivateHandler
-	logs     *fakeLogRepo
-	configs  *fakeConfigRepo
-	audit    *recordingWriter
-	sessions *fakeSessions
-	users    *fakeUsers
+	handler *admhttp.PrivateHandler
+	logs    *fakeLogRepo
+	configs *fakeConfigRepo
+	audit   *recordingWriter
+	users   *fakeUsers
+	// ctx is the caller's request context (trace id + resolved principal).
+	ctx context.Context
 }
 
-// newFixture builds the real use cases around fake repos and a fake session.
-// userID "" produces an anonymous session; role drives the authz decision.
+// newFixture builds the real use cases around fake repos and a caller context.
+// userID "" produces an anonymous request; role drives the authz decision.
 func newFixture(userID, role string) *fixture {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	users := &fakeUsers{summaries: map[string]admapp.UserSummary{}}
@@ -165,19 +179,19 @@ func newFixture(userID, role string) *fixture {
 	logs := &fakeLogRepo{}
 	configs := newFakeConfigRepo()
 	recorder := &recordingWriter{}
-	sessions := &fakeSessions{id: userID}
 	handler := admhttp.NewPrivateHandler(
 		admapp.NewOperationLogService(logs, users),
 		admapp.NewSystemConfigService(configs, users, recorder, logger),
-		users, sessions, clock.NewFixed(fixedNow), fakeHealth,
+		clock.NewFixed(fixedNow), fakeHealth,
 	)
-	return &fixture{handler: handler, logs: logs, configs: configs, audit: recorder, sessions: sessions, users: users}
+	return &fixture{handler: handler, logs: logs, configs: configs, audit: recorder, users: users,
+		ctx: callerContext(userID, role)}
 }
 
-// newAdminFixture builds a logged-in ADMIN session with a trace id.
+// newAdminFixture builds a logged-in ADMIN caller with a trace id.
 func newAdminFixture() (*fixture, context.Context) {
-	id := uuid.NewString()
-	return newFixture(id, "ADMIN"), problem.WithTraceID(context.Background(), "trace-admin")
+	fx := newFixture(uuid.NewString(), "ADMIN")
+	return fx, fx.ctx
 }
 
 // requireProblemStatus asserts the problem status of a handler error.

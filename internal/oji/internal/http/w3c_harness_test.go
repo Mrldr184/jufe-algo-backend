@@ -9,9 +9,8 @@ package http_test
 //   · 错误编码使用生产同款 httpapi.RequestErrorEncoder/ErrorEncoder，problem+json
 //     与 code 词表因此与线上一致。
 //
-// 协议版本闸门 pluginProtocolGate 在 cmd/server（package main，不可 import，且
-// W4 期间 cmd/server 编不过）；本夹具不含闸门，HTTP 级 426 列入未覆盖项，
-// 闸门依赖的纯谓词由 TestW3CProtocolVersionGatePredicate 锁定。
+// 协议版本闸门 ojihttp.PluginProtocolGate 与本夹具同包，由 TestPluginProtocolGate
+// 直接锁定 HTTP 级 426/400；本夹具不重复挂闸门，只打 /api/plugin/sync-sessions*。
 
 import (
 	"bytes"

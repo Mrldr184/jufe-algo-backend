@@ -3,11 +3,14 @@ package app_test
 import (
 	"context"
 	"errors"
+	"net/http"
 	"testing"
 
 	"github.com/google/uuid"
 
 	"jufe-algo/internal/iam/app"
+	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/problem"
 )
 
 // fakeStudentLookup records the batched lookup ORG relies on.
@@ -17,8 +20,9 @@ type fakeStudentLookup struct {
 	data  map[string]string
 	err   error
 
-	byIDCalls int
-	summaries []app.UserSummary
+	byIDCalls      int
+	summaries      []app.UserSummary
+	lastByIDLookup []string
 
 	searchCalls int
 	searchLast  string
@@ -45,6 +49,10 @@ func (f *fakeStudentLookup) SessionVersion(ctx context.Context, userID string) (
 
 func (f *fakeStudentLookup) UsersByIDs(ctx context.Context, ids []uuid.UUID) ([]app.UserSummary, error) {
 	f.byIDCalls++
+	f.lastByIDLookup = make([]string, len(ids))
+	for i, id := range ids {
+		f.lastByIDLookup[i] = id.String()
+	}
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -311,5 +319,73 @@ func TestReaderSessionVersionIsDelegated(t *testing.T) {
 	}
 	if lookup.versionCalls != 1 {
 		t.Fatalf("lookup calls = %d, want 1", lookup.versionCalls)
+	}
+}
+
+// TestReaderPrincipalCarriesRoleAndName pins the platform's PrincipalSource: the
+// role and the audit display-name snapshot come from the account row, keyed by the
+// session user id (never from the client).
+func TestReaderPrincipalCarriesRoleAndName(t *testing.T) {
+	userID := uuid.NewString()
+	lookup := &fakeStudentLookup{summaries: []app.UserSummary{{ID: userID, Username: "zhangsan", Name: "张三", Role: "ASSISTANT"}}}
+
+	principal, err := app.NewReader(lookup).Principal(context.Background(), userID)
+	if err != nil {
+		t.Fatalf("principal: %v", err)
+	}
+	if principal.UserID != userID || principal.Role != authz.RoleAssistant || principal.Name != "张三" {
+		t.Fatalf("principal = %+v, want %s/ASSISTANT/张三", principal, userID)
+	}
+	if lookup.byIDCalls != 1 || len(lookup.lastByIDLookup) != 1 || lookup.lastByIDLookup[0] != userID {
+		t.Fatalf("lookup = %d calls for %v, want exactly one batched read of the session user",
+			lookup.byIDCalls, lookup.lastByIDLookup)
+	}
+}
+
+// TestReaderPrincipalFallsBackToUsername keeps audit rows attributable when the
+// profile has no display name yet (《数据长什么样》 actor_name).
+func TestReaderPrincipalFallsBackToUsername(t *testing.T) {
+	userID := uuid.NewString()
+	lookup := &fakeStudentLookup{summaries: []app.UserSummary{{ID: userID, Username: "zhangsan", Role: "STUDENT"}}}
+
+	principal, err := app.NewReader(lookup).Principal(context.Background(), userID)
+	if err != nil {
+		t.Fatalf("principal: %v", err)
+	}
+	if principal.Name != "zhangsan" {
+		t.Fatalf("name = %q, want the username fallback", principal.Name)
+	}
+}
+
+// TestReaderPrincipalMissingUserIsUnauthenticated: a session whose account row is
+// gone is simply not logged in — the contract 401, never a 500 and never a
+// role-less principal.
+func TestReaderPrincipalMissingUserIsUnauthenticated(t *testing.T) {
+	lookup := &fakeStudentLookup{}
+
+	principal, err := app.NewReader(lookup).Principal(context.Background(), uuid.NewString())
+	if principal.UserID != "" || principal.Role != "" {
+		t.Fatalf("principal = %+v, want the zero value for a missing account", principal)
+	}
+	boundary := problem.AsError(err)
+	if boundary == nil || boundary.Code != problem.Unauthenticated || boundary.Status != http.StatusUnauthorized {
+		t.Fatalf("err = %v, want 401 UNAUTHENTICATED", err)
+	}
+	if boundary.Detail != "请先登录。" {
+		t.Fatalf("detail = %q, want the contract's unauthenticated example", boundary.Detail)
+	}
+}
+
+// TestReaderPrincipalMalformedUserIsUnauthenticated: a non-uuid session user id
+// cannot reach the database and is treated like a missing account.
+func TestReaderPrincipalMalformedUserIsUnauthenticated(t *testing.T) {
+	lookup := &fakeStudentLookup{err: errors.New("must not be called")}
+
+	if _, err := app.NewReader(lookup).Principal(context.Background(), "not-a-uuid"); problem.AsError(err) == nil ||
+		problem.AsError(err).Code != problem.Unauthenticated {
+		t.Fatalf("err = %v, want UNAUTHENTICATED", err)
+	}
+	if lookup.byIDCalls != 0 {
+		t.Fatalf("lookup calls = %d, want 0 for a malformed id", lookup.byIDCalls)
 	}
 }

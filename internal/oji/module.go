@@ -4,6 +4,7 @@ package oji
 import (
 	"context"
 	"log/slog"
+	"net/http"
 
 	ojdataapp "jufe-algo/internal/ojdata/app"
 	"jufe-algo/internal/oji/app"
@@ -19,11 +20,13 @@ import (
 )
 
 // Deps are the collaborators cmd/server injects.
+//
+// The caller of every private operation is read from the request context by the
+// HTTP adapters (the platform router resolves it once per request), so there is no
+// session or principal port here.
 type Deps struct {
-	DB       *db.DB
-	Sessions ojihttp.SessionReader
-	Roles    ojihttp.RoleReader
-	Logger   *slog.Logger
+	DB     *db.DB
+	Logger *slog.Logger
 	// Audit is the ADM audit writer (nil tolerated; failures only warn). Unbind,
 	// rebind and plugin-authorization changes write one ops.operation_logs row each
 	// so a hard delete stays traceable (ADR-009).
@@ -88,9 +91,14 @@ type PublicOJIEventHandler struct {
 }
 
 // ProtocolOK reports whether a client X-Plugin-Protocol-Version is acceptable
-// (《数据从哪里来》). Exported here so the composition root can gate /api/plugin/* without
-// importing the domain package across the layer boundary.
+// (《数据从哪里来》). Exported so callers outside the domain (independent tests
+// included) can answer that question without reaching into the domain package.
 func ProtocolOK(version int) bool { return ojidomain.ProtocolOK(version) }
+
+// PluginProtocolGate rejects stale/non-conforming userscripts before any auth or
+// business code: it is the /api/plugin/* protocol-version gate the composition
+// root wraps around the public handler.
+func PluginProtocolGate(next http.Handler) http.Handler { return ojihttp.PluginProtocolGate(next) }
 
 // Module exposes the OJI HTTP surfaces and the sync-job use case (River workers need it).
 type Module struct {
@@ -171,11 +179,11 @@ func New(deps Deps) *Module {
 	matrixService := app.NewMatrixService(deps.ContestAggregates, accounts, sources, ranks,
 		clk, deps.Logger)
 
-	bindingHandler := ojihttp.NewBindingHandler(deps.Sessions, deps.Roles, binding, overview)
-	jobHandler := ojihttp.NewSyncJobHandler(deps.Sessions, deps.Roles, jobs)
-	pluginHandler := ojihttp.NewPluginAuthHandler(deps.Sessions, deps.Roles, pluginAuth, clk)
+	bindingHandler := ojihttp.NewBindingHandler(binding, overview)
+	jobHandler := ojihttp.NewSyncJobHandler(jobs)
+	pluginHandler := ojihttp.NewPluginAuthHandler(pluginAuth, clk)
 	syncHandler := ojihttp.NewPluginSyncHandler(pluginSync)
-	matrixHandler := ojihttp.NewMatrixHandler(deps.Sessions, deps.Roles, matrixService)
+	matrixHandler := ojihttp.NewMatrixHandler(matrixService)
 
 	return &Module{
 		PrivateOJIBindingHandler: &PrivateOJIBindingHandler{BindingHandler: bindingHandler},

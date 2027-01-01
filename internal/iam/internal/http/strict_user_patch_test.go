@@ -1,4 +1,4 @@
-package main
+package http
 
 // The private PATCH /api/users/{id} guard rejects removed/unknown JSON members
 // before decoding (the runtime binder would otherwise ignore them silently).
@@ -37,7 +37,7 @@ func TestUserPatchGuardRejectsUnknownFields(t *testing.T) {
 	} {
 		next, seen, called := guardNext()
 		recorder := httptest.NewRecorder()
-		rejectUnknownUserPatchFields(next).ServeHTTP(recorder, patchRequest(t, body))
+		(&PrivateHandler{}).StrictUserPatch(next).ServeHTTP(recorder, patchRequest(t, body))
 		if recorder.Code != http.StatusBadRequest {
 			t.Fatalf("body %s = %d, want 400", body, recorder.Code)
 		}
@@ -57,7 +57,7 @@ func TestUserPatchGuardPassesDeclaredFieldsAndRestoresBody(t *testing.T) {
 	const body = `{"username":"newname"}`
 	next, seen, called := guardNext()
 	recorder := httptest.NewRecorder()
-	rejectUnknownUserPatchFields(next).ServeHTTP(recorder, patchRequest(t, body))
+	(&PrivateHandler{}).StrictUserPatch(next).ServeHTTP(recorder, patchRequest(t, body))
 	if !*called || recorder.Code != http.StatusNoContent {
 		t.Fatalf("declared field did not reach the handler: called=%v status=%d", *called, recorder.Code)
 	}
@@ -71,7 +71,7 @@ func TestUserPatchGuardIgnoresOtherRoutes(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPatch, "/api/classes/0192f0c4-7a3b-7c4d-8e9f-000000000001",
 		strings.NewReader(`{"name":"x"}`))
 	recorder := httptest.NewRecorder()
-	rejectUnknownUserPatchFields(next).ServeHTTP(recorder, req)
+	(&PrivateHandler{}).StrictUserPatch(next).ServeHTTP(recorder, req)
 	if !*called || recorder.Code != http.StatusNoContent {
 		t.Fatalf("non-user route must pass through: called=%v status=%d", *called, recorder.Code)
 	}

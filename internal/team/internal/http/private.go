@@ -14,57 +14,31 @@ import (
 	teamapp "jufe-algo/internal/team/app"
 )
 
-// PrincipalResolver loads the authenticated caller (cmd/server wires session+IAM).
-type PrincipalResolver func(ctx context.Context) (authz.Principal, error)
-
 // PrivateHandler implements the 16 TEAM operations of the private contract.
 type PrivateHandler struct {
-	service   *teamapp.Service
-	principal PrincipalResolver
-	users     teamapp.UserDirectory
+	service *teamapp.Service
 }
 
-// NewPrivateHandler wires the TEAM private handler.
-func NewPrivateHandler(service *teamapp.Service, principal PrincipalResolver, users teamapp.UserDirectory) *PrivateHandler {
-	return &PrivateHandler{service: service, principal: principal, users: users}
+// NewPrivateHandler wires the TEAM private handler; the caller of each request
+// is read from the request context (authz.FromContext).
+func NewPrivateHandler(service *teamapp.Service) *PrivateHandler {
+	return &PrivateHandler{service: service}
 }
 
-// principalOf resolves the caller for read operations (no audit name needed).
+// principalOf returns the caller the platform router resolved for this request.
 func (h *PrivateHandler) principalOf(ctx context.Context) (authz.Principal, error) {
-	if h.principal == nil {
-		return authz.Principal{}, problem.ErrUnauthenticated("请先登录。")
-	}
-	principal, err := h.principal(ctx)
-	if err != nil {
-		return authz.Principal{}, err
-	}
-	if principal.UserID == "" {
-		return authz.Principal{}, problem.ErrUnauthenticated("请先登录。")
-	}
-	return principal, nil
+	return authz.FromContext(ctx)
 }
 
 // actor resolves the caller plus the display name snapshot used by audit rows.
-//
-// The name lookup is best-effort: an IAM hiccup must not turn a valid write into
-// a failure (audit is observability, not correctness — ADR-009).
+// The name travels with the principal (resolved once per request by the
+// platform router, username as the fallback), so no extra lookup happens here.
 func (h *PrivateHandler) actor(ctx context.Context) (teamapp.Actor, error) {
 	principal, err := h.principalOf(ctx)
 	if err != nil {
 		return teamapp.Actor{}, err
 	}
-	actor := teamapp.Actor{Principal: principal, RequestID: problem.TraceID(ctx)}
-	if h.users != nil {
-		if users, lookupErr := h.users.GetUsersByIDs(ctx, []string{principal.UserID}); lookupErr == nil && len(users) > 0 {
-			// Display-name snapshot, falling back to username so a profile with an
-			// empty name can still be attributed (《数据长什么样》 actor_name).
-			actor.Name = users[0].Name
-			if actor.Name == "" {
-				actor.Name = users[0].Username
-			}
-		}
-	}
-	return actor, nil
+	return teamapp.Actor{Principal: principal, Name: principal.Name, RequestID: problem.TraceID(ctx)}, nil
 }
 
 // privateTeamOperations is the TEAM slice of privateapi.StrictServerInterface.

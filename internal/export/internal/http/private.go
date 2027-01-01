@@ -14,6 +14,7 @@ import (
 
 	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/export/app"
+	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/httpapi"
 	"jufe-algo/internal/platform/problem"
@@ -25,11 +26,6 @@ const exportJobsPath = "/api/export-jobs"
 // exportJobPath is the canonical Location prefix of one job.
 const exportJobPath = "/api/export-jobs/"
 
-// SessionReader is the narrow session seam (implemented by *session.Manager).
-type SessionReader interface {
-	UserID(ctx context.Context) string
-}
-
 // IdempotencyStore is the narrow idempotency seam (platform/httpapi store).
 type IdempotencyStore interface {
 	Begin(ctx context.Context, scope httpapi.IdempotencyScope) (httpapi.IdempotencyOutcome, error)
@@ -38,7 +34,6 @@ type IdempotencyStore interface {
 
 // PrivateHandler implements the four generated export operations.
 type PrivateHandler struct {
-	sessions    SessionReader
 	service     *app.Service
 	idempotency IdempotencyStore
 	clock       clock.Clock
@@ -46,21 +41,26 @@ type PrivateHandler struct {
 }
 
 // NewPrivateHandler wires the EXP private handler.
-func NewPrivateHandler(sessions SessionReader, service *app.Service, idempotency IdempotencyStore,
+func NewPrivateHandler(service *app.Service, idempotency IdempotencyStore,
 	clk clock.Clock, logger *slog.Logger) *PrivateHandler {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &PrivateHandler{sessions: sessions, service: service, idempotency: idempotency, clock: clk, logger: logger}
+	return &PrivateHandler{service: service, idempotency: idempotency, clock: clk, logger: logger}
 }
 
-// actor resolves the authenticated caller through the session + IAM.
+// actor returns the caller the platform router resolved for this request. The
+// domain keys users by uuid, so a non-uuid id is simply not a session.
 func (h *PrivateHandler) actor(ctx context.Context) (app.Actor, error) {
-	userID := h.sessions.UserID(ctx)
-	if userID == "" {
+	principal, err := authz.FromContext(ctx)
+	if err != nil {
+		return app.Actor{}, err
+	}
+	id, err := uuid.Parse(principal.UserID)
+	if err != nil {
 		return app.Actor{}, problem.ErrUnauthenticated("请先登录。")
 	}
-	return h.service.Identify(ctx, userID)
+	return app.Actor{ID: id, Name: principal.Name, Role: principal.Role}, nil
 }
 
 // GetExportJob returns one owned job (non-owner/missing are both 404).

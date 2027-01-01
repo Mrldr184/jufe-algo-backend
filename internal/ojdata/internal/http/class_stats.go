@@ -16,18 +16,17 @@ import (
 
 // ClassStatsHandler implements the class statistics operation.
 type ClassStatsHandler struct {
-	stats     *app.ClassStatisticsService
-	principal PrincipalResolver
+	stats *app.ClassStatisticsService
 }
 
 // NewClassStatsHandler wires the class statistics handler.
-func NewClassStatsHandler(stats *app.ClassStatisticsService, principal PrincipalResolver) *ClassStatsHandler {
-	return &ClassStatsHandler{stats: stats, principal: principal}
+func NewClassStatsHandler(stats *app.ClassStatisticsService) *ClassStatsHandler {
+	return &ClassStatsHandler{stats: stats}
 }
 
 // GetClassStatistics implements GET /api/classes/{id}/statistics.
 func (h *ClassStatsHandler) GetClassStatistics(ctx context.Context, request privateapi.GetClassStatisticsRequestObject) (privateapi.GetClassStatisticsResponseObject, error) {
-	if _, err := h.principal(ctx); err != nil {
+	if _, err := requestPrincipal(ctx); err != nil {
 		return nil, err
 	}
 	data, err := h.stats.Statistics(ctx, request.Id.String())

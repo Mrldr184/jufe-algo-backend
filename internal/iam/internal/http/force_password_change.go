@@ -1,6 +1,6 @@
-package main
+package http
 
-// Forced password change gateway (W2-03 semantics, no DDL).
+// Forced password change gateway (no DDL).
 //
 // iam.users.password_changed_at IS NULL means the account still uses a password
 // issued by seed or by an administrator. Such a session is locked down: every
@@ -16,25 +16,21 @@ package main
 // must be reintroduced (and covered by a test) in the same change.
 
 import (
-	"context"
 	"log/slog"
 	"net/http"
 
 	"jufe-algo/internal/platform/problem"
 )
 
-// passwordChangeChecker reports whether the current session must change its password.
-type passwordChangeChecker interface {
-	MustChangePassword(ctx context.Context) (bool, error)
-}
-
-// forcePasswordChange wraps the private handler with the gateway.
-func forcePasswordChange(next http.Handler, checker passwordChangeChecker, logger *slog.Logger) http.Handler {
+// ForcePasswordChange wraps the private handler tree with the gateway. It must sit
+// inside the platform router's private chain (after the principal is resolved) and
+// outside every private domain handler.
+func (h *PrivateHandler) ForcePasswordChange(next http.Handler, logger *slog.Logger) http.Handler {
 	if logger == nil {
 		logger = slog.Default()
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mustChange, err := checker.MustChangePassword(r.Context())
+		mustChange, err := h.MustChangePassword(r.Context())
 		if err != nil {
 			logger.ErrorContext(r.Context(), "password-change gateway: check failed", "error", err)
 			problem.Write(w, r, problem.FromError(problem.ErrUnavailable("会话校验暂不可用，请稍后重试。")))

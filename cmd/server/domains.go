@@ -26,12 +26,11 @@ import (
 	"jufe-algo/internal/platform/config"
 	"jufe-algo/internal/platform/db"
 	"jufe-algo/internal/platform/ids"
-	"jufe-algo/internal/platform/session"
 )
 
 // newADMModule builds the OPS domain (operation logs + system configs). Its audit
 // writer is the module-owned platform/ids implementation other W5 domains reuse.
-func newADMModule(database *db.DB, logger *slog.Logger, sessions *session.Manager,
+func newADMModule(database *db.DB, logger *slog.Logger,
 	iamModule *iam.Module, reports admapp.PeriodReportSources) *adm.Module {
 	// 数据源新鲜度读口（《数据从哪里来》）：读 OJI 的 oj.source_health，只读、不在请求路径
 	// 探测上游；/healthz 不挂它，所以探针 body 不变。
@@ -39,7 +38,7 @@ func newADMModule(database *db.DB, logger *slog.Logger, sessions *session.Manage
 	return adm.New(adm.Deps{
 		Database: database, Clock: clock.System{}, IDs: ids.New(clock.System{}),
 		// Audit nil: the module falls back to its own platform/ids writer.
-		Sessions: sessions, Identities: iamModule.Reader, Logger: logger,
+		Identities: iamModule.Reader, Logger: logger,
 		Reports: reports,
 		// Same probe wiring as /healthz plus the source section: one health
 		// implementation, two surfaces.
@@ -51,14 +50,13 @@ func newADMModule(database *db.DB, logger *slog.Logger, sessions *session.Manage
 // must run before the router and River client are assembled (both consume the
 // modules) and before serving any request.
 func attachW5Domains(cfg config.Config, database *db.DB, logger *slog.Logger,
-	sessions *session.Manager, modules *domainModules) error {
-	cultureModule, contentModule, exportModule, err := newW5Modules(cfg, database, logger,
-		sessions, modules)
+	modules *domainModules) error {
+	cultureModule, contentModule, exportModule, err := newW5Modules(cfg, database, logger, modules)
 	if err != nil {
 		return err
 	}
 	modules.culture, modules.content, modules.export = cultureModule, contentModule, exportModule
-	modules.adm = newADMModule(database, logger, sessions, modules.iam, periodReportSources(modules))
+	modules.adm = newADMModule(database, logger, modules.iam, periodReportSources(modules))
 	// Bind now that the modules exist: an unbound hook fails the deletion transaction
 	// loudly instead of silently skipping a domain's rows.
 	modules.late.bind(cultureModule, contentModule, exportModule)
@@ -77,7 +75,7 @@ func periodReportSources(m *domainModules) admapp.PeriodReportSources {
 // newW5Modules builds the three W5 domains (CUL/CNT/EXP) from the core modules and
 // their app-level ports.
 func newW5Modules(cfg config.Config, database *db.DB, logger *slog.Logger,
-	sessions *session.Manager, modules *domainModules) (*culture.Module, *content.Module, *export.Module, error) {
+	modules *domainModules) (*culture.Module, *content.Module, *export.Module, error) {
 	// CUL creates yyyy/mm below the upload root on the first upload; creating the
 	// root here makes a read-only deployment fail at startup instead of at first
 	// upload (0700, same as platform/storage). EXP creates its own export root in New.
@@ -85,7 +83,7 @@ func newW5Modules(cfg config.Config, database *db.DB, logger *slog.Logger,
 		return nil, nil, nil, fmt.Errorf("create upload dir: %w", err)
 	}
 	cultureModule := culture.New(culture.Deps{
-		DB: database, Sessions: sessions, Clock: clock.System{}, IDs: ids.New(clock.System{}),
+		DB: database, Clock: clock.System{}, IDs: ids.New(clock.System{}),
 		Audit: modules.auditWriter, IAMReader: modules.iam.Reader,
 		UploadDir: cfg.UploadDir, Logger: logger,
 		AssetGC: culture.AssetGCPolicy{
@@ -97,13 +95,13 @@ func newW5Modules(cfg config.Config, database *db.DB, logger *slog.Logger,
 	})
 	contentModule := content.New(content.Deps{
 		Database: database, Clock: clock.System{}, IDs: ids.New(clock.System{}),
-		Audit: modules.auditWriter, Sessions: sessions,
+		Audit:          modules.auditWriter,
 		IdentityReader: modules.iam.Reader, ActiveUsers: modules.iam.Reader,
 		BroadcastEnqueuer: modules.enqueuers.content, Logger: logger,
 	})
 	exportModule := export.New(export.Deps{
 		Database: database, Clock: clock.System{}, IDs: ids.New(clock.System{}),
-		Audit: modules.auditWriter, Sessions: sessions,
+		Audit:       modules.auditWriter,
 		Identities:  iamIdentityAdapter{reader: modules.iam.Reader},
 		Org:         orgReaderAdapter{reader: modules.org.Reader},
 		Team:        teamSourceAdapter{reader: modules.team.Reader},

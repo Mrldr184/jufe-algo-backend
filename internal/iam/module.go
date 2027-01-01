@@ -13,7 +13,6 @@ import (
 	iamhttp "jufe-algo/internal/iam/internal/http"
 	"jufe-algo/internal/iam/internal/repo"
 	"jufe-algo/internal/platform/audit"
-	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/db"
 	"jufe-algo/internal/platform/session"
 )
@@ -103,7 +102,9 @@ type Module struct {
 // New builds the module: repo -> use cases -> http adapter.
 func New(deps Deps) *Module {
 	users := repo.NewUserRepo(deps.DB.Pool())
-	login := app.NewService(users, deps.Sessions, nil)
+	// Password login is the only authentication method; swapping in another one is
+	// a constructor change here, nothing else.
+	login := app.NewService(users, app.NewPasswordAuthenticator(users, nil), deps.Sessions)
 	logger := deps.Logger
 	if logger == nil {
 		logger = slog.Default()
@@ -117,7 +118,7 @@ func New(deps Deps) *Module {
 	deletion := app.NewDeleteService(users, users, users, deps.DB, deps.Purgers,
 		deps.ExportFiles, deps.Clock, deps.Audit, logger)
 	sessionHandler := iamhttp.NewSessionHandler(login)
-	privateHandler := iamhttp.NewPrivateHandler(deps.Sessions, users, profile, adminUsers, deletion,
+	privateHandler := iamhttp.NewPrivateHandler(users, profile, adminUsers, deletion,
 		deps.Classes, deps.OJAccounts, deps.Clock)
 	return &Module{
 		Sessions:     sessionHandler,
@@ -133,10 +134,4 @@ func New(deps Deps) *Module {
 		Report:       app.NewReportService(repo.NewReportRepo(deps.DB)),
 		errorHandler: deps.ErrorHandler, requestErrorHandler: deps.RequestErrorHandler,
 	}
-}
-
-// PrincipalOf builds an authz principal for the app ports (cmd/server owns the
-// actual session lookup; this helper keeps the mapping in one place).
-func PrincipalOf(userID, role string) authz.Principal {
-	return authz.Principal{UserID: userID, Role: authz.Role(role)}
 }
