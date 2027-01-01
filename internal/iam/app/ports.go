@@ -10,10 +10,6 @@ package app
 import (
 	"context"
 	"time"
-
-	"github.com/google/uuid"
-
-	"jufe-algo/internal/platform/tx"
 )
 
 // UserLookup loads single users by id / username / student_id for the new
@@ -78,21 +74,4 @@ type ListFilter struct {
 type ListCursor struct {
 	CreatedAt time.Time
 	ID        string
-}
-
-// TxRunner runs a unit of work in one transaction and registers post-commit
-// hooks (implemented by platform/db.DB).
-type TxRunner interface {
-	WithTx(ctx context.Context, fn func(context.Context) error) error
-	AfterCommit(ctx context.Context, fn tx.Hook) error
-}
-
-// IDGenerator mints UUIDv7 ids (implemented by platform/ids.Generator).
-type IDGenerator interface {
-	New() (uuid.UUID, error)
-}
-
-// Clock is the injectable time source (implemented by platform/clock).
-type Clock interface {
-	Now() time.Time
 }

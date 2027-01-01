@@ -273,7 +273,7 @@ func newPerfStack(t *testing.T) *perfStack {
 		Users: stack.IAM.Reader,
 	})
 	stack.OJD = ojdata.New(ojdata.Deps{
-		Pool: stack.Pool, Clock: clk, IDs: idGen, TxRunner: database,
+		Pool: stack.Pool, Clock: clk, IDs: idGen, Tx: database,
 		ClassMembers: orgClassMembers{reader: stack.Org.Reader},
 		Teams:        ojdTeamSource{reader: stack.Team.Reader},
 		UserReader:   stack.IAM.Reader, OrgReader: stack.Org.Reader, Logger: logger,

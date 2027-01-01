@@ -23,6 +23,7 @@ import (
 
 	"jufe-algo/internal/ojcatalog"
 	"jufe-algo/internal/oji/app"
+	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/tx"
 )
 
@@ -186,7 +187,7 @@ type ojiExpireWorker struct {
 	river.WorkerDefaults[ojiExpireArgs]
 	runner   ojiJobRunner
 	sessions ojiSessionCleaner
-	clock    app.Clock
+	clock    clock.Clock
 	logger   *slog.Logger
 }
 
@@ -293,7 +294,7 @@ func registerOJIWorkers(workers *river.Workers, runtime *ojiRuntime, logger *slo
 		syncer     ojiSyncRunner
 		calendar   ojiCalendarRunner
 		pluginSync ojiSessionCleaner
-		clock      app.Clock
+		clock      clock.Clock
 	)
 	if runtime != nil {
 		state, syncer, calendar = runtime.jobState, runtime.syncer, runtime.calendar

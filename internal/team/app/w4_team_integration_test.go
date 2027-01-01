@@ -197,7 +197,7 @@ func TestW4TeamReviewCapacity(t *testing.T) {
 	stack := newTeamStack(t, time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC))
 	ctx := context.Background()
 
-	setup := func(t *testing.T, membersBefore int) (leader teamapp.Actor, teamID string, appA, appB string) {
+	setup := func(t *testing.T, membersBefore int) (leader authz.Principal, teamID string, appA, appB string) {
 		t.Helper()
 		leaderID := teamNewUserID()
 		leader = teamActor(leaderID, authz.RoleStudent, "Leader")
@@ -219,7 +219,7 @@ func TestW4TeamReviewCapacity(t *testing.T) {
 	// explicit ready handshake makes both transactions reach teams.Lock as close
 	// to simultaneously as possible without sleeping; under a mutant that removes
 	// FOR UPDATE the two approvals can both observe 9 members and both commit.
-	reviewPair := func(leader teamapp.Actor, appA, appB string) (errA, errB error) {
+	reviewPair := func(leader authz.Principal, appA, appB string) (errA, errB error) {
 		var wg sync.WaitGroup
 		ready := make(chan struct{}, 2)
 		gate := make(chan struct{})
@@ -411,7 +411,7 @@ func TestW4TeamMembershipRules(t *testing.T) {
 	}
 	nonLeaderID := teamNewUserID()
 	stack.addMemberDirect(t, teamID, nonLeaderID)
-	if _, err := stack.Service.TransferOwnership(ctx, teamActor(nonLeaderID, authz.RoleStudent, "N"), teamID, newLeader.Principal.UserID); err == nil {
+	if _, err := stack.Service.TransferOwnership(ctx, teamActor(nonLeaderID, authz.RoleStudent, "N"), teamID, newLeader.UserID); err == nil {
 		t.Fatal("non-leader transfer must fail")
 	} else {
 		requireTeamProblem(t, err, problem.PermissionDenied, 403)

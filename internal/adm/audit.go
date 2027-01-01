@@ -24,19 +24,13 @@ import (
 
 	admrepo "jufe-algo/internal/adm/internal/repo/db"
 	"jufe-algo/internal/platform/audit"
+	"jufe-algo/internal/platform/ids"
 )
 
 // auditWriteTimeout bounds one audit insert. Audit must never stall a business
 // request: after this deadline the write is abandoned and only a warning is
 // logged (ADR-009).
 const auditWriteTimeout = 2 * time.Second
-
-// idGenerator is the UUIDv7 seam used for operation_logs.id (ADR-008). The
-// production implementation is platform/ids; nil falls back to uuid.NewV7 so
-// tests and ad-hoc writers still work.
-type idGenerator interface {
-	New() (uuid.UUID, error)
-}
 
 // AuditWriter implements audit.Writer on top of ops.operation_logs.
 //
@@ -46,7 +40,7 @@ type idGenerator interface {
 type AuditWriter struct {
 	pool   *pgxpool.Pool
 	logger *slog.Logger
-	ids    idGenerator
+	ids    ids.Source
 }
 
 // NewAuditWriter builds the ADM audit writer with the default UUIDv7 source.
@@ -56,8 +50,8 @@ func NewAuditWriter(pool *pgxpool.Pool, logger *slog.Logger) *AuditWriter {
 
 // NewAuditWriterWithIDs builds the ADM audit writer on the platform/ids seam so
 // operation_logs ids stay monotonic like every other UUIDv7 primary key.
-func NewAuditWriterWithIDs(pool *pgxpool.Pool, logger *slog.Logger, ids idGenerator) *AuditWriter {
-	return &AuditWriter{pool: pool, logger: logger, ids: ids}
+func NewAuditWriterWithIDs(pool *pgxpool.Pool, logger *slog.Logger, source ids.Source) *AuditWriter {
+	return &AuditWriter{pool: pool, logger: logger, ids: source}
 }
 
 var _ audit.Writer = (*AuditWriter)(nil)

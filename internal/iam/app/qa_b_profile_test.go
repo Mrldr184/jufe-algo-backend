@@ -15,7 +15,6 @@ import (
 	"jufe-algo/internal/iam/internal/domain"
 	"jufe-algo/internal/platform/audit"
 	"jufe-algo/internal/platform/problem"
-	"jufe-algo/internal/platform/tx"
 )
 
 type qabUsers struct {
@@ -67,8 +66,6 @@ func (f qabTx) WithTx(ctx context.Context, fn func(context.Context) error) error
 	}
 	return fn(ctx)
 }
-
-func (f qabTx) AfterCommit(context.Context, tx.Hook) error { return nil }
 
 type qabAudit struct {
 	entries []audit.Entry

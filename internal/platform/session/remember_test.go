@@ -372,5 +372,3 @@ func TestLogoutDestroysTheRememberSession(t *testing.T) {
 		t.Fatal("logout must delete the session row")
 	}
 }
-
-

@@ -17,18 +17,13 @@ import (
 // pattern as ORG's UserSummary).
 type UserSummary = iamapp.UserSummary
 
-// UserReader is the ADM-facing IAM directory: batch identity lookup (role +
-// display-name snapshots for list rows) plus the name/username candidate search
-// shared with sync-job filtering. The request's own operator is not looked up
-// here — the platform router puts the resolved principal in the request context.
+// UserReader is the ADM-facing IAM directory: the shared batch identity lookup
+// plus the name/username candidate search shared with sync-job filtering. The
+// request's own operator is not looked up here — the platform router puts the
+// resolved principal in the request context.
 type UserReader interface {
-	GetUsersByIDs(ctx context.Context, userIDs []string) ([]UserSummary, error)
+	iamapp.UserDirectory
 	SearchUsers(ctx context.Context, keyword string, limit int) ([]UserSummary, error)
-}
-
-// IDGenerator mints UUIDv7 primary keys (platform/ids in production).
-type IDGenerator interface {
-	New() (uuid.UUID, error)
 }
 
 // OperationLog is one ops.operation_logs row. Detail is the stored JSON object.

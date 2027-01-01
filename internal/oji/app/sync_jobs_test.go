@@ -23,7 +23,8 @@ import (
 
 type fakeClock struct{ now time.Time }
 
-func (c fakeClock) Now() time.Time { return c.now }
+func (c fakeClock) Now() time.Time                  { return c.now }
+func (c fakeClock) Since(t time.Time) time.Duration { return c.Now().Sub(t) }
 
 type fakeIDs struct{ next uuid.UUID }
 

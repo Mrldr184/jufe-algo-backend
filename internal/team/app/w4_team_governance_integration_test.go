@@ -136,7 +136,7 @@ func TestW4TeamAdminGovernance(t *testing.T) {
 	requireNoError(t, err, "admin apply")
 	_, err = stack.Service.ReviewApplication(ctx, leaderThree, applied.Application.ID, teamapp.ReviewInput{Decision: teamdomain.ApplicationApproved})
 	requireNoError(t, err, "approve admin")
-	if _, ok := stack.memberRole(t, teamThree, adminJoin.Principal.UserID); !ok {
+	if _, ok := stack.memberRole(t, teamThree, adminJoin.UserID); !ok {
 		t.Fatal("administrator was not added to the team")
 	}
 }
@@ -148,7 +148,7 @@ func TestW4TeamTeacherReadOnly(t *testing.T) {
 	teacher := teamActor(teamNewUserID(), authz.RoleTeacher, "Teacher")
 	leader := teamActor(teamNewUserID(), authz.RoleStudent, "Leader")
 	memberID := teamNewUserID()
-	leaderID := leader.Principal.UserID
+	leaderID := leader.UserID
 	teamID := stack.createTeam(t, leader, "Alpha")
 	stack.addMemberDirect(t, teamID, memberID)
 	applied, err := stack.Service.JoinApplication(ctx, teamActor(teamNewUserID(), authz.RoleStudent, "Applicant"), teamapp.JoinApplicationInput{TeamID: teamID, Reason: "申请"})

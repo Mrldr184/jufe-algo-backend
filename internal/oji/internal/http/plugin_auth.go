@@ -44,21 +44,15 @@ type PluginAuthUseCase interface {
 // run on the public surface, where no principal is resolved and none is needed.
 type PluginAuthHandler struct {
 	auth  PluginAuthUseCase
-	clock app.Clock
+	clock clock.Clock
 }
 
 // NewPluginAuthHandler builds the handler from narrow ports.
-func NewPluginAuthHandler(auth PluginAuthUseCase, clk app.Clock) *PluginAuthHandler {
+func NewPluginAuthHandler(auth PluginAuthUseCase, clk clock.Clock) *PluginAuthHandler {
 	if clk == nil {
 		clk = clock.System{}
 	}
 	return &PluginAuthHandler{auth: auth, clock: clk}
-}
-
-// principal returns the caller the platform router resolved for this request (same
-// seam as the binding handler).
-func (h *PluginAuthHandler) principal(ctx context.Context) (authz.Principal, error) {
-	return authz.FromContext(ctx)
 }
 
 // PostPluginAuthorization issues a PENDING authorization (201 + Location).
@@ -67,7 +61,7 @@ func (h *PluginAuthHandler) principal(ctx context.Context) (authz.Principal, err
 // returns it, and the service stores only its SHA-256.
 func (h *PluginAuthHandler) PostPluginAuthorization(ctx context.Context,
 	request privateapi.PostPluginAuthorizationRequestObject) (privateapi.PostPluginAuthorizationResponseObject, error) {
-	actor, err := h.principal(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +92,7 @@ func (h *PluginAuthHandler) PostPluginAuthorization(ctx context.Context,
 // GetPluginAuthorizations lists the caller's authorizations (no credentials).
 func (h *PluginAuthHandler) GetPluginAuthorizations(ctx context.Context,
 	_ privateapi.GetPluginAuthorizationsRequestObject) (privateapi.GetPluginAuthorizationsResponseObject, error) {
-	actor, err := h.principal(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +112,7 @@ func (h *PluginAuthHandler) GetPluginAuthorizations(ctx context.Context,
 // DeletePluginAuthorization revokes one authorization (idempotent 204 on replay).
 func (h *PluginAuthHandler) DeletePluginAuthorization(ctx context.Context,
 	request privateapi.DeletePluginAuthorizationRequestObject) (privateapi.DeletePluginAuthorizationResponseObject, error) {
-	actor, err := h.principal(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}

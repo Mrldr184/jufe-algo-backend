@@ -51,7 +51,7 @@ func NewSyncJobHandler(jobs SyncJobUseCase) *SyncJobHandler {
 // not a 202 replay (private.yaml postSyncJob).
 func (h *SyncJobHandler) PostSyncJob(ctx context.Context,
 	request privateapi.PostSyncJobRequestObject) (privateapi.PostSyncJobResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -88,7 +88,7 @@ func (h *SyncJobHandler) PostSyncJob(ctx context.Context,
 // GetSyncJob returns one job (owner or ADMIN; TEACHER is rejected by the use case).
 func (h *SyncJobHandler) GetSyncJob(ctx context.Context,
 	request privateapi.GetSyncJobRequestObject) (privateapi.GetSyncJobResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -103,7 +103,7 @@ func (h *SyncJobHandler) GetSyncJob(ctx context.Context,
 // ADMIN may filter anyone (no filter = all), TEACHER is rejected by the use case.
 func (h *SyncJobHandler) GetSyncJobs(ctx context.Context,
 	request privateapi.GetSyncJobsRequestObject) (privateapi.GetSyncJobsResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -116,11 +116,6 @@ func (h *SyncJobHandler) GetSyncJobs(ctx context.Context,
 		return nil, err
 	}
 	return privateapi.GetSyncJobs200JSONResponse(syncJobsPage(request.Params, filter, page)), nil
-}
-
-// actor returns the caller the platform router resolved for this request.
-func (h *SyncJobHandler) actor(ctx context.Context) (authz.Principal, error) {
-	return authz.FromContext(ctx)
 }
 
 // listFilter decodes the query parameters (opaque base64url cursor).

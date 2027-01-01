@@ -283,7 +283,8 @@ func TestW3b07SignalsFromDatabase(t *testing.T) {
 
 type fixedGoldenClock struct{}
 
-func (fixedGoldenClock) Now() time.Time { return goldenNow }
+func (fixedGoldenClock) Now() time.Time                  { return goldenNow }
+func (fixedGoldenClock) Since(t time.Time) time.Duration { return fixedGoldenClock{}.Now().Sub(t) }
 
 const (
 	signalsUserA = "0192f0c4-7a3b-7c4d-8e9f-00000000b001"

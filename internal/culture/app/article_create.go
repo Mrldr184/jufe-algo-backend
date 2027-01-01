@@ -22,7 +22,7 @@ type CreateArticleInput struct {
 //
 // Students land in PENDING; staff with culture.publish_direct land in PUBLISHED
 // with published_at=now. author_name is snapshotted from IAM at creation time.
-func (s *Service) CreateArticle(ctx context.Context, actor Actor, input CreateArticleInput) (ArticleDetail, error) {
+func (s *Service) CreateArticle(ctx context.Context, actor authz.Principal, input CreateArticleInput) (ArticleDetail, error) {
 	category, err := domain.ValidateCategory(input.Category)
 	if err != nil {
 		return ArticleDetail{}, AsProblem(err)

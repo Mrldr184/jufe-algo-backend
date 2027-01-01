@@ -14,6 +14,7 @@ import (
 	"sort"
 
 	privateapi "jufe-algo/api/gen/go/private"
+	iamapp "jufe-algo/internal/iam/app"
 	orgapp "jufe-algo/internal/org/app"
 	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/problem"
@@ -29,47 +30,29 @@ type PrivateHandler struct {
 	roster      *orgapp.RosterService
 	rosterAdmin *orgapp.RosterAdminService
 	reader      *orgapp.Reader
-	users       orgapp.UserReader
+	users       iamapp.UserDirectory
 }
 
 // NewPrivateHandler wires the ORG private handler. users renders class members
 // and resolves names; the caller of each request is not looked up here (the
 // platform router puts the resolved principal in the request context).
 func NewPrivateHandler(classes *orgapp.ClassService, roster *orgapp.RosterService,
-	rosterAdmin *orgapp.RosterAdminService, reader *orgapp.Reader, users orgapp.UserReader) *PrivateHandler {
+	rosterAdmin *orgapp.RosterAdminService, reader *orgapp.Reader, users iamapp.UserDirectory) *PrivateHandler {
 	return &PrivateHandler{classes: classes, roster: roster, rosterAdmin: rosterAdmin,
 		reader: reader, users: users}
-}
-
-// actor returns the operator of a management write.
-//
-// Audit attribution must name the actual user (《班级与名单》 #4 / ADR-009): the id,
-// name snapshot and role are the ones the platform router resolved from IAM's
-// account row, the request id is the middleware's trace id.
-func (h *PrivateHandler) actor(ctx context.Context) (orgapp.Actor, error) {
-	principal, err := authz.FromContext(ctx)
-	if err != nil {
-		return orgapp.Actor{}, err
-	}
-	return orgapp.Actor{
-		ID: principal.UserID, Name: principal.Name, Role: string(principal.Role),
-		RequestID: problem.TraceID(ctx),
-	}, nil
 }
 
 // authorize resolves the operator and enforces one authz action BEFORE the
 // handler touches a resource. It is the single authorization point for the six
 // ORG management writes (《权限与可见性》: classes.write / roster.write are ADMIN-only),
 // so an unauthorized caller gets 403 without learning whether the id exists.
-func (h *PrivateHandler) authorize(ctx context.Context, action authz.Action) (orgapp.Actor, error) {
-	actor, err := h.actor(ctx)
+func (h *PrivateHandler) authorize(ctx context.Context, action authz.Action) (authz.Principal, error) {
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
-		return orgapp.Actor{}, err
+		return authz.Principal{}, err
 	}
-	if err := authz.Authorize(
-		authz.Principal{UserID: actor.ID, Role: authz.Role(actor.Role)},
-		action, authz.Attrs{}); err != nil {
-		return orgapp.Actor{}, err
+	if err := authz.Authorize(actor, action, authz.Attrs{}); err != nil {
+		return authz.Principal{}, err
 	}
 	return actor, nil
 }

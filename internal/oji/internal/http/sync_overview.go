@@ -22,7 +22,7 @@ type SyncOverviewUseCase interface {
 // GetOjSyncOverview returns the six-platform unified view (additive endpoint).
 func (h *BindingHandler) GetOjSyncOverview(ctx context.Context,
 	_ privateapi.GetOjSyncOverviewRequestObject) (privateapi.GetOjSyncOverviewResponseObject, error) {
-	actor, err := h.principal(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +47,7 @@ func (h *BindingHandler) GetOjSyncOverview(ctx context.Context,
 // DeleteOjPlatformBinding removes every binding fact of one platform for the caller.
 func (h *BindingHandler) DeleteOjPlatformBinding(ctx context.Context,
 	request privateapi.DeleteOjPlatformBindingRequestObject) (privateapi.DeleteOjPlatformBindingResponseObject, error) {
-	actor, err := h.principal(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}

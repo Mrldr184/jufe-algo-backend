@@ -3,7 +3,7 @@ package app
 // 同步作业用例（W3-A2 / 《数据从哪里来》）。
 //
 // 三条硬约束都在这里落地：
-//   1. 业务行 + River 入队同一事务：调用方把 TxRunner.WithTx 的事务 ctx 传给
+//   1. 业务行 + River 入队同一事务：调用方把 tx.Runner.WithTx 的事务 ctx 传给
 //      store 与 enqueuer（两者都从 ctx 取 pgx.Tx）；入队失败则整个事务回滚，
 //      业务表不留痕。
 //   2. 并发创建不产生第二行：store.Insert 依赖部分唯一索引，冲突时返回
@@ -20,6 +20,10 @@ import (
 	"jufe-algo/internal/oji/internal/domain"
 	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/problem"
+
+	"jufe-algo/internal/platform/clock"
+	"jufe-algo/internal/platform/ids"
+	"jufe-algo/internal/platform/tx"
 )
 
 // DefaultExpireThreshold is how long a QUEUED/RUNNING job may sit before cleanup
@@ -33,11 +37,11 @@ const DefaultExpireThreshold = 2 * time.Hour
 // SyncJobService owns the sync-job state machine.
 type SyncJobService struct {
 	store  SyncJobStore
-	tx     TxRunner
+	tx     tx.Runner
 	enq    SyncEnqueuer
 	users  SyncJobUserReader
-	clock  Clock
-	ids    IDGenerator
+	clock  clock.Clock
+	ids    ids.Source
 	logger *slog.Logger
 }
 
@@ -45,8 +49,8 @@ type SyncJobService struct {
 // the state machine (Create then returns an error — never silently skips enqueue).
 // users may be nil in state-machine tests (no identity enrichment, and a user
 // keyword fails explicitly); the HTTP adapter always wires IAM's reader.
-func NewSyncJobService(store SyncJobStore, txRunner TxRunner, enq SyncEnqueuer, users SyncJobUserReader,
-	clk Clock, ids IDGenerator, logger *slog.Logger) *SyncJobService {
+func NewSyncJobService(store SyncJobStore, txRunner tx.Runner, enq SyncEnqueuer, users SyncJobUserReader,
+	clk clock.Clock, ids ids.Source, logger *slog.Logger) *SyncJobService {
 	if logger == nil {
 		logger = slog.Default()
 	}

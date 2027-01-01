@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"jufe-algo/internal/platform/clock"
+
 	"jufe-algo/internal/ojdata/app"
 	"jufe-algo/internal/platform/problem"
 )
@@ -65,7 +67,7 @@ func (f *fakeClassStatsRepo) ClassLeaderTeams(ctx context.Context, classID, clas
 	return f.teams, nil
 }
 
-func fixedStatsClock(now time.Time) app.Clock { return fixedOJDClock{now: now} }
+func fixedStatsClock(now time.Time) clock.Clock { return fixedOJDClock{now: now} }
 
 // TestClassDailySeriesIs365FixedAscending covers 《统计怎么算》：365 点固定、按上海自然日升序、
 // 缺数据补 0，且**力扣用 availability 表达**而不是画 0 线（不是用 0 冒充）。

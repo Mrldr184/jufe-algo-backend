@@ -16,7 +16,6 @@ import (
 	"jufe-algo/internal/iam/app"
 	"jufe-algo/internal/iam/internal/domain"
 	"jufe-algo/internal/platform/problem"
-	"jufe-algo/internal/platform/tx"
 )
 
 type profileFakeUsers struct {
@@ -70,8 +69,6 @@ func (f profileFakeTx) WithTx(ctx context.Context, fn func(context.Context) erro
 	}
 	return fn(ctx)
 }
-
-func (f profileFakeTx) AfterCommit(context.Context, tx.Hook) error { return nil }
 
 func profileLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 

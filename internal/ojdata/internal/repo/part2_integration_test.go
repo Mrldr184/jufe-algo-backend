@@ -24,7 +24,8 @@ import (
 
 type part2Clock struct{ now time.Time }
 
-func (c part2Clock) Now() time.Time { return c.now }
+func (c part2Clock) Now() time.Time                  { return c.now }
+func (c part2Clock) Since(t time.Time) time.Duration { return c.Now().Sub(t) }
 
 // newStackWithDB is newStack plus the tx-aware facade needed by snapshot writes.
 func newStackWithDB(t *testing.T, now time.Time) (*app.IngestService, *repo.Repo, *pgxpool.Pool, *db.DB) {

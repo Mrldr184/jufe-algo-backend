@@ -9,11 +9,13 @@ import (
 	privateapi "jufe-algo/api/gen/go/private"
 	cultureapp "jufe-algo/internal/culture/app"
 	"jufe-algo/internal/platform/problem"
+
+	"jufe-algo/internal/platform/authz"
 )
 
 // GetCultureHonors implements GET /api/culture/honors.
 func (h *PrivateHandler) GetCultureHonors(ctx context.Context, request privateapi.GetCultureHonorsRequestObject) (privateapi.GetCultureHonorsResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +70,7 @@ func nextHonorCursor(items []cultureapp.HonorView, hasMore bool) string {
 
 // GetCultureHonor implements GET /api/culture/honors/{id}.
 func (h *PrivateHandler) GetCultureHonor(ctx context.Context, request privateapi.GetCultureHonorRequestObject) (privateapi.GetCultureHonorResponseObject, error) {
-	if _, err := h.actor(ctx); err != nil {
+	if _, err := authz.FromContext(ctx); err != nil {
 		return nil, err
 	}
 	view, err := h.service.GetHonor(ctx, request.Id.String())
@@ -80,7 +82,7 @@ func (h *PrivateHandler) GetCultureHonor(ctx context.Context, request privateapi
 
 // PostCultureHonor implements POST /api/culture/honors (honor_write only).
 func (h *PrivateHandler) PostCultureHonor(ctx context.Context, request privateapi.PostCultureHonorRequestObject) (privateapi.PostCultureHonorResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -108,7 +110,7 @@ func (h *PrivateHandler) PostCultureHonor(ctx context.Context, request privateap
 
 // PatchCultureHonor implements PATCH /api/culture/honors/{id} (honor_write only).
 func (h *PrivateHandler) PatchCultureHonor(ctx context.Context, request privateapi.PatchCultureHonorRequestObject) (privateapi.PatchCultureHonorResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -134,7 +136,7 @@ func (h *PrivateHandler) PatchCultureHonor(ctx context.Context, request privatea
 
 // DeleteCultureHonor implements DELETE /api/culture/honors/{id} (honor_write only).
 func (h *PrivateHandler) DeleteCultureHonor(ctx context.Context, request privateapi.DeleteCultureHonorRequestObject) (privateapi.DeleteCultureHonorResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}

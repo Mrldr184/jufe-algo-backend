@@ -45,33 +45,17 @@ func NewPrivateHandler(logs *admapp.OperationLogService, configs *admapp.SystemC
 	return h
 }
 
-// actor returns the operator the platform router resolved for this request. The
-// role and display-name snapshot come from the account row (never from the
-// client); the request id is the middleware's trace id.
-func (h *PrivateHandler) actor(ctx context.Context) (admapp.Actor, error) {
-	principal, err := authz.FromContext(ctx)
-	if err != nil {
-		return admapp.Actor{}, err
-	}
-	return admapp.Actor{
-		ID: principal.UserID, Name: principal.Name, Role: string(principal.Role),
-		RequestID: problem.TraceID(ctx),
-	}, nil
-}
-
 // authorize is the single authorization point for the OPS operations: the
 // operation_logs/config reads and writes use admin.operation_logs_config, the system
 // health read uses admin.system_health (《权限与可见性》, both ADMIN-only). It runs before any
 // key or cursor validation so non-admins never learn whether a config key exists.
-func (h *PrivateHandler) authorize(ctx context.Context, action authz.Action) (admapp.Actor, error) {
-	actor, err := h.actor(ctx)
+func (h *PrivateHandler) authorize(ctx context.Context, action authz.Action) (authz.Principal, error) {
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
-		return admapp.Actor{}, err
+		return authz.Principal{}, err
 	}
-	if err := authz.Authorize(
-		authz.Principal{UserID: actor.ID, Role: authz.Role(actor.Role)},
-		action, authz.Attrs{}); err != nil {
-		return admapp.Actor{}, err
+	if err := authz.Authorize(actor, action, authz.Attrs{}); err != nil {
+		return authz.Principal{}, err
 	}
 	return actor, nil
 }

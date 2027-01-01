@@ -15,7 +15,8 @@ import (
 
 type backfillClock struct{ now time.Time }
 
-func (c backfillClock) Now() time.Time { return c.now }
+func (c backfillClock) Now() time.Time                  { return c.now }
+func (c backfillClock) Since(t time.Time) time.Duration { return c.Now().Sub(t) }
 
 type fakeBackfillRepo struct {
 	calendar    []app.CalendarContestCandidate

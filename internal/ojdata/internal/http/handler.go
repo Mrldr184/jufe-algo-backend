@@ -21,6 +21,8 @@ import (
 	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/httpkit"
 	"jufe-algo/internal/platform/problem"
+
+	"jufe-algo/internal/platform/clock"
 )
 
 // requestPrincipal returns the caller the platform router resolved once per private
@@ -46,7 +48,7 @@ type Handler struct {
 // New builds the OJD HTTP handler.
 func New(submissions *app.SubmissionService, statistics *app.StatisticsService,
 	rankings *app.RankingService, contests *app.ContestService,
-	resolve *app.ResolveService, clock app.Clock) *Handler {
+	resolve *app.ResolveService, clock clock.Clock) *Handler {
 	return &Handler{submissions: submissions, statistics: statistics, rankings: rankings,
 		contests: contests, resolve: resolve, now: clock.Now}
 }

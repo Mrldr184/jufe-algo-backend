@@ -9,24 +9,12 @@ import (
 
 	"jufe-algo/internal/platform/audit"
 	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/problem"
 )
 
-// Actor is the authenticated operator performing a write.
-type Actor struct {
-	ID        string
-	Name      string
-	Role      authz.Role
-	RequestID string
-}
-
-// principal projects the actor onto the authz vocabulary.
-func (a Actor) principal() authz.Principal {
-	return authz.Principal{UserID: a.ID, Role: a.Role}
-}
-
 // isStaff reports teacher/assistant/admin (《权限与可见性》: 任务统计/手动确认/详情可见).
-func (a Actor) isStaff() bool {
-	switch a.Role {
+func isStaff(actor authz.Principal) bool {
+	switch actor.Role {
 	case authz.RoleAssistant, authz.RoleAdmin, authz.RoleTeacher:
 		return true
 	default:
@@ -43,17 +31,17 @@ type auditEvent struct {
 }
 
 // writeAudit emits one best-effort audit row (ADR-009: never joins the tx).
-func writeAudit(ctx context.Context, logger *slog.Logger, writer audit.Writer, actor Actor, event auditEvent) {
+func writeAudit(ctx context.Context, logger *slog.Logger, writer audit.Writer, actor authz.Principal, event auditEvent) {
 	if logger == nil {
 		logger = slog.Default()
 	}
 	entry := audit.Entry{
 		ActorName: actor.Name, ActorRole: string(actor.Role),
 		Action: event.Action, TargetType: event.TargetType, TargetID: event.TargetID,
-		RequestID: actor.RequestID,
+		RequestID: problem.TraceID(ctx),
 	}
-	if actor.ID != "" {
-		if id, err := uuid.Parse(actor.ID); err == nil {
+	if actor.UserID != "" {
+		if id, err := uuid.Parse(actor.UserID); err == nil {
 			entry.ActorID = &id
 		}
 	}

@@ -34,7 +34,8 @@ import (
 
 type fixedClock struct{ now time.Time }
 
-func (c fixedClock) Now() time.Time { return c.now }
+func (c fixedClock) Now() time.Time                  { return c.now }
+func (c fixedClock) Since(t time.Time) time.Duration { return c.Now().Sub(t) }
 
 type seqIDs struct{}
 

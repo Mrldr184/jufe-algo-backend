@@ -14,6 +14,8 @@ import (
 	"jufe-algo/internal/adm/internal/domain"
 	iamapp "jufe-algo/internal/iam/app"
 	"jufe-algo/internal/platform/problem"
+
+	"jufe-algo/internal/platform/authz"
 )
 
 const validInviteHash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -66,10 +68,11 @@ func TestSystemConfigUpdateWritesMaskedAudit(t *testing.T) {
 	repo := newMemConfigRepo()
 	writer := &recordingWriter{}
 	service := NewSystemConfigService(repo, nil, writer, testLogger())
-	actor := Actor{ID: uuid.NewString(), Name: "管理员甲", Role: "ADMIN", RequestID: "trace-1"}
+	actor := authz.Principal{UserID: uuid.NewString(), Name: "管理员甲", Role: authz.RoleAdmin}
 	value := map[string]any{"salt": "aabbccdd", "hash": validInviteHash}
+	ctx := problem.WithTraceID(context.Background(), "trace-1")
 
-	if _, err := service.Update(context.Background(), actor, iamapp.TeacherInviteConfigKey, value); err != nil {
+	if _, err := service.Update(ctx, actor, iamapp.TeacherInviteConfigKey, value); err != nil {
 		t.Fatalf("Update = %v, want nil", err)
 	}
 	if len(repo.upserts) != 1 {
@@ -83,10 +86,10 @@ func TestSystemConfigUpdateWritesMaskedAudit(t *testing.T) {
 	if entry.Action != SystemConfigAuditAction || entry.TargetType != "system_config" || entry.TargetID != iamapp.TeacherInviteConfigKey {
 		t.Fatalf("audit identity = %+v, want action/target_type/target_id", entry)
 	}
-	if entry.ActorID == nil || entry.ActorID.String() != actor.ID {
-		t.Fatalf("audit actor id = %v, want %s", entry.ActorID, actor.ID)
+	if entry.ActorID == nil || entry.ActorID.String() != actor.UserID {
+		t.Fatalf("audit actor id = %v, want %s", entry.ActorID, actor.UserID)
 	}
-	if entry.ActorName != actor.Name || entry.ActorRole != actor.Role || entry.RequestID != actor.RequestID {
+	if entry.ActorName != actor.Name || entry.ActorRole != string(actor.Role) || entry.RequestID != "trace-1" {
 		t.Fatalf("audit actor snapshot = %+v", entry)
 	}
 	detail := string(entry.Detail)
@@ -123,7 +126,7 @@ func TestSystemConfigUpdateRejectsInvalidTeacherInvite(t *testing.T) {
 			repo := newMemConfigRepo()
 			writer := &recordingWriter{}
 			service := NewSystemConfigService(repo, nil, writer, testLogger())
-			_, err := service.Update(context.Background(), Actor{ID: uuid.NewString(), Role: "ADMIN"}, iamapp.TeacherInviteConfigKey, tt.value)
+			_, err := service.Update(context.Background(), authz.Principal{UserID: uuid.NewString(), Role: authz.RoleAdmin}, iamapp.TeacherInviteConfigKey, tt.value)
 			assertProblem(t, err, 422)
 			if len(repo.upserts) != 0 || len(writer.snapshot()) != 0 {
 				t.Fatalf("invalid value wrote config/audit rows")
@@ -148,7 +151,7 @@ func TestSystemConfigUpdateRejectsBadInput(t *testing.T) {
 			repo := newMemConfigRepo()
 			writer := &recordingWriter{}
 			service := NewSystemConfigService(repo, nil, writer, testLogger())
-			_, err := service.Update(context.Background(), Actor{ID: uuid.NewString(), Role: "ADMIN"}, tt.key, tt.value)
+			_, err := service.Update(context.Background(), authz.Principal{UserID: uuid.NewString(), Role: authz.RoleAdmin}, tt.key, tt.value)
 			assertProblem(t, err, tt.want)
 			if len(repo.upserts) != 0 || len(writer.snapshot()) != 0 {
 				t.Fatalf("rejected update wrote config/audit rows")
@@ -161,7 +164,7 @@ func TestSystemConfigUpdateGenericKey(t *testing.T) {
 	repo := newMemConfigRepo()
 	writer := &recordingWriter{}
 	service := NewSystemConfigService(repo, nil, writer, testLogger())
-	config, err := service.Update(context.Background(), Actor{ID: uuid.NewString(), Role: "ADMIN"},
+	config, err := service.Update(context.Background(), authz.Principal{UserID: uuid.NewString(), Role: authz.RoleAdmin},
 		"cache.snapshot.ttl", map[string]any{"seconds": 60})
 	if err != nil {
 		t.Fatalf("Update = %v, want nil", err)
@@ -214,7 +217,7 @@ func TestSystemConfigUpsertError(t *testing.T) {
 	repo := newMemConfigRepo()
 	repo.upsertErr = errors.New("boom")
 	service := NewSystemConfigService(repo, nil, nil, testLogger())
-	_, err := service.Update(context.Background(), Actor{ID: uuid.NewString(), Role: "ADMIN"}, "cache.ttl", map[string]any{"a": 1})
+	_, err := service.Update(context.Background(), authz.Principal{UserID: uuid.NewString(), Role: authz.RoleAdmin}, "cache.ttl", map[string]any{"a": 1})
 	if err == nil || problem.AsError(err) != nil {
 		t.Fatalf("Update repo failure = %v, want opaque infra error", err)
 	}
@@ -282,7 +285,7 @@ func TestSystemConfigUpdaterIdentity(t *testing.T) {
 		t.Fatalf("GetUsersByIDs calls = %d, want 2 after Get", users.byIDCalls)
 	}
 
-	actor := Actor{ID: updater.String(), Name: "管理员甲", Role: "ADMIN", RequestID: "trace"}
+	actor := authz.Principal{UserID: updater.String(), Name: "管理员甲", Role: authz.RoleAdmin}
 	saved, err := service.Update(ctx, actor, "d.key", map[string]any{"x": 1})
 	if err != nil || saved.UpdatedByName == nil || *saved.UpdatedByName != "管理员甲" ||
 		saved.UpdatedByUsername == nil || *saved.UpdatedByUsername != "admin_a" {

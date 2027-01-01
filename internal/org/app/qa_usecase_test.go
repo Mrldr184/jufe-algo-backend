@@ -12,6 +12,7 @@ import (
 
 	"jufe-algo/internal/org/internal/domain"
 	"jufe-algo/internal/org/internal/parser"
+	"jufe-algo/internal/platform/authz"
 )
 
 func qaCode(err error) (string, bool) {
@@ -150,7 +151,7 @@ func TestQAImportFailureLogWriteErrorIsInternal(t *testing.T) {
 	}
 }
 
-func actorForQA() Actor { return testAdminActor() }
+func actorForQA() authz.Principal { return testAdminActor() }
 
 func qaClaimFixture(t *testing.T) (*ClaimService, *memStudents, *memMembers, *fakeRegistrar) {
 	t.Helper()

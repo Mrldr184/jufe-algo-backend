@@ -9,6 +9,7 @@ import (
 	ojdataapp "jufe-algo/internal/ojdata/app"
 	ojiapp "jufe-algo/internal/oji/app"
 	orgapp "jufe-algo/internal/org/app"
+	"jufe-algo/internal/platform/authz"
 	taskapp "jufe-algo/internal/task/app"
 	teamapp "jufe-algo/internal/team/app"
 )
@@ -31,7 +32,7 @@ type TeamReportSource interface {
 }
 
 type TaskReportSource interface {
-	ReportTasks(ctx context.Context, actor taskapp.Actor, from, to time.Time) (taskapp.ReportTasksData, error)
+	ReportTasks(ctx context.Context, actor authz.Principal, from, to time.Time) (taskapp.ReportTasksData, error)
 }
 
 type OJDReportSource interface {

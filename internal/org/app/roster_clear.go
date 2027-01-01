@@ -9,6 +9,8 @@ import (
 	"context"
 
 	"jufe-algo/internal/org/internal/domain"
+
+	"jufe-algo/internal/platform/authz"
 )
 
 // ClearInput is one bulk cleanup request (private.yaml#/postRosterClear).
@@ -41,7 +43,7 @@ type ClearResult struct {
 //
 // It runs under the import advisory lock so a cleanup can never interleave with
 // an upload; dry_run reads inside the same transaction and writes nothing.
-func (s *RosterAdminService) Clear(ctx context.Context, actor Actor, in ClearInput) (ClearResult, error) {
+func (s *RosterAdminService) Clear(ctx context.Context, actor authz.Principal, in ClearInput) (ClearResult, error) {
 	scope, normalized, err := s.resolveClear(ctx, in)
 	if err != nil {
 		return ClearResult{}, err

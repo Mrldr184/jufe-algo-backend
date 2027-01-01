@@ -6,25 +6,21 @@ import (
 	"log/slog"
 	"time"
 
+	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/clock"
-	taskapp "jufe-algo/internal/task/app"
+	"jufe-algo/internal/platform/tx"
 )
-
-// TxRunner is the transaction seam shared by all read sources.
-type TxRunner interface {
-	WithTx(ctx context.Context, fn func(context.Context) error) error
-}
 
 // PeriodReportService orchestrates the admin period report read use case.
 type PeriodReportService struct {
 	clock   clock.Clock
-	tx      TxRunner
+	tx      tx.Runner
 	sources PeriodReportSources
 	log     *slog.Logger
 }
 
 // NewPeriodReportService builds the report use case; every source port is required.
-func NewPeriodReportService(clk clock.Clock, tx TxRunner, sources PeriodReportSources, log *slog.Logger) *PeriodReportService {
+func NewPeriodReportService(clk clock.Clock, tx tx.Runner, sources PeriodReportSources, log *slog.Logger) *PeriodReportService {
 	if clk == nil || tx == nil || sources.IAM == nil || sources.ORG == nil || sources.Team == nil || sources.Task == nil ||
 		sources.OJD == nil || sources.OJI == nil || sources.Culture == nil || sources.Content == nil {
 		panic("adm: period report sources and collaborators are required")
@@ -49,7 +45,7 @@ func (s *PeriodReportService) Generate(ctx context.Context, input PeriodReportIn
 	return buildPeriodReport(window, now, facts), nil
 }
 
-func (s *PeriodReportService) loadFacts(ctx context.Context, window PeriodWindow, now time.Time, actor taskapp.Actor) (reportFacts, error) {
+func (s *PeriodReportService) loadFacts(ctx context.Context, window PeriodWindow, now time.Time, actor authz.Principal) (reportFacts, error) {
 	var f reportFacts
 	err := s.tx.WithTx(ctx, func(ctx context.Context) error {
 		if err := s.loadCore(ctx, window, actor, &f); err != nil {
@@ -87,7 +83,7 @@ type reportFacts struct {
 	Bulletins, PrevBulletins int64
 }
 
-func (s *PeriodReportService) loadCore(ctx context.Context, w PeriodWindow, actor taskapp.Actor, f *reportFacts) error {
+func (s *PeriodReportService) loadCore(ctx context.Context, w PeriodWindow, actor authz.Principal, f *reportFacts) error {
 	curFrom, curTo := w.Start, w.WindowEnd
 	prevFrom, prevTo := w.Comparison.StartsAt, w.Comparison.WindowEnd
 	var err error

@@ -5,11 +5,13 @@ import (
 	"time"
 
 	"jufe-algo/internal/task/internal/domain"
+
+	"jufe-algo/internal/platform/authz"
 )
 
 // List implements getTasks visibility: staff see every task, everyone else sees
 // the tasks assigned to them (current user/class/team targets, 《任务》).
-func (s *Service) List(ctx context.Context, actor Actor, query ListQuery) (ListPage, error) {
+func (s *Service) List(ctx context.Context, actor authz.Principal, query ListQuery) (ListPage, error) {
 	if err := validateTargetFilter(query); err != nil {
 		return ListPage{}, err
 	}
@@ -48,8 +50,8 @@ func validateTargetFilter(query ListQuery) error {
 }
 
 // listTasks fetches one page (limit+1 to detect the next page).
-func (s *Service) listTasks(ctx context.Context, actor Actor, query ListQuery, statuses []string, limit int) ([]domain.Task, error) {
-	if actor.isStaff() {
+func (s *Service) listTasks(ctx context.Context, actor authz.Principal, query ListQuery, statuses []string, limit int) ([]domain.Task, error) {
+	if isStaff(actor) {
 		return s.tasks.ListAll(ctx, AllTaskQuery{
 			Statuses: statuses, CreatorID: query.CreatorID,
 			TargetType: query.TargetType, TargetID: query.TargetID,
@@ -57,12 +59,12 @@ func (s *Service) listTasks(ctx context.Context, actor Actor, query ListQuery, s
 			Limit: limit + 1,
 		})
 	}
-	classIDs, teamIDs, err := s.myTaskScope(ctx, actor.ID)
+	classIDs, teamIDs, err := s.myTaskScope(ctx, actor.UserID)
 	if err != nil {
 		return nil, err
 	}
 	return s.tasks.ListForMember(ctx, MemberTaskQuery{
-		UserID: actor.ID, ClassIDs: classIDs, TeamIDs: teamIDs,
+		UserID: actor.UserID, ClassIDs: classIDs, TeamIDs: teamIDs,
 		Statuses: statuses, TargetType: query.TargetType, TargetID: query.TargetID,
 		BeforeCreatedAt: query.BeforeCreatedAt, BeforeID: query.BeforeID,
 		Limit: limit + 1,
@@ -71,7 +73,7 @@ func (s *Service) listTasks(ctx context.Context, actor Actor, query ListQuery, s
 
 // buildRows batches items/targets/creators and judges only when the caller is a
 // member (my_completed stays null otherwise, contract Task.my_completed).
-func (s *Service) buildRows(ctx context.Context, actor Actor, tasks []domain.Task, limit int) ([]ListRow, ListPage, error) {
+func (s *Service) buildRows(ctx context.Context, actor authz.Principal, tasks []domain.Task, limit int) ([]ListRow, ListPage, error) {
 	page := ListPage{}
 	hasMore := len(tasks) > limit
 	if hasMore {
@@ -118,7 +120,7 @@ func (s *Service) buildRows(ctx context.Context, actor Actor, tasks []domain.Tas
 
 func (s *Service) buildRow(
 	ctx context.Context,
-	actor Actor,
+	actor authz.Principal,
 	res *resolver,
 	task domain.Task,
 	items []domain.Item,
@@ -145,7 +147,7 @@ func (s *Service) buildRow(
 
 // archivedListRow renders one ARCHIVED row from task_archives.snapshot without
 // any ORG/TEAM resolution (frozen targets/items + frozen my_completed).
-func (s *Service) archivedListRow(ctx context.Context, actor Actor, task domain.Task, creators map[string]User) (TaskView, error) {
+func (s *Service) archivedListRow(ctx context.Context, actor authz.Principal, task domain.Task, creators map[string]User) (TaskView, error) {
 	snapshot, err := s.archivedSnapshot(ctx, task.ID)
 	if err != nil {
 		return TaskView{}, err
@@ -154,7 +156,7 @@ func (s *Service) archivedListRow(ctx context.Context, actor Actor, task domain.
 	view.CreatorName = creators[task.CreatorID].Name
 	view.Targets = snapshotTargetViews(snapshot)
 	view.Items = itemViews(snapshotItems(snapshot))
-	if progress, ok := snapshot.ProgressOf(actor.ID); ok {
+	if progress, ok := snapshot.ProgressOf(actor.UserID); ok {
 		completed := progress.Completed
 		view.MyCompleted = &completed
 	}
@@ -162,8 +164,8 @@ func (s *Service) archivedListRow(ctx context.Context, actor Actor, task domain.
 }
 
 // completedFlag computes my_completed for an ACTIVE row: nil when not a member.
-func (s *Service) completedFlag(ctx context.Context, actor Actor, task domain.Task, members []domain.Member) *bool {
-	member, ok := memberByID(members, actor.ID)
+func (s *Service) completedFlag(ctx context.Context, actor authz.Principal, task domain.Task, members []domain.Member) *bool {
+	member, ok := memberByID(members, actor.UserID)
 	if !ok {
 		return nil
 	}
@@ -172,7 +174,7 @@ func (s *Service) completedFlag(ctx context.Context, actor Actor, task domain.Ta
 		s.logger.Warn("task: judge list row failed", "task_id", task.ID, "err", err)
 		return nil
 	}
-	completed := judgement.Completed(actor.ID)
+	completed := judgement.Completed(actor.UserID)
 	return &completed
 }
 

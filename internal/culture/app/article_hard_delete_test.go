@@ -176,7 +176,7 @@ type hardDeleteFixture struct {
 	audit   *hdAuditSink
 	dir     string
 	article domain.Article
-	actor   Actor
+	actor   authz.Principal
 }
 
 func newHardDeleteFixture(t *testing.T, status string) *hardDeleteFixture {
@@ -192,7 +192,7 @@ func newHardDeleteFixture(t *testing.T, status string) *hardDeleteFixture {
 		Title: "社团新闻标题", ContentMD: "正文内容", AuthorID: uuid.NewString(),
 	}
 	repo.current = f.article
-	f.actor = Actor{UserID: f.article.AuthorID, Role: authz.RoleStudent, Name: "作者甲"}
+	f.actor = authz.Principal{UserID: f.article.AuthorID, Role: authz.RoleStudent, Name: "作者甲"}
 	f.svc = NewService(Deps{
 		Articles: repo, Assets: assets, Tx: tx, Audit: sink,
 		Logger: hdLogger(), UploadDir: dir,
@@ -284,7 +284,7 @@ func TestHardDeletePermissionMatrix(t *testing.T) {
 	for _, role := range staffRoles {
 		t.Run("staff-"+string(role)+"-can-delete-others", func(t *testing.T) {
 			f := newHardDeleteFixture(t, domain.StatusPending)
-			actor := Actor{UserID: other, Role: role, Name: "教职工甲"}
+			actor := authz.Principal{UserID: other, Role: role, Name: "教职工甲"}
 			if err := f.svc.DeleteArticle(context.Background(), actor, f.article.ID, f.article.Title); err != nil {
 				t.Fatalf("staff delete = %v, want nil", err)
 			}
@@ -297,7 +297,7 @@ func TestHardDeletePermissionMatrix(t *testing.T) {
 	t.Run("other-student-is-forbidden", func(t *testing.T) {
 		f := newHardDeleteFixture(t, domain.StatusPublished)
 		stored := f.addCover(t)
-		actor := Actor{UserID: other, Role: authz.RoleStudent, Name: "学生乙"}
+		actor := authz.Principal{UserID: other, Role: authz.RoleStudent, Name: "学生乙"}
 		err := f.svc.DeleteArticle(context.Background(), actor, f.article.ID, f.article.Title)
 		requireBoundary(t, err, 403, problem.PermissionDenied)
 		if f.repo.deletes != 0 {
@@ -316,7 +316,7 @@ func TestHardDeletePermissionMatrix(t *testing.T) {
 	// “标题是否匹配”（private.yaml deleteCultureArticle description）。
 	t.Run("authorization-precedes-title-check", func(t *testing.T) {
 		f := newHardDeleteFixture(t, domain.StatusPublished)
-		actor := Actor{UserID: other, Role: authz.RoleStudent, Name: "学生乙"}
+		actor := authz.Principal{UserID: other, Role: authz.RoleStudent, Name: "学生乙"}
 		err := f.svc.DeleteArticle(context.Background(), actor, f.article.ID, "完全错误的标题")
 		requireBoundary(t, err, 403, problem.PermissionDenied)
 		if f.repo.deletes != 0 {

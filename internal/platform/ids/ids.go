@@ -34,6 +34,13 @@ func New(clk clock.Clock) *Generator {
 	return &Generator{clock: clk}
 }
 
+// Source is the shared id-generation seam. *Generator is the production
+// implementation; tests may inject deterministic fakes without depending on
+// crypto/rand. Domains reference this one type instead of declaring their own.
+type Source interface {
+	New() (uuid.UUID, error)
+}
+
 // New returns the next UUIDv7.
 func (g *Generator) New() (uuid.UUID, error) {
 	var raw [16]byte

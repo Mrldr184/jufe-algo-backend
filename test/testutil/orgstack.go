@@ -32,7 +32,7 @@ import (
 // rows to exist (the real Argon2id hasher is used when SaltSource is nil).
 type uuidV7Generator struct{}
 
-// New implements iamapp.IDGenerator with UUIDv7, exactly like production.
+// New mints UUIDv7 like the production platform/ids generator.
 func (uuidV7Generator) New() (uuid.UUID, error) { return uuid.NewV7() }
 
 // OrgStack is the assembled IAM+ORG pair plus its database handle.

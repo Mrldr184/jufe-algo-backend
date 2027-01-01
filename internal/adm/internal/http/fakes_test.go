@@ -102,6 +102,8 @@ func (r *fakeLogRepo) ListOperationLogs(_ context.Context, filter admapp.Operati
 type fakeConfigRepo struct {
 	rows    map[string]admapp.SystemConfig
 	upserts []admapp.SystemConfigUpsert
+	listErr error
+	getErr  error
 }
 
 func newFakeConfigRepo() *fakeConfigRepo {
@@ -109,6 +111,9 @@ func newFakeConfigRepo() *fakeConfigRepo {
 }
 
 func (r *fakeConfigRepo) ListSystemConfigKeys(_ context.Context) ([]admapp.SystemConfigSummary, error) {
+	if r.listErr != nil {
+		return nil, r.listErr
+	}
 	keys := make([]string, 0, len(r.rows))
 	for key := range r.rows {
 		keys = append(keys, key)
@@ -123,6 +128,9 @@ func (r *fakeConfigRepo) ListSystemConfigKeys(_ context.Context) ([]admapp.Syste
 }
 
 func (r *fakeConfigRepo) GetSystemConfig(_ context.Context, key string) (admapp.SystemConfig, bool, error) {
+	if r.getErr != nil {
+		return admapp.SystemConfig{}, false, r.getErr
+	}
 	row, ok := r.rows[key]
 	return row, ok, nil
 }

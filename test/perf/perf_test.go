@@ -195,7 +195,7 @@ func setupPerfStack(t *testing.T) *perfStack {
 		Users: iamModule.Reader,
 	})
 	module := ojdata.New(ojdata.Deps{
-		Pool: stack.pool, Clock: clk, IDs: ids.New(clk), TxRunner: database,
+		Pool: stack.pool, Clock: clk, IDs: ids.New(clk), Tx: database,
 		Logger:       logger,
 		ClassMembers: perfClassSource{reader: orgModule.Reader},
 		Teams:        perfTeamSource{reader: teamModule.Reader},

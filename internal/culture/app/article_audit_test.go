@@ -58,7 +58,8 @@ func (f fakeIDs) New() (uuid.UUID, error) { return f.id, nil }
 // fixedClock pins published_at for the direct-publish path.
 type fixedClock struct{ now time.Time }
 
-func (c fixedClock) Now() time.Time { return c.now }
+func (c fixedClock) Now() time.Time                  { return c.now }
+func (c fixedClock) Since(t time.Time) time.Duration { return c.Now().Sub(t) }
 
 // recordingWriter captures the entries audit.BestEffort emits.
 type recordingWriter struct {
@@ -113,7 +114,7 @@ func TestCreateArticleDirectPublishAuditsExactlyOnce(t *testing.T) {
 		Clock: fixedClock{now: time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC)},
 		IDs:   fakeIDs{id: articleID}, Logger: testLogger(),
 	})
-	actor := Actor{UserID: uuid.NewString(), Role: authz.RoleTeacher, Name: "教师甲"}
+	actor := authz.Principal{UserID: uuid.NewString(), Role: authz.RoleTeacher, Name: "教师甲"}
 	ctx := problem.WithTraceID(context.Background(), "trace-culture-publish")
 
 	detail, err := service.CreateArticle(ctx, actor, CreateArticleInput{
@@ -159,7 +160,7 @@ func TestCreateArticleStudentSubmissionIsNotAudited(t *testing.T) {
 		Articles: repo, Audit: writer, Clock: fixedClock{now: time.Unix(1, 0).UTC()},
 		IDs: fakeIDs{id: uuid.New()}, Logger: testLogger(),
 	})
-	actor := Actor{UserID: uuid.NewString(), Role: authz.RoleStudent, Name: "学生甲"}
+	actor := authz.Principal{UserID: uuid.NewString(), Role: authz.RoleStudent, Name: "学生甲"}
 
 	detail, err := service.CreateArticle(context.Background(), actor, CreateArticleInput{
 		Category: domain.CategoryNote, Title: "投稿标题", ContentMD: "正文",
@@ -186,7 +187,7 @@ func TestDeleteArticleAuditsExactlyOnce(t *testing.T) {
 		Title: "待删标题", ContentMD: "待删正文", AuthorID: uuid.NewString(),
 	}}
 	service := NewService(Deps{Articles: repo, Audit: writer, Tx: fakeTx{}, Logger: testLogger()})
-	actor := Actor{UserID: uuid.NewString(), Role: authz.RoleTeacher, Name: "教师甲"}
+	actor := authz.Principal{UserID: uuid.NewString(), Role: authz.RoleTeacher, Name: "教师甲"}
 	ctx := problem.WithTraceID(context.Background(), "trace-culture-delete")
 
 	if err := service.DeleteArticle(ctx, actor, articleID, " 待删标题 "); err != nil {

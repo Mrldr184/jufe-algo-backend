@@ -6,9 +6,9 @@ package team
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 
+	iamapp "jufe-algo/internal/iam/app"
 	"jufe-algo/internal/platform/audit"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/db"
@@ -32,7 +32,7 @@ type Deps struct {
 	// Logger is the structured logger.
 	Logger *slog.Logger
 	// Users loads IAM user summaries (member/application projections).
-	Users teamapp.UserDirectory
+	Users iamapp.UserDirectory
 }
 
 // PrivateTeamHandler is the TEAM private-contract handler.
@@ -61,9 +61,13 @@ func New(deps Deps) *Module {
 	members := repo.NewMemberRepo(src)
 	applications := repo.NewApplicationRepo(src)
 
+	var idSource ids.Source
+	if deps.IDs != nil {
+		idSource = deps.IDs
+	}
 	service := teamapp.NewService(teamapp.Deps{
 		Teams: teams, Members: members, Applications: applications, Users: deps.Users,
-		Tx: deps.Database, Clock: clk, IDs: idAdapter{generator: deps.IDs},
+		Tx: deps.Database, Clock: clk, IDs: idSource,
 		Audit: deps.Audit, Logger: deps.Logger,
 	})
 	reader := teamapp.NewReader(teams, members)
@@ -71,19 +75,4 @@ func New(deps Deps) *Module {
 	handler := teamhttp.NewPrivateHandler(service)
 
 	return &Module{Private: handler, Reader: reader, Purger: purger, Report: teamapp.NewReportService(repo.NewReportRepo(deps.Database))}
-}
-
-// idAdapter adapts platform/ids to TEAM's narrow app port.
-type idAdapter struct{ generator *ids.Generator }
-
-// NewID mints one UUIDv7 and returns its string form.
-func (a idAdapter) NewID() (string, error) {
-	if a.generator == nil {
-		return "", fmt.Errorf("team: id generator is not configured")
-	}
-	value, err := a.generator.New()
-	if err != nil {
-		return "", err
-	}
-	return value.String(), nil
 }

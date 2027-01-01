@@ -43,12 +43,6 @@ func (h *PrivateHandler) MustChangePassword(ctx context.Context) (bool, error) {
 	return user.MustChangePassword(), nil
 }
 
-// actor returns the caller the platform router resolved for this request (401
-// when the request never went through the private login gate).
-func (h *PrivateHandler) actor(ctx context.Context) (authz.Principal, error) {
-	return authz.FromContext(ctx)
-}
-
 // findUser maps a missing row to 404 (private surface never leaks 401 for ids).
 func (h *PrivateHandler) findUser(ctx context.Context, userID string) (app.User, error) {
 	user, err := h.users.FindByID(ctx, userID)

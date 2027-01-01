@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"jufe-algo/internal/export/internal/domain"
+	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/problem"
 )
 
@@ -23,11 +24,15 @@ import (
 const maxListLimit = 100
 
 // List returns the requester's jobs, newest first, one keyset page at a time.
-func (s *Service) List(ctx context.Context, actor Actor, before *Cursor, limit int) (JobPage, error) {
+func (s *Service) List(ctx context.Context, actor authz.Principal, before *Cursor, limit int) (JobPage, error) {
+	callerID, err := actorID(actor)
+	if err != nil {
+		return JobPage{}, err
+	}
 	if limit < 1 || limit > maxListLimit {
 		return JobPage{}, problem.ErrInvalid("limit 必须在 1..100 之间。")
 	}
-	jobs, err := s.deps.Repo.ListByRequester(ctx, actor.ID, before, limit+1)
+	jobs, err := s.deps.Repo.ListByRequester(ctx, callerID, before, limit+1)
 	if err != nil {
 		return JobPage{}, err
 	}
@@ -47,8 +52,12 @@ func (s *Service) List(ctx context.Context, actor Actor, before *Cursor, limit i
 }
 
 // Get returns one owned job (used for polling and for idempotent replay).
-func (s *Service) Get(ctx context.Context, actor Actor, jobID uuid.UUID) (View, error) {
-	job, err := s.ownedJob(ctx, actor.ID, jobID)
+func (s *Service) Get(ctx context.Context, actor authz.Principal, jobID uuid.UUID) (View, error) {
+	callerID, err := actorID(actor)
+	if err != nil {
+		return View{}, err
+	}
+	job, err := s.ownedJob(ctx, callerID, jobID)
 	if err != nil {
 		return View{}, err
 	}
@@ -56,7 +65,11 @@ func (s *Service) Get(ctx context.Context, actor Actor, jobID uuid.UUID) (View, 
 }
 
 // Download validates ownership, state and expiry and returns the artifact metadata.
-func (s *Service) Download(ctx context.Context, requester uuid.UUID, jobID uuid.UUID) (Download, error) {
+func (s *Service) Download(ctx context.Context, actor authz.Principal, jobID uuid.UUID) (Download, error) {
+	requester, err := actorID(actor)
+	if err != nil {
+		return Download{}, err
+	}
 	job, err := s.ownedJob(ctx, requester, jobID)
 	if err != nil {
 		return Download{}, err

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	iamapp "jufe-algo/internal/iam/app"
+	"jufe-algo/internal/platform/tx"
 )
 
 // Purger deletes one user's TASK rows for account deletion (《用户与登录》).
@@ -12,15 +13,15 @@ import (
 // targets belong to the task creator and members are resolved live, so deleting
 // an account must NOT delete tasks or change their targets.
 //
-// It runs inside IAM's deletion transaction; TxRunner.WithTx is re-entrant, so
+// It runs inside IAM's deletion transaction; tx.Runner.WithTx is re-entrant, so
 // the same implementation also works standalone.
 type Purger struct {
-	tx     TxRunner
+	tx     tx.Runner
 	checks UserCheckRepo
 }
 
 // NewPurger wires the account-deletion purger.
-func NewPurger(tx TxRunner, checks UserCheckRepo) *Purger {
+func NewPurger(tx tx.Runner, checks UserCheckRepo) *Purger {
 	return &Purger{tx: tx, checks: checks}
 }
 

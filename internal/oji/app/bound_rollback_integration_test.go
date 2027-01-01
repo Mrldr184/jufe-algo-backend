@@ -60,7 +60,7 @@ func TestIntegrationOJDStatisticsBoundMatchesEffectiveBound(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	ojd := ojdata.New(ojdata.Deps{
 		Pool: env.pool, Clock: clock.NewFixed(now), IDs: ids.New(clock.System{}),
-		TxRunner: env.database, Logger: logger, BoundPlatforms: accounts,
+		Tx: env.database, Logger: logger, BoundPlatforms: accounts,
 	})
 	rows, err := ojd.Statistics.Platforms(env.ctx, ojdataapp.Principal{UserID: user, Role: "STUDENT"}, user)
 	if err != nil {

@@ -11,7 +11,8 @@ import (
 	admapp "jufe-algo/internal/adm/app"
 	admhttp "jufe-algo/internal/adm/internal/http"
 	"jufe-algo/internal/platform/clock"
-	taskapp "jufe-algo/internal/task/app"
+
+	"jufe-algo/internal/platform/authz"
 )
 
 type zeroReportSources struct{}
@@ -26,7 +27,7 @@ func (zeroReportSources) ReportOrganization(context.Context, time.Time, time.Tim
 func (zeroReportSources) ReportTeamActivity(context.Context, time.Time, time.Time) (admapp.TeamActivityData, error) {
 	return admapp.TeamActivityData{}, nil
 }
-func (zeroReportSources) ReportTasks(context.Context, taskapp.Actor, time.Time, time.Time) (admapp.TaskReportData, error) {
+func (zeroReportSources) ReportTasks(context.Context, authz.Principal, time.Time, time.Time) (admapp.TaskReportData, error) {
 	return admapp.TaskReportData{}, nil
 }
 func (zeroReportSources) ReportActivity(context.Context, time.Time, time.Time) (admapp.OJDReportActivity, error) {
@@ -66,10 +67,10 @@ func (zeroTx) WithTx(ctx context.Context, fn func(context.Context) error) error 
 
 type actorCaptureSources struct {
 	zeroReportSources
-	actor taskapp.Actor
+	actor authz.Principal
 }
 
-func (s *actorCaptureSources) ReportTasks(_ context.Context, actor taskapp.Actor, _, _ time.Time) (admapp.TaskReportData, error) {
+func (s *actorCaptureSources) ReportTasks(_ context.Context, actor authz.Principal, _, _ time.Time) (admapp.TaskReportData, error) {
 	s.actor = actor
 	return admapp.TaskReportData{}, nil
 }
@@ -96,7 +97,7 @@ func TestGetPeriodReportAdminSuccessAndNoStore(t *testing.T) {
 	if !strings.Contains(rec.Body.String(), `"period":"WEEK"`) || !strings.Contains(rec.Body.String(), `"sections":[`) {
 		t.Fatalf("body=%s", rec.Body.String())
 	}
-	if capture.actor.ID != userID || capture.actor.Role != "ADMIN" || capture.actor.Name != "管理员" {
+	if capture.actor.UserID != userID || capture.actor.Role != authz.RoleAdmin || capture.actor.Name != "管理员" {
 		t.Fatalf("TASK actor = %+v, want real authorized admin", capture.actor)
 	}
 }

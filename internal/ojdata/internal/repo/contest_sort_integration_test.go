@@ -21,7 +21,8 @@ import (
 
 type sortIntegrationClock struct{ now time.Time }
 
-func (c *sortIntegrationClock) Now() time.Time { return c.now }
+func (c *sortIntegrationClock) Now() time.Time                  { return c.now }
+func (c *sortIntegrationClock) Since(t time.Time) time.Duration { return c.Now().Sub(t) }
 
 func sortIntegrationID(n int) uuid.UUID {
 	return uuid.MustParse(fmt.Sprintf("00000000-0000-7000-8000-%012x", n))

@@ -12,25 +12,9 @@ import (
 	"jufe-algo/internal/team/internal/domain"
 )
 
-// TxRunner runs fn inside one PostgreSQL transaction.
-// Implemented by *platform/db.DB; the ctx passed to fn carries the tx.
-type TxRunner interface {
-	WithTx(ctx context.Context, fn func(ctx context.Context) error) error
-}
-
-// IDGenerator mints UUIDv7 ids (platform/ids adapter).
-type IDGenerator interface {
-	NewID() (string, error)
-}
-
 // UserSummary is IAM's cross-domain user projection (no student id, no email).
 // It is an ALIAS so TEAM cannot drift from IAM's visibility rules.
 type UserSummary = iamapp.UserSummary
-
-// UserDirectory loads user summaries by id (implemented by IAM's Reader).
-type UserDirectory interface {
-	GetUsersByIDs(ctx context.Context, userIDs []string) ([]UserSummary, error)
-}
 
 // TeamFilter is the keyset list query (newest first).
 type TeamFilter struct {

@@ -10,6 +10,8 @@ import (
 	"context"
 
 	"jufe-algo/internal/org/internal/domain"
+
+	"jufe-algo/internal/platform/authz"
 )
 
 // StudentEdit is the whole-row replacement of a manual correction.
@@ -27,7 +29,7 @@ type StudentEdit struct {
 
 // UpdateStudent replaces one roster row, rewrites the claimed account's placement
 // and (only when the name really changed) the account name, all in one transaction.
-func (s *RosterAdminService) UpdateStudent(ctx context.Context, actor Actor, in StudentEdit) (RosterStudentView, error) {
+func (s *RosterAdminService) UpdateStudent(ctx context.Context, actor authz.Principal, in StudentEdit) (RosterStudentView, error) {
 	next, err := s.normalizeEdit(ctx, in)
 	if err != nil {
 		return RosterStudentView{}, err
@@ -128,7 +130,7 @@ func (s *RosterAdminService) editClass(ctx context.Context, classID, wantType, l
 // account — the roster row was deleted while the account survived — the same
 // transaction restores the membership projection and re-projects the roster name
 // onto that account (roster is the single source of names, ADR-024).
-func (s *RosterAdminService) CreateStudent(ctx context.Context, actor Actor, in StudentEdit) (RosterStudentView, error) {
+func (s *RosterAdminService) CreateStudent(ctx context.Context, actor authz.Principal, in StudentEdit) (RosterStudentView, error) {
 	next, err := s.normalizeEdit(ctx, in)
 	if err != nil {
 		return RosterStudentView{}, err
@@ -175,7 +177,7 @@ func (s *RosterAdminService) CreateStudent(ctx context.Context, actor Actor, in 
 }
 
 // DeleteStudent removes one roster row; the claimed account survives detached.
-func (s *RosterAdminService) DeleteStudent(ctx context.Context, actor Actor, studentID string) error {
+func (s *RosterAdminService) DeleteStudent(ctx context.Context, actor authz.Principal, studentID string) error {
 	id, err := domain.ValidateStudentID(studentID)
 	if err != nil {
 		return err

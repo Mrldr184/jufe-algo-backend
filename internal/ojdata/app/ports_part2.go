@@ -305,7 +305,7 @@ type ContestRef struct {
 
 // ContestWriteRepo is the narrow persistence port for the contest write path
 // (implemented by internal/ojdata/internal/repo). It resolves the ambient
-// transaction from the context, so callers compose batches through TxRunner.
+// transaction from the context, so callers compose batches through tx.Runner.
 type ContestWriteRepo interface {
 	UpsertContest(ctx context.Context, contest ContestWrite, now time.Time) (string, error)
 	UpsertContestParticipation(ctx context.Context, contestID string, participation Participation) error
@@ -325,12 +325,6 @@ type ContestWriter interface {
 // owns identity, so OJD must not carry a second structurally identical struct
 // that can drift (same rule as org/app's iamapp.UserSummary alias).
 type UserSummary = iamapp.UserSummary
-
-// UserReader loads public user summaries by id (implemented by IAM's app Reader).
-// The matrix needs display names without joining iam.users in SQL (ADR-019).
-type UserReader interface {
-	GetUsersByIDs(ctx context.Context, userIDs []string) ([]UserSummary, error)
-}
 
 // UserOrg is ORG's current-organization projection, aliased for the same reason.
 type UserOrg = orgapp.Org

@@ -14,7 +14,8 @@ import (
 
 type pageTestClock struct{ now time.Time }
 
-func (c pageTestClock) Now() time.Time { return c.now }
+func (c pageTestClock) Now() time.Time                  { return c.now }
+func (c pageTestClock) Since(t time.Time) time.Duration { return c.Now().Sub(t) }
 
 func TestUsersPageExposesNextLink(t *testing.T) {
 	now := time.Date(2026, 12, 9, 1, 0, 0, 0, time.UTC)

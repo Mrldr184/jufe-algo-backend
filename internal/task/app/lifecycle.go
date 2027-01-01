@@ -12,7 +12,7 @@ import (
 
 // Get returns the task detail; archived tasks are served from the snapshot only
 // (no re-judging, no member re-resolution — R-W4-4).
-func (s *Service) Get(ctx context.Context, actor Actor, taskID string) (Detail, error) {
+func (s *Service) Get(ctx context.Context, actor authz.Principal, taskID string) (Detail, error) {
 	task, err := s.tasks.Get(ctx, taskID)
 	if err != nil {
 		return Detail{}, err
@@ -33,25 +33,25 @@ func (s *Service) Get(ctx context.Context, actor Actor, taskID string) (Detail, 
 	view.Targets = targetViewsFromScope(scope.Targets, scope.MembersByTarget)
 	detail := Detail{
 		Task:           view,
-		CanManage:      authz.Can(actor.principal(), authz.TaskUpdateArchive, authz.Attrs{OwnerID: task.CreatorID}),
-		CanManualCheck: actor.isStaff(),
+		CanManage:      authz.Can(actor, authz.TaskUpdateArchive, authz.Attrs{OwnerID: task.CreatorID}),
+		CanManualCheck: isStaff(actor),
 		TotalMembers:   len(scope.Members),
 	}
-	if member, ok := memberByID(scope.Members, actor.ID); ok {
+	if member, ok := memberByID(scope.Members, actor.UserID); ok {
 		judgement, err := s.judge.Judge(ctx, task, []domain.Member{member})
 		if err != nil {
 			return Detail{}, err
 		}
-		progress, _ := judgement.ProgressOf(actor.ID)
-		detail.MyProgress = progressView(task.ID, actor.ID, scope.Items, progress, true)
-		completed := judgement.Completed(actor.ID)
+		progress, _ := judgement.ProgressOf(actor.UserID)
+		detail.MyProgress = progressView(task.ID, actor.UserID, scope.Items, progress, true)
+		completed := judgement.Completed(actor.UserID)
 		detail.Task.MyCompleted = &completed
 	}
 	return detail, nil
 }
 
 // archivedDetail serves GET /api/tasks/{id} for ARCHIVED tasks from the snapshot.
-func (s *Service) archivedDetail(ctx context.Context, actor Actor, task domain.Task) (Detail, error) {
+func (s *Service) archivedDetail(ctx context.Context, actor authz.Principal, task domain.Task) (Detail, error) {
 	snapshot, err := s.archivedSnapshot(ctx, task.ID)
 	if err != nil {
 		return Detail{}, err
@@ -70,8 +70,8 @@ func (s *Service) archivedDetail(ctx context.Context, actor Actor, task domain.T
 	detail.Task.CreatorName = s.userName(ctx, snapshot.Task.CreatorID)
 	detail.Task.Targets = snapshotTargetViews(snapshot)
 	items := snapshotItems(snapshot)
-	if progress, ok := snapshot.ProgressOf(actor.ID); ok {
-		detail.MyProgress = progressView(task.ID, actor.ID, items, progress, true)
+	if progress, ok := snapshot.ProgressOf(actor.UserID); ok {
+		detail.MyProgress = progressView(task.ID, actor.UserID, items, progress, true)
 		completed := progress.Completed
 		detail.Task.MyCompleted = &completed
 	}
@@ -80,7 +80,7 @@ func (s *Service) archivedDetail(ctx context.Context, actor Actor, task domain.T
 
 // Archive freezes the snapshot and flips the task to ARCHIVED (409 when the
 // task is already archived or was archived concurrently).
-func (s *Service) Archive(ctx context.Context, actor Actor, taskID string) (TaskView, error) {
+func (s *Service) Archive(ctx context.Context, actor authz.Principal, taskID string) (TaskView, error) {
 	archivedAt := s.clock.Now()
 	err := s.tx.WithTx(ctx, func(ctx context.Context) error {
 		task, err := s.tasks.Lock(ctx, taskID)
@@ -93,7 +93,7 @@ func (s *Service) Archive(ctx context.Context, actor Actor, taskID string) (Task
 		if !task.IsActive() {
 			return domain.FailedPrecondition("任务已归档")
 		}
-		return s.archiveLocked(ctx, task, actor.ID, archivedAt)
+		return s.archiveLocked(ctx, task, actor.UserID, archivedAt)
 	})
 	if err != nil {
 		return TaskView{}, err
@@ -103,7 +103,7 @@ func (s *Service) Archive(ctx context.Context, actor Actor, taskID string) (Task
 }
 
 // viewOf reloads the full task projection after a write.
-func (s *Service) viewOf(ctx context.Context, actor Actor, taskID string) (TaskView, error) {
+func (s *Service) viewOf(ctx context.Context, actor authz.Principal, taskID string) (TaskView, error) {
 	detail, err := s.Get(ctx, actor, taskID)
 	if err != nil {
 		return TaskView{}, err
@@ -112,7 +112,7 @@ func (s *Service) viewOf(ctx context.Context, actor Actor, taskID string) (TaskV
 }
 
 // ManualCheck confirms/revokes one MANUAL item for one member (idempotent).
-func (s *Service) ManualCheck(ctx context.Context, actor Actor, in ManualCheckInput) (ManualCheckResult, error) {
+func (s *Service) ManualCheck(ctx context.Context, actor authz.Principal, in ManualCheckInput) (ManualCheckResult, error) {
 	note, err := normalizeNote(in.Note)
 	if err != nil {
 		return ManualCheckResult{}, err
@@ -131,7 +131,7 @@ func (s *Service) ManualCheck(ctx context.Context, actor Actor, in ManualCheckIn
 		}
 		result = ManualCheckResult{
 			TaskID: in.TaskID, ItemID: in.ItemID, UserID: in.UserID,
-			Checked: found, CheckedBy: actor.ID,
+			Checked: found, CheckedBy: actor.UserID,
 		}
 		if found {
 			// Idempotent confirmation: an existing row keeps its original
@@ -153,7 +153,7 @@ func (s *Service) ManualCheck(ctx context.Context, actor Actor, in ManualCheckIn
 }
 
 // checkLocked locks the task and validates item/member/state/permission.
-func (s *Service) checkLocked(ctx context.Context, actor Actor, in ManualCheckInput) error {
+func (s *Service) checkLocked(ctx context.Context, actor authz.Principal, in ManualCheckInput) error {
 	task, err := s.tasks.Lock(ctx, in.TaskID)
 	if err != nil {
 		return err
@@ -179,18 +179,18 @@ func (s *Service) checkLocked(ctx context.Context, actor Actor, in ManualCheckIn
 }
 
 // authorizeManualCheck applies task.manual_check (《权限与可见性》: 助教与管理员同权).
-func (s *Service) authorizeManualCheck(actor Actor) error {
-	return authz.Authorize(actor.principal(), authz.TaskManualCheck, authz.Attrs{})
+func (s *Service) authorizeManualCheck(actor authz.Principal) error {
+	return authz.Authorize(actor, authz.TaskManualCheck, authz.Attrs{})
 }
 
-func (s *Service) writeCheck(ctx context.Context, actor Actor, in ManualCheckInput, note string) error {
+func (s *Service) writeCheck(ctx context.Context, actor authz.Principal, in ManualCheckInput, note string) error {
 	if !in.Checked {
 		_, err := s.checks.Delete(ctx, in.TaskID, in.ItemID, in.UserID)
 		return err
 	}
 	_, err := s.checks.Insert(ctx, domain.Check{
 		TaskID: in.TaskID, ItemID: in.ItemID, UserID: in.UserID,
-		CheckedBy: actor.ID, Note: note, CheckedAt: s.clock.Now(),
+		CheckedBy: actor.UserID, Note: note, CheckedAt: s.clock.Now(),
 	})
 	return err
 }
@@ -235,17 +235,17 @@ func findItem(items []domain.Item, itemID string) (domain.Item, bool) {
 }
 
 // canView allows the creator, any staff role or a current member (《任务》 #6).
-func (s *Service) canView(actor Actor, task domain.Task, members []domain.Member) bool {
-	return actor.ID == task.CreatorID || actor.isStaff() || hasMember(members, actor.ID)
+func (s *Service) canView(actor authz.Principal, task domain.Task, members []domain.Member) bool {
+	return actor.UserID == task.CreatorID || isStaff(actor) || hasMember(members, actor.UserID)
 }
 
 // canViewSnapshot is the archived counterpart (frozen member list).
-func (s *Service) canViewSnapshot(actor Actor, snapshot domain.Snapshot) bool {
-	if actor.ID == snapshot.Task.CreatorID || actor.isStaff() {
+func (s *Service) canViewSnapshot(actor authz.Principal, snapshot domain.Snapshot) bool {
+	if actor.UserID == snapshot.Task.CreatorID || isStaff(actor) {
 		return true
 	}
 	for _, member := range snapshot.Members {
-		if member.UserID == actor.ID {
+		if member.UserID == actor.UserID {
 			return true
 		}
 	}

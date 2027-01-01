@@ -13,28 +13,28 @@ import (
 	"jufe-algo/internal/platform/problem"
 )
 
-// Actor is the authenticated caller of a CNT write.
-type Actor struct {
-	ID   uuid.UUID
-	Name string
-	Role authz.Role
-}
-
-// Principal converts the actor into the authz policy input.
-func (a Actor) Principal() authz.Principal {
-	return authz.Principal{UserID: a.ID.String(), Role: a.Role}
+// actorID parses the caller id carried by the shared principal. A malformed id
+// is treated like an anonymous caller, preserving the old 401 before any use case
+// work starts.
+func actorID(actor authz.Principal) (uuid.UUID, error) {
+	id, err := uuid.Parse(actor.UserID)
+	if err != nil {
+		return uuid.Nil, problem.ErrUnauthenticated("请先登录。")
+	}
+	return id, nil
 }
 
 // writeAudit emits one best-effort audit row (ADR-009: never fails business work).
-func writeAudit(ctx context.Context, logger *slog.Logger, writer AuditWriter, actor Actor,
+func writeAudit(ctx context.Context, logger *slog.Logger, writer AuditWriter, actor authz.Principal,
 	action, targetType, targetID string, detail any) {
 	entry := audit.Entry{
 		ActorName: actor.Name, ActorRole: string(actor.Role),
 		Action: action, TargetType: targetType, TargetID: targetID,
 		RequestID: problem.TraceID(ctx),
 	}
-	id := actor.ID
-	entry.ActorID = &id
+	if id, err := uuid.Parse(actor.UserID); err == nil {
+		entry.ActorID = &id
+	}
 	if detail != nil {
 		if raw, err := json.Marshal(detail); err == nil {
 			entry.Detail = raw

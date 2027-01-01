@@ -121,7 +121,7 @@ func w3cOpen(t *testing.T, fetcher *w3cFetcher) *w3cStack {
 		fetcher.platform = "CodeForces"
 	}
 	ojd := ojdata.New(ojdata.Deps{Pool: database.Pool(), Clock: clock.System{},
-		IDs: ids.New(clock.System{}), TxRunner: database, Logger: logger})
+		IDs: ids.New(clock.System{}), Tx: database, Logger: logger})
 	states := repo.NewSyncStateRepo(func(ctx context.Context) ojirepodb.DBTX {
 		return database.Querier(ctx)
 	})

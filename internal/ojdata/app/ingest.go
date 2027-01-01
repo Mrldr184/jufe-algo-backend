@@ -27,18 +27,22 @@ import (
 
 	"jufe-algo/internal/ojdata/internal/domain"
 	"jufe-algo/internal/ojkit"
+
+	"jufe-algo/internal/platform/clock"
+	"jufe-algo/internal/platform/ids"
+	"jufe-algo/internal/platform/tx"
 )
 
 // IngestService writes one fetched batch per user/platform.
 type IngestService struct {
 	repo  IngestRepo
-	tx    TxRunner
-	clock Clock
-	ids   IDGenerator
+	tx    tx.Runner
+	clock clock.Clock
+	ids   ids.Source
 }
 
 // NewIngestService builds the ingest use case.
-func NewIngestService(repo IngestRepo, tx TxRunner, clock Clock, ids IDGenerator) *IngestService {
+func NewIngestService(repo IngestRepo, tx tx.Runner, clock clock.Clock, ids ids.Source) *IngestService {
 	return &IngestService{repo: repo, tx: tx, clock: clock, ids: ids}
 }
 

@@ -11,7 +11,11 @@ import (
 	"log/slog"
 	"time"
 
+	iamapp "jufe-algo/internal/iam/app"
 	"jufe-algo/internal/platform/audit"
+	"jufe-algo/internal/platform/clock"
+	"jufe-algo/internal/platform/ids"
+	"jufe-algo/internal/platform/tx"
 	"jufe-algo/internal/task/internal/domain"
 )
 
@@ -61,19 +65,8 @@ type TeamDirectory interface {
 	ListTeamMembers(ctx context.Context, teamID string) ([]string, error)
 }
 
-// User is IAM's public member projection (no student id, no email).
-type User struct {
-	ID       string
-	Username string
-	Name     string
-	Role     string
-	Status   string
-}
-
-// UserDirectory is IAM's batch read port (R-W4-3).
-type UserDirectory interface {
-	GetUsersByIDs(ctx context.Context, userIDs []string) ([]User, error)
-}
+// User aliases IAM's public member projection (no student id, no email).
+type User = iamapp.UserSummary
 
 // StudentIDDirectory is IAM's staff-only batch read port. It stays separate from
 // UserDirectory so public member summaries never carry student numbers. The map
@@ -88,21 +81,6 @@ type StudentIDDirectory interface {
 // Nil means "not configured" and the list simply omits data_synced_at.
 type SyncWatermark interface {
 	GlobalLastSuccessAt(ctx context.Context) (*time.Time, error)
-}
-
-// TxRunner runs fn inside one PostgreSQL transaction (platform/db.DB).
-type TxRunner interface {
-	WithTx(ctx context.Context, fn func(context.Context) error) error
-}
-
-// Clock is the injectable time source (platform/clock).
-type Clock interface {
-	Now() time.Time
-}
-
-// IDGenerator mints UUIDv7 strings (platform/ids).
-type IDGenerator interface {
-	New() (string, error)
 }
 
 // TaskRepo persists task.tasks.
@@ -212,12 +190,12 @@ type Deps struct {
 	Judge    *Judge
 	Classes  ClassDirectory
 	Teams    TeamDirectory
-	Users    UserDirectory
+	Users    iamapp.UserDirectory
 	// StudentIDs is IAM's staff-only batch student-number read port.
 	StudentIDs StudentIDDirectory
-	Tx         TxRunner
-	Clock      Clock
-	IDs        IDGenerator
+	Tx         tx.Runner
+	Clock      clock.Clock
+	IDs        ids.Source
 	// Sync supplies the "数据同步至" watermark (nil tolerated in tests).
 	Sync   SyncWatermark
 	Audit  audit.Writer

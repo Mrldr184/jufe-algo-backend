@@ -26,7 +26,11 @@ type createTarget struct {
 }
 
 // Create validates and queues one export job. The handler renders 202 + Location.
-func (s *Service) Create(ctx context.Context, actor Actor, in domain.CreateInput) (View, error) {
+func (s *Service) Create(ctx context.Context, actor authz.Principal, in domain.CreateInput) (View, error) {
+	callerID, err := actorID(actor)
+	if err != nil {
+		return View{}, err
+	}
 	if err := domain.ValidateCreate(in); err != nil {
 		return View{}, err
 	}
@@ -40,11 +44,11 @@ func (s *Service) Create(ctx context.Context, actor Actor, in domain.CreateInput
 	if err != nil {
 		return View{}, err
 	}
-	job, err := s.insertJob(ctx, actor, in, target)
+	job, err := s.insertJob(ctx, actor, callerID, in, target)
 	if err != nil {
 		return View{}, err
 	}
-	s.recordCreateAudit(ctx, actor, job, false)
+	s.recordCreateAudit(ctx, actor, callerID, job, false)
 	return View{Job: job}, nil
 }
 
@@ -54,12 +58,16 @@ func (s *Service) Create(ctx context.Context, actor Actor, in domain.CreateInput
 // The HTTP adapter owns platform.idempotency_keys (《数据长什么样》), so it hands the
 // stored result id here instead of re-running Create: the replay creates no row,
 // yet the audit must still describe the request truthfully.
-func (s *Service) Replay(ctx context.Context, actor Actor, jobID uuid.UUID) (View, error) {
+func (s *Service) Replay(ctx context.Context, actor authz.Principal, jobID uuid.UUID) (View, error) {
+	callerID, err := actorID(actor)
+	if err != nil {
+		return View{}, err
+	}
 	view, err := s.Get(ctx, actor, jobID)
 	if err != nil {
 		return View{}, err
 	}
-	s.recordCreateAudit(ctx, actor, view.Job, true)
+	s.recordCreateAudit(ctx, actor, callerID, view.Job, true)
 	return view, nil
 }
 
@@ -71,30 +79,30 @@ func (s *Service) Replay(ctx context.Context, actor Actor, jobID uuid.UUID) (Vie
 // without reading another domain's internals. The conservative ruling (project owner,
 // 2026-12-09) is therefore to deny every ASSISTANT TEAM/TASK creation with 403;
 // ADMIN/TEACHER pass through the policy table's Any constraint.
-func (s *Service) authorizeCreate(ctx context.Context, actor Actor, in domain.CreateInput) error {
+func (s *Service) authorizeCreate(ctx context.Context, actor authz.Principal, in domain.CreateInput) error {
 	switch in.TargetType {
 	case domain.TargetUser:
-		owner := actor.ID
+		owner := actor.UserID
 		if in.TargetID != nil {
-			owner = *in.TargetID
+			owner = in.TargetID.String()
 		}
-		return domain.AuthorizeCreate(actor.Principal(), domain.TargetUser,
-			authz.Attrs{OwnerID: owner.String()})
+		return domain.AuthorizeCreate(actor, domain.TargetUser,
+			authz.Attrs{OwnerID: owner})
 	case domain.TargetClass:
 		inScope := true
 		if actor.Role == authz.RoleAssistant {
 			var err error
-			inScope, err = s.assistantInElectiveClass(ctx, actor.ID, *in.TargetID)
+			inScope, err = s.assistantInElectiveClass(ctx, actor.UserID, *in.TargetID)
 			if err != nil {
 				return err
 			}
 		}
-		return domain.AuthorizeCreate(actor.Principal(), domain.TargetClass,
+		return domain.AuthorizeCreate(actor, domain.TargetClass,
 			authz.Attrs{InAssistantScope: inScope})
 	default:
 		// TEAM/TASK: staff-only. InAssistantScope=false denies an ASSISTANT while
 		// ADMIN/TEACHER remain allowed by the policy table.
-		return domain.AuthorizeCreate(actor.Principal(), in.TargetType,
+		return domain.AuthorizeCreate(actor, in.TargetType,
 			authz.Attrs{InAssistantScope: false})
 	}
 }
@@ -103,11 +111,11 @@ func (s *Service) authorizeCreate(ctx context.Context, actor Actor, in domain.Cr
 // ELECTIVE class. 《权限与可见性》 scopes export.create_class_team_task to「本人选班班」:
 // the administrative class is never in scope (even when the assistant belongs to
 // it), and an assistant without an elective class is denied.
-func (s *Service) assistantInElectiveClass(ctx context.Context, actorID, targetClassID uuid.UUID) (bool, error) {
+func (s *Service) assistantInElectiveClass(ctx context.Context, actorID string, targetClassID uuid.UUID) (bool, error) {
 	if s.deps.Org == nil {
 		return false, problem.ErrInternal("组织读取端口未接线。")
 	}
-	org, err := s.deps.Org.GetUserOrg(ctx, actorID.String())
+	org, err := s.deps.Org.GetUserOrg(ctx, actorID)
 	if err != nil {
 		return false, err
 	}
@@ -115,15 +123,15 @@ func (s *Service) assistantInElectiveClass(ctx context.Context, actorID, targetC
 }
 
 // resolveCreateTarget loads the member set and runs the synchronous prechecks.
-func (s *Service) resolveCreateTarget(ctx context.Context, actor Actor, in domain.CreateInput) (createTarget, error) {
+func (s *Service) resolveCreateTarget(ctx context.Context, actor authz.Principal, in domain.CreateInput) (createTarget, error) {
 	query := queryFromOptions(in.Options)
 	switch in.TargetType {
 	case domain.TargetUser:
-		member := actor.ID
+		member := actor.UserID
 		if in.TargetID != nil {
-			member = *in.TargetID
+			member = in.TargetID.String()
 		}
-		return s.sizedTarget(ctx, []string{member.String()}, "", query)
+		return s.sizedTarget(ctx, []string{member}, "", query)
 	case domain.TargetClass:
 		brief, err := s.classBrief(ctx, *in.TargetID)
 		if err != nil {
@@ -219,30 +227,30 @@ func (s *Service) sizedTarget(ctx context.Context, members []string, scopeName s
 }
 
 // insertJob writes the QUEUED row and enqueues the River job in one transaction.
-func (s *Service) insertJob(ctx context.Context, actor Actor, in domain.CreateInput, target createTarget) (Job, error) {
+func (s *Service) insertJob(ctx context.Context, actor authz.Principal, callerID uuid.UUID, in domain.CreateInput, target createTarget) (Job, error) {
 	jobID, err := s.deps.IDs.New()
 	if err != nil {
 		return Job{}, problem.ErrInternal("生成导出任务 ID 失败。")
 	}
 	var created Job
 	err = s.deps.Tx.WithTx(ctx, func(txCtx context.Context) error {
-		if err := s.deps.Repo.LockRequester(txCtx, actor.ID); err != nil {
+		if err := s.deps.Repo.LockRequester(txCtx, callerID); err != nil {
 			return err
 		}
-		inFlight, err := s.deps.Repo.CountInFlight(txCtx, actor.ID)
+		inFlight, err := s.deps.Repo.CountInFlight(txCtx, callerID)
 		if err != nil {
 			return err
 		}
 		if inFlight > 0 {
 			return domain.ErrInFlight()
 		}
-		if limited, err := s.rateLimited(txCtx, actor.ID); err != nil {
+		if limited, err := s.rateLimited(txCtx, callerID); err != nil {
 			return err
 		} else if limited != nil {
 			return limited
 		}
 		created, err = s.deps.Repo.Create(txCtx, Job{
-			ID: jobID, RequesterID: actor.ID, TargetType: in.TargetType, TargetID: storedTargetID(in),
+			ID: jobID, RequesterID: callerID, TargetType: in.TargetType, TargetID: storedTargetID(in),
 			Format: in.Format, PackageFormat: domain.PackageFormatFor(in.TargetType), Options: in.Options,
 		})
 		if err != nil {
@@ -302,7 +310,7 @@ func (s *Service) rateLimited(ctx context.Context, requester uuid.UUID) (error, 
 // existing job, so the detail must say so instead of always claiming a new row
 // (W5-R10g). A retry after a recorded business failure creates a real job and is
 // therefore reported as false.
-func (s *Service) recordCreateAudit(ctx context.Context, actor Actor, job Job, replayed bool) {
+func (s *Service) recordCreateAudit(ctx context.Context, actor authz.Principal, callerID uuid.UUID, job Job, replayed bool) {
 	detail, err := json.Marshal(map[string]any{
 		"jobId": job.ID.String(), "targetType": string(job.TargetType),
 		"format": string(job.Format), "idempotentReplay": replayed,
@@ -310,9 +318,8 @@ func (s *Service) recordCreateAudit(ctx context.Context, actor Actor, job Job, r
 	if err != nil {
 		return
 	}
-	actorID := actor.ID
 	s.audit(ctx, audit.Entry{
-		ActorID: &actorID, ActorName: actor.Name, ActorRole: string(actor.Role),
+		ActorID: &callerID, ActorName: actor.Name, ActorRole: string(actor.Role),
 		Action: "export.job.create", TargetType: "export_job", TargetID: job.ID.String(),
 		Detail: detail, RequestID: problem.TraceID(ctx),
 	})

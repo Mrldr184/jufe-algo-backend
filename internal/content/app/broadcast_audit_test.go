@@ -84,7 +84,8 @@ func TestCreateBroadcastAuditsSendWithRequestID(t *testing.T) {
 		Broadcasts: repo, Enqueuer: enqueuer, Tx: fakeTx{}, IDs: fakeIDs{id: broadcastID},
 		Audit: writer, Logger: testLogger(),
 	})
-	actor := Actor{ID: uuid.New(), Name: "管理员甲", Role: authz.RoleAdmin}
+	actorUUID := uuid.New()
+	actor := authz.Principal{UserID: actorUUID.String(), Name: "管理员甲", Role: authz.RoleAdmin}
 	ctx := problem.WithTraceID(context.Background(), "trace-content-broadcast")
 
 	created, err := service.CreateBroadcast(ctx, actor, CreateBroadcastInput{
@@ -114,7 +115,7 @@ func TestCreateBroadcastAuditsSendWithRequestID(t *testing.T) {
 	if entry.RequestID != "trace-content-broadcast" {
 		t.Fatalf("request id = %q, want trace-content-broadcast", entry.RequestID)
 	}
-	if entry.ActorID == nil || *entry.ActorID != actor.ID || entry.ActorName != actor.Name || entry.ActorRole != string(actor.Role) {
+	if entry.ActorID == nil || *entry.ActorID != actorUUID || entry.ActorName != actor.Name || entry.ActorRole != string(actor.Role) {
 		t.Fatalf("actor snapshot = %+v", entry)
 	}
 

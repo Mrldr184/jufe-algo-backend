@@ -22,18 +22,9 @@ func NewPrivateHandler(service *cultureapp.Service) *PrivateHandler {
 	return &PrivateHandler{service: service}
 }
 
-// actor returns the caller the platform router resolved for this request.
-func (h *PrivateHandler) actor(ctx context.Context) (cultureapp.Actor, error) {
-	principal, err := authz.FromContext(ctx)
-	if err != nil {
-		return cultureapp.Actor{}, err
-	}
-	return cultureapp.Actor{UserID: principal.UserID, Role: principal.Role, Name: principal.Name}, nil
-}
-
 // GetCultureArticles implements GET /api/culture/articles.
 func (h *PrivateHandler) GetCultureArticles(ctx context.Context, request privateapi.GetCultureArticlesRequestObject) (privateapi.GetCultureArticlesResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +114,7 @@ func nextArticleCursor(items []domain.Article, hasMore, published bool) string {
 
 // GetCultureArticle implements GET /api/culture/articles/{id}.
 func (h *PrivateHandler) GetCultureArticle(ctx context.Context, request privateapi.GetCultureArticleRequestObject) (privateapi.GetCultureArticleResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +127,7 @@ func (h *PrivateHandler) GetCultureArticle(ctx context.Context, request privatea
 
 // PostCultureArticle implements POST /api/culture/articles.
 func (h *PrivateHandler) PostCultureArticle(ctx context.Context, request privateapi.PostCultureArticleRequestObject) (privateapi.PostCultureArticleResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -164,7 +155,7 @@ func (h *PrivateHandler) PostCultureArticle(ctx context.Context, request private
 
 // PatchCultureArticle implements PATCH /api/culture/articles/{id}.
 func (h *PrivateHandler) PatchCultureArticle(ctx context.Context, request privateapi.PatchCultureArticleRequestObject) (privateapi.PatchCultureArticleResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -198,7 +189,7 @@ func updateArticleInput(body privateapi.CultureArticlePatchRequest) cultureapp.U
 // transition) but mandatory in behaviour: a missing value is passed through as ""
 // and the use case rejects it with 422, exactly like a mismatched title.
 func (h *PrivateHandler) DeleteCultureArticle(ctx context.Context, request privateapi.DeleteCultureArticleRequestObject) (privateapi.DeleteCultureArticleResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -219,7 +210,7 @@ func confirmTitle(raw *string) string {
 
 // PutCultureArticleLike implements PUT /api/culture/articles/{id}/likes (idempotent).
 func (h *PrivateHandler) PutCultureArticleLike(ctx context.Context, request privateapi.PutCultureArticleLikeRequestObject) (privateapi.PutCultureArticleLikeResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -234,7 +225,7 @@ func (h *PrivateHandler) PutCultureArticleLike(ctx context.Context, request priv
 
 // DeleteCultureArticleLike implements DELETE /api/culture/articles/{id}/likes (idempotent).
 func (h *PrivateHandler) DeleteCultureArticleLike(ctx context.Context, request privateapi.DeleteCultureArticleLikeRequestObject) (privateapi.DeleteCultureArticleLikeResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -249,7 +240,7 @@ func (h *PrivateHandler) DeleteCultureArticleLike(ctx context.Context, request p
 
 // PutCultureArticleFavorite implements PUT /api/culture/articles/{id}/favorites.
 func (h *PrivateHandler) PutCultureArticleFavorite(ctx context.Context, request privateapi.PutCultureArticleFavoriteRequestObject) (privateapi.PutCultureArticleFavoriteResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -264,7 +255,7 @@ func (h *PrivateHandler) PutCultureArticleFavorite(ctx context.Context, request 
 
 // DeleteCultureArticleFavorite implements DELETE /api/culture/articles/{id}/favorites.
 func (h *PrivateHandler) DeleteCultureArticleFavorite(ctx context.Context, request privateapi.DeleteCultureArticleFavoriteRequestObject) (privateapi.DeleteCultureArticleFavoriteResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}

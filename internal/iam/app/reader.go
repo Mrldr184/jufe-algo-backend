@@ -48,6 +48,13 @@ type UserSummary struct {
 	AvatarURL string
 }
 
+// UserDirectory is IAM's cross-domain batch read port for public user summaries.
+// Cross-domain consumers depend on this one shared interface instead of declaring
+// identical copies; *Reader implements it.
+type UserDirectory interface {
+	GetUsersByIDs(ctx context.Context, userIDs []string) ([]UserSummary, error)
+}
+
 // Reader is IAM's cross-domain read surface. ORG depends on the narrow method set
 // it needs (org.Deps.IAMReader), never on the whole repository.
 type Reader struct {

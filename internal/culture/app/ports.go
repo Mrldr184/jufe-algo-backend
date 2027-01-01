@@ -7,34 +7,9 @@ import (
 	"context"
 	"time"
 
-	"github.com/google/uuid"
-
 	"jufe-algo/internal/culture/internal/domain"
 	iamapp "jufe-algo/internal/iam/app"
 )
-
-// TxRunner runs fn in one PostgreSQL transaction (implemented by *platform/db.DB).
-// Nested calls join the ambient transaction, so repositories resolve the tx from ctx.
-type TxRunner interface {
-	WithTx(ctx context.Context, fn func(context.Context) error) error
-}
-
-// IDGenerator mints UUIDv7 ids (implemented by platform/ids.Generator).
-type IDGenerator interface {
-	New() (uuid.UUID, error)
-}
-
-// Clock is the injectable time source (implemented by platform/clock).
-type Clock interface {
-	Now() time.Time
-}
-
-// IAMReader is the cross-domain read port (implemented by iam/app.Reader).
-// CUL uses it for author_name snapshots and honor member display names; it must
-// never read the iam schema itself (ADR-007).
-type IAMReader interface {
-	GetUsersByIDs(ctx context.Context, ids []string) ([]iamapp.UserSummary, error)
-}
 
 // UserSummary aliases IAM's public projection (no student id, no email).
 type UserSummary = iamapp.UserSummary

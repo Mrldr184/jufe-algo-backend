@@ -4,6 +4,8 @@ import (
 	"context"
 
 	"jufe-algo/internal/culture/internal/domain"
+
+	"jufe-algo/internal/platform/authz"
 )
 
 // SetLike implements PUT/DELETE /api/culture/articles/{id}/likes.
@@ -11,7 +13,7 @@ import (
 // Idempotent: a repeated PUT/DELETE returns the current state without changing
 // the counter (《文化与公告》 #3). The article row is locked first so concurrent
 // toggles serialize and the returned count is exact.
-func (s *Service) SetLike(ctx context.Context, actor Actor, articleID string, liked bool) (LikeState, error) {
+func (s *Service) SetLike(ctx context.Context, actor authz.Principal, articleID string, liked bool) (LikeState, error) {
 	count := 0
 	err := s.tx.WithTx(ctx, func(txCtx context.Context) error {
 		article, err := s.articles.GetForUpdate(txCtx, articleID)
@@ -59,7 +61,7 @@ func (s *Service) SetLike(ctx context.Context, actor Actor, articleID string, li
 }
 
 // SetFavorite implements PUT/DELETE /api/culture/articles/{id}/favorites.
-func (s *Service) SetFavorite(ctx context.Context, actor Actor, articleID string, favorited bool) (FavoriteState, error) {
+func (s *Service) SetFavorite(ctx context.Context, actor authz.Principal, articleID string, favorited bool) (FavoriteState, error) {
 	count := 0
 	err := s.tx.WithTx(ctx, func(txCtx context.Context) error {
 		article, err := s.articles.GetForUpdate(txCtx, articleID)

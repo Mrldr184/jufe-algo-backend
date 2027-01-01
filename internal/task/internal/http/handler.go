@@ -24,12 +24,12 @@ import (
 // satisfies privateapi.StrictServerInterface (embeddable composite, 《本地跑起来》).
 type PrivateHandler struct {
 	service *taskapp.Service
-	clock   taskapp.Clock
+	clock   clock.Clock
 }
 
 // NewPrivateHandler builds the adapter from the use cases; the caller of each
 // request is read from the request context (authz.FromContext).
-func NewPrivateHandler(service *taskapp.Service, clk taskapp.Clock) *PrivateHandler {
+func NewPrivateHandler(service *taskapp.Service, clk clock.Clock) *PrivateHandler {
 	if clk == nil {
 		clk = clock.System{}
 	}
@@ -38,7 +38,7 @@ func NewPrivateHandler(service *taskapp.Service, clk taskapp.Clock) *PrivateHand
 
 // GetTasks lists tasks: staff see every task, others only their assignments.
 func (h *PrivateHandler) GetTasks(ctx context.Context, request privateapi.GetTasksRequestObject) (privateapi.GetTasksResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -68,7 +68,7 @@ func (h *PrivateHandler) GetTasks(ctx context.Context, request privateapi.GetTas
 
 // PostTask creates a task (201 + Location).
 func (h *PrivateHandler) PostTask(ctx context.Context, request privateapi.PostTaskRequestObject) (privateapi.PostTaskResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -88,7 +88,7 @@ func (h *PrivateHandler) PostTask(ctx context.Context, request privateapi.PostTa
 
 // GetTask returns one task with its full targets/items projection.
 func (h *PrivateHandler) GetTask(ctx context.Context, request privateapi.GetTaskRequestObject) (privateapi.GetTaskResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -101,7 +101,7 @@ func (h *PrivateHandler) GetTask(ctx context.Context, request privateapi.GetTask
 
 // PatchTask archives the old task and creates the replacement (201 + Location).
 func (h *PrivateHandler) PatchTask(ctx context.Context, request privateapi.PatchTaskRequestObject) (privateapi.PatchTaskResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +123,7 @@ func (h *PrivateHandler) PatchTask(ctx context.Context, request privateapi.Patch
 
 // PostTaskArchive archives a task and returns the frozen projection.
 func (h *PrivateHandler) PostTaskArchive(ctx context.Context, request privateapi.PostTaskArchiveRequestObject) (privateapi.PostTaskArchiveResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -140,7 +140,7 @@ func (h *PrivateHandler) PostTaskArchive(ctx context.Context, request privateapi
 // the row is left untouched. A second delete of the same id is 404 (hard delete
 // cannot tell "already gone" from "never existed").
 func (h *PrivateHandler) DeleteTask(ctx context.Context, request privateapi.DeleteTaskRequestObject) (privateapi.DeleteTaskResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -152,7 +152,7 @@ func (h *PrivateHandler) DeleteTask(ctx context.Context, request privateapi.Dele
 
 // GetTaskStatistics returns completion counts and per-item statistics.
 func (h *PrivateHandler) GetTaskStatistics(ctx context.Context, request privateapi.GetTaskStatisticsRequestObject) (privateapi.GetTaskStatisticsResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -165,7 +165,7 @@ func (h *PrivateHandler) GetTaskStatistics(ctx context.Context, request privatea
 
 // GetTaskProgress returns the member progress matrix (teacher manual-check UI).
 func (h *PrivateHandler) GetTaskProgress(ctx context.Context, request privateapi.GetTaskProgressRequestObject) (privateapi.GetTaskProgressResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -178,7 +178,7 @@ func (h *PrivateHandler) GetTaskProgress(ctx context.Context, request privateapi
 
 // PostTaskCheck confirms or revokes one MANUAL item for one member.
 func (h *PrivateHandler) PostTaskCheck(ctx context.Context, request privateapi.PostTaskCheckRequestObject) (privateapi.PostTaskCheckResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -198,7 +198,7 @@ func (h *PrivateHandler) PostTaskCheck(ctx context.Context, request privateapi.P
 
 // GetTaskTargetSummary returns class/team/user task-completion counts.
 func (h *PrivateHandler) GetTaskTargetSummary(ctx context.Context, request privateapi.GetTaskTargetSummaryRequestObject) (privateapi.GetTaskTargetSummaryResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -232,7 +232,7 @@ func (h *PrivateHandler) GetTaskTargetSummary(ctx context.Context, request priva
 
 // GetTaskBadgeCounts returns the sidebar红点 (others' unfinished ACTIVE tasks).
 func (h *PrivateHandler) GetTaskBadgeCounts(ctx context.Context, request privateapi.GetTaskBadgeCountsRequestObject) (privateapi.GetTaskBadgeCountsResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -244,19 +244,6 @@ func (h *PrivateHandler) GetTaskBadgeCounts(ctx context.Context, request private
 }
 
 // --- helpers ---------------------------------------------------------------
-
-// actor returns the caller the platform router resolved for this request. TASK's
-// audit rows carry the display-name snapshot and the request id.
-func (h *PrivateHandler) actor(ctx context.Context) (taskapp.Actor, error) {
-	principal, err := authz.FromContext(ctx)
-	if err != nil {
-		return taskapp.Actor{}, err
-	}
-	return taskapp.Actor{
-		ID: principal.UserID, Name: principal.Name, Role: principal.Role,
-		RequestID: problem.TraceID(ctx),
-	}, nil
-}
 
 // listQuery adapts generated params to the app list query.
 func (h *PrivateHandler) listQuery(params privateapi.GetTasksParams, limit int) (taskapp.ListQuery, error) {

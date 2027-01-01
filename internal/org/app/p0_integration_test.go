@@ -26,8 +26,8 @@ import (
 
 const adminActorID = "0192f0c4-7a3b-7c4d-8e9f-000000000001"
 
-func adminActor() app.Actor {
-	return app.Actor{ID: adminActorID, Name: "管理员", Role: "ADMIN"}
+func adminActor() authz.Principal {
+	return authz.Principal{UserID: adminActorID, Name: "管理员", Role: authz.RoleAdmin}
 }
 
 // rosterCSV builds an ADMIN roster file (UTF-8 BOM + header + data rows).

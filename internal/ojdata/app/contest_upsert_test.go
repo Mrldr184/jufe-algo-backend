@@ -118,7 +118,8 @@ func (t *fakeContestTx) WithTx(ctx context.Context, fn func(context.Context) err
 
 type fakeContestClock struct{ now time.Time }
 
-func (c fakeContestClock) Now() time.Time { return c.now }
+func (c fakeContestClock) Now() time.Time                  { return c.now }
+func (c fakeContestClock) Since(t time.Time) time.Duration { return c.Now().Sub(t) }
 
 func newFakeContestWriter(t *testing.T, now time.Time) (*app.ContestWriteService, *fakeContestWriteRepo, *fakeContestTx) {
 	t.Helper()

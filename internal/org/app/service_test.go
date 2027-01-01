@@ -19,6 +19,8 @@ import (
 	"jufe-algo/internal/org/internal/parser"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/problem"
+
+	"jufe-algo/internal/platform/authz"
 )
 
 // ───────────────────────── fakes ─────────────────────────
@@ -588,8 +590,8 @@ func newTestClock() *clock.Fixed { return clock.NewFixed(time.Date(2026, 12, 8, 
 
 // testAdminActor mirrors the private HTTP surface, which performs management
 // writes as the authenticated session principal (never an empty placeholder).
-func testAdminActor() Actor {
-	return Actor{ID: "0192f0c4-7a3b-7c4d-8e9f-000000000001", Name: "管理员", Role: "ADMIN"}
+func testAdminActor() authz.Principal {
+	return authz.Principal{UserID: "0192f0c4-7a3b-7c4d-8e9f-000000000001", Name: "管理员", Role: authz.RoleAdmin}
 }
 
 // newPlacementFor builds a placement service over the in-memory repos.

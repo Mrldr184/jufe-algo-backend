@@ -49,7 +49,7 @@ type ojiRuntime struct {
 	syncer     ojiSyncRunner
 	calendar   ojiCalendarRunner
 	pluginSync ojiSessionCleaner
-	clock      app.Clock
+	clock      clock.Clock
 	enqueuer   *ojiSyncEnqueuer
 }
 

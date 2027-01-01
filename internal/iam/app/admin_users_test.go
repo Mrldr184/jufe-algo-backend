@@ -18,7 +18,6 @@ import (
 	"jufe-algo/internal/iam/internal/domain"
 	"jufe-algo/internal/platform/audit"
 	"jufe-algo/internal/platform/authz"
-	"jufe-algo/internal/platform/tx"
 )
 
 type resetFakeUsers struct{ target app.User }
@@ -53,7 +52,6 @@ func (w *resetFakeWriter) SoftDelete(context.Context, string, time.Time) error {
 type resetFakeTx struct{}
 
 func (resetFakeTx) WithTx(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) }
-func (resetFakeTx) AfterCommit(context.Context, tx.Hook) error                       { return nil }
 
 type resetFakeHasher struct{}
 
@@ -61,7 +59,8 @@ func (resetFakeHasher) Hash(password string) (string, error) { return "hashed:" 
 
 type resetFakeClock struct{}
 
-func (resetFakeClock) Now() time.Time { return time.Unix(1_800_000_000, 0).UTC() }
+func (resetFakeClock) Now() time.Time                  { return time.Unix(1_800_000_000, 0).UTC() }
+func (resetFakeClock) Since(t time.Time) time.Duration { return resetFakeClock{}.Now().Sub(t) }
 
 type resetFakeAudit struct{ entries []audit.Entry }
 

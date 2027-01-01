@@ -30,16 +30,13 @@ import (
 
 type itClock struct{ now time.Time }
 
-func (c itClock) Now() time.Time { return c.now }
+func (c itClock) Now() time.Time                  { return c.now }
+func (c itClock) Since(t time.Time) time.Duration { return c.Now().Sub(t) }
 
 type itIDs struct{}
 
-func (itIDs) NewID() (string, error) {
-	id, err := uuid.NewV7()
-	if err != nil {
-		return "", err
-	}
-	return id.String(), nil
+func (itIDs) New() (uuid.UUID, error) {
+	return uuid.NewV7()
 }
 
 // newStack boots a throwaway database, applies the full migration chain (00005

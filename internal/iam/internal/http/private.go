@@ -11,6 +11,7 @@ import (
 	"jufe-algo/internal/iam/app"
 	"jufe-algo/internal/iam/internal/domain"
 	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/problem"
 )
 
@@ -46,20 +47,20 @@ type PrivateHandler struct {
 	deletion   UserDeleter
 	classes    ClassDirectory
 	ojAccounts OJAccountDirectory
-	clock      app.Clock
+	clock      clock.Clock
 }
 
 // NewPrivateHandler builds the handler from narrow ports.
 func NewPrivateHandler(users UserReader, profile ProfileUseCase,
 	admin AdminUseCase, deletion UserDeleter, classes ClassDirectory, ojAccounts OJAccountDirectory,
-	clk app.Clock) *PrivateHandler {
+	clk clock.Clock) *PrivateHandler {
 	return &PrivateHandler{users: users, profile: profile, admin: admin,
 		deletion: deletion, classes: classes, ojAccounts: ojAccounts, clock: clk}
 }
 
 // GetUsers lists users for staff (《用户与登录》).
 func (h *PrivateHandler) GetUsers(ctx context.Context, request privateapi.GetUsersRequestObject) (privateapi.GetUsersResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +81,7 @@ func (h *PrivateHandler) GetUsers(ctx context.Context, request privateapi.GetUse
 
 // GetUser returns one user; self always, others need staff read (《权限与可见性》).
 func (h *PrivateHandler) GetUser(ctx context.Context, request privateapi.GetUserRequestObject) (privateapi.GetUserResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -106,7 +107,7 @@ func (h *PrivateHandler) GetUser(ctx context.Context, request privateapi.GetUser
 // Rules (《用户与登录》): student_id is immutable (422), nobody may change their own
 // role/status (403), and non-admin callers may only edit themselves (403).
 func (h *PrivateHandler) PatchUser(ctx context.Context, request privateapi.PatchUserRequestObject) (privateapi.PatchUserResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -157,7 +158,7 @@ func (h *PrivateHandler) applyPatch(ctx context.Context, actor authz.Principal, 
 
 // PostUserPasswordReset issues a one-time temporary password (《用户与登录》).
 func (h *PrivateHandler) PostUserPasswordReset(ctx context.Context, request privateapi.PostUserPasswordResetRequestObject) (privateapi.PostUserPasswordResetResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}

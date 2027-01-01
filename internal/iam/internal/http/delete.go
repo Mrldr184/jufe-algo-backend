@@ -25,7 +25,7 @@ type UserDeleter interface {
 // another ADMIN; 404 only when the id never existed. A repeated DELETE of an
 // already soft-deleted account is still 204 (idempotent, no data change).
 func (h *PrivateHandler) DeleteUser(ctx context.Context, request privateapi.DeleteUserRequestObject) (privateapi.DeleteUserResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}

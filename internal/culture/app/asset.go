@@ -16,6 +16,8 @@ import (
 	"jufe-algo/internal/culture/internal/domain"
 	"jufe-algo/internal/culture/internal/imagestore"
 	"jufe-algo/internal/platform/problem"
+
+	"jufe-algo/internal/platform/authz"
 )
 
 // ensureOwnedAsset verifies that cover/certificate references point at an image
@@ -40,7 +42,7 @@ func (s *Service) ensureOwnedAsset(ctx context.Context, actorID, assetID string)
 // the allow-list) -> 422 (sniffed bytes unsupported / mismatch). The stored name
 // is server-chosen; the file is written before the row and removed if the insert
 // fails (no file IO inside a transaction).
-func (s *Service) UploadAsset(ctx context.Context, actor Actor, reader io.Reader, originalName, declaredMIME string) (domain.Asset, error) {
+func (s *Service) UploadAsset(ctx context.Context, actor authz.Principal, reader io.Reader, originalName, declaredMIME string) (domain.Asset, error) {
 	data, kind, mime, err := imagestore.ReadUpload(reader, "")
 	if err != nil {
 		// Size (413) wins first; an unsupported *declaration* is 415 even when
@@ -88,7 +90,7 @@ func (s *Service) UploadAsset(ctx context.Context, actor Actor, reader io.Reader
 }
 
 // ListAssets implements GET /api/culture/assets (the caller's own uploads only).
-func (s *Service) ListAssets(ctx context.Context, actor Actor, pageSize int, beforeID string, beforeCreatedAt *time.Time) (AssetPage, error) {
+func (s *Service) ListAssets(ctx context.Context, actor authz.Principal, pageSize int, beforeID string, beforeCreatedAt *time.Time) (AssetPage, error) {
 	rows, err := s.assets.ListByUploader(ctx, AssetFilter{
 		UploaderID: actor.UserID, BeforeID: beforeID,
 		BeforeCreatedAt: beforeCreatedAt, PageSize: pageSize + 1,

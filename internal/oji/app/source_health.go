@@ -25,6 +25,8 @@ import (
 	"time"
 
 	"jufe-algo/internal/oji/internal/domain"
+
+	"jufe-algo/internal/platform/clock"
 )
 
 // SourceRefreshReport 是一轮周期探测的计数：日志里要能区分「没跑」与「跑了但空/失败」。
@@ -47,7 +49,7 @@ type SourceRefreshReport struct {
 type SourceHealthService struct {
 	store  SourceHealthStore
 	probes SourceProbeRegistry
-	clock  Clock
+	clock  clock.Clock
 	logger *slog.Logger
 	config domain.SourceHealthConfig
 	// mu serializes in-process probes so one sync round cannot fan out N upstream calls.
@@ -55,7 +57,7 @@ type SourceHealthService struct {
 }
 
 // NewSourceHealthService builds the use case; a nil logger falls back to the default.
-func NewSourceHealthService(store SourceHealthStore, probes SourceProbeRegistry, clk Clock,
+func NewSourceHealthService(store SourceHealthStore, probes SourceProbeRegistry, clk clock.Clock,
 	logger *slog.Logger, config domain.SourceHealthConfig) *SourceHealthService {
 	if logger == nil {
 		logger = slog.Default()

@@ -120,7 +120,8 @@ type sourceRig struct {
 // mutableClock lets a test advance time between checks.
 type mutableClock struct{ now time.Time }
 
-func (c *mutableClock) Now() time.Time { return c.now }
+func (c *mutableClock) Now() time.Time                  { return c.now }
+func (c *mutableClock) Since(t time.Time) time.Duration { return c.Now().Sub(t) }
 
 func newSourceRig(t *testing.T, cfg domain.SourceHealthConfig, probes ...app.SourceProbe) *sourceRig {
 	t.Helper()

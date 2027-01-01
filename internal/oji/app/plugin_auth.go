@@ -2,9 +2,7 @@ package app
 
 // 插件授权用例（W3d 切片 A；《数据从哪里来》）。
 //
-// 凭据纪律：code / claim_code / token 的**明文只出现在各自响应里一次**，服务端只存 sha256 hex；
-// 本文件不记录日志、不把明文放进任何返回结构（除 Create/Claim/Exchange 的三个明文出口）。
-// 审计摘要走 operation_logs（07 无 client_sync_audits 表），只写 id/status/counts，绝不含凭据。
+// 凭据纪律：明文只在 Create/Claim/Exchange 响应里出现一次，服务端只存 sha256 hex；日志与审计不含凭据。
 
 import (
 	"context"
@@ -15,7 +13,10 @@ import (
 
 	"jufe-algo/internal/oji/internal/domain"
 	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/clock"
+	"jufe-algo/internal/platform/ids"
 	"jufe-algo/internal/platform/problem"
+	"jufe-algo/internal/platform/tx"
 )
 
 // PluginAuthorization is the domain row type; the app layer aliases it so existing
@@ -79,9 +80,9 @@ var (
 // guaranteed when the guard read/write is serialized with its competitor.
 type PluginAuthService struct {
 	store  PluginStore
-	tx     TxRunner
-	clock  Clock
-	ids    IDGenerator
+	tx     tx.Runner
+	clock  clock.Clock
+	ids    ids.Source
 	audit  AuditWriter
 	logger *slog.Logger
 }
@@ -89,7 +90,7 @@ type PluginAuthService struct {
 // NewPluginAuthService builds the service. tx must be the composition root's
 // transaction runner (platform/db); the grant/exchange paths run in it.
 // auditWriter may be nil: audit is observability, never correctness (ADR-009).
-func NewPluginAuthService(store PluginStore, tx TxRunner, clk Clock, ids IDGenerator,
+func NewPluginAuthService(store PluginStore, tx tx.Runner, clk clock.Clock, ids ids.Source,
 	auditWriter AuditWriter, logger *slog.Logger) *PluginAuthService {
 	if logger == nil {
 		logger = slog.Default()

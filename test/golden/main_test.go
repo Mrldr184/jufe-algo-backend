@@ -102,7 +102,7 @@ func setupSharedStack() (_ *goldenStack, err error) {
 	// read port is late-bound exactly like cmd/server's deferredBoundPlatforms.
 	boundPlatforms := &goldenBoundPlatforms{}
 	ojdModule := ojdata.New(ojdata.Deps{
-		Pool: stack.pool, Clock: clk, IDs: ids.New(clk), TxRunner: database,
+		Pool: stack.pool, Clock: clk, IDs: ids.New(clk), Tx: database,
 		Logger:         logger,
 		ClassMembers:   orgClassSource{reader: orgModule.Reader},
 		Teams:          teamSource{reader: teamModule.Reader},

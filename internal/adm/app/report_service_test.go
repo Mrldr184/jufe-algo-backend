@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	taskapp "jufe-algo/internal/task/app"
+	"jufe-algo/internal/platform/authz"
 )
 
 type fakeClock struct {
@@ -45,7 +45,7 @@ type fakeReportSources struct {
 	activityRanges [][2]time.Time
 	ojiStateCalls  int
 	ojiRanges      [][2]time.Time
-	taskActor      taskapp.Actor
+	taskActor      authz.Principal
 	errMethod      string
 }
 
@@ -64,7 +64,7 @@ func (f *fakeReportSources) ReportOrganization(context.Context, time.Time, time.
 func (f *fakeReportSources) ReportTeamActivity(context.Context, time.Time, time.Time) (TeamActivityData, error) {
 	return f.team, nil
 }
-func (f *fakeReportSources) ReportTasks(_ context.Context, actor taskapp.Actor, _, _ time.Time) (TaskReportData, error) {
+func (f *fakeReportSources) ReportTasks(_ context.Context, actor authz.Principal, _, _ time.Time) (TaskReportData, error) {
 	f.taskActor = actor
 	return f.task, nil
 }
@@ -147,7 +147,7 @@ func TestGenerateWeekUsesOneClockReadAndBothWindows(t *testing.T) {
 	now := mustRC(t, "2026-12-16T10:00:00+08:00")
 	f := &fakeReportSources{iam: IAMReportData{EligibleMembers: 3}, ojd: OJDReportActivity{Submits: 4, ActiveMembers: 2, ActiveDaysSum: 5}, eligible: []string{"u-1", "u-2"}}
 	svc, clk, tx := newFakeReport(f, now)
-	actor := taskapp.Actor{ID: "admin-real", Name: "管理员", Role: "ADMIN", RequestID: "req-1"}
+	actor := authz.Principal{UserID: "admin-real", Name: "管理员", Role: authz.RoleAdmin}
 	rep, err := svc.Generate(context.Background(), PeriodReportInput{Period: "WEEK", Actor: actor})
 	if err != nil {
 		t.Fatal(err)

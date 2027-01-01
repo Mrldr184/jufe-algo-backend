@@ -17,7 +17,8 @@ import (
 
 type testClock struct{ now time.Time }
 
-func (c testClock) Now() time.Time { return c.now }
+func (c testClock) Now() time.Time                  { return c.now }
+func (c testClock) Since(t time.Time) time.Duration { return c.Now().Sub(t) }
 
 type fakeAggregates struct {
 	agg ojdataapp.ContestAggregates

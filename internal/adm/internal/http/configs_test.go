@@ -3,6 +3,7 @@ package http_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -210,5 +211,17 @@ func TestPatchSystemConfigRequiresAdmin(t *testing.T) {
 	requireProblemStatus(t, err, 403)
 	if len(fx.configs.upserts) != 0 || len(fx.audit.snapshot()) != 0 {
 		t.Fatal("forbidden write touched the repo or audit")
+	}
+}
+
+func TestGetSystemConfigsAndDetailPropagateRepoErrors(t *testing.T) {
+	fx, ctx := newAdminFixture()
+	fx.configs.listErr = errors.New("boom")
+	if _, err := fx.handler.GetSystemConfigs(ctx, privateapi.GetSystemConfigsRequestObject{}); err == nil {
+		t.Fatal("GetSystemConfigs swallowed the repository error")
+	}
+	fx.configs.getErr = errors.New("boom")
+	if _, err := fx.handler.GetSystemConfig(ctx, privateapi.GetSystemConfigRequestObject{Key: "a.key"}); err == nil {
+		t.Fatal("GetSystemConfig swallowed the repository error")
 	}
 }

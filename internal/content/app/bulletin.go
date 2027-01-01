@@ -36,7 +36,11 @@ type BulletinPage struct {
 }
 
 // CreateBulletin publishes an announcement (staff only, 《文化与公告》 #1).
-func (s *Service) CreateBulletin(ctx context.Context, actor Actor, in CreateBulletinInput) (domain.Bulletin, error) {
+func (s *Service) CreateBulletin(ctx context.Context, actor authz.Principal, in CreateBulletinInput) (domain.Bulletin, error) {
+	callerID, err := actorID(actor)
+	if err != nil {
+		return domain.Bulletin{}, err
+	}
 	if err := s.authorize(actor, authz.BulletinWrite); err != nil {
 		return domain.Bulletin{}, err
 	}
@@ -54,7 +58,7 @@ func (s *Service) CreateBulletin(ctx context.Context, actor Actor, in CreateBull
 	}
 	bulletin, err := s.bulletins.Create(ctx, domain.Bulletin{
 		ID: id, Title: title, ContentMD: content, IsPinned: in.IsPinned,
-		AuthorID: actor.ID, AuthorName: actor.Name,
+		AuthorID: callerID, AuthorName: actor.Name,
 	})
 	if err != nil {
 		return domain.Bulletin{}, err
@@ -65,7 +69,10 @@ func (s *Service) CreateBulletin(ctx context.Context, actor Actor, in CreateBull
 }
 
 // UpdateBulletin applies the present fields of the patch (staff only).
-func (s *Service) UpdateBulletin(ctx context.Context, actor Actor, id uuid.UUID, patch BulletinPatch) (domain.Bulletin, error) {
+func (s *Service) UpdateBulletin(ctx context.Context, actor authz.Principal, id uuid.UUID, patch BulletinPatch) (domain.Bulletin, error) {
+	if _, err := actorID(actor); err != nil {
+		return domain.Bulletin{}, err
+	}
 	if err := s.authorize(actor, authz.BulletinWrite); err != nil {
 		return domain.Bulletin{}, err
 	}
@@ -99,7 +106,10 @@ func (s *Service) UpdateBulletin(ctx context.Context, actor Actor, id uuid.UUID,
 }
 
 // DeleteBulletin physically removes an announcement; a repeat delete is 404.
-func (s *Service) DeleteBulletin(ctx context.Context, actor Actor, id uuid.UUID) error {
+func (s *Service) DeleteBulletin(ctx context.Context, actor authz.Principal, id uuid.UUID) error {
+	if _, err := actorID(actor); err != nil {
+		return err
+	}
 	if err := s.authorize(actor, authz.BulletinWrite); err != nil {
 		return err
 	}

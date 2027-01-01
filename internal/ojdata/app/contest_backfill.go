@@ -30,6 +30,9 @@ import (
 	"time"
 
 	"jufe-algo/internal/ojcatalog"
+
+	"jufe-algo/internal/platform/clock"
+	"jufe-algo/internal/platform/tx"
 )
 
 // ContestBackfillRepo is the persistence port of the backfill job (implemented by
@@ -85,12 +88,12 @@ type ContestBackfillRun struct {
 // calendar and the stored submissions (《数据从哪里来》).
 type ContestBackfillService struct {
 	repo  ContestBackfillRepo
-	tx    TxRunner
-	clock Clock
+	tx    tx.Runner
+	clock clock.Clock
 }
 
 // NewContestBackfillService builds the contest backfill use case.
-func NewContestBackfillService(repo ContestBackfillRepo, tx TxRunner, clock Clock) *ContestBackfillService {
+func NewContestBackfillService(repo ContestBackfillRepo, tx tx.Runner, clock clock.Clock) *ContestBackfillService {
 	return &ContestBackfillService{repo: repo, tx: tx, clock: clock}
 }
 

@@ -55,7 +55,8 @@ var (
 // w3bClock is the injected clock: every test asserts bound_at against it, never now().
 type w3bClock struct{ now time.Time }
 
-func (c *w3bClock) Now() time.Time { return c.now }
+func (c *w3bClock) Now() time.Time                  { return c.now }
+func (c *w3bClock) Since(t time.Time) time.Duration { return c.Now().Sub(t) }
 
 // w3bIDs mints deterministic UUIDv7-shaped ids (race-safe for the concurrency case).
 type w3bIDs struct{ seq atomic.Int64 }

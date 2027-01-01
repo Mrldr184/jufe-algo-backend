@@ -312,7 +312,7 @@ func TestProgressStaffGetsStudentIDs(t *testing.T) {
 		t.Run(string(role), func(t *testing.T) {
 			dir := progressDirectoryWithUsers()
 			service, _ := newProgressService(progressActiveTask("0192f0c4-7a3b-7c4d-8e9f-400000000001"), dir, nil)
-			view, err := service.Progress(context.Background(), taskapp.Actor{ID: "staff-id", Role: role}, progressTaskID)
+			view, err := service.Progress(context.Background(), authz.Principal{UserID: "staff-id", Role: role}, progressTaskID)
 			if err != nil {
 				t.Fatalf("Progress: %v", err)
 			}
@@ -338,10 +338,10 @@ func TestProgressStudentNeverGetsStudentIDs(t *testing.T) {
 	cases := []struct {
 		name    string
 		creator string
-		actor   taskapp.Actor
+		actor   authz.Principal
 	}{
-		{"student member", "0192f0c4-7a3b-7c4d-8e9f-400000000001", taskapp.Actor{ID: progressAliceID, Role: authz.RoleStudent}},
-		{"student creator not a member", progressDaveID, taskapp.Actor{ID: progressDaveID, Role: authz.RoleStudent}},
+		{"student member", "0192f0c4-7a3b-7c4d-8e9f-400000000001", authz.Principal{UserID: progressAliceID, Role: authz.RoleStudent}},
+		{"student creator not a member", progressDaveID, authz.Principal{UserID: progressDaveID, Role: authz.RoleStudent}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -369,7 +369,7 @@ func TestProgressStudentNeverGetsStudentIDs(t *testing.T) {
 func TestProgressNonMemberStillForbidden(t *testing.T) {
 	dir := progressDirectoryWithUsers()
 	service, _ := newProgressService(progressActiveTask("0192f0c4-7a3b-7c4d-8e9f-400000000001"), dir, nil)
-	_, err := service.Progress(context.Background(), taskapp.Actor{ID: progressDaveID, Role: authz.RoleStudent}, progressTaskID)
+	_, err := service.Progress(context.Background(), authz.Principal{UserID: progressDaveID, Role: authz.RoleStudent}, progressTaskID)
 	progressRequireProblem(t, err, 403, problem.PermissionDenied)
 	if len(dir.studentCalls) != 0 {
 		t.Fatalf("student id lookup calls = %d, want 0 for forbidden caller", len(dir.studentCalls))
@@ -386,7 +386,7 @@ func TestProgressArchivedStaffGetsLiveStudentIDs(t *testing.T) {
 			task, snapshot := progressArchivedFixture(t, dir)
 			before := *snapshot
 			service, archives := newProgressService(task, dir, snapshot)
-			view, err := service.Progress(context.Background(), taskapp.Actor{ID: "staff-id", Role: role}, progressTaskID)
+			view, err := service.Progress(context.Background(), authz.Principal{UserID: "staff-id", Role: role}, progressTaskID)
 			if err != nil {
 				t.Fatalf("Progress: %v", err)
 			}
@@ -422,7 +422,7 @@ func TestProgressArchivedStudentDoesNotGetStudentIDs(t *testing.T) {
 	dir := progressDirectoryWithUsers()
 	task, snapshot := progressArchivedFixture(t, dir)
 	service, _ := newProgressService(task, dir, snapshot)
-	view, err := service.Progress(context.Background(), taskapp.Actor{ID: progressAliceID, Role: authz.RoleStudent}, progressTaskID)
+	view, err := service.Progress(context.Background(), authz.Principal{UserID: progressAliceID, Role: authz.RoleStudent}, progressTaskID)
 	if err != nil {
 		t.Fatalf("archived member Progress: %v", err)
 	}
@@ -432,7 +432,7 @@ func TestProgressArchivedStudentDoesNotGetStudentIDs(t *testing.T) {
 	if len(dir.studentCalls) != 0 {
 		t.Fatalf("student id lookup calls = %d, want 0 for student member", len(dir.studentCalls))
 	}
-	_, err = service.Progress(context.Background(), taskapp.Actor{ID: progressDaveID, Role: authz.RoleStudent}, progressTaskID)
+	_, err = service.Progress(context.Background(), authz.Principal{UserID: progressDaveID, Role: authz.RoleStudent}, progressTaskID)
 	progressRequireProblem(t, err, 403, problem.PermissionDenied)
 	if len(dir.studentCalls) != 0 {
 		t.Fatalf("student id lookup calls = %d, want 0 for archived forbidden caller", len(dir.studentCalls))
@@ -445,7 +445,7 @@ func TestProgressStaffStudentIDLookupErrorPropagates(t *testing.T) {
 	dir := progressDirectoryWithUsers()
 	dir.studentErr = errors.New("iam unavailable")
 	service, _ := newProgressService(progressActiveTask("0192f0c4-7a3b-7c4d-8e9f-400000000001"), dir, nil)
-	if _, err := service.Progress(context.Background(), taskapp.Actor{ID: "staff-id", Role: authz.RoleAssistant}, progressTaskID); err == nil {
+	if _, err := service.Progress(context.Background(), authz.Principal{UserID: "staff-id", Role: authz.RoleAssistant}, progressTaskID); err == nil {
 		t.Fatal("expected staff student-id lookup failure to surface")
 	}
 }

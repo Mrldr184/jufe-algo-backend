@@ -14,6 +14,9 @@ import (
 	"jufe-algo/internal/ojdata/internal/domain"
 	"jufe-algo/internal/platform/ids"
 	"jufe-algo/internal/platform/problem"
+
+	"jufe-algo/internal/platform/clock"
+	"jufe-algo/internal/platform/tx"
 )
 
 // SnapshotTTL is the read-model snapshot lifetime (《数据长什么样》: 60s refresh, retain a
@@ -23,14 +26,14 @@ const SnapshotTTL = 2 * time.Minute
 // RankingService reads rankings and rebuilds snapshots.
 type RankingService struct {
 	repo RankingRepo
-	tx   TxRunner
+	tx   tx.Runner
 	ids  *ids.Generator
 	log  *slog.Logger
 	now  func() time.Time
 }
 
 // NewRankingService builds the rankings use case.
-func NewRankingService(repo RankingRepo, tx TxRunner, idGen *ids.Generator, clock Clock, log *slog.Logger) *RankingService {
+func NewRankingService(repo RankingRepo, tx tx.Runner, idGen *ids.Generator, clock clock.Clock, log *slog.Logger) *RankingService {
 	if log == nil {
 		log = slog.Default()
 	}

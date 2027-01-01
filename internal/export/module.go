@@ -19,6 +19,7 @@ import (
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/db"
 	"jufe-algo/internal/platform/httpapi"
+	"jufe-algo/internal/platform/ids"
 )
 
 // Deps are the collaborators cmd/server (or a wire slice) injects.
@@ -28,7 +29,7 @@ type Deps struct {
 	// Clock is the injectable time source (expiry/rate windows/test seams).
 	Clock clock.Clock
 	// IDs mints UUIDv7 primary keys (platform/ids.Generator).
-	IDs app.IDs
+	IDs ids.Source
 	// Audit is the ADM audit writer (nil tolerated; failures only warn).
 	Audit audit.Writer
 	// Identities is IAM's cross-domain reader (export file names, job-owner names).

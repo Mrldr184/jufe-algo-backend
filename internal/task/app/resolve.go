@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"jufe-algo/internal/task/internal/domain"
+
+	iamapp "jufe-algo/internal/iam/app"
 )
 
 // resolver resolves assignment targets to their CURRENT members (《任务》 #3).
@@ -15,7 +17,7 @@ import (
 type resolver struct {
 	classes ClassDirectory
 	teams   TeamDirectory
-	users   UserDirectory
+	users   iamapp.UserDirectory
 
 	classBriefs  map[string]ClassBrief
 	classMembers map[string][]string
@@ -31,7 +33,7 @@ type resolvedScope struct {
 	MembersByTarget map[string][]string
 }
 
-func newResolver(classes ClassDirectory, teams TeamDirectory, users UserDirectory) *resolver {
+func newResolver(classes ClassDirectory, teams TeamDirectory, users iamapp.UserDirectory) *resolver {
 	return &resolver{
 		classes: classes, teams: teams, users: users,
 		classBriefs:  make(map[string]ClassBrief),

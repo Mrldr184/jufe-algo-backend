@@ -9,6 +9,8 @@ import (
 	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/platform/problem"
 	teamapp "jufe-algo/internal/team/app"
+
+	"jufe-algo/internal/platform/authz"
 )
 
 // GetUserTeam implements GET /api/users/{id}/team (《团队》).
@@ -16,7 +18,7 @@ import (
 // Any signed-in caller may read it (team names are public). A missing or
 // soft-deleted target is 404; a user without a team is 200 with team=null.
 func (h *PrivateHandler) GetUserTeam(ctx context.Context, request privateapi.GetUserTeamRequestObject) (privateapi.GetUserTeamResponseObject, error) {
-	if _, err := h.principalOf(ctx); err != nil {
+	if _, err := authz.FromContext(ctx); err != nil {
 		return nil, err
 	}
 	view, found, err := h.service.GetUserTeam(ctx, request.Id.String())

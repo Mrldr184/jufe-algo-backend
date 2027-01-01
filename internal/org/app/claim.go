@@ -8,7 +8,10 @@ import (
 	"jufe-algo/internal/org/internal/domain"
 	"jufe-algo/internal/platform/audit"
 	"jufe-algo/internal/platform/clock"
-	"jufe-algo/internal/platform/problem"
+
+	"jufe-algo/internal/platform/tx"
+
+	"jufe-algo/internal/platform/authz"
 )
 
 // ClaimService orchestrates student claim registration (《用户与登录》).
@@ -18,14 +21,14 @@ import (
 type ClaimService struct {
 	placement *PlacementService
 	registrar iamapp.Registrar
-	tx        TxRunner
+	tx        tx.Runner
 	clock     clock.Clock
 	audit     audit.Writer
 	logger    *slog.Logger
 }
 
 // NewClaimService wires the claim use case.
-func NewClaimService(placement *PlacementService, registrar iamapp.Registrar, tx TxRunner,
+func NewClaimService(placement *PlacementService, registrar iamapp.Registrar, tx tx.Runner,
 	clk clock.Clock, writer audit.Writer, logger *slog.Logger) *ClaimService {
 	return &ClaimService{placement: placement, registrar: registrar, tx: tx,
 		clock: clk, audit: writer, logger: logger}
@@ -92,8 +95,8 @@ func (s *ClaimService) Claim(ctx context.Context, in ClaimInput) (ClaimResult, e
 		return ClaimResult{}, err
 	}
 	// Detail must stay PII-free (《导出》): no student id or name.
-	writeAudit(ctx, s.logger, s.audit, Actor{ID: result.UserID, Name: result.Name, Role: result.Role,
-		RequestID: problem.TraceID(ctx)},
+	writeAudit(ctx, s.logger, s.audit, authz.Principal{UserID: result.UserID, Name: result.Name,
+		Role: authz.Role(result.Role)},
 		"auth.claim-register", "user", result.UserID, map[string]any{
 			"adminClassMatched":    result.AdminClassID != "",
 			"electiveClassMatched": result.ElectiveClassID != "",

@@ -19,6 +19,8 @@ import (
 	"time"
 
 	"jufe-algo/internal/task/internal/domain"
+
+	"jufe-algo/internal/platform/authz"
 )
 
 // DeleteDigest is the audit payload of one deletion.
@@ -73,7 +75,7 @@ type DeleteArchiveTotals struct {
 }
 
 // Delete removes one task outright and returns the audit digest.
-func (s *Service) Delete(ctx context.Context, actor Actor, taskID, confirmTitle string) (DeleteDigest, error) {
+func (s *Service) Delete(ctx context.Context, actor authz.Principal, taskID, confirmTitle string) (DeleteDigest, error) {
 	var digest DeleteDigest
 	err := s.tx.WithTx(ctx, func(ctx context.Context) error {
 		task, err := s.tasks.Lock(ctx, taskID)

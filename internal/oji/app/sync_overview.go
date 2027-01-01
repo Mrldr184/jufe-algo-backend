@@ -84,12 +84,12 @@ type SyncOverviewView struct {
 type SyncOverviewService struct {
 	store  SyncOverviewStore
 	counts PlatformSubmissionCounter
-	clock  Clock
+	clock  clock.Clock
 }
 
 // NewSyncOverviewService builds the overview use case. counts may be nil only in unit
 // tests (treated as all-zero); production wiring always injects OJD's counter.
-func NewSyncOverviewService(store SyncOverviewStore, counts PlatformSubmissionCounter, clk Clock) *SyncOverviewService {
+func NewSyncOverviewService(store SyncOverviewStore, counts PlatformSubmissionCounter, clk clock.Clock) *SyncOverviewService {
 	if clk == nil {
 		clk = clock.System{}
 	}

@@ -7,16 +7,8 @@ import (
 
 	"jufe-algo/internal/platform/audit"
 	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/problem"
 )
-
-// Actor is the authenticated operator performing a write.
-//
-// Principal is the authz input; Name/RequestID feed the audit row only.
-type Actor struct {
-	Principal authz.Principal
-	Name      string
-	RequestID string
-}
 
 // auditWrite emits one best-effort audit record for every TEAM management
 // write, on both the leader and the administrator path. A nil writer is skipped
@@ -27,20 +19,20 @@ type Actor struct {
 // pre-existing administrator actions keep their admin.team.* names so the
 // back-office action filter does not break (W5-07 project owner ruling). Detail is limited
 // to ids/enums/counts — never intro, announcement or applicant text.
-func (s *Service) auditWrite(ctx context.Context, actor Actor, action, targetType, targetID string, detail map[string]any) {
+func (s *Service) auditWrite(ctx context.Context, actor authz.Principal, action, targetType, targetID string, detail map[string]any) {
 	if s.audit == nil {
 		return
 	}
 	entry := audit.Entry{
 		ActorName:  actor.Name,
-		ActorRole:  string(actor.Principal.Role),
+		ActorRole:  string(actor.Role),
 		Action:     action,
 		TargetType: targetType,
 		TargetID:   targetID,
-		RequestID:  actor.RequestID,
+		RequestID:  problem.TraceID(ctx),
 	}
-	if actor.Principal.UserID != "" {
-		if id, err := uuid.Parse(actor.Principal.UserID); err == nil {
+	if actor.UserID != "" {
+		if id, err := uuid.Parse(actor.UserID); err == nil {
 			entry.ActorID = &id
 		}
 	}

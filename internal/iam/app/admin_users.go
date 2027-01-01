@@ -18,7 +18,9 @@ import (
 
 	"jufe-algo/internal/platform/audit"
 	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/problem"
+	"jufe-algo/internal/platform/tx"
 
 	"jufe-algo/internal/iam/internal/domain"
 )
@@ -41,16 +43,16 @@ type AdminUserService struct {
 	users  UserLookup
 	lister UserLister
 	writer UserWriter
-	tx     TxRunner
+	tx     tx.Runner
 	hasher PasswordHasher
-	clock  Clock
+	clock  clock.Clock
 	audit  audit.Writer
 	logger *slog.Logger
 }
 
 // NewAdminUserService builds the admin user management use case.
-func NewAdminUserService(users UserLookup, lister UserLister, writer UserWriter, tx TxRunner,
-	hasher PasswordHasher, clk Clock, auditWriter audit.Writer, logger *slog.Logger) *AdminUserService {
+func NewAdminUserService(users UserLookup, lister UserLister, writer UserWriter, tx tx.Runner,
+	hasher PasswordHasher, clk clock.Clock, auditWriter audit.Writer, logger *slog.Logger) *AdminUserService {
 	if logger == nil {
 		logger = slog.Default()
 	}

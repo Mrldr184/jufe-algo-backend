@@ -17,6 +17,8 @@ import (
 
 	ojdataapp "jufe-algo/internal/ojdata/app"
 	"jufe-algo/internal/oji/internal/calendar"
+
+	"jufe-algo/internal/platform/clock"
 )
 
 const (
@@ -33,12 +35,12 @@ const (
 type CalendarSync struct {
 	fetchers []CalendarFetcher
 	sink     CalendarSink
-	clock    Clock
+	clock    clock.Clock
 	logger   *slog.Logger
 }
 
 // NewCalendarSync builds the calendar use case.
-func NewCalendarSync(fetchers []CalendarFetcher, sink CalendarSink, clock Clock, logger *slog.Logger) *CalendarSync {
+func NewCalendarSync(fetchers []CalendarFetcher, sink CalendarSink, clock clock.Clock, logger *slog.Logger) *CalendarSync {
 	if logger == nil {
 		logger = slog.Default()
 	}

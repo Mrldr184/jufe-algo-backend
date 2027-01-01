@@ -11,15 +11,16 @@ import (
 	"context"
 
 	privateapi "jufe-algo/api/gen/go/private"
+	"jufe-algo/internal/platform/authz"
 )
 
 // GetContentUnreadCounts implements GET /api/content/unread-counts.
 func (h *PrivateHandler) GetContentUnreadCounts(ctx context.Context, _ privateapi.GetContentUnreadCountsRequestObject) (privateapi.GetContentUnreadCountsResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	counts, err := h.service.UnreadCounts(ctx, actor.ID)
+	counts, err := h.service.UnreadCounts(ctx, actor)
 	if err != nil {
 		return nil, mapError(err)
 	}

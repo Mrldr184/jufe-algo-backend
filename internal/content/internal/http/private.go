@@ -7,14 +7,9 @@
 package http
 
 import (
-	"context"
-
-	"github.com/google/uuid"
-
 	contentapp "jufe-algo/internal/content/app"
-	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/httpkit"
-	"jufe-algo/internal/platform/problem"
 )
 
 // PrivateHandler implements the CNT operations of the generated private
@@ -22,26 +17,12 @@ import (
 // (each domain only implements its own operation subset).
 type PrivateHandler struct {
 	service *contentapp.Service
-	clock   contentapp.Clock
+	clock   clock.Clock
 }
 
 // NewPrivateHandler wires the CNT private handler.
-func NewPrivateHandler(service *contentapp.Service, clk contentapp.Clock) *PrivateHandler {
+func NewPrivateHandler(service *contentapp.Service, clk clock.Clock) *PrivateHandler {
 	return &PrivateHandler{service: service, clock: clk}
-}
-
-// actor returns the caller the platform router resolved for this request. The
-// domain keys users by uuid, so a non-uuid id is simply not a session.
-func (h *PrivateHandler) actor(ctx context.Context) (contentapp.Actor, error) {
-	principal, err := authz.FromContext(ctx)
-	if err != nil {
-		return contentapp.Actor{}, err
-	}
-	id, err := uuid.Parse(principal.UserID)
-	if err != nil {
-		return contentapp.Actor{}, problem.ErrUnauthenticated("请先登录。")
-	}
-	return contentapp.Actor{ID: id, Name: principal.Name, Role: principal.Role}, nil
 }
 
 // mapError translates CNT rule failures; authz/infra errors pass through.

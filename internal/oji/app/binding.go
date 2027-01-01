@@ -18,14 +18,18 @@ import (
 	"jufe-algo/internal/oji/internal/domain"
 	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/problem"
+
+	"jufe-algo/internal/platform/clock"
+	"jufe-algo/internal/platform/ids"
+	"jufe-algo/internal/platform/tx"
 )
 
 // Service is the OJI binding use case.
 type Service struct {
 	repo     Repo
-	tx       TxRunner
-	clock    Clock
-	ids      IDGenerator
+	tx       tx.Runner
+	clock    clock.Clock
+	ids      ids.Source
 	purger   DataPurger
 	bindSync BindSyncEnqueuer
 	audit    AuditWriter
@@ -36,7 +40,7 @@ type Service struct {
 // tests that do not exercise the matching side effect; Unbind and Create then fail
 // loudly instead of silently skipping the purge or the first full sync. auditWriter
 // may be nil too: audit is observability, never correctness (ADR-009).
-func NewService(repo Repo, tx TxRunner, clk Clock, ids IDGenerator, purger DataPurger,
+func NewService(repo Repo, tx tx.Runner, clk clock.Clock, ids ids.Source, purger DataPurger,
 	bindSync BindSyncEnqueuer, auditWriter AuditWriter, logger *slog.Logger) *Service {
 	if logger == nil {
 		logger = slog.Default()

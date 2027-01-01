@@ -43,7 +43,8 @@ func (f *fixSignalRepo) ListSignalTeamAggregates(context.Context) (map[string]do
 
 type fixClock struct{ now time.Time }
 
-func (c fixClock) Now() time.Time { return c.now }
+func (c fixClock) Now() time.Time                  { return c.now }
+func (c fixClock) Since(t time.Time) time.Duration { return c.Now().Sub(t) }
 
 func fixSignalAt(day, hour, minute int) time.Time {
 	return time.Date(2026, 11, day, hour, minute, 0, 0, domain.Shanghai).UTC()

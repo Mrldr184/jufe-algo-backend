@@ -32,15 +32,10 @@ func NewBindingHandler(bindings BindingUseCase, overview SyncOverviewUseCase) *B
 	return &BindingHandler{bindings: bindings, overview: overview}
 }
 
-// principal returns the caller the platform router resolved for this request.
-func (h *BindingHandler) principal(ctx context.Context) (authz.Principal, error) {
-	return authz.FromContext(ctx)
-}
-
 // PostOJAccount binds a platform handle; 201 + Location.
 func (h *BindingHandler) PostOJAccount(ctx context.Context,
 	request privateapi.PostOJAccountRequestObject) (privateapi.PostOJAccountResponseObject, error) {
-	actor, err := h.principal(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -61,7 +56,7 @@ func (h *BindingHandler) PostOJAccount(ctx context.Context,
 // GetOJAccounts lists the caller's bindings with sync summaries.
 func (h *BindingHandler) GetOJAccounts(ctx context.Context,
 	_ privateapi.GetOJAccountsRequestObject) (privateapi.GetOJAccountsResponseObject, error) {
-	actor, err := h.principal(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +74,7 @@ func (h *BindingHandler) GetOJAccounts(ctx context.Context,
 // PatchOJAccount rebinds one handle.
 func (h *BindingHandler) PatchOJAccount(ctx context.Context,
 	request privateapi.PatchOJAccountRequestObject) (privateapi.PatchOJAccountResponseObject, error) {
-	actor, err := h.principal(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +91,7 @@ func (h *BindingHandler) PatchOJAccount(ctx context.Context,
 // GetOJAccountSyncState returns the sync summary of one binding.
 func (h *BindingHandler) GetOJAccountSyncState(ctx context.Context,
 	request privateapi.GetOJAccountSyncStateRequestObject) (privateapi.GetOJAccountSyncStateResponseObject, error) {
-	actor, err := h.principal(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -111,7 +106,7 @@ func (h *BindingHandler) GetOJAccountSyncState(ctx context.Context,
 // deletes the binding + sync_states in one transaction (《用户与登录》).
 func (h *BindingHandler) DeleteOJAccount(ctx context.Context,
 	request privateapi.DeleteOJAccountRequestObject) (privateapi.DeleteOJAccountResponseObject, error) {
-	actor, err := h.principal(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/problem"
@@ -16,7 +18,9 @@ import (
 // fixedIDs returns a deterministic application id for JoinApplication tests.
 type fixedIDs struct{}
 
-func (fixedIDs) NewID() (string, error) { return "app-1", nil }
+func (fixedIDs) New() (uuid.UUID, error) {
+	return uuid.MustParse("0192f0c4-7a3b-7c4d-8e9f-00000000a001"), nil
+}
 
 // reviewTeams overrides only the lookup used by apply/review.
 type reviewTeams struct {
@@ -165,7 +169,7 @@ func newReviewFixture() (*reviewTeams, *reviewMembers, *reviewApplications) {
 func TestReviewApplicationKeepsApplicantReason(t *testing.T) {
 	teams, members, applications := newReviewFixture()
 	service := newApplicationService(teams, members, applications)
-	actor := app.Actor{Principal: authz.Principal{UserID: "leader", Role: authz.RoleStudent}}
+	actor := authz.Principal{UserID: "leader", Role: authz.RoleStudent}
 
 	view, err := service.ReviewApplication(context.Background(), actor, "a1", app.ReviewInput{
 		Decision: domain.ApplicationApproved, Reason: "表现不错，通过",
@@ -225,7 +229,7 @@ func TestJoinApplicationErrorCodes(t *testing.T) {
 			members.members = testCase.members
 			applications.createErr = testCase.createErr
 			service := newApplicationService(teams, members, applications)
-			_, err := service.JoinApplication(ctx, app.Actor{Principal: testCase.actor}, app.JoinApplicationInput{
+			_, err := service.JoinApplication(ctx, testCase.actor, app.JoinApplicationInput{
 				TeamID: "t1", Reason: "申请理由",
 			})
 			if err == nil {
@@ -247,7 +251,7 @@ func TestJoinApplicationFullTeam(t *testing.T) {
 	members.members = map[string]map[string]string{"t1": full}
 	service := newApplicationService(teams, members, applications)
 	_, err := service.JoinApplication(context.Background(),
-		app.Actor{Principal: authz.Principal{UserID: "u1", Role: authz.RoleStudent}},
+		authz.Principal{UserID: "u1", Role: authz.RoleStudent},
 		app.JoinApplicationInput{TeamID: "t1"})
 	if code := problemCode(err); code != domain.CodeFailedPrecondition {
 		t.Fatalf("full team code = %s, want %s (err=%v)", code, domain.CodeFailedPrecondition, err)
@@ -274,7 +278,7 @@ func TestReviewApplicationsDefaultPending(t *testing.T) {
 		"a3": {ID: "a3", TeamID: "t1", UserID: "u2", Status: domain.ApplicationRejected},
 	}
 	service := newApplicationService(teams, members, applications)
-	actor := app.Actor{Principal: authz.Principal{UserID: "leader", Role: authz.RoleStudent}}
+	actor := authz.Principal{UserID: "leader", Role: authz.RoleStudent}
 
 	page, err := service.ListApplications(context.Background(), actor, app.ListApplicationsInput{Scope: "REVIEW"})
 	if err != nil {

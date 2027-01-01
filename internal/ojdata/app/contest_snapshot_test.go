@@ -48,7 +48,8 @@ func (r *sortTestCalendarRepo) UpsertCalendarEntry(context.Context, CalendarEntr
 
 type sortTestClock struct{ now time.Time }
 
-func (c *sortTestClock) Now() time.Time { return c.now }
+func (c *sortTestClock) Now() time.Time                  { return c.now }
+func (c *sortTestClock) Since(t time.Time) time.Duration { return c.Now().Sub(t) }
 
 func TestContestServiceSnapshotPinsCursorPage(t *testing.T) {
 	t0 := time.Date(2026, 12, 8, 12, 0, 0, 0, time.UTC)

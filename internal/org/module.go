@@ -34,7 +34,7 @@ type Deps struct {
 	// by IAM's app.NameSyncer; called inside the import transaction).
 	NameSyncer orgapp.NameSyncer
 	// UserReader loads user summaries by id (implemented by IAM, staff visibility).
-	UserReader orgapp.UserReader
+	UserReader iamapp.UserDirectory
 	// Registrar creates student accounts inside ORG's transaction (IAM's app.Registrar).
 	Registrar iamapp.Registrar
 }

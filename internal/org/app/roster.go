@@ -11,6 +11,9 @@ import (
 	"jufe-algo/internal/platform/audit"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/problem"
+
+	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/tx"
 )
 
 // RosterService is the roster import use case (《班级与名单》).
@@ -25,7 +28,7 @@ type RosterService struct {
 	imports   RosterImportRepo
 	iam       IAMReader
 	names     NameSyncer
-	tx        TxRunner
+	tx        tx.Runner
 	clock     clock.Clock
 	audit     audit.Writer
 	logger    *slog.Logger
@@ -33,7 +36,7 @@ type RosterService struct {
 
 // NewRosterService wires the roster import use case.
 func NewRosterService(placement *PlacementService, classes ClassRepo, imports RosterImportRepo,
-	iam IAMReader, names NameSyncer, tx TxRunner, clk clock.Clock, writer audit.Writer, logger *slog.Logger) *RosterService {
+	iam IAMReader, names NameSyncer, tx tx.Runner, clk clock.Clock, writer audit.Writer, logger *slog.Logger) *RosterService {
 	return &RosterService{placement: placement, classes: classes, imports: imports, iam: iam,
 		names: names, tx: tx, clock: clk, audit: writer, logger: logger}
 }
@@ -84,7 +87,7 @@ func (s *RosterService) ListImports(ctx context.Context, filter RosterImportFilt
 // 解析或行校验失败时留一条 FAILED 导入日志（error_message 带文件名与行号，仅后台可见）
 // 并返回 400/422，不写任何学生；请求在进入导入前就被拒绝的（403、413、415、缺少 file
 // 字段）不写日志。
-func (s *RosterService) Import(ctx context.Context, actor Actor, in ImportInput) (ImportResult, error) {
+func (s *RosterService) Import(ctx context.Context, actor authz.Principal, in ImportInput) (ImportResult, error) {
 	kind, err := domain.ValidateRosterKind(in.Kind)
 	if err != nil {
 		return ImportResult{}, err
@@ -132,7 +135,7 @@ func (s *RosterService) Import(ctx context.Context, actor Actor, in ImportInput)
 }
 
 // importInTx writes classes, students, memberships and the log in one transaction.
-func (s *RosterService) importInTx(ctx context.Context, actor Actor, kind, fileName string, rows []domain.RosterRow) (ImportResult, error) {
+func (s *RosterService) importInTx(ctx context.Context, actor authz.Principal, kind, fileName string, rows []domain.RosterRow) (ImportResult, error) {
 	var result ImportResult
 	err := s.tx.WithTx(ctx, func(ctx context.Context) error {
 		if err := s.imports.AcquireLock(ctx); err != nil {
@@ -162,7 +165,7 @@ func (s *RosterService) importInTx(ctx context.Context, actor Actor, kind, fileN
 		logged, err := s.imports.Create(ctx, RosterImport{
 			ID: id, Kind: kind, FileName: fileName, TotalRows: len(rows),
 			InsertedRows: counts.inserted, UpdatedRows: counts.updated, UnchangedRows: counts.unchanged,
-			Status: domain.RosterImportStatusSucceeded, UploadedBy: actor.ID,
+			Status: domain.RosterImportStatusSucceeded, UploadedBy: actor.UserID,
 		})
 		if err != nil {
 			return err
@@ -314,7 +317,7 @@ func (s *RosterService) ensureClass(ctx context.Context, classType string, row d
 // import log. A write failure here is a real server error: the caller must
 // surface 500 INTERNAL instead of hiding the outage behind the original 4xx
 // (《班级与名单》 #4).
-func (s *RosterService) archiveFailed(ctx context.Context, actor Actor, kind, fileName string, cause error) error {
+func (s *RosterService) archiveFailed(ctx context.Context, actor authz.Principal, kind, fileName string, cause error) error {
 	id, err := newID()
 	if err != nil {
 		s.logArchiveFailure(err, fileName)
@@ -327,7 +330,7 @@ func (s *RosterService) archiveFailed(ctx context.Context, actor Actor, kind, fi
 	err = s.tx.WithTx(ctx, func(ctx context.Context) error {
 		_, createErr := s.imports.Create(ctx, RosterImport{
 			ID: id, Kind: kind, FileName: fileName,
-			Status: domain.RosterImportStatusFailed, ErrorMessage: message, UploadedBy: actor.ID,
+			Status: domain.RosterImportStatusFailed, ErrorMessage: message, UploadedBy: actor.UserID,
 		})
 		return createErr
 	})

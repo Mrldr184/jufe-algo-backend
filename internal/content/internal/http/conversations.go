@@ -6,12 +6,13 @@ import (
 
 	privateapi "jufe-algo/api/gen/go/private"
 	contentapp "jufe-algo/internal/content/app"
+	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/problem"
 )
 
 // GetConversations implements GET /api/conversations (my conversations only).
 func (h *PrivateHandler) GetConversations(ctx context.Context, request privateapi.GetConversationsRequestObject) (privateapi.GetConversationsResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -23,7 +24,7 @@ func (h *PrivateHandler) GetConversations(ctx context.Context, request privateap
 	if err != nil {
 		return nil, err
 	}
-	page, err := h.service.ListConversations(ctx, actor.ID, before, limit)
+	page, err := h.service.ListConversations(ctx, actor, before, limit)
 	if err != nil {
 		return nil, mapError(err)
 	}
@@ -55,7 +56,7 @@ func (h *PrivateHandler) PostConversation(ctx context.Context, request privateap
 	if request.Body == nil {
 		return nil, problem.ErrInvalid("请求体缺失。")
 	}
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -76,11 +77,11 @@ func (h *PrivateHandler) PostConversation(ctx context.Context, request privateap
 
 // PatchConversation implements PATCH /api/conversations/{id} (mark read).
 func (h *PrivateHandler) PatchConversation(ctx context.Context, request privateapi.PatchConversationRequestObject) (privateapi.PatchConversationResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	receipt, err := h.service.MarkConversationRead(ctx, actor.ID, request.Id)
+	receipt, err := h.service.MarkConversationRead(ctx, actor, request.Id)
 	if err != nil {
 		return nil, mapError(err)
 	}
@@ -91,7 +92,7 @@ func (h *PrivateHandler) PatchConversation(ctx context.Context, request privatea
 
 // GetConversationMessages implements GET /api/conversations/{id}/messages.
 func (h *PrivateHandler) GetConversationMessages(ctx context.Context, request privateapi.GetConversationMessagesRequestObject) (privateapi.GetConversationMessagesResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -103,7 +104,7 @@ func (h *PrivateHandler) GetConversationMessages(ctx context.Context, request pr
 	if err != nil {
 		return nil, err
 	}
-	page, err := h.service.ListMessages(ctx, actor.ID, request.Id, before, limit)
+	page, err := h.service.ListMessages(ctx, actor, request.Id, before, limit)
 	if err != nil {
 		return nil, mapError(err)
 	}
@@ -136,7 +137,7 @@ func (h *PrivateHandler) PostConversationMessage(ctx context.Context, request pr
 	if request.Body == nil {
 		return nil, problem.ErrInvalid("请求体缺失。")
 	}
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}

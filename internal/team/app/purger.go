@@ -11,6 +11,7 @@ import (
 
 	iamapp "jufe-algo/internal/iam/app"
 	"jufe-algo/internal/platform/clock"
+	"jufe-algo/internal/platform/tx"
 )
 
 // Purger removes one user's TEAM rows.
@@ -18,12 +19,12 @@ type Purger struct {
 	teams        TeamRepo
 	members      MemberRepo
 	applications ApplicationRepo
-	tx           TxRunner
+	tx           tx.Runner
 	clock        clock.Clock
 }
 
 // NewPurger wires the account-deletion purger.
-func NewPurger(teams TeamRepo, members MemberRepo, applications ApplicationRepo, tx TxRunner, clk clock.Clock) *Purger {
+func NewPurger(teams TeamRepo, members MemberRepo, applications ApplicationRepo, tx tx.Runner, clk clock.Clock) *Purger {
 	if clk == nil {
 		clk = clock.System{}
 	}

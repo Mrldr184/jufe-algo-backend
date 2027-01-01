@@ -12,6 +12,8 @@ import (
 	"context"
 	"testing"
 
+	privateapi "jufe-algo/api/gen/go/private"
+	iamapp "jufe-algo/internal/iam/app"
 	orgapp "jufe-algo/internal/org/app"
 	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/problem"
@@ -46,7 +48,7 @@ func principalContext(userID, role, name, requestID string) context.Context {
 	return ctx
 }
 
-func newPrincipalHandler(users orgapp.UserReader) *PrivateHandler {
+func newPrincipalHandler(users iamapp.UserDirectory) *PrivateHandler {
 	return &PrivateHandler{users: users}
 }
 
@@ -71,21 +73,21 @@ func TestActorResolvesRealSessionPrincipal(t *testing.T) {
 		ID: testActorID, Username: "sec_admin", Name: "审计管理员", Role: "ADMIN", Status: "ACTIVE",
 	}}})
 
-	actor, err := h.actor(ctx)
+	actor, err := h.authorize(ctx, authz.ClassesWrite)
 	if err != nil {
-		t.Fatalf("actor: %v", err)
+		t.Fatalf("authorize: %v", err)
 	}
-	if actor.ID != testActorID {
-		t.Fatalf("actor.ID = %q, want %q", actor.ID, testActorID)
+	if actor.UserID != testActorID {
+		t.Fatalf("actor.UserID = %q, want %q", actor.UserID, testActorID)
 	}
 	if actor.Name != "审计管理员" {
 		t.Fatalf("actor.Name = %q, want the name snapshot", actor.Name)
 	}
-	if actor.Role != "ADMIN" {
+	if actor.Role != authz.RoleAdmin {
 		t.Fatalf("actor.Role = %q, want ADMIN", actor.Role)
 	}
-	if actor.RequestID != testRequestID {
-		t.Fatalf("actor.RequestID = %q, want %q (request context id)", actor.RequestID, testRequestID)
+	if problem.TraceID(ctx) != testRequestID {
+		t.Fatalf("problem.TraceID(ctx) = %q, want %q (request context id)", problem.TraceID(ctx), testRequestID)
 	}
 }
 
@@ -98,9 +100,9 @@ func TestActorFallsBackToUsernameWhenNameEmpty(t *testing.T) {
 		ID: testActorID, Username: "sec_admin", Role: "ADMIN", Status: "ACTIVE",
 	}}})
 
-	actor, err := h.actor(ctx)
+	actor, err := h.authorize(ctx, authz.ClassesWrite)
 	if err != nil {
-		t.Fatalf("actor: %v", err)
+		t.Fatalf("authorize: %v", err)
 	}
 	if actor.Name != "sec_admin" {
 		t.Fatalf("actor.Name = %q, want the username fallback", actor.Name)
@@ -109,7 +111,7 @@ func TestActorFallsBackToUsernameWhenNameEmpty(t *testing.T) {
 
 func TestActorRejectsAnonymousSession(t *testing.T) {
 	h := newPrincipalHandler(stubUsers{})
-	_, err := h.actor(context.Background())
+	_, err := h.authorize(context.Background(), authz.ClassesWrite)
 	requireProblem(t, err, 401, problem.Unauthenticated)
 }
 
@@ -118,7 +120,7 @@ func TestActorRejectsAnonymousSession(t *testing.T) {
 // without a user id is the same "not a session" case and must fail closed here.
 func TestActorRejectsUnknownSessionUser(t *testing.T) {
 	h := newPrincipalHandler(stubUsers{})
-	_, err := h.actor(principalContext("", "ADMIN", "", ""))
+	_, err := h.authorize(principalContext("", "ADMIN", "", ""), authz.ClassesWrite)
 	requireProblem(t, err, 401, problem.Unauthenticated)
 }
 
@@ -151,13 +153,13 @@ func TestAuthorizeMatrix(t *testing.T) {
 					if err != nil {
 						t.Fatalf("%s must be allowed: %v", action, err)
 					}
-					if actor.ID != testActorID || actor.Role != role.role {
+					if actor.UserID != testActorID || actor.Role != authz.Role(role.role) {
 						t.Fatalf("%s actor = %+v", action, actor)
 					}
 					continue
 				}
 				requireProblem(t, err, role.status, role.wantCode)
-				if actor.ID != "" {
+				if actor.UserID != "" {
 					t.Fatalf("%s must not leak an actor on denial", action)
 				}
 			}
@@ -167,4 +169,31 @@ func TestAuthorizeMatrix(t *testing.T) {
 	h := newPrincipalHandler(stubUsers{})
 	_, err := h.authorize(principalContext("", "", "", testRequestID), authz.ClassesWrite)
 	requireProblem(t, err, 401, problem.Unauthenticated)
+}
+
+// TestHandlersRequireResolvedPrincipal pins the 401 contract on the private
+// handlers before any service or body work runs.
+func TestHandlersRequireResolvedPrincipal(t *testing.T) {
+	h := &PrivateHandler{}
+	ctx := context.Background()
+	calls := []struct {
+		name string
+		call func() error
+	}{
+		{"GetClasses", func() error {
+			_, err := h.GetClasses(ctx, privateapi.GetClassesRequestObject{})
+			return err
+		}},
+		{"GetRosterImports", func() error {
+			_, err := h.GetRosterImports(ctx, privateapi.GetRosterImportsRequestObject{})
+			return err
+		}},
+		{"GetRosterStudents", func() error {
+			_, err := h.GetRosterStudents(ctx, privateapi.GetRosterStudentsRequestObject{})
+			return err
+		}},
+	}
+	for _, tc := range calls {
+		requireProblem(t, tc.call(), 401, problem.Unauthenticated)
+	}
 }

@@ -24,6 +24,10 @@ import (
 	"time"
 
 	"jufe-algo/internal/oji/internal/domain"
+
+	"jufe-algo/internal/platform/clock"
+	"jufe-algo/internal/platform/ids"
+	"jufe-algo/internal/platform/tx"
 )
 
 const (
@@ -57,9 +61,9 @@ type ServerSyncDeps struct {
 	// the platform FAIL instead of silently recording a successful 0-row sync. nil keeps
 	// the old behaviour (tests / platforms without a wired probe).
 	Sources SourceHealthGate
-	Tx      TxRunner
-	Clock   Clock
-	IDs     IDGenerator
+	Tx      tx.Runner
+	Clock   clock.Clock
+	IDs     ids.Source
 	Logger  *slog.Logger
 }
 

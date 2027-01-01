@@ -20,6 +20,7 @@ import (
 	"jufe-algo/internal/adm/internal/domain"
 	iamapp "jufe-algo/internal/iam/app"
 	"jufe-algo/internal/platform/audit"
+	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/problem"
 )
 
@@ -81,7 +82,7 @@ func (s *SystemConfigService) Get(ctx context.Context, key string) (SystemConfig
 }
 
 // Update stores the whole value (upsert) and writes exactly one audit row.
-func (s *SystemConfigService) Update(ctx context.Context, actor Actor, key string, value map[string]any) (SystemConfig, error) {
+func (s *SystemConfigService) Update(ctx context.Context, actor authz.Principal, key string, value map[string]any) (SystemConfig, error) {
 	if err := domain.ValidateConfigKey(key); err != nil {
 		return SystemConfig{}, AsProblem(err)
 	}
@@ -213,11 +214,11 @@ func configValueClass(key string) domain.ConfigValueClass {
 }
 
 // operatorID parses the actor id for updated_by (nil is tolerated: system write).
-func operatorID(actor Actor) (*uuid.UUID, error) {
-	if actor.ID == "" {
+func operatorID(actor authz.Principal) (*uuid.UUID, error) {
+	if actor.UserID == "" {
 		return nil, nil
 	}
-	parsed, err := uuid.Parse(actor.ID)
+	parsed, err := uuid.Parse(actor.UserID)
 	if err != nil {
 		return nil, problem.ErrInternal("操作者 ID 非法。")
 	}
@@ -226,7 +227,7 @@ func operatorID(actor Actor) (*uuid.UUID, error) {
 
 // recordUpdate emits the single audit row for a config write. Detail is
 // deliberately limited to the key and field names (the value is never echoed).
-func (s *SystemConfigService) recordUpdate(ctx context.Context, actor Actor, key string, value map[string]any) {
+func (s *SystemConfigService) recordUpdate(ctx context.Context, actor authz.Principal, key string, value map[string]any) {
 	fields := make([]string, 0, len(value))
 	for name := range value {
 		fields = append(fields, name)

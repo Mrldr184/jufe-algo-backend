@@ -9,8 +9,6 @@ import (
 	"context"
 
 	privateapi "jufe-algo/api/gen/go/private"
-	"jufe-algo/internal/platform/authz"
-	"jufe-algo/internal/platform/problem"
 	teamapp "jufe-algo/internal/team/app"
 )
 
@@ -23,22 +21,6 @@ type PrivateHandler struct {
 // is read from the request context (authz.FromContext).
 func NewPrivateHandler(service *teamapp.Service) *PrivateHandler {
 	return &PrivateHandler{service: service}
-}
-
-// principalOf returns the caller the platform router resolved for this request.
-func (h *PrivateHandler) principalOf(ctx context.Context) (authz.Principal, error) {
-	return authz.FromContext(ctx)
-}
-
-// actor resolves the caller plus the display name snapshot used by audit rows.
-// The name travels with the principal (resolved once per request by the
-// platform router, username as the fallback), so no extra lookup happens here.
-func (h *PrivateHandler) actor(ctx context.Context) (teamapp.Actor, error) {
-	principal, err := h.principalOf(ctx)
-	if err != nil {
-		return teamapp.Actor{}, err
-	}
-	return teamapp.Actor{Principal: principal, Name: principal.Name, RequestID: problem.TraceID(ctx)}, nil
 }
 
 // privateTeamOperations is the TEAM slice of privateapi.StrictServerInterface.

@@ -33,7 +33,8 @@ func (f fakeTeamRanking) RankTeams(_ context.Context, scopeIDs []string, _ strin
 
 type fixedClock struct{ now time.Time }
 
-func (c fixedClock) Now() time.Time { return c.now }
+func (c fixedClock) Now() time.Time                  { return c.now }
+func (c fixedClock) Since(t time.Time) time.Duration { return c.Now().Sub(t) }
 
 func TestTeamStatistics(t *testing.T) {
 	t.Parallel()

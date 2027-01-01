@@ -3,7 +3,11 @@ package app
 import (
 	"log/slog"
 
+	iamapp "jufe-algo/internal/iam/app"
 	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/clock"
+	"jufe-algo/internal/platform/ids"
+	"jufe-algo/internal/platform/tx"
 )
 
 // Deps are the collaborators module.go injects into the CNT use cases.
@@ -13,13 +17,13 @@ type Deps struct {
 	Messages      MessageRepo
 	Broadcasts    BroadcastRepo
 
-	Identities  IdentityReader
+	Identities  iamapp.UserDirectory
 	ActiveUsers ActiveUsersSource
 	Enqueuer    BroadcastEnqueuer
 
-	Tx    TxRunner
-	Clock Clock
-	IDs   IDs
+	Tx    tx.Runner
+	Clock clock.Clock
+	IDs   ids.Source
 	Audit AuditWriter
 
 	Logger *slog.Logger
@@ -32,13 +36,13 @@ type Service struct {
 	messages      MessageRepo
 	broadcasts    BroadcastRepo
 
-	identities  IdentityReader
+	identities  iamapp.UserDirectory
 	activeUsers ActiveUsersSource
 	enqueuer    BroadcastEnqueuer
 
-	tx    TxRunner
-	clock Clock
-	ids   IDs
+	tx    tx.Runner
+	clock clock.Clock
+	ids   ids.Source
 	audit AuditWriter
 
 	logger *slog.Logger
@@ -59,6 +63,6 @@ func NewService(deps Deps) *Service {
 }
 
 // authorize applies the 《权限与可见性》 policy table; handlers never inspect roles.
-func (s *Service) authorize(actor Actor, action authz.Action) error {
-	return authz.Authorize(actor.Principal(), action, authz.Attrs{})
+func (s *Service) authorize(actor authz.Principal, action authz.Action) error {
+	return authz.Authorize(actor, action, authz.Attrs{})
 }

@@ -33,7 +33,8 @@ import (
 // clock/ids fakes keep the integration test deterministic without extra deps.
 type fixedClock struct{ now time.Time }
 
-func (c fixedClock) Now() time.Time { return c.now }
+func (c fixedClock) Now() time.Time                  { return c.now }
+func (c fixedClock) Since(t time.Time) time.Duration { return c.Now().Sub(t) }
 
 type seqIDs struct{ mu sync.Mutex }
 

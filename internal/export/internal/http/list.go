@@ -13,13 +13,14 @@ import (
 
 	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/export/app"
+	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/httpkit"
 	"jufe-algo/internal/platform/problem"
 )
 
 // GetExportJobs returns one page of the requester's jobs.
 func (h *PrivateHandler) GetExportJobs(ctx context.Context, request requestGetExportJobs) (responseGetExportJobs, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}

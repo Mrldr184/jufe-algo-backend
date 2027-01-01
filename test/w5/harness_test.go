@@ -214,7 +214,7 @@ func newW5Stack(t *testing.T) *w5Stack {
 		NameSyncer: iamModule.NameSync,
 	})
 	ojdataModule := ojdata.New(ojdata.Deps{
-		Pool: pool, Clock: clk, IDs: idGen, TxRunner: database, Logger: logger,
+		Pool: pool, Clock: clk, IDs: idGen, Tx: database, Logger: logger,
 	})
 	teamModule := team.New(team.Deps{
 		Database: database, Clock: clk, IDs: idGen, Audit: auditWriter, Logger: logger,

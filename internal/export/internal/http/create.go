@@ -19,15 +19,20 @@ import (
 	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/export/app"
 	"jufe-algo/internal/export/internal/domain"
+	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/httpapi"
 	"jufe-algo/internal/platform/problem"
 )
 
 // PostExportJob creates one asynchronous export job.
 func (h *PrivateHandler) PostExportJob(ctx context.Context, request requestPostExportJob) (responsePostExportJob, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
+	}
+	userID, err := uuid.Parse(actor.UserID)
+	if err != nil {
+		return nil, problem.ErrUnauthenticated("请先登录。")
 	}
 	in, err := parseCreateInput(request.Body)
 	if err != nil {
@@ -38,7 +43,7 @@ func (h *PrivateHandler) PostExportJob(ctx context.Context, request requestPostE
 		return nil, err
 	}
 	scope := httpapi.IdempotencyScope{
-		UserID: actor.ID, Method: http.MethodPost, Path: exportJobsPath,
+		UserID: userID, Method: http.MethodPost, Path: exportJobsPath,
 		Key: key, Fingerprint: fingerprintOf(in),
 	}
 	outcome, err := h.idempotency.Begin(ctx, scope)

@@ -16,7 +16,8 @@ import (
 
 type overviewClock struct{ now time.Time }
 
-func (c overviewClock) Now() time.Time { return c.now }
+func (c overviewClock) Now() time.Time                  { return c.now }
+func (c overviewClock) Since(t time.Time) time.Duration { return c.Now().Sub(t) }
 
 type overviewUseCase struct {
 	view app.SyncOverviewView

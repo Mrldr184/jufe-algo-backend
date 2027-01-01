@@ -8,17 +8,14 @@ import (
 	"github.com/google/uuid"
 
 	"jufe-algo/internal/culture/internal/domain"
+	iamapp "jufe-algo/internal/iam/app"
 	"jufe-algo/internal/platform/audit"
 	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/clock"
+	"jufe-algo/internal/platform/ids"
 	"jufe-algo/internal/platform/problem"
+	"jufe-algo/internal/platform/tx"
 )
-
-// Actor is the authenticated caller: id, role and display-name snapshot.
-type Actor struct {
-	UserID string
-	Role   authz.Role
-	Name   string
-}
 
 // Service owns every CUL use case. One instance is built by module.New.
 type Service struct {
@@ -26,11 +23,11 @@ type Service struct {
 	interactions InteractionRepo
 	assets       AssetRepo
 	honors       HonorRepo
-	iam          IAMReader
+	iam          iamapp.UserDirectory
 	audit        audit.Writer
-	clock        Clock
-	ids          IDGenerator
-	tx           TxRunner
+	clock        clock.Clock
+	ids          ids.Source
+	tx           tx.Runner
 	uploadDir    string
 	logger       *slog.Logger
 }
@@ -41,11 +38,11 @@ type Deps struct {
 	Interactions InteractionRepo
 	Assets       AssetRepo
 	Honors       HonorRepo
-	IAM          IAMReader
+	IAM          iamapp.UserDirectory
 	Audit        audit.Writer
-	Clock        Clock
-	IDs          IDGenerator
-	Tx           TxRunner
+	Clock        clock.Clock
+	IDs          ids.Source
+	Tx           tx.Runner
 	UploadDir    string
 	Logger       *slog.Logger
 }
@@ -64,7 +61,7 @@ func NewService(deps Deps) *Service {
 }
 
 // isStaff reports the staff surface (assistant/teacher/admin).
-func (s *Service) isStaff(actor Actor) bool {
+func (s *Service) isStaff(actor authz.Principal) bool {
 	switch actor.Role {
 	case authz.RoleAssistant, authz.RoleAdmin, authz.RoleTeacher:
 		return true
@@ -74,8 +71,8 @@ func (s *Service) isStaff(actor Actor) bool {
 }
 
 // can consults the single authz policy table (《权限与可见性》).
-func (s *Service) can(actor Actor, action authz.Action) bool {
-	return authz.Can(authz.Principal{UserID: actor.UserID, Role: actor.Role}, action, authz.Attrs{})
+func (s *Service) can(actor authz.Principal, action authz.Action) bool {
+	return authz.Can(actor, action, authz.Attrs{})
 }
 
 // pendingAudit is one audit row queued until the business transaction commits.
@@ -88,7 +85,7 @@ type pendingAudit struct {
 
 // writeAudits emits best-effort audit rows after the tx (ADR-009). Detail holds
 // ids/field names only, never article bodies.
-func (s *Service) writeAudits(ctx context.Context, actor Actor, entries []pendingAudit) {
+func (s *Service) writeAudits(ctx context.Context, actor authz.Principal, entries []pendingAudit) {
 	for _, entry := range entries {
 		detail := json.RawMessage("{}")
 		if len(entry.Detail) > 0 {
@@ -113,7 +110,7 @@ func (s *Service) writeAudits(ctx context.Context, actor Actor, entries []pendin
 }
 
 // detailFor attaches the caller's like/favorite state to an article.
-func (s *Service) detailFor(ctx context.Context, actor Actor, article domain.Article) (ArticleDetail, error) {
+func (s *Service) detailFor(ctx context.Context, actor authz.Principal, article domain.Article) (ArticleDetail, error) {
 	liked, err := s.interactions.LikeExists(ctx, article.ID, actor.UserID)
 	if err != nil {
 		return ArticleDetail{}, err

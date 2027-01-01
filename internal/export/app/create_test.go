@@ -46,7 +46,7 @@ func TestAuthorizeCreateAssistantScopeIsElectiveOnly(t *testing.T) {
 	classInput := func(target uuid.UUID) domain.CreateInput {
 		return domain.CreateInput{TargetType: domain.TargetClass, TargetID: &target, Format: domain.FormatCSV}
 	}
-	assistant := Actor{ID: assistantID, Role: authz.RoleAssistant}
+	assistant := authz.Principal{UserID: assistantID.String(), Role: authz.RoleAssistant}
 
 	t.Run("own elective class is allowed", func(t *testing.T) {
 		stub := &stubOrg{org: UserOrg{AdminClassID: adminClassID.String(), ElectiveClassID: electiveID.String()}}
@@ -95,7 +95,7 @@ func TestAuthorizeCreateAssistantScopeIsElectiveOnly(t *testing.T) {
 	t.Run("admin and teacher are not restricted", func(t *testing.T) {
 		for _, role := range []authz.Role{authz.RoleAdmin, authz.RoleTeacher} {
 			service := &Service{deps: Deps{}}
-			actor := Actor{ID: uuid.New(), Role: role}
+			actor := authz.Principal{UserID: uuid.NewString(), Role: role}
 			if err := service.authorizeCreate(context.Background(), actor, classInput(adminClassID)); err != nil {
 				t.Fatalf("%s class export = %v, want allowed", role, err)
 			}
@@ -104,7 +104,7 @@ func TestAuthorizeCreateAssistantScopeIsElectiveOnly(t *testing.T) {
 
 	t.Run("student class export is denied", func(t *testing.T) {
 		service := &Service{deps: Deps{}}
-		actor := Actor{ID: uuid.New(), Role: authz.RoleStudent}
+		actor := authz.Principal{UserID: uuid.NewString(), Role: authz.RoleStudent}
 		err := service.authorizeCreate(context.Background(), actor, classInput(adminClassID))
 		if statusOf(err) != 403 {
 			t.Fatalf("student class export = %v, want 403", err)
@@ -129,13 +129,13 @@ func TestAuthorizeCreateTeamTaskIsStaffOnly(t *testing.T) {
 		in := domain.CreateInput{TargetType: target, TargetID: &targetID, Format: domain.FormatCSV}
 		cases := []struct {
 			name   string
-			actor  Actor
+			actor  authz.Principal
 			status int // 0 = allowed
 		}{
-			{"assistant denied", Actor{ID: uuid.New(), Role: authz.RoleAssistant}, 403},
-			{"student denied", Actor{ID: uuid.New(), Role: authz.RoleStudent}, 403},
-			{"admin allowed", Actor{ID: uuid.New(), Role: authz.RoleAdmin}, 0},
-			{"teacher allowed", Actor{ID: uuid.New(), Role: authz.RoleTeacher}, 0},
+			{"assistant denied", authz.Principal{UserID: uuid.NewString(), Role: authz.RoleAssistant}, 403},
+			{"student denied", authz.Principal{UserID: uuid.NewString(), Role: authz.RoleStudent}, 403},
+			{"admin allowed", authz.Principal{UserID: uuid.NewString(), Role: authz.RoleAdmin}, 0},
+			{"teacher allowed", authz.Principal{UserID: uuid.NewString(), Role: authz.RoleTeacher}, 0},
 		}
 		for _, tc := range cases {
 			t.Run(string(target)+"/"+tc.name, func(t *testing.T) {
@@ -151,6 +151,29 @@ func TestAuthorizeCreateTeamTaskIsStaffOnly(t *testing.T) {
 					t.Fatalf("%s %s error = %v, want %d", target, tc.name, err, tc.status)
 				}
 			})
+		}
+	}
+}
+
+// TestMalformedPrincipalRejectedAsUnauthenticated preserves the old HTTP-layer
+// 401 for a non-UUID caller id across every actor-taking use case.
+func TestMalformedPrincipalRejectedAsUnauthenticated(t *testing.T) {
+	service := &Service{deps: Deps{}}
+	ctx := context.Background()
+	bad := authz.Principal{UserID: "not-a-uuid", Role: authz.RoleStudent}
+	calls := []struct {
+		name string
+		call func() error
+	}{
+		{"Create", func() error { _, err := service.Create(ctx, bad, domain.CreateInput{}); return err }},
+		{"Replay", func() error { _, err := service.Replay(ctx, bad, uuid.New()); return err }},
+		{"List", func() error { _, err := service.List(ctx, bad, nil, 20); return err }},
+		{"Get", func() error { _, err := service.Get(ctx, bad, uuid.New()); return err }},
+		{"Download", func() error { _, err := service.Download(ctx, bad, uuid.New()); return err }},
+	}
+	for _, tc := range calls {
+		if err := tc.call(); statusOf(err) != 401 {
+			t.Fatalf("%s error = %v, want 401", tc.name, err)
 		}
 	}
 }

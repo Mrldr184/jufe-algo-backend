@@ -8,8 +8,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/google/uuid"
-
 	"jufe-algo/internal/platform/problem"
 )
 
@@ -100,17 +98,6 @@ type CreateAccount struct {
 	Username string
 	BoundAt  time.Time
 }
-
-// TxRunner runs one unit of work in a transaction (platform/db).
-type TxRunner interface {
-	WithTx(ctx context.Context, fn func(ctx context.Context) error) error
-}
-
-// Clock is the injectable time source.
-type Clock interface{ Now() time.Time }
-
-// IDGenerator mints UUIDv7 ids (platform/ids).
-type IDGenerator interface{ New() (uuid.UUID, error) }
 
 // ErrAccountNotFound hides both "missing" and "not yours" (no existence leak).
 var ErrAccountNotFound = problem.ErrNotFound("绑定不存在。")

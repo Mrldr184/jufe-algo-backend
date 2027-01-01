@@ -71,7 +71,7 @@ func TestExportUserJobEndToEnd(t *testing.T) {
 		t.Fatalf("audit actions = %v", stack.audit.actions())
 	}
 
-	download, err := stack.service.Download(ctx, actor.ID, view.ID)
+	download, err := stack.service.Download(ctx, actor, view.ID)
 	if err != nil {
 		t.Fatalf("download metadata: %v", err)
 	}
@@ -232,7 +232,7 @@ func TestExportClassZipAndAssistantScope(t *testing.T) {
 	if string(done.PackageFormat) != string(domain.PackageZip) {
 		t.Fatalf("package format = %s", done.PackageFormat)
 	}
-	download, err := stack.service.Download(ctx, actor.ID, view.ID)
+	download, err := stack.service.Download(ctx, actor, view.ID)
 	if err != nil {
 		t.Fatalf("download: %v", err)
 	}
@@ -429,7 +429,7 @@ func TestExportCleanupRetentionAndPurge(t *testing.T) {
 	if err := stack.module.Runner.Run(ctx, view.ID.String()); err != nil {
 		t.Fatalf("worker: %v", err)
 	}
-	download, err := stack.service.Download(ctx, actor.ID, view.ID)
+	download, err := stack.service.Download(ctx, actor, view.ID)
 	if err != nil {
 		t.Fatalf("download: %v", err)
 	}
@@ -441,7 +441,7 @@ func TestExportCleanupRetentionAndPurge(t *testing.T) {
 	if err := stack.module.Cleanup.Run(ctx); err != nil {
 		t.Fatalf("cleanup run: %v", err)
 	}
-	if _, err := stack.service.Download(ctx, actor.ID, view.ID); err == nil || problemStatus(err) != 410 {
+	if _, err := stack.service.Download(ctx, actor, view.ID); err == nil || problemStatus(err) != 410 {
 		t.Fatalf("expired download error = %v, want 410", err)
 	}
 	if _, err := os.Stat(stack.artifactPath(t, download.Path)); !os.IsNotExist(err) {
@@ -472,7 +472,7 @@ func TestExportCleanupRetentionAndPurge(t *testing.T) {
 	if err := stack.module.Runner.Run(ctx, purged.ID.String()); err != nil {
 		t.Fatalf("worker for purge: %v", err)
 	}
-	purgedDownload, err := stack.service.Download(ctx, actor.ID, purged.ID)
+	purgedDownload, err := stack.service.Download(ctx, actor, purged.ID)
 	if err != nil {
 		t.Fatalf("download for purge: %v", err)
 	}

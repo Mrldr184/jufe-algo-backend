@@ -17,7 +17,6 @@ import (
 	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/httpapi"
-	"jufe-algo/internal/platform/problem"
 )
 
 // exportJobsPath is the idempotency scope path (contract path, no query string).
@@ -49,23 +48,9 @@ func NewPrivateHandler(service *app.Service, idempotency IdempotencyStore,
 	return &PrivateHandler{service: service, idempotency: idempotency, clock: clk, logger: logger}
 }
 
-// actor returns the caller the platform router resolved for this request. The
-// domain keys users by uuid, so a non-uuid id is simply not a session.
-func (h *PrivateHandler) actor(ctx context.Context) (app.Actor, error) {
-	principal, err := authz.FromContext(ctx)
-	if err != nil {
-		return app.Actor{}, err
-	}
-	id, err := uuid.Parse(principal.UserID)
-	if err != nil {
-		return app.Actor{}, problem.ErrUnauthenticated("请先登录。")
-	}
-	return app.Actor{ID: id, Name: principal.Name, Role: principal.Role}, nil
-}
-
 // GetExportJob returns one owned job (non-owner/missing are both 404).
 func (h *PrivateHandler) GetExportJob(ctx context.Context, request requestGetExportJob) (responseGetExportJob, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}

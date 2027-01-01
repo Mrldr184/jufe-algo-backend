@@ -26,6 +26,9 @@ import (
 	"jufe-algo/internal/ojdata/internal/domain"
 	"jufe-algo/internal/ojkit"
 	"jufe-algo/internal/platform/problem"
+
+	"jufe-algo/internal/platform/clock"
+	"jufe-algo/internal/platform/tx"
 )
 
 // ErrContestNotFound is returned when a contest id or platform key is unknown.
@@ -34,15 +37,15 @@ var ErrContestNotFound = problem.ErrNotFound("比赛不存在。")
 // ContestWriteService upserts contests and participation rows (《数据从哪里来》).
 type ContestWriteService struct {
 	repo  ContestWriteRepo
-	tx    TxRunner
-	clock Clock
+	tx    tx.Runner
+	clock clock.Clock
 }
 
 // ContestWriter is implemented by ContestWriteService.
 var _ ContestWriter = (*ContestWriteService)(nil)
 
 // NewContestWriteService builds the contest write use case.
-func NewContestWriteService(repo ContestWriteRepo, tx TxRunner, clock Clock) *ContestWriteService {
+func NewContestWriteService(repo ContestWriteRepo, tx tx.Runner, clock clock.Clock) *ContestWriteService {
 	return &ContestWriteService{repo: repo, tx: tx, clock: clock}
 }
 

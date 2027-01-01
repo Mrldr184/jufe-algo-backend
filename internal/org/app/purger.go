@@ -10,16 +10,18 @@ import (
 	"context"
 
 	iamapp "jufe-algo/internal/iam/app"
+
+	"jufe-algo/internal/platform/tx"
 )
 
 // Purger removes one user's ORG rows.
 type Purger struct {
-	tx      TxRunner
+	tx      tx.Runner
 	members MembershipRepo
 }
 
 // NewPurger wires the account-deletion purger.
-func NewPurger(tx TxRunner, members MembershipRepo) *Purger {
+func NewPurger(tx tx.Runner, members MembershipRepo) *Purger {
 	return &Purger{tx: tx, members: members}
 }
 

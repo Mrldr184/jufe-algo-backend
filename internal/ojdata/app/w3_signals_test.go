@@ -55,7 +55,8 @@ func (s *countingSink) Sync(ctx context.Context, userID string, signals interfac
 
 type fixedSignalClock struct{ now time.Time }
 
-func (c fixedSignalClock) Now() time.Time { return c.now }
+func (c fixedSignalClock) Now() time.Time                  { return c.now }
+func (c fixedSignalClock) Since(t time.Time) time.Duration { return c.Now().Sub(t) }
 
 func newSignalsService(repo app.SignalRepo) *app.SignalsService {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))

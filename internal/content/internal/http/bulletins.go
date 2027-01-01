@@ -6,12 +6,13 @@ import (
 
 	privateapi "jufe-algo/api/gen/go/private"
 	contentapp "jufe-algo/internal/content/app"
+	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/problem"
 )
 
 // GetBulletins implements GET /api/bulletins (pinned-first keyset page).
 func (h *PrivateHandler) GetBulletins(ctx context.Context, request privateapi.GetBulletinsRequestObject) (privateapi.GetBulletinsResponseObject, error) {
-	if _, err := h.actor(ctx); err != nil {
+	if _, err := authz.FromContext(ctx); err != nil {
 		return nil, err
 	}
 	limit, err := h.limit(request.Params.Limit)
@@ -46,7 +47,7 @@ func (h *PrivateHandler) PostBulletin(ctx context.Context, request privateapi.Po
 	if request.Body == nil {
 		return nil, problem.ErrInvalid("请求体缺失。")
 	}
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +67,7 @@ func (h *PrivateHandler) PostBulletin(ctx context.Context, request privateapi.Po
 
 // GetBulletin implements GET /api/bulletins/{id} (includes content_md).
 func (h *PrivateHandler) GetBulletin(ctx context.Context, request privateapi.GetBulletinRequestObject) (privateapi.GetBulletinResponseObject, error) {
-	if _, err := h.actor(ctx); err != nil {
+	if _, err := authz.FromContext(ctx); err != nil {
 		return nil, err
 	}
 	bulletin, err := h.service.GetBulletin(ctx, request.Id)
@@ -81,7 +82,7 @@ func (h *PrivateHandler) PatchBulletin(ctx context.Context, request privateapi.P
 	if request.Body == nil {
 		return nil, problem.ErrInvalid("请求体缺失。")
 	}
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -96,7 +97,7 @@ func (h *PrivateHandler) PatchBulletin(ctx context.Context, request privateapi.P
 
 // DeleteBulletin implements DELETE /api/bulletins/{id} (physical delete, 204).
 func (h *PrivateHandler) DeleteBulletin(ctx context.Context, request privateapi.DeleteBulletinRequestObject) (privateapi.DeleteBulletinResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}

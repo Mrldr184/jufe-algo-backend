@@ -8,13 +8,13 @@ import (
 )
 
 // KickMember removes one non-leader member (leader/admin only).
-func (s *Service) KickMember(ctx context.Context, actor Actor, teamID, userID string) error {
+func (s *Service) KickMember(ctx context.Context, actor authz.Principal, teamID, userID string) error {
 	err := s.tx.WithTx(ctx, func(txCtx context.Context) error {
 		team, err := s.teams.Lock(txCtx, teamID)
 		if err != nil {
 			return err
 		}
-		if err := authz.Authorize(actor.Principal, authz.TeamReview, authz.Attrs{LeaderID: team.LeaderID}); err != nil {
+		if err := authz.Authorize(actor, authz.TeamReview, authz.Attrs{LeaderID: team.LeaderID}); err != nil {
 			return err
 		}
 		if err := domain.CheckTeamActive(team); err != nil {
@@ -45,7 +45,7 @@ func (s *Service) KickMember(ctx context.Context, actor Actor, teamID, userID st
 	// Both the leader and the administrator path change another user's state, so
 	// both must leave a row. Administrator rows keep admin.team.* (W5-07 ruling).
 	action := "team.member.remove"
-	if actor.Principal.Role == authz.RoleAdmin {
+	if actor.Role == authz.RoleAdmin {
 		action = "admin.team.member.remove"
 	}
 	s.auditWrite(ctx, actor, action, "team", teamID, map[string]any{"teamId": teamID, "userId": userID})
@@ -54,8 +54,8 @@ func (s *Service) KickMember(ctx context.Context, actor Actor, teamID, userID st
 
 // Leave removes the caller from the addressed team; a leader must transfer
 // first (《团队》 #3).
-func (s *Service) Leave(ctx context.Context, actor Actor, teamID string) error {
-	member, found, err := s.members.GetByUser(ctx, actor.Principal.UserID)
+func (s *Service) Leave(ctx context.Context, actor authz.Principal, teamID string) error {
+	member, found, err := s.members.GetByUser(ctx, actor.UserID)
 	if err != nil {
 		return err
 	}
@@ -66,7 +66,7 @@ func (s *Service) Leave(ctx context.Context, actor Actor, teamID string) error {
 		if _, err := s.teams.Lock(txCtx, member.TeamID); err != nil {
 			return err
 		}
-		current, found, err := s.members.Get(txCtx, member.TeamID, actor.Principal.UserID)
+		current, found, err := s.members.Get(txCtx, member.TeamID, actor.UserID)
 		if err != nil {
 			return err
 		}
@@ -82,14 +82,14 @@ func (s *Service) Leave(ctx context.Context, actor Actor, teamID string) error {
 }
 
 // TransferOwnership repoints teams.leader_id and both member roles atomically.
-func (s *Service) TransferOwnership(ctx context.Context, actor Actor, teamID, targetUserID string) (domain.Team, error) {
+func (s *Service) TransferOwnership(ctx context.Context, actor authz.Principal, teamID, targetUserID string) (domain.Team, error) {
 	var out domain.Team
 	err := s.tx.WithTx(ctx, func(txCtx context.Context) error {
 		team, err := s.teams.Lock(txCtx, teamID)
 		if err != nil {
 			return err
 		}
-		if err := authz.Authorize(actor.Principal, authz.TeamReview, authz.Attrs{LeaderID: team.LeaderID}); err != nil {
+		if err := authz.Authorize(actor, authz.TeamReview, authz.Attrs{LeaderID: team.LeaderID}); err != nil {
 			return err
 		}
 		if err := domain.CheckTeamActive(team); err != nil {
@@ -107,7 +107,7 @@ func (s *Service) TransferOwnership(ctx context.Context, actor Actor, teamID, ta
 			}
 			return domain.Unprocessable("转让目标必须是本队成员。")
 		}
-		if err := domain.CheckTransferTarget(actor.Principal.UserID, target); err != nil {
+		if err := domain.CheckTransferTarget(actor.UserID, target); err != nil {
 			return err
 		}
 		if err := domain.CheckAlreadyLeader(target); err != nil {
@@ -128,7 +128,7 @@ func (s *Service) TransferOwnership(ctx context.Context, actor Actor, teamID, ta
 		return domain.Team{}, err
 	}
 	action := "team.owner.transfer"
-	if actor.Principal.Role == authz.RoleAdmin {
+	if actor.Role == authz.RoleAdmin {
 		action = "admin.team.owner.transfer"
 	}
 	s.auditWrite(ctx, actor, action, "team", out.ID, map[string]any{"teamId": out.ID, "leaderId": targetUserID})
@@ -137,7 +137,7 @@ func (s *Service) TransferOwnership(ctx context.Context, actor Actor, teamID, ta
 
 // Disband deletes members, cancels pending applications and flips the status
 // in one transaction after the confirmName check (《团队》 #3).
-func (s *Service) Disband(ctx context.Context, actor Actor, teamID, confirmName string) (domain.Team, error) {
+func (s *Service) Disband(ctx context.Context, actor authz.Principal, teamID, confirmName string) (domain.Team, error) {
 	var out domain.Team
 	var memberCount int64
 	err := s.tx.WithTx(ctx, func(txCtx context.Context) error {
@@ -145,7 +145,7 @@ func (s *Service) Disband(ctx context.Context, actor Actor, teamID, confirmName 
 		if err != nil {
 			return err
 		}
-		if err := authz.Authorize(actor.Principal, authz.TeamReview, authz.Attrs{LeaderID: team.LeaderID}); err != nil {
+		if err := authz.Authorize(actor, authz.TeamReview, authz.Attrs{LeaderID: team.LeaderID}); err != nil {
 			return err
 		}
 		if err := domain.CheckTeamActive(team); err != nil {
@@ -167,7 +167,7 @@ func (s *Service) Disband(ctx context.Context, actor Actor, teamID, confirmName 
 		return domain.Team{}, err
 	}
 	action := "team.disband"
-	if actor.Principal.Role == authz.RoleAdmin {
+	if actor.Role == authz.RoleAdmin {
 		action = "admin.team.disband"
 	}
 	s.auditWrite(ctx, actor, action, "team", teamID,

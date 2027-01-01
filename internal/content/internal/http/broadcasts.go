@@ -13,6 +13,7 @@ import (
 
 	privateapi "jufe-algo/api/gen/go/private"
 	contentapp "jufe-algo/internal/content/app"
+	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/problem"
 )
 
@@ -21,7 +22,7 @@ const broadcastRetryAfterSeconds = 5
 
 // GetBroadcasts implements GET /api/broadcasts (received default, sent for staff).
 func (h *PrivateHandler) GetBroadcasts(ctx context.Context, request privateapi.GetBroadcastsRequestObject) (privateapi.GetBroadcastsResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -71,7 +72,7 @@ func (h *PrivateHandler) PostBroadcast(ctx context.Context, request privateapi.P
 	if request.Body == nil {
 		return nil, problem.ErrInvalid("请求体缺失。")
 	}
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -93,11 +94,11 @@ func (h *PrivateHandler) PostBroadcast(ctx context.Context, request privateapi.P
 
 // PatchBroadcastRead implements PATCH /api/broadcasts/{id}/read (idempotent).
 func (h *PrivateHandler) PatchBroadcastRead(ctx context.Context, request privateapi.PatchBroadcastReadRequestObject) (privateapi.PatchBroadcastReadResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	result, err := h.service.MarkBroadcastRead(ctx, actor.ID, request.Id)
+	result, err := h.service.MarkBroadcastRead(ctx, actor, request.Id)
 	if err != nil {
 		return nil, mapError(err)
 	}

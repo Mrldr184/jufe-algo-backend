@@ -125,7 +125,7 @@ func w3cOpen(t *testing.T, platform string) *w3cEnv {
 
 	ojdataModule := ojdata.New(ojdata.Deps{
 		Pool: database.Pool(), Clock: clock.System{}, IDs: ids.New(clock.System{}),
-		TxRunner: database, Logger: logger,
+		Tx: database, Logger: logger,
 	})
 	ojiModule := oji.New(oji.Deps{
 		DB: database, Logger: logger,

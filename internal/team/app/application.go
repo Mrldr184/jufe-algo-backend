@@ -16,18 +16,19 @@ type ReviewInput struct {
 }
 
 // JoinApplication creates a PENDING application (no invitation, no waitlist).
-func (s *Service) JoinApplication(ctx context.Context, actor Actor, in JoinApplicationInput) (ApplicationView, error) {
-	if err := authz.Authorize(actor.Principal, authz.TeamCreateApply, authz.Attrs{}); err != nil {
+func (s *Service) JoinApplication(ctx context.Context, actor authz.Principal, in JoinApplicationInput) (ApplicationView, error) {
+	if err := authz.Authorize(actor, authz.TeamCreateApply, authz.Attrs{}); err != nil {
 		return ApplicationView{}, err
 	}
 	reason, err := domain.ValidateApplicationReason(in.Reason)
 	if err != nil {
 		return ApplicationView{}, err
 	}
-	id, err := s.ids.NewID()
+	idUUID, err := s.ids.New()
 	if err != nil {
 		return ApplicationView{}, err
 	}
+	id := idUUID.String()
 	var out domain.Application
 	var teamName string
 	err = s.tx.WithTx(ctx, func(txCtx context.Context) error {
@@ -38,7 +39,7 @@ func (s *Service) JoinApplication(ctx context.Context, actor Actor, in JoinAppli
 		if err := domain.CheckTeamActive(team); err != nil {
 			return err
 		}
-		member, found, err := s.members.GetByUser(txCtx, actor.Principal.UserID)
+		member, found, err := s.members.GetByUser(txCtx, actor.UserID)
 		if err != nil {
 			return err
 		}
@@ -57,7 +58,7 @@ func (s *Service) JoinApplication(ctx context.Context, actor Actor, in JoinAppli
 		}
 		teamName = team.Name
 		out, err = s.applications.Create(txCtx, domain.Application{
-			ID: id, TeamID: team.ID, UserID: actor.Principal.UserID,
+			ID: id, TeamID: team.ID, UserID: actor.UserID,
 			Status: domain.ApplicationPending, Reason: reason,
 		})
 		return err
@@ -70,7 +71,7 @@ func (s *Service) JoinApplication(ctx context.Context, actor Actor, in JoinAppli
 
 // ReviewApplication approves/rejects one PENDING application. The teams row is
 // locked before counting members so concurrent approvals cannot exceed capacity.
-func (s *Service) ReviewApplication(ctx context.Context, actor Actor, applicationID string, in ReviewInput) (ApplicationView, error) {
+func (s *Service) ReviewApplication(ctx context.Context, actor authz.Principal, applicationID string, in ReviewInput) (ApplicationView, error) {
 	decision, err := domain.ValidateDecision(in.Decision)
 	if err != nil {
 		return ApplicationView{}, err
@@ -89,7 +90,7 @@ func (s *Service) ReviewApplication(ctx context.Context, actor Actor, applicatio
 		if err != nil {
 			return err
 		}
-		if err := authz.Authorize(actor.Principal, authz.TeamReview, authz.Attrs{LeaderID: team.LeaderID}); err != nil {
+		if err := authz.Authorize(actor, authz.TeamReview, authz.Attrs{LeaderID: team.LeaderID}); err != nil {
 			return err
 		}
 		if err := domain.CheckTeamActive(team); err != nil {
@@ -110,7 +111,7 @@ func (s *Service) ReviewApplication(ctx context.Context, actor Actor, applicatio
 		// overwriting the applicant's reason is forbidden by the W4 ruling.
 		out, err = s.applications.Decide(txCtx, ApplicationDecision{
 			ID: application.ID, Status: decision,
-			ReviewerID: actor.Principal.UserID, At: s.clock.Now(),
+			ReviewerID: actor.UserID, At: s.clock.Now(),
 		})
 		return err
 	})
@@ -144,30 +145,30 @@ func (s *Service) materializeApproval(ctx context.Context, teamID string, applic
 }
 
 // CancelApplication lets the applicant withdraw their own PENDING request.
-func (s *Service) CancelApplication(ctx context.Context, actor Actor, applicationID string) (domain.Application, error) {
+func (s *Service) CancelApplication(ctx context.Context, actor authz.Principal, applicationID string) (domain.Application, error) {
 	current, err := s.applications.Get(ctx, applicationID)
 	if err != nil {
 		return domain.Application{}, err
 	}
-	if current.UserID != actor.Principal.UserID {
+	if current.UserID != actor.UserID {
 		return domain.Application{}, problem.ErrForbidden("只能操作自己的申请。")
 	}
 	if err := domain.CheckPending(current); err != nil {
 		return domain.Application{}, err
 	}
-	return s.applications.Cancel(ctx, current.ID, actor.Principal.UserID, s.clock.Now())
+	return s.applications.Cancel(ctx, current.ID, actor.UserID, s.clock.Now())
 }
 
 // MarkViewed clears the applicant's unread flag and returns the updated row.
-func (s *Service) MarkViewed(ctx context.Context, actor Actor, applicationID string) (ApplicationView, error) {
+func (s *Service) MarkViewed(ctx context.Context, actor authz.Principal, applicationID string) (ApplicationView, error) {
 	current, err := s.applications.Get(ctx, applicationID)
 	if err != nil {
 		return ApplicationView{}, err
 	}
-	if current.UserID != actor.Principal.UserID {
+	if current.UserID != actor.UserID {
 		return ApplicationView{}, problem.ErrForbidden("只能操作自己的申请。")
 	}
-	updated, err := s.applications.MarkViewed(ctx, current.ID, actor.Principal.UserID)
+	updated, err := s.applications.MarkViewed(ctx, current.ID, actor.UserID)
 	if err != nil {
 		return ApplicationView{}, err
 	}
@@ -179,7 +180,7 @@ func (s *Service) MarkViewed(ctx context.Context, actor Actor, applicationID str
 }
 
 // ListApplications returns one keyset page for scope MINE (default) or REVIEW.
-func (s *Service) ListApplications(ctx context.Context, actor Actor, in ListApplicationsInput) (ApplicationPage, error) {
+func (s *Service) ListApplications(ctx context.Context, actor authz.Principal, in ListApplicationsInput) (ApplicationPage, error) {
 	scope, err := applicationScope(in.Scope)
 	if err != nil {
 		return ApplicationPage{}, err
@@ -227,18 +228,18 @@ func (s *Service) ListApplications(ctx context.Context, actor Actor, in ListAppl
 }
 
 // listScopedApplications enforces scope access and runs the narrowed query.
-func (s *Service) listScopedApplications(ctx context.Context, actor Actor, scope string, filter ApplicationFilter) ([]domain.Application, error) {
+func (s *Service) listScopedApplications(ctx context.Context, actor authz.Principal, scope string, filter ApplicationFilter) ([]domain.Application, error) {
 	if scope == "MINE" {
-		filter.UserID = actor.Principal.UserID
+		filter.UserID = actor.UserID
 		return s.applications.ListByUser(ctx, filter)
 	}
-	switch actor.Principal.Role {
+	switch actor.Role {
 	case authz.RoleTeacher:
 		return nil, problem.ErrForbidden("教师只读，不能审批团队申请。")
 	case authz.RoleAdmin:
 		return s.applications.ListAll(ctx, filter)
 	default:
-		member, found, err := s.members.GetByUser(ctx, actor.Principal.UserID)
+		member, found, err := s.members.GetByUser(ctx, actor.UserID)
 		if err != nil {
 			return nil, err
 		}

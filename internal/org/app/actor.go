@@ -8,29 +8,23 @@ import (
 	"github.com/google/uuid"
 
 	"jufe-algo/internal/platform/audit"
+	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/problem"
 )
-
-// Actor is the authenticated operator performing a write.
-type Actor struct {
-	ID        string
-	Name      string
-	Role      string
-	RequestID string
-}
 
 // writeAudit emits one best-effort audit record (ADR-009: never joins the
 // business transaction, never turns success into failure).
-func writeAudit(ctx context.Context, logger *slog.Logger, writer audit.Writer, actor Actor, action, targetType, targetID string, detail any) {
+func writeAudit(ctx context.Context, logger *slog.Logger, writer audit.Writer, actor authz.Principal, action, targetType, targetID string, detail any) {
 	entry := audit.Entry{
 		ActorName:  actor.Name,
-		ActorRole:  actor.Role,
+		ActorRole:  string(actor.Role),
 		Action:     action,
 		TargetType: targetType,
 		TargetID:   targetID,
-		RequestID:  actor.RequestID,
+		RequestID:  problem.TraceID(ctx),
 	}
-	if actor.ID != "" {
-		if id, err := uuid.Parse(actor.ID); err == nil {
+	if actor.UserID != "" {
+		if id, err := uuid.Parse(actor.UserID); err == nil {
 			entry.ActorID = &id
 		}
 	}

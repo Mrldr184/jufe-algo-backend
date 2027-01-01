@@ -9,7 +9,7 @@ import (
 
 // Statistics returns the aggregate completion view; archived tasks read the
 // snapshot (《任务》 #4).
-func (s *Service) Statistics(ctx context.Context, actor Actor, taskID string) (TaskStatistics, error) {
+func (s *Service) Statistics(ctx context.Context, actor authz.Principal, taskID string) (TaskStatistics, error) {
 	task, err := s.tasks.Get(ctx, taskID)
 	if err != nil {
 		return TaskStatistics{}, err
@@ -87,9 +87,9 @@ func displaySnapshotTitle(item domain.SnapshotItem) string {
 
 // authorizeStatistics applies task.stats_export (《权限与可见性》: 助教与管理员同权;
 // 创建者本人恒可读自己的任务统计).
-func (s *Service) authorizeStatistics(actor Actor, task domain.Task) error {
-	if actor.ID == task.CreatorID {
+func (s *Service) authorizeStatistics(actor authz.Principal, task domain.Task) error {
+	if actor.UserID == task.CreatorID {
 		return nil
 	}
-	return authz.Authorize(actor.principal(), authz.TaskStatsExport, authz.Attrs{})
+	return authz.Authorize(actor, authz.TaskStatsExport, authz.Attrs{})
 }

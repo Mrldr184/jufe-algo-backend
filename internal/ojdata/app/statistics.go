@@ -15,6 +15,8 @@ import (
 
 	"jufe-algo/internal/ojdata/internal/domain"
 	"jufe-algo/internal/platform/problem"
+
+	"jufe-algo/internal/platform/clock"
 )
 
 // StatisticsService serves the personal statistics endpoints.
@@ -27,7 +29,7 @@ type StatisticsService struct {
 // NewStatisticsService builds the statistics use case (now is injectable). bound
 // supplies the binding relation behind PlatformRow.Bound; a nil source (tests
 // that do not exercise /statistics/platforms) reports no bound platform.
-func NewStatisticsService(repo ReadRepo, clock Clock, bound BoundPlatformSource) *StatisticsService {
+func NewStatisticsService(repo ReadRepo, clock clock.Clock, bound BoundPlatformSource) *StatisticsService {
 	return &StatisticsService{repo: repo, bound: bound, now: clock.Now}
 }
 

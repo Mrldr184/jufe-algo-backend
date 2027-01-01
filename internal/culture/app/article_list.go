@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"jufe-algo/internal/culture/internal/domain"
+
+	"jufe-algo/internal/platform/authz"
 )
 
 // ListArticlesQuery is the decoded list request (cursor parts are transport-owned).
@@ -26,7 +28,7 @@ type ListArticlesQuery struct {
 //
 // Students may only read PUBLISHED (403 otherwise); staff can query any listable
 // status. HONOR is rejected with 400 because it never appears in this list.
-func (s *Service) ListArticles(ctx context.Context, actor Actor, query ListArticlesQuery) (ArticlePage, error) {
+func (s *Service) ListArticles(ctx context.Context, actor authz.Principal, query ListArticlesQuery) (ArticlePage, error) {
 	status, err := domain.ValidateListStatus(query.Status)
 	if err != nil {
 		return ArticlePage{}, AsProblem(err)
@@ -64,7 +66,7 @@ func (s *Service) ListArticles(ctx context.Context, actor Actor, query ListArtic
 
 // viewerID maps the favorited filter to the repo's viewer: "" (no filter) or the
 // caller id whose favorites narrow the published list.
-func viewerID(actor Actor, favorited string) string {
+func viewerID(actor authz.Principal, favorited string) string {
 	if favorited == domain.FavoriteMe {
 		return actor.UserID
 	}

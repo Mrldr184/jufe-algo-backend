@@ -16,6 +16,7 @@ import (
 	"jufe-algo/internal/platform/audit"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/db"
+	"jufe-algo/internal/platform/ids"
 )
 
 // Deps are the collaborators cmd/server injects.
@@ -25,7 +26,7 @@ type Deps struct {
 	// Clock drives cursor expiry and is the time seam for tests.
 	Clock clock.Clock
 	// IDs mints operation_logs UUIDv7 ids (platform/ids in production).
-	IDs admapp.IDGenerator
+	IDs ids.Source
 	// Audit is the writer config updates use; nil falls back to the module's
 	// own writer (tests) so a forgotten injection cannot silently drop audits.
 	Audit audit.Writer

@@ -13,6 +13,8 @@ import (
 
 	"jufe-algo/internal/ojdata/internal/achievement"
 	"jufe-algo/internal/ojdata/internal/domain"
+
+	"jufe-algo/internal/platform/clock"
 )
 
 // SignalUser is the eligible-user projection read-time progress needs.
@@ -36,11 +38,11 @@ type AchievementProgressRepo interface {
 // AchievementProgressService computes badge progress while reading.
 type AchievementProgressService struct {
 	repo  AchievementProgressRepo
-	clock Clock
+	clock clock.Clock
 }
 
 // NewAchievementProgressService wires the read-time progress computer.
-func NewAchievementProgressService(repo AchievementProgressRepo, clock Clock) *AchievementProgressService {
+func NewAchievementProgressService(repo AchievementProgressRepo, clock clock.Clock) *AchievementProgressService {
 	return &AchievementProgressService{repo: repo, clock: clock}
 }
 

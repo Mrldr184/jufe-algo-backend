@@ -92,7 +92,7 @@ func newExportStack(t *testing.T) *exportStack {
 		Registrar: iamModule.Registration,
 	})
 	ojdataModule := ojdata.New(ojdata.Deps{
-		Pool: pool, Clock: clk, IDs: idGen, TxRunner: database,
+		Pool: pool, Clock: clk, IDs: idGen, Tx: database,
 	})
 	enqueuer := &fakeEnqueuer{}
 	exportDir := t.TempDir()

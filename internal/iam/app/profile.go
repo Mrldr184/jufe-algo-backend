@@ -8,7 +8,9 @@ import (
 	"log/slog"
 
 	"jufe-algo/internal/platform/audit"
+	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/problem"
+	"jufe-algo/internal/platform/tx"
 
 	"jufe-algo/internal/iam/internal/domain"
 )
@@ -27,8 +29,8 @@ type ProfileService struct {
 	writer UserWriter
 	verify PasswordVerifier
 	hasher PasswordHasher
-	tx     TxRunner
-	clock  Clock
+	tx     tx.Runner
+	clock  clock.Clock
 	audit  audit.Writer
 	logger *slog.Logger
 	// stamp keeps THIS session valid across a password change (nil disables).
@@ -38,7 +40,7 @@ type ProfileService struct {
 // NewProfileService builds the profile use case. verify nil means Argon2id
 // comparison (tests inject a cheap fake).
 func NewProfileService(users UserLookup, writer UserWriter, verify PasswordVerifier,
-	hasher PasswordHasher, tx TxRunner, clk Clock, auditWriter audit.Writer,
+	hasher PasswordHasher, tx tx.Runner, clk clock.Clock, auditWriter audit.Writer,
 	stamp SessionVersionStamper, logger *slog.Logger) *ProfileService {
 	if verify == nil {
 		verify = Argon2idVerifier

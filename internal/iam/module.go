@@ -13,7 +13,9 @@ import (
 	iamhttp "jufe-algo/internal/iam/internal/http"
 	"jufe-algo/internal/iam/internal/repo"
 	"jufe-algo/internal/platform/audit"
+	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/db"
+	"jufe-algo/internal/platform/ids"
 	"jufe-algo/internal/platform/session"
 )
 
@@ -29,8 +31,8 @@ type Deps struct {
 	RequestErrorHandler func(http.ResponseWriter, *http.Request, error)
 
 	// Use-case collaborators (all injected, never package-level).
-	IDs         app.IDGenerator
-	Clock       app.Clock
+	IDs         ids.Source
+	Clock       clock.Clock
 	Audit       audit.Writer
 	Config      app.ConfigReader // teacher invite code lives in ops.system_configs
 	Purgers     app.Purgers      // per-domain DB-only deleters (production wires all eight)

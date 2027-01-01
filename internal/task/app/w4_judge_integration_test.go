@@ -26,12 +26,12 @@ import (
 func w4CountPtr(v int) *int { return &v }
 
 // myProgressOf loads the caller's own progress view (detail projection).
-func myProgressOf(t *testing.T, stack *taskStack, actor taskapp.Actor, taskID string) *taskapp.UserProgress {
+func myProgressOf(t *testing.T, stack *taskStack, actor authz.Principal, taskID string) *taskapp.UserProgress {
 	t.Helper()
 	detail, err := stack.Service.Get(context.Background(), actor, taskID)
 	requireNoError(t, err, "detail for progress")
 	if detail.MyProgress == nil {
-		t.Fatalf("caller %s is not a member of task %s", actor.ID, taskID)
+		t.Fatalf("caller %s is not a member of task %s", actor.UserID, taskID)
 	}
 	return detail.MyProgress
 }

@@ -30,7 +30,8 @@ import (
 
 type mutableContestClock struct{ now time.Time }
 
-func (c *mutableContestClock) Now() time.Time { return c.now }
+func (c *mutableContestClock) Now() time.Time                  { return c.now }
+func (c *mutableContestClock) Since(t time.Time) time.Duration { return c.Now().Sub(t) }
 
 type contestWriteStack struct {
 	service *app.ContestWriteService

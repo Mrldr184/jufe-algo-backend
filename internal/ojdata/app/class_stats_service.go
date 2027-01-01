@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"jufe-algo/internal/platform/problem"
+
+	"jufe-algo/internal/platform/clock"
 )
 
 // DailyActivity is one Shanghai day of class activity.
@@ -73,11 +75,11 @@ type ClassStatisticsService struct {
 	ranking ClassRanking
 	teams   ClassTeamRanking
 	repo    ClassStatsRepo
-	clock   Clock
+	clock   clock.Clock
 }
 
 // NewClassStatisticsService wires the class statistics service.
-func NewClassStatisticsService(classes ClassMemberSource, ranking ClassRanking, teams ClassTeamRanking, repo ClassStatsRepo, clock Clock) *ClassStatisticsService {
+func NewClassStatisticsService(classes ClassMemberSource, ranking ClassRanking, teams ClassTeamRanking, repo ClassStatsRepo, clock clock.Clock) *ClassStatisticsService {
 	return &ClassStatisticsService{classes: classes, ranking: ranking, teams: teams, repo: repo, clock: clock}
 }
 

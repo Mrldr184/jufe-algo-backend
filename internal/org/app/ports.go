@@ -12,13 +12,6 @@ import (
 	"jufe-algo/internal/org/internal/domain"
 )
 
-// TxRunner runs fn inside one PostgreSQL transaction.
-// Implemented by *platform/db.DB; the ctx passed to fn carries the tx so every
-// repository call (and IAM's Registrar, via platform/db.Querier) joins it.
-type TxRunner interface {
-	WithTx(ctx context.Context, fn func(ctx context.Context) error) error
-}
-
 // ClassRepo persists org.classes.
 type ClassRepo interface {
 	Create(ctx context.Context, class domain.Class) (domain.Class, error)
@@ -144,11 +137,6 @@ type RosterImportRepo interface {
 // structurally identical struct that can drift (same lesson as the student-number
 // rule). Visibility per 《权限与可见性》 lives in IAM's projection: no student_id.
 type UserSummary = iamapp.UserSummary
-
-// UserReader loads user summaries by id (implemented by IAM).
-type UserReader interface {
-	GetUsersByIDs(ctx context.Context, userIDs []string) ([]UserSummary, error)
-}
 
 // IAMReader is IAM's cross-domain read port (student ids -> user ids).
 type IAMReader interface {

@@ -15,9 +15,11 @@ import (
 	"jufe-algo/internal/culture/internal/repo"
 	culturerepo "jufe-algo/internal/culture/internal/repo/db"
 	"jufe-algo/internal/culture/worker"
+	iamapp "jufe-algo/internal/iam/app"
 	"jufe-algo/internal/platform/audit"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/db"
+	"jufe-algo/internal/platform/ids"
 )
 
 // Deps are the collaborators cmd/server injects.
@@ -27,11 +29,11 @@ type Deps struct {
 	// Clock is the injectable time source (published_at stamps).
 	Clock clock.Clock
 	// IDs mints UUIDv7 ids for articles/assets/honors.
-	IDs app.IDGenerator
+	IDs ids.Source
 	// Audit is the ADM audit writer (nil tolerated; writes are best-effort).
 	Audit audit.Writer
 	// IAMReader resolves author_name snapshots and honor member names.
-	IAMReader app.IAMReader
+	IAMReader iamapp.UserDirectory
 	// UploadDir is the flat culture image directory (UPLOAD_DIR).
 	UploadDir string
 	// AssetGC carries the orphan-asset sweep policy (zero values use the defaults).

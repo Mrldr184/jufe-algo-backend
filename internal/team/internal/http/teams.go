@@ -6,11 +6,13 @@ import (
 	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/platform/problem"
 	teamapp "jufe-algo/internal/team/app"
+
+	"jufe-algo/internal/platform/authz"
 )
 
 // GetTeams implements GET /api/teams (keyset, keyword/status filters).
 func (h *PrivateHandler) GetTeams(ctx context.Context, request privateapi.GetTeamsRequestObject) (privateapi.GetTeamsResponseObject, error) {
-	principal, err := h.principalOf(ctx)
+	principal, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -28,7 +30,7 @@ func (h *PrivateHandler) GetTeams(ctx context.Context, request privateapi.GetTea
 	if request.Params.Cursor != nil {
 		input.Cursor = *request.Params.Cursor
 	}
-	page, err := h.service.ListTeams(ctx, teamapp.Actor{Principal: principal}, input)
+	page, err := h.service.ListTeams(ctx, principal, input)
 	if err != nil {
 		return nil, mapError(err)
 	}
@@ -52,7 +54,7 @@ func (h *PrivateHandler) GetTeams(ctx context.Context, request privateapi.GetTea
 
 // PostTeam implements POST /api/teams (201 + Location).
 func (h *PrivateHandler) PostTeam(ctx context.Context, request privateapi.PostTeamRequestObject) (privateapi.PostTeamResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -77,11 +79,11 @@ func (h *PrivateHandler) PostTeam(ctx context.Context, request privateapi.PostTe
 
 // GetTeam implements GET /api/teams/{id}.
 func (h *PrivateHandler) GetTeam(ctx context.Context, request privateapi.GetTeamRequestObject) (privateapi.GetTeamResponseObject, error) {
-	principal, err := h.principalOf(ctx)
+	principal, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	view, err := h.teamView(ctx, teamapp.Actor{Principal: principal}, request.Id.String())
+	view, err := h.teamView(ctx, principal, request.Id.String())
 	if err != nil {
 		return nil, err
 	}
@@ -90,7 +92,7 @@ func (h *PrivateHandler) GetTeam(ctx context.Context, request privateapi.GetTeam
 
 // PatchTeam implements PATCH /api/teams/{id} (leader/admin).
 func (h *PrivateHandler) PatchTeam(ctx context.Context, request privateapi.PatchTeamRequestObject) (privateapi.PatchTeamResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -111,7 +113,7 @@ func (h *PrivateHandler) PatchTeam(ctx context.Context, request privateapi.Patch
 
 // PostTeamDisband implements POST /api/teams/{id}/disband (confirm_name).
 func (h *PrivateHandler) PostTeamDisband(ctx context.Context, request privateapi.PostTeamDisbandRequestObject) (privateapi.PostTeamDisbandResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -130,11 +132,11 @@ func (h *PrivateHandler) PostTeamDisband(ctx context.Context, request privateapi
 
 // GetTeamMembers implements GET /api/teams/{id}/members.
 func (h *PrivateHandler) GetTeamMembers(ctx context.Context, request privateapi.GetTeamMembersRequestObject) (privateapi.GetTeamMembersResponseObject, error) {
-	principal, err := h.principalOf(ctx)
+	principal, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	detail, err := h.service.GetTeam(ctx, teamapp.Actor{Principal: principal}, request.Id.String())
+	detail, err := h.service.GetTeam(ctx, principal, request.Id.String())
 	if err != nil {
 		return nil, mapError(err)
 	}
@@ -147,7 +149,7 @@ func (h *PrivateHandler) GetTeamMembers(ctx context.Context, request privateapi.
 
 // DeleteTeamMember implements DELETE /api/teams/{id}/members/{userId}.
 func (h *PrivateHandler) DeleteTeamMember(ctx context.Context, request privateapi.DeleteTeamMemberRequestObject) (privateapi.DeleteTeamMemberResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -159,7 +161,7 @@ func (h *PrivateHandler) DeleteTeamMember(ctx context.Context, request privateap
 
 // PostTeamLeave implements POST /api/teams/{id}/leave.
 func (h *PrivateHandler) PostTeamLeave(ctx context.Context, request privateapi.PostTeamLeaveRequestObject) (privateapi.PostTeamLeaveResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -171,7 +173,7 @@ func (h *PrivateHandler) PostTeamLeave(ctx context.Context, request privateapi.P
 
 // PostTeamOwnershipTransfer implements POST /api/team-ownership-transfers.
 func (h *PrivateHandler) PostTeamOwnershipTransfer(ctx context.Context, request privateapi.PostTeamOwnershipTransferRequestObject) (privateapi.PostTeamOwnershipTransferResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -190,7 +192,7 @@ func (h *PrivateHandler) PostTeamOwnershipTransfer(ctx context.Context, request 
 }
 
 // teamView loads and maps one team projection.
-func (h *PrivateHandler) teamView(ctx context.Context, actor teamapp.Actor, teamID string) (privateapi.Team, error) {
+func (h *PrivateHandler) teamView(ctx context.Context, actor authz.Principal, teamID string) (privateapi.Team, error) {
 	detail, err := h.service.GetTeam(ctx, actor, teamID)
 	if err != nil {
 		return privateapi.Team{}, mapError(err)

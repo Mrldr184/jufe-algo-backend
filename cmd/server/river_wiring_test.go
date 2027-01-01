@@ -268,8 +268,9 @@ func TestWorkersFailLoudlyWithoutRunner(t *testing.T) {
 // fixedWiringClock is the injected clock the worker must pass to the sweeper.
 type fixedWiringClock struct{ now time.Time }
 
-// Now implements app.Clock.
-func (c fixedWiringClock) Now() time.Time { return c.now }
+// Now implements clock.Clock.
+func (c fixedWiringClock) Now() time.Time                  { return c.now }
+func (c fixedWiringClock) Since(t time.Time) time.Duration { return c.Now().Sub(t) }
 
 // fakeExpireRunner records sync-job expiry sweeps.
 type fakeExpireRunner struct {

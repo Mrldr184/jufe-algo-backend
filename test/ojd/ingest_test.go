@@ -9,8 +9,11 @@ package ojd_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 
 	"jufe-algo/internal/ojdata/app"
 )
@@ -53,11 +56,15 @@ func (immediateTx) WithTx(ctx context.Context, fn func(context.Context) error) e
 
 type fixedClock struct{ now time.Time }
 
-func (c fixedClock) Now() time.Time { return c.now }
+func (c fixedClock) Now() time.Time                  { return c.now }
+func (c fixedClock) Since(t time.Time) time.Duration { return c.Now().Sub(t) }
 
 type seqIDs struct{ n int }
 
-func (s *seqIDs) NewID() (string, error) { s.n++; return "id-" + string(rune('0'+s.n)), nil }
+func (s *seqIDs) New() (uuid.UUID, error) {
+	s.n++
+	return uuid.MustParse(fmt.Sprintf("0192f0c4-7a3b-7c4d-8e9f-%012x", s.n)), nil
+}
 
 // newIngest builds the service under test.
 func newIngest(repo app.IngestRepo) *app.IngestService {

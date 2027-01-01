@@ -30,18 +30,12 @@ func NewMatrixHandler(matrix MatrixUseCase) *MatrixHandler {
 	return &MatrixHandler{matrix: matrix}
 }
 
-// principal returns the caller the platform router resolved for this request (same
-// seam as the other OJI handlers).
-func (h *MatrixHandler) principal(ctx context.Context) (authz.Principal, error) {
-	return authz.FromContext(ctx)
-}
-
 // GetContestMatrix returns the site matrix plus the official ranks. External
 // failures are already degraded by the use case (200 + false/null); only real
 // errors (401/404/500) leave this handler.
 func (h *MatrixHandler) GetContestMatrix(ctx context.Context,
 	request privateapi.GetContestMatrixRequestObject) (privateapi.GetContestMatrixResponseObject, error) {
-	actor, err := h.principal(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}

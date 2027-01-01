@@ -7,6 +7,8 @@ import (
 
 	"jufe-algo/internal/platform/problem"
 	"jufe-algo/internal/task/internal/domain"
+
+	"jufe-algo/internal/platform/authz"
 )
 
 // userName resolves one display name (best effort: an empty name is rendered).
@@ -24,7 +26,7 @@ func (s *Service) userName(ctx context.Context, userID string) string {
 
 // Progress returns the member progress matrix (contract TaskProgress).
 // ACTIVE tasks are resolved and judged live; ARCHIVED tasks read the snapshot.
-func (s *Service) Progress(ctx context.Context, actor Actor, taskID string) (TaskProgressView, error) {
+func (s *Service) Progress(ctx context.Context, actor authz.Principal, taskID string) (TaskProgressView, error) {
 	task, err := s.tasks.Get(ctx, taskID)
 	if err != nil {
 		return TaskProgressView{}, err
@@ -61,7 +63,7 @@ func (s *Service) Progress(ctx context.Context, actor Actor, taskID string) (Tas
 }
 
 // archivedProgress renders the frozen matrix (from_snapshot=true).
-func (s *Service) archivedProgress(ctx context.Context, actor Actor, taskID string) (TaskProgressView, error) {
+func (s *Service) archivedProgress(ctx context.Context, actor authz.Principal, taskID string) (TaskProgressView, error) {
 	snapshot, err := s.archivedSnapshot(ctx, taskID)
 	if err != nil {
 		return TaskProgressView{}, err
@@ -79,8 +81,8 @@ func (s *Service) archivedProgress(ctx context.Context, actor Actor, taskID stri
 // fillStudentIDs attaches student numbers only for staff callers, in one batch
 // over every row. Archived snapshots stay frozen: the number is read from the
 // current account by the snapshot's user ids (deleted accounts simply stay nil).
-func (s *Service) fillStudentIDs(ctx context.Context, actor Actor, rows []MemberProgress) error {
-	if !actor.isStaff() || len(rows) == 0 {
+func (s *Service) fillStudentIDs(ctx context.Context, actor authz.Principal, rows []MemberProgress) error {
+	if !isStaff(actor) || len(rows) == 0 {
 		return nil
 	}
 	if s.studentIDs == nil {

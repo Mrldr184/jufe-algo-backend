@@ -13,6 +13,10 @@ import (
 
 	"jufe-algo/internal/oji/internal/domain"
 	"jufe-algo/internal/platform/problem"
+
+	"jufe-algo/internal/platform/clock"
+	"jufe-algo/internal/platform/ids"
+	"jufe-algo/internal/platform/tx"
 )
 
 // PluginSyncService owns the plugin sync session/runs/pages state machine.
@@ -20,14 +24,14 @@ type PluginSyncService struct {
 	store  PluginSyncStore
 	auth   PluginSyncAuthLookup
 	ingest PluginSyncPageIngest
-	tx     TxRunner
-	clock  Clock
-	ids    IDGenerator
+	tx     tx.Runner
+	clock  clock.Clock
+	ids    ids.Source
 }
 
 // NewPluginSyncService builds the service from narrow ports.
 func NewPluginSyncService(store PluginSyncStore, auth PluginSyncAuthLookup, ingest PluginSyncPageIngest,
-	tx TxRunner, clock Clock, ids IDGenerator) *PluginSyncService {
+	tx tx.Runner, clock clock.Clock, ids ids.Source) *PluginSyncService {
 	return &PluginSyncService{store: store, auth: auth, ingest: ingest, tx: tx, clock: clock, ids: ids}
 }
 
