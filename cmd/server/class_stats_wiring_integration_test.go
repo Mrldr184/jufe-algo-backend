@@ -23,6 +23,7 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	privateapi "jufe-algo/api/gen/go/private"
+	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/db"
 	"jufe-algo/internal/platform/session"
 	"jufe-algo/test/testutil"
@@ -46,8 +47,10 @@ func TestIntegrationClassStatisticsWiringReturns200(t *testing.T) {
 	t.Cleanup(database.Close)
 
 	classID, userID := seedWiringClass(t, ctx, database)
+	// newDomains 需要会话管理器作为组合根依赖；本用例不走会话中间件。
 	sessions := session.NewManager(memstore.New(), session.Options{})
-	authCtx := loginAs(t, sessions, userID)
+	// 私有 handler 读取平台路由器每请求解析的 Principal；直接调用时须注入同角色调用者。
+	authCtx := testutil.PrincipalContext(ctx, authz.Principal{UserID: userID.String(), Role: authz.RoleStudent})
 
 	modules := newDomains(database, logger, sessions)
 	response, err := modules.ojdata.ClassStats.GetClassStatistics(authCtx,
@@ -89,25 +92,4 @@ func seedWiringClass(t *testing.T, ctx context.Context, database *db.DB) (uuid.U
 		}
 	}
 	return classID, userID
-}
-
-// loginAs stamps a session context for userID (Load/Commit without HTTP middleware).
-func loginAs(t *testing.T, sessions *session.Manager, userID uuid.UUID) context.Context {
-	t.Helper()
-	base, err := sessions.Load(context.Background(), "")
-	if err != nil {
-		t.Fatalf("load session: %v", err)
-	}
-	if _, err := sessions.Login(base, userID.String(), 1, false); err != nil {
-		t.Fatalf("login: %v", err)
-	}
-	token, _, err := sessions.Commit(base)
-	if err != nil {
-		t.Fatalf("commit session: %v", err)
-	}
-	authCtx, err := sessions.Load(context.Background(), token)
-	if err != nil {
-		t.Fatalf("reload session: %v", err)
-	}
-	return authCtx
 }
