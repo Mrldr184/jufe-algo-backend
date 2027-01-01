@@ -16,6 +16,9 @@ func testLogger() *slog.Logger {
 // recordingWriter keeps the short local name for the shared recorder.
 type recordingWriter = testutil.RecordingAuditWriter
 
+// assertProblem asserts the boundary status of a problem error.
+var assertProblem = testutil.RequireProblemStatus
+
 // fakeUserDir is the in-memory IAM read port used by config/oplog enrichment tests.
 type fakeUserDir struct {
 	summaries   map[string]UserSummary

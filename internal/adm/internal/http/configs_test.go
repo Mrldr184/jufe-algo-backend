@@ -60,39 +60,68 @@ func TestGetSystemConfigAdmin(t *testing.T) {
 	}
 }
 
-func TestGetSystemConfigNotFound(t *testing.T) {
-	fx, ctx := newAdminFixture()
-	_, err := fx.handler.GetSystemConfig(ctx, privateapi.GetSystemConfigRequestObject{Key: "missing.key"})
-	requireProblemStatus(t, err, 404)
-}
-
-func TestGetSystemConfigInvalidKey(t *testing.T) {
-	fx, ctx := newAdminFixture()
-	_, err := fx.handler.GetSystemConfig(ctx, privateapi.GetSystemConfigRequestObject{Key: "Bad Key"})
-	requireProblemStatus(t, err, 400)
-}
-
-func TestGetSystemConfigRequiresAdminBeforeExistence(t *testing.T) {
-	for _, key := range []string{"register.invite_code.teacher", "missing.key"} {
-		t.Run(key, func(t *testing.T) {
-			fx := newFixture(uuid.NewString(), "TEACHER")
-			fx.configs.rows["register.invite_code.teacher"] = admapp.SystemConfig{Key: key}
-			_, err := fx.handler.GetSystemConfig(fx.ctx, privateapi.GetSystemConfigRequestObject{Key: key})
-			requireProblemStatus(t, err, 403)
+func TestSystemConfigBadRequests(t *testing.T) {
+	body := privateapi.SystemConfigPatchRequest{Value: map[string]any{"a": 1}}
+	tests := []struct {
+		name string
+		call func(fx *fixture, ctx context.Context) error
+		want int
+	}{
+		{"get missing key", func(fx *fixture, ctx context.Context) error {
+			_, err := fx.handler.GetSystemConfig(ctx, privateapi.GetSystemConfigRequestObject{Key: "missing.key"})
+			return err
+		}, 404},
+		{"get invalid key", func(fx *fixture, ctx context.Context) error {
+			_, err := fx.handler.GetSystemConfig(ctx, privateapi.GetSystemConfigRequestObject{Key: "Bad Key"})
+			return err
+		}, 400},
+		{"patch missing body", func(fx *fixture, ctx context.Context) error {
+			_, err := fx.handler.PatchSystemConfig(ctx, privateapi.PatchSystemConfigRequestObject{Key: "register.invite_code.teacher"})
+			return err
+		}, 400},
+		{"patch invalid key", func(fx *fixture, ctx context.Context) error {
+			_, err := fx.handler.PatchSystemConfig(ctx, privateapi.PatchSystemConfigRequestObject{Key: "Bad Key", Body: &body})
+			return err
+		}, 400},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			fx, ctx := newAdminFixture()
+			requireProblemStatus(t, tc.call(fx, ctx), tc.want)
 		})
 	}
 }
 
-func TestGetSystemConfigsRequiresAdmin(t *testing.T) {
-	fx := newFixture(uuid.NewString(), "ASSISTANT")
-	_, err := fx.handler.GetSystemConfigs(fx.ctx, privateapi.GetSystemConfigsRequestObject{})
-	requireProblemStatus(t, err, 403)
-}
-
-func TestGetSystemConfigsRequiresSession(t *testing.T) {
-	fx := newFixture("", "")
-	_, err := fx.handler.GetSystemConfigs(context.Background(), privateapi.GetSystemConfigsRequestObject{})
-	requireProblemStatus(t, err, 401)
+func TestSystemConfigPermissions(t *testing.T) {
+	t.Run("teacher cannot read existing or missing key", func(t *testing.T) {
+		for _, key := range []string{"register.invite_code.teacher", "missing.key"} {
+			fx := newFixture(uuid.NewString(), "TEACHER")
+			fx.configs.rows["register.invite_code.teacher"] = admapp.SystemConfig{Key: key}
+			_, err := fx.handler.GetSystemConfig(fx.ctx, privateapi.GetSystemConfigRequestObject{Key: key})
+			requireProblemStatus(t, err, 403)
+		}
+	})
+	t.Run("assistant cannot list", func(t *testing.T) {
+		fx := newFixture(uuid.NewString(), "ASSISTANT")
+		_, err := fx.handler.GetSystemConfigs(fx.ctx, privateapi.GetSystemConfigsRequestObject{})
+		requireProblemStatus(t, err, 403)
+	})
+	t.Run("anonymous list is 401", func(t *testing.T) {
+		fx := newFixture("", "")
+		_, err := fx.handler.GetSystemConfigs(context.Background(), privateapi.GetSystemConfigsRequestObject{})
+		requireProblemStatus(t, err, 401)
+	})
+	t.Run("student cannot patch", func(t *testing.T) {
+		fx := newFixture(uuid.NewString(), "STUDENT")
+		body := privateapi.SystemConfigPatchRequest{Value: map[string]any{"a": 1}}
+		_, err := fx.handler.PatchSystemConfig(fx.ctx, privateapi.PatchSystemConfigRequestObject{
+			Key: "register.invite_code.teacher", Body: &body,
+		})
+		requireProblemStatus(t, err, 403)
+		if len(fx.configs.upserts) != 0 || len(fx.audit.Entries()) != 0 {
+			t.Fatal("forbidden write touched the repo or audit")
+		}
+	})
 }
 
 func TestPatchSystemConfigWritesAuditWithoutValue(t *testing.T) {
@@ -184,33 +213,6 @@ func TestSystemConfigIdentityFieldsInResponses(t *testing.T) {
 	if config.UpdatedByName == nil || *config.UpdatedByName != "修改者甲" ||
 		config.UpdatedByUsername == nil || *config.UpdatedByUsername != "updater_u" {
 		t.Fatalf("detail identity = %v/%v, want 修改者甲/updater_u", config.UpdatedByName, config.UpdatedByUsername)
-	}
-}
-
-func TestPatchSystemConfigMissingBody(t *testing.T) {
-	fx, ctx := newAdminFixture()
-	_, err := fx.handler.PatchSystemConfig(ctx, privateapi.PatchSystemConfigRequestObject{
-		Key: "register.invite_code.teacher",
-	})
-	requireProblemStatus(t, err, 400)
-}
-
-func TestPatchSystemConfigInvalidKey(t *testing.T) {
-	fx, ctx := newAdminFixture()
-	body := privateapi.SystemConfigPatchRequest{Value: map[string]any{"a": 1}}
-	_, err := fx.handler.PatchSystemConfig(ctx, privateapi.PatchSystemConfigRequestObject{Key: "Bad Key", Body: &body})
-	requireProblemStatus(t, err, 400)
-}
-
-func TestPatchSystemConfigRequiresAdmin(t *testing.T) {
-	fx := newFixture(uuid.NewString(), "STUDENT")
-	body := privateapi.SystemConfigPatchRequest{Value: map[string]any{"a": 1}}
-	_, err := fx.handler.PatchSystemConfig(fx.ctx, privateapi.PatchSystemConfigRequestObject{
-		Key: "register.invite_code.teacher", Body: &body,
-	})
-	requireProblemStatus(t, err, 403)
-	if len(fx.configs.upserts) != 0 || len(fx.audit.Entries()) != 0 {
-		t.Fatal("forbidden write touched the repo or audit")
 	}
 }
 

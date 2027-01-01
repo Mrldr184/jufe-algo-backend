@@ -13,9 +13,8 @@ import (
 
 	"jufe-algo/internal/adm/internal/domain"
 	iamapp "jufe-algo/internal/iam/app"
-	"jufe-algo/internal/platform/problem"
-
 	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/problem"
 )
 
 const validInviteHash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -111,37 +110,17 @@ func TestSystemConfigUpdateWritesMaskedAudit(t *testing.T) {
 	}
 }
 
-func TestSystemConfigUpdateRejectsInvalidTeacherInvite(t *testing.T) {
-	tests := []struct {
-		name  string
-		value map[string]any
-	}{
-		{name: "missing hash", value: map[string]any{"salt": "aabb"}},
-		{name: "extra field", value: map[string]any{"salt": "aabb", "hash": validInviteHash, "x": 1}},
-		{name: "odd salt", value: map[string]any{"salt": "abc", "hash": validInviteHash}},
-		{name: "short hash", value: map[string]any{"salt": "aabb", "hash": validInviteHash[:63]}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			repo := newMemConfigRepo()
-			writer := &recordingWriter{}
-			service := NewSystemConfigService(repo, nil, writer, testLogger())
-			_, err := service.Update(context.Background(), authz.Principal{UserID: uuid.NewString(), Role: authz.RoleAdmin}, iamapp.TeacherInviteConfigKey, tt.value)
-			assertProblem(t, err, 422)
-			if len(repo.upserts) != 0 || len(writer.Entries()) != 0 {
-				t.Fatalf("invalid value wrote config/audit rows")
-			}
-		})
-	}
-}
-
-func TestSystemConfigUpdateRejectsBadInput(t *testing.T) {
+func TestSystemConfigUpdateRejectsInvalidInput(t *testing.T) {
 	tests := []struct {
 		name  string
 		key   string
 		value map[string]any
 		want  int
 	}{
+		{name: "missing hash", key: iamapp.TeacherInviteConfigKey, value: map[string]any{"salt": "aabb"}, want: 422},
+		{name: "extra field", key: iamapp.TeacherInviteConfigKey, value: map[string]any{"salt": "aabb", "hash": validInviteHash, "x": 1}, want: 422},
+		{name: "odd salt", key: iamapp.TeacherInviteConfigKey, value: map[string]any{"salt": "abc", "hash": validInviteHash}, want: 422},
+		{name: "short hash", key: iamapp.TeacherInviteConfigKey, value: map[string]any{"salt": "aabb", "hash": validInviteHash[:63]}, want: 422},
 		{name: "null value", key: "cache.ttl", value: nil, want: 400},
 		{name: "invalid key", key: "Bad.Key", value: map[string]any{"a": 1}, want: 400},
 		{name: "oversized value", key: "cache.ttl", value: map[string]any{"blob": strings.Repeat("x", domain.MaxConfigValueBytes)}, want: 422},
@@ -303,20 +282,5 @@ func TestSystemConfigUpdaterIdentity(t *testing.T) {
 	}
 	if _, err := service.List(ctx); err == nil {
 		t.Fatal("List must propagate IAM read errors")
-	}
-}
-
-// assertProblem asserts the boundary status of a problem error.
-func assertProblem(t *testing.T, err error, status int) {
-	t.Helper()
-	if err == nil {
-		t.Fatalf("expected problem status %d, got nil", status)
-	}
-	boundary := problem.AsError(err)
-	if boundary == nil {
-		t.Fatalf("error %v is not a problem error", err)
-	}
-	if boundary.Status != status {
-		t.Fatalf("problem status = %d, want %d", boundary.Status, status)
 	}
 }

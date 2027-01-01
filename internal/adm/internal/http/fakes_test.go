@@ -5,7 +5,6 @@ import (
 	"io"
 	"log/slog"
 	"sort"
-	"testing"
 	"time"
 
 	"github.com/google/uuid"
@@ -178,7 +177,4 @@ func newAdminFixture() (*fixture, context.Context) {
 }
 
 // requireProblemStatus asserts the problem status of a handler error.
-func requireProblemStatus(t *testing.T, err error, status int) {
-	t.Helper()
-	testutil.RequireProblemStatus(t, err, status)
-}
+var requireProblemStatus = testutil.RequireProblemStatus

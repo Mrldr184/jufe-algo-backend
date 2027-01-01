@@ -103,8 +103,9 @@ func TestGetAdminSystemHealthDegraded(t *testing.T) {
 	}
 }
 
-// TestGetAdminSystemHealthRequiresAdmin pins 403 for every non-admin role.
-func TestGetAdminSystemHealthRequiresAdmin(t *testing.T) {
+// TestGetAdminSystemHealthRejectsNonAdmin pins 403 for every non-admin role and
+// 401 before any health work happens for anonymous callers.
+func TestGetAdminSystemHealthRejectsNonAdmin(t *testing.T) {
 	for _, role := range []string{"STUDENT", "ASSISTANT", "TEACHER"} {
 		t.Run(role, func(t *testing.T) {
 			fx := newFixture(uuid.NewString(), role)
@@ -112,13 +113,11 @@ func TestGetAdminSystemHealthRequiresAdmin(t *testing.T) {
 			requireProblemStatus(t, err, 403)
 		})
 	}
-}
-
-// TestGetAdminSystemHealthAnonymous pins 401 before any health work happens.
-func TestGetAdminSystemHealthAnonymous(t *testing.T) {
-	fx := newFixture("", "STUDENT")
-	_, err := fx.handler.GetAdminSystemHealth(context.Background(), privateapi.GetAdminSystemHealthRequestObject{})
-	requireProblemStatus(t, err, 401)
+	t.Run("anonymous", func(t *testing.T) {
+		fx := newFixture("", "STUDENT")
+		_, err := fx.handler.GetAdminSystemHealth(context.Background(), privateapi.GetAdminSystemHealthRequestObject{})
+		requireProblemStatus(t, err, 401)
+	})
 }
 
 // TestGetAdminSystemHealthUnwiredProvider proves a missing collector degrades to 503

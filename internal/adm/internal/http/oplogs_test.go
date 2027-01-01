@@ -136,8 +136,7 @@ func TestGetOperationLogsCursorRoundTrip(t *testing.T) {
 	}
 }
 
-func TestGetOperationLogsRejectsBadCursor(t *testing.T) {
-	fx, ctx := newAdminFixture()
+func TestGetOperationLogsRejectsInvalidParams(t *testing.T) {
 	tampered, err := httpkit.EncodeCursor("not-a-cursor-key", fixedNow.Add(time.Hour))
 	if err != nil {
 		t.Fatalf("encode cursor: %v", err)
@@ -146,35 +145,31 @@ func TestGetOperationLogsRejectsBadCursor(t *testing.T) {
 	if err != nil {
 		t.Fatalf("encode bad-time cursor: %v", err)
 	}
-	for _, cursor := range []string{"@@not-base64@@", tampered, badTime} {
-		value := cursor
-		_, err := fx.handler.GetOperationLogs(ctx, privateapi.GetOperationLogsRequestObject{
-			Params: privateapi.GetOperationLogsParams{Cursor: &value},
+	limit := privateapi.Limit(101)
+	from := fixedNow
+	to := fixedNow
+	tests := []struct {
+		name   string
+		params privateapi.GetOperationLogsParams
+	}{
+		{"garbage cursor", privateapi.GetOperationLogsParams{Cursor: ptrString("@@not-base64@@")}},
+		{"tampered cursor", privateapi.GetOperationLogsParams{Cursor: &tampered}},
+		{"bad-time cursor", privateapi.GetOperationLogsParams{Cursor: &badTime}},
+		{"invalid limit", privateapi.GetOperationLogsParams{Limit: &limit}},
+		{"invalid range", privateapi.GetOperationLogsParams{From: &from, To: &to}},
+	}
+	fx, ctx := newAdminFixture()
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := fx.handler.GetOperationLogs(ctx, privateapi.GetOperationLogsRequestObject{Params: tc.params})
+			requireProblemStatus(t, err, 400)
 		})
-		requireProblemStatus(t, err, 400)
 	}
 }
 
-func TestGetOperationLogsRejectsInvalidLimit(t *testing.T) {
-	fx, ctx := newAdminFixture()
-	limit := privateapi.Limit(101)
-	_, err := fx.handler.GetOperationLogs(ctx, privateapi.GetOperationLogsRequestObject{
-		Params: privateapi.GetOperationLogsParams{Limit: &limit},
-	})
-	requireProblemStatus(t, err, 400)
-}
+func ptrString(value string) *string { return &value }
 
-func TestGetOperationLogsRejectsInvalidRange(t *testing.T) {
-	fx, ctx := newAdminFixture()
-	from := fixedNow
-	to := fixedNow
-	_, err := fx.handler.GetOperationLogs(ctx, privateapi.GetOperationLogsRequestObject{
-		Params: privateapi.GetOperationLogsParams{From: &from, To: &to},
-	})
-	requireProblemStatus(t, err, 400)
-}
-
-func TestGetOperationLogsRequiresAdmin(t *testing.T) {
+func TestGetOperationLogsRequiresAdminOrSession(t *testing.T) {
 	limit := privateapi.Limit(10)
 	for _, role := range []string{"STUDENT", "ASSISTANT", "TEACHER"} {
 		t.Run(role, func(t *testing.T) {
@@ -185,12 +180,11 @@ func TestGetOperationLogsRequiresAdmin(t *testing.T) {
 			requireProblemStatus(t, err, 403)
 		})
 	}
-}
-
-func TestGetOperationLogsRequiresSession(t *testing.T) {
-	fx := newFixture("", "")
-	_, err := fx.handler.GetOperationLogs(context.Background(), privateapi.GetOperationLogsRequestObject{})
-	requireProblemStatus(t, err, 401)
+	t.Run("anonymous", func(t *testing.T) {
+		fx := newFixture("", "")
+		_, err := fx.handler.GetOperationLogs(context.Background(), privateapi.GetOperationLogsRequestObject{})
+		requireProblemStatus(t, err, 401)
+	})
 }
 
 func TestGetOperationLogsActorFilterAndTargetName(t *testing.T) {

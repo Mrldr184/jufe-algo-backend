@@ -34,16 +34,11 @@ func degradedSnapshot(context.Context) admapp.HealthSnapshot {
 	}
 }
 
-// degradedAdminHandler wires the real ADM handler around the degraded snapshot.
-func degradedAdminHandler() *admhttp.PrivateHandler {
-	return admhttp.NewPrivateHandler(nil, nil, nil, degradedSnapshot)
-}
-
 // TestAdminSystemHealthDegradedStays200 pins the deliberate status-code difference
 // from /healthz: the private API renders failures as problem+json, so a 503 would
 // throw away the body the admin page needs.
 func TestAdminSystemHealthDegradedStays200(t *testing.T) {
-	response, err := degradedAdminHandler().GetAdminSystemHealth(
+	response, err := adminHealthHandler(degradedSnapshot).GetAdminSystemHealth(
 		adminCallerContext(), privateapi.GetAdminSystemHealthRequestObject{})
 	if err != nil {
 		t.Fatalf("GetAdminSystemHealth = %v, want a response (degraded is not an HTTP error)", err)

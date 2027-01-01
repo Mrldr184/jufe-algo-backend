@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
+	privateapi "jufe-algo/api/gen/go/private"
 	admapp "jufe-algo/internal/adm/app"
 	admhttp "jufe-algo/internal/adm/internal/http"
-	"jufe-algo/internal/platform/clock"
-
 	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/clock"
 )
 
 type zeroReportSources struct{}
@@ -75,49 +75,58 @@ func (s *actorCaptureSources) ReportTasks(_ context.Context, actor authz.Princip
 	return admapp.TaskReportData{}, nil
 }
 
-func TestGetPeriodReportAdminSuccessAndNoStore(t *testing.T) {
-	userID := "admin-report"
-	sources := admapp.PeriodReportSources{IAM: zeroReportSources{}, ORG: zeroReportSources{}, Team: zeroReportSources{}, Task: zeroReportSources{},
+func emptyReportSources() admapp.PeriodReportSources {
+	return admapp.PeriodReportSources{IAM: zeroReportSources{}, ORG: zeroReportSources{}, Team: zeroReportSources{}, Task: zeroReportSources{},
 		OJD: zeroReportSources{}, OJI: zeroReportSources{}, Culture: zeroReportSources{}, Content: zeroReportSources{}}
-	capture := &actorCaptureSources{}
-	sources.Task = capture
+}
+
+func newPeriodReportHandler(sources admapp.PeriodReportSources) *admhttp.PrivateHandler {
 	svc := admapp.NewPeriodReportService(clock.NewFixed(fixedNow), zeroTx{}, sources, nil)
-	h := admhttp.NewPrivateHandler(nil, nil, clock.NewFixed(fixedNow), nil, svc)
-	response, err := h.GetPeriodReport(callerContextNamed(userID, "ADMIN", "管理员"), reportRequest())
-	if err != nil {
-		t.Fatal(err)
-	}
+	return admhttp.NewPrivateHandler(nil, nil, clock.NewFixed(fixedNow), nil, svc)
+}
+
+func renderPeriodReport(t *testing.T, response privateapi.GetPeriodReportResponseObject) *httptest.ResponseRecorder {
+	t.Helper()
 	rec := httptest.NewRecorder()
 	if err := response.VisitGetPeriodReportResponse(rec); err != nil {
 		t.Fatal(err)
 	}
-	if rec.Code != 200 || rec.Header().Get("Cache-Control") != "no-store" {
-		t.Fatalf("status=%d header=%v", rec.Code, rec.Header())
-	}
-	if !strings.Contains(rec.Body.String(), `"period":"WEEK"`) || !strings.Contains(rec.Body.String(), `"sections":[`) {
-		t.Fatalf("body=%s", rec.Body.String())
-	}
-	if capture.actor.UserID != userID || capture.actor.Role != authz.RoleAdmin || capture.actor.Name != "管理员" {
-		t.Fatalf("TASK actor = %+v, want real authorized admin", capture.actor)
-	}
+	return rec
 }
 
-func TestGetPeriodReportAllowsStaffRoles(t *testing.T) {
+func TestGetPeriodReportSuccess(t *testing.T) {
+	t.Run("admin captures actor and no-store", func(t *testing.T) {
+		userID := "admin-report"
+		sources := emptyReportSources()
+		capture := &actorCaptureSources{}
+		sources.Task = capture
+		h := newPeriodReportHandler(sources)
+		response, err := h.GetPeriodReport(callerContextNamed(userID, "ADMIN", "管理员"), reportRequest())
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := renderPeriodReport(t, response)
+		if rec.Code != 200 || rec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("status=%d header=%v", rec.Code, rec.Header())
+		}
+		if !strings.Contains(rec.Body.String(), `"period":"WEEK"`) || !strings.Contains(rec.Body.String(), `"sections":[`) {
+			t.Fatalf("body=%s", rec.Body.String())
+		}
+		if capture.actor.UserID != userID || capture.actor.Role != authz.RoleAdmin || capture.actor.Name != "管理员" {
+			t.Fatalf("TASK actor = %+v, want real authorized admin", capture.actor)
+		}
+	})
+
 	for _, role := range []string{"ADMIN", "ASSISTANT", "TEACHER"} {
-		t.Run(role, func(t *testing.T) {
+		role := role
+		t.Run("staff "+role, func(t *testing.T) {
 			userID := "staff-report-" + role
-			sources := admapp.PeriodReportSources{IAM: zeroReportSources{}, ORG: zeroReportSources{}, Team: zeroReportSources{}, Task: zeroReportSources{},
-				OJD: zeroReportSources{}, OJI: zeroReportSources{}, Culture: zeroReportSources{}, Content: zeroReportSources{}}
-			svc := admapp.NewPeriodReportService(clock.NewFixed(fixedNow), zeroTx{}, sources, nil)
-			h := admhttp.NewPrivateHandler(nil, nil, clock.NewFixed(fixedNow), nil, svc)
+			h := newPeriodReportHandler(emptyReportSources())
 			response, err := h.GetPeriodReport(callerContextNamed(userID, role, "内容管理员"), reportRequest())
 			if err != nil {
 				t.Fatalf("%s: %v", role, err)
 			}
-			rec := httptest.NewRecorder()
-			if err := response.VisitGetPeriodReportResponse(rec); err != nil {
-				t.Fatal(err)
-			}
+			rec := renderPeriodReport(t, response)
 			if rec.Code != 200 || rec.Header().Get("Cache-Control") != "no-store" {
 				t.Fatalf("%s: status=%d header=%v", role, rec.Code, rec.Header())
 			}
