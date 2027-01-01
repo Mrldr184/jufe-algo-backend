@@ -32,8 +32,7 @@ type fakeSyncStore struct {
 
 func newFakeSyncStore() *fakeSyncStore {
 	return &fakeSyncStore{
-		sessions: map[string]app.PluginSyncSession{},
-		runs:     map[string]app.PluginSyncRun{},
+		sessions: map[string]app.PluginSyncSession{}, runs: map[string]app.PluginSyncRun{},
 		receipts: map[string]app.PluginSyncPageReceipt{},
 	}
 }
@@ -104,8 +103,7 @@ func (s *fakeSyncStore) UpdateSessionToken(_ context.Context, id, tokenHash stri
 	if session.Status != domain.PluginSyncSessionActive {
 		return app.PluginSyncSession{}, app.ErrPluginSyncSessionNotActive
 	}
-	session.TokenHash = &tokenHash
-	session.ExpiresAt = expiresAt
+	session.TokenHash, session.ExpiresAt = &tokenHash, expiresAt
 	s.sessions[id] = session
 	return session, nil
 }
@@ -115,9 +113,7 @@ func (s *fakeSyncStore) UpdateSessionProgress(_ context.Context, in app.PluginSy
 	if !ok {
 		return app.PluginSyncSession{}, false, nil
 	}
-	session.ExpectedPage = in.ExpectedPage
-	session.Checkpoint = in.Checkpoint
-	session.Status = in.Status
+	session.ExpectedPage, session.Checkpoint, session.Status = in.ExpectedPage, in.Checkpoint, in.Status
 	s.sessions[in.ID] = session
 	s.progressCalls = append(s.progressCalls, in)
 	return session, true, nil
@@ -148,12 +144,11 @@ func (s *fakeSyncStore) ExpireSessions(_ context.Context, now time.Time) ([]app.
 	return expired, nil
 }
 
-func (s *fakeSyncStore) ListExpiredSessionRuns(_ context.Context, now time.Time,
-	limit int) ([]app.PluginSyncRun, error) {
+func (s *fakeSyncStore) ListExpiredSessionRuns(_ context.Context, now time.Time, limit int) ([]app.PluginSyncRun, error) {
 	out := make([]app.PluginSyncRun, 0)
 	for _, id := range sortedKeys(s.runs) {
-		run := s.runs[id]
-		if run.Status != domain.PluginSyncRunRunning {
+		run, ok := s.runs[id]
+		if !ok || run.Status != domain.PluginSyncRunRunning {
 			continue
 		}
 		session, ok := s.sessions[id]
@@ -171,7 +166,6 @@ func (s *fakeSyncStore) ListExpiredSessionRuns(_ context.Context, now time.Time,
 	return out, nil
 }
 
-// sortedKeys keeps the fake deterministic (map iteration order is random).
 func sortedKeys[T any](items map[string]T) []string {
 	keys := make([]string, 0, len(items))
 	for key := range items {
@@ -202,8 +196,7 @@ func (s *fakeSyncStore) UpdateRunProgress(_ context.Context, in app.PluginSyncRu
 	if !ok || run.Status != domain.PluginSyncRunRunning {
 		return app.PluginSyncRun{}, false, nil
 	}
-	run.FetchedCount = in.FetchedCount
-	run.RemoteCount = in.RemoteCount
+	run.FetchedCount, run.RemoteCount = in.FetchedCount, in.RemoteCount
 	if in.CompletionReason != nil {
 		run.CompletionReason = in.CompletionReason
 	}
@@ -217,10 +210,7 @@ func (s *fakeSyncStore) FinishRun(_ context.Context, in app.PluginSyncRunFinish)
 	if !ok || run.Status != domain.PluginSyncRunRunning {
 		return app.PluginSyncRun{}, false, nil
 	}
-	run.Status = in.Status
-	run.RemoteCount = in.RemoteCount
-	run.FetchedCount = in.FetchedCount
-	run.CompletionReason = in.CompletionReason
+	run.Status, run.RemoteCount, run.FetchedCount, run.CompletionReason = in.Status, in.RemoteCount, in.FetchedCount, in.CompletionReason
 	s.runs[in.ID] = run
 	s.finishRunCalls = append(s.finishRunCalls, in)
 	return run, true, nil
@@ -291,10 +281,7 @@ func (a *fakeSyncAuth) GetByID(context.Context, string) (app.PluginAuthorization
 	return a.row, nil
 }
 
-func (a *fakeSyncAuth) Touch(context.Context, string) error {
-	a.touched = true
-	return nil
-}
+func (a *fakeSyncAuth) Touch(context.Context, string) error { a.touched = true; return nil }
 
 func (a *fakeSyncAuth) RecordAccount(_ context.Context, _ string, account string) error {
 	if a.recordErr != nil {

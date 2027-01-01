@@ -13,8 +13,6 @@ import (
 	"jufe-algo/internal/platform/problem"
 )
 
-// ── fakes ───────────────────────────────────────────────────────────
-
 type testClock struct{ now time.Time }
 
 func (c testClock) Now() time.Time                  { return c.now }
@@ -81,7 +79,6 @@ func (f *fakeRankSource) FetchRank(_ context.Context, _ app.MatrixContest, handl
 	return 0, false, nil
 }
 
-// siteAggregates builds a CodeForces site aggregate with three rows.
 func siteAggregates(platform string) ojdataapp.ContestAggregates {
 	return ojdataapp.ContestAggregates{
 		ContestID: "contest-1", Platform: platform, ExternalContestID: "1900",
@@ -106,8 +103,6 @@ func newMatrixService(t *testing.T, agg ojdataapp.ContestAggregates, accounts ap
 }
 
 func matrixActor() authz.Principal { return authz.Principal{UserID: "viewer", Role: authz.RoleStudent} }
-
-// ── tests ───────────────────────────────────────────────────────────
 
 func TestGetRequiresPrincipal(t *testing.T) {
 	service := newMatrixService(t, siteAggregates(app.PlatformCodeforces), &fakeAccounts{}, nil, nil)
@@ -139,26 +134,24 @@ func TestGetCodeforcesMergesOfficialRanks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	if len(matrix.Problems) != 3 || matrix.Problems[2].Key != "1900-C" {
-		t.Fatalf("problems = %+v, want the official order A,B,C", matrix.Problems)
-	}
-	if matrix.Problems[0].ACCount != 2 || matrix.Problems[2].ACCount != 0 {
-		t.Errorf("problem AC counts = %d/%d, want 2/0", matrix.Problems[0].ACCount, matrix.Problems[2].ACCount)
+	if len(matrix.Problems) != 3 || matrix.Problems[2].Key != "1900-C" ||
+		matrix.Problems[0].ACCount != 2 || matrix.Problems[2].ACCount != 0 {
+		t.Fatalf("problems = %+v, want official order A,B,C with AC 2/0", matrix.Problems)
 	}
 	if !matrix.OfficialRankAvailable {
-		t.Errorf("official_rank_available = false, want true")
+		t.Fatal("official_rank_available = false, want true")
 	}
 	if matrix.Rows[0].Rank != 1 || matrix.Rows[2].Rank != 3 {
-		t.Errorf("site ranks = %d/%d, want 1/3", matrix.Rows[0].Rank, matrix.Rows[2].Rank)
+		t.Fatalf("site ranks = %d/%d, want 1/3", matrix.Rows[0].Rank, matrix.Rows[2].Rank)
 	}
 	if matrix.Rows[0].OfficialRank == nil || *matrix.Rows[0].OfficialRank != 5 {
-		t.Errorf("u1 official_rank = %v, want 5 (case-insensitive handle match)", matrix.Rows[0].OfficialRank)
+		t.Fatalf("u1 official_rank = %v, want 5 (case-insensitive)", matrix.Rows[0].OfficialRank)
 	}
 	if matrix.Rows[1].OfficialRank != nil || matrix.Rows[2].OfficialRank != nil {
-		t.Errorf("unmatched handles must stay nil, got %v/%v", matrix.Rows[1].OfficialRank, matrix.Rows[2].OfficialRank)
+		t.Fatalf("unmatched handles must stay nil, got %v/%v", matrix.Rows[1].OfficialRank, matrix.Rows[2].OfficialRank)
 	}
 	if !matrix.GeneratedAt.Equal(time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)) {
-		t.Errorf("generated_at = %v, want the injected clock", matrix.GeneratedAt)
+		t.Fatalf("generated_at = %v, want injected clock", matrix.GeneratedAt)
 	}
 }
 
@@ -177,7 +170,7 @@ func TestGetKeepsSiteRowOrderNotOfficialOrder(t *testing.T) {
 		t.Fatalf("rows were reordered by official rank: %+v", matrix.Rows)
 	}
 	if *matrix.Rows[2].OfficialRank != 1 {
-		t.Errorf("u3 official_rank = %v, want 1", *matrix.Rows[2].OfficialRank)
+		t.Fatalf("u3 official_rank = %v, want 1", *matrix.Rows[2].OfficialRank)
 	}
 }
 
@@ -188,21 +181,18 @@ func TestGetExternalFailureDegradesToSiteColumns(t *testing.T) {
 		map[string]app.MatrixSource{app.PlatformCodeforces: source}, nil)
 	matrix, err := service.Get(context.Background(), matrixActor(), "contest-1")
 	if err != nil {
-		t.Fatalf("a source failure must not fail the request: %v", err)
+		t.Fatalf("source failure must not fail request: %v", err)
 	}
-	if matrix.OfficialRankAvailable {
-		t.Errorf("official_rank_available = true after a failed fetch")
-	}
-	if len(matrix.Problems) != 2 || matrix.Problems[0].Key != "1900-A" {
-		t.Fatalf("problems = %+v, want the site columns", matrix.Problems)
+	if matrix.OfficialRankAvailable || len(matrix.Problems) != 2 || matrix.Problems[0].Key != "1900-A" {
+		t.Fatalf("degraded matrix = %+v, want site columns only", matrix)
 	}
 	for _, row := range matrix.Rows {
 		if row.OfficialRank != nil {
-			t.Errorf("row %s has official_rank %v after a failed fetch", row.UserID, row.OfficialRank)
+			t.Fatalf("row %s has official_rank %v after failed fetch", row.UserID, row.OfficialRank)
 		}
 	}
 	if accounts.calls != 0 {
-		t.Errorf("account lookup ran %d times without official data", accounts.calls)
+		t.Fatalf("account lookup ran %d times without official data", accounts.calls)
 	}
 }
 
@@ -217,16 +207,13 @@ func TestGetNowCoderNeverReportsOfficialRank(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	if matrix.OfficialRankAvailable {
-		t.Errorf("NowCoder official_rank_available = true, want false")
+	if matrix.OfficialRankAvailable || accounts.calls != 0 {
+		t.Fatalf("available=%v calls=%d, want false/0", matrix.OfficialRankAvailable, accounts.calls)
 	}
 	for _, row := range matrix.Rows {
 		if row.OfficialRank != nil {
-			t.Errorf("NowCoder row %s has official_rank %v", row.UserID, row.OfficialRank)
+			t.Fatalf("NowCoder row %s has official_rank %v", row.UserID, row.OfficialRank)
 		}
-	}
-	if accounts.calls != 0 {
-		t.Errorf("NowCoder must not query bindings (calls=%d)", accounts.calls)
 	}
 }
 
@@ -234,14 +221,8 @@ func TestGetLeetCodeDegradesWithoutExternalSources(t *testing.T) {
 	accounts := &fakeAccounts{}
 	service := newMatrixService(t, siteAggregates("LEETCODE"), accounts, nil, nil)
 	matrix, err := service.Get(context.Background(), matrixActor(), "contest-1")
-	if err != nil {
-		t.Fatalf("Get: %v", err)
-	}
-	if matrix.OfficialRankAvailable || accounts.calls != 0 {
-		t.Fatalf("LeetCode available=%v accountCalls=%d, want false/0", matrix.OfficialRankAvailable, accounts.calls)
-	}
-	if len(matrix.Problems) != 2 {
-		t.Fatalf("problems = %d, want the site columns", len(matrix.Problems))
+	if err != nil || matrix.OfficialRankAvailable || accounts.calls != 0 || len(matrix.Problems) != 2 {
+		t.Fatalf("matrix=%+v err=%v calls=%d, want degraded with 2 problems", matrix, err, accounts.calls)
 	}
 }
 
@@ -255,7 +236,6 @@ func TestGetNoRowsOrNoBindingsIsUnavailable(t *testing.T) {
 	if err != nil || matrix.OfficialRankAvailable || accounts.calls != 0 {
 		t.Fatalf("empty rows: err=%v available=%v calls=%d, want nil/false/0", err, matrix.OfficialRankAvailable, accounts.calls)
 	}
-
 	service = newMatrixService(t, siteAggregates(app.PlatformCodeforces), accounts,
 		map[string]app.MatrixSource{app.PlatformCodeforces: source}, nil)
 	matrix, err = service.Get(context.Background(), matrixActor(), "contest-1")
@@ -286,17 +266,9 @@ func TestGetAtCoderPartialFailureKeepsSuccesses(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	if !matrix.OfficialRankAvailable {
-		t.Errorf("available = false, want true (one history request succeeded)")
-	}
-	if matrix.Rows[0].OfficialRank == nil || *matrix.Rows[0].OfficialRank != 10 {
-		t.Errorf("u1 official_rank = %v, want 10", matrix.Rows[0].OfficialRank)
-	}
-	if matrix.Rows[1].OfficialRank != nil {
-		t.Errorf("u2 official_rank = %v, want nil after its request failed", *matrix.Rows[1].OfficialRank)
-	}
-	if matrix.Rows[2].OfficialRank != nil {
-		t.Errorf("u3 official_rank = %v, want nil when not in the contest", matrix.Rows[2].OfficialRank)
+	if !matrix.OfficialRankAvailable || matrix.Rows[0].OfficialRank == nil || *matrix.Rows[0].OfficialRank != 10 ||
+		matrix.Rows[1].OfficialRank != nil || matrix.Rows[2].OfficialRank != nil {
+		t.Fatalf("rows = %+v available=%v, want u1=10 and u2/u3 nil", matrix.Rows, matrix.OfficialRankAvailable)
 	}
 }
 
@@ -333,11 +305,8 @@ func TestGetAtCoderConcurrencyIsBounded(t *testing.T) {
 	}
 	ranks.mu.Lock()
 	defer ranks.mu.Unlock()
-	if ranks.max > 4 {
-		t.Fatalf("max concurrent history requests = %d, want <= 4", ranks.max)
-	}
-	if ranks.max < 2 {
-		t.Fatalf("max concurrent history requests = %d; the worker pool did not run in parallel", ranks.max)
+	if ranks.max > 4 || ranks.max < 2 {
+		t.Fatalf("max concurrent history requests = %d, want 2..4", ranks.max)
 	}
 }
 
@@ -352,7 +321,7 @@ func TestMatrixPortsHaveNoWritePath(t *testing.T) {
 			name := iface.Method(i).Name
 			for _, prefix := range []string{"Insert", "Upsert", "Delete", "Update", "Create", "Save", "Write"} {
 				if len(name) >= len(prefix) && name[:len(prefix)] == prefix {
-					t.Errorf("%s exposes write method %s; the matrix must never persist", iface, name)
+					t.Errorf("%s exposes write method %s; matrix must never persist", iface, name)
 				}
 			}
 		}

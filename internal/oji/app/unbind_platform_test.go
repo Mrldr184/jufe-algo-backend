@@ -2,7 +2,6 @@ package app_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"testing"
 
@@ -36,10 +35,7 @@ func TestUnbindPlatformRemovesPurePluginAuthorization(t *testing.T) {
 		t.Fatalf("audit target = %s/%s/%s, want oj.binding.unbind/oj_platform_binding/%s",
 			entry.Action, entry.TargetType, entry.TargetID, auditUserID)
 	}
-	var detail map[string]any
-	if err := json.Unmarshal(entry.Detail, &detail); err != nil {
-		t.Fatalf("detail: %v", err)
-	}
+	detail := entryDetail(t, entry)
 	if detail["platform"] != "QOJ" || detail["deleted_account"] != false ||
 		detail["deleted_submissions"] != float64(42) || detail["deleted_plugin_authorizations"] != float64(2) {
 		t.Fatalf("detail = %+v", detail)
@@ -47,7 +43,6 @@ func TestUnbindPlatformRemovesPurePluginAuthorization(t *testing.T) {
 	if _, hasHandle := detail["handle"]; hasHandle {
 		t.Fatal("pure plugin unbind must not invent a handle")
 	}
-	// Second call has no account/authorization/state left -> 404.
 	if err := service.UnbindPlatform(auditContext(), auditStudent(), "QOJ"); !errors.Is(err, app.ErrPlatformBindingNotFound) {
 		t.Fatalf("second UnbindPlatform error = %v, want ErrPlatformBindingNotFound", err)
 	}
@@ -75,8 +70,7 @@ func TestUnbindPlatformRemovesLegacyPluginAccountAndAuthorization(t *testing.T) 
 	if entry.TargetType != "oj_account" || entry.TargetID != auditAccountID {
 		t.Fatalf("audit target = %s/%s, want oj_account/%s", entry.TargetType, entry.TargetID, auditAccountID)
 	}
-	var detail map[string]any
-	_ = json.Unmarshal(entry.Detail, &detail)
+	detail := entryDetail(t, entry)
 	if detail["handle"] != "luogu_old" || detail["deleted_account"] != true {
 		t.Fatalf("detail = %+v, want handle luogu_old and deleted_account=true", detail)
 	}
@@ -93,7 +87,7 @@ func TestUnbindPlatformServerAccountSuccessAndMissing(t *testing.T) {
 		t.Fatalf("UnbindPlatform: %v", err)
 	}
 	if len(repo.accounts) != 0 || len(repo.states) != 0 || purger.calls != 1 || writer.Single(t).TargetID != id {
-		t.Fatalf("server unbind did not clear account/state once")
+		t.Fatal("server unbind did not clear account/state once")
 	}
 	if err := service.UnbindPlatform(context.Background(), bindingStudent, bindingServer); !errors.Is(err, app.ErrPlatformBindingNotFound) {
 		t.Fatalf("missing platform error = %v, want ErrPlatformBindingNotFound", err)
@@ -106,14 +100,13 @@ func TestUnbindPlatformServerAccountSuccessAndMissing(t *testing.T) {
 func TestUnbindPlatformOrphanStateAndRollback(t *testing.T) {
 	repo := newFakeBindingRepo()
 	repo.states[bindingKey(auditUserID, "NOWCODER")] = app.SyncState{UserID: auditUserID, Platform: "NOWCODER", Mode: "SERVER", Status: "IDLE"}
-	purger := &recordingPurger{count: 0}
 	writer := &recordingAuditWriter{}
-	service := newPlatformUnbindService(repo, purger, writer)
+	service := newPlatformUnbindService(repo, &recordingPurger{}, writer)
 	if err := service.UnbindPlatform(auditContext(), auditStudent(), "NOWCODER"); err != nil {
 		t.Fatalf("orphan state unbind: %v", err)
 	}
 	if len(repo.states) != 0 || writer.Single(t).TargetType != "oj_platform_binding" {
-		t.Fatalf("orphan state was not removed/audited")
+		t.Fatal("orphan state was not removed/audited")
 	}
 
 	repo2 := newFakeBindingRepo()

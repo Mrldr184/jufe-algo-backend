@@ -65,13 +65,10 @@ func TestSyncOverviewAssemblesSixRowsFromOneBulkRead(t *testing.T) {
 		t.Fatalf("Overview: %v", err)
 	}
 	if store.loads != 1 || counts.calls != 1 || store.userID != bindingUserID || counts.userID != bindingUserID {
-		t.Fatalf("loads=%d counterCalls=%d users=%q/%q, want exactly one bulk read each", store.loads, counts.calls, store.userID, counts.userID)
+		t.Fatalf("loads=%d counterCalls=%d users=%q/%q, want one bulk read each", store.loads, counts.calls, store.userID, counts.userID)
 	}
-	if len(view.Items) != 6 || view.TotalCount != 6 || view.BoundCount != 2 {
-		t.Fatalf("items/total/bound = %d/%d/%d, want 6/6/2", len(view.Items), view.TotalCount, view.BoundCount)
-	}
-	if !view.GeneratedAt.Equal(now) {
-		t.Fatalf("generated_at = %s, want %s", view.GeneratedAt, now)
+	if len(view.Items) != 6 || view.TotalCount != 6 || view.BoundCount != 2 || !view.GeneratedAt.Equal(now) {
+		t.Fatalf("view header = %+v, want 6/6/2 at injected clock", view)
 	}
 	wantOrder := []string{"CODEFORCES", "ATCODER", "NOWCODER", "LUOGU", "QOJ", "LEETCODE"}
 	for index, row := range view.Items {
@@ -92,7 +89,6 @@ func TestSyncOverviewAssemblesSixRowsFromOneBulkRead(t *testing.T) {
 	if view.Items[4].BindingState != "UNBOUND" || len(view.Items[4].Actions) != 1 || view.Items[4].Actions[0] != "PLUGIN_GUIDE" {
 		t.Fatalf("QOJ row = %+v", view.Items[4])
 	}
-	// The response must never carry credential material.
 	for _, row := range view.Items {
 		if row.Authorization != nil && (row.Authorization.CodeHash != "" || row.Authorization.ClaimCodeHash != "" || row.Authorization.Challenge != "") {
 			t.Fatalf("row %s leaked credential fields", row.Platform)
@@ -118,10 +114,8 @@ func TestSyncOverviewEmptySnapshotIsSixUnboundRows(t *testing.T) {
 }
 
 func TestSyncOverviewAuthorizationAndErrors(t *testing.T) {
-	store := &fakeOverviewStore{}
-	counts := &fakeSubmissionCounter{}
+	store, counts := &fakeOverviewStore{}, &fakeSubmissionCounter{}
 	service := app.NewSyncOverviewService(store, counts, fakeClock{now: bindingNow})
-
 	if _, err := service.Overview(context.Background(), authz.Principal{}); problem.FromError(err).Status != 401 {
 		t.Fatalf("anonymous error = %v", err)
 	}
@@ -132,7 +126,6 @@ func TestSyncOverviewAuthorizationAndErrors(t *testing.T) {
 	if store.loads != 0 || counts.calls != 0 {
 		t.Fatalf("forbidden overview must not read: loads=%d counts=%d", store.loads, counts.calls)
 	}
-
 	loadErr := errors.New("db down")
 	store.err = loadErr
 	if _, err := service.Overview(context.Background(), authz.Principal{UserID: bindingUserID, Role: authz.RoleStudent}); !errors.Is(err, loadErr) {
@@ -147,8 +140,7 @@ func TestSyncOverviewAuthorizationAndErrors(t *testing.T) {
 }
 
 // TestSyncOverviewRunUsesOwningAuthorization locks F-3 at the app mapping layer:
-// the run's AuthorizationID survives the snapshot index and liveness is judged against
-// that grant, not against the newer live representative authorization.
+// run liveness is judged against the owning grant, not the newer live representative.
 func TestSyncOverviewRunUsesOwningAuthorization(t *testing.T) {
 	now := bindingNow
 	future := now.Add(24 * time.Hour)
@@ -161,8 +153,7 @@ func TestSyncOverviewRunUsesOwningAuthorization(t *testing.T) {
 		ID: "new-auth", UserID: bindingUserID, Platform: "LUOGU", Status: "ACTIVE",
 		ExpiresAt: &future, CreatedAt: now.Add(-time.Hour),
 	}
-	activeSession := "ACTIVE"
-	sessionExpiry := now.Add(20 * time.Minute)
+	activeSession, sessionExpiry := "ACTIVE", now.Add(20*time.Minute)
 	store := &fakeOverviewStore{snapshot: app.OverviewSnapshot{
 		Authorizations: []app.PluginAuthorization{oldRevoked, newActive},
 		LatestRuns: []app.OverviewRun{{
@@ -176,16 +167,9 @@ func TestSyncOverviewRunUsesOwningAuthorization(t *testing.T) {
 		t.Fatalf("Overview: %v", err)
 	}
 	luogu := view.Items[3]
-	if luogu.Platform != "LUOGU" {
-		t.Fatalf("items[3] = %s, want LUOGU", luogu.Platform)
-	}
-	if !luogu.Bound || luogu.BindingState != "BOUND" {
-		t.Fatalf("binding = %v/%s, want true/BOUND from newer live authorization", luogu.Bound, luogu.BindingState)
-	}
-	if luogu.Authorization == nil || luogu.Authorization.ID != newActive.ID {
-		t.Fatalf("representative authorization = %+v, want new-auth", luogu.Authorization)
-	}
-	if luogu.Sync.Status != "FAILED" || luogu.FailureCode == nil || *luogu.FailureCode != "revoked" {
-		t.Fatalf("sync = %s/%v, want FAILED/revoked (run owned by revoked old-auth)", luogu.Sync.Status, luogu.FailureCode)
+	if luogu.Platform != "LUOGU" || !luogu.Bound || luogu.BindingState != "BOUND" ||
+		luogu.Authorization == nil || luogu.Authorization.ID != newActive.ID ||
+		luogu.Sync.Status != "FAILED" || luogu.FailureCode == nil || *luogu.FailureCode != "revoked" {
+		t.Fatalf("LUOGU row = %+v, want BOUND by new-auth with FAILED/revoked from old owner", luogu)
 	}
 }

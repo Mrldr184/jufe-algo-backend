@@ -2,10 +2,8 @@
 
 package app_test
 
-// 真库验收：绑定服务端抓取平台时，Create 必须在**同一事务**里落一条
-// oj.sync_jobs(kind=BIND) 并写回 River 作业号，同时把 sync_states.pending_full_sync
-// 置为 true（首次全量）。这里用真 repo + 真事务，只把 River 客户端替换成一个记录
-// 信封的桩：这样验证的是「业务行 + 入队同事务」的真实 SQL 与回滚边界，而不是 fake。
+// 真库验收：绑定服务端抓取平台时，Create 在同一事务里落 oj.sync_jobs(kind=BIND)
+// 并写回 River 作业号，同时 pending_full_sync=true。
 
 import (
 	"context"
@@ -21,8 +19,6 @@ import (
 	ojirepodb "jufe-algo/internal/oji/internal/repo/db"
 )
 
-// w3bRiverStub stands in for the River client: it records the envelope (so the test can
-// assert kind=BIND) and returns a job id without touching the queue.
 type w3bRiverStub struct {
 	envelopes []app.SyncJobEnvelope
 }
@@ -32,52 +28,37 @@ func (s *w3bRiverStub) InsertTx(_ context.Context, envelope app.SyncJobEnvelope)
 	return int64(len(s.envelopes)), nil
 }
 
-// TestCreateEnqueuesRealBindJobRow 钉住生产路径：
-// Create(CODEFORCES) → oj.platform_accounts + oj.sync_states(pending=true) +
-// oj.sync_jobs(kind=BIND, status=QUEUED, river_job_id 已写回)。
 func TestCreateEnqueuesRealBindJobRow(t *testing.T) {
 	env := w3bOpen(t)
 	actor := w3bStudent(w3bUserA)
-	jobs := repo.NewSyncJobRepo(env.pool)
-	river := &w3bRiverStub{}
+	river, logger := &w3bRiverStub{}, slog.New(slog.NewTextHandler(io.Discard, nil))
 	pipeline := app.NewServerSync(app.ServerSyncDeps{
-		Jobs: jobs, Enqueuer: river, Tx: env.database, Clock: env.clock, IDs: &w3bIDs{},
-		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Jobs: repo.NewSyncJobRepo(env.pool), Enqueuer: river, Tx: env.database,
+		Clock: env.clock, IDs: &w3bIDs{}, Logger: logger,
 	})
 	accounts := repo.NewAccountRepo(func(ctx context.Context) ojirepodb.DBTX {
 		return env.database.Querier(ctx)
 	})
-	service := app.NewService(accounts, env.database, env.clock, &w3bIDs{}, env.purger, pipeline,
-		nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
-
+	service := app.NewService(accounts, env.database, env.clock, &w3bIDs{}, env.purger, pipeline, nil, logger)
 	view, err := service.Create(env.ctx, actor, "CODEFORCES", "b6_bind_sync")
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	if !view.State.PendingFullSync {
-		t.Fatal("首次绑定后 pending_full_sync = false，want true（首次全量）")
-	}
-	if len(river.envelopes) != 1 {
-		t.Fatalf("River 入队信封 = %d 个，want 1", len(river.envelopes))
+	if !view.State.PendingFullSync || len(river.envelopes) != 1 {
+		t.Fatalf("pending=%v envelopes=%d, want true/1", view.State.PendingFullSync, len(river.envelopes))
 	}
 	if envelope := river.envelopes[0]; envelope.Kind != domain.KindBind ||
 		envelope.Platform == nil || *envelope.Platform != "CODEFORCES" {
-		t.Fatalf("River 信封 = %+v，want kind=BIND platform=CODEFORCES", envelope)
+		t.Fatalf("River 信封 = %+v, want BIND/CODEFORCES", envelope)
 	}
-
-	var (
-		kind, status, platform string
-		riverJobID             int64
-	)
-	err = env.pool.QueryRow(env.ctx, `
-		SELECT kind, status, platform, river_job_id
-		FROM oj.sync_jobs WHERE user_id = $1`,
-		uuid.MustParse(w3bUserA)).Scan(&kind, &status, &platform, &riverJobID)
-	if err != nil {
+	var kind, status, platform string
+	var riverJobID int64
+	if err := env.pool.QueryRow(env.ctx, `SELECT kind, status, platform, river_job_id
+		FROM oj.sync_jobs WHERE user_id = $1`, uuid.MustParse(w3bUserA)).
+		Scan(&kind, &status, &platform, &riverJobID); err != nil {
 		t.Fatalf("读取 oj.sync_jobs: %v", err)
 	}
 	if kind != domain.KindBind || status != domain.JobQueued || platform != "CODEFORCES" || riverJobID != 1 {
-		t.Fatalf("oj.sync_jobs = kind:%s status:%s platform:%s river_job_id:%d, "+
-			"want BIND/QUEUED/CODEFORCES/1", kind, status, platform, riverJobID)
+		t.Fatalf("oj.sync_jobs = %s/%s/%s/%d, want BIND/QUEUED/CODEFORCES/1", kind, status, platform, riverJobID)
 	}
 }
