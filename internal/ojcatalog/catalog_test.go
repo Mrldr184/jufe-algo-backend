@@ -90,11 +90,70 @@ func TestNormalizeUsernameRules(t *testing.T) {
 	}
 }
 
+func TestNormalizeUsernameMatchesPublicHandle(t *testing.T) {
+	emoji32, emoji33 := strings.Repeat("😀", 32), strings.Repeat("😀", 33)
+	rejected := []struct {
+		name, platform, raw string
+		issue               ojcatalog.UsernameIssue
+	}{
+		{"codeforces internal space", "CODEFORCES", "bad name", ojcatalog.UsernameInvalidFormat},
+		{"codeforces internal tab", "CODEFORCES", "bad\tname", ojcatalog.UsernameInvalidFormat},
+		{"codeforces control", "CODEFORCES", "bad\x7fname", ojcatalog.UsernameInvalidFormat},
+		{"codeforces bom", "CODEFORCES", "\ufeffTourist", ojcatalog.UsernameInvalidFormat},
+		{"codeforces 65 chars", "CODEFORCES", strings.Repeat("a", 65), ojcatalog.UsernameInvalidLength},
+		{"codeforces 33 emoji", "CODEFORCES", emoji33, ojcatalog.UsernameInvalidLength},
+		{"atcoder internal space", "ATCODER", "a b", ojcatalog.UsernameInvalidFormat},
+		{"qoj control", "QOJ", "bad\x01name", ojcatalog.UsernameInvalidFormat},
+		{"leetcode slash", "LEETCODE", "lee/code", ojcatalog.UsernameInvalidFormat},
+		{"leetcode dot", "LEETCODE", "lee.code", ojcatalog.UsernameInvalidFormat},
+		{"leetcode space", "LEETCODE", "lee code", ojcatalog.UsernameInvalidFormat},
+		{"leetcode non-ascii", "LEETCODE", "李扣", ojcatalog.UsernameInvalidFormat},
+		{"luogu non-digit", "LUOGU", "12a", ojcatalog.UsernameInvalidFormat},
+	}
+	for _, tc := range rejected {
+		t.Run(tc.name, func(t *testing.T) {
+			got, issue := ojcatalog.NormalizeUsername(tc.platform, tc.raw)
+			if issue != tc.issue || got != "" {
+				t.Fatalf("NormalizeUsername(%s, %q) = %q/%v, want \"\"/%v", tc.platform, tc.raw, got, issue, tc.issue)
+			}
+			if handle, ok := ojcatalog.PublicHandle(tc.platform, tc.raw); ok || handle != "" {
+				t.Fatalf("PublicHandle(%s, %q) = %q/%v, want hidden", tc.platform, tc.raw, handle, ok)
+			}
+		})
+	}
+	valid := []struct{ platform, raw, want string }{
+		{"CODEFORCES", "pavel.k", "pavel.k"},
+		{"CODEFORCES", "  Tourist  ", "Tourist"},
+		{"CODEFORCES", emoji32, emoji32},
+		{"ATCODER", "https://atcoder.jp/users/abc", "https://atcoder.jp/users/abc"},
+		{"LEETCODE", "A-b_9", "A-b_9"},
+		{"LEETCODE", "  slug  ", "slug"},
+		{"LUOGU", "000123", "000123"},
+	}
+	for _, tc := range valid {
+		handle, issue := ojcatalog.NormalizeUsername(tc.platform, tc.raw)
+		if issue != ojcatalog.UsernameOK || handle != tc.want {
+			t.Fatalf("NormalizeUsername(%s, %q) = %q/%v, want %q/OK", tc.platform, tc.raw, handle, issue, tc.want)
+		}
+		if public, ok := ojcatalog.PublicHandle(tc.platform, handle); !ok || public != tc.want {
+			t.Fatalf("PublicHandle(%s, normalized %q) = %q/%v, want visible %q", tc.platform, handle, public, ok, tc.want)
+		}
+	}
+	if got, issue := ojcatalog.NormalizeUsername("OTHER", "  abc  "); issue != ojcatalog.UsernameOK || got != "abc" {
+		t.Fatalf("unknown platform fallback = %q/%v, want abc/OK", got, issue)
+	}
+	if _, issue := ojcatalog.NormalizeUsername("OTHER", strings.Repeat("a", 65)); issue != ojcatalog.UsernameInvalidLength {
+		t.Fatalf("unknown platform 65-char issue = %v, want invalid length", issue)
+	}
+}
+
 func TestPublicHandleRules(t *testing.T) {
 	long64 := strings.Repeat("a", 64)
+	emoji32 := strings.Repeat("😀", 32)
 	valid := []struct{ platform, raw, want string }{
 		{"CODEFORCES", "  Tourist  ", "Tourist"},
 		{"CODEFORCES", long64, long64},
+		{"CODEFORCES", emoji32, emoji32},
 		{"ATCODER", "chokudai", "chokudai"},
 		{"QOJ", "qoj_user-1", "qoj_user-1"},
 		{"NOWCODER", "7", "7"},
@@ -114,16 +173,24 @@ func TestPublicHandleRules(t *testing.T) {
 		{"unknown platform", "OTHER", "abc"},
 		{"empty", "QOJ", "   "},
 		{"too long", "QOJ", strings.Repeat("a", 65)},
+		{"33 emoji over utf16 limit", "CODEFORCES", strings.Repeat("😀", 33)},
 		{"internal space", "QOJ", "a b"},
+		{"codeforces internal space", "CODEFORCES", "a b"},
+		{"codeforces control char", "CODEFORCES", "bad\x01name"},
 		{"unicode space", "QOJ", "a\u00a0b"},
 		{"internal tab", "ATCODER", "a\tb"},
 		{"control char", "ATCODER", "bad\x7fname"},
+		{"bom prefix", "QOJ", "\ufeffabc"},
+		{"bom internal", "QOJ", "a\ufeffb"},
+		{"bom suffix", "QOJ", "abc\ufeff"},
 		{"nowcoder non-digit", "NOWCODER", "abc"},
 		{"nowcoder 21 digits", "NOWCODER", strings.Repeat("1", 21)},
 		{"luogu non-digit", "LUOGU", "12a"},
 		{"luogu hyphen", "LUOGU", "12-34"},
 		{"luogu 21 digits", "LUOGU", strings.Repeat("1", 21)},
+		{"leetcode slash", "LEETCODE", "lee/code"},
 		{"leetcode dot", "LEETCODE", "lee.code"},
+		{"leetcode space", "LEETCODE", "lee code"},
 		{"leetcode non-ascii", "LEETCODE", "李扣"},
 		{"leetcode too long", "LEETCODE", strings.Repeat("b", 65)},
 	}

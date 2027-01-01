@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"jufe-algo/internal/ojkit"
@@ -208,6 +209,7 @@ const (
 	UsernameOK UsernameIssue = iota
 	UsernameInvalidDigits
 	UsernameInvalidLength
+	UsernameInvalidFormat
 )
 
 const (
@@ -223,11 +225,14 @@ var nowCoderProfileIDPattern = regexp.MustCompile(`(?i)/(?:profile|users)/([0-9]
 //
 // NOWCODER must be the numeric user id (1..20 ASCII digits): the fetcher builds
 // /acm/contest/profile/{uid}/practice-coding from it. A pasted profile link is reduced
-// to its numeric id. Other platforms keep the trimmed handle verbatim (Codeforces
-// handles are case-sensitive). Unknown codes fall back to the 1..64 trim rule.
+// to its numeric id. Known platforms then pass PublicHandle too, so a stored handle is
+// always visible to the public projections (LEETCODE charset, no whitespace/control
+// characters or BOM; Codeforces handles stay case-sensitive). Unknown codes keep the
+// 1..64 trim fallback.
 func NormalizeUsername(platform, raw string) (string, UsernameIssue) {
+	spec, known := ByCode(platform)
 	rule := UsernameRule{MaxLength: defaultMaxLength}
-	if spec, ok := ByCode(platform); ok {
+	if known {
 		rule = spec.Username
 	}
 	trimmed := strings.TrimSpace(raw)
@@ -240,33 +245,41 @@ func NormalizeUsername(platform, raw string) (string, UsernameIssue) {
 		}
 		return trimmed, UsernameOK
 	}
-	if len(trimmed) < 1 || len(trimmed) > rule.MaxLength {
+	if trimmed == "" || utf16Length(trimmed) > rule.MaxLength {
 		return "", UsernameInvalidLength
 	}
-	return trimmed, UsernameOK
+	if !known {
+		return trimmed, UsernameOK
+	}
+	if normalized, ok := PublicHandle(spec.Code, trimmed); ok {
+		return normalized, UsernameOK
+	}
+	return "", UsernameInvalidFormat
 }
 
 // PublicHandle trims raw and reports whether it is a valid publicly linkable OJ
 // handle for platform, returning the normalized handle. The rule is shared by the
-// profile links, the plugin account writer and both read projections so a handle
-// rejected on write or on the page can never be returned by the API:
+// profile links, the plugin account writer, the server binding writer and both read
+// projections so a handle rejected on write or on the page can never be returned by
+// the API:
 //   - unknown platform: rejected
-//   - empty, longer than 64 characters, invalid UTF-8, or containing Unicode
-//     whitespace or control characters: rejected
+//   - empty, invalid UTF-8, longer than 64 UTF-16 code units (matching the frontend
+//     String.length), or containing Unicode whitespace, control characters or the BOM
+//     U+FEFF: rejected
 //   - NOWCODER / LUOGU: 1..20 ASCII digits
 //   - LEETCODE: 1..64 ASCII letters, digits, '_' or '-'
-//   - CODEFORCES / ATCODER / QOJ: 1..64 characters passing the common checks
+//   - CODEFORCES / ATCODER / QOJ: 1..64 code units passing the common checks
 func PublicHandle(platform, raw string) (string, bool) {
 	spec, ok := ByCode(strings.ToUpper(strings.TrimSpace(platform)))
 	if !ok {
 		return "", false
 	}
 	handle := strings.TrimSpace(raw)
-	if handle == "" || !utf8.ValidString(handle) || utf8.RuneCountInString(handle) > defaultMaxLength {
+	if handle == "" || !utf8.ValidString(handle) || utf16Length(handle) > defaultMaxLength {
 		return "", false
 	}
 	for _, r := range handle {
-		if unicode.IsSpace(r) || unicode.IsControl(r) {
+		if r == '\uFEFF' || unicode.IsSpace(r) || unicode.IsControl(r) {
 			return "", false
 		}
 	}
@@ -284,6 +297,12 @@ func PublicHandle(platform, raw string) (string, bool) {
 		}
 	}
 	return handle, true
+}
+
+// utf16Length counts UTF-16 code units so the 64 limit matches JavaScript String.length
+// and the frontend early validation (astral runes count as two).
+func utf16Length(value string) int {
+	return len(utf16.Encode([]rune(value)))
 }
 
 // nowCoderUserID reduces a pasted NowCoder profile link to its numeric user id.

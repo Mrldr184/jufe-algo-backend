@@ -16,10 +16,10 @@ func ValidatePlatform(platform string) error {
 
 // ValidateUsername enforces the canonical stored handle of one platform.
 //
-// The rule is described once in ojcatalog.UsernameRule: NOWCODER must be the numeric
-// user id (1..20 ASCII digits) because the fetcher builds its profile URL from it;
-// every other platform keeps the 1..64 length bound — handles are opaque to the server
-// and Codeforces handles are case-sensitive.
+// NOWCODER must be the numeric user id (1..20 ASCII digits) because the fetcher builds
+// its profile URL from it; every other known platform must also pass
+// ojcatalog.PublicHandle so what can be stored is exactly what the public projections
+// can return (Codeforces handles stay case-sensitive).
 func ValidateUsername(platform, username string) error {
 	_, issue := ojcatalog.NormalizeUsername(platform, username)
 	return usernameIssueError(issue)
@@ -29,7 +29,8 @@ func ValidateUsername(platform, username string) error {
 //
 // Surrounding whitespace is always removed. For NOWCODER a pasted profile link is
 // reduced to its numeric user id, because that is what the fetcher can use
-// (《数据从哪里来》); other platforms keep the trimmed handle verbatim.
+// (《数据从哪里来》); other known platforms keep the trimmed handle verbatim once it
+// passes the shared public handle rule.
 func NormalizeUsername(platform, username string) (string, error) {
 	trimmed, issue := ojcatalog.NormalizeUsername(platform, username)
 	if err := usernameIssueError(issue); err != nil {
@@ -48,7 +49,9 @@ func usernameIssueError(issue ojcatalog.UsernameIssue) error {
 		return nil
 	case ojcatalog.UsernameInvalidDigits:
 		return problem.ErrInvalid(nowCoderUsernameMessage)
-	default:
+	case ojcatalog.UsernameInvalidFormat:
+		return problem.ErrInvalid("平台用户名包含不允许的字符。")
+	default: // UsernameInvalidLength and any unknown issue keep the length bound message.
 		return problem.ErrInvalid("平台用户名长度必须在 1..64 之间。")
 	}
 }

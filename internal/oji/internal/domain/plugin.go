@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
-	"unicode/utf8"
+	"unicode/utf16"
 
 	"jufe-algo/internal/ojcatalog"
 	"jufe-algo/internal/platform/problem"
@@ -126,11 +126,11 @@ func NormalizePluginAccount(platform, raw string) (string, error) {
 	if normalized, ok := ojcatalog.PublicHandle(platform, raw); ok {
 		return normalized, nil
 	}
-	if utf8.RuneCountInString(account) > PluginAccountMaxLength {
+	if len(utf16.Encode([]rune(account))) > PluginAccountMaxLength {
 		return "", problem.ErrInvalid("account 长度不能超过 64。")
 	}
 	for _, r := range account {
-		if unicode.IsSpace(r) || unicode.IsControl(r) {
+		if r == '\uFEFF' || unicode.IsSpace(r) || unicode.IsControl(r) {
 			return "", problem.ErrInvalid("account 不能包含空白或控制字符。")
 		}
 	}
