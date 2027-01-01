@@ -37,7 +37,7 @@ func (s *ServerSync) runOne(ctx context.Context, job SyncJob, platform string) (
 	}
 	fetcher, ok := s.d.Fetchers.Lookup(platform)
 	if !ok {
-		// NowCoder/LeetCode 的 fetcher 还在途：留注册点，不复制实现。
+		// 服务端模式但未注册 fetcher 的平台统一走此失败分支，不在调用点分平台判断。
 		return s.recordFailure(ctx, job, platform, &state, CodeFetcherUnavailable, "该平台的服务端抓取器尚未接入。")
 	}
 	// 上游停更时本轮直接记失败：抓 0 条再写 last_success_at 会掩盖停更。

@@ -205,9 +205,10 @@ func newTeamModule(database *db.DB, logger *slog.Logger,
 }
 
 // newOJDModule builds OJD. Team statistics resolve the team header through TEAM's
-// cross-domain reader; class statistics resolve members through ORG's reader
-// (OJD never reads team.teams or org.memberships directly, ADR-019), so
-// GET /api/classes/{id}/statistics cannot hit a nil member source.
+// cross-domain reader; class statistics resolve members through ORG's reader, so
+// request-path reads here only go through readers and GET /api/classes/{id}/statistics
+// cannot hit a nil member source. OJD read-model jobs may read ADR-019 whitelisted
+// schemas directly; that is separate from this request-path wiring.
 func newOJDModule(database *db.DB, iamModule *iam.Module,
 	orgModule *org.Module, teamModule *team.Module, boundPlatforms boundPlatformSource) *ojdata.Module {
 	return ojdata.New(ojdata.Deps{

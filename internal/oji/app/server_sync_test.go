@@ -638,8 +638,8 @@ func TestRunJobClassifiesFetchErrors(t *testing.T) {
 	}
 }
 
-// TestRunJobLegacyNowCoderNicknameFailsFast covers t24: a NOWCODER binding written
-// before the numeric-id rule must fail before any HTTP request, with a readable
+// TestRunJobLegacyNowCoderNicknameFailsFast covers a NOWCODER binding written
+// before the numeric-id rule: it must fail before any HTTP request, with a readable
 // last_error the binding page can show instead of a generic 404/parse failure.
 func TestRunJobLegacyNowCoderNicknameFailsFast(t *testing.T) {
 	httpCalls := 0

@@ -1,6 +1,6 @@
 package app_test
 
-// t19: the roster keyword is matched literally.
+// The roster keyword is matched literally.
 //
 // The list query must bind the keyword as a parameter instead of concatenating it
 // into LIKE: an ADMIN typing "%" would otherwise match every roster row. postRosterClear

@@ -39,7 +39,7 @@ func wantDefaults(t *testing.T, cfg Config) {
 	}
 }
 
-// TestOJIStartupFetchSwitch covers OJI_STARTUP_FETCH 的取值口径（t18）。
+// TestOJIStartupFetchSwitch covers OJI_STARTUP_FETCH 的取值口径。
 func TestOJIStartupFetchSwitch(t *testing.T) {
 	cases := []struct {
 		value string

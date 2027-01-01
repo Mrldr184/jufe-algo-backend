@@ -30,7 +30,7 @@ func mustNormalize(t *testing.T, raw string) string {
 // TestS01To10Formula 覆盖 to10 公式（S-01）。
 func TestS01To10Formula(t *testing.T) {
 	cases := map[string]string{
-		"0256853": "2202506853", // 负责人给的样例
+		"0256853": "2202506853", // 7 位学号推导为 10 位的样例
 		"0987654": "2209807654", // 换一组，确保不是硬编码特例（7 位仍以 0 开头）
 		"0000000": "2200000000", // 全零边界
 		"0999999": "2209909999", // 上限：22 + 0 + 99 + 0 + 9999

@@ -311,7 +311,7 @@ func registerOJIWorkers(workers *river.Workers, runtime *ojiRuntime, logger *slo
 //
 // startupFetch 控制三个抓取类作业是否 RunOnStart：线上要（River 的周期调度只在内存，
 // 不即时跑的话部署后第一小时探测与赛历都是空的）；测试库与离线演练关掉，否则每个测试库
-// 启动即真抓一次并写行，把「恰好 N 行」的断言写脏（t18：OJI_STARTUP_FETCH=off）。
+// 启动即真抓一次并写行，把「恰好 N 行」的断言写脏（用 OJI_STARTUP_FETCH=off 关闭）。
 func ojiPeriodicSpecs(startupFetch bool) []periodicSpec {
 	return []periodicSpec{
 		{

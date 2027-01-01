@@ -164,11 +164,10 @@ func TestFetchIncrementalStopsAtCheckpoint(t *testing.T) {
 	}
 }
 
-// TestFetchIncrementalWalksPastPageWithoutCheckpoint is the regression the pipeline
-// needs from this side (t39): once domain.CheckpointAfter actually advances a NowCoder
-// run id, an incremental fetch whose first page is entirely newer than the checkpoint
-// must keep walking until it reaches the checkpoint page, then stop and drop old rows.
-// (Before that fix the pipeline always passed "", so this branch only ever read page 1.)
+// TestFetchIncrementalWalksPastPageWithoutCheckpoint pins the incremental-fetch
+// contract: once domain.CheckpointAfter advances a NowCoder run id, a fetch whose
+// first page is entirely newer than the checkpoint must keep walking until it reaches
+// the checkpoint page, then stop and drop old rows.
 func TestFetchIncrementalWalksPastPageWithoutCheckpoint(t *testing.T) {
 	var rec recorder
 	fetcher := newTestFetcher(t, paginatedHandler(t, &rec, map[string]string{
@@ -290,7 +289,7 @@ func TestFetchRejectsInvalidInputWithoutSendingRequest(t *testing.T) {
 		wantTyped bool
 	}{
 		{name: "empty username", request: fetch.Request{}, wantErr: "username is empty"},
-		// 存量脏绑定（t19 之前写入的牛客昵称）必须在发请求前被类型化拒绝。
+		// 存量脏绑定（数字 ID 规则之前写入的牛客昵称）必须在发请求前被类型化拒绝。
 		{name: "legacy nickname", request: fetch.Request{Username: "tester"}, wantErr: "牛客绑定需要数字 ID", wantTyped: true},
 		{name: "nickname with digits", request: fetch.Request{Username: "user123"}, wantErr: "牛客绑定需要数字 ID", wantTyped: true},
 		{name: "too long id", request: fetch.Request{Username: strings.Repeat("9", 21)}, wantErr: "牛客绑定需要数字 ID", wantTyped: true},
