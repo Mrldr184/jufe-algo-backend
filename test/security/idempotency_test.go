@@ -48,10 +48,7 @@ func scope(fingerprint string) httpapi.IdempotencyScope {
 }
 
 // requireProblemCode asserts the error carries the given contract code.
-func requireProblemCode(t *testing.T, err error, want string) {
-	t.Helper()
-	testutil.RequireProblemCode(t, err, want)
-}
+var requireProblemCode = testutil.RequireProblemCode
 
 // TestIdempotencyReplayReturnsResultID covers "完成后重放返回 result_id，不缓存 body".
 func TestIdempotencyReplayReturnsResultID(t *testing.T) {

@@ -19,6 +19,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
 
 	"github.com/getkin/kin-openapi/openapi3"
@@ -69,6 +70,26 @@ func spec(t *testing.T) *openapi3.T {
 	doc, err := contractkit.LoadSpec()
 	if err != nil {
 		t.Fatalf("load OpenAPI spec: %v", err)
+	}
+	return doc
+}
+
+// loadContractFile loads and validates one standalone contract document
+// (private.yaml or public.yaml) referenced by root.yaml.
+func loadContractFile(t *testing.T, name string) *openapi3.T {
+	t.Helper()
+	root, err := contractkit.SpecPath()
+	if err != nil {
+		t.Fatalf("locate contract: %v", err)
+	}
+	loader := openapi3.NewLoader()
+	loader.IsExternalRefsAllowed = true
+	doc, err := loader.LoadFromFile(filepath.Join(filepath.Dir(root), name))
+	if err != nil {
+		t.Fatalf("load %s: %v", name, err)
+	}
+	if err := doc.Validate(loader.Context); err != nil {
+		t.Fatalf("%s invalid: %v", name, err)
 	}
 	return doc
 }

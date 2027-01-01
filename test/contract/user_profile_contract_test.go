@@ -6,7 +6,6 @@ package contract_test
 
 import (
 	"net/http"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -19,20 +18,7 @@ import (
 // private file, but only the private document owns the user schemas we inspect.
 func privateSpec(t *testing.T) *openapi3.T {
 	t.Helper()
-	root, err := contractkit.SpecPath()
-	if err != nil {
-		t.Fatalf("locate contract: %v", err)
-	}
-	loader := openapi3.NewLoader()
-	loader.IsExternalRefsAllowed = true
-	doc, err := loader.LoadFromFile(filepath.Join(filepath.Dir(root), "private.yaml"))
-	if err != nil {
-		t.Fatalf("load private.yaml: %v", err)
-	}
-	if err := doc.Validate(loader.Context); err != nil {
-		t.Fatalf("private.yaml invalid: %v", err)
-	}
-	return doc
+	return loadContractFile(t, "private.yaml")
 }
 
 func schemaOf(t *testing.T, doc *openapi3.T, name string) *openapi3.Schema {
