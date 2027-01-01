@@ -2,7 +2,7 @@
 
 package integration_test
 
-// 独立验证（t34）：从 00003（仍含 iam.users.email）升级到 00004 的迁移路径。
+// 从 00003（仍含 iam.users.email）升级到 00004 的迁移路径。
 // 期望：旧用户保留、email 列与 lower(email) 索引删除、不导出邮箱数据；
 // username lower 唯一索引在迁移后仍生效；重复执行 migrate 幂等。
 

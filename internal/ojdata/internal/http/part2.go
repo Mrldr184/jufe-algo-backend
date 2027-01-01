@@ -135,7 +135,7 @@ func contestQueryFromRequest(principal app.Principal, params privateapi.GetConte
 // resolveCalendarLimit validates the requested page size against the contract
 // bound for GET /api/contest-calendar (limit 1..200, default 50). Out-of-range
 // values (including an explicit 0) are rejected, never clamped or treated as
-// absent (Zalando 160; R30-6); only nil (omitted) takes the default.
+// absent (Zalando 160); only nil (omitted) takes the default.
 func resolveCalendarLimit(raw *int) (int, error) {
 	limits := httpkit.Limits{Default: app.CalendarDefaultLimit, Max: app.CalendarMaxLimit}
 	return limits.ResolveOptional(raw)

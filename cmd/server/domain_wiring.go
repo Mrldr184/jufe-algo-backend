@@ -3,8 +3,6 @@ package main
 // Domain assembly (《代码怎么组织》 / 《本地跑起来》): the composition root builds every module in
 // dependency order, IAM -> ORG -> TEAM -> OJD -> OJI -> TASK.
 //
-// This file was split out of serve.go when TASK/TEAM landed (W4): the constructors
-// plus their adapters would otherwise push the server wiring past the file budget.
 // Nothing here has business logic — only construction order and port adaptation.
 
 import (
@@ -43,26 +41,26 @@ type domainModules struct {
 	ojdata *ojdata.Module
 	oji    *oji.Module
 	task   *task.Module
-	// adm is the OPS slice (operation logs + system configs); the W5 domains reuse
+	// adm is the OPS slice (operation logs + system configs); the domains reuse
 	// its audit writer so every admin action lands in the same table.
 	adm *adm.Module
-	// W5 domains are attached by attachW5Domains after the core graph exists: CUL
+	// Domains are attached by attachW5Domains after the core graph exists: CUL
 	// needs IAM's reader, CNT needs the broadcast enqueuer, EXP needs OJD's export
 	// read model plus IAM/ORG readers.
 	culture *culture.Module
 	content *content.Module
 	export  *export.Module
 	// ojiRun bundles the OJI module plus the server-fetch pipeline and the contest
-	// calendar the River workers drive (W3c-08/09/10).
+	// calendar the River workers drive.
 	ojiRun *ojiRuntime
 	// enqueuer is bound to the River client right after it exists (oji_river.go).
 	enqueuer *ojiSyncEnqueuer
-	// enqueuers are the W5 CNT/EXP adapters, bound to the same River client.
+	// enqueuers are the CNT/EXP adapters, bound to the same River client.
 	enqueuers *w5Enqueuers
-	// late holds the W5 account-deletion hooks IAM captured at construction; they
+	// late holds the account-deletion hooks IAM captured at construction; they
 	// resolve the module pointers at call time (late_modules.go).
 	late *lateModules
-	// auditWriter is the shared W5/ADM audit writer created before ADM is built.
+	// auditWriter is the shared audit writer created before ADM is built.
 	auditWriter audit.Writer
 }
 
@@ -79,7 +77,7 @@ func newDomains(database *db.DB, logger *slog.Logger, sessions *session.Manager)
 		ojd:  &deferredPurger{domain: "ojd"},
 		task: &deferredPurger{domain: "task"},
 	}
-	// W5 deletion hooks are deferred the same way: IAM is built before CUL/CNT/EXP,
+	// Deletion hooks are deferred the same way: IAM is built before CUL/CNT/EXP,
 	// so it receives adapters that resolve the module pointers at call time.
 	late := &lateModules{}
 
@@ -207,9 +205,9 @@ func newTeamModule(database *db.DB, logger *slog.Logger,
 }
 
 // newOJDModule builds OJD. Team statistics resolve the team header through TEAM's
-// cross-domain reader (W4: the raw team.teams read is gone); class statistics resolve
-// members through ORG's reader (OJD never reads org.memberships, ADR-019), so
-// GET /api/classes/{id}/statistics no longer panics on a nil member source.
+// cross-domain reader; class statistics resolve members through ORG's reader
+// (OJD never reads team.teams or org.memberships directly, ADR-019), so
+// GET /api/classes/{id}/statistics cannot hit a nil member source.
 func newOJDModule(database *db.DB, iamModule *iam.Module,
 	orgModule *org.Module, teamModule *team.Module, boundPlatforms boundPlatformSource) *ojdata.Module {
 	return ojdata.New(ojdata.Deps{
@@ -279,7 +277,7 @@ func (d *deferredOJAccounts) ListUserOJAccounts(ctx context.Context, userID stri
 
 var _ iam.OJAccountDirectory = (*deferredOJAccounts)(nil)
 
-// newTaskModule builds TASK wired to every port it declares (R-W4): ORG classes, TEAM
+// newTaskModule builds TASK wired to every port it declares: ORG classes, TEAM
 // directory, IAM users, OJD judging, OJI sync watermark.
 func newTaskModule(database *db.DB, logger *slog.Logger,
 	auditWriter audit.Writer, modules *domainModules) *task.Module {

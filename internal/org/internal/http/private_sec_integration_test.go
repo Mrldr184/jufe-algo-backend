@@ -1,8 +1,8 @@
 package http_test
 
-// ORG P0 security integration tests (real PostgreSQL, JUFE_TEST_POSTGRES_DSN).
+// ORG security integration tests (real PostgreSQL, JUFE_TEST_POSTGRES_DSN).
 //
-// Covers the project owner ruling for W5 ORG: the five management writes must reject every
+// Covers the project owner ruling for ORG: the five management writes must reject every
 // non-ADMIN role with 403 (problem+json PERMISSION_DENIED) and leave no side
 // effect, while an ADMIN write must succeed and persist a truthful audit row
 // (real actor id / name snapshot / role / request id, PII-free detail) plus the
@@ -223,9 +223,8 @@ func detailKeys(t *testing.T, detail string) map[string]struct{} {
 }
 
 // requireNoStudentIDDetail asserts the detail has no student-id key and no exact
-// test student id. The previous bare `[0-9]{10}` regex matched numeric chunks
-// inside UUIDs and made the suite flaky (W5-《数据长什么样》); exact values + JSON keys
-// are the stable assertion.
+// test student id; exact values + JSON keys avoid substring collisions with
+// numeric chunks inside UUIDs (《数据长什么样》).
 func requireNoStudentIDDetail(t *testing.T, detail string, studentIDs ...string) {
 	t.Helper()
 	if _, found := detailKeys(t, detail)["studentid"]; found {
@@ -268,7 +267,7 @@ func requireAuditAttribution(t *testing.T, rows []auditRecord, wantCount int, wa
 	}
 }
 
-// TestManagementWritesRejectNonAdminWithoutSideEffects is the P0-2 gate: every
+// TestManagementWritesRejectNonAdminWithoutSideEffects asserts every
 // non-ADMIN role is rejected on all five writes and nothing is persisted.
 func TestManagementWritesRejectNonAdminWithoutSideEffects(t *testing.T) {
 	st := testutil.NewOrgStack(t)
@@ -379,7 +378,7 @@ func TestManagementWritesAuditRealAdmin(t *testing.T) {
 	}
 }
 
-// TestClaimAuditDetailHasNoStudentID is the P1-1 gate: the claim-registration
+// TestClaimAuditDetailHasNoStudentID asserts the claim-registration
 // audit detail must not contain the student id, a name list or an email.
 func TestClaimAuditDetailHasNoStudentID(t *testing.T) {
 	st := testutil.NewOrgStack(t)
@@ -413,7 +412,7 @@ func TestClaimAuditDetailHasNoStudentID(t *testing.T) {
 	}
 	requireNoStudentIDDetail(t, rec.detail, "2202506865")
 
-	// P0-10 dedupe: the claim is ONE audit action (auth.claim-register, written
+	// Dedupe: the claim is ONE audit action (auth.claim-register, written
 	// by ORG after commit). IAM must not also write iam.student.register inside
 	// the same transaction.
 	if rows := queryAudit(t, st, "iam.student.register"); len(rows) != 0 {

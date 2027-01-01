@@ -1,6 +1,6 @@
 package api_test
 
-// G-23（P2，矩阵 E62）：GET /api/teams 的分页/搜索/状态过滤/空页/非法参数边界。
+// GET /api/teams 的分页/搜索/状态过滤/空页/非法参数边界。
 //
 // 规范来源：private.yaml#getTeams（limit 1..100、cursor、keyword、status）与
 // components/page.yaml（next=null 表示末页）。真实二进制 + 真 PG + 真会话。
@@ -43,7 +43,7 @@ func (f *w4PermFixture) w7Teams(t *testing.T, key, query string) w7TeamPage {
 func TestW7TeamListPaginationG23(t *testing.T) {
 	f := newW4PermFixture(t)
 
-	// 5 个可搜索的同前缀团队（fixture 已有一个 W4 Alpha，不应被 keyword 命中）。
+	// 5 个可搜索的同前缀团队（fixture 已有一个 Alpha，不应被 keyword 命中）。
 	const prefix = "W7P-分页队"
 	names := []string{prefix + "1", prefix + "2", prefix + "3", prefix + "4", prefix + "5"}
 	// 《团队》：一人只能加入一个团队，因此 5 个团队必须由 5 个不同账号创建。

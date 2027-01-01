@@ -1,4 +1,4 @@
-// Package archsupport provides the single implementation of the W1-B22/B28
+// Package archsupport provides the single implementation of the
 // architecture-gate helpers (《测试怎么做》 G1~G6, ADR-019, 《测试怎么做》).
 //
 // It is imported only by *_test packages under test/ (test/hygiene and test/arch),
@@ -385,7 +385,7 @@ func MainFuncs(fset *token.FileSet, files []File) ([]Finding, error) {
 	return findings, nil
 }
 
-// ───────────────────────── W1-B22/B28 gates (《测试怎么做》 G1~G5) ─────────────────────────
+// ───────────────────────── gates (《测试怎么做》 G1~G5) ─────────────────────────
 
 // SQLCEntry is one sqlc "sql:" list item, restricted to the fields the G1 gate needs.
 type SQLCEntry struct {
@@ -526,7 +526,7 @@ var ReadAllowlist = map[string][]string{
 // CheckSQLC is the G1 main gate (03:284): each domain may only compile against its own
 // schema plus the ADR-019 whitelist, and no entry may point at migrations/ — that path
 // lets a domain "see" other schemas and silently disables the cross-domain read gate
-// (I-65, verified with a throw-away probe tree).
+// (verified with a throw-away probe tree).
 func CheckSQLC(entries []SQLCEntry, schemaDirExists func(string) bool) []Finding {
 	var findings []Finding
 	seen := map[string]bool{}
@@ -554,7 +554,7 @@ func CheckSQLC(entries []SQLCEntry, schemaDirExists func(string) bool) []Finding
 		duplicates := map[string]bool{}
 		for _, schemaPath := range entry.Schemas {
 			lower := strings.ToLower(filepath.ToSlash(schemaPath))
-			// I-65: pointing sqlc at the goose directory re-opens cross-domain reads.
+			// Pointing sqlc at the goose directory re-opens cross-domain reads.
 			if strings.Contains(lower, "migrations") {
 				findings = append(findings, Finding{RelPath: relPath, Message: fmt.Sprintf(
 					"entry %q compiles %q from migrations/ — that bypasses the ADR-019 cross-domain read gate (I-65); use db/schema/*.sql only", entry.Name, schemaPath)})
@@ -603,7 +603,7 @@ func DomainOf(relPath string) string {
 }
 
 // SharedPurePackages are the narrow, dependency-free packages that sit OUTSIDE the
-// domain/schema model (《代码怎么组织》, extended by the W2 student-ID decision) and may therefore
+// domain/schema model (《代码怎么组织》, extended by the student-ID decision) and may therefore
 // be imported by any domain.
 //
 // Why they are exceptions, and why the set must stay tiny:

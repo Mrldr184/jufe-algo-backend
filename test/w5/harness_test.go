@@ -1,4 +1,4 @@
-// Package w5_test 是 W5（CUL/CNT/EXP/ADM 四域）的独立测试层。
+// Package w5_test 是 CUL/CNT/EXP/ADM 四域的独立测试层。
 //
 // 测试协议（《测试怎么做》）：只从规范（08/07/OpenAPI）推导用例，用模块构造函数 + 真
 // PostgreSQL 装配；不使用 cmd/server 全量组合根，也不改生产代码。
@@ -65,12 +65,12 @@ type contentPrivateHandler = content.PrivateHandler
 
 // w5PrivateHandlers merges every private operation of the generated contract.
 //
-// Wired domains: CUL / CNT / EXP / ADM (the W5 slices this harness was built for)
+// Wired domains: CUL / CNT / EXP / ADM (the slices wired in this harness)
 // plus ORG for the roster single-row create test (POST /api/roster-students,
 // 《班级与名单》) — the same handler cmd/server mounts (serve.go). The remaining slices
 // stay nil-typed so the method set stays complete: an unexercised route panics
 // loudly, which is intentional — serving another domain must be a wiring decision,
-// never an accident. The slice list mirrors cmd/server, including the W4 TASK/TEAM
+// never an accident. The slice list mirrors cmd/server, including the TASK/TEAM
 // slices the merged contract adds.
 type w5PrivateHandlers struct {
 	*iam.PrivateHandler
@@ -91,7 +91,7 @@ type w5PrivateHandlers struct {
 	*adm.PrivateADMHandler
 }
 
-// Compile-time merge check (W7-R23): the generated private interface grows with
+// Compile-time merge check: the generated private interface grows with
 // every new operation (DeleteUser is the latest), and a missing method would only
 // surface as a compile error at the newPrivateHTTPHandler call. DeleteUser comes
 // from the embedded *iam.PrivateHandler; its route stays unexercised here because
@@ -269,7 +269,7 @@ func newW5Stack(t *testing.T) *w5Stack {
 	})
 
 	handlers := &w5PrivateHandlers{
-		// ORG serves the roster single-row create route (《班级与名单》); the W5 harness
+		// ORG serves the roster single-row create route (《班级与名单》); the harness
 		// previously left it nil, which panicked on POST /api/roster-students.
 		PrivateOrgHandler:     orgModule.Private,
 		PrivateCultureHandler: cultureModule.Private,
@@ -289,7 +289,7 @@ func newW5Stack(t *testing.T) *w5Stack {
 
 // ── 跨域适配器（与 cmd/server 相同的接线形状）──────────────────────────────
 
-// zeroOJIReportSource keeps the W5 harness independent of OJI's full pipeline;
+// zeroOJIReportSource keeps the harness independent of OJI's full pipeline;
 // its report endpoints are covered by the dedicated period-report integration tests.
 type zeroOJIReportSource struct{}
 

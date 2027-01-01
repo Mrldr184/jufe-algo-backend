@@ -1,6 +1,6 @@
 package http
 
-// 插件同步会话 HTTP 适配层（W3d 切片 B；《数据从哪里来》）。
+// 插件同步会话 HTTP 适配层（《数据从哪里来》）。
 //
 // 公开接口：**不读 Cookie、不解析 session** —— 凭证只来自 Header（device token 或
 // session token）。本层只做「生成类型 <-> 用例输入输出」，状态机（重放/忙/restart/

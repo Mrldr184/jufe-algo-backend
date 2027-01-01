@@ -1,6 +1,6 @@
 package ojd_test
 
-// W3 第二批 —— /statistics/platforms 的可用性语义（契约级）。
+// Statistics/platforms 的可用性语义（契约级）。
 //
 // 规范 《统计怎么算》 统计口径 + 力扣例外：bound 由绑定关系判定（不是「有没有汇总行」）。
 //   - 未绑定：三数为 null（JSON null），不是 0；

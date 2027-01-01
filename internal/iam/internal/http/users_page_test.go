@@ -1,7 +1,7 @@
 package http
 
-// L4: 用户列表页必须把计算出的 next 链接放进响应（此前 links.Next 被丢弃，
-// 前端下一页点不动）；next 是保留筛选的完整 URL。
+// L4: 用户列表页必须把计算出的 next 链接放进响应；next 是保留筛选的完整 URL，
+// 否则前端点不动下一页。
 
 import (
 	"net/url"

@@ -121,7 +121,7 @@ func TestExportUserJobEndToEnd(t *testing.T) {
 		t.Fatal("served body differs from the stored artifact")
 	}
 
-	// 条件请求（W5-R10(b)）：命中 → 304 且无 body；不匹配 → 200 + 同一 ETag。
+	// 条件请求：命中 → 304 且无 body；不匹配 → 200 + 同一 ETag。
 	etag := headers.Get("ETag")
 	notModified, err := handler.GetExportJobFile(stack.callerCtx(t, ctx), privateapi.GetExportJobFileRequestObject{
 		Id: openapi_types.UUID(view.ID), Params: privateapi.GetExportJobFileParams{IfNoneMatch: &etag},

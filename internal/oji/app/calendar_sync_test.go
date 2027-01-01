@@ -1,6 +1,6 @@
 package app_test
 
-// 平台赛历抓取用例测试（W3c-10）：单平台隔离、只 upsert、预算与可取消。
+// 平台赛历抓取用例测试：单平台隔离、只 upsert、预算与可取消。
 
 import (
 	"context"

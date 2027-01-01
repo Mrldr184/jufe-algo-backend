@@ -437,7 +437,7 @@ func TestIngestPluginPageCorrectionFillsOnlyBlankFields(t *testing.T) {
 	}
 }
 
-// TestIngestPluginPageRejectsServerPlatformsStill 确认 AtCoder 改为插件平台后，CF/力扣等
+// TestIngestPluginPageRejectsServerPlatformsStill 确认 AtCoder 是插件平台，CF/力扣等
 // 非插件平台仍在写库前拒绝；AtCoder 本身允许写入插件页。
 func TestIngestPluginPageAcceptsAtCoderAndRejectsOtherServerPlatforms(t *testing.T) {
 	ctx := context.Background()

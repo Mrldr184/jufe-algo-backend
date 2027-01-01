@@ -1,6 +1,6 @@
 package api_test
 
-// G-15（P2，矩阵 E49/E51）：插件授权的跨用户隔离与撤销语义。
+// 插件授权的跨用户隔离与撤销语义。
 //
 // 规范来源：《权限与可见性》（仅本人可见/可撤销，教师禁止）、private.yaml#getPluginAuthorizations
 // （「返回本人授权」、不含任何凭据）与 #deletePluginAuthorization（「幂等：已撤销仍返回 204」）。

@@ -4,8 +4,7 @@
 // no domain imports. IAM and ORG both call it so the two entry points
 // (claim registration vs admin profile edits) cannot drift apart.
 //
-// Authoritative rules (legacy v1 app/user/internal/service/student_no.go,
-// decisions R21/R22/R25):
+// Authoritative rules (project owner decision):
 //
 //	7 位  = 0 + 入学年份后两位 + 学号后 4 位       ^0[0-9]{6}$      例 0256853
 //	10 位 = 22 + 入学年份后两位 + 0 + 学号后 4 位  ^220[0-9]{2}0[0-9]{4}$  例 2202506853

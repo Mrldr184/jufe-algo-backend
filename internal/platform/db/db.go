@@ -1,8 +1,7 @@
 // Package db owns the PostgreSQL connection pool and the transaction facade.
 //
-// Design sources: 《代码怎么组织》 #4/#7, 《代码怎么组织》 (transaction + lock_timeout), 《本地跑起来》,
-// 06 W1-B04/B05. The pool is created by the composition root; nothing here is
-// package-level global state.
+// Design sources: 《代码怎么组织》 #4/#7, 《代码怎么组织》 (transaction + lock_timeout), 《本地跑起来》.
+// The pool is created by the composition root; nothing here is package-level global state.
 package db
 
 import (
@@ -26,7 +25,7 @@ const (
 	DefaultLockTimeout       = 4 * time.Second
 )
 
-// Config is the pool configuration resolved by platform/config (W1-B04).
+// Config is the pool configuration resolved by platform/config.
 type Config struct {
 	URL         string
 	MaxConns    int32
@@ -115,10 +114,10 @@ func parseConfig(cfg Config) (*pgxpool.Config, error) {
 	return poolCfg, nil
 }
 
-// Pool exposes the raw pool for River (W1-B21) and migrations.
+// Pool exposes the raw pool for River and migrations.
 func (d *DB) Pool() *pgxpool.Pool { return d.pool }
 
-// Ping reports database health for /healthz (W1-B17).
+// Ping reports database health for /healthz.
 func (d *DB) Ping(ctx context.Context) error {
 	if d == nil || d.pool == nil {
 		return errors.New("database pool is nil")
@@ -157,7 +156,7 @@ func (d *DB) Querier(ctx context.Context) Querier {
 	return d.pool
 }
 
-// Stats exposes pool counters for metrics (W1-B03).
+// Stats exposes pool counters for metrics.
 func (d *DB) Stats() *pgxpool.Stat {
 	if d == nil || d.pool == nil {
 		return nil

@@ -1,8 +1,8 @@
-// Package contractkit is the W1-B24 contract-test base: it validates real HTTP
+// Package contractkit is the contract-test base: it validates real HTTP
 // responses against the repository OpenAPI document with kin-openapi (schema
 // level), and provides the project-wide RFC 9457 problem + cursor Page assertions.
 //
-// Design rules (06 W1-B24 / 《测试怎么做》 / 《接口怎么走》):
+// Design rules (《测试怎么做》 / 《接口怎么走》):
 //   - Every failure reports operationId, request path, status and a body snippet,
 //     so a red CI build points straight at the offending endpoint.
 //   - Check* functions return error (pure, testable); Assert* functions report on a

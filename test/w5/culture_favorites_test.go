@@ -1,6 +1,6 @@
 package w5_test
 
-// R35 / 《页面与路由》 P12：GET /api/culture/articles?favorited=me 的收藏列表。
+// 《页面与路由》 P12：GET /api/culture/articles?favorited=me 的收藏列表。
 //
 // 受测形状（private.yaml#getCultureArticles + 《文化与公告》）：
 //   · favorited=me 只回**当前用户**已收藏的**已发布**文章；

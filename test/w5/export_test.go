@@ -1,6 +1,6 @@
 package w5_test
 
-// 导出域（EXP）独立测试：从 《导出》、《数据长什么样》 与 private.yaml 的
+// 导出域（EXP）：从 《导出》、《数据长什么样》 与 private.yaml 的
 // export-jobs 段推导。覆盖异步 202/幂等键重放与冲突/进行中与限流、CSV 字节
 // 契约与隐私红线、CLASS ZIP 结构、下载 409/410/404 与审计三态。
 
@@ -463,7 +463,7 @@ func TestExportAuditTriad(t *testing.T) {
 	requireManagementAudit(t, s.singleOperationLog(t, "export.job.create", jobID),
 		"export.job.create", student, "审计学生", "STUDENT", createResp.RequestID,
 		"jobId", "targetType", "format", "idempotentReplay")
-	// W5-R10(g)：同 key 第二次创建命中幂等层 → 同一作业，且审计说真话（detail
+	// 同 key 第二次创建命中幂等层 → 同一作业，且审计说真话（detail
 	// idempotentReplay=true）；第一次创建必须是 false，不能被一起写成 true。
 	replayResp, replayedJob := createExportJob(t, s, student,
 		map[string]any{"target_type": "USER", "format": "CSV"}, "audit-key-0001")
@@ -525,7 +525,7 @@ func TestExportAuditTriad(t *testing.T) {
 	requireProblem(t, s.get(t, filePath(failJobID), admin), http.StatusConflict, "FAILED_PRECONDITION")
 }
 
-// TestExportStaleJobReclaim covers 《导出》 / W5-R10(c): a worker that dies
+// TestExportStaleJobReclaim covers 《导出》: a worker that dies
 // leaves its row non-terminal, which keeps the "one in-flight job per user" latch
 // closed forever. The hourly sweep must reclaim such a job as FAILED with
 // error_code=TIMEOUT, audit it once, and free the requester to export again.
@@ -573,7 +573,7 @@ func TestExportStaleJobReclaim(t *testing.T) {
 	if detail := decodeAuditDetail(t, reclaimLog); detail["errorCode"] != "TIMEOUT" || detail["jobId"] != jobID {
 		t.Fatalf("reclaim audit detail = %v, want errorCode=TIMEOUT jobId=%s", detail, jobID)
 	}
-	// 门闩解除：同一用户可再建导出（之前是永久 409 FAILED_PRECONDITION）。
+	// 过期回收后同一用户可再建导出（释放活跃唯一键）。
 	_, next := createExportJob(t, s, student, payload, "stale-key-0002")
 	if next["id"] == jobID {
 		t.Fatalf("second export reused the reclaimed job %s", jobID)

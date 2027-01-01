@@ -1,6 +1,6 @@
 package domain_test
 
-// 增量 checkpoint 口径测试（W3c-08；I-168）。
+// 增量 checkpoint 口径测试。
 //
 // 为什么值得单测：checkpoint 是**跨次抓取的唯一状态**，推错一次就会永久丢数据
 // （推太前 → 跳过中间提交；推回退 → 每次全量重抓）。所以这里把 CF=提交号、

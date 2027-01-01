@@ -1,6 +1,6 @@
 package http
 
-// 独立验证（t14）· 登录 API 的 remember 选项端到端（public.yaml#LoginRequest.remember +
+// 登录 API 的 remember 选项端到端（public.yaml#LoginRequest.remember +
 // security.yaml 的长短会话 Cookie 口径）。
 //
 // 只经公开构造器装配：真实 app.Service + 真实 session.Manager（与 cmd/server 相同的

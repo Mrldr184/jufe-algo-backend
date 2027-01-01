@@ -1,6 +1,6 @@
 package w5_test
 
-// 导出文件下载的条件请求（W5-R10(b)）：private.yaml getExportJobFile 的
+// 导出文件下载的条件请求：private.yaml getExportJobFile 的
 // If-None-Match。ETag 由不可变作业身份派生（app.jobETag，带引号强校验器）。
 // 无 header / 不匹配 → 200 + ETag + 完整字节；命中 → 304 且无响应体。
 // 条件判断在归属 / 状态 / 过期校验之后，非本人即使带对校验器也只得到 404。

@@ -1,6 +1,6 @@
 package app_test
 
-// 同步作业用例测试（W3-A2）：用 fake store/tx/enqueuer 证明三条硬约束的**行为**，
+// 同步作业用例测试：用 fake store/tx/enqueuer 证明三条硬约束的**行为**，
 // 真实 SQL/并发语义另由 repo 集成测试覆盖。
 
 import (

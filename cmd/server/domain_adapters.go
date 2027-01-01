@@ -27,8 +27,8 @@ import (
 //
 // OJD's port wants (brief, ok, error): a missing class is ok=false (the handler then
 // renders 404) while a real failure stays an error. Without this adapter the
-// composition root passed a nil interface and GET /api/classes/{id}/statistics
-// panicked at request time (W3 gap, fixed in W4 wiring).
+// composition root must wire this adapter so GET /api/classes/{id}/statistics
+// does not panic on a nil interface at request time.
 type orgClassMembers struct{ reader *orgapp.Reader }
 
 // ClassBrief loads one class; ORG's NotFound becomes ok=false.

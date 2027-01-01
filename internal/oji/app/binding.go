@@ -6,7 +6,7 @@ package app
 // server can scrape the sync state is flagged for a full resync AND a BIND job is
 // enqueued in the same transaction, because the hourly scan only looks at last_success_at
 // and would otherwise leave a new handle stale for up to 6h. A fresh server-scraped
-// binding is enrolled the same way (domain.KindBind, W7-R59); plugin-only platforms push
+// binding is enrolled the same way (domain.KindBind); plugin-only platforms push
 // their own pages and are never enrolled.
 
 import (
@@ -144,7 +144,7 @@ func (s *Service) Create(ctx context.Context, actor authz.Principal, platform, u
 }
 
 // enrolFullSync flags a server-scraped binding for a full resync and enqueues one BIND
-// job inside the caller's transaction (W7-R59, 《用户与登录》). Create uses it for the first
+// job inside the caller's transaction (《用户与登录》). Create uses it for the first
 // full sync of a fresh binding; Rebind uses it so a new handle is re-fetched immediately
 // instead of waiting for the hourly scan, which only looks at last_success_at and would
 // leave the new handle stale for up to 6h.

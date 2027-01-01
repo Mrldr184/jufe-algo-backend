@@ -2,7 +2,7 @@
 
 package app_test
 
-// W3 第二批独立测试 · 绑定 / 换绑（《用户与登录》；《数据长什么样》；TEST-PLAN-W3B §3.2）。
+// 绑定 / 换绑（《用户与登录》；《数据长什么样》）。
 //
 // 为什么必须真 PG：两条唯一性都是数据库约束（(user_id, platform) 与
 // (platform, lower(username))），binding_version / pending_full_sync 也必须读回真实行；
@@ -78,7 +78,7 @@ func (p *w3bPurger) PurgePlatformData(_ context.Context, userID, platform string
 	return 0, nil
 }
 
-// w3bBindSync is the bind-time enqueue fake (W7-R59). The real "business row + River job
+// w3bBindSync is the bind-time enqueue fake. The real "business row + River job
 // in one transaction" path is unit-tested with fake stores; these DB tests only need
 // Create to enrol successfully and to observe which platforms were enrolled.
 type w3bBindSync struct {
@@ -630,7 +630,7 @@ func TestBindingCreatesSyncState(t *testing.T) {
 	}
 }
 
-// R1（《用户与登录》）：换绑 binding_version+1，username/bound_at 更新，绑定仍是同一行。
+// 换绑 binding_version+1，username/bound_at 更新，绑定仍是同一行。
 func TestRebindBumpsVersion(t *testing.T) {
 	env := w3bOpen(t)
 	actor := w3bStudent(w3bUserA)
@@ -679,7 +679,7 @@ func TestRebindBumpsVersion(t *testing.T) {
 	}
 }
 
-// R2（《用户与登录》）：服务端可抓平台换绑后 pending_full_sync=true。
+// 服务端可抓平台换绑后 pending_full_sync=true。
 func TestRebindSetsPendingFullSync(t *testing.T) {
 	env := w3bOpen(t)
 	actor := w3bStudent(w3bUserA)
@@ -719,7 +719,7 @@ func TestRebindSetsPendingFullSync(t *testing.T) {
 	}
 }
 
-// R3（《用户与登录》）：插件渠道的历史账号行只读；换绑返回 422 且不改行、不动断点。
+// 插件渠道的历史账号行只读；换绑返回 422 且不改行、不动断点。
 func TestRebindRejectsPluginHistoryAccount(t *testing.T) {
 	env := w3bOpen(t)
 	actor := w3bStudent(w3bUserA)
@@ -748,7 +748,7 @@ func TestRebindRejectsPluginHistoryAccount(t *testing.T) {
 	}
 }
 
-// R4（《用户与登录》）：换绑到别人的名字 → 409 且双方不变；换回自己的旧名 → 成功且不产生第二行。
+// 换绑到别人的名字 → 409 且双方不变；换回自己的旧名 → 成功且不产生第二行。
 func TestRebindConflictAndSelf(t *testing.T) {
 	env := w3bOpen(t)
 	alice := w3bStudent(w3bUserA)
@@ -793,7 +793,7 @@ func TestRebindConflictAndSelf(t *testing.T) {
 		t.Fatalf("换回旧名后 alice 绑定行数 = %d，want 1", got)
 	}
 
-	// 重复提交当前名字：成功（不 409），版本按 R1 继续 +1，仍不产生第二行。
+	// 重复提交当前名字：成功（不 409），版本继续 +1，仍不产生第二行。
 	repeat := w3bRebind(t, env, alice, aliceView.Account.ID, "r4_shared")
 	if repeat.Account.Username != "r4_shared" || repeat.Account.BindingVersion != 4 {
 		t.Fatalf("重复换绑后 username/version = %q/%d，want r4_shared/4（每次换绑 +1）",

@@ -68,7 +68,7 @@ func TestG1RankingTiebreakIsStableAcrossPages(t *testing.T) {
 			t.Fatalf("insert user %d: %v", i, err)
 		}
 		for solved := 0; solved < 3; solved++ {
-			// 已解决题数现在只能来自 AC 流水（00005 删除了 solved_problems）。
+			// 已解决题数来自 AC 流水（solved_problems 表不存在）。
 			if _, err := pool.Exec(ctx, `
 				INSERT INTO ojdata.submissions
 					(id, user_id, platform, external_submit_id, problem_key, verdict, submitted_at)

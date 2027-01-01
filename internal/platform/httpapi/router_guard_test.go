@@ -8,9 +8,9 @@ import (
 	"jufe-algo/internal/platform/session"
 )
 
-// TestNewRouterPlatformRejectsMissingVersionReader is the regression lock for the P0 gap:
-// a composition root that wired sessions but forgot the session_version reader used to
-// get a router that silently skipped revocation checks. It must refuse to build instead.
+// TestNewRouterPlatformRejectsMissingVersionReader is the regression lock for the gap:
+// a composition root that wired sessions without the session_version reader would get
+// a router that silently skipped revocation checks. It must refuse to build instead.
 func TestNewRouterPlatformRejectsMissingVersionReader(t *testing.T) {
 	defer func() {
 		recovered := recover()

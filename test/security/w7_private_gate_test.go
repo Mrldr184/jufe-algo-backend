@@ -1,6 +1,6 @@
 package security_test
 
-// W7-04 / S9 — the real platform router order, not a hand-built chain.
+// The real platform router order, not a hand-built chain.
 //
 // The audit found test/security rebuilt the middleware chain by hand, which is how
 // the session_version gap once hid. These cases go through httpapi.NewRouterPlatform

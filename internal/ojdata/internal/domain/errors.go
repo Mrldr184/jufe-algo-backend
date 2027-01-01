@@ -13,8 +13,7 @@ var (
 	ErrForbiddenView = problem.ErrForbidden("没有权限查看该用户的数据。")
 	// ErrSubmissionNotFound hides existence from unauthorized callers (《权限与可见性》).
 	ErrSubmissionNotFound = problem.ErrNotFound("提交记录不存在。")
-	// ErrContestNotFound is the 404 for an unknown or malformed contest id; it
-	// replaced the misleading "提交记录不存在" mapping of the old matrix path.
+	// ErrContestNotFound is the 404 for an unknown or malformed contest id.
 	ErrContestNotFound = problem.ErrNotFound("比赛不存在。")
 	// ErrUnsupportedInput is returned by problems/resolve when nothing is usable.
 	ErrUnsupportedInput = problem.ErrInvalid("未提供可解析的题目链接或文本。")

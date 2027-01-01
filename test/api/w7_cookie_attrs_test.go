@@ -1,6 +1,6 @@
 package api_test
 
-// G-35（P2，矩阵 C10）：会话 Cookie 的逐属性 HTTP 断言。
+// 会话 Cookie 的逐属性 HTTP 断言。
 //
 // 规范来源：ADR-001 / 《接口怎么走》 / 《用户与登录》：jufe_sid 必须 HttpOnly + SameSite=Lax +
 // Path=/ + 无 Domain + 浏览器会话 Cookie（Max-Age 缺省，登出 Max-Age=0）；

@@ -47,7 +47,7 @@ type RouterDeps struct {
 // session_version reader is the mechanism that invalidates stale sessions after a
 // password change, admin reset, disable or delete (《用户与登录》), and the principal
 // source is what lets every private handler learn who is calling. Silently skipping
-// either used to leave revocations ineffective (or every handler answering 401) with
+// would leave revocations ineffective (or every handler answering 401) with
 // nothing failing, so a half-wired composition root now panics at startup instead
 // of serving with a broken security promise.
 func NewRouterPlatform(deps RouterDeps) *Router {

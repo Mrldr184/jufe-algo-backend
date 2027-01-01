@@ -9,7 +9,7 @@ import (
 
 // AsProblem translates TEAM domain errors into problem+json errors.
 //
-// R-W4-10: uniqueness -> 409 ALREADY_EXISTS; state/capacity -> 409
+// Uniqueness -> 409 ALREADY_EXISTS; state/capacity -> 409
 // FAILED_PRECONDITION; out-of-range parameters/limits -> 422 UNPROCESSABLE.
 func AsProblem(err error) error {
 	var de *domain.Error

@@ -2,8 +2,7 @@
 
 package app_test
 
-// W4 独立验证回归（真 PG）：P1-1 归档列表冻结 targets、P2-1 快照 username、
-// P2-2 幂等 checked_by、P2-4 红点全量分页。
+// 回归用例（真 PG）：归档列表冻结 targets、快照 username、幂等 checked_by、红点全量分页。
 //
 // 复用 w4_task_helpers_integration_test.go 的真库基座（testutil 一次性库 +
 // 真 task 仓储 + 真 OJD JudgeSource + 内存 ORG/IAM 目录）。
@@ -40,7 +39,7 @@ func w4ManualInput(classID string, start, due time.Time) taskdomain.CreateInput 
 	})
 }
 
-// TestW4RegressionArchivedListUsesFrozenTargets covers P1-1: an ARCHIVED list row
+// TestW4RegressionArchivedListUsesFrozenTargets covers an ARCHIVED list row
 // must render targets from task_archives.snapshot, never from live ORG state.
 func TestW4RegressionArchivedListUsesFrozenTargets(t *testing.T) {
 	now := time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC)
@@ -94,7 +93,7 @@ func TestW4RegressionArchivedListUsesFrozenTargets(t *testing.T) {
 	}
 }
 
-// TestW4RegressionArchivedProgressHasUsername covers P2-1: snapshot members keep
+// TestW4RegressionArchivedProgressHasUsername covers snapshot members keep
 // the username so the ARCHIVED progress matrix is not blank.
 func TestW4RegressionArchivedProgressHasUsername(t *testing.T) {
 	now := time.Date(2026, 4, 2, 12, 0, 0, 0, time.UTC)
@@ -141,7 +140,7 @@ func TestW4RegressionArchivedProgressHasUsername(t *testing.T) {
 	}
 }
 
-// TestW4RegressionRepeatedCheckKeepsFirstCheckedBy covers P2-2: a second staff
+// TestW4RegressionRepeatedCheckKeepsFirstCheckedBy covers a second staff
 // member re-confirming the same row returns the ORIGINAL checked_by.
 func TestW4RegressionRepeatedCheckKeepsFirstCheckedBy(t *testing.T) {
 	now := time.Date(2026, 4, 3, 12, 0, 0, 0, time.UTC)
@@ -223,7 +222,7 @@ INSERT INTO task.task_targets (id, task_id, target_type, target_id) VALUES (gen_
 	return taskID
 }
 
-// TestW4RegressionBadgeCountsAllPages covers P2-4: 201 unfinished tasks must all
+// TestW4RegressionBadgeCountsAllPages covers 201 unfinished tasks must all
 // be counted (no silent 200 cap), while self-created/ARCHIVED rows stay excluded.
 func TestW4RegressionBadgeCountsAllPages(t *testing.T) {
 	now := time.Date(2026, 4, 4, 12, 0, 0, 0, time.UTC)
@@ -240,7 +239,7 @@ func TestW4RegressionBadgeCountsAllPages(t *testing.T) {
 		stack.seedLightTask(t, adminID, aliceID, "任务-"+strconv.Itoa(i), created)
 	}
 
-	// Self-created task assigned to self: excluded (R-W4-11).
+	// Self-created task assigned to self: excluded.
 	stack.seedLightTask(t, aliceID, aliceID, "自建任务", now)
 	// ARCHIVED task assigned to alice: excluded by the ACTIVE filter.
 	archivedID := stack.seedLightTask(t, adminID, aliceID, "已归档任务", now)

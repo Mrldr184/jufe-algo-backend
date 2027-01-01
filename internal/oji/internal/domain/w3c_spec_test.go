@@ -1,8 +1,8 @@
 package domain_test
 
-// W3 独立测试（第二段）· 插件规则从规范重推（《数据从哪里来》；public.yaml）。
+// 插件规则从规范重推（《数据从哪里来》；public.yaml）。
 //
-// 这些用例不复制实现里的断言向量：digest 的期望值由本文件按 I-166 的字节布局
+// 这些用例不复制实现里的断言向量：digest 的期望值由本文件按规范的字节布局
 // 独立构造（字段 0x1f、record 0x1e、末尾不加、Unix 毫秒十进制），因此实现里
 // 把分隔符改成空串/逗号、改用 Unix 秒、多写尾分隔符都会红。
 //
@@ -20,7 +20,7 @@ import (
 	"jufe-algo/internal/oji/internal/domain"
 )
 
-// w3cSpecDigest 按 I-166 的字面布局重建摘要，刻意不复用生产函数。
+// w3cSpecDigest 按规范字面布局重建摘要，刻意不复用生产函数。
 func w3cSpecDigest(records []domain.PluginSyncRecordDigest) string {
 	encoded := make([]string, 0, len(records))
 	for _, record := range records {
@@ -35,7 +35,7 @@ func w3cSpecDigest(records []domain.PluginSyncRecordDigest) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// TestW3CDigestMatchesSpecByteLayout（I-166；《数据从哪里来》）
+// TestW3CDigestMatchesSpecByteLayout（《数据从哪里来》）
 // 改坏分隔符/时间单位/末尾分隔符/记录顺序不敏感都会红。
 func TestW3CDigestMatchesSpecByteLayout(t *testing.T) {
 	t.Parallel()
@@ -68,7 +68,7 @@ func TestW3CDigestMatchesSpecByteLayout(t *testing.T) {
 	}
 }
 
-// TestW3CDigestIsOrderSensitive（I-166）
+// TestW3CDigestIsOrderSensitive
 // record 顺序是摘要语义的一部分；实现若为“稳定”而排序/去重，此用例会红。
 func TestW3CDigestIsOrderSensitive(t *testing.T) {
 	t.Parallel()

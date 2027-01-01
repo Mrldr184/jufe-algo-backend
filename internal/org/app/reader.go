@@ -23,14 +23,14 @@ type Org struct {
 	ElectiveClass *ClassBrief
 }
 
-// RankingOrgSnapshot is the organization slice W3 ranking needs (listed once,
+// RankingOrgSnapshot is the organization slice ranking needs (listed once,
 // not per user): classes by id + memberships by user id.
 type RankingOrgSnapshot struct {
 	Classes     map[string]ClassBrief
 	Memberships map[string]Org
 }
 
-// Reader implements ORG's cross-domain read port (W2-14).
+// Reader implements ORG's cross-domain read port.
 type Reader struct {
 	classes ClassRepo
 	members MembershipRepo
@@ -96,7 +96,7 @@ func (r *Reader) GetClassBrief(ctx context.Context, classID string) (ClassBrief,
 	return toBrief(class), nil
 }
 
-// ListRankingSnapshot loads every class and membership once (W3 ranking needs
+// ListRankingSnapshot loads every class and membership once (ranking needs
 // class/team names per user without N+1 queries).
 func (r *Reader) ListRankingSnapshot(ctx context.Context) (RankingOrgSnapshot, error) {
 	classes, err := r.classes.List(ctx, ClassListFilter{})

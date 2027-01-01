@@ -127,7 +127,7 @@ func (s *Service) buildRow(
 	targets []domain.Target,
 	creators map[string]User,
 ) (TaskView, error) {
-	// ARCHIVED rows are rendered from the frozen snapshot only (R-W4-4):
+	// ARCHIVED rows are rendered from the frozen snapshot only:
 	// resolving CLASS/TEAM now would leak renamed classes / new members into a
 	// historical row and contradicts detail/statistics/progress behaviour.
 	if task.Status == domain.StatusArchived {

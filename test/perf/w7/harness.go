@@ -1,6 +1,6 @@
 package w7perf_test
 
-// W7-03 performance baseline harness: dedicated PostgreSQL (algo_w7perf), the REAL
+// Performance baseline harness: dedicated PostgreSQL (algo_w7perf), the REAL
 // assembled domain modules and the REAL strict-server router (session + session_version
 // + CSRF middleware), so every measured number includes SQL planning, JSON encoding,
 // cookie/session reads and the generated HTTP adapter.
@@ -56,7 +56,7 @@ import (
 )
 
 const (
-	// DSNEnv is the explicit opt-in for the dedicated W7 perf database.
+	// DSNEnv is the explicit opt-in for the dedicated perf database.
 	DSNEnv = "JUFE_PERF_POSTGRES_DSN"
 	// ReportDirEnv overrides where PERF-REPORT.md / perf-w7.json are written.
 	ReportDirEnv = "JUFE_PERF_REPORT_DIR"

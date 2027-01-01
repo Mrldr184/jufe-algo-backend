@@ -1,6 +1,6 @@
 package app_test
 
-// 独立验证（t9）：真 PostgreSQL 才能证明的语义（迁移后的约束、并集、幂等、
+// 真 PostgreSQL 才能证明的语义（迁移后的约束、并集、幂等、
 // 归档/合并、并发与行锁）。期望来自 《数据长什么样》、《用户与登录》；
 // 通过 testutil.NewOrgStack 走导出组合根。
 // 未设 JUFE_TEST_POSTGRES_DSN 时 NewOrgStack 会 skip（PR 档无 DB）。

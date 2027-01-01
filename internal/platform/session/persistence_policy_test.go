@@ -1,6 +1,6 @@
 package session_test
 
-// 独立验证（t14）· 登录态持久化（ADR-001 + ADR-030 契约口径）。
+// 登录态持久化（ADR-001 + ADR-030 契约口径）。
 //
 // 期望来源（只读契约，不 import 实现细节）：
 //   - api/openapi/components/security.yaml：普通会话 Cookie 无 Max-Age、空闲 30min 滑动 /

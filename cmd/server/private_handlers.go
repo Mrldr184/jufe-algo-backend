@@ -60,10 +60,9 @@ type privateHandlers struct {
 	// OJD class/team statistics are separate handler types (same contract-first split).
 	*ojdata.ClassStatsOJDHandler
 	*ojdata.TeamStatsOJDHandler
-	// OJI plugin authorizations (《数据从哪里来》): the last private slice that used to answer
-	// 503 through the temporary adapter. The adapter is gone as of W3d slice A.
+	// OJI plugin authorizations (《数据从哪里来》): claim/token and sync-session operations.
 	*oji.PrivateOJIEventHandler
-	// TASK (《任务》) and TEAM (《团队》): W4. Both expose their own handler type so
+	// TASK (《任务》) and TEAM (《团队》). Both expose their own handler type so
 	// the embedded field names stay unique (PrivateTaskHandler / PrivateTeamHandler);
 	// the 15+10 operations they own are listed in test/arch/wiring_test.go's gate.
 	*task.PrivateTaskHandler

@@ -13,7 +13,7 @@ import (
 func sprintf(format string, args ...any) string { return fmt.Sprintf(format, args...) }
 
 // fakeReporter records Errorf calls so a test can prove that a mutation is
-// actually caught (negative verification, W1-B24 requirement C).
+// actually caught (negative verification, requirement C).
 type fakeReporter struct {
 	failures []string
 }

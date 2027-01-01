@@ -1,8 +1,8 @@
 package api_test
 
-// W4-12 权限矩阵 HTTP 级 · TEAM（真实路由 + 真 PG + 真 session/CSRF）。
+// 权限矩阵 HTTP 级 · TEAM（真实路由 + 真 PG + 真 session/CSRF）。
 //
-// 覆盖负责人指定的 TEAM 关键格：
+// 覆盖 TEAM 关键格：
 //   POST /api/teams：STUDENT 201 / TEACHER 403 / ADMIN 201
 //   POST /api/team-applications：TEACHER 403
 //   PATCH /api/team-applications/{id}：leader 200 / 其他学生 403 / ADMIN 200

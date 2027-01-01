@@ -2,7 +2,7 @@
 
 package main
 
-// G-01（P0）：删号 8 域 Purger 编排端到端（《用户与登录》）。
+// 删号 8 域 Purger 编排端到端（《用户与登录》）。
 //
 // 本用例走**真实组合根** newDomains + attachW5Domains（含全部 8 个域 Purger 的真实
 // 实现与 IAM DeleteService），连**真实 PostgreSQL**，再由真实路由 + 真实 session
@@ -35,7 +35,7 @@ import (
 	"jufe-algo/test/testutil"
 )
 
-// TestIntegrationDeleteChainPurgesEightDomains is the G-01 end-to-end.
+// TestIntegrationDeleteChainPurgesEightDomains covers the full delete chain.
 func TestIntegrationDeleteChainPurgesEightDomains(t *testing.T) {
 	_ = testutil.RequirePostgres(t, "删号 8 域 Purger 编排")
 	dsn := testutil.NewTestDatabase(t)

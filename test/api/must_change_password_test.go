@@ -1,6 +1,6 @@
 package api_test
 
-// 负责人指定的两条「必须覆盖」的既有事实（端到端，真实二进制 + 真实 PG）：
+// 两条必须覆盖的既有事实（端到端，真实二进制 + 真实 PG）：
 //
 //  1. 强制改密网关：seed ADMIN 登录 → must_change_password=true；此时 GET /api/users
 //     → 403 + application/problem+json + code=FAILED_PRECONDITION（该码默认映射 409，
@@ -78,7 +78,7 @@ func startServerWithAppEnv(t *testing.T, appEnv string) (*stack, string) {
 //
 // testutil.FreeAddrs 只保证「close 那一刻」端口可用：从 close 到子进程 bind 之间，端口可能被
 // 本进程另一次 Listen 或别的进程拿走，子进程会以 bind: address already in use 退出，表现为
-// healthz 一直等不到（12-13 main 上 TestW7PluginAuthorizationIsolationG15 就是这样红的）。
+// healthz 一直等不到。
 // 这是端口分配的偶然冲突、不是被测行为，所以换一组端口重试；连续 3 次都起不来才判红。
 func bootServe(t *testing.T, bin, root, dsn, appEnv string) *stack {
 	t.Helper()
@@ -226,7 +226,7 @@ func (s *stack) resetCookies(t *testing.T) {
 	s.client.Jar = jar
 }
 
-// TestMustChangePasswordGateIsEnforced covers 事实①（负责人已实测，此处固化）。
+// TestMustChangePasswordGateIsEnforced covers 事实①（已实测，此处固化）。
 func TestMustChangePasswordGateIsEnforced(t *testing.T) {
 	testutil.RequirePostgres(t, "must_change_password 端到端网关")
 	st, dsn := startServer(t)

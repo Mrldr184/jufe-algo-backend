@@ -1,13 +1,10 @@
 package router_test
 
-// A3(b) — healthz degraded branch and problem-fallback coverage ported from the retired
-// W0 contract suite (task-29 A3 + A5).
+// Healthz degraded branch and problem-fallback coverage.
 //
-// Why this file exists: the W0 fake /api/auth/session handler (httpapi.NewRouter) was
-// removed when the W1 platform router landed, so the W0-only contract tests could not
-// compile any more. The parts that still describe the current contract are kept here;
-// the session/CSRF contract is covered independently by test/security against the real
-// session manager.
+// The fake /api/auth/session router no longer exists; the parts here describe the
+// current contract. The session/CSRF contract is covered independently by
+// test/security against the real session manager.
 
 import (
 	"context"
@@ -72,8 +69,8 @@ func TestHealthzDegradedWhenMigrationMismatch(t *testing.T) {
 	}
 }
 
-// TestHealthzOKIncludesMigrationAndRiver covers the W0-06 gap G-1 closure: the body now
-// carries migration and river in addition to status/db/version.
+// TestHealthzOKIncludesMigrationAndRiver covers the healthz body: migration and
+// river in addition to status/db/version.
 func TestHealthzOKIncludesMigrationAndRiver(t *testing.T) {
 	handler := httpapi.HealthHandler(httpapi.HealthDeps{
 		Version:   "test-version",

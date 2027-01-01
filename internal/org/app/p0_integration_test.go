@@ -1,6 +1,6 @@
 package app_test
 
-// ORG P0 集成测试：只靠真实 PostgreSQL 才能证明的迁移/事务/并发语义。
+// ORG 集成测试：只靠真实 PostgreSQL 才能证明的迁移/事务/并发语义。
 //
 // 位置说明：放在 internal/org/app 旁边（外部测试包 app_test），因为需要
 // internal/org/internal/domain.CodeOf 做错误码断言，而 test/** 受 Go internal 规则

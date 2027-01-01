@@ -1,6 +1,6 @@
 package app
 
-// Class statistics assembler (task-63 contract): summary + members + 365-day
+// Class statistics assembler (contract): summary + members + 365-day
 // daily series + this-class teams. Everything is assembled from the ranking read
 // model (RankClass/RankTeam) and one scoped daily query — no second口径.
 

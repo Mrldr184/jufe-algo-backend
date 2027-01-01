@@ -1,7 +1,7 @@
 package app_test
 
-// W3 signals defect regression tests at the service boundary (GOLDEN-REPORT D1/D2/
-// D3/D5). The fake repo hands the Signals job exactly what the SQL read model hands
+// Signals defect regression tests at the service boundary. The fake repo hands the
+// Signals job exactly what the SQL read model hands
 // it in production: stored verdict enums (WRONG_ANSWER/COMPILE_ERROR), lifetime
 // platform aggregates and the per-member team aggregate. The job must normalize the
 // verdict, fill every lifetime field, and use career AC for the team numerator.

@@ -23,7 +23,7 @@ func NewResolveService() *ResolveService { return &ResolveService{} }
 
 // Resolve maps every input to a result; unrecognized inputs keep recognized=false
 // and no fabricated fields. More than 50 combined inputs is a 400, never a
-// silent truncation (R30-1: the contract promises output order/length).
+// silent truncation (the contract promises output order/length).
 func (s *ResolveService) Resolve(_ context.Context, urls []string, text string) ([]ResolveItem, error) {
 	inputs := make([]string, 0, len(urls)+8)
 	inputs = append(inputs, urls...)

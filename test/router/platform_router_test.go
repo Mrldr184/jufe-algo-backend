@@ -1,11 +1,10 @@
 package router_test
 
-// A3 — B-2 regression at the NewRouterPlatform level (task-29 A3), plus the A5
-// strength items that belong to the same wiring:
+// Problem-fallback regression at the NewRouterPlatform level:
 //   · 405 (wrong method on a known path) and 404 (unknown path) must be problem+json,
 //     never the ServeMux default text/plain (《接口怎么走》 #2, 《测试怎么做》「404/405」).
-//   · 405 must not mint a session cookie (A-02 strength item).
-//   · 204 must not carry a Content-Type (A-06 strength item).
+//   · 405 must not mint a session cookie.
+//   · 204 must not carry a Content-Type.
 //
 // The public group is mounted exactly like production (a method-pattern mux wrapped by
 // the platform chain), so the 404/405 rewriting under test is the real ProblemFallback.

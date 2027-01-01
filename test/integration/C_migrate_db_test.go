@@ -3,7 +3,7 @@
 package integration_test
 
 // Group C (integration tier) — migrate CLI against real PostgreSQL.
-// Spec: task-20 acceptance c/d/e + 《数据长什么样》 (single goose directory) + 06 W0-15
+// Spec: acceptance c/d/e + 《数据长什么样》 (single goose directory)
 // ("空库一次建齐 12 schema / 44 表 + 2 本域只读视图"；不建跨域只读视图（ADR-019），
 // ojdata 读模型视图见 ADR-029) + 《本地跑起来》 (empty/duplicate runs).
 
@@ -41,7 +41,7 @@ func runMigrateOK(t *testing.T, bin, root, dsn string, extraEnv []string, extraA
 	return result
 }
 
-// TestMigrateFreshDatabaseAppliesBaseline covers task-20 (c) + 06 W0-15:
+// TestMigrateFreshDatabaseAppliesBaseline covers (c):
 // a correct dir against a fresh database exits 0 and produces 12 schemas / 44 tables
 // + 2 ojdata read-model views (ADR-029), leaving only goose metadata in public.
 func TestMigrateFreshDatabaseAppliesBaseline(t *testing.T) {
@@ -114,7 +114,7 @@ func TestMigrateFreshDatabaseAppliesBaseline(t *testing.T) {
 	}
 }
 
-// TestMigrateIsIdempotent covers task-20 (d): a second run exits 0 and applies nothing.
+// TestMigrateIsIdempotent covers (d): a second run exits 0 and applies nothing.
 func TestMigrateIsIdempotent(t *testing.T) {
 	bin := testutil.Binary(t)
 	root := testutil.ModuleRoot(t)
@@ -128,7 +128,7 @@ func TestMigrateIsIdempotent(t *testing.T) {
 
 	for attempt := 2; attempt <= 3; attempt++ {
 		result := runMigrateOK(t, bin, root, dsn, nil)
-		// The no-op run must report zero applied migrations (task-20 d). The log is
+		// The no-op run must report zero applied migrations (d). The log is
 		// structured JSON today ("applied":0) but the acceptance text says "applied=0",
 		// so both spellings are accepted.
 		combined := result.Combined()
@@ -148,7 +148,7 @@ func TestMigrateIsIdempotent(t *testing.T) {
 	}
 }
 
-// TestMigrateFlagOverridesEnv covers task-20 "flag > env > default": a broken env
+// TestMigrateFlagOverridesEnv covers "flag > env > default": a broken env
 // value is overridden by a correct -migrations flag.
 func TestMigrateFlagOverridesEnv(t *testing.T) {
 	bin := testutil.Binary(t)

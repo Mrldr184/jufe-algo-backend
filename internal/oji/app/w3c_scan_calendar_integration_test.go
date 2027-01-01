@@ -2,7 +2,7 @@
 
 package app_test
 
-// W3c-08/10 的 L3 集成测试（真 PostgreSQL，-p 1）：
+// 扫描与赛历同步的 L3 集成测试（真 PostgreSQL，-p 1）：
 //   · 并发扫描不重复建单（活跃部分唯一键）+ 每行都有 river_job_id；
 //   · 赛历抓取 → OJD upsert：只 upsert 不删、重复跑幂等、单平台失败隔离。
 //

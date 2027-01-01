@@ -1,6 +1,6 @@
 package api_test
 
-// G-02（P0）：《权限与可见性》 权限矩阵 HTTP 级（32 行 × 4 角色）。
+// 《权限与可见性》 权限矩阵 HTTP 级（32 行 × 4 角色）。
 //
 // 策略层自检在 internal/platform/authz/（表结构 + 求值语义，不读文档）；本文件补 HTTP 面：
 // 每行至少一对「允许角色 2xx / 拒绝角色 403」证据，范围谓词（助教选班 / 组长 / 创建者）
@@ -20,7 +20,7 @@ import (
 	"jufe-algo/test/testutil"
 )
 
-// TestW7PermissionMatrixHTTP covers G-02 at the HTTP layer.
+// TestW7PermissionMatrixHTTP tests the permission matrix at the HTTP layer.
 func TestW7PermissionMatrixHTTP(t *testing.T) {
 	_ = testutil.RequirePostgres(t, "G-02 权限矩阵 HTTP")
 	f := newW4PermFixture(t)
@@ -89,7 +89,7 @@ func TestW7PermissionMatrixHTTP(t *testing.T) {
 		resp, payload = f.doAs(t, "leader", http.MethodPost, "/api/users/"+extraStudent+"/password-resets", nil)
 		requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
 
-		// users.delete：W7-R23 已暴露 DELETE operation。ADMIN 删普通用户 204；
+		// users.delete：已暴露 DELETE operation。ADMIN 删普通用户 204；
 		// 学生 403。用一次性目标（f.users.other 后续 subtest 还要用，不能真删）。
 		deleteTarget := uuid.NewString()
 		f.exec(t, "INSERT INTO iam.users (id, username, name, role, status, password_hash, password_changed_at) VALUES ($1::uuid,'w7_perm_delete_target','W7 待删学生','STUDENT','ACTIVE','x',now())", deleteTarget)

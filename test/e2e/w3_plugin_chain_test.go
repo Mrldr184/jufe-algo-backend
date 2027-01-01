@@ -2,21 +2,21 @@
 
 package e2e_test
 
-// W3e-07 端到端验收（W3e 切片）：插件同步 → OJD 统计 → 排行榜，在**真实组合根**上跑通。
+// 端到端验收：插件同步 → OJD 统计 → 排行榜，在**真实组合根**上跑通。
 //
-// 栈形态直接复用 W4 搭好的 e2e harness（w4_helpers_test.go / w4_fixture_test.go）：
+// 栈形态直接复用 e2e harness（w4_helpers_test.go / w4_fixture_test.go）：
 //   - 真 PostgreSQL：testutil.NewTestDatabase 建一次性 algo_test_* 库，测试结束即 DROP；
 //   - 真迁移 + 真组合根：cmd/server migrate 子命令 + serve 子进程（真 scs 会话 / CSRF /
 //     problem+json / /api/plugin/* 协议版本闸门）；
 //   - 管理员用**正式 seed 子命令**创建（serve 启动要求至少一个 ADMIN，《用户与登录》），
-//     学生按 W4 fixture 的方式写 ACTIVE + password_changed_at（绕开强制改密网关）。
+//   学生按 fixture 的方式写 ACTIVE + password_changed_at（绕开强制改密网关）。
 //
-// 链路（《数据从哪里来》  ；《数据长什么样》；public.yaml 插件契约）：
+// 链路（《数据从哪里来》；《数据长什么样》；public.yaml 插件契约）：
 //   学生登录 → POST /api/plugin-authorizations（PKCE S256，43 字符 verifier/challenge）
 //   → POST /api/plugin/claims（公开，claim_code 换一次性 code）
 //   → POST /api/plugin/tokens（code+verifier 换 90 天 device token）
 //   → POST /api/plugin/sync-sessions（X-Plugin-Token，201+Location）
-//   → 两页真实记录 + digest（I-166 字节布局）→ GET 会话状态 DONE / remote_end
+//   → 两页真实记录 + digest（字节布局）→ GET 会话状态 DONE / remote_end
 //   → ojdata.submissions 精确行集（零合成、零汇总表；已解决题数由视图 v_solved_problems 现算）
 //   → GET 个人统计 / 热力图 / 平台统计；GET /api/rankings（CAREER）看到该学生。
 //
@@ -73,7 +73,7 @@ const (
 func TestW3PluginChain(t *testing.T) {
 	dsn, conn := newW4Database(t)
 
-	// ---- 段 0：seed 管理员（正式子命令）+ 学生（W4 fixture 口径）---------------
+	// ---- 段 0：seed 管理员（正式子命令）+ 学生（fixture 口径）---------------
 	w3SeedAdmin(t, dsn)
 	requireW4Equal(t, w4DBCount(t, conn, `SELECT count(*) FROM iam.users
 		WHERE username = $1 AND role = 'ADMIN' AND status = 'ACTIVE' AND deleted_at IS NULL`,
@@ -246,7 +246,7 @@ func TestW3PluginChain(t *testing.T) {
 		w3PluginHeaders(map[string]string{"X-Plugin-Session-Token": "w3-not-a-session-token"}))
 	w3RequireProblem(t, status, hdrs, body, http.StatusUnauthorized, "UNAUTHENTICATED", "错误 session token")
 
-	// ---- 段 6：两页真实记录（AC/WA/TLE；digest 按 I-166 独立计算）-----------
+	// ---- 段 6：两页真实记录（AC/WA/TLE；digest 独立计算）-----------
 	pageOne := []w3SyncRecord{
 		{ExternalSubmitID: "w3-luogu-1001", ProblemKey: "P1001", ProblemName: "A+B Problem", Verdict: "AC", Language: "C++17", SubmittedAt: base},
 		{ExternalSubmitID: "w3-luogu-1002", ProblemKey: "P1002", ProblemName: "WA 示例", Verdict: "WRONG_ANSWER", Language: "C++17", SubmittedAt: base},
@@ -293,7 +293,7 @@ func TestW3PluginChain(t *testing.T) {
 	requireW4Equal(t, w4DBCount(t, conn, `SELECT count(*) FROM oj.plugin_sync_pages WHERE run_id = $1::uuid`,
 		session.SessionID), 1, "重复页不写第二条回执")
 
-	// digest 篡改 → 422，不写回执、不 ingest（服务端复核 I-166 摘要）。
+	// digest 篡改 → 422，不写回执、不 ingest（服务端复核摘要）。
 	bogusDigestBody := map[string]any{
 		"page": 2, "records": pageTwo, "digest": strings.Repeat("0", 64),
 		"has_next": false, "checkpoint": checkpointTwo,
@@ -499,7 +499,7 @@ func TestW3PluginChain(t *testing.T) {
 	//
 	// /api/rankings 读 60s 读模型快照；同步前 River 的 RunOnStart 任务可能已抓过快照。
 	// 主动清掉 GLOBAL/CAREER 快照，让下一次 GET 走文档化的「缓存丢失 → 同步重建」路径
-	// （ADR-012；与 W4 团队榜同法），避免把快照刷新时序误判成口径不一致。
+	// （ADR-012；与团队榜同法），避免把快照刷新时序误判成口径不一致。
 	w4Exec(t, conn, `DELETE FROM ojdata.ranking_snapshots WHERE scope_type = 'GLOBAL' AND period = 'CAREER'`)
 	rankingsPayload := w4MustStatus(t, student, http.MethodGet,
 		"/api/rankings?scope=GLOBAL&period=CAREER&limit=100", nil, "")
@@ -620,7 +620,7 @@ func TestW3PluginChain(t *testing.T) {
 }
 
 // ===========================================================================
-// 夹具：seed 管理员（正式子命令）与学生（W4 fixture 口径）
+// 夹具：seed 管理员（正式子命令）与学生（fixture 口径）
 // ===========================================================================
 
 // w3SeedAdmin 通过正式 seed 子命令创建初始 ADMIN：serve 启动只校验管理员存在
@@ -866,7 +866,7 @@ func w3PluginHeaders(extra map[string]string) map[string]string {
 	return headers
 }
 
-// w3RequireProblem 断言 problem+json（状态码 + code），与 W4 的断言函数同形。
+// w3RequireProblem 断言 problem+json（状态码 + code），与 test/e2e 中其他断言函数同形。
 func w3RequireProblem(t *testing.T, status int, headers http.Header, payload []byte,
 	wantStatus int, wantCode, what string) {
 	t.Helper()
@@ -918,7 +918,7 @@ func w3NewPKCE(t *testing.T) (verifier, challenge string) {
 	return verifier, challenge
 }
 
-// w3PageDigest 按 I-166 字节布局**独立**计算页摘要（不复用生产函数）：
+// w3PageDigest 按规范字节布局**独立**计算页摘要（不复用生产函数）：
 // 每条记录四字段用 0x1f 连接、记录之间用 0x1e、末尾不加、时间取 Unix 毫秒十进制，
 // 最后 sha256 的 64 位小写 hex。
 func w3PageDigest(records []w3SyncRecord) string {

@@ -1,6 +1,6 @@
 package domain
 
-// 插件授权与同步会话的纯规则（W3d；《数据从哪里来》）。
+// 插件授权与同步会话的纯规则（《数据从哪里来》）。
 //
 // 不 import pgx/river/http：只做哈希、PKCE、限额、版本判定等可单测的纯函数。
 
@@ -32,8 +32,8 @@ const (
 	// PluginSessionTTL is the sync-session TTL (30 minutes).
 	PluginSessionTTL = 30 * time.Minute
 	// PluginPageDelaySeconds is the recommended inter-page delay returned by start.
-	// Legacy v1 throttled at 500ms; the contract field is whole seconds, so round up to
-	// keep the throttle rather than dropping it to 0 (旧脚本据此节流).
+	// The contract field is whole seconds; existing plugin scripts throttle on it, so
+	// round up to 1 rather than dropping the delay to 0.
 	PluginPageDelaySeconds = 1
 )
 

@@ -4,7 +4,7 @@ package main
 //
 // The binding slice owns the oj schema writes for platform accounts; the sync-job
 // slice (River) is wired separately in oji_river.go, and the server-fetch pipeline +
-// contest calendar (W3c-08/09/10) are assembled here from the OJI domain's public
+// contest calendar are assembled here from the OJI domain's public
 // assembly points (internal/oji/sync_wiring.go).
 
 import (

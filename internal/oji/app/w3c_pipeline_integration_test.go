@@ -2,7 +2,7 @@
 
 package app_test
 
-// W3c 服务端抓取管线的 L3 集成测试（《数据从哪里来》；真 PostgreSQL，-p 1）。
+// 服务端抓取管线的 L3 集成测试（《数据从哪里来》；真 PostgreSQL，-p 1）。
 //
 // 为什么必须真库：本用例要证明四件事同时成立——
 //   1. 成功路径在**同一个事务**里写 ojdata 事实表 + oj.sync_states + oj.sync_jobs；

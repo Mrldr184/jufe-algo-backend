@@ -1,6 +1,6 @@
 package http_test
 
-// W3 独立测试（第二段）· OJI 公共插件接口的 HTTP 组装夹具。
+// OJI 公共插件接口的 HTTP 组装夹具。
 //
 // 这里只组装“生成契约严格层 + OJI 真实 Handler”，不复制 cmd/server 的完整组合根：
 //   · 公共接口的 3 个 sync-session operation 走真实 ojihttp.PluginSyncHandler；
@@ -146,10 +146,8 @@ func newHTTPHarness(t *testing.T, useCase ojihttp.PluginSyncUseCase) *httptest.S
 			ResponseErrorHandlerFunc: httpapi.ErrorEncoder(logger),
 		},
 	)
-	// 用 HandlerWithOptions 安装生产同款请求错误编码器。注意：cmd/server 当前用
-	// publicapi.Handler(strict)（StdHTTPServerOptions 为空），Header/路径参数绑定失败
-	// 会落到生成器默认的 text/plain 400；那是组合根缺陷（见交付的 defect 清单），
-	// 本夹具按契约（problem+json）锁定边界，修复后即改为同一行为。
+	// 用 HandlerWithOptions 安装生产同款请求错误编码器，使 Header/路径参数绑定失败
+	// 按契约返回 problem+json 400，而不是生成器默认的 text/plain。
 	server := httptest.NewServer(publicapi.HandlerWithOptions(strict, publicapi.StdHTTPServerOptions{
 		ErrorHandlerFunc: httpapi.RequestErrorEncoder(),
 	}))
@@ -240,7 +238,7 @@ func limitsForLuogu() ojidomain.SyncLimits {
 }
 
 // wantDomainCodeLeak 给出公开响应的封闭码词表（契约 ErrorCode），域内 SYNC_* 码
-// 不允许出现在 Problem.code 里（《数据从哪里来》；W3d 错误码收敛）。
+// 不允许出现在 Problem.code 里（《数据从哪里来》；错误码收敛）。
 func wantDomainCodeLeak(t *testing.T, result httpResult) {
 	t.Helper()
 	var payload struct {

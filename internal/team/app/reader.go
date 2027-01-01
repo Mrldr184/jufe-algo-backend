@@ -17,7 +17,7 @@ type TeamBrief struct {
 	LeaderID string
 }
 
-// Reader implements TEAM's cross-domain read port (R-W4-3, exactly 3 methods):
+// Reader implements TEAM's cross-domain read port (exactly 3 methods):
 // OJD team statistics and TASK member resolution read through it.
 type Reader struct {
 	teams   TeamRepo

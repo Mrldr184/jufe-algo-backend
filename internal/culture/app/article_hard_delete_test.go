@@ -1,6 +1,6 @@
 package app
 
-// 独立验证（t6）· 文化文章硬删除（《文化与公告》 修订：归档 -> 物理删除）。
+// 文化文章硬删除（《文化与公告》：归档记录也物理删除）。
 //
 // 期望只来自契约与规则，不看实现细节：
 //   - private.yaml#deleteCultureArticle：204 无响应体；400 confirm_title 缺失（strict
@@ -241,7 +241,7 @@ func requireNoAudit(t *testing.T, sink *hdAuditSink) {
 	}
 }
 
-// ── L1：任何状态都可删（不再有 409/归档规则）─────────────────────────────────
+// ── L1：任何状态都可删（无 409/归档规则）────────────────────────────────────
 
 func TestHardDeleteAnyStatus(t *testing.T) {
 	for _, status := range []string{
@@ -256,7 +256,7 @@ func TestHardDeleteAnyStatus(t *testing.T) {
 			if f.repo.deletes != 1 {
 				t.Fatalf("delete rows = %d, want 1", f.repo.deletes)
 			}
-			// 旧的 PUBLISHED->ARCHIVED 状态机不再存在：删除从不返回 409。
+			// 删除不返回 409（无 PUBLISHED->ARCHIVED 归档状态机）。
 			// 一次成功删除恰好一条审计（detail 由 TestHardDeleteAuditDigest 锁）。
 			if entries := f.audit.snapshot(); len(entries) != 1 {
 				t.Fatalf("audit rows = %d, want exactly 1", len(entries))

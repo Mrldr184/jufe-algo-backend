@@ -1,12 +1,12 @@
 package main
 
-// River migrations + post-migration schema assertions (W1-B18, I-34).
+// River migrations + post-migration schema assertions.
 //
 // Two independent schema settings exist and BOTH must be "river":
 //   1. rivermigrate.Config{Schema: "river"}  (this file)
-//   2. river.Config{Schema: "river"}         (W1-B21 client wiring)
+//   2. river.Config{Schema: "river"}         (client wiring)
 // If either is omitted River silently falls back to the connection search_path
-// (public) and still reports success — that is I-34. rivermigrate does NOT
+// (public) and still reports success — a silent drift bug. rivermigrate does NOT
 // create the schema, so 00001_init.sql pre-creates it; the assertion below
 // proves nothing leaked into public.
 
@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	// riverSchema is the only schema River objects may live in (《数据长什么样》, I-34).
+	// riverSchema is the only schema River objects may live in (《数据长什么样》).
 	riverSchema = "river"
 
 	// gooseMigrationsTable is created by goose itself in the default schema.
@@ -39,7 +39,7 @@ var businessSchemas = []string{
 func applyRiverMigrations(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger) (int, error) {
 	migrator, err := rivermigrate.New(
 		riverpgxv5.New(pool),
-		&rivermigrate.Config{Schema: riverSchema, Logger: logger}, // I-34 setting #1
+		&rivermigrate.Config{Schema: riverSchema, Logger: logger}, // Setting #1
 	)
 	if err != nil {
 		return 0, fmt.Errorf("create river migrator: %w", err)
@@ -60,7 +60,7 @@ func applyRiverMigrations(ctx context.Context, pool *pgxpool.Pool, logger *slog.
 // verifyMigrationState asserts the post-migrate invariants that make a silent
 // schema drift impossible to miss:
 //
-//  1. no river% table may exist in public (I-34; this is the assertion that
+//  1. no river% table may exist in public (this is the assertion that
 //     catches a missing rivermigrate.Config{Schema} setting),
 //  2. river.river_job must exist (the river schema really was migrated),
 //  3. all 12 schemas from 《数据长什么样》 must exist (goose baseline ran),
@@ -86,7 +86,7 @@ func verifyMigrationState(ctx context.Context, pool *pgxpool.Pool, logger *slog.
 }
 
 // countPublicRiverTables returns how many river% tables leaked into public.
-// A non-zero value proves a missing river schema setting (I-34).
+// A non-zero value proves a missing river schema setting.
 func countPublicRiverTables(ctx context.Context, pool *pgxpool.Pool) (int, error) {
 	var count int
 	if err := pool.QueryRow(ctx,

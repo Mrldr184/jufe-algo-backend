@@ -1,6 +1,6 @@
 package db_test
 
-// W7-02 补测（矩阵 G-31/G-32/G-39）：《数据长什么样》 中此前未直撞的 CHECK / 部分唯一索引 /
+// 《数据长什么样》 的 CHECK / 部分唯一索引 /
 // ON DELETE CASCADE，全部在真实 PostgreSQL 上直接撞约束（不看 repo 层）。
 // 断言落到具体约束名（pgconn.PgError.ConstraintName），避免「任意报错都算红」的软断言。
 

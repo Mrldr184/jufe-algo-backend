@@ -1,6 +1,6 @@
 package golden_test
 
-// W3b-07 — golden suite entry point.
+// Golden suite entry point.
 //
 // TestMain provisions exactly one throwaway database, applies the whole migration
 // chain, seeds the frozen fixture (facts + bindings only, ADR-029) and assembles
@@ -92,7 +92,7 @@ func setupSharedStack() (_ *goldenStack, err error) {
 		IAMReader: iamModule.Reader, UserReader: iamModule.Reader,
 		Registrar: iamModule.Registration,
 	})
-	// TEAM's cross-domain reader is the production path for team statistics (W4): the
+	// TEAM's cross-domain reader is the production path for team statistics: the
 	// module is built through its public constructor exactly like cmd/server does.
 	teamModule := team.New(team.Deps{
 		Database: database, Clock: clk, IDs: ids.New(clk), Logger: logger,
@@ -110,7 +110,7 @@ func setupSharedStack() (_ *goldenStack, err error) {
 		OrgReader:      orgModule.Reader,
 		BoundPlatforms: boundPlatforms,
 	})
-	// OJI owns GET /api/contests/{id}/matrix (W3c-11). The golden suite pins the
+	// OJI owns GET /api/contests/{id}/matrix. The golden suite pins the
 	// caller to Alice (see newGoldenHTTP) and uses empty external sources, so the
 	// matrix is site-only and deterministic (official_rank_available=false, no network).
 	ojiModule := oji.New(oji.Deps{

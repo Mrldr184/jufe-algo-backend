@@ -1,6 +1,6 @@
 package golden_test
 
-// W3b-07 — achievements API golden (appendix G, 《成就规则目录》).
+// Achievements API golden (appendix G, 《成就规则目录》).
 //
 // 48 items in registry order, hidden+locked items must not leak target/condition,
 // and the seeded unlock rows are reproduced with their progress/source/timestamps.

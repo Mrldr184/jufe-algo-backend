@@ -1,13 +1,12 @@
 package api_test
 
-// G-36 附带契约断言（W7-R38 D2/D3；同一规范段 《数据从哪里来》 与
+// 插件授权附带契约断言（同一规范段 《数据从哪里来》 与
 // private.yaml#postPluginAuthorization 的明文要求）：
 //
 //   1. 教师禁止：「POST /api/plugin-authorizations ... 教师禁止（403）」（《数据从哪里来》 + private.yaml）。
 //   2. 同平台已有 ACTIVE 授权时再次发起授权 → 409 ALREADY_EXISTS（需先撤销）。
 //
-// 永久回归：W7-R38 已按契约修实现（CreateGrant 首步 authz + ActiveExists 预检）；
-// 这两条不再是「红测试」，任何回退都会让本用例变红。
+// 回归锁定契约：CreateGrant 首步 authz + ActiveExists 预检，任何回退都会让本用例变红。
 
 import (
 	"context"

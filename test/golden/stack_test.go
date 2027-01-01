@@ -1,6 +1,6 @@
 package golden_test
 
-// W3b-07/08 — shared stack for the metrics golden suite.
+// Shared stack for the metrics golden suite.
 //
 // The suite never re-implements business rules: it seeds one fixed database
 // (fixture_test.go), assembles the real OJD/ORG/IAM modules through their public

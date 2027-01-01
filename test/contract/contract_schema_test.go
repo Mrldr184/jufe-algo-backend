@@ -1,8 +1,8 @@
 package contract_test
 
-// W1-B24 — 契约测试基座接入点。
+// 契约测试基座接入点。
 //
-// 背景：W1 期间 test/contract 被拆成 test/{router,security,unit,integration}，
+// 背景： 期间 test/contract 被拆成 test/{router,security,unit,integration}，
 // 本文件因此以「合入点」形式存在：用 test/contractkit 的 kin-openapi 基座，对**真实生产代码**
 // 产生的响应做 schema 级校验（而不是手写字段循环），保证 `go test ./test/contract/...` 仍是一条
 // 可执行的契约门禁。

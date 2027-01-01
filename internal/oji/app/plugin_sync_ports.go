@@ -1,6 +1,6 @@
 package app
 
-// 插件同步会话的窄端口与数据结构（W3d 切片 B）。
+// 插件同步会话的窄端口与数据结构。
 //
 // 跨域写入只经 PageIngest：契约要求调用方已在 ambient tx，且实现只写
 // ojdata.submissions 一张事实表；三数由视图现算，不得写任何汇总/排行表。

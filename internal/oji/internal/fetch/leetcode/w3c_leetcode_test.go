@@ -1,6 +1,6 @@
 package leetcode
 
-// W3 独立测试（第二段）· 力扣 CN fetcher 的零假行 / 上限 / 降级来源 / 状态原样
+// 力扣 CN fetcher 的零假行 / 上限 / 降级来源 / 状态原样
 // （《数据从哪里来》；fetch.go 契约：Verdict 原样、FullHistory 仅全历史平台为 true）。
 //
 // 用例全部走 httptest，无外网、无 DSN。既有 fixture 测试保留不动，这里用内联

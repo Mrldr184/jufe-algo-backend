@@ -1,11 +1,11 @@
 package main
 
-// W5 domain assembly (CUL/CNT/EXP) on top of the W1~W4 graph.
+// Domain assembly (CUL/CNT/EXP) on top of the core graph.
 //
 // The core graph (IAM/ORG/TEAM/OJD/OJI/TASK + ADM) is built by newDomains in
-// domain_wiring.go. The three W5 domains are attached afterwards because they need
+// domain_wiring.go. The three domains are attached afterwards because they need
 // runtime configuration (upload/export directories) and IAM's deletion hooks are
-// late-bound: IAM is constructed first, its Purgers resolve the W5 modules at call
+// late-bound: IAM is constructed first, its Purgers resolve the modules at call
 // time (late_modules.go), and attachW5Domains binds them before the HTTP server
 // starts. A package-level registry would be mutable global state (arch gate forbids
 // it).
@@ -29,7 +29,7 @@ import (
 )
 
 // newADMModule builds the OPS domain (operation logs + system configs). Its audit
-// writer is the module-owned platform/ids implementation other W5 domains reuse.
+// writer is the module-owned platform/ids implementation other domains reuse.
 func newADMModule(database *db.DB, logger *slog.Logger,
 	iamModule *iam.Module, reports admapp.PeriodReportSources) *adm.Module {
 	// 数据源新鲜度读口（《数据从哪里来》）：读 OJI 的 oj.source_health，只读、不在请求路径
@@ -72,7 +72,7 @@ func periodReportSources(m *domainModules) admapp.PeriodReportSources {
 	}
 }
 
-// newW5Modules builds the three W5 domains (CUL/CNT/EXP) from the core modules and
+// newW5Modules builds the three domains (CUL/CNT/EXP) from the core modules and
 // their app-level ports.
 func newW5Modules(cfg config.Config, database *db.DB, logger *slog.Logger,
 	modules *domainModules) (*culture.Module, *content.Module, *export.Module, error) {

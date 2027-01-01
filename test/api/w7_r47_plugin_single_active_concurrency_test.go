@@ -1,6 +1,6 @@
 package api_test
 
-// W7-R47 单 ACTIVE 不变式的并发修复（advisory xact lock，0 迁移）：端到端证据。
+// 单 ACTIVE 不变式并发保障（advisory xact lock，0 迁移）：端到端证据。
 //
 // 规范来源：《数据从哪里来》 + private.yaml#postPluginToken。既有用例
 // （w7_g36_plugin_authz_extra_test.go）只覆盖**顺序**违反：两条 PENDING 先后交换。

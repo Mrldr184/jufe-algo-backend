@@ -91,7 +91,7 @@ func TestE01ParseGBK(t *testing.T) {
 }
 
 // TestE01RejectUnsupportedExtension 覆盖只接受 .xlsx/.csv，且返回 415 语义错误
-// （R43：HTTP 层映射为 UNSUPPORTED_MEDIA_TYPE，而不是 400）。
+// （HTTP 层映射为 UNSUPPORTED_MEDIA_TYPE，而不是 400）。
 func TestE01RejectUnsupportedExtension(t *testing.T) {
 	for _, fileName := range []string{"roster.txt", "roster", "roster.xls"} {
 		_, err := parseTemplate(t, "ADMIN", fileName, []byte("x"))

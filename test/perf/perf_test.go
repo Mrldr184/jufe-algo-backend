@@ -1,6 +1,6 @@
 package perf_test
 
-// W3b-09 — performance baseline: 500 users / 200k submissions (《测试怎么做》, appendix 《测试怎么做》).
+// Performance baseline: 500 users / 200k submissions (《测试怎么做》, appendix 《测试怎么做》).
 //
 // The fixture is loaded with set-based operations only (COPY for the two large
 // fact tables; one INSERT ... SELECT-style batch per dimension). Every measured
@@ -189,7 +189,7 @@ func setupPerfStack(t *testing.T) *perfStack {
 		Database: database, Clock: clk, Logger: logger,
 		IAMReader: iamModule.Reader, UserReader: iamModule.Reader, Registrar: iamModule.Registration,
 	})
-	// Team statistics read the team header through TEAM's cross-domain Reader (W4).
+	// Team statistics read the team header through TEAM's cross-domain Reader.
 	teamModule := team.New(team.Deps{
 		Database: database, Clock: clk, IDs: ids.New(clk), Logger: logger,
 		Users: iamModule.Reader,

@@ -2,7 +2,7 @@
 //
 // Design sources:
 //   - docs/本地跑起来.md (env table; DATA_DIR is required only in prod)
-//   - I-23 (DATA_DIR layering: dev defaults to ./data, prod must be explicit)
+//   - DATA_DIR layering: dev defaults to ./data, prod must be explicit
 //   - 《部署与运维》 (fail-fast on missing required values)
 //
 // The package is pure: it reads an injected getenv function, performs no I/O, and
@@ -27,7 +27,7 @@ const (
 	EnvProd = "prod"
 )
 
-// Defaults from 《本地跑起来》 and I-23.
+// Defaults from 《本地跑起来》.
 const (
 	defaultDataDir    = "./data"
 	defaultHTTPAddr   = "127.0.0.1:8000"
@@ -63,7 +63,7 @@ type Config struct {
 	DatabaseURL string
 
 	// DataDir is the root for uploads/exports. dev defaults to ./data;
-	// prod must set it explicitly (I-23).
+	// prod must set it explicitly.
 	DataDir   string
 	UploadDir string
 	ExportDir string
@@ -86,7 +86,7 @@ type Config struct {
 	BootstrapAdminPassword string
 	BootstrapAdminName     string
 
-	// Database pool knobs (W1-B04). Optional env: DB_MAX_CONNS / DB_MIN_CONNS /
+	// Database pool knobs. Optional env: DB_MAX_CONNS / DB_MIN_CONNS /
 	// DB_LOCK_TIMEOUT; defaults are 10 / 1 / 4s (3~5s per 《代码怎么组织》).
 	DBMaxConns    int32
 	DBMinConns    int32
@@ -171,7 +171,7 @@ func (c *Config) validateCore() error {
 	return nil
 }
 
-// resolveDirs applies the DATA_DIR layering rule (I-23) and derives
+// resolveDirs applies the DATA_DIR layering rule and derives
 // UPLOAD_DIR / EXPORT_DIR.
 func (c *Config) resolveDirs(getenv func(string) string) error {
 	switch {

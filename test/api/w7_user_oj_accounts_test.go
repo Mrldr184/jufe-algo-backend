@@ -1,6 +1,6 @@
 package api_test
 
-// 用户主页的公开 OJ 账号投影（UserDetail.oj_accounts，P1）：
+// 用户主页的公开 OJ 账号投影（UserDetail.oj_accounts）：
 //   - 任意登录角色（学生/助教/教师/管理员）读他人主页都拿到 platform+username，仅这两项；
 //   - 无绑定返回 [] 而非 null；匿名 401、不存在 404；peer 的 student_id 仍为 null；
 //   - 换绑/解绑后实时反映（读的是 oj.platform_accounts 的当前值，没有缓存）；

@@ -1,6 +1,6 @@
 package api_test
 
-// 独立验证（t5）· 任务硬删除的 HTTP 契约、权限矩阵、级联与审计。
+// 任务硬删除的 HTTP 契约、权限矩阵、级联与审计。
 //
 // 真实二进制（cmd/server serve）+ 真 PostgreSQL + 真会话/CSRF。期望来源：
 //   - private.yaml#deleteTask（confirm_title 必填、204、404、422、**无 409**）；

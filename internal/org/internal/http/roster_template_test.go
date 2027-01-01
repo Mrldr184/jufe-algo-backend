@@ -1,7 +1,7 @@
 package http
 
 // Conditional-request tests for GET /api/roster-templates (private.yaml
-// getRosterTemplate, W5-R10(b)).
+// getRosterTemplate).
 //
 // The contract's 200 declares no ETag, so the handler returns a custom response
 // object to emit one (roster_template.go). These tests drive the real handler

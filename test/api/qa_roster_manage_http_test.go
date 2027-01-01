@@ -1,6 +1,6 @@
 package api_test
 
-// 独立验证（t5）· 名单管理四个端点的 HTTP 契约、权限、幂等与数据库后果。
+// 名单管理四个端点的 HTTP 契约、权限、幂等与数据库后果。
 //
 // 真实二进制（cmd/server serve）+ 真 PostgreSQL + 真会话/CSRF。期望来源：
 //   - private.yaml#getRosterStudents / putRosterStudent / deleteRosterStudent / postRosterClear；

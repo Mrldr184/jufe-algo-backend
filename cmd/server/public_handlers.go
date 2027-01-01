@@ -18,7 +18,7 @@ import (
 )
 
 // publicHandlers is the merged public surface. OJI owns all five anonymous plugin
-// operations: claim + token (slice A) and the three sync-session operations (slice B).
+// operations: claim + token and the three sync-session operations.
 type publicHandlers struct {
 	*iam.PublicHandler
 	*oji.PublicOJIEventHandler

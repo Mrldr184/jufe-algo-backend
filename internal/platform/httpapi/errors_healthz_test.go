@@ -62,7 +62,7 @@ func TestErrorEncoderHidesUnknownErrors(t *testing.T) {
 }
 
 // TestProblemFallbackRewritesPlainTextErrors pins the single 404/405 rewriting
-// implementation (B20 + I-24). It drives ProblemFallback directly with a handler
+// implementation (B20). It drives ProblemFallback directly with a handler
 // that emits the same plain-text shape net/http's ServeMux would.
 func TestProblemFallbackRewritesPlainTextErrors(t *testing.T) {
 	t.Run("404", func(t *testing.T) {
@@ -86,7 +86,6 @@ func TestProblemFallbackRewritesPlainTextErrors(t *testing.T) {
 		if recorder.Code != http.StatusMethodNotAllowed {
 			t.Fatalf("status = %d", recorder.Code)
 		}
-		// I-24: an early skeleton used this code before it was added to the dictionary.
 		assertCode(t, recorder.Body.String(), problem.MethodNotAllowed)
 		if got := recorder.Header().Get("Allow"); got != "GET, HEAD" {
 			t.Fatalf("Allow = %q, want preserved", got)

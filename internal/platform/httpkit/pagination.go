@@ -47,8 +47,8 @@ func (l Limits) ResolveOptional[T ~int](raw *T) (int, error) {
 	return l.ResolveOptionalDetail(raw, fmt.Sprintf("每页数量需在 1 到 %d 之间。", l.Max))
 }
 
-// ResolveOptionalDetail is ResolveOptional with an explicit detail, for legacy
-// endpoints whose contract pins a different 400 message.
+// ResolveOptionalDetail is ResolveOptional with an explicit detail, for endpoints
+// whose contract pins a different 400 message.
 func (l Limits) ResolveOptionalDetail[T ~int](raw *T, detail string) (int, error) {
 	if raw == nil {
 		return l.Default, nil

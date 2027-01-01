@@ -2,7 +2,7 @@
 
 package e2e_test
 
-// W4-13 e2e 夹具：一次性库 + 迁移 + 两条链路共用的账号/班级 + SQL 事实写入。
+// E2e 夹具：一次性库 + 迁移 + 两条链路共用的账号/班级 + SQL 事实写入。
 //
 // 迁移必须用真实二进制而不是直接灌 00001_init.sql：serve 启动会执行
 // migrate.CheckV1Schema（goose_db_version 恰 2 行 + v1 结构签名），只有正式迁移路径
@@ -45,7 +45,7 @@ type w4Fixture struct {
 	classElective string
 }
 
-// newW4Database 建一次性库并执行正式迁移（goose + River + v1 结构校验）。
+// newW4Database 建一次性库并执行正式迁移（goose + River + 基线结构校验）。
 //
 // 迁移必须用真实二进制而不是直接灌 00001_init.sql：serve 启动会执行
 // migrate.CheckV1Schema（goose_db_version 恰 2 行 + v1 结构签名），只有正式迁移路径
@@ -59,7 +59,7 @@ func newW4Database(t *testing.T) (string, *pgx.Conn) {
 	return dsn, testutil.Connect(t, dsn)
 }
 
-// seedW4Base 写入两条链路共用的账号与班级（《权限与可见性》 角色：教师/管理员/助教/学生）。
+// seedW4Base 写入两条链路共用的账号与班级（《权限与可见性》角色：教师/管理员/助教/学生）。
 //
 // 账号全部 ACTIVE + password_changed_at 非空：后者是强制改密网关的判据
 // （password_changed_at IS NULL 的账号访问私有接口会被 403 挡住），夹具必须绕开它，

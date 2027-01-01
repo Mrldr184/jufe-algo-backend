@@ -14,7 +14,7 @@ type User struct {
 
 // Eligible reports whether a user participates in site-wide distributions.
 //
-// Same rule as ranking (R4/R5/R19): ACTIVE, not deleted, not a teacher (role
+// Same rule as ranking: ACTIVE, not deleted, not a teacher (role
 // TEACHER), not a test account. ADMIN/ASSISTANT/STUDENT are all eligible.
 func Eligible(user User) bool {
 	if user.Deleted || user.IsTest || user.Status != "ACTIVE" {

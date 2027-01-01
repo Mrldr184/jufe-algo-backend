@@ -2,7 +2,7 @@ package api_test
 
 // HTTP-level (real binary + real PostgreSQL) C0 order + scroll checks: a limit=1
 // walk must see every contest/calendar row once in C0 order; next links keep all
-// filters; a legacy v1 cursor is 400 INVALID_ARGUMENT, not silently reinterpreted.
+// filters; an old-format cursor is 400 INVALID_ARGUMENT, not silently reinterpreted.
 // Needs JUFE_TEST_POSTGRES_DSN (the PR tier skips L3).
 
 import (

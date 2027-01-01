@@ -1,10 +1,10 @@
 package app_test
 
-// W3 matrix aggregate reader — real PostgreSQL (L3).
+// Matrix aggregate reader — real PostgreSQL (L3).
 //
 // 断言：
 //   - 站内聚合来自 ojdata.submissions（每题 AC 人数 + 每用户 AC 题数）；
-//   - 展示字段来自 IAM/ORG Reader（OJD 不再 JOIN iam/org）；
+//   - 展示字段来自 IAM/ORG Reader（OJD 不 JOIN iam/org）；
 //   - 缺失/软删用户的行消失；
 //   - 读取前后 ojdata 全部业务表行数不变（不落库）；
 //   - 未知比赛 -> ErrContestNotFound，空比赛返回空聚合。

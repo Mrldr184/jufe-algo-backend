@@ -2,10 +2,10 @@ package http
 
 // Unread badge counters (GET /api/content/unread-counts).
 //
-// The message center (broadcasts) is retired: its three operations are no longer in
+// The message center (broadcasts) is retired: its three operations are not in
 // the contract, so this file is the only CNT handler left with a broadcast-shaped
 // response. The broadcasts counter keeps reporting legacy delivery rows (the count
-// SQL and service are retained); nothing can create new ones any more.
+// SQL and service are retained); nothing creates new ones.
 
 import (
 	"context"

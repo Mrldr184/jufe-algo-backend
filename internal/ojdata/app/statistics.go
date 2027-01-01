@@ -46,7 +46,7 @@ func (s *StatisticsService) Statistics(ctx context.Context, principal Principal,
 	}
 	// active_days = "窗口内有提交的上海自然日数" (《统计怎么算》). The CAREER window is all
 	// history, so it is filled like every other period instead of staying at the
-	// zero value (GOLDEN-REPORT D9). LeetCode has no submission rows, so its days
+	// zero value. LeetCode has no submission rows, so its days
 	// never count — same as the windowed periods.
 	activeDays, err := s.repo.CountActiveDays(ctx, userID, from, to)
 	if err != nil {

@@ -1,6 +1,6 @@
 package oji
 
-// 服务端抓取与赛历抓取的组装（W3c-08/09/10）。
+// 服务端抓取与赛历抓取的组装。
 //
 // 为什么组装放在这里而不是 cmd/server：Go 的 internal 规则让 cmd/server（模块根的
 // cmd/ 目录）无法 import internal/oji/internal/**，而仓储与平台 fetcher 都在那里。

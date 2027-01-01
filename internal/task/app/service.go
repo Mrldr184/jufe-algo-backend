@@ -77,7 +77,7 @@ func (s *Service) Create(ctx context.Context, actor authz.Principal, in CreateIn
 }
 
 // Update archives the old task (snapshot first) and creates a new one with a
-// new id (R-W4-6). Both happen in one transaction under the old row lock.
+// new id. Both happen in one transaction under the old row lock.
 func (s *Service) Update(ctx context.Context, actor authz.Principal, taskID string, in CreateInput) (UpdateResult, error) {
 	draft, err := s.validateDraft(actor, in)
 	if err != nil {

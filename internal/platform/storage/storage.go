@@ -1,4 +1,4 @@
-// Package storage owns the filesystem seam described in 06 W1-B15 and 《代码怎么组织》:
+// Package storage owns the filesystem seam described in 《代码怎么组织》:
 //
 //   - DATA_DIR is the root; CUL owns UPLOAD_DIR and EXP owns EXPORT_DIR.
 //   - Writes are atomic (temp file + fsync + rename), so a failed upload never

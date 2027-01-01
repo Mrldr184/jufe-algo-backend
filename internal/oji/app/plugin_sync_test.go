@@ -1,6 +1,6 @@
 package app_test
 
-// Plugin-sync use-case tests (W3d slice B): fake ports only, no Postgres.
+// Plugin-sync use-case tests: fake ports only, no Postgres.
 
 import (
 	"context"

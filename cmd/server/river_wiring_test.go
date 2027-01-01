@@ -1,12 +1,12 @@
 package main
 
-// River 装配与周期作业测试（W3b-03/06、W3c-08/10）。
+// River 装配与周期作业测试。
 //
 // 覆盖的验收点：
 //   · worker kind 只注册一次（重复注册 River 会 panic，这里是确定性的回归网）；
 //   · 周期作业 ID 不重复（River 的 PeriodicJobBundle.AddMany 遇到重复 ID 直接 panic，
 //     buildPeriodicJobs 把它降级成可返回的错误）；
-//   · 赛历调度落在旧 v1 的事实上（每小时第 20 分 / 每 6 小时第 25 分）；
+//   · 赛历调度：每小时第 20 分 / 每 6 小时第 25 分；
 //   · 首轮/在跑作业可取消（worker 把 ctx 取消如实上抛，不吞掉）。
 
 import (

@@ -1,6 +1,6 @@
 package repo
 
-// Class statistics scoped reads (task-63): class daily activity and leader teams.
+// Class statistics scoped reads: class daily activity and leader teams.
 //
 // OJD read-model jobs/read paths may read iam/org/team/ojdata per ADR-019; these
 // two queries are class-scoped and bounded to 365 days / active teams only.

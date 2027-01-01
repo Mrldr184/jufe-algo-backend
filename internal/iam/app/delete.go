@@ -1,6 +1,6 @@
 package app
 
-// Account deletion orchestration (06 W2-07, 《用户与登录》).
+// Account deletion orchestration (《用户与登录》).
 //
 // IAM owns the users row; each business domain owns its data and exposes a
 // DB-only, idempotent Purger. cmd/server constructs every Purger first and

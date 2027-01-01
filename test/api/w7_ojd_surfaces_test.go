@@ -1,6 +1,6 @@
 package api_test
 
-// G-04（P0）GET /api/submissions 与 /{id}；G-05（P1）POST /api/problems/resolve。
+// GET /api/submissions 与 /{id}；POST /api/problems/resolve。
 //
 // 真实二进制 + 真 PostgreSQL + 真 session/CSRF（复用 w4PermFixture 的 4 角色夹具）。
 // 契约来源：api/openapi/private.yaml 的 submissions/problems 描述（含 SubmissionsPage、
@@ -62,7 +62,7 @@ type submissionsPage struct {
 	Last  string  `json:"last"`
 }
 
-// TestG04SubmissionsListAndDetail covers G-04 end to end.
+// TestG04SubmissionsListAndDetail covers end to end.
 func TestG04SubmissionsListAndDetail(t *testing.T) {
 	_ = testutil.RequirePostgres(t, "G-04 submissions 读取面")
 	f := newW4PermFixture(t)
@@ -243,7 +243,7 @@ type resolveItem struct {
 	Url         *string `json:"url"`
 }
 
-// TestG05ProblemsResolve covers G-05 per the current OpenAPI contract.
+// TestG05ProblemsResolve covers per the current OpenAPI contract.
 func TestG05ProblemsResolve(t *testing.T) {
 	_ = testutil.RequirePostgres(t, "G-05 problems/resolve")
 	f := newW4PermFixture(t)
@@ -344,7 +344,7 @@ func TestG05ProblemsResolve(t *testing.T) {
 	}
 
 	// maxItems=50（urls 与 text 拆分后合计）：>50 条 → 400 INVALID_ARGUMENT，
-	// 不静默截断（private.yaml#postProblemsResolve 明文；R30-1）。
+	// 不静默截断（private.yaml#postProblemsResolve 明文）。
 	many := make([]string, 0, 60)
 	for i := 0; i < 60; i++ {
 		many = append(many, fmt.Sprintf("https://codeforces.com/problemset/problem/1679/%c", 'A'+i%6))

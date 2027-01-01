@@ -1,6 +1,6 @@
 package api_test
 
-// G-06（P1）GET /api/roster-templates；G-07（P1）GET /api/export-jobs 列表。
+// GET /api/roster-templates；GET /api/export-jobs 列表。
 //
 // 真实二进制 + 真 PostgreSQL + 真 session/CSRF（复用 w4PermFixture）。
 // 契约：private.yaml getRosterTemplate（200 xlsx / 400 / 401 / 403）与 getExportJobs
@@ -22,7 +22,7 @@ import (
 	"jufe-algo/test/testutil"
 )
 
-// TestG06RosterTemplates covers G-06 (按 08 期望：ADMIN 200 / 非管理员 403).
+// TestG06RosterTemplates covers ADMIN 200 / non-admin 403 (按契约).
 func TestG06RosterTemplates(t *testing.T) {
 	_ = testutil.RequirePostgres(t, "G-06 roster-templates")
 	f := newW4PermFixture(t)
@@ -145,7 +145,7 @@ func seedExportJobs(t *testing.T, f *w4PermFixture) {
 	}
 }
 
-// TestG07ExportJobsList covers G-07 end to end.
+// TestG07ExportJobsList covers end to end.
 func TestG07ExportJobsList(t *testing.T) {
 	_ = testutil.RequirePostgres(t, "G-07 export-jobs 列表")
 	f := newW4PermFixture(t)

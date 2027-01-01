@@ -2,14 +2,14 @@
 
 package app_test
 
-// W3 第二批独立测试 · 异号换绑清理（《用户与登录》；《数据长什么样》）。
+// 异号换绑清理（《用户与登录》；《数据长什么样》）。
 //
 // 口径（与 L2 对应，这里用真 PG 证明范围与事务）：
-//   R1 换成不同 handle：同一事务按 (user, platform) 清 OJD 3 类事实；
+// 换成不同 handle：同一事务按 (user, platform) 清 OJD 3 类事实；
 //      其它平台 / 其它用户 / 插件授权/会话/运行/回执一行不动；审计记录删除条数；
 //      随后 binding_version+1、pending_full_sync=true、BIND 补投一次；
-//   R2 换成同一 handle：刷新，不动事实；仍版本+1、全量重抓、审计 deleted_submissions=0；
-//   R3 purger 在事务里先 DELETE 再报错：整体回滚（DELETE 也要回滚），handle/版本/审计/
+// 换成同一 handle：刷新，不动事实；仍版本+1、全量重抓、审计 deleted_submissions=0；
+// Purger 在事务里先 DELETE 再报错：整体回滚（DELETE 也要回滚），handle/版本/审计/
 //      补投都不留痕。
 //
 // 装配说明：复用 w3_binding_integration_test.go 的 w3bOpen/计数/断言夹具与
@@ -75,7 +75,7 @@ func w3rPrepareSync(t *testing.T, env *w3bEnv, userID, platform, checkpoint stri
 		uuid.MustParse(userID), platform, checkpoint)
 }
 
-// R1（《用户与登录》）：异号换绑清旧账号事实，且只清 (user, platform)。
+// 异号换绑清旧账号事实，且只清 (user, platform)。
 func TestIntegrationRebindDifferentHandlePurgesOldFacts(t *testing.T) {
 	env := w3bOpen(t)
 	actorA := w3bStudent(w3bUserA)
@@ -167,7 +167,7 @@ func TestIntegrationRebindDifferentHandlePurgesOldFacts(t *testing.T) {
 	}
 }
 
-// R2（《用户与登录》）：同号换绑是刷新，事实保留、仍版本+1 与全量重抓。
+// 同号换绑是刷新，事实保留、仍版本+1 与全量重抓。
 func TestIntegrationRebindSameHandleKeepsFacts(t *testing.T) {
 	env := w3bOpen(t)
 	actorA := w3bStudent(w3bUserA)
@@ -207,7 +207,7 @@ func TestIntegrationRebindSameHandleKeepsFacts(t *testing.T) {
 	}
 }
 
-// R3（《用户与登录》）：清理失败整体回滚——purger 已在事务内执行 DELETE 也必须回滚。
+// 清理失败整体回滚——purger 已在事务内执行 DELETE 也必须回滚。
 func TestIntegrationRebindRollsBackOnPurgeFailure(t *testing.T) {
 	env := w3bOpen(t)
 	actorA := w3bStudent(w3bUserA)

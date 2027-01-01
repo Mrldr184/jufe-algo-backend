@@ -23,7 +23,7 @@ const (
 // Bump it only when progress semantics change; readers reject unknown versions.
 const SnapshotAlgorithmVersion = "task-snapshot-v1"
 
-// Validation limits (R-W4-12, 《任务》 #7).
+// Validation limits (《任务》 #7).
 const (
 	MaxTitleRunes       = 200
 	MaxDescriptionRunes = 2000

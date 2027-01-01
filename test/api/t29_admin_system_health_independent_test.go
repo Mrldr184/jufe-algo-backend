@@ -1,6 +1,6 @@
 package api_test
 
-// 独立验证（t29）· ADMIN 系统健康接口（L3，真二进制 + 真 PG）。
+// ADMIN 系统健康接口（L3，真二进制 + 真 PG）。
 //
 // 期望来源（只读契约与 《用户与登录》）：
 //   - 权限：仅 ADMIN（admin.system_health）；匿名 401、学生/教师/助教 403 PERMISSION_DENIED；

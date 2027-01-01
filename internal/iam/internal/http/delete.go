@@ -1,6 +1,6 @@
 package http
 
-// Account deletion (06 W2-07, 《用户与登录》, private.yaml#deleteUser): ADMIN only,
+// Account deletion (《用户与登录》, private.yaml#deleteUser): ADMIN only,
 // 204 on success, idempotent for an already soft-deleted account.
 //
 // The use case owns every rule (self/ADMIN guards, one transaction over the eight

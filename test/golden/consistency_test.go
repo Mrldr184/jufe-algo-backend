@@ -1,6 +1,6 @@
 package golden_test
 
-// W3b-08 — cross-interface metric consistency (profile/rank/class/team/export).
+// Cross-interface metric consistency (profile/rank/class/team/export).
 //
 // The same read model feeds four surfaces; this test asserts they agree instead of
 // trusting each response in isolation:
@@ -198,7 +198,7 @@ func TestCrossInterfaceConsistency(t *testing.T) {
 		t.Fatalf("today solved_problems=%d, heatmap=%+v", today.SolvedProblems, heatmap.Days)
 	}
 
-	// Export leg: test/e2e/w7_export_consistency_test.go（G-25）在同一 seed 用户上断言
+	// Export leg: test/e2e/w7_export_consistency_test.go 在同一 seed 用户上断言
 	// statistics week/career 与导出 CSV 的行数/AC distinct 一致；本 golden 栈未装配
 	// EXP 模块与 River worker，不能在这里伪造一次导出。
 }

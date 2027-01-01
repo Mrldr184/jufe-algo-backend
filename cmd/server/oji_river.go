@@ -1,6 +1,6 @@
 package main
 
-// OJI 同步作业的 River 适配器（W3-A2 / W3c-08/09）。
+// OJI 同步作业的 River 适配器。
 //
 // 领域（internal/oji/app）只认窄接口；这里：
 //   · 用 *river.Client[pgx.Tx] 实现 app.SyncEnqueuer，并**强制要求调用方已经在事务里**
@@ -39,8 +39,8 @@ const (
 	ojiCalendarKind       = "oji_calendar_sync"
 )
 
-// 周期节奏（W3c-08/10）。08 未规定同步扫描节奏 → 每小时扫、6h 到期窗口（app.SyncDueWindow）；
-// 赛历沿用旧 v1 事实：CF+AtCoder 每小时第 20 分、力扣每 6 小时第 25 分。
+// 周期节奏：同步扫描每小时一次、6h 到期窗口（app.SyncDueWindow）；
+// 赛历：CF+AtCoder 每小时第 20 分、力扣每 6 小时第 25 分。
 const (
 	ojiExpireInterval         = 10 * time.Minute
 	ojiScanInterval           = time.Hour
@@ -214,7 +214,7 @@ func (w *ojiExpireWorker) Work(ctx context.Context, _ *river.Job[ojiExpireArgs])
 	return errors.Join(failures...)
 }
 
-// ojiScanWorker creates the CRON jobs of due accounts (W3c-08).
+// ojiScanWorker creates the CRON jobs of due accounts.
 type ojiScanWorker struct {
 	river.WorkerDefaults[ojiScanArgs]
 	runner ojiSyncRunner
@@ -243,7 +243,7 @@ func (w *ojiScanWorker) Work(ctx context.Context, _ *river.Job[ojiScanArgs]) err
 	return errors.Join(failures...)
 }
 
-// ojiRescanWorker re-enqueues QUEUED jobs that lost their River job (W3c-08 补投).
+// ojiRescanWorker re-enqueues QUEUED jobs that lost their River job.
 type ojiRescanWorker struct {
 	river.WorkerDefaults[ojiRescanArgs]
 	runner ojiSyncRunner
@@ -265,7 +265,7 @@ func (w *ojiRescanWorker) Work(ctx context.Context, _ *river.Job[ojiRescanArgs])
 	return nil
 }
 
-// ojiCalendarWorker fetches and upserts the platform contest calendar (W3c-10).
+// ojiCalendarWorker fetches and upserts the platform contest calendar.
 type ojiCalendarWorker struct {
 	river.WorkerDefaults[ojiCalendarArgs]
 	runner ojiCalendarRunner
@@ -332,7 +332,7 @@ func ojiPeriodicSpecs(startupFetch bool) []periodicSpec {
 			newArgs: func() river.JobArgs { return ojiRescanArgs{} },
 		},
 		{
-			// 旧 v1：启动后 30s 跑首轮，避免部署后第一小时赛历为空；RunOnStart 等价。
+			// 启动后 30s 跑首轮，避免部署后第一小时赛历为空；RunOnStart 等价。
 			id: "oji-calendar-cf-at", schedule: hourlyAtMinute{minute: ojiCalendarCFAtMinute},
 			queue: ojiSyncQueue, maxAttempts: ojiPeriodicAttempts, runOnStart: startupFetch,
 			newArgs: func() river.JobArgs {

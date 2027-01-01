@@ -1,6 +1,6 @@
 package contract_test
 
-// 独立验证（t29）· GET /api/admin/system/health 的契约门禁（不需要 PostgreSQL）。
+// GET /api/admin/system/health 的契约门禁（不需要 PostgreSQL）。
 //
 // 期望来源（只读契约）：
 //   - private.yaml#getAdminSystemHealth：只读、无请求体、无 CSRF 参数（GET 不是不安全方法）；

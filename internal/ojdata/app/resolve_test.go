@@ -1,6 +1,6 @@
 package app
 
-// R30-1: POST /api/problems/resolve promises order/length preservation and the
+// POST /api/problems/resolve promises order/length preservation and the
 // contract caps urls at 50. More than 50 combined inputs must be 400, never a
 // silent truncation.
 

@@ -1,6 +1,6 @@
 package main
 
-// seed subcommand: idempotent initial ADMIN creation (W1-B19).
+// seed subcommand: idempotent initial ADMIN creation.
 //
 // Both `jufe-algo seed` and the standalone cmd/seed binary call the same
 // implementation (internal/adm/seed); deployment may use either.

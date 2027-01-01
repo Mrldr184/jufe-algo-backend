@@ -1,6 +1,6 @@
 package api_test
 
-// 独立验证（t9）：名单 A 核心包的 HTTP 契约（真实二进制 + 真 PG + 真会话/CSRF）。
+// 名单核心 HTTP 契约（真实二进制 + 真 PG + 真会话/CSRF）。
 // 期望来自 《用户与登录》、private.yaml/public.yaml 与错误码字典；
 // 导入 201 不返回 Location（导入日志不提供单条读取），只校验 body 与计数。
 
@@ -247,7 +247,7 @@ func TestQARosterHTTPContract(t *testing.T) {
 	resp, payload = f.doAs(t, "admin", http.MethodGet, "/api/roster-imports?cursor=not-base64", nil)
 	requireW4Problem(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT")
 
-	// 旧详情/提交接口已删除（Q5）：404/405 且 problem+json。
+	// 旧详情/提交接口返回 404/405 且为 problem+json。
 	for _, probe := range []struct{ method, path string }{
 		{http.MethodGet, "/api/roster-imports/" + created.ID},
 		{http.MethodPatch, "/api/roster-imports/" + created.ID},

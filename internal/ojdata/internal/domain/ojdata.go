@@ -73,9 +73,9 @@ func ExcludedHistoryPlatforms() []string { return ojcatalog.AggregateOnlyCodes()
 
 // NormalizeVerdict maps a raw judge status from any platform to the 9-value
 // verdict enum (《数据长什么样》). Matching trims surrounding whitespace and ignores
-// ASCII case. The substring rules follow legacy v1 so NowCoder Chinese statuses
-// and LeetCode A_* codes are normalized at the ingest boundary instead of
-// collapsing to UNKNOWN; the original text is still stored in raw_status.
+// ASCII case. The substring rules cover NowCoder Chinese statuses and LeetCode
+// A_* codes so they are normalized at the ingest boundary instead of collapsing
+// to UNKNOWN; the original text is still stored in raw_status.
 func NormalizeVerdict(raw string) string {
 	status := strings.TrimSpace(raw)
 	if status == "" {
@@ -127,8 +127,8 @@ func NormalizeVerdict(raw string) string {
 
 // PendingStatus reports a raw judge status the platform has not finished judging yet
 // (CodeForces omits the verdict while a submission is queued, NowCoder renders
-// 正在评测/评测中, ...). The set follows the legacy spider's IsPendingSubmitStatus so a
-// status that meant "judging" back then is never mistaken for a final one now.
+// 正在评测/评测中, ...). The set matches the pending-status vocabulary of the
+// platform parsers so a status that means "judging" is never mistaken for final.
 //
 // 为什么必须单独判定：评测中的行要**立刻入库可见**（用户能看到这条提交），但 ingest
 // 以 UNKNOWN 落库后不会被下一次首写重复覆盖；只有靠增量抓取再次拿到它、再按条件

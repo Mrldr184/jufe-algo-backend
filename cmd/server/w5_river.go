@@ -1,6 +1,6 @@
 package main
 
-// W5 River assembly: queues, payloads, workers and enqueue adapters for CNT
+// River assembly: queues, payloads, workers and enqueue adapters for CNT
 // (broadcast fan-out) and EXP (export job + expired-artifact sweep), plus the
 // idempotency-key pruner.
 //
@@ -204,7 +204,7 @@ func (w *exportJobWorker) Work(ctx context.Context, job *river.Job[exportJobArgs
 }
 
 // exportCleanupWorker runs the hourly EXP housekeeping sweep: reclaim stale
-// QUEUED/RUNNING jobs as FAILED/TIMEOUT (W5-R10c), then delete expired artifacts
+// QUEUED/RUNNING jobs as FAILED/TIMEOUT, then delete expired artifacts
 // and, 30 days later, the job rows. One job so a stuck job is reclaimed on the
 // same cadence as the files it would have produced.
 type exportCleanupWorker struct {
@@ -246,7 +246,7 @@ func (w *idempotencyPruneWorker) Work(ctx context.Context, _ *river.Job[idempote
 	return nil
 }
 
-// w5WorkerSet is the W5 slice of the River worker registry.
+// w5WorkerSet is the slice of the River worker registry.
 type w5WorkerSet struct {
 	fanOut        fanOutRunner
 	exportRunner  exportRunner
@@ -292,8 +292,8 @@ func w5PeriodicJobs() []*river.PeriodicJob {
 //
 // Periodic jobs wired here (2026-12 现状):
 //   - OJI: 过期清理 10min、到期扫描 1h、补投 1h、赛历 CF/AT 每小时第 20 分、力扣 6h 第 25 分；
-//   - OJD: 榜单快照 60s（W3b-03）、成就 Signals 每小时（W3b-06）；
-//   - W5: 导出卡死回收 + ZIP 清理 1h（同一作业，见 exportCleanupWorker）、幂等键清理 1h。
+//   - OJD: 榜单快照 60s、成就 Signals 每小时；
+//   - 导出卡死回收 + ZIP 清理 1h（同一作业，见 exportCleanupWorker）、幂等键清理 1h。
 func startRiverWithDomains(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger,
 	metricSet *metrics.Metrics, modules *domainModules,
 	idempotency *httpapi.IdempotencyStore, startupFetch bool) (*river.Client[pgx.Tx], error) {

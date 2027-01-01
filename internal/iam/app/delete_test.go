@@ -1,6 +1,6 @@
 package app_test
 
-// G-01（P0）L2：IAM DeleteService 的 8 域 Purger 编排（顺序 / 失败冒泡 / 事务内零文件 IO）。
+// L2：IAM DeleteService 的 8 域 Purger 编排（顺序 / 失败冒泡 / 事务内零文件 IO）。
 // 端到端证据见 cmd/server/w7_delete_chain_integration_test.go（真实组合根 + 真 PG）。
 
 import (

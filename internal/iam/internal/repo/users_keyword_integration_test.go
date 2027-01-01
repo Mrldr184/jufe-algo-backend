@@ -51,7 +51,7 @@ func TestIntegrationListUsersKeywordMatchesStudentID(t *testing.T) {
 	})
 	users := repo.NewUserRepo(pool)
 
-	// 1) A student number finds the account (this used to be an empty page).
+	// 1) A student number finds the account through the keyword filter.
 	requireOnlyUser(t, listKeyword(t, ctx, users, "2024000123"), byStudentID)
 
 	// 2) A keyword that hits username + name + student_id at once still yields one

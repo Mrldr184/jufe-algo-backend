@@ -1,6 +1,6 @@
 package app_test
 
-// W3b-07 — achievement golden suite (appendix G / 《成就规则目录》).
+// Achievement golden suite (appendix G / 《成就规则目录》).
 //
 // This file lives beside the OJD app package because Go's internal visibility rule
 // keeps internal/ojdata/internal/{achievement,domain,repo} out of test/golden.
@@ -554,7 +554,7 @@ func TestW3b07DistributionAndMinimumSamples(t *testing.T) {
 	}
 }
 
-// TestW3b07TeamAchievementInputs asserts the team-ratio inputs now use the same
+// TestW3b07TeamAchievementInputs asserts the team-ratio inputs use the same
 // 《统计怎么算》 team_stats口径 as the repository aggregate query:
 //   - member AC = career AC (non-LeetCode solved rows + LeetCode GREATEST), not
 //     solved_problems rows;
@@ -562,8 +562,6 @@ func TestW3b07DistributionAndMinimumSamples(t *testing.T) {
 //     "WA" spelling);
 //   - member submits = lifetime submissions, not solved rows;
 //   - the team totals fed to G#45-#47 are the sums of those member values.
-//
-// It replaces the former skipped known-defect placeholder (GOLDEN-REPORT D5).
 func TestW3b07TeamAchievementInputs(t *testing.T) {
 	waEvents := func(count int, at time.Time) []domain.Event {
 		events := make([]domain.Event, 0, count)

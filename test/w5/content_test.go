@@ -1,6 +1,6 @@
 package w5_test
 
-// 内容域（CNT）独立测试：从 《文化与公告》、《数据长什么样》 与 private.yaml 的
+// 内容域（CNT）：从 《文化与公告》、《数据长什么样》 与 private.yaml 的
 // bulletins/conversations/broadcasts 段推导。覆盖公告必填与物理删除、私信
 // pair 唯一与并发 get-or-create、非参与者 404、已读幂等、群发异步 fan-out。
 

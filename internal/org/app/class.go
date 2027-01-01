@@ -13,7 +13,7 @@ import (
 	"jufe-algo/internal/platform/authz"
 )
 
-// ClassService is the class-governance use case (W2-09 / 《班级与名单》).
+// ClassService is the class-governance use case (《班级与名单》).
 type ClassService struct {
 	classes   ClassRepo
 	placement *PlacementService
@@ -250,7 +250,7 @@ type ListQuery struct {
 // page and the public class catalog.
 //
 // An absent status means ACTIVE (contract: 缺省只返回 ACTIVE); an explicit
-// ARCHIVED is honoured. R30-7: archived classes must not leak into the default
+// ARCHIVED is honoured: archived classes must not leak into the default
 // admin list just because the query string was omitted.
 func (s *ClassService) List(ctx context.Context, q ListQuery) (ClassPage, error) {
 	classType := ""

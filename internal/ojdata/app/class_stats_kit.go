@@ -1,6 +1,6 @@
 package app
 
-// Class statistics kit (W3b-02, 《统计怎么算》 class_detail  #3).
+// Class statistics kit (《统计怎么算》 class_detail #3).
 //
 // These are the contract-shape-independent pieces of GET /api/classes/{id}/statistics:
 // member eligibility comes from ORG's app Reader, the class ranking/totals reuse
@@ -8,8 +8,8 @@ package app
 // with explicit availability semantics (LeetCode is aggregate-only and must NOT be
 // rendered as a zero line: the client shows "no complete history" instead).
 //
-// The HTTP shape (members/daily_series/teams) is intentionally NOT defined here
-// while task-63 extends the contract; only the reusable machinery lives in this file.
+// The HTTP shape (members/daily_series/teams) is intentionally NOT defined here;
+// only the reusable machinery lives in this file.
 
 import (
 	"context"
@@ -52,7 +52,7 @@ type DailyPoint struct {
 //
 // LeetCode has no trustworthy per-day AC history (aggregate-only platform), so a
 // complete-stream series explicitly declares what was excluded instead of silently
-// drawing zeros. Contract task-63 is expected to carry this as availability info.
+// drawing zeros. The API surfaces this as availability info.
 type DailyAvailability struct {
 	// IncludesAggregateOnly is false: aggregate-only platforms are excluded.
 	IncludesAggregateOnly bool `json:"includes_aggregate_only"`

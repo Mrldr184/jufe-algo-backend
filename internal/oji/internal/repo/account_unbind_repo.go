@@ -98,7 +98,7 @@ func (r *AccountRepo) CountPluginAuthorizations(ctx context.Context, userID, pla
 
 // DeletePluginData removes plugin authorizations, sessions, runs and page receipts of one
 // (user, platform) pair on the ambient transaction (unbind, 《用户与登录》). Pages follow their
-// run through ON DELETE CASCADE; the order keeps the FK graph satisfied (I-170).
+// run through ON DELETE CASCADE; the order keeps the FK graph satisfied.
 //
 // It returns how many authorization rows were removed. The count is read in the same
 // transaction right before the deletes so the unbind audit row reports what this

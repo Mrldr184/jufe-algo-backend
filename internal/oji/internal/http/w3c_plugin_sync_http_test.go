@@ -1,18 +1,17 @@
 package http_test
 
-// W3 独立测试（第二段）· 插件同步公开接口的 HTTP 契约（public.yaml 的 3 个
+// 插件同步公开接口的 HTTP 契约（public.yaml 的 3 个
 // sync-session operation；《数据从哪里来》）。PR 档：fake 用例 + 生成严格层，无 DSN。
 //
 // 这些用例锁定“线上会看到的 HTTP 事实”：状态码、Location、Header->用例参数、
 // problem+json 封闭码词表；状态机本身由 test/oji 的 integration 用例覆盖。
 //
-// 边界说明（见交付的 defect 清单）：
+// 边界说明：
 //   · 契约把 X-Plugin-Token / X-Plugin-Session-Token 声明为 required，生成层在进入
 //     OJI 前就会拒绝“缺失/空值”，因此 《数据从哪里来》 的 401 fail-closed 只能由
 //     “非空但无效”的凭据触发；缺失/空值走 400 INVALID_ARGUMENT。
-//   · cmd/server 当前用 publicapi.Handler()（未传 StdHTTPServerOptions），Header 绑定
-//     错误会输出 text/plain；本夹具按契约安装 httpapi.RequestErrorEncoder，锁定
-//     problem+json 边界，组合根修复后行为一致。
+//   · 本夹具按契约安装 httpapi.RequestErrorEncoder，Header 绑定错误按契约返回
+//     problem+json 400。
 
 import (
 	"errors"
@@ -126,8 +125,8 @@ func TestW3CReplayTerminalStatusAndEmptyTokenOnTheWire(t *testing.T) {
 	}
 }
 
-// TestW3CCreateSessionAcceptsAtCoderPlatform covers 契约 PluginPlatform 增加 ATCODER 后
-// 公开创建接口可提交 AtCoder（并原样传给用例）。
+// TestW3CCreateSessionAcceptsAtCoderPlatform covers ATCODER as a contract
+// PluginPlatform: 公开创建接口可提交 AtCoder（并原样传给用例）。
 func TestW3CCreateSessionAcceptsAtCoderPlatform(t *testing.T) {
 	fake := &fakeSyncUseCase{createGrant: sessionGrant(true, w3cSessionID, w3cDeviceToken)}
 	server := newHTTPHarness(t, fake)
@@ -277,7 +276,7 @@ func TestW3CPageAndStatusHeaderWiring(t *testing.T) {
 	}
 }
 
-// TestW3CErrorVocabularyOnTheWire（《数据从哪里来》；W3d 错误码收敛）
+// TestW3CErrorVocabularyOnTheWire（《数据从哪里来》；错误码收敛）
 //
 // 域内 409/422 类错误经公开接口必须收敛为契约码 FAILED_PRECONDITION/UNPROCESSABLE，
 // 不得把 SYNC_* 暴露给生成客户端；401/404/500 仍走共享编码器。

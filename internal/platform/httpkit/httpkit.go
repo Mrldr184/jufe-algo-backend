@@ -1,6 +1,6 @@
 // Package httpkit holds the HTTP response helpers shared by all handlers.
 //
-// W1-B10 scope: JSON / OK / Created / Accepted / NoContent / Page / File and the
+// Scope: JSON / OK / Created / Accepted / NoContent / Page / File and the
 // Parse* request binders. Error mapping lives in problem + httpapi.ErrorEncoder.
 package httpkit
 

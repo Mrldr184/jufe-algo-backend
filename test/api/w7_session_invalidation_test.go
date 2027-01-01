@@ -55,7 +55,7 @@ func requireSessionInvalid(t *testing.T, dsn string, cookie *http.Cookie, status
 
 // TestAuthSessionInvalidAfterUserDeleted covers "user deleted while the cookie
 // session still exists". The deletion goes through the real ADMIN route
-// (DELETE /api/users/{id}, W7-R23), not raw SQL.
+// (DELETE /api/users/{id}), not raw SQL.
 func TestAuthSessionInvalidAfterUserDeleted(t *testing.T) {
 	testutil.RequirePostgres(t, "删号后旧会话 GET /api/auth/session")
 	st, dsn := startServer(t)

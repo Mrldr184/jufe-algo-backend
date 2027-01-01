@@ -91,7 +91,7 @@ func (s *Service) failJob(ctx context.Context, job Job, genErr error, started ti
 	s.recordTerminalAudit(ctx, job, JobResult{}, started, code)
 }
 
-// recordTerminalAudit is the C2/C3 audit point from the W5 audit matrix; detail
+// recordTerminalAudit records the terminal export audit row; detail
 // only carries counts and the duration, never file contents (《导出》 #9).
 func (s *Service) recordTerminalAudit(ctx context.Context, job Job, result JobResult,
 	started time.Time, failureCode string) {

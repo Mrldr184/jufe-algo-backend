@@ -2,7 +2,7 @@
 
 package app_test
 
-// W7-R59 真库验收：绑定服务端抓取平台时，Create 必须在**同一事务**里落一条
+// 真库验收：绑定服务端抓取平台时，Create 必须在**同一事务**里落一条
 // oj.sync_jobs(kind=BIND) 并写回 River 作业号，同时把 sync_states.pending_full_sync
 // 置为 true（首次全量）。这里用真 repo + 真事务，只把 River 客户端替换成一个记录
 // 信封的桩：这样验证的是「业务行 + 入队同事务」的真实 SQL 与回滚边界，而不是 fake。
@@ -32,7 +32,7 @@ func (s *w3bRiverStub) InsertTx(_ context.Context, envelope app.SyncJobEnvelope)
 	return int64(len(s.envelopes)), nil
 }
 
-// TestCreateEnqueuesRealBindJobRow（W7-R59）钉住生产路径：
+// TestCreateEnqueuesRealBindJobRow 钉住生产路径：
 // Create(CODEFORCES) → oj.platform_accounts + oj.sync_states(pending=true) +
 // oj.sync_jobs(kind=BIND, status=QUEUED, river_job_id 已写回)。
 func TestCreateEnqueuesRealBindJobRow(t *testing.T) {

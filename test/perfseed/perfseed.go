@@ -1,4 +1,4 @@
-// Package perfseed builds a repeatable performance-baseline fixture for the W4
+// Package perfseed builds a repeatable performance-baseline fixture for the
 // TASK judging path (500 users / 200k submissions) and records EXPLAIN plans and
 // latency percentiles alongside it.
 //
@@ -41,7 +41,7 @@ const (
 )
 
 // Config is the fixture scale. Samples is the number of timed runs per query
-// (at least 20, per the W4-06 evidence requirement).
+// (at least 20).
 type Config struct {
 	Users       int
 	Classes     int
@@ -52,7 +52,7 @@ type Config struct {
 	Samples     int
 }
 
-// DefaultConfig is the W4-06 baseline: 500 users, 12 classes, 10 teams of 10,
+// DefaultConfig is the baseline: 500 users, 12 classes, 10 teams of 10,
 // 200,000 submissions, 40 tasks, 25 latency samples.
 func DefaultConfig() Config {
 	return Config{

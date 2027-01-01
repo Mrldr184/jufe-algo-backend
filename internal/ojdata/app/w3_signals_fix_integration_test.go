@@ -1,7 +1,7 @@
 package app_test
 
-// W3 signals / class-statistics defect regression tests against the real PostgreSQL
-// read model (GOLDEN-REPORT D3/D5/D6/D9). They skip when JUFE_TEST_POSTGRES_DSN is
+// Signals / class-statistics defect regression tests against the real PostgreSQL
+// read model. They skip when JUFE_TEST_POSTGRES_DSN is
 // not set, so the PR tier stays database-free (《测试怎么做》).
 
 import (

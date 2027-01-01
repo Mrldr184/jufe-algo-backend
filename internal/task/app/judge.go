@@ -6,7 +6,7 @@ import (
 	"jufe-algo/internal/task/internal/domain"
 )
 
-// Judge is the ONLY completion entry point (R-W4-1): detail/progress/
+// Judge is the ONLY completion entry point: detail/progress/
 // statistics/target-summary/badge all call it. There is no cache, no TTL and
 // no invalidator — facts are read from OJD on every call.
 type Judge struct {

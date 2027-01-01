@@ -1,6 +1,6 @@
 package app
 
-// 服务端抓取执行用例（W3c-08 / 《数据从哪里来》）。
+// 服务端抓取执行用例（《数据从哪里来》）。
 //
 // 一次作业的执行边界：
 //  1. 读 job 行（**以行为准**，不信 River payload）→ CAS QUEUED→RUNNING；
@@ -32,8 +32,7 @@ import (
 
 const (
 	// SyncDueWindow is the scheduled-sync interval. 《数据从哪里来》 只规定「周期扫描」，
-	// 没有给节奏；这里取 6 小时保守值（旧 v1 的每小时全量重爬在 500 人规模下过贵），
-	// 已在 ISSUES 里建议由负责人定稿后再改。
+	// 没有给节奏；这里取 6 小时保守值（每小时全量重爬在 500 人规模下过贵）。
 	SyncDueWindow = 6 * time.Hour
 	// SyncScanBatch bounds one scan round (每轮最多建 N 个 CRON 作业)。
 	SyncScanBatch = 200

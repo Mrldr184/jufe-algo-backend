@@ -2,8 +2,8 @@
 
 package e2e_test
 
-// W4-13 e2e 的请求/响应 JSON 形状：只声明测试断言的字段，未知字段由 encoding/json 忽略。
-// 契约来源：api/openapi/private.yaml 与 components/{task,team}.yaml（W4-09）。
+// E2e 的请求/响应 JSON 形状：只声明测试断言的字段，未知字段由 encoding/json 忽略。
+// 契约来源：api/openapi/private.yaml 与 components/{task,team}.yaml。
 
 import "time"
 

@@ -29,7 +29,7 @@ var rewriteableStatuses = map[int]struct{}{
 // Why this exists (《接口怎么走》 #2 + 《本地跑起来》 pit #4/#17): our top-level mux only sees the
 // routes it registers. Once a request matches a mounted subtree (e.g. /api/auth/),
 // the *inner* ServeMux produces its own 404/405 in text/plain and that response
-// never passes through the outer fallback. Tested 2026-12-08: PUT /api/auth/session
+// never passes through the outer fallback. Verified: PUT /api/auth/session
 // returned `405 text/plain` on the production constructor.
 //
 // Rules:

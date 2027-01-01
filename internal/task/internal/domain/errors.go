@@ -25,7 +25,7 @@ const (
 )
 
 // Unprocessable reports malformed input or a value over a documented limit
-// (R-W4-10: 参数/上限 -> 422).
+// (参数/上限 -> 422).
 func Unprocessable(format string, args ...any) error {
 	return &Error{Code: CodeUnprocessable, Message: fmt.Sprintf(format, args...)}
 }

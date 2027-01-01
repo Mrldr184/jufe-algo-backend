@@ -55,7 +55,7 @@ const (
 	FailureTargetGone FailureKind = "TARGET_UNAVAILABLE"
 	FailureEmptyScope FailureKind = "EMPTY_SCOPE"
 	FailureInternal   FailureKind = "INTERNAL"
-	// FailureTimeout is the timeout-reclaim code (W5-R10c): a QUEUED/RUNNING job
+	// FailureTimeout is the timeout-reclaim code: a QUEUED/RUNNING job
 	// that outlived the 2h execution guard (worker crash / kill) is reclaimed by
 	// the hourly sweep. The worker never writes it; the sweep always does.
 	FailureTimeout FailureKind = "TIMEOUT"

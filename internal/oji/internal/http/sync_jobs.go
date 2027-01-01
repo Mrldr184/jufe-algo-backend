@@ -1,6 +1,6 @@
 package http
 
-// 同步作业 HTTP 适配层（W3-A2）：postSyncJob(202+Location+Retry-After)、getSyncJob、
+// 同步作业 HTTP 适配层：postSyncJob(202+Location+Retry-After)、getSyncJob、
 // getSyncJobs(keyset)。层内只做「解码 -> 用例 -> 生成类型」，没有 SQL。
 
 import (

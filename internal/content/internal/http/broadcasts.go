@@ -2,8 +2,8 @@ package http
 
 // Broadcast operations (message center).
 //
-// The message center is retired on the product side: the frontend no longer calls any
-// of this. The three operations stay implemented and routed so the contract does not
+// The message center is retired on the product side: the frontend calls none of
+// this. The three operations stay implemented and routed so the contract does not
 // lose them (they are marked deprecated in private.yaml); deleting them later is a
 // single coordinated change across spec + handler + frontend.
 

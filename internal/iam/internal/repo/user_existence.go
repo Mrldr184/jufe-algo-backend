@@ -1,6 +1,6 @@
 package repo
 
-// Account-deletion existence check (06 W2-07, 《用户与登录》).
+// Account-deletion existence check (《用户与登录》).
 //
 // GetUserByID filters deleted_at IS NULL, so a repeated DELETE of a soft-deleted
 // account must be told apart from an id that never existed. Keeping this query in

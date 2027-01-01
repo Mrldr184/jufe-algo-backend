@@ -1,9 +1,9 @@
 package repo
 
-// B1（bound 判定，《用户与登录》）：平台维度的 bound 是「有可同步的账号」——
+// bound 判定（《用户与登录》）：平台维度的 bound 是「有可同步的账号」——
 // 服务端绑定（oj.platform_accounts）或生效中的插件授权（oj.plugin_authorizations）。
 // 插件链路从不写 platform_accounts，所以只看绑定表会把插件-only 用户判成未绑定，
-// 洛谷 / QOJ 三数被置 null（本轮重构要修的用户可见症状）。
+// 否则洛谷 / QOJ 三数会被置 null。
 //
 // 这些用例锁纯判定（不需要 PG）：授权-only 用户 bound=true；已撤销 / 过期 /
 // 未生效（PENDING）授权不算；同一平台两处都有只出现一次。SQL 取数链路（真实表）

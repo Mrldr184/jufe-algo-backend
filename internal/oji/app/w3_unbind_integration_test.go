@@ -2,7 +2,7 @@
 
 package app_test
 
-// W3 第二批独立测试 · 解绑（《用户与登录》；《数据长什么样》；TEST-PLAN-W3B §3.4）。
+// 解绑（《用户与登录》；《数据长什么样》）。
 //
 // 覆盖 U1~U5：
 //   U1 同事务清 ojdata 事实数据（submissions / platform_snapshots / contest_participations；
@@ -51,7 +51,7 @@ func w3uService(t *testing.T, env *w3bEnv, purger app.DataPurger) *app.Service {
 	accounts := repo.NewAccountRepo(func(ctx context.Context) ojirepodb.DBTX {
 		return database.Querier(ctx)
 	})
-	// The bind-time enqueue (W7-R59) is not exercised here: this harness only unbinds.
+	// The bind-time enqueue is not exercised here: this harness only unbinds.
 	return app.NewService(accounts, database, env.clock, &w3bIDs{}, purger, nil, nil, nil)
 }
 

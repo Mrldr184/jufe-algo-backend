@@ -119,7 +119,7 @@ func statusOf(err error) int {
 	return 0
 }
 
-// TestAuthorizeCreateTeamTaskIsStaffOnly pins the W5-04/05 security ruling:
+// TestAuthorizeCreateTeamTaskIsStaffOnly pins the security ruling:
 // TEAM/TASK targets never resolve an assistant's class scope, so an ASSISTANT is
 // always denied; ADMIN/TEACHER pass the policy table's Any constraint and STUDENT
 // stays denied.

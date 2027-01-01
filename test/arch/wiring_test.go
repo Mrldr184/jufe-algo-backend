@@ -1,6 +1,6 @@
 package arch_test
 
-// W3 — 装配完整性门禁（TestHandlerWiringComplete）。
+// 装配完整性门禁（TestHandlerWiringComplete）。
 //
 // 背景：域实现了某个 operation，但组合根（cmd/server）没把该 handler 嵌进来时，
 // 请求会被 cmd/server/*_unimplemented.go 里的 503 桩兜住 —— 接口"看起来缺失"，
@@ -14,7 +14,7 @@ package arch_test
 //      方法靠 Go 的嵌入提升暴露；嵌入类型可以跨包）；
 //   3. 反例能力：嵌入后仍缺方法 → 必须 FAIL；有实现却留桩 → 必须 FAIL 且点名方法。
 //
-// 基准（2026-12-08，commit 15eeb32）：private 40/27/13、public 11/6/5。
+// 基准：private 40/27/13、public 11/6/5。
 // 数字只 log 不断言：桩数量会随接线推进持续下降，固定断言会把正常进展变成红。
 
 import (
@@ -42,9 +42,8 @@ func realWiringConfig(t *testing.T) archsupport.WiringConfig {
 		},
 		HandlerDirs: dirs,
 		RootDirs:    []string{filepath.Join(root, "cmd", "server")},
-		// W3 close-out: both unimplemented adapters are gone (plugin authorization +
-		// sync-session are real handlers), so there is no stub file left to whitelist.
-		// The gate then asserts pure composition completeness (missing=0, extra=0).
+		// Plugin authorization and sync-session are real handlers, so no stub file
+		// needs an allowlist; the gate asserts composition completeness (missing=0, extra=0).
 		StubFiles: nil,
 	}
 }
@@ -70,7 +69,7 @@ func TestHandlerWiringComplete(t *testing.T) {
 	}
 }
 
-// TestHandlerWiringPromotion 覆盖**嵌入提升**形态（W3 修复的门禁缺陷）：
+// TestHandlerWiringPromotion 覆盖**嵌入提升**形态：
 // 域在 module.go 里用 struct{ *inner.Handler } 暴露 handler，方法定义在内层类型上。
 func TestHandlerWiringPromotion(t *testing.T) {
 	t.Run("embedded-only wrapper counts as implemented", func(t *testing.T) {

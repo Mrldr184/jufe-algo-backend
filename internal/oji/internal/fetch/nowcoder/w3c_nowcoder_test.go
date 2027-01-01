@@ -1,7 +1,7 @@
 package nowcoder
 
-// W3 独立测试（第二段）· 牛客 fetcher 的 checkpoint / 失败边界 / verdict 原样
-// （《数据从哪里来》；fetch.go 契约；I-168 的 NC 口径待 fetcher 定，这里锁定已实现语义）。
+// 牛客 fetcher 的 checkpoint / 失败边界 / verdict 原样
+// （《数据从哪里来》；fetch.go 契约；NC 口径以 fetcher 实现为准）。
 //
 // 复用同包既有 fixture 与 newTestFetcher（仅测试文件之间共享，不改任何 _test.go）。
 // PR 档可跑：全部走 httptest，无外网、无 DSN。

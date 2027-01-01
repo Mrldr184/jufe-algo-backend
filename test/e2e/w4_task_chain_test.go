@@ -94,7 +94,7 @@ func TestW4TaskChain(t *testing.T) {
 		t.Fatalf("MANUAL 项形态错误: %+v", manualItem)
 	}
 
-	// ---- 段 2：学生列表/详情可见 + 红点=1（《任务》/8、R-W4-11）------------
+	// ---- 段 2：学生列表/详情可见 + 红点=1（《任务》/8）------------
 	status, listHeaders, payload := studentOne.request(http.MethodGet, "/api/tasks", nil, "")
 	requireW4Status(t, status, payload, http.StatusOK, "GET /api/tasks (student)")
 	assertW4Schema(t, "getTasks", status, listHeaders, payload)
@@ -212,7 +212,7 @@ func TestW4TaskChain(t *testing.T) {
 	requireW4Equal(t, w4ItemStat(t, statistics, countItem.ID).DoneCount, 1, "COUNT 完成人数（端点外不计）")
 	requireW4Equal(t, w4ItemStat(t, statistics, manualItem.ID).DoneCount, 2, "MANUAL 完成人数")
 
-	// 负例 1：非 MANUAL 项不接受人工确认 → 422 UNPROCESSABLE（《任务》 / R-W4-10）。
+	// 负例 1：非 MANUAL 项不接受人工确认 → 422 UNPROCESSABLE（《任务》）。
 	w4RequireProblem(t, assistant, http.MethodPost, checkURL, map[string]any{
 		"item_id": problemItem.ID, "user_id": fx.studentOne, "checked": true,
 	}, assistantCSRF, http.StatusUnprocessableEntity, "UNPROCESSABLE")
@@ -244,7 +244,7 @@ func TestW4TaskChain(t *testing.T) {
 		"item_id": manualItem.ID, "user_id": fx.studentOne, "checked": true,
 	}, assistantCSRF)
 
-	// ---- 段 5：归档 = 冻结快照（《任务》 / R-W4-4「ARCHIVED 统计=快照」）----
+	// ---- 段 5：归档 = 冻结快照（《任务》 / 「ARCHIVED 统计=快照」）----
 	archived := decodeW4JSON[taskJSON](t, w4MustStatus(t, teacher, http.MethodPost,
 		"/api/tasks/"+created.ID+"/archive", nil, teacherCSRF))
 	requireW4Equal(t, archived.Status, "ARCHIVED", "归档后状态")
@@ -253,7 +253,7 @@ func TestW4TaskChain(t *testing.T) {
 	}
 	requireW4Equal(t, w4DBCount(t, conn, `SELECT count(*) FROM task.task_archives WHERE task_id = $1::uuid`,
 		created.ID), 1, "DB 事实：归档快照一行")
-	// 重复归档 / 归档后人工确认 → 409 FAILED_PRECONDITION（《接口怎么走》 状态机、R-W4-5）。
+	// 重复归档 / 归档后人工确认 → 409 FAILED_PRECONDITION（《接口怎么走》 状态机）。
 	w4RequireProblem(t, teacher, http.MethodPost, "/api/tasks/"+created.ID+"/archive", nil, teacherCSRF,
 		http.StatusConflict, "FAILED_PRECONDITION")
 	w4RequireProblem(t, assistant, http.MethodPost, checkURL, map[string]any{

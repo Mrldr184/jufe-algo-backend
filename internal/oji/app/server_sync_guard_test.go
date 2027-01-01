@@ -1,6 +1,6 @@
 package app_test
 
-// 抓取管线的守卫/聚合/扫描测试（W3c-08/09）。接 server_sync_test.go 的 fakes。
+// 抓取管线的守卫/聚合/扫描测试。接 server_sync_test.go 的 fakes。
 
 import (
 	"context"

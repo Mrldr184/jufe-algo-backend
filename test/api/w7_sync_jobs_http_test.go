@@ -1,7 +1,7 @@
 package api_test
 
-// G-14（P2，矩阵 E46）：GET /api/sync-jobs（列表/详情/权限/分页）HTTP 正例。
-// G-29（P2，矩阵 E48）：sync_job EXPIRED 的 HTTP 投影与「过期释放活跃唯一键后可再建单」。
+// GET /api/sync-jobs（列表/详情/权限/分页）HTTP 正例。
+// sync_job EXPIRED 的 HTTP 投影与「过期释放活跃唯一键后可再建单」。
 //
 // 规范来源：private.yaml#getSyncJobs / #getSyncJob / #postSyncJob、《数据从哪里来》/3 状态机。
 // 数据事实用 SQL 直接写 oj.sync_jobs（GET 是只读面；写路径的 CAS 由 repo 集成测试覆盖），
@@ -239,7 +239,7 @@ func TestW7SyncJobsReadG14(t *testing.T) {
 			t.Fatalf("filtered next = %q (%v), want a requestable /api/sync-jobs URL", *filtered.Next, err)
 		}
 		// The next URL preserves the requested filter value (substring "无关学生"),
-		// not the matched user's full name "W4 无关学生"; the filter still selects that user.
+		// not the matched user's full name; the filter still selects that user.
 		if q := parsed.Query(); q.Get("status") != "FAILED" || q.Get("user") != "无关学生" ||
 			q.Get("limit") != "1" || q.Get("cursor") == "" {
 			t.Fatalf("filtered next = %q (query=%v), want status/user=无关学生/limit/cursor preserved", *filtered.Next, parsed.Query())

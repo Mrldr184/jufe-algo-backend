@@ -32,7 +32,7 @@ type Deps struct {
 	// ClassMembers is ORG's app Reader adapter (class brief + member ids).
 	ClassMembers app.ClassMemberSource
 	// Teams is TEAM's app Reader adapter: team statistics resolve the team header
-	// through TEAM's read port instead of reading team.teams directly (W4 / R-W4-3).
+	// through TEAM's read port instead of reading team.teams directly.
 	Teams app.TeamLookup
 	// UserReader and OrgReader are IAM/ORG's app Readers. The contest matrix fills
 	// display fields through them instead of joining iam/org in SQL (ADR-019).
@@ -93,7 +93,7 @@ type Module struct {
 	// TaskJudge is the narrow batch read port TASK's judging engine consumes
 	// (《任务》). It is the repo implementation, not an HTTP surface.
 	TaskJudge app.TaskJudgeSource
-	// UserPurger removes all OJD rows on account deletion (《用户与登录》 / 06 W2-07).
+	// UserPurger removes all OJD rows on account deletion (《用户与登录》).
 	// It is distinct from Purger (OJI unbind) and satisfies iam.app.Purger.
 	UserPurger app.UserDataPurger
 	// Report is OJD's read-only period-report source port.
@@ -112,7 +112,7 @@ func New(deps Deps) *Module {
 	contestWriter := app.NewContestWriteService(store, deps.Tx, deps.Clock)
 	contestAggregates := app.NewContestAggregateService(store, deps.UserReader, deps.OrgReader)
 	achievements := achievement.NewService(repo.NewAchievementStore(deps.Pool, deps.Clock.Now), deps.Clock.Now)
-	// Signals 作业的产出就是 ojdata.achievement_unlocks（W3b-06）：sink 缺省指向 OJD 自己
+	// Signals 作业的产出就是 ojdata.achievement_unlocks：sink 缺省指向 OJD 自己
 	// 的成就写入实现，避免组合根漏注入时作业静默变成 dry-run（历史缺陷：成就永远不落库）。
 	signalSink := deps.SignalSink
 	if signalSink == nil {

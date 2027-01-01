@@ -1,6 +1,6 @@
 package api_test
 
-// G-38 契约回归（W7-R38 D4/D5/D6/D7）。三个子测试互相独立，一条失败不掩盖其余证据：
+// 名单导入失败契约回归。三个子测试互相独立，一条失败不掩盖其余证据：
 //
 //  1. 错误必须带文件+行号：private.yaml#postRosterImport「整批校验失败…返回 422 并给文件+行号」、
 //     《班级与名单》 #6；parser 包装「文件 %s：第 N 行：」，AsProblem 必须保留外层包装，
@@ -9,9 +9,6 @@ package api_test
 //     （ADR-011：语义错误）用 UNPROCESSABLE，结构/解码错误才 400。
 //  3. 解析失败必须留下可观测的 FAILED 导入日志（error_message 含文件名+行号），且没有写入任何学生；
 //     后台「失败导入」筛（《页面与路由》 A01: /api/roster-imports?status=FAILED）依赖它。
-//
-// 原第 4 条「非 PREVIEWED 状态提交 409」随预览/提交两步一起删除（导入现在一次完成，
-// 没有可提交的状态机），对应断言不再适用。
 
 import (
 	"context"

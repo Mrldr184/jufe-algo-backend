@@ -1,6 +1,6 @@
 package w7perf_test
 
-// W7-03 performance baseline entry point.
+// Performance baseline entry point.
 //
 // Run against the dedicated 127.0.0.1:15433/algo_w7perf database:
 //

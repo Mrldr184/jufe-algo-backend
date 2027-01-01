@@ -3,14 +3,14 @@
 // Subcommands (《代码怎么组织》 / 《本地跑起来》): serve | migrate | seed. Each subcommand lives
 // in its own file:
 //
-//	serve.go   composition root, router wiring, graceful shutdown (W1-B21)
-//	migrate.go goose + River migrations and schema assertions (W1-B18)
-//	seed.go    idempotent initial ADMIN (W1-B19)
+//	serve.go   composition root, router wiring, graceful shutdown
+//	migrate.go goose + River migrations and schema assertions
+//	seed.go    idempotent initial ADMIN
 //	river.go   River migrations + schema assertions
 //	river_client.go River client, queues, workers, periodic jobs
 //	health.go  /healthz probes (DB / migration / River)
 //
-// Session endpoints now live in internal/iam (W2-03): real Argon2id login,
+// Session endpoints now live in internal/iam: real Argon2id login,
 // current session and logout; there is no fake-login path in the binary.
 //
 // No init() and no package-level mutable state (《代码怎么组织》 #7, 《测试怎么做》).

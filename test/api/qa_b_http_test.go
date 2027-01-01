@@ -1,6 +1,6 @@
 package api_test
 
-// 独立验证（t34）：B 包 HTTP 契约（真实二进制 + 真 PG + 真实会话/CSRF）。
+// HTTP 契约（真实二进制 + 真 PG + 真实会话/CSRF）。
 // 期望来自 《权限与可见性》、private.yaml/public.yaml 与 ADR-023~027。
 
 import (

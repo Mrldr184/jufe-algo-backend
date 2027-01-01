@@ -1,6 +1,6 @@
 package app
 
-// TASK judging read port (《任务》 / 06 W4-04).
+// TASK judging read port (《任务》).
 //
 // TASK decides PROBLEM/COUNT items against OJD facts. It must not read the ojdata
 // schema itself (ADR-019), so this domain exposes the two narrow batch reads it

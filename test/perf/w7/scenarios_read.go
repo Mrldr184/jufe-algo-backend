@@ -1,11 +1,11 @@
 package w7perf_test
 
-// W7-03 read-path scenarios: personal statistics / heatmap / platforms, class and
+// Read-path scenarios: personal statistics / heatmap / platforms, class and
 // team statistics, four ranking scopes, task judging (PROBLEM + COUNT over a 250-member
 // class), plus snapshot cold rebuild and the full periodic refresh.
 //
 // Budgets are declared here, before any sample, and cite their source (《测试怎么做》 /
-// 《数据长什么样》 / W3b-09). A miss fails the scenario; nothing is tuned after the fact.
+// 《数据长什么样》). A miss fails the scenario; nothing is tuned after the fact.
 
 import (
 	"context"

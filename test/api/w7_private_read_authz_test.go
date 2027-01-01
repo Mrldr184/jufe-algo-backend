@@ -1,11 +1,10 @@
 package api_test
 
-// W7-04 (P0) — private-route default login gate and per-endpoint read authorization.
+// Private-route default login gate and per-endpoint read authorization.
 //
 // Spec sources: 《权限与可见性》 (role matrix), private.yaml root `security: sessionCookie`
-// (every private operation requires a session), private.yaml operation summaries
-// (roster/template = 管理员, class detail/members = staff, class list + bulletins/assets = 所有登录用户), and the
-// W7-04 audit (S1: nine private GETs answered anonymously).
+// (every private operation requires a session), and private.yaml operation summaries
+// (roster/template = 管理员, class detail/members = staff, class list + bulletins/assets = 所有登录用户).
 //
 // Everything here is L3: a real binary, a real PostgreSQL database and real HTTP.
 // Without JUFE_TEST_POSTGRES_DSN the tests skip through testutil.RequirePostgres.
@@ -34,7 +33,7 @@ import (
 const (
 	w7Password = "w7-private-read-2026"
 	// The roster fixture below carries this identity; an anonymous response that
-	// contains any of these literals is a P0 leak regardless of its status code.
+	// contains any of these literals is a leak regardless of its status code.
 	w7PIIStudentID = "2202599999"
 	w7PIIName      = "W7敏感姓名"
 	w7PIIClassName = "W7敏感班级"

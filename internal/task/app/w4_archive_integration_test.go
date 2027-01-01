@@ -2,7 +2,7 @@
 
 package app_test
 
-// W4 独立测试（C1）· B 归档/快照/只读/PATCH（06 W4-05 / 《任务》；《数据长什么样》）。
+// 归档/快照/只读/PATCH（《任务》；《数据长什么样》）。
 //
 // 覆盖：快照结构齐全、仅 ACTIVE→ARCHIVED、重复归档 409、归档后
 // statistics/progress/target-summary/Get 只读快照（新增 AC/转班/退队不改数字）、
@@ -21,7 +21,6 @@ import (
 	taskdomain "jufe-algo/internal/task/internal/domain"
 )
 
-// TestW4ArchiveSnapshotStructure covers T-B01/B02/B07.
 func TestW4ArchiveSnapshotStructure(t *testing.T) {
 	now := time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC)
 	stack := newTaskStack(t, now)
@@ -90,7 +89,7 @@ func TestW4ArchiveSnapshotStructure(t *testing.T) {
 		t.Fatalf("archive rows = %d, want 1", count)
 	}
 
-	// T-B01: the frozen document must carry every 《数据长什么样》 key.
+	// The frozen document must carry every 《数据长什么样》 key.
 	var document map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &document); err != nil {
 		t.Fatalf("decode snapshot: %v", err)
@@ -158,7 +157,7 @@ func TestW4ArchiveSnapshotStructure(t *testing.T) {
 		t.Fatalf("bob snapshot progress = %+v ok=%v", bobProgress, ok)
 	}
 
-	// T-B02: only ACTIVE -> ARCHIVED, repeated archive is 409 and never writes a
+	// Only ACTIVE -> ARCHIVED, repeated archive is 409 and never writes a
 	// second archive row.
 	if _, err := stack.Service.Archive(ctx, admin, taskID); err == nil {
 		t.Fatal("second archive must fail")
@@ -168,7 +167,7 @@ func TestW4ArchiveSnapshotStructure(t *testing.T) {
 	if count := stack.archiveRowCount(t, taskID); count != 1 {
 		t.Fatalf("archive rows after repeat = %d, want 1", count)
 	}
-	// T-B04: no new manual checks after archiving.
+	// No new manual checks after archiving.
 	if _, err := stack.Service.ManualCheck(ctx, admin, taskapp.ManualCheckInput{
 		TaskID: taskID, ItemID: manualItemID, UserID: bobID, Checked: true,
 	}); err == nil {
@@ -181,7 +180,7 @@ func TestW4ArchiveSnapshotStructure(t *testing.T) {
 	}
 }
 
-// TestW4ArchivedReadsSnapshotOnly covers T-B03: statistics/progress/
+// TestW4ArchivedReadsSnapshotOnly covers statistics/progress/
 // target-summary/Get freeze at archive time even when OJD facts and org
 // membership change afterwards.
 func TestW4ArchivedReadsSnapshotOnly(t *testing.T) {
@@ -324,7 +323,6 @@ func findTargetSummaryRow(t *testing.T, rows []taskapp.TargetSummaryRow, taskID 
 	return taskapp.TargetSummaryRow{}
 }
 
-// TestW4UpdateArchivesAndCreates covers T-B06.
 func TestW4UpdateArchivesAndCreates(t *testing.T) {
 	now := time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC)
 	stack := newTaskStack(t, now)

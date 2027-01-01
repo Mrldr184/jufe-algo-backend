@@ -1,6 +1,6 @@
 package app
 
-// 独立验证（t6）· 名单单条新增（POST /api/roster-students，《班级与名单》）。
+// 名单单条新增（POST /api/roster-students，《班级与名单》）。
 //
 // 期望只来自契约与规则：
 //   - private.yaml#postRosterStudent：roster.write（ADMIN）→ 403；201 返回与 PUT 相同的

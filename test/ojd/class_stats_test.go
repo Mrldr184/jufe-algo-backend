@@ -1,6 +1,6 @@
 package ojd_test
 
-// task-68 —— 班级/团队统计的独立验收（《统计怎么算》 class_detail/team_stats #3）。
+// 班级/团队统计的独立验收（《统计怎么算》 class_detail/team_stats #3）。
 //
 // 用 fake 端口（ClassMemberSource / ClassRanking / TeamRanking / ClassStatsRepo）断言
 // 用例层口径：365 点固定且按上海自然日升序、缺数据补 0、力扣用 availability 表达

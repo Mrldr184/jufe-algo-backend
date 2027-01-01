@@ -1,6 +1,6 @@
 package api_test
 
-// task-48：补齐验证方列出的 P1 缺口（A-02 / B-01 / C-01 / C-02 / D-05 / D-07 的 HTTP 面）。
+// 契约缺口补齐的 HTTP 面用例。
 //
 // 全部打真实二进制 + 真实 PostgreSQL（L3）；未设 JUFE_TEST_POSTGRES_DSN 时 skip。
 // 复用 must_change_password_test.go 里的 startServer / login / do 脚手架。
@@ -88,7 +88,7 @@ func countAuditRows(t *testing.T, dsn, action string) int {
 	return n
 }
 
-// apiAuditRow is one ops.operation_logs row asserted by W2 D-07.
+// apiAuditRow is one ops.operation_logs row asserted by the audit cases.
 type apiAuditRow struct {
 	ActorID   *string
 	ActorName string
@@ -124,7 +124,7 @@ func auditRowsFor(t *testing.T, dsn, action string) []apiAuditRow {
 
 // requireAPIAudit asserts the attribution columns are real and the detail has no
 // student-id key or exact PII value (《导出》). A bare 10-digit regex is not
-// used: it misreads UUID chunks (the W5-07 ORG flaky).
+// used: it can match numeric chunks inside UUIDs.
 func requireAPIAudit(t *testing.T, row apiAuditRow, action, actorName, actorRole string, forbiddenValues ...string) {
 	t.Helper()
 	if row.ActorID == nil || *row.ActorID == "" {
@@ -322,7 +322,7 @@ func TestC02InviteCodeIsStoredAsHash(t *testing.T) {
 	}
 }
 
-// TestD05ResetPasswordLifecycle covers D-05：一次性临时密码 + must_change=true + 旧密码立即 401 + 旧会话失效。
+// TestD05ResetPasswordLifecycle 覆盖重置密码生命周期：一次性临时密码 + must_change=true + 旧密码立即 401 + 旧会话失效。
 func TestD05ResetPasswordLifecycle(t *testing.T) {
 	testutil.RequirePostgres(t, "重置密码生命周期")
 	st, dsn := startServer(t)
@@ -447,7 +447,7 @@ func TestD05ResetPasswordLifecycle(t *testing.T) {
 	}
 }
 
-// TestD07AuditRowsCoverW2Writes covers D-07：写操作落 operation_logs，且 detail 不含密码明文。
+// TestD07AuditRowsCoverW2Writes 覆盖写操作落 operation_logs，且 detail 不含密码明文。
 func TestD07AuditRowsCoverW2Writes(t *testing.T) {
 	testutil.RequirePostgres(t, "审计行为断言")
 	st, dsn := startServer(t)
@@ -463,7 +463,7 @@ func TestD07AuditRowsCoverW2Writes(t *testing.T) {
 		t.Fatalf("claim = %d: %s", resp.StatusCode, body)
 	}
 	// 认领只写一条审计（auth.claim-register，ORG 在事务提交后写）；IAM 侧不再
-	// 双写 iam.student.register（06 W5-07 P0-10）。
+	// 双写 iam.student.register。
 	st.useJar(adminJar)
 	conn := testutil.Connect(t, dsn)
 	var targetID string

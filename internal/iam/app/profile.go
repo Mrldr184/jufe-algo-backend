@@ -1,6 +1,6 @@
 package app
 
-// Self-service profile and password use cases (06 W2-05, 《用户与登录》, ADR-017).
+// Self-service profile and password use cases (《用户与登录》, ADR-017).
 
 import (
 	"context"

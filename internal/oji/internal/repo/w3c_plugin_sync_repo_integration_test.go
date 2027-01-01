@@ -2,14 +2,14 @@
 
 package repo_test
 
-// W3 独立测试（第二段）· 插件同步仓储的真 PG 语义（《数据长什么样》；《数据从哪里来》）。
+// 插件同步仓储的真 PG 语义（《数据长什么样》；《数据从哪里来》）。
 //
 // 覆盖 app 层 fake 测不到的两件事：
 //   · InsertSession 的 (authorization_id, request_id_hash) 幂等：第二次插入回 false，
 //     且不得覆盖既有 token_hash/进度（start 重放必须在应用层回读同一行）；
 //   · ExpireSessions 只终止 ACTIVE 且 expires_at<=now() 的会话，不碰未过期/终态。
 //
-// 复用同包 sync_jobs_integration_test.go 的 integrationPool/testLogger（只新增文件）。
+// 复用同包 sync_jobs_integration_test.go 的 integrationPool/testLogger。
 
 import (
 	"context"

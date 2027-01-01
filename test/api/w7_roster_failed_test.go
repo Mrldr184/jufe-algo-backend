@@ -9,7 +9,7 @@ package api_test
 //   · 整批校验失败：422 + 文件/行号 + 不写任何学生，但留一条 FAILED 导入日志；
 //   · 重复学号整批拒绝并同时给两行行号；
 //   · 成功导入：201 + SUCCEEDED 计数（不带 Location，导入日志不提供单条读取）；重复导入幂等；
-//   · 旧「详情 / 提交」接口已删除。
+//   · 旧「详情 / 提交」接口返回 404/405。
 
 import (
 	"bytes"
@@ -143,9 +143,9 @@ func TestW7RosterImportFailureLeavesLog(t *testing.T) {
 	requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
 }
 
-// TestW7RosterImportSuccessAndIdempotent covers the happy path and the removed
-// preview/commit pair: 201 + SUCCEEDED (no Location), then the same file again reports
-// unchanged rows instead of 409.
+// TestW7RosterImportSuccessAndIdempotent covers the happy path (the preview/commit
+// endpoints are absent): 201 + SUCCEEDED (no Location), then the same file again
+// reports unchanged rows instead of 409.
 func TestW7RosterImportSuccessAndIdempotent(t *testing.T) {
 	f := newW4PermFixture(t)
 	good := w7RosterCSV(
@@ -202,7 +202,7 @@ func TestW7RosterImportSuccessAndIdempotent(t *testing.T) {
 		t.Fatalf("students after repeat import = %d, want 2", got)
 	}
 
-	// 旧「详情 / 提交」接口已删除：不再有可写的 roster 状态机入口。
+	// 旧「详情 / 提交」接口返回 404/405：没有可写的 roster 状态机入口。
 	for _, probe := range []struct{ method, path string }{
 		{http.MethodGet, "/api/roster-imports/" + created.ID},
 		{http.MethodPatch, "/api/roster-imports/" + created.ID},

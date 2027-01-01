@@ -82,7 +82,7 @@ type DataPurger interface {
 }
 
 // BindSyncEnqueuer enqueues the first full sync of a freshly bound server-scraped
-// platform (W7-R59, 《用户与登录》). Implemented by *ServerSync, so the binding use case
+// platform (《用户与登录》). Implemented by *ServerSync, so the binding use case
 // reuses the one "business row + River job in the same transaction" path instead of
 // opening a second enqueue route; (false, nil) means an active job already exists and
 // is an idempotent no-op, never a failure.
@@ -110,7 +110,7 @@ var ErrBindingExists = problem.ErrConflict(problem.AlreadyExists, "该平台已�
 
 // ErrBindingConflict is the safety net for any other unique violation on the binding
 // table: a constraint the use case did not pre-check must still answer 409 ALREADY_EXISTS,
-// never a 500 (I-169).
+// never a 500.
 var ErrBindingConflict = problem.ErrConflict(problem.AlreadyExists, "平台账号冲突，请检查后重试。")
 
 // ErrTeacherForbidden: teachers have no OJ binding (《用户与登录》).

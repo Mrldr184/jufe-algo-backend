@@ -1,8 +1,8 @@
 package app_test
 
-// 牛客增量断点（t39）：`domain.CheckpointAfter` 必须认识牛客的 run 号。
+// 牛客增量断点：`domain.CheckpointAfter` 必须认识牛客的 run 号。
 //
-// 以前它走 default 分支、断点恒空，于是每一轮定时同步都被 fetcher 当成「首轮」，
+// 走 default 分支时断点恒空，每一轮定时同步都会被 fetcher 当成「首轮」，
 // 只读最新一页：两次成功同步之间新增超过一页（pageSize=100）时，最早的 N−100 条
 // 永久缺失；「评测中」的行滑出第一页后 verdict 也永远改不回来。
 //

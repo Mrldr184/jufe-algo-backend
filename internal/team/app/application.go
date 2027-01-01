@@ -108,7 +108,7 @@ func (s *Service) ReviewApplication(ctx context.Context, actor authz.Principal, 
 		}
 		teamName = team.Name
 		// The reviewer note was validated but is deliberately not persisted:
-		// overwriting the applicant's reason is forbidden by the W4 ruling.
+		// overwriting the applicant's reason is forbidden.
 		out, err = s.applications.Decide(txCtx, ApplicationDecision{
 			ID: application.ID, Status: decision,
 			ReviewerID: actor.UserID, At: s.clock.Now(),

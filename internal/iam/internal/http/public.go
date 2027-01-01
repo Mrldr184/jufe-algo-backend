@@ -42,7 +42,7 @@ func NewPublicHandler(session *SessionHandler, reg *app.RegistrationService,
 
 // iamPublicOps is the IAM-owned slice of the public contract.
 //
-// IAM no longer asserts the FULL generated interface: the public surface also includes
+// IAM does not assert the FULL generated interface: the public surface also includes
 // plugin operations implemented by another domain, and the composition root merges the
 // two handler sets. Asserting the narrow slice keeps the compile-time check where it
 // belongs (IAM implements these five) without forcing IAM to stub operations it does not

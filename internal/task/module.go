@@ -61,7 +61,7 @@ type Deps struct {
 	Users iamapp.UserDirectory
 	// StudentIDs is IAM's staff-only batch student-number port.
 	StudentIDs StudentIDSource
-	// JudgeSource is OJD's two-method judging read port (R-W4-2).
+	// JudgeSource is OJD's two-method judging read port.
 	JudgeSource taskapp.JudgeSource
 	// SyncWatermark is OJI's global last-success watermark (nil -> null).
 	SyncWatermark taskapp.SyncWatermark

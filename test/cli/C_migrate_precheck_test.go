@@ -1,11 +1,11 @@
 package cli_test
 
 // Group C (PR tier) — migrate CLI must fail hard on a wrong/empty migration
-// directory. This is the regression fence for the P1 defect fixed in task-20:
-// before the fix, running migrate from a wrong cwd exited 0 while the database
-// stayed empty, silently deferring the failure to serve time.
+// directory. This is the regression fence for wrong-cwd handling: running migrate
+// from a wrong cwd must exit non-zero instead of leaving the database empty and
+// deferring the failure to serve time.
 //
-// Spec: task-20 acceptance a/b + 《数据长什么样》 (goose single directory) + 《本地跑起来》
+// Spec: acceptance a/b + 《数据长什么样》 (goose single directory) + 《本地跑起来》
 // The assertions below are derived from the acceptance text, not from the code
 // paths: exit code, absolute path, cwd, remedy hint, and the ordering guarantee
 // that directory validation happens before config/DB (no DATABASE_URL error).
@@ -23,7 +23,7 @@ import (
 // containsPath reports whether out mentions p. The CLI renders paths with %q, which
 // on Windows doubles every backslash (C:\\Users\\...), so the raw path is compared
 // against its Go-quoted form as well. Both spellings still prove the absolute path and
-// cwd reach the operator, which is what task-20 acceptance (a) requires.
+// cwd reach the operator, which is what acceptance (a) requires.
 func containsPath(out, p string) bool {
 	if p == "" {
 		return true
@@ -39,8 +39,8 @@ func containsPath(out, p string) bool {
 	return false
 }
 
-// requireDirFailure asserts the non-zero exit plus the four message elements that
-// task-20 requires, and the ordering guarantee.
+// requireDirFailure asserts the non-zero exit plus the four message elements the
+// CLI requires, and the ordering guarantee.
 func requireDirFailure(t *testing.T, result testutil.RunResult, wantAbsDir, wantCwd string) {
 	t.Helper()
 	if result.ExitCode == 0 {
@@ -61,14 +61,14 @@ func requireDirFailure(t *testing.T, result testutil.RunResult, wantAbsDir, want
 		t.Fatalf("stderr must offer both remedies -migrations / MIGRATIONS_DIR (task-20 a); got:\n%s", combined)
 	}
 	// Ordering guarantee: directory validation runs before config load, so the
-	// missing DATABASE_URL must not surface and mask the real fault (task-20 §2).
+	// missing DATABASE_URL must not surface and mask the real fault (§2).
 	if strings.Contains(combined, "DATABASE_URL is required") {
 		t.Fatalf("DATABASE_URL error must not mask the directory error — validation must run first (task-20 §2); got:\n%s", combined)
 	}
 }
 
-// TestMigrateWrongCwdHardFails covers task-20 acceptance (a): a cwd with no
-// migrations/ directory must exit non-zero. This is the original P1 regression.
+// TestMigrateWrongCwdHardFails covers acceptance (a): a cwd with no
+// migrations/ directory must exit non-zero. This is the original regression.
 func TestMigrateWrongCwdHardFails(t *testing.T) {
 	bin := testutil.Binary(t)
 	dir := t.TempDir()
@@ -125,7 +125,7 @@ func TestMigrateFromSiblingRepoFails(t *testing.T) {
 	requireDirFailure(t, result, "", sibling)
 }
 
-// TestMigrateNonexistentMigrationsDirFails covers task-20 acceptance (b): an env
+// TestMigrateNonexistentMigrationsDirFails covers acceptance (b): an env
 // override that points at a nonexistent directory is a hard failure.
 func TestMigrateNonexistentMigrationsDirFails(t *testing.T) {
 	bin := testutil.Binary(t)
@@ -159,7 +159,7 @@ func TestMigratePathIsFileFails(t *testing.T) {
 	}
 }
 
-// TestMigrateEmptyDirFails covers task-20's "directory exists but holds no *.sql":
+// TestMigrateEmptyDirFails covers the rule "directory exists but holds no *.sql":
 // reporting success without applying anything is the defect being fenced.
 func TestMigrateEmptyDirFails(t *testing.T) {
 	bin := testutil.Binary(t)
@@ -196,7 +196,7 @@ func TestMigrateDirWithOnlyNonSQLFails(t *testing.T) {
 	}
 }
 
-// TestMigrateUnknownFlagFails covers task-20's hardening: a typo must be an error,
+// TestMigrateUnknownFlagFails covers flag hardening: a typo must be an error,
 // never a silent fallback to the default directory. Run from the repository root so
 // the default directory WOULD succeed — proving the flag error wins.
 func TestMigrateUnknownFlagFails(t *testing.T) {

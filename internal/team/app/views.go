@@ -99,7 +99,7 @@ type ListApplicationsInput struct {
 	Limit  int
 }
 
-// Badge is the R-W4-11 red dot. Exactly one field is non-zero per caller:
+// Badge is the red dot. Exactly one field is non-zero per caller:
 // leader -> PendingApplications; everyone else -> ApplicationUpdates.
 type Badge struct {
 	PendingApplications int

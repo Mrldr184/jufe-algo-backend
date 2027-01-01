@@ -4,8 +4,8 @@ package main
 
 // 装配回归锁：GET /api/classes/{id}/statistics 必须通过**真实组合根**返回 200。
 //
-// WHY（为什么必须走 newDomains）：W3 组合根把 ojdata.Deps.ClassMembers 传成了 nil，
-// 该接口在请求期才被调用，于是端点 panic 成 500 —— 适配器本身是平凡的，单元测试
+// WHY（为什么必须走 newDomains）：组合根必须把 ojdata.Deps.ClassMembers 接上；
+// 该接口在请求期才被调用，漏接线时端点 panic 成 500。适配器本身是平凡的，单元测试
 // 看不见「忘了赋值」这种装配错误。只有把 newDomains 真正构造出来打一次请求，才能
 // 锁住这条接线（与 cmd/server/router_wiring_test.go 的思路一致：测组合根本身）。
 //

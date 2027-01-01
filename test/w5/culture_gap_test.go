@@ -1,6 +1,6 @@
 package w5_test
 
-// CUL 补测（W7-02，矩阵 G-08/G-09/G-22/G-37）：荣誉墙 PATCH/DELETE 与审计、
+// CUL 边界：荣誉墙 PATCH/DELETE 与审计、
 // 荣誉墙/图片资产列表、公开文章排序、PATCH 清空语义。
 // 全部从 《文化与公告》、《数据长什么样》 与 private.yaml 推导；不复用实现者自测结论。
 

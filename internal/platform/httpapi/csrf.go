@@ -28,7 +28,7 @@ type CSRFConfig struct {
 	// Sessions supplies the CSRF token stored in the server-side session.
 	Sessions *session.Manager
 	// Origin is net/http's cross-origin guard. It is defence in depth only:
-	// per I-33 it does not validate any token and allows requests lacking
+	// per net/http it does not validate any token and allows requests lacking
 	// Origin/Sec-Fetch-Site, so it can never replace the double submit below.
 	Origin *http.CrossOriginProtection
 	// Exempt marks requests that carry their own credential instead of a cookie.
@@ -40,7 +40,7 @@ type CSRFConfig struct {
 // double-submit token for unsafe cookie-authenticated requests.
 //
 // Layer 1 (CrossOriginProtection) rejects obvious cross-site browser requests.
-// Layer 2 (double submit) is the actual CSRF protection (I-33) and is mandatory.
+// Layer 2 (double submit) is the actual CSRF protection and is mandatory.
 func CSRF(config CSRFConfig) func(http.Handler) http.Handler {
 	logger := config.Logger
 	if logger == nil {

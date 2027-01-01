@@ -21,7 +21,7 @@ package app
 //
 // Idempotency: every statement is an upsert or a guarded insert, so replaying the
 // job converges to the same rows and implements 「全部比赛」= 赛历投影 ∪ 提交反推
-// (05 P2) without deleting anything.
+// without deleting anything.
 
 import (
 	"context"

@@ -129,7 +129,7 @@ func (h *PrivateHandler) PostTeamApplicationViewed(ctx context.Context, request 
 	return privateapi.PostTeamApplicationViewed200JSONResponse(item), nil
 }
 
-// GetTeamBadgeCounts implements GET /api/team-badge-counts (R-W4-11).
+// GetTeamBadgeCounts implements GET /api/team-badge-counts.
 func (h *PrivateHandler) GetTeamBadgeCounts(ctx context.Context, _ privateapi.GetTeamBadgeCountsRequestObject) (privateapi.GetTeamBadgeCountsResponseObject, error) {
 	principal, err := authz.FromContext(ctx)
 	if err != nil {

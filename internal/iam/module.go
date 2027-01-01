@@ -36,7 +36,7 @@ type Deps struct {
 	Audit       audit.Writer
 	Config      app.ConfigReader // teacher invite code lives in ops.system_configs
 	Purgers     app.Purgers      // per-domain DB-only deleters (production wires all eight)
-	ExportFiles app.FilePurger   // after-commit export archive cleanup (W3)
+	ExportFiles app.FilePurger   // after-commit export archive cleanup
 	// ClaimRegistrar is the ORG-owned claim orchestration (nil only in partial test wiring).
 	ClaimRegistrar iamhttp.ClaimRegistrar
 	// Classes resolves a user's current classes for GET /api/users/{id}; the

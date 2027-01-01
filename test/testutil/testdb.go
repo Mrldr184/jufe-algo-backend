@@ -1,6 +1,6 @@
 package testutil
 
-// Test-database lifecycle helpers shared by the W1 independent tests
+// Test-database lifecycle helpers shared by the independent tests
 // (test/server, test/seed). Every database is named algo_test_* and is dropped by
 // the test that created it; shared evidence databases are protected by name.
 

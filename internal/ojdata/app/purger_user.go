@@ -3,7 +3,7 @@ package app
 import "context"
 
 // UserDataPurger removes every OJD row owned by one user on account deletion
-// (《用户与登录》 / 06 W2-07).
+// (《用户与登录》).
 //
 // It is deliberately separate from PlatformDataPurger (unbind/rebind, 《用户与登录》):
 // this port covers ALL platforms and the user-scoped OJD tables.

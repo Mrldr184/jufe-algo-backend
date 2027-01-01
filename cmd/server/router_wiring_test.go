@@ -1,9 +1,9 @@
 package main
 
-// Composition-root regression lock for the session_version gap (F-1).
+// Composition-root regression lock for session_version enforcement.
 //
-// The earlier W1 test passed because it rebuilt the middleware chain by hand: that
-// copy contained RequireCurrentVersion while the assembled binary did not. This test
+// A hand-rebuilt middleware chain can silently diverge from the assembled binary
+// (e.g. it carries RequireCurrentVersion while the binary does not). This test
 // calls the SAME builder cmd/server uses and asserts two things: the builder carries a
 // version reader, and the router it feeds actually builds (NewRouterPlatform refuses
 // deps that would silently skip the check).
@@ -85,7 +85,7 @@ var privateProbePaths = []struct{ method, path string }{
 }
 
 // TestPrivateRoutesRequireUserInProductionComposition is the composition-root lock
-// for the default login gate (P0). It builds the router through the SAME helper
+// for the default login gate. It builds the router through the SAME helper
 // cmd/server uses, so a production root that dropped Sessions (and with it the
 // gate) turns this test red instead of shipping anonymous reads.
 func TestPrivateRoutesRequireUserInProductionComposition(t *testing.T) {

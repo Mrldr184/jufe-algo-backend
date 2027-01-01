@@ -7,9 +7,7 @@ package http
 //   public auth 路由（/api/auth/*）由 Public handler 处理，**结构上不经过本网关**。
 //   因此本网关不需要、也不应维护任何 /api/auth/* 白名单：用户需要放行的
 //   「查会话 / 改密 / 登出」都走 public handler，天然不受影响。
-//   （历史：曾有 allowedWhilePasswordChange 三条白名单，实为不可达死代码，
-//     「改成前缀匹配」在黑盒层不可观测；本组用例改为断言
-//     「must_change=true 时对任何私有请求一律 403」。）
+//   （must_change=true 时对任何私有请求一律 403：/api/auth/* 不走网关门禁。）
 //
 // Spec: 临时密码用户除查会话/改密/登出外一律 403 FAILED_PRECONDITION，fail-closed。
 

@@ -1,6 +1,6 @@
 package contract_test
 
-// 独立验证（t5）· 名单管理（A 包）与任务硬删除（B 包）的契约门禁，不需要 PostgreSQL。
+// 名单管理（A 包）与任务硬删除（B 包）的契约门禁，不需要 PostgreSQL。
 //
 // 期望来源（只读契约，不 import 任何产品代码、不按实现猜）：
 //   - api/openapi/private.yaml 的 operationId：getRosterStudents / putRosterStudent /

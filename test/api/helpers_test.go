@@ -1,6 +1,6 @@
 package api_test
 
-// HTTP 会话辅助（task-48 新增；避免改动早期脚手架）。
+// HTTP 会话辅助。
 //
 // stack 只暴露 baseURL + 带 jar 的 client，这里补三件事：
 //   1. 取出当前 jar 里的会话 Cookie（用于"旧会话是否失效"这类断言）；
@@ -146,7 +146,7 @@ func (s *stack) unlockAdmin(t *testing.T) string {
 	}, csrf); resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("unlock admin (change password): %d %s", resp.StatusCode, payload)
 	}
-	// 同一会话必须仍然可用（F-5 修复后的语义）。
+	// 同一会话必须仍然可用（本次会话保留）。
 	status, payload := currentSessionStatus(t, s)
 	if status != 200 {
 		t.Fatalf("current session after password change = %d, want 200 (本次会话保留); body=%s", status, payload)

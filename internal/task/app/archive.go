@@ -17,8 +17,8 @@ type taskScope struct {
 }
 
 // archiveLocked freezes the task snapshot then flips ACTIVE->ARCHIVED (CAS).
-// It MUST run inside the transaction that already holds the task row lock
-// (R-W4-5): checks committed before the lock are in the snapshot, checks that
+// It MUST run inside the transaction that already holds the task row lock:
+// checks committed before the lock are in the snapshot, checks that
 // arrive after the archive hit the CAS/409 path.
 func (s *Service) archiveLocked(ctx context.Context, task domain.Task, archivedBy string, archivedAt time.Time) error {
 	scope, err := s.loadScope(ctx, task.ID)

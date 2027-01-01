@@ -19,7 +19,7 @@ import (
 )
 
 // PluginSyncRepo implements app.PluginSyncStore and app.PluginSyncAuthLookup.
-// It embeds PluginRepo so device-token auth (ByTokenHash/Touch) is shared with slice A.
+// It embeds PluginRepo so device-token auth (ByTokenHash/Touch) is shared with plugin auth.
 type PluginSyncRepo struct {
 	*PluginRepo
 	pool    *pgxpool.Pool

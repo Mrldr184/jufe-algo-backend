@@ -1,6 +1,6 @@
 package domain_test
 
-// W3 signals defect regression tests (GOLDEN-REPORT D1/D2/D3/D5).
+// Signals defect regression tests.
 //
 // These are the red-first tests: the stored verdict enum is WRONG_ANSWER (《数据长什么样》),
 // SubmitAt4 and lifetime WA/CE were never filled, and the team-ratio numerator used

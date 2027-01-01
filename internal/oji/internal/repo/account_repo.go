@@ -199,7 +199,7 @@ func (r *AccountRepo) UsernameTaken(ctx context.Context, platform, username, exc
 
 // UserPlatformTaken reports whether the caller already bound this platform. The use case
 // pre-checks it so a serial duplicate answers 409 without touching the insert; the unique
-// constraint remains the authority for the concurrent case (I-169).
+// constraint remains the authority for the concurrent case.
 func (r *AccountRepo) UserPlatformTaken(ctx context.Context, userID, platform string) (bool, error) {
 	parsed, err := uuid.Parse(userID)
 	if err != nil {
@@ -373,7 +373,7 @@ func (r *AccountRepo) DeleteUserData(ctx context.Context, userID string) error {
 
 // mapBindingWriteError turns the two platform_accounts unique constraints into the
 // contract's 409 ALREADY_EXISTS. The pre-check cannot cover the concurrent case, so the
-// database rejection must not leak as a 500 INTERNAL (I-169).
+// database rejection must not leak as a 500 INTERNAL.
 func mapBindingWriteError(err error) error {
 	var pgErr *pgconn.PgError
 	if !errors.As(err, &pgErr) || pgErr.Code != "23505" {

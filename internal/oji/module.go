@@ -47,7 +47,7 @@ type Deps struct {
 	// usernames/names and the `user` filter resolves name/username keywords.
 	Users app.SyncJobUserReader
 	// Ingest is OJD's server-fetch ingest port (《数据从哪里来》). The pipeline built here is
-	// also the one binding uses to enqueue the first full sync (W7-R59).
+	// also the one binding uses to enqueue the first full sync.
 	Ingest app.OJDIngest
 	// PageIngest writes one plugin page into OJD's fact tables inside the ambient
 	// transaction (《数据从哪里来》). Implemented by OJD's ingest use case; OJI never writes
@@ -83,7 +83,7 @@ type PrivateOJIEventHandler struct{ *ojihttp.PluginAuthHandler }
 type PrivateOJIMatrixHandler struct{ *ojihttp.MatrixHandler }
 
 // PublicOJIEventHandler is the named wrapper for the five anonymous plugin operations:
-// claim + token (slice A) and the three sync-session operations (slice B). Same rule:
+// claim + token and the three sync-session operations. Same rule:
 // a real named type, never a type alias.
 type PublicOJIEventHandler struct {
 	*ojihttp.PluginAuthHandler
@@ -110,13 +110,13 @@ type Module struct {
 	PrivateOJIEventHandler *PrivateOJIEventHandler
 	PublicOJIEventHandler  *PublicOJIEventHandler
 
-	// Contest matrix (《数据从哪里来》): OJI now owns the endpoint OJD used to serve.
+	// Contest matrix (《数据从哪里来》): OJI owns the endpoint; OJD exposes only the aggregate reader.
 	PrivateOJIMatrixHandler *PrivateOJIMatrixHandler
 
 	// SyncJobs is the job state machine the composition root registers as a River runner.
 	SyncJobs *app.SyncJobService
 	// ServerSync is the server-fetch pipeline (《数据从哪里来》). The composition root registers it
-	// as a River runner; binding already holds it as its BindSyncEnqueuer (W7-R59).
+	// as a River runner; binding already holds it as its BindSyncEnqueuer.
 	ServerSync *app.ServerSync
 	// PluginSync is the browser-plugin session state machine. The composition root only
 	// needs its TTL sweep (ExpireSessions) for the periodic cleanup job (《数据从哪里来》).
@@ -155,7 +155,7 @@ func New(deps Deps) *Module {
 		return deps.DB.Querier(ctx)
 	}, clk)
 	// The pipeline is built FIRST: binding Create enqueues its first full sync through
-	// ServerSync.EnqueueBind (W7-R59); the composition root reuses this instance.
+	// ServerSync.EnqueueBind; the composition root reuses this instance.
 	serverSync := NewServerSync(deps.DB, deps.Ingest, deps.Enqueuer, deps.Logger)
 	binding := app.NewService(accounts, deps.DB, clk, ids.New(clk),
 		deps.Purger, serverSync, deps.Audit, deps.Logger)

@@ -2,14 +2,14 @@
 
 package app_test
 
-// W4 独立测试（C1）· TASK 域真 PG 测试基座。
+// TASK 域真 PG 测试基座。
 //
 // 组合：真 PostgreSQL（testutil 一次性库 + 整条迁移链，含 00005 视图）+ 真 task 仓储 +
 // 真 OJD JudgeSource（internal/ojdata.Module.TaskJudge，走生产 SQL）+
 // 内存 ORG/TEAM/IAM 目录（班级/团队成员可随时改动，用来验证「归档后只读快照」）。
 // 时间统一用 clock.Fixed，禁止 sleep。
 //
-// 规范条款见 06 W4 段 / 《任务》。
+// 规范条款见 《任务》。
 
 import (
 	"context"

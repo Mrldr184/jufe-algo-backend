@@ -53,7 +53,7 @@ func (s *Service) Create(ctx context.Context, actor authz.Principal, in domain.C
 }
 
 // Replay returns the job an Idempotency-Key already produced and records the C1
-// audit point with idempotentReplay=true (W5-R10g).
+// audit point with idempotentReplay=true.
 //
 // The HTTP adapter owns platform.idempotency_keys (《数据长什么样》), so it hands the
 // stored result id here instead of re-running Create: the replay creates no row,
@@ -76,9 +76,9 @@ func (s *Service) Replay(ctx context.Context, actor authz.Principal, jobID uuid.
 //
 // TEAM/TASK are staff-only: neither TEAM's TeamBrief nor TASK's TaskBrief carries
 // the target classes, so an assistant's「本人选班班」scope cannot be proven
-// without reading another domain's internals. The conservative ruling (project owner,
-// 2026-12-09) is therefore to deny every ASSISTANT TEAM/TASK creation with 403;
-// ADMIN/TEACHER pass through the policy table's Any constraint.
+// without reading another domain's internals. The conservative ruling is therefore
+// to deny every ASSISTANT TEAM/TASK creation with 403; ADMIN/TEACHER pass through
+// the policy table's Any constraint.
 func (s *Service) authorizeCreate(ctx context.Context, actor authz.Principal, in domain.CreateInput) error {
 	switch in.TargetType {
 	case domain.TargetUser:
@@ -305,10 +305,10 @@ func (s *Service) rateLimited(ctx context.Context, requester uuid.UUID) (error, 
 	return domain.ErrRateLimit(retry), nil
 }
 
-// recordCreateAudit is the C1 audit point from the W5 audit matrix. replayed is
+// recordCreateAudit records the export-create audit row. replayed is
 // the idempotency layer's verdict, not a constant: a completed key returns the
 // existing job, so the detail must say so instead of always claiming a new row
-// (W5-R10g). A retry after a recorded business failure creates a real job and is
+// A retry after a recorded business failure creates a real job and is
 // therefore reported as false.
 func (s *Service) recordCreateAudit(ctx context.Context, actor authz.Principal, callerID uuid.UUID, job Job, replayed bool) {
 	detail, err := json.Marshal(map[string]any{

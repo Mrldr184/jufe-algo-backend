@@ -2,7 +2,7 @@
 
 package app_test
 
-// deleteOJAccount 集成测试（W3 / 《用户与登录》）：
+// deleteOJAccount 集成测试（《用户与登录》）：
 //   · 解绑在一个事务里先清 OJD 事实数据（submissions + platform_snapshots +
 //     contest_participations），再删绑定与 sync_states（00005 后派生表已删除）；
 //   · 幂等：第二次解绑 404（ErrAccountNotFound）；
@@ -152,7 +152,7 @@ func TestIntegrationUnbindPurgesOJDAndBinding(t *testing.T) {
 	accountID := seedBinding(t, pool, userID, "CODEFORCES")
 
 	accounts := repo.NewAccountRepo(func(context.Context) ojirepodb.DBTX { return pool })
-	// The bind-time enqueue (W7-R59) is not exercised here: this test only unbinds.
+	// The bind-time enqueue is not exercised here: this test only unbinds.
 	service := app.NewService(accounts, database, fixedClock{now: time.Now()}, seqIDs{},
 		sqlPurger{pool: pool}, nil, nil, nil)
 	if err := service.Unbind(ctx, actor, accountID); err != nil {

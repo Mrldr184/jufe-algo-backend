@@ -1,6 +1,6 @@
 package api_test
 
-// W7-02 P2 补测（矩阵 E 组零测试 operation + G-12/G-20/G-33）：
+// 零测试 operation 与边界：
 // OPS system-configs / operation-logs、成就、任务红点与对象任务汇总、
 // 赛历 phase 闭区间、班级归档/合并、名单导入 5MB 上限。
 // 全部从 《班级与名单》、private.yaml 推导，打真实二进制 + 真实 PG（L3）。
@@ -267,7 +267,7 @@ func TestTaskTargetSummary(t *testing.T) {
 	// 对象不存在 404；非法 type 400。
 	resp, payload = st.do(t, http.MethodGet, "/api/task-targets/CLASS/01930000-0000-7000-8000-000000000404/summary", nil, "")
 	requireProblemCode(t, resp, payload, http.StatusNotFound, "NOT_FOUND", "missing class summary")
-	// 非法 path enum → 400 INVALID_ARGUMENT（path 参数是请求形状错误，R30-5；
+	// 非法 path enum → 400 INVALID_ARGUMENT（path 参数是请求形状错误）。
 	// body enum 才走 422 UNPROCESSABLE）。
 	resp, payload = st.do(t, http.MethodGet, "/api/task-targets/BOGUS/"+classID+"/summary", nil, "")
 	requireProblemCode(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT", "bad target type")
@@ -351,7 +351,7 @@ func TestContestCalendarPhaseG20(t *testing.T) {
 		t.Fatalf("from/to items = %v, want only NOWCODER", body["items"])
 	}
 	// limit 越界 → 400 INVALID_ARGUMENT：契约 schema 是 1..200（default 50），
-	// 越界（含显式 0）不得静默夹取或回落默认页（R30-2）。
+	// 越界（含显式 0）不得静默夹取或回落默认页。
 	for _, limit := range []string{"0", "201", "-1"} {
 		resp, payload := st.do(t, http.MethodGet, "/api/contest-calendar?limit="+limit, nil, "")
 		requireProblemCode(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT", "calendar limit="+limit)
@@ -381,7 +381,7 @@ func TestClassesArchiveMergeG12(t *testing.T) {
 	if resp, payload := st.do(t, http.MethodDelete, "/api/classes/"+empty, nil, adminCSRF); resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("delete empty class = %d, want 204; body=%s", resp.StatusCode, payload)
 	}
-	// 缺省省略 status 只返回 ACTIVE（显式 ARCHIVED 才查归档；R30-3），
+	// 缺省省略 status 只返回 ACTIVE（显式 ARCHIVED 才查归档），
 	// 显式 status=ACTIVE 与缺省等价。
 	defaultList := decodeBodyMap(t, getBody(t, st, "/api/classes?limit=100", ""))
 	if strings.Contains(fmt.Sprint(defaultList["items"]), empty) {
@@ -464,7 +464,7 @@ func TestRosterUploadTooLargeG33(t *testing.T) {
 	requireProblemCode(t, resp, payload, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "oversize roster upload")
 }
 
-// TestRosterUploadUnsupportedExtensionG43 covers private.yaml#postRosterImport R43:
+// TestRosterUploadUnsupportedExtensionG43 covers private.yaml#postRosterImport:
 // 扩展名既不是 .xlsx 也不是 .csv → 415 UNSUPPORTED_MEDIA_TYPE（媒体类型错误，
 // 不是 400 INVALID_ARGUMENT；parser.UnsupportedMediaTypeError 由 ORG HTTP 边界映射）。
 func TestRosterUploadUnsupportedExtensionG43(t *testing.T) {

@@ -2,7 +2,7 @@
 
 package e2e_test
 
-// W4-13 端到端验收（切片 C3）：两条业务链路在**真实 HTTP 栈**上跑通。
+// 端到端验收：两条业务链路在**真实 HTTP 栈**上跑通。
 //
 // 栈形态（与 test/server、test/api 同一套办法，不是自造的假中间件）：
 //   · 真 PostgreSQL：testutil.NewTestDatabase 建一次性 algo_test_* 库，测试结束即 DROP；
@@ -10,7 +10,7 @@ package e2e_test
 //     然后以 serve 子进程起服务（真 scs 会话 / 真 session_version / 真 CSRF / 真 problem+json），
 //     测试只通过 Cookie 会话 + X-CSRF-Token 访问 /api；
 //   · 真判定：任务完成度由 TASK 的 Judge→OJD TaskJudgeSource 读视图 ojdata.v_solved_problems
-//     （底层事实表 ojdata.submissions）；本测试用 SQL 直接写提交流水（真实抓取链路不参与 W4，《任务》）；
+// （底层事实表 ojdata.submissions）；本测试用 SQL 直接写提交流水（真实抓取链路不参与，《任务》）；
 //   · 真统计：团队统计 GET /api/teams/{id}/statistics 与排行榜 GET /api/rankings?scope=TEAM
 //     都走 OJD 读模型，本测试断言两者同源一致（《统计怎么算》 team_stats / ranking 同一口径）。
 //
@@ -269,7 +269,7 @@ func w4MustOK(t *testing.T, client *w4Client, method, path string) (http.Header,
 }
 
 // ---------------------------------------------------------------------------
-// OpenAPI 运行期 schema 校验（W4-09 / P2-6）
+// OpenAPI 运行期 schema 校验
 //
 // 契约测试（test/contract）只校验平台层响应；本层把**两条 e2e 链路的真实响应**
 // 交给同一套 kin-openapi 基座（test/contractkit）：加载 api/openapi/root.yaml +

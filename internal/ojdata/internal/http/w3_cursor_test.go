@@ -1,6 +1,6 @@
 package http
 
-// W3 —— 排行榜游标的编解码边界（契约：非法/过期游标 400 INVALID_ARGUMENT）
+// 排行榜游标的编解码边界（契约：非法/过期游标 400 INVALID_ARGUMENT）
 // 与翻页链接（self/first/prev/next/last）。
 
 import (

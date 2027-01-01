@@ -1,6 +1,6 @@
 package app_test
 
-// 抓取管线的重试/恢复语义（W3c-08）。接 server_sync_test.go 的 fakes。
+// 抓取管线的重试/恢复语义。接 server_sync_test.go 的 fakes。
 
 import (
 	"context"

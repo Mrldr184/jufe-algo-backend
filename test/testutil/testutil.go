@@ -178,7 +178,7 @@ const TestDBPrefix = "algo_test_"
 // variable and skips (with a visible reason) when it is absent.
 const PostgresDSNEnv = "JUFE_TEST_POSTGRES_DSN"
 
-// LegacyPostgresDSNEnv is accepted for backward compatibility with the W0/W1 smoke
+// LegacyPostgresDSNEnv is accepted for backward compatibility with the smoke
 // scripts. It is not preferred; new call sites use PostgresDSNEnv.
 const LegacyPostgresDSNEnv = "DATABASE_URL_TEST"
 

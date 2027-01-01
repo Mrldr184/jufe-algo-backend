@@ -1,6 +1,6 @@
 package http
 
-// R30-6: GET /api/contest-calendar declares limit 1..200 (default 50). The HTTP
+// GET /api/contest-calendar declares limit 1..200 (default 50). The HTTP
 // boundary must reject out-of-range values with 400 instead of clamping them.
 
 import (

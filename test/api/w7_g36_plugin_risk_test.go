@@ -1,6 +1,6 @@
 package api_test
 
-// G-36（P1，矩阵 C47）：插件 risk_version 不一致时的授权/撤销/重授权行为。
+// 插件 risk_version 不一致时的授权/撤销/重授权行为。
 //
 // 规范来源：《数据从哪里来》/2/4、private.yaml#postPluginAuthorization / #deletePluginAuthorization /
 // #postPluginToken。断言走真实二进制 + 真 PostgreSQL + 真 scs 会话/CSRF：

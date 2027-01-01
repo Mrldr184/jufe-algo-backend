@@ -43,7 +43,7 @@ func (s *Service) KickMember(ctx context.Context, actor authz.Principal, teamID,
 		return err
 	}
 	// Both the leader and the administrator path change another user's state, so
-	// both must leave a row. Administrator rows keep admin.team.* (W5-07 ruling).
+	// both must leave a row. Administrator rows keep admin.team.*.
 	action := "team.member.remove"
 	if actor.Role == authz.RoleAdmin {
 		action = "admin.team.member.remove"

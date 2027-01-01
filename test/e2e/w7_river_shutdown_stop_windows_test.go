@@ -2,7 +2,7 @@
 
 package e2e_test
 
-// Windows 没有可投递的 SIGTERM（Go 的 os.Process.Signal 只支持 Kill）。I-26 定的口径是
+// Windows 没有可投递的 SIGTERM（Go 的 os.Process.Signal 只支持 Kill）。口径是
 // CTRL_BREAK_EVENT：signal.NotifyContext 的列表里有 os.Interrupt，语义与 SIGTERM 等价。
 //
 // 前提是子进程在**自己的进程组**里（CREATE_NEW_PROCESS_GROUP），否则

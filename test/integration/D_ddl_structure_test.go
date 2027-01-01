@@ -6,7 +6,7 @@ package integration_test
 // Spec: 《数据长什么样》 (12 schemas, 44 tables + 2 ojdata read-model views, 19 intra-schema FKs),
 // ADR-008:12 (no DB-side UUID generation), ADR-019 (no cross-domain views) narrowed by
 // ADR-029 (ojdata read model = v_platform_totals / v_solved_problems),
-// W0-05 review R-1~R-4 (4 redundant indexes removed) and 07:202/07:250 (CHECK + composite FK).
+// Redundant indexes stay removed; CHECK + composite FK match 07:202/07:250.
 
 import (
 	"strings"
@@ -44,7 +44,7 @@ func TestSchemaSetExact(t *testing.T) {
 	if len(got) != len(want) {
 		t.Errorf("schema set = %v, want exactly %v", got, want)
 	}
-	// A reporting/audit schema would be a W0-05 "只减不增" violation (《测试怎么做》:123).
+	// A reporting/audit schema would be a "只减不增" violation (《测试怎么做》:123).
 	for _, forbidden := range []string{"reporting", "audit", "analytics"} {
 		if got[forbidden] {
 			t.Errorf("unexpected extra schema %q (《测试怎么做》 只减不增)", forbidden)
@@ -101,7 +101,7 @@ func TestOnlyDomainReadModelViews(t *testing.T) {
 	}
 }
 
-// TestForeignKeyCountAndNoCrossSchema covers 06 W0-05「无跨 schema FK」/ 《数据长什么样》
+// TestForeignKeyCountAndNoCrossSchema covers 「无跨 schema FK」/ 《数据长什么样》
 func TestForeignKeyCountAndNoCrossSchema(t *testing.T) {
 	conn := connect(t, migratedDSN(t))
 	crossSchema := scalarInt(t, conn, `
@@ -126,7 +126,7 @@ func TestForeignKeyCountAndNoCrossSchema(t *testing.T) {
 	}
 }
 
-// TestRemovedRedundantIndexesStayRemoved covers W0-05 rev3 M1: the four indexes deleted
+// TestRemovedRedundantIndexesStayRemoved covers the four indexes deleted
 // after review must not come back, while their replacement unique indexes stay.
 func TestRemovedRedundantIndexesStayRemoved(t *testing.T) {
 	conn := connect(t, migratedDSN(t))

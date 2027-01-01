@@ -8,7 +8,7 @@ import (
 	"jufe-algo/internal/platform/authz"
 )
 
-// BadgeCounts is the TEAM red dot (R-W4-11).
+// BadgeCounts is the TEAM red dot.
 //
 // Leader: PENDING applications of their team. Everyone else: own applications
 // that are no longer PENDING and still unread (viewed_by_applicant=false).

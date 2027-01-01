@@ -1,6 +1,6 @@
-// Package metrics owns the Prometheus metric set promised by 06 W1-B03.
+// Package metrics owns the Prometheus metric set.
 //
-// Design sources: 《接口怎么走》 (no cross-request cache; rate limiting), 06 W1-B03,
+// Design sources: 《接口怎么走》 (no cross-request cache; rate limiting),
 // 《代码怎么组织》 (shutdown). The registry is explicit and owned by the composition
 // root — nothing here registers into prometheus.DefaultRegisterer implicitly.
 package metrics
@@ -85,7 +85,7 @@ func New() *Metrics {
 	return m
 }
 
-// Registry exposes the registry for tests and River's own collectors (W1-B21).
+// Registry exposes the registry for tests and River's own collectors.
 func (m *Metrics) Registry() *prometheus.Registry { return m.registry }
 
 // ObserveHTTP records one HTTP request. status is the HTTP status code; it is

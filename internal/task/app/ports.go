@@ -19,7 +19,7 @@ import (
 	"jufe-algo/internal/task/internal/domain"
 )
 
-// JudgeSource is OJD's judging read port (R-W4-2, exactly two methods).
+// JudgeSource is OJD's judging read port (exactly two methods).
 //
 // SolvedKeys answers "does the user have a career AC for this (platform,key)"
 // (AC before the task start counts); CountDistinctACInWindow answers distinct
@@ -59,7 +59,7 @@ type TeamBrief struct {
 	LeaderID string
 }
 
-// TeamDirectory is TEAM's read port (R-W4-3).
+// TeamDirectory is TEAM's read port.
 type TeamDirectory interface {
 	TeamBrief(ctx context.Context, teamID string) (TeamBrief, bool, error)
 	ListTeamMembers(ctx context.Context, teamID string) ([]string, error)
@@ -149,7 +149,7 @@ type TargetRepo interface {
 	ListByTasks(ctx context.Context, taskIDs []string) ([]domain.Target, error)
 	Exists(ctx context.Context, targetType, targetID string) (bool, error)
 	// ActiveTargetIDs is the reverse team lookup used for "我收到的" because
-	// TeamDirectory only exposes members of a known team (R-W4-3).
+	// TeamDirectory only exposes members of a known team.
 	ActiveTargetIDs(ctx context.Context, targetType string) ([]string, error)
 }
 

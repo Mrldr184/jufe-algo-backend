@@ -1,6 +1,6 @@
 package http
 
-// GET /api/achievements 的进度语义（P0：未解锁项不能恒为 0）：
+// GET /api/achievements 的进度语义（未解锁项不能恒为 0）：
 //   - 未解锁项 = 读时现算（真实 achievement.Service / app.AchievementProgressService
 //     与真实域规则，只把存储和 Signals 输入换成内存 fake）；
 //   - 已解锁项 = 库里的 progress（只增，现算值不得覆盖/回退）；
@@ -131,7 +131,7 @@ func achievementItems(t *testing.T, handler *AchievementHandler) map[string]priv
 	return items
 }
 
-// TestGetAchievementsComputesLockedProgress 是 P0 的行为断言：做过 37 题、
+// TestGetAchievementsComputesLockedProgress 是读时进度的行为断言：做过 37 题、
 // 未达 100 的用户，卡片进度必须是 37 而不是 0。
 func TestGetAchievementsComputesLockedProgress(t *testing.T) {
 	progress := app.NewAchievementProgressService(solvedHistory(37), clock.NewFixed(achievementNow))

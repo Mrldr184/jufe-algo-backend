@@ -1,6 +1,6 @@
 package http
 
-// Class statistics HTTP adapter (GET /api/classes/{id}/statistics, task-63).
+// Class statistics HTTP adapter (GET /api/classes/{id}/statistics).
 
 import (
 	"context"
@@ -62,7 +62,7 @@ func buildClassStatistics(data app.ClassStatisticsData) (*privateapi.ClassStatis
 	// The daily series carries the complete non-LeetCode AC detail (only LeetCode
 	// is excluded), so ac_detail_available must be true and exclude LEETCODE
 	// explicitly — the same availability semantics as personal statistics
-	// (《统计怎么算》 力扣例外; GOLDEN-REPORT D8).
+	// (《统计怎么算》 力扣例外).
 	availability := privateapi.StatisticsAvailability{
 		AcDetailAvailable: true, SubmitHistoryAvailable: true,
 		ExcludedPlatforms: mapPlatformCodes(ojcatalog.AggregateOnlyCodes()),

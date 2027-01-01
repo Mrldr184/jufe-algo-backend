@@ -14,7 +14,7 @@ import (
 const badgePageSize = 100
 
 // BadgeCounts counts ACTIVE tasks assigned to me by someone else that I have not
-// finished (R-W4-11; self-created and archived tasks excluded).
+// finished (self-created and archived tasks excluded).
 //
 // It walks every keyset page instead of silently truncating at a fixed limit.
 func (s *Service) BadgeCounts(ctx context.Context, actor authz.Principal) (int, error) {
@@ -104,7 +104,7 @@ func (s *Service) myTaskScope(ctx context.Context, userID string) ([]string, []s
 }
 
 // myTeamIDs finds the caller's team through the ACTIVE task targets; TEAM's
-// port only lists members of a known team (R-W4-3), so TASK probes the teams
+// port only lists members of a known team, so TASK probes the teams
 // that actually appear on tasks (one membership per user, early exit).
 func (s *Service) myTeamIDs(ctx context.Context, userID string) ([]string, error) {
 	teamIDs, err := s.targets.ActiveTargetIDs(ctx, domain.TargetTypeTeam)

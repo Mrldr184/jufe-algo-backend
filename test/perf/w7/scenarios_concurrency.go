@@ -1,6 +1,6 @@
 package w7perf_test
 
-// W7-03 concurrency scenarios:
+// Concurrency scenarios:
 //   - login: 50 concurrent x 20 rounds = 1000 real POST /api/auth/session calls with
 //     the production Argon2id parameters (m=64MiB/t=3/p=2) and the real PG session
 //     store; asserts 0 errors and exactly 1000 new platform.sessions rows.

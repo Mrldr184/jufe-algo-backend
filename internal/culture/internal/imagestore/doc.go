@@ -1,5 +1,5 @@
 // Package imagestore is the security core for culture image uploads
-// (《文化与公告》/8, 《数据长什么样》 culture.assets, 06 W5-02).
+// (《文化与公告》/8, 《数据长什么样》 culture.assets).
 //
 // It owns exactly five concerns and nothing else:
 //
@@ -57,7 +57,7 @@ func (k Kind) MIME() string {
 }
 
 // Ext returns the stored file extension for k (lowercase, no dot), or "" for an
-// unknown Kind. jpeg maps to "jpg" to match the v1 on-disk layout.
+// unknown Kind. jpeg maps to "jpg" to match the on-disk layout.
 func (k Kind) Ext() string {
 	switch k {
 	case KindJPEG:

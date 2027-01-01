@@ -1,6 +1,6 @@
 package domain_test
 
-// 插件同步纯规则测试（W3d 切片 B）：digest / restart / limits / 完成判定。
+// 插件同步纯规则测试：digest / restart / limits / 完成判定。
 
 import (
 	"encoding/hex"

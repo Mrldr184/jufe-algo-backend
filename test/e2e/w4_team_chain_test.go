@@ -107,7 +107,7 @@ func TestW4TeamChain(t *testing.T) {
 	requireW4Equal(t, len(mine.Items), 1, "scope=MINE 必须包含我发出的申请")
 	requireW4Equal(t, mine.Items[0].ID, application.ID, "scope=MINE 行 id")
 
-	// ---- 段 3：组长红点=1 + scope=REVIEW 可见（《团队》 / R-W4-11）----------
+	// ---- 段 3：组长红点=1 + scope=REVIEW 可见（《团队》）----------
 	badgeHeaders, badgePayload := w4MustOK(t, leader, http.MethodGet, "/api/team-badge-counts")
 	assertW4Schema(t, "getTeamBadgeCounts", http.StatusOK, badgeHeaders, badgePayload)
 	badge := decodeW4JSON[teamBadgeJSON](t, badgePayload)
@@ -161,7 +161,7 @@ func TestW4TeamChain(t *testing.T) {
 
 	// 待审批队列清空、组长红点归零；申请人红点=1（已处理未读）→ viewed 清零。
 	//
-	// REVIEW 语义（《团队》 申请制 + 负责人 F-1 裁决）：**缺省只返回待我审批（PENDING）**；
+	// REVIEW 语义（《团队》 申请制）：**缺省只返回待我审批（PENDING）**；
 	// 显式 status 按值过滤；status=ALL 返回该队全部历史。刚审批掉唯一一条申请后，
 	// 缺省 REVIEW 必须是 0 行，历史只能靠显式 status 取回。
 	emptyReviewHeaders, emptyReviewPayload := w4MustOK(t, leader, http.MethodGet,
@@ -274,7 +274,7 @@ func TestW4TeamChain(t *testing.T) {
 			stats.ActiveMembers, expectedActive)
 	}
 
-	// 同源一致：队伍统计的成员/合计/本周 = 排行榜 TEAM 榜行的 count/sum（《统计怎么算》 / W4-08）。
+	// 同源一致：队伍统计的成员/合计/本周 = 排行榜 TEAM 榜行的 count/sum（《统计怎么算》）。
 	rankCount := len(rankings.Items)
 	rankTotal, rankWeek := 0, 0
 	for _, row := range rankings.Items {

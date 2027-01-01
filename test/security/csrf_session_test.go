@@ -1,8 +1,7 @@
 package security_test
 
-// A4(a/b) — CSRF and session_version, written from the spec instead of from the
-// implementation's own tests (task-29 A4; I-99 records that W1 platform tests are
-// implementer-written, so these are the independent second pair of eyes).
+// CSRF and session_version, written from the spec instead of from the implementation's
+// own tests (independent second pair of eyes).
 //
 // Spec: 《接口怎么走》（双提交 token；GET/HEAD 安全方法不需 token；插件 POST 用 Header Token
 // 豁免 CSRF，且豁免**按方法**限定）、《用户与登录》 #4（session_version 变化 → 旧会话失效）、
@@ -391,7 +390,7 @@ func TestLogoutDestroysSession(t *testing.T) {
 	}
 }
 
-// TestCSRFOriginHeaderDoesNotBreakSameOrigin covers I-33 boundary: the same-origin
+// TestCSRFOriginHeaderDoesNotBreakSameOrigin covers the boundary: the same-origin
 // request (no Origin header, as with a same-site form) must pass when the token matches.
 func TestCSRFOriginHeaderDoesNotBreakSameOrigin(t *testing.T) {
 	st := newStack(t)

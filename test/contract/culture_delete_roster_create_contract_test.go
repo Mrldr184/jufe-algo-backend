@@ -1,6 +1,6 @@
 package contract_test
 
-// 独立验证（t6）· 文化硬删除与名单单条新增的契约门禁，不需要 PostgreSQL。
+// 文化硬删除与名单单条新增的契约门禁，不需要 PostgreSQL。
 //
 // 期望来源（只读契约，不 import 产品实现）：
 //   - api/openapi/private.yaml 的 operationId：deleteCultureArticle / postRosterStudent；

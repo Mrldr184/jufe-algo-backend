@@ -3,12 +3,12 @@ package main
 // serve subcommand: composition root, router wiring and graceful shutdown.
 //
 // Construction order (《代码怎么组织》 / 《本地跑起来》): config -> slog -> pgxpool -> domain graph
-// (IAM/ORG/TEAM/OJD/OJI/TASK/ADM, then the W5 CUL/CNT/EXP attach) -> River ->
+// (IAM/ORG/TEAM/OJD/OJI/TASK/ADM, then the CUL/CNT/EXP attach) -> River ->
 // router -> HTTP server.
 // Shutdown order: HTTP Shutdown(<=10s) -> River.Stop(<=15s, hard stop on timeout)
 // -> cancel the River parent ctx -> deferred pgxpool.Close.
 //
-// River MUST NOT inherit the signal ctx (W7-R46): canceling it at SIGTERM aborts the
+// River MUST NOT inherit the signal ctx: canceling it at SIGTERM aborts the
 // maintenance services' in-flight transactions ("maintenance.PeriodicJobEnqueuer:
 // Error starting transaction error=context canceled" — PeriodicJobEnqueuer's
 // staggered start is a CancellableSleep, so an early signal goes straight into its
@@ -67,7 +67,7 @@ func runServe() error {
 	startMetricsSampler(ctx, pool, metricsRegistry, logger)
 
 	// Domains are built before the River client because OJI's sync-job use case is a
-	// River worker (it must exist when the worker set is assembled). The W5 domains are
+	// River worker (it must exist when the worker set is assembled). The domains are
 	// attached next: CUL/CNT/EXP need config plus IAM's late-bound deletion hooks.
 	modules := newDomains(database, logger, sessions)
 	if err := attachW5Domains(cfg, database, logger, modules); err != nil {
@@ -104,7 +104,7 @@ func runServe() error {
 //     the rate-limit sweeper follow it — they must stop the moment the signal lands.
 //   - riverCtx: an independent child of context.Background(). River's maintenance
 //     services and workers keep it until River.Stop returns, so an in-flight periodic
-//     INSERT / job is never canceled mid-transaction (W7-R46) and SoftStopTimeout
+//     INSERT / job is never canceled mid-transaction and SoftStopTimeout
 //     really applies. cancelRiver is called after stopRiver (runServe), never before.
 func serveContexts() (ctx context.Context, stop func(), riverCtx context.Context, cancelRiver func()) {
 	ctx, stop = signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -165,9 +165,8 @@ func newRouter(ctx context.Context, cfg config.Config, database *db.DB, logger *
 
 // newRouterDeps assembles the router dependencies.
 //
-// Kept as its own function so a cmd/server test can exercise the REAL composition.
-// The earlier session_version gap survived because the regression test rebuilt a
-// middleware chain by hand: that copy had the check, the binary did not.
+// Kept as its own function so a cmd/server test can exercise the REAL composition;
+// a hand-rebuilt middleware chain can drift from the assembled binary.
 func newRouterDeps(public, private http.Handler, health http.HandlerFunc,
 	sessions *session.Manager, versions session.VersionReader, principals httpapi.PrincipalSource,
 	logger *slog.Logger, registry *metrics.Metrics) httpapi.RouterDeps {
@@ -223,7 +222,7 @@ func runMetrics(ctx context.Context, server *metrics.Server, logger *slog.Logger
 }
 
 // requireAdmin enforces "serve never creates accounts": startup fails fast with
-// a seed hint when no ADMIN row exists (《用户与登录》 / W2-08).
+// a seed hint when no ADMIN row exists (《用户与登录》).
 func requireAdmin(ctx context.Context, pool *pgxpool.Pool) error {
 	hasAdmin, err := seed.HasAdmin(ctx, pool)
 	if err != nil {

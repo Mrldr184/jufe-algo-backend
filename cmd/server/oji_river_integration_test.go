@@ -2,7 +2,7 @@
 
 package main
 
-// River 入队集成测试（W3 / 《数据从哪里来》）：验证 sync job 创建真的走 River 且与业务表
+// River 入队集成测试（《数据从哪里来》）：验证 sync job 创建真的走 River 且与业务表
 // 同一事务——业务行、river.job 行要么都有、要么都没有。
 //
 // 运行：JUFE_TEST_POSTGRES_DSN=... go test -tags=integration ./cmd/server/ -run OJIRiver
@@ -25,7 +25,7 @@ import (
 )
 
 // ojiTestStack builds a scratch database with both the business schema and the River
-// schema (river.job lives in schema "river", I-34).
+// schema (river.job lives in schema "river").
 func ojiTestStack(t *testing.T) *db.DB {
 	t.Helper()
 	_ = testutil.RequirePostgres(t, "OJI River enqueue")

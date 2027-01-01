@@ -1,6 +1,6 @@
 package app
 
-// 服务端抓取与赛历抓取的端口（W3c-08/09/10）。
+// 服务端抓取与赛历抓取的端口。
 //
 // 领域只依赖这里的窄接口：平台 fetcher（本域 internal/fetch、internal/calendar）、
 // sync_states 仓储、OJD 的两个用例（ingest / 赛历 upsert）。实现与组装在
@@ -19,7 +19,7 @@ import (
 // PlatformFetcher is one platform's server-side submission fetcher.
 //
 // Implementations: internal/oji/internal/fetch/{codeforces,atcoder}. NowCoder and
-// LeetCode register here when their fetchers land (W3c-06/07); a platform without a
+// LeetCode register here when their fetchers land; a platform without a
 // registered fetcher is not a wiring error — the pipeline records a FAILED job with
 // error_code=FETCHER_UNAVAILABLE so the gap stays visible in the admin job list.
 type PlatformFetcher interface {

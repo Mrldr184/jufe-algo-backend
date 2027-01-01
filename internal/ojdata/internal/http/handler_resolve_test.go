@@ -1,6 +1,6 @@
 package http
 
-// R30-1（解引用）: POST /api/problems/resolve 的 urls 是可选数组，生成类型是
+// POST /api/problems/resolve 的 urls 是可选数组，生成类型是
 // *[]string。handler 必须把 nil 当作"没提供"（只给 text 是合法请求），
 // 不能把指针直接当切片用；显式给的数组要按顺序原样解析。
 

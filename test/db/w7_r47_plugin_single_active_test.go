@@ -1,6 +1,6 @@
 package db_test
 
-// W7-R47 单 ACTIVE 不变式的并发修复（advisory xact lock，0 迁移）：SQL 级确定性证据。
+// 单 ACTIVE 不变式并发保障（advisory xact lock，0 迁移）：SQL 级确定性证据。
 //
 // 背景（《数据从哪里来》 + private.yaml#postPluginToken）：PENDING→ACTIVE 的守卫写在
 // UPDATE 自己的 NOT EXISTS 里，但 READ COMMITTED 下每条语句取新快照、行锁只锁命中
@@ -136,8 +136,8 @@ func w7r47IsLockTimeout(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "57014"
 }
 
-// TestW7R47UnguardedShapeLeavesTwoActive characterizes the pre-fix shape: the guard
-// alone does not serialize, so two different PENDING rows both become ACTIVE.
+// TestW7R47UnguardedShapeLeavesTwoActive characterizes the unguarded shape: without
+// the advisory lock, two different PENDING rows both become ACTIVE.
 func TestW7R47UnguardedShapeLeavesTwoActive(t *testing.T) {
 	testutil.RequirePostgres(t, "W7-R47 单 ACTIVE（无锁形状特征化）")
 	first, second, _ := w7r47Open(t)

@@ -2,10 +2,10 @@
 
 package app_test
 
-// W3 独立测试（第二段）· 绑定/换绑/解绑的并发与事务边界（《用户与登录》；I-169/I-170）。
+// 绑定/换绑/解绑的并发与事务边界（《用户与登录》）。
 //
 // 复用同包 w3_binding_integration_test.go 的 w3bOpen/w3bCreate/w3bWantProblem 与
-// w3_unbind_integration_test.go 的 purger/种子/计数夹具（只新增文件，不改既有测试）。
+// w3_unbind_integration_test.go 的 purger/种子/计数夹具。
 // 门控：JUFE_TEST_POSTGRES_DSN + -tags=integration，自建 algo_test_* 库并 DROP。
 
 import (
@@ -22,7 +22,7 @@ import (
 // TestW3CConcurrentCreateDifferentHandles（《用户与登录》；07 uq_platform_accounts_user_platform）
 //
 // 同一 user 同时绑定同一平台的两个不同 username：先查后写都过，真正兜底的是
-// 数据库唯一键。输家必须是 409 ALREADY_EXISTS（I-169），且账户/同步态各只有 1 行。
+// 数据库唯一键。输家必须是 409 ALREADY_EXISTS，且账户/同步态各只有 1 行。
 // 把仓储的 23505 -> 409 映射删掉，这里会看到 500 INTERNAL 而变红。
 func TestW3CConcurrentCreateDifferentHandles(t *testing.T) {
 	env := w3bOpen(t)
@@ -155,7 +155,7 @@ func TestW3CConcurrentRebindConflict(t *testing.T) {
 	}
 }
 
-// TestW3CUnbindRollsBackOnPluginDeleteFailure（《用户与登录》；I-170 同事务）
+// TestW3CUnbindRollsBackOnPluginDeleteFailure（《用户与登录》；同事务）
 //
 // 解绑顺序是 purger -> 插件四表 -> 绑定/同步态。用触发器让删 plugin_sync_pages
 // 失败：整个 WithTx 必须回滚——绑定、同步态、OJD 五类、插件四表一个都不少。

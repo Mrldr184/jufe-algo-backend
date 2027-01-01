@@ -112,7 +112,7 @@ func (s *RegistrationService) CreateStudent(ctx context.Context, input StudentRe
 	// No IAM audit row here: ORG owns the claim use case and writes the single
 	// auth.claim-register row after its outer transaction commits. Writing
 	// iam.student.register inside that tx would both double-count the claim
-	// (06 W5-07 P0-10) and violate ADR-009 (audit must not join the business tx).
+	// and violate ADR-009 (audit must not join the business tx).
 	// The claimant chose the password, so it is user-set from the first login on.
 	changedAt := s.clock.Now()
 	return s.create(ctx, NewUser{

@@ -1,6 +1,6 @@
 package app
 
-// 插件同步会话用例（W3d 切片 B；《数据从哪里来》）。
+// 插件同步会话用例（《数据从哪里来》）。
 //
 // Create：设备 token -> 授权行 -> 同 auth+platform 的忙/2 分钟无进展替换 -> 幂等会话；
 // SubmitPage 在 plugin_sync_page.go；本文件只做 start/status/expire。

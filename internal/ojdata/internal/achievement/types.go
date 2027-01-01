@@ -16,7 +16,7 @@ package achievement
 // ojdata.achievement_unlocks.rule_version (integer column, 《数据长什么样》).
 //
 // Bump on any threshold/semantic change; do not rewrite history.
-// 2: G#41/#42「全站第一」改为唯一最大才解锁——并列不再算第一。
+// Rule 2: G#41/#42「全站第一」仅唯一最大才解锁，并列不算第一。
 const RuleVersion = 2
 
 // RuleVersionName is the human-readable rule-set id exposed by the API

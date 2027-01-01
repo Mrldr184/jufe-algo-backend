@@ -1,10 +1,10 @@
 package security_test
 
-// A4(c) — idempotency contract (task-29 A4). Uses a real PostgreSQL because the
+// Idempotency contract. Uses a real PostgreSQL because the
 // guarantee lives in the unique key + ON CONFLICT semantics (《数据长什么样》), not in Go.
 //
 // Spec: 《接口怎么走》（作用域 user+method+path+key；同 key 在途 409、指纹不同 422、完成后
-// 重放返回 result_id、24h 过期视为新请求、不缓存响应体）、06 W1-B13。
+// 重放返回 result_id、24h 过期视为新请求、不缓存响应体）。
 
 import (
 	"context"

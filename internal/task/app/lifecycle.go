@@ -11,7 +11,7 @@ import (
 )
 
 // Get returns the task detail; archived tasks are served from the snapshot only
-// (no re-judging, no member re-resolution — R-W4-4).
+// (no re-judging, no member re-resolution).
 func (s *Service) Get(ctx context.Context, actor authz.Principal, taskID string) (Detail, error) {
 	task, err := s.tasks.Get(ctx, taskID)
 	if err != nil {

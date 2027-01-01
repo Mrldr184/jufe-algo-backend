@@ -1,6 +1,6 @@
 package app
 
-// R30-5: the target type is a PATH parameter; a malformed value is a request
+// The target type is a PATH parameter; a malformed value is a request
 // shape error -> 400 INVALID_ARGUMENT (the contract only declares 400/401/403/404).
 
 import (

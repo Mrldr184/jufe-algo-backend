@@ -6,7 +6,7 @@ import (
 	"unicode/utf8"
 )
 
-// R-W4-12: 队名 1..32（去首尾空格后），简介 ≤500，公告 ≤2000。
+// 队名 1..32（去首尾空格后），简介 ≤500，公告 ≤2000。
 const (
 	MaxTeamNameLength     = 32
 	MaxIntroLength        = 500
@@ -50,7 +50,7 @@ type Member struct {
 	JoinedAt time.Time
 }
 
-// ValidateTeamName trims and bounds the name (R-W4-12).
+// ValidateTeamName trims and bounds the name.
 func ValidateTeamName(raw string) (string, error) {
 	name := strings.TrimSpace(raw)
 	if name == "" {
@@ -62,7 +62,7 @@ func ValidateTeamName(raw string) (string, error) {
 	return name, nil
 }
 
-// ValidateIntro trims and bounds the intro (R-W4-12).
+// ValidateIntro trims and bounds the intro.
 func ValidateIntro(raw string) (string, error) {
 	intro := strings.TrimSpace(raw)
 	if utf8.RuneCountInString(intro) > MaxIntroLength {
@@ -71,7 +71,7 @@ func ValidateIntro(raw string) (string, error) {
 	return intro, nil
 }
 
-// ValidateAnnouncement trims and bounds the announcement (R-W4-12).
+// ValidateAnnouncement trims and bounds the announcement.
 func ValidateAnnouncement(raw string) (string, error) {
 	announcement := strings.TrimSpace(raw)
 	if utf8.RuneCountInString(announcement) > MaxAnnouncementLength {

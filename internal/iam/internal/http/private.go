@@ -1,7 +1,7 @@
 package http
 
 // Private (session-bound) IAM endpoints: user administration and one-time
-// password reset (06 W2-06, 《用户与登录》). The layer stays thin: decode -> use case
+// password reset (《用户与登录》). The layer stays thin: decode -> use case
 // -> generated types. No SQL, no DTO copies (generated types are the DTOs).
 
 import (

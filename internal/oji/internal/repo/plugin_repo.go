@@ -1,6 +1,6 @@
 package repo
 
-// 插件授权持久化适配（oj.plugin_authorizations，W3d 切片 A）。
+// 插件授权持久化适配（oj.plugin_authorizations）。
 // 所有方法都从 ctx 取 ambient pgx.Tx（与 OJI 其它仓储一致），凭据只以 sha256 hex 落库。
 
 import (
@@ -17,7 +17,7 @@ import (
 	"jufe-algo/internal/platform/tx"
 )
 
-// PluginRepo reads and writes oj.plugin_authorizations (and, in slice B, sessions).
+// PluginRepo reads and writes oj.plugin_authorizations (and plugin sync sessions).
 type PluginRepo struct {
 	pool    *pgxpool.Pool
 	queries *ojirepo.Queries

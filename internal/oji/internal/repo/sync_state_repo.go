@@ -1,6 +1,6 @@
 package repo
 
-// 服务端抓取管线的仓储适配（W3c-08/09）：oj.sync_states 的状态写回 +
+// 服务端抓取管线的仓储适配：oj.sync_states 的状态写回 +
 // 到期账号扫描 + 补投扫描。每个方法都从 ctx 取 ambient pgx.Tx（platform/tx），
 // 因此「OJD ingest + sync_states + job CAS」可以落在同一个事务里（《数据从哪里来》）。
 
