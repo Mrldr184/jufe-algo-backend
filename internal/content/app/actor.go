@@ -24,6 +24,13 @@ func actorID(actor authz.Principal) (uuid.UUID, error) {
 	return id, nil
 }
 
+// ValidateActor rejects a malformed caller id with the same 401 as the use
+// cases, so read handlers fail before parameter validation or any query.
+func ValidateActor(actor authz.Principal) error {
+	_, err := actorID(actor)
+	return err
+}
+
 // writeAudit emits one best-effort audit row (ADR-009: never fails business work).
 func writeAudit(ctx context.Context, logger *slog.Logger, writer AuditWriter, actor authz.Principal,
 	action, targetType, targetID string, detail any) {

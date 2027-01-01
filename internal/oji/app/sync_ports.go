@@ -66,10 +66,7 @@ type SyncJobPage struct {
 
 // SyncJobUserReader is IAM's cross-domain read port for sync-job identity
 // enrichment and name/username filter resolution (implemented by *iamapp.Reader).
-type SyncJobUserReader interface {
-	iamapp.UserDirectory
-	SearchUsers(ctx context.Context, keyword string, limit int) ([]iamapp.UserSummary, error)
-}
+type SyncJobUserReader = iamapp.UserSearchDirectory
 
 // SyncJobCursor is the keyset position of the last returned row.
 type SyncJobCursor struct {

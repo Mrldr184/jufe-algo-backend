@@ -21,10 +21,7 @@ type UserSummary = iamapp.UserSummary
 // plus the name/username candidate search shared with sync-job filtering. The
 // request's own operator is not looked up here — the platform router puts the
 // resolved principal in the request context.
-type UserReader interface {
-	iamapp.UserDirectory
-	SearchUsers(ctx context.Context, keyword string, limit int) ([]UserSummary, error)
-}
+type UserReader = iamapp.UserSearchDirectory
 
 // OperationLog is one ops.operation_logs row. Detail is the stored JSON object.
 type OperationLog struct {

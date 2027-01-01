@@ -55,6 +55,13 @@ type UserDirectory interface {
 	GetUsersByIDs(ctx context.Context, userIDs []string) ([]UserSummary, error)
 }
 
+// UserSearchDirectory extends UserDirectory with the name/username candidate
+// search used by admin filters and sync-job user resolution.
+type UserSearchDirectory interface {
+	UserDirectory
+	SearchUsers(ctx context.Context, keyword string, limit int) ([]UserSummary, error)
+}
+
 // Reader is IAM's cross-domain read surface. ORG depends on the narrow method set
 // it needs (org.Deps.IAMReader), never on the whole repository.
 type Reader struct {

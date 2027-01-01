@@ -6,7 +6,10 @@ package team
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+
+	"github.com/google/uuid"
 
 	iamapp "jufe-algo/internal/iam/app"
 	"jufe-algo/internal/platform/audit"
@@ -61,13 +64,9 @@ func New(deps Deps) *Module {
 	members := repo.NewMemberRepo(src)
 	applications := repo.NewApplicationRepo(src)
 
-	var idSource ids.Source
-	if deps.IDs != nil {
-		idSource = deps.IDs
-	}
 	service := teamapp.NewService(teamapp.Deps{
 		Teams: teams, Members: members, Applications: applications, Users: deps.Users,
-		Tx: deps.Database, Clock: clk, IDs: idSource,
+		Tx: deps.Database, Clock: clk, IDs: idSource{generator: deps.IDs},
 		Audit: deps.Audit, Logger: deps.Logger,
 	})
 	reader := teamapp.NewReader(teams, members)
@@ -75,4 +74,15 @@ func New(deps Deps) *Module {
 	handler := teamhttp.NewPrivateHandler(service)
 
 	return &Module{Private: handler, Reader: reader, Purger: purger, Report: teamapp.NewReportService(repo.NewReportRepo(deps.Database))}
+}
+
+// idSource adapts platform/ids to the app's ids.Source port and turns an
+// unconfigured generator into an explicit error instead of a nil-interface panic.
+type idSource struct{ generator *ids.Generator }
+
+func (s idSource) New() (uuid.UUID, error) {
+	if s.generator == nil {
+		return uuid.Nil, fmt.Errorf("team: id generator is not configured")
+	}
+	return s.generator.New()
 }

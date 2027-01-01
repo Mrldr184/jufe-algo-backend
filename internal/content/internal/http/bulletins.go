@@ -12,7 +12,11 @@ import (
 
 // GetBulletins implements GET /api/bulletins (pinned-first keyset page).
 func (h *PrivateHandler) GetBulletins(ctx context.Context, request privateapi.GetBulletinsRequestObject) (privateapi.GetBulletinsResponseObject, error) {
-	if _, err := authz.FromContext(ctx); err != nil {
+	principal, err := authz.FromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := contentapp.ValidateActor(principal); err != nil {
 		return nil, err
 	}
 	limit, err := h.limit(request.Params.Limit)
@@ -67,7 +71,11 @@ func (h *PrivateHandler) PostBulletin(ctx context.Context, request privateapi.Po
 
 // GetBulletin implements GET /api/bulletins/{id} (includes content_md).
 func (h *PrivateHandler) GetBulletin(ctx context.Context, request privateapi.GetBulletinRequestObject) (privateapi.GetBulletinResponseObject, error) {
-	if _, err := authz.FromContext(ctx); err != nil {
+	principal, err := authz.FromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := contentapp.ValidateActor(principal); err != nil {
 		return nil, err
 	}
 	bulletin, err := h.service.GetBulletin(ctx, request.Id)
