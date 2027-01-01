@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -67,7 +68,7 @@ func TestExportUserJobEndToEnd(t *testing.T) {
 	if done.Status != domain.StatusSucceeded || done.Rows != 2 || done.Students != 1 || done.Bytes == 0 || !done.Downloadable {
 		t.Fatalf("finished job = %+v", done.Job)
 	}
-	if !containsAction(stack.audit.Actions(), "export.job.create") || !containsAction(stack.audit.Actions(), "export.job.succeed") {
+	if !slices.Contains(stack.audit.Actions(), "export.job.create") || !slices.Contains(stack.audit.Actions(), "export.job.succeed") {
 		t.Fatalf("audit actions = %v", stack.audit.Actions())
 	}
 
@@ -98,10 +99,7 @@ func TestExportUserJobEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("file handler: %v", err)
 	}
-	recorder := httptest.NewRecorder()
-	if err := fileResponse.VisitGetExportJobFileResponse(recorder); err != nil {
-		t.Fatalf("visit: %v", err)
-	}
+	recorder := visitFileResponse(t, fileResponse)
 	if recorder.Code != 200 {
 		t.Fatalf("download status = %d", recorder.Code)
 	}
@@ -129,10 +127,7 @@ func TestExportUserJobEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("conditional file handler: %v", err)
 	}
-	notModifiedRecorder := httptest.NewRecorder()
-	if err := notModified.VisitGetExportJobFileResponse(notModifiedRecorder); err != nil {
-		t.Fatalf("conditional visit: %v", err)
-	}
+	notModifiedRecorder := visitFileResponse(t, notModified)
 	if notModifiedRecorder.Code != 304 || notModifiedRecorder.Body.Len() != 0 {
 		t.Fatalf("conditional status/body = %d/%d, want 304/0", notModifiedRecorder.Code, notModifiedRecorder.Body.Len())
 	}
@@ -143,10 +138,7 @@ func TestExportUserJobEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stale conditional handler: %v", err)
 	}
-	staleRecorder := httptest.NewRecorder()
-	if err := stale.VisitGetExportJobFileResponse(staleRecorder); err != nil {
-		t.Fatalf("stale visit: %v", err)
-	}
+	staleRecorder := visitFileResponse(t, stale)
 	if staleRecorder.Code != 200 || staleRecorder.Header().Get("ETag") != etag || !bytes.Equal(staleRecorder.Body.Bytes(), content) {
 		t.Fatalf("stale conditional status/etag = %d/%q, want 200 + %q + full body",
 			staleRecorder.Code, staleRecorder.Header().Get("ETag"), etag)
@@ -160,14 +152,11 @@ func TestExportUserJobEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("range handler: %v", err)
 	}
-	rangeRecorder := httptest.NewRecorder()
-	if err := ranged.VisitGetExportJobFileResponse(rangeRecorder); err != nil {
-		t.Fatalf("range visit: %v", err)
-	}
+	rangeRecorder := visitFileResponse(t, ranged)
 	if rangeRecorder.Code != 206 {
 		t.Fatalf("range status = %d", rangeRecorder.Code)
 	}
-	if got := rangeRecorder.Header().Get("Content-Range"); got != "bytes 0-9/"+itoa64(full) {
+	if got := rangeRecorder.Header().Get("Content-Range"); got != "bytes 0-9/"+strconv.FormatInt(full, 10) {
 		t.Fatalf("content-range = %q", got)
 	}
 	if !bytes.Equal(rangeRecorder.Body.Bytes(), content[:10]) {
@@ -499,6 +488,15 @@ func TestExportCleanupRetentionAndPurge(t *testing.T) {
 
 // ── helpers ─────────────────────────────────────────────────────────────
 
+func visitFileResponse(t *testing.T, response privateapi.GetExportJobFileResponseObject) *httptest.ResponseRecorder {
+	t.Helper()
+	recorder := httptest.NewRecorder()
+	if err := response.VisitGetExportJobFileResponse(recorder); err != nil {
+		t.Fatalf("visit file response: %v", err)
+	}
+	return recorder
+}
+
 func newExportHandler(stack *exportStack) *exporterhttp.PrivateHandler {
 	store := httpapi.NewIdempotencyStore(stack.pool, clock.System{})
 	return exporterhttp.NewPrivateHandler(stack.service, store, clock.System{}, testLogger())
@@ -538,14 +536,3 @@ func problemStatus(err error) int {
 	}
 	return 0
 }
-
-func containsAction(actions []string, want string) bool {
-	for _, action := range actions {
-		if action == want {
-			return true
-		}
-	}
-	return false
-}
-
-func itoa64(value int64) string { return strconv.FormatInt(value, 10) }

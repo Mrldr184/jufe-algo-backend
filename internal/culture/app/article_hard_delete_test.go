@@ -199,21 +199,6 @@ func (f *hardDeleteFixture) coverFileExists(stored string) bool {
 	return err == nil
 }
 
-// requireBoundary asserts one *problem.Error status+code.
-func requireBoundary(t *testing.T, err error, wantStatus int, wantCode string) {
-	t.Helper()
-	if err == nil {
-		t.Fatalf("error = nil, want %d/%s", wantStatus, wantCode)
-	}
-	boundary := problem.AsError(err)
-	if boundary == nil {
-		t.Fatalf("error %v is not a boundary problem; want %d/%s", err, wantStatus, wantCode)
-	}
-	if boundary.Status != wantStatus || boundary.Code != wantCode {
-		t.Fatalf("problem = %d/%s (%s), want %d/%s", boundary.Status, boundary.Code, boundary.Detail, wantStatus, wantCode)
-	}
-}
-
 func requireNoAudit(t *testing.T, sink *testutil.RecordingAuditWriter) {
 	t.Helper()
 	if entries := sink.Entries(); len(entries) != 0 {
@@ -279,7 +264,7 @@ func TestHardDeletePermissionMatrix(t *testing.T) {
 		stored := f.addCover(t)
 		actor := authz.Principal{UserID: other, Role: authz.RoleStudent, Name: "学生乙"}
 		err := f.svc.DeleteArticle(context.Background(), actor, f.article.ID, f.article.Title)
-		requireBoundary(t, err, 403, problem.PermissionDenied)
+		testutil.RequireProblemError(t, err, 403, problem.PermissionDenied)
 		if f.repo.deletes != 0 {
 			t.Fatalf("delete rows = %d, want 0 (403 must not touch the row)", f.repo.deletes)
 		}
@@ -298,7 +283,7 @@ func TestHardDeletePermissionMatrix(t *testing.T) {
 		f := newHardDeleteFixture(t, domain.StatusPublished)
 		actor := authz.Principal{UserID: other, Role: authz.RoleStudent, Name: "学生乙"}
 		err := f.svc.DeleteArticle(context.Background(), actor, f.article.ID, "完全错误的标题")
-		requireBoundary(t, err, 403, problem.PermissionDenied)
+		testutil.RequireProblemError(t, err, 403, problem.PermissionDenied)
 		if f.repo.deletes != 0 {
 			t.Fatalf("delete rows = %d, want 0", f.repo.deletes)
 		}
@@ -335,7 +320,7 @@ func TestHardDeleteConfirmTitle(t *testing.T) {
 				}
 				return
 			}
-			requireBoundary(t, err, 422, problem.Unprocessable)
+			testutil.RequireProblemError(t, err, 422, problem.Unprocessable)
 			if f.repo.deletes != 0 {
 				t.Fatalf("delete rows = %d, want 0 (a 422 must not delete)", f.repo.deletes)
 			}
@@ -351,7 +336,7 @@ func TestHardDeleteConfirmTitle(t *testing.T) {
 		if err := f.svc.DeleteArticle(context.Background(), f.actor, f.article.ID, "jufe weekly"); err == nil {
 			t.Fatal("a case-different confirm_title was accepted")
 		} else {
-			requireBoundary(t, err, 422, problem.Unprocessable)
+			testutil.RequireProblemError(t, err, 422, problem.Unprocessable)
 		}
 	})
 }
@@ -373,7 +358,7 @@ func TestHardDeleteIsNotIdempotent(t *testing.T) {
 	}
 	// 重复删除同一 id：行已不存在 -> 404 NOT_FOUND（不是 204 幂等、也不是 409）。
 	err := f.svc.DeleteArticle(ctx, f.actor, f.article.ID, f.article.Title)
-	requireBoundary(t, err, 404, problem.NotFound)
+	testutil.RequireProblemError(t, err, 404, problem.NotFound)
 	if f.repo.deletes != 1 {
 		t.Fatalf("delete rows after replay = %d, want 1 (no second delete)", f.repo.deletes)
 	}
@@ -386,7 +371,7 @@ func TestHardDeleteMissingArticleIs404(t *testing.T) {
 	f := newHardDeleteFixture(t, domain.StatusPublished)
 	f.repo.missing = true
 	err := f.svc.DeleteArticle(context.Background(), f.actor, f.article.ID, f.article.Title)
-	requireBoundary(t, err, 404, problem.NotFound)
+	testutil.RequireProblemError(t, err, 404, problem.NotFound)
 	requireNoAudit(t, f.audit)
 	if f.repo.deletes != 0 {
 		t.Fatalf("delete rows = %d, want 0", f.repo.deletes)

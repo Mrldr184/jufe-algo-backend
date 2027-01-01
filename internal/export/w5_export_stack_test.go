@@ -11,8 +11,6 @@ package export
 import (
 	"context"
 	"encoding/json"
-	"log/slog"
-	"os"
 	"sync"
 	"testing"
 	"time"
@@ -24,13 +22,10 @@ import (
 	"jufe-algo/internal/iam"
 	iamapp "jufe-algo/internal/iam/app"
 	"jufe-algo/internal/ojdata"
-	ojdataapp "jufe-algo/internal/ojdata/app"
 	"jufe-algo/internal/org"
-	orgapp "jufe-algo/internal/org/app"
 	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/configreader"
-	"jufe-algo/internal/platform/db"
 	"jufe-algo/internal/platform/ids"
 	"jufe-algo/internal/platform/session"
 	"jufe-algo/internal/platform/tx"
@@ -61,17 +56,8 @@ type stackUser struct {
 // newExportStack provisions a throwaway database and wires all four modules.
 func newExportStack(t *testing.T) *exportStack {
 	t.Helper()
-	dsn := testutil.NewTestDatabase(t)
-	testutil.ApplyMigrations(t, dsn)
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
-	database, err := db.New(ctx, db.Config{URL: dsn}, logger)
-	if err != nil {
-		t.Fatalf("open database: %v", err)
-	}
-	t.Cleanup(database.Close)
+	logger := testLogger()
+	database, dsn := testutil.NewTestDB(t)
 	pool := database.Pool()
 	clk := clock.System{}
 	idGen := ids.New(clk)
@@ -97,9 +83,9 @@ func newExportStack(t *testing.T) *exportStack {
 	exportDir := t.TempDir()
 	module := New(Deps{
 		Database: database, Clock: clk, IDs: idGen, Audit: rec,
-		Identities:  iamIdentityAdapter{reader: iamModule.Reader},
-		Org:         orgReaderAdapter{reader: orgModule.Reader},
-		Submissions: submissionAdapter{service: ojdataModule.Export},
+		Identities:  testutil.IAMExportSource(iamModule.Reader),
+		Org:         testutil.OrgExportSource(orgModule.Reader),
+		Submissions: testutil.OJDExportSource(ojdataModule.Export),
 		Enqueuer:    enqueuer,
 		ExportDir:   exportDir,
 		Logger:      logger,
@@ -218,92 +204,4 @@ type fakeConfig struct{}
 
 func (fakeConfig) Get(context.Context, string) (json.RawMessage, error) {
 	return nil, configreader.ErrNotFound
-}
-
-// iamIdentityAdapter maps IAM's projections onto the EXP ports.
-type iamIdentityAdapter struct {
-	reader *iamapp.Reader
-}
-
-func (a iamIdentityAdapter) GetUsersByIDs(ctx context.Context, userIDs []string) ([]exportapp.UserSummary, error) {
-	users, err := a.reader.GetUsersByIDs(ctx, userIDs)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]exportapp.UserSummary, 0, len(users))
-	for _, user := range users {
-		out = append(out, exportapp.UserSummary{ID: user.ID, Username: user.Username, Name: user.Name, Role: user.Role})
-	}
-	return out, nil
-}
-
-func (a iamIdentityAdapter) GetExportIdentities(ctx context.Context, userIDs []string) (map[string]exportapp.ExportIdentity, error) {
-	raw, err := a.reader.GetExportIdentities(ctx, userIDs)
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[string]exportapp.ExportIdentity, len(raw))
-	for id, identity := range raw {
-		out[id] = exportapp.ExportIdentity{StudentID: identity.StudentID, Name: identity.Name, Username: identity.Username}
-	}
-	return out, nil
-}
-
-// orgReaderAdapter maps ORG's reader onto the EXP ports.
-type orgReaderAdapter struct {
-	reader *orgapp.Reader
-}
-
-func (a orgReaderAdapter) GetClassBrief(ctx context.Context, classID string) (exportapp.ClassBrief, error) {
-	brief, err := a.reader.GetClassBrief(ctx, classID)
-	if err != nil {
-		return exportapp.ClassBrief{}, orgapp.AsProblem(err)
-	}
-	return exportapp.ClassBrief{ID: brief.ID, Type: brief.Type, Name: brief.Name}, nil
-}
-
-func (a orgReaderAdapter) ListClassMembers(ctx context.Context, classID, classType string) ([]string, error) {
-	return a.reader.ListClassMembers(ctx, classID, classType)
-}
-
-func (a orgReaderAdapter) GetUserOrg(ctx context.Context, userID string) (exportapp.UserOrg, error) {
-	org, err := a.reader.GetUserOrg(ctx, userID)
-	if err != nil {
-		return exportapp.UserOrg{}, err
-	}
-	out := exportapp.UserOrg{}
-	if org.AdminClass != nil {
-		out.AdminClassID = org.AdminClass.ID
-	}
-	if org.ElectiveClass != nil {
-		out.ElectiveClassID = org.ElectiveClass.ID
-	}
-	return out, nil
-}
-
-// submissionAdapter maps OJD's export read model onto the EXP port.
-type submissionAdapter struct {
-	service *ojdataapp.ExportService
-}
-
-func (a submissionAdapter) ExportPage(ctx context.Context, userID string, query exportapp.ExportQuery,
-	after exportapp.ExportCursor, limit int) ([]exportapp.ExportRow, exportapp.ExportCursor, error) {
-	rows, next, err := a.service.ExportPage(ctx, userID, ojdataapp.ExportQuery{
-		From: query.From, To: query.To, Platforms: query.Platforms, OnlyAC: query.OnlyAC,
-	}, ojdataapp.ExportCursor{SubmittedAt: after.SubmittedAt, ID: after.ID}, limit)
-	if err != nil {
-		return nil, exportapp.ExportCursor{}, err
-	}
-	out := make([]exportapp.ExportRow, 0, len(rows))
-	for _, row := range rows {
-		out = append(out, exportapp.ExportRow{ID: row.ID, SubmittedAt: row.SubmittedAt, Platform: row.Platform,
-			ProblemKey: row.ProblemKey, ProblemName: row.ProblemName, Verdict: row.Verdict})
-	}
-	return out, exportapp.ExportCursor{SubmittedAt: next.SubmittedAt, ID: next.ID}, nil
-}
-
-func (a submissionAdapter) CountExportRows(ctx context.Context, userIDs []string, query exportapp.ExportQuery) (int64, error) {
-	return a.service.CountExportRows(ctx, userIDs, ojdataapp.ExportQuery{
-		From: query.From, To: query.To, Platforms: query.Platforms, OnlyAC: query.OnlyAC,
-	})
 }

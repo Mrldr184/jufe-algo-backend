@@ -19,9 +19,13 @@ import (
 type userTeamTeams struct {
 	app.TeamRepo
 	teams map[string]domain.Team
+	fail  error
 }
 
 func (f *userTeamTeams) Get(_ context.Context, id string) (domain.Team, error) {
+	if f.fail != nil {
+		return domain.Team{}, f.fail
+	}
 	team, ok := f.teams[id]
 	if !ok {
 		return domain.Team{}, domain.NotFound("团队不存在。")
@@ -33,9 +37,13 @@ func (f *userTeamTeams) Get(_ context.Context, id string) (domain.Team, error) {
 type userTeamMembers struct {
 	app.MemberRepo
 	byUser map[string]domain.Member
+	fail   error
 }
 
 func (f *userTeamMembers) GetByUser(_ context.Context, userID string) (domain.Member, bool, error) {
+	if f.fail != nil {
+		return domain.Member{}, false, f.fail
+	}
 	member, ok := f.byUser[userID]
 	return member, ok, nil
 }
@@ -128,10 +136,28 @@ func TestGetUserTeamUnknownUserIsNotFound(t *testing.T) {
 	}
 }
 
-func TestGetUserTeamIAMErrorPropagates(t *testing.T) {
+func TestGetUserTeamDependencyErrorsPropagate(t *testing.T) {
 	t.Parallel()
-	service := newUserTeamService(nil, nil, &userTeamUsers{fail: errors.New("iam unavailable")})
-	if _, _, err := service.GetUserTeam(context.Background(), "someone"); err == nil {
+	iam := newUserTeamService(nil, nil, &userTeamUsers{fail: errors.New("iam unavailable")})
+	if _, _, err := iam.GetUserTeam(context.Background(), "someone"); err == nil {
 		t.Fatal("IAM error must not be swallowed")
+	}
+
+	teamsDown := app.NewService(app.Deps{
+		Teams:   &userTeamTeams{teams: map[string]domain.Team{"t1": {ID: "t1", Name: "Alpha", Status: domain.TeamStatusActive}}, fail: errors.New("teams down")},
+		Members: &userTeamMembers{byUser: map[string]domain.Member{"u1": {TeamID: "t1", UserID: "u1", Role: domain.MemberRoleMember}}},
+		Users:   &userTeamUsers{users: map[string]app.UserSummary{"u1": {ID: "u1"}}},
+	})
+	if _, _, err := teamsDown.GetUserTeam(context.Background(), "u1"); err == nil {
+		t.Fatal("team repo error must not be swallowed")
+	}
+
+	membersDown := app.NewService(app.Deps{
+		Teams:   &userTeamTeams{teams: map[string]domain.Team{"t1": {ID: "t1", Name: "Alpha", Status: domain.TeamStatusActive}}},
+		Members: &userTeamMembers{byUser: map[string]domain.Member{}, fail: errors.New("members down")},
+		Users:   &userTeamUsers{users: map[string]app.UserSummary{"u1": {ID: "u1"}}},
+	})
+	if _, _, err := membersDown.GetUserTeam(context.Background(), "u1"); err == nil {
+		t.Fatal("member repo error must not be swallowed")
 	}
 }
