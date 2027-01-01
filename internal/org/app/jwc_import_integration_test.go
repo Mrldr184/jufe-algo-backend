@@ -64,20 +64,20 @@ func TestP0ImportJWCWorkbookChain(t *testing.T) {
 		result.Import.UpdatedRows != 0 || result.Import.UnchangedRows != 0 {
 		t.Fatalf("JWC import log = %+v, want total 3 / inserted 3", result.Import)
 	}
-	if got := countRows(t, st, "SELECT count(*) FROM org.students"); got != 3 {
+	if got := st.CountRows(t, "SELECT count(*) FROM org.students"); got != 3 {
 		t.Fatalf("students = %d, want 3", got)
 	}
-	if got := countRows(t, st, "SELECT count(*) FROM org.classes WHERE type='ADMIN' AND status='ACTIVE'"); got != 2 {
+	if got := st.CountRows(t, "SELECT count(*) FROM org.classes WHERE type='ADMIN' AND status='ACTIVE'"); got != 2 {
 		t.Fatalf("admin classes = %d, want 2", got)
 	}
-	if got := countRows(t, st, "SELECT count(*) FROM org.students WHERE admin_class_id IS NOT NULL"); got != 3 {
+	if got := st.CountRows(t, "SELECT count(*) FROM org.students WHERE admin_class_id IS NOT NULL"); got != 3 {
 		t.Fatalf("students without an admin class = %d, want 0", 3-got)
 	}
-	if got := countRows(t, st,
+	if got := st.CountRows(t,
 		"SELECT count(*) FROM org.students WHERE student_id='2202506853' AND name='学生甲' AND college='虚拟现实（VR）现代产业学院' AND major='虚拟现实技术'"); got != 1 {
 		t.Fatalf("stored JWC student row = %d, want 1", got)
 	}
-	if got := countRows(t, st, "SELECT count(*) FROM org.roster_imports WHERE status='SUCCEEDED' AND file_name=$1", fileName); got != 1 {
+	if got := st.CountRows(t, "SELECT count(*) FROM org.roster_imports WHERE status='SUCCEEDED' AND file_name=$1", fileName); got != 1 {
 		t.Fatalf("SUCCEEDED import log = %d, want 1", got)
 	}
 
@@ -90,7 +90,7 @@ func TestP0ImportJWCWorkbookChain(t *testing.T) {
 	if again.Import.TotalRows != 3 || again.Import.InsertedRows != 0 || again.Import.UnchangedRows != 3 {
 		t.Fatalf("repeat JWC import log = %+v, want 3 unchanged", again.Import)
 	}
-	if got := countRows(t, st, "SELECT count(*) FROM org.students"); got != 3 {
+	if got := st.CountRows(t, "SELECT count(*) FROM org.students"); got != 3 {
 		t.Fatalf("students after repeat = %d, want 3", got)
 	}
 }

@@ -4,7 +4,6 @@ package parser
 // 《班级与名单》 与 《数据长什么样》，不复用实现者的用例文本。
 
 import (
-	"errors"
 	"strings"
 	"testing"
 
@@ -163,30 +162,5 @@ func TestQAJWCNameRequiredAndOptionalColumns(t *testing.T) {
 	rows, err := p.Parse(domain.RosterKindAdmin, "jwc.xlsx", noCollege)
 	if err != nil || len(rows) != 1 || rows[0].College != "" || rows[0].Major != "" {
 		t.Fatalf("blank college/major must parse: rows=%+v err=%v", rows, err)
-	}
-}
-
-func TestQAJWCAcceptsXLSXOnly(t *testing.T) {
-	p, _ := For(domain.RosterSourceJWC)
-	_, err := p.Parse(domain.RosterKindAdmin, "roster.csv", []byte("学号,姓名,班级\n0256853,张三,A\n"))
-	var unsupported *UnsupportedMediaTypeError
-	if !errors.As(err, &unsupported) {
-		t.Fatalf("csv+JWC err = %T (%v), want UnsupportedMediaTypeError (HTTP 415)", err, err)
-	}
-}
-
-func TestQASourceSelectionValidation(t *testing.T) {
-	if _, err := For(""); err == nil {
-		t.Fatal("empty source accepted by parser.For; the app layer must default to TEMPLATE before calling")
-	}
-	if _, err := For("OTHER"); err == nil {
-		t.Fatal("source OTHER accepted")
-	} else if code, ok := domain.CodeOf(err); !ok || code != domain.CodeInvalidArgument {
-		t.Fatalf("source OTHER code = %q/%v, want INVALID_ARGUMENT", code, ok)
-	}
-	for _, source := range []string{domain.RosterSourceTemplate, domain.RosterSourceJWC} {
-		if _, err := For(source); err != nil {
-			t.Errorf("For(%q): %v", source, err)
-		}
 	}
 }

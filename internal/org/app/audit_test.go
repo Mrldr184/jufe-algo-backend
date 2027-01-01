@@ -2,37 +2,15 @@ package app
 
 import (
 	"context"
-	"sync"
 	"testing"
 
-	"jufe-algo/internal/platform/audit"
 	"jufe-algo/internal/platform/problem"
 )
-
-type recordingAudit struct {
-	mu      sync.Mutex
-	entries []audit.Entry
-}
-
-func (w *recordingAudit) Write(_ context.Context, entry audit.Entry) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.entries = append(w.entries, entry)
-	return nil
-}
-
-func (w *recordingAudit) snapshot() []audit.Entry {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	out := make([]audit.Entry, len(w.entries))
-	copy(out, w.entries)
-	return out
-}
 
 // TestClassCreateAuditUsesTraceIDAsRequestID pins that the audit row written by
 // an ORG management write carries the request trace id from problem.TraceID.
 func TestClassCreateAuditUsesTraceIDAsRequestID(t *testing.T) {
-	writer := &recordingAudit{}
+	writer := &fakeAuditWriter{}
 	svc := NewClassService(newMemClasses(), newPlacementFor(newMemStudents(), newMemMembers()),
 		immediateTx{}, newTestClock(), writer, testLogger())
 	ctx := problem.WithTraceID(context.Background(), "req-org-audit-1")

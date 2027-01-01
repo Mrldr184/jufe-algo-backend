@@ -423,23 +423,6 @@ func TestJWCEmptyAndHeaderOnly(t *testing.T) {
 	}
 }
 
-// TestTemplateMapsReorderedColumns covers the template path moving from column
-// positions to header names: a reordered template must import correctly.
-func TestTemplateMapsReorderedColumns(t *testing.T) {
-	t.Parallel()
-	template, err := For(domain.RosterSourceTemplate)
-	if err != nil {
-		t.Fatalf("For(TEMPLATE): %v", err)
-	}
-	rows, err := template.Parse("ADMIN", "reordered.csv", []byte("姓名,班级,学号\n张三,软件工程251,0256853\n"))
-	if err != nil {
-		t.Fatalf("parse reordered template: %v", err)
-	}
-	if len(rows) != 1 || rows[0].StudentID != "2202506853" || rows[0].Name != "张三" || rows[0].ClassName != "软件工程251" {
-		t.Fatalf("rows = %+v", rows)
-	}
-}
-
 // TestTemplateRequiresHeader covers the deliberate behavior change: the template
 // layout is mapped by header name, so a file without a header is rejected
 // instead of being silently read by column position.

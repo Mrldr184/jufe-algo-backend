@@ -83,22 +83,7 @@ func rosterCSV(studentID, name, className string) []byte {
 // rosterUpload builds the multipart body PostRosterImport expects.
 func rosterUpload(t *testing.T, kind, fileName string, data []byte) *multipart.Reader {
 	t.Helper()
-	var buf bytes.Buffer
-	w := multipart.NewWriter(&buf)
-	if err := w.WriteField("kind", kind); err != nil {
-		t.Fatalf("write kind field: %v", err)
-	}
-	part, err := w.CreateFormFile("file", fileName)
-	if err != nil {
-		t.Fatalf("create file part: %v", err)
-	}
-	if _, err := part.Write(data); err != nil {
-		t.Fatalf("write file part: %v", err)
-	}
-	if err := w.Close(); err != nil {
-		t.Fatalf("close multipart: %v", err)
-	}
-	return multipart.NewReader(&buf, w.Boundary())
+	return rosterUploadBoundary(t, kind, true, fileName, data)
 }
 
 // managementCalls enumerates the five contract management writes.
@@ -145,32 +130,6 @@ func managementCalls(t *testing.T) []struct {
 			return err
 		}},
 	}
-}
-
-// requireProblem asserts the boundary problem status/code.
-func requireProblem(t *testing.T, err error, status int, code string) {
-	t.Helper()
-	if err == nil {
-		t.Fatalf("expected problem %d %s, got nil", status, code)
-	}
-	p := problem.AsError(err)
-	if p == nil {
-		t.Fatalf("error is not a problem error: %v", err)
-	}
-	if p.Status != status || p.Code != code {
-		t.Fatalf("problem = %d/%s, want %d/%s (err=%v)", p.Status, p.Code, status, code, err)
-	}
-}
-
-// countRows runs one scalar count.
-func countRows(t *testing.T, st *testutil.OrgStack, query string, args ...any) int {
-	t.Helper()
-	conn := testutil.Connect(t, st.DSN)
-	var n int
-	if err := conn.QueryRow(context.Background(), query, args...).Scan(&n); err != nil {
-		t.Fatalf("count %q: %v", query, err)
-	}
-	return n
 }
 
 // auditRecord is one ops.operation_logs row projection.
@@ -287,16 +246,16 @@ func TestManagementWritesRejectNonAdminWithoutSideEffects(t *testing.T) {
 	}
 
 	// No side effects: no class, no roster batch, no audit row (failures are not audited).
-	if n := countRows(t, st, "SELECT count(*) FROM org.classes"); n != 0 {
+	if n := st.CountRows(t, "SELECT count(*) FROM org.classes"); n != 0 {
 		t.Fatalf("classes after denied writes = %d, want 0", n)
 	}
-	if n := countRows(t, st, "SELECT count(*) FROM org.roster_imports"); n != 0 {
+	if n := st.CountRows(t, "SELECT count(*) FROM org.roster_imports"); n != 0 {
 		t.Fatalf("roster import logs after denied writes = %d, want 0", n)
 	}
-	if n := countRows(t, st, "SELECT count(*) FROM org.students"); n != 0 {
+	if n := st.CountRows(t, "SELECT count(*) FROM org.students"); n != 0 {
 		t.Fatalf("roster students after denied writes = %d, want 0", n)
 	}
-	if n := countRows(t, st, "SELECT count(*) FROM ops.operation_logs"); n != 0 {
+	if n := st.CountRows(t, "SELECT count(*) FROM ops.operation_logs"); n != 0 {
 		t.Fatalf("audit rows after denied writes = %d, want 0", n)
 	}
 }

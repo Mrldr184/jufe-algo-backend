@@ -84,12 +84,12 @@ func TestPostRosterImportFailureLogBoundaries(t *testing.T) {
 					Body: rosterUploadBoundary(t, "ADMIN", tc.withFile, tc.fileName, tc.data),
 				},
 			)
-			requireProblem(t, err, tc.wantStatus, tc.wantCode)
-			if got := countRows(t, st, "SELECT count(*) FROM org.roster_imports"); got != tc.wantLogCount {
+			testutil.RequireProblemError(t, err, tc.wantStatus, tc.wantCode)
+			if got := st.CountRows(t, "SELECT count(*) FROM org.roster_imports"); got != tc.wantLogCount {
 				t.Fatalf("roster_imports = %d, want %d", got, tc.wantLogCount)
 			}
 			if tc.wantLogCount == 1 {
-				if got := countRows(t, st,
+				if got := st.CountRows(t,
 					"SELECT count(*) FROM org.roster_imports WHERE status='FAILED' AND total_rows=0 AND error_message LIKE '%empty.csv%'"); got != 1 {
 					t.Fatalf("FAILED log with zero counts and file name = %d, want 1", got)
 				}
