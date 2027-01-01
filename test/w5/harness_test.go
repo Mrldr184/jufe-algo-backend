@@ -21,7 +21,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/textproto"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -44,7 +43,6 @@ import (
 	ojiapp "jufe-algo/internal/oji/app"
 	"jufe-algo/internal/org"
 	orgapp "jufe-algo/internal/org/app"
-	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/db"
 	"jufe-algo/internal/platform/httpapi"
@@ -132,7 +130,7 @@ func newPrivateHTTPHandler(h privateapi.StrictServerInterface, logger *slog.Logg
 				problem.Write(w, r, problem.FromError(err))
 				return
 			}
-			r = r.WithContext(authz.WithPrincipal(r.Context(), principal))
+			r = r.WithContext(testutil.PrincipalContext(r.Context(), principal))
 		}
 		router.ServeHTTP(w, r)
 	})
@@ -495,19 +493,10 @@ func (f *fakeBroadcastEnqueuer) IDs() []uuid.UUID {
 
 // ── HTTP 测试辅助 ───────────────────────────────────────────────────────────
 
-// httpResponse is one fully-read HTTP response.
-type httpResponse struct {
-	Status int
-	Header http.Header
-	Body   []byte
-	// RequestID is the X-Request-ID the harness attached to the request, so
-	// audit assertions can match request_id exactly.
-	RequestID string
-}
-
-func (r httpResponse) String() string {
-	return fmt.Sprintf("status=%d headers=%v body=%s", r.Status, r.Header, string(r.Body))
-}
+// httpResponse keeps the local name for the shared response shape; RequestID
+// carries the X-Request-ID attached to the request so audit assertions can
+// match request_id exactly.
+type httpResponse = testutil.Response
 
 // request performs one HTTP request against the assembled private surface.
 //
@@ -532,16 +521,7 @@ func (s *w5Stack) request(t *testing.T, method, path, userID string, body []byte
 // serve executes one prepared request and reads the response.
 func (s *w5Stack) serve(t *testing.T, req *http.Request) httpResponse {
 	t.Helper()
-	requestID := req.Header.Get("X-Request-ID")
-	recorder := httptest.NewRecorder()
-	s.HTTP.ServeHTTP(recorder, req)
-	result := recorder.Result()
-	defer func() { _ = result.Body.Close() }()
-	raw, err := io.ReadAll(result.Body)
-	if err != nil {
-		t.Fatalf("%s %s: read body: %v", req.Method, req.URL.Path, err)
-	}
-	return httpResponse{Status: result.StatusCode, Header: result.Header, Body: raw, RequestID: requestID}
+	return testutil.Serve(t, s.HTTP, req)
 }
 
 // doJSON performs a JSON request.
@@ -549,11 +529,7 @@ func (s *w5Stack) doJSON(t *testing.T, method, path, userID string, payload any)
 	t.Helper()
 	var raw []byte
 	if payload != nil {
-		encoded, err := json.Marshal(payload)
-		if err != nil {
-			t.Fatalf("marshal request: %v", err)
-		}
-		raw = encoded
+		raw = testutil.JSONBytes(t, payload)
 	}
 	return s.request(t, method, path, userID, raw, "application/json")
 }
@@ -561,11 +537,7 @@ func (s *w5Stack) doJSON(t *testing.T, method, path, userID string, payload any)
 // postJSONWith is POST with extra headers (Idempotency-Key).
 func (s *w5Stack) postJSONWith(t *testing.T, path, userID string, payload any, headers map[string]string) httpResponse {
 	t.Helper()
-	encoded, err := json.Marshal(payload)
-	if err != nil {
-		t.Fatalf("marshal request: %v", err)
-	}
-	req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(encoded))
+	req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(testutil.JSONBytes(t, payload)))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-CSRF-Token", "test-csrf-token")
 	req.Header.Set("X-Request-ID", "w5-test-"+uuid.NewString())
@@ -601,63 +573,20 @@ func (s *w5Stack) uploadFile(t *testing.T, userID, filename, declaredMIME string
 
 // ── 断言辅助 ───────────────────────────────────────────────────────────────
 
-// requireStatus fails with the full response when the status differs.
-func requireStatus(t *testing.T, resp httpResponse, want int) {
-	t.Helper()
-	if resp.Status != want {
-		t.Fatalf("status = %d, want %d; %s", resp.Status, want, resp)
-	}
-}
-
-// requireProblem asserts a problem+json status and stable code.
-func requireProblem(t *testing.T, resp httpResponse, status int, code string) {
-	t.Helper()
-	requireStatus(t, resp, status)
-	if got := resp.Header.Get("Content-Type"); !strings.HasPrefix(got, "application/problem+json") {
-		t.Fatalf("content-type = %q, want application/problem+json", got)
-	}
-	var body struct {
-		Status int    `json:"status"`
-		Code   string `json:"code"`
-	}
-	if err := json.Unmarshal(resp.Body, &body); err != nil {
-		t.Fatalf("decode problem: %v; body=%s", err, resp.Body)
-	}
-	if body.Status != status || body.Code != code {
-		t.Fatalf("problem = %d/%s, want %d/%s; body=%s", body.Status, body.Code, status, code, resp.Body)
-	}
-}
+// Assertion helpers keep their local names while delegating to testutil so the
+// existing w5 cases stay readable.
+var (
+	requireStatus         = testutil.RequireStatus
+	requireProblem        = testutil.RequireProblem
+	decodeMap             = testutil.DecodeMap
+	requireHeader         = testutil.RequireHeader
+	requireContainsHeader = testutil.RequireContainsHeader
+)
 
 // decodeJSON decodes the response body into T.
 func decodeJSON[T any](t *testing.T, resp httpResponse) T {
 	t.Helper()
-	var out T
-	if err := json.Unmarshal(resp.Body, &out); err != nil {
-		t.Fatalf("decode body: %v; body=%s", err, resp.Body)
-	}
-	return out
-}
-
-// decodeMap decodes the response body into a generic JSON object.
-func decodeMap(t *testing.T, resp httpResponse) map[string]any {
-	t.Helper()
-	return decodeJSON[map[string]any](t, resp)
-}
-
-// requireHeader asserts one exact response header value.
-func requireHeader(t *testing.T, resp httpResponse, name, want string) {
-	t.Helper()
-	if got := resp.Header.Get(name); got != want {
-		t.Fatalf("header %s = %q, want %q", name, got, want)
-	}
-}
-
-// requireContainsHeader asserts a header exists and contains a substring.
-func requireContainsHeader(t *testing.T, resp httpResponse, name, want string) {
-	t.Helper()
-	if got := resp.Header.Get(name); !strings.Contains(got, want) {
-		t.Fatalf("header %s = %q, want substring %q", name, got, want)
-	}
+	return testutil.DecodeJSON[T](t, resp)
 }
 
 // ── 数据夹具 ───────────────────────────────────────────────────────────────

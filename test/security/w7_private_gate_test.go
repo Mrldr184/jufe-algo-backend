@@ -12,7 +12,6 @@ package security_test
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -24,6 +23,7 @@ import (
 	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/httpapi"
 	"jufe-algo/internal/platform/session"
+	"jufe-algo/test/testutil"
 )
 
 // staleVersions answers with a version that never matches the stamped session.
@@ -83,7 +83,7 @@ func newGatedRouterFixture(t *testing.T) gatedRouterFixture {
 }
 
 // send runs one request, optionally carrying the session cookie and CSRF token.
-func (f gatedRouterFixture) send(t *testing.T, method, path string, withCookie, withToken bool) *httptest.ResponseRecorder {
+func (f gatedRouterFixture) send(t *testing.T, method, path string, withCookie, withToken bool) testutil.Response {
 	t.Helper()
 	request := httptest.NewRequest(method, path, nil)
 	if withCookie {
@@ -92,29 +92,13 @@ func (f gatedRouterFixture) send(t *testing.T, method, path string, withCookie, 
 	if withToken {
 		request.Header.Set(httpapi.CSRFHeaderName, f.csrf)
 	}
-	recorder := httptest.NewRecorder()
-	f.router.ServeHTTP(recorder, request)
-	return recorder
+	return testutil.Serve(t, f.router, request)
 }
 
 // requireGateProblem asserts status + problem+json + code.
-func requireGateProblem(t *testing.T, label string, recorder *httptest.ResponseRecorder, wantStatus int, wantCode string) {
+func requireGateProblem(t *testing.T, label string, resp testutil.Response, wantStatus int, wantCode string) {
 	t.Helper()
-	if recorder.Code != wantStatus {
-		t.Fatalf("%s = %d, want %d; body=%s", label, recorder.Code, wantStatus, recorder.Body.String())
-	}
-	if ct := recorder.Header().Get("Content-Type"); ct != "application/problem+json" {
-		t.Fatalf("%s Content-Type = %q, want application/problem+json", label, ct)
-	}
-	var payload struct {
-		Code string `json:"code"`
-	}
-	if err := json.Unmarshal(recorder.Body.Bytes(), &payload); err != nil {
-		t.Fatalf("%s body not JSON: %v (%s)", label, err, recorder.Body.String())
-	}
-	if payload.Code != wantCode {
-		t.Fatalf("%s code = %q, want %q; body=%s", label, payload.Code, wantCode, recorder.Body.String())
-	}
+	testutil.RequireProblemLabeled(t, label, resp, wantStatus, wantCode)
 }
 
 // TestPrivateLoginGateOnPlatformRouter pins the anonymous default on the private tree.

@@ -246,27 +246,13 @@ func w4UserTarget(userID string) map[string]any {
 // requireW4Status asserts an exact status and prints the body on mismatch.
 func requireW4Status(t *testing.T, resp *http.Response, payload []byte, want int) {
 	t.Helper()
-	if resp.StatusCode != want {
-		t.Fatalf("status = %d, want %d; body=%s", resp.StatusCode, want, payload)
-	}
+	testutil.RequireStatus(t, testutil.Response{Status: resp.StatusCode, Header: resp.Header, Body: payload}, want)
 }
 
 // requireW4Problem asserts status + problem code.
 func requireW4Problem(t *testing.T, resp *http.Response, payload []byte, wantStatus int, wantCode string) {
 	t.Helper()
-	requireW4Status(t, resp, payload, wantStatus)
-	if ct := resp.Header.Get("Content-Type"); ct != "application/problem+json" {
-		t.Fatalf("Content-Type = %q, want application/problem+json; body=%s", ct, payload)
-	}
-	var problemBody struct {
-		Code string `json:"code"`
-	}
-	if err := json.Unmarshal(payload, &problemBody); err != nil {
-		t.Fatalf("decode problem: %v (%s)", err, payload)
-	}
-	if problemBody.Code != wantCode {
-		t.Fatalf("problem code = %q, want %q; body=%s", problemBody.Code, wantCode, payload)
-	}
+	testutil.RequireProblemExact(t, testutil.Response{Status: resp.StatusCode, Header: resp.Header, Body: payload}, wantStatus, wantCode)
 }
 
 // decodeW4ID decodes {"id": ...} from a team/application/task response.

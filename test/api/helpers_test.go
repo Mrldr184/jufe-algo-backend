@@ -16,6 +16,8 @@ import (
 	"net/url"
 	"testing"
 	"time"
+
+	"jufe-algo/test/testutil"
 )
 
 // sessionCookie returns the jufe_sid cookie currently held by the client jar.
@@ -99,11 +101,7 @@ func (s *stack) sessionCSRF(t *testing.T) string {
 // jsonBody helper for requests that need a JSON body but no assertions.
 func jsonBody(t *testing.T, v any) io.Reader {
 	t.Helper()
-	raw, err := json.Marshal(v)
-	if err != nil {
-		t.Fatalf("marshal body: %v", err)
-	}
-	return bytes.NewReader(raw)
+	return bytes.NewReader(testutil.JSONBytes(t, v))
 }
 
 // loginAs authenticates an explicit username/password pair (login() is pinned to the

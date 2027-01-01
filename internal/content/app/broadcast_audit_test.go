@@ -6,16 +6,15 @@ import (
 	"io"
 	"log/slog"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
 	"jufe-algo/internal/content/internal/domain"
-	"jufe-algo/internal/platform/audit"
 	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/problem"
+	"jufe-algo/test/testutil"
 )
 
 // fakeBroadcastRepo implements the broadcast write CreateBroadcast performs;
@@ -44,44 +43,18 @@ type fakeTx struct{}
 
 func (fakeTx) WithTx(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) }
 
-// fakeIDs returns a fixed UUID so the audit target is predictable.
-type fakeIDs struct{ id uuid.UUID }
-
-func (f fakeIDs) New() (uuid.UUID, error) { return f.id, nil }
-
-// recordingWriter captures the entries audit.BestEffort emits.
-type recordingWriter struct {
-	mu      sync.Mutex
-	entries []audit.Entry
-}
-
-func (w *recordingWriter) Write(_ context.Context, entry audit.Entry) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.entries = append(w.entries, entry)
-	return nil
-}
-
-func (w *recordingWriter) snapshot() []audit.Entry {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	out := make([]audit.Entry, len(w.entries))
-	copy(out, w.entries)
-	return out
-}
-
 func testLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 
 // TestCreateBroadcastAuditsSendWithRequestID pins the CNT audit gaps: the
 // broadcast action is content.broadcast.send, the entry carries the request id
 // (problem.TraceID), and the detail keeps only the title length.
 func TestCreateBroadcastAuditsSendWithRequestID(t *testing.T) {
-	writer := &recordingWriter{}
+	writer := &testutil.RecordingAuditWriter{}
 	repo := &fakeBroadcastRepo{}
 	enqueuer := &fakeEnqueuer{}
 	broadcastID := uuid.New()
 	service := NewService(Deps{
-		Broadcasts: repo, Enqueuer: enqueuer, Tx: fakeTx{}, IDs: fakeIDs{id: broadcastID},
+		Broadcasts: repo, Enqueuer: enqueuer, Tx: fakeTx{}, IDs: testutil.FixedIDs{ID: broadcastID},
 		Audit: writer, Logger: testLogger(),
 	})
 	actorUUID := uuid.New()
@@ -101,7 +74,7 @@ func TestCreateBroadcastAuditsSendWithRequestID(t *testing.T) {
 		t.Fatalf("enqueued = %v, want exactly [%s]", enqueuer.ids, broadcastID)
 	}
 
-	entries := writer.snapshot()
+	entries := writer.Entries()
 	if len(entries) != 1 {
 		t.Fatalf("audit entries = %d, want exactly 1", len(entries))
 	}

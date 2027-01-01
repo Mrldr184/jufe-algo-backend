@@ -13,7 +13,6 @@ package http_test
 // 直接锁定 HTTP 级 426/400；本夹具不重复挂闸门，只打 /api/plugin/sync-sessions*。
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -33,6 +32,7 @@ import (
 	ojihttp "jufe-algo/internal/oji/internal/http"
 	"jufe-algo/internal/platform/httpapi"
 	"jufe-algo/test/contractkit"
+	"jufe-algo/test/testutil"
 )
 
 const (
@@ -156,43 +156,16 @@ func newHTTPHarness(t *testing.T, useCase ojihttp.PluginSyncUseCase) *httptest.S
 }
 
 // httpResult 是一次真实 HTTP 往返的结果。
-type httpResult struct {
-	Status int
-	Header http.Header
-	Body   []byte
-}
+type httpResult = testutil.Response
 
 // request 发一次请求；headers 里的空字符串会被真实发送（用于“Header 存在但为空”）。
 func request(t *testing.T, server *httptest.Server, method, path string, body any, headers map[string]string) httpResult {
 	t.Helper()
-	var reader io.Reader
-	if body != nil {
-		raw, err := json.Marshal(body)
-		if err != nil {
-			t.Fatalf("encode body: %v", err)
+	return testutil.DoJSON(t, server.Client(), method, server.URL+path, body, func(req *http.Request) {
+		for key, value := range headers {
+			req.Header.Set(key, value)
 		}
-		reader = bytes.NewReader(raw)
-	}
-	req, err := http.NewRequest(method, server.URL+path, reader)
-	if err != nil {
-		t.Fatalf("build request: %v", err)
-	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	for key, value := range headers {
-		req.Header.Set(key, value)
-	}
-	resp, err := server.Client().Do(req)
-	if err != nil {
-		t.Fatalf("%s %s: %v", method, path, err)
-	}
-	defer resp.Body.Close()
-	raw, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatalf("read response: %v", err)
-	}
-	return httpResult{Status: resp.StatusCode, Header: resp.Header, Body: raw}
+	})
 }
 
 // assertProblem 断言 problem+json 的形状（契约 kit）与业务码。

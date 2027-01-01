@@ -31,7 +31,7 @@ func TestUnbindPlatformRemovesPurePluginAuthorization(t *testing.T) {
 	if purger.calls != 1 || purger.seen[0] != (bindingCall{userID: auditUserID, platform: "QOJ"}) {
 		t.Fatalf("purger calls = %d/%v, want one (user, QOJ)", purger.calls, purger.seen)
 	}
-	entry := writer.single(t)
+	entry := writer.Single(t)
 	if entry.Action != "oj.binding.unbind" || entry.TargetType != "oj_platform_binding" || entry.TargetID != auditUserID {
 		t.Fatalf("audit target = %s/%s/%s, want oj.binding.unbind/oj_platform_binding/%s",
 			entry.Action, entry.TargetType, entry.TargetID, auditUserID)
@@ -51,8 +51,8 @@ func TestUnbindPlatformRemovesPurePluginAuthorization(t *testing.T) {
 	if err := service.UnbindPlatform(auditContext(), auditStudent(), "QOJ"); !errors.Is(err, app.ErrPlatformBindingNotFound) {
 		t.Fatalf("second UnbindPlatform error = %v, want ErrPlatformBindingNotFound", err)
 	}
-	if purger.calls != 1 || len(writer.entries) != 1 {
-		t.Fatalf("404 must not purge or audit: purger=%d audit=%d", purger.calls, len(writer.entries))
+	if purger.calls != 1 || writer.Len() != 1 {
+		t.Fatalf("404 must not purge or audit: purger=%d audit=%d", purger.calls, writer.Len())
 	}
 }
 
@@ -71,7 +71,7 @@ func TestUnbindPlatformRemovesLegacyPluginAccountAndAuthorization(t *testing.T) 
 	if len(repo.accounts) != 0 || len(repo.states) != 0 {
 		t.Fatalf("legacy account/state left behind: %d/%d", len(repo.accounts), len(repo.states))
 	}
-	entry := writer.single(t)
+	entry := writer.Single(t)
 	if entry.TargetType != "oj_account" || entry.TargetID != auditAccountID {
 		t.Fatalf("audit target = %s/%s, want oj_account/%s", entry.TargetType, entry.TargetID, auditAccountID)
 	}
@@ -92,7 +92,7 @@ func TestUnbindPlatformServerAccountSuccessAndMissing(t *testing.T) {
 	if err := service.UnbindPlatform(context.Background(), bindingStudent, bindingServer); err != nil {
 		t.Fatalf("UnbindPlatform: %v", err)
 	}
-	if len(repo.accounts) != 0 || len(repo.states) != 0 || purger.calls != 1 || writer.single(t).TargetID != id {
+	if len(repo.accounts) != 0 || len(repo.states) != 0 || purger.calls != 1 || writer.Single(t).TargetID != id {
 		t.Fatalf("server unbind did not clear account/state once")
 	}
 	if err := service.UnbindPlatform(context.Background(), bindingStudent, bindingServer); !errors.Is(err, app.ErrPlatformBindingNotFound) {
@@ -112,7 +112,7 @@ func TestUnbindPlatformOrphanStateAndRollback(t *testing.T) {
 	if err := service.UnbindPlatform(auditContext(), auditStudent(), "NOWCODER"); err != nil {
 		t.Fatalf("orphan state unbind: %v", err)
 	}
-	if len(repo.states) != 0 || writer.single(t).TargetType != "oj_platform_binding" {
+	if len(repo.states) != 0 || writer.Single(t).TargetType != "oj_platform_binding" {
 		t.Fatalf("orphan state was not removed/audited")
 	}
 
@@ -125,8 +125,8 @@ func TestUnbindPlatformOrphanStateAndRollback(t *testing.T) {
 	if err := service2.UnbindPlatform(auditContext(), auditStudent(), "CODEFORCES"); !errors.Is(err, purgeErr) {
 		t.Fatalf("purge failure = %v, want purge down", err)
 	}
-	if len(repo2.accounts) != 1 || len(repo2.states) != 1 || len(writer2.entries) != 0 {
-		t.Fatalf("rollback failed: accounts=%d states=%d audit=%d", len(repo2.accounts), len(repo2.states), len(writer2.entries))
+	if len(repo2.accounts) != 1 || len(repo2.states) != 1 || writer2.Len() != 0 {
+		t.Fatalf("rollback failed: accounts=%d states=%d audit=%d", len(repo2.accounts), len(repo2.states), writer2.Len())
 	}
 }
 
@@ -149,7 +149,7 @@ func TestBindingCommandsForbidTeachersAndInvalidPlatforms(t *testing.T) {
 	if payload := problem.FromError(service.UnbindPlatform(auditContext(), auditStudent(), "NOT_A_PLATFORM")); payload.Status != 400 {
 		t.Fatalf("invalid platform status = %d, want 400", payload.Status)
 	}
-	if purger.calls != 0 || len(repo.accounts) != 1 || len(writer.entries) != 0 {
+	if purger.calls != 0 || len(repo.accounts) != 1 || writer.Len() != 0 {
 		t.Fatalf("forbidden/invalid commands must have no side effects")
 	}
 }

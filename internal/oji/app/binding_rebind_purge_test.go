@@ -50,7 +50,7 @@ func TestRebindSameHandleKeepsFacts(t *testing.T) {
 	if len(spy.calls) != 1 || len(repo.marks) != 1 {
 		t.Fatalf("同号换绑仍要全量重抓：enqueue=%v marks=%v", spy.calls, repo.marks)
 	}
-	entry := writer.single(t)
+	entry := writer.Single(t)
 	detail := entryDetail(t, entry)
 	if detail["deleted_submissions"] != float64(0) {
 		t.Fatalf("同号换绑 deleted_submissions = %v，want 0", detail["deleted_submissions"])
@@ -83,7 +83,7 @@ func TestRebindDifferentHandlePurgesAndAudits(t *testing.T) {
 		t.Fatalf("换绑后必须全量重抓：enqueue=%v marks=%v", spy.calls, repo.marks)
 	}
 
-	entry := writer.single(t)
+	entry := writer.Single(t)
 	if entry.Action != "oj.binding.rebind" || entry.TargetType != "oj_account" || entry.TargetID != id {
 		t.Fatalf("审计 target = %s/%s/%s，want oj.binding.rebind/oj_account/%s",
 			entry.Action, entry.TargetType, entry.TargetID, id)
@@ -119,8 +119,8 @@ func TestRebindPurgeFailureRollsBack(t *testing.T) {
 	if len(spy.calls) != 0 || len(repo.marks) != 0 {
 		t.Fatalf("清理失败后不得入队/标记全量：enqueue=%v marks=%v", spy.calls, repo.marks)
 	}
-	if len(writer.entries) != 0 {
-		t.Fatalf("清理失败写了 %d 条审计，want 0", len(writer.entries))
+	if writer.Len() != 0 {
+		t.Fatalf("清理失败写了 %d 条审计，want 0", writer.Len())
 	}
 }
 
@@ -183,7 +183,7 @@ func TestRebindRejectsPluginPlatformWithoutSideEffects(t *testing.T) {
 	if repo.states[key].Checkpoint != "plugin-cp" {
 		t.Fatalf("checkpoint = %q，want 原值 plugin-cp", repo.states[key].Checkpoint)
 	}
-	if len(writer.entries) != 0 {
-		t.Fatalf("422 不得写审计：%d 条", len(writer.entries))
+	if writer.Len() != 0 {
+		t.Fatalf("422 不得写审计：%d 条", writer.Len())
 	}
 }

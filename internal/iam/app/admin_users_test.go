@@ -16,8 +16,8 @@ import (
 
 	"jufe-algo/internal/iam/app"
 	"jufe-algo/internal/iam/internal/domain"
-	"jufe-algo/internal/platform/audit"
 	"jufe-algo/internal/platform/authz"
+	"jufe-algo/test/testutil"
 )
 
 type resetFakeUsers struct{ target app.User }
@@ -62,12 +62,7 @@ type resetFakeClock struct{}
 func (resetFakeClock) Now() time.Time                  { return time.Unix(1_800_000_000, 0).UTC() }
 func (resetFakeClock) Since(t time.Time) time.Duration { return resetFakeClock{}.Now().Sub(t) }
 
-type resetFakeAudit struct{ entries []audit.Entry }
-
-func (a *resetFakeAudit) Write(_ context.Context, entry audit.Entry) error {
-	a.entries = append(a.entries, entry)
-	return nil
-}
+type resetFakeAudit = testutil.RecordingAuditWriter
 
 func TestAdminResetPasswordKeepsMachineIssuedMarker(t *testing.T) {
 	t.Parallel()
@@ -98,7 +93,7 @@ func TestAdminResetPasswordKeepsMachineIssuedMarker(t *testing.T) {
 	if writer.update.PasswordHash != "hashed:"+result.TemporaryPassword {
 		t.Fatalf("stored hash = %q, want the hash of the returned temporary password", writer.update.PasswordHash)
 	}
-	if len(auditWriter.entries) != 1 || auditWriter.entries[0].Action != "iam.password.reset" {
-		t.Fatalf("audit entries = %+v, want one iam.password.reset", auditWriter.entries)
+	if len(auditWriter.Entries()) != 1 || auditWriter.Entries()[0].Action != "iam.password.reset" {
+		t.Fatalf("audit entries = %+v, want one iam.password.reset", auditWriter.Entries())
 	}
 }

@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"jufe-algo/internal/platform/clock"
 )
 
 type fakeTeamLookup struct {
@@ -31,11 +33,6 @@ func (f fakeTeamRanking) RankTeams(_ context.Context, scopeIDs []string, _ strin
 	return out, nil
 }
 
-type fixedClock struct{ now time.Time }
-
-func (c fixedClock) Now() time.Time                  { return c.now }
-func (c fixedClock) Since(t time.Time) time.Duration { return c.Now().Sub(t) }
-
 func TestTeamStatistics(t *testing.T) {
 	t.Parallel()
 	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC) // Wednesday
@@ -47,7 +44,7 @@ func TestTeamStatistics(t *testing.T) {
 		{Score: 0, WeekScore: 0, LastSubmit: nil},
 	}
 	service := NewTeamStatsService(fakeTeamLookup{brief: TeamBrief{ID: "t1", Name: "队伍A", Status: "ACTIVE"}, ok: true},
-		fakeTeamRanking{rows: rows}, fixedClock{now: now})
+		fakeTeamRanking{rows: rows}, clock.NewFixed(now))
 	stats, err := service.Statistics(context.Background(), "t1")
 	if err != nil {
 		t.Fatalf("Statistics: %v", err)
@@ -64,12 +61,12 @@ func TestTeamStatistics(t *testing.T) {
 func TestTeamStatisticsNotFoundAndEmpty(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
-	service := NewTeamStatsService(fakeTeamLookup{ok: false}, fakeTeamRanking{}, fixedClock{now: now})
+	service := NewTeamStatsService(fakeTeamLookup{ok: false}, fakeTeamRanking{}, clock.NewFixed(now))
 	if _, err := service.Statistics(context.Background(), "missing"); err == nil {
 		t.Fatal("missing team accepted")
 	}
 	service = NewTeamStatsService(fakeTeamLookup{brief: TeamBrief{ID: "t2", Name: "空队", Status: "ACTIVE"}, ok: true},
-		fakeTeamRanking{}, fixedClock{now: now})
+		fakeTeamRanking{}, clock.NewFixed(now))
 	stats, err := service.Statistics(context.Background(), "t2")
 	if err != nil || stats.Members != 0 || stats.AvgAC != 0 || stats.TotalAC != 0 {
 		t.Fatalf("empty team = %+v, %v", stats, err)

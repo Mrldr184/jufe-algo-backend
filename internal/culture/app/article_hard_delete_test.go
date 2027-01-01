@@ -19,15 +19,14 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/google/uuid"
 
 	"jufe-algo/internal/culture/internal/domain"
-	"jufe-algo/internal/platform/audit"
 	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/problem"
+	"jufe-algo/test/testutil"
 )
 
 // ── 端口替身 ────────────────────────────────────────────────────────────────
@@ -144,25 +143,6 @@ func (x *hdTx) WithTx(ctx context.Context, fn func(context.Context) error) error
 	return x.commitErr
 }
 
-// hdAuditSink captures the best-effort audit rows.
-type hdAuditSink struct {
-	mu      sync.Mutex
-	entries []audit.Entry
-}
-
-func (s *hdAuditSink) Write(_ context.Context, entry audit.Entry) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.entries = append(s.entries, entry)
-	return nil
-}
-
-func (s *hdAuditSink) snapshot() []audit.Entry {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return append([]audit.Entry(nil), s.entries...)
-}
-
 func hdLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 
 // ── 夹具 ────────────────────────────────────────────────────────────────────
@@ -173,7 +153,7 @@ type hardDeleteFixture struct {
 	repo    *hdArticleRepo
 	assets  *hdAssetRepo
 	tx      *hdTx
-	audit   *hdAuditSink
+	audit   *testutil.RecordingAuditWriter
 	dir     string
 	article domain.Article
 	actor   authz.Principal
@@ -184,7 +164,7 @@ func newHardDeleteFixture(t *testing.T, status string) *hardDeleteFixture {
 	repo := &hdArticleRepo{}
 	tx := &hdTx{}
 	assets := &hdAssetRepo{tx: tx}
-	sink := &hdAuditSink{}
+	sink := &testutil.RecordingAuditWriter{}
 	dir := t.TempDir()
 	f := &hardDeleteFixture{repo: repo, assets: assets, tx: tx, audit: sink, dir: dir}
 	f.article = domain.Article{
@@ -234,9 +214,9 @@ func requireBoundary(t *testing.T, err error, wantStatus int, wantCode string) {
 	}
 }
 
-func requireNoAudit(t *testing.T, sink *hdAuditSink) {
+func requireNoAudit(t *testing.T, sink *testutil.RecordingAuditWriter) {
 	t.Helper()
-	if entries := sink.snapshot(); len(entries) != 0 {
+	if entries := sink.Entries(); len(entries) != 0 {
 		t.Fatalf("audit entries = %d, want 0: %+v", len(entries), entries)
 	}
 }
@@ -258,7 +238,7 @@ func TestHardDeleteAnyStatus(t *testing.T) {
 			}
 			// 删除不返回 409（无 PUBLISHED->ARCHIVED 归档状态机）。
 			// 一次成功删除恰好一条审计（detail 由 TestHardDeleteAuditDigest 锁）。
-			if entries := f.audit.snapshot(); len(entries) != 1 {
+			if entries := f.audit.Entries(); len(entries) != 1 {
 				t.Fatalf("audit rows = %d, want exactly 1", len(entries))
 			}
 		})
@@ -387,7 +367,7 @@ func TestHardDeleteIsNotIdempotent(t *testing.T) {
 	if f.repo.deletes != 1 {
 		t.Fatalf("delete rows after first call = %d, want 1", f.repo.deletes)
 	}
-	entries := f.audit.snapshot()
+	entries := f.audit.Entries()
 	if len(entries) != 1 {
 		t.Fatalf("audit rows after first delete = %d, want 1", len(entries))
 	}
@@ -397,7 +377,7 @@ func TestHardDeleteIsNotIdempotent(t *testing.T) {
 	if f.repo.deletes != 1 {
 		t.Fatalf("delete rows after replay = %d, want 1 (no second delete)", f.repo.deletes)
 	}
-	if rows := f.audit.snapshot(); len(rows) != 1 {
+	if rows := f.audit.Entries(); len(rows) != 1 {
 		t.Fatalf("audit rows after 404 = %d, want 1 (404 writes no audit)", len(rows))
 	}
 }
@@ -425,7 +405,7 @@ func TestHardDeleteClearsHonorReference(t *testing.T) {
 		if want := []string{"get_for_update", "clear_honor", "delete_row"}; strings.Join(f.repo.calls, ",") != strings.Join(want, ",") {
 			t.Fatalf("repo calls = %v, want %v (honor detach must precede the row delete)", f.repo.calls, want)
 		}
-		entries := f.audit.snapshot()
+		entries := f.audit.Entries()
 		if len(entries) != 1 {
 			t.Fatalf("audit rows = %d, want 1", len(entries))
 		}
@@ -447,7 +427,7 @@ func TestHardDeleteClearsHonorReference(t *testing.T) {
 		if err := f.svc.DeleteArticle(context.Background(), f.actor, f.article.ID, f.article.Title); err != nil {
 			t.Fatalf("DeleteArticle = %v, want nil", err)
 		}
-		entries := f.audit.snapshot()
+		entries := f.audit.Entries()
 		if len(entries) != 1 {
 			t.Fatalf("audit rows = %d, want 1", len(entries))
 		}
@@ -490,7 +470,7 @@ func TestHardDeleteDropsOrphanCoverAsset(t *testing.T) {
 		if f.coverFileExists(stored) {
 			t.Fatal("orphan cover file still exists after a successful delete")
 		}
-		entries := f.audit.snapshot()
+		entries := f.audit.Entries()
 		if len(entries) != 1 {
 			t.Fatalf("audit rows = %d, want 1", len(entries))
 		}
@@ -553,7 +533,7 @@ func TestHardDeleteDropsOrphanCoverAsset(t *testing.T) {
 				if got := f.coverFileExists(stored); got != testCase.wantFile {
 					t.Fatalf("cover file exists = %v, want %v", got, testCase.wantFile)
 				}
-				if rows := f.audit.snapshot(); len(rows) != 1 {
+				if rows := f.audit.Entries(); len(rows) != 1 {
 					t.Fatalf("audit rows = %d, want 1 (a failed cleanup still counts as deleted)", len(rows))
 				}
 			})
@@ -646,7 +626,7 @@ func TestHardDeleteAuditDigest(t *testing.T) {
 		t.Fatalf("DeleteArticle = %v, want nil", err)
 	}
 	_ = stored
-	entries := f.audit.snapshot()
+	entries := f.audit.Entries()
 	if len(entries) != 1 {
 		t.Fatalf("audit rows = %d, want exactly 1", len(entries))
 	}

@@ -5,7 +5,6 @@ import (
 	"io"
 	"log/slog"
 	"sort"
-	"sync"
 	"testing"
 	"time"
 
@@ -13,10 +12,8 @@ import (
 
 	admapp "jufe-algo/internal/adm/app"
 	admhttp "jufe-algo/internal/adm/internal/http"
-	"jufe-algo/internal/platform/audit"
-	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/clock"
-	"jufe-algo/internal/platform/problem"
+	"jufe-algo/test/testutil"
 )
 
 // fixedNow is the deterministic instant for cursor expiry and row stamps.
@@ -47,11 +44,7 @@ func callerContext(userID, role string) context.Context {
 
 // callerContextNamed is callerContext with an explicit display-name snapshot.
 func callerContextNamed(userID, role, name string) context.Context {
-	ctx := problem.WithTraceID(context.Background(), "trace-admin")
-	if userID == "" {
-		return ctx
-	}
-	return authz.WithPrincipal(ctx, authz.Principal{UserID: userID, Role: authz.Role(role), Name: name})
+	return testutil.CallerContext(context.Background(), userID, role, name, "trace-admin")
 }
 
 // fakeUsers implements admapp.UserReader.
@@ -142,26 +135,8 @@ func (r *fakeConfigRepo) UpsertSystemConfig(_ context.Context, in admapp.SystemC
 	return row, nil
 }
 
-// recordingWriter captures audit entries written by the config use case.
-type recordingWriter struct {
-	mu      sync.Mutex
-	entries []audit.Entry
-}
-
-func (w *recordingWriter) Write(_ context.Context, entry audit.Entry) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.entries = append(w.entries, entry)
-	return nil
-}
-
-func (w *recordingWriter) snapshot() []audit.Entry {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	out := make([]audit.Entry, len(w.entries))
-	copy(out, w.entries)
-	return out
-}
+// recordingWriter keeps the short local name for the shared recorder.
+type recordingWriter = testutil.RecordingAuditWriter
 
 // fixture bundles the handler and the fakes a test needs to inspect.
 type fixture struct {
@@ -205,14 +180,5 @@ func newAdminFixture() (*fixture, context.Context) {
 // requireProblemStatus asserts the problem status of a handler error.
 func requireProblemStatus(t *testing.T, err error, status int) {
 	t.Helper()
-	if err == nil {
-		t.Fatalf("expected problem status %d, got nil", status)
-	}
-	boundary := problem.AsError(err)
-	if boundary == nil {
-		t.Fatalf("error %v is not a problem error", err)
-	}
-	if boundary.Status != status {
-		t.Fatalf("problem status = %d, want %d (code %s)", boundary.Status, status, boundary.Code)
-	}
+	testutil.RequireProblemStatus(t, err, status)
 }

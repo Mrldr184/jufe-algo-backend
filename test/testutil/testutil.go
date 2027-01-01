@@ -1,9 +1,10 @@
-// Package testutil holds shared helpers for the repository's integration and e2e tests.
+// Package testutil holds shared helpers for tests: module discovery, binary
+// build/process execution with a bounded wait, an in-memory scs.Store, HTTP
+// response/assertion helpers, request-context builders, and reusable port
+// doubles.
 //
 // Scope (docs/测试怎么做.md): helpers live under test/ and are imported
 // only by *_test packages; no production package may import this package.
-// It contains no assertions of its own — only module discovery, binary build
-// and process execution with a bounded wait (no time.Sleep anywhere).
 package testutil
 
 import (

@@ -25,10 +25,8 @@ package e2e_test
 // 环境纪律：DSN 必须指向一次性容器（15433），测试只建/删 algo_test_* 库（testutil 护栏）。
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
@@ -162,34 +160,12 @@ func (c *w4Client) login(username, password string) string {
 // request 发一个 JSON 请求；csrf 非空时带 X-CSRF-Token（不安全方法的双提交）。
 func (c *w4Client) request(method, path string, body any, csrf string) (int, http.Header, []byte) {
 	c.t.Helper()
-	var reader io.Reader
-	if body != nil {
-		raw, err := json.Marshal(body)
-		if err != nil {
-			c.t.Fatalf("[%s] marshal %s %s: %v", c.label, method, path, err)
+	resp := testutil.DoJSON(c.t, c.client, method, c.baseURL+path, body, func(req *http.Request) {
+		if csrf != "" {
+			req.Header.Set("X-CSRF-Token", csrf)
 		}
-		reader = bytes.NewReader(raw)
-	}
-	req, err := http.NewRequest(method, c.baseURL+path, reader)
-	if err != nil {
-		c.t.Fatalf("[%s] build %s %s: %v", c.label, method, path, err)
-	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	if csrf != "" {
-		req.Header.Set("X-CSRF-Token", csrf)
-	}
-	resp, err := c.client.Do(req)
-	if err != nil {
-		c.t.Fatalf("[%s] %s %s: %v", c.label, method, path, err)
-	}
-	defer resp.Body.Close()
-	payload, err := io.ReadAll(resp.Body)
-	if err != nil {
-		c.t.Fatalf("[%s] read %s %s: %v", c.label, method, path, err)
-	}
-	return resp.StatusCode, resp.Header, payload
+	})
+	return resp.Status, resp.Header, resp.Body
 }
 
 // lockedBuffer 收集 serve 输出用于失败诊断（读写都可能并发，必须加锁）。

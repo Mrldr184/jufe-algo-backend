@@ -78,7 +78,7 @@ func TestSystemConfigUpdateWritesMaskedAudit(t *testing.T) {
 	if len(repo.upserts) != 1 {
 		t.Fatalf("upserts = %d, want 1", len(repo.upserts))
 	}
-	entries := writer.snapshot()
+	entries := writer.Entries()
 	if len(entries) != 1 {
 		t.Fatalf("audit entries = %d, want exactly 1", len(entries))
 	}
@@ -128,7 +128,7 @@ func TestSystemConfigUpdateRejectsInvalidTeacherInvite(t *testing.T) {
 			service := NewSystemConfigService(repo, nil, writer, testLogger())
 			_, err := service.Update(context.Background(), authz.Principal{UserID: uuid.NewString(), Role: authz.RoleAdmin}, iamapp.TeacherInviteConfigKey, tt.value)
 			assertProblem(t, err, 422)
-			if len(repo.upserts) != 0 || len(writer.snapshot()) != 0 {
+			if len(repo.upserts) != 0 || len(writer.Entries()) != 0 {
 				t.Fatalf("invalid value wrote config/audit rows")
 			}
 		})
@@ -153,7 +153,7 @@ func TestSystemConfigUpdateRejectsBadInput(t *testing.T) {
 			service := NewSystemConfigService(repo, nil, writer, testLogger())
 			_, err := service.Update(context.Background(), authz.Principal{UserID: uuid.NewString(), Role: authz.RoleAdmin}, tt.key, tt.value)
 			assertProblem(t, err, tt.want)
-			if len(repo.upserts) != 0 || len(writer.snapshot()) != 0 {
+			if len(repo.upserts) != 0 || len(writer.Entries()) != 0 {
 				t.Fatalf("rejected update wrote config/audit rows")
 			}
 		})
@@ -172,8 +172,8 @@ func TestSystemConfigUpdateGenericKey(t *testing.T) {
 	if config.Key != "cache.snapshot.ttl" {
 		t.Fatalf("config key = %q", config.Key)
 	}
-	if len(writer.snapshot()) != 1 {
-		t.Fatalf("audit entries = %d, want 1", len(writer.snapshot()))
+	if len(writer.Entries()) != 1 {
+		t.Fatalf("audit entries = %d, want 1", len(writer.Entries()))
 	}
 }
 

@@ -9,13 +9,12 @@ package http
 // 本用例锁定该区分，防止合并时被无意抹平。
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"jufe-algo/internal/platform/problem"
+	"jufe-algo/test/testutil"
 )
 
 // runProtocolGate wraps a counting next handler with the gate and executes one request.
@@ -37,19 +36,7 @@ func runProtocolGate(t *testing.T, path string, version *string) (*httptest.Resp
 
 func assertProtocolProblem(t *testing.T, recorder *httptest.ResponseRecorder, wantStatus int, wantCode problem.Code) {
 	t.Helper()
-	if recorder.Code != wantStatus {
-		t.Fatalf("status = %d，want %d（body=%q）", recorder.Code, wantStatus, recorder.Body.String())
-	}
-	if contentType := recorder.Header().Get("Content-Type"); !strings.HasPrefix(contentType, "application/problem+json") {
-		t.Fatalf("Content-Type = %q，want application/problem+json", contentType)
-	}
-	var payload problem.Problem
-	if err := json.Unmarshal(recorder.Body.Bytes(), &payload); err != nil {
-		t.Fatalf("problem+json decode: %v（body=%q）", err, recorder.Body.String())
-	}
-	if payload.Status != wantStatus || payload.Code != wantCode {
-		t.Fatalf("problem = %d/%s，want %d/%s", payload.Status, payload.Code, wantStatus, wantCode)
-	}
+	testutil.RequireProblem(t, testutil.FromRecorder(recorder), wantStatus, wantCode)
 }
 
 func TestPluginProtocolGate(t *testing.T) {

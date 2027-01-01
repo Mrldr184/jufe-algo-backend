@@ -67,8 +67,8 @@ func TestExportUserJobEndToEnd(t *testing.T) {
 	if done.Status != domain.StatusSucceeded || done.Rows != 2 || done.Students != 1 || done.Bytes == 0 || !done.Downloadable {
 		t.Fatalf("finished job = %+v", done.Job)
 	}
-	if !containsAction(stack.audit.actions(), "export.job.create") || !containsAction(stack.audit.actions(), "export.job.succeed") {
-		t.Fatalf("audit actions = %v", stack.audit.actions())
+	if !containsAction(stack.audit.Actions(), "export.job.create") || !containsAction(stack.audit.Actions(), "export.job.succeed") {
+		t.Fatalf("audit actions = %v", stack.audit.Actions())
 	}
 
 	download, err := stack.service.Download(ctx, actor, view.ID)

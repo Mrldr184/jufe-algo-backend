@@ -113,7 +113,7 @@ func TestPatchSystemConfigWritesAuditWithoutValue(t *testing.T) {
 	if len(fx.configs.upserts) != 1 {
 		t.Fatalf("upserts = %d, want 1", len(fx.configs.upserts))
 	}
-	entries := fx.audit.snapshot()
+	entries := fx.audit.Entries()
 	if len(entries) != 1 {
 		t.Fatalf("audit entries = %d, want exactly 1", len(entries))
 	}
@@ -147,7 +147,7 @@ func TestPatchSystemConfigRejectsInvalidStructure(t *testing.T) {
 		Key: "register.invite_code.teacher", Body: &body,
 	})
 	requireProblemStatus(t, err, 422)
-	if len(fx.configs.upserts) != 0 || len(fx.audit.snapshot()) != 0 {
+	if len(fx.configs.upserts) != 0 || len(fx.audit.Entries()) != 0 {
 		t.Fatal("rejected write touched the repo or audit")
 	}
 }
@@ -209,7 +209,7 @@ func TestPatchSystemConfigRequiresAdmin(t *testing.T) {
 		Key: "register.invite_code.teacher", Body: &body,
 	})
 	requireProblemStatus(t, err, 403)
-	if len(fx.configs.upserts) != 0 || len(fx.audit.snapshot()) != 0 {
+	if len(fx.configs.upserts) != 0 || len(fx.audit.Entries()) != 0 {
 		t.Fatal("forbidden write touched the repo or audit")
 	}
 }

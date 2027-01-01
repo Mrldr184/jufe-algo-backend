@@ -86,24 +86,14 @@ func fillPathParams(path string) string {
 	return regexp.MustCompile(`\{[^}]+\}`).ReplaceAllString(path, w7TestUUID)
 }
 
-// requireW7Problem asserts status + problem+json + code, returning the body.
+// requireW7Problem asserts status + problem+json + code.
 func requireW7Problem(t *testing.T, label string, status int, contentType string, body []byte, wantStatus int, wantCode string) {
 	t.Helper()
-	if status != wantStatus {
-		t.Fatalf("%s = %d, want %d; body=%s", label, status, wantStatus, body)
-	}
-	if contentType != "application/problem+json" {
-		t.Fatalf("%s Content-Type = %q, want application/problem+json", label, contentType)
-	}
-	var problemBody struct {
-		Code string `json:"code"`
-	}
-	if err := json.Unmarshal(body, &problemBody); err != nil {
-		t.Fatalf("%s body is not JSON: %v (%s)", label, err, body)
-	}
-	if problemBody.Code != wantCode {
-		t.Fatalf("%s code = %q, want %q; body=%s", label, problemBody.Code, wantCode, body)
-	}
+	testutil.RequireProblemLabeled(t, label, testutil.Response{
+		Status: status,
+		Header: http.Header{"Content-Type": []string{contentType}},
+		Body:   body,
+	}, wantStatus, wantCode)
 }
 
 // requireNoPII fails when a response body carries the roster fixture identity.

@@ -14,20 +14,18 @@ import (
 	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/problem"
+	"jufe-algo/test/testutil"
 )
 
 // studentContext is the request context of a STUDENT caller; an empty userID is
 // an anonymous request (no principal in the context at all).
 func studentContext(userID string) context.Context {
-	if userID == "" {
-		return context.Background()
-	}
-	return authz.WithPrincipal(context.Background(), authz.Principal{UserID: userID, Role: authz.RoleStudent})
+	return testutil.PrincipalContext(context.Background(), authz.Principal{UserID: userID, Role: authz.RoleStudent})
 }
 
 // actorContext is the request context of an arbitrary resolved caller.
 func actorContext(principal authz.Principal) context.Context {
-	return authz.WithPrincipal(context.Background(), principal)
+	return testutil.PrincipalContext(context.Background(), principal)
 }
 
 // TestBindingHandlersRequireResolvedPrincipal verifies the handlers still answer

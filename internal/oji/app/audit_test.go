@@ -21,6 +21,7 @@ import (
 	"jufe-algo/internal/platform/audit"
 	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/problem"
+	"jufe-algo/test/testutil"
 )
 
 const (
@@ -37,25 +38,8 @@ func auditStudent() authz.Principal {
 	return authz.Principal{UserID: auditUserID, Role: authz.RoleStudent, Name: "洛谷同学"}
 }
 
-// recordingAuditWriter captures every entry; err makes the write fail on purpose.
-type recordingAuditWriter struct {
-	entries []audit.Entry
-	err     error
-}
-
-func (w *recordingAuditWriter) Write(_ context.Context, entry audit.Entry) error {
-	w.entries = append(w.entries, entry)
-	return w.err
-}
-
-// single returns the only entry, failing when the count is not exactly one.
-func (w *recordingAuditWriter) single(t *testing.T) audit.Entry {
-	t.Helper()
-	if len(w.entries) != 1 {
-		t.Fatalf("审计行数 = %d，want 1", len(w.entries))
-	}
-	return w.entries[0]
-}
+// recordingAuditWriter keeps the short local name for the shared recorder.
+type recordingAuditWriter = testutil.RecordingAuditWriter
 
 // detail decodes the stored JSON object.
 func entryDetail(t *testing.T, entry audit.Entry) map[string]any {
@@ -123,7 +107,7 @@ func TestUnbindWritesAuditWithDeletedCounts(t *testing.T) {
 		t.Fatalf("Unbind: %v", err)
 	}
 
-	entry := writer.single(t)
+	entry := writer.Single(t)
 	requireAttribution(t, entry, "oj.binding.unbind", "oj_account", auditAccountID)
 	detail := entryDetail(t, entry)
 	if detail["platform"] != "LUOGU" || detail["handle"] != "luogu_old" {
@@ -150,8 +134,8 @@ func TestUnbindFailureWritesNoAudit(t *testing.T) {
 	if err := service.Unbind(auditContext(), auditStudent(), auditAccountID); err == nil {
 		t.Fatal("清理失败时 Unbind 必须报错")
 	}
-	if len(writer.entries) != 0 {
-		t.Fatalf("失败路径写了 %d 条审计，want 0", len(writer.entries))
+	if writer.Len() != 0 {
+		t.Fatalf("失败路径写了 %d 条审计，want 0", writer.Len())
 	}
 	if len(repo.accounts) != 1 {
 		t.Fatalf("回滚后绑定行数 = %d，want 1", len(repo.accounts))
@@ -165,7 +149,7 @@ func TestUnbindAuditFailureDoesNotRollBack(t *testing.T) {
 		ID: auditAccountID, UserID: auditUserID, Platform: "QOJ",
 		Username: "qoj_old", BindingVersion: 1, BoundAt: auditNow,
 	}}
-	writer := &recordingAuditWriter{err: errors.New("audit down")}
+	writer := &recordingAuditWriter{Err: errors.New("audit down")}
 
 	service := newAuditBindingService(repo, auditPurger{submissions: 3}, writer)
 	if err := service.Unbind(auditContext(), auditStudent(), auditAccountID); err != nil {
@@ -174,8 +158,8 @@ func TestUnbindAuditFailureDoesNotRollBack(t *testing.T) {
 	if len(repo.accounts) != 0 {
 		t.Fatalf("解绑后绑定行数 = %d，want 0", len(repo.accounts))
 	}
-	if len(writer.entries) != 1 {
-		t.Fatalf("审计尝试次数 = %d，want 1", len(writer.entries))
+	if writer.Len() != 1 {
+		t.Fatalf("审计尝试次数 = %d，want 1", writer.Len())
 	}
 }
 
@@ -198,7 +182,7 @@ func TestRebindWritesHandleTransition(t *testing.T) {
 		t.Fatalf("Rebind: %v", err)
 	}
 
-	entry := writer.single(t)
+	entry := writer.Single(t)
 	requireAttribution(t, entry, "oj.binding.rebind", "oj_account", id)
 	detail := entryDetail(t, entry)
 	if detail["platform"] != "CODEFORCES" || detail["old_handle"] != "cf_old" ||
@@ -261,7 +245,7 @@ func TestCreateGrantWritesAudit(t *testing.T) {
 		t.Fatalf("CreateGrant: %v", err)
 	}
 
-	entry := writer.single(t)
+	entry := writer.Single(t)
 	requireAttribution(t, entry, "oj.plugin.authorization.create", "plugin_authorization", grant.Authorization.ID)
 	detail := entryDetail(t, entry)
 	if detail["platform"] != "LUOGU" || detail["status"] != "PENDING" {
@@ -288,7 +272,7 @@ func TestRevokeWritesAudit(t *testing.T) {
 		t.Fatalf("Revoke: %v", err)
 	}
 
-	entry := writer.single(t)
+	entry := writer.Single(t)
 	requireAttribution(t, entry, "oj.plugin.authorization.revoke", "plugin_authorization", auditPluginID)
 	detail := entryDetail(t, entry)
 	if detail["platform"] != "QOJ" || detail["status"] != "REVOKED" {
@@ -305,7 +289,7 @@ func TestRevokeFailureWritesNoAudit(t *testing.T) {
 	if !errors.Is(err, app.ErrPluginAuthorizationNotFound) {
 		t.Fatalf("Revoke error = %v，want ErrPluginAuthorizationNotFound", err)
 	}
-	if len(writer.entries) != 0 {
-		t.Fatalf("失败路径写了 %d 条审计，want 0", len(writer.entries))
+	if writer.Len() != 0 {
+		t.Fatalf("失败路径写了 %d 条审计，want 0", writer.Len())
 	}
 }

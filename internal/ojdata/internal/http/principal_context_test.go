@@ -11,9 +11,10 @@ import (
 	"context"
 
 	"jufe-algo/internal/platform/authz"
+	"jufe-algo/test/testutil"
 )
 
 // studentContext is the request context of a STUDENT caller.
 func studentContext(userID string) context.Context {
-	return authz.WithPrincipal(context.Background(), authz.Principal{UserID: userID, Role: authz.RoleStudent})
+	return testutil.PrincipalContext(context.Background(), authz.Principal{UserID: userID, Role: authz.RoleStudent})
 }

@@ -158,8 +158,8 @@ func TestIntegrationUnbindPlatformRollsBackAfterPurgerWhenPluginDeleteFails(t *t
 		t.Fatalf("purger calls = %d, want 1 (failure must happen after the purge)", purger.calls)
 	}
 	assertUnbindRolledBack(t, env, user, platform)
-	if len(writer.entries) != 0 {
-		t.Fatalf("failed unbind wrote %d audit rows, want 0", len(writer.entries))
+	if writer.Len() != 0 {
+		t.Fatalf("failed unbind wrote %d audit rows, want 0", writer.Len())
 	}
 }
 
@@ -189,7 +189,7 @@ func TestIntegrationUnbindPlatformRollsBackAfterPurgerWhenAccountDeleteFails(t *
 		t.Fatalf("purger calls = %d, want 1 (failure must happen after the purge)", purger.calls)
 	}
 	assertUnbindRolledBack(t, env, user, platform)
-	if len(writer.entries) != 0 {
-		t.Fatalf("failed unbind wrote %d audit rows, want 0", len(writer.entries))
+	if writer.Len() != 0 {
+		t.Fatalf("failed unbind wrote %d audit rows, want 0", writer.Len())
 	}
 }

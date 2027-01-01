@@ -20,58 +20,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"jufe-algo/internal/platform/httpapi"
 	"jufe-algo/internal/platform/session"
+	"jufe-algo/test/testutil"
 )
-
-// memStore is an in-memory scs.Store (Find/Commit/Delete) for session tests.
-type memStore struct {
-	mu   sync.Mutex
-	data map[string]memEntry
-}
-
-type memEntry struct {
-	body    []byte
-	expires time.Time
-}
-
-func newMemStore() *memStore { return &memStore{data: map[string]memEntry{}} }
-
-func (m *memStore) Find(token string) ([]byte, bool, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	entry, ok := m.data[token]
-	if !ok {
-		return nil, false, nil
-	}
-	if !entry.expires.IsZero() && time.Now().After(entry.expires) {
-		delete(m.data, token)
-		return nil, false, nil
-	}
-	return entry.body, true, nil
-}
-
-func (m *memStore) Commit(token string, body []byte, expires time.Time) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.data[token] = memEntry{body: body, expires: expires}
-	return nil
-}
-
-func (m *memStore) Delete(token string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	delete(m.data, token)
-	return nil
-}
-
-func (m *memStore) count() int {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return len(m.data)
-}
 
 // fakeVersions is a VersionReader whose answer the test controls.
 type fakeVersions struct {
@@ -99,7 +52,7 @@ func (f *fakeVersions) set(version int) {
 // test-only /login endpoint that establishes a real session.
 type stack struct {
 	server   *httptest.Server
-	store    *memStore
+	store    *testutil.MemStore
 	manager  *session.Manager
 	versions *fakeVersions
 	cookies  []*http.Cookie
@@ -108,7 +61,7 @@ type stack struct {
 
 func newStack(t *testing.T) *stack {
 	t.Helper()
-	store := newMemStore()
+	store := testutil.NewMemStore()
 	manager := session.NewManager(store, session.Options{
 		CookieName: "jufe_sid",
 		Logger:     slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -346,7 +299,7 @@ func TestSessionVersionMismatchInvalidatesSession(t *testing.T) {
 
 	// "会话被销毁": the server-side record is gone, so replaying the old cookie must not
 	// resurrect the session (it must be anonymous, not merely version-rejected).
-	if count := st.store.count(); count != 0 {
+	if count := st.store.Len(); count != 0 {
 		t.Fatalf("session store still holds %d record(s) after invalidation; the session must be destroyed", count)
 	}
 	resp = st.do(t, http.MethodGet, "/api/private/thing", cookie, "")
@@ -369,7 +322,7 @@ func TestSessionUserGoneInvalidatesSession(t *testing.T) {
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("status = %d for a gone user, want 401", resp.StatusCode)
 	}
-	if count := st.store.count(); count != 0 {
+	if count := st.store.Len(); count != 0 {
 		t.Fatalf("session store still holds %d record(s) after the user was removed", count)
 	}
 }
@@ -378,14 +331,14 @@ func TestSessionUserGoneInvalidatesSession(t *testing.T) {
 func TestLogoutDestroysSession(t *testing.T) {
 	st := newStack(t)
 	_, cookie := st.login(t)
-	if st.store.count() == 0 {
+	if st.store.Len() == 0 {
 		t.Fatalf("login did not persist a session")
 	}
 	resp := st.do(t, http.MethodPost, "/logout", cookie, "")
 	if resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("logout status = %d, want 204", resp.StatusCode)
 	}
-	if count := st.store.count(); count != 0 {
+	if count := st.store.Len(); count != 0 {
 		t.Fatalf("session store still holds %d record(s) after logout", count)
 	}
 }

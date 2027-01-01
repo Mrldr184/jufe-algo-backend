@@ -151,7 +151,7 @@ func TestIntegrationRebindDifferentHandlePurgesOldFacts(t *testing.T) {
 	// 审计：一条换绑行，deleted_submissions 是真实删除的提交条数。
 	// 归属字段（actor/request_id）由 L2 audit_test.go 钉住；这里只断言与本用例相关的
 	// target + detail，避免把另一个用例的 actor 常量绑进来。
-	entry := writer.single(t)
+	entry := writer.Single(t)
 	if entry.Action != "oj.binding.rebind" || entry.TargetType != "oj_account" ||
 		entry.TargetID != cfA.Account.ID {
 		t.Fatalf("审计 target = %s/%s/%s，want oj.binding.rebind/oj_account/%s",
@@ -201,7 +201,7 @@ func TestIntegrationRebindSameHandleKeepsFacts(t *testing.T) {
 	if bindSync.countCalls() != 1 {
 		t.Fatalf("同号换绑 BIND 入队次数 = %d，want 1", bindSync.countCalls())
 	}
-	detail := entryDetail(t, writer.single(t))
+	detail := entryDetail(t, writer.Single(t))
 	if detail["deleted_submissions"] != float64(0) {
 		t.Fatalf("同号换绑 deleted_submissions = %v，want 0", detail["deleted_submissions"])
 	}
@@ -244,8 +244,8 @@ func TestIntegrationRebindRollsBackOnPurgeFailure(t *testing.T) {
 	if bindSync.countCalls() != 0 {
 		t.Fatalf("回滚后 BIND 入队次数 = %d，want 0", bindSync.countCalls())
 	}
-	if len(writer.entries) != 0 {
-		t.Fatalf("回滚后写了 %d 条审计，want 0", len(writer.entries))
+	if writer.Len() != 0 {
+		t.Fatalf("回滚后写了 %d 条审计，want 0", writer.Len())
 	}
 	// purger 已在事务内执行全部 DELETE：整体回滚后逐表计数必须与换绑前一致。
 	after := w3uOJDCounts(t, env, w3bUserA, "CODEFORCES")

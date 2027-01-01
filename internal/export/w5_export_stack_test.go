@@ -27,7 +27,6 @@ import (
 	ojdataapp "jufe-algo/internal/ojdata/app"
 	"jufe-algo/internal/org"
 	orgapp "jufe-algo/internal/org/app"
-	"jufe-algo/internal/platform/audit"
 	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/configreader"
@@ -42,7 +41,7 @@ import (
 type exportStack struct {
 	module     *Module
 	service    *exportapp.Service
-	audit      *recordingAudit
+	audit      *testutil.RecordingAuditWriter
 	enqueue    *fakeEnqueuer
 	caller     *fixedCaller
 	identities *iamapp.Reader
@@ -77,7 +76,7 @@ func newExportStack(t *testing.T) *exportStack {
 	clk := clock.System{}
 	idGen := ids.New(clk)
 	sessions := session.NewManager(session.NewStore(pool), session.Options{Logger: logger})
-	rec := &recordingAudit{}
+	rec := &testutil.RecordingAuditWriter{}
 
 	iamModule := iam.New(iam.Deps{
 		DB: database, Sessions: sessions,
@@ -188,29 +187,6 @@ func (s *exportStack) callerCtx(t *testing.T, ctx context.Context) context.Conte
 		t.Fatalf("resolve caller: %v", err)
 	}
 	return authz.WithPrincipal(ctx, principal)
-}
-
-// recordingAudit captures best-effort audit entries (ADR-009 seam).
-type recordingAudit struct {
-	mu      sync.Mutex
-	entries []audit.Entry
-}
-
-func (r *recordingAudit) Write(_ context.Context, entry audit.Entry) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.entries = append(r.entries, entry)
-	return nil
-}
-
-func (r *recordingAudit) actions() []string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	out := make([]string, 0, len(r.entries))
-	for _, entry := range r.entries {
-		out = append(out, entry.Action)
-	}
-	return out
 }
 
 // fakeEnqueuer records InsertTx calls and proves the ambient transaction exists.

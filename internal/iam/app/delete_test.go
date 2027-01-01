@@ -15,9 +15,9 @@ import (
 
 	"jufe-algo/internal/iam/app"
 	"jufe-algo/internal/iam/internal/domain"
-	"jufe-algo/internal/platform/audit"
 	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/tx"
+	"jufe-algo/test/testutil"
 )
 
 type deleteFakeUsers struct {
@@ -144,12 +144,7 @@ type deleteFakeClock struct{}
 func (deleteFakeClock) Now() time.Time                  { return time.Unix(1_800_000_000, 0).UTC() }
 func (deleteFakeClock) Since(t time.Time) time.Duration { return deleteFakeClock{}.Now().Sub(t) }
 
-type deleteFakeAudit struct{ entries []audit.Entry }
-
-func (a *deleteFakeAudit) Write(_ context.Context, entry audit.Entry) error {
-	a.entries = append(a.entries, entry)
-	return nil
-}
+type deleteFakeAudit = testutil.RecordingAuditWriter
 
 func newDeleteService(t *testing.T, files *deleteFakeFiles, writer *deleteFakeWriter,
 	fakeTx *deleteFakeTx, purgers app.Purgers, auditWriter *deleteFakeAudit) *app.DeleteService {
@@ -208,10 +203,10 @@ func TestDeleteUserPurgerOrder(t *testing.T) {
 	if files.calls != 1 || files.inTxWhenCalled {
 		t.Errorf("file purger calls/inTx = %d/%v, want 1/false (AfterCommit only)", files.calls, files.inTxWhenCalled)
 	}
-	if len(auditWriter.entries) != 1 {
-		t.Fatalf("audit entries = %d, want 1", len(auditWriter.entries))
+	if len(auditWriter.Entries()) != 1 {
+		t.Fatalf("audit entries = %d, want 1", len(auditWriter.Entries()))
 	}
-	entry := auditWriter.entries[0]
+	entry := auditWriter.Entries()[0]
 	if entry.Action != "iam.user.delete" || entry.TargetType != "user" || entry.TargetID != testTargetUser().ID {
 		t.Errorf("audit entry = %+v, want iam.user.delete/user/<target>", entry)
 	}
@@ -252,7 +247,7 @@ func TestDeleteUserPurgerFailureAborts(t *testing.T) {
 	if files.calls != 0 {
 		t.Errorf("file cleanup ran after failure (calls=%d)", files.calls)
 	}
-	if len(auditWriter.entries) != 0 {
+	if len(auditWriter.Entries()) != 0 {
 		t.Error("failed deletion must not write the success audit row")
 	}
 }
@@ -305,10 +300,10 @@ func TestDeleteUserRepeatedDeleteIsIdempotent(t *testing.T) {
 		t.Errorf("repeated delete touched data: softDeleted=%q committed=%v fileCalls=%d",
 			writer.softDeleted, fakeTx.committed, files.calls)
 	}
-	if len(auditWriter.entries) != 1 {
-		t.Fatalf("audit entries = %d, want 1 (one row per accepted DELETE)", len(auditWriter.entries))
+	if len(auditWriter.Entries()) != 1 {
+		t.Fatalf("audit entries = %d, want 1 (one row per accepted DELETE)", len(auditWriter.Entries()))
 	}
-	if entry := auditWriter.entries[0]; entry.Action != "iam.user.delete" || entry.TargetID != testTargetUser().ID {
+	if entry := auditWriter.Entries()[0]; entry.Action != "iam.user.delete" || entry.TargetID != testTargetUser().ID {
 		t.Errorf("audit entry = %+v, want iam.user.delete/<target>", entry)
 	}
 }
@@ -326,7 +321,7 @@ func TestDeleteUserUnknownTargetIs404(t *testing.T) {
 	if !errors.Is(err, domain.ErrUserNotFound) {
 		t.Fatalf("DeleteUser error = %v, want domain.ErrUserNotFound (404)", err)
 	}
-	if len(auditWriter.entries) != 0 {
-		t.Errorf("audit entries = %d, want 0 for an unknown id", len(auditWriter.entries))
+	if len(auditWriter.Entries()) != 0 {
+		t.Errorf("audit entries = %d, want 0 for an unknown id", len(auditWriter.Entries()))
 	}
 }

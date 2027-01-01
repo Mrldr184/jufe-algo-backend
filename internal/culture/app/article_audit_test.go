@@ -6,16 +6,16 @@ import (
 	"io"
 	"log/slog"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
 	"jufe-algo/internal/culture/internal/domain"
-	"jufe-algo/internal/platform/audit"
 	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/problem"
+	"jufe-algo/test/testutil"
 )
 
 // fakeArticleRepo implements only the ArticleRepo calls the audited use cases
@@ -50,38 +50,6 @@ type fakeTx struct{}
 
 func (fakeTx) WithTx(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) }
 
-// fakeIDs returns a fixed UUID so the audit target is predictable.
-type fakeIDs struct{ id uuid.UUID }
-
-func (f fakeIDs) New() (uuid.UUID, error) { return f.id, nil }
-
-// fixedClock pins published_at for the direct-publish path.
-type fixedClock struct{ now time.Time }
-
-func (c fixedClock) Now() time.Time                  { return c.now }
-func (c fixedClock) Since(t time.Time) time.Duration { return c.Now().Sub(t) }
-
-// recordingWriter captures the entries audit.BestEffort emits.
-type recordingWriter struct {
-	mu      sync.Mutex
-	entries []audit.Entry
-}
-
-func (w *recordingWriter) Write(_ context.Context, entry audit.Entry) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.entries = append(w.entries, entry)
-	return nil
-}
-
-func (w *recordingWriter) snapshot() []audit.Entry {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	out := make([]audit.Entry, len(w.entries))
-	copy(out, w.entries)
-	return out
-}
-
 func testLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 
 // requireExactDetail decodes raw and requires exactly the want keys and values
@@ -106,13 +74,13 @@ func requireExactDetail(t *testing.T, raw json.RawMessage, want map[string]any) 
 // staff direct publish writes one culture.article.publish_direct row whose
 // detail carries the status enum and category only (never title/body).
 func TestCreateArticleDirectPublishAuditsExactlyOnce(t *testing.T) {
-	writer := &recordingWriter{}
+	writer := &testutil.RecordingAuditWriter{}
 	repo := &fakeArticleRepo{}
 	articleID := uuid.New()
 	service := NewService(Deps{
 		Articles: repo, Audit: writer,
-		Clock: fixedClock{now: time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC)},
-		IDs:   fakeIDs{id: articleID}, Logger: testLogger(),
+		Clock: clock.NewFixed(time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC)),
+		IDs:   testutil.FixedIDs{ID: articleID}, Logger: testLogger(),
 	})
 	actor := authz.Principal{UserID: uuid.NewString(), Role: authz.RoleTeacher, Name: "教师甲"}
 	ctx := problem.WithTraceID(context.Background(), "trace-culture-publish")
@@ -126,7 +94,7 @@ func TestCreateArticleDirectPublishAuditsExactlyOnce(t *testing.T) {
 	if detail.Article.ID != articleID.String() || detail.Article.Status != domain.StatusPublished || detail.Article.PublishedAt == nil {
 		t.Fatalf("created article = %+v, want a published article with id %s", detail.Article, articleID)
 	}
-	entries := writer.snapshot()
+	entries := writer.Entries()
 	if len(entries) != 1 {
 		t.Fatalf("audit entries = %d, want exactly 1", len(entries))
 	}
@@ -154,11 +122,11 @@ func TestCreateArticleDirectPublishAuditsExactlyOnce(t *testing.T) {
 // TestCreateArticleStudentSubmissionIsNotAudited pins the other half of B1:
 // a student submission stays self-service and writes no audit row.
 func TestCreateArticleStudentSubmissionIsNotAudited(t *testing.T) {
-	writer := &recordingWriter{}
+	writer := &testutil.RecordingAuditWriter{}
 	repo := &fakeArticleRepo{}
 	service := NewService(Deps{
-		Articles: repo, Audit: writer, Clock: fixedClock{now: time.Unix(1, 0).UTC()},
-		IDs: fakeIDs{id: uuid.New()}, Logger: testLogger(),
+		Articles: repo, Audit: writer, Clock: clock.NewFixed(time.Unix(1, 0).UTC()),
+		IDs: testutil.FixedIDs{ID: uuid.New()}, Logger: testLogger(),
 	})
 	actor := authz.Principal{UserID: uuid.NewString(), Role: authz.RoleStudent, Name: "学生甲"}
 
@@ -171,7 +139,7 @@ func TestCreateArticleStudentSubmissionIsNotAudited(t *testing.T) {
 	if detail.Article.Status != domain.StatusPending || detail.Article.PublishedAt != nil {
 		t.Fatalf("student article = %+v, want PENDING without published_at", detail.Article)
 	}
-	if entries := writer.snapshot(); len(entries) != 0 {
+	if entries := writer.Entries(); len(entries) != 0 {
 		t.Fatalf("audit entries = %d, want 0 for a student submission", len(entries))
 	}
 }
@@ -180,7 +148,7 @@ func TestCreateArticleStudentSubmissionIsNotAudited(t *testing.T) {
 // culture.article.delete row carrying the status enum, the cover asset id list
 // and whether an honor wall entry had to be detached.
 func TestDeleteArticleAuditsExactlyOnce(t *testing.T) {
-	writer := &recordingWriter{}
+	writer := &testutil.RecordingAuditWriter{}
 	articleID := uuid.NewString()
 	repo := &fakeArticleRepo{current: domain.Article{
 		ID: articleID, Category: domain.CategoryNews, Status: domain.StatusPublished,
@@ -196,7 +164,7 @@ func TestDeleteArticleAuditsExactlyOnce(t *testing.T) {
 	if repo.deleted != 1 {
 		t.Fatalf("delete calls = %d, want 1", repo.deleted)
 	}
-	entries := writer.snapshot()
+	entries := writer.Entries()
 	if len(entries) != 1 {
 		t.Fatalf("audit entries = %d, want exactly 1", len(entries))
 	}

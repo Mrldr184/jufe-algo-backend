@@ -74,22 +74,8 @@ func decodeBodyMap(t *testing.T, payload []byte) map[string]any {
 // requireProblemCode asserts status + Content-Type + stable problem code.
 func requireProblemCode(t *testing.T, resp *http.Response, payload []byte, wantStatus int, wantCode, what string) {
 	t.Helper()
-	if resp.StatusCode != wantStatus {
-		t.Fatalf("%s = %d, want %d; body=%s", what, resp.StatusCode, wantStatus, payload)
-	}
-	if ct := resp.Header.Get("Content-Type"); ct != "application/problem+json" {
-		t.Fatalf("%s Content-Type = %q, want application/problem+json", what, ct)
-	}
-	var body struct {
-		Status int    `json:"status"`
-		Code   string `json:"code"`
-	}
-	if err := json.Unmarshal(payload, &body); err != nil {
-		t.Fatalf("%s: decode problem: %v (%s)", what, err, payload)
-	}
-	if body.Status != wantStatus || body.Code != wantCode {
-		t.Fatalf("%s problem = %d/%s, want %d/%s; body=%s", what, body.Status, body.Code, wantStatus, wantCode, payload)
-	}
+	testutil.RequireProblemLabeled(t, what,
+		testutil.Response{Status: resp.StatusCode, Header: resp.Header, Body: payload}, wantStatus, wantCode)
 }
 
 // TestUsersReadVisibilityAndListG11G28 covers 《权限与可见性》, private.yaml
