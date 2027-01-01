@@ -91,7 +91,7 @@ func (f *permFixture) qaRosterAccount(t *testing.T, studentID, name, username, a
 	userID := uuid.NewString()
 	f.exec(t, `INSERT INTO iam.users (id, username, name, role, status, password_hash, password_changed_at, student_id)
 VALUES ($1::uuid,$2,$3,'STUDENT','ACTIVE',$4,now(),$5)`,
-		userID, username, name, computeArgonHash(t, permPassword), studentID)
+		userID, username, name, cheapFixtureHash(t, permPassword), studentID)
 	f.exec(t, `INSERT INTO org.memberships (user_id, admin_class_id, elective_class_id)
 VALUES ($1::uuid,NULLIF($2,'')::uuid,NULLIF($3,'')::uuid)`, userID, adminClass, electiveClass)
 	return userID

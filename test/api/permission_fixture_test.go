@@ -73,7 +73,7 @@ func newPermFixture(t *testing.T) *permFixture {
 	f.exec(t, "INSERT INTO org.classes (id, type, name) VALUES ($1::uuid,'ADMIN','权限行政班 A'), ($2::uuid,'ADMIN','权限行政班 B'), ($3::uuid,'ELECTIVE','权限选班 E1'), ($4::uuid,'ELECTIVE','权限选班 E2')",
 		f.classA, f.classB, f.elective, f.elective2)
 
-	hash := computeArgonHash(t, permPassword)
+	hash := cheapFixtureHash(t, permPassword)
 	insertUser := func(username, name, role, adminClass, electiveClass string) string {
 		id := uuid.NewString()
 		f.exec(t, "INSERT INTO iam.users (id, username, name, role, status, password_hash, password_changed_at) VALUES ($1::uuid,$2,$3,$4,'ACTIVE',$5,now())",

@@ -21,6 +21,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/getkin/kin-openapi/openapi3"
 )
@@ -57,8 +58,26 @@ func SpecPath() (string, error) {
 	return "", fmt.Errorf("contractkit: api/openapi/root.yaml not found above %s", filepath.Dir(thisFile))
 }
 
-// LoadSpec loads and validates the merged contract (root.yaml + external refs).
+var (
+	specOnce sync.Once
+	specDoc  *openapi3.T
+	specErr  error
+)
+
+// LoadSpec returns the process-wide validated contract (root.yaml + external refs).
+// Loading and validating the merged document is expensive and every caller only
+// reads it, so the result is cached with sync.Once. Mutating callers must not touch
+// the returned document; loadSpecFresh (or LoadSpecFresh) yields an independent copy.
 func LoadSpec() (*openapi3.T, error) {
+	specOnce.Do(func() { specDoc, specErr = loadSpecFresh() })
+	return specDoc, specErr
+}
+
+// LoadSpecFresh bypasses the cache and loads a private copy of the contract. Tests
+// that intentionally mutate the document must use this instead of LoadSpec.
+func LoadSpecFresh() (*openapi3.T, error) { return loadSpecFresh() }
+
+func loadSpecFresh() (*openapi3.T, error) {
 	path, err := SpecPath()
 	if err != nil {
 		return nil, err

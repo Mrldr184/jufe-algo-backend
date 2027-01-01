@@ -15,7 +15,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
+
+	"github.com/alexedwards/argon2id"
 
 	iamapp "jufe-algo/internal/iam/app"
 	"jufe-algo/test/testutil"
@@ -31,6 +34,34 @@ func computeArgonHash(t *testing.T, password string) string {
 		t.Fatalf("hash password: %v", err)
 	}
 	return hash
+}
+
+// fixturePHC caches one low-cost Argon2id PHC per throwaway fixture password.
+// Fixture suites perform hundreds of real login verifications (permission matrix:
+// nine roles per fixture), where production m=64MiB,t=3,p=2 dominates runtime.
+// Verification still runs the real Argon2id path with parameters parsed from the PHC;
+// production ADR-017 parameters are asserted by test/seed against the real seed command.
+type fixturePHC struct {
+	once sync.Once
+	hash string
+	err  error
+}
+
+var fixturePHCs sync.Map // password -> *fixturePHC
+
+func cheapFixtureHash(t *testing.T, password string) string {
+	t.Helper()
+	actual, _ := fixturePHCs.LoadOrStore(password, &fixturePHC{})
+	entry := actual.(*fixturePHC)
+	entry.once.Do(func() {
+		entry.hash, entry.err = argon2id.CreateHash(password, &argon2id.Params{
+			Memory: 8 * 1024, Iterations: 1, Parallelism: 1, SaltLength: 16, KeyLength: 32,
+		})
+	})
+	if entry.err != nil {
+		t.Fatalf("hash fixture password: %v", entry.err)
+	}
+	return entry.hash
 }
 
 // loginStatus performs a login and returns the status code (no assertions).

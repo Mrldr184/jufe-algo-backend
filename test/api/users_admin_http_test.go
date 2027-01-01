@@ -28,7 +28,7 @@ const (
 // forced-change gateway does not intercept) and returns its id.
 func seedLoginUser(t *testing.T, dsn, username, name, role, status string, studentID *string) string {
 	t.Helper()
-	hash := computeArgonHash(t, seedUserPassword)
+	hash := cheapFixtureHash(t, seedUserPassword)
 	conn := testutil.Connect(t, dsn)
 	var id string
 	if err := conn.QueryRow(context.Background(), `

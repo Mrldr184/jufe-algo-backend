@@ -219,11 +219,11 @@ golden 中的 `my_rank` 是按上述调用者身份与 fixture 手算补的，�
 - achievements_rules.json：48 条规则 × 正/反/±1 共 103 例，直接喂 achievement.Signals，
   期望 unlocked/progress 手算自附录 G 阈值（例如 rush-wa 9→false/9、10→true/10；
   amnesia 10→false/10、11→true/11；team 规则恰好 70%）。
-- achievements_signals.json：真实 PG 历史 → Signals 的部分期望（只列已核对字段）。
+- achievements_signals.json：真实 PG 历史 → Signals 的全量期望（原部分期望已收口）。
   sig-a 的 adversarial 历史覆盖：周/日/时区边界、5m/1h/30m 滑窗、WA→AC 120 天、
   7 天 AC/30 天提交/3×20 提交、fishing month、100 次凌晨提交、25 AC 单日。
-  knownGaps 记录旧实现填不出的字段（SubmitAt4、TotalCE、WRONG_ANSWER 未归一、
-  totalWA/totalCE 未累计等）；修复后由 internal/ojdata/app/w3_signals_fix_integration_test.go
+  旧实现缺陷（SubmitAt4、TotalCE、WRONG_ANSWER 未归一、totalWA/totalCE 未累计等）
+  已修复，原 knownGaps 已并入 expect 并在 internal/ojdata/app/w3b07_achievement_golden_test.go
   逐字段断言（不再 skip），缺陷背景见 .tmp/w3/GOLDEN-REPORT.md。逐值推导：
   SubmitAt4=true（2026-11-01 04:30 有一条提交，G#14 只要求 04:00–05:00 有提交）；
   TotalCE=10（2026-11-21 的 10 条 COMPILE_ERROR）；MaxWAIn5m=15（11-04 的 15 连败在 5 分钟内）；

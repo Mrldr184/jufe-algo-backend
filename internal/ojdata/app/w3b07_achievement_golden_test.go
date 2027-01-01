@@ -140,14 +140,9 @@ func TestW3b07AchievementRuleMatrix(t *testing.T) {
 // --- 2. signals from a real database ---------------------------------------
 
 type goldenSignalsUser struct {
-	ID        string         `json:"id"`
-	Name      string         `json:"name"`
-	Expect    map[string]any `json:"expect"`
-	KnownGaps []struct {
-		Field    string `json:"field"`
-		Expected any    `json:"expected"`
-		Defect   string `json:"defect"`
-	} `json:"knownGaps"`
+	ID     string         `json:"id"`
+	Name   string         `json:"name"`
+	Expect map[string]any `json:"expect"`
 }
 
 type goldenSignalsFile struct {
@@ -201,12 +196,6 @@ func TestW3b07SignalsFromDatabase(t *testing.T) {
 		t.Run(want.Name, func(t *testing.T) {
 			for field, value := range want.Expect {
 				assertSignalField(t, got, field, value)
-			}
-			for _, gap := range want.KnownGaps {
-				gap := gap
-				t.Run("known-gap-"+gap.Field, func(t *testing.T) {
-					t.Skipf("spec expects %v but Signals never fills %s: %s", gap.Expected, gap.Field, gap.Defect)
-				})
 			}
 		})
 	}

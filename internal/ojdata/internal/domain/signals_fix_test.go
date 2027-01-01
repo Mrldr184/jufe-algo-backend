@@ -98,7 +98,7 @@ func TestFixSignalsNormalizeStoredVerdicts(t *testing.T) {
 
 	// The WA/CE-gated badges reachable from this history must unlock now. #18 stays
 	// locked (only 11 non-AC in a row, threshold 15); #28/#35/#36 are covered by the
-	// database golden test (achievements_signals.json knownGaps).
+	// database golden test (achievements_signals.json).
 	for _, key := range []string{
 		"wa-until-dawn", "penalty-sitter", "rush-wa", "compiler-victim",
 		"hands-off", "last-stand",

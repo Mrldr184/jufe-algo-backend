@@ -2,16 +2,18 @@
 #
 # 门禁（job 名 secrets/backend/docs 是 required checks，定死后不要改）：
 #   secrets : gitleaks 全历史密钥扫描
-#   backend : Go 1.27.5 → build / vet / go mod tidy -diff / go mod verify / go test -race
-#             → 架构边界（check-arch）→ OpenAPI lint → 错误码 → 生成物确定性 + 已提交
-#             → oasdiff 破坏性变更（仅 PR，基线 = PR 目标分支）
-#   docs    : shellcheck（deploy + .github/scripts）+ 文档防回潮
+#   backend : Go 1.27.5 → build / vet（含 integration tag）/ go mod tidy -diff / go mod verify
+#             → go test -race（arch/hygiene 由 check-arch 单独跑一次）→ 架构边界（check-arch）
+#             → 集成包清单校验 → OpenAPI lint → 错误码 → 生成物确定性 + 已提交
+#             → oasdiff 破坏性变更（仅 PR / dispatch 指定 base，基线 = PR 目标分支）
+#   docs    : shellcheck（deploy + .github/scripts + 集成包校验/本地门禁脚本）+ 文档防回潮
 #   vuln    : govulncheck（漏洞扫描；原 nightly 专属，现 push / PR 都跑）
-#   integration : 服务容器 PG16 上的 L3/L5 串行集成测试（原 nightly 专属，现 push / PR 都跑）
+#   integration : 3 分片真 PG16 串行集成矩阵（integration-shard）+ 同名聚合门禁 job
+#             （required check 名保持 integration；原 nightly 专属，现 push / PR 都跑）
 #
-# 分支模型（GitHub Flow）：main 是发布分支，开发在短命分支 dev/<主题> 上，PR（squash）合回 main；
-# 所以 push / PR 门禁覆盖 main 与 dev/**。nightly 的 schedule 只认默认分支（main），
-# vuln / integration 同时前移到这里（push 与 PR 都跑，见文件末尾），两处同源。
+# 分支模型（GitHub Flow）：main 是发布分支，开发在短命分支 dev/<主题> 上，PR（squash）合回 main。
+# push 只监听 main；dev/** 由 pull_request 触发一次，避免同一次推送 push + PR 双跑。
+# nightly 的 schedule 只认默认分支（main），vuln / integration 与这里同源。
 # 注意：vuln / integration 目前**还不是** required checks，需要在仓库分支保护里逐项勾选后才真正拦合并
 # （secrets/backend/docs 三个必须保持原名）。
 #
@@ -22,9 +24,9 @@
 name: Backend CI
 
 on:
-  # GitHub Flow：push 跑 main 与 dev/*（特性分支上的提交也必须过门禁）；PR 目标同为 main / dev/*。
+  # GitHub Flow：push 只跑 main；dev/* 由同分支 PR 触发一次（避免 push+PR 双跑）。
   push:
-    branches: [main, "dev/**"]
+    branches: [main]
   pull_request:
     branches: [main, "dev/**"]
   workflow_dispatch:
@@ -95,6 +97,11 @@ jobs:
       - name: Run go vet
         run: go vet ./...
 
+      # 集成测试文件默认被 build tag 排除在本步之外；显式带 tag 编译一遍，防止
+      # 批量改注释/签名后 PR 档全绿、集成任务才红。
+      - name: Run go vet (integration tagged)
+        run: go vet -tags=integration ./...
+
       # 依赖漂移门禁：go.mod / go.sum 必须与源码的真实 import 口径一致。
       # 有漂移时 -diff 只把差异打到 stdout 并以非 0 退出（不改写文件），因此不会「顺手改绿」；
       # 修复方式固定为本地跑 go mod tidy 后提交 go.mod / go.sum（禁止手改）。
@@ -107,8 +114,13 @@ jobs:
         run: go mod verify
 
       # 《测试怎么做》 PR-backend 要求 -race；显式写在 CI，不改 Makefile。
+      # arch/hygiene 是纯 AST 静态门禁，由下一步 check-arch.sh 跑一次；这里排除它们，
+      # 避免同一组门禁在 -race 与 check-arch 中重复执行（两者都必须绿）。
       - name: Run tests (race)
-        run: go test -race ./...
+        run: |
+          set -euo pipefail
+          packages=$(go list ./... | grep -vE '/test/(arch|hygiene)$')
+          go test -race $packages
 
       # ── W1-B22/B28 架构门禁（与 W0-17 契约门禁互不重叠）────────────────────
       # G1 sqlc 分域 schema 列表（含 I-65 的 migrations/ 绕过路径）
@@ -119,19 +131,64 @@ jobs:
       - name: Architecture gates (W1-B22/B28)
         run: bash scripts/check-arch.sh
 
+      # 集成包清单必须覆盖全部真 PG/集成测试包：漏列会让集成任务静默少跑一段。
+      - name: Check integration package inventory
+        run: bash scripts/check-integration-packages.sh
+
       # ── W0-17 契约/生成物门禁 ──────────────────────────────────────────────
-      # 工具必须精确版本（《版本与工具链》 禁止 latest）：go install @<version> +
-      # npx <pkg>@<version> 保证本机/CI 一致。sqlc v1.30.0 / oapi-codegen v2.9.0 /
-      # oasdiff v1.39.0 已实测；Redocly 2.87.0 由 workflow env REDOCLY_CLI 单点固定。
-      - name: Install pinned codegen tools
+      # 工具必须精确版本（《版本与工具链》 禁止 latest）：优先命中 ~/go/bin 缓存，
+      # cache miss 才 go install；无论是否命中都校验版本。sqlc v1.30.0 /
+      # oapi-codegen v2.9.0 / oasdiff v1.39.0 已实测；Redocly 2.87.0 由 workflow env 固定。
+      - name: Cache pinned codegen tools (sqlc, oapi-codegen)
+        id: codegen-tools
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/bin/sqlc
+            ~/go/bin/oapi-codegen
+          key: ${{ runner.os }}-go-tools-sqlc-v1.30.0-oapi-v2.9.0
+
+      - name: Install pinned codegen tools (cache miss)
+        if: steps.codegen-tools.outputs.cache-hit != 'true'
         run: |
           go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.30.0
           go install github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.9.0
-          go install github.com/oasdiff/oasdiff@v1.39.0
-          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-          sqlc version
-          oapi-codegen --version | tail -1
-          oasdiff --version
+
+      # oasdiff 只在 PR 或 workflow_dispatch 显式给 base_ref 时用；main push 不安装不校验。
+      - name: Cache pinned oasdiff (PR / dispatch base only)
+        id: oasdiff-tool
+        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.base_ref != '')
+        uses: actions/cache@v4
+        with:
+          path: ~/go/bin/oasdiff
+          key: ${{ runner.os }}-go-tools-oasdiff-v1.39.0
+
+      - name: Install pinned oasdiff (cache miss, PR / dispatch base only)
+        if: (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.base_ref != '')) && steps.oasdiff-tool.outputs.cache-hit != 'true'
+        run: go install github.com/oasdiff/oasdiff@v1.39.0
+
+      - name: Verify pinned codegen tool versions
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_BASE_REF: ${{ inputs.base_ref }}
+        run: |
+          set -euo pipefail
+          go_bin="$(go env GOPATH)/bin"
+          echo "$go_bin" >> "$GITHUB_PATH"
+          export PATH="$go_bin:$PATH"
+          check_version() {
+            local label="$1" want="$2" got="$3"
+            if ! printf '%s\n' "$got" | grep -Eq "(^|[^0-9A-Za-z.])${want}([^0-9A-Za-z.]|$)"; then
+              echo "$label version = '$got', want $want" >&2
+              exit 1
+            fi
+            echo "$label: $got"
+          }
+          check_version sqlc v1.30.0 "$(sqlc version)"
+          check_version oapi-codegen v2.9.0 "$(oapi-codegen --version | tail -1)"
+          if [ "$EVENT_NAME" = "pull_request" ] || { [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "$INPUT_BASE_REF" ]; }; then
+            check_version oasdiff 1.39.0 "$(oasdiff --version)"
+          fi
 
       # OpenAPI 契约 lint：**三份都 lint**。public/private 才是 oapi-codegen 的生成入口，
       # 只 lint root 会漏掉生成入口本身的结构错误（W0 期间踩过）。
@@ -238,13 +295,18 @@ jobs:
       - name: Run govulncheck
         run: govulncheck ./...
 
-  # L3/L5 集成测试：PR 档原设计不跑 DB，但 nightly 从未运行 = 集成测试在 CI 里从未执行过。
-  # 测试自己在维护库上 CREATE/DROP algo_test_* 库，必须 -p 1 串行；DSN 只指向本次 service
-  # 容器（postgres/postgres 的维护库 postgres），绝不能指向生产 / 共享库。
-  integration:
-    name: integration
+  # L3/L5 集成测试：只跑真 PG/集成包（清单在 scripts/integration-packages.txt），
+  # 不再用 `./...` 重跑几十个纯单测包。每个分片各带独立 PG service，仍 -p 1 串行。
+  # DSN 只指向本次 service 容器（postgres/postgres 的维护库 postgres），绝不能指向
+  # 生产 / 共享库。对外 required check 名保持 `integration`（聚合 job）。
+  integration-shard:
+    name: integration-shard (${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [api, web, internal]
     services:
       postgres:
         image: postgres:16-alpine
@@ -254,9 +316,8 @@ jobs:
           POSTGRES_DB: postgres
         ports:
           - 5432:5432
-        # health-cmd 在 **容器内** 执行（postgres 镜像自带 pg_isready），与 runner 上有没有
-        # 客户端无关；带重试与启动宽限，避免「容器还没能接受连接就开始跑」。
-        # 写法与 nightly.yml 逐字一致（health cmd 的引号在 YAML 折叠块里原样传给 docker）。
+        # health-cmd 在 **容器内** 执行（postgres 镜像自带 pg_isready），带重试与启动宽限；
+        # 写法与 nightly.yml 逐字一致。
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s
@@ -275,7 +336,6 @@ jobs:
 
       # runner 镜像不保证带 pg_isready（现为 Ubuntu 26.04/resolute，仓库无 postgresql-client-16）：
       # deploy-drill.yml 的两个 job 同样先 apt 装 postgresql-client 再等库。
-      # 不装就会在下一步 command not found —— 门禁变红是真的红，但看不到任何集成测试结果。
       - name: Install PostgreSQL client
         run: |
           set -euo pipefail
@@ -297,14 +357,32 @@ jobs:
           exit 1
 
       # -p 1：集成测试共用一个实例、各自 CREATE/DROP 数据库，必须串行（《测试怎么做》）。
-      # ./... 全量跑，不按包排除：test/perfseed 是「性能基线」种子器而非 L3 正确性门禁，
-      # 它现在自己判断 DSN —— 不是 127.0.0.1:15433/algo 演练库时**显式 skip 并打印原因**
-      # （见 test/perfseed/seed_integration_test.go），所以这里的 5432/postgres 不会把它跑红。
-      # -race：PR 档的规则本来就是 go test -race ./...，但此前只有 backend job 吃到；DB 路径
-      # （pgx / 仓储 / River 接线）只在 integration 跑，不开 -race 就永远查不到那里的竞争。
-      # 实测 5m57s → 10m38s（空载）／12m38s（同轮有并发流水线），零竞争报告，25 分钟上限内。
-      - name: Run integration tests (serial, race)
-        run: go test -race -p 1 -tags=integration ./... -count=1
+      # 分片包列表由 scripts/integration-packages.txt 单点维护（校验脚本防漏列）。
+      - name: Run integration tests (shard, serial, race)
+        run: |
+          set -euo pipefail
+          packages="$(bash scripts/check-integration-packages.sh --list "${{ matrix.shard }}")"
+          echo "packages: $packages"
+          go test -race -p 1 -tags=integration -count=1 $packages
+
+  # 聚合门禁：矩阵任一失败/取消即红；保持 required check 名 `integration` 不变。
+  integration:
+    name: integration
+    needs: integration-shard
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every integration shard to succeed
+        env:
+          SHARD_RESULT: ${{ needs.integration-shard.result }}
+        run: |
+          set -euo pipefail
+          if [ "$SHARD_RESULT" != "success" ]; then
+            echo "integration-shard matrix result = ${SHARD_RESULT}, want success" >&2
+            exit 1
+          fi
+          echo "all integration shards succeeded"
 
   docs:
     name: docs
@@ -317,12 +395,14 @@ jobs:
       - name: Install shellcheck
         run: sudo apt-get update && sudo apt-get install -y shellcheck
 
-      # deploy 脚本 + 仓库级 CI 脚本都过 shellcheck（check-docs.sh 不再被漏检）。
+      # deploy 脚本 + 仓库级 CI 脚本 + 集成包清单校验/本地门禁脚本都过 shellcheck
+      # （check-docs.sh 不再被漏检；其余历史 scripts/*.sh 暂有既有风格告警，未纳入本步）。
       - name: Lint shell scripts
         run: |
           set -euo pipefail
           shellcheck -x -P deploy/scripts deploy/scripts/*.sh
           shellcheck -x .github/scripts/*.sh
+          shellcheck -x scripts/check-integration-packages.sh scripts/ci-local.sh
 
       # 文档防回潮门禁：README / AGENTS / DEPLOYMENT / deploy/*.md 的禁词、代码块语言、
       # 相对链接校验；docs/ 受控副本存在时一并扫（两仓同源脚本，core 段哈希自校验）。
