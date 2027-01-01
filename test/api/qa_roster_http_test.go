@@ -19,7 +19,7 @@ import (
 )
 
 // qaRosterUpload sends a roster import with an explicit source field.
-func (f *w4PermFixture) qaRosterUpload(t *testing.T, key, kind, source, fileName string, data []byte) (*http.Response, []byte) {
+func (f *permFixture) qaRosterUpload(t *testing.T, key, kind, source, fileName string, data []byte) (*http.Response, []byte) {
 	t.Helper()
 	var buf bytes.Buffer
 	writer := multipart.NewWriter(&buf)
@@ -48,7 +48,7 @@ func (f *w4PermFixture) qaRosterUpload(t *testing.T, key, kind, source, fileName
 }
 
 // qaRosterUploadWithoutFile sends a multipart body with only the kind field.
-func (f *w4PermFixture) qaRosterUploadWithoutFile(t *testing.T, key, kind string) (*http.Response, []byte) {
+func (f *permFixture) qaRosterUploadWithoutFile(t *testing.T, key, kind string) (*http.Response, []byte) {
 	t.Helper()
 	var buf bytes.Buffer
 	writer := multipart.NewWriter(&buf)
@@ -61,7 +61,7 @@ func (f *w4PermFixture) qaRosterUploadWithoutFile(t *testing.T, key, kind string
 	return f.doMultipartAs(t, key, http.MethodPost, "/api/roster-imports", buf.Bytes(), writer.FormDataContentType())
 }
 
-func (f *w4PermFixture) qaFailedLogCount(t *testing.T) int {
+func (f *permFixture) qaFailedLogCount(t *testing.T) int {
 	t.Helper()
 	var n int
 	if err := f.conn.QueryRow(context.Background(),
@@ -71,7 +71,7 @@ func (f *w4PermFixture) qaFailedLogCount(t *testing.T) int {
 	return n
 }
 
-func (f *w4PermFixture) qaStudentCount(t *testing.T) int {
+func (f *permFixture) qaStudentCount(t *testing.T) int {
 	t.Helper()
 	var n int
 	if err := f.conn.QueryRow(context.Background(), "SELECT count(*) FROM org.students").Scan(&n); err != nil {
@@ -116,12 +116,12 @@ func qaAdminCSV(rows ...string) []byte {
 	return []byte(body)
 }
 
-func TestQARosterHTTPContract(t *testing.T) {
-	f := newW4PermFixture(t)
+func TestRosterHTTPContract(t *testing.T) {
+	f := newPermFixture(t)
 
 	good := qaAdminCSV("2205900001,甲,信息,计科,QA-HTTP-A", "2205900002,乙,信息,计科,QA-HTTP-A")
 	resp, payload := f.qaRosterUpload(t, "admin", "ADMIN", "", "qa-http-good.csv", good)
-	requireW4Status(t, resp, payload, http.StatusCreated)
+	requireStatus(t, resp, payload, http.StatusCreated)
 	var created struct {
 		ID           string `json:"id"`
 		Kind         string `json:"kind"`
@@ -143,13 +143,11 @@ func TestQARosterHTTPContract(t *testing.T) {
 	if loc := resp.Header.Get("Location"); loc != "" {
 		t.Fatalf("roster import 201 must not carry Location: %q", loc)
 	}
-	if got := f.qaStudentCount(t); got != 2 {
-		t.Fatalf("students = %d, want 2", got)
-	}
+	requireCount(t, "students", f.qaStudentCount(t), 2)
 
 	// 同一文件重复导入：幂等，不 409。
 	resp, payload = f.qaRosterUpload(t, "admin", "ADMIN", "", "qa-http-good.csv", good)
-	requireW4Status(t, resp, payload, http.StatusCreated)
+	requireStatus(t, resp, payload, http.StatusCreated)
 	var again struct {
 		Inserted  int `json:"inserted_rows"`
 		Updated   int `json:"updated_rows"`
@@ -162,56 +160,46 @@ func TestQARosterHTTPContract(t *testing.T) {
 		t.Fatalf("repeat import = %+v, want 0/0/2", again)
 	}
 
-	// 422：文件内重复学号，detail 含文件名+行号，留 FAILED 日志，学生不半写。
-	failedBefore := f.qaFailedLogCount(t)
+	// 导入失败边界：422 重复学号（留 FAILED 日志）、415/413/缺 file（不写日志）、0 字节（留日志）。
 	dup := qaAdminCSV("2205900003,丙,信息,计科,QA-HTTP-A", "2205900003,丁,信息,计科,QA-HTTP-A")
-	resp, payload = f.qaRosterUpload(t, "admin", "ADMIN", "", "qa-http-dup.csv", dup)
-	requireW4Problem(t, resp, payload, http.StatusUnprocessableEntity, "UNPROCESSABLE")
-	if !strings.Contains(string(payload), "qa-http-dup.csv") || !strings.Contains(string(payload), "第 3 行") {
-		t.Fatalf("422 body must carry file+row: %s", payload)
+	for _, tc := range []struct {
+		name     string
+		upload   func() (*http.Response, []byte)
+		status   int
+		code     string
+		logDelta int
+		contains []string
+	}{
+		{"duplicate student", func() (*http.Response, []byte) {
+			return f.qaRosterUpload(t, "admin", "ADMIN", "", "qa-http-dup.csv", dup)
+		}, http.StatusUnprocessableEntity, "UNPROCESSABLE", 1, []string{"qa-http-dup.csv", "第 3 行"}},
+		{"unsupported extension", func() (*http.Response, []byte) {
+			return f.qaRosterUpload(t, "admin", "ADMIN", "", "qa-http.txt", []byte("学号,姓名,班级\n2205900009,戊,QA-HTTP-A\n"))
+		}, http.StatusUnsupportedMediaType, "UNSUPPORTED_MEDIA_TYPE", 0, nil},
+		{"too large", func() (*http.Response, []byte) {
+			return f.qaRosterUpload(t, "admin", "ADMIN", "", "qa-http-big.csv", bytes.Repeat([]byte("x"), 5*1024*1024+1))
+		}, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", 0, nil},
+		{"empty file", func() (*http.Response, []byte) {
+			return f.qaRosterUpload(t, "admin", "ADMIN", "", "qa-http-empty.csv", nil)
+		}, http.StatusBadRequest, "INVALID_ARGUMENT", 1, nil},
+		{"missing file field", func() (*http.Response, []byte) {
+			return f.qaRosterUploadWithoutFile(t, "admin", "ADMIN")
+		}, http.StatusBadRequest, "INVALID_ARGUMENT", 0, nil},
+	} {
+		failedBefore := f.qaFailedLogCount(t)
+		resp, payload := tc.upload()
+		requireProblem(t, resp, payload, tc.status, tc.code)
+		for _, want := range tc.contains {
+			if !strings.Contains(string(payload), want) {
+				t.Fatalf("%s: 422 body must carry %q: %s", tc.name, want, payload)
+			}
+		}
+		requireCount(t, tc.name+" FAILED logs", f.qaFailedLogCount(t)-failedBefore, tc.logDelta)
 	}
-	if got := f.qaFailedLogCount(t); got != failedBefore+1 {
-		t.Fatalf("FAILED logs = %d, want %d", got, failedBefore+1)
-	}
-	if got := f.qaStudentCount(t); got != 2 {
-		t.Fatalf("students after rejected import = %d, want 2 (no partial write)", got)
-	}
-
-	// 415：扩展名不支持 → 不写 FAILED 日志（失败日志边界）。
-	failedBefore = f.qaFailedLogCount(t)
-	resp, payload = f.qaRosterUpload(t, "admin", "ADMIN", "", "qa-http.txt", []byte("学号,姓名,班级\n2205900009,戊,QA-HTTP-A\n"))
-	requireW4Problem(t, resp, payload, http.StatusUnsupportedMediaType, "UNSUPPORTED_MEDIA_TYPE")
-	if got := f.qaFailedLogCount(t); got != failedBefore {
-		t.Fatalf("415 must not write a FAILED log; logs = %d want %d", got, failedBefore)
-	}
-
-	// 413：>5MiB → 不写 FAILED 日志（失败日志边界）。
-	failedBefore = f.qaFailedLogCount(t)
-	resp, payload = f.qaRosterUpload(t, "admin", "ADMIN", "", "qa-http-big.csv", bytes.Repeat([]byte("x"), 5*1024*1024+1))
-	requireW4Problem(t, resp, payload, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE")
-	if got := f.qaFailedLogCount(t); got != failedBefore {
-		t.Fatalf("413 must not write a FAILED log; logs = %d want %d", got, failedBefore)
-	}
-
-	// 0 字节文件：400 + FAILED 日志（失败日志边界）。
-	failedBefore = f.qaFailedLogCount(t)
-	resp, payload = f.qaRosterUpload(t, "admin", "ADMIN", "", "qa-http-empty.csv", nil)
-	requireW4Problem(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT")
-	if got := f.qaFailedLogCount(t); got != failedBefore+1 {
-		t.Fatalf("empty upload FAILED logs = %d, want %d", got, failedBefore+1)
-	}
-
-	// 缺 file 字段：400，不写 FAILED 日志（失败日志边界）。
-	failedBefore = f.qaFailedLogCount(t)
-	resp, payload = f.qaRosterUploadWithoutFile(t, "admin", "ADMIN")
-	requireW4Problem(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT")
-	if got := f.qaFailedLogCount(t); got != failedBefore {
-		t.Fatalf("missing-file request must not write a FAILED log; logs = %d want %d", got, failedBefore)
-	}
+	requireCount(t, "students after rejected imports", f.qaStudentCount(t), 2)
 
 	// 列表：游标页对象六字段、无 total；kind/status 过滤；非法 limit/cursor 400。
-	resp, payload = f.doAs(t, "admin", http.MethodGet, "/api/roster-imports?kind=ADMIN&limit=2", nil)
-	requireW4Status(t, resp, payload, http.StatusOK)
+	_, payload = f.call(t, "admin", http.MethodGet, "/api/roster-imports?kind=ADMIN&limit=2", nil, http.StatusOK, "")
 	var page map[string]json.RawMessage
 	if err := json.Unmarshal(payload, &page); err != nil {
 		t.Fatalf("decode page: %v (%s)", err, payload)
@@ -224,8 +212,7 @@ func TestQARosterHTTPContract(t *testing.T) {
 	if _, ok := page["total"]; ok {
 		t.Fatalf("page must not expose total: %s", payload)
 	}
-	resp, payload = f.doAs(t, "admin", http.MethodGet, "/api/roster-imports?status=FAILED&limit=100", nil)
-	requireW4Status(t, resp, payload, http.StatusOK)
+	_, payload = f.call(t, "admin", http.MethodGet, "/api/roster-imports?status=FAILED&limit=100", nil, http.StatusOK, "")
 	var failedPage struct {
 		Items []struct {
 			Status string `json:"status"`
@@ -242,10 +229,8 @@ func TestQARosterHTTPContract(t *testing.T) {
 			t.Fatalf("status filter leaked %q", item.Status)
 		}
 	}
-	resp, payload = f.doAs(t, "admin", http.MethodGet, "/api/roster-imports?limit=101", nil)
-	requireW4Problem(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT")
-	resp, payload = f.doAs(t, "admin", http.MethodGet, "/api/roster-imports?cursor=not-base64", nil)
-	requireW4Problem(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT")
+	f.call(t, "admin", http.MethodGet, "/api/roster-imports?limit=101", nil, http.StatusBadRequest, "INVALID_ARGUMENT")
+	f.call(t, "admin", http.MethodGet, "/api/roster-imports?cursor=not-base64", nil, http.StatusBadRequest, "INVALID_ARGUMENT")
 
 	// 旧详情/提交接口返回 404/405 且为 problem+json。
 	for _, probe := range []struct{ method, path string }{
@@ -263,22 +248,21 @@ func TestQARosterHTTPContract(t *testing.T) {
 
 	// 权限：非管理员 403；无 CSRF 403；未登录 401。
 	resp, payload = f.qaRosterUpload(t, "assistant", "ADMIN", "", "qa-http-perm.csv", good)
-	requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
+	requireProblem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
 	resp, payload = f.doWithoutCSRF(t, "admin", http.MethodPost, "/api/classes", map[string]any{"type": "ADMIN", "name": "QA-NO-CSRF"})
-	requireW4Problem(t, resp, payload, http.StatusForbidden, "CSRF_FAILED")
-	resp, payload = f.doAnonymous(t, http.MethodGet, "/api/roster-imports", nil)
-	requireW4Problem(t, resp, payload, http.StatusUnauthorized, "UNAUTHENTICATED")
+	requireProblem(t, resp, payload, http.StatusForbidden, "CSRF_FAILED")
+	f.call(t, "", http.MethodGet, "/api/roster-imports", nil, http.StatusUnauthorized, "UNAUTHENTICATED")
 }
 
-func TestQAClaimHTTPContract(t *testing.T) {
-	f := newW4PermFixture(t)
+func TestClaimHTTPContract(t *testing.T) {
+	f := newPermFixture(t)
 	// 先由管理员导入一份名单，认领读取 org.students。
 	roster := qaAdminCSV(
 		"2205900001,甲,信息,计科,QA-CLAIM",
 		"2205900002,乙,信息,计科,QA-CLAIM",
 	)
 	resp, payload := f.qaRosterUpload(t, "admin", "ADMIN", "", "qa-claim.csv", roster)
-	requireW4Status(t, resp, payload, http.StatusCreated)
+	requireStatus(t, resp, payload, http.StatusCreated)
 
 	claim := func(studentID, name, username string) (*http.Response, []byte) {
 		return f.doAnonymous(t, http.MethodPost, "/api/auth/claim-registrations", map[string]any{
@@ -287,9 +271,9 @@ func TestQAClaimHTTPContract(t *testing.T) {
 	}
 
 	resp, payload = claim("2205900001", "甲", "qa_claim_ok")
-	requireW4Status(t, resp, payload, http.StatusCreated)
+	requireStatus(t, resp, payload, http.StatusCreated)
 	if loc := resp.Header.Get("Location"); loc != "" {
-		t.Fatalf("claim 201 must not carry Location (《接口怎么走》 exception): %q", loc)
+		t.Fatalf("claim 201 must not carry Location: %q", loc)
 	}
 	if cookies := resp.Header.Values("Set-Cookie"); len(cookies) != 0 {
 		t.Fatalf("claim must not create a session: %v", cookies)
@@ -306,24 +290,28 @@ func TestQAClaimHTTPContract(t *testing.T) {
 		t.Fatalf("claim body = %+v", createdUser)
 	}
 
-	resp, payload = claim("0256853", "甲", "qa_claim_seven")
-	requireW4Problem(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT")
-	resp, payload = claim("2205909999", "无名", "qa_claim_missing")
-	requireW4Problem(t, resp, payload, http.StatusNotFound, "NOT_FOUND")
-	resp, payload = claim("2205900001", "错名", "qa_claim_wrong")
-	requireW4Problem(t, resp, payload, http.StatusUnprocessableEntity, "UNPROCESSABLE")
-	resp, payload = claim("2205900001", "甲", "qa_claim_dup")
-	requireW4Problem(t, resp, payload, http.StatusConflict, "ALREADY_EXISTS")
-	resp, payload = claim("2205900002", "乙", "qa_claim_ok")
-	requireW4Problem(t, resp, payload, http.StatusConflict, "ALREADY_EXISTS")
+	for _, tc := range []struct {
+		name                       string
+		studentID, userName, login string
+		status                     int
+		code                       string
+	}{
+		{"short student id", "0256853", "甲", "qa_claim_seven", http.StatusBadRequest, "INVALID_ARGUMENT"},
+		{"missing roster student", "2205909999", "无名", "qa_claim_missing", http.StatusNotFound, "NOT_FOUND"},
+		{"wrong name", "2205900001", "错名", "qa_claim_wrong", http.StatusUnprocessableEntity, "UNPROCESSABLE"},
+		{"duplicate claim", "2205900001", "甲", "qa_claim_dup", http.StatusConflict, "ALREADY_EXISTS"},
+		{"duplicate username", "2205900002", "乙", "qa_claim_ok", http.StatusConflict, "ALREADY_EXISTS"},
+	} {
+		resp, payload := claim(tc.studentID, tc.userName, tc.login)
+		requireProblem(t, resp, payload, tc.status, tc.code)
+	}
 }
 
-func TestQAClassHTTPContract(t *testing.T) {
-	f := newW4PermFixture(t)
+func TestClassHTTPContract(t *testing.T) {
+	f := newPermFixture(t)
 
 	createClass := func(name, classType string) string {
-		resp, payload := f.doAs(t, "admin", http.MethodPost, "/api/classes", map[string]any{"type": classType, "name": name})
-		requireW4Status(t, resp, payload, http.StatusCreated)
+		_, payload := f.call(t, "admin", http.MethodPost, "/api/classes", map[string]any{"type": classType, "name": name}, http.StatusCreated, "")
 		var body struct {
 			ID string `json:"id"`
 		}
@@ -334,34 +322,26 @@ func TestQAClassHTTPContract(t *testing.T) {
 	}
 
 	classID := createClass("QA-HTTP-CLASS", "ADMIN")
-	resp, payload := f.doAs(t, "admin", http.MethodPost, "/api/classes", map[string]any{"type": "ADMIN", "name": "QA-HTTP-CLASS"})
-	requireW4Problem(t, resp, payload, http.StatusConflict, "ALREADY_EXISTS")
+	f.call(t, "admin", http.MethodPost, "/api/classes", map[string]any{"type": "ADMIN", "name": "QA-HTTP-CLASS"},
+		http.StatusConflict, "ALREADY_EXISTS")
 
 	// 归档：空班 204；重复归档幂等 204。
-	resp, payload = f.doAs(t, "admin", http.MethodDelete, "/api/classes/"+classID, nil)
-	requireW4Status(t, resp, payload, http.StatusNoContent)
-	resp, payload = f.doAs(t, "admin", http.MethodDelete, "/api/classes/"+classID, nil)
-	requireW4Status(t, resp, payload, http.StatusNoContent)
+	f.call(t, "admin", http.MethodDelete, "/api/classes/"+classID, nil, http.StatusNoContent, "")
+	f.call(t, "admin", http.MethodDelete, "/api/classes/"+classID, nil, http.StatusNoContent, "")
 	// 同名重建恢复同一个班（《班级与名单》）。
-	restored := createClass("QA-HTTP-CLASS", "ADMIN")
-	if restored != classID {
-		t.Fatalf("restored class id = %s, want the archived row %s", restored, classID)
-	}
+	requireText(t, "restored class id", createClass("QA-HTTP-CLASS", "ADMIN"), classID)
 
 	// 有未认领名单学生 → 归档 409 FAILED_PRECONDITION。
 	busy := createClass("QA-HTTP-BUSY", "ADMIN")
 	f.exec(t, "INSERT INTO org.students (student_id, name, admin_class_id) VALUES ('2205900009','学生',$1::uuid)", busy)
-	resp, payload = f.doAs(t, "admin", http.MethodDelete, "/api/classes/"+busy, nil)
-	requireW4Problem(t, resp, payload, http.StatusConflict, "FAILED_PRECONDITION")
+	f.call(t, "admin", http.MethodDelete, "/api/classes/"+busy, nil, http.StatusConflict, "FAILED_PRECONDITION")
 
 	// 合并：迁移 students，moved_members 只数 memberships；重复/类型不同 409 FAILED_PRECONDITION。
 	src := createClass("QA-HTTP-SRC", "ADMIN")
 	dst := createClass("QA-HTTP-DST", "ADMIN")
 	f.exec(t, "INSERT INTO org.students (student_id, name, admin_class_id) VALUES ('2205900010','学生2',$1::uuid)", src)
-	resp, payload = f.doAs(t, "admin", http.MethodPost, "/api/class-merges", map[string]any{
-		"source_class_id": src, "target_class_id": dst,
-	})
-	requireW4Status(t, resp, payload, http.StatusOK)
+	_, payload := f.call(t, "admin", http.MethodPost, "/api/class-merges",
+		map[string]any{"source_class_id": src, "target_class_id": dst}, http.StatusOK, "")
 	var merged struct {
 		MovedMembers int `json:"moved_members"`
 	}
@@ -373,22 +353,16 @@ func TestQAClassHTTPContract(t *testing.T) {
 		"SELECT admin_class_id::text FROM org.students WHERE student_id='2205900010'").Scan(&movedClass); err != nil {
 		t.Fatalf("read merged student: %v", err)
 	}
-	if movedClass != dst {
-		t.Fatalf("student class = %s, want target %s", movedClass, dst)
-	}
-	resp, payload = f.doAs(t, "admin", http.MethodPost, "/api/class-merges", map[string]any{
-		"source_class_id": src, "target_class_id": dst,
-	})
-	requireW4Problem(t, resp, payload, http.StatusConflict, "FAILED_PRECONDITION")
+	requireText(t, "student class after merge", movedClass, dst)
+	f.call(t, "admin", http.MethodPost, "/api/class-merges",
+		map[string]any{"source_class_id": src, "target_class_id": dst}, http.StatusConflict, "FAILED_PRECONDITION")
 	elective := createClass("QA-HTTP-ELECTIVE", "ELECTIVE")
-	resp, payload = f.doAs(t, "admin", http.MethodPost, "/api/class-merges", map[string]any{
-		"source_class_id": dst, "target_class_id": elective,
-	})
-	requireW4Problem(t, resp, payload, http.StatusConflict, "FAILED_PRECONDITION")
+	f.call(t, "admin", http.MethodPost, "/api/class-merges",
+		map[string]any{"source_class_id": dst, "target_class_id": elective}, http.StatusConflict, "FAILED_PRECONDITION")
 }
 
-func TestQARosterJWCImportHTTP(t *testing.T) {
-	f := newW4PermFixture(t)
+func TestRosterJWCImportHTTP(t *testing.T) {
+	f := newPermFixture(t)
 	// JWC 走 source 字段；同一份 xlsx 内容由 parser 用例生成，这里用模板 xlsx 的表头
 	// 不足以证明来源选择，故上传一个同构的最小 xlsx。
 	xlsx := qaJWCWorkbook(t, [][]any{
@@ -396,7 +370,7 @@ func TestQARosterJWCImportHTTP(t *testing.T) {
 		{"0256853", "张三", "信息学院", "软件工程", "QA-JWC-261"},
 	})
 	resp, payload := f.qaRosterUpload(t, "admin", "ADMIN", "JWC", "qa-jwc.xlsx", xlsx)
-	requireW4Status(t, resp, payload, http.StatusCreated)
+	requireStatus(t, resp, payload, http.StatusCreated)
 	var body struct {
 		Source    string `json:"source"`
 		TotalRows int    `json:"total_rows"`
@@ -412,5 +386,5 @@ func TestQARosterJWCImportHTTP(t *testing.T) {
 	}
 	// csv+JWC → 415。
 	resp, payload = f.qaRosterUpload(t, "admin", "ADMIN", "JWC", "qa-jwc.csv", []byte("学号,姓名,班级\n0256853,张三,X\n"))
-	requireW4Problem(t, resp, payload, http.StatusUnsupportedMediaType, "UNSUPPORTED_MEDIA_TYPE")
+	requireProblem(t, resp, payload, http.StatusUnsupportedMediaType, "UNSUPPORTED_MEDIA_TYPE")
 }

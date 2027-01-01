@@ -19,7 +19,7 @@ import (
 
 func TestOJDListLimitBoundariesHTTP(t *testing.T) {
 	_ = testutil.RequirePostgres(t, "OJD 列表 limit 边界")
-	f := newW4PermFixture(t)
+	f := newPermFixture(t)
 	endpoints := []struct {
 		name string
 		path string
@@ -33,12 +33,10 @@ func TestOJDListLimitBoundariesHTTP(t *testing.T) {
 	for _, ep := range endpoints {
 		t.Run(ep.name, func(t *testing.T) {
 			for _, raw := range []string{"0", "-1", strconv.Itoa(ep.max + 1), "abc"} {
-				resp, payload := f.doAs(t, "leader", http.MethodGet, ep.path+"?limit="+raw, nil)
-				requireW4Problem(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT")
+				f.call(t, "leader", http.MethodGet, ep.path+"?limit="+raw, nil, http.StatusBadRequest, "INVALID_ARGUMENT")
 			}
 			for _, raw := range []string{"1", strconv.Itoa(ep.max)} {
-				resp, payload := f.doAs(t, "leader", http.MethodGet, ep.path+"?limit="+raw, nil)
-				requireW4Status(t, resp, payload, http.StatusOK)
+				f.call(t, "leader", http.MethodGet, ep.path+"?limit="+raw, nil, http.StatusOK, "")
 			}
 		})
 	}
@@ -46,7 +44,7 @@ func TestOJDListLimitBoundariesHTTP(t *testing.T) {
 
 func TestOJDPaginationHTTPNextURLs(t *testing.T) {
 	_ = testutil.RequirePostgres(t, "OJD 列表沿 next URL 翻页")
-	f := newW4PermFixture(t)
+	f := newPermFixture(t)
 	now := time.Now().UTC().Truncate(time.Second)
 	ids := make([]string, 0, 2)
 	for i := 0; i < 2; i++ {
@@ -62,8 +60,7 @@ func TestOJDPaginationHTTPNextURLs(t *testing.T) {
 	from := now.Add(-4 * time.Hour).Format(time.RFC3339)
 	to := now.Add(-time.Hour).Format(time.RFC3339)
 	query := url.Values{"from": {from}, "to": {to}, "limit": {"1"}}
-	firstResp, firstBody := f.doAs(t, "leader", http.MethodGet, "/api/contest-calendar?"+query.Encode(), nil)
-	requireW4Status(t, firstResp, firstBody, http.StatusOK)
+	_, firstBody := f.call(t, "leader", http.MethodGet, "/api/contest-calendar?"+query.Encode(), nil, http.StatusOK, "")
 	var first struct {
 		Items []struct {
 			ID string `json:"id"`
@@ -95,8 +92,7 @@ func TestOJDPaginationHTTPNextURLs(t *testing.T) {
 	if nextURL.Query().Get("cursor") == "" {
 		t.Fatalf("next has no cursor: %s", *first.Next)
 	}
-	secondResp, secondBody := f.doAs(t, "leader", http.MethodGet, *first.Next, nil)
-	requireW4Status(t, secondResp, secondBody, http.StatusOK)
+	_, secondBody := f.call(t, "leader", http.MethodGet, *first.Next, nil, http.StatusOK, "")
 	var second struct {
 		Items []struct {
 			ID string `json:"id"`

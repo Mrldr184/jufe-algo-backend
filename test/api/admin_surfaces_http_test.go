@@ -2,7 +2,7 @@ package api_test
 
 // GET /api/roster-templates；GET /api/export-jobs 列表。
 //
-// 真实二进制 + 真 PostgreSQL + 真 session/CSRF（复用 w4PermFixture）。
+// 真实二进制 + 真 PostgreSQL + 真 session/CSRF（复用 permFixture）。
 // 契约：private.yaml getRosterTemplate（200 xlsx / 400 / 401 / 403）与 getExportJobs
 // （本人、created_at DESC,id DESC 游标、limit 1..100、非法游标 400、非本人不可见）。
 // 《班级与名单》 #5/#6：模板列；《权限与可见性》 roster.write 仅 ADMIN。
@@ -22,14 +22,13 @@ import (
 	"jufe-algo/test/testutil"
 )
 
-// TestG06RosterTemplates covers ADMIN 200 / non-admin 403 (按契约).
-func TestG06RosterTemplates(t *testing.T) {
+// TestRosterTemplates covers ADMIN 200 / non-admin 403 (按契约).
+func TestRosterTemplates(t *testing.T) {
 	_ = testutil.RequirePostgres(t, "G-06 roster-templates")
-	f := newW4PermFixture(t)
+	f := newPermFixture(t)
 
 	// ADMIN 200：xlsx 字节非空、Content-Type 正确、RFC 6266 文件名两形式、列头齐全。
-	resp, payload := f.doAs(t, "admin", http.MethodGet, "/api/roster-templates?kind=ADMIN", nil)
-	requireW4Status(t, resp, payload, http.StatusOK)
+	resp, payload := f.call(t, "admin", http.MethodGet, "/api/roster-templates?kind=ADMIN", nil, http.StatusOK, "")
 	if ct := resp.Header.Get("Content-Type"); ct != "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" {
 		t.Errorf("Content-Type = %q, want the xlsx media type", ct)
 	}
@@ -42,15 +41,12 @@ func TestG06RosterTemplates(t *testing.T) {
 	}
 	requireXLSXContains(t, payload, []string{"学号", "姓名", "学院", "专业", "班级"})
 
-	resp, payload = f.doAs(t, "admin", http.MethodGet, "/api/roster-templates?kind=ELECTIVE", nil)
-	requireW4Status(t, resp, payload, http.StatusOK)
+	resp, payload = f.call(t, "admin", http.MethodGet, "/api/roster-templates?kind=ELECTIVE", nil, http.StatusOK, "")
 	requireXLSXContains(t, payload, []string{"学号", "姓名", "班级"})
 
 	// 非法 kind -> 400 INVALID_ARGUMENT；缺省 kind（required 参数）-> 400。
-	resp, payload = f.doAs(t, "admin", http.MethodGet, "/api/roster-templates?kind=STUDENT", nil)
-	requireW4Problem(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT")
-	resp, payload = f.doAs(t, "admin", http.MethodGet, "/api/roster-templates", nil)
-	requireW4Status(t, resp, payload, http.StatusBadRequest)
+	resp, payload = f.call(t, "admin", http.MethodGet, "/api/roster-templates?kind=STUDENT", nil, http.StatusBadRequest, "INVALID_ARGUMENT")
+	resp, payload = f.call(t, "admin", http.MethodGet, "/api/roster-templates", nil, http.StatusBadRequest, "")
 
 	// 非管理员（学生/助教/教师）403 PERMISSION_DENIED；匿名 401。
 	// 该端点当前未鉴权（be-sec 修复中）：失败时只打印截断 body，避免二进制刷屏。
@@ -58,8 +54,7 @@ func TestG06RosterTemplates(t *testing.T) {
 		resp, payload = f.doAs(t, role, http.MethodGet, "/api/roster-templates?kind=ADMIN", nil)
 		requireProblemTruncated(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
 	}
-	resp, payload = f.doAnonymous(t, http.MethodGet, "/api/roster-templates?kind=ADMIN", nil)
-	requireW4Problem(t, resp, payload, http.StatusUnauthorized, "UNAUTHENTICATED")
+	resp, payload = f.call(t, "", http.MethodGet, "/api/roster-templates?kind=ADMIN", nil, http.StatusUnauthorized, "UNAUTHENTICATED")
 }
 
 // requireProblemTruncated asserts status + problem code without dumping binary bodies.
@@ -124,7 +119,7 @@ type exportJobsPage struct {
 }
 
 // seedExportJobs inserts export job rows for the fixture users.
-func seedExportJobs(t *testing.T, f *w4PermFixture) {
+func seedExportJobs(t *testing.T, f *permFixture) {
 	t.Helper()
 	now := time.Now().UTC().Truncate(time.Second)
 	rows := []struct {
@@ -145,15 +140,14 @@ func seedExportJobs(t *testing.T, f *w4PermFixture) {
 	}
 }
 
-// TestG07ExportJobsList covers end to end.
-func TestG07ExportJobsList(t *testing.T) {
+// TestExportJobsList covers end to end.
+func TestExportJobsList(t *testing.T) {
 	_ = testutil.RequirePostgres(t, "G-07 export-jobs 列表")
-	f := newW4PermFixture(t)
+	f := newPermFixture(t)
 	seedExportJobs(t, f)
 
 	// 本人列表：只回本人 3 条，created_at DESC；不含 file_path/error_message。
-	resp, payload := f.doAs(t, "leader", http.MethodGet, "/api/export-jobs", nil)
-	requireW4Status(t, resp, payload, http.StatusOK)
+	_, payload := f.call(t, "leader", http.MethodGet, "/api/export-jobs", nil, http.StatusOK, "")
 	var page exportJobsPage
 	if err := json.Unmarshal(payload, &page); err != nil {
 		t.Fatalf("decode export jobs page: %v (%s)", err, payload)
@@ -185,8 +179,7 @@ func TestG07ExportJobsList(t *testing.T) {
 	}
 
 	// limit=2 -> 2 条 + next；沿 next 取第二页 1 条、不重复、next 为空。
-	resp, payload = f.doAs(t, "leader", http.MethodGet, "/api/export-jobs?limit=2", nil)
-	requireW4Status(t, resp, payload, http.StatusOK)
+	_, payload = f.call(t, "leader", http.MethodGet, "/api/export-jobs?limit=2", nil, http.StatusOK, "")
 	var firstPage exportJobsPage
 	if err := json.Unmarshal(payload, &firstPage); err != nil {
 		t.Fatalf("decode page1: %v", err)
@@ -194,8 +187,7 @@ func TestG07ExportJobsList(t *testing.T) {
 	if len(firstPage.Items) != 2 || firstPage.Next == nil {
 		t.Fatalf("page1 items/next = %d/%v, want 2/non-nil", len(firstPage.Items), firstPage.Next)
 	}
-	resp, payload = f.doAs(t, "leader", http.MethodGet, *firstPage.Next, nil)
-	requireW4Status(t, resp, payload, http.StatusOK)
+	_, payload = f.call(t, "leader", http.MethodGet, *firstPage.Next, nil, http.StatusOK, "")
 	var secondPage exportJobsPage
 	if err := json.Unmarshal(payload, &secondPage); err != nil {
 		t.Fatalf("decode page2: %v", err)
@@ -211,26 +203,19 @@ func TestG07ExportJobsList(t *testing.T) {
 	}
 
 	// limit 边界：1/100 合法；0 / 101 400 INVALID_ARGUMENT；非数字 400。
-	resp, payload = f.doAs(t, "leader", http.MethodGet, "/api/export-jobs?limit=1", nil)
-	requireW4Status(t, resp, payload, http.StatusOK)
-	resp, payload = f.doAs(t, "leader", http.MethodGet, "/api/export-jobs?limit=100", nil)
-	requireW4Status(t, resp, payload, http.StatusOK)
-	resp, payload = f.doAs(t, "leader", http.MethodGet, "/api/export-jobs?limit=0", nil)
-	requireW4Problem(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT")
-	resp, payload = f.doAs(t, "leader", http.MethodGet, "/api/export-jobs?limit=101", nil)
-	requireW4Problem(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT")
-	resp, payload = f.doAs(t, "leader", http.MethodGet, "/api/export-jobs?limit=abc", nil)
-	requireW4Status(t, resp, payload, http.StatusBadRequest)
+	_, payload = f.call(t, "leader", http.MethodGet, "/api/export-jobs?limit=1", nil, http.StatusOK, "")
+	_, payload = f.call(t, "leader", http.MethodGet, "/api/export-jobs?limit=100", nil, http.StatusOK, "")
+	_, payload = f.call(t, "leader", http.MethodGet, "/api/export-jobs?limit=0", nil, http.StatusBadRequest, "INVALID_ARGUMENT")
+	_, payload = f.call(t, "leader", http.MethodGet, "/api/export-jobs?limit=101", nil, http.StatusBadRequest, "INVALID_ARGUMENT")
+	_, payload = f.call(t, "leader", http.MethodGet, "/api/export-jobs?limit=abc", nil, http.StatusBadRequest, "")
 
 	// 非法游标 400 INVALID_ARGUMENT。
 	for _, bad := range []string{"not-a-cursor", "eyJ2IjoxfQ"} {
-		resp, payload = f.doAs(t, "leader", http.MethodGet, "/api/export-jobs?cursor="+bad, nil)
-		requireW4Problem(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT")
+		_, payload = f.call(t, "leader", http.MethodGet, "/api/export-jobs?cursor="+bad, nil, http.StatusBadRequest, "INVALID_ARGUMENT")
 	}
 
 	// 他人不可见：other 只看到自己的 1 条；admin（无作业）看到空页。
-	resp, payload = f.doAs(t, "other", http.MethodGet, "/api/export-jobs", nil)
-	requireW4Status(t, resp, payload, http.StatusOK)
+	_, payload = f.call(t, "other", http.MethodGet, "/api/export-jobs", nil, http.StatusOK, "")
 	var otherPage exportJobsPage
 	if err := json.Unmarshal(payload, &otherPage); err != nil {
 		t.Fatalf("decode other page: %v", err)
@@ -238,8 +223,7 @@ func TestG07ExportJobsList(t *testing.T) {
 	if len(otherPage.Items) != 1 || otherPage.Items[0]["status"] != "SUCCEEDED" {
 		t.Errorf("other items = %v, want only its own SUCCEEDED job", otherPage.Items)
 	}
-	resp, payload = f.doAs(t, "admin", http.MethodGet, "/api/export-jobs", nil)
-	requireW4Status(t, resp, payload, http.StatusOK)
+	_, payload = f.call(t, "admin", http.MethodGet, "/api/export-jobs", nil, http.StatusOK, "")
 	var emptyPage exportJobsPage
 	if err := json.Unmarshal(payload, &emptyPage); err != nil {
 		t.Fatalf("decode admin page: %v", err)
@@ -249,6 +233,5 @@ func TestG07ExportJobsList(t *testing.T) {
 	}
 
 	// 匿名 401。
-	resp, payload = f.doAnonymous(t, http.MethodGet, "/api/export-jobs", nil)
-	requireW4Problem(t, resp, payload, http.StatusUnauthorized, "UNAUTHENTICATED")
+	_, payload = f.call(t, "", http.MethodGet, "/api/export-jobs", nil, http.StatusUnauthorized, "UNAUTHENTICATED")
 }

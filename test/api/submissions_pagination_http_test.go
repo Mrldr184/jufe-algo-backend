@@ -17,9 +17,9 @@ import (
 	"jufe-algo/test/testutil"
 )
 
-func TestG04SubmissionsPaginationKeepsFilters(t *testing.T) {
+func TestSubmissionsPaginationKeepsFilters(t *testing.T) {
 	_ = testutil.RequirePostgres(t, "G-04 submissions 筛选分页")
-	f := newW4PermFixture(t)
+	f := newPermFixture(t)
 	now := time.Now().UTC().Truncate(time.Second)
 	from, to := now.Add(-4*time.Hour), now
 	insert := func(platform, verdict, contestID string, submittedAt time.Time) string {
@@ -51,8 +51,7 @@ func TestG04SubmissionsPaginationKeepsFilters(t *testing.T) {
 	seen := map[string]bool{}
 	pages := 0
 	for path != "" && pages < 10 {
-		resp, payload := f.doAs(t, "leader", http.MethodGet, path, nil)
-		requireW4Status(t, resp, payload, http.StatusOK)
+		_, payload := f.call(t, "leader", http.MethodGet, path, nil, http.StatusOK, "")
 		var page submissionsPage
 		if err := json.Unmarshal(payload, &page); err != nil {
 			t.Fatalf("decode submissions page: %v (%s)", err, payload)

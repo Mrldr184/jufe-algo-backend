@@ -60,14 +60,14 @@ func TestAuthSessionInvalidAfterUserDeleted(t *testing.T) {
 	testutil.RequirePostgres(t, "删号后旧会话 GET /api/auth/session")
 	st, dsn := startServer(t)
 
-	targetID := seedLoginUser(t, dsn, "w7_session_deleted", "删号学生", "STUDENT", "ACTIVE", nil)
-	client, _ := loginInto(t, st, "w7_session_deleted")
+	targetID := seedLoginUser(t, dsn, "session_deleted", "删号学生", "STUDENT", "ACTIVE", nil)
+	client, _ := loginInto(t, st, "session_deleted")
 	cookie := client.sessionCookie(t)
 
 	st.resetCookies(t)
 	adminCSRF := st.unlockAdmin(t)
 	resp, payload := st.do(t, http.MethodDelete, "/api/users/"+targetID, nil, adminCSRF)
-	requireW4Status(t, resp, payload, http.StatusNoContent)
+	requireStatus(t, resp, payload, http.StatusNoContent)
 
 	status, body := client.requestWithCookieBody(t, cookie, http.MethodGet, "/api/auth/session")
 	requireSessionInvalid(t, dsn, cookie, status, body)
@@ -77,7 +77,7 @@ func TestAuthSessionInvalidAfterUserDeleted(t *testing.T) {
 	status, body = client.requestWithCookieBody(t, cookie, http.MethodGet, "/api/auth/session")
 	requireSessionInvalid(t, dsn, cookie, status, body)
 	loginClient := freshClient(t, st)
-	loginStatus, loginBody := loginClient.loginStatus(t, "w7_session_deleted", w7t2Password)
+	loginStatus, loginBody := loginClient.loginStatus(t, "session_deleted", seedUserPassword)
 	if loginStatus != http.StatusUnauthorized {
 		t.Fatalf("deleted-account login = %d, want 401; body=%s", loginStatus, loginBody)
 	}

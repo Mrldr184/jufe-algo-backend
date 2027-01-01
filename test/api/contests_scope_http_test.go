@@ -33,10 +33,9 @@ type contestPageResponse struct {
 	Last  string            `json:"last"`
 }
 
-func fetchContestsPage(t *testing.T, f *w4PermFixture, key, path string) contestPageResponse {
+func fetchContestsPage(t *testing.T, f *permFixture, key, path string) contestPageResponse {
 	t.Helper()
-	resp, payload := f.doAs(t, key, http.MethodGet, path, nil)
-	requireW4Status(t, resp, payload, http.StatusOK)
+	_, payload := f.call(t, key, http.MethodGet, path, nil, http.StatusOK, "")
 	var page contestPageResponse
 	if err := json.Unmarshal(payload, &page); err != nil {
 		t.Fatalf("decode contests page %s: %v (%s)", path, err, payload)
@@ -87,7 +86,7 @@ func contestQueryURL(params map[string]string) string {
 
 func TestContestsScopeAndFiltersHTTP(t *testing.T) {
 	_ = testutil.RequirePostgres(t, "比赛全站列表与筛选 HTTP")
-	f := newW4PermFixture(t)
+	f := newPermFixture(t)
 	now := time.Now().UTC().Truncate(time.Second)
 	suffix := uuid.NewString()[:8]
 	const (
@@ -215,8 +214,7 @@ func TestContestsScopeAndFiltersHTTP(t *testing.T) {
 	}
 	tampered := *firstPage.Next
 	tampered = strings.Replace(tampered, "q=codeforces", "q=atcoder", 1)
-	resp, payload := f.doAs(t, "leader", http.MethodGet, tampered, nil)
-	requireW4Problem(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT")
+	f.call(t, "leader", http.MethodGet, tampered, nil, http.StatusBadRequest, "INVALID_ARGUMENT")
 
 	// 非法参数一律 400 INVALID_ARGUMENT。
 	badQueries := []string{
@@ -233,12 +231,10 @@ func TestContestsScopeAndFiltersHTTP(t *testing.T) {
 		contestQueryURL(map[string]string{"scope": "ALL", "limit": "abc"}),
 	}
 	for _, path := range badQueries {
-		resp, payload := f.doAs(t, "leader", http.MethodGet, path, nil)
-		requireW4Problem(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT")
+		f.call(t, "leader", http.MethodGet, path, nil, http.StatusBadRequest, "INVALID_ARGUMENT")
 	}
 	// 正常边界：1..100 都合法（100 为契约上限）。
 	boundary := fetchContestsPage(t, f, "leader", contestQueryURL(map[string]string{"scope": "ALL", "limit": "100"}))
 	requireContestNames(t, boundary, wantC0...)
-	resp, payload = f.doAnonymous(t, http.MethodGet, "/api/contests?scope=ALL", nil)
-	requireW4Problem(t, resp, payload, http.StatusUnauthorized, "UNAUTHENTICATED")
+	f.call(t, "", http.MethodGet, "/api/contests?scope=ALL", nil, http.StatusUnauthorized, "UNAUTHENTICATED")
 }

@@ -50,13 +50,13 @@ func TestClassMemberCountMatchesRoster(t *testing.T) {
 	ctx := context.Background()
 
 	// 空班：0 也必须出现在响应里（契约字段可选，但 0 的语义是「没有成员」）。
-	emptyID, emptyBody := createClass(t, st, adminCSRF, "ADMIN", "W7MC 空班")
+	emptyID, emptyBody := createClass(t, st, adminCSRF, "ADMIN", "成员数 空班")
 	if got, present := emptyBody["member_count"]; !present || got != float64(0) {
 		t.Fatalf("new empty class member_count = %v (present=%v), want 0 present", got, present)
 	}
 
-	adminID, _ := createClass(t, st, adminCSRF, "ADMIN", "W7MC 行政班")
-	electiveID, _ := createClass(t, st, adminCSRF, "ELECTIVE", "W7MC 选课班")
+	adminID, _ := createClass(t, st, adminCSRF, "ADMIN", "成员数 行政班")
+	electiveID, _ := createClass(t, st, adminCSRF, "ELECTIVE", "成员数 选课班")
 
 	// ADMIN 班两行名单：一行已认领（有 memberships 投影），一行未认领。
 	if _, err := conn.Exec(ctx,
@@ -64,7 +64,7 @@ func TestClassMemberCountMatchesRoster(t *testing.T) {
 		 ('2400000001', '已认领学生', $1::uuid), ('2400000002', '未认领学生', $1::uuid)`, adminID); err != nil {
 		t.Fatalf("seed admin roster: %v", err)
 	}
-	claimedUser := seedActiveUser(t, dsn, "w7mc_claimed")
+	claimedUser := seedActiveUser(t, dsn, "member_count_claimed")
 	if _, err := conn.Exec(ctx,
 		`INSERT INTO org.memberships (user_id, admin_class_id) VALUES ($1::uuid, $2::uuid)`, claimedUser, adminID); err != nil {
 		t.Fatalf("seed membership: %v", err)
@@ -111,7 +111,7 @@ func TestClassMemberCountMatchesRoster(t *testing.T) {
 
 	// PATCH 返回更新后的班级：改名不改成员数，不能回落成 0。
 	resp, payload := st.do(t, http.MethodPatch, "/api/classes/"+adminID,
-		map[string]any{"name": "W7MC 行政班改名"}, adminCSRF)
+		map[string]any{"name": "成员数 行政班改名"}, adminCSRF)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("patch class = %d, want 200; body=%s", resp.StatusCode, payload)
 	}

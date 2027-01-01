@@ -10,9 +10,9 @@ import (
 )
 
 func TestTaskCreatorNameHTTP(t *testing.T) {
-	f := newW4PermFixture(t)
-	items := []map[string]any{w4ProblemItem()}
-	targets := []map[string]any{w4ClassTarget(f.classA)}
+	f := newPermFixture(t)
+	items := []map[string]any{taskProblemItem()}
+	targets := []map[string]any{taskClassTarget(f.classA)}
 	taskID, _ := f.createTask(t, "teacher", "CreatorName-1", targets, items)
 
 	check := func(what string, raw []byte) map[string]any {
@@ -24,20 +24,18 @@ func TestTaskCreatorNameHTTP(t *testing.T) {
 		if task["creator_id"] != f.users.teacher {
 			t.Fatalf("%s: creator_id = %v, want %s", what, task["creator_id"], f.users.teacher)
 		}
-		if task["creator_name"] != "W4 教师" {
-			t.Fatalf("%s: creator_name = %v, want W4 教师", what, task["creator_name"])
+		if task["creator_name"] != "权限教师" {
+			t.Fatalf("%s: creator_name = %v, want 权限教师", what, task["creator_name"])
 		}
 		return task
 	}
 
 	// 详情
-	resp, payload := f.doAs(t, "teacher", http.MethodGet, "/api/tasks/"+taskID, nil)
-	requireW4Status(t, resp, payload, http.StatusOK)
+	resp, payload := f.call(t, "teacher", http.MethodGet, "/api/tasks/"+taskID, nil, http.StatusOK, "")
 	check("detail", payload)
 
 	// 列表
-	resp, payload = f.doAs(t, "teacher", http.MethodGet, "/api/tasks?limit=100", nil)
-	requireW4Status(t, resp, payload, http.StatusOK)
+	resp, payload = f.call(t, "teacher", http.MethodGet, "/api/tasks?limit=100", nil, http.StatusOK, "")
 	var list struct {
 		Items []map[string]any `json:"items"`
 	}
@@ -48,8 +46,8 @@ func TestTaskCreatorNameHTTP(t *testing.T) {
 	for _, item := range list.Items {
 		if item["id"] == taskID {
 			found = true
-			if item["creator_name"] != "W4 教师" {
-				t.Fatalf("list creator_name = %v, want W4 教师", item["creator_name"])
+			if item["creator_name"] != "权限教师" {
+				t.Fatalf("list creator_name = %v, want 权限教师", item["creator_name"])
 			}
 		}
 	}
@@ -62,7 +60,7 @@ func TestTaskCreatorNameHTTP(t *testing.T) {
 		"title": "CreatorName-2", "start_at": "2026-03-02T00:00:00Z", "due_at": "2026-03-09T00:00:00Z",
 		"targets": targets, "items": items,
 	})
-	requireW4Status(t, resp, payload, http.StatusCreated)
+	requireStatus(t, resp, payload, http.StatusCreated)
 	var updated struct {
 		Task           map[string]any `json:"task"`
 		ArchivedTaskID string         `json:"archived_task_id"`
@@ -70,8 +68,8 @@ func TestTaskCreatorNameHTTP(t *testing.T) {
 	if err := json.Unmarshal(payload, &updated); err != nil {
 		t.Fatalf("decode updated task: %v (%s)", err, payload)
 	}
-	if updated.Task["creator_name"] != "W4 教师" || updated.ArchivedTaskID != taskID {
-		t.Fatalf("updated task = %+v, want creator_name W4 教师 and archived_task_id %s", updated.Task, taskID)
+	if updated.Task["creator_name"] != "权限教师" || updated.ArchivedTaskID != taskID {
+		t.Fatalf("updated task = %+v, want creator_name 权限教师 and archived_task_id %s", updated.Task, taskID)
 	}
 	newTaskID, _ := updated.Task["id"].(string)
 	if newTaskID == "" {
@@ -79,10 +77,8 @@ func TestTaskCreatorNameHTTP(t *testing.T) {
 	}
 
 	// 归档响应与归档后的详情仍保留 creator_name（归档详情来自快照，但姓名按 IAM 解析）。
-	resp, payload = f.doAs(t, "teacher", http.MethodPost, "/api/tasks/"+newTaskID+"/archive", nil)
-	requireW4Status(t, resp, payload, http.StatusOK)
+	resp, payload = f.call(t, "teacher", http.MethodPost, "/api/tasks/"+newTaskID+"/archive", nil, http.StatusOK, "")
 	check("archive response", payload)
-	resp, payload = f.doAs(t, "teacher", http.MethodGet, "/api/tasks/"+newTaskID, nil)
-	requireW4Status(t, resp, payload, http.StatusOK)
+	resp, payload = f.call(t, "teacher", http.MethodGet, "/api/tasks/"+newTaskID, nil, http.StatusOK, "")
 	check("archived detail", payload)
 }

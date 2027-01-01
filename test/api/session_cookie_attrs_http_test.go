@@ -16,8 +16,8 @@ import (
 	"testing"
 )
 
-// w7SessionCookie returns the jufe_sid cookie plus the raw Set-Cookie headers.
-func w7SessionCookie(t *testing.T, resp *http.Response) (*http.Cookie, string) {
+// responseSessionCookie returns the jufe_sid cookie plus the raw Set-Cookie headers.
+func responseSessionCookie(t *testing.T, resp *http.Response) (*http.Cookie, string) {
 	t.Helper()
 	raw := strings.Join(resp.Header.Values("Set-Cookie"), "\n")
 	for _, cookie := range resp.Cookies() {
@@ -29,8 +29,8 @@ func w7SessionCookie(t *testing.T, resp *http.Response) (*http.Cookie, string) {
 	return nil, ""
 }
 
-// w7RequireStandardCookieAttrs asserts the environment-independent attributes.
-func w7RequireStandardCookieAttrs(t *testing.T, cookie *http.Cookie, raw string, context string) {
+// requireStandardCookieAttrs asserts the environment-independent attributes.
+func requireStandardCookieAttrs(t *testing.T, cookie *http.Cookie, raw string, context string) {
 	t.Helper()
 	if !cookie.HttpOnly {
 		t.Fatalf("%s: jufe_sid must be HttpOnly (ADR-001)", context)
@@ -49,8 +49,8 @@ func w7RequireStandardCookieAttrs(t *testing.T, cookie *http.Cookie, raw string,
 	}
 }
 
-// TestW7SessionCookieAttributesG35 covers dev login/logout and prod Secure.
-func TestW7SessionCookieAttributesG35(t *testing.T) {
+// TestSessionCookieAttributes covers dev login/logout and prod Secure.
+func TestSessionCookieAttributes(t *testing.T) {
 	t.Run("dev login cookie", func(t *testing.T) {
 		st, _ := startServerWithAppEnv(t, "dev")
 		resp, payload := st.do(t, http.MethodPost, "/api/auth/session", map[string]string{
@@ -59,8 +59,8 @@ func TestW7SessionCookieAttributesG35(t *testing.T) {
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("login = %d, want 200; body=%s", resp.StatusCode, payload)
 		}
-		cookie, raw := w7SessionCookie(t, resp)
-		w7RequireStandardCookieAttrs(t, cookie, raw, "dev login")
+		cookie, raw := responseSessionCookie(t, resp)
+		requireStandardCookieAttrs(t, cookie, raw, "dev login")
 		if cookie.Secure || strings.Contains(raw, "Secure") {
 			t.Fatalf("dev login must not set Secure (APP_ENV=dev); raw=%q", raw)
 		}
@@ -83,8 +83,8 @@ func TestW7SessionCookieAttributesG35(t *testing.T) {
 		if resp.StatusCode != http.StatusNoContent {
 			t.Fatalf("logout = %d, want 204; body=%s", resp.StatusCode, payload)
 		}
-		cleared, clearRaw := w7SessionCookie(t, resp)
-		w7RequireStandardCookieAttrs(t, cleared, clearRaw, "dev logout")
+		cleared, clearRaw := responseSessionCookie(t, resp)
+		requireStandardCookieAttrs(t, cleared, clearRaw, "dev logout")
 		if !strings.Contains(clearRaw, "Max-Age=0") {
 			t.Fatalf("logout Set-Cookie must carry Max-Age=0: %q", clearRaw)
 		}
@@ -101,8 +101,8 @@ func TestW7SessionCookieAttributesG35(t *testing.T) {
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("prod login = %d, want 200; body=%s", resp.StatusCode, payload)
 		}
-		cookie, raw := w7SessionCookie(t, resp)
-		w7RequireStandardCookieAttrs(t, cookie, raw, "prod login")
+		cookie, raw := responseSessionCookie(t, resp)
+		requireStandardCookieAttrs(t, cookie, raw, "prod login")
 		if !cookie.Secure || !strings.Contains(raw, "Secure") {
 			t.Fatalf("prod login must set Secure (APP_ENV=prod); Secure=%v raw=%q", cookie.Secure, raw)
 		}

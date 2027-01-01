@@ -104,6 +104,80 @@ func jsonBody(t *testing.T, v any) io.Reader {
 	return bytes.NewReader(testutil.JSONBytes(t, v))
 }
 
+// doRequest sends one request on the stack client and reads the full body.
+func (s *stack) doRequest(t *testing.T, method, path string, body io.Reader, contentType, csrf string, headers map[string]string) (*http.Response, []byte) {
+	t.Helper()
+	req, err := http.NewRequest(method, s.baseURL+path, body)
+	if err != nil {
+		t.Fatalf("build request %s %s: %v", method, path, err)
+	}
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	if csrf != "" {
+		req.Header.Set("X-CSRF-Token", csrf)
+	}
+	for name, value := range headers {
+		req.Header.Set(name, value)
+	}
+	resp, err := s.client.Do(req)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, path, err)
+	}
+	defer resp.Body.Close()
+	payload, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read body %s %s: %v", method, path, err)
+	}
+	return resp, payload
+}
+
+// doWithHeaders sends a JSON request with optional extra headers.
+func (s *stack) doWithHeaders(t *testing.T, method, path string, body any, csrf string, headers map[string]string) (*http.Response, []byte) {
+	t.Helper()
+	var reader io.Reader
+	var contentType string
+	if body != nil {
+		reader = bytes.NewReader(testutil.JSONBytes(t, body))
+		contentType = "application/json"
+	}
+	return s.doRequest(t, method, path, reader, contentType, csrf, headers)
+}
+
+// requireStatus asserts an exact HTTP status.
+func requireStatus(t *testing.T, resp *http.Response, payload []byte, want int) {
+	t.Helper()
+	testutil.RequireStatus(t, testutil.Response{Status: resp.StatusCode, Header: resp.Header, Body: payload}, want)
+}
+
+// requireProblem asserts status + exact problem+json content type + code.
+func requireProblem(t *testing.T, resp *http.Response, payload []byte, wantStatus int, wantCode string) {
+	t.Helper()
+	testutil.RequireProblemExact(t, testutil.Response{Status: resp.StatusCode, Header: resp.Header, Body: payload}, wantStatus, wantCode)
+}
+
+// requireProblemCode is requireProblem with a failure label.
+func requireProblemCode(t *testing.T, resp *http.Response, payload []byte, wantStatus int, wantCode, what string) {
+	t.Helper()
+	testutil.RequireProblemLabeled(t, what, testutil.Response{Status: resp.StatusCode, Header: resp.Header, Body: payload}, wantStatus, wantCode)
+}
+
+// requireCount compares two integers with a label.
+func requireCount(t *testing.T, label string, got, want int) {
+	t.Helper()
+	if got != want {
+		t.Fatalf("%s = %d, want %d", label, got, want)
+	}
+}
+
+// requireText compares two strings with a label.
+func requireText(t *testing.T, label, got, want string) {
+	t.Helper()
+	if got != want {
+		t.Fatalf("%s = %q, want %q", label, got, want)
+	}
+}
+
 // loginAs authenticates an explicit username/password pair (login() is pinned to the
 // seeded admin credentials).
 func (s *stack) loginAs(t *testing.T, username, password string) (csrf string, mustChange bool) {

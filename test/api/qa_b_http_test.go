@@ -6,69 +6,35 @@ package api_test
 import (
 	"bytes"
 	"encoding/json"
-	"io"
 	"net/http"
 	"testing"
 
 	"github.com/google/uuid"
 )
 
-func (f *w4PermFixture) qaDoWithHeaders(t *testing.T, key, method, path string, body any, headers map[string]string) (*http.Response, []byte) {
-	t.Helper()
-	session := f.sessions[key]
-	f.st.useJar(session.jar)
-	var reader io.Reader
-	if body != nil {
-		raw, err := json.Marshal(body)
-		if err != nil {
-			t.Fatalf("marshal body: %v", err)
-		}
-		reader = bytes.NewReader(raw)
-	}
-	req, err := http.NewRequest(method, f.st.baseURL+path, reader)
-	if err != nil {
-		t.Fatalf("build request: %v", err)
-	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	req.Header.Set("X-CSRF-Token", session.csrf)
-	for k, v := range headers {
-		req.Header.Set(k, v)
-	}
-	resp, err := f.st.client.Do(req)
-	if err != nil {
-		t.Fatalf("request: %v", err)
-	}
-	payload, _ := io.ReadAll(resp.Body)
-	_ = resp.Body.Close()
-	return resp, payload
-}
-
-func TestQABUserPatchContractAndAudit(t *testing.T) {
-	f := newW4PermFixture(t)
+func TestUserPatchContractAndAudit(t *testing.T) {
+	f := newPermFixture(t)
 	leaderPath := "/api/users/" + f.users.leader
 
-	resp, payload := f.doAs(t, "leader", http.MethodPatch, leaderPath, map[string]any{"name": "新姓名"})
-	requireW4Problem(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT")
-	resp, payload = f.doAs(t, "leader", http.MethodPatch, leaderPath, map[string]any{"email": "x@y.invalid"})
-	requireW4Problem(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT")
-	resp, payload = f.doAs(t, "leader", http.MethodPatch, leaderPath, map[string]any{"role": "TEACHER"})
-	requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
-	resp, payload = f.doAs(t, "leader", http.MethodPatch, leaderPath, map[string]any{"status": "LEFT"})
-	requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
-	resp, payload = f.doAs(t, "leader", http.MethodPatch, leaderPath, map[string]any{"student_id": "2205900001"})
-	requireW4Problem(t, resp, payload, http.StatusUnprocessableEntity, "UNPROCESSABLE")
+	for _, tc := range []struct {
+		actor  string
+		body   map[string]any
+		status int
+		code   string
+	}{
+		{"leader", map[string]any{"name": "新姓名"}, http.StatusBadRequest, "INVALID_ARGUMENT"},
+		{"leader", map[string]any{"email": "x@y.invalid"}, http.StatusBadRequest, "INVALID_ARGUMENT"},
+		{"leader", map[string]any{"role": "TEACHER"}, http.StatusForbidden, "PERMISSION_DENIED"},
+		{"leader", map[string]any{"status": "LEFT"}, http.StatusForbidden, "PERMISSION_DENIED"},
+		{"leader", map[string]any{"student_id": "2205900001"}, http.StatusUnprocessableEntity, "UNPROCESSABLE"},
+		{"leader", map[string]any{"username": "ab"}, http.StatusUnprocessableEntity, "UNPROCESSABLE"},
+		{"leader", map[string]any{"username": "perm_member"}, http.StatusConflict, "ALREADY_EXISTS"},
+		{"admin", map[string]any{"username": "qa_b_admin_rename"}, http.StatusForbidden, "PERMISSION_DENIED"},
+	} {
+		f.call(t, tc.actor, http.MethodPatch, leaderPath, tc.body, tc.status, tc.code)
+	}
 
-	resp, payload = f.doAs(t, "leader", http.MethodPatch, leaderPath, map[string]any{"username": "ab"})
-	requireW4Problem(t, resp, payload, http.StatusUnprocessableEntity, "UNPROCESSABLE")
-	resp, payload = f.doAs(t, "leader", http.MethodPatch, leaderPath, map[string]any{"username": "W4_PERM_MEMBER"})
-	requireW4Problem(t, resp, payload, http.StatusConflict, "ALREADY_EXISTS")
-	resp, payload = f.doAs(t, "admin", http.MethodPatch, leaderPath, map[string]any{"username": "qa_b_admin_rename"})
-	requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
-
-	resp, payload = f.doAs(t, "leader", http.MethodPatch, leaderPath, map[string]any{"username": "qa_b_http_leader"})
-	requireW4Status(t, resp, payload, http.StatusOK)
+	_, payload := f.call(t, "leader", http.MethodPatch, leaderPath, map[string]any{"username": "qa_b_http_leader"}, http.StatusOK, "")
 	var updated struct {
 		Username string `json:"username"`
 		Name     string `json:"name"`
@@ -76,7 +42,7 @@ func TestQABUserPatchContractAndAudit(t *testing.T) {
 	if err := json.Unmarshal(payload, &updated); err != nil {
 		t.Fatalf("decode updated user: %v (%s)", err, payload)
 	}
-	if updated.Username != "qa_b_http_leader" || updated.Name != "W4 学生组长" {
+	if updated.Username != "qa_b_http_leader" || updated.Name != "权限学生组长" {
 		t.Fatalf("updated user = %+v", updated)
 	}
 
@@ -92,20 +58,19 @@ func TestQABUserPatchContractAndAudit(t *testing.T) {
 
 	// 旧名释放：旧名登录失败、新名登录成功；改名前建立的会话仍可用。
 	f.st.resetCookies(t)
-	if status, body := f.st.loginStatus(t, "w4_perm_leader", w4PermPassword); status != http.StatusUnauthorized {
+	if status, body := f.st.loginStatus(t, "perm_leader", permPassword); status != http.StatusUnauthorized {
 		t.Fatalf("old username login = %d (%s), want 401", status, body)
 	}
 	f.st.resetCookies(t)
-	if status, body := f.st.loginStatus(t, "qa_b_http_leader", w4PermPassword); status != http.StatusOK {
+	if status, body := f.st.loginStatus(t, "qa_b_http_leader", permPassword); status != http.StatusOK {
 		t.Fatalf("new username login = %d (%s), want 200", status, body)
 	}
 	f.st.useJar(f.sessions["leader"].jar)
-	resp, payload = f.doAs(t, "leader", http.MethodGet, leaderPath, nil)
-	requireW4Status(t, resp, payload, http.StatusOK)
+	f.call(t, "leader", http.MethodGet, leaderPath, nil, http.StatusOK, "")
 }
 
-func TestQABUserDetailAndTeamContract(t *testing.T) {
-	f := newW4PermFixture(t)
+func TestUserDetailAndTeamContract(t *testing.T) {
+	f := newPermFixture(t)
 	f.exec(t, "UPDATE iam.users SET student_id='2205900002' WHERE id=$1::uuid", f.users.leader)
 	leaderPath := "/api/users/" + f.users.leader
 
@@ -152,10 +117,8 @@ func TestQABUserDetailAndTeamContract(t *testing.T) {
 		t.Fatalf("teacher cannot read public team: %+v", teacherTeam)
 	}
 
-	resp, payload := f.doAs(t, "member", http.MethodGet, "/api/users/01930000-0000-7000-8000-000000000999/team", nil)
-	requireW4Problem(t, resp, payload, http.StatusNotFound, "NOT_FOUND")
-	resp, payload = f.doAnonymous(t, http.MethodGet, "/api/users/"+f.users.leader+"/team", nil)
-	requireW4Problem(t, resp, payload, http.StatusUnauthorized, "UNAUTHENTICATED")
+	f.call(t, "member", http.MethodGet, "/api/users/01930000-0000-7000-8000-000000000999/team", nil, http.StatusNotFound, "NOT_FOUND")
+	f.call(t, "", http.MethodGet, "/api/users/"+f.users.leader+"/team", nil, http.StatusUnauthorized, "UNAUTHENTICATED")
 }
 
 type qaUserView struct {
@@ -166,10 +129,9 @@ type qaUserView struct {
 	Raw           map[string]any
 }
 
-func (f *w4PermFixture) qaGetUser(t *testing.T, key, path string) qaUserView {
+func (f *permFixture) qaGetUser(t *testing.T, key, path string) qaUserView {
 	t.Helper()
-	resp, payload := f.doAs(t, key, http.MethodGet, path, nil)
-	requireW4Status(t, resp, payload, http.StatusOK)
+	_, payload := f.call(t, key, http.MethodGet, path, nil, http.StatusOK, "")
 	var raw map[string]any
 	if err := json.Unmarshal(payload, &raw); err != nil {
 		t.Fatalf("decode user: %v (%s)", err, payload)
@@ -197,10 +159,9 @@ type qaTeamView struct {
 	}
 }
 
-func (f *w4PermFixture) qaGetTeam(t *testing.T, key, userID string) qaTeamView {
+func (f *permFixture) qaGetTeam(t *testing.T, key, userID string) qaTeamView {
 	t.Helper()
-	resp, payload := f.doAs(t, key, http.MethodGet, "/api/users/"+userID+"/team", nil)
-	requireW4Status(t, resp, payload, http.StatusOK)
+	_, payload := f.call(t, key, http.MethodGet, "/api/users/"+userID+"/team", nil, http.StatusOK, "")
 	var raw struct {
 		Team *struct {
 			ID       string `json:"id"`
@@ -228,24 +189,24 @@ func stringField(m map[string]any, key string) string {
 	return v
 }
 
-func TestQABRosterImportNoLocationAndLimits(t *testing.T) {
-	f := newW4PermFixture(t)
+func TestRosterImportNoLocationAndLimits(t *testing.T) {
+	f := newPermFixture(t)
 	roster := []byte("学号,姓名,学院,专业,班级\n2205900001,名单甲,信息,计科,QA-B-HTTP\n")
-	resp, payload := f.w7RosterUpload(t, "admin", "ADMIN", "qa-b-roster.csv", roster)
-	requireW4Status(t, resp, payload, http.StatusCreated)
+	resp, payload := f.rosterUpload(t, "admin", "ADMIN", "qa-b-roster.csv", roster)
+	requireStatus(t, resp, payload, http.StatusCreated)
 	if loc := resp.Header.Get("Location"); loc != "" {
 		t.Fatalf("roster import 201 Location = %q, want none (t26)", loc)
 	}
 
 	big := bytes.Repeat([]byte("x"), 5*1024*1024+1)
-	resp, payload = f.w7RosterUpload(t, "admin", "ADMIN", "qa-b-big.csv", big)
-	requireW4Problem(t, resp, payload, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE")
+	resp, payload = f.rosterUpload(t, "admin", "ADMIN", "qa-b-big.csv", big)
+	requireProblem(t, resp, payload, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE")
 
 	// 匿名认领 201 不带 Location / 不建会话。
 	resp, payload = f.doAnonymous(t, http.MethodPost, "/api/auth/claim-registrations", map[string]any{
 		"student_id": "2205900001", "name": "名单甲", "username": "qa_b_claim", "password": "password-2026",
 	})
-	requireW4Status(t, resp, payload, http.StatusCreated)
+	requireStatus(t, resp, payload, http.StatusCreated)
 	if loc := resp.Header.Get("Location"); loc != "" {
 		t.Fatalf("claim 201 Location = %q, want none", loc)
 	}
@@ -254,18 +215,18 @@ func TestQABRosterImportNoLocationAndLimits(t *testing.T) {
 	}
 }
 
-func TestQABEntryNoRateLimitAndExportQuota(t *testing.T) {
-	f := newW4PermFixture(t)
+func TestEntryNoRateLimitAndExportQuota(t *testing.T) {
+	f := newPermFixture(t)
 
 	// 登录不再有入口 429：连续失败后正确密码仍 200。
 	f.st.resetCookies(t)
 	for i := 0; i < 6; i++ {
-		if status, body := f.st.loginStatus(t, "w4_perm_admin", "wrong-password"); status == http.StatusTooManyRequests {
+		if status, body := f.st.loginStatus(t, "perm_admin", "wrong-password"); status == http.StatusTooManyRequests {
 			t.Fatalf("login attempt %d returned 429 (%s); entry rate limiting must be gone", i+1, body)
 		}
 	}
 	f.st.resetCookies(t)
-	if status, body := f.st.loginStatus(t, "w4_perm_admin", w4PermPassword); status != http.StatusOK {
+	if status, body := f.st.loginStatus(t, "perm_admin", permPassword); status != http.StatusOK {
 		t.Fatalf("login after failures = %d (%s), want 200", status, body)
 	}
 
@@ -278,10 +239,10 @@ func TestQABEntryNoRateLimitAndExportQuota(t *testing.T) {
 	}
 
 	// 导出：同一用户已有进行中作业时，新请求 409 FAILED_PRECONDITION（配额保留）。
-	first, firstBody := f.qaDoWithHeaders(t, "leader", http.MethodPost, "/api/export-jobs",
+	first, firstBody := f.doAsHeaders(t, "leader", http.MethodPost, "/api/export-jobs",
 		map[string]any{"target_type": "USER", "format": "CSV"},
 		map[string]string{"Idempotency-Key": "qa-b-export-1"})
-	requireW4Status(t, first, firstBody, http.StatusAccepted)
+	requireStatus(t, first, firstBody, http.StatusAccepted)
 
 	// 409 的前置条件必须由数据给定，不能靠两次请求的先后：真实 worker 处理一个 0 行导出
 	// 与第二次请求同为毫秒级，先跑完就落进「无进行中作业」的合法分支（《导出》 只拦
@@ -289,15 +250,15 @@ func TestQABEntryNoRateLimitAndExportQuota(t *testing.T) {
 	inflightID := uuid.NewString()
 	f.exec(t, "INSERT INTO export.export_jobs (id, requester_id, target_type, format, package_format, status) VALUES ($1::uuid,$2::uuid,'USER','CSV','SINGLE_FILE','QUEUED')",
 		inflightID, f.users.member)
-	second, secondBody := f.qaDoWithHeaders(t, "member", http.MethodPost, "/api/export-jobs",
+	second, secondBody := f.doAsHeaders(t, "member", http.MethodPost, "/api/export-jobs",
 		map[string]any{"target_type": "USER", "format": "CSV"},
 		map[string]string{"Idempotency-Key": "qa-b-export-2"})
-	requireW4Problem(t, second, secondBody, http.StatusConflict, "FAILED_PRECONDITION")
+	requireProblem(t, second, secondBody, http.StatusConflict, "FAILED_PRECONDITION")
 
 	// 配额是「进行中」而不是「创建过就永久占位」：作业结束后同一用户可再次创建。
 	f.exec(t, "UPDATE export.export_jobs SET status='SUCCEEDED', finished_at=now() WHERE id=$1::uuid", inflightID)
-	third, thirdBody := f.qaDoWithHeaders(t, "member", http.MethodPost, "/api/export-jobs",
+	third, thirdBody := f.doAsHeaders(t, "member", http.MethodPost, "/api/export-jobs",
 		map[string]any{"target_type": "USER", "format": "CSV"},
 		map[string]string{"Idempotency-Key": "qa-b-export-3"})
-	requireW4Status(t, third, thirdBody, http.StatusAccepted)
+	requireStatus(t, third, thirdBody, http.StatusAccepted)
 }

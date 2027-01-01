@@ -87,9 +87,9 @@ func TestAdminSystemHealthIndependentPermissions(t *testing.T) {
 		t.Fatalf("load OpenAPI: %v", err)
 	}
 	for _, fixture := range []struct{ username, name, role string }{
-		{"t29_perm_student", "独立学生", "STUDENT"},
-		{"t29_perm_teacher", "独立教师", "TEACHER"},
-		{"t29_perm_assistant", "独立助教", "ASSISTANT"},
+		{"health_perm_student", "独立学生", "STUDENT"},
+		{"health_perm_teacher", "独立教师", "TEACHER"},
+		{"health_perm_assistant", "独立助教", "ASSISTANT"},
 	} {
 		seedLoginUser(t, dsn, fixture.username, fixture.name, fixture.role, "ACTIVE", nil)
 		client, csrf := loginInto(t, st, fixture.username)

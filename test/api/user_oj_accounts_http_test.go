@@ -8,12 +8,10 @@ package api_test
 // 真实二进制 + 真实 PostgreSQL（L3）；未设 JUFE_TEST_POSTGRES_DSN 时 skip。
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"io"
 	"net/http"
 	"reflect"
 	"strings"
@@ -24,9 +22,9 @@ import (
 	"jufe-algo/test/testutil"
 )
 
-// w7OJAccountsRaw returns the oj_accounts member verbatim so [] and null stay
+// ojAccountsRaw returns the oj_accounts member verbatim so [] and null stay
 // distinguishable after decoding.
-func w7OJAccountsRaw(t *testing.T, payload []byte) json.RawMessage {
+func ojAccountsRaw(t *testing.T, payload []byte) json.RawMessage {
 	t.Helper()
 	var body map[string]json.RawMessage
 	if err := json.Unmarshal(payload, &body); err != nil {
@@ -39,10 +37,10 @@ func w7OJAccountsRaw(t *testing.T, payload []byte) json.RawMessage {
 	return raw
 }
 
-// w7OJAccountsOf decodes oj_accounts and rejects null (无绑定必须是 []).
-func w7OJAccountsOf(t *testing.T, payload []byte) []map[string]any {
+// ojAccountsOf decodes oj_accounts and rejects null (无绑定必须是 []).
+func ojAccountsOf(t *testing.T, payload []byte) []map[string]any {
 	t.Helper()
-	raw := w7OJAccountsRaw(t, payload)
+	raw := ojAccountsRaw(t, payload)
 	if strings.TrimSpace(string(raw)) == "null" {
 		t.Fatalf("oj_accounts = null, want [] or a list: %s", payload)
 	}
@@ -60,12 +58,12 @@ func TestUserDetailOjAccounts(t *testing.T) {
 	st.unlockAdmin(t)
 
 	targetStudentID := "2202507911"
-	targetID := seedLoginUser(t, dsn, "w7oj_target", "主页对象", "STUDENT", "ACTIVE", &targetStudentID)
+	targetID := seedLoginUser(t, dsn, "oj_target", "主页对象", "STUDENT", "ACTIVE", &targetStudentID)
 	peerStudentID := "2202507912"
-	_ = seedLoginUser(t, dsn, "w7oj_peer", "同窗学生", "STUDENT", "ACTIVE", &peerStudentID)
-	_ = seedLoginUser(t, dsn, "w7oj_teacher", "主页教师", "TEACHER", "ACTIVE", nil)
-	_ = seedLoginUser(t, dsn, "w7oj_assistant", "主页助教", "ASSISTANT", "ACTIVE", nil)
-	noBindingID := seedLoginUser(t, dsn, "w7oj_nobind", "无绑定学生", "STUDENT", "ACTIVE", nil)
+	_ = seedLoginUser(t, dsn, "oj_peer", "同窗学生", "STUDENT", "ACTIVE", &peerStudentID)
+	_ = seedLoginUser(t, dsn, "oj_teacher", "主页教师", "TEACHER", "ACTIVE", nil)
+	_ = seedLoginUser(t, dsn, "oj_assistant", "主页助教", "ASSISTANT", "ACTIVE", nil)
+	noBindingID := seedLoginUser(t, dsn, "oj_nobind", "无绑定学生", "STUDENT", "ACTIVE", nil)
 
 	conn := testutil.Connect(t, dsn)
 	cfID, acID := uuid.NewString(), uuid.NewString()
@@ -108,7 +106,7 @@ func TestUserDetailOjAccounts(t *testing.T) {
 		t.Fatalf("seed inactive plugin authorizations: %v", err)
 	}
 	// 只有历史插件绑定的用户：历史行不等于当前有效授权，不公开。
-	legacyOnlyID := seedLoginUser(t, dsn, "w7oj_legacy", "历史绑定学生", "STUDENT", "ACTIVE", nil)
+	legacyOnlyID := seedLoginUser(t, dsn, "oj_legacy", "历史绑定学生", "STUDENT", "ACTIVE", nil)
 	if _, err := conn.Exec(context.Background(), `
 		INSERT INTO oj.platform_accounts (id, user_id, platform, username, binding_version, bound_at)
 		VALUES ($1::uuid, $2::uuid, 'LUOGU', 'legacy_luogu', 1, now())`,
@@ -116,10 +114,10 @@ func TestUserDetailOjAccounts(t *testing.T) {
 		t.Fatalf("seed legacy LUOGU platform account: %v", err)
 	}
 
-	peerClient, _ := loginInto(t, st, "w7oj_peer")
-	teacherClient, _ := loginInto(t, st, "w7oj_teacher")
-	assistantClient, _ := loginInto(t, st, "w7oj_assistant")
-	targetClient, targetCSRF := loginInto(t, st, "w7oj_target")
+	peerClient, _ := loginInto(t, st, "oj_peer")
+	teacherClient, _ := loginInto(t, st, "oj_teacher")
+	assistantClient, _ := loginInto(t, st, "oj_assistant")
+	targetClient, targetCSRF := loginInto(t, st, "oj_target")
 
 	detailPath := "/api/users/" + targetID
 	want := []map[string]any{
@@ -140,7 +138,7 @@ func TestUserDetailOjAccounts(t *testing.T) {
 			if resp.StatusCode != http.StatusOK {
 				t.Fatalf("%s GET user = %d, want 200; body=%s", view.name, resp.StatusCode, payload)
 			}
-			got := w7OJAccountsOf(t, payload)
+			got := ojAccountsOf(t, payload)
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("%s oj_accounts = %v, want %v", view.name, got, want)
 			}
@@ -171,7 +169,7 @@ func TestUserDetailOjAccounts(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET no-binding user = %d, want 200; body=%s", resp.StatusCode, payload)
 	}
-	if raw := strings.TrimSpace(string(w7OJAccountsRaw(t, payload))); raw != "[]" {
+	if raw := strings.TrimSpace(string(ojAccountsRaw(t, payload))); raw != "[]" {
 		t.Fatalf("no-binding oj_accounts = %s, want []", raw)
 	}
 
@@ -180,7 +178,7 @@ func TestUserDetailOjAccounts(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET legacy-only user = %d, want 200; body=%s", resp.StatusCode, payload)
 	}
-	if raw := strings.TrimSpace(string(w7OJAccountsRaw(t, payload))); raw != "[]" {
+	if raw := strings.TrimSpace(string(ojAccountsRaw(t, payload))); raw != "[]" {
 		t.Fatalf("legacy-only oj_accounts = %s, want []", raw)
 	}
 
@@ -204,11 +202,11 @@ func TestUserDetailOjAccounts(t *testing.T) {
 	}
 
 	// PATCH /api/users/{id} 走同一 userDetail 映射，也带 oj_accounts。
-	resp, payload = targetClient.do(t, http.MethodPatch, detailPath, map[string]any{"username": "w7oj_target_renamed"}, targetCSRF)
+	resp, payload = targetClient.do(t, http.MethodPatch, detailPath, map[string]any{"username": "oj_target_renamed"}, targetCSRF)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("self PATCH user = %d, want 200; body=%s", resp.StatusCode, payload)
 	}
-	if got := w7OJAccountsOf(t, payload); !reflect.DeepEqual(got, want) {
+	if got := ojAccountsOf(t, payload); !reflect.DeepEqual(got, want) {
 		t.Fatalf("PATCH user oj_accounts = %v, want %v", got, want)
 	}
 	// PATCH 之后 GET 立即读到同一份映射。
@@ -216,7 +214,7 @@ func TestUserDetailOjAccounts(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET after PATCH user = %d; body=%s", resp.StatusCode, payload)
 	}
-	if got := w7OJAccountsOf(t, payload); !reflect.DeepEqual(got, want) {
+	if got := ojAccountsOf(t, payload); !reflect.DeepEqual(got, want) {
 		t.Fatalf("GET after PATCH user oj_accounts = %v, want %v", got, want)
 	}
 
@@ -234,7 +232,7 @@ func TestUserDetailOjAccounts(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET after rebind = %d; body=%s", resp.StatusCode, payload)
 	}
-	if got := w7OJAccountsOf(t, payload); !reflect.DeepEqual(got, afterRebind) {
+	if got := ojAccountsOf(t, payload); !reflect.DeepEqual(got, afterRebind) {
 		t.Fatalf("after rebind oj_accounts = %v, want %v", got, afterRebind)
 	}
 	if strings.Contains(string(payload), `"username":"Tourist"`) {
@@ -251,7 +249,7 @@ func TestUserDetailOjAccounts(t *testing.T) {
 		t.Fatalf("GET after unbind = %d; body=%s", resp.StatusCode, payload)
 	}
 	onlyCF := []map[string]any{{"platform": "CODEFORCES", "username": "TouristNew"}}
-	if got := w7OJAccountsOf(t, payload); !reflect.DeepEqual(got, onlyCF) {
+	if got := ojAccountsOf(t, payload); !reflect.DeepEqual(got, onlyCF) {
 		t.Fatalf("after unbind oj_accounts = %v, want %v", got, onlyCF)
 	}
 	resp, payload = targetClient.do(t, http.MethodDelete, "/api/oj-accounts/"+cfID, nil, targetCSRF)
@@ -262,7 +260,7 @@ func TestUserDetailOjAccounts(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("GET after unbind all = %d; body=%s", resp.StatusCode, payload)
 	}
-	if raw := strings.TrimSpace(string(w7OJAccountsRaw(t, payload))); raw != "[]" {
+	if raw := strings.TrimSpace(string(ojAccountsRaw(t, payload))); raw != "[]" {
 		t.Fatalf("after unbinding all accounts oj_accounts = %s, want []", raw)
 	}
 
@@ -281,11 +279,11 @@ func TestUserProfilePluginAccountFromSyncStart(t *testing.T) {
 	st, dsn := startServer(t)
 	st.unlockAdmin(t)
 
-	targetID := seedLoginUser(t, dsn, "w7oj_flow_target", "同步账号对象", "STUDENT", "ACTIVE", nil)
-	_ = seedLoginUser(t, dsn, "w7oj_flow_peer", "同步账号同窗", "STUDENT", "ACTIVE", nil)
+	targetID := seedLoginUser(t, dsn, "oj_flow_target", "同步账号对象", "STUDENT", "ACTIVE", nil)
+	_ = seedLoginUser(t, dsn, "oj_flow_peer", "同步账号同窗", "STUDENT", "ACTIVE", nil)
 
 	conn := testutil.Connect(t, dsn)
-	token := "w7-profile-plugin-token-0001"
+	token := "profile-plugin-token-0001"
 	sum := sha256.Sum256([]byte(token))
 	authID := uuid.NewString()
 	if _, err := conn.Exec(context.Background(), `
@@ -295,8 +293,8 @@ func TestUserProfilePluginAccountFromSyncStart(t *testing.T) {
 		t.Fatalf("seed active LUOGU authorization: %v", err)
 	}
 
-	peerClient, _ := loginInto(t, st, "w7oj_flow_peer")
-	targetClient, targetCSRF := loginInto(t, st, "w7oj_flow_target")
+	peerClient, _ := loginInto(t, st, "oj_flow_peer")
+	targetClient, targetCSRF := loginInto(t, st, "oj_flow_target")
 	detailPath := "/api/users/" + targetID
 	readAccounts := func() []map[string]any {
 		t.Helper()
@@ -304,17 +302,17 @@ func TestUserProfilePluginAccountFromSyncStart(t *testing.T) {
 		if resp.StatusCode != http.StatusOK {
 			t.Fatalf("peer GET user = %d; body=%s", resp.StatusCode, payload)
 		}
-		return w7OJAccountsOf(t, payload)
+		return ojAccountsOf(t, payload)
 	}
 	if got := readAccounts(); len(got) != 0 {
 		t.Fatalf("before sync start oj_accounts = %v, want none", got)
 	}
 
 	headers := map[string]string{"X-Plugin-Protocol-Version": "1", "X-Plugin-Token": token}
-	resp, payload := w7ProfilePostJSON(t, st, http.MethodPost, "/api/plugin/sync-sessions", map[string]any{
-		"platform": "LUOGU", "request_id": "w7-profile-sync-0001",
+	resp, payload := st.doWithHeaders(t, http.MethodPost, "/api/plugin/sync-sessions", map[string]any{
+		"platform": "LUOGU", "request_id": "profile-sync-0001",
 		"per_page": 20, "remote_count": 0, "account": " 123456 ",
-	}, headers)
+	}, "", headers)
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("POST sync-sessions = %d, want 201; body=%s", resp.StatusCode, payload)
 	}
@@ -324,10 +322,10 @@ func TestUserProfilePluginAccountFromSyncStart(t *testing.T) {
 	}
 
 	// 同一授权上报另一个账号：422，不覆盖已记录的公开 handle。
-	resp, payload = w7ProfilePostJSON(t, st, http.MethodPost, "/api/plugin/sync-sessions", map[string]any{
-		"platform": "LUOGU", "request_id": "w7-profile-sync-0002",
+	resp, payload = st.doWithHeaders(t, http.MethodPost, "/api/plugin/sync-sessions", map[string]any{
+		"platform": "LUOGU", "request_id": "profile-sync-0002",
 		"per_page": 20, "remote_count": 0, "account": "654321",
-	}, headers)
+	}, "", headers)
 	requireProblemCode(t, resp, payload, http.StatusUnprocessableEntity, "UNPROCESSABLE", "different account")
 	if got := readAccounts(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("after conflict oj_accounts = %v, want %v", got, want)
@@ -341,32 +339,4 @@ func TestUserProfilePluginAccountFromSyncStart(t *testing.T) {
 	if got := readAccounts(); len(got) != 0 {
 		t.Fatalf("after revoke oj_accounts = %v, want none", got)
 	}
-}
-
-// w7ProfilePostJSON sends a JSON request with plugin headers (no browser cookie dependency).
-func w7ProfilePostJSON(t *testing.T, st *stack, method, path string, body any,
-	headers map[string]string) (*http.Response, []byte) {
-	t.Helper()
-	raw, err := json.Marshal(body)
-	if err != nil {
-		t.Fatalf("marshal %s %s: %v", method, path, err)
-	}
-	req, err := http.NewRequest(method, st.baseURL+path, bytes.NewReader(raw))
-	if err != nil {
-		t.Fatalf("build %s %s: %v", method, path, err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	for name, value := range headers {
-		req.Header.Set(name, value)
-	}
-	resp, err := st.client.Do(req)
-	if err != nil {
-		t.Fatalf("%s %s: %v", method, path, err)
-	}
-	defer resp.Body.Close()
-	payload, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatalf("read %s %s: %v", method, path, err)
-	}
-	return resp, payload
 }

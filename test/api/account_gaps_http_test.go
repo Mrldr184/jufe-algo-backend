@@ -157,18 +157,12 @@ func requireAPIAudit(t *testing.T, row apiAuditRow, action, actorName, actorRole
 	}
 }
 
-// TestA02AnonymousSessionIs401Problem covers A-02：未登录 GET /api/auth/session 直接 HTTP 断言。
-func TestA02AnonymousSessionIs401Problem(t *testing.T) {
+// TestAnonymousSessionIs401Problem covers 未登录 GET /api/auth/session 直接 HTTP 断言。
+func TestAnonymousSessionIs401Problem(t *testing.T) {
 	testutil.RequirePostgres(t, "未登录会话 401")
 	st, _ := startServer(t)
 
-	resp, payload := st.do(t, http.MethodGet, "/api/auth/session", nil, "")
-	if resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("anonymous GET /api/auth/session = %d, want 401; body=%s", resp.StatusCode, payload)
-	}
-	if ct := resp.Header.Get("Content-Type"); ct != "application/problem+json" {
-		t.Fatalf("Content-Type = %q, want application/problem+json (00 `5.1 #2)", ct)
-	}
+	resp, payload := st.call(t, http.MethodGet, "/api/auth/session", nil, "", http.StatusUnauthorized, "UNAUTHENTICATED")
 	var body struct {
 		Code    string `json:"code"`
 		Status  int    `json:"status"`
@@ -182,11 +176,9 @@ func TestA02AnonymousSessionIs401Problem(t *testing.T) {
 	if body.Code != "UNAUTHENTICATED" || body.Status != http.StatusUnauthorized {
 		t.Fatalf("code/status = %q/%d, want UNAUTHENTICATED/401", body.Code, body.Status)
 	}
-	// F13 契约：未登录会话的 detail 必须是 errors.yaml Unauthenticated 的示例文案，
+	// 未登录会话的 detail 必须是 errors.yaml Unauthenticated 的示例文案，
 	// 不能复用登录失败的「用户名或密码错误。」（后者只属于 POST）。
-	if body.Detail != "请先登录。" {
-		t.Fatalf("detail = %q, want 请先登录。 (F13: errors.yaml Unauthenticated example)", body.Detail)
-	}
+	requireText(t, "detail", body.Detail, "请先登录。")
 	if body.TraceID == "" || body.Type == "" {
 		t.Fatalf("problem must carry type+trace_id: %s", payload)
 	}
@@ -196,20 +188,17 @@ func TestA02AnonymousSessionIs401Problem(t *testing.T) {
 	}
 }
 
-// TestB01Claim201WithoutLocation covers B-01：认领成功 201 + 摘要 + **无 Location**（00 `5.1 例外）。
-func TestB01Claim201WithoutLocation(t *testing.T) {
+// TestClaim201WithoutLocation covers 认领成功 201 + 摘要 + 无 Location。
+func TestClaim201WithoutLocation(t *testing.T) {
 	testutil.RequirePostgres(t, "认领 201 契约")
 	st, dsn := startServer(t)
 	insertRosterStudent(t, dsn, "2202506861", "张三", "计算机2301")
 
-	resp, payload := st.do(t, http.MethodPost, "/api/auth/claim-registrations", map[string]string{
+	resp, payload := st.call(t, http.MethodPost, "/api/auth/claim-registrations", map[string]string{
 		"student_id": "2202506861", "name": "张三", "username": "claim_b01", "password": "claim-password-2026",
-	}, "")
-	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("claim = %d, want 201; body=%s\nserver log:\n%s", resp.StatusCode, payload, st.serverOutput())
-	}
+	}, "", http.StatusCreated, "")
 	if location := resp.Header.Get("Location"); location != "" {
-		t.Fatalf("anonymous creation must NOT return Location (00 `5.1 例外), got %q", location)
+		t.Fatalf("anonymous creation must NOT return Location, got %q", location)
 	}
 	var summary struct {
 		ID       string `json:"id"`
@@ -227,72 +216,52 @@ func TestB01Claim201WithoutLocation(t *testing.T) {
 	if strings.Contains(string(payload), "claim-password-2026") || strings.Contains(string(payload), "argon2") {
 		t.Fatalf("summary leaks credentials: %s", payload)
 	}
-	// 新账号可登录（不返回会话，前端随后登录 —— 08 `2.2 #3）。
+	// 新账号可登录（不返回会话，前端随后登录）。
 	if status, body := st.loginStatus(t, "claim_b01", "claim-password-2026"); status != http.StatusOK {
 		t.Fatalf("claimed student login = %d: %s", status, body)
 	}
-	// 重复认领 → 409。用**干净 jar**：首次请求后服务端可能已下发会话 Cookie，
-	// 带 Cookie 的公开 POST 会被 CSRF 拦成 403（那是会话层的拒绝，不是重复判定）。
+	// 重复认领 → 409。用干净 jar：带 Cookie 的公开 POST 会被 CSRF 拦成 403。
 	prevJar := st.newJar(t)
-	resp2, body2 := st.do(t, http.MethodPost, "/api/auth/claim-registrations", map[string]string{
+	resp, body := st.do(t, http.MethodPost, "/api/auth/claim-registrations", map[string]string{
 		"student_id": "2202506861", "name": "张三", "username": "claim_b01b", "password": "claim-password-2026",
 	}, "")
 	st.useJar(prevJar)
-	if resp2.StatusCode != http.StatusConflict {
-		t.Fatalf("duplicate claim = %d, want 409; body=%s", resp2.StatusCode, body2)
-	}
+	requireStatus(t, resp, body, http.StatusConflict)
 }
 
-// TestC01TeacherInviteCode covers C-01：正确码 201（无 Location）、错码 422、未配置邀请码 403。
-func TestC01TeacherInviteCode(t *testing.T) {
+// TestTeacherInviteCode covers 正确码 201（无 Location）、错码 422、未配置邀请码不可区分。
+func TestTeacherInviteCode(t *testing.T) {
 	testutil.RequirePostgres(t, "教师邀请码")
 	st, dsn := startServer(t)
-
-	// 未配置邀请码：契约要求与「错码」不可区分 —— 同为 422 + 同 code + 同文案。
-	unsetResp, unsetBody := st.do(t, http.MethodPost, "/api/auth/teacher-registrations", map[string]string{
-		"invite_code": "any-code-12345", "username": "t_unset", "name": "教师甲", "password": "teacher-password-2026",
-	}, "")
-	if unsetResp.StatusCode != http.StatusUnprocessableEntity {
-		t.Fatalf("teacher registration without config = %d, want 422 (与错码不可区分); body=%s",
-			unsetResp.StatusCode, unsetBody)
+	register := func(code, username string, want int) (*http.Response, []byte) {
+		return st.call(t, http.MethodPost, "/api/auth/teacher-registrations", map[string]string{
+			"invite_code": code, "username": username, "name": "教师", "password": "teacher-password-2026",
+		}, "", want, "")
 	}
+
+	// 未配置邀请码：契约要求与「错码」不可区分 —— 同为 422。
+	register("any-code-12345", "t_unset", http.StatusUnprocessableEntity)
 
 	const invite = "teacher-invite-code-2026"
 	insertTeacherInvite(t, dsn, invite)
-
-	resp, payload := st.do(t, http.MethodPost, "/api/auth/teacher-registrations", map[string]string{
-		"invite_code": invite, "username": "teacher_ok", "name": "教师乙", "password": "teacher-password-2026",
-	}, "")
-	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("teacher registration = %d, want 201; body=%s", resp.StatusCode, payload)
-	}
+	resp, payload := register(invite, "teacher_ok", http.StatusCreated)
 	if location := resp.Header.Get("Location"); location != "" {
-		t.Fatalf("teacher registration must NOT return Location (00 `5.1 例外), got %q", location)
+		t.Fatalf("teacher registration must NOT return Location, got %q", location)
 	}
 	var summary struct {
 		Role string `json:"role"`
 	}
-	_ = json.Unmarshal(payload, &summary)
-	if summary.Role != "TEACHER" {
-		t.Fatalf("role = %q, want TEACHER", summary.Role)
+	if err := json.Unmarshal(payload, &summary); err != nil || summary.Role != "TEACHER" {
+		t.Fatalf("role = %q (%v), want TEACHER", summary.Role, err)
 	}
 
-	// 错码 → 422（08 `2.3：校验失败统一 422）。
-	if resp, body := st.do(t, http.MethodPost, "/api/auth/teacher-registrations", map[string]string{
-		"invite_code": "wrong-invite-code", "username": "teacher_bad", "name": "教师丙", "password": "teacher-password-2026",
-	}, ""); resp.StatusCode != http.StatusUnprocessableEntity {
-		t.Fatalf("wrong invite code = %d, want 422; body=%s", resp.StatusCode, body)
-	}
-	// 重复用户名 → 409。
-	if resp, body := st.do(t, http.MethodPost, "/api/auth/teacher-registrations", map[string]string{
-		"invite_code": invite, "username": "teacher_ok", "name": "教师丁", "password": "teacher-password-2026",
-	}, ""); resp.StatusCode != http.StatusConflict {
-		t.Fatalf("duplicate username = %d, want 409; body=%s", resp.StatusCode, body)
-	}
+	// 错码 → 422；重复用户名 → 409。
+	register("wrong-invite-code", "teacher_bad", http.StatusUnprocessableEntity)
+	register(invite, "teacher_ok", http.StatusConflict)
 }
 
-// TestC02InviteCodeIsStoredAsHash covers C-02：库里只认哈希 —— 明文入库必须失败。
-func TestC02InviteCodeIsStoredAsHash(t *testing.T) {
+// TestInviteCodeIsStoredAsHash covers 库里只认哈希 —— 明文入库必须失败。
+func TestInviteCodeIsStoredAsHash(t *testing.T) {
 	testutil.RequirePostgres(t, "邀请码只认哈希")
 	st, dsn := startServer(t)
 
@@ -306,24 +275,20 @@ func TestC02InviteCodeIsStoredAsHash(t *testing.T) {
 		t.Fatalf("insert plaintext config: %v", err)
 	}
 	// 提交"明文码"必须失败：正确实现会先 sha256(salt||code) 再比对，明文永远对不上。
-	if resp, body := st.do(t, http.MethodPost, "/api/auth/teacher-registrations", map[string]string{
-		"invite_code": code, "username": "teacher_plain", "name": "教师戊", "password": "teacher-password-2026",
-	}, ""); resp.StatusCode != http.StatusUnprocessableEntity {
-		t.Fatalf("plaintext-stored code = %d, want 422 (实现必须比对哈希，不是明文); body=%s", resp.StatusCode, body)
-	}
+	st.call(t, http.MethodPost, "/api/auth/teacher-registrations", map[string]string{
+		"invite_code": code, "username": "teacher_plain", "name": "教师", "password": "teacher-password-2026",
+	}, "", http.StatusUnprocessableEntity, "")
 	// 更强的断言：账号确实没有被创建。
 	var created int
 	if err := conn.QueryRow(context.Background(),
 		"SELECT count(*) FROM iam.users WHERE username='teacher_plain'").Scan(&created); err != nil {
 		t.Fatalf("count teacher_plain: %v", err)
 	}
-	if created != 0 {
-		t.Fatalf("plaintext-code attempt created an account (rows=%d)", created)
-	}
+	requireCount(t, "teacher_plain accounts", created, 0)
 }
 
-// TestD05ResetPasswordLifecycle 覆盖重置密码生命周期：一次性临时密码 + must_change=true + 旧密码立即 401 + 旧会话失效。
-func TestD05ResetPasswordLifecycle(t *testing.T) {
+// TestResetPasswordLifecycle 覆盖重置密码生命周期：一次性临时密码 + must_change=true + 旧密码立即 401 + 旧会话失效。
+func TestResetPasswordLifecycle(t *testing.T) {
 	testutil.RequirePostgres(t, "重置密码生命周期")
 	st, dsn := startServer(t)
 	csrf := adminToken(t, st) // 首轮即改密；之后 admin 口令是 newPassword，不能再用旧值登录
@@ -345,8 +310,7 @@ func TestD05ResetPasswordLifecycle(t *testing.T) {
 		"SELECT password_hash FROM iam.users WHERE username='reset_target'").Scan(&storedHash); err != nil {
 		t.Fatalf("read student hash: %v", err)
 	}
-	ok, err := argon2id.ComparePasswordAndHash("student-old-password-2026", storedHash)
-	if err != nil || !ok {
+	if ok, err := argon2id.ComparePasswordAndHash("student-old-password-2026", storedHash); err != nil || !ok {
 		t.Fatalf("fixture hash does not verify (ok=%v err=%v): %s", ok, err, storedHash)
 	}
 
@@ -359,10 +323,7 @@ func TestD05ResetPasswordLifecycle(t *testing.T) {
 	st.useJar(adminJar)
 
 	// 管理员重置：admin 会话 + 首轮 adminToken 已拿到的 CSRF。
-	resp, payload := st.do(t, http.MethodPost, "/api/users/"+studentID+"/password-resets", nil, csrf)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("reset password = %d, want 200; body=%s", resp.StatusCode, payload)
-	}
+	_, payload := st.call(t, http.MethodPost, "/api/users/"+studentID+"/password-resets", nil, csrf, http.StatusOK, "")
 	var resetBody struct {
 		TemporaryPassword string `json:"temporary_password"`
 	}
@@ -395,11 +356,8 @@ func TestD05ResetPasswordLifecycle(t *testing.T) {
 	var session struct {
 		MustChange bool `json:"must_change_password"`
 	}
-	if err := json.Unmarshal(body, &session); err != nil {
-		t.Fatalf("decode session: %v (%s)", err, body)
-	}
-	if !session.MustChange {
-		t.Fatalf("temporary password must set must_change_password=true (08:377)")
+	if err := json.Unmarshal(body, &session); err != nil || !session.MustChange {
+		t.Fatalf("temporary password must set must_change_password=true (decode err=%v)", err)
 	}
 
 	// 解除 must_change（用临时密码改密），再重放旧 Cookie：此时网关不再拦，
@@ -410,25 +368,19 @@ func TestD05ResetPasswordLifecycle(t *testing.T) {
 		t.Fatalf("read password_change_count before change: %v", err)
 	}
 	tempCSRF := st.sessionCSRF(t)
-	if resp, body := st.do(t, http.MethodPatch, "/api/auth/password", map[string]string{
+	st.call(t, http.MethodPatch, "/api/auth/password", map[string]string{
 		"current_password": temp, "new_password": "student-final-password-2026",
-	}, tempCSRF); resp.StatusCode != http.StatusNoContent {
-		t.Fatalf("change password after reset = %d: %s", resp.StatusCode, body)
-	}
+	}, tempCSRF, http.StatusNoContent, "")
 	// 「本次会话保留」：改密 204 之后，**同一 Cookie**（不换 jar、不重新登录）
 	// 必须还能读到自己的会话，且 must_change_password 已变 false。
-	// 与下面「旧 Cookie → 401」合起来才构成 public.yaml#patchAuthPassword 的完整语义。
 	if status, body := currentSessionStatus(t, st); status != http.StatusOK {
 		t.Fatalf("current session after password change = %d, want 200 (本次会话保留); body=%s", status, body)
 	} else {
 		var afterChange struct {
 			MustChangePasswd bool `json:"must_change_password"`
 		}
-		if err := json.Unmarshal([]byte(body), &afterChange); err != nil {
-			t.Fatalf("decode session after change: %v (%s)", err, body)
-		}
-		if afterChange.MustChangePasswd {
-			t.Fatalf("must_change_password still true on the current session after a successful change")
+		if err := json.Unmarshal([]byte(body), &afterChange); err != nil || afterChange.MustChangePasswd {
+			t.Fatalf("must_change_password still true after change (decode err=%v)", err)
 		}
 	}
 	// 改密成功必须递增 password_change_count（成就 #48 只认本人改密；重置不算）。
@@ -437,18 +389,15 @@ func TestD05ResetPasswordLifecycle(t *testing.T) {
 		"SELECT password_change_count FROM iam.users WHERE id = $1", studentID).Scan(&afterChangeCount); err != nil {
 		t.Fatalf("read password_change_count after change: %v", err)
 	}
-	if afterChangeCount != beforeChangeCount+1 {
-		t.Fatalf("password_change_count after change = %d, want %d (before %d)",
-			afterChangeCount, beforeChangeCount+1, beforeChangeCount)
-	}
+	requireCount(t, "password_change_count after change", afterChangeCount, beforeChangeCount+1)
 
 	if status, body := st.requestWithCookieBody(t, oldSessionCookie, http.MethodGet, "/api/users"); status != http.StatusUnauthorized {
 		t.Fatalf("old session replay after must_change cleared = %d, want 401 (session_version 必须生效); body=%s", status, body)
 	}
 }
 
-// TestD07AuditRowsCoverW2Writes 覆盖写操作落 operation_logs，且 detail 不含密码明文。
-func TestD07AuditRowsCoverW2Writes(t *testing.T) {
+// TestAuditRowsCoverSelfServiceWrites 覆盖写操作落 operation_logs，且 detail 不含密码明文。
+func TestAuditRowsCoverSelfServiceWrites(t *testing.T) {
 	testutil.RequirePostgres(t, "审计行为断言")
 	st, dsn := startServer(t)
 	adminToken(t, st)
@@ -457,11 +406,9 @@ func TestD07AuditRowsCoverW2Writes(t *testing.T) {
 	claimPassword := "claim-audit-password-2026"
 	adminJar := st.newJar(t) // 认领是匿名公开接口：换成无会话 jar 以免 CSRF 拦截
 	defer st.useJar(adminJar)
-	if resp, body := st.do(t, http.MethodPost, "/api/auth/claim-registrations", map[string]string{
+	st.call(t, http.MethodPost, "/api/auth/claim-registrations", map[string]string{
 		"student_id": "2202506881", "name": "审计学生", "username": "audit_student", "password": claimPassword,
-	}, ""); resp.StatusCode != http.StatusCreated {
-		t.Fatalf("claim = %d: %s", resp.StatusCode, body)
-	}
+	}, "", http.StatusCreated, "")
 	// 认领只写一条审计（auth.claim-register，ORG 在事务提交后写）；IAM 侧不再
 	// 双写 iam.student.register。
 	st.useJar(adminJar)
@@ -472,34 +419,22 @@ func TestD07AuditRowsCoverW2Writes(t *testing.T) {
 		t.Fatalf("read target id: %v", err)
 	}
 	claimRows := auditRowsFor(t, dsn, "auth.claim-register")
-	if len(claimRows) != 1 {
-		t.Fatalf("claim audit rows = %d, want exactly 1 (auth.claim-register)", len(claimRows))
-	}
+	requireCount(t, "auth.claim-register rows", len(claimRows), 1)
 	requireAPIAudit(t, claimRows[0], "auth.claim-register", "审计学生", "STUDENT", "2202506881")
 	if claimRows[0].ActorID == nil || *claimRows[0].ActorID != targetID {
 		t.Fatalf("claim actor_id = %v, want the new user %q", claimRows[0].ActorID, targetID)
 	}
-	if got := countAuditRows(t, dsn, "iam.student.register"); got != 0 {
-		t.Fatalf("claim double-wrote iam.student.register: %d rows, want 0", got)
-	}
+	requireCount(t, "iam.student.register rows", countAuditRows(t, dsn, "iam.student.register"), 0)
 
 	// 管理员改角色/状态 + 重置密码：actor_name 必须是真实姓名快照、request_id 非空。
 	csrf := st.sessionCSRF(t)
-	if resp, body := st.do(t, http.MethodPatch, "/api/users/"+targetID, map[string]string{"status": "DISABLED"}, csrf); resp.StatusCode != http.StatusOK {
-		t.Fatalf("patch user = %d: %s", resp.StatusCode, body)
-	}
+	st.call(t, http.MethodPatch, "/api/users/"+targetID, map[string]string{"status": "DISABLED"}, csrf, http.StatusOK, "")
 	statusRows := auditRowsFor(t, dsn, "iam.user.update_role_status")
-	if len(statusRows) != 1 {
-		t.Fatalf("status change audit rows = %d, want exactly 1", len(statusRows))
-	}
+	requireCount(t, "status change audit rows", len(statusRows), 1)
 	requireAPIAudit(t, statusRows[0], "iam.user.update_role_status", "管理员", "ADMIN")
-	if resp, body := st.do(t, http.MethodPost, "/api/users/"+targetID+"/password-resets", nil, csrf); resp.StatusCode != http.StatusOK {
-		t.Fatalf("reset = %d: %s", resp.StatusCode, body)
-	}
+	st.call(t, http.MethodPost, "/api/users/"+targetID+"/password-resets", nil, csrf, http.StatusOK, "")
 	resetRows := auditRowsFor(t, dsn, "iam.password.reset")
-	if len(resetRows) != 1 {
-		t.Fatalf("reset audit rows = %d, want exactly 1", len(resetRows))
-	}
+	requireCount(t, "reset audit rows", len(resetRows), 1)
 	requireAPIAudit(t, resetRows[0], "iam.password.reset", "管理员", "ADMIN")
 
 	// detail 脱敏：所有审计 detail 里不得出现任何口令明文。

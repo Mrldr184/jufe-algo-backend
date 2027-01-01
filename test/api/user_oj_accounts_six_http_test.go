@@ -23,8 +23,8 @@ func TestUserDetailOjAccountsFullSixPlatformProjection(t *testing.T) {
 	st, dsn := startServer(t)
 	st.unlockAdmin(t)
 
-	targetID := seedLoginUser(t, dsn, "w7oj_six_target", "六平台对象", "STUDENT", "ACTIVE", nil)
-	_ = seedLoginUser(t, dsn, "w7oj_six_peer", "六平台同窗", "STUDENT", "ACTIVE", nil)
+	targetID := seedLoginUser(t, dsn, "oj_six_target", "六平台对象", "STUDENT", "ACTIVE", nil)
+	_ = seedLoginUser(t, dsn, "oj_six_peer", "六平台同窗", "STUDENT", "ACTIVE", nil)
 
 	conn := testutil.Connect(t, dsn)
 	// 三条服务端绑定是公开来源；三条插件平台历史行只是可追溯记录，不能盖过生效授权。
@@ -56,7 +56,7 @@ func TestUserDetailOjAccountsFullSixPlatformProjection(t *testing.T) {
 		}
 	}
 
-	peerClient, _ := loginInto(t, st, "w7oj_six_peer")
+	peerClient, _ := loginInto(t, st, "oj_six_peer")
 	resp, payload := peerClient.do(t, http.MethodGet, "/api/users/"+targetID, nil, "")
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("peer GET six-platform profile = %d, want 200; body=%s", resp.StatusCode, payload)
@@ -69,7 +69,7 @@ func TestUserDetailOjAccountsFullSixPlatformProjection(t *testing.T) {
 		{"platform": "NOWCODER", "username": "12345678"},
 		{"platform": "QOJ", "username": "qoj_user"},
 	}
-	got := w7OJAccountsOf(t, payload)
+	got := ojAccountsOf(t, payload)
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("six-platform oj_accounts = %v, want %v (server bindings + active plugin accounts, sorted)", got, want)
 	}

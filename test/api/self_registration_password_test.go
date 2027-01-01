@@ -5,7 +5,7 @@ package api_test
 // iam.users.password_changed_at 已落库，避免只在响应层做文章。
 //
 // 机器下发密码的两条路径（seed 初始管理员、管理员重置）仍必须为 true，
-// 由 TestMustChangePasswordGateIsEnforced / TestD05ResetPasswordLifecycle 覆盖。
+// 由 TestMustChangePasswordGateIsEnforced / TestResetPasswordLifecycle 覆盖。
 
 import (
 	"context"
@@ -23,13 +23,13 @@ func TestSelfRegistrationDoesNotForcePasswordChange(t *testing.T) {
 
 	// 学生认领：名单学生 + 本人设置的密码。
 	const studentPassword = "self-student-password-2026"
-	insertRosterStudent(t, dsn, "2202506911", "自主注册学生", "W7 自主注册 2401")
-	resp, payload := w7ClaimRegistration(t, st, "2202506911", "自主注册学生", "w7_self_student", studentPassword)
+	insertRosterStudent(t, dsn, "2202506911", "自主注册学生", "场景 自主注册 2401")
+	resp, payload := claimRegistration(t, st, "2202506911", "自主注册学生", "self_student", studentPassword)
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("claim registration = %d, want 201; body=%s", resp.StatusCode, payload)
 	}
 
-	csrf, mustChange := st.loginAs(t, "w7_self_student", studentPassword)
+	csrf, mustChange := st.loginAs(t, "self_student", studentPassword)
 	if mustChange {
 		t.Fatal("claim registration must not report must_change_password=true (password was set by the student)")
 	}
@@ -37,25 +37,25 @@ func TestSelfRegistrationDoesNotForcePasswordChange(t *testing.T) {
 		t.Fatal("claim registration login returned an empty csrf_token")
 	}
 	requireSessionMustChange(t, st, false, "claim registration")
-	requirePasswordChangedAtSet(t, dsn, "w7_self_student")
+	requirePasswordChangedAtSet(t, dsn, "self_student")
 
 	// 教师邀请码注册：同一套「本人设置密码」语义。
 	st.resetCookies(t)
 	const teacherPassword = "self-teacher-password-2026"
 	insertTeacherInvite(t, dsn, "self-register-invite-2026")
 	resp, payload = st.do(t, http.MethodPost, "/api/auth/teacher-registrations", map[string]string{
-		"invite_code": "self-register-invite-2026", "username": "w7_self_teacher",
+		"invite_code": "self-register-invite-2026", "username": "self_teacher",
 		"name": "自主注册教师", "password": teacherPassword,
 	}, "")
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("teacher registration = %d, want 201; body=%s", resp.StatusCode, payload)
 	}
-	_, mustChange = st.loginAs(t, "w7_self_teacher", teacherPassword)
+	_, mustChange = st.loginAs(t, "self_teacher", teacherPassword)
 	if mustChange {
 		t.Fatal("teacher registration must not report must_change_password=true (password was set by the teacher)")
 	}
 	requireSessionMustChange(t, st, false, "teacher registration")
-	requirePasswordChangedAtSet(t, dsn, "w7_self_teacher")
+	requirePasswordChangedAtSet(t, dsn, "self_teacher")
 }
 
 // requireSessionMustChange asserts GET /api/auth/session carries the expected flag.

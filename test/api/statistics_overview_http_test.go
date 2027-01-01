@@ -166,7 +166,7 @@ func requireOverviewSubmitComparison(t *testing.T, label string, got overviewSub
 
 func TestStatisticsOverviewHTTP(t *testing.T) {
 	_ = testutil.RequirePostgres(t, "主页个人统计总览 HTTP")
-	f := newW4PermFixture(t)
+	f := newPermFixture(t)
 	now := time.Now().UTC()
 	// 力扣只写官方汇总快照：生涯含它，窗口不含它。
 	f.exec(t, `INSERT INTO ojdata.platform_snapshots (user_id, platform, observed_at, total_ac, ac_submits, total_submits)
@@ -189,7 +189,7 @@ func TestStatisticsOverviewHTTP(t *testing.T) {
 	}
 	resp, payload := f.doAs(t, "leader", http.MethodGet,
 		"/api/users/"+f.users.leader+"/statistics/overview", nil)
-	requireW4Status(t, resp, payload, http.StatusOK)
+	requireStatus(t, resp, payload, http.StatusOK)
 	var got overviewResponse
 	if err := json.Unmarshal(payload, &got); err != nil {
 		t.Fatalf("decode overview: %v (%s)", err, payload)
@@ -236,8 +236,7 @@ func TestStatisticsOverviewHTTP(t *testing.T) {
 	}
 
 	// 零数据用户：0 是真实值，不是 null；上期为 0 时 delta_percent 必须为 null，direction FLAT。
-	resp, payload = f.doAs(t, "member", http.MethodGet, "/api/users/"+f.users.member+"/statistics/overview", nil)
-	requireW4Status(t, resp, payload, http.StatusOK)
+	resp, payload = f.call(t, "member", http.MethodGet, "/api/users/"+f.users.member+"/statistics/overview", nil, http.StatusOK, "")
 	var zero overviewResponse
 	if err := json.Unmarshal(payload, &zero); err != nil {
 		t.Fatalf("decode zero overview: %v (%s)", err, payload)
@@ -257,14 +256,10 @@ func TestStatisticsOverviewHTTP(t *testing.T) {
 		}
 	}
 
-	resp, payload = f.doAs(t, "other", http.MethodGet, "/api/users/"+f.users.leader+"/statistics/overview", nil)
-	requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
+	resp, payload = f.call(t, "other", http.MethodGet, "/api/users/"+f.users.leader+"/statistics/overview", nil, http.StatusForbidden, "PERMISSION_DENIED")
 	for _, role := range []string{"assistant", "teacher", "admin"} {
-		resp, payload = f.doAs(t, role, http.MethodGet, "/api/users/"+f.users.leader+"/statistics/overview", nil)
-		requireW4Status(t, resp, payload, http.StatusOK)
+		resp, payload = f.call(t, role, http.MethodGet, "/api/users/"+f.users.leader+"/statistics/overview", nil, http.StatusOK, "")
 	}
-	resp, payload = f.doAnonymous(t, http.MethodGet, "/api/users/"+f.users.leader+"/statistics/overview", nil)
-	requireW4Problem(t, resp, payload, http.StatusUnauthorized, "UNAUTHENTICATED")
-	resp, payload = f.doAs(t, "leader", http.MethodGet, "/api/users/not-a-uuid/statistics/overview", nil)
-	requireW4Status(t, resp, payload, http.StatusBadRequest)
+	resp, payload = f.call(t, "", http.MethodGet, "/api/users/"+f.users.leader+"/statistics/overview", nil, http.StatusUnauthorized, "UNAUTHENTICATED")
+	resp, payload = f.call(t, "leader", http.MethodGet, "/api/users/not-a-uuid/statistics/overview", nil, http.StatusBadRequest, "")
 }

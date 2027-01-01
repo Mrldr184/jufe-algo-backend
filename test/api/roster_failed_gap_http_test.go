@@ -17,22 +17,22 @@ import (
 	"testing"
 )
 
-// w7UploadBadRoster uploads a roster whose third file line has an invalid student id.
-func w7UploadBadRoster(t *testing.T, f *w4PermFixture, fileName string) (*http.Response, []byte) {
+// uploadBadRoster uploads a roster whose third file line has an invalid student id.
+func uploadBadRoster(t *testing.T, f *permFixture, fileName string) (*http.Response, []byte) {
 	t.Helper()
-	return f.w7RosterUpload(t, "admin", "ADMIN", fileName, w7RosterCSV(
-		"2202507021,甲,信息,计科,W7-G38-GAP",
-		"1256853,乙,信息,计科,W7-G38-GAP",
+	return f.rosterUpload(t, "admin", "ADMIN", fileName, rosterCSV(
+		"2202507021,甲,信息,计科,测试班-GAP",
+		"1256853,乙,信息,计科,测试班-GAP",
 	))
 }
 
-// TestW7RosterContractGapsG38 pins three independent contract statements.
-func TestW7RosterContractGapsG38(t *testing.T) {
-	f := newW4PermFixture(t)
+// TestRosterContractGaps pins three independent contract statements.
+func TestRosterContractGaps(t *testing.T) {
+	f := newPermFixture(t)
 
 	t.Run("parse failure detail carries file and line", func(t *testing.T) {
-		const fileName = "w7-g38-line-detail.csv"
-		resp, payload := w7UploadBadRoster(t, f, fileName)
+		const fileName = "roster-line-detail.csv"
+		resp, payload := uploadBadRoster(t, f, fileName)
 		if resp.StatusCode < 400 || resp.StatusCode >= 500 {
 			t.Fatalf("invalid roster = %d, want 4xx; body=%s", resp.StatusCode, payload)
 		}
@@ -51,7 +51,7 @@ func TestW7RosterContractGapsG38(t *testing.T) {
 	})
 
 	t.Run("batch validation failure is 422", func(t *testing.T) {
-		resp, payload := w7UploadBadRoster(t, f, "w7-g38-status.csv")
+		resp, payload := uploadBadRoster(t, f, "roster-status.csv")
 		if resp.StatusCode != http.StatusUnprocessableEntity {
 			t.Fatalf("invalid roster status = %d, want 422 UNPROCESSABLE"+
 				"（private.yaml#postRosterImport：整批校验失败返回 422）；body=%s", resp.StatusCode, payload)
@@ -59,13 +59,13 @@ func TestW7RosterContractGapsG38(t *testing.T) {
 	})
 
 	t.Run("parse failure leaves an observable FAILED import", func(t *testing.T) {
-		const fileName = "w7-g38-mark-failed.csv"
-		before := f.w7StudentCount(t)
-		resp, payload := w7UploadBadRoster(t, f, fileName)
+		const fileName = "roster-mark-failed.csv"
+		before := f.rosterStudentCount(t)
+		resp, payload := uploadBadRoster(t, f, fileName)
 		if resp.StatusCode < 400 || resp.StatusCode >= 500 {
 			t.Fatalf("invalid roster must be rejected: %d %s", resp.StatusCode, payload)
 		}
-		if got := f.w7StudentCount(t); got != before {
+		if got := f.rosterStudentCount(t); got != before {
 			t.Fatalf("students changed by a rejected import: %d -> %d（《班级与名单》：整批失败不半写）", before, got)
 		}
 		var count int

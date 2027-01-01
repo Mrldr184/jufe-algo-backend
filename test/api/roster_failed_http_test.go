@@ -23,8 +23,8 @@ import (
 	"testing"
 )
 
-// w7RosterCSV builds the ADMIN template CSV with the given data rows.
-func w7RosterCSV(rows ...string) []byte {
+// rosterCSV builds the ADMIN template CSV with the given data rows.
+func rosterCSV(rows ...string) []byte {
 	header := "学号,姓名,学院,专业,班级\n"
 	body := header
 	for _, row := range rows {
@@ -33,8 +33,8 @@ func w7RosterCSV(rows ...string) []byte {
 	return []byte(body)
 }
 
-// w7RosterUpload sends one multipart roster import as key.
-func (f *w4PermFixture) w7RosterUpload(t *testing.T, key, kind, fileName string, data []byte) (*http.Response, []byte) {
+// rosterUpload sends one multipart roster import as key.
+func (f *permFixture) rosterUpload(t *testing.T, key, kind, fileName string, data []byte) (*http.Response, []byte) {
 	t.Helper()
 	var buf bytes.Buffer
 	writer := multipart.NewWriter(&buf)
@@ -57,11 +57,10 @@ func (f *w4PermFixture) w7RosterUpload(t *testing.T, key, kind, fileName string,
 	return f.doMultipartAs(t, key, http.MethodPost, "/api/roster-imports", buf.Bytes(), writer.FormDataContentType())
 }
 
-// w7RosterImports lists import logs with an optional query string.
-func (f *w4PermFixture) w7RosterImports(t *testing.T, key, query string) []map[string]any {
+// rosterImports lists import logs with an optional query string.
+func (f *permFixture) rosterImports(t *testing.T, key, query string) []map[string]any {
 	t.Helper()
-	resp, payload := f.doAs(t, key, http.MethodGet, "/api/roster-imports"+query, nil)
-	requireW4Status(t, resp, payload, http.StatusOK)
+	_, payload := f.call(t, key, http.MethodGet, "/api/roster-imports"+query, nil, http.StatusOK, "")
 	var page struct {
 		Items []map[string]any `json:"items"`
 	}
@@ -71,8 +70,8 @@ func (f *w4PermFixture) w7RosterImports(t *testing.T, key, query string) []map[s
 	return page.Items
 }
 
-// w7StudentCount counts roster students by file-side identifier.
-func (f *w4PermFixture) w7StudentCount(t *testing.T) int {
+// rosterStudentCount counts roster students by file-side identifier.
+func (f *permFixture) rosterStudentCount(t *testing.T) int {
 	t.Helper()
 	var count int
 	if err := f.conn.QueryRow(context.Background(), "SELECT count(*) FROM org.students").Scan(&count); err != nil {
@@ -81,27 +80,27 @@ func (f *w4PermFixture) w7StudentCount(t *testing.T) int {
 	return count
 }
 
-// TestW7RosterImportFailureLeavesLog covers the synchronous contract: 422 + file/line,
+// TestRosterImportFailureLeavesLog covers the synchronous contract: 422 + file/line,
 // no student written, and one observable FAILED import log.
-func TestW7RosterImportFailureLeavesLog(t *testing.T) {
-	f := newW4PermFixture(t)
-	failedBefore := len(f.w7RosterImports(t, "admin", "?status=FAILED&limit=100"))
+func TestRosterImportFailureLeavesLog(t *testing.T) {
+	f := newPermFixture(t)
+	failedBefore := len(f.rosterImports(t, "admin", "?status=FAILED&limit=100"))
 
 	// 第 3 行学号非法（非 0 开头 7 位）→ 422；错误必须带文件名+行号。
-	bad := w7RosterCSV(
-		"2202507001,甲,信息,计科,W7-G38-A",
-		"1256853,乙,信息,计科,W7-G38-A",
+	bad := rosterCSV(
+		"2202507001,甲,信息,计科,测试班-A",
+		"1256853,乙,信息,计科,测试班-A",
 	)
-	const fileName = "w7-g38-bad.csv"
-	resp, payload := f.w7RosterUpload(t, "admin", "ADMIN", fileName, bad)
-	requireW4Status(t, resp, payload, http.StatusUnprocessableEntity)
+	const fileName = "roster-bad.csv"
+	resp, payload := f.rosterUpload(t, "admin", "ADMIN", fileName, bad)
+	requireStatus(t, resp, payload, http.StatusUnprocessableEntity)
 	if !strings.Contains(string(payload), fileName) || !strings.Contains(string(payload), "第 3 行") {
 		t.Fatalf("422 detail must carry file+line, got %s", payload)
 	}
-	if got := f.w7StudentCount(t); got != 0 {
+	if got := f.rosterStudentCount(t); got != 0 {
 		t.Fatalf("students after a rejected import = %d, want 0 (整批失败不半写)", got)
 	}
-	failed := f.w7RosterImports(t, "admin", "?status=FAILED&limit=100")
+	failed := f.rosterImports(t, "admin", "?status=FAILED&limit=100")
 	if len(failed) != failedBefore+1 {
 		t.Fatalf("FAILED logs = %d, want %d", len(failed), failedBefore+1)
 	}
@@ -124,36 +123,36 @@ func TestW7RosterImportFailureLeavesLog(t *testing.T) {
 	}
 
 	// 重复学号整批拒绝，并同时给两行行号。
-	dup := w7RosterCSV(
-		"2202507002,丙,信息,计科,W7-G38-B",
-		"2202507002,丁,信息,计科,W7-G38-B",
+	dup := rosterCSV(
+		"2202507002,丙,信息,计科,测试班-B",
+		"2202507002,丁,信息,计科,测试班-B",
 	)
-	resp, payload = f.w7RosterUpload(t, "admin", "ADMIN", "w7-g38-dup.csv", dup)
-	requireW4Status(t, resp, payload, http.StatusUnprocessableEntity)
+	resp, payload = f.rosterUpload(t, "admin", "ADMIN", "roster-dup.csv", dup)
+	requireStatus(t, resp, payload, http.StatusUnprocessableEntity)
 	if !strings.Contains(string(payload), "第 2 行") || !strings.Contains(string(payload), "第 3 行") {
 		t.Fatalf("duplicate detail must carry both row numbers, got %s", payload)
 	}
-	if got := f.w7StudentCount(t); got != 0 {
+	if got := f.rosterStudentCount(t); got != 0 {
 		t.Fatalf("students after duplicate import = %d, want 0", got)
 	}
 
 	// 权限：教师无权导入（403）。
-	resp, payload = f.w7RosterUpload(t, "teacher", "ADMIN", "w7-g38-teacher.csv",
-		w7RosterCSV("2202507003,戊,信息,计科,W7-G38-C"))
-	requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
+	resp, payload = f.rosterUpload(t, "teacher", "ADMIN", "roster-teacher.csv",
+		rosterCSV("2202507003,戊,信息,计科,测试班-C"))
+	requireProblem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
 }
 
-// TestW7RosterImportSuccessAndIdempotent covers the happy path (the preview/commit
+// TestRosterImportSuccessAndIdempotent covers the happy path (the preview/commit
 // endpoints are absent): 201 + SUCCEEDED (no Location), then the same file again
 // reports unchanged rows instead of 409.
-func TestW7RosterImportSuccessAndIdempotent(t *testing.T) {
-	f := newW4PermFixture(t)
-	good := w7RosterCSV(
-		"2202507004,己,信息,计科,W7-G38-D",
-		"2202507005,庚,信息,计科,W7-G38-D",
+func TestRosterImportSuccessAndIdempotent(t *testing.T) {
+	f := newPermFixture(t)
+	good := rosterCSV(
+		"2202507004,己,信息,计科,测试班-D",
+		"2202507005,庚,信息,计科,测试班-D",
 	)
-	resp, payload := f.w7RosterUpload(t, "admin", "ADMIN", "w7-g38-good.csv", good)
-	requireW4Status(t, resp, payload, http.StatusCreated)
+	resp, payload := f.rosterUpload(t, "admin", "ADMIN", "roster-good.csv", good)
+	requireStatus(t, resp, payload, http.StatusCreated)
 	var created struct {
 		ID            string `json:"id"`
 		Status        string `json:"status"`
@@ -171,11 +170,11 @@ func TestW7RosterImportSuccessAndIdempotent(t *testing.T) {
 	if location := resp.Header.Get("Location"); location != "" {
 		t.Fatalf("201 must not carry Location (the import log has no single-record GET): %q", location)
 	}
-	if got := f.w7StudentCount(t); got != 2 {
+	if got := f.rosterStudentCount(t); got != 2 {
 		t.Fatalf("students = %d, want 2", got)
 	}
 	found := false
-	for _, item := range f.w7RosterImports(t, "admin", "?status=SUCCEEDED&limit=100") {
+	for _, item := range f.rosterImports(t, "admin", "?status=SUCCEEDED&limit=100") {
 		if item["id"] == created.ID {
 			found = true
 		}
@@ -185,8 +184,8 @@ func TestW7RosterImportSuccessAndIdempotent(t *testing.T) {
 	}
 
 	// 重复导入同一文件：幂等，计 unchanged，不返回 409，学生数不变。
-	resp, payload = f.w7RosterUpload(t, "admin", "ADMIN", "w7-g38-good.csv", good)
-	requireW4Status(t, resp, payload, http.StatusCreated)
+	resp, payload = f.rosterUpload(t, "admin", "ADMIN", "roster-good.csv", good)
+	requireStatus(t, resp, payload, http.StatusCreated)
 	var again struct {
 		InsertedRows  int `json:"inserted_rows"`
 		UpdatedRows   int `json:"updated_rows"`
@@ -198,7 +197,7 @@ func TestW7RosterImportSuccessAndIdempotent(t *testing.T) {
 	if again.InsertedRows != 0 || again.UpdatedRows != 0 || again.UnchangedRows != 2 {
 		t.Fatalf("second import = %+v, want 0 inserted / 0 updated / 2 unchanged", again)
 	}
-	if got := f.w7StudentCount(t); got != 2 {
+	if got := f.rosterStudentCount(t); got != 2 {
 		t.Fatalf("students after repeat import = %d, want 2", got)
 	}
 

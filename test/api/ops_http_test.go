@@ -24,24 +24,17 @@ import (
 // doRaw performs one request with a caller-provided body/content type.
 func (s *stack) doRaw(t *testing.T, method, path, csrf string, body io.Reader, contentType string) (*http.Response, []byte) {
 	t.Helper()
-	req, err := http.NewRequest(method, s.baseURL+path, body)
-	if err != nil {
-		t.Fatalf("build %s %s: %v", method, path, err)
-	}
-	if contentType != "" {
-		req.Header.Set("Content-Type", contentType)
-	}
-	if csrf != "" {
-		req.Header.Set("X-CSRF-Token", csrf)
-	}
-	resp, err := s.client.Do(req)
-	if err != nil {
-		t.Fatalf("%s %s: %v", method, path, err)
-	}
-	defer resp.Body.Close()
-	payload, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatalf("read %s %s: %v", method, path, err)
+	return s.doRequest(t, method, path, body, contentType, csrf, nil)
+}
+
+// call runs one request and asserts its status/code contract.
+func (s *stack) call(t *testing.T, method, path string, body any, csrf string, wantStatus int, wantCode string) (*http.Response, []byte) {
+	t.Helper()
+	resp, payload := s.do(t, method, path, body, csrf)
+	if wantCode == "" {
+		requireStatus(t, resp, payload, wantStatus)
+	} else {
+		requireProblem(t, resp, payload, wantStatus, wantCode)
 	}
 	return resp, payload
 }
@@ -56,10 +49,7 @@ func getBody(t *testing.T, st *stack, path, csrf string) []byte {
 // createClass posts one class and returns its id + summary map.
 func createClass(t *testing.T, st *stack, csrf, classType, name string) (string, map[string]any) {
 	t.Helper()
-	resp, payload := st.do(t, http.MethodPost, "/api/classes", map[string]any{"type": classType, "name": name}, csrf)
-	if resp.StatusCode != http.StatusCreated {
-		t.Fatalf("create class %q = %d, want 201; body=%s", name, resp.StatusCode, payload)
-	}
+	_, payload := st.call(t, http.MethodPost, "/api/classes", map[string]any{"type": classType, "name": name}, csrf, http.StatusCreated, "")
 	body := decodeBodyMap(t, payload)
 	return body["id"].(string), body
 }
@@ -88,15 +78,12 @@ func TestOpsSystemConfigsAndLogs(t *testing.T) {
 
 	conn := testutil.Connect(t, dsn)
 	if _, err := conn.Exec(context.Background(), `
-		INSERT INTO ops.system_configs (key, value) VALUES ('w7t2.secret_key', '{"secret":"s3cr3t"}'::jsonb)`); err != nil {
+		INSERT INTO ops.system_configs (key, value) VALUES ('ops.secret_key', '{"secret":"s3cr3t"}'::jsonb)`); err != nil {
 		t.Fatalf("seed system config: %v", err)
 	}
 
 	// 列表：只回 key/updated_at/updated_by，按 key 升序，绝不回显 value。
-	resp, payload := st.do(t, http.MethodGet, "/api/system-configs", nil, "")
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("configs list = %d, want 200; body=%s", resp.StatusCode, payload)
-	}
+	_, payload := st.call(t, http.MethodGet, "/api/system-configs", nil, "", http.StatusOK, "")
 	if strings.Contains(string(payload), "s3cr3t") {
 		t.Fatalf("configs list leaked value: %s", payload)
 	}
@@ -109,7 +96,7 @@ func TestOpsSystemConfigsAndLogs(t *testing.T) {
 	for _, item := range keys {
 		name, _ := item["key"].(string)
 		names = append(names, name)
-		if name == "w7t2.secret_key" {
+		if name == "ops.secret_key" {
 			found = true
 			if _, hasValue := item["value"]; hasValue {
 				t.Fatalf("config key row must not include value: %v", item)
@@ -117,41 +104,33 @@ func TestOpsSystemConfigsAndLogs(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatalf("config list missing w7t2.secret_key: %v", names)
+		t.Fatalf("config list missing ops.secret_key: %v", names)
 	}
 	if !sort.StringsAreSorted(names) {
 		t.Fatalf("config keys must be sorted ascending: %v", names)
 	}
 
 	// 单键读取：value 原样返回；不存在 404。
-	resp, payload = st.do(t, http.MethodGet, "/api/system-configs/w7t2.secret_key", nil, "")
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("get config = %d, want 200; body=%s", resp.StatusCode, payload)
-	}
+	_, payload = st.call(t, http.MethodGet, "/api/system-configs/ops.secret_key", nil, "", http.StatusOK, "")
 	single := decodeBodyMap(t, payload)
 	value, _ := single["value"].(map[string]any)
 	if value["secret"] != "s3cr3t" {
 		t.Fatalf("config value = %v, want {secret:s3cr3t}", single["value"])
 	}
-	resp, payload = st.do(t, http.MethodGet, "/api/system-configs/w7t2.missing", nil, "")
-	requireProblemCode(t, resp, payload, http.StatusNotFound, "NOT_FOUND", "missing system config")
+	st.call(t, http.MethodGet, "/api/system-configs/ops.missing", nil, "", http.StatusNotFound, "NOT_FOUND")
 
 	// 非 ADMIN 一律 403（先判权限，不暴露键存在性）。
-	studentID := seedLoginUser(t, dsn, "w7t2_ops_student", "后台学生", "STUDENT", "ACTIVE", nil)
-	studentClient, studentCSRF := loginInto(t, st, "w7t2_ops_student")
-	_ = studentID
-	for _, path := range []string{"/api/system-configs", "/api/system-configs/w7t2.secret_key"} {
-		resp, payload = studentClient.do(t, http.MethodGet, path, nil, studentCSRF)
-		requireProblemCode(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED", "student "+path)
+	seedLoginUser(t, dsn, "seed_ops_student", "后台学生", "STUDENT", "ACTIVE", nil)
+	studentClient, studentCSRF := loginInto(t, st, "seed_ops_student")
+	for _, path := range []string{"/api/system-configs", "/api/system-configs/ops.secret_key"} {
+		studentClient.call(t, http.MethodGet, path, nil, studentCSRF, http.StatusForbidden, "PERMISSION_DENIED")
 	}
 
 	// 制造一条可过滤的审计行：管理员建班（admin.class.create）。
-	classID, _ := createClass(t, st, adminCSRF, "ADMIN", "W7T2 审计班")
-	resp, payload = st.do(t, http.MethodGet,
-		"/api/operation-logs?action=admin.class.create&target_type=class&target_id="+classID+"&limit=5", nil, "")
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("operation logs = %d, want 200; body=%s", resp.StatusCode, payload)
-	}
+	classID, _ := createClass(t, st, adminCSRF, "ADMIN", "运维 审计班")
+	_, payload = st.call(t, http.MethodGet,
+		"/api/operation-logs?action=admin.class.create&target_type=class&target_id="+classID+"&limit=5",
+		nil, "", http.StatusOK, "")
 	logs := decodeBodyMap(t, payload)
 	items, _ := logs["items"].([]any)
 	if len(items) != 1 {
@@ -166,12 +145,11 @@ func TestOpsSystemConfigsAndLogs(t *testing.T) {
 	}
 	// 过滤条件组合错误：from >= to → 400。
 	now := time.Now().UTC()
-	resp, payload = st.do(t, http.MethodGet, fmt.Sprintf(
-		"/api/operation-logs?from=%s&to=%s", now.Format(time.RFC3339), now.Add(-time.Hour).Format(time.RFC3339)), nil, "")
-	requireProblemCode(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT", "logs from>=to")
+	st.call(t, http.MethodGet, fmt.Sprintf(
+		"/api/operation-logs?from=%s&to=%s", now.Format(time.RFC3339), now.Add(-time.Hour).Format(time.RFC3339)),
+		nil, "", http.StatusBadRequest, "INVALID_ARGUMENT")
 	// 非 ADMIN 403。
-	resp, payload = studentClient.do(t, http.MethodGet, "/api/operation-logs", nil, studentCSRF)
-	requireProblemCode(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED", "student operation logs")
+	studentClient.call(t, http.MethodGet, "/api/operation-logs", nil, studentCSRF, http.StatusForbidden, "PERMISSION_DENIED")
 }
 
 // TestAchievementsAndTaskBadges covers GET /api/achievements 与
@@ -180,23 +158,19 @@ func TestAchievementsAndTaskBadges(t *testing.T) {
 	testutil.RequirePostgres(t, "成就与任务红点")
 	st, dsn := startServer(t)
 	_ = st.unlockAdmin(t)
-	seedLoginUser(t, dsn, "w7t2_ach_student", "成就学生", "STUDENT", "ACTIVE", nil)
-	studentClient, _ := loginInto(t, st, "w7t2_ach_student")
+	seedLoginUser(t, dsn, "seed_ach_student", "成就学生", "STUDENT", "ACTIVE", nil)
+	studentClient, _ := loginInto(t, st, "seed_ach_student")
 
-	resp, payload := studentClient.do(t, http.MethodGet, "/api/achievements", nil, "")
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("achievements = %d, want 200; body=%s", resp.StatusCode, payload)
-	}
+	_, payload := studentClient.call(t, http.MethodGet, "/api/achievements", nil, "", http.StatusOK, "")
 	achievements := decodeBodyMap(t, payload)
-	ruleVersion, _ := achievements["rule_version"].(string)
-	if ruleVersion == "" {
+	if ruleVersion, _ := achievements["rule_version"].(string); ruleVersion == "" {
 		t.Fatalf("rule_version = %v, want non-empty", achievements["rule_version"])
 	}
 	items, _ := achievements["items"].([]any)
 	if len(items) == 0 {
 		t.Fatal("achievements items must not be empty")
 	}
-	hiddenUnlocked, hiddenLocked := 0, 0
+	hiddenLocked := 0
 	for _, raw := range items {
 		item, ok := raw.(map[string]any)
 		if !ok {
@@ -207,14 +181,10 @@ func TestAchievementsAndTaskBadges(t *testing.T) {
 				t.Fatalf("achievement item missing %q: %v", field, item)
 			}
 		}
-		if item["hidden"] == true {
-			if item["unlocked"] == true {
-				hiddenUnlocked++
-			} else {
-				hiddenLocked++
-				if item["description"] != nil || item["target"] != nil {
-					t.Fatalf("locked hidden achievement leaks condition: %v", item)
-				}
+		if item["hidden"] == true && item["unlocked"] != true {
+			hiddenLocked++
+			if item["description"] != nil || item["target"] != nil {
+				t.Fatalf("locked hidden achievement leaks condition: %v", item)
 			}
 		}
 		if item["unlocked"] == true && item["unlocked_at"] == nil {
@@ -224,20 +194,13 @@ func TestAchievementsAndTaskBadges(t *testing.T) {
 	if hiddenLocked == 0 {
 		t.Fatal("catalog must contain at least one locked hidden achievement (《成就规则目录》)")
 	}
-	_ = hiddenUnlocked
 
 	// 任务红点：新用户 0；匿名 401。
-	resp, payload = studentClient.do(t, http.MethodGet, "/api/task-badge-counts", nil, "")
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("task badge = %d, want 200; body=%s", resp.StatusCode, payload)
-	}
-	badge := decodeBodyMap(t, payload)
-	if badge["unfinished_count"] != float64(0) {
+	_, payload = studentClient.call(t, http.MethodGet, "/api/task-badge-counts", nil, "", http.StatusOK, "")
+	if badge := decodeBodyMap(t, payload); badge["unfinished_count"] != float64(0) {
 		t.Fatalf("unfinished_count = %v, want 0", badge["unfinished_count"])
 	}
-	resp, payload = (&stack{baseURL: st.baseURL, client: &http.Client{Timeout: st.client.Timeout}}).do(
-		t, http.MethodGet, "/api/task-badge-counts", nil, "")
-	requireProblemCode(t, resp, payload, http.StatusUnauthorized, "UNAUTHENTICATED", "anonymous task badge")
+	freshClient(t, st).call(t, http.MethodGet, "/api/task-badge-counts", nil, "", http.StatusUnauthorized, "UNAUTHENTICATED")
 }
 
 // TestTaskTargetSummary covers GET /api/task-targets/{type}/{id}/summary:
@@ -246,41 +209,34 @@ func TestTaskTargetSummary(t *testing.T) {
 	testutil.RequirePostgres(t, "对象任务汇总")
 	st, dsn := startServer(t)
 	adminCSRF := st.unlockAdmin(t)
-	classID, _ := createClass(t, st, adminCSRF, "ADMIN", "W7T2 汇总班")
-	seedActiveUser(t, dsn, "w7t2_summary_outsider")
+	classID, _ := createClass(t, st, adminCSRF, "ADMIN", "运维 汇总班")
+	seedActiveUser(t, dsn, "seed_summary_outsider")
 
-	resp, payload := st.do(t, http.MethodGet, "/api/task-targets/CLASS/"+classID+"/summary", nil, "")
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("target summary = %d, want 200; body=%s", resp.StatusCode, payload)
-	}
-	page := decodeBodyMap(t, payload)
-	if items, _ := page["items"].([]any); len(items) != 0 {
-		t.Fatalf("empty class summary items = %v, want []", page["items"])
+	_, payload := st.call(t, http.MethodGet, "/api/task-targets/CLASS/"+classID+"/summary", nil, "", http.StatusOK, "")
+	if items, _ := decodeBodyMap(t, payload)["items"].([]any); len(items) != 0 {
+		t.Fatalf("empty class summary items = %v, want []", items)
 	}
 
 	// 非成员学生 → 403（修复旧 IDOR：staff 或对象成员才可读）。
-	seedLoginUser(t, dsn, "w7t2_summary_student", "汇总外班学生", "STUDENT", "ACTIVE", nil)
-	studentClient, _ := loginInto(t, st, "w7t2_summary_student")
-	resp, payload = studentClient.do(t, http.MethodGet, "/api/task-targets/CLASS/"+classID+"/summary", nil, "")
-	requireProblemCode(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED", "outsider target summary")
+	seedLoginUser(t, dsn, "seed_summary_student", "汇总外班学生", "STUDENT", "ACTIVE", nil)
+	studentClient, _ := loginInto(t, st, "seed_summary_student")
+	studentClient.call(t, http.MethodGet, "/api/task-targets/CLASS/"+classID+"/summary", nil, "",
+		http.StatusForbidden, "PERMISSION_DENIED")
 
-	// 对象不存在 404；非法 type 400。
-	resp, payload = st.do(t, http.MethodGet, "/api/task-targets/CLASS/01930000-0000-7000-8000-000000000404/summary", nil, "")
-	requireProblemCode(t, resp, payload, http.StatusNotFound, "NOT_FOUND", "missing class summary")
-	// 非法 path enum → 400 INVALID_ARGUMENT（path 参数是请求形状错误）。
-	// body enum 才走 422 UNPROCESSABLE）。
-	resp, payload = st.do(t, http.MethodGet, "/api/task-targets/BOGUS/"+classID+"/summary", nil, "")
-	requireProblemCode(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT", "bad target type")
+	// 对象不存在 404；非法 type 400（path 参数是请求形状错误，body enum 才走 422）。
+	st.call(t, http.MethodGet, "/api/task-targets/CLASS/01930000-0000-7000-8000-000000000404/summary", nil, "",
+		http.StatusNotFound, "NOT_FOUND")
+	st.call(t, http.MethodGet, "/api/task-targets/BOGUS/"+classID+"/summary", nil, "",
+		http.StatusBadRequest, "INVALID_ARGUMENT")
 }
 
-// TestContestCalendarPhaseG20 covers private.yaml#getContestCalendar + 《数据从哪里来》:
+// TestContestCalendarPhase covers private.yaml#getContestCalendar + 《数据从哪里来》:
 // phase 为闭区间计算值（结束前 RUNNING、结束后 FINISHED、开始前 UPCOMING），
 // phase/platform/from-to 过滤与 limit 边界。
-func TestContestCalendarPhaseG20(t *testing.T) {
+func TestContestCalendarPhase(t *testing.T) {
 	testutil.RequirePostgres(t, "赛历 phase 边界")
 	st, dsn := startServer(t)
-	adminCSRF := st.unlockAdmin(t)
-	_ = adminCSRF
+	_ = st.unlockAdmin(t)
 	conn := testutil.Connect(t, dsn)
 	type seeded struct {
 		id       string
@@ -303,25 +259,21 @@ func TestContestCalendarPhaseG20(t *testing.T) {
 		if err := conn.QueryRow(context.Background(), fmt.Sprintf(`
 			INSERT INTO ojdata.contest_calendar (id, platform, external_contest_id, title, url, start_at, end_at)
 			VALUES (gen_random_uuid(), $1, $2, $3, '', %s) RETURNING id::text`, windows[i]),
-			row.platform, "w7t2-ext-"+row.platform, "赛历 "+row.platform).Scan(&rows[i].id); err != nil {
+			row.platform, "ops-ext-"+row.platform, "赛历 "+row.platform).Scan(&rows[i].id); err != nil {
 			t.Fatalf("seed calendar row %d: %v", i, err)
 		}
 	}
 
 	all := decodeBodyMap(t, getBody(t, st, "/api/contest-calendar?limit=200", ""))
 	items, _ := all["items"].([]any)
-	if len(items) != 3 {
-		t.Fatalf("calendar items = %d, want 3: %v", len(items), all["items"])
-	}
+	requireCount(t, "calendar items", len(items), 3)
 	byID := make(map[string]string, 3)
 	for _, raw := range items {
 		item := raw.(map[string]any)
 		byID[item["id"].(string)] = item["phase"].(string)
 	}
 	for _, row := range rows {
-		if got := byID[row.id]; got != row.phase {
-			t.Fatalf("calendar phase for %s = %q, want %q", row.platform, got, row.phase)
-		}
+		requireText(t, "calendar phase for "+row.platform, byID[row.id], row.phase)
 	}
 
 	// phase 过滤：只回对应阶段。
@@ -331,9 +283,7 @@ func TestContestCalendarPhaseG20(t *testing.T) {
 		if len(filtered) != 1 {
 			t.Fatalf("phase=%s items = %v, want exactly [%s]", row.phase, body["items"], row.id)
 		}
-		if filtered[0].(map[string]any)["id"] != row.id {
-			t.Fatalf("phase=%s item = %v, want %s", row.phase, filtered[0], row.id)
-		}
+		requireText(t, "phase filter id", filtered[0].(map[string]any)["id"].(string), row.id)
 	}
 	// platform 过滤。
 	body := decodeBodyMap(t, getBody(t, st, "/api/contest-calendar?platform=ATCODER&limit=200", ""))
@@ -344,8 +294,7 @@ func TestContestCalendarPhaseG20(t *testing.T) {
 	// from/to 区间：只命中 UPCOMING（+1d..+2d）。
 	from := time.Now().UTC().Add(20 * time.Hour).Format(time.RFC3339)
 	to := time.Now().UTC().Add(49 * time.Hour).Format(time.RFC3339)
-	body = decodeBodyMap(t, getBody(t, st,
-		"/api/contest-calendar?from="+from+"&to="+to+"&limit=200", ""))
+	body = decodeBodyMap(t, getBody(t, st, "/api/contest-calendar?from="+from+"&to="+to+"&limit=200", ""))
 	windowItems, _ := body["items"].([]any)
 	if len(windowItems) != 1 || windowItems[0].(map[string]any)["platform"] != "NOWCODER" {
 		t.Fatalf("from/to items = %v, want only NOWCODER", body["items"])
@@ -353,65 +302,57 @@ func TestContestCalendarPhaseG20(t *testing.T) {
 	// limit 越界 → 400 INVALID_ARGUMENT：契约 schema 是 1..200（default 50），
 	// 越界（含显式 0）不得静默夹取或回落默认页。
 	for _, limit := range []string{"0", "201", "-1"} {
-		resp, payload := st.do(t, http.MethodGet, "/api/contest-calendar?limit="+limit, nil, "")
-		requireProblemCode(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT", "calendar limit="+limit)
+		st.call(t, http.MethodGet, "/api/contest-calendar?limit="+limit, nil, "", http.StatusBadRequest, "INVALID_ARGUMENT")
 	}
 }
 
-// TestClassesArchiveMergeG12 covers private.yaml#deleteClass/#postClassMerge +
+// TestClassesArchiveMerge covers private.yaml#deleteClass/#postClassMerge +
 // 《班级与名单》/3：有成员禁删 409、空班归档 204 且默认列表隐藏、合并迁成员并归档源班、
 // 重复合并 409、目标不存在 404。
-func TestClassesArchiveMergeG12(t *testing.T) {
+func TestClassesArchiveMerge(t *testing.T) {
 	testutil.RequirePostgres(t, "班级归档与合并")
 	st, dsn := startServer(t)
 	adminCSRF := st.unlockAdmin(t)
 
-	withMember, _ := createClass(t, st, adminCSRF, "ADMIN", "W7T2 有成员班")
-	memberID := seedActiveUser(t, dsn, "w7t2_class_member")
+	withMember, _ := createClass(t, st, adminCSRF, "ADMIN", "运维 有成员班")
+	memberID := seedActiveUser(t, dsn, "seed_class_member")
 	conn := testutil.Connect(t, dsn)
 	if _, err := conn.Exec(context.Background(),
 		`INSERT INTO org.memberships (user_id, admin_class_id) VALUES ($1, $2)`, memberID, withMember); err != nil {
 		t.Fatalf("seed membership: %v", err)
 	}
-	resp, payload := st.do(t, http.MethodDelete, "/api/classes/"+withMember, nil, adminCSRF)
-	requireProblemCode(t, resp, payload, http.StatusConflict, "FAILED_PRECONDITION", "delete class with members")
+	st.call(t, http.MethodDelete, "/api/classes/"+withMember, nil, adminCSRF, http.StatusConflict, "FAILED_PRECONDITION")
 
 	// 空班 → 204 归档；默认列表只回 ACTIVE，status=ARCHIVED 可查。
-	empty, _ := createClass(t, st, adminCSRF, "ADMIN", "W7T2 空班")
-	if resp, payload := st.do(t, http.MethodDelete, "/api/classes/"+empty, nil, adminCSRF); resp.StatusCode != http.StatusNoContent {
-		t.Fatalf("delete empty class = %d, want 204; body=%s", resp.StatusCode, payload)
+	empty, _ := createClass(t, st, adminCSRF, "ADMIN", "运维 空班")
+	st.call(t, http.MethodDelete, "/api/classes/"+empty, nil, adminCSRF, http.StatusNoContent, "")
+	// 缺省省略 status 只返回 ACTIVE（显式 ARCHIVED 才查归档），显式 status=ACTIVE 与缺省等价。
+	defaultItems := fmt.Sprint(decodeBodyMap(t, getBody(t, st, "/api/classes?limit=100", ""))["items"])
+	if strings.Contains(defaultItems, empty) {
+		t.Fatalf("archived class must not appear in the default (ACTIVE) list: %s", defaultItems)
 	}
-	// 缺省省略 status 只返回 ACTIVE（显式 ARCHIVED 才查归档），
-	// 显式 status=ACTIVE 与缺省等价。
-	defaultList := decodeBodyMap(t, getBody(t, st, "/api/classes?limit=100", ""))
-	if strings.Contains(fmt.Sprint(defaultList["items"]), empty) {
-		t.Fatalf("archived class must not appear in the default (ACTIVE) list: %v", defaultList["items"])
+	if !strings.Contains(defaultItems, withMember) {
+		t.Fatalf("active class missing from the default (ACTIVE) list: %s", defaultItems)
 	}
-	if !strings.Contains(fmt.Sprint(defaultList["items"]), withMember) {
-		t.Fatalf("active class missing from the default (ACTIVE) list: %v", defaultList["items"])
+	activeItems := fmt.Sprint(decodeBodyMap(t, getBody(t, st, "/api/classes?status=ACTIVE&limit=100", ""))["items"])
+	if strings.Contains(activeItems, empty) {
+		t.Fatalf("archived class must not appear in status=ACTIVE list: %s", activeItems)
 	}
-	activeList := decodeBodyMap(t, getBody(t, st, "/api/classes?status=ACTIVE&limit=100", ""))
-	if strings.Contains(fmt.Sprint(activeList["items"]), empty) {
-		t.Fatalf("archived class must not appear in status=ACTIVE list: %v", activeList["items"])
-	}
-	archivedList := decodeBodyMap(t, getBody(t, st, "/api/classes?status=ARCHIVED&limit=100", ""))
-	if !strings.Contains(fmt.Sprint(archivedList["items"]), empty) {
-		t.Fatalf("archived class missing from status=ARCHIVED list: %v", archivedList["items"])
+	archivedItems := fmt.Sprint(decodeBodyMap(t, getBody(t, st, "/api/classes?status=ARCHIVED&limit=100", ""))["items"])
+	if !strings.Contains(archivedItems, empty) {
+		t.Fatalf("archived class missing from status=ARCHIVED list: %s", archivedItems)
 	}
 
 	// 合并：源班 1 名成员 → 目标班；源班归档、成员归属迁移。
-	source, _ := createClass(t, st, adminCSRF, "ADMIN", "W7T2 合并源")
-	target, _ := createClass(t, st, adminCSRF, "ADMIN", "W7T2 合并目标")
+	source, _ := createClass(t, st, adminCSRF, "ADMIN", "运维 合并源")
+	target, _ := createClass(t, st, adminCSRF, "ADMIN", "运维 合并目标")
 	// memberships 以 user_id 为主键（一人一行），把该成员改挂到源班。
 	if _, err := conn.Exec(context.Background(),
 		`UPDATE org.memberships SET admin_class_id = $2 WHERE user_id = $1`, memberID, source); err != nil {
 		t.Fatalf("seed source membership: %v", err)
 	}
-	resp, payload = st.do(t, http.MethodPost, "/api/class-merges",
-		map[string]any{"source_class_id": source, "target_class_id": target}, adminCSRF)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("merge classes = %d, want 200; body=%s", resp.StatusCode, payload)
-	}
+	_, payload := st.call(t, http.MethodPost, "/api/class-merges",
+		map[string]any{"source_class_id": source, "target_class_id": target}, adminCSRF, http.StatusOK, "")
 	merged := decodeBodyMap(t, payload)
 	if merged["moved_members"] != float64(1) {
 		t.Fatalf("moved_members = %v, want 1", merged["moved_members"])
@@ -426,68 +367,55 @@ func TestClassesArchiveMergeG12(t *testing.T) {
 		`SELECT admin_class_id::text FROM org.memberships WHERE user_id = $1`, memberID).Scan(&movedClassID); err != nil {
 		t.Fatalf("read membership after merge: %v", err)
 	}
-	if movedClassID != target {
-		t.Fatalf("membership after merge = %s, want %s", movedClassID, target)
-	}
+	requireText(t, "membership after merge", movedClassID, target)
 	// 重复合并（源已归档）→ 409；目标不存在 → 404。
-	resp, payload = st.do(t, http.MethodPost, "/api/class-merges",
-		map[string]any{"source_class_id": source, "target_class_id": target}, adminCSRF)
-	requireProblemCode(t, resp, payload, http.StatusConflict, "FAILED_PRECONDITION", "repeat class merge")
-	resp, payload = st.do(t, http.MethodPost, "/api/class-merges",
-		map[string]any{"source_class_id": target, "target_class_id": "01930000-0000-7000-8000-000000000777"}, adminCSRF)
-	requireProblemCode(t, resp, payload, http.StatusNotFound, "NOT_FOUND", "merge missing target")
+	st.call(t, http.MethodPost, "/api/class-merges",
+		map[string]any{"source_class_id": source, "target_class_id": target}, adminCSRF, http.StatusConflict, "FAILED_PRECONDITION")
+	st.call(t, http.MethodPost, "/api/class-merges",
+		map[string]any{"source_class_id": target, "target_class_id": "01930000-0000-7000-8000-000000000777"},
+		adminCSRF, http.StatusNotFound, "NOT_FOUND")
 }
 
-// TestRosterUploadTooLargeG33 covers private.yaml#postRosterImport 5MB 上限:
+// rosterMultipart builds one ADMIN roster upload body.
+func rosterMultipart(t *testing.T, fileName string, data []byte) (io.Reader, string) {
+	t.Helper()
+	var buf bytes.Buffer
+	writer := multipart.NewWriter(&buf)
+	if err := writer.WriteField("kind", "ADMIN"); err != nil {
+		t.Fatalf("write kind: %v", err)
+	}
+	part, err := writer.CreateFormFile("file", fileName)
+	if err != nil {
+		t.Fatalf("create file part: %v", err)
+	}
+	if _, err := part.Write(data); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatalf("close multipart: %v", err)
+	}
+	return &buf, writer.FormDataContentType()
+}
+
+// TestRosterUploadTooLarge covers private.yaml#postRosterImport 5MB 上限:
 // multipart 文件超过 5MiB → 413 PAYLOAD_TOO_LARGE（不进入解析）。
-func TestRosterUploadTooLargeG33(t *testing.T) {
+func TestRosterUploadTooLarge(t *testing.T) {
 	testutil.RequirePostgres(t, "名单导入 413")
 	st, _ := startServer(t)
 	adminCSRF := st.unlockAdmin(t)
-
-	var buf bytes.Buffer
-	writer := multipart.NewWriter(&buf)
-	if err := writer.WriteField("kind", "ADMIN"); err != nil {
-		t.Fatalf("write kind: %v", err)
-	}
-	part, err := writer.CreateFormFile("file", "oversize.csv")
-	if err != nil {
-		t.Fatalf("create file part: %v", err)
-	}
-	if _, err := part.Write(bytes.Repeat([]byte("a"), 5*1024*1024+1)); err != nil {
-		t.Fatalf("write file: %v", err)
-	}
-	if err := writer.Close(); err != nil {
-		t.Fatalf("close multipart: %v", err)
-	}
-	resp, payload := st.doRaw(t, http.MethodPost, "/api/roster-imports", adminCSRF, &buf, writer.FormDataContentType())
+	body, contentType := rosterMultipart(t, "oversize.csv", bytes.Repeat([]byte("a"), 5*1024*1024+1))
+	resp, payload := st.doRaw(t, http.MethodPost, "/api/roster-imports", adminCSRF, body, contentType)
 	requireProblemCode(t, resp, payload, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "oversize roster upload")
 }
 
-// TestRosterUploadUnsupportedExtensionG43 covers private.yaml#postRosterImport:
+// TestRosterUploadUnsupportedExtension covers private.yaml#postRosterImport:
 // 扩展名既不是 .xlsx 也不是 .csv → 415 UNSUPPORTED_MEDIA_TYPE（媒体类型错误，
 // 不是 400 INVALID_ARGUMENT；parser.UnsupportedMediaTypeError 由 ORG HTTP 边界映射）。
-func TestRosterUploadUnsupportedExtensionG43(t *testing.T) {
+func TestRosterUploadUnsupportedExtension(t *testing.T) {
 	testutil.RequirePostgres(t, "名单导入 415")
 	st, _ := startServer(t)
 	adminCSRF := st.unlockAdmin(t)
-
-	var buf bytes.Buffer
-	writer := multipart.NewWriter(&buf)
-	if err := writer.WriteField("kind", "ADMIN"); err != nil {
-		t.Fatalf("write kind: %v", err)
-	}
-	part, err := writer.CreateFormFile("file", "roster.txt")
-	if err != nil {
-		t.Fatalf("create file part: %v", err)
-	}
-	if _, err := part.Write([]byte("2202507021,甲,信息,计科,W7")); err != nil {
-		t.Fatalf("write file: %v", err)
-	}
-	if err := writer.Close(); err != nil {
-		t.Fatalf("close multipart: %v", err)
-	}
-	resp, payload := st.doRaw(t, http.MethodPost, "/api/roster-imports", adminCSRF, &buf, writer.FormDataContentType())
-	requireProblemCode(t, resp, payload, http.StatusUnsupportedMediaType, "UNSUPPORTED_MEDIA_TYPE",
-		"unsupported roster extension")
+	body, contentType := rosterMultipart(t, "roster.txt", []byte("2202507021,甲,信息,计科,测试班"))
+	resp, payload := st.doRaw(t, http.MethodPost, "/api/roster-imports", adminCSRF, body, contentType)
+	requireProblemCode(t, resp, payload, http.StatusUnsupportedMediaType, "UNSUPPORTED_MEDIA_TYPE", "unsupported roster extension")
 }
