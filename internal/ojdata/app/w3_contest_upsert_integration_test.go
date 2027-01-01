@@ -13,8 +13,6 @@ package app_test
 
 import (
 	"context"
-	"io"
-	"log/slog"
 	"testing"
 	"time"
 
@@ -23,7 +21,6 @@ import (
 
 	"jufe-algo/internal/ojdata/app"
 	"jufe-algo/internal/ojdata/internal/repo"
-	"jufe-algo/internal/platform/db"
 	"jufe-algo/internal/platform/problem"
 	"jufe-algo/test/testutil"
 )
@@ -42,16 +39,7 @@ type contestWriteStack struct {
 func newContestWriteStack(t *testing.T) *contestWriteStack {
 	t.Helper()
 	testutil.RequirePostgres(t, "OJD contest/participation upsert")
-	dsn := testutil.NewTestDatabase(t)
-	testutil.ApplyMigrations(t, dsn)
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	database, err := db.New(ctx, db.Config{URL: dsn}, logger)
-	if err != nil {
-		t.Fatalf("open database: %v", err)
-	}
-	t.Cleanup(database.Close)
+	database, _ := testutil.NewTestDB(t)
 	clock := &mutableContestClock{now: time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC)}
 	service := app.NewContestWriteService(repo.New(database.Pool()), database, clock)
 	return &contestWriteStack{service: service, pool: database.Pool(), clock: clock}

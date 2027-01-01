@@ -6,8 +6,6 @@ package repo_test
 
 import (
 	"context"
-	"io"
-	"log/slog"
 	"testing"
 	"time"
 
@@ -31,16 +29,7 @@ func (c part2Clock) Since(t time.Time) time.Duration { return c.Now().Sub(t) }
 func newStackWithDB(t *testing.T, now time.Time) (*app.IngestService, *repo.Repo, *pgxpool.Pool, *db.DB) {
 	t.Helper()
 	_ = testutil.RequirePostgres(t, "OJD part-2 ranking snapshots")
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
-	dsn := testutil.NewTestDatabase(t)
-	testutil.ApplyMigrations(t, dsn)
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	database, err := db.New(ctx, db.Config{URL: dsn}, logger)
-	if err != nil {
-		t.Fatalf("open db: %v", err)
-	}
-	t.Cleanup(database.Close)
+	database, _ := testutil.NewTestDB(t)
 	store := repo.New(database.Pool())
 	ingest := app.NewIngestService(store, database, part2Clock{now: now}, itIDs{})
 	return ingest, store, database.Pool(), database

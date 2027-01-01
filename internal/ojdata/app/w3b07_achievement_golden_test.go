@@ -21,8 +21,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"log/slog"
 	"math"
 	"os"
 	"path/filepath"
@@ -34,11 +32,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"jufe-algo/internal/ojdata/app"
 	"jufe-algo/internal/ojdata/internal/achievement"
 	"jufe-algo/internal/ojdata/internal/domain"
 	"jufe-algo/internal/ojdata/internal/repo"
-	"jufe-algo/internal/platform/db"
 	"jufe-algo/test/testutil"
 )
 
@@ -46,27 +42,9 @@ var goldenNow = time.Date(2026, 12, 8, 12, 0, 0, 0, time.FixedZone("Asia/Shangha
 
 // --- golden file loading ----------------------------------------------------
 
-func goldenRoot(t *testing.T) string {
-	t.Helper()
-	dir, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("getwd: %v", err)
-	}
-	for {
-		if _, statErr := os.Stat(filepath.Join(dir, "go.mod")); statErr == nil {
-			return dir
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			t.Fatalf("go.mod not found above %q", dir)
-		}
-		dir = parent
-	}
-}
-
 func loadGolden(t *testing.T, name string, target any) {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(goldenRoot(t), "test", "golden", "testdata", name))
+	raw, err := os.ReadFile(filepath.Join(testutil.ModuleRoot(t), "test", "golden", "testdata", name))
 	if err != nil {
 		t.Fatalf("read golden %s: %v", name, err)
 	}
@@ -211,23 +189,10 @@ func TestW3b07SignalsFromDatabase(t *testing.T) {
 	var golden goldenSignalsFile
 	loadGolden(t, "achievements_signals.json", &golden)
 
-	dsn := testutil.NewTestDatabase(t)
-	testutil.ApplyMigrations(t, dsn)
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
-	pool, err := db.Open(ctx, dsn)
-	if err != nil {
-		t.Fatalf("open pool: %v", err)
-	}
-	t.Cleanup(pool.Close)
+	pool := testutil.NewTestPool(t)
+	ctx := context.Background()
 	seedSignalsFixture(t, pool)
-
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	service := app.NewSignalsService(repo.New(pool), fixedGoldenClock{}, nil, logger)
-	signals, err := service.ComputeAll(ctx)
-	if err != nil {
-		t.Fatalf("ComputeAll: %v", err)
-	}
+	signals := fixSignalsService(t, pool)
 	if len(signals) != len(golden.Users) {
 		t.Fatalf("signals users = %d, want %d", len(signals), len(golden.Users))
 	}

@@ -18,7 +18,6 @@ import (
 	"jufe-algo/internal/ojdata/internal/achievement"
 	"jufe-algo/internal/ojdata/internal/domain"
 	"jufe-algo/internal/ojdata/internal/repo"
-	"jufe-algo/internal/platform/db"
 	"jufe-algo/test/testutil"
 )
 
@@ -34,14 +33,7 @@ const (
 
 func fixNewDB(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	dsn := testutil.NewTestDatabase(t)
-	testutil.ApplyMigrations(t, dsn)
-	pool, err := db.Open(context.Background(), dsn)
-	if err != nil {
-		t.Fatalf("open pool: %v", err)
-	}
-	t.Cleanup(pool.Close)
-	return pool
+	return testutil.NewTestPool(t)
 }
 
 func fixUser(t *testing.T, pool *pgxpool.Pool, id, username, role, status string) {

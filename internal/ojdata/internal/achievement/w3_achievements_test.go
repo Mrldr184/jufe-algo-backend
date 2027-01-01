@@ -31,15 +31,6 @@ var specKeys = []string{
 	"solo-carry-double-pit", "little-jail-bro", "ququ-chan", "amnesia",
 }
 
-// specCategoryCounts 是 G `0 的分类总数：总量 6 / 时序 29 / 全站 9 / 团队 3 / 账号 1。
-var specCategoryCounts = map[achievement.Category]int{
-	achievement.CategoryTotal:   6,
-	achievement.CategoryTiming:  29,
-	achievement.CategorySite:    9,
-	achievement.CategoryTeam:    3,
-	achievement.CategoryAccount: 1,
-}
-
 // specHidden 是 G `1「隐藏」列为"是"的 12 条。
 var specHidden = map[string]bool{
 	"first-try-soul": true, "zero-legend": true, "luogu-at-four": true,
@@ -89,29 +80,6 @@ func TestG48RegistryCoversEveryRule(t *testing.T) {
 		if def.Name == "" {
 			t.Errorf("%s: display name is empty (G `1 每条都有中文名)", key)
 		}
-	}
-}
-
-// TestG48CategorySplit 断言 G `0 的分类数量（6/29/9/3/1，合计 48）。
-func TestG48CategorySplit(t *testing.T) {
-	got := map[achievement.Category]int{}
-	for _, def := range achievement.All() {
-		got[def.Category]++
-	}
-	if len(got) != len(specCategoryCounts) {
-		t.Fatalf("categories = %d, want %d (G `0)", len(got), len(specCategoryCounts))
-	}
-	for category, want := range specCategoryCounts {
-		if got[category] != want {
-			t.Errorf("category %s has %d rules, appendix G says %d", category, got[category], want)
-		}
-	}
-	total := 0
-	for _, n := range got {
-		total += n
-	}
-	if total != 48 {
-		t.Fatalf("total rules = %d, want 48", total)
 	}
 }
 

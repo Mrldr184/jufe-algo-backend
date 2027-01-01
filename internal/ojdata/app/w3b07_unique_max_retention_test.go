@@ -17,21 +17,13 @@ import (
 	"jufe-algo/internal/ojdata/internal/achievement"
 	"jufe-algo/internal/ojdata/internal/domain"
 	"jufe-algo/internal/ojdata/internal/repo"
-	"jufe-algo/internal/platform/db"
 	"jufe-algo/test/testutil"
 )
 
 func TestW3b07StricterRuleKeepsHistoricalUnlock(t *testing.T) {
 	testutil.RequirePostgres(t, "achievement retention when the unique-max rule gets stricter")
-	dsn := testutil.NewTestDatabase(t)
-	testutil.ApplyMigrations(t, dsn)
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	pool, err := db.Open(ctx, dsn)
-	if err != nil {
-		t.Fatalf("open pool: %v", err)
-	}
-	t.Cleanup(pool.Close)
+	pool := testutil.NewTestPool(t)
+	ctx := context.Background()
 
 	const (
 		userID  = "0192f0c4-7a3b-7c4d-8e9f-00000000c001"

@@ -5,7 +5,6 @@ package http
 // page link keeps the caller's filters (plus the cursor only where it belongs).
 
 import (
-	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -120,15 +119,6 @@ func TestDecodeCalendarCursorV2RoundTrip(t *testing.T) {
 	} else {
 		requireInvalidArgument(t, err, "expired calendar cursor")
 	}
-}
-
-func parsePageLink(t *testing.T, raw string) *url.URL {
-	t.Helper()
-	parsed, err := url.Parse(raw)
-	if err != nil {
-		t.Fatalf("parse link %q: %v", raw, err)
-	}
-	return parsed
 }
 
 func TestContestLinksPreserveFiltersAndPinCursor(t *testing.T) {

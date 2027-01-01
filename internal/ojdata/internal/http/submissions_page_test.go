@@ -4,7 +4,6 @@ package http
 // cursor 可从 next URL 原样请求，limit 校验按契约返回 400。
 
 import (
-	"net/url"
 	"testing"
 	"time"
 
@@ -24,10 +23,7 @@ func TestSubmissionPageURLPreservesFilters(t *testing.T) {
 		UserID: "u1", Platform: "CODEFORCES", Verdict: "AC", ContestID: "c-42",
 		From: &from, To: &to, Limit: 7,
 	}
-	parsed, err := url.Parse(submissionPageURL(query, "opaque-cursor"))
-	if err != nil {
-		t.Fatalf("parse page URL: %v", err)
-	}
+	parsed := parsePageLink(t, submissionPageURL(query, "opaque-cursor"))
 	if parsed.Path != "/api/submissions" {
 		t.Fatalf("path = %q, want /api/submissions", parsed.Path)
 	}
@@ -55,10 +51,7 @@ func TestSubmissionNextLinkCarriesFiltersAndCursor(t *testing.T) {
 	if link == nil {
 		t.Fatal("next link = nil")
 	}
-	parsed, err := url.Parse(*link)
-	if err != nil {
-		t.Fatalf("parse next link: %v", err)
-	}
+	parsed := parsePageLink(t, *link)
 	values := parsed.Query()
 	if values.Get("platform") != "CODEFORCES" || values.Get("verdict") != "AC" ||
 		values.Get("user_id") != "u1" || values.Get("limit") != "2" {

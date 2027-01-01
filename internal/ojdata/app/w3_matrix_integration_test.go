@@ -15,14 +15,12 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"jufe-algo/internal/ojdata/app"
 	"jufe-algo/internal/ojdata/internal/domain"
 	"jufe-algo/internal/ojdata/internal/repo"
-	"jufe-algo/internal/platform/db"
 	"jufe-algo/test/testutil"
 )
 
@@ -47,16 +45,8 @@ func ojdataTableCounts(t *testing.T, pool *pgxpool.Pool) map[string]int64 {
 
 func TestContestAggregateReaderIntegration(t *testing.T) {
 	testutil.RequirePostgres(t, "contest aggregates")
-	dsn := testutil.NewTestDatabase(t)
-	testutil.ApplyMigrations(t, dsn)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-	pool, err := db.Open(ctx, dsn)
-	if err != nil {
-		t.Fatalf("open pool: %v", err)
-	}
-	defer pool.Close()
+	pool := testutil.NewTestPool(t)
+	ctx := context.Background()
 
 	// 夹具：一场比赛 + 两条 AC + 一条 WA（三个用户，其中一个用户不在 IAM 投影里）。
 	var contestID string
