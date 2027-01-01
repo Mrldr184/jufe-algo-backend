@@ -357,7 +357,7 @@ func TestScanPeriodicJobRunsOnStart(t *testing.T) {
 
 // TestStartupFetchSwitch covers OJI_STARTUP_FETCH=off：抓取类周期作业在启动时不得真抓。
 // 线上保持默认（到期扫描 + 两个赛历作业 RunOnStart —— 部署后第一小时不能是空的）；
-// 测试库与离线演练关掉，否则每个测试库启动即抓一轮并写行，把「恰好 N 行」的断言写脏（t18）。
+// 测试库与离线演练关掉，否则每个测试库启动即抓一轮并写行，把「恰好 N 行」的断言写脏。
 func TestStartupFetchSwitch(t *testing.T) {
 	startup := map[string]bool{
 		"oji-sync-scan":         true,

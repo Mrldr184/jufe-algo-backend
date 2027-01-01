@@ -1,7 +1,7 @@
 package testutil
 
 // 这些用例不需要 PostgreSQL：它们把「子进程启动」里与并发/端口有关的那部分契约放进
-// backend job 的 -race 覆盖（integration job 目前不带 -race，见 t15 的评估）。
+// backend job 的 -race 覆盖（integration job 目前不带 -race）。
 
 import (
 	"errors"

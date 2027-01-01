@@ -8,7 +8,7 @@ package api_test
 //     river.queued 为非负整数；健康库上 status=ok / db=ok / migration.ok=true；
 //   - 契约：真实 200 响应与 401/403 problem 体分别用 OpenAPI 文档校验（L3+L4 合流）。
 //
-// 与 t27 的用例互补：这里额外覆盖 ASSISTANT 403、严格 key 集合与 JSON 类型、
+// 与 TestAdminSystemHealthHTTP 互补：这里额外覆盖 ASSISTANT 403、严格 key 集合与 JSON 类型、
 // 以及「真实响应过 schema」而不是只校验手工样本。
 
 import (

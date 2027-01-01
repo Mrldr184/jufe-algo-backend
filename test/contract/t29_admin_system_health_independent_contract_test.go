@@ -9,7 +9,7 @@ package contract_test
 //   - 401/403 是 problem+json + 稳定错误码；
 //   - root.yaml 的合并文档能解析出这个 operation，且 /healthz 仍不进任何契约。
 //
-// 与 t27 用例互补的断言：参数/请求体为空、嵌套对象拒绝多余成员、枚举闭集、
+// 与 HTTP 层 TestAdminSystemHealthHTTP 互补的断言：参数/请求体为空、嵌套对象拒绝多余成员、枚举闭集、
 // 整数/字符串类型、/healthz 不在合并文档。
 
 import (

@@ -32,9 +32,8 @@ func TestPermissionMatrixHTTP(t *testing.T) {
 	f.exec(t, "UPDATE iam.users SET student_id='2202501111' WHERE id=$1::uuid", f.users.leader)
 
 	t.Run("users.read/update_self/update_other/role_status/password-reset/delete", func(t *testing.T) {
-		// users.read：GET /{id} 公开字段四角色可读（矩阵行）。
-		// 列表端点契约写「仅 staff」，但实现 AdminUserService.List 要求 ADMIN；这属
-		// 实现/契约不一致（REPORT 记录），矩阵的 users.read 用详情端点断言。
+		// 用户列表 GET /api/users 仅 ADMIN（admin.roster_classes_users_teams），契约与实现一致。
+		// 矩阵的 users.read 用用户详情端点 GET /api/users/{id} 断言：本人可见 student_id，他人仅公开字段。
 		f.call(t, "admin", http.MethodGet, "/api/users", nil, http.StatusOK, "")
 		f.call(t, "leader", http.MethodGet, "/api/users", nil, http.StatusForbidden, "PERMISSION_DENIED")
 

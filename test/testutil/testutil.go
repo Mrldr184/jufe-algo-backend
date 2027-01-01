@@ -255,7 +255,7 @@ func CleanEnv() []string {
 // DisableOJIStartupFetch turns off the OJI fetch-style periodic jobs (source freshness
 // scan and contest calendar) in the child process. Tests must not let serve hit the
 // network at startup: those jobs write rows into the throwaway database and race the
-// tests that seed and then assert exact row counts（t18：赛历「恰好 3 行」首跑红、重跑绿）。
+// tests that seed and then assert exact row counts.
 // Production keeps the default (on) — 部署后第一小时不能是空的。
 const DisableOJIStartupFetch = "OJI_STARTUP_FETCH=off"
 

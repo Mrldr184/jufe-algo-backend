@@ -61,7 +61,7 @@ func NewPrivateHandler(users UserReader, profile ProfileUseCase,
 		deletion: deletion, classes: classes, ojAccounts: ojAccounts, clock: clk}
 }
 
-// GetUsers lists users for staff (《用户与登录》).
+// GetUsers lists users for administrators only (ADMIN, 《用户与登录》).
 func (h *PrivateHandler) GetUsers(ctx context.Context, request privateapi.GetUsersRequestObject) (privateapi.GetUsersResponseObject, error) {
 	actor, err := authz.FromContext(ctx)
 	if err != nil {
