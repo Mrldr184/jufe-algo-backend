@@ -106,48 +106,6 @@ func fixSignalsService(t *testing.T, pool *pgxpool.Pool) []achievement.Signals {
 	return signals
 }
 
-// TestFixSignalsKnownGapsClosed reproduces D1/D2/D3 end to end: the golden file's
-// knownGaps are exactly the fields the old Signals job never filled. Asserting them
-// (instead of skipping) proves all 8 WA-gated badges plus #11/#14 can now unlock.
-func TestFixSignalsKnownGapsClosed(t *testing.T) {
-	testutil.RequirePostgres(t, "achievement Signals aggregation (timezone/windows/gaps/daily)")
-	var golden goldenSignalsFile
-	loadGolden(t, "achievements_signals.json", &golden)
-
-	pool := fixNewDB(t)
-	seedSignalsFixture(t, pool)
-	signals := fixSignalsService(t, pool)
-	if len(signals) != len(golden.Users) {
-		t.Fatalf("signals users = %d, want %d", len(signals), len(golden.Users))
-	}
-	for i, want := range golden.Users {
-		got := signals[i]
-		t.Run(want.Name, func(t *testing.T) {
-			for field, value := range want.Expect {
-				assertSignalField(t, got, field, value)
-			}
-			if len(want.KnownGaps) == 0 {
-				return
-			}
-			// The former known gaps are now spec-required values, not skips. One
-			// golden expectation is a hand-derivation slip and must not be copied:
-			// buildSignalEvents() creates 35 WRONG_ANSWER rows at 10:00..10:34 on
-			// 2026-09-10 (one per minute), so any 1-hour window contains 35 — the
-			// golden file says 31 (derived from the 2-minute midnight batch only).
-			// The JSON is intentionally left untouched (golden freeze); the correct
-			// value is asserted here and reported.
-			const correctedMaxWAIn1h = 35
-			for _, gap := range want.KnownGaps {
-				expected := gap.Expected
-				if gap.Field == "MaxWAIn1h" {
-					expected = float64(correctedMaxWAIn1h)
-				}
-				assertSignalField(t, got, gap.Field, expected)
-			}
-		})
-	}
-}
-
 // TestFixTeamAggregatesUseCareerAC reproduces D5: team AC must be the sum of member
 // career AC (《统计怎么算》), not the number of AC submission rows; team WA must be the sum
 // of member WRONG_ANSWER rows. The member fields must use the same sources.

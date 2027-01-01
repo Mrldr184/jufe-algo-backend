@@ -14,6 +14,11 @@ import (
 	"jufe-algo/test/contractkit"
 )
 
+const (
+	probeUserID    = "0192f0c4-7a3b-7c4d-8e9f-0000000f0001"
+	probeAccountID = "0192f0c4-7a3b-7c4d-8e9f-0000000f00a1"
+)
+
 type overviewClock struct{ now time.Time }
 
 func (c overviewClock) Now() time.Time                  { return c.now }

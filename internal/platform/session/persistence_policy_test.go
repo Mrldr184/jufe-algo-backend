@@ -51,6 +51,7 @@ type policyHarness struct {
 	store    *testutil.MemStore
 	manager  *session.Manager
 	csrf     string
+	loginAt  time.Time // login clock reading captured during the last login
 	deadline time.Time // scs absolute deadline captured during the last login
 }
 
@@ -104,6 +105,9 @@ func (h *policyHarness) login(t *testing.T, existing *http.Cookie, remember bool
 			t.Errorf("Login: %v", err)
 		}
 		h.csrf = csrf
+		if h.clk != nil {
+			h.loginAt = h.clk.Now()
+		}
 		h.deadline = h.manager.Deadline(r.Context())
 		w.WriteHeader(http.StatusNoContent)
 	}))
@@ -161,6 +165,20 @@ func (h *policyHarness) logout(t *testing.T, cookie *http.Cookie) {
 	request := httptest.NewRequest(http.MethodDelete, "/api/auth/session", nil)
 	request.AddCookie(cookie)
 	handler.ServeHTTP(httptest.NewRecorder(), request)
+}
+
+// remembered reports the Manager.Remembered flag observed by a private request.
+func (h *policyHarness) remembered(t *testing.T, cookie *http.Cookie) bool {
+	t.Helper()
+	var got bool
+	handler := h.manager.LoadAndSave(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = h.manager.Remembered(r.Context())
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	request := httptest.NewRequest(http.MethodGet, "/api/private/probe", nil)
+	request.AddCookie(cookie)
+	handler.ServeHTTP(httptest.NewRecorder(), request)
+	return got
 }
 
 // policyVersions is a controllable session.VersionReader.
@@ -239,10 +257,17 @@ func TestPolicyOrdinaryAbsoluteExpiryAfterSevenDays(t *testing.T) {
 			t.Fatalf("active session at %v = %d, want 200", elapsed, status)
 		}
 	}
-	// 6d23h59m：now+30min 会越过 7 天，截止时间应被夹到 login+7d。
+	// 6d23h59m：now+30min 会越过 7 天，截止时间应被夹到 login+7d（存储行也不得超过它）。
 	h.clk.Advance(19 * time.Minute)
 	if status := h.status(t, cookie); status != http.StatusOK {
 		t.Fatalf("session at 6d23h59m = %d, want 200", status)
+	}
+	entry, ok := h.store.Entry(cookie.Value)
+	if !ok {
+		t.Fatal("ordinary session not stored")
+	}
+	if limit := h.loginAt.Add(policyOrdinaryLifetime); entry.Expires.After(limit) {
+		t.Fatalf("stored expiry = %v, must not exceed login+7d = %v", entry.Expires, limit)
 	}
 	// 7d+1m：空闲窗口（若未夹紧会是 7d+29m）还没到，绝对上限已过 → 401。
 	h.clk.Advance(2 * time.Minute)
@@ -257,6 +282,10 @@ func TestPolicyOrdinaryAbsoluteExpiryAfterSevenDays(t *testing.T) {
 // 且不超过 30 天绝对上限」.
 func TestPolicyRememberCookieIsPersistentForSevenDays(t *testing.T) {
 	h := newPolicyHarness(t)
+	if h.manager.Lifetime != policyRememberLifetime || h.manager.IdleTimeout != policyRememberIdle {
+		t.Fatalf("manager Lifetime/IdleTimeout = %v/%v, want %v/%v",
+			h.manager.Lifetime, h.manager.IdleTimeout, policyRememberLifetime, policyRememberIdle)
+	}
 	cookie := h.login(t, nil, true)
 
 	if cookie.MaxAge <= 0 {
@@ -282,6 +311,16 @@ func TestPolicyRememberCookieIsPersistentForSevenDays(t *testing.T) {
 	}
 	if !cookie.HttpOnly || !cookie.Secure || cookie.SameSite != http.SameSiteLaxMode || cookie.Path != "/" {
 		t.Fatalf("persistent cookie lost the contract attributes: %+v", cookie)
+	}
+	entry, ok := h.store.Entry(cookie.Value)
+	if !ok {
+		t.Fatal("remember session not stored")
+	}
+	if limit := h.loginAt.Add(policyRememberLifetime); entry.Expires.After(limit) {
+		t.Fatalf("stored expiry = %v, must not exceed login+30d = %v", entry.Expires, limit)
+	}
+	if !h.remembered(t, cookie) {
+		t.Fatal("remember session must be flagged as remembered")
 	}
 }
 
@@ -310,38 +349,32 @@ func TestPolicyRememberAbsoluteExpiryIsThirtyDays(t *testing.T) {
 	}
 }
 
-// TestPolicyRememberSlideStopsAtAbsoluteCap uses millisecond windows: scs takes the
-// idle window and the absolute deadline from the wall clock, so a fake clock cannot
-// show that the slide stops at the cap. Here each request must extend the session
-// (proving the 7-day slide) yet the absolute deadline still ends it.
+// TestPolicyRememberSlideStopsAtAbsoluteCap uses short millisecond windows: scs takes
+// the idle window and the absolute deadline from the wall clock, so a fake clock cannot
+// show that the slide stops at the cap. Here each request extends the session (proving
+// the 7-day slide) yet the absolute deadline still ends it; total wait is under 2s.
 func TestPolicyRememberSlideStopsAtAbsoluteCap(t *testing.T) {
 	const (
-		idle     = 1200 * time.Millisecond
-		lifetime = 3200 * time.Millisecond
-		step     = 800 * time.Millisecond
+		idle     = 800 * time.Millisecond
+		lifetime = 1600 * time.Millisecond
+		step     = 450 * time.Millisecond
 	)
 	h := newWallClockHarness(t, idle, lifetime)
 	cookie := h.login(t, nil, true)
 
-	// t≈0.8s：单次窗口 1.2s 内，200；随后滑到 2.0s。
-	time.Sleep(step)
-	if status := h.status(t, cookie); status != http.StatusOK {
-		t.Fatalf("status at ~800ms = %d, want 200", status)
+	// t≈0.45s/0.9s/1.35s：每次都刷新截止时间，所以超过首次 0.8s 空闲窗口仍 200，
+	// 证明滑动生效；1.35s 尚未越过 1.6s 绝对上限。
+	for i := 1; i <= 3; i++ {
+		time.Sleep(step)
+		if status := h.status(t, cookie); status != http.StatusOK {
+			t.Fatalf("status at ~%dms = %d, want 200 (remember idle slide)", i*450, status)
+		}
 	}
-	// t≈1.6s：已超过 1.2s 空闲窗口，仍 200 → 截止时间确实在滑动。
-	time.Sleep(step)
-	if status := h.status(t, cookie); status != http.StatusOK {
-		t.Fatalf("status at ~1600ms = %d, want 200 (idle slide)", status)
-	}
-	// t≈2.4s：继续滑动，但离 3.2s 绝对上限越来越近。
-	time.Sleep(step)
-	if status := h.status(t, cookie); status != http.StatusOK {
-		t.Fatalf("status at ~2400ms = %d, want 200", status)
-	}
-	// t≈3.3s：无上限时滑动会把截止推到 3.6s（仍 200）；有 3.2s 绝对上限则 401。
-	time.Sleep(step + 100*time.Millisecond)
+	// t≈1.75s：若只靠滑动，最后一次 1.35s 刷新会把截止推到 2.15s（仍 200）；
+	// 1.6s 绝对上限已过 → 401。
+	time.Sleep(400 * time.Millisecond)
 	if status := h.status(t, cookie); status != http.StatusUnauthorized {
-		t.Fatalf("status at ~3300ms = %d, want 401 (absolute cap 3200ms)", status)
+		t.Fatalf("status after absolute cap ~1.75s = %d, want 401 (absolute cap 1600ms)", status)
 	}
 }
 
@@ -358,6 +391,9 @@ func TestPolicyReloginWithoutRememberReturnsToSessionCookie(t *testing.T) {
 	plain := h.login(t, remembered, false)
 	if plain.MaxAge != 0 || !plain.Expires.IsZero() {
 		t.Fatalf("relogin cookie = MaxAge %d Expires %v, want a session cookie", plain.MaxAge, plain.Expires)
+	}
+	if h.remembered(t, plain) {
+		t.Fatal("the session must not stay flagged as remember me")
 	}
 	if status := h.status(t, plain); status != http.StatusOK {
 		t.Fatalf("relogin session = %d, want 200", status)
@@ -378,6 +414,12 @@ func TestPolicyLoginRotatesSessionToken(t *testing.T) {
 	}
 	if firstCSRF == "" || h.csrf == "" || firstCSRF == h.csrf {
 		t.Fatalf("login must issue a fresh CSRF token (before=%q after=%q)", firstCSRF, h.csrf)
+	}
+	if h.store.Has(first.Value) {
+		t.Fatal("the pre-login token must be deleted from the store")
+	}
+	if !h.store.Has(second.Value) {
+		t.Fatal("the rotated token must be stored")
 	}
 	if status := h.status(t, first); status != http.StatusUnauthorized {
 		t.Fatalf("pre-login cookie = %d, want 401 (rotated away)", status)
@@ -433,6 +475,9 @@ func TestPolicyVersionBumpInvalidatesBothShapes(t *testing.T) {
 			if status := h.statusWithVersionCheck(t, cookie, policyVersions{version: 4}); status != http.StatusUnauthorized {
 				t.Fatalf("bumped session_version = %d, want 401", status)
 			}
+			if h.store.Has(cookie.Value) {
+				t.Fatal("the revoked session must be destroyed server-side")
+			}
 			// 被撤销的会话在服务端销毁，重复使用旧 Cookie 仍然 401。
 			if status := h.statusWithVersionCheck(t, cookie, policyVersions{version: 4}); status != http.StatusUnauthorized {
 				t.Fatalf("replayed revoked cookie = %d, want 401", status)
@@ -448,6 +493,9 @@ func TestPolicyDeletedUserInvalidatesRememberSession(t *testing.T) {
 	cookie := h.login(t, nil, true)
 	if status := h.statusWithVersionCheck(t, cookie, policyVersions{err: session.ErrSessionUserGone}); status != http.StatusUnauthorized {
 		t.Fatalf("session of a deleted user = %d, want 401", status)
+	}
+	if h.store.Has(cookie.Value) {
+		t.Fatal("the deleted user's session must be destroyed server-side")
 	}
 	// 会话被销毁后，下一跳不会再命中用户表（匿名放行由路由决定，这里仍 401）。
 	if status := h.statusWithVersionCheck(t, cookie, policyVersions{version: 3}); status != http.StatusUnauthorized {

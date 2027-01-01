@@ -44,8 +44,8 @@ testdata/achievements_{rules,signals,distribution}.json 放在 app 包旁。
 - 榜单快照由 TestMain 在 seed 之后用固定时钟 RefreshAll 生成，generated_at/expires_at 可预期。
 - 不把实现细节写进期望：例如并列排序按 user_id ASC 属于 ADR-012/08 的稳定分页契约，
   golden 直接固定顺序与 rank 序号。
-- 已知实现缺陷在 testdata/*.json 的 knownGaps 里保留规范期望并 skip 对应字段，
-  缺陷清单见工作区 .tmp/w3/GOLDEN-REPORT.md（本目录不掩盖红项）。
+- 已知实现缺陷不再用 knownGaps skip；achievements_signals.json 的全部规范期望都直接
+  断言（缺陷历史见工作区 .tmp/w3/GOLDEN-REPORT.md）。
 - 种子只写事实（ADR-029）：`ojdata.submissions` + `ojdata.platform_snapshots` +
   OJI 绑定事实（SERVER 渠道的 `oj.platform_accounts`，PLUGIN 渠道的 ACTIVE、未撤销、未过期
   `oj.plugin_authorizations`；插件历史账号行本身不绑定）。`TestMain` 执行整条迁移链，因此
