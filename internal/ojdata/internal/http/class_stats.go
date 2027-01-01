@@ -1,7 +1,5 @@
 package http
 
-// Class statistics HTTP adapter (GET /api/classes/{id}/statistics).
-
 import (
 	"context"
 	"time"
@@ -13,6 +11,8 @@ import (
 	"jufe-algo/internal/ojcatalog"
 	"jufe-algo/internal/ojdata/app"
 )
+
+// Class statistics HTTP adapter (GET /api/classes/{id}/statistics).
 
 // ClassStatsHandler implements the class statistics operation.
 type ClassStatsHandler struct {
@@ -138,4 +138,41 @@ func mapClassTeams(stats []app.ClassTeamStat) ([]privateapi.ClassTeamSummary, er
 		})
 	}
 	return teams, nil
+}
+
+// Team statistics HTTP adapter (GET /api/teams/{id}/statistics).
+
+// TeamStatsHandler implements the team statistics operation.
+type TeamStatsHandler struct {
+	stats *app.TeamStatsService
+}
+
+// NewTeamStatsHandler wires the team stats handler.
+func NewTeamStatsHandler(stats *app.TeamStatsService) *TeamStatsHandler {
+	return &TeamStatsHandler{stats: stats}
+}
+
+// GetTeamStatistics implements GET /api/teams/{id}/statistics.
+func (h *TeamStatsHandler) GetTeamStatistics(ctx context.Context, request privateapi.GetTeamStatisticsRequestObject) (privateapi.GetTeamStatisticsResponseObject, error) {
+	if _, err := requestPrincipal(ctx); err != nil {
+		return nil, err
+	}
+	stats, err := h.stats.Statistics(ctx, request.Id.String())
+	if err != nil {
+		return nil, err
+	}
+	teamID, err := uuid.Parse(stats.TeamID)
+	if err != nil {
+		return nil, err
+	}
+	active := stats.ActiveMembers
+	return privateapi.GetTeamStatistics200JSONResponse(privateapi.TeamStatistics{
+		TeamId:        openapi_types.UUID(teamID),
+		TeamName:      stats.TeamName,
+		Members:       stats.Members,
+		TotalAc:       stats.TotalAC,
+		WeekAc:        stats.WeekAC,
+		AvgAc:         float32(stats.AvgAC),
+		ActiveMembers: &active,
+	}), nil
 }

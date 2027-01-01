@@ -11,6 +11,7 @@ import (
 	"net/http"
 
 	"github.com/google/uuid"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/export/app"
@@ -67,3 +68,51 @@ var _ = func(ctx context.Context, request requestGetExportFile) (responseGetExpo
 }
 
 var _ = http.StatusAccepted
+
+// Generated request/response aliases keep the handler signatures readable while
+// remaining exactly the generated types (aliases are identical types, so the
+// strict-server interface is still satisfied).
+
+type (
+	requestGetExportJobs  = privateapi.GetExportJobsRequestObject
+	responseGetExportJobs = privateapi.GetExportJobsResponseObject
+	requestPostExportJob  = privateapi.PostExportJobRequestObject
+	responsePostExportJob = privateapi.PostExportJobResponseObject
+	requestGetExportJob   = privateapi.GetExportJobRequestObject
+	responseGetExportJob  = privateapi.GetExportJobResponseObject
+	requestGetExportFile  = privateapi.GetExportJobFileRequestObject
+	responseGetExportFile = privateapi.GetExportJobFileResponseObject
+)
+
+// Contract projection for export.export_jobs (never exposes file_path/error_message).
+
+// toExportJob maps the app view onto the generated ExportJob.
+func toExportJob(view app.View) privateapi.ExportJob {
+	job := view.Job
+	var targetID *openapi_types.UUID
+	if job.TargetID != nil {
+		id := openapi_types.UUID(*job.TargetID)
+		targetID = &id
+	}
+	var errorCode *string
+	if job.ErrorCode != "" {
+		code := job.ErrorCode
+		errorCode = &code
+	}
+	return privateapi.ExportJob{
+		Id:            openapi_types.UUID(job.ID),
+		TargetType:    privateapi.ExportTargetType(job.TargetType),
+		TargetId:      targetID,
+		Format:        privateapi.ExportFormat(job.Format),
+		PackageFormat: privateapi.ExportPackageFormat(job.PackageFormat),
+		Status:        privateapi.ExportJobStatus(job.Status),
+		Rows:          job.Rows,
+		Students:      job.Students,
+		Bytes:         job.Bytes,
+		ErrorCode:     errorCode,
+		CreatedAt:     job.CreatedAt,
+		FinishedAt:    job.FinishedAt,
+		ExpiresAt:     job.ExpiresAt,
+		Downloadable:  view.Downloadable,
+	}
+}

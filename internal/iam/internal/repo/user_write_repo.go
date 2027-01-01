@@ -1,8 +1,5 @@
 package repo
 
-// IAM user writes: insert, self-service rename, ADMIN roster name sync,
-// password/role/status updates and soft delete. Reads stay in user_repo.go.
-
 import (
 	"context"
 	"errors"
@@ -17,6 +14,9 @@ import (
 	"jufe-algo/internal/iam/internal/domain"
 	iamrepo "jufe-algo/internal/iam/internal/repo/db"
 )
+
+// IAM user writes: insert, self-service rename, ADMIN roster name sync,
+// password/role/status updates and soft delete. Reads stay in user_repo.go.
 
 // Insert creates a user and maps unique-index conflicts onto domain errors.
 //
@@ -180,4 +180,24 @@ func mapUniqueViolation(err error) error {
 		}
 	}
 	return nil
+}
+
+// Account-deletion existence check (《用户与登录》).
+//
+// GetUserByID filters deleted_at IS NULL, so a repeated DELETE of a soft-deleted
+// account must be told apart from an id that never existed.
+
+// UserExistsIncludingDeleted reports whether the id ever existed, soft-deleted
+// rows included. Account deletion uses it to answer 204 for a repeated DELETE
+// without re-running the purgers (《用户与登录》 / private.yaml#deleteUser).
+func (r *UserRepo) UserExistsIncludingDeleted(ctx context.Context, userID string) (bool, error) {
+	id, err := uuid.Parse(userID)
+	if err != nil {
+		return false, nil // malformed ids cannot exist; the caller maps them to 404
+	}
+	exists, err := r.queriesFor(ctx).UserExistsIncludingDeleted(ctx, id)
+	if err != nil {
+		return false, fmt.Errorf("iam: user exists including deleted: %w", err)
+	}
+	return exists, nil
 }

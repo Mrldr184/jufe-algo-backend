@@ -10,6 +10,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	privateapi "jufe-algo/api/gen/go/private"
 	iamapp "jufe-algo/internal/iam/app"
 	"jufe-algo/internal/ojdata/app"
 	"jufe-algo/internal/ojdata/internal/achievement"
@@ -144,3 +145,42 @@ func New(deps Deps) *Module {
 // WaitForReady is a compile-time artifact so ctx stays imported; it can go once
 // this file needs context.Context for a real constructor.
 var _ = context.Background
+
+// AchievementOJDHandler re-exports the achievement operation for cmd/server.
+//
+// Separate type name (not PrivateHandler) so the composition root can embed it
+// beside the other OJD handler without an embedded-field collision.
+
+// AchievementOJDHandler implements GET /api/achievements.
+type AchievementOJDHandler struct {
+	inner *ojdatahttp.AchievementHandler
+}
+
+// GetAchievements implements the contract operation.
+func (h *AchievementOJDHandler) GetAchievements(ctx context.Context, request privateapi.GetAchievementsRequestObject) (privateapi.GetAchievementsResponseObject, error) {
+	return h.inner.GetAchievements(ctx, request)
+}
+
+// ClassStatsOJDHandler re-exports the class statistics operation for cmd/server.
+
+// ClassStatsOJDHandler implements GET /api/classes/{id}/statistics.
+type ClassStatsOJDHandler struct {
+	inner *ojdatahttp.ClassStatsHandler
+}
+
+// GetClassStatistics implements the contract operation.
+func (h *ClassStatsOJDHandler) GetClassStatistics(ctx context.Context, request privateapi.GetClassStatisticsRequestObject) (privateapi.GetClassStatisticsResponseObject, error) {
+	return h.inner.GetClassStatistics(ctx, request)
+}
+
+// TeamStatsOJDHandler re-exports the team statistics operation for cmd/server.
+
+// TeamStatsOJDHandler implements GET /api/teams/{id}/statistics.
+type TeamStatsOJDHandler struct {
+	inner *ojdatahttp.TeamStatsHandler
+}
+
+// GetTeamStatistics implements the contract operation.
+func (h *TeamStatsOJDHandler) GetTeamStatistics(ctx context.Context, request privateapi.GetTeamStatisticsRequestObject) (privateapi.GetTeamStatisticsResponseObject, error) {
+	return h.inner.GetTeamStatistics(ctx, request)
+}

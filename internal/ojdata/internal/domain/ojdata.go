@@ -1,18 +1,19 @@
 package domain
 
-// OJD pure rules: platform/verdict normalization, Asia/Shanghai calendar windows,
-// LeetCode capability rules, GREATEST aggregation semantics and heatmap folding.
-//
-// Design sources: 《统计怎么算》 (metrics catalog), 《数据长什么样》 (ojdata tables/checks),
-// ADR-018 (canonical keys are normalized at the ingest boundary). No IO here.
-
 import (
 	"strings"
 	"time"
 
 	"jufe-algo/internal/ojcatalog"
 	"jufe-algo/internal/ojkit"
+	"jufe-algo/internal/platform/problem"
 )
+
+// OJD pure rules: platform/verdict normalization, Asia/Shanghai calendar windows,
+// LeetCode capability rules, GREATEST aggregation semantics and heatmap folding.
+//
+// Design sources: 《统计怎么算》 (metrics catalog), 《数据长什么样》 (ojdata tables/checks),
+// ADR-018 (canonical keys are normalized at the ingest boundary). No IO here.
 
 // Shanghai is the business time zone. China has had no DST since 1991, so a
 // fixed +08:00 zone is exact and avoids a global location cache (no package
@@ -273,3 +274,20 @@ func StatisticsAvailability() Availability {
 	return Availability{SubmitHistoryAvailable: true, ACDetailAvailable: true,
 		ExcludedPlatforms: ExcludedHistoryPlatforms()}
 }
+
+// OJD domain errors (problem codes per 《接口怎么走》).
+
+var (
+	// ErrInvalidRange means heatmap "to" precedes "from".
+	ErrInvalidRange = problem.ErrInvalid("热力图区间非法：to 必须不早于 from。")
+	// ErrRangeTooLong means the range exceeds 366 days.
+	ErrRangeTooLong = problem.ErrInvalid("热力图区间最多 366 天。")
+	// ErrForbiddenView means the caller may not read another user's data.
+	ErrForbiddenView = problem.ErrForbidden("没有权限查看该用户的数据。")
+	// ErrSubmissionNotFound hides existence from unauthorized callers (《权限与可见性》).
+	ErrSubmissionNotFound = problem.ErrNotFound("提交记录不存在。")
+	// ErrContestNotFound is the 404 for an unknown or malformed contest id.
+	ErrContestNotFound = problem.ErrNotFound("比赛不存在。")
+	// ErrUnsupportedInput is returned by problems/resolve when nothing is usable.
+	ErrUnsupportedInput = problem.ErrInvalid("未提供可解析的题目链接或文本。")
+)

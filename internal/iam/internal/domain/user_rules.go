@@ -1,5 +1,14 @@
 package domain
 
+import (
+	"regexp"
+	"strings"
+	"time"
+
+	"jufe-algo/internal/platform/problem"
+	"jufe-algo/internal/studentid"
+)
+
 // User account rules shared by registration, profile, admin management and
 // deletion (《用户与登录》, 《数据长什么样》). Pure functions only: no pgx, no
 // http, no clock globals.
@@ -7,15 +16,6 @@ package domain
 // Errors map directly onto problem codes (《接口怎么走》) so the HTTP adapter never
 // re-invents a status: 400 INVALID_ARGUMENT, 403 PERMISSION_DENIED,
 // 404 NOT_FOUND, 409 ALREADY_EXISTS, 422 UNPROCESSABLE.
-
-import (
-	"regexp"
-	"strings"
-
-	"jufe-algo/internal/studentid"
-
-	"jufe-algo/internal/platform/problem"
-)
 
 // Domain errors reused across IAM use cases.
 var (
@@ -159,3 +159,34 @@ func CheckStudentIDUnchanged(current *string, requested *string) error {
 // generic role switch without an explicit, audited decision: 《用户与登录》 allows
 // the four roles, so ADMIN remains allowed but the caller MUST audit it.
 func EnsureAssignableRole(role string) error { return ValidateRoleInput(role) }
+
+// User is the login/session projection shared by repo and app.
+//
+// It lives in domain so the repo adapter and the use case agree on one shape
+// without either importing the other (《代码怎么组织》 layering).
+type User struct {
+	ID             string
+	Username       string
+	Name           string
+	Role           string
+	Status         string
+	PasswordHash   string
+	SessionVersion int
+	AvatarURL      string
+	StudentID      *string
+
+	// PasswordChangedAt is the "password was set by the user" marker.
+	//
+	// SEMANTICS (project owner decision, no DDL): NULL means the current
+	// password was issued by a machine/administrator (seed bootstrap admin or
+	// admin password reset) and the user MUST change it before using anything
+	// else. A successful user-initiated change sets it to the change time.
+	PasswordChangedAt   *time.Time
+	PasswordChangeCount int
+	IsTest              bool
+	CreatedAt           time.Time
+}
+
+// MustChangePassword reports whether the account still uses a machine-issued
+// password and therefore has to change it (see PasswordChangedAt semantics).
+func (u User) MustChangePassword() bool { return u.PasswordChangedAt == nil }

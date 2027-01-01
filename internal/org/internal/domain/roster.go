@@ -3,13 +3,13 @@
 // A roster row is one student's placement in the current file. Import writes the
 // row into org.students; students missing from the file keep their current state
 // (the file is never a full snapshot).
-
 package domain
 
 import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"jufe-algo/internal/studentid"
@@ -153,3 +153,39 @@ func rowError(rowNo int, err error) error {
 	}
 	return fmt.Errorf("第 %d 行：%w", rowNo, err)
 }
+
+// Import log statuses (status CHECK in 《数据长什么样》).
+const (
+	RosterImportStatusSucceeded = "SUCCEEDED"
+	RosterImportStatusFailed    = "FAILED"
+)
+
+// ValidateRosterImportStatus normalizes an import-log status filter.
+func ValidateRosterImportStatus(raw string) (string, error) {
+	s := strings.ToUpper(strings.TrimSpace(raw))
+	switch s {
+	case RosterImportStatusSucceeded, RosterImportStatusFailed:
+		return s, nil
+	default:
+		return "", InvalidArgument("导入状态必须是 SUCCEEDED 或 FAILED，收到 %q", raw)
+	}
+}
+
+// Student is one roster student (org.students). It is not an account: the
+// student number only becomes a user after a successful claim.
+type Student struct {
+	StudentID       string
+	Name            string
+	College         string
+	Major           string
+	AdminClassID    string // "" when the student only has an elective class
+	ElectiveClassID string // "" when the student only has an admin class
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
+}
+
+// AdminClass reports whether the student has an administrative class.
+func (s Student) AdminClass() bool { return s.AdminClassID != "" }
+
+// ElectiveClass reports whether the student has an elective class.
+func (s Student) ElectiveClass() bool { return s.ElectiveClassID != "" }

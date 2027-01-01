@@ -28,37 +28,37 @@ func (r *AssetRepo) q(ctx context.Context) *culturerepo.Queries {
 }
 
 // Create inserts one asset metadata row.
-func (r *AssetRepo) Create(ctx context.Context, asset domain.Asset) (domain.Asset, error) {
+func (r *AssetRepo) Create(ctx context.Context, asset cultureapp.Asset) (cultureapp.Asset, error) {
 	id, err := parseUUID(asset.ID)
 	if err != nil {
-		return domain.Asset{}, err
+		return cultureapp.Asset{}, err
 	}
 	uploader, err := parseUUID(asset.UploaderID)
 	if err != nil {
-		return domain.Asset{}, err
+		return cultureapp.Asset{}, err
 	}
 	row, err := r.q(ctx).CreateAsset(ctx, culturerepo.CreateAssetParams{
 		ID: id, UploaderID: uploader, StoredName: asset.StoredName,
 		OriginalName: textValue(&asset.OriginalName), Mime: asset.MIME, SizeBytes: int32(asset.SizeBytes),
 	})
 	if err != nil {
-		return domain.Asset{}, fmt.Errorf("culture: create asset: %w", err)
+		return cultureapp.Asset{}, fmt.Errorf("culture: create asset: %w", err)
 	}
 	return toAsset(row), nil
 }
 
 // Get loads one asset by id; a missing row becomes domain.NotFound.
-func (r *AssetRepo) Get(ctx context.Context, id string) (domain.Asset, error) {
+func (r *AssetRepo) Get(ctx context.Context, id string) (cultureapp.Asset, error) {
 	uid, err := parseUUID(id)
 	if err != nil {
-		return domain.Asset{}, err
+		return cultureapp.Asset{}, err
 	}
 	row, err := r.q(ctx).GetAssetByID(ctx, uid)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return domain.Asset{}, domain.NotFound("图片不存在。")
+		return cultureapp.Asset{}, domain.NotFound("图片不存在。")
 	}
 	if err != nil {
-		return domain.Asset{}, fmt.Errorf("culture: get asset: %w", err)
+		return cultureapp.Asset{}, fmt.Errorf("culture: get asset: %w", err)
 	}
 	return toAsset(row), nil
 }
@@ -94,14 +94,14 @@ func (r *AssetRepo) Delete(ctx context.Context, id string) (int64, error) {
 // ListOrphansForUpdate locks up to batch unreferenced assets created before the
 // cutoff (the GC grace period). The rows stay locked for the caller's transaction so
 // the reference re-check and the delete see the same snapshot.
-func (r *AssetRepo) ListOrphansForUpdate(ctx context.Context, createdBefore time.Time, batch int) ([]domain.Asset, error) {
+func (r *AssetRepo) ListOrphansForUpdate(ctx context.Context, createdBefore time.Time, batch int) ([]cultureapp.Asset, error) {
 	rows, err := r.q(ctx).ListOrphanAssetsForUpdate(ctx, culturerepo.ListOrphanAssetsForUpdateParams{
 		CreatedBefore: createdBefore, BatchSize: int32(batch),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("culture: list orphan assets: %w", err)
 	}
-	out := make([]domain.Asset, 0, len(rows))
+	out := make([]cultureapp.Asset, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, toAsset(row))
 	}
@@ -123,7 +123,7 @@ func (r *AssetRepo) DeleteIfUnreferenced(ctx context.Context, id string) (int64,
 }
 
 // ListByUploader returns the caller's own assets, newest first.
-func (r *AssetRepo) ListByUploader(ctx context.Context, filter cultureapp.AssetFilter) ([]domain.Asset, error) {
+func (r *AssetRepo) ListByUploader(ctx context.Context, filter cultureapp.AssetFilter) ([]cultureapp.Asset, error) {
 	uploader, err := parseUUID(filter.UploaderID)
 	if err != nil {
 		return nil, err
@@ -142,7 +142,7 @@ func (r *AssetRepo) ListByUploader(ctx context.Context, filter cultureapp.AssetF
 	if err != nil {
 		return nil, fmt.Errorf("culture: list assets: %w", err)
 	}
-	out := make([]domain.Asset, 0, len(rows))
+	out := make([]cultureapp.Asset, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, toAsset(row))
 	}

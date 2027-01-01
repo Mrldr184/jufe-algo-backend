@@ -1,7 +1,5 @@
 package app
 
-// Part-2 ports: ranking snapshots, contests/matrix and the contest calendar.
-
 import (
 	"context"
 	"time"
@@ -9,6 +7,8 @@ import (
 	iamapp "jufe-algo/internal/iam/app"
 	orgapp "jufe-algo/internal/org/app"
 )
+
+// Part-2 ports: ranking snapshots, contests/matrix and the contest calendar.
 
 // RankSourceRow is one fully-ranked row produced by the snapshot build SQL.
 type RankSourceRow struct {
@@ -333,4 +333,30 @@ type UserOrg = orgapp.Org
 // Reader). The matrix shows class_name only; no PII crosses this port.
 type OrgReader interface {
 	GetUserOrgs(ctx context.Context, userIDs []string) (map[string]UserOrg, error)
+}
+
+// TASK judging read port (《任务》).
+//
+// TASK decides PROBLEM/COUNT items against OJD facts. It must not read the ojdata
+// schema itself (ADR-019), so this domain exposes the two narrow batch reads it
+// needs. Both are read-only and never write.
+
+// TaskJudgeSource is the narrow batch read port for TASK's judging engine.
+//
+// Contract:
+//   - One call covers every requested user; callers must never fan out per user.
+//   - Empty input returns an empty map without touching the database.
+//   - An absent user key means "no matching rows"; callers treat it as an empty
+//     set / zero count.
+type TaskJudgeSource interface {
+	// SolvedKeys returns, per user, the problem keys AC'd on platform. It reads
+	// the ojdata.v_solved_problems view only, so ACs earned before a task was
+	// assigned still count (《任务》 "布置前 AC 也算").
+	SolvedKeys(ctx context.Context, userIDs []string, platform string, keys []string) (map[string]map[string]bool, error)
+
+	// CountDistinctACInWindow returns, per user, the number of distinct
+	// (platform, problem_key) ACs inside the half-open window [from, to). It reads
+	// ojdata.submissions only and excludes LEETCODE inside SQL because LeetCode is
+	// not a valid COUNT option (《任务》).
+	CountDistinctACInWindow(ctx context.Context, userIDs []string, from, to time.Time) (map[string]int, error)
 }

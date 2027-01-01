@@ -1,5 +1,15 @@
 package app
 
+import (
+	"context"
+	"strings"
+	"time"
+
+	"jufe-algo/internal/ojdata/internal/domain"
+	"jufe-algo/internal/platform/clock"
+	"jufe-algo/internal/platform/problem"
+)
+
 // Statistics read use cases: /statistics, /statistics/heatmap, /statistics/platforms.
 //
 // Three metrics only (《统计怎么算》): 已解决题数 / AC 次数 / 提交次数. Every number comes
@@ -7,17 +17,6 @@ package app
 // (no submission history) is expressed with availability flags + null, never by
 // fabricating zeros: CAREER includes LeetCode through v_platform_totals, while
 // every windowed period counts submission rows and therefore excludes it.
-
-import (
-	"context"
-	"strings"
-	"time"
-
-	"jufe-algo/internal/ojdata/internal/domain"
-	"jufe-algo/internal/platform/problem"
-
-	"jufe-algo/internal/platform/clock"
-)
 
 // StatisticsService serves the personal statistics endpoints.
 type StatisticsService struct {
@@ -219,3 +218,29 @@ func sumCounts(counts map[string]int64) int64 {
 
 // errUnauthenticated is shared by handlers that need a session principal.
 var errUnauthenticated = problem.ErrUnauthenticated("请先登录。")
+
+// PlatformSubmissionCounter is OJD's read-only current-submission count per platform
+// (《用户与登录》): the unbind confirmation numbers use the same ojdata.submissions rows
+// the purger deletes. OJI declares its own consumer-owned port with the same shape and
+// cmd/server injects this service, so OJI never reads the ojdata schema directly.
+
+// SubmissionCountReader is the persistence port behind SubmissionCountService.
+type SubmissionCountReader interface {
+	PlatformSubmissionCounts(ctx context.Context, userID string) (map[string]int64, error)
+}
+
+// SubmissionCountService adapts the OJD repository to the cross-domain count port.
+type SubmissionCountService struct {
+	reader SubmissionCountReader
+}
+
+// NewSubmissionCountService builds the count service around its read port.
+func NewSubmissionCountService(reader SubmissionCountReader) *SubmissionCountService {
+	return &SubmissionCountService{reader: reader}
+}
+
+// PlatformSubmissionCounts returns platform -> current submission row count. Platforms
+// with zero rows are absent from the map (callers treat a missing key as 0).
+func (s *SubmissionCountService) PlatformSubmissionCounts(ctx context.Context, userID string) (map[string]int64, error) {
+	return s.reader.PlatformSubmissionCounts(ctx, userID)
+}

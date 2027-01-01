@@ -51,16 +51,16 @@ type InteractionRepo interface {
 
 // AssetRepo persists culture.assets metadata (files live on disk).
 type AssetRepo interface {
-	Create(ctx context.Context, asset domain.Asset) (domain.Asset, error)
-	Get(ctx context.Context, id string) (domain.Asset, error)
-	ListByUploader(ctx context.Context, filter AssetFilter) ([]domain.Asset, error)
+	Create(ctx context.Context, asset Asset) (Asset, error)
+	Get(ctx context.Context, id string) (Asset, error)
+	ListByUploader(ctx context.Context, filter AssetFilter) ([]Asset, error)
 	// CountRefs counts the rows still pointing at this asset (article covers and
 	// honor certificates); an asset is only deleted when it reaches 0.
 	CountRefs(ctx context.Context, id string) (int, error)
 	Delete(ctx context.Context, id string) (int64, error)
 	// ListOrphansForUpdate locks up to batch unreferenced assets created before the
 	// cutoff (the orphan-asset GC candidate set).
-	ListOrphansForUpdate(ctx context.Context, createdBefore time.Time, batch int) ([]domain.Asset, error)
+	ListOrphansForUpdate(ctx context.Context, createdBefore time.Time, batch int) ([]Asset, error)
 	// DeleteIfUnreferenced deletes one asset row only if it is still unreferenced;
 	// 0 affected rows means a reference appeared and the row must stay.
 	DeleteIfUnreferenced(ctx context.Context, id string) (int64, error)
@@ -138,7 +138,7 @@ type ArticlePage struct {
 
 // AssetPage is one keyset page of assets.
 type AssetPage struct {
-	Items   []domain.Asset
+	Items   []Asset
 	HasMore bool
 }
 

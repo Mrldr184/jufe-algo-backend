@@ -2,7 +2,10 @@ package app
 
 import (
 	"context"
+	"sort"
 	"time"
+
+	"jufe-algo/internal/ojdata/internal/achievement"
 )
 
 // OJD report projections are owned by OJD; ADM composes them without SQL access.
@@ -115,4 +118,51 @@ func (s *ReportService) ReportContests(ctx context.Context, from, to time.Time) 
 }
 func (s *ReportService) ReportAchievements(ctx context.Context, from, to time.Time) (ReportAchievements, error) {
 	return s.store.ReportAchievements(ctx, from, to)
+}
+
+// PeriodReportBadge is the public metadata view of an achievement definition.
+type PeriodReportBadge struct {
+	Key    string
+	Name   string
+	Hidden bool
+}
+
+// PeriodReportBadgeCatalog exposes the existing achievement registry to the
+// read-only admin report composer without duplicating badge keys or labels.
+func PeriodReportBadgeCatalog() []PeriodReportBadge {
+	defs := achievement.All()
+	out := make([]PeriodReportBadge, 0, len(defs))
+	for _, d := range defs {
+		out = append(out, PeriodReportBadge{Key: d.Key, Name: d.Name, Hidden: d.Hidden})
+	}
+	return out
+}
+
+// RankReportMembers is the period ranking's single tie-break owner:
+// solved_pairs desc, ac_submits desc, submits desc, user_id asc; only
+// solved_pairs>0 receives a dense 1-based rank.
+func RankReportMembers(members []ReportMember) ReportRanking {
+	out := append([]ReportMember(nil), members...)
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.SolvedPairs != b.SolvedPairs {
+			return a.SolvedPairs > b.SolvedPairs
+		}
+		if a.ACSubmits != b.ACSubmits {
+			return a.ACSubmits > b.ACSubmits
+		}
+		if a.Submits != b.Submits {
+			return a.Submits > b.Submits
+		}
+		return a.UserID < b.UserID
+	})
+	var rank int64
+	for i := range out {
+		out[i].Rank = 0
+		if out[i].SolvedPairs > 0 {
+			rank++
+			out[i].Rank = rank
+		}
+	}
+	return ReportRanking{Members: out}
 }

@@ -55,7 +55,7 @@ func toArticleDetail(detail cultureapp.ArticleDetail) privateapi.CultureArticleD
 }
 
 // toAsset maps the metadata projection (never the stored name/path).
-func toAsset(asset domain.Asset) privateapi.CultureAsset {
+func toAsset(asset cultureapp.Asset) privateapi.CultureAsset {
 	return privateapi.CultureAsset{
 		Id: httpkit.MustUUID(asset.ID), UploaderId: httpkit.MustUUID(asset.UploaderID),
 		Mime: privateapi.CultureAssetMime(asset.MIME), OriginalName: asset.OriginalName,

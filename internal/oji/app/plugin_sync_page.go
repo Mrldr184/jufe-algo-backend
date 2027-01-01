@@ -1,12 +1,5 @@
 package app
 
-// 插件同步分页用例（《数据从哪里来》）。
-//
-// 顺序：鉴权 -> digest 复核 -> 事务内（校验/分类 -> ingest -> 回执 -> session 进度 -> run 进度）。
-// 跨域写入只走 PageIngest 端口；重复页不 ingest、不计数。
-// 终止（restart/limits 超限）不写在页面事务里：先单独提交 TERMINATED + completion_reason，
-// 再返回 409/422，触发页本身不 ingest、不落回执。
-
 import (
 	"context"
 	"errors"
@@ -15,6 +8,13 @@ import (
 
 	"jufe-algo/internal/oji/internal/domain"
 )
+
+// 插件同步分页用例（《数据从哪里来》）。
+//
+// 顺序：鉴权 -> digest 复核 -> 事务内（校验/分类 -> ingest -> 回执 -> session 进度 -> run 进度）。
+// 跨域写入只走 PageIngest 端口；重复页不 ingest、不计数。
+// 终止（restart/limits 超限）不写在页面事务里：先单独提交 TERMINATED + completion_reason，
+// 再返回 409/422，触发页本身不 ingest、不落回执。
 
 // SubmitPage handles one page. Duplicate pages return accepted=0 and do not advance.
 func (s *PluginSyncService) SubmitPage(ctx context.Context, in SubmitPluginSyncPageInput) (PluginSyncPageResult, error) {
@@ -297,4 +297,24 @@ func mapPluginSyncPageError(err error) error {
 	default:
 		return err
 	}
+}
+
+// 插件授权上的公开 OJ 账号标识：同步开始时首次上报时写入，之后只允许同一账号。
+
+// recordAccount persists the OJ handle reported on a sync start exactly once: an
+// empty authorization row takes the reported account, a repeated equivalent handle
+// (case-insensitive for QOJ / AtCoder) is a no-op, and a different handle is
+// rejected so the public profile never switches to another person's OJ page without
+// the owner revoking or unbinding first. Empty input keeps old-plugin behavior.
+func (s *PluginSyncService) recordAccount(ctx context.Context, auth PluginAuthorization, account string) error {
+	if account == "" {
+		return nil
+	}
+	if stored := strings.TrimSpace(auth.Account); stored != "" {
+		if strings.EqualFold(stored, account) {
+			return nil
+		}
+		return ErrPluginSyncAccountConflict
+	}
+	return s.auth.RecordAccount(ctx, auth.ID, account)
 }

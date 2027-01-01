@@ -1,16 +1,16 @@
 package app
 
+import (
+	"context"
+	"time"
+)
+
 // Cross-domain read port: TASK renders the task page's「数据同步至」watermark from
 // OJI's sync state (《任务》), and OJD decides PlatformRow.Bound from OJI's
 // binding relation (statistics/platforms). OJI owns oj.sync_states and
 // oj.platform_accounts; no other domain reads the oj schema directly
 // (ADR-007/ADR-019), so this Reader is the only seam. IAM reads the public
 // platform+username projection for the user-profile page.
-
-import (
-	"context"
-	"time"
-)
 
 // SyncWatermarkReader is the repo-side aggregate port (one bounded SQL query).
 type SyncWatermarkReader interface {
@@ -81,4 +81,40 @@ func (r *Reader) ListAccountHandles(ctx context.Context, userID string) ([]Accou
 		return nil, nil
 	}
 	return r.handles.ListAccountHandles(ctx, userID)
+}
+
+// ReportBinding is one platform's eligible bound-member count in the current state.
+type ReportBinding struct {
+	Platform     string
+	BoundMembers int64
+}
+
+// ReportOJIState is OJI's current-state binding snapshot.
+type ReportOJIState struct {
+	Bindings []ReportBinding
+}
+
+// ReportOJIWindow is OJI's windowed activity projection.
+type ReportOJIWindow struct {
+	SyncJobsCreated, SyncJobsSucceeded, SyncJobsFailed int64
+	PluginRunsStarted, PluginRunsFailed                int64
+	BindingsTouched                                    int64
+}
+
+type ReportStore interface {
+	ReportOJIState(ctx context.Context, eligibleUserIDs []string, now time.Time) (ReportOJIState, error)
+	ReportOJIWindow(ctx context.Context, eligibleUserIDs []string, from, to time.Time) (ReportOJIWindow, error)
+}
+
+// ReportService exposes OJI's read-only period-report sources to the ADM orchestrator.
+type ReportService struct{ store ReportStore }
+
+func NewReportService(store ReportStore) *ReportService { return &ReportService{store: store} }
+
+func (s *ReportService) ReportOJIState(ctx context.Context, eligibleUserIDs []string, now time.Time) (ReportOJIState, error) {
+	return s.store.ReportOJIState(ctx, eligibleUserIDs, now)
+}
+
+func (s *ReportService) ReportOJIWindow(ctx context.Context, eligibleUserIDs []string, from, to time.Time) (ReportOJIWindow, error) {
+	return s.store.ReportOJIWindow(ctx, eligibleUserIDs, from, to)
 }

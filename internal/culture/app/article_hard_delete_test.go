@@ -79,7 +79,7 @@ func (r *hdArticleRepo) Delete(_ context.Context, _ string) (int64, error) {
 type hdAssetRepo struct {
 	AssetRepo
 	tx        *hdTx
-	asset     domain.Asset
+	asset     Asset
 	refs      int
 	refsErr   error
 	getErr    error
@@ -105,11 +105,11 @@ func (r *hdAssetRepo) CountRefs(_ context.Context, _ string) (int, error) {
 	return r.refs, nil
 }
 
-func (r *hdAssetRepo) Get(_ context.Context, _ string) (domain.Asset, error) {
+func (r *hdAssetRepo) Get(_ context.Context, _ string) (Asset, error) {
 	r.guard("get_asset")
 	r.gets++
 	if r.getErr != nil {
-		return domain.Asset{}, r.getErr
+		return Asset{}, r.getErr
 	}
 	return r.asset, nil
 }
@@ -205,7 +205,7 @@ func (f *hardDeleteFixture) addCover(t *testing.T) string {
 	t.Helper()
 	assetID := uuid.NewString()
 	stored := "0123456789abcdef0123456789abcdef.png"
-	f.assets.asset = domain.Asset{ID: assetID, StoredName: stored, MIME: "image/png", SizeBytes: 3}
+	f.assets.asset = Asset{ID: assetID, StoredName: stored, MIME: "image/png", SizeBytes: 3}
 	f.article.CoverAssetID = &assetID
 	f.repo.current = f.article
 	if err := os.WriteFile(filepath.Join(f.dir, stored), []byte("png"), 0o600); err != nil {
@@ -563,7 +563,7 @@ func TestHardDeleteDropsOrphanCoverAsset(t *testing.T) {
 	t.Run("missing-file-is-idempotent", func(t *testing.T) {
 		f := newHardDeleteFixture(t, domain.StatusPublished)
 		assetID := uuid.NewString()
-		f.assets.asset = domain.Asset{ID: assetID, StoredName: "0123456789abcdef0123456789abcdef.png"}
+		f.assets.asset = Asset{ID: assetID, StoredName: "0123456789abcdef0123456789abcdef.png"}
 		f.article.CoverAssetID = &assetID
 		f.repo.current = f.article // the file is already gone
 

@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
 
 	"github.com/google/uuid"
@@ -120,4 +122,45 @@ func (s *Service) detailFor(ctx context.Context, actor authz.Principal, article 
 		return ArticleDetail{}, err
 	}
 	return ArticleDetail{Article: article, Liked: liked, Favorited: favorited}, nil
+}
+
+// AsProblem translates CUL domain errors into problem+json errors exactly once.
+// Handlers call it at the boundary so domain never imports net/http.
+func AsProblem(err error) error {
+	if err == nil {
+		return nil
+	}
+	var de *domain.Error
+	if errors.As(err, &de) {
+		switch de.Code {
+		case domain.CodeInvalidArgument:
+			return problem.ErrInvalid(de.Message)
+		case domain.CodeForbidden:
+			return problem.ErrForbidden(de.Message)
+		case domain.CodeNotFound:
+			return problem.ErrNotFound(de.Message)
+		case domain.CodeFailedPrecondition:
+			return problem.ErrConflict(problem.FailedPrecondition, de.Message)
+		case domain.CodeUnprocessable:
+			return problem.ErrUnprocessable(de.Message)
+		}
+	}
+	return err
+}
+
+// DeleteUserData implements the IAM Purger port for CUL (《用户与登录》).
+//
+// DB-only and idempotent: likes/favorites are removed; articles are kept with
+// their author_name snapshot. The caller's transaction is joined via ctx, so no
+// file IO and no nested commit happen here.
+func (s *Service) DeleteUserData(ctx context.Context, userID string) error {
+	return s.tx.WithTx(ctx, func(txCtx context.Context) error {
+		if _, err := s.interactions.DeleteLikesByUser(txCtx, userID); err != nil {
+			return fmt.Errorf("culture purger: likes: %w", err)
+		}
+		if _, err := s.interactions.DeleteFavoritesByUser(txCtx, userID); err != nil {
+			return fmt.Errorf("culture purger: favorites: %w", err)
+		}
+		return nil
+	})
 }

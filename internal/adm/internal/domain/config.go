@@ -1,4 +1,14 @@
+// Package domain holds the ADM business rules: pure functions and value
+// objects with zero IO (no pgx, no HTTP, no time.Now). Use cases translate
+// these errors once at the app boundary.
 package domain
+
+import (
+	"encoding/hex"
+	"fmt"
+	"regexp"
+	"unicode/utf8"
+)
 
 // System-config rules (《部署与运维》 / 《数据长什么样》).
 //
@@ -11,12 +21,6 @@ package domain
 // where hash = SHA-256(hexDecode(salt) || inviteCode) in lowercase hex
 // (internal/iam/app/hasher.go documents the same storage contract). ADM does
 // not know the plaintext invite code, so it validates the shape, not the digest.
-
-import (
-	"encoding/hex"
-	"regexp"
-	"unicode/utf8"
-)
 
 // ConfigValueClass selects the structural contract enforced for one config key.
 type ConfigValueClass string
@@ -105,4 +109,47 @@ func isHex(value string) bool {
 	}
 	_, err := hex.DecodeString(value)
 	return err == nil
+}
+
+// Code is the closed vocabulary of ADM rule failures (《接口怎么走》).
+type Code string
+
+const (
+	// CodeInvalidArgument is malformed or out-of-range request data (400).
+	CodeInvalidArgument Code = "INVALID_ARGUMENT"
+	// CodeUnprocessable is well-formed input that violates a fixed config
+	// structure (422); the key itself may be unknown but the value cannot be
+	// accepted as-is.
+	CodeUnprocessable Code = "UNPROCESSABLE"
+	// CodeNotFound hides a missing config key (404).
+	CodeNotFound Code = "NOT_FOUND"
+)
+
+// Error is the single ADM rule failure type. app.AsProblem maps it to problem+json.
+type Error struct {
+	Code    Code
+	Message string
+}
+
+// Error implements error; the message is user-facing.
+func (e *Error) Error() string {
+	if e == nil {
+		return "<nil>"
+	}
+	return fmt.Sprintf("%s: %s", e.Code, e.Message)
+}
+
+// InvalidArgument reports a 400 field violation.
+func InvalidArgument(format string, args ...any) *Error {
+	return &Error{Code: CodeInvalidArgument, Message: fmt.Sprintf(format, args...)}
+}
+
+// Unprocessable reports a 422 semantic rejection.
+func Unprocessable(format string, args ...any) *Error {
+	return &Error{Code: CodeUnprocessable, Message: fmt.Sprintf(format, args...)}
+}
+
+// NotFound reports a 404 for a missing configuration key.
+func NotFound(format string, args ...any) *Error {
+	return &Error{Code: CodeNotFound, Message: fmt.Sprintf(format, args...)}
 }

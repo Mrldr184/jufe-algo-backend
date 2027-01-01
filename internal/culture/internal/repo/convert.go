@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	cultureapp "jufe-algo/internal/culture/app"
 	"jufe-algo/internal/culture/internal/domain"
 	culturerepo "jufe-algo/internal/culture/internal/repo/db"
 )
@@ -105,8 +106,8 @@ func toPublishedArticle(row culturerepo.ListPublishedArticlesRow) domain.Article
 }
 
 // toAsset maps a culture.assets row to the domain projection.
-func toAsset(row culturerepo.CultureAsset) domain.Asset {
-	return domain.Asset{
+func toAsset(row culturerepo.CultureAsset) cultureapp.Asset {
+	return cultureapp.Asset{
 		ID: uuidString(row.ID), UploaderID: uuidString(row.UploaderID),
 		StoredName: row.StoredName, OriginalName: row.OriginalName.String,
 		MIME: row.Mime, SizeBytes: int(row.SizeBytes), CreatedAt: row.CreatedAt,

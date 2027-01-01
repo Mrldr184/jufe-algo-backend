@@ -1,10 +1,5 @@
 package main
 
-// Domain assembly (《代码怎么组织》 / 《本地跑起来》): the composition root builds every module in
-// dependency order, IAM -> ORG -> TEAM -> OJD -> OJI -> TASK.
-//
-// Nothing here has business logic — only construction order and port adaptation.
-
 import (
 	"context"
 	"fmt"
@@ -30,6 +25,11 @@ import (
 	"jufe-algo/internal/task"
 	"jufe-algo/internal/team"
 )
+
+// Domain assembly (《代码怎么组织》 / 《本地跑起来》): the composition root builds every module in
+// dependency order, IAM -> ORG -> TEAM -> OJD -> OJI -> TASK.
+//
+// Nothing here has business logic — only construction order and port adaptation.
 
 // domainModules is the assembled domain set. One struct (instead of a growing list of
 // constructor return values) keeps the router wiring readable and lets TASK receive
@@ -295,4 +295,18 @@ func newTaskModule(database *db.DB, logger *slog.Logger,
 		JudgeSource:   modules.ojdata.TaskJudge,
 		SyncWatermark: modules.oji.Reader,
 	})
+}
+
+// claimRegistrarFunc adapts a function to IAM's claim-registration port.
+//
+// It exists to break the IAM <-> ORG construction cycle: the composition root needs
+// ORG's claim use case inside IAM's constructor, while ORG needs IAM's registration
+// use case inside its own constructor. A function value lets serve.go assign the
+// ORG module right after construction, before any request is served.
+
+type claimRegistrarFunc func(ctx context.Context, input iamapp.StudentRegistration) (iamapp.User, error)
+
+// RegisterClaim implements the IAM claim port.
+func (f claimRegistrarFunc) RegisterClaim(ctx context.Context, input iamapp.StudentRegistration) (iamapp.User, error) {
+	return f(ctx, input)
 }

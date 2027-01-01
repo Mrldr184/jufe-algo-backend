@@ -1,7 +1,5 @@
 package http
 
-// OJI binding endpoints: create / list / rebind / sync-state (《用户与登录》).
-
 import (
 	"context"
 
@@ -10,6 +8,8 @@ import (
 	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/httpkit"
 )
+
+// OJI binding endpoints: create / list / rebind / sync-state (《用户与登录》).
 
 // BindingUseCase is the narrow binding surface this adapter needs.
 type BindingUseCase interface {
@@ -115,4 +115,48 @@ func (h *BindingHandler) DeleteOJAccount(ctx context.Context,
 		return nil, err
 	}
 	return privateapi.DeleteOJAccount204Response{}, nil
+}
+
+// Mapping helpers between OJI app types and the generated contract types.
+
+// accountJSON merges one binding and its sync summary into the OJAccount shape.
+func accountJSON(view app.BindingView) privateapi.OJAccount {
+	account, state := view.Account, view.State
+	pending := state.PendingFullSync
+	lastFetched := state.LastFetchedCount
+	consecutive := state.ConsecutiveFail
+	boundAt := account.BoundAt
+	return privateapi.OJAccount{
+		Id:                 httpkit.MustUUID(account.ID),
+		Platform:           privateapi.Platform(account.Platform),
+		Username:           account.Username,
+		BindingVersion:     account.BindingVersion,
+		BoundAt:            &boundAt,
+		Mode:               privateapi.SyncMode(state.Mode),
+		Status:             privateapi.SyncStatus(state.Status),
+		PendingFullSync:    &pending,
+		LastSuccessAt:      state.LastSuccessAt,
+		LastFetchedCount:   &lastFetched,
+		ConsecutiveFailure: &consecutive,
+	}
+}
+
+// stateJSON maps the sync summary. accountID is the binding id
+// (platform_accounts.id), never the user id: private.yaml SyncState.account_id.
+func stateJSON(state app.SyncState, accountID string) privateapi.SyncState {
+	checkpoint := state.Checkpoint
+	lastFetched := state.LastFetchedCount
+	consecutive := state.ConsecutiveFail
+	return privateapi.SyncState{
+		AccountId:          httpkit.MustUUID(accountID),
+		Platform:           privateapi.Platform(state.Platform),
+		Mode:               privateapi.SyncMode(state.Mode),
+		Status:             privateapi.SyncStatus(state.Status),
+		Checkpoint:         &checkpoint,
+		PendingFullSync:    state.PendingFullSync,
+		LastSuccessAt:      state.LastSuccessAt,
+		LastError:          state.LastError,
+		LastFetchedCount:   &lastFetched,
+		ConsecutiveFailure: consecutive,
+	}
 }
