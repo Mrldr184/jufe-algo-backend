@@ -11,6 +11,8 @@
 # 豁免 3：test/api/claim_class_chain_http_test.go 的 claimFixtureLogin 是 claim 链路
 #   测试的固定口令（仅测试库），同属 generic-api-key 误报；该文件在历史提交里
 #   已出现，提前纳入避免全历史扫描再红。
+# 豁免 4：test/api/permission_fixture_test.go 的 permPassword 是权限矩阵测试的
+#   固定假口令（只连测试库），generic-api-key 误报。
 # 只允许上面列出的测试夹具文件 + 对应字面量，禁止把整个仓库/其他目录加入白名单。
 [extend]
   useDefault = true
@@ -20,11 +22,13 @@
   paths = [
     '''test/perf/w7/harness\.go''',
     '''internal/oji/app/sync_jobs_authz_test\.go''',
-    '''test/api/claim_class_chain_http_test\.go'''
+    '''test/api/claim_class_chain_http_test\.go''',
+    '''test/api/permission_fixture_test\.go'''
   ]
   regexTarget = "match"
   regexes = [
     '''w7perf-pass-123''',
     '''01a254d2-e24a-7ab7-8694-6ba00f83000[1-6]''',
-    '''w7-e2-claim-Passw0rd'''
+    '''w7-e2-claim-Passw0rd''',
+    '''permission-pass-2026'''
   ]
