@@ -3030,9 +3030,9 @@ type OjSyncOverview struct {
 	TotalCount int `json:"total_count"`
 }
 
-// OjSyncPlatform 单个平台的统一视图（只读事实 + 后端计算的可用动作）。
+// OjSyncPlatform 单个平台的统一视图（只读事实 + 后端计算的可用动作）。account 是账号行摘要（插件历史行）；public_account 才是用户主页公开账号。
 type OjSyncPlatform struct {
-	// Account 账号行最小摘要；无账号行时为 null。插件渠道仅在存在历史账号行时返回（含 LEGACY_ACCOUNT），永不伪造用户名。
+	// Account 账号行摘要（platform_accounts；插件渠道仅存在历史账号行时返回，含 LEGACY_ACCOUNT），无账号行时为 null；永不伪造用户名。它不是用户主页公开账号，主页公开账号见 public_account。
 	Account *OjSyncAccount `json:"account"`
 
 	// Actions 后端按展示顺序算好的可用动作；前端不再按平台/渠道补按钮。
@@ -3066,6 +3066,9 @@ type OjSyncPlatform struct {
 	//
 	// Example: CODEFORCES
 	Platform Platform `json:"platform"`
+
+	// PublicAccount 该平台当前对用户主页公开的用户名（GET /api/users/{id} 的 oj_accounts）：SERVER 渠道为账号行的有效 username，PLUGIN 渠道为生效代表授权已记录的 account；未公开或未记录时为 null。仅本人总览返回，不代表已绑定。
+	PublicAccount *string `json:"public_account"`
 
 	// SubmissionCount 该平台在 ojdata.submissions 的当前条数（解绑确认数字）。
 	SubmissionCount int `json:"submission_count"`

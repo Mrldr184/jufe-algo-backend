@@ -36,8 +36,8 @@ func TestIntegrationSyncOverviewFromRealRows(t *testing.T) {
 	w3bExec(t, env, `INSERT INTO oj.sync_states (user_id, platform, mode, status, pending_full_sync, last_success_at)
 		VALUES ($1, 'CODEFORCES', 'SERVER', 'IDLE', true, $2)`, uid, now.Add(-time.Hour))
 	luoguAuth := uuid.New()
-	w3bExec(t, env, `INSERT INTO oj.plugin_authorizations (id, user_id, platform, status, scope, expires_at, created_at)
-		VALUES ($1, $2, 'LUOGU', 'ACTIVE', 'oj.sync', $3, $4)`,
+	w3bExec(t, env, `INSERT INTO oj.plugin_authorizations (id, user_id, platform, status, scope, expires_at, created_at, account)
+		VALUES ($1, $2, 'LUOGU', 'ACTIVE', 'oj.sync', $3, $4, '123456')`,
 		luoguAuth, uid, now.Add(24*time.Hour), now.Add(-48*time.Hour))
 	w3bExec(t, env, `INSERT INTO oj.plugin_sync_runs
 		(id, authorization_id, user_id, platform, status, completion_reason, started_at, finished_at)
@@ -78,17 +78,20 @@ func TestIntegrationSyncOverviewFromRealRows(t *testing.T) {
 	cf := rows["CODEFORCES"]
 	if !cf.Bound || cf.BindingState != "BOUND" || cf.Sync.Status != "SUCCEEDED" ||
 		cf.Sync.LastSuccessAt == nil || !cf.Sync.LastSuccessAt.Equal(now.Add(-time.Hour)) ||
-		!cf.Sync.PendingFullSync || cf.SubmissionCount != 5 || cf.Account == nil || cf.Account.Username != "ov_cf" {
+		!cf.Sync.PendingFullSync || cf.SubmissionCount != 5 || cf.Account == nil || cf.Account.Username != "ov_cf" ||
+		cf.PublicAccount == nil || *cf.PublicAccount != "ov_cf" {
 		t.Fatalf("CODEFORCES row = %+v", cf)
 	}
 	luogu := rows["LUOGU"]
 	if !luogu.Bound || luogu.BindingState != "BOUND" || luogu.Account != nil || luogu.Authorization == nil ||
+		luogu.PublicAccount == nil || *luogu.PublicAccount != "123456" ||
 		luogu.Sync.Status != "SUCCEEDED" || luogu.Sync.LastSuccessAt == nil ||
 		!luogu.Sync.LastSuccessAt.Equal(now.Add(-time.Hour)) || luogu.SubmissionCount != 2 {
 		t.Fatalf("LUOGU row = %+v", luogu)
 	}
 	atcoder := rows["ATCODER"]
-	if atcoder.Bound || atcoder.BindingState != "LEGACY_ACCOUNT" || atcoder.Account == nil || atcoder.Authorization != nil {
+	if atcoder.Bound || atcoder.BindingState != "LEGACY_ACCOUNT" || atcoder.Account == nil ||
+		atcoder.Authorization != nil || atcoder.PublicAccount != nil {
 		t.Fatalf("ATCODER row = %+v", atcoder)
 	}
 	qoj := rows["QOJ"]

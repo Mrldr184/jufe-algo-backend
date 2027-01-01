@@ -42,17 +42,20 @@ const (
 )
 
 // w7r47ActivateSQL 与 internal/oji/internal/repo/queries/plugin.sql 的
-// ActivatePluginAuthorization 逐字一致（含 NOT EXISTS 单 ACTIVE 守卫与一次性/过期条件）。
+// ActivatePluginAuthorization 同语义（含 NOT EXISTS 生效 ACTIVE 守卫、一次性/过期条件，
+// 时间边界统一用传入的 now=$8，而不是 DB now()）。
 const w7r47ActivateSQL = `
 UPDATE oj.plugin_authorizations AS a
-SET status = 'ACTIVE', token_hash = $4, consumed_at = now(),
-    expires_at = $5, last_used_at = now(), client_kind = COALESCE($6, client_kind),
+SET status = 'ACTIVE', token_hash = $4, consumed_at = $8::timestamptz,
+    expires_at = $5, last_used_at = $8::timestamptz, client_kind = COALESCE($6, client_kind),
     client_version = COALESCE($7, client_version)
 WHERE a.code_hash = $1 AND a.consumed_at IS NULL AND a.status = 'PENDING'
-  AND (a.code_expires_at IS NULL OR a.code_expires_at > now())
+  AND (a.code_expires_at IS NULL OR a.code_expires_at > $8::timestamptz)
   AND NOT EXISTS (
     SELECT 1 FROM oj.plugin_authorizations p
     WHERE p.user_id = $2 AND p.platform = $3 AND p.status = 'ACTIVE'
+      AND p.revoked_at IS NULL AND p.expires_at IS NOT NULL
+      AND p.expires_at > $8::timestamptz
       AND p.id <> a.id
   )
 RETURNING id
@@ -95,8 +98,9 @@ func w7r47Exec(t *testing.T, ctx context.Context, conn *pgx.Conn, sql string, ar
 // w7r47Activate runs the guarded UPDATE and reports how many rows it touched.
 func w7r47Activate(t *testing.T, ctx context.Context, conn *pgx.Conn, codeHash, tokenHash string) int {
 	t.Helper()
+	now := time.Now().UTC()
 	tag, err := conn.Exec(ctx, w7r47ActivateSQL, codeHash, w7r47UserID, w7r47Platform,
-		tokenHash, time.Now().Add(90*24*time.Hour), "userscript", "0.1.5")
+		tokenHash, now.Add(90*24*time.Hour), "userscript", "0.1.5", now)
 	if err != nil {
 		t.Fatalf("guarded activate (%s): %v", codeHash, err)
 	}

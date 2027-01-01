@@ -62,6 +62,7 @@ func overviewRowJSON(row domain.OverviewRow, now time.Time) privateapi.OjSyncPla
 		Channel:         privateapi.SyncMode(row.Channel),
 		Bound:           row.Bound,
 		BindingState:    privateapi.OjBindingState(row.BindingState),
+		PublicAccount:   row.PublicAccount,
 		Sync:            overviewSyncJSON(row.Sync),
 		FailureCode:     row.FailureCode,
 		FailureMessage:  row.FailureMessage,

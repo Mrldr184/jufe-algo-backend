@@ -152,7 +152,7 @@ type fakePluginStore struct {
 }
 
 func (s *fakePluginStore) LockSlot(context.Context, string, string) error { return nil }
-func (s *fakePluginStore) ActiveExists(context.Context, string, string) (bool, error) {
+func (s *fakePluginStore) ActiveExists(context.Context, string, string, time.Time) (bool, error) {
 	return false, nil
 }
 func (s *fakePluginStore) Insert(_ context.Context, in app.PluginAuthorization) (app.PluginAuthorization, error) {

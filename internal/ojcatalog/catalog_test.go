@@ -2,6 +2,7 @@ package ojcatalog_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	privateapi "jufe-algo/api/gen/go/private"
@@ -86,6 +87,52 @@ func TestNormalizeUsernameRules(t *testing.T) {
 	}
 	if got, issue := ojcatalog.NormalizeUsername("LEETCODE", "  slug  "); issue != ojcatalog.UsernameOK || got != "slug" {
 		t.Fatalf("LeetCode trim = %q/%v", got, issue)
+	}
+}
+
+func TestPublicHandleRules(t *testing.T) {
+	long64 := strings.Repeat("a", 64)
+	valid := []struct{ platform, raw, want string }{
+		{"CODEFORCES", "  Tourist  ", "Tourist"},
+		{"CODEFORCES", long64, long64},
+		{"ATCODER", "chokudai", "chokudai"},
+		{"QOJ", "qoj_user-1", "qoj_user-1"},
+		{"NOWCODER", "7", "7"},
+		{"NOWCODER", "12345678901234567890", "12345678901234567890"},
+		{"LUOGU", "000123", "000123"},
+		{"LEETCODE", "A-b_9", "A-b_9"},
+		{"LEETCODE", strings.Repeat("a", 64), strings.Repeat("a", 64)},
+	}
+	for _, tc := range valid {
+		got, ok := ojcatalog.PublicHandle(tc.platform, tc.raw)
+		if !ok || got != tc.want {
+			t.Errorf("PublicHandle(%s, %q) = (%q, %v), want (%q, true)", tc.platform, tc.raw, got, ok, tc.want)
+		}
+	}
+
+	invalid := []struct{ name, platform, raw string }{
+		{"unknown platform", "OTHER", "abc"},
+		{"empty", "QOJ", "   "},
+		{"too long", "QOJ", strings.Repeat("a", 65)},
+		{"internal space", "QOJ", "a b"},
+		{"unicode space", "QOJ", "a\u00a0b"},
+		{"internal tab", "ATCODER", "a\tb"},
+		{"control char", "ATCODER", "bad\x7fname"},
+		{"nowcoder non-digit", "NOWCODER", "abc"},
+		{"nowcoder 21 digits", "NOWCODER", strings.Repeat("1", 21)},
+		{"luogu non-digit", "LUOGU", "12a"},
+		{"luogu hyphen", "LUOGU", "12-34"},
+		{"luogu 21 digits", "LUOGU", strings.Repeat("1", 21)},
+		{"leetcode dot", "LEETCODE", "lee.code"},
+		{"leetcode non-ascii", "LEETCODE", "李扣"},
+		{"leetcode too long", "LEETCODE", strings.Repeat("b", 65)},
+	}
+	for _, tc := range invalid {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, ok := ojcatalog.PublicHandle(tc.platform, tc.raw); ok || got != "" {
+				t.Fatalf("PublicHandle(%s, %q) = (%q, %v), want hidden", tc.platform, tc.raw, got, ok)
+			}
+		})
 	}
 }
 

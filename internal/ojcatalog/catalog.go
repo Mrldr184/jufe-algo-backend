@@ -11,6 +11,8 @@ package ojcatalog
 import (
 	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"jufe-algo/internal/ojkit"
 )
@@ -242,6 +244,46 @@ func NormalizeUsername(platform, raw string) (string, UsernameIssue) {
 		return "", UsernameInvalidLength
 	}
 	return trimmed, UsernameOK
+}
+
+// PublicHandle trims raw and reports whether it is a valid publicly linkable OJ
+// handle for platform, returning the normalized handle. The rule is shared by the
+// profile links, the plugin account writer and both read projections so a handle
+// rejected on write or on the page can never be returned by the API:
+//   - unknown platform: rejected
+//   - empty, longer than 64 characters, invalid UTF-8, or containing Unicode
+//     whitespace or control characters: rejected
+//   - NOWCODER / LUOGU: 1..20 ASCII digits
+//   - LEETCODE: 1..64 ASCII letters, digits, '_' or '-'
+//   - CODEFORCES / ATCODER / QOJ: 1..64 characters passing the common checks
+func PublicHandle(platform, raw string) (string, bool) {
+	spec, ok := ByCode(strings.ToUpper(strings.TrimSpace(platform)))
+	if !ok {
+		return "", false
+	}
+	handle := strings.TrimSpace(raw)
+	if handle == "" || !utf8.ValidString(handle) || utf8.RuneCountInString(handle) > defaultMaxLength {
+		return "", false
+	}
+	for _, r := range handle {
+		if unicode.IsSpace(r) || unicode.IsControl(r) {
+			return "", false
+		}
+	}
+	switch spec.Code {
+	case NowCoder, LuoGu:
+		if len(handle) < 1 || len(handle) > nowCoderIDMaxLength || !isASCIIDigits(handle) {
+			return "", false
+		}
+	case LeetCode:
+		for index := 0; index < len(handle); index++ {
+			c := handle[index]
+			if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '_' && c != '-' {
+				return "", false
+			}
+		}
+	}
+	return handle, true
 }
 
 // nowCoderUserID reduces a pasted NowCoder profile link to its numeric user id.

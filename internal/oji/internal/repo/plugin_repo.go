@@ -129,13 +129,14 @@ func (r *PluginRepo) TerminateSyncByAuthorization(ctx context.Context, authoriza
 	return nil
 }
 
-// ActiveExists reports whether the caller already holds a live device token for
-// the platform. Contract private.yaml#postPluginAuthorization: a second grant for
-// the same platform answers 409 until the ACTIVE one is revoked (《数据从哪里来》).
-func (r *PluginRepo) ActiveExists(ctx context.Context, userID, platform string) (bool, error) {
+// ActiveExists reports whether the caller currently holds a live device token for
+// the platform (ACTIVE, unrevoked and unexpired at now). Contract
+// private.yaml#postPluginAuthorization: a second grant for the same platform answers
+// 409 while an effective grant exists (《数据从哪里来》); expired rows do not block.
+func (r *PluginRepo) ActiveExists(ctx context.Context, userID, platform string, now time.Time) (bool, error) {
 	active, err := r.queriesFor(ctx).ActivePluginAuthorizationExists(ctx,
 		ojirepo.ActivePluginAuthorizationExistsParams{
-			UserID: uuidValue(userID), Platform: platform,
+			UserID: uuidValue(userID), Platform: platform, Now: now,
 		})
 	if err != nil {
 		return false, fmt.Errorf("oji: check active plugin authorization: %w", err)
@@ -143,15 +144,16 @@ func (r *PluginRepo) ActiveExists(ctx context.Context, userID, platform string) 
 	return active, nil
 }
 
-// ActiveExistsExcept reports whether another ACTIVE authorization (id != exceptID)
-// exists for the caller's (user, platform). The guarded activation UPDATE returns
-// 0 rows both for "code already used/expired" and for "another token is live";
-// the use case uses this to answer 409 (revoke first) instead of 422 (invalid code),
-// while excluding the row being exchanged so a replay of a consumed code stays 422.
-func (r *PluginRepo) ActiveExistsExcept(ctx context.Context, userID, platform, exceptID string) (bool, error) {
+// ActiveExistsExcept reports whether another effective authorization (id != exceptID)
+// exists for the caller's (user, platform) at now. The guarded activation UPDATE
+// returns 0 rows both for "code already used/expired" and for "another token is
+// live"; the use case uses this to answer 409 (revoke first) instead of 422
+// (invalid code), while excluding the row being exchanged so a replay of a
+// consumed code stays 422. Expired rows do not count as blocking.
+func (r *PluginRepo) ActiveExistsExcept(ctx context.Context, userID, platform, exceptID string, now time.Time) (bool, error) {
 	active, err := r.queriesFor(ctx).ActivePluginAuthorizationExistsExcept(ctx,
 		ojirepo.ActivePluginAuthorizationExistsExceptParams{
-			UserID: uuidValue(userID), Platform: platform, ID: uuidValue(exceptID),
+			UserID: uuidValue(userID), Platform: platform, Now: now, ID: uuidValue(exceptID),
 		})
 	if err != nil {
 		return false, fmt.Errorf("oji: check other active plugin authorization: %w", err)
@@ -173,14 +175,15 @@ func (r *PluginRepo) Claim(ctx context.Context, claimCodeHash string) (app.Plugi
 
 // Activate exchanges the one-time code for a device token.
 //
-// The UPDATE carries the single-ACTIVE guard in the same statement (《数据从哪里来》):
-// 0 rows means either the code is invalid/consumed/expired OR another ACTIVE
-// authorization already exists. The use case tells them apart (409 vs 422).
+// The UPDATE carries the single-ACTIVE guard in the same statement and evaluates
+// every time boundary at now (《数据从哪里来》): 0 rows means either the code is
+// invalid/consumed/expired OR another effective ACTIVE authorization exists. The
+// use case tells them apart (409 vs 422).
 func (r *PluginRepo) Activate(ctx context.Context, codeHash, userID, platform, tokenHash,
-	clientKind, clientVersion string, expiresAt time.Time) (app.PluginAuthorization, error) {
+	clientKind, clientVersion string, expiresAt, now time.Time) (app.PluginAuthorization, error) {
 	row, err := r.queriesFor(ctx).ActivatePluginAuthorization(ctx, ojirepo.ActivatePluginAuthorizationParams{
-		CodeHash: optionalText(&codeHash), UserID: uuidValue(userID), Platform: platform,
-		TokenHash: optionalText(&tokenHash), ExpiresAt: &expiresAt,
+		CodeHash: codeHash, UserID: uuidValue(userID), Platform: platform,
+		TokenHash: tokenHash, Now: now, ExpiresAt: expiresAt,
 		ClientKind: optionalText(&clientKind), ClientVersion: optionalText(&clientVersion),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {

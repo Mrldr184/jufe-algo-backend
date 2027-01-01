@@ -8,20 +8,32 @@ VALUES ($1, $2, $3, 'PENDING', 'oj.sync', $4, $5, $6, 'S256', $7, $8, $9, $10)
 RETURNING *;
 
 -- name: ActivePluginAuthorizationExists :one
--- 同一 (user, platform) 是否已有 ACTIVE（生效中的 device token）。
--- private.yaml#postPluginAuthorization：同平台已有 ACTIVE 授权时再次发起授权返回 409（需先撤销）。
+-- 同一 (user, platform) 是否已有生效中的授权（ACTIVE 且未撤销未过期，与 EffectiveAuthorizationStatus 同口径）。
+-- private.yaml#postPluginAuthorization：同平台已有生效中的授权时再次发起授权返回 409（需先撤销）；
+-- 已过期未撤销的 ACTIVE 行不阻挡重新授权/激活。
 SELECT EXISTS (
   SELECT 1 FROM oj.plugin_authorizations
-  WHERE user_id = $1 AND platform = $2 AND status = 'ACTIVE'
+  WHERE user_id = sqlc.arg(user_id)::uuid
+    AND platform = sqlc.arg(platform)::text
+    AND status = 'ACTIVE'
+    AND revoked_at IS NULL
+    AND expires_at IS NOT NULL
+    AND expires_at > sqlc.arg(now)::timestamptz
 );
 
 -- name: ActivePluginAuthorizationExistsExcept :one
--- 同 (user, platform) 是否已有其它 ACTIVE（排除正在交换的这一条）。
--- token 交换的守卫 UPDATE 返回 0 行时，用它区分「被 ACTIVE 挡住(409)」与
--- 「code 失效/已消费(422)」；不能把自身 ACTIVE 误判成冲突。
+-- 同 (user, platform) 是否已有其它生效中的授权（排除正在交换的这一条）。
+-- token 交换的守卫 UPDATE 返回 0 行时，用它区分「被生效中的 ACTIVE 挡住(409)」与
+-- 「code 失效/已消费(422)」；不能把自身 ACTIVE 误判成冲突，过期旧行也不算阻挡。
 SELECT EXISTS (
   SELECT 1 FROM oj.plugin_authorizations
-  WHERE user_id = $1 AND platform = $2 AND status = 'ACTIVE' AND id <> $3
+  WHERE user_id = sqlc.arg(user_id)::uuid
+    AND platform = sqlc.arg(platform)::text
+    AND status = 'ACTIVE'
+    AND revoked_at IS NULL
+    AND expires_at IS NOT NULL
+    AND expires_at > sqlc.arg(now)::timestamptz
+    AND id <> sqlc.arg(id)::uuid
 );
 
 -- name: ListPluginAuthorizationsByUser :many
@@ -58,18 +70,25 @@ RETURNING *;
 SELECT pg_advisory_xact_lock(hashtextextended(sqlc.arg(lock_key)::text, 0));
 
 -- name: ActivatePluginAuthorization :one
--- code + PKCE 交换：一次性（consumed_at 为空）且未过期才成功。
--- 原子守卫（《数据从哪里来》）：同一 (user_id, platform) 已有其它 ACTIVE 授权时本次交换失败
--- （0 行 → 上层按 ALREADY_EXISTS 409 回答）；被拒行保持 PENDING，撤销旧 token 后可重试。
+-- code + PKCE 交换：一次性（consumed_at 为空）且未过期才成功；所有时间都用调用方传入的
+-- now（与应用注入时钟一致，避免 DB now() 与应用判定跨过期边界不一致）。
+-- 原子守卫（《数据从哪里来》）：同一 (user_id, platform) 已有其它生效中（ACTIVE 且未过期
+-- 未撤销）的授权时本次交换失败（0 行 → 上层按 ALREADY_EXISTS 409 回答）；被拒行保持 PENDING，
+-- 撤销旧 token 或等待其过期后可重试。
 UPDATE oj.plugin_authorizations AS a
-SET status = 'ACTIVE', token_hash = $4, consumed_at = now(),
-    expires_at = $5, last_used_at = now(), client_kind = COALESCE($6, client_kind),
-    client_version = COALESCE($7, client_version)
-WHERE a.code_hash = $1 AND a.consumed_at IS NULL AND a.status = 'PENDING'
-  AND (a.code_expires_at IS NULL OR a.code_expires_at > now())
+SET status = 'ACTIVE', token_hash = sqlc.arg(token_hash)::text,
+    consumed_at = sqlc.arg(now)::timestamptz,
+    expires_at = sqlc.arg(expires_at)::timestamptz,
+    last_used_at = sqlc.arg(now)::timestamptz,
+    client_kind = COALESCE(sqlc.narg(client_kind)::text, client_kind),
+    client_version = COALESCE(sqlc.narg(client_version)::text, client_version)
+WHERE a.code_hash = sqlc.arg(code_hash)::text AND a.consumed_at IS NULL AND a.status = 'PENDING'
+  AND (a.code_expires_at IS NULL OR a.code_expires_at > sqlc.arg(now)::timestamptz)
   AND NOT EXISTS (
     SELECT 1 FROM oj.plugin_authorizations p
-    WHERE p.user_id = $2 AND p.platform = $3 AND p.status = 'ACTIVE'
+    WHERE p.user_id = sqlc.arg(user_id)::uuid AND p.platform = sqlc.arg(platform)::text
+      AND p.status = 'ACTIVE' AND p.revoked_at IS NULL
+      AND p.expires_at IS NOT NULL AND p.expires_at > sqlc.arg(now)::timestamptz
       AND p.id <> a.id
   )
 RETURNING *;

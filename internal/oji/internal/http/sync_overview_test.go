@@ -93,12 +93,14 @@ func TestGetOjSyncOverviewMapsUnifiedPayloadAndValidatesContract(t *testing.T) {
 	boundAt := now.Add(-48 * time.Hour)
 	successAt := now.Add(-time.Hour)
 	lastAttempt := now.Add(-2 * time.Hour)
+	publicAccount := "123456"
 	view := app.SyncOverviewView{
 		GeneratedAt: now, BoundCount: 1, TotalCount: 6,
 		Items: []domain.OverviewRow{
 			{
 				Platform: "LUOGU", Channel: "PLUGIN", Bound: true, BindingState: "BOUND",
-				Account: &domain.AccountSummary{ID: probeAccountID, Username: "luogu_handle", BoundAt: boundAt},
+				Account:       &domain.AccountSummary{ID: probeAccountID, Username: "luogu_handle", BoundAt: boundAt},
+				PublicAccount: &publicAccount,
 				Authorization: &app.PluginAuthorization{
 					ID: "0192f0c4-7a3b-7c4d-8e9f-0000000f00b1", Platform: "LUOGU",
 					Status: "ACTIVE", Scope: "oj.sync", ExpiresAt: &expires, CreatedAt: now.Add(-72 * time.Hour),
@@ -128,7 +130,8 @@ func TestGetOjSyncOverviewMapsUnifiedPayloadAndValidatesContract(t *testing.T) {
 	luogu := ok.Items[0]
 	if luogu.Platform != privateapi.PlatformLUOGU || luogu.Channel != privateapi.PLUGIN ||
 		luogu.BindingState != privateapi.BOUND || !luogu.Bound ||
-		luogu.Account == nil || luogu.Account.Username != "luogu_handle" || luogu.Authorization == nil ||
+		luogu.Account == nil || luogu.Account.Username != "luogu_handle" ||
+		luogu.PublicAccount == nil || *luogu.PublicAccount != "123456" || luogu.Authorization == nil ||
 		luogu.Authorization.EffectiveStatus != privateapi.PluginAuthorizationEffectiveStatusACTIVE ||
 		luogu.Sync.Status != privateapi.OjSyncStatusRUNNING || luogu.SubmissionCount != 7 ||
 		luogu.FailureCode != nil || luogu.FailureMessage != nil {
@@ -139,16 +142,23 @@ func TestGetOjSyncOverviewMapsUnifiedPayloadAndValidatesContract(t *testing.T) {
 		t.Fatalf("ATCODER effective_status = %+v, want EXPIRED from server clock", atcoder.Authorization)
 	}
 	first := decoded["items"].([]any)[0].(map[string]any)
-	for _, key := range []string{"platform", "channel", "bound", "binding_state", "account", "authorization", "sync", "failure_code", "failure_message", "submission_count", "actions"} {
+	for _, key := range []string{"platform", "channel", "bound", "binding_state", "account", "public_account", "authorization", "sync", "failure_code", "failure_message", "submission_count", "actions"} {
 		if _, exists := first[key]; !exists {
 			t.Fatalf("serialized row missing required member %q: %s", key, body)
 		}
 	}
+	if first["public_account"] != "123456" {
+		t.Fatalf("public_account = %v, want 123456: %s", first["public_account"], body)
+	}
 	if first["failure_code"] != nil || first["failure_message"] != nil {
 		t.Fatalf("null failure fields must serialize as JSON null: %s", body)
 	}
-	if third := decoded["items"].([]any)[2].(map[string]any); third["account"] != nil || third["authorization"] != nil {
-		t.Fatalf("nullable account/authorization must be explicit null: %s", body)
+	if second := decoded["items"].([]any)[1].(map[string]any); second["public_account"] != nil {
+		t.Fatalf("hidden public_account must be explicit null: %s", body)
+	}
+	if third := decoded["items"].([]any)[2].(map[string]any); third["account"] != nil ||
+		third["public_account"] != nil || third["authorization"] != nil {
+		t.Fatalf("nullable account/public_account/authorization must be explicit null: %s", body)
 	}
 	checkResponseContract(t, "getOjSyncOverview", body)
 }

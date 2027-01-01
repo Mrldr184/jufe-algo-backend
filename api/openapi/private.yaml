@@ -1766,7 +1766,8 @@ paths:
       description: |
         写 PENDING 行：code_hash、claim_code_hash、PKCE challenge、code_expires_at（2 分钟）；
         返回 authorization_url + claim_code（**claim_code 仅本次返回**，脚本用它去公开接口兑换一次性 code）。
-        教师禁止（403）；同平台已有 ACTIVE 授权时返回 409（需先撤销）。
+        教师禁止（403）；同平台已有生效中（ACTIVE 且未过期）的授权时返回 409（需先撤销）；
+        已过期未撤销的授权不阻挡重新发起授权/激活（仍需遵守单 ACTIVE 生效规则）。
       parameters:
         - $ref: './components/security.yaml#/parameters/CsrfToken'
       requestBody:
@@ -5833,8 +5834,8 @@ components:
           description: 生成该视图的服务端时钟。
     OjSyncPlatform:
       type: object
-      description: 单个平台的统一视图（只读事实 + 后端计算的可用动作）。
-      required: [platform, channel, bound, binding_state, account, authorization, sync,
+      description: 单个平台的统一视图（只读事实 + 后端计算的可用动作）。account 是账号行摘要（插件历史行）；public_account 才是用户主页公开账号。
+      required: [platform, channel, bound, binding_state, account, public_account, authorization, sync,
                  failure_code, failure_message, submission_count, actions]
       additionalProperties: false
       properties:
@@ -5848,10 +5849,14 @@ components:
         binding_state:
           $ref: './components/enums.yaml#/OjBindingState'
         account:
-          description: 账号行最小摘要；无账号行时为 null。插件渠道仅在存在历史账号行时返回（含 LEGACY_ACCOUNT），永不伪造用户名。
+          description: 账号行摘要（platform_accounts；插件渠道仅存在历史账号行时返回，含 LEGACY_ACCOUNT），无账号行时为 null；永不伪造用户名。它不是用户主页公开账号，主页公开账号见 public_account。
           oneOf:
             - $ref: '#/components/schemas/OjSyncAccount'
             - type: 'null'
+        public_account:
+          type: [string, 'null']
+          maxLength: 64
+          description: 该平台当前对用户主页公开的用户名（GET /api/users/{id} 的 oj_accounts）：SERVER 渠道为账号行的有效 username，PLUGIN 渠道为生效代表授权已记录的 account；未公开或未记录时为 null。仅本人总览返回，不代表已绑定。
         authorization:
           description: 仅插件渠道的代表授权（生效中的优先，否则最新一条）；无授权行为 null。
           oneOf:

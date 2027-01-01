@@ -7,9 +7,39 @@ import (
 	"testing"
 	"time"
 
+	"jufe-algo/internal/ojcatalog"
 	"jufe-algo/internal/oji/internal/domain"
 	"jufe-algo/internal/platform/problem"
 )
+
+func TestNormalizePluginAccountMatchesPublicHandle(t *testing.T) {
+	cases := []struct{ platform, raw string }{
+		{"LUOGU", "123456"}, {"LUOGU", " 0042 "}, {"LUOGU", ""}, {"LUOGU", "   "},
+		{"LUOGU", "12a"}, {"LUOGU", strings.Repeat("1", 21)},
+		{"QOJ", "Alice"}, {"QOJ", "a b"}, {"QOJ", "a\tb"}, {"QOJ", "bad\nname"},
+		{"QOJ", strings.Repeat("a", 65)},
+		{"ATCODER", "chokudai"}, {"ATCODER", "bad\x01"},
+		{"LEETCODE", "lee_code-1"}, {"LEETCODE", "lee.code"},
+	}
+	for _, tc := range cases {
+		handle, ok := ojcatalog.PublicHandle(tc.platform, tc.raw)
+		normalized, err := domain.NormalizePluginAccount(tc.platform, tc.raw)
+		if strings.TrimSpace(tc.raw) == "" {
+			if ok || err != nil || normalized != "" {
+				t.Errorf("empty %s/%q: PublicHandle=(%q,%v) Normalize=(%q,%v), want hidden/no-op",
+					tc.platform, tc.raw, handle, ok, normalized, err)
+			}
+			continue
+		}
+		if ok != (err == nil) {
+			t.Errorf("%s/%q: PublicHandle=%v Normalize err=%v, rules diverged", tc.platform, tc.raw, ok, err)
+		}
+		if ok && normalized != handle {
+			t.Errorf("%s/%q: PublicHandle=%q Normalize=%q, want identical normalized handle",
+				tc.platform, tc.raw, handle, normalized)
+		}
+	}
+}
 
 func TestNormalizePluginAccount(t *testing.T) {
 	valid := []struct{ platform, raw, want string }{
@@ -52,9 +82,21 @@ func TestNormalizePluginAccount(t *testing.T) {
 func TestPluginAuthorizationPublicAccount(t *testing.T) {
 	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
 	expires := now.Add(time.Hour)
-	active := domain.PluginAuthorization{Platform: "LUOGU", Status: domain.AuthStatusActive, ExpiresAt: &expires, Account: " 123456 "}
-	if got, ok := active.PublicAccount(now); !ok || got != "123456" {
-		t.Fatalf("active PublicAccount = (%q, %v), want (123456, true)", got, ok)
+	valid := []struct {
+		name string
+		auth domain.PluginAuthorization
+		want string
+	}{
+		{"luogu trimmed", domain.PluginAuthorization{Platform: "LUOGU", Status: domain.AuthStatusActive, ExpiresAt: &expires, Account: " 123456 "}, "123456"},
+		{"qoj", domain.PluginAuthorization{Platform: "QOJ", Status: domain.AuthStatusActive, ExpiresAt: &expires, Account: "Alice"}, "Alice"},
+		{"atcoder", domain.PluginAuthorization{Platform: "ATCODER", Status: domain.AuthStatusActive, ExpiresAt: &expires, Account: "chokudai"}, "chokudai"},
+	}
+	for _, tc := range valid {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, ok := tc.auth.PublicAccount(now); !ok || got != tc.want {
+				t.Fatalf("PublicAccount = (%q, %v), want (%q, true)", got, ok, tc.want)
+			}
+		})
 	}
 	past := now.Add(-time.Second)
 	revokedAt := now.Add(-time.Minute)
@@ -69,6 +111,11 @@ func TestPluginAuthorizationPublicAccount(t *testing.T) {
 		{"revoked timestamp", domain.PluginAuthorization{Platform: "LUOGU", Status: domain.AuthStatusActive, ExpiresAt: &expires, RevokedAt: &revokedAt, Account: "123456"}},
 		{"empty account", domain.PluginAuthorization{Platform: "LUOGU", Status: domain.AuthStatusActive, ExpiresAt: &expires}},
 		{"blank account", domain.PluginAuthorization{Platform: "LUOGU", Status: domain.AuthStatusActive, ExpiresAt: &expires, Account: "   "}},
+		{"luogu non-digit dirty", domain.PluginAuthorization{Platform: "LUOGU", Status: domain.AuthStatusActive, ExpiresAt: &expires, Account: "12a"}},
+		{"luogu 21 digits dirty", domain.PluginAuthorization{Platform: "LUOGU", Status: domain.AuthStatusActive, ExpiresAt: &expires, Account: strings.Repeat("1", 21)}},
+		{"qoj internal space dirty", domain.PluginAuthorization{Platform: "QOJ", Status: domain.AuthStatusActive, ExpiresAt: &expires, Account: "qoj user"}},
+		{"atcoder control dirty", domain.PluginAuthorization{Platform: "ATCODER", Status: domain.AuthStatusActive, ExpiresAt: &expires, Account: "ato\x01coder"}},
+		{"atcoder too long dirty", domain.PluginAuthorization{Platform: "ATCODER", Status: domain.AuthStatusActive, ExpiresAt: &expires, Account: strings.Repeat("a", 65)}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
