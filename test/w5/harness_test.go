@@ -38,11 +38,9 @@ import (
 	"jufe-algo/internal/iam"
 	iamapp "jufe-algo/internal/iam/app"
 	"jufe-algo/internal/ojdata"
-	ojdataapp "jufe-algo/internal/ojdata/app"
 	"jufe-algo/internal/oji"
 	ojiapp "jufe-algo/internal/oji/app"
 	"jufe-algo/internal/org"
-	orgapp "jufe-algo/internal/org/app"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/db"
 	"jufe-algo/internal/platform/httpapi"
@@ -178,18 +176,8 @@ type w5Stack struct {
 // Without JUFE_TEST_POSTGRES_DSN the test is skipped by testutil.NewTestDatabase.
 func newW5Stack(t *testing.T) *w5Stack {
 	t.Helper()
-	dsn := testutil.NewTestDatabase(t)
-	testutil.ApplyMigrations(t, dsn)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	database, err := db.New(ctx, db.Config{URL: dsn}, logger)
-	if err != nil {
-		t.Fatalf("open database: %v", err)
-	}
-	t.Cleanup(database.Close)
+	database, dsn := testutil.NewTestDB(t)
 	pool := database.Pool()
 	clk := clock.System{}
 	idGen := ids.New(clk)
@@ -245,11 +233,11 @@ func newW5Stack(t *testing.T) *w5Stack {
 	exportEnqueuer := &fakeExportEnqueuer{}
 	exportModule := export.New(export.Deps{
 		Database: database, Clock: clk, IDs: idGen, Audit: auditWriter,
-		Identities:  iamIdentityAdapter{reader: iamModule.Reader},
-		Org:         orgReaderAdapter{reader: orgModule.Reader},
+		Identities:  testutil.IAMExportSource(iamModule.Reader),
+		Org:         testutil.OrgExportSource(orgModule.Reader),
 		Team:        w5TeamSourceAdapter{reader: teamModule.Reader},
 		Task:        w5TaskSourceAdapter{reader: taskModule.Reader},
-		Submissions: submissionAdapter{service: ojdataModule.Export},
+		Submissions: testutil.OJDExportSource(ojdataModule.Export),
 		Enqueuer:    exportEnqueuer,
 		ExportDir:   t.TempDir(),
 		Logger:      logger,
@@ -304,63 +292,6 @@ type emptyConfig struct{}
 
 func (emptyConfig) Get(context.Context, string) (json.RawMessage, error) {
 	return nil, iamapp.ErrConfigNotFound
-}
-
-// iamIdentityAdapter maps IAM's projections onto the EXP ports.
-type iamIdentityAdapter struct{ reader *iamapp.Reader }
-
-func (a iamIdentityAdapter) GetUsersByIDs(ctx context.Context, userIDs []string) ([]exportapp.UserSummary, error) {
-	users, err := a.reader.GetUsersByIDs(ctx, userIDs)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]exportapp.UserSummary, 0, len(users))
-	for _, user := range users {
-		out = append(out, exportapp.UserSummary{ID: user.ID, Username: user.Username, Name: user.Name, Role: user.Role})
-	}
-	return out, nil
-}
-
-func (a iamIdentityAdapter) GetExportIdentities(ctx context.Context, userIDs []string) (map[string]exportapp.ExportIdentity, error) {
-	raw, err := a.reader.GetExportIdentities(ctx, userIDs)
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[string]exportapp.ExportIdentity, len(raw))
-	for id, identity := range raw {
-		out[id] = exportapp.ExportIdentity{StudentID: identity.StudentID, Name: identity.Name, Username: identity.Username}
-	}
-	return out, nil
-}
-
-// orgReaderAdapter maps ORG's reader onto the EXP ports.
-type orgReaderAdapter struct{ reader *orgapp.Reader }
-
-func (a orgReaderAdapter) GetClassBrief(ctx context.Context, classID string) (exportapp.ClassBrief, error) {
-	brief, err := a.reader.GetClassBrief(ctx, classID)
-	if err != nil {
-		return exportapp.ClassBrief{}, orgapp.AsProblem(err)
-	}
-	return exportapp.ClassBrief{ID: brief.ID, Type: brief.Type, Name: brief.Name}, nil
-}
-
-func (a orgReaderAdapter) ListClassMembers(ctx context.Context, classID, classType string) ([]string, error) {
-	return a.reader.ListClassMembers(ctx, classID, classType)
-}
-
-func (a orgReaderAdapter) GetUserOrg(ctx context.Context, userID string) (exportapp.UserOrg, error) {
-	userOrg, err := a.reader.GetUserOrg(ctx, userID)
-	if err != nil {
-		return exportapp.UserOrg{}, err
-	}
-	out := exportapp.UserOrg{}
-	if userOrg.AdminClass != nil {
-		out.AdminClassID = userOrg.AdminClass.ID
-	}
-	if userOrg.ElectiveClass != nil {
-		out.ElectiveClassID = userOrg.ElectiveClass.ID
-	}
-	return out, nil
 }
 
 // w5TaskTeamDirectory adapts TEAM's Reader to TASK's TeamDirectory port.
@@ -427,31 +358,6 @@ func (a w5TaskSourceAdapter) TaskMembers(ctx context.Context, taskID string) ([]
 	return out, nil
 }
 
-// submissionAdapter maps OJD's export read model onto the EXP port.
-type submissionAdapter struct{ service *ojdataapp.ExportService }
-
-func (a submissionAdapter) ExportPage(ctx context.Context, userID string, query exportapp.ExportQuery,
-	after exportapp.ExportCursor, limit int) ([]exportapp.ExportRow, exportapp.ExportCursor, error) {
-	rows, next, err := a.service.ExportPage(ctx, userID, ojdataapp.ExportQuery{
-		From: query.From, To: query.To, Platforms: query.Platforms, OnlyAC: query.OnlyAC,
-	}, ojdataapp.ExportCursor{SubmittedAt: after.SubmittedAt, ID: after.ID}, limit)
-	if err != nil {
-		return nil, exportapp.ExportCursor{}, err
-	}
-	out := make([]exportapp.ExportRow, 0, len(rows))
-	for _, row := range rows {
-		out = append(out, exportapp.ExportRow{ID: row.ID, SubmittedAt: row.SubmittedAt, Platform: row.Platform,
-			ProblemKey: row.ProblemKey, ProblemName: row.ProblemName, Verdict: row.Verdict})
-	}
-	return out, exportapp.ExportCursor{SubmittedAt: next.SubmittedAt, ID: next.ID}, nil
-}
-
-func (a submissionAdapter) CountExportRows(ctx context.Context, userIDs []string, query exportapp.ExportQuery) (int64, error) {
-	return a.service.CountExportRows(ctx, userIDs, ojdataapp.ExportQuery{
-		From: query.From, To: query.To, Platforms: query.Platforms, OnlyAC: query.OnlyAC,
-	})
-}
-
 // fakeExportEnqueuer records InsertTx calls (the River seam) so tests can drive
 // the worker body explicitly (worker.Run) instead of a real River client.
 type fakeExportEnqueuer struct {
@@ -504,6 +410,12 @@ type httpResponse = testutil.Response
 // header (the real value check is middleware outside this harness).
 func (s *w5Stack) request(t *testing.T, method, path, userID string, body []byte, contentType string) httpResponse {
 	t.Helper()
+	return s.requestWithHeaders(t, method, path, userID, body, contentType, nil)
+}
+
+// requestWithHeaders is request plus extra headers set after the harness defaults.
+func (s *w5Stack) requestWithHeaders(t *testing.T, method, path, userID string, body []byte, contentType string, headers map[string]string) httpResponse {
+	t.Helper()
 	req := httptest.NewRequest(method, path, bytes.NewReader(body))
 	req.Header.Set("X-Request-ID", "w5-test-"+uuid.NewString())
 	if contentType != "" {
@@ -514,6 +426,9 @@ func (s *w5Stack) request(t *testing.T, method, path, userID string, body []byte
 	}
 	if method != http.MethodGet && method != http.MethodHead && method != http.MethodOptions {
 		req.Header.Set("X-CSRF-Token", "test-csrf-token")
+	}
+	for key, value := range headers {
+		req.Header.Set(key, value)
 	}
 	return s.serve(t, req)
 }
@@ -537,17 +452,51 @@ func (s *w5Stack) doJSON(t *testing.T, method, path, userID string, payload any)
 // postJSONWith is POST with extra headers (Idempotency-Key).
 func (s *w5Stack) postJSONWith(t *testing.T, path, userID string, payload any, headers map[string]string) httpResponse {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(testutil.JSONBytes(t, payload)))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-CSRF-Token", "test-csrf-token")
-	req.Header.Set("X-Request-ID", "w5-test-"+uuid.NewString())
-	if userID != "" {
-		req.Header.Set("X-Test-User", userID)
+	return s.requestWithHeaders(t, http.MethodPost, path, userID, testutil.JSONBytes(t, payload), "application/json", headers)
+}
+
+// getWith is GET with extra request headers (Range, If-None-Match).
+func (s *w5Stack) getWith(t *testing.T, path, userID string, headers map[string]string) httpResponse {
+	t.Helper()
+	return s.requestWithHeaders(t, http.MethodGet, path, userID, nil, "", headers)
+}
+
+// pageIDs projects one list page onto its item ids.
+func pageIDs(page map[string]any) []string {
+	items, _ := page["items"].([]any)
+	ids := make([]string, 0, len(items))
+	for _, item := range items {
+		row, _ := item.(map[string]any)
+		id, _ := row["id"].(string)
+		ids = append(ids, id)
 	}
-	for key, value := range headers {
-		req.Header.Set(key, value)
+	return ids
+}
+
+// collectPageIDs walks a cursor-paginated list and returns all item ids.
+func (s *w5Stack) collectPageIDs(t *testing.T, path, userID string, maxPages int) []string {
+	t.Helper()
+	return s.collectPageIDsLimited(t, path, userID, maxPages, 0)
+}
+
+// collectPageIDsLimited is collectPageIDs that also enforces a per-page item
+// ceiling when maxPerPage > 0.
+func (s *w5Stack) collectPageIDsLimited(t *testing.T, path, userID string, maxPages, maxPerPage int) []string {
+	t.Helper()
+	ids := make([]string, 0)
+	for page := 0; page < maxPages && path != ""; page++ {
+		resp := s.get(t, path, userID)
+		requireStatus(t, resp, http.StatusOK)
+		body := decodeMap(t, resp)
+		items, _ := body["items"].([]any)
+		if maxPerPage > 0 && len(items) > maxPerPage {
+			t.Fatalf("page size = %d, want <= %d", len(items), maxPerPage)
+		}
+		ids = append(ids, pageIDs(body)...)
+		next, _ := body["next"].(string)
+		path = next
 	}
-	return s.serve(t, req)
+	return ids
 }
 
 // uploadFile posts one multipart image part with an explicit declared Content-Type.
@@ -690,10 +639,4 @@ func pngBytes(t *testing.T, width, height int) []byte {
 func (s *w5Stack) get(t *testing.T, path, userID string) httpResponse {
 	t.Helper()
 	return s.request(t, http.MethodGet, path, userID, nil, "")
-}
-
-// uuidForTest mints a random UUID for fixtures that need a stable id upfront.
-func uuidForTest(t *testing.T) uuid.UUID {
-	t.Helper()
-	return uuid.New()
 }

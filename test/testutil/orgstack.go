@@ -106,6 +106,34 @@ func newOrg(t *testing.T, database *db.DB, iamModule *iam.Module, logger *slog.L
 	})
 }
 
+// CountRows runs a scalar integer query against the stack database.
+func (s *OrgStack) CountRows(t *testing.T, query string, args ...any) int {
+	t.Helper()
+	var n int
+	if err := s.DB.Pool().QueryRow(context.Background(), query, args...).Scan(&n); err != nil {
+		t.Fatalf("count query %q: %v", query, err)
+	}
+	return n
+}
+
+// ScalarString runs a scalar text query against the stack database.
+func (s *OrgStack) ScalarString(t *testing.T, query string, args ...any) string {
+	t.Helper()
+	var out string
+	if err := s.DB.Pool().QueryRow(context.Background(), query, args...).Scan(&out); err != nil {
+		t.Fatalf("scalar query %q: %v", query, err)
+	}
+	return out
+}
+
+// Exec runs one statement against the stack database.
+func (s *OrgStack) Exec(t *testing.T, query string, args ...any) {
+	t.Helper()
+	if _, err := s.DB.Pool().Exec(context.Background(), query, args...); err != nil {
+		t.Fatalf("exec %q: %v", query, err)
+	}
+}
+
 // stubConfig is an empty ops.system_configs reader (teacher invite code absent).
 //
 // It implements platform/configreader.Reader (Get returns json.RawMessage) so IAM's

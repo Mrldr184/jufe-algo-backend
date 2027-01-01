@@ -5,13 +5,10 @@ package w5_test
 // 契约与隐私红线、CLASS ZIP 结构、下载 409/410/404 与审计三态。
 
 import (
-	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -296,42 +293,18 @@ func TestExportClassZip(t *testing.T) {
 	requireHeader(t, file, "Content-Type", "application/zip")
 	requireHeader(t, file, "Cache-Control", "no-store")
 	requireHeader(t, file, "X-Content-Type-Options", "nosniff")
-	disposition := file.Header.Get("Content-Disposition")
-	marker := "filename*=UTF-8''"
-	index := strings.Index(disposition, marker)
-	if index < 0 {
-		t.Fatalf("Content-Disposition = %q, want RFC 5987 filename*", disposition)
-	}
-	decoded, err := url.PathUnescape(disposition[index+len(marker):])
-	if err != nil {
-		t.Fatalf("decode filename*: %v", err)
-	}
+	decoded := decodeFilenameStar(t, file.Header.Get("Content-Disposition"))
 	if !strings.Contains(decoded, "软件2201班-历史做题记录-") || !strings.HasSuffix(decoded, ".zip") {
 		t.Fatalf("ZIP filename = %q, want 班级名-历史做题记录-YYYYMMDD.zip", decoded)
 	}
 
-	reader, err := zip.NewReader(bytes.NewReader(file.Body), int64(len(file.Body)))
-	if err != nil {
-		t.Fatalf("open zip: %v", err)
+	rawContents := downloadZip(t, s, admin, jobID)
+	if len(rawContents) != 3 {
+		t.Fatalf("zip entries = %d, want exactly 3 member files", len(rawContents))
 	}
-	if len(reader.File) != 3 {
-		t.Fatalf("zip entries = %d, want exactly 3 member files", len(reader.File))
-	}
-	contents := make(map[string]string, len(reader.File))
-	for _, entry := range reader.File {
-		if entry.FileInfo().IsDir() || strings.HasSuffix(entry.Name, "/") || strings.Contains(entry.Name, "/") {
-			t.Fatalf("zip entry %q is a directory/nested entry, want flat single files", entry.Name)
-		}
-		opened, openErr := entry.Open()
-		if openErr != nil {
-			t.Fatalf("open zip entry %q: %v", entry.Name, openErr)
-		}
-		raw, readErr := io.ReadAll(opened)
-		_ = opened.Close()
-		if readErr != nil {
-			t.Fatalf("read zip entry %q: %v", entry.Name, readErr)
-		}
-		contents[entry.Name] = string(raw)
+	contents := make(map[string]string, len(rawContents))
+	for name, raw := range rawContents {
+		contents[name] = string(raw)
 	}
 
 	expectedHeader := exportCSVHeader + "\n"
@@ -598,13 +571,4 @@ func decodeAuditDetail(t *testing.T, row operationLogRow) map[string]any {
 		t.Fatalf("decode audit detail: %v (%s)", err, row.Detail)
 	}
 	return detail
-}
-
-// mapKeys returns the keys of a map for failure messages.
-func mapKeys(values map[string]string) []string {
-	keys := make([]string, 0, len(values))
-	for key := range values {
-		keys = append(keys, key)
-	}
-	return keys
 }

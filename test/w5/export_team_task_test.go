@@ -149,12 +149,9 @@ func downloadZip(t *testing.T, s *w5Stack, owner, jobID string) map[string][]byt
 	return entries
 }
 
-// exportFilename decodes the RFC 5987 download name of one artifact.
-func exportFilename(t *testing.T, s *w5Stack, owner, jobID string) string {
+// decodeFilenameStar decodes the RFC 5987 filename* parameter of a Content-Disposition header.
+func decodeFilenameStar(t *testing.T, disposition string) string {
 	t.Helper()
-	resp := s.get(t, filePath(jobID), owner)
-	requireStatus(t, resp, http.StatusOK)
-	disposition := resp.Header.Get("Content-Disposition")
 	const marker = "filename*=UTF-8''"
 	index := strings.Index(disposition, marker)
 	if index < 0 {
@@ -165,6 +162,23 @@ func exportFilename(t *testing.T, s *w5Stack, owner, jobID string) string {
 		t.Fatalf("decode filename*: %v", err)
 	}
 	return decoded
+}
+
+// exportFilename decodes the RFC 5987 download name of one artifact.
+func exportFilename(t *testing.T, s *w5Stack, owner, jobID string) string {
+	t.Helper()
+	resp := s.get(t, filePath(jobID), owner)
+	requireStatus(t, resp, http.StatusOK)
+	return decodeFilenameStar(t, resp.Header.Get("Content-Disposition"))
+}
+
+// mapKeys returns the keys of a map for failure messages.
+func mapKeys(values map[string]string) []string {
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	return keys
 }
 
 // requireW5ZipMember asserts BOM + header + expected data-row count.
