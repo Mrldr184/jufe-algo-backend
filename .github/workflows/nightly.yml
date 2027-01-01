@@ -1,21 +1,20 @@
 # Backend CI — Nightly 档
 #
 # 依据：《测试怎么做》（Nightly ≤20 分钟）、《测试怎么做》。
-# 两个 job：
+# 三个 job：
 #   vuln        : govulncheck（依赖/漏洞扫描）
-#   integration : 真 PG16 上的 L3/L5 串行测试（go test -p 1 -tags=integration ./...）
+#   integration : 真 PG16 上的 L3/L5 串行测试（按 scripts/integration-packages.txt 跑集成包）
+#   perf        : 500 用户 / 20 万提交性能基线（保留原有延迟预算断言，不带 -race）
 #
-# 覆盖说明（2026-12-09 核对，不再留 TODO）：
-#   - test/e2e、test/golden 都在本仓、都随 integration job 的 `-tags=integration ./...`
-#     实际执行（golden 由 JUFE_TEST_POSTGRES_DSN 触发真实建库；无 DSN 时会显式 skip）；
-#   - 「真二进制 + 浏览器」的端到端在 frontend 仓 .github/workflows/e2e.yml（nightly）。
-#   因此这里没有空的 e2e / golden job：空 job 与假 TODO 都是假门禁。
+# 覆盖说明：
+#   - test/e2e、test/golden 都在本仓、都在 integration 包清单里，随 integration job 实际执行；
+#   - 「真二进制 + 浏览器」的端到端在 frontend 仓 .github/workflows/e2e.yml（nightly）；
+#   - test/perf 由 //go:build integration + JUFE_PERF=1 显式门控，只在本文件 perf job 跑，
+#     不进 PR 集成（预算未放宽）；test/perfseed、test/perf/w7 仍为本地演练库 opt-in 工具。
 #
 # 分支模型（GitHub Flow）：默认分支是 main（发布分支），schedule 因此作用在 main 上。
 # 同一套门禁也已前移到 ci.yml 的 vuln / integration job（push 与 PR 都跑），本文件按原设计
-# 作夜间兜底。顺带修掉两个此前从未暴露的潜伏 bug：
-#   ① 集成 job 没装 postgresql-client → 下一步 pg_isready 会 command not found；
-#   ② test/perfseed 在非 127.0.0.1:15433/algo 的 DSN 上 Fatal → 现改为显式 skip（带原因，不静默）。
+# 作夜间兜底。
 #
 # 约定：action 精确 tag；禁止 latest；禁止 || true。
 
@@ -110,7 +109,66 @@ jobs:
           exit 1
 
       # -p 1：集成测试共用一个实例、各自 CREATE/DROP 数据库，必须串行（《测试怎么做》）。
-      # ./... 全量：test/perfseed 只在 127.0.0.1:15433/algo 演练库上真跑，其他 DSN 显式 skip
-      # （带原因打印，不静默），所以它不会再把这步跑红。
+      # 只跑 scripts/integration-packages.txt 里的真 PG/集成包，不再重跑纯单测包；
+      # 清单由校验脚本防漏列（PR backend job 同步校验）。
+      - name: Check integration package inventory
+        run: bash scripts/check-integration-packages.sh
+
       - name: Run integration tests (serial)
-        run: go test -p 1 -tags=integration ./... -count=1
+        run: |
+          set -euo pipefail
+          packages="$(bash scripts/check-integration-packages.sh --list-all)"
+          go test -p 1 -tags=integration -count=1 $packages
+
+  # 性能基线：保留全部原预算门禁（P95 与刷新周期断言），不带 -race 以免放大延迟；
+  # test/perf 由 //go:build integration + JUFE_PERF=1 门控，故只有这里会真正执行。
+  perf:
+    name: perf
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+          --health-start-period 10s
+    env:
+      JUFE_TEST_POSTGRES_DSN: postgres://postgres:postgres@127.0.0.1:5432/postgres?sslmode=disable
+      JUFE_PERF: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: ./.github/actions/setup-go
+
+      - name: Install PostgreSQL client
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client
+          pg_isready --version
+
+      - name: Wait for PostgreSQL
+        run: |
+          for attempt in $(seq 1 30); do
+            if pg_isready -h 127.0.0.1 -p 5432 -U postgres 2>/dev/null; then
+              echo "postgres ready after ${attempt}s"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "postgres did not become ready" >&2
+          exit 1
+
+      - name: Run performance baseline (budgets enforced)
+        run: go test -tags=integration -count=1 -timeout 15m ./test/perf/

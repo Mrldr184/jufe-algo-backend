@@ -1,6 +1,12 @@
+//go:build integration
+
 package perf_test
 
 // Performance baseline: 500 users / 200k submissions (《测试怎么做》, appendix 《测试怎么做》).
+//
+// Opt-in gate: this file is excluded from the default PR build by `//go:build integration`
+// and from integration runs unless JUFE_PERF=1 is set; the Nightly perf job sets both
+// JUFE_PERF=1 and JUFE_TEST_POSTGRES_DSN. Budget assertions are never relaxed here.
 //
 // The fixture is loaded with set-based operations only (COPY for the two large
 // fact tables; one INSERT ... SELECT-style batch per dimension). Every measured
@@ -95,6 +101,9 @@ type perfStack struct {
 func TestPerformanceBaseline(t *testing.T) {
 	if testing.Short() {
 		t.Skip("performance baseline skipped in -short mode")
+	}
+	if os.Getenv("JUFE_PERF") != "1" {
+		t.Skip("performance baseline is opt-in: set JUFE_PERF=1 (nightly perf job) with JUFE_TEST_POSTGRES_DSN")
 	}
 	testutil.RequirePostgres(t, "performance baseline (500 users / 200k submissions)")
 

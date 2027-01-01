@@ -12,10 +12,11 @@
 #   bash scripts/ci-local.sh --help
 #
 # 镜像关系（对应 .github/workflows/ci.yml 的 secrets/backend/docs 三个 job）：
-#   backend : go build / go vet / go test -race / verify-gen / 生成物已提交 / check-arch
-#             / check-handler-wiring（接口×装配）/ OpenAPI lint / check-error-codes
+#   backend : go build / go vet（含 -tags=integration）/ go test -race（arch/hygiene 由 check-arch 跑一次）
+#             / check-arch / 集成包清单校验 / verify-gen / 生成物已提交 / check-handler-wiring
+#             / OpenAPI lint / check-error-codes
 #   docs    : shellcheck(deploy/scripts) / check-docs.sh / check-nginx.sh
-#   integration（可选）：go test -p 1 -tags=integration ./...（nightly 档，PR 档不跑）
+#   integration（可选）：按 scripts/integration-packages.txt 跑真 PG 集成包（-p 1 -tags=integration）
 #
 # 不镜像的步骤（本地无法等价，如实标注）：
 #   secrets  : gitleaks 全历史扫描（需 gitleaks + 远端历史；CI 专用）
@@ -108,7 +109,17 @@ pass "preflight: go/git/npx/sqlc/oapi-codegen/shellcheck 就位"
 # ---------------------------------------------------------------- 1. 构建与静态检查
 step "go build ./..." go build ./...
 step "go vet ./..." go vet ./...
-step "go test -race ./...（PR 档，无 DB）" go test -race ./...
+step "go vet -tags=integration ./..." go vet -tags=integration ./...
+
+# arch/hygiene 是纯静态门禁，由下面的 check-arch 跑一次，不在 race 命令中重复。
+# shellcheck disable=SC2329
+race_tests() {
+  local packages
+  packages="$(go list ./... | grep -vE '/test/(arch|hygiene)$')"
+  # shellcheck disable=SC2086
+  go test -race $packages
+}
+step "go test -race ./...（不含 arch/hygiene，由 check-arch 覆盖）" race_tests
 
 # ---------------------------------------------------------------- 2. 生成物门禁
 step "verify-gen（两次生成逐字节一致 + 前端 types prettier）" bash scripts/verify-gen.sh
@@ -130,6 +141,7 @@ step "生成物已提交（git status -- api/gen db/schema internal 为空）" g
 
 # ---------------------------------------------------------------- 3. 架构/契约/错误码
 step "check-arch（G1~G6 架构边界）" bash scripts/check-arch.sh
+step "check-integration-packages（集成包清单覆盖）" bash scripts/check-integration-packages.sh
 
 # 装配护栏：生成的 StrictServerInterface 必须由真实域 handler 覆盖；未覆盖部分只允许是
 # *_unimplemented.go 的临时桩。它能抓两类编译器和普通测试都抓不到的问题：
@@ -183,7 +195,14 @@ if [ "$WITH_INTEGRATION" = 1 ]; then
   if [ -z "${JUFE_TEST_POSTGRES_DSN:-}" ]; then
     skip "集成测试（--with-integration 已开启，但未设置 JUFE_TEST_POSTGRES_DSN；示例: postgres://postgres:dev@127.0.0.1:55432/postgres?sslmode=disable）"
   else
-    step "go test -p 1 -tags=integration ./...（L3，串行）" go test -p 1 -tags=integration ./...
+    # shellcheck disable=SC2329
+    integration_tests() {
+      local packages
+      packages="$(bash scripts/check-integration-packages.sh --list-all)"
+      # shellcheck disable=SC2086
+      go test -p 1 -tags=integration -count=1 $packages
+    }
+    step "go test -p 1 -tags=integration <集成包清单>（L3，串行）" integration_tests
   fi
 else
   skip "集成测试（PR 档不跑；需要时加 --with-integration 并设置 JUFE_TEST_POSTGRES_DSN）"

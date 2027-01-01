@@ -1,0 +1,38 @@
+# Integration test packages (真 PostgreSQL / `-tags=integration`) grouped by CI shard.
+# Format: <shard> <module-relative package directory>
+#
+# Validated by scripts/check-integration-packages.sh:
+#   - every package with //go:build integration or PostgreSQL test usage must be listed;
+#   - listed packages that no longer need PostgreSQL produce a stale-entry note;
+#   - perf-only packages (test/perf, test/perf/w7, test/perfseed) are intentionally
+#     excluded: they require JUFE_PERF=1 / JUFE_PERF_POSTGRES_DSN and run outside PR CI.
+#
+# api: personal desktop/API integration suite (largest single package).
+api test/api
+
+# web: end-to-end binary, migrations, golden, security and cross-domain suites.
+web test/e2e
+web test/integration
+web test/db
+web test/server
+web test/seed
+web test/security
+web test/w5
+web test/golden
+web test/ojd
+web test/oji
+
+# internal: per-domain repositories, app services and wiring against real PG.
+internal cmd/server
+internal internal/export
+internal internal/iam/internal/repo
+internal internal/ojdata/app
+internal internal/ojdata/internal/repo
+internal internal/oji/app
+internal internal/oji/internal/repo
+internal internal/org/app
+internal internal/org/internal/http
+internal internal/platform/db
+internal internal/platform/session
+internal internal/task/app
+internal internal/team/app
