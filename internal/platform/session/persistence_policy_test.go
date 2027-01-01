@@ -352,29 +352,31 @@ func TestPolicyRememberAbsoluteExpiryIsThirtyDays(t *testing.T) {
 // TestPolicyRememberSlideStopsAtAbsoluteCap uses short millisecond windows: scs takes
 // the idle window and the absolute deadline from the wall clock, so a fake clock cannot
 // show that the slide stops at the cap. Here each request extends the session (proving
-// the 7-day slide) yet the absolute deadline still ends it; total wait is under 2s.
+// the 7-day slide) yet the absolute deadline still ends it. Nominal wait is 2.45s:
+// request interval margin = 400ms, last probe 300ms before the cap, post-cap check
+// 350ms after the cap and 350ms before the uncapped expiry.
 func TestPolicyRememberSlideStopsAtAbsoluteCap(t *testing.T) {
 	const (
-		idle     = 800 * time.Millisecond
-		lifetime = 1600 * time.Millisecond
-		step     = 450 * time.Millisecond
+		idle     = 1000 * time.Millisecond
+		lifetime = 2100 * time.Millisecond
+		step     = 600 * time.Millisecond
 	)
 	h := newWallClockHarness(t, idle, lifetime)
 	cookie := h.login(t, nil, true)
 
-	// t≈0.45s/0.9s/1.35s：每次都刷新截止时间，所以超过首次 0.8s 空闲窗口仍 200，
-	// 证明滑动生效；1.35s 尚未越过 1.6s 绝对上限。
+	// t≈0.6s/1.2s/1.8s：每次刷新截止时间，1.2s 已超过首次 1.0s 空闲窗口仍 200，
+	// 证明滑动生效；1.8s 仍比 2.1s 绝对上限早 300ms。
 	for i := 1; i <= 3; i++ {
 		time.Sleep(step)
 		if status := h.status(t, cookie); status != http.StatusOK {
-			t.Fatalf("status at ~%dms = %d, want 200 (remember idle slide)", i*450, status)
+			t.Fatalf("status at ~%dms = %d, want 200 (remember idle slide)", i*600, status)
 		}
 	}
-	// t≈1.75s：若只靠滑动，最后一次 1.35s 刷新会把截止推到 2.15s（仍 200）；
-	// 1.6s 绝对上限已过 → 401。
-	time.Sleep(400 * time.Millisecond)
+	// t≈2.45s：若只靠滑动，最后一次 1.8s 刷新会把截止推到 2.8s（仍 200）；
+	// 2.1s 绝对上限已过 350ms → 401。
+	time.Sleep(650 * time.Millisecond)
 	if status := h.status(t, cookie); status != http.StatusUnauthorized {
-		t.Fatalf("status after absolute cap ~1.75s = %d, want 401 (absolute cap 1600ms)", status)
+		t.Fatalf("status after absolute cap ~2.45s = %d, want 401 (absolute cap 2100ms)", status)
 	}
 }
 

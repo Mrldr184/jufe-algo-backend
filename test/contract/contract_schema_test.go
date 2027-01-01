@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -342,6 +343,140 @@ func requireIntegerSchema(t *testing.T, label string, schema *openapi3.Schema) {
 	t.Helper()
 	if schema == nil || schema.Type == nil || !schema.Type.Is("integer") {
 		t.Fatalf("%s must be an integer, got %v", label, schema)
+	}
+}
+
+func requireNullableType(t *testing.T, label string, schema *openapi3.Schema, typ string) {
+	t.Helper()
+	if schema == nil || schema.Type == nil {
+		t.Fatalf("%s has no type", label)
+	}
+	if types := schema.Type.Slice(); len(types) != 2 || !schema.Type.Includes(typ) || !schema.Type.IncludesNull() {
+		t.Errorf("%s type = %v, want [%s null]", label, types, typ)
+	}
+}
+
+func requireFormat(t *testing.T, label string, schema *openapi3.Schema, want string) {
+	t.Helper()
+	if schema == nil || schema.Format != want {
+		t.Errorf("%s format = %q, want %q", label, schema.Format, want)
+	}
+}
+
+func requireNullableEnumExact(t *testing.T, label string, schema *openapi3.Schema, want ...string) {
+	t.Helper()
+	if schema == nil || schema.Type == nil || !schema.Type.Includes("string") || !schema.Type.IncludesNull() {
+		t.Fatalf("%s must be string|null, got %v", label, schema)
+	}
+	got := make(map[string]bool, len(want))
+	sawNull := false
+	for _, value := range schema.Enum {
+		if value == nil {
+			sawNull = true
+			continue
+		}
+		text, ok := value.(string)
+		if !ok {
+			t.Fatalf("%s enum contains non-string %v", label, value)
+		}
+		got[text] = true
+	}
+	if !sawNull || len(got) != len(want) {
+		t.Fatalf("%s enum = %v, want %v plus null", label, schema.Enum, want)
+	}
+	for _, value := range want {
+		if !got[value] {
+			t.Fatalf("%s enum = %v, want %q", label, schema.Enum, value)
+		}
+	}
+}
+
+func requireArrayItemsRef(t *testing.T, doc *openapi3.T, label string, schema *openapi3.Schema, refName string) {
+	t.Helper()
+	if schema == nil || schema.Type == nil || !schema.Type.Is("array") ||
+		schema.Items == nil || schema.Items.Value == nil {
+		t.Fatalf("%s must be an array with item schema", label)
+	}
+	want := schemaOf(t, doc, refName)
+	if schema.Items.Value != want && !strings.HasSuffix(schema.Items.Ref, "/"+refName) {
+		t.Errorf("%s items ref = %q, want %s", label, schema.Items.Ref, refName)
+	}
+}
+
+func requirePageItemsRef(t *testing.T, doc *openapi3.T, pageName, refName string) {
+	t.Helper()
+	page := schemaOf(t, doc, pageName)
+	want := schemaOf(t, doc, refName)
+	candidates := []*openapi3.Schema{page}
+	for _, sub := range page.AllOf {
+		if sub != nil && sub.Value != nil {
+			candidates = append(candidates, sub.Value)
+		}
+	}
+	for _, schema := range candidates {
+		prop := schema.Properties["items"]
+		if prop == nil || prop.Value == nil || prop.Value.Items == nil || prop.Value.Items.Value == nil {
+			continue
+		}
+		if prop.Value.Items.Value == want || strings.HasSuffix(prop.Value.Items.Ref, "/"+refName) {
+			return
+		}
+	}
+	t.Errorf("%s.items must reference %s", pageName, refName)
+}
+
+func requirePropertyRef(t *testing.T, doc *openapi3.T, label string, parent *openapi3.Schema, prop, refName string) {
+	t.Helper()
+	ref := parent.Properties[prop]
+	if ref == nil || ref.Value == nil {
+		t.Fatalf("%s.%s missing", label, prop)
+	}
+	want := schemaOf(t, doc, refName)
+	if ref.Value != want && !strings.HasSuffix(ref.Ref, "/"+refName) {
+		t.Errorf("%s.%s ref = %q, want %s", label, prop, ref.Ref, refName)
+	}
+}
+
+func requireResponseRef(t *testing.T, doc *openapi3.T, operationID string, status int, schemaName string) {
+	t.Helper()
+	opRef, err := contractkit.FindOperation(doc, operationID)
+	if err != nil {
+		t.Fatalf("operationId %q: %v", operationID, err)
+	}
+	response := opRef.Operation.Responses.Status(status)
+	if response == nil || response.Value == nil {
+		t.Fatalf("%s declares no %d response", operationID, status)
+	}
+	media := response.Value.Content.Get("application/json")
+	if media == nil || media.Schema == nil || media.Schema.Value == nil {
+		t.Fatalf("%s %d has no application/json schema", operationID, status)
+	}
+	want := schemaOf(t, doc, schemaName)
+	if media.Schema.Value != want && !strings.HasSuffix(media.Schema.Ref, "/"+schemaName) {
+		t.Errorf("%s %d response ref = %q, want %s", operationID, status, media.Schema.Ref, schemaName)
+	}
+}
+
+func requireOneOfRefAndNull(t *testing.T, doc *openapi3.T, label string, schema *openapi3.Schema, refName string) {
+	t.Helper()
+	if schema == nil || len(schema.OneOf) != 2 {
+		t.Fatalf("%s must be oneOf [%s, null], got %d branches", label, refName, len(schema.OneOf))
+	}
+	want := schemaOf(t, doc, refName)
+	sawRef, sawNull := false, false
+	for _, branch := range schema.OneOf {
+		if branch == nil || branch.Value == nil {
+			continue
+		}
+		if branch.Value == want || strings.HasSuffix(branch.Ref, "/"+refName) {
+			sawRef = true
+		}
+		if branch.Value.Type != nil && branch.Value.Type.Is("null") {
+			sawNull = true
+		}
+	}
+	if !sawRef || !sawNull {
+		t.Errorf("%s oneOf must be [%s, null]", label, refName)
 	}
 }
 

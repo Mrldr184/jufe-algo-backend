@@ -264,10 +264,15 @@ func TestDestructiveAndRosterContracts(t *testing.T) {
 		}
 		roster := schemaOf(t, doc, "RosterStudent")
 		requireClosed(t, roster, "RosterStudent")
-		requireRequired(t, roster, "RosterStudent",
+		requireRequiredExact(t, roster, "RosterStudent",
 			"student_id", "name", "college", "major", "claimed", "created_at", "updated_at")
 		requireProperties(t, roster, "RosterStudent", "admin_class", "elective_class", "account")
 		requireType(t, "RosterStudent.claimed", roster.Properties["claimed"].Value, "boolean")
+		for _, field := range []string{"admin_class", "elective_class"} {
+			requireOneOfRefAndNull(t, doc, "RosterStudent."+field, roster.Properties[field].Value, "ClassRef")
+		}
+		requireOneOfRefAndNull(t, doc, "RosterStudent.account", roster.Properties["account"].Value, "RosterStudentAccount")
+		requireResponseRef(t, doc, "postRosterStudent", http.StatusCreated, "RosterStudent")
 	})
 
 	t.Run("putRosterStudent", func(t *testing.T) {
@@ -287,6 +292,7 @@ func TestDestructiveAndRosterContracts(t *testing.T) {
 		if _, ok := schema.Properties["student_id"]; ok {
 			t.Error("RosterStudentUpdateRequest must not accept student_id")
 		}
+		requireResponseRef(t, doc, "putRosterStudent", http.StatusOK, "RosterStudent")
 	})
 
 	t.Run("deleteRosterStudent", func(t *testing.T) {
@@ -313,6 +319,8 @@ func TestDestructiveAndRosterContracts(t *testing.T) {
 		requireStringLimits(t, "getRosterStudents", "keyword", parameterOf(t, doc, "getRosterStudents", "query", "keyword"), 1, 32)
 		parameterOf(t, doc, "getRosterStudents", "query", "limit")
 		parameterOf(t, doc, "getRosterStudents", "query", "cursor")
+		requireResponseRef(t, doc, "getRosterStudents", http.StatusOK, "RosterStudentsPage")
+		requirePageItemsRef(t, doc, "RosterStudentsPage", "RosterStudent")
 	})
 
 	t.Run("postRosterClear", func(t *testing.T) {
@@ -329,10 +337,22 @@ func TestDestructiveAndRosterContracts(t *testing.T) {
 		requireNullableStringLimits(t, "RosterClearRequest.keyword", schema.Properties["keyword"].Value, 1, 32)
 		result := schemaOf(t, doc, "RosterClearResult")
 		requireClosed(t, result, "RosterClearResult")
-		requireRequired(t, result, "RosterClearResult", "scope", "memberships_cleared", "claimed_rows")
+		requireRequiredExact(t, result, "RosterClearResult",
+			"scope", "dry_run", "matched_rows", "detached_rows", "deleted_rows", "memberships_cleared", "claimed_rows")
+		requireType(t, "RosterClearResult.dry_run", result.Properties["dry_run"].Value, "boolean")
+		for _, field := range []string{"matched_rows", "detached_rows", "deleted_rows", "memberships_cleared", "claimed_rows"} {
+			requireIntegerSchema(t, "RosterClearResult."+field, result.Properties[field].Value)
+		}
+		requirePropertyRef(t, doc, "RosterClearResult", result, "scope", "RosterClearScope")
+		requireResponseRef(t, doc, "postRosterClear", http.StatusOK, "RosterClearResult")
 		scope := schemaOf(t, doc, "RosterClearScope")
 		requireClosed(t, scope, "RosterClearScope")
 		requireRequiredExact(t, scope, "RosterClearScope", "kind")
+		requireProperties(t, scope, "RosterClearScope", "kind", "class_id", "keyword")
+		requireEnumExact(t, "RosterClearScope.kind", scope.Properties["kind"].Value, "ADMIN", "ELECTIVE")
+		requireNullableType(t, "RosterClearScope.class_id", scope.Properties["class_id"].Value, "string")
+		requireFormat(t, "RosterClearScope.class_id", scope.Properties["class_id"].Value, "uuid")
+		requireNullableType(t, "RosterClearScope.keyword", scope.Properties["keyword"].Value, "string")
 	})
 
 	t.Run("deleteTask", func(t *testing.T) {
