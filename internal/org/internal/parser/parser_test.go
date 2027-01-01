@@ -23,12 +23,14 @@ func TestParseCSVBasicAndBOM(t *testing.T) {
 	t.Parallel()
 	content := "学号,姓名,学院,专业,班级\n0256853,张三,信息学院,软件工程,软件工程251\n2202506854,李四,信息学院,软件工程,软件工程251\n"
 	tests := []struct {
-		name string
-		data []byte
+		name      string
+		data      []byte
+		wantRows  int
+		wantClass string
 	}{
-		{name: "plain utf8", data: []byte(content)},
-		{name: "utf8 bom", data: append([]byte{0xEF, 0xBB, 0xBF}, []byte(content)...)},
-		{name: "bom payload", data: csvPayload(header, "0256853,张三,信息,计科,计算机2301")},
+		{name: "plain utf8", data: []byte(content), wantRows: 2, wantClass: "软件工程251"},
+		{name: "utf8 bom", data: append([]byte{0xEF, 0xBB, 0xBF}, []byte(content)...), wantRows: 2, wantClass: "软件工程251"},
+		{name: "bom payload", data: csvPayload(header, "0256853,张三,信息,计科,计算机2301"), wantRows: 1, wantClass: "计算机2301"},
 	}
 	for _, tc := range tests {
 		tc := tc
@@ -38,14 +40,11 @@ func TestParseCSVBasicAndBOM(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Parse: %v", err)
 			}
-			if len(rows) == 0 {
-				t.Fatalf("rows = 0, want at least 1")
+			if len(rows) != tc.wantRows {
+				t.Fatalf("rows = %d, want %d", len(rows), tc.wantRows)
 			}
-			if rows[0].StudentID != "2202506853" || rows[0].Name != "张三" {
-				t.Fatalf("row0 = %+v, want canonical 10-digit id and 张三", rows[0])
-			}
-			if rows[0].ClassName == "" {
-				t.Fatalf("row0 class missing: %+v", rows[0])
+			if rows[0].StudentID != "2202506853" || rows[0].Name != "张三" || rows[0].ClassName != tc.wantClass {
+				t.Fatalf("row0 = %+v, want canonical 10-digit id, 张三, class %q", rows[0], tc.wantClass)
 			}
 			if rows[0].RowNo != 2 {
 				t.Fatalf("row0 RowNo = %d, want 2 (header is line 1)", rows[0].RowNo)

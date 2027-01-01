@@ -345,10 +345,11 @@ func TestClaimConcurrentOnlyOneWins(t *testing.T) {
 		studentID      string
 		studentName    string
 		className      string
-		usernamePrefix string
+		username       string
+		sharedUsername bool
 	}{
-		{"p0 roster", "2202506853", "张三", "SE-CLAIM", "claim_user"},
-		{"qa roster", "2202600001", "甲", "QA-CLAIM", "qa_race"},
+		{"p0 roster same username", "2202506853", "张三", "SE-CLAIM", "claim_user", true},
+		{"qa roster distinct usernames", "2202600001", "甲", "QA-CLAIM", "qa_race", false},
 	}
 	for _, tc := range cases {
 		tc := tc
@@ -368,7 +369,11 @@ func TestClaimConcurrentOnlyOneWins(t *testing.T) {
 				go func(idx int) {
 					defer wg.Done()
 					input := claim
-					input.Username = fmt.Sprintf("%s_%d", tc.usernamePrefix, idx)
+					if tc.sharedUsername {
+						input.Username = tc.username
+					} else {
+						input.Username = fmt.Sprintf("%s_%d", tc.username, idx)
+					}
 					_, errs[idx] = st.Org.Claims.Claim(ctx, input)
 				}(i)
 			}

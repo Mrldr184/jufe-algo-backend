@@ -276,6 +276,12 @@ func TestIngestPluginPageCorrectsUnknownToTerminal(t *testing.T) {
 			resync:      app.PluginPageRecord{ExternalSubmitID: "q1", ProblemKey: "2000", ProblemName: "QOJ Problem", Verdict: "WA", Language: "PyPy3", ContestID: "c9", SubmittedAt: pageClock(time.Hour)},
 			wantVerdict: "WRONG_ANSWER", wantProblemName: "QOJ Problem", wantLanguage: "Python 3",
 		},
+		{
+			name: "non-empty problem name and language kept", platform: "QOJ",
+			initial:     app.PluginPageRecord{ExternalSubmitID: "q1", ProblemKey: "1000", ProblemName: "Original Name", Verdict: "Judging", Language: "C++17", ContestID: "c7", SubmittedAt: pageClock(0)},
+			resync:      app.PluginPageRecord{ExternalSubmitID: "q1", ProblemKey: "2000", ProblemName: "Changed Name", Verdict: "AC", Language: "PyPy3", ContestID: "c9", SubmittedAt: pageClock(time.Hour)},
+			wantVerdict: "AC", wantProblemName: "Original Name", wantLanguage: "C++17",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
