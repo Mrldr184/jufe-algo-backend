@@ -1,25 +1,18 @@
 package contract_test
 
-// 契约测试基座接入点。
-//
-// 背景： 期间 test/contract 被拆成 test/{router,security,unit,integration}，
-// 本文件因此以「合入点」形式存在：用 test/contractkit 的 kin-openapi 基座，对**真实生产代码**
-// 产生的响应做 schema 级校验（而不是手写字段循环），保证 `go test ./test/contract/...` 仍是一条
-// 可执行的契约门禁。
-//
-// 覆盖边界（如实说明）：
-//   - 404/405/problem 由 internal/platform/httpapi 的 ProblemFallback 产出，**可 import**，因此校验的是
-//     真实响应；
-//   - /api/auth/session 的 handler 在 internal/iam，其真实响应的会话/CSRF 行为由 test/security 覆盖；
-//     本文只校验 public.yaml 的 Session schema 与示例体，避免在契约包里重复搭业务栈；
-//   - GET /healthz 按 root.yaml 注释「不属于本契约 operation」，不做 OpenAPI 校验。
+// L4 contract layer: process-cached specs, helpers, and real router fallback checks.
+// Pure validator self-checks live in test/contractkit; real HTTP responses are
+// validated beside the handlers (test/api, test/w5, internal/*).
 
 import (
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
+	"sync"
 	"testing"
 
 	"github.com/getkin/kin-openapi/openapi3"
@@ -28,41 +21,43 @@ import (
 	"jufe-algo/test/contractkit"
 )
 
-// newPlatformRouter mounts the production platform chain with the three session
-// operations (same shape as the generated strict handler) so 404/405 rewriting is real.
-func newPlatformRouter(t *testing.T) *httpapi.Router {
-	t.Helper()
-	public := http.NewServeMux()
-	public.HandleFunc("GET /api/auth/session", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, sessionExample)
-	})
-	public.HandleFunc("POST /api/auth/session", func(w http.ResponseWriter, r *http.Request) {
-		http.SetCookie(w, &http.Cookie{Name: "jufe_sid", Value: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", Path: "/", HttpOnly: true})
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, sessionExample)
-	})
-	public.HandleFunc("DELETE /api/auth/session", func(w http.ResponseWriter, r *http.Request) {
-		http.SetCookie(w, &http.Cookie{Name: "jufe_sid", Value: "", Path: "/", MaxAge: -1, HttpOnly: true})
-		w.WriteHeader(http.StatusNoContent)
-	})
-	return httpapi.NewRouterPlatform(httpapi.RouterDeps{
-		Public: public,
-		Health: httpapi.HealthHandler(httpapi.HealthDeps{Version: "test"}),
-		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
-	})
+// contractFile caches one standalone contract document (private.yaml/public.yaml)
+// loaded and validated once per test process; root.yaml is cached in contractkit.LoadSpec.
+type contractFile struct {
+	once sync.Once
+	doc  *openapi3.T
+	err  error
 }
 
-// sessionExample is the shape pinned by public.yaml components.schemas.Session.
-// must_change_password is a required member (public.yaml#Session.required) since the
-// seed/temporary-password verdict landed, hence it appears here too.
-const sessionExample = `{"user":{"id":"0192f0c4-7a3b-7c4d-8e9f-0123456789ab","username":"s20230001","name":"张三","role":"STUDENT","student_id":"2023123456","avatar_url":""},"csrf_token":"Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdoaWo","must_change_password":false}`
+var contractFiles sync.Map // filename -> *contractFile
 
-func send(t *testing.T, router http.Handler, method, target string) *httptest.ResponseRecorder {
+func loadContractFile(t *testing.T, name string) *openapi3.T {
 	t.Helper()
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, httptest.NewRequest(method, target, nil))
-	return rec
+	actual, _ := contractFiles.LoadOrStore(name, &contractFile{})
+	entry := actual.(*contractFile)
+	entry.once.Do(func() {
+		root, err := contractkit.SpecPath()
+		if err != nil {
+			entry.err = err
+			return
+		}
+		loader := openapi3.NewLoader()
+		loader.IsExternalRefsAllowed = true
+		doc, err := loader.LoadFromFile(filepath.Join(filepath.Dir(root), name))
+		if err != nil {
+			entry.err = fmt.Errorf("load %s: %w", name, err)
+			return
+		}
+		if err := doc.Validate(loader.Context); err != nil {
+			entry.err = fmt.Errorf("%s invalid: %w", name, err)
+			return
+		}
+		entry.doc = doc
+	})
+	if entry.err != nil {
+		t.Fatalf("contract file: %v", entry.err)
+	}
+	return entry.doc
 }
 
 func spec(t *testing.T) *openapi3.T {
@@ -74,74 +69,325 @@ func spec(t *testing.T) *openapi3.T {
 	return doc
 }
 
-// loadContractFile loads and validates one standalone contract document
-// (private.yaml or public.yaml) referenced by root.yaml.
-func loadContractFile(t *testing.T, name string) *openapi3.T {
+func privateSpec(t *testing.T) *openapi3.T {
 	t.Helper()
-	root, err := contractkit.SpecPath()
+	return loadContractFile(t, "private.yaml")
+}
+
+func publicSpec(t *testing.T) *openapi3.T {
+	t.Helper()
+	return loadContractFile(t, "public.yaml")
+}
+
+func schemaOf(t *testing.T, doc *openapi3.T, name string) *openapi3.Schema {
+	t.Helper()
+	ref, ok := doc.Components.Schemas[name]
+	if !ok || ref == nil || ref.Value == nil {
+		t.Fatalf("schema %q missing from contract", name)
+	}
+	return ref.Value
+}
+
+func opOf(t *testing.T, doc *openapi3.T, operationID, method, path string) *openapi3.Operation {
+	t.Helper()
+	ref, err := contractkit.FindOperation(doc, operationID)
 	if err != nil {
-		t.Fatalf("locate contract: %v", err)
+		t.Fatalf("operationId %q: %v", operationID, err)
 	}
-	loader := openapi3.NewLoader()
-	loader.IsExternalRefsAllowed = true
-	doc, err := loader.LoadFromFile(filepath.Join(filepath.Dir(root), name))
+	if ref.Method != method || ref.Path != path {
+		t.Fatalf("%s = %s %s, want %s %s", operationID, ref.Method, ref.Path, method, path)
+	}
+	return ref.Operation
+}
+
+func parameterOf(t *testing.T, doc *openapi3.T, operationID, in, name string) *openapi3.Parameter {
+	t.Helper()
+	ref, err := contractkit.FindOperation(doc, operationID)
 	if err != nil {
-		t.Fatalf("load %s: %v", name, err)
+		t.Fatalf("operationId %q: %v", operationID, err)
 	}
-	if err := doc.Validate(loader.Context); err != nil {
-		t.Fatalf("%s invalid: %v", name, err)
+	match := func(params openapi3.Parameters) *openapi3.Parameter {
+		for _, param := range params {
+			if param != nil && param.Value != nil && param.Value.In == in && param.Value.Name == name {
+				return param.Value
+			}
+		}
+		return nil
 	}
-	return doc
+	if param := match(ref.Operation.Parameters); param != nil {
+		return param
+	}
+	if item, ok := doc.Paths.Map()[ref.Path]; ok && item != nil {
+		if param := match(item.Parameters); param != nil {
+			return param
+		}
+	}
+	t.Fatalf("%s does not declare %s parameter %q", operationID, in, name)
+	return nil
 }
 
-// TestUnknownPath404IsSchemaValidProblem covers 《接口怎么走》 #2 + 《测试怎么做》 for the real
-// ProblemFallback output, validated against the shared components/problem.yaml schema.
-func TestUnknownPath404IsSchemaValidProblem(t *testing.T) {
-	rec := send(t, newPlatformRouter(t), http.MethodGet, "/api/nope")
-	contractkit.AssertProblem(t, spec(t), "router-fallback 404 GET /api/nope", rec.Code, rec.Header(), rec.Body.Bytes(), "NOT_FOUND")
+func responseSchema(t *testing.T, operationID string, op *openapi3.Operation, status int) *openapi3.Schema {
+	t.Helper()
+	response := op.Responses.Status(status)
+	if response == nil || response.Value == nil {
+		t.Fatalf("%s declares no %d response", operationID, status)
+	}
+	media := response.Value.Content.Get("application/json")
+	if media == nil || media.Schema == nil || media.Schema.Value == nil {
+		t.Fatalf("%s %d has no application/json schema", operationID, status)
+	}
+	return media.Schema.Value
 }
 
-// TestWrongMethod405IsSchemaValidProblem covers the 405 fallback (problem+json, not text/plain).
-func TestWrongMethod405IsSchemaValidProblem(t *testing.T) {
-	rec := send(t, newPlatformRouter(t), http.MethodPut, "/api/auth/session")
-	contractkit.AssertProblem(t, spec(t), "router-fallback 405 PUT /api/auth/session", rec.Code, rec.Header(), rec.Body.Bytes(), "METHOD_NOT_ALLOWED")
+func requestSchema(t *testing.T, operationID string, op *openapi3.Operation) *openapi3.Schema {
+	t.Helper()
+	if op.RequestBody == nil || op.RequestBody.Value == nil {
+		t.Fatalf("%s declares no request body", operationID)
+	}
+	media, ok := op.RequestBody.Value.Content["application/json"]
+	if !ok || media.Schema == nil || media.Schema.Value == nil {
+		t.Fatalf("%s request body has no application/json schema", operationID)
+	}
+	return media.Schema.Value
 }
 
-// TestSessionExampleMatchesSpecSchema proves the documented Session shape really is
-// schema-valid (postAuthSession 200 / getAuthSession 200 共用 components.schemas.Session).
-func TestSessionExampleMatchesSpecSchema(t *testing.T) {
+func requireRequired(t *testing.T, schema *openapi3.Schema, label string, want ...string) {
+	t.Helper()
+	for _, member := range want {
+		if !slices.Contains(schema.Required, member) {
+			t.Errorf("%s.required is missing %q (required: %v)", label, member, schema.Required)
+		}
+	}
+}
+
+func requireRequiredExact(t *testing.T, schema *openapi3.Schema, label string, want ...string) {
+	t.Helper()
+	requireRequired(t, schema, label, want...)
+	if len(schema.Required) != len(want) {
+		t.Errorf("%s.required = %v, want exactly %v", label, schema.Required, want)
+	}
+}
+
+func requireOptional(t *testing.T, schema *openapi3.Schema, label string, optional ...string) {
+	t.Helper()
+	for _, member := range optional {
+		if slices.Contains(schema.Required, member) {
+			t.Errorf("%s.%s must stay optional", label, member)
+		}
+	}
+}
+
+func requireProperties(t *testing.T, schema *openapi3.Schema, label string, want ...string) {
+	t.Helper()
+	for _, member := range want {
+		if _, ok := schema.Properties[member]; !ok {
+			t.Errorf("%s.%s missing from contract", label, member)
+		}
+	}
+}
+
+func requireAbsentProperties(t *testing.T, schema *openapi3.Schema, label string, retired ...string) {
+	t.Helper()
+	for _, member := range retired {
+		if _, ok := schema.Properties[member]; ok {
+			t.Errorf("%s.%s still declared (retired member must stay gone)", label, member)
+		}
+	}
+}
+
+func requireClosed(t *testing.T, schema *openapi3.Schema, label string) {
+	t.Helper()
+	if schema.AdditionalProperties.Has == nil || *schema.AdditionalProperties.Has {
+		t.Errorf("%s must explicitly set additionalProperties:false", label)
+	}
+}
+
+func requireStatuses(t *testing.T, operationID string, op *openapi3.Operation, want ...string) {
+	t.Helper()
+	got := make([]string, 0, len(op.Responses.Map()))
+	present := make(map[string]bool, len(op.Responses.Map()))
+	for status := range op.Responses.Map() {
+		got = append(got, status)
+		present[status] = true
+	}
+	expected := make(map[string]bool, len(want))
+	for _, status := range want {
+		expected[status] = true
+		if !present[status] {
+			t.Errorf("%s does not declare status %s (declared: %v)", operationID, status, got)
+		}
+	}
+	for _, status := range got {
+		if !expected[status] {
+			t.Errorf("%s declares unexpected status %s (declared: %v)", operationID, status, got)
+		}
+	}
+}
+
+func requireNoContent(t *testing.T, operationID string, op *openapi3.Operation, status int) {
+	t.Helper()
+	response := op.Responses.Status(status)
+	if response == nil || response.Value == nil {
+		t.Fatalf("%s does not declare status %d", operationID, status)
+	}
+	if len(response.Value.Content) != 0 {
+		t.Fatalf("%s %d must declare no body, got %v", operationID, status, response.Value.Content)
+	}
+}
+
+// requireProblemResponse keeps failure responses on problem+json (never text/plain).
+func requireProblemResponse(t *testing.T, operationID string, op *openapi3.Operation, statuses ...int) {
+	t.Helper()
+	for _, status := range statuses {
+		response := op.Responses.Status(status)
+		if response == nil || response.Value == nil {
+			t.Fatalf("%s does not declare status %d", operationID, status)
+		}
+		media := response.Value.Content["application/problem+json"]
+		if media == nil || media.Schema == nil || media.Schema.Value == nil {
+			t.Errorf("%s %d must declare application/problem+json schema", operationID, status)
+		}
+	}
+}
+
+func requireCSRF(t *testing.T, doc *openapi3.T, operationID string) {
+	t.Helper()
+	if param := parameterOf(t, doc, operationID, "header", "X-CSRF-Token"); !param.Required {
+		t.Errorf("%s: X-CSRF-Token must be required on unsafe methods", operationID)
+	}
+}
+
+func requireStringLimits(t *testing.T, operationID, name string, param *openapi3.Parameter, minLen, maxLen uint64) {
+	t.Helper()
+	if param.Schema == nil || param.Schema.Value == nil {
+		t.Fatalf("%s.%s has no schema", operationID, name)
+	}
+	requireStringLimitsSchema(t, operationID+"."+name, param.Schema.Value, minLen, maxLen)
+}
+
+func requireStringLimitsSchema(t *testing.T, label string, schema *openapi3.Schema, minLen, maxLen uint64) {
+	t.Helper()
+	if schema == nil || schema.Type == nil || !schema.Type.Is("string") {
+		t.Fatalf("%s must be a string", label)
+	}
+	gotMax := uint64(0)
+	if schema.MaxLength != nil {
+		gotMax = *schema.MaxLength
+	}
+	if schema.MinLength != minLen || (maxLen > 0 && gotMax != maxLen) {
+		t.Errorf("%s length = %d..%d, want %d..%d", label, schema.MinLength, gotMax, minLen, maxLen)
+	}
+}
+
+func requireNullableStringLimits(t *testing.T, label string, schema *openapi3.Schema, minLen, maxLen uint64) {
+	t.Helper()
+	requireType(t, label, schema, "string", "null")
+	gotMax := uint64(0)
+	if schema.MaxLength != nil {
+		gotMax = *schema.MaxLength
+	}
+	if schema.MinLength != minLen || gotMax != maxLen {
+		t.Errorf("%s length = %d..%d, want %d..%d", label, schema.MinLength, gotMax, minLen, maxLen)
+	}
+}
+
+func requireEnumExact(t *testing.T, label string, schema *openapi3.Schema, want ...string) {
+	t.Helper()
+	got := make(map[string]bool, len(schema.Enum))
+	for _, value := range schema.Enum {
+		text, ok := value.(string)
+		if !ok {
+			t.Fatalf("%s enum contains non-string %v", label, value)
+		}
+		got[text] = true
+	}
+	if len(got) != len(want) {
+		t.Fatalf("%s enum = %v, want exactly %v", label, schema.Enum, want)
+	}
+	for _, value := range want {
+		if !got[value] {
+			t.Fatalf("%s enum = %v, want %q", label, schema.Enum, value)
+		}
+	}
+}
+
+func requireEnumContains(t *testing.T, label string, schema *openapi3.Schema, want ...string) {
+	t.Helper()
+	got := make(map[string]bool, len(schema.Enum))
+	for _, value := range schema.Enum {
+		if text, ok := value.(string); ok {
+			got[text] = true
+		}
+	}
+	for _, value := range want {
+		if !got[value] {
+			t.Errorf("%s enum does not accept %q (enum: %v)", label, value, schema.Enum)
+		}
+	}
+}
+
+func requireType(t *testing.T, label string, schema *openapi3.Schema, types ...string) {
+	t.Helper()
+	if schema == nil || schema.Type == nil {
+		t.Fatalf("%s has no type", label)
+	}
+	for _, typ := range types {
+		if !schema.Type.Includes(typ) {
+			t.Errorf("%s type = %v, want %v", label, schema.Type, types)
+		}
+	}
+}
+
+func requireIntegerSchema(t *testing.T, label string, schema *openapi3.Schema) {
+	t.Helper()
+	if schema == nil || schema.Type == nil || !schema.Type.Is("integer") {
+		t.Fatalf("%s must be an integer, got %v", label, schema)
+	}
+}
+
+// newPlatformRouter mounts the production platform chain with the three session
+// operations so 404/405 rewriting is real.
+func newPlatformRouter(t *testing.T) *httpapi.Router {
+	t.Helper()
+	public := http.NewServeMux()
+	writeSession := func(w http.ResponseWriter) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"user":{"id":"0192f0c4-7a3b-7c4d-8e9f-0123456789ab","username":"s20230001","name":"张三","role":"STUDENT","student_id":"2023123456","avatar_url":""},"csrf_token":"Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdoaWo","must_change_password":false}`)
+	}
+	public.HandleFunc("GET /api/auth/session", func(w http.ResponseWriter, _ *http.Request) { writeSession(w) })
+	public.HandleFunc("POST /api/auth/session", func(w http.ResponseWriter, _ *http.Request) {
+		http.SetCookie(w, &http.Cookie{Name: "jufe_sid", Value: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", Path: "/", HttpOnly: true})
+		writeSession(w)
+	})
+	public.HandleFunc("DELETE /api/auth/session", func(w http.ResponseWriter, _ *http.Request) {
+		http.SetCookie(w, &http.Cookie{Name: "jufe_sid", Value: "", Path: "/", MaxAge: -1, HttpOnly: true})
+		w.WriteHeader(http.StatusNoContent)
+	})
+	return httpapi.NewRouterPlatform(httpapi.RouterDeps{
+		Public: public,
+		Health: httpapi.HealthHandler(httpapi.HealthDeps{Version: "test"}),
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+}
+
+// TestRouterFallbackProblems covers the real 404/405 ProblemFallback output:
+// problem+json media type, RFC 9457 members and stable codes.
+func TestRouterFallbackProblems(t *testing.T) {
+	router := newPlatformRouter(t)
 	doc := spec(t)
-	header := http.Header{"Content-Type": []string{"application/json"}}
-	if err := contractkit.CheckResponse(doc, "postAuthSession", http.StatusOK, header, []byte(sessionExample)); err != nil {
-		t.Fatalf("documented Session example violates spec: %v", err)
-	}
-	if err := contractkit.CheckResponse(doc, "getAuthSession", http.StatusOK, header, []byte(sessionExample)); err != nil {
-		t.Fatalf("documented Session example violates getAuthSession 200: %v", err)
-	}
-
-	// Both values of the boolean member are legal; only its absence is a contract
-	// violation (public.yaml#Session.required lists it).
-	mustChange := []byte(`{"user":{"id":"0192f0c4-7a3b-7c4d-8e9f-0123456789ab","username":"s20230001","name":"张三","role":"STUDENT","student_id":"2023123456","avatar_url":""},"csrf_token":"Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdoaWo","must_change_password":true}`)
-	if err := contractkit.CheckResponse(doc, "postAuthSession", http.StatusOK, header, mustChange); err != nil {
-		t.Fatalf("must_change_password=true must be schema-valid: %v", err)
-	}
-
-	// Reverse verification: dropping the member must be rejected, so this test cannot
-	// silently pass if the fixture and the spec drift apart again.
-	missing := []byte(`{"user":{"id":"0192f0c4-7a3b-7c4d-8e9f-0123456789ab","username":"s20230001","name":"张三","role":"STUDENT","student_id":"2023123456","avatar_url":""},"csrf_token":"Zm9vYmFyYmF6cXV4MTIzNDU2Nzg5MGFiY2RlZmdoaWo"}`)
-	if err := contractkit.CheckResponse(doc, "postAuthSession", http.StatusOK, header, missing); err == nil {
-		t.Fatalf("session body without must_change_password must be rejected (required member)")
-	}
-}
-
-// TestMutationIsCaught is the in-tree reverse verification: a response that drops a
-// required member or changes a type must be rejected, with a locatable message.
-func TestMutationIsCaught(t *testing.T) {
-	doc := spec(t)
-	header := http.Header{"Content-Type": []string{"application/json"}}
-
-	mutated := []byte(`{"user":{"id":"not-a-uuid","username":"s","name":"n","role":"STUDENT"},"csrf_token":123}`)
-	if err := contractkit.CheckResponse(doc, "postAuthSession", http.StatusOK, header, mutated); err == nil {
-		t.Fatalf("mutated response must be rejected (negative verification C)")
+	for _, tc := range []struct {
+		method, path, code string
+		status             int
+	}{
+		{http.MethodGet, "/api/nope", "NOT_FOUND", http.StatusNotFound},
+		{http.MethodPut, "/api/auth/session", "METHOD_NOT_ALLOWED", http.StatusMethodNotAllowed},
+	} {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(tc.method, tc.path, nil))
+		if rec.Code != tc.status {
+			t.Fatalf("%s %s = %d, want %d", tc.method, tc.path, rec.Code, tc.status)
+		}
+		contractkit.AssertProblem(t, doc, fmt.Sprintf("router-fallback %d %s %s", tc.status, tc.method, tc.path),
+			rec.Code, rec.Header(), rec.Body.Bytes(), tc.code)
 	}
 }

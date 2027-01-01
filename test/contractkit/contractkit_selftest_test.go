@@ -31,6 +31,13 @@ func TestLoadSpec(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadSpec: %v", err)
 	}
+	again, err := contractkit.LoadSpec()
+	if err != nil {
+		t.Fatalf("second LoadSpec: %v", err)
+	}
+	if doc != again {
+		t.Fatal("LoadSpec must return the cached shared document")
+	}
 	if _, err := contractkit.FindOperation(doc, "getAuthSession"); err != nil {
 		t.Fatalf("FindOperation(getAuthSession): %v", err)
 	}
